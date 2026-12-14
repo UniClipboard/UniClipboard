@@ -89,7 +89,7 @@ func (b *peerProcBackend) openReceive(ctx context.Context, peer string, msg rpc.
 		return discard, nil
 	}
 	var evidence *AuditReceiveTransfer
-	if b.e.audit != nil {
+	if b.e.obs.Recorder() != nil {
 		evidence = &AuditReceiveTransfer{Route: string(delivery.RouteLANDirect), DeliveryMode: string(DeliveryLive)}
 		if local == nil {
 			evidence.Route = string(delivery.RouteP2P)

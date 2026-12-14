@@ -9,22 +9,22 @@ import (
 	"github.com/uniclipboard/unic/internal/audit"
 )
 
-func (e *Node) auditGeneration() int64 {
-	return e.audit.Generation()
-}
+func (e *Node) auditGeneration() int64 { return e.obs.Generation() }
 
 func (e *Node) auditHistoryTrace(generation int64, historyID HistoryID, c *content.Object) string {
-	if e.audit == nil || generation == 0 || historyID == "" {
+	rec := e.obs.Recorder()
+	if rec == nil || generation == 0 || historyID == "" {
 		return ""
 	}
 	header := auditCopy(generation, c)
 	header.Origin, header.EntryType = "legacy_history", "legacy"
 	header.HistoryID, header.Stages.Commit = string(historyID), audit.StageOK
-	return e.audit.ResolveHistory(generation, header)
+	return rec.ResolveHistory(generation, header)
 }
 
 func (e *Node) auditBeginApply(write *applyTicket, c *content.Object) {
-	if e.audit == nil {
+	rec := e.obs.Recorder()
+	if rec == nil {
 		return
 	}
 	generation := e.auditGeneration()
@@ -43,13 +43,12 @@ func (e *Node) auditBeginApply(write *applyTicket, c *content.Object) {
 	if historyID != "" {
 		t.auditTraceID = e.auditHistoryTrace(generation, historyID, c)
 	} else if t.auditTraceID == "" {
-		// A temporary received item can outlive its audit record after a clear.
 		header := auditCopy(generation, c)
 		header.Origin, header.EntryType, header.Impact = origin, "apply", audit.ImpactReceived
 		header.Stages.Use = audit.StagePending
-		t.auditTraceID = observability.Start(e.audit, &header)
+		t.auditTraceID = observability.Start(rec, &header)
 	}
-	t.auditAttemptID = observability.BeginUse(e.audit, t.auditTraceID, audit.StepRecord{
+	t.auditAttemptID = observability.BeginUse(rec, t.auditTraceID, audit.StepRecord{
 		Type: audit.StepUseApplyRequested, AtMs: t.started.UnixMilli(),
 	})
 }
@@ -59,20 +58,7 @@ func (e *Node) auditFinishApply(write *applyTicket, state ApplyState, code fault
 	if t.auditTraceID == "" {
 		return
 	}
-	observability.FinishApply(e.audit, t.auditTraceID, t.auditAttemptID, t.started, write.Invalidated(), string(state), auditApplyReason(code))
-}
-
-func auditApplyReason(code fault.Code) string {
-	switch code {
-	case "":
-		return ""
-	case fault.Conflict:
-		return audit.ReasonClipboardConflict
-	case fault.PermissionDenied:
-		return audit.ReasonClipboardPermission
-	default:
-		return mapEngineCodeToReason(code)
-	}
+	observability.FinishApply(e.obs.Recorder(), t.auditTraceID, t.auditAttemptID, t.started, write.Invalidated(), string(state), observability.ApplyReason(code))
 }
 
 type actionAudit struct {
@@ -86,7 +72,7 @@ func (a *actionAudit) invoke(e *Node, run *actionRun) {
 	if a.sourceTrace == "" {
 		return
 	}
-	a.attemptID = observability.BeginUse(e.audit, a.sourceTrace, audit.StepRecord{
+	a.attemptID = observability.BeginUse(e.obs.Recorder(), a.sourceTrace, audit.StepRecord{
 		Type: audit.StepUseActionInvoked, ActorID: string(run.act.plugin.id),
 		Meta: &audit.StepMeta{ActionKey: run.act.key()},
 	})
@@ -96,62 +82,29 @@ func (a *actionAudit) finish(e *Node, run *actionRun, childTrace string, failure
 	if a.generation == 0 {
 		return
 	}
-	a.sourceTrace = observability.FinishAction(e.audit, a.generation, a.sourceTrace, audit.StepRecord{
-		ActorID: string(run.act.plugin.id), AttemptID: a.attemptID, ReasonCode: auditFailureReason(failure),
+	a.sourceTrace = observability.FinishAction(e.obs.Recorder(), a.generation, a.sourceTrace, audit.StepRecord{
+		ActorID: string(run.act.plugin.id), AttemptID: a.attemptID, ReasonCode: observability.FailureReason(failure),
 		DurationMs: time.Since(a.started).Milliseconds(),
 		Meta:       &audit.StepMeta{ActionKey: run.act.key(), ChildTraceID: childTrace},
 	}, run.act.hostOwned)
 }
 
-func (e *Node) auditRecordSystem(generation int64, tp audit.StepType, actor, reason string, meta *audit.StepMeta) {
-	observability.System(e.audit, generation, audit.StepRecord{
-		Type: tp, Status: audit.StepOK, ActorID: actor, ReasonCode: reason, Meta: meta,
-	})
-}
-
 func (e *Node) auditDeviceChange(generation int64, step audit.StepType, deviceID, bindingID, backendID string) {
-	e.auditRecordSystem(generation, step, deviceID, "", &audit.StepMeta{
-		TargetID: deviceID, TargetKind: "device", BindingID: bindingID, BackendID: backendID,
-	})
+	e.obs.RecordDeviceChange(generation, step, deviceID, bindingID, backendID)
 }
 
 func (e *Node) auditChannelChange(generation int64, step audit.StepType, channelID, backendID string) {
-	e.auditRecordSystem(generation, step, channelID, "", &audit.StepMeta{
-		TargetID: channelID, TargetKind: "channel", BackendID: backendID,
-	})
+	e.obs.RecordChannelChange(generation, step, channelID, backendID)
 }
 
 func (e *Node) auditHistoryRemoval(traceID, reason string) {
-	if traceID == "" {
-		return
-	}
-	tp, stage := audit.StepEndHistoryDeleted, audit.StageDeleted
-	if reason == audit.ReasonHistoryRetention {
-		tp, stage = audit.StepEndHistoryExpired, audit.StageExpired
-	}
-	e.audit.AppendStep(traceID, audit.StepRecord{
-		Stage:      audit.StageEnd,
-		Type:       tp,
-		Status:     audit.StepOK,
-		ReasonCode: reason,
-	})
-	e.audit.UpdateTrace(traceID, func(u *audit.TraceUpdate) {
-		u.StageEnd = stage
-	})
+	e.obs.RecordHistoryRemoval(traceID, reason)
 }
 
 func (e *Node) auditHistoryCleanup(generation int64, removed int, reason string) {
-	if removed > 0 {
-		e.auditRecordSystem(generation, audit.StepHistoryCleanup, "", reason, &audit.StepMeta{RemovedCount: &removed})
-	}
+	e.obs.RecordHistoryCleanup(generation, removed, reason)
 }
 
-func (e *Node) auditExpiredHistory(generation int64, ids []string) {
-	if generation == 0 {
-		return
-	}
-	for _, id := range ids {
-		e.auditHistoryRemoval(e.audit.HistoryRef(generation, id), audit.ReasonHistoryRetention)
-	}
-	e.auditHistoryCleanup(generation, len(ids), audit.ReasonHistoryRetention)
+func (e *Node) auditExpiredHistory(generation int64, historyIDs []string) {
+	e.obs.RecordExpiredHistory(generation, historyIDs)
 }

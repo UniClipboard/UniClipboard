@@ -562,7 +562,7 @@ func (e *Node) ApproveDevice(ctx context.Context, req ApproveDeviceRequest) (Dev
 		return Device{}, deviceStoreErr(err)
 	}
 	count := len(bindings)
-	e.auditRecordSystem(generation, audit.StepDeviceApproved, req.ID, "", &audit.StepMeta{
+	e.obs.RecordSystem(generation, audit.StepDeviceApproved, req.ID, "", &audit.StepMeta{
 		TargetID: req.ID, TargetKind: "device", TargetCount: &count,
 	})
 	e.syncPeerStates()

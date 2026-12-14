@@ -13,6 +13,7 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/fault"
+	"github.com/uniclipboard/unic/engine/internal/observability"
 	"github.com/uniclipboard/unic/engine/internal/operations"
 	"github.com/uniclipboard/unic/engine/internal/submission"
 	"github.com/uniclipboard/unic/internal/audit"
@@ -185,7 +186,7 @@ type submissionTrace struct {
 func (e *Node) runSubmission(ctx context.Context, req SubmitRequest, entry *submissionEntry, input *content.Object, trace submissionTrace) {
 	defer e.lifetime.Workers.Done()
 	ctx = e.inheritTrace(ctx, req.traceCtx)
-	trace.rootEnd, trace.commitEnd = noopTraceEnd, noopTraceEnd
+	trace.rootEnd, trace.commitEnd = observability.NoopTraceEnd, observability.NoopTraceEnd
 	trace.kind = diagnosticKind(input)
 	var prepared preparedSubmission
 	prepared.result = SubmissionResult{RequestID: req.RequestID, Phase: SubmissionCommitted, Stage: "complete", HistoryID: req.history}
@@ -238,7 +239,7 @@ func (e *Node) runSubmission(ctx context.Context, req SubmitRequest, entry *subm
 func (e *Node) prepareSubmission(ctx context.Context, req *SubmitRequest, entry *submissionEntry, input *content.Object, p *preparedSubmission, trace *submissionTrace) *fault.Error {
 	var err *fault.Error
 	if req.history != "" {
-		input, err = e.loadHistoryContentFor(req.history, true)
+		input, err = e.hist.LoadContent(string(req.history), true)
 		if err != nil {
 			return err
 		}
@@ -409,7 +410,7 @@ func (e *Node) recordSubmission(req SubmitRequest, entry *submissionEntry, pc *p
 	var childTrace string
 	if req.action != nil && entry.HistoryID != "" && trace.traceID != "" {
 		childTrace = trace.traceID
-		e.audit.UpdateTrace(childTrace, func(update *audit.TraceUpdate) {
+		e.obs.Recorder().UpdateTrace(childTrace, func(update *audit.TraceUpdate) {
 			update.ParentTraceID = trace.action.sourceTrace
 		})
 	}

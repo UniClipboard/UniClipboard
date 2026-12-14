@@ -7,6 +7,7 @@ import (
 
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/ids"
+	"github.com/uniclipboard/unic/engine/internal/observability"
 	"github.com/uniclipboard/unic/engine/internal/usecase"
 	"github.com/uniclipboard/unic/internal/relayclient"
 )
@@ -161,7 +162,7 @@ func startOptions(o Options) usecase.Options {
 		DataDir: o.DataDir, InboxDir: o.InboxDir, CacheDir: o.CacheDir, DeferFileCleanup: o.DeferFileCleanup,
 		Settings: inSettings(o.Settings), HostCapabilities: inHostCapabilities(o.HostCapabilities), LocalDeviceInfo: inDeviceInfo(o.LocalDeviceInfo),
 		Resources: usecase.ResourcePolicy(o.Resources), History: usecase.HistoryOptions(o.History), MigrationMode: o.MigrationMode,
-		Logger: o.Logger, Audit: (*usecase.AuditOptions)(o.Audit),
+		Logger: o.Logger, Audit: (*observability.AuditOptions)(o.Audit),
 		Plugins:     convertList(o.Plugins, inPluginInstance),
 		LuaPlugins:  convertList(o.LuaPlugins, func(v LuaPluginSpec) usecase.LuaPluginSpec { return usecase.LuaPluginSpec(v) }),
 		PluginOrder: o.PluginOrder, CueEnabled: o.CueEnabled, RelayAuth: o.RelayAuth, ConfigureRelayClient: o.configureRelayClient,
@@ -188,10 +189,10 @@ func startOptions(o Options) usecase.Options {
 		v.ResolveFileRef = func(ref string) content.FileSource { return hostSource(f(ref)) }
 	}
 	if f := o.Diagnostics; f != nil {
-		v.Diagnostics = func(ctx context.Context, d usecase.DiagnosticRecord) { f(ctx, outDiagnosticRecord(d)) }
+		v.Diagnostics = func(ctx context.Context, d observability.DiagnosticRecord) { f(ctx, outDiagnosticRecord(d)) }
 	}
 	if f := o.ProductEvents; f != nil {
-		v.ProductEvents = func(ctx context.Context, d usecase.ProductEvent) { f(ctx, outProductEvent(d)) }
+		v.ProductEvents = func(ctx context.Context, d observability.ProductEvent) { f(ctx, outProductEvent(d)) }
 	}
 	if f := o.PluginNotify; f != nil {
 		v.PluginNotify = func(id ids.Plugin, message string) { f(PluginID(id), message) }

@@ -5,7 +5,9 @@ import (
 	"io"
 	"time"
 
-	"github.com/uniclipboard/unic/engine/internal/usecase"
+	"github.com/uniclipboard/unic/engine/internal/fault"
+	"github.com/uniclipboard/unic/engine/internal/observability"
+	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 	"github.com/uniclipboard/unic/internal/audit"
 )
 
@@ -345,11 +347,11 @@ type ProductEvent struct {
 type TraceSpanKind string
 
 const (
-	TraceSpanInternal = TraceSpanKind(usecase.TraceSpanInternal)
-	TraceSpanClient   = TraceSpanKind(usecase.TraceSpanClient)
-	TraceSpanServer   = TraceSpanKind(usecase.TraceSpanServer)
-	TraceSpanProducer = TraceSpanKind(usecase.TraceSpanProducer)
-	TraceSpanConsumer = TraceSpanKind(usecase.TraceSpanConsumer)
+	TraceSpanInternal = TraceSpanKind(observability.TraceSpanInternal)
+	TraceSpanClient   = TraceSpanKind(observability.TraceSpanClient)
+	TraceSpanServer   = TraceSpanKind(observability.TraceSpanServer)
+	TraceSpanProducer = TraceSpanKind(observability.TraceSpanProducer)
+	TraceSpanConsumer = TraceSpanKind(observability.TraceSpanConsumer)
 )
 
 // TraceSpanSpec describes a bounded, allowlisted span started by Engine or its host.
@@ -381,212 +383,244 @@ type Tracer interface {
 
 // ListAuditTraces queries allowlisted local audit traces and collection availability.
 func (e *Engine) ListAuditTraces(ctx context.Context, q AuditListQuery) (AuditListResult, error) {
-	result, err := e.instance().ListAuditTraces(ctx, usecase.AuditListQuery(q))
+	release, gerr := e.rt.Admit(ctx, lifecycle.AdmitQuery)
+	if gerr != nil {
+		return AuditListResult{}, publicError(gerr)
+	}
+	defer release()
+	result, err := e.obs.ListAuditTraces(ctx, inAuditListQuery(q))
 	return outAuditListResult(result), publicError(err)
 }
 
 // GetAuditTrace returns one allowlisted audit trace with its ordered steps and attempts.
 func (e *Engine) GetAuditTrace(ctx context.Context, traceID string) (AuditTraceDetail, bool, error) {
-	result, extra, err := e.instance().GetAuditTrace(ctx, traceID)
-	return outAuditTraceDetail(result), extra, publicError(err)
+	release, gerr := e.rt.Admit(ctx, lifecycle.AdmitQuery)
+	if gerr != nil {
+		return AuditTraceDetail{}, false, publicError(gerr)
+	}
+	defer release()
+	result, ok, err := e.obs.GetAuditTrace(ctx, traceID)
+	if !ok || err != nil {
+		return AuditTraceDetail{}, false, publicError(err)
+	}
+	return outAuditTraceDetail(result), true, nil
 }
 
 // RecordCaptureBlock records a content-free host pre-read capture block as a
 // separate audit trace without reading clipboard content.
 func (e *Engine) RecordCaptureBlock(ctx context.Context, rep CaptureBlockReport) (string, error) {
-	result, err := e.instance().RecordCaptureBlock(ctx, inCaptureBlockReport(rep))
-	return result, publicError(err)
+	release, gerr := e.rt.Admit(ctx, lifecycle.AdmitMutation)
+	if gerr != nil {
+		return "", publicError(gerr)
+	}
+	defer release()
+	return e.obs.RecordCaptureBlock(inCaptureBlockReport(rep)), nil
 }
 
 // FlushAudit waits until all previously enqueued audit records are processed.
 func (e *Engine) FlushAudit(ctx context.Context) error {
-	return publicError(e.instance().FlushAudit(ctx))
+	return publicError(e.obs.FlushAudit(ctx))
 }
 
 // ClearAudit atomically replaces local audit data with a durable clear receipt.
 func (e *Engine) ClearAudit(ctx context.Context) (AuditTraceDetail, error) {
-	result, err := e.instance().ClearAudit(ctx)
-	return outAuditTraceDetail(result), publicError(err)
+	release, gerr := e.rt.Admit(ctx, lifecycle.AdmitMutation)
+	if gerr != nil {
+		return AuditTraceDetail{}, publicError(gerr)
+	}
+	defer release()
+	result, err := e.obs.ClearAudit(ctx)
+	if err != nil {
+		return AuditTraceDetail{}, publicError(err)
+	}
+	return outAuditTraceDetail(result), nil
 }
 
 // SetAuditRetention persists the selected audit retention period and prunes old records.
 func (e *Engine) SetAuditRetention(ctx context.Context, days int) error {
-	return publicError(e.instance().SetAuditRetention(ctx, days))
+	if days != 7 && days != 30 && days != 90 {
+		return publicError(fault.New(fault.InvalidArgument, "audit retention must be 7, 30, or 90 days"))
+	}
+	release, gerr := e.rt.Admit(ctx, lifecycle.AdmitMutation)
+	if gerr != nil {
+		return publicError(gerr)
+	}
+	defer release()
+	return publicError(e.obs.SetAuditRetention(ctx, days))
 }
 
 // ExportAudit sends one allowlisted trace detail per JSONL line or CSV row.
 // Cursor and Limit are ignored. Each read batch completes before writing to dst.
 func (e *Engine) ExportAudit(ctx context.Context, format string, q AuditListQuery, dst io.Writer) error {
-	return publicError(e.instance().ExportAudit(ctx, format, usecase.AuditListQuery(q), dst))
+	query := inAuditListQuery(q)
+	if err := observability.ValidateExport(format, query, dst); err != nil {
+		return publicError(err)
+	}
+	release, gerr := e.rt.Admit(ctx, lifecycle.AdmitMutation)
+	if gerr != nil {
+		return publicError(gerr)
+	}
+	recorder := e.obs.Recorder()
+	release()
+	return publicError(observability.ExportAudit(ctx, recorder, format, query, dst))
 }
 
 // RegisterHostProcess registers a Desktop role, or unconditionally removes it
 // when pid is nonpositive. Registration captures an immediate OS baseline when
 // the process can be probed; CPU needs a second sample to form an interval.
 func (e *Engine) RegisterHostProcess(role string, pid int) bool {
-	return e.instance().RegisterHostProcess(role, pid)
+	return e != nil && e.obs.RegisterHostProcess(role, pid)
 }
 
 // UnregisterHostProcess captures a final sample before removing the PID.
 // expectedPID prevents a delayed exit from removing a newer role instance.
 func (e *Engine) UnregisterHostProcess(role string, expectedPID int) bool {
-	return e.instance().UnregisterHostProcess(role, expectedPID)
+	return e != nil && e.obs.UnregisterHostProcess(role, expectedPID)
 }
 
 // GetAuditPluginPerf returns per-plugin CPU and memory statistics and
 // retained time-series data for the Audit Log performance view.
 func (e *Engine) GetAuditPluginPerf(ctx context.Context, q AuditPluginPerfQuery) (AuditPluginPerfResult, error) {
-	result, err := e.instance().GetAuditPluginPerf(ctx, usecase.AuditPluginPerfQuery(q))
-	return outAuditPluginPerfResult(result), publicError(err)
+	if !observability.ValidPerfRange(q.SinceMs, q.UntilMs) {
+		return AuditPluginPerfResult{}, publicError(fault.New(fault.InvalidArgument, "invalid performance time range"))
+	}
+	release, gerr := e.rt.Admit(ctx, lifecycle.AdmitQuery)
+	if gerr != nil {
+		return AuditPluginPerfResult{}, publicError(gerr)
+	}
+	defer release()
+	report, avail, err := e.obs.GetAuditPluginPerf(ctx, q.Window, q.Runtime, q.SinceMs, q.UntilMs)
+	if err != nil {
+		return AuditPluginPerfResult{}, publicError(err)
+	}
+	return outAuditPluginPerfResult(report, avail), nil
 }
 
 // GetAuditBackgroundPerf returns stored GUI-free intervals and their exact
 // summaries from the retained raw process readings.
 func (e *Engine) GetAuditBackgroundPerf(ctx context.Context, q AuditBackgroundPerfQuery) (AuditBackgroundPerfResult, error) {
-	result, err := e.instance().GetAuditBackgroundPerf(ctx, usecase.AuditBackgroundPerfQuery(q))
-	return outAuditBackgroundPerfResult(result), publicError(err)
+	if q.Limit < 0 || q.Limit > observability.PerfSessionLimit {
+		return AuditBackgroundPerfResult{}, publicError(fault.New(fault.InvalidArgument, "invalid background performance limit"))
+	}
+	if !observability.ValidPerfRange(q.SinceMs, q.UntilMs) {
+		return AuditBackgroundPerfResult{}, publicError(fault.New(fault.InvalidArgument, "invalid performance time range"))
+	}
+	release, gerr := e.rt.Admit(ctx, lifecycle.AdmitQuery)
+	if gerr != nil {
+		return AuditBackgroundPerfResult{}, publicError(gerr)
+	}
+	defer release()
+	bg, err := e.obs.GetAuditBackgroundPerf(ctx, q.SinceMs, q.UntilMs, q.Limit)
+	if err != nil {
+		return AuditBackgroundPerfResult{}, publicError(err)
+	}
+	return outAuditBackgroundPerfResult(bg), nil
 }
 
-func inCaptureBlockReport(v CaptureBlockReport) usecase.CaptureBlockReport {
-	return usecase.CaptureBlockReport{SourceApplication: v.SourceApplication, OSMarker: v.OSMarker, ReasonCode: v.ReasonCode, AtMs: v.AtMs}
+func inAuditListQuery(q AuditListQuery) audit.ListQuery {
+	return audit.ListQuery{
+		SinceMs: q.SinceMs, UntilMs: q.UntilMs, Kind: audit.TraceKind(q.Kind),
+		TraceID: q.TraceID, HistoryID: q.HistoryID, Origin: q.Origin,
+		ContentType: q.ContentType, TargetID: q.TargetID, Impact: audit.Impact(q.Impact),
+		ReasonCode: q.ReasonCode, Search: q.Search, Cursor: q.Cursor, Limit: q.Limit,
+	}
 }
 
-func outAuditAttempt(v usecase.AuditAttempt) AuditAttempt {
+func inCaptureBlockReport(v CaptureBlockReport) observability.CaptureBlockReport {
+	rep := observability.CaptureBlockReport{OSMarker: v.OSMarker, ReasonCode: v.ReasonCode, AtMs: v.AtMs}
+	if v.SourceApplication != nil {
+		rep.SourceAppID = v.SourceApplication.Identifier
+		rep.SourceAppPlatform = v.SourceApplication.Platform
+	}
+	return rep
+}
+
+func outAuditAttempt(v audit.AttemptRecord) AuditAttempt {
 	return AuditAttempt{
-		AttemptID:   v.AttemptID,
-		RequestID:   v.RequestID,
-		OperationID: v.OperationID,
-		Trigger:     v.Trigger,
-		Disposition: v.Disposition,
-		ReasonCode:  v.ReasonCode,
-		StartedMs:   v.StartedMs,
-		FinishedMs:  v.FinishedMs,
-		InFlight:    v.InFlight,
-		Targets:     convertList(v.Targets, func(v usecase.AuditTarget) AuditTarget { return AuditTarget(v) }),
+		AttemptID: v.AttemptID, RequestID: v.RequestID, OperationID: v.OperationID,
+		Trigger: v.Trigger, Disposition: v.Disposition, ReasonCode: v.ReasonCode,
+		StartedMs: v.StartedMs, FinishedMs: v.FinishedMs, InFlight: v.InFlight,
+		Targets: convertList(v.Targets, func(t audit.TargetRecord) AuditTarget {
+			return AuditTarget{
+				TargetID: t.TargetID, TargetKind: t.TargetKind, BackendID: t.BackendID, Status: t.Status,
+				ReceiptStage: string(t.ReceiptStage), P2POutcome: string(t.P2POutcome), RelayOutcome: string(t.RelayOutcome),
+				ReasonCode: t.ReasonCode, UpdatedMs: t.UpdatedMs,
+			}
+		}),
 	}
 }
 
-func outAuditAvailability(v usecase.AuditAvailability) AuditAvailability {
+func outAuditAvailability(v audit.Availability) AuditAvailability {
 	return AuditAvailability{
-		Status:          v.Status,
-		Degraded:        v.Degraded,
-		DroppedCount:    v.DroppedCount,
-		QueueDepth:      v.QueueDepth,
-		QueueCapacity:   v.QueueCapacity,
-		RetentionDays:   v.RetentionDays,
-		DiskBytes:       v.DiskBytes,
-		DiskLimitBytes:  v.DiskLimitBytes,
-		LastErrorReason: v.LastErrorReason,
-		Gaps:            convertList(v.Gaps, func(v usecase.AuditGapWindow) AuditGapWindow { return AuditGapWindow(v) }),
+		Status: v.Status, Degraded: v.Degraded, DroppedCount: v.DroppedCount,
+		QueueDepth: v.QueueDepth, QueueCapacity: v.QueueCapacity, RetentionDays: v.RetentionDays,
+		DiskBytes: v.DiskBytes, DiskLimitBytes: v.DiskLimitBytes, LastErrorReason: v.LastErrorReason,
+		Gaps: convertList(v.Gaps, func(g audit.GapWindow) AuditGapWindow { return AuditGapWindow(g) }),
 	}
 }
 
-func outAuditBackgroundPerfResult(v usecase.AuditBackgroundPerfResult) AuditBackgroundPerfResult {
-	return AuditBackgroundPerfResult{Summary: convertPtr(v.Summary, outAuditBackgroundPerfWindow), Sessions: convertList(v.Sessions, outAuditBackgroundPerfWindow)}
+func outAuditBackgroundPerfResult(v observability.PerfBackgroundResult) AuditBackgroundPerfResult {
+	return AuditBackgroundPerfResult{
+		Summary:  convertPtr(v.Summary, outAuditBackgroundPerfWindow),
+		Sessions: convertList(v.Sessions, outAuditBackgroundPerfWindow),
+	}
 }
 
-func outAuditBackgroundPerfWindow(v usecase.AuditBackgroundPerfWindow) AuditBackgroundPerfWindow {
+func outAuditBackgroundPerfWindow(w observability.PerfWindow) AuditBackgroundPerfWindow {
 	return AuditBackgroundPerfWindow{
-		Status:               v.Status,
-		StartedAtMs:          v.StartedAtMs,
-		EndedAtMs:            v.EndedAtMs,
-		DurationMs:           v.DurationMs,
-		SampleCount:          v.SampleCount,
-		TotalAvgCPUPercent:   v.TotalAvgCPUPercent,
-		TotalPeakCPUPercent:  v.TotalPeakCPUPercent,
-		TotalAvgMemoryBytes:  v.TotalAvgMemoryBytes,
-		TotalPeakMemoryBytes: v.TotalPeakMemoryBytes,
-		MemorySupported:      v.MemorySupported,
-		Processes: convertList(v.Processes, func(v usecase.AuditBackgroundPerfProcess) AuditBackgroundPerfProcess {
-			return AuditBackgroundPerfProcess(v)
-		}),
-		OnDemand: convertList(v.OnDemand, func(v usecase.AuditBackgroundPerfProcess) AuditBackgroundPerfProcess {
-			return AuditBackgroundPerfProcess(v)
-		}),
+		Status: w.Status, StartedAtMs: w.Start, EndedAtMs: w.End, DurationMs: w.Duration, SampleCount: w.Samples,
+		TotalAvgCPUPercent: w.AvgCPU, TotalPeakCPUPercent: w.PeakCPU, TotalAvgMemoryBytes: w.AvgMemory,
+		TotalPeakMemoryBytes: w.PeakMemory, MemorySupported: w.MemorySupported,
+		Processes: convertList(w.Processes, outAuditBackgroundPerfProcess),
+		OnDemand:  convertList(w.OnDemand, outAuditBackgroundPerfProcess),
 	}
 }
 
-func outAuditListResult(v usecase.AuditListResult) AuditListResult {
-	return AuditListResult{Traces: convertList(v.Traces, outAuditTraceSummary), NextCursor: v.NextCursor, Availability: outAuditAvailability(v.Availability)}
+func outAuditBackgroundPerfProcess(r observability.PerfProcess) AuditBackgroundPerfProcess {
+	return AuditBackgroundPerfProcess{
+		ID: r.ID, Name: r.Name, Runtime: r.Runtime, SampleCount: r.Samples, Activations: r.Activations,
+		AvgCPUPercent: r.AvgCPU, PeakCPUPercent: r.PeakCPU, MemorySupported: r.MemorySupported,
+		AvgMemoryBytes: r.AvgMemory, PeakMemoryBytes: r.PeakMemory,
+	}
 }
 
-func outAuditPluginPerfResult(v usecase.AuditPluginPerfResult) AuditPluginPerfResult {
+func outAuditListResult(v audit.ListResult) AuditListResult {
+	return AuditListResult{
+		Traces:       convertList(v.Traces, outAuditTraceSummary),
+		NextCursor:   v.NextCursor,
+		Availability: outAuditAvailability(v.Availability),
+	}
+}
+
+func outAuditPluginPerfResult(report observability.PerfReport, avail *audit.Availability) AuditPluginPerfResult {
 	return AuditPluginPerfResult{
-		Window:            v.Window,
-		SampleIntervalMs:  v.SampleIntervalMs,
-		ChartResolutionMs: v.ChartResolutionMs,
-		GeneratedMs:       v.GeneratedMs,
-		TimestampsMs:      v.TimestampsMs,
-		ChartGaps:         v.ChartGaps,
-		MemoryChartGaps:   v.MemoryChartGaps,
-		TotalCPUPercent:   v.TotalCPUPercent,
-		PeakCPUPercent:    v.PeakCPUPercent,
-		TotalMemoryBytes:  v.TotalMemoryBytes,
-		PeakMemoryBytes:   v.PeakMemoryBytes,
-		TotalCPUSeries:    v.TotalCPUSeries,
-		TotalMemorySeries: v.TotalMemorySeries,
-		Plugins:           convertList(v.Plugins, func(v usecase.AuditPluginPerfSeries) AuditPluginPerfSeries { return AuditPluginPerfSeries(v) }),
-		BackgroundWindow:  convertPtr(v.BackgroundWindow, outAuditBackgroundPerfWindow),
-		Availability:      convertPtr(v.Availability, outAuditAvailability),
+		Window: report.Window, SampleIntervalMs: observability.PerfInterval.Milliseconds(),
+		GeneratedMs: report.Generated, ChartResolutionMs: report.Resolution, TimestampsMs: report.Timestamps,
+		ChartGaps: report.Gaps, MemoryChartGaps: report.MemoryGaps, TotalCPUPercent: report.TotalCPU, PeakCPUPercent: report.PeakCPU,
+		TotalMemoryBytes: report.TotalMemory, PeakMemoryBytes: report.PeakMemory, TotalCPUSeries: report.CPU, TotalMemorySeries: report.Memory,
+		Plugins: convertList(report.Series, func(row observability.PerfSeries) AuditPluginPerfSeries {
+			c := row.Current
+			return AuditPluginPerfSeries{
+				ID: c.ID, Name: c.Name, Runtime: c.Runtime, PID: c.PID, Running: c.Running, Calls: c.Calls,
+				CurrentCPUPercent: c.CPUPercent, AvgCPUPercent: row.AvgCPU, PeakCPUPercent: row.PeakCPU, CPUSharePercent: row.CPUShare,
+				MemorySupported: row.MemorySupported, CurrentMemoryBytes: c.MemoryBytes, AvgMemoryBytes: row.AvgMemory,
+				PeakMemoryBytes: row.PeakMemory, MemorySharePercent: row.MemoryShare, CPUSeries: row.CPU, MemorySeries: row.Memory,
+			}
+		}),
+		BackgroundWindow: convertPtr(report.Background, outAuditBackgroundPerfWindow),
+		Availability:     convertPtr(avail, outAuditAvailability),
 	}
 }
 
-func outAuditStep(v usecase.AuditStep) AuditStep {
+func outAuditStep(s audit.StepRecord) AuditStep {
 	return AuditStep{
-		Seq:         v.Seq,
-		Stage:       v.Stage,
-		Type:        v.Type,
-		Status:      v.Status,
-		AtMs:        v.AtMs,
-		DurationMs:  v.DurationMs,
-		ActorID:     v.ActorID,
-		AttemptID:   v.AttemptID,
-		OperationID: v.OperationID,
-		ReasonCode:  v.ReasonCode,
-		Meta:        convertPtr(v.Meta, outAuditStepMeta),
+		Seq: s.Seq, Stage: string(s.Stage), Type: string(s.Type), Status: string(s.Status),
+		AtMs: s.AtMs, DurationMs: s.DurationMs, ActorID: s.ActorID, AttemptID: s.AttemptID,
+		OperationID: s.OperationID, ReasonCode: s.ReasonCode, Meta: (*AuditStepMeta)(s.Meta),
 	}
 }
 
-func outAuditStepMeta(v usecase.AuditStepMeta) AuditStepMeta {
-	return AuditStepMeta{
-		ProcessorStage:   v.ProcessorStage,
-		Persist:          v.Persist,
-		Sync:             v.Sync,
-		ExpireSeconds:    v.ExpireSeconds,
-		AddedTags:        v.AddedTags,
-		OnErrorPolicy:    v.OnErrorPolicy,
-		Deduplicated:     v.Deduplicated,
-		TargetID:         v.TargetID,
-		TargetKind:       v.TargetKind,
-		BackendID:        v.BackendID,
-		BindingID:        v.BindingID,
-		Route:            v.Route,
-		TransportPath:    v.TransportPath,
-		RouteOutcome:     v.RouteOutcome,
-		ReceiptStage:     v.ReceiptStage,
-		Disposition:      v.Disposition,
-		Trigger:          v.Trigger,
-		Replayed:         v.Replayed,
-		ActionKey:        v.ActionKey,
-		ExternalEffect:   v.ExternalEffect,
-		ChildTraceID:     v.ChildTraceID,
-		ParentTraceID:    v.ParentTraceID,
-		OSMarker:         v.OSMarker,
-		SourceAppID:      v.SourceAppID,
-		SourceAppName:    v.SourceAppName,
-		ContentType:      v.ContentType,
-		SizeBytes:        v.SizeBytes,
-		ItemCount:        v.ItemCount,
-		TargetCount:      v.TargetCount,
-		ConfirmedCount:   v.ConfirmedCount,
-		RelayStoredCount: v.RelayStoredCount,
-		FailedCount:      v.FailedCount,
-		RemovedCount:     v.RemovedCount,
-		ReceiveTransfer:  v.ReceiveTransfer,
-	}
-}
-
-func outAuditTraceDetail(v usecase.AuditTraceDetail) AuditTraceDetail {
+func outAuditTraceDetail(v audit.TraceDetail) AuditTraceDetail {
 	return AuditTraceDetail{
 		ParentTraceAvailable: v.ParentTraceAvailable,
 		Trace:                outAuditTraceSummary(v.Trace),
@@ -596,84 +630,58 @@ func outAuditTraceDetail(v usecase.AuditTraceDetail) AuditTraceDetail {
 	}
 }
 
-func outAuditTraceSummary(v usecase.AuditTraceSummary) AuditTraceSummary {
+func outAuditTraceSummary(t audit.TraceSummary) AuditTraceSummary {
 	return AuditTraceSummary{
-		TraceID:           v.TraceID,
-		Kind:              v.Kind,
-		Origin:            v.Origin,
-		EntryType:         v.EntryType,
-		HistoryID:         v.HistoryID,
-		ParentTraceID:     v.ParentTraceID,
-		RequestID:         v.RequestID,
-		SourceAppID:       v.SourceAppID,
-		SourceAppName:     v.SourceAppName,
-		SourceAppPlatform: v.SourceAppPlatform,
-		OSMarker:          v.OSMarker,
-		ContentType:       v.ContentType,
-		SizeBytes:         v.SizeBytes,
-		ItemCount:         v.ItemCount,
-		Impact:            v.Impact,
-		PrimaryReason:     v.PrimaryReason,
-		Incomplete:        v.Incomplete,
-		IncompleteReason:  v.IncompleteReason,
-		CreatedMs:         v.CreatedMs,
-		UpdatedMs:         v.UpdatedMs,
-		Stages:            AuditStageSummary(v.Stages),
-		TargetIDs:         v.TargetIDs,
-		AttemptCount:      v.AttemptCount,
-		StepCount:         v.StepCount,
+		TraceID: t.TraceID, Kind: string(t.Kind), Origin: t.Origin, EntryType: t.EntryType,
+		HistoryID: t.HistoryID, ParentTraceID: t.ParentTraceID, RequestID: t.RequestID,
+		SourceAppID: t.SourceAppID, SourceAppName: t.SourceAppName, SourceAppPlatform: t.SourceAppPlatform,
+		OSMarker: t.OSMarker, ContentType: t.ContentType, SizeBytes: t.SizeBytes, ItemCount: t.ItemCount,
+		Impact: string(t.Impact), PrimaryReason: t.PrimaryReason, Incomplete: t.Incomplete, IncompleteReason: t.IncompleteReason,
+		CreatedMs: t.CreatedMs, UpdatedMs: t.UpdatedMs,
+		Stages: AuditStageSummary{
+			Capture: string(t.Stages.Capture), Processing: string(t.Stages.Processing),
+			Commit: string(t.Stages.Commit), Sync: string(t.Stages.Sync),
+			Use: string(t.Stages.Use), End: string(t.Stages.End),
+		},
+		TargetIDs: t.TargetIDs, AttemptCount: t.AttemptCount, StepCount: t.StepCount,
 	}
 }
 
-func outDiagnosticRecord(v usecase.DiagnosticRecord) DiagnosticRecord {
+func outDiagnosticRecord(v observability.DiagnosticRecord) DiagnosticRecord {
 	return DiagnosticRecord{
-		Stage:       DiagnosticStage(v.Stage),
-		Result:      DiagnosticResult(v.Result),
-		Backend:     DiagnosticBackend(v.Backend),
-		ContentKind: DiagnosticContentKind(v.ContentKind),
-		Code:        Code(v.Code),
-		Duration:    v.Duration,
+		Stage: DiagnosticStage(v.Stage), Result: DiagnosticResult(v.Result),
+		Backend: DiagnosticBackend(v.Backend), ContentKind: DiagnosticContentKind(v.ContentKind),
+		Code: Code(v.Code), Duration: v.Duration,
 	}
 }
 
-func outProductEvent(v usecase.ProductEvent) ProductEvent {
+func outProductEvent(v observability.ProductEvent) ProductEvent {
 	return ProductEvent{
-		Name:           v.Name,
-		Product:        v.Product,
-		Result:         v.Result,
-		Code:           Code(v.Code),
-		ContentKind:    DiagnosticContentKind(v.ContentKind),
-		ActionCategory: v.ActionCategory,
-		SourceKind:     v.SourceKind,
+		Name: v.Name, Product: v.Product, Result: v.Result, Code: Code(v.Code),
+		ContentKind: DiagnosticContentKind(v.ContentKind), ActionCategory: v.ActionCategory, SourceKind: v.SourceKind,
 	}
 }
 
-func outTraceSpanFinish(v usecase.TraceSpanFinish) TraceSpanFinish {
+func outTraceSpanFinish(v observability.TraceSpanFinish) TraceSpanFinish {
 	return TraceSpanFinish{
-		Result:         DiagnosticResult(v.Result),
-		Code:           Code(v.Code),
-		Backend:        DiagnosticBackend(v.Backend),
-		ContentKind:    DiagnosticContentKind(v.ContentKind),
-		ActionCategory: v.ActionCategory,
+		Result: DiagnosticResult(v.Result), Code: Code(v.Code),
+		Backend: DiagnosticBackend(v.Backend), ContentKind: DiagnosticContentKind(v.ContentKind), ActionCategory: v.ActionCategory,
 	}
 }
 
-func outTraceSpanSpec(v usecase.TraceSpanSpec) TraceSpanSpec {
+func outTraceSpanSpec(v observability.TraceSpanSpec) TraceSpanSpec {
 	return TraceSpanSpec{
-		Name:         v.Name,
-		Kind:         TraceSpanKind(v.Kind),
-		RemoteParent: v.RemoteParent,
-		Backend:      DiagnosticBackend(v.Backend),
-		ContentKind:  DiagnosticContentKind(v.ContentKind),
+		Name: v.Name, Kind: TraceSpanKind(v.Kind), RemoteParent: v.RemoteParent,
+		Backend: DiagnosticBackend(v.Backend), ContentKind: DiagnosticContentKind(v.ContentKind),
 	}
 }
 
 type hostTracer struct{ Tracer }
 
-func (t hostTracer) StartSpan(ctx context.Context, spec usecase.TraceSpanSpec) (context.Context, func(usecase.TraceSpanFinish)) {
+func (t hostTracer) StartSpan(ctx context.Context, spec observability.TraceSpanSpec) (context.Context, func(observability.TraceSpanFinish)) {
 	next, finish := t.Tracer.StartSpan(ctx, outTraceSpanSpec(spec))
 	if finish == nil {
 		return next, nil
 	}
-	return next, func(result usecase.TraceSpanFinish) { finish(outTraceSpanFinish(result)) }
+	return next, func(result observability.TraceSpanFinish) { finish(outTraceSpanFinish(result)) }
 }

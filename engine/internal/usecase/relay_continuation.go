@@ -13,6 +13,7 @@ import (
 
 	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/fault"
+	"github.com/uniclipboard/unic/engine/internal/observability"
 	"github.com/uniclipboard/unic/engine/internal/transport/relay"
 	"github.com/uniclipboard/unic/internal/peerbackend"
 	"github.com/uniclipboard/unic/internal/relayclient"
@@ -54,7 +55,7 @@ type relayContinuation struct {
 	offer     plugin.RelayHandoffOffer
 	spool     *os.File
 	headerLen int64
-	sendLog   *peerSendLog
+	sendLog   *observability.PeerSendLog
 
 	relay.Session
 	remoteHave   []byte
@@ -73,7 +74,7 @@ func (d *peerDelivery) continuation(ctx context.Context, initial session) *relay
 	}
 	bridge, _ := b.pb.(plugin.PeerRelayHandoffBridge)
 	s := &relayContinuation{
-		backend: b, initial: initial, host: d.h, sendLog: &d.log,
+		backend: b, initial: initial, host: d.h, sendLog: d.log,
 		Bridge: bridge, Peer: initial.Peer, LargeFile: d.view.set.hasLargeFile(),
 		plan: relayPlan{key: d.key, view: d.view},
 	}
@@ -142,7 +143,7 @@ func (d *peerDelivery) sendP2PFirst(parent context.Context, initial session) (tr
 		return transferFact{}, true, err
 	}
 	if b.p2pCoolingDown(initial) {
-		d.log.route(ctx, delivery.RouteRelay, "recent_stall")
+		d.log.Route(ctx, string(delivery.RouteRelay), "recent_stall")
 		res, relayErr := b.sendViaRelay(ctx, s.plan, d.h, d.queued)
 		if relayErr == nil || res.Final() || ctx.Err() != nil {
 			return res, true, relayErr
@@ -209,7 +210,7 @@ func (s *relayContinuation) run(ctx context.Context) (result transferFact, _ boo
 		}
 		s.Close()
 	}()
-	s.sendLog.route(ctx, delivery.RouteP2P, "chunk_window")
+	s.sendLog.Route(ctx, string(delivery.RouteP2P), "chunk_window")
 	res, err := s.sendP2P(ctx)
 	if res.CanUseCompatibility {
 		// The peer declined before opening a delivery. Its cached profile
@@ -258,7 +259,7 @@ func (s *relayContinuation) receiptResult(ctx context.Context, status string, ro
 		return transferFact{NoFallback: true, Route: route}, fault.New(fault.Unavailable, "receiver could not commit the transfer")
 	}
 	if stage == delivery.ReceiptStageRemoteReceived {
-		s.sendLog.firstProgress(ctx, route, "remote_receipt")
+		s.sendLog.FirstProgress(ctx, string(route), "remote_receipt")
 	}
 	return transferFact{Receipt: stage, Route: route}, nil
 }
@@ -464,7 +465,7 @@ func (s *relayContinuation) awaitChunkEvent(ctx context.Context, tick <-chan tim
 			r.storedAt = time.Now().Add(relay.StallTimeout)
 		} else {
 			s.switchReason = "relay_failed"
-			s.sendLog.route(ctx, delivery.RouteP2P, s.switchReason)
+			s.sendLog.Route(ctx, string(delivery.RouteP2P), s.switchReason)
 		}
 	case <-r.progress:
 		s.reportRelayProgress()
@@ -487,7 +488,7 @@ func (s *relayContinuation) applyChunkAck(ctx context.Context, ack plugin.RelayC
 		s.switchReason = "chunk_failed"
 	}
 	if advanced {
-		s.sendLog.firstProgress(ctx, delivery.RouteP2P, "receiver_bytes")
+		s.sendLog.FirstProgress(ctx, string(delivery.RouteP2P), "receiver_bytes")
 		s.backend.clearP2PSlow(s.plan.key.ID, s.initial.Connection)
 		if ack.Status != wire.RelayChunkAckProgress {
 			s.reportProgress(s.chunks.Verified(), "")
@@ -612,7 +613,7 @@ func (s *relayContinuation) startRelay(ctx context.Context) {
 	if relaycrypto.CountBits(s.transferChunks().Verified(), s.env.TotalChunks) > 0 {
 		route = delivery.RouteHybrid
 	}
-	s.sendLog.route(ctx, route, s.switchReason)
+	s.sendLog.Route(ctx, string(route), s.switchReason)
 	uploadCtx, cancel := context.WithCancel(ctx)
 	uploaded := make(chan relayContinuationUpload, 1)
 	progress := make(chan []byte, 1)
@@ -738,7 +739,7 @@ func (s *relayContinuation) sendMissingOverRelay(ctx context.Context) (transferF
 		return s.storedRelay(ctx)
 	}
 	if s.switchReason != "relay_failed" {
-		s.sendLog.route(ctx, delivery.RouteP2P, "relay_failed")
+		s.sendLog.Route(ctx, string(delivery.RouteP2P), "relay_failed")
 	}
 	res, err := s.recoverP2P(ctx)
 	if err == nil || res.Final() {

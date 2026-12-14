@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/internal/observability"
 	lifetime "github.com/uniclipboard/unic/engine/internal/runtime"
 
 	"github.com/uniclipboard/unic/internal/procmetrics"
@@ -37,19 +38,21 @@ func (f fakeBuiltinPlugin) Start(context.Context) error                         
 func (f fakeBuiltinPlugin) Close(context.Context) error                            { return nil }
 
 func TestPluginPerfSamplingAndFiltering(t *testing.T) {
-	e := &Node{perf: newPluginPerfTracker()}
+	obs, _ := observability.Open(observability.Config{Audit: &observability.AuditOptions{Disabled: true}})
+	e := &Node{obs: obs}
 	e.publishPlugins(activePlugins{
 		{id: "ext.ocr", Plugin: fakeProcPlugin{id: "ext.ocr", pid: 4242}},
 		{id: "builtin.preview", Plugin: fakeBuiltinPlugin{id: "builtin.preview"}},
 	})
 	e.lifetime = lifetime.New[Lifecycle, RuntimeState]()
+	e.obs.SetPluginSnapshot(e.pluginSnapshotStrings)
 	e.RegisterHostProcess("gui", 5001)
 	e.RegisterHostProcess("tray", 5002)
 
 	selfPID := os.Getpid()
 	cpuVal := 1.0
 	memVal := uint64(64 * 1024 * 1024)
-	e.perf.probePID = func(pid int) procmetrics.Snapshot {
+	e.obs.SetProbePID(func(pid int) procmetrics.Snapshot {
 		switch pid {
 		case 4242:
 			return procmetrics.Snapshot{
@@ -82,17 +85,17 @@ func TestPluginPerfSamplingAndFiltering(t *testing.T) {
 		default:
 			return procmetrics.Snapshot{CPUStatus: procmetrics.StatusError, MemoryStatus: procmetrics.StatusError}
 		}
-	}
+	})
 
 	t0 := time.Now().Add(-5500 * time.Millisecond)
-	e.perf.sample(e, t0)
+	e.obs.SampleNow(t0, true)
 
 	// Simulate 5 seconds elapsed: ext.ocr used 0.25s CPU (5% CPU), memory grew to 72 MB;
 	// builtin.preview executed for 50ms (1% CPU).
 	cpuVal = 1.25
 	memVal = 72 * 1024 * 1024
-	e.perf.recordExec("builtin.preview", 50*time.Millisecond)
-	e.perf.sample(e, t0.Add(5*time.Second))
+	e.obs.RecordPluginExec("builtin.preview", 50*time.Millisecond)
+	e.obs.SampleNow(t0.Add(5*time.Second), true)
 
 	res, err := e.GetAuditPluginPerf(context.Background(), AuditPluginPerfQuery{Window: "1h", Runtime: "all"})
 	if err != nil {

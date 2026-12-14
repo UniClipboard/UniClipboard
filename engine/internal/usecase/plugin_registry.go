@@ -81,6 +81,18 @@ func (e *Node) pluginSnapshot() (map[ids.Plugin]plugin.Plugin, activePlugins) {
 	return e.plugins.index, e.plugins.ordered
 }
 
+func (e *Node) pluginSnapshotStrings() map[string]plugin.Plugin {
+	index, _ := e.pluginSnapshot()
+	if len(index) == 0 {
+		return nil
+	}
+	out := make(map[string]plugin.Plugin, len(index))
+	for id, p := range index {
+		out[string(id)] = p
+	}
+	return out
+}
+
 func (e *Node) notifyObservers(kind string, objectIDs ...string) {
 	e.plugins.chain.Notify(kind, objectIDs...)
 }

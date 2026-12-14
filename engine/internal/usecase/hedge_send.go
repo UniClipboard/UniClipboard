@@ -88,7 +88,10 @@ func (d *peerDelivery) hedge(parent context.Context, initial session) (transferF
 	view := plan.clip.HedgeView()
 	hedge := delivery.Hedge[catchupClipboard, delivery.ReceiptStage, delivery.TransportRoute]{
 		Controls: &b.controls, Initial: initial, ID: d.clip.WireID, View: view,
-		Authorized: b.hedgeAuthorized, Survivor: b.Survivor, SendControl: bridge.SendHedgeControl, Progress: d.log.firstProgress,
+		Authorized: b.hedgeAuthorized, Survivor: b.Survivor, SendControl: bridge.SendHedgeControl,
+		Progress: func(ctx context.Context, route delivery.TransportRoute, reason string) {
+			d.log.FirstProgress(ctx, string(route), reason)
+		},
 		CheckBinding: func(s session) error {
 			if !b.peerDeliveryAuthorized(s) {
 				return fault.New(fault.PermissionDenied, "peer binding no longer allows this transfer")
@@ -100,7 +103,7 @@ func (d *peerDelivery) hedge(parent context.Context, initial session) (transferF
 			return res, err
 		},
 		Upload: func(ctx context.Context, reason string, cleanup func(func())) (transferFact, error) {
-			d.log.route(ctx, delivery.RouteRelay, reason)
+			d.log.Route(ctx, string(delivery.RouteRelay), reason)
 			plan.reservationCleanup = cleanup
 			return b.sendViaRelay(ctx, plan, d.h, d.queued)
 		},
@@ -108,7 +111,7 @@ func (d *peerDelivery) hedge(parent context.Context, initial session) (transferF
 	if clip.Parts[0].Name == content.MimePNG {
 		hedge.ProgressBytes = v.set.total
 	}
-	d.log.route(parent, delivery.RouteP2P, "small_payload")
+	d.log.Route(parent, string(delivery.RouteP2P), "small_payload")
 	fact, cancelReservation, err := hedge.Run(parent)
 	d.afterReceipt = func() {
 		defer b.e.finishOnlineRelaySend(v.set.c)

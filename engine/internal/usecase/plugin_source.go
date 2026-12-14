@@ -50,7 +50,7 @@ func (c *pluginSource) OpenPart(ctx context.Context, index int) (io.ReadCloser, 
 	}
 	part := c.parts[index]
 	merged, stop := submissionContext(c.ctx, ctx)
-	rc, err := e.ReadContent(merged, c.lease, part.ID)
+	rc, err := e.cs.Read(merged, c.lease, part.ID)
 	if err != nil {
 		c.grants.Failed(content.SourceErr(c.ctx, err))
 		stop()

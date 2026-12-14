@@ -281,6 +281,21 @@ func (cs *Store) shortfallLocked(n int64) int64 {
 	return cs.stored + cs.historyBytes.Load() + cs.Cache.Bytes() + n - cs.limit.Load()
 }
 
+// DirectoryReferences returns only opaque host roots through an explicit lease call.
+func (cs *Store) DirectoryReferences(ctx context.Context, lease LeaseID) ([]string, *fault.Error) {
+	if err := ctx.Err(); err != nil {
+		return nil, fault.Context(err)
+	}
+	c, _ := cs.Lookup(lease, false)
+	if c == nil {
+		return nil, fault.New(fault.ResourceExpired, "directory lease expired")
+	}
+	if p := c.DirectoryPart(directory.MIME); p != nil {
+		return append([]string(nil), p.TreeRoots...), nil
+	}
+	return nil, nil
+}
+
 // LocalFilePath returns the absolute path of an engine-managed file part
 // while lease is held. Referenced files and in-memory parts return Unsupported.
 func (cs *Store) LocalFilePath(lease LeaseID, part PartID) (string, *fault.Error) {

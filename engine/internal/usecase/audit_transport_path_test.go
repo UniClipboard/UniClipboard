@@ -7,6 +7,7 @@ import (
 
 	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/ids"
+	"github.com/uniclipboard/unic/engine/internal/observability"
 	"github.com/uniclipboard/unic/internal/audit"
 	"github.com/uniclipboard/unic/plugin"
 	"github.com/uniclipboard/unic/plugin/rpc"
@@ -23,11 +24,12 @@ func (s *stubTransportPathPeer) ProbePeers(context.Context, []string) ([]rpc.Pee
 }
 
 func TestAuditTransportPathRecording(t *testing.T) {
-	rec, err := audit.Open(audit.Config{DataDir: t.TempDir()})
+	obs, err := observability.Open(observability.Config{DataDir: t.TempDir()})
 	if err != nil {
-		t.Fatalf("audit.Open: %v", err)
+		t.Fatalf("observability.Open: %v", err)
 	}
-	defer func() { _ = rec.Close() }()
+	defer func() { _ = obs.Close() }()
+	rec := obs.Recorder()
 
 	insp := &stubTransportPathPeer{
 		snaps: map[string]rpc.PeerLinkStatus{
@@ -38,7 +40,7 @@ func TestAuditTransportPathRecording(t *testing.T) {
 		},
 	}
 	e := &Node{
-		audit: rec,
+		obs: obs,
 		peerProcs: []*peerProcBackend{
 			{id: "builtin.tailcat", pb: insp},
 			{id: "ext.noinspect", pb: nil},

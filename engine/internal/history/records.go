@@ -26,9 +26,19 @@ var SweepEvery = 30 * time.Second
 // Records shares the profile store with the other use cases. Visibility spans
 // publication of a new record and its associated engine state. Writer serializes
 // mutations with reference accounting, including the last release of a blob.
+// Hooks connects History to sibling owners for change publication and auditing.
+type Hooks struct {
+	ResolveFileRef func(string) content.FileSource
+	MigrationMode  bool
+	OnChanged      func(ids ...string)
+	OnObserver     func(event string, ids ...string)
+	OnDeletedAudit func(id string)
+}
+
 type Records struct {
 	db         *store.Store
 	content    *content.Store
+	hooks      Hooks
 	instance   string
 	key        []byte
 	Dir        string
@@ -37,6 +47,12 @@ type Records struct {
 	Visibility sync.RWMutex
 	Writer     sync.Mutex
 	timer      *time.Timer
+}
+
+// Configure wires History's host reference resolver, migration mode flag, and
+// change/audit callbacks.
+func (h *Records) Configure(hooks Hooks) {
+	h.hooks = hooks
 }
 
 // AttachContent connects History to Content's blob and cache ledgers so
@@ -242,10 +258,44 @@ func (h *Records) Update(id string, expected uint64, newTags *[]string, expires 
 	if err != nil {
 		return store.HistoryItem{}, false, StoreError(err)
 	}
+	if changed {
+		if h.hooks.OnChanged != nil {
+			h.hooks.OnChanged(id)
+		}
+		if h.hooks.OnObserver != nil {
+			h.hooks.OnObserver(plugin.EventUpdated, id)
+		}
+	}
 	return it, changed, nil
 }
 
+// Delete removes one record, surrenders retired blobs, and announces the deletion.
+func (h *Records) Delete(id string, expected uint64) *fault.Error {
+	h.Writer.Lock()
+	changes, err := h.DeleteLocked(id, expected)
+	if err == nil {
+		h.ReleaseChangesLocked(changes)
+	}
+	h.Writer.Unlock()
+	if err != nil {
+		return err
+	}
+	if h.hooks.OnChanged != nil {
+		h.hooks.OnChanged(id)
+	}
+	if h.hooks.OnObserver != nil {
+		h.hooks.OnObserver(plugin.EventDeleted, id)
+	}
+	if h.hooks.OnDeletedAudit != nil {
+		h.hooks.OnDeletedAudit(id)
+	}
+	return nil
+}
+
 func (h *Records) ImportTags(names []string) error {
+	if !h.hooks.MigrationMode {
+		return fault.New(fault.InvalidState, "tag import requires an offline migration session")
+	}
 	tags, err := NormalizeTags(names)
 	if err != nil {
 		return err

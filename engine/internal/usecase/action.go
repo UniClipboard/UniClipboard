@@ -449,7 +449,7 @@ func runActor(ctx context.Context, c *actionContext) error {
 	owner := c.act.plugin
 	started := time.Now()
 	err := owner.Plugin.(plugin.Actor).Run(ctx, actionView{c, c})
-	c.engine.Load().perf.recordExec(string(owner.id), time.Since(started))
+	c.engine.Load().obs.RecordPluginExec(string(owner.id), time.Since(started))
 	return err
 }
 

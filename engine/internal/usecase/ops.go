@@ -13,6 +13,8 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/devices"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/history"
+	"github.com/uniclipboard/unic/engine/internal/ids"
+	"github.com/uniclipboard/unic/engine/internal/observability"
 	"github.com/uniclipboard/unic/engine/internal/operations"
 	"github.com/uniclipboard/unic/engine/internal/receive"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
@@ -347,6 +349,14 @@ func (e *Node) Events() *eventsStream {
 	return &e.events
 }
 
+// Observability returns the Observability owner handle for direct SDK wiring.
+func (e *Node) Observability() *observability.Service {
+	if e == nil {
+		return nil
+	}
+	return e.obs
+}
+
 // Content returns the Content owner handle for direct SDK wiring.
 func (e *Node) Content() *content.Store {
 	if e == nil {
@@ -390,4 +400,22 @@ func (e *Node) StateSnapshotLocked() (State, error) {
 		return State{}, err
 	}
 	return st, nil
+}
+
+// DataDir returns the configured data directory for direct SDK wiring.
+func (e *Node) DataDir() string { return e.opts.DataDir }
+
+// EvictHistory reclaims history space for Content allocations.
+func (e *Node) EvictHistory(need int64) bool { return e.evictHistory(need) }
+
+// EnricherPriority returns the active enricher ordering map for annotation queries.
+func (e *Node) EnricherPriority() map[ids.Plugin]int {
+	_, active := e.pluginSnapshot()
+	order := make(map[ids.Plugin]int)
+	for _, in := range active {
+		if in.Enricher != nil {
+			order[in.id] = len(order) + 1
+		}
+	}
+	return order
 }

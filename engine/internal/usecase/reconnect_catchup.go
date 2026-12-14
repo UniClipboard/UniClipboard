@@ -153,7 +153,7 @@ func (b *peerProcBackend) queueCatchup(ctx context.Context, peer, conn, token st
 		return "candidate_unavailable"
 	}
 	history := HistoryID(candidate.HistoryID)
-	body, failure := e.loadHistoryContentFor(history, true)
+	body, failure := e.hist.LoadContent(string(history), true)
 	if failure != nil {
 		return "candidate_unavailable"
 	}

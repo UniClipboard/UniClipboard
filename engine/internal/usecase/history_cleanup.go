@@ -26,7 +26,7 @@ func (e *Node) auditHistoryEvictions(generation int64, evictions []historyEvicti
 	for i, eviction := range evictions {
 		ids[i] = eviction.ID
 		counts[eviction.Reason]++
-		e.auditHistoryRemoval(e.audit.HistoryRef(generation, eviction.ID), eviction.Reason)
+		e.auditHistoryRemoval(e.obs.Recorder().HistoryRef(generation, eviction.ID), eviction.Reason)
 	}
 	for _, reason := range []string{audit.ReasonHistoryRetention, audit.ReasonHistoryCountLimit, audit.ReasonHistoryStorageLimit} {
 		e.auditHistoryCleanup(generation, counts[reason], reason)

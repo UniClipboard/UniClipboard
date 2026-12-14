@@ -104,7 +104,7 @@ func (e *Node) processContent(ctx context.Context, event pipelineEvent, c *conte
 		step := processing.Run(ctx, p, func(call context.Context, patch *plugins.Patch) error {
 			started := time.Now()
 			err := p.Impl.Process(call, processView{&processingContext{Patch: patch, event: event, item: w.item}})
-			e.perf.recordExec(p.ID, time.Since(started))
+			e.obs.RecordPluginExec(p.ID, time.Since(started))
 			return err
 		})
 		policy := processing.Policy()

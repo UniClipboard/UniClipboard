@@ -7,7 +7,6 @@ import (
 
 	"github.com/uniclipboard/unic/engine/internal/content"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
-	"github.com/uniclipboard/unic/engine/internal/usecase"
 	"github.com/uniclipboard/unic/internal/directory"
 	"github.com/uniclipboard/unic/sourceapp"
 )
@@ -299,21 +298,31 @@ func (e *Engine) FileReference(ctx context.Context, lease LeaseID, part PartID) 
 
 // DirectoryReferences returns only opaque host roots through an explicit lease call.
 func (e *Engine) DirectoryReferences(ctx context.Context, l LeaseID) ([]string, error) {
-	result, err := e.instance().DirectoryReferences(ctx, content.LeaseID(l))
+	result, err := e.cs.DirectoryReferences(ctx, content.LeaseID(l))
 	return result, publicError(err)
 }
 
 // ListHistoryFolder lists the direct children of a directory-reference record
 // as they are now. The read is bounded by limit and never follows links.
 func (e *Engine) ListHistoryFolder(ctx context.Context, id HistoryID, limit int) ([]FolderEntry, bool, error) {
-	result, extra, err := e.instance().ListHistoryFolder(ctx, usecase.HistoryID(id), limit)
+	release, gerr := e.rt.Admit(ctx, lifecycle.AdmitHistoryContent)
+	if gerr != nil {
+		return nil, false, publicError(gerr)
+	}
+	defer release()
+	result, extra, err := e.hist.ListFolder(ctx, string(id), limit)
 	return convertList(result, func(v content.FolderEntry) FolderEntry { return FolderEntry(v) }), extra, publicError(err)
 }
 
 // DirectoryPaths materializes a leased immutable tree for a platform clipboard.
 // Hard links reuse retained payload bytes; cross-filesystem copies are charged.
 func (e *Engine) DirectoryPaths(ctx context.Context, lease LeaseID) ([]string, error) {
-	result, err := e.instance().DirectoryPaths(ctx, content.LeaseID(lease))
+	release, gerr := e.rt.Admit(ctx, lifecycle.AdmitQuery)
+	if gerr != nil {
+		return nil, publicError(gerr)
+	}
+	defer release()
+	result, err := e.cs.Paths(ctx, content.LeaseID(lease), e.node.DataDir(), e.node.EvictHistory)
 	return result, publicError(err)
 }
 

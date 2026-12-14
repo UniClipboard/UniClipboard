@@ -14,6 +14,7 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/ids"
+	"github.com/uniclipboard/unic/engine/internal/observability"
 	"github.com/uniclipboard/unic/engine/internal/transport/lan"
 
 	syncpolicy "github.com/uniclipboard/unic/engine/internal/policy"
@@ -161,7 +162,7 @@ func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h *dispatch
 	sends := make([]scheduledPeerSend, 0, len(planned))
 	for _, pt := range planned {
 		d := &peerDelivery{b: b, h: h, dispatcher: disp, plannedPeerSend: pt, queued: time.Now(),
-			log: peerSendLog{logger: e.log, backend: diagnosticBackend(b.id), kind: diagnosticKind(pt.view.set.c)}}
+			log: observability.NewPeerSendLog(e.log, diagnosticBackend(b.id), diagnosticKind(pt.view.set.c), time.Time{})}
 		d.job = delivery.Job[relaySharedBatch]{
 			Peer: pt.key.ID, Submission: ctxSubmission, Manual: pt.view.manual, Catchup: pt.view.reconnectCatchup.id != "", Sequence: pt.view.sendSeq,
 			Run: d.run, Drop: d.drop,
@@ -188,14 +189,14 @@ type peerDelivery struct {
 	dispatcher      plugin.PeerDispatcher
 	job             delivery.Job[relaySharedBatch]
 	queued, attempt time.Time
-	log             peerSendLog
+	log             *observability.PeerSendLog
 	afterReceipt    func()
 }
 
 func (d *peerDelivery) queueEvent(result DiagnosticResult, code fault.Code) {
 	wait := time.Since(d.queued)
-	d.b.e.diagnostic(context.Background(), DiagnosticRecord{Stage: "send_queue", Result: result, Code: code, Backend: d.log.backend, ContentKind: d.log.kind, Duration: wait})
-	d.log.queue(context.Background(), result, wait)
+	d.b.e.diagnostic(context.Background(), DiagnosticRecord{Stage: "send_queue", Result: result, Code: code, Backend: d.log.Backend(), ContentKind: d.log.Kind(), Duration: wait})
+	d.log.Queue(context.Background(), result, wait)
 }
 
 func (d *peerDelivery) drop(err error) {
@@ -219,18 +220,18 @@ func (d *peerDelivery) run(parent context.Context) {
 		return
 	}
 	e := d.b.e
-	d.log.started = time.Now()
+	d.log.SetStarted(time.Now())
 	d.queueEvent("started", "")
 	d.h.Report(d.key, delivery.Update{State: delivery.TargetSending})
 	d.h.Report(d.key, delivery.Update{Progress: &delivery.TransferProgress{TotalBytes: d.view.set.total, PartCount: len(d.view.set.parts)}})
-	span, end := e.startSpan(e.inheritTrace(ctx, d.view.traceCtx), TraceSpanSpec{Name: "unic.sync.send", Kind: TraceSpanClient, Backend: d.log.backend, ContentKind: d.log.kind})
+	span, end := e.startSpan(e.inheritTrace(ctx, d.view.traceCtx), TraceSpanSpec{Name: "unic.sync.send", Kind: TraceSpanClient, Backend: d.log.Backend(), ContentKind: d.log.Kind()})
 	d.clip.TraceParent = e.traceParent(span)
 	fact, err := d.send(ctx)
 	outcome, code := d.finish(ctx, fact, err)
 	if d.afterReceipt != nil {
 		d.afterReceipt()
 	}
-	end(TraceSpanFinish{Result: outcome, Code: code, Backend: d.log.backend, ContentKind: d.log.kind})
+	end(TraceSpanFinish{Result: outcome, Code: code, Backend: d.log.Backend(), ContentKind: d.log.Kind()})
 }
 
 func (d *peerDelivery) finish(ctx context.Context, fact transferFact, err error) (DiagnosticResult, fault.Code) {
@@ -248,7 +249,7 @@ func (d *peerDelivery) finish(ctx context.Context, fact transferFact, err error)
 		if route == "" {
 			route = delivery.RouteP2P
 		}
-		d.log.firstProgress(ctx, route, "remote_receipt")
+		d.log.FirstProgress(ctx, string(route), "remote_receipt")
 	}
 	result, code := d.measure(ctx, state, err, false)
 	switch state {
@@ -282,9 +283,9 @@ func (d *peerDelivery) measure(ctx context.Context, state delivery.TargetState, 
 		e.lifetime.Unlock()
 	}
 	if !d.attempt.IsZero() {
-		e.diagnostic(ctx, DiagnosticRecord{Stage: "send", Result: result, Backend: d.log.backend, ContentKind: d.log.kind, Code: code, Duration: time.Since(d.attempt)})
+		e.diagnostic(ctx, DiagnosticRecord{Stage: "send", Result: result, Backend: d.log.Backend(), ContentKind: d.log.Kind(), Code: code, Duration: time.Since(d.attempt)})
 		if result == "failed" && !resuming {
-			e.logPipelineFailure(ctx, "send", result, d.log.backend, d.log.kind, code)
+			e.logPipelineFailure(ctx, "send", result, d.log.Backend(), d.log.Kind(), code)
 		}
 	}
 	return result, code
@@ -295,9 +296,9 @@ func (d *peerDelivery) send(ctx context.Context) (transferFact, error) {
 	if shared := d.job.Shared; shared != nil {
 		result := shared.arrive(ctx, d.plannedPeerSend)
 		if result.handled {
-			d.attempt = d.log.started
+			d.attempt = d.log.Started()
 			d.h.Report(d.key, delivery.Update{Route: delivery.RouteRelay})
-			d.log.route(ctx, delivery.RouteRelay, "no_session")
+			d.log.Route(ctx, string(delivery.RouteRelay), "no_session")
 			if result.err == nil {
 				d.h.Report(d.key, delivery.Update{Progress: &delivery.TransferProgress{BytesSent: d.view.set.total, TotalBytes: d.view.set.total, PartCount: len(d.view.set.parts)}})
 			}
@@ -369,7 +370,7 @@ func (d *peerDelivery) checkPeerFormats() *fault.Error {
 
 func (d *peerDelivery) sendRelay(ctx context.Context, plan relayPlan, reason string) (transferFact, error) {
 	d.h.Report(d.key, delivery.Update{Route: delivery.RouteRelay})
-	d.log.route(ctx, delivery.RouteRelay, reason)
+	d.log.Route(ctx, string(delivery.RouteRelay), reason)
 	d.attempt = time.Now()
 	return d.b.sendViaRelay(ctx, plan, d.h, d.queued)
 }
@@ -386,7 +387,7 @@ func (d *peerDelivery) preferLocal(ctx context.Context) (transferFact, bool, err
 	if b.lan != nil && b.lan.bridge.CanSendClip() {
 		if c := b.lan.bridge.Dial(ctx, k.ID); c != nil {
 			d.h.Report(k, delivery.Update{Route: delivery.RouteLANDirect})
-			d.log.route(ctx, delivery.RouteLANDirect, "local")
+			d.log.Route(ctx, string(delivery.RouteLANDirect), "local")
 			d.attempt = time.Now()
 			fact, err := b.lan.sendClip(ctx, c, d.view, k, d.clip, d.h)
 			return fact, true, err
@@ -419,7 +420,7 @@ func (d *peerDelivery) preferLocal(ctx context.Context) (transferFact, bool, err
 
 func (d *peerDelivery) stream(ctx context.Context, current session) (transferFact, error) {
 	b, v := d.b, d.view
-	d.log.route(ctx, delivery.RouteP2P, "stream")
+	d.log.Route(ctx, string(delivery.RouteP2P), "stream")
 	for attempt := 0; ; attempt++ {
 		d.attempt = time.Now()
 		res, authorized, err := d.sendOver(ctx, current)

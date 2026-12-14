@@ -2,49 +2,12 @@ package usecase
 
 import (
 	"context"
-	"errors"
-	"net"
 	"time"
 
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/fault"
-	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/engine/internal/observability"
-	"github.com/uniclipboard/unic/plugin/rpc"
 )
-
-type DiagnosticStage string
-type DiagnosticResult string
-type DiagnosticBackend string
-type DiagnosticContentKind string
-
-// DiagnosticRecord contains only bounded categories, never content or IDs.
-type DiagnosticRecord struct {
-	Stage       DiagnosticStage
-	Result      DiagnosticResult
-	Backend     DiagnosticBackend
-	ContentKind DiagnosticContentKind
-	Code        fault.Code
-	Duration    time.Duration
-}
-
-func (e *Node) diagnostic(ctx context.Context, r DiagnosticRecord) {
-	if e.opts.Diagnostics == nil {
-		return
-	}
-	defer isolateDiagnosticPanic()
-	e.opts.Diagnostics(ctx, r)
-}
-
-func diagnosticBackend(id ids.Plugin) DiagnosticBackend {
-	if id == "" {
-		return "none"
-	}
-	if id == BackendTailcat {
-		return "tailcat"
-	}
-	return "external"
-}
 
 // Only audit needs sizes and counts after the diagnostic kind is known.
 func describeContent(c *content.Object, kindOnly bool) observability.Content {
@@ -63,70 +26,6 @@ func describeContent(c *content.Object, kindOnly bool) observability.Content {
 
 func diagnosticKind(c *content.Object) DiagnosticContentKind {
 	return DiagnosticContentKind(describeContent(c, true).Kind())
-}
-
-func diagnosticOutcome(err error) (DiagnosticResult, fault.Code) {
-	if err != nil {
-		if failure := fault.As(err); failure != nil {
-			return failureOutcome(failure.Code, false)
-		}
-	}
-	return "succeeded", ""
-}
-
-// Rejection is specific to inbound admission. Engine errors and matching
-// allowlisted RPC codes must produce the same category.
-func failureOutcome(code fault.Code, receive bool) (DiagnosticResult, fault.Code) {
-	switch code {
-	case fault.Cancelled:
-		return "cancelled", code
-	case fault.LimitExceeded, fault.ResourceExhausted, fault.PermissionDenied:
-		if receive {
-			return "rejected", code
-		}
-	}
-	return "failed", code
-}
-
-func receiveFailureOutcome(err error) (DiagnosticResult, fault.Code) {
-	return failureOutcome(receiveFailureCode(err), true)
-}
-
-func receiveFailureCode(err error) fault.Code {
-	var ee *fault.Error
-	var ne net.Error
-	var re *rpc.Error
-	switch {
-	case errors.As(err, &ee) && ee != nil:
-		return ee.Code
-	case errors.Is(err, context.Canceled):
-		return fault.Cancelled
-	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &ne) && ne.Timeout():
-		return fault.Timeout
-	case errors.As(err, &re):
-		switch re.Code {
-		case rpc.CodeCancelled, rpc.CodeTimeout, rpc.CodeInvalidArgument, rpc.CodeInvalidState,
-			rpc.CodeLimitExceeded, rpc.CodeExhausted, rpc.CodePermission, rpc.CodeInternal:
-			return fault.Code(re.Code)
-		}
-	}
-	return fault.Unavailable
-}
-
-func (e *Node) logPipelineFailure(ctx context.Context, stage DiagnosticStage, result DiagnosticResult, backend DiagnosticBackend, kind DiagnosticContentKind, code fault.Code) {
-	if e.log == nil {
-		return
-	}
-	if code == "" {
-		code = fault.Internal
-	}
-	e.log.WarnContext(ctx, "pipeline.failed",
-		"stage", string(stage),
-		"result", string(result),
-		"backend", string(backend),
-		"content_kind", string(kind),
-		"code", string(code),
-	)
 }
 
 func (e *Node) claimApplyDiagnosticLocked(write *applyTicket, result DiagnosticResult, code fault.Code) (*DiagnosticRecord, func(TraceSpanFinish)) {

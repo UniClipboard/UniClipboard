@@ -23,7 +23,6 @@ import (
 
 	"github.com/uniclipboard/unic/engine/internal/receive"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
-	"github.com/uniclipboard/unic/internal/audit"
 	"github.com/uniclipboard/unic/internal/identity"
 	"github.com/uniclipboard/unic/internal/startuptrace"
 	"github.com/uniclipboard/unic/internal/store"
@@ -38,14 +37,12 @@ type Node struct {
 	res            ResourcePolicy
 	log            *slog.Logger
 
-	lock              *lifecycle.Lock
-	ident             *identity.Identity // unified device identity
-	st                *store.Store
-	audit             *audit.Recorder
-	perf              *pluginPerfTracker
-	auditChangeWindow observability.AuditRefresh
-	defName           string
-	localDeviceInfo   DeviceInfo
+	lock            *lifecycle.Lock
+	ident           *identity.Identity // unified device identity
+	st              *store.Store
+	obs             *observability.Service
+	defName         string
+	localDeviceInfo DeviceInfo
 	// The Engine's baseline sync version is fixed for its lifetime.
 	localSyncCompatibilityVersion uint32
 
@@ -119,10 +116,11 @@ func New(ctx context.Context, opts Options) (*Node, error) {
 	if err != nil {
 		return nil, fault.New(fault.Unavailable, "cannot open the database")
 	}
-	storedFloor, historyErr := opts.historyCapacity(st)
+	maxStored, histMax, storedFloor, historyErr := history.Capacity(st, opts.Resources.MaxStoredBytes, opts.History.MaxBytes)
 	if historyErr != nil {
 		return nil, historyErr
 	}
+	opts.Resources.MaxStoredBytes, opts.History.MaxBytes = maxStored, histMax
 	endHistory := startuptrace.Phase(ctx, "history_open")
 	instance := ids.Instance(ids.Hex(8))
 	hist, expiredHistory, err := history.Open(opts.DataDir, string(instance), st, opts.History.MaxBytes)
@@ -169,23 +167,39 @@ func New(ctx context.Context, opts Options) (*Node, error) {
 		return cur != nil && cur.Host.rc == rc
 	})
 	e.hist.AttachContent(e.cs)
+	e.hist.Configure(history.Hooks{
+		ResolveFileRef: opts.ResolveFileRef,
+		MigrationMode:  opts.MigrationMode,
+		OnChanged:      e.historyChanged,
+		OnObserver:     e.notifyObservers,
+		OnDeletedAudit: func(id string) {
+			e.auditHistoryRemoval(e.auditHistoryTrace(e.auditGeneration(), HistoryID(id), nil), "")
+		},
+	})
 	e.lifetime = lifecycle.New[Lifecycle, RuntimeState]()
 	e.events.Configure(opts.Resources.MaxSubscriptions, opts.Resources.EventBuffer)
 	e.cs.SetLimit(opts.Settings.Storage.MaxBytes)
 	e.relay = newRelayCoordinator(e)
-	if !opts.MigrationMode {
-		if rec, aerr := openEngineAudit(opts.DataDir, opts.Audit, e.notifyAuditChanged); aerr != nil {
-			if e.log != nil {
-				e.log.Warn("audit store unavailable; continuing without local audit log")
-			}
-		} else {
-			e.audit = rec
-			e.auditExpiredHistory(e.auditGeneration(), expiredHistory)
-		}
+	auditOpts := opts.Audit
+	if opts.MigrationMode {
+		auditOpts = &observability.AuditOptions{Disabled: true}
 	}
+	obs, aerr := observability.Open(observability.Config{
+		DataDir:        opts.DataDir,
+		Audit:          auditOpts,
+		Logger:         opts.Logger,
+		Diagnostics:    opts.Diagnostics,
+		ProductEvents:  opts.ProductEvents,
+		Tracer:         opts.Tracer,
+		OnAuditChanged: func() { e.commit(EventAudit) },
+	})
+	if aerr != nil && e.log != nil {
+		e.log.Warn("audit store unavailable; continuing without local audit log")
+	}
+	e.obs = obs
+	e.auditExpiredHistory(e.auditGeneration(), expiredHistory)
 	e.offers = devices.NewOffers(e.lifetime.Mutex(), opts.rendezvous, func() { e.commitLocked(EventPairingCode) })
 	e.syncBackends = append(e.syncBackends, opts.extraBackends...)
-	e.perf = newPluginPerfTracker()
 	endPlugins := startuptrace.Phase(ctx, "plugins_load")
 	if perr := e.loadPlugins(ctx, launches); perr != nil {
 		endPlugins(perr)
@@ -194,7 +208,7 @@ func New(ctx context.Context, opts Options) (*Node, error) {
 		return nil, perr
 	}
 	endPlugins(nil)
-	e.perf.start(e)
+	e.obs.Start(string(e.instance), e.pluginSnapshotStrings)
 	cacheDir := opts.CacheDir
 	if cacheDir == "" {
 		cacheDir = filepath.Join(opts.DataDir, "inbox", "file-cache")
@@ -449,13 +463,11 @@ func (e *Node) finalize() {
 	e.inbox.Clear() // the content store drains their references
 	e.hist.StopSweep()
 	e.lifetime.Unlock()
-	if e.perf != nil {
-		e.perf.stop(e)
-	}
+	e.obs.Stop()
 	e.plugins.close(context.Background())
 	e.cs.Close()
 	_ = os.RemoveAll(e.recvDir())
-	storageErr := errors.Join(e.audit.Close(), e.st.Close())
+	storageErr := errors.Join(e.obs.Close(), e.st.Close())
 	e.lifetime.Lock()
 	closed := e.plugins.ordered
 	e.plugins.ordered, e.plugins.index = nil, nil

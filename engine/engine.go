@@ -17,6 +17,7 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/devices"
 	"github.com/uniclipboard/unic/engine/internal/events"
 	"github.com/uniclipboard/unic/engine/internal/history"
+	"github.com/uniclipboard/unic/engine/internal/observability"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 	"github.com/uniclipboard/unic/engine/internal/usecase"
 )
@@ -25,6 +26,7 @@ import (
 type Engine struct {
 	rt     *lifecycle.Lifetime[usecase.Lifecycle, usecase.RuntimeState]
 	ev     *events.Stream[usecase.EventKind, usecase.ObjectRef]
+	obs    *observability.Service
 	cs     *content.Store
 	hist   *history.Records
 	offers *devices.Offers
@@ -49,7 +51,7 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 	if err != nil {
 		return nil, publicError(err)
 	}
-	return &Engine{rt: n.Runtime(), ev: n.Events(), cs: n.Content(), hist: n.History(), offers: n.Offers(), node: n}, nil
+	return &Engine{rt: n.Runtime(), ev: n.Events(), obs: n.Observability(), cs: n.Content(), hist: n.History(), offers: n.Offers(), node: n}, nil
 }
 
 // Start brings the engine up. Success means the local services are running,

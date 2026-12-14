@@ -13,6 +13,7 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/history"
 	"github.com/uniclipboard/unic/engine/internal/ids"
+	"github.com/uniclipboard/unic/engine/internal/observability"
 	"github.com/uniclipboard/unic/engine/internal/transport/relay"
 	"github.com/uniclipboard/unic/internal/relayclient"
 	"github.com/uniclipboard/unic/internal/relaycrypto"
@@ -74,15 +75,15 @@ type Options struct {
 	// content, addresses, tickets or paths. It must not block. Nil: silent.
 	Logger *slog.Logger
 	// Diagnostics receives fixed business-stage records outside engine locks.
-	Diagnostics func(context.Context, DiagnosticRecord)
+	Diagnostics func(context.Context, observability.DiagnosticRecord)
 	// ProductEvents receives finite completed-action records outside the state mutex.
 	// It must return immediately. Nil disables product event collection.
-	ProductEvents func(context.Context, ProductEvent)
+	ProductEvents func(context.Context, observability.ProductEvent)
 	// Tracer receives bounded, allowlisted span lifecycle callbacks outside the
 	// state mutex using standard-library and public Engine types only.
-	Tracer Tracer
+	Tracer observability.Tracer
 	// Audit configures the local-only audit log. Nil uses defaults.
-	Audit *AuditOptions
+	Audit *observability.AuditOptions
 
 	// Plugins run in this process, in this order, before the engine is
 	// returned: Init and Start happen in New, Close when the engine closes.
@@ -112,6 +113,11 @@ type Options struct {
 	rendezvous           *rendezvous.Client
 	relayClient          *relayclient.Client
 	ConfigureRelayClient func(*relayclient.Config)
+}
+
+// HistoryOptions sets the storage budget at New. Cleanup rules are live Settings.
+type HistoryOptions struct {
+	MaxBytes int64
 }
 
 // ResourcePolicy bounds what the engine keeps. Zero fields mean the defaults.

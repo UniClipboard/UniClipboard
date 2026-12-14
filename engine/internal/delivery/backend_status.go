@@ -5,24 +5,13 @@ import (
 	"context"
 	"slices"
 
-	"github.com/uniclipboard/unic/engine/internal/ids"
+	"github.com/uniclipboard/unic/engine/api"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 	"github.com/uniclipboard/unic/plugin"
 )
 
-// SyncBackendInfo describes a local runtime without secret transport addresses.
-// State reports process/lifecycle availability, not remote connectivity.
-type SyncBackendInfo struct {
-	ID               ids.Plugin    `json:"id"`
-	ImplementationID string        `json:"implementation_id"`
-	TransportKind    TransportKind `json:"transport_kind"`
-	Pairing          bool          `json:"pairing"`
-	ExternalChannels bool          `json:"external_channels"`
-	State            string        `json:"state"`
-}
-
 // ListSyncBackends returns the local runtime availability of assembled sync backends.
-func (s *Service) ListSyncBackends(ctx context.Context) ([]SyncBackendInfo, error) {
+func (s *Service) ListSyncBackends(ctx context.Context) ([]api.SyncBackendInfo, error) {
 	release, err := s.rt.Admit(ctx, lifecycle.AdmitQuery)
 	if err != nil {
 		return nil, err
@@ -32,11 +21,11 @@ func (s *Service) ListSyncBackends(ctx context.Context) ([]SyncBackendInfo, erro
 	life, mode := s.rt.Phase(), s.rt.Mode()
 	defer s.rt.Unlock()
 	backends := s.BackendsLocked()
-	var index map[ids.Plugin]plugin.Plugin
+	var index map[api.PluginID]plugin.Plugin
 	if s.plugins != nil {
 		index = s.plugins.Index
 	}
-	out := make([]SyncBackendInfo, 0, len(backends))
+	out := make([]api.SyncBackendInfo, 0, len(backends))
 	for _, backend := range backends {
 		p := index[backend.ID()]
 		if p == nil {
@@ -53,7 +42,7 @@ func (s *Service) ListSyncBackends(ctx context.Context) ([]SyncBackendInfo, erro
 			state = "suspended"
 		}
 		_, pairing := p.(plugin.PeerPairing)
-		out = append(out, SyncBackendInfo{
+		out = append(out, api.SyncBackendInfo{
 			ID:               backend.ID(),
 			ImplementationID: spec.ID,
 			TransportKind:    backend.Kind(),
@@ -62,7 +51,7 @@ func (s *Service) ListSyncBackends(ctx context.Context) ([]SyncBackendInfo, erro
 			State:            state,
 		})
 	}
-	slices.SortFunc(out, func(a, b SyncBackendInfo) int {
+	slices.SortFunc(out, func(a, b api.SyncBackendInfo) int {
 		return cmp.Compare(a.ID, b.ID)
 	})
 	return out, nil

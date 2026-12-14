@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/events"
 	"github.com/uniclipboard/unic/engine/internal/fault"
@@ -62,7 +63,7 @@ type RestoreSyncResult struct {
 type AppliedReceipt struct {
 	ID           ids.Receipt
 	Content      *content.Object
-	Backend      ids.Plugin
+	Backend      api.PluginID
 	PeerID       ids.Device
 	ChannelID    string
 	SendSeq      uint64

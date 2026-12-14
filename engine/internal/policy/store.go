@@ -3,7 +3,7 @@ package policy
 import (
 	"strings"
 
-	"github.com/uniclipboard/unic/engine/internal/ids"
+	"github.com/uniclipboard/unic/engine/api"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 )
 
@@ -27,13 +27,13 @@ func (s *Store) SelfNameLocked() string {
 }
 
 // BackendPolicyLocked returns the effective sync policy for id.
-func (s *Store) BackendPolicyLocked(id ids.Plugin) BackendSyncPolicy {
+func (s *Store) BackendPolicyLocked(id api.PluginID) BackendSyncPolicy {
 	return s.Settings.BackendPolicy(id)
 }
 
 // CapturePolicyLocked returns the union of backend capture policies (or the
 // default policy when no sync backends are installed).
-func (s *Store) CapturePolicyLocked(backendIDs []ids.Plugin) BackendSyncPolicy {
+func (s *Store) CapturePolicyLocked(backendIDs []api.PluginID) BackendSyncPolicy {
 	if len(backendIDs) == 0 {
 		return DefaultBackendPolicy()
 	}

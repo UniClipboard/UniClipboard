@@ -4,21 +4,12 @@ import (
 	"context"
 	"slices"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/engine/internal/operations"
 	"github.com/uniclipboard/unic/engine/internal/policy"
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/internal/wire"
-)
-
-// BackendTailcat is the ID of the built-in peer-to-peer backend.
-const BackendTailcat ids.Plugin = "builtin.tailcat"
-
-type TransportKind string
-
-const (
-	TransportPeerSessions TransportKind = "peer_sessions"
-	TransportObjectStore  TransportKind = "object_store"
 )
 
 type CatchupSend struct {
@@ -59,13 +50,13 @@ func (v BackendView) SendIntent() string {
 }
 
 // FilterBinding narrows the immutable submission for one automatic target.
-func (v *BackendView) FilterBinding(id ids.Plugin, p store.BindingPolicy, files bool) bool {
+func (v *BackendView) FilterBinding(id api.PluginID, p store.BindingPolicy, files bool) bool {
 	effective := v.BackendPolicy.ForBinding(policy.Send, p)
 	if effective == v.BackendPolicy {
 		return true
 	}
 	if !files || effective.Files {
-		v.Set = BuildBackendSendSet(v.Set.Content, effective, id == BackendTailcat)
+		v.Set = BuildBackendSendSet(v.Set.Content, effective, id == api.BackendTailcat)
 		if len(v.Set.Parts) > 0 {
 			return true
 		}
@@ -101,7 +92,7 @@ func (s *SendOp) Snapshot() operations.Operation {
 // Take the live snapshot inside History's writer. A terminal projection that
 // wins the writer first must never be overwritten by a pending snapshot.
 func (s *Service) RecordSync(id ids.History, active ids.Operation, results []BackendSubmissionResult, targets []TargetStatus) {
-	if active == "" && targets == nil && !slices.ContainsFunc(results, func(r BackendSubmissionResult) bool { return r.Disposition == BackendFailed }) {
+	if active == "" && targets == nil && !slices.ContainsFunc(results, func(r BackendSubmissionResult) bool { return r.Disposition == api.BackendFailed }) {
 		return
 	}
 	updated := s.hist.WriteSyncSummary(string(id), func(item store.HistoryItem, nowMs int64) (string, map[string]store.BackendSync, []store.TargetSync) {

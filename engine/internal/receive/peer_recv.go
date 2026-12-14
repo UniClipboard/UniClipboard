@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/ids"
@@ -46,7 +47,7 @@ func (s *Service) Introduce(ctx context.Context, b *delivery.PeerBackend, r rpc.
 	return s.introduceFn(ctx, b, r)
 }
 
-func (s *Service) PairUsedBy(id ids.Plugin, token [32]byte, proof []byte) bool {
+func (s *Service) PairUsedBy(id api.PluginID, token [32]byte, proof []byte) bool {
 	if s.pairUsedByFn == nil {
 		return false
 	}

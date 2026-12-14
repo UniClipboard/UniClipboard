@@ -10,6 +10,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/devices"
@@ -38,7 +39,7 @@ var _ relay.Receiver = (*Service)(nil)
 type relayAssembly struct {
 	*relay.Assembly
 	mailbox      *relay.Mailbox
-	backendID    ids.Plugin
+	backendID    api.PluginID
 	deliveryMode operations.DeliveryMode
 	opID         ids.Operation
 	cancel       context.CancelFunc
@@ -209,7 +210,7 @@ func (s *Service) OnRelayHandoffChunk(peerID, transferID string, index int, ciph
 	return ack
 }
 
-func (s *Service) authorizedPeerBackend(senderID string) (ids.Plugin, bool) {
+func (s *Service) authorizedPeerBackend(senderID string) (api.PluginID, bool) {
 	for _, pp := range s.deliv.PeerProcs() {
 		ok, err := devices.Allowed(s.st, string(pp.ID()), senderID)
 		if err == nil && ok && pp.SyncEnabled(senderID) {
@@ -219,7 +220,7 @@ func (s *Service) authorizedPeerBackend(senderID string) (ids.Plugin, bool) {
 	return "", false
 }
 
-func (s *Service) verifyReceiveEnvelope(origin string, env relaycrypto.Envelope, now time.Time) (relaycrypto.VerifiedEnvelope, ids.Plugin, string) {
+func (s *Service) verifyReceiveEnvelope(origin string, env relaycrypto.Envelope, now time.Time) (relaycrypto.VerifiedEnvelope, api.PluginID, string) {
 	d, err := s.st.Device(env.SenderID)
 	if err != nil || d.Trust != store.TrustTrusted {
 		return relaycrypto.VerifiedEnvelope{}, "", "permission_denied"

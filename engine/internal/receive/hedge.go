@@ -5,8 +5,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/fault"
-	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/internal/store"
 )
 
@@ -163,7 +163,7 @@ func (s *Service) HedgeResult(peer, transfer, view string) string {
 	return "unknown"
 }
 
-func (s *Service) discardHedge(id hedgeIdentity, backend ids.Plugin) {
+func (s *Service) discardHedge(id hedgeIdentity, backend api.PluginID) {
 	s.rt.Lock()
 	d := s.hedgeReceives[id]
 	s.rt.Unlock()
@@ -172,7 +172,7 @@ func (s *Service) discardHedge(id hedgeIdentity, backend ids.Plugin) {
 	}
 }
 
-func (s *Service) discardHedgeClaim(id hedgeIdentity, d *hedgeReceive, backend ids.Plugin) {
+func (s *Service) discardHedgeClaim(id hedgeIdentity, d *hedgeReceive, backend api.PluginID) {
 	s.rt.Lock()
 	if !d.delivery.BeginDiscardRecord() {
 		s.rt.Unlock()
@@ -197,6 +197,6 @@ func (s *Service) discardHedgeClaim(id hedgeIdentity, d *hedgeReceive, backend i
 	s.sendHedgeNotice(backend, id, d.view, "discarded")
 }
 
-func (s *Service) sendHedgeNotice(backend ids.Plugin, id hedgeIdentity, view, state string) {
+func (s *Service) sendHedgeNotice(backend api.PluginID, id hedgeIdentity, view, state string) {
 	s.deliv.SendHedgeNotice(backend, id.sender, id.transfer, view, state)
 }

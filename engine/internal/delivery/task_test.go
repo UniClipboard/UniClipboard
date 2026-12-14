@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/peerbackend"
 )
 
@@ -17,14 +18,14 @@ func TestEmptyRegistrationNeverSucceeds(t *testing.T) {
 	if got := task.Seal(); got != Failed {
 		t.Fatalf("empty Task.Seal() = %v, want Failed", got)
 	}
-	if task.Register(Target{Backend: "b", Kind: TargetDevice, ID: "p1"}) {
+	if task.Register(Target{Backend: "b", Kind: api.TargetDevice, ID: "p1"}) {
 		t.Fatal("Register succeeded after Seal")
 	}
 }
 
 func TestTaskOwnsTargetsAndTerminalImmutability(t *testing.T) {
 	var task Task
-	k := Target{Backend: "b", Kind: TargetDevice, ID: "p1"}
+	k := Target{Backend: "b", Kind: api.TargetDevice, ID: "p1"}
 	if !task.Register(k) {
 		t.Fatal("first Register failed")
 	}

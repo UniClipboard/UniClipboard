@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/transport/relay"
@@ -43,7 +44,7 @@ type relaySharedBatch struct {
 // Admit only queues that are ready together. Waiting for a busy peer while
 // holding the other peers' queues could deadlock two overlapping dispatches.
 func (b *PeerBackend) enqueueSharedRelay(ctx context.Context, h DispatchReporter, targets []*peerTarget) {
-	if b.id != BackendTailcat {
+	if b.id != api.BackendTailcat {
 		return
 	}
 	var groups [][]*peerTarget

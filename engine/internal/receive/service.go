@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/clipboard"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/delivery"
@@ -52,7 +53,7 @@ type ReceivedContent struct {
 type Receipt struct {
 	ReceivedContent
 	ContentObj          *content.Object
-	Backend             ids.Plugin
+	Backend             api.PluginID
 	TraceCtx            context.Context
 	Expires             time.Time
 	AuditGen            int64
@@ -82,7 +83,7 @@ type ReceiveRequest struct {
 	SendIntent        string
 	SourceApplication *sourceapp.Application
 	TraceParent       string
-	Backend           ids.Plugin
+	Backend           api.PluginID
 	Source            ids.Device
 	Channel           string
 	Ephemeral         bool
@@ -169,7 +170,7 @@ type Service struct {
 	recordHistoryEvictions func(int64, []history.Eviction)
 	enqueueEnrichment      func(int64, string, string, []string)
 	introduceFn            func(context.Context, *delivery.PeerBackend, rpc.Introduce) error
-	pairUsedByFn           func(ids.Plugin, [32]byte, []byte) bool
+	pairUsedByFn           func(api.PluginID, [32]byte, []byte) bool
 
 	rx            rxState
 	hedgeReceives map[hedgeIdentity]*hedgeReceive
@@ -208,7 +209,7 @@ type ServiceConfig struct {
 	RecordHistoryEvictions func(int64, []history.Eviction)
 	EnqueueEnrichment      func(int64, string, string, []string)
 	Introduce              func(context.Context, *delivery.PeerBackend, rpc.Introduce) error
-	PairUsedBy             func(ids.Plugin, [32]byte, []byte) bool
+	PairUsedBy             func(api.PluginID, [32]byte, []byte) bool
 }
 
 func NewService(cfg ServiceConfig) *Service {
@@ -293,7 +294,7 @@ func (s *Service) ActiveDiscardableReceiveLocked() ids.Operation {
 }
 
 // ReceiveFromChannel admits and delivers content pushed by an external-channel plugin.
-func (s *Service) ReceiveFromChannel(_ context.Context, backendID ids.Plugin, channelID string, r plugin.Received) error {
+func (s *Service) ReceiveFromChannel(_ context.Context, backendID api.PluginID, channelID string, r plugin.Received) error {
 	declined := fault.New(fault.Unavailable, "the content was declined")
 	req := ReceiveRequest{
 		SourceApplication: r.SourceApplication,

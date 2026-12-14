@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/events"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/ids"
@@ -24,7 +25,7 @@ import (
 
 // Hooks connects Devices to transport, runtime, and sibling cleanup without cycles.
 type Hooks struct {
-	PeerLinks              func() map[ids.Plugin]map[string]rpc.PeerLinkStatus
+	PeerLinks              func() map[api.PluginID]map[string]rpc.PeerLinkStatus
 	PeerConnected          func(instanceID, deviceID string) bool
 	HasLivePeerVersion     func(binding store.Binding, d store.Device) bool
 	RelayRouteReady        func(deviceID string) bool
@@ -38,7 +39,7 @@ type Hooks struct {
 	OnDeviceChanged        func(id string)
 	OnCandidateChanged     func(id string)
 	OnChannelChanged       func(id string)
-	ChannelBackend         func(id ids.Plugin) (exists, remoteRevocation bool, leaver plugin.ChannelLeaver)
+	ChannelBackend         func(id api.PluginID) (exists, remoteRevocation bool, leaver plugin.ChannelLeaver)
 }
 
 // Service owns persisted device trust, bindings, channels, pairing offers,
@@ -70,7 +71,7 @@ func NewService(st *store.Store, ident *identity.Identity, instance ids.Instance
 	}
 }
 
-func (s *Service) peerLinks() map[ids.Plugin]map[string]rpc.PeerLinkStatus {
+func (s *Service) peerLinks() map[api.PluginID]map[string]rpc.PeerLinkStatus {
 	return s.hooks.PeerLinks()
 }
 
@@ -105,14 +106,14 @@ func (s *Service) ProjectBinding(b store.Binding) DeviceBinding {
 	return s.projectBinding(b, s.peerLinks())
 }
 
-func (s *Service) projectBinding(b store.Binding, links map[ids.Plugin]map[string]rpc.PeerLinkStatus) DeviceBinding {
+func (s *Service) projectBinding(b store.Binding, links map[api.PluginID]map[string]rpc.PeerLinkStatus) DeviceBinding {
 	conn := Disconnected
 	var path string
 	var latencyMs, checkedMs int64
 	connected := s.hooks.PeerConnected(b.InstanceID, b.DeviceID)
 	var st rpc.PeerLinkStatus
 	var hasSt bool
-	if snaps := links[ids.Plugin(b.InstanceID)]; snaps != nil {
+	if snaps := links[api.PluginID(b.InstanceID)]; snaps != nil {
 		st, hasSt = snaps[b.DeviceID]
 	}
 	validSt := hasSt && st.Validate() == nil
@@ -136,7 +137,7 @@ func (s *Service) projectBinding(b store.Binding, links map[ids.Plugin]map[strin
 	}
 }
 
-func (s *Service) projectDevice(d store.Device, bs []store.Binding, links map[ids.Plugin]map[string]rpc.PeerLinkStatus) Device {
+func (s *Service) projectDevice(d store.Device, bs []store.Binding, links map[api.PluginID]map[string]rpc.PeerLinkStatus) Device {
 	out := Device{
 		ID: d.ID, Name: d.Name, ReportedName: d.ReportedName, Trust: d.Trust,
 		Revision: d.Revision, UpdatedMs: d.UpdatedMs,
@@ -363,11 +364,11 @@ func (s *Service) UnpairDevice(id string, expectedRevision int64) *fault.Error {
 
 func (s *Service) projectChannel(c store.Channel) Channel {
 	out := Channel{
-		ID: c.ID, BackendID: ids.Plugin(c.InstanceID), TargetKind: "group",
+		ID: c.ID, BackendID: api.PluginID(c.InstanceID), TargetKind: api.TargetGroup,
 		Name: c.Name, ReportedName: c.ReportedName, Enabled: c.Enabled, AutoApply: c.AutoApply,
 		Revision: c.Revision, UpdatedMs: c.UpdatedMs, LastActiveMs: c.LastActiveMs, LastError: c.LastError,
 	}
-	if exists, remoteRevocation, _ := s.hooks.ChannelBackend(ids.Plugin(c.InstanceID)); exists {
+	if exists, remoteRevocation, _ := s.hooks.ChannelBackend(api.PluginID(c.InstanceID)); exists {
 		out.RemoteRevocation = remoteRevocation
 	}
 	return out
@@ -495,7 +496,7 @@ func (s *Service) RemoveChannel(ctx context.Context, id string, expectedRevision
 		return ChannelStoreError(store.ErrChannelConflict)
 	}
 	generation := s.obs.Generation()
-	if exists, remoteRevocation, leaver := s.hooks.ChannelBackend(ids.Plugin(c.InstanceID)); exists && remoteRevocation {
+	if exists, remoteRevocation, leaver := s.hooks.ChannelBackend(api.PluginID(c.InstanceID)); exists && remoteRevocation {
 		var rerr *fault.Error
 		c, rerr = s.leaveRemoteChannel(ctx, generation, leaver, c)
 		if rerr != nil {
@@ -535,14 +536,14 @@ func (s *Service) leaveRemoteChannel(ctx context.Context, generation int64, leav
 	return c, nil
 }
 
-func (s *Service) ChannelAllowed(backend ids.Plugin, id string) (bool, error) {
+func (s *Service) ChannelAllowed(backend api.PluginID, id string) (bool, error) {
 	c, err := s.st.Channel(id)
 	if errors.Is(err, store.ErrChannelNotFound) {
 		return false, nil
 	} else if err != nil {
 		return false, err
 	}
-	return c.Enabled && ids.Plugin(c.InstanceID) == backend, nil
+	return c.Enabled && api.PluginID(c.InstanceID) == backend, nil
 }
 
 // ---- Candidates ----
@@ -571,7 +572,7 @@ func (s *Service) ListCandidates() ([]Candidate, *fault.Error) {
 		key := r.DeviceID + "\x00" + r.InstanceID
 		c := byKey[key]
 		if c == nil {
-			c = &Candidate{DeviceID: r.DeviceID, BackendID: ids.Plugin(r.InstanceID), Name: r.Name, LastSeenMs: r.SeenMs, Ignored: ign[r.DeviceID]}
+			c = &Candidate{DeviceID: r.DeviceID, BackendID: api.PluginID(r.InstanceID), Name: r.Name, LastSeenMs: r.SeenMs, Ignored: ign[r.DeviceID]}
 			if q, ok := asked[r.DeviceID]; ok && q.InstanceID == r.InstanceID {
 				c.Requested, c.RequestedUntilMs = true, q.RequestedMs+RequestTTL.Milliseconds()
 			}

@@ -5,9 +5,9 @@ import (
 	"os"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/clipboard"
 	"github.com/uniclipboard/unic/engine/internal/content"
-	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/devices"
 	"github.com/uniclipboard/unic/engine/internal/events"
 	"github.com/uniclipboard/unic/engine/internal/fault"
@@ -145,7 +145,7 @@ func (s *Service) authorizeReceiveLocked(t *receiveTicket, rc *Receipt) bool {
 	case t.channel != "":
 		ch, err := s.st.Channel(t.channel)
 		rc.AutoApply = ch.AutoApply
-		return err == nil && ch.Enabled && ids.Plugin(ch.InstanceID) == t.backend
+		return err == nil && ch.Enabled && api.PluginID(ch.InstanceID) == t.backend
 	}
 	b, revision, ok := s.receiveBinding(t)
 	if !ok {
@@ -182,7 +182,7 @@ func (s *Service) commitReceive(t *receiveTicket, pc *submission.ProcessedConten
 		hid = ids.History(prepared.Item.ID)
 	}
 	dedup := s.dedupRecord(t.claim.key)
-	if t.backend == delivery.BackendTailcat && t.channel == "" && !t.ephemeral {
+	if t.backend == api.BackendTailcat && t.channel == "" && !t.ephemeral {
 		dedup.SendSeq, dedup.SendView = t.sendSeq, t.sendView
 	}
 	dedup.RelaySignature = t.relaySignature

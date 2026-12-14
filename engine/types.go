@@ -597,8 +597,6 @@ type SendHistoryRequest struct {
 	CancelOnContext bool
 }
 
-type PluginID string
-
 // WritebackGuard names the observation a future automatic writeback is bound to.
 type WritebackGuard struct {
 	Epoch    string
@@ -634,7 +632,7 @@ func (o Operation) Done() bool {
 }
 
 func cloneState(s State) State {
-	s.Settings.Value.BackendPolicies = convertPolicies[PluginID, BackendSyncPolicy](s.Settings.Value.BackendPolicies)
+	s.Settings.Value.BackendPolicies = convertPolicies[BackendSyncPolicy](s.Settings.Value.BackendPolicies)
 	s.Settings.Value.History.ExcludedTags = slices.Clone(s.Settings.Value.History.ExcludedTags)
 	s.Capabilities.CoreFormats = slices.Clone(s.Capabilities.CoreFormats)
 	s.Capabilities.Restrictions = slices.Clone(s.Capabilities.Restrictions)
@@ -674,7 +672,7 @@ func inCommitRequest(v CommitRequest) submission.CommitRequest {
 		RequestID:       ids.Request(v.RequestID),
 		LeaseID:         content.LeaseID(v.LeaseID),
 		WritebackGuard:  (*operations.WritebackGuard)(v.WritebackGuard),
-		BackendIDs:      values[ids.Plugin](v.BackendIDs),
+		BackendIDs:      slices.Clone(v.BackendIDs),
 		DeviceIDs:       values[ids.Device](v.DeviceIDs),
 		LocalOnly:       v.LocalOnly,
 		SuppressCue:     v.SuppressCue,
@@ -697,7 +695,7 @@ func inSendHistoryRequest(v SendHistoryRequest) submission.SendHistoryRequest {
 		RequestID:       ids.Request(v.RequestID),
 		HistoryID:       ids.History(v.HistoryID),
 		DeviceIDs:       values[ids.Device](v.DeviceIDs),
-		BackendIDs:      values[ids.Plugin](v.BackendIDs),
+		BackendIDs:      slices.Clone(v.BackendIDs),
 		CancelOnContext: v.CancelOnContext,
 	}
 }
@@ -711,7 +709,7 @@ func inSettings(v Settings) syncpolicy.Settings {
 		RendezvousURL:   v.RendezvousURL,
 		Limits:          syncpolicy.TransferLimits(v.Limits),
 		Sync:            inSyncSettings(v.Sync),
-		BackendPolicies: convertPolicies[ids.Plugin, syncpolicy.BackendSyncPolicy](v.BackendPolicies),
+		BackendPolicies: convertPolicies[syncpolicy.BackendSyncPolicy](v.BackendPolicies),
 	}
 }
 
@@ -720,7 +718,7 @@ func inSubmitRequest(v SubmitRequest) submission.SubmitRequest {
 		RequestID:  ids.Request(v.RequestID),
 		LeaseID:    content.LeaseID(v.LeaseID),
 		Origin:     operations.Origin(v.Origin),
-		BackendIDs: values[ids.Plugin](v.BackendIDs),
+		BackendIDs: slices.Clone(v.BackendIDs),
 		DeviceIDs:  values[ids.Device](v.DeviceIDs),
 	}
 }
@@ -785,7 +783,7 @@ func outPairingResult(v operations.PairingResult) PairingResult {
 
 func outReceiveOperation(v operations.ReceiveOperation) ReceiveOperation {
 	return ReceiveOperation{
-		BackendID:      PluginID(v.BackendID),
+		BackendID:      v.BackendID,
 		PeerID:         DeviceID(v.PeerID),
 		State:          ReceiveState(v.State),
 		ContentKind:    v.ContentKind,
@@ -822,7 +820,7 @@ func outSettings(v syncpolicy.Settings) Settings {
 		RendezvousURL:   v.RendezvousURL,
 		Limits:          Limits(v.Limits),
 		Sync:            outSyncSettings(v.Sync),
-		BackendPolicies: convertPolicies[PluginID, BackendSyncPolicy](v.BackendPolicies),
+		BackendPolicies: convertPolicies[BackendSyncPolicy](v.BackendPolicies),
 	}
 }
 
@@ -861,8 +859,8 @@ func outSyncSettings(v syncpolicy.SyncSettings) SyncSettings {
 
 func outTargetStatus(v delivery.TargetStatus) TargetStatus {
 	return TargetStatus{
-		BackendID:      PluginID(v.BackendID),
-		TargetKind:     SyncTargetKind(v.TargetKind),
+		BackendID:      v.BackendID,
+		TargetKind:     v.TargetKind,
 		TargetID:       v.TargetID,
 		PeerID:         DeviceID(v.PeerID),
 		State:          TargetState(v.State),

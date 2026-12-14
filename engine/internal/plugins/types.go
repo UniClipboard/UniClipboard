@@ -12,9 +12,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/fault"
-	"github.com/uniclipboard/unic/engine/internal/ids"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/luaplugin"
@@ -39,7 +39,7 @@ type LuaSpec struct {
 
 // InstanceSpec is one configured plugin instance in processing order.
 type InstanceSpec struct {
-	ID                 ids.Plugin
+	ID                 api.PluginID
 	Plugin             plugin.Plugin
 	Process            *ProcessSpec
 	Config             plugin.Config
@@ -114,11 +114,11 @@ func LuaInstances(specs []LuaSpec) ([]InstanceSpec, *fault.Error) {
 }
 
 // ValidateSpec validates a plugin spec and its declared capabilities.
-func ValidateSpec(s plugin.Spec, p plugin.Plugin, events []string, builtin, imageFilesAsImages, hasProcess bool, tailcatID string) ([]Action, *fault.Error) {
+func ValidateSpec(s plugin.Spec, p plugin.Plugin, events []string, builtin, imageFilesAsImages, hasProcess bool) ([]Action, *fault.Error) {
 	switch {
 	case !ValidID(s.ID):
 		return nil, InvalidPlugin(s.ID, "invalid ID")
-	case s.ID == tailcatID && !builtin:
+	case s.ID == string(api.BackendTailcat) && !builtin:
 		return nil, InvalidPlugin(s.ID, "builtin.tailcat is reserved")
 	case s.ID == "builtin.preview" && !builtin:
 		return nil, InvalidPlugin(s.ID, "builtin.preview is reserved")
@@ -140,7 +140,7 @@ func ValidateSpec(s plugin.Spec, p plugin.Plugin, events []string, builtin, imag
 }
 
 // OpenBackendDir acquires an exclusive private directory for a backend instance.
-func OpenBackendDir(dataDir string, id ids.Plugin) (string, *lifecycle.Lock, *fault.Error) {
+func OpenBackendDir(dataDir string, id api.PluginID) (string, *lifecycle.Lock, *fault.Error) {
 	if !ValidID(string(id)) {
 		return "", nil, InvalidPlugin(string(id), "invalid ID")
 	}
@@ -173,8 +173,8 @@ func LegacyParts(parts []content.PartDescriptor) []content.PartDescriptor {
 
 // HostNotifier implements plugin.Host with bounded UTF-8 length and 1/sec rate limiting.
 type HostNotifier struct {
-	ID     ids.Plugin
-	Notify func(ids.Plugin, string)
+	ID     api.PluginID
+	Notify func(api.PluginID, string)
 	mu     sync.Mutex
 	last   time.Time
 }

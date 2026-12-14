@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/fault"
@@ -44,7 +45,7 @@ func (s *Service) LANFile(b *delivery.PeerBackend, peer, transfer string) lan.In
 
 type lanInbox struct {
 	s      *Service
-	id     ids.Plugin
+	id     api.PluginID
 	ticket receiveTicket
 	dedup  store.Dedup
 	host   content.LANDirectDestination

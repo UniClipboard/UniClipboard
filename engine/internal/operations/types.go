@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/plugin/rpc"
@@ -88,46 +89,24 @@ type TransferProgress struct {
 	PartCount  int   `json:"part_count,omitempty"`
 }
 
-// SyncTargetKind classifies a sync destination.
-type SyncTargetKind string
-
-const (
-	TargetDevice     SyncTargetKind = "device"
-	TargetRepository SyncTargetKind = "repository"
-	TargetGroup      SyncTargetKind = "group"
-)
-
-// BackendDisposition is one backend's disposition for a commit.
-type BackendDisposition string
-
-const (
-	BackendNotRequested     BackendDisposition = "not_requested"
-	BackendDisabled         BackendDisposition = "disabled"
-	BackendPolicyFiltered   BackendDisposition = "policy_filtered"
-	BackendAutoFileTooLarge BackendDisposition = "auto_file_too_large"
-	BackendNoTargets        BackendDisposition = "no_targets"
-	BackendQueued           BackendDisposition = "queued"
-	BackendFailed           BackendDisposition = "failed"
-)
-
 // BackendSubmissionResult is one backend's decision for a commit.
 type BackendSubmissionResult struct {
-	BackendID   ids.Plugin         `json:"backend_id"`
-	Disposition BackendDisposition `json:"disposition"`
-	Error       *fault.Error       `json:"error,omitempty"`
+	BackendID   api.PluginID           `json:"backend_id"`
+	Disposition api.BackendDisposition `json:"disposition"`
+	Error       *fault.Error           `json:"error,omitempty"`
 }
 
 // TargetStatus is the progress towards one device.
 type TargetStatus struct {
-	BackendID      ids.Plugin        `json:"backend_id,omitempty"`
-	TargetKind     SyncTargetKind    `json:"target_kind,omitempty"`
-	TargetID       string            `json:"target_id,omitempty"`
-	PeerID         ids.Device        `json:"peer_id,omitempty"`
-	State          TargetState       `json:"state"`
-	TransportRoute TransportRoute    `json:"transport_route,omitempty"`
-	ReceiptStage   ReceiptStage      `json:"receipt_stage,omitempty"`
-	Progress       *TransferProgress `json:"progress,omitempty"`
-	Error          *fault.Error      `json:"error,omitempty"`
+	BackendID      api.PluginID       `json:"backend_id,omitempty"`
+	TargetKind     api.SyncTargetKind `json:"target_kind,omitempty"`
+	TargetID       string             `json:"target_id,omitempty"`
+	PeerID         ids.Device         `json:"peer_id,omitempty"`
+	State          TargetState        `json:"state"`
+	TransportRoute TransportRoute     `json:"transport_route,omitempty"`
+	ReceiptStage   ReceiptStage       `json:"receipt_stage,omitempty"`
+	Progress       *TransferProgress  `json:"progress,omitempty"`
+	Error          *fault.Error       `json:"error,omitempty"`
 }
 
 // Outcome summarizes a finished send.
@@ -160,7 +139,7 @@ type ReceiveProgress struct {
 
 // ReceiveOperation tracks an in-flight or recently completed inbound peer transfer.
 type ReceiveOperation struct {
-	BackendID      ids.Plugin      `json:"backend_id"`
+	BackendID      api.PluginID    `json:"backend_id"`
 	PeerID         ids.Device      `json:"peer_id"`
 	State          ReceiveState    `json:"state"`
 	ContentKind    string          `json:"content_kind,omitempty"`

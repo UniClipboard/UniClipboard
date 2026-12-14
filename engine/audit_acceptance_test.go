@@ -14,18 +14,17 @@ import (
 
 	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/fault"
-	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/internal/plugins/builtinsecurity"
 	"github.com/uniclipboard/unic/sourceapp"
 )
 
 type auditFakeBackend struct {
-	id     ids.Plugin
+	id     PluginID
 	onSend func(v delivery.BackendView, h delivery.DispatchReporter)
 }
 
-func (f *auditFakeBackend) ID() ids.Plugin               { return f.id }
-func (f *auditFakeBackend) Kind() delivery.TransportKind { return delivery.TransportPeerSessions }
+func (f *auditFakeBackend) ID() PluginID        { return f.id }
+func (f *auditFakeBackend) Kind() TransportKind { return TransportPeerSessions }
 func (f *auditFakeBackend) Submit(_ context.Context, v delivery.BackendView, h delivery.DispatchReporter) (bool, *fault.Error) {
 	if f.onSend != nil {
 		f.onSend(v, h)
@@ -48,7 +47,7 @@ func TestAuditPhase1EndToEndAcceptance(t *testing.T) {
 	fb := &auditFakeBackend{
 		id: "test.sync",
 		onSend: func(v delivery.BackendView, h delivery.DispatchReporter) {
-			k := delivery.Target{Backend: "test.sync", Kind: delivery.TargetDevice, ID: "peer-alpha"}
+			k := delivery.Target{Backend: "test.sync", Kind: TargetDevice, ID: "peer-alpha"}
 			if err := h.Register([]delivery.Target{k}); err != nil {
 				return
 			}
@@ -355,7 +354,7 @@ func TestAuditRestartMarksUnfinishedAttemptUnknown(t *testing.T) {
 	fb := &auditFakeBackend{
 		id: "test.hang",
 		onSend: func(v delivery.BackendView, h delivery.DispatchReporter) {
-			k := delivery.Target{Backend: "test.hang", Kind: delivery.TargetDevice, ID: "peer-offline"}
+			k := delivery.Target{Backend: "test.hang", Kind: TargetDevice, ID: "peer-offline"}
 			_ = h.Register([]delivery.Target{k})
 			close(registered)
 		},

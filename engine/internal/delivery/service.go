@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/devices"
 	"github.com/uniclipboard/unic/engine/internal/events"
@@ -31,8 +32,8 @@ const MaxOnlineRelaySends = 4
 
 // Backend is one outbound sync transport (peer sessions, object store, or external channel).
 type Backend interface {
-	ID() ids.Plugin
-	Kind() TransportKind
+	ID() api.PluginID
+	Kind() api.TransportKind
 	Submit(ctx context.Context, v BackendView, h DispatchReporter) (queued bool, err *fault.Error)
 }
 
@@ -45,7 +46,7 @@ type DispatchRequest struct {
 	ReconnectCatchup    bool
 	LocalOnly           bool
 	IsAction            bool
-	BackendIDs          []ids.Plugin
+	BackendIDs          []api.PluginID
 	DeviceIDs           []ids.Device
 	ExcludeOriginDevice ids.Device
 	AuditTrigger        string
@@ -169,7 +170,7 @@ func (s *Service) BackendsLocked() []Backend {
 }
 
 // ChannelBackend returns the active external-channel PluginBackend for id, if any.
-func (s *Service) ChannelBackend(id ids.Plugin) *PluginBackend {
+func (s *Service) ChannelBackend(id api.PluginID) *PluginBackend {
 	s.rt.Lock()
 	defer s.rt.Unlock()
 	for _, b := range s.syncBackends {
@@ -435,7 +436,7 @@ func IsKnownTransportPath(path string) bool {
 }
 
 func (s *Service) auditTransportPath(k Target, effectiveRoute, cached string) string {
-	if effectiveRoute != string(RouteP2P) || k.Kind != TargetDevice {
+	if effectiveRoute != string(RouteP2P) || k.Kind != api.TargetDevice {
 		return ""
 	}
 	if cached != "" {
@@ -635,7 +636,7 @@ func (d *Dispatch) offer(submit func(DispatchReporter) (bool, *fault.Error)) (bo
 	return ok && err == nil, err
 }
 
-func (s *Service) SelectBackends(selected []ids.Plugin) []Backend {
+func (s *Service) SelectBackends(selected []api.PluginID) []Backend {
 	s.rt.Lock()
 	var out []Backend
 	for _, b := range s.syncBackends {
@@ -661,7 +662,7 @@ func hasFiles(c *content.Object) bool {
 	return policy.HasFiles(PolicyParts(c.Parts))
 }
 
-func initialBackendResults(backends []Backend, disposition BackendDisposition) []BackendSubmissionResult {
+func initialBackendResults(backends []Backend, disposition api.BackendDisposition) []BackendSubmissionResult {
 	results := make([]BackendSubmissionResult, len(backends))
 	for i, backend := range backends {
 		results[i] = BackendSubmissionResult{BackendID: backend.ID(), Disposition: disposition}
@@ -714,26 +715,26 @@ func (s *Service) PrepareDispatch(ctx context.Context, req DispatchRequest, proc
 	useLAN := WantsLAN(req, syncSettings) && (processed.DirectoryPreparationErr != nil || len(processed.Content.Parts) > wire.MaxParts || CrossNetworkFilesTooLarge(processed.Content.Parts, syncSettings.CrossNetworkFileMaxBytes))
 	switch {
 	case !syncSettings.Enabled:
-		return PreparedDispatch{Disposition: operations.SyncDisabled, Results: initialBackendResults(backends, BackendDisabled)}, nil
+		return PreparedDispatch{Disposition: operations.SyncDisabled, Results: initialBackendResults(backends, api.BackendDisabled)}, nil
 	case (req.Origin == operations.OriginClipboard || req.Origin == operations.OriginAutomatic) && !syncSettings.Automatic:
-		return PreparedDispatch{Disposition: operations.SyncNotRequested, Results: initialBackendResults(backends, BackendNotRequested)}, nil
+		return PreparedDispatch{Disposition: operations.SyncNotRequested, Results: initialBackendResults(backends, api.BackendNotRequested)}, nil
 	case !processed.Sync:
-		return PreparedDispatch{Disposition: operations.SyncNotRequested, Results: initialBackendResults(backends, BackendNotRequested)}, nil
+		return PreparedDispatch{Disposition: operations.SyncNotRequested, Results: initialBackendResults(backends, api.BackendNotRequested)}, nil
 	case useLAN:
 		return s.dispatchLAN(ctx, d, backends, BackendView{WorkContext: workContext}), nil
 	case content.DirectoryReference(processed.Content) && !processed.CrossNetworkFileBlocked && processed.DirectoryPreparationErr == nil:
-		return PreparedDispatch{Disposition: operations.SyncNotRequested, Results: initialBackendResults(backends, BackendNotRequested)}, nil
+		return PreparedDispatch{Disposition: operations.SyncNotRequested, Results: initialBackendResults(backends, api.BackendNotRequested)}, nil
 	case req.Origin != operations.OriginExplicit && (processed.CrossNetworkFileBlocked || CrossNetworkFilesTooLarge(processed.Content.Parts, syncSettings.CrossNetworkFileMaxBytes)):
 		processed.CrossNetworkFileBlocked = true
-		return PreparedDispatch{Disposition: operations.SyncPolicyFilter, Results: initialBackendResults(backends, BackendAutoFileTooLarge)}, nil
+		return PreparedDispatch{Disposition: operations.SyncPolicyFilter, Results: initialBackendResults(backends, api.BackendAutoFileTooLarge)}, nil
 	case processed.DirectoryPreparationErr != nil:
-		results := initialBackendResults(backends, BackendFailed)
+		results := initialBackendResults(backends, api.BackendFailed)
 		for i := range results {
 			results[i].Error = cloneFault(processed.DirectoryPreparationErr)
 		}
 		return PreparedDispatch{Disposition: operations.SyncFailed, Results: results, SyncError: cloneFault(processed.DirectoryPreparationErr)}, nil
 	case len(processed.Content.Parts) > wire.MaxParts:
-		return PreparedDispatch{Disposition: operations.SyncPolicyFilter, Results: initialBackendResults(backends, BackendPolicyFiltered)}, nil
+		return PreparedDispatch{Disposition: operations.SyncPolicyFilter, Results: initialBackendResults(backends, api.BackendPolicyFiltered)}, nil
 	case len(backends) == 0:
 		return PreparedDispatch{Disposition: operations.SyncNoBackend}, nil
 	}
@@ -741,7 +742,7 @@ func (s *Service) PrepareDispatch(ctx context.Context, req DispatchRequest, proc
 	return s.offerProcessed(ctx, workContext, d, processed, backends, settings), nil
 }
 
-func (s *Service) policyOf(id ids.Plugin) policy.BackendSyncPolicy {
+func (s *Service) policyOf(id api.PluginID) policy.BackendSyncPolicy {
 	s.rt.Lock()
 	defer s.rt.Unlock()
 	return s.pol.BackendPolicyLocked(id)
@@ -750,14 +751,14 @@ func (s *Service) policyOf(id ids.Plugin) policy.BackendSyncPolicy {
 func (s *Service) offerProcessed(ctx, workContext context.Context, d *Dispatch, processed *DispatchPayload, backends []Backend, settings policy.Settings) PreparedDispatch {
 	sendSeq := processed.SendSequence
 	for _, b := range backends {
-		if sendSeq != 0 || b.Kind() != TransportPeerSessions {
+		if sendSeq != 0 || b.Kind() != api.TransportPeerSessions {
 			continue
 		}
 		var err error
 		sendSeq, err = s.st.NextSendSequence(ctx)
 		if err != nil {
 			failure := history.StoreError(err)
-			results := initialBackendResults(backends, BackendFailed)
+			results := initialBackendResults(backends, api.BackendFailed)
 			for i := range results {
 				results[i].Error = failure
 			}
@@ -804,18 +805,18 @@ func (s *Service) offerBackend(ctx context.Context, d *Dispatch, backend Backend
 	set, skipped, err := s.prepareBackendSet(ctx, d.content, backend, view)
 	switch {
 	case err != nil:
-		result.Disposition, result.Error = BackendFailed, err
+		result.Disposition, result.Error = api.BackendFailed, err
 	case skipped != "":
 		result.Disposition = skipped
 	case len(set.Parts) == 0:
-		result.Disposition = BackendPolicyFiltered
+		result.Disposition = api.BackendPolicyFiltered
 	case !view.Manual && policy.Rules(view.BackendPolicy).AutoFilesTooLarge(PolicyParts(set.Parts), isDir(set.Content)):
-		result.Disposition = BackendAutoFileTooLarge
-	case backend.Kind() == TransportPeerSessions && policy.CrossNetworkFilesTooLarge(PolicyParts(set.Parts), settings.Sync.CrossNetworkFileMaxBytes):
-		result.Disposition, result.Error = BackendFailed, policy.CrossNetworkFileLimitError()
+		result.Disposition = api.BackendAutoFileTooLarge
+	case backend.Kind() == api.TransportPeerSessions && policy.CrossNetworkFilesTooLarge(PolicyParts(set.Parts), settings.Sync.CrossNetworkFileMaxBytes):
+		result.Disposition, result.Error = api.BackendFailed, policy.CrossNetworkFileLimitError()
 	default:
 		if err := policy.CheckLimits(PolicyParts(set.Parts), set.Total, PolicyLimits(settings.Limits, settings.Sync.CrossNetworkFileMaxBytes)); err != nil {
-			result.Disposition, result.Error = BackendFailed, err
+			result.Disposition, result.Error = api.BackendFailed, err
 			return result
 		}
 		var filtered bool
@@ -825,36 +826,36 @@ func (s *Service) offerBackend(ctx context.Context, d *Dispatch, backend Backend
 		})
 		switch {
 		case queued:
-			result.Disposition = BackendQueued
+			result.Disposition = api.BackendQueued
 		case err != nil && err.Code == fault.SyncDisabled:
-			result.Disposition = BackendDisabled
+			result.Disposition = api.BackendDisabled
 		case err != nil:
-			result.Disposition, result.Error = BackendFailed, err
+			result.Disposition, result.Error = api.BackendFailed, err
 		case filtered:
-			result.Disposition = BackendPolicyFiltered
+			result.Disposition = api.BackendPolicyFiltered
 		default:
-			result.Disposition = BackendNoTargets
+			result.Disposition = api.BackendNoTargets
 		}
 	}
 	return result
 }
 
-func (s *Service) prepareBackendSet(ctx context.Context, c *content.Object, backend Backend, view BackendView) (SendSet, BackendDisposition, *fault.Error) {
+func (s *Service) prepareBackendSet(ctx context.Context, c *content.Object, backend Backend, view BackendView) (SendSet, api.BackendDisposition, *fault.Error) {
 	files, bp := hasFiles(c), view.BackendPolicy
 	if b, ok := backend.(*PluginBackend); files && ok && b.Spec().ExternalChannels {
 		if !b.ImageFilesAsImages() || !bp.Images || len(view.Devices) != 0 {
-			return SendSet{}, BackendPolicyFiltered, nil
+			return SendSet{}, api.BackendPolicyFiltered, nil
 		}
 		if len(b.EnabledChannels()) == 0 {
-			return SendSet{}, BackendNoTargets, nil
+			return SendSet{}, api.BackendNoTargets, nil
 		}
 		set, err := ImageFileSendSet(ctx, c)
 		return set, "", err
 	}
 	if files && !bp.Files {
-		return SendSet{}, BackendPolicyFiltered, nil
+		return SendSet{}, api.BackendPolicyFiltered, nil
 	}
-	return BuildBackendSendSet(c, bp, backend.ID() == BackendTailcat), "", nil
+	return BuildBackendSendSet(c, bp, backend.ID() == api.BackendTailcat), "", nil
 }
 
 func (s *Service) aggregate(d *Dispatch, results []BackendSubmissionResult) PreparedDispatch {
@@ -869,11 +870,11 @@ func (s *Service) aggregate(d *Dispatch, results []BackendSubmissionResult) Prep
 	disposition := operations.SyncPolicyFilter
 	for _, r := range results {
 		switch r.Disposition {
-		case BackendFailed:
+		case api.BackendFailed:
 			return PreparedDispatch{Disposition: operations.SyncFailed, Results: results, SyncError: cloneFault(r.Error)}
-		case BackendDisabled:
+		case api.BackendDisabled:
 			disposition = operations.SyncDisabled
-		case BackendNoTargets:
+		case api.BackendNoTargets:
 			if disposition != operations.SyncDisabled {
 				disposition = operations.SyncNoTargets
 			}

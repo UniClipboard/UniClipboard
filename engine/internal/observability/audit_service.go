@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/ids"
@@ -30,7 +31,7 @@ type ProcessorAuditRecord struct {
 type ReceiveAuditMeta struct {
 	Generation        int64
 	Started           time.Time
-	Backend           ids.Plugin
+	Backend           api.PluginID
 	Source            ids.Device
 	Channel           string
 	Ephemeral         bool
@@ -78,14 +79,14 @@ func CopyHeader(generation int64, c *content.Object) audit.TraceSummary {
 }
 
 // AuditTarget projects a target identity into an allowlisted audit.TargetRecord.
-func AuditTarget(backend ids.Plugin, kind operations.SyncTargetKind, id string, providerOwned bool) audit.TargetRecord {
+func AuditTarget(backend api.PluginID, kind api.SyncTargetKind, id string, providerOwned bool) audit.TargetRecord {
 	t := audit.TargetRecord{BackendID: string(backend)}
 	switch {
-	case kind == operations.TargetRepository:
+	case kind == api.TargetRepository:
 		t.TargetKind = "repository"
 	case providerOwned:
 		t.TargetKind = "provider"
-	case kind == operations.TargetGroup:
+	case kind == api.TargetGroup:
 		t.TargetID, t.TargetKind = id, "channel"
 	default:
 		t.TargetID, t.TargetKind = id, "device"
@@ -235,7 +236,7 @@ func (s *Service) RecordTargetFinal(traceID, attemptID string, opID ids.Operatio
 	target := Target{TargetRecord: rec}
 	target.BackendID = string(t.BackendID)
 	target.Finish(t.TransportRoute, t.ReceiptStage,
-		t.TargetKind == operations.TargetGroup, t.State, FailureReason(t.Error))
+		t.TargetKind == api.TargetGroup, t.State, FailureReason(t.Error))
 	var path string
 	if resolvePath != nil {
 		path = resolvePath(target.Route)

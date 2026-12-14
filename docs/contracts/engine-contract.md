@@ -5,7 +5,7 @@
 - Status: public Go SDK contract. The linked feature contracts specify the implemented history, submission, Action, plugin and device APIs. Section 14 records implementation scope.
 - 日期：2026-11-07
 - 依据：[0003 独立 Engine](../decisions/proposed/0003-engine-sdk.md)、[身份与信任](../architecture/identity-and-trust.md)、[0002 配置](../decisions/proposed/0002-config-file.md)。
-- Scope: the public Go package `github.com/uniclipboard/unic/engine` and its host-facing semantics. The [mobile binding](../architecture/overview.md#expo-mobile-client-and-in-process-engine) embeds the same Engine in the Expo host.
+- Scope: the public Go packages `github.com/uniclipboard/unic/engine` and `github.com/uniclipboard/unic/engine/api` and their host-facing semantics. The [mobile binding](../architecture/overview.md#expo-mobile-client-and-in-process-engine) embeds the same Engine in the Expo host.
 
 本文中的“必须”是实现和契约测试要求。“宿主”指调用 SDK 的平台集成层，不是 GUI。SDK 不直接访问系统剪贴板，不创建 UI，不提供后台常驻保证。
 
@@ -19,6 +19,23 @@
 6. By default, a caller's context controls its call and direct I/O. Admitted work continues after cancellation unless a request opts into work cancellation. Cancellation preserves committed history, trust decisions and successfully imported resources.
 7. 普通查询和事件不含设备地址、票据、剪贴板正文、文件内容或绝对路径。内容只能显式读取，地址和配对码只能显式获取。日志和错误必须脱敏，包括第三方错误。
 8. The built-in peer-session wire uses version 1. When both peers negotiate `clip_ack`, the receiver acknowledges verified Engine receive commit (or clean discard); wire v1 still does not provide remote OS clipboard/paste acknowledgments, resumable transfers or reliable offline delivery. See the [history contract](history-contract.md) for local queries and [sync backend contract](sync-backend-contract.md#transfer-progress-reporting-and-remote-receipt-ack-0034).
+
+### Public data contracts
+
+`engine/api` defines `PluginID`, `TransportKind`, `SyncTargetKind`,
+`BackendDisposition`, `SyncBackendInfo`, `TransferPart`, `TransferOffer`,
+`TransferRepresentation`, `TransferFile` and `TransferContent`. The same names
+in `engine` alias these types. Both packages expose the corresponding constants.
+Existing source can keep its imports. Reflection reports the defining path
+`github.com/uniclipboard/unic/engine/api` for these ten types. Code that
+keys on package paths or formatted Go type names must use the new identity.
+Field order, JSON tags, enum values and wire formats stay unchanged.
+
+`ListSyncBackends` returns a caller-owned snapshot sorted by instance ID.
+A successful empty result is a non-nil slice. `BackendSubmissionResult`
+remains in `engine` to expose only public errors. `engine.TransferInbox`
+owns the host-facing completion and abort methods. After `Complete` returns,
+the caller can reuse every `TransferRepresentation.Data` buffer.
 
 ### Multiple sync backends
 

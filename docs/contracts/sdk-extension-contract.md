@@ -6,7 +6,7 @@
 
 - 状态：历史/提交/Action DTO、插件及 Lua 装配与严格配置已落在 `engine/` 与 `plugin/`；现有基线见[测试记录](../exec/baselines/0004-2026-11-07.md)。
 - 日期：2026-11-08（取消自动写回，改为 Action）。
-- 公开业务类型属于 `github.com/uniclipboard/unic/engine`；插件进程 SDK 属于 `github.com/uniclipboard/unic/plugin`，不依赖 engine。行为分别遵循[提交](pipeline-contract.md)、[历史](history-contract.md)、[Action](clipboard-action-contract.md)、[插件](plugin-contract.md)及[0007](../decisions/proposed/0007-multiple-sync-backends.md)。本文补齐具体字段、可选值与错误映射，不取代它们的状态机。
+- The SDK exposes `engine` and [`engine/api`](engine-contract.md#public-data-contracts). The separate plugin SDK in `github.com/uniclipboard/unic/plugin` does not depend on Engine. 行为分别遵循[提交](pipeline-contract.md)、[历史](history-contract.md)、[Action](clipboard-action-contract.md)、[插件](plugin-contract.md)及[0007](../decisions/proposed/0007-multiple-sync-backends.md)。本文补齐具体字段、可选值与错误映射，不取代它们的状态机。
 
 ## 1. 公共边界与表示
 
@@ -19,12 +19,12 @@ nil 指针表示字段尚无值/不适用，不能用零枚举猜测状态；非
 ## 2. 提交与 Action DTO
 
 ```go
-type PluginID string
+type PluginID = api.PluginID
 type ItemID string
 type HistoryID string
 type SubmissionPhase string
 type SyncDisposition string
-type BackendDisposition string
+type BackendDisposition = api.BackendDisposition
 
 type CommitRequest struct {
     RequestID RequestID
@@ -100,7 +100,7 @@ BackendIDs=nil 表示全部启用后端；非 nil 空切片非法，JSON 适配�
 
 ```go
 type ApplyKind string
-type SyncTargetKind string
+type SyncTargetKind = api.SyncTargetKind
 type ReceiptStage string // "", "local_written", "remote_received", "remote_discarded"
 type TransferProgress struct {
     BytesSent  int64
@@ -240,7 +240,7 @@ Resources retain MaxSubmissions/SubmissionTTL and MaxSyncDedupEntries/SyncDedupT
 
 ```go
 type PluginCapability string
-type TransportKind string
+type TransportKind = api.TransportKind
 type PluginErrorPolicy string
 type PluginConfig map[string]any
 type PluginInstanceSettings struct {

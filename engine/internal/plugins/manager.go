@@ -6,16 +6,14 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/fault"
-	"github.com/uniclipboard/unic/engine/internal/ids"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 	"github.com/uniclipboard/unic/internal/pluginproc"
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/plugin"
 	"github.com/uniclipboard/unic/plugin/rpc"
 )
-
-const builtinTailcatID = "builtin.tailcat"
 
 var validOnErrorPolicies = map[string]bool{
 	"": true, "continue": true, "block_sync": true,
@@ -41,14 +39,14 @@ func Describe[B any](in InstanceSpec) Launch[B] {
 		spec = in.Process.Spec
 	}
 	if in.ID == "" {
-		in.ID = ids.Plugin(spec.ID)
+		in.ID = api.PluginID(spec.ID)
 	}
 	return Launch[B]{InstanceSpec: in, spec: spec}
 }
 
 // Configure resolves Go and Lua plugin instances in explicit processing order
 // and returns the list of enabled backend IDs (including extraBackends).
-func Configure[B any](instances []InstanceSpec, luaSpecs []LuaSpec, order []string, extraBackendIDs []ids.Plugin) ([]Launch[B], []ids.Plugin, *fault.Error) {
+func Configure[B any](instances []InstanceSpec, luaSpecs []LuaSpec, order []string, extraBackendIDs []api.PluginID) ([]Launch[B], []api.PluginID, *fault.Error) {
 	lua, err := LuaInstances(luaSpecs)
 	if err != nil {
 		return nil, nil, err
@@ -92,7 +90,7 @@ func (in *Launch[B]) releaseDir() {
 }
 
 func (in *Launch[B]) validate() *fault.Error {
-	actions, err := ValidateSpec(in.spec, in.Plugin, in.Events, in.Builtin, in.ImageFilesAsImages, in.Process != nil, builtinTailcatID)
+	actions, err := ValidateSpec(in.spec, in.Plugin, in.Events, in.Builtin, in.ImageFilesAsImages, in.Process != nil)
 	if err != nil {
 		return err
 	}
@@ -120,7 +118,7 @@ func (in *Launch[B]) peerBackend() plugin.PeerBackend {
 // BackendHost connects Plugins' lifecycle manager to Delivery and Policy without cycles.
 type BackendHost[B any, P any] struct {
 	ExtraBackends                []B
-	HasBackendLocked             func(ids.Plugin) bool
+	HasBackendLocked             func(api.PluginID) bool
 	BackendCountLocked           func() int
 	SetBackendsLocked            func([]B)
 	RegisterPeerBackend          func(B)
@@ -128,10 +126,10 @@ type BackendHost[B any, P any] struct {
 	SetPreparing                 func(B, bool)
 	ImageFilesAsImages           func(B) bool
 	IsZero                       func(B) bool
-	StartPeerBackend             func(ctx context.Context, id ids.Plugin, spec plugin.Spec, builtin bool, p plugin.Plugin, peer plugin.PeerBackend) (B, *fault.Error)
-	StartChannelBackend          func(id ids.Plugin, spec plugin.Spec, p plugin.Plugin, imageFilesAsImages, live bool) B
-	SetBackendPolicyLocked       func(id ids.Plugin, p P)
-	DeleteBackendPolicyLocked    func(id ids.Plugin)
+	StartPeerBackend             func(ctx context.Context, id api.PluginID, spec plugin.Spec, builtin bool, p plugin.Plugin, peer plugin.PeerBackend) (B, *fault.Error)
+	StartChannelBackend          func(id api.PluginID, spec plugin.Spec, p plugin.Plugin, imageFilesAsImages, live bool) B
+	SetBackendPolicyLocked       func(id api.PluginID, p P)
+	DeleteBackendPolicyLocked    func(id api.PluginID)
 	OnMembershipChangedLocked    func(hasBackend bool)
 	OnReplacementPublishedLocked func()
 }
@@ -143,7 +141,7 @@ type ManagerConfig[B any, P any] struct {
 	Store           *store.Store
 	DataDir         string
 	MaxSyncBackends int
-	Notify          func(ids.Plugin, string)
+	Notify          func(api.PluginID, string)
 	Host            BackendHost[B, P]
 }
 
@@ -154,7 +152,7 @@ type Manager[B any, P any] struct {
 	st      *store.Store
 	dataDir string
 	maxBack int
-	notify  func(ids.Plugin, string)
+	notify  func(api.PluginID, string)
 	host    BackendHost[B, P]
 }
 
@@ -175,7 +173,7 @@ func NewManager[B any, P any](cfg ManagerConfig[B, P]) *Manager[B, P] {
 func (m *Manager[B, P]) Registry() *Registry[B] { return m.reg }
 
 // Snapshot returns the current active plugin index and ordered slots under Runtime.Lock.
-func (m *Manager[B, P]) Snapshot() (map[ids.Plugin]plugin.Plugin, Slots[B]) {
+func (m *Manager[B, P]) Snapshot() (map[api.PluginID]plugin.Plugin, Slots[B]) {
 	m.rt.Lock()
 	defer m.rt.Unlock()
 	return m.reg.Index, m.reg.Ordered
@@ -195,7 +193,7 @@ func (m *Manager[B, P]) SnapshotStrings() map[string]plugin.Plugin {
 }
 
 // EnricherPriority returns 1-based ordering indices for active enricher plugins.
-func (m *Manager[B, P]) EnricherPriority() map[ids.Plugin]int {
+func (m *Manager[B, P]) EnricherPriority() map[api.PluginID]int {
 	_, active := m.Snapshot()
 	return active.EnricherPriority()
 }
@@ -207,7 +205,7 @@ func (m *Manager[B, P]) Enrichers() []*Enricher {
 }
 
 // FindEnricher returns the active enricher for id, if any.
-func (m *Manager[B, P]) FindEnricher(id ids.Plugin) *Enricher {
+func (m *Manager[B, P]) FindEnricher(id api.PluginID) *Enricher {
 	_, active := m.Snapshot()
 	return active.FindEnricher(id)
 }
@@ -232,9 +230,9 @@ func (m *Manager[B, P]) activate(in *Launch[B]) *Slot[B] {
 }
 
 func (m *Manager[B, P]) publishLocked(list Slots[B]) {
-	var index map[ids.Plugin]plugin.Plugin
+	var index map[api.PluginID]plugin.Plugin
 	if len(list) > 0 {
-		index = make(map[ids.Plugin]plugin.Plugin, len(list))
+		index = make(map[api.PluginID]plugin.Plugin, len(list))
 	}
 	backends := slices.Clone(m.host.ExtraBackends)
 	for _, in := range list {
@@ -247,7 +245,7 @@ func (m *Manager[B, P]) publishLocked(list Slots[B]) {
 	m.host.SetBackendsLocked(backends)
 }
 
-func (m *Manager[B, P]) loadOne(ctx context.Context, in *Launch[B], seen map[ids.Plugin]bool, backends *int) (unsupported bool, err *fault.Error) {
+func (m *Manager[B, P]) loadOne(ctx context.Context, in *Launch[B], seen map[api.PluginID]bool, backends *int) (unsupported bool, err *fault.Error) {
 	if err := m.preparePlugin(in); err != nil {
 		return false, err
 	}
@@ -278,7 +276,7 @@ func (m *Manager[B, P]) Load(ctx context.Context, list []Launch[B]) *fault.Error
 			list[i].releaseDir()
 		}
 	}()
-	seen := make(map[ids.Plugin]bool, len(list))
+	seen := make(map[api.PluginID]bool, len(list))
 	backends, unsupported := 0, false
 	for i := range list {
 		unsup, err := m.loadOne(ctx, &list[i], seen, &backends)
@@ -431,19 +429,19 @@ func (m *Manager[B, P]) bindBackendInstances(bindings []store.BackendInstance) *
 }
 
 // ReloadLuaPlugin rebuilds a Lua plugin from source at a callback boundary.
-func (m *Manager[B, P]) ReloadLuaPlugin(ctx context.Context, id ids.Plugin, source string) error {
+func (m *Manager[B, P]) ReloadLuaPlugin(ctx context.Context, id api.PluginID, source string) error {
 	return m.reloadLua(ctx, id, source, nil, nil)
 }
 
 // ConfigureLuaPlugin replaces a Lua plugin with cfg before committing host settings.
-func (m *Manager[B, P]) ConfigureLuaPlugin(ctx context.Context, id ids.Plugin, cfg plugin.Config, commit func() error) error {
+func (m *Manager[B, P]) ConfigureLuaPlugin(ctx context.Context, id api.PluginID, cfg plugin.Config, commit func() error) error {
 	if commit == nil {
 		return fault.New(fault.InvalidArgument, "configuration commit is required")
 	}
 	return m.reloadLua(ctx, id, "", cfg, commit)
 }
 
-func (m *Manager[B, P]) reloadLua(ctx context.Context, id ids.Plugin, source string, cfg plugin.Config, commit func() error) error {
+func (m *Manager[B, P]) reloadLua(ctx context.Context, id api.PluginID, source string, cfg plugin.Config, commit func() error) error {
 	release, gerr := m.rt.Admit(ctx, lifecycle.AdmitMutation)
 	if gerr != nil {
 		return gerr
@@ -454,7 +452,7 @@ func (m *Manager[B, P]) reloadLua(ctx context.Context, id ids.Plugin, source str
 }
 
 // RestartPlugin restarts an unavailable out-of-process plugin.
-func (m *Manager[B, P]) RestartPlugin(ctx context.Context, id ids.Plugin) error {
+func (m *Manager[B, P]) RestartPlugin(ctx context.Context, id api.PluginID) error {
 	release, gerr := m.enterChange(ctx)
 	if gerr != nil {
 		return gerr

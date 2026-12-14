@@ -3,7 +3,7 @@ package delivery
 import (
 	"cmp"
 
-	"github.com/uniclipboard/unic/engine/internal/ids"
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/store"
 )
 
@@ -14,7 +14,7 @@ func SyncTargetUpdates(targets []TargetStatus, nowMs int64) []store.TargetSync {
 	for _, t := range targets {
 		t.TargetID = cmp.Or(t.TargetID, string(t.PeerID))
 		if t.TargetKind == "" && t.PeerID != "" {
-			t.TargetKind = TargetDevice
+			t.TargetKind = api.TargetDevice
 		}
 		if t.BackendID == "" || t.TargetID == "" {
 			continue
@@ -38,10 +38,10 @@ func mergeSyncTargets(previous, updates []store.TargetSync) []store.TargetSync {
 	}
 	index := make(map[key]int, len(previous))
 	for i, t := range previous {
-		index[key{ids.Plugin(t.BackendID), SyncTargetKind(t.TargetKind), t.TargetID}] = i
+		index[key{api.PluginID(t.BackendID), api.SyncTargetKind(t.TargetKind), t.TargetID}] = i
 	}
 	for _, t := range updates {
-		key := key{ids.Plugin(t.BackendID), SyncTargetKind(t.TargetKind), t.TargetID}
+		key := key{api.PluginID(t.BackendID), api.SyncTargetKind(t.TargetKind), t.TargetID}
 		if i, ok := index[key]; ok {
 			previous[i] = t
 		} else {
@@ -84,12 +84,12 @@ func summarize(backends map[string]store.BackendSync, targets []store.TargetSync
 	var pending, sent, failed, skipped bool
 	for id, b := range backends {
 		state := HistorySyncNotRequested
-		switch BackendDisposition(b.Disposition) {
-		case BackendFailed:
+		switch api.BackendDisposition(b.Disposition) {
+		case api.BackendFailed:
 			state, failed = HistorySyncFailed, true
-		case BackendPolicyFiltered, BackendAutoFileTooLarge:
+		case api.BackendPolicyFiltered, api.BackendAutoFileTooLarge:
 			skipped = true
-		case BackendQueued:
+		case api.BackendQueued:
 			s, found := byBackend[id]
 			b.ErrorCode = s.firstError
 			if !found {
@@ -126,7 +126,7 @@ func SummaryForHistory(item store.HistoryItem, results []BackendSubmissionResult
 	}
 	for _, r := range results {
 		b := store.BackendSync{Disposition: string(r.Disposition)}
-		if r.Disposition == BackendFailed && r.Error != nil {
+		if r.Disposition == api.BackendFailed && r.Error != nil {
 			b.ErrorCode = string(r.Error.Code)
 		}
 		backends[string(r.BackendID)] = b

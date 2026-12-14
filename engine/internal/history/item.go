@@ -3,6 +3,7 @@ package history
 import (
 	"sort"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/ids"
@@ -13,7 +14,7 @@ import (
 type Origin struct {
 	Kind     OriginKind
 	DeviceID ids.Device
-	PluginID ids.Plugin
+	PluginID api.PluginID
 }
 
 type PartSummary struct {
@@ -24,15 +25,15 @@ type PartSummary struct {
 }
 
 type BackendSyncState struct {
-	BackendID   ids.Plugin
+	BackendID   api.PluginID
 	State       string
-	Disposition string
+	Disposition api.BackendDisposition
 	ErrorCode   fault.Code
 }
 
 type TargetSyncState struct {
-	BackendID      ids.Plugin
-	TargetKind     string
+	BackendID      api.PluginID
+	TargetKind     api.SyncTargetKind
 	TargetID       string
 	PeerID         ids.Device
 	State          string
@@ -65,7 +66,7 @@ type Item struct {
 func (h *Records) ProjectItem(it store.HistoryItem) Item {
 	out := Item{
 		ID: it.ID, Revision: it.Revision, Kind: Kind(it.Kind),
-		Origin:            Origin{Kind: OriginKind(it.OriginKind), DeviceID: ids.Device(it.DeviceID), PluginID: ids.Plugin(it.PluginID)},
+		Origin:            Origin{Kind: OriginKind(it.OriginKind), DeviceID: ids.Device(it.DeviceID), PluginID: api.PluginID(it.PluginID)},
 		SourceApplication: sourceapp.Decode(it.SourceApplication),
 		CreatedAtMs:       it.CreatedMs, UpdatedAtMs: it.UpdatedMs, LastUsedAtMs: it.LastUsedMs, ExpiresAtMs: it.ExpiresMs,
 		Tags: append([]string{}, it.Tags...), TotalBytes: it.TotalBytes, SyncState: it.SyncState,
@@ -75,17 +76,17 @@ func (h *Records) ProjectItem(it store.HistoryItem) Item {
 	}
 	for b, st := range it.BackendStates {
 		out.BackendSyncStates = append(out.BackendSyncStates, BackendSyncState{
-			BackendID: ids.Plugin(b), State: st.State, Disposition: st.Disposition, ErrorCode: fault.Code(st.ErrorCode),
+			BackendID: api.PluginID(b), State: st.State, Disposition: api.BackendDisposition(st.Disposition), ErrorCode: fault.Code(st.ErrorCode),
 		})
 	}
 	sort.Slice(out.BackendSyncStates, func(i, j int) bool { return out.BackendSyncStates[i].BackendID < out.BackendSyncStates[j].BackendID })
 	for _, t := range it.SyncTargets {
 		item := TargetSyncState{
-			BackendID: ids.Plugin(t.BackendID), TargetKind: t.TargetKind, TargetID: t.TargetID,
+			BackendID: api.PluginID(t.BackendID), TargetKind: api.SyncTargetKind(t.TargetKind), TargetID: t.TargetID,
 			State: t.State, ReceiptStage: t.ReceiptStage, TransportRoute: t.TransportRoute,
 			ErrorCode: fault.Code(t.ErrorCode), UpdatedAtMs: t.UpdatedMs,
 		}
-		if item.TargetKind == "device" && item.TargetID != "" {
+		if item.TargetKind == api.TargetDevice && item.TargetID != "" {
 			item.PeerID = ids.Device(item.TargetID)
 		}
 		out.SyncTargets = append(out.SyncTargets, item)

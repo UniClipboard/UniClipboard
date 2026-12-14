@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/fault"
@@ -25,7 +26,7 @@ import (
 // ActionInfo describes one action a plugin offers.
 type ActionInfo struct {
 	Key         string                `json:"key"` // plugin ID + "/" + action ID
-	PluginID    ids.Plugin            `json:"plugin_id"`
+	PluginID    api.PluginID          `json:"plugin_id"`
 	ID          string                `json:"id"`
 	Title       string                `json:"title"`
 	Icon        string                `json:"icon,omitempty"`
@@ -38,11 +39,11 @@ type ActionInfo struct {
 
 // CueAction is one content-free matched plugin Cue action metadata entry.
 type CueAction struct {
-	Key      string     `json:"key"`
-	PluginID ids.Plugin `json:"plugin_id"`
-	Title    string     `json:"title"`
-	Icon     string     `json:"icon,omitempty"`
-	Priority int        `json:"priority,omitempty"`
+	Key      string       `json:"key"`
+	PluginID api.PluginID `json:"plugin_id"`
+	Title    string       `json:"title"`
+	Icon     string       `json:"icon,omitempty"`
+	Priority int          `json:"priority,omitempty"`
 }
 
 // CueMatch is emitted when a persisted history commit completes. It never

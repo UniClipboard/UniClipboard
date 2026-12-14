@@ -193,13 +193,13 @@ func (e *Engine) ResolveHistoryOpenPath(ctx context.Context, id HistoryID) (stri
 // load, init or start, the old one keeps running. A plugin that failed a
 // callback is unavailable until this succeeds.
 func (e *Engine) ReloadLuaPlugin(ctx context.Context, id PluginID, source string) error {
-	return publicError(e.plugs.ReloadLuaPlugin(ctx, ids.Plugin(id), source))
+	return publicError(e.plugs.ReloadLuaPlugin(ctx, id, source))
 }
 
 // ConfigureLuaPlugin starts a replacement with cfg before committing the host
 // settings. A failed commit discards the replacement.
 func (e *Engine) ConfigureLuaPlugin(ctx context.Context, id PluginID, cfg plugin.Config, commit func() error) error {
-	return publicError(e.plugs.ConfigureLuaPlugin(ctx, ids.Plugin(id), cfg, commit))
+	return publicError(e.plugs.ConfigureLuaPlugin(ctx, id, cfg, commit))
 }
 
 // ReplaceExternalPlugins updates active instances of one implementation as a
@@ -226,19 +226,19 @@ func (e *Engine) StartExternalPlugin(ctx context.Context, in PluginInstance, pol
 // Enricher, or external-channel backend without restarting the Engine.
 // The caller's commit persists disabled state before the process is closed.
 func (e *Engine) StopExternalPlugin(ctx context.Context, id PluginID, commit func() error) error {
-	return publicError(e.plugs.StopExternalPlugin(ctx, ids.Plugin(id), commit))
+	return publicError(e.plugs.StopExternalPlugin(ctx, id, commit))
 }
 
 // RestartPlugin starts a process plugin again after it gave up (state
 // "unavailable") following repeated crashes. In-process plugins and plugins
 // that are running are not restartable.
 func (e *Engine) RestartPlugin(ctx context.Context, id PluginID) error {
-	return publicError(e.plugs.RestartPlugin(ctx, ids.Plugin(id)))
+	return publicError(e.plugs.RestartPlugin(ctx, id))
 }
 
 func inPluginInstance(v PluginInstance) plugins.InstanceSpec {
 	return plugins.InstanceSpec{
-		ID:                 ids.Plugin(v.ID),
+		ID:                 v.ID,
 		Plugin:             v.Plugin,
 		Process:            (*plugins.ProcessSpec)(v.Process),
 		Config:             v.Config,
@@ -261,7 +261,7 @@ func outActionExportFile(v operations.ActionExportFile) ActionExportFile {
 func outActionInfo(v submission.ActionInfo) ActionInfo {
 	return ActionInfo{
 		Key:         v.Key,
-		PluginID:    PluginID(v.PluginID),
+		PluginID:    v.PluginID,
 		ID:          v.ID,
 		Title:       v.Title,
 		Icon:        v.Icon,
@@ -280,7 +280,7 @@ func outActionResult(v submission.ActionResult) ActionResult {
 func outCueAction(v submission.CueAction) CueAction {
 	return CueAction{
 		Key:      v.Key,
-		PluginID: PluginID(v.PluginID),
+		PluginID: v.PluginID,
 		Title:    v.Title,
 		Icon:     v.Icon,
 		Priority: v.Priority,

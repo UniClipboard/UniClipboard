@@ -436,7 +436,7 @@ func TestProgressEventsAreThrottled(t *testing.T) {
 	}
 	defer func() { _ = sub.Close() }()
 
-	k := delivery.Target{Backend: delivery.BackendTailcat, Kind: delivery.TargetDevice, ID: "peer-1"}
+	k := delivery.Target{Backend: BackendTailcat, Kind: TargetDevice, ID: "peer-1"}
 	n.e.rt.Lock()
 	o, gerr := n.e.deliv.ReserveSendLocked("req-throttle", false)
 	if gerr != nil {

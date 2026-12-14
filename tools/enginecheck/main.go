@@ -35,9 +35,19 @@ func main() {
 	added := make(map[string]string)
 	existing := make(map[string]bool)
 	for _, tag := range []string{"", "unic_e2e"} {
-		old, baseline := sdk(before, tag)
-		current, findings := sdk(after, tag)
-		checkCompatibility(old, current)
+		old, oldAPI, baseline := sdk(before, tag)
+		current, api, findings := sdk(after, tag)
+		previous := old.Types
+		if oldAPI == nil && api != nil {
+			previous = relocatedSDK(old, api)
+		}
+		checkCompatibility(previous, current.Types)
+		if oldAPI != nil {
+			if api == nil {
+				log.Fatal("missing engine/api")
+			}
+			checkCompatibility(oldAPI, api)
+		}
 		for key, detail := range findings {
 			if _, found := baseline[key]; found {
 				if strings.HasPrefix(key, "A03 ") {
@@ -65,6 +75,9 @@ func checkCompatibility(old, current *types.Package) {
 		now, ok := current.Scope().Lookup(name).(*types.TypeName)
 		if !ok || t.IsAlias() != now.IsAlias() {
 			log.Fatalf("SDK type identity changed: %s", name)
+		}
+		if old.Path() == contractPath {
+			checkDataType(t, now)
 		}
 	}
 }
@@ -107,7 +120,7 @@ var allowed = map[string][]string{
 	"receive":       {"content", "devices", "delivery", "history", "plugins", "policy", "submission", "clipboard", "operations", "transport", "ids", "runtime", "events", "observability"},
 }
 
-func sdk(dir, tag string) (*types.Package, map[string]string) {
+func sdk(dir, tag string) (*packages.Package, *types.Package, map[string]string) {
 	cfg := &packages.Config{Dir: dir, Mode: packages.LoadSyntax, BuildFlags: []string{"-mod=readonly", "-tags=" + tag}}
 	pkgs, err := packages.Load(cfg, "./engine/...")
 	if err != nil {
@@ -117,7 +130,16 @@ func sdk(dir, tag string) (*types.Package, map[string]string) {
 		log.Fatal("cannot load Engine")
 	}
 	var api *packages.Package
+	var contract *types.Package
 	for _, pkg := range pkgs {
+		if pkg.PkgPath == contractPath {
+			contract = pkg.Types
+			for dep := range pkg.Imports {
+				if strings.HasPrefix(dep, rootPrefix) {
+					log.Fatalf("unexpected Engine dependency: %s imports %s", pkg.PkgPath, dep)
+				}
+			}
+		}
 		if pkg.PkgPath == root {
 			api = pkg
 			continue
@@ -134,7 +156,7 @@ func sdk(dir, tag string) (*types.Package, map[string]string) {
 	if api == nil {
 		log.Fatal("missing public SDK")
 	}
-	return api.Types, inspectBoundaries(api, pkgs)
+	return api, contract, inspectBoundaries(api, pkgs)
 }
 
 type totals struct{ Files, Functions, Decisions, Cognitive, SingleCall int }

@@ -96,7 +96,7 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 	if opts.DataDir == "" {
 		return nil, publicError(fault.New(fault.InvalidArgument, "DataDir is required"))
 	}
-	extraIDs := make([]ids.Plugin, len(opts.extraBackends))
+	extraIDs := make([]PluginID, len(opts.extraBackends))
 	for i, b := range opts.extraBackends {
 		extraIDs[i] = b.ID()
 	}
@@ -252,7 +252,7 @@ func assembleEngine(
 	e.enrich = history.NewEnricher(history.EnricherConfig{
 		Runtime: rt, Store: st, Records: hist, Content: cs, Obs: obs,
 		Enrichers:    func() []*plugins.Enricher { return e.plugs.Enrichers() },
-		FindEnricher: func(id ids.Plugin) *plugins.Enricher { return e.plugs.FindEnricher(id) },
+		FindEnricher: func(id PluginID) *plugins.Enricher { return e.plugs.FindEnricher(id) },
 	})
 	e.maint = history.NewMaintainer(history.MaintainerConfig{
 		Runtime: rt, Events: ev, Policy: pol, Records: hist, Obs: obs,
@@ -270,7 +270,7 @@ func assembleEngine(
 		Introduce: func(_ context.Context, b *delivery.PeerBackend, r rpc.Introduce) error {
 			return delivery.AuthenticateIntroduce(b, r, e.dev.RecordIntroductions)
 		},
-		PairUsedBy: func(backend ids.Plugin, transcript [32]byte, proof []byte) bool {
+		PairUsedBy: func(backend PluginID, transcript [32]byte, proof []byte) bool {
 			return e.dev.PairUsedBy(backend, transcript, proof)
 		},
 	})
@@ -339,7 +339,7 @@ func assembleEngine(
 	e.deliv.SetBackendsLocked(append([]delivery.Backend(nil), opts.extraBackends...))
 	e.plugs = plugins.NewManager(plugins.ManagerConfig[delivery.Backend, syncpolicy.BackendSyncPolicy]{
 		Runtime: rt, Registry: reg, Store: st, DataDir: opts.DataDir, MaxSyncBackends: res.MaxSyncBackends,
-		Notify: wrapPluginNotify(opts.PluginNotify),
+		Notify: opts.PluginNotify,
 		Host: e.deliv.PluginBackendHost(opts.extraBackends, e.dev, e.recv.ReceiveFromChannel,
 			func(hasBackend bool) {
 				if !hasBackend {

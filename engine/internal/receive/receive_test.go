@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/events"
@@ -68,7 +69,7 @@ func TestLANReceivePostCommitDiscardRejectedAfterSeal(t *testing.T) {
 	route := NewRoute()
 	var cancelled atomic.Bool
 	opID := s.startReceiveRoute(operations.ReceiveOperation{
-		BackendID:      delivery.BackendTailcat,
+		BackendID:      api.BackendTailcat,
 		PeerID:         "peer-1",
 		State:          operations.ReceiveReceiving,
 		TransportRoute: delivery.RouteLANDirect,
@@ -106,7 +107,7 @@ func TestLANReceivePreCommitDiscardCancelsBeforeSeal(t *testing.T) {
 	route := NewRoute()
 	var cancelled atomic.Bool
 	opID := s.startReceiveRoute(operations.ReceiveOperation{
-		BackendID:      delivery.BackendTailcat,
+		BackendID:      api.BackendTailcat,
 		PeerID:         "peer-1",
 		State:          operations.ReceiveReceiving,
 		TransportRoute: delivery.RouteLANDirect,
@@ -134,7 +135,7 @@ func TestLANReceivePreCommitDiscardCancelsBeforeSeal(t *testing.T) {
 func TestUnifiedClaimReceiveAtomicOccupancyAndRollback(t *testing.T) {
 	s := newReceiveTestService(t)
 	req1 := ReceiveRequest{
-		Backend:    delivery.BackendTailcat,
+		Backend:    api.BackendTailcat,
 		Source:     "peer-a",
 		Transfer:   "tx-1",
 		View:       "view-1",
@@ -193,7 +194,7 @@ func TestAdmitReceiveRejectsMalformedRequests(t *testing.T) {
 	s := newReceiveTestService(t)
 	base := func(name string) ReceiveRequest {
 		return ReceiveRequest{
-			Backend:  delivery.BackendTailcat,
+			Backend:  api.BackendTailcat,
 			Source:   "peer-1",
 			Origin:   "peer-1",
 			Transfer: "t-" + name,

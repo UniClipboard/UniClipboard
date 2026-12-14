@@ -12,7 +12,6 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/fault"
-	"github.com/uniclipboard/unic/engine/internal/ids"
 )
 
 func TestSubmissionPublicationAndEvents(t *testing.T) {
@@ -248,8 +247,8 @@ type publicationBackend struct {
 	probe func(delivery.DispatchReporter) (bool, *fault.Error)
 }
 
-func (b publicationBackend) ID() ids.Plugin               { return "example.publication" }
-func (b publicationBackend) Kind() delivery.TransportKind { return delivery.TransportObjectStore }
+func (b publicationBackend) ID() PluginID        { return "example.publication" }
+func (b publicationBackend) Kind() TransportKind { return TransportObjectStore }
 func (b publicationBackend) Submit(_ context.Context, _ delivery.BackendView, h delivery.DispatchReporter) (bool, *fault.Error) {
 	return b.probe(h)
 }
@@ -272,7 +271,7 @@ func TestSubmissionPublishesBeforeBackendStarts(t *testing.T) {
 				if err != nil || len(before.Items) != 0 {
 					t.Errorf("backend preparation saw history before commit: %+v, %v", before, err)
 				}
-				key := delivery.Target{Backend: ids.Plugin(backendID), Kind: delivery.TargetRepository, ID: "repository"}
+				key := delivery.Target{Backend: backendID, Kind: TargetRepository, ID: "repository"}
 				if err := h.Register([]delivery.Target{key}); err != nil {
 					return false, err
 				}

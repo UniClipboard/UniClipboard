@@ -3,40 +3,40 @@ package engine
 import (
 	"context"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/engine/internal/receive"
 )
 
-const (
-	BackendTailcat = PluginID(delivery.BackendTailcat)
+type (
+	PluginID               = api.PluginID
+	TransportKind          = api.TransportKind
+	SyncTargetKind         = api.SyncTargetKind
+	BackendDisposition     = api.BackendDisposition
+	SyncBackendInfo        = api.SyncBackendInfo
+	TransferPart           = api.TransferPart
+	TransferOffer          = api.TransferOffer
+	TransferRepresentation = api.TransferRepresentation
+	TransferFile           = api.TransferFile
+	TransferContent        = api.TransferContent
 )
 
-type TransportKind string
-
 const (
-	TransportPeerSessions = TransportKind(delivery.TransportPeerSessions)
-	TransportObjectStore  = TransportKind(delivery.TransportObjectStore)
-)
-
-type SyncTargetKind string
-
-const (
-	TargetDevice     = SyncTargetKind(delivery.TargetDevice)
-	TargetRepository = SyncTargetKind(delivery.TargetRepository)
-	TargetGroup      = SyncTargetKind(delivery.TargetGroup)
-)
-
-type BackendDisposition string
-
-const (
-	BackendNotRequested     = BackendDisposition(delivery.BackendNotRequested)
-	BackendDisabled         = BackendDisposition(delivery.BackendDisabled)
-	BackendPolicyFiltered   = BackendDisposition(delivery.BackendPolicyFiltered)
-	BackendAutoFileTooLarge = BackendDisposition(delivery.BackendAutoFileTooLarge)
-	BackendNoTargets        = BackendDisposition(delivery.BackendNoTargets)
-	BackendQueued           = BackendDisposition(delivery.BackendQueued)
-	BackendFailed           = BackendDisposition(delivery.BackendFailed)
+	BackendTailcat          = api.BackendTailcat
+	TransportPeerSessions   = api.TransportPeerSessions
+	TransportObjectStore    = api.TransportObjectStore
+	TargetDevice            = api.TargetDevice
+	TargetRepository        = api.TargetRepository
+	TargetGroup             = api.TargetGroup
+	BackendNotRequested     = api.BackendNotRequested
+	BackendDisabled         = api.BackendDisabled
+	BackendPolicyFiltered   = api.BackendPolicyFiltered
+	BackendAutoFileTooLarge = api.BackendAutoFileTooLarge
+	BackendNoTargets        = api.BackendNoTargets
+	BackendQueued           = api.BackendQueued
+	BackendFailed           = api.BackendFailed
+	TransferBackendID       = api.TransferBackendID
 )
 
 // BackendSubmissionResult is one backend's decision for a commit.
@@ -46,63 +46,13 @@ type BackendSubmissionResult struct {
 	Error       *Error             `json:"error,omitempty"`
 }
 
-// SyncBackendInfo describes a local runtime without secret transport addresses.
-// State reports process/lifecycle availability, not remote connectivity.
-type SyncBackendInfo struct {
-	ID               PluginID      `json:"id"`
-	ImplementationID string        `json:"implementation_id"`
-	TransportKind    TransportKind `json:"transport_kind"`
-	Pairing          bool          `json:"pairing"`
-	ExternalChannels bool          `json:"external_channels"`
-	State            string        `json:"state"`
-}
-
-const (
-	TransferBackendID = PluginID(receive.TransferBackendID)
-)
-
-// TransferPart announces one part of an incoming transfer before any byte of it
-// is read. Representations have a MIME type; files have a name.
-type TransferPart struct {
-	File bool
-	MIME string
-	Name string
-	Size int64
-}
-
-// TransferOffer is what a temporary-transfer peer offers.
-type TransferOffer struct {
-	// TransferID and View identify the offer for duplicate detection.
-	TransferID, View string
-	Parts            []TransferPart
-}
-
-// TransferRepresentation is one fully received format.
-type TransferRepresentation struct {
-	MIME string
-	Data []byte
-}
-
-// TransferFile is a received file written under TransferInbox.Dir.
-type TransferFile struct {
-	Name string
-	Path string
-	Size int64
-}
-
-// TransferContent is everything received, in offer order.
-type TransferContent struct {
-	Representations []TransferRepresentation
-	Files           []TransferFile
-}
-
 // TransferInbox is an admitted transfer. The caller writes received files
 // below Dir and then calls exactly one of Complete or Abort.
 type TransferInbox receive.TransferInbox
 
 func (e *Engine) ListSyncBackends(ctx context.Context) ([]SyncBackendInfo, error) {
 	result, err := e.deliv.ListSyncBackends(ctx)
-	return convertList(result, outSyncBackendInfo), publicError(err)
+	return result, publicError(err)
 }
 
 // DiscardReceive cancels an in-flight inbound peer receive operation. The
@@ -179,14 +129,15 @@ func (e *Engine) CancelSubmission(ctx context.Context, id RequestID) error {
 // returned as an error; nothing stays reserved. An accepted offer reserves
 // storage until Complete or Abort.
 func (e *Engine) AdmitTransfer(ctx context.Context, offer TransferOffer) (*TransferInbox, error) {
-	result, err := e.recv.AdmitTransfer(ctx, inTransferOffer(offer))
+	result, err := e.recv.AdmitTransfer(ctx, offer)
 	return (*TransferInbox)(result), publicError(err)
 }
 
 // Complete hands the received content to the pipeline: processors, history and
-// the received list, exactly as for content from a device.
+// the received list, exactly as for content from a device. The caller may
+// reuse representation buffers once Complete returns.
 func (in *TransferInbox) Complete(c TransferContent) {
-	(*receive.TransferInbox)(in).Complete(inTransferContent(c))
+	(*receive.TransferInbox)(in).Complete(c)
 }
 
 // Abort drops the transfer and releases what admission reserved.
@@ -194,27 +145,6 @@ func (in *TransferInbox) Abort() {
 	(*receive.TransferInbox)(in).Abort()
 }
 
-func inTransferContent(v TransferContent) receive.TransferContent {
-	return receive.TransferContent{Representations: convertList(v.Representations, func(v TransferRepresentation) receive.TransferRepresentation {
-		return receive.TransferRepresentation(v)
-	}), Files: convertList(v.Files, func(v TransferFile) receive.TransferFile { return receive.TransferFile(v) })}
-}
-
-func inTransferOffer(v TransferOffer) receive.TransferOffer {
-	return receive.TransferOffer{TransferID: v.TransferID, View: v.View, Parts: convertList(v.Parts, func(v TransferPart) receive.TransferPart { return receive.TransferPart(v) })}
-}
-
 func outBackendSubmissionResult(v delivery.BackendSubmissionResult) BackendSubmissionResult {
-	return BackendSubmissionResult{BackendID: PluginID(v.BackendID), Disposition: BackendDisposition(v.Disposition), Error: outError(v.Error)}
-}
-
-func outSyncBackendInfo(v delivery.SyncBackendInfo) SyncBackendInfo {
-	return SyncBackendInfo{
-		ID:               PluginID(v.ID),
-		ImplementationID: v.ImplementationID,
-		TransportKind:    TransportKind(v.TransportKind),
-		Pairing:          v.Pairing,
-		ExternalChannels: v.ExternalChannels,
-		State:            v.State,
-	}
+	return BackendSubmissionResult{BackendID: v.BackendID, Disposition: v.Disposition, Error: outError(v.Error)}
 }

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/devices"
@@ -32,7 +33,7 @@ type SubmitRequest struct {
 	RequestID           ids.Request
 	LeaseID             content.LeaseID
 	Origin              operations.Origin
-	BackendIDs          []ids.Plugin
+	BackendIDs          []api.PluginID
 	DeviceIDs           []ids.Device
 	History             ids.History
 	ExcludeOriginDevice ids.Device
@@ -50,7 +51,7 @@ type SubmitRequest struct {
 type CommitRequest struct {
 	RequestID       ids.Request
 	LeaseID         content.LeaseID
-	BackendIDs      []ids.Plugin
+	BackendIDs      []api.PluginID
 	DeviceIDs       []ids.Device
 	WritebackGuard  *operations.WritebackGuard
 	LocalOnly       bool
@@ -62,7 +63,7 @@ type CommitRequest struct {
 type SendHistoryRequest struct {
 	RequestID       ids.Request
 	HistoryID       ids.History
-	BackendIDs      []ids.Plugin
+	BackendIDs      []api.PluginID
 	DeviceIDs       []ids.Device
 	CancelOnContext bool
 }
@@ -483,7 +484,7 @@ func recheckDispatch(d *operations.SubmissionResult, before, current policy.Sett
 	if !current.Sync.Enabled {
 		d.OperationID, d.SyncDisposition = "", operations.SyncDisabled
 		for i := range d.BackendResults {
-			d.BackendResults[i].Disposition, d.BackendResults[i].Error = delivery.BackendDisabled, nil
+			d.BackendResults[i].Disposition, d.BackendResults[i].Error = api.BackendDisabled, nil
 		}
 		return fault.New(fault.SyncDisabled, "sync is paused")
 	}
@@ -494,8 +495,8 @@ func recheckDispatch(d *operations.SubmissionResult, before, current policy.Sett
 	d.OperationID, d.SyncDisposition = "", operations.SyncFailed
 	d.SyncError = fault.Retryable(fault.New(fault.Conflict, "sync policy changed during preparation"))
 	for i := range d.BackendResults {
-		if d.BackendResults[i].Disposition == delivery.BackendQueued {
-			d.BackendResults[i].Disposition, d.BackendResults[i].Error = delivery.BackendFailed, cloneError(d.SyncError)
+		if d.BackendResults[i].Disposition == api.BackendQueued {
+			d.BackendResults[i].Disposition, d.BackendResults[i].Error = api.BackendFailed, cloneError(d.SyncError)
 		}
 	}
 	return d.SyncError

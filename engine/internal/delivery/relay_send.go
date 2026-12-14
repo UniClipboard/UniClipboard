@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/devices"
 	"github.com/uniclipboard/unic/engine/internal/fault"
@@ -101,7 +102,7 @@ func (b *PeerBackend) offlineSend(v BackendView, d store.Device, binding store.B
 	} else if v.Set.Total > limit && !v.Set.HasTIFF() {
 		return nil, true
 	}
-	key := Target{Backend: b.id, Kind: TargetDevice, ID: d.ID}
+	key := Target{Backend: b.id, Kind: api.TargetDevice, ID: d.ID}
 	return &peerTarget{
 		b:    b,
 		s:    Session{Peer: d.ID, Binding: binding.ID, BindingRevision: binding.AuthRevision},

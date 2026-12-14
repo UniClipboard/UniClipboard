@@ -259,7 +259,11 @@ func checkCollection(pkg *packages.Package, lit *ast.CompositeLit, sized map[*ty
 			continue
 		}
 		fn, ok := typeutil.Callee(pkg.TypesInfo, call).(*types.Func)
-		if ok && fn.Pkg() == pkg.Types && (fn.Name() == "convertList" || fn.Name() == "values") {
+		if !ok || fn.Pkg() == nil {
+			continue
+		}
+		if fn.Pkg() == pkg.Types && (fn.Name() == "convertList" || fn.Name() == "values") ||
+			fn.Pkg().Path() == "slices" && fn.Name() == "Clone" {
 			findings["A06 "+name(dst)+"."+field.Name()] = location(pkg, field) + " review the SDK collection copy and the allocation sized from this field"
 		}
 	}

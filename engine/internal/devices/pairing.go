@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/events"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/ids"
@@ -22,8 +23,6 @@ import (
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/plugin/rpc"
 )
-
-const defaultPairingBackend = ids.Plugin("builtin.tailcat")
 
 const refreshConnectionsTimeout = 8 * time.Second
 
@@ -47,7 +46,7 @@ type SensitiveTicket struct {
 
 // PeerDialer abstracts one peer-session backend's pairing address and connect attempt.
 type PeerDialer interface {
-	ID() ids.Plugin
+	ID() api.PluginID
 	ImplementationID() string
 	PairingAddress(ctx context.Context, purpose string) (string, error)
 	Dial(ctx context.Context, addr, expect string, token []byte) (peerID string, awaitingRemote bool, err error)
@@ -63,8 +62,8 @@ type ChannelPairer interface {
 // PairingTransport is the narrow transport port Devices uses for pairing and probing.
 type PairingTransport interface {
 	HasPeerProcsLocked() bool
-	PairingDialer(backend ids.Plugin) PeerDialer
-	ChannelPairer(backend ids.Plugin) ChannelPairer
+	PairingDialer(backend api.PluginID) PeerDialer
+	ChannelPairer(backend api.PluginID) ChannelPairer
 	PeerConnected(instanceID, peerID string) bool
 	SyncPeerStates()
 	ProbeAllPeers(ctx context.Context, targetIDs []string) (needNetGen bool)
@@ -237,7 +236,7 @@ func (s *Service) consumeCode(code string) {
 }
 
 // PairUsedBy verifies and redeems a one-time pairing ticket proof.
-func (s *Service) PairUsedBy(backend ids.Plugin, transcript [32]byte, proof []byte) bool {
+func (s *Service) PairUsedBy(backend api.PluginID, transcript [32]byte, proof []byte) bool {
 	s.rt.Lock()
 	code, ok := s.offers.RedeemLocked(string(backend), transcript, proof)
 	s.rt.Unlock()
@@ -255,8 +254,8 @@ func (s *Service) needNetworkLocked() *fault.Error {
 	return nil
 }
 
-func (s *Service) newTicket(ctx context.Context, backend ids.Plugin, purpose string) (rendezvous.Ticket, *fault.Error) {
-	backend = cmp.Or(backend, defaultPairingBackend)
+func (s *Service) newTicket(ctx context.Context, backend api.PluginID, purpose string) (rendezvous.Ticket, *fault.Error) {
+	backend = cmp.Or(backend, api.BackendTailcat)
 	dialer := s.transport.PairingDialer(backend)
 	if dialer == nil {
 		return rendezvous.Ticket{}, fault.New(fault.Unsupported, "that sync backend cannot pair devices")
@@ -287,17 +286,17 @@ func (s *Service) newTicket(ctx context.Context, backend ids.Plugin, purpose str
 
 // CreatePairingCode creates a new 6-digit pairing code on the default backend.
 func (s *Service) CreatePairingCode(ctx context.Context) (PairingCode, error) {
-	return s.CreatePairingCodeVia(ctx, defaultPairingBackend)
+	return s.CreatePairingCodeVia(ctx, api.BackendTailcat)
 }
 
 // CreatePairingCodeVia creates a new 6-digit pairing code on backend.
-func (s *Service) CreatePairingCodeVia(ctx context.Context, backend ids.Plugin) (PairingCode, error) {
+func (s *Service) CreatePairingCodeVia(ctx context.Context, backend api.PluginID) (PairingCode, error) {
 	release, gerr := s.rt.Admit(ctx, lifecycle.AdmitMutation)
 	if gerr != nil {
 		return PairingCode{}, gerr
 	}
 	defer release()
-	backend = cmp.Or(backend, defaultPairingBackend)
+	backend = cmp.Or(backend, api.BackendTailcat)
 	t, nerr := s.newTicket(ctx, backend, rpc.AddressPairingCode)
 	if nerr != nil {
 		return PairingCode{}, nerr
@@ -348,17 +347,17 @@ func (s *Service) CancelPairingCode(ctx context.Context) error {
 
 // ExportPairingTicket exports the live ticket on the default backend.
 func (s *Service) ExportPairingTicket(ctx context.Context) (SensitiveTicket, error) {
-	return s.ExportPairingTicketVia(ctx, defaultPairingBackend)
+	return s.ExportPairingTicketVia(ctx, api.BackendTailcat)
 }
 
 // ExportPairingTicketVia exports or creates a standalone pairing ticket on backend.
-func (s *Service) ExportPairingTicketVia(ctx context.Context, backend ids.Plugin) (SensitiveTicket, error) {
+func (s *Service) ExportPairingTicketVia(ctx context.Context, backend api.PluginID) (SensitiveTicket, error) {
 	release, gerr := s.rt.Admit(ctx, lifecycle.AdmitMutation)
 	if gerr != nil {
 		return SensitiveTicket{}, gerr
 	}
 	defer release()
-	backend = cmp.Or(backend, defaultPairingBackend)
+	backend = cmp.Or(backend, api.BackendTailcat)
 	s.rt.Lock()
 	if nerr := s.rt.NeedRunningLocked(); nerr != nil {
 		s.rt.Unlock()
@@ -382,7 +381,7 @@ func (s *Service) ExportPairingTicketVia(ctx context.Context, backend ids.Plugin
 }
 
 // JoinByCode pairs with the device showing a 6-digit code.
-func (s *Service) JoinByCode(ctx context.Context, requestID ids.Request, backendID ids.Plugin, rawCode string) (ids.Operation, error) {
+func (s *Service) JoinByCode(ctx context.Context, requestID ids.Request, backendID api.PluginID, rawCode string) (ids.Operation, error) {
 	release, gerr := s.rt.Admit(ctx, lifecycle.AdmitMutation)
 	if gerr != nil {
 		return "", gerr
@@ -410,7 +409,7 @@ func (s *Service) JoinByCode(ctx context.Context, requestID ids.Request, backend
 }
 
 // JoinByTicket pairs with the device that issued a full standalone ticket.
-func (s *Service) JoinByTicket(ctx context.Context, requestID ids.Request, backendID ids.Plugin, ticket string) (ids.Operation, error) {
+func (s *Service) JoinByTicket(ctx context.Context, requestID ids.Request, backendID api.PluginID, ticket string) (ids.Operation, error) {
 	release, gerr := s.rt.Admit(ctx, lifecycle.AdmitMutation)
 	if gerr != nil {
 		return "", gerr
@@ -428,14 +427,14 @@ func (s *Service) JoinByTicket(ctx context.Context, requestID ids.Request, backe
 	})
 }
 
-func (s *Service) joinTicket(ctx context.Context, t rendezvous.Ticket, backend ids.Plugin) (peerbackend.Standing, bool, error) {
+func (s *Service) joinTicket(ctx context.Context, t rendezvous.Ticket, backend api.PluginID) (peerbackend.Standing, bool, error) {
 	if t.Transport != rendezvous.TransportPeerSessions {
 		return peerbackend.Standing{}, false, fault.New(fault.Unsupported, "no installed sync backend can use this ticket")
 	}
 	if bytes.Equal(t.Device, s.ident.Public()) {
 		return peerbackend.Standing{}, false, peerbackend.ErrSelf
 	}
-	backend = cmp.Or(backend, ids.Plugin(t.Backend))
+	backend = cmp.Or(backend, api.PluginID(t.Backend))
 	dialer := s.transport.PairingDialer(backend)
 	if dialer == nil || dialer.ImplementationID() != t.Backend || !utf8.Valid(t.Access) {
 		return peerbackend.Standing{}, false, fault.New(fault.Unsupported, "no installed sync backend can use this ticket")
@@ -549,7 +548,7 @@ func (s *Service) startPairing(req ids.Request, param string, phase operations.P
 }
 
 // RecordIntroductions persists valid candidate vouches from a trusted peer.
-func (s *Service) RecordIntroductions(peer string, backendID ids.Plugin, candidates []rpc.Candidate) error {
+func (s *Service) RecordIntroductions(peer string, backendID api.PluginID, candidates []rpc.Candidate) error {
 	s.rt.Lock()
 	on := s.pol.Settings.Sync.Introductions
 	s.rt.Unlock()
@@ -576,7 +575,7 @@ func (s *Service) RecordIntroductions(peer string, backendID ids.Plugin, candida
 }
 
 // PairCandidate asks to pair with an introduced candidate now and retries while away.
-func (s *Service) PairCandidate(ctx context.Context, requestID ids.Request, deviceID string, backendID ids.Plugin) (ids.Operation, error) {
+func (s *Service) PairCandidate(ctx context.Context, requestID ids.Request, deviceID string, backendID api.PluginID) (ids.Operation, error) {
 	release, gerr := s.rt.Admit(ctx, lifecycle.AdmitMutation)
 	if gerr != nil {
 		return "", gerr
@@ -685,7 +684,7 @@ func (s *Service) RetryCandidates() {
 			continue
 		}
 		addr := CandidateAddress(rows, r.DeviceID, r.InstanceID)
-		dialer := s.transport.PairingDialer(ids.Plugin(r.InstanceID))
+		dialer := s.transport.PairingDialer(api.PluginID(r.InstanceID))
 		if addr == nil || dialer == nil {
 			continue
 		}
@@ -712,7 +711,7 @@ var pairChannelRPCErrors = map[string]struct {
 }
 
 // PairChannel pairs an external channel provider instance and registers its channel.
-func (s *Service) PairChannel(ctx context.Context, backendID ids.Plugin, code string) (Channel, error) {
+func (s *Service) PairChannel(ctx context.Context, backendID api.PluginID, code string) (Channel, error) {
 	if (rpc.ChannelPair{Code: code}).Validate() != nil {
 		return Channel{}, fault.New(fault.InvalidArgument, "channel pairing requires six ASCII digits")
 	}

@@ -6,6 +6,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/ids"
 )
@@ -119,7 +120,7 @@ func (t *Task) Register(target Target) bool {
 	}
 	t.index[k] = location{index: len(t.targets)}
 	status := TargetStatus{BackendID: k.Backend, TargetKind: k.Kind, TargetID: k.ID, State: TargetQueued}
-	if k.Kind == TargetDevice {
+	if k.Kind == api.TargetDevice {
 		status.PeerID = ids.Device(k.ID)
 	}
 	t.targets = append(t.targets, status)

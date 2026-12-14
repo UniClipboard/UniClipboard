@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/ids"
@@ -107,7 +108,7 @@ func (b *PeerBackend) destinations(v BackendView) ([]*peerTarget, *fault.Error) 
 		if !v.AllowsDevice(s.Peer) || !v.Manual && !pv.FilterBinding(b.id, b.BindingPolicy(s.Peer), files) {
 			continue
 		}
-		targets = append(targets, &peerTarget{b: b, s: s, key: Target{Backend: b.id, Kind: TargetDevice, ID: s.Peer}, view: pv, clip: b.clipOf(pv)})
+		targets = append(targets, &peerTarget{b: b, s: s, key: Target{Backend: b.id, Kind: api.TargetDevice, ID: s.Peer}, view: pv, clip: b.clipOf(pv)})
 	}
 	offline, err := b.planRelayFallbacks(v, live)
 	for _, p := range offline {
@@ -151,7 +152,7 @@ func (b *PeerBackend) Submit(ctx context.Context, v BackendView, h DispatchRepor
 	rc := e.rt.Transfers()
 	e.rt.Unlock()
 	now := time.Now()
-	backendDiag := observability.DiagnosticBackendFor(string(b.id), b.id == BackendTailcat)
+	backendDiag := observability.DiagnosticBackendFor(string(b.id), b.id == api.BackendTailcat)
 	for _, t := range targets {
 		t.h, t.dispatcher, t.queued = h, disp, now
 		t.log = observability.NewPeerSendLog(e.log, backendDiag, observability.DiagnosticKind(t.view.Set.Content), time.Time{})
@@ -328,7 +329,7 @@ func (d *peerTarget) send(ctx context.Context) (transferFact, error) {
 
 func (d *peerTarget) checkPeerFormats() *fault.Error {
 	b, set := d.b, d.view.Set
-	if b.id == BackendTailcat && set.HasLargeFile() && !b.peerSupportsLargeFiles(d.key.ID) {
+	if b.id == api.BackendTailcat && set.HasLargeFile() && !b.peerSupportsLargeFiles(d.key.ID) {
 		return fault.New(fault.LimitExceeded, "the receiving device needs an update for files over 2 GiB")
 	}
 	if containsOriginalImage(set) {
@@ -519,7 +520,7 @@ func (d *peerTarget) sendOver(ctx context.Context, s Session) (sendAttempt, erro
 	return sendAttempt{result: result, authorized: authorized, uncertain: uncertain}, err
 }
 
-func peerSendMessage(v BackendView, peer, conn, token string, payload rpc.Clip, backend ids.Plugin) rpc.Send {
+func peerSendMessage(v BackendView, peer, conn, token string, payload rpc.Clip, backend api.PluginID) rpc.Send {
 	mode := "automatic"
 	if v.Manual {
 		mode = "explicit"

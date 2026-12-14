@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/engine/internal/operations"
@@ -154,7 +155,7 @@ func (b *PeerBackend) queueCatchup(ctx context.Context, peer, conn, token string
 	defer s.cs.Drop(body)
 	req := DispatchRequest{
 		Origin: operations.OriginClipboard, HistoryID: hid, ReconnectCatchup: true,
-		RequestID: ids.Request(wire.NewID()), BackendIDs: []ids.Plugin{b.id}, DeviceIDs: []ids.Device{ids.Device(peer)},
+		RequestID: ids.Request(wire.NewID()), BackendIDs: []api.PluginID{b.id}, DeviceIDs: []ids.Device{ids.Device(peer)},
 		AuditTrigger: audit.TriggerReconnectCatchup,
 	}
 	trace, attempt := s.obs.StartSubmission(s.obs.Generation(), "local_system", "observe", hid, body)

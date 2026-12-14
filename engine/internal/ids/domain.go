@@ -5,8 +5,6 @@ package ids
 // Device is stable across processes and restarts.
 type Device string
 
-type Plugin string
-
 // Operation names an asynchronous operation of one instance.
 type Operation string
 

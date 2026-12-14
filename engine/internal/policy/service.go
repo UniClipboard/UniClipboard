@@ -7,15 +7,15 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/fault"
-	"github.com/uniclipboard/unic/engine/internal/ids"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 )
 
 // NormalizePolicies checks backend policies against the assembled backends and
 // returns settings with the complete effective map.
-func NormalizePolicies(s Settings, backends []ids.Plugin) (Settings, *fault.Error) {
-	out := make(map[ids.Plugin]BackendSyncPolicy, len(backends))
+func NormalizePolicies(s Settings, backends []api.PluginID) (Settings, *fault.Error) {
+	out := make(map[api.PluginID]BackendSyncPolicy, len(backends))
 	for _, id := range backends {
 		out[id] = DefaultBackendPolicy()
 	}
@@ -30,7 +30,7 @@ func NormalizePolicies(s Settings, backends []ids.Plugin) (Settings, *fault.Erro
 }
 
 // PrepareStartup validates and normalizes initial settings, resource limits, and host capabilities.
-func PrepareStartup(s Settings, backendIDs []ids.Plugin, res ResourcePolicy, host lifecycle.HostCapabilities) (Settings, ResourcePolicy, lifecycle.HostCapabilities, *fault.Error) {
+func PrepareStartup(s Settings, backendIDs []api.PluginID, res ResourcePolicy, host lifecycle.HostCapabilities) (Settings, ResourcePolicy, lifecycle.HostCapabilities, *fault.Error) {
 	if reflect.DeepEqual(s, Settings{}) {
 		s = DefaultSettings()
 	}
@@ -90,7 +90,7 @@ func withoutStrings(in []string, drop ...string) []string {
 
 // CapsLocked computes effective capabilities from host declaration, lifecycle,
 // runtime state, and backend policies. Caller holds Runtime.Lock.
-func (s *Store) CapsLocked(phase lifecycle.Lifecycle, mode lifecycle.RuntimeState, backendIDs []ids.Plugin, coreFormats, textFormats, imageFormats []string) lifecycle.Capabilities {
+func (s *Store) CapsLocked(phase lifecycle.Lifecycle, mode lifecycle.RuntimeState, backendIDs []api.PluginID, coreFormats, textFormats, imageFormats []string) lifecycle.Capabilities {
 	h := s.Host.Clone()
 	eff := lifecycle.HostCapabilities{
 		ReadFormats:  intersectStrings(h.ReadFormats, coreFormats),
@@ -180,7 +180,7 @@ type UpdateSettingsHooks struct {
 	EmitCancelledApply    func(context.Context)
 	LockHistoryWriter     func()
 	UnlockHistoryWriter   func()
-	BackendIDsLocked      func() []ids.Plugin
+	BackendIDsLocked      func() []api.PluginID
 	SetStorageLimit       func(int64)
 	StopLANOnPolicyLocked func(lanDisabled bool)
 	InvalidateApplyLocked func(syncOff bool)

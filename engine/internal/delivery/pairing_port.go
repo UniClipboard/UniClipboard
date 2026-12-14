@@ -5,9 +5,9 @@ import (
 	"errors"
 	"sync"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/devices"
 	"github.com/uniclipboard/unic/engine/internal/fault"
-	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/engine/internal/plugins"
 	"github.com/uniclipboard/unic/engine/internal/policy"
 	"github.com/uniclipboard/unic/internal/peerbackend"
@@ -20,7 +20,7 @@ type peerDialerAdapter struct {
 	pair plugin.PeerPairing
 }
 
-func (a peerDialerAdapter) ID() ids.Plugin           { return a.pp.ID() }
+func (a peerDialerAdapter) ID() api.PluginID         { return a.pp.ID() }
 func (a peerDialerAdapter) ImplementationID() string { return a.pp.ImplementationID() }
 
 func (a peerDialerAdapter) PairingAddress(ctx context.Context, purpose string) (string, error) {
@@ -67,7 +67,7 @@ func (a channelPairerAdapter) PairChannel(ctx context.Context, code string) ([]b
 }
 
 // PairingDialer finds a running peer-session backend that supports pairing.
-func (s *Service) PairingDialer(backend ids.Plugin) devices.PeerDialer {
+func (s *Service) PairingDialer(backend api.PluginID) devices.PeerDialer {
 	for _, pp := range s.PeerProcs() {
 		if pp.ID() == backend {
 			if pair, ok := pp.PeerPlugin().(plugin.PeerPairing); ok {
@@ -79,7 +79,7 @@ func (s *Service) PairingDialer(backend ids.Plugin) devices.PeerDialer {
 }
 
 // ChannelPairer returns the channel pairing adapter for an external-channel backend.
-func (s *Service) ChannelPairer(backend ids.Plugin) devices.ChannelPairer {
+func (s *Service) ChannelPairer(backend api.PluginID) devices.ChannelPairer {
 	pb := s.ChannelBackend(backend)
 	if pb == nil {
 		return nil
@@ -109,7 +109,7 @@ func (s *Service) ProbeAllPeers(ctx context.Context, targetIDs []string) bool {
 
 // AuthenticateIntroduce validates the peer session and trust revision for a peer
 // introduction RPC before delegating persistence to Devices.
-func AuthenticateIntroduce(b *PeerBackend, r rpc.Introduce, record func(peer string, backendID ids.Plugin, candidates []rpc.Candidate) error) error {
+func AuthenticateIntroduce(b *PeerBackend, r rpc.Introduce, record func(peer string, backendID api.PluginID, candidates []rpc.Candidate) error) error {
 	sess, err := b.Authenticated(r.ConnectionID, r.SessionToken)
 	if err != nil {
 		return err
@@ -125,9 +125,9 @@ func AuthenticateIntroduce(b *PeerBackend, r rpc.Introduce, record func(peer str
 }
 
 // BackendIDsLocked returns the IDs of all currently registered sync backends.
-func (s *Service) BackendIDsLocked() []ids.Plugin {
+func (s *Service) BackendIDsLocked() []api.PluginID {
 	backends := s.BackendsLocked()
-	out := make([]ids.Plugin, len(backends))
+	out := make([]api.PluginID, len(backends))
 	for i, b := range backends {
 		out[i] = b.ID()
 	}
@@ -135,7 +135,7 @@ func (s *Service) BackendIDsLocked() []ids.Plugin {
 }
 
 // HasBackendLocked reports whether a backend with id is currently registered.
-func (s *Service) HasBackendLocked(id ids.Plugin) bool {
+func (s *Service) HasBackendLocked(id api.PluginID) bool {
 	for _, b := range s.BackendsLocked() {
 		if b.ID() == id {
 			return true
@@ -178,7 +178,7 @@ func (s *Service) PluginBackendHost(
 			return ok && pb.ImageFilesAsImages()
 		},
 		IsZero: func(b Backend) bool { return b == nil },
-		StartPeerBackend: func(ctx context.Context, id ids.Plugin, spec plugin.Spec, builtin bool, p plugin.Plugin, peer plugin.PeerBackend) (Backend, *fault.Error) {
+		StartPeerBackend: func(ctx context.Context, id api.PluginID, spec plugin.Spec, builtin bool, p plugin.Plugin, peer plugin.PeerBackend) (Backend, *fault.Error) {
 			pp := s.ConnectPeerPlugin(id, spec.ID, builtin, p, peer)
 			if err := peer.Bind(ctx, pp.BindMsg()); err != nil {
 				return nil, plugins.InvalidPlugin(spec.ID, "Bind failed")
@@ -188,7 +188,7 @@ func (s *Service) PluginBackendHost(
 			}
 			return pp, nil
 		},
-		StartChannelBackend: func(id ids.Plugin, spec plugin.Spec, p plugin.Plugin, imageFilesAsImages, live bool) Backend {
+		StartChannelBackend: func(id api.PluginID, spec plugin.Spec, p plugin.Plugin, imageFilesAsImages, live bool) Backend {
 			pb := NewPluginBackend(PluginBackendDeps{
 				Runtime:   s.rt,
 				Store:     s.st,
@@ -196,17 +196,17 @@ func (s *Service) PluginBackendHost(
 				Obs:       s.obs,
 				Settings:  func() policy.Settings { return s.pol.Settings },
 				OnReceive: onChannelReceive,
-			}, id, TransportKind(spec.TransportKind), p.(plugin.SyncBackend), spec, imageFilesAsImages)
+			}, id, api.TransportKind(spec.TransportKind), p.(plugin.SyncBackend), spec, imageFilesAsImages)
 			pb.SetPreparing(live)
 			if ra, ok := p.(plugin.ReceiverAware); ok && spec.ExternalChannels {
 				ra.SetReceiver(pb)
 			}
 			return pb
 		},
-		SetBackendPolicyLocked: func(id ids.Plugin, p policy.BackendSyncPolicy) {
+		SetBackendPolicyLocked: func(id api.PluginID, p policy.BackendSyncPolicy) {
 			s.pol.Settings.BackendPolicies[id] = p
 		},
-		DeleteBackendPolicyLocked: func(id ids.Plugin) {
+		DeleteBackendPolicyLocked: func(id api.PluginID) {
 			delete(s.pol.Settings.BackendPolicies, id)
 		},
 		OnMembershipChangedLocked:    onMembershipLocked,

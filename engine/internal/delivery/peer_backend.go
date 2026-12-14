@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/devices"
 	"github.com/uniclipboard/unic/engine/internal/events"
@@ -49,7 +50,7 @@ type PeerInbound interface {
 	OnRelayHandoffChunk(peerID, transferID string, index int, ciphertext []byte, duration time.Duration) plugin.RelayChunkAck
 	CatchupBaseline() operations.CatchupClipboard
 	RememberCatchup(peer ids.Device, candidateID string, sourceSeq uint64, baseline operations.CatchupClipboard, traceID string, expiresAt time.Time)
-	PairUsedBy(id ids.Plugin, token [32]byte, proof []byte) bool
+	PairUsedBy(id api.PluginID, token [32]byte, proof []byte) bool
 }
 
 // PeerBackend is an out-of-process peer_sessions sync backend driven by Delivery.
@@ -57,7 +58,7 @@ type PeerBackend struct {
 	controls       Controls
 	s              *Service
 	implementation string
-	id             ids.Plugin
+	id             api.PluginID
 	pb             plugin.PeerBackend
 	bindingID      string
 	lan            *LANCoordinator
@@ -78,9 +79,9 @@ type p2pSlowEntry struct {
 	until time.Time
 }
 
-func (b *PeerBackend) ID() ids.Plugin                  { return b.id }
+func (b *PeerBackend) ID() api.PluginID                { return b.id }
 func (b *PeerBackend) ImplementationID() string        { return b.implementation }
-func (b *PeerBackend) Kind() TransportKind             { return TransportPeerSessions }
+func (b *PeerBackend) Kind() api.TransportKind         { return api.TransportPeerSessions }
 func (b *PeerBackend) PeerPlugin() plugin.PeerBackend  { return b.pb }
 func (b *PeerBackend) LAN() *LANCoordinator            { return b.lan }
 func (b *PeerBackend) SupportsRuntimeGeneration() bool { return b.supportsRuntimeGeneration }
@@ -151,7 +152,7 @@ func (s *Service) selfName() string {
 func (b *PeerBackend) BindMsg() rpc.Bind {
 	return rpc.Bind{
 		BindingID: b.bindingID, SelfID: b.s.ident.DeviceID(), SelfName: clipName(b.s.selfName(), maxStateName),
-		WireVersion: rpc.WireVersion, BackendID: string(b.id), TransportKind: string(TransportPeerSessions),
+		WireVersion: rpc.WireVersion, BackendID: string(b.id), TransportKind: string(api.TransportPeerSessions),
 	}
 }
 
@@ -240,10 +241,10 @@ func (b *PeerBackend) Introduce(ctx context.Context, r rpc.Introduce) error {
 	return b.s.inbound.Introduce(ctx, b, r)
 }
 
-func (s *Service) authority(id ids.Plugin) devices.Authority[operations.CatchupClipboard] {
+func (s *Service) authority(id api.PluginID) devices.Authority[operations.CatchupClipboard] {
 	return devices.Authority[operations.CatchupClipboard]{
 		Instance: string(id), Identity: s.ident, Store: s.st, Generation: s.rt.Generation,
-		TrackReconnect: id == BackendTailcat,
+		TrackReconnect: id == api.BackendTailcat,
 		Network: func() (uint64, operations.CatchupClipboard) {
 			s.rt.Lock()
 			gen := s.rt.NetworkGeneration()
@@ -367,12 +368,12 @@ func (s *Service) RefreshPeerStates() {
 	})
 }
 
-func (s *Service) PeerLinkSnapshots() map[ids.Plugin]map[string]rpc.PeerLinkStatus {
+func (s *Service) PeerLinkSnapshots() map[api.PluginID]map[string]rpc.PeerLinkStatus {
 	procs := s.PeerProcs()
 	if len(procs) == 0 {
 		return nil
 	}
-	out := make(map[ids.Plugin]map[string]rpc.PeerLinkStatus, len(procs))
+	out := make(map[api.PluginID]map[string]rpc.PeerLinkStatus, len(procs))
 	for _, pb := range procs {
 		if snaps := pb.LinkSnapshots(); len(snaps) > 0 {
 			out[pb.id] = snaps
@@ -399,7 +400,7 @@ func (s *Service) HasLivePeerVersion(binding store.Binding, d store.Device) bool
 	return false
 }
 
-func (s *Service) PeerTransportPath(backendID ids.Plugin, peerID string) string {
+func (s *Service) PeerTransportPath(backendID api.PluginID, peerID string) string {
 	procs := s.PeerProcs()
 	if peerID == "" || len(procs) == 0 {
 		return ""
@@ -428,7 +429,7 @@ func (s *Service) PushRelayProfiles() {
 	}
 }
 
-func (s *Service) HandoffBridge(backendID ids.Plugin) plugin.PeerRelayHandoffBridge {
+func (s *Service) HandoffBridge(backendID api.PluginID) plugin.PeerRelayHandoffBridge {
 	for _, pp := range s.PeerProcs() {
 		if backendID != "" && pp.id != backendID {
 			continue
@@ -440,13 +441,13 @@ func (s *Service) HandoffBridge(backendID ids.Plugin) plugin.PeerRelayHandoffBri
 	return nil
 }
 
-func (s *Service) SendClipAck(backendID ids.Plugin, peerID, transferID, status string) {
+func (s *Service) SendClipAck(backendID api.PluginID, peerID, transferID, status string) {
 	if hb := s.HandoffBridge(backendID); hb != nil {
 		hb.SendRelayClipAck(peerID, transferID, status)
 	}
 }
 
-func (s *Service) ChannelBackendInfo(id ids.Plugin) (bool, bool, plugin.ChannelLeaver) {
+func (s *Service) ChannelBackendInfo(id api.PluginID) (bool, bool, plugin.ChannelLeaver) {
 	b := s.ChannelBackend(id)
 	if b == nil {
 		return false, false, nil
@@ -457,7 +458,7 @@ func (s *Service) ChannelBackendInfo(id ids.Plugin) (bool, bool, plugin.ChannelL
 
 // ConnectPeerPlugin wraps an initialized PeerBackend plugin with Delivery's
 // authority, scheduler, Relay callbacks, device info, catch-up, and LAN Direct.
-func (s *Service) ConnectPeerPlugin(id ids.Plugin, implID string, builtin bool, raw plugin.Plugin, peerAware plugin.PeerBackend) *PeerBackend {
+func (s *Service) ConnectPeerPlugin(id api.PluginID, implID string, builtin bool, raw plugin.Plugin, peerAware plugin.PeerBackend) *PeerBackend {
 	pp := &PeerBackend{
 		s: s, id: id, implementation: implID, pb: peerAware, bindingID: ids.Hex(32),
 		Authority: s.authority(id),
@@ -495,7 +496,7 @@ func (s *Service) ConnectPeerPlugin(id ids.Plugin, implID string, builtin bool, 
 	if db, ok := raw.(plugin.PeerDeviceInfoBridge); ok && builtin {
 		db.SetDeviceInfoCallbacks(s.provideLocalDeviceInfo, pp.reportPeerDeviceInfo)
 	}
-	if cb, ok := raw.(plugin.PeerCatchupBridge); ok && builtin && pp.id == BackendTailcat {
+	if cb, ok := raw.(plugin.PeerCatchupBridge); ok && builtin && pp.id == api.BackendTailcat {
 		cb.SetPeerCatchupCallbacks(plugin.PeerCatchupCallbacks{
 			CanQuery: pp.canQueryCatchup, Offer: pp.offerCatchup, Request: pp.requestCatchup,
 			Resend: pp.resendCatchup, Report: s.reportCatchupLookup,
@@ -712,7 +713,7 @@ func (l *LANCoordinator) FilePolicyLocked(peer string, inbound bool) lan.Failure
 	return ""
 }
 
-func (s *Service) LANFilePolicyLocked(backendID ids.Plugin, peer string, inbound bool) lan.Failure {
+func (s *Service) LANFilePolicyLocked(backendID api.PluginID, peer string, inbound bool) lan.Failure {
 	for _, pb := range s.PeerProcs() {
 		if pb.id == backendID && pb.lan != nil {
 			return pb.lan.FilePolicyLocked(peer, inbound)
@@ -750,7 +751,7 @@ func (s *Service) dispatchLAN(ctx context.Context, d *Dispatch, backends []Backe
 		if !ok || b.lan == nil {
 			continue
 		}
-		res := BackendSubmissionResult{BackendID: b.id, Disposition: BackendFailed}
+		res := BackendSubmissionResult{BackendID: b.id, Disposition: api.BackendFailed}
 		catalog, err := PlanLANFiles(ctx, d.content)
 		if err != nil {
 			res.Error = err
@@ -762,7 +763,7 @@ func (s *Service) dispatchLAN(ctx context.Context, d *Dispatch, backends []Backe
 			return err == nil, err
 		})
 		if queued {
-			res.Disposition = BackendQueued
+			res.Disposition = api.BackendQueued
 		} else {
 			res.Error = err
 		}
@@ -777,7 +778,7 @@ func (l *LANCoordinator) submit(lifetime context.Context, devs []ids.Device, cat
 	}
 	selection := make([]Target, 0, len(devs))
 	for _, peer := range devs {
-		selection = append(selection, Target{Backend: l.id, Kind: TargetDevice, ID: string(peer)})
+		selection = append(selection, Target{Backend: l.id, Kind: api.TargetDevice, ID: string(peer)})
 	}
 	if err := h.Register(selection); err != nil {
 		return err
@@ -810,8 +811,8 @@ func (s *Service) PrepareCatchupCandidate(ctx context.Context, origin operations
 	s.rt.Lock()
 	set := s.pol.Settings
 	enabled := s.rt.NeedRunningLocked() == nil && set.Sync.Enabled && set.Sync.Automatic &&
-		s.pol.BackendPolicyLocked(BackendTailcat).Text && c.Total <= set.Limits.MaxTotalBytes &&
-		slices.ContainsFunc(s.PeerProcs(), func(b *PeerBackend) bool { return b.id == BackendTailcat })
+		s.pol.BackendPolicyLocked(api.BackendTailcat).Text && c.Total <= set.Limits.MaxTotalBytes &&
+		slices.ContainsFunc(s.PeerProcs(), func(b *PeerBackend) bool { return b.id == api.BackendTailcat })
 	s.rt.Unlock()
 	if !enabled {
 		return 0, store.CatchupCandidate{}

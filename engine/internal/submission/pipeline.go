@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/events"
@@ -102,7 +103,7 @@ func (s *Service) PrepareHistory(ctx context.Context, pc *ProcessedContent) (*hi
 		DeviceID:         string(pc.Item.Origin.DeviceID),
 		PluginID:         pc.Item.Origin.PluginID,
 		CatchupCandidate: pc.CatchupCandidate,
-		CatchupInstance:  string(delivery.BackendTailcat),
+		CatchupInstance:  string(api.BackendTailcat),
 		SyncBlocked:      !pc.Policy.Sync,
 		ExpireAfter:      pc.Policy.ExpireAfter,
 		Tags:             pc.Policy.Tags,

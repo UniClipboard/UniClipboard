@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/ids"
@@ -27,7 +28,7 @@ type AnnotationAsset struct {
 
 // Annotation is one persisted derived annotation for a history record.
 type Annotation struct {
-	PluginID      ids.Plugin        `json:"plugin_id"`
+	PluginID      api.PluginID      `json:"plugin_id"`
 	Type          string            `json:"type"`
 	PluginVersion string            `json:"plugin_version"`
 	Payload       json.RawMessage   `json:"payload"`
@@ -36,7 +37,7 @@ type Annotation struct {
 }
 
 // ListAnnotations returns persisted annotations ordered by plugin priority.
-func (h *Records) ListAnnotations(id string, pluginOrder map[ids.Plugin]int) ([]Annotation, *fault.Error) {
+func (h *Records) ListAnnotations(id string, pluginOrder map[api.PluginID]int) ([]Annotation, *fault.Error) {
 	if id == "" {
 		return nil, fault.New(fault.InvalidArgument, "history ID is required")
 	}
@@ -49,7 +50,7 @@ func (h *Records) ListAnnotations(id string, pluginOrder map[ids.Plugin]int) ([]
 	out := make([]Annotation, 0, len(anns))
 	for _, a := range anns {
 		ha := Annotation{
-			PluginID:      ids.Plugin(a.PluginID),
+			PluginID:      api.PluginID(a.PluginID),
 			Type:          a.Type,
 			PluginVersion: a.PluginVersion,
 			Payload:       a.PayloadJSON,
@@ -65,7 +66,7 @@ func (h *Records) ListAnnotations(id string, pluginOrder map[ids.Plugin]int) ([]
 	if len(out) < 2 {
 		return out, nil
 	}
-	rank := func(pid ids.Plugin) int { return cmp.Or(pluginOrder[pid], len(pluginOrder)+1) }
+	rank := func(pid api.PluginID) int { return cmp.Or(pluginOrder[pid], len(pluginOrder)+1) }
 	slices.SortStableFunc(out, func(a, b Annotation) int {
 		return cmp.Or(rank(a.PluginID)-rank(b.PluginID), cmp.Compare(a.PluginID, b.PluginID), strings.Compare(a.Type, b.Type))
 	})
@@ -90,7 +91,7 @@ func (f *heldBlobFile) Close() error {
 
 // OpenAnnotationAsset streams one persisted annotation binary asset while
 // pinning its blob against concurrent deletion.
-func (h *Records) OpenAnnotationAsset(id string, pluginID ids.Plugin, annType, assetKey string) (io.ReadCloser, AnnotationAsset, *fault.Error) {
+func (h *Records) OpenAnnotationAsset(id string, pluginID api.PluginID, annType, assetKey string) (io.ReadCloser, AnnotationAsset, *fault.Error) {
 	if id == "" || pluginID == "" || !rpc.ValidAnnotationType(annType) || !rpc.ValidEnrichAssetKey(assetKey) {
 		return nil, AnnotationAsset{}, fault.New(fault.InvalidArgument, "invalid annotation asset parameters")
 	}

@@ -3,9 +3,9 @@ package delivery
 import (
 	"context"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/fault"
-	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/engine/internal/operations"
 	"github.com/uniclipboard/unic/internal/peerbackend"
 	"github.com/uniclipboard/unic/internal/wire"
@@ -54,7 +54,7 @@ func (b *PeerBackend) handleHedgeControl(peer, conn string, msg wire.HedgeContro
 }
 
 // SendHedgeNotice sends a hedge state notice over authorized live sessions of backend.
-func (s *Service) SendHedgeNotice(backend ids.Plugin, sender, transfer, view, state string) {
+func (s *Service) SendHedgeNotice(backend api.PluginID, sender, transfer, view, state string) {
 	for _, b := range s.PeerProcs() {
 		if b.id != backend {
 			continue

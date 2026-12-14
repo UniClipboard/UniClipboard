@@ -310,7 +310,7 @@ func (e *Engine) IgnoreCandidate(ctx context.Context, deviceID string, ignored b
 // device is away more attempts for 24 hours. The device is not trusted by this;
 // it shows up as any new device would and both sides still approve it.
 func (e *Engine) PairCandidate(ctx context.Context, req PairCandidateRequest) (OperationID, error) {
-	result, err := e.dev.PairCandidate(ctx, ids.Request(req.RequestID), req.DeviceID, ids.Plugin(req.BackendID))
+	result, err := e.dev.PairCandidate(ctx, ids.Request(req.RequestID), req.DeviceID, req.BackendID)
 	return OperationID(result), publicError(err)
 }
 
@@ -322,7 +322,7 @@ func (c Channel) DisplayName() string {
 // PairChannel pairs through the selected provider and records its private group
 // context. Retrying an existing group preserves the user's channel settings.
 func (e *Engine) PairChannel(ctx context.Context, req PairChannelRequest) (Channel, error) {
-	result, err := e.dev.PairChannel(ctx, ids.Plugin(req.BackendID), req.Code)
+	result, err := e.dev.PairChannel(ctx, req.BackendID, req.Code)
 	return outChannel(result), publicError(err)
 }
 
@@ -530,7 +530,7 @@ func (e *Engine) CreatePairingCode(ctx context.Context) (PairingCode, error) {
 
 // CreatePairingCodeVia is CreatePairingCode for a chosen sync backend instance.
 func (e *Engine) CreatePairingCodeVia(ctx context.Context, backend PluginID) (PairingCode, error) {
-	result, err := e.dev.CreatePairingCodeVia(ctx, ids.Plugin(backend))
+	result, err := e.dev.CreatePairingCodeVia(ctx, backend)
 	return PairingCode(result), publicError(err)
 }
 
@@ -556,21 +556,21 @@ func (e *Engine) ExportPairingTicket(ctx context.Context) (SensitiveTicket, erro
 
 // ExportPairingTicketVia is ExportPairingTicket for a chosen sync backend instance.
 func (e *Engine) ExportPairingTicketVia(ctx context.Context, backend PluginID) (SensitiveTicket, error) {
-	result, err := e.dev.ExportPairingTicketVia(ctx, ids.Plugin(backend))
+	result, err := e.dev.ExportPairingTicketVia(ctx, backend)
 	return SensitiveTicket(result), publicError(err)
 }
 
 // JoinByCode pairs with the device showing a code. The result arrives through
 // the returned operation. Both users must still approve each other.
 func (e *Engine) JoinByCode(ctx context.Context, req JoinRequest) (OperationID, error) {
-	result, err := e.dev.JoinByCode(ctx, ids.Request(req.RequestID), ids.Plugin(req.BackendID), req.Code)
+	result, err := e.dev.JoinByCode(ctx, ids.Request(req.RequestID), req.BackendID, req.Code)
 	return OperationID(result), publicError(err)
 }
 
 // JoinByTicket pairs with the device that issued a full ticket (the way that
 // needs no code service). Both users must still approve each other.
 func (e *Engine) JoinByTicket(ctx context.Context, req JoinTicketRequest) (OperationID, error) {
-	result, err := e.dev.JoinByTicket(ctx, ids.Request(req.RequestID), ids.Plugin(req.BackendID), req.Ticket)
+	result, err := e.dev.JoinByTicket(ctx, ids.Request(req.RequestID), req.BackendID, req.Ticket)
 	return OperationID(result), publicError(err)
 }
 
@@ -604,7 +604,7 @@ func (e *Engine) ListOperations(ctx context.Context) ([]Operation, error) {
 }
 
 func inAddChannelRequest(v AddChannelRequest) devices.AddChannelRequest {
-	return devices.AddChannelRequest{BackendID: ids.Plugin(v.BackendID), RemoteContext: v.RemoteContext, ReportedName: v.ReportedName}
+	return devices.AddChannelRequest{BackendID: v.BackendID, RemoteContext: v.RemoteContext, ReportedName: v.ReportedName}
 }
 
 func inApproveDeviceRequest(v ApproveDeviceRequest) devices.ApproveDeviceRequest {
@@ -626,7 +626,7 @@ func outBindingSyncPolicy(v devices.BindingSyncPolicy) BindingSyncPolicy {
 func outCandidate(v devices.Candidate) Candidate {
 	return Candidate{
 		DeviceID:         v.DeviceID,
-		BackendID:        PluginID(v.BackendID),
+		BackendID:        v.BackendID,
 		Name:             v.Name,
 		Introducers:      convertList(v.Introducers, func(v devices.Introducer) Introducer { return Introducer(v) }),
 		LastSeenMs:       v.LastSeenMs,
@@ -639,8 +639,8 @@ func outCandidate(v devices.Candidate) Candidate {
 func outChannel(v devices.Channel) Channel {
 	return Channel{
 		ID:               v.ID,
-		BackendID:        PluginID(v.BackendID),
-		TargetKind:       SyncTargetKind(v.TargetKind),
+		BackendID:        v.BackendID,
+		TargetKind:       v.TargetKind,
 		Name:             v.Name,
 		ReportedName:     v.ReportedName,
 		Enabled:          v.Enabled,

@@ -4,8 +4,10 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/ids"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
@@ -13,38 +15,7 @@ import (
 	"github.com/uniclipboard/unic/internal/wire"
 )
 
-// TransferBackendID names the origin of content that arrived over a temporary transfer.
-const TransferBackendID ids.Plugin = "unic.transfer"
-
 const transferChannel = "transfer"
-
-type TransferPart struct {
-	File bool
-	MIME string
-	Name string
-	Size int64
-}
-
-type TransferOffer struct {
-	TransferID, View string
-	Parts            []TransferPart
-}
-
-type TransferRepresentation struct {
-	MIME string
-	Data []byte
-}
-
-type TransferFile struct {
-	Name string
-	Path string
-	Size int64
-}
-
-type TransferContent struct {
-	Representations []TransferRepresentation
-	Files           []TransferFile
-}
 
 type TransferInbox struct {
 	Dir  string
@@ -52,7 +23,7 @@ type TransferInbox struct {
 }
 
 // AdmitTransfer decides whether the engine accepts a temporary transfer offer.
-func (s *Service) AdmitTransfer(ctx context.Context, offer TransferOffer) (*TransferInbox, error) {
+func (s *Service) AdmitTransfer(ctx context.Context, offer api.TransferOffer) (*TransferInbox, error) {
 	release, gerr := s.rt.Admit(ctx, lifecycle.AdmitMutation)
 	if gerr != nil {
 		return nil, gerr
@@ -77,7 +48,7 @@ func (s *Service) AdmitTransfer(ctx context.Context, offer TransferOffer) (*Tran
 		return nil, fault.New(fault.LimitExceeded, "transfer is too large")
 	}
 	adm, ok := s.AdmitReceive(ReceiveRequest{
-		Backend: TransferBackendID, Channel: transferChannel, Ephemeral: true,
+		Backend: api.TransferBackendID, Channel: transferChannel, Ephemeral: true,
 		Transfer: offer.TransferID, View: offer.View, Total: total, Parts: parts,
 	})
 	if !ok {
@@ -92,10 +63,11 @@ func (s *Service) AdmitTransfer(ctx context.Context, offer TransferOffer) (*Tran
 }
 
 // Complete hands the received content to the pipeline.
-func (in *TransferInbox) Complete(c TransferContent) {
+func (in *TransferInbox) Complete(c api.TransferContent) {
+	// Installed parts outlive Complete. The caller may reuse each buffer on return.
 	var snap clip.Snapshot
 	for _, r := range c.Representations {
-		snap.Parts = append(snap.Parts, clip.Part{Format: r.MIME, Data: r.Data})
+		snap.Parts = append(snap.Parts, clip.Part{Format: r.MIME, Data: slices.Clone(r.Data)})
 	}
 	for _, f := range c.Files {
 		snap.Files = append(snap.Files, clip.File{Name: f.Name, Path: f.Path, Size: f.Size})

@@ -6,8 +6,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
-	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/events"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/ids"
@@ -44,7 +44,7 @@ type receiveTicket struct {
 	endTrace          func(observability.TraceSpanFinish)
 	started           time.Time
 	kind              observability.DiagnosticContentKind
-	backend           ids.Plugin
+	backend           api.PluginID
 	source            ids.Device
 	channel           string
 	deliveryMode      operations.DeliveryMode
@@ -132,11 +132,11 @@ func (s *Service) receiveContent(t *receiveTicket, snap clip.Snapshot, dir strin
 	return c, nil
 }
 
-func diagnosticBackend(id ids.Plugin) observability.DiagnosticBackend {
-	return observability.DiagnosticBackendFor(string(id), id == delivery.BackendTailcat)
+func diagnosticBackend(id api.PluginID) observability.DiagnosticBackend {
+	return observability.DiagnosticBackendFor(string(id), id == api.BackendTailcat)
 }
 
-func (s *Service) startReceiveTrace(backend ids.Plugin, kind observability.DiagnosticContentKind, parent string) (context.Context, func(observability.TraceSpanFinish)) {
+func (s *Service) startReceiveTrace(backend api.PluginID, kind observability.DiagnosticContentKind, parent string) (context.Context, func(observability.TraceSpanFinish)) {
 	return s.obs.StartSpan(context.Background(), observability.TraceSpanSpec{
 		Name: "unic.sync.receive", Kind: observability.TraceSpanServer, RemoteParent: parent,
 		Backend: diagnosticBackend(backend), ContentKind: kind,
@@ -231,7 +231,7 @@ func (req *ReceiveRequest) validateParts() (fileBytes int64, originals map[strin
 		if !clip.IsOriginalImage(p.MIME) {
 			continue
 		}
-		if req.Backend != delivery.BackendTailcat || req.Channel != "" || req.Ephemeral || p.Size > clip.MaxOriginalImageBytes || originals[p.MIME] != 0 {
+		if req.Backend != api.BackendTailcat || req.Channel != "" || req.Ephemeral || p.Size > clip.MaxOriginalImageBytes || originals[p.MIME] != 0 {
 			return 0, nil, false
 		}
 		if originals == nil {

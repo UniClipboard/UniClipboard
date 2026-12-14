@@ -7,8 +7,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/fault"
-	"github.com/uniclipboard/unic/engine/internal/ids"
 	syncpolicy "github.com/uniclipboard/unic/engine/internal/policy"
 	"github.com/uniclipboard/unic/internal/store"
 )
@@ -174,18 +174,18 @@ type DeviceBinding struct {
 }
 
 type Channel struct {
-	ID               string     `json:"id"`
-	BackendID        ids.Plugin `json:"backend_id"`
-	TargetKind       string     `json:"target_kind"`
-	Name             string     `json:"name,omitempty"`
-	ReportedName     string     `json:"reported_name,omitempty"`
-	Enabled          bool       `json:"enabled"`
-	AutoApply        bool       `json:"auto_apply"`
-	RemoteRevocation bool       `json:"remote_revocation"`
-	Revision         int64      `json:"revision"`
-	UpdatedMs        int64      `json:"updated_ms"`
-	LastActiveMs     int64      `json:"last_active_ms,omitempty"`
-	LastError        string     `json:"last_error,omitempty"`
+	ID               string             `json:"id"`
+	BackendID        api.PluginID       `json:"backend_id"`
+	TargetKind       api.SyncTargetKind `json:"target_kind"`
+	Name             string             `json:"name,omitempty"`
+	ReportedName     string             `json:"reported_name,omitempty"`
+	Enabled          bool               `json:"enabled"`
+	AutoApply        bool               `json:"auto_apply"`
+	RemoteRevocation bool               `json:"remote_revocation"`
+	Revision         int64              `json:"revision"`
+	UpdatedMs        int64              `json:"updated_ms"`
+	LastActiveMs     int64              `json:"last_active_ms,omitempty"`
+	LastError        string             `json:"last_error,omitempty"`
 }
 
 func (c Channel) DisplayName() string {
@@ -208,7 +208,7 @@ type Introducer struct {
 
 type Candidate struct {
 	DeviceID         string       `json:"device_id"`
-	BackendID        ids.Plugin   `json:"backend_id"`
+	BackendID        api.PluginID `json:"backend_id"`
 	Name             string       `json:"name"`
 	Introducers      []Introducer `json:"introducers"`
 	LastSeenMs       int64        `json:"last_seen_ms"`
@@ -229,7 +229,7 @@ type (
 		Bindings            []BindingRequest
 	}
 	AddChannelRequest struct {
-		BackendID     ids.Plugin
+		BackendID     api.PluginID
 		RemoteContext []byte
 		ReportedName  string
 	}

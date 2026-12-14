@@ -14,6 +14,7 @@ import (
 // A real transformation, a shared model or a review hint blocks the build.
 // Tag variants double-report a finding. Reordering fields bypasses the check.
 // The new checks mask an SDK identity change or an invalid import.
+// A moved type changes shape, points at another owner, or hides later API drift.
 func TestEnginecheckE2E(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "enginecheck")
 	if out, err := exec.Command("go", "build", "-mod=readonly", "-o", bin, ".").CombinedOutput(); err != nil {
@@ -101,6 +102,25 @@ func Send(b Batch) { _ = make(map[string]bool, len(b.IDs)) }
 	alias := tree(direct, params)
 	writeFixture(t, alias, "engine/sdk.go", strings.Replace(sdk, "RequestID string", "RequestID = string", 1)+direct)
 	check("API", base, alias, true, "RequestID")
+	original := tree(direct+"type PluginID string\n", params)
+	contract := func(target, body string) string {
+		dir := tree(direct, params)
+		writeFixture(t, dir, "engine/api/types.go", "package api\n"+body)
+		writeFixture(t, dir, "engine/alias.go", "package engine\nimport \"github.com/uniclipboard/unic/engine/api\"\ntype PluginID = api."+target+"\n")
+		return dir
+	}
+	moved := contract("PluginID", "type PluginID string")
+	check("public contract", original, moved, false)
+	check("changed shape", original, contract("PluginID", "type PluginID int"), true, "PluginID")
+	check("different owner type", moved, contract("Other", "type PluginID string; type Other string"), true, "PluginID")
+	check("public package drift", moved, contract("PluginID", "type PluginID string; type Extra string"), true, "Extra")
+	// apidiff alone ignores field tags. Test them after the initial move too.
+	taggedInfo := func(tag string) string {
+		return contract("PluginID", "type PluginID string\ntype SyncBackendInfo struct { ID PluginID `json:\""+tag+"\"` }")
+	}
+	check("contract JSON", taggedInfo("id"), taggedInfo("other"), true, "SyncBackendInfo")
+	internalImport := contract("PluginID", "import _ \"github.com/uniclipboard/unic/engine/internal/devices\"\ntype PluginID string")
+	check("contract dependency", moved, internalImport, true, "unexpected Engine dependency")
 	dep := tree(direct, params)
 	writeFixture(t, dep, "engine/internal/history/types.go", "package history\n")
 	writeFixture(t, dep, "engine/internal/devices/bad.go", "package devices\nimport _ \"github.com/uniclipboard/unic/engine/internal/history\"\n")

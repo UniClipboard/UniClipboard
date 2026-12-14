@@ -11,9 +11,9 @@ import (
 	"io"
 	"path"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/fault"
-	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/engine/internal/operations"
 	"github.com/uniclipboard/unic/engine/internal/policy"
 	"github.com/uniclipboard/unic/internal/directory"
@@ -176,7 +176,7 @@ func (s *Service) prepareDirectory(ctx context.Context, c *content.Object, entry
 		limits: s.pol.Settings.Limits, budget: sy.CrossNetworkFileMaxBytes,
 	}
 	backends := s.deliv.BackendsLocked()
-	backendIDs := make([]ids.Plugin, len(backends))
+	backendIDs := make([]api.PluginID, len(backends))
 	for i, b := range backends {
 		backendIDs[i] = b.ID()
 	}

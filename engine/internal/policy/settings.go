@@ -9,8 +9,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/fault"
-	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/internal/relaycrypto"
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/internal/wire"
@@ -128,25 +128,25 @@ type StorageSettings struct {
 }
 
 type Settings struct {
-	Storage         StorageSettings                  `json:"storage"`
-	History         HistoryCleanupSettings           `json:"history"`
-	FileCache       FileCacheSettings                `json:"file_cache"`
-	DeviceName      string                           `json:"device_name"`
-	RendezvousURL   string                           `json:"rendezvous_url"`
-	Limits          TransferLimits                   `json:"limits"`
-	Sync            SyncSettings                     `json:"sync"`
-	BackendPolicies map[ids.Plugin]BackendSyncPolicy `json:"backend_policies"`
+	Storage         StorageSettings                    `json:"storage"`
+	History         HistoryCleanupSettings             `json:"history"`
+	FileCache       FileCacheSettings                  `json:"file_cache"`
+	DeviceName      string                             `json:"device_name"`
+	RendezvousURL   string                             `json:"rendezvous_url"`
+	Limits          TransferLimits                     `json:"limits"`
+	Sync            SyncSettings                       `json:"sync"`
+	BackendPolicies map[api.PluginID]BackendSyncPolicy `json:"backend_policies"`
 }
 
 func (s Settings) Clone() Settings {
-	m := make(map[ids.Plugin]BackendSyncPolicy, len(s.BackendPolicies))
+	m := make(map[api.PluginID]BackendSyncPolicy, len(s.BackendPolicies))
 	maps.Copy(m, s.BackendPolicies)
 	s.BackendPolicies = m
 	s.History.ExcludedTags = append([]string{}, s.History.ExcludedTags...)
 	return s
 }
 
-func (s Settings) BackendPolicy(id ids.Plugin) BackendSyncPolicy {
+func (s Settings) BackendPolicy(id api.PluginID) BackendSyncPolicy {
 	p, ok := s.BackendPolicies[id]
 	if !ok {
 		p = DefaultBackendPolicy()

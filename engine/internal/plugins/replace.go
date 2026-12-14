@@ -5,8 +5,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/fault"
-	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/internal/pluginproc"
 	"github.com/uniclipboard/unic/internal/store"
 )
@@ -86,7 +86,7 @@ func (m *Manager[B, P]) StartExternalPlugin(ctx context.Context, in InstanceSpec
 }
 
 // StopExternalPlugin stops and unregisters a live external Go plugin.
-func (m *Manager[B, P]) StopExternalPlugin(ctx context.Context, id ids.Plugin, commit func() error) error {
+func (m *Manager[B, P]) StopExternalPlugin(ctx context.Context, id api.PluginID, commit func() error) error {
 	release, gerr := m.enterChange(ctx)
 	if gerr != nil {
 		return gerr
@@ -134,7 +134,7 @@ type externalChange[B any] struct {
 	next Launch[B]
 }
 
-func (m *Manager[B, P]) prepareOneReplacement(active Slots[B], in InstanceSpec, implID string, seen map[ids.Plugin]bool) (externalChange[B], *store.BackendInstance, *fault.Error) {
+func (m *Manager[B, P]) prepareOneReplacement(active Slots[B], in InstanceSpec, implID string, seen map[api.PluginID]bool) (externalChange[B], *store.BackendInstance, *fault.Error) {
 	if !in.CanStartLive() || in.Process.Dir != "" {
 		return externalChange[B]{}, nil, fault.New(fault.Unsupported, "this plugin cannot be updated live")
 	}
@@ -169,7 +169,7 @@ func (m *Manager[B, P]) prepareOneReplacement(active Slots[B], in InstanceSpec, 
 
 func (m *Manager[B, P]) prepareExternalReplacements(active Slots[B], instances []InstanceSpec) ([]externalChange[B], []store.BackendInstance, *fault.Error) {
 	changes := make([]externalChange[B], 0, len(instances))
-	seen := make(map[ids.Plugin]bool, len(instances))
+	seen := make(map[api.PluginID]bool, len(instances))
 	var bindings []store.BackendInstance
 	implID := ""
 	if instances[0].Process != nil {

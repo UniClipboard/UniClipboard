@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/events"
 	"github.com/uniclipboard/unic/engine/internal/ids"
@@ -27,7 +28,7 @@ func (s *stubTransportPathPeer) ProbePeers(context.Context, []string) ([]rpc.Pee
 	return nil, nil
 }
 
-func newPeerBackendForTest(s *Service, id ids.Plugin, pb plugin.PeerBackend) *PeerBackend {
+func newPeerBackendForTest(s *Service, id api.PluginID, pb plugin.PeerBackend) *PeerBackend {
 	b := &PeerBackend{s: s, id: id, pb: pb}
 	if s != nil {
 		b.Authority = s.authority(id)
@@ -95,7 +96,7 @@ func TestAuditTransportPathRecording(t *testing.T) {
 
 	tests := []struct {
 		name      string
-		backendID ids.Plugin
+		backendID api.PluginID
 		peerID    string
 		route     TransportRoute
 		want      string
@@ -123,7 +124,7 @@ func TestAuditTransportPathRecording(t *testing.T) {
 				CreatedMs:  now,
 				UpdatedMs:  now,
 			})
-			k := Target{Backend: tc.backendID, Kind: TargetDevice, ID: tc.peerID}
+			k := Target{Backend: tc.backendID, Kind: api.TargetDevice, ID: tc.peerID}
 			d := newDispatch(t, ids.Request("req-"+tc.name), ref, attID, k)
 			d.Report(k, Update{Route: tc.route})
 			d.Report(k, Update{State: operations.TargetSent, Receipt: operations.ReceiptStageRemoteReceived})
@@ -163,7 +164,7 @@ func TestAuditTransportPathRecording(t *testing.T) {
 		rec.UpsertTrace(audit.TraceSummary{
 			Generation: gen, TraceID: tid, Kind: audit.KindCopy, Origin: "explicit", CreatedMs: now, UpdatedMs: now,
 		})
-		k := Target{Backend: "builtin.tailcat", Kind: TargetDevice, ID: "peer-derp"}
+		k := Target{Backend: "builtin.tailcat", Kind: api.TargetDevice, ID: "peer-derp"}
 		d := newDispatch(t, "req-session-drop", ref, attID, k)
 		d.Report(k, Update{Route: RouteP2P})
 		// Simulate session disconnecting before final result is recorded.

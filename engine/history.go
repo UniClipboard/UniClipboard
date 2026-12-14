@@ -295,14 +295,14 @@ func (e *Engine) OpenHistoryAnnotationAsset(ctx context.Context, id HistoryID, p
 		return nil, HistoryAnnotationAsset{}, publicError(gerr)
 	}
 	defer release()
-	result, extra, err := e.hist.OpenAnnotationAsset(string(id), ids.Plugin(pluginID), annType, assetKey)
+	result, extra, err := e.hist.OpenAnnotationAsset(string(id), pluginID, annType, assetKey)
 	return result, HistoryAnnotationAsset(extra), publicError(err)
 }
 
 // EnrichHistory schedules high-priority on-demand or manual enrichment for an
 // existing persisted history record.
 func (e *Engine) EnrichHistory(ctx context.Context, req HistoryEnrichRequest) error {
-	return publicError(e.enrich.EnrichHistory(ctx, ids.History(req.HistoryID), ids.Plugin(req.PluginID), req.Force))
+	return publicError(e.enrich.EnrichHistory(ctx, ids.History(req.HistoryID), req.PluginID, req.Force))
 }
 
 func (e *Engine) GetItem(ctx context.Context, id HistoryID) (HistoryItem, error) {
@@ -494,7 +494,7 @@ func inHistorySearchQuery(v HistorySearchQuery) history.Query[ids.Device] {
 
 func outHistoryAnnotation(v history.Annotation) HistoryAnnotation {
 	return HistoryAnnotation{
-		PluginID:      PluginID(v.PluginID),
+		PluginID:      v.PluginID,
 		Type:          v.Type,
 		PluginVersion: v.PluginVersion,
 		Payload:       v.Payload,
@@ -504,7 +504,7 @@ func outHistoryAnnotation(v history.Annotation) HistoryAnnotation {
 }
 
 func outHistoryBackendSyncState(v history.BackendSyncState) HistoryBackendSyncState {
-	return HistoryBackendSyncState{BackendID: PluginID(v.BackendID), State: HistorySyncState(v.State), Disposition: BackendDisposition(v.Disposition), ErrorCode: Code(v.ErrorCode)}
+	return HistoryBackendSyncState{BackendID: v.BackendID, State: HistorySyncState(v.State), Disposition: v.Disposition, ErrorCode: Code(v.ErrorCode)}
 }
 
 func outHistoryItem(v history.Item) HistoryItem {
@@ -512,7 +512,7 @@ func outHistoryItem(v history.Item) HistoryItem {
 		ID:                HistoryID(v.ID),
 		Revision:          v.Revision,
 		Kind:              HistoryKind(v.Kind),
-		Origin:            HistoryOrigin{Kind: HistoryOriginKind(v.Origin.Kind), DeviceID: DeviceID(v.Origin.DeviceID), PluginID: PluginID(v.Origin.PluginID)},
+		Origin:            HistoryOrigin{Kind: HistoryOriginKind(v.Origin.Kind), DeviceID: DeviceID(v.Origin.DeviceID), PluginID: v.Origin.PluginID},
 		SourceApplication: v.SourceApplication,
 		CreatedAtMs:       v.CreatedAtMs,
 		UpdatedAtMs:       v.UpdatedAtMs,
@@ -535,8 +535,8 @@ func outHistorySearchPreview(v history.Preview) HistorySearchPreview {
 
 func outHistoryTargetSyncState(v history.TargetSyncState) HistoryTargetSyncState {
 	return HistoryTargetSyncState{
-		BackendID:      PluginID(v.BackendID),
-		TargetKind:     SyncTargetKind(v.TargetKind),
+		BackendID:      v.BackendID,
+		TargetKind:     v.TargetKind,
 		TargetID:       v.TargetID,
 		PeerID:         DeviceID(v.PeerID),
 		State:          TargetState(v.State),

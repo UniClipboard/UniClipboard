@@ -7,7 +7,6 @@ import (
 
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/delivery"
-	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/engine/internal/observability"
 	syncpolicy "github.com/uniclipboard/unic/engine/internal/policy"
 	"github.com/uniclipboard/unic/engine/internal/submission"
@@ -217,13 +216,6 @@ func wrapProductEvents(f func(context.Context, ProductEvent)) func(context.Conte
 	return func(ctx context.Context, d observability.ProductEvent) { f(ctx, outProductEvent(d)) }
 }
 
-func wrapPluginNotify(f func(PluginID, string)) func(ids.Plugin, string) {
-	if f == nil {
-		return nil
-	}
-	return func(id ids.Plugin, message string) { f(PluginID(id), message) }
-}
-
 func wrapCueMatch(f func(CueMatch)) func(submission.CueMatch) {
 	if f == nil {
 		return nil
@@ -238,13 +230,13 @@ func wrapTracer(t Tracer) observability.Tracer {
 	return hostTracer{t}
 }
 
-func convertPolicies[K ~string, V BackendSyncPolicy | syncpolicy.BackendSyncPolicy, A ~string, B BackendSyncPolicy | syncpolicy.BackendSyncPolicy](src map[A]B) map[K]V {
+func convertPolicies[V BackendSyncPolicy | syncpolicy.BackendSyncPolicy, B BackendSyncPolicy | syncpolicy.BackendSyncPolicy](src map[PluginID]B) map[PluginID]V {
 	if src == nil {
 		return nil
 	}
-	out := make(map[K]V, len(src))
+	out := make(map[PluginID]V, len(src))
 	for id, p := range src {
-		out[K(id)] = V(p)
+		out[id] = V(p)
 	}
 	return out
 }

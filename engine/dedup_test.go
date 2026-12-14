@@ -26,7 +26,7 @@ func dedupNode(t *testing.T, mutate func(*Options)) node {
 }
 
 func clipReq(backend PluginID, transfer, view, text string) receive.ReceiveRequest {
-	return receive.ReceiveRequest{Backend: ids.Plugin(backend), Source: ids.Device(sender), Origin: string(sender), Transfer: transfer, View: view,
+	return receive.ReceiveRequest{Backend: backend, Source: ids.Device(sender), Origin: string(sender), Transfer: transfer, View: view,
 		Total: int64(len(text)), Parts: []receive.ReceivePart{{MIME: MimeText, Size: int64(len(text))}}}
 }
 

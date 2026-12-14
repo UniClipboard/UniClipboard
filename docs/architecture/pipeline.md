@@ -3,6 +3,7 @@ paths:
   - internal/v1migration/
   - internal/mobilemigration/
   - bindings/mobile/migration.go
+  - engine/api/transfers.go
   - engine/internal/content/
   - engine/internal/transport/lan/
   - engine/internal/transport/relay/

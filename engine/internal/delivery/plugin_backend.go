@@ -8,10 +8,10 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/devices"
 	"github.com/uniclipboard/unic/engine/internal/fault"
-	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/engine/internal/observability"
 	"github.com/uniclipboard/unic/engine/internal/policy"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
@@ -27,7 +27,7 @@ type DispatchReporter interface {
 }
 
 // ChannelReceiveFunc handles an authorized inbound payload from an external channel.
-type ChannelReceiveFunc func(ctx context.Context, backendID ids.Plugin, channelID string, r plugin.Received) error
+type ChannelReceiveFunc func(ctx context.Context, backendID api.PluginID, channelID string, r plugin.Received) error
 
 // PluginBackend adapts an in-process plugin.SyncBackend to Delivery.
 // The plugin never sees engine types, policies or other backends; what it
@@ -39,8 +39,8 @@ type PluginBackend struct {
 	obs                *observability.Service
 	settings           func() policy.Settings
 	onReceive          ChannelReceiveFunc
-	id                 ids.Plugin
-	kind               TransportKind
+	id                 api.PluginID
+	kind               api.TransportKind
 	sb                 plugin.SyncBackend
 	spec               plugin.Spec
 	imageFilesAsImages bool
@@ -57,7 +57,7 @@ type PluginBackendDeps struct {
 	OnReceive ChannelReceiveFunc
 }
 
-func NewPluginBackend(deps PluginBackendDeps, id ids.Plugin, kind TransportKind, sb plugin.SyncBackend, spec plugin.Spec, imageFilesAsImages bool) *PluginBackend {
+func NewPluginBackend(deps PluginBackendDeps, id api.PluginID, kind api.TransportKind, sb plugin.SyncBackend, spec plugin.Spec, imageFilesAsImages bool) *PluginBackend {
 	return &PluginBackend{
 		rt:                 deps.Runtime,
 		st:                 deps.Store,
@@ -73,8 +73,8 @@ func NewPluginBackend(deps PluginBackendDeps, id ids.Plugin, kind TransportKind,
 	}
 }
 
-func (b *PluginBackend) ID() ids.Plugin                  { return b.id }
-func (b *PluginBackend) Kind() TransportKind             { return b.kind }
+func (b *PluginBackend) ID() api.PluginID                { return b.id }
+func (b *PluginBackend) Kind() api.TransportKind         { return b.kind }
 func (b *PluginBackend) SyncBackend() plugin.SyncBackend { return b.sb }
 func (b *PluginBackend) Spec() plugin.Spec               { return b.spec }
 func (b *PluginBackend) ImageFilesAsImages() bool        { return b.imageFilesAsImages }
@@ -89,7 +89,7 @@ func (b *PluginBackend) EnabledChannels() []string {
 	}
 	var out []string
 	for _, c := range cs {
-		if c.Enabled && ids.Plugin(c.InstanceID) == b.id {
+		if c.Enabled && api.PluginID(c.InstanceID) == b.id {
 			out = append(out, c.ID)
 		}
 	}
@@ -176,16 +176,16 @@ func (b *PluginBackend) Submit(ctx context.Context, v BackendView, h DispatchRep
 			},
 		})
 	}
-	tk := TargetDevice
+	tk := api.TargetDevice
 	switch {
 	case b.spec.ExternalChannels:
-		tk = TargetGroup
+		tk = api.TargetGroup
 		view.Targets = b.EnabledChannels()
 		if len(view.Targets) == 0 {
 			return false, nil
 		}
-	case b.kind == TransportObjectStore:
-		tk = TargetRepository
+	case b.kind == api.TransportObjectStore:
+		tk = api.TargetRepository
 	}
 	syncHost := pluginSyncHost{
 		b:           b,
@@ -211,7 +211,7 @@ func (b *PluginBackend) Submit(ctx context.Context, v BackendView, h DispatchRep
 type pluginSyncHost struct {
 	b           *PluginBackend
 	h           DispatchReporter
-	kind        SyncTargetKind
+	kind        api.SyncTargetKind
 	traceCtx    context.Context
 	contentKind observability.DiagnosticContentKind
 	mu          *sync.Mutex
@@ -219,11 +219,11 @@ type pluginSyncHost struct {
 }
 
 func (s pluginSyncHost) key(t string) Target {
-	return Target{Backend: s.b.id, Kind: s.kind, ID: t, ProviderOwnedID: s.kind != TargetGroup}
+	return Target{Backend: s.b.id, Kind: s.kind, ID: t, ProviderOwnedID: s.kind != api.TargetGroup}
 }
 
 func (s pluginSyncHost) diagBackend() observability.DiagnosticBackend {
-	return observability.DiagnosticBackendFor(string(s.b.id), s.b.id == BackendTailcat)
+	return observability.DiagnosticBackendFor(string(s.b.id), s.b.id == api.BackendTailcat)
 }
 
 func (s pluginSyncHost) finishRemaining(result observability.DiagnosticResult, code fault.Code) {

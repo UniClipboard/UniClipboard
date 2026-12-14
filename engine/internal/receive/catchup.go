@@ -3,7 +3,7 @@ package receive
 import (
 	"time"
 
-	"github.com/uniclipboard/unic/engine/internal/delivery"
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/engine/internal/operations"
 	"github.com/uniclipboard/unic/internal/audit"
@@ -117,7 +117,7 @@ func (s *catchupState) releaseReceive(key catchupReceiveKey) {
 }
 
 func (req ReceiveRequest) catchupVersionedText() bool {
-	return req.Backend == delivery.BackendTailcat && req.Channel == "" && !req.Ephemeral && req.SendSeq != 0 &&
+	return req.Backend == api.BackendTailcat && req.Channel == "" && !req.Ephemeral && req.SendSeq != 0 &&
 		req.SendIntent == wire.SendIntentAutomatic && len(req.Parts) == 1 && !req.Parts[0].File && req.Parts[0].MIME == clip.Text
 }
 

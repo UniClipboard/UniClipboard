@@ -9,14 +9,13 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/fault"
-	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/plugin"
 )
 
 // fakeBackend is a contract-test backend. It accepts the configured targets,
 // remembers the views it was offered and lets the test drive target progress.
 type fakeBackend struct {
-	id      ids.Plugin
+	id      PluginID
 	pol     BackendSyncPolicy // applied through settings by multiNode
 	targets []string
 	fail    *fault.Error
@@ -29,8 +28,8 @@ type fakeBackend struct {
 	calls atomic.Int32
 }
 
-func (f *fakeBackend) ID() ids.Plugin               { return f.id }
-func (f *fakeBackend) Kind() delivery.TransportKind { return delivery.TransportPeerSessions }
+func (f *fakeBackend) ID() PluginID        { return f.id }
+func (f *fakeBackend) Kind() TransportKind { return TransportPeerSessions }
 func (f *fakeBackend) Submit(_ context.Context, v delivery.BackendView, h delivery.DispatchReporter) (bool, *fault.Error) {
 	f.calls.Add(1)
 	if f.fail != nil {
@@ -41,7 +40,7 @@ func (f *fakeBackend) Submit(_ context.Context, v delivery.BackendView, h delive
 	}
 	keys := make([]delivery.Target, len(f.targets))
 	for i, t := range f.targets {
-		keys[i] = delivery.Target{Backend: f.id, Kind: delivery.TargetDevice, ID: t}
+		keys[i] = delivery.Target{Backend: f.id, Kind: TargetDevice, ID: t}
 	}
 	if err := h.Register(keys); err != nil {
 		return false, err
@@ -376,7 +375,7 @@ func syncOf(t *testing.T, e *Engine, id HistoryID) HistoryItem {
 	return it
 }
 
-func stateOfBackend(it HistoryItem, id ids.Plugin) HistoryBackendSyncState {
+func stateOfBackend(it HistoryItem, id PluginID) HistoryBackendSyncState {
 	for _, b := range it.BackendSyncStates {
 		if b.BackendID == PluginID(id) {
 			return b

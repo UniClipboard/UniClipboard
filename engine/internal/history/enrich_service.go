@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/ids"
@@ -27,7 +28,7 @@ type EnricherConfig struct {
 	Content      *content.Store
 	Obs          *observability.Service
 	Enrichers    func() []*plugins.Enricher
-	FindEnricher func(ids.Plugin) *plugins.Enricher
+	FindEnricher func(api.PluginID) *plugins.Enricher
 }
 
 // Enricher owns bounded background and on-demand history enrichment execution.
@@ -38,7 +39,7 @@ type Enricher struct {
 	cs      *content.Store
 	obs     *observability.Service
 	list    func() []*plugins.Enricher
-	find    func(ids.Plugin) *plugins.Enricher
+	find    func(api.PluginID) *plugins.Enricher
 	mu      sync.Mutex
 	ctx     context.Context
 	queue   EnrichmentQueue
@@ -125,7 +126,7 @@ func (s *Enricher) enqueueMatching(enrichers []*plugins.Enricher, kind string, t
 }
 
 func (s *Enricher) run(ctx context.Context, task Enrichment) {
-	p := s.find(ids.Plugin(task.PluginID))
+	p := s.find(api.PluginID(task.PluginID))
 	if p == nil || ctx.Err() != nil || !p.Acquire(ctx) {
 		return
 	}
@@ -205,7 +206,7 @@ func (c *enrichmentInput) SetResult(result plugin.EnrichmentResult) error {
 }
 
 // EnrichHistory schedules high-priority on-demand or manual enrichment for an existing record.
-func (s *Enricher) EnrichHistory(ctx context.Context, historyID ids.History, pluginID ids.Plugin, force bool) error {
+func (s *Enricher) EnrichHistory(ctx context.Context, historyID ids.History, pluginID api.PluginID, force bool) error {
 	release, gerr := s.rt.Admit(ctx, lifecycle.AdmitMutation)
 	if gerr != nil {
 		return gerr

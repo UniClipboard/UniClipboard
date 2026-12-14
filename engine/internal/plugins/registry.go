@@ -6,8 +6,8 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/fault"
-	"github.com/uniclipboard/unic/engine/internal/ids"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 	"github.com/uniclipboard/unic/internal/luaplugin"
 	"github.com/uniclipboard/unic/internal/pluginproc"
@@ -25,7 +25,7 @@ type ExternalProcess interface {
 // Slot holds one active plugin generation together with its private directory lock.
 type Slot[B any] struct {
 	Instance
-	ID             ids.Plugin
+	ID             api.PluginID
 	Dir            *lifecycle.Lock
 	Backend        B
 	OriginalImages bool
@@ -57,7 +57,7 @@ func (s *Slot[B]) Close(ctx context.Context, beforeClose func(B)) {
 // Slots is an ordered snapshot of active plugin generations.
 type Slots[B any] []*Slot[B]
 
-func (list Slots[B]) Find(id ids.Plugin) *Slot[B] {
+func (list Slots[B]) Find(id api.PluginID) *Slot[B] {
 	for _, in := range list {
 		if in.ID == id {
 			return in
@@ -77,8 +77,8 @@ func (list Slots[B]) ReleaseDirs() (err error) {
 }
 
 // EnricherPriority returns 1-based ordering indices for active enricher plugins.
-func (list Slots[B]) EnricherPriority() map[ids.Plugin]int {
-	order := make(map[ids.Plugin]int)
+func (list Slots[B]) EnricherPriority() map[api.PluginID]int {
+	order := make(map[api.PluginID]int)
 	for _, in := range list {
 		if in.Enricher != nil {
 			order[in.ID] = len(order) + 1
@@ -99,7 +99,7 @@ func (list Slots[B]) Enrichers() []*Enricher {
 }
 
 // FindEnricher returns the active enricher for id, if any.
-func (list Slots[B]) FindEnricher(id ids.Plugin) *Enricher {
+func (list Slots[B]) FindEnricher(id api.PluginID) *Enricher {
 	if in := list.Find(id); in != nil {
 		return in.Enricher
 	}
@@ -110,12 +110,12 @@ func (list Slots[B]) FindEnricher(id ids.Plugin) *Enricher {
 type Registry[B any] struct {
 	Changes sync.Mutex
 	Ordered Slots[B]
-	Index   map[ids.Plugin]plugin.Plugin
+	Index   map[api.PluginID]plugin.Plugin
 	Chain   Chain
 }
 
 // Activate registers one initialized plugin in the chain and returns its slot.
-func (r *Registry[B]) Activate(id ids.Plugin, p plugin.Plugin, spec plugin.Spec, events []string, blockSync bool, actions []Action, dir *lifecycle.Lock, backend B) *Slot[B] {
+func (r *Registry[B]) Activate(id api.PluginID, p plugin.Plugin, spec plugin.Spec, events []string, blockSync bool, actions []Action, dir *lifecycle.Lock, backend B) *Slot[B] {
 	_, original := p.(*builtinexport.Plugin)
 	return &Slot[B]{
 		ID: id, Backend: backend, Dir: dir, OriginalImages: original,
@@ -132,7 +132,7 @@ func (r *Registry[B]) Close(ctx context.Context, beforeClose func(B)) {
 }
 
 // ReloadLua rebuilds a Lua plugin from source or configuration at a callback boundary.
-func ReloadLua[B any](ctx context.Context, order Slots[B], id ids.Plugin, source string, cfg plugin.Config, commit func() error) error {
+func ReloadLua[B any](ctx context.Context, order Slots[B], id api.PluginID, source string, cfg plugin.Config, commit func() error) error {
 	i := slices.IndexFunc(order, func(in *Slot[B]) bool { return in.Plugin.Spec().ID == string(id) })
 	if i < 0 {
 		return fault.New(fault.NotFound, "no such plugin")
@@ -167,7 +167,7 @@ func ReloadLua[B any](ctx context.Context, order Slots[B], id ids.Plugin, source
 }
 
 // Restart restarts an unavailable out-of-process plugin.
-func Restart(ctx context.Context, instances map[ids.Plugin]plugin.Plugin, id ids.Plugin) error {
+func Restart(ctx context.Context, instances map[api.PluginID]plugin.Plugin, id api.PluginID) error {
 	p, exists := instances[id]
 	if !exists {
 		return fault.New(fault.NotFound, "no such plugin")

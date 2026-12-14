@@ -1161,28 +1161,39 @@ func (s *Store) DeleteDedup(k DedupKey) error {
 
 const deleteDedupSQL = `DELETE FROM sync_dedup WHERE source = ? AND transfer_id = ? AND view_hash = ?`
 
-// HistoryCleanupCandidates returns a bounded oldest-first batch. The Engine
-// serializes policy and tag mutations with selection/deletion under hist.mu.
-func (s *Store) HistoryCleanupCandidates(excluded []string, keep int64, limit int, storage string) ([]HistoryItem, error) {
+// CleanupCandidate is the order key and identity needed for eviction. Paging
+// must not materialize clipboard data or source metadata.
+type CleanupCandidate struct {
+	ID        string
+	Seq       int64
+	CreatedMs int64
+	ExpiresMs int64
+}
+
+// HistoryCleanupCandidates reads the next page while History serializes
+// changes to the records and tags. The sequence disambiguates equal clocks.
+func (s *Store) HistoryCleanupCandidates(excluded []string, after CleanupCandidate, limit int, payloadOnly bool) ([]CleanupCandidate, error) {
 	where, args := cleanupWhere(excluded)
-	where += " AND seq <> ?"
-	args = append(args, keep)
-	switch storage {
-	case "owned":
-		where += " AND (length(source_application)>0 OR EXISTS (SELECT 1 FROM clip_item_parts p WHERE p.item_seq=clip_items.seq AND (p.kind<>'file' OR p.ref='')) OR EXISTS (SELECT 1 FROM history_annotations a WHERE a.item_seq=clip_items.seq))"
-	case "cache":
-		where += " AND EXISTS (SELECT 1 FROM clip_item_parts p WHERE p.item_seq=clip_items.seq AND p.ref LIKE 'cache:%')"
+	if after.Seq != 0 {
+		where += " AND (created_ms,seq) > (?,?)"
+		args = append(args, after.CreatedMs, after.Seq)
+	}
+	if payloadOnly {
+		where += ` AND (length(source_application)>0 OR EXISTS (
+			SELECT 1 FROM clip_item_parts p WHERE p.item_seq=clip_items.seq
+			AND (p.kind<>'file' OR p.ref='' OR p.ref LIKE 'cache:%')
+		) OR EXISTS (SELECT 1 FROM history_annotations a WHERE a.item_seq=clip_items.seq))`
 	}
 	args = append(args, limit)
-	rows, err := s.db.Query(`SELECT `+itemCols+` FROM clip_items WHERE `+where+` ORDER BY created_ms,seq LIMIT ?`, args...)
+	rows, err := s.db.Query(`SELECT id,seq,created_ms,expires_ms FROM clip_items WHERE `+where+` ORDER BY created_ms,seq LIMIT ?`, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
-	var out []HistoryItem
+	var out []CleanupCandidate
 	for rows.Next() {
-		it, err := scanItem(rows)
-		if err != nil {
+		var it CleanupCandidate
+		if err := rows.Scan(&it.ID, &it.Seq, &it.CreatedMs, &it.ExpiresMs); err != nil {
 			return nil, err
 		}
 		out = append(out, it)

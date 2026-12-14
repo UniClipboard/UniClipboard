@@ -3,6 +3,7 @@ package engine
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -298,6 +299,54 @@ func TestReceivedImageDetachesBlobFromHeap(t *testing.T) {
 	if _, err := os.Stat(blobDir); !os.IsNotExist(err) {
 		t.Fatalf("doomed blob still exists after DismissReceived: err=%v", err)
 	}
+}
+
+func TestHistoryReclaimBeyondHeldPageEndToEnd(t *testing.T) {
+	const held = 256
+	now := time.Now()
+	old := history.Now
+	history.Now = func() time.Time { return now }
+	t.Cleanup(func() { history.Now = old })
+	n := newContentNode(t, func(o *Options) {
+		smallBudget(held + 2)(o)
+		o.Settings.History.AutoCleanup = true
+		o.Settings.History.MaxItems = 0
+	})
+	start(t, n)
+	var rows []HistoryID
+	for i := range held + 2 {
+		key := fmt.Sprintf("page-%d", i)
+		h, err := n.e.ImportContent(bg, ContentInput{Files: []FileInput{fileIn(key, "a")}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := n.e.CommitContent(bg, CommitRequest{RequestID: RequestID(key), LeaseID: h.LeaseID, LocalOnly: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := n.e.ReleaseContent(bg, h.LeaseID); err != nil {
+			t.Fatal(err)
+		}
+		rows = append(rows, r.HistoryID)
+		if i < held {
+			pin, err := n.e.RetainHistoryContent(bg, r.HistoryID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = n.e.ReleaseContent(bg, pin.LeaseID) })
+		}
+	}
+	one := importText(t, n.e, "b")
+	defer func() { _ = n.e.ReleaseContent(bg, one.LeaseID) }()
+	for _, i := range []int{0, held - 1, held, held + 1} {
+		_, err := n.e.GetItem(bg, rows[i])
+		if (i == held && code(err) != CodeNotFound) || (i != held && err != nil) {
+			t.Fatalf("wrong eviction for record %d: %v", i+1, err)
+		}
+	}
+	writeReceiveE2EReceipt(t, "history-page.json", map[string]any{
+		"held": held, "equal_timestamps": true, "evicted": held + 1, "newer_preserved": true,
+	})
 }
 
 func TestRetainedHistoryBlobCountsAgainstStorageQuota(t *testing.T) {

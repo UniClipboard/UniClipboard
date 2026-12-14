@@ -1,9 +1,9 @@
 package history
 
 import (
-	"cmp"
 	"context"
 	"errors"
+	"iter"
 	"slices"
 	"time"
 
@@ -101,13 +101,28 @@ func (h *Records) remove(items []Eviction, expected uint64) (*Changes, *fault.Er
 	return &Changes{Evictions: items, Retired: h.RefreshLocked(blobs)}, nil
 }
 
-// compareCandidateOrder defines History's eviction ordering: oldest creation
-// time first, breaking equal-timestamp ties by commit sequence.
-func compareCandidateOrder(a, b store.HistoryItem) int {
-	if c := cmp.Compare(a.CreatedMs, b.CreatedMs); c != 0 {
-		return c
+// Consume the chronological scan in creation and commit order. Page boundaries
+// have no meaning for retention, including ties and runs of held records.
+func (r Retention) candidates(payloadOnly bool) iter.Seq2[store.CleanupCandidate, error] {
+	return func(yield func(store.CleanupCandidate, error) bool) {
+		var after store.CleanupCandidate
+		for {
+			items, err := r.Records.db.HistoryCleanupCandidates(r.ExcludedTags, after, batchSize, payloadOnly)
+			if err != nil {
+				yield(store.CleanupCandidate{}, err)
+				return
+			}
+			for _, item := range items {
+				if !yield(item, nil) {
+					return
+				}
+			}
+			if len(items) < batchSize {
+				return
+			}
+			after = items[len(items)-1]
+		}
 	}
-	return cmp.Compare(a.Seq, b.Seq)
 }
 
 func (r Retention) activeCache() interface{ ReclaimableSize(string) int64 } {
@@ -132,34 +147,31 @@ func (r Retention) plan(incoming *store.HistoryItem, historyNeeded, sharedNeeded
 		return nil, nil
 	}
 	now := Now()
-	if incoming == nil && overBudget() {
-		if id := r.oldest(now.UnixMilli()); id != "" {
-			return []Eviction{{ID: id, Reason: audit.ReasonHistoryStorageLimit}}, nil
-		}
-		return nil, errFull
-	}
-	excess, err := r.excessCount(incoming)
-	if err != nil {
-		return nil, err
-	}
+	// A live reservation rechecks the actual shortfall after each removal.
+	// A commit plans all victims before changing any records.
+	single := incoming == nil && overBudget()
+	var excess int
 	var cutoff int64
-	if r.RetentionDays > 0 {
-		cutoff = now.Add(-time.Duration(r.RetentionDays) * 24 * time.Hour).UnixMilli()
+	var selected map[string]int
+	if !single {
+		var err error
+		excess, err = r.excessCount(incoming)
+		if err != nil {
+			return nil, err
+		}
+		if r.RetentionDays > 0 {
+			cutoff = now.Add(-time.Duration(r.RetentionDays) * 24 * time.Hour).UnixMilli()
+		}
+		if !overBudget() && cutoff == 0 && excess <= 0 {
+			return nil, nil
+		}
+		selected = make(map[string]int)
 	}
-	limit := batchSize
-	if overBudget() {
-		limit = -1
-	} else if cutoff == 0 && excess <= 0 {
-		return nil, nil
-	}
-	items, err := r.Records.db.HistoryCleanupCandidates(r.ExcludedTags, 0, limit, "")
-	if err != nil {
-		return nil, err
-	}
-	slices.SortFunc(items, compareCandidateOrder)
 	var plan []Eviction
-	selected := make(map[string]int)
-	for _, item := range items {
+	for item, err := range r.candidates(single) {
+		if err != nil {
+			return nil, err
+		}
 		reason := audit.ReasonHistoryStorageLimit
 		switch {
 		case cutoff > 0 && item.CreatedMs <= cutoff:
@@ -170,17 +182,20 @@ func (r Retention) plan(incoming *store.HistoryItem, historyNeeded, sharedNeeded
 			return plan, nil
 		}
 		if overBudget() {
-			owned, sharedOwned, cached, eligible, err := r.credit(item.Seq, reason, historyNeeded, sharedNeeded, selected)
+			owned, sharedOwned, cached, eligible, err := r.credit(item, reason, historyNeeded, sharedNeeded, selected)
 			if err != nil {
 				return nil, err
 			}
-			if !eligible {
+			if !eligible || (single && sharedOwned == 0 && item.ExpiresMs > 0 && item.ExpiresMs <= now.UnixMilli()) {
 				continue
 			}
 			historyNeeded -= owned
 			sharedNeeded -= sharedOwned + cached
 		}
 		plan = append(plan, Eviction{Seq: item.Seq, ID: item.ID, Reason: reason})
+		if single || (len(plan) >= batchSize && !overBudget()) {
+			return plan, nil
+		}
 		excess--
 	}
 	if overBudget() {
@@ -200,24 +215,24 @@ func (r Retention) excessCount(incoming *store.HistoryItem) (int, error) {
 	return count - r.MaxItems, err
 }
 
-func (r Retention) credit(seq int64, reason string, historyNeeded, sharedNeeded int64, selected map[string]int) (owned, sharedOwned, cached int64, eligible bool, err error) {
-	owned, err = r.Records.db.HistoryOwnedBytes(seq)
+func (r Retention) credit(item store.CleanupCandidate, reason string, historyNeeded, sharedNeeded int64, selected map[string]int) (owned, sharedOwned, cached int64, eligible bool, err error) {
+	owned, err = r.Records.db.HistoryOwnedBytes(item.Seq)
 	if err != nil {
 		return 0, 0, 0, false, err
 	}
 	sharedOwned = owned
 	if sharedOwned > 0 && r.Records.content != nil && r.Records.content.Blobs != nil && r.Records.content.Blobs.HasActive() {
-		blobSizes, berr := r.Records.db.HistoryBlobSizes(seq)
+		blobSizes, berr := r.Records.db.HistoryBlobSizes(item.Seq)
 		if berr != nil {
 			return 0, 0, 0, false, berr
 		}
 		sharedOwned = max(0, sharedOwned-r.Records.content.Blobs.HeldBytes(blobSizes))
 	}
 	required := reason != audit.ReasonHistoryStorageLimit || (historyNeeded > 0 && owned > 0) || (sharedNeeded > 0 && sharedOwned > 0)
-	if sharedNeeded <= 0 || (!required && historyNeeded > 0) {
+	if sharedNeeded <= 0 || (!required && historyNeeded > 0) || (selected == nil && required) {
 		return owned, sharedOwned, 0, required, nil
 	}
-	cached, cacheEligible, err := r.cacheCredit(seq, selected)
+	cached, cacheEligible, err := r.cacheCredit(item.Seq, selected)
 	return owned, sharedOwned, cached, required || cacheEligible, err
 }
 
@@ -256,44 +271,4 @@ func (r Retention) cacheCredit(seq int64, selected map[string]int) (int64, bool,
 		}
 	}
 	return size, eligible, nil
-}
-
-// Prefer the oldest eligible record across owned and cached payloads.
-// Records whose owned bytes are entirely pinned by active blob holders cannot
-// reclaim shared budget and are skipped here.
-func (r Retention) oldest(nowMs int64) string {
-	owned, err := r.Records.db.HistoryCleanupCandidates(r.ExcludedTags, 0, batchSize, "owned")
-	if err != nil {
-		return ""
-	}
-	var first store.HistoryItem
-	if len(owned) != 0 {
-		slices.SortFunc(owned, compareCandidateOrder)
-		for _, item := range owned {
-			if _, sharedOwned, _, _, cerr := r.credit(item.Seq, audit.ReasonHistoryStorageLimit, 0, 1, nil); cerr == nil && sharedOwned > 0 {
-				first = item
-				break
-			}
-		}
-	}
-	if r.activeCache() == nil {
-		return first.ID
-	}
-	items, err := r.Records.db.HistoryCleanupCandidates(r.ExcludedTags, 0, batchSize, "cache")
-	if err != nil {
-		return first.ID
-	}
-	slices.SortFunc(items, compareCandidateOrder)
-	for _, item := range items {
-		if first.ID != "" && compareCandidateOrder(item, first) >= 0 {
-			break
-		}
-		if item.ExpiresMs > 0 && item.ExpiresMs <= nowMs {
-			continue
-		}
-		if _, eligible, err := r.cacheCredit(item.Seq, nil); err == nil && eligible {
-			return item.ID
-		}
-	}
-	return first.ID
 }

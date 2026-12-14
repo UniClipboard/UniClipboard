@@ -1,8 +1,11 @@
 # 0066 · Engine rewrite implementation plan
 
-**Handoff status — design ready for review. Production work is paused.**
-The next implementation task is **W0**. Keep the paused source available
-as a reuse library. No replacement stage has passed acceptance yet.
+**Implementation status — W0–W9 completed on `session/65415996` (commit `3dbc87855`).**
+`engine/internal/usecase/` is retired, all 9 single-owner rule drills and W8–W9
+verification checks are recorded in [0066-engine-verification.md](0066-engine-verification.md#final-w8w9-verification-report-2026-12-14-commit-3dbc87855).
+The proposed whole-Engine complexity ceiling (`5,700` decisions / `5,800`
+cognitive) remains explicitly open at `6,562 / 7,215` to preserve full contract
+compatibility. No release, push, or pull request is part of this delivery.
 
 ## Assignment
 

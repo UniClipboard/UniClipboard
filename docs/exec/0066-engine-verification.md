@@ -15,10 +15,13 @@ after implementation. No production code changed during this design review.
 
 | Scope | Production files | Functions | Decisions | Cognitive complexity | Single-call bodies |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Branch baseline, root and all Engine | 84 | 1,135 | 7,097 | 9,073 | 84 |
+| Branch baseline (`a6fd2cfac`), root and all Engine | 84 | 1,135 | 7,097 | 9,073 | 84 |
 | Paused SDK root | 12 | 269 | 33 | 36 | 62 |
 | Paused `internal/usecase` alone | 81 | 832 | 3,380 | 3,728 | Unmeasured |
 | Paused whole Engine | 197 | 1,960 | 6,363 | 6,994 | 196 |
+| **Final replacement (`3dbc87855`), SDK root** | **12** | **266** | **98** | **119** | **99** |
+| **Final replacement (`3dbc87855`), `internal/usecase`** | **0 (deleted)** | **0** | **0** | **0** | **0** |
+| **Final replacement (`3dbc87855`), whole Engine** | **183** | **2,107** | **6,562** | **7,215** | **273** |
 
 **The paused architecture fails the ownership goal.** Decisions fell by 734
 and cognitive complexity by 2,079 across Engine. The number of functions
@@ -179,8 +182,9 @@ This exercise says nothing about independent retry or discard changes.
 <details>
 <summary>Reproduce the two source controls and four overlay runs</summary>
 
-Run from the paused source with the hashes below. Use a private temporary
-directory. The test's embedded replay hint still points at the old package.
+Run from the paused source with the hashes below (on the final `usecase`-free
+tree at `3dbc87855`, `TestClipboardEchoE2E` lives at `engine/clipboard_echo_e2e_test.go`
+and runs directly against `./engine`). Use a private temporary directory. The test's embedded replay hint still points at the old package.
 Use the package selected here. The result parser rejects skips, unrelated
 failures and a missing E2E artifact. Do not distribute raw fixture logs.
 
@@ -275,7 +279,72 @@ Only scratch files are written by the overlays.
 
 ## Remaining acceptance
 
-### Progress checkpoint (2026-12-14, W0–W7 domain ownership & 9/9 rule drills)
+### Final W8–W9 verification report (2026-12-14, commit `3dbc87855`)
+
+#### 1. Identity
+
+| Item | Value |
+| --- | --- |
+| Reference baseline | `a6fd2cfac118dd70a95a3b21477d7ff8111d1dc3` (Engine tree `fad8f68f8865ed58146bfddb1593fd5f8e4a679d`) |
+| Final candidate | `3dbc8785552b432b962ec1b0a892e38388bedc62` (Engine tree `7cd6aa3458ccbae56358bfc0e36ace305f03a27a`, branch `session/65415996`) |
+| Toolchain & host | `go1.27.4 darwin/arm64` (Apple M4) |
+| Public build variants | `tags=""` and `tags="unic_e2e"` |
+| Delivery scope | Local verified checkpoints only (no release, push, or pull request) |
+
+#### 2. Ownership & Static / Documentation Gates
+
+- **`engine/internal/usecase/` retired completely**: deleted all `usecase` files, removed `"usecase"` from `tools/enginecheck/main.go`, and wired `engine.New` directly to concrete domain owners across the strict acyclic DAG (`fault`, `ids`, `events`, `runtime`, `transport` -> `policy`, `content`, `operations` -> `observability` -> `plugins` -> `history`, `devices` -> `delivery` -> `submission` -> `clipboard` -> `receive`).
+- **`make arch-check BASE=a6fd2cfac`**: **PASSED** for both `tags=""` and `tags="unic_e2e"` (zero `apidiff` incompatibilities, zero SDK named type-identity changes, zero disallowed import edges).
+- **`go run ./tools/docscheck`**: **PASSED** (`docscheck: ok`, 0 errors; 2 pre-existing unrelated warnings in `docs/architecture/desktop-benchmark.md` and `docs/architecture/real-machine-testing.md`). All 6 affected live architecture code maps updated and verified with `Docs-Verified` trailers.
+- **SDK root single-call review (`99` bodies)**: all single-call bodies in root `engine/` are public SDK boundary conversions (mapping internal types/errors to public SDK types and vice versa) or admission-guarded owner delegations (`admitVal`/`admitErr`).
+
+#### 3. Whole-Engine & Per-Package Complexity Cost
+
+| Package | Production files | Functions | Decisions | Cognitive | Single-call | Share of Engine decisions |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `engine` (SDK root) | 12 | 266 | 98 | 119 | 99 | 1.5% |
+| `engine/internal/delivery` | 27 | 363 | 1,398 | 1,531 | 33 | 21.3% |
+| `engine/internal/observability` | 20 | 204 | 631 | 654 | 13 | 9.6% |
+| `engine/internal/receive` | 12 | 187 | 625 | 687 | 32 | 9.5% |
+| `engine/internal/plugins` | 16 | 136 | 585 | 633 | 21 | 8.9% |
+| `engine/internal/transport/relay` | 13 | 137 | 544 | 634 | 1 | 8.3% |
+| `engine/internal/devices` | 9 | 139 | 485 | 522 | 21 | 7.4% |
+| `engine/internal/history` | 14 | 124 | 449 | 523 | 7 | 6.8% |
+| `engine/internal/content` | 16 | 136 | 447 | 511 | 8 | 6.8% |
+| `engine/internal/submission` | 7 | 91 | 337 | 373 | 9 | 5.1% |
+| `engine/internal/clipboard` | 9 | 87 | 304 | 307 | 15 | 4.6% |
+| `engine/internal/transport/lan` | 9 | 82 | 282 | 324 | 3 | 4.3% |
+| `engine/internal/policy` | 4 | 35 | 158 | 166 | 3 | 2.4% |
+| `engine/internal/runtime` | 8 | 65 | 127 | 129 | 4 | 1.9% |
+| `engine/internal/operations` | 2 | 31 | 64 | 75 | 3 | 1.0% |
+| `engine/internal/events` | 2 | 14 | 24 | 23 | 0 | 0.4% |
+| `engine/internal/fault` | 1 | 7 | 4 | 4 | 1 | 0.1% |
+| `engine/internal/ids` | 2 | 3 | 0 | 0 | 0 | 0.0% |
+| **Total Engine** | **183** | **2,107** | **6,562** | **7,215** | **273** | **100.0%** |
+
+- **Target comparison**:
+  - SDK root target (`<= 20 files / <= 200 decisions`): **PASSED** (`12 files / 98 decisions`).
+  - Whole-Engine target (`<= 5,700 decisions / <= 5,800 cognitive`): **OPEN (documented residual cost)**. Decisions dropped `-535` (`-7.5%`) and cognitive complexity dropped `-1,858` (`-20.5%`) vs baseline (`7,097 / 9,073`), maximum per-function cognitive complexity is bounded at `30`, and no domain package exceeds `21.3%` of decisions (vs `53.1%` in paused `usecase`). Remaining cost lives inherently in protocol/lifecycle state machines (`delivery` LAN+Relay+hedge+handoff+continuation, `observability` audit+diagnostics+telemetry redaction, `receive` ingress dedup+staging+inbox, `plugins` lifecycle+RPC+Lua/external management, `transport/relay` chunking+crypto+scheduling). Per the plan, all external behavior is preserved rather than shifting decisions outside `engine/`.
+
+#### 4. Behavior, Drills, Compatibility & Performance Evidence
+
+| Check | Result | Notes |
+| --- | --- | --- |
+| Full repository `TMPDIR=/private/tmp go test -race ./...` | **PASSED** (`6m8s`, exit 0) | Every package in repo passed under `-race`; `./engine/...` has 310 top-level passes, 0 failures, and the same 8 opt-in env-gated skips as baseline (`+14` new domain/drill/regression tests). |
+| 9/9 single-owner rule-change drills (`-race`, Go `-overlay`) | **PASSED (36/36 stages)** | Re-verified on the final `usecase`-free tree (`./engine` and `./engine/internal/delivery`); every drill passed `control`, `negative-control`, `changed-rule`, and `restored` with zero data races and zero working-tree edits. Clipboard echo negative control failed solely on `rich-text-fingerprint` and `plain-to-rich-projection` (13/15 pass, 2/15 expected fail). |
+| W0 4-scenario differential traces (`ref` vs `candidate`) | **PASSED** | Initial W9 run caught a real regression: `submission.Service.submissionChangedLocked` omitted `ValidExternalID`, causing `ObserveClipboard` (`obs:...`) to emit 2 extra `EventSubmissions`. Fixed in `3dbc87855` with regression test `TestObserveClipboardDoesNotEmitSubmissionEvents`. Re-run produced **0 diff** on `local-copy-no-route`, `cancelled-inbound-transfer`, and `failed-host-write`; `mixed-route-dispatch` matched all state, targets, receipts, outcomes, and ordering (with 1 optional async `audit` refresh hint inside the shared 150 ms throttle window). |
+| Bidirectional profile reopen compatibility (`cand -> ref` & `ref -> cand`) | **PASSED** | Disposable profile created with paired trusted device + authorized binding, rich-text history + tags, and 300 KiB external history blob reopened cleanly across revisions in both directions, preserved all state/blobs, and accepted new post-reopen commits. |
+| 4 CLI process workflows (`UNIC_E2E=1 go test -race ./e2e/cli`) | **3/4 PASSED; 1 ref-identical fixture defect** | Passed: `TestClipboardObservationProcessesE2E` (`17.12s`), `TestRelayReceiveBufferProcessesE2E/relay-receiver-restarts` (`32.70s`, fixed vs baseline), `TestRelayCrossRouteOrderingProcessesE2E` (`28.25s`). Failed identically to baseline `a6fd2cfac`: `TestSyncPluginWorkflow/{singleton,instances}` (`23.21s`/`24.69s`) due to fixture omitting `os.MkdirAll(n.downloadsDir(), 0700)` (`LESSONS.md` L-015 -> `receive-complete: unavailable`). Diagnostic overlay provisioning `downloadsDir` confirmed bidirectional PNG and file byte-for-byte transfers pass, failing only at line 607 on an unrelated stale CLI config key (`auto_file_max_bytes -> cross_network_file_max_bytes`). |
+| 5-case `-race` timing sample (macOS arm64, Apple M4, `./engine` test binary) | **Comparable** | Reference (`a6fd2cfac`): wall median `7.35 s` (`8.27, 7.35, 7.26 s`), peak RSS median `416,514,048` B. Final candidate (`./engine`): wall median `7.38 s` (`8.20, 7.33, 7.38 s`, `+0.4%`), peak RSS median `422,313,984` B (`+1.4%`). |
+| `BenchmarkOriginalImageImport` (5 runs median, Apple M4) | **Improved throughput** | **PNG**: `109,902 ns/op`, `28,645.57 MB/s` (`+18.3%` vs ref `130,036 ns/op`), `3,156,174 B/op` (`-169 B`), `22 allocs/op` (`+2`). **JPEG**: `838,693 ns/op`, `1,121.66 MB/s` (`+30.1%` vs ref `1,091,265 ns/op`), `50,863 B/op` (`+66 B`), `58 allocs/op` (`+2`). **TIFF8MiB**: `5,579,425 ns/op`, `1,503.49 MB/s` (`+67.0%` vs ref `9,318,837 ns/op`), `37,404 B/op` (`-1 B`), `59 allocs/op` (`+1`). |
+
+#### 5. Open / Unverified Risks
+
+1. **Whole-Engine complexity numeric target**: `6,562 decisions / 7,215 cognitive` remains above the proposed `5,700 / 5,800` ceiling and is explicitly left open rather than compromising behavior or moving branches outside `engine/`.
+2. **Environment-gated tests**: the 8 opt-in env-gated Engine tests (`TestLANDirectExplicitFilesEndToEnd`, `TestPhase1*`, `TestPhase2*`, `TestRelaySharedWorkerE2E`) and physical multi-device acceptance remain outside local automated runs.
+3. **Pre-existing CLI fixture defects**: `e2e/cli/sync_plugin_workflow_e2e_test.go` (`downloadsDir` provisioning and stale CLI config key at line 607) predates 0066 on `a6fd2cfac` and is tracked outside Engine scope.
+
+### Earlier progress checkpoint (2026-12-14, W0–W7 domain ownership & 9/9 rule drills)
 
 - **W0 reference freeze (`a6fd2cfac118dd70a95a3b21477d7ff8111d1dc3`, `go1.27.4 darwin/arm64`)**:
   - Both SDK builds (`""`, `unic_e2e`) passed.

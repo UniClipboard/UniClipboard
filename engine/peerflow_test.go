@@ -70,6 +70,21 @@ func (f *fakePeer) Send(ctx context.Context, s rpc.Send, src plugin.SendSource) 
 	if err != nil {
 		return rpc.SendResult{}, err
 	}
+	if h := f.afterBody; h != nil {
+		f.afterBody = nil
+		var total uint64
+		for _, part := range data {
+			total += uint64(len(part))
+		}
+		if err := src.ReportProgress(ctx, rpc.SendProgress{
+			GrantID: g.GrantID, BytesSent: rpc.U64(total), TotalBytes: rpc.U64(total),
+			Stage: rpc.SendStageAwaitingReceipt,
+		}); err != nil {
+			return rpc.SendResult{}, err
+		}
+		h()
+		return rpc.SendResult{}, rpc.NewError(rpc.CodeUnavailable)
+	}
 	return rpc.SendResult{State: rpc.SendSent, ReceiptStage: rpc.ReceiptRemoteReceived}, nil
 }
 
@@ -275,6 +290,68 @@ func TestPeerSendResumesOverSurvivorAfterAuthorizedSessionLost(t *testing.T) {
 	}
 	if got := fa.sends.Load(); got != 2 {
 		t.Fatalf("sends = %d, want 2 (lost attempt + resume)", got)
+	}
+	waitReceived(t, nb.e, 1)
+}
+
+func TestPeerSendDoesNotAutoRetryAfterAwaitingReceipt(t *testing.T) {
+	na, nb, fa, fb := allowedPair(t)
+	idA, idB := na.e.ident.DeviceID(), nb.e.ident.DeviceID()
+	da, _ := nb.e.st.Device(idA)
+	if _, err := nb.e.st.TrustDevice(idA, da.Revision); err != nil {
+		t.Fatal(err)
+	}
+	bd, err := nb.e.st.InstanceBinding(idA, "test.peer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := nb.e.st.AuthorizeBinding(bd.ID, bd.Revision); err != nil {
+		t.Fatal(err)
+	}
+	nb.e.deliv.SyncPeerStates()
+	start(t, na)
+	start(t, nb)
+
+	low, high := fa, fb
+	if idB < idA {
+		low, high = fb, fa
+	}
+	connect := func(conn string, dialer, listener *fakePeer) (tokA, tokB string) {
+		bind := []byte(conn)
+		dd, ed, dl, el := runHandshake(t, dialer, listener, conn, nil, bind, bind)
+		if ed != nil || el != nil || dd.Decision != "allow" || dl.Decision != "allow" {
+			t.Fatalf("%s: %+v %v / %+v %v", conn, dd, ed, dl, el)
+		}
+		tok := map[*fakePeer]string{dialer: *dd.SessionToken, listener: *dl.SessionToken}
+		for _, f := range []*fakePeer{fa, fb} {
+			if err := f.auth.PeerEvent(bg, rpc.PeerEvent{ConnectionID: conn, SessionToken: tok[f], Sequence: 1, State: "connected", RemoteAccepted: true}); err != nil {
+				t.Fatalf("%s connected: %v", conn, err)
+			}
+		}
+		return tok[fa], tok[fb]
+	}
+	_, tokB1 := connect("conn-1", high, low)
+	fa.peer, fa.peerConn, fa.peerTok = fb, "conn-1", tokB1
+	fa.afterBody = func() {
+		// Even with a surviving replacement session, an uncertain post-body
+		// write (awaiting_receipt / local_written) must not auto-retry.
+		_, tokB2 := connect("conn-2", low, high)
+		fa.peer, fa.peerConn, fa.peerTok = fb, "conn-2", tokB2
+	}
+
+	id, err := submit(na.e, importText(t, na.e, "uncertain receipt body"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	op := waitSend(t, na.e, id)
+	if got := fa.sends.Load(); got != 1 {
+		t.Fatalf("sends = %d, want 1 (uncertain post-body write must not retry)", got)
+	}
+	if op.Outcome != OutcomeFailed || len(op.Targets) != 1 || op.Targets[0].State != TargetFailed {
+		t.Fatalf("operation = %+v, want failed target", op)
+	}
+	if op.Targets[0].ReceiptStage != ReceiptStageLocalWritten {
+		t.Fatalf("target.ReceiptStage = %q, want %q", op.Targets[0].ReceiptStage, ReceiptStageLocalWritten)
 	}
 	waitReceived(t, nb.e, 1)
 }

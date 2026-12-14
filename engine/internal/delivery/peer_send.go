@@ -405,15 +405,15 @@ func (d *peerDelivery) stream(ctx context.Context, current Session) (transferFac
 	d.log.Route(ctx, string(RouteP2P), "stream")
 	for attempt := 0; ; attempt++ {
 		d.attempt = time.Now()
-		res, authorized, err := d.sendOver(ctx, current)
+		ev, err := d.sendOver(ctx, current)
 		if err == nil {
-			return transferFact{Receipt: ReceiptStage(PeerReceipt(res, false)), Reason: res.Reason}, nil
+			return transferFact{Receipt: ReceiptStage(PeerReceipt(ev.result, false)), Reason: ev.result.Reason}, nil
 		}
 		if containsOriginalImage(v.Set) && isRPCCode(err, string(fault.Unsupported)) {
 			err = UnsupportedOriginalImage()
 		}
 		next, ok := b.Survivor(current)
-		switch NextAction(ctx, err, attempt, authorized, false, ok, v.Manual) {
+		switch NextAction(ctx, err, attempt, ev.authorized, ev.uncertain, ok, v.Manual) {
 		case ActionResumeSurvivor:
 			// resume on next survivor Session
 		case ActionFallbackRelayOrReconnect:
@@ -443,7 +443,7 @@ func (d *peerDelivery) stream(ctx context.Context, current Session) (transferFac
 		default:
 			return transferFact{}, err
 		}
-		d.measure(ctx, TargetFailed, err, authorized)
+		d.measure(ctx, TargetFailed, err, ev.authorized)
 		current = next
 		b.reportPeerRoute(d.h, d.key, current)
 	}
@@ -503,17 +503,24 @@ func (b *PeerBackend) preflightSendSession(ctx context.Context, s Session) (Sess
 	return s, "session_lost", nil
 }
 
+type sendAttempt struct {
+	result     rpc.SendResult
+	authorized bool
+	uncertain  bool
+}
+
 // The regular stream and the peer half of a hedge share one grant and source lifetime.
-func (d *peerDelivery) sendOver(ctx context.Context, s Session) (rpc.SendResult, bool, error) {
+func (d *peerDelivery) sendOver(ctx context.Context, s Session) (sendAttempt, error) {
 	v := d.view
 	msg := peerSendMessage(v, s.Peer, s.Connection, s.Token, d.clip, d.b.id)
 	if err := msg.Validate(); err != nil {
-		return rpc.SendResult{}, false, err
+		return sendAttempt{}, err
 	}
 	src := &peerSendSource{b: d.b, v: v, conn: s.Connection, token: s.Token, h: d.h, key: d.key, totalBytes: v.Set.Total, partCount: len(v.Set.Parts)}
 	defer src.close()
 	result, err := d.dispatcher.Send(ctx, msg, src)
-	return result, src.authorized(), err
+	authorized, uncertain := src.evidence()
+	return sendAttempt{result: result, authorized: authorized, uncertain: uncertain}, err
 }
 
 func peerSendMessage(v BackendView, peer, conn, token string, payload rpc.Clip, backend ids.Plugin) rpc.Send {
@@ -573,11 +580,18 @@ type peerSendSource struct {
 	awaiting  bool
 }
 
-// authorized reports whether the backend was ever granted the right to send.
+// authorized reports whether the backend was granted permission to send.
 func (s *peerSendSource) authorized() bool {
+	auth, _ := s.evidence()
+	return auth
+}
+
+// evidence reports whether the backend was granted permission to send and
+// whether the local write reached awaiting_receipt before the attempt ended.
+func (s *peerSendSource) evidence() (authorized, uncertain bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.grant != ""
+	return s.grant != "", s.awaiting
 }
 
 func (s *peerSendSource) close() {

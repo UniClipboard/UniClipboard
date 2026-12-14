@@ -36,11 +36,14 @@ type fakePeer struct {
 	// afterAuthorize runs once inside the next Send right after authorization,
 	// then fails it with unavailable (a session lost mid-send).
 	afterAuthorize func()
-	purposes       []string
-	dialed         rpc.Connect
-	partner        *fakePeer
-	tt             *testing.T
-	connErr        error
+	// afterBody runs once inside the next Send after writing the full body and
+	// reporting awaiting_receipt, then fails with unavailable (lost receipt).
+	afterBody func()
+	purposes  []string
+	dialed    rpc.Connect
+	partner   *fakePeer
+	tt        *testing.T
+	connErr   error
 }
 
 func (f *fakePeer) Spec() plugin.Spec {

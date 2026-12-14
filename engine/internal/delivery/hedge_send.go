@@ -97,8 +97,8 @@ func (d *peerDelivery) hedge(parent context.Context, initial Session) (transferF
 			return nil
 		},
 		Stream: func(ctx context.Context) (rpc.SendResult, error) {
-			res, _, err := d.sendOver(peerbackend.WithHedge(ctx, view), initial)
-			return res, err
+			ev, err := d.sendOver(peerbackend.WithHedge(ctx, view), initial)
+			return ev.result, err
 		},
 		Upload: func(ctx context.Context, reason string, cleanup func(func())) (transferFact, error) {
 			d.log.Route(ctx, string(RouteRelay), reason)

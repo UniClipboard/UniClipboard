@@ -102,6 +102,47 @@ func TestPairCandidateRetriesUntilTheDeviceIsThere(t *testing.T) {
 	_ = nb
 }
 
+func TestPairCandidateConflictDoesNotPersistRetryRequest(t *testing.T) {
+	na, _, nc, fa, _, _, conn, tok := candidateSetup(t)
+	idA := nc.e.ident.DeviceID()
+	if err := fa.auth.Introduce(bg, rpc.Introduce{
+		ConnectionID: conn,
+		SessionToken: tok,
+		Candidates:   []rpc.Candidate{{ID: idA, Name: "A", Address: "fake://a"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Occupy RequestID "dup-req" with an unrelated operation first.
+	h := importText(t, na.e, "occupy-request-id")
+	if _, err := na.e.CommitContent(bg, CommitRequest{RequestID: "dup-req", LeaseID: h.LeaseID, LocalOnly: true}); err != nil {
+		t.Fatal(err)
+	}
+	_ = na.e.ReleaseContent(bg, h.LeaseID)
+
+	// Reusing "dup-req" for PairCandidate must fail with conflict and leave no retry request behind.
+	if _, err := na.e.PairCandidate(bg, PairCandidateRequest{
+		RequestID: "dup-req",
+		DeviceID:  idA,
+		BackendID: "test.peer",
+	}); code(err) != CodeConflict {
+		t.Fatalf("PairCandidate with conflicting RequestID = %v, want conflict", err)
+	}
+	cs, err := na.e.ListCandidates(bg)
+	if err != nil || len(cs) != 1 {
+		t.Fatalf("ListCandidates = %+v, %v", cs, err)
+	}
+	if cs[0].Requested || cs[0].RequestedUntilMs != 0 {
+		t.Fatalf("conflicting PairCandidate persisted retry request: %+v", cs[0])
+	}
+
+	// Triggering candidate retries must not dial the peer or create a pending device on nc.
+	na.e.retryCandidates()
+	na.e.rt.Workers.Wait()
+	if _, err := nc.e.st.Device(na.e.ident.DeviceID()); err == nil {
+		t.Fatal("conflicting PairCandidate triggered background pairing on peer")
+	}
+}
+
 func TestCandidateIgnoreAndIntroducerRemoval(t *testing.T) {
 	na, nb, nc, fa, _, _, conn, tok := candidateSetup(t)
 	idA := nc.e.ident.DeviceID()

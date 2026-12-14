@@ -516,6 +516,12 @@ func (s *Service) operationChangedLocked(id ids.Operation) {
 
 func (s *Service) startPairing(req ids.Request, param string, phase operations.Phase,
 	work func(ctx context.Context, p *pairingOp) (peerbackend.Standing, bool, error)) (ids.Operation, error) {
+	return s.startPairingWithAccept(req, param, phase, nil, nil, work)
+}
+
+func (s *Service) startPairingWithAccept(req ids.Request, param string, phase operations.Phase,
+	onAcceptLocked func() *fault.Error, afterAccept func(),
+	work func(ctx context.Context, p *pairingOp) (peerbackend.Standing, bool, error)) (ids.Operation, error) {
 	hash := sha256.Sum256([]byte(param))
 	s.rt.Lock()
 	if nerr := s.needNetworkLocked(); nerr != nil {
@@ -537,9 +543,22 @@ func (s *Service) startPairing(req ids.Request, param string, phase operations.P
 		s.rt.Unlock()
 		return id, nil
 	}
-	id, rctx := o.op.ID, s.rt.Run()
+	id := o.op.ID
+	if onAcceptLocked != nil {
+		if aerr := onAcceptLocked(); aerr != nil {
+			if o.fail(aerr, time.Now()) {
+				s.operationChangedLocked(id)
+			}
+			s.rt.Unlock()
+			return "", aerr
+		}
+	}
+	rctx := s.rt.Run()
 	s.rt.Workers.Add(1)
 	s.rt.Unlock()
+	if afterAccept != nil {
+		afterAccept()
+	}
 
 	go func() {
 		defer s.rt.Workers.Done()
@@ -623,13 +642,16 @@ func (s *Service) PairCandidate(ctx context.Context, req PairCandidateRequest) (
 	if dialer == nil {
 		return "", fault.New(fault.Unsupported, "that sync backend cannot pair devices")
 	}
-	now := time.Now().UnixMilli()
-	_ = s.st.SetCandidateIgnored(req.DeviceID, false, now)
-	if err := s.st.RequestCandidate(req.DeviceID, string(req.BackendID), now); err != nil {
-		return "", fault.New(fault.Internal, "could not save the request")
-	}
-	s.hooks.OnCandidateChanged(req.DeviceID)
-	return s.startPairing(req.RequestID, "candidate\x00"+req.DeviceID+"\x00"+string(req.BackendID), operations.PhaseConnecting,
+	return s.startPairingWithAccept(req.RequestID, "candidate\x00"+req.DeviceID+"\x00"+string(req.BackendID), operations.PhaseConnecting,
+		func() *fault.Error {
+			now := time.Now().UnixMilli()
+			_ = s.st.SetCandidateIgnored(req.DeviceID, false, now)
+			if err := s.st.RequestCandidate(req.DeviceID, string(req.BackendID), now); err != nil {
+				return fault.New(fault.Internal, "could not save the request")
+			}
+			return nil
+		},
+		func() { s.hooks.OnCandidateChanged(req.DeviceID) },
 		func(ctx context.Context, _ *pairingOp) (st peerbackend.Standing, awaiting bool, err error) {
 			st, awaiting, err = s.dialPeer(ctx, dialer, string(addr), req.DeviceID, nil)
 			if err == nil {

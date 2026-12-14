@@ -194,7 +194,7 @@ func (e *Node) runSubmission(ctx context.Context, req SubmitRequest, entry *subm
 	switch {
 	case req.action != nil:
 		trace.actionCategory = "external"
-		if req.action.act.hostOwned || strings.HasPrefix(string(req.action.act.plugin.id), "builtin.") {
+		if req.action.act.hostOwned || strings.HasPrefix(string(req.action.act.plugin.ID), "builtin.") {
 			trace.actionCategory = "builtin"
 		}
 		ctx, trace.rootEnd = e.startSpan(ctx, TraceSpanSpec{Name: "unic.action"})
@@ -304,7 +304,7 @@ func (e *Node) processSubmission(ctx context.Context, req SubmitRequest, entry *
 	origin := pipelineOrigin{kind: "explicit"}
 	switch {
 	case req.action != nil:
-		origin = pipelineOrigin{kind: "action", pluginID: string(req.action.act.plugin.id)}
+		origin = pipelineOrigin{kind: "action", pluginID: string(req.action.act.plugin.ID)}
 	case req.Origin == OriginClipboard || req.Origin == originAutomatic:
 		origin.kind = "local_system"
 	}
@@ -625,7 +625,7 @@ func (e *Node) validateTargetsLocked(req SubmitRequest) *fault.Error {
 		}
 	}
 	for _, id := range req.DeviceIDs {
-		device, err := e.loadDevice(string(id))
+		device, err := e.dev.GetDevice(string(id))
 		if err != nil {
 			return fault.New(fault.InvalidArgument, "unknown device")
 		}

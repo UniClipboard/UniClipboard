@@ -29,6 +29,7 @@ type Engine struct {
 	obs    *observability.Service
 	cs     *content.Store
 	hist   *history.Records
+	dev    *devices.Service
 	offers *devices.Offers
 	node   *usecase.Node
 	_      [0]func() // A running Engine is a handle, never a comparable value.
@@ -51,7 +52,27 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 	if err != nil {
 		return nil, publicError(err)
 	}
-	return &Engine{rt: n.Runtime(), ev: n.Events(), obs: n.Observability(), cs: n.Content(), hist: n.History(), offers: n.Offers(), node: n}, nil
+	return &Engine{rt: n.Runtime(), ev: n.Events(), obs: n.Observability(), cs: n.Content(), hist: n.History(), dev: n.Devices(), offers: n.Offers(), node: n}, nil
+}
+
+func admitVal[T any](ctx context.Context, e *Engine, class lifecycle.AdmissionClass, fn func() (T, error)) (T, error) {
+	var zero T
+	release, gerr := e.rt.Admit(ctx, class)
+	if gerr != nil {
+		return zero, publicError(gerr)
+	}
+	defer release()
+	v, err := fn()
+	return v, publicError(err)
+}
+
+func (e *Engine) admitErr(ctx context.Context, class lifecycle.AdmissionClass, fn func() error) error {
+	release, gerr := e.rt.Admit(ctx, class)
+	if gerr != nil {
+		return publicError(gerr)
+	}
+	defer release()
+	return publicError(fn())
 }
 
 // Start brings the engine up. Success means the local services are running,

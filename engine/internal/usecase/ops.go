@@ -373,6 +373,14 @@ func (e *Node) History() *history.Records {
 	return e.hist
 }
 
+// Devices returns the Devices owner handle for direct SDK wiring.
+func (e *Node) Devices() *devices.Service {
+	if e == nil {
+		return nil
+	}
+	return e.dev
+}
+
 // Offers returns Devices' pairing offer owner for direct SDK wiring.
 func (e *Node) Offers() *devices.Offers {
 	if e == nil {
@@ -411,11 +419,5 @@ func (e *Node) EvictHistory(need int64) bool { return e.evictHistory(need) }
 // EnricherPriority returns the active enricher ordering map for annotation queries.
 func (e *Node) EnricherPriority() map[ids.Plugin]int {
 	_, active := e.pluginSnapshot()
-	order := make(map[ids.Plugin]int)
-	for _, in := range active {
-		if in.Enricher != nil {
-			order[in.id] = len(order) + 1
-		}
-	}
-	return order
+	return active.EnricherPriority()
 }

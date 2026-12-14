@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/uniclipboard/unic/engine/internal/devices"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/internal/identity"
@@ -137,19 +138,20 @@ func TestDeviceIdentityConflictIsRefused(t *testing.T) {
 func (e *Node) registerVerifiedDevice(publicKey []byte, reportedName string) (Device, error) {
 	d, err := e.st.AddDevice(identity.DeviceID(publicKey), publicKey, reportedName)
 	if err != nil {
-		return Device{}, deviceStoreErr(err)
+		return Device{}, devices.StoreError(err)
 	}
 	e.deviceChanged(d.ID)
-	return e.loadDevice(d.ID)
+	out, ferr := e.dev.GetDevice(d.ID)
+	return out, errOrNil(ferr)
 }
 
 func (e *Node) bindDevice(deviceID, instanceID string, remoteContext []byte) (DeviceBinding, error) {
 	b, err := e.st.AddBinding(ids.Hex(16), deviceID, instanceID, remoteContext)
 	if err != nil {
-		return DeviceBinding{}, deviceStoreErr(err)
+		return DeviceBinding{}, devices.StoreError(err)
 	}
 	e.deviceChanged(deviceID)
-	return e.toBinding(b), nil
+	return e.dev.ProjectBinding(b), nil
 }
 
 func TestApproveDeviceIsAtomicAndBindsTheReviewedPaths(t *testing.T) {

@@ -97,7 +97,7 @@ func describePipelineItem(id string, c *content.Object, origin pipelineOrigin) p
 func (e *Node) processContent(ctx context.Context, event pipelineEvent, c *content.Object, origin pipelineOrigin) (*processedContent, *fault.Error) {
 	w := &processedContent{c: c, item: describePipelineItem(e.instance.Next(), c, origin)}
 	processing := plugins.NewProcessing(!e.opts.noPersistDefault)
-	for p := range e.plugins.chain.Processors(event) {
+	for p := range e.plugins.Chain.Processors(event) {
 		if ctx.Err() != nil {
 			break
 		}

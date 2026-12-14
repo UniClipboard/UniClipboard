@@ -100,7 +100,7 @@ func (e *Node) enqueueMatching(active activePlugins, kind string, tags []string,
 
 func (e *Node) runEnrichment(ctx context.Context, task history.Enrichment) {
 	_, active := e.pluginSnapshot()
-	in := active.find(ids.Plugin(task.PluginID))
+	in := active.Find(ids.Plugin(task.PluginID))
 	if in == nil {
 		return
 	}
@@ -138,17 +138,19 @@ func (e *Node) runEnrichment(ctx context.Context, task history.Enrichment) {
 	}
 	defer func() { _ = e.cs.Release(handle.LeaseID) }()
 	source, revoke := context.WithCancel(call)
-	parts := legacyPluginParts(handle.Content.Parts)
+	parts := plugins.LegacyParts(handle.Content.Parts)
 	resultCall := p.NewCall(len(parts))
 	input := &enrichmentInput{trigger: task.Trigger, tags: it.Tags, output: resultCall}
-	input.pluginSource = pluginSource{ctx: source, item: item, lease: handle.LeaseID, parts: parts, grants: &resultCall.Source, enrich: true}
-	input.engine.Store(e)
+	input.InvocationSource = plugins.InvocationSource{
+		Ctx: source, Meta: pluginItem(item, false), Lease: handle.LeaseID, Desc: parts, Grants: &resultCall.Source, Enrich: true,
+	}
+	input.Store.Store(e.cs)
 
 	started := time.Now()
 	callErr := p.Invoke(call, input)
 	revoke()
 	result, callErr := resultCall.Finish(callErr)
-	input.engine.Store(nil)
+	input.Store.Store(nil)
 	if ctx.Err() != nil || errors.Is(call.Err(), context.Canceled) {
 		return
 	}
@@ -169,7 +171,7 @@ func (e *Node) runEnrichment(ctx context.Context, task history.Enrichment) {
 }
 
 type enrichmentInput struct {
-	pluginSource
+	plugins.InvocationSource
 	trigger string
 	tags    []string
 	output  *plugins.EnrichmentCall
@@ -195,7 +197,7 @@ func (e *Node) EnrichHistory(ctx context.Context, req HistoryEnrichRequest) erro
 		e.lifetime.Unlock()
 		return err
 	}
-	active := e.plugins.ordered
+	active := e.plugins.Ordered
 	e.lifetime.Unlock()
 
 	it, loadErr := e.hist.Metadata(string(req.HistoryID))

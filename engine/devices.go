@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/internal/devices"
 	"github.com/uniclipboard/unic/engine/internal/ids"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 	"github.com/uniclipboard/unic/engine/internal/usecase"
@@ -56,8 +57,8 @@ type Channel struct {
 }
 
 const (
-	PeerDevice  = usecase.PeerDevice
-	PeerChannel = usecase.PeerChannel
+	PeerDevice  = devices.PeerDevice
+	PeerChannel = devices.PeerChannel
 )
 
 // Peer is one entry of the list users see: a device or an external channel.
@@ -107,10 +108,10 @@ type PairChannelRequest struct {
 }
 
 const (
-	DeviceTrustPending = usecase.DeviceTrustPending
-	DeviceTrustTrusted = usecase.DeviceTrustTrusted
-	BindingPending     = usecase.BindingPending
-	BindingAuthorized  = usecase.BindingAuthorized
+	DeviceTrustPending = devices.TrustPending
+	DeviceTrustTrusted = devices.TrustTrusted
+	BindingPending     = devices.BindingPending
+	BindingAuthorized  = devices.BindingAuthorized
 )
 
 // SyncDirection controls automatic send and receive permission for one content
@@ -118,10 +119,10 @@ const (
 type SyncDirection string
 
 const (
-	SyncDirectionBidirectional = SyncDirection(usecase.SyncDirectionBidirectional)
-	SyncDirectionSendOnly      = SyncDirection(usecase.SyncDirectionSendOnly)
-	SyncDirectionReceiveOnly   = SyncDirection(usecase.SyncDirectionReceiveOnly)
-	SyncDirectionDisabled      = SyncDirection(usecase.SyncDirectionDisabled)
+	SyncDirectionBidirectional = SyncDirection(devices.SyncDirectionBidirectional)
+	SyncDirectionSendOnly      = SyncDirection(devices.SyncDirectionSendOnly)
+	SyncDirectionReceiveOnly   = SyncDirection(devices.SyncDirectionReceiveOnly)
+	SyncDirectionDisabled      = SyncDirection(devices.SyncDirectionDisabled)
 )
 
 // BindingSyncPolicy configures per-content-type direction on one binding.
@@ -137,22 +138,22 @@ type BindingSyncPolicy struct {
 type DeviceKind string
 
 const (
-	DeviceKindComputer = DeviceKind(usecase.DeviceKindComputer)
-	DeviceKindPhone    = DeviceKind(usecase.DeviceKindPhone)
-	DeviceKindTablet   = DeviceKind(usecase.DeviceKindTablet)
-	DeviceKindUnknown  = DeviceKind(usecase.DeviceKindUnknown)
+	DeviceKindComputer = DeviceKind(devices.DeviceKindComputer)
+	DeviceKindPhone    = DeviceKind(devices.DeviceKindPhone)
+	DeviceKindTablet   = DeviceKind(devices.DeviceKindTablet)
+	DeviceKindUnknown  = DeviceKind(devices.DeviceKindUnknown)
 )
 
 // DeviceOS classifies the operating system family of a peer device.
 type DeviceOS string
 
 const (
-	DeviceOSWindows = DeviceOS(usecase.DeviceOSWindows)
-	DeviceOSMacOS   = DeviceOS(usecase.DeviceOSMacOS)
-	DeviceOSLinux   = DeviceOS(usecase.DeviceOSLinux)
-	DeviceOSiOS     = DeviceOS(usecase.DeviceOSiOS)
-	DeviceOSAndroid = DeviceOS(usecase.DeviceOSAndroid)
-	DeviceOSUnknown = DeviceOS(usecase.DeviceOSUnknown)
+	DeviceOSWindows = DeviceOS(devices.DeviceOSWindows)
+	DeviceOSMacOS   = DeviceOS(devices.DeviceOSMacOS)
+	DeviceOSLinux   = DeviceOS(devices.DeviceOSLinux)
+	DeviceOSiOS     = DeviceOS(devices.DeviceOSiOS)
+	DeviceOSAndroid = DeviceOS(devices.DeviceOSAndroid)
+	DeviceOSUnknown = DeviceOS(devices.DeviceOSUnknown)
 )
 
 // DeviceInfo carries optional, peer-reported display classification for a
@@ -163,17 +164,17 @@ type DeviceInfo struct {
 }
 
 const (
-	SyncCompatibilityVersion = usecase.SyncCompatibilityVersion
+	SyncCompatibilityVersion = devices.SyncCompatibilityVersion
 )
 
 // SyncCompatibilityStatus gives upgrade guidance for a trusted peer.
 type SyncCompatibilityStatus string
 
 const (
-	SyncCompatibilityUnknown     = SyncCompatibilityStatus(usecase.SyncCompatibilityUnknown)
-	SyncCompatibilityMatch       = SyncCompatibilityStatus(usecase.SyncCompatibilityMatch)
-	SyncCompatibilityUpdatePeer  = SyncCompatibilityStatus(usecase.SyncCompatibilityUpdatePeer)
-	SyncCompatibilityUpdateLocal = SyncCompatibilityStatus(usecase.SyncCompatibilityUpdateLocal)
+	SyncCompatibilityUnknown     = SyncCompatibilityStatus(devices.SyncCompatibilityUnknown)
+	SyncCompatibilityMatch       = SyncCompatibilityStatus(devices.SyncCompatibilityMatch)
+	SyncCompatibilityUpdatePeer  = SyncCompatibilityStatus(devices.SyncCompatibilityUpdatePeer)
+	SyncCompatibilityUpdateLocal = SyncCompatibilityStatus(devices.SyncCompatibilityUpdateLocal)
 )
 
 // SyncCompatibility compares the running Engine with one trusted peer's latest
@@ -291,14 +292,18 @@ type ApproveDeviceRequest struct {
 
 // ListCandidates lists the devices vouched for, ignored ones included (marked).
 func (e *Engine) ListCandidates(ctx context.Context) ([]Candidate, error) {
-	result, err := e.instance().ListCandidates(ctx)
-	return convertList(result, outCandidate), publicError(err)
+	return admitVal(ctx, e, lifecycle.AdmitQuery, func() ([]Candidate, error) {
+		res, err := e.dev.ListCandidates()
+		return convertList(res, outCandidate), err
+	})
 }
 
 // IgnoreCandidate hides a candidate for good (until restored). Restoring is
 // ignored=false.
 func (e *Engine) IgnoreCandidate(ctx context.Context, deviceID string, ignored bool) error {
-	return publicError(e.instance().IgnoreCandidate(ctx, deviceID, ignored))
+	return e.admitErr(ctx, lifecycle.AdmitHistoryMutate, func() error {
+		return e.dev.IgnoreCandidate(deviceID, ignored)
+	})
 }
 
 // PairCandidate asks to pair with a candidate: one attempt now, and while the
@@ -311,7 +316,7 @@ func (e *Engine) PairCandidate(ctx context.Context, req PairCandidateRequest) (O
 
 // DisplayName is the user's name for the channel, else what the backend reports.
 func (c Channel) DisplayName() string {
-	return usecase.Channel{Name: c.Name, ReportedName: c.ReportedName}.DisplayName()
+	return devices.Channel{Name: c.Name, ReportedName: c.ReportedName}.DisplayName()
 }
 
 // PairChannel pairs through the selected provider and records its private group
@@ -322,48 +327,65 @@ func (e *Engine) PairChannel(ctx context.Context, req PairChannelRequest) (Chann
 }
 
 func (e *Engine) AddChannel(ctx context.Context, req AddChannelRequest) (Channel, error) {
-	result, err := e.instance().AddChannel(ctx, inAddChannelRequest(req))
-	return outChannel(result), publicError(err)
+	return admitVal(ctx, e, lifecycle.AdmitHistoryMutate, func() (Channel, error) {
+		res, err := e.dev.AddChannel(inAddChannelRequest(req), e.obs.Generation(), false)
+		return outChannel(res), err
+	})
 }
 
 // EnsureDefaultChannel registers a manifest default unless explicitly removed.
 // A previously disabled channel is left unchanged.
 func (e *Engine) EnsureDefaultChannel(ctx context.Context, req AddChannelRequest) error {
-	return publicError(e.instance().EnsureDefaultChannel(ctx, inAddChannelRequest(req)))
+	return e.admitErr(ctx, lifecycle.AdmitHistoryMutate, func() error {
+		_, err := e.dev.AddChannel(inAddChannelRequest(req), e.obs.Generation(), true)
+		return err
+	})
 }
 
 func (e *Engine) ListChannels(ctx context.Context) ([]Channel, error) {
-	result, err := e.instance().ListChannels(ctx)
-	return convertList(result, outChannel), publicError(err)
+	return admitVal(ctx, e, lifecycle.AdmitQuery, func() ([]Channel, error) {
+		res, err := e.dev.ListChannels()
+		return convertList(res, outChannel), err
+	})
 }
 
 func (e *Engine) GetChannel(ctx context.Context, id string) (Channel, error) {
-	result, err := e.instance().GetChannel(ctx, id)
-	return outChannel(result), publicError(err)
+	return admitVal(ctx, e, lifecycle.AdmitQuery, func() (Channel, error) {
+		res, err := e.dev.GetChannel(id)
+		return outChannel(res), err
+	})
 }
 
 // ListPeers is the mixed list users see: devices first, then channels, each
 // oldest first. Callers that need the difference read Kind.
 func (e *Engine) ListPeers(ctx context.Context) ([]Peer, error) {
-	result, err := e.instance().ListPeers(ctx)
-	return convertList(result, outPeer), publicError(err)
+	return admitVal(ctx, e, lifecycle.AdmitQuery, func() ([]Peer, error) {
+		res, err := e.dev.ListPeers()
+		return convertList(res, outPeer), err
+	})
 }
 
 func (e *Engine) RenameChannel(ctx context.Context, req RenameChannelRequest) (Channel, error) {
-	result, err := e.instance().RenameChannel(ctx, usecase.RenameChannelRequest(req))
-	return outChannel(result), publicError(err)
+	return admitVal(ctx, e, lifecycle.AdmitHistoryMutate, func() (Channel, error) {
+		res, err := e.dev.RenameChannel(devices.RenameChannelRequest(req))
+		return outChannel(res), err
+	})
 }
 
 // SetChannelEnabled pauses or resumes the channel. Once it returns, the
 // channel is no longer offered to the backend.
 func (e *Engine) SetChannelEnabled(ctx context.Context, req SetChannelEnabledRequest) (Channel, error) {
-	result, err := e.instance().SetChannelEnabled(ctx, usecase.SetChannelEnabledRequest(req))
-	return outChannel(result), publicError(err)
+	return admitVal(ctx, e, lifecycle.AdmitHistoryMutate, func() (Channel, error) {
+		res, err := e.dev.SetChannelEnabled(devices.SetChannelEnabledRequest(req))
+		return outChannel(res), err
+	})
 }
 
 func (e *Engine) SetChannelAutoApply(ctx context.Context, req SetChannelAutoApplyRequest) (Channel, error) {
-	result, err := e.instance().SetChannelAutoApply(ctx, usecase.SetChannelAutoApplyRequest(req))
-	return outChannel(result), publicError(err)
+	return admitVal(ctx, e, lifecycle.AdmitHistoryMutate, func() (Channel, error) {
+		res, err := e.dev.SetChannelAutoApply(devices.SetChannelAutoApplyRequest(req))
+		return outChannel(res), err
+	})
 }
 
 // RemoveChannel removes the channel. The channel is disabled first, so nothing
@@ -371,27 +393,29 @@ func (e *Engine) SetChannelAutoApply(ctx context.Context, req SetChannelAutoAppl
 // the record is deleted; a failure keeps the record, so a later retry still
 // can. Without remote revocation, removal is local only.
 func (e *Engine) RemoveChannel(ctx context.Context, req RemoveChannelRequest) error {
-	return publicError(e.instance().RemoveChannel(ctx, usecase.RemoveChannelRequest(req)))
+	return e.admitErr(ctx, lifecycle.AdmitHistoryMutate, func() error {
+		return e.dev.RemoveChannel(ctx, devices.RemoveChannelRequest(req))
+	})
 }
 
 // Valid reports whether d is a known SyncDirection value.
 func (d SyncDirection) Valid() bool {
-	return usecase.SyncDirection(d).Valid()
+	return devices.SyncDirection(d).Valid()
 }
 
 // AllowsSend reports whether automatic sends to the peer are permitted.
 func (d SyncDirection) AllowsSend() bool {
-	return usecase.SyncDirection(d).AllowsSend()
+	return devices.SyncDirection(d).AllowsSend()
 }
 
 // AllowsReceive reports whether receives from the peer are permitted.
 func (d SyncDirection) AllowsReceive() bool {
-	return usecase.SyncDirection(d).AllowsReceive()
+	return devices.SyncDirection(d).AllowsReceive()
 }
 
 // DefaultBindingSyncPolicy returns bidirectional policy for all content types.
 func DefaultBindingSyncPolicy() BindingSyncPolicy {
-	return outBindingSyncPolicy(usecase.DefaultBindingSyncPolicy())
+	return outBindingSyncPolicy(devices.DefaultBindingSyncPolicy())
 }
 
 // Valid reports whether every field carries a valid SyncDirection.
@@ -406,79 +430,101 @@ func (p BindingSyncPolicy) Normalized() BindingSyncPolicy {
 
 // NormalizeDeviceInfo maps missing or unrecognized values to "unknown".
 func NormalizeDeviceInfo(info DeviceInfo) DeviceInfo {
-	return outDeviceInfo(usecase.NormalizeDeviceInfo(inDeviceInfo(info)))
+	return outDeviceInfo(devices.NormalizeDeviceInfo(inDeviceInfo(info)))
 }
 
 // DisplayName is the user's name for the device, else what it reports.
 func (d Device) DisplayName() string {
-	return usecase.Device{Name: d.Name, ReportedName: d.ReportedName}.DisplayName()
+	return devices.Device{Name: d.Name, ReportedName: d.ReportedName}.DisplayName()
 }
 
 // ListDevices returns every device with its paths, oldest first. Unpaired
 // devices are not listed.
 func (e *Engine) ListDevices(ctx context.Context) ([]Device, error) {
-	result, err := e.instance().ListDevices(ctx)
-	return convertList(result, outDevice), publicError(err)
+	return admitVal(ctx, e, lifecycle.AdmitQuery, func() ([]Device, error) {
+		res, err := e.dev.ListDevices()
+		return convertList(res, outDevice), err
+	})
 }
 
 func (e *Engine) GetDevice(ctx context.Context, id string) (Device, error) {
-	result, err := e.instance().GetDevice(ctx, id)
-	return outDevice(result), publicError(err)
+	return admitVal(ctx, e, lifecycle.AdmitQuery, func() (Device, error) {
+		res, err := e.dev.GetDevice(id)
+		return outDevice(res), err
+	})
 }
 
 // RenameDevice sets the user's own name for a device.
 func (e *Engine) RenameDevice(ctx context.Context, req RenameDeviceRequest) (Device, error) {
-	result, err := e.instance().RenameDevice(ctx, usecase.RenameDeviceRequest(req))
-	return outDevice(result), publicError(err)
+	return admitVal(ctx, e, lifecycle.AdmitHistoryMutate, func() (Device, error) {
+		res, err := e.dev.RenameDevice(devices.RenameDeviceRequest(req))
+		return outDevice(res), err
+	})
 }
 
 // TrustDevice approves a pending device after the user compared fingerprints.
 // It grants no path: each binding needs its own AuthorizeBinding.
 func (e *Engine) TrustDevice(ctx context.Context, req TrustDeviceRequest) (Device, error) {
-	result, err := e.instance().TrustDevice(ctx, usecase.TrustDeviceRequest(req))
-	return outDevice(result), publicError(err)
+	return admitVal(ctx, e, lifecycle.AdmitHistoryMutate, func() (Device, error) {
+		res, err := e.dev.TrustDevice(devices.TrustDeviceRequest(req))
+		return outDevice(res), err
+	})
 }
 
 // ApproveDevice atomically trusts a device and authorizes its reviewed paths.
 func (e *Engine) ApproveDevice(ctx context.Context, req ApproveDeviceRequest) (Device, error) {
-	result, err := e.instance().ApproveDevice(ctx, inApproveDeviceRequest(req))
-	return outDevice(result), publicError(err)
+	return admitVal(ctx, e, lifecycle.AdmitHistoryMutate, func() (Device, error) {
+		res, err := e.dev.ApproveDevice(ctx, inApproveDeviceRequest(req))
+		return outDevice(res), err
+	})
 }
 
 // AuthorizeBinding lets one path of a trusted device carry content.
 func (e *Engine) AuthorizeBinding(ctx context.Context, req BindingRequest) (DeviceBinding, error) {
-	result, err := e.instance().AuthorizeBinding(ctx, usecase.BindingRequest(req))
-	return outDeviceBinding(result), publicError(err)
+	return admitVal(ctx, e, lifecycle.AdmitHistoryMutate, func() (DeviceBinding, error) {
+		res, err := e.dev.AuthorizeBinding(devices.BindingRequest(req))
+		return outDeviceBinding(res), err
+	})
 }
 
 // SetBindingSync pauses or resumes content sync on one path only.
 func (e *Engine) SetBindingSync(ctx context.Context, req SetBindingSyncRequest) (DeviceBinding, error) {
-	result, err := e.instance().SetBindingSync(ctx, usecase.SetBindingSyncRequest(req))
-	return outDeviceBinding(result), publicError(err)
+	return admitVal(ctx, e, lifecycle.AdmitHistoryMutate, func() (DeviceBinding, error) {
+		res, err := e.dev.SetBindingSync(devices.SetBindingSyncRequest(req))
+		return outDeviceBinding(res), err
+	})
 }
 
 // SetBindingPolicy keeps live sessions while changing per-type directions.
 func (e *Engine) SetBindingPolicy(ctx context.Context, req SetBindingPolicyRequest) (DeviceBinding, error) {
-	result, err := e.instance().SetBindingPolicy(ctx, inSetBindingPolicyRequest(req))
-	return outDeviceBinding(result), publicError(err)
+	return admitVal(ctx, e, lifecycle.AdmitHistoryMutate, func() (DeviceBinding, error) {
+		res, err := e.dev.SetBindingPolicy(inSetBindingPolicyRequest(req))
+		return outDeviceBinding(res), err
+	})
 }
 
 // UpdateBinding atomically updates sync_enabled and/or per-type policy by CAS.
 // Live sessions are reconciled only when Enabled is modified.
 func (e *Engine) UpdateBinding(ctx context.Context, req UpdateBindingRequest) (DeviceBinding, error) {
-	result, err := e.instance().UpdateBinding(ctx, inUpdateBindingRequest(req))
-	return outDeviceBinding(result), publicError(err)
+	return admitVal(ctx, e, lifecycle.AdmitHistoryMutate, func() (DeviceBinding, error) {
+		res, err := e.dev.UpdateBinding(inUpdateBindingRequest(req))
+		return outDeviceBinding(res), err
+	})
 }
 
 // RemoveBinding revokes one path; the device and its other paths stay.
 func (e *Engine) RemoveBinding(ctx context.Context, req BindingRequest) error {
-	return publicError(e.instance().RemoveBinding(ctx, usecase.BindingRequest(req)))
+	return e.admitErr(ctx, lifecycle.AdmitHistoryMutate, func() error {
+		return e.dev.RemoveBinding(devices.BindingRequest(req))
+	})
 }
 
 // UnpairDevice ends trust in the device and removes all its paths. Once the
 // database commit returns, no binding of the device authorizes anything.
 func (e *Engine) UnpairDevice(ctx context.Context, req UnpairDeviceRequest) error {
-	return publicError(e.instance().UnpairDevice(ctx, usecase.UnpairDeviceRequest(req)))
+	return e.admitErr(ctx, lifecycle.AdmitHistoryMutate, func() error {
+		return e.dev.UnpairDevice(devices.UnpairDeviceRequest(req))
+	})
 }
 
 // CreatePairingCode shows a new code (replacing the previous ticket only if
@@ -573,20 +619,20 @@ func (e *Engine) ListOperations(ctx context.Context) ([]Operation, error) {
 	return convertList(e.node.ListOperationsLocked(time.Now()), outOperation), nil
 }
 
-func inAddChannelRequest(v AddChannelRequest) usecase.AddChannelRequest {
-	return usecase.AddChannelRequest{BackendID: ids.Plugin(v.BackendID), RemoteContext: v.RemoteContext, ReportedName: v.ReportedName}
+func inAddChannelRequest(v AddChannelRequest) devices.AddChannelRequest {
+	return devices.AddChannelRequest{BackendID: ids.Plugin(v.BackendID), RemoteContext: v.RemoteContext, ReportedName: v.ReportedName}
 }
 
-func inApproveDeviceRequest(v ApproveDeviceRequest) usecase.ApproveDeviceRequest {
-	return usecase.ApproveDeviceRequest{ID: v.ID, ExpectedRevision: v.ExpectedRevision, ExpectedFingerprint: v.ExpectedFingerprint, Bindings: convertList(v.Bindings, func(v BindingRequest) usecase.BindingRequest { return usecase.BindingRequest(v) })}
+func inApproveDeviceRequest(v ApproveDeviceRequest) devices.ApproveDeviceRequest {
+	return devices.ApproveDeviceRequest{ID: v.ID, ExpectedRevision: v.ExpectedRevision, ExpectedFingerprint: v.ExpectedFingerprint, Bindings: convertList(v.Bindings, func(v BindingRequest) devices.BindingRequest { return devices.BindingRequest(v) })}
 }
 
-func inBindingSyncPolicy(v BindingSyncPolicy) usecase.BindingSyncPolicy {
-	return usecase.BindingSyncPolicy{Text: usecase.SyncDirection(v.Text), Images: usecase.SyncDirection(v.Images), Files: usecase.SyncDirection(v.Files)}
+func inBindingSyncPolicy(v BindingSyncPolicy) devices.BindingSyncPolicy {
+	return devices.BindingSyncPolicy{Text: devices.SyncDirection(v.Text), Images: devices.SyncDirection(v.Images), Files: devices.SyncDirection(v.Files)}
 }
 
-func inDeviceInfo(v DeviceInfo) usecase.DeviceInfo {
-	return usecase.DeviceInfo{Kind: usecase.DeviceKind(v.Kind), OS: usecase.DeviceOS(v.OS)}
+func inDeviceInfo(v DeviceInfo) devices.DeviceInfo {
+	return devices.DeviceInfo{Kind: devices.DeviceKind(v.Kind), OS: devices.DeviceOS(v.OS)}
 }
 
 func inPairCandidateRequest(v PairCandidateRequest) usecase.PairCandidateRequest {
@@ -597,24 +643,24 @@ func inPairChannelRequest(v PairChannelRequest) usecase.PairChannelRequest {
 	return usecase.PairChannelRequest{BackendID: ids.Plugin(v.BackendID), Code: v.Code}
 }
 
-func inSetBindingPolicyRequest(v SetBindingPolicyRequest) usecase.SetBindingPolicyRequest {
-	return usecase.SetBindingPolicyRequest{ID: v.ID, ExpectedRevision: v.ExpectedRevision, Policy: inBindingSyncPolicy(v.Policy)}
+func inSetBindingPolicyRequest(v SetBindingPolicyRequest) devices.SetBindingPolicyRequest {
+	return devices.SetBindingPolicyRequest{ID: v.ID, ExpectedRevision: v.ExpectedRevision, Policy: inBindingSyncPolicy(v.Policy)}
 }
 
-func inUpdateBindingRequest(v UpdateBindingRequest) usecase.UpdateBindingRequest {
-	return usecase.UpdateBindingRequest{ID: v.ID, ExpectedRevision: v.ExpectedRevision, Enabled: v.Enabled, Policy: convertPtr(v.Policy, inBindingSyncPolicy)}
+func inUpdateBindingRequest(v UpdateBindingRequest) devices.UpdateBindingRequest {
+	return devices.UpdateBindingRequest{ID: v.ID, ExpectedRevision: v.ExpectedRevision, Enabled: v.Enabled, Policy: convertPtr(v.Policy, inBindingSyncPolicy)}
 }
 
-func outBindingSyncPolicy(v usecase.BindingSyncPolicy) BindingSyncPolicy {
+func outBindingSyncPolicy(v devices.BindingSyncPolicy) BindingSyncPolicy {
 	return BindingSyncPolicy{Text: SyncDirection(v.Text), Images: SyncDirection(v.Images), Files: SyncDirection(v.Files)}
 }
 
-func outCandidate(v usecase.Candidate) Candidate {
+func outCandidate(v devices.Candidate) Candidate {
 	return Candidate{
 		DeviceID:         v.DeviceID,
 		BackendID:        PluginID(v.BackendID),
 		Name:             v.Name,
-		Introducers:      convertList(v.Introducers, func(v usecase.Introducer) Introducer { return Introducer(v) }),
+		Introducers:      convertList(v.Introducers, func(v devices.Introducer) Introducer { return Introducer(v) }),
 		LastSeenMs:       v.LastSeenMs,
 		Ignored:          v.Ignored,
 		Requested:        v.Requested,
@@ -622,7 +668,7 @@ func outCandidate(v usecase.Candidate) Candidate {
 	}
 }
 
-func outChannel(v usecase.Channel) Channel {
+func outChannel(v devices.Channel) Channel {
 	return Channel{
 		ID:               v.ID,
 		BackendID:        PluginID(v.BackendID),
@@ -639,7 +685,7 @@ func outChannel(v usecase.Channel) Channel {
 	}
 }
 
-func outDevice(v usecase.Device) Device {
+func outDevice(v devices.Device) Device {
 	return Device{
 		ID:                v.ID,
 		Name:              v.Name,
@@ -654,7 +700,7 @@ func outDevice(v usecase.Device) Device {
 	}
 }
 
-func outDeviceBinding(v usecase.DeviceBinding) DeviceBinding {
+func outDeviceBinding(v devices.DeviceBinding) DeviceBinding {
 	return DeviceBinding{
 		ID:              v.ID,
 		InstanceID:      v.InstanceID,
@@ -673,15 +719,15 @@ func outDeviceBinding(v usecase.DeviceBinding) DeviceBinding {
 	}
 }
 
-func outDeviceInfo(v usecase.DeviceInfo) DeviceInfo {
+func outDeviceInfo(v devices.DeviceInfo) DeviceInfo {
 	return DeviceInfo{Kind: DeviceKind(v.Kind), OS: DeviceOS(v.OS)}
 }
 
-func outPeer(v usecase.Peer) Peer {
+func outPeer(v devices.Peer) Peer {
 	return Peer{Kind: v.Kind, Device: convertPtr(v.Device, outDevice), Channel: convertPtr(v.Channel, outChannel)}
 }
 
-func outSyncCompatibility(v usecase.SyncCompatibility) SyncCompatibility {
+func outSyncCompatibility(v devices.SyncCompatibility) SyncCompatibility {
 	return SyncCompatibility{
 		LocalVersion:          v.LocalVersion,
 		PeerVersion:           v.PeerVersion,

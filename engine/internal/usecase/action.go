@@ -127,11 +127,11 @@ type pipelineAction struct {
 	hostOwned bool
 }
 
-func (a pipelineAction) key() string { return string(a.plugin.id) + "/" + a.ID }
+func (a pipelineAction) key() string { return string(a.plugin.ID) + "/" + a.ID }
 
 func (a pipelineAction) info() ActionInfo {
 	return ActionInfo{
-		Key: a.key(), PluginID: a.plugin.id, ID: a.ID, Title: a.Title, Icon: a.Icon,
+		Key: a.key(), PluginID: a.plugin.ID, ID: a.ID, Title: a.Title, Icon: a.Icon,
 		Accepts: slices.Clone(a.Accepts), Effect: a.Effect, Placements: slices.Clone(a.Placements),
 		PostActions: slices.Clone(a.PostActions), Cue: plugins.CloneCue(a.Cue),
 	}
@@ -146,8 +146,9 @@ type actionRun struct {
 
 type actionContext struct {
 	*plugins.ActionCall
-	pluginSource
+	plugins.InvocationSource
 	act *pipelineAction
+	obs func(string, time.Duration)
 }
 
 // Expose only SDK operations. The actor cannot seal a result or release a grant.
@@ -229,7 +230,7 @@ func (a *pipelineAction) matchesCueMIME(formats, patterns []string) bool {
 			continue
 		}
 		for _, f := range formats {
-			if !a.plugin.originalImages && clip.IsOriginalImage(f) {
+			if !a.plugin.OriginalImages && clip.IsOriginalImage(f) {
 				continue
 			}
 			fl := strings.ToLower(strings.TrimSpace(f))
@@ -241,11 +242,13 @@ func (a *pipelineAction) matchesCueMIME(formats, patterns []string) bool {
 	return false
 }
 
-func (list activePlugins) actions(yield func(int, pipelineAction) bool) {
-	for order, in := range list {
-		for i := range in.Actions {
-			if !yield(order, pipelineAction{Action: &in.Actions[i], plugin: in}) {
-				return
+func activeActions(list activePlugins) func(func(int, pipelineAction) bool) {
+	return func(yield func(int, pipelineAction) bool) {
+		for order, in := range list {
+			for i := range in.Actions {
+				if !yield(order, pipelineAction{Action: &in.Actions[i], plugin: in}) {
+					return
+				}
 			}
 		}
 	}
@@ -256,13 +259,13 @@ func (list activePlugins) actions(yield func(int, pipelineAction) bool) {
 // desc, plugin order asc, Key asc.
 func (e *Node) MatchCueActions(in CueMatchInput) []CueAction {
 	type match struct {
-		CueAction
+		cue   CueAction
 		order int
 	}
 	var matched []match
 	var scanned string
 	_, active := e.pluginSnapshot()
-	for order, a := range active.actions {
+	for order, a := range activeActions(active) {
 		if !a.matchesCue(in) {
 			continue
 		}
@@ -274,17 +277,17 @@ func (e *Node) MatchCueActions(in CueMatchInput) []CueAction {
 				continue
 			}
 		}
-		matched = append(matched, match{Key: a.key(), PluginID: a.plugin.id, Title: a.Title, Icon: a.Icon, Priority: a.Cue.Priority, order: order})
+		matched = append(matched, match{cue: CueAction{Key: a.key(), PluginID: a.plugin.ID, Title: a.Title, Icon: a.Icon, Priority: a.Cue.Priority}, order: order})
 	}
 	if len(matched) == 0 {
 		return nil
 	}
 	slices.SortFunc(matched, func(a, b match) int {
-		return cmp.Or(b.Priority-a.Priority, a.order-b.order, strings.Compare(a.Key, b.Key))
+		return cmp.Or(b.cue.Priority-a.cue.Priority, a.order-b.order, strings.Compare(a.cue.Key, b.cue.Key))
 	})
 	out := make([]CueAction, len(matched))
 	for i, m := range matched {
-		out[i] = m.CueAction
+		out[i] = m.cue
 	}
 	return out
 }
@@ -298,7 +301,7 @@ func (e *Node) ListActions(ctx context.Context) ([]ActionInfo, error) {
 	defer release()
 	_, active := e.pluginSnapshot()
 	out := make([]ActionInfo, 0)
-	for _, a := range active.actions {
+	for _, a := range activeActions(active) {
 		out = append(out, a.info())
 	}
 	slices.SortFunc(out, func(a, b ActionInfo) int { return strings.Compare(a.Key, b.Key) })
@@ -318,8 +321,10 @@ func (e *Node) RunAction(ctx context.Context, req RunActionRequest) (ActionResul
 func (e *Node) PreparePlainTextHistory(ctx context.Context, request RequestID, source HistoryID) (HistoryID, error) {
 	// This host transform retains the original provenance and request key.
 	// It has no plugin registration and cannot be looked up via RunAction.
+	builtinText := &activePlugin{ID: "builtin.text"}
+	builtinText.Gate = plugins.NewGate()
 	act := &pipelineAction{
-		plugin:    &activePlugin{id: "builtin.text", Gate: plugins.NewGate()},
+		plugin:    builtinText,
 		hostOwned: true,
 		Action:    &plugins.Action{ID: "plain", Accepts: []string{"text"}, Effect: plugin.ActionEffectCommitText},
 	}
@@ -338,7 +343,7 @@ func (e *Node) submitAction(ctx context.Context, req RunActionRequest, act *pipe
 	}
 	if act == nil {
 		_, active := e.pluginSnapshot()
-		for _, a := range active.actions {
+		for _, a := range activeActions(active) {
 			if a.key() == req.Key {
 				act = &a
 				break
@@ -382,18 +387,23 @@ func (r *actionRun) produce(ctx context.Context, e *Node, rec *actionAudit) (*co
 		return nil, nil, fault.New(fault.Unsupported, "this action does not accept this item")
 	}
 	parts := handle.Content.Parts
-	if !r.act.plugin.originalImages {
-		parts = legacyPluginParts(parts)
+	if !r.act.plugin.OriginalImages {
+		parts = plugins.LegacyParts(parts)
 	}
 	ac := &actionContext{
 		ActionCall: plugins.NewActionCall(r.act.Effect, content.RepresentationLimit(content.MimeText), len(parts)),
 		act:        r.act,
+		obs:        e.obs.RecordPluginExec,
 	}
-	ac.pluginSource = pluginSource{item: item, parts: parts, lease: handle.LeaseID, originalImages: r.act.plugin.originalImages}
-	ac.grants = &ac.Source
-	ac.engine.Store(e)
-	defer ac.engine.Store(nil)
-	result, failure := r.execute(ctx, ac, rec)
+	ac.InvocationSource = plugins.InvocationSource{
+		Meta:   pluginItem(item, r.act.plugin.OriginalImages),
+		Desc:   parts,
+		Lease:  handle.LeaseID,
+		Grants: &ac.Source,
+	}
+	ac.Store.Store(e.cs)
+	defer ac.Store.Store(nil)
+	result, failure := r.execute(ctx, ac, rec, e)
 	if failure != nil {
 		return nil, nil, failure
 	}
@@ -416,7 +426,7 @@ func (r *actionRun) produce(ctx context.Context, e *Node, rec *actionAudit) (*co
 
 // The same deadline covers waiting, actor execution and source readers.
 // Leaving the gate revokes outstanding reads before any result is imported.
-func (r *actionRun) execute(ctx context.Context, ac *actionContext, rec *actionAudit) (plugins.Result, *fault.Error) {
+func (r *actionRun) execute(ctx context.Context, ac *actionContext, rec *actionAudit, e *Node) (plugins.Result, *fault.Error) {
 	timeout := time.Duration(r.act.TimeoutMS) * time.Millisecond
 	if timeout == 0 {
 		timeout = actionTimeout
@@ -429,8 +439,8 @@ func (r *actionRun) execute(ctx context.Context, ac *actionContext, rec *actionA
 		return plugins.Result{}, fault.New(fault.Timeout, "the action's plugin is busy")
 	}
 	defer release()
-	ac.ctx = call
-	rec.invoke(ac.engine.Load(), r)
+	ac.Ctx = call
+	rec.invoke(e, r)
 	runErr := plugins.Invoke(call, runActor, ac)
 	result, failure := ac.Finish(call, runErr)
 	if ctx.Err() != nil {
@@ -444,12 +454,14 @@ func (r *actionRun) execute(ctx context.Context, ac *actionContext, rec *actionA
 
 func runActor(ctx context.Context, c *actionContext) error {
 	if c.act.hostOwned {
-		return c.SetText(c.item.Text)
+		return c.SetText(c.Meta.Text)
 	}
 	owner := c.act.plugin
 	started := time.Now()
 	err := owner.Plugin.(plugin.Actor).Run(ctx, actionView{c, c})
-	c.engine.Load().obs.RecordPluginExec(string(owner.id), time.Since(started))
+	if c.obs != nil {
+		c.obs(string(owner.ID), time.Since(started))
+	}
 	return err
 }
 

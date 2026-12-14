@@ -2,24 +2,17 @@ package usecase
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
-	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/engine/internal/plugins"
-	"github.com/uniclipboard/unic/engine/internal/transport/lan"
-
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
+	"github.com/uniclipboard/unic/engine/internal/transport/lan"
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/pluginproc"
 	"github.com/uniclipboard/unic/internal/store"
@@ -27,50 +20,14 @@ import (
 	"github.com/uniclipboard/unic/plugin/rpc"
 )
 
-// PluginInstance is one plugin in the processing order of Options.Plugins.
-// Set either Plugin (runs inside the host process, e.g. built-ins) or Process
-// (a Go plugin run as a child process over the plugin RPC protocol).
-type PluginInstance struct {
-	// ID is the local runtime instance. Empty uses the implementation ID.
-	// Distinct IDs are supported for external Go sync backends only.
-	ID      ids.Plugin
-	Plugin  plugin.Plugin
-	Process *PluginProcess
-	Config  plugin.Config
-	// Disabled keeps the plugin in the list, with its description checked and
-	// its ID reserved, but does not start it or let it see anything.
-	Disabled bool
-	// ImageFilesAsImages opts an external process into PNG projection of one image file.
-	ImageFilesAsImages bool
-	// Events the plugin subscribes to. Processors take clipboard.captured and
-	// clipboard.received (default: both); observers take clipboard.committed,
-	// updated, deleted and expired (default: all four). When the list is not
-	// empty, every capability the plugin has needs at least one of its events.
-	Events []string
-	// Builtin marks a plugin the host assembled itself (builtin.tailcat). Only
-	// a Builtin instance may carry the reserved built-in ID.
-	Builtin bool
-	// OnError is what a failed processor means for syncing: "continue"
-	// (default) or "block_sync".
-	OnError string
-}
+type (
+	PluginInstance = plugins.InstanceSpec
+	PluginProcess  = plugins.ProcessSpec
+	LuaPluginSpec  = plugins.LuaSpec
+	activePlugin   = plugins.Slot[syncBackend]
+	activePlugins  = plugins.Slots[syncBackend]
+)
 
-// PluginProcess describes a plugin executable. The engine verifies the
-// digest, starts it with a minimal environment, and requires its handshake
-// to present exactly Spec.
-type PluginProcess struct {
-	Path   string // absolute path
-	SHA256 string // hex digest the executable must match
-	Args   []string
-	Env    []string // extra KEY=VALUE; nothing else is inherited
-	Dir    string   // private data directory and working directory
-	Spec   plugin.Spec
-	// Timeouts override the defaults when non-zero; mainly for tests.
-	Options pluginproc.Options
-}
-
-// pluginLaunch exists only during assembly. The registry owns a plugin once
-// initialization, backend binding and startup have all succeeded.
 type pluginLaunch struct {
 	PluginInstance
 	spec    plugin.Spec
@@ -94,7 +51,7 @@ func describePlugin(in PluginInstance) pluginLaunch {
 }
 
 func configuredPlugins(opts *Options) ([]pluginLaunch, []ids.Plugin, *fault.Error) {
-	lua, err := luaInstances(opts.LuaPlugins)
+	lua, err := plugins.LuaInstances(opts.LuaPlugins)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -114,12 +71,10 @@ func configuredPlugins(opts *Options) ([]pluginLaunch, []ids.Plugin, *fault.Erro
 		backendIDs = append(backendIDs, b.ID())
 	}
 	for i := range list {
-		in := &list[i]
-		if in.enabledBackend() {
-			backendIDs = append(backendIDs, in.ID)
+		if list[i].enabledBackend() {
+			backendIDs = append(backendIDs, list[i].ID)
 		}
 	}
-	// Keep neither disabled implementations nor stale configuration after assembly.
 	opts.Plugins, opts.LuaPlugins, opts.PluginOrder = nil, nil, nil
 	return list, backendIDs, nil
 }
@@ -136,15 +91,60 @@ func (in *pluginLaunch) openProcess(dir string) {
 	}, p.Options)
 }
 
-func invalidPlugin(id, why string) *fault.Error {
-	return fault.New(fault.InvalidArgument, fmt.Sprintf("plugin %q: %s", id, why))
+func prepareCloseBackend(b syncBackend) {
+	if pb, ok := b.(*pluginBackend); ok {
+		pb.preparing.Store(true)
+	}
 }
 
-// loadPlugins defers backend publication until the whole list is ready.
-// New closes the registry on failure just as it does on later startup errors.
+func (e *Node) activatePlugin(in *pluginLaunch) *activePlugin {
+	slot := e.plugins.Activate(in.ID, in.Plugin, in.spec, in.Events, in.OnError == "block_sync", in.actions, in.dir, in.backend)
+	in.dir = nil
+	if b, ok := slot.Backend.(*pluginBackend); ok {
+		b.preparing.Store(false)
+	}
+	return slot
+}
+
+func (e *Node) publishPlugins(list activePlugins) {
+	var index map[ids.Plugin]plugin.Plugin
+	if len(list) > 0 {
+		index = make(map[ids.Plugin]plugin.Plugin, len(list))
+	}
+	backends := slices.Clone(e.opts.extraBackends)
+	for _, in := range list {
+		index[in.ID] = in.Plugin
+		if in.Backend != nil {
+			backends = append(backends, in.Backend)
+		}
+	}
+	e.plugins.Ordered, e.plugins.Index, e.syncBackends = list, index, backends
+}
+
+func (e *Node) pluginSnapshot() (map[ids.Plugin]plugin.Plugin, activePlugins) {
+	e.lifetime.Lock()
+	defer e.lifetime.Unlock()
+	return e.plugins.Index, e.plugins.Ordered
+}
+
+func (e *Node) pluginSnapshotStrings() map[string]plugin.Plugin {
+	index, _ := e.pluginSnapshot()
+	if len(index) == 0 {
+		return nil
+	}
+	out := make(map[string]plugin.Plugin, len(index))
+	for id, p := range index {
+		out[string(id)] = p
+	}
+	return out
+}
+
+func (e *Node) notifyObservers(kind string, objectIDs ...string) {
+	e.plugins.Chain.Notify(kind, objectIDs...)
+}
+
 func (e *Node) loadPlugins(ctx context.Context, list []pluginLaunch) *fault.Error {
 	defer func() {
-		// Activated instances have taken their directory locks.
 		for i := range list {
 			list[i].releaseDir()
 		}
@@ -157,7 +157,7 @@ func (e *Node) loadPlugins(ctx context.Context, list []pluginLaunch) *fault.Erro
 			return err
 		}
 		if seen[in.ID] {
-			return invalidPlugin(in.spec.ID, "listed twice")
+			return plugins.InvalidPlugin(in.spec.ID, "listed twice")
 		}
 		seen[in.ID] = true
 		if in.Disabled {
@@ -169,7 +169,6 @@ func (e *Node) loadPlugins(ctx context.Context, list []pluginLaunch) *fault.Erro
 				if err.Code != fault.Unsupported {
 					return err
 				}
-				// Keep validating the rest of the list, including the backend limit.
 				unsupported = true
 				continue
 			}
@@ -177,17 +176,17 @@ func (e *Node) loadPlugins(ctx context.Context, list []pluginLaunch) *fault.Erro
 		if err := e.startPlugin(ctx, in, false); err != nil {
 			return err
 		}
-		e.plugins.ordered = append(e.plugins.ordered, e.plugins.activate(in))
+		e.plugins.Ordered = append(e.plugins.Ordered, e.activatePlugin(in))
 	}
 	if unsupported {
 		return fault.New(fault.Unsupported, "sync backend plugins are not supported yet")
 	}
-	for _, in := range e.plugins.ordered {
-		if peer, ok := in.backend.(*peerProcBackend); ok {
+	for _, in := range e.plugins.Ordered {
+		if peer, ok := in.Backend.(*peerProcBackend); ok {
 			e.peerProcs = append(e.peerProcs, peer)
 		}
 	}
-	e.publishPlugins(e.plugins.ordered)
+	e.publishPlugins(e.plugins.Ordered)
 	return nil
 }
 
@@ -198,10 +197,10 @@ func (e *Node) prepareProcess(in *pluginLaunch, ownsDir bool) *fault.Error {
 	dir := in.Process.Dir
 	if ownsDir {
 		if dir != "" {
-			return invalidPlugin(in.spec.ID, "the engine owns a backend's directory")
+			return plugins.InvalidPlugin(in.spec.ID, "the engine owns a backend's directory")
 		}
 		var err *fault.Error
-		dir, err = in.backendDir(e.opts.DataDir)
+		dir, in.dir, err = plugins.OpenBackendDir(e.opts.DataDir, in.ID)
 		if err != nil {
 			return err
 		}
@@ -229,10 +228,10 @@ func (e *Node) preparePlugin(in *pluginLaunch) *fault.Error {
 	}
 	id := string(in.ID)
 	if id != in.spec.ID && (in.Process == nil || in.spec.TransportKind == "" || in.Builtin) {
-		return invalidPlugin(id, "distinct instances require an external Go sync backend")
+		return plugins.InvalidPlugin(id, "distinct instances require an external Go sync backend")
 	}
 	if !plugins.ValidID(id) || strings.HasPrefix(id, "builtin.") && id != in.spec.ID {
-		return invalidPlugin(id, "invalid instance ID")
+		return plugins.InvalidPlugin(id, "invalid instance ID")
 	}
 	return nil
 }
@@ -257,16 +256,17 @@ func (e *Node) prepareBackend(in *pluginLaunch, count int) *fault.Error {
 		return fault.New(fault.Unsupported, "sync backend plugins are not supported yet")
 	}
 	if _, leaves := in.Plugin.(plugin.ChannelLeaver); in.spec.RemoteRevocation && !leaves {
-		return invalidPlugin(in.spec.ID, "remote revocation needs LeaveChannel")
+		return plugins.InvalidPlugin(in.spec.ID, "remote revocation needs LeaveChannel")
 	}
 	if e.hasBackendLocked(in.ID) {
-		return invalidPlugin(in.spec.ID, "a sync backend with this ID already exists")
+		return plugins.InvalidPlugin(in.spec.ID, "a sync backend with this ID already exists")
 	}
 	if in.Process == nil {
-		dir, err := in.backendDir(e.opts.DataDir)
+		dir, lock, err := plugins.OpenBackendDir(e.opts.DataDir, in.ID)
 		if err != nil {
 			return err
 		}
+		in.dir = lock
 		if da, ok := in.Plugin.(plugin.DirAware); ok {
 			da.SetDir(dir)
 		}
@@ -278,13 +278,10 @@ func (e *Node) hasBackendLocked(id ids.Plugin) bool {
 	return slices.ContainsFunc(e.syncBackends, func(b syncBackend) bool { return b.ID() == id })
 }
 
-// The caller owns a successful launch until publication. A failed launch
-// releases only its own initialized instance, never the published registry.
 func (e *Node) startPlugin(ctx context.Context, in *pluginLaunch, live bool) (failure *fault.Error) {
-	initErr := in.Plugin.Init(ctx, &pluginHost{e: e, id: in.ID}, in.Config)
+	host := plugins.HostAdapter{HostNotifier: &plugins.HostNotifier{ID: in.ID, Notify: e.opts.PluginNotify}}
+	initErr := in.Plugin.Init(ctx, host, in.Config)
 	defer func() {
-		// Live candidates own their process even if Init fails. Startup
-		// takes ownership of an in-process plugin only after successful Init.
 		if failure != nil && (live || initErr == nil) {
 			_ = in.Plugin.Close(context.WithoutCancel(ctx))
 		}
@@ -293,19 +290,18 @@ func (e *Node) startPlugin(ctx context.Context, in *pluginLaunch, live bool) (fa
 		if live {
 			return fault.New(fault.Unavailable, "plugin initialization failed")
 		}
-		var re *rpc.Error
-		if in.Builtin && in.spec.TransportKind != "" && errors.As(initErr, &re) {
-			return invalidPlugin(in.spec.ID, "Init failed: "+re.Code)
+		if re, ok := errors.AsType[*rpc.Error](initErr); ok && in.Builtin && in.spec.TransportKind != "" {
+			return plugins.InvalidPlugin(in.spec.ID, "Init failed: "+re.Code)
 		}
-		return invalidPlugin(in.spec.ID, "Init failed")
+		return plugins.InvalidPlugin(in.spec.ID, "Init failed")
 	}
 	if peer := in.peerBackend(); peer != nil {
 		pp := e.connectPeerPlugin(in, peer)
 		if err := peer.Bind(ctx, pp.bindMsg()); err != nil {
-			return invalidPlugin(in.spec.ID, "Bind failed")
+			return plugins.InvalidPlugin(in.spec.ID, "Bind failed")
 		}
 		if err := pp.push(ctx); err != nil {
-			return invalidPlugin(in.spec.ID, "the initial state was refused")
+			return plugins.InvalidPlugin(in.spec.ID, "the initial state was refused")
 		}
 		in.backend = pp
 	} else if in.spec.TransportKind != "" {
@@ -320,7 +316,7 @@ func (e *Node) startPlugin(ctx context.Context, in *pluginLaunch, live bool) (fa
 		if live {
 			return fault.New(fault.Unavailable, "plugin startup failed")
 		}
-		return invalidPlugin(in.spec.ID, "Start failed")
+		return plugins.InvalidPlugin(in.spec.ID, "Start failed")
 	}
 	return nil
 }
@@ -357,7 +353,6 @@ func (e *Node) connectPeerPlugin(in *pluginLaunch, peerAware plugin.PeerBackend)
 			}
 		})
 	}
-
 	if e.relay != nil {
 		e.connectPluginRelay(in, pp)
 	}
@@ -373,7 +368,6 @@ func (e *Node) connectPeerPlugin(in *pluginLaunch, peerAware plugin.PeerBackend)
 	if bridge, ok := in.Plugin.(lan.Bridge); ok && in.Builtin {
 		pp.lan = newLANCoordinator(pp, bridge)
 	}
-
 	return pp
 }
 
@@ -407,24 +401,6 @@ func (e *Node) connectPluginRelay(in *pluginLaunch, pp *peerProcBackend) {
 	if bridge, ok := in.Plugin.(hedgeBridge); ok && in.Builtin {
 		bridge.SetHedgeHandler(pp.handleHedgeControl)
 	}
-
-}
-
-// The activation lock serializes directory ownership with live stop and Close.
-func (in *pluginLaunch) backendDir(dataDir string) (string, *fault.Error) {
-	id := in.ID
-	if !plugins.ValidID(string(id)) {
-		return "", invalidPlugin(string(id), "invalid ID")
-	}
-	dir, lock, err := lifecycle.OpenInstanceDir(dataDir, string(id))
-	if errors.Is(err, lifecycle.ErrLocked) {
-		return "", fault.New(fault.InUse, "the backend instance is used by another process")
-	}
-	if err != nil {
-		return "", fault.New(fault.Unavailable, "cannot prepare the backend directory")
-	}
-	in.dir = lock
-	return dir, nil
 }
 
 func (in *pluginLaunch) releaseDir() {
@@ -434,51 +410,29 @@ func (in *pluginLaunch) releaseDir() {
 }
 
 func (in *pluginLaunch) validate() *fault.Error {
-	s := in.spec
-	switch {
-	case !plugins.ValidID(s.ID):
-		return invalidPlugin(s.ID, "invalid ID")
-	case s.ID == string(BackendTailcat) && !in.Builtin:
-		return invalidPlugin(s.ID, "builtin.tailcat is reserved")
-	case s.ID == "builtin.preview" && !in.Builtin:
-		return invalidPlugin(s.ID, "builtin.preview is reserved")
-	case s.ID == "builtin.security" && !in.Builtin:
-		return invalidPlugin(s.ID, "builtin.security is reserved")
-	case s.APIVersion != 1:
-		return invalidPlugin(s.ID, "unsupported API version")
-	case s.Version == "" || len(s.Version) > 64:
-		return invalidPlugin(s.ID, "invalid version")
+	actions, err := plugins.ValidateSpec(in.spec, in.Plugin, in.Events, in.Builtin, in.ImageFilesAsImages, in.Process != nil, string(BackendTailcat))
+	if err != nil {
+		return err
 	}
-	if in.ImageFilesAsImages && (in.Process == nil || !s.ExternalChannels || !slices.Contains(s.Capabilities, plugin.CapSyncBackend)) {
-		return invalidPlugin(s.ID, "image file projection requires an external Go sync backend")
-	}
-	return in.prepareCapabilities()
+	in.actions = actions
+	return nil
 }
 
 func (in *pluginLaunch) prepareCapabilities() *fault.Error {
 	actions, err := plugins.Prepare(in.spec, in.Plugin, in.Events)
 	if err != nil {
-		return invalidPlugin(in.spec.ID, err.Error())
+		return plugins.InvalidPlugin(in.spec.ID, err.Error())
 	}
 	in.actions = actions
 	return nil
 }
 
 func (e *Node) bindBackendInstance(id, implementation string, cfg plugin.Config) *fault.Error {
-	binding, err := backendInstanceBinding(id, implementation, cfg)
+	binding, err := plugins.BackendInstanceBinding(id, implementation, cfg)
 	if err != nil {
 		return err
 	}
 	return e.bindBackendInstances([]store.BackendInstance{binding})
-}
-
-func backendInstanceBinding(id, implementation string, cfg plugin.Config) (store.BackendInstance, *fault.Error) {
-	config, err := json.Marshal(cfg)
-	if err != nil {
-		return store.BackendInstance{}, invalidPlugin(id, "configuration must contain JSON values")
-	}
-	digest := sha256.Sum256(config)
-	return store.BackendInstance{ID: id, Implementation: implementation, ConfigHash: hex.EncodeToString(digest[:])}, nil
 }
 
 func (e *Node) bindBackendInstances(bindings []store.BackendInstance) *fault.Error {
@@ -491,9 +445,27 @@ func (e *Node) bindBackendInstances(bindings []store.BackendInstance) *fault.Err
 	return nil
 }
 
-// RestartPlugin starts a process plugin again after it gave up (state
-// "unavailable") following repeated crashes. In-process plugins and plugins
-// that are running are not restartable.
+func (e *Node) ReloadLuaPlugin(ctx context.Context, id ids.Plugin, source string) error {
+	return e.reloadLua(ctx, id, source, nil, nil)
+}
+
+func (e *Node) ConfigureLuaPlugin(ctx context.Context, id ids.Plugin, cfg plugin.Config, commit func() error) error {
+	if commit == nil {
+		return fault.New(fault.InvalidArgument, "configuration commit is required")
+	}
+	return e.reloadLua(ctx, id, "", cfg, commit)
+}
+
+func (e *Node) reloadLua(ctx context.Context, id ids.Plugin, source string, cfg plugin.Config, commit func() error) error {
+	release, gerr := e.lifetime.Admit(ctx, lifecycle.AdmitMutation)
+	if gerr != nil {
+		return gerr
+	}
+	defer release()
+	_, order := e.pluginSnapshot()
+	return plugins.ReloadLua(ctx, order, id, source, cfg, commit)
+}
+
 func (e *Node) RestartPlugin(ctx context.Context, id ids.Plugin) error {
 	release, gerr := e.enterPluginChange(ctx)
 	if gerr != nil {
@@ -501,72 +473,20 @@ func (e *Node) RestartPlugin(ctx context.Context, id ids.Plugin) error {
 	}
 	defer release()
 	instances, _ := e.pluginSnapshot()
-	p, exists := instances[id]
-	if !exists {
-		return fault.New(fault.NotFound, "no such plugin")
-	}
-	r, ok := p.(interface{ Restart(context.Context) error })
-	if !ok {
-		return fault.New(fault.Unsupported, "this plugin runs inside the host and cannot be restarted")
-	}
-	if err := r.Restart(ctx); err != nil {
-		var re *rpc.Error
-		switch {
-		case errors.As(err, &re) && re.Code == rpc.CodeInvalidState:
-			return fault.New(fault.InvalidState, "the plugin is not unavailable")
-		case ctx.Err() != nil:
-			return fault.Context(ctx.Err())
-		}
-		return fault.New(fault.Unavailable, "the plugin did not start")
-	}
-	return nil
+	return plugins.Restart(ctx, instances, id)
 }
 
-func publicItem(i pipelineItem) plugin.Item {
-	return pluginItem(i, false)
-}
+func publicItem(i pipelineItem) plugin.Item { return pluginItem(i, false) }
 
 func pluginItem(i pipelineItem, originalImages bool) plugin.Item {
 	formats := slices.Clone(i.Formats)
 	if !originalImages {
 		formats = slices.DeleteFunc(formats, clip.IsOriginalImage)
 	}
-	out := plugin.Item{SourceApplication: i.SourceApplication.Clone(), ID: i.ID, Type: i.Type, Text: i.Text, Formats: formats,
-		Origin: plugin.Origin{Kind: i.Origin.kind, DeviceID: string(i.Origin.deviceID), PluginID: i.Origin.pluginID}}
+	out := plugin.Item{
+		SourceApplication: i.SourceApplication.Clone(), ID: i.ID, Type: i.Type, Text: i.Text, Formats: formats,
+		Origin: plugin.Origin{Kind: i.Origin.kind, DeviceID: string(i.Origin.deviceID), PluginID: i.Origin.pluginID},
+	}
 	out.Files = slices.Clone(i.Files)
 	return out
-}
-
-func legacyPluginParts(parts []content.PartDescriptor) []content.PartDescriptor {
-	return slices.DeleteFunc(parts, func(p content.PartDescriptor) bool {
-		return p.Kind == content.PartRepresentation && clip.IsOriginalImage(p.MIME)
-	})
-}
-
-// pluginHost serves Notify: short, rate limited, never logged.
-type pluginHost struct {
-	e    *Node
-	id   ids.Plugin
-	mu   sync.Mutex
-	last time.Time
-}
-
-func (h *pluginHost) Notify(_ context.Context, message string) {
-	if h.e.opts.PluginNotify == nil {
-		return
-	}
-	h.mu.Lock()
-	now := time.Now()
-	ok := now.Sub(h.last) >= time.Second
-	if ok {
-		h.last = now
-	}
-	h.mu.Unlock()
-	if !ok {
-		return
-	}
-	if len(message) > 256 {
-		message = strings.ToValidUTF8(message[:256], "")
-	}
-	h.e.opts.PluginNotify(h.id, message)
 }

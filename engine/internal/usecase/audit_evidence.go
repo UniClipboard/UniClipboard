@@ -73,7 +73,7 @@ func (a *actionAudit) invoke(e *Node, run *actionRun) {
 		return
 	}
 	a.attemptID = observability.BeginUse(e.obs.Recorder(), a.sourceTrace, audit.StepRecord{
-		Type: audit.StepUseActionInvoked, ActorID: string(run.act.plugin.id),
+		Type: audit.StepUseActionInvoked, ActorID: string(run.act.plugin.ID),
 		Meta: &audit.StepMeta{ActionKey: run.act.key()},
 	})
 }
@@ -83,7 +83,7 @@ func (a *actionAudit) finish(e *Node, run *actionRun, childTrace string, failure
 		return
 	}
 	a.sourceTrace = observability.FinishAction(e.obs.Recorder(), a.generation, a.sourceTrace, audit.StepRecord{
-		ActorID: string(run.act.plugin.id), AttemptID: a.attemptID, ReasonCode: observability.FailureReason(failure),
+		ActorID: string(run.act.plugin.ID), AttemptID: a.attemptID, ReasonCode: observability.FailureReason(failure),
 		DurationMs: time.Since(a.started).Milliseconds(),
 		Meta:       &audit.StepMeta{ActionKey: run.act.key(), ChildTraceID: childTrace},
 	}, run.act.hostOwned)

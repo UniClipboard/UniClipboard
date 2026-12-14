@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/uniclipboard/unic/engine/internal/ids"
+	"github.com/uniclipboard/unic/engine/internal/plugins"
 	"github.com/uniclipboard/unic/engine/internal/usecase"
 	"github.com/uniclipboard/unic/internal/pluginproc"
 	"github.com/uniclipboard/unic/plugin"
@@ -207,7 +208,7 @@ func (e *Engine) ReplaceExternalPlugins(ctx context.Context, instances []PluginI
 // SupportsLivePluginStart reports whether an external process can be added
 // without rebuilding the Engine's processing chain or peer session registry.
 func SupportsLivePluginStart(spec plugin.Spec) bool {
-	return usecase.SupportsLivePluginStart(spec)
+	return plugins.SupportsLiveStart(spec)
 }
 
 // StartExternalPlugin adds an inactive external Go Action or external-channel

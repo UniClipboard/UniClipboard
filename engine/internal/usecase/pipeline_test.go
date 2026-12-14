@@ -38,7 +38,7 @@ func (e *Node) setTestProcessors(steps ...*pipelineProcessor) {
 	for _, p := range steps {
 		chain.Activate(p, p.Spec(), p.events, p.blockSync, nil)
 	}
-	e.plugins.chain = chain
+	e.plugins.Chain = chain
 }
 
 func (c *processingContext) Item() pipelineItem {

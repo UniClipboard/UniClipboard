@@ -6,6 +6,7 @@ import (
 
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/ids"
+	"github.com/uniclipboard/unic/engine/internal/plugins"
 	"github.com/uniclipboard/unic/internal/pluginproc"
 	"github.com/uniclipboard/unic/internal/store"
 )
@@ -15,12 +16,12 @@ type externalChange struct {
 	next pluginLaunch
 }
 
-func (active activePlugins) prepareReplacements(instances []PluginInstance) ([]externalChange, []store.BackendInstance, *fault.Error) {
+func prepareExternalReplacements(active activePlugins, instances []PluginInstance) ([]externalChange, []store.BackendInstance, *fault.Error) {
 	changes := make([]externalChange, 0, len(instances))
 	seen := make(map[ids.Plugin]bool, len(instances))
 	var bindings []store.BackendInstance
 	for _, in := range instances {
-		if !in.canStartLive() || in.Process.Dir != "" {
+		if !in.CanStartLive() || in.Process.Dir != "" {
 			return nil, nil, fault.New(fault.Unsupported, "this plugin cannot be updated live")
 		}
 		next := describePlugin(in)
@@ -28,8 +29,8 @@ func (active activePlugins) prepareReplacements(instances []PluginInstance) ([]e
 			return nil, nil, fault.New(fault.InvalidArgument, "replacements must name distinct instances of one implementation")
 		}
 		seen[next.ID] = true
-		old := active.find(next.ID)
-		process := old.liveProcess()
+		old := active.Find(next.ID)
+		process := old.LiveProcess()
 		if process == nil || process.Spec().ID != next.spec.ID || process.Spec().ExternalChannels != next.spec.ExternalChannels {
 			return nil, nil, fault.New(fault.Conflict, "the running plugin cannot be replaced by this version")
 		}
@@ -40,10 +41,10 @@ func (active activePlugins) prepareReplacements(instances []PluginInstance) ([]e
 		}
 		change := externalChange{old: old, next: next}
 		if next.spec.ExternalChannels {
-			if old.backend == nil {
+			if old.Backend == nil {
 				return nil, nil, fault.New(fault.Conflict, "the running external backend is missing")
 			}
-			binding, err := backendInstanceBinding(string(next.ID), next.spec.ID, in.Config)
+			binding, err := plugins.BackendInstanceBinding(string(next.ID), next.spec.ID, in.Config)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -54,10 +55,6 @@ func (active activePlugins) prepareReplacements(instances []PluginInstance) ([]e
 	return changes, bindings, nil
 }
 
-// ReplaceExternalPlugins updates active instances of one implementation as a
-// group. Both versions must support live start and have the same capability
-// class. The previous executables are restarted if preparation or commit fails.
-// The caller's installation transaction owns rollback of its persisted pin.
 func (e *Node) ReplaceExternalPlugins(ctx context.Context, instances []PluginInstance, commit func() error) (failure error) {
 	release, gateErr := e.enterPluginChange(ctx)
 	if gateErr != nil {
@@ -71,7 +68,7 @@ func (e *Node) ReplaceExternalPlugins(ctx context.Context, instances []PluginIns
 	if gateErr != nil {
 		return gateErr
 	}
-	changes, bindings, err := active.prepareReplacements(instances)
+	changes, bindings, err := prepareExternalReplacements(active, instances)
 	if err != nil {
 		return err
 	}
@@ -81,7 +78,7 @@ func (e *Node) ReplaceExternalPlugins(ctx context.Context, instances []PluginIns
 
 	restoreCtx := context.WithoutCancel(ctx)
 	for _, change := range changes {
-		change.old.close(restoreCtx)
+		change.old.Close(restoreCtx, prepareCloseBackend)
 	}
 	started := 0
 	defer func() {
@@ -122,8 +119,8 @@ func (e *Node) ReplaceExternalPlugins(ctx context.Context, instances []PluginIns
 func (e *Node) restoreExternalPlugins(ctx context.Context, changes []externalChange) bool {
 	recovered := changes[:0]
 	for _, c := range changes {
-		spec, opts, cfg := c.old.Plugin.(externalProcess).ReplacementSource()
-		backend, _ := c.old.backend.(*pluginBackend)
+		spec, opts, cfg := c.old.Plugin.(plugins.ExternalProcess).ReplacementSource()
+		backend, _ := c.old.Backend.(*pluginBackend)
 		c.next = describePlugin(PluginInstance{
 			ID: c.next.ID, Plugin: pluginproc.New(spec, opts), Config: cfg, Events: spec.Events,
 			ImageFilesAsImages: backend != nil && backend.imageFilesAsImages,
@@ -145,11 +142,11 @@ func (e *Node) publishExternalReplacements(changes []externalChange) {
 	}
 	e.lifetime.Lock()
 	defer e.lifetime.Unlock()
-	list := slices.Clone(e.plugins.ordered)
+	list := slices.Clone(e.plugins.Ordered)
 	for i := range changes {
 		c := &changes[i]
-		c.next.dir = c.old.dir
-		list[slices.Index(list, c.old)] = e.plugins.activate(&c.next)
+		c.next.dir = c.old.Dir
+		list[slices.Index(list, c.old)] = e.activatePlugin(&c.next)
 	}
 	e.publishPlugins(list)
 	e.commitLocked(EventCapabilities, EventDevices)

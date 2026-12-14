@@ -441,12 +441,9 @@ func (e *Engine) SetAuditRetention(ctx context.Context, days int) error {
 	if days != 7 && days != 30 && days != 90 {
 		return publicError(fault.New(fault.InvalidArgument, "audit retention must be 7, 30, or 90 days"))
 	}
-	release, gerr := e.rt.Admit(ctx, lifecycle.AdmitMutation)
-	if gerr != nil {
-		return publicError(gerr)
-	}
-	defer release()
-	return publicError(e.obs.SetAuditRetention(ctx, days))
+	return e.admitErr(ctx, lifecycle.AdmitMutation, func() error {
+		return e.obs.SetAuditRetention(ctx, days)
+	})
 }
 
 // ExportAudit sends one allowlisted trace detail per JSONL line or CSV row.

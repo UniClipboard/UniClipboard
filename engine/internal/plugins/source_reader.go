@@ -1,4 +1,4 @@
-package usecase
+package plugins
 
 import (
 	"context"
@@ -9,73 +9,76 @@ import (
 
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/fault"
-	"github.com/uniclipboard/unic/engine/internal/plugins"
 	"github.com/uniclipboard/unic/plugin"
 )
 
-// Both actions and enrichments receive the same invocation-scoped source.
-// A retained callback can still read the immutable public metadata but cannot
-// keep the node alive or acquire another reader after the result is sealed.
-type pluginSource struct {
-	engine         atomic.Pointer[Node]
-	ctx            context.Context
-	grants         *plugins.Source
-	lease          content.LeaseID
-	item           pipelineItem
-	parts          []content.PartDescriptor
-	originalImages bool
-	enrich         bool
+// InvocationSource serves bounded, revocable part reads to one action or
+// enrichment call without retaining a reference to the running node.
+type InvocationSource struct {
+	Store  atomic.Pointer[content.Store]
+	Ctx    context.Context
+	Grants *Source
+	Lease  content.LeaseID
+	Meta   plugin.Item
+	Desc   []content.PartDescriptor
+	Enrich bool
 }
 
-func (c *pluginSource) Item() plugin.Item { return pluginItem(c.item, c.originalImages) }
+func (c *InvocationSource) Item() plugin.Item { return c.Meta }
 
-func (c *pluginSource) Parts() []plugin.ActionPart {
-	if c.enrich && len(c.parts) == 0 {
+func (c *InvocationSource) Parts() []plugin.ActionPart {
+	if c.Enrich && len(c.Desc) == 0 {
 		return nil
 	}
-	out := make([]plugin.ActionPart, len(c.parts))
-	for i, p := range c.parts {
+	out := make([]plugin.ActionPart, len(c.Desc))
+	for i, p := range c.Desc {
 		out[i] = plugin.ActionPart{MIME: p.MIME, File: p.Kind == content.PartFile, Name: p.Name, Size: p.Size}
 	}
 	return out
 }
 
-// Reserve before opening so no plugin lock spans host file I/O. Closing the
-// reader, ending the invocation and cancelling a read all release the same slot.
-func (c *pluginSource) OpenPart(ctx context.Context, index int) (io.ReadCloser, error) {
-	// The owner detaches the engine only after sealing the source.
-	e := c.engine.Load()
-	if err := c.grants.Reserve(c.ctx, index); err != nil {
+func mergeContexts(parent, caller context.Context) (context.Context, func()) {
+	if caller == nil {
+		return parent, func() {}
+	}
+	ctx, cancel := context.WithCancelCause(parent)
+	stop := context.AfterFunc(caller, func() { cancel(context.Cause(caller)) })
+	return ctx, func() { stop(); cancel(nil) }
+}
+
+// OpenPart reserves a slot before host I/O and ties reader lifetime to both contexts.
+func (c *InvocationSource) OpenPart(ctx context.Context, index int) (io.ReadCloser, error) {
+	cs := c.Store.Load()
+	if err := c.Grants.Reserve(c.Ctx, index); err != nil {
 		return nil, err
 	}
-	part := c.parts[index]
-	merged, stop := submissionContext(c.ctx, ctx)
-	rc, err := e.cs.Read(merged, c.lease, part.ID)
+	part := c.Desc[index]
+	merged, stop := mergeContexts(c.Ctx, ctx)
+	rc, err := cs.Read(merged, c.Lease, part.ID)
 	if err != nil {
-		c.grants.Failed(content.SourceErr(c.ctx, err))
+		c.Grants.Failed(content.SourceErr(c.Ctx, err))
 		stop()
-		c.grants.Release()
+		c.Grants.Release()
 		return nil, err
 	}
 	reader := &actionReader{Reader: rc, ctx: merged, remaining: part.Size}
 	reader.record = func(err error) {
 		if merged.Err() == nil {
-			c.grants.Failed(content.SourceErr(c.ctx, err))
+			c.Grants.Failed(content.SourceErr(c.Ctx, err))
 		}
 	}
 	reader.close = func() error {
 		stop()
-		defer c.grants.Release()
+		defer c.Grants.Release()
 		return rc.Close()
 	}
 	reader.unlink = context.AfterFunc(merged, reader.revoke)
-	if c.enrich && rc.CanReadAt() {
+	if c.Enrich && rc.CanReadAt() {
 		return &actionReaderAt{actionReader: reader, cr: rc}, nil
 	}
 	return reader, nil
 }
 
-// actionReader revokes a reader with its invocation context.
 type actionReader struct {
 	io.Reader
 	readMu    sync.Mutex
@@ -119,8 +122,6 @@ func (r *actionReader) Close() error {
 	return r.err
 }
 
-// actionReaderAt exposes io.ReaderAt for in-process enrichers when the backing
-// ContentReader supports random access (e.g., local files or in-memory blobs).
 type actionReaderAt struct {
 	*actionReader
 	cr *content.Reader

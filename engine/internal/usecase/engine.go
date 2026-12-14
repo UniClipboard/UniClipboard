@@ -20,13 +20,14 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/history"
 	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/engine/internal/observability"
-
+	"github.com/uniclipboard/unic/engine/internal/plugins"
 	"github.com/uniclipboard/unic/engine/internal/receive"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 	"github.com/uniclipboard/unic/internal/identity"
 	"github.com/uniclipboard/unic/internal/startuptrace"
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/plugin"
+	"github.com/uniclipboard/unic/plugin/rpc"
 )
 
 // Node is one running node. All methods are safe for concurrent use.
@@ -56,6 +57,7 @@ type Node struct {
 	settings            Settings
 	host                HostCapabilities
 	ops                 requestIndex // submission and operation retention, guarded by lifetime.Lock
+	dev                 *devices.Service
 	offers              *devices.Offers
 
 	// Publication lock order: lifetime.Commits, hist.Visibility, hist.Writer, mu.
@@ -69,7 +71,7 @@ type Node struct {
 	inbox              receive.Inbox[*receipt]
 	clipboardLifecycle clipboard.State[content.LeaseID, applyDetails]
 
-	plugins pluginRegistry
+	plugins plugins.Registry[syncBackend]
 	enrich  enrichmentScheduler
 	relay   *relayCoordinator
 }
@@ -198,12 +200,76 @@ func New(ctx context.Context, opts Options) (*Node, error) {
 	}
 	e.obs = obs
 	e.auditExpiredHistory(e.auditGeneration(), expiredHistory)
+	e.dev = devices.NewService(st, ident, instance, func() uint32 { return e.localSyncCompatibilityVersion }, obs, e.lifetime.Mutex(), devices.Hooks{
+		PeerLinks: e.peerLinkSnapshots,
+		PeerConnected: func(instanceID, deviceID string) bool {
+			for _, pb := range e.peerProcs {
+				if string(pb.id) == instanceID && pb.Connected(deviceID) {
+					return true
+				}
+			}
+			return false
+		},
+		HasLivePeerVersion: func(binding store.Binding, d store.Device) bool {
+			for _, pb := range e.peerProcs {
+				if string(pb.id) == binding.InstanceID && pb.HasLivePeerVersion(binding, d) {
+					return true
+				}
+			}
+			return false
+		},
+		RelayRouteReady: func(deviceID string) bool { return e.relay != nil && e.relay.routeReady(deviceID) },
+		SyncPeerStates:  e.syncPeerStates,
+		StopLANBinding:  e.stopLANBinding,
+		StopLANPeer: func(deviceID string) {
+			for _, b := range e.peerProcs {
+				if b.lan != nil {
+					b.lan.bridge.StopPeer(deviceID, false, true)
+				}
+			}
+		},
+		RevokeRelayPeer: func(deviceID string, remove bool) {
+			if e.relay != nil {
+				e.relay.revokePeer(deviceID, remove)
+			}
+		},
+		RefreshLANDirect: func(b store.Binding) {
+			for _, backend := range e.peerProcs {
+				if backend.lan == nil || string(backend.id) != b.InstanceID {
+					continue
+				}
+				if conn, ok := backend.lan.bridge.LANDirectSession(b.DeviceID); ok {
+					backend.lan.bridge.Announce(nil, b.DeviceID, conn)
+				}
+			}
+		},
+		OnBindingRemovedLocked: func(b store.Binding) {
+			if b.InstanceID == string(BackendTailcat) {
+				e.catchup.forget(ids.Device(b.DeviceID))
+			}
+		},
+		OnDeviceRevokedLocked: func(deviceID string) {
+			e.clipboardLifecycle.ForgetPeer(deviceID)
+			e.catchup.forget(ids.Device(deviceID))
+		},
+		OnDeviceChanged:    e.deviceChanged,
+		OnCandidateChanged: e.candidatesChanged,
+		OnChannelChanged:   e.channelChanged,
+		ChannelBackend: func(id ids.Plugin) (bool, bool, plugin.ChannelLeaver) {
+			b := e.channelBackend(id)
+			if b == nil {
+				return false, false, nil
+			}
+			lv, _ := b.sb.(plugin.ChannelLeaver)
+			return true, b.spec.RemoteRevocation, lv
+		},
+	})
 	e.offers = devices.NewOffers(e.lifetime.Mutex(), opts.rendezvous, func() { e.commitLocked(EventPairingCode) })
 	e.syncBackends = append(e.syncBackends, opts.extraBackends...)
 	endPlugins := startuptrace.Phase(ctx, "plugins_load")
 	if perr := e.loadPlugins(ctx, launches); perr != nil {
 		endPlugins(perr)
-		e.plugins.chain.Drain() // An incomplete assembly has no shutdown event.
+		e.plugins.Chain.Drain() // An incomplete assembly has no shutdown event.
 		_ = e.Close(context.WithoutCancel(ctx))
 		return nil, perr
 	}
@@ -455,8 +521,8 @@ func (e *Node) finalize() {
 	<-e.lifetime.Stopped()
 	e.notifyObservers(plugin.EventAppShutdown, "") // delivered while observers are drained below
 	e.lifetime.DrainCalls()                        // pairing may still need the plugin change lock
-	e.plugins.changes.Lock()
-	defer e.plugins.changes.Unlock()
+	e.plugins.Changes.Lock()
+	defer e.plugins.Changes.Unlock()
 	e.lifetime.Lock()
 	e.events.Close()
 	e.lifetime.MarkClosed()
@@ -464,15 +530,15 @@ func (e *Node) finalize() {
 	e.hist.StopSweep()
 	e.lifetime.Unlock()
 	e.obs.Stop()
-	e.plugins.close(context.Background())
+	e.plugins.Close(context.Background(), prepareCloseBackend)
 	e.cs.Close()
 	_ = os.RemoveAll(e.recvDir())
 	storageErr := errors.Join(e.obs.Close(), e.st.Close())
 	e.lifetime.Lock()
-	closed := e.plugins.ordered
-	e.plugins.ordered, e.plugins.index = nil, nil
+	closed := e.plugins.Ordered
+	e.plugins.Ordered, e.plugins.Index = nil, nil
 	e.lifetime.Unlock()
-	lockErr := errors.Join(closed.releaseDirs(), e.lock.Release())
+	lockErr := errors.Join(closed.ReleaseDirs(), e.lock.Release())
 	if storageErr == nil && lockErr == nil {
 		e.logf(slog.LevelInfo, "engine closed")
 	}
@@ -580,7 +646,7 @@ func (e *Node) RefreshConnections(ctx context.Context, deviceID string) ([]Devic
 			if derr == nil {
 				derr = store.ErrDeviceNotFound
 			}
-			return nil, deviceStoreErr(derr)
+			return nil, devices.StoreError(derr)
 		}
 		targetIDs = []string{deviceID}
 	}
@@ -605,7 +671,7 @@ func (e *Node) RefreshConnections(ctx context.Context, deviceID string) ([]Devic
 		e.lifetime.Unlock()
 		e.syncPeerStates()
 	}
-	out, derr := e.deviceList()
+	out, derr := e.dev.ListDevices()
 	if derr != nil {
 		return nil, derr
 	}
@@ -617,4 +683,35 @@ func (e *Node) RefreshConnections(ctx context.Context, deviceID string) ([]Devic
 		}
 	}
 	return out, nil
+}
+
+func (e *Node) peerLinkSnapshots() map[ids.Plugin]map[string]rpc.PeerLinkStatus {
+	if len(e.peerProcs) == 0 {
+		return nil
+	}
+	out := make(map[ids.Plugin]map[string]rpc.PeerLinkStatus, len(e.peerProcs))
+	for _, pb := range e.peerProcs {
+		if snaps := pb.linkSnapshots(); len(snaps) > 0 {
+			out[pb.id] = snaps
+		}
+	}
+	return out
+}
+
+func (e *Node) deviceChanged(id string) {
+	e.lifetime.Lock()
+	e.commitObjsLocked([]ObjectRef{{Type: "device", ID: id}}, EventDevices)
+	e.lifetime.Unlock()
+}
+
+func (e *Node) candidatesChanged(id string) {
+	e.lifetime.Lock()
+	e.commitObjsLocked([]ObjectRef{{Type: "candidate", ID: id}}, EventDevices)
+	e.lifetime.Unlock()
+}
+
+func (e *Node) channelChanged(id string) {
+	e.lifetime.Lock()
+	e.commitObjsLocked([]ObjectRef{{Type: "channel", ID: id}}, EventDevices)
+	e.lifetime.Unlock()
 }

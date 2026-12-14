@@ -7,11 +7,13 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/clipboard"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/delivery"
+	"github.com/uniclipboard/unic/engine/internal/devices"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/history"
 	"github.com/uniclipboard/unic/engine/internal/ids"
-
+	syncpolicy "github.com/uniclipboard/unic/engine/internal/policy"
 	lifetime "github.com/uniclipboard/unic/engine/internal/runtime"
+	"github.com/uniclipboard/unic/internal/store"
 )
 
 type (
@@ -197,13 +199,73 @@ type Capabilities struct {
 // ---- pairing and devices ----
 
 // Connection is the link to a paired device.
-type Connection string
+type (
+	Connection                 = devices.Connection
+	SyncDirection              = devices.SyncDirection
+	BindingSyncPolicy          = devices.BindingSyncPolicy
+	DeviceKind                 = devices.DeviceKind
+	DeviceOS                   = devices.DeviceOS
+	DeviceInfo                 = devices.DeviceInfo
+	SyncCompatibilityStatus    = devices.SyncCompatibilityStatus
+	SyncCompatibility          = devices.SyncCompatibility
+	Device                     = devices.Device
+	DeviceBinding              = devices.DeviceBinding
+	Channel                    = devices.Channel
+	Peer                       = devices.Peer
+	Candidate                  = devices.Candidate
+	Introducer                 = devices.Introducer
+	RenameDeviceRequest        = devices.RenameDeviceRequest
+	TrustDeviceRequest         = devices.TrustDeviceRequest
+	ApproveDeviceRequest       = devices.ApproveDeviceRequest
+	BindingRequest             = devices.BindingRequest
+	SetBindingSyncRequest      = devices.SetBindingSyncRequest
+	SetBindingPolicyRequest    = devices.SetBindingPolicyRequest
+	UpdateBindingRequest       = devices.UpdateBindingRequest
+	UnpairDeviceRequest        = devices.UnpairDeviceRequest
+	AddChannelRequest          = devices.AddChannelRequest
+	RenameChannelRequest       = devices.RenameChannelRequest
+	SetChannelEnabledRequest   = devices.SetChannelEnabledRequest
+	SetChannelAutoApplyRequest = devices.SetChannelAutoApplyRequest
+	RemoveChannelRequest       = devices.RemoveChannelRequest
+)
 
 const (
-	Disconnected Connection = "disconnected"
-	Connecting   Connection = "connecting"
-	Connected    Connection = "connected"
+	Disconnected                 = devices.Disconnected
+	Connecting                   = devices.Connecting
+	Connected                    = devices.Connected
+	DeviceTrustPending           = devices.TrustPending
+	DeviceTrustTrusted           = devices.TrustTrusted
+	BindingPending               = devices.BindingPending
+	BindingAuthorized            = devices.BindingAuthorized
+	PeerDevice                   = devices.PeerDevice
+	PeerChannel                  = devices.PeerChannel
+	SyncDirectionBidirectional   = devices.SyncDirectionBidirectional
+	SyncDirectionSendOnly        = devices.SyncDirectionSendOnly
+	SyncDirectionReceiveOnly     = devices.SyncDirectionReceiveOnly
+	SyncDirectionDisabled        = devices.SyncDirectionDisabled
+	DeviceKindComputer           = devices.DeviceKindComputer
+	DeviceKindPhone              = devices.DeviceKindPhone
+	DeviceKindTablet             = devices.DeviceKindTablet
+	DeviceKindUnknown            = devices.DeviceKindUnknown
+	DeviceOSWindows              = devices.DeviceOSWindows
+	DeviceOSMacOS                = devices.DeviceOSMacOS
+	DeviceOSLinux                = devices.DeviceOSLinux
+	DeviceOSiOS                  = devices.DeviceOSiOS
+	DeviceOSAndroid              = devices.DeviceOSAndroid
+	DeviceOSUnknown              = devices.DeviceOSUnknown
+	SyncCompatibilityVersion     = devices.SyncCompatibilityVersion
+	SyncCompatibilityUnknown     = devices.SyncCompatibilityUnknown
+	SyncCompatibilityMatch       = devices.SyncCompatibilityMatch
+	SyncCompatibilityUpdatePeer  = devices.SyncCompatibilityUpdatePeer
+	SyncCompatibilityUpdateLocal = devices.SyncCompatibilityUpdateLocal
 )
+
+func NormalizeDeviceInfo(info DeviceInfo) DeviceInfo { return devices.NormalizeDeviceInfo(info) }
+func DefaultBindingSyncPolicy() BindingSyncPolicy    { return devices.DefaultBindingSyncPolicy() }
+
+func (p BackendSyncPolicy) forBinding(f syncpolicy.Flow, binding store.BindingPolicy) BackendSyncPolicy {
+	return BackendSyncPolicy(syncpolicy.Rules(p).Restrict(f, binding))
+}
 
 // PairingCode is a code this device shows. It is sensitive: only the explicit
 // methods return it, never State or events.

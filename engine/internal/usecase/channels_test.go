@@ -32,7 +32,7 @@ func addCh(t *testing.T, n node, id string) Channel {
 func TestChannelLifecycleAndMixedList(t *testing.T) {
 	n := channelNode(t, &storeBackend{id: "test.wx"})
 	c := addCh(t, n, "test.wx")
-	if !c.Enabled || !c.AutoApply || c.TargetKind != delivery.TargetGroup || c.RemoteRevocation {
+	if !c.Enabled || !c.AutoApply || c.TargetKind != string(delivery.TargetGroup) || c.RemoteRevocation {
 		t.Fatalf("defaults: %+v", c)
 	}
 	if again := addCh(t, n, "test.wx"); again.ID != c.ID {

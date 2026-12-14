@@ -219,7 +219,7 @@ func (e *Node) selfNameLocked() string {
 // stateLocked assembles the snapshot. e.mu must be held, which makes the
 // revision and the content one consistent point.
 func (e *Node) stateLocked() (State, *fault.Error) {
-	devices, err := e.deviceList()
+	devs, err := e.dev.ListDevices()
 	if err != nil {
 		return State{}, err
 	}
@@ -233,7 +233,7 @@ func (e *Node) stateLocked() (State, *fault.Error) {
 		Self:         Self{ID: ids.Device(e.ident.DeviceID()), Name: e.selfNameLocked()},
 		Settings:     e.settingsLocked(),
 		Capabilities: e.capsLocked(),
-		Devices:      devices,
+		Devices:      devs,
 		Operations:   e.operationsLocked(now),
 		Received:     e.receivedLocked(now),
 	}

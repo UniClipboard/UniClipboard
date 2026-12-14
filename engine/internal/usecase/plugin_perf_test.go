@@ -40,10 +40,11 @@ func (f fakeBuiltinPlugin) Close(context.Context) error                         
 func TestPluginPerfSamplingAndFiltering(t *testing.T) {
 	obs, _ := observability.Open(observability.Config{Audit: &observability.AuditOptions{Disabled: true}})
 	e := &Node{obs: obs}
-	e.publishPlugins(activePlugins{
-		{id: "ext.ocr", Plugin: fakeProcPlugin{id: "ext.ocr", pid: 4242}},
-		{id: "builtin.preview", Plugin: fakeBuiltinPlugin{id: "builtin.preview"}},
-	})
+	ocr := &activePlugin{ID: "ext.ocr"}
+	ocr.Plugin = fakeProcPlugin{id: "ext.ocr", pid: 4242}
+	preview := &activePlugin{ID: "builtin.preview"}
+	preview.Plugin = fakeBuiltinPlugin{id: "builtin.preview"}
+	e.publishPlugins(activePlugins{ocr, preview})
 	e.lifetime = lifetime.New[Lifecycle, RuntimeState]()
 	e.obs.SetPluginSnapshot(e.pluginSnapshotStrings)
 	e.RegisterHostProcess("gui", 5001)

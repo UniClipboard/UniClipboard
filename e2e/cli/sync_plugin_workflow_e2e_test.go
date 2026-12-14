@@ -201,6 +201,9 @@ sha256="%x"
 		if err := os.MkdirAll(n.home, 0700); err != nil {
 			t.Fatal(err)
 		}
+		if err := os.MkdirAll(n.downloadsDir(), 0o700); err != nil {
+			t.Fatal(err)
+		}
 		if err := initializeFixtureProfile(filepath.Join(binDir, "unic"), n.home, n.env()); err != nil {
 			t.Fatal(err)
 		}

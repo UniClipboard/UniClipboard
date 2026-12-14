@@ -546,7 +546,7 @@ type BackendSync struct {
 	Text             *bool `toml:"text" json:"text,omitempty"`
 	Images           *bool `toml:"images" json:"images,omitempty"`
 	Files            *bool `toml:"files" json:"files,omitempty"`
-	AutoFileMaxBytes Size  `toml:"auto_file_max_bytes,omitempty" json:"auto_file_max_bytes,omitempty"`
+	AutoFileMaxBytes Size  `toml:"auto_file_max_bytes,omitzero" json:"auto_file_max_bytes,omitempty"`
 }
 
 func (b BackendSync) policy() engine.BackendSyncPolicy {

@@ -100,6 +100,9 @@ Stop 先取消新工作与在途请求，再 Close；默认 5 秒退出窗口，
 SDK 的 PluginSettings 包含 Order、Instances、OnError；每实例包括 Enabled、Events、Config。标准同步策略只存于 Settings.BackendPolicies（Text/Images/Files/AutoFileMaxBytes），不在实例设置重复保存；规范见[0007](../decisions/proposed/0007-multiple-sync-backends.md)，具体 Go 类型、LuaPlugins 装配、严格配置和错误映射见[SDK 扩展类型契约](sdk-extension-contract.md)。宿主映射 TOML。The host stores enablement and order in TOML. `plugins.order` enables listed external IDs and orders the IDs it names. Existing `plugins.lua` entries still enable local Lua plugins. Unlisted built-ins keep their assembly order. Per-instance `on_error` overrides the global policy. Schema-managed values use the [settings API](plugin-settings-contract.md#4-runtime-configuration).
 
 ```toml
+[sync]
+cross_network_file_max_bytes = "100MiB"
+
 [plugins]
 order = ["example.emailtag", "builtin.tailcat"]
 on_error = "continue" # 检测失败仍可能同步，可改 block_sync
@@ -117,7 +120,6 @@ events = [] # 专用同步接口，不依赖通知队列
 text = true
 images = true
 files = true
-auto_file_max_bytes = "100MB"
 ```
 
 Each explicit list accepts an ID once. The host assembles the processing order from the configured lists.顺序作用于同阶段与生命周期，不能把同步提前到处理/commit 之前。处理器可额外在 `spec.toml` 与握手 `Spec` 中声明可选的 `processor_stage`（`"guard"` 或 `"annotate"`，省略等价于 `"annotate"`；仅允许 `processor` 能力声明，Lua 插件表也须匹配同名字段）。Engine 在 Processing 阶段固定先运行所有 `guard` 前置拦截处理器，再运行所有 `annotate` 常规处理器；`plugins.order` 仅决定同一子阶段内的相对先后，确保后安装的敏感内容拦截等 `guard` 插件始终排在先安装的常规处理器及所有同步后端之前。未知事件、能力或 API 不兼容均拒绝；核心先验证 Config 的 JSON 结构/限额，插件 Init 严格递归拒绝未知专属配置键（invalid_config），启动失败或热替换保留旧版本，不能在安装时执行程序做校验。配置不能让普通插件取得同步能力。

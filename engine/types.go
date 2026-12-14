@@ -1,6 +1,8 @@
 package engine
 
 import (
+	"slices"
+
 	"github.com/uniclipboard/unic/engine/internal/clipboard"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/delivery"
@@ -633,15 +635,15 @@ func (o Operation) Done() bool {
 
 func cloneState(s State) State {
 	s.Settings.Value.BackendPolicies = convertPolicies[PluginID, BackendSyncPolicy](s.Settings.Value.BackendPolicies)
-	s.Settings.Value.History.ExcludedTags = append([]string(nil), s.Settings.Value.History.ExcludedTags...)
-	s.Capabilities.CoreFormats = append([]string(nil), s.Capabilities.CoreFormats...)
-	s.Capabilities.Restrictions = append([]string(nil), s.Capabilities.Restrictions...)
-	s.Capabilities.Host.ReadFormats = append([]string(nil), s.Capabilities.Host.ReadFormats...)
-	s.Capabilities.Host.WriteFormats = append([]string(nil), s.Capabilities.Host.WriteFormats...)
-	s.Capabilities.Effective.ReadFormats = append([]string(nil), s.Capabilities.Effective.ReadFormats...)
-	s.Capabilities.Effective.WriteFormats = append([]string(nil), s.Capabilities.Effective.WriteFormats...)
+	s.Settings.Value.History.ExcludedTags = slices.Clone(s.Settings.Value.History.ExcludedTags)
+	s.Capabilities.CoreFormats = slices.Clone(s.Capabilities.CoreFormats)
+	s.Capabilities.Restrictions = slices.Clone(s.Capabilities.Restrictions)
+	s.Capabilities.Host.ReadFormats = slices.Clone(s.Capabilities.Host.ReadFormats)
+	s.Capabilities.Host.WriteFormats = slices.Clone(s.Capabilities.Host.WriteFormats)
+	s.Capabilities.Effective.ReadFormats = slices.Clone(s.Capabilities.Effective.ReadFormats)
+	s.Capabilities.Effective.WriteFormats = slices.Clone(s.Capabilities.Effective.WriteFormats)
 	s.Devices = convertList(s.Devices, func(d Device) Device {
-		d.Bindings = append([]DeviceBinding(nil), d.Bindings...)
+		d.Bindings = slices.Clone(d.Bindings)
 		d.Info = convertPtr(d.Info, func(v DeviceInfo) DeviceInfo { return v })
 		d.SyncCompatibility = convertPtr(d.SyncCompatibility, func(v SyncCompatibility) SyncCompatibility { return v })
 		return d
@@ -649,7 +651,7 @@ func cloneState(s State) State {
 	s.ActiveApply = convertPtr(s.ActiveApply, func(v ActiveApply) ActiveApply { return v })
 	s.Received = convertList(s.Received, func(r ReceivedContent) ReceivedContent {
 		r.Content.SourceApplication = r.Content.SourceApplication.Clone()
-		r.Content.Parts = append([]PartDescriptor(nil), r.Content.Parts...)
+		r.Content.Parts = slices.Clone(r.Content.Parts)
 		return r
 	})
 	s.Operations = convertList(s.Operations, func(o Operation) Operation {

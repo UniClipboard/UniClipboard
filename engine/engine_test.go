@@ -381,6 +381,37 @@ func TestSnapshotsAreIndependent(t *testing.T) {
 	}
 }
 
+func TestSubscribeSnapshotMatchesGetStateJSON(t *testing.T) {
+	n := newNode(t, nil)
+	check := func(label string) {
+		t.Helper()
+		gotState, err := n.e.GetState(bg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sub, err := n.e.SubscribeEvents(bg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = sub.Close() }()
+
+		gotJSON, err := json.Marshal(gotState)
+		if err != nil {
+			t.Fatal(err)
+		}
+		snapJSON, err := json.Marshal(sub.Snapshot())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(gotJSON, snapJSON) {
+			t.Fatalf("%s: JSON mismatch between GetState and SubscribeEvents.Snapshot:\nGetState: %s\nSnapshot: %s", label, gotJSON, snapJSON)
+		}
+	}
+	check("created")
+	start(t, n)
+	check("running")
+}
+
 // ---- pairing ----
 
 // pairTwo makes b pair with a by ticket, then both users approve, as two

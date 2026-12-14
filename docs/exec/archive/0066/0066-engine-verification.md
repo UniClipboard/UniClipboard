@@ -1,7 +1,7 @@
 # 0066 · Engine verification record
 
 [Start with the implementation plan](0066-engine-use-cases.md) ·
-[Design under review](../decisions/proposed/0066-engine-use-cases.md) ·
+[Engine state ownership](../../../architecture/overview.md#engine-state-ownership) ·
 [Deletion and reuse register](0066-engine-replacement.md)
 
 ## Working tree follow-up
@@ -266,7 +266,7 @@ paths and results for every run. Never ship a drill or a switch for it.
 
 ### W1 Runtime admission during Stop
 
-Follow the [Engine lifecycle](../contracts/engine-contract.md#4-生命周期).
+Follow the [Engine lifecycle](../../../contracts/engine-contract.md#4-生命周期).
 Start the instance, obtain a content lease and call `SubscribeEvents`.
 Call `Stop` concurrently. Hold a test backend's active worker at a barrier
 when it receives cancellation. Wait for both `EventLifecycle` and the
@@ -284,7 +284,7 @@ return codes. A missed barrier or a stalled shutdown invalidates the run.
 
 Register two concurrency-safe in-process Go test plugins with distinct
 plugin IDs on one Engine. Use one retained item and a fresh request ID
-for each [RunAction](../contracts/clipboard-action-contract.md#3-runaction)
+for each [RunAction](../../../contracts/clipboard-action-contract.md#3-runaction)
 call. Use only `open_url` effects and never open the returned URL.
 
 Declare a slow action on plugin A and a quick action on both plugins.
@@ -308,7 +308,7 @@ Record only counts, ordering and stable codes. Never record the effect URL.
 The hypothetical rule requires a matching text representation set before
 suppressing an automatic capture. Both directions between plain and rich
 text now dispatch despite equal plain text. This changes the result of
-[Engine §8.1](../contracts/engine-contract.md) for the experiment only.
+[Engine §8.1](../../../contracts/engine-contract.md) for the experiment only.
 The shipped rule is unchanged.
 
 The original branch test ran against `./engine` in a clean archive.

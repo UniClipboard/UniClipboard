@@ -1,8 +1,10 @@
 # 0066 · Engine state ownership and publication
 
-- Status — proposed, under acceptance review. See the [implementation plan](../../exec/0066-engine-use-cases.md) and [verification record](../../exec/0066-engine-verification.md#working-tree-follow-up).
+- 状态：已归档（2026-12-14）
+- 落地：[Engine ownership](../../architecture/overview.md#engine-state-ownership), [Pipeline](../../architecture/pipeline.md), [Trust](../../architecture/identity-and-trust.md), [Engine contract](../../contracts/engine-contract.md)
+- Closure — the ownership model is in place. The [verification record](../../exec/archive/0066/0066-engine-verification.md#working-tree-follow-up) retains unresolved performance, complexity and external acceptance items. Archival does not certify those targets. The subsequent public contract package decision revises the named-type constraint for selected data types only.
 - Scope — one in-process Engine. Keep the public Go types, callable methods, errors, JSON, wire and storage formats, approval, authentication and encryption unchanged.
-- Inputs — product requirements, the contracts below and externally observable scenarios. Existing private objects have no standing in this model. The [replacement register](../../exec/0066-engine-replacement.md) evaluates the implementation separately.
+- Inputs — product requirements, the contracts below and externally observable scenarios. Existing private objects have no standing in this model. The [replacement register](../../exec/archive/0066/0066-engine-replacement.md) evaluates the implementation separately.
 
 ## Design decision
 
@@ -304,7 +306,7 @@ not authorize a new API, change a wire message or settle ambiguous wording.
 
 ## Review boundary
 
-Only the [verification record](../../exec/0066-engine-verification.md) reports
+Only the [verification record](../../exec/archive/0066/0066-engine-verification.md) reports
 measurements. [Device approval](../../contracts/device-contract.md),
 [identity](../../contracts/identity-protocol.md), [plugin RPC](../../contracts/plugin-rpc-contract.md),
 [image handling](../../contracts/original-image-contract.md), [audit](../../contracts/local-audit-contract.md)

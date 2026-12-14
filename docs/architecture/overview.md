@@ -55,6 +55,15 @@ unic 使用 monorepo：平台无关的 Go 核心位于根目录，各端宿主�
   The `settings-cloud-relay` case starts its short credential expiry window after the first authenticated relay request, so daemon startup cannot consume that window.
   The case publishes simulated fixture changes to the retained view before sampling rendered controls. It checks the switch's disabled state and fixed bounds while provisioning is held.
 
+### Engine state ownership
+
+`engine.New` assembles the services directly. Submission completes the result
+of a local request. The operations request index retains it. Delivery tracks
+dispatch targets and attempts. Receive owns inbound installation. Clipboard
+tracks host application tickets and reports. A local commit need not create a dispatch. A receipt does not
+prove a host write. History retention and content lease lifetime are
+separate. See the [pipeline](pipeline.md) and [Engine contract](../contracts/engine-contract.md).
+
 ## 不变量
 
 - 应用依赖核心，根 `engine/`、`internal/`、`plugin/` 不得依赖任何 `app/*`。
@@ -248,6 +257,7 @@ View-level E2E verifies mygo input and layout without opening a native app. Nati
 
 ## 缺口
 
+- The [Engine verification record](../exec/archive/0066/0066-engine-verification.md#working-tree-follow-up) tracks outstanding complexity, performance, and external acceptance evidence.
 - The adopted demo supplies desktop composition and interaction. Native visual acceptance and the remaining live capabilities are recorded in the [execution receipt](../exec/desktop-live-data.md).
 - Mobile physical-device synchronization, system credential prompts and Store rollout have separate acceptance gates. See the [mobile completion plan](../exec/0031-mobile-completion-plan.md) and [release architecture](releases.md#mobile-candidates).
 

@@ -1,6 +1,6 @@
 # 0066 · Engine replacement register
 
-**Historical inventory of the paused design.** The [model](../decisions/proposed/0066-engine-use-cases.md)
+**Historical inventory of the paused design.** The [model](../../../architecture/overview.md#engine-state-ownership)
 defines the required outcomes independently of this inventory. Use the
 [verification record](0066-engine-verification.md#working-tree-follow-up)
 for the replacement and its outstanding acceptance criteria.
@@ -177,7 +177,7 @@ packages at W8, including code moved outside `engine/`.
    commits it and every writer, including timers, callbacks and recovery.
 2. Read the list in reverse. For each receiver or group sharing writable
    state, list the outcomes it can decide through fields, closures and
-   interfaces. Check them against the [ownership table](../decisions/proposed/0066-engine-use-cases.md#ownership).
+   interfaces. Check them against the [ownership summary](../../../architecture/overview.md#engine-state-ownership).
 3. Reject competing writers for one fact, unrestricted Engine access and
    any object that controls unrelated outcomes. For example, Receive can
    commit an installation. Only Clipboard can confirm a successful host

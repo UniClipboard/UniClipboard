@@ -1,6 +1,6 @@
 # 0066 · Engine rewrite implementation plan
 
-**Acceptance remains open on `session/65415996`.** The replacement removed
+**Historical plan.** Archival closes the design review. Outstanding verification is tracked in the [verification record](0066-engine-verification.md). The replacement removed
 `engine/internal/usecase/`. The [working tree follow-up](0066-engine-verification.md#working-tree-follow-up)
 records the fixes after `3ffa7636c`, separate measurements for the fixes and
 the integrated tree, and the limits of local verification. The integrated SDK
@@ -18,7 +18,7 @@ independent decisions and writable states across the entire system.
 
 Read these documents in order.
 
-1. [Decision and state ownership](../decisions/proposed/0066-engine-use-cases.md) defines the model from contracts and observable behavior. Start with the ownership table and the publication rules.
+1. [Decision and state ownership](../../../architecture/overview.md#engine-state-ownership) defines the model from contracts and observable behavior. Use the Engine contract for publication rules.
 2. [Replacement register](0066-engine-replacement.md) identifies the old objects, branches and workflows to remove. It also records which implementations merit reuse. A candidate for reuse still has to pass its behavior checks.
 3. [Verification record and commands](0066-engine-verification.md) gives the current measurements, known failures, required rule changes and isolated echo experiment. The [machine-readable receipt](0066-engine-echo.json) accompanies that experiment.
 
@@ -83,7 +83,7 @@ apply at every step.
 
 | Step | Work and ownership | Exit evidence |
 | --- | --- | --- |
-| W0 · Freeze behavior | Capture both SDK builds, public response shapes, durable reopen behavior, event ordering, failure cases and performance on the reference. Compare the paused fixtures with their originals. Resolve the [three contract questions](../decisions/proposed/0066-engine-use-cases.md#contract-questions-that-affect-implementation) from real observations. | A replayable manifest names every case, input revision, toolchain, result, skip and first failure. Explain the two failing process scenarios. Keep the baseline available unchanged. |
+| W0 · Freeze behavior | Capture both SDK builds, public response shapes, durable reopen behavior, event ordering, failure cases and performance on the reference. Compare the paused fixtures with their originals. Resolve the [Engine contract questions](../../../contracts/engine-contract.md) from real observations. | A replayable manifest names every case, input revision, toolchain, result, skip and first failure. Explain the two failing process scenarios. Keep the baseline available unchanged. |
 | W1 · Runtime and SDK | Give Runtime the generation, admission and shutdown boundary. Make the operation index a passive lookup with separate retention clocks. Register subscriptions with snapshots. Direct completed SDK methods to their owners. | Stop during startup drains. A cancelled waiter cannot abort cleanup. A stopped instance still serves allowed reads. Overflow emits one resync. No general operation setter remains. Run the [Runtime drill](0066-engine-verification.md#w1-runtime-admission-during-stop). |
 | W2 · Content and History | Implement one reference and reservation ledger. History owns durable mutations, search, eviction, imports and derived assets. Remove shadow byte credits and outer retention selection. | Delete a record while reading. Fail a commit after reserving space. Verify unchanged old data, accurate release and durable restart. Run the History drill. |
 | W3 · Devices and Policy | Separate trusted paths and enabled channels from content permissions. Make a grant valid only for its attempt and connection. Delete peer and backend copies of filter rules. | Require two-sided approval. Reject stale approval and revoked grants. Verify channel leave failure, explicit bypass limits and global disable. Run both Devices and Policy drills. |

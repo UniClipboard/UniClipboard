@@ -45,23 +45,26 @@ func (c Counts) Result() Result {
 	}
 }
 
+var phaseOutcomes = [...]struct {
+	phase   string
+	outcome Outcome
+}{
+	Queued:     {"queued", ""},
+	Sending:    {"sending", ""},
+	Sent:       {"completed", OutcomeSuccess},
+	Failed:     {"completed", OutcomeFailed},
+	Superseded: {"completed", OutcomeSuperseded},
+	Partial:    {"completed", OutcomePartial},
+}
+
 // PhaseAndOutcome maps Delivery's aggregate Result to the public phase and
 // terminal outcome strings.
 func PhaseAndOutcome(result Result) (phase string, outcome Outcome) {
-	switch result {
-	case Queued:
-		return "queued", ""
-	case Sending:
-		return "sending", ""
-	case Sent:
-		return "completed", OutcomeSuccess
-	case Partial:
-		return "completed", OutcomePartial
-	case Superseded:
-		return "completed", OutcomeSuperseded
-	default:
-		return "completed", OutcomeFailed
+	if int(result) < len(phaseOutcomes) {
+		po := phaseOutcomes[result]
+		return po.phase, po.outcome
 	}
+	return "completed", OutcomeFailed
 }
 
 // Task owns a send's ordered target list and state transitions until the
@@ -178,19 +181,7 @@ func (t *Task) Apply(target Target, u Update, now time.Time, env Environment) Ch
 			t.lastEvent = now
 		}
 	case u.State != "":
-		t.counts[targetResult(status.State)]--
-		t.counts[targetResult(u.State)]++
-		status.State = u.State
-		if u.State == TargetFailed || (u.State == TargetDiscarded && u.Cause != nil) {
-			status.Error = env.Failure(u.Cause)
-		}
-		if (u.State == TargetSent || u.State == TargetDiscarded) && status.Progress != nil {
-			status.Progress.BytesSent = status.Progress.TotalBytes
-		}
-		c.Result = t.counts.Result()
-		if !t.sealed && c.Result != Queued {
-			c.Result = Sending
-		}
+		c.Result = t.applyState(status, u, env)
 	default:
 		return Change{}
 	}
@@ -199,6 +190,23 @@ func (t *Task) Apply(target Target, u Update, now time.Time, env Environment) Ch
 	}
 	c.Status = *status
 	return c
+}
+
+func (t *Task) applyState(status *TargetStatus, u Update, env Environment) Result {
+	t.counts[targetResult(status.State)]--
+	t.counts[targetResult(u.State)]++
+	status.State = u.State
+	if u.State == TargetFailed || (u.State == TargetDiscarded && u.Cause != nil) {
+		status.Error = env.Failure(u.Cause)
+	}
+	if (u.State == TargetSent || u.State == TargetDiscarded) && status.Progress != nil {
+		status.Progress.BytesSent = status.Progress.TotalBytes
+	}
+	res := t.counts.Result()
+	if !t.sealed && res != Queued {
+		return Sending
+	}
+	return res
 }
 
 func advanceTargetProgress(s *TargetStatus, p *TransferProgress) bool {

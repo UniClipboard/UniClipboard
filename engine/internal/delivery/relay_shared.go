@@ -260,6 +260,31 @@ func (batch *relaySharedBatch) publicationError(member relaySharedMember, size i
 	return nil
 }
 
+func (batch *relaySharedBatch) settleMember(member relaySharedMember, size int64, excluded map[string]error, published relayclient.SharedPublishResult, err error) bool {
+	id := member.target.key.ID
+	delivered := slices.Contains(published.Delivered, id)
+	reason, rejected := published.Rejected[id]
+	failure := excluded[id]
+	withdraw := false
+	if failure == nil {
+		failure = batch.publicationError(member, size)
+		// A pending publication can finish after the sender's last poll.
+		// Ask Relay to withdraw it for a target that became invalid.
+		withdraw = failure != nil && (delivered || !rejected && err != nil)
+	}
+	switch {
+	case failure != nil:
+		batch.results[id] = relaySharedResult{handled: true, err: failure}
+	case !delivered:
+		batch.results[id] = relaySharedResult{handled: true, err: sharedPublicationFailure(reason, err)}
+	default:
+		batch.results[id] = relaySharedResult{handled: true, send: transferFact{
+			Receipt: ReceiptStageRelayStored, Route: RouteRelay,
+		}}
+	}
+	return withdraw
+}
+
 func (batch *relaySharedBatch) publish(ctx context.Context, cli *relayclient.Client, anchor relayclient.SharedDelivery, members []relaySharedMember, size int64) {
 	excluded := make(map[string]error, len(members))
 	exclude := make([]string, 0, len(members))
@@ -273,47 +298,28 @@ func (batch *relaySharedBatch) publish(ctx context.Context, cli *relayclient.Cli
 	published, err := cli.PublishSharedTransfer(ctx, anchor, exclude)
 	var withdrawn []relaySharedMember
 	for _, member := range members {
-		id := member.target.key.ID
-		delivered := slices.Contains(published.Delivered, id)
-		reason, rejected := published.Rejected[id]
-		failure := excluded[id]
-		if failure == nil {
-			failure = batch.publicationError(member, size)
-			// A pending publication can finish after the sender's last poll.
-			// Ask Relay to withdraw it for a target that became invalid.
-			if failure != nil && (delivered || !rejected && err != nil) {
-				withdrawn = append(withdrawn, member)
-			}
+		if batch.settleMember(member, size, excluded, published, err) {
+			withdrawn = append(withdrawn, member)
 		}
-		if failure != nil {
-			batch.results[id] = relaySharedResult{handled: true, err: failure}
-			continue
-		}
-		if !delivered {
-			batch.results[id] = relaySharedResult{handled: true, err: sharedPublicationFailure(reason, err)}
-			continue
-		}
-		batch.results[id] = relaySharedResult{handled: true, send: transferFact{
-			Receipt: ReceiptStageRelayStored, Route: RouteRelay,
-		}}
 	}
 	removeWithdrawnSharedDeliveries(cli, withdrawn)
 }
 
+var sharedFailureReasons = map[string]struct {
+	code fault.Code
+	msg  string
+}{
+	"forbidden":         {fault.PermissionDenied, "relay delivery authorization ended"},
+	"payload_too_large": {fault.LimitExceeded, "encrypted payload exceeds the recipient relay limit"},
+	"mailbox_full":      {fault.ResourceExhausted, "recipient relay mailbox is full"},
+	"already_exists":    {fault.Conflict, "recipient relay mailbox already has this transfer"},
+	"expired":           {fault.ResourceExpired, "relay transfer expired during publication"},
+	"excluded":          {fault.Cancelled, "relay delivery was excluded"},
+}
+
 func sharedPublicationFailure(reason string, publishErr error) error {
-	switch reason {
-	case "forbidden":
-		return fault.New(fault.PermissionDenied, "relay delivery authorization ended")
-	case "payload_too_large":
-		return fault.New(fault.LimitExceeded, "encrypted payload exceeds the recipient relay limit")
-	case "mailbox_full":
-		return fault.New(fault.ResourceExhausted, "recipient relay mailbox is full")
-	case "already_exists":
-		return fault.New(fault.Conflict, "recipient relay mailbox already has this transfer")
-	case "expired":
-		return fault.New(fault.ResourceExpired, "relay transfer expired during publication")
-	case "excluded":
-		return fault.New(fault.Cancelled, "relay delivery was excluded")
+	if spec, ok := sharedFailureReasons[reason]; ok {
+		return fault.New(spec.code, spec.msg)
 	}
 	var reject *relayclient.Error
 	if errors.As(publishErr, &reject) && reject.Status >= 400 && reject.Status < 500 {

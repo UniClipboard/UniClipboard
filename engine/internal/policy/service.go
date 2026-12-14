@@ -1,8 +1,10 @@
 package policy
 
 import (
+	"cmp"
 	"context"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/uniclipboard/unic/engine/internal/fault"
@@ -35,9 +37,7 @@ func PrepareStartup(s Settings, backendIDs []ids.Plugin, res ResourcePolicy, hos
 	if err := s.Validate(); err != nil {
 		return s, res, host, fault.As(err)
 	}
-	if s.Storage.MaxBytes == 0 {
-		s.Storage.MaxBytes = DefaultStorageMaxBytes
-	}
+	s.Storage.MaxBytes = cmp.Or(s.Storage.MaxBytes, DefaultStorageMaxBytes)
 	pol, perr := NormalizePolicies(s, backendIDs)
 	if perr != nil {
 		return s, res, host, perr
@@ -81,11 +81,7 @@ func intersectStrings(a, b []string) []string {
 func withoutStrings(in []string, drop ...string) []string {
 	out := []string{}
 	for _, x := range in {
-		keep := true
-		for _, d := range drop {
-			keep = keep && x != d
-		}
-		if keep {
+		if !slices.Contains(drop, x) {
 			out = append(out, x)
 		}
 	}
@@ -156,9 +152,7 @@ type UpdateHostHooks struct {
 
 // UpdateHostCapabilities validates and applies a new host capability declaration.
 func (s *Store) UpdateHostCapabilities(ctx context.Context, rt *lifecycle.Lifetime[lifecycle.Lifecycle, lifecycle.RuntimeState], caps lifecycle.HostCapabilities, hooks UpdateHostHooks) error {
-	if hooks.EmitCancelledApply != nil {
-		defer hooks.EmitCancelledApply(ctx)
-	}
+	defer hooks.EmitCancelledApply(ctx)
 	release, gerr := rt.Admit(ctx, lifecycle.AdmitMutation)
 	if gerr != nil {
 		return gerr
@@ -171,12 +165,10 @@ func (s *Store) UpdateHostCapabilities(ctx context.Context, rt *lifecycle.Lifeti
 	rt.Lock()
 	defer rt.Unlock()
 	s.Host = h
-	if h.Apply != lifecycle.AbilityAvailable && hooks.InvalidateApplyLocked != nil {
+	if h.Apply != lifecycle.AbilityAvailable {
 		hooks.InvalidateApplyLocked(false)
 	}
-	if hooks.CommitCapabilities != nil {
-		hooks.CommitCapabilities()
-	}
+	hooks.CommitCapabilities()
 	return nil
 }
 
@@ -196,9 +188,7 @@ type UpdateSettingsHooks struct {
 
 // UpdateSettings atomically validates, normalizes, and applies new settings.
 func (s *Store) UpdateSettings(ctx context.Context, rt *lifecycle.Lifetime[lifecycle.Lifecycle, lifecycle.RuntimeState], req UpdateSettingsRequest, hooks UpdateSettingsHooks) (SettingsState, error) {
-	if hooks.EmitCancelledApply != nil {
-		defer hooks.EmitCancelledApply(ctx)
-	}
+	defer hooks.EmitCancelledApply(ctx)
 	release, gerr := rt.Admit(ctx, lifecycle.AdmitMutation)
 	if gerr != nil {
 		return SettingsState{}, gerr
@@ -207,9 +197,7 @@ func (s *Store) UpdateSettings(ctx context.Context, rt *lifecycle.Lifetime[lifec
 	if verr := req.Value.ValidateAndNormalize(); verr != nil {
 		return SettingsState{}, verr
 	}
-	if req.Value.Storage.MaxBytes == 0 {
-		req.Value.Storage.MaxBytes = DefaultStorageMaxBytes
-	}
+	req.Value.Storage.MaxBytes = cmp.Or(req.Value.Storage.MaxBytes, DefaultStorageMaxBytes)
 	if req.Value.Limits.MaxTotalBytes > s.Resources.MaxStoredBytes {
 		return SettingsState{}, fault.New(fault.InvalidArgument, "limits.max_total_bytes exceeds the resource policy")
 	}
@@ -218,19 +206,13 @@ func (s *Store) UpdateSettings(ctx context.Context, rt *lifecycle.Lifetime[lifec
 	changed := false
 	storageChanged := false
 	defer func() {
-		if changed && hooks.AfterStorageChanged != nil {
+		hooks.AfterPublish()
+		if changed {
 			hooks.AfterStorageChanged(storageChanged)
 		}
 	}()
-	defer func() {
-		if hooks.AfterPublish != nil {
-			hooks.AfterPublish()
-		}
-	}()
-	if hooks.LockHistoryWriter != nil {
-		hooks.LockHistoryWriter()
-		defer hooks.UnlockHistoryWriter()
-	}
+	hooks.LockHistoryWriter()
+	defer hooks.UnlockHistoryWriter()
 	rt.Lock()
 	defer rt.Unlock()
 	if err := rt.CheckSettingsRevision(req.ExpectedRevision); err != nil {
@@ -247,23 +229,17 @@ func (s *Store) UpdateSettings(ctx context.Context, rt *lifecycle.Lifetime[lifec
 	toggled := value.Sync.Enabled != s.Settings.Sync.Enabled
 	lanDisabled := !value.Sync.LanDirect.Enabled || !value.Sync.Enabled
 	storageChanged = value.Storage != s.Settings.Storage
-	if hooks.SetStorageLimit != nil {
-		hooks.SetStorageLimit(value.Storage.MaxBytes)
-	}
+	hooks.SetStorageLimit(value.Storage.MaxBytes)
 	rt.AdvanceSettingsRevision()
 	s.Settings = value
 	changed = true
 	if toggled {
 		rt.ResetTransfers(s.Settings.Sync.Enabled)
 	}
-	if hooks.StopLANOnPolicyLocked != nil {
-		hooks.StopLANOnPolicyLocked(lanDisabled)
-	}
-	if !req.Value.Sync.Enabled && hooks.InvalidateApplyLocked != nil {
+	hooks.StopLANOnPolicyLocked(lanDisabled)
+	if !req.Value.Sync.Enabled {
 		hooks.InvalidateApplyLocked(true)
 	}
-	if hooks.CommitSettingsLocked != nil {
-		hooks.CommitSettingsLocked()
-	}
+	hooks.CommitSettingsLocked()
 	return s.SettingsLocked(rt.SettingsRevision()), nil
 }

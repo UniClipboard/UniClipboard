@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -64,33 +65,24 @@ func NewController(rt *Lifetime[Lifecycle, RuntimeState], hooks ControllerHooks)
 	return &Controller{rt: rt, hooks: hooks}
 }
 
+var lifecycleLogNames = map[string]string{
+	"engine created":                      "engine.created",
+	"engine started":                      "engine.started",
+	"engine stopped":                      "engine.stopped",
+	"engine closed":                       "engine.closed",
+	"peer runtime generation unavailable": "sync.runtime_generation_unavailable",
+}
+
 // Logf writes a redacted lifecycle log message when a logger is configured.
 func (c *Controller) Logf(level slog.Level, msg string, args ...any) {
 	if c == nil || c.hooks.Logger == nil {
 		return
 	}
-	switch msg {
-	case "engine created":
-		msg = "engine.created"
-	case "engine started":
-		msg = "engine.started"
-	case "engine stopped":
-		msg = "engine.stopped"
-	case "engine closed":
-		msg = "engine.closed"
-	case "peer runtime generation unavailable":
-		msg = "sync.runtime_generation_unavailable"
-	default:
-		msg = "pipeline.failed"
-	}
-	c.hooks.Logger.Log(context.Background(), level, msg, args...)
+	c.hooks.Logger.Log(context.Background(), level, cmp.Or(lifecycleLogNames[msg], "pipeline.failed"), args...)
 }
 
 // Start brings the engine up. Success means local services are running.
 func (c *Controller) Start(ctx context.Context) error {
-	if c == nil {
-		return fault.New(fault.InvalidState, "engine is nil")
-	}
 	release, gerr := c.rt.Admit(ctx, AdmitMutation)
 	if gerr != nil {
 		return gerr

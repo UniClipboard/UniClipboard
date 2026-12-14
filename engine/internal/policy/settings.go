@@ -1,6 +1,7 @@
 package policy
 
 import (
+	"cmp"
 	"maps"
 	"net/url"
 	"slices"
@@ -72,10 +73,7 @@ type TransferLimits struct {
 }
 
 func (lim TransferLimits) FileByteLimit() int64 {
-	if lim.MaxFileBytes == 0 {
-		return lim.MaxTotalBytes
-	}
-	return lim.MaxFileBytes
+	return cmp.Or(lim.MaxFileBytes, lim.MaxTotalBytes)
 }
 
 type DirectorySyncSettings struct {
@@ -259,42 +257,28 @@ type ResourcePolicy struct {
 }
 
 func (p ResourcePolicy) WithDefaults() (ResourcePolicy, *fault.Error) {
-	if p.MaxStoredBytes < 0 || p.MaxReceived < 0 || p.ReceivedTTL < 0 || p.MaxOperations < 0 ||
-		p.OperationTTL < 0 || p.MaxSyncDedupEntries < 0 || p.SyncDedupTTL < 0 || p.MaxSubscriptions < 0 || p.EventBuffer < 0 || p.MaxSubmissions < 0 || p.SubmissionTTL < 0 || p.MaxSyncBackends < 0 {
+	if slices.Min([]int64{
+		p.MaxStoredBytes, int64(p.MaxReceived), int64(p.ReceivedTTL), int64(p.MaxOperations),
+		int64(p.OperationTTL), int64(p.MaxSyncDedupEntries), int64(p.SyncDedupTTL),
+		int64(p.MaxSubscriptions), int64(p.EventBuffer), int64(p.MaxSubmissions),
+		int64(p.SubmissionTTL), int64(p.MaxSyncBackends),
+	}) < 0 {
 		return p, fault.New(fault.InvalidArgument, "resource policy values must not be negative")
 	}
-	def := func(v *int64, d int64) {
-		if *v == 0 {
-			*v = d
-		}
-	}
-	defi := func(v *int, d int) {
-		if *v == 0 {
-			*v = d
-		}
-	}
-	def(&p.MaxStoredBytes, 8<<30)
-	defi(&p.MaxReceived, 32)
-	defi(&p.MaxOperations, 1024)
-	defi(&p.MaxSubmissions, 1024)
-	defi(&p.MaxSyncDedupEntries, 100000)
-	defi(&p.MaxSubscriptions, 16)
-	defi(&p.EventBuffer, 128)
-	defi(&p.MaxSyncBackends, 8)
+	p.MaxStoredBytes = cmp.Or(p.MaxStoredBytes, int64(8<<30))
+	p.MaxReceived = cmp.Or(p.MaxReceived, 32)
+	p.MaxOperations = cmp.Or(p.MaxOperations, 1024)
+	p.MaxSubmissions = cmp.Or(p.MaxSubmissions, 1024)
+	p.MaxSyncDedupEntries = cmp.Or(p.MaxSyncDedupEntries, 100000)
+	p.MaxSubscriptions = cmp.Or(p.MaxSubscriptions, 16)
+	p.EventBuffer = cmp.Or(p.EventBuffer, 128)
+	p.MaxSyncBackends = cmp.Or(p.MaxSyncBackends, 8)
 	if p.MaxSyncBackends > 32 {
 		return p, fault.New(fault.InvalidArgument, "MaxSyncBackends must be between 1 and 32")
 	}
-	if p.ReceivedTTL == 0 {
-		p.ReceivedTTL = 30 * time.Minute
-	}
-	if p.OperationTTL == 0 {
-		p.OperationTTL = 30 * time.Minute
-	}
-	if p.SyncDedupTTL == 0 {
-		p.SyncDedupTTL = 7 * 24 * time.Hour
-	}
-	if p.SubmissionTTL == 0 {
-		p.SubmissionTTL = 30 * time.Minute
-	}
+	p.ReceivedTTL = cmp.Or(p.ReceivedTTL, 30*time.Minute)
+	p.OperationTTL = cmp.Or(p.OperationTTL, 30*time.Minute)
+	p.SyncDedupTTL = cmp.Or(p.SyncDedupTTL, 7*24*time.Hour)
+	p.SubmissionTTL = cmp.Or(p.SubmissionTTL, 30*time.Minute)
 	return p, nil
 }

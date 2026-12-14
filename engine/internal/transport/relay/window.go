@@ -140,24 +140,31 @@ func (w *Window) Record(ack plugin.RelayChunkAck, size func(int) int64, now time
 	case wire.RelayChunkAckRejected:
 		return false, wire.ClipAckFailed
 	case wire.RelayChunkAckRecorded, wire.RelayChunkAckDuplicate:
-		have, err := relaycrypto.DecodeBitmap(ack.HaveBitmap, w.chunks.count)
-		if err != nil || !relaycrypto.HasBit(have, ack.Index) {
+		if !w.recordVerified(ack.Index, ack.HaveBitmap, size, now) {
 			return false, ""
 		}
-		w.chunks.merge(have)
-		for i, added := range have {
-			for ; added != 0; added &= added - 1 {
-				index := i*8 + bits.TrailingZeros8(added)
-				delete(w.pending, index)
-				w.remaining--
-				w.verifiedBytes += size(index) - relaycrypto.GCMTagSize
-			}
-		}
-		w.verifiedTime = now.Sub(w.started)
-		w.VerifyAt = now.Add(verificationTimeout)
 	default:
 		return false, ""
 	}
 	w.stallAt = now.Add(StallTimeout)
 	return true, ""
+}
+
+func (w *Window) recordVerified(chunkIdx int, bitmap string, size func(int) int64, now time.Time) bool {
+	have, err := relaycrypto.DecodeBitmap(bitmap, w.chunks.count)
+	if err != nil || !relaycrypto.HasBit(have, chunkIdx) {
+		return false
+	}
+	w.chunks.merge(have)
+	for i, added := range have {
+		for ; added != 0; added &= added - 1 {
+			index := i*8 + bits.TrailingZeros8(added)
+			delete(w.pending, index)
+			w.remaining--
+			w.verifiedBytes += size(index) - relaycrypto.GCMTagSize
+		}
+	}
+	w.verifiedTime = now.Sub(w.started)
+	w.VerifyAt = now.Add(verificationTimeout)
+	return true
 }

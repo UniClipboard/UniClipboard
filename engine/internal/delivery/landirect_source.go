@@ -27,11 +27,7 @@ func LANSourceError(ctx context.Context, err error) *fault.Error {
 
 func lanPartOpener(part *content.Part) lan.Opener {
 	return func(ctx context.Context) (io.ReadCloser, error) {
-		f, err := content.OpenPart(ctx, part)
-		if err != nil {
-			return nil, err
-		}
-		return f, nil
+		return content.OpenPart(ctx, part)
 	}
 }
 
@@ -95,6 +91,18 @@ func addLANDirectory(ctx context.Context, c *lan.Catalog, root string, source co
 	return nil
 }
 
+func addLANPart(ctx context.Context, c *lan.Catalog, part *content.Part) *fault.Error {
+	root := c.Root(part.Desc.Name)
+	if part.Desc.MIME != directory.ReferenceMIME {
+		return LANSourceError(ctx, c.Add(ctx, root, part.Desc.Size, false, lanPartOpener(part)))
+	}
+	source, ok := part.Source.(content.DirectorySource)
+	if !ok {
+		return fault.New(fault.Unsupported, "LAN Direct directory source is unavailable")
+	}
+	return addLANDirectory(ctx, c, root, source)
+}
+
 // PlanLANFiles builds a LAN Direct file catalog from payload parts or directory references.
 func PlanLANFiles(ctx context.Context, payload *content.Object) (*lan.Catalog, *fault.Error) {
 	manifest, err := content.Manifest(payload)
@@ -111,17 +119,8 @@ func PlanLANFiles(ctx context.Context, payload *content.Object) (*lan.Catalog, *
 			files = append(files, lanPartOpener(part))
 			continue
 		}
-		root := c.Root(part.Desc.Name)
-		if part.Desc.MIME == directory.ReferenceMIME {
-			source, ok := part.Source.(content.DirectorySource)
-			if !ok {
-				return nil, fault.New(fault.Unsupported, "LAN Direct directory source is unavailable")
-			}
-			if err := addLANDirectory(ctx, c, root, source); err != nil {
-				return nil, err
-			}
-		} else if err := c.Add(ctx, root, part.Desc.Size, false, lanPartOpener(part)); err != nil {
-			return nil, LANSourceError(ctx, err)
+		if err := addLANPart(ctx, c, part); err != nil {
+			return nil, err
 		}
 	}
 	if manifest != nil {
@@ -132,28 +131,37 @@ func PlanLANFiles(ctx context.Context, payload *content.Object) (*lan.Catalog, *
 	return c, nil
 }
 
+type lanFaultSpec struct {
+	code      fault.Code
+	msg       string
+	retryable bool
+}
+
+var lanFailureSpecs = map[lan.Failure]lanFaultSpec{
+	lan.SyncDisabled:     {fault.SyncDisabled, "LAN Direct file sync is disabled", false},
+	lan.FilesDisabled:    {fault.SyncDisabled, "LAN Direct file sync is disabled", false},
+	lan.Unsupported:      {fault.Unsupported, "the device does not support LAN Direct reception", false},
+	lan.Busy:             {fault.ResourceExhausted, "the device cannot reserve space for the LAN Direct transfer", true},
+	lan.DiskFull:         {fault.ResourceExhausted, "the device cannot reserve space for the LAN Direct transfer", true},
+	lan.Rejected:         {fault.PermissionDenied, "the device rejected the LAN Direct offer", false},
+	lan.UserCancelled:    {fault.Cancelled, "the receiver cancelled the LAN Direct transfer", false},
+	lan.TokenUnavailable: {fault.Unavailable, "LAN Direct could not create a transfer token", false},
+	lan.InvalidManifest:  {fault.InvalidArgument, "LAN Direct manifest is invalid", false},
+	lan.SourceChanged:    {fault.SourceChanged, "the LAN Direct file source changed", false},
+}
+
 // LANReason translates a LAN Direct transport failure to a stable Engine fault.
 func LANReason(reason lan.Failure) *fault.Error {
-	switch reason {
-	case lan.SyncDisabled, lan.FilesDisabled:
-		return fault.New(fault.SyncDisabled, "LAN Direct file sync is disabled")
-	case lan.Unsupported:
-		return fault.New(fault.Unsupported, "the device does not support LAN Direct reception")
-	case lan.Busy, lan.DiskFull:
-		return fault.Retryable(fault.New(fault.ResourceExhausted, "the device cannot reserve space for the LAN Direct transfer"))
-	case lan.Rejected:
-		return fault.New(fault.PermissionDenied, "the device rejected the LAN Direct offer")
-	case lan.UserCancelled:
-		return fault.New(fault.Cancelled, "the receiver cancelled the LAN Direct transfer")
-	case lan.Interrupted:
+	if reason == lan.Interrupted {
 		return fault.Context(context.Canceled)
-	case lan.TokenUnavailable:
-		return fault.New(fault.Unavailable, "LAN Direct could not create a transfer token")
-	case lan.InvalidManifest:
-		return fault.New(fault.InvalidArgument, "LAN Direct manifest is invalid")
-	case lan.SourceChanged:
-		return fault.New(fault.SourceChanged, "the LAN Direct file source changed")
-	default:
+	}
+	spec, ok := lanFailureSpecs[reason]
+	if !ok {
 		return fault.Retryable(fault.New(fault.LANUnreachable, "the device is unreachable over the local network"))
 	}
+	err := fault.New(spec.code, spec.msg)
+	if spec.retryable {
+		return fault.Retryable(err)
+	}
+	return err
 }

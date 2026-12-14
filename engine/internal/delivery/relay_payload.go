@@ -100,17 +100,8 @@ func (s *Service) sealRelayPayload(ctx context.Context, origin string, plan rela
 	return env, prep, err
 }
 
-func (s *Service) prepareRelayPayload(ctx context.Context, origin string, plan relayPlan, hdrBytes []byte, chunkSize, totalChunks int, shared bool, saveChunk func(int, []byte) error) (relaycrypto.SealEnvelopeInput, *relayclient.CreatePreparation, error) {
-	checked := time.Now()
+func openRelayPartReaders(ctx context.Context, plan relayPlan) ([]io.ReadCloser, error) {
 	hs := make([]io.ReadCloser, len(plan.view.Set.Parts))
-	closeAll := func() {
-		for _, rc := range hs {
-			if rc != nil {
-				_ = rc.Close()
-			}
-		}
-	}
-	defer closeAll()
 	for i, p := range plan.view.Set.Parts {
 		if packed := plan.packedImages[i]; packed != nil {
 			hs[i] = packed
@@ -124,20 +115,62 @@ func (s *Service) prepareRelayPayload(ctx context.Context, origin string, plan r
 		rc, oerr := content.OpenPart(octx, p)
 		cancel()
 		if oerr != nil {
-			return relaycrypto.SealEnvelopeInput{}, nil, oerr
+			closeAllReaders(hs)
+			return nil, oerr
 		}
 		hs[i] = rc
 	}
+	return hs, nil
+}
+
+func closeAllReaders(hs []io.ReadCloser) {
+	for _, rc := range hs {
+		if rc != nil {
+			_ = rc.Close()
+		}
+	}
+}
+
+func sealRelayChunks(ctx context.Context, seq io.Reader, cc *relaycrypto.ChunkCipher, plainTotal int64, chunkSize, totalChunks int, saveChunk func(int, []byte) error) ([][32]byte, int64, error) {
+	hashes := make([][32]byte, totalChunks)
+	var totalCT int64
+	buf := make([]byte, chunkSize)
+	for i := range totalChunks {
+		if err := ctx.Err(); err != nil {
+			return nil, 0, fault.Context(err)
+		}
+		want := int(min(int64(chunkSize), plainTotal-int64(i)*int64(chunkSize)))
+		if _, err := io.ReadFull(seq, buf[:want]); err != nil {
+			return nil, 0, err
+		}
+		ct, hsum, err := cc.SealChunk(i, buf[:want])
+		if err != nil {
+			return nil, 0, err
+		}
+		if err := saveChunk(i, ct); err != nil {
+			return nil, 0, err
+		}
+		hashes[i] = hsum
+		totalCT += int64(len(ct))
+	}
+	return hashes, totalCT, nil
+}
+
+func (s *Service) prepareRelayPayload(ctx context.Context, origin string, plan relayPlan, hdrBytes []byte, chunkSize, totalChunks int, shared bool, saveChunk func(int, []byte) error) (relaycrypto.SealEnvelopeInput, *relayclient.CreatePreparation, error) {
+	checked := time.Now()
+	hs, err := openRelayPartReaders(ctx, plan)
+	if err != nil {
+		return relaycrypto.SealEnvelopeInput{}, nil, err
+	}
+	defer closeAllReaders(hs)
 	opened := time.Now()
 
 	plainTotal := int64(len(hdrBytes)) + RelayBodySize(plan.clip)
-
 	cek := make([]byte, relaycrypto.CEKSize)
 	if _, err := rand.Read(cek); err != nil {
 		return relaycrypto.SealEnvelopeInput{}, nil, fault.New(fault.Internal, "random key generation failed")
 	}
 	var cc *relaycrypto.ChunkCipher
-	var err error
 	if shared {
 		cc, err = relaycrypto.NewSharedChunkCipher(cek, plan.clip.ID, s.ident.DeviceID(), origin, totalChunks)
 	} else {
@@ -152,31 +185,9 @@ func (s *Service) prepareRelayPayload(ctx context.Context, origin string, plan r
 	for i, rc := range hs {
 		readers = append(readers, io.LimitReader(rc, plan.clip.Parts[i].BodySize()))
 	}
-	seq := io.MultiReader(readers...)
-
-	hashes := make([][32]byte, totalChunks)
-	var totalCT int64
-	buf := make([]byte, chunkSize)
-	for i := 0; i < totalChunks; i++ {
-		if err := ctx.Err(); err != nil {
-			return relaycrypto.SealEnvelopeInput{}, nil, fault.Context(err)
-		}
-		want := chunkSize
-		if rem := plainTotal - int64(i)*int64(chunkSize); rem < int64(want) {
-			want = int(rem)
-		}
-		if _, err := io.ReadFull(seq, buf[:want]); err != nil {
-			return relaycrypto.SealEnvelopeInput{}, nil, err
-		}
-		ct, hsum, err := cc.SealChunk(i, buf[:want])
-		if err != nil {
-			return relaycrypto.SealEnvelopeInput{}, nil, err
-		}
-		if err := saveChunk(i, ct); err != nil {
-			return relaycrypto.SealEnvelopeInput{}, nil, err
-		}
-		hashes[i] = hsum
-		totalCT += int64(len(ct))
+	hashes, totalCT, err := sealRelayChunks(ctx, io.MultiReader(readers...), cc, plainTotal, chunkSize, totalChunks, saveChunk)
+	if err != nil {
+		return relaycrypto.SealEnvelopeInput{}, nil, err
 	}
 	if totalCT > plan.effectiveMax {
 		return relaycrypto.SealEnvelopeInput{}, nil, fault.New(fault.LimitExceeded, "encrypted payload exceeds relay limit")

@@ -457,7 +457,7 @@ func TestProgressEventsAreThrottledAndOutcomeMatrixHandlesDiscarded(t *testing.T
 
 	k := delivery.Target{Backend: BackendTailcat, Kind: delivery.TargetDevice, ID: "peer-1"}
 	n.e.lifetime.Lock()
-	o, gerr := n.e.reserveSendLocked("req-throttle", false)
+	o, gerr := n.e.deliv.ReserveSendLocked("req-throttle", false)
 	if gerr != nil {
 		n.e.lifetime.Unlock()
 		t.Fatal(gerr)

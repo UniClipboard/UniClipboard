@@ -144,7 +144,7 @@ func (e *Node) stateLocked() (State, *fault.Error) {
 		Capabilities: e.capsLocked(),
 		Devices:      devs,
 		Operations:   e.operationsLocked(now),
-		Received:     e.receivedLocked(now),
+		Received:     e.recv.ReceivedLocked(now),
 	}
 	if c := e.offers.CodeLocked(now); c.Code != "" {
 		st.PairingCode = PairingCodeState{Active: true, ExpiresAtMs: c.Expires.UnixMilli()}
@@ -243,9 +243,7 @@ func (e *Node) UpdateSettings(ctx context.Context, req UpdateSettingsRequest) (S
 	defer func() {
 		e.deliv.SyncPeerStates() // after unlocking: publish peer policies
 		e.deliv.ReconcileLAN(false)
-		if e.relay != nil {
-			e.relay.reconcile()
-		}
+		e.deliv.Relay.Reconcile()
 	}()
 	e.hist.Writer.Lock()
 	defer e.hist.Writer.Unlock()

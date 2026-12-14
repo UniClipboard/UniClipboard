@@ -311,7 +311,7 @@ func (e *Node) startPlugin(ctx context.Context, in *pluginLaunch, live bool) (fa
 			Devices:   e.dev,
 			Obs:       e.obs,
 			Settings:  func() Settings { return e.settings },
-			OnReceive: e.receiveFromChannel,
+			OnReceive: e.recv.ReceiveFromChannel,
 		}, in.ID, TransportKind(in.spec.TransportKind), in.Plugin.(plugin.SyncBackend), in.spec, in.ImageFilesAsImages)
 		pb.SetPreparing(live)
 		if ra, ok := in.Plugin.(plugin.ReceiverAware); ok && in.spec.ExternalChannels {

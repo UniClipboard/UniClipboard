@@ -251,11 +251,12 @@ func TestReceivedImageDetachesBlobFromHeap(t *testing.T) {
 
 	// The received entry in b.e.recv must be backed by the persisted history blob, not pinned in p.data.
 	b.e.lifetime.Lock()
-	if len(b.e.inbox.Items()) != 1 || len(b.e.inbox.Items()[0].c.Parts) != 1 {
+	items := b.e.recv.Inbox().Items()
+	if len(items) != 1 || len(items[0].ContentObj.Parts) != 1 {
 		b.e.lifetime.Unlock()
-		t.Fatalf("unexpected recv state: len=%d", len(b.e.inbox.Items()))
+		t.Fatalf("unexpected recv state: len=%d", len(items))
 	}
-	rp := b.e.inbox.Items()[0].c.Parts[0]
+	rp := items[0].ContentObj.Parts[0]
 	if rp.Data != nil {
 		b.e.lifetime.Unlock()
 		t.Fatalf("received image part still pinned %d bytes in heap", len(rp.Data))

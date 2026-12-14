@@ -49,7 +49,6 @@ type Node struct {
 
 	lifetime *lifecycle.Lifetime[Lifecycle, RuntimeState]
 
-	rx         rxState
 	candidates devices.Retries
 	events     events.Stream[EventKind, ObjectRef]
 	settings   Settings
@@ -61,18 +60,14 @@ type Node struct {
 	deliv      *delivery.Service
 	sub        *submission.Service
 	clip       *clipboard.Service
+	recv       *receive.Service
 
 	// Publication lock order: lifetime.Commits, hist.Visibility, hist.Writer, mu.
-	cs            *content.Store
-	hist          *history.Records
-	hedgeReceives map[hedgeIdentity]*hedgeReceive
-	dedupInflight map[store.DedupKey]struct{} // receives being read right now; guarded by lifetime.Lock
-	catchup       catchupState                // guarded by lifetime.Lock
-	inbox         receive.Inbox[*receipt]
+	cs   *content.Store
+	hist *history.Records
 
 	plugins plugins.Registry[syncBackend]
 	enrich  enrichmentScheduler
-	relay   *relayCoordinator
 }
 
 // New validates opts, takes the data directory, opens the database and the
@@ -159,14 +154,10 @@ func New(ctx context.Context, opts Options) (*Node, error) {
 			MaxResults: opts.Resources.MaxSubmissions, ResultTTL: opts.Resources.SubmissionTTL,
 			MaxOperations: opts.Resources.MaxOperations, OperationTTL: opts.Resources.OperationTTL,
 		},
-		cs:            content.NewStore(instance, opts.InboxDir, content.NewBlobs(hist.Dir), &hist.Bytes, opts.Resources.MaxStoredBytes, storedFloor),
-		dedupInflight: map[store.DedupKey]struct{}{},
-		hist:          hist,
+		cs:   content.NewStore(instance, opts.InboxDir, content.NewBlobs(hist.Dir), &hist.Bytes, opts.Resources.MaxStoredBytes, storedFloor),
+		hist: hist,
 	}
 	lock = nil // finalize owns the profile from here onward
-	e.inbox = receive.NewInbox[*receipt](e.expireReceived, func(rc *receipt) bool {
-		return e.clip != nil && e.clip.IsPinnedLocked(rc)
-	})
 	e.hist.AttachContent(e.cs)
 	e.hist.Configure(history.Hooks{
 		ResolveFileRef: opts.ResolveFileRef,
@@ -198,7 +189,29 @@ func New(ctx context.Context, opts Options) (*Node, error) {
 	}
 	e.obs = obs
 	e.auditExpiredHistory(e.auditGeneration(), expiredHistory)
-	e.relay = newRelayCoordinator(e)
+	e.recv = receive.NewService(receive.ServiceConfig{
+		Instance:               instance,
+		Runtime:                e.lifetime,
+		Events:                 &e.events,
+		Ops:                    &e.ops,
+		Policy:                 e.pol,
+		Store:                  st,
+		Identity:               ident,
+		Content:                e.cs,
+		History:                e.hist,
+		Obs:                    obs,
+		Logger:                 opts.Logger,
+		DataDir:                opts.DataDir,
+		InboxDir:               opts.InboxDir,
+		StoreReceivedFile:      opts.StoreReceivedFile,
+		StoreReceivedDirectory: opts.StoreReceivedDirectory,
+		LANDirectDestination:   opts.LANDirectDestination,
+		EvictHistory:           e.evictHistory,
+		RecordHistoryEvictions: e.recordHistoryEvictions,
+		EnqueueEnrichment:      e.enqueueCommitEnrichment,
+		Introduce:              e.peerIntroduce,
+		PairUsedBy:             e.pairUsedBy,
+	})
 	fleet := delivery.NewRelayFleet(delivery.RelayFleetConfig{
 		Runtime:   e.lifetime,
 		Policy:    e.pol,
@@ -209,15 +222,14 @@ func New(ctx context.Context, opts Options) (*Node, error) {
 		Client:    opts.relayClient,
 		Configure: opts.ConfigureRelayClient,
 		Hooks: delivery.RelayFleetHooks{
-			Receiver:        e.relay,
-			WaitAssemblies:  e.relay.wg.Wait,
-			CancelAssembly:  e.relay.cancelAssemblyForPeer,
-			ResetBackoff:    e.relay.resetReceiptsBackoff,
-			PushProfiles:    e.relay.pushProfiles,
+			Receiver:        e.recv,
+			WaitAssemblies:  e.recv.WaitAssemblies,
+			CancelAssembly:  e.recv.CancelAssemblyForPeer,
+			ResetBackoff:    e.recv.ResetReceiptsBackoff,
+			PushProfiles:    func() { e.deliv.PushRelayProfiles() },
 			OnDeviceChanged: e.deviceChanged,
 		},
 	})
-	e.relay.fleet = fleet
 	e.deliv = delivery.NewService(delivery.ServiceConfig{
 		Runtime:           e.lifetime,
 		Events:            &e.events,
@@ -235,9 +247,10 @@ func New(ctx context.Context, opts Options) (*Node, error) {
 		HasLANDestination: opts.LANDirectDestination != nil,
 		LocalDeviceInfo:   e.localDeviceInfo,
 		LocalCompat:       func() uint32 { return e.localSyncCompatibilityVersion },
-		Inbound:           e,
+		Inbound:           e.recv,
 		Relay:             fleet,
 	})
+	e.recv.SetDelivery(e.deliv)
 	e.dev = devices.NewService(st, ident, instance, func() uint32 { return e.localSyncCompatibilityVersion }, obs, e.lifetime.Mutex(), devices.Hooks{
 		PeerLinks:          e.deliv.PeerLinkSnapshots,
 		PeerConnected:      e.deliv.PeerConnected,
@@ -250,12 +263,12 @@ func New(ctx context.Context, opts Options) (*Node, error) {
 		RefreshLANDirect:   e.deliv.RefreshLANDirect,
 		OnBindingRemovedLocked: func(b store.Binding) {
 			if b.InstanceID == string(BackendTailcat) {
-				e.catchup.forget(ids.Device(b.DeviceID))
+				e.recv.ForgetCatchupLocked(ids.Device(b.DeviceID))
 			}
 		},
 		OnDeviceRevokedLocked: func(deviceID string) {
 			e.clip.ForgetPeerLocked(deviceID)
-			e.catchup.forget(ids.Device(deviceID))
+			e.recv.ForgetCatchupLocked(ids.Device(deviceID))
 		},
 		OnDeviceChanged:    e.deviceChanged,
 		OnCandidateChanged: e.candidatesChanged,
@@ -293,9 +306,11 @@ func New(ctx context.Context, opts Options) (*Node, error) {
 		Submission: e.sub,
 		Obs:        obs,
 		Logger:     opts.Logger,
-		Receipts:   e,
+		Receipts:   e.recv,
 	})
 	e.sub.SetSuppressEcho(e.clip.SuppressEcho)
+	e.recv.SetSubmission(e.sub)
+	e.recv.SetClipboard(e.clip)
 	e.offers = devices.NewOffers(e.lifetime.Mutex(), opts.rendezvous, func() { e.commitLocked(EventPairingCode) })
 	e.deliv.SetBackendsLocked(append([]syncBackend(nil), opts.extraBackends...))
 	endPlugins := startuptrace.Phase(ctx, "plugins_load")
@@ -493,7 +508,7 @@ func (e *Node) teardown() {
 	e.lifetime.Workers.Wait()
 	e.lifetime.Lock()
 	e.offers.StopTimerLocked()
-	e.inbox.Stop()
+	e.recv.StopInboxLocked()
 	e.hist.StopSweep()
 	e.lifetime.Unlock()
 	e.deliv.SyncPeerStates() // backends drop their sessions; the plugins close with the engine
@@ -552,13 +567,13 @@ func (e *Node) finalize() {
 	e.lifetime.Lock()
 	e.events.Close()
 	e.lifetime.MarkClosed()
-	e.inbox.Clear() // the content store drains their references
+	e.recv.ClearInboxLocked() // the content store drains their references
 	e.hist.StopSweep()
 	e.lifetime.Unlock()
 	e.obs.Stop()
 	e.plugins.Close(context.Background(), prepareCloseBackend)
 	e.cs.Close()
-	_ = os.RemoveAll(e.recvDir())
+	_ = os.RemoveAll(e.recv.RecvDir())
 	storageErr := errors.Join(e.obs.Close(), e.st.Close())
 	e.lifetime.Lock()
 	closed := e.plugins.Ordered
@@ -597,7 +612,7 @@ func (e *Node) SetRuntimeState(ctx context.Context, state RuntimeState) error {
 	if state == RuntimeSuspended {
 		e.clip.InvalidateApplyLocked(false)
 		e.clip.ResetObservationsLocked() // content copied while suspended is not sent on resume
-		e.deferCatchupApplicationsLocked()
+		e.recv.DeferCatchupApplicationsLocked()
 	}
 	e.commitLocked(EventRuntime, EventCapabilities)
 	running := e.lifetime.Phase() == LifecycleRunning

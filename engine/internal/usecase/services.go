@@ -2,22 +2,26 @@ package usecase
 
 import (
 	"context"
-	"time"
 
 	"github.com/uniclipboard/unic/engine/internal/clipboard"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/delivery"
-	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/engine/internal/observability"
 	"github.com/uniclipboard/unic/engine/internal/operations"
+	"github.com/uniclipboard/unic/engine/internal/receive"
 	"github.com/uniclipboard/unic/engine/internal/submission"
+	"github.com/uniclipboard/unic/internal/store"
 )
 
 const (
 	BackendTailcat        = delivery.BackendTailcat
+	tailcatInstance       = string(delivery.BackendTailcat)
+	TransferBackendID     = receive.TransferBackendID
 	TransportPeerSessions = delivery.TransportPeerSessions
 	TransportObjectStore  = delivery.TransportObjectStore
+
+	OriginalImageUpgradeMessage = delivery.OriginalImageUpgradeMessage
 
 	ObserveBaseline = clipboard.Baseline
 	ObserveChange   = clipboard.Change
@@ -41,10 +45,11 @@ const (
 )
 
 type (
-	TransportKind = delivery.TransportKind
-	sendSet       = delivery.SendSet
-	backendView   = delivery.BackendView
-	syncBackend   = delivery.Backend
+	TransportKind   = delivery.TransportKind
+	sendSet         = delivery.SendSet
+	backendView     = delivery.BackendView
+	syncBackend     = delivery.Backend
+	peerProcBackend = delivery.PeerBackend
 
 	ObserveMode         = clipboard.ObserveMode
 	Observation         = clipboard.Observation[content.LeaseID]
@@ -72,17 +77,21 @@ type (
 	AutomaticTextRequest = submission.AutomaticTextRequest
 	SendHistoryRequest   = submission.SendHistoryRequest
 
-	pipelineOrigin       = submission.PipelineOrigin
-	processedContent     = submission.ProcessedContent
-	auditProcessorRecord = submission.AuditProcessorRecord
+	TransferPart           = receive.TransferPart
+	TransferOffer          = receive.TransferOffer
+	TransferRepresentation = receive.TransferRepresentation
+	TransferFile           = receive.TransferFile
+	TransferContent        = receive.TransferContent
+	TransferInbox          = receive.TransferInbox
+	receiveRequest         = receive.ReceiveRequest
+	receivePart            = receive.ReceivePart
+	receipt                = receive.Receipt
+
+	pipelineOrigin = submission.PipelineOrigin
 )
 
 func buildSendSet(c *content.Object, sy BackendSyncPolicy) sendSet {
 	return delivery.BuildSendSet(c, sy)
-}
-
-func describeContent(c *content.Object, kindOnly bool) observability.Content {
-	return observability.DescribeContent(c, kindOnly)
 }
 
 func diagnosticKind(c *content.Object) DiagnosticContentKind {
@@ -91,11 +100,17 @@ func diagnosticKind(c *content.Object) DiagnosticContentKind {
 
 func (e *Node) Submission() *submission.Service { return e.sub }
 func (e *Node) Clipboard() *clipboard.Service   { return e.clip }
+func (e *Node) Receive() *receive.Service       { return e.recv }
 
 // Thin forwarding methods for remaining white-box tests in package usecase
 // (removed completely when usecase is deleted in Slice H).
 func (e *Node) WantsClipboardFileImage(ctx context.Context) (bool, error) {
 	return e.deliv.WantsClipboardFileImage(ctx)
+}
+func (e *Node) NotifyRelayAuthChanged()                { e.deliv.Relay.NotifyAuthChanged() }
+func (e *Node) RefreshRelay(ctx context.Context) error { return e.deliv.Relay.Refresh(ctx) }
+func (e *Node) RelayRoute(peerID string) (store.RelayRoute, error) {
+	return e.deliv.Relay.RelayRoute(peerID)
 }
 func (e *Node) ImportContent(ctx context.Context, in content.Input) (content.Handle, error) {
 	return e.sub.ImportContent(ctx, in)
@@ -146,41 +161,18 @@ func (e *Node) ReportApplyResult(ctx context.Context, r ApplyResult) error {
 func (e *Node) SyncRestoredHistory(ctx context.Context, token ApplyToken, lease content.LeaseID) (RestoreSyncResult, error) {
 	return e.clip.SyncRestoredHistory(ctx, token, lease)
 }
+func (e *Node) ListReceived(ctx context.Context) ([]ReceivedContent, error) {
+	return e.recv.ListReceived(ctx)
+}
+func (e *Node) DismissReceived(ctx context.Context, id ReceiptID) error {
+	return e.recv.DismissReceived(ctx, id)
+}
+func (e *Node) DiscardReceive(ctx context.Context, id OperationID) error {
+	return e.recv.DiscardReceive(ctx, id)
+}
+func (e *Node) AdmitTransfer(ctx context.Context, offer TransferOffer) (*TransferInbox, error) {
+	return e.recv.AdmitTransfer(ctx, offer)
+}
 func (e *Node) channelBackend(id ids.Plugin) *delivery.PluginBackend {
 	return e.deliv.ChannelBackend(id)
 }
-
-// Temporary clipboard.ReceiptSource implementation on Node (moves to receive.Service in Slice G).
-func (e *Node) ReceiptForApplyLocked(req clipboard.ApplyRequest) (*clipboard.AppliedReceipt, *fault.Error) {
-	for _, rc := range e.inbox.Items() {
-		if rc.ReceiptID != req.ReceiptID || !time.Now().Before(rc.expires) {
-			continue
-		}
-		if req.Automatic && e.deferCatchupApplicationLocked(rc) {
-			return nil, fault.New(fault.Conflict, "reconnect catch-up cannot replace the current clipboard")
-		}
-		if req.Automatic && e.autoApplySupersededLocked(rc, time.Now()) {
-			return nil, fault.New(fault.Conflict, "a newer send from this device takes precedence")
-		}
-		receipt := rc
-		return &clipboard.AppliedReceipt{
-			ID:           receipt.ReceiptID,
-			Content:      receipt.c,
-			Backend:      receipt.backend,
-			PeerID:       receipt.PeerID,
-			ChannelID:    receipt.ChannelID,
-			SendSeq:      receipt.SendSeq,
-			HistoryID:    receipt.HistoryID,
-			AuditGen:     receipt.auditGen,
-			AuditTraceID: receipt.auditTraceID,
-			TraceCtx:     receipt.traceCtx,
-			SetState:     func(st clipboard.ApplyState) { receipt.ApplyState = st },
-			Opaque:       receipt,
-		}, nil
-	}
-	return nil, fault.New(fault.NotFound, "no such received content (it may have expired)")
-}
-
-func (e *Node) ScheduleInbox() { e.inbox.Schedule() }
-
-func (e *Node) DeferCatchupApplicationsLocked() { e.deferCatchupApplicationsLocked() }

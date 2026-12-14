@@ -294,12 +294,12 @@ func TestExpiredApplyReceiptDoesNotRearmTimer(t *testing.T) {
 	defer func() { _ = e.Close(bg) }()
 	e.lifetime.Lock()
 	defer e.lifetime.Unlock()
-	rc := &receipt{expires: time.Now().Add(-time.Second)}
+	rc := &receipt{Expires: time.Now().Add(-time.Second)}
 	rc.ReceivedContent = ReceivedContent{ApplyState: ApplyApplying}
 	e.clip.State().Begin(&clipboard.Write[clipboard.ApplyDetails]{Host: clipboard.ApplyDetails{Receipt: &clipboard.AppliedReceipt{Opaque: rc}}}, "pin-test", "", 0)
-	e.inbox.Install(-1, rc)
-	if e.inbox.Scheduled() {
-		e.inbox.Clear()
+	e.recv.Inbox().Install(-1, rc)
+	if e.recv.Inbox().Scheduled() {
+		e.recv.Inbox().Clear()
 		t.Error("the expired locked receipt schedules an immediate expiry callback again")
 	}
 }

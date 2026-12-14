@@ -5,6 +5,7 @@ import (
 
 	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/ids"
+	"github.com/uniclipboard/unic/engine/internal/receive"
 	"github.com/uniclipboard/unic/engine/internal/usecase"
 )
 
@@ -58,7 +59,7 @@ type SyncBackendInfo struct {
 }
 
 const (
-	TransferBackendID = PluginID(usecase.TransferBackendID)
+	TransferBackendID = PluginID(receive.TransferBackendID)
 )
 
 // TransferPart announces one part of an incoming transfer before any byte of it
@@ -98,7 +99,7 @@ type TransferContent struct {
 
 // TransferInbox is an admitted transfer. The caller writes received files
 // below Dir and then calls exactly one of Complete or Abort.
-type TransferInbox usecase.TransferInbox
+type TransferInbox receive.TransferInbox
 
 func (e *Engine) ListSyncBackends(ctx context.Context) ([]SyncBackendInfo, error) {
 	result, err := e.instance().ListSyncBackends(ctx)
@@ -110,19 +111,19 @@ func (e *Engine) ListSyncBackends(ctx context.Context) ([]SyncBackendInfo, error
 // releases reservations, and returns outcome=discarded to the backend so the
 // session stays synchronized and notifies the sender with clip_ack(discarded).
 func (e *Engine) DiscardReceive(ctx context.Context, id OperationID) error {
-	return publicError(e.instance().DiscardReceive(ctx, usecase.OperationID(id)))
+	return publicError(e.recv.DiscardReceive(ctx, ids.Operation(id)))
 }
 
 // ListReceived returns what arrived and is still listed, newest first.
 func (e *Engine) ListReceived(ctx context.Context) ([]ReceivedContent, error) {
-	result, err := e.instance().ListReceived(ctx)
+	result, err := e.recv.ListReceived(ctx)
 	return convertList(result, outReceivedContent), publicError(err)
 }
 
 // DismissReceived removes an entry from the list. Dismissing one that is gone
 // succeeds. Content a host has retained stays available to it.
 func (e *Engine) DismissReceived(ctx context.Context, id ReceiptID) error {
-	return publicError(e.instance().DismissReceived(ctx, usecase.ReceiptID(id)))
+	return publicError(e.recv.DismissReceived(ctx, ids.Receipt(id)))
 }
 
 // NotifyRelayAuthChanged wakes the relay SSE/catch-up backoff loop immediately
@@ -179,29 +180,29 @@ func (e *Engine) CancelSubmission(ctx context.Context, id RequestID) error {
 // returned as an error; nothing stays reserved. An accepted offer reserves
 // storage until Complete or Abort.
 func (e *Engine) AdmitTransfer(ctx context.Context, offer TransferOffer) (*TransferInbox, error) {
-	result, err := e.instance().AdmitTransfer(ctx, inTransferOffer(offer))
+	result, err := e.recv.AdmitTransfer(ctx, inTransferOffer(offer))
 	return (*TransferInbox)(result), publicError(err)
 }
 
 // Complete hands the received content to the pipeline: processors, history and
 // the received list, exactly as for content from a device.
 func (in *TransferInbox) Complete(c TransferContent) {
-	(*usecase.TransferInbox)(in).Complete(inTransferContent(c))
+	(*receive.TransferInbox)(in).Complete(inTransferContent(c))
 }
 
 // Abort drops the transfer and releases what admission reserved.
 func (in *TransferInbox) Abort() {
-	(*usecase.TransferInbox)(in).Abort()
+	(*receive.TransferInbox)(in).Abort()
 }
 
-func inTransferContent(v TransferContent) usecase.TransferContent {
-	return usecase.TransferContent{Representations: convertList(v.Representations, func(v TransferRepresentation) usecase.TransferRepresentation {
-		return usecase.TransferRepresentation(v)
-	}), Files: convertList(v.Files, func(v TransferFile) usecase.TransferFile { return usecase.TransferFile(v) })}
+func inTransferContent(v TransferContent) receive.TransferContent {
+	return receive.TransferContent{Representations: convertList(v.Representations, func(v TransferRepresentation) receive.TransferRepresentation {
+		return receive.TransferRepresentation(v)
+	}), Files: convertList(v.Files, func(v TransferFile) receive.TransferFile { return receive.TransferFile(v) })}
 }
 
-func inTransferOffer(v TransferOffer) usecase.TransferOffer {
-	return usecase.TransferOffer{TransferID: v.TransferID, View: v.View, Parts: convertList(v.Parts, func(v TransferPart) usecase.TransferPart { return usecase.TransferPart(v) })}
+func inTransferOffer(v TransferOffer) receive.TransferOffer {
+	return receive.TransferOffer{TransferID: v.TransferID, View: v.View, Parts: convertList(v.Parts, func(v TransferPart) receive.TransferPart { return receive.TransferPart(v) })}
 }
 
 func outBackendSubmissionResult(v delivery.BackendSubmissionResult) BackendSubmissionResult {

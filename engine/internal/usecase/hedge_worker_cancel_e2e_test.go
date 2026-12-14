@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine/internal/delivery"
+	"github.com/uniclipboard/unic/engine/internal/transport/relay"
 )
 
 type workerCancellation struct {
@@ -124,7 +125,7 @@ func checkWorkerCancelFault(r workerRow) string {
 		return "cleanup attempt was missing or treated as confirmed"
 	}
 	budget := time.Duration(cancel.DeadlineAt - cancel.StartedAt)
-	if budget < 1900*time.Millisecond || budget > relayCleanupTimeout {
+	if budget < 1900*time.Millisecond || budget > relay.CleanupTimeout {
 		return "unexpected detached DELETE deadline"
 	}
 	elapsed := time.Duration(cancel.FinishedAt - cancel.StartedAt)

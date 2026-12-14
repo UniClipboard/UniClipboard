@@ -595,14 +595,7 @@ func TestPhase1EngineNode(t *testing.T) {
 			}
 		case "discard":
 			e.lifetime.Lock()
-			var id OperationID
-			operations, _ := e.ops.All(time.Now())
-			for key, rec := range operations {
-				if op, ok := rec.(*receiveOp); ok && op.op.Receive.State == ReceiveReceiving && op.markReceiveDiscard != nil {
-					id = key
-					break
-				}
-			}
+			id := e.recv.ActiveDiscardableReceiveLocked()
 			e.lifetime.Unlock()
 			if id != "" {
 				answer.Ready = e.DiscardReceive(ctx, id) == nil
@@ -713,17 +706,13 @@ func phaseSnapshot(t *testing.T, e *Node) labReply {
 	ctx := context.Background()
 	var out labReply
 	e.lifetime.Lock()
-	out.Claims, out.SendWorkers = len(e.hedgeReceives), e.deliv.OnlineRelaySendsLocked()
+	out.Claims, out.SendWorkers = e.recv.HedgeReceiveCountLocked(), e.deliv.OnlineRelaySendsLocked()
 	e.lifetime.Unlock()
-	e.relay.mu.Lock()
-	if e.relay.assembly != nil {
+	if e.recv.HasActiveAssembly() {
 		out.Assemblies = 1
 	}
-	e.relay.mu.Unlock()
-	e.rx.mu.Lock()
-	out.Pending += len(e.rx.m)
-	e.rx.mu.Unlock()
-	nodes, _ := os.ReadDir(e.recvDir())
+	out.Pending += e.recv.PendingCount()
+	nodes, _ := os.ReadDir(e.recv.RecvDir())
 	out.Temp = len(nodes)
 	probe := phaseActive.Load()
 	if probe != nil {

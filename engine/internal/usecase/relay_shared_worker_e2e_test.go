@@ -142,7 +142,7 @@ func TestRelaySharedWorkerE2E(t *testing.T) {
 			labUntil(t, 10*time.Second, "independent durable file receipt", func() bool {
 				return receivedSharedFile(ctx, receiver, name, want)
 			})
-			mailbox := receiver.relay.fleet.Load().Mailbox(workerOrigin)
+			mailbox := receiver.deliv.Relay.Load().Mailbox(workerOrigin)
 			if mailbox == nil {
 				t.Fatal("receiver Relay mailbox missing")
 			}

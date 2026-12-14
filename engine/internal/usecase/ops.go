@@ -2,9 +2,7 @@ package usecase
 
 import (
 	"cmp"
-	"context"
 	"crypto/sha256"
-	"errors"
 	"slices"
 	"time"
 
@@ -16,11 +14,8 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/engine/internal/observability"
 	"github.com/uniclipboard/unic/engine/internal/operations"
-	"github.com/uniclipboard/unic/engine/internal/receive"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 )
-
-const receiveProgressEventMinInterval = 200 * time.Millisecond
 
 type requestIndex = operations.RequestIndex
 
@@ -68,21 +63,6 @@ func (p *pairingOp) succeed(res PairingResult, now time.Time) bool {
 
 type sendOp = delivery.SendOp
 
-// receiveOp is Receive's typed operation record for an inbound transfer.
-type receiveOp struct {
-	markReceiveDiscard *receive.Route // ordered with installation by Runtime.Lock
-	discardReceive     func()         // cancel an in-flight inbound peer receive
-	lastProgressEvent  time.Time
-	op                 Operation
-}
-
-func (r *receiveOp) Retention() (RequestID, int64, bool) {
-	return r.op.RequestID, r.op.UpdatedAtMs, r.op.Done()
-}
-
-func (r *receiveOp) Published() bool     { return true }
-func (r *receiveOp) Snapshot() Operation { return r.op.Clone() }
-
 // operationsLocked returns published operations sorted oldest-first.
 func (e *Node) operationsLocked(now time.Time) []Operation {
 	out := e.ops.List(now)
@@ -120,160 +100,8 @@ func (e *Node) reservePairingLocked(req RequestID, hash [sha256.Size]byte, phase
 	return p, false, nil
 }
 
-func (e *Node) reserveSendLocked(req RequestID, prepared bool) (*sendOp, *fault.Error) {
-	return e.deliv.ReserveSendLocked(req, prepared)
-}
-
 func (e *Node) operationIDChangedLocked(id OperationID) {
 	e.commitObjsLocked([]ObjectRef{{Type: "operation", ID: string(id)}}, EventOperations)
-}
-
-func (e *Node) sendChangedLocked(o *sendOp) {
-	e.deliv.SendChangedLocked(o)
-}
-
-func (e *Node) lookupSendLocked(id OperationID) *sendOp {
-	return e.deliv.LookupSendLocked(id)
-}
-
-func (e *Node) lookupReceiveLocked(id OperationID) *receiveOp {
-	o, _ := e.ops.Lookup(id).(*receiveOp)
-	return o
-}
-
-// startReceiveOp registers an in-memory receive operation for an admitted peer
-// transfer. If the operations table is full of unfinished operations, it returns
-// an empty ID so the receive still succeeds without blocking sync.
-func (e *Node) startReceiveOp(recv ReceiveOperation, discard func()) OperationID {
-	return e.startReceiveRoute(recv, nil, discard)
-}
-
-// Publish the route and its cancellation together, before the first event.
-func (e *Node) startReceiveRoute(recv ReceiveOperation, route *receive.Route, discard func()) OperationID {
-	e.lifetime.Lock()
-	defer e.lifetime.Unlock()
-	ms := time.Now().UnixMilli()
-	o := &receiveOp{
-		markReceiveDiscard: route,
-		discardReceive:     discard,
-		op: Operation{
-			ID: e.ops.NextID(), Kind: OperationReceive,
-			CreatedAtMs: ms, UpdatedAtMs: ms, Phase: PhaseReceiving,
-			Receive: &recv,
-		},
-	}
-	if !e.ops.Reserve(o.op.ID, o) {
-		return ""
-	}
-	e.operationIDChangedLocked(o.op.ID)
-	return o.op.ID
-}
-
-// updateReceiveProgress updates received bytes for an active inbound transfer
-// and coalesces EventOperations notifications to avoid event buffer pressure.
-func (e *Node) updateReceiveProgress(id OperationID, bytesReceived int64, partIndex int) {
-	if id == "" {
-		return
-	}
-	e.lifetime.Lock()
-	defer e.lifetime.Unlock()
-	o := e.lookupReceiveLocked(id)
-	if o == nil || o.op.Receive == nil || o.op.Receive.State != ReceiveReceiving {
-		return
-	}
-	if bytesReceived < o.op.Receive.Progress.BytesReceived {
-		return
-	}
-	if o.op.Receive.Progress.TotalBytes > 0 && bytesReceived > o.op.Receive.Progress.TotalBytes {
-		bytesReceived = o.op.Receive.Progress.TotalBytes
-	}
-	o.op.Receive.Progress.BytesReceived = bytesReceived
-	o.op.Receive.Progress.PartIndex = partIndex
-	now := time.Now()
-	o.op.UpdatedAtMs = now.UnixMilli()
-	if o.lastProgressEvent.IsZero() || now.Sub(o.lastProgressEvent) >= receiveProgressEventMinInterval || (o.op.Receive.Progress.TotalBytes > 0 && bytesReceived >= o.op.Receive.Progress.TotalBytes) {
-		o.lastProgressEvent = now
-		e.operationIDChangedLocked(o.op.ID)
-	}
-}
-
-// finishReceiveOp transitions a receive operation to its terminal state.
-func (e *Node) finishReceiveOp(id OperationID, state ReceiveState, cause error) {
-	if id == "" {
-		return
-	}
-	e.lifetime.Lock()
-	defer e.lifetime.Unlock()
-	o := e.lookupReceiveLocked(id)
-	if o == nil || o.op.Receive == nil || o.op.Receive.State != ReceiveReceiving {
-		return
-	}
-	e.finishReceiveLocked(o, state, cause)
-}
-
-func (e *Node) finishReceiveLocked(o *receiveOp, state ReceiveState, cause error) {
-	o.markReceiveDiscard, o.discardReceive = nil, nil
-	o.op.Receive.State = state
-	o.op.Phase = PhaseCompleted
-	if state == ReceiveCommitted && o.op.Receive.Progress.TotalBytes > 0 {
-		o.op.Receive.Progress.BytesReceived = o.op.Receive.Progress.TotalBytes
-	}
-	if state == ReceiveFailed && cause != nil {
-		if ee, ok := errors.AsType[*fault.Error](cause); ok {
-			cloned := *ee
-			o.op.Error = &cloned
-		} else {
-			o.op.Error = fault.New(fault.Unavailable, "receive failed")
-		}
-	}
-	o.op.UpdatedAtMs = time.Now().UnixMilli()
-	e.operationIDChangedLocked(o.op.ID)
-}
-
-// DiscardReceive cancels an in-flight inbound peer receive operation. The
-// receiver immediately stops writing to disk, deletes unpublished staging files,
-// releases reservations, and returns outcome=discarded to the backend so the
-// session stays synchronized and notifies the sender with clip_ack(discarded).
-func (e *Node) DiscardReceive(ctx context.Context, id OperationID) error {
-	release, gerr := e.lifetime.Admit(ctx, lifecycle.AdmitMutation)
-	if gerr != nil {
-		return gerr
-	}
-	defer release()
-	e.lifetime.Lock()
-	rec := e.ops.Retained(id, time.Now())
-	if rec == nil {
-		foreign := e.ops.Foreign(id)
-		e.lifetime.Unlock()
-		if foreign {
-			return fault.New(fault.ResourceExpired, "the operation belongs to an earlier instance")
-		}
-		return fault.New(fault.NotFound, "no such operation (it may have expired)")
-	}
-	o, ok := rec.(*receiveOp)
-	if !ok || o.op.Receive == nil {
-		e.lifetime.Unlock()
-		return fault.New(fault.InvalidArgument, "operation is not a receive transfer")
-	}
-	switch o.op.Receive.State {
-	case ReceiveDiscarded:
-		e.lifetime.Unlock()
-		return nil
-	case ReceiveCommitted, ReceiveFailed:
-		e.lifetime.Unlock()
-		return fault.New(fault.Conflict, "receive operation already finished")
-	}
-	if o.markReceiveDiscard != nil && !o.markReceiveDiscard.Discard() {
-		e.lifetime.Unlock()
-		return fault.New(fault.Conflict, "delivery already committed")
-	}
-	fn := o.discardReceive
-	e.finishReceiveLocked(o, ReceiveDiscarded, nil)
-	e.lifetime.Unlock()
-	if fn != nil {
-		fn()
-	}
-	return nil
 }
 
 // Runtime returns the Runtime owner handle for direct SDK wiring.

@@ -4,6 +4,7 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/ids"
+	"github.com/uniclipboard/unic/engine/internal/receive"
 	"github.com/uniclipboard/unic/engine/internal/usecase"
 )
 
@@ -763,7 +764,7 @@ func outReceiveOperation(v usecase.ReceiveOperation) ReceiveOperation {
 	}
 }
 
-func outReceivedContent(v usecase.ReceivedContent) ReceivedContent {
+func outReceivedContent(v receive.ReceivedContent) ReceivedContent {
 	return ReceivedContent{
 		ReceiptID:           ReceiptID(v.ReceiptID),
 		Content:             outContentDescriptor(v.Content),

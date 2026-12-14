@@ -2,12 +2,12 @@ package usecase
 
 import (
 	"github.com/uniclipboard/unic/engine/internal/clipboard"
-	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/devices"
 	"github.com/uniclipboard/unic/engine/internal/events"
 	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/engine/internal/operations"
 	syncpolicy "github.com/uniclipboard/unic/engine/internal/policy"
+	"github.com/uniclipboard/unic/engine/internal/receive"
 	lifetime "github.com/uniclipboard/unic/engine/internal/runtime"
 )
 
@@ -83,6 +83,8 @@ type (
 	SubmissionResult = operations.SubmissionResult
 
 	ApplyState = clipboard.ApplyState
+
+	ReceivedContent = receive.ReceivedContent
 
 	EventKind = events.Kind
 	ObjectRef = events.ObjectRef
@@ -252,23 +254,6 @@ type State struct {
 	Received        []ReceivedContent `json:"received"`
 	HistoryRevision uint64            `json:"history_revision,string"`
 	ActiveApply     *ActiveApply      `json:"active_apply,omitempty"`
-}
-
-// ReceivedContent is content that arrived from a paired device.
-type ReceivedContent struct {
-	ReceiptID           ReceiptID          `json:"receipt_id"`
-	Content             content.Descriptor `json:"content"`
-	PeerID              ids.Device         `json:"peer_id,omitempty"`
-	ChannelID           string             `json:"channel_id,omitempty"`
-	AutoApply           bool               `json:"auto_apply,omitempty"`
-	ReceivedAtMs        int64              `json:"received_at_ms"`
-	ExpiresAtMs         int64              `json:"expires_at_ms"`
-	ApplyState          ApplyState         `json:"apply_state"`
-	DeliveryMode        DeliveryMode       `json:"delivery_mode"`
-	SendSeq             uint64             `json:"send_seq,omitempty"`
-	SendIntent          string             `json:"send_intent,omitempty"`
-	AutoApplySuperseded bool               `json:"auto_apply_superseded,omitempty"`
-	HistoryID           HistoryID          `json:"history_id,omitempty"`
 }
 
 // Event announces one change.

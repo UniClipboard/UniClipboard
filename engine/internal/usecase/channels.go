@@ -7,7 +7,6 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/ids"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
-	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/plugin"
 	"github.com/uniclipboard/unic/plugin/rpc"
 )
@@ -72,24 +71,4 @@ func (e *Node) PairChannel(ctx context.Context, req PairChannelRequest) (Channel
 		return Channel{}, ferr
 	}
 	return ch, nil
-}
-
-func (e *Node) receiveFromChannel(_ context.Context, backendID ids.Plugin, channelID string, r plugin.Received) error {
-	declined := fault.New(fault.Unavailable, "the content was declined")
-	req := receiveRequest{sourceApplication: r.SourceApplication, backend: backendID, channel: channelID, source: ids.Device(channelID), origin: channelID, transfer: r.Transfer, view: r.View}
-	var snap clip.Snapshot
-	for _, p := range r.Parts {
-		if p.MIME == "" || len(p.Data) == 0 {
-			return declined
-		}
-		req.total += int64(len(p.Data))
-		req.parts = append(req.parts, receivePart{mime: p.MIME, size: int64(len(p.Data))})
-		snap.Parts = append(snap.Parts, clip.Part{Format: p.MIME, Data: p.Data})
-	}
-	adm, ok := e.admitReceive(req)
-	if !ok {
-		return declined
-	}
-	adm.Done(snap, "", true)
-	return nil
 }

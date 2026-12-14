@@ -66,7 +66,7 @@ var allowed = map[string][]string{
 	"history":       {"content", "plugins", "policy", "ids", "runtime", "events", "observability"},
 	"devices":       {"operations", "policy", "transport", "ids", "runtime", "events", "observability"},
 	"delivery":      {"devices", "policy", "content", "history", "operations", "plugins", "transport", "ids", "runtime", "events", "observability"},
-	"receive":       {"content", "devices", "history", "plugins", "policy", "clipboard", "operations", "transport", "ids", "runtime", "events", "observability"},
+	"receive":       {"content", "devices", "delivery", "history", "plugins", "policy", "submission", "clipboard", "operations", "transport", "ids", "runtime", "events", "observability"},
 }
 
 func sdk(dir, tag string) *types.Package {

@@ -25,13 +25,13 @@ func dedupNode(t *testing.T, mutate func(*Options)) node {
 }
 
 func clipReq(backend ids.Plugin, transfer, view, text string) receiveRequest {
-	return receiveRequest{backend: backend, source: sender, origin: string(sender), transfer: transfer, view: view,
-		total: int64(len(text)), parts: []receivePart{{mime: content.MimeText, size: int64(len(text))}}}
+	return receiveRequest{Backend: backend, Source: sender, Origin: string(sender), Transfer: transfer, View: view,
+		Total: int64(len(text)), Parts: []receivePart{{MIME: content.MimeText, Size: int64(len(text))}}}
 }
 
 // receiveVia runs one whole receive and reports whether it was admitted.
 func receiveVia(e *Node, req receiveRequest, text string) bool {
-	adm, ok := e.admitReceive(req)
+	adm, ok := e.recv.AdmitReceive(req)
 	if !ok {
 		return false
 	}
@@ -77,7 +77,7 @@ func TestSameTransferViaTwoBackendsIsCommittedOnce(t *testing.T) {
 	}
 	// The identity is the authenticated sender: another device's identical IDs do not collide.
 	other := clipReq("test.a", "t1", "h1", "hello")
-	other.source, other.origin = "peer-2", "peer-2"
+	other.Source, other.Origin = "peer-2", "peer-2"
 	allowPeer(n.e, "peer-2")
 	if !receiveVia(n.e, other, "hello") {
 		t.Fatal("a different sender must not be deduplicated against this one")
@@ -86,11 +86,11 @@ func TestSameTransferViaTwoBackendsIsCommittedOnce(t *testing.T) {
 
 func TestConcurrentArrivalsAndFailedFirstCopy(t *testing.T) {
 	n := dedupNode(t, nil)
-	first, ok := n.e.admitReceive(clipReq("test.a", "t1", "h1", "hello"))
+	first, ok := n.e.recv.AdmitReceive(clipReq("test.a", "t1", "h1", "hello"))
 	if !ok {
 		t.Fatal("first copy")
 	}
-	if _, ok := n.e.admitReceive(clipReq("test.b", "t1", "h1", "hello")); ok {
+	if _, ok := n.e.recv.AdmitReceive(clipReq("test.b", "t1", "h1", "hello")); ok {
 		t.Fatal("the second copy must wait out, not race, the first")
 	}
 	// The first copy fails; its placeholder is gone and a new arrival may try.
@@ -163,10 +163,10 @@ func TestDedupSurvivesRestartAndIsBounded(t *testing.T) {
 func TestAdmissionRefusals(t *testing.T) {
 	n := dedupNode(t, nil)
 	cases := map[string]func(*receiveRequest){
-		"origin differs from the authenticated sender": func(r *receiveRequest) { r.origin = "someone-else" },
-		"empty transfer id":                            func(r *receiveRequest) { r.transfer = "" },
-		"empty view hash":                              func(r *receiveRequest) { r.view = "" },
-		"nothing to receive":                           func(r *receiveRequest) { r.total = 0 },
+		"origin differs from the authenticated sender": func(r *receiveRequest) { r.Origin = "someone-else" },
+		"empty transfer id":                            func(r *receiveRequest) { r.Transfer = "" },
+		"empty view hash":                              func(r *receiveRequest) { r.View = "" },
+		"nothing to receive":                           func(r *receiveRequest) { r.Total = 0 },
 	}
 	for name, mut := range cases {
 		req := clipReq("test.a", "t-"+name, "h", "abc")

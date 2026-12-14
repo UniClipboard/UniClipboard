@@ -8,6 +8,7 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/engine/internal/observability"
+	"github.com/uniclipboard/unic/engine/internal/receive"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 	"github.com/uniclipboard/unic/internal/audit"
 	"github.com/uniclipboard/unic/plugin"
@@ -162,18 +163,18 @@ func TestAuditTransportPathRecording(t *testing.T) {
 	})
 
 	t.Run("relay_path_evidence_keeps_known_p2p_path_only", func(t *testing.T) {
-		var p2pEv, relayEv relayPathEvidence
-		p2pEv.recordTransportPath("unknown")
-		p2pEv.recordTransportPath("derp")
-		p2pEv.recordTransportPath("unknown")
-		p2pEv.record(1024, 5*time.Millisecond)
-		relayEv.record(512, 3*time.Millisecond)
+		var p2pEv, relayEv receive.RelayPathEvidence
+		p2pEv.RecordTransportPath("unknown")
+		p2pEv.RecordTransportPath("derp")
+		p2pEv.RecordTransportPath("unknown")
+		p2pEv.Record(1024, 5*time.Millisecond)
+		relayEv.Record(512, 3*time.Millisecond)
 
-		p2pOut := p2pEv.auditPath()
+		p2pOut := p2pEv.AuditPath()
 		if p2pOut == nil || p2pOut.TransportPath != "derp" {
 			t.Fatalf("p2p auditPath = %+v, want transport_path=derp", p2pOut)
 		}
-		relayOut := relayEv.auditPath()
+		relayOut := relayEv.AuditPath()
 		if relayOut == nil || relayOut.TransportPath != "" {
 			t.Fatalf("relay auditPath = %+v, want empty transport_path", relayOut)
 		}

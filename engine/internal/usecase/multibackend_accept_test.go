@@ -102,7 +102,7 @@ func TestBackendsShareOneStorageQuota(t *testing.T) {
 			if i%2 == 1 {
 				backend = "test.b"
 			}
-			if adm, ok := n.e.admitReceive(clipReq(backend, fmt.Sprint("t", i), "h", text)); ok {
+			if adm, ok := n.e.recv.AdmitReceive(clipReq(backend, fmt.Sprint("t", i), "h", text)); ok {
 				admitted.Add(1)
 				_ = adm // keep the reservation: the clip is still arriving
 			}

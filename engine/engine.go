@@ -20,6 +20,7 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/events"
 	"github.com/uniclipboard/unic/engine/internal/history"
 	"github.com/uniclipboard/unic/engine/internal/observability"
+	"github.com/uniclipboard/unic/engine/internal/receive"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 	"github.com/uniclipboard/unic/engine/internal/submission"
 	"github.com/uniclipboard/unic/engine/internal/usecase"
@@ -37,6 +38,7 @@ type Engine struct {
 	deliv  *delivery.Service
 	sub    *submission.Service
 	clip   *clipboard.Service
+	recv   *receive.Service
 	node   *usecase.Node
 	_      [0]func() // A running Engine is a handle, never a comparable value.
 }
@@ -58,7 +60,7 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 	if err != nil {
 		return nil, publicError(err)
 	}
-	return &Engine{rt: n.Runtime(), ev: n.Events(), obs: n.Observability(), cs: n.Content(), hist: n.History(), dev: n.Devices(), offers: n.Offers(), deliv: n.Delivery(), sub: n.Submission(), clip: n.Clipboard(), node: n}, nil
+	return &Engine{rt: n.Runtime(), ev: n.Events(), obs: n.Observability(), cs: n.Content(), hist: n.History(), dev: n.Devices(), offers: n.Offers(), deliv: n.Delivery(), sub: n.Submission(), clip: n.Clipboard(), recv: n.Receive(), node: n}, nil
 }
 
 func admitVal[T any](ctx context.Context, e *Engine, class lifecycle.AdmissionClass, fn func() (T, error)) (T, error) {

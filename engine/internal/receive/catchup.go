@@ -1,8 +1,9 @@
-package usecase
+package receive
 
 import (
 	"time"
 
+	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/engine/internal/operations"
 	"github.com/uniclipboard/unic/internal/audit"
@@ -11,10 +12,6 @@ import (
 	"github.com/uniclipboard/unic/internal/wire"
 )
 
-type catchupClipboard = operations.CatchupClipboard
-
-// catchupState owns pending requests, receive claims, and the order of competing
-// receives. Runtime.Lock serializes this state with receipt and clipboard updates.
 type catchupState struct {
 	pending           map[ids.Device]catchupPending
 	inFlight          map[catchupReceiveKey]struct{}
@@ -24,7 +21,7 @@ type catchupState struct {
 type catchupPending struct {
 	candidateID         string
 	sourceSequence      uint64
-	clipboardCheckpoint catchupClipboard
+	clipboardCheckpoint operations.CatchupClipboard
 	requestTraceID      string
 	expiresAt           time.Time
 }
@@ -34,15 +31,15 @@ type catchupReceiveKey struct {
 	sequence uint64
 }
 
-func (s *catchupState) checkpoint(epoch string, seq uint64) catchupClipboard {
-	return catchupClipboard{Epoch: epoch, Sequence: seq, ReceiveGeneration: s.receiveGeneration}
+func (s *catchupState) checkpoint(epoch string, seq uint64) operations.CatchupClipboard {
+	return operations.CatchupClipboard{Epoch: epoch, Sequence: seq, ReceiveGeneration: s.receiveGeneration}
 }
 
 func (s *catchupState) advanceReceive() {
 	s.receiveGeneration++
 }
 
-func catchupDeferReason(checkpoint, current catchupClipboard) string {
+func catchupDeferReason(checkpoint, current operations.CatchupClipboard) string {
 	switch {
 	case checkpoint.Epoch == "" || checkpoint.Epoch != current.Epoch:
 		return audit.ReasonClipboardBaseline
@@ -119,57 +116,58 @@ func (s *catchupState) releaseReceive(key catchupReceiveKey) {
 	delete(s.inFlight, key)
 }
 
-func (req receiveRequest) catchupVersionedText() bool {
-	return req.backend == BackendTailcat && req.channel == "" && !req.ephemeral && req.sendSeq != 0 &&
-		req.sendIntent == wire.SendIntentAutomatic && len(req.parts) == 1 && !req.parts[0].file && req.parts[0].mime == clip.Text
+func (req ReceiveRequest) catchupVersionedText() bool {
+	return req.Backend == delivery.BackendTailcat && req.Channel == "" && !req.Ephemeral && req.SendSeq != 0 &&
+		req.SendIntent == wire.SendIntentAutomatic && len(req.Parts) == 1 && !req.Parts[0].File && req.Parts[0].MIME == clip.Text
 }
 
-func (e *Node) claimCatchupReceive(req receiveRequest, sequencedText bool) (func(), receiveResult) {
+func (s *Service) claimCatchupReceive(req ReceiveRequest, sequencedText bool) (func(), receiveResult) {
 	if !sequencedText {
-		if req.catchupID != "" {
+		if req.CatchupID != "" {
 			return nil, receiveRejected
 		}
 		return nil, receiveAdmitted
 	}
-	e.lifetime.Lock()
-	defer e.lifetime.Unlock()
-	key := catchupReceiveKey{peer: req.source, sequence: req.sendSeq}
-	if result := e.catchup.claimReceive(e.st, key, req.catchupID, req.view, time.Now(), e.res.SyncDedupTTL); result != receiveAdmitted {
+	s.rt.Lock()
+	defer s.rt.Unlock()
+	key := catchupReceiveKey{peer: req.Source, sequence: req.SendSeq}
+	if result := s.catchup.claimReceive(s.st, key, req.CatchupID, req.View, time.Now(), s.pol.Resources.SyncDedupTTL); result != receiveAdmitted {
 		return nil, result
 	}
 	return func() {
-		e.lifetime.Lock()
-		e.catchup.releaseReceive(key)
-		e.lifetime.Unlock()
+		s.rt.Lock()
+		s.catchup.releaseReceive(key)
+		s.rt.Unlock()
 	}, receiveAdmitted
 }
 
-func (e *Node) catchupApplyReasonLocked(r *receipt) string {
-	if !r.catchup || r.catchupManualReason != "" {
-		return r.catchupManualReason
+func (s *Service) catchupApplyReasonLocked(r *Receipt) string {
+	if !r.Catchup || r.CatchupManualReason != "" {
+		return r.CatchupManualReason
 	}
-	current := e.catchup.checkpoint(e.clip.CheckpointLocked())
-	return catchupDeferReason(r.catchupClipboard, current)
+	current := s.catchup.checkpoint(s.clip.CheckpointLocked())
+	return catchupDeferReason(r.CatchupClipboard, current)
 }
 
-func (e *Node) deferCatchupApplicationLocked(r *receipt) bool {
-	if r.catchupManualReason != "" {
+func (s *Service) deferCatchupApplicationLocked(r *Receipt) bool {
+	if r.CatchupManualReason != "" {
 		return true
 	}
-	reason := e.catchupApplyReasonLocked(r)
+	reason := s.catchupApplyReasonLocked(r)
 	if reason == "" {
 		return false
 	}
-	r.catchupManualReason = reason
-	e.auditCatchupApplyDeferred(r.auditTraceID, reason)
+	r.CatchupManualReason = reason
+	s.obs.RecordCatchupApplyDeferred(r.AuditTraceID, reason)
 	return true
 }
 
-func (e *Node) deferCatchupApplicationsLocked() {
+// DeferCatchupApplicationsLocked implements clipboard.ReceiptSource.
+func (s *Service) DeferCatchupApplicationsLocked() {
 	now := time.Now()
-	for _, r := range e.inbox.Items() {
-		if r.catchup && r.ApplyState.Candidate(r.expires, now) {
-			e.deferCatchupApplicationLocked(r)
+	for _, r := range s.inbox.Items() {
+		if r.Catchup && r.ApplyState.Candidate(r.Expires, now) {
+			s.deferCatchupApplicationLocked(r)
 		}
 	}
 }

@@ -22,6 +22,8 @@ after implementation. No production code changed during this design review.
 | **Final replacement (`343a37684`), SDK root** | **12** | **266** | **96** | **117** | **99** |
 | **Final replacement (`343a37684`), `internal/usecase`** | **0 (deleted)** | **0** | **0** | **0** | **0** |
 | **Final replacement (`343a37684`), whole Engine** | **183** | **2,130** | **6,273** | **6,933** | **292** |
+| **Post-audit remediation (`436f4dd98`), SDK root** | **12** | **266** | **96** | **117** | **99** |
+| **Post-audit remediation (`436f4dd98`), whole Engine** | **183** | **2,146** | **6,331** | **7,008** | **293** |
 
 **The paused architecture fails the ownership goal.** Decisions fell by 734
 and cognitive complexity by 2,079 across Engine. The number of functions
@@ -338,9 +340,31 @@ Only scratch files are written by the overlays.
 | 5-case `-race` timing sample (macOS arm64, Apple M4, `./engine` test binary) | **Comparable** | Reference (`a6fd2cfac`): wall median `7.35 s` (`8.27, 7.35, 7.26 s`), peak RSS median `416,514,048` B. Final candidate (`./engine`): wall median `7.38 s` (`8.20, 7.33, 7.38 s`, `+0.4%`), peak RSS median `422,313,984` B (`+1.4%`). |
 | `BenchmarkOriginalImageImport` (5 runs median, Apple M4) | **Improved throughput** | **PNG**: `109,902 ns/op`, `28,645.57 MB/s` (`+18.3%` vs ref `130,036 ns/op`), `3,156,174 B/op` (`-169 B`), `22 allocs/op` (`+2`). **JPEG**: `838,693 ns/op`, `1,121.66 MB/s` (`+30.1%` vs ref `1,091,265 ns/op`), `50,863 B/op` (`+66 B`), `58 allocs/op` (`+2`). **TIFF8MiB**: `5,579,425 ns/op`, `1,503.49 MB/s` (`+67.0%` vs ref `9,318,837 ns/op`), `37,404 B/op` (`-1 B`), `59 allocs/op` (`+1`). |
 
-#### 5. Open / Unverified Risks
+#### 5. Post-Audit Remediation & Re-Verification (`0e9425e87`..`436f4dd98`)
 
-1. **Whole-Engine complexity numeric target**: `6,273 decisions / 6,933 cognitive` remains above the proposed `5,700 / 5,800` ceiling (though below the paused snapshot's `6,363 / 6,994` and `-11.6% / -23.6%` below baseline) and is explicitly left open rather than compromising behavior or readability.
+Independent audit review identified 7 concrete behavioral issues (3 rewrite regressions and 4 baseline defects) and 3 remaining architectural issues. Every issue was reproduced test-first (TDD) and fixed in a single-topic commit:
+
+| Category | Commit | Root Cause & Fix | Regression Test (`-race`) |
+| --- | --- | --- | --- |
+| P1 Regression: Send queue cancellation race | `0e9425e87` | `Scheduler.Enqueue` checked `j.err()` before locking `Scheduler.mu`; moved check inside `s.mu.Lock()` before modifying `q.pending` or preempting `q.active`. | `TestSchedulerEnqueueCancelledWhileWaitingForLockDoesNotReplacePending` |
+| P1 Regression: Invalidated apply ticket still pins receipt | `c378728f8` | `clipboard.Service.IsPinnedLocked` omitted `!cur.Invalidated()`; added guard so released receipts can be dismissed immediately after suspend/resume. | `TestInvalidatedApplyDoesNotPinReceived` |
+| P2 Regression: Subscription snapshot JSON `null` vs `[]` | `e2e3f78b9` | `cloneState` used `append([]T(nil), ...)` turning non-nil empty slices into `nil`; switched to `slices.Clone` so `GetState` and `SubscribeEvents.Snapshot` JSON match byte-for-byte. | `TestSubscribeSnapshotMatchesGetStateJSON` |
+| P1 Baseline (0066 §237): Uncertain post-body write auto-retries | `21cadc71c` | `peerDelivery.stream` hardcoded `uncertain=false` in `NextAction` instead of propagating `peerSendSource` `awaiting_receipt`; propagated `sendAttempt{result, authorized, uncertain}` so lost receipt after body write stops after 1 attempt with `failed`/`local_written`. | `TestPeerSendDoesNotAutoRetryAfterAwaitingReceipt` |
+| P1 Baseline: Premature storage quota release | `b48880bca` | Deleting/evicting history lowered `hist.Bytes` while `content.Blobs` kept retired blobs on disk for active leases/readers; added `Blobs.RetiredBytes()` charged in `Store.shortfallLocked`, atomic transition in `RefreshLocked`, `DetachOwned`, and pinned-blob exclusion in `Retention`. | `TestRetainedHistoryBlobCountsAgainstStorageQuota` |
+| P1 Baseline: `PairCandidate` conflict persists retry request | `0f9d982c5` | `PairCandidate` persisted `RequestCandidate` before `startPairing` checked runtime state and `RequestID` conflict; moved persistence into an acceptance hook invoked only after new pairing admission. | `TestPairCandidateConflictDoesNotPersistRetryRequest` |
+| P2 Baseline: `UpdateSettings` allowed after `Stop` | `ae42a2812` | `UpdateSettings` and `UpdateHostCapabilities` used `AdmitMutation` (open in `Stopped`); added `AdmitConfigMutate` (allowed only in `Created` or `Running`) plus locked phase check per `engine-contract.md`. | `TestStoppedEngineRejectsSettingsAndCapabilitiesMutation` |
+| Arch: Decouple `history.Maintainer.SweepTick` | `57613658f` | Removed `SweepLAN` and `RetryCandidates` from History; gave Delivery (`LANSweepEvery`) and Devices (`CandidateRetryEvery`) independent timers managed by `runtime.Controller`. | `TestCandidateRetryIsIndependentOfHistorySweepCadence` |
+| Arch: Unify Receive occupancy & LAN commit/cancel boundary | `db6060de7` | Routed LAN file receives through `startReceiveRoute` with `Route.Seal()` atomically under `rt.Lock` with `PublishHistoryLocked` (removing `startReceiveOp`), and unified wire/hedge/catch-up occupancy claims and releases under one `rt.Lock` critical section. | `TestLANReceivePostCommitDiscardRejectedAfterSeal`, `TestLANReceivePreCommitDiscardCancelsBeforeSeal`, `TestUnifiedClaimReceiveAtomicOccupancyAndRollback` |
+| Arch: Retire legacy Delivery orchestration wrappers | `436f4dd98` | Deleted `DispatchHost`, `SubmissionDispatch`, `backendReadiness`, `plannedPeerSend`, `peerDelivery`, and `scheduledPeerSend`; collapsed into single `Dispatch` (`PublishLocked`/`AbandonLocked`/`Release`, returning `PreparedDispatch`) and single `peerTarget`. | Delivery/submission/publication/peerflow `-race` suite |
+
+**Re-verification at `436f4dd98`**:
+- `make arch-check BASE=a6fd2cfac`: **PASSED** for both `tags=""` and `tags="unic_e2e"` (`SDK root: 12 / 266 / 96 / 117 / 99`; `All Engine: 183 / 2,146 / 6,331 / 7,008 / 293`).
+- `TMPDIR=/private/tmp go test -race -count=1 ./...`: **PASSED** (`6m8s`, 0 failures, 0 races across all repository packages).
+- 9/9 single-owner rule drills (`-race`, Go `-overlay`): **PASSED (36/36 stages, `4m54s`)**.
+
+#### 6. Open / Unverified Risks
+
+1. **Whole-Engine complexity numeric target & honest accounting**: `6,331 decisions / 7,008 cognitive` (after adding the 7 bug fixes and domain-independent timers) remains above the proposed `5,700 / 5,800` ceiling (`-10.8% / -22.8%` below baseline `7,097 / 9,073`) and is explicitly left open rather than compromising correctness or readability. Note also that mechanical table-driven validation formatting (such as `firstRuleError` in `engine/internal/plugins/spec.go`, which shifted decision counts from 78 to 44 while preserving the same validation rules) improves readability only and is **not** counted as eliminated business complexity.
 2. **Environment-gated tests**: the 8 opt-in env-gated Engine tests (`TestLANDirectExplicitFilesEndToEnd`, `TestPhase1*`, `TestPhase2*`, `TestRelaySharedWorkerE2E`) and physical multi-device acceptance remain outside local automated runs.
 3. **Pre-existing CLI fixture defects**: `e2e/cli/sync_plugin_workflow_e2e_test.go` (`downloadsDir` provisioning and stale CLI config key at line 607) predates 0066 on `a6fd2cfac` and is tracked outside Engine scope.
 

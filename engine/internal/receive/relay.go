@@ -57,6 +57,13 @@ func (r *RelayReceipts) Record(env relaycrypto.Envelope, outcome Outcome) {
 	remember(r.completed, relayKey{env.SenderID, env.TransferID}, receipt{env.Sig, env.ExpiresMs, outcome}, func(v receipt) int64 { return v.expires })
 }
 
+var storeRelayOutcomes = map[store.RelayReceipt]Outcome{
+	store.RelayReceiptConflict:  Rejected,
+	store.RelayReceiptHistory:   History,
+	store.RelayReceiptTemporary: Temporary,
+	store.RelayReceiptDiscarded: Discarded,
+}
+
 func (r *RelayReceipts) Lookup(env relaycrypto.Envelope, active bool, now time.Time) (Outcome, error) {
 	rec := r.completed[relayKey{env.SenderID, env.TransferID}]
 	if rec.expires > now.UnixMilli() {
@@ -69,18 +76,7 @@ func (r *RelayReceipts) Lookup(env relaycrypto.Envelope, active bool, now time.T
 		return Unconfirmed, nil
 	}
 	status, err := r.db.LookupRelayReceipt(env.SenderID, env.TransferID, env.Sig, now.UnixMilli(), r.ttl.Milliseconds())
-	switch status {
-	case store.RelayReceiptConflict:
-		return Rejected, err
-	case store.RelayReceiptHistory:
-		return History, err
-	case store.RelayReceiptTemporary:
-		return Temporary, err
-	case store.RelayReceiptDiscarded:
-		return Discarded, err
-	default:
-		return Unconfirmed, err
-	}
+	return storeRelayOutcomes[status], err
 }
 
 func (r *RelayReceipts) Delay(env relaycrypto.Envelope, until time.Time) {

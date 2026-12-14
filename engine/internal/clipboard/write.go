@@ -1,6 +1,7 @@
 package clipboard
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"strconv"
 	"time"
@@ -153,11 +154,7 @@ func (s *State[L, T]) Finish(r ApplyResult[L], key string) (Completion, *fault.E
 	case conflict != nil:
 		return Completion{Failed, "failed", fault.Conflict}, conflict
 	case r.Outcome == Failed:
-		code := fault.Code(r.ErrorCode)
-		if code == "" {
-			code = fault.Internal
-		}
-		return Completion{Failed, "failed", code}, nil
+		return Completion{Failed, "failed", cmp.Or(fault.Code(r.ErrorCode), fault.Internal)}, nil
 	case r.Outcome == Deferred:
 		return Completion{Deferred, "deferred", fault.Code(r.ErrorCode)}, nil
 	}

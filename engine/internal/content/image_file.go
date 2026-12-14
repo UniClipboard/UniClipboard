@@ -24,45 +24,59 @@ const (
 	maxImageFilePixels = 16 << 20
 )
 
+var supportedImageFileFormats = map[string]bool{
+	"png": true, "jpeg": true, "webp": true,
+}
+
+func singleImageFile(c *Object) *Part {
+	var file *Part
+	for _, part := range c.Parts {
+		if part.Desc.MIME == directory.MIME || part.Desc.MIME == directory.ReferenceMIME {
+			return nil
+		}
+		if part.Desc.Kind != PartFile {
+			continue
+		}
+		if file != nil {
+			return nil
+		}
+		file = part
+	}
+	return file
+}
+
+func readImageFilePNG(ctx context.Context, file *Part) ([]byte, *fault.Error) {
+	if file.Desc.Size <= 0 || file.Desc.Size > maxImageFileBytes {
+		return nil, nil
+	}
+	r, err := OpenPart(ctx, file)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = r.Close() }()
+	data, readErr := io.ReadAll(io.LimitReader(ContextReader{Context: ctx, Reader: r}, file.Desc.Size+1))
+	if readErr != nil {
+		return nil, SourceErr(ctx, readErr)
+	}
+	if int64(len(data)) != file.Desc.Size {
+		return nil, fault.New(fault.SourceChanged, "the image file changed during reading")
+	}
+	return NormalizeImageFilePNG(data), nil
+}
+
 // ImageFilePNG projects a single image file into a PNG representation part and
 // clipboard hash for backends that deliver image files as images. Returns nil
 // part when the object is not a single eligible image file.
 func ImageFilePNG(ctx context.Context, c *Object) (*Part, string, *fault.Error) {
-	var file *Part
-	for _, part := range c.Parts {
-		if part.Desc.MIME == directory.MIME || part.Desc.MIME == directory.ReferenceMIME {
-			return nil, "", nil
-		}
-		if part.Desc.Kind == PartFile {
-			if file != nil {
-				return nil, "", nil
-			}
-			file = part
-		}
-	}
+	file := singleImageFile(c)
 	if file == nil {
 		return nil, "", nil
 	}
 	pngBytes := NormalizeImageFilePNG(c.FileImagePNG)
 	if pngBytes == nil {
-		if file.Desc.Size <= 0 || file.Desc.Size > maxImageFileBytes {
-			return nil, "", nil
-		}
-		r, err := OpenPart(ctx, file)
-		if err != nil {
+		var err *fault.Error
+		if pngBytes, err = readImageFilePNG(ctx, file); err != nil || pngBytes == nil {
 			return nil, "", err
-		}
-		defer func() { _ = r.Close() }()
-		data, readErr := io.ReadAll(io.LimitReader(ContextReader{Context: ctx, Reader: r}, file.Desc.Size+1))
-		if readErr != nil {
-			return nil, "", SourceErr(ctx, readErr)
-		}
-		if int64(len(data)) != file.Desc.Size {
-			return nil, "", fault.New(fault.SourceChanged, "the image file changed during reading")
-		}
-		pngBytes = NormalizeImageFilePNG(data)
-		if pngBytes == nil {
-			return nil, "", nil
 		}
 	}
 	if err := ctx.Err(); err != nil {
@@ -81,12 +95,7 @@ func NormalizeImageFilePNG(data []byte) []byte {
 		return nil
 	}
 	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > maxImageFilePixels/cfg.Height {
-		return nil
-	}
-	switch format {
-	case "png", "jpeg", "webp":
-	default:
+	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > maxImageFilePixels/cfg.Height || !supportedImageFileFormats[format] {
 		return nil
 	}
 	img, _, err := image.Decode(bytes.NewReader(data))

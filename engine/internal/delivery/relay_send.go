@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -285,10 +286,7 @@ func (b *PeerBackend) uploadRelay(ctx context.Context, plan relayPlan, h Dispatc
 	if result.Receipt == rpc.ReceiptRemoteDiscarded {
 		deleteRelayTransfer(context.Background(), cli, plan.route, env.TransferID)
 	}
-	if result.Receipt == "" {
-		result.Receipt = RelayStored
-	}
-	return transferFact{Receipt: ReceiptStage(result.Receipt), Route: route}, nil
+	return transferFact{Receipt: ReceiptStage(cmp.Or(result.Receipt, RelayStored)), Route: route}, nil
 }
 
 func (p relayPlan) stored(h DispatchReporter) transferFact {

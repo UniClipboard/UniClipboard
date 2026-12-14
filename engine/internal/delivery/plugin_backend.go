@@ -283,34 +283,31 @@ func (s pluginSyncHost) Register(targets []string) error {
 	return nil
 }
 
+var pluginSyncStateSpecs = map[plugin.SyncState]struct {
+	state       TargetState
+	traceResult observability.DiagnosticResult
+	traceCode   fault.Code
+	terminal    bool
+}{
+	plugin.SyncSending:    {TargetSending, "", "", false},
+	plugin.SyncSent:       {TargetSent, "succeeded", "", true},
+	plugin.SyncSuperseded: {TargetSuperseded, "superseded", "", true},
+	plugin.SyncFailed:     {TargetFailed, "failed", fault.Unavailable, true},
+}
+
 func (s pluginSyncHost) Report(target string, st plugin.SyncState, cause error) {
-	var ts TargetState
-	var traceResult observability.DiagnosticResult
-	var traceCode fault.Code
-	terminal := false
-	switch st {
-	case plugin.SyncSending:
-		ts = TargetSending
-	case plugin.SyncSent:
-		ts = TargetSent
-		traceResult, terminal = "succeeded", true
-	case plugin.SyncSuperseded:
-		ts = TargetSuperseded
-		traceResult, terminal = "superseded", true
-	case plugin.SyncFailed:
-		ts = TargetFailed
-		traceResult, traceCode, terminal = "failed", fault.Unavailable, true
-	default:
-		ts = TargetQueued
+	spec, ok := pluginSyncStateSpecs[st]
+	if !ok {
+		spec.state = TargetQueued
 	}
-	if terminal {
+	if spec.terminal {
 		s.mu.Lock()
 		end := s.spans[target]
 		delete(s.spans, target)
 		s.mu.Unlock()
 		if end != nil {
-			end(observability.TraceSpanFinish{Result: traceResult, Code: traceCode, Backend: s.diagBackend(), ContentKind: s.contentKind})
+			end(observability.TraceSpanFinish{Result: spec.traceResult, Code: spec.traceCode, Backend: s.diagBackend(), ContentKind: s.contentKind})
 		}
 	}
-	s.h.Report(s.key(target), Update{State: ts, Cause: cause})
+	s.h.Report(s.key(target), Update{State: spec.state, Cause: cause})
 }

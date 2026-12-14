@@ -1,6 +1,8 @@
 package delivery
 
 import (
+	"cmp"
+
 	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/internal/store"
 )
@@ -10,9 +12,7 @@ import (
 func SyncTargetUpdates(targets []TargetStatus, nowMs int64) []store.TargetSync {
 	updates := make([]store.TargetSync, 0, len(targets))
 	for _, t := range targets {
-		if t.TargetID == "" {
-			t.TargetID = string(t.PeerID)
-		}
+		t.TargetID = cmp.Or(t.TargetID, string(t.PeerID))
 		if t.TargetKind == "" && t.PeerID != "" {
 			t.TargetKind = TargetDevice
 		}
@@ -51,6 +51,18 @@ func mergeSyncTargets(previous, updates []store.TargetSync) []store.TargetSync {
 	return previous
 }
 
+var queuedResultStates = [...]struct {
+	state                 HistorySyncState
+	pending, sent, failed bool
+}{
+	Queued:     {HistorySyncPending, true, false, false},
+	Sending:    {HistorySyncPending, true, false, false},
+	Sent:       {HistorySyncSent, false, true, false},
+	Partial:    {HistorySyncPartial, false, true, true},
+	Failed:     {HistorySyncFailed, false, false, true},
+	Superseded: {HistorySyncFailed, false, false, true},
+}
+
 // summarize groups the merged targets once. History treats a fully
 // superseded backend as failed and a skipped backend as a partial success
 // only if some other backend actually sent content.
@@ -84,16 +96,9 @@ func summarize(backends map[string]store.BackendSync, targets []store.TargetSync
 				state, failed = HistorySyncFailed, true
 				break
 			}
-			switch s.counts.Result() {
-			case Queued, Sending:
-				state, pending = HistorySyncPending, true
-			case Partial:
-				state, sent, failed = HistorySyncPartial, true, true
-			case Sent:
-				state, sent = HistorySyncSent, true
-			default:
-				state, failed = HistorySyncFailed, true
-			}
+			r := queuedResultStates[s.counts.Result()]
+			state = r.state
+			pending, sent, failed = pending || r.pending, sent || r.sent, failed || r.failed
 		}
 		b.State = string(state)
 		backends[id] = b

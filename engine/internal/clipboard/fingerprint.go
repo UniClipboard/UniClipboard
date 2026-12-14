@@ -74,48 +74,58 @@ type comparison struct {
 	keys   []fingerprint
 }
 
+func describeText(c comparison) comparison {
+	plainCount := 0
+	for i := range c.count {
+		p := c.source.Part(i)
+		if (p.MIME != clip.Text && p.MIME != clip.HTML) || len(p.Data) == 0 {
+			return comparison{}
+		}
+		if p.MIME == clip.Text {
+			plainCount++
+			c.plain = p.Data
+		}
+	}
+	if plainCount != 1 {
+		c.plain = nil
+	}
+	return c
+}
+
+func describeFiles(c comparison) comparison {
+	if c.count > maxFiles || c.total > maxFileBytes {
+		return comparison{}
+	}
+	names := make([]string, 0, c.count)
+	for i := range c.count {
+		p := c.source.Part(i)
+		if !p.RegularFile {
+			return comparison{}
+		}
+		names = append(names, p.fileHeader())
+	}
+	slices.Sort(names)
+	h := sha256.New()
+	for _, name := range names {
+		_, _ = io.WriteString(h, name)
+	}
+	h.Sum(c.files[:0])
+	return c
+}
+
 func describe(source Source) comparison {
 	kind, count, total := source.Summary()
 	c := comparison{kind: kind, source: source, count: count, total: total}
 	switch kind {
 	case "text":
-		plainCount := 0
-		for i := range count {
-			p := source.Part(i)
-			if (p.MIME != clip.Text && p.MIME != clip.HTML) || len(p.Data) == 0 {
-				return comparison{}
-			}
-			if p.MIME == clip.Text {
-				plainCount++
-				c.plain = p.Data
-			}
-		}
-		if plainCount != 1 {
-			c.plain = nil
-		}
+		return describeText(c)
 	case "files":
-		if count > maxFiles || total > maxFileBytes {
-			return comparison{}
-		}
-		names := make([]string, 0, count)
-		for i := range count {
-			p := source.Part(i)
-			if !p.RegularFile {
-				return comparison{}
-			}
-			names = append(names, p.fileHeader())
-		}
-		slices.Sort(names)
-		h := sha256.New()
-		for _, name := range names {
-			_, _ = io.WriteString(h, name)
-		}
-		h.Sum(c.files[:0])
+		return describeFiles(c)
 	case "image":
+		return c
 	default:
 		return comparison{}
 	}
-	return c
 }
 
 func (c *comparison) matches(ctx context.Context, r Receipt) bool {

@@ -11,6 +11,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -164,10 +165,7 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 	}
 	endPlugins(nil)
 	e.obs.Start(string(e.instanceID), e.plugs.SnapshotStrings)
-	cacheDir := opts.CacheDir
-	if cacheDir == "" {
-		cacheDir = filepath.Join(opts.DataDir, "inbox", "file-cache")
-	}
+	cacheDir := cmp.Or(opts.CacheDir, filepath.Join(opts.DataDir, "inbox", "file-cache"))
 	endCache := startuptrace.Phase(ctx, "cache_open")
 	deferred := opts.DeferFileCleanup || opts.MigrationMode
 	cacheErr := e.cs.OpenCache(cacheDir, st, deferred)
@@ -189,9 +187,7 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 }
 
 func resolveInboxDir(dataDir, inboxDir string) string {
-	if inboxDir == "" {
-		inboxDir = filepath.Join(dataDir, "inbox")
-	}
+	inboxDir = cmp.Or(inboxDir, filepath.Join(dataDir, "inbox"))
 	if abs, err := filepath.Abs(inboxDir); err == nil {
 		return abs
 	}

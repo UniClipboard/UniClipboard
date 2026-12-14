@@ -595,47 +595,43 @@ func (s *Service) lanEnabledLocked() bool {
 	return s.rt.Phase() == lifecycle.LifecycleRunning && s.rt.NetworkUp() && settings.Enabled && settings.LanDirect.Enabled
 }
 
+func (s *Service) eachLAN(procs []*PeerBackend, fn func(*PeerBackend)) {
+	for _, b := range procs {
+		if b.lan != nil {
+			fn(b)
+		}
+	}
+}
+
 func (s *Service) ReconcileLAN(networkChanged bool) {
 	s.rt.Lock()
 	defer s.rt.Unlock()
 	enabled := s.lanEnabledLocked()
-	for _, b := range s.peerProcs {
-		if b.lan != nil {
-			b.lan.Bridge.Reconcile(enabled, networkChanged)
-		}
-	}
+	s.eachLAN(s.peerProcs, func(b *PeerBackend) { b.lan.Bridge.Reconcile(enabled, networkChanged) })
 }
 
 func (s *Service) StopLANBinding(backend, peer string, inboundOnly, revoked bool) {
-	for _, b := range s.PeerProcs() {
-		if b.lan != nil && string(b.id) == backend {
+	s.eachLAN(s.PeerProcs(), func(b *PeerBackend) {
+		if string(b.id) == backend {
 			b.lan.Bridge.StopPeer(peer, inboundOnly, revoked)
 		}
-	}
+	})
 }
 
 func (s *Service) StopLANPeer(deviceID string) {
-	for _, b := range s.PeerProcs() {
-		if b.lan != nil {
-			b.lan.Bridge.StopPeer(deviceID, false, true)
-		}
-	}
+	s.eachLAN(s.PeerProcs(), func(b *PeerBackend) { b.lan.Bridge.StopPeer(deviceID, false, true) })
 }
 
 func (s *Service) StopAllLANLocked(keepAvailable bool) {
-	for _, b := range s.PeerProcs() {
-		if b.lan != nil {
-			b.lan.Bridge.Stop(keepAvailable)
-		}
-	}
+	s.eachLAN(s.PeerProcs(), func(b *PeerBackend) { b.lan.Bridge.Stop(keepAvailable) })
 }
 
 func (s *Service) StopLANOnPolicyChangeLocked(lanDisabled bool) {
-	for _, b := range s.PeerProcs() {
-		if b.lan != nil && (lanDisabled || !s.pol.BackendPolicyLocked(b.id).Files) {
+	s.eachLAN(s.PeerProcs(), func(b *PeerBackend) {
+		if lanDisabled || !s.pol.BackendPolicyLocked(b.id).Files {
 			b.lan.Bridge.Stop(!lanDisabled)
 		}
-	}
+	})
 }
 
 func (s *Service) RefreshLANDirect(b store.Binding) {

@@ -19,9 +19,9 @@ after implementation. No production code changed during this design review.
 | Paused SDK root | 12 | 269 | 33 | 36 | 62 |
 | Paused `internal/usecase` alone | 81 | 832 | 3,380 | 3,728 | Unmeasured |
 | Paused whole Engine | 197 | 1,960 | 6,363 | 6,994 | 196 |
-| **Final replacement (`3dbc87855`), SDK root** | **12** | **266** | **98** | **119** | **99** |
-| **Final replacement (`3dbc87855`), `internal/usecase`** | **0 (deleted)** | **0** | **0** | **0** | **0** |
-| **Final replacement (`3dbc87855`), whole Engine** | **183** | **2,107** | **6,562** | **7,215** | **273** |
+| **Final replacement (`343a37684`), SDK root** | **12** | **266** | **96** | **117** | **99** |
+| **Final replacement (`343a37684`), `internal/usecase`** | **0 (deleted)** | **0** | **0** | **0** | **0** |
+| **Final replacement (`343a37684`), whole Engine** | **183** | **2,130** | **6,273** | **6,933** | **292** |
 
 **The paused architecture fails the ownership goal.** Decisions fell by 734
 and cognitive complexity by 2,079 across Engine. The number of functions
@@ -183,7 +183,7 @@ This exercise says nothing about independent retry or discard changes.
 <summary>Reproduce the two source controls and four overlay runs</summary>
 
 Run from the paused source with the hashes below (on the final `usecase`-free
-tree at `3dbc87855`, `TestClipboardEchoE2E` lives at `engine/clipboard_echo_e2e_test.go`
+tree at `343a37684`, `TestClipboardEchoE2E` lives at `engine/clipboard_echo_e2e_test.go`
 and runs directly against `./engine`). Use a private temporary directory. The test's embedded replay hint still points at the old package.
 Use the package selected here. The result parser rejects skips, unrelated
 failures and a missing E2E artifact. Do not distribute raw fixture logs.
@@ -279,14 +279,14 @@ Only scratch files are written by the overlays.
 
 ## Remaining acceptance
 
-### Final W8–W9 verification report (2026-12-14, commit `3dbc87855`)
+### Final W8–W9 verification report (2026-12-14, commit `343a37684`)
 
 #### 1. Identity
 
 | Item | Value |
 | --- | --- |
 | Reference baseline | `a6fd2cfac118dd70a95a3b21477d7ff8111d1dc3` (Engine tree `fad8f68f8865ed58146bfddb1593fd5f8e4a679d`) |
-| Final candidate | `3dbc8785552b432b962ec1b0a892e38388bedc62` (Engine tree `7cd6aa3458ccbae56358bfc0e36ace305f03a27a`, branch `session/65415996`) |
+| Final candidate | `343a37684ef4d690f21bfb65e2ecf483c01b60f4` (Engine tree `f4ec2867e00472237ffb328e00123585ace057e5`, branch `session/65415996`) |
 | Toolchain & host | `go1.27.4 darwin/arm64` (Apple M4) |
 | Public build variants | `tags=""` and `tags="unic_e2e"` |
 | Delivery scope | Local verified checkpoints only (no release, push, or pull request) |
@@ -302,29 +302,29 @@ Only scratch files are written by the overlays.
 
 | Package | Production files | Functions | Decisions | Cognitive | Single-call | Share of Engine decisions |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `engine` (SDK root) | 12 | 266 | 98 | 119 | 99 | 1.5% |
-| `engine/internal/delivery` | 27 | 363 | 1,398 | 1,531 | 33 | 21.3% |
-| `engine/internal/observability` | 20 | 204 | 631 | 654 | 13 | 9.6% |
-| `engine/internal/receive` | 12 | 187 | 625 | 687 | 32 | 9.5% |
-| `engine/internal/plugins` | 16 | 136 | 585 | 633 | 21 | 8.9% |
-| `engine/internal/transport/relay` | 13 | 137 | 544 | 634 | 1 | 8.3% |
-| `engine/internal/devices` | 9 | 139 | 485 | 522 | 21 | 7.4% |
-| `engine/internal/history` | 14 | 124 | 449 | 523 | 7 | 6.8% |
-| `engine/internal/content` | 16 | 136 | 447 | 511 | 8 | 6.8% |
-| `engine/internal/submission` | 7 | 91 | 337 | 373 | 9 | 5.1% |
-| `engine/internal/clipboard` | 9 | 87 | 304 | 307 | 15 | 4.6% |
-| `engine/internal/transport/lan` | 9 | 82 | 282 | 324 | 3 | 4.3% |
-| `engine/internal/policy` | 4 | 35 | 158 | 166 | 3 | 2.4% |
-| `engine/internal/runtime` | 8 | 65 | 127 | 129 | 4 | 1.9% |
+| `engine` (SDK root) | 12 | 266 | 96 | 117 | 99 | 1.5% |
+| `engine/internal/delivery` | 27 | 370 | 1,357 | 1,488 | 38 | 21.6% |
+| `engine/internal/receive` | 12 | 187 | 614 | 679 | 33 | 9.8% |
+| `engine/internal/observability` | 20 | 208 | 559 | 609 | 20 | 8.9% |
+| `engine/internal/transport/relay` | 13 | 138 | 545 | 633 | 1 | 8.7% |
+| `engine/internal/plugins` | 16 | 147 | 522 | 562 | 25 | 8.3% |
+| `engine/internal/devices` | 9 | 141 | 455 | 487 | 22 | 7.3% |
+| `engine/internal/content` | 16 | 138 | 448 | 506 | 8 | 7.1% |
+| `engine/internal/history` | 14 | 124 | 442 | 513 | 7 | 7.0% |
+| `engine/internal/submission` | 7 | 85 | 313 | 352 | 9 | 5.0% |
+| `engine/internal/clipboard` | 9 | 89 | 302 | 295 | 15 | 4.8% |
+| `engine/internal/transport/lan` | 9 | 82 | 282 | 324 | 3 | 4.5% |
+| `engine/internal/policy` | 4 | 35 | 125 | 139 | 4 | 2.0% |
+| `engine/internal/runtime` | 8 | 65 | 121 | 127 | 4 | 1.9% |
 | `engine/internal/operations` | 2 | 31 | 64 | 75 | 3 | 1.0% |
 | `engine/internal/events` | 2 | 14 | 24 | 23 | 0 | 0.4% |
 | `engine/internal/fault` | 1 | 7 | 4 | 4 | 1 | 0.1% |
 | `engine/internal/ids` | 2 | 3 | 0 | 0 | 0 | 0.0% |
-| **Total Engine** | **183** | **2,107** | **6,562** | **7,215** | **273** | **100.0%** |
+| **Total Engine** | **183** | **2,130** | **6,273** | **6,933** | **292** | **100.0%** |
 
 - **Target comparison**:
-  - SDK root target (`<= 20 files / <= 200 decisions`): **PASSED** (`12 files / 98 decisions`).
-  - Whole-Engine target (`<= 5,700 decisions / <= 5,800 cognitive`): **OPEN (documented residual cost)**. Decisions dropped `-535` (`-7.5%`) and cognitive complexity dropped `-1,858` (`-20.5%`) vs baseline (`7,097 / 9,073`), maximum per-function cognitive complexity is bounded at `30`, and no domain package exceeds `21.3%` of decisions (vs `53.1%` in paused `usecase`). Remaining cost lives inherently in protocol/lifecycle state machines (`delivery` LAN+Relay+hedge+handoff+continuation, `observability` audit+diagnostics+telemetry redaction, `receive` ingress dedup+staging+inbox, `plugins` lifecycle+RPC+Lua/external management, `transport/relay` chunking+crypto+scheduling). Per the plan, all external behavior is preserved rather than shifting decisions outside `engine/`.
+  - SDK root target (`<= 20 files / <= 200 decisions`): **PASSED** (`12 files / 96 decisions`).
+  - Whole-Engine target (`<= 5,700 decisions / <= 5,800 cognitive`): **OPEN (documented residual cost)**. Following structural simplification across `observability`, `plugins`, `policy`, `runtime`, `devices`, `history`, `submission`, `receive`, `clipboard`, `content`, `delivery`, and `transport/relay` (deduplicating cross-domain audit builders into `observability`, replacing enum switches with read-only maps, dropping redundant nil hook guards, adopting `cmp.Or`/`slices.Min`, and flattening high-nesting helpers), Engine totals dropped **below the paused snapshot** (`6,363 / 6,994`) to **`6,273 / 6,933`** — down **`-824` decisions (`-11.6%`)** and **`-2,140` cognitive complexity (`-23.6%`)** vs baseline (`7,097 / 9,073`), with no domain exceeding `21.6%` of decisions (vs `53.1%` in paused `usecase`). Remaining cost lives inherently in protocol and lifecycle state machines (`delivery` LAN+Relay+hedge+handoff+continuation, `receive` ingress dedup+staging+inbox, `observability` audit+perf+redaction, `transport/relay` chunking+crypto+scheduling, `plugins` lifecycle+RPC+Lua/external). Per the plan, all external behavior and readability are preserved rather than shifting branches outside `engine/` or obfuscating control flow.
 
 #### 4. Behavior, Drills, Compatibility & Performance Evidence
 
@@ -340,7 +340,7 @@ Only scratch files are written by the overlays.
 
 #### 5. Open / Unverified Risks
 
-1. **Whole-Engine complexity numeric target**: `6,562 decisions / 7,215 cognitive` remains above the proposed `5,700 / 5,800` ceiling and is explicitly left open rather than compromising behavior or moving branches outside `engine/`.
+1. **Whole-Engine complexity numeric target**: `6,273 decisions / 6,933 cognitive` remains above the proposed `5,700 / 5,800` ceiling (though below the paused snapshot's `6,363 / 6,994` and `-11.6% / -23.6%` below baseline) and is explicitly left open rather than compromising behavior or readability.
 2. **Environment-gated tests**: the 8 opt-in env-gated Engine tests (`TestLANDirectExplicitFilesEndToEnd`, `TestPhase1*`, `TestPhase2*`, `TestRelaySharedWorkerE2E`) and physical multi-device acceptance remain outside local automated runs.
 3. **Pre-existing CLI fixture defects**: `e2e/cli/sync_plugin_workflow_e2e_test.go` (`downloadsDir` provisioning and stale CLI config key at line 607) predates 0066 on `a6fd2cfac` and is tracked outside Engine scope.
 

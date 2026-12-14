@@ -1,11 +1,12 @@
 # 0066 · Engine rewrite implementation plan
 
-**Implementation status — W0–W9 completed on `session/65415996` (commit `3dbc87855`).**
+**Implementation status — W0–W9 completed on `session/65415996` (commit `343a37684`).**
 `engine/internal/usecase/` is retired, all 9 single-owner rule drills and W8–W9
-verification checks are recorded in [0066-engine-verification.md](0066-engine-verification.md#final-w8w9-verification-report-2026-12-14-commit-3dbc87855).
+verification checks are recorded in [0066-engine-verification.md](0066-engine-verification.md#final-w8w9-verification-report-2026-12-14-commit-343a37684).
 The proposed whole-Engine complexity ceiling (`5,700` decisions / `5,800`
-cognitive) remains explicitly open at `6,562 / 7,215` to preserve full contract
-compatibility. No release, push, or pull request is part of this delivery.
+cognitive) remains explicitly open at `6,273 / 6,933` (below the paused snapshot
+and `-11.6% / -23.6%` vs baseline) to preserve full contract compatibility and
+readability. No release, push, or pull request is part of this delivery.
 
 ## Assignment
 

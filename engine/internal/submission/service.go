@@ -363,13 +363,14 @@ func (s *Service) prepareSubmission(ctx context.Context, req *SubmitRequest, ent
 	if req.Origin == operations.OriginClipboard && !req.LocalOnly && !req.UserInitiated && s.suppressEcho != nil {
 		req.LocalOnly = s.suppressEcho(ctx, input, trace.action.started)
 	}
-	trace.traceID, trace.attemptID = s.AuditStartSubmission(trace.action.generation, *req, input)
+	origin, entryType := auditOriginEntry(*req)
+	trace.traceID, trace.attemptID = s.obs.StartSubmission(trace.action.generation, origin, entryType, req.History, input)
 	p.content, err = s.processSubmission(ctx, *req, entry, input)
 	if err != nil {
 		return err
 	}
 	if req.History == "" {
-		trace.guardReason = s.AuditRecordProcessing(trace.traceID, p.content.AuditRecs, p.content.Policy)
+		trace.guardReason = s.obs.RecordProcessing(trace.traceID, p.content.AuditRecs, p.content.Policy.Persist, p.content.Policy.Sync)
 	}
 	if p.content.Policy.Persist {
 		p.content.SendSequence, p.content.CatchupCandidate = s.deliv.PrepareCatchupCandidate(ctx, req.Origin, req.LocalOnly, req.History != "", len(req.BackendIDs) > 0 || len(req.DeviceIDs) > 0, p.content.Policy.Persist, p.content.Policy.Sync, p.content.Content)
@@ -511,7 +512,7 @@ func recheckDispatch(d *operations.SubmissionResult, before, current policy.Sett
 
 func (s *Service) recordSubmission(req SubmitRequest, entry *operations.SubmissionEntry, pc *ProcessedContent, trace *submissionTrace) {
 	if pc != nil && req.History == "" {
-		s.AuditRecordCommit(trace.traceID, entry.HistoryID, pc.Policy.Persist, entry.Error, trace.guardReason)
+		s.obs.RecordCommit(trace.traceID, entry.HistoryID, pc.Policy.Persist, entry.Error, trace.guardReason)
 	}
 	var childTrace string
 	if req.action != nil && entry.HistoryID != "" && trace.traceID != "" {
@@ -525,7 +526,7 @@ func (s *Service) recordSubmission(req SubmitRequest, entry *operations.Submissi
 		if entry.SyncDisposition == operations.SyncPolicyFilter && pc.CrossNetworkFileBlocked {
 			reason = audit.ReasonLargeFileAutoSyncBlocked
 		}
-		s.AuditRecordSyncSkipped(trace.traceID, trace.attemptID, req, entry.SyncDisposition, entry.SyncError, reason)
+		s.obs.RecordSyncSkipped(trace.traceID, trace.attemptID, auditTriggerForRequest(req), entry.SyncDisposition, entry.SyncError, reason)
 	}
 	if req.action != nil {
 		trace.action.finish(s, req.action, childTrace, entry.Error)
@@ -602,14 +603,15 @@ func (s *Service) PrepareDispatch(ctx context.Context, req SubmitRequest, proces
 
 // DispatchRestored dispatches an already-restored history record without a new commit or processors.
 func (s *Service) DispatchRestored(ctx context.Context, auditGen int64, req SubmitRequest, c *content.Object, syncAllowed bool) (ids.Operation, operations.SyncDisposition, *fault.Error) {
-	traceID, attemptID := s.AuditStartSubmission(auditGen, req, c)
+	origin, entryType := auditOriginEntry(req)
+	traceID, attemptID := s.obs.StartSubmission(auditGen, origin, entryType, req.History, c)
 	pc := &ProcessedContent{Content: c, Policy: plugin.Policy{Sync: syncAllowed}}
 	id, disp, results, syncErr, fail := s.PrepareDispatch(ctx, req, pc, traceID, attemptID, nil)
 	if fail != nil {
 		return id, operations.SyncFailed, fail
 	}
 	if id == "" {
-		s.AuditRecordSyncSkipped(traceID, attemptID, req, disp, syncErr, "")
+		s.obs.RecordSyncSkipped(traceID, attemptID, auditTriggerForRequest(req), disp, syncErr, "")
 	}
 	s.deliv.LinkHistory(req.History, id, results)
 	return id, disp, syncErr

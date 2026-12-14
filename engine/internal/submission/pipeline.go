@@ -1,7 +1,6 @@
 package submission
 
 import (
-	"cmp"
 	"context"
 	"time"
 
@@ -25,23 +24,10 @@ const (
 )
 
 type (
-	PipelineOrigin = plugins.PipelineOrigin
-	PipelineItem   = plugins.PipelineItem
+	PipelineOrigin       = plugins.PipelineOrigin
+	PipelineItem         = plugins.PipelineItem
+	AuditProcessorRecord = observability.ProcessorAuditRecord
 )
-
-type AuditProcessorRecord struct {
-	PluginID      string
-	Stage         string
-	DurationMs    int64
-	Err           error
-	TimedOut      bool
-	BlockSync     bool
-	PersistAfter  bool
-	SyncBefore    bool
-	SyncAfter     bool
-	ExpireSeconds int64
-	ReasonCode    string
-}
 
 // ProcessedContent owns exactly one content reference. Publication/dispatch
 // acquires its own reference before this working reference is released.
@@ -151,111 +137,17 @@ func (s *Service) PublishHistoryLocked(id ids.History, evictions []history.Evict
 	s.ev.Publish(refs, events.History)
 }
 
-func auditCopy(generation int64, c *content.Object) audit.TraceSummary {
-	header := observability.NewCopy(generation)
-	if c != nil {
-		observability.DescribeContent(c, false).Describe(&header)
-	}
-	return header
-}
-
-func auditSourceApp(src *content.SourceApplication) (id, platform string) {
-	if src == nil {
-		return "", ""
-	}
-	return src.Identifier, src.Platform
-}
-
-func (s *Service) AuditHistoryTrace(generation int64, historyID ids.History, c *content.Object) string {
-	rec := s.obs.Recorder()
-	if rec == nil || generation == 0 || historyID == "" {
-		return ""
-	}
-	header := auditCopy(generation, c)
-	header.Origin, header.EntryType = "legacy_history", "legacy"
-	header.HistoryID, header.Stages.Commit = string(historyID), audit.StageOK
-	return rec.ResolveHistory(generation, header)
-}
-
-func (s *Service) AuditStartSubmission(generation int64, req SubmitRequest, c *content.Object) (traceID, attemptID string) {
-	if generation == 0 || generation != s.obs.Generation() {
-		return "", ""
-	}
-	nowMs := time.Now().UnixMilli()
-	attemptID = audit.NewID("att_")
-	if req.History != "" {
-		return s.AuditHistoryTrace(generation, req.History, c), attemptID
-	}
-	header := auditCopy(generation, c)
-	header.CreatedMs = nowMs
+func auditOriginEntry(req SubmitRequest) (origin, entryType string) {
 	switch {
 	case req.action != nil:
-		header.Origin, header.EntryType = "action", "action"
+		return "action", "action"
 	case req.Origin == operations.OriginClipboard:
-		header.Origin, header.EntryType = "local_system", "observe"
+		return "local_system", "observe"
 	case req.Origin == originAutomatic:
-		header.Origin, header.EntryType = "local_system", "automatic_text"
+		return "local_system", "automatic_text"
 	default:
-		header.Origin, header.EntryType = "explicit", "commit"
+		return "explicit", "commit"
 	}
-	if c != nil {
-		header.SourceAppID, header.SourceAppPlatform = auditSourceApp(c.Source)
-	}
-	return observability.Admit(s.obs.Recorder(), &header, audit.StepRecord{Type: audit.StepCaptureAdmitted}), attemptID
-}
-
-func (s *Service) AuditRecordProcessing(traceID string, recs []AuditProcessorRecord, pol plugin.Policy) string {
-	rec := s.obs.Recorder()
-	if traceID == "" || rec == nil {
-		return ""
-	}
-	var processing observability.Processing
-	for _, r := range recs {
-		processing.Record(rec, traceID, audit.StepRecord{
-			DurationMs: r.DurationMs, ActorID: r.PluginID, ReasonCode: r.ReasonCode,
-			Meta: &audit.StepMeta{ProcessorStage: r.Stage},
-		}, observability.Processor{
-			Failed: r.Err != nil, TimedOut: r.TimedOut, BlockSync: r.BlockSync,
-			Persist: r.PersistAfter, SyncBefore: r.SyncBefore, Sync: r.SyncAfter, ExpireSeconds: r.ExpireSeconds,
-		})
-	}
-	return processing.Finish(rec, traceID, pol.Persist, pol.Sync)
-}
-
-func (s *Service) AuditRecordCommit(traceID string, historyID ids.History, persist bool, failure *fault.Error, reason string) {
-	if rec := s.obs.Recorder(); traceID != "" && rec != nil {
-		observability.Commit(rec, traceID, string(historyID), persist, observability.FailureReason(failure), reason, nil)
-	}
-}
-
-func (s *Service) AuditRecordSyncSkipped(traceID, attemptID string, req SubmitRequest, disp operations.SyncDisposition, syncErr *fault.Error, reason string) {
-	rec := s.obs.Recorder()
-	if rec == nil || traceID == "" {
-		return
-	}
-	status := audit.StepSkipped
-	switch disp {
-	case operations.SyncFailed:
-		status = audit.StepFailed
-		reason = cmp.Or(reason, observability.FailureReason(syncErr), audit.ReasonTransportError)
-	case operations.SyncDisabled:
-		if reason != "" && reason != audit.ReasonAutoSyncDisabled {
-			status = audit.StepBlocked
-		}
-		reason = cmp.Or(reason, audit.ReasonSyncDisabled)
-	case operations.SyncNoTargets:
-		reason = cmp.Or(reason, audit.ReasonNoTargets)
-	case operations.SyncNoBackend:
-		reason = cmp.Or(reason, audit.ReasonNoBackend)
-	case operations.SyncPolicyFilter:
-		if reason == audit.ReasonLargeFileAutoSyncBlocked {
-			status = audit.StepBlocked
-		}
-	}
-	observability.Skip(rec, traceID, audit.AttemptRecord{
-		AttemptID: attemptID, Trigger: auditTriggerForRequest(req),
-		Disposition: string(disp), ReasonCode: cmp.Or(reason, audit.ReasonPolicyBlocked),
-	}, status)
 }
 
 func auditTriggerForRequest(req SubmitRequest) string {

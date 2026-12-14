@@ -323,12 +323,9 @@ func (s *Service) auditBeginApply(write *applyTicket, c *content.Object) {
 		}
 	}
 	if historyID != "" {
-		t.AuditTraceID = s.sub.AuditHistoryTrace(generation, historyID, c)
+		t.AuditTraceID = s.obs.HistoryTrace(generation, historyID, c)
 	} else if t.AuditTraceID == "" {
-		header := observability.NewCopy(generation)
-		if c != nil {
-			observability.DescribeContent(c, false).Describe(&header)
-		}
+		header := observability.CopyHeader(generation, c)
 		header.Origin, header.EntryType, header.Impact = origin, "apply", audit.ImpactReceived
 		header.Stages.Use = audit.StagePending
 		t.AuditTraceID = observability.Start(rec, &header)

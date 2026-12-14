@@ -259,12 +259,8 @@ func (h *Records) Update(id string, expected uint64, newTags *[]string, expires 
 		return store.HistoryItem{}, false, StoreError(err)
 	}
 	if changed {
-		if h.hooks.OnChanged != nil {
-			h.hooks.OnChanged(id)
-		}
-		if h.hooks.OnObserver != nil {
-			h.hooks.OnObserver(plugin.EventUpdated, id)
-		}
+		h.hooks.OnChanged(id)
+		h.hooks.OnObserver(plugin.EventUpdated, id)
 	}
 	return it, changed, nil
 }
@@ -280,15 +276,9 @@ func (h *Records) Delete(id string, expected uint64) *fault.Error {
 	if err != nil {
 		return err
 	}
-	if h.hooks.OnChanged != nil {
-		h.hooks.OnChanged(id)
-	}
-	if h.hooks.OnObserver != nil {
-		h.hooks.OnObserver(plugin.EventDeleted, id)
-	}
-	if h.hooks.OnDeletedAudit != nil {
-		h.hooks.OnDeletedAudit(id)
-	}
+	h.hooks.OnChanged(id)
+	h.hooks.OnObserver(plugin.EventDeleted, id)
+	h.hooks.OnDeletedAudit(id)
 	return nil
 }
 

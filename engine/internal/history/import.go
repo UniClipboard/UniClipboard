@@ -81,9 +81,7 @@ func (h *Records) Import(ctx context.Context, req ImportRequest) (ImportResult, 
 		return ImportResult{}, err
 	}
 	prepared.Published = true
-	if h.hooks.OnChanged != nil {
-		h.hooks.OnChanged(it.ID)
-	}
+	h.hooks.OnChanged(it.ID)
 	return ImportResult{HistoryID: it.ID}, nil
 }
 

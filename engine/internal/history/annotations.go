@@ -129,9 +129,7 @@ func (h *Records) SaveEnrichment(in store.SaveEnrichmentInput, result plugin.Enr
 	}
 	h.Writer.Unlock()
 	if err == nil && changed {
-		if h.hooks.OnChanged != nil {
-			h.hooks.OnChanged(in.ItemID)
-		}
+		h.hooks.OnChanged(in.ItemID)
 		return true
 	}
 	return false

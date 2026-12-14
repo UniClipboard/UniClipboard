@@ -13,6 +13,23 @@ const maxPendingDevices = 64
 
 var errTooManyPending = errors.New("too many unapproved devices")
 
+func checkPendingDeviceLimit(st *store.Store) error {
+	ds, err := st.Devices()
+	if err != nil {
+		return err
+	}
+	n := 0
+	for _, d := range ds {
+		if d.Trust == store.TrustPending {
+			n++
+		}
+	}
+	if n >= maxPendingDevices {
+		return errTooManyPending
+	}
+	return nil
+}
+
 // recordPeer stores a device whose key a backend proved, and its path on the
 // given instance. Nothing becomes trusted: a new device and its binding start
 // pending, a revoked one goes back to pending.
@@ -24,18 +41,8 @@ func (auth *Authority[C]) recordPeer(id string, v peerbackend.Verified) (store.D
 		return store.Device{}, store.Binding{}, perr
 	}
 	if !known || prev.Trust == store.TrustRevoked {
-		ds, err := auth.Store.Devices()
-		if err != nil {
+		if err := checkPendingDeviceLimit(auth.Store); err != nil {
 			return store.Device{}, store.Binding{}, err
-		}
-		n := 0
-		for _, d := range ds {
-			if d.Trust == store.TrustPending {
-				n++
-			}
-		}
-		if n >= maxPendingDevices {
-			return store.Device{}, store.Binding{}, errTooManyPending
 		}
 	}
 	name := v.Name

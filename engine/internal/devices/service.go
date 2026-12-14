@@ -70,19 +70,12 @@ func NewService(st *store.Store, ident *identity.Identity, instance ids.Instance
 }
 
 func (s *Service) peerLinks() map[ids.Plugin]map[string]rpc.PeerLinkStatus {
-	if s.hooks.PeerLinks == nil {
-		return nil
-	}
 	return s.hooks.PeerLinks()
 }
 
 func (s *Service) peerSyncCompatibility(d store.Device, bindings []store.Binding) *SyncCompatibility {
-	localVer := SyncCompatibilityVersion
-	if s.localCompat != nil {
-		localVer = s.localCompat()
-	}
 	compatibility := &SyncCompatibility{
-		LocalVersion: localVer, PeerVersion: d.PeerSyncCompatVersion,
+		LocalVersion: s.localCompat(), PeerVersion: d.PeerSyncCompatVersion,
 		PeerVersionObservedMS: d.PeerSyncVersionObservedMS, Status: SyncCompatibilityUnknown,
 	}
 	if compatibility.PeerVersion == 0 && compatibility.PeerVersionObservedMS == 0 {
@@ -97,12 +90,10 @@ func (s *Service) peerSyncCompatibility(d store.Device, bindings []store.Binding
 		compatibility.Status = SyncCompatibilityUpdateLocal
 	}
 	live := false
-	if s.hooks.HasLivePeerVersion != nil {
-		for _, binding := range bindings {
-			if binding.State == store.BindingAuthorized && s.hooks.HasLivePeerVersion(binding, d) {
-				live = true
-				break
-			}
+	for _, binding := range bindings {
+		if binding.State == store.BindingAuthorized && s.hooks.HasLivePeerVersion(binding, d) {
+			live = true
+			break
 		}
 	}
 	compatibility.PeerVersionCached = !live
@@ -117,28 +108,25 @@ func (s *Service) projectBinding(b store.Binding, links map[ids.Plugin]map[strin
 	conn := Disconnected
 	var path string
 	var latencyMs, checkedMs int64
-	connected := s.hooks.PeerConnected != nil && s.hooks.PeerConnected(b.InstanceID, b.DeviceID)
+	connected := s.hooks.PeerConnected(b.InstanceID, b.DeviceID)
 	var st rpc.PeerLinkStatus
 	var hasSt bool
 	if snaps := links[ids.Plugin(b.InstanceID)]; snaps != nil {
 		st, hasSt = snaps[b.DeviceID]
 	}
+	validSt := hasSt && st.Validate() == nil
 	if connected {
 		conn = Connected
-		if hasSt && st.Validate() == nil {
-			if st.Path != "" {
-				path = st.Path
-			}
-			latencyMs = st.LatencyMs
-			checkedMs = st.LastCheckedMs
+		if validSt {
+			path, latencyMs, checkedMs = st.Path, st.LatencyMs, st.LastCheckedMs
 		}
-	} else if hasSt && st.Validate() == nil {
+	} else if validSt {
 		if st.State == rpc.LinkStateConnecting && b.State == BindingAuthorized {
 			conn = Connecting
 		}
 		checkedMs = st.LastCheckedMs
 	}
-	relayReady := b.State == store.BindingAuthorized && b.SyncEnabled && s.hooks.RelayRouteReady != nil && s.hooks.RelayRouteReady(b.DeviceID)
+	relayReady := b.State == store.BindingAuthorized && b.SyncEnabled && s.hooks.RelayRouteReady(b.DeviceID)
 	return DeviceBinding{
 		ID: b.ID, InstanceID: b.InstanceID, State: b.State, SyncEnabled: b.SyncEnabled,
 		Policy: FromStoreBindingPolicy(b.Policy), Revision: b.Revision, LastActiveMs: b.LastActiveMs,
@@ -320,7 +308,7 @@ func (s *Service) bindingOp(id string, rev int64, step audit.StepType, reconcile
 		s.hooks.SyncPeerStates()
 		if !b.SyncEnabled {
 			s.hooks.RevokeRelayPeer(b.DeviceID, false)
-		} else if s.hooks.RefreshLANDirect != nil {
+		} else {
 			s.hooks.RefreshLANDirect(b)
 		}
 	}
@@ -339,7 +327,7 @@ func (s *Service) RemoveBinding(req BindingRequest) *fault.Error {
 	generation := s.obs.Generation()
 	s.mu.Lock()
 	err = s.st.RemoveBinding(req.ID, req.ExpectedRevision)
-	if err == nil && s.hooks.OnBindingRemovedLocked != nil {
+	if err == nil {
 		s.hooks.OnBindingRemovedLocked(b)
 	}
 	s.mu.Unlock()
@@ -361,7 +349,7 @@ func (s *Service) UnpairDevice(req UnpairDeviceRequest) *fault.Error {
 	generation := s.obs.Generation()
 	s.mu.Lock()
 	err := s.st.RevokeDevice(req.ID, req.ExpectedRevision)
-	if err == nil && s.hooks.OnDeviceRevokedLocked != nil {
+	if err == nil {
 		s.hooks.OnDeviceRevokedLocked(req.ID)
 	}
 	s.mu.Unlock()
@@ -386,18 +374,13 @@ func (s *Service) projectChannel(c store.Channel) Channel {
 		Name: c.Name, ReportedName: c.ReportedName, Enabled: c.Enabled, AutoApply: c.AutoApply,
 		Revision: c.Revision, UpdatedMs: c.UpdatedMs, LastActiveMs: c.LastActiveMs, LastError: c.LastError,
 	}
-	if s.hooks.ChannelBackend != nil {
-		if exists, remoteRevocation, _ := s.hooks.ChannelBackend(ids.Plugin(c.InstanceID)); exists {
-			out.RemoteRevocation = remoteRevocation
-		}
+	if exists, remoteRevocation, _ := s.hooks.ChannelBackend(ids.Plugin(c.InstanceID)); exists {
+		out.RemoteRevocation = remoteRevocation
 	}
 	return out
 }
 
 func (s *Service) AddChannel(req AddChannelRequest, generation int64, automatic bool) (Channel, *fault.Error) {
-	if s.hooks.ChannelBackend == nil {
-		return Channel{}, fault.New(fault.NotFound, "no such external-channel backend")
-	}
 	if exists, _, _ := s.hooks.ChannelBackend(req.BackendID); !exists {
 		return Channel{}, fault.New(fault.NotFound, "no such external-channel backend")
 	}
@@ -519,13 +502,11 @@ func (s *Service) RemoveChannel(ctx context.Context, req RemoveChannelRequest) *
 		return ChannelStoreError(store.ErrChannelConflict)
 	}
 	generation := s.obs.Generation()
-	if s.hooks.ChannelBackend != nil {
-		if exists, remoteRevocation, leaver := s.hooks.ChannelBackend(ids.Plugin(c.InstanceID)); exists && remoteRevocation {
-			var rerr *fault.Error
-			c, rerr = s.leaveRemoteChannel(ctx, generation, leaver, c)
-			if rerr != nil {
-				return rerr
-			}
+	if exists, remoteRevocation, leaver := s.hooks.ChannelBackend(ids.Plugin(c.InstanceID)); exists && remoteRevocation {
+		var rerr *fault.Error
+		c, rerr = s.leaveRemoteChannel(ctx, generation, leaver, c)
+		if rerr != nil {
+			return rerr
 		}
 	}
 	s.mu.Lock()

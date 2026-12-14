@@ -116,13 +116,11 @@ func (f *RelayFleet) Reconcile() {
 	}
 	if next != current {
 		f.Drain()
-		if f.hooks.ResetBackoff != nil {
-			f.hooks.ResetBackoff()
-		}
+		f.hooks.ResetBackoff()
 		f.fleet.Store(next)
 		next.Start(f.directoryChanged)
 	}
-	if advertise && f.hooks.PushProfiles != nil {
+	if advertise {
 		f.hooks.PushProfiles()
 	}
 }
@@ -134,22 +132,17 @@ func (f *RelayFleet) Stop() {
 }
 
 func (f *RelayFleet) Drain() {
-	current := f.fleet.Swap(nil)
-	if current != nil {
+	if current := f.fleet.Swap(nil); current != nil {
 		current.Close()
-		if f.hooks.WaitAssemblies != nil {
-			f.hooks.WaitAssemblies()
-		}
+		f.hooks.WaitAssemblies()
 	}
 }
 
 func (f *RelayFleet) directoryChanged(promoted []string, advertise bool) {
-	if f.hooks.OnDeviceChanged != nil {
-		for _, peer := range promoted {
-			f.hooks.OnDeviceChanged(peer)
-		}
+	for _, peer := range promoted {
+		f.hooks.OnDeviceChanged(peer)
 	}
-	if advertise && f.hooks.PushProfiles != nil {
+	if advertise {
 		f.hooks.PushProfiles()
 	}
 }
@@ -164,7 +157,7 @@ func (f *RelayFleet) ProfileDisabled() bool {
 }
 
 func (f *RelayFleet) PushDisabledProfile() {
-	if f.ProfileDisabled() && f.hooks.PushProfiles != nil {
+	if f.ProfileDisabled() {
 		f.hooks.PushProfiles()
 	}
 }
@@ -172,9 +165,6 @@ func (f *RelayFleet) PushDisabledProfile() {
 // NotifyAuthChanged wakes the relay SSE/catch-up backoff loop immediately after
 // host-managed relay credentials appear or change outside config.toml.
 func (f *RelayFleet) NotifyAuthChanged() {
-	if f == nil {
-		return
-	}
 	f.fleet.Load().Wake(true)
 	f.PushDisabledProfile()
 }
@@ -186,9 +176,6 @@ func (f *RelayFleet) Refresh(ctx context.Context) error {
 		return err
 	}
 	defer release()
-	if f == nil {
-		return nil
-	}
 	f.rt.Lock()
 	ready := f.rt.Active() && f.rt.NetworkUp() &&
 		f.pol.Settings.Sync.Enabled && f.pol.Settings.Sync.Relay.Enabled
@@ -220,21 +207,18 @@ func (f *RelayFleet) OnFleetProfile(peerID string, prof plugin.RelayProfile, mul
 	if mismatch && f.log != nil {
 		f.log.Warn("pipeline.failed")
 	}
-	if saved && f.hooks.OnDeviceChanged != nil {
+	if saved {
 		f.hooks.OnDeviceChanged(peerID)
 	}
 }
 
 func (f *RelayFleet) WithdrawPeerProfile(peerID string) {
-	if f.routes.Withdraw(peerID) && f.hooks.OnDeviceChanged != nil {
+	if f.routes.Withdraw(peerID) {
 		f.hooks.OnDeviceChanged(peerID)
 	}
 }
 
 func (f *RelayFleet) RouteReady(peerID string) bool {
-	if f == nil {
-		return false
-	}
 	return f.fleet.Load().Ready(peerID)
 }
 
@@ -266,9 +250,7 @@ func (f *RelayFleet) CurrentPeerRoute(planned store.RelayRoute) (store.RelayRout
 }
 
 func (f *RelayFleet) RevokePeer(deviceID string, dropToken bool) {
-	if f.hooks.CancelAssembly != nil {
-		f.hooks.CancelAssembly(deviceID)
-	}
+	f.hooks.CancelAssembly(deviceID)
 	if dropToken {
 		f.routes.Revoke(f.fleet.Load(), deviceID)
 	}

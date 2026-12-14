@@ -339,7 +339,7 @@ func assembleEngine(
 		OnChanged:  e.maint.Changed,
 		OnObserver: func(event string, objectIDs ...string) { reg.Chain.Notify(event, objectIDs...) },
 		OnDeletedAudit: func(id string) {
-			obs.RecordHistoryRemoval(e.sub.AuditHistoryTrace(obs.Generation(), ids.History(id), nil), "")
+			obs.RecordHistoryRemoval(obs.HistoryTrace(obs.Generation(), ids.History(id), nil), "")
 		},
 	})
 	e.deliv.SetBackendsLocked(append([]delivery.Backend(nil), opts.extraBackends...))

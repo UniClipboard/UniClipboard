@@ -1,7 +1,6 @@
 package receive
 
 import (
-	"cmp"
 	"errors"
 	"os"
 	"time"
@@ -17,7 +16,6 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/observability"
 	"github.com/uniclipboard/unic/engine/internal/policy"
 	"github.com/uniclipboard/unic/engine/internal/submission"
-	"github.com/uniclipboard/unic/internal/audit"
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/plugin"
@@ -299,34 +297,9 @@ func (s *Service) recordReceiptLocked(t *receiveTicket, rc *Receipt, pc *submiss
 }
 
 func (s *Service) auditRecordReceive(t receiveTicket, c *content.Object, procRecs []submission.AuditProcessorRecord, pol plugin.Policy, historyID ids.History, failure *fault.Error) string {
-	if t.auditGen == 0 || t.auditGen != s.obs.Generation() {
-		return ""
-	}
-	now := time.Now()
-	header := observability.NewCopy(t.auditGen)
-	if c != nil {
-		observability.DescribeContent(c, false).Describe(&header)
-	}
-	header.CreatedMs, header.HistoryID = now.UnixMilli(), string(historyID)
-	if t.sourceApplication != nil {
-		header.SourceAppID, header.SourceAppPlatform = t.sourceApplication.Identifier, t.sourceApplication.Platform
-	}
-	header.Origin, header.EntryType = "remote", "receive"
-	if t.ephemeral {
-		header.Origin, header.EntryType = "external", "transfer"
-	} else if t.channel != "" {
-		header.Origin = "external"
-	}
-	meta := &audit.StepMeta{BackendID: string(t.backend), ReceiveTransfer: t.auditTransfer}
-	if t.catchup {
-		meta.Trigger, header.ParentTraceID = audit.TriggerReconnectCatchup, t.catchupTraceID
-	}
-	rec := s.obs.Recorder()
-	traceID := observability.Admit(rec, &header, audit.StepRecord{
-		Type: audit.StepReceiveAdmitted, ActorID: cmp.Or(string(t.source), t.channel),
-		DurationMs: max(0, now.Sub(t.started).Milliseconds()), Meta: meta,
-	})
-	reason := s.sub.AuditRecordProcessing(traceID, procRecs, pol)
-	observability.Commit(rec, traceID, string(historyID), pol.Persist, observability.FailureReason(failure), reason, &header)
-	return traceID
+	return s.obs.RecordReceive(observability.ReceiveAuditMeta{
+		Generation: t.auditGen, Started: t.started, Backend: t.backend, Source: t.source,
+		Channel: t.channel, Ephemeral: t.ephemeral, Catchup: t.catchup, CatchupTraceID: t.catchupTraceID,
+		SourceApplication: t.sourceApplication, Transfer: t.auditTransfer,
+	}, c, procRecs, pol.Persist, pol.Sync, historyID, failure)
 }

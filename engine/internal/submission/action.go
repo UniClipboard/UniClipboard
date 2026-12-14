@@ -379,7 +379,7 @@ func (r *actionRun) produce(ctx context.Context, s *Service, rec *actionAudit) (
 	}
 	handle := s.cs.Give(src)
 	defer func() { _ = s.cs.Release(handle.LeaseID) }()
-	rec.sourceTrace = s.AuditHistoryTrace(rec.generation, r.source, src)
+	rec.sourceTrace = s.obs.HistoryTrace(rec.generation, r.source, src)
 	item := plugins.DescribePipelineItem(s.instance.Next(), src, PipelineOrigin{Kind: "explicit"})
 	if !slices.Contains(r.act.Accepts, item.Type) {
 		return nil, nil, fault.New(fault.Unsupported, "this action does not accept this item")

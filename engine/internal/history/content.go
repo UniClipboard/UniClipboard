@@ -116,7 +116,7 @@ func (h *Records) retainPartsLocked(id string, forSend bool) (_ *content.Object,
 		}
 	}()
 	var refs []unresolvedFile
-	var blobs []string
+	var blobs []content.BlobRef
 	for index, sp := range it.Parts {
 		p := &content.Part{Desc: content.PartDescriptor{ID: content.PartID("p" + strconv.Itoa(index+1)), Kind: content.PartRepresentation, MIME: sp.MIME, Size: sp.Size}}
 		c.Parts = append(c.Parts, p)
@@ -140,7 +140,7 @@ func (h *Records) retainPartsLocked(id string, forSend bool) (_ *content.Object,
 			if err := validateHistoryBlob(p, sp); err != nil {
 				return nil, nil, err
 			}
-			blobs = append(blobs, sp.Blob)
+			blobs = append(blobs, content.BlobRef{Name: sp.Blob, Size: sp.Size})
 		default:
 			p.Data = sp.Inline
 		}

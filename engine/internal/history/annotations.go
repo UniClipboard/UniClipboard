@@ -103,7 +103,7 @@ func (h *Records) OpenAnnotationAsset(id string, pluginID ids.Plugin, annType, a
 	if asset.Blob == "" {
 		return nil, AnnotationAsset{}, fault.New(fault.NotFound, "annotation asset not found")
 	}
-	h.content.Blobs.Hold([]string{asset.Blob})
+	h.content.Blobs.Hold([]content.BlobRef{{Name: asset.Blob, Size: asset.ByteSize}})
 	f, err := os.Open(h.content.Blobs.Path(asset.Blob))
 	if err != nil {
 		h.content.Blobs.Release([]string{asset.Blob})

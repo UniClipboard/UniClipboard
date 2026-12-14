@@ -170,7 +170,7 @@ func (r Retention) plan(incoming *store.HistoryItem, historyNeeded, sharedNeeded
 			return plan, nil
 		}
 		if overBudget() {
-			owned, cached, eligible, err := r.credit(item.Seq, reason, historyNeeded, sharedNeeded, selected)
+			owned, sharedOwned, cached, eligible, err := r.credit(item.Seq, reason, historyNeeded, sharedNeeded, selected)
 			if err != nil {
 				return nil, err
 			}
@@ -178,7 +178,7 @@ func (r Retention) plan(incoming *store.HistoryItem, historyNeeded, sharedNeeded
 				continue
 			}
 			historyNeeded -= owned
-			sharedNeeded -= owned + cached
+			sharedNeeded -= sharedOwned + cached
 		}
 		plan = append(plan, Eviction{Seq: item.Seq, ID: item.ID, Reason: reason})
 		excess--
@@ -200,17 +200,25 @@ func (r Retention) excessCount(incoming *store.HistoryItem) (int, error) {
 	return count - r.MaxItems, err
 }
 
-func (r Retention) credit(seq int64, reason string, historyNeeded, sharedNeeded int64, selected map[string]int) (int64, int64, bool, error) {
-	owned, err := r.Records.db.HistoryOwnedBytes(seq)
+func (r Retention) credit(seq int64, reason string, historyNeeded, sharedNeeded int64, selected map[string]int) (owned, sharedOwned, cached int64, eligible bool, err error) {
+	owned, err = r.Records.db.HistoryOwnedBytes(seq)
 	if err != nil {
-		return 0, 0, false, err
+		return 0, 0, 0, false, err
 	}
-	required := reason != audit.ReasonHistoryStorageLimit || owned > 0
+	sharedOwned = owned
+	if sharedOwned > 0 && r.Records.content != nil && r.Records.content.Blobs != nil && r.Records.content.Blobs.HasActive() {
+		blobSizes, berr := r.Records.db.HistoryBlobSizes(seq)
+		if berr != nil {
+			return 0, 0, 0, false, berr
+		}
+		sharedOwned = max(0, sharedOwned-r.Records.content.Blobs.HeldBytes(blobSizes))
+	}
+	required := reason != audit.ReasonHistoryStorageLimit || (historyNeeded > 0 && owned > 0) || (sharedNeeded > 0 && sharedOwned > 0)
 	if sharedNeeded <= 0 || (!required && historyNeeded > 0) {
-		return owned, 0, required, nil
+		return owned, sharedOwned, 0, required, nil
 	}
-	cached, eligible, err := r.cacheCredit(seq, selected)
-	return owned, cached, required || eligible, err
+	cached, cacheEligible, err := r.cacheCredit(seq, selected)
+	return owned, sharedOwned, cached, required || cacheEligible, err
 }
 
 // A shared file contributes bytes only once, at its last selected record.
@@ -251,7 +259,8 @@ func (r Retention) cacheCredit(seq int64, selected map[string]int) (int64, bool,
 }
 
 // Prefer the oldest eligible record across owned and cached payloads.
-// The database can select the first owned candidate without a full scan.
+// Records whose owned bytes are entirely pinned by active blob holders cannot
+// reclaim shared budget and are skipped here.
 func (r Retention) oldest(nowMs int64) string {
 	owned, err := r.Records.db.HistoryCleanupCandidates(r.ExcludedTags, 0, batchSize, "owned")
 	if err != nil {
@@ -260,7 +269,12 @@ func (r Retention) oldest(nowMs int64) string {
 	var first store.HistoryItem
 	if len(owned) != 0 {
 		slices.SortFunc(owned, compareCandidateOrder)
-		first = owned[0]
+		for _, item := range owned {
+			if _, sharedOwned, _, _, cerr := r.credit(item.Seq, audit.ReasonHistoryStorageLimit, 0, 1, nil); cerr == nil && sharedOwned > 0 {
+				first = item
+				break
+			}
+		}
 	}
 	if r.activeCache() == nil {
 		return first.ID

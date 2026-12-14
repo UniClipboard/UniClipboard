@@ -173,11 +173,14 @@ func (h *Records) refresh() {
 }
 
 // RefreshLocked runs only after commit. A failed reference check keeps the blob.
+// Transfer retired-but-pinned blobs into Blobs.RetiredBytes before refreshing
+// h.Bytes so concurrent storage reservations never observe a temporary drop.
 func (h *Records) RefreshLocked(blobs []string) []string {
 	retired := slices.DeleteFunc(blobs, func(name string) bool {
 		inUse, err := h.db.BlobInUse(name)
 		return err != nil || inUse
 	})
+	h.DropRetiredBlobs(retired)
 	h.refresh()
 	return retired
 }

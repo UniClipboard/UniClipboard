@@ -195,6 +195,19 @@ func (cs *Store) NewObject() *Object {
 	return &Object{ID: ID(cs.instance.Next()), refs: 1}
 }
 
+// DetachOwned transfers bytes already persisted into history blobs off a live
+// content object so those bytes are charged once via history/retired blobs.
+func (cs *Store) DetachOwned(c *Object, n int64) {
+	if n <= 0 {
+		return
+	}
+	cs.mu.Lock()
+	drop := min(n, c.owned)
+	c.owned -= drop
+	cs.stored -= drop
+	cs.mu.Unlock()
+}
+
 // Adopt replaces an upper-bound reservation with the actual charge.
 func (cs *Store) Adopt(c *Object, reserved int64) {
 	cs.mu.Lock()
@@ -278,7 +291,7 @@ func (cs *Store) SetLimit(n int64) { cs.limit.Store(max(min(n, cs.capacity), cs.
 func (cs *Store) Limit() int64 { return cs.limit.Load() }
 
 func (cs *Store) shortfallLocked(n int64) int64 {
-	return cs.stored + cs.historyBytes.Load() + cs.Cache.Bytes() + n - cs.limit.Load()
+	return cs.stored + cs.historyBytes.Load() + cs.Blobs.RetiredBytes() + cs.Cache.Bytes() + n - cs.limit.Load()
 }
 
 // DirectoryReferences returns only opaque host roots through an explicit lease call.

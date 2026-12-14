@@ -185,16 +185,19 @@ func (h *Records) CommitPreparedLocked(ctx context.Context, r Retention, c *cont
 	}
 	prepared.Published = true
 	if detachRepBlobs {
-		var attached []string
+		var attached []content.BlobRef
+		var detachedBytes int64
 		for index, part := range prepared.Item.Parts {
 			if part.Kind != "rep" || part.Blob == "" {
 				continue
 			}
 			c.Parts[index].Path = filepath.Join(h.Dir, part.Blob, "data")
 			c.Parts[index].Data = nil
-			attached = append(attached, part.Blob)
+			attached = append(attached, content.BlobRef{Name: part.Blob, Size: part.Size})
+			detachedBytes += part.Size
 		}
 		h.content.Blobs.Attach(c, attached)
+		h.content.DetachOwned(c, detachedBytes)
 	}
 	h.ReleaseChangesLocked(&changes)
 	return changes.Evictions, nil

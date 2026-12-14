@@ -931,6 +931,33 @@ GROUP BY f.id`, seq)
 	return refs, rows.Err()
 }
 
+// HistoryBlobSizes lists external blob directories referenced by one item and
+// their recorded byte sizes.
+func (s *Store) HistoryBlobSizes(seq int64) (map[string]int64, error) {
+	rows, err := s.db.Query(`
+SELECT blob, size FROM clip_item_parts WHERE item_seq = ? AND blob <> ''
+UNION ALL
+SELECT a.blob, a.byte_size FROM history_annotation_assets a
+JOIN history_annotations h ON h.id = a.annotation_id
+WHERE h.item_seq = ? AND a.blob <> ''`, seq, seq)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	sizes := make(map[string]int64)
+	for rows.Next() {
+		var name string
+		var size int64
+		if err := rows.Scan(&name, &size); err != nil {
+			return nil, err
+		}
+		if size > sizes[name] {
+			sizes[name] = size
+		}
+	}
+	return sizes, rows.Err()
+}
+
 // BlobInUse reports whether any item or annotation asset still references the blob.
 func (s *Store) BlobInUse(name string) (bool, error) {
 	var n int

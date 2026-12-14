@@ -299,3 +299,101 @@ func TestReceivedImageDetachesBlobFromHeap(t *testing.T) {
 		t.Fatalf("doomed blob still exists after DismissReceived: err=%v", err)
 	}
 }
+
+func TestRetainedHistoryBlobCountsAgainstStorageQuota(t *testing.T) {
+	const (
+		limit   = 1 << 20   // 1 MiB
+		heldLen = 384 << 10 // 384 KiB (> InlineMaxBytes so stored as history blob)
+		nextLen = 768 << 10 // 768 KiB (384 + 768 = 1152 KiB > 1 MiB)
+	)
+	heldPayload := string(bytes.Repeat([]byte{'a'}, heldLen))
+	nextPayload := string(bytes.Repeat([]byte{'b'}, nextLen))
+
+	t.Run("deleted_while_lease_held", func(t *testing.T) {
+		n := newContentNode(t, smallBudget(limit))
+		start(t, n)
+
+		in := importText(t, n.e, heldPayload)
+		committed, err := n.e.CommitContent(bg, CommitRequest{RequestID: "blob-384k", LeaseID: in.LeaseID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := n.e.ReleaseContent(bg, in.LeaseID); err != nil {
+			t.Fatal(err)
+		}
+
+		retained, err := n.e.RetainHistoryContent(bg, committed.HistoryID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := n.e.DeleteItem(bg, DeleteItemRequest{ID: committed.HistoryID, ExpectedRevision: 1}); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := n.e.ImportContent(bg, ContentInput{
+			Representations: []RepresentationInput{rep(MimeText, nextPayload)},
+		}); code(err) != CodeResourceExhausted {
+			t.Fatalf("ImportContent(768 KiB) while holding deleted 384 KiB blob = %v, want resource_exhausted", err)
+		}
+
+		// Releasing the last holder frees the retired blob and restores quota.
+		if err := n.e.ReleaseContent(bg, retained.LeaseID); err != nil {
+			t.Fatal(err)
+		}
+		h2, err := n.e.ImportContent(bg, ContentInput{
+			Representations: []RepresentationInput{rep(MimeText, nextPayload)},
+		})
+		if err != nil {
+			t.Fatalf("ImportContent(768 KiB) after releasing 384 KiB blob failed: %v", err)
+		}
+		_ = n.e.ReleaseContent(bg, h2.LeaseID)
+	})
+
+	t.Run("eviction_while_reader_held", func(t *testing.T) {
+		n := newContentNode(t, smallBudget(limit))
+		start(t, n)
+
+		in := importText(t, n.e, heldPayload)
+		committed, err := n.e.CommitContent(bg, CommitRequest{RequestID: "blob-384k-evict", LeaseID: in.LeaseID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := n.e.ReleaseContent(bg, in.LeaseID); err != nil {
+			t.Fatal(err)
+		}
+
+		retained, err := n.e.RetainHistoryContent(bg, committed.HistoryID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rd, err := n.e.ReadContent(bg, retained.LeaseID, retained.Content.Parts[0].ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := n.e.ReleaseContent(bg, retained.LeaseID); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := n.e.ImportContent(bg, ContentInput{
+			Representations: []RepresentationInput{rep(MimeText, nextPayload)},
+		}); code(err) != CodeResourceExhausted {
+			t.Fatalf("ImportContent(768 KiB) while reader holds 384 KiB blob = %v, want resource_exhausted", err)
+		}
+		// The held blob must still be readable in full.
+		got, err := io.ReadAll(rd)
+		if err != nil || len(got) != heldLen {
+			t.Fatalf("ReadAll held blob = %d, %v", len(got), err)
+		}
+		if err := rd.Close(); err != nil {
+			t.Fatal(err)
+		}
+
+		h2, err := n.e.ImportContent(bg, ContentInput{
+			Representations: []RepresentationInput{rep(MimeText, nextPayload)},
+		})
+		if err != nil {
+			t.Fatalf("ImportContent(768 KiB) after closing reader failed: %v", err)
+		}
+		_ = n.e.ReleaseContent(bg, h2.LeaseID)
+	})
+}

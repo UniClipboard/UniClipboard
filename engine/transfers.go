@@ -6,18 +6,17 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/engine/internal/receive"
-	"github.com/uniclipboard/unic/engine/internal/usecase"
 )
 
 const (
-	BackendTailcat = PluginID(usecase.BackendTailcat)
+	BackendTailcat = PluginID(delivery.BackendTailcat)
 )
 
 type TransportKind string
 
 const (
-	TransportPeerSessions = TransportKind(usecase.TransportPeerSessions)
-	TransportObjectStore  = TransportKind(usecase.TransportObjectStore)
+	TransportPeerSessions = TransportKind(delivery.TransportPeerSessions)
+	TransportObjectStore  = TransportKind(delivery.TransportObjectStore)
 )
 
 type SyncTargetKind string
@@ -102,7 +101,7 @@ type TransferContent struct {
 type TransferInbox receive.TransferInbox
 
 func (e *Engine) ListSyncBackends(ctx context.Context) ([]SyncBackendInfo, error) {
-	result, err := e.instance().ListSyncBackends(ctx)
+	result, err := e.deliv.ListSyncBackends(ctx)
 	return convertList(result, outSyncBackendInfo), publicError(err)
 }
 
@@ -209,7 +208,7 @@ func outBackendSubmissionResult(v delivery.BackendSubmissionResult) BackendSubmi
 	return BackendSubmissionResult{BackendID: PluginID(v.BackendID), Disposition: BackendDisposition(v.Disposition), Error: outError(v.Error)}
 }
 
-func outSyncBackendInfo(v usecase.SyncBackendInfo) SyncBackendInfo {
+func outSyncBackendInfo(v delivery.SyncBackendInfo) SyncBackendInfo {
 	return SyncBackendInfo{
 		ID:               PluginID(v.ID),
 		ImplementationID: v.ImplementationID,

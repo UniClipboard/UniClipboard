@@ -322,7 +322,7 @@ func (e *Engine) DirectoryPaths(ctx context.Context, lease LeaseID) ([]string, e
 		return nil, publicError(gerr)
 	}
 	defer release()
-	result, err := e.cs.Paths(ctx, content.LeaseID(lease), e.node.DataDir(), e.node.EvictHistory)
+	result, err := e.cs.Paths(ctx, content.LeaseID(lease), e.dataDir, e.maint.Evict)
 	return result, publicError(err)
 }
 
@@ -338,7 +338,7 @@ func (e *Engine) GetFileCacheState(ctx context.Context) (FileCacheState, error) 
 // ReconcileClipboardFiles pins only default-cache paths currently on the clipboard.
 // A host must call this after each successful clipboard read, before reporting its observation.
 func (e *Engine) ReconcileClipboardFiles(ctx context.Context, paths []string) error {
-	return publicError(e.instance().ReconcileClipboardFiles(ctx, paths))
+	return publicError(e.maint.ReconcileClipboardFiles(ctx, paths))
 }
 
 func inContentInput(v ContentInput) content.Input {
@@ -374,7 +374,7 @@ func inStoredDirectory(v StoredDirectory) content.StoredDirectory {
 }
 
 func outContentDescriptor(v content.Descriptor) ContentDescriptor {
-	return ContentDescriptor{SourceApplication: v.SourceApplication, ID: ContentID(v.ID), Parts: convertList(v.Parts, outPartDescriptor), TotalSize: v.TotalSize}
+	return ContentDescriptor{SourceApplication: v.SourceApplication.Clone(), ID: ContentID(v.ID), Parts: convertList(v.Parts, outPartDescriptor), TotalSize: v.TotalSize}
 }
 
 func outContentHandle(v content.Handle) ContentHandle {

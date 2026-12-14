@@ -3,7 +3,6 @@ package submission
 import (
 	"cmp"
 	"context"
-	"slices"
 	"time"
 
 	"github.com/uniclipboard/unic/engine/internal/content"
@@ -16,32 +15,19 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/operations"
 	"github.com/uniclipboard/unic/engine/internal/plugins"
 	"github.com/uniclipboard/unic/internal/audit"
-	"github.com/uniclipboard/unic/internal/clip"
-	"github.com/uniclipboard/unic/internal/directory"
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/plugin"
 )
 
 const (
-	PipelineCaptured = plugin.EventCaptured
-	PipelineReceived = plugin.EventReceived
+	PipelineCaptured = plugins.PipelineCaptured
+	PipelineReceived = plugins.PipelineReceived
 )
 
-type PipelineOrigin struct {
-	Kind     string
-	DeviceID ids.Device
-	PluginID string // set when Kind is "action"
-}
-
-type PipelineItem struct {
-	SourceApplication *content.SourceApplication
-	ID                string
-	Type              string
-	Text              string
-	Formats           []string
-	Files             []plugin.File
-	Origin            PipelineOrigin
-}
+type (
+	PipelineOrigin = plugins.PipelineOrigin
+	PipelineItem   = plugins.PipelineItem
+)
 
 type AuditProcessorRecord struct {
 	PluginID      string
@@ -84,44 +70,11 @@ type processView struct{ *processingContext }
 func (v processView) Item() plugin.Item { return PluginItem(v.item, false) }
 
 func PluginItem(i PipelineItem, originalImages bool) plugin.Item {
-	formats := slices.Clone(i.Formats)
-	if !originalImages {
-		formats = slices.DeleteFunc(formats, clip.IsOriginalImage)
-	}
-	out := plugin.Item{
-		SourceApplication: i.SourceApplication.Clone(), ID: i.ID, Type: i.Type, Text: i.Text, Formats: formats,
-		Origin: plugin.Origin{Kind: i.Origin.Kind, DeviceID: string(i.Origin.DeviceID), PluginID: i.Origin.PluginID},
-	}
-	out.Files = slices.Clone(i.Files)
-	return out
+	return plugins.PluginItem(i, originalImages)
 }
 
 func DescribePipelineItem(id string, c *content.Object, origin PipelineOrigin) PipelineItem {
-	i := PipelineItem{SourceApplication: c.Source.Clone(), ID: id, Type: "text", Origin: origin}
-	var hasImage, hasDirectory bool
-	for _, p := range c.Parts {
-		hasDirectory = hasDirectory || p.Desc.MIME == directory.MIME
-		if p.Desc.Kind == content.PartFile {
-			i.Files = append(i.Files, plugin.File{Name: p.Desc.Name, Size: p.Desc.Size})
-			continue
-		}
-		i.Formats = append(i.Formats, p.Desc.MIME)
-		hasImage = hasImage || content.IsImageRepresentation(p.Desc.MIME)
-		if p.Desc.MIME == content.MimeText {
-			i.Text = p.Text()
-		}
-	}
-	switch {
-	case content.DirectoryReference(c):
-		i.Type = "directory_reference"
-	case hasDirectory:
-		i.Type = "directory"
-	case len(i.Files) != 0:
-		i.Type = "files"
-	case hasImage:
-		i.Type = "image"
-	}
-	return i
+	return plugins.DescribePipelineItem(id, c, origin)
 }
 
 // ProcessContent transfers the input reference on success. A plugin can only

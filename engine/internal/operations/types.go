@@ -1,8 +1,10 @@
 package operations
 
 import (
+	"cmp"
 	"context"
 	"slices"
+	"time"
 
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/ids"
@@ -416,4 +418,20 @@ type CatchupClipboard struct {
 	Epoch             string
 	Sequence          uint64
 	ReceiveGeneration uint64
+}
+
+// ListOperationsOldest returns retained published operations sorted oldest-first.
+func ListOperationsOldest(idx *RequestIndex, now time.Time) []Operation {
+	out := idx.List(now)
+	slices.SortFunc(out, func(a, b Operation) int {
+		return cmp.Or(cmp.Compare(a.CreatedAtMs, b.CreatedAtMs), cmp.Compare(a.ID, b.ID))
+	})
+	return out
+}
+
+// ListOperationsNewest returns retained published operations sorted newest-first.
+func ListOperationsNewest(idx *RequestIndex, now time.Time) []Operation {
+	out := ListOperationsOldest(idx, now)
+	slices.Reverse(out)
+	return out
 }

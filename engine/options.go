@@ -6,16 +6,19 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine/internal/content"
+	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/engine/internal/observability"
-	"github.com/uniclipboard/unic/engine/internal/usecase"
+	syncpolicy "github.com/uniclipboard/unic/engine/internal/policy"
+	"github.com/uniclipboard/unic/engine/internal/submission"
 	"github.com/uniclipboard/unic/internal/relayclient"
+	"github.com/uniclipboard/unic/internal/rendezvous"
 )
 
 const (
-	MinStorageMaxBytes     = usecase.MinStorageMaxBytes
-	DefaultStorageMaxBytes = usecase.DefaultStorageMaxBytes
-	HardStorageMaxBytes    = usecase.HardStorageMaxBytes
+	MinStorageMaxBytes     = syncpolicy.MinStorageMaxBytes
+	DefaultStorageMaxBytes = syncpolicy.DefaultStorageMaxBytes
+	HardStorageMaxBytes    = syncpolicy.HardStorageMaxBytes
 )
 
 // Options configure New. DataDir and the zero values of the rest are enough
@@ -96,7 +99,13 @@ type Options struct {
 	// RelayAuth supplies dynamic X-Unic-Relay-Key credentials (e.g. Cloud-managed
 	// device credentials) for an active relay origin without persisting secrets
 	// into config.toml or Engine settings.
-	RelayAuth            RelayAuthProvider
+	RelayAuth RelayAuthProvider
+
+	// Test seams, reachable from this package's tests only.
+	extraBackends        []delivery.Backend
+	noPersistDefault     bool
+	rendezvous           *rendezvous.Client
+	relayClient          *relayclient.Client
 	configureRelayClient func(*relayclient.Config)
 }
 
@@ -147,7 +156,7 @@ type ResourcePolicy struct {
 // DefaultSettings are the settings of a fresh install: everything syncs, up to
 // the protocol's limits.
 func DefaultSettings() Settings {
-	return outSettings(usecase.DefaultSettings())
+	return outSettings(syncpolicy.DefaultSettings())
 }
 
 // Validate checks s. The messages name the setting and the rule, never a value
@@ -157,56 +166,79 @@ func (s Settings) Validate() error {
 	return publicError(inSettings(s).Validate())
 }
 
-func startOptions(o Options) usecase.Options {
-	v := usecase.Options{
-		DataDir: o.DataDir, InboxDir: o.InboxDir, CacheDir: o.CacheDir, DeferFileCleanup: o.DeferFileCleanup,
-		Settings: inSettings(o.Settings), HostCapabilities: inHostCapabilities(o.HostCapabilities), LocalDeviceInfo: inDeviceInfo(o.LocalDeviceInfo),
-		Resources: usecase.ResourcePolicy(o.Resources), History: usecase.HistoryOptions(o.History), MigrationMode: o.MigrationMode,
-		Logger: o.Logger, Audit: (*observability.AuditOptions)(o.Audit),
-		Plugins:     convertList(o.Plugins, inPluginInstance),
-		LuaPlugins:  convertList(o.LuaPlugins, func(v LuaPluginSpec) usecase.LuaPluginSpec { return usecase.LuaPluginSpec(v) }),
-		PluginOrder: o.PluginOrder, CueEnabled: o.CueEnabled, RelayAuth: o.RelayAuth, ConfigureRelayClient: o.configureRelayClient,
+func wrapStoreReceivedFile(f func(context.Context, ReceivedFile) (PersistentFileSource, error)) func(context.Context, content.ReceivedFile) (content.PersistentFileSource, error) {
+	if f == nil {
+		return nil
 	}
-	if f := o.StoreReceivedFile; f != nil {
-		v.StoreReceivedFile = func(ctx context.Context, file content.ReceivedFile) (content.PersistentFileSource, error) {
-			source, err := f(ctx, ReceivedFile(file))
-			return hostPersistent(source), internalError(err)
-		}
+	return func(ctx context.Context, file content.ReceivedFile) (content.PersistentFileSource, error) {
+		source, err := f(ctx, ReceivedFile(file))
+		return hostPersistent(source), internalError(err)
 	}
-	if f := o.StoreReceivedDirectory; f != nil {
-		v.StoreReceivedDirectory = func(ctx context.Context, dir content.ReceivedDirectory) (content.StoredDirectory, error) {
-			result, err := f(ctx, ReceivedDirectory(dir))
-			return inStoredDirectory(result), internalError(err)
-		}
-	}
-	if f := o.LANDirectDestination; f != nil {
-		v.LANDirectDestination = func() (content.LANDirectDestination, error) {
-			dest, err := f()
-			return destination(dest), internalError(err)
-		}
-	}
-	if f := o.ResolveFileRef; f != nil {
-		v.ResolveFileRef = func(ref string) content.FileSource { return hostSource(f(ref)) }
-	}
-	if f := o.Diagnostics; f != nil {
-		v.Diagnostics = func(ctx context.Context, d observability.DiagnosticRecord) { f(ctx, outDiagnosticRecord(d)) }
-	}
-	if f := o.ProductEvents; f != nil {
-		v.ProductEvents = func(ctx context.Context, d observability.ProductEvent) { f(ctx, outProductEvent(d)) }
-	}
-	if f := o.PluginNotify; f != nil {
-		v.PluginNotify = func(id ids.Plugin, message string) { f(PluginID(id), message) }
-	}
-	if f := o.OnCueMatch; f != nil {
-		v.OnCueMatch = func(m usecase.CueMatch) { f(outCueMatch(m)) }
-	}
-	if o.Tracer != nil {
-		v.Tracer = hostTracer{o.Tracer}
-	}
-	return v
 }
 
-func convertPolicies[K ~string, V BackendSyncPolicy | usecase.BackendSyncPolicy, A ~string, B BackendSyncPolicy | usecase.BackendSyncPolicy](src map[A]B) map[K]V {
+func wrapStoreReceivedDirectory(f func(context.Context, ReceivedDirectory) (StoredDirectory, error)) func(context.Context, content.ReceivedDirectory) (content.StoredDirectory, error) {
+	if f == nil {
+		return nil
+	}
+	return func(ctx context.Context, dir content.ReceivedDirectory) (content.StoredDirectory, error) {
+		result, err := f(ctx, ReceivedDirectory(dir))
+		return inStoredDirectory(result), internalError(err)
+	}
+}
+
+func wrapLANDirectDestination(f func() (LANDirectDestination, error)) func() (content.LANDirectDestination, error) {
+	if f == nil {
+		return nil
+	}
+	return func() (content.LANDirectDestination, error) {
+		dest, err := f()
+		return destination(dest), internalError(err)
+	}
+}
+
+func wrapResolveFileRef(f func(string) FileSource) func(string) content.FileSource {
+	if f == nil {
+		return nil
+	}
+	return func(ref string) content.FileSource { return hostSource(f(ref)) }
+}
+
+func wrapDiagnostics(f func(context.Context, DiagnosticRecord)) func(context.Context, observability.DiagnosticRecord) {
+	if f == nil {
+		return nil
+	}
+	return func(ctx context.Context, d observability.DiagnosticRecord) { f(ctx, outDiagnosticRecord(d)) }
+}
+
+func wrapProductEvents(f func(context.Context, ProductEvent)) func(context.Context, observability.ProductEvent) {
+	if f == nil {
+		return nil
+	}
+	return func(ctx context.Context, d observability.ProductEvent) { f(ctx, outProductEvent(d)) }
+}
+
+func wrapPluginNotify(f func(PluginID, string)) func(ids.Plugin, string) {
+	if f == nil {
+		return nil
+	}
+	return func(id ids.Plugin, message string) { f(PluginID(id), message) }
+}
+
+func wrapCueMatch(f func(CueMatch)) func(submission.CueMatch) {
+	if f == nil {
+		return nil
+	}
+	return func(m submission.CueMatch) { f(outCueMatch(m)) }
+}
+
+func wrapTracer(t Tracer) observability.Tracer {
+	if t == nil {
+		return nil
+	}
+	return hostTracer{t}
+}
+
+func convertPolicies[K ~string, V BackendSyncPolicy | syncpolicy.BackendSyncPolicy, A ~string, B BackendSyncPolicy | syncpolicy.BackendSyncPolicy](src map[A]B) map[K]V {
 	if src == nil {
 		return nil
 	}

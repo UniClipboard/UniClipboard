@@ -6,8 +6,8 @@ import (
 
 	"github.com/uniclipboard/unic/engine/internal/devices"
 	"github.com/uniclipboard/unic/engine/internal/ids"
+	"github.com/uniclipboard/unic/engine/internal/operations"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
-	"github.com/uniclipboard/unic/engine/internal/usecase"
 )
 
 // Candidate is a device that could be paired. Name is what the introducers
@@ -310,7 +310,7 @@ func (e *Engine) IgnoreCandidate(ctx context.Context, deviceID string, ignored b
 // device is away more attempts for 24 hours. The device is not trusted by this;
 // it shows up as any new device would and both sides still approve it.
 func (e *Engine) PairCandidate(ctx context.Context, req PairCandidateRequest) (OperationID, error) {
-	result, err := e.instance().PairCandidate(ctx, inPairCandidateRequest(req))
+	result, err := e.dev.PairCandidate(ctx, inPairCandidateRequest(req))
 	return OperationID(result), publicError(err)
 }
 
@@ -322,7 +322,7 @@ func (c Channel) DisplayName() string {
 // PairChannel pairs through the selected provider and records its private group
 // context. Retrying an existing group preserves the user's channel settings.
 func (e *Engine) PairChannel(ctx context.Context, req PairChannelRequest) (Channel, error) {
-	result, err := e.instance().PairChannel(ctx, inPairChannelRequest(req))
+	result, err := e.dev.PairChannel(ctx, inPairChannelRequest(req))
 	return outChannel(result), publicError(err)
 }
 
@@ -530,63 +530,53 @@ func (e *Engine) UnpairDevice(ctx context.Context, req UnpairDeviceRequest) erro
 // CreatePairingCode shows a new code (replacing the previous ticket only if
 // this succeeds). The code finds this device; it grants nobody any trust.
 func (e *Engine) CreatePairingCode(ctx context.Context) (PairingCode, error) {
-	result, err := e.instance().CreatePairingCode(ctx)
+	result, err := e.dev.CreatePairingCode(ctx)
 	return PairingCode(result), publicError(err)
 }
 
 // CreatePairingCodeVia is CreatePairingCode for a chosen sync backend instance.
 func (e *Engine) CreatePairingCodeVia(ctx context.Context, backend PluginID) (PairingCode, error) {
-	result, err := e.instance().CreatePairingCodeVia(ctx, ids.Plugin(backend))
+	result, err := e.dev.CreatePairingCodeVia(ctx, ids.Plugin(backend))
 	return PairingCode(result), publicError(err)
 }
 
 // GetPairingCode returns the code being shown, if it is still valid.
 func (e *Engine) GetPairingCode(ctx context.Context) (PairingCode, bool, error) {
-	release, gerr := e.rt.Admit(ctx, lifecycle.AdmitQuery)
-	if gerr != nil {
-		return PairingCode{}, false, publicError(gerr)
-	}
-	defer release()
-	e.rt.Lock()
-	c := e.offers.CodeLocked(time.Now())
-	e.rt.Unlock()
-	if c.Code == "" {
-		return PairingCode{}, false, nil
-	}
-	return PairingCode{Code: c.Code, ExpiresAtMs: c.Expires.UnixMilli()}, true, nil
+	result, ok, err := e.dev.GetPairingCode(ctx)
+	return PairingCode(result), ok, publicError(err)
 }
 
 // CancelPairingCode withdraws the code and its ticket. They are invalid
 // locally when this returns; telling the code service is best effort.
 func (e *Engine) CancelPairingCode(ctx context.Context) error {
-	return publicError(e.instance().CancelPairingCode(ctx))
+	return publicError(e.dev.CancelPairingCode(ctx))
 }
 
 // ExportPairingTicket returns the live ticket as text, for pairing without
 // the code service (copy, command line, QR). It makes a ticket if none is live.
 // The text is a secret equal to a password; show it only when the user asks.
 func (e *Engine) ExportPairingTicket(ctx context.Context) (SensitiveTicket, error) {
-	result, err := e.instance().ExportPairingTicket(ctx)
+	result, err := e.dev.ExportPairingTicket(ctx)
 	return SensitiveTicket(result), publicError(err)
 }
 
 // ExportPairingTicketVia is ExportPairingTicket for a chosen sync backend instance.
 func (e *Engine) ExportPairingTicketVia(ctx context.Context, backend PluginID) (SensitiveTicket, error) {
-	result, err := e.instance().ExportPairingTicketVia(ctx, ids.Plugin(backend))
+	result, err := e.dev.ExportPairingTicketVia(ctx, ids.Plugin(backend))
 	return SensitiveTicket(result), publicError(err)
 }
 
 // JoinByCode pairs with the device showing a code. The result arrives through
 // the returned operation. Both users must still approve each other.
 func (e *Engine) JoinByCode(ctx context.Context, req JoinRequest) (OperationID, error) {
-	result, err := e.instance().JoinByCode(ctx, inJoinRequest(req))
+	result, err := e.dev.JoinByCode(ctx, inJoinRequest(req))
 	return OperationID(result), publicError(err)
 }
 
 // JoinByTicket pairs with the device that issued a full ticket (the way that
 // needs no code service). Both users must still approve each other.
 func (e *Engine) JoinByTicket(ctx context.Context, req JoinTicketRequest) (OperationID, error) {
-	result, err := e.instance().JoinByTicket(ctx, inJoinTicketRequest(req))
+	result, err := e.dev.JoinByTicket(ctx, inJoinTicketRequest(req))
 	return OperationID(result), publicError(err)
 }
 
@@ -599,7 +589,7 @@ func (e *Engine) GetOperation(ctx context.Context, id OperationID) (Operation, e
 	defer release()
 	e.rt.Lock()
 	defer e.rt.Unlock()
-	result, err := e.node.GetOperationLocked(usecase.OperationID(id), time.Now())
+	result, err := e.ops.Get(ids.Operation(id), time.Now())
 	if err != nil {
 		return Operation{}, publicError(err)
 	}
@@ -616,7 +606,7 @@ func (e *Engine) ListOperations(ctx context.Context) ([]Operation, error) {
 	defer release()
 	e.rt.Lock()
 	defer e.rt.Unlock()
-	return convertList(e.node.ListOperationsLocked(time.Now()), outOperation), nil
+	return convertList(operations.ListOperationsNewest(e.ops, time.Now()), outOperation), nil
 }
 
 func inAddChannelRequest(v AddChannelRequest) devices.AddChannelRequest {
@@ -635,12 +625,12 @@ func inDeviceInfo(v DeviceInfo) devices.DeviceInfo {
 	return devices.DeviceInfo{Kind: devices.DeviceKind(v.Kind), OS: devices.DeviceOS(v.OS)}
 }
 
-func inPairCandidateRequest(v PairCandidateRequest) usecase.PairCandidateRequest {
-	return usecase.PairCandidateRequest{RequestID: usecase.RequestID(v.RequestID), DeviceID: v.DeviceID, BackendID: ids.Plugin(v.BackendID)}
+func inPairCandidateRequest(v PairCandidateRequest) devices.PairCandidateRequest {
+	return devices.PairCandidateRequest{RequestID: ids.Request(v.RequestID), DeviceID: v.DeviceID, BackendID: ids.Plugin(v.BackendID)}
 }
 
-func inPairChannelRequest(v PairChannelRequest) usecase.PairChannelRequest {
-	return usecase.PairChannelRequest{BackendID: ids.Plugin(v.BackendID), Code: v.Code}
+func inPairChannelRequest(v PairChannelRequest) devices.PairChannelRequest {
+	return devices.PairChannelRequest{BackendID: ids.Plugin(v.BackendID), Code: v.Code}
 }
 
 func inSetBindingPolicyRequest(v SetBindingPolicyRequest) devices.SetBindingPolicyRequest {

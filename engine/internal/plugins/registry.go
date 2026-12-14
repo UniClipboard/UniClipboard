@@ -87,6 +87,25 @@ func (list Slots[B]) EnricherPriority() map[ids.Plugin]int {
 	return order
 }
 
+// Enrichers returns active enricher handles in configured plugin order.
+func (list Slots[B]) Enrichers() []*Enricher {
+	out := make([]*Enricher, 0, len(list))
+	for _, in := range list {
+		if in.Enricher != nil {
+			out = append(out, in.Enricher)
+		}
+	}
+	return out
+}
+
+// FindEnricher returns the active enricher for id, if any.
+func (list Slots[B]) FindEnricher(id ids.Plugin) *Enricher {
+	if in := list.Find(id); in != nil {
+		return in.Enricher
+	}
+	return nil
+}
+
 // Registry owns active plugin generations, observer/processor chain, and change serialization.
 type Registry[B any] struct {
 	Changes sync.Mutex

@@ -60,7 +60,6 @@ var allowed = map[string][]string{
 	"operations":    {"ids"},
 	"observability": {"ids", "content", "operations"},
 	"plugins":       {"ids", "content", "runtime", "observability"},
-	"usecase":       {"ids", "clipboard", "content", "delivery", "devices", "events", "history", "observability", "operations", "plugins", "policy", "receive", "runtime", "submission", "transport"},
 	"clipboard":     {"submission", "history", "content", "devices", "policy", "operations", "ids", "runtime", "events", "observability"},
 	"submission":    {"content", "delivery", "devices", "history", "plugins", "policy", "operations", "ids", "runtime", "events", "observability"},
 	"history":       {"content", "plugins", "policy", "ids", "runtime", "events", "observability"},

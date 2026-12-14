@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/internal/identity"
 	"github.com/uniclipboard/unic/internal/store"
 )
@@ -54,4 +55,20 @@ func DefaultName(st *store.Store, id string) (string, error) {
 		name = "device-" + id[:6]
 	}
 	return name, st.SetMeta("device.default_name", []byte(name))
+}
+
+// OpenLocalIdentity opens the device identity and default device name with redacted faults.
+func OpenLocalIdentity(dataDir string, st *store.Store) (*identity.Identity, string, *fault.Error) {
+	ident, err := OpenIdentity(dataDir, st)
+	if errors.Is(err, ErrIdentityMismatch) {
+		return nil, "", fault.New(fault.IdentityMismatch, "the device identity does not match this data directory")
+	}
+	if err != nil {
+		return nil, "", fault.New(fault.Unavailable, "cannot open the device identity")
+	}
+	defName, err := DefaultName(st, ident.DeviceID())
+	if err != nil {
+		return nil, "", fault.New(fault.Unavailable, "cannot read the device identity")
+	}
+	return ident, defName, nil
 }

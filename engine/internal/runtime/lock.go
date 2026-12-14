@@ -4,6 +4,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+
+	"github.com/uniclipboard/unic/engine/internal/fault"
 )
 
 var ErrLocked = errors.New("data directory is locked")
@@ -19,6 +21,20 @@ func LockProfile(dir string) (*Lock, error) {
 		return nil, errors.Join(ErrDirectory, err)
 	}
 	return Acquire(filepath.Join(dir, "unic.lock"))
+}
+
+// OpenProfileLock acquires the profile directory lock and returns a redacted fault error.
+func OpenProfileLock(dir string) (*Lock, *fault.Error) {
+	lock, err := LockProfile(dir)
+	switch {
+	case errors.Is(err, ErrDirectory):
+		return nil, fault.New(fault.Unavailable, "cannot create the data directory")
+	case errors.Is(err, ErrLocked):
+		return nil, fault.New(fault.InUse, "the data directory is used by another instance")
+	case err != nil:
+		return nil, fault.New(fault.Unavailable, "cannot lock the data directory")
+	}
+	return lock, nil
 }
 
 var ErrDirectory = errors.New("cannot create the data directory")

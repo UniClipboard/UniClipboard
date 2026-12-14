@@ -10,7 +10,6 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/history"
 	"github.com/uniclipboard/unic/engine/internal/ids"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
-	"github.com/uniclipboard/unic/engine/internal/usecase"
 	"github.com/uniclipboard/unic/sourceapp"
 )
 
@@ -287,7 +286,7 @@ func (e *Engine) GetHistoryAnnotations(ctx context.Context, id HistoryID) ([]His
 		return nil, publicError(gerr)
 	}
 	defer release()
-	result, err := e.hist.ListAnnotations(string(id), e.node.EnricherPriority())
+	result, err := e.hist.ListAnnotations(string(id), e.plugs.EnricherPriority())
 	return convertList(result, outHistoryAnnotation), publicError(err)
 }
 
@@ -306,7 +305,7 @@ func (e *Engine) OpenHistoryAnnotationAsset(ctx context.Context, id HistoryID, p
 // EnrichHistory schedules high-priority on-demand or manual enrichment for an
 // existing persisted history record.
 func (e *Engine) EnrichHistory(ctx context.Context, req HistoryEnrichRequest) error {
-	return publicError(e.instance().EnrichHistory(ctx, inHistoryEnrichRequest(req)))
+	return publicError(e.enrich.EnrichHistory(ctx, inHistoryEnrichRequest(req)))
 }
 
 func (e *Engine) GetItem(ctx context.Context, id HistoryID) (HistoryItem, error) {
@@ -501,8 +500,8 @@ func inApplyHistoryRequest(v ApplyHistoryRequest) clipboard.ApplyHistoryRequest 
 	return clipboard.ApplyHistoryRequest{UserRestore: v.UserRestore, HistoryID: ids.History(v.HistoryID), ExpectedEpoch: v.ExpectedEpoch, ExpectedSequence: v.ExpectedSequence}
 }
 
-func inHistoryEnrichRequest(v HistoryEnrichRequest) usecase.HistoryEnrichRequest {
-	return usecase.HistoryEnrichRequest{HistoryID: usecase.HistoryID(v.HistoryID), PluginID: ids.Plugin(v.PluginID), Force: v.Force}
+func inHistoryEnrichRequest(v HistoryEnrichRequest) history.EnrichRequest {
+	return history.EnrichRequest{HistoryID: ids.History(v.HistoryID), PluginID: ids.Plugin(v.PluginID), Force: v.Force}
 }
 
 func inHistoryFilter(v HistoryFilter) history.Filter[ids.Device] {

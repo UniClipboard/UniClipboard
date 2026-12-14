@@ -8,10 +8,13 @@ import (
 	"sync"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/internal/events"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/engine/internal/observability"
+	"github.com/uniclipboard/unic/engine/internal/operations"
 	syncpolicy "github.com/uniclipboard/unic/engine/internal/policy"
+	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 	"github.com/uniclipboard/unic/internal/audit"
 	"github.com/uniclipboard/unic/internal/identity"
 	"github.com/uniclipboard/unic/internal/store"
@@ -38,7 +41,8 @@ type Hooks struct {
 	ChannelBackend         func(id ids.Plugin) (exists, remoteRevocation bool, leaver plugin.ChannelLeaver)
 }
 
-// Service owns persisted device trust, bindings, channels, and candidate projections.
+// Service owns persisted device trust, bindings, channels, pairing offers,
+// and candidate projections/retries.
 type Service struct {
 	st          *store.Store
 	ident       *identity.Identity
@@ -47,6 +51,15 @@ type Service struct {
 	obs         *observability.Service
 	mu          *sync.Mutex
 	hooks       Hooks
+
+	rt            *lifecycle.Lifetime[lifecycle.Lifecycle, lifecycle.RuntimeState]
+	ev            *events.Stream[events.Kind, events.ObjectRef]
+	ops           *operations.RequestIndex
+	pol           *syncpolicy.Store
+	offers        *Offers
+	transport     PairingTransport
+	pluginChanges *sync.Mutex
+	retries       Retries
 }
 
 func NewService(st *store.Store, ident *identity.Identity, instance ids.Instance, localCompat func() uint32, obs *observability.Service, mu *sync.Mutex, hooks Hooks) *Service {

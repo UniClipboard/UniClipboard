@@ -1,11 +1,17 @@
 package engine
 
 import (
+	"github.com/uniclipboard/unic/engine/internal/clipboard"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/delivery"
+	"github.com/uniclipboard/unic/engine/internal/devices"
+	"github.com/uniclipboard/unic/engine/internal/events"
 	"github.com/uniclipboard/unic/engine/internal/ids"
+	"github.com/uniclipboard/unic/engine/internal/operations"
+	syncpolicy "github.com/uniclipboard/unic/engine/internal/policy"
 	"github.com/uniclipboard/unic/engine/internal/receive"
-	"github.com/uniclipboard/unic/engine/internal/usecase"
+	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
+	"github.com/uniclipboard/unic/engine/internal/submission"
 )
 
 // Identifiers are opaque, case-sensitive strings.
@@ -24,20 +30,20 @@ type (
 type Lifecycle string
 
 const (
-	LifecycleCreated  = Lifecycle(usecase.LifecycleCreated)
-	LifecycleStarting = Lifecycle(usecase.LifecycleStarting)
-	LifecycleRunning  = Lifecycle(usecase.LifecycleRunning)
-	LifecycleStopping = Lifecycle(usecase.LifecycleStopping)
-	LifecycleStopped  = Lifecycle(usecase.LifecycleStopped)
-	LifecycleClosed   = Lifecycle(usecase.LifecycleClosed)
+	LifecycleCreated  = Lifecycle(lifecycle.LifecycleCreated)
+	LifecycleStarting = Lifecycle(lifecycle.LifecycleStarting)
+	LifecycleRunning  = Lifecycle(lifecycle.LifecycleRunning)
+	LifecycleStopping = Lifecycle(lifecycle.LifecycleStopping)
+	LifecycleStopped  = Lifecycle(lifecycle.LifecycleStopped)
+	LifecycleClosed   = Lifecycle(lifecycle.LifecycleClosed)
 )
 
 // RuntimeState tells the engine whether the host lets it use the network.
 type RuntimeState string
 
 const (
-	RuntimeActive    = RuntimeState(usecase.RuntimeActive)
-	RuntimeSuspended = RuntimeState(usecase.RuntimeSuspended)
+	RuntimeActive    = RuntimeState(lifecycle.RuntimeActive)
+	RuntimeSuspended = RuntimeState(lifecycle.RuntimeSuspended)
 )
 
 // Limits retains additional SDK limits within the 4 GiB protocol total.
@@ -149,10 +155,10 @@ type UpdateSettingsRequest struct {
 type Ability string
 
 const (
-	AbilityAvailable          = Ability(usecase.AbilityAvailable)
-	AbilityPermissionRequired = Ability(usecase.AbilityPermissionRequired)
-	AbilityUnavailable        = Ability(usecase.AbilityUnavailable)
-	AbilityUnsupported        = Ability(usecase.AbilityUnsupported)
+	AbilityAvailable          = Ability(lifecycle.AbilityAvailable)
+	AbilityPermissionRequired = Ability(lifecycle.AbilityPermissionRequired)
+	AbilityUnavailable        = Ability(lifecycle.AbilityUnavailable)
+	AbilityUnsupported        = Ability(lifecycle.AbilityUnsupported)
 	MimeText                  = content.MimeText
 	MimeHTML                  = content.MimeHTML
 	MimePNG                   = content.MimePNG
@@ -189,9 +195,9 @@ type Capabilities struct {
 type Connection string
 
 const (
-	Disconnected = Connection(usecase.Disconnected)
-	Connecting   = Connection(usecase.Connecting)
-	Connected    = Connection(usecase.Connected)
+	Disconnected = Connection(devices.Disconnected)
+	Connecting   = Connection(devices.Connecting)
+	Connected    = Connection(devices.Connected)
 )
 
 // PairingCode is a code this device shows. It is sensitive: only the explicit
@@ -233,24 +239,24 @@ type JoinTicketRequest struct {
 type OperationKind string
 
 const (
-	OperationPairing = OperationKind(usecase.OperationPairing)
-	OperationSend    = OperationKind(usecase.OperationSend)
-	OperationReceive = OperationKind(usecase.OperationReceive)
+	OperationPairing = OperationKind(operations.OperationPairing)
+	OperationSend    = OperationKind(operations.OperationSend)
+	OperationReceive = OperationKind(operations.OperationReceive)
 )
 
 // Phase is how far an operation is.
 type Phase string
 
 const (
-	PhaseResolving   = Phase(usecase.PhaseResolving)
-	PhaseConnecting  = Phase(usecase.PhaseConnecting)
-	PhaseHandshaking = Phase(usecase.PhaseHandshaking)
-	PhaseSucceeded   = Phase(usecase.PhaseSucceeded)
-	PhaseFailed      = Phase(usecase.PhaseFailed)
-	PhaseQueued      = Phase(usecase.PhaseQueued)
-	PhaseSending     = Phase(usecase.PhaseSending)
-	PhaseReceiving   = Phase(usecase.PhaseReceiving)
-	PhaseCompleted   = Phase(usecase.PhaseCompleted)
+	PhaseResolving   = Phase(operations.PhaseResolving)
+	PhaseConnecting  = Phase(operations.PhaseConnecting)
+	PhaseHandshaking = Phase(operations.PhaseHandshaking)
+	PhaseSucceeded   = Phase(operations.PhaseSucceeded)
+	PhaseFailed      = Phase(operations.PhaseFailed)
+	PhaseQueued      = Phase(operations.PhaseQueued)
+	PhaseSending     = Phase(operations.PhaseSending)
+	PhaseReceiving   = Phase(operations.PhaseReceiving)
+	PhaseCompleted   = Phase(operations.PhaseCompleted)
 )
 
 // PairingResult is the outcome of a successful pairing operation. The device
@@ -287,8 +293,8 @@ type Operation struct {
 type Origin string
 
 const (
-	OriginExplicit  = Origin(usecase.OriginExplicit)
-	OriginClipboard = Origin(usecase.OriginClipboard)
+	OriginExplicit  = Origin(operations.OriginExplicit)
+	OriginClipboard = Origin(operations.OriginClipboard)
 )
 
 // SubmitRequest asks the engine to send leased content to the devices that are
@@ -352,10 +358,10 @@ type TransferProgress struct {
 type ReceiveState string
 
 const (
-	ReceiveReceiving = ReceiveState(usecase.ReceiveReceiving)
-	ReceiveCommitted = ReceiveState(usecase.ReceiveCommitted)
-	ReceiveDiscarded = ReceiveState(usecase.ReceiveDiscarded)
-	ReceiveFailed    = ReceiveState(usecase.ReceiveFailed)
+	ReceiveReceiving = ReceiveState(operations.ReceiveReceiving)
+	ReceiveCommitted = ReceiveState(operations.ReceiveCommitted)
+	ReceiveDiscarded = ReceiveState(operations.ReceiveDiscarded)
+	ReceiveFailed    = ReceiveState(operations.ReceiveFailed)
 )
 
 // ReceiveProgress is the in-memory byte/part progress of one inbound transfer.
@@ -430,8 +436,8 @@ type State struct {
 type ApplyKind string
 
 const (
-	ApplyKindReceived = ApplyKind(usecase.ApplyKindReceived)
-	ApplyKindHistory  = ApplyKind(usecase.ApplyKindHistory)
+	ApplyKindReceived = ApplyKind(operations.ApplyKindReceived)
+	ApplyKindHistory  = ApplyKind(operations.ApplyKindHistory)
 )
 
 // ActiveApply names the received content a host is writing to the system.
@@ -449,19 +455,19 @@ type ReceiptID string
 type ApplyState string
 
 const (
-	ApplyAvailable = ApplyState(usecase.ApplyAvailable)
-	ApplyApplying  = ApplyState(usecase.ApplyApplying)
-	ApplyApplied   = ApplyState(usecase.ApplyApplied)
-	ApplyFailed    = ApplyState(usecase.ApplyFailed)
-	ApplyDeferred  = ApplyState(usecase.ApplyDeferred)
+	ApplyAvailable = ApplyState(clipboard.Available)
+	ApplyApplying  = ApplyState(clipboard.Applying)
+	ApplyApplied   = ApplyState(clipboard.Applied)
+	ApplyFailed    = ApplyState(clipboard.Failed)
+	ApplyDeferred  = ApplyState(clipboard.Deferred)
 )
 
 // DeliveryMode describes how the receiver first admitted a delivery.
 type DeliveryMode string
 
 const (
-	DeliveryLive    = DeliveryMode(usecase.DeliveryLive)
-	DeliveryCatchup = DeliveryMode(usecase.DeliveryCatchup)
+	DeliveryLive    = DeliveryMode(operations.DeliveryLive)
+	DeliveryCatchup = DeliveryMode(operations.DeliveryCatchup)
 )
 
 // ReceivedContent is content that arrived from a paired device. It is listed
@@ -493,21 +499,21 @@ type ReceivedContent struct {
 type EventKind string
 
 const (
-	EventLifecycle    = EventKind(usecase.EventLifecycle)
-	EventRuntime      = EventKind(usecase.EventRuntime)
-	EventSettings     = EventKind(usecase.EventSettings)
-	EventCapabilities = EventKind(usecase.EventCapabilities)
-	EventPairingCode  = EventKind(usecase.EventPairingCode)
-	EventOperations   = EventKind(usecase.EventOperations)
-	EventSubmissions  = EventKind(usecase.EventSubmissions)
-	EventReceived     = EventKind(usecase.EventReceived)
-	EventApply        = EventKind(usecase.EventApply)
-	EventHistory      = EventKind(usecase.EventHistory)
-	EventDevices      = EventKind(usecase.EventDevices)
-	EventAudit        = EventKind(usecase.EventAudit)
+	EventLifecycle    = EventKind(events.Lifecycle)
+	EventRuntime      = EventKind(events.Runtime)
+	EventSettings     = EventKind(events.Settings)
+	EventCapabilities = EventKind(events.Capabilities)
+	EventPairingCode  = EventKind(events.PairingCode)
+	EventOperations   = EventKind(events.Operations)
+	EventSubmissions  = EventKind(events.Submissions)
+	EventReceived     = EventKind(events.Received)
+	EventApply        = EventKind(events.Apply)
+	EventHistory      = EventKind(events.History)
+	EventDevices      = EventKind(events.Devices)
+	EventAudit        = EventKind(events.Audit)
 	// EventResourceWarning is a hint that something was refused for lack of
 	// room. It is not a task: losing it loses nothing.
-	EventResourceWarning = EventKind(usecase.EventResourceWarning)
+	EventResourceWarning = EventKind(events.ResourceWarning)
 )
 
 // ObjectRef points at something that changed; fetch details with a query.
@@ -536,22 +542,22 @@ type HistoryID string
 type SubmissionPhase string
 
 const (
-	SubmissionProcessing = SubmissionPhase(usecase.SubmissionProcessing)
-	SubmissionCommitted  = SubmissionPhase(usecase.SubmissionCommitted)
-	SubmissionFailed     = SubmissionPhase(usecase.SubmissionFailed)
+	SubmissionProcessing = SubmissionPhase(operations.SubmissionProcessing)
+	SubmissionCommitted  = SubmissionPhase(operations.SubmissionCommitted)
+	SubmissionFailed     = SubmissionPhase(operations.SubmissionFailed)
 )
 
 // SyncDisposition is the sync decision taken at commit.
 type SyncDisposition string
 
 const (
-	SyncNotRequested = SyncDisposition(usecase.SyncNotRequested)
-	SyncDisabled     = SyncDisposition(usecase.SyncDisabled)
-	SyncPolicyFilter = SyncDisposition(usecase.SyncPolicyFilter)
-	SyncNoTargets    = SyncDisposition(usecase.SyncNoTargets)
-	SyncNoBackend    = SyncDisposition(usecase.SyncNoBackend)
-	SyncQueued       = SyncDisposition(usecase.SyncQueued)
-	SyncFailed       = SyncDisposition(usecase.SyncFailed)
+	SyncNotRequested = SyncDisposition(operations.SyncNotRequested)
+	SyncDisabled     = SyncDisposition(operations.SyncDisabled)
+	SyncPolicyFilter = SyncDisposition(operations.SyncPolicyFilter)
+	SyncNoTargets    = SyncDisposition(operations.SyncNoTargets)
+	SyncNoBackend    = SyncDisposition(operations.SyncNoBackend)
+	SyncQueued       = SyncDisposition(operations.SyncQueued)
+	SyncFailed       = SyncDisposition(operations.SyncFailed)
 )
 
 // CommitRequest is an explicit submission. BackendIDs and WritebackGuard are
@@ -617,24 +623,59 @@ type SubmissionResult struct {
 
 // DefaultBackendPolicy allows everything.
 func DefaultBackendPolicy() BackendSyncPolicy {
-	return BackendSyncPolicy(usecase.DefaultBackendPolicy())
+	return BackendSyncPolicy(syncpolicy.DefaultBackendPolicy())
 }
 
 // Done reports whether the operation reached a final phase.
 func (o Operation) Done() bool {
-	return usecase.Operation{Phase: usecase.Phase(o.Phase)}.Done()
+	return operations.Operation{Phase: operations.Phase(o.Phase)}.Done()
 }
 
-func inAutomaticTextRequest(v AutomaticTextRequest) usecase.AutomaticTextRequest {
-	return usecase.AutomaticTextRequest{RequestID: usecase.RequestID(v.RequestID), Text: v.Text}
+func cloneState(s State) State {
+	s.Settings.Value.BackendPolicies = convertPolicies[PluginID, BackendSyncPolicy](s.Settings.Value.BackendPolicies)
+	s.Settings.Value.History.ExcludedTags = append([]string(nil), s.Settings.Value.History.ExcludedTags...)
+	s.Capabilities.CoreFormats = append([]string(nil), s.Capabilities.CoreFormats...)
+	s.Capabilities.Restrictions = append([]string(nil), s.Capabilities.Restrictions...)
+	s.Capabilities.Host.ReadFormats = append([]string(nil), s.Capabilities.Host.ReadFormats...)
+	s.Capabilities.Host.WriteFormats = append([]string(nil), s.Capabilities.Host.WriteFormats...)
+	s.Capabilities.Effective.ReadFormats = append([]string(nil), s.Capabilities.Effective.ReadFormats...)
+	s.Capabilities.Effective.WriteFormats = append([]string(nil), s.Capabilities.Effective.WriteFormats...)
+	s.Devices = convertList(s.Devices, func(d Device) Device {
+		d.Bindings = append([]DeviceBinding(nil), d.Bindings...)
+		d.Info = convertPtr(d.Info, func(v DeviceInfo) DeviceInfo { return v })
+		d.SyncCompatibility = convertPtr(d.SyncCompatibility, func(v SyncCompatibility) SyncCompatibility { return v })
+		return d
+	})
+	s.ActiveApply = convertPtr(s.ActiveApply, func(v ActiveApply) ActiveApply { return v })
+	s.Received = convertList(s.Received, func(r ReceivedContent) ReceivedContent {
+		r.Content.SourceApplication = r.Content.SourceApplication.Clone()
+		r.Content.Parts = append([]PartDescriptor(nil), r.Content.Parts...)
+		return r
+	})
+	s.Operations = convertList(s.Operations, func(o Operation) Operation {
+		o.Pairing = convertPtr(o.Pairing, func(v PairingResult) PairingResult { return v })
+		o.Error = convertPtr(o.Error, func(v Error) Error { return v })
+		o.Receive = convertPtr(o.Receive, func(v ReceiveOperation) ReceiveOperation { return v })
+		o.Targets = convertList(o.Targets, func(t TargetStatus) TargetStatus {
+			t.Progress = convertPtr(t.Progress, func(v TransferProgress) TransferProgress { return v })
+			t.Error = convertPtr(t.Error, func(v Error) Error { return v })
+			return t
+		})
+		return o
+	})
+	return s
 }
 
-func inCommitRequest(v CommitRequest) usecase.CommitRequest {
-	return usecase.CommitRequest{
+func inAutomaticTextRequest(v AutomaticTextRequest) submission.AutomaticTextRequest {
+	return submission.AutomaticTextRequest{RequestID: ids.Request(v.RequestID), Text: v.Text}
+}
+
+func inCommitRequest(v CommitRequest) submission.CommitRequest {
+	return submission.CommitRequest{
 		CancelOnContext: v.CancelOnContext,
-		RequestID:       usecase.RequestID(v.RequestID),
+		RequestID:       ids.Request(v.RequestID),
 		LeaseID:         content.LeaseID(v.LeaseID),
-		WritebackGuard:  (*usecase.WritebackGuard)(v.WritebackGuard),
+		WritebackGuard:  (*operations.WritebackGuard)(v.WritebackGuard),
 		BackendIDs:      values[ids.Plugin](v.BackendIDs),
 		DeviceIDs:       values[ids.Device](v.DeviceIDs),
 		LocalOnly:       v.LocalOnly,
@@ -642,64 +683,64 @@ func inCommitRequest(v CommitRequest) usecase.CommitRequest {
 	}
 }
 
-func inHostCapabilities(v HostCapabilities) usecase.HostCapabilities {
-	return usecase.HostCapabilities{
+func inHostCapabilities(v HostCapabilities) lifecycle.HostCapabilities {
+	return lifecycle.HostCapabilities{
 		ReadFormats:  v.ReadFormats,
 		WriteFormats: v.WriteFormats,
 		ReadFiles:    v.ReadFiles,
 		WriteFiles:   v.WriteFiles,
-		Observe:      usecase.Ability(v.Observe),
-		Apply:        usecase.Ability(v.Apply),
+		Observe:      lifecycle.Ability(v.Observe),
+		Apply:        lifecycle.Ability(v.Apply),
 	}
 }
 
-func inJoinRequest(v JoinRequest) usecase.JoinRequest {
-	return usecase.JoinRequest{BackendID: ids.Plugin(v.BackendID), RequestID: usecase.RequestID(v.RequestID), Code: v.Code}
+func inJoinRequest(v JoinRequest) devices.JoinRequest {
+	return devices.JoinRequest{BackendID: ids.Plugin(v.BackendID), RequestID: ids.Request(v.RequestID), Code: v.Code}
 }
 
-func inJoinTicketRequest(v JoinTicketRequest) usecase.JoinTicketRequest {
-	return usecase.JoinTicketRequest{BackendID: ids.Plugin(v.BackendID), RequestID: usecase.RequestID(v.RequestID), Ticket: v.Ticket}
+func inJoinTicketRequest(v JoinTicketRequest) devices.JoinTicketRequest {
+	return devices.JoinTicketRequest{BackendID: ids.Plugin(v.BackendID), RequestID: ids.Request(v.RequestID), Ticket: v.Ticket}
 }
 
-func inSendHistoryRequest(v SendHistoryRequest) usecase.SendHistoryRequest {
-	return usecase.SendHistoryRequest{
-		RequestID:       usecase.RequestID(v.RequestID),
-		HistoryID:       usecase.HistoryID(v.HistoryID),
+func inSendHistoryRequest(v SendHistoryRequest) submission.SendHistoryRequest {
+	return submission.SendHistoryRequest{
+		RequestID:       ids.Request(v.RequestID),
+		HistoryID:       ids.History(v.HistoryID),
 		DeviceIDs:       values[ids.Device](v.DeviceIDs),
 		BackendIDs:      values[ids.Plugin](v.BackendIDs),
 		CancelOnContext: v.CancelOnContext,
 	}
 }
 
-func inSettings(v Settings) usecase.Settings {
-	return usecase.Settings{
-		Storage:         usecase.StorageSettings(v.Storage),
-		History:         usecase.HistoryCleanupSettings(v.History),
-		FileCache:       usecase.FileCacheSettings(v.FileCache),
+func inSettings(v Settings) syncpolicy.Settings {
+	return syncpolicy.Settings{
+		Storage:         syncpolicy.StorageSettings(v.Storage),
+		History:         syncpolicy.HistoryCleanupSettings(v.History),
+		FileCache:       syncpolicy.FileCacheSettings(v.FileCache),
 		DeviceName:      v.DeviceName,
 		RendezvousURL:   v.RendezvousURL,
-		Limits:          usecase.Limits(v.Limits),
+		Limits:          syncpolicy.TransferLimits(v.Limits),
 		Sync:            inSyncSettings(v.Sync),
-		BackendPolicies: convertPolicies[ids.Plugin, usecase.BackendSyncPolicy](v.BackendPolicies),
+		BackendPolicies: convertPolicies[ids.Plugin, syncpolicy.BackendSyncPolicy](v.BackendPolicies),
 	}
 }
 
-func inSubmitRequest(v SubmitRequest) usecase.SubmitRequest {
-	return usecase.SubmitRequest{
-		RequestID:  usecase.RequestID(v.RequestID),
+func inSubmitRequest(v SubmitRequest) submission.SubmitRequest {
+	return submission.SubmitRequest{
+		RequestID:  ids.Request(v.RequestID),
 		LeaseID:    content.LeaseID(v.LeaseID),
-		Origin:     usecase.Origin(v.Origin),
+		Origin:     operations.Origin(v.Origin),
 		BackendIDs: values[ids.Plugin](v.BackendIDs),
 		DeviceIDs:  values[ids.Device](v.DeviceIDs),
 	}
 }
 
-func inSyncSettings(v SyncSettings) usecase.SyncSettings {
-	return usecase.SyncSettings{
+func inSyncSettings(v SyncSettings) syncpolicy.SyncSettings {
+	return syncpolicy.SyncSettings{
 		CrossNetworkFileMaxBytes: v.CrossNetworkFileMaxBytes,
-		LanDirect:                usecase.LanDirectSettings(v.LanDirect),
-		Directories:              usecase.DirectorySyncSettings(v.Directories),
-		Relay:                    usecase.RelaySyncSettings(v.Relay),
+		LanDirect:                syncpolicy.LanDirectSettings(v.LanDirect),
+		Directories:              syncpolicy.DirectorySyncSettings(v.Directories),
+		Relay:                    syncpolicy.RelaySyncSettings(v.Relay),
 		Enabled:                  v.Enabled,
 		Automatic:                v.Automatic,
 		OnRestore:                v.OnRestore,
@@ -708,19 +749,19 @@ func inSyncSettings(v SyncSettings) usecase.SyncSettings {
 	}
 }
 
-func inUpdateSettingsRequest(v UpdateSettingsRequest) usecase.UpdateSettingsRequest {
-	return usecase.UpdateSettingsRequest{ExpectedRevision: v.ExpectedRevision, Value: inSettings(v.Value)}
+func inUpdateSettingsRequest(v UpdateSettingsRequest) syncpolicy.UpdateSettingsRequest {
+	return syncpolicy.UpdateSettingsRequest{ExpectedRevision: v.ExpectedRevision, Value: inSettings(v.Value)}
 }
 
-func outActiveApply(v usecase.ActiveApply) ActiveApply {
+func outActiveApply(v clipboard.ActiveApply) ActiveApply {
 	return ActiveApply{Kind: ApplyKind(v.Kind), HistoryID: HistoryID(v.HistoryID), ReceiptID: ReceiptID(v.ReceiptID), ContentID: ContentID(v.ContentID)}
 }
 
-func outCapabilities(v usecase.Capabilities) Capabilities {
+func outCapabilities(v lifecycle.Capabilities) Capabilities {
 	return Capabilities{Host: outHostCapabilities(v.Host), CoreFormats: v.CoreFormats, Effective: outHostCapabilities(v.Effective), Restrictions: v.Restrictions}
 }
 
-func outHostCapabilities(v usecase.HostCapabilities) HostCapabilities {
+func outHostCapabilities(v lifecycle.HostCapabilities) HostCapabilities {
 	return HostCapabilities{
 		ReadFormats:  v.ReadFormats,
 		WriteFormats: v.WriteFormats,
@@ -731,7 +772,7 @@ func outHostCapabilities(v usecase.HostCapabilities) HostCapabilities {
 	}
 }
 
-func outOperation(v usecase.Operation) Operation {
+func outOperation(v operations.Operation) Operation {
 	return Operation{
 		ID:          OperationID(v.ID),
 		RequestID:   RequestID(v.RequestID),
@@ -748,11 +789,11 @@ func outOperation(v usecase.Operation) Operation {
 	}
 }
 
-func outPairingResult(v usecase.PairingResult) PairingResult {
+func outPairingResult(v operations.PairingResult) PairingResult {
 	return PairingResult{PeerID: DeviceID(v.PeerID), Fingerprint: v.Fingerprint, AwaitingLocalApproval: v.AwaitingLocalApproval, AwaitingRemoteApproval: v.AwaitingRemoteApproval}
 }
 
-func outReceiveOperation(v usecase.ReceiveOperation) ReceiveOperation {
+func outReceiveOperation(v operations.ReceiveOperation) ReceiveOperation {
 	return ReceiveOperation{
 		BackendID:      PluginID(v.BackendID),
 		PeerID:         DeviceID(v.PeerID),
@@ -782,11 +823,7 @@ func outReceivedContent(v receive.ReceivedContent) ReceivedContent {
 	}
 }
 
-func outSelf(v usecase.Self) Self {
-	return Self{ID: DeviceID(v.ID), Name: v.Name}
-}
-
-func outSettings(v usecase.Settings) Settings {
+func outSettings(v syncpolicy.Settings) Settings {
 	return Settings{
 		Storage:         StorageSettings(v.Storage),
 		History:         HistoryCleanupSettings(v.History),
@@ -799,29 +836,11 @@ func outSettings(v usecase.Settings) Settings {
 	}
 }
 
-func outSettingsState(v usecase.SettingsState) SettingsState {
+func outSettingsState(v syncpolicy.SettingsState) SettingsState {
 	return SettingsState{Revision: v.Revision, Value: outSettings(v.Value)}
 }
 
-func outState(v usecase.State) State {
-	return State{
-		InstanceID:      InstanceID(v.InstanceID),
-		Revision:        v.Revision,
-		Lifecycle:       Lifecycle(v.Lifecycle),
-		Runtime:         RuntimeState(v.Runtime),
-		Self:            outSelf(v.Self),
-		Settings:        outSettingsState(v.Settings),
-		Capabilities:    outCapabilities(v.Capabilities),
-		Devices:         convertList(v.Devices, outDevice),
-		PairingCode:     PairingCodeState(v.PairingCode),
-		Operations:      convertList(v.Operations, outOperation),
-		Received:        convertList(v.Received, outReceivedContent),
-		HistoryRevision: v.HistoryRevision,
-		ActiveApply:     convertPtr(v.ActiveApply, outActiveApply),
-	}
-}
-
-func outSubmissionResult(v usecase.SubmissionResult) SubmissionResult {
+func outSubmissionResult(v operations.SubmissionResult) SubmissionResult {
 	return SubmissionResult{
 		Stage:           v.Stage,
 		RequestID:       RequestID(v.RequestID),
@@ -836,7 +855,7 @@ func outSubmissionResult(v usecase.SubmissionResult) SubmissionResult {
 	}
 }
 
-func outSyncSettings(v usecase.SyncSettings) SyncSettings {
+func outSyncSettings(v syncpolicy.SyncSettings) SyncSettings {
 	return SyncSettings{
 		CrossNetworkFileMaxBytes: v.CrossNetworkFileMaxBytes,
 		LanDirect:                LanDirectSettings(v.LanDirect),

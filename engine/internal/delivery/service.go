@@ -18,6 +18,7 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/engine/internal/observability"
 	"github.com/uniclipboard/unic/engine/internal/operations"
+	"github.com/uniclipboard/unic/engine/internal/plugins"
 	"github.com/uniclipboard/unic/engine/internal/policy"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 	"github.com/uniclipboard/unic/internal/audit"
@@ -82,6 +83,7 @@ type Service struct {
 	localCompat       func() uint32
 	inbound           PeerInbound
 	Relay             *RelayFleet
+	plugins           *plugins.Registry[Backend]
 
 	syncBackends        []Backend      // guarded by rt.Lock
 	peerProcsMu         sync.RWMutex   // leaf lock guarding peerProcs; never nests rt.Lock
@@ -111,6 +113,7 @@ type ServiceConfig struct {
 	LocalCompat       func() uint32
 	Inbound           PeerInbound
 	Relay             *RelayFleet
+	Plugins           *plugins.Registry[Backend]
 }
 
 func NewService(cfg ServiceConfig) *Service {
@@ -133,6 +136,7 @@ func NewService(cfg ServiceConfig) *Service {
 		localCompat:       cfg.LocalCompat,
 		inbound:           cfg.Inbound,
 		Relay:             cfg.Relay,
+		plugins:           cfg.Plugins,
 	}
 }
 

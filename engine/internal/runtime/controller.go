@@ -1,0 +1,345 @@
+package runtime
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"time"
+
+	"github.com/uniclipboard/unic/engine/internal/fault"
+	"github.com/uniclipboard/unic/internal/store"
+)
+
+// ControllerHooks connects Runtime's lifecycle transitions to domain owners
+// without Runtime importing any sibling domain package.
+type ControllerHooks struct {
+	Store                         *store.Store
+	Logger                        *slog.Logger
+	Lock                          *Lock
+	MigrationMode                 bool
+	SyncEnabledLocked             func() bool
+	HasPeerProcsLocked            func() bool
+	SupportsRuntimeGenerationLock func() bool
+	ScheduleSweepLocked           func()
+	StopSweepLocked               func()
+	StartEnrichment               func(context.Context)
+	StopEnrichment                func()
+	ReconcileLAN                  func(networkChanged bool)
+	StopAllLANLocked              func(syncOff bool)
+	SyncPeerStates                func()
+	ReconcileRelay                func()
+	StopRelay                     func()
+	ResetEchoesLocked             func()
+	InvalidateApplyLocked         func(syncOff bool)
+	ResetObservationsLocked       func()
+	DeferCatchupLocked            func()
+	EmitCancelledApply            func(context.Context)
+	StopOffersTimerLocked         func()
+	StopInboxLocked               func()
+	ClearInboxLocked              func()
+	CommitLifecycleLocked         func()
+	CommitRuntimeLocked           func()
+	NotifyAppStarted              func()
+	NotifyAppShutdown             func()
+	AcquirePluginChangeLock       func()
+	ReleasePluginChangeLock       func()
+	CloseEventsLocked             func()
+	StopObs                       func()
+	ClosePlugins                  func(context.Context)
+	CloseContent                  func()
+	RemoveRecvDir                 func()
+	CloseStorage                  func() error
+	ReleasePluginDirsLocked       func() error
+}
+
+// Controller owns Engine's lifecycle transitions (Start, Stop, Close,
+// SetRuntimeState, NotifyNetworkChanged) and coordinates graceful teardown.
+type Controller struct {
+	rt    *Lifetime[Lifecycle, RuntimeState]
+	hooks ControllerHooks
+}
+
+// NewController constructs a lifecycle controller bound to rt.
+func NewController(rt *Lifetime[Lifecycle, RuntimeState], hooks ControllerHooks) *Controller {
+	return &Controller{rt: rt, hooks: hooks}
+}
+
+// Logf writes a redacted lifecycle log message when a logger is configured.
+func (c *Controller) Logf(level slog.Level, msg string, args ...any) {
+	if c == nil || c.hooks.Logger == nil {
+		return
+	}
+	switch msg {
+	case "engine created":
+		msg = "engine.created"
+	case "engine started":
+		msg = "engine.started"
+	case "engine stopped":
+		msg = "engine.stopped"
+	case "engine closed":
+		msg = "engine.closed"
+	case "peer runtime generation unavailable":
+		msg = "sync.runtime_generation_unavailable"
+	default:
+		msg = "pipeline.failed"
+	}
+	c.hooks.Logger.Log(context.Background(), level, msg, args...)
+}
+
+// Start brings the engine up. Success means local services are running.
+func (c *Controller) Start(ctx context.Context) error {
+	if c == nil {
+		return fault.New(fault.InvalidState, "engine is nil")
+	}
+	release, gerr := c.rt.Admit(ctx, AdmitMutation)
+	if gerr != nil {
+		return gerr
+	}
+	defer release()
+	if c.hooks.MigrationMode {
+		return fault.New(fault.InvalidState, "an offline migration session cannot start")
+	}
+	if err := c.rt.Acquire(ctx); err != nil {
+		return fault.Context(err)
+	}
+	c.rt.Lock()
+	sctx := c.rt.BeginStart(ctx)
+	if sctx == nil {
+		c.rt.Unlock()
+		c.rt.Release()
+		return fault.New(fault.InvalidState, "the engine was already started")
+	}
+	c.hooks.CommitLifecycleLocked()
+	active := c.rt.Mode() == RuntimeActive
+	c.rt.Unlock()
+
+	var err error
+	if active {
+		err = c.startRun(sctx)
+	}
+	c.rt.Lock()
+	if c.rt.FinishStart(err == nil) {
+		c.hooks.CommitLifecycleLocked()
+		c.hooks.ScheduleSweepLocked()
+	} else if err == nil {
+		err = fault.New(fault.Cancelled, "the engine was stopped while starting")
+	}
+	c.rt.Unlock()
+	c.rt.Release()
+
+	if err != nil {
+		c.beginStop()
+		failure := fault.As(err)
+		c.Logf(slog.LevelWarn, "start failed", "code", string(failure.Code))
+		if failure.Code != fault.Cancelled && failure.Code != fault.Timeout {
+			waitCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			defer cancel()
+			select {
+			case <-c.rt.Stopped():
+			case <-waitCtx.Done():
+			}
+		}
+		return failure
+	}
+	c.hooks.ReconcileLAN(false)
+	c.hooks.NotifyAppStarted()
+	c.Logf(slog.LevelInfo, "engine started")
+	return nil
+}
+
+func (c *Controller) startRun(ctx context.Context) error {
+	c.rt.Lock()
+	if c.rt.Stopping() || c.rt.Mode() != RuntimeActive {
+		c.rt.Unlock()
+		return fault.New(fault.InvalidState, "the engine cannot run now")
+	}
+	var generation uint64
+	var generationErr error
+	if c.hooks.SupportsRuntimeGenerationLock() {
+		generation, generationErr = AdvanceGeneration(ctx, c.hooks.Store)
+	}
+	runCtx := c.rt.Activate(generation, c.hooks.SyncEnabledLocked())
+	c.rt.Unlock()
+	if generationErr != nil {
+		c.Logf(slog.LevelWarn, "peer runtime generation unavailable")
+	}
+	c.hooks.StartEnrichment(runCtx)
+	c.hooks.ReconcileLAN(false)
+	c.hooks.SyncPeerStates()
+	c.hooks.ReconcileRelay()
+	return nil
+}
+
+func (c *Controller) stopRun() {
+	c.rt.Lock()
+	cancel := c.rt.Retire()
+	c.hooks.ResetEchoesLocked()
+	c.hooks.StopAllLANLocked(false)
+	c.rt.Unlock()
+	if cancel != nil {
+		cancel()
+		c.rt.DrainCommits()
+	}
+	c.hooks.StopRelay()
+	c.hooks.StopEnrichment()
+}
+
+func (c *Controller) beginStop() {
+	defer c.hooks.EmitCancelledApply(context.Background())
+	c.rt.Lock()
+	defer c.rt.Unlock()
+	if !c.rt.BeginStop() {
+		return
+	}
+	if c.rt.Phase() == LifecycleStopping {
+		c.hooks.InvalidateApplyLocked(false)
+		go c.teardown()
+	}
+	c.hooks.CommitLifecycleLocked()
+}
+
+func (c *Controller) teardown() {
+	_ = c.rt.Acquire(context.Background())
+	c.stopRun()
+	c.rt.Release()
+	c.rt.Workers.Wait()
+	c.rt.Lock()
+	c.hooks.StopOffersTimerLocked()
+	c.hooks.StopInboxLocked()
+	c.hooks.StopSweepLocked()
+	c.rt.Unlock()
+	c.hooks.SyncPeerStates()
+	c.rt.Lock()
+	c.rt.FinishStop()
+	c.hooks.CommitLifecycleLocked()
+	c.rt.Unlock()
+	c.Logf(slog.LevelInfo, "engine stopped")
+}
+
+// Stop shuts the network down and waits until teardown completes or ctx ends.
+func (c *Controller) Stop(ctx context.Context) error {
+	if ctx == nil {
+		return fault.New(fault.InvalidArgument, "nil context")
+	}
+	c.beginStop()
+	select {
+	case <-c.rt.Stopped():
+		return nil
+	case <-ctx.Done():
+		return fault.Context(ctx.Err())
+	}
+}
+
+// Close stops the engine and releases storage, locks, plugins, and subscriptions.
+func (c *Controller) Close(ctx context.Context) error {
+	if ctx == nil {
+		return fault.New(fault.InvalidArgument, "nil context")
+	}
+	if c.rt.BeginClose() {
+		c.beginStop()
+		go c.finalize()
+	}
+	failure, err := c.rt.WaitClosed(ctx)
+	if err != nil {
+		return fault.Context(err)
+	}
+	if failure != "" {
+		return fault.New(fault.Unavailable, failure)
+	}
+	return nil
+}
+
+func (c *Controller) finalize() {
+	<-c.rt.Stopped()
+	c.hooks.NotifyAppShutdown()
+	c.rt.DrainCalls()
+	c.hooks.AcquirePluginChangeLock()
+	defer c.hooks.ReleasePluginChangeLock()
+	c.rt.Lock()
+	c.hooks.CloseEventsLocked()
+	c.rt.MarkClosed()
+	c.hooks.ClearInboxLocked()
+	c.hooks.StopSweepLocked()
+	c.rt.Unlock()
+	c.hooks.StopObs()
+	c.hooks.ClosePlugins(context.Background())
+	c.hooks.CloseContent()
+	c.hooks.RemoveRecvDir()
+	storageErr := c.hooks.CloseStorage()
+	c.rt.Lock()
+	pluginDirErr := c.hooks.ReleasePluginDirsLocked()
+	c.rt.Unlock()
+	lockErr := errors.Join(pluginDirErr, c.hooks.Lock.Release())
+	if storageErr == nil && lockErr == nil {
+		c.Logf(slog.LevelInfo, "engine closed")
+	}
+	c.rt.FinishClose(storageErr, lockErr)
+}
+
+// SetRuntimeState switches between active and suspended network mode.
+func (c *Controller) SetRuntimeState(ctx context.Context, state RuntimeState) error {
+	defer c.hooks.EmitCancelledApply(ctx)
+	release, gerr := c.rt.Admit(ctx, AdmitMutation)
+	if gerr != nil {
+		return gerr
+	}
+	defer release()
+	if state != RuntimeActive && state != RuntimeSuspended {
+		return fault.New(fault.InvalidArgument, "unknown runtime state")
+	}
+	if err := c.rt.Acquire(ctx); err != nil {
+		return fault.Context(err)
+	}
+	defer c.rt.Release()
+	c.rt.Lock()
+	if !c.rt.SetMode(state) {
+		c.rt.Unlock()
+		return nil
+	}
+	if state == RuntimeSuspended {
+		c.hooks.InvalidateApplyLocked(false)
+		c.hooks.ResetObservationsLocked()
+		c.hooks.DeferCatchupLocked()
+	}
+	c.hooks.CommitRuntimeLocked()
+	running := c.rt.Phase() == LifecycleRunning
+	c.rt.Unlock()
+	if !running {
+		c.hooks.SyncPeerStates()
+		return nil
+	}
+	if state == RuntimeSuspended {
+		c.stopRun()
+		c.hooks.SyncPeerStates()
+		return nil
+	}
+	var err error
+	if rerr := c.startRun(ctx); rerr != nil {
+		err = fault.As(rerr)
+	}
+	c.hooks.SyncPeerStates()
+	return err
+}
+
+// NotifyNetworkChanged bumps the network generation and reconciles LAN and peer states.
+func (c *Controller) NotifyNetworkChanged(ctx context.Context) error {
+	release, gerr := c.rt.Admit(ctx, AdmitMutation)
+	if gerr != nil {
+		return gerr
+	}
+	defer release()
+	c.rt.Lock()
+	if err := c.rt.NeedRunningLocked(); err != nil {
+		c.rt.Unlock()
+		return err
+	}
+	if !c.hooks.HasPeerProcsLocked() {
+		c.rt.Unlock()
+		return fault.New(fault.Unsupported, "no peer-to-peer backend is installed")
+	}
+	c.rt.BumpNetworkGeneration()
+	c.rt.Unlock()
+	c.hooks.ReconcileLAN(true)
+	c.hooks.SyncPeerStates()
+	return nil
+}

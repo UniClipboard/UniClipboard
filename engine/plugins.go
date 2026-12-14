@@ -6,8 +6,8 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/engine/internal/operations"
 	"github.com/uniclipboard/unic/engine/internal/plugins"
+	syncpolicy "github.com/uniclipboard/unic/engine/internal/policy"
 	"github.com/uniclipboard/unic/engine/internal/submission"
-	"github.com/uniclipboard/unic/engine/internal/usecase"
 	"github.com/uniclipboard/unic/internal/pluginproc"
 	"github.com/uniclipboard/unic/plugin"
 )
@@ -190,13 +190,13 @@ func (e *Engine) ResolveHistoryOpenPath(ctx context.Context, id HistoryID) (stri
 // load, init or start, the old one keeps running. A plugin that failed a
 // callback is unavailable until this succeeds.
 func (e *Engine) ReloadLuaPlugin(ctx context.Context, id PluginID, source string) error {
-	return publicError(e.instance().ReloadLuaPlugin(ctx, ids.Plugin(id), source))
+	return publicError(e.plugs.ReloadLuaPlugin(ctx, ids.Plugin(id), source))
 }
 
 // ConfigureLuaPlugin starts a replacement with cfg before committing the host
 // settings. A failed commit discards the replacement.
 func (e *Engine) ConfigureLuaPlugin(ctx context.Context, id PluginID, cfg plugin.Config, commit func() error) error {
-	return publicError(e.instance().ConfigureLuaPlugin(ctx, ids.Plugin(id), cfg, commit))
+	return publicError(e.plugs.ConfigureLuaPlugin(ctx, ids.Plugin(id), cfg, commit))
 }
 
 // ReplaceExternalPlugins updates active instances of one implementation as a
@@ -204,7 +204,7 @@ func (e *Engine) ConfigureLuaPlugin(ctx context.Context, id PluginID, cfg plugin
 // class. The previous executables are restarted if preparation or commit fails.
 // The caller's installation transaction owns rollback of its persisted pin.
 func (e *Engine) ReplaceExternalPlugins(ctx context.Context, instances []PluginInstance, commit func() error) (failure error) {
-	return publicError(e.instance().ReplaceExternalPlugins(ctx, convertList(instances, inPluginInstance), commit))
+	return publicError(e.plugs.ReplaceExternalPlugins(ctx, convertList(instances, inPluginInstance), commit))
 }
 
 // SupportsLivePluginStart reports whether an external process can be added
@@ -216,28 +216,28 @@ func SupportsLivePluginStart(spec plugin.Spec) bool {
 // StartExternalPlugin adds an inactive external Go Action or external-channel
 // backend. The host persists enablement through commit before publication.
 func (e *Engine) StartExternalPlugin(ctx context.Context, in PluginInstance, policy BackendSyncPolicy, commit func() error) error {
-	return publicError(e.instance().StartExternalPlugin(ctx, inPluginInstance(in), usecase.BackendSyncPolicy(policy), commit))
+	return publicError(e.plugs.StartExternalPlugin(ctx, inPluginInstance(in), syncpolicy.BackendSyncPolicy(policy), commit))
 }
 
 // StopExternalPlugin stops and unregisters a running external Go Action,
 // Enricher, or external-channel backend without restarting the Engine.
 // The caller's commit persists disabled state before the process is closed.
 func (e *Engine) StopExternalPlugin(ctx context.Context, id PluginID, commit func() error) error {
-	return publicError(e.instance().StopExternalPlugin(ctx, ids.Plugin(id), commit))
+	return publicError(e.plugs.StopExternalPlugin(ctx, ids.Plugin(id), commit))
 }
 
 // RestartPlugin starts a process plugin again after it gave up (state
 // "unavailable") following repeated crashes. In-process plugins and plugins
 // that are running are not restartable.
 func (e *Engine) RestartPlugin(ctx context.Context, id PluginID) error {
-	return publicError(e.instance().RestartPlugin(ctx, ids.Plugin(id)))
+	return publicError(e.plugs.RestartPlugin(ctx, ids.Plugin(id)))
 }
 
-func inPluginInstance(v PluginInstance) usecase.PluginInstance {
-	return usecase.PluginInstance{
+func inPluginInstance(v PluginInstance) plugins.InstanceSpec {
+	return plugins.InstanceSpec{
 		ID:                 ids.Plugin(v.ID),
 		Plugin:             v.Plugin,
-		Process:            (*usecase.PluginProcess)(v.Process),
+		Process:            (*plugins.ProcessSpec)(v.Process),
 		Config:             v.Config,
 		Disabled:           v.Disabled,
 		ImageFilesAsImages: v.ImageFilesAsImages,

@@ -226,3 +226,15 @@ bench-html:
 		done; \
 		go run ./tools/bench/cmd/unic-bench "$${args[@]}" \
 	'
+
+# Compare the working tree to the start of the Engine rewrite, or BASE.
+BASE ?= a6fd2cfac118dd70a95a3b21477d7ff8111d1dc3
+.PHONY: arch-check
+arch-check:
+	@set -eu; \
+	base=$$(git rev-parse --verify --end-of-options "$(BASE)^{commit}"); \
+	tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	echo "Comparing $$base with the working tree"; \
+	git archive -o "$$tmp/base.tar" "$$base" -- go.mod go.sum engine internal plugin plugins sourceapp; \
+	tar -xf "$$tmp/base.tar" -C "$$tmp"; \
+	go -C tools/enginecheck run -mod=readonly . "$$tmp" "$(CURDIR)"

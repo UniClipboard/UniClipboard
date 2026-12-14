@@ -2,25 +2,19 @@ package engine
 
 import (
 	"context"
-	"errors"
 	"log/slog"
-	"net/url"
-	"strings"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/internal/content"
+	"github.com/uniclipboard/unic/engine/internal/ids"
+	"github.com/uniclipboard/unic/engine/internal/usecase"
 	"github.com/uniclipboard/unic/internal/relayclient"
-	"github.com/uniclipboard/unic/internal/relaycrypto"
-	"github.com/uniclipboard/unic/internal/rendezvous"
-	"github.com/uniclipboard/unic/internal/wire"
-	"github.com/uniclipboard/unic/plugin"
 )
 
-var errLocked = errors.New("data directory is locked")
-
 const (
-	MinStorageMaxBytes     = 1 << 30
-	DefaultStorageMaxBytes = 4 << 30
-	HardStorageMaxBytes    = 8 << 30
+	MinStorageMaxBytes     = usecase.MinStorageMaxBytes
+	DefaultStorageMaxBytes = usecase.DefaultStorageMaxBytes
+	HardStorageMaxBytes    = usecase.HardStorageMaxBytes
 )
 
 // Options configure New. DataDir and the zero values of the rest are enough
@@ -101,13 +95,7 @@ type Options struct {
 	// RelayAuth supplies dynamic X-Unic-Relay-Key credentials (e.g. Cloud-managed
 	// device credentials) for an active relay origin without persisting secrets
 	// into config.toml or Engine settings.
-	RelayAuth RelayAuthProvider
-
-	// Test seams, reachable from this package's tests only.
-	extraBackends        []syncBackend // fake backends for contract tests
-	noPersistDefault     bool          // processed items default to persist=false
-	rendezvous           *rendezvous.Client
-	relayClient          *relayclient.Client
+	RelayAuth            RelayAuthProvider
 	configureRelayClient func(*relayclient.Config)
 }
 
@@ -158,113 +146,72 @@ type ResourcePolicy struct {
 // DefaultSettings are the settings of a fresh install: everything syncs, up to
 // the protocol's limits.
 func DefaultSettings() Settings {
-	return Settings{
-		Storage: StorageSettings{MaxBytes: DefaultStorageMaxBytes},
-		History: HistoryCleanupSettings{AutoCleanup: true, RetentionDays: 180, ExcludedTags: []string{plugin.TagFavorite}},
-		Limits:  Limits{MaxFileBytes: 1 << 30, MaxTotalBytes: wire.MaxTotal},
-		Sync: SyncSettings{
-			Enabled: true, Automatic: true, Files: true, Introductions: true,
-			CrossNetworkFileMaxBytes: wire.DefaultCrossNetworkFileMaxBytes,
-			LanDirect:                LanDirectSettings{Enabled: true},
-		},
-	}
+	return outSettings(usecase.DefaultSettings())
 }
 
 // Validate checks s. The messages name the setting and the rule, never a value
 // that could be a secret, and use the names of the configuration file keys.
 // Hosts that read settings from a file use it to check them.
 func (s Settings) Validate() error {
-	if err := s.validate(); err != nil {
-		return err
-	}
-	return nil
+	return publicError(inSettings(s).Validate())
 }
 
-func (s Settings) validate() *Error {
-	if s.History.MaxItems < 0 || s.History.MaxItems > 1_000_000 || s.History.RetentionDays < 0 || s.History.RetentionDays > 36500 {
-		return newErr(CodeInvalidArgument, "history: invalid count or retention")
+func startOptions(o Options) usecase.Options {
+	v := usecase.Options{
+		DataDir: o.DataDir, InboxDir: o.InboxDir, CacheDir: o.CacheDir, DeferFileCleanup: o.DeferFileCleanup,
+		Settings: inSettings(o.Settings), HostCapabilities: inHostCapabilities(o.HostCapabilities), LocalDeviceInfo: inDeviceInfo(o.LocalDeviceInfo),
+		Resources: usecase.ResourcePolicy(o.Resources), History: usecase.HistoryOptions(o.History), MigrationMode: o.MigrationMode,
+		Logger: o.Logger, Audit: (*usecase.AuditOptions)(o.Audit),
+		Plugins:     convertList(o.Plugins, inPluginInstance),
+		LuaPlugins:  convertList(o.LuaPlugins, func(v LuaPluginSpec) usecase.LuaPluginSpec { return usecase.LuaPluginSpec(v) }),
+		PluginOrder: o.PluginOrder, CueEnabled: o.CueEnabled, RelayAuth: o.RelayAuth, ConfigureRelayClient: o.configureRelayClient,
 	}
-	if _, err := normalizeTags(s.History.ExcludedTags); err != nil {
-		return err
-	}
-
-	if n := s.Storage.MaxBytes; n != 0 && (n < MinStorageMaxBytes || n > HardStorageMaxBytes) {
-		return newErr(CodeInvalidArgument, "storage.max_bytes: must be 0 or between 1GiB and 8GiB")
-	}
-	if n := s.Sync.CrossNetworkFileMaxBytes; n < 0 || n > wire.HardCrossNetworkFileMaxBytes {
-		return newErr(CodeInvalidArgument, "sync.cross_network_file_max_bytes: must be between 0 and 100MiB")
-	}
-	name := strings.TrimSpace(s.DeviceName)
-	if len(name) > 64 || strings.ContainsAny(name, "\r\n\x00") {
-		return newErr(CodeInvalidArgument, "device_name: at most 64 characters, one line")
-	}
-	if u := strings.TrimRight(s.RendezvousURL, "/"); u != "" {
-		if p, err := url.Parse(u); err != nil || (p.Scheme != "https" && p.Scheme != "http") || p.Host == "" {
-			return newErr(CodeInvalidArgument, "rendezvous_url: must be an http(s) URL")
+	if f := o.StoreReceivedFile; f != nil {
+		v.StoreReceivedFile = func(ctx context.Context, file content.ReceivedFile) (content.PersistentFileSource, error) {
+			source, err := f(ctx, ReceivedFile(file))
+			return hostPersistent(source), internalError(err)
 		}
 	}
-	if u := strings.TrimSpace(s.Sync.Relay.URL); u != "" {
-		if _, err := relaycrypto.NormalizeRelayOrigin(u); err != nil {
-			return newErr(CodeInvalidArgument, "sync.relay.url: must be a valid http(s) origin")
+	if f := o.StoreReceivedDirectory; f != nil {
+		v.StoreReceivedDirectory = func(ctx context.Context, dir content.ReceivedDirectory) (content.StoredDirectory, error) {
+			result, err := f(ctx, ReceivedDirectory(dir))
+			return inStoredDirectory(result), internalError(err)
 		}
 	}
-	if s.Sync.Relay.MaxBytes < 0 || s.Sync.Relay.MaxBytes > wire.HardRelayMaxBytes {
-		return newErr(CodeInvalidArgument, "sync.relay.max_bytes: must be between 0 and 100MiB")
-	}
-	if len(s.Sync.Relay.AccessKey) > 512 || strings.ContainsAny(s.Sync.Relay.AccessKey, "\r\n\x00") {
-		return newErr(CodeInvalidArgument, "sync.relay.access_key: invalid access key")
-	}
-	for _, p := range s.BackendPolicies {
-		if p.AutoFileMaxBytes < 0 || p.AutoFileMaxBytes > wire.MaxFileBytes {
-			return errf(CodeInvalidArgument, "auto_file_max_bytes: must be between 0 and %d bytes (4GiB)", int64(wire.MaxFileBytes))
+	if f := o.LANDirectDestination; f != nil {
+		v.LANDirectDestination = func() (content.LANDirectDestination, error) {
+			dest, err := f()
+			return destination(dest), internalError(err)
 		}
 	}
-	if f := s.Limits.MaxFileBytes; f < 0 || f > wire.MaxFileBytes {
-		return errf(CodeInvalidArgument, "limits.max_file_bytes: must be between 0 (no separate limit) and %d bytes (4GiB)", int64(wire.MaxFileBytes))
+	if f := o.ResolveFileRef; f != nil {
+		v.ResolveFileRef = func(ref string) content.FileSource { return hostSource(f(ref)) }
 	}
-	if t := s.Limits.MaxTotalBytes; t <= 0 || t > wire.MaxTotal {
-		return errf(CodeInvalidArgument, "limits.max_total_bytes: must be between 1 byte and %d bytes (4GiB)", int64(wire.MaxTotal))
+	if f := o.Diagnostics; f != nil {
+		v.Diagnostics = func(ctx context.Context, d usecase.DiagnosticRecord) { f(ctx, outDiagnosticRecord(d)) }
 	}
-	return nil
+	if f := o.ProductEvents; f != nil {
+		v.ProductEvents = func(ctx context.Context, d usecase.ProductEvent) { f(ctx, outProductEvent(d)) }
+	}
+	if f := o.PluginNotify; f != nil {
+		v.PluginNotify = func(id ids.Plugin, message string) { f(PluginID(id), message) }
+	}
+	if f := o.OnCueMatch; f != nil {
+		v.OnCueMatch = func(m usecase.CueMatch) { f(outCueMatch(m)) }
+	}
+	if o.Tracer != nil {
+		v.Tracer = hostTracer{o.Tracer}
+	}
+	return v
 }
 
-func (p ResourcePolicy) withDefaults() (ResourcePolicy, *Error) {
-	if p.MaxStoredBytes < 0 || p.MaxReceived < 0 || p.ReceivedTTL < 0 || p.MaxOperations < 0 ||
-		p.OperationTTL < 0 || p.MaxSyncDedupEntries < 0 || p.SyncDedupTTL < 0 || p.MaxSubscriptions < 0 || p.EventBuffer < 0 || p.MaxSubmissions < 0 || p.SubmissionTTL < 0 || p.MaxSyncBackends < 0 {
-		return p, newErr(CodeInvalidArgument, "resource policy values must not be negative")
+func convertPolicies[K ~string, V BackendSyncPolicy | usecase.BackendSyncPolicy, A ~string, B BackendSyncPolicy | usecase.BackendSyncPolicy](src map[A]B) map[K]V {
+	if src == nil {
+		return nil
 	}
-	def := func(v *int64, d int64) {
-		if *v == 0 {
-			*v = d
-		}
+	out := make(map[K]V, len(src))
+	for id, p := range src {
+		out[K(id)] = V(p)
 	}
-	defi := func(v *int, d int) {
-		if *v == 0 {
-			*v = d
-		}
-	}
-	def(&p.MaxStoredBytes, 8<<30)
-	defi(&p.MaxReceived, 32)
-	defi(&p.MaxOperations, 1024)
-	defi(&p.MaxSubmissions, 1024)
-	defi(&p.MaxSyncDedupEntries, 100000)
-	defi(&p.MaxSubscriptions, 16)
-	defi(&p.EventBuffer, 128)
-	defi(&p.MaxSyncBackends, 8)
-	if p.MaxSyncBackends > 32 {
-		return p, newErr(CodeInvalidArgument, "MaxSyncBackends must be between 1 and 32")
-	}
-	if p.ReceivedTTL == 0 {
-		p.ReceivedTTL = 30 * time.Minute
-	}
-	if p.OperationTTL == 0 {
-		p.OperationTTL = 30 * time.Minute
-	}
-	if p.SyncDedupTTL == 0 {
-		p.SyncDedupTTL = 7 * 24 * time.Hour
-	}
-	if p.SubmissionTTL == 0 {
-		p.SubmissionTTL = 30 * time.Minute
-	}
-	return p, nil
+	return out
 }

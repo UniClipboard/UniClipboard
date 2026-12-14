@@ -1,0 +1,188 @@
+package engine_test
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/uniclipboard/unic/engine"
+	"github.com/uniclipboard/unic/plugin"
+	"github.com/uniclipboard/unic/plugin/rpc"
+)
+
+type stoppingBarrierBackend struct {
+	id        string
+	entered   chan struct{}
+	enterOnce sync.Once
+	release   chan struct{}
+	armStop   chan struct{}
+	armed     bool
+	mu        sync.Mutex
+}
+
+func newStoppingBarrierBackend(id string) *stoppingBarrierBackend {
+	return &stoppingBarrierBackend{
+		id:      id,
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+		armStop: make(chan struct{}),
+	}
+}
+
+func (b *stoppingBarrierBackend) arm() {
+	b.mu.Lock()
+	b.armed = true
+	b.mu.Unlock()
+}
+
+func (b *stoppingBarrierBackend) Spec() plugin.Spec {
+	return plugin.Spec{
+		ID:            b.id,
+		Version:       "1.0.0",
+		APIVersion:    1,
+		Capabilities:  []string{plugin.CapSyncBackend},
+		TransportKind: plugin.TransportPeerSessions,
+	}
+}
+
+func (b *stoppingBarrierBackend) Init(context.Context, plugin.Host, plugin.Config) error { return nil }
+func (b *stoppingBarrierBackend) Start(context.Context) error                            { return nil }
+func (b *stoppingBarrierBackend) Close(context.Context) error                            { return nil }
+func (b *stoppingBarrierBackend) Bind(context.Context, rpc.Bind) error                   { return nil }
+
+func (b *stoppingBarrierBackend) ApplyState(_ context.Context, s rpc.SyncState) error {
+	b.mu.Lock()
+	armed := b.armed
+	b.mu.Unlock()
+	if armed && s.Runtime != "active" {
+		b.enterOnce.Do(func() { close(b.entered) })
+		<-b.release
+	}
+	return nil
+}
+
+func assertCode(t *testing.T, label string, err error, want engine.Code) {
+	t.Helper()
+	if want == "" {
+		if err != nil {
+			t.Fatalf("%s: unexpected error %v", label, err)
+		}
+		return
+	}
+	var ee *engine.Error
+	if !errors.As(err, &ee) || ee == nil || ee.Code != want {
+		t.Fatalf("%s: got %v, want code %q", label, err, want)
+	}
+}
+
+// TestRuntimeAdmissionDuringStop verifies the W1 Runtime lifecycle boundary:
+// Stop keeps stopping observable at a backend drain barrier, cancelled waiters
+// cannot abort teardown, ReleaseContent always succeeds until Close, and
+// queries obey Runtime's phase admission rule.
+func TestRuntimeAdmissionDuringStop(t *testing.T) {
+	ctx := t.Context()
+	backend := newStoppingBarrierBackend("test.barrier")
+	e, err := engine.New(ctx, engine.Options{
+		DataDir:  t.TempDir(),
+		Settings: engine.DefaultSettings(),
+		Plugins:  []engine.PluginInstance{{Plugin: backend, Builtin: true}},
+	})
+	if err != nil {
+		t.Fatalf("engine.New: %v", err)
+	}
+	defer func() {
+		select {
+		case <-backend.release:
+		default:
+			close(backend.release)
+		}
+		_ = e.Close(context.Background())
+	}()
+
+	if err := e.Start(ctx); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	lease, err := e.ImportContent(ctx, engine.ContentInput{
+		Representations: []engine.RepresentationInput{{
+			MIME: engine.MimeText, Size: 5, Reader: strings.NewReader("hello"),
+		}},
+	})
+	if err != nil {
+		t.Fatalf("ImportContent: %v", err)
+	}
+	sub, err := e.SubscribeEvents(ctx)
+	if err != nil {
+		t.Fatalf("SubscribeEvents: %v", err)
+	}
+	defer func() { _ = sub.Close() }()
+	if snap := sub.Snapshot(); snap.Lifecycle != engine.LifecycleRunning {
+		t.Fatalf("snapshot lifecycle = %q, want running", snap.Lifecycle)
+	}
+
+	backend.arm()
+
+	// Start Stop with a short context that expires while blocked at the barrier;
+	// teardown must continue unaffected.
+	shortCtx, shortCancel := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer shortCancel()
+	stopErrCh := make(chan error, 1)
+	go func() { stopErrCh <- e.Stop(shortCtx) }()
+
+	// Wait for BOTH EventLifecycle (entering stopping) and backend worker arrival.
+	evCtx, evCancel := context.WithTimeout(ctx, 5*time.Second)
+	ev, err := sub.Next(evCtx)
+	evCancel()
+	if err != nil || ev.Kind != engine.EventLifecycle {
+		t.Fatalf("waiting for stopping EventLifecycle: ev=%+v err=%v", ev, err)
+	}
+	select {
+	case <-backend.entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("backend worker did not arrive at stop barrier")
+	}
+
+	// Ensure cancelled Stop waiter returned timeout without aborting teardown.
+	assertCode(t, "cancelled Stop waiter", <-stopErrCh, engine.CodeTimeout)
+
+	// While blocked in stopping:
+	// Default shipped rule: GetState and ListDevices succeed.
+	wantStoppingQueryCode := engine.Code("")
+	_, stateErr := e.GetState(ctx)
+	assertCode(t, "GetState in stopping", stateErr, wantStoppingQueryCode)
+	_, devErr := e.ListDevices(ctx)
+	assertCode(t, "ListDevices in stopping", devErr, wantStoppingQueryCode)
+
+	// In every variant, ReleaseContent MUST succeed during stopping.
+	assertCode(t, "ReleaseContent in stopping", e.ReleaseContent(ctx, lease.LeaseID), "")
+
+	// Release barrier and wait for Stop to finish.
+	close(backend.release)
+	assertCode(t, "Stop completion", e.Stop(ctx), "")
+
+	// Wait for stopped EventLifecycle.
+	ev2Ctx, ev2Cancel := context.WithTimeout(ctx, 5*time.Second)
+	ev2, err := sub.Next(ev2Ctx)
+	ev2Cancel()
+	if err != nil || ev2.Kind != engine.EventLifecycle {
+		t.Fatalf("waiting for stopped EventLifecycle: ev=%+v err=%v", ev2, err)
+	}
+
+	// Stopped: both queries must succeed.
+	st, err := e.GetState(ctx)
+	assertCode(t, "GetState in stopped", err, "")
+	if st.Lifecycle != engine.LifecycleStopped {
+		t.Fatalf("lifecycle after stop = %q, want stopped", st.Lifecycle)
+	}
+	_, err = e.ListDevices(ctx)
+	assertCode(t, "ListDevices in stopped", err, "")
+
+	// Close: both queries must return closed.
+	assertCode(t, "Close", e.Close(ctx), "")
+	_, err = e.GetState(ctx)
+	assertCode(t, "GetState after Close", err, engine.CodeClosed)
+	_, err = e.ListDevices(ctx)
+	assertCode(t, "ListDevices after Close", err, engine.CodeClosed)
+}

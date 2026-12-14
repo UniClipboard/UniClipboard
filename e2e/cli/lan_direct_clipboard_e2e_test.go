@@ -48,6 +48,7 @@ func TestLANDirectClipboardCutover(t *testing.T) {
 		return
 	}
 
+	const explicit = "explicit text while automatic sync is paused"
 	a.run(t, "receive-direction-and-automatic-pause", func(t *testing.T) {
 		setLANFixtureTextDirection(t, b, engine.SyncDirectionSendOnly)
 		denied := []byte("text denied by receiver binding direction")
@@ -64,7 +65,6 @@ func TestLANDirectClipboardCutover(t *testing.T) {
 		setLANBoard(t, a, engine.MimeText, paused)
 		waitLANLocalHistory(t, a, "text", len(paused))
 		assertLANClipboardAbsent(t, b, engine.MimeText, paused, 2)
-		explicit := "explicit text while automatic sync is paused"
 		status, exit := lanFixtureSend(t, a, target, explicit)
 		if exit != 0 || status.State != engine.TargetSent || status.TransportRoute != engine.RouteLANDirect || status.ReceiptStage != engine.ReceiptStageRemoteReceived {
 			t.Fatalf("explicit send exit=%d state=%s route=%s receipt=%s", exit, status.State, status.TransportRoute, status.ReceiptStage)
@@ -87,23 +87,116 @@ func TestLANDirectClipboardCutover(t *testing.T) {
 		waitLANLocalHistory(t, a, "text", len(disabled))
 		assertLANClipboardAbsent(t, b, engine.MimeText, disabled, 3)
 		assertTailcatDisconnected(t, a, b)
-		a.cli(t, "config", "set", "sync.lan_direct.enabled", "true")
+		original := lanTextHistoryID(t, a, "local_system", disabled)
 
+		// Re-enabling the listener alone must not restore an introduction or send.
+		a.cli(t, "config", "set", "sync.lan_direct.enabled", "true")
+		assertLANClipboardAbsent(t, b, engine.MimeText, disabled, 3)
+		assertTailcatDisconnected(t, a, b)
+		if lanCandidateCount(t, a) != 0 {
+			t.Fatal("LAN re-enable restored a stale candidate")
+		}
+
+		// Restore one dialer at a time. A second interrupted session would
+		// establish a new clipboard checkpoint before the catch-up request.
 		for _, h := range []*observabilityRun{a, b} {
 			syncControl(t, h, "dial-normal")
-		}
-		for _, h := range []*observabilityRun{a, b} {
 			if code, _ := h.request(t, "POST", "/v1/devices/refresh", "{}"); code != 200 {
 				t.Fatalf("refresh devices returned %d", code)
 			}
+			h.eventually(t, func() bool {
+				return bindingConnection(t, a, engine.Connected) && bindingConnection(t, b, engine.Connected)
+			})
 		}
+		// Wait for the requested send before cutting its authorizing session.
+		requireLANFixtureAuditStep(t, a, "history_id="+original, func(s engine.AuditStep) bool {
+			return s.Type == "sync.target_result" && s.Meta != nil && s.Meta.ReceiptStage == string(engine.ReceiptStageRemoteReceived)
+		})
 		cutTailcat(t, a, b)
-		assertLANClipboardAbsent(t, b, engine.MimeText, disabled, 3)
+		assertLANClipboardAbsent(t, b, engine.MimeText, disabled, 4)
+		requireLANCatchup(t, a, b, original, disabled)
+		if !lanBoardMatches(b, engine.MimeText, []byte(explicit)) || b.syncMetric("unic.pipeline.operations", map[string]string{
+			"stage": "apply", "result": "succeeded", "content_kind": "text",
+		}) != 2 {
+			t.Fatal("catch-up changed the intervening clipboard or applied text again")
+		}
 		restored := []byte("fresh reverse copy uses reintroduced LAN Direct")
 		setLANBoard(t, b, engine.MimeText, restored)
-		waitLANClipboard(t, b, a, engine.MimeText, "text", restored, 3, 2, 2)
+		waitLANClipboard(t, b, a, engine.MimeText, "text", restored, 4, 2, 2)
 		assertTailcatDisconnected(t, a, b)
-		t.Log("LAN disabled stopped delivery and cleared candidates, fresh introduction restored delivery without replay")
+		t.Log("LAN re-enable sent nothing, authenticated reconnect committed one requested catch-up without applying it, fresh reverse LAN copy succeeded")
+	})
+}
+
+func lanTextHistoryID(t *testing.T, h *observabilityRun, origin string, text []byte) string {
+	t.Helper()
+	var id string
+	for _, item := range lanClipboardHistory(t, h) {
+		if item.Origin != origin || item.Kind != "text" || item.TotalBytes != int64(len(text)) {
+			continue
+		}
+		code, body := h.request(t, "GET", "/v1/history/"+item.ID+"/content?part=0", "")
+		if code != 200 {
+			t.Fatal("read text history item")
+		}
+		if !bytes.Equal(body, text) {
+			continue
+		}
+		if id != "" {
+			t.Fatal("duplicate text history item")
+		}
+		id = item.ID
+	}
+	if id == "" {
+		t.Fatal("missing text history item")
+	}
+	return id
+}
+
+func lanHistoryTrace(t *testing.T, h *observabilityRun, id string) engine.AuditTraceDetail {
+	t.Helper()
+	var list engine.AuditListResult
+	if json.Unmarshal(h.get(t, "/v1/audit/traces?history_id="+id), &list) != nil || len(list.Traces) != 1 || list.NextCursor != "" {
+		t.Fatal("expected one audit trace for the history item")
+	}
+	var detail engine.AuditTraceDetail
+	if json.Unmarshal(h.get(t, "/v1/audit/traces/"+list.Traces[0].TraceID), &detail) != nil {
+		t.Fatal("read history audit steps")
+	}
+	return detail
+}
+
+func requireLANCatchup(t *testing.T, sender, receiver *observabilityRun, original string, text []byte) {
+	t.Helper()
+	const trigger = "reconnect_catchup"
+	if lanTextHistoryID(t, sender, "local_system", text) != original {
+		t.Fatal("catch-up replaced the original history item")
+	}
+	sent := lanHistoryTrace(t, sender, original)
+	starts := 0
+	for _, step := range sent.Steps {
+		if step.Type == "sync.attempt_started" {
+			starts++
+			if step.Meta == nil || step.Meta.Trigger != trigger {
+				t.Fatal("offline copy started an unsolicited send")
+			}
+		}
+	}
+	if starts != 1 || !slices.ContainsFunc(sent.Steps, func(s engine.AuditStep) bool {
+		return s.Type == "sync.skipped" && s.Meta != nil && s.Meta.Trigger == "auto" && s.Meta.Disposition == "no_targets"
+	}) {
+		t.Fatal("expected one catch-up attempt on the original offline history item")
+	}
+	received := lanHistoryTrace(t, receiver, lanTextHistoryID(t, receiver, "remote_device", text))
+	if received.Trace.ParentTraceID == "" || !slices.ContainsFunc(received.Steps, func(s engine.AuditStep) bool {
+		return s.Type == "receive.admitted" && s.Meta != nil && s.Meta.Trigger == trigger
+	}) || !slices.ContainsFunc(received.Steps, func(s engine.AuditStep) bool {
+		return s.Type == "use.apply_deferred" && s.ReasonCode == "local_clipboard_changed"
+	}) {
+		t.Fatal("expected a requested catch-up deferred for the changed clipboard")
+	}
+	requireLANFixtureAuditStep(t, receiver, "trace_id="+received.Trace.ParentTraceID, func(s engine.AuditStep) bool {
+		return s.Type == "sync.reconnect_catchup" && s.Meta != nil && s.Meta.Disposition == "requested"
 	})
 }
 
@@ -192,8 +285,11 @@ func waitLANClipboard(t *testing.T, sender, receiver *observabilityRun, format, 
 func assertLANClipboardAbsent(t *testing.T, receiver *observabilityRun, format string, denied []byte, remoteCount int) {
 	t.Helper()
 	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
-		if countLANRemoteHistory(t, receiver) != remoteCount || lanBoardMatches(receiver, format, denied) {
-			t.Fatal("receiver committed or applied clipboard content that should not arrive")
+		if got := countLANRemoteHistory(t, receiver); got != remoteCount {
+			t.Fatalf("receiver has %d remote history rows, want %d", got, remoteCount)
+		}
+		if lanBoardMatches(receiver, format, denied) {
+			t.Fatal("unexpected clipboard application")
 		}
 	}
 }

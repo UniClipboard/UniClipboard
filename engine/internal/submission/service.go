@@ -270,7 +270,9 @@ func (s *Service) findSubmissionLocked(id ids.Request, historyID ids.History, ke
 }
 
 func (s *Service) submissionChangedLocked(id ids.Request) {
-	s.ev.Publish([]events.ObjectRef{{Type: "submission", ID: string(id)}}, events.Submissions)
+	if ValidExternalID(string(id)) {
+		s.ev.Publish([]events.ObjectRef{{Type: "submission", ID: string(id)}}, events.Submissions)
+	}
 }
 
 type preparedSubmission struct {

@@ -88,6 +88,52 @@ func TestSubmissionPublicationAndEvents(t *testing.T) {
 	}
 }
 
+func TestObserveClipboardDoesNotEmitSubmissionEvents(t *testing.T) {
+	e, err := New(bg, Options{
+		DataDir: t.TempDir(),
+		HostCapabilities: HostCapabilities{
+			ReadFormats: []string{MimeText}, WriteFormats: []string{MimeText},
+			Observe: AbilityAvailable, Apply: AbilityAvailable,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = e.Close(bg) })
+	if err := e.Start(bg); err != nil {
+		t.Fatal(err)
+	}
+	sub, err := e.SubscribeEvents(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = sub.Close() }()
+	h1 := importText(t, e, "baseline")
+	if _, err := e.ObserveClipboard(bg, Observation{Epoch: "ep", Sequence: 1, Mode: ObserveBaseline, LeaseID: h1.LeaseID}); err != nil {
+		t.Fatal(err)
+	}
+	_ = e.ReleaseContent(bg, h1.LeaseID)
+	h2 := importText(t, e, "observed-copy")
+	if _, err := e.ObserveClipboard(bg, Observation{Epoch: "ep", Sequence: 2, Mode: ObserveChange, LeaseID: h2.LeaseID}); err != nil {
+		t.Fatal(err)
+	}
+	_ = e.ReleaseContent(bg, h2.LeaseID)
+	ctx, cancel := context.WithTimeout(bg, 75*time.Millisecond)
+	defer cancel()
+	for {
+		ev, err := sub.Next(ctx)
+		if errors.Is(err, context.DeadlineExceeded) {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ev.Kind == EventSubmissions {
+			t.Fatalf("ObserveClipboard must not emit EventSubmissions: %+v", ev)
+		}
+	}
+}
+
 func TestEventObjectsAreIndependent(t *testing.T) {
 	e, err := New(bg, Options{DataDir: t.TempDir()})
 	if err != nil {

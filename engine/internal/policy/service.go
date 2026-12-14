@@ -153,7 +153,7 @@ type UpdateHostHooks struct {
 // UpdateHostCapabilities validates and applies a new host capability declaration.
 func (s *Store) UpdateHostCapabilities(ctx context.Context, rt *lifecycle.Lifetime[lifecycle.Lifecycle, lifecycle.RuntimeState], caps lifecycle.HostCapabilities, hooks UpdateHostHooks) error {
 	defer hooks.EmitCancelledApply(ctx)
-	release, gerr := rt.Admit(ctx, lifecycle.AdmitMutation)
+	release, gerr := rt.Admit(ctx, lifecycle.AdmitConfigMutate)
 	if gerr != nil {
 		return gerr
 	}
@@ -164,6 +164,9 @@ func (s *Store) UpdateHostCapabilities(ctx context.Context, rt *lifecycle.Lifeti
 	}
 	rt.Lock()
 	defer rt.Unlock()
+	if phase := rt.Phase(); phase != lifecycle.LifecycleCreated && phase != lifecycle.LifecycleRunning {
+		return fault.New(fault.InvalidState, "the engine is not in a state that allows this")
+	}
 	s.Host = h
 	if h.Apply != lifecycle.AbilityAvailable {
 		hooks.InvalidateApplyLocked(false)
@@ -189,7 +192,7 @@ type UpdateSettingsHooks struct {
 // UpdateSettings atomically validates, normalizes, and applies new settings.
 func (s *Store) UpdateSettings(ctx context.Context, rt *lifecycle.Lifetime[lifecycle.Lifecycle, lifecycle.RuntimeState], req UpdateSettingsRequest, hooks UpdateSettingsHooks) (SettingsState, error) {
 	defer hooks.EmitCancelledApply(ctx)
-	release, gerr := rt.Admit(ctx, lifecycle.AdmitMutation)
+	release, gerr := rt.Admit(ctx, lifecycle.AdmitConfigMutate)
 	if gerr != nil {
 		return SettingsState{}, gerr
 	}
@@ -215,6 +218,9 @@ func (s *Store) UpdateSettings(ctx context.Context, rt *lifecycle.Lifetime[lifec
 	defer hooks.UnlockHistoryWriter()
 	rt.Lock()
 	defer rt.Unlock()
+	if phase := rt.Phase(); phase != lifecycle.LifecycleCreated && phase != lifecycle.LifecycleRunning {
+		return SettingsState{}, fault.New(fault.InvalidState, "the engine is not in a state that allows this")
+	}
 	if err := rt.CheckSettingsRevision(req.ExpectedRevision); err != nil {
 		return SettingsState{}, err
 	}

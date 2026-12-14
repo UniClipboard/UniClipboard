@@ -30,6 +30,7 @@ const (
 	AdmitMutation       AdmissionClass = iota // general mutations and lifecycle control
 	AdmitQuery                                // read-only state, device, history, operation, plugin, audit queries
 	AdmitHistoryMutate                        // history mutations (allowed only in Created or Running)
+	AdmitConfigMutate                         // settings and host capability updates (allowed only in Created or Running)
 	AdmitHistoryContent                       // history content reads (forbidden in Starting or Stopping)
 	AdmitLeaseRelease                         // ReleaseContent (always allowed until Close seals admission)
 )
@@ -160,7 +161,7 @@ func (l *Lifetime[L, M]) Admit(ctx context.Context, class AdmissionClass) (func(
 		if !l.allowQueryInPhaseLocked() {
 			return nil, fault.New(fault.InvalidState, "the engine is not in a state that allows queries")
 		}
-	case AdmitHistoryMutate:
+	case AdmitHistoryMutate, AdmitConfigMutate:
 		if l.phase != Created && l.phase != Running {
 			return nil, fault.New(fault.InvalidState, "the engine is not in a state that allows this")
 		}

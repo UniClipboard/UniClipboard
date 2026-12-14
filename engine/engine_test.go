@@ -200,6 +200,46 @@ func TestLifecycle(t *testing.T) {
 	}
 }
 
+func TestStoppedEngineRejectsSettingsAndCapabilitiesMutation(t *testing.T) {
+	n := newNode(t, nil)
+
+	// Created allows configuration and host capability mutations.
+	s := state(t, n.e).Settings
+	s.Value.DeviceName = "before-start"
+	s, err := n.e.UpdateSettings(bg, UpdateSettingsRequest{ExpectedRevision: s.Revision, Value: s.Value})
+	if err != nil {
+		t.Fatalf("UpdateSettings in created: %v", err)
+	}
+	if err := n.e.UpdateHostCapabilities(bg, HostCapabilities{ReadFormats: []string{MimeText}}); err != nil {
+		t.Fatalf("UpdateHostCapabilities in created: %v", err)
+	}
+
+	// Running allows both as well.
+	start(t, n)
+	s.Value.DeviceName = "while-running"
+	s, err = n.e.UpdateSettings(bg, UpdateSettingsRequest{ExpectedRevision: s.Revision, Value: s.Value})
+	if err != nil {
+		t.Fatalf("UpdateSettings in running: %v", err)
+	}
+
+	if err := n.e.Stop(bg); err != nil {
+		t.Fatal(err)
+	}
+	revBefore := state(t, n.e).Settings.Revision
+
+	// Stopped must reject settings and capability mutations without advancing revision.
+	s.Value.DeviceName = "after-stop"
+	if _, err := n.e.UpdateSettings(bg, UpdateSettingsRequest{ExpectedRevision: s.Revision, Value: s.Value}); code(err) != CodeInvalidState {
+		t.Fatalf("UpdateSettings after Stop = %v, want invalid_state", err)
+	}
+	if after := state(t, n.e).Settings; after.Revision != revBefore || after.Value.DeviceName != "while-running" {
+		t.Fatalf("settings mutated after Stop: got rev=%d name=%q, want rev=%d name=%q", after.Revision, after.Value.DeviceName, revBefore, "while-running")
+	}
+	if err := n.e.UpdateHostCapabilities(bg, HostCapabilities{ReadFormats: []string{MimePNG}}); code(err) != CodeInvalidState {
+		t.Fatalf("UpdateHostCapabilities after Stop = %v, want invalid_state", err)
+	}
+}
+
 func TestDataDirIsExclusiveAndFreedByClose(t *testing.T) {
 	n := newNode(t, nil)
 	opts, _ := newOpts(t, n.dir)

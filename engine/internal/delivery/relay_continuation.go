@@ -66,7 +66,7 @@ type relayContinuation struct {
 	prep         *relayclient.CreatePreparation
 }
 
-func (d *peerDelivery) continuation(ctx context.Context, initial Session) *relayContinuation {
+func (d *peerTarget) continuation(ctx context.Context, initial Session) *relayContinuation {
 	b, e := d.b, d.b.s
 	if containsOriginalImage(d.view.Set) {
 		return nil
@@ -105,7 +105,7 @@ func (d *peerDelivery) continuation(ctx context.Context, initial Session) *relay
 	return s
 }
 
-func (d *peerDelivery) sendP2PFirst(parent context.Context, initial Session) (transferFact, bool, error) {
+func (d *peerTarget) sendP2PFirst(parent context.Context, initial Session) (transferFact, bool, error) {
 	started := time.Now()
 	s := d.continuation(parent, initial)
 	if s == nil {

@@ -15,11 +15,6 @@ import (
 	"github.com/uniclipboard/unic/internal/relaycrypto"
 )
 
-type scheduledPeerSend struct {
-	target plannedPeerSend
-	job    *Job[relaySharedBatch]
-}
-
 type relaySharedResult struct {
 	handled bool
 	send    transferFact
@@ -27,7 +22,7 @@ type relaySharedResult struct {
 }
 
 type relaySharedMember struct {
-	target plannedPeerSend
+	target *peerTarget
 	ctx    context.Context
 	limit  int64
 }
@@ -47,26 +42,26 @@ type relaySharedBatch struct {
 
 // Admit only queues that are ready together. Waiting for a busy peer while
 // holding the other peers' queues could deadlock two overlapping dispatches.
-func (b *PeerBackend) enqueueSharedRelay(ctx context.Context, h DispatchReporter, sends []scheduledPeerSend) {
+func (b *PeerBackend) enqueueSharedRelay(ctx context.Context, h DispatchReporter, targets []*peerTarget) {
 	if b.id != BackendTailcat {
 		return
 	}
-	var groups [][]scheduledPeerSend
-	for _, send := range sends {
-		route := send.target.relay.route
-		if !route.Shared || send.target.relay.rejection != nil {
+	var groups [][]*peerTarget
+	for _, target := range targets {
+		route := target.relay.route
+		if !route.Shared || target.relay.rejection != nil {
 			continue
 		}
-		index := slices.IndexFunc(groups, func(group []scheduledPeerSend) bool {
-			first := group[0].target
+		index := slices.IndexFunc(groups, func(group []*peerTarget) bool {
+			first := group[0]
 			return len(group) < relaycrypto.MaxSharedRecipients &&
 				first.relay.route.RelayOrigin == route.RelayOrigin &&
-				slices.Equal(first.view.Set.Parts, send.target.view.Set.Parts)
+				slices.Equal(first.view.Set.Parts, target.view.Set.Parts)
 		})
 		if index == -1 {
-			groups = append(groups, []scheduledPeerSend{send})
+			groups = append(groups, []*peerTarget{target})
 		} else {
-			groups[index] = append(groups[index], send)
+			groups[index] = append(groups[index], target)
 		}
 	}
 
@@ -76,11 +71,11 @@ func (b *PeerBackend) enqueueSharedRelay(ctx context.Context, h DispatchReporter
 		}
 		jobs := make([]*Job[relaySharedBatch], len(group))
 		for i := range group {
-			jobs[i] = group[i].job
+			jobs[i] = &group[i].job
 		}
 		b.scheduler.StartTogether(ctx, jobs, func(n int) *relaySharedBatch {
 			// A member can leave before the batch finishes preparing its body.
-			c := group[0].target.view.Set.Content
+			c := group[0].view.Set.Content
 			b.s.cs.Hold(c)
 			return &relaySharedBatch{backend: b, host: h, ctx: ctx, size: n, content: c,
 				members: make([]relaySharedMember, 0, n), done: make(chan struct{}),
@@ -89,7 +84,7 @@ func (b *PeerBackend) enqueueSharedRelay(ctx context.Context, h DispatchReporter
 	}
 }
 
-func (batch *relaySharedBatch) arrive(ctx context.Context, target plannedPeerSend) relaySharedResult {
+func (batch *relaySharedBatch) arrive(ctx context.Context, target *peerTarget) relaySharedResult {
 	batch.mu.Lock()
 	batch.members = append(batch.members, relaySharedMember{target: target, ctx: ctx})
 	ready := len(batch.members) == batch.size

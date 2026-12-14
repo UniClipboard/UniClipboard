@@ -162,10 +162,11 @@ func (b *PeerBackend) queueCatchup(ctx context.Context, peer, conn, token string
 		Content: body, Sync: true, SendSequence: c.Sequence,
 		ReconnectCatchup: CatchupSend{ID: c.ID, Connection: conn},
 	}
-	id, disposition, _, syncErr, commitErr := s.PrepareDispatch(ctx, req, &payload, trace, attempt, nil)
-	if id != "" {
+	prepared, commitErr := s.PrepareDispatch(ctx, req, &payload, trace, attempt, false)
+	if prepared.OperationID != "" {
 		return "accepted"
 	}
+	disposition, syncErr := prepared.Disposition, prepared.SyncError
 	if commitErr != nil {
 		disposition, syncErr = operations.SyncFailed, commitErr
 	}

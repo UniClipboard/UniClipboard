@@ -464,7 +464,7 @@ func TestProgressEventsAreThrottledAndOutcomeMatrixHandlesDiscarded(t *testing.T
 	o.Op.Phase = operations.PhaseSending
 	o.Send.Register(k)
 	o.Send.Apply(k, delivery.Update{State: delivery.TargetSending}, time.Now(), delivery.Environment{SyncEnabled: true})
-	h := delivery.NewDispatchHost(n.e.deliv, delivery.DispatchRequest{}, nil, "", "", o)
+	h := delivery.NewDispatch(n.e.deliv, delivery.DispatchRequest{}, nil, "", "", o)
 	n.e.rt.Unlock()
 
 	for i := int64(1); i <= 500; i++ {

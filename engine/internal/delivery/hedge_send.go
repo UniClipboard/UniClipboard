@@ -71,7 +71,7 @@ func (s *Service) SendHedgeNotice(backend ids.Plugin, sender, transfer, view, st
 	}
 }
 
-func (d *peerDelivery) hedge(parent context.Context, initial Session) (transferFact, bool, error) {
+func (d *peerTarget) hedge(parent context.Context, initial Session) (transferFact, bool, error) {
 	b, v := d.b, d.view
 	bridge, ok := b.pb.(hedgeBridge)
 	c := b.wireClipOf(v)

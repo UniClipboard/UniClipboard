@@ -363,95 +363,90 @@ func (s *Service) LinkHistory(id ids.History, opID ids.Operation, results []Back
 
 // ---- dispatch ----
 
+// Dispatch owns one outbound send operation's target registration, publication
+// gate, target updates, and body-hold lifetime across all selected backends.
 type Dispatch struct {
-	Service            *Service
-	Req                DispatchRequest
-	Content            *content.Object
-	TraceID, AttemptID string
-	Op                 *SendOp
-	PendingAudit       []Target
+	svc              *Service
+	req              DispatchRequest
+	content          *content.Object
+	traceID          string
+	attemptID        string
+	Settings         policy.Settings
+	op               *SendOp
+	pendingAudit     []Target
+	publishedTargets []Target
+	staged           bool
+	published        chan struct{}
+	failure          *fault.Error
+	workers          sync.WaitGroup
+	held             bool
 }
 
-type DispatchHost struct {
-	*Dispatch
-	preparation *SubmissionDispatch
-	ready       chan backendReadiness
-	registered  []Target
-	returned    bool
+// NewDispatch constructs a Dispatch attached to an existing or pending send op.
+func NewDispatch(s *Service, req DispatchRequest, c *content.Object, traceID, attemptID string, op *SendOp) *Dispatch {
+	return &Dispatch{svc: s, req: req, content: c, traceID: traceID, attemptID: attemptID, op: op}
 }
 
-func NewDispatchHost(s *Service, req DispatchRequest, c *content.Object, traceID, attemptID string, op *SendOp) *DispatchHost {
-	return &DispatchHost{
-		Dispatch: &Dispatch{Service: s, Req: req, Content: c, TraceID: traceID, AttemptID: attemptID, Op: op},
+func (d *Dispatch) holdContent() {
+	if !d.held && d.content != nil {
+		d.svc.cs.Hold(d.content)
+		d.held = true
 	}
 }
 
-func (h *DispatchHost) registerLocked(keys []Target) *fault.Error {
-	if h.returned {
-		return fault.New(fault.InvalidState, "backend registration has ended")
+func (d *Dispatch) waitPublished() *fault.Error {
+	if !d.staged {
+		return nil
 	}
+	<-d.published
+	return cloneFault(d.failure)
+}
+
+func (d *Dispatch) registerLocked(keys []Target) ([]Target, *fault.Error) {
 	if len(keys) == 0 {
-		return fault.New(fault.InvalidArgument, "a backend must register at least one target")
+		return nil, fault.New(fault.InvalidArgument, "a backend must register at least one target")
 	}
-	if h.Op == nil {
-		o, err := h.Service.ReserveSendLocked(h.Req.RequestID, h.preparation != nil)
+	if d.op == nil {
+		o, err := d.svc.ReserveSendLocked(d.req.RequestID, d.staged)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		if h.Req.Origin == operations.OriginExplicit && !h.Req.IsAction && !h.Req.Restored {
-			o.Send.ManualKind = string(observability.DiagnosticKind(h.Content))
+		if d.req.Origin == operations.OriginExplicit && !d.req.IsAction && !d.req.Restored {
+			o.Send.ManualKind = string(observability.DiagnosticKind(d.content))
 		}
-		o.Send.TraceID, o.Send.AttemptID = h.TraceID, h.AttemptID
-		o.Op.HistoryID = h.Req.HistoryID
-		h.Op = o
+		o.Send.TraceID, o.Send.AttemptID = d.traceID, d.attemptID
+		o.Op.HistoryID = d.req.HistoryID
+		d.op = o
 	}
+	var added []Target
 	for _, k := range keys {
-		if !h.Op.Send.Register(k) {
-			continue
+		if d.op.Send.Register(k) {
+			added = append(added, k)
 		}
-		h.registered = append(h.registered, k)
 	}
-	return nil
-}
-
-func (h *DispatchHost) Register(keys []Target) *fault.Error {
-	s := h.Service
-	s.rt.Lock()
-	before := len(h.registered)
-	if err := h.registerLocked(keys); err != nil {
-		s.rt.Unlock()
-		return err
-	}
-	added := h.registered[before:]
 	if len(added) == 0 {
-		s.rt.Unlock()
-		return fault.New(fault.Conflict, "targets already registered")
+		return nil, fault.New(fault.Conflict, "targets already registered")
 	}
-	unpublished := h.Op.Unpublished
-	if unpublished && h.TraceID != "" {
-		h.PendingAudit = append(h.PendingAudit, added...)
+	if d.op.Unpublished && d.traceID != "" {
+		d.pendingAudit = append(d.pendingAudit, added...)
 	}
-	s.SendChangedLocked(h.Op)
-	if before == 0 && h.ready != nil {
-		h.ready <- backendReadiness{queued: true}
-	}
-	s.rt.Unlock()
-	if !unpublished {
-		h.RecordRegistration(added)
-	}
-	return h.preparation.Wait()
+	d.svc.SendChangedLocked(d.op)
+	return added, nil
 }
 
 func auditTarget(k Target) audit.TargetRecord {
 	return observability.AuditTarget(k.Backend, k.Kind, k.ID, k.ProviderOwnedID)
 }
 
-func (h *DispatchHost) RecordRegistration(keys []Target) {
+func (d *Dispatch) recordRegistration(keys []Target) {
+	if len(keys) == 0 || d.op == nil {
+		return
+	}
 	recs := make([]audit.TargetRecord, len(keys))
 	for i, k := range keys {
 		recs[i] = auditTarget(k)
 	}
-	h.Service.obs.RecordOpRegistered(h.TraceID, h.AttemptID, h.Req.AuditTrigger, h.Op.Op.ID, recs)
+	d.svc.obs.RecordOpRegistered(d.traceID, d.attemptID, d.req.AuditTrigger, d.op.Op.ID, recs)
 }
 
 // IsKnownTransportPath reports whether path is one of the canonical P2P link paths.
@@ -470,10 +465,10 @@ func (s *Service) auditTransportPath(k Target, effectiveRoute, cached string) st
 }
 
 // Report serializes all backend facts with registration, publication and eviction.
-func (h *DispatchHost) Report(k Target, u Update) {
-	s := h.Service
+func (d *Dispatch) Report(k Target, u Update) {
+	s := d.svc
 	s.rt.Lock()
-	o := h.Op
+	o := d.op
 	if o == nil || o.Send == nil || o.Unpublished {
 		s.rt.Unlock()
 		return
@@ -516,36 +511,63 @@ func (h *DispatchHost) Report(k Target, u Update) {
 	s.FinishSend(o, done)
 }
 
-func (h *DispatchHost) Finish() {
-	s := h.Service
+// PublishLocked makes a staged dispatch visible under rt.Lock once submission commits.
+func (d *Dispatch) PublishLocked(historyID ids.History) {
+	if d == nil || d.op == nil {
+		return
+	}
+	d.op.Op.HistoryID = historyID
+	d.publishedTargets = d.pendingAudit
+	d.pendingAudit = nil
+	d.op.Unpublished = false
+	d.svc.SendChangedLocked(d.op)
+}
+
+// AbandonLocked drops an unpublished operation under rt.Lock when submission fails or policy changed.
+func (d *Dispatch) AbandonLocked() {
+	if d == nil || d.op == nil {
+		return
+	}
+	d.svc.ops.Drop(d.op.Op.ID)
+}
+
+// Release unblocks staged backends and seals or drops the dispatch body hold.
+func (d *Dispatch) Release(failure *fault.Error) {
+	if d == nil {
+		return
+	}
+	if d.staged {
+		if failure == nil && len(d.publishedTargets) > 0 {
+			d.recordRegistration(d.publishedTargets)
+		}
+		d.failure = failure
+		close(d.published)
+		d.workers.Wait()
+	}
+	d.seal(failure)
+}
+
+func (d *Dispatch) seal(failure *fault.Error) {
+	if d.op == nil || failure != nil {
+		if d.held {
+			d.svc.cs.Drop(d.content)
+			d.held = false
+		}
+		d.content = nil
+		return
+	}
+	s := d.svc
 	s.rt.Lock()
-	if h.Op == nil || h.Op.Send == nil {
+	if d.op.Send == nil {
 		s.rt.Unlock()
 		return
 	}
-	h.Op.Send.Content, h.Content = h.Content, nil
-	done := s.PublishSendLocked(h.Op, h.Op.Send.Seal())
-	s.rt.Unlock()
-	s.FinishSend(h.Op, done)
-}
-
-func (h *DispatchHost) EndDispatch(failure *fault.Error) {
-	if h.Op == nil || failure != nil {
-		h.Service.cs.Drop(h.Content)
-		h.Content = nil
-		return
+	if d.held {
+		d.op.Send.Content, d.content, d.held = d.content, nil, false
 	}
-	h.Finish()
-}
-
-// SubmissionDispatch parks the first registration of each backend until publication.
-type SubmissionDispatch struct {
-	Published chan struct{}
-	Failure   *fault.Error
-	workers   sync.WaitGroup
-	Host      *DispatchHost
-	Settings  policy.Settings
-	Targets   []Target
+	done := s.PublishSendLocked(d.op, d.op.Send.Seal())
+	s.rt.Unlock()
+	s.FinishSend(d.op, done)
 }
 
 func cloneFault(err *fault.Error) *fault.Error {
@@ -556,69 +578,81 @@ func cloneFault(err *fault.Error) *fault.Error {
 	return &cp
 }
 
-func (d *SubmissionDispatch) Wait() *fault.Error {
-	if d == nil {
-		return nil
+type offerSink struct {
+	d          *Dispatch
+	ready      chan *fault.Error
+	registered []Target
+	returned   bool
+}
+
+func (o *offerSink) Report(k Target, u Update) { o.d.Report(k, u) }
+
+func (o *offerSink) Register(keys []Target) *fault.Error {
+	d := o.d
+	d.svc.rt.Lock()
+	if o.returned {
+		d.svc.rt.Unlock()
+		return fault.New(fault.InvalidState, "backend registration has ended")
 	}
-	<-d.Published
-	return cloneFault(d.Failure)
-}
-
-type backendReadiness struct {
-	queued bool
-	err    *fault.Error
-}
-
-func (d *SubmissionDispatch) Offer(h *DispatchHost, submit func(*DispatchHost) (bool, *fault.Error)) (bool, *fault.Error) {
-	offer := &DispatchHost{Dispatch: h.Dispatch, preparation: d}
-	if d == nil {
-		return offer.submit(submit)
+	before := len(o.registered)
+	added, err := d.registerLocked(keys)
+	if err != nil {
+		d.svc.rt.Unlock()
+		return err
 	}
-	d.Host = h
-	offer.ready = make(chan backendReadiness, 1)
-	d.workers.Go(func() {
-		if registered, err := offer.submit(submit); !registered {
-			offer.ready <- backendReadiness{err: err}
-		}
-	})
-	result := <-offer.ready
-	return result.queued, result.err
+	o.registered = append(o.registered, added...)
+	unpublished := d.op.Unpublished
+	if before == 0 && o.ready != nil {
+		o.ready <- nil
+	}
+	d.svc.rt.Unlock()
+	if !unpublished {
+		d.recordRegistration(added)
+	}
+	return d.waitPublished()
 }
 
-func (h *DispatchHost) submit(submit func(*DispatchHost) (bool, *fault.Error)) (bool, *fault.Error) {
-	queued, err := submit(h)
-	h.Service.rt.Lock()
-	h.returned = true
-	keys := h.registered
-	h.registered = nil
-	h.Service.rt.Unlock()
+func (o *offerSink) run(submit func(DispatchReporter) (bool, *fault.Error)) (bool, *fault.Error) {
+	queued, err := submit(o)
+	o.d.svc.rt.Lock()
+	o.returned = true
+	keys := o.registered
+	o.registered = nil
+	o.d.svc.rt.Unlock()
 	if len(keys) == 0 {
 		if queued && err == nil {
 			err = fault.New(fault.Internal, "a backend queued work without registering its targets")
 		}
 		return false, err
 	}
-	if (!queued || err != nil) && h.preparation.Wait() == nil {
+	if (!queued || err != nil) && o.d.waitPublished() == nil {
 		if err == nil {
 			err = fault.New(fault.Unavailable, "a backend did not start its registered work")
 		}
 		for _, key := range keys {
-			h.Report(key, Update{State: TargetFailed, Cause: err})
+			o.d.Report(key, Update{State: TargetFailed, Cause: err})
 		}
 	}
 	return true, nil
 }
 
-func (d *SubmissionDispatch) Finish(failure *fault.Error) {
-	if failure == nil && len(d.Targets) > 0 {
-		d.Host.RecordRegistration(d.Targets)
+func (d *Dispatch) offer(submit func(DispatchReporter) (bool, *fault.Error)) (bool, *fault.Error) {
+	sink := &offerSink{d: d}
+	if !d.staged {
+		return sink.run(submit)
 	}
-	d.Failure = failure
-	close(d.Published)
-	d.workers.Wait()
-	if d.Host != nil {
-		d.Host.EndDispatch(failure)
-	}
+	sink.ready = make(chan *fault.Error, 1)
+	d.workers.Go(func() {
+		if registered, err := sink.run(submit); !registered {
+			if err == nil {
+				close(sink.ready)
+				return
+			}
+			sink.ready <- err
+		}
+	})
+	err, ok := <-sink.ready
+	return ok && err == nil, err
 }
 
 func (s *Service) SelectBackends(selected []ids.Plugin) []Backend {
@@ -655,60 +689,76 @@ func initialBackendResults(backends []Backend, disposition BackendDisposition) [
 	return results
 }
 
+// PreparedDispatch captures the outcome of offering a payload to sync backends.
+// When Dispatch is non-nil (staged submission), the caller must publish or
+// abandon it under rt.Lock and then call Dispatch.Release.
+type PreparedDispatch struct {
+	Dispatch    *Dispatch
+	OperationID ids.Operation
+	Disposition operations.SyncDisposition
+	Results     []BackendSubmissionResult
+	SyncError   *fault.Error
+}
+
 // PrepareDispatch offers the processed content to the selected backends.
-func (s *Service) PrepareDispatch(ctx context.Context, req DispatchRequest, processed *DispatchPayload, traceID, attemptID string, preparation *SubmissionDispatch) (id ids.Operation, disp operations.SyncDisposition, results []BackendSubmissionResult, syncErr, commitFail *fault.Error) {
+func (s *Service) PrepareDispatch(ctx context.Context, req DispatchRequest, processed *DispatchPayload, traceID, attemptID string, staged bool) (PreparedDispatch, *fault.Error) {
 	s.rt.Lock()
 	if err := ctx.Err(); err != nil {
 		s.rt.Unlock()
-		return "", "", nil, nil, fault.Context(err)
+		return PreparedDispatch{}, fault.Context(err)
 	}
 	if err := s.rt.NeedRunningLocked(); err != nil {
 		s.rt.Unlock()
-		return "", "", nil, nil, err
+		return PreparedDispatch{}, err
 	}
 	settings := s.pol.Settings
 	syncSettings := settings.Sync
 	var workContext context.Context
-	if preparation != nil {
+	if staged {
 		settings = settings.Clone()
-		preparation.Settings = settings
 		workContext = ctx
 	}
 	s.rt.Unlock()
 
 	if req.LocalOnly {
-		return "", operations.SyncNotRequested, nil, nil, nil
+		return PreparedDispatch{Disposition: operations.SyncNotRequested}, nil
 	}
 	backends := s.SelectBackends(req.BackendIDs)
-	host := NewDispatchHost(s, req, processed.Content, traceID, attemptID, nil)
+	d := NewDispatch(s, req, processed.Content, traceID, attemptID, nil)
+	d.Settings = settings
+	if staged {
+		d.staged = true
+		d.published = make(chan struct{})
+	}
 
+	useLAN := WantsLAN(req, syncSettings) && (processed.DirectoryPreparationErr != nil || len(processed.Content.Parts) > wire.MaxParts || CrossNetworkFilesTooLarge(processed.Content.Parts, syncSettings.CrossNetworkFileMaxBytes))
 	switch {
 	case !syncSettings.Enabled:
-		return "", operations.SyncDisabled, initialBackendResults(backends, BackendDisabled), nil, nil
+		return PreparedDispatch{Disposition: operations.SyncDisabled, Results: initialBackendResults(backends, BackendDisabled)}, nil
 	case (req.Origin == operations.OriginClipboard || req.Origin == operations.OriginAutomatic) && !syncSettings.Automatic:
-		return "", operations.SyncNotRequested, initialBackendResults(backends, BackendNotRequested), nil, nil
+		return PreparedDispatch{Disposition: operations.SyncNotRequested, Results: initialBackendResults(backends, BackendNotRequested)}, nil
 	case !processed.Sync:
-		return "", operations.SyncNotRequested, initialBackendResults(backends, BackendNotRequested), nil, nil
-	case WantsLAN(req, syncSettings) && (processed.DirectoryPreparationErr != nil || len(processed.Content.Parts) > wire.MaxParts || CrossNetworkFilesTooLarge(processed.Content.Parts, syncSettings.CrossNetworkFileMaxBytes)):
-		return s.dispatchLAN(ctx, host, backends, BackendView{WorkContext: workContext}, preparation)
+		return PreparedDispatch{Disposition: operations.SyncNotRequested, Results: initialBackendResults(backends, BackendNotRequested)}, nil
+	case useLAN:
+		return s.dispatchLAN(ctx, d, backends, BackendView{WorkContext: workContext}), nil
 	case content.DirectoryReference(processed.Content) && !processed.CrossNetworkFileBlocked && processed.DirectoryPreparationErr == nil:
-		return "", operations.SyncNotRequested, initialBackendResults(backends, BackendNotRequested), nil, nil
+		return PreparedDispatch{Disposition: operations.SyncNotRequested, Results: initialBackendResults(backends, BackendNotRequested)}, nil
 	case req.Origin != operations.OriginExplicit && (processed.CrossNetworkFileBlocked || CrossNetworkFilesTooLarge(processed.Content.Parts, syncSettings.CrossNetworkFileMaxBytes)):
 		processed.CrossNetworkFileBlocked = true
-		return "", operations.SyncPolicyFilter, initialBackendResults(backends, BackendAutoFileTooLarge), nil, nil
+		return PreparedDispatch{Disposition: operations.SyncPolicyFilter, Results: initialBackendResults(backends, BackendAutoFileTooLarge)}, nil
 	case processed.DirectoryPreparationErr != nil:
 		results := initialBackendResults(backends, BackendFailed)
 		for i := range results {
 			results[i].Error = cloneFault(processed.DirectoryPreparationErr)
 		}
-		return "", operations.SyncFailed, results, cloneFault(processed.DirectoryPreparationErr), nil
+		return PreparedDispatch{Disposition: operations.SyncFailed, Results: results, SyncError: cloneFault(processed.DirectoryPreparationErr)}, nil
 	case len(processed.Content.Parts) > wire.MaxParts:
-		return "", operations.SyncPolicyFilter, initialBackendResults(backends, BackendPolicyFiltered), nil, nil
+		return PreparedDispatch{Disposition: operations.SyncPolicyFilter, Results: initialBackendResults(backends, BackendPolicyFiltered)}, nil
 	case len(backends) == 0:
-		return "", operations.SyncNoBackend, nil, nil, nil
+		return PreparedDispatch{Disposition: operations.SyncNoBackend}, nil
 	}
 
-	return s.offerProcessed(ctx, workContext, host, processed, backends, settings, preparation)
+	return s.offerProcessed(ctx, workContext, d, processed, backends, settings), nil
 }
 
 func (s *Service) policyOf(id ids.Plugin) policy.BackendSyncPolicy {
@@ -717,7 +767,7 @@ func (s *Service) policyOf(id ids.Plugin) policy.BackendSyncPolicy {
 	return s.pol.BackendPolicyLocked(id)
 }
 
-func (s *Service) offerProcessed(ctx, workContext context.Context, host *DispatchHost, processed *DispatchPayload, backends []Backend, settings policy.Settings, preparation *SubmissionDispatch) (ids.Operation, operations.SyncDisposition, []BackendSubmissionResult, *fault.Error, *fault.Error) {
+func (s *Service) offerProcessed(ctx, workContext context.Context, d *Dispatch, processed *DispatchPayload, backends []Backend, settings policy.Settings) PreparedDispatch {
 	sendSeq := processed.SendSequence
 	for _, b := range backends {
 		if sendSeq != 0 || b.Kind() != TransportPeerSessions {
@@ -731,13 +781,12 @@ func (s *Service) offerProcessed(ctx, workContext context.Context, host *Dispatc
 			for i := range results {
 				results[i].Error = failure
 			}
-			return "", operations.SyncFailed, results, failure, nil
+			return PreparedDispatch{Disposition: operations.SyncFailed, Results: results, SyncError: failure}
 		}
 		break
 	}
 
-	c := host.Content
-	s.cs.Hold(c)
+	d.holdContent()
 	view := BackendView{
 		WorkContext:      workContext,
 		TraceCtx:         s.obs.InheritTrace(context.Background(), ctx),
@@ -745,27 +794,34 @@ func (s *Service) offerProcessed(ctx, workContext context.Context, host *Dispatc
 		TsMs:             time.Now().UnixMilli(),
 		SendSeq:          sendSeq,
 		ReconnectCatchup: processed.ReconnectCatchup,
-		Devices:          host.Req.DeviceIDs,
-		ExcludeDevice:    host.Req.ExcludeOriginDevice,
-		Manual:           host.Req.Origin == operations.OriginExplicit,
+		Devices:          d.req.DeviceIDs,
+		ExcludeDevice:    d.req.ExcludeOriginDevice,
+		Manual:           d.req.Origin == operations.OriginExplicit,
 	}
 	results := make([]BackendSubmissionResult, 0, len(backends))
 	for _, b := range backends {
 		view.BackendPolicy = settings.BackendPolicy(b.ID())
-		if preparation == nil {
+		if !d.staged {
 			view.BackendPolicy = s.policyOf(b.ID())
 		}
-		results = append(results, s.offerBackend(ctx, host, b, view, settings, preparation))
+		results = append(results, s.offerBackend(ctx, d, b, view, settings))
 	}
-	if preparation == nil || preparation.Host == nil {
-		defer host.EndDispatch(nil)
-	}
-	return s.Aggregate(host, results)
+	return s.finishPrepared(d, results)
 }
 
-func (s *Service) offerBackend(ctx context.Context, host *DispatchHost, backend Backend, view BackendView, settings policy.Settings, preparation *SubmissionDispatch) BackendSubmissionResult {
+func (s *Service) finishPrepared(d *Dispatch, results []BackendSubmissionResult) PreparedDispatch {
+	out := s.aggregate(d, results)
+	if !d.staged || d.op == nil {
+		d.Release(nil)
+		return out
+	}
+	out.Dispatch = d
+	return out
+}
+
+func (s *Service) offerBackend(ctx context.Context, d *Dispatch, backend Backend, view BackendView, settings policy.Settings) BackendSubmissionResult {
 	result := BackendSubmissionResult{BackendID: backend.ID()}
-	set, skipped, err := s.prepareBackendSet(ctx, host.Content, backend, view)
+	set, skipped, err := s.prepareBackendSet(ctx, d.content, backend, view)
 	switch {
 	case err != nil:
 		result.Disposition, result.Error = BackendFailed, err
@@ -784,7 +840,7 @@ func (s *Service) offerBackend(ctx context.Context, host *DispatchHost, backend 
 		}
 		var filtered bool
 		view.Set, view.Filtered = set, &filtered
-		queued, err := preparation.Offer(host, func(h *DispatchHost) (bool, *fault.Error) {
+		queued, err := d.offer(func(h DispatchReporter) (bool, *fault.Error) {
 			return backend.Submit(ctx, view, h)
 		})
 		switch {
@@ -821,20 +877,20 @@ func (s *Service) prepareBackendSet(ctx context.Context, c *content.Object, back
 	return BuildBackendSendSet(c, bp, backend.ID() == BackendTailcat), "", nil
 }
 
-func (s *Service) Aggregate(h *DispatchHost, results []BackendSubmissionResult) (ids.Operation, operations.SyncDisposition, []BackendSubmissionResult, *fault.Error, *fault.Error) {
-	if h.Op != nil {
+func (s *Service) aggregate(d *Dispatch, results []BackendSubmissionResult) PreparedDispatch {
+	if d != nil && d.op != nil {
 		s.rt.Lock()
-		if h.Op.Send != nil && !h.Req.ReconnectCatchup {
-			h.Op.Send.Results = results
+		if d.op.Send != nil && !d.req.ReconnectCatchup {
+			d.op.Send.Results = results
 		}
 		s.rt.Unlock()
-		return h.Op.Op.ID, operations.SyncQueued, results, nil, nil
+		return PreparedDispatch{OperationID: d.op.Op.ID, Disposition: operations.SyncQueued, Results: results}
 	}
 	disposition := operations.SyncPolicyFilter
 	for _, r := range results {
 		switch r.Disposition {
 		case BackendFailed:
-			return "", operations.SyncFailed, results, cloneFault(r.Error), nil
+			return PreparedDispatch{Disposition: operations.SyncFailed, Results: results, SyncError: cloneFault(r.Error)}
 		case BackendDisabled:
 			disposition = operations.SyncDisabled
 		case BackendNoTargets:
@@ -843,5 +899,5 @@ func (s *Service) Aggregate(h *DispatchHost, results []BackendSubmissionResult) 
 			}
 		}
 	}
-	return "", disposition, results, nil, nil
+	return PreparedDispatch{Disposition: disposition, Results: results}
 }

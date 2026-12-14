@@ -50,7 +50,7 @@ func (s *Service) relayTargets(v BackendView) []store.Device {
 	return ds
 }
 
-func (b *PeerBackend) planRelayFallbacks(v BackendView, live map[string]bool) ([]plannedPeerSend, *fault.Error) {
+func (b *PeerBackend) planRelayFallbacks(v BackendView, live map[string]bool) ([]*peerTarget, *fault.Error) {
 	s := b.s
 	if s.Relay == nil {
 		return nil, nil
@@ -61,7 +61,7 @@ func (b *PeerBackend) planRelayFallbacks(v BackendView, live map[string]bool) ([
 	}
 	_, trusted, official := s.Relay.Directory(context.Background(), false)
 	files := hasFiles(v.Set.Content)
-	var plans []plannedPeerSend
+	var plans []*peerTarget
 	var sizeErr *fault.Error
 	for _, d := range s.relayTargets(v) {
 		if live[d.ID] || !v.AllowsDevice(d.ID) {
@@ -91,7 +91,7 @@ func (b *PeerBackend) planRelayFallbacks(v BackendView, live map[string]bool) ([
 	return plans, sizeErr
 }
 
-func (b *PeerBackend) offlineSend(v BackendView, d store.Device, binding store.Binding, route store.RelayRoute, limit int64) (plannedPeerSend, bool) {
+func (b *PeerBackend) offlineSend(v BackendView, d store.Device, binding store.Binding, route store.RelayRoute, limit int64) (*peerTarget, bool) {
 	if route.MaxBytes > 0 {
 		limit = min(limit, route.MaxBytes)
 	}
@@ -99,10 +99,11 @@ func (b *PeerBackend) offlineSend(v BackendView, d store.Device, binding store.B
 	if !v.Set.SupportedBy(route) {
 		rejection = UnsupportedOriginalImage()
 	} else if v.Set.Total > limit && !v.Set.HasTIFF() {
-		return plannedPeerSend{}, true
+		return nil, true
 	}
 	key := Target{Backend: b.id, Kind: TargetDevice, ID: d.ID}
-	return plannedPeerSend{
+	return &peerTarget{
+		b:    b,
 		s:    Session{Peer: d.ID, Binding: binding.ID, BindingRevision: binding.AuthRevision},
 		view: v, key: key, clip: b.clipOf(v),
 		relay: relayPlan{peerPK: d.PublicKey, route: route, effectiveMax: limit, key: key, view: v, clip: b.wireClipOf(v), rejection: rejection},

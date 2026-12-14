@@ -279,7 +279,7 @@ type preparedSubmission struct {
 	content  *ProcessedContent
 	history  *history.Prepared
 	effect   *operations.ActionEffect
-	dispatch *delivery.SubmissionDispatch
+	dispatch *delivery.Dispatch
 	result   operations.SubmissionResult
 }
 
@@ -321,7 +321,7 @@ func (s *Service) runSubmission(ctx context.Context, req SubmitRequest, entry *o
 	prepared.history.Discard(s.hist.Dir)
 	s.recordSubmission(req, entry, prepared.content, &trace)
 	if prepared.dispatch != nil {
-		prepared.dispatch.Finish(dispatchErr)
+		prepared.dispatch.Release(dispatchErr)
 	}
 	if entry.HistoryID != "" {
 		s.finalizeCommittedHistory(req, entry, &prepared, evictions, trace.action.generation)
@@ -379,13 +379,14 @@ func (s *Service) prepareSubmission(ctx context.Context, req *SubmitRequest, ent
 			return err
 		}
 	}
-	p.dispatch = &delivery.SubmissionDispatch{Published: make(chan struct{})}
 	d := &p.result
 	d.ItemID = entry.ItemID
 	if p.history != nil {
 		d.HistoryID = ids.History(p.history.Item.ID)
 	}
-	d.OperationID, d.SyncDisposition, d.BackendResults, d.SyncError, err = s.PrepareDispatch(ctx, *req, p.content, trace.traceID, trace.attemptID, p.dispatch)
+	prepared, err := s.PrepareDispatch(ctx, *req, p.content, trace.traceID, trace.attemptID, true)
+	p.dispatch = prepared.Dispatch
+	d.OperationID, d.SyncDisposition, d.BackendResults, d.SyncError = prepared.OperationID, prepared.Disposition, prepared.Results, prepared.SyncError
 	return err
 }
 
@@ -459,13 +460,12 @@ func (s *Service) publishSubmission(ctx context.Context, req SubmitRequest, entr
 	if failure == nil && p.history != nil {
 		evictions, failure = s.CommitPreparedHistoryLocked(ctx, p.content, p.history, nil, false)
 	}
-	op := s.deliv.LookupSendLocked(p.result.OperationID)
 	dispatchErr := failure
 	entry.LocalOnly = req.LocalOnly
 	if failure != nil {
 		entry.Phase, entry.Stage, entry.Error = operations.SubmissionFailed, "failed", cloneError(failure)
 	} else {
-		if op != nil {
+		if p.dispatch != nil {
 			dispatchErr = recheckDispatch(&p.result, p.dispatch.Settings, s.pol.Settings)
 		}
 		entry.SubmissionResult, entry.Effect = p.result, p.effect
@@ -474,15 +474,12 @@ func (s *Service) publishSubmission(ctx context.Context, req SubmitRequest, entr
 	if p.history != nil && failure == nil {
 		s.PublishHistoryLocked(entry.HistoryID, evictions)
 	}
-	if op != nil && dispatchErr != nil {
-		s.ops.Drop(op.Op.ID)
-	}
-	if entry.OperationID != "" {
-		op.Op.HistoryID = entry.HistoryID
-		p.dispatch.Targets = p.dispatch.Host.PendingAudit
-		p.dispatch.Host.PendingAudit = nil
-		op.Unpublished = false
-		s.deliv.SendChangedLocked(op)
+	if p.dispatch != nil {
+		if dispatchErr != nil {
+			p.dispatch.AbandonLocked()
+		} else {
+			p.dispatch.PublishLocked(entry.HistoryID)
+		}
 	}
 	s.submissionChangedLocked(req.RequestID)
 	return evictions, dispatchErr
@@ -587,7 +584,7 @@ func dispatchRequest(req SubmitRequest) delivery.DispatchRequest {
 	}
 }
 
-func (s *Service) PrepareDispatch(ctx context.Context, req SubmitRequest, processed *ProcessedContent, traceID, attemptID string, preparation *delivery.SubmissionDispatch) (ids.Operation, operations.SyncDisposition, []delivery.BackendSubmissionResult, *fault.Error, *fault.Error) {
+func (s *Service) PrepareDispatch(ctx context.Context, req SubmitRequest, processed *ProcessedContent, traceID, attemptID string, staged bool) (delivery.PreparedDispatch, *fault.Error) {
 	payload := delivery.DispatchPayload{
 		Content:                 processed.Content,
 		Sync:                    processed.Policy.Sync,
@@ -596,9 +593,9 @@ func (s *Service) PrepareDispatch(ctx context.Context, req SubmitRequest, proces
 		DirectoryPreparationErr: processed.DirectoryPreparationErr,
 		CrossNetworkFileBlocked: processed.CrossNetworkFileBlocked,
 	}
-	id, disp, res, syncErr, commitFail := s.deliv.PrepareDispatch(ctx, dispatchRequest(req), &payload, traceID, attemptID, preparation)
+	prepared, commitFail := s.deliv.PrepareDispatch(ctx, dispatchRequest(req), &payload, traceID, attemptID, staged)
 	processed.CrossNetworkFileBlocked = payload.CrossNetworkFileBlocked
-	return id, disp, res, syncErr, commitFail
+	return prepared, commitFail
 }
 
 // DispatchRestored dispatches an already-restored history record without a new commit or processors.
@@ -606,15 +603,15 @@ func (s *Service) DispatchRestored(ctx context.Context, auditGen int64, req Subm
 	origin, entryType := auditOriginEntry(req)
 	traceID, attemptID := s.obs.StartSubmission(auditGen, origin, entryType, req.History, c)
 	pc := &ProcessedContent{Content: c, Policy: plugin.Policy{Sync: syncAllowed}}
-	id, disp, results, syncErr, fail := s.PrepareDispatch(ctx, req, pc, traceID, attemptID, nil)
+	prepared, fail := s.PrepareDispatch(ctx, req, pc, traceID, attemptID, false)
 	if fail != nil {
-		return id, operations.SyncFailed, fail
+		return prepared.OperationID, operations.SyncFailed, fail
 	}
-	if id == "" {
-		s.obs.RecordSyncSkipped(traceID, attemptID, auditTriggerForRequest(req), disp, syncErr, "")
+	if prepared.OperationID == "" {
+		s.obs.RecordSyncSkipped(traceID, attemptID, auditTriggerForRequest(req), prepared.Disposition, prepared.SyncError, "")
 	}
-	s.deliv.LinkHistory(req.History, id, results)
-	return id, disp, syncErr
+	s.deliv.LinkHistory(req.History, prepared.OperationID, prepared.Results)
+	return prepared.OperationID, prepared.Disposition, prepared.SyncError
 }
 
 // SubmitContent sends leased content to the devices connected right now.

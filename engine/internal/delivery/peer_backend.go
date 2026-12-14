@@ -757,21 +757,21 @@ func (l *LANCoordinator) sendClip(ctx context.Context, c *lan.Conn, v BackendVie
 	return transferFact{Receipt: ReceiptStage(PeerReceipt(result, true)), Reason: result.Reason}, nil
 }
 
-func (s *Service) dispatchLAN(ctx context.Context, h *DispatchHost, backends []Backend, view BackendView, preparation *SubmissionDispatch) (ids.Operation, operations.SyncDisposition, []BackendSubmissionResult, *fault.Error, *fault.Error) {
+func (s *Service) dispatchLAN(ctx context.Context, d *Dispatch, backends []Backend, view BackendView) PreparedDispatch {
 	for _, backend := range backends {
 		b, ok := backend.(*PeerBackend)
 		if !ok || b.lan == nil {
 			continue
 		}
 		res := BackendSubmissionResult{BackendID: b.id, Disposition: BackendFailed}
-		catalog, err := PlanLANFiles(ctx, h.Content)
+		catalog, err := PlanLANFiles(ctx, d.content)
 		if err != nil {
 			res.Error = err
-			return "", operations.SyncFailed, []BackendSubmissionResult{res}, err, nil
+			return PreparedDispatch{Disposition: operations.SyncFailed, Results: []BackendSubmissionResult{res}, SyncError: err}
 		}
-		s.cs.Hold(h.Content)
-		queued, err := preparation.Offer(h, func(host *DispatchHost) (bool, *fault.Error) {
-			err := b.lan.submit(view.WorkContext, h.Req.DeviceIDs, catalog, host)
+		d.holdContent()
+		queued, err := d.offer(func(host DispatchReporter) (bool, *fault.Error) {
+			err := b.lan.submit(view.WorkContext, d.req.DeviceIDs, catalog, host)
 			return err == nil, err
 		})
 		if queued {
@@ -779,15 +779,12 @@ func (s *Service) dispatchLAN(ctx context.Context, h *DispatchHost, backends []B
 		} else {
 			res.Error = err
 		}
-		if preparation == nil {
-			h.EndDispatch(nil)
-		}
-		return s.Aggregate(h, []BackendSubmissionResult{res})
+		return s.finishPrepared(d, []BackendSubmissionResult{res})
 	}
-	return "", operations.SyncFailed, nil, fault.New(fault.Unsupported, "no LAN Direct backend is available"), nil
+	return PreparedDispatch{Disposition: operations.SyncFailed, SyncError: fault.New(fault.Unsupported, "no LAN Direct backend is available")}
 }
 
-func (l *LANCoordinator) submit(lifetime context.Context, devs []ids.Device, catalog *lan.Catalog, h *DispatchHost) *fault.Error {
+func (l *LANCoordinator) submit(lifetime context.Context, devs []ids.Device, catalog *lan.Catalog, h DispatchReporter) *fault.Error {
 	if catalog.Empty() || len(devs) == 0 {
 		return fault.New(fault.InvalidArgument, "LAN Direct requires files and selected devices")
 	}

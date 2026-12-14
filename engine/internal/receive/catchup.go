@@ -121,26 +121,6 @@ func (req ReceiveRequest) catchupVersionedText() bool {
 		req.SendIntent == wire.SendIntentAutomatic && len(req.Parts) == 1 && !req.Parts[0].File && req.Parts[0].MIME == clip.Text
 }
 
-func (s *Service) claimCatchupReceive(req ReceiveRequest, sequencedText bool) (func(), receiveResult) {
-	if !sequencedText {
-		if req.CatchupID != "" {
-			return nil, receiveRejected
-		}
-		return nil, receiveAdmitted
-	}
-	s.rt.Lock()
-	defer s.rt.Unlock()
-	key := catchupReceiveKey{peer: req.Source, sequence: req.SendSeq}
-	if result := s.catchup.claimReceive(s.st, key, req.CatchupID, req.View, time.Now(), s.pol.Resources.SyncDedupTTL); result != receiveAdmitted {
-		return nil, result
-	}
-	return func() {
-		s.rt.Lock()
-		s.catchup.releaseReceive(key)
-		s.rt.Unlock()
-	}, receiveAdmitted
-}
-
 func (s *Service) catchupApplyReasonLocked(r *Receipt) string {
 	if !r.Catchup || r.CatchupManualReason != "" {
 		return r.CatchupManualReason

@@ -473,10 +473,6 @@ func (s *Service) operationIDChangedLocked(id ids.Operation) {
 	s.ev.Publish([]events.ObjectRef{{Type: "operation", ID: string(id)}}, events.Operations)
 }
 
-func (s *Service) startReceiveOp(recv operations.ReceiveOperation, discard func()) ids.Operation {
-	return s.startReceiveRoute(recv, nil, discard)
-}
-
 func (s *Service) startReceiveRoute(recv operations.ReceiveOperation, route *Route, discard func()) ids.Operation {
 	s.rt.Lock()
 	defer s.rt.Unlock()

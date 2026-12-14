@@ -341,61 +341,84 @@ func (s *Service) admitReceiveWithResult(req ReceiveRequest) (_ *Admission, resu
 }
 
 type receiveClaim struct {
-	key            store.DedupKey
-	hedge          *hedgeReceive
-	hedgeRoute     uint8
-	releaseVersion func()
+	key        store.DedupKey
+	hedge      *hedgeReceive
+	hedgeRoute uint8
+	catchupKey catchupReceiveKey
+	hasCatchup bool
 }
 
 func (c *receiveClaim) identity() hedgeIdentity {
 	return hedgeIdentity{c.key.Source, c.key.Transfer}
 }
 
-func (c *receiveClaim) release(s *Service) {
-	s.rt.Lock()
+func (c *receiveClaim) releaseLocked(s *Service) {
 	if c.hedge == nil {
 		delete(s.dedupInflight, c.key)
 	} else {
 		c.hedge.delivery.Release(c.hedgeRoute)
 		s.releaseHedgeLocked(c.identity(), c.hedge)
 	}
-	s.rt.Unlock()
-	if c.releaseVersion != nil {
-		c.releaseVersion()
+	if c.hasCatchup {
+		s.catchup.releaseReceive(c.catchupKey)
+		c.hasCatchup = false
 	}
 }
 
+func (c *receiveClaim) release(s *Service) {
+	s.rt.Lock()
+	c.releaseLocked(s)
+	s.rt.Unlock()
+}
+
+// claimReceive atomically checks and claims wire/hedge identity and catch-up
+// send-sequence occupancy under a single runtime lock acquisition.
 func (s *Service) claimReceive(t *receiveTicket, req ReceiveRequest) (receiveResult, observability.DiagnosticResult, fault.Code) {
 	source := string(req.Source)
 	if req.Channel != "" {
 		source = "channel:" + req.Channel
 	}
 	t.claim.key = store.DedupKey{Source: source, Transfer: req.Transfer, View: req.View}
-	if result, outcome, code := s.claimWire(t, req); result != receiveAdmitted {
+	t.catchupText = req.catchupVersionedText()
+	if !t.catchupText && req.CatchupID != "" {
+		return receiveRejected, "rejected", fault.InvalidArgument
+	}
+
+	s.rt.Lock()
+	if result, outcome, code := s.claimWireLocked(t, req); result != receiveAdmitted {
+		s.rt.Unlock()
 		return result, outcome, code
 	}
-	t.catchupText = req.catchupVersionedText()
-	release, result := s.claimCatchupReceive(req, t.catchupText)
+	var dedupTraceID string
+	result := receiveAdmitted
+	if t.catchupText {
+		now := time.Now()
+		key := catchupReceiveKey{peer: req.Source, sequence: req.SendSeq}
+		result = s.catchup.claimReceive(s.st, key, req.CatchupID, req.View, now, s.pol.Resources.SyncDedupTTL)
+		if result == receiveAdmitted {
+			t.claim.catchupKey, t.claim.hasCatchup = key, true
+		} else {
+			t.claim.releaseLocked(s)
+			if result == receiveLogicalDuplicate || result == receiveAlreadyProcessed || (req.CatchupID != "" && result == receiveInFlight) {
+				dedupTraceID = s.catchup.request(req.Source, req.SendSeq, now).requestTraceID
+			}
+		}
+	}
+	s.rt.Unlock()
+
 	if result == receiveAdmitted {
-		t.claim.releaseVersion = release
 		return result, "", ""
 	}
-	t.claim.release(s)
 	if result == receiveRejected {
 		return result, "rejected", fault.InvalidArgument
 	}
-	if result == receiveLogicalDuplicate || result == receiveAlreadyProcessed || req.CatchupID != "" && result == receiveInFlight {
-		s.rt.Lock()
-		traceID := s.catchup.request(req.Source, req.SendSeq, time.Now()).requestTraceID
-		s.rt.Unlock()
-		s.obs.RecordCatchupReceiveDedup(traceID)
+	if dedupTraceID != "" {
+		s.obs.RecordCatchupReceiveDedup(dedupTraceID)
 	}
 	return result, "duplicate", ""
 }
 
-func (s *Service) claimWire(t *receiveTicket, req ReceiveRequest) (receiveResult, observability.DiagnosticResult, fault.Code) {
-	s.rt.Lock()
-	defer s.rt.Unlock()
+func (s *Service) claimWireLocked(t *receiveTicket, req ReceiveRequest) (receiveResult, observability.DiagnosticResult, fault.Code) {
 	c := &t.claim
 	id := c.identity()
 	if req.HedgeView != "" {

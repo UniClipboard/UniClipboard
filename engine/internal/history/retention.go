@@ -126,29 +126,27 @@ func (r Retention) plan(incoming *Prepared, historyNeeded, sharedNeeded int64) (
 	now := Now()
 	// A live reservation rechecks the actual shortfall after each removal.
 	// A commit plans all victims before changing any records.
-	single := incoming == nil && overBudget()
-	var excess int
-	var cutoff int64
-	var selected map[string]int
-	if !single {
-		if incoming != nil {
-			excess = incoming.excess
-		} else {
-			var err error
-			excess, err = r.excessCount(nil)
-			if err != nil {
-				return nil, err
-			}
-		}
-		if r.RetentionDays > 0 {
-			cutoff = now.Add(-time.Duration(r.RetentionDays) * 24 * time.Hour).UnixMilli()
-		}
-		if !overBudget() && cutoff == 0 && excess <= 0 {
-			return nil, nil
-		}
-		selected = make(map[string]int)
+	if incoming == nil && overBudget() {
+		return r.scan(now, 0, 0, historyNeeded, sharedNeeded, nil)
 	}
-	return r.scan(now, cutoff, excess, historyNeeded, sharedNeeded, selected)
+	var excess int
+	if incoming != nil {
+		excess = incoming.excess
+	} else {
+		var err error
+		excess, err = r.excessCount(nil)
+		if err != nil {
+			return nil, err
+		}
+	}
+	var cutoff int64
+	if r.RetentionDays > 0 {
+		cutoff = now.Add(-time.Duration(r.RetentionDays) * 24 * time.Hour).UnixMilli()
+	}
+	if !overBudget() && cutoff == 0 && excess <= 0 {
+		return nil, nil
+	}
+	return r.scan(now, cutoff, excess, historyNeeded, sharedNeeded, make(map[string]int))
 }
 
 // A nil selection stops at the first victim. Atomic commits retain reference

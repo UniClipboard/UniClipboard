@@ -806,12 +806,17 @@ func (s *Service) offerBackend(ctx context.Context, d *Dispatch, backend Backend
 		result.Disposition = skipped
 	case len(set.Parts) == 0:
 		result.Disposition = api.BackendPolicyFiltered
-	case !view.Manual && policy.Rules(view.BackendPolicy).AutoFilesTooLarge(PolicyParts(set.Parts), isDir(set.Content)):
-		result.Disposition = api.BackendAutoFileTooLarge
-	case backend.Kind() == api.TransportPeerSessions && policy.CrossNetworkFilesTooLarge(PolicyParts(set.Parts), settings.Sync.CrossNetworkFileMaxBytes):
-		result.Disposition, result.Error = api.BackendFailed, policy.CrossNetworkFileLimitError()
 	default:
-		if err := policy.CheckLimits(PolicyParts(set.Parts), set.Total, PolicyLimits(settings.Limits, settings.Sync.CrossNetworkFileMaxBytes)); err != nil {
+		parts := PolicyParts(set.Parts)
+		if !view.Manual && policy.Rules(view.BackendPolicy).AutoFilesTooLarge(parts, isDir(set.Content)) {
+			result.Disposition = api.BackendAutoFileTooLarge
+			return result
+		}
+		if backend.Kind() == api.TransportPeerSessions && policy.CrossNetworkFilesTooLarge(parts, settings.Sync.CrossNetworkFileMaxBytes) {
+			result.Disposition, result.Error = api.BackendFailed, policy.CrossNetworkFileLimitError()
+			return result
+		}
+		if err := policy.CheckLimits(parts, set.Total, PolicyLimits(settings.Limits, settings.Sync.CrossNetworkFileMaxBytes)); err != nil {
 			result.Disposition, result.Error = api.BackendFailed, err
 			return result
 		}

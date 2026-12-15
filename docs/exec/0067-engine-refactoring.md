@@ -147,3 +147,7 @@ The Engine now supplies its immutable ID directly. Seven race-enabled subscripti
 ### Step 3 (parent `fb821df80`)
 
 Device and binding reads now share a transaction. The list path executes one SELECT for zero devices and two otherwise by inspection. The store and Engine race checks matching Device, Binding, Subscribe, Subscription, Snapshot or TrustSurvivesRestart passed. The same 100-device benchmark recorded 4,426 allocations, 298,151 bytes and 0.467 ms per operation (medians). Lock duration was not measured separately.
+
+### Step 4 (parent `691823cc5`)
+
+One selected-set projection now serves all three ordered limit checks. Eight race-enabled backend, policy and operation checks passed. A local one-backend submit probe (3 x 100 calls) showed 203–211 allocations before and 191–552 after under concurrent load. It cannot establish a net allocation or latency improvement.

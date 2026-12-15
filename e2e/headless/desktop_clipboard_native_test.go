@@ -206,4 +206,47 @@ func TestDaemonNativeDesktopClipboard(t *testing.T) {
 		t.Fatalf("expected clipboard disabled after restart, got %v", err)
 	}
 	checks = append(checks, "restart requires a new opt-in")
+	if runtime.GOOS == "windows" {
+		const sentinel = "unicd-private-baseline-recopy"
+		write(sentinel)
+		need(t, client.EnableDesktopClipboard(ctx))
+		page, err := client.ListHistory(ctx, "", "")
+		need(t, err)
+		if len(page.Items) != 3 {
+			t.Fatal("startup baseline entered history")
+		}
+		write(sentinel)
+		until(t, "identical text under a new Windows sequence", func() bool {
+			page, err := client.ListHistory(ctx, "", "")
+			return err == nil && len(page.Items) == 4 && page.Items[0].TotalBytes == int64(len(sentinel))
+		})
+		checks = append(checks, "repeat of baseline text captured on a new Windows sequence")
+		_, err = clipboard.WriteAll(ctx, clipboard.Item{Format: clipboard.FmtText, Bytes: []byte(sentinel)}, clipboard.Item{Format: clipboard.Register("image/png"), Bytes: []byte("invalid-png")})
+		need(t, err)
+		until(t, "invalid mixed image reported without payload", func() bool {
+			paths, err := filepath.Glob(filepath.Join(dir, "logs", "segment-*.jsonl"))
+			need(t, err)
+			found := false
+			for _, path := range paths {
+				data, err := os.ReadFile(path)
+				need(t, err)
+				if bytes.Contains(data, []byte(sentinel)) {
+					t.Fatal("clipboard content in diagnostic log")
+				}
+				for line := range bytes.SplitSeq(data, []byte{'\n'}) {
+					var event struct{ Msg, Phase, Result, Code string }
+					if json.Unmarshal(line, &event) == nil && event.Msg == "desktop.clipboard_capture" && event.Phase == "image" && event.Result == "failed" && event.Code != "" {
+						found = true
+					}
+				}
+			}
+			return found
+		})
+		write("unicd recovery after invalid mixed data")
+		until(t, "resume capture without a partial history record", func() bool {
+			page, err := client.ListHistory(ctx, "", "")
+			return err == nil && len(page.Items) == 5 && page.Items[0].TotalBytes == int64(len("unicd recovery after invalid mixed data"))
+		})
+		checks = append(checks, "invalid mixed data logged without content and next copy recovered")
+	}
 }

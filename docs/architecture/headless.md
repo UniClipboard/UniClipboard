@@ -92,6 +92,29 @@ Clipboard ability does not filter headless content reception.
 An Action creates a new item and applies it only when explicitly requested.
 History restore continues to respect `sync.on_restore`.
 
+### Native clipboard observation
+
+On Windows, the adapter checks the sequence before and after a read. A new
+stable sequence can represent another copy of the same bytes. Verified writes
+and Quick Panel read-backs establish the corresponding baseline to prevent echo.
+The adapter continues polling every 400 ms if the listener exits and retries
+registration after five seconds. A failed heartbeat gets one retry on transport
+failure. A new session always establishes a fresh baseline without replay.
+
+The Windows daemon starts its own executable with the private
+`--role clipboard-reader` argument on demand. The child reads native data
+only on request over anonymous pipes. It never opens the profile or starts
+Engine. The daemon keeps notifications, writes and the observation baseline.
+It checks the returned sequence again after transfer. A two-second exchange
+timeout or broken pipe retires the child. The next poll retries the current
+sequence after the old process exits. The daemon reuses one child and retires
+it after 30 seconds idle. A kill-on-close Windows job covers daemon exit.
+Shell icon extraction has one separate slot and a 50 ms
+budget. A busy clipboard or an unavailable Windows image handle is
+retryable within the same generation. Invalid image data still ends the
+attempt without partial capture.
+See [local capture diagnostics](observability.md).
+
 ### External clipboard API
 
 Persistent `unicd` generations can serve the [external clipboard API](../contracts/external-clipboard-api-contract.md#external-clipboard-api)

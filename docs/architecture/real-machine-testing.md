@@ -1,5 +1,7 @@
 ---
 paths:
+  - pool
+  - tools/dev/pool
   - e2e/realconfig
   - e2e/sourcecapture
   - e2e/real
@@ -36,6 +38,36 @@ Commit lookup uses `unic dev submission`. Explicit `--to all` selects paired-dev
 The worker starts a standalone `unicd`, so CLI commands borrow its service rather than own a CLI-temporary generation.
 
 Native clock exchanges bracket each payload cell. A remote-to-remote sample combines both node clock bounds, timestamp quantization and observed drift. Raw point estimates and bounds remain distinct from controller-monotonic export-verification time. Network route remains unknown unless independently observed.
+
+## Developer resource pool
+
+[The pool controller](../../tools/dev/pool/README.md) schedules one foreground
+command per execution account on a Linux, macOS or Windows host. The shared Git
+directory owns the private inventory across linked worktrees. The controller
+matches discovered capabilities and ranks live probes by load per logical
+CPU on Unix or sampled CPU utilization on Windows. It streams a Python 3.9+
+worker, job and archive through SSH standard input. The worker checks the
+archive digest and creates only regular files in a private directory. It checks
+load again and holds a nonblocking host lock across source verification,
+execution and output collection. Unix uses flock and Windows locks the first
+byte of the same account-local lock file.
+A busy host can decline before execution. Once execution might have started,
+the controller never retries a command automatically.
+
+Only machines and transports require configuration. The worker queries native
+VM and mobile tools in parallel for a full list. It exposes generated aliases,
+native state and host-aware availability. Plain builds skip device probes.
+For a targeted task the worker checks the selected device again under the
+host lock after source transfer. Native IDs stay on the worker. Discovery
+does not grant interaction permission or establish guest access. The pool does not reserve a second host for a multi-host scenario.
+The existing real harness retains its own inventory, acceptance and evidence
+requirements.
+
+For Windows visual checks, a private per-node Computer Use permission
+allows a controller to hold the same host lock without uploading source.
+The SSH channel owns the reservation. An interactive Windows Codex session
+performs the actual clicks. The permission flag does not establish session
+connectivity or desktop control.
 
 ## iOS simulator acceptance
 
@@ -84,6 +116,7 @@ Exact fixtures, predeclared budgets and remaining native boundaries are in the [
 
 | Path | Responsibility |
 |---|---|
+| `pool`, `tools/dev/pool/worker.py` | Developer inventory, placement, host lock and isolated command execution |
 | `e2e/real/main.go`, `config.go` | Commands, strict inventory, preflight, scenario selection and lifecycle |
 | `e2e/real/ios_latency.go`, `e2e/ios-sync-latency` | Native simulator suite dispatch, fixture setup, `@e2e-dev/mobile` flow and receipt |
 | `e2e/real/source.go` | Snapshot isolation, target builds and source/artifact identity |

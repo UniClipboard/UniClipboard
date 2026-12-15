@@ -142,6 +142,33 @@ func safePeerSendAttr(a slog.Attr) (slog.Attr, bool) {
 	return slog.Attr{}, false
 }
 
+func safeCaptureAttr(a slog.Attr) (slog.Attr, bool) {
+	if (a.Key == "duration_ms" || a.Key == "poll_age_ms" || a.Key == "reads" || a.Key == "observations" || a.Key == "failures") && a.Value.Kind() == slog.KindInt64 && a.Value.Int64() >= 0 {
+		return slog.String(a.Key, a.Value.String()), true
+	}
+	if a.Value.Kind() != slog.KindString {
+		return slog.Attr{}, false
+	}
+	switch a.Key {
+	case "phase":
+		switch a.Value.String() {
+		case "register", "session", "baseline", "poll", "listener", "read", "image", "import", "observe", "received", "reconcile", "heartbeat", "ready", "commands", "apply":
+			return a, true
+		}
+	case "result":
+		switch a.Value.String() {
+		case "failed", "active", "stalled", "ready", "reconnecting", "blocked", "unchanged", "baseline", "empty", "echo", "submitted", "local_only", "preparing", "disabled", "no_targets", "too_large":
+			return a, true
+		}
+	case "code":
+		switch a.Value.String() {
+		case "unavailable", "invalid_argument", "limit_exceeded", "unsupported", "permission_denied", "source_changed", "conflict", "invalid_state", "suspended", "resource_expired", "resource_exhausted", "in_use", "timeout":
+			return a, true
+		}
+	}
+	return slog.Attr{}, false
+}
+
 func safeClipboardApplyAttr(a slog.Attr) (slog.Attr, bool) {
 	if a.Key == "duration_ms" && a.Value.Kind() == slog.KindInt64 && a.Value.Int64() >= 0 {
 		return slog.String(a.Key, a.Value.String()), true
@@ -252,9 +279,10 @@ func (h *handler) Handle(_ context.Context, r slog.Record) error {
 	relayReceive := r.Message == "sync.relay_receive"
 	relay := relayReceive || r.Message == "sync.relay_send"
 	peerSend := r.Message == "sync.peer_send"
+	capture := r.Message == "desktop.clipboard_capture"
 	clipboardApply := r.Message == "desktop.clipboard_apply"
 	reconnectCatchup := r.Message == "sync.reconnect_catchup"
-	localOnly := relay || peerSend || clipboardApply || reconnectCatchup
+	localOnly := capture || relay || peerSend || clipboardApply || reconnectCatchup
 	if !localOnly && !events[r.Message] {
 		return nil
 	}
@@ -263,6 +291,8 @@ func (h *handler) Handle(_ context.Context, r slog.Record) error {
 		validate = func(a slog.Attr) (slog.Attr, bool) { return safeRelayAttr(a, relayReceive) }
 	} else if peerSend {
 		validate = safePeerSendAttr
+	} else if capture {
+		validate = safeCaptureAttr
 	} else if clipboardApply {
 		validate = safeClipboardApplyAttr
 	} else if reconnectCatchup {
@@ -283,6 +313,9 @@ func (h *handler) Handle(_ context.Context, r slog.Record) error {
 			}
 			return true
 		})
+	}
+	if capture && (fields["phase"] == "" || fields["result"] == "") {
+		return nil
 	}
 	if relay && (fields["relay_code"] != "address_blocked" || fields["result"] != "failed") {
 		delete(fields, "blocked_ip")

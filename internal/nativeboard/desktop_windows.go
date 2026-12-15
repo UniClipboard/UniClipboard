@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"os"
 	"runtime"
@@ -68,6 +69,11 @@ var (
 	globalUnlock            = windows.NewLazySystemDLL("kernel32.dll").NewProc("GlobalUnlock")
 )
 
+// GetClipboardData can transiently report ERROR_CLIPBOARD_NOT_OPEN even
+// after a successful open. Do not mark the generation as a terminal image
+// failure until we have bytes to validate or know the size is over budget.
+var errImageUnavailable = errors.New("clipboard image unavailable")
+
 func desktopReadImage(ctx context.Context, format clipboard.Format, limit int64) ([]byte, error) {
 	if format == clipboard.FmtImage {
 		if err := preflightBitmap(ctx, limit); err != nil {
@@ -76,14 +82,10 @@ func desktopReadImage(ctx context.Context, format clipboard.Format, limit int64)
 		// FmtImage is the explicitly chosen bitmap-derived PNG path.
 		return clipboard.Read(ctx, format)
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, &imagecapture.Error{Code: imagecapture.Unavailable}
-	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	ok, _, _ := openClipboard.Call(0)
-	if ok == 0 {
-		return nil, &imagecapture.Error{Code: imagecapture.Unavailable}
+	if err := openClipboardUntil(ctx, 0); err != nil {
+		return nil, err
 	}
 	defer func() { _, _, _ = closeClipboard.Call() }()
 	names := []string{format.MIME()}
@@ -97,7 +99,7 @@ func desktopReadImage(ctx context.Context, format clipboard.Format, limit int64)
 		}
 		id, _, _ := registerClipboardFormat.Call(uintptr(unsafe.Pointer(ptr)))
 		if id == 0 {
-			return nil, &imagecapture.Error{Code: imagecapture.Unavailable}
+			return nil, errImageUnavailable
 		}
 		available, _, _ := isClipboardFormat.Call(id)
 		if available == 0 {
@@ -105,13 +107,13 @@ func desktopReadImage(ctx context.Context, format clipboard.Format, limit int64)
 		}
 		return readBoundedGlobal(id, limit)
 	}
-	return nil, &imagecapture.Error{Code: imagecapture.Unavailable}
+	return nil, errImageUnavailable
 }
 
 func readBoundedGlobal(id uintptr, limit int64) ([]byte, error) {
 	handle, _, _ := getClipboardData.Call(id)
 	if handle == 0 {
-		return nil, &imagecapture.Error{Code: imagecapture.Unavailable}
+		return nil, errImageUnavailable
 	}
 	size, _, _ := globalSize.Call(handle)
 	if size == 0 {
@@ -122,7 +124,7 @@ func readBoundedGlobal(id uintptr, limit int64) ([]byte, error) {
 	}
 	ptr, _, _ := globalLock.Call(handle)
 	if ptr == 0 {
-		return nil, &imagecapture.Error{Code: imagecapture.Unavailable}
+		return nil, errImageUnavailable
 	}
 	defer func() { _, _, _ = globalUnlock.Call(handle) }()
 	// GlobalLock returns a process pointer as uintptr. GlobalSize was checked.
@@ -130,14 +132,10 @@ func readBoundedGlobal(id uintptr, limit int64) ([]byte, error) {
 }
 
 func preflightBitmap(ctx context.Context, limit int64) error {
-	if ctx.Err() != nil {
-		return &imagecapture.Error{Code: imagecapture.Unavailable}
-	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	ok, _, _ := openClipboard.Call(0)
-	if ok == 0 {
-		return &imagecapture.Error{Code: imagecapture.Unavailable}
+	if err := openClipboardUntil(ctx, 0); err != nil {
+		return err
 	}
 	defer func() { _, _, _ = closeClipboard.Call() }()
 	for _, id := range []uintptr{17, 8} { // CF_DIBV5, CF_DIB
@@ -147,7 +145,7 @@ func preflightBitmap(ctx context.Context, limit int64) error {
 		}
 		handle, _, _ := getClipboardData.Call(id)
 		if handle == 0 {
-			return &imagecapture.Error{Code: imagecapture.Unavailable}
+			return errImageUnavailable
 		}
 		size, _, _ := globalSize.Call(handle)
 		if size < 16 {
@@ -158,7 +156,7 @@ func preflightBitmap(ctx context.Context, limit int64) error {
 		}
 		ptr, _, _ := globalLock.Call(handle)
 		if ptr == 0 {
-			return &imagecapture.Error{Code: imagecapture.Unavailable}
+			return errImageUnavailable
 		}
 		// GlobalLock returns a process pointer as uintptr. GlobalSize is at least 16.
 		header := unsafe.Slice((*byte)(unsafe.Pointer(ptr)), 16) //nolint:govet // Win32 returns this pointer as uintptr.
@@ -186,7 +184,7 @@ func preflightBitmap(ctx context.Context, limit int64) error {
 		}
 		return nil
 	}
-	return &imagecapture.Error{Code: imagecapture.Unavailable}
+	return errImageUnavailable
 }
 
 func checkDesktopSession() error {
@@ -205,6 +203,9 @@ func checkDesktopSession() error {
 	}
 	return nil
 }
+
+// A stable sequence identifies a read. It cannot certify ownership of a write.
+func (*Board) HasCopyID() bool { return true }
 
 func (*Board) ClipboardGeneration() string {
 	revision := ClipboardOwnerRevision()
@@ -336,4 +337,13 @@ func New() (*Board, error) {
 		return nil, ErrDesktopClipboardUnsupported
 	}
 	return &Board{verifiedImageRead: true}, nil
+}
+
+// LastUNCWrite identifies the only file drop allowed to resolve UNC paths.
+func (b *Board) LastUNCWrite() uint64 { return b.uncRevision.Load() }
+
+// ReadForService preserves the writer's UNC policy across the process boundary.
+func (b *Board) ReadForService(lastUNCWrite uint64) (clip.Snapshot, error) {
+	b.uncRevision.Store(lastUNCWrite)
+	return b.Read()
 }

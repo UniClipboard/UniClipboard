@@ -45,10 +45,12 @@ func supportsOriginalImageRead(b Board) bool {
 	return supportsOriginalImages(b)
 }
 
+// A stable read identity does not imply support for conditional writes.
+type copyIdentity interface{ HasCopyID() bool }
+
 // copyIDBoard binds a native write to the generation returned by the platform.
 // A nonempty generation also signals possible modification on write failure.
 type copyIDBoard interface {
-	HasCopyID() bool
 	WriteWithCopyID(clip.Snapshot, string) (string, error)
 }
 
@@ -119,7 +121,7 @@ func New(e Engine, b Board, poll time.Duration, emit func(api.Event)) *Clipboard
 	if emit == nil {
 		emit = func(api.Event) {}
 	}
-	return &Clipboard{e: e, board: b, poll: poll, emit: emit, logf: func(string, ...any) {}, name: func(context.Context, engineapi.DeviceID) string { return "" }, channelName: func(context.Context, string) string { return "" }}
+	return &Clipboard{e: e, board: b, poll: poll, emit: emit, name: func(context.Context, engineapi.DeviceID) string { return "" }, channelName: func(context.Context, string) string { return "" }}
 }
 func (c *Clipboard) Read(ctx context.Context) (clip.Snapshot, error) {
 	c.mu.Lock()
@@ -137,6 +139,9 @@ func readPart(ctx context.Context, e Engine, l engineapi.LeaseID, p engineapi.Pa
 }
 
 func asCode(err error) string {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "timeout"
+	}
 	if captureErr, ok := errors.AsType[*imagecapture.Error](err); ok {
 		return string(captureErr.Code)
 	}

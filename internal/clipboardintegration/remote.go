@@ -138,6 +138,10 @@ func waitForBaseline(ctx context.Context, cb *Clipboard) bool {
 		case <-ticker.C:
 		case _, ok := <-changes:
 			if !ok {
+				if ctx.Err() != nil {
+					return false
+				}
+				cb.diag.result("listener", "failed", nil)
 				changes = nil
 				continue
 			}
@@ -148,6 +152,8 @@ func waitForBaseline(ctx context.Context, cb *Clipboard) bool {
 }
 
 func runRemote(ctx context.Context, c *api.Client, b Board, emit func(api.Event), ready chan<- struct{}, importLocal localImport, readResult localReadResult, logger *slog.Logger) error {
+	diag, stopDiagnostics := startCaptureLog(logger)
+	defer stopDiagnostics()
 	registration := api.AdapterRegistration{LaunchID: randID()}
 	retryDelay := remoteRetryBase
 	nextBackoff := func() time.Duration {
@@ -162,14 +168,19 @@ func runRemote(ctx context.Context, c *api.Client, b Board, emit func(api.Event)
 		}
 	}
 	for ctx.Err() == nil {
+		diag.start("register")
 		var session string
 		if err := c.AdapterCall(ctx, "", "register", registration, &session); err != nil {
+			diag.result("register", "failed", err)
 			if !waitRetry(ctx, nextBackoff()) {
 				return nil
 			}
 			continue
 		}
-		healthy := runRemoteSession(ctx, c, b, session, &registration, emit, markReady, importLocal, readResult, logger)
+		healthy := runRemoteSession(ctx, c, b, session, &registration, emit, markReady, importLocal, readResult, diag)
+		if ctx.Err() == nil {
+			diag.result("session", "reconnecting", nil)
+		}
 		if healthy {
 			retryDelay = remoteRetryBase
 			continue
@@ -181,11 +192,13 @@ func runRemote(ctx context.Context, c *api.Client, b Board, emit func(api.Event)
 	return nil
 }
 
-func runRemoteSession(ctx context.Context, c *api.Client, b Board, session string, registration *api.AdapterRegistration, emit func(api.Event), markReady func(), importLocal localImport, readResult localReadResult, logger *slog.Logger) bool {
+func runRemoteSession(ctx context.Context, c *api.Client, b Board, session string, registration *api.AdapterRegistration, emit func(api.Event), markReady func(), importLocal localImport, readResult localReadResult, diag *captureLog) bool {
+	diag.start("session")
 	run, stop := context.WithCancel(ctx)
 	r := &Remote{Client: c, Session: session, importLocal: importLocal, readResult: readResult}
 	caps := remoteHostCapabilities(b, importLocal != nil)
 	if err := r.call(run, "capabilities", caps, nil); err != nil {
+		diag.result("session", "failed", err)
 		stop()
 		return false
 	}
@@ -198,19 +211,31 @@ func runRemoteSession(ctx context.Context, c *api.Client, b Board, session strin
 		}
 	}
 	cb := New(r, b, remotePoll, activity)
-	cb.logger = logger
+	cb.diag = diag
+	if diag != nil {
+		cb.logger = diag.logger
+	}
 	done := make(chan struct{})
 
-	heart := r.startHeartbeat(run, stop)
+	heart := r.startHeartbeat(run, stop, diag)
 	// Establish the real baseline before accepting commands.
 	readyOK := false
 	var oldReceipts []engineapi.ReceiptID
-	if waitForBaseline(run, cb) && r.call(run, "ready", nil, &oldReceipts) == nil {
-		readyOK = true
+	if waitForBaseline(run, cb) {
+		diag.start("ready")
+		err := r.call(run, "ready", nil, &oldReceipts)
+		if err != nil {
+			diag.result("ready", "failed", err)
+		} else {
+			readyOK = true
+		}
+	}
+	if readyOK {
 		// Startup was acknowledged. Future reconnects are not new launches,
 		// including reconnects to a replacement service generation.
 		registration.LaunchID = ""
 		cb.IgnoreReceipts(oldReceipts)
+		diag.result("ready", "ready", nil)
 		markReady()
 		go func() { defer close(done); cb.Run(run) }()
 	} else {
@@ -246,7 +271,7 @@ func remoteHostCapabilities(b Board, hasLocalImport bool) engineapi.HostCapabili
 	return caps
 }
 
-func (r *Remote) startHeartbeat(ctx context.Context, stop context.CancelFunc) <-chan struct{} {
+func (r *Remote) startHeartbeat(ctx context.Context, stop context.CancelFunc, diag *captureLog) <-chan struct{} {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -257,7 +282,16 @@ func (r *Remote) startHeartbeat(ctx context.Context, stop context.CancelFunc) <-
 			case <-ctx.Done():
 				return
 			case <-t.C:
-				if r.call(ctx, "heartbeat", nil, nil) != nil {
+				if err := r.call(ctx, "heartbeat", nil, nil); err != nil {
+					if ctx.Err() != nil {
+						return
+					}
+					diag.result("heartbeat", "failed", err)
+					// A heartbeat is idempotent. Keep the epoch across one transient
+					// transport failure, but never retry an expired session or a command.
+					if _, rejected := errors.AsType[*engine.Error](err); !rejected && waitRetry(ctx, defaultRemoteRetryBase) && r.call(ctx, "heartbeat", nil, nil) == nil {
+						continue
+					}
 					stop()
 					return
 				}
@@ -271,6 +305,9 @@ func (r *Remote) runCommands(ctx context.Context, cb *Clipboard) {
 	for ctx.Err() == nil {
 		var cmd api.DesktopCommand
 		if err := r.call(ctx, "next", nil, &cmd); err != nil {
+			if ctx.Err() == nil {
+				cb.diag.result("commands", "failed", err)
+			}
 			return
 		}
 		if cmd.ID == "" {
@@ -305,6 +342,9 @@ func (r *Remote) runCommands(ctx context.Context, cb *Clipboard) {
 			err = r.call(ctx, "result", result, nil)
 		}
 		if err != nil {
+			if ctx.Err() == nil {
+				cb.diag.result("commands", "failed", err)
+			}
 			return
 		}
 	}

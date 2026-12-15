@@ -8,6 +8,7 @@ import (
 	"image/png"
 	"path/filepath"
 	"strings"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -48,8 +49,31 @@ func ClipboardSource() (uint64, *sourceapp.Application) {
 	if a.Validate() != nil {
 		return revision, nil
 	}
-	a.IconPNG = CachedIcon("windows:"+path, func() []byte { return executableIcon(path) })
+	a.IconPNG = windowsIcon(path)
 	return revision, a
+}
+
+// Shell icon extraction can wait on a remote executable. Bound both the
+// observation delay and the number of outstanding shell calls.
+var iconWorker = make(chan struct{}, 1)
+
+func windowsIcon(path string) []byte {
+	select {
+	case iconWorker <- struct{}{}:
+	default:
+		return nil
+	}
+	done := make(chan []byte, 1)
+	go func() {
+		defer func() { <-iconWorker }()
+		done <- CachedIcon("windows:"+path, func() []byte { return executableIcon(path) })
+	}()
+	select {
+	case icon := <-done:
+		return icon
+	case <-time.After(50 * time.Millisecond):
+		return nil
+	}
 }
 
 // Extract the executable's small icon into a fixed-size top-down DIB.

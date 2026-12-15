@@ -20,6 +20,7 @@ import (
 )
 
 var runDaemonPlatform = runDaemon
+var runClipboardReader func() error
 
 func logDaemonStderr(format string, args ...any) {
 	ts := time.Now().UTC().Format(time.RFC3339)
@@ -32,6 +33,12 @@ func main() {
 }
 
 func daemonMain() int {
+	if runClipboardReader != nil && len(os.Args) == 3 && os.Args[1] == "--role" && os.Args[2] == "clipboard-reader" {
+		if runClipboardReader() != nil {
+			return 1
+		}
+		return 0
+	}
 	if releaseinfo.Print(os.Stdout, "unicd", "cli", os.Args[1:], engineapi.SyncCompatibilityVersion) {
 		return 0
 	}

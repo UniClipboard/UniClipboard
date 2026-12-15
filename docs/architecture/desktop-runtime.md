@@ -519,6 +519,10 @@ General & Experience (`general`, `appearance`, `shortcuts`, `quickPanel`, `notif
 (`cloud`, `sync`, `external-api`, `storage`), and Diagnostics & System (`diagnostics`,
 `about`), removing unimplemented placeholder categories from the navigation.
 
+Settings > Sync preserves the cross-network file limit menu and keyboard focus
+when unrelated settings refresh. Selecting a limit updates the latest configuration
+so the save preserves other changes.
+
 Settings > Quick Panel keeps the position menu open through background refreshes
 when the position controls are unchanged. Applying a position change uses the
 latest configuration snapshot to preserve unrelated settings.

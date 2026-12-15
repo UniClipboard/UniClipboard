@@ -6,12 +6,13 @@ import subprocess
 import tempfile
 import sys
 from devloop import MARKER
-from issuebus import format_rfc3339, utc_now
+from shared import format_rfc3339, utc_now
 
 
 def fixture(events, number=1):
     return dict(
         number=number,
+        created_at="2026-12-16T01:00:00Z",
         labels=[dict(name="devloop"), dict(name="bug")],
         state="open",
         prs=[],
@@ -121,7 +122,11 @@ def main():
             )
             assert path.read_text() == snapshot
             result = cli("status", "2")
-            path.write_text(json.dumps([fixture([], 9), *json.loads(snapshot)]))
+            path.write_text(
+                json.dumps(
+                    [dict(fixture([], 9), created_at=None), *json.loads(snapshot)]
+                )
+            )
             mixed = subprocess.run(
                 ["./devloop", "--fixture", str(path), "scan"],
                 cwd=dest,
@@ -132,7 +137,7 @@ def main():
             assert [i["number"] for i in json.loads(mixed.stdout)] == [4, 7, 5, 1]
             assert json.loads(mixed.stderr) == {
                 "number": 9,
-                "error": "no confirmed history",
+                "error": "invalid creation time",
             }
             for override in (
                 dict(performed_via_github_app=None),

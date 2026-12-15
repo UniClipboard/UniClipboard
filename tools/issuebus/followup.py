@@ -9,7 +9,7 @@ from urllib.parse import quote
 
 from authority import issue_writer, process
 from devloop import BOT_ID, events_for, gh, inspect, pages, read_issue
-from issuebus import format_rfc3339, parse_rfc3339, utc_now
+from shared import format_rfc3339, parse_rfc3339, utc_now
 from lifecycle import require
 
 THREADS = """

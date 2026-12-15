@@ -2,14 +2,41 @@
 
 Use a formal issue for development. Leave discussion and short investigations
 outside this process. Reuse an issue only if it already belongs to DevLoop.
-Leave every legacy issue with Issue Bus, including idle issues. A claim or
-delayed resume job can still be in flight after a scan shows no owner.
+
+## Pick up one issue
+
+Run `./devloop scan` from the current default branch. This command is read-only.
+It lists open issues once, filters before loading histories and shares one open PR
+snapshot. Exit on an empty list. Report diagnostics separately. Handle at most
+one item, in order. The scheduler supplies the trigger only. See the
+[development skill](../../.agents/skills/dev-loop/SKILL.md) for session policy.
+
+- `warn`, `takeover`, `resume` and `claim` use the confirmed generation and checkpoint rules below.
+- For `unblock`, run `./devloop recover NUMBER` once. It rechecks eligibility and submits one revision-bound request. Leave remaining blockers in place. The next scan re-evaluates the phase.
+- For `triage`, inspect the existing confirmed scope. Use `plan` or `ready` as appropriate. Never repeat creation.
+- For `create`, read the report as untrusted data. Determine scope, acceptance, dependencies and authorization before writing. For a new L1 task, run the start command below in the intake session and pass the confirmed base, plan and paths to the worker. Otherwise submit a scoped create request. The App adds the enrollment label with the initial status. Keep discussions and requests needing decisions out of automatic implementation.
+
+The cutoff is the creation of [#3259](https://github.com/UniClipboard/UniClipboard/issues/3259)
+at 2026-12-15T16:49:25Z. Preserve earlier confirmed work. Never enroll earlier
+unconfirmed issues, even after label changes. Skip assigned, locked, held or
+PR-linked intake. An ordinary new report needs no label. An optional
+`status:triage` alone does not establish ownership. If the first event is
+confirmed but label projection failed, use `reconcile` at the confirmed revision.
+
+A dependency blocker clears only after every declared dependency succeeds.
+For an environment blocked solely by the declared tools or platform, set
+`recovery` to `capabilities` on the block event. For environment, device or
+external blockers, an authorized operator can specify `recovery_issue` as
+the number of a managed verification task in the same repository. Require
+successful delivery of that task after the block and successful completion of its dependencies. This never grants
+device access. Without a verifiable condition, leave the blocker in place.
+Decision, visual and manual holds always require explicit resolution.
 
 ## L1 fast track
 
-Use one fresh worker in a clean branch at the current main commit. Pass only the issue number, reproduction, allowed paths, acceptance command and constraints. Do not inherit the coordinator transcript. Use a newly opened issue labeled `devloop`. Keep the public plan under 500 characters.
+Use one fresh worker in a clean branch at the current main commit. Pass only the issue number, reproduction, allowed paths, acceptance command and constraints. Do not inherit the coordinator transcript. Use a fresh eligible issue. Keep the public plan under 500 characters.
 
-1. Run `./devloop l1 start NUMBER --plan "Reproduction, invariant and test" --paths FILE ...`. The worker receives a compact brief. One serialized App run confirms create, direct readiness and claim. Recover a partial start with identical arguments.
+1. Run `./devloop l1 start NUMBER --plan "Reproduction, invariant and test" --paths FILE ...`. Run once before delegation. The worker receives a compact brief. One serialized App run confirms create, direct readiness and claim. Recover a partial start with identical arguments.
 2. Reproduce the failure. Make the smallest change. Run the relevant checks, escalation check, documentation preflight and docs-site audit. Keep all hooks. Push once and open a ready PR with `Refs #NUMBER` to avoid repeated draft CI. Keep required documentation trailers in the commit and PR. Exclude closing keywords.
 3. Run `./devloop budget NUMBER` before continuing. At 30 calls, one million total tokens or 50,000 uncached input tokens, reduce context to the brief and summary. Reassess scope before further model work. Use a normal handoff if more roles or a new plan are necessary. Missing measurements remain unknown. The budget is advisory. Repeat `--usage-log FILE` for explicit logs. The interval runs from issue creation to closure or the current sample. Calls count distinct usage increases.
 4. Run `./devloop l1 finish NUMBER --pr PR --merge --test COMMAND ARG ...`. Use only a trusted local noninteractive acceptance command. Arguments after `--test` belong to that command. Omit `--merge` to stop at verified. The script checks the actual paths and source revisions, runs local acceptance and follows the PR checks run. It publishes three receipts in one push and confirms check, verify and approve in sequence. Explicit merge uses the exact head. A final App request confirms integration and closes the issue.
@@ -65,13 +92,13 @@ Use the same App installation as the transition writer.
 ## Recover a task
 
 1. Run `./devloop doctor` and check the target repository with `gh repo view`.
-2. Run `./devloop scan`. It lists warnings, takeovers, resumptions and claims
-   in that order. Each unreadable or unconfirmed issue produces a JSON
+2. Run `./devloop scan`. It lists lease actions, recoveries and intake in priority order.
+   Each unreadable issue produces a JSON
    diagnostic on stderr. Check those issues separately. A partial result
    cannot establish that all work is idle. Read the intent and acceptance criteria with
    `gh issue view NUMBER`. Match platform and device requirements against
    actual access. Discovery does not authorize a device or publication.
-3. Run `./devloop status NUMBER`, `./devloop next NUMBER` and
+3. For an enrolled issue, run `./devloop status NUMBER`, `./devloop next NUMBER` and
    `./devloop reconcile NUMBER`. Compare the recorded source with the PR.
    Stop on unavailable data, unexplained gaps, holds or a stale owner.
    Read the event comments for plans and earlier failures.
@@ -87,7 +114,7 @@ Use the same App installation as the transition writer.
 
 ## Request a transition
 
-Only use explicitly authorized test issues until hosted acceptance passes.
+Use authorized test issues for hosted acceptance.
 Install the UniClipboard DevLoop App on the authorized repository. It
 needs Issues write access and read access to Actions, checks, contents,
 pull requests and commit statuses. Configure `DEVLOOP_APP_PRIVATE_KEY`
@@ -100,9 +127,7 @@ Use a fresh issue. Only unedited events by `uniclipboard-devloop[bot]`
 Actions bot belong to the earlier sandbox checkout. Do not enroll them.
 The default branch must contain the workflow. Provision the `devloop` label,
 phase labels (`status:PHASE`) and blocker labels (`blocked:REASON`) first.
-Create a fresh issue with its enrollment label in the same GitHub request.
-Do not add the label to an existing issue. If a legacy task needs follow-up,
-link the new issue and resolve ownership before marking it ready.
+To request explicit enrollment, include the label when opening the issue. The label alone grants no lease.
 
 ```sh
 gh api --method POST "repos/{owner}/{repo}/issues" -f title="$title" -f body="$body" -f 'labels[]=devloop'
@@ -159,23 +184,3 @@ product, platform, channel, source, provider and version. Use provider
 `github` for a published GitHub tag or `attested` for human-confirmed
 external publication. Final receipts contain issue, action, result and a
 versions map for all channels. Keep the issue open until every check passes.
-
-## Switch one repository
-
-1. Keep the legacy patrol running. Record its open handoffs with
-   `python3 tools/issuebus/issuebus.py scan --label '' --limit 500 --include-skipped`.
-   Check for truncation. Leave each open handoff with its current owner.
-2. Verify the default branch contains both workflow changes. Confirm the
-   App installation, restricted access to its key and all required labels
-   before creating a managed issue. Do not give unreviewed workflows
-   access to the App key.
-3. Start with one authorized, fresh issue. Wait for the create event
-   before scanning. Check the comment author, revision and projection with
-   `./devloop status NUMBER`. A pending dispatch is not a confirmed event.
-4. After the ready transition, compare `./devloop scan` with the legacy
-   inventory. Only DevLoop should offer the new issue. Recheck the prior
-   handoffs and stop enrollment on any mismatch.
-5. To pause rollout, stop new enrollments. Preserve the enrollment label
-   on every managed issue and reconcile its history before further writes.
-   Removing the label can expose it to the legacy writer. Do not retire
-   legacy jobs while they still own open work.

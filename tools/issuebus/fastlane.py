@@ -11,7 +11,7 @@ import time
 
 from delivery import checks_with_requirements, validate_pr, async_review
 from devloop import dispatch, events_for, gh, inspect, read_issue, missing_capabilities
-from issuebus import evaluate_escalation, format_rfc3339, utc_now
+from shared import evaluate_escalation, format_rfc3339, utc_now
 from lifecycle import require
 from metrics import budget
 from receipts import git, publish

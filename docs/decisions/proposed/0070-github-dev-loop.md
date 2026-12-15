@@ -6,11 +6,11 @@
 
 ## Context and choice
 
-At `c68eb618a`, the [development skill](../../../.agents/skills/dev-loop/SKILL.md) describes roles and gates. The [Issue Bus](../../../tools/issuebus/issuebus.py) already handles discovery, leases, escalation and handoff. Its [PR lifecycle workflow](../../../.github/workflows/issue-bus-resume.yml) can close an eligible linked issue when a PR merges. A requirement can span several PRs, machines, platforms and publication channels. Closing it on the first merge loses that distinction.
+At `c68eb618a`, the [development skill](../../../.agents/skills/dev-loop/SKILL.md) describes roles and gates. The former Issue Bus already handles discovery, leases, escalation and handoff. Its former PR lifecycle workflow can close an eligible linked issue when a PR merges. A requirement can span several PRs, machines, platforms and publication channels. Closing it on the first merge loses that distinction.
 
 Use GitHub as the durable source of truth. A stateless repository CLI computes eligible actions and submits transition requests. GitHub Actions validates critical transitions. Agents supply technical judgment and execute work through their existing environments. A fresh checkout with authorized GitHub access must recover the task without the previous conversation, local database or agent provider.
 
-A machine-local database would require a second synchronization protocol. Labels alone lose ownership history, the exact revision tested and prior decisions. A separate scheduler would duplicate Issue Bus. Extend its existing mechanisms and keep one authority for each transition. GitHub Projects may display progress without owning state.
+A machine-local database would require a second synchronization protocol. Labels alone lose ownership history, the exact revision tested and prior decisions. Use one DevLoop scanner and one authority for each transition. The scheduler only starts a session. GitHub Projects may display progress without owning state.
 
 ## Work and ownership
 
@@ -18,7 +18,7 @@ Create an issue for each formal development task. Exclude discussion and tempora
 
 Use the issue body for intent and acceptance criteria. Record the accepted plan, scope changes and decisions in versioned events. Keep human assignees separate from agent leases. A parent aggregates required outcomes. Independent children can hold separate leases, including verification tasks for different machines.
 
-Each managed issue has one development status. Independent blocking labels preserve the interrupted phase. Reuse existing labels where their meanings match. Use task type, level, area, platform and required capabilities for discovery. Resolve the existing `status:ready-for-test` and `status:needs-decision` semantics before switching their writers.
+The cutover excludes the unconfirmed backlog. Keep confirmed histories and leave all other pre-cutover issues untouched. See the [intake rules](../../../tools/issuebus/DEVLOOP.md#pick-up-one-issue). Each managed issue has one development status. Independent blocking labels preserve the interrupted phase. Reuse existing labels where their meanings match. Use task type, level, area, platform and required capabilities for discovery. Resolve the existing `status:ready-for-test` and `status:needs-decision` semantics before switching their writers.
 
 | Phase | Allowed progress and return paths |
 |---|---|
@@ -42,7 +42,7 @@ Record decision, dependency, environment, device, external and visual blockers s
 3. Append a human-readable handoff with a versioned machine-readable event. Record revision, previous phase, action, outcome, lease, full base and head SHAs, PR links, gate results, unresolved work and repair counts as applicable. Accept control events only from the designated trusted writer. Preserve first failures. Detect ambiguous or missing history and stop for reconciliation.
 4. Project confirmed events onto labels and summaries. GitHub writes can fail independently. Reconcile from trusted events and current PR, check and release facts after interruption. Repair stale projections without repeating completed actions. Preserve unrelated human labels and explicit holds. Never infer success from a missing response.
 
-Reuse the Issue Bus claim, renewal, warning and takeover policy. Every new owner receives a higher generation. Reject late results from the former owner. Resume the existing session when available. Otherwise recover from GitHub. A transferable checkpoint requires a remotely reachable commit and durable evidence references. If a machine disappears before upload, report the last synchronized checkpoint and identify lost or unverified work.
+Apply the DevLoop claim, renewal, warning and takeover policy. Every new owner receives a higher generation. Reject late results from the former owner. Resume the existing session when available. Otherwise recover from GitHub. A transferable checkpoint requires a remotely reachable commit and durable evidence references. If a machine disappears before upload, report the last synchronized checkpoint and identify lost or unverified work.
 
 ## Execution and gates
 
@@ -84,12 +84,12 @@ Commit each independently verified step separately. Record execution evidence un
 | 1 | GitHub object model, labels and transition rules | Replay a small fix and a multi-PR requirement. Reject illegal transitions and preserve blockers. |
 | 2 | Stateless CLI, status and next actions | Two clean checkouts reconstruct identical state. Read-only commands leave GitHub unchanged. |
 | 3 | Actions transition authority | Race two claims, repeat a request and interrupt label projection. Demonstrate one owner and deterministic repair. |
-| 4 | Issue Bus integration | Exercise renewal, warning, takeover and stale-owner rejection. Preserve existing open handoffs. |
+| 4 | Lease management | Exercise renewal, warning, takeover and stale-owner rejection. Preserve existing open handoffs. |
 | 5 | Dependencies and cross-machine handoff | Resume a published SHA on another machine. Reject cycles and incomplete checkpoints. |
 | 6 | Gates and evidence | Verify a real workload, invalidate changed inputs, retain the first failure and enforce the repair limit. |
 | 7 | PR, CI and review | Exercise review rejection, a new head, re-verification, merge and unmerged closure. |
 | 8 | Release tracking | Show that a missing channel keeps the parent open. Verify actual publication and post-release results before closure. |
 | 9 | Agent guidance | Demonstrate discovery and recovery from a fresh session without prior conversation context. |
-| 10 | End-to-end acceptance and consolidation | Replay the lifecycle across machines, verify existing Issue Bus behavior and retire duplicate writers only after parity. |
+| 10 | End-to-end acceptance and consolidation | Replay the lifecycle across machines. Use DevLoop exclusively and exclude unconfirmed issues older than the cutover. |
 
 Use isolated fixtures for local development and an authorized GitHub test scope for hosted acceptance. Report live, simulated and unexecuted checks separately. Archive only after verified behavior is reflected in living documentation.

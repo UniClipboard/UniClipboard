@@ -85,7 +85,7 @@ jobs:
               );
 
               const cliArgs = [
-                "tools/issuebus/issuebus.py",
+                "tools/issuebus/shared.py",
                 "check-automerge",
                 "--head-ref",
                 pr.head.ref,

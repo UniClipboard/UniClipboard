@@ -40,6 +40,9 @@ if "/git/blobs/" in args[-1]:
 elif failure == "permission" and "/collaborators/" in args[-1]:
     count = len(json.loads(Path("issue.json").read_text())["history"])
     value = dict(permission="read" if count else "write", user=dict(type="User"))
+elif failure == "linked" and "pulls?state=open" in args[-1]:
+    value = [[dict(number=23,title="",body="Fixes https://github.com/test/repo/issues/1",
+                   head=dict(ref="branch"),updated_at="2026-12-16T01:00:00Z")]]
 elif failure == "projection" and "labels[]=status:ready" in args:
     sys.exit(1)
 else:
@@ -104,6 +107,25 @@ print(json.dumps(value))
         dispatch(
             dict(start, requests=[*start["requests"][:2], invalid_claim]), 0, ok=False
         )
+    dispatch(
+        request(0, "create", required=["app"], channels=[], capabilities=["darwin"]), 1
+    )
+    dispatch(request(1, "block", reason="environment", recovery="capabilities"), 2)
+    dispatch(request(2, "unblock", reason="environment", automatic=True), 2, ok=False)
+    recovered = dispatch(
+        request(
+            2, "unblock", reason="environment", automatic=True, capabilities=["darwin"]
+        ),
+        3,
+    )
+    assert labels(recovered) == {"bug", "devloop", "status:triage"}
+    dispatch(request(3, "block", reason="decision"), 4)
+    dispatch(request(4, "unblock", reason="decision", automatic=True), 4, ok=False)
+    backlog = dict(fixture([]), created_at="2026-12-15T16:49:24Z")
+    path.write_text(json.dumps(backlog))
+    dispatch(start, 0, ok=False)
+    path.write_text(json.dumps(dict(fixture([]), labels=[dict(name="bug")])))
+    dispatch(start, 0, "linked", False)
     dispatch(start, 1, "permission", False)
     partial = dispatch(start, 2, "projection", False)
     assert inspect(partial)["drift"]["add"] == ["status:ready"]
@@ -222,6 +244,8 @@ def main():
     repo = "example/project"
 
     def legacy_api(*args):
+        if "pulls?state=open" in args[-1]:
+            return "[[]]"
         path = f"repos/{repo}/issues/1"
         if args == ("api", path):
             return json.dumps(dict(issue, comments=len(issue["history"])))

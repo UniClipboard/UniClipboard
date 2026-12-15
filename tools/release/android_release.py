@@ -107,12 +107,47 @@ def check_android_contract(admin, public):
             raise ValueError(f"FlareRelease {label} does not implement numbered Android channels")
 
 
-def registration_body(candidate, apk_path, public, notes, published_at, channel):
-    prefix = f"artifacts/android/{candidate['version']}/build.{candidate['build_number']}/"
-    key = prefix + apk_path.name
-    size = candidate["artifact"]["bytes"]
-    if size > 512 << 20:
-        raise ValueError("Android APK exceeds FlareRelease 512 MiB limit")
+def load_installers(args, production):
+    candidate_path, c, apk_path = load_candidate(args.candidate, production=production)
+    installers = [(c, apk_path)]
+    receipts = {"candidate.json": candidate_path}
+    armv7 = None
+    if args.armv7_candidate:
+        armv7_path, armv7, armv7_apk = load_candidate(
+            args.armv7_candidate, production=production, architectures=("armeabi-v7a",)
+        )
+        identity = ("application_id", "version", "build_number", "source_sha", "source_clean", "sync_compat_version")
+        if any(armv7.get(key) != c.get(key) for key in identity) or armv7_apk.name == apk_path.name:
+            raise ValueError("ARMv7 candidate identity differs from primary candidate")
+        installers.append((armv7, armv7_apk))
+        receipts["armv7-candidate.json"] = armv7_path
+    return installers, receipts
+
+
+def armv7_digest(args):
+    return sha256_file(Path(args.armv7_candidate)) if args.armv7_candidate else None
+
+
+def apk_artifacts(installers, public):
+    artifacts = []
+    for candidate, apk in installers:
+        key = f"artifacts/android/{candidate['version']}/build.{candidate['build_number']}/{apk.name}"
+        artifacts.append({
+            "platform": "android",
+            "architecture": candidate["architecture"],
+            "format": "apk",
+            "filename": apk.name,
+            "r2Key": key,
+            "size": candidate["artifact"]["bytes"],
+            "downloadUrl": public + "/" + key,
+            "sha256": candidate["artifact"]["sha256"],
+        })
+    if sum(item["size"] for item in artifacts) > 512 << 20:
+        raise ValueError("Android APKs exceed FlareRelease 512 MiB aggregate limit")
+    return artifacts
+
+
+def registration_body(candidate, artifacts, notes, published_at, channel):
     return {
         "product": "android",
         "version": candidate["version"],
@@ -122,23 +157,13 @@ def registration_body(candidate, apk_path, public, notes, published_at, channel)
         "publishedAt": published_at,
         "source": candidate["source_sha"],
         "notes": notes,
-        "artifacts": [
-            {
-                "platform": "android",
-                "architecture": candidate["architecture"],
-                "format": "apk",
-                "filename": apk_path.name,
-                "r2Key": key,
-                "size": size,
-                "downloadUrl": public + "/" + key,
-                "sha256": candidate["artifact"]["sha256"],
-            }
-        ],
+        "artifacts": artifacts,
     }
 
 
 def publish_r2(args):
-    candidate_path, c, apk_path = load_candidate(args.candidate, production=not args.fixture)
+    installers, receipts = load_installers(args, production=not args.fixture)
+    c = installers[0][0]
     public = desktop.safe_base(args.public, args.fixture)
     admin = desktop.safe_base(args.admin, args.fixture)
     notes = updater_notes(resolve_changelog(c, args.source_root))
@@ -148,15 +173,14 @@ def publish_r2(args):
     parsed_date = datetime.fromisoformat(published_at.replace("Z", "+00:00"))
     if parsed_date.tzinfo is None:
         raise ValueError("published-at must include a timezone")
-    body = registration_body(c, apk_path, public, notes, published_at, args.channel)
+    body = registration_body(c, apk_artifacts(installers, public), notes, published_at, args.channel)
     check_android_contract(admin, public)
     client = desktop.storage(args.endpoint, args.fixture)
     prefix = f"artifacts/android/{c['version']}/build.{c['build_number']}/"
-    files = [
-        (prefix + apk_path.name, apk_path),
-        (prefix + candidate_path.name, candidate_path),
-    ]
-    expected = {key: sha256_file(path) for key, path in files}
+    files = [(prefix + apk.name, apk) for _, apk in installers]
+    files.extend((prefix + name, path) for name, path in receipts.items())
+    expected = {item["r2Key"]: item["sha256"] for item in body["artifacts"]}
+    expected.update({prefix + name: sha256_file(path) for name, path in receipts.items()})
     from botocore.exceptions import ClientError
 
     def verify_stored(entry):
@@ -220,7 +244,8 @@ def publish_r2(args):
             "product": "android",
             "version": c["version"],
             "build_number": c["build_number"],
-            "candidate_sha256": sha256_file(candidate_path),
+            "candidate_sha256": expected[prefix + "candidate.json"],
+            **({"armv7_candidate_sha256": expected[prefix + "armv7-candidate.json"]} if args.armv7_candidate else {}),
             "artifact_sha256": c["artifact"]["sha256"],
             "r2_prefix": prefix,
             "release": {"id": result["id"]},
@@ -257,20 +282,20 @@ def stable_promotion_changelog(candidate, source_root):
     return changelog
 
 
-def verify_android_channel_feed(feed, candidate, expected_changelog=None):
+def verify_android_channel_feed(feed, candidate, artifacts, expected_changelog=None):
     if (feed.get("product"), feed.get("version"), str(feed.get("buildNumber"))) != (
         "android",
         candidate["version"],
         str(candidate["build_number"]),
     ):
         raise ValueError("public Android channel identity differs from accepted build")
-    expected = (candidate["artifact"]["name"], candidate["artifact"]["sha256"])
-    observed = {
-        (a.get("filename"), a.get("sha256"))
-        for a in feed.get("artifacts", [])
-    }
-    if expected not in observed:
-        raise ValueError("public Android channel feed does not match accepted APK")
+
+    def identities(items):
+        fields = ("architecture", "format", "filename", "downloadUrl", "sha256")
+        return sorted(tuple(item.get(field, "") for field in fields) for item in items)
+
+    if identities(feed.get("artifacts", [])) != identities(artifacts):
+        raise ValueError("public Android channel feed does not match accepted APKs")
     if expected_changelog is not None:
         if feed.get("changelog") != expected_changelog:
             raise ValueError("public Android stable channel changelog differs from expected version changelog")
@@ -283,12 +308,14 @@ def verify_android_channel_feed(feed, candidate, expected_changelog=None):
 
 
 def promote(args):
-    candidate_path, c, _ = load_candidate(args.candidate, production=not args.fixture)
+    installers, receipts = load_installers(args, production=not args.fixture)
+    candidate_path, c = receipts["candidate.json"], installers[0][0]
     receipt = cli_release.read_json(args.publication)
     if (
         receipt.get("status") != "available"
         or receipt.get("product") != "android"
         or receipt.get("candidate_sha256") != sha256_file(candidate_path)
+        or receipt.get("armv7_candidate_sha256") != armv7_digest(args)
         or bool(receipt.get("fixture")) != args.fixture
     ):
         raise ValueError("matching Android publication read-back receipt is required")
@@ -334,13 +361,14 @@ def promote(args):
             access=True,
         )
     feed = desktop.request(public, "/v1/android/" + args.channel + ".json")
-    verify_android_channel_feed(feed, c, expected_changelog=expected_changelog)
+    verify_android_channel_feed(feed, c, apk_artifacts(installers, public), expected_changelog=expected_changelog)
     desktop.save(
         args.receipt,
         {
             "status": "promoted",
             "channel": channel_id,
             "candidate_sha256": sha256_file(candidate_path),
+            **({"armv7_candidate_sha256": armv7_digest(args)} if args.armv7_candidate else {}),
             "result": result,
             "fixture": args.fixture,
         },
@@ -358,7 +386,7 @@ def render_page(c, notes, channel, previous, generated, template, version_notes=
         apk = candidate["artifact"]["name"]
         rows.append(f"| Android | {candidate['architecture']} | APK | [{apk}]({download + quote(apk)}) |")
     if armv7:
-        rows.extend(["", "For 32-bit ARM devices, download and install the `armeabi-v7a` APK manually for each update."])
+        rows.extend(["", "Check for updates on either ARM architecture under **Settings → About**."])
     displayed = version_notes if channel == "stable" and version_notes else notes
     heading = "" if displayed is version_notes else f"## {c['version']} — Android build {c['build_number']}\n\n"
     changelog = (
@@ -416,19 +444,9 @@ def render_page(c, notes, channel, previous, generated, template, version_notes=
 
 def bundle_github(args):
     production = not (args.fixture or args.development)
-    candidate_path, c, apk_path = load_candidate(args.candidate, production=production)
-    installers = [(c, apk_path)]
-    receipts = {"candidate.json": candidate_path}
-    armv7 = None
-    if args.armv7_candidate:
-        armv7_path, armv7, armv7_apk = load_candidate(
-            args.armv7_candidate, production=production, architectures=("armeabi-v7a",)
-        )
-        identity = ("application_id", "version", "build_number", "source_sha", "source_clean")
-        if any(armv7[key] != c[key] for key in identity) or armv7_apk.name == apk_path.name:
-            raise ValueError("ARMv7 candidate identity differs from primary candidate")
-        installers.append((armv7, armv7_apk))
-        receipts["armv7-candidate.json"] = armv7_path
+    installers, receipts = load_installers(args, production)
+    c = installers[0][0]
+    armv7 = installers[1][0] if len(installers) > 1 else None
     notes = resolve_changelog(c, args.source_root)
     output = Path(args.output).resolve()
     if output in {path.parent for path in receipts.values()}:
@@ -491,6 +509,7 @@ def matching_receipt(path, c, args, status, candidate_sha):
     if (
         data.get("status") != status
         or data.get("candidate_sha256") != candidate_sha
+        or data.get("armv7_candidate_sha256") != armv7_digest(args)
         or bool(data.get("fixture")) != args.fixture
     ):
         raise ValueError("Android Release availability/promotion receipt mismatch")
@@ -663,6 +682,7 @@ def main():
 
     pub = sub.add_parser("publish-r2")
     pub.add_argument("--candidate", required=True)
+    pub.add_argument("--armv7-candidate")
     pub.add_argument("--source-root", type=Path, default=ROOT, help="Git checkout containing the candidate source commit")
     pub.add_argument("--endpoint", required=True)
     pub.add_argument("--bucket", default="uniclipboard-releases")
@@ -675,6 +695,7 @@ def main():
 
     pro = sub.add_parser("promote")
     pro.add_argument("--candidate", required=True)
+    pro.add_argument("--armv7-candidate")
     pro.add_argument("--publication", required=True)
     pro.add_argument("--admin", required=True)
     pro.add_argument("--public", default="https://release.uniclipboard.app")

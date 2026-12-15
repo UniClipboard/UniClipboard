@@ -117,7 +117,7 @@ Android restricts background apps from reading the clipboard directly. Open **Se
 
 ### In-App Updates
 
-The `arm64-v8a` APK from GitHub Releases supports in-app updates under **Settings → About**. The updater checks `stable` / `alpha` channel metadata, verifies the downloaded APK's SHA-256 digest, and opens the system installer. For the `armeabi-v7a` APK, download and install each update manually from GitHub Releases.
+Both `arm64-v8a` and `armeabi-v7a` APKs support updates under **Settings → About**. The updater selects a compatible APK from the `stable` or `alpha` channel, verifies its SHA-256 digest, and opens the system installer.
 
 The F-Droid build uses 6-digit pairing codes and leaves app updates to F-Droid. It keeps local diagnostic export available and disables telemetry upload.
 

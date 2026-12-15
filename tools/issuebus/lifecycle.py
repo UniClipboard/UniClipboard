@@ -1,0 +1,164 @@
+"""Replay confirmed GitHub issue requests. Callers own authentication and evidence."""
+
+import re
+
+EDGES = {
+    "plan": ({"triage", "verifying", "in-progress", "in-review"}, "planning"),
+    "ready": ({"triage", "planning"}, "ready"),
+    "claim": ({"ready"}, "in-progress"),
+    "check": ({"in-progress"}, "verifying"),
+    "verify": ({"verifying"}, "in-review"),
+    "repair": ({"verifying", "in-review", "verified"}, "in-progress"),
+    "approve": ({"in-review"}, "verified"),
+    "merge": ({"verified"}, "merged"),
+    "release": ({"merged"}, "released"),
+}
+BLOCKERS = {"decision", "dependency", "environment", "device", "external", "visual"}
+
+
+def require(ok, reason):
+    if not ok:
+        raise ValueError(reason)
+
+
+def string(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
+def sha(value):
+    require(
+        isinstance(value, str) and re.fullmatch("[0-9a-f]{40}", value), "invalid commit"
+    )
+    return value
+
+
+def apply(state, request):
+    require(
+        request["v"] == 1 and request["revision"] == state["revision"],
+        "stale revision or version",
+    )
+    require(
+        string(request["id"]) and string(request["actor"]), "missing request identity"
+    )
+    phase = state["phase"]
+    action, data = request["action"], request["data"]
+    require(
+        isinstance(data, dict) and not state["closed"],
+        "invalid payload or closed issue",
+    )
+    if phase is None:
+        require(action == "create", "missing creation")
+        required = data["required"]
+        require(
+            isinstance(required, list)
+            and required
+            and all(map(string, required))
+            and len(set(required)) == len(required),
+            "invalid outcomes",
+        )
+        channels = data["channels"]
+        require(
+            isinstance(channels, list)
+            and all(map(string, channels))
+            and len(set(channels)) == len(channels),
+            "invalid channels",
+        )
+        state.update(
+            phase="triage",
+            channels=channels,
+            required=data["required"],
+            published={},
+            blockers=[],
+            prs={},
+            repairs={},
+        )
+    elif action in ("block", "unblock"):
+        reason = data["reason"]
+        require(reason in BLOCKERS, "unknown blocker")
+        blockers = set(state["blockers"])
+        require((reason in blockers) == (action == "unblock"), "blocker conflict")
+        state["blockers"] = sorted(blockers ^ {reason})
+    elif action == "cancel":
+        state.update(phase="cancelled", closed=True, owner=None, blockers=[])
+    else:
+        require(not state["blockers"], "blocked")
+        if action == "publish":
+            require(
+                phase == "merged"
+                and data["channel"] in state["channels"]
+                and string(data["version"]),
+                "invalid publication",
+            )
+            state["published"][data["channel"]] = data["version"]
+        else:
+            require(
+                action in EDGES and phase in EDGES[action][0],
+                f"illegal {phase} -> {action}",
+            )
+            if action == "claim":
+                state["owner"] = request["actor"]
+            elif action == "check":
+                pr = data["pr"]
+                require(type(pr) is int and pr > 0, "invalid PR")
+                outcome = data["outcome"]
+                require(
+                    outcome in state["required"] and outcome not in state["prs"],
+                    "unexpected outcome",
+                )
+                state["candidate"] = dict(
+                    outcome=outcome,
+                    pr=pr,
+                    base=sha(data["base"]),
+                    head=sha(data["head"]),
+                )
+            elif action == "repair":
+                problem = data["problem"]
+                require(string(problem), "missing problem")
+                count = state["repairs"].get(problem, 0) + 1
+                state["repairs"][problem] = count
+                if count > 2 or data.get("architecture"):
+                    action = "plan"
+            elif action == "merge":
+                candidate = state["candidate"]
+                state["prs"][candidate["outcome"]] = {
+                    **candidate,
+                    "commit": sha(data["commit"]),
+                }
+                state.update(owner=None)
+                if set(state["required"]) != set(state["prs"]):
+                    state["phase"] = "ready"
+                else:
+                    state.update(phase="merged", closed=not state["channels"])
+            elif action == "release":
+                require(
+                    set(state["channels"]) == set(state["published"]), "missing channel"
+                )
+                state["closed"] = True
+            if action == "plan":
+                state.update(owner=None, repairs={})
+            if action != "merge":
+                state["phase"] = EDGES[action][1]
+    state["labels"] = ["status:" + state["phase"]] + [
+        "blocked:" + b for b in state["blockers"]
+    ]
+    state["revision"] += 1
+
+
+def replay(events):
+    state = dict(phase=None, revision=0, closed=False)
+    seen = set()
+    for event in events:
+        require(event["id"] not in seen, "ambiguous history")
+        apply(state, event)
+        seen.add(event["id"])
+    return state
+
+
+def transition(events, request):
+    state = replay(events)
+    for event in events:
+        if event["id"] == request["id"]:
+            require(event == request, "conflicting request ID")
+            return replay(events[: event["revision"] + 1])
+    apply(state, request)
+    return state

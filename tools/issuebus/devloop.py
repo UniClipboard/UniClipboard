@@ -323,12 +323,27 @@ def compact(report):
 
 def completion(repo, number, payload, run):
     # Let gh handle the wait. Never choose the latest run from a shared queue.
-    result = subprocess.run(
-        ["gh", "run", "watch", run, "--repo", repo, "--exit-status", "--interval", "8"],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        timeout=3600,
-    )
+    try:
+        result = subprocess.run(
+            [
+                "gh",
+                "run",
+                "watch",
+                run,
+                "--repo",
+                repo,
+                "--exit-status",
+                "--interval",
+                "8",
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=3600,
+        )
+    except subprocess.TimeoutExpired:
+        raise ValueError(
+            f"timed out waiting for workflow run {run}, inspect it before retrying"
+        ) from None
     require(result.returncode == 0, f"inspect workflow run {run} before retrying")
     issue = read_issue(repo, number)
     history = events_for(issue)

@@ -13,25 +13,23 @@ import (
 	"github.com/uniclipboard/unic/internal/store"
 )
 
-type clipboardPeers struct{ s *Service }
-
-func (p clipboardPeers) RecentReceipts() []Receipt {
-	p.s.rt.Lock()
-	defer p.s.rt.Unlock()
-	return p.s.state.RecentReceipts()
+func (s *PeerState) RecentReceipts() []Receipt {
+	s.rt.Lock()
+	defer s.rt.Unlock()
+	return s.state.RecentReceipts()
 }
 
 func trustedClipboardPeer(d store.Device) bool {
 	return d.Trust == store.TrustTrusted
 }
 
-func (p clipboardPeers) TrustedRevision(peer string) (int64, bool) {
-	d, err := p.s.st.Device(peer)
+func (s *PeerState) TrustedRevision(peer string) (int64, bool) {
+	d, err := s.st.Device(peer)
 	return d.Revision, err == nil && trustedClipboardPeer(d)
 }
 
-func (p clipboardPeers) HasTrustedPeer() bool {
-	devs, err := p.s.st.Devices()
+func (s *PeerState) HasTrustedPeer() bool {
+	devs, err := s.st.Devices()
 	return err == nil && slices.ContainsFunc(devs, trustedClipboardPeer)
 }
 
@@ -78,14 +76,14 @@ func (s echoSource) ReadImage(ctx context.Context, index int) []byte {
 }
 
 // EchoFromPeer computes the echo-suppression fingerprint for a remote receive.
-func (s *Service) EchoFromPeer(ctx context.Context, c *content.Object, peer api.DeviceID, ephemeral bool) Receipt {
-	return FromPeer(ctx, clipboardPeers{s}, string(peer), ephemeral, echoSource{c})
+func (s *PeerState) EchoFromPeer(ctx context.Context, c *content.Object, peer api.DeviceID, ephemeral bool) Receipt {
+	return FromPeer(ctx, s, string(peer), ephemeral, echoSource{c})
 }
 
 // SuppressEcho reports whether an automatic local observation echoes a recent remote receive.
-func (s *Service) SuppressEcho(ctx context.Context, c *content.Object, observedAt time.Time) bool {
+func (s *PeerState) SuppressEcho(ctx context.Context, c *content.Object, observedAt time.Time) bool {
 	s.rt.Lock()
 	enabled := s.pol.Settings.Sync.Enabled && s.pol.Settings.Sync.Automatic
 	s.rt.Unlock()
-	return enabled && Suppress(ctx, clipboardPeers{s}, echoSource{c}, observedAt)
+	return enabled && Suppress(ctx, s, echoSource{c}, observedAt)
 }

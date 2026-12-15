@@ -31,7 +31,13 @@ func procHelperSpec() plugin.Spec {
 		}}}
 }
 
-func (procHelper) Spec() plugin.Spec                                      { return procHelperSpec() }
+func (procHelper) Spec() plugin.Spec {
+	spec := procHelperSpec()
+	if os.Getenv("UNIC_TEST_PLUGIN") == "action" {
+		spec.Capabilities = []string{plugin.CapAction}
+	}
+	return spec
+}
 func (procHelper) Init(context.Context, plugin.Host, plugin.Config) error { return nil }
 func (procHelper) Start(context.Context) error                            { return nil }
 func (procHelper) Close(context.Context) error                            { return nil }
@@ -248,5 +254,34 @@ func TestProcessPluginReceivesExternalChannelOrigin(t *testing.T) {
 	}
 	if len(page.Items) != 1 || !slices.Contains(page.Items[0].Tags, "ext:test.ext") {
 		t.Fatalf("expected 1 persisted item tagged ext:test.ext, got %+v", page.Items)
+	}
+}
+
+func TestActionReplayAfterPluginStop(t *testing.T) {
+	in := procInstance("")
+	in.Process.Spec.Capabilities = []string{plugin.CapAction}
+	in.Process.Env = []string{"UNIC_TEST_PLUGIN=action"}
+	n := newContentNode(t, func(o *Options) { o.Plugins = []api.PluginInstance{in} })
+	start(t, n)
+	src := commitText(t, n.e, "source", "example")
+	req := api.RunActionRequest{RequestID: "once", Key: "example.helper/upper", HistoryID: src.HistoryID}
+	first, err := n.e.RunAction(bg, req)
+	if err != nil || first.HistoryID == "" {
+		t.Fatalf("initial action: %v", err)
+	}
+	if err := n.e.StopExternalPlugin(bg, "example.helper", func() error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if replay, err := n.e.RunAction(bg, req); err != nil || replay.HistoryID != first.HistoryID {
+		t.Fatalf("retained action: %v", err)
+	}
+	req.Key = "missing/action"
+	if _, err := n.e.RunAction(bg, req); code(err) != api.CodeConflict {
+		t.Fatalf("changed action: %v", err)
+	}
+	req.RequestID = "fresh"
+	req.Key = "example.helper/upper"
+	if _, err := n.e.RunAction(bg, req); code(err) != api.CodeNotFound || historyTotal(t, n.e) != 2 {
+		t.Fatalf("new action after stop: %v", err)
 	}
 }

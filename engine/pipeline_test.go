@@ -75,10 +75,7 @@ func TestPipelineIngressesProcessBeforeDispatch(t *testing.T) {
 	start(t, b)
 	pairTwo(t, a, b)
 	h := importText(t, a.e, "explicit")
-	id, err := submit(a.e, h)
-	if err != nil {
-		t.Fatal(err)
-	}
+	id := commitQueued(t, a.e, h)
 	waitSend(t, a.e, id)
 	r := waitReceived(t, b.e, 1)
 	if textOf(t, b.e, r[0]) != "explicit" {
@@ -142,16 +139,17 @@ func TestPipelineCoalescesConcurrentSubmissions(t *testing.T) {
 	start(t, n)
 	l := newLegacy(t, n)
 	h := importText(t, n.e, "original")
-	req := api.SubmitRequest{RequestID: "concurrent", LeaseID: h.LeaseID, Origin: api.OriginExplicit}
+	req := api.CommitRequest{RequestID: "concurrent", LeaseID: h.LeaseID}
 	ids := make(chan api.OperationID, 8)
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Go(func() {
-			id, err := n.e.SubmitContent(bg, req)
-			if err != nil {
-				t.Error(err)
+			r, err := n.e.CommitContent(bg, req)
+			if err != nil || r.Phase != api.SubmissionCommitted || r.SyncDisposition != api.SyncQueued || r.OperationID == "" {
+				t.Errorf("concurrent commit: %+v, %v", r, err)
+				return
 			}
-			ids <- id
+			ids <- r.OperationID
 		})
 	}
 	<-entered
@@ -184,8 +182,10 @@ func TestPipelineCoalescesConcurrentSubmissions(t *testing.T) {
 	if err := n.e.ReleaseContent(bg, h.LeaseID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := n.e.SubmitContent(bg, req); err != nil {
-		t.Fatal(err)
+	replay, err := n.e.CommitContent(bg, req)
+	requireDisposition(t, replay, err, api.SyncQueued)
+	if replay.OperationID != first {
+		t.Fatal("replay changed operation")
 	}
 	if calls.Load() != 1 {
 		t.Fatal("completed retry reran processing")
@@ -204,7 +204,7 @@ func TestPipelineSuspendDiscardsLatePatch(t *testing.T) {
 	start(t, n)
 	h := importText(t, n.e, "original")
 	done := make(chan error, 1)
-	go func() { _, err := submit(n.e, h); done <- err }()
+	go func() { _, err := commitHandle(n.e, h); done <- err }()
 	<-entered
 	if err := n.e.SetRuntimeState(bg, api.RuntimeSuspended); err != nil {
 		t.Fatal(err)
@@ -241,10 +241,7 @@ func TestPipelineReceiveRechecksAdmissionAfterProcessing(t *testing.T) {
 			start(t, b)
 			pairTwo(t, a, b)
 			h := importText(t, a.e, "original")
-			id, err := submit(a.e, h)
-			if err != nil {
-				t.Fatal(err)
-			}
+			id := commitQueued(t, a.e, h)
 			<-entered
 			if mode == "policy" {
 				updateSettings(t, b.e, policy(api.BackendTailcat, func(p *api.BackendSyncPolicy) { p.Text = false }))

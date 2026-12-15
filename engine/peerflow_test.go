@@ -120,10 +120,7 @@ func TestPeerSendReceiveLoopback(t *testing.T) {
 		}
 	}
 	_ = idB
-	id, err := submit(na.e, importText(t, na.e, "hello over peer_sessions"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	id := commitQueued(t, na.e, importText(t, na.e, "hello over peer_sessions"))
 	op := waitSend(t, na.e, id)
 	t.Logf("op %+v sends=%d", op, fa.sends.Load())
 	if len(op.Targets) != 1 || op.Targets[0].State != api.TargetSent {
@@ -211,10 +208,7 @@ func TestPeerSendQueueSupersedes(t *testing.T) {
 	fa.peer, fa.peerConn, fa.peerTok = fb, "q", "x"
 	var ids []api.OperationID
 	for _, s := range []string{"one", "two", "three"} {
-		id, err := submit(na.e, importText(t, na.e, s))
-		if err != nil {
-			t.Fatal(err)
-		}
+		id := commitQueued(t, na.e, importText(t, na.e, s))
 		ids = append(ids, id)
 		if s == "one" {
 			eventually(t, "first send in flight", func() bool { return fa.sends.Load() == 1 })
@@ -278,10 +272,7 @@ func TestPeerSendResumesOverSurvivorAfterAuthorizedSessionLost(t *testing.T) {
 		fa.peer, fa.peerConn, fa.peerTok = fb, "conn-2", tokB2
 	}
 
-	id, err := submit(na.e, importText(t, na.e, "resume over survivor"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	id := commitQueued(t, na.e, importText(t, na.e, "resume over survivor"))
 	op := waitSend(t, na.e, id)
 	if len(op.Targets) != 1 || op.Targets[0].State != api.TargetSent {
 		t.Fatalf("operation: %+v", op)
@@ -337,10 +328,7 @@ func TestPeerSendDoesNotAutoRetryAfterAwaitingReceipt(t *testing.T) {
 		fa.peer, fa.peerConn, fa.peerTok = fb, "conn-2", tokB2
 	}
 
-	id, err := submit(na.e, importText(t, na.e, "uncertain receipt body"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	id := commitQueued(t, na.e, importText(t, na.e, "uncertain receipt body"))
 	op := waitSend(t, na.e, id)
 	if got := fa.sends.Load(); got != 1 {
 		t.Fatalf("sends = %d, want 1 (uncertain post-body write must not retry)", got)
@@ -408,10 +396,7 @@ func TestDeliveryRecoveryBudgetDrill(t *testing.T) {
 		}
 	}
 
-	id, err := submit(na.e, importText(t, na.e, "recovery budget drill"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	id := commitQueued(t, na.e, importText(t, na.e, "recovery budget drill"))
 	op := waitSend(t, na.e, id)
 
 	wantState := api.TargetSent

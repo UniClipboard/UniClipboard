@@ -108,7 +108,7 @@ func TestHistoryImageBlobOnDemandReadDeleteCancelResend(t *testing.T) {
 	if gotKey := content.Key(obj); gotKey != origKey {
 		t.Fatalf("contentKey mismatch: disk-backed=%s, in-memory=%s", gotKey, origKey)
 	}
-	set := delivery.BuildSendSet(obj, syncpolicy.DefaultBackendPolicy())
+	set := delivery.ContentParts(obj).Select(syncpolicy.DefaultBackendPolicy(), true)
 	if set.Hash != origKey {
 		t.Fatalf("buildSendSet hash mismatch: got=%s, want=%s", set.Hash, origKey)
 	}

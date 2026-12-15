@@ -228,7 +228,7 @@ func TestExpiredApplyReceiptDoesNotRearmTimer(t *testing.T) {
 	defer inbox.Clear()
 
 	inbox.Install(-1, rc)
-	if inbox.Scheduled() {
+	if inbox.timer != nil {
 		t.Fatal("the expired pinned receipt scheduled an immediate expiry callback again")
 	}
 }

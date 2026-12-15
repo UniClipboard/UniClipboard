@@ -33,15 +33,21 @@ type SyncDisposition string
 type BackendDisposition = api.BackendDisposition
 
 type CommitRequest struct {
+    CancelOnContext bool
     RequestID RequestID
     LeaseID LeaseID
+    WritebackGuard *WritebackGuard
     BackendIDs []PluginID
+    DeviceIDs []DeviceID
+    LocalOnly bool
+    SuppressCue bool
 }
 type AutomaticTextRequest struct {
     RequestID RequestID
     Text string
 }
 type SubmissionResult struct {
+    Stage string
     RequestID RequestID
     Phase SubmissionPhase
     ItemID ItemID
@@ -96,7 +102,11 @@ SubmissionPhase 为 processing/committed/failed；SyncDisposition 与 BackendDis
 
 ActionInfo/ActionSpec 的字段限制见[插件契约 §1](plugin-contract.md#1-标识能力与入口)；Go `Accepts` supports text/image/files and results remain text. Lua Actions accept text only.RunAction 失败返回 engine.Error，不创建条目；成功的 ActionResult 只在已 commit 后返回，故无 failed 阶段，Phase 恒为 committed。语义见[Action 契约](clipboard-action-contract.md)。
 
-BackendIDs=nil 表示全部启用后端；非 nil 空切片非法，JSON 适配须保留“省略/null”和 `[]` 的区别，不能用 omitempty 丢掉显式空数组校验。非空选择规范化排序参与幂等比较，重复项拒绝。
+For both target lists, preserve omitted or null as nil and reject explicit
+`[]` and duplicates. JSON adapters must preserve this distinction. Omit both
+lists for `LocalOnly`. See [request identity](pipeline-contract.md#4-幂等并发与保留)
+for ordering and replay. `SuppressCue` skips Action Cue matching.
+`WritebackGuard` is reserved. A non-nil guard returns `unsupported`.
 
 新增/扩展字段：`ObservationResult.Submission *SubmissionResult`、`State.HistoryRevision uint64`、`ReceivedContent.HistoryID HistoryID`。State 不嵌入整张 submission/历史表。
 
@@ -307,7 +317,7 @@ engine.Error 的既有字段、errors.As 及 context errors.Is 行为保持。�
 | 应用槽被占用 | in_use | 宿主稍后重试；平台能力/权限用 unsupported/permission_denied |
 | Action 的 Key 未知 / 来源类型不符 | not_found / unsupported | 不调用插件，不创建条目 |
 | Action 未恰好一次 SetText / 结果为空或非法 | invalid_argument（超限 limit_exceeded） | 失败即失败，不适用 on_error，不创建条目 |
-| 没有后端 / 无目标 / 策略禁发 | 提交成功后的 disposition | 不作为新 CommitContent 错误；旧 SubmitContent 按兼容门面映射 |
+| No backend, no targets or policy exclusion | `SyncDisposition` after commit | `CommitContent` returns a successful local result without an operation |
 | 自动文件阈值跳过 | BackendDisposition=auto_file_too_large | 策略结果，不新增同名 Error.Code |
 
 处理器失败通常由 on_error 消化，不能把 callback 错误无条件设为 SubmissionResult.Error。只有 commit 前不可恢复终态才 Phase=failed；commit 后网络错误进 SyncError/目标状态，历史已保存不能被改为失败。

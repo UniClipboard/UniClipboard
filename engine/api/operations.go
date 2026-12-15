@@ -169,9 +169,9 @@ const (
 	DeliveryCatchup DeliveryMode = "catchup"
 )
 
-// CommitRequest is an explicit submission. BackendIDs and WritebackGuard are
-// reserved: non-nil values are rejected until multiple backends and automatic
-// writeback exist.
+// CommitRequest is an explicit submission. Omit BackendIDs to select all backends.
+// A supplied selection must contain distinct configured IDs.
+// WritebackGuard remains reserved and must be nil.
 type CommitRequest struct {
 	CancelOnContext bool // opt in to cancel work when the supplied context ends
 	RequestID       RequestID
@@ -196,20 +196,6 @@ type SendHistoryRequest struct {
 	DeviceIDs       []DeviceID // nonempty selection of paired devices
 	BackendIDs      []PluginID
 	CancelOnContext bool
-}
-
-// SubmitRequest asks the engine to send leased content to the devices that are
-// connected right now.
-type SubmitRequest struct {
-	RequestID RequestID
-	LeaseID   LeaseID
-	Origin    Origin
-	// BackendIDs, if non-empty, limits the send to those backends (sorted,
-	// validated by CommitContent).
-	BackendIDs []PluginID
-	// DeviceIDs, if non-empty, limits a peer-session send to those paired
-	// devices (sorted, validated by CommitContent). Other backend kinds send nothing.
-	DeviceIDs []DeviceID
 }
 
 // AutomaticTextRequest submits one host-observed text value outside the clipboard.

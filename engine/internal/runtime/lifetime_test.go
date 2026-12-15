@@ -110,7 +110,7 @@ func (*startupOwners) StopLANSweepLocked()                       {}
 func (*startupOwners) ScheduleSweepLocked()                      {}
 func (*startupOwners) StopSweepLocked()                          {}
 func (*startupOwners) ScheduleCandidateRetryLocked()             {}
-func (*startupOwners) StopCandidateRetryLocked()                 {}
+func (*startupOwners) StopPairingTimersLocked()                  {}
 func (*startupOwners) ResetEchoesLocked()                        {}
 func (*startupOwners) InvalidateApplyLocked(bool)                {}
 func (*startupOwners) SuspendLocked()                            {}
@@ -130,7 +130,7 @@ func TestSuspendDuringStartCancelsRun(t *testing.T) {
 	owners := &startupOwners{entered: make(chan struct{}), release: make(chan struct{})}
 	ctrl := NewController(rt, ControllerHooks{
 		SyncEnabledLocked: func() bool { return true },
-		Peers:             owners, Relay: owners, Enrichment: owners, History: owners, Candidates: owners,
+		Peers:             owners, Relay: owners, Enrichment: owners, History: owners, Pairing: owners,
 		Clipboard: owners, Receive: owners, Events: owners, Plugins: owners,
 	})
 	startDone := make(chan error, 1)

@@ -50,6 +50,7 @@ func (a pipelineAction) info() api.ActionInfo {
 // actionRun is the part of a submission that produces its content: the work
 // happens inside the idempotent submission record, never before it.
 type actionRun struct {
+	key    string // Fingerprint the request even if the plugin has since stopped.
 	act    *pipelineAction
 	source api.HistoryID
 }
@@ -162,23 +163,14 @@ func (s *Service) submitAction(ctx context.Context, req api.RunActionRequest, ac
 	if !ValidExternalID(string(req.RequestID)) || req.HistoryID == "" {
 		return ActionResult{}, fault.New(api.CodeInvalidArgument, "RequestID and HistoryID are required")
 	}
-	if act == nil {
-		active := s.pluginOrderSnapshot()
-		for _, a := range activeActions(active) {
-			if a.key() == req.Key {
-				act = &a
-				break
-			}
-		}
-		if act == nil {
-			return ActionResult{}, fault.New(api.CodeNotFound, "no such action")
-		}
+	if act != nil {
+		req.Key = act.key()
 	}
 	traceCtx := s.obs.InheritTrace(context.Background(), ctx)
 	s.rt.Lock()
 	entry, err := s.admitSubmissionLocked(Lifetime(ctx, req.CancelOnContext), SubmitRequest{
-		RequestID: req.RequestID, action: &actionRun{act: act, source: req.HistoryID}, traceCtx: traceCtx,
-	}, false)
+		RequestID: req.RequestID, action: &actionRun{key: req.Key, act: act, source: req.HistoryID}, traceCtx: traceCtx,
+	})
 	s.rt.Unlock()
 	if err != nil {
 		return ActionResult{}, err
@@ -189,6 +181,20 @@ func (s *Service) submitAction(ctx context.Context, req api.RunActionRequest, ac
 		out.Effect = operations.CloneEffect(entry.Effect)
 	}
 	return out, waitErr
+}
+
+// Resolve only new work against the current registry under the admission lock.
+func (r *actionRun) resolve(active plugins.Slots[delivery.Backend]) *fault.Error {
+	if r.act != nil {
+		return nil
+	}
+	for _, a := range activeActions(active) {
+		if a.key() == r.key {
+			r.act = &a
+			return nil
+		}
+	}
+	return fault.New(api.CodeNotFound, "no such action")
 }
 
 // produce holds one history reference until the result has been materialized.

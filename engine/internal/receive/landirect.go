@@ -163,7 +163,7 @@ func (i *lanInbox) publish(ctx context.Context, d *lan.Download, route *Route, p
 	if ctx.Err() != nil || route.Discarded() || !d.Current() {
 		return nil, fault.New(api.CodePermissionDenied, "LAN Direct receive is no longer authorized")
 	}
-	defer s.hist.BeginPublication()()
+	defer s.maint.BeginPublication(prepared)()
 	s.rt.Lock()
 	defer s.rt.Unlock()
 	if route.Discarded() {

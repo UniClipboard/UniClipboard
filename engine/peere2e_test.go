@@ -70,10 +70,11 @@ func TestRealProcessesPairAndSync(t *testing.T) {
 		// duplicate is lost, as on any transport: send again until it arrives.
 		eventually(t, "delivered", func() bool {
 			h := importText(t, from.e, text)
-			id, err := submit(from.e, h)
-			if err != nil {
+			commit, err := commitHandle(from.e, h)
+			if err != nil || commit.Phase != api.SubmissionCommitted || commit.SyncDisposition != api.SyncQueued || commit.OperationID == "" {
 				return false
 			}
+			id := commit.OperationID
 			op := waitSend(t, from.e, id)
 			if len(op.Targets) != 1 || op.Targets[0].State != api.TargetSent {
 				return false
@@ -163,10 +164,11 @@ func TestRealProcessesIntroduceDevice(t *testing.T) {
 	})
 	eventually(t, "A–C sync", func() bool {
 		n++
-		id, err := submit(nc.e, importText(t, nc.e, fmt.Sprint("from c ", n)))
-		if err != nil {
+		commit, err := commitHandle(nc.e, importText(t, nc.e, fmt.Sprint("from c ", n)))
+		if err != nil || commit.Phase != api.SubmissionCommitted || commit.SyncDisposition != api.SyncQueued || commit.OperationID == "" {
 			return false
 		}
+		id := commit.OperationID
 		o := waitSend(t, nc.e, id)
 		last = o
 		sent := false

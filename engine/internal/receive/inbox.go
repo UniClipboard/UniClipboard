@@ -120,8 +120,6 @@ func (b *Inbox[T]) Schedule() {
 	}
 }
 
-func (b *Inbox[T]) Scheduled() bool { return b.timer != nil }
-
 func (b *Inbox[T]) Stop() {
 	if b.timer != nil {
 		b.timer.Stop()

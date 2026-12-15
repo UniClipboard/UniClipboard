@@ -30,8 +30,6 @@ import (
 // committed view. Per peer there is one send in flight and at most one waiting.
 // Explicit sends take priority over automatic sends.
 
-func containsOriginalImage(set SendSet) bool { return set.ContainsOriginalImage() }
-
 func isRPCCode(err error, code string) bool {
 	var re *rpc.Error
 	return errors.As(err, &re) && re.Code == code
@@ -103,11 +101,11 @@ func (b *PeerBackend) destinations(v BackendView) ([]*peerTarget, *fault.Error) 
 			live[peer] = true
 		}
 	}
-	files := hasFiles(v.Set.Content)
+
 	targets := make([]*peerTarget, 0, len(sessions))
 	for _, s := range sessions {
 		pv := v
-		if !v.AllowsDevice(s.Peer) || !v.Manual && !pv.FilterBinding(b.id, b.BindingPolicy(s.Peer), files) {
+		if !v.AllowsDevice(s.Peer) || !v.Manual && !pv.FilterBinding(b.BindingPolicy(s.Peer)) {
 			continue
 		}
 		targets = append(targets, &peerTarget{b: b, s: s, key: Target{Backend: b.id, Kind: api.TargetDevice, ID: s.Peer}, view: pv, clip: b.clipOf(pv)})
@@ -332,7 +330,7 @@ func (d *peerTarget) checkPeerFormats() *fault.Error {
 	if b.id == api.BackendTailcat && set.HasLargeFile() && !b.peerSupportsLargeFiles(d.key.ID) {
 		return fault.New(api.CodeLimitExceeded, "the receiving device needs an update for files over 2 GiB")
 	}
-	if containsOriginalImage(set) {
+	if set.ContainsOriginalImage() {
 		caps, ok := b.pb.(interface{ SupportsOriginalImages(string) bool })
 		if !ok || !caps.SupportsOriginalImages(d.key.ID) {
 			return UnsupportedOriginalImage()
@@ -406,7 +404,7 @@ func (d *peerTarget) stream(ctx context.Context, current devices.Session[operati
 		if err == nil {
 			return Fact{Receipt: api.ReceiptStage(PeerReceipt(ev.result, false)), Reason: ev.result.Reason}, nil
 		}
-		if containsOriginalImage(v.Set) && isRPCCode(err, string(api.CodeUnsupported)) {
+		if v.Set.ContainsOriginalImage() && isRPCCode(err, string(api.CodeUnsupported)) {
 			err = UnsupportedOriginalImage()
 		}
 		next, ok := b.Survivor(current)
@@ -740,7 +738,7 @@ func (b *PeerBackend) validateSend(peer string, v BackendView, lim api.Limits, f
 	if !v.Manual {
 		effective = effective.Restrict(syncpolicy.Send, b.BindingPolicy(peer))
 	}
-	if err := syncpolicy.ValidatePlanned(syncpolicy.Send, effective, PolicyParts(v.Set.Parts), v.Set.Total, PolicyLimits(lim, fileLimit), true, denied); err != nil {
+	if err := syncpolicy.ValidatePlanned(syncpolicy.Send, effective, v.Set.facts, v.Set.Total, PolicyLimits(lim, fileLimit), true, denied); err != nil {
 		return err
 	}
 	return nil

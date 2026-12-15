@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/uniclipboard/unic/engine/api"
@@ -252,8 +253,8 @@ func (e *Engine) GetOperation(ctx context.Context, id api.OperationID) (Operatio
 	}
 	defer release()
 	e.rt.Lock()
-	defer e.rt.Unlock()
 	result, err := e.ops.Get(id, time.Now())
+	e.rt.Unlock()
 	if err != nil {
 		return Operation{}, publicError(err)
 	}
@@ -269,6 +270,9 @@ func (e *Engine) ListOperations(ctx context.Context) ([]Operation, error) {
 	}
 	defer release()
 	e.rt.Lock()
-	defer e.rt.Unlock()
-	return convertList(operations.ListOperationsNewest(e.ops, time.Now()), outOperation), nil
+	ops := e.ops.List(time.Now())
+	e.rt.Unlock()
+	operations.SortOldest(ops)
+	slices.Reverse(ops)
+	return convertList(ops, outOperation), nil
 }

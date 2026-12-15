@@ -139,7 +139,7 @@ type Service struct {
 	cs       *content.Store
 	hist     *history.Records
 	pipeline *plugins.Pipeline
-	clip     *clipboard.Service
+	clip     *clipboard.PeerState
 	links    transport.Links
 	relay    *relay.Active
 	obs      *observability.Service
@@ -176,7 +176,7 @@ type ServiceConfig struct {
 	Content                *content.Store
 	History                *history.Records
 	Pipeline               *plugins.Pipeline
-	Clipboard              *clipboard.Service
+	Clipboard              *clipboard.PeerState
 	Links                  transport.Links
 	Relay                  *relay.Active
 	Obs                    *observability.Service
@@ -221,8 +221,6 @@ func NewService(cfg ServiceConfig) *Service {
 	})
 	return s
 }
-
-func (s *Service) SetClipboard(c *clipboard.Service) { s.clip = c }
 
 func (s *Service) RecvDir() string     { return filepath.Join(s.inboxDir, content.ReceiveDir) }
 func (s *Service) lanStateDir() string { return filepath.Join(s.dataDir, "lan-resume") }

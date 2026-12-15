@@ -16,6 +16,8 @@ import (
 // The new checks mask an SDK identity change or an invalid import.
 // A moved type changes shape, points at another owner, or hides later API drift.
 // A root alias or constant survives removal, or its contract disappears too.
+// The submission retirement hides a partial deletion, a different receiver,
+// a changed signature, another removed method or a changed named type.
 func TestEnginecheckE2E(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "enginecheck")
 	if out, err := exec.Command("go", "build", "-mod=readonly", "-o", bin, ".").CombinedOutput(); err != nil {
@@ -141,6 +143,41 @@ func Send(b Batch) { _ = make(map[string]bool, len(b.IDs)) }
 		return contract("", "type PluginID string\ntype SyncBackendInfo struct { ID PluginID `json:\""+tag+"\"` }")
 	}
 	check("contract JSON", taggedInfo("id"), taggedInfo("other"), true, "SyncBackendInfo")
+	const request = "type SubmitRequest struct { RequestID string }\n"
+	const submitMethod = `func (*Engine) SubmitContent(ctx context.Context, req api.SubmitRequest) (api.OperationID, error) { return "", nil }
+`
+	const submission = `import "context"
+import "github.com/uniclipboard/unic/engine/api"
+func inSubmitRequest(v api.SubmitRequest) string { return v.RequestID }
+` + submitMethod
+	const retained = `type Engine struct{}
+type Other struct{}
+func (*Other) SubmitContent() {}
+func (*Engine) CommitContent() {}
+`
+	submitTree := func(api, methods string) string {
+		dir := contract("", "type OperationID string\n"+api)
+		writeFixture(t, dir, "engine/submit.go", "package engine\n"+methods)
+		return dir
+	}
+	before := submitTree(request, submission+retained)
+	after := submitTree("", retained)
+	check("retire submission", before, after, false, `passed (tags="unic_e2e")`)
+	check("method alone", before, submitTree(request, retained), true, "SubmitContent")
+	check("request alone", before, submitTree("", "func (*Engine) SubmitContent() {}\n"+retained), true, "SubmitRequest")
+	wrongSignature := submitTree(request, strings.Replace(submission, "api.OperationID", "string", 1)+retained)
+	check("changed submission", before, wrongSignature, true, "SubmitContent")
+	check("different baseline signature", wrongSignature, after, true, "SubmitRequest")
+	check("other receiver", before, submitTree("", strings.Replace(retained, "func (*Other) SubmitContent() {}", "", 1)), true, "Other")
+	check("lost commit", before, submitTree("", strings.Replace(retained, "func (*Engine) CommitContent() {}", "", 1)), true, "CommitContent")
+	changedID := submitTree("", retained)
+	writeFixture(t, changedID, "engine/api/types.go", "package api\ntype OperationID = string\n")
+	check("changed ID during retirement", before, changedID, true, "OperationID")
+	// Before the contract move the same request and result lived in engine.
+	originalSubmit := tree(direct, params)
+	writeFixture(t, originalSubmit, "engine/submit.go", "package engine\nimport \"context\"\n"+
+		"type OperationID string\n"+request+retained+strings.ReplaceAll(submitMethod, "api.", ""))
+	check("retire before contract move", originalSubmit, after, false)
 	internalImport := contract("", "import _ \"github.com/uniclipboard/unic/engine/internal/devices\"\ntype PluginID string")
 	check("contract dependency", moved, internalImport, true, "unexpected Engine dependency")
 	// A second move must keep the first contract intact and preserve methods.

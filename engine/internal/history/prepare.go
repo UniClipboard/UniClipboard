@@ -40,6 +40,10 @@ type Prepared struct {
 	Item      store.HistoryItem
 	Stored    int64
 	Published bool
+
+	// Valid only while the publication writer is held.
+	excess   int
+	countErr error
 }
 
 // Discard removes unpublished staged blobs. Safe to call after CommitLocked.
@@ -174,15 +178,38 @@ func (h *Records) Prepare(ctx context.Context, in PrepareInput) (result *Prepare
 	return prepared, nil
 }
 
+// LockWriter serializes history mutations and settings updates. Count eligible
+// rows before taking the runtime lock. Admission and live holds are checked
+// later, so a revoked receive never publishes or exposes a storage error.
+func (m *Maintainer) LockWriter(p *Prepared) {
+	m.hist.Writer.Lock()
+	r := m.RetentionLocked()
+	if r.AutoCleanup && r.MaxItems > 0 {
+		p.excess, p.countErr = r.excessCount(&p.Item)
+	}
+}
+
+func (m *Maintainer) BeginPublication(p *Prepared) func() {
+	m.hist.Visibility.Lock()
+	m.LockWriter(p)
+	return func() {
+		m.hist.Writer.Unlock()
+		m.hist.Visibility.Unlock()
+	}
+}
+
 // CommitPreparedLocked commits a prepared item under History's Writer lock,
 // transferring blob ownership and releasing retired blobs and cache entries.
 func (h *Records) CommitPreparedLocked(ctx context.Context, r Retention, c *content.Object, prepared *Prepared, dedup *store.Dedup, detachRepBlobs bool) ([]Eviction, *fault.Error) {
 	if err := ctx.Err(); err != nil {
 		return nil, fault.Context(err)
 	}
+	if prepared.countErr != nil {
+		return nil, StoreError(prepared.countErr)
+	}
 	sharedNeeded := h.content.ReplacementShortfall(c, prepared.Stored)
 	historyNeeded := h.Bytes.Load() + prepared.Stored - h.MaxBytes
-	evictions, err := r.CommitLocked(ctx, prepared.Item, dedup, historyNeeded, sharedNeeded)
+	evictions, err := r.CommitLocked(ctx, prepared, dedup, historyNeeded, sharedNeeded)
 	if err != nil {
 		return nil, err
 	}

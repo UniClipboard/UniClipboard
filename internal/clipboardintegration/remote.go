@@ -351,7 +351,7 @@ func (r *Remote) ReconcileClipboardFiles(ctx context.Context, v []string) error 
 	return r.call(ctx, "reconcile", v, nil)
 }
 
-func (r *Remote) SubmitContent(ctx context.Context, v engineapi.SubmitRequest) (out engineapi.OperationID, err error) {
+func (r *Remote) SubmitClipboard(ctx context.Context, v api.AdapterSubmit) (out engineapi.OperationID, err error) {
 	err = r.call(ctx, "submit", v, &out)
 	return
 }

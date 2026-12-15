@@ -937,7 +937,7 @@ func (d *directAdapterEngine) DismissReceived(ctx context.Context, id engineapi.
 func (d *directAdapterEngine) ReconcileClipboardFiles(ctx context.Context, paths []string) error {
 	return d.call(ctx, "reconcile", paths, nil)
 }
-func (d *directAdapterEngine) SubmitContent(ctx context.Context, r engineapi.SubmitRequest) (out engineapi.OperationID, err error) {
+func (d *directAdapterEngine) SubmitClipboard(ctx context.Context, r api.AdapterSubmit) (out engineapi.OperationID, err error) {
 	err = d.call(ctx, "submit", r, &out)
 	return
 }

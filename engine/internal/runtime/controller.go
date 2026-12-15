@@ -45,9 +45,9 @@ type ControllerHooks struct {
 		Start(context.Context)
 		Stop()
 	}
-	Candidates interface {
+	Pairing interface {
 		ScheduleCandidateRetryLocked()
-		StopCandidateRetryLocked()
+		StopPairingTimersLocked()
 	}
 	Clipboard interface {
 		ResetEchoesLocked()
@@ -75,8 +75,7 @@ type ControllerHooks struct {
 		Stop()
 		Close() error
 	}
-	StopOffersTimerLocked func()
-	CloseContent          func()
+	CloseContent func()
 }
 
 // Controller owns Engine's lifecycle transitions (Start, Stop, Close,
@@ -140,7 +139,7 @@ func (c *Controller) Start(ctx context.Context) error {
 		c.hooks.Events.Publish(nil, api.EventLifecycle)
 		c.hooks.History.ScheduleSweepLocked()
 		c.hooks.Peers.ScheduleLANSweepLocked()
-		c.hooks.Candidates.ScheduleCandidateRetryLocked()
+		c.hooks.Pairing.ScheduleCandidateRetryLocked()
 	} else if err == nil {
 		err = fault.New(api.CodeCancelled, "the engine was stopped while starting")
 	}
@@ -221,7 +220,7 @@ func (c *Controller) beginStop() {
 func (c *Controller) stopTimersLocked() {
 	c.hooks.History.StopSweepLocked()
 	c.hooks.Peers.StopLANSweepLocked()
-	c.hooks.Candidates.StopCandidateRetryLocked()
+	c.hooks.Pairing.StopPairingTimersLocked()
 }
 
 func (c *Controller) teardown() {
@@ -230,7 +229,6 @@ func (c *Controller) teardown() {
 	c.rt.Release()
 	c.rt.Workers.Wait()
 	c.rt.Lock()
-	c.hooks.StopOffersTimerLocked()
 	c.hooks.Receive.StopInboxLocked()
 	c.stopTimersLocked()
 	c.rt.Unlock()

@@ -61,7 +61,7 @@ func (b *PeerBackend) planRelayFallbacks(v BackendView, live map[string]bool) ([
 		return nil, nil
 	}
 	_, trusted, official := s.Relay.Directory(context.Background(), false)
-	files := hasFiles(v.Set.Content)
+
 	var plans []*peerTarget
 	var sizeErr *fault.Error
 	for _, d := range s.relayTargets(v) {
@@ -77,7 +77,7 @@ func (b *PeerBackend) planRelayFallbacks(v BackendView, live map[string]bool) ([
 			continue
 		}
 		pv := v
-		if !v.Manual && !pv.FilterBinding(b.id, binding.Policy, files) {
+		if !v.Manual && !pv.FilterBinding(binding.Policy) {
 			continue
 		}
 		next, tooLarge := b.offlineSend(pv, d, binding, route, limit)

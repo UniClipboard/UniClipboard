@@ -59,6 +59,7 @@ type PeerBackend struct {
 	bindingID      string
 	lan            *LANCoordinator
 
+	originalImages            bool // Only the trusted built-in transport can negotiate these formats.
 	supportsRuntimeGeneration bool
 	supportsSendSequence      bool
 	checkSendSession          func(context.Context, string, string) error
@@ -75,6 +76,7 @@ type p2pSlowEntry struct {
 	until time.Time
 }
 
+func (b *PeerBackend) allowsOriginalImages() bool      { return b.originalImages }
 func (b *PeerBackend) ID() api.PluginID                { return b.id }
 func (b *PeerBackend) ImplementationID() string        { return b.implementation }
 func (b *PeerBackend) Kind() api.TransportKind         { return api.TransportPeerSessions }
@@ -431,8 +433,9 @@ func (s *Service) ChannelBackendInfo(id api.PluginID) (bool, bool, plugin.Channe
 func (s *Service) ConnectPeerPlugin(id api.PluginID, implID string, builtin bool, raw plugin.Plugin, peerAware plugin.PeerBackend) *PeerBackend {
 	pp := &PeerBackend{
 		s: s, id: id, implementation: implID, pb: peerAware, bindingID: ids.Hex(32),
-		Authority: s.authority(id),
-		scheduler: NewScheduler[relaySharedBatch](s.rt.AdmitWorkers, &s.rt.Workers),
+		originalImages: builtin && id == api.BackendTailcat,
+		Authority:      s.authority(id),
+		scheduler:      NewScheduler[relaySharedBatch](s.rt.AdmitWorkers, &s.rt.Workers),
 	}
 	if generations, ok := raw.(interface{ SupportsPeerRuntimeGeneration() bool }); ok && builtin {
 		pp.supportsRuntimeGeneration = generations.SupportsPeerRuntimeGeneration()

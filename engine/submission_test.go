@@ -11,7 +11,7 @@ import (
 	"github.com/uniclipboard/unic/plugin"
 )
 
-func TestSubmissionRetainsFailuresWithoutContent(t *testing.T) {
+func TestSubmissionRetainsNoTargetsWithoutContent(t *testing.T) {
 	var calls atomic.Int32
 	n := newContentNode(t, withTestProcessors(
 		newPipelineProcessor("count", []string{plugin.EventCaptured}, func(context.Context, plugin.ProcessContext) error {
@@ -21,20 +21,20 @@ func TestSubmissionRetainsFailuresWithoutContent(t *testing.T) {
 	))
 	start(t, n)
 	h := importText(t, n.e, "input")
-	req := api.SubmitRequest{RequestID: "retained-failure", LeaseID: h.LeaseID, Origin: api.OriginExplicit}
-	if _, err := n.e.SubmitContent(bg, req); code(err) != api.CodeNoTargets {
-		t.Fatal(err)
-	}
+	req := api.CommitRequest{RequestID: "retained-no-targets", LeaseID: h.LeaseID}
+	first, err := n.e.CommitContent(bg, req)
+	requireDisposition(t, first, err, api.SyncNoTargets)
 	_ = n.e.ReleaseContent(bg, h.LeaseID)
 	updateSettings(t, n.e, func(s *Settings) { s.Sync.Enabled = false })
-	if _, err := n.e.SubmitContent(bg, req); code(err) != api.CodeNoTargets {
+	if retry, err := n.e.CommitContent(bg, req); err != nil || !reflect.DeepEqual(retry, first) {
 		t.Fatalf("retry changed its result: %v", err)
 	}
-	if calls.Load() != 1 || stored(n.e) != 0 {
-		t.Fatal("failure retry reran processing or cache retained content")
+	eventually(t, "release after no-target replay", func() bool { return stored(n.e) == 0 })
+	if calls.Load() != 1 {
+		t.Fatal("no-target retry reran processing")
 	}
 	req.LeaseID = "different"
-	if _, err := n.e.SubmitContent(bg, req); code(err) != api.CodeConflict {
+	if _, err := n.e.CommitContent(bg, req); code(err) != api.CodeConflict {
 		t.Fatal(err)
 	}
 }
@@ -58,10 +58,10 @@ func TestSubmissionCallerCancellationAndCapacity(t *testing.T) {
 	))
 	start(t, n)
 	h := importText(t, n.e, "input")
-	req := api.SubmitRequest{RequestID: "cancel-wait", LeaseID: h.LeaseID, Origin: api.OriginExplicit}
+	req := api.CommitRequest{RequestID: "cancel-wait", LeaseID: h.LeaseID}
 	ctx, cancel := context.WithCancel(bg)
 	done := make(chan error, 1)
-	go func() { _, err := n.e.SubmitContent(ctx, req); done <- err }()
+	go func() { _, err := n.e.CommitContent(ctx, req); done <- err }()
 	<-entered
 	cancel()
 	if err := <-done; code(err) != api.CodeCancelled {
@@ -69,33 +69,31 @@ func TestSubmissionCallerCancellationAndCapacity(t *testing.T) {
 	}
 	other := req
 	other.RequestID = "next"
-	if _, err := n.e.SubmitContent(bg, other); code(err) != api.CodeResourceExhausted {
+	if _, err := n.e.CommitContent(bg, other); code(err) != api.CodeResourceExhausted {
 		t.Fatalf("processing entry evicted: %v", err)
 	}
 	_ = n.e.ReleaseContent(bg, h.LeaseID)
 	close(proceed)
-	if _, err := n.e.SubmitContent(bg, req); code(err) != api.CodeNoTargets {
-		t.Fatalf("cancelled caller cancelled admitted work: %v", err)
-	}
+	first, err := n.e.CommitContent(bg, req)
+	requireDisposition(t, first, err, api.SyncNoTargets)
 	if got := calls.Load(); got != 1 {
 		t.Fatalf("processor ran %d times, want 1", got)
 	}
 	// The result is published before the worker releases its content reference.
 	eventually(t, "submission content to be released", func() bool { return stored(n.e) == 0 })
 	// A terminal entry can be evicted; an invalid request cannot evict it.
-	if _, err := n.e.SubmitContent(bg, other); code(err) != api.CodeResourceExpired {
+	if _, err := n.e.CommitContent(bg, other); code(err) != api.CodeResourceExpired {
 		t.Fatal(err)
 	}
-	if _, err := n.e.SubmitContent(bg, req); code(err) != api.CodeNoTargets {
+	if retry, err := n.e.CommitContent(bg, req); err != nil || !reflect.DeepEqual(retry, first) {
 		t.Fatal(err)
 	}
 	h2 := importText(t, n.e, "next")
 	other.LeaseID = h2.LeaseID
-	if _, err := n.e.SubmitContent(bg, other); code(err) != api.CodeNoTargets {
-		t.Fatal(err)
-	}
+	next, err := n.e.CommitContent(bg, other)
+	requireDisposition(t, next, err, api.SyncNoTargets)
 	_ = n.e.ReleaseContent(bg, h2.LeaseID)
-	if _, err := n.e.SubmitContent(bg, req); code(err) != api.CodeResourceExpired {
+	if _, err := n.e.CommitContent(bg, req); code(err) != api.CodeResourceExpired {
 		t.Fatalf("old terminal entry was not evicted: %v", err)
 	}
 }
@@ -178,18 +176,20 @@ func TestSubmissionResultSurvivesOperationEviction(t *testing.T) {
 	start(t, n)
 	l := newLegacy(t, n)
 	h := importText(t, n.e, "once")
-	req := api.SubmitRequest{RequestID: "independent", LeaseID: h.LeaseID, Origin: api.OriginExplicit}
-	id, err := n.e.SubmitContent(bg, req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	req := api.CommitRequest{RequestID: "independent", LeaseID: h.LeaseID}
+	first, err := n.e.CommitContent(bg, req)
+	requireDisposition(t, first, err, api.SyncQueued)
+	id := first.OperationID
 	waitSend(t, n.e, id)
 	_ = n.e.ReleaseContent(bg, h.LeaseID)
 	n.e.rt.Lock()
 	n.e.ops.Drop(id) // simulate operation TTL/capacity eviction
 	n.e.rt.Unlock()
-	if retry, err := n.e.SubmitContent(bg, req); err != nil || retry != id {
-		t.Fatalf("operation eviction lost submission result: %s %v", retry, err)
+	if _, err := n.e.GetOperation(bg, id); code(err) != api.CodeNotFound {
+		t.Fatalf("evicted operation: %v", err)
+	}
+	if retry, err := n.e.CommitContent(bg, req); err != nil || !reflect.DeepEqual(retry, first) {
+		t.Fatalf("operation eviction lost submission result: %+v %v", retry, err)
 	}
 	eventually(t, "the clip arrives once", func() bool { return l.count() >= 1 })
 	time.Sleep(100 * time.Millisecond) // a wrongly dispatched retry would show up by now
@@ -273,10 +273,10 @@ func TestCommitContentSeparatesCommitFromSync(t *testing.T) {
 	if r.Phase != api.SubmissionCommitted || r.SyncDisposition != api.SyncNoTargets || r.ItemID == "" || r.OperationID != "" || r.Error != nil {
 		t.Fatalf("unexpected result %+v", r)
 	}
-	// The old facade shares the record and keeps its error contract.
+	// A retained commit remains available after lease release.
 	_ = n.e.ReleaseContent(bg, h.LeaseID)
-	if _, err := n.e.SubmitContent(bg, api.SubmitRequest{RequestID: "commit-1", LeaseID: h.LeaseID, Origin: api.OriginExplicit}); code(err) != api.CodeNoTargets {
-		t.Fatalf("facade: %v", err)
+	if retry, err := n.e.CommitContent(bg, req); err != nil || !reflect.DeepEqual(retry, r) {
+		t.Fatalf("replay: %+v, %v", retry, err)
 	}
 	got, err := n.e.GetSubmission(bg, "commit-1")
 	if err != nil || !reflect.DeepEqual(got, r) {
@@ -302,8 +302,8 @@ func TestCommitContentSyncDisabledAndReservedFields(t *testing.T) {
 	if err != nil || r.Phase != api.SubmissionCommitted || r.SyncDisposition != api.SyncDisabled {
 		t.Fatalf("%+v, %v", r, err)
 	}
-	if _, err := n.e.SubmitContent(bg, api.SubmitRequest{RequestID: "commit-off", LeaseID: h.LeaseID, Origin: api.OriginExplicit}); code(err) != api.CodeSyncDisabled {
-		t.Fatal(err)
+	if retry, err := n.e.CommitContent(bg, api.CommitRequest{RequestID: "commit-off", LeaseID: h.LeaseID}); err != nil || !reflect.DeepEqual(retry, r) {
+		t.Fatalf("disabled replay: %+v, %v", retry, err)
 	}
 	if _, err := n.e.CommitContent(bg, api.CommitRequest{RequestID: "g", LeaseID: h.LeaseID, WritebackGuard: &api.WritebackGuard{Epoch: "e"}}); code(err) != api.CodeUnsupported {
 		t.Fatal(err)
@@ -313,5 +313,166 @@ func TestCommitContentSyncDisabledAndReservedFields(t *testing.T) {
 	}
 	if _, err := n.e.CommitContent(bg, api.CommitRequest{RequestID: "recv:1", LeaseID: h.LeaseID}); code(err) != api.CodeInvalidArgument {
 		t.Fatal(err)
+	}
+}
+
+func TestCommitContentNormalizesSelections(t *testing.T) {
+	var processed atomic.Int32
+	back := &fakeBackend{id: "test.a", pol: allTypes, targets: []string{"peer"}, syncEnd: true}
+	n := multiNodeWith(t, withTestProcessors(newPipelineProcessor("count", []string{plugin.EventCaptured}, func(context.Context, plugin.ProcessContext) error {
+		processed.Add(1)
+		return nil
+	})), back)
+	const other = "test.b"
+	if err := n.e.StartExternalPlugin(bg, chanInstanceID(other), allTypes, func() error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	addCh(t, n, other)
+	h := importText(t, n.e, "normalized")
+	req := api.CommitRequest{RequestID: "ordered", LeaseID: h.LeaseID, BackendIDs: []api.PluginID{other, back.id}}
+	first, err := n.e.CommitContent(bg, req)
+	if err != nil || first.Phase != api.SubmissionCommitted || first.SyncDisposition != api.SyncQueued || first.OperationID == "" || first.HistoryID == "" ||
+		len(first.BackendResults) != 2 || resultOf(first, other).Disposition != api.BackendQueued || resultOf(first, back.id).Disposition != api.BackendQueued {
+		t.Fatalf("initial commit: %+v, %v", first, err)
+	}
+	if req.BackendIDs[0] != other || req.BackendIDs[1] != back.id {
+		t.Fatal("commit reordered caller-owned backend IDs")
+	}
+	if op := waitSend(t, n.e, first.OperationID); op.Outcome != api.OutcomeSuccess || len(op.Targets) != 2 {
+		t.Fatalf("delivery: %+v", op)
+	}
+	if err := n.e.StopExternalPlugin(bg, other, func() error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	req.BackendIDs[0], req.BackendIDs[1] = back.id, other
+	fresh := req
+	fresh.RequestID = "after-stop"
+	if _, err := n.e.CommitContent(bg, fresh); code(err) != api.CodeInvalidArgument {
+		t.Fatalf("new request with stopped backend: %v", err)
+	}
+	if err := n.e.ReleaseContent(bg, h.LeaseID); err != nil {
+		t.Fatal(err)
+	}
+	if replay, err := n.e.CommitContent(bg, req); err != nil || !reflect.DeepEqual(replay, first) {
+		t.Fatalf("reversed replay: %+v, %v", replay, err)
+	}
+	req.BackendIDs = []api.PluginID{other}
+	if _, err := n.e.CommitContent(bg, req); code(err) != api.CodeConflict {
+		t.Fatalf("changed selection: %v", err)
+	}
+	page, err := n.e.ListHistory(bg, api.ListHistoryRequest{Limit: 2})
+	if err != nil || len(page.Items) != 1 || page.Items[0].ID != first.HistoryID || page.Items[0].Origin.Kind != api.OriginKindExplicit {
+		t.Fatalf("expected one explicit history entry: %d, %v", len(page.Items), err)
+	}
+	if processed.Load() != 1 || back.calls.Load() != 1 {
+		t.Fatalf("processed %d times, dispatched %d times", processed.Load(), back.calls.Load())
+	}
+	writeReceiveE2EReceipt(t, "commit-normalization.json", map[string]any{
+		"history_rows": len(page.Items), "processor_calls": processed.Load(), "backend_calls": back.calls.Load(), "disposition": first.SyncDisposition,
+	})
+}
+
+func TestSubmissionOperationSurvivesResultEviction(t *testing.T) {
+	back := &fakeBackend{id: "test.capacity", pol: allTypes, targets: []string{"peer"}}
+	n := multiNodeWith(t, func(o *Options) {
+		o.Resources.MaxOperations = 1
+		o.Resources.MaxSubmissions = 1
+	}, back)
+	h := importText(t, n.e, "first")
+	req := api.CommitRequest{RequestID: "active", LeaseID: h.LeaseID, BackendIDs: []api.PluginID{back.id}}
+	first, err := n.e.CommitContent(bg, req)
+	requireDisposition(t, first, err, api.SyncQueued)
+	if err := n.e.ReleaseContent(bg, h.LeaseID); err != nil {
+		t.Fatal(err)
+	}
+	// Evict the completed result while its operation still occupies the only slot.
+	next := req
+	next.RequestID = "full"
+	next.LeaseID = importText(t, n.e, "second").LeaseID
+	full, err := n.e.CommitContent(bg, next)
+	if err != nil || full.Phase != api.SubmissionCommitted || full.HistoryID == "" || full.OperationID != "" ||
+		full.SyncDisposition != api.SyncFailed || full.SyncError == nil || full.SyncError.Code != api.CodeResourceExhausted {
+		t.Fatalf("operation capacity: %+v, %v", full, err)
+	}
+	if _, err := n.e.GetSubmission(bg, req.RequestID); code(err) != api.CodeNotFound {
+		t.Fatalf("evicted submission: %v", err)
+	}
+	replay, err := n.e.CommitContent(bg, req)
+	requireDisposition(t, replay, err, api.SyncQueued)
+	if replay.OperationID != first.OperationID || back.calls.Load() != 2 {
+		t.Fatalf("operation changed or dispatched again: %d backend calls", back.calls.Load())
+	}
+	back.finish(api.TargetSent)
+	if op := waitSend(t, n.e, first.OperationID); op.Outcome != api.OutcomeSuccess {
+		t.Fatalf("original operation: %+v", op)
+	}
+	if retry, err := n.e.CommitContent(bg, next); err != nil || !reflect.DeepEqual(retry, full) || back.calls.Load() != 2 {
+		t.Fatalf("retry after slot release: %+v, %v", retry, err)
+	}
+}
+
+func TestCommitContentDeviceSelectionAndHistoryResend(t *testing.T) {
+	var calls atomic.Int32
+	n := newContentNode(t, withTestProcessors(newPipelineProcessor("count", []string{plugin.EventCaptured}, func(context.Context, plugin.ProcessContext) error {
+		calls.Add(1)
+		return nil
+	})))
+	start(t, n)
+	a, b := newLegacy(t, n), newLegacy(t, n)
+	high, low := selfID(a.e), selfID(b.e)
+	if high < low {
+		high, low = low, high
+	}
+	h := importText(t, n.e, "selected devices")
+	pending, err := n.e.registerVerifiedDevice(remoteKey(t, 17), "Pending")
+	if err != nil || pending.Trust != api.DeviceTrustPending {
+		t.Fatalf("pending device: %v", err)
+	}
+	if _, err := n.e.CommitContent(bg, api.CommitRequest{RequestID: "pending", LeaseID: h.LeaseID, DeviceIDs: []api.DeviceID{low, api.DeviceID(pending.ID)}}); code(err) != api.CodeInvalidArgument || calls.Load() != 0 || historyTotal(t, n.e) != 0 {
+		t.Fatalf("pending target reached processing: %v, calls=%d", err, calls.Load())
+	}
+	if _, err := n.e.GetSubmission(bg, "pending"); code(err) != api.CodeNotFound {
+		t.Fatalf("retained invalid selection: %v", err)
+	}
+
+	for _, req := range []api.CommitRequest{
+		{RequestID: "local-device", LocalOnly: true, DeviceIDs: []api.DeviceID{low}},
+		{RequestID: "local-backend", LocalOnly: true, BackendIDs: []api.PluginID{api.BackendTailcat}},
+		{RequestID: "duplicate-device", DeviceIDs: []api.DeviceID{high, low, high}},
+	} {
+		req.LeaseID = h.LeaseID
+		if _, err := n.e.CommitContent(bg, req); code(err) != api.CodeInvalidArgument {
+			t.Fatalf("%s: %v", req.RequestID, err)
+		}
+	}
+	req := api.CommitRequest{RequestID: "devices", LeaseID: h.LeaseID, DeviceIDs: []api.DeviceID{high, low}}
+	first, err := n.e.CommitContent(bg, req)
+	requireDisposition(t, first, err, api.SyncQueued)
+	if first.HistoryID == "" || req.DeviceIDs[0] != high || req.DeviceIDs[1] != low {
+		t.Fatal("missing history or modified caller-owned device IDs")
+	}
+	if op := waitSend(t, n.e, first.OperationID); op.Outcome != api.OutcomeSuccess || len(op.Targets) != 2 {
+		t.Fatalf("device delivery: %+v", op)
+	}
+	if err := n.e.ReleaseContent(bg, h.LeaseID); err != nil {
+		t.Fatal(err)
+	}
+	req.DeviceIDs = []api.DeviceID{low, high}
+	if replay, err := n.e.CommitContent(bg, req); err != nil || !reflect.DeepEqual(replay, first) {
+		t.Fatalf("reversed device replay: %+v, %v", replay, err)
+	}
+	req.DeviceIDs = []api.DeviceID{low}
+	if _, err := n.e.CommitContent(bg, req); code(err) != api.CodeConflict {
+		t.Fatalf("changed device selection: %v", err)
+	}
+	resent, err := n.e.SendHistory(bg, api.SendHistoryRequest{RequestID: "resend", HistoryID: first.HistoryID, DeviceIDs: req.DeviceIDs})
+	requireDisposition(t, resent, err, api.SyncQueued)
+	if op := waitSend(t, n.e, resent.OperationID); resent.OperationID == first.OperationID || resent.HistoryID != first.HistoryID ||
+		op.Outcome != api.OutcomeSuccess || len(op.Targets) != 1 || op.Targets[0].TargetID != string(low) {
+		t.Fatal("resend did not deliver the existing record to the selected peer")
+	}
+	page, err := n.e.ListHistory(bg, api.ListHistoryRequest{Limit: 2})
+	if err != nil || len(page.Items) != 1 || page.Items[0].ID != first.HistoryID || calls.Load() != 1 {
+		t.Fatalf("history rows %d, processor calls %d, error %v", len(page.Items), calls.Load(), err)
 	}
 }

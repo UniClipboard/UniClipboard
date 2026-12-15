@@ -36,10 +36,7 @@ func sendText(t *testing.T, from, to node, s string) Operation {
 	t.Helper()
 	h := importText(t, from.e, s)
 	defer func() { _ = from.e.ReleaseContent(bg, h.LeaseID) }()
-	id, err := submit(from.e, h)
-	if err != nil {
-		t.Fatal(err)
-	}
+	id := commitQueued(t, from.e, h)
 	return waitSend(t, from.e, id)
 }
 
@@ -65,7 +62,7 @@ func TestReceiveBetweenEngines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, _ := submit(a.e, h)
+	id := commitQueued(t, a.e, h)
 	if o := waitSend(t, a.e, id); o.Outcome != api.OutcomeSuccess {
 		t.Fatalf("send = %+v", o)
 	}
@@ -264,7 +261,7 @@ func TestReceiverHonoursItsOwnSettings(t *testing.T) {
 
 	// Text off: only the file of a mixed clip is kept; a text-only clip vanishes.
 	h, _ := a.e.ImportContent(bg, api.ContentInput{Representations: []api.RepresentationInput{rep(MimeText, "words")}, Files: []api.FileInput{fileIn("f.bin", "file")}})
-	id, _ := submit(a.e, h)
+	id := commitQueued(t, a.e, h)
 	waitSend(t, a.e, id)
 	r := waitReceived(t, b.e, 1)[0]
 	if len(r.Content.Parts) != 1 || r.Content.Parts[0].Kind != api.PartFile || stored(b.e) != 0 || b.e.cs.Cache.Bytes() != 4 {
@@ -295,7 +292,7 @@ func TestReceiverHonoursItsOwnSettings(t *testing.T) {
 func TestReceivedFilesAreRemovedWithTheirContent(t *testing.T) {
 	a, b := pairedPair(t, nil)
 	h, _ := a.e.ImportContent(bg, api.ContentInput{Files: []api.FileInput{fileIn("f", "bytes")}})
-	id, _ := submit(a.e, h)
+	id := commitQueued(t, a.e, h)
 	waitSend(t, a.e, id)
 	r := waitReceived(t, b.e, 1)[0]
 	lease, err := b.e.RetainContent(bg, r.Content.ID)
@@ -331,7 +328,7 @@ func TestReceivedFilesAreRemovedWithTheirContent(t *testing.T) {
 func TestCloseAndStartupClearTheReceiveDirectory(t *testing.T) {
 	a, b := pairedPair(t, nil)
 	h, _ := a.e.ImportContent(bg, api.ContentInput{Files: []api.FileInput{fileIn("f", "bytes")}})
-	id, _ := submit(a.e, h)
+	id := commitQueued(t, a.e, h)
 	waitSend(t, a.e, id)
 	waitReceived(t, b.e, 1)
 	if err := b.e.Close(bg); err != nil {

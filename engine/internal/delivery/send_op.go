@@ -49,16 +49,15 @@ func (v BackendView) SendIntent() string {
 }
 
 // FilterBinding narrows the immutable submission for one automatic target.
-func (v *BackendView) FilterBinding(id api.PluginID, p api.BindingSyncPolicy, files bool) bool {
+func (v *BackendView) FilterBinding(p api.BindingSyncPolicy) bool {
 	effective := policy.ForBinding(v.BackendPolicy, policy.Send, p)
 	if effective == v.BackendPolicy {
 		return true
 	}
-	if !files || effective.Files {
-		v.Set = BuildBackendSendSet(v.Set.Content, effective, id == api.BackendTailcat)
-		if len(v.Set.Parts) > 0 {
-			return true
-		}
+	// The backend already removed unsupported representations.
+	v.Set = v.Set.Select(effective, true)
+	if len(v.Set.Parts) > 0 {
+		return true
 	}
 	if v.Filtered != nil {
 		*v.Filtered = true

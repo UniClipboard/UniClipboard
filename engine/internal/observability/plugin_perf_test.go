@@ -139,3 +139,18 @@ func TestPluginPerfSamplingAndFiltering(t *testing.T) {
 		t.Fatalf("expected only ext.ocr for runtime=proc, got %+v", procOnly.Series)
 	}
 }
+
+func (s *Service) SetPluginSnapshot(fn func() map[string]plugin.Plugin) {
+	s.probeMu.Lock()
+	s.snapshotPlugins = fn
+	s.probeMu.Unlock()
+}
+
+func (s *Service) SetProbePID(fn func(int) procmetrics.Snapshot) {
+	if fn == nil {
+		return
+	}
+	s.probeMu.Lock()
+	s.probePID = fn
+	s.probeMu.Unlock()
+}

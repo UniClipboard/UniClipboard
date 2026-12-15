@@ -89,7 +89,7 @@ Received 是实例内、有 TTL 的待应用视图，History 是跨重启的本�
 
 `ApplyHistoryRequest{HistoryID, ExpectedEpoch, ExpectedSequence}` 经 BeginApplyHistory 取得现有 ApplyTicket，共享 BeginApply 的唯一槽位、宿主能力校验、观察版本竞争和 ReportApplyResult 协议。仅 running/active 可调用；不要求联网、同步启用或仍信任原设备。历史已本地化，撤销配对不删除它。停止/挂起/应用能力撤销会使票据失效；仅同步暂停不使历史应用票据失效。
 
-历史使用写入的是已提交最终内容，不重新运行处理器、不产生新历史、不自动同步；回读用同一 token 建立基线，已知回声不触发捕获。成功报告产生只读 clipboard.pasted 通知，语义仅为宿主成功使用，不能断言其他应用已经粘贴。若 UI 要“再次发送”，显式 RetainHistoryContent 后 SubmitContent，按新的提交运行处理器并可生成新历史，原条目保持不变。
+历史使用写入的是已提交最终内容，不重新运行处理器、不产生新历史、不自动同步；回读用同一 token 建立基线，已知回声不触发捕获。成功报告产生只读 clipboard.pasted 通知，语义仅为宿主成功使用，不能断言其他应用已经粘贴。Use `SendHistory` to resend the existing record to selected devices. Preserve its processor sync prohibition. Do not rerun processors or insert another record.
 
 Action（插件主动变换）的结果是 origin=action 的新历史条目，由[Action 契约](clipboard-action-contract.md)定义；宿主随后对它调用 BeginApplyHistory，与普通历史使用一致，不凭时间接近判断回声。
 
@@ -163,7 +163,7 @@ commit 须先完成自有 blob 暂存与持久化，再在数据库事务内发�
 
 本机有效变化和 explicit 提交先处理/commit，再决定是否发送；同步关闭、无在线目标、插件禁发或无后端不应阻止 persist=true 写历史。baseline/empty/unchanged/echo 仍不入历史。远端先通过身份、同步过滤和资源准入，再进入 received/commit；persist=true 入库失败则不建立可应用条目。
 
-此约定扩展 Engine 契约中旧 Submit/Observe 的发送语义：[流水线提交契约](pipeline-contract.md) 已确定新增 CommitContent/GetSubmission、失败结果幂等缓存及观察结果扩展，原 SubmitContent 签名保留为兼容门面。旧 no_targets/sync_disabled/unsupported 返回值仅说明未安排发送，不能推断历史没有入库；新宿主使用结构化提交结果，避免重试重复 commit。
+Use `CommitContent` or `GetSubmission` to check the local result under the [pipeline contract](pipeline-contract.md). A missing operation ID or a dispatch failure does not imply a missing history row. Never repeat a saved commit with a fresh request ID.
 
 历史 List/Get/Retain 在 created/running/stopped 可用，stopping 仅允许 List/Get 和已有内容读取/释放；closed 返回 closed。Update/Delete 在 created/running 可用，包括 running/suspended；stopped/stopping 返回 invalid_state。Stop 后不再产生定时历史变更，查询仍按当前时间隐藏到期项，物理清理留给下次 New；Close 不删除有效持久历史。BeginApplyHistory 的运行条件见第 5 节。
 

@@ -68,6 +68,11 @@ tracks host application tickets and reports. A local commit need not create a di
 prove a host write. History retention and content lease lifetime are
 separate. See the [pipeline](pipeline.md) and [Engine contract](../contracts/engine-contract.md).
 
+Clipboard constructs one `PeerState` before Receive and Submission. Receive
+uses its checkpoint and application slot. Submission checks echoes against
+the same state. Clipboard sends paste notifications directly to the plugin chain.
+Devices owns both the pairing offer and candidate retry timers.
+
 Runtime coordinates the owners under the lifecycle lock. History owns its
 expiry timer. Clipboard invalidates pending applications and observations on
 suspension. Runtime retires the generation before it cancels work, drains
@@ -85,6 +90,11 @@ Device operations, content imports, clipboard writes and history queries use the
 as callers. The SDK and policy service attach their own validation methods
 to the field layout defined by `api.Settings`. The SDK translates internal
 errors. Each event reader copies queued object references before delivery.
+
+A subscription registers its reader at the revision captured under the runtime
+lock. Operations detaches mutable data before unlock. The SDK then sorts and
+projects those operations, oldest first in state and newest first in lists.
+Each call to `Snapshot` returns an independent copy of the initial state.
 
 Delivery builds a fresh backend list under the runtime
 lock. The SDK returns that list directly. Receive validates the declared parts

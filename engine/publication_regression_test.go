@@ -183,10 +183,7 @@ func TestReceivedSourceApplicationIsIndependent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, err := submit(a.e, h)
-	if err != nil {
-		t.Fatal(err)
-	}
+	id := commitQueued(t, a.e, h)
 	waitSend(t, a.e, id)
 	prior := waitReceived(t, b.e, 1)
 	if prior[0].Content.SourceApplication == nil {

@@ -57,31 +57,40 @@ type ApplyDetails struct {
 	AuditAttemptID     string
 }
 
+// PeerState owns the clipboard checkpoint, echo history and application slot.
+// Receive and Submission can use it before the host-facing service exists.
+type PeerState struct {
+	rt    *lifecycle.Lifetime
+	pol   *policy.Store
+	st    *store.Store
+	state State
+}
+
+func NewPeerState(rt *lifecycle.Lifetime, pol *policy.Store, st *store.Store) *PeerState {
+	return &PeerState{rt: rt, pol: pol, st: st}
+}
+
 // Service owns clipboard observation state, apply-slot serialization, echo
 // suppression, and history restore sync authorization.
 type Service struct {
+	*PeerState
+	notify   func(string, ...string)
 	instance ids.Instance
-	rt       *lifecycle.Lifetime
 	ev       *events.Stream
-	pol      *policy.Store
-	st       *store.Store
 	cs       *content.Store
 	hist     *history.Records
 	sub      *submission.Service
 	obs      *observability.Service
 	log      *slog.Logger
 	receipts ReceiptSource
-
-	state State
 }
 
 // ServiceConfig wires dependencies for clipboard.Service.
 type ServiceConfig struct {
+	Peers      *PeerState
+	OnObserver func(string, ...string)
 	Instance   ids.Instance
-	Runtime    *lifecycle.Lifetime
 	Events     *events.Stream
-	Policy     *policy.Store
-	Store      *store.Store
 	Content    *content.Store
 	History    *history.Records
 	Submission *submission.Service
@@ -92,11 +101,9 @@ type ServiceConfig struct {
 
 func NewService(cfg ServiceConfig) *Service {
 	return &Service{
+		PeerState: cfg.Peers, notify: cfg.OnObserver,
 		instance: cfg.Instance,
-		rt:       cfg.Runtime,
 		ev:       cfg.Events,
-		pol:      cfg.Policy,
-		st:       cfg.Store,
 		cs:       cfg.Content,
 		hist:     cfg.History,
 		sub:      cfg.Submission,
@@ -109,9 +116,9 @@ func NewService(cfg ServiceConfig) *Service {
 // State returns the underlying clipboard state machine (for tests).
 func (s *Service) State() *State { return &s.state }
 
-func (s *Service) CheckpointLocked() (string, uint64) { return s.state.Checkpoint() }
-func (s *Service) ForgetPeerLocked(peer string)       { s.state.ForgetPeer(peer) }
-func (s *Service) ResetEchoesLocked()                 { s.state.ResetEchoes() }
+func (s *PeerState) CheckpointLocked() (string, uint64) { return s.state.Checkpoint() }
+func (s *PeerState) ForgetPeerLocked(peer string)       { s.state.ForgetPeer(peer) }
+func (s *Service) ResetEchoesLocked()                   { s.state.ResetEchoes() }
 
 // SuspendLocked retires pending writes and observations before catch-up is deferred.
 func (s *Service) SuspendLocked() {
@@ -119,15 +126,15 @@ func (s *Service) SuspendLocked() {
 	s.state.ResetObservations()
 }
 
-func (s *Service) RememberEchoLocked(r Receipt, now time.Time) {
+func (s *PeerState) RememberEchoLocked(r Receipt, now time.Time) {
 	s.state.Remember(r, now)
 }
-func (s *Service) AppliedAfterLocked(peer string, seq uint64) bool {
+func (s *PeerState) AppliedAfterLocked(peer string, seq uint64) bool {
 	return s.state.AppliedAfter(peer, seq)
 }
 
 // IsPinnedLocked reports whether opaque is the receipt currently being applied.
-func (s *Service) IsPinnedLocked(opaque any) bool {
+func (s *PeerState) IsPinnedLocked(opaque any) bool {
 	cur := s.state.Current()
 	return cur != nil && !cur.Invalidated() && cur.Host.Receipt != nil && cur.Host.Receipt.Opaque == opaque
 }
@@ -225,12 +232,8 @@ func (s *Service) startObservationLocked(ctx context.Context, o api.Observation,
 	// Stop and admission share rt.Lock. Register the waiter before releasing it.
 	s.rt.Workers.Go(func() {
 		<-entry.Done
-		sub := Submission{
-			OperationID: string(entry.OperationID), HistoryID: string(entry.HistoryID),
-			LocalOnly: entry.LocalOnly, Committed: entry.Error == nil, Failure: entry.LegacyErr(),
-		}
 		s.rt.Lock()
-		s.state.Complete(record, s.rt.Active(), sub)
+		s.state.Complete(record, s.rt.Active(), entry)
 		s.rt.Unlock()
 	})
 	return nil

@@ -314,10 +314,7 @@ func TestOriginalImageLegacyPeerE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = a.e.ReleaseContent(bg, handle.LeaseID) }()
-	id, err := submit(a.e, handle)
-	if err != nil {
-		t.Fatal(err)
-	}
+	id := commitQueued(t, a.e, handle)
 	op := waitSend(t, a.e, id)
 	if len(op.Targets) != 1 || op.Targets[0].State != api.TargetFailed ||
 		op.Targets[0].Error == nil || op.Targets[0].Error.Code != api.CodeUnsupported ||
@@ -357,10 +354,7 @@ func TestOriginalImageV2LegacyPeerE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = a.e.ReleaseContent(bg, handle.LeaseID) }()
-	id, err := submit(a.e, handle)
-	if err != nil {
-		t.Fatal(err)
-	}
+	id := commitQueued(t, a.e, handle)
 	op := waitSend(t, a.e, id)
 	if len(op.Targets) != 1 || op.Targets[0].State != api.TargetFailed ||
 		op.Targets[0].Error == nil || op.Targets[0].Error.Code != api.CodeUnsupported ||
@@ -381,10 +375,7 @@ func TestOriginalImageV2LegacyPeerE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = a.e.ReleaseContent(bg, legacy.LeaseID) }()
-	legacyID, err := submit(a.e, legacy)
-	if err != nil {
-		t.Fatal(err)
-	}
+	legacyID := commitQueued(t, a.e, legacy)
 	if sent := waitSend(t, a.e, legacyID); len(sent.Targets) != 1 || sent.Targets[0].State != api.TargetSent {
 		t.Fatalf("v1 image was rejected by v2 gate: %+v", sent.Targets)
 	}
@@ -397,10 +388,7 @@ func TestOriginalImageV2LegacyPeerE2E(t *testing.T) {
 		return err == nil && len(devices) == 1 && len(devices[0].Bindings) == 1 &&
 			devices[0].Bindings[0].Connection != api.Connected && devices[0].Bindings[0].RelayRouteReady
 	})
-	offlineID, err := submit(a.e, handle)
-	if err != nil {
-		t.Fatal(err)
-	}
+	offlineID := commitQueued(t, a.e, handle)
 	offline := waitSend(t, a.e, offlineID)
 	if len(offline.Targets) != 1 || offline.Targets[0].State != api.TargetFailed ||
 		offline.Targets[0].Error == nil || offline.Targets[0].Error.Code != api.CodeUnsupported ||
@@ -410,10 +398,7 @@ func TestOriginalImageV2LegacyPeerE2E(t *testing.T) {
 	if items := received(b.e); len(items) != beforeOffline {
 		t.Fatalf("legacy target received an offline v2 image: %+v", items)
 	}
-	jpegID, err := submit(a.e, legacy)
-	if err != nil {
-		t.Fatal(err)
-	}
+	jpegID := commitQueued(t, a.e, legacy)
 	jpegSend := waitSend(t, a.e, jpegID)
 	if len(jpegSend.Targets) != 1 || jpegSend.Targets[0].State != api.TargetSent ||
 		jpegSend.Targets[0].TransportRoute != api.RouteRelay {
@@ -533,10 +518,11 @@ func deliverTextAndWait(t *testing.T, from, to *Engine, text string) {
 	before := len(received(to))
 	eventually(t, "clipboard text delivered", func() bool {
 		h := importText(t, from, text)
-		id, err := submit(from, h)
-		if err != nil {
+		commit, err := commitHandle(from, h)
+		if err != nil || commit.Phase != api.SubmissionCommitted || commit.SyncDisposition != api.SyncQueued || commit.OperationID == "" {
 			return false
 		}
+		id := commit.OperationID
 		op := waitSend(t, from, id)
 		if len(op.Targets) != 1 || op.Targets[0].State != api.TargetSent {
 			return false

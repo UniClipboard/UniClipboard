@@ -92,12 +92,50 @@ func checkSDK(old *packages.Package, current, previous, contract *types.Package)
 	}
 	removed := retiredExports(old.Types, current, previous, contract, moved)
 	checkFormerAliases(old, previous, contract, removed, moved)
-	checkContractMove(old.Types, previous, contract, moved)
+	retireSubmission(old.Types, current, previous, contract, removed)
+	checkContractMove(old.Types, previous, contract, moved, removed)
 	if len(removed) == 0 {
 		checkCompatibility(old.Types, current)
 		return
 	}
 	checkCompatibility(relocatedSDK(old, contract, moved, removed), current)
+}
+
+// Decision 0068 retires the method and its request together. Before the
+// contract move both parameter and result types belonged to the SDK root.
+func retireSubmission(old, current, previous, contract *types.Package, removed map[types.Object]bool) {
+	if contract.Scope().Lookup("SubmitRequest") != nil || current.Scope().Lookup("SubmitRequest") != nil {
+		return
+	}
+	owner := previous
+	if owner == nil {
+		owner = old
+	}
+	req, ok := owner.Scope().Lookup("SubmitRequest").(*types.TypeName)
+	if !ok || req.IsAlias() {
+		return
+	}
+	method := func(pkg *types.Package) types.Object {
+		if engine, ok := pkg.Scope().Lookup("Engine").(*types.TypeName); ok {
+			obj, _, _ := types.LookupFieldOrMethod(engine.Type(), true, pkg, "SubmitContent")
+			return obj
+		}
+		return nil
+	}
+	fn, ok := method(old).(*types.Func)
+	if !ok || method(current) != nil {
+		return
+	}
+	sig := fn.Signature()
+	if sig.Recv().Type().String() != "*"+root+".Engine" ||
+		sig.Params().Len() != 2 || sig.Params().At(0).Type().String() != "context.Context" ||
+		sig.Params().At(1).Type() != req.Type() || sig.Results().Len() != 2 ||
+		sig.Results().At(0).Type().String() != owner.Path()+".OperationID" ||
+		sig.Results().At(1).Type() != types.Universe.Lookup("error").Type() {
+		return
+	}
+	removed[fn] = true
+	removed[req] = true
 }
 
 func importedPackage(pkg *types.Package, path string) *types.Package {
@@ -198,7 +236,7 @@ func relocatedSDK(old *packages.Package, contract *types.Package, moved, removed
 		}
 	}
 	for id, obj := range old.TypesInfo.Uses {
-		if removed[obj] {
+		if removed[obj] && obj.Pkg() == old.Types {
 			id.Name = "_retired" + obj.Name()
 		}
 	}
@@ -206,7 +244,10 @@ func relocatedSDK(old *packages.Package, contract *types.Package, moved, removed
 	for path, pkg := range old.Imports {
 		imports[path] = pkg.Types
 	}
-	imports[contractPath] = contract
+	// Without a move, private baseline helpers may still use api.SubmitRequest.
+	if len(moved) != 0 {
+		imports[contractPath] = contract
+	}
 	for _, file := range old.Syntax {
 		// The method set was checked before replacing the receiver by an alias.
 		file.Decls = slices.DeleteFunc(file.Decls, func(decl ast.Decl) bool {
@@ -245,10 +286,10 @@ func relocatedSDK(old *packages.Package, contract *types.Package, moved, removed
 
 // The data package exposes only types and constants. During a move, check
 // both the original exports and the additions against their previous owners.
-func checkContractMove(sdk, previous, current *types.Package, moved map[types.Object]bool) {
+func checkContractMove(sdk, previous, current *types.Package, moved, removed map[types.Object]bool) {
 	if previous != nil {
 		for _, name := range previous.Scope().Names() {
-			if token.IsExported(name) && current.Scope().Lookup(name) == nil {
+			if token.IsExported(name) && current.Scope().Lookup(name) == nil && !removed[previous.Scope().Lookup(name)] {
 				log.Fatalf("missing public contract: %s", name)
 			}
 		}
@@ -263,28 +304,9 @@ func checkContractMove(sdk, previous, current *types.Package, moved map[types.Ob
 		}
 		after := current.Scope().Lookup(name)
 		if before == nil {
-			before = sdk.Scope().Lookup(name)
-			if moved[before] {
+			before = checkAddedContract(sdk, after, moved)
+			if before == nil {
 				continue
-			}
-			if name == "PluginProcessOptions" && moved[sdk.Scope().Lookup("PluginProcess")] {
-				proc := importedPackage(sdk, oldProcessPath)
-				if proc == nil || proc.Scope().Lookup("Options") == nil {
-					log.Fatal("missing plugin process options in baseline")
-				}
-				checkDataType(proc.Scope().Lookup("Options"), after)
-				continue
-			}
-			if name == "SyncError" && moved[sdk.Scope().Lookup("RestoreSyncResult")] {
-				checkSyncError(sdk.Scope().Lookup("Error"), after)
-				continue
-			}
-			if name == "Settings" {
-				checkSettingsData(before, after)
-				continue
-			}
-			if !movedConstant(before, moved) {
-				log.Fatalf("unexpected public contract: %s", name)
 			}
 		} else if _, ok := before.(*types.TypeName); ok {
 			checkDataType(before, after)
@@ -296,6 +318,35 @@ func checkContractMove(sdk, previous, current *types.Package, moved map[types.Ob
 			log.Fatalf("unexpected public contract: %s", name)
 		}
 	}
+}
+
+// Return the previous constant for value comparison. Type moves are checked here.
+func checkAddedContract(sdk *types.Package, after types.Object, moved map[types.Object]bool) types.Object {
+	name := after.Name()
+	before := sdk.Scope().Lookup(name)
+	if moved[before] {
+		return nil
+	}
+	if name == "PluginProcessOptions" && moved[sdk.Scope().Lookup("PluginProcess")] {
+		proc := importedPackage(sdk, oldProcessPath)
+		if proc == nil || proc.Scope().Lookup("Options") == nil {
+			log.Fatal("missing plugin process options in baseline")
+		}
+		checkDataType(proc.Scope().Lookup("Options"), after)
+		return nil
+	}
+	if name == "SyncError" && moved[sdk.Scope().Lookup("RestoreSyncResult")] {
+		checkSyncError(sdk.Scope().Lookup("Error"), after)
+		return nil
+	}
+	if name == "Settings" {
+		checkSettingsData(before, after)
+		return nil
+	}
+	if !movedConstant(before, moved) {
+		log.Fatalf("unexpected public contract: %s", name)
+	}
+	return before
 }
 
 // The restore snapshot retains the public fields of the SDK error, without

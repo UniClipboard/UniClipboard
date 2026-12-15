@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"slices"
-	"time"
 
 	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/fault"
@@ -152,38 +151,15 @@ type SubmissionEntry struct {
 	LocalOnly bool
 }
 
-func cloneFault(err *fault.Error) *fault.Error {
-	if err == nil {
-		return nil
-	}
-	cp := *err
-	return &cp
-}
-
 // Snapshot returns an immutable copy of the retained submission result.
 func (s *SubmissionEntry) Snapshot() SubmissionResult {
 	r := s.SubmissionResult
-	r.Error, r.SyncError = cloneFault(r.Error), cloneFault(r.SyncError)
+	r.Error, r.SyncError = r.Error.Clone(), r.SyncError.Clone()
 	r.BackendResults = slices.Clone(r.BackendResults)
 	for i := range r.BackendResults {
-		r.BackendResults[i].Error = cloneFault(r.BackendResults[i].Error)
+		r.BackendResults[i].Error = r.BackendResults[i].Error.Clone()
 	}
 	return r
-}
-
-// LegacyErr maps a committed result back to the SubmitContent error contract.
-func (s *SubmissionEntry) LegacyErr() *fault.Error {
-	switch {
-	case s.Error != nil:
-		return cloneFault(s.Error)
-	case s.SyncDisposition == api.SyncQueued || s.SyncDisposition == "":
-		return nil
-	case s.SyncDisposition == api.SyncNoTargets:
-		return fault.New(api.CodeNoTargets, "no paired device is connected")
-	case s.SyncDisposition == api.SyncFailed:
-		return cloneFault(s.SyncError)
-	}
-	return fault.New(api.CodeSyncDisabled, "sync is disabled for this content")
 }
 
 // Wait blocks until the submission completes or ctx ends.
@@ -203,7 +179,7 @@ func (s *SubmissionEntry) WaitResult(ctx context.Context) (SubmissionResult, err
 	}
 	r := s.Snapshot()
 	if r.Error != nil {
-		return r, cloneFault(r.Error)
+		return r, r.Error.Clone()
 	}
 	return r, nil
 }
@@ -216,18 +192,9 @@ type CatchupClipboard struct {
 	ReceiveGeneration uint64
 }
 
-// ListOperationsOldest returns retained published operations sorted oldest-first.
-func ListOperationsOldest(idx *Index, now time.Time) []Operation {
-	out := idx.List(now)
+// SortOldest orders detached snapshots after releasing the publication lock.
+func SortOldest(out []Operation) {
 	slices.SortFunc(out, func(a, b Operation) int {
 		return cmp.Or(cmp.Compare(a.CreatedAtMs, b.CreatedAtMs), cmp.Compare(a.ID, b.ID))
 	})
-	return out
-}
-
-// ListOperationsNewest returns retained published operations sorted newest-first.
-func ListOperationsNewest(idx *Index, now time.Time) []Operation {
-	out := ListOperationsOldest(idx, now)
-	slices.Reverse(out)
-	return out
 }

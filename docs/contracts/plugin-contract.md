@@ -165,7 +165,7 @@ Lua 处理器使用 ctx.item、ctx.policy 及 ctx:add_tag/remove_tag/set_persist
 
 Commit 表示接受最终不可变 Item/Policy；persist=true 成功入历史后才派发，写入失败不发送；persist=false 也能 commit 和同步，只保留操作期资源。committed 通知只带条目 ID；不持久条目无任何操作/租约持有后返回 not_found。
 
-ObserveClipboard 与显式 SubmitContent 均走 captured → processing → commit；显式提交不能绕过插件。RequestID 幂等检查在处理前完成，重复请求不重复运行插件。接收先校验身份与准入，再走 received、commit、宿主应用；首版不转发。
+`ObserveClipboard` admits changes separately from explicit `CommitContent` requests. Both run captured processors before commit. Engine checks request identity before processing so retries do not repeat plugin calls. Receipt validates identity and admission before received processing, commit and host application. It does not forward the item.
 
 处理器不能改写内容，因此没有自动写回、自动化深度或插件来源链。Action 的结果作为 origin=`action` 的新条目提交，来源条目不变，宿主之后经 BeginApplyHistory 写入系统剪贴板，见[Action 契约](clipboard-action-contract.md)。
 
@@ -538,7 +538,7 @@ list 显示 installed/ready、source、configured_enabled、running_version、re
 
 1. plugin SDK、描述/配置/顺序、进程生命周期与接口模板落地；补齐 RPC 帧、patch、流式 DTO 的机器可读 schema 与互操作测试。
 2. 握手不匹配、帧长度、并发流控、取消/超时、迟到响应、崩溃/重启、孤儿进程清理与资源回收测试。
-3. ObserveClipboard、SubmitContent、接收经统一流水线，幂等、防回环与失败回滚不变；历史 commit 写失败不发出，persist=false 仍可同步。
+3. Verify `ObserveClipboard`, `CommitContent` and receipt through the shared pipeline. Preserve idempotency, echo prevention and rollback. A failed history write blocks dispatch. An item with `persist=false` can still sync.
 4. tailcat builtin 装配、统一设备与传输身份独立初始化、信任撤销竞争与状态恢复；双节点文本/HTML/PNG/文件、长连接复用、挂起重连、故障不重发回归。
 5. Lua 沙箱、热替换、两语言只读/可变能力与错误策略测试。
 6. GitHub 默认分支/tag/commit、子目录、资产平台匹配/缺失、网络/限流分类、摘要失败禁止兜底、--build 只构建插件、安装回滚、启用/卸载测试；使用本地假服务。

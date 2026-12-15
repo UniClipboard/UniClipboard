@@ -29,6 +29,7 @@ func UnsupportedOriginalImage() *fault.Error {
 type SendSet struct {
 	Content *content.Object
 	Parts   []*content.Part
+	facts   []policy.PartInfo // Same order as Parts, shared by immutable views.
 	Hash    string
 	Total   int64
 }
@@ -68,7 +69,7 @@ func (s SendSet) SupportedBy(route store.RelayRoute) bool {
 		(route.OriginalImagesV2 || !s.ContainsV2OriginalImage())
 }
 
-func PolicyParts(parts []*content.Part) []policy.PartInfo {
+func policyParts(parts []*content.Part) []policy.PartInfo {
 	out := make([]policy.PartInfo, len(parts))
 	for i, p := range parts {
 		out[i] = policy.PartInfo{
@@ -88,23 +89,30 @@ func PolicyLimits(lim api.Limits, crossNetworkMax int64) policy.Limits {
 	}
 }
 
-func BuildSendSet(c *content.Object, sy api.BackendSyncPolicy) SendSet {
-	return BuildBackendSendSet(c, sy, true)
-}
-
-func BuildBackendSendSet(c *content.Object, sy api.BackendSyncPolicy, originalImages bool) SendSet {
-	set := SendSet{Content: c}
-	for _, idx := range policy.Rules(sy).SelectParts(policy.Send, PolicyParts(c.Parts), originalImages) {
-		p := c.Parts[idx]
-		set.Parts = append(set.Parts, p)
-		set.Total += p.Desc.Size
+// Select narrows a view. Per-device policy can never restore an omitted part.
+func (s SendSet) Select(sy api.BackendSyncPolicy, originalImages bool) SendSet {
+	indices := policy.Rules(sy).SelectParts(policy.Send, s.facts, originalImages)
+	if len(indices) != len(s.Parts) {
+		parts := make([]*content.Part, len(indices))
+		facts := make([]policy.PartInfo, len(indices))
+		for i, j := range indices {
+			parts[i], facts[i] = s.Parts[j], s.facts[j]
+		}
+		s.Parts, s.facts, s.Hash = parts, facts, ""
 	}
-	set.Hash = content.HashParts(set.Parts)
-	return set
+	if s.Hash == "" {
+		s.Total = 0
+		for _, p := range s.facts {
+			s.Total += p.Size
+		}
+		s.Hash = content.HashParts(s.Parts)
+	}
+	return s
 }
 
-func CrossNetworkFilesTooLarge(parts []*content.Part, maxBytes int64) bool {
-	return policy.CrossNetworkFilesTooLarge(PolicyParts(parts), maxBytes)
+// ContentParts describes the original parts before applying backend policy.
+func ContentParts(c *content.Object) SendSet {
+	return SendSet{Content: c, Parts: c.Parts, facts: policyParts(c.Parts)}
 }
 
 func ImageFileSendSet(ctx context.Context, c *content.Object) (SendSet, *fault.Error) {
@@ -112,7 +120,8 @@ func ImageFileSendSet(ctx context.Context, c *content.Object) (SendSet, *fault.E
 	if err != nil || part == nil {
 		return SendSet{}, err
 	}
-	return SendSet{Content: c, Parts: []*content.Part{part}, Hash: hash, Total: part.Desc.Size}, nil
+	parts := []*content.Part{part}
+	return SendSet{Content: c, Parts: parts, facts: policyParts(parts), Hash: hash, Total: part.Desc.Size}, nil
 }
 
 func RelayBodySize(message wire.Clip) int64 {

@@ -43,13 +43,11 @@ func TestLANDirectFilePolicyEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = a.e.ReleaseContent(bg, h.LeaseID) }()
-	id, err := a.e.SubmitContent(bg, api.SubmitRequest{
-		RequestID: "lan-file-policy", LeaseID: h.LeaseID, Origin: api.OriginExplicit, DeviceIDs: []api.DeviceID{selfID(b.e)},
+	result, err := a.e.CommitContent(bg, api.CommitRequest{
+		RequestID: "lan-file-policy", LeaseID: h.LeaseID, DeviceIDs: []api.DeviceID{selfID(b.e)},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	op := waitSend(t, a.e, id)
+	requireDisposition(t, result, err, api.SyncQueued)
+	op := waitSend(t, a.e, result.OperationID)
 	if op.Outcome != api.OutcomeFailed || len(op.Targets) != 1 || op.Targets[0].TransportRoute != api.RouteLANDirect ||
 		op.Targets[0].Error == nil || op.Targets[0].Error.Code != api.CodeSyncDisabled || len(received(b.e)) != 0 {
 		t.Fatal("disabled file policy did not reject the LAN offer locally")
@@ -89,13 +87,11 @@ func TestLANDirectExplicitFilesEndToEnd(t *testing.T) {
 	peer := selfID(b.e)
 	ctx, cancel := context.WithTimeout(bg, 30*time.Second)
 	defer cancel()
-	id, err := a.e.SubmitContent(ctx, api.SubmitRequest{
-		RequestID: "explicit-lan-file-batch", LeaseID: h.LeaseID, Origin: api.OriginExplicit, DeviceIDs: []api.DeviceID{peer},
+	result, err := a.e.CommitContent(ctx, api.CommitRequest{
+		RequestID: "explicit-lan-file-batch", LeaseID: h.LeaseID, DeviceIDs: []api.DeviceID{peer},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	op := waitSend(t, a.e, id)
+	requireDisposition(t, result, err, api.SyncQueued)
+	op := waitSend(t, a.e, result.OperationID)
 	if op.Outcome != api.OutcomeSuccess || len(op.Targets) != 1 || op.Targets[0].TransportRoute != api.RouteLANDirect || op.Targets[0].ReceiptStage != api.ReceiptStageRemoteReceived {
 		t.Fatalf("missing LAN Direct delivery receipt: %+v", op)
 	}
@@ -124,13 +120,11 @@ func TestLANDirectExplicitFilesEndToEnd(t *testing.T) {
 		t.Fatalf("LAN Direct receive did not record history: %+v %v", items, err)
 	}
 	updateSettings(t, b.e, func(s *Settings) { s.Sync.Enabled = false })
-	paused, err := a.e.SubmitContent(ctx, api.SubmitRequest{
-		RequestID: "rejected-lan-file-batch", LeaseID: h.LeaseID, Origin: api.OriginExplicit, DeviceIDs: []api.DeviceID{peer},
+	pausedResult, err := a.e.CommitContent(ctx, api.CommitRequest{
+		RequestID: "rejected-lan-file-batch", LeaseID: h.LeaseID, DeviceIDs: []api.DeviceID{peer},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	rejected := waitSend(t, a.e, paused)
+	requireDisposition(t, pausedResult, err, api.SyncQueued)
+	rejected := waitSend(t, a.e, pausedResult.OperationID)
 	if rejected.Outcome != api.OutcomeFailed || len(rejected.Targets) != 1 || rejected.Targets[0].Error == nil || rejected.Targets[0].Error.Code != api.CodeSyncDisabled {
 		t.Fatalf("paused receiver did not reject the offer explicitly: %+v", rejected)
 	}

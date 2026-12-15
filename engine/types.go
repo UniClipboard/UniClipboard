@@ -8,7 +8,6 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/operations"
 	syncpolicy "github.com/uniclipboard/unic/engine/internal/policy"
-	"github.com/uniclipboard/unic/engine/internal/submission"
 )
 
 // Settings retains the SDK Validate method and its public error type.
@@ -157,16 +156,6 @@ func cloneState(s State) State {
 		return o
 	})
 	return s
-}
-
-func inSubmitRequest(v api.SubmitRequest) submission.SubmitRequest {
-	return submission.SubmitRequest{
-		RequestID:  v.RequestID,
-		LeaseID:    v.LeaseID,
-		Origin:     v.Origin,
-		BackendIDs: slices.Clone(v.BackendIDs),
-		DeviceIDs:  slices.Clone(v.DeviceIDs),
-	}
 }
 
 func outOperation(v operations.Operation) Operation {

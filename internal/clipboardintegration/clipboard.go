@@ -748,15 +748,17 @@ func (c *Clipboard) Send(ctx context.Context, s clip.Snapshot) error {
 	if lease == "" {
 		return nil // nothing the engine can carry: the clipboard is set, nothing to send
 	}
-	_, err = c.e.SubmitContent(ctx, engineapi.SubmitRequest{RequestID: engineapi.RequestID("send-" + randID()), LeaseID: lease, Origin: engineapi.OriginExplicit})
-	var ee *engine.Error
-	switch {
-	case err == nil:
-		c.emit(api.Event{Kind: "sent", Info: describe(back)})
-	case errors.As(err, &ee) && (ee.Code == engineapi.CodeNoTargets || ee.Code == engineapi.CodeSyncDisabled):
-		// Set locally; there is nobody to send to, or sync is paused.
-	default:
+	op, err := c.e.SubmitClipboard(ctx, api.AdapterSubmit{
+		RequestID: engineapi.RequestID("send-" + randID()), LeaseID: lease, Origin: engineapi.OriginExplicit,
+	})
+	if err != nil {
+		if ee, ok := errors.AsType[*engine.Error](err); ok && (ee.Code == engineapi.CodeNoTargets || ee.Code == engineapi.CodeSyncDisabled) {
+			return nil // The local copy succeeded without a transfer.
+		}
 		return err
+	}
+	if op != "" {
+		c.emit(api.Event{Kind: "sent", Info: describe(back)})
 	}
 	return nil
 }

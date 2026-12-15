@@ -360,10 +360,7 @@ func testPairedPeerReopens(t *testing.T, sc reconnectScenario) {
 	for i, peers := range [][2]testPeer{{returning, online}, {online, returning}} {
 		from, to := peers[0], peers[1]
 		text := []string{"Clipboard text from the returning device", "Clipboard text from the online device"}[i]
-		id, err := submit(from.e, importText(t, from.e, text))
-		if err != nil {
-			t.Fatal(err)
-		}
+		id := commitQueued(t, from.e, importText(t, from.e, text))
 		op := waitSend(t, from.e, id)
 		if op.Outcome != api.OutcomeSuccess || len(op.Targets) != 1 || op.Targets[0].State != api.TargetSent {
 			t.Fatalf("send after reconnect: %+v", op)

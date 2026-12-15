@@ -208,11 +208,11 @@ func verifySharedSendSupersession(t *testing.T, sender *Engine, control *http.Cl
 		return workerControl(control, http.MethodGet, "/state", nil, &balance) == nil && balance.Put.Waiting
 	})
 	replacement := importText(t, sender, "explicit replacement")
-	id, err := sender.SubmitContent(ctx, api.SubmitRequest{
-		RequestID: "replace-shared", Origin: api.OriginExplicit, LeaseID: replacement.LeaseID, DeviceIDs: []api.DeviceID{target},
+	result, err := sender.CommitContent(ctx, api.CommitRequest{
+		RequestID: "replace-shared", LeaseID: replacement.LeaseID, DeviceIDs: []api.DeviceID{target},
 	})
-	labMust(t, err)
-	op := waitSend(t, sender, id)
+	requireDisposition(t, result, err, api.SyncQueued)
+	op := waitSend(t, sender, result.OperationID)
 	if len(op.Targets) != 1 || op.Targets[0].ReceiptStage != api.ReceiptStageRelayStored {
 		t.Fatal("new send did not finish while other recipients' shared upload was blocked")
 	}

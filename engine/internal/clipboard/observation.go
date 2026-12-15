@@ -10,6 +10,7 @@ import (
 
 	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/fault"
+	"github.com/uniclipboard/unic/engine/internal/operations"
 )
 
 // Serial excludes observation and application during read-back I/O. The
@@ -198,31 +199,34 @@ func (s *State) Admit(o api.Observation, key string, start func(*Record) *fault.
 	return a, nil
 }
 
-// A capture can commit locally while dispatch fails. Only a committed
-// local-only capture bypasses the ordinary submission result.
-type Submission struct {
-	OperationID, HistoryID string
-	LocalOnly, Committed   bool
-	Failure                *fault.Error
-}
-
 // Complete also wakes detached waiters. Neither a late result nor a failed
 // submission may move the current baseline.
-func (s *observations) Complete(r *Record, active bool, sub Submission) {
-	r.result = Result{HistoryID: sub.HistoryID}
+func (s *observations) Complete(r *Record, active bool, sub *operations.SubmissionEntry) {
+	r.result = Result{HistoryID: string(sub.HistoryID)}
+	failure := sub.Error
+	if failure == nil && sub.SyncDisposition == api.SyncFailed {
+		failure = sub.SyncError
+	}
 	switch {
-	case sub.LocalOnly && sub.Committed:
+	case sub.LocalOnly && sub.Error == nil:
 		r.result.Disposition = api.DispLocalOnly
-	case sub.Failure == nil || sub.Failure.Code == "":
-		r.result.Disposition, r.result.OperationID = api.DispSubmitted, sub.OperationID
-	case sub.Failure.Code == api.CodeNoTargets:
+	case failure != nil:
+		switch failure.Code {
+		case api.CodeNoTargets:
+			r.result.Disposition = api.DispNoTargets
+		case api.CodeSyncDisabled:
+			r.result.Disposition = api.DispDisabled
+		case api.CodeLimitExceeded:
+			r.result.Disposition = api.DispTooLarge
+		default:
+			r.err = failure
+		}
+	case sub.SyncDisposition == api.SyncNoTargets:
 		r.result.Disposition = api.DispNoTargets
-	case sub.Failure.Code == api.CodeSyncDisabled:
-		r.result.Disposition = api.DispDisabled
-	case sub.Failure.Code == api.CodeLimitExceeded:
-		r.result.Disposition = api.DispTooLarge
+	case sub.SyncDisposition == api.SyncQueued || sub.SyncDisposition == "":
+		r.result.Disposition, r.result.OperationID = api.DispSubmitted, string(sub.OperationID)
 	default:
-		r.err = sub.Failure
+		r.result.Disposition = api.DispDisabled
 	}
 	if s.latest == r && active && r.err == nil {
 		s.baseline = r.pending

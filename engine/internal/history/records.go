@@ -122,15 +122,6 @@ func Open(dataDir, instance string, st *store.Store, maxBytes int64) (*Records, 
 	return h, ids, nil
 }
 
-func (h *Records) BeginPublication() func() {
-	h.Visibility.Lock()
-	h.Writer.Lock()
-	return func() {
-		h.Writer.Unlock()
-		h.Visibility.Unlock()
-	}
-}
-
 func (h *Records) refresh() {
 	if _, size, err := h.db.HistoryTotals(); err == nil {
 		h.Bytes.Store(size)

@@ -311,10 +311,7 @@ func TestSendFailureDiagnosticsAndStructuredLogs(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			opID, err := submit(na.e, h)
-			if err != nil {
-				t.Fatal(err)
-			}
+			opID := commitQueued(t, na.e, h)
 			op := waitSend(t, na.e, opID)
 			if len(op.Targets) != 1 || op.Targets[0].State != api.TargetFailed || op.Targets[0].Error == nil {
 				t.Fatalf("op = %+v", op)

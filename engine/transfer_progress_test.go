@@ -365,10 +365,7 @@ func TestAckTimeoutPreservesLocalWrittenUncertainOutcome(t *testing.T) {
 	b := newNodeWithPlugin(t, bp)
 	pairCustomPair(t, a, b)
 
-	id, err := submit(a.e, importText(t, a.e, "ack-timeout-body"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	id := commitQueued(t, a.e, importText(t, a.e, "ack-timeout-body"))
 	op := waitSend(t, a.e, id)
 	if op.Outcome != api.OutcomeFailed || len(op.Targets) != 1 {
 		t.Fatalf("op = %+v, want failed on ACK timeout", op)
@@ -395,10 +392,7 @@ func TestRevocationCancelsAckWaitImmediately(t *testing.T) {
 	b := newNodeWithPlugin(t, bp)
 	pairCustomPair(t, a, b)
 
-	id, err := submit(a.e, importText(t, a.e, "revoke-during-ack"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	id := commitQueued(t, a.e, importText(t, a.e, "revoke-during-ack"))
 
 	// Wait until target reaches awaiting_receipt (local_written while still sending).
 	deadline := time.Now().Add(5 * time.Second)

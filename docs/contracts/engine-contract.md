@@ -149,7 +149,7 @@ Engine owns the persistent history and processing pipeline. Hosts use the SDK fo
 
 ### Submission and Actions
 
-The [submission contract](pipeline-contract.md) defines `CommitContent`, `CommitAutomaticText` and `GetSubmission`, request idempotency, and the legacy `SubmitContent` facade. A commit can save history when sync is disabled or no backend or target is available. Check the commit result to determine whether history was saved. Use `CommitAutomaticText` for authorized host capture outside the clipboard and `ObserveClipboard` for actual system clipboard observations.
+The [submission contract](pipeline-contract.md) defines request identity and result retention for `CommitContent`, `CommitAutomaticText` and `GetSubmission`. A commit can save history when sync is disabled or no backend or target is available. Check the commit result to determine whether history was saved. Use `CommitAutomaticText` for authorized host capture outside the clipboard and `ObserveClipboard` for actual system clipboard observations.
 
 Processors can annotate content. The host calls `ListActions` and runs a selected Action with `RunAction`. A successful Action produces a new history entry with origin `action`. The host can apply that entry through `BeginApplyHistory`. See the [Action contract](clipboard-action-contract.md) and [RPC core protocol](plugin-rpc-contract.md).
 
@@ -230,10 +230,10 @@ func (e *Engine) ReadContent(ctx context.Context, lease LeaseID, part PartID) (*
 func (e *Engine) LocalFilePath(ctx context.Context, lease LeaseID, part PartID) (string, error)
 func (e *Engine) FileReference(ctx context.Context, lease LeaseID, part PartID) (string, error)
 func (e *Engine) ReleaseContent(ctx context.Context, lease LeaseID) error
-func (e *Engine) CommitContent(ctx context.Context, req CommitRequest) (SubmissionResult, error)
+func (e *Engine) CommitContent(ctx context.Context, req api.CommitRequest) (SubmissionResult, error)
 func (e *Engine) CommitAutomaticText(ctx context.Context, req AutomaticTextRequest) (SubmissionResult, error)
 func (e *Engine) GetSubmission(ctx context.Context, id RequestID) (SubmissionResult, error)
-func (e *Engine) SubmitContent(ctx context.Context, req SubmitRequest) (OperationID, error)
+func (e *Engine) SendHistory(ctx context.Context, req api.SendHistoryRequest) (SubmissionResult, error)
 func (e *Engine) GetOperation(ctx context.Context, id OperationID) (Operation, error)
 func (e *Engine) ListOperations(ctx context.Context) ([]Operation, error)
 func (e *Engine) DiscardReceive(ctx context.Context, id OperationID) error
@@ -281,7 +281,7 @@ func (s *Subscription) Close() error
 
 DataDir、InboxDir 和 ResourcePolicy 只在 New 设置；历史扩展另有 `Options.History`，见历史契约。桌面配置中的 `storage.inbox` 修改继续显示需重启。文件加载失败信息由桌面配置层持有，不能作为 SDK 配置状态的底层错误直接转发。
 
-`RuntimeState` 为 `active` 或 `suspended`，默认 active。suspended 禁止新网络操作并关闭现有监听和会话；active 后重新建立监听与重连。`Sync.Enabled=false` 仍保留连接，新的提交返回 `sync_disabled`，新接收读完丢弃。已开始传输不因同步开关变化回滚，应用前还须重新检查开关。
+`RuntimeState` defaults to `active`. Switching to `suspended` blocks new network operations and closes listeners and sessions. Returning to `active` restarts listening and reconnection. `Sync.Enabled=false` keeps sessions open. Local commits can still succeed with `SyncDisposition=disabled`. Engine discards new incoming content after reading it and rechecks sync before application. Pausing sync cannot undo a completed transfer.
 
 `NotifyNetworkChanged` requests network re-evaluation. It resets reconnect backoff for offline devices and schedules a bounded application-layer liveness probe for connected sessions. A failed probe can close a half-open session. The existing identity remains in use. A subsequent authenticated session can independently start the negotiated catch-up exchange.
 
@@ -362,12 +362,12 @@ Trusted `Device` results also include `SyncCompatibility` (`sync_compatibility` 
 
 ### 6.2 提交与操作
 
-`SubmitRequest{RequestID, LeaseID, Origin}`：Origin 为 `explicit` 或 `clipboard`。clipboard 提交由 ObserveClipboard 产生，外部调用 SubmitContent 只接受 explicit，避免绕过观察顺序。当前目标是提交瞬间已配对且 connected 的设备，不含随后上线设备。
+Use `CommitContent` as the sole SDK entry for explicit submission of leased content. Engine sets the origin to `explicit`. Use `ObserveClipboard` for clipboard changes.
 
 - A submission with no eligible targets returns `no_targets` without a send
   operation. A retained automatic text item can remain eligible for a later
   [reconnect catch-up request](#clipboard-catch-up-on-reconnect).
-- 提交点为创建 operation 并持有内部内容引用；返回后调用者可释放 LeaseID。显式提交即使内容相同也可发送一次。
+- Engine holds its own content reference on admission. The caller can release its lease after the call. A new explicit request can send identical content again. A local commit can succeed without creating an operation. Only `queued` supplies an `OperationID`. Inspect `BackendResults` for individual decisions and `SyncError` for an aggregate dispatch failure.
 - `Operation` 含 ID、RequestID、Kind、可选 HistoryID（关联持久历史条目）、CreatedAtMs、UpdatedAtMs、Phase、Targets、Outcome、Error。发送 Targets 中每项有 BackendID、TargetKind、TargetID、PeerID、State、可选 ReceiptStage（`local_written`/`remote_received`/`remote_discarded`）、可选内存态 Progress（`BytesSent`/`TotalBytes`/`PartIndex`/`PartCount`，不写 SQLite 且不含文件名/路径）与结构化错误；State 为 `queued`/`sending`/`sent`/`discarded`/`failed`/`superseded`。运行中总 Phase 为 queued/sending，全部目标终止后为 completed；Outcome 为 success/partial/failed/superseded，只有全部 sent 才为 success，全部 superseded 才为 superseded，sent 和其他终态（含 discarded）混合为 partial，其余为 failed。
 - Each peer-session backend keeps one active and one waiting send per device. A newer send replaces the waiting send when its priority is equal or higher. Explicit sends have higher priority. An automatic send submitted behind a waiting explicit send completes that target as `superseded`. A new explicit send requests cancellation of an active automatic send to the same device. Cancellation closes the target as `superseded` when it wins. A verified sent or discarded result that wins keeps its receipt. Cancellation leaves other targets and the local history record independent.
 - Cancelling a submission removes its pending peer targets and signals its active peer transfers. An unfinished target that cancellation stops ends as `failed` with code `cancelled`. Terminal targets retain their receipts.
@@ -379,7 +379,7 @@ Trusted `Device` results also include `SyncCompatibility` (`sync_compatibility` 
   State transitions and terminal results publish immediately.
 - A receiver size-limit rejection keeps the target state `discarded` and receipt stage `remote_discarded`, with target `Error.Code=limit_exceeded`. The operation outcome remains `failed` when no target succeeds. Generic discards from older peers have no target error. Android send surfaces show the structured reason when present and use an accurate generic fallback otherwise.
 - 入站 `peer_sessions` 传输同样由内存态 `Operation`（`Kind=receive`、`Phase=receiving` → `completed`）跟踪：`Operation.Receive` 携带 `BackendID`、`PeerID`、`State`（`receiving`/`committed`/`discarded`/`failed`）、`ContentKind`、`FileCount` 与 `ReceiveProgress`（`BytesReceived`/`TotalBytes`/`PartIndex`/`PartCount`，不写 SQLite 且不含文件名/路径/正文）。调用 `DiscardReceive(ctx, id)` 可中止在途接收：立即停止写盘、清理未发布暂存与预留、将操作转为 `discarded` 并向后端返回 `outcome=discarded`（未知 ID 返回 `not_found`，非接收操作返回 `invalid_argument`，已提交完成返回 `conflict`，已放弃幂等成功）。
-- Submit、Join、Pair 的 RequestID 必填，实例内幂等：保留期内相同类型和语义参数返回相同 OperationID，不重复执行；参数不同报 conflict。重复识别先于租约有效性验证；内部仅保留敏感参数的不可逆校验值，不存储到公共 DTO。超出保留期后调用者须用新 RequestID，不承诺去重。
+- Commit, join and pair requests require a `RequestID`. Within the instance, a matching retained request reuses its result or operation. Different parameters return `conflict`. Engine checks identity before lease validity. Store only irreversible digests of sensitive inputs for identity checks. Exclude those inputs from public results. Use a new ID for new work after retention expires.
 - 其他方法除明确声明幂等外，不提供隐式重试；context 超时不能被解释为“操作一定未提交”。
 
 #### Clipboard catch-up on reconnect
@@ -404,7 +404,7 @@ and [local audit](local-audit-contract.md#reconnect-catch-up-evidence).
 
 ### 6.3 Device selection and temporary transfer
 
-- `CommitRequest.DeviceIDs` limits a send to named paired devices. `nil` selects all devices. Empty, unknown, revoked or repeated selections return `invalid_argument`. Selection is part of request idempotency; changing it under the same RequestID returns `conflict`. Only peer-session backends dispatch selected sends. Offline targets retain the `no_targets` disposition.
+- For new requests, `CommitRequest.DeviceIDs` limits a send to named paired devices. `nil` selects all devices. Empty, unknown, pending, revoked or repeated selections return `invalid_argument`. Selection is part of request idempotency; changing it under the same RequestID returns `conflict`. Only peer-session backends dispatch selected sends. An offline peer can still queue work through a relay. A backend with no eligible target or route reports `no_targets`.
 - `CommitRequest.LocalOnly` skips dispatch for this request and returns
   `not_requested` without a send operation. Local processing and history
   policies apply. The request must omit both target selections. Changing
@@ -489,7 +489,7 @@ ReportApplyResult 对同 token、相同结果幂等；不同结果或过期代�
 
 Keep the write and read-back window short. Attribute the result to this ticket using evidence from the platform write and the current snapshot. An observed generation or transferable marker alone does not prove write ownership. If a completed write cannot be attributed, close the ticket with `deferred` or `failed`, then preserve any readable ambiguous snapshot as a local-only change. Process a verified new copy normally. Native acceptance must exercise competing writes and same-content copies.
 
-CLI“写入并发送”由宿主执行本地写入、回读、建立抑制回传基线，再调用 SubmitContent(explicit)；失败阶段分别呈现。SDK 不提供一个假装跨系统剪贴板和网络原子提交的方法。
+For a clipboard write and send, write once, read back the clipboard, establish the new baseline and call `CommitContent` once with the readback lease if one exists. The clipboard write and network dispatch are independent. Report write, commit and dispatch failures separately. Never retry a saved item with a fresh request ID.
 
 ## 9. 状态与事件
 
@@ -530,7 +530,7 @@ CLI“写入并发送”由宿主执行本地写入、回读、建立抑制回�
 |---|---|
 | daemon 打开 Store、创建身份、启动 tailcat | Engine New/Start/Close 接管默认实现和所有权 |
 | engine.watch / Board.Read / Board.Write | 桌面剪贴板适配负责轮询、串行写入和 Observe/Apply 协议 |
-| SetLocal 等待轮询广播 | 宿主显式写入、回读基线、SubmitContent，一次用户请求只发送一次 |
+| SetLocal and polling | Write once, read back, rebase and call `CommitContent` once |
 | api.Handler 直接读 Store/engine 内部类型 | 转换公开 DTO，保留 /v1 的旧响应；地址通过显式 Export 获取 |
 | config.Manager | 保留 TOML 与热加载，映射 Settings 的完整更新与错误展示 |
 | 直接导出接收文件路径 | 桌面适配持有租约，经 `LocalFilePath` 取得路径写入系统剪贴板，不再复制 |
@@ -582,7 +582,7 @@ The numbered notes below record the initial SDK implementation. Use the linked f
 15. **Send policy and limits**. Apply the current `Sync` settings to the
     submitted content. Text and HTML use Text. PNG, JPEG, TIFF, WebP, GIF,
     HEIC, and HEIF use Images.
-    Files use Files. An empty view returns `sync_disabled`. The hash covers
+    Files use Files. A backend that filters out all parts queues no work. The hash covers
     the final view. Check limits at submission, then check the current
     settings again at dispatch. The target fails if its limit is exceeded
     or sync has paused.
@@ -597,7 +597,7 @@ The numbered notes below record the initial SDK implementation. Use the linked f
 25. **回声**：应用成功后基线取宿主读回的内容，因此系统补充格式不会造成回传。`AppliedToken` 只对未完成的当前 ticket 有效，否则 `conflict`。ticket 未完成期间出现不带 token 的真实本地变化，视为用户新复制：照常处理，并使该 ticket 的成功报告 `conflict`（ticket 随之以 failed 结束、接收条目回到可再次应用）。
 26. **ticket 作废**：挂起、停止、同步暂停、宿主应用能力不再 `available` 都会作废当前 ticket：条目解锁，但槽位保持占用直到宿主报告结果（成功报告会 `conflict`，failed/deferred 正常结束）。无观察能力的宿主（`Observe` 不可用）可以不带 epoch 调用 `BeginApply` 和报告 applied，不更新基线。
 27. **应用条目的生存**：被应用的接收条目不受容量淘汰、TTL 和 `DismissReceived`（`in_use`）影响，即使已过期仍在列表中；应用结束后立即按 TTL 处理。
-29. **桌面适配的约定**：适配器把剪贴板快照只保留 text/html/png 与普通文件，文件以引用导入；无法表示的内容（文件夹、超限、只有厂商格式）按“剪贴板已清空”上报，因此之后复制别的内容仍是真实变化。应用成功后适配器会把条目移出接收列表（`DismissReceived`），接收文件的生命周期只由剪贴板上的租约决定，被新内容替换后立即释放。显式发送（CLI/GUI 的写入并发送）先写入、回读，再以新 epoch 的 baseline 建立基线，最后 `SubmitContent`，一次请求只发送一次。
+29. **桌面适配的约定**：适配器把剪贴板快照只保留 text/html/png 与普通文件，文件以引用导入；无法表示的内容（文件夹、超限、只有厂商格式）按“剪贴板已清空”上报，因此之后复制别的内容仍是真实变化。应用成功后适配器会把条目移出接收列表（`DismissReceived`），接收文件的生命周期只由剪贴板上的租约决定，被新内容替换后立即释放。For explicit write and send, establish the readback baseline in a new epoch before the single `CommitContent` call.
 30. **桌面 HTTP /v1**：`GET /v1/status` 不含地址/票据，也不触发签发。显式 `POST /v1/pairing-ticket` 返回 `{"ticket":"unic-pair:…"}`，响应禁止缓存，CLI `unic device addr` 与 GUI 生成票据使用它。`POST /v1/pending/{id}/approve` 必须提交 `{"fingerprint":"…","revision":1,"bindings":[{"id":"…","revision":1}]}`，修订均来自待批准列表；遗漏/坏 JSON 报 400，指纹不符或设备/待批准关联集合变化报 409。`ApproveDeviceRequest{ID, ExpectedRevision, ExpectedFingerprint, Bindings []BindingRequest}` 由 `Engine.ApproveDevice` 在一个事务中批准设备及完整待批准关联；已信任设备也不可跳过指纹。CLI `unic device approve <id> '<另一端指纹>'`，GUI 回传所展示的完整快照。事件的 `Info` 不携带正文摘要，只写 `text`、`image`、`N files`；`pending` 事件的 `Info` 仍是 `code` 或介绍人名称。
 
 

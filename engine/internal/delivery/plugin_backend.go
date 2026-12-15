@@ -77,9 +77,12 @@ func (b *PluginBackend) ID() api.PluginID                { return b.id }
 func (b *PluginBackend) Kind() api.TransportKind         { return b.kind }
 func (b *PluginBackend) SyncBackend() plugin.SyncBackend { return b.sb }
 func (b *PluginBackend) Spec() plugin.Spec               { return b.spec }
-func (b *PluginBackend) ImageFilesAsImages() bool        { return b.imageFilesAsImages }
-func (b *PluginBackend) Preparing() bool                 { return b.preparing.Load() }
-func (b *PluginBackend) SetPreparing(v bool)             { b.preparing.Store(v) }
+
+// Channel conversion is host-configured independently of a plugin's spec.
+func (b *PluginBackend) externalChannels() bool   { return b.spec.ExternalChannels }
+func (b *PluginBackend) ImageFilesAsImages() bool { return b.imageFilesAsImages }
+func (b *PluginBackend) Preparing() bool          { return b.preparing.Load() }
+func (b *PluginBackend) SetPreparing(v bool)      { b.preparing.Store(v) }
 
 // EnabledChannels returns IDs of currently enabled channels for this backend.
 func (b *PluginBackend) EnabledChannels() []string {

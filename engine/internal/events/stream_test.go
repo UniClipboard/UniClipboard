@@ -13,18 +13,18 @@ func TestStreamSnapshotCapOverflowAndClose(t *testing.T) {
 	var s Stream
 	s.Configure(1, 2)
 
-	sub, err := SubscribeWithSnapshot(&s, func() (uint64, error) {
+	rev, sub, err := SubscribeWithSnapshot(&s, func() (uint64, error) {
 		return s.Revision(), nil
-	}, nil)
+	})
 	if err != nil {
 		t.Fatalf("SubscribeWithSnapshot: %v", err)
 	}
-	if sub.Snapshot() != 0 {
-		t.Fatalf("snapshot = %d, want 0", sub.Snapshot())
+	if rev != 0 {
+		t.Fatalf("snapshot = %d, want 0", rev)
 	}
 
 	// Second subscriber hits cap.
-	if _, err := SubscribeWithSnapshot(&s, func() (uint64, error) { return 0, nil }, nil); err == nil {
+	if _, _, err := SubscribeWithSnapshot(&s, func() (uint64, error) { return 0, nil }); err == nil {
 		t.Fatal("expected resource_exhausted at subscription cap")
 	} else if fe := fault.As(err); fe.Code != api.CodeResourceExhausted {
 		t.Fatalf("cap error = %v, want resource_exhausted", fe)
@@ -42,14 +42,14 @@ func TestStreamSnapshotCapOverflowAndClose(t *testing.T) {
 	}
 
 	// After resync deregistered the reader, a new subscriber succeeds.
-	sub2, err := SubscribeWithSnapshot(&s, func() (uint64, error) {
+	rev2, sub2, err := SubscribeWithSnapshot(&s, func() (uint64, error) {
 		return s.Revision(), nil
-	}, nil)
+	})
 	if err != nil {
 		t.Fatalf("resubscribe: %v", err)
 	}
-	if sub2.Snapshot() != 3 {
-		t.Fatalf("resubscribe snapshot = %d, want 3", sub2.Snapshot())
+	if rev2 != 3 {
+		t.Fatalf("resubscribe snapshot = %d, want 3", rev2)
 	}
 	s.Publish([]api.ObjectRef{{ID: "b"}}, "k4")
 	ch, err := sub2.Next(t.Context())

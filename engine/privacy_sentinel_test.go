@@ -146,10 +146,11 @@ func TestRealProcessesKeepSecretsOutOfEveryOutput(t *testing.T) {
 	approveDevice(t, nb.e, idA)
 	var sent Operation
 	eventually(t, "delivered", func() bool {
-		id, err := submit(na.e, importText(t, na.e, "hello"))
-		if err != nil {
+		commit, err := commitHandle(na.e, importText(t, na.e, "hello"))
+		if err != nil || commit.Phase != api.SubmissionCommitted || commit.SyncDisposition != api.SyncQueued || commit.OperationID == "" {
 			return false
 		}
+		id := commit.OperationID
 		sent = waitSend(t, na.e, id)
 		return len(sent.Targets) == 1 && sent.Targets[0].State == api.TargetSent && len(received(nb.e)) > 0
 	})

@@ -73,7 +73,7 @@ type Engine interface {
 	ListReceived(context.Context) ([]engineapi.ReceivedContent, error)
 	DismissReceived(context.Context, engineapi.ReceiptID) error
 	ReconcileClipboardFiles(context.Context, []string) error
-	SubmitContent(context.Context, engineapi.SubmitRequest) (engineapi.OperationID, error)
+	SubmitClipboard(context.Context, api.AdapterSubmit) (engineapi.OperationID, error)
 	SyncRestoredHistory(context.Context, engineapi.ApplyToken, engineapi.LeaseID) (engineapi.RestoreSyncResult, error)
 }
 type Local struct{ *engine.Engine }
@@ -81,6 +81,37 @@ type Local struct{ *engine.Engine }
 func (l Local) ReadContent(ctx context.Context, a engineapi.LeaseID, b engineapi.PartID) (io.ReadCloser, error) {
 	return l.Engine.ReadContent(ctx, a, b)
 }
+
+func (l Local) SubmitClipboard(ctx context.Context, req api.AdapterSubmit) (engineapi.OperationID, error) {
+	if req.Origin != engineapi.OriginExplicit {
+		return "", &engine.Error{Code: engineapi.CodeInvalidArgument, Message: "explicit origin required"}
+	}
+	return clipboardOperation(l.CommitContent(ctx, engineapi.CommitRequest{
+		RequestID: req.RequestID, LeaseID: req.LeaseID,
+		BackendIDs: req.BackendIDs, DeviceIDs: req.DeviceIDs,
+	}))
+}
+
+// clipboardOperation preserves the adapter's operation-only reply and error codes.
+func clipboardOperation(result engine.SubmissionResult, err error) (engineapi.OperationID, error) {
+	if err != nil {
+		return "", err
+	}
+	switch result.SyncDisposition {
+	case engineapi.SyncQueued:
+		return result.OperationID, nil
+	case engineapi.SyncNoTargets:
+		return "", &engine.Error{Code: engineapi.CodeNoTargets, Message: "no paired device is connected"}
+	case engineapi.SyncDisabled, engineapi.SyncPolicyFilter, engineapi.SyncNotRequested, engineapi.SyncNoBackend:
+		return "", &engine.Error{Code: engineapi.CodeSyncDisabled, Message: "sync is disabled for this content"}
+	case engineapi.SyncFailed:
+		if result.SyncError != nil {
+			return "", result.SyncError
+		}
+	}
+	return "", &engine.Error{Code: engineapi.CodeUnavailable, Message: "clipboard dispatch failed"}
+}
+
 func New(e Engine, b Board, poll time.Duration, emit func(api.Event)) *Clipboard {
 	if poll == 0 {
 		poll = 400 * time.Millisecond

@@ -136,7 +136,7 @@ func (s *Service) reserveApplyLocked(req api.ApplyRequest, c *content.Object, t 
 }
 
 // AppliableLocked reports whether some part can be written by this host under sy.
-func (s *Service) AppliableLocked(c *content.Object, sy api.BackendSyncPolicy) bool {
+func (s *PeerState) AppliableLocked(c *content.Object, sy api.BackendSyncPolicy) bool {
 	return slices.ContainsFunc(c.Parts, func(p *content.Part) bool {
 		mime := p.Desc.MIME
 		if p.Desc.Kind == api.PartFile || mime == directory.MIME {
@@ -248,7 +248,7 @@ func (s *Service) reportApply(r api.ApplyResult) (applyReport, *fault.Error) {
 		report.product = api.ProductEvent{Name: "remote_content_applied", Result: "succeeded", ContentKind: t.Host.Kind, SourceKind: "remote"}
 	}
 	if report.history != "" {
-		s.sub.NotifyObservers(plugin.EventPasted, t.HistoryID)
+		s.notify(plugin.EventPasted, t.HistoryID)
 	}
 	return report, nil
 }

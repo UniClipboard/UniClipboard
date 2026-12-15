@@ -71,7 +71,7 @@ type relayContinuation struct {
 
 func (d *peerTarget) continuation(ctx context.Context, initial devices.Session[operations.CatchupClipboard]) *relayContinuation {
 	b, e := d.b, d.b.s
-	if containsOriginalImage(d.view.Set) {
+	if d.view.Set.ContainsOriginalImage() {
 		return nil
 	}
 	bridge, _ := b.pb.(plugin.PeerRelayHandoffBridge)

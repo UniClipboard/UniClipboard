@@ -3,7 +3,6 @@ package history
 import (
 	"context"
 	"errors"
-	"iter"
 	"slices"
 	"time"
 
@@ -32,8 +31,8 @@ type Eviction struct {
 	Reason string
 }
 
-func (r Retention) CommitLocked(ctx context.Context, item store.HistoryItem, dedup *store.Dedup, historyNeeded, sharedNeeded int64) ([]Eviction, *fault.Error) {
-	plan, err := r.plan(&item, historyNeeded, sharedNeeded)
+func (r Retention) CommitLocked(ctx context.Context, prepared *Prepared, dedup *store.Dedup, historyNeeded, sharedNeeded int64) ([]Eviction, *fault.Error) {
+	plan, err := r.plan(prepared, historyNeeded, sharedNeeded)
 	if errors.Is(err, errFull) {
 		return nil, fault.Retryable(fault.New(api.CodeResourceExhausted, "not enough storage for this history item"))
 	}
@@ -44,7 +43,7 @@ func (r Retention) CommitLocked(ctx context.Context, item store.HistoryItem, ded
 	for i, eviction := range plan {
 		seqs[i] = eviction.Seq
 	}
-	_, _, blobs, err := r.Records.db.CommitHistory(ctx, item, dedup, seqs)
+	_, _, blobs, err := r.Records.db.CommitHistory(ctx, prepared.Item, dedup, seqs)
 	if err != nil {
 		return nil, StoreError(err)
 	}
@@ -95,28 +94,12 @@ func (h *Records) remove(items []Eviction, expected uint64) ([]Eviction, *fault.
 	return items, nil
 }
 
-// Consume the chronological scan in creation and commit order. Page boundaries
-// have no meaning for retention, including ties and runs of held records.
-func (r Retention) candidates(payloadOnly bool) iter.Seq2[store.CleanupCandidate, error] {
-	return func(yield func(store.CleanupCandidate, error) bool) {
-		var after store.CleanupCandidate
-		for {
-			items, err := r.Records.db.HistoryCleanupCandidates(r.ExcludedTags, after, batchSize, payloadOnly)
-			if err != nil {
-				yield(store.CleanupCandidate{}, err)
-				return
-			}
-			for _, item := range items {
-				if !yield(item, nil) {
-					return
-				}
-			}
-			if len(items) < batchSize {
-				return
-			}
-			after = items[len(items)-1]
-		}
-	}
+// Only persisted facts live for a page. Content holds are checked for each
+// decision, and the count of selected references spans the entire plan.
+type cleanupPage struct {
+	items []store.CleanupCandidate
+	blobs map[int64]map[string]int64
+	refs  map[int64]map[string]int
 }
 
 func (r Retention) activeCache() interface{ ReclaimableSize(string) int64 } {
@@ -132,7 +115,7 @@ func (r Retention) activeCache() interface{ ReclaimableSize(string) int64 } {
 // plan selects a maintenance batch, a single live reservation victim, or
 // all evictions needed by an atomic commit. A pending item counts toward
 // the limit but cannot appear among the persisted candidates.
-func (r Retention) plan(incoming *store.HistoryItem, historyNeeded, sharedNeeded int64) ([]Eviction, error) {
+func (r Retention) plan(incoming *Prepared, historyNeeded, sharedNeeded int64) ([]Eviction, error) {
 	overBudget := func() bool { return historyNeeded > 0 || sharedNeeded > 0 }
 	if !r.AutoCleanup {
 		if overBudget() {
@@ -148,10 +131,14 @@ func (r Retention) plan(incoming *store.HistoryItem, historyNeeded, sharedNeeded
 	var cutoff int64
 	var selected map[string]int
 	if !single {
-		var err error
-		excess, err = r.excessCount(incoming)
-		if err != nil {
-			return nil, err
+		if incoming != nil {
+			excess = incoming.excess
+		} else {
+			var err error
+			excess, err = r.excessCount(nil)
+			if err != nil {
+				return nil, err
+			}
 		}
 		if r.RetentionDays > 0 {
 			cutoff = now.Add(-time.Duration(r.RetentionDays) * 24 * time.Hour).UnixMilli()
@@ -161,41 +148,67 @@ func (r Retention) plan(incoming *store.HistoryItem, historyNeeded, sharedNeeded
 		}
 		selected = make(map[string]int)
 	}
+	return r.scan(now, cutoff, excess, historyNeeded, sharedNeeded, selected)
+}
+
+// A nil selection stops at the first victim. Atomic commits retain reference
+// counts across pages until both storage budgets are satisfied.
+func (r Retention) scan(now time.Time, cutoff int64, excess int, historyNeeded, sharedNeeded int64, selected map[string]int) ([]Eviction, error) {
+	single := selected == nil
+	overBudget := func() bool { return historyNeeded > 0 || sharedNeeded > 0 }
 	var plan []Eviction
-	for item, err := range r.candidates(single) {
+	var after store.CleanupCandidate
+	for {
+		items, err := r.Records.db.HistoryCleanupCandidates(r.ExcludedTags, after, batchSize, single, overBudget())
 		if err != nil {
 			return nil, err
 		}
-		reason := audit.ReasonHistoryStorageLimit
-		switch {
-		case cutoff > 0 && item.CreatedMs <= cutoff:
-			reason = audit.ReasonHistoryRetention
-		case excess > 0:
-			reason = audit.ReasonHistoryCountLimit
-		case !overBudget():
-			return plan, nil
-		}
-		if overBudget() {
-			owned, sharedOwned, cached, eligible, err := r.credit(item, reason, historyNeeded, sharedNeeded, selected)
-			if err != nil {
-				return nil, err
+		page := cleanupPage{items: items}
+		for _, item := range items {
+			reason := evictionReason(item.CreatedMs, cutoff, excess, overBudget())
+			if reason == "" {
+				return plan, nil
 			}
-			if !eligible || (single && sharedOwned == 0 && item.ExpiresMs > 0 && item.ExpiresMs <= now.UnixMilli()) {
-				continue
+			if overBudget() {
+				owned, sharedOwned, cached, eligible, err := r.credit(&page, item, reason, historyNeeded, sharedNeeded, selected)
+				if err != nil {
+					return nil, err
+				}
+				if !eligible || (single && sharedOwned == 0 && item.ExpiresMs > 0 && item.ExpiresMs <= now.UnixMilli()) {
+					continue
+				}
+				historyNeeded -= owned
+				sharedNeeded -= sharedOwned + cached
 			}
-			historyNeeded -= owned
-			sharedNeeded -= sharedOwned + cached
+			plan = append(plan, Eviction{Seq: item.Seq, ID: item.ID, Reason: reason})
+			if single || len(plan) >= batchSize && !overBudget() {
+				return plan, nil
+			}
+			excess--
 		}
-		plan = append(plan, Eviction{Seq: item.Seq, ID: item.ID, Reason: reason})
-		if single || (len(plan) >= batchSize && !overBudget()) {
-			return plan, nil
+		if len(items) < batchSize {
+			break
 		}
-		excess--
+		after = items[len(items)-1]
 	}
 	if overBudget() {
 		return nil, errFull
 	}
 	return plan, nil
+}
+
+// Age and count take precedence when a deletion also frees needed bytes.
+func evictionReason(created, cutoff int64, excess int, overBudget bool) string {
+	if cutoff > 0 && created <= cutoff {
+		return audit.ReasonHistoryRetention
+	}
+	if excess > 0 {
+		return audit.ReasonHistoryCountLimit
+	}
+	if overBudget {
+		return audit.ReasonHistoryStorageLimit
+	}
+	return ""
 }
 
 func (r Retention) excessCount(incoming *store.HistoryItem) (int, error) {
@@ -209,50 +222,45 @@ func (r Retention) excessCount(incoming *store.HistoryItem) (int, error) {
 	return count - r.MaxItems, err
 }
 
-func (r Retention) credit(item store.CleanupCandidate, reason string, historyNeeded, sharedNeeded int64, selected map[string]int) (owned, sharedOwned, cached int64, eligible bool, err error) {
-	owned, err = r.Records.db.HistoryOwnedBytes(item.Seq)
-	if err != nil {
-		return 0, 0, 0, false, err
-	}
+func (r Retention) credit(page *cleanupPage, item store.CleanupCandidate, reason string, historyNeeded, sharedNeeded int64, selected map[string]int) (owned, sharedOwned, cached int64, eligible bool, err error) {
+	owned = item.OwnedBytes
 	sharedOwned = owned
-	if sharedOwned > 0 && r.Records.content != nil && r.Records.content.Blobs != nil && r.Records.content.Blobs.HasActive() {
-		blobSizes, berr := r.Records.db.HistoryBlobSizes(item.Seq)
-		if berr != nil {
-			return 0, 0, 0, false, berr
+	if sharedNeeded > 0 && owned > 0 && r.Records.content != nil && r.Records.content.Blobs != nil && r.Records.content.Blobs.HasActive() {
+		if page.blobs == nil {
+			page.blobs, err = r.Records.db.HistoryBlobSizes(page.items)
+			if err != nil {
+				return 0, 0, 0, false, err
+			}
 		}
-		sharedOwned = max(0, sharedOwned-r.Records.content.Blobs.HeldBytes(item.ID, blobSizes))
+		sharedOwned = max(0, owned-r.Records.content.Blobs.HeldBytes(item.ID, page.blobs[item.Seq]))
 	}
 	required := reason != audit.ReasonHistoryStorageLimit || (historyNeeded > 0 && owned > 0) || (sharedNeeded > 0 && sharedOwned > 0)
 	if sharedNeeded <= 0 || (!required && historyNeeded > 0) || (selected == nil && required) {
 		return owned, sharedOwned, 0, required, nil
 	}
-	cached, cacheEligible, err := r.cacheCredit(item.Seq, selected)
+	cached, cacheEligible, err := r.cacheCredit(page, item.Seq, selected)
 	return owned, sharedOwned, cached, required || cacheEligible, err
 }
 
 // A shared file contributes bytes only once, at its last selected record.
 // A nil selection asks only whether a single deletion can make progress.
-func (r Retention) cacheCredit(seq int64, selected map[string]int) (int64, bool, error) {
+func (r Retention) cacheCredit(page *cleanupPage, seq int64, selected map[string]int) (int64, bool, error) {
 	cache := r.activeCache()
 	if cache == nil {
 		return 0, false, nil
 	}
-	refs, err := r.Records.db.CacheReferences(seq)
-	if err != nil {
-		return 0, false, err
-	}
-	var size int64
-	var eligible bool
-	for id, total := range refs {
-		n := cache.ReclaimableSize(id)
-		if n == 0 {
-			continue
-		}
-		protected, err := r.Records.db.CachedFileProtected(id, r.ExcludedTags)
+	if page.refs == nil {
+		var err error
+		page.refs, err = r.Records.db.CacheReferences(page.items, r.ExcludedTags)
 		if err != nil {
 			return 0, false, err
 		}
-		if protected {
+	}
+	var size int64
+	var eligible bool
+	for id, total := range page.refs[seq] {
+		n := cache.ReclaimableSize(id)
+		if n == 0 {
 			continue
 		}
 		if selected == nil {

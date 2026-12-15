@@ -72,49 +72,41 @@ type Service struct {
 
 // ServiceConfig wires dependencies for submission.Service.
 type ServiceConfig struct {
-	Instance   ids.Instance
-	Runtime    *lifecycle.Lifetime
-	Events     *events.Stream
-	Ops        *operations.Index
-	Policy     *policy.Store
-	Content    *content.Store
-	History    *history.Records
-	Devices    *devices.Service
-	Delivery   *delivery.Service
-	Plugins    *plugins.Registry[delivery.Backend]
-	Obs        *observability.Service
-	Logger     *slog.Logger
-	Pipeline   *plugins.Pipeline
-	Maintainer *history.Maintainer
+	SuppressEcho func(context.Context, *content.Object, time.Time) bool
+	Instance     ids.Instance
+	Runtime      *lifecycle.Lifetime
+	Events       *events.Stream
+	Ops          *operations.Index
+	Policy       *policy.Store
+	Content      *content.Store
+	History      *history.Records
+	Devices      *devices.Service
+	Delivery     *delivery.Service
+	Plugins      *plugins.Registry[delivery.Backend]
+	Obs          *observability.Service
+	Logger       *slog.Logger
+	Pipeline     *plugins.Pipeline
+	Maintainer   *history.Maintainer
 }
 
 func NewService(cfg ServiceConfig) *Service {
 	return &Service{
-		instance: cfg.Instance,
-		rt:       cfg.Runtime,
-		ev:       cfg.Events,
-		ops:      cfg.Ops,
-		pol:      cfg.Policy,
-		cs:       cfg.Content,
-		hist:     cfg.History,
-		dev:      cfg.Devices,
-		deliv:    cfg.Delivery,
-		plugins:  cfg.Plugins,
-		obs:      cfg.Obs,
-		log:      cfg.Logger,
-		pipeline: cfg.Pipeline,
-		maint:    cfg.Maintainer,
+		suppressEcho: cfg.SuppressEcho,
+		instance:     cfg.Instance,
+		rt:           cfg.Runtime,
+		ev:           cfg.Events,
+		ops:          cfg.Ops,
+		pol:          cfg.Policy,
+		cs:           cfg.Content,
+		hist:         cfg.History,
+		dev:          cfg.Devices,
+		deliv:        cfg.Delivery,
+		plugins:      cfg.Plugins,
+		obs:          cfg.Obs,
+		log:          cfg.Logger,
+		pipeline:     cfg.Pipeline,
+		maint:        cfg.Maintainer,
 	}
-}
-
-// SetSuppressEcho installs the clipboard echo-suppression check owned by Layer 6 Clipboard.
-func (s *Service) SetSuppressEcho(fn func(context.Context, *content.Object, time.Time) bool) {
-	s.suppressEcho = fn
-}
-
-// NotifyObservers forwards an observer event through the plugin chain.
-func (s *Service) NotifyObservers(kind string, objectIDs ...string) {
-	s.plugins.Chain.Notify(kind, objectIDs...)
 }
 
 // ImportContent stores content under mutation admission and returns a lease.
@@ -135,20 +127,12 @@ func (s *Service) importContentUnadmitted(ctx context.Context, in api.ContentInp
 	return s.cs.Import(ctx, in, limit, s.maint.Evict, s.deliv.WantsClipboardFileImageNow)
 }
 
-func cloneError(err *fault.Error) *fault.Error {
-	if err == nil {
-		return nil
-	}
-	cloned := *err
-	return &cloned
-}
-
 func submissionHash(req SubmitRequest) [sha256.Size]byte {
 	switch {
 	case req.Origin == originAutomatic:
 		return req.automaticHash
 	case req.action != nil:
-		return Action(req.action.act.key(), string(req.action.source))
+		return Action(req.action.key, string(req.action.source))
 	case req.History != "":
 		return Send(string(req.History), "history", req.BackendIDs, req.DeviceIDs, false, false, false)
 	default:
@@ -166,11 +150,11 @@ func Lifetime(ctx context.Context, cancelOnContext bool) context.Context {
 
 // AdmitObservationLocked admits a clipboard observation submission under Runtime.Lock.
 func (s *Service) AdmitObservationLocked(lifetime context.Context, req SubmitRequest) (*operations.SubmissionEntry, *fault.Error) {
-	return s.admitSubmissionLocked(lifetime, req, false)
+	return s.admitSubmissionLocked(lifetime, req)
 }
 
 // Admission, request ownership and worker registration are atomic with Stop.
-func (s *Service) admitSubmissionLocked(lifetime context.Context, req SubmitRequest, checkTargets bool) (*operations.SubmissionEntry, *fault.Error) {
+func (s *Service) admitSubmissionLocked(lifetime context.Context, req SubmitRequest) (*operations.SubmissionEntry, *fault.Error) {
 	key := operations.Key{Kind: string(api.OperationSend), Digest: submissionHash(req)}
 	now := time.Now()
 	if old, err := s.findSubmissionLocked(req.RequestID, req.History, key, now); old != nil || err != nil {
@@ -182,7 +166,7 @@ func (s *Service) admitSubmissionLocked(lifetime context.Context, req SubmitRequ
 	if err := lifetime.Err(); err != nil {
 		return nil, fault.Context(err)
 	}
-	if checkTargets {
+	if req.BackendIDs != nil || req.DeviceIDs != nil {
 		if err := s.validateTargetsLocked(req); err != nil {
 			return nil, err
 		}
@@ -191,7 +175,11 @@ func (s *Service) admitSubmissionLocked(lifetime context.Context, req SubmitRequ
 		return nil, err
 	}
 	var c *content.Object
-	if req.action == nil && req.History == "" {
+	if req.action != nil {
+		if err := req.action.resolve(s.plugins.Ordered); err != nil {
+			return nil, err
+		}
+	} else if req.History == "" {
 		var err *fault.Error
 		c, err = s.cs.Lookup(req.LeaseID, true)
 		if err != nil {
@@ -405,8 +393,8 @@ func (s *Service) checkSubmissionLocked(ctx context.Context) *fault.Error {
 func (s *Service) publishSubmission(ctx context.Context, req SubmitRequest, entry *operations.SubmissionEntry, p *preparedSubmission, failure *fault.Error) ([]history.Eviction, *fault.Error) {
 	s.rt.Commits.RLock()
 	defer s.rt.Commits.RUnlock()
-	if p.history != nil {
-		defer s.hist.BeginPublication()()
+	if failure == nil && p.history != nil {
+		defer s.maint.BeginPublication(p.history)()
 	}
 	s.rt.Lock()
 	defer s.rt.Unlock()
@@ -421,7 +409,7 @@ func (s *Service) publishSubmission(ctx context.Context, req SubmitRequest, entr
 	dispatchErr := failure
 	entry.LocalOnly = req.LocalOnly
 	if failure != nil {
-		entry.Phase, entry.Stage, entry.Error = api.SubmissionFailed, "failed", cloneError(failure)
+		entry.Phase, entry.Stage, entry.Error = api.SubmissionFailed, "failed", failure.Clone()
 	} else {
 		if p.dispatch != nil {
 			dispatchErr = recheckDispatch(&p.result, p.dispatch.Settings, s.pol.Settings)
@@ -459,7 +447,7 @@ func recheckDispatch(d *operations.SubmissionResult, before, current policy.Sett
 	d.SyncError = fault.Retryable(fault.New(api.CodeConflict, "sync policy changed during preparation"))
 	for i := range d.BackendResults {
 		if d.BackendResults[i].Disposition == api.BackendQueued {
-			d.BackendResults[i].Disposition, d.BackendResults[i].Error = api.BackendFailed, cloneError(d.SyncError)
+			d.BackendResults[i].Disposition, d.BackendResults[i].Error = api.BackendFailed, d.SyncError.Clone()
 		}
 	}
 	return d.SyncError
@@ -572,40 +560,6 @@ func (s *Service) DispatchRestored(ctx context.Context, auditGen int64, req Subm
 	return prepared.OperationID, prepared.Disposition, prepared.SyncError
 }
 
-// SubmitContent sends leased content to the devices connected right now.
-func (s *Service) SubmitContent(ctx context.Context, req SubmitRequest) (api.OperationID, error) {
-	release, gerr := s.rt.Admit(ctx, lifecycle.AdmitMutation)
-	if gerr != nil {
-		return "", gerr
-	}
-	defer release()
-	if req.Origin != api.OriginExplicit {
-		return "", fault.New(api.CodeInvalidArgument, "only explicit submissions are accepted; the clipboard path goes through ObserveClipboard")
-	}
-	if !ValidExternalID(string(req.RequestID)) {
-		return "", fault.New(api.CodeInvalidArgument, "invalid submission RequestID")
-	}
-	return s.submit(ctx, req)
-}
-
-func (s *Service) submit(ctx context.Context, req SubmitRequest) (api.OperationID, error) {
-	req.BackendIDs, req.DeviceIDs = slices.Clone(req.BackendIDs), slices.Clone(req.DeviceIDs)
-	req.traceCtx = s.obs.InheritTrace(context.Background(), ctx)
-	s.rt.Lock()
-	entry, err := s.admitSubmissionLocked(context.Background(), req, false)
-	s.rt.Unlock()
-	if err != nil {
-		return "", err
-	}
-	if err := entry.Wait(ctx); err != nil {
-		return "", err
-	}
-	if failure := entry.LegacyErr(); failure != nil {
-		return entry.OperationID, failure
-	}
-	return entry.OperationID, nil
-}
-
 // CommitContent processes leased content and reports the commit and the sync decision separately.
 func (s *Service) CommitContent(ctx context.Context, req api.CommitRequest) (operations.SubmissionResult, error) {
 	release, gerr := s.rt.Admit(ctx, lifecycle.AdmitMutation)
@@ -688,7 +642,7 @@ func (s *Service) commitSubmission(ctx context.Context, req SubmitRequest, cance
 	}
 	req.traceCtx = s.obs.InheritTrace(context.Background(), ctx)
 	s.rt.Lock()
-	entry, err := s.admitSubmissionLocked(Lifetime(ctx, cancelOnContext), req, true)
+	entry, err := s.admitSubmissionLocked(Lifetime(ctx, cancelOnContext), req)
 	s.rt.Unlock()
 	if err != nil {
 		return operations.SubmissionResult{}, err
@@ -729,7 +683,7 @@ func (s *Service) validateTargetsLocked(req SubmitRequest) *fault.Error {
 		if err != nil {
 			return fault.New(api.CodeInvalidArgument, "unknown device")
 		}
-		if req.History != "" && device.Trust != api.DeviceTrustTrusted {
+		if device.Trust != api.DeviceTrustTrusted {
 			return fault.New(api.CodeInvalidArgument, "device is not paired")
 		}
 	}

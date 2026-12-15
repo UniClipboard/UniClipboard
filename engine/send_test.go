@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -63,8 +64,22 @@ func importText(t *testing.T, e *Engine, s string) api.ContentHandle {
 
 var reqN atomic.Int64
 
-func submit(e *Engine, h api.ContentHandle) (api.OperationID, error) {
-	return e.SubmitContent(bg, api.SubmitRequest{RequestID: api.RequestID(fmt.Sprint("r", reqN.Add(1))), LeaseID: h.LeaseID, Origin: api.OriginExplicit})
+func requireDisposition(t *testing.T, r SubmissionResult, err error, want api.SyncDisposition) {
+	t.Helper()
+	if err != nil || r.Phase != api.SubmissionCommitted || r.Error != nil || r.SyncError != nil || r.SyncDisposition != want || (r.OperationID != "") != (want == api.SyncQueued) {
+		t.Fatalf("want committed %s, got %+v, %v", want, r, err)
+	}
+}
+
+func commitQueued(t *testing.T, e *Engine, h api.ContentHandle) api.OperationID {
+	t.Helper()
+	r, err := commitHandle(e, h)
+	requireDisposition(t, r, err, api.SyncQueued)
+	return r.OperationID
+}
+
+func commitHandle(e *Engine, h api.ContentHandle) (SubmissionResult, error) {
+	return e.CommitContent(bg, api.CommitRequest{RequestID: api.RequestID(fmt.Sprint("r", reqN.Add(1))), LeaseID: h.LeaseID})
 }
 
 func waitSend(t *testing.T, e *Engine, id api.OperationID) Operation {
@@ -102,10 +117,7 @@ func assertSubmitDeliversEverything(t *testing.T, n node, l *remote) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, err := submit(n.e, h)
-	if err != nil {
-		t.Fatal(err)
-	}
+	id := commitQueued(t, n.e, h)
 	o := waitSend(t, n.e, id)
 	if o.Kind != api.OperationSend || o.Phase != api.PhaseCompleted || o.Outcome != api.OutcomeSuccess || len(o.Targets) != 1 || o.Targets[0].State != api.TargetSent {
 		t.Fatalf("operation = %+v", o)
@@ -124,17 +136,14 @@ func TestSubmitNeedsAnOnlineTargetAndSendsNothingLater(t *testing.T) {
 	n := newContentNode(t, nil)
 	start(t, n)
 	h := importText(t, n.e, "nobody home")
-	if _, err := submit(n.e, h); code(err) != api.CodeNoTargets {
-		t.Fatalf("no peers: %v", err)
-	}
+	noPeers, err := commitHandle(n.e, h)
+	requireDisposition(t, noPeers, err, api.SyncNoTargets)
 	if ops := state(t, n.e).Operations; len(ops) != 0 {
-		t.Fatalf("a refused submit left an operation: %+v", ops)
+		t.Fatalf("a commit without targets left an operation: %+v", ops)
 	}
-	// The failed submit holds nothing: releasing the lease frees the content.
+	// The commit holds no transfer reference: releasing the lease frees the content.
 	_ = n.e.ReleaseContent(bg, h.LeaseID)
-	if liveContents(n.e) != 0 {
-		t.Fatal("a refused submit leaked a reference")
-	}
+	eventually(t, "release after commit without targets", func() bool { return liveContents(n.e) == 0 })
 	// A device that connects afterwards gets nothing.
 	l := newLegacy(t, n)
 	time.Sleep(200 * time.Millisecond)
@@ -146,33 +155,29 @@ func TestSubmitNeedsAnOnlineTargetAndSendsNothingLater(t *testing.T) {
 func TestSubmitValidationAndIdempotency(t *testing.T) {
 	n, l := senderNode(t, nil)
 	h := importText(t, n.e, "once")
-	req := api.SubmitRequest{RequestID: "same", LeaseID: h.LeaseID, Origin: api.OriginExplicit}
+	req := api.CommitRequest{RequestID: "same", LeaseID: h.LeaseID}
 
-	if _, err := n.e.SubmitContent(bg, api.SubmitRequest{LeaseID: h.LeaseID, Origin: api.OriginExplicit}); code(err) != api.CodeInvalidArgument {
+	if _, err := n.e.CommitContent(bg, api.CommitRequest{LeaseID: h.LeaseID}); code(err) != api.CodeInvalidArgument {
 		t.Fatalf("no RequestID: %v", err)
 	}
-	if _, err := n.e.SubmitContent(bg, api.SubmitRequest{RequestID: "c", LeaseID: h.LeaseID, Origin: api.OriginClipboard}); code(err) != api.CodeInvalidArgument {
-		t.Fatalf("clipboard origin from outside: %v", err)
-	}
-	if _, err := n.e.SubmitContent(bg, api.SubmitRequest{RequestID: "u", LeaseID: api.LeaseID(n.e.instanceID) + "-nope", Origin: api.OriginExplicit}); code(err) != api.CodeNotFound {
+	if _, err := n.e.CommitContent(bg, api.CommitRequest{RequestID: "u", LeaseID: api.LeaseID(n.e.instanceID) + "-nope"}); code(err) != api.CodeNotFound {
 		t.Fatalf("unknown lease: %v", err)
 	}
-	if _, err := n.e.SubmitContent(bg, api.SubmitRequest{RequestID: "u2", LeaseID: "0000000000000000-x", Origin: api.OriginExplicit}); code(err) != api.CodeResourceExpired {
+	if _, err := n.e.CommitContent(bg, api.CommitRequest{RequestID: "u2", LeaseID: "0000000000000000-x"}); code(err) != api.CodeResourceExpired {
 		t.Fatalf("foreign lease: %v", err)
 	}
-	id, err := n.e.SubmitContent(bg, req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	first, err := n.e.CommitContent(bg, req)
+	requireDisposition(t, first, err, api.SyncQueued)
+	id := first.OperationID
 	waitSend(t, n.e, id)
 	// The same request is answered again without sending again, even after the
 	// lease is gone; a different request under the same id is a conflict.
 	_ = n.e.ReleaseContent(bg, h.LeaseID)
-	if again, err := n.e.SubmitContent(bg, req); err != nil || again != id {
+	if again, err := n.e.CommitContent(bg, req); err != nil || !reflect.DeepEqual(again, first) {
 		t.Fatalf("repeat = %v, %v", again, err)
 	}
 	h2 := importText(t, n.e, "other")
-	if _, err := n.e.SubmitContent(bg, api.SubmitRequest{RequestID: "same", LeaseID: h2.LeaseID, Origin: api.OriginExplicit}); code(err) != api.CodeConflict {
+	if _, err := n.e.CommitContent(bg, api.CommitRequest{RequestID: "same", LeaseID: h2.LeaseID}); code(err) != api.CodeConflict {
 		t.Fatalf("reused RequestID: %v", err)
 	}
 	time.Sleep(100 * time.Millisecond)
@@ -181,10 +186,7 @@ func TestSubmitValidationAndIdempotency(t *testing.T) {
 	}
 	// Identical content may be sent again on request: explicit sends are not de-duplicated.
 	h3 := importText(t, n.e, "once")
-	id3, err := submit(n.e, h3)
-	if err != nil {
-		t.Fatal(err)
-	}
+	id3 := commitQueued(t, n.e, h3)
 	waitSend(t, n.e, id3)
 }
 
@@ -203,25 +205,20 @@ func TestSubmitFollowsSyncSettings(t *testing.T) {
 	// Text off: only the file goes.
 	set(policy(api.BackendTailcat, func(p *api.BackendSyncPolicy) { p.Text = false }))
 	h, _ := n.e.ImportContent(bg, two())
-	id, err := submit(n.e, h)
-	if err != nil {
-		t.Fatal(err)
-	}
+	id := commitQueued(t, n.e, h)
 	waitSend(t, n.e, id)
 	eventually(t, "file arrives", func() bool { return l.count() == 1 })
 	if reps, files := contentOf(t, l.e, received(l.e)[0]); len(reps) != 0 || len(files) != 1 {
 		t.Fatalf("filter ignored: %d representations, %d files", len(reps), len(files))
 	}
-	// Nothing enabled for this content, or everything paused: refused.
+	// Nothing enabled for this content, or everything paused: local commit only.
 	set(policy(api.BackendTailcat, func(p *api.BackendSyncPolicy) { p.Files = false }))
 	h, _ = n.e.ImportContent(bg, two())
-	if _, err := submit(n.e, h); code(err) != api.CodeSyncDisabled {
-		t.Fatalf("nothing enabled: %v", err)
-	}
+	filtered, err := commitHandle(n.e, h)
+	requireDisposition(t, filtered, err, api.SyncPolicyFilter)
 	set(func(s *Settings) { s.Sync = api.SyncSettings{Enabled: false} })
-	if _, err := submit(n.e, h); code(err) != api.CodeSyncDisabled {
-		t.Fatalf("paused: %v", err)
-	}
+	paused, err := commitHandle(n.e, h)
+	requireDisposition(t, paused, err, api.SyncDisabled)
 }
 
 func TestLimitsAreCheckedAtSubmit(t *testing.T) {
@@ -229,9 +226,15 @@ func TestLimitsAreCheckedAtSubmit(t *testing.T) {
 	h, _ := n.e.ImportContent(bg, api.ContentInput{Files: []api.FileInput{fileIn("f", "0123456789")}})
 	s := state(t, n.e).Settings
 	s.Value.Limits.MaxFileBytes = 5
-	_, _ = n.e.UpdateSettings(bg, UpdateSettingsRequest{ExpectedRevision: s.Revision, Value: s.Value})
-	if _, err := submit(n.e, h); code(err) != api.CodeLimitExceeded {
-		t.Fatalf("over the limit set after import: %v", err)
+	if _, err := n.e.UpdateSettings(bg, UpdateSettingsRequest{ExpectedRevision: s.Revision, Value: s.Value}); err != nil {
+		t.Fatal(err)
+	}
+	r, err := commitHandle(n.e, h)
+	backend := resultOf(r, api.BackendTailcat)
+	if err != nil || r.Phase != api.SubmissionCommitted || r.Error != nil || r.OperationID != "" ||
+		r.SyncDisposition != api.SyncFailed || r.SyncError == nil || r.SyncError.Code != api.CodeLimitExceeded ||
+		backend.Disposition != api.BackendFailed || backend.Error == nil || backend.Error.Code != api.CodeLimitExceeded {
+		t.Fatalf("over the limit set after import: %+v, %v", r, err)
 	}
 	if l.count() != 0 {
 		t.Fatal("sent over the limit")
@@ -255,10 +258,7 @@ func TestChangedSourceFailsOnlyThatSend(t *testing.T) {
 	if err := os.Chtimes(path, later, later); err != nil {
 		t.Fatal(err)
 	}
-	id, err := submit(n.e, h)
-	if err != nil {
-		t.Fatal(err)
-	}
+	id := commitQueued(t, n.e, h)
 	o := waitSend(t, n.e, id)
 	if o.Outcome != api.OutcomeFailed || o.Targets[0].Error == nil || o.Targets[0].Error.Code != api.CodeSourceChanged {
 		t.Fatalf("operation = %+v", o)
@@ -267,10 +267,7 @@ func TestChangedSourceFailsOnlyThatSend(t *testing.T) {
 		t.Fatal("changed bytes were sent")
 	}
 	// The connection is fine and the next send works.
-	id2, err := submit(n.e, importText(t, n.e, "next"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	id2 := commitQueued(t, n.e, importText(t, n.e, "next"))
 	if o := waitSend(t, n.e, id2); o.Outcome != api.OutcomeSuccess {
 		t.Fatalf("next send = %+v", o)
 	}
@@ -320,13 +317,13 @@ func TestNewerContentSupersedesAWaitingOne(t *testing.T) {
 	gate := make(chan struct{})
 	g.gate.Store(&gate)
 
-	a, _ := submit(n.e, slow) // blocks inside the transfer
+	a := commitQueued(t, n.e, slow) // blocks inside the transfer
 	eventually(t, "A sending", func() bool { return targetState(t, n.e, a) == api.TargetSending })
-	b, _ := submit(n.e, importText(t, n.e, "B")) // waits behind A
+	b := commitQueued(t, n.e, importText(t, n.e, "B")) // waits behind A
 	if st := targetState(t, n.e, b); st != api.TargetQueued {
 		t.Fatalf("B = %s", st)
 	}
-	c, _ := submit(n.e, importText(t, n.e, "C")) // replaces B
+	c := commitQueued(t, n.e, importText(t, n.e, "C")) // replaces B
 	eventually(t, "B superseded", func() bool { return targetState(t, n.e, b) == api.TargetSuperseded })
 	ob, _ := n.e.GetOperation(bg, b)
 	if ob.Phase != api.PhaseCompleted || ob.Outcome != api.OutcomeSuperseded {
@@ -352,9 +349,9 @@ func TestSuspendFailsWaitingAndRunningSends(t *testing.T) {
 	gate := make(chan struct{})
 	g.gate.Store(&gate)
 
-	a, _ := submit(n.e, slow)
+	a := commitQueued(t, n.e, slow)
 	eventually(t, "A sending", func() bool { return targetState(t, n.e, a) == api.TargetSending })
-	b, _ := submit(n.e, importText(t, n.e, "B"))
+	b := commitQueued(t, n.e, importText(t, n.e, "B"))
 
 	began := time.Now()
 	if err := n.e.SetRuntimeState(bg, api.RuntimeSuspended); err != nil {
@@ -390,7 +387,7 @@ func TestOperationHoldsContentUntilFinished(t *testing.T) {
 	g, slow := gatedFile(t, n)
 	gate := make(chan struct{})
 	g.gate.Store(&gate)
-	a, _ := submit(n.e, slow)
+	a := commitQueued(t, n.e, slow)
 	eventually(t, "A sending", func() bool { return targetState(t, n.e, a) == api.TargetSending })
 
 	_ = n.e.ReleaseContent(bg, slow.LeaseID) // the caller lets go; the transfer still needs it
@@ -407,12 +404,12 @@ func TestOperationHoldsContentUntilFinished(t *testing.T) {
 func TestSendNeedsRunning(t *testing.T) {
 	n := newContentNode(t, nil)
 	h := importText(t, n.e, "x")
-	if _, err := submit(n.e, h); code(err) != api.CodeInvalidState {
+	if _, err := commitHandle(n.e, h); code(err) != api.CodeInvalidState {
 		t.Fatalf("before Start: %v", err)
 	}
 	start(t, n)
 	_ = n.e.SetRuntimeState(bg, api.RuntimeSuspended)
-	if _, err := submit(n.e, h); code(err) != api.CodeSuspended {
+	if _, err := commitHandle(n.e, h); code(err) != api.CodeSuspended {
 		t.Fatalf("suspended: %v", err)
 	}
 }
@@ -468,9 +465,9 @@ func TestSyncOffCancelsTransfersInFlight(t *testing.T) {
 	gate := make(chan struct{})
 	g.gate.Store(&gate)
 
-	a, _ := submit(n.e, slow)
+	a := commitQueued(t, n.e, slow)
 	eventually(t, "A sending", func() bool { return targetState(t, n.e, a) == api.TargetSending })
-	b, _ := submit(n.e, importText(t, n.e, "B"))
+	b := commitQueued(t, n.e, importText(t, n.e, "B"))
 
 	updateSettings(t, n.e, func(s *Settings) { s.Sync.Enabled = false })
 	for name, id := range map[string]api.OperationID{"A": a, "B": b} {
@@ -486,10 +483,7 @@ func TestSyncOffCancelsTransfersInFlight(t *testing.T) {
 		t.Fatal("a cancelled send was delivered after sync came back")
 	}
 	// New work flows again.
-	id, err := submit(n.e, importText(t, n.e, "C"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	id := commitQueued(t, n.e, importText(t, n.e, "C"))
 	if o := waitSend(t, n.e, id); o.Outcome != api.OutcomeSuccess {
 		t.Fatalf("C = %+v", o)
 	}

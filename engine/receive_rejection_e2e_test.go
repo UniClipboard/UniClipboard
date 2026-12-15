@@ -24,10 +24,7 @@ func TestUnavailableHostFileStorageEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = a.e.ReleaseContent(bg, file.LeaseID) }()
-	id, err := submit(a.e, file)
-	if err != nil {
-		t.Fatal(err)
-	}
+	id := commitQueued(t, a.e, file)
 	op := waitSend(t, a.e, id)
 	if op.Outcome != api.OutcomeFailed || len(op.Targets) != 1 || op.Targets[0].State != api.TargetFailed ||
 		op.Targets[0].ReceiptStage == api.ReceiptStageRemoteReceived || op.Targets[0].Error == nil {
@@ -72,10 +69,7 @@ func TestReceiverSizeRejectionEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = a.e.ReleaseContent(bg, h.LeaseID) }()
-	id, err := submit(a.e, h)
-	if err != nil {
-		t.Fatal(err)
-	}
+	id := commitQueued(t, a.e, h)
 	op := waitSend(t, a.e, id)
 	if op.Outcome != api.OutcomeFailed || len(op.Targets) != 1 || op.Targets[0].State != api.TargetDiscarded ||
 		op.Targets[0].ReceiptStage != api.ReceiptStageRemoteDiscarded || op.Targets[0].Error == nil ||
@@ -142,10 +136,7 @@ func TestManagedStorageBudgetEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = a.e.ReleaseContent(bg, file.LeaseID) }()
-	id, err := submit(a.e, file)
-	if err != nil {
-		t.Fatal(err)
-	}
+	id := commitQueued(t, a.e, file)
 	if op := waitSend(t, a.e, id); op.Outcome != api.OutcomeSuccess {
 		t.Fatalf("file transfer failed: %+v", op)
 	}

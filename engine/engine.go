@@ -61,7 +61,6 @@ type Engine struct {
 	maint  *history.Maintainer
 	enrich *history.Enricher
 	dev    *devices.Service
-	offers *devices.Offers
 	deliv  *delivery.Service
 	sub    *submission.Service
 	clip   *clipboard.Service
@@ -73,7 +72,8 @@ type Engine struct {
 // Subscription delivers events after an initial snapshot. Close it when done.
 type Subscription struct {
 	instanceID api.InstanceID
-	sub        *events.Subscription[State]
+	sub        *events.Reader
+	initial    *State
 }
 
 const (
@@ -249,7 +249,7 @@ func assembleEngine(
 		ev.Publish([]api.ObjectRef{{Type: typ, ID: id}}, kind)
 		rt.Unlock()
 	}
-	e.offers = devices.NewOffers(rt.Mutex(), opts.rendezvous, func() { ev.Publish(nil, api.EventPairingCode) })
+	offers := devices.NewOffers(rt.Mutex(), opts.rendezvous, func() { ev.Publish(nil, api.EventPairingCode) })
 	e.enrich = history.NewEnricher(history.EnricherConfig{
 		Runtime: rt, Store: st, Records: hist, Content: cs, Obs: obs,
 		Enrichers:    func() []*plugins.Enricher { return e.plugs.Enrichers() },
@@ -265,8 +265,10 @@ func assembleEngine(
 	}
 	peers := &delivery.PeerSet{}
 	active := &relay.Active{}
+	peerState := clipboard.NewPeerState(rt, pol, st)
 	e.recv = receive.NewService(receive.ServiceConfig{
-		Links: peers.Links, Relay: active,
+		Clipboard: peerState,
+		Links:     peers.Links, Relay: active,
 		Instance: instance, Runtime: rt, Events: ev, Ops: ops, Policy: pol, Store: st, Identity: ident,
 		Content: cs, History: hist, Obs: obs, Logger: opts.Logger, DataDir: opts.DataDir, InboxDir: inboxDir,
 		StoreReceivedFile:      wrapStoreReceivedFile(opts.StoreReceivedFile),
@@ -318,7 +320,7 @@ func assembleEngine(
 			}
 		},
 		OnDeviceRevokedLocked: func(deviceID string) {
-			e.clip.ForgetPeerLocked(deviceID)
+			peerState.ForgetPeerLocked(deviceID)
 			e.recv.ForgetCatchupLocked(api.DeviceID(deviceID))
 		},
 		OnDeviceChanged:    func(id string) { commitObj("device", id, api.EventDevices) },
@@ -327,22 +329,20 @@ func assembleEngine(
 		ChannelBackend:     e.deliv.ChannelBackendInfo,
 	})
 	e.dev.ConfigurePairing(devices.PairingConfig{
-		Runtime: rt, Events: ev, Ops: ops, Policy: pol, Offers: e.offers,
+		Runtime: rt, Events: ev, Ops: ops, Policy: pol, Offers: offers,
 		Transport: e.deliv, PluginChangeLock: &reg.Changes,
 	})
 	e.sub = submission.NewService(submission.ServiceConfig{
-		Instance: instance, Runtime: rt, Events: ev, Ops: ops, Policy: pol, Content: cs, History: hist,
+		SuppressEcho: peerState.SuppressEcho,
+		Instance:     instance, Runtime: rt, Events: ev, Ops: ops, Policy: pol, Content: cs, History: hist,
 		Devices: e.dev, Delivery: e.deliv, Plugins: reg, Obs: obs, Logger: opts.Logger,
 
 		Maintainer: e.maint, Pipeline: pipeline,
 	})
 	e.clip = clipboard.NewService(clipboard.ServiceConfig{
-		Instance: instance, Runtime: rt, Events: ev, Policy: pol, Store: st, Content: cs,
+		Instance: instance, Peers: peerState, Events: ev, OnObserver: reg.Chain.Notify, Content: cs,
 		History: hist, Submission: e.sub, Obs: obs, Logger: opts.Logger, Receipts: e.recv,
 	})
-	e.sub.SetSuppressEcho(e.clip.SuppressEcho)
-
-	e.recv.SetClipboard(e.clip)
 	hist.Configure(history.Hooks{
 		ResolveFileRef: wrapResolveFileRef(opts.ResolveFileRef), MigrationMode: opts.MigrationMode,
 		OnChanged:  e.maint.Changed,
@@ -370,9 +370,9 @@ func assembleEngine(
 	e.ctrl = lifecycle.NewController(rt, lifecycle.ControllerHooks{
 		Store: st, Logger: opts.Logger, Lock: lock, MigrationMode: opts.MigrationMode,
 		SyncEnabledLocked: func() bool { return pol.Settings.Sync.Enabled },
-		Peers:             e.deliv, Relay: fleet, History: e.maint, Enrichment: e.enrich, Candidates: e.dev,
+		Peers:             e.deliv, Relay: fleet, History: e.maint, Enrichment: e.enrich, Pairing: e.dev,
 		Clipboard: e.clip, Receive: e.recv, Events: ev, Plugins: e.plugs, PluginChanges: &reg.Changes,
-		Observation: obs, StopOffersTimerLocked: e.offers.StopTimerLocked, CloseContent: cs.Close,
+		Observation: obs, CloseContent: cs.Close,
 	})
 	return e
 }
@@ -448,15 +448,27 @@ func (e *Engine) capsLocked() api.Capabilities {
 	return e.pol.CapsLocked(e.rt.Phase(), e.rt.Mode(), e.deliv.BackendIDsLocked(), content.CoreFormats, textCapabilityFormats, imageCapabilityFormats)
 }
 
-func (e *Engine) stateSnapshotLocked() (State, error) {
+// capturedState owns all references before the runtime lock is released.
+type capturedState struct {
+	state State
+	ops   []operations.Operation
+}
+
+func (c capturedState) project() State {
+	operations.SortOldest(c.ops)
+	c.state.Operations = convertList(c.ops, outOperation)
+	return c.state
+}
+
+func (e *Engine) stateSnapshotLocked() (capturedState, error) {
 	devs, err := e.dev.ListDevices()
 	if err != nil {
-		return State{}, err
+		return capturedState{}, err
 	}
 	now := time.Now()
 	hrev, herr := e.st.HistoryRevision()
 	if herr != nil {
-		return State{}, fault.Retryable(fault.New(api.CodeUnavailable, "the history database failed"))
+		return capturedState{}, fault.Retryable(fault.New(api.CodeUnavailable, "the history database failed"))
 	}
 	st := State{
 		HistoryRevision: hrev,
@@ -468,14 +480,12 @@ func (e *Engine) stateSnapshotLocked() (State, error) {
 		Settings:        SettingsState{Revision: e.rt.SettingsRevision(), Value: Settings(e.pol.SettingsLocked())},
 		Capabilities:    e.capsLocked(),
 		Devices:         devs,
-		Operations:      convertList(operations.ListOperationsOldest(e.ops, now), outOperation),
-		Received:        e.recv.ReceivedLocked(now),
-		ActiveApply:     e.clip.ActiveApplyLocked(),
+
+		Received:    e.recv.ReceivedLocked(now),
+		ActiveApply: e.clip.ActiveApplyLocked(),
 	}
-	if c := e.offers.CodeLocked(now); c.Code != "" {
-		st.PairingCode = api.PairingCodeState{Active: true, ExpiresAtMs: c.Expires.UnixMilli()}
-	}
-	return st, nil
+	st.PairingCode = e.dev.PairingCodeStateLocked(now)
+	return capturedState{state: st, ops: e.ops.List(now)}, nil
 }
 
 // SubscribeEvents registers for events and returns, atomically with that, the
@@ -488,16 +498,17 @@ func (e *Engine) SubscribeEvents(ctx context.Context) (*Subscription, error) {
 	}
 	defer release()
 	e.rt.Lock()
-	defer e.rt.Unlock()
-	sub, err := events.SubscribeWithSnapshot(e.ev, e.stateSnapshotLocked, cloneState)
+	capture, sub, err := events.SubscribeWithSnapshot(e.ev, e.stateSnapshotLocked)
+	e.rt.Unlock()
 	if err != nil {
 		return nil, publicError(err)
 	}
-	return &Subscription{instanceID: api.InstanceID(e.instanceID), sub: sub}, nil
+	initial := capture.project()
+	return &Subscription{instanceID: api.InstanceID(e.instanceID), sub: sub, initial: &initial}, nil
 }
 
 // Snapshot is the state this subscription continues from.
-func (s *Subscription) Snapshot() State { return s.sub.Snapshot() }
+func (s *Subscription) Snapshot() State { return cloneState(*s.initial) }
 
 // Next returns the next event. When the consumer fell behind it returns one
 // resync_required error and the subscription ends: subscribe again and use the
@@ -517,17 +528,9 @@ func (s *Subscription) Next(ctx context.Context) (api.Event, error) {
 }
 
 // Close ends the subscription and wakes a waiting Next. It is idempotent.
-func (s *Subscription) Close() error { return publicError(s.sub.Close()) }
-
-// SubmitContent sends leased content to the devices connected right now.
-// Accepting the request only means the engine took it over: the operation
-// tells, per device, whether it was sent, failed, or replaced by newer
-// content. "Sent" means every byte was written to the connection, nothing
-// more. Nothing is queued for devices that are offline, and nothing is
-// resent after a reconnect.
-func (e *Engine) SubmitContent(ctx context.Context, req api.SubmitRequest) (api.OperationID, error) {
-	result, err := e.sub.SubmitContent(ctx, inSubmitRequest(req))
-	return result, publicError(err)
+func (s *Subscription) Close() error {
+	s.sub.Close()
+	return nil
 }
 
 // GetState returns a consistent snapshot without secrets (no pairing code, no
@@ -535,8 +538,12 @@ func (e *Engine) SubmitContent(ctx context.Context, req api.SubmitRequest) (api.
 func (e *Engine) GetState(ctx context.Context) (State, error) {
 	return admitVal(ctx, e, lifecycle.AdmitQuery, func() (State, error) {
 		e.rt.Lock()
-		defer e.rt.Unlock()
-		return e.stateSnapshotLocked()
+		capture, err := e.stateSnapshotLocked()
+		e.rt.Unlock()
+		if err != nil {
+			return State{}, err
+		}
+		return capture.project(), nil
 	})
 }
 

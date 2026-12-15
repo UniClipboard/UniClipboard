@@ -174,7 +174,7 @@ func (s *Service) PluginBackendHost(
 			}
 		},
 		ImageFilesAsImages: func(b Backend) bool {
-			pb, ok := b.(*PluginBackend)
+			pb, ok := b.(imageChannels)
 			return ok && pb.ImageFilesAsImages()
 		},
 		IsZero: func(b Backend) bool { return b == nil },

@@ -27,6 +27,16 @@ type AdapterReply struct {
 	Error *engine.Error   `json:"error,omitempty"`
 }
 
+// AdapterSubmit preserves the original submit message field names. A nil
+// selection means broadcast. An explicit empty selection is invalid.
+type AdapterSubmit struct {
+	RequestID  engapi.RequestID
+	LeaseID    engapi.LeaseID
+	Origin     engapi.Origin
+	BackendIDs []engapi.PluginID
+	DeviceIDs  []engapi.DeviceID
+}
+
 // AdapterImport carries the optional clipboard image only on the private
 // import route. Shared clipboard reads and command results omit it.
 type AdapterImport struct {

@@ -12,6 +12,7 @@ import (
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
+	"github.com/uniclipboard/unic/internal/clipboardintegration"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -501,12 +502,12 @@ func (n *Node) AdapterCall(ctx context.Context, in api.AdapterRequest) api.Adapt
 				}
 			}
 		case "submit":
-			var r engineapi.SubmitRequest
+			var r api.AdapterSubmit
 			if decode(&r) {
 				if !a.leases[r.LeaseID] {
 					err = adapterError(engineapi.CodeResourceExpired)
 				} else {
-					out, err = n.e.SubmitContent(ctx, r)
+					out, err = (clipboardintegration.Local{Engine: n.e}).SubmitClipboard(ctx, r)
 				}
 			}
 		case "restore-sync":

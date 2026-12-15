@@ -152,28 +152,11 @@ func (s *Service) Generation() int64 {
 	return 0
 }
 
-func (s *Service) Perf() *PerfTracker { return s.perf }
-
 func (s *Service) Logger() *slog.Logger {
 	if s == nil {
 		return nil
 	}
 	return s.log
-}
-
-func (s *Service) SetPluginSnapshot(fn func() map[string]plugin.Plugin) {
-	s.probeMu.Lock()
-	s.snapshotPlugins = fn
-	s.probeMu.Unlock()
-}
-
-func (s *Service) SetProbePID(fn func(int) procmetrics.Snapshot) {
-	if fn == nil {
-		return
-	}
-	s.probeMu.Lock()
-	s.probePID = fn
-	s.probeMu.Unlock()
 }
 
 func (s *Service) probeFunc() func(int) procmetrics.Snapshot {

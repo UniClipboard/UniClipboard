@@ -27,6 +27,15 @@ func (e *Error) Error() string { return string(e.Code) + ": " + e.Message }
 // errors.Is works for them; no other cause is ever attached.
 func (e *Error) Unwrap() error { return e.Cause }
 
+// Clone isolates a retained failure from changes by its caller.
+func (e *Error) Clone() *Error {
+	if e == nil {
+		return nil
+	}
+	cp := *e
+	return &cp
+}
+
 func New(code api.Code, msg string) *Error { return &Error{Code: code, Message: msg} }
 
 func Invalidf(format string, a ...any) *Error {

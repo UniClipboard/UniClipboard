@@ -617,12 +617,24 @@ var CandidateRetryEvery = 30 * time.Second
 
 // ScheduleCandidateRetryLocked arms Devices' own periodic candidate retry timer under rt.Lock.
 func (s *Service) ScheduleCandidateRetryLocked() {
-	s.StopCandidateRetryLocked()
+	s.stopCandidateRetryLocked()
 	s.candidateRetryTimer = time.AfterFunc(CandidateRetryEvery, s.candidateRetryTick)
 }
 
-// StopCandidateRetryLocked stops Devices' periodic candidate retry timer under rt.Lock.
-func (s *Service) StopCandidateRetryLocked() {
+// StopPairingTimersLocked runs after the last pairing worker exits.
+func (s *Service) StopPairingTimersLocked() {
+	s.offers.StopTimerLocked()
+	s.stopCandidateRetryLocked()
+}
+
+func (s *Service) PairingCodeStateLocked(now time.Time) api.PairingCodeState {
+	if c := s.offers.CodeLocked(now); c.Code != "" {
+		return api.PairingCodeState{Active: true, ExpiresAtMs: c.Expires.UnixMilli()}
+	}
+	return api.PairingCodeState{}
+}
+
+func (s *Service) stopCandidateRetryLocked() {
 	if s.candidateRetryTimer != nil {
 		s.candidateRetryTimer.Stop()
 		s.candidateRetryTimer = nil

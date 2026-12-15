@@ -223,7 +223,7 @@ func (s *Service) installReceive(t *receiveTicket, pc *plugins.ProcessedContent,
 	s.hist.Visibility.Lock()
 	defer s.hist.Visibility.Unlock()
 	if prepared != nil {
-		s.hist.Writer.Lock()
+		s.maint.LockWriter(prepared)
 	}
 	s.rt.Lock()
 	defer s.rt.Unlock()

@@ -21,7 +21,7 @@ from devloop import (
 )
 from delivery import validate_pr, publication
 from issuebus import utc_now, format_rfc3339, parse_rfc3339, has_recent_pr_activity
-from lifecycle import sha, replay, require, transition
+from lifecycle import GATES, sha, replay, require, transition
 
 
 def verify_blob(repo, evidence):
@@ -138,8 +138,26 @@ def process(issue, request, actor, write, now=None, repo=None):
     if "evidence" in event["data"]:
         evidence = event["data"]["evidence"]
         contents = verify_blob(repo, evidence)
+        receipt = json.loads(contents)
+        if action in GATES or action == "evidence":
+            gate = GATES.get(action, event["data"].get("gate"))
+            require(
+                receipt["issue"] == issue["number"]
+                and receipt["gate"] == gate
+                and all(
+                    receipt[key] == evidence[key]
+                    for key in (
+                        "head",
+                        "result",
+                        "time",
+                        "environment",
+                        "execution",
+                        "harness",
+                    )
+                ),
+                "gate receipt mismatch",
+            )
         if action in ("release", "publish"):
-            receipt = json.loads(contents)
             keys = (
                 ["product", "platform", "channel", "source", "version", "provider"]
                 if action == "publish"

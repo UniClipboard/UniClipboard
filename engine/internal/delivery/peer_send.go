@@ -295,8 +295,8 @@ func (d *peerTarget) send(ctx context.Context) (Fact, error) {
 	if err := b.authorizeCatchupSend(ctx, d.key.ID, d.view); err != nil {
 		return Fact{}, err
 	}
-	syncSettings := b.syncSettings()
-	if (syncpolicy.OutboundLanDirect(syncSettings) && b.lan != nil) || d.s.Connection == "" || !syncpolicy.OutboundP2P(syncSettings) {
+	// Disabling LAN dialing does not make an unverified Tailcat path direct.
+	if b.lan != nil || d.s.Connection == "" || !syncpolicy.OutboundP2P(b.syncSettings()) {
 		if fact, handled, err := d.preferLocal(ctx); handled {
 			return fact, err
 		}
@@ -322,8 +322,7 @@ func (d *peerTarget) send(ctx context.Context) (Fact, error) {
 		return Fact{}, err
 	}
 	path := b.reportPeerRoute(d.h, d.key, current)
-	syncSettings = b.syncSettings()
-	if syncpolicy.OutboundCloud(syncSettings) && (!syncpolicy.OutboundLanDirect(syncSettings) || b.lan == nil || path == rpc.LinkPathDirect) {
+	if (b.lan == nil || path == rpc.LinkPathDirect) && syncpolicy.OutboundCloud(b.syncSettings()) {
 		d.attempt = time.Now()
 		if fact, handled, err := d.hedge(ctx, current); handled {
 			return fact, err
@@ -391,7 +390,7 @@ func (d *peerTarget) preferLocal(ctx context.Context) (Fact, bool, error) {
 		return Fact{}, true, context.Cause(ctx)
 	}
 	d.s = b.currentSendSession(s)
-	if allowP2P && d.s.Connection != "" && (!allowLAN || b.lan == nil || b.SendSessionPath(k.ID, d.s.Connection) == rpc.LinkPathDirect) {
+	if allowP2P && d.s.Connection != "" && (b.lan == nil || b.SendSessionPath(k.ID, d.s.Connection) == rpc.LinkPathDirect) {
 		return Fact{}, false, nil
 	}
 	var relayErr *fault.Error

@@ -762,6 +762,15 @@ func (s *Service) policyOf(id api.PluginID) api.BackendSyncPolicy {
 	return s.pol.BackendPolicyLocked(id)
 }
 
+// FailedDispatch reports a pre-offer failure without creating a send operation.
+func FailedDispatch(backends []Backend, failure *fault.Error) PreparedDispatch {
+	results := initialBackendResults(backends, api.BackendFailed)
+	for i := range results {
+		results[i].Error = failure
+	}
+	return PreparedDispatch{Disposition: api.SyncFailed, Results: results, SyncError: failure}
+}
+
 func (s *Service) offerProcessed(ctx, workContext context.Context, d *Dispatch, processed *DispatchPayload, backends []Backend, settings policy.Settings, source SendSet) PreparedDispatch {
 	sendSeq := processed.SendSequence
 	for _, b := range backends {
@@ -771,12 +780,7 @@ func (s *Service) offerProcessed(ctx, workContext context.Context, d *Dispatch, 
 		var err error
 		sendSeq, err = s.st.NextSendSequence(ctx)
 		if err != nil {
-			failure := history.StoreError(err)
-			results := initialBackendResults(backends, api.BackendFailed)
-			for i := range results {
-				results[i].Error = failure
-			}
-			return PreparedDispatch{Disposition: api.SyncFailed, Results: results, SyncError: failure}
+			return FailedDispatch(backends, history.StoreError(err))
 		}
 		break
 	}

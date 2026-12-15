@@ -15,7 +15,6 @@ type ProcessedContent struct {
 	CrossNetworkFileBlocked bool
 	DirectoryPreparationErr *fault.Error
 	CatchupCandidate        store.CatchupCandidate
-	SendSequence            uint64
 	ReconnectCatchup        delivery.CatchupSend
 }
 

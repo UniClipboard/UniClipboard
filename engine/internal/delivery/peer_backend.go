@@ -768,9 +768,11 @@ func (l *LANCoordinator) submit(lifetime context.Context, devs []api.DeviceID, c
 
 // ---- Catch-up candidate reservation ----
 
-func (s *Service) PrepareCatchupCandidate(ctx context.Context, origin api.Origin, localOnly, hasHistory, hasSelection, persist, syncAllowed bool, c *content.Object) (uint64, store.CatchupCandidate) {
-	if origin != api.OriginClipboard || localOnly || hasHistory || hasSelection || !persist || !syncAllowed || !catchupText(c) {
-		return 0, store.CatchupCandidate{}
+// PrepareCatchupCandidate runs only for persistent submissions. An empty
+// candidate permits ordinary dispatch only when reservation did not fail.
+func (s *Service) PrepareCatchupCandidate(ctx context.Context, origin api.Origin, localOnly, hasHistory, hasSelection, syncAllowed bool, c *content.Object) (store.CatchupCandidate, *fault.Error) {
+	if origin != api.OriginClipboard || localOnly || hasHistory || hasSelection || !syncAllowed || !catchupText(c) {
+		return store.CatchupCandidate{}, nil
 	}
 	s.rt.Lock()
 	set := s.pol.Settings
@@ -779,13 +781,13 @@ func (s *Service) PrepareCatchupCandidate(ctx context.Context, origin api.Origin
 		slices.ContainsFunc(s.PeerProcs(), func(b *PeerBackend) bool { return b.id == api.BackendTailcat })
 	s.rt.Unlock()
 	if !enabled {
-		return 0, store.CatchupCandidate{}
+		return store.CatchupCandidate{}, nil
 	}
 	seq, err := s.st.NextSendSequence(ctx)
 	if err != nil {
-		return 0, store.CatchupCandidate{}
+		return store.CatchupCandidate{}, history.StoreError(err)
 	}
-	return seq, store.CatchupCandidate{ID: wire.NewID(), Sequence: seq}
+	return store.CatchupCandidate{ID: wire.NewID(), Sequence: seq}, nil
 }
 
 func catchupText(c *content.Object) bool {

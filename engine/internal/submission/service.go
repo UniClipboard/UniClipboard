@@ -317,8 +317,9 @@ func (s *Service) prepareSubmission(ctx context.Context, req *SubmitRequest, ent
 	if req.History == "" {
 		trace.guardReason = s.obs.RecordProcessing(trace.traceID, p.content.AuditRecs, p.content.Policy.Persist, p.content.Policy.Sync)
 	}
+	var sequenceErr *fault.Error
 	if p.content.Policy.Persist {
-		p.content.SendSequence, p.content.CatchupCandidate = s.deliv.PrepareCatchupCandidate(ctx, req.Origin, req.LocalOnly, req.History != "", len(req.BackendIDs) > 0 || len(req.DeviceIDs) > 0, p.content.Policy.Persist, p.content.Policy.Sync, p.content.Content)
+		p.content.CatchupCandidate, sequenceErr = s.deliv.PrepareCatchupCandidate(ctx, req.Origin, req.LocalOnly, req.History != "", len(req.BackendIDs) > 0 || len(req.DeviceIDs) > 0, p.content.Policy.Sync, p.content.Content)
 		p.history, err = s.maint.PrepareProcessed(ctx, p.content.ProcessedContent, p.content.CatchupCandidate)
 		if err != nil {
 			return err
@@ -329,7 +330,12 @@ func (s *Service) prepareSubmission(ctx context.Context, req *SubmitRequest, ent
 	if p.history != nil {
 		d.HistoryID = api.HistoryID(p.history.Item.ID)
 	}
-	prepared, err := s.PrepareDispatch(ctx, *req, p.content, trace.traceID, trace.attemptID, true)
+	var prepared delivery.PreparedDispatch
+	if sequenceErr != nil {
+		prepared = delivery.FailedDispatch(s.deliv.SelectBackends(req.BackendIDs), sequenceErr)
+	} else {
+		prepared, err = s.PrepareDispatch(ctx, *req, p.content, trace.traceID, trace.attemptID, true)
+	}
 	p.dispatch = prepared.Dispatch
 	d.OperationID, d.SyncDisposition, d.BackendResults, d.SyncError = prepared.OperationID, prepared.Disposition, prepared.Results, prepared.SyncError
 	return err
@@ -534,7 +540,7 @@ func (s *Service) PrepareDispatch(ctx context.Context, req SubmitRequest, proces
 	payload := delivery.DispatchPayload{
 		Content:                 processed.Content,
 		Sync:                    processed.Policy.Sync,
-		SendSequence:            processed.SendSequence,
+		SendSequence:            processed.CatchupCandidate.Sequence,
 		ReconnectCatchup:        processed.ReconnectCatchup,
 		DirectoryPreparationErr: processed.DirectoryPreparationErr,
 		CrossNetworkFileBlocked: processed.CrossNetworkFileBlocked,

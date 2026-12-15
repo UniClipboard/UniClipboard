@@ -5,6 +5,51 @@ outside this process. Reuse an issue only if it already belongs to DevLoop.
 Leave every legacy issue with Issue Bus, including idle issues. A claim or
 delayed resume job can still be in flight after a scan shows no owner.
 
+## Keep handoffs small
+
+Run `./devloop summary NUMBER` first. Hand off the issue number, revision,
+generation, owner, candidate, blockers, next action and evidence links.
+Fetch the full history only for a discrepancy, investigation or recovery.
+
+Use `./devloop request NUMBER FILE --wait` for one completion notification.
+The CLI follows the exact run URL with `gh run watch`, then checks the
+confirmed request and projection. Resume the agent on process exit.
+If GitHub supplies no URL, the request remains pending. Do not resubmit.
+Inspect the named run on failure. For CI, watch the applicable Actions run
+by ID. Do not wait on the combined PR status or poll from the agent.
+
+The completion includes local metrics. Run `./devloop metrics NUMBER` to
+rebuild them. Each attempt reports elapsed seconds and observed tokens.
+The default source is the current Codex thread. Repeat `--usage-log FILE`
+for explicit coordinator and worker logs instead. Supply only logs scoped
+to the task. Counts use cumulative deltas between timestamped samples.
+Missing observations and unfinished end events are null. Concurrent work
+within the same thread can affect attribution. No session content is sent
+to GitHub. Review retries and merge latency separately.
+
+Publish all currently available receipts for the same issue together with
+`./devloop receipts NUMBER gate2.json gate3.json`. Each input includes
+issue, gate, head, base and execution details. Use only public-safe JSON.
+One commit and push to `evidence/NUMBER` stores the batch. Repeating the
+same content reuses the blobs. Use the returned observations in input
+order. Confirm every transition separately. Never anticipate a gate result.
+
+## Asynchronous CodeRabbit review
+
+Only GitHub-confirmed optional CodeRabbit results are advisory. Never
+override a required or unknown check, a blocking review or unrelated CI.
+Resolve known actionable issues. A late review does not reopen the source
+issue. On review completion, the default-branch collector checks merged PRs
+and creates a fresh managed triage issue per unresolved, current, actionable
+CodeRabbit root comment submitted after integration. It links the thread
+without copying its text. Verify applicability against current main before
+starting work. Exclude replies, dismissed reviews and obsolete changes.
+
+A six-hour reconciliation covers review comments updated in the last day.
+For older events, dispatch `gh workflow run devloop-review.yml -f pr=NUMBER`.
+Repeated delivery repairs interrupted creation and respects closed issues.
+Use the same App installation as the transition writer.
+
 ## Recover a task
 
 1. Run `./devloop doctor` and check the target repository with `gh repo view`.

@@ -298,6 +298,61 @@ def diagnostic(error):
     return str(error) if type(error) is ValueError else "invalid or unavailable input"
 
 
+def compact(report):
+    state = report["state"]
+    candidate = state.get("candidate") or {}
+    return dict(
+        number=report["number"],
+        phase=state["phase"],
+        revision=state["revision"],
+        generation=state.get("generation"),
+        owner=state.get("owner"),
+        until=state.get("until"),
+        pr=candidate.get("pr"),
+        head=candidate.get("head"),
+        base=candidate.get("base"),
+        actions=report["actions"],
+        holds=sorted(
+            set(report["holds"]) | {"blocked:" + b for b in state["blockers"]}
+        ),
+        drift=report["drift"],
+        pending_dependencies=report["pending_dependencies"],
+        missing_capabilities=report["missing_capabilities"],
+    )
+
+
+def completion(repo, number, payload, run):
+    # Let gh handle the wait. Never choose the latest run from a shared queue.
+    result = subprocess.run(
+        ["gh", "run", "watch", run, "--repo", repo, "--exit-status", "--interval", "8"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        timeout=3600,
+    )
+    require(result.returncode == 0, f"inspect workflow run {run} before retrying")
+    issue = read_issue(repo, number)
+    history = events_for(issue)
+    if payload["action"] != "reconcile":
+        require(
+            any(
+                all(e[k] == payload[k] for k in ("id", "action", "revision", "data"))
+                for e in history
+            ),
+            "unconfirmed request",
+        )
+    report = inspect(issue, lambda n: read_issue(repo, n), lambda: open_pulls(repo))
+    require(not any(report["drift"].values()), "projection incomplete")
+    from metrics import report as measure
+
+    return dict(
+        compact(report),
+        status="confirmed",
+        run=run,
+        id=payload.get("id"),
+        metrics=measure(history),
+    )
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
@@ -310,13 +365,23 @@ def main():
     submit = commands.add_parser("request")
     submit.add_argument("number", type=int)
     submit.add_argument("file", type=Path)
-    for name in ("status", "next", "reconcile"):
+    submit.add_argument("--wait", action="store_true")
+    batch = commands.add_parser("receipts")
+    batch.add_argument("number", type=int)
+    batch.add_argument("files", type=Path, nargs="+")
+    stats = commands.add_parser("metrics")
+    stats.add_argument("number", type=int)
+    stats.add_argument("--usage-log", action="append", type=Path)
+    for name in ("status", "next", "reconcile", "summary"):
         commands.add_parser(name).add_argument("number", type=int)
     args = parser.parse_args()
     if args.cmd == "doctor":
         return doctor()
     number = getattr(args, "number", None)
-    require(args.cmd != "request" or not args.fixture, "offline inputs are read only")
+    require(
+        args.cmd not in {"request", "receipts"} or not args.fixture,
+        "offline inputs are read only",
+    )
     repo = None
     if args.fixture:
         issues = json.loads(args.fixture.read_text())
@@ -329,6 +394,10 @@ def main():
             ).strip()
         )
         require(re.fullmatch(r"[\w.-]+/[\w.-]+", repo), "invalid repository")
+        if args.cmd == "receipts":
+            from receipts import publish
+
+            return publish(repo, number, args.files)
         if args.cmd == "request":
             payload = json.loads(args.file.read_text())
             if payload["action"] in ACQUIRE:
@@ -337,7 +406,7 @@ def main():
                     "local capability unavailable",
                 )
             branch = json.loads(gh("api", "repos/" + repo))["default_branch"]
-            gh(
+            dispatched = gh(
                 "workflow",
                 "run",
                 "devloop.yml",
@@ -350,7 +419,20 @@ def main():
                 "-f",
                 "request=" + json.dumps(payload),
             )
-            return dict(status="pending", number=number, id=payload.get("id"))
+            url = dispatched.strip()
+            run = re.fullmatch(
+                "https://github.com/" + re.escape(repo) + r"/actions/runs/([0-9]+)",
+                url,
+                re.I,
+            )
+            if args.wait and run:
+                return completion(repo, number, payload, run[1])
+            return dict(
+                status="pending",
+                number=number,
+                id=payload.get("id"),
+                run=run[1] if run else None,
+            )
         numbers = (
             [number]
             if number
@@ -394,6 +476,12 @@ def main():
         return [row for _, row in sorted(rows, key=lambda item: item[0])]
     require(numbers.count(number) == 1, "expected one issue")
     result = inspect(lookup(number), lookup, snapshot)
+    if args.cmd == "summary":
+        return compact(result)
+    if args.cmd == "metrics":
+        from metrics import report
+
+        return report(events_for(lookup(number)), args.usage_log)
     if args.cmd == "status":
         return result
     return result["actions" if args.cmd == "next" else "drift"]

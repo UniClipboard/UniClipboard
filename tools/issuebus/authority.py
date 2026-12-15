@@ -238,6 +238,22 @@ def process(issue, request, actor, write, now=None, repo=None):
     project(issue, write, repo)
 
 
+def issue_writer(repo, number):
+    path = f"repos/{repo}"
+
+    def write(method, suffix, **fields):
+        args = ["api", "-X", method, f"{path}/issues/{number}{suffix}"]
+        for key, value in fields.items():
+            if isinstance(value, list):
+                for item in value:
+                    args.extend(["-f", key + "[]=" + item])
+            else:
+                args.extend(["-f", key + "=" + value])
+        return json.loads(gh(*args) or "null")
+
+    return write
+
+
 def main():
     repo = os.environ["GITHUB_REPOSITORY"]
     actor = os.environ["GITHUB_ACTOR"]
@@ -251,16 +267,7 @@ def main():
         "unauthorized actor",
     )
 
-    def write(method, suffix, **fields):
-        args = ["api", "-X", method, f"{path}/issues/{number}{suffix}"]
-        for key, value in fields.items():
-            if isinstance(value, list):
-                for item in value:
-                    args.extend(["-f", key + "[]=" + item])
-            else:
-                args.extend(["-f", key + "=" + value])
-        return json.loads(gh(*args) or "null")
-
+    write = issue_writer(repo, number)
     issue = read_issue(repo, int(number))
     request = json.loads(os.environ["REQUEST"])
     if request["action"] in {"publish", "release", "cancel"}:

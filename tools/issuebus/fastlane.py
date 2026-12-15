@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -122,19 +123,76 @@ def wait_ci(repo, pr, head, base):
     return run
 
 
+def language_policy(repo, candidate, checks):
+    # GitHub reports a neutral aggregate if main scanned more languages.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ci"))
+    try:
+        from pr_changes import CODEQL_LANGUAGES, codeql_languages
+    finally:
+        sys.path.pop(0)
+    head = candidate["head"]
+    paths = (
+        git("diff", "--no-renames", "--name-only", "-z", candidate["base"], head)
+        .strip("\0")
+        .split("\0")
+    )
+    selected = set(codeql_languages(paths))
+    omitted = set(CODEQL_LANGUAGES) - selected
+    passed = {c.get("name") for c in checks if c.get("conclusion") == "SUCCESS"}
+    require(
+        selected
+        and omitted
+        and all(f"codeql / Analyze ({lang})" in passed for lang in selected),
+        "incomplete language coverage",
+    )
+    runs = json.loads(
+        gh(
+            "api",
+            f"repos/{repo}/commits/{head}/check-runs?check_name=CodeQL&filter=latest",
+        )
+    )
+    require(runs["total_count"] == 1, "ambiguous CodeQL result")
+    run = runs["check_runs"][0]
+    output = run["output"]
+    require(
+        run["app"]["slug"] == "github-advanced-security"
+        and run["head_sha"] == head
+        and run["conclusion"] == "neutral"
+        and output["title"] == f"{len(omitted)} configurations not found"
+        and set(re.findall(r"/language:([^`]+)`", output["summary"])) == omitted,
+        "unexpected CodeQL summary",
+    )
+    return dict(
+        policy="Affected CodeQL languages",
+        reason="Passed "
+        + ", ".join(sorted(selected))
+        + ". Outside scope: "
+        + ", ".join(sorted(omitted)),
+    )
+
+
 def policies(repo, candidate):
-    return {
+    checks = checks_with_requirements(repo, candidate, gh)
+    skips = {
         row["name"]: dict(
             policy="Conditional GitHub Actions jobs",
             reason="Job condition excluded this change or event",
         )
-        for row in checks_with_requirements(repo, candidate, gh)
+        for row in checks
         if row.get("conclusion") == "SKIPPED"
         and row.get("isRequired") is False
         and not async_review(row)
         and ((row.get("checkSuite") or {}).get("app") or {}).get("slug")
         == "github-actions"
     }
+    if any(
+        row.get("name") == "CodeQL"
+        and row.get("isRequired") is False
+        and row.get("conclusion") == "NEUTRAL"
+        for row in checks
+    ):
+        skips["CodeQL"] = language_policy(repo, candidate, checks)
+    return skips
 
 
 def receipts(repo, n, c, test, run, failed=False):

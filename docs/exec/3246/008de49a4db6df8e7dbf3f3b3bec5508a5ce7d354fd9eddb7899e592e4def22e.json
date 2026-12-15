@@ -1,0 +1,33 @@
+{
+  "issue": 3246,
+  "gate": 2,
+  "head": "2d6812f758b23ae2318013c6d57e0f8e4a806d51",
+  "base": "35668fff2c7709c9f4864f0a171004420dc49097",
+  "result": "passed",
+  "time": "2026-12-15T15:27:10Z",
+  "environment": "macOS and GitHub",
+  "execution": "issue-3246-gate-2-passed-2d6812f758b2",
+  "harness": "tools/issuebus",
+  "summary": "Corrected check 152628451573 and five pre-merge findings. Eleven replays, pre-push, Ruff and docs preview passed. Local actionlint excludes unsupported queue key. No matching product benchmark.",
+  "pr": 3247,
+  "artifacts": [
+    "7bdd749d091dc22dc1d49db42003000adad88174595f4348f3876238f5246428  affected.json",
+    "5e024db5654331fbdae0db11b7e3b92db70f3a88d43355452eccb7a7f00a7f1d  authority.json",
+    "335a553490f9c91d15e143943e0e0e347caf5c922a711d9ca4b7fc244aaaa594  delivery.json",
+    "6c69eeb321d99545baf775835b879a523843cfade61c525243ee170f47a2e7f5  devloop.json",
+    "80989cfe20643f5865150c415ec562180e6104ece1d54ec202c7981a3b614a30  followup.json",
+    "93e962db9d3909de6f2c121ffc4ea6cd24292d906c1c97c7eddd833ae4845fe4  handoff.json",
+    "ca863f18e3e463a8e00eaeac782d6728220f5a7d9e6f2bcd7cb95f94a2f9149c  lifecycle.json",
+    "c4fe8600e51015f86e4a0193ad09081ee5e20ca26f67bfd9c307765f6bf11cb9  metrics.json",
+    "1ba77dbb8fdbb613d02309897b013b75a9cd32ce8a184be3f6cd2b99c219fb5a  receipts.json",
+    "a5deb8fad41ff266d095c658b0b6debd58515ec2a90db190953770f2d4c4364e  recovery.json",
+    "d823539783abee7165ecefe06991af87c356b2e6a5c7e1b24eec3e00be41d939  scan.json",
+    "e7e77fe09b177b5f3629baa876559c4fefc82df1054608400634a8066b13beba  workflow.json"
+  ],
+  "runs": [
+    49566630040,
+    49566716151,
+    49566883231,
+    49567930448
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "issue": 3246,
+  "gate": 3,
+  "head": "2d6812f758b23ae2318013c6d57e0f8e4a806d51",
+  "base": "35668fff2c7709c9f4864f0a171004420dc49097",
+  "result": "passed",
+  "time": "2026-12-15T15:27:10Z",
+  "environment": "macOS and GitHub",
+  "execution": "issue-3246-gate-3-passed-2d6812f758b2",
+  "harness": "tools/issuebus",
+  "summary": "Independent verification passed for initial enrollment exclusion, CRLF, timeout ID, takeover and skip policy. Real App repeated delivery used a synthetic review.",
+  "pr": 3247
+}

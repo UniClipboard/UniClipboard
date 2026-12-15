@@ -112,6 +112,11 @@ func dispatch(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 	case "seed":
 		return cmdSeed(ctx, rest, stdout, stderr)
 	case "compare":
+		if slices.ContainsFunc(rest, func(a string) bool {
+			return a == "--base" || strings.HasPrefix(a, "--base=") || a == "--candidate" || strings.HasPrefix(a, "--candidate=")
+		}) {
+			return discover(ctx, cmd, rest, stdout, stderr)
+		}
 		return cmdCompare(rest, stdout, stderr)
 	case "render":
 		return cmdRender(rest, stdout, stderr)

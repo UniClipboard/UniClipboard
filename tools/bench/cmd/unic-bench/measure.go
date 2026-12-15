@@ -9,15 +9,19 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/uniclipboard/unic/tools/bench/internal/enginebench"
 	"github.com/uniclipboard/unic/tools/bench/internal/sample"
 	"github.com/uniclipboard/unic/tools/bench/internal/scenarios"
 	"github.com/uniclipboard/unic/tools/bench/internal/servicebench"
+	"github.com/uniclipboard/unic/tools/bench/internal/snapshot"
 )
 
 type request struct {
+	Base      string     `json:"-"`
+	Candidate string     `json:"-"`
 	Work      []workload `json:"scenarios"`
 	Profile   string     `json:"profile"`
 	Inventory string     `json:"-"`
@@ -25,6 +29,10 @@ type request struct {
 }
 
 type receipt struct {
+	Sources map[string]snapshot.Identity `json:"sources"`
+	OS      string                       `json:"os"`
+	Arch    string                       `json:"arch"`
+	Go      string                       `json:"go"`
 	request
 	Artifacts map[string]string `json:"artifacts"`
 	Order     []string          `json:"order"`
@@ -58,7 +66,7 @@ func (q request) execute(ctx context.Context, stdout, stderr io.Writer, machine 
 		return err
 	}
 	manifest := filepath.Join(dir, "manifest.json")
-	r := receipt{request: q, Artifacts: map[string]string{"directory": dir, "manifest": manifest}, Skipped: map[string]string{}}
+	r := receipt{Sources: map[string]snapshot.Identity{}, OS: runtime.GOOS, Arch: runtime.GOARCH, Go: runtime.Version(), request: q, Artifacts: map[string]string{"directory": dir, "manifest": manifest}, Skipped: map[string]string{}}
 	for _, w := range q.Work {
 		r.Skipped[w.ID] = "not reached"
 	}
@@ -71,23 +79,65 @@ func (q request) execute(ctx context.Context, stdout, stderr io.Writer, machine 
 			_, _ = fmt.Fprintln(stdout, dir)
 		}
 	}()
+	tmp, err := os.MkdirTemp("", "unic-sources-")
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, os.RemoveAll(tmp)) }()
+	frozen, err := filepath.EvalSymlinks(tmp)
+	if err != nil {
+		return err
+	}
+	sides := []string{"candidate"}
+	if q.Base != "" {
+		sides = []string{"base", "candidate"}
+	}
+	for _, side := range sides {
+		ref := q.Candidate
+		if side == "base" {
+			ref = q.Base
+		}
+		id, err := snapshot.Freeze(ctx, root, filepath.Join(frozen, side), ref)
+		if err != nil {
+			return err
+		}
+		r.Sources[side] = id
+	}
+	if q.Base != "" && r.Sources["base"].Harness != r.Sources["candidate"].Harness {
+		return &exitError{exitIncompatible, errors.New("benchmark harness changed between snapshots")}
+	}
 	for _, w := range q.Work {
-		for round := range w.Repetitions + 1 {
-			name := fmt.Sprintf("%s/%d", w.ID, round)
+		if err := r.runWork(ctx, stderr, frozen, w, slices.Clone(sides)); err != nil {
+			return err
+		}
+	}
+	for _, side := range sides {
+		if err := r.Sources[side].Verify(ctx, filepath.Join(frozen, side)); err != nil {
+			return err
+		}
+	}
+	return ctx.Err()
+}
+
+func (r *receipt) runWork(ctx context.Context, stderr io.Writer, frozen string, w workload, sides []string) error {
+	r.Skipped[w.ID] = "incomplete"
+	for round := range w.Repetitions + 1 {
+		for _, side := range sides {
+			name := fmt.Sprintf("%s/%s/%d", side, w.ID, round)
 			r.Order = append(r.Order, name)
 			_, _ = fmt.Fprintln(stderr, name)
-			r.Skipped[w.ID] = "incomplete"
-			if err := writeData(manifest, &r); err != nil {
+			if err := writeData(r.Artifacts["manifest"], r); err != nil {
 				return err
 			}
-			if err = q.measure(ctx, root, filepath.Join(dir, name), w); err != nil {
+			if err := r.measure(ctx, filepath.Join(frozen, side), filepath.Join(r.Artifacts["directory"], name), w); err != nil {
 				return fmt.Errorf("%s: %w", name, err)
 			}
 		}
-		delete(r.Skipped, w.ID)
-		r.Completed = append(r.Completed, w.ID)
+		slices.Reverse(sides)
 	}
-	return ctx.Err()
+	delete(r.Skipped, w.ID)
+	r.Completed = append(r.Completed, w.ID)
+	return nil
 }
 
 func (q request) measure(ctx context.Context, root, out string, w workload) error {

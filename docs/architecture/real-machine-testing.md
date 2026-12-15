@@ -1,5 +1,6 @@
 ---
 paths:
+  - e2e/sourcecapture
   - e2e/real
   - e2e/ios-sync-latency
   - e2e/mobile-to-desktop/derp
@@ -14,6 +15,8 @@ The repository provides one harness entry point for CLI and service tests across
 ## Current implementation
 
 `e2e/real` builds one Go program with controller and native worker roles. In the `sync` suite, a TOML inventory declares node labels and `local`, `ssh`, or `parallels` (`prlctl`) transport. Operating-system roles are discovered, not encoded in scenarios. OpenSSH supplies host authentication, credentials and jump-host behavior; Parallels nodes use an ephemeral token-authenticated host-bridge socket and local artifact transfer without requiring SSH or shared folders. Remote hosts do not need Go or Python.
+
+The controller and unified benchmark command share Git input selection, safe link materialization and file verification in `e2e/sourcecapture`. The benchmark command supplies a frozen tree for each side of a revision comparison.
 
 The controller snapshots tracked repository files and untracked production/harness inputs before building anything. Repository-internal file symlinks are materialized; external links are rejected. Workers and production programs are compiled from the private snapshot with CGO and VCS stamping explicitly disabled. The public manifest binds source hashes and actual artifact hashes. Later edits to the original checkout do not enter an active run.
 

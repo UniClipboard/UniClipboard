@@ -28,6 +28,8 @@ Run `./bench list --json` for stable IDs and default membership. `./bench plan d
 
 `./bench run GROUP_OR_ID` executes the planned workloads. Each scenario runs one discarded warm-up and three measured rounds. Inspect `manifest.json` and the per-round `samples.json` under the returned directory. The first error stops the run. Desktop requires a native clipboard sequence check. Engine uses isolated overlays and test processes. Service uses private profiles. Sync defaults to the local control. Only `sync.devices --inventory FILE` selects remote machines.
 
+`./bench compare engine --base origin/main` freezes the base commit and the working tree before measuring. Use `--candidate REV` for committed inputs. Both sides include the same current benchmark and E2E harness. The manifest records full commits, tree and harness hashes, toolchain and execution order. Round zero warms up both sides. The next round reverses their order. The runner verifies both trees again before removing them.
+
 ## 现状
 
 - **Desktop roles and lightweight comparison**:

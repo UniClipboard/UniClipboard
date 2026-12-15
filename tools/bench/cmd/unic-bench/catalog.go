@@ -134,8 +134,13 @@ func discover(ctx context.Context, cmd string, args []string, stdout, stderr io.
 	asJSON := fs.Bool("json", false, "machine-readable output")
 	inventory := fs.String("inventory", "", "device inventory")
 	output := ".cache/bench"
-	if cmd == "run" {
+	if cmd == "run" || cmd == "compare" {
 		fs.StringVar(&output, "output", output, "parent for unique run directory")
+	}
+	var base, candidate string
+	if cmd == "compare" {
+		fs.StringVar(&base, "base", "", "baseline revision")
+		fs.StringVar(&candidate, "candidate", "", "candidate revision (default working tree)")
 	}
 	pos, err := parseFlagsInterspersed(fs, args)
 	if errors.Is(err, flag.ErrHelp) {
@@ -143,6 +148,9 @@ func discover(ctx context.Context, cmd string, args []string, stdout, stderr io.
 	}
 	if err != nil {
 		return &exitError{exitUsage, err}
+	}
+	if cmd == "compare" && base == "" {
+		return &exitError{exitUsage, errors.New("revision comparison requires --base")}
 	}
 	work := catalog()
 	if cmd == "list" {
@@ -161,13 +169,13 @@ func discover(ctx context.Context, cmd string, args []string, stdout, stderr io.
 			work[i].check(*inventory)
 		}
 	}
-	if cmd == "doctor" || cmd == "run" {
+	if cmd == "doctor" || cmd == "run" || cmd == "compare" {
 		if err := requireWork(work, *asJSON, stdout); err != nil {
 			return err
 		}
 	}
-	if cmd == "run" {
-		return (request{Work: work, Profile: "standard", Inventory: *inventory, Output: output}).execute(ctx, stdout, stderr, *asJSON)
+	if cmd == "run" || cmd == "compare" {
+		return (request{Base: base, Candidate: candidate, Work: work, Profile: "standard", Inventory: *inventory, Output: output}).execute(ctx, stdout, stderr, *asJSON)
 	}
 	if *asJSON {
 		if err := json.NewEncoder(stdout).Encode(map[string]any{"scenarios": work}); err != nil {

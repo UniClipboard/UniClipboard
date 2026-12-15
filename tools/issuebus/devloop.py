@@ -347,10 +347,12 @@ def completion(repo, number, payload, run):
     require(result.returncode == 0, f"inspect workflow run {run} before retrying")
     issue = read_issue(repo, number)
     history = events_for(issue)
-    if payload["action"] != "reconcile":
+    for item in payload.get("requests", [payload]):
+        if item["action"] == "reconcile":
+            continue
         require(
             any(
-                all(e[k] == payload[k] for k in ("id", "action", "revision", "data"))
+                all(e[k] == item[k] for k in ("id", "action", "revision", "data"))
                 for e in history
             ),
             "unconfirmed request",
@@ -365,6 +367,42 @@ def completion(repo, number, payload, run):
         run=run,
         id=payload.get("id"),
         metrics=measure(history),
+    )
+
+
+def dispatch(repo, number, payload, wait=True):
+    if payload["action"] in ACQUIRE:
+        require(
+            not missing_capabilities(payload["data"].get("capabilities", [])),
+            "local capability unavailable",
+        )
+    branch = json.loads(gh("api", "repos/" + repo))["default_branch"]
+    dispatched = gh(
+        "workflow",
+        "run",
+        "devloop.yml",
+        "--repo",
+        repo,
+        "--ref",
+        branch,
+        "-f",
+        f"issue={number}",
+        "-f",
+        "request=" + json.dumps(payload),
+    )
+    url = dispatched.strip()
+    run = re.fullmatch(
+        "https://github.com/" + re.escape(repo) + r"/actions/runs/([0-9]+)",
+        url,
+        re.I,
+    )
+    if wait and run:
+        return completion(repo, number, payload, run[1])
+    return dict(
+        status="pending",
+        number=number,
+        id=payload.get("id"),
+        run=run[1] if run else None,
     )
 
 
@@ -389,12 +427,25 @@ def main():
     stats.add_argument("--usage-log", action="append", type=Path)
     for name in ("status", "next", "reconcile", "summary"):
         commands.add_parser(name).add_argument("number", type=int)
+    lane = commands.add_parser("l1").add_subparsers(dest="stage", required=True)
+    start = lane.add_parser("start")
+    start.add_argument("number", type=int)
+    start.add_argument("--plan", required=True)
+    start.add_argument("--paths", nargs="+", required=True)
+    finish = lane.add_parser("finish")
+    finish.add_argument("number", type=int)
+    finish.add_argument("--pr", required=True, type=int)
+    finish.add_argument("--merge", action="store_true")
+    finish.add_argument("--test", nargs=argparse.REMAINDER)
+    cost = commands.add_parser("budget")
+    cost.add_argument("number", type=int)
+    cost.add_argument("--usage-log", action="append", type=Path)
     args = parser.parse_args()
     if args.cmd == "doctor":
         return doctor()
     number = getattr(args, "number", None)
     require(
-        args.cmd not in {"request", "receipts"} or not args.fixture,
+        args.cmd not in {"request", "receipts", "l1"} or not args.fixture,
         "offline inputs are read only",
     )
     repo = None
@@ -415,39 +466,11 @@ def main():
             return publish(repo, number, args.files)
         if args.cmd == "request":
             payload = json.loads(args.file.read_text())
-            if payload["action"] in ACQUIRE:
-                require(
-                    not missing_capabilities(payload["data"].get("capabilities", [])),
-                    "local capability unavailable",
-                )
-            branch = json.loads(gh("api", "repos/" + repo))["default_branch"]
-            dispatched = gh(
-                "workflow",
-                "run",
-                "devloop.yml",
-                "--repo",
-                repo,
-                "--ref",
-                branch,
-                "-f",
-                f"issue={number}",
-                "-f",
-                "request=" + json.dumps(payload),
-            )
-            url = dispatched.strip()
-            run = re.fullmatch(
-                "https://github.com/" + re.escape(repo) + r"/actions/runs/([0-9]+)",
-                url,
-                re.I,
-            )
-            if args.wait and run:
-                return completion(repo, number, payload, run[1])
-            return dict(
-                status="pending",
-                number=number,
-                id=payload.get("id"),
-                run=run[1] if run else None,
-            )
+            return dispatch(repo, number, payload, args.wait)
+        if args.cmd == "l1":
+            from fastlane import execute
+
+            return execute(repo, args)
         numbers = (
             [number]
             if number
@@ -490,6 +513,11 @@ def main():
                     break
         return [row for _, row in sorted(rows, key=lambda item: item[0])]
     require(numbers.count(number) == 1, "expected one issue")
+    if args.cmd == "budget":
+        from metrics import budget
+
+        issue = lookup(number)
+        return budget(issue["created_at"], args.usage_log, issue.get("closed_at"))
     result = inspect(lookup(number), lookup, snapshot)
     if args.cmd == "summary":
         return compact(result)

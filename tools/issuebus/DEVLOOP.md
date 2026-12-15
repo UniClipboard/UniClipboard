@@ -5,6 +5,18 @@ outside this process. Reuse an issue only if it already belongs to DevLoop.
 Leave every legacy issue with Issue Bus, including idle issues. A claim or
 delayed resume job can still be in flight after a scan shows no owner.
 
+## L1 fast track
+
+Use one fresh worker in a clean branch at the current main commit. Pass only the issue number, reproduction, allowed paths, acceptance command and constraints. Do not inherit the coordinator transcript. Use a newly opened issue labeled `devloop`. Keep the public plan under 500 characters.
+
+1. Run `./devloop l1 start NUMBER --plan "Reproduction, invariant and test" --paths FILE ...`. The worker receives a compact brief. One serialized App run confirms create, direct readiness and claim. Recover a partial start with identical arguments.
+2. Reproduce the failure. Make the smallest change. Run the relevant checks, escalation check, documentation preflight and docs-site audit. Keep all hooks. Push once and open a ready PR with `Refs #NUMBER` to avoid repeated draft CI. Keep required documentation trailers in the commit and PR. Exclude closing keywords.
+3. Run `./devloop budget NUMBER` before continuing. At 30 calls, one million total tokens or 50,000 uncached input tokens, reduce context to the brief and summary. Reassess scope before further model work. Use a normal handoff if more roles or a new plan are necessary. Missing measurements remain unknown. The budget is advisory. Repeat `--usage-log FILE` for explicit logs. The interval runs from issue creation to closure or the current sample. Calls count distinct usage increases.
+4. Run `./devloop l1 finish NUMBER --pr PR --merge --test COMMAND ARG ...`. Use only a trusted local noninteractive acceptance command. Arguments after `--test` belong to that command. Omit `--merge` to stop at verified. The script checks the actual paths and source revisions, runs local acceptance and follows the PR checks run. It publishes three receipts in one push and confirms check, verify and approve in sequence. Explicit merge uses the exact head. A final App request confirms integration and closes the issue.
+5. Resume on exit. On failure, inspect the named run and `summary`. Keep first-failure evidence. For a partial gate batch resume from the confirmed phase using standard requests. A verified retry rechecks the candidate and live prerequisites. A merged retry returns the outcome. Never repeat the merge after integration.
+
+Use the standard lane for contracts, decisions, complex UI, releases, shared ownership, dependencies, multiple outcomes, independent approval or expanded work. The path classifier can escalate a task. It cannot authorize sensitive work. The operator retains responsibility for scope, test quality and merge authorization.
+
 ## Keep handoffs small
 
 Run `./devloop summary NUMBER` first. Hand off the issue number, revision,

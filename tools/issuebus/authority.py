@@ -26,7 +26,10 @@ from devloop import (
 )
 from delivery import validate_pr, publication
 from issuebus import STATUS_LABELS, extract_markers, utc_now, format_rfc3339
-from lifecycle import GATES, sha, replay, require, transition
+from lifecycle import GATES, sha, replay, require, string, transition
+
+
+REQUEST_FIELDS = {"v", "id", "revision", "action", "data"}
 
 
 def verify_blob(repo, evidence):
@@ -93,7 +96,7 @@ def process(issue, request, actor, write, now=None, repo=None):
         project(issue, write, repo)
         return
     require(
-        set(request) == {"v", "id", "revision", "action", "data"},
+        set(request) == REQUEST_FIELDS,
         "unexpected request fields",
     )
     event = dict(request, issue=issue["number"], actor=actor)
@@ -258,25 +261,75 @@ def issue_writer(repo, number):
     return write
 
 
+def batch_requests(payload):
+    require(set(payload) == {"action", "requests"}, "unexpected batch fields")
+    items = payload["requests"]
+    require(isinstance(items, list) and len(items) == 3, "invalid batch size")
+    require(
+        all(isinstance(item, dict) and set(item) == REQUEST_FIELDS for item in items),
+        "unexpected request fields",
+    )
+    actions = tuple(item["action"] for item in items)
+    require(
+        actions in (("create", "ready", "claim"), ("check", "verify", "approve")),
+        "invalid batch sequence",
+    )
+    start = items[0]["revision"]
+    require(
+        type(start) is int
+        and start >= 0
+        and all(
+            type(item["revision"]) is int
+            and item["revision"] == start + index
+            and string(item["id"])
+            and type(item["v"]) is int
+            and item["v"] == 1
+            and isinstance(item["data"], dict)
+            for index, item in enumerate(items)
+        )
+        and len({item["id"] for item in items}) == len(items),
+        "invalid batch requests",
+    )
+    return items
+
+
 def main():
     repo = os.environ["GITHUB_REPOSITORY"]
     actor = os.environ["GITHUB_ACTOR"]
     number = os.environ["ISSUE"]
     require(re.fullmatch("[1-9][0-9]*", number), "invalid issue")
-    path = f"repos/{repo}"
-    permission = json.loads(gh("api", f"{path}/collaborators/{actor}/permission"))
-    require(
-        permission["permission"] in {"admin", "write", "maintain"}
-        and permission["user"]["type"] == "User",
-        "unauthorized actor",
-    )
-
+    payload = json.loads(os.environ["REQUEST"])
+    batch = payload["action"] == "batch"
+    requests = batch_requests(payload) if batch else [payload]
     write = issue_writer(repo, number)
-    issue = read_issue(repo, int(number))
-    request = json.loads(os.environ["REQUEST"])
-    if request["action"] in {"publish", "release", "cancel"}:
-        require(permission["permission"] == "admin", "maintainer confirmation required")
-    process(issue, request, actor, write, repo=repo)
+    for request in requests:
+        permission = json.loads(
+            gh("api", f"repos/{repo}/collaborators/{actor}/permission")
+        )
+        require(
+            permission["permission"] in {"admin", "write", "maintain"}
+            and permission["user"]["type"] == "User",
+            "unauthorized actor",
+        )
+        if request["action"] in {"publish", "release", "cancel"}:
+            require(
+                permission["permission"] == "admin", "maintainer confirmation required"
+            )
+        issue = read_issue(repo, int(number))
+        if batch and request["action"] in {"create", "check"}:
+            scope = (
+                request["data"]
+                if request["action"] == "create"
+                else replay(events_for(issue))
+            )
+            require(
+                len(scope["required"]) == 1
+                and scope["channels"] == []
+                and scope.get("dependencies", []) == []
+                and scope.get("independent", False) is False,
+                "batch requires L1 scope",
+            )
+        process(issue, request, actor, write, repo=repo)
 
 
 if __name__ == "__main__":

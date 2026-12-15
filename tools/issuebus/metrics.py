@@ -13,6 +13,7 @@ BOUNDARIES = (
     | ACQUIRE
     | {"create", "plan", "repair", "handoff", "requeue", "cancel", "merge", None}
 )
+LIMITS = {"calls": 30, "total_tokens": 1_000_000, "uncached_input_tokens": 50_000}
 
 
 def current_files():
@@ -48,7 +49,8 @@ def deltas(files):
                             or payload["type"] != "token_count"
                         ):
                             continue
-                        total = payload["info"]["total_token_usage"]["total_tokens"]
+                        usage = payload["info"]["total_token_usage"]
+                        total = usage["total_tokens"]
                         at = parse_rfc3339(item["timestamp"])
                     except (ValueError, KeyError, TypeError):
                         continue
@@ -59,10 +61,56 @@ def deltas(files):
                     observed.add((at, total))
                     # The first counter may include work before this session window.
                     if previous is not None:
-                        yield at, total - previous if total >= previous else total
-                    previous = total
+                        prior = previous["total_tokens"]
+                        if total < prior:
+                            yield at, total, None, usage
+                        else:
+                            yield at, total - prior, previous, usage
+                        if total == prior:
+                            continue
+                    previous = usage
         except OSError:
             continue
+
+
+def budget(start, usage_files=None, end=None):
+    """Count distinct usage increases in (start, end], with no upper bound by default."""
+    since = parse_rfc3339(start)
+    if since is None:
+        raise ValueError("invalid budget start")
+    until = parse_rfc3339(end)
+    if end is not None and (until is None or until < since):
+        raise ValueError("invalid budget end")
+    calls = total = 0
+    counters = dict(input_tokens=0, cached_input_tokens=0, output_tokens=0)
+    for at, amount, before, after in deltas(usage_files or current_files()):
+        if at <= since or (until is not None and at > until) or not amount:
+            continue
+        calls += 1
+        total += amount
+        for key, accumulated in counters.items():
+            old = 0 if before is None else before.get(key)
+            new = after.get(key)
+            if type(old) is not int or type(new) is not int or not 0 <= old <= new:
+                counters[key] = None
+            elif accumulated is not None:
+                counters[key] += new - old
+    inputs = counters["input_tokens"]
+    cached = counters["cached_input_tokens"]
+    uncached = None
+    if calls and inputs is not None and cached is not None and inputs >= cached:
+        uncached = inputs - cached
+    result = dict(
+        calls=calls or None,
+        total_tokens=total or None,
+        cached_input_tokens=cached if calls else None,
+        uncached_input_tokens=uncached,
+        output_tokens=counters["output_tokens"] if calls else None,
+    )
+    result["over"] = [
+        key for key, limit in LIMITS.items() if (result[key] or 0) > limit
+    ]
+    return result
 
 
 def report(history, usage_files=None):
@@ -70,7 +118,9 @@ def report(history, usage_files=None):
     result = {"gates": [], "merge": []}
     if not history:
         return result
-    samples = list(deltas(usage_files or current_files()))
+    samples = [
+        (at, amount) for at, amount, _, _ in deltas(usage_files or current_files())
+    ]
     gate = start = None
     repairs = {}
     for event in history + [None]:

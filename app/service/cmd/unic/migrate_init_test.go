@@ -152,11 +152,10 @@ func TestMigrateUnlockFailureDoesNotLockProfileAndRetriesOnPTY(t *testing.T) {
 	}
 	userHome, dataHome, target := setIsolatedCLIEnv(t, root)
 	v1Dir := defaultV1DirForTest(userHome, dataHome)
-	source, dbpath, fixture, err := v1fixture.Build(v1Dir)
+	source, _, fixture, err := v1fixture.Build(v1Dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = dbpath
 
 	failingReader := func(context.Context, string, string) ([]byte, error) {
 		return nil, v1migration.ErrUnlock
@@ -185,43 +184,17 @@ func TestMigrateUnlockFailureDoesNotLockProfileAndRetriesOnPTY(t *testing.T) {
 	}
 
 	// 2. PTY: 3 failed attempts (empty + 2 wrong) leave no pending state/unic.db, and unic init --fresh works.
-	master, slave, err := pty.Open()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = master.Close(); _ = slave.Close() }()
-
-	done := make(chan int, 1)
-	out.Reset()
-	errOut.Reset()
-	go func() {
-		done <- executeMigration(context.Background(), migrateOptions{
-			source:       source,
-			target:       target,
-			service:      "unic-test-nonexistent-service",
-			in:           slave,
-			out:          &out,
-			errOut:       &errOut,
-			secretReader: nil,
-		})
-	}()
-	// Send empty, wrong1, wrong2.
-	for _, line := range []string{"\n", "wrong1\n", "wrong2\n"} {
-		time.Sleep(80 * time.Millisecond)
-		if _, werr := master.Write([]byte(line)); werr != nil {
-			t.Fatal(werr)
-		}
-	}
-	select {
-	case code = <-done:
-	case <-time.After(10 * time.Second):
-		t.Fatal("timed out waiting for 3-attempt unlock failure")
-	}
+	code, _, stderr := runMigrationPassphrasesOnPTY(t, migrateOptions{
+		source:       source,
+		target:       target,
+		service:      "UniClipboard",
+		secretReader: failingReader,
+	}, "", "wrong1", "wrong2")
 	if code != 1 {
-		t.Fatalf("3 failed attempts exit=%d want 1; stderr=%s", code, errOut.String())
+		t.Fatalf("3 failed attempts exit=%d want 1; stderr=%s", code, stderr)
 	}
-	if !strings.Contains(errOut.String(), "supply the old passphrase") || !strings.Contains(errOut.String(), "Passphrase cannot be empty.") || !strings.Contains(errOut.String(), "Incorrect passphrase.") {
-		t.Fatalf("unexpected retry stderr:\n%s", errOut.String())
+	if !strings.Contains(stderr, "supply the old passphrase") || !strings.Contains(stderr, "Passphrase cannot be empty.") || !strings.Contains(stderr, "Incorrect passphrase.") {
+		t.Fatalf("unexpected retry stderr:\n%s", stderr)
 	}
 	for _, f := range []string{"cli-migration.json", "unic.db"} {
 		if _, statErr := os.Stat(filepath.Join(target, f)); !os.IsNotExist(statErr) {
@@ -240,34 +213,69 @@ func TestMigrateUnlockFailureDoesNotLockProfileAndRetriesOnPTY(t *testing.T) {
 
 	// 3. PTY: empty + wrong + right passphrase succeeds with grouped human summary (partial fixture -> exit 3).
 	t.Setenv("UNIC_HOME", target)
-	out.Reset()
-	errOut.Reset()
+	code, stdout, stderr := runMigrationPassphrasesOnPTY(t, migrateOptions{
+		target:       target,
+		service:      "UniClipboard",
+		secretReader: failingReader,
+	}, "", "wrong", fixture.Passphrase)
+	if code != 3 {
+		t.Fatalf("partial fixture retry exit=%d want 3; out=%s stderr=%s", code, stdout, stderr)
+	}
+	if !strings.Contains(stdout, "Migration partially completed") || !strings.Contains(stdout, "History") {
+		t.Fatalf("missing grouped summary:\n%s", stdout)
+	}
+}
+
+func runMigrationPassphrasesOnPTY(t *testing.T, opts migrateOptions, passphrases ...string) (int, string, string) {
+	t.Helper()
+	master, slave, err := pty.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = master.Close(); _ = slave.Close() }()
+	fd := int(slave.Fd())
+	before, err := term.GetState(fd)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout bytes.Buffer
+	var stderr syncBuffer
+	opts.in, opts.out, opts.errOut = slave, &stdout, &stderr
+	done := make(chan int, 1)
 	go func() {
-		done <- executeMigration(context.Background(), migrateOptions{
-			target:       target,
-			service:      "UniClipboard",
-			in:           slave,
-			out:          &out,
-			errOut:       &errOut,
-			secretReader: failingReader,
-		})
+		done <- executeMigration(t.Context(), opts)
 	}()
-	for _, line := range []string{"\n", "wrong\n", fixture.Passphrase + "\n"} {
-		time.Sleep(80 * time.Millisecond)
-		if _, werr := master.Write([]byte(line)); werr != nil {
+
+	// A new prompt identifies the attempt. Echo must also be off before we type.
+	for i, passphrase := range passphrases {
+		attempt := i + 1
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			if strings.Count(stderr.String(), "Old Unic passphrase: ") == attempt {
+				state, err := term.GetState(fd)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !reflect.DeepEqual(before, state) {
+					break
+				}
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("timed out waiting for passphrase attempt %d; stderr=%q", attempt, stderr.String())
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		if _, werr := master.WriteString(passphrase + "\n"); werr != nil {
 			t.Fatal(werr)
 		}
 	}
 	select {
-	case code = <-done:
+	case code := <-done:
+		return code, stdout.String(), stderr.String()
 	case <-time.After(10 * time.Second):
-		t.Fatal("timed out waiting for retry success")
-	}
-	if code != 3 {
-		t.Fatalf("partial fixture retry exit=%d want 3; out=%s stderr=%s", code, out.String(), errOut.String())
-	}
-	if !strings.Contains(out.String(), "Migration partially completed") || !strings.Contains(out.String(), "History") {
-		t.Fatalf("missing grouped summary:\n%s", out.String())
+		t.Fatalf("timed out waiting for migration after passphrase input; stderr=%q", stderr.String())
+		return 0, "", ""
 	}
 }
 

@@ -183,12 +183,21 @@ def format_marker(
     return f"<!-- unic-bus: {compact} -->"
 
 
-def linked_prs_for_issue(issue_number: int, open_prs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def linked_prs_for_issue(
+    issue_number: int, open_prs: list[dict[str, Any]], repo: str | None = None
+) -> list[dict[str, Any]]:
+    ref_re = PR_ISSUE_REF_RE
+    if repo:
+        slug = re.escape(repo)
+        ref_re = re.compile(
+            rf"(?<![\w./-])(?:#|{slug}#|https?://github\.com/{slug}/issues/)(\d+)\b",
+            re.IGNORECASE,
+        )
     matched: list[dict[str, Any]] = []
     issue_str = str(issue_number)
     for pr in open_prs:
         text = f"{pr.get('title', '')}\n{pr.get('body', '')}"
-        refs = PR_ISSUE_REF_RE.findall(text)
+        refs = ref_re.findall(text)
         branch = str(pr.get("headRefName", ""))
         if issue_str in refs or re.search(rf"(?:^|[-_/])(?:issue-)?{issue_number}(?:$|[-_/])", branch):
             matched.append(pr)

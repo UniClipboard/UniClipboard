@@ -25,10 +25,11 @@ def fake(args):
         return dict(
             headRefOid="1" * 40,
             baseRefName="main",
+            mergeStateStatus="CLEAN",
             baseRefOid="a" * 40,
             reviewDecision="APPROVED",
             isDraft=False,
-            closingIssuesReferences=[],
+            closingIssuesReferences=issue.get("references", []),
             statusCheckRollup=[dict(state="SUCCESS")],
             state="MERGED" if issue["state"] == "closed" else "OPEN",
             mergeCommit=dict(oid="b" * 40),
@@ -62,8 +63,32 @@ def fake(args):
     endpoint = args[-1]
     if "collaborators/" in endpoint:
         return dict(permission="admin", user=dict(type="User"))
+    if "/commits/" in endpoint:
+        if endpoint.endswith("/branches-where-head"):
+            return [] if issue.get("detached") else [dict(name="checkpoint")]
+        return dict(sha=endpoint.split("/")[-1])
+    if "/git/trees/" in endpoint:
+        return dict(
+            truncated=issue.get("truncated", False),
+            tree=[dict(type="blob", sha="c" * 40)],
+        )
+    if endpoint.endswith("git/blobs/" + "f" * 40) or endpoint.endswith(
+        "git/blobs/" + "c" * 40
+    ):
+        return dict(sha=endpoint.split("/")[-1])
     if "git/blobs/" in endpoint:
         return dict(content=base64.b64encode((root / "receipt").read_bytes()).decode())
+    if endpoint.endswith("issues?labels=devloop&per_page=100"):
+        return [[dict(number=2), dict(number=1)]]
+    if endpoint.endswith("/issues/2"):
+        sys.exit(1)
+    if endpoint.endswith("/events?per_page=100"):
+        return [
+            [
+                dict(id=i, event="labeled", actor=dict(id=369410763), label=label)
+                for i, label in enumerate(issue["labels"], 1)
+            ]
+        ]
     if endpoint.endswith("/issues/1"):
         race = root / "race"
         count = len(issue["history"])
@@ -109,12 +134,16 @@ def run():
                 )
             )
 
-        def execute(event, bad=False):
+        def execute(event, bad=False, denied=False):
             data = event["data"]
             if "evidence" in data:
                 obs = data["evidence"]
-                receipt = dict(obs, issue=1, gate=GATES[event["action"]])
-                if bad:
+                receipt = dict(
+                    obs, issue=1, gate=GATES.get(event["action"], data.get("gate"))
+                )
+                if receipt["gate"] == 2:
+                    receipt["base"] = "f" * 40 if bad else obs["base"]
+                elif bad:
                     receipt.update(result="failed", head="9" * 40)
                 raw = json.dumps(receipt).encode()
                 (home / "receipt").write_bytes(raw)
@@ -128,21 +157,97 @@ def run():
                 env=dict(env, REQUEST=(home / "pending").read_text()),
                 capture_output=True,
             )
-            assert result.returncode == int(bad), (event["action"], result.stderr)
+            assert result.returncode == int(bad or denied), (
+                event["action"],
+                result.stderr,
+            )
             assert len(json.loads(path.read_text())["history"]) == event[
                 "revision"
-            ] + int(not bad)
+            ] + int(not (bad or denied))
 
         for item in history:
             del item["actor"], item["at"]
-            if item["action"] == "verify":
+            if item["action"] in ("check", "verify"):
                 execute(item, True)
+            if item["action"] == "check":
+                from devloop import events_for
+
+                saved = path.read_text()
+                failed = dict(
+                    item,
+                    action="evidence",
+                    data=dict(
+                        generation=1,
+                        gate=2,
+                        evidence=dict(item["data"]["evidence"], result="failed"),
+                    ),
+                )
+                execute(failed, bad=True)
+                execute(failed)
+                path.write_text(saved)
+                row = json.loads(saved)
+                handoff = dict(
+                    v=1,
+                    id="handoff",
+                    action="handoff",
+                    revision=item["revision"],
+                    data=dict(head="e" * 40, blob="f" * 40, generation=1),
+                )
+                execute(handoff, denied=True)
+                handoff["data"]["blob"] = "c" * 40
+                path.write_text(json.dumps(dict(row, truncated=True)))
+                execute(handoff, denied=True)
+                path.write_text(saved)
+                execute(handoff)
+                resume = dict(
+                    v=1,
+                    id="resume",
+                    action="resume",
+                    revision=item["revision"] + 1,
+                    data=dict(head="e" * 40),
+                )
+                published = path.read_text()
+                path.write_text(json.dumps(dict(json.loads(published), detached=True)))
+                execute(resume, denied=True)
+                path.write_text(published)
+                execute(resume)
+                multi = events_for(row)
+                multi[0]["data"]["required"].append("ios")
+                for owner, name, denied in (
+                    ("Test", "Repo", True),
+                    ("other", "repo", False),
+                    ("test", "elsewhere", False),
+                ):
+                    row = fixture(multi)
+                    row["references"] = [
+                        dict(
+                            number=1,
+                            repository=dict(owner=dict(login=owner), name=name),
+                        )
+                    ]
+                    path.write_text(json.dumps(row))
+                    execute(item, denied=denied)
+                path.write_text(saved)
             if item["action"] == "merge":
                 path.write_text(
                     json.dumps(dict(json.loads(path.read_text()), state="closed"))
                 )
                 assert cli("next", "1") == ["merge"]
             execute(item)
+            if item["action"] == "ready":
+                mixed = subprocess.run(
+                    [root / "devloop", "--repo", "test/repo", "scan"],
+                    cwd=home,
+                    env=env,
+                    text=True,
+                    capture_output=True,
+                    check=True,
+                )
+                assert [row["number"] for row in json.loads(mixed.stdout)] == [1]
+                assert json.loads(mixed.stderr) == {
+                    "number": 2,
+                    "error": "GitHub request failed",
+                }
         snapshot = home / "snapshot.json"
         snapshot.write_text(json.dumps([json.loads(path.read_text())]))
         report = cli("status", "1")

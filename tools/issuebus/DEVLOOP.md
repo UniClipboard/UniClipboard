@@ -1,20 +1,26 @@
 # Managed development work
 
 Use a formal issue for development. Leave discussion and short investigations
-outside this process. Reuse an existing issue when possible. Keep established
-Issue Bus handoffs on the legacy path. Do not enroll a live handoff.
+outside this process. Reuse an issue only if it already belongs to DevLoop.
+Leave every legacy issue with Issue Bus, including idle issues. A claim or
+delayed resume job can still be in flight after a scan shows no owner.
 
 ## Recover a task
 
 1. Run `./devloop doctor` and check the target repository with `gh repo view`.
 2. Run `./devloop scan`. It lists warnings, takeovers, resumptions and claims
-   in that order. Read the intent and acceptance criteria with
+   in that order. Each unreadable or unconfirmed issue produces a JSON
+   diagnostic on stderr. Check those issues separately. A partial result
+   cannot establish that all work is idle. Read the intent and acceptance criteria with
    `gh issue view NUMBER`. Match platform and device requirements against
    actual access. Discovery does not authorize a device or publication.
 3. Run `./devloop status NUMBER`, `./devloop next NUMBER` and
    `./devloop reconcile NUMBER`. Compare the recorded source with the PR.
    Stop on unavailable data, unexplained gaps, holds or a stale owner.
    Read the event comments for plans and earlier failures.
+   If a manual blocker overlaps an automated deletion, the event history
+   keeps the hold active. Retry reconciliation to restore a missing label.
+   A maintainer must remove the restored label to release the hold.
 4. Resume an existing session if available. Otherwise fetch the checkpoint
    from the issue repository. Verify the commit with `git cat-file -t SHA`
    and read the evidence with `git cat-file blob BLOB`. Report work after
@@ -37,7 +43,15 @@ Use a fresh issue. Only unedited events by `uniclipboard-devloop[bot]`
 Actions bot belong to the earlier sandbox checkout. Do not enroll them.
 The default branch must contain the workflow. Provision the `devloop` label,
 phase labels (`status:PHASE`) and blocker labels (`blocked:REASON`) first.
-Add the enrollment label to a new or idle issue. The first request may be:
+Create a fresh issue with its enrollment label in the same GitHub request.
+Do not add the label to an existing issue. If a legacy task needs follow-up,
+link the new issue and resolve ownership before marking it ready.
+
+```sh
+gh api --method POST "repos/{owner}/{repo}/issues" -f title="$title" -f body="$body" -f 'labels[]=devloop'
+```
+
+The first transition request may be:
 
 ```json
 {"v":1,"id":"example-1","revision":0,"action":"create","data":{"required":["desktop"],"channels":[],"dependencies":[],"independent":true}}
@@ -67,7 +81,7 @@ event and revision before continuing. Use the same envelope with action
 | plan, ready | Enter planning when needed. Supply the accepted plan and Gate 1 evidence on leaving planning. Classify simple work directly as ready. |
 | block, unblock | Specify a single reason from decision, dependency, environment, device, external or visual. Record the scope of a decision before clearing it. |
 | claim, renew, warn, takeover | Declare the required capabilities for claim and takeover when applicable. Subsequent lease operations require the current generation. The authenticated GitHub login owns the lease. |
-| handoff, resume | Supply generation, head and evidence blob for handoff. Resume with the same head. |
+| handoff, resume | Supply generation, head and evidence blob for handoff. Keep a branch pointing at the checkpoint commit until resume succeeds. Commit the evidence file in that tree. Both steps reject an incomplete tree or missing branch tip. Resume with the same head. |
 | check | Supply generation, PR number as pr, outcome, base, head and Gate 2 evidence. Complete pre-PR checks before opening the PR. |
 | evidence | Supply generation, gate and a non-passing observation. Preserve the first failure. |
 | verify, approve | Supply generation and Gate 3 or Gate 4 evidence. Approval may include skips keyed by job name with policy and reason. Only completed neutral or skipped checks explicitly reported as optional by GitHub are eligible. Never excuse a required check. |
@@ -79,7 +93,8 @@ event and revision before continuing. Use the same envelope with action
 Evidence includes result, head, harness, environment, execution, time (UTC),
 blob (repository Git object) and sha256 (raw receipt digest). The JSON
 gate receipt must contain the matching issue number, gate number, head,
-result, time, environment, execution and harness. See
+result, time, environment, execution and harness. Gate 2 also requires the
+matching base SHA in both the observation and receipt. See
 [the replay](devloop_e2e.py) for complete synthetic requests. Use a durable,
 reachable blob. A skipped observation needs a policy and reason. Required
 gates must pass. Publication receipts are JSON with issue, action, result,
@@ -95,7 +110,7 @@ versions map for all channels. Keep the issue open until every check passes.
    Check for truncation. Leave each open handoff with its current owner.
 2. Verify the default branch contains both workflow changes. Confirm the
    App installation, restricted access to its key and all required labels
-   before applying the enrollment label. Do not give unreviewed workflows
+   before creating a managed issue. Do not give unreviewed workflows
    access to the App key.
 3. Start with one authorized, fresh issue. Wait for the create event
    before scanning. Check the comment author, revision and projection with

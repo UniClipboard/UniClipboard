@@ -72,6 +72,8 @@ def active_pr(state, issue, prs, now):
 
 MARKER = "<!-- unic-devloop: "
 MANAGED = "devloop"
+BOT_ID = 369410763
+APP_ID = 6231015
 PHASES = {"triage", "cancelled"} | {dest for _, dest in EDGES.values()}
 LABELS = {"status:" + name for name in PHASES} | {
     "blocked:" + name for name in BLOCKERS
@@ -109,8 +111,8 @@ def events_for(issue):
         require(
             # Pin both GitHub.com identities independently of the issue content.
             author.get("type") == "Bot"
-            and author.get("id") == 369410763
-            and (comment.get("performed_via_github_app") or {}).get("id") == 6231015
+            and author.get("id") == BOT_ID
+            and (comment.get("performed_via_github_app") or {}).get("id") == APP_ID
             and body.count(MARKER) == 1
             and body.endswith(" -->")
             and comment["created_at"] == comment["updated_at"],
@@ -126,6 +128,35 @@ def labels(issue):
     return {label["name"] for label in issue["labels"]}
 
 
+def blocker_events(repo, number):
+    latest = {}
+    manual = set()
+    for event in pages(f"repos/{repo}/issues/{number}/events?per_page=100"):
+        if event["event"] not in {"labeled", "unlabeled"}:
+            continue
+        name = event["label"]["name"]
+        if not name.startswith("blocked:") or name not in LABELS:
+            continue
+        latest.pop(name, None)
+        app = event.get("performed_via_github_app")
+        # A bot removal or restoration cannot clear a concurrent human hold.
+        bot = (event.get("actor") or {}).get("id") == BOT_ID and (
+            app is None or app.get("id") == APP_ID
+        )
+        if not bot:
+            if event["event"] == "labeled":
+                manual.add(name)
+            else:
+                manual.discard(name)
+        elif (
+            event["event"] == "labeled"
+            and type(event.get("id")) is int
+            and event["id"] > 0
+        ):
+            latest[name] = event["id"]
+    return latest, sorted(manual)
+
+
 def read_issue(repo, number):
     path = f"repos/{repo}/issues/{number}"
     # A comment can land between GETs. Never combine old labels with new history.
@@ -134,6 +165,10 @@ def read_issue(repo, number):
         require("pull_request" not in issue, "expected issue")
         issue["history"] = pages(path + "/comments?per_page=100")
         if len(issue["history"]) == issue["comments"]:
+            if any(
+                name.startswith("blocked:") for name in labels(issue) & LABELS
+            ) or any(event["action"] == "block" for event in events_for(issue)):
+                issue["blocker_events"], issue["manual"] = blocker_events(repo, number)
             return issue
     raise ValueError("issue changed during read")
 
@@ -148,13 +183,14 @@ def dependencies(number, deps, lookup):
         if child in visited:
             return
         issue = lookup(child)
-        state = replay(events_for(issue))
+        history = events_for(issue)
+        state = replay(history)
         require(state["revision"], "unmanaged dependency")
         if (
             not state["closed"]
             or state["phase"] == "cancelled"
             or issue["state"] != "closed"
-            or holds_for(labels(issue), state)
+            or holds_for(issue, history)
         ):
             pending.add(child)
         stack.add(child)
@@ -168,13 +204,20 @@ def dependencies(number, deps, lookup):
     return sorted(pending)
 
 
-def holds_for(actual, state):
-    manual = {
-        name
-        for name in actual
-        if name.startswith("blocked:") and name not in state.get("labels", [])
+def holds_for(issue, history):
+    actual = labels(issue)
+    blocked = {name for name in actual if name.startswith("blocked:")}
+    holds = (actual & HOLDS) | set(issue.get("manual", []))
+    if not blocked:
+        return holds
+    # A recorded blocker can outlive unblock/cancel, or be replaced by a human.
+    recorded = {
+        "blocked:" + event["data"]["reason"]
+        for event in history
+        if event["action"] == "block"
     }
-    return manual | (actual & HOLDS)
+    managed = recorded & issue.get("blocker_events", {}).keys()
+    return (blocked - managed) | holds
 
 
 def merge_recovery(issue, state):
@@ -189,10 +232,11 @@ def merge_recovery(issue, state):
 
 def inspect(issue, lookup=None, pull_snapshot=None):
     actual = labels(issue)
-    state = replay(events_for(issue))
+    history = events_for(issue)
+    state = replay(history)
     require(state["revision"], "no confirmed history")
     desired = set(state["labels"]) | {MANAGED}
-    holds = sorted(holds_for(actual, state))
+    holds = sorted(holds_for(issue, history))
     missing = sorted(set(state["channels"]) - state["published"].keys())
     actions = ["merge"] if not holds and merge_recovery(issue, state) else []
     if not state["closed"] and not holds and issue["state"] == "open":
@@ -239,6 +283,21 @@ def inspect(issue, lookup=None, pull_snapshot=None):
     )
 
 
+INPUT_ERRORS = (
+    OSError,
+    subprocess.TimeoutExpired,
+    KeyError,
+    ValueError,
+    TypeError,
+    IndexError,
+    AttributeError,
+)
+
+
+def diagnostic(error):
+    return str(error) if type(error) is ValueError else "invalid or unavailable input"
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
@@ -261,6 +320,7 @@ def main():
     repo = None
     if args.fixture:
         issues = json.loads(args.fixture.read_text())
+        numbers = [i["number"] for i in issues]
     else:
         repo = (
             args.repo
@@ -300,7 +360,7 @@ def main():
                 if "pull_request" not in item
             ]
         )
-        issues = [read_issue(repo, n) for n in numbers]
+        issues = []
     index = {i["number"]: i for i in issues}
 
     def lookup(n):
@@ -316,18 +376,24 @@ def main():
     if args.cmd == "scan":
         priority = ("warn", "takeover", "resume", "claim")
         rows = []
-        for issue in issues:
-            if MANAGED not in labels(issue) or issue["state"] != "open":
+        for n in numbers:
+            try:
+                issue = lookup(n)
+                if MANAGED not in labels(issue) or issue["state"] != "open":
+                    continue
+                row = inspect(issue, lookup, snapshot)
+            except INPUT_ERRORS as error:
+                print(
+                    json.dumps(dict(number=n, error=diagnostic(error))), file=sys.stderr
+                )
                 continue
-            row = inspect(issue, lookup, snapshot)
             for rank, action in enumerate(priority):
                 if action in row["actions"]:
                     rows.append((rank, row))
                     break
         return [row for _, row in sorted(rows, key=lambda item: item[0])]
-    matches = [item for item in issues if item["number"] == number]
-    require(len(matches) == 1, "expected one issue")
-    result = inspect(matches[0], lookup, snapshot)
+    require(numbers.count(number) == 1, "expected one issue")
+    result = inspect(lookup(number), lookup, snapshot)
     if args.cmd == "status":
         return result
     return result["actions" if args.cmd == "next" else "drift"]
@@ -336,22 +402,6 @@ def main():
 if __name__ == "__main__":
     try:
         print(json.dumps(main(), sort_keys=True))
-    except (
-        OSError,
-        subprocess.TimeoutExpired,
-        KeyError,
-        ValueError,
-        TypeError,
-        IndexError,
-        AttributeError,
-    ) as error:
-        print(
-            json.dumps(
-                {
-                    "error": str(error)
-                    if type(error) is ValueError
-                    else "invalid or unavailable input"
-                }
-            )
-        )
+    except INPUT_ERRORS as error:
+        print(json.dumps({"error": diagnostic(error)}))
         sys.exit(1)

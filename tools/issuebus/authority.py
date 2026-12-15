@@ -10,6 +10,7 @@ from urllib.parse import quote
 
 from devloop import (
     active_pr,
+    blocker_events,
     open_pulls,
     holds_for,
     MANAGED,
@@ -23,7 +24,7 @@ from devloop import (
     read_issue,
 )
 from delivery import validate_pr, publication
-from issuebus import utc_now, format_rfc3339
+from issuebus import STATUS_LABELS, extract_markers, utc_now, format_rfc3339
 from lifecycle import GATES, sha, replay, require, transition
 
 
@@ -38,13 +39,27 @@ def verify_blob(repo, evidence):
     return base64.b64decode(blob["content"])
 
 
-def project(issue, write):
+def preserve_holds(manual, actual, write):
+    missing = sorted(set(manual) - actual)
+    if missing:
+        write("POST", "/labels", labels=missing)
+    require(not manual, "explicit hold")
+
+
+def project(issue, write, repo):
     report = inspect(issue)
     drift = report["drift"]
     if drift["add"]:
         write("POST", "/labels", labels=drift["add"])
     for name in drift["remove"]:
+        if name.startswith("blocked:"):
+            current, manual = blocker_events(repo, issue["number"])
+            require(not manual, "explicit hold")
+            require(current.get(name) == issue["blocker_events"][name], "explicit hold")
         write("DELETE", "/labels/" + quote(name, safe=""))
+        if name.startswith("blocked:"):
+            _, manual = blocker_events(repo, issue["number"])
+            preserve_holds(manual, labels(issue) - {name}, write)
     if drift["closure"]:
         require(report["state"]["closed"], "manual closure requires reconciliation")
         write("PATCH", "", state="closed")
@@ -53,11 +68,25 @@ def project(issue, write):
 def process(issue, request, actor, write, now=None, repo=None):
     require(MANAGED in labels(issue), "issue not enrolled")
     history = events_for(issue)
+    if not history:
+        require(labels(issue).isdisjoint(STATUS_LABELS), "legacy status")
+    if not history or request["action"] in {"claim", "resume", "takeover"}:
+        authors = {
+            comment["user"]["login"]
+            for comment in issue["history"]
+            if extract_markers(comment["body"])
+        }
+        for login in authors:
+            require(repo, "unconfirmed legacy ownership")
+            path = f"repos/{repo}/collaborators/{quote(login, safe='')}/permission"
+            permission = json.loads(gh("api", path))["permission"]
+            require(permission in {"read", "triage", "none"}, "legacy ownership")
     state = replay(history)
-    require(not holds_for(labels(issue), state), "explicit hold")
+    preserve_holds(issue.get("manual", []), labels(issue), write)
+    require(not holds_for(issue, history), "explicit hold")
     if request["action"] == "reconcile":
         require(request["revision"] == state["revision"], "stale reconciliation")
-        project(issue, write)
+        project(issue, write, repo)
         return
     require(
         set(request) == {"v", "id", "revision", "action", "data"},
@@ -67,7 +96,7 @@ def process(issue, request, actor, write, now=None, repo=None):
     previous = next((e for e in history if e["id"] == event["id"]), None)
     if previous is not None:
         require(previous == dict(event, at=previous["at"]), "conflicting request")
-        project(issue, write)
+        project(issue, write, repo)
         return
     require(
         issue["state"] == "open"
@@ -126,15 +155,32 @@ def process(issue, request, actor, write, now=None, repo=None):
             require(
                 all(
                     item["number"] != issue["number"]
+                    or (
+                        item["repository"]["owner"]["login"]
+                        + "/"
+                        + item["repository"]["name"]
+                    ).casefold()
+                    != repo.casefold()
                     for item in pr["closingIssuesReferences"]
                 ),
                 "premature closing reference",
             )
     if action in ("handoff", "resume"):
         checkpoint = result["checkpoint" if action == "handoff" else "resumed"]
-        for kind, key in (("commits", "head"), ("git/blobs", "blob")):
-            obj = json.loads(gh("api", f"repos/{repo}/{kind}/{checkpoint[key]}"))
-            require(obj["sha"] == checkpoint[key], "unavailable checkpoint")
+        head = checkpoint["head"]
+        branches = json.loads(
+            gh("api", f"repos/{repo}/commits/{head}/branches-where-head")
+        )
+        require(isinstance(branches, list) and branches, "unpublished checkpoint")
+        tree = json.loads(gh("api", f"repos/{repo}/git/trees/{head}?recursive=1"))
+        require(
+            tree["truncated"] is False
+            and any(
+                entry["type"] == "blob" and entry["sha"] == checkpoint["blob"]
+                for entry in tree["tree"]
+            ),
+            "unreachable checkpoint evidence",
+        )
     if action in ("publish", "release"):
         entries = (
             [event["data"]] if action == "publish" else result["published"].values()
@@ -152,6 +198,7 @@ def process(issue, request, actor, write, now=None, repo=None):
             require(
                 receipt["issue"] == issue["number"]
                 and receipt["gate"] == gate
+                and (gate != 2 or receipt.get("base") == evidence["base"])
                 and all(
                     receipt[key] == evidence[key]
                     for key in (
@@ -188,11 +235,7 @@ def process(issue, request, actor, write, now=None, repo=None):
     comment = write("POST", "/comments", body=body)
     issue["history"].append(comment)
     require(inspect(issue)["state"] == result, "unconfirmed comment")
-    if action == "unblock":
-        name = "blocked:" + event["data"]["reason"]
-        if name in labels(issue):
-            write("DELETE", "/labels/" + quote(name, safe=""))
-    project(issue, write)
+    project(issue, write, repo)
 
 
 def main():

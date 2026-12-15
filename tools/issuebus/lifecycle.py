@@ -108,6 +108,8 @@ def record(state, request, gate):
     )
     sha(observation["blob"])
     sha(observation["head"])
+    if gate == 2:
+        sha(observation["base"])
     require(re.fullmatch("[0-9a-f]{64}", observation["sha256"]), "invalid checksum")
     if observation["result"] == "skipped":
         require(
@@ -119,6 +121,8 @@ def record(state, request, gate):
         if gate > 1:
             expected = data["head"] if gate == 2 else state["candidate"]["head"]
             require(observation["head"] == expected, "stale evidence")
+        if gate == 2:
+            require(observation.get("base") == data["base"], "stale base")
         for previous in range(2, gate):
             require(
                 state["observations"][str(previous)]["result"] == "passed",

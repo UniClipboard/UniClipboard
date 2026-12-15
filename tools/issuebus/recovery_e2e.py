@@ -121,6 +121,19 @@ def main():
             )
             assert path.read_text() == snapshot
             result = cli("status", "2")
+            path.write_text(json.dumps([fixture([], 9), *json.loads(snapshot)]))
+            mixed = subprocess.run(
+                ["./devloop", "--fixture", str(path), "scan"],
+                cwd=dest,
+                text=True,
+                capture_output=True,
+                check=True,
+            )
+            assert [i["number"] for i in json.loads(mixed.stdout)] == [4, 7, 5, 1]
+            assert json.loads(mixed.stderr) == {
+                "number": 9,
+                "error": "no confirmed history",
+            }
             for override in (
                 dict(performed_via_github_app=None),
                 dict(performed_via_github_app=dict(id=99)),

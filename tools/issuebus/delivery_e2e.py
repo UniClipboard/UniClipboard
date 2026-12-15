@@ -20,7 +20,7 @@ def main():
 
     def read(*args):
         if args[0] != "api":
-            return json.dumps(pr)
+            return json.dumps({k: pr[k] for k in args[-1].split(",") if k in pr})
         commit = dict(
             oid=pr["headRefOid"],
             statusCheckRollup=dict(
@@ -61,6 +61,15 @@ def main():
     run("approve", False)
     candidate["head"] = pr["headRefOid"]
     run("verify", True)
+    # Only an optional success has reported. A missing required check blocks approval.
+    for status in ("BLOCKED", "UNKNOWN", "UNSTABLE", None):
+        pr["mergeStateStatus"] = status
+        run("approve", False)
+    del pr["mergeStateStatus"]
+    run("approve", False)
+    pr["mergeStateStatus"] = "HAS_HOOKS"
+    run("approve", True)
+    pr["mergeStateStatus"] = "CLEAN"
     run("approve", True)
     job = dict(
         name="advisory", status="COMPLETED", conclusion="NEUTRAL", isRequired=False
@@ -71,6 +80,9 @@ def main():
         "advisory": dict(policy="optional test review", reason="quota")
     }
     run("approve", True)
+    pr["mergeStateStatus"] = "BLOCKED"
+    run("approve", False)
+    pr["mergeStateStatus"] = "CLEAN"
     job["isRequired"] = True
     run("approve", False)
     job["conclusion"] = "SKIPPED"
@@ -81,33 +93,66 @@ def main():
     run("approve", False)
     pr["statusCheckRollup"].pop()
     del candidate["skips"]
+    del pr["mergeStateStatus"]
     run("merge", False)
     pr.update(state="MERGED", mergeCommit={"oid": data["commit"]})
     run("merge", True)
     pr["state"] = "CLOSED"
-    validate_pr(
-        "test/repo",
-        1,
-        candidate,
-        "requeue",
-        data,
-        lambda *args: json.dumps(pr),
-        lambda path: [],
+    opened = [{"head": {"ref": "unrelated"}}]
+    links = {"totalCount": 1}
+    response = dict(
+        data=dict(repository=dict(issue=dict(closedByPullRequestsReferences=links)))
     )
-    try:
-        validate_pr(
-            "test/repo",
-            1,
-            candidate,
-            "requeue",
-            data,
-            lambda *args: json.dumps(pr),
-            lambda path: [{"head": {"ref": "issue-1"}}],
-        )
-    except ValueError as err:
-        results.append(str(err))
-    else:
-        raise AssertionError("ignored replacement")
+
+    def read_requeue(*args):
+        if args[0] == "pr":
+            return read(*args)
+        assert args[:2] == ("api", "graphql")
+        assert "number=1" in args and "closedByPullRequestsReferences" in " ".join(args)
+        return json.dumps(response)
+
+    def requeue(ok):
+        try:
+            validate_pr(
+                "test/repo",
+                1,
+                candidate,
+                "requeue",
+                data,
+                read_requeue,
+                lambda path: opened,
+            )
+        except ValueError as err:
+            assert not ok
+            results.append(str(err))
+        else:
+            assert ok, "ignored replacement or unavailable links"
+            results.append("requeue")
+
+    requeue(False)  # Linked only through the Development sidebar.
+    links["totalCount"] = 0
+    requeue(True)
+    opened.append({"head": {"ref": "issue-1"}})
+    requeue(False)
+    opened.pop()
+    for ref, ok in (
+        ("other/repo#1", True),
+        ("https://github.com/test/other/issues/1", True),
+        ("test/repo#10", True),
+        ("test/repo#1", False),
+        ("https://github.com/test/repo/issues/1", False),
+        ("Test/Repo#1", False),
+        ("#1", False),
+    ):
+        for prefix in ("Refs ", "Refs: ", ""):
+            opened[0]["body"] = prefix + ref
+            requeue(ok)
+    del opened[0]["body"]
+    response["errors"] = [{"message": "partial result"}]
+    requeue(False)
+    del response["errors"]
+    links.clear()
+    requeue(False)
 
     def published(cmd, path):
         if "/compare/" in path:

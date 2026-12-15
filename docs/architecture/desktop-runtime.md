@@ -247,6 +247,9 @@ Trace IDs and structured evidence retain their stored values.
 The **Received from peer** filter selects remote-origin traces, including
 size-limit rejections. A rejected header has no retained content, history ID,
 or receive-path evidence; its timeline shows the `size_limit` reason.
+Clipboard timeline cards clip the header hover fill and expanded body to the
+10 DIP corner radius. DesignSpec checks all four corners against the adjacent
+canvas in the hovered remote receive stage.
 The remote receive timeline shows the observed payload route, the underlying
 P2P transport path (`direct`, `derp`, `peer_relay`, or `unknown`) when
 available, and per-path bytes, chunks, and reception times. Sync target pills
@@ -515,6 +518,10 @@ Settings organizes active categories into three grouped sidebar sections:
 General & Experience (`general`, `appearance`, `shortcuts`, `quickPanel`, `notifications`), Sync & Data
 (`cloud`, `sync`, `external-api`, `storage`), and Diagnostics & System (`diagnostics`,
 `about`), removing unimplemented placeholder categories from the navigation.
+
+Settings > Sync preserves the cross-network file limit menu and keyboard focus
+when unrelated settings refresh. Selecting a limit updates the latest configuration
+so the save preserves other changes.
 
 Settings > Quick Panel keeps the position menu open through background refreshes
 when the position controls are unchanged. Applying a position change uses the

@@ -225,3 +225,18 @@ font_weight = 500
 padding_x_dip = 8.0
 gap_dip = 4.0
 
+
+# A rectangular hover fill or body must not cover the rounded stage border.
+[[scenes]]
+id = "audit:timeline"
+min_interactive_controls = 1
+
+[[scenes.anchors]]
+id = "stage"
+role = "region"
+name_key = "① Receive · 远端接收"
+
+[[scenes.constraints]]
+id = "SPEC-PIX-CORNER-OVERFLOW"
+rule = "rounded_corners"
+target = "stage"

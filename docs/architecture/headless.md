@@ -45,6 +45,11 @@ and performance history reads before reclaiming. It uses a Go GC percentage
 of 15 unless the environment supplies `GOGC`. The service leaves `GOMAXPROCS`
 under Go runtime and environment control.
 
+On macOS, `BENCH_HEAP_TIMING=1` enables [paired benchmark diagnostics](desktop-benchmark.md)
+on standard error. The service samples heap and footprint counters when
+activity resets the timer, the timer fires, reclamation is deferred because
+the service is busy, or trimming finishes. The option is off by default.
+
 All programs expose `--version --json` before configuration and host initialization. Versioned CLI packaging and npm channels follow the [release architecture](releases.md).
 
 ## Current implementation

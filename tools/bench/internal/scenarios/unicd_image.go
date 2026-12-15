@@ -10,6 +10,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -338,6 +341,14 @@ func (r *runner) runUnicdImagePairedOnce(ctx context.Context, track Track, round
 		}
 	}()
 
+	senderProf.ExtraEnv = append(senderProf.ExtraEnv, "BENCH_HEAP_TIMING=1")
+	defer func() {
+		data, _ := os.ReadFile(filepath.Join(senderProf.HomeDir, "bench-unicd.log"))
+		pattern := regexp.MustCompile(`(?m)^heap3225 \d+ (reset|tick|busy|trim)( \d+){5}$`)
+		for _, line := range pattern.FindAll(data, -1) {
+			fmt.Printf("round=%d %s\n", round, line)
+		}
+	}()
 	senderPID, err := senderProf.StartDaemon(ctx)
 	if err != nil {
 		return res, fmt.Errorf("start sender unicd: %w", err)
@@ -457,6 +468,7 @@ func (r *runner) runUnicdImagePairedOnce(ctx context.Context, track Track, round
 		res.DerivedMetrics["receiver_send_peak_mib"] = float64(ps.PeakPrimaryMemory) / mib
 	}
 	if ps, ok := settle3050Sum.ByRole["unicd-sender"]; ok {
+		fmt.Printf("round=%d settled max=%.0f\n", round, ps.PrimaryMemoryBytes.Max)
 		res.DerivedMetrics["sender_recovery_30_50_mib"] = ps.PrimaryMemoryBytes.Median / mib
 	}
 	if ps, ok := settle3050Sum.ByRole["unicd-receiver"]; ok {

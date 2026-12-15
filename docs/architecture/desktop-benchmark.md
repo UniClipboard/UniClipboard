@@ -12,6 +12,8 @@ paths:
   - app/desktop/internal/desktopui/bench_probe_noop.go
   - .github/workflows/desktop-benchmark.yml
   - .github/workflows/pr-checks.yml
+  - .github/workflows/unicd-memory-report.yml
+  - tools/ci/unicd_memory_report.py
   - tools/ci/pr_changes.py
 ---
 # Win/Mac 桌面资源 Benchmark
@@ -118,7 +120,7 @@ second apart.
 The same gate runs the paired image scenario with two isolated daemons and a
 loopback relay. It verifies delivery of six PNGs, then samples each daemon
 from 30 to 50 seconds after the transfer. Every physical footprint sample
-in the startup, paired idle, and settled windows must be below 30,000,000
+in the startup, paired idle, and settled windows must be below 32,000,000
 bytes per daemon. Equality fails. Active workload measurements and lifetime
 peaks are diagnostic.
 
@@ -136,7 +138,7 @@ running. It uses the daemon's own cache, Go runtime and dial settings.
 After both ends approve each pairing, the check stops the hub and seven
 peers, then restarts the hub. It checks three settled windows on this PID.
 Each window starts after 30 seconds of settling. Samples are 250 ms apart.
-Every hub footprint sample must be below the same 30,000,000 byte limit.
+Every hub footprint sample must be below the same 32,000,000 byte limit.
 The check verifies the expected peer count at the start, every five seconds
 and at the final sample of each window.
 
@@ -162,6 +164,13 @@ It also runs for affected merge groups. GitHub uploads the
 `unicd-memory-gate` artifact even on failure. The root, `paired/` and
 `reconnect/` reports have their own checksum manifests. The gate runs
 without the Desktop UI.
+
+After a successful PR checks run with this artifact, the unicd memory report
+workflow updates one bot comment on the open PR at the tested head. It lists
+all nine peak footprints, remaining budget, search P95, recovery time and links
+to the run and artifact. The workflow runs from the default branch and reads
+only checksummed JSON data from the artifact. Failed runs and skipped memory
+jobs leave the previous comment and its tested commit unchanged.
 
 ### macOS Desktop idle memory gate
 

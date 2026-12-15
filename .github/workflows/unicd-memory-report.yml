@@ -1,0 +1,30 @@
+name: unicd memory report
+
+on:
+  workflow_run:
+    workflows: [PR checks]
+    types: [completed]
+
+permissions:
+  actions: read
+  contents: read
+  pull-requests: write
+
+jobs:
+  comment:
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.path == '.github/workflows/pr-checks.yml'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency: unicd-report-${{ github.event.workflow_run.head_sha }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Update the PR memory report from the completed run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/ci/unicd_memory_report.py

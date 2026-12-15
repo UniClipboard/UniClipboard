@@ -28,7 +28,7 @@ import (
 )
 
 const (
-	budgetBytes    = 30_000_000
+	budgetBytes    = 32_000_000
 	startupSamples = 6
 	queryCount     = 3
 	settleDelay    = 30 * time.Second

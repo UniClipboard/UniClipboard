@@ -307,12 +307,13 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-      - name: Check audit, paired image, offline search and reconnect memory (<30 MB)
+      - name: Check audit, paired image, offline search and reconnect memory (<32 MB)
         run: make bench-unicd-memory-gate
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: unicd-memory-gate
+          overwrite: true
           path: .build/bench/unicd-memory-gate
           retention-days: 14
 

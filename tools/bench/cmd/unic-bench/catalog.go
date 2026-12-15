@@ -1,18 +1,20 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
 	"runtime"
 	"slices"
 	"strings"
 
+	"github.com/uniclipboard/unic/tools/bench/internal/enginebench"
 	s "github.com/uniclipboard/unic/tools/bench/internal/scenarios"
+	"github.com/uniclipboard/unic/tools/bench/internal/servicebench"
 )
 
 type workload struct {
@@ -39,6 +41,9 @@ func catalog() []workload {
 		switch {
 		case strings.HasPrefix(id, "engine."):
 			w.Platforms = []string{"darwin", "linux"}
+			if id == "engine.commit" {
+				w.Requires = append(w.Requires, "ps", "/usr/bin/time")
+			}
 		case strings.HasPrefix(id, "desktop."):
 			w.Platforms = []string{"darwin", "windows"}
 			w.Effects = append(w.Effects, "desktop session", "clipboard integrity check")
@@ -49,6 +54,15 @@ func catalog() []workload {
 			w.Effects = append(w.Effects, "remote devices", "network")
 		default:
 			w.Effects = append(w.Effects, "local sockets")
+		}
+		switch id {
+		case "service.idle", "service.image", "service.image-paired":
+			w.Platforms = []string{"darwin", "windows"}
+		case "service.audit":
+			w.Platforms = []string{"darwin"}
+		case "service.lifecycle":
+			w.Platforms = []string{"darwin", "linux"}
+			w.Requires = append(w.Requires, "pgrep")
 		}
 		all = append(all, w)
 	}
@@ -106,18 +120,23 @@ func (w *workload) check(inventory string) {
 			w.Missing = append(w.Missing, "install "+tool)
 		}
 	}
-	if w.ID == "sync.devices" {
-		if info, err := os.Stat(inventory); err != nil || !info.Mode().IsRegular() {
-			w.Missing = append(w.Missing, "provide --inventory with distinct devices")
-		}
+	switch {
+	case strings.HasPrefix(w.ID, "engine."):
+		w.Missing = append(w.Missing, enginebench.Missing(w.ID, inventory)...)
+	case !strings.HasPrefix(w.ID, "desktop."):
+		w.Missing = append(w.Missing, servicebench.Missing(w.ID, inventory)...)
 	}
 }
 
-func discover(cmd string, args []string, stdout, stderr io.Writer) error {
+func discover(ctx context.Context, cmd string, args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	asJSON := fs.Bool("json", false, "machine-readable output")
 	inventory := fs.String("inventory", "", "device inventory")
+	output := ".cache/bench"
+	if cmd == "run" {
+		fs.StringVar(&output, "output", output, "parent for unique run directory")
+	}
 	pos, err := parseFlagsInterspersed(fs, args)
 	if errors.Is(err, flag.ErrHelp) {
 		return nil
@@ -142,6 +161,14 @@ func discover(cmd string, args []string, stdout, stderr io.Writer) error {
 			work[i].check(*inventory)
 		}
 	}
+	if cmd == "doctor" || cmd == "run" {
+		if err := requireWork(work, *asJSON, stdout); err != nil {
+			return err
+		}
+	}
+	if cmd == "run" {
+		return (request{Work: work, Profile: "standard", Inventory: *inventory, Output: output}).execute(ctx, stdout, stderr, *asJSON)
+	}
 	if *asJSON {
 		if err := json.NewEncoder(stdout).Encode(map[string]any{"scenarios": work}); err != nil {
 			return err
@@ -151,12 +178,27 @@ func discover(cmd string, args []string, stdout, stderr io.Writer) error {
 			_, _ = fmt.Fprintf(stdout, "%s  %s  [%s, %s, %dx] missing=%v\n", w.ID, w.Purpose, w.Track, w.Dataset, w.Repetitions, w.Missing)
 		}
 	}
-	if cmd == "doctor" {
-		for _, w := range work {
-			if len(w.Missing) > 0 {
-				return &exitError{exitUnavailable, errors.New(w.ID + ": " + strings.Join(w.Missing, ", "))}
-			}
+	return nil
+}
+
+func requireWork(work []workload, machine bool, stdout io.Writer) error {
+	skipped := map[string]string{}
+	var reasons []string
+	for _, w := range work {
+		if len(w.Missing) > 0 {
+			skipped[w.ID] = strings.Join(w.Missing, ", ")
+			reasons = append(reasons, w.ID+": "+skipped[w.ID])
+		} else {
+			skipped[w.ID] = "blocked by missing prerequisite"
 		}
 	}
-	return nil
+	if len(reasons) == 0 {
+		return nil
+	}
+	if machine {
+		if err := json.NewEncoder(stdout).Encode(map[string]any{"scenarios": work, "skipped": skipped}); err != nil {
+			return err
+		}
+	}
+	return &exitError{exitUnavailable, errors.New(strings.Join(reasons, ", "))}
 }

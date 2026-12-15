@@ -1,0 +1,162 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+
+	"github.com/uniclipboard/unic/tools/bench/internal/enginebench"
+	"github.com/uniclipboard/unic/tools/bench/internal/sample"
+	"github.com/uniclipboard/unic/tools/bench/internal/scenarios"
+	"github.com/uniclipboard/unic/tools/bench/internal/servicebench"
+)
+
+type request struct {
+	Work      []workload `json:"scenarios"`
+	Profile   string     `json:"profile"`
+	Inventory string     `json:"-"`
+	Output    string     `json:"-"`
+}
+
+type receipt struct {
+	request
+	Artifacts map[string]string `json:"artifacts"`
+	Order     []string          `json:"order"`
+	Completed []string          `json:"completed"`
+	Skipped   map[string]string `json:"skipped"`
+	Complete  bool              `json:"complete"`
+}
+
+func writeData(path string, v any) error {
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(b, '\n'), 0o600)
+}
+
+func (q request) execute(ctx context.Context, stdout, stderr io.Writer, machine bool) (err error) {
+	root, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	parent, err := filepath.Abs(q.Output)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(parent, 0o700); err != nil {
+		return err
+	}
+	dir, err := os.MkdirTemp(parent, "run-")
+	if err != nil {
+		return err
+	}
+	manifest := filepath.Join(dir, "manifest.json")
+	r := receipt{request: q, Artifacts: map[string]string{"directory": dir, "manifest": manifest}, Skipped: map[string]string{}}
+	for _, w := range q.Work {
+		r.Skipped[w.ID] = "not reached"
+	}
+	defer func() {
+		r.Complete = err == nil
+		err = errors.Join(err, writeData(manifest, &r))
+		if machine {
+			err = errors.Join(err, json.NewEncoder(stdout).Encode(&r))
+		} else {
+			_, _ = fmt.Fprintln(stdout, dir)
+		}
+	}()
+	for _, w := range q.Work {
+		for round := range w.Repetitions + 1 {
+			name := fmt.Sprintf("%s/%d", w.ID, round)
+			r.Order = append(r.Order, name)
+			_, _ = fmt.Fprintln(stderr, name)
+			r.Skipped[w.ID] = "incomplete"
+			if err := writeData(manifest, &r); err != nil {
+				return err
+			}
+			if err = q.measure(ctx, root, filepath.Join(dir, name), w); err != nil {
+				return fmt.Errorf("%s: %w", name, err)
+			}
+		}
+		delete(r.Skipped, w.ID)
+		r.Completed = append(r.Completed, w.ID)
+	}
+	return ctx.Err()
+}
+
+func (q request) measure(ctx context.Context, root, out string, w workload) error {
+	if err := os.MkdirAll(out, 0o700); err != nil {
+		return err
+	}
+	var metrics []sample.Metric
+	var err error
+	switch {
+	case strings.HasPrefix(w.ID, "desktop."):
+		metrics, err = desktop(ctx, root, out, w, q.Profile)
+	case strings.HasPrefix(w.ID, "engine."):
+		metrics, err = enginebench.Run(ctx, root, out, w.ID, q.Profile, q.Inventory)
+	default:
+		metrics, err = servicebench.Run(ctx, root, out, w.ID, q.Profile, q.Inventory)
+	}
+	if err != nil {
+		return err
+	}
+	if len(metrics) == 0 {
+		return errors.New("no verified observations")
+	}
+	return writeData(filepath.Join(out, "samples.json"), metrics)
+}
+
+func desktop(ctx context.Context, root, out string, w workload, profile string) ([]sample.Metric, error) {
+	opts := scenarios.Options{Suite: []string{w.Legacy}, RepoRoot: root, OutputDir: out, Track: scenarios.Track(w.Track), Profile: scenarios.ProfileDefault, Repetitions: 1}
+	if profile == "soak" {
+		opts.Profile = scenarios.ProfileSoak
+	}
+	if err := opts.SetDatasets(w.Dataset); err != nil {
+		return nil, err
+	}
+	rep, err := scenarios.Run(ctx, opts)
+	if err != nil {
+		return nil, err
+	}
+	expected := len(opts.Datasets)
+	if w.Track == "both" {
+		expected *= 2
+	}
+	if rep == nil || len(rep.Scenarios) != expected || !rep.ClipboardIntegrity.Available || !rep.ClipboardIntegrity.Unchanged {
+		return nil, errors.New("incomplete desktop or clipboard verification")
+	}
+	mem := "physical_footprint"
+	if runtime.GOOS == "windows" {
+		mem = "private_working_set"
+	}
+	var metrics []sample.Metric
+	for _, sc := range rep.Scenarios {
+		if sc.ID != w.Legacy || sc.Status != "PASS" || len(sc.Phases)+len(sc.Latencies) == 0 {
+			return nil, errors.New("incomplete desktop scenario")
+		}
+		prefix := sc.Track + "/" + sc.Dataset + "/"
+		for _, p := range sc.Phases {
+			if p.SampleCount == 0 || len(p.MissingRoles) > 0 {
+				return nil, errors.New("incomplete desktop phase")
+			}
+			key := prefix + p.Phase + "/"
+			metrics = append(metrics, sample.Metric{Name: key + mem, Unit: "bytes", Value: p.PrimaryMemoryBytes.Median}, sample.Metric{Name: key + "cpu", Unit: "%", Value: p.CPUPercentMean}, sample.Metric{Name: key + "peak_" + mem, Unit: "bytes", Value: float64(p.PeakPrimaryMemoryBytes)})
+		}
+		for key, lat := range sc.Latencies {
+			for _, v := range lat.SamplesMs {
+				metrics = append(metrics, sample.Metric{Name: prefix + key, Unit: "ms", Value: v})
+			}
+		}
+		if sc.LeakCheck != nil {
+			metrics = append(metrics, sample.Metric{Name: prefix + "leak", Unit: "bytes/round", Value: sc.LeakCheck.SlopeBytesPerRound})
+		}
+	}
+	return metrics, nil
+}

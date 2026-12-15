@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/uniclipboard/unic/tools/bench/internal/scenarios"
@@ -52,6 +53,13 @@ func cmdRun(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 	track, err := scenarios.ParseTrack(*trackStr)
 	if err != nil {
 		return &exitError{code: exitUsage, err: err}
+	}
+	if *suiteStr != "all" && track != scenarios.TrackBoth {
+		for _, w := range catalog() {
+			if w.Legacy != "" && slices.Contains(suite, w.Legacy) && w.Track != "both" && w.Track != string(track) {
+				return &exitError{exitUsage, fmt.Errorf("%s requires %s", w.Legacy, w.Track)}
+			}
+		}
 	}
 	profile, err := scenarios.ParseProfile(*profileStr)
 	if err != nil {

@@ -103,10 +103,10 @@ func dispatch(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 		_, _ = fmt.Fprint(stdout, usageText)
 		return nil
 	case "list", "plan":
-		return discover(cmd, rest, stdout, stderr)
+		return discover(ctx, cmd, rest, stdout, stderr)
 	case "doctor":
 		if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
-			return discover(cmd, rest, stdout, stderr)
+			return discover(ctx, cmd, rest, stdout, stderr)
 		}
 		return cmdDoctor(ctx, rest, stdout, stderr)
 	case "seed":
@@ -116,6 +116,9 @@ func dispatch(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 	case "render":
 		return cmdRender(rest, stdout, stderr)
 	case "run":
+		if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+			return discover(ctx, cmd, rest, stdout, stderr)
+		}
 		return cmdRun(ctx, rest, stdout, stderr)
 	default:
 		return &exitError{exitUsage, errors.New("unknown command, see ./bench help")}

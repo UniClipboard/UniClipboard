@@ -26,6 +26,8 @@ Run `./bench list --json` for stable IDs and default membership. `./bench plan d
 
 `--json` writes one versioned result. Progress goes to stderr. Exit codes are 0 for completion, 1 for execution failure, 2 for invalid input, 3 for regression, 4 for missing prerequisites and 5 for incompatible evidence. Use `doctor GROUP` to require the capabilities listed by `plan`.
 
+`./bench run GROUP_OR_ID` executes the planned workloads. Each scenario runs one discarded warm-up and three measured rounds. Inspect `manifest.json` and the per-round `samples.json` under the returned directory. The first error stops the run. Desktop requires a native clipboard sequence check. Engine uses isolated overlays and test processes. Service uses private profiles. Sync defaults to the local control. Only `sync.devices --inventory FILE` selects remote machines.
+
 ## 现状
 
 - **Desktop roles and lightweight comparison**:

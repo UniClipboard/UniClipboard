@@ -49,7 +49,7 @@ func TestLANDirectFileFaults(t *testing.T) {
 				t.Fatal("mismatched pin reached file receive admission")
 			}
 		}
-		requireLANFixtureAuditStep(t, a, "history_id="+string(op.HistoryID), func(s engine.AuditStep) bool {
+		requireLANFixtureAuditStep(t, a, "history_id="+string(op.HistoryID), func(s engineapi.AuditStep) bool {
 			return s.Type == "sync.target_result" && s.OperationID == string(op.ID) &&
 				s.ReasonCode == "transport_error" && s.Meta != nil && s.Meta.Route == string(engineapi.RouteLANDirect)
 		})
@@ -74,7 +74,7 @@ func TestLANDirectFileFaults(t *testing.T) {
 		assertLANFileCommitCount(t, b, 1)
 		// Read a later record to verify the audit writer has drained the
 		// earlier commit before checking the new generation.
-		id, err := client.RecordCaptureBlock(ctx, engine.CaptureBlockReport{})
+		id, err := client.RecordCaptureBlock(ctx, engineapi.CaptureBlockReport{})
 		if err != nil || id == "" {
 			t.Fatal("enqueue audit writer barrier")
 		}
@@ -82,7 +82,7 @@ func TestLANDirectFileFaults(t *testing.T) {
 			_, err := client.GetAuditTrace(ctx, id)
 			return err == nil
 		})
-		var traces engine.AuditListResult
+		var traces engineapi.AuditListResult
 		if json.Unmarshal(b.get(t, "/v1/audit/traces?origin=remote"), &traces) != nil || len(traces.Traces) != 0 {
 			t.Fatal("a file admitted before audit clear appeared in the new audit generation")
 		}
@@ -143,7 +143,7 @@ func TestLANDirectFileFaults(t *testing.T) {
 				t.Fatal("receipt recovery read the source file again")
 			}
 			assertLANFileCommitCount(t, b, 1)
-			requireLANFixtureAuditStep(t, b, "origin=remote", func(s engine.AuditStep) bool {
+			requireLANFixtureAuditStep(t, b, "origin=remote", func(s engineapi.AuditStep) bool {
 				return s.Type == "receive.admitted" && s.DurationMs >= 200 && s.Meta != nil &&
 					s.Meta.ReceiveTransfer != nil && s.Meta.ReceiveTransfer.Route == string(engineapi.RouteLANDirect)
 			})

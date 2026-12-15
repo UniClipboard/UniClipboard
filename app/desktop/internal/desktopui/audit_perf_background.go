@@ -11,7 +11,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
@@ -800,7 +799,7 @@ func (d *viewState) perfBackgroundMeta(k desktopkit.Kit, p engineapi.AuditBackgr
 	case "system.stack":
 		idx = 5
 	}
-	return d.perfMetaFor(k, engine.AuditPluginPerfSeries{ID: p.ID, Name: p.Name, Runtime: p.Runtime}, idx)
+	return d.perfMetaFor(k, engineapi.AuditPluginPerfSeries{ID: p.ID, Name: p.Name, Runtime: p.Runtime}, idx)
 }
 
 func perfBackgroundMaxima(bg *engineapi.AuditBackgroundPerfWindow) (float64, float64) {

@@ -13,7 +13,7 @@ go build -o /tmp/unic-settingsdemo ./plugins/examples/settingsdemo/cmd/plugin
 go run ./plugins/examples/settingsdemo/cmd/schema
 ```
 
-宿主可用现有 `engine.PluginInstance{Plugin: &settingsdemo.Plugin{}, Config: ...}` 或将构建产物作为外部处理插件装配。未修改发行版默认装配；安装器/schema 自动发现仍未接入。
+宿主可用现有 `api.PluginInstance{Plugin: &settingsdemo.Plugin{}, Config: ...}` 或将构建产物作为外部处理插件装配。未修改发行版默认装配；安装器/schema 自动发现仍未接入。
 
 处理器只给长度符合要求的文本添加标签，不改写正文。prefix/max_length/enabled/tags 参与处理；mode、notes、token、retry 用于展示其余控件，不访问外部服务。秘密字段没有默认值，不写日志或磁盘。
 

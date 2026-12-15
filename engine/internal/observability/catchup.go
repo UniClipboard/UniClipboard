@@ -1,6 +1,9 @@
 package observability
 
-import "github.com/uniclipboard/unic/internal/audit"
+import (
+	"github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/internal/audit"
+)
 
 type catchupOutcome struct {
 	status audit.StepStatus
@@ -43,7 +46,7 @@ func Catchup(r *audit.Recorder, peer, result string) string {
 	}
 	return System(r, generation, audit.StepRecord{
 		Type: audit.StepReconnectCatchup, Status: outcome.status, ActorID: peer, ReasonCode: outcome.reason,
-		Meta: &audit.StepMeta{
+		Meta: &api.AuditStepMeta{
 			Trigger: audit.TriggerReconnectCatchup, Disposition: result,
 			TargetID: peer, TargetKind: "device",
 		},
@@ -56,6 +59,6 @@ func DeferCatchup(r *audit.Recorder, ref, reason string) {
 	}
 	recordUse(r, ref, audit.StepRecord{
 		Type: audit.StepUseApplyDeferred, Status: audit.StepSkipped, ReasonCode: reason,
-		Meta: &audit.StepMeta{Trigger: audit.TriggerReconnectCatchup},
+		Meta: &api.AuditStepMeta{Trigger: audit.TriggerReconnectCatchup},
 	})
 }

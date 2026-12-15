@@ -19,7 +19,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
@@ -269,7 +268,7 @@ func TestFavoriteAndTagMutationPreservesLayoutAndDetailCache(t *testing.T) {
 		<-r.Context().Done()
 	})
 	mux.HandleFunc("POST /v1/history/search/counts", func(w http.ResponseWriter, r *http.Request) {
-		var req engine.HistorySearchCountsRequest
+		var req engineapi.HistorySearchCountsRequest
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		counts := make([]uint64, len(req.Queries))
 		_ = json.NewEncoder(w).Encode(map[string]any{"counts": counts})

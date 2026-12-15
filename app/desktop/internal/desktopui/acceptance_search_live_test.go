@@ -104,7 +104,7 @@ func scenarioHistorySearchProcess(t *testing.T) {
 		t.Fatal(e)
 	}
 	imported := "Imported migration marker"
-	_, e = importer.ImportHistory(ctx, engine.HistoryImportRequest{Source: "acceptance", RecordID: "1", CreatedAtMs: time.Now().Add(-48 * time.Hour).UnixMilli(), Content: engine.ContentInput{Representations: []engineapi.RepresentationInput{{MIME: "text/plain", Size: int64(len(imported)), Reader: strings.NewReader(imported)}}}})
+	_, e = importer.ImportHistory(ctx, engineapi.HistoryImportRequest{Source: "acceptance", RecordID: "1", CreatedAtMs: time.Now().Add(-48 * time.Hour).UnixMilli(), Content: engineapi.ContentInput{Representations: []engineapi.RepresentationInput{{MIME: "text/plain", Size: int64(len(imported)), Reader: strings.NewReader(imported)}}}})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -167,7 +167,7 @@ func scenarioHistorySearchProcess(t *testing.T) {
 	}
 	search := func(q engineapi.HistorySearchQuery) api.HistorySearchPage {
 		t.Helper()
-		page, e := client.SearchHistory(ctx, engine.HistorySearchRequest{Query: q, Limit: 200})
+		page, e := client.SearchHistory(ctx, engineapi.HistorySearchRequest{Query: q, Limit: 200})
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -244,7 +244,7 @@ func scenarioHistorySearchProcess(t *testing.T) {
 	any.TagMatch = "any"
 	requireIDs(all, longID)
 	requireIDs(any, longID, phrase, separated)
-	counts, e := client.CountHistorySearches(ctx, engine.HistorySearchCountsRequest{Queries: []engineapi.HistorySearchQuery{all, any, {TextTerms: []string{"foo bar"}}}})
+	counts, e := client.CountHistorySearches(ctx, engineapi.HistorySearchCountsRequest{Queries: []engineapi.HistorySearchQuery{all, any, {TextTerms: []string{"foo bar"}}}})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -291,19 +291,19 @@ func scenarioHistorySearchProcess(t *testing.T) {
 		}
 	}
 	checks = append(checks, "bounded previews carry valid rune highlight ranges")
-	first, e := client.SearchHistory(ctx, engine.HistorySearchRequest{Limit: 10})
+	first, e := client.SearchHistory(ctx, engineapi.HistorySearchRequest{Limit: 10})
 	if e != nil || first.NextCursor == "" {
 		t.Fatal("missing cursor", e)
 	}
-	if _, e = client.SearchHistory(ctx, engine.HistorySearchRequest{Query: all, Cursor: first.NextCursor}); api.ReasonOf(e) != "conflict" {
+	if _, e = client.SearchHistory(ctx, engineapi.HistorySearchRequest{Query: all, Cursor: first.NextCursor}); api.ReasonOf(e) != "conflict" {
 		t.Fatal("cursor not bound to full query", e)
 	}
-	if _, e = client.SearchHistory(ctx, engine.HistorySearchRequest{Cursor: first.NextCursor + "x"}); api.ReasonOf(e) != "invalid_argument" {
+	if _, e = client.SearchHistory(ctx, engineapi.HistorySearchRequest{Cursor: first.NextCursor + "x"}); api.ReasonOf(e) != "invalid_argument" {
 		t.Fatal("tampered cursor accepted", e)
 	}
 	cancelled, cc := context.WithCancel(ctx)
 	cc()
-	if _, e = client.SearchHistory(cancelled, engine.HistorySearchRequest{}); e == nil {
+	if _, e = client.SearchHistory(cancelled, engineapi.HistorySearchRequest{}); e == nil {
 		t.Fatal("cancelled search succeeded")
 	}
 	checks = append(checks, "signed cursors reject changed queries and tampering; cancellation is visible")
@@ -457,7 +457,7 @@ func scenarioHistorySearchProcess(t *testing.T) {
 		t.Fatal("catalogue cursor not scoped", e)
 	}
 	invalid := engineapi.HistorySearchQuery{TextTerms: make([]string, 17)}
-	if _, e = client.SearchHistory(ctx, engine.HistorySearchRequest{Query: invalid}); api.ReasonOf(e) != "invalid_argument" {
+	if _, e = client.SearchHistory(ctx, engineapi.HistorySearchRequest{Query: invalid}); api.ReasonOf(e) != "invalid_argument" {
 		t.Fatal("term limit not enforced", e)
 	}
 	expiringID := submit("expires", "expiring-specific-needle", "text/plain")
@@ -507,7 +507,7 @@ func scenarioHistorySearchProcess(t *testing.T) {
 	countStart := time.Now()
 	go func() {
 		close(began)
-		_, err := client.CountHistorySearches(ctx, engine.HistorySearchCountsRequest{Queries: batch})
+		_, err := client.CountHistorySearches(ctx, engineapi.HistorySearchCountsRequest{Queries: batch})
 		finished <- err
 	}()
 	<-began
@@ -535,13 +535,13 @@ func scenarioHistorySearchProcess(t *testing.T) {
 	}
 	defer func() { _ = quota.Close(context.Background()) }()
 	quotaText := strings.Repeat("q", 128)
-	if _, e = quota.ImportHistory(ctx, engine.HistoryImportRequest{Source: "quota", RecordID: "1", Content: engine.ContentInput{Representations: []engineapi.RepresentationInput{{MIME: "text/plain", Size: 128, Reader: strings.NewReader(quotaText)}}}}); e != nil {
+	if _, e = quota.ImportHistory(ctx, engineapi.HistoryImportRequest{Source: "quota", RecordID: "1", Content: engineapi.ContentInput{Representations: []engineapi.RepresentationInput{{MIME: "text/plain", Size: 128, Reader: strings.NewReader(quotaText)}}}}); e != nil {
 		t.Fatal(e)
 	}
-	if _, e = quota.SearchHistory(ctx, engine.HistorySearchRequest{Query: engineapi.HistorySearchQuery{TextTerms: []string{"q"}}}); api.ReasonOf(e) != "unavailable" {
+	if _, e = quota.SearchHistory(ctx, engineapi.HistorySearchRequest{Query: engineapi.HistorySearchQuery{TextTerms: []string{"q"}}}); api.ReasonOf(e) != "unavailable" {
 		t.Fatal("incomplete index returned partial search", e)
 	}
-	quotaPage, e := quota.ListHistory(ctx, engine.ListHistoryRequest{})
+	quotaPage, e := quota.ListHistory(ctx, engineapi.ListHistoryRequest{})
 	if e != nil || len(quotaPage.Items) != 1 {
 		t.Fatal("index quota lost history", e)
 	}
@@ -569,7 +569,7 @@ func scenarioHistorySearchProcess(t *testing.T) {
 	start()
 	wait("restart", func() bool { _, e := client.Status(ctx); return e == nil })
 	requireIDs(engineapi.HistorySearchQuery{TextTerms: []string{"foo bar"}}, phrase)
-	if _, e = client.SearchHistory(ctx, engine.HistorySearchRequest{Cursor: first.NextCursor}); api.ReasonOf(e) != "resource_expired" {
+	if _, e = client.SearchHistory(ctx, engineapi.HistorySearchRequest{Cursor: first.NextCursor}); api.ReasonOf(e) != "resource_expired" {
 		t.Fatal("cursor survived instance change", e)
 	}
 	checks = append(checks, "deletion removes search hits; missing projection repairs on reopen; old-instance cursors expire")
@@ -614,7 +614,7 @@ func scenarioHistorySearchProcess(t *testing.T) {
 		t.Fatal("reserved tag leaked into search suggestions", choices, err)
 	}
 	requireIDs(engineapi.HistorySearchQuery{Tags: []string{"favorite"}}, favoriteID)
-	favoriteCounts, err := client.CountHistorySearches(ctx, engine.HistorySearchCountsRequest{
+	favoriteCounts, err := client.CountHistorySearches(ctx, engineapi.HistorySearchCountsRequest{
 		Queries: []engineapi.HistorySearchQuery{{Tags: []string{"favorite"}}},
 	})
 	if err != nil || !slices.Equal(favoriteCounts.Counts, []uint64{1}) {

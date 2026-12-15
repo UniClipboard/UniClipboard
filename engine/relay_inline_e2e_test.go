@@ -33,6 +33,7 @@ import (
 	"github.com/uniclipboard/unic/internal/relayclient"
 	"github.com/uniclipboard/unic/internal/relaycrypto"
 	"github.com/uniclipboard/unic/internal/relayserver"
+	"github.com/uniclipboard/unic/sourceapp"
 )
 
 type inlineE2EProxy struct {
@@ -355,7 +356,7 @@ func waitForHistoryTextWithin(t *testing.T, eng *engine.Engine, senderID, wantTe
 	wantSum := sha256.Sum256([]byte(wantText))
 	var historyID engineapi.HistoryID
 	waitUntil(t, timeout, "receiver history "+wantText[:min(len(wantText), 16)], func() bool {
-		page, err := eng.ListHistory(ctx, engine.ListHistoryRequest{Limit: 20})
+		page, err := eng.ListHistory(ctx, engineapi.ListHistoryRequest{Limit: 20})
 		if err != nil || len(page.Items) != wantCount {
 			return false
 		}
@@ -385,13 +386,13 @@ func waitForHistoryTextWithin(t *testing.T, eng *engine.Engine, senderID, wantTe
 	return historyID
 }
 
-func verifyInlineReceiveAudit(t *testing.T, receiver *engine.Engine, historyID engineapi.HistoryID, mode engineapi.DeliveryMode) *engine.AuditReceiveTransfer {
+func verifyInlineReceiveAudit(t *testing.T, receiver *engine.Engine, historyID engineapi.HistoryID, mode engineapi.DeliveryMode) *engineapi.AuditReceiveTransfer {
 	t.Helper()
 	ctx := context.Background()
 	if err := receiver.FlushAudit(ctx); err != nil {
 		t.Fatal(err)
 	}
-	page, err := receiver.ListAuditTraces(ctx, engine.AuditListQuery{HistoryID: string(historyID), Origin: "remote"})
+	page, err := receiver.ListAuditTraces(ctx, engineapi.AuditListQuery{HistoryID: string(historyID), Origin: "remote"})
 	if err != nil || len(page.Traces) != 1 {
 		t.Fatalf("expected one receive audit trace: count=%d, error=%v", len(page.Traces), err)
 	}
@@ -450,7 +451,7 @@ func TestRelayShortTextInlineE2E(t *testing.T) {
 
 	// 1. P2P online: zero relay requests.
 	reqBeforeP2P := srv.RequestCount()
-	sendP2PLease, err := phone.ImportContent(ctx, engine.ContentInput{
+	sendP2PLease, err := phone.ImportContent(ctx, engineapi.ContentInput{
 		Representations: []engineapi.RepresentationInput{{MIME: engine.MimeText, Size: 11, Reader: strings.NewReader("p2p-primary")}},
 	})
 	if err != nil {
@@ -485,8 +486,8 @@ func TestRelayShortTextInlineE2E(t *testing.T) {
 	proxy.resetCounts()
 	const privateSecretText = "inline-secret-clipboard-marker-alpha"
 	iconBytes := makeSmallPNG(t, 32, 32)
-	leaseInline, err := phone.ImportContent(ctx, engine.ContentInput{
-		SourceApplication: &engine.SourceApplication{
+	leaseInline, err := phone.ImportContent(ctx, engineapi.ContentInput{
+		SourceApplication: &sourceapp.Application{
 			Platform:    "darwin",
 			Identifier:  "com.example.Notes",
 			Name:        "Notes",
@@ -563,7 +564,7 @@ func TestRelayShortTextInlineE2E(t *testing.T) {
 	// 5. Image (PNG) must use presigned S3 (never inline)!
 	proxy.resetCounts()
 	pngBytes := makeSmallPNG(t, 16, 16)
-	leaseImg, err := phone.ImportContent(ctx, engine.ContentInput{
+	leaseImg, err := phone.ImportContent(ctx, engineapi.ContentInput{
 		Representations: []engineapi.RepresentationInput{{MIME: engine.MimePNG, Size: int64(len(pngBytes)), Reader: bytes.NewReader(pngBytes)}},
 	})
 	if err != nil {
@@ -582,7 +583,7 @@ func TestRelayShortTextInlineE2E(t *testing.T) {
 		return err == nil && op.Done() && len(op.Targets) == 1 && op.Targets[0].State == engineapi.TargetSent
 	})
 	waitUntil(t, 5*time.Second, "image received on Mac", func() bool {
-		page, err := mac.ListHistory(ctx, engine.ListHistoryRequest{Limit: 20})
+		page, err := mac.ListHistory(ctx, engineapi.ListHistoryRequest{Limit: 20})
 		return err == nil && len(page.Items) == 5
 	})
 	waitUntil(t, 5*time.Second, "image ack cleaned", func() bool { return srv.ActiveTransferCount() == 0 })
@@ -609,8 +610,8 @@ func TestRelayShortTextInlineE2E(t *testing.T) {
 	if err := os.WriteFile(txtFilePath, txtFileBytes, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	leaseFile, err := phone.ImportContent(ctx, engine.ContentInput{
-		Files: []engine.FileInput{{Name: "note.txt", Size: int64(len(txtFileBytes)), Source: &memFileSource{path: txtFilePath, size: int64(len(txtFileBytes))}}},
+	leaseFile, err := phone.ImportContent(ctx, engineapi.ContentInput{
+		Files: []engineapi.FileInput{{Name: "note.txt", Size: int64(len(txtFileBytes)), Source: &memFileSource{path: txtFilePath, size: int64(len(txtFileBytes))}}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -628,7 +629,7 @@ func TestRelayShortTextInlineE2E(t *testing.T) {
 		return err == nil && op.Done() && len(op.Targets) == 1 && op.Targets[0].State == engineapi.TargetSent
 	})
 	waitUntil(t, 5*time.Second, "txt file received on Mac", func() bool {
-		page, err := mac.ListHistory(ctx, engine.ListHistoryRequest{Limit: 20})
+		page, err := mac.ListHistory(ctx, engineapi.ListHistoryRequest{Limit: 20})
 		return err == nil && len(page.Items) == 7
 	})
 	waitUntil(t, 5*time.Second, "txt file ack cleaned", func() bool { return srv.ActiveTransferCount() == 0 })
@@ -708,7 +709,7 @@ func TestRelayShortTextInlineE2E(t *testing.T) {
 			phoneDev = d
 		}
 	}
-	if err := mac.UnpairDevice(ctx, engine.UnpairDeviceRequest{ID: phoneDev.ID, ExpectedRevision: phoneDev.Revision}); err != nil {
+	if err := mac.UnpairDevice(ctx, engineapi.UnpairDeviceRequest{ID: phoneDev.ID, ExpectedRevision: phoneDev.Revision}); err != nil {
 		t.Fatalf("UnpairDevice: %v", err)
 	}
 	sendRelayDiagnosticText(ctx, t, phone, macID, "inline-e2e-unpaired", "after-unpair-inline", engineapi.TargetFailed)

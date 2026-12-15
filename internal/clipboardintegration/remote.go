@@ -20,10 +20,10 @@ type Remote struct {
 	readResult  localReadResult
 }
 
-type localImport func(context.Context, string, engine.ContentInput) (engineapi.ContentHandle, error)
+type localImport func(context.Context, string, engineapi.ContentInput) (engineapi.ContentHandle, error)
 type localReadResult func(context.Context, string, api.DesktopResult) error
 
-func (r *Remote) RecordCaptureBlock(ctx context.Context, rep engine.CaptureBlockReport) (string, error) {
+func (r *Remote) RecordCaptureBlock(ctx context.Context, rep engineapi.CaptureBlockReport) (string, error) {
 	if r.Client == nil {
 		return "", nil
 	}
@@ -37,7 +37,7 @@ func (r *Remote) call(ctx context.Context, m string, in, out any) error {
 	defer cancel()
 	return r.Client.AdapterCall(request, r.Session, m, in, out)
 }
-func (r *Remote) ImportContent(ctx context.Context, in engine.ContentInput) (out engineapi.ContentHandle, err error) {
+func (r *Remote) ImportContent(ctx context.Context, in engineapi.ContentInput) (out engineapi.ContentHandle, err error) {
 	if r.importLocal != nil && len(in.Files) == 0 {
 		return r.importLocal(ctx, r.Session, in)
 	}
@@ -329,7 +329,7 @@ func (r *Remote) BeginApply(ctx context.Context, v engineapi.ApplyRequest) (out 
 	return
 }
 
-func (r *Remote) BeginApplyHistory(ctx context.Context, v engine.ApplyHistoryRequest) (out engineapi.ApplyTicket, err error) {
+func (r *Remote) BeginApplyHistory(ctx context.Context, v engineapi.ApplyHistoryRequest) (out engineapi.ApplyTicket, err error) {
 	err = r.call(ctx, "apply-history", v, &out)
 	return
 }
@@ -351,7 +351,7 @@ func (r *Remote) ReconcileClipboardFiles(ctx context.Context, v []string) error 
 	return r.call(ctx, "reconcile", v, nil)
 }
 
-func (r *Remote) SubmitContent(ctx context.Context, v engine.SubmitRequest) (out engineapi.OperationID, err error) {
+func (r *Remote) SubmitContent(ctx context.Context, v engineapi.SubmitRequest) (out engineapi.OperationID, err error) {
 	err = r.call(ctx, "submit", v, &out)
 	return
 }

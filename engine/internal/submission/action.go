@@ -32,14 +32,11 @@ type ActionResult struct {
 // ActionTimeout bounds one action execution; tests may shorten it.
 var ActionTimeout = 10 * time.Second
 
-type activePlugin = plugins.Slot[delivery.Backend]
-type activePlugins = plugins.Slots[delivery.Backend]
-
 // The declaration stays with the running instance. A submission holds the
 // version it selected, even when another version is published while it runs.
 type pipelineAction struct {
 	*plugins.Action
-	plugin    *activePlugin
+	plugin    *plugins.Slot[delivery.Backend]
 	hostOwned bool
 }
 
@@ -88,7 +85,7 @@ func (a *actionAudit) invoke(s *Service, run *actionRun) {
 	}
 	a.attemptID = observability.BeginUse(s.obs.Recorder(), a.sourceTrace, audit.StepRecord{
 		Type: audit.StepUseActionInvoked, ActorID: string(run.act.plugin.ID),
-		Meta: &audit.StepMeta{ActionKey: run.act.key()},
+		Meta: &api.AuditStepMeta{ActionKey: run.act.key()},
 	})
 }
 
@@ -99,7 +96,7 @@ func (a *actionAudit) finish(s *Service, run *actionRun, childTrace string, fail
 	a.sourceTrace = observability.FinishAction(s.obs.Recorder(), a.generation, a.sourceTrace, audit.StepRecord{
 		ActorID: string(run.act.plugin.ID), AttemptID: a.attemptID, ReasonCode: observability.FailureReason(failure),
 		DurationMs: time.Since(a.started).Milliseconds(),
-		Meta:       &audit.StepMeta{ActionKey: run.act.key(), ChildTraceID: childTrace},
+		Meta:       &api.AuditStepMeta{ActionKey: run.act.key(), ChildTraceID: childTrace},
 	}, run.act.hostOwned)
 }
 
@@ -186,7 +183,7 @@ func (a *pipelineAction) matchesCueMIME(formats, patterns []string) bool {
 	return false
 }
 
-func activeActions(list activePlugins) func(func(int, pipelineAction) bool) {
+func activeActions(list plugins.Slots[delivery.Backend]) func(func(int, pipelineAction) bool) {
 	return func(yield func(int, pipelineAction) bool) {
 		for order, in := range list {
 			for i := range in.Actions {
@@ -198,7 +195,7 @@ func activeActions(list activePlugins) func(func(int, pipelineAction) bool) {
 	}
 }
 
-func (s *Service) pluginOrderSnapshot() activePlugins {
+func (s *Service) pluginOrderSnapshot() plugins.Slots[delivery.Backend] {
 	s.rt.Lock()
 	defer s.rt.Unlock()
 	return s.plugins.Ordered
@@ -269,7 +266,7 @@ func (s *Service) RunAction(ctx context.Context, req api.RunActionRequest) (Acti
 // PreparePlainTextHistory commits a plain-text result for the host's plain paste
 // command. The host checks for a stored text/plain representation before calling.
 func (s *Service) PreparePlainTextHistory(ctx context.Context, request api.RequestID, source api.HistoryID) (api.HistoryID, error) {
-	builtinText := &activePlugin{ID: "builtin.text"}
+	builtinText := &plugins.Slot[delivery.Backend]{ID: "builtin.text"}
 	builtinText.Gate = plugins.NewGate()
 	act := &pipelineAction{
 		plugin:    builtinText,
@@ -328,7 +325,7 @@ func (r *actionRun) produce(ctx context.Context, s *Service, rec *actionAudit) (
 	handle := s.cs.Give(src)
 	defer func() { _ = s.cs.Release(handle.LeaseID) }()
 	rec.sourceTrace = s.obs.HistoryTrace(rec.generation, r.source, src)
-	item := plugins.DescribePipelineItem(s.instance.Next(), src, PipelineOrigin{Kind: "explicit"})
+	item := plugins.DescribePipelineItem(s.instance.Next(), src, plugins.PipelineOrigin{Kind: "explicit"})
 	if !slices.Contains(r.act.Accepts, item.Type) {
 		return nil, nil, fault.New(api.CodeUnsupported, "this action does not accept this item")
 	}
@@ -411,7 +408,7 @@ func runActor(ctx context.Context, c *actionContext) error {
 }
 
 func (s *Service) importActionText(ctx context.Context, text string) (*content.Object, *fault.Error) {
-	h, err := s.ImportContent(ctx, content.Input{Representations: []api.RepresentationInput{{
+	h, err := s.ImportContent(ctx, api.ContentInput{Representations: []api.RepresentationInput{{
 		MIME: content.MimeText, Reader: strings.NewReader(text), Size: int64(len(text)),
 	}}})
 	if err != nil {
@@ -459,7 +456,7 @@ func resolveContentOpenPath(src *content.Object) string {
 		if p.Path != "" && filepath.IsAbs(p.Path) {
 			return p.Path
 		}
-		if ps, ok := p.Source.(content.PersistentFileSource); ok {
+		if ps, ok := p.Source.(api.PersistentFileSource); ok {
 			if ref := ps.PersistentRef(); ref != "" && filepath.IsAbs(ref) {
 				return ref
 			}

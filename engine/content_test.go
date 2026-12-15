@@ -32,8 +32,8 @@ func rep(mime, s string) api.RepresentationInput {
 	return api.RepresentationInput{MIME: mime, Size: int64(len(s)), Reader: strings.NewReader(s)}
 }
 
-func fileIn(name, s string) FileInput {
-	return FileInput{Name: name, Size: int64(len(s)), Reader: strings.NewReader(s)}
+func fileIn(name, s string) api.FileInput {
+	return api.FileInput{Name: name, Size: int64(len(s)), Reader: strings.NewReader(s)}
 }
 
 // pathSource is how a desktop host keeps a file where it is.
@@ -92,10 +92,10 @@ func contentDirs(n node) []string {
 func TestImportAndRead(t *testing.T) {
 	n := newContentNode(t, nil)
 	img := pngBytes(t)
-	h, err := n.e.ImportContent(bg, ContentInput{
+	h, err := n.e.ImportContent(bg, api.ContentInput{
 		Representations: []api.RepresentationInput{rep("Text/Plain", "héllo"), rep(MimeHTML, "<b>x</b>"),
 			{MIME: MimePNG, Size: int64(len(img)), Reader: bytes.NewReader(img)}},
-		Files: []FileInput{fileIn("../../etc/passwd", "secret file")},
+		Files: []api.FileInput{fileIn("../../etc/passwd", "secret file")},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -136,25 +136,25 @@ func TestImportValidation(t *testing.T) {
 		return api.RepresentationInput{MIME: MimeText, Size: size, Reader: strings.NewReader(s)}
 	}
 	cases := map[string]struct {
-		in   ContentInput
+		in   api.ContentInput
 		want api.Code
 	}{
-		"empty":           {ContentInput{}, api.CodeInvalidArgument},
-		"duplicate mime":  {ContentInput{Representations: []api.RepresentationInput{rep(MimeText, "a"), rep(MimeText, "b")}}, api.CodeInvalidArgument},
-		"zero size":       {ContentInput{Representations: []api.RepresentationInput{rep(MimeText, "")}}, api.CodeInvalidArgument},
-		"unknown format":  {ContentInput{Representations: []api.RepresentationInput{rep("x/unknown", "a")}}, api.CodeUnsupported},
-		"bad utf8":        {ContentInput{Representations: []api.RepresentationInput{rep(MimeText, "\xff\xfe")}}, api.CodeInvalidArgument},
-		"bad png":         {ContentInput{Representations: []api.RepresentationInput{rep(MimePNG, "not a png")}}, api.CodeInvalidArgument},
-		"short stream":    {ContentInput{Representations: []api.RepresentationInput{long(10, "abc")}}, api.CodeInvalidArgument},
-		"extra bytes":     {ContentInput{Representations: []api.RepresentationInput{long(2, "abcdef")}}, api.CodeInvalidArgument},
-		"short file":      {ContentInput{Files: []FileInput{{Name: "a", Size: 9, Reader: strings.NewReader("abc")}}}, api.CodeInvalidArgument},
-		"extra file":      {ContentInput{Files: []FileInput{{Name: "a", Size: 1, Reader: strings.NewReader("abc")}}}, api.CodeInvalidArgument},
-		"no name":         {ContentInput{Files: []FileInput{fileIn(" ", "x")}}, api.CodeInvalidArgument},
-		"no source":       {ContentInput{Files: []FileInput{{Name: "a", Size: 1}}}, api.CodeInvalidArgument},
-		"both sources":    {ContentInput{Files: []FileInput{{Name: "a", Size: 1, Reader: strings.NewReader("a"), Source: pathSource{"x"}}}}, api.CodeInvalidArgument},
-		"negative size":   {ContentInput{Files: []FileInput{{Name: "a", Size: -1, Reader: strings.NewReader("")}}}, api.CodeInvalidArgument},
-		"over file limit": {ContentInput{Files: []FileInput{{Name: "a", Size: 5 << 30, Reader: strings.NewReader("")}}}, api.CodeLimitExceeded},
-		"reader fails":    {ContentInput{Files: []FileInput{{Name: "a", Size: 5, Reader: io.MultiReader(strings.NewReader("ab"), errReader{})}}}, api.CodeInvalidArgument},
+		"empty":           {api.ContentInput{}, api.CodeInvalidArgument},
+		"duplicate mime":  {api.ContentInput{Representations: []api.RepresentationInput{rep(MimeText, "a"), rep(MimeText, "b")}}, api.CodeInvalidArgument},
+		"zero size":       {api.ContentInput{Representations: []api.RepresentationInput{rep(MimeText, "")}}, api.CodeInvalidArgument},
+		"unknown format":  {api.ContentInput{Representations: []api.RepresentationInput{rep("x/unknown", "a")}}, api.CodeUnsupported},
+		"bad utf8":        {api.ContentInput{Representations: []api.RepresentationInput{rep(MimeText, "\xff\xfe")}}, api.CodeInvalidArgument},
+		"bad png":         {api.ContentInput{Representations: []api.RepresentationInput{rep(MimePNG, "not a png")}}, api.CodeInvalidArgument},
+		"short stream":    {api.ContentInput{Representations: []api.RepresentationInput{long(10, "abc")}}, api.CodeInvalidArgument},
+		"extra bytes":     {api.ContentInput{Representations: []api.RepresentationInput{long(2, "abcdef")}}, api.CodeInvalidArgument},
+		"short file":      {api.ContentInput{Files: []api.FileInput{{Name: "a", Size: 9, Reader: strings.NewReader("abc")}}}, api.CodeInvalidArgument},
+		"extra file":      {api.ContentInput{Files: []api.FileInput{{Name: "a", Size: 1, Reader: strings.NewReader("abc")}}}, api.CodeInvalidArgument},
+		"no name":         {api.ContentInput{Files: []api.FileInput{fileIn(" ", "x")}}, api.CodeInvalidArgument},
+		"no source":       {api.ContentInput{Files: []api.FileInput{{Name: "a", Size: 1}}}, api.CodeInvalidArgument},
+		"both sources":    {api.ContentInput{Files: []api.FileInput{{Name: "a", Size: 1, Reader: strings.NewReader("a"), Source: pathSource{"x"}}}}, api.CodeInvalidArgument},
+		"negative size":   {api.ContentInput{Files: []api.FileInput{{Name: "a", Size: -1, Reader: strings.NewReader("")}}}, api.CodeInvalidArgument},
+		"over file limit": {api.ContentInput{Files: []api.FileInput{{Name: "a", Size: 5 << 30, Reader: strings.NewReader("")}}}, api.CodeLimitExceeded},
+		"reader fails":    {api.ContentInput{Files: []api.FileInput{{Name: "a", Size: 5, Reader: io.MultiReader(strings.NewReader("ab"), errReader{})}}}, api.CodeInvalidArgument},
 	}
 	for name, c := range cases {
 		if _, err := n.e.ImportContent(bg, c.in); code(err) != c.want {
@@ -176,15 +176,15 @@ func TestImportUsesProtocolFileCapAndConfiguredTotalLimit(t *testing.T) {
 		o.Settings = DefaultSettings()
 		o.Settings.Limits = api.Limits{MaxFileBytes: 4, MaxTotalBytes: 6}
 	})
-	if h, err := n.e.ImportContent(bg, ContentInput{Files: []FileInput{fileIn("a", "12345")}}); err != nil {
+	if h, err := n.e.ImportContent(bg, api.ContentInput{Files: []api.FileInput{fileIn("a", "12345")}}); err != nil {
 		t.Fatalf("transfer limit must not prevent source import: %v", err)
 	} else {
 		_ = n.e.ReleaseContent(bg, h.LeaseID)
 	}
-	if _, err := n.e.ImportContent(bg, ContentInput{Files: []FileInput{fileIn("a", "1234"), fileIn("b", "123")}}); code(err) != api.CodeLimitExceeded {
+	if _, err := n.e.ImportContent(bg, api.ContentInput{Files: []api.FileInput{fileIn("a", "1234"), fileIn("b", "123")}}); code(err) != api.CodeLimitExceeded {
 		t.Fatalf("total over limit: %v", err)
 	}
-	if h, err := n.e.ImportContent(bg, ContentInput{Files: []FileInput{fileIn("a", "1234")}}); err != nil {
+	if h, err := n.e.ImportContent(bg, api.ContentInput{Files: []api.FileInput{fileIn("a", "1234")}}); err != nil {
 		t.Fatal(err)
 	} else {
 		_ = n.e.ReleaseContent(bg, h.LeaseID)
@@ -197,22 +197,22 @@ func TestQuotaIsReservedAndRolledBack(t *testing.T) {
 		o.Settings.Limits.MaxTotalBytes = 100
 		o.Resources.MaxStoredBytes = 100
 	})
-	h1, err := n.e.ImportContent(bg, ContentInput{Representations: []api.RepresentationInput{rep(MimeText, strings.Repeat("a", 60))}})
+	h1, err := n.e.ImportContent(bg, api.ContentInput{Representations: []api.RepresentationInput{rep(MimeText, strings.Repeat("a", 60))}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	two := ContentInput{Representations: []api.RepresentationInput{rep(MimeText, strings.Repeat("b", 60))}}
+	two := api.ContentInput{Representations: []api.RepresentationInput{rep(MimeText, strings.Repeat("b", 60))}}
 	if _, err := n.e.ImportContent(bg, two); code(err) != api.CodeResourceExhausted {
 		t.Fatalf("over quota: %v", err)
 	}
 	// A failed import gives its reservation back.
-	if _, err := n.e.ImportContent(bg, ContentInput{Representations: []api.RepresentationInput{{MIME: MimeText, Size: 30, Reader: strings.NewReader("short")}}}); err == nil {
+	if _, err := n.e.ImportContent(bg, api.ContentInput{Representations: []api.RepresentationInput{{MIME: MimeText, Size: 30, Reader: strings.NewReader("short")}}}); err == nil {
 		t.Fatal("short import succeeded")
 	}
 	if stored(n.e) != 60 {
 		t.Fatalf("stored = %d, want 60", stored(n.e))
 	}
-	if _, err := n.e.ImportContent(bg, ContentInput{Representations: []api.RepresentationInput{rep(MimeText, strings.Repeat("c", 40))}}); err != nil {
+	if _, err := n.e.ImportContent(bg, api.ContentInput{Representations: []api.RepresentationInput{rep(MimeText, strings.Repeat("c", 40))}}); err != nil {
 		t.Fatalf("the quota was not given back: %v", err)
 	}
 	// Releasing the first content frees its share.
@@ -227,7 +227,7 @@ func TestQuotaIsReservedAndRolledBack(t *testing.T) {
 
 func TestLeasesAndReferences(t *testing.T) {
 	n := newContentNode(t, nil)
-	h, err := n.e.ImportContent(bg, ContentInput{Files: []FileInput{fileIn("f.txt", "data")}})
+	h, err := n.e.ImportContent(bg, api.ContentInput{Files: []api.FileInput{fileIn("f.txt", "data")}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -300,11 +300,11 @@ func TestReferencedFilesAreNotCopied(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	h, err := n.e.ImportContent(bg, ContentInput{Files: []FileInput{{Name: "big.bin", Size: 1000, Source: pathSource{path}}}})
+	h, err := n.e.ImportContent(bg, api.ContentInput{Files: []api.FileInput{{Name: "big.bin", Size: 1000, Source: pathSource{path}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	h2, err := n.e.ImportContent(bg, ContentInput{Files: []FileInput{{Name: "big.bin", Size: 1000, Source: pathSource{path}}}})
+	h2, err := n.e.ImportContent(bg, api.ContentInput{Files: []api.FileInput{{Name: "big.bin", Size: 1000, Source: pathSource{path}}}})
 	if err != nil {
 		t.Fatalf("a second reference needs no storage: %v", err)
 	}
@@ -352,13 +352,13 @@ func TestReferencedFilesAreNotCopied(t *testing.T) {
 	}
 
 	// A missing file or a wrong declared size is refused at import.
-	if _, err := n.e.ImportContent(bg, ContentInput{Files: []FileInput{{Name: "x", Size: 1, Source: pathSource{path}}}}); code(err) != api.CodeSourceChanged {
+	if _, err := n.e.ImportContent(bg, api.ContentInput{Files: []api.FileInput{{Name: "x", Size: 1, Source: pathSource{path}}}}); code(err) != api.CodeSourceChanged {
 		t.Fatalf("missing file: %v", err)
 	}
 	if err := os.WriteFile(path, []byte("12345"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := n.e.ImportContent(bg, ContentInput{Files: []FileInput{{Name: "x", Size: 4, Source: pathSource{path}}}}); code(err) != api.CodeInvalidArgument {
+	if _, err := n.e.ImportContent(bg, api.ContentInput{Files: []api.FileInput{{Name: "x", Size: 4, Source: pathSource{path}}}}); code(err) != api.CodeInvalidArgument {
 		t.Fatalf("wrong declared size: %v", err)
 	}
 }
@@ -370,7 +370,7 @@ func TestImportStopsWhenContextEnds(t *testing.T) {
 	ctx, cancel := context.WithCancel(bg)
 	res := make(chan error, 1)
 	go func() {
-		_, err := n.e.ImportContent(ctx, ContentInput{Files: []FileInput{{Name: "slow", Size: 1 << 20, Reader: pr}}})
+		_, err := n.e.ImportContent(ctx, api.ContentInput{Files: []api.FileInput{{Name: "slow", Size: 1 << 20, Reader: pr}}})
 		res <- err
 	}()
 	_, _ = pw.Write([]byte("partial"))
@@ -392,7 +392,7 @@ func TestImportStopsWhenContextEnds(t *testing.T) {
 
 func TestCloseAbortsReadsAndCleansUp(t *testing.T) {
 	n := newContentNode(t, nil)
-	h, _ := n.e.ImportContent(bg, ContentInput{Files: []FileInput{fileIn("a", strings.Repeat("z", 100))}})
+	h, _ := n.e.ImportContent(bg, api.ContentInput{Files: []api.FileInput{fileIn("a", strings.Repeat("z", 100))}})
 	r, err := n.e.ReadContent(bg, h.LeaseID, h.Content.Parts[0].ID)
 	if err != nil {
 		t.Fatal(err)
@@ -407,7 +407,7 @@ func TestCloseAbortsReadsAndCleansUp(t *testing.T) {
 	if len(contentDirs(n)) != 0 {
 		t.Fatal("Close left content behind")
 	}
-	if _, err := n.e.ImportContent(bg, ContentInput{Files: []FileInput{fileIn("a", "x")}}); code(err) != api.CodeClosed {
+	if _, err := n.e.ImportContent(bg, api.ContentInput{Files: []api.FileInput{fileIn("a", "x")}}); code(err) != api.CodeClosed {
 		t.Fatalf("import after Close: %v", err)
 	}
 }
@@ -438,7 +438,7 @@ func TestNewRemovesOnlyItsOwnLeftovers(t *testing.T) {
 
 func TestContentWorksWhileStopped(t *testing.T) {
 	n := newContentNode(t, nil)
-	h, err := n.e.ImportContent(bg, ContentInput{Representations: []api.RepresentationInput{rep(MimeText, "kept")}})
+	h, err := n.e.ImportContent(bg, api.ContentInput{Representations: []api.RepresentationInput{rep(MimeText, "kept")}})
 	if err != nil {
 		t.Fatal(err)
 	}

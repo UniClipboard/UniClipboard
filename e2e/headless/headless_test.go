@@ -28,6 +28,7 @@ import (
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/testboard"
 	"github.com/uniclipboard/unic/internal/texttoolsfixture"
+	"github.com/uniclipboard/unic/sourceapp"
 )
 
 func TestAdapterProcess(t *testing.T) {
@@ -400,7 +401,7 @@ on_error = "block_sync"
 		return e == nil && f == nil && len(x.Peers) == 1 && len(y.Peers) == 1 && x.Peers[0].Connected && y.Peers[0].Connected
 	})
 	checks = append(checks, "two production daemons pair with mutual explicit approval")
-	expectedSources := map[string]*engine.SourceApplication{}
+	expectedSources := map[string]*sourceapp.Application{}
 	verify := func(id string, want []byte) engineapi.HistoryID {
 		t.Helper()
 		var receipt engineapi.ReceivedContent
@@ -515,7 +516,7 @@ on_error = "block_sync"
 	verify("file", []byte("network file"))
 	checks = append(checks, "headless text, PNG and file receive, read, export and dismiss")
 	// These are production HTTP/Engine/session/wire/storage flows. No Engine fixture.
-	provenance := &engine.SourceApplication{Platform: "darwin", Identifier: "org.example.Source", Name: "Source Fixture", Attribution: "source_marker", IconPNG: pngbuf.Bytes()}
+	provenance := &sourceapp.Application{Platform: "darwin", Identifier: "org.example.Source", Name: "Source Fixture", Attribution: "source_marker", IconPNG: pngbuf.Bytes()}
 	rich := snapshot("metadata rich text")
 	rich.Parts = append(rich.Parts, clip.Part{Format: clip.HTML, Data: []byte("<b>metadata rich text</b>")})
 	for i, snap := range []clip.Snapshot{rich, clipSnapshotPNG(pngbuf.Bytes()), clipSnapshotFile(src)} {
@@ -533,7 +534,7 @@ on_error = "block_sync"
 	}
 	beforeInvalid, err := a.ListHistory(ctx, "", "")
 	need(t, err)
-	for i, invalid := range []*engine.SourceApplication{
+	for i, invalid := range []*sourceapp.Application{
 		{Platform: "darwin", Identifier: "/private/source.app", Attribution: "source_marker"},
 		{Platform: "darwin", Identifier: "org.example.Source", Attribution: "source_marker", IconPNG: []byte("not a PNG")},
 		{Platform: "darwin", Identifier: "org.example.Source", Attribution: "source_marker", IconPNG: make([]byte, (16<<10)+1)},
@@ -706,7 +707,7 @@ on_error = "block_sync"
 	}
 	setupGeneration(generation)
 	var tk engineapi.ApplyTicket
-	need(t, a.AdapterCall(ctx, generation, "apply-history", engine.ApplyHistoryRequest{HistoryID: first.HistoryID, ExpectedEpoch: "fixture-" + generation, ExpectedSequence: 1}, &tk))
+	need(t, a.AdapterCall(ctx, generation, "apply-history", engineapi.ApplyHistoryRequest{HistoryID: first.HistoryID, ExpectedEpoch: "fixture-" + generation, ExpectedSequence: 1}, &tk))
 	e = a.AdapterCall(ctx, generation, "report", engineapi.ApplyResult{Token: tk.Token, Outcome: "invalid"}, nil)
 	if !isEngineCode(e, engineapi.CodeInvalidArgument) {
 		t.Fatalf("invalid report: %v", e)
@@ -715,7 +716,7 @@ on_error = "block_sync"
 	oldGeneration := generation
 	need(t, a.AdapterCall(ctx, "", "register", nil, &generation))
 	setupGeneration(generation)
-	need(t, a.AdapterCall(ctx, generation, "apply-history", engine.ApplyHistoryRequest{HistoryID: first.HistoryID, ExpectedEpoch: "fixture-" + generation, ExpectedSequence: 1}, &tk))
+	need(t, a.AdapterCall(ctx, generation, "apply-history", engineapi.ApplyHistoryRequest{HistoryID: first.HistoryID, ExpectedEpoch: "fixture-" + generation, ExpectedSequence: 1}, &tk))
 	need(t, a.AdapterCall(ctx, generation, "report", engineapi.ApplyResult{Token: tk.Token, Outcome: engineapi.ApplyOutcomeFailed}, nil))
 	need(t, a.AdapterCall(ctx, generation, "release", tk.LeaseID, nil))
 	for i := 0; i < 128; i++ {
@@ -776,7 +777,7 @@ on_error = "block_sync"
 	until(t, "restart", func() bool { s, e := a.Status(ctx); return e == nil && s.ID == old.ID })
 	_, e = a.GetHistory(ctx, string(first.HistoryID))
 	need(t, e)
-	auditPage, e := a.ListAuditTraces(ctx, engine.AuditListQuery{})
+	auditPage, e := a.ListAuditTraces(ctx, engineapi.AuditListQuery{})
 	need(t, e)
 	if auditPage.Availability.RetentionDays != 7 || len(auditPage.Traces) != 1 || auditPage.Traces[0].EntryType != "audit.cleared" {
 		t.Fatalf("audit retention and clear receipt did not survive restart: %+v", auditPage)

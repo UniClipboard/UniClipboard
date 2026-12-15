@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	"github.com/uniclipboard/unic/plugin"
@@ -95,7 +94,7 @@ func searchSource(value string) engineapi.HistorySearchSource {
 		return engineapi.HistorySearchSource{Kind: "device", DeviceID: engineapi.DeviceID(value)}
 	}
 }
-func mergeSearchCandidates(base, extra []engine.HistorySearchCandidate) []engine.HistorySearchCandidate {
+func mergeSearchCandidates(base, extra []engineapi.HistorySearchCandidate) []engineapi.HistorySearchCandidate {
 	if len(extra) == 0 {
 		return slices.Clone(base)
 	}
@@ -155,9 +154,9 @@ func (l *liveState) loadCatalogue(d *viewState) {
 	prevComplete := l.catalogueComplete
 	go func() {
 		defer cancel()
-		base := map[string][]engine.HistorySearchCandidate{}
+		base := map[string][]engineapi.HistorySearchCandidate{}
 		complete := map[string]bool{}
-		values := map[string][]engine.HistorySearchCandidate{}
+		values := map[string][]engineapi.HistorySearchCandidate{}
 		for _, f := range []string{"tag", "source", "extension"} {
 			if needBase {
 				page, e := client.ListHistorySearchCandidates(ctx, engineapi.HistorySearchCandidatesRequest{Field: f, Prefix: "", Limit: 200})
@@ -219,7 +218,7 @@ func (l *liveState) requestCounts(queries []engineapi.HistorySearchQuery) {
 	client := l.client
 	go func() {
 		defer cancel()
-		out, e := client.CountHistorySearches(ctx, engine.HistorySearchCountsRequest{Queries: queries})
+		out, e := client.CountHistorySearches(ctx, engineapi.HistorySearchCountsRequest{Queries: queries})
 		select {
 		case l.results <- func() {
 			if key != l.countKey || e != nil {
@@ -341,7 +340,7 @@ func (l *liveState) loadSidebarCounts(d *viewState) {
 	client := l.client
 	go func() {
 		defer cancel()
-		out, e := client.CountHistorySearches(ctx, engine.HistorySearchCountsRequest{Queries: queries})
+		out, e := client.CountHistorySearches(ctx, engineapi.HistorySearchCountsRequest{Queries: queries})
 		select {
 		case l.results <- func() {
 			if key != l.sidebarCountKey || e != nil {

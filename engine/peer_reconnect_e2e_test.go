@@ -273,7 +273,7 @@ func testPairedPeerReopens(t *testing.T, sc reconnectScenario) {
 			t.Fatal(err)
 		}
 		reopened = time.Now()
-		opts := Options{DataDir: old.dir, Plugins: []PluginInstance{{Builtin: true}}}
+		opts := Options{DataDir: old.dir, Plugins: []api.PluginInstance{{Builtin: true}}}
 		returning = openPeer(opts, old.net, old.transport)
 		if sc.badCounter {
 			if err := returning.e.st.SetMeta(reconnectGenerationKey, []byte("unavailable")); err != nil {

@@ -40,7 +40,7 @@ func TestSyncRestoredHistoryExcludesOriginDevice(t *testing.T) {
 	}
 	seq := uint64(1)
 
-	stage := func(t *testing.T, n node, in ContentInput) api.LeaseID {
+	stage := func(t *testing.T, n node, in api.ContentInput) api.LeaseID {
 		t.Helper()
 		h, err := n.e.ImportContent(ctx, in)
 		if err != nil {
@@ -52,7 +52,7 @@ func TestSyncRestoredHistoryExcludesOriginDevice(t *testing.T) {
 
 	restoreAndSync := func(t *testing.T, id api.HistoryID) api.RestoreSyncResult {
 		t.Helper()
-		tk, err := mac.e.BeginApplyHistory(ctx, ApplyHistoryRequest{
+		tk, err := mac.e.BeginApplyHistory(ctx, api.ApplyHistoryRequest{
 			HistoryID:        id,
 			UserRestore:      true,
 			ExpectedEpoch:    epoch,
@@ -86,7 +86,7 @@ func TestSyncRestoredHistoryExcludesOriginDevice(t *testing.T) {
 	}
 
 	// 1. Phone sends a file to Mac; Mac restores it with only Phone paired -> excluded, no_targets.
-	sendFile := ContentInput{Files: []FileInput{fileIn("diag-logs.zip", "diagnostic-payload")}}
+	sendFile := api.ContentInput{Files: []api.FileInput{fileIn("diag-logs.zip", "diagnostic-payload")}}
 	phoneRes, err := phone.e.CommitContent(ctx, api.CommitRequest{
 		RequestID: "phone-diag-send",
 		LeaseID:   stage(t, phone, sendFile),
@@ -134,7 +134,7 @@ func TestSyncRestoredHistoryExcludesOriginDevice(t *testing.T) {
 	// 3. Restoring a locally created history item still syncs to all paired devices (both phone and win).
 	localRes, err := mac.e.CommitContent(ctx, api.CommitRequest{
 		RequestID: "mac-local-item",
-		LeaseID:   stage(t, mac, ContentInput{Representations: []api.RepresentationInput{rep(MimeText, "local-note")}}),
+		LeaseID:   stage(t, mac, api.ContentInput{Representations: []api.RepresentationInput{rep(MimeText, "local-note")}}),
 		LocalOnly: true,
 	})
 	if err != nil || localRes.HistoryID == "" {

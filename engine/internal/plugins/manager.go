@@ -21,7 +21,7 @@ var validOnErrorPolicies = map[string]bool{
 
 // Launch holds one validated plugin instance ready to be initialized and started.
 type Launch[B any] struct {
-	InstanceSpec
+	api.PluginInstance
 	spec    plugin.Spec
 	actions []Action
 	backend B
@@ -29,8 +29,8 @@ type Launch[B any] struct {
 	dir     *lifecycle.Lock
 }
 
-// Describe builds a Launch descriptor from an InstanceSpec.
-func Describe[B any](in InstanceSpec) Launch[B] {
+// Describe builds a Launch descriptor from a plugin instance.
+func Describe[B any](in api.PluginInstance) Launch[B] {
 	var spec plugin.Spec
 	switch {
 	case in.Plugin != nil:
@@ -41,18 +41,18 @@ func Describe[B any](in InstanceSpec) Launch[B] {
 	if in.ID == "" {
 		in.ID = api.PluginID(spec.ID)
 	}
-	return Launch[B]{InstanceSpec: in, spec: spec}
+	return Launch[B]{PluginInstance: in, spec: spec}
 }
 
 // Configure resolves Go and Lua plugin instances in explicit processing order
 // and returns the list of enabled backend IDs (including extraBackends).
-func Configure[B any](instances []InstanceSpec, luaSpecs []api.LuaPluginSpec, order []string, extraBackendIDs []api.PluginID) ([]Launch[B], []api.PluginID, *fault.Error) {
+func Configure[B any](instances []api.PluginInstance, luaSpecs []api.LuaPluginSpec, order []string, extraBackendIDs []api.PluginID) ([]Launch[B], []api.PluginID, *fault.Error) {
 	lua, err := LuaInstances(luaSpecs)
 	if err != nil {
 		return nil, nil, err
 	}
 	list := make([]Launch[B], 0, len(instances)+len(lua))
-	for _, group := range [][]InstanceSpec{instances, lua} {
+	for _, group := range [][]api.PluginInstance{instances, lua} {
 		for _, in := range group {
 			list = append(list, Describe[B](in))
 		}

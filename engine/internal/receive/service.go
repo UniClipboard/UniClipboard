@@ -21,7 +21,6 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/policy"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 	"github.com/uniclipboard/unic/engine/internal/submission"
-	"github.com/uniclipboard/unic/internal/audit"
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/identity"
 	"github.com/uniclipboard/unic/internal/store"
@@ -61,7 +60,7 @@ type ReceiveRequest struct {
 	Relay             *relayReceiveCommit
 	DeliveryMode      api.DeliveryMode
 	CatchupID         string
-	AuditTransfer     *audit.ReceiveTransfer
+	AuditTransfer     *api.AuditReceiveTransfer
 	SendSeq           uint64
 	SendIntent        string
 	SourceApplication *sourceapp.Application
@@ -132,7 +131,7 @@ type Service struct {
 	instance ids.Instance
 	rt       *lifecycle.Lifetime
 	ev       *events.Stream
-	ops      *operations.RequestIndex
+	ops      *operations.Index[api.RequestID, api.OperationID, operations.SubmissionEntry, operations.Operation]
 	pol      *policy.Store
 	st       *store.Store
 	ident    *identity.Identity
@@ -146,9 +145,9 @@ type Service struct {
 
 	dataDir                string
 	inboxDir               string
-	storeReceivedFile      func(context.Context, api.ReceivedFile) (content.PersistentFileSource, error)
-	storeReceivedDirectory func(context.Context, content.ReceivedDirectory) (content.StoredDirectory, error)
-	lanDirectDestination   func() (content.LANDirectDestination, error)
+	storeReceivedFile      func(context.Context, api.ReceivedFile) (api.PersistentFileSource, error)
+	storeReceivedDirectory func(context.Context, api.ReceivedDirectory) (api.StoredDirectory, error)
+	lanDirectDestination   func() (api.LANDirectDestination, error)
 	evictHistory           func(int64) bool
 	recordHistoryEvictions func(int64, []history.Eviction)
 	enqueueEnrichment      func(int64, string, string, []string)
@@ -172,7 +171,7 @@ type ServiceConfig struct {
 	Instance               ids.Instance
 	Runtime                *lifecycle.Lifetime
 	Events                 *events.Stream
-	Ops                    *operations.RequestIndex
+	Ops                    *operations.Index[api.RequestID, api.OperationID, operations.SubmissionEntry, operations.Operation]
 	Policy                 *policy.Store
 	Store                  *store.Store
 	Identity               *identity.Identity
@@ -185,9 +184,9 @@ type ServiceConfig struct {
 	Logger                 *slog.Logger
 	DataDir                string
 	InboxDir               string
-	StoreReceivedFile      func(context.Context, api.ReceivedFile) (content.PersistentFileSource, error)
-	StoreReceivedDirectory func(context.Context, content.ReceivedDirectory) (content.StoredDirectory, error)
-	LANDirectDestination   func() (content.LANDirectDestination, error)
+	StoreReceivedFile      func(context.Context, api.ReceivedFile) (api.PersistentFileSource, error)
+	StoreReceivedDirectory func(context.Context, api.ReceivedDirectory) (api.StoredDirectory, error)
+	LANDirectDestination   func() (api.LANDirectDestination, error)
 	EvictHistory           func(int64) bool
 	RecordHistoryEvictions func(int64, []history.Eviction)
 	EnqueueEnrichment      func(int64, string, string, []string)

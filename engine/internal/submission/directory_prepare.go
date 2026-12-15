@@ -12,11 +12,12 @@ import (
 	"path"
 
 	"github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/engine/api/directory"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/operations"
 	"github.com/uniclipboard/unic/engine/internal/policy"
-	"github.com/uniclipboard/unic/internal/directory"
+	"github.com/uniclipboard/unic/sourceapp"
 )
 
 var errDirectoryCrossNetworkLimit = policy.CrossNetworkFileLimitError()
@@ -31,8 +32,8 @@ func AutomaticDirectory(localOnly bool, sy api.SyncSettings) bool {
 type directoryScan struct {
 	ctx      context.Context
 	manifest directory.Manifest
-	listings []content.DirectoryListing
-	files    []content.FileInput
+	listings []api.DirectoryListing
+	files    []api.FileInput
 	probe    *directoryProbe
 	active   content.DirectoryFile
 	digest   hash.Hash
@@ -45,13 +46,13 @@ func (s *directoryScan) addRoot(p *content.Part) *fault.Error {
 	if p.Desc.Kind != api.PartFile {
 		return fault.New(api.CodeUnsupported, "directory selections cannot contain alternate formats")
 	}
-	src, isDir := p.Source.(content.DirectorySource)
+	src, isDir := p.Source.(api.DirectorySource)
 	s.manifest.Roots = append(s.manifest.Roots, directory.Root{Name: p.Desc.Name, Directory: isDir})
 	if !isDir {
 		if p.Desc.MIME == directory.ReferenceMIME {
 			return fault.New(api.CodeUnsupported, "directory source adapter unavailable")
 		}
-		return s.add(content.DirectoryEntry{Size: p.Desc.Size, Source: p.Source}, &p.Meta)
+		return s.add(api.DirectoryEntry{Size: p.Desc.Size, Source: p.Source}, &p.Meta)
 	}
 	listing, err := src.ReadDirectory(s.ctx)
 	if err != nil {
@@ -69,7 +70,7 @@ func (s *directoryScan) addRoot(p *content.Part) *fault.Error {
 // Placeholder digests have the exact encoded length of the final SHA-256.
 var pendingDirectoryHash = hex.EncodeToString(make([]byte, sha256.Size))
 
-func (s *directoryScan) add(entry content.DirectoryEntry, expected *api.FileMeta) *fault.Error {
+func (s *directoryScan) add(entry api.DirectoryEntry, expected *api.FileMeta) *fault.Error {
 	m := &s.manifest
 	if len(m.Entries) >= directory.MaxEntries {
 		return fault.New(api.CodeLimitExceeded, "too many directory entries")
@@ -100,7 +101,7 @@ func (s *directoryScan) add(entry content.DirectoryEntry, expected *api.FileMeta
 			name = path.Base(v.Path)
 		}
 		reader := &snapshotReader{scan: s, source: entry.Source, expected: meta, entry: len(m.Entries)}
-		s.files = append(s.files, content.FileInput{Name: name, Size: v.Size, Reader: reader})
+		s.files = append(s.files, api.FileInput{Name: name, Size: v.Size, Reader: reader})
 	}
 	m.Entries = append(m.Entries, v)
 	return nil
@@ -110,7 +111,7 @@ func (s *directoryScan) add(entry content.DirectoryEntry, expected *api.FileMeta
 // Only the current file needs an open handle and a SHA-256 state.
 type snapshotReader struct {
 	scan     *directoryScan
-	source   content.FileSource
+	source   api.FileSource
 	expected api.FileMeta
 	entry    int
 	end      error
@@ -146,20 +147,20 @@ func (r *snapshotReader) Read(b []byte) (int, error) {
 	return n, err
 }
 
-func (s *directoryScan) input(source *content.SourceApplication) (content.Input, *fault.Error) {
+func (s *directoryScan) input(source *sourceapp.Application) (api.ContentInput, *fault.Error) {
 	m := &s.manifest
 	sizes := make([]int64, len(s.files))
 	for i, file := range s.files {
 		sizes[i] = file.Size
 	}
 	if err := m.Validate(sizes); err != nil {
-		return content.Input{}, fault.New(api.CodeInvalidArgument, "invalid selected directory structure")
+		return api.ContentInput{}, fault.New(api.CodeInvalidArgument, "invalid selected directory structure")
 	}
 	initial, _ := json.Marshal(m)
 	if len(initial) > directory.MaxManifest {
-		return content.Input{}, fault.New(api.CodeLimitExceeded, "directory manifest limit exceeded")
+		return api.ContentInput{}, fault.New(api.CodeLimitExceeded, "directory manifest limit exceeded")
 	}
-	return content.Input{
+	return api.ContentInput{
 		Representations:   []api.RepresentationInput{{MIME: directory.MIME, Size: int64(len(initial)), Reader: bytes.NewReader(initial)}},
 		SourceApplication: source,
 		Files:             s.files,
@@ -213,7 +214,7 @@ func (s *Service) prepareDirectory(ctx context.Context, c *content.Object, entry
 	return s.importDirectory(&scan, in)
 }
 
-func (s *Service) importDirectory(scan *directoryScan, in content.Input) (*content.Object, *fault.Error) {
+func (s *Service) importDirectory(scan *directoryScan, in api.ContentInput) (*content.Object, *fault.Error) {
 	ctx := scan.ctx
 	scan.digest = sha256.New()
 	defer scan.active.Close()

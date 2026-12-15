@@ -293,7 +293,9 @@ func TestMobileProductEventsPostHog(t *testing.T) {
 			t.Fatal(err)
 		}
 		var h engineapi.ContentHandle
-		_ = json.Unmarshal([]byte(hJSON), &h)
+		if err := json.Unmarshal([]byte(hJSON), &h); err != nil {
+			t.Fatal("invalid import response")
+		}
 		commitReq, _ := json.Marshal(map[string]any{
 			"request_id": "mobile-analytics-req-canary-" + string(rune('1'+idx)),
 			"lease_id":   h.LeaseID,
@@ -304,23 +306,42 @@ func TestMobileProductEventsPostHog(t *testing.T) {
 		}
 		_ = engA.ReleaseContent(string(h.LeaseID))
 		var sub engine.SubmissionResult
-		_ = json.Unmarshal([]byte(subJSON), &sub)
+		if err := json.Unmarshal([]byte(subJSON), &sub); err != nil || sub.OperationID == "" {
+			t.Fatal("missing send operation")
+		}
 		eventuallyMobile(t, "send op completed", func() bool {
 			raw, err := engA.GetOperation(string(sub.OperationID))
 			if err != nil {
 				return false
 			}
 			var op engine.Operation
-			_ = json.Unmarshal([]byte(raw), &op)
-			return op.Phase == engineapi.PhaseCompleted
+			if err := json.Unmarshal([]byte(raw), &op); err != nil {
+				t.Fatal("invalid send operation")
+			}
+			if !op.Done() {
+				return false
+			}
+			if op.Phase != engineapi.PhaseCompleted || len(op.Targets) != 1 {
+				t.Fatalf("send %d: phase=%s outcome=%s targets=%d", idx+1, op.Phase, op.Outcome, len(op.Targets))
+			}
+			target := op.Targets[0]
+			if target.PeerID != snapB.Self.ID || target.ReceiptStage != engineapi.ReceiptStageRemoteReceived {
+				t.Fatalf("send %d: expected receiver=%t state=%s receipt=%s", idx+1, target.PeerID == snapB.Self.ID, target.State, target.ReceiptStage)
+			}
+			return true
 		})
 	}
 
 	var received []engineapi.ReceivedContent
 	eventuallyMobile(t, "B receives both clips", func() bool {
-		raw, _ := engB.ListReceived()
+		raw, err := engB.ListReceived()
+		if err != nil {
+			t.Fatal("cannot list received items")
+		}
 		var rs []engineapi.ReceivedContent
-		_ = json.Unmarshal([]byte(raw), &rs)
+		if err := json.Unmarshal([]byte(raw), &rs); err != nil {
+			t.Fatal("invalid receipt list")
+		}
 		if len(rs) >= 2 {
 			received = rs
 			return true
@@ -347,7 +368,7 @@ func TestMobileProductEventsPostHog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var histPage engine.HistoryPage
+	var histPage engineapi.HistoryPage
 	_ = json.Unmarshal([]byte(histRaw), &histPage)
 	if len(histPage.Items) == 0 {
 		t.Fatal("expected remote history item on B")

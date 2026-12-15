@@ -37,8 +37,8 @@ type Server struct {
 	seedTags        []string
 	candidates      []api.Candidate
 	backends        []api.SyncBackendInfo
-	traces          []engine.AuditTraceDetail
-	availability    engine.AuditAvailability
+	traces          []engineapi.AuditTraceDetail
+	availability    engineapi.AuditAvailability
 	plugins         []api.PluginInfo
 	pluginSettings  map[string]api.PluginSettings
 	marketplace     api.PluginMarketplace
@@ -55,7 +55,7 @@ func New(data fixtures.Data, quickMode string) *Server {
 		mux: http.NewServeMux(), misses: map[string]struct{}{}, routes: map[string]struct{}{},
 		subscribers: map[chan api.Event]struct{}{}, started: time.Now(), disconnected: quickMode == "disconnected",
 		historyRevision: 1, submissions: map[engineapi.RequestID]engine.SubmissionResult{},
-		availability: engine.AuditAvailability{Status: "ready", RetentionDays: 30, QueueCapacity: 256, DiskBytes: 840 << 10, DiskLimitBytes: 20 << 20},
+		availability: engineapi.AuditAvailability{Status: "ready", RetentionDays: 30, QueueCapacity: 256, DiskBytes: 840 << 10, DiskLimitBytes: 20 << 20},
 	}
 	s.seed(data, quickMode)
 	s.registerHistory()

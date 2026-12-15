@@ -11,8 +11,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
+	dirapi "github.com/uniclipboard/unic/engine/api/directory"
 	"github.com/uniclipboard/unic/internal/localcontent"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
 )
@@ -23,9 +23,9 @@ var errDownloadsUnavailable = errors.New("system download directory is unavailab
 
 type receiveDestination struct {
 	path      string
-	file      func(context.Context, engineapi.ReceivedFile) (engine.PersistentFileSource, error)
-	directory func(context.Context, engine.ReceivedDirectory) (engine.StoredDirectory, error)
-	lan       func() (engine.LANDirectDestination, error)
+	file      func(context.Context, engineapi.ReceivedFile) (engineapi.PersistentFileSource, error)
+	directory func(context.Context, engineapi.ReceivedDirectory) (engineapi.StoredDirectory, error)
+	lan       func() (engineapi.LANDirectDestination, error)
 }
 
 func configureReceiveDestination(inbox, dataDir string) (receiveDestination, error) {
@@ -69,24 +69,24 @@ func configureReceiveDestination(inbox, dataDir string) (receiveDestination, err
 	}
 	return receiveDestination{
 		path: path,
-		file: func(ctx context.Context, file engineapi.ReceivedFile) (engine.PersistentFileSource, error) {
+		file: func(ctx context.Context, file engineapi.ReceivedFile) (engineapi.PersistentFileSource, error) {
 			dest, err := open()
 			if err != nil {
 				return nil, err
 			}
 			return dest.file(ctx, file)
 		},
-		directory: func(ctx context.Context, directory engine.ReceivedDirectory) (engine.StoredDirectory, error) {
+		directory: func(ctx context.Context, directory engineapi.ReceivedDirectory) (engineapi.StoredDirectory, error) {
 			dest, err := open()
 			if err != nil {
-				return engine.StoredDirectory{}, err
+				return engineapi.StoredDirectory{}, err
 			}
 			return dest.directory(ctx, directory)
 		},
-		lan: func() (engine.LANDirectDestination, error) {
+		lan: func() (engineapi.LANDirectDestination, error) {
 			dest, err := open()
 			if err != nil {
-				return engine.LANDirectDestination{}, err
+				return engineapi.LANDirectDestination{}, err
 			}
 			return dest.lan()
 		},
@@ -100,24 +100,24 @@ func receiveDestinationAt(inbox, dataDir string) (receiveDestination, error) {
 	}
 	return receiveDestination{
 		path: inbox, file: file, directory: receivedDirectoryWriter(inbox, dataDir),
-		lan: func() (engine.LANDirectDestination, error) { return lanDestination(inbox, dataDir) },
+		lan: func() (engineapi.LANDirectDestination, error) { return lanDestination(inbox, dataDir) },
 	}, nil
 }
 
-func lanDestination(inbox, dataDir string) (engine.LANDirectDestination, error) {
+func lanDestination(inbox, dataDir string) (engineapi.LANDirectDestination, error) {
 	dir, err := paths.EvalSymlinks(inbox)
 	if err != nil {
-		return engine.LANDirectDestination{}, errDownloadsUnavailable
+		return engineapi.LANDirectDestination{}, errDownloadsUnavailable
 	}
 	err = paths.CheckReceiveDirectory(dir, dataDir)
 	if err != nil {
-		return engine.LANDirectDestination{}, err
+		return engineapi.LANDirectDestination{}, err
 	}
 	identity, err := os.Stat(dir)
 	if err != nil || !identity.IsDir() {
-		return engine.LANDirectDestination{}, errDownloadsUnavailable
+		return engineapi.LANDirectDestination{}, errDownloadsUnavailable
 	}
-	return engine.LANDirectDestination{Directory: dir, Identity: identity, Adopt: func(path string, directory bool) (engine.PersistentFileSource, error) {
+	return engineapi.LANDirectDestination{Directory: dir, Identity: identity, Adopt: func(path string, directory bool) (engineapi.PersistentFileSource, error) {
 		current, statErr := os.Stat(dir)
 		if statErr != nil || !os.SameFile(identity, current) || filepath.Dir(path) != dir {
 			return nil, errDownloadsUnavailable
@@ -158,7 +158,7 @@ func desktopFilePath(ref string) (string, error) {
 	}
 	return ref, nil
 }
-func resolveDesktopFile(ref string) engine.FileSource {
+func resolveDesktopFile(ref string) engineapi.FileSource {
 	if localcontent.IsDirectoryRef(ref) {
 		return localcontent.ResolveDirectory(ref)
 	}
@@ -174,7 +174,7 @@ func resolveDesktopFile(ref string) engine.FileSource {
 
 // receivedFileWriter captures the active startup destination. Configuration
 // changes require restart. Only this host interprets the selected directory.
-func receivedFileWriter(directory, dataDir string) (func(context.Context, engineapi.ReceivedFile) (engine.PersistentFileSource, error), error) {
+func receivedFileWriter(directory, dataDir string) (func(context.Context, engineapi.ReceivedFile) (engineapi.PersistentFileSource, error), error) {
 	if directory == "" {
 		return nil, nil
 	}
@@ -182,7 +182,7 @@ func receivedFileWriter(directory, dataDir string) (func(context.Context, engine
 	if err != nil {
 		return nil, err
 	}
-	return func(ctx context.Context, file engineapi.ReceivedFile) (engine.PersistentFileSource, error) {
+	return func(ctx context.Context, file engineapi.ReceivedFile) (engineapi.PersistentFileSource, error) {
 		current, err := os.Stat(resolved)
 		if err != nil || !os.SameFile(identity, current) {
 			return nil, errors.New("custom receive directory changed")
@@ -256,14 +256,14 @@ func (r contextFileReader) Read(p []byte) (int, error) {
 
 // receivedDirectoryWriter publishes a complete tree into one exclusive batch.
 // The ordinary writer has already validated this destination outside DataDir.
-func receivedDirectoryWriter(directory string, dataDir string) func(context.Context, engine.ReceivedDirectory) (engine.StoredDirectory, error) {
+func receivedDirectoryWriter(directory, dataDir string) func(context.Context, engineapi.ReceivedDirectory) (engineapi.StoredDirectory, error) {
 	if directory == "" {
 		return nil
 	}
 	resolved, resolveErr := paths.EvalSymlinks(directory)
 	identity, statErr := os.Stat(resolved)
-	return func(ctx context.Context, in engine.ReceivedDirectory) (engine.StoredDirectory, error) {
-		var out engine.StoredDirectory
+	return func(ctx context.Context, in engineapi.ReceivedDirectory) (engineapi.StoredDirectory, error) {
+		var out engineapi.StoredDirectory
 		dir := resolved
 		current, err := os.Lstat(dir)
 		if resolveErr != nil || statErr != nil || err != nil || !current.IsDir() || !os.SameFile(identity, current) {
@@ -280,7 +280,7 @@ func receivedDirectoryWriter(directory string, dataDir string) func(context.Cont
 		if err != nil {
 			return out, err
 		}
-		if err := root.Mkdir(stage, 0700); err != nil {
+		if err := root.Mkdir(stage, 0o700); err != nil {
 			_ = os.Remove(journal)
 			return out, err
 		}
@@ -290,56 +290,9 @@ func receivedDirectoryWriter(directory string, dataDir string) func(context.Cont
 				_ = os.Remove(journal)
 			}
 		}()
-		files := 0
-		for _, e := range in.Manifest.Entries {
-			if !e.Directory {
-				files++
-			}
-		}
-		paths := make([]string, files)
-		for i := range in.Manifest.Roots {
-			sub := fmt.Sprintf("r%d", i)
-			if err := root.Mkdir(filepath.Join(stage, sub), 0700); err != nil {
-				return out, err
-			}
-		}
-		for _, entry := range in.Manifest.Entries {
-			if err := ctx.Err(); err != nil {
-				return out, err
-			}
-			relative := filepath.Join(fmt.Sprintf("r%d", entry.Root), in.Manifest.Roots[entry.Root].Name, filepath.FromSlash(entry.Path))
-			target := filepath.Join(stage, relative)
-			if entry.Directory {
-				if err := root.Mkdir(target, 0700); err != nil {
-					return out, err
-				}
-				continue
-			}
-			r, err := in.OpenFile(entry.File)
-			if err != nil {
-				return out, err
-			}
-			w, err := root.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-			if err != nil {
-				_ = r.Close()
-				return out, err
-			}
-			n, err := io.Copy(w, contextFileReader{ctx: ctx, reader: r})
-			_ = r.Close()
-			if err == nil {
-				err = w.Sync()
-			}
-			closeErr := w.Close()
-			if err != nil {
-				return out, err
-			}
-			if closeErr != nil {
-				return out, closeErr
-			}
-			if n != entry.Size {
-				return out, errors.New("directory member changed")
-			}
-			paths[entry.File] = relative
+		filePaths, err := stageDirectoryEntries(ctx, root, stage, in)
+		if err != nil {
+			return out, err
 		}
 		if err := ctx.Err(); err != nil {
 			return out, err
@@ -348,21 +301,89 @@ func receivedDirectoryWriter(directory string, dataDir string) func(context.Cont
 			return out, err
 		}
 		ok = true
-		for _, p := range paths {
-			out.Files = append(out.Files, receivedPathSource{pathSource{Path: filepath.Join(dir, final, p)}})
-		}
-		for i, r := range in.Manifest.Roots {
-			path := filepath.Join(dir, final, fmt.Sprintf("r%d", i), r.Name)
-			if r.Directory {
-				st, err := os.Stat(path)
-				if err != nil {
-					return out, err
-				}
-				out.Roots = append(out.Roots, localcontent.NewDirectorySource(path, st).PersistentRef())
-			} else {
-				out.Roots = append(out.Roots, receivedPathSource{pathSource{Path: path}}.PersistentRef())
-			}
-		}
-		return out, nil
+		return storedDirectory(filepath.Join(dir, final), filePaths, in.Manifest.Roots)
 	}
+}
+
+func storedDirectory(dir string, filePaths []string, roots []dirapi.Root) (engineapi.StoredDirectory, error) {
+	var out engineapi.StoredDirectory
+	for _, p := range filePaths {
+		out.Files = append(out.Files, receivedPathSource{pathSource{Path: filepath.Join(dir, p)}})
+	}
+	for i, r := range roots {
+		path := filepath.Join(dir, fmt.Sprintf("r%d", i), r.Name)
+		if r.Directory {
+			st, err := os.Stat(path)
+			if err != nil {
+				return out, err
+			}
+			out.Roots = append(out.Roots, localcontent.NewDirectorySource(path, st).PersistentRef())
+		} else {
+			out.Roots = append(out.Roots, receivedPathSource{pathSource{Path: path}}.PersistentRef())
+		}
+	}
+	return out, nil
+}
+
+func stageDirectoryEntries(ctx context.Context, root *os.Root, stage string, in engineapi.ReceivedDirectory) ([]string, error) {
+	files := 0
+	for _, e := range in.Manifest.Entries {
+		if !e.Directory {
+			files++
+		}
+	}
+	filePaths := make([]string, files)
+	for i := range in.Manifest.Roots {
+		sub := fmt.Sprintf("r%d", i)
+		if err := root.Mkdir(filepath.Join(stage, sub), 0o700); err != nil {
+			return nil, err
+		}
+	}
+	for _, entry := range in.Manifest.Entries {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		relative := filepath.Join(fmt.Sprintf("r%d", entry.Root), in.Manifest.Roots[entry.Root].Name, filepath.FromSlash(entry.Path))
+		target := filepath.Join(stage, relative)
+		if entry.Directory {
+			if err := root.Mkdir(target, 0o700); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if err := writeDirectoryMember(ctx, root, target, in, entry); err != nil {
+			return nil, err
+		}
+		filePaths[entry.File] = relative
+	}
+	return filePaths, nil
+}
+
+func writeDirectoryMember(ctx context.Context, root *os.Root, target string, in engineapi.ReceivedDirectory, entry dirapi.Entry) error {
+	r, err := in.OpenFile(entry.File)
+	if err != nil {
+		return err
+	}
+	w, err := root.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		_ = r.Close()
+		return err
+	}
+	n, err := io.Copy(w, contextFileReader{ctx: ctx, reader: r})
+	_ = r.Close()
+	if err == nil {
+		err = w.Sync()
+	}
+	closeErr := w.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	if n != entry.Size {
+		return errors.New("directory member changed")
+	}
+
+	return nil
 }

@@ -212,7 +212,7 @@ mode = "block"
 				t.Fatal("startup baseline entered history")
 			}
 			if tc.name == "desktop" {
-				audit, err := client.ListAuditTraces(ctx, engine.AuditListQuery{Origin: "host_block"})
+				audit, err := client.ListAuditTraces(ctx, engineapi.AuditListQuery{Origin: "host_block"})
 				need(t, err)
 				if len(audit.Traces) != 0 {
 					t.Fatal("concealed startup baseline recorded a new copy")
@@ -307,7 +307,7 @@ mode = "block"
 				if len(page.Items) != 4 {
 					t.Fatalf("concealed copy entered history with block mode enabled: %d rows, want 4", len(page.Items))
 				}
-				audit, err := client.ListAuditTraces(ctx, engine.AuditListQuery{Origin: "host_block"})
+				audit, err := client.ListAuditTraces(ctx, engineapi.AuditListQuery{Origin: "host_block"})
 				need(t, err)
 				return len(audit.Traces) == 1 &&
 					audit.Traces[0].PrimaryReason == "concealed_type" &&
@@ -328,7 +328,7 @@ mode = "block"
 				page, err = client.ListHistory(ctx, "", "")
 				return err == nil && len(page.Items) == 5
 			})
-			audit, err := client.ListAuditTraces(ctx, engine.AuditListQuery{Origin: "host_block"})
+			audit, err := client.ListAuditTraces(ctx, engineapi.AuditListQuery{Origin: "host_block"})
 			need(t, err)
 			if len(audit.Traces) != 1 {
 				t.Fatalf("expected one trace for the concealed copy, got %d", len(audit.Traces))

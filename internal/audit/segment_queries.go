@@ -6,6 +6,8 @@ import (
 	"database/sql"
 	"errors"
 	"slices"
+
+	"github.com/uniclipboard/unic/engine/api"
 )
 
 // segmentReader pairs the shared query implementation with the connection or
@@ -209,13 +211,13 @@ func (s *segmentedStore) export(ctx context.Context, generation int64, q ListQue
 	return details, next, nil
 }
 
-func (s *segmentedStore) gaps(ctx context.Context, limit int) ([]GapWindow, error) {
+func (s *segmentedStore) gaps(ctx context.Context, limit int) ([]api.AuditGapWindow, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if limit <= 0 {
 		limit = 20
 	}
-	var gaps []GapWindow
+	var gaps []api.AuditGapWindow
 	for _, reader := range s.readers() {
 		part, err := reader.file.listGaps(ctx, limit)
 		if err != nil {
@@ -223,7 +225,7 @@ func (s *segmentedStore) gaps(ctx context.Context, limit int) ([]GapWindow, erro
 		}
 		gaps = append(gaps, part...)
 	}
-	slices.SortStableFunc(gaps, func(a, b GapWindow) int { return cmp.Compare(b.EndedMs, a.EndedMs) })
+	slices.SortStableFunc(gaps, func(a, b api.AuditGapWindow) int { return cmp.Compare(b.EndedMs, a.EndedMs) })
 	return gaps[:min(limit, len(gaps))], nil
 }
 

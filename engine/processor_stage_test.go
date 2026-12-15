@@ -120,7 +120,7 @@ func TestGuardProcessorRunsBeforeEarlierAnnotateProcessorsAndSyncBackends(t *tes
 		// Simulate user installing a third-party sync backend and annotate processors first,
 		// then installing guard processors afterwards (appended to the end of PluginOrder).
 		PluginOrder: []string{"ext.thirdparty_sync", "ext.annotate_first", "ext.annotate_second", "ext.guard_first", "ext.guard_second"},
-		Plugins: []engine.PluginInstance{
+		Plugins: []engineapi.PluginInstance{
 			{Plugin: syncBackend},
 			{Plugin: &stageTestProcessor{id: "builtin.unlisted", stage: "", fn: record("builtin.unlisted", false)}},
 			{Plugin: &stageTestProcessor{id: "ext.annotate_first", stage: "", fn: record("ext.annotate_first", false)}},
@@ -138,7 +138,7 @@ func TestGuardProcessorRunsBeforeEarlierAnnotateProcessorsAndSyncBackends(t *tes
 	}
 
 	body := []byte("hello secret")
-	lease, err := e.ImportContent(ctx, engine.ContentInput{
+	lease, err := e.ImportContent(ctx, engineapi.ContentInput{
 		Representations: []engineapi.RepresentationInput{{MIME: engine.MimeText, Size: int64(len(body)), Reader: bytes.NewReader(body)}},
 	})
 	if err != nil {
@@ -190,7 +190,7 @@ return {
 	e, err := engine.New(ctx, engine.Options{
 		DataDir:     testDataDir(t),
 		PluginOrder: []string{"ext.annotate", "ext.lua_guard"},
-		Plugins: []engine.PluginInstance{
+		Plugins: []engineapi.PluginInstance{
 			{Plugin: &stageTestProcessor{id: "ext.annotate", fn: func(c plugin.ProcessContext) error {
 				mu.Lock()
 				if slices.Contains(c.Policy().Tags, "guarded") {
@@ -220,7 +220,7 @@ return {
 	}
 
 	body := []byte("secret-token")
-	lease, err := e.ImportContent(ctx, engine.ContentInput{
+	lease, err := e.ImportContent(ctx, engineapi.ContentInput{
 		Representations: []engineapi.RepresentationInput{{MIME: engine.MimeText, Size: int64(len(body)), Reader: bytes.NewReader(body)}},
 	})
 	if err != nil {
@@ -238,20 +238,20 @@ func TestProcessorStageValidation(t *testing.T) {
 	ctx := context.Background()
 	cases := []struct {
 		name string
-		in   engine.PluginInstance
+		in   engineapi.PluginInstance
 	}{
 		{
 			name: "unknown stage",
-			in:   engine.PluginInstance{Plugin: &stageTestProcessor{id: "ext.badstage", stage: "first"}},
+			in:   engineapi.PluginInstance{Plugin: &stageTestProcessor{id: "ext.badstage", stage: "first"}},
 		},
 		{
 			name: "non-processor with stage",
-			in:   engine.PluginInstance{Plugin: &stageTestObserver{id: "ext.obsstage", stage: plugin.ProcessorStageGuard}},
+			in:   engineapi.PluginInstance{Plugin: &stageTestObserver{id: "ext.obsstage", stage: plugin.ProcessorStageGuard}},
 		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := engine.New(ctx, engine.Options{DataDir: testDataDir(t), Plugins: []engine.PluginInstance{tc.in}}); err == nil {
+			if _, err := engine.New(ctx, engine.Options{DataDir: testDataDir(t), Plugins: []engineapi.PluginInstance{tc.in}}); err == nil {
 				t.Fatalf("expected New to reject %s", tc.name)
 			}
 		})

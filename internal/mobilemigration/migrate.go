@@ -1089,8 +1089,8 @@ func (p recordPart) open() (io.ReadCloser, error) {
 	return f, nil
 }
 
-func (r *record) importRequest(source string) (engine.HistoryImportRequest, []io.Closer, error) {
-	req := engine.HistoryImportRequest{
+func (r *record) importRequest(source string) (engineapi.HistoryImportRequest, []io.Closer, error) {
+	req := engineapi.HistoryImportRequest{
 		Source:      source,
 		RecordID:    r.ID,
 		CreatedAtMs: r.CreatedAtMs,
@@ -1111,7 +1111,7 @@ func (r *record) importRequest(source string) (engine.HistoryImportRequest, []io
 				Reader: reader,
 			})
 		} else {
-			req.Content.Files = append(req.Content.Files, engine.FileInput{
+			req.Content.Files = append(req.Content.Files, engineapi.FileInput{
 				Name:   p.Name,
 				MIME:   p.MIME,
 				Size:   p.Size,
@@ -1151,7 +1151,7 @@ func repairMissingTags(ctx context.Context, target *engine.Engine, id engineapi.
 	merged := append(slices.Clone(item.Tags), wantTags...)
 	slices.Sort(merged)
 	merged = slices.Compact(merged)
-	if _, err := target.UpdateItem(ctx, engine.UpdateItemRequest{
+	if _, err := target.UpdateItem(ctx, engineapi.UpdateItemRequest{
 		ID:               id,
 		ExpectedRevision: item.Revision,
 		Tags:             &merged,

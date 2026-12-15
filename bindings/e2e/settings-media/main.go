@@ -24,6 +24,7 @@ import (
 	"github.com/uniclipboard/unic/bindings/mobile"
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/engine/api/directory"
 )
 
 const payload = "Mobile file export fixture\n"
@@ -214,8 +215,7 @@ func writeProfile(dir string) {
 	settings.Sync.OnRestore = true
 	settings.Sync.Files = false
 	settings.Sync.Introductions = false
-	settings.Limits.MaxFileBytes = 1 << 20
-	settings.Limits.MaxTotalBytes = 8 << 20
+	settings.Sync.CrossNetworkFileMaxBytes = 8 << 20
 	settings.FileCache.MaxBytes = 0
 
 	request := map[string]any{"expected_revision": strconv.FormatUint(initial.Settings.Revision, 10), "value": settings}
@@ -255,18 +255,18 @@ func seedDirectory(dir string) string {
 	}))
 	defer core.Close(ctx)
 	check(core.Start(ctx))
-	manifest := encode(engine.DirectoryManifest{
-		Roots: []engine.DirectoryRoot{{Name: "reports", Directory: true}},
-		Entries: []engine.DirectoryManifestEntry{
+	manifest := encode(directory.Manifest{
+		Roots: []directory.Root{{Name: "reports", Directory: true}},
+		Entries: []directory.Entry{
 			{Directory: true},
 			{Path: "report.txt", Size: int64(len(payload)), SHA256: sha([]byte(payload))},
 		},
 	})
-	handle := must(core.ImportContent(ctx, engine.ContentInput{
+	handle := must(core.ImportContent(ctx, engineapi.ContentInput{
 		Representations: []engineapi.RepresentationInput{{
-			MIME: engine.MimeDirectory, Size: int64(len(manifest)), Reader: strings.NewReader(manifest),
+			MIME: directory.MIME, Size: int64(len(manifest)), Reader: strings.NewReader(manifest),
 		}},
-		Files: []engine.FileInput{{
+		Files: []engineapi.FileInput{{
 			Name: "report.txt", MIME: "text/plain", Size: int64(len(payload)), Reader: strings.NewReader(payload),
 		}},
 	}))
@@ -337,14 +337,14 @@ func verifyProfile(dir string) {
 		_, err := m.ExportHistoryImagePreview(id)
 		require(err != nil, "ineligible file produced an image preview")
 	}
-	candidates := decode[engine.HistoryPage](must(m.ListKeyboardHistory(50, false)))
+	candidates := decode[engineapi.HistoryPage](must(m.ListKeyboardHistory(50, false)))
 	seen := make(map[string]bool)
 	for _, item := range candidates.Items {
 		seen[string(item.ID)] = true
 	}
 	require(seen[f.PNGFile] && seen[f.JPEGFile] && seen[f.Image] && seen[f.Text] && !seen[f.File] && !seen[f.Folder],
 		"keyboard candidates did not include image files alongside existing text and images")
-	pinned := decode[engine.HistoryPage](must(m.ListKeyboardHistory(25, true)))
+	pinned := decode[engineapi.HistoryPage](must(m.ListKeyboardHistory(25, true)))
 	require(len(pinned.Items) == 1 && string(pinned.Items[0].ID) == f.JPEGFile,
 		"keyboard pinned candidates did not retain the pinned JPEG")
 	check(m.ClearHistoryPreviews())

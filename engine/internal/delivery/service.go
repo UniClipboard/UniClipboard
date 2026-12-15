@@ -66,7 +66,7 @@ type DispatchPayload struct {
 type Service struct {
 	rt                *lifecycle.Lifetime
 	ev                *events.Stream
-	ops               *operations.RequestIndex
+	ops               *operations.Index[api.RequestID, api.OperationID, operations.SubmissionEntry, operations.Operation]
 	pol               *policy.Store
 	st                *store.Store
 	ident             *identity.Identity
@@ -97,7 +97,7 @@ type Service struct {
 type ServiceConfig struct {
 	Runtime           *lifecycle.Lifetime
 	Events            *events.Stream
-	Ops               *operations.RequestIndex
+	Ops               *operations.Index[api.RequestID, api.OperationID, operations.SubmissionEntry, operations.Operation]
 	Policy            *policy.Store
 	Store             *store.Store
 	Identity          *identity.Identity
@@ -660,10 +660,10 @@ func hasFiles(c *content.Object) bool {
 	return policy.HasFiles(PolicyParts(c.Parts))
 }
 
-func initialBackendResults(backends []Backend, disposition api.BackendDisposition) []BackendSubmissionResult {
-	results := make([]BackendSubmissionResult, len(backends))
+func initialBackendResults(backends []Backend, disposition api.BackendDisposition) []operations.BackendSubmissionResult {
+	results := make([]operations.BackendSubmissionResult, len(backends))
 	for i, backend := range backends {
-		results[i] = BackendSubmissionResult{BackendID: backend.ID(), Disposition: disposition}
+		results[i] = operations.BackendSubmissionResult{BackendID: backend.ID(), Disposition: disposition}
 	}
 	return results
 }
@@ -675,7 +675,7 @@ type PreparedDispatch struct {
 	Dispatch    *Dispatch
 	OperationID api.OperationID
 	Disposition api.SyncDisposition
-	Results     []BackendSubmissionResult
+	Results     []operations.BackendSubmissionResult
 	SyncError   *fault.Error
 }
 
@@ -777,7 +777,7 @@ func (s *Service) offerProcessed(ctx, workContext context.Context, d *Dispatch, 
 		ExcludeDevice:    d.req.ExcludeOriginDevice,
 		Manual:           d.req.Origin == api.OriginExplicit,
 	}
-	results := make([]BackendSubmissionResult, 0, len(backends))
+	results := make([]operations.BackendSubmissionResult, 0, len(backends))
 	for _, b := range backends {
 		view.BackendPolicy = settings.BackendPolicy(b.ID())
 		if !d.staged {
@@ -788,7 +788,7 @@ func (s *Service) offerProcessed(ctx, workContext context.Context, d *Dispatch, 
 	return s.finishPrepared(d, results)
 }
 
-func (s *Service) finishPrepared(d *Dispatch, results []BackendSubmissionResult) PreparedDispatch {
+func (s *Service) finishPrepared(d *Dispatch, results []operations.BackendSubmissionResult) PreparedDispatch {
 	out := s.aggregate(d, results)
 	if !d.staged || d.op == nil {
 		d.Release(nil)
@@ -798,8 +798,8 @@ func (s *Service) finishPrepared(d *Dispatch, results []BackendSubmissionResult)
 	return out
 }
 
-func (s *Service) offerBackend(ctx context.Context, d *Dispatch, backend Backend, view BackendView, settings policy.Settings) BackendSubmissionResult {
-	result := BackendSubmissionResult{BackendID: backend.ID()}
+func (s *Service) offerBackend(ctx context.Context, d *Dispatch, backend Backend, view BackendView, settings policy.Settings) operations.BackendSubmissionResult {
+	result := operations.BackendSubmissionResult{BackendID: backend.ID()}
 	set, skipped, err := s.prepareBackendSet(ctx, d.content, backend, view)
 	switch {
 	case err != nil:
@@ -856,7 +856,7 @@ func (s *Service) prepareBackendSet(ctx context.Context, c *content.Object, back
 	return BuildBackendSendSet(c, bp, backend.ID() == api.BackendTailcat), "", nil
 }
 
-func (s *Service) aggregate(d *Dispatch, results []BackendSubmissionResult) PreparedDispatch {
+func (s *Service) aggregate(d *Dispatch, results []operations.BackendSubmissionResult) PreparedDispatch {
 	if d != nil && d.op != nil {
 		s.rt.Lock()
 		if d.op.Send != nil && !d.req.ReconnectCatchup {

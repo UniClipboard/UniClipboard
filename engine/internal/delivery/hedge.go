@@ -8,7 +8,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/devices"
+	"github.com/uniclipboard/unic/engine/internal/operations"
 	"github.com/uniclipboard/unic/internal/wire"
 	"github.com/uniclipboard/unic/plugin/rpc"
 )
@@ -122,18 +124,18 @@ func (q *query) receipt(f frame, original string) (stage, route string) {
 // A Hedge has one destination and two possible routes. The normal peer
 // stream remains eligible after Relay failure. A stored copy only decides
 // the result when no peer acknowledgement was received before timeout.
-type Hedge[C any, S, R ~string] struct {
+type Hedge struct {
 	Controls      *Controls
-	Initial       devices.Session[C]
+	Initial       devices.Session[operations.CatchupClipboard]
 	ID, View      string
 	ProgressBytes int64
 	Stream        func(context.Context) (rpc.SendResult, error)
-	Upload        func(context.Context, string, func(func())) (Fact[S, R], error)
-	CheckBinding  func(devices.Session[C]) error
-	Authorized    func(devices.Session[C]) bool
-	Survivor      func(devices.Session[C]) (devices.Session[C], bool)
+	Upload        func(context.Context, string, func(func())) (Fact, error)
+	CheckBinding  func(devices.Session[operations.CatchupClipboard]) error
+	Authorized    func(devices.Session[operations.CatchupClipboard]) bool
+	Survivor      func(devices.Session[operations.CatchupClipboard]) (devices.Session[operations.CatchupClipboard], bool)
 	SendControl   func(string, string, wire.HedgeControl) bool
-	Progress      func(context.Context, R, string)
+	Progress      func(context.Context, api.TransportRoute, string)
 }
 
 type streamResult struct {
@@ -156,21 +158,21 @@ func (r reservation) cleanup(keep, superseded bool) func() {
 
 // A round tracks only outstanding I/O. The upload result is needed when
 // settling a timeout or releasing the reservation, never to stop P2P.
-type round[C any, S, R ~string] struct {
-	*Hedge[C, S, R]
+type round struct {
+	*Hedge
 	exchange
-	active devices.Session[C]
+	active devices.Session[operations.CatchupClipboard]
 	query
 	peer  <-chan streamResult
 	relay <-chan reservation
 }
 
 // Run joins both writers before returning. Cleanup belongs after publication.
-func (h Hedge[C, S, R]) Run(parent context.Context) (Fact[S, R], func(), error) {
+func (h Hedge) Run(parent context.Context) (Fact, func(), error) {
 	peer := make(chan streamResult, 1)
 	key := transfer{h.Initial.Peer, h.ID}
 	x := exchange{transfer: key, view: h.View, original: h.Initial.Connection, size: h.ProgressBytes, inbox: make(chan frame, 16)}
-	r := round[C, S, R]{Hedge: &h, active: h.Initial, peer: peer, exchange: x}
+	r := round{Hedge: &h, active: h.Initial, peer: peer, exchange: x}
 	remove := h.Controls.open(&r.exchange)
 	defer remove()
 	ctx, stop := context.WithTimeout(parent, HedgeDeadline)
@@ -195,12 +197,12 @@ func (h Hedge[C, S, R]) Run(parent context.Context) (Fact[S, R], func(), error) 
 	}
 	upload := <-r.relay
 	if expired && err != nil && upload.stored && (superseded || parent.Err() == nil) && h.CheckBinding(h.Initial) == nil {
-		fact, err = Fact[S, R]{Receipt: RelayStored, Route: "relay"}, nil
+		fact, err = Fact{Receipt: RelayStored, Route: "relay"}, nil
 	}
 	return fact, upload.cleanup(fact.Receipt == RelayStored, err != nil && superseded), err
 }
 
-func (r *round[C, S, R]) wait(ctx context.Context) (Fact[S, R], error) {
+func (r *round) wait(ctx context.Context) (Fact, error) {
 	deadline, _ := ctx.Deadline()
 	cutoff := deadline.Add(-time.Second)
 	lead := time.NewTimer(HedgeSilence)
@@ -211,7 +213,7 @@ func (r *round[C, S, R]) wait(ctx context.Context) (Fact[S, R], error) {
 		var reason string
 		select {
 		case <-ctx.Done():
-			return Fact[S, R]{}, ctx.Err()
+			return Fact{}, ctx.Err()
 		case <-lead.C:
 			r.Controls.mu.Lock()
 			delay := time.Until(r.progress.Add(HedgeSilence))
@@ -229,7 +231,7 @@ func (r *round[C, S, R]) wait(ctx context.Context) (Fact[S, R], error) {
 			reason = "p2p_failed"
 		case now := <-poll.C:
 			if err := r.refresh(ctx, now); err != nil {
-				return Fact[S, R]{}, err
+				return Fact{}, err
 			}
 			continue
 		case msg := <-r.inbox:
@@ -245,7 +247,7 @@ func (r *round[C, S, R]) wait(ctx context.Context) (Fact[S, R], error) {
 	}
 }
 
-func (r *round[C, S, R]) streamOutcome(ctx context.Context, result streamResult) (Fact[S, R], bool, error) {
+func (r *round) streamOutcome(ctx context.Context, result streamResult) (Fact, bool, error) {
 	superseded := errors.Is(context.Cause(ctx), ErrSuperseded)
 	if ctx.Err() == nil || superseded {
 		if fact, ok := r.peerReceipt(result); ok {
@@ -253,12 +255,12 @@ func (r *round[C, S, R]) streamOutcome(ctx context.Context, result streamResult)
 		}
 	}
 	if !superseded && result.err != nil && !Recoverable(result.err) {
-		return Fact[S, R]{}, true, result.err
+		return Fact{}, true, result.err
 	}
-	return Fact[S, R]{}, false, nil
+	return Fact{}, false, nil
 }
 
-func (r *round[C, S, R]) refresh(ctx context.Context, now time.Time) error {
+func (r *round) refresh(ctx context.Context, now time.Time) error {
 	if err := r.CheckBinding(r.Initial); err != nil {
 		return err
 	}
@@ -276,26 +278,26 @@ func (r *round[C, S, R]) refresh(ctx context.Context, now time.Time) error {
 	return nil
 }
 
-func (r *round[C, S, R]) accept(ctx context.Context, f frame) Fact[S, R] {
+func (r *round) accept(ctx context.Context, f frame) Fact {
 	if f.conn != r.active.Connection || ctx.Err() != nil || !r.Authorized(r.active) {
-		return Fact[S, R]{}
+		return Fact{}
 	}
 	if f.message.State == "progress" {
 		r.Progress(ctx, "p2p", "receiver_bytes")
-		return Fact[S, R]{}
+		return Fact{}
 	}
 	stage, route := r.receipt(f, r.original)
-	return Fact[S, R]{Receipt: S(stage), Route: R(route)}
+	return Fact{Receipt: api.ReceiptStage(stage), Route: api.TransportRoute(route)}
 }
 
-func (h Hedge[C, S, R]) peerReceipt(result streamResult) (Fact[S, R], bool) {
+func (h Hedge) peerReceipt(result streamResult) (Fact, bool) {
 	if result.err == nil && (result.receipt == RemoteReceived || result.receipt == RemoteDiscarded) && h.Authorized(h.Initial) {
-		return Fact[S, R]{Receipt: S(result.receipt), Route: "p2p"}, true
+		return Fact{Receipt: api.ReceiptStage(result.receipt), Route: "p2p"}, true
 	}
-	return Fact[S, R]{}, false
+	return Fact{}, false
 }
 
-func (h Hedge[C, S, R]) launch(ctx context.Context, deadline time.Time, reason string) chan reservation {
+func (h Hedge) launch(ctx context.Context, deadline time.Time, reason string) chan reservation {
 	done := make(chan reservation, 1)
 	go func() {
 		var r reservation

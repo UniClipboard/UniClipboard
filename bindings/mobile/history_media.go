@@ -16,7 +16,7 @@ import (
 
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
-	"github.com/uniclipboard/unic/internal/directory"
+	"github.com/uniclipboard/unic/engine/api/directory"
 	"github.com/uniclipboard/unic/internal/imagepreview"
 	"github.com/uniclipboard/unic/internal/wire"
 )
@@ -38,7 +38,7 @@ func (m *Engine) ListKeyboardHistory(limit int, pinned bool) (string, error) {
 	if pinned {
 		tags = []string{"pinned"}
 	}
-	page, err := m.e.ListHistory(ctx, engine.ListHistoryRequest{
+	page, err := m.e.ListHistory(ctx, engineapi.ListHistoryRequest{
 		Limit: limit,
 		Filter: engineapi.HistoryFilter{
 			Kinds: []engineapi.HistoryKind{engineapi.HistoryText, engineapi.HistoryImage},
@@ -50,7 +50,7 @@ func (m *Engine) ListKeyboardHistory(limit int, pinned bool) (string, error) {
 	}
 	searchCtx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
 	defer cancel()
-	files, err := m.e.SearchHistory(searchCtx, engine.HistorySearchRequest{
+	files, err := m.e.SearchHistory(searchCtx, engineapi.HistorySearchRequest{
 		Limit: limit,
 		Query: engineapi.HistorySearchQuery{
 			Types:      []engineapi.HistorySearchType{"files"},
@@ -139,7 +139,7 @@ func (m *Engine) ListHistoryFolder(historyID string, limit int) (string, error) 
 		}
 		defer m.e.ReleaseContent(ctx, handle.LeaseID)
 		for _, part := range handle.Content.Parts {
-			if part.MIME != engine.MimeDirectory {
+			if part.MIME != directory.MIME {
 				continue
 			}
 			reader, err := m.e.ReadContent(ctx, handle.LeaseID, part.ID)

@@ -5,8 +5,8 @@ package observability
 import (
 	"strings"
 
+	"github.com/uniclipboard/unic/engine/api/directory"
 	"github.com/uniclipboard/unic/internal/audit"
-	"github.com/uniclipboard/unic/internal/directory"
 )
 
 // Content aggregates representation metadata without retaining any part.

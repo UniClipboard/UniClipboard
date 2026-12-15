@@ -26,7 +26,7 @@ func TestDevicesPairingOfferExpiryDrill(t *testing.T) {
 	e, err := engine.New(ctx, engine.Options{
 		DataDir:  t.TempDir(),
 		Settings: settings,
-		Plugins:  []engine.PluginInstance{{Plugin: tailcat.NewOn(net), Builtin: true}},
+		Plugins:  []engineapi.PluginInstance{{Plugin: tailcat.NewOn(net), Builtin: true}},
 	})
 	if err != nil {
 		t.Fatalf("New: %v", err)
@@ -92,7 +92,7 @@ func TestPolicyAutoFileThresholdDrill(t *testing.T) {
 				ReadFiles: true, WriteFiles: true,
 				Observe: engineapi.AbilityAvailable, Apply: engineapi.AbilityAvailable,
 			},
-			Plugins: []engine.PluginInstance{{Plugin: tailcat.NewOn(net), Builtin: true}},
+			Plugins: []engineapi.PluginInstance{{Plugin: tailcat.NewOn(net), Builtin: true}},
 		})
 		if err != nil {
 			t.Fatalf("New %s: %v", name, err)
@@ -116,8 +116,8 @@ func TestPolicyAutoFileThresholdDrill(t *testing.T) {
 
 	importFile := func(name string, size int) engineapi.ContentHandle {
 		data := bytes.Repeat([]byte("x"), size)
-		h, err := sender.ImportContent(ctx, engine.ContentInput{
-			Files: []engine.FileInput{{Name: name, Size: int64(size), Reader: bytes.NewReader(data)}},
+		h, err := sender.ImportContent(ctx, engineapi.ContentInput{
+			Files: []engineapi.FileInput{{Name: name, Size: int64(size), Reader: bytes.NewReader(data)}},
 		})
 		if err != nil {
 			t.Fatalf("ImportContent %s: %v", name, err)

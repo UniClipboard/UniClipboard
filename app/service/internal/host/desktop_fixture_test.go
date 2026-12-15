@@ -19,7 +19,7 @@ type desktopOptions struct {
 	Poll          time.Duration
 	Logf          func(string, ...any)
 	Transport     session.Transport
-	Plugins       []engine.PluginInstance
+	Plugins       []engineapi.PluginInstance
 	LuaDir        string
 	Observability observability.Options
 }

@@ -85,7 +85,7 @@ func (s *storeBackend) Submit(_ context.Context, v plugin.SyncView, h plugin.Syn
 func pluginBackendNode(t *testing.T, bs ...*storeBackend) node {
 	return newContentNode(t, func(o *Options) {
 		for _, b := range bs {
-			o.Plugins = append(o.Plugins, PluginInstance{Plugin: b})
+			o.Plugins = append(o.Plugins, api.PluginInstance{Plugin: b})
 		}
 	})
 }
@@ -134,7 +134,7 @@ func TestPluginBackendsRunBesideEachOther(t *testing.T) {
 func TestPluginBackendLoadFailureClosesStartedOnes(t *testing.T) {
 	a := &storeBackend{id: "test.one", kind: plugin.TransportObjectStore}
 	bad := &storeBackend{id: "test.two", kind: plugin.TransportObjectStore, failOn: "start"}
-	_, err := New(bg, Options{DataDir: t.TempDir(), Plugins: []PluginInstance{{Plugin: a}, {Plugin: bad}}})
+	_, err := New(bg, Options{DataDir: t.TempDir(), Plugins: []api.PluginInstance{{Plugin: a}, {Plugin: bad}}})
 	if err == nil {
 		t.Fatal("expected a failure")
 	}
@@ -146,7 +146,7 @@ func TestPluginBackendLoadFailureClosesStartedOnes(t *testing.T) {
 }
 
 func TestPluginBackendRejections(t *testing.T) {
-	cases := map[string][]PluginInstance{
+	cases := map[string][]api.PluginInstance{
 		"duplicate": {{Plugin: &storeBackend{id: "test.x", kind: plugin.TransportObjectStore}}, {Plugin: &storeBackend{id: "test.x", kind: plugin.TransportObjectStore}}},
 		"reserved":  {{Plugin: &storeBackend{id: string(api.BackendTailcat), kind: plugin.TransportPeerSessions}}},
 		"no kind":   {{Plugin: &storeBackend{id: "test.y"}}},

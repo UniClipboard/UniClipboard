@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"io"
 
-	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
@@ -62,7 +61,7 @@ func (n *Node) ListHistory(ctx context.Context, q api.HistoryQuery) (api.History
 	for _, k := range q.Origins {
 		f.OriginKinds = append(f.OriginKinds, engineapi.HistoryOriginKind(k))
 	}
-	page, err := n.e.ListHistory(ctx, engine.ListHistoryRequest{Limit: q.Limit, Cursor: q.Cursor, Filter: f})
+	page, err := n.e.ListHistory(ctx, engineapi.ListHistoryRequest{Limit: q.Limit, Cursor: q.Cursor, Filter: f})
 	if err != nil {
 		return api.HistoryPage{}, apiErr(err, false)
 	}
@@ -130,7 +129,7 @@ func (n *Node) UseHistory(ctx context.Context, id string) error {
 }
 
 func (n *Node) UpdateHistory(ctx context.Context, id string, u api.HistoryUpdate) (api.HistoryItem, error) {
-	it, err := n.e.UpdateItem(ctx, engine.UpdateItemRequest{ID: engineapi.HistoryID(id), ExpectedRevision: u.Revision, Tags: u.Tags, ExpiresAtMs: u.ExpiresAtMs})
+	it, err := n.e.UpdateItem(ctx, engineapi.UpdateItemRequest{ID: engineapi.HistoryID(id), ExpectedRevision: u.Revision, Tags: u.Tags, ExpiresAtMs: u.ExpiresAtMs})
 	if err != nil {
 		return api.HistoryItem{}, apiErr(err, false)
 	}
@@ -138,7 +137,7 @@ func (n *Node) UpdateHistory(ctx context.Context, id string, u api.HistoryUpdate
 }
 
 func (n *Node) DeleteHistory(ctx context.Context, id string, revision uint64) error {
-	return apiErr0(n.e.DeleteItem(ctx, engine.DeleteItemRequest{ID: engineapi.HistoryID(id), ExpectedRevision: revision}))
+	return apiErr0(n.e.DeleteItem(ctx, engineapi.DeleteItemRequest{ID: engineapi.HistoryID(id), ExpectedRevision: revision}))
 }
 
 func (n *Node) Actions(ctx context.Context) ([]api.Action, error) {
@@ -201,7 +200,7 @@ func (n *Node) HistoryAnnotationAsset(ctx context.Context, id, pluginID, annType
 }
 
 func (n *Node) EnrichHistory(ctx context.Context, id string, req api.HistoryEnrichInput) error {
-	err := n.e.EnrichHistory(ctx, engine.HistoryEnrichRequest{
+	err := n.e.EnrichHistory(ctx, engineapi.HistoryEnrichRequest{
 		HistoryID: engineapi.HistoryID(id),
 		PluginID:  engineapi.PluginID(req.PluginID),
 		Force:     req.Force,

@@ -37,7 +37,7 @@ It also defines these device contracts.
   `DeviceKind`, `DeviceOS`, `Connection`, `SyncCompatibility` and `SyncCompatibilityStatus`.
 - Binding policy uses `SyncDirection` and `BindingSyncPolicy`.
 - Discovery and channels use `Candidate`, `Introducer`, `Channel` and `Peer`.
-- Shared requests include `BindingRequest`, `ApproveDeviceRequest` and `AddChannelRequest`.
+- Device, binding, channel and pairing requests include `BindingRequest`, `ApproveDeviceRequest`, `AddChannelRequest`, `PairCandidateRequest`, `JoinRequest` and `JoinTicketRequest`.
 - Pairing uses `PairingCode`, `PairingCodeState` and `SensitiveTicket`.
 
 The other shared contracts are grouped by their owning files in [`engine/api`](../../engine/api).
@@ -45,11 +45,12 @@ The other shared contracts are grouped by their owning files in [`engine/api`](.
 | Files | Public data |
 | --- | --- |
 | `ids.go`, `errors.go` | Device, operation, request, history, item, receipt, content, part and lease IDs, and error codes |
-| `runtime.go`, `settings.go` | Lifecycle, network state, host capabilities, event kinds, object references, limits, sync, retention and storage policies |
-| `operations.go`, `clipboard.go` | Commit and send requests, operation phases, progress, receipts, observation and apply data |
-| `content.go`, `history.go` | Content descriptors and handles, file metadata, received content, annotations, history items, search filters, counts and previews |
+| `runtime.go`, `settings.go` | Instance ID, self, lifecycle, network state, host capabilities, relay authentication interfaces, events, object references, limits, sync, retention and storage policies |
+| `operations.go`, `clipboard.go` | Commit, submission, automatic text and send requests, operation phases, progress, receipts, observation and apply data |
+| `content.go`, `history.go` | Content and file inputs, source interfaces, directory listings, stored directories, LAN Direct destinations, descriptors, handles, received content, annotations, history requests, items, search results and pages |
+| `plugins.go` | Go plugin instances, process descriptors and process options |
 | `actions.go` | Action and Cue metadata, requests, effects and Lua plugin declarations |
-| `observability.go` | Diagnostic categories, product events, trace values, audit options and background performance snapshots |
+| `observability.go` | Diagnostic categories, product events, tracer interface, trace values, audit options, queries, summaries, capture reports and performance snapshots |
 
 Shared types and their constants are exported only by `engine/api`.
 This is a source-breaking change. Callers must import the contract package
@@ -69,7 +70,28 @@ func backends(ctx context.Context, e *engine.Engine) ([]api.SyncBackendInfo, err
 ```
 
 Reflection reports `github.com/uniclipboard/unic/engine/api` for these types.
-Removing the root aliases leaves that identity unchanged.
+Removing a forwarding alias preserves the existing identity. Moving a defined
+type such as `ContentInput` changes its package identity. Update method
+signatures and host implementations to use the same contract package.
+For example, `DirectorySource.ReadDirectory` returns `api.DirectoryListing`.
+Hosts implement `api.Tracer`, `api.RelayAuthProvider` and, when supported,
+`api.OfficialRelayAuthProvider`. The LAN Direct callback returns
+`api.LANDirectDestination`. The SDK wraps its adoption function to translate
+host errors and preserve optional file capabilities. The SDK keeps
+`engine.ContentReader` for lease-backed reads.
+
+Use the defining packages for the former SDK aliases.
+
+- Import `github.com/uniclipboard/unic/sourceapp` for `sourceapp.Application`.
+- Import `github.com/uniclipboard/unic/engine/api/directory` for
+  `directory.Manifest`, `directory.Root` and `directory.Entry`. The package defines `directory.MIME`. The manifest
+  retains its `Validate` method. The host receives `api.ReceivedDirectory`
+  and may open its files only within the storage callback.
+- Use `api.AuditReceivePath` and `api.AuditReceiveTransfer` for receive evidence.
+  Trace details use `api.AuditTraceDetail`, `api.AuditStep` and `api.AuditStepMeta`.
+
+Moving the manifest and receive evidence changes their Go package identities.
+
 Field order, JSON tags, enum values, method sets and wire formats stay unchanged.
 
 `api.Settings` defines the configuration fields. The distinct `engine.Settings`
@@ -650,12 +672,12 @@ Service restart invalidates local sessions and content leases.
 
 `ListAuditTraces` reports the current collection availability and filtered
 metadata. `GetAuditTrace` returns ordered evidence and weak related trace IDs.
-For a paired-device receive, `AuditStepMeta.ReceiveTransfer` can contain the
+For a paired-device receive, `api.AuditStepMeta.ReceiveTransfer` can contain the
 payload path, delivery mode, and per-path reception measurements (including
-optional `AuditReceivePath.TransportPath` on `P2P`: `direct`, `derp`,
+optional `api.AuditReceivePath.TransportPath` on `P2P`: `direct`, `derp`,
 `peer_relay`, or `unknown`). Paired-device P2P `sync.target_route` and
 `sync.target_result` steps can carry the same finite enum in
-`AuditStepMeta.TransportPath`. Missing values represent unavailable evidence
+`api.AuditStepMeta.TransportPath`. Missing values represent unavailable evidence
 as described in the local service contract.
 Audit applies the same privacy boundary to queries and `ExportAudit`. A host
 application request records a pending step. `ReportApplyResult` records a
@@ -864,7 +886,14 @@ for indexed source access, idempotency and external-effect boundaries.
 
 ## Configured sync backend instances
 
-`PluginInstance.ID` is the local runtime instance ID. Empty uses the implementation ID as the singleton convenience. A distinct ID is supported for external Go `sync_backend` instances. `PluginProcess.Spec.ID` remains the implementation identity verified by the process handshake. Lua and ordinary processor/observer instances cannot acquire this capability or use runtime aliases.
+Pass `[]api.PluginInstance` to `engine.Options.Plugins` and
+`ReplaceExternalPlugins`. Pass a single `api.PluginInstance` to
+`StartExternalPlugin`. Set exactly one of `Plugin` and `Process`.
+For an external executable use `api.PluginProcess` and
+`api.PluginProcessOptions`. The runtime applies timeout and restart
+defaults to its own copy. The RPC handshake and executable checks are unchanged.
+
+`api.PluginInstance.ID` is the local runtime instance ID. Empty uses the implementation ID as the singleton convenience. A distinct ID is supported for external Go `sync_backend` instances. `api.PluginProcess.Spec.ID` remains the implementation identity verified by the process handshake. Lua and ordinary processor/observer instances cannot acquire this capability or use runtime aliases.
 
 Engine keys standard policies, private directories, locks, authority, operations, receive provenance and restart selection by runtime instance ID. Program identity is sticky for the lifetime of that instance. Reassigning an existing instance to another implementation returns `conflict`; create another instance instead. Engine atomically records private configuration identity before starting a backend. A changed Go backend configuration revokes that instance's old device bindings and external channels on the next service start. Device trust and other instances remain intact. This conservative rule also applies to non-secret settings because the portable Schema does not classify transport/account context. No private configuration value or digest is projected publicly.
 

@@ -493,7 +493,7 @@ func newEngineWithHostFiles(configJSON string, peer *tailcat.Plugin, cloudHTTP *
 	if err != nil {
 		return nil, wrapErr(err)
 	}
-	plugins := []engine.PluginInstance{
+	plugins := []engineapi.PluginInstance{
 		{Plugin: peer, Builtin: true},
 		{Plugin: classifier},
 	}
@@ -502,7 +502,7 @@ func newEngineWithHostFiles(configJSON string, peer *tailcat.Plugin, cloudHTTP *
 		if err != nil {
 			return nil, wrapErr(err)
 		}
-		plugins = append(plugins, engine.PluginInstance{Plugin: previewer, Builtin: true})
+		plugins = append(plugins, engineapi.PluginInstance{Plugin: previewer, Builtin: true})
 	}
 
 	m := &Engine{
@@ -933,7 +933,7 @@ func (m *Engine) ImportText(text string, html string, obsKey string) (string, er
 			Reader: bytes.NewReader(b),
 		})
 	}
-	h, err := m.e.ImportContent(context.Background(), engine.ContentInput{
+	h, err := m.e.ImportContent(context.Background(), engineapi.ContentInput{
 		ObservationKey:  obsKey,
 		Representations: reps,
 	})
@@ -945,7 +945,7 @@ func (m *Engine) ImportText(text string, html string, obsKey string) (string, er
 
 // ImportBytes imports either a representation (when fileName is empty) or an owned file (when fileName is non-empty).
 func (m *Engine) ImportBytes(mime string, fileName string, data []byte) (string, error) {
-	in := engine.ContentInput{}
+	in := engineapi.ContentInput{}
 	if strings.TrimSpace(fileName) == "" {
 		in.Representations = []engineapi.RepresentationInput{{
 			MIME:   mime,
@@ -953,7 +953,7 @@ func (m *Engine) ImportBytes(mime string, fileName string, data []byte) (string,
 			Reader: bytes.NewReader(data),
 		}}
 	} else {
-		in.Files = []engine.FileInput{{
+		in.Files = []engineapi.FileInput{{
 			Name:   fileName,
 			MIME:   mime,
 			Size:   int64(len(data)),
@@ -972,7 +972,7 @@ func (m *Engine) ImportFileSource(displayName string, mime string, copyIntoEngin
 	if opener == nil {
 		return "", wrapErr(errors.New("file opener is nil"))
 	}
-	fi := engine.FileInput{
+	fi := engineapi.FileInput{
 		Name: displayName,
 		MIME: mime,
 		Size: opener.Size(),
@@ -989,8 +989,8 @@ func (m *Engine) ImportFileSource(displayName string, mime string, copyIntoEngin
 	} else {
 		fi.Source = &bridgedFileSource{opener: opener}
 	}
-	h, err := m.e.ImportContent(context.Background(), engine.ContentInput{
-		Files: []engine.FileInput{fi},
+	h, err := m.e.ImportContent(context.Background(), engineapi.ContentInput{
+		Files: []engineapi.FileInput{fi},
 	})
 	if err != nil {
 		return "", wrapErr(err)
@@ -1227,7 +1227,7 @@ func (m *Engine) CommitAutomaticText(token *CancelToken, reqJSON string) (string
 	}
 	ctx, cancel := withToken(token)
 	defer cancel()
-	res, err := m.e.CommitAutomaticText(ctx, engine.AutomaticTextRequest{
+	res, err := m.e.CommitAutomaticText(ctx, engineapi.AutomaticTextRequest{
 		RequestID: dto.RequestID,
 		Text:      dto.Text,
 	})
@@ -1305,7 +1305,7 @@ func (m *Engine) ListHistory(reqJSON string) (string, error) {
 			return "", wrapErr(errors.New("invalid list history json"))
 		}
 	}
-	page, err := m.e.ListHistory(context.Background(), engine.ListHistoryRequest{
+	page, err := m.e.ListHistory(context.Background(), engineapi.ListHistoryRequest{
 		Limit:  dto.Limit,
 		Cursor: dto.Cursor,
 		Filter: engineapi.HistoryFilter{
@@ -1349,7 +1349,7 @@ func (m *Engine) UpdateHistoryItem(reqJSON string) (string, error) {
 	if err != nil {
 		return "", wrapErr(errors.New("invalid expected_revision"))
 	}
-	item, err := m.e.UpdateItem(context.Background(), engine.UpdateItemRequest{
+	item, err := m.e.UpdateItem(context.Background(), engineapi.UpdateItemRequest{
 		ID:               dto.ID,
 		ExpectedRevision: rev,
 		Tags:             dto.Tags,
@@ -1367,7 +1367,7 @@ func (m *Engine) DeleteHistoryItem(historyID string, expectedRevision string) er
 	if err != nil {
 		return wrapErr(errors.New("invalid expected_revision"))
 	}
-	return wrapErr(m.e.DeleteItem(context.Background(), engine.DeleteItemRequest{
+	return wrapErr(m.e.DeleteItem(context.Background(), engineapi.DeleteItemRequest{
 		ID:               engineapi.HistoryID(historyID),
 		ExpectedRevision: rev,
 	}))
@@ -1387,7 +1387,7 @@ func (m *Engine) ListHistoryTags() (string, error) {
 
 // SearchHistory executes a bounded history search query.
 func (m *Engine) SearchHistory(token *CancelToken, reqJSON string) (string, error) {
-	var req engine.HistorySearchRequest
+	var req engineapi.HistorySearchRequest
 	if err := json.Unmarshal([]byte(reqJSON), &req); err != nil {
 		return "", wrapErr(errors.New("invalid search request json"))
 	}
@@ -1402,7 +1402,7 @@ func (m *Engine) SearchHistory(token *CancelToken, reqJSON string) (string, erro
 
 // CountHistorySearches computes prospective counts for typed search queries.
 func (m *Engine) CountHistorySearches(token *CancelToken, reqJSON string) (string, error) {
-	var req engine.HistorySearchCountsRequest
+	var req engineapi.HistorySearchCountsRequest
 	if err := json.Unmarshal([]byte(reqJSON), &req); err != nil {
 		return "", wrapErr(errors.New("invalid count request json"))
 	}
@@ -1563,7 +1563,7 @@ func (m *Engine) BeginApplyHistory(historyID string, expectedEpoch string, expec
 			return "", wrapErr(errors.New("invalid expected_sequence"))
 		}
 	}
-	t, err := m.e.BeginApplyHistory(context.Background(), engine.ApplyHistoryRequest{
+	t, err := m.e.BeginApplyHistory(context.Background(), engineapi.ApplyHistoryRequest{
 		UserRestore:      userRestore,
 		HistoryID:        engineapi.HistoryID(historyID),
 		ExpectedEpoch:    expectedEpoch,
@@ -1686,7 +1686,7 @@ func (m *Engine) JoinByCode(token *CancelToken, reqJSON string) (string, error) 
 	}
 	ctx, cancel := withToken(token)
 	defer cancel()
-	opID, err := m.e.JoinByCode(ctx, engine.JoinRequest{
+	opID, err := m.e.JoinByCode(ctx, engineapi.JoinRequest{
 		BackendID: dto.BackendID,
 		RequestID: dto.RequestID,
 		Code:      dto.Code,
@@ -1711,7 +1711,7 @@ func (m *Engine) JoinByTicket(token *CancelToken, reqJSON string) (string, error
 	}
 	ctx, cancel := withToken(token)
 	defer cancel()
-	opID, err := m.e.JoinByTicket(ctx, engine.JoinTicketRequest{
+	opID, err := m.e.JoinByTicket(ctx, engineapi.JoinTicketRequest{
 		BackendID: dto.BackendID,
 		RequestID: dto.RequestID,
 		Ticket:    dto.Ticket,
@@ -1809,7 +1809,7 @@ func (m *Engine) RenameDevice(reqJSON string) (string, error) {
 	if err := json.Unmarshal([]byte(reqJSON), &dto); err != nil {
 		return "", wrapErr(errors.New("invalid rename device json"))
 	}
-	d, err := m.e.RenameDevice(context.Background(), engine.RenameDeviceRequest{
+	d, err := m.e.RenameDevice(context.Background(), engineapi.RenameDeviceRequest{
 		ID:               dto.ID,
 		ExpectedRevision: dto.ExpectedRevision,
 		Name:             dto.Name,
@@ -1832,7 +1832,7 @@ func (m *Engine) SetBindingSync(reqJSON string) (string, error) {
 	if err := json.Unmarshal([]byte(reqJSON), &dto); err != nil {
 		return "", wrapErr(errors.New("invalid set binding sync json"))
 	}
-	b, err := m.e.SetBindingSync(context.Background(), engine.SetBindingSyncRequest{
+	b, err := m.e.SetBindingSync(context.Background(), engineapi.SetBindingSyncRequest{
 		ID:               dto.ID,
 		ExpectedRevision: dto.ExpectedRevision,
 		Enabled:          dto.Enabled,
@@ -1845,7 +1845,7 @@ func (m *Engine) SetBindingSync(reqJSON string) (string, error) {
 
 // UnpairDevice revokes trust in a device and removes all paths to it.
 func (m *Engine) UnpairDevice(deviceID string, expectedRevision int64) error {
-	return wrapErr(m.e.UnpairDevice(context.Background(), engine.UnpairDeviceRequest{
+	return wrapErr(m.e.UnpairDevice(context.Background(), engineapi.UnpairDeviceRequest{
 		ID:               deviceID,
 		ExpectedRevision: expectedRevision,
 	}))
@@ -1875,7 +1875,7 @@ func (m *Engine) PairCandidate(reqJSON string) (string, error) {
 	if err := json.Unmarshal([]byte(reqJSON), &dto); err != nil {
 		return "", wrapErr(errors.New("invalid pair candidate json"))
 	}
-	opID, err := m.e.PairCandidate(context.Background(), engine.PairCandidateRequest{
+	opID, err := m.e.PairCandidate(context.Background(), engineapi.PairCandidateRequest{
 		RequestID: dto.RequestID,
 		DeviceID:  dto.DeviceID,
 		BackendID: dto.BackendID,

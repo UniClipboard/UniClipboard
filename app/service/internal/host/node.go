@@ -54,7 +54,7 @@ type Options struct {
 	Transport session.Transport
 	// Plugins are extra plugin instances, e.g. sync backends with external
 	// channels, assembled by the program next to the built-in ones.
-	Plugins []engine.PluginInstance
+	Plugins []engineapi.PluginInstance
 	// Audit overrides local audit bounds for embedded or test hosts. The
 	// production daemon leaves this nil and uses Engine defaults.
 	Audit *engineapi.AuditOptions
@@ -185,7 +185,7 @@ func Open(ctx context.Context, o Options) (*Node, error) {
 		OnCueMatch:     n.onCueMatch,
 	}
 	if c.PluginEnabled(string(engineapi.BackendTailcat)) {
-		opts.Plugins = append(opts.Plugins, engine.PluginInstance{Plugin: peer, Builtin: true})
+		opts.Plugins = append(opts.Plugins, engineapi.PluginInstance{Plugin: peer, Builtin: true})
 	}
 	if c.PluginEnabled(builtinsecurity.ID) {
 		onError, _ := c.ProcessorSettings(builtinsecurity.ID)
@@ -198,7 +198,7 @@ func Open(ctx context.Context, o Options) (*Node, error) {
 		if err != nil {
 			return nil, err
 		}
-		opts.Plugins = append(opts.Plugins, engine.PluginInstance{Plugin: guard, Builtin: true, OnError: onError})
+		opts.Plugins = append(opts.Plugins, engineapi.PluginInstance{Plugin: guard, Builtin: true, OnError: onError})
 	}
 	if c.PluginEnabled(builtinclassify.ID) {
 		onError, _ := c.ProcessorSettings(builtinclassify.ID)
@@ -207,7 +207,7 @@ func Open(ctx context.Context, o Options) (*Node, error) {
 		if err != nil {
 			return nil, err
 		}
-		opts.Plugins = append(opts.Plugins, engine.PluginInstance{Plugin: classifier, OnError: onError})
+		opts.Plugins = append(opts.Plugins, engineapi.PluginInstance{Plugin: classifier, OnError: onError})
 	}
 	if c.PluginEnabled(builtinpreview.ID) {
 		settings := c.Plugins.Instances[builtinpreview.ID]
@@ -219,10 +219,10 @@ func Open(ctx context.Context, o Options) (*Node, error) {
 		if err != nil {
 			return nil, err
 		}
-		opts.Plugins = append(opts.Plugins, engine.PluginInstance{Plugin: previewer, Builtin: true})
+		opts.Plugins = append(opts.Plugins, engineapi.PluginInstance{Plugin: previewer, Builtin: true})
 	}
 	if c.PluginEnabled(builtinexport.ID) {
-		opts.Plugins = append(opts.Plugins, engine.PluginInstance{Plugin: builtinexport.New(), Builtin: true})
+		opts.Plugins = append(opts.Plugins, engineapi.PluginInstance{Plugin: builtinexport.New(), Builtin: true})
 	}
 	opts.Plugins = append(opts.Plugins, o.Plugins...)
 	if o.LuaDir != "" {
@@ -272,7 +272,7 @@ func Open(ctx context.Context, o Options) (*Node, error) {
 				return nil, fmt.Errorf("plugin %q: %w", id, err)
 			}
 			spec := s.Manifest.PluginSpec()
-			pp := &engine.PluginProcess{Path: s.Executable(), SHA256: s.BinarySHA256, Spec: spec}
+			pp := &engineapi.PluginProcess{Path: s.Executable(), SHA256: s.BinarySHA256, Spec: spec}
 			if !slices.Contains(spec.Capabilities, plugin.CapSyncBackend) {
 				pp.Dir = filepath.Join(o.Dir, "plugins", "data", id)
 				if err := os.MkdirAll(pp.Dir, 0700); err != nil {
@@ -280,7 +280,7 @@ func Open(ctx context.Context, o Options) (*Node, error) {
 					return nil, err
 				}
 			}
-			opts.Plugins = append(opts.Plugins, engine.PluginInstance{ID: engineapi.PluginID(id), Process: pp, Config: values, OnError: onError, Events: s.Manifest.Events, ImageFilesAsImages: s.Manifest.ImageFilesAsImages})
+			opts.Plugins = append(opts.Plugins, engineapi.PluginInstance{ID: engineapi.PluginID(id), Process: pp, Config: values, OnError: onError, Events: s.Manifest.Events, ImageFilesAsImages: s.Manifest.ImageFilesAsImages})
 			n.runningPlugins[id] = s
 		}
 		endDiscover(nil)
@@ -587,7 +587,7 @@ func (n *Node) channelName(ctx context.Context, id string) string {
 }
 
 func (n *Node) PairChannel(ctx context.Context, req api.ChannelPairRequest) (api.PeerStatus, error) {
-	c, err := n.e.PairChannel(ctx, engine.PairChannelRequest{BackendID: engineapi.PluginID(req.BackendID), Code: req.Code})
+	c, err := n.e.PairChannel(ctx, engineapi.PairChannelRequest{BackendID: engineapi.PluginID(req.BackendID), Code: req.Code})
 	if err != nil {
 		return api.PeerStatus{}, apiErr(err, false)
 	}
@@ -611,19 +611,19 @@ func (n *Node) UpdateChannel(ctx context.Context, id string, u api.ChannelUpdate
 	var err error
 	// Each change bumps the revision, so chain the results.
 	if u.Name != nil {
-		if c, err = n.e.RenameChannel(ctx, engine.RenameChannelRequest{ID: id, ExpectedRevision: rev, Name: *u.Name}); err != nil {
+		if c, err = n.e.RenameChannel(ctx, engineapi.RenameChannelRequest{ID: id, ExpectedRevision: rev, Name: *u.Name}); err != nil {
 			return api.PeerStatus{}, apiErr(err, false)
 		}
 		rev = c.Revision
 	}
 	if u.Enabled != nil {
-		if c, err = n.e.SetChannelEnabled(ctx, engine.SetChannelEnabledRequest{ID: id, ExpectedRevision: rev, Enabled: *u.Enabled}); err != nil {
+		if c, err = n.e.SetChannelEnabled(ctx, engineapi.SetChannelEnabledRequest{ID: id, ExpectedRevision: rev, Enabled: *u.Enabled}); err != nil {
 			return api.PeerStatus{}, apiErr(err, false)
 		}
 		rev = c.Revision
 	}
 	if u.AutoApply != nil {
-		if c, err = n.e.SetChannelAutoApply(ctx, engine.SetChannelAutoApplyRequest{ID: id, ExpectedRevision: rev, AutoApply: *u.AutoApply}); err != nil {
+		if c, err = n.e.SetChannelAutoApply(ctx, engineapi.SetChannelAutoApplyRequest{ID: id, ExpectedRevision: rev, AutoApply: *u.AutoApply}); err != nil {
 			return api.PeerStatus{}, apiErr(err, false)
 		}
 	}
@@ -634,7 +634,7 @@ func (n *Node) UpdateChannel(ctx context.Context, id string, u api.ChannelUpdate
 }
 
 func (n *Node) RemoveChannel(ctx context.Context, id string, revision int64) error {
-	return apiErr0(n.e.RemoveChannel(ctx, engine.RemoveChannelRequest{ID: id, ExpectedRevision: revision}))
+	return apiErr0(n.e.RemoveChannel(ctx, engineapi.RemoveChannelRequest{ID: id, ExpectedRevision: revision}))
 }
 
 func apiPending(d engineapi.Device) api.PendingPeer {
@@ -754,7 +754,7 @@ func (n *Node) Pair(ctx context.Context, addr string) (api.PairResult, error) {
 	return n.PairVia(ctx, addr, "")
 }
 func (n *Node) PairVia(ctx context.Context, addr, backend string) (api.PairResult, error) {
-	id, err := n.e.JoinByTicket(ctx, engine.JoinTicketRequest{BackendID: engineapi.PluginID(backend), RequestID: engineapi.RequestID("pair-" + randID()), Ticket: addr})
+	id, err := n.e.JoinByTicket(ctx, engineapi.JoinTicketRequest{BackendID: engineapi.PluginID(backend), RequestID: engineapi.RequestID("pair-" + randID()), Ticket: addr})
 	if err != nil {
 		return api.PairResult{}, apiErr(err, false)
 	}
@@ -765,7 +765,7 @@ func (n *Node) Join(ctx context.Context, code string) (api.PairResult, error) {
 	return n.JoinVia(ctx, code, "")
 }
 func (n *Node) JoinVia(ctx context.Context, code, backend string) (api.PairResult, error) {
-	id, err := n.e.JoinByCode(ctx, engine.JoinRequest{BackendID: engineapi.PluginID(backend), RequestID: engineapi.RequestID("join-" + randID()), Code: code})
+	id, err := n.e.JoinByCode(ctx, engineapi.JoinRequest{BackendID: engineapi.PluginID(backend), RequestID: engineapi.RequestID("join-" + randID()), Code: code})
 	if err != nil {
 		return api.PairResult{}, apiErr(err, true)
 	}
@@ -867,7 +867,7 @@ func (n *Node) Candidates(ctx context.Context) ([]api.Candidate, error) {
 }
 
 func (n *Node) PairCandidate(ctx context.Context, id, backendID string) (api.PairResult, error) {
-	op, err := n.e.PairCandidate(ctx, engine.PairCandidateRequest{RequestID: engineapi.RequestID("cand-" + randID()), DeviceID: id, BackendID: engineapi.PluginID(backendID)})
+	op, err := n.e.PairCandidate(ctx, engineapi.PairCandidateRequest{RequestID: engineapi.RequestID("cand-" + randID()), DeviceID: id, BackendID: engineapi.PluginID(backendID)})
 	if err != nil {
 		return api.PairResult{}, apiErr(err, false)
 	}
@@ -881,7 +881,7 @@ func (n *Node) IgnoreCandidate(ctx context.Context, id string, ignored bool) err
 func (n *Node) Reject(ctx context.Context, id string) error { return n.Unpair(ctx, id) }
 
 func (n *Node) RenamePeer(ctx context.Context, id string, in api.PeerRename) (api.PeerStatus, error) {
-	d, err := n.e.RenameDevice(ctx, engine.RenameDeviceRequest{ID: id, ExpectedRevision: in.Revision, Name: in.Name})
+	d, err := n.e.RenameDevice(ctx, engineapi.RenameDeviceRequest{ID: id, ExpectedRevision: in.Revision, Name: in.Name})
 	if err != nil {
 		return api.PeerStatus{}, apiErr(err, false)
 	}
@@ -893,11 +893,11 @@ func (n *Node) Unpair(ctx context.Context, id string) error {
 	if err != nil {
 		return apiErr(err, false)
 	}
-	return apiErr0(n.e.UnpairDevice(ctx, engine.UnpairDeviceRequest{ID: d.ID, ExpectedRevision: d.Revision}))
+	return apiErr0(n.e.UnpairDevice(ctx, engineapi.UnpairDeviceRequest{ID: d.ID, ExpectedRevision: d.Revision}))
 }
 
 func (n *Node) UnpairAt(ctx context.Context, id string, revision int64) error {
-	return apiErr0(n.e.UnpairDevice(ctx, engine.UnpairDeviceRequest{ID: id, ExpectedRevision: revision}))
+	return apiErr0(n.e.UnpairDevice(ctx, engineapi.UnpairDeviceRequest{ID: id, ExpectedRevision: revision}))
 }
 
 func (n *Node) Clipboard(ctx context.Context) (api.ClipboardView, error) {

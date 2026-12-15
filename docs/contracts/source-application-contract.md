@@ -4,7 +4,7 @@
 
 `source_application` is optional on clipboard snapshots, content inputs, content descriptors,
 history items, processor items, backend views, and peer clip headers.
-The Engine exports the shared `sourceapp.Application` as `engine.SourceApplication`.
+Engine and host code use `sourceapp.Application` directly.
 The previous unused `source_app` string is removed. This unreleased schema has no migration.
 
 | Field | Meaning | Bound |

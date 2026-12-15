@@ -79,7 +79,7 @@ func testDiagnosticRoutes(mux *http.ServeMux, n *host.Node) {
 		ctx := context.Background()
 		e := n.Engine()
 		text := "fixture-private-clipboard"
-		h, err := e.ImportContent(ctx, engine.ContentInput{Representations: []engineapi.RepresentationInput{{MIME: engine.MimeText, Size: int64(len(text)), Reader: strings.NewReader(text)}}})
+		h, err := e.ImportContent(ctx, engineapi.ContentInput{Representations: []engineapi.RepresentationInput{{MIME: engine.MimeText, Size: int64(len(text)), Reader: strings.NewReader(text)}}})
 		if err != nil {
 			http.Error(w, "fixture import failed", 500)
 			return

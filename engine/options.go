@@ -5,7 +5,6 @@ import (
 	"log/slog"
 
 	"github.com/uniclipboard/unic/engine/api"
-	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/delivery"
 	syncpolicy "github.com/uniclipboard/unic/engine/internal/policy"
 	"github.com/uniclipboard/unic/internal/relayclient"
@@ -35,11 +34,11 @@ type Options struct {
 	// Engine supplies a reader valid only during the call. The returned source
 	// must have a non-empty persistent reference and must remain readable.
 	// Engine never deletes host-managed files, including after a failed commit.
-	StoreReceivedFile      func(context.Context, api.ReceivedFile) (PersistentFileSource, error)
-	StoreReceivedDirectory func(context.Context, ReceivedDirectory) (StoredDirectory, error)
+	StoreReceivedFile      func(context.Context, api.ReceivedFile) (api.PersistentFileSource, error)
+	StoreReceivedDirectory func(context.Context, api.ReceivedDirectory) (api.StoredDirectory, error)
 	// LANDirectDestination selects a host-managed inbox and adopts completed
 	// files by reference. A nil callback leaves LAN Direct reception unavailable.
-	LANDirectDestination func() (LANDirectDestination, error)
+	LANDirectDestination func() (api.LANDirectDestination, error)
 	// DeferFileCleanup lets a clipboard host establish startup pins before physical reclamation.
 	DeferFileCleanup bool
 	// Settings is the complete configuration. The zero value means
@@ -56,7 +55,7 @@ type Options struct {
 	// ResolveFileRef rebuilds the FileSource of a file history kept by
 	// reference (see PersistentFileSource). Nil: such files cannot be read
 	// after a restart and report source_changed.
-	ResolveFileRef func(ref string) FileSource
+	ResolveFileRef func(ref string) api.FileSource
 	// History bounds the persistent local history; zero fields take defaults.
 	History api.HistoryOptions
 	// MigrationMode opens an offline import session. Start is forbidden;
@@ -72,13 +71,13 @@ type Options struct {
 	ProductEvents func(context.Context, api.ProductEvent)
 	// Tracer receives bounded, allowlisted span lifecycle callbacks outside the
 	// state mutex using standard-library and public Engine types only.
-	Tracer Tracer
+	Tracer api.Tracer
 	// Audit configures the local-only audit log. Nil uses defaults.
 	Audit *api.AuditOptions
 
 	// Plugins run in this process, in this order, before the engine is
 	// returned: Init and Start happen in New, Close when the engine closes.
-	Plugins []PluginInstance
+	Plugins []api.PluginInstance
 	// LuaPlugins run after Plugins, in this order, under the Lua sandbox.
 	LuaPlugins []api.LuaPluginSpec
 	// PluginOrder places named plugins in explicit processing order. Unlisted
@@ -96,7 +95,7 @@ type Options struct {
 	// RelayAuth supplies dynamic X-Unic-Relay-Key credentials (e.g. Cloud-managed
 	// device credentials) for an active relay origin without persisting secrets
 	// into config.toml or Engine settings.
-	RelayAuth RelayAuthProvider
+	RelayAuth api.RelayAuthProvider
 
 	// Test seams, reachable from this package's tests only.
 	extraBackends        []delivery.Backend
@@ -104,34 +103,6 @@ type Options struct {
 	rendezvous           *rendezvous.Client
 	relayClient          *relayclient.Client
 	configureRelayClient func(*relayclient.Config)
-}
-
-// RelayAuthProvider supplies dynamic control-plane credentials and handles
-// relay HTTP 401 unauthorized responses for a single canonical relay origin.
-//
-// AccessKey makes a single atomic credential + admission decision per request:
-//   - (key, true) with key != "": present this host-resolved credential
-//     (Cloud-managed or live manual/env fallback);
-//   - ("", true): send unauthenticated without X-Unic-Relay-Key on a permitted
-//     key-free self-hosted origin (never falling back to a client-creation snapshot);
-//   - ("", false): protected, disabled, stale, or mismatched origin denied;
-//     control-plane and SSE requests to it must not be sent.
-//
-// Implementations must not block AccessKey and must never return credentials
-// issued for a different origin.
-type RelayAuthProvider interface {
-	AccessKey(origin string) (key string, allow bool)
-	OnUnauthorized(ctx context.Context, origin, rejectedKey string) bool
-}
-
-// OfficialRelayAuthProvider adds Cloud-authenticated discovery and credential
-// preparation to a host's relay authentication provider. The directory is
-// unsupported in explicit relay mode and on legacy Cloud deployments.
-type OfficialRelayAuthProvider interface {
-	RelayAuthProvider
-	RelayDirectory(ctx context.Context, refresh bool) (recommended string, trustedOrigins []string, supported bool)
-	EnsureRelayOrigin(ctx context.Context, origin string) bool
-	EnsureDrainingRelayOrigin(ctx context.Context, origin string)
 }
 
 // DefaultSettings are the settings of a fresh install: everything syncs, up to
@@ -147,39 +118,46 @@ func (s Settings) Validate() error {
 	return publicError(syncpolicy.Settings(s).Validate())
 }
 
-func wrapStoreReceivedFile(f func(context.Context, api.ReceivedFile) (PersistentFileSource, error)) func(context.Context, api.ReceivedFile) (content.PersistentFileSource, error) {
+func wrapStoreReceivedFile(f func(context.Context, api.ReceivedFile) (api.PersistentFileSource, error)) func(context.Context, api.ReceivedFile) (api.PersistentFileSource, error) {
 	if f == nil {
 		return nil
 	}
-	return func(ctx context.Context, file api.ReceivedFile) (content.PersistentFileSource, error) {
+	return func(ctx context.Context, file api.ReceivedFile) (api.PersistentFileSource, error) {
 		source, err := f(ctx, file)
 		return hostPersistent(source), internalError(err)
 	}
 }
 
-func wrapStoreReceivedDirectory(f func(context.Context, ReceivedDirectory) (StoredDirectory, error)) func(context.Context, content.ReceivedDirectory) (content.StoredDirectory, error) {
+func wrapStoreReceivedDirectory(f func(context.Context, api.ReceivedDirectory) (api.StoredDirectory, error)) func(context.Context, api.ReceivedDirectory) (api.StoredDirectory, error) {
 	if f == nil {
 		return nil
 	}
-	return func(ctx context.Context, dir content.ReceivedDirectory) (content.StoredDirectory, error) {
-		result, err := f(ctx, ReceivedDirectory(dir))
-		return inStoredDirectory(result), internalError(err)
+	return func(ctx context.Context, dir api.ReceivedDirectory) (api.StoredDirectory, error) {
+		result, err := f(ctx, dir)
+		result.Files = convertList(result.Files, hostPersistent)
+		return result, internalError(err)
 	}
 }
 
-func wrapLANDirectDestination(f func() (LANDirectDestination, error)) func() (content.LANDirectDestination, error) {
+func wrapLANDirectDestination(f func() (api.LANDirectDestination, error)) func() (api.LANDirectDestination, error) {
 	if f == nil {
 		return nil
 	}
-	return func() (content.LANDirectDestination, error) {
+	return func() (api.LANDirectDestination, error) {
 		dest, err := f()
-		return destination(dest), internalError(err)
+		if adopt := dest.Adopt; adopt != nil {
+			dest.Adopt = func(path string, dir bool) (api.PersistentFileSource, error) {
+				src, err := adopt(path, dir)
+				return hostPersistent(src), internalError(err)
+			}
+		}
+		return dest, internalError(err)
 	}
 }
 
-func wrapResolveFileRef(f func(string) FileSource) func(string) content.FileSource {
+func wrapResolveFileRef(f func(string) api.FileSource) func(string) api.FileSource {
 	if f == nil {
 		return nil
 	}
-	return func(ref string) content.FileSource { return hostSource(f(ref)) }
+	return func(ref string) api.FileSource { return hostSource(f(ref)) }
 }

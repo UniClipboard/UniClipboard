@@ -9,7 +9,7 @@ import (
 
 func applyHistoryItem(t *testing.T, e *Engine, hb *clipboardHost, id api.HistoryID) {
 	t.Helper()
-	tk, err := e.BeginApplyHistory(bg, ApplyHistoryRequest{
+	tk, err := e.BeginApplyHistory(bg, api.ApplyHistoryRequest{
 		HistoryID:        id,
 		UserRestore:      true,
 		ExpectedEpoch:    hb.epoch,
@@ -33,7 +33,7 @@ func applyHistoryItem(t *testing.T, e *Engine, hb *clipboardHost, id api.History
 
 func searchHitIDs(t *testing.T, e *Engine, q api.HistorySearchQuery) []api.HistoryID {
 	t.Helper()
-	page, err := e.SearchHistory(bg, HistorySearchRequest{Query: q, Limit: 50})
+	page, err := e.SearchHistory(bg, api.HistorySearchRequest{Query: q, Limit: 50})
 	if err != nil {
 		t.Fatalf("SearchHistory(%+v): %v", q, err)
 	}
@@ -93,7 +93,7 @@ func TestSearchHistoryRecentUseSortAndPersistence(t *testing.T) {
 	}
 
 	// Cursor pagination under recent_use must return all items in exact order without gaps or duplicates.
-	p1, err := n.e.SearchHistory(bg, HistorySearchRequest{
+	p1, err := n.e.SearchHistory(bg, api.HistorySearchRequest{
 		Query: api.HistorySearchQuery{Sort: api.HistorySearchSortRecentUse},
 		Limit: 2,
 	})
@@ -103,7 +103,7 @@ func TestSearchHistoryRecentUseSortAndPersistence(t *testing.T) {
 	if len(p1.Hits) != 2 || p1.Hits[0].Item.ID != a.HistoryID || p1.Hits[1].Item.ID != c.HistoryID || p1.NextCursor == "" {
 		t.Fatalf("unexpected page 1: hits=%d cursor=%q", len(p1.Hits), p1.NextCursor)
 	}
-	p2, err := n.e.SearchHistory(bg, HistorySearchRequest{
+	p2, err := n.e.SearchHistory(bg, api.HistorySearchRequest{
 		Query:  api.HistorySearchQuery{Sort: api.HistorySearchSortRecentUse},
 		Limit:  2,
 		Cursor: p1.NextCursor,
@@ -116,7 +116,7 @@ func TestSearchHistoryRecentUseSortAndPersistence(t *testing.T) {
 	}
 
 	// Reusing a recent_use cursor with created_at must fail with CodeConflict.
-	if _, err := n.e.SearchHistory(bg, HistorySearchRequest{
+	if _, err := n.e.SearchHistory(bg, api.HistorySearchRequest{
 		Query:  api.HistorySearchQuery{Sort: api.HistorySearchSortCreatedAt},
 		Limit:  2,
 		Cursor: p1.NextCursor,
@@ -125,7 +125,7 @@ func TestSearchHistoryRecentUseSortAndPersistence(t *testing.T) {
 	}
 
 	// Invalid sort value must return CodeInvalidArgument.
-	if _, err := n.e.SearchHistory(bg, HistorySearchRequest{
+	if _, err := n.e.SearchHistory(bg, api.HistorySearchRequest{
 		Query: api.HistorySearchQuery{Sort: "bogus"},
 	}); code(err) != api.CodeInvalidArgument {
 		t.Fatalf("invalid sort err = %v, want CodeInvalidArgument", err)

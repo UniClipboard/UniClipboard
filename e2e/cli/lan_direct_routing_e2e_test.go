@@ -194,12 +194,12 @@ func hasLANFixtureDirectAudit(t *testing.T, sender *observabilityRun, op engine.
 
 func hasLANFixturePathAudit(t *testing.T, sender *observabilityRun, op engine.Operation, targetID, path string) bool {
 	t.Helper()
-	var traces engine.AuditListResult
+	var traces engineapi.AuditListResult
 	if json.Unmarshal(sender.get(t, "/v1/audit/traces?history_id="+string(op.HistoryID)), &traces) != nil {
 		t.Fatal("read send audit summaries")
 	}
 	for _, trace := range traces.Traces {
-		var detail engine.AuditTraceDetail
+		var detail engineapi.AuditTraceDetail
 		if json.Unmarshal(sender.get(t, "/v1/audit/traces/"+trace.TraceID), &detail) != nil {
 			t.Fatal("read send audit steps")
 		}

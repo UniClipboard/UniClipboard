@@ -79,7 +79,7 @@ func TestReconnectCatchupOverlappingRelayE2E(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	content, err := sender.ImportContent(ctx, engine.ContentInput{Representations: []engineapi.RepresentationInput{
+	content, err := sender.ImportContent(ctx, engineapi.ContentInput{Representations: []engineapi.RepresentationInput{
 		{MIME: engine.MimeText, Size: int64(len(body)), Reader: strings.NewReader(body)},
 	}})
 	if err != nil {
@@ -116,7 +116,7 @@ func TestReconnectCatchupOverlappingRelayE2E(t *testing.T) {
 
 	releaseDownload()
 	waitUntil(t, 5*time.Second, "late original Relay download was deduplicated and cleared", func() bool {
-		page, err := receiver.ListAuditTraces(ctx, engine.AuditListQuery{ReasonCode: "deduplicated"})
+		page, err := receiver.ListAuditTraces(ctx, engineapi.AuditListQuery{ReasonCode: "deduplicated"})
 		return err == nil && len(page.Traces) == 1 && relay.ActiveTransferCount() == 0
 	})
 	history := waitForHistoryText(t, receiver, senderID, body, 1)

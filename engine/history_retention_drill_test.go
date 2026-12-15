@@ -48,13 +48,13 @@ func TestHistoryRetentionTieBreakerAndPins(t *testing.T) {
 	}
 	ts := time.Now().Add(-time.Minute).UnixMilli()
 	importAt := func(recID, body string, tags []string) engineapi.HistoryID {
-		res, err := mig.ImportHistory(ctx, engine.HistoryImportRequest{
+		res, err := mig.ImportHistory(ctx, engineapi.HistoryImportRequest{
 			Source:      "w2-drill",
 			RecordID:    recID,
 			CreatedAtMs: ts,
 			UpdatedAtMs: ts,
 			Tags:        tags,
-			Content: engine.ContentInput{
+			Content: engineapi.ContentInput{
 				Representations: []engineapi.RepresentationInput{{
 					MIME: engine.MimeText, Size: int64(len(body)), Reader: strings.NewReader(body),
 				}},
@@ -105,7 +105,7 @@ func TestHistoryRetentionTieBreakerAndPins(t *testing.T) {
 
 	// Commit a third non-excluded item -> count exceeds MaxItems(2) by 1,
 	// forcing exactly one tie-broken victim between firstID (seq 1) and secondID (seq 2).
-	thirdLease, err := live.ImportContent(ctx, engine.ContentInput{
+	thirdLease, err := live.ImportContent(ctx, engineapi.ContentInput{
 		Representations: []engineapi.RepresentationInput{{
 			MIME: engine.MimeText, Size: 5, Reader: strings.NewReader("third"),
 		}},

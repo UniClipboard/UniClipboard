@@ -18,7 +18,7 @@ type failingCaptureEngine struct {
 
 func (*failingCaptureEngine) ReconcileClipboardFiles(context.Context, []string) error { return nil }
 
-func (e *failingCaptureEngine) ImportContent(context.Context, engine.ContentInput) (engineapi.ContentHandle, error) {
+func (e *failingCaptureEngine) ImportContent(context.Context, engineapi.ContentInput) (engineapi.ContentHandle, error) {
 	if e.failImport {
 		return engineapi.ContentHandle{}, &engine.Error{Code: engineapi.CodeLimitExceeded, Message: "image exceeds limit"}
 	}

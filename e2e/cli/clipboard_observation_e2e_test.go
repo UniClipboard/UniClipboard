@@ -145,7 +145,7 @@ func TestClipboardObservationProcessesE2E(t *testing.T) {
 		copy.Sequence, copy.CopyID = 7, "applied"
 		observe(copy, engineapi.DispUnchanged)
 
-		call("apply-history", engine.ApplyHistoryRequest{HistoryID: second.HistoryID, ExpectedEpoch: epoch, ExpectedSequence: 7}, &ticket)
+		call("apply-history", engineapi.ApplyHistoryRequest{HistoryID: second.HistoryID, ExpectedEpoch: epoch, ExpectedSequence: 7}, &ticket)
 		call("report", engineapi.ApplyResult{Token: ticket.Token, Outcome: engineapi.ApplyOutcomeDeferred, ErrorCode: "conflict"}, nil)
 		call("release", ticket.LeaseID, nil)
 		copy.Sequence, copy.CopyID, copy.LocalOnly = 8, "", true

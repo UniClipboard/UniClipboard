@@ -3,131 +3,26 @@ package engine
 import (
 	"context"
 	"io"
-	"os"
+	"slices"
 
 	"github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/engine/api/directory"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
-	"github.com/uniclipboard/unic/internal/directory"
-	"github.com/uniclipboard/unic/sourceapp"
 )
 
 // ContentReader streams the bytes of one part. Close it.
 type ContentReader content.Reader
 
-// FileSource lets the host keep a file where it is. The engine never learns a
-// path or URI: it calls Open whenever it needs the bytes. Open may be called
-// from any goroutine and more than once.
-type FileSource interface {
-	Open(ctx context.Context) (io.ReadCloser, api.FileMeta, error)
-}
-
-// PersistentFileSource is implemented by a FileSource whose file can be found
-// again after a restart. History then stores only the opaque reference (the
-// desktop uses the absolute path) with the size and Version seen at commit,
-// and never copies the file. The engine gives the reference back to
-// Options.ResolveFileRef; it is a secret like a path and never leaves the
-// database, a DTO, an event or a log.
-type PersistentFileSource interface {
-	FileSource
-	PersistentRef() string
-}
-
-// FileInput is a file. Give exactly one of Reader (the bytes are copied into
-// storage the engine owns) or Source (the file stays where it is).
-type FileInput struct {
-	Name   string // display name; never used as a path
-	MIME   string // default application/octet-stream
-	Size   int64  // exact size; may be 0
-	Reader io.Reader
-	Source FileSource
-}
-
-// SourceApplication is portable application provenance supplied by the host.
-type SourceApplication = sourceapp.Application
-
-// ContentInput is one clipboard item: alternative representations and files.
-type ContentInput struct {
-	SourceApplication *SourceApplication
-	ObservationKey    string // local copy-action marker; never transmitted
-	Representations   []api.RepresentationInput
-	Files             []FileInput
-	// FileImagePNG is a clipboard-supplied image alternative for a single
-	// file. It is retained for eligible external-channel sync and excluded from history.
-	FileImagePNG []byte
-}
-
-// DirectorySource supplies a selected directory without exposing host paths.
-// ReadDirectory returns an operation-local listing and verification callback.
-// Open returns identity metadata and an empty stream.
-type DirectorySource interface {
-	PersistentFileSource
-	ReadDirectory(context.Context) (DirectoryListing, error)
-}
-
-// LANDirectorySource exposes the same verified listing without the clipboard
-// wire's entry-count cap. The host still rejects unsafe paths and file types.
-type LANDirectorySource interface {
-	DirectorySource
-	ReadLANDirectory(context.Context) (DirectoryListing, error)
-}
-
-// LANDirectDestination belongs to the host. Adopt receives only completed
-// roots published under Directory and returns host-owned persistent references.
-type LANDirectDestination struct {
-	Directory string
-	Identity  os.FileInfo // expected destination identity, when the host can verify it
-	Adopt     func(path string, directory bool) (PersistentFileSource, error)
-}
-
-type DirectoryEntry struct {
-	Path      string
-	Directory bool
-	Size      int64
-	Source    FileSource
-}
-
-// ReceivedDirectory is a verified complete tree offered to a custom host store.
-// OpenFile readers are valid only during StoreReceivedDirectory.
-type ReceivedDirectory struct {
-	Manifest DirectoryManifest
-	OpenFile func(int) (io.ReadCloser, error)
-}
-
-type DirectoryManifest = directory.Manifest
-
-type DirectoryRoot = directory.Root
-
-type DirectoryManifestEntry = directory.Entry
-
-// StoredDirectory contains private root references interpreted only by the host.
-type StoredDirectory struct {
-	Files []PersistentFileSource
-	Roots []string
-}
-
-// DirectoryListing belongs to one preparation and is safe from other sends.
-type DirectoryListing struct {
-	Entries []DirectoryEntry
-	Verify  func(context.Context) error
-}
-
-const (
-	MimeDirectory = content.MimeDirectory
-)
-
-// FolderLister is implemented by a host directory source that can list one
-// level of the live folder. It never recurses.
-type FolderLister interface {
-	ListFolder(ctx context.Context, limit int) (entries []api.FolderEntry, truncated bool, err error)
-}
+// MimeDirectory identifies a structured directory manifest.
+const MimeDirectory = directory.MIME
 
 // ImportContent stores content so it can be sent. Original encoded image
 // representations are stored in private files. Other representations are copied into memory.
 // Files are copied (Reader) or kept where they are (Source). It returns a lease
 // the caller must release. On any error nothing is left behind.
-func (e *Engine) ImportContent(ctx context.Context, in ContentInput) (api.ContentHandle, error) {
-	result, err := e.sub.ImportContent(ctx, inContentInput(in))
+func (e *Engine) ImportContent(ctx context.Context, in api.ContentInput) (api.ContentHandle, error) {
+	result, err := e.sub.ImportContent(ctx, adaptContentSources(in))
 	return result, publicError(err)
 }
 
@@ -235,41 +130,26 @@ func (e *Engine) ReconcileClipboardFiles(ctx context.Context, paths []string) er
 	return publicError(e.maint.ReconcileClipboardFiles(ctx, paths))
 }
 
-func inContentInput(v ContentInput) content.Input {
-	return content.Input{
-		SourceApplication: v.SourceApplication,
-		ObservationKey:    v.ObservationKey,
-		Representations:   v.Representations,
-		Files:             convertList(v.Files, inFileInput),
-		FileImagePNG:      v.FileImagePNG,
+// Keep the validated file list stable across host reader callbacks.
+func adaptContentSources(in api.ContentInput) api.ContentInput {
+	in.Files = slices.Clone(in.Files)
+	for i := range in.Files {
+		in.Files[i].Source = hostSource(in.Files[i].Source)
 	}
+	return in
 }
 
-func inDirectoryEntry(v DirectoryEntry) content.DirectoryEntry {
-	return content.DirectoryEntry{Path: v.Path, Directory: v.Directory, Size: v.Size, Source: hostSource(v.Source)}
-}
-
-func inDirectoryListing(v DirectoryListing) content.DirectoryListing {
-	return content.DirectoryListing{Entries: convertList(v.Entries, inDirectoryEntry), Verify: v.Verify}
-}
-
-func inFileInput(v FileInput) content.FileInput {
-	return content.FileInput{
-		Name:   v.Name,
-		MIME:   v.MIME,
-		Size:   v.Size,
-		Reader: v.Reader,
-		Source: hostSource(v.Source),
+func adaptDirectorySources(list api.DirectoryListing) api.DirectoryListing {
+	list.Entries = slices.Clone(list.Entries)
+	for i := range list.Entries {
+		list.Entries[i].Source = hostSource(list.Entries[i].Source)
 	}
-}
-
-func inStoredDirectory(v StoredDirectory) content.StoredDirectory {
-	return content.StoredDirectory{Files: convertList(v.Files, hostPersistent), Roots: v.Roots}
+	return list
 }
 
 // Hosts can supply any combination of file capabilities. Preserve the
 // interfaces they actually implement, including optional folder listing.
-type fileSource struct{ FileSource }
+type fileSource struct{ api.FileSource }
 
 func (s fileSource) Open(ctx context.Context) (io.ReadCloser, api.FileMeta, error) {
 	r, m, err := s.FileSource.Open(ctx)
@@ -283,7 +163,7 @@ type persistent struct {
 
 func (p persistent) PersistentRef() string { return p.ref() }
 
-type folder struct{ FolderLister }
+type folder struct{ api.FolderLister }
 
 func (s folder) ListFolder(ctx context.Context, limit int) ([]api.FolderEntry, bool, error) {
 	entries, truncated, err := s.FolderLister.ListFolder(ctx, limit)
@@ -292,33 +172,33 @@ func (s folder) ListFolder(ctx context.Context, limit int) ([]api.FolderEntry, b
 
 type directorySource struct {
 	persistent
-	read func(context.Context) (DirectoryListing, error)
+	read func(context.Context) (api.DirectoryListing, error)
 }
 
-func (d directorySource) ReadDirectory(ctx context.Context) (content.DirectoryListing, error) {
+func (d directorySource) ReadDirectory(ctx context.Context) (api.DirectoryListing, error) {
 	entries, err := d.read(ctx)
-	return inDirectoryListing(entries), internalError(err)
+	return adaptDirectorySources(entries), internalError(err)
 }
 
 type lanDirectory struct {
 	directorySource
-	local func(context.Context) (DirectoryListing, error)
+	local func(context.Context) (api.DirectoryListing, error)
 }
 
-func (d lanDirectory) ReadLANDirectory(ctx context.Context) (content.DirectoryListing, error) {
+func (d lanDirectory) ReadLANDirectory(ctx context.Context) (api.DirectoryListing, error) {
 	entries, err := d.local(ctx)
-	return inDirectoryListing(entries), internalError(err)
+	return adaptDirectorySources(entries), internalError(err)
 }
 
-func hostSource(src FileSource) content.FileSource {
+func hostSource(src api.FileSource) api.FileSource {
 	if src == nil {
 		return nil
 	}
-	if p, ok := src.(PersistentFileSource); ok {
+	if p, ok := src.(api.PersistentFileSource); ok {
 		return hostPersistent(p)
 	}
 	f := fileSource{src}
-	if list, ok := src.(FolderLister); ok {
+	if list, ok := src.(api.FolderLister); ok {
 		return struct {
 			fileSource
 			folder
@@ -327,14 +207,14 @@ func hostSource(src FileSource) content.FileSource {
 	return f
 }
 
-func hostPersistent(src PersistentFileSource) content.PersistentFileSource {
+func hostPersistent(src api.PersistentFileSource) api.PersistentFileSource {
 	if src == nil {
 		return nil
 	}
 	p := persistent{fileSource{src}, src.PersistentRef}
-	f, canList := src.(FolderLister)
+	f, canList := src.(api.FolderLister)
 	switch d := src.(type) {
-	case LANDirectorySource:
+	case api.LANDirectorySource:
 		lan := lanDirectory{directorySource{p, d.ReadDirectory}, d.ReadLANDirectory}
 		if canList {
 			return struct {
@@ -343,7 +223,7 @@ func hostPersistent(src PersistentFileSource) content.PersistentFileSource {
 			}{lan, folder{f}}
 		}
 		return lan
-	case DirectorySource:
+	case api.DirectorySource:
 		dir := directorySource{p, d.ReadDirectory}
 		if canList {
 			return struct {
@@ -361,15 +241,4 @@ func hostPersistent(src PersistentFileSource) content.PersistentFileSource {
 		}
 		return p
 	}
-}
-
-func destination(d LANDirectDestination) content.LANDirectDestination {
-	dest := content.LANDirectDestination{Directory: d.Directory, Identity: d.Identity}
-	if adopt := d.Adopt; adopt != nil {
-		dest.Adopt = func(path string, dir bool) (content.PersistentFileSource, error) {
-			src, err := adopt(path, dir)
-			return hostPersistent(src), internalError(err)
-		}
-	}
-	return dest
 }

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/plugin"
 	"github.com/uniclipboard/unic/plugin/rpc"
 )
@@ -221,7 +222,7 @@ func (h *fakeHost) Notify(_ context.Context, m string) {
 	h.mu.Unlock()
 }
 
-func start(t *testing.T, spec Spec, opts Options, cfg plugin.Config) (plugin.Plugin, *fakeHost) {
+func start(t *testing.T, spec Spec, opts api.PluginProcessOptions, cfg plugin.Config) (plugin.Plugin, *fakeHost) {
 	t.Helper()
 	p := New(spec, opts)
 	host := &fakeHost{}
@@ -237,7 +238,7 @@ func start(t *testing.T, spec Spec, opts Options, cfg plugin.Config) (plugin.Plu
 }
 
 func TestProcessorAnnotates(t *testing.T) {
-	p, _ := start(t, exeSpec(t, "serve"), Options{}, nil)
+	p, _ := start(t, exeSpec(t, "serve"), api.PluginProcessOptions{}, nil)
 	proc := p.(plugin.Processor)
 
 	pc := newProc("write to a@b.example")
@@ -258,7 +259,7 @@ func TestProcessorAnnotates(t *testing.T) {
 }
 
 func TestActions(t *testing.T) {
-	p, _ := start(t, exeSpec(t, "serve"), Options{}, nil)
+	p, _ := start(t, exeSpec(t, "serve"), api.PluginProcessOptions{}, nil)
 	act := p.(plugin.Actor)
 	ctx := context.Background()
 
@@ -284,7 +285,7 @@ func TestActions(t *testing.T) {
 }
 
 func TestLargeInputText(t *testing.T) {
-	p, _ := start(t, exeSpec(t, "serve"), Options{ProcessTimeout: 5 * time.Second}, nil)
+	p, _ := start(t, exeSpec(t, "serve"), api.PluginProcessOptions{ProcessTimeout: 5 * time.Second}, nil)
 	pc := newProc(strings.Repeat("a@b ", 1<<19)) // 2 MiB
 	if err := p.(plugin.Processor).Process(context.Background(), pc); err != nil || !slices.Contains(pc.policy.Tags, "email") {
 		t.Fatalf("%v %v", pc.policy.Tags, err)
@@ -292,7 +293,7 @@ func TestLargeInputText(t *testing.T) {
 }
 
 func TestNotifyReachesHost(t *testing.T) {
-	p, host := start(t, exeSpec(t, "serve"), Options{}, nil)
+	p, host := start(t, exeSpec(t, "serve"), api.PluginProcessOptions{}, nil)
 	if err := p.(plugin.Processor).Process(context.Background(), newProc("please notify")); err != nil {
 		t.Fatal(err)
 	}
@@ -304,7 +305,7 @@ func TestNotifyReachesHost(t *testing.T) {
 }
 
 func TestPluginErrorsAreStableAndSessionSurvives(t *testing.T) {
-	p, _ := start(t, exeSpec(t, "serve"), Options{}, nil)
+	p, _ := start(t, exeSpec(t, "serve"), api.PluginProcessOptions{}, nil)
 	proc := p.(plugin.Processor)
 	ctx := context.Background()
 	for text, code := range map[string]string{"please panic": rpc.CodePanic, "fail now": rpc.CodeInternal, "badtag": rpc.CodeInvalidArgument} {
@@ -325,7 +326,7 @@ func TestPluginErrorsAreStableAndSessionSurvives(t *testing.T) {
 }
 
 func TestHangIsCancelledKilledAndRestarted(t *testing.T) {
-	opts := Options{ProcessTimeout: 80 * time.Millisecond, CancelGrace: 100 * time.Millisecond, Backoff: []time.Duration{20 * time.Millisecond}}
+	opts := api.PluginProcessOptions{ProcessTimeout: 80 * time.Millisecond, CancelGrace: 100 * time.Millisecond, Backoff: []time.Duration{20 * time.Millisecond}}
 	p, _ := start(t, exeSpec(t, "serve"), opts, nil)
 	proc := p.(plugin.Processor)
 	begin := time.Now()
@@ -343,7 +344,7 @@ func TestHangIsCancelledKilledAndRestarted(t *testing.T) {
 }
 
 func TestCrashRestartsThenGivesUp(t *testing.T) {
-	opts := Options{Backoff: []time.Duration{10 * time.Millisecond}, MaxRestarts: 2, RestartWindow: time.Minute}
+	opts := api.PluginProcessOptions{Backoff: []time.Duration{10 * time.Millisecond}, MaxRestarts: 2, RestartWindow: time.Minute}
 	p, _ := start(t, exeSpec(t, "serve"), opts, nil)
 	proc := p.(plugin.Processor)
 	crash := func() {
@@ -390,29 +391,29 @@ func TestStartFailures(t *testing.T) {
 	t.Run("digest mismatch", func(t *testing.T) {
 		s := exeSpec(t, "serve")
 		s.SHA256 = strings.Repeat("0", 64)
-		if err := New(s, Options{}).Init(ctx, &fakeHost{}, nil); err == nil {
+		if err := New(s, api.PluginProcessOptions{}).Init(ctx, &fakeHost{}, nil); err == nil {
 			t.Fatal("started a modified executable")
 		}
 	})
 	t.Run("missing digest", func(t *testing.T) {
 		s := exeSpec(t, "serve")
 		s.SHA256 = ""
-		if err := New(s, Options{}).Init(ctx, &fakeHost{}, nil); err == nil {
+		if err := New(s, api.PluginProcessOptions{}).Init(ctx, &fakeHost{}, nil); err == nil {
 			t.Fatal("started without a digest")
 		}
 	})
 	t.Run("garbage handshake", func(t *testing.T) {
-		if err := New(exeSpec(t, "garbage"), Options{StartTimeout: time.Second}).Init(ctx, &fakeHost{}, nil); err == nil {
+		if err := New(exeSpec(t, "garbage"), api.PluginProcessOptions{StartTimeout: time.Second}).Init(ctx, &fakeHost{}, nil); err == nil {
 			t.Fatal("accepted garbage")
 		}
 	})
 	t.Run("identity mismatch", func(t *testing.T) {
-		if err := New(exeSpec(t, "other-identity"), Options{StartTimeout: time.Second}).Init(ctx, &fakeHost{}, nil); err == nil {
+		if err := New(exeSpec(t, "other-identity"), api.PluginProcessOptions{StartTimeout: time.Second}).Init(ctx, &fakeHost{}, nil); err == nil {
 			t.Fatal("accepted a different plugin")
 		}
 	})
 	t.Run("invalid config", func(t *testing.T) {
-		err := New(exeSpec(t, "serve"), Options{}).Init(ctx, &fakeHost{}, plugin.Config{"bad": true})
+		err := New(exeSpec(t, "serve"), api.PluginProcessOptions{}).Init(ctx, &fakeHost{}, plugin.Config{"bad": true})
 		var re *rpc.Error
 		if !errors.As(err, &re) || re.Code != rpc.CodeInvalidConfig {
 			t.Fatalf("got %v", err)
@@ -421,7 +422,7 @@ func TestStartFailures(t *testing.T) {
 }
 
 func TestObserverReceivesEvents(t *testing.T) {
-	p, host := start(t, exeSpec(t, "serve"), Options{}, nil)
+	p, host := start(t, exeSpec(t, "serve"), api.PluginProcessOptions{}, nil)
 	obs, ok := p.(plugin.Observer)
 	if !ok {
 		t.Fatal("the proxy hides the observer capability")
@@ -455,7 +456,7 @@ func TestObserverReceivesEvents(t *testing.T) {
 func TestSubscriptionLimitsObserverEvents(t *testing.T) {
 	s := exeSpec(t, "serve")
 	s.Events = []string{plugin.EventCaptured, plugin.EventDeleted}
-	p, _ := start(t, s, Options{}, nil)
+	p, _ := start(t, s, api.PluginProcessOptions{}, nil)
 	var re *rpc.Error
 	err := p.(plugin.Observer).OnEvent(context.Background(), plugin.Event{Kind: plugin.EventCommitted, ItemID: "x"})
 	if !errors.As(err, &re) || re.Code != rpc.CodeInvalidArgument {
@@ -467,7 +468,7 @@ func TestSubscriptionLimitsObserverEvents(t *testing.T) {
 }
 
 func TestCloseEndsStubbornProcess(t *testing.T) {
-	p, _ := start(t, exeSpec(t, "ignore-eof"), Options{StopTimeout: 400 * time.Millisecond}, nil)
+	p, _ := start(t, exeSpec(t, "ignore-eof"), api.PluginProcessOptions{StopTimeout: 400 * time.Millisecond}, nil)
 	px := p.(interface{ current() *session })
 	s := px.current()
 	begin := time.Now()

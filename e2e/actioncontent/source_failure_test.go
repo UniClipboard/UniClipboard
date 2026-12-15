@@ -65,7 +65,7 @@ func TestSwallowedSourceFailureE2E(t *testing.T) {
 				t.Fatal(err)
 			}
 			source := &brokenSource{}
-			e, err := engine.New(ctx, engine.Options{DataDir: dir, ResolveFileRef: func(string) engine.FileSource { return source }, Plugins: []engine.PluginInstance{{Plugin: swallowingActor{}}}})
+			e, err := engine.New(ctx, engine.Options{DataDir: dir, ResolveFileRef: func(string) engineapi.FileSource { return source }, Plugins: []engineapi.PluginInstance{{Plugin: swallowingActor{}}}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -77,7 +77,7 @@ func TestSwallowedSourceFailureE2E(t *testing.T) {
 			if err = e.Start(ctx); err != nil {
 				t.Fatal(err)
 			}
-			h, err := e.ImportContent(ctx, engine.ContentInput{Files: []engine.FileInput{{Name: "synthetic.bin", Size: 4, Source: source}}})
+			h, err := e.ImportContent(ctx, engineapi.ContentInput{Files: []engineapi.FileInput{{Name: "synthetic.bin", Size: 4, Source: source}}})
 			if err != nil {
 				t.Fatal(err)
 			}

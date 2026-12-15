@@ -8,33 +8,17 @@ import (
 	"sync"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/identity"
 	"github.com/uniclipboard/unic/internal/relayclient"
 	"github.com/uniclipboard/unic/internal/relaycrypto"
 )
 
-// AuthProvider makes one atomic admission decision per request. A live
-// provider always replaces the static key, including on denial and retry.
-type AuthProvider interface {
-	AccessKey(origin string) (key string, allow bool)
-	OnUnauthorized(ctx context.Context, origin, rejectedKey string) bool
-}
-
-// OfficialAuthProvider adds Cloud-authenticated discovery and credential
-// preparation to a host's relay authentication provider. The directory is
-// unsupported in explicit relay mode and on legacy Cloud deployments.
-type OfficialAuthProvider interface {
-	AuthProvider
-	RelayDirectory(ctx context.Context, refresh bool) (recommended string, trustedOrigins []string, supported bool)
-	EnsureRelayOrigin(ctx context.Context, origin string) bool
-	EnsureDrainingRelayOrigin(ctx context.Context, origin string)
-}
-
 // Config describes one connection lifetime. An explicit URL disables discovery.
 type Config struct {
 	URL, AccessKey string
 	Limit          int64
-	Auth           AuthProvider
+	Auth           api.RelayAuthProvider
 	Client         *relayclient.Client
 	Configure      func(*relayclient.Config)
 	Owner          *identity.Identity
@@ -60,7 +44,7 @@ func (c Config) dial(origin, key string) (*relayclient.Client, error) {
 // start a subscription. An outbound route alone must never trigger a listing.
 type Fleet struct {
 	cfg      Config
-	official OfficialAuthProvider
+	official api.OfficialRelayAuthProvider
 	Primary  *Mailbox
 	wake     chan struct{}
 	wg       sync.WaitGroup
@@ -74,10 +58,10 @@ type Fleet struct {
 // A new fleet stays idle until Start, so the owner can drain the previous run.
 func Connect(ctx context.Context, cfg Config, current *Fleet) (*Fleet, bool, error) {
 	target := strings.TrimSpace(cfg.URL)
-	var official OfficialAuthProvider
+	var official api.OfficialRelayAuthProvider
 	cli := cfg.Client
 	if target == "" && cli == nil {
-		official, _ = cfg.Auth.(OfficialAuthProvider)
+		official, _ = cfg.Auth.(api.OfficialRelayAuthProvider)
 		target = relayclient.DefaultURL
 	}
 	if cli != nil && target == "" {

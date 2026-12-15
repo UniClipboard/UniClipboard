@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
@@ -152,7 +151,7 @@ func scenarioAuditPerfPersistence(t *testing.T) {
 		t.Fatalf("panel exit did not clear live usage and retain the peak: %+v", exitedPanel)
 	}
 	beforeIdle := auditPerfBackgroundRole(t, panelExited.BackgroundWindow, "system.quick_panel")
-	var panelIdle engine.AuditPluginPerfResult
+	var panelIdle engineapi.AuditPluginPerfResult
 	eventually(t, func() bool {
 		panelIdle = profile.snapshot()
 		return panelIdle.BackgroundWindow != nil && panelIdle.BackgroundWindow.SampleCount > panelExited.BackgroundWindow.SampleCount
@@ -191,12 +190,12 @@ func scenarioAuditPerfPersistence(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	must(t, profile.client.SetAuditRetention(ctx, 7))
-	traceID, captureErr := profile.client.RecordCaptureBlock(ctx, engine.CaptureBlockReport{OSMarker: "concealed"})
+	traceID, captureErr := profile.client.RecordCaptureBlock(ctx, engineapi.CaptureBlockReport{OSMarker: "concealed"})
 	must(t, captureErr)
 	if traceID == "" {
 		t.Fatal("capture block did not create a trace ID")
 	}
-	beforeList, listErr := profile.client.ListAuditTraces(ctx, engine.AuditListQuery{Limit: 1})
+	beforeList, listErr := profile.client.ListAuditTraces(ctx, engineapi.AuditListQuery{Limit: 1})
 	cancel()
 	must(t, listErr)
 	if beforeList.Availability.DiskLimitBytes != diskLimit || beforeList.Availability.RetentionDays != 7 || beforeList.Availability.DiskBytes <= 0 || beforeList.Availability.DiskBytes > diskLimit {
@@ -229,7 +228,7 @@ func scenarioAuditPerfPersistence(t *testing.T) {
 	}
 	receipt["service_pids"] = map[string]int{"before": oldServicePID, "after": newServicePID}
 	ctx, cancel = context.WithTimeout(context.Background(), 5*time.Second)
-	crossRestart, crossErr := profile.client.GetAuditPluginPerf(ctx, engine.AuditPluginPerfQuery{SinceMs: startMs, UntilMs: time.Now().UnixMilli(), Runtime: "all"})
+	crossRestart, crossErr := profile.client.GetAuditPluginPerf(ctx, engineapi.AuditPluginPerfQuery{SinceMs: startMs, UntilMs: time.Now().UnixMilli(), Runtime: "all"})
 	cancel()
 	must(t, crossErr)
 	snapshots["cross_restart_with_gap"] = crossRestart
@@ -249,7 +248,7 @@ func scenarioAuditPerfPersistence(t *testing.T) {
 	checks = append(checks, "cross-restart chart explicitly marks an observation gap")
 
 	ctx, cancel = context.WithTimeout(context.Background(), 5*time.Second)
-	historical, historyErr := profile.client.GetAuditPluginPerf(ctx, engine.AuditPluginPerfQuery{SinceMs: startMs, UntilMs: historicUntilMs, Runtime: "all"})
+	historical, historyErr := profile.client.GetAuditPluginPerf(ctx, engineapi.AuditPluginPerfQuery{SinceMs: startMs, UntilMs: historicUntilMs, Runtime: "all"})
 	cancel()
 	must(t, historyErr)
 	snapshots["historical_after_restart"] = historical
@@ -274,7 +273,7 @@ func scenarioAuditPerfPersistence(t *testing.T) {
 	}
 	checks = append(checks, "restart restored exact historical core and built-in samples and on-demand exit boundaries")
 	ctx, cancel = context.WithTimeout(context.Background(), 5*time.Second)
-	cueOnly, cueOnlyErr := profile.client.GetAuditPluginPerf(ctx, engine.AuditPluginPerfQuery{SinceMs: pulseRanges["cue"][0], UntilMs: pulseRanges["cue"][1], Runtime: "core"})
+	cueOnly, cueOnlyErr := profile.client.GetAuditPluginPerf(ctx, engineapi.AuditPluginPerfQuery{SinceMs: pulseRanges["cue"][0], UntilMs: pulseRanges["cue"][1], Runtime: "core"})
 	cancel()
 	must(t, cueOnlyErr)
 	snapshots["cue_custom_subrange_after_restart"] = cueOnly
@@ -307,13 +306,13 @@ func scenarioAuditPerfPersistence(t *testing.T) {
 	}
 	checks = append(checks, "custom historical subrange keeps resident memory baselines and excludes the later Stack pulse")
 	ctx, cancel = context.WithTimeout(context.Background(), 5*time.Second)
-	_, invalidPerfErr := profile.client.GetAuditPluginPerf(ctx, engine.AuditPluginPerfQuery{SinceMs: historicUntilMs + 1, UntilMs: startMs})
+	_, invalidPerfErr := profile.client.GetAuditPluginPerf(ctx, engineapi.AuditPluginPerfQuery{SinceMs: historicUntilMs + 1, UntilMs: startMs})
 	cancel()
 	if invalidPerfErr == nil {
 		t.Fatal("reversed performance interval was accepted")
 	}
 	ctx, cancel = context.WithTimeout(context.Background(), 5*time.Second)
-	_, invalidBGErr := profile.client.GetAuditBackgroundPerf(ctx, engine.AuditBackgroundPerfQuery{SinceMs: historicUntilMs + 1, UntilMs: startMs})
+	_, invalidBGErr := profile.client.GetAuditBackgroundPerf(ctx, engineapi.AuditBackgroundPerfQuery{SinceMs: historicUntilMs + 1, UntilMs: startMs})
 	cancel()
 	if invalidBGErr == nil {
 		t.Fatal("reversed background interval was accepted")
@@ -321,7 +320,7 @@ func scenarioAuditPerfPersistence(t *testing.T) {
 	checks = append(checks, "both historical endpoints reject reversed time ranges")
 	futureSince := time.Now().Add(2 * time.Second).UnixMilli()
 	ctx, cancel = context.WithTimeout(context.Background(), 5*time.Second)
-	future, futureErr := profile.client.GetAuditPluginPerf(ctx, engine.AuditPluginPerfQuery{SinceMs: futureSince, UntilMs: futureSince + 1000, Runtime: "core"})
+	future, futureErr := profile.client.GetAuditPluginPerf(ctx, engineapi.AuditPluginPerfQuery{SinceMs: futureSince, UntilMs: futureSince + 1000, Runtime: "core"})
 	cancel()
 	must(t, futureErr)
 	snapshots["future_empty_range_live_hosts"] = future
@@ -335,7 +334,7 @@ func scenarioAuditPerfPersistence(t *testing.T) {
 	checks = append(checks, "empty live range keeps current host row without inventing averages")
 
 	ctx, cancel = context.WithTimeout(context.Background(), 5*time.Second)
-	background, bgErr := profile.client.GetAuditBackgroundPerf(ctx, engine.AuditBackgroundPerfQuery{SinceMs: startMs, UntilMs: historicUntilMs, Limit: 20})
+	background, bgErr := profile.client.GetAuditBackgroundPerf(ctx, engineapi.AuditBackgroundPerfQuery{SinceMs: startMs, UntilMs: historicUntilMs, Limit: 20})
 	cancel()
 	must(t, bgErr)
 	snapshots["background_history_after_restart"] = background
@@ -369,7 +368,7 @@ func scenarioAuditPerfPersistence(t *testing.T) {
 	}
 	clippedUntil := matchedPeriod.EndedAtMs - 1
 	ctx, cancel = context.WithTimeout(context.Background(), 5*time.Second)
-	clipped, clippedErr := profile.client.GetAuditBackgroundPerf(ctx, engine.AuditBackgroundPerfQuery{
+	clipped, clippedErr := profile.client.GetAuditBackgroundPerf(ctx, engineapi.AuditBackgroundPerfQuery{
 		SinceMs: matchedPeriod.StartedAtMs, UntilMs: clippedUntil, Limit: 20,
 	})
 	cancel()
@@ -392,7 +391,7 @@ func scenarioAuditPerfPersistence(t *testing.T) {
 	checks = append(checks, "completed background status remains stable when the selected interval ends before completion")
 
 	ctx, cancel = context.WithTimeout(context.Background(), 5*time.Second)
-	afterList, listErr := profile.client.ListAuditTraces(ctx, engine.AuditListQuery{Limit: 1})
+	afterList, listErr := profile.client.ListAuditTraces(ctx, engineapi.AuditListQuery{Limit: 1})
 	cancel()
 	must(t, listErr)
 	if afterList.Availability.DiskLimitBytes != diskLimit || afterList.Availability.RetentionDays != 7 || afterList.Availability.DiskBytes <= 0 || afterList.Availability.DiskBytes > diskLimit {
@@ -403,7 +402,7 @@ func scenarioAuditPerfPersistence(t *testing.T) {
 
 	var exported bytes.Buffer
 	ctx, cancel = context.WithTimeout(context.Background(), 5*time.Second)
-	exportErr := profile.client.ExportAudit(ctx, "jsonl", engine.AuditListQuery{}, &exported)
+	exportErr := profile.client.ExportAudit(ctx, "jsonl", engineapi.AuditListQuery{}, &exported)
 	cancel()
 	must(t, exportErr)
 	if strings.Contains(exported.String(), "system.cue") || strings.Contains(exported.String(), "audit_perf_samples") {
@@ -420,7 +419,7 @@ func scenarioAuditPerfPersistence(t *testing.T) {
 	cancel()
 	must(t, clearErr)
 	ctx, cancel = context.WithTimeout(context.Background(), 5*time.Second)
-	cleared, clearQueryErr := profile.client.GetAuditPluginPerf(ctx, engine.AuditPluginPerfQuery{SinceMs: startMs, UntilMs: historicUntilMs, Runtime: "all"})
+	cleared, clearQueryErr := profile.client.GetAuditPluginPerf(ctx, engineapi.AuditPluginPerfQuery{SinceMs: startMs, UntilMs: historicUntilMs, Runtime: "all"})
 	cancel()
 	must(t, clearQueryErr)
 	snapshots["historical_after_clear"] = cleared
@@ -428,7 +427,7 @@ func scenarioAuditPerfPersistence(t *testing.T) {
 		t.Fatalf("ClearAudit left %d old performance samples", len(cleared.TimestampsMs))
 	}
 	ctx, cancel = context.WithTimeout(context.Background(), 5*time.Second)
-	clearedBG, clearBGErr := profile.client.GetAuditBackgroundPerf(ctx, engine.AuditBackgroundPerfQuery{SinceMs: startMs, UntilMs: historicUntilMs, Limit: 20})
+	clearedBG, clearBGErr := profile.client.GetAuditBackgroundPerf(ctx, engineapi.AuditBackgroundPerfQuery{SinceMs: startMs, UntilMs: historicUntilMs, Limit: 20})
 	cancel()
 	must(t, clearBGErr)
 	if len(clearedBG.Sessions) != 0 {
@@ -451,7 +450,7 @@ func scenarioAuditPerfPersistence(t *testing.T) {
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		queryCtx, queryCancel := context.WithTimeout(context.Background(), time.Second)
-		recent, queryErr := profile.client.GetAuditBackgroundPerf(queryCtx, engine.AuditBackgroundPerfQuery{
+		recent, queryErr := profile.client.GetAuditBackgroundPerf(queryCtx, engineapi.AuditBackgroundPerfQuery{
 			SinceMs: crashActive.BackgroundWindow.StartedAtMs,
 			UntilMs: time.Now().UnixMilli(), Limit: 20,
 		})
@@ -483,7 +482,7 @@ func scenarioAuditPerfPersistence(t *testing.T) {
 	time.Sleep(1200 * time.Millisecond)
 	profile.startService()
 	ctx, cancel = context.WithTimeout(context.Background(), 5*time.Second)
-	interrupted, interruptedErr := profile.client.GetAuditBackgroundPerf(ctx, engine.AuditBackgroundPerfQuery{SinceMs: crashActive.BackgroundWindow.StartedAtMs, UntilMs: time.Now().UnixMilli(), Limit: 20})
+	interrupted, interruptedErr := profile.client.GetAuditBackgroundPerf(ctx, engineapi.AuditBackgroundPerfQuery{SinceMs: crashActive.BackgroundWindow.StartedAtMs, UntilMs: time.Now().UnixMilli(), Limit: 20})
 	cancel()
 	must(t, interruptedErr)
 	snapshots["background_interrupted_after_crash"] = interrupted

@@ -12,7 +12,7 @@ import (
 	"github.com/uniclipboard/unic/engine/api"
 )
 
-func observeAutoContent(t *testing.T, e *Engine, epoch string, seq uint64, in ContentInput) api.ObservationResult {
+func observeAutoContent(t *testing.T, e *Engine, epoch string, seq uint64, in api.ContentInput) api.ObservationResult {
 	t.Helper()
 	h, err := e.ImportContent(bg, in)
 	if err != nil {
@@ -88,7 +88,7 @@ func TestBindingPolicyDirectionsAndExplicitBypass(t *testing.T) {
 		Images: api.SyncDirectionSendOnly,
 		Files:  api.SyncDirectionDisabled,
 	}
-	updated, err := a.e.SetBindingPolicy(bg, SetBindingPolicyRequest{
+	updated, err := a.e.SetBindingPolicy(bg, api.SetBindingPolicyRequest{
 		ID:               bindAB.ID,
 		ExpectedRevision: bindAB.Revision,
 		Policy:           polAB,
@@ -105,15 +105,15 @@ func TestBindingPolicyDirectionsAndExplicitBypass(t *testing.T) {
 	}
 
 	// CAS conflict and invalid policy rejection.
-	if _, err := a.e.SetBindingPolicy(bg, SetBindingPolicyRequest{ID: bindAB.ID, ExpectedRevision: bindAB.Revision, Policy: polAB}); code(err) != api.CodeConflict {
+	if _, err := a.e.SetBindingPolicy(bg, api.SetBindingPolicyRequest{ID: bindAB.ID, ExpectedRevision: bindAB.Revision, Policy: polAB}); code(err) != api.CodeConflict {
 		t.Fatalf("stale revision err = %v, want conflict", err)
 	}
-	if _, err := a.e.SetBindingPolicy(bg, SetBindingPolicyRequest{ID: bindAB.ID, ExpectedRevision: updated.Revision, Policy: api.BindingSyncPolicy{Text: "bad", Images: api.SyncDirectionBidirectional, Files: api.SyncDirectionBidirectional}}); code(err) != api.CodeInvalidArgument {
+	if _, err := a.e.SetBindingPolicy(bg, api.SetBindingPolicyRequest{ID: bindAB.ID, ExpectedRevision: updated.Revision, Policy: api.BindingSyncPolicy{Text: "bad", Images: api.SyncDirectionBidirectional, Files: api.SyncDirectionBidirectional}}); code(err) != api.CodeInvalidArgument {
 		t.Fatalf("invalid policy err = %v, want invalid_argument", err)
 	}
 
 	// 1. Automatic text copy on A is blocked by Text=receive_only (filtered, not sent to B).
-	resText := observeAutoContent(t, a.e, "ep-a", 2, ContentInput{
+	resText := observeAutoContent(t, a.e, "ep-a", 2, api.ContentInput{
 		Representations: []api.RepresentationInput{{MIME: MimeText, Size: 9, Reader: strings.NewReader("auto-text")}},
 	})
 	if resText.Disposition != api.DispDisabled || resText.OperationID != "" {
@@ -134,7 +134,7 @@ func TestBindingPolicyDirectionsAndExplicitBypass(t *testing.T) {
 
 	// 3. Automatic image copy on A IS allowed by Images=send_only.
 	pngBytes := tinyPNG(t, 10, 20, 30)
-	resImg := observeAutoContent(t, a.e, "ep-a", 3, ContentInput{
+	resImg := observeAutoContent(t, a.e, "ep-a", 3, api.ContentInput{
 		Representations: []api.RepresentationInput{{MIME: MimePNG, Size: int64(len(pngBytes)), Reader: bytes.NewReader(pngBytes)}},
 	})
 	if resImg.Disposition != api.DispSubmitted || resImg.OperationID == "" {
@@ -150,7 +150,7 @@ func TestBindingPolicyDirectionsAndExplicitBypass(t *testing.T) {
 	//    - Text from B is ALLOWED (Text=receive_only).
 	// Use a distinct image so B dispatches it to A's receive policy.
 	bPNG := tinyPNG(t, 10, 20, 31)
-	resBImg := observeAutoContent(t, b.e, "ep-b", 2, ContentInput{
+	resBImg := observeAutoContent(t, b.e, "ep-b", 2, api.ContentInput{
 		Representations: []api.RepresentationInput{{MIME: MimePNG, Size: int64(len(bPNG)), Reader: bytes.NewReader(bPNG)}},
 	})
 	if resBImg.Disposition != api.DispSubmitted {
@@ -158,7 +158,7 @@ func TestBindingPolicyDirectionsAndExplicitBypass(t *testing.T) {
 	}
 	_ = waitSend(t, b.e, resBImg.OperationID)
 
-	resBText := observeAutoContent(t, b.e, "ep-b", 3, ContentInput{
+	resBText := observeAutoContent(t, b.e, "ep-b", 3, api.ContentInput{
 		Representations: []api.RepresentationInput{{MIME: MimeText, Size: 11, Reader: strings.NewReader("from-b-text")}},
 	})
 	if resBText.Disposition != api.DispSubmitted {
@@ -173,7 +173,7 @@ func TestBindingPolicyDirectionsAndExplicitBypass(t *testing.T) {
 	}
 
 	// 5. Mixed [Text + PNG] from B to A: A keeps Text and strips PNG per receive policy!
-	resBMixed := observeAutoContent(t, b.e, "ep-b", 4, ContentInput{
+	resBMixed := observeAutoContent(t, b.e, "ep-b", 4, api.ContentInput{
 		Representations: []api.RepresentationInput{
 			{MIME: MimeText, Size: 10, Reader: strings.NewReader("mixed-text")},
 			{MIME: MimePNG, Size: int64(len(pngBytes)), Reader: bytes.NewReader(pngBytes)},
@@ -193,7 +193,7 @@ func TestBindingPolicyDirectionsAndExplicitBypass(t *testing.T) {
 
 	// 6. Upper-layer ceiling: disabling Images at backend level cannot be bypassed by binding bidirectional.
 	updateSettings(t, a.e, policy(api.BackendTailcat, func(p *api.BackendSyncPolicy) { p.Images = false }))
-	if _, err := a.e.SetBindingPolicy(bg, SetBindingPolicyRequest{
+	if _, err := a.e.SetBindingPolicy(bg, api.SetBindingPolicyRequest{
 		ID:               bindAB.ID,
 		ExpectedRevision: updated.Revision,
 		Policy:           DefaultBindingSyncPolicy(),
@@ -201,7 +201,7 @@ func TestBindingPolicyDirectionsAndExplicitBypass(t *testing.T) {
 		t.Fatal(err)
 	}
 	pngBytes2 := tinyPNG(t, 90, 80, 70)
-	resCeil := observeAutoContent(t, a.e, "ep-a", 4, ContentInput{
+	resCeil := observeAutoContent(t, a.e, "ep-a", 4, api.ContentInput{
 		Representations: []api.RepresentationInput{{MIME: MimePNG, Size: int64(len(pngBytes2)), Reader: bytes.NewReader(pngBytes2)}},
 	})
 	if resCeil.Disposition != api.DispDisabled || resCeil.OperationID != "" {
@@ -209,7 +209,7 @@ func TestBindingPolicyDirectionsAndExplicitBypass(t *testing.T) {
 	}
 
 	// 7. Subsequent new transfer after policy update takes effect immediately on the same connection.
-	resNext := observeAutoContent(t, a.e, "ep-a", 5, ContentInput{
+	resNext := observeAutoContent(t, a.e, "ep-a", 5, api.ContentInput{
 		Representations: []api.RepresentationInput{{MIME: MimeText, Size: 10, Reader: strings.NewReader("after-edit")}},
 	})
 	if resNext.Disposition != api.DispSubmitted {

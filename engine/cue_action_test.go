@@ -150,7 +150,7 @@ func TestCueActionSpecValidation(t *testing.T) {
 			}
 			_, err := engine.New(ctx, engine.Options{
 				DataDir: cueTestDir(t),
-				Plugins: []engine.PluginInstance{{Plugin: a}},
+				Plugins: []engineapi.PluginInstance{{Plugin: a}},
 			})
 			if err == nil {
 				t.Fatalf("expected invalid_config error for %s", tc.name)
@@ -225,7 +225,7 @@ func TestCueActionOpenURLAndNotifyEffects(t *testing.T) {
 
 	eng, err := engine.New(ctx, engine.Options{
 		DataDir: cueTestDir(t),
-		Plugins: []engine.PluginInstance{{Plugin: actor}},
+		Plugins: []engineapi.PluginInstance{{Plugin: actor}},
 	})
 	if err != nil {
 		t.Fatalf("engine.New failed: %v", err)
@@ -237,7 +237,7 @@ func TestCueActionOpenURLAndNotifyEffects(t *testing.T) {
 
 	commit := func(text, reqID string) engineapi.HistoryID {
 		t.Helper()
-		h, err := eng.ImportContent(ctx, engine.ContentInput{
+		h, err := eng.ImportContent(ctx, engineapi.ContentInput{
 			Representations: []engineapi.RepresentationInput{{MIME: engine.MimeText, Reader: strings.NewReader(text), Size: int64(len(text))}},
 		})
 		if err != nil {
@@ -281,7 +281,7 @@ func TestCueActionOpenURLAndNotifyEffects(t *testing.T) {
 
 	// notify succeeds without creating history.
 	hidNotice := commit("ok-notice", "req-notice")
-	beforePage, err := eng.ListHistory(ctx, engine.ListHistoryRequest{Limit: 50})
+	beforePage, err := eng.ListHistory(ctx, engineapi.ListHistoryRequest{Limit: 50})
 	if err != nil {
 		t.Fatalf("ListHistory failed: %v", err)
 	}
@@ -292,7 +292,7 @@ func TestCueActionOpenURLAndNotifyEffects(t *testing.T) {
 	if res.HistoryID != "" || res.Effect == nil || res.Effect.Kind != plugin.ActionEffectNotify || res.Effect.Notice != "Saved to Flomo" {
 		t.Fatalf("unexpected notify result: %+v", res)
 	}
-	afterPage, err := eng.ListHistory(ctx, engine.ListHistoryRequest{Limit: 50})
+	afterPage, err := eng.ListHistory(ctx, engineapi.ListHistoryRequest{Limit: 50})
 	if err != nil {
 		t.Fatalf("ListHistory failed: %v", err)
 	}
@@ -405,7 +405,7 @@ return {
 	var matches []engineapi.CueMatch
 	eng, err := engine.New(ctx, engine.Options{
 		DataDir: cueTestDir(t),
-		Plugins: []engine.PluginInstance{
+		Plugins: []engineapi.PluginInstance{
 			{Plugin: classifier, Builtin: true},
 			{Plugin: imgActor},
 		},
@@ -481,7 +481,7 @@ return {
 	}
 
 	// End-to-end Lua execution of open_url and notify (without any processor).
-	h, err := eng.ImportContent(ctx, engine.ContentInput{
+	h, err := eng.ImportContent(ctx, engineapi.ContentInput{
 		Representations: []engineapi.RepresentationInput{{
 			MIME:   engine.MimeText,
 			Reader: strings.NewReader("Check PROJ-99 please"),

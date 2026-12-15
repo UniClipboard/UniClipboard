@@ -18,7 +18,7 @@ import (
 
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
-	"github.com/uniclipboard/unic/internal/directory"
+	"github.com/uniclipboard/unic/engine/api/directory"
 
 	"github.com/uniclipboard/unic/app/service/internal/host"
 	"github.com/uniclipboard/unic/internal/clip"
@@ -156,7 +156,7 @@ func directoryTestRoutes(mux *http.ServeMux, n *host.Node) {
 		if in.Mode == "manifest-limit" {
 			data = append(data, []byte(strings.Repeat(" ", directory.MaxManifest))...)
 		}
-		h, err := n.Engine().ImportContent(r.Context(), engine.ContentInput{Representations: []engineapi.RepresentationInput{{MIME: directory.MIME, Size: int64(len(data)), Reader: strings.NewReader(string(data))}}, Files: []engine.FileInput{{Name: "member", Size: 1, Reader: strings.NewReader("x")}}})
+		h, err := n.Engine().ImportContent(r.Context(), engineapi.ContentInput{Representations: []engineapi.RepresentationInput{{MIME: directory.MIME, Size: int64(len(data)), Reader: strings.NewReader(string(data))}}, Files: []engineapi.FileInput{{Name: "member", Size: 1, Reader: strings.NewReader("x")}}})
 		if err != nil {
 			w.WriteHeader(500)
 			return

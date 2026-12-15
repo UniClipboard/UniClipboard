@@ -17,8 +17,8 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
-	"github.com/uniclipboard/unic/engine"
 	api "github.com/uniclipboard/unic/internal/localapi"
+	"github.com/uniclipboard/unic/sourceapp"
 )
 
 // Failure inventory precedes implementation: API metadata dropped during projection;
@@ -38,12 +38,12 @@ func scenarioSourceApplication(t *testing.T) {
 	if err := png.Encode(&encoded, img); err != nil {
 		t.Fatal(err)
 	}
-	application := func(name string, icon []byte) *engine.SourceApplication {
-		return &engine.SourceApplication{Platform: "darwin", Identifier: "org.example.Editor", Name: name, Attribution: "source_marker", IconPNG: icon}
+	application := func(name string, icon []byte) *sourceapp.Application {
+		return &sourceapp.Application{Platform: "darwin", Identifier: "org.example.Editor", Name: name, Attribution: "source_marker", IconPNG: icon}
 	}
 	cases := []struct {
 		name, label string
-		app         *engine.SourceApplication
+		app         *sourceapp.Application
 		icon        bool
 	}{
 		{"icon", "Example Editor", application("Example Editor", encoded.Bytes()), true},

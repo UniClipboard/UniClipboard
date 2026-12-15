@@ -1,5 +1,7 @@
 package api
 
+import "context"
+
 // Lifecycle is where an instance is in its life.
 type Lifecycle string
 
@@ -74,4 +76,51 @@ const (
 type ObjectRef struct {
 	Type string `json:"type"` // "operation"
 	ID   string `json:"id"`
+}
+
+// InstanceID changes with every New.
+type InstanceID string
+
+// Self identifies this device.
+type Self struct {
+	ID   DeviceID `json:"id"`
+	Name string   `json:"name"`
+}
+
+// Event announces one change. It carries no content and no secrets. Events are
+// hints: the State is the truth, so a consumer that misses one just re-reads.
+type Event struct {
+	InstanceID InstanceID  `json:"instance_id"`
+	Revision   uint64      `json:"revision,string"`
+	AtMs       int64       `json:"at_ms"`
+	Kind       EventKind   `json:"kind"`
+	Objects    []ObjectRef `json:"objects,omitempty"`
+}
+
+// RelayAuthProvider supplies dynamic control-plane credentials and handles
+// relay HTTP 401 unauthorized responses for a single canonical relay origin.
+//
+// AccessKey makes a single atomic credential + admission decision per request:
+//   - (key, true) with key != "": present this host-resolved credential
+//     (Cloud-managed or live manual/env fallback);
+//   - ("", true): send unauthenticated without X-Unic-Relay-Key on a permitted
+//     key-free self-hosted origin (never falling back to a client-creation snapshot);
+//   - ("", false): protected, disabled, stale, or mismatched origin denied;
+//     control-plane and SSE requests to it must not be sent.
+//
+// Implementations must not block AccessKey and must never return credentials
+// issued for a different origin.
+type RelayAuthProvider interface {
+	AccessKey(origin string) (key string, allow bool)
+	OnUnauthorized(ctx context.Context, origin, rejectedKey string) bool
+}
+
+// OfficialRelayAuthProvider adds Cloud-authenticated discovery and credential
+// preparation to a host's relay authentication provider. The directory is
+// unsupported in explicit relay mode and on legacy Cloud deployments.
+type OfficialRelayAuthProvider interface {
+	RelayAuthProvider
+	RelayDirectory(ctx context.Context, refresh bool) (recommended string, trustedOrigins []string, supported bool)
+	EnsureRelayOrigin(ctx context.Context, origin string) bool
+	EnsureDrainingRelayOrigin(ctx context.Context, origin string)
 }

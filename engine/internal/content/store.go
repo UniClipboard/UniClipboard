@@ -20,12 +20,13 @@ import (
 	"unicode/utf8"
 
 	"github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/engine/api/directory"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/internal/clip"
-	"github.com/uniclipboard/unic/internal/directory"
 	"github.com/uniclipboard/unic/internal/wire"
 	"github.com/uniclipboard/unic/plugin/rpc"
+	"github.com/uniclipboard/unic/sourceapp"
 )
 
 const (
@@ -99,16 +100,16 @@ type Part struct {
 	TreeRoots []string
 	Cache     string
 	Desc      api.PartDescriptor
-	Data      []byte       // representation
-	Path      string       // file or representation the engine owns
-	SHA256    string       // original image digest, in lowercase hexadecimal
-	Source    FileSource   // file the host keeps
-	Meta      api.FileMeta // source identity observed at import
+	Data      []byte         // representation
+	Path      string         // file or representation the engine owns
+	SHA256    string         // original image digest, in lowercase hexadecimal
+	Source    api.FileSource // file the host keeps
+	Meta      api.FileMeta   // source identity observed at import
 }
 
 // Object lives while a lease, reader, operation or received item holds it.
 type Object struct {
-	Source    *SourceApplication
+	Source    *sourceapp.Application
 	CopyID    string
 	tree      *directorySnapshot // validated once under treeMu, immutable after installation
 	treeMu    sync.Mutex
@@ -329,7 +330,7 @@ func (cs *Store) FileReference(ctx context.Context, lease api.LeaseID, part api.
 		return "", perr
 	}
 	defer cs.Drop(c)
-	source, ok := p.Source.(PersistentFileSource)
+	source, ok := p.Source.(api.PersistentFileSource)
 	if !ok || p.Desc.Kind != api.PartFile {
 		return "", fault.New(api.CodeUnsupported, "this file has no host reference")
 	}
@@ -509,7 +510,7 @@ type importPlan struct {
 	total, owned int64
 }
 
-func (in Input) plan(limit int64) (importPlan, *fault.Error) {
+func planImport(in api.ContentInput, limit int64) (importPlan, *fault.Error) {
 	if in.SourceApplication.Validate() != nil {
 		return importPlan{}, fault.New(api.CodeInvalidArgument, "invalid source application metadata")
 	}
@@ -555,8 +556,8 @@ func (in Input) plan(limit int64) (importPlan, *fault.Error) {
 	return importPlan{formats: mimes, total: total, owned: owned}, nil
 }
 
-func (cs *Store) Import(ctx context.Context, in Input, limit int64, reclaim func(int64) bool, wantsFileImage func() bool) (api.ContentHandle, error) {
-	plan, err := in.plan(limit)
+func (cs *Store) Import(ctx context.Context, in api.ContentInput, limit int64, reclaim func(int64) bool, wantsFileImage func() bool) (api.ContentHandle, error) {
+	plan, err := planImport(in, limit)
 	if err != nil {
 		return api.ContentHandle{}, err
 	}
@@ -585,7 +586,7 @@ func (cs *Store) Import(ctx context.Context, in Input, limit int64, reclaim func
 }
 
 // Append only complete parts so one release can roll back a partial import.
-func (cs *Store) readParts(ctx context.Context, c *Object, in Input, formats []string) *fault.Error {
+func (cs *Store) readParts(ctx context.Context, c *Object, in api.ContentInput, formats []string) *fault.Error {
 	for i, r := range in.Representations {
 		r.MIME = formats[i]
 		p, err := cs.importRepresentation(ctx, c, r)
@@ -628,9 +629,9 @@ func (cs *Store) importRepresentation(ctx context.Context, c *Object, r api.Repr
 	return &Part{Data: buf, Desc: api.PartDescriptor{ID: c.NextPart(), Kind: api.PartRepresentation, MIME: r.MIME, Size: r.Size}}, nil
 }
 
-func (cs *Store) importFile(ctx context.Context, c *Object, i int, f FileInput) (*Part, *fault.Error) {
+func (cs *Store) importFile(ctx context.Context, c *Object, i int, f api.FileInput) (*Part, *fault.Error) {
 	mime := cmp.Or(strings.ToLower(strings.TrimSpace(f.MIME)), DefaultFileMIME)
-	if _, ok := f.Source.(DirectorySource); ok {
+	if _, ok := f.Source.(api.DirectorySource); ok {
 		if f.Size != 0 {
 			return nil, fault.New(api.CodeInvalidArgument, "directory reference size must be zero")
 		}
@@ -647,7 +648,7 @@ func (cs *Store) importFile(ctx context.Context, c *Object, i int, f FileInput) 
 			return nil, fault.New(api.CodeInvalidArgument, "a file's size differs from the declared size")
 		}
 		p.Source, p.Meta, p.Desc.Referenced = f.Source, meta, true
-		if source, ok := f.Source.(PersistentFileSource); ok && cs.Cache != nil {
+		if source, ok := f.Source.(api.PersistentFileSource); ok && cs.Cache != nil {
 			p.Cache, _ = cs.Cache.pinPath(source.PersistentRef())
 		}
 
@@ -669,23 +670,23 @@ func (cs *Store) importFile(ctx context.Context, c *Object, i int, f FileInput) 
 }
 
 // The optional clipboard image must never evict history to make room.
-func (cs *Store) reserveFileImage(in Input, wantsFileImage func() bool) bool {
+func (cs *Store) reserveFileImage(in api.ContentInput, wantsFileImage func() bool) bool {
 	if len(in.Files) != 1 || len(in.FileImagePNG) == 0 || len(in.FileImagePNG) > rpc.MaxSyncBytes || !wantsFileImage() {
 		return false
 	}
-	if _, isDirectory := in.Files[0].Source.(DirectorySource); isDirectory {
+	if _, isDirectory := in.Files[0].Source.(api.DirectorySource); isDirectory {
 		return false
 	}
 	_, err := png.DecodeConfig(bytes.NewReader(in.FileImagePNG))
 	return err == nil && cs.Reserve(int64(len(in.FileImagePNG))) == 0
 }
 
-func localFileReferences(in Input) bool {
+func localFileReferences(in api.ContentInput) bool {
 	if len(in.Representations) != 0 || in.FileImagePNG != nil {
 		return false
 	}
 	for _, file := range in.Files {
-		if _, ok := file.Source.(PersistentFileSource); !ok || file.Reader != nil {
+		if _, ok := file.Source.(api.PersistentFileSource); !ok || file.Reader != nil {
 			return false
 		}
 	}

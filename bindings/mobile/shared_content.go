@@ -51,7 +51,7 @@ func (m *Engine) CommitSharedItem(dir, deviceIDsJSON string) (string, error) {
 		return "", wrapErr(err)
 	}
 
-	in := engine.ContentInput{}
+	in := engineapi.ContentInput{}
 	switch item.Kind {
 	case "text":
 		in.Representations = []engineapi.RepresentationInput{{
@@ -78,7 +78,7 @@ func (m *Engine) CommitSharedItem(dir, deviceIDsJSON string) (string, error) {
 				MIME: item.MIME, Size: info.Size(), Reader: file,
 			}}
 		} else {
-			in.Files = []engine.FileInput{{
+			in.Files = []engineapi.FileInput{{
 				Name: item.Name, MIME: item.MIME, Size: info.Size(), Reader: file,
 			}}
 		}

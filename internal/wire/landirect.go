@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/uniclipboard/unic/internal/directory"
+	"github.com/uniclipboard/unic/engine/api/directory"
 )
 
 const (

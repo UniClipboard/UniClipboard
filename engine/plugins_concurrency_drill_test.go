@@ -101,7 +101,7 @@ func TestPluginInstanceActionConcurrencyDrill(t *testing.T) {
 	e, err := engine.New(ctx, engine.Options{
 		DataDir:  t.TempDir(),
 		Settings: engine.DefaultSettings(),
-		Plugins: []engine.PluginInstance{
+		Plugins: []engineapi.PluginInstance{
 			{Plugin: pluginA, Builtin: true},
 			{Plugin: pluginB, Builtin: true},
 		},
@@ -138,7 +138,7 @@ func TestPluginInstanceActionConcurrencyDrill(t *testing.T) {
 	keyAQuick := keyFor(pluginA.id, "quick")
 	keyBQuick := keyFor(pluginB.id, "quick")
 
-	lease, err := e.ImportContent(ctx, engine.ContentInput{
+	lease, err := e.ImportContent(ctx, engineapi.ContentInput{
 		Representations: []engineapi.RepresentationInput{{
 			MIME: engine.MimeText, Size: 10, Reader: strings.NewReader("drill-item"),
 		}},
@@ -214,7 +214,7 @@ func TestPluginInstanceActionConcurrencyDrill(t *testing.T) {
 		t.Fatalf("callback entry/exit mismatch: A=%d/%d B=%d/%d",
 			pluginA.entries.Load(), pluginA.exits.Load(), pluginB.entries.Load(), pluginB.exits.Load())
 	}
-	hist, err := e.ListHistory(ctx, engine.ListHistoryRequest{Limit: 10})
+	hist, err := e.ListHistory(ctx, engineapi.ListHistoryRequest{Limit: 10})
 	if err != nil || len(hist.Items) != 1 || hist.Items[0].ID != histID {
 		t.Fatalf("history changed unexpectedly: %+v err=%v", hist, err)
 	}

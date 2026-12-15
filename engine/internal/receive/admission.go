@@ -7,13 +7,12 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/engine/api/directory"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/observability"
 	"github.com/uniclipboard/unic/engine/internal/policy"
-	"github.com/uniclipboard/unic/internal/audit"
 	"github.com/uniclipboard/unic/internal/clip"
-	"github.com/uniclipboard/unic/internal/directory"
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/internal/wire"
 	"github.com/uniclipboard/unic/plugin/rpc"
@@ -57,7 +56,7 @@ type receiveTicket struct {
 	backendPolicy     api.BackendSyncPolicy
 	admittedPolicy    api.BackendSyncPolicy
 	auditGen          int64
-	auditTransfer     *audit.ReceiveTransfer
+	auditTransfer     *api.AuditReceiveTransfer
 }
 
 func (s *Service) dedupRecord(k store.DedupKey) store.Dedup {

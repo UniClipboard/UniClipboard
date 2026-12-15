@@ -103,7 +103,7 @@ func (t *Target) resolve(route api.TransportRoute, receipt audit.ReceiptStage, o
 
 func (t *Target) Record(r *audit.Recorder, ref, attempt, operation, path string) {
 	r.UpsertTarget(ref, attempt, t.TargetRecord)
-	meta := &audit.StepMeta{
+	meta := &api.AuditStepMeta{
 		TargetID: t.TargetID, TargetKind: t.TargetKind, BackendID: t.BackendID,
 		Route: t.Route, TransportPath: path, ReceiptStage: string(t.ReceiptStage),
 	}

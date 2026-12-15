@@ -1,7 +1,7 @@
 ---
 paths:
   - engine/internal/content/directory.go
-  - internal/directory
+  - engine/api/directory
   - internal/localcontent/directory.go
   - app/desktop/internal/trayicon
   - app/desktop/internal/appicons

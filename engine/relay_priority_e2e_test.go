@@ -72,7 +72,7 @@ func TestExplicitSendPreservesRelayCommitE2E(t *testing.T) {
 					devices[0].Bindings[0].Connection != engineapi.Connected
 			})
 
-			a, err := sender.CommitAutomaticText(ctx, engine.AutomaticTextRequest{RequestID: "automatic-a", Text: tc.text})
+			a, err := sender.CommitAutomaticText(ctx, engineapi.AutomaticTextRequest{RequestID: "automatic-a", Text: tc.text})
 			if err != nil || a.OperationID == "" {
 				t.Fatalf("queue automatic A: no operation=%t, err=%v", a.OperationID == "", err)
 			}
@@ -87,7 +87,7 @@ func TestExplicitSendPreservesRelayCommitE2E(t *testing.T) {
 			}
 
 			const cText = "explicit C preempts the pending Relay reply"
-			content, err := sender.ImportContent(ctx, engine.ContentInput{
+			content, err := sender.ImportContent(ctx, engineapi.ContentInput{
 				Representations: []engineapi.RepresentationInput{{MIME: engine.MimeText, Size: int64(len(cText)), Reader: strings.NewReader(cText)}},
 			})
 			if err != nil {

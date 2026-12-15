@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
@@ -19,7 +18,7 @@ import (
 func (s *Server) registerAudit() {
 	s.mux.HandleFunc("GET /v1/audit/traces", s.listTraces)
 	s.mux.HandleFunc("GET /v1/audit/traces/{id}", s.getTrace)
-	s.mux.HandleFunc("GET /v1/audit/availability", readOnly(func() engine.AuditAvailability { return s.availability }))
+	s.mux.HandleFunc("GET /v1/audit/availability", readOnly(func() engineapi.AuditAvailability { return s.availability }))
 	s.mux.HandleFunc("GET /v1/audit/perf", s.auditPerf)
 	s.mux.HandleFunc("GET /v1/audit/perf/background", s.backgroundPerf)
 	s.mux.HandleFunc("PUT /v1/audit/retention", s.auditRetention)
@@ -27,12 +26,12 @@ func (s *Server) registerAudit() {
 	s.mux.HandleFunc("POST /v1/audit/export", s.exportAudit)
 }
 
-func (s *Server) filteredTraces(r *http.Request) []engine.AuditTraceDetail {
+func (s *Server) filteredTraces(r *http.Request) []engineapi.AuditTraceDetail {
 	p := r.URL.Query()
 	from, before := queryInt(r, "since_ms"), queryInt(r, "until_ms")
 	search := strings.ToLower(p.Get("q"))
 	matches := func(key, value string) bool { return p.Get(key) == "" || p.Get(key) == value }
-	out := []engine.AuditTraceDetail{}
+	out := []engineapi.AuditTraceDetail{}
 	for _, detail := range s.traces {
 		t := detail.Trace
 		if !inTimeRange(t.CreatedMs, from, before) || !matches("kind", t.Kind) ||
@@ -54,7 +53,7 @@ func (s *Server) filteredTraces(r *http.Request) []engine.AuditTraceDetail {
 
 func (s *Server) listTraces(w http.ResponseWriter, r *http.Request) {
 	traces, cursor := page(s.filteredTraces(r), r.URL.Query().Get("cursor"), int(queryInt(r, "limit")))
-	out := engine.AuditListResult{Traces: make([]engine.AuditTraceSummary, 0, len(traces)), NextCursor: cursor, Availability: s.availability}
+	out := engineapi.AuditListResult{Traces: make([]engineapi.AuditTraceSummary, 0, len(traces)), NextCursor: cursor, Availability: s.availability}
 	for _, trace := range traces {
 		out.Traces = append(out.Traces, trace.Trace)
 	}
@@ -84,11 +83,11 @@ func (s *Server) auditRetention(w http.ResponseWriter, r *http.Request) {
 func (s *Server) clearAudit(w http.ResponseWriter, _ *http.Request) {
 	now := time.Now().UnixMilli()
 	s.nextID++
-	trace := engine.AuditTraceDetail{Trace: engine.AuditTraceSummary{
+	trace := engineapi.AuditTraceDetail{Trace: engineapi.AuditTraceSummary{
 		TraceID: fmt.Sprintf("demo-audit-clear-%d", s.nextID), Kind: "system", Origin: "local",
 		CreatedMs: now, UpdatedMs: now, Impact: "system", PrimaryReason: "audit_cleared",
 	}}
-	s.traces = []engine.AuditTraceDetail{trace}
+	s.traces = []engineapi.AuditTraceDetail{trace}
 	s.availability.DiskBytes = 0
 	s.changed("audit", "")
 	reply(w, trace)
@@ -158,7 +157,7 @@ func (s *Server) auditPerf(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	step := max(1, (until-from)/(points-1))
-	out := engine.AuditPluginPerfResult{
+	out := engineapi.AuditPluginPerfResult{
 		Window: window, GeneratedMs: now, SampleIntervalMs: step, ChartResolutionMs: step,
 		TimestampsMs: make([]int64, points), TotalCPUSeries: make([]float64, points),
 		TotalMemorySeries: make([]uint64, points), Availability: &s.availability,
@@ -194,8 +193,8 @@ func (s *Server) auditPerf(w http.ResponseWriter, r *http.Request) {
 	reply(w, out)
 }
 
-func (p perfProcess) series(index int) engine.AuditPluginPerfSeries {
-	out := engine.AuditPluginPerfSeries{
+func (p perfProcess) series(index int) engineapi.AuditPluginPerfSeries {
+	out := engineapi.AuditPluginPerfSeries{
 		ID: p.id, Name: p.name, Runtime: p.runtime, Running: !p.onDemand, MemorySupported: p.memory > 0,
 		CPUSeries: make([]float64, points), MemorySeries: make([]uint64, points), Calls: uint64(48 + index*11),
 	}

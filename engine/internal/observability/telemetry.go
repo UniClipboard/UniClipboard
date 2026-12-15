@@ -15,13 +15,6 @@ import (
 	"github.com/uniclipboard/unic/plugin/rpc"
 )
 
-// Tracer is an optional host-owned tracing hook using bounded attributes only.
-type Tracer interface {
-	StartSpan(ctx context.Context, spec api.TraceSpanSpec) (context.Context, func(api.TraceSpanFinish))
-	InheritTrace(dst, src context.Context) context.Context
-	TraceParent(ctx context.Context) string
-}
-
 // IsolatePanic recovers panics from host-supplied telemetry hooks.
 func IsolatePanic() { _ = recover() }
 

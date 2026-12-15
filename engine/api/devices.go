@@ -279,3 +279,98 @@ func (p BindingSyncPolicy) Normalized() BindingSyncPolicy {
 	}
 	return p
 }
+
+type PairCandidateRequest struct {
+	RequestID RequestID
+	DeviceID  string
+	BackendID PluginID
+}
+
+type RenameChannelRequest struct {
+	ID               string
+	ExpectedRevision int64
+	Name             string
+}
+
+type SetChannelEnabledRequest struct {
+	ID               string
+	ExpectedRevision int64
+	Enabled          bool
+}
+
+type SetChannelAutoApplyRequest struct {
+	ID               string
+	ExpectedRevision int64
+	AutoApply        bool
+}
+
+type RemoveChannelRequest struct {
+	ID               string
+	ExpectedRevision int64
+}
+
+// PairChannelRequest chooses a provider instance and its six-digit code.
+// An empty code explicitly resumes the instance's existing provider pairing.
+type PairChannelRequest struct {
+	BackendID PluginID
+	Code      string
+}
+
+// RenameDeviceRequest sets the user's name for a device; "" clears it.
+type RenameDeviceRequest struct {
+	ID               string
+	ExpectedRevision int64
+	Name             string
+}
+
+// TrustDeviceRequest approves a pending device. The user must have compared
+// the fingerprint on both screens, and the request carries the value they saw:
+// if the device changed meanwhile it no longer matches.
+type TrustDeviceRequest struct {
+	ID                  string
+	ExpectedRevision    int64
+	ExpectedFingerprint string
+}
+
+// SetBindingSyncRequest pauses or resumes content sync on one path.
+type SetBindingSyncRequest struct {
+	ID               string
+	ExpectedRevision int64
+	Enabled          bool
+}
+
+// SetBindingPolicyRequest updates per-type sync directions on one path.
+// It affects only subsequent new automatic sends and receives.
+type SetBindingPolicyRequest struct {
+	ID               string
+	ExpectedRevision int64
+	Policy           BindingSyncPolicy
+}
+
+// UpdateBindingRequest atomically updates sync_enabled and/or policy on one path.
+type UpdateBindingRequest struct {
+	ID               string
+	ExpectedRevision int64
+	Enabled          *bool
+	Policy           *BindingSyncPolicy
+}
+
+// UnpairDeviceRequest ends trust in a device and removes every path to it.
+type UnpairDeviceRequest struct {
+	ID               string
+	ExpectedRevision int64
+}
+
+// JoinRequest pairs with the device showing Code.
+type JoinRequest struct {
+	BackendID PluginID
+	RequestID RequestID
+	Code      string
+}
+
+// JoinTicketRequest pairs with the device that issued Ticket.
+type JoinTicketRequest struct {
+	BackendID PluginID
+	RequestID RequestID
+	Ticket    string
+}

@@ -63,7 +63,7 @@ func TestCatchupTemporaryReceiptRetainsRelayCopy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	content, err := sender.ImportContent(ctx, engine.ContentInput{Representations: []engineapi.RepresentationInput{
+	content, err := sender.ImportContent(ctx, engineapi.ContentInput{Representations: []engineapi.RepresentationInput{
 		{MIME: engine.MimeText, Size: int64(len(body)), Reader: strings.NewReader(body)},
 	}})
 	if err != nil {
@@ -99,7 +99,7 @@ func TestCatchupTemporaryReceiptRetainsRelayCopy(t *testing.T) {
 	})
 	releaseDownload()
 	waitUntil(t, 5*time.Second, "Relay duplicate is processed", func() bool {
-		traces, err := receiver.ListAuditTraces(ctx, engine.AuditListQuery{ReasonCode: "deduplicated"})
+		traces, err := receiver.ListAuditTraces(ctx, engineapi.AuditListQuery{ReasonCode: "deduplicated"})
 		return err == nil && len(traces.Traces) == 1
 	})
 	if err := receiver.Stop(ctx); err != nil {
@@ -118,7 +118,7 @@ func openTransientCatchupReceiver(t *testing.T, relayURL string, network *toggle
 	s.Sync.Relay = engineapi.RelaySyncSettings{Enabled: true, URL: relayURL, MaxBytes: 10 << 20}
 	eng, err := engine.New(context.Background(), engine.Options{
 		DataDir: t.TempDir(), Settings: s,
-		Plugins: []engine.PluginInstance{
+		Plugins: []engineapi.PluginInstance{
 			{Plugin: tailcat.NewOn(network), Builtin: true},
 			{Plugin: relayTransientProcessor{}},
 		},

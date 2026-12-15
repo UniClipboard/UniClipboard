@@ -318,7 +318,7 @@ func TestProductionMigrationTags(t *testing.T) {
 				if len(page.Items) != 1 || page.Items[0].ID != string(initial[record].ID) {
 					t.Fatalf("filter %s: %+v", tag, page)
 				}
-				search, err := c.SearchHistory(ctx, engine.HistorySearchRequest{Query: engineapi.HistorySearchQuery{Tags: []string{tag}}})
+				search, err := c.SearchHistory(ctx, engineapi.HistorySearchRequest{Query: engineapi.HistorySearchQuery{Tags: []string{tag}}})
 				need(t, err)
 				if len(search.Hits) != 1 || search.Hits[0].Item.ID != string(initial[record].ID) {
 					t.Fatalf("search filter %s: %+v", tag, search)
@@ -332,7 +332,7 @@ func TestProductionMigrationTags(t *testing.T) {
 	old := filepath.Join(work, "old")
 	e, err := engine.New(ctx, engine.Options{DataDir: old, MigrationMode: true})
 	need(t, err)
-	unrelated, err := e.ImportHistory(ctx, engine.HistoryImportRequest{Source: "unrelated-source", RecordID: "unrelated-record", Tags: []string{"keep-existing"}, Content: engine.ContentInput{Representations: []engineapi.RepresentationInput{{MIME: "text/plain", Size: 8, Reader: strings.NewReader("existing")}}}})
+	unrelated, err := e.ImportHistory(ctx, engineapi.HistoryImportRequest{Source: "unrelated-source", RecordID: "unrelated-record", Tags: []string{"keep-existing"}, Content: engineapi.ContentInput{Representations: []engineapi.RepresentationInput{{MIME: "text/plain", Size: 8, Reader: strings.NewReader("existing")}}}})
 	need(t, err)
 	src, err = v1migration.Open(ctx, source, "fixture", []byte(f.Passphrase), nil)
 	need(t, err)
@@ -340,7 +340,7 @@ func TestProductionMigrationTags(t *testing.T) {
 		if se != nil {
 			return se
 		}
-		req := engine.HistoryImportRequest{Source: sourceID, RecordID: r.ID, CreatedAtMs: r.CreatedAtMs, UpdatedAtMs: r.UpdatedAtMs}
+		req := engineapi.HistoryImportRequest{Source: sourceID, RecordID: r.ID, CreatedAtMs: r.CreatedAtMs, UpdatedAtMs: r.UpdatedAtMs}
 		for _, part := range r.Parts {
 			reader, err := part.Open()
 			if err != nil {
@@ -350,7 +350,7 @@ func TestProductionMigrationTags(t *testing.T) {
 			if part.Name == "" {
 				req.Content.Representations = append(req.Content.Representations, engineapi.RepresentationInput{MIME: part.MIME, Size: part.Size, Reader: reader})
 			} else {
-				req.Content.Files = append(req.Content.Files, engine.FileInput{Name: part.Name, MIME: part.MIME, Size: part.Size, Reader: reader})
+				req.Content.Files = append(req.Content.Files, engineapi.FileInput{Name: part.Name, MIME: part.MIME, Size: part.Size, Reader: reader})
 			}
 		}
 		_, err := e.ImportHistory(ctx, req)
@@ -360,11 +360,11 @@ func TestProductionMigrationTags(t *testing.T) {
 	editedID, _, err := e.LookupHistoryImport(ctx, sourceID, "entry-text")
 	need(t, err)
 	editedTags := []string{"target-edit"}
-	_, err = e.UpdateItem(ctx, engine.UpdateItemRequest{ID: editedID, ExpectedRevision: 1, Tags: &editedTags})
+	_, err = e.UpdateItem(ctx, engineapi.UpdateItemRequest{ID: editedID, ExpectedRevision: 1, Tags: &editedTags})
 	need(t, err)
 	deletedID, _, err := e.LookupHistoryImport(ctx, sourceID, "entry-image")
 	need(t, err)
-	need(t, e.DeleteItem(ctx, engine.DeleteItemRequest{ID: deletedID, ExpectedRevision: 1}))
+	need(t, e.DeleteItem(ctx, engineapi.DeleteItemRequest{ID: deletedID, ExpectedRevision: 1}))
 	need(t, e.Close(ctx))
 	saveConfig(old, func(cfg *config.Config) {
 		cfg.DeviceName = "keep-old-target"
@@ -418,7 +418,7 @@ func TestProductionMigrationTags(t *testing.T) {
 	if !slices.Equal(unrelatedItem.Tags, []string{"keep-existing"}) {
 		t.Fatal("unrelated history changed")
 	}
-	page, err := e.ListHistory(ctx, engine.ListHistoryRequest{})
+	page, err := e.ListHistory(ctx, engineapi.ListHistoryRequest{})
 	need(t, err)
 	if len(page.Items) != 4 {
 		t.Fatalf("unexpected repaired history count %d", len(page.Items))
@@ -556,7 +556,7 @@ INSERT INTO search_entry_tag VALUES('default','entry-image','favorited');`)
 	removed, err := editedTarget.GetItem(ctx, initial["entry-duplicate"].ID)
 	need(t, err)
 	withoutFavorite := []string{"builtin:link"}
-	_, err = editedTarget.UpdateItem(ctx, engine.UpdateItemRequest{ID: removed.ID, ExpectedRevision: removed.Revision, Tags: &withoutFavorite})
+	_, err = editedTarget.UpdateItem(ctx, engineapi.UpdateItemRequest{ID: removed.ID, ExpectedRevision: removed.Revision, Tags: &withoutFavorite})
 	need(t, err)
 	need(t, editedTarget.Close(ctx))
 	preserved := migrate(target, 3)
@@ -580,7 +580,7 @@ INSERT INTO search_entry_tag VALUES('default','entry-image','favorited');`)
 		if !policy.Config.History.AutoCleanup || policy.Config.History.RetentionDays != 180 || !slices.Equal(policy.Config.History.ExcludedTags, wantProtection) {
 			t.Fatalf("unexpected running cleanup policy: %+v", policy.Config.History)
 		}
-		favorites, err := c.SearchHistory(ctx, engine.HistorySearchRequest{Query: engineapi.HistorySearchQuery{Tags: []string{"favorite"}}})
+		favorites, err := c.SearchHistory(ctx, engineapi.HistorySearchRequest{Query: engineapi.HistorySearchQuery{Tags: []string{"favorite"}}})
 		need(t, err)
 		all, err := c.ListHistory(ctx, "", "")
 		need(t, err)

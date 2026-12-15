@@ -6,10 +6,10 @@ import (
 	"io"
 
 	"github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/engine/api/directory"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/transport/lan"
-	"github.com/uniclipboard/unic/internal/directory"
 	"github.com/uniclipboard/unic/internal/landirect"
 )
 
@@ -37,7 +37,7 @@ func lanPartOpener(part *content.Part) lan.Opener {
 	}
 }
 
-func lanDirectoryFileOpener(ctx context.Context, entry content.DirectoryEntry) (lan.Opener, *fault.Error) {
+func lanDirectoryFileOpener(ctx context.Context, entry api.DirectoryEntry) (lan.Opener, *fault.Error) {
 	if entry.Directory {
 		return nil, nil
 	}
@@ -65,10 +65,10 @@ func lanDirectoryFileOpener(ctx context.Context, entry content.DirectoryEntry) (
 	}, nil
 }
 
-func addLANDirectory(ctx context.Context, c *lan.Catalog, root string, source content.DirectorySource) *fault.Error {
-	var list content.DirectoryListing
+func addLANDirectory(ctx context.Context, c *lan.Catalog, root string, source api.DirectorySource) *fault.Error {
+	var list api.DirectoryListing
 	var err error
-	if direct, ok := source.(content.LANDirectorySource); ok {
+	if direct, ok := source.(api.LANDirectorySource); ok {
 		list, err = direct.ReadLANDirectory(ctx)
 	} else {
 		list, err = source.ReadDirectory(ctx)
@@ -102,7 +102,7 @@ func addLANPart(ctx context.Context, c *lan.Catalog, part *content.Part) *fault.
 	if part.Desc.MIME != directory.ReferenceMIME {
 		return LANSourceError(ctx, c.Add(ctx, root, part.Desc.Size, false, lanPartOpener(part)))
 	}
-	source, ok := part.Source.(content.DirectorySource)
+	source, ok := part.Source.(api.DirectorySource)
 	if !ok {
 		return fault.New(api.CodeUnsupported, "LAN Direct directory source is unavailable")
 	}

@@ -6,7 +6,6 @@ import (
 	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/plugins"
 	"github.com/uniclipboard/unic/engine/internal/submission"
-	"github.com/uniclipboard/unic/internal/pluginproc"
 	"github.com/uniclipboard/unic/plugin"
 )
 
@@ -15,48 +14,6 @@ import (
 type ActionResult struct {
 	SubmissionResult
 	Effect *api.ActionEffect `json:"effect,omitempty"`
-}
-
-// PluginInstance is one plugin in the processing order of Options.Plugins.
-// Set either Plugin (runs inside the host process, e.g. built-ins) or Process
-// (a Go plugin run as a child process over the plugin RPC protocol).
-type PluginInstance struct {
-	// ID is the local runtime instance. Empty uses the implementation ID.
-	// Distinct IDs are supported for external Go sync backends only.
-	ID      api.PluginID
-	Plugin  plugin.Plugin
-	Process *PluginProcess
-	Config  plugin.Config
-	// Disabled keeps the plugin in the list, with its description checked and
-	// its ID reserved, but does not start it or let it see anything.
-	Disabled bool
-	// ImageFilesAsImages opts an external process into PNG projection of one image file.
-	ImageFilesAsImages bool
-	// Events the plugin subscribes to. Processors take clipboard.captured and
-	// clipboard.received (default: both); observers take clipboard.committed,
-	// updated, deleted and expired (default: all four). When the list is not
-	// empty, every capability the plugin has needs at least one of its events.
-	Events []string
-	// Builtin marks a plugin the host assembled itself (builtin.tailcat). Only
-	// a Builtin instance may carry the reserved built-in ID.
-	Builtin bool
-	// OnError is what a failed processor means for syncing: "continue"
-	// (default) or "block_sync".
-	OnError string
-}
-
-// PluginProcess describes a plugin executable. The engine verifies the
-// digest, starts it with a minimal environment, and requires its handshake
-// to present exactly Spec.
-type PluginProcess struct {
-	Path   string // absolute path
-	SHA256 string // hex digest the executable must match
-	Args   []string
-	Env    []string // extra KEY=VALUE; nothing else is inherited
-	Dir    string   // private data directory and working directory
-	Spec   plugin.Spec
-	// Timeouts override the defaults when non-zero; mainly for tests.
-	Options pluginproc.Options
 }
 
 // MatchCueActions evaluates enabled Cue actions purely in memory against a
@@ -113,8 +70,8 @@ func (e *Engine) ConfigureLuaPlugin(ctx context.Context, id api.PluginID, cfg pl
 // group. Both versions must support live start and have the same capability
 // class. The previous executables are restarted if preparation or commit fails.
 // The caller's installation transaction owns rollback of its persisted pin.
-func (e *Engine) ReplaceExternalPlugins(ctx context.Context, instances []PluginInstance, commit func() error) (failure error) {
-	return publicError(e.plugs.ReplaceExternalPlugins(ctx, convertList(instances, inPluginInstance), commit))
+func (e *Engine) ReplaceExternalPlugins(ctx context.Context, instances []api.PluginInstance, commit func() error) (failure error) {
+	return publicError(e.plugs.ReplaceExternalPlugins(ctx, instances, commit))
 }
 
 // SupportsLivePluginStart reports whether an external process can be added
@@ -125,8 +82,8 @@ func SupportsLivePluginStart(spec plugin.Spec) bool {
 
 // StartExternalPlugin adds an inactive external Go Action or external-channel
 // backend. The host persists enablement through commit before publication.
-func (e *Engine) StartExternalPlugin(ctx context.Context, in PluginInstance, policy api.BackendSyncPolicy, commit func() error) error {
-	return publicError(e.plugs.StartExternalPlugin(ctx, inPluginInstance(in), policy, commit))
+func (e *Engine) StartExternalPlugin(ctx context.Context, in api.PluginInstance, policy api.BackendSyncPolicy, commit func() error) error {
+	return publicError(e.plugs.StartExternalPlugin(ctx, in, policy, commit))
 }
 
 // StopExternalPlugin stops and unregisters a running external Go Action,
@@ -141,20 +98,6 @@ func (e *Engine) StopExternalPlugin(ctx context.Context, id api.PluginID, commit
 // that are running are not restartable.
 func (e *Engine) RestartPlugin(ctx context.Context, id api.PluginID) error {
 	return publicError(e.plugs.RestartPlugin(ctx, id))
-}
-
-func inPluginInstance(v PluginInstance) plugins.InstanceSpec {
-	return plugins.InstanceSpec{
-		ID:                 v.ID,
-		Plugin:             v.Plugin,
-		Process:            (*plugins.ProcessSpec)(v.Process),
-		Config:             v.Config,
-		Disabled:           v.Disabled,
-		ImageFilesAsImages: v.ImageFilesAsImages,
-		Events:             v.Events,
-		Builtin:            v.Builtin,
-		OnError:            v.OnError,
-	}
 }
 
 func outActionResult(v submission.ActionResult) ActionResult {

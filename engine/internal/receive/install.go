@@ -12,6 +12,7 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/history"
 	"github.com/uniclipboard/unic/engine/internal/observability"
+	"github.com/uniclipboard/unic/engine/internal/plugins"
 	"github.com/uniclipboard/unic/engine/internal/policy"
 	"github.com/uniclipboard/unic/engine/internal/submission"
 	"github.com/uniclipboard/unic/internal/clip"
@@ -71,11 +72,11 @@ func (t *receiveTicket) peer() api.DeviceID {
 	return t.source
 }
 
-func (t *receiveTicket) origin() submission.PipelineOrigin {
+func (t *receiveTicket) origin() plugins.PipelineOrigin {
 	if t.channel != "" {
-		return submission.PipelineOrigin{Kind: "external", PluginID: string(t.backend)}
+		return plugins.PipelineOrigin{Kind: "external", PluginID: string(t.backend)}
 	}
-	return submission.PipelineOrigin{Kind: "remote_device", DeviceID: t.source}
+	return plugins.PipelineOrigin{Kind: "remote_device", DeviceID: t.source}
 }
 
 func (s *Service) receiveRunningLocked(t *receiveTicket) bool {
@@ -294,7 +295,7 @@ func (s *Service) recordReceiptLocked(t *receiveTicket, rc *Receipt, pc *submiss
 	s.deferCatchupApplicationLocked(rc)
 }
 
-func (s *Service) auditRecordReceive(t receiveTicket, c *content.Object, procRecs []submission.AuditProcessorRecord, pol plugin.Policy, historyID api.HistoryID, failure *fault.Error) string {
+func (s *Service) auditRecordReceive(t receiveTicket, c *content.Object, procRecs []observability.ProcessorAuditRecord, pol plugin.Policy, historyID api.HistoryID, failure *fault.Error) string {
 	return s.obs.RecordReceive(observability.ReceiveAuditMeta{
 		Generation: t.auditGen, Started: t.started, Backend: t.backend, Source: t.source,
 		Channel: t.channel, Ephemeral: t.ephemeral, Catchup: t.catchup, CatchupTraceID: t.catchupTraceID,

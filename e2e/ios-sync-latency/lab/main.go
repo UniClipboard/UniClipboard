@@ -332,7 +332,7 @@ func seedProfiles(ctx context.Context, senderDir, receiverDir, derpMap, relay st
 	if err := pairProfiles(ctx, sender, receiver, relay != ""); err != nil {
 		return err
 	}
-	handle, err := sender.ImportContent(ctx, engine.ContentInput{Representations: []engineapi.RepresentationInput{{
+	handle, err := sender.ImportContent(ctx, engineapi.ContentInput{Representations: []engineapi.RepresentationInput{{
 		MIME: engine.MimePNG, Size: int64(len(pngBytes)), Reader: bytes.NewReader(pngBytes),
 	}}})
 	if err != nil {
@@ -367,7 +367,7 @@ func startPeer(ctx context.Context, dir, name, derpMap, relay string) (*engine.E
 	peer, err := engine.New(ctx, engine.Options{
 		DataDir: dir, Settings: settings,
 		LocalDeviceInfo: engineapi.DeviceInfo{Kind: engineapi.DeviceKindPhone, OS: engineapi.DeviceOSiOS},
-		Plugins:         []engine.PluginInstance{{Plugin: tailcat.NewWithOptions(tcnet.Options{DERPMapURL: derpMap}), Builtin: true}},
+		Plugins:         []engineapi.PluginInstance{{Plugin: tailcat.NewWithOptions(tcnet.Options{DERPMapURL: derpMap}), Builtin: true}},
 	})
 	if err != nil {
 		return nil, errors.New("open Engine")
@@ -404,7 +404,7 @@ func pairProfiles(ctx context.Context, sender, receiver *engine.Engine, relay bo
 	}); err != nil {
 		return err
 	}
-	if _, err := sender.JoinByTicket(ctx, engine.JoinTicketRequest{RequestID: "fixture-pair", Ticket: ticket}); err != nil {
+	if _, err := sender.JoinByTicket(ctx, engineapi.JoinTicketRequest{RequestID: "fixture-pair", Ticket: ticket}); err != nil {
 		return errors.New("join pairing ticket")
 	}
 	var senderView, receiverView engineapi.Device

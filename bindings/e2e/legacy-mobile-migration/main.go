@@ -22,7 +22,6 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/bindings/mobile"
-	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/sqldb"
 )
@@ -255,7 +254,7 @@ func readAndVerify(root string) {
 	check(m.Start(nil))
 	defer func() { _ = m.Close(nil) }()
 
-	page := decode[engine.HistoryPage](must(m.ListHistory(`{"limit":20}`)))
+	page := decode[engineapi.HistoryPage](must(m.ListHistory(`{"limit":20}`)))
 	require(len(page.Items) == 8, fmt.Sprintf("expected 8 migrated items after reopen, got %d", len(page.Items)))
 
 	byKind := map[engineapi.HistoryKind]int{}

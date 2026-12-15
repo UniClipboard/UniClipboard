@@ -15,7 +15,7 @@ import (
 
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
-	"github.com/uniclipboard/unic/internal/directory"
+	"github.com/uniclipboard/unic/engine/api/directory"
 )
 
 const directoryPrefix = "directory-source:"
@@ -57,7 +57,7 @@ func (d *DirectorySource) PersistentRef() string {
 	b, _ := json.Marshal(d.ref)
 	return directoryPrefix + base64.RawURLEncoding.EncodeToString(b)
 }
-func ResolveDirectory(ref string) engine.FileSource {
+func ResolveDirectory(ref string) engineapi.FileSource {
 	b, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(ref, directoryPrefix))
 	if err != nil {
 		return nil
@@ -86,7 +86,7 @@ func (d *DirectorySource) Open(ctx context.Context) (io.ReadCloser, engineapi.Fi
 	}
 	return io.NopCloser(strings.NewReader("")), engineapi.FileMeta{Version: d.ref.Identity}, nil
 }
-func (d *DirectorySource) entries(ctx context.Context, maxEntries int) ([]engine.DirectoryEntry, error) {
+func (d *DirectorySource) entries(ctx context.Context, maxEntries int) ([]engineapi.DirectoryEntry, error) {
 	rc, _, err := d.Open(ctx)
 	if err != nil {
 		return nil, err
@@ -98,7 +98,7 @@ func (d *DirectorySource) entries(ctx context.Context, maxEntries int) ([]engine
 	}
 	defer func() { _ = root.Close() }()
 	d.seen = map[string]os.FileInfo{}
-	var out []engine.DirectoryEntry
+	var out []engineapi.DirectoryEntry
 	var walk func(string) error
 	walk = func(path string) error {
 		if err := ctx.Err(); err != nil {
@@ -118,7 +118,7 @@ func (d *DirectorySource) entries(ctx context.Context, maxEntries int) ([]engine
 		if (maxEntries > 0 && len(out) >= maxEntries) || len(strings.Split(rel, "/")) > directory.MaxDepth || len(rel) > 4096 {
 			return sourceFailure(engineapi.CodeLimitExceeded)
 		}
-		entry := engine.DirectoryEntry{Path: rel, Directory: st.IsDir(), Size: st.Size()}
+		entry := engineapi.DirectoryEntry{Path: rel, Directory: st.IsDir(), Size: st.Size()}
 		if entry.Directory {
 			entry.Size = 0
 		} else {
@@ -208,21 +208,21 @@ func (s *treeFileSource) Open(ctx context.Context) (io.ReadCloser, engineapi.Fil
 	return f, engineapi.FileMeta{Size: st.Size(), Version: identity(st) + strconv.FormatInt(st.ModTime().UnixNano(), 10)}, nil
 }
 
-func (d *DirectorySource) ReadDirectory(ctx context.Context) (engine.DirectoryListing, error) {
+func (d *DirectorySource) ReadDirectory(ctx context.Context) (engineapi.DirectoryListing, error) {
 	return d.readDirectory(ctx, directory.MaxEntries)
 }
 
-func (d *DirectorySource) ReadLANDirectory(ctx context.Context) (engine.DirectoryListing, error) {
+func (d *DirectorySource) ReadLANDirectory(ctx context.Context) (engineapi.DirectoryListing, error) {
 	return d.readDirectory(ctx, 0)
 }
 
-func (d *DirectorySource) readDirectory(ctx context.Context, maxEntries int) (engine.DirectoryListing, error) {
+func (d *DirectorySource) readDirectory(ctx context.Context, maxEntries int) (engineapi.DirectoryListing, error) {
 	scan := &DirectorySource{ref: d.ref}
 	entries, err := scan.entries(ctx, maxEntries)
 	if err != nil {
-		return engine.DirectoryListing{}, err
+		return engineapi.DirectoryListing{}, err
 	}
-	return engine.DirectoryListing{Entries: entries, Verify: scan.verify}, nil
+	return engineapi.DirectoryListing{Entries: entries, Verify: scan.verify}, nil
 }
 
 // ListFolder lists the direct children of the folder: no recursion, no links

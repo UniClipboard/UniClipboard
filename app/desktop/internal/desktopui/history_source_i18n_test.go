@@ -3,12 +3,12 @@ package desktopui
 import (
 	"testing"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
 func TestHistorySourceLabelsUseCurrentLanguage(t *testing.T) {
 	d := &viewState{live: &liveState{
-		catalogue: map[string][]engine.HistorySearchCandidate{
+		catalogue: map[string][]engineapi.HistorySearchCandidate{
 			"source": {
 				{Value: "local", Label: "本机"},
 				{Value: "migration", Label: "从旧版导入"},

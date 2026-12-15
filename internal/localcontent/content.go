@@ -12,8 +12,8 @@ import (
 
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/engine/api/directory"
 	"github.com/uniclipboard/unic/internal/clip"
-	"github.com/uniclipboard/unic/internal/directory"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
 )
 
@@ -53,13 +53,13 @@ var errUnrepresentable = errors.New("clipboard content cannot be synced")
 
 // Input converts a clipboard snapshot into readers for supported formats and
 // references to files. Keep the snapshot bytes unchanged until import returns.
-func Input(s clip.Snapshot) (engine.ContentInput, error) {
+func Input(s clip.Snapshot) (engineapi.ContentInput, error) {
 	return input(s, nil)
 }
 
 // InputWithStaging also opens the private original-image files produced by the
 // native clipboard. Close the readers after the synchronous import returns.
-func InputWithStaging(s clip.Snapshot) (engine.ContentInput, func(), error) {
+func InputWithStaging(s clip.Snapshot) (engineapi.ContentInput, func(), error) {
 	var files []*os.File
 	closeFiles := func() {
 		for _, f := range files {
@@ -93,8 +93,8 @@ func InputWithStaging(s clip.Snapshot) (engine.ContentInput, func(), error) {
 	return in, closeFiles, err
 }
 
-func input(s clip.Snapshot, openStaged func(clip.Part) (io.Reader, error)) (engine.ContentInput, error) {
-	in := engine.ContentInput{ObservationKey: s.CopyID, SourceApplication: s.SourceApplication.Clone(), FileImagePNG: s.FileImagePNG}
+func input(s clip.Snapshot, openStaged func(clip.Part) (io.Reader, error)) (engineapi.ContentInput, error) {
+	in := engineapi.ContentInput{ObservationKey: s.CopyID, SourceApplication: s.SourceApplication.Clone(), FileImagePNG: s.FileImagePNG}
 	if err := checkSelectedRoots(s.Files); err != nil {
 		return in, err
 	}
@@ -117,18 +117,18 @@ func input(s clip.Snapshot, openStaged func(clip.Part) (io.Reader, error)) (engi
 			if source == nil {
 				return in, errUnrepresentable
 			}
-			in.Files = append(in.Files, engine.FileInput{Name: f.Name, MIME: directory.ReferenceMIME, Source: source})
+			in.Files = append(in.Files, engineapi.FileInput{Name: f.Name, MIME: directory.ReferenceMIME, Source: source})
 			continue
 		}
 		st, err := os.Lstat(f.Path)
 		if err == nil && st.IsDir() {
-			in.Files = append(in.Files, engine.FileInput{Name: f.Name, MIME: directory.ReferenceMIME, Source: NewDirectorySource(f.Path, st)})
+			in.Files = append(in.Files, engineapi.FileInput{Name: f.Name, MIME: directory.ReferenceMIME, Source: NewDirectorySource(f.Path, st)})
 			continue
 		}
 		if err != nil || !st.Mode().IsRegular() {
 			return in, errUnrepresentable // a folder or a vanished file: syncing its name as text would mislead
 		}
-		in.Files = append(in.Files, engine.FileInput{Name: f.Name, Size: st.Size(), Source: PathSource{f.Path}})
+		in.Files = append(in.Files, engineapi.FileInput{Name: f.Name, Size: st.Size(), Source: PathSource{f.Path}})
 	}
 	if len(in.Representations)+len(in.Files) == 0 {
 		return in, errUnrepresentable

@@ -12,7 +12,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
 func TestHistoryToolbarFollowsLiveLanguage(t *testing.T) {
@@ -55,13 +55,13 @@ func scenarioI18n(t *testing.T) {
 				{"de", "Allgemein", "Bibliothek", "Deutsch", "Ablaufverfolgung der Zwischenablage"},
 			} {
 				t.Run(skin+"/"+theme+"/"+language.code, func(t *testing.T) {
-					trace := engine.AuditTraceSummary{
+					trace := engineapi.AuditTraceSummary{
 						TraceID: "i18n-audit-trace", Kind: "copy", Origin: "local_system",
 						SourceAppName: "示例应用", ContentType: "text", CreatedMs: time.Now().UnixMilli(),
-						Stages: engine.AuditStageSummary{Capture: "ok"},
+						Stages: engineapi.AuditStageSummary{Capture: "ok"},
 					}
 					data := fixtures.Desktop(theme)
-					data.AuditTraces = []engine.AuditTraceDetail{{Trace: trace}}
+					data.AuditTraces = []engineapi.AuditTraceDetail{{Trace: trace}}
 					d := openFixtureDesktop(t, "settings", data).d
 					tt := ui.NewTesterWith(func() { d.view() }, 1100, 760, ui.TesterOptions{Dark: theme == "dark"})
 					proof.Capture(t, tt)

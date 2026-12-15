@@ -272,7 +272,7 @@ func checkBitmap(ctx context.Context, board *nativeboard.Board, eng *engine.Engi
 		return errors.New("bitmap dimensions changed")
 	}
 	data := snapshot.Parts[0].Data
-	h, err := eng.ImportContent(ctx, engine.ContentInput{Representations: []engineapi.RepresentationInput{{MIME: clip.PNG, Size: int64(len(data)), Reader: bytes.NewReader(data)}}})
+	h, err := eng.ImportContent(ctx, engineapi.ContentInput{Representations: []engineapi.RepresentationInput{{MIME: clip.PNG, Size: int64(len(data)), Reader: bytes.NewReader(data)}}})
 	if err != nil {
 		return fmt.Errorf("bitmap engine import: %w", err)
 	}
@@ -312,7 +312,7 @@ func checkSelected(ctx context.Context, board *nativeboard.Board, eng *engine.En
 	if len(snapshot.Files) != 0 || len(snapshot.Parts) != 1 || snapshot.Parts[0].Format != mime || !bytes.Equal(snapshot.Parts[0].Data, body) {
 		return fmt.Errorf("%s native MIME or bytes mismatch: parts=%d files=%d", name, len(snapshot.Parts), len(snapshot.Files))
 	}
-	h, err := eng.ImportContent(ctx, engine.ContentInput{Representations: []engineapi.RepresentationInput{{MIME: mime, Size: int64(len(body)), Reader: bytes.NewReader(snapshot.Parts[0].Data)}}})
+	h, err := eng.ImportContent(ctx, engineapi.ContentInput{Representations: []engineapi.RepresentationInput{{MIME: mime, Size: int64(len(body)), Reader: bytes.NewReader(snapshot.Parts[0].Data)}}})
 	if err != nil {
 		return fmt.Errorf("%s engine import: %w", name, err)
 	}

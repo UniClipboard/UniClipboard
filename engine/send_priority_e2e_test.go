@@ -72,7 +72,7 @@ func TestExplicitSendPriorityAndRelayCatchupE2E(t *testing.T) {
 	}
 	capture := func(requestID, body string) engine.SubmissionResult {
 		t.Helper()
-		result, err := sender.CommitAutomaticText(ctx, engine.AutomaticTextRequest{
+		result, err := sender.CommitAutomaticText(ctx, engineapi.AutomaticTextRequest{
 			RequestID: engineapi.RequestID(requestID), Text: body,
 		})
 		if err != nil || result.HistoryID == "" || result.OperationID == "" {
@@ -82,7 +82,7 @@ func TestExplicitSendPriorityAndRelayCatchupE2E(t *testing.T) {
 	}
 	submit := func(body string) engine.SubmissionResult {
 		t.Helper()
-		lease, err := sender.ImportContent(ctx, engine.ContentInput{
+		lease, err := sender.ImportContent(ctx, engineapi.ContentInput{
 			Representations: []engineapi.RepresentationInput{{
 				MIME: engine.MimeText, Size: int64(len(body)), Reader: strings.NewReader(body),
 			}},

@@ -7,8 +7,8 @@ import (
 	"slices"
 
 	"github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/engine/api/directory"
 	"github.com/uniclipboard/unic/engine/internal/fault"
-	"github.com/uniclipboard/unic/internal/directory"
 )
 
 func (cs *Store) Paths(ctx context.Context, lease api.LeaseID, dataDir string, reclaim func(int64) bool) ([]string, error) {

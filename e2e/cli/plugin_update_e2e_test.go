@@ -20,7 +20,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/clipboardintegration"
@@ -320,7 +319,7 @@ post_actions = ["none"]`)
 			t.Fatalf("expected only the active action declaration, got %v", titles)
 		}
 	}
-	channelAudit := verifyChannelAudit(t, ctx, client, channel)
+	channelAudit := verifyChannelAudit(ctx, t, client, channel)
 	if dest := os.Getenv("UNIC_E2E_ARTIFACTS"); dest != "" {
 		if err := os.MkdirAll(dest, 0700); err != nil {
 			t.Fatal(err)
@@ -342,7 +341,7 @@ post_actions = ["none"]`)
 	}
 }
 
-func verifyChannelAudit(t *testing.T, ctx context.Context, client *api.Client, channel api.PeerStatus) []engine.AuditTraceDetail {
+func verifyChannelAudit(ctx context.Context, t *testing.T, client *api.Client, channel api.PeerStatus) []engineapi.AuditTraceDetail {
 	t.Helper()
 	off := false
 	paused, err := client.UpdateChannel(ctx, channel.ID, api.ChannelUpdate{Revision: channel.Revision, AutoApply: &off})
@@ -356,11 +355,11 @@ func verifyChannelAudit(t *testing.T, ctx context.Context, client *api.Client, c
 		t.Fatal(err)
 	}
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
-		page, err := client.ListAuditTraces(ctx, engine.AuditListQuery{Kind: "system"})
+		page, err := client.ListAuditTraces(ctx, engineapi.AuditListQuery{Kind: "system"})
 		if err != nil {
 			t.Fatal(err)
 		}
-		var details []engine.AuditTraceDetail
+		var details []engineapi.AuditTraceDetail
 		var added, changed, removed int
 		for _, summary := range page.Traces {
 			detail, err := client.GetAuditTrace(ctx, summary.TraceID)

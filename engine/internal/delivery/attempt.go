@@ -4,15 +4,16 @@ import (
 	"context"
 	"errors"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/peerbackend"
 	"github.com/uniclipboard/unic/plugin/rpc"
 )
 
 // A Fact records transport evidence for one destination. In particular a
 // possible commit is a cleanup constraint, never evidence of successful delivery.
-type Fact[S, R ~string] struct {
-	Receipt             S
-	Route               R
+type Fact struct {
+	Receipt             api.ReceiptStage
+	Route               api.TransportRoute
 	Reason              string
 	NoFallback          bool
 	PossibleCommit      bool
@@ -38,11 +39,11 @@ const (
 
 // Final reports whether a continuation observed a receipt or an explicit
 // rejection. Neither can be retried as a missing receipt.
-func (f Fact[S, R]) Final() bool { return f.NoFallback || f.Receipt != "" }
+func (f Fact) Final() bool { return f.NoFallback || f.Receipt != "" }
 
 // Resolve is the only translation from peer transport evidence into a
 // terminal target state. A completed receipt wins a concurrent preemption.
-func (f Fact[S, R]) Resolve(ctx context.Context, err error) string {
+func (f Fact) Resolve(ctx context.Context, err error) string {
 	switch {
 	case err == nil && f.Receipt == RemoteDiscarded:
 		return StateDiscarded

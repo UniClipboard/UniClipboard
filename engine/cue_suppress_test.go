@@ -28,7 +28,7 @@ func TestCommitContentSuppressCueSkipsOnCueMatch(t *testing.T) {
 
 	commit := func(reqID, body string, suppress bool) SubmissionResult {
 		t.Helper()
-		h, err := e.ImportContent(ctx, ContentInput{
+		h, err := e.ImportContent(ctx, api.ContentInput{
 			Representations: []api.RepresentationInput{{
 				MIME:   MimeText,
 				Size:   int64(len(body)),
@@ -65,7 +65,7 @@ func TestCommitContentSuppressCueSkipsOnCueMatch(t *testing.T) {
 	}
 
 	// Changing SuppressCue for the same RequestID + LeaseID must conflict.
-	h, err := e.ImportContent(ctx, ContentInput{
+	h, err := e.ImportContent(ctx, api.ContentInput{
 		Representations: []api.RepresentationInput{{
 			MIME:   MimeText,
 			Size:   int64(len("same-body")),

@@ -87,7 +87,7 @@ func (f *lanFileFaultFixture) submit(w http.ResponseWriter, r *http.Request, e *
 	}
 	file := &heldLANFile{data: strings.Repeat("Z", heldLANFileSize), release: make(chan struct{})}
 	f.file.Store(file)
-	h, err := e.ImportContent(r.Context(), engine.ContentInput{Files: []engine.FileInput{{Name: in.Name, Size: heldLANFileSize, Source: file}}})
+	h, err := e.ImportContent(r.Context(), engineapi.ContentInput{Files: []engineapi.FileInput{{Name: in.Name, Size: heldLANFileSize, Source: file}}})
 	if err != nil {
 		w.WriteHeader(http.StatusConflict)
 		return

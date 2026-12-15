@@ -35,7 +35,7 @@ type RelayFleet struct {
 	st         *store.Store
 	ident      *identity.Identity
 	log        *slog.Logger
-	auth       relay.AuthProvider
+	auth       api.RelayAuthProvider
 	client     *relayclient.Client
 	configure  func(*relayclient.Config)
 	hooks      RelayFleetHooks
@@ -53,7 +53,7 @@ type RelayFleetConfig struct {
 	Store     *store.Store
 	Identity  *identity.Identity
 	Logger    *slog.Logger
-	Auth      relay.AuthProvider
+	Auth      api.RelayAuthProvider
 	Client    *relayclient.Client
 	Configure func(*relayclient.Config)
 	Hooks     RelayFleetHooks

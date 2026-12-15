@@ -74,11 +74,11 @@ func PhaseAndOutcome(result Result) (phase string, outcome api.Outcome) {
 type Task struct {
 	Content            *content.Object
 	Cancel             context.CancelFunc
-	Results            []BackendSubmissionResult
+	Results            []operations.BackendSubmissionResult
 	ManualKind         string
 	TraceID, AttemptID string
 
-	targets   []TargetStatus
+	targets   []operations.TargetStatus
 	index     map[key]location
 	counts    Counts
 	lastEvent time.Time
@@ -91,11 +91,11 @@ type location struct {
 }
 
 // Targets returns a deep copy of the ordered target projections.
-func (t *Task) Targets() []TargetStatus {
+func (t *Task) Targets() []operations.TargetStatus {
 	if t == nil || t.targets == nil {
 		return nil
 	}
-	out := make([]TargetStatus, len(t.targets))
+	out := make([]operations.TargetStatus, len(t.targets))
 	for i, s := range t.targets {
 		if s.Progress != nil {
 			p := *s.Progress
@@ -119,7 +119,7 @@ func (t *Task) Register(target Target) bool {
 		t.index = make(map[key]location)
 	}
 	t.index[k] = location{index: len(t.targets)}
-	status := TargetStatus{BackendID: k.Backend, TargetKind: k.Kind, TargetID: k.ID, State: api.TargetQueued}
+	status := operations.TargetStatus{BackendID: k.Backend, TargetKind: k.Kind, TargetID: k.ID, State: api.TargetQueued}
 	if k.Kind == api.TargetDevice {
 		status.PeerID = api.DeviceID(k.ID)
 	}
@@ -150,7 +150,7 @@ type Update struct {
 // Change is a snapshot of the accepted report for publication outside the
 // operation lock. A zero change has no effects.
 type Change struct {
-	Status         TargetStatus
+	Status         operations.TargetStatus
 	Path           string
 	Result         Result
 	Notify         bool
@@ -193,7 +193,7 @@ func (t *Task) Apply(target Target, u Update, now time.Time, env Environment) Ch
 	return c
 }
 
-func (t *Task) applyState(status *TargetStatus, u Update, env Environment) Result {
+func (t *Task) applyState(status *operations.TargetStatus, u Update, env Environment) Result {
 	t.counts[targetResult(status.State)]--
 	t.counts[targetResult(u.State)]++
 	status.State = u.State
@@ -210,7 +210,7 @@ func (t *Task) applyState(status *TargetStatus, u Update, env Environment) Resul
 	return res
 }
 
-func advanceTargetProgress(s *TargetStatus, p *api.TransferProgress) bool {
+func advanceTargetProgress(s *operations.TargetStatus, p *api.TransferProgress) bool {
 	var previous int64
 	if s.Progress != nil {
 		previous = s.Progress.BytesSent

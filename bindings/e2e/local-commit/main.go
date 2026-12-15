@@ -120,7 +120,7 @@ func verifyShares(m *mobile.Engine, dir string) {
 func read(dir string) {
 	m := openProfile(dir)
 	defer m.Close(nil)
-	page := decode[engine.HistoryPage](must(m.ListHistory(`{"limit":10}`)))
+	page := decode[engineapi.HistoryPage](must(m.ListHistory(`{"limit":10}`)))
 	require(len(page.Items) == 4, "reopened profile must contain four local saves")
 	kinds := map[engineapi.HistoryKind]int{}
 	for _, item := range page.Items {

@@ -90,7 +90,7 @@ func TestOriginalTIFFDirectAndRelayE2E(t *testing.T) {
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		t.Fatal(err)
 	}
-	lease, err = sender.ImportContent(ctx, engine.ContentInput{Representations: []engineapi.RepresentationInput{{
+	lease, err = sender.ImportContent(ctx, engineapi.ContentInput{Representations: []engineapi.RepresentationInput{{
 		MIME: "image/tiff", Size: size, Reader: file,
 	}}})
 	if err != nil {
@@ -131,7 +131,7 @@ func TestOriginalTIFFDirectAndRelayE2E(t *testing.T) {
 		t.Helper()
 		var item engineapi.HistoryItem
 		waitUntil(t, 20*time.Second, "received original image", func() bool {
-			page, err := receiver.ListHistory(ctx, engine.ListHistoryRequest{Limit: 20})
+			page, err := receiver.ListHistory(ctx, engineapi.ListHistoryRequest{Limit: 20})
 			if err != nil {
 				return false
 			}
@@ -169,7 +169,7 @@ func TestOriginalTIFFDirectAndRelayE2E(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := receiver.DeleteItem(ctx, engine.DeleteItemRequest{ID: directID, ExpectedRevision: direct.Revision}); err != nil {
+	if err := receiver.DeleteItem(ctx, engineapi.DeleteItemRequest{ID: directID, ExpectedRevision: direct.Revision}); err != nil {
 		t.Fatal(err)
 	}
 	sendTransport.SetBlocked(true)

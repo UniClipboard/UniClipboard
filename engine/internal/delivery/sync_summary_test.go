@@ -7,6 +7,7 @@ import (
 
 	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/fault"
+	"github.com/uniclipboard/unic/engine/internal/operations"
 	"github.com/uniclipboard/unic/internal/store"
 )
 
@@ -33,7 +34,7 @@ func TestSummaryForHistoryMergesSingleTargetRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	applySummary := func(results []BackendSubmissionResult, targets []TargetStatus) store.HistoryItem {
+	applySummary := func(results []operations.BackendSubmissionResult, targets []operations.TargetStatus) store.HistoryItem {
 		t.Helper()
 		cur, err := st.GetHistory(item.ID, nowMs, false)
 		if err != nil {
@@ -53,8 +54,8 @@ func TestSummaryForHistoryMergesSingleTargetRetry(t *testing.T) {
 
 	// Initial partial result: dev-a sent, dev-b failed.
 	got := applySummary(
-		[]BackendSubmissionResult{{BackendID: "test.persist", Disposition: api.BackendQueued}},
-		[]TargetStatus{
+		[]operations.BackendSubmissionResult{{BackendID: "test.persist", Disposition: api.BackendQueued}},
+		[]operations.TargetStatus{
 			{
 				BackendID:      "test.persist",
 				TargetKind:     api.TargetDevice,
@@ -80,8 +81,8 @@ func TestSummaryForHistoryMergesSingleTargetRetry(t *testing.T) {
 
 	// Single-target retry for dev-b must preserve dev-a and promote overall state to sent.
 	got = applySummary(
-		[]BackendSubmissionResult{{BackendID: "test.persist", Disposition: api.BackendQueued}},
-		[]TargetStatus{{
+		[]operations.BackendSubmissionResult{{BackendID: "test.persist", Disposition: api.BackendQueued}},
+		[]operations.TargetStatus{{
 			BackendID:      "test.persist",
 			TargetKind:     api.TargetDevice,
 			TargetID:       "dev-b",

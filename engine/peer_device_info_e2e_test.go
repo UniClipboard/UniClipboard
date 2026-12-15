@@ -307,7 +307,7 @@ func TestOriginalImageLegacyPeerE2E(t *testing.T) {
 	if err := jpeg.Encode(&encoded, image.NewGray(image.Rect(0, 0, 16, 16)), nil); err != nil {
 		t.Fatal(err)
 	}
-	handle, err := a.e.ImportContent(bg, ContentInput{Representations: []api.RepresentationInput{{
+	handle, err := a.e.ImportContent(bg, api.ContentInput{Representations: []api.RepresentationInput{{
 		MIME: MimeJPEG, Size: int64(encoded.Len()), Reader: &encoded,
 	}}})
 	if err != nil {
@@ -350,7 +350,7 @@ func TestOriginalImageV2LegacyPeerE2E(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handle, err := a.e.ImportContent(bg, ContentInput{Representations: []api.RepresentationInput{{
+	handle, err := a.e.ImportContent(bg, api.ContentInput{Representations: []api.RepresentationInput{{
 		MIME: "image/gif", Size: int64(len(encoded)), Reader: bytes.NewReader(encoded),
 	}}})
 	if err != nil {
@@ -374,7 +374,7 @@ func TestOriginalImageV2LegacyPeerE2E(t *testing.T) {
 	if err := jpeg.Encode(&jpegBytes, image.NewGray(image.Rect(0, 0, 16, 16)), nil); err != nil {
 		t.Fatal(err)
 	}
-	legacy, err := a.e.ImportContent(bg, ContentInput{Representations: []api.RepresentationInput{{
+	legacy, err := a.e.ImportContent(bg, api.ContentInput{Representations: []api.RepresentationInput{{
 		MIME: MimeJPEG, Size: int64(jpegBytes.Len()), Reader: &jpegBytes,
 	}}})
 	if err != nil {
@@ -503,7 +503,7 @@ func newDeviceInfoNode(t *testing.T, dir string, tr *deviceInfoTestTransport, in
 		DataDir:         dir,
 		LocalDeviceInfo: info,
 		Settings:        settings,
-		Plugins:         []PluginInstance{{Plugin: p, Builtin: true}},
+		Plugins:         []api.PluginInstance{{Plugin: p, Builtin: true}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -519,7 +519,7 @@ func newDeviceInfoRelayNode(t *testing.T, dir string, tr *deviceInfoTestTranspor
 	settings.Sync.Relay = api.RelaySyncSettings{Enabled: true, URL: relayURL, MaxBytes: 2 << 20}
 	e, err := New(bg, Options{
 		DataDir: dir, LocalDeviceInfo: info, Settings: settings,
-		Plugins: []PluginInstance{{Plugin: tailcat.NewOn(tr), Builtin: true}},
+		Plugins: []api.PluginInstance{{Plugin: tailcat.NewOn(tr), Builtin: true}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -569,7 +569,7 @@ func TestPeerDeviceInfoE2EApprovalIsolationPersistenceAndUnpair(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	op, err := b.e.JoinByTicket(bg, JoinTicketRequest{RequestID: "join-0041", Ticket: tk.Ticket})
+	op, err := b.e.JoinByTicket(bg, api.JoinTicketRequest{RequestID: "join-0041", Ticket: tk.Ticket})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -695,7 +695,7 @@ func TestPeerDeviceInfoE2EApprovalIsolationPersistenceAndUnpair(t *testing.T) {
 	_ = b3.e.Close(bg)
 
 	// Whole-device unpair removes device_info; re-pairing into pending must not leak old tombstone metadata.
-	if err := a2.e.UnpairDevice(bg, UnpairDeviceRequest{ID: ds[0].ID, ExpectedRevision: ds[0].Revision}); err != nil {
+	if err := a2.e.UnpairDevice(bg, api.UnpairDeviceRequest{ID: ds[0].ID, ExpectedRevision: ds[0].Revision}); err != nil {
 		t.Fatal(err)
 	}
 	if dsAfter, err := a2.e.ListDevices(bg); err != nil || len(dsAfter) != 0 {
@@ -709,7 +709,7 @@ func TestPeerDeviceInfoE2EApprovalIsolationPersistenceAndUnpair(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	op2, err := rejoining.e.JoinByTicket(bg, JoinTicketRequest{RequestID: "rejoin-0041", Ticket: tk2.Ticket})
+	op2, err := rejoining.e.JoinByTicket(bg, api.JoinTicketRequest{RequestID: "rejoin-0041", Ticket: tk2.Ticket})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -967,7 +967,7 @@ func TestPeerDeviceInfoE2ESupersededAndRevokedLateCallbacks(t *testing.T) {
 	// 3. Unpair, then let the peer reconnect without approving it again.
 	// A late report with s2's revoked grant must not restore its device info.
 	d, _ := listedDevice(a, b2)
-	if err := a.e.UnpairDevice(bg, UnpairDeviceRequest{ID: d.ID, ExpectedRevision: d.Revision}); err != nil {
+	if err := a.e.UnpairDevice(bg, api.UnpairDeviceRequest{ID: d.ID, ExpectedRevision: d.Revision}); err != nil {
 		t.Fatal(err)
 	}
 	if err := b2.e.NotifyNetworkChanged(bg); err != nil {

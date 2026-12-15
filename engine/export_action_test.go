@@ -17,7 +17,7 @@ func TestBuiltinExportImageActionEndToEnd(t *testing.T) {
 	ctx := context.Background()
 	e, err := engine.New(ctx, engine.Options{
 		DataDir: cueTestDir(t),
-		Plugins: []engine.PluginInstance{
+		Plugins: []engineapi.PluginInstance{
 			{Plugin: builtinexport.New(), Builtin: true},
 		},
 	})
@@ -55,7 +55,7 @@ func TestBuiltinExportImageActionEndToEnd(t *testing.T) {
 		t.Fatalf("png.Encode: %v", err)
 	}
 	pngBytes := pngBuf.Bytes()
-	handle, err := e.ImportContent(ctx, engine.ContentInput{
+	handle, err := e.ImportContent(ctx, engineapi.ContentInput{
 		Representations: []engineapi.RepresentationInput{{
 			MIME:   "image/png",
 			Reader: bytes.NewReader(pngBytes),
@@ -99,7 +99,7 @@ func TestBuiltinExportImageActionEndToEnd(t *testing.T) {
 	}
 
 	// Verify text item is rejected as unsupported.
-	textHandle, err := e.ImportContent(ctx, engine.ContentInput{
+	textHandle, err := e.ImportContent(ctx, engineapi.ContentInput{
 		Representations: []engineapi.RepresentationInput{{
 			MIME:   engine.MimeText,
 			Reader: bytes.NewReader([]byte("hello")),

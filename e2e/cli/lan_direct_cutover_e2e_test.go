@@ -86,7 +86,7 @@ func TestLANDirectCutover(t *testing.T) {
 			t.Fatal("expected sync_disabled without a receipt when the receiver disables files")
 		}
 		assertLANFileCommitCount(t, b, 2)
-		requireLANFixtureAuditStep(t, b, "origin=remote&impact=blocked", func(s engine.AuditStep) bool {
+		requireLANFixtureAuditStep(t, b, "origin=remote&impact=blocked", func(s engineapi.AuditStep) bool {
 			return s.Type == "receive.rejected" && s.ReasonCode == "file_policy" &&
 				s.Meta != nil && s.Meta.Route == string(engineapi.RouteLANDirect)
 		})
@@ -119,16 +119,16 @@ func TestLANDirectCutover(t *testing.T) {
 	})
 }
 
-func requireLANFixtureAuditStep(t *testing.T, h *observabilityRun, query string, match func(engine.AuditStep) bool) {
+func requireLANFixtureAuditStep(t *testing.T, h *observabilityRun, query string, match func(engineapi.AuditStep) bool) {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
 	for {
-		var traces engine.AuditListResult
+		var traces engineapi.AuditListResult
 		if json.Unmarshal(h.get(t, "/v1/audit/traces?"+query), &traces) != nil {
 			t.Fatal("read LAN audit summaries")
 		}
 		for _, trace := range traces.Traces {
-			var detail engine.AuditTraceDetail
+			var detail engineapi.AuditTraceDetail
 			if json.Unmarshal(h.get(t, "/v1/audit/traces/"+trace.TraceID), &detail) != nil {
 				t.Fatal("read LAN audit steps")
 			}

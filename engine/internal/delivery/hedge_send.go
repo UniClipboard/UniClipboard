@@ -5,6 +5,7 @@ import (
 
 	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
+	"github.com/uniclipboard/unic/engine/internal/devices"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/operations"
 	"github.com/uniclipboard/unic/internal/peerbackend"
@@ -18,7 +19,7 @@ type hedgeBridge interface {
 	SendHedgeControl(peer, conn string, msg wire.HedgeControl) bool
 }
 
-func (b *PeerBackend) peerDeliveryAuthorized(s Session) bool {
+func (b *PeerBackend) peerDeliveryAuthorized(s devices.Session[operations.CatchupClipboard]) bool {
 	binding, rev, ok := b.TrustedBinding(s.Peer)
 	if !ok || rev != s.Trust || !binding.SyncEnabled {
 		return false
@@ -28,7 +29,7 @@ func (b *PeerBackend) peerDeliveryAuthorized(s Session) bool {
 	return b.s.rt.Active() && b.s.pol.Settings.Sync.Enabled
 }
 
-func (b *PeerBackend) hedgeAuthorized(s Session) bool {
+func (b *PeerBackend) hedgeAuthorized(s devices.Session[operations.CatchupClipboard]) bool {
 	bridge, ok := b.pb.(hedgeBridge)
 	if !ok || !bridge.HedgeAvailable(s.Peer, s.Connection) {
 		return false
@@ -71,26 +72,26 @@ func (s *Service) SendHedgeNotice(backend api.PluginID, sender, transfer, view, 
 	}
 }
 
-func (d *peerTarget) hedge(parent context.Context, initial Session) (transferFact, bool, error) {
+func (d *peerTarget) hedge(parent context.Context, initial devices.Session[operations.CatchupClipboard]) (Fact, bool, error) {
 	b, v := d.b, d.view
 	bridge, ok := b.pb.(hedgeBridge)
 	c := b.wireClipOf(v)
 	if !ok || !c.HedgeEligible() || !b.hedgeAuthorized(initial) {
-		return transferFact{}, false, nil
+		return Fact{}, false, nil
 	}
 	plan, eligible := b.relayPlanForPeer(v, initial.Peer)
 	if !eligible || !b.s.StartOnlineRelaySend(v.Set.Content) {
-		return transferFact{}, false, nil
+		return Fact{}, false, nil
 	}
 	plan.clip.Hedged = true
 	view := plan.clip.HedgeView()
-	hedge := Hedge[operations.CatchupClipboard, api.ReceiptStage, api.TransportRoute]{
+	hedge := Hedge{
 		Controls: &b.controls, Initial: initial, ID: d.clip.WireID, View: view,
 		Authorized: b.hedgeAuthorized, Survivor: b.Survivor, SendControl: bridge.SendHedgeControl,
 		Progress: func(ctx context.Context, route api.TransportRoute, reason string) {
 			d.log.FirstProgress(ctx, string(route), reason)
 		},
-		CheckBinding: func(s Session) error {
+		CheckBinding: func(s devices.Session[operations.CatchupClipboard]) error {
 			if !b.peerDeliveryAuthorized(s) {
 				return fault.New(api.CodePermissionDenied, "peer binding no longer allows this transfer")
 			}
@@ -100,7 +101,7 @@ func (d *peerTarget) hedge(parent context.Context, initial Session) (transferFac
 			ev, err := d.sendOver(peerbackend.WithHedge(ctx, view), initial)
 			return ev.result, err
 		},
-		Upload: func(ctx context.Context, reason string, cleanup func(func())) (transferFact, error) {
+		Upload: func(ctx context.Context, reason string, cleanup func(func())) (Fact, error) {
 			d.log.Route(ctx, string(api.RouteRelay), reason)
 			plan.reservationCleanup = cleanup
 			return b.sendViaRelay(ctx, plan, d.h, d.queued)

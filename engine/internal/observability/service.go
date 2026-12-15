@@ -15,15 +15,6 @@ import (
 	"github.com/uniclipboard/unic/plugin"
 )
 
-// CaptureBlockReport records a content-free host pre-read capture block.
-type CaptureBlockReport struct {
-	SourceAppID       string
-	SourceAppPlatform string
-	OSMarker          string
-	ReasonCode        string
-	AtMs              int64
-}
-
 // Config configures the Observability service.
 type Config struct {
 	DataDir        string
@@ -31,7 +22,7 @@ type Config struct {
 	Logger         *slog.Logger
 	Diagnostics    func(context.Context, api.DiagnosticRecord)
 	ProductEvents  func(context.Context, api.ProductEvent)
-	Tracer         Tracer
+	Tracer         api.Tracer
 	OnAuditChanged func()
 }
 
@@ -48,7 +39,7 @@ type Service struct {
 	log            *slog.Logger
 	diagnostics    func(context.Context, api.DiagnosticRecord)
 	productEvents  func(context.Context, api.ProductEvent)
-	tracer         Tracer
+	tracer         api.Tracer
 	onAuditChanged func()
 	changeWindow   AuditRefresh
 
@@ -240,7 +231,7 @@ func (s *Service) ListAuditTraces(ctx context.Context, q audit.ListQuery) (audit
 	if s.recorder == nil {
 		return audit.ListResult{
 			Traces:       []audit.TraceSummary{},
-			Availability: audit.Availability{Status: "unavailable"},
+			Availability: api.AuditAvailability{Status: "unavailable"},
 		}, nil
 	}
 	res, err := s.recorder.ListTraces(ctx, q)
@@ -266,15 +257,16 @@ func (s *Service) GetAuditTrace(ctx context.Context, traceID string) (audit.Trac
 }
 
 // RecordCaptureBlock records a content-free host pre-read capture block.
-func (s *Service) RecordCaptureBlock(rep CaptureBlockReport) string {
+func (s *Service) RecordCaptureBlock(rep api.CaptureBlockReport) string {
 	if s.recorder == nil {
 		return ""
 	}
 	header := audit.TraceSummary{
 		Generation: s.Generation(), Origin: "host_block", EntryType: "capture_block",
-		SizeBytes: -1, SourceAppID: rep.SourceAppID, SourceAppPlatform: rep.SourceAppPlatform,
-		OSMarker: rep.OSMarker, PrimaryReason: rep.ReasonCode, CreatedMs: rep.AtMs,
+		SizeBytes: -1,
+		OSMarker:  rep.OSMarker, PrimaryReason: rep.ReasonCode, CreatedMs: rep.AtMs,
 	}
+	header.SourceAppID, header.SourceAppPlatform = SourceAppIDs(rep.SourceApplication)
 	return Block(s.recorder, &header, audit.StepRecord{Type: audit.StepCaptureBlocked})
 }
 
@@ -325,7 +317,7 @@ func perfQueryError(err error, message string) error {
 }
 
 // GetAuditPluginPerf returns per-plugin CPU/memory statistics and optional availability.
-func (s *Service) GetAuditPluginPerf(ctx context.Context, window, runtime string, sinceMs, untilMs int64) (PerfReport, *audit.Availability, error) {
+func (s *Service) GetAuditPluginPerf(ctx context.Context, window, runtime string, sinceMs, untilMs int64) (PerfReport, *api.AuditAvailability, error) {
 	if !ValidPerfRange(sinceMs, untilMs) {
 		return PerfReport{}, nil, fault.New(api.CodeInvalidArgument, "invalid performance time range")
 	}
@@ -336,7 +328,7 @@ func (s *Service) GetAuditPluginPerf(ctx context.Context, window, runtime string
 	if err != nil {
 		return PerfReport{}, nil, perfQueryError(err, "performance history is unavailable")
 	}
-	var avail *audit.Availability
+	var avail *api.AuditAvailability
 	if s.recorder != nil {
 		a := s.recorder.Availability(ctx)
 		avail = &a
@@ -446,20 +438,20 @@ func (s *Service) NewPeerSendLog(backend api.DiagnosticBackend, kind api.Diagnos
 
 // ---- internal audit recording helpers ----
 
-func (s *Service) RecordSystem(generation int64, tp audit.StepType, actor, reason string, meta *audit.StepMeta) {
+func (s *Service) RecordSystem(generation int64, tp audit.StepType, actor, reason string, meta *api.AuditStepMeta) {
 	System(s.Recorder(), generation, audit.StepRecord{
 		Type: tp, Status: audit.StepOK, ActorID: actor, ReasonCode: reason, Meta: meta,
 	})
 }
 
 func (s *Service) RecordDeviceChange(generation int64, step audit.StepType, deviceID, bindingID, backendID string) {
-	s.RecordSystem(generation, step, deviceID, "", &audit.StepMeta{
+	s.RecordSystem(generation, step, deviceID, "", &api.AuditStepMeta{
 		TargetID: deviceID, TargetKind: "device", BindingID: bindingID, BackendID: backendID,
 	})
 }
 
 func (s *Service) RecordChannelChange(generation int64, step audit.StepType, channelID, backendID string) {
-	s.RecordSystem(generation, step, channelID, "", &audit.StepMeta{
+	s.RecordSystem(generation, step, channelID, "", &api.AuditStepMeta{
 		TargetID: channelID, TargetKind: "channel", BackendID: backendID,
 	})
 }
@@ -480,7 +472,7 @@ func (s *Service) RecordHistoryRemoval(traceID, reason string) {
 
 func (s *Service) RecordHistoryCleanup(generation int64, removed int, reason string) {
 	if removed > 0 {
-		s.RecordSystem(generation, audit.StepHistoryCleanup, "", reason, &audit.StepMeta{RemovedCount: &removed})
+		s.RecordSystem(generation, audit.StepHistoryCleanup, "", reason, &api.AuditStepMeta{RemovedCount: &removed})
 	}
 }
 
@@ -505,7 +497,7 @@ func (s *Service) RecordEnrichment(generation int64, historyID, pluginID string,
 	st := audit.StepRecord{
 		Stage: audit.StageProcessing, Type: audit.StepEnrichCompleted, Status: audit.StepOK,
 		AtMs: time.Now().UnixMilli(), DurationMs: durationMs, ActorID: pluginID,
-		Meta: &audit.StepMeta{ProcessorStage: "enricher"},
+		Meta: &api.AuditStepMeta{ProcessorStage: "enricher"},
 	}
 	if err != nil {
 		st.Type, st.Status, st.ReasonCode = audit.StepEnrichFailed, audit.StepFailed, audit.ReasonPluginError
@@ -523,7 +515,7 @@ func (s *Service) RecordCatchupReceiveDedup(traceID string) {
 	}
 	s.recorder.AppendStep(traceID, audit.StepRecord{
 		Stage: audit.StageCapture, Type: audit.StepReceiveDedup, Status: audit.StepSkipped,
-		ReasonCode: audit.ReasonDeduplicated, Meta: &audit.StepMeta{Trigger: audit.TriggerReconnectCatchup},
+		ReasonCode: audit.ReasonDeduplicated, Meta: &api.AuditStepMeta{Trigger: audit.TriggerReconnectCatchup},
 	})
 }
 
@@ -541,6 +533,6 @@ func (s *Service) RecordReceiveRejected(peer, backend, route string, kind api.Di
 		SizeBytes: size, ItemCount: fileCount, PrimaryReason: reason,
 	}, audit.StepRecord{
 		Type: audit.StepReceiveRejected, ActorID: peer,
-		Meta: &audit.StepMeta{BackendID: backend, Route: route},
+		Meta: &api.AuditStepMeta{BackendID: backend, Route: route},
 	})
 }

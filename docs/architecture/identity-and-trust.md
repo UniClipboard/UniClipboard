@@ -17,6 +17,7 @@ paths:
   - engine/devices.go
   - engine/engine.go
   - engine/plugins.go
+  - engine/api/plugins.go
   - internal/store/backend_instances.go
   - app/service/internal/host/bindings.go
   - internal/localapi/bindings.go
@@ -200,7 +201,7 @@ Implementation IDs and runtime instance IDs are distinct. The user-approved cont
 
 ### Runtime instance enforcement
 
-`engine/plugins.go` preserves handshake `Spec.ID` while using `PluginInstance.ID` for backend runtime authority and private directories. `engine/internal/delivery/backend_status.go` builds the public `api.SyncBackendInfo` snapshot for each assembled instance. `internal/store/backend_instances.go` atomically fixes implementation ownership and invalidates old instance authorizations when a changed Go configuration loads. The receiver selects a local instance through `JoinRequest.BackendID`; the ticket `be` names its implementation. Issuer redemption still checks the actual issuing instance. Protocol version remains 1.
+`engine/internal/plugins/manager.go` preserves handshake `Spec.ID` while using `api.PluginInstance.ID` for backend runtime authority and private directories. `engine/internal/delivery/backend_status.go` builds the public `api.SyncBackendInfo` snapshot for each assembled instance. `internal/store/backend_instances.go` atomically fixes implementation ownership and invalidates old instance authorizations when a changed Go configuration loads. The receiver selects a local instance through `JoinRequest.BackendID`; the ticket `be` names its implementation. Issuer redemption still checks the actual issuing instance. Protocol version remains 1.
 
 `app/service/internal/host/plugin_settings.go` resolves immutable installations separately from per-instance Schema settings. Desktop exposes these in Plugins, selects a running compatible instance in invite/connect tasks, and displays per-instance history outcomes. `app/service/internal/host/bindings.go` maps per-path pause/remove to the existing Engine CAS/barrier operations. Device details use the same service routes and show one device with multiple paths.
 

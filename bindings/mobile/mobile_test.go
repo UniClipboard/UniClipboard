@@ -27,12 +27,12 @@ import (
 
 type testSink struct {
 	mu     sync.Mutex
-	events []engine.Event
+	events []engineapi.Event
 	resync int
 }
 
 func (s *testSink) OnEvent(eventJSON string) {
-	var ev engine.Event
+	var ev engineapi.Event
 	if err := json.Unmarshal([]byte(eventJSON), &ev); err == nil {
 		s.mu.Lock()
 		s.events = append(s.events, ev)
@@ -243,7 +243,7 @@ func TestEngineLifecycleCommitHistorySearchAndAntiLoopback(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SearchHistory: %v", err)
 	}
-	var searchPage engine.HistorySearchPage
+	var searchPage engineapi.HistorySearchPage
 	if err := json.Unmarshal([]byte(searchJSON), &searchPage); err != nil {
 		t.Fatal(err)
 	}
@@ -361,7 +361,7 @@ func TestEngineLifecycleCommitHistorySearchAndAntiLoopback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var page engine.HistoryPage
+	var page engineapi.HistoryPage
 	_ = json.Unmarshal([]byte(pageJSON), &page)
 	if len(page.Items) != 1 {
 		t.Fatalf("expected 1 persisted item, got %d", len(page.Items))
@@ -715,7 +715,7 @@ func TestTwoEnginesPairApproveAndSync(t *testing.T) {
 		if err != nil {
 			return false
 		}
-		var page engine.HistoryPage
+		var page engineapi.HistoryPage
 		_ = json.Unmarshal([]byte(raw), &page)
 		for _, item := range page.Items {
 			if item.Origin.Kind == engineapi.OriginKindRemoteDevice {
@@ -840,7 +840,7 @@ func TestSetupFlowCompleteMigrationAndEngineReadbackIntegrity(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListHistory: %v", err)
 	}
-	var page engine.HistoryPage
+	var page engineapi.HistoryPage
 	if err := json.Unmarshal([]byte(pageJSON), &page); err != nil {
 		t.Fatalf("unmarshal HistoryPage: %v", err)
 	}
@@ -1168,7 +1168,7 @@ func TestM1ContractsBindingSyncReceivedResendFullTextAndPagination(t *testing.T)
 	if err != nil {
 		t.Fatalf("SearchHistory tail needle: %v", err)
 	}
-	var sPage engine.HistorySearchPage
+	var sPage engineapi.HistorySearchPage
 	_ = json.Unmarshal([]byte(sJSON), &sPage)
 	if len(sPage.Hits) != 1 || sPage.Hits[0].Item.ID != lSub.HistoryID {
 		t.Fatalf("expected 1 search hit for tail needle, got %+v", sPage.Hits)
@@ -1420,7 +1420,7 @@ func TestM1ContractsBindingSyncReceivedResendFullTextAndPagination(t *testing.T)
 		if err != nil {
 			t.Fatalf("ListHistory page %d: %v", pages, err)
 		}
-		var page engine.HistoryPage
+		var page engineapi.HistoryPage
 		_ = json.Unmarshal([]byte(pJSON), &page)
 		pages++
 		for _, it := range page.Items {
@@ -1580,7 +1580,7 @@ func TestSetupFlowLegacyMobileExpoSQLiteAutoDetectAndMigration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListHistory: %v", err)
 	}
-	var page engine.HistoryPage
+	var page engineapi.HistoryPage
 	if err := json.Unmarshal([]byte(pageJSON), &page); err != nil {
 		t.Fatal(err)
 	}
@@ -1635,7 +1635,7 @@ func TestExtensionModeAndMemoryTuning(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListHistory: %v", err)
 	}
-	var page engine.HistoryPage
+	var page engineapi.HistoryPage
 	if err := json.Unmarshal([]byte(pageJSON), &page); err != nil {
 		t.Fatal(err)
 	}

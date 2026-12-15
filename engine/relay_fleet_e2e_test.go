@@ -330,7 +330,7 @@ func sendFleetText(t *testing.T, from, to *engine.Engine, fromID, toID, text str
 func queueFleetText(t *testing.T, from *engine.Engine, toID, text string) engineapi.OperationID {
 	t.Helper()
 	ctx := t.Context()
-	content, err := from.ImportContent(ctx, engine.ContentInput{
+	content, err := from.ImportContent(ctx, engineapi.ContentInput{
 		Representations: []engineapi.RepresentationInput{{MIME: engine.MimeText, Size: int64(len(text)), Reader: strings.NewReader(text)}},
 	})
 	if err != nil {
@@ -354,7 +354,7 @@ func waitFleetText(t *testing.T, from, to *engine.Engine, fromID string, operati
 			operation.Targets[0].ReceiptStage != engineapi.ReceiptStageRelayStored {
 			return false
 		}
-		page, err := to.ListHistory(ctx, engine.ListHistoryRequest{Limit: 20})
+		page, err := to.ListHistory(ctx, engineapi.ListHistoryRequest{Limit: 20})
 		if err != nil {
 			return false
 		}

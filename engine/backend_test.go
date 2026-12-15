@@ -101,9 +101,9 @@ func multiNodeWith(t *testing.T, mutate func(*Options), backs ...*fakeBackend) n
 
 func textAndFile(t *testing.T, e *Engine) api.ContentHandle {
 	t.Helper()
-	h, err := e.ImportContent(bg, ContentInput{
+	h, err := e.ImportContent(bg, api.ContentInput{
 		Representations: []api.RepresentationInput{rep(MimeText, "words")},
-		Files:           []FileInput{fileIn("big.bin", "0123456789ABCDEF")}, // 16 bytes
+		Files:           []api.FileInput{fileIn("big.bin", "0123456789ABCDEF")}, // 16 bytes
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -413,7 +413,7 @@ func TestHistorySyncSummaryFollowsTheOperation(t *testing.T) {
 		t.Fatalf("%+v", it.BackendSyncStates)
 	}
 	// Listing carries the same summary.
-	page, _ := n.e.ListHistory(bg, ListHistoryRequest{Limit: 5})
+	page, _ := n.e.ListHistory(bg, api.ListHistoryRequest{Limit: 5})
 	found := false
 	for _, x := range page.Items {
 		found = found || (x.ID == r.HistoryID && x.SyncState == api.HistorySyncPartial)

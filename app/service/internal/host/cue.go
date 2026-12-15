@@ -298,7 +298,7 @@ func (n *Node) DevTriggerCue(ctx context.Context, text string, custom []api.CueA
 	if text == "" {
 		text = "https://uniclipboard.app"
 	}
-	h, err := n.e.ImportContent(ctx, engine.ContentInput{
+	h, err := n.e.ImportContent(ctx, engineapi.ContentInput{
 		Representations: []engineapi.RepresentationInput{{
 			MIME:   engine.MimeText,
 			Reader: strings.NewReader(text),

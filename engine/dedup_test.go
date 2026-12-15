@@ -52,7 +52,7 @@ func receivedCount(t *testing.T, e *Engine) int {
 
 func historyCount(t *testing.T, e *Engine) int {
 	t.Helper()
-	p, err := e.ListHistory(bg, ListHistoryRequest{Limit: 200})
+	p, err := e.ListHistory(bg, api.ListHistoryRequest{Limit: 200})
 	if err != nil {
 		t.Fatal(err)
 	}

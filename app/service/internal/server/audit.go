@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
@@ -34,7 +33,7 @@ func auditRoutes(mux *http.ServeMux, b api.Backend) {
 			return
 		}
 		if res.Traces == nil {
-			res.Traces = []engine.AuditTraceSummary{}
+			res.Traces = []engineapi.AuditTraceSummary{}
 		}
 		reply(w, 200, res)
 	}), 8))
@@ -55,13 +54,13 @@ func auditRoutes(mux *http.ServeMux, b api.Backend) {
 			return
 		}
 		if detail.Steps == nil {
-			detail.Steps = []engine.AuditStep{}
+			detail.Steps = []engineapi.AuditStep{}
 		}
 		reply(w, 200, detail)
 	}), 8))
 
 	mux.Handle("POST /v1/audit/capture-block", boundedRequests(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var rep engine.CaptureBlockReport
+		var rep engineapi.CaptureBlockReport
 		if !decodeAuditRequest(w, r, &rep) {
 			return
 		}
@@ -84,7 +83,7 @@ func auditRoutes(mux *http.ServeMux, b api.Backend) {
 func auditPerfRoutes(mux *http.ServeMux, perf api.AuditPerfBackend) {
 	mux.Handle("GET /v1/audit/perf", boundedRequests(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		qs := r.URL.Query()
-		q := engine.AuditPluginPerfQuery{
+		q := engineapi.AuditPluginPerfQuery{
 			Window:  strings.TrimSpace(qs.Get("window")),
 			Runtime: strings.TrimSpace(qs.Get("runtime")),
 		}
@@ -98,7 +97,7 @@ func auditPerfRoutes(mux *http.ServeMux, perf api.AuditPerfBackend) {
 			return
 		}
 		if res.Plugins == nil {
-			res.Plugins = []engine.AuditPluginPerfSeries{}
+			res.Plugins = []engineapi.AuditPluginPerfSeries{}
 		}
 		if res.TimestampsMs == nil {
 			res.TimestampsMs = []int64{}
@@ -116,7 +115,7 @@ func auditPerfRoutes(mux *http.ServeMux, perf api.AuditPerfBackend) {
 	}), 8))
 	mux.Handle("GET /v1/audit/perf/background", boundedRequests(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		qs := r.URL.Query()
-		q := engine.AuditBackgroundPerfQuery{}
+		q := engineapi.AuditBackgroundPerfQuery{}
 		if err := auditPerfTimeRange(qs, &q.SinceMs, &q.UntilMs); err != nil {
 			fail(w, http.StatusBadRequest, err)
 			return
@@ -185,8 +184,8 @@ func auditPerfTimeRange(qs url.Values, sinceMs, untilMs *int64) error {
 	return nil
 }
 
-func auditQuery(qs url.Values) (engine.AuditListQuery, error) {
-	q := engine.AuditListQuery{
+func auditQuery(qs url.Values) (engineapi.AuditListQuery, error) {
+	q := engineapi.AuditListQuery{
 		Kind:        strings.TrimSpace(qs.Get("kind")),
 		TraceID:     strings.TrimSpace(qs.Get("trace_id")),
 		HistoryID:   strings.TrimSpace(qs.Get("history_id")),

@@ -28,6 +28,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/engine/api/directory"
 	"github.com/uniclipboard/unic/internal/benchstartup"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
@@ -226,9 +227,9 @@ type liveState struct {
 	loadGeneration                             uint64
 	catalogueKey, countKey, sidebarCountKey    string
 	catalogueBaseSerial                        uint64
-	catalogueBase                              map[string][]engine.HistorySearchCandidate
+	catalogueBase                              map[string][]engineapi.HistorySearchCandidate
 	catalogueComplete                          map[string]bool
-	catalogue                                  map[string][]engine.HistorySearchCandidate
+	catalogue                                  map[string][]engineapi.HistorySearchCandidate
 	suggestionSourcesRevision                  uint64
 	counts                                     map[string]uint64
 	sidebarCounts                              map[string]uint64
@@ -501,7 +502,7 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 			<-l.searchSlots
 		}
 	}()
-	q := engine.HistorySearchRequest{Query: d.historySearchQuery(), Limit: 50}
+	q := engineapi.HistorySearchRequest{Query: d.historySearchQuery(), Limit: 50}
 	favoritesOnly := slices.Contains(q.Query.Tags, plugin.TagFavorite) && q.Query.TagMatch != "any"
 	previous := l.previousPage
 	l.previousPage = false
@@ -1652,7 +1653,7 @@ func loadSearchEntry(ctx context.Context, client *api.Client, it api.HistoryItem
 		info := &folderInfo{reference: it.Kind == "directory_reference"}
 		v.folder = info
 		for i, p := range it.Parts {
-			if it.Kind == "directory" && p.MIME != engine.MimeDirectory {
+			if it.Kind == "directory" && p.MIME != directory.MIME {
 				continue
 			}
 			if it.Kind == "directory_reference" && p.Kind != "file" {
@@ -1670,7 +1671,7 @@ func loadSearchEntry(ctx context.Context, client *api.Client, it api.HistoryItem
 			}
 			data, err := io.ReadAll(io.LimitReader(r, (512<<10)+1))
 			_ = r.Close()
-			var manifest engine.DirectoryManifest
+			var manifest directory.Manifest
 			if err != nil || len(data) > 512<<10 || json.Unmarshal(data, &manifest) != nil {
 				v.contentError = "目录内容不可用。"
 				continue

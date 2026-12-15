@@ -56,7 +56,7 @@ type Service struct {
 	instance         ids.Instance
 	rt               *lifecycle.Lifetime
 	ev               *events.Stream
-	ops              *operations.RequestIndex
+	ops              *operations.Index[api.RequestID, api.OperationID, operations.SubmissionEntry, operations.Operation]
 	pol              *policy.Store
 	cs               *content.Store
 	hist             *history.Records
@@ -80,7 +80,7 @@ type ServiceConfig struct {
 	Instance               ids.Instance
 	Runtime                *lifecycle.Lifetime
 	Events                 *events.Stream
-	Ops                    *operations.RequestIndex
+	Ops                    *operations.Index[api.RequestID, api.OperationID, operations.SubmissionEntry, operations.Operation]
 	Policy                 *policy.Store
 	Content                *content.Store
 	History                *history.Records
@@ -131,7 +131,7 @@ func (s *Service) NotifyObservers(kind string, objectIDs ...string) {
 }
 
 // ImportContent stores content under mutation admission and returns a lease.
-func (s *Service) ImportContent(ctx context.Context, in content.Input) (api.ContentHandle, error) {
+func (s *Service) ImportContent(ctx context.Context, in api.ContentInput) (api.ContentHandle, error) {
 	release, gerr := s.rt.Admit(ctx, lifecycle.AdmitMutation)
 	if gerr != nil {
 		return api.ContentHandle{}, gerr
@@ -141,7 +141,7 @@ func (s *Service) ImportContent(ctx context.Context, in content.Input) (api.Cont
 }
 
 // ImportContentUnadmitted stores content when the caller already holds admission or runs internally.
-func (s *Service) ImportContentUnadmitted(ctx context.Context, in content.Input) (api.ContentHandle, error) {
+func (s *Service) ImportContentUnadmitted(ctx context.Context, in api.ContentInput) (api.ContentHandle, error) {
 	s.rt.Lock()
 	limit := s.pol.Settings.Limits.MaxTotalBytes
 	s.rt.Unlock()
@@ -390,10 +390,10 @@ func (s *Service) processSubmission(ctx context.Context, req SubmitRequest, entr
 	if req.History != "" {
 		return &ProcessedContent{Content: c, Policy: plugin.Policy{Sync: true}, DirectoryPreparationErr: transferErr}, nil
 	}
-	origin := PipelineOrigin{Kind: "explicit"}
+	origin := plugins.PipelineOrigin{Kind: "explicit"}
 	switch {
 	case req.action != nil:
-		origin = PipelineOrigin{Kind: "action", PluginID: string(req.action.act.plugin.ID)}
+		origin = plugins.PipelineOrigin{Kind: "action", PluginID: string(req.action.act.plugin.ID)}
 	case req.Origin == api.OriginClipboard || req.Origin == originAutomatic:
 		origin.Kind = "local_system"
 	}
@@ -665,7 +665,7 @@ func (s *Service) CommitAutomaticText(ctx context.Context, requestID api.Request
 	if entry != nil {
 		return entry.WaitResult(ctx)
 	}
-	handle, importErr := s.ImportContentUnadmitted(ctx, content.Input{Representations: []api.RepresentationInput{
+	handle, importErr := s.ImportContentUnadmitted(ctx, api.ContentInput{Representations: []api.RepresentationInput{
 		{MIME: content.MimeText, Size: int64(len(text)), Reader: strings.NewReader(text)},
 	}})
 	if importErr != nil {

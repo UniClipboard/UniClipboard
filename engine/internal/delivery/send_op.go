@@ -90,8 +90,8 @@ func (s *SendOp) Snapshot() operations.Operation {
 // RecordSync projects either an active operation or its frozen terminal targets.
 // Take the live snapshot inside History's writer. A terminal projection that
 // wins the writer first must never be overwritten by a pending snapshot.
-func (s *Service) RecordSync(id api.HistoryID, active api.OperationID, results []BackendSubmissionResult, targets []TargetStatus) {
-	if active == "" && targets == nil && !slices.ContainsFunc(results, func(r BackendSubmissionResult) bool { return r.Disposition == api.BackendFailed }) {
+func (s *Service) RecordSync(id api.HistoryID, active api.OperationID, results []operations.BackendSubmissionResult, targets []operations.TargetStatus) {
+	if active == "" && targets == nil && !slices.ContainsFunc(results, func(r operations.BackendSubmissionResult) bool { return r.Disposition == api.BackendFailed }) {
 		return
 	}
 	updated := s.hist.WriteSyncSummary(string(id), func(item store.HistoryItem, nowMs int64) (string, map[string]store.BackendSync, []store.TargetSync) {

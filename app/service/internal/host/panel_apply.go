@@ -9,8 +9,8 @@ import (
 
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/engine/api/directory"
 	"github.com/uniclipboard/unic/internal/clip"
-	"github.com/uniclipboard/unic/internal/directory"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
 	"github.com/uniclipboard/unic/internal/servicelifecycle"
@@ -517,7 +517,7 @@ func (n *Node) PanelApplyBegin(ctx context.Context, req api.PanelApplyBeginReque
 		expectedSeq = 1
 	}
 
-	tk, berr := n.e.BeginApplyHistory(ctx, engine.ApplyHistoryRequest{
+	tk, berr := n.e.BeginApplyHistory(ctx, engineapi.ApplyHistoryRequest{
 		HistoryID:        targetHistoryID,
 		UserRestore:      userRestore,
 		ExpectedEpoch:    ep,

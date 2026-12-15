@@ -54,7 +54,7 @@ func senderNode(t *testing.T, mutate func(*Options)) (node, *remote) {
 
 func importText(t *testing.T, e *Engine, s string) api.ContentHandle {
 	t.Helper()
-	h, err := e.ImportContent(bg, ContentInput{Representations: []api.RepresentationInput{rep(MimeText, s)}})
+	h, err := e.ImportContent(bg, api.ContentInput{Representations: []api.RepresentationInput{rep(MimeText, s)}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func importText(t *testing.T, e *Engine, s string) api.ContentHandle {
 var reqN atomic.Int64
 
 func submit(e *Engine, h api.ContentHandle) (api.OperationID, error) {
-	return e.SubmitContent(bg, SubmitRequest{RequestID: api.RequestID(fmt.Sprint("r", reqN.Add(1))), LeaseID: h.LeaseID, Origin: api.OriginExplicit})
+	return e.SubmitContent(bg, api.SubmitRequest{RequestID: api.RequestID(fmt.Sprint("r", reqN.Add(1))), LeaseID: h.LeaseID, Origin: api.OriginExplicit})
 }
 
 func waitSend(t *testing.T, e *Engine, id api.OperationID) Operation {
@@ -94,10 +94,10 @@ func assertSubmitDeliversEverything(t *testing.T, n node, l *remote) {
 		t.Fatal(err)
 	}
 
-	h, err := n.e.ImportContent(bg, ContentInput{
+	h, err := n.e.ImportContent(bg, api.ContentInput{
 		Representations: []api.RepresentationInput{rep(MimeText, "héllo"), rep(MimeHTML, "<i>x</i>"),
 			{MIME: MimePNG, Size: int64(len(img)), Reader: bytes.NewReader(img)}},
-		Files: []FileInput{fileIn("copied.txt", "copied bytes"), {Name: "ref.bin", Size: int64(len(refData)), Source: pathSource{ref}}},
+		Files: []api.FileInput{fileIn("copied.txt", "copied bytes"), {Name: "ref.bin", Size: int64(len(refData)), Source: pathSource{ref}}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -146,18 +146,18 @@ func TestSubmitNeedsAnOnlineTargetAndSendsNothingLater(t *testing.T) {
 func TestSubmitValidationAndIdempotency(t *testing.T) {
 	n, l := senderNode(t, nil)
 	h := importText(t, n.e, "once")
-	req := SubmitRequest{RequestID: "same", LeaseID: h.LeaseID, Origin: api.OriginExplicit}
+	req := api.SubmitRequest{RequestID: "same", LeaseID: h.LeaseID, Origin: api.OriginExplicit}
 
-	if _, err := n.e.SubmitContent(bg, SubmitRequest{LeaseID: h.LeaseID, Origin: api.OriginExplicit}); code(err) != api.CodeInvalidArgument {
+	if _, err := n.e.SubmitContent(bg, api.SubmitRequest{LeaseID: h.LeaseID, Origin: api.OriginExplicit}); code(err) != api.CodeInvalidArgument {
 		t.Fatalf("no RequestID: %v", err)
 	}
-	if _, err := n.e.SubmitContent(bg, SubmitRequest{RequestID: "c", LeaseID: h.LeaseID, Origin: api.OriginClipboard}); code(err) != api.CodeInvalidArgument {
+	if _, err := n.e.SubmitContent(bg, api.SubmitRequest{RequestID: "c", LeaseID: h.LeaseID, Origin: api.OriginClipboard}); code(err) != api.CodeInvalidArgument {
 		t.Fatalf("clipboard origin from outside: %v", err)
 	}
-	if _, err := n.e.SubmitContent(bg, SubmitRequest{RequestID: "u", LeaseID: api.LeaseID(n.e.instanceID) + "-nope", Origin: api.OriginExplicit}); code(err) != api.CodeNotFound {
+	if _, err := n.e.SubmitContent(bg, api.SubmitRequest{RequestID: "u", LeaseID: api.LeaseID(n.e.instanceID) + "-nope", Origin: api.OriginExplicit}); code(err) != api.CodeNotFound {
 		t.Fatalf("unknown lease: %v", err)
 	}
-	if _, err := n.e.SubmitContent(bg, SubmitRequest{RequestID: "u2", LeaseID: "0000000000000000-x", Origin: api.OriginExplicit}); code(err) != api.CodeResourceExpired {
+	if _, err := n.e.SubmitContent(bg, api.SubmitRequest{RequestID: "u2", LeaseID: "0000000000000000-x", Origin: api.OriginExplicit}); code(err) != api.CodeResourceExpired {
 		t.Fatalf("foreign lease: %v", err)
 	}
 	id, err := n.e.SubmitContent(bg, req)
@@ -172,7 +172,7 @@ func TestSubmitValidationAndIdempotency(t *testing.T) {
 		t.Fatalf("repeat = %v, %v", again, err)
 	}
 	h2 := importText(t, n.e, "other")
-	if _, err := n.e.SubmitContent(bg, SubmitRequest{RequestID: "same", LeaseID: h2.LeaseID, Origin: api.OriginExplicit}); code(err) != api.CodeConflict {
+	if _, err := n.e.SubmitContent(bg, api.SubmitRequest{RequestID: "same", LeaseID: h2.LeaseID, Origin: api.OriginExplicit}); code(err) != api.CodeConflict {
 		t.Fatalf("reused RequestID: %v", err)
 	}
 	time.Sleep(100 * time.Millisecond)
@@ -190,8 +190,8 @@ func TestSubmitValidationAndIdempotency(t *testing.T) {
 
 func TestSubmitFollowsSyncSettings(t *testing.T) {
 	n, l := senderNode(t, nil)
-	two := func() ContentInput {
-		return ContentInput{Representations: []api.RepresentationInput{rep(MimeText, "words")}, Files: []FileInput{fileIn("f.txt", "file")}}
+	two := func() api.ContentInput {
+		return api.ContentInput{Representations: []api.RepresentationInput{rep(MimeText, "words")}, Files: []api.FileInput{fileIn("f.txt", "file")}}
 	}
 	set := func(f func(*Settings)) {
 		s := state(t, n.e).Settings
@@ -226,7 +226,7 @@ func TestSubmitFollowsSyncSettings(t *testing.T) {
 
 func TestLimitsAreCheckedAtSubmit(t *testing.T) {
 	n, l := senderNode(t, nil)
-	h, _ := n.e.ImportContent(bg, ContentInput{Files: []FileInput{fileIn("f", "0123456789")}})
+	h, _ := n.e.ImportContent(bg, api.ContentInput{Files: []api.FileInput{fileIn("f", "0123456789")}})
 	s := state(t, n.e).Settings
 	s.Value.Limits.MaxFileBytes = 5
 	_, _ = n.e.UpdateSettings(bg, UpdateSettingsRequest{ExpectedRevision: s.Revision, Value: s.Value})
@@ -244,7 +244,7 @@ func TestChangedSourceFailsOnlyThatSend(t *testing.T) {
 	if err := os.WriteFile(path, []byte("version one"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	h, err := n.e.ImportContent(bg, ContentInput{Files: []FileInput{{Name: "doc", Size: 11, Source: pathSource{path}}}})
+	h, err := n.e.ImportContent(bg, api.ContentInput{Files: []api.FileInput{{Name: "doc", Size: 11, Source: pathSource{path}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -299,7 +299,7 @@ func gatedFile(t *testing.T, n node) (*gated, api.ContentHandle) {
 		t.Fatal(err)
 	}
 	g := &gated{pathSource: pathSource{path}}
-	h, err := n.e.ImportContent(bg, ContentInput{Files: []FileInput{{Name: "slow", Size: 9, Source: g}}})
+	h, err := n.e.ImportContent(bg, api.ContentInput{Files: []api.FileInput{{Name: "slow", Size: 9, Source: g}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -444,7 +444,7 @@ func TestCommitReportsPolicyFilteredAndKeepsFullContent(t *testing.T) {
 	if _, err := n.e.UpdateSettings(bg, UpdateSettingsRequest{ExpectedRevision: s.Revision, Value: s.Value}); err != nil {
 		t.Fatal(err)
 	}
-	h, err := n.e.ImportContent(bg, ContentInput{Representations: []api.RepresentationInput{rep(MimeText, "words")}})
+	h, err := n.e.ImportContent(bg, api.ContentInput{Representations: []api.RepresentationInput{rep(MimeText, "words")}})
 	if err != nil {
 		t.Fatal(err)
 	}

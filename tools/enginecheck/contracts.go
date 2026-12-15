@@ -15,6 +15,10 @@ import (
 )
 
 const contractPath = root + "/api"
+const directoryPath = contractPath + "/directory"
+const oldDirectoryPath = rootPrefix + "internal/directory"
+const oldProcessPath = rootPrefix + "internal/pluginproc"
+const oldAuditPath = rootPrefix + "internal/audit"
 
 // Project approved moves onto the baseline SDK before comparing all users.
 // A type already in api never qualifies for another move.
@@ -55,7 +59,26 @@ func checkSDK(old *packages.Package, current, previous, contract *types.Package)
 		"HistoryImportResult", "HistorySearchRange", "HistorySearchPreview", "HistorySearchCandidatesRequest", "HistorySearchCounts",
 		"HistorySyncState", "DiagnosticStage", "DiagnosticResult", "DiagnosticBackend", "DiagnosticContentKind",
 		"DiagnosticRecord", "ProductEvent", "TraceSpanKind", "TraceSpanSpec", "TraceSpanFinish",
-		"AuditOptions", "ActionInfo", "LuaPluginSpec",
+		"AuditOptions", "ActionInfo", "LuaPluginSpec", "PluginInstance", "PluginProcess",
+		"AuditBackgroundPerfQuery",
+		"CaptureBlockReport", "AuditPluginPerfQuery", "AuditPluginPerfSeries", "AuditPluginPerfResult",
+		"AuditGapWindow", "AuditAvailability", "AuditListQuery", "AuditListResult",
+		"AuditStageSummary", "AuditTraceSummary", "AuditTarget", "AuditAttempt",
+		"DirectoryListing", "FolderLister", "LANDirectDestination",
+		"Tracer", "RelayAuthProvider", "OfficialRelayAuthProvider",
+		"ReceivedDirectory", "AuditStepMeta", "AuditStep", "AuditTraceDetail",
+		"DirectorySource", "LANDirectorySource", "DirectoryEntry", "StoredDirectory",
+		"FileSource", "PersistentFileSource", "FileInput", "ContentInput",
+		"SubmitRequest", "AutomaticTextRequest",
+		"InstanceID", "Self", "Event",
+		"DeleteItemRequest",
+		"HistorySearchCountsRequest", "ListHistoryRequest", "HistoryPage", "UpdateItemRequest",
+		"HistorySearchHit", "HistorySearchPage", "HistorySearchCandidate", "HistorySearchCandidatesPage",
+		"HistoryEnrichRequest", "ApplyHistoryRequest", "HistoryImportRequest", "HistorySearchRequest",
+		"JoinRequest", "JoinTicketRequest",
+		"SetBindingSyncRequest", "SetBindingPolicyRequest", "UpdateBindingRequest", "UnpairDeviceRequest",
+		"RemoveChannelRequest", "PairChannelRequest", "RenameDeviceRequest", "TrustDeviceRequest",
+		"PairCandidateRequest", "RenameChannelRequest", "SetChannelEnabledRequest", "SetChannelAutoApplyRequest",
 	}
 	moved := map[types.Object]bool{}
 	for _, name := range names {
@@ -68,12 +91,62 @@ func checkSDK(old *packages.Package, current, previous, contract *types.Package)
 		moved[before] = true
 	}
 	removed := retiredExports(old.Types, current, previous, contract, moved)
+	checkFormerAliases(old, previous, contract, removed, moved)
 	checkContractMove(old.Types, previous, contract, moved)
 	if len(removed) == 0 {
 		checkCompatibility(old.Types, current)
 		return
 	}
 	checkCompatibility(relocatedSDK(old, contract, moved, removed), current)
+}
+
+func importedPackage(pkg *types.Package, path string) *types.Package {
+	if pkg != nil {
+		for _, dep := range pkg.Imports() {
+			if dep.Path() == path {
+				return dep
+			}
+		}
+	}
+	return nil
+}
+
+// Check the actual owner of each former alias. The manifest package moves
+// intact, including Validate. Audit values move without private sanitizers.
+func checkFormerAliases(old *packages.Package, previous, contract *types.Package, removed, moved map[types.Object]bool) {
+	prior := importedPackage(previous, directoryPath)
+	if pkg := old.Imports[oldDirectoryPath]; pkg != nil {
+		prior = pkg.Types
+	}
+	if prior != nil {
+		directory := importedPackage(contract, directoryPath)
+		if directory == nil {
+			log.Fatal("missing directory contract")
+		}
+		checkCompatibility(prior, directory)
+	}
+	for name, origin := range map[string]string{
+		"SourceApplication":      rootPrefix + "sourceapp.Application",
+		"DirectoryManifest":      oldDirectoryPath + ".Manifest",
+		"DirectoryRoot":          oldDirectoryPath + ".Root",
+		"DirectoryManifestEntry": oldDirectoryPath + ".Entry",
+		"AuditReceivePath":       oldAuditPath + ".ReceivePath",
+		"AuditReceiveTransfer":   oldAuditPath + ".ReceiveTransfer",
+	} {
+		obj, ok := old.Types.Scope().Lookup(name).(*types.TypeName)
+		if !ok || !obj.IsAlias() {
+			continue
+		}
+		n, ok := types.Unalias(obj.Type()).(*types.Named)
+		if !ok || n.Obj().Pkg().Path()+"."+n.Obj().Name() != origin {
+			log.Fatalf("unexpected alias owner: %s", name)
+		}
+		if n.Obj().Pkg().Path() == oldAuditPath {
+			checkDataType(n.Obj(), contract.Scope().Lookup(name))
+			moved[obj] = true
+		}
+		removed[obj] = true
+	}
 }
 
 // Only the approved moves and their earlier root re-exports may disappear.
@@ -194,6 +267,14 @@ func checkContractMove(sdk, previous, current *types.Package, moved map[types.Ob
 			if moved[before] {
 				continue
 			}
+			if name == "PluginProcessOptions" && moved[sdk.Scope().Lookup("PluginProcess")] {
+				proc := importedPackage(sdk, oldProcessPath)
+				if proc == nil || proc.Scope().Lookup("Options") == nil {
+					log.Fatal("missing plugin process options in baseline")
+				}
+				checkDataType(proc.Scope().Lookup("Options"), after)
+				continue
+			}
 			if name == "SyncError" && moved[sdk.Scope().Lookup("RestoreSyncResult")] {
 				checkSyncError(sdk.Scope().Lookup("Error"), after)
 				continue
@@ -270,6 +351,9 @@ func movedConstant(obj types.Object, moved map[types.Object]bool) bool {
 }
 
 func ownerQualifier(pkg *types.Package) string {
+	if pkg.Path() == oldDirectoryPath {
+		return directoryPath
+	}
 	if pkg.Path() == root || pkg.Path() == contractPath {
 		return ""
 	}
@@ -313,6 +397,14 @@ func checkDataType(before, after types.Object) {
 // the identity of the named type they refer to.
 func dataShape(t types.Type) string {
 	switch t := types.Unalias(t).(type) {
+	case *types.Named:
+		if t.Obj().Pkg() != nil && t.Obj().Pkg().Path() == oldProcessPath && t.Obj().Name() == "Options" {
+			return "PluginProcessOptions"
+		}
+		if t.Obj().Pkg() != nil && t.Obj().Pkg().Path() == oldAuditPath && (t.Obj().Name() == "ReceivePath" || t.Obj().Name() == "ReceiveTransfer") {
+			return "Audit" + t.Obj().Name()
+		}
+		return types.TypeString(t, ownerQualifier)
 	case *types.Pointer:
 		return "*" + dataShape(t.Elem())
 	case *types.Struct:

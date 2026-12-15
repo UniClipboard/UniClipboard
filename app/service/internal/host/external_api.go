@@ -17,7 +17,6 @@ import (
 
 	"github.com/uniclipboard/unic/app/service/internal/extapi"
 	"github.com/uniclipboard/unic/app/service/internal/exttoken"
-	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -293,7 +292,7 @@ func (n *Node) ExternalSystemSnapshot(ctx context.Context) (clip.Snapshot, error
 	return n.clip.Read(ctx)
 }
 
-func (n *Node) ExternalWrite(ctx context.Context, input engine.ContentInput, mode string, syncEnabled bool, id engineapi.RequestID) (engineapi.SyncDisposition, uint64, error) {
+func (n *Node) ExternalWrite(ctx context.Context, input engineapi.ContentInput, mode string, syncEnabled bool, id engineapi.RequestID) (engineapi.SyncDisposition, uint64, error) {
 	h, err := n.e.ImportContent(ctx, input)
 	if err != nil {
 		return "", 0, err

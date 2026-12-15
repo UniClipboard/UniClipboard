@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/uniclipboard/unic/engine"
+	"github.com/uniclipboard/unic/engine/api"
 )
 
 func TestAuditPluginPerfHostRegistrationAndQuery(t *testing.T) {
@@ -19,7 +20,7 @@ func TestAuditPluginPerfHostRegistrationAndQuery(t *testing.T) {
 	if !e.RegisterHostProcess("gui", os.Getpid()) {
 		t.Fatal("RegisterHostProcess(gui) = false, want true")
 	}
-	res, err := e.GetAuditPluginPerf(ctx, engine.AuditPluginPerfQuery{Window: "15m", Runtime: "core"})
+	res, err := e.GetAuditPluginPerf(ctx, api.AuditPluginPerfQuery{Window: "15m", Runtime: "core"})
 	if err != nil {
 		t.Fatalf("GetAuditPluginPerf(core): %v", err)
 	}

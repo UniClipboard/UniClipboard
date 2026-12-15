@@ -306,7 +306,7 @@ func (n *Node) AdapterCall(ctx context.Context, in api.AdapterRequest) api.Adapt
 			var s api.AdapterImport
 			if decode(&s) {
 				s.Snapshot.FileImagePNG = s.FileImagePNG
-				out, err = a.importLocked(ctx, func() (engine.ContentInput, error) {
+				out, err = a.importLocked(ctx, func() (engineapi.ContentInput, error) {
 					return contentInput(s.Snapshot)
 				})
 			}
@@ -441,7 +441,7 @@ func (n *Node) AdapterCall(ctx context.Context, in api.AdapterRequest) api.Adapt
 				err = adapterError(engineapi.CodeResourceExhausted)
 				break
 			}
-			var r engine.ApplyHistoryRequest
+			var r engineapi.ApplyHistoryRequest
 			if decode(&r) {
 				if r.ExpectedEpoch == a.obsEpoch && a.obsEpoch != "" {
 					r.ExpectedSequence += a.seqOffset
@@ -501,7 +501,7 @@ func (n *Node) AdapterCall(ctx context.Context, in api.AdapterRequest) api.Adapt
 				}
 			}
 		case "submit":
-			var r engine.SubmitRequest
+			var r engineapi.SubmitRequest
 			if decode(&r) {
 				if !a.leases[r.LeaseID] {
 					err = adapterError(engineapi.CodeResourceExpired)
@@ -571,7 +571,7 @@ func (a *adapterState) startCall(ctx context.Context) (context.Context, func(), 
 }
 
 // ImportAdapterContent imports a built-in clipboard snapshot for its active session.
-func (n *Node) ImportAdapterContent(ctx context.Context, session string, in engine.ContentInput) (engineapi.ContentHandle, error) {
+func (n *Node) ImportAdapterContent(ctx context.Context, session string, in engineapi.ContentInput) (engineapi.ContentHandle, error) {
 	a := &n.adapter
 	ctx, finish, ok := a.startCall(ctx)
 	if !ok {
@@ -581,14 +581,14 @@ func (n *Node) ImportAdapterContent(ctx context.Context, session string, in engi
 	if !a.validLocked(session) {
 		return engineapi.ContentHandle{}, adapterError(engineapi.CodeResourceExpired)
 	}
-	h, err := a.importLocked(ctx, func() (engine.ContentInput, error) { return in, nil })
+	h, err := a.importLocked(ctx, func() (engineapi.ContentInput, error) { return in, nil })
 	if err != nil {
 		return engineapi.ContentHandle{}, adapterReplyError(err)
 	}
 	return h, nil
 }
 
-func (a *adapterState) importLocked(ctx context.Context, input func() (engine.ContentInput, error)) (engineapi.ContentHandle, error) {
+func (a *adapterState) importLocked(ctx context.Context, input func() (engineapi.ContentInput, error)) (engineapi.ContentHandle, error) {
 	if len(a.leases) >= 128 {
 		return engineapi.ContentHandle{}, adapterError(engineapi.CodeResourceExhausted)
 	}

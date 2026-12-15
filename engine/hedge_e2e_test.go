@@ -420,8 +420,8 @@ type labReply struct {
 	Hash                                           string
 	Claims, Assemblies, Pending, SendWorkers, Temp int
 	AckDropped, Queries, Progress                  int
-	Continuation                                   *phase2Wire           `json:",omitempty"`
-	ReceiveAudit                                   *AuditReceiveTransfer `json:",omitempty"`
+	Continuation                                   *phase2Wire               `json:",omitempty"`
+	ReceiveAudit                                   *api.AuditReceiveTransfer `json:",omitempty"`
 }
 
 type legacyTailcat struct{ *tcplugin.Plugin }
@@ -442,7 +442,7 @@ func TestPhase1EngineNode(t *testing.T) {
 		labMust(t, tr.Start())
 	}
 	builtin := tcplugin.NewOn(labNet{Transport: tr, dial: sender, prestarted: prestarted})
-	instance := PluginInstance{Plugin: builtin, Builtin: true}
+	instance := api.PluginInstance{Plugin: builtin, Builtin: true}
 	if sender && os.Getenv("UNIC_0042_PHASE2_NODE") == "" {
 		instance.Plugin = phaseSender{builtin}
 	}
@@ -474,7 +474,7 @@ func TestPhase1EngineNode(t *testing.T) {
 			settings.Sync.Relay.MaxBytes = phase2RelayLimit
 		}
 	}
-	e, err := New(ctx, Options{DataDir: dir, Settings: settings, relayClient: cli, Plugins: []PluginInstance{instance}})
+	e, err := New(ctx, Options{DataDir: dir, Settings: settings, relayClient: cli, Plugins: []api.PluginInstance{instance}})
 	labMust(t, err)
 	defer func() { labMust(t, e.Close(ctx)) }()
 	labMust(t, e.Start(ctx))
@@ -497,7 +497,7 @@ func TestPhase1EngineNode(t *testing.T) {
 				answer.Ticket = ticket.Ticket
 			}
 		case "join":
-			_, err := e.JoinByTicket(ctx, JoinTicketRequest{RequestID: "0042-phase1-pair", Ticket: cmd.Peer})
+			_, err := e.JoinByTicket(ctx, api.JoinTicketRequest{RequestID: "0042-phase1-pair", Ticket: cmd.Peer})
 			labMust(t, err)
 		case "ready":
 			devices, err := e.ListDevices(ctx)
@@ -575,7 +575,7 @@ func TestPhase1EngineNode(t *testing.T) {
 			for _, device := range devices {
 				if device.ID == cmd.Peer && len(device.Bindings) == 1 {
 					bd := device.Bindings[0]
-					_, err = e.SetBindingSync(ctx, SetBindingSyncRequest{ID: bd.ID, ExpectedRevision: bd.Revision, Enabled: cmd.Action == "resume_binding"})
+					_, err = e.SetBindingSync(ctx, api.SetBindingSyncRequest{ID: bd.ID, ExpectedRevision: bd.Revision, Enabled: cmd.Action == "resume_binding"})
 					labMust(t, err)
 					answer.Ready = true
 				}
@@ -606,10 +606,10 @@ func TestPhase1EngineNode(t *testing.T) {
 	}
 }
 
-func phaseReceiveAudit(ctx context.Context, t *testing.T, e *Engine) *AuditReceiveTransfer {
+func phaseReceiveAudit(ctx context.Context, t *testing.T, e *Engine) *api.AuditReceiveTransfer {
 	t.Helper()
 	labMust(t, e.FlushAudit(ctx))
-	query := AuditListQuery{Origin: "remote"}
+	query := api.AuditListQuery{Origin: "remote"}
 	page, err := e.ListAuditTraces(ctx, query)
 	labMust(t, err)
 	if len(page.Traces) != 1 {
@@ -621,7 +621,7 @@ func phaseReceiveAudit(ctx context.Context, t *testing.T, e *Engine) *AuditRecei
 	if !found {
 		t.Fatal("missing receive trace detail")
 	}
-	find := func(detail AuditTraceDetail) *AuditReceiveTransfer {
+	find := func(detail api.AuditTraceDetail) *api.AuditReceiveTransfer {
 		for _, step := range detail.Steps {
 			if step.Type == "receive.admitted" && step.Meta != nil {
 				return step.Meta.ReceiveTransfer
@@ -642,7 +642,7 @@ func phaseReceiveAudit(ctx context.Context, t *testing.T, e *Engine) *AuditRecei
 			}
 			raw = []byte(rows[1][6])
 		}
-		var exported AuditTraceDetail
+		var exported api.AuditTraceDetail
 		labMust(t, json.Unmarshal(raw, &exported))
 		want, err := json.Marshal(transfer)
 		labMust(t, err)
@@ -657,19 +657,19 @@ func phaseReceiveAudit(ctx context.Context, t *testing.T, e *Engine) *AuditRecei
 
 func phaseSend(t *testing.T, e *Engine, cmd labCommand) labReply {
 	ctx := context.Background()
-	var input ContentInput
+	var input api.ContentInput
 	terminalBudget := delivery.HedgeDeadline + 5*time.Second
 	switch {
 	case phase2LatencyScenario(cmd.Scenario):
 		data := phase2LatencyPNG()
-		input = ContentInput{Representations: []api.RepresentationInput{{MIME: MimePNG, Size: int64(len(data)), Reader: bytes.NewReader(data)}}}
+		input = api.ContentInput{Representations: []api.RepresentationInput{{MIME: MimePNG, Size: int64(len(data)), Reader: bytes.NewReader(data)}}}
 		terminalBudget = 45 * time.Second
 	case cmd.FileSize > 0:
 		data := phase2File(cmd.FileSize, cmd.Scenario)
-		input = ContentInput{Files: []FileInput{{Name: "phase2.bin", Size: int64(len(data)), Reader: bytes.NewReader(data)}}}
+		input = api.ContentInput{Files: []api.FileInput{{Name: "phase2.bin", Size: int64(len(data)), Reader: bytes.NewReader(data)}}}
 	default:
 		data := labFixture(cmd.MIME)
-		input = ContentInput{Representations: []api.RepresentationInput{{MIME: cmd.MIME, Size: int64(len(data)), Reader: bytes.NewReader(data)}}}
+		input = api.ContentInput{Representations: []api.RepresentationInput{{MIME: cmd.MIME, Size: int64(len(data)), Reader: bytes.NewReader(data)}}}
 	}
 	lease, err := e.ImportContent(ctx, input)
 	labMust(t, err)
@@ -724,7 +724,7 @@ func phaseSnapshot(t *testing.T, e *Engine) labReply {
 		}
 		probe.mu.Unlock()
 	}
-	list, err := e.ListHistory(ctx, ListHistoryRequest{Limit: 200})
+	list, err := e.ListHistory(ctx, api.ListHistoryRequest{Limit: 200})
 	labMust(t, err)
 	out.History = len(list.Items)
 	if out.History > 0 {

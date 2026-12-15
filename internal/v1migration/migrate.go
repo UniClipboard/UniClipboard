@@ -164,7 +164,7 @@ func (s *Source) Run(ctx context.Context, opts RunOptions) (report Report, runEr
 				tags := append(slices.Clone(item.Tags), r.Tags...)
 				slices.Sort(tags)
 				tags = slices.Compact(tags)
-				if _, err := target.UpdateItem(ctx, engine.UpdateItemRequest{ID: id, ExpectedRevision: item.Revision, Tags: &tags}); err != nil {
+				if _, err := target.UpdateItem(ctx, engineapi.UpdateItemRequest{ID: id, ExpectedRevision: item.Revision, Tags: &tags}); err != nil {
 					return err
 				}
 				report.TagsRepaired++
@@ -316,8 +316,8 @@ func containsDirectory(parent, child string) bool {
 	return err == nil && (rel == "." || rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
 }
 
-func (r *Record) importRequest(source string) (engine.HistoryImportRequest, []io.Closer, error) {
-	req := engine.HistoryImportRequest{Source: source, RecordID: r.ID, CreatedAtMs: r.CreatedAtMs, UpdatedAtMs: r.UpdatedAtMs, Tags: r.Tags}
+func (r *Record) importRequest(source string) (engineapi.HistoryImportRequest, []io.Closer, error) {
+	req := engineapi.HistoryImportRequest{Source: source, RecordID: r.ID, CreatedAtMs: r.CreatedAtMs, UpdatedAtMs: r.UpdatedAtMs, Tags: r.Tags}
 	var closers []io.Closer
 	for _, p := range r.Parts {
 		reader, err := p.Open()
@@ -328,7 +328,7 @@ func (r *Record) importRequest(source string) (engine.HistoryImportRequest, []io
 		if p.Name == "" {
 			req.Content.Representations = append(req.Content.Representations, engineapi.RepresentationInput{MIME: p.MIME, Size: p.Size, Reader: reader})
 		} else {
-			req.Content.Files = append(req.Content.Files, engine.FileInput{Name: p.Name, MIME: p.MIME, Size: p.Size, Reader: reader})
+			req.Content.Files = append(req.Content.Files, engineapi.FileInput{Name: p.Name, MIME: p.MIME, Size: p.Size, Reader: reader})
 		}
 	}
 	return req, closers, nil

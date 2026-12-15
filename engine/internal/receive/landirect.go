@@ -5,14 +5,15 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/engine/api/directory"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/history"
+	"github.com/uniclipboard/unic/engine/internal/plugins"
 	"github.com/uniclipboard/unic/engine/internal/submission"
 	"github.com/uniclipboard/unic/engine/internal/transport/lan"
 	"github.com/uniclipboard/unic/internal/audit"
-	"github.com/uniclipboard/unic/internal/directory"
 	"github.com/uniclipboard/unic/internal/landirect"
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/plugin"
@@ -45,7 +46,7 @@ type lanInbox struct {
 	id     api.PluginID
 	ticket receiveTicket
 	dedup  store.Dedup
-	host   content.LANDirectDestination
+	host   api.LANDirectDestination
 }
 
 func (i *lanInbox) Committed() (bool, error) {
@@ -101,7 +102,7 @@ func (i *lanInbox) commit(ctx context.Context, d *lan.Download, route *Route, ro
 	if route.Discarded() || !d.Allowed() {
 		return fault.New(api.CodePermissionDenied, "LAN Direct receive is no longer authorized")
 	}
-	var input content.Input
+	var input api.ContentInput
 	for _, root := range roots {
 		source, err := i.host.Adopt(root.Path, root.Directory)
 		if err != nil || source == nil {
@@ -112,7 +113,7 @@ func (i *lanInbox) commit(ctx context.Context, d *lan.Download, route *Route, ro
 			return content.SourceErr(ctx, err)
 		}
 		_ = r.Close()
-		f := content.FileInput{Name: root.Name, Size: meta.Size, Source: source}
+		f := api.FileInput{Name: root.Name, Size: meta.Size, Source: source}
 		if root.Directory {
 			f.MIME = directory.ReferenceMIME
 		}
@@ -127,7 +128,7 @@ func (i *lanInbox) commit(ctx context.Context, d *lan.Download, route *Route, ro
 	if failure != nil {
 		return failure
 	}
-	processed, failure := s.sub.ProcessContent(ctx, submission.PipelineReceived, c, submission.PipelineOrigin{Kind: "remote_device", DeviceID: ticket.source})
+	processed, failure := s.sub.ProcessContent(ctx, submission.PipelineReceived, c, plugins.PipelineOrigin{Kind: "remote_device", DeviceID: ticket.source})
 	if failure != nil {
 		return failure
 	}
@@ -149,7 +150,7 @@ func (i *lanInbox) commit(ctx context.Context, d *lan.Download, route *Route, ro
 	if s.recordHistoryEvictions != nil {
 		s.recordHistoryEvictions(generation, evictions)
 	}
-	ticket.auditTransfer = &audit.ReceiveTransfer{Route: string(api.RouteLANDirect), DeliveryMode: string(api.DeliveryLive)}
+	ticket.auditTransfer = &api.AuditReceiveTransfer{Route: string(api.RouteLANDirect), DeliveryMode: string(api.DeliveryLive)}
 	s.auditRecordReceive(ticket, processed.Content, processed.AuditRecs, processed.Policy, id, nil)
 	if s.enqueueEnrichment != nil {
 		s.enqueueEnrichment(generation, string(id), prepared.Item.Kind, processed.Policy.Tags)

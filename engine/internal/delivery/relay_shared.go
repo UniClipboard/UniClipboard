@@ -18,7 +18,7 @@ import (
 
 type relaySharedResult struct {
 	handled bool
-	send    transferFact
+	send    Fact
 	err     error
 }
 
@@ -274,7 +274,7 @@ func (batch *relaySharedBatch) settleMember(member relaySharedMember, size int64
 	case !delivered:
 		batch.results[id] = relaySharedResult{handled: true, err: sharedPublicationFailure(reason, err)}
 	default:
-		batch.results[id] = relaySharedResult{handled: true, send: transferFact{
+		batch.results[id] = relaySharedResult{handled: true, send: Fact{
 			Receipt: api.ReceiptStageRelayStored, Route: api.RouteRelay,
 		}}
 	}

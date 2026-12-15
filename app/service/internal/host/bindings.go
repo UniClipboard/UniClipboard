@@ -3,13 +3,12 @@ package host
 import (
 	"context"
 
-	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
 func (n *Node) SetBindingSync(ctx context.Context, id string, in api.BindingEdit) (engineapi.DeviceBinding, error) {
-	out, err := n.e.UpdateBinding(ctx, engine.UpdateBindingRequest{
+	out, err := n.e.UpdateBinding(ctx, engineapi.UpdateBindingRequest{
 		ID:               id,
 		ExpectedRevision: in.Revision,
 		Enabled:          in.Enabled,

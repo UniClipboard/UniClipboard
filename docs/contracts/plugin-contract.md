@@ -16,7 +16,12 @@ processor 只能改标签、过期、persist、sync，不能改写正文；改�
 
 **Go 插件区分 builtin 与 external 两种装配方式**。builtin 由宿主显式创建进程内实例，随宿主构建和升级，不走安装器或 RPC；默认同步后端 `builtin.tailcat` 位于 `internal/plugins/tailcat/`。两种方式执行相同的能力校验、实例授权和业务契约，builtin 不因内置而绕过设备审批。
 
-**外部 Go 插件使用独立可执行程序 + RPC**。宿主传入 `Options.PluginProcesses []PluginProcessSpec`（ID、可执行路径、摘要、API 版本），Engine 启动与管理子进程。路径仅供装配，不进入普通状态与事件。每个 Engine 的每个启用插件各有一个常驻进程，跨处理/发送复用，不编译进宿主，不使用 Go 动态库或全局 init 注册。
+**External Go plugins use a dedicated executable and RPC.** The host supplies
+`engine.Options.Plugins` as `[]api.PluginInstance`. Each external instance
+uses an `api.PluginProcess` with an absolute path, digest, expected spec and
+optional `api.PluginProcessOptions`. Engine manages one persistent child per
+enabled external instance and reuses it across calls. Paths stay out of
+ordinary state and events. Registration requires no dynamic library or global initializer.
 
 The [Lua runtime contract](lua-runtime-contract.md) defines the enhanced VM's budgets, allowlist, failure states and hot replacement. The Engine adapter runs the plugin table that Lua returns. The host reads and watches files and maps TOML into plugin configuration.
 
@@ -625,7 +630,7 @@ metadata-only source archives are rejected.
 
 ## Runtime instances of installed Go sync backends
 
-Installation identity (`Spec.ID`) is separate from configured runtime identity (`PluginInstance.ID`). `unic plugin instance add IMPLEMENTATION INSTANCE` creates a disabled alias. The installed implementation must be a Go `sync_backend`; Lua and processor/observer aliases are rejected. An alias cannot shadow an installed implementation or a built-in ID. Configure through `unic plugin settings show|save INSTANCE`, enable through `unic plugin enable INSTANCE`, then restart. `plugins.order` contains runtime IDs and determines processing/start order, not serial network dispatch.
+Installation identity (`Spec.ID`) is separate from configured runtime identity (`api.PluginInstance.ID`). `unic plugin instance add IMPLEMENTATION INSTANCE` creates a disabled alias. The installed implementation must be a Go `sync_backend`; Lua and processor/observer aliases are rejected. An alias cannot shadow an installed implementation or a built-in ID. Configure through `unic plugin settings show|save INSTANCE`, enable through `unic plugin enable INSTANCE`, then restart. `plugins.order` contains runtime IDs and determines processing/start order, not serial network dispatch.
 
 Desktop Plugins exposes the same creation, Schema, enablement and standard sync-policy paths. Instances remain independently visible after disabling. `GET /v1/plugins` reports `implementation_id` separately from `id`. An eligible marketplace update replaces the implementation's active instances together. Standard policy and global sync updates apply to the running instance set. Program identity and settings isolation follow the [assembly contract](backend-migration-contract.md#implementation-and-instance-identity).
 

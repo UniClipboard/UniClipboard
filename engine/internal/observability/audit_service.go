@@ -9,6 +9,7 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/operations"
 	"github.com/uniclipboard/unic/internal/audit"
+	"github.com/uniclipboard/unic/sourceapp"
 )
 
 // ProcessorAuditRecord captures one processor plugin invocation for audit recording.
@@ -36,8 +37,8 @@ type ReceiveAuditMeta struct {
 	Ephemeral         bool
 	Catchup           bool
 	CatchupTraceID    string
-	SourceApplication *content.SourceApplication
-	Transfer          *audit.ReceiveTransfer
+	SourceApplication *sourceapp.Application
+	Transfer          *api.AuditReceiveTransfer
 }
 
 // DescribeContent summarizes content parts for audit/diagnostics.
@@ -61,7 +62,7 @@ func DiagnosticKind(c *content.Object) api.DiagnosticContentKind {
 }
 
 // SourceAppIDs extracts audit-safe source application metadata.
-func SourceAppIDs(src *content.SourceApplication) (id, platform string) {
+func SourceAppIDs(src *sourceapp.Application) (id, platform string) {
 	if src == nil {
 		return "", ""
 	}
@@ -134,7 +135,7 @@ func (s *Service) RecordProcessing(traceID string, recs []ProcessorAuditRecord, 
 	for _, r := range recs {
 		processing.Record(rec, traceID, audit.StepRecord{
 			DurationMs: r.DurationMs, ActorID: r.PluginID, ReasonCode: r.ReasonCode,
-			Meta: &audit.StepMeta{ProcessorStage: r.Stage},
+			Meta: &api.AuditStepMeta{ProcessorStage: r.Stage},
 		}, Processor{
 			Failed: r.Err != nil, TimedOut: r.TimedOut, BlockSync: r.BlockSync,
 			Persist: r.PersistAfter, SyncBefore: r.SyncBefore, Sync: r.SyncAfter, ExpireSeconds: r.ExpireSeconds,
@@ -274,7 +275,7 @@ func (s *Service) RecordReceive(m ReceiveAuditMeta, c *content.Object, procRecs 
 	} else if m.Channel != "" {
 		header.Origin = "external"
 	}
-	meta := &audit.StepMeta{BackendID: string(m.Backend), ReceiveTransfer: m.Transfer}
+	meta := &api.AuditStepMeta{BackendID: string(m.Backend), ReceiveTransfer: m.Transfer}
 	if m.Catchup {
 		meta.Trigger, header.ParentTraceID = audit.TriggerReconnectCatchup, m.CatchupTraceID
 	}

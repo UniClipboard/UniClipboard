@@ -152,10 +152,6 @@ type SubmissionEntry struct {
 	LocalOnly bool
 }
 
-// RequestIndex is the concrete passive request/operation lookup table shared
-// across domains under Runtime's publication lock.
-type RequestIndex = Index[api.RequestID, api.OperationID, SubmissionEntry, Operation]
-
 func cloneFault(err *fault.Error) *fault.Error {
 	if err == nil {
 		return nil
@@ -221,7 +217,7 @@ type CatchupClipboard struct {
 }
 
 // ListOperationsOldest returns retained published operations sorted oldest-first.
-func ListOperationsOldest(idx *RequestIndex, now time.Time) []Operation {
+func ListOperationsOldest(idx *Index[api.RequestID, api.OperationID, SubmissionEntry, Operation], now time.Time) []Operation {
 	out := idx.List(now)
 	slices.SortFunc(out, func(a, b Operation) int {
 		return cmp.Or(cmp.Compare(a.CreatedAtMs, b.CreatedAtMs), cmp.Compare(a.ID, b.ID))
@@ -230,7 +226,7 @@ func ListOperationsOldest(idx *RequestIndex, now time.Time) []Operation {
 }
 
 // ListOperationsNewest returns retained published operations sorted newest-first.
-func ListOperationsNewest(idx *RequestIndex, now time.Time) []Operation {
+func ListOperationsNewest(idx *Index[api.RequestID, api.OperationID, SubmissionEntry, Operation], now time.Time) []Operation {
 	out := ListOperationsOldest(idx, now)
 	slices.Reverse(out)
 	return out

@@ -103,7 +103,7 @@ func (p *handoffProbeTestPlugin) RegisterRelayChunkAckWaiter(peerID, transferID 
 func verifySingleHistoryFileHash(t *testing.T, ctx context.Context, eng *engine.Engine, senderID string, wantHash [32]byte) {
 	t.Helper()
 	waitUntil(t, 5*time.Second, "receiver committed single history file with matching hash", func() bool {
-		page, err := eng.ListHistory(ctx, engine.ListHistoryRequest{Limit: 10})
+		page, err := eng.ListHistory(ctx, engineapi.ListHistoryRequest{Limit: 10})
 		if err != nil {
 			return false
 		}
@@ -144,8 +144,8 @@ func send8MiBRelayFile(ctx context.Context, t *testing.T, a *engine.Engine, bID,
 	if err := os.WriteFile(tmpFile, payload, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	lease, err := a.ImportContent(ctx, engine.ContentInput{
-		Files: []engine.FileInput{{Name: name, Size: int64(len(payload)), Source: &memFileSource{path: tmpFile, size: int64(len(payload))}}},
+	lease, err := a.ImportContent(ctx, engineapi.ContentInput{
+		Files: []engineapi.FileInput{{Name: name, Size: int64(len(payload)), Source: &memFileSource{path: tmpFile, size: int64(len(payload))}}},
 	})
 	if err != nil {
 		t.Fatal(err)

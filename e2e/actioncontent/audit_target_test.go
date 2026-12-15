@@ -47,7 +47,7 @@ func TestAuditPrivateProviderTargetE2E(t *testing.T) {
 	}
 	e, err := engine.New(ctx, engine.Options{
 		DataDir: dir,
-		Plugins: []engine.PluginInstance{{Plugin: auditTargetBackend{}}},
+		Plugins: []engineapi.PluginInstance{{Plugin: auditTargetBackend{}}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -61,7 +61,7 @@ func TestAuditPrivateProviderTargetE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	const sample = "synthetic repository content"
-	lease, err := e.ImportContent(ctx, engine.ContentInput{Representations: []engineapi.RepresentationInput{
+	lease, err := e.ImportContent(ctx, engineapi.ContentInput{Representations: []engineapi.RepresentationInput{
 		{MIME: engine.MimeText, Reader: strings.NewReader(sample), Size: int64(len(sample))},
 	}})
 	if err != nil {

@@ -17,34 +17,9 @@ import (
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/luaplugin"
-	"github.com/uniclipboard/unic/internal/pluginproc"
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/plugin"
 )
-
-// InstanceSpec is one configured plugin instance in processing order.
-type InstanceSpec struct {
-	ID                 api.PluginID
-	Plugin             plugin.Plugin
-	Process            *ProcessSpec
-	Config             plugin.Config
-	Disabled           bool
-	ImageFilesAsImages bool
-	Events             []string
-	Builtin            bool
-	OnError            string
-}
-
-// ProcessSpec describes an out-of-process Go plugin executable.
-type ProcessSpec struct {
-	Path    string
-	SHA256  string
-	Args    []string
-	Env     []string
-	Dir     string
-	Spec    plugin.Spec
-	Options pluginproc.Options
-}
 
 // SupportsLiveStart reports whether an external process can be added or stopped
 // live without rebuilding the processing chain or peer session registry.
@@ -63,8 +38,7 @@ func SupportsLiveStart(spec plugin.Spec) bool {
 	return true
 }
 
-// CanStartLive reports whether an InstanceSpec qualifies for live start/replacement.
-func (in InstanceSpec) CanStartLive() bool {
+func canStartLive(in api.PluginInstance) bool {
 	return in.Process != nil && in.Plugin == nil && !in.Builtin && !in.Disabled && SupportsLiveStart(in.Process.Spec)
 }
 
@@ -74,8 +48,8 @@ func InvalidPlugin(id, why string) *fault.Error {
 }
 
 // LuaInstances builds plugin instances from Lua specs.
-func LuaInstances(specs []api.LuaPluginSpec) ([]InstanceSpec, *fault.Error) {
-	var out []InstanceSpec
+func LuaInstances(specs []api.LuaPluginSpec) ([]api.PluginInstance, *fault.Error) {
+	var out []api.PluginInstance
 	for _, s := range specs {
 		if slices.Contains(s.Capabilities, plugin.CapSyncBackend) {
 			return nil, InvalidPlugin(s.ID, "Lua cannot be a sync backend")
@@ -91,7 +65,7 @@ func LuaInstances(specs []api.LuaPluginSpec) ([]InstanceSpec, *fault.Error) {
 			}
 			return nil, fault.New(code, "Lua plugin "+s.ID+" could not be loaded")
 		}
-		out = append(out, InstanceSpec{
+		out = append(out, api.PluginInstance{
 			Plugin: p, Config: s.Config, Disabled: s.Disabled, Events: s.Events, OnError: s.OnError,
 		})
 	}

@@ -6,7 +6,6 @@ import (
 	"slices"
 
 	"github.com/uniclipboard/unic/app/service/internal/luascripts"
-	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
@@ -18,7 +17,7 @@ func (n *Node) replaceInstalledPluginLocked(ctx context.Context, candidate luasc
 	cfg := n.cfg.Current()
 	enabled := cfg.ExternalPlugins()
 	spec := candidate.Manifest.PluginSpec()
-	var replacements []engine.PluginInstance
+	var replacements []engineapi.PluginInstance
 	revisions := map[string]string{}
 	for _, id := range slices.Sorted(maps.Keys(n.runningPlugins)) {
 		old := n.runningPlugins[id]
@@ -44,9 +43,9 @@ func (n *Node) replaceInstalledPluginLocked(ctx context.Context, candidate luasc
 			}
 		}
 		revisions[id] = revision
-		replacements = append(replacements, engine.PluginInstance{
+		replacements = append(replacements, engineapi.PluginInstance{
 			ID: engineapi.PluginID(id), Config: values, OnError: onError, Events: s.Manifest.Events, ImageFilesAsImages: s.Manifest.ImageFilesAsImages,
-			Process: &engine.PluginProcess{Path: s.Executable(), SHA256: s.BinarySHA256, Spec: spec},
+			Process: &engineapi.PluginProcess{Path: s.Executable(), SHA256: s.BinarySHA256, Spec: spec},
 		})
 	}
 	if len(replacements) == 0 {

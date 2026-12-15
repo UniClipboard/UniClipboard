@@ -6,6 +6,7 @@ paths:
   - engine/api/operations.go
   - engine/api/settings.go
   - engine/api/actions.go
+  - engine/api/plugins.go
   - internal/v1migration/
   - internal/mobilemigration/
   - bindings/mobile/migration.go
@@ -13,7 +14,7 @@ paths:
   - engine/internal/content/
   - engine/internal/transport/lan/
   - engine/internal/transport/relay/
-  - internal/directory
+  - engine/api/directory
   - internal/landirect
   - internal/localcontent/directory.go
   - sourceapp/
@@ -92,6 +93,12 @@ Engine owns processing, commit, synchronization, local history and user-triggere
 ## Current behavior
 
 Clipboard, submission and history services consume shared [public data contracts](../contracts/engine-contract.md#public-data-contracts).
+The SDK snapshots the file list in `api.ContentInput` before invoking host readers.
+It wraps file and directory sources to translate errors and preserve optional
+capabilities. LAN Direct uses the same `api.LANDirectDestination` from host
+selection through receipt. The SDK wraps only its adoption callback.
+Offline imports use `api.HistoryImportRequest` directly and reject
+host sources. The content store owns size validation and reservation.
 Submission retains its own routing and history context. It copies selected
 targets before asynchronous work. History normalizes a private query before
 sorting filters. Receive copies the source application and part descriptors
@@ -316,6 +323,7 @@ See [observability](observability.md) and its [contract](../contracts/observabil
 |---|---|
 | `engine/` (`engine.go`, `types.go`, `options.go`, `clipboard.go`, `content.go`, `devices.go`, `history.go`, `observability.go`, `plugins.go`, `transfers.go`) | Public SDK facade, direct domain assembly, type/error conversions, and build-tagged test hooks |
 | `engine/internal/runtime/`, `events/`, `operations/`, `policy/` | Lifecycle transitions & admission, snapshot/revision event stream, passive request/operation index, and unified settings/capabilities policy |
+| `engine/api/plugins.go` | Shared plugin instances, executable descriptors and process options. The plugin manager builds launch state from these values. |
 | `engine/internal/plugins/` | Plugin lifecycle, live start/stop/replace, processor/observer chain, action/enricher contracts and invocation grants |
 | `engine/internal/submission/` | Submission idempotency, directory preparation, processor execution, Actions, Cue matching, and atomic local commit + dispatch publication |
 | `engine/internal/content/` | Single reference & storage reservation ledger, managed file cache, blobs, original-image storage, directory manifests/views |

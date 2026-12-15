@@ -4,10 +4,11 @@ import (
 	"slices"
 
 	"github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/engine/api/directory"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/internal/clip"
-	"github.com/uniclipboard/unic/internal/directory"
 	"github.com/uniclipboard/unic/plugin"
+	"github.com/uniclipboard/unic/sourceapp"
 )
 
 const (
@@ -24,7 +25,7 @@ type PipelineOrigin struct {
 
 // PipelineItem is the content-derived view exposed to processors and enrichers.
 type PipelineItem struct {
-	SourceApplication *content.SourceApplication
+	SourceApplication *sourceapp.Application
 	ID                string
 	Type              string
 	Text              string

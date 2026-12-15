@@ -21,7 +21,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -68,21 +67,21 @@ type report struct {
 }
 
 type result struct {
-	Arm            string                   `json:"arm"`
-	Round          int                      `json:"round"`
-	PID            int                      `json:"pid,omitempty"`
-	Error          string                   `json:"error,omitempty"`
-	Phases         []phase                  `json:"phases"`
-	Submissions    []observation            `json:"submissions"`
-	SubmitMS       sampler.MetricStats      `json:"submit_ms"`
-	SubmitLagMS    sampler.MetricStats      `json:"submit_start_lag_ms"`
-	HistoryCount   int                      `json:"history_count"`
-	AuditTraces    int                      `json:"audit_traces"`
-	AuditStatus    engine.AuditAvailability `json:"audit_status"`
-	AuditLiveBytes map[string]int64         `json:"audit_live_bytes"`
-	AuditStopBytes map[string]int64         `json:"audit_after_stop_bytes"`
-	AuditListMS    []float64                `json:"audit_list_ms"`
-	AuditDetailMS  []float64                `json:"audit_detail_ms"`
+	Arm            string                      `json:"arm"`
+	Round          int                         `json:"round"`
+	PID            int                         `json:"pid,omitempty"`
+	Error          string                      `json:"error,omitempty"`
+	Phases         []phase                     `json:"phases"`
+	Submissions    []observation               `json:"submissions"`
+	SubmitMS       sampler.MetricStats         `json:"submit_ms"`
+	SubmitLagMS    sampler.MetricStats         `json:"submit_start_lag_ms"`
+	HistoryCount   int                         `json:"history_count"`
+	AuditTraces    int                         `json:"audit_traces"`
+	AuditStatus    engineapi.AuditAvailability `json:"audit_status"`
+	AuditLiveBytes map[string]int64            `json:"audit_live_bytes"`
+	AuditStopBytes map[string]int64            `json:"audit_after_stop_bytes"`
+	AuditListMS    []float64                   `json:"audit_list_ms"`
+	AuditDetailMS  []float64                   `json:"audit_detail_ms"`
 }
 
 type phase struct {

@@ -907,7 +907,7 @@ func checkPhase2ReceiveAudit(tc phase2Case, row phase2Receipt) string {
 	stride := int64(envelope.ChunkSize + relaycrypto.GCMTagSize)
 	for _, path := range []struct {
 		name    string
-		got     *AuditReceivePath
+		got     *api.AuditReceivePath
 		indices []int
 	}{
 		{"P2P", audit.P2P, p2p},

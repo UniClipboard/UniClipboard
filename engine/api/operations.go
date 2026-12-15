@@ -197,3 +197,23 @@ type SendHistoryRequest struct {
 	BackendIDs      []PluginID
 	CancelOnContext bool
 }
+
+// SubmitRequest asks the engine to send leased content to the devices that are
+// connected right now.
+type SubmitRequest struct {
+	RequestID RequestID
+	LeaseID   LeaseID
+	Origin    Origin
+	// BackendIDs, if non-empty, limits the send to those backends (sorted,
+	// validated by CommitContent).
+	BackendIDs []PluginID
+	// DeviceIDs, if non-empty, limits a peer-session send to those paired
+	// devices (sorted, validated by CommitContent). Other backend kinds send nothing.
+	DeviceIDs []DeviceID
+}
+
+// AutomaticTextRequest submits one host-observed text value outside the clipboard.
+type AutomaticTextRequest struct {
+	RequestID RequestID
+	Text      string
+}

@@ -17,11 +17,7 @@ import (
 
 const batchSize = 256
 
-// CleanupSettings governs automatic record and managed-payload deletion.
-// Zero retention/count mean unlimited. ExcludedTags use exact, case-sensitive matching.
-type CleanupSettings = api.HistoryCleanupSettings
-
-func DefaultCleanup() CleanupSettings { return policy.DefaultHistoryCleanup() }
+func DefaultCleanup() api.HistoryCleanupSettings { return policy.DefaultHistoryCleanup() }
 
 var errFull = errors.New("insufficient reclaimable history storage")
 
@@ -29,7 +25,7 @@ var errFull = errors.New("insufficient reclaimable history storage")
 // cache means no managed payload can contribute to the shared budget.
 type Retention struct {
 	Records *Records
-	CleanupSettings
+	api.HistoryCleanupSettings
 	Cache interface{ ReclaimableSize(string) int64 }
 }
 

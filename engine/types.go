@@ -6,14 +6,10 @@ import (
 
 	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
-	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/operations"
 	syncpolicy "github.com/uniclipboard/unic/engine/internal/policy"
 	"github.com/uniclipboard/unic/engine/internal/submission"
 )
-
-// InstanceID changes with every New.
-type InstanceID string
 
 // Settings retains the SDK Validate method and its public error type.
 type Settings api.Settings
@@ -43,20 +39,6 @@ const (
 	MimeHEIF = content.MimeHEIF
 )
 
-// JoinRequest pairs with the device showing Code.
-type JoinRequest struct {
-	BackendID api.PluginID
-	RequestID api.RequestID
-	Code      string
-}
-
-// JoinTicketRequest pairs with the device that issued Ticket.
-type JoinTicketRequest struct {
-	BackendID api.PluginID
-	RequestID api.RequestID
-	Ticket    string
-}
-
 // Operation tracks an asynchronous request. It never contains the code or the
 // address that started it.
 type Operation struct {
@@ -76,20 +58,6 @@ type Operation struct {
 	Receive *api.ReceiveOperation `json:"receive,omitempty"`
 }
 
-// SubmitRequest asks the engine to send leased content to the devices that are
-// connected right now.
-type SubmitRequest struct {
-	RequestID api.RequestID
-	LeaseID   api.LeaseID
-	Origin    api.Origin
-	// BackendIDs, if non-empty, limits the send to those backends (sorted,
-	// validated by CommitContent).
-	BackendIDs []api.PluginID
-	// DeviceIDs, if non-empty, limits a peer-session send to those paired
-	// devices (sorted, validated by CommitContent). Other backend kinds send nothing.
-	DeviceIDs []api.DeviceID
-}
-
 // TargetStatus is the progress towards one device.
 type TargetStatus struct {
 	BackendID      api.PluginID          `json:"backend_id,omitempty"`
@@ -103,19 +71,13 @@ type TargetStatus struct {
 	Error          *Error                `json:"error,omitempty"`
 }
 
-// Self identifies this device.
-type Self struct {
-	ID   api.DeviceID `json:"id"`
-	Name string       `json:"name"`
-}
-
 // State is a consistent, secret-free snapshot.
 type State struct {
-	InstanceID   InstanceID            `json:"instance_id"`
+	InstanceID   api.InstanceID        `json:"instance_id"`
 	Revision     uint64                `json:"revision,string"`
 	Lifecycle    api.Lifecycle         `json:"lifecycle"`
 	Runtime      api.RuntimeState      `json:"runtime"`
-	Self         Self                  `json:"self"`
+	Self         api.Self              `json:"self"`
 	Settings     SettingsState         `json:"settings"`
 	Capabilities api.Capabilities      `json:"capabilities"`
 	Devices      []api.Device          `json:"devices"`
@@ -126,22 +88,6 @@ type State struct {
 	HistoryRevision uint64 `json:"history_revision,string"`
 	// ActiveApply is the application in progress, if any. Only one at a time.
 	ActiveApply *api.ActiveApply `json:"active_apply,omitempty"`
-}
-
-// Event announces one change. It carries no content and no secrets. Events are
-// hints: the State is the truth, so a consumer that misses one just re-reads.
-type Event struct {
-	InstanceID InstanceID      `json:"instance_id"`
-	Revision   uint64          `json:"revision,string"`
-	AtMs       int64           `json:"at_ms"`
-	Kind       api.EventKind   `json:"kind"`
-	Objects    []api.ObjectRef `json:"objects,omitempty"`
-}
-
-// AutomaticTextRequest submits one host-observed text value outside the clipboard.
-type AutomaticTextRequest struct {
-	RequestID api.RequestID
-	Text      string
 }
 
 // SubmissionResult is a snapshot without content. Phase is committed only
@@ -213,7 +159,7 @@ func cloneState(s State) State {
 	return s
 }
 
-func inSubmitRequest(v SubmitRequest) submission.SubmitRequest {
+func inSubmitRequest(v api.SubmitRequest) submission.SubmitRequest {
 	return submission.SubmitRequest{
 		RequestID:  v.RequestID,
 		LeaseID:    v.LeaseID,
@@ -255,7 +201,7 @@ func outSubmissionResult(v operations.SubmissionResult) SubmissionResult {
 	}
 }
 
-func outTargetStatus(v delivery.TargetStatus) TargetStatus {
+func outTargetStatus(v operations.TargetStatus) TargetStatus {
 	return TargetStatus{
 		BackendID:      v.BackendID,
 		TargetKind:     v.TargetKind,

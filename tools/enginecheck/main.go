@@ -66,7 +66,7 @@ func checkCompatibility(old, current *types.Package) {
 		if !ok || t.IsAlias() != now.IsAlias() {
 			log.Fatalf("SDK type identity changed: %s", name)
 		}
-		if old.Path() == contractPath {
+		if old.Path() == contractPath || current.Path() == directoryPath {
 			checkDataType(t, now)
 		}
 	}
@@ -122,11 +122,14 @@ func sdk(dir, tag string) (*packages.Package, *types.Package, map[string]string)
 	var api *packages.Package
 	var contract *types.Package
 	for _, pkg := range pkgs {
-		if pkg.PkgPath == contractPath {
-			contract = pkg.Types
+		if pkg.PkgPath == contractPath || pkg.PkgPath == directoryPath {
+			if pkg.PkgPath == contractPath {
+				contract = pkg.Types
+			}
 			for dep := range pkg.Imports {
-				// Existing public field types come from these two public SDKs.
-				if strings.HasPrefix(dep, rootPrefix) && dep != rootPrefix+"sourceapp" && dep != rootPrefix+"plugin" {
+				// The directory validation package is a leaf.
+				allowedField := pkg.PkgPath == contractPath && (dep == rootPrefix+"sourceapp" || dep == rootPrefix+"plugin" || dep == directoryPath)
+				if strings.HasPrefix(dep, rootPrefix) && !allowedField {
 					log.Fatalf("unexpected Engine dependency: %s imports %s", pkg.PkgPath, dep)
 				}
 			}

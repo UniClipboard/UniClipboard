@@ -1,11 +1,6 @@
 package delivery
 
-import (
-	"github.com/uniclipboard/unic/engine/api"
-	"github.com/uniclipboard/unic/engine/internal/operations"
-)
-
-type BackendSubmissionResult = operations.BackendSubmissionResult
+import "github.com/uniclipboard/unic/engine/api"
 
 // Target names one target of one backend. id is public and opaque.
 type Target struct {

@@ -875,7 +875,7 @@ func (d *directAdapterEngine) setCaps(ctx context.Context) error {
 	}, nil)
 }
 
-func (d *directAdapterEngine) ImportContent(ctx context.Context, in engine.ContentInput) (out engineapi.ContentHandle, err error) {
+func (d *directAdapterEngine) ImportContent(ctx context.Context, in engineapi.ContentInput) (out engineapi.ContentHandle, err error) {
 	s := clip.Snapshot{CopyID: in.ObservationKey}
 	for _, p := range in.Representations {
 		b := make([]byte, p.Size)
@@ -920,7 +920,7 @@ func (d *directAdapterEngine) BeginApply(ctx context.Context, r engineapi.ApplyR
 	err = d.call(ctx, "apply", r, &out)
 	return
 }
-func (d *directAdapterEngine) BeginApplyHistory(ctx context.Context, r engine.ApplyHistoryRequest) (out engineapi.ApplyTicket, err error) {
+func (d *directAdapterEngine) BeginApplyHistory(ctx context.Context, r engineapi.ApplyHistoryRequest) (out engineapi.ApplyTicket, err error) {
 	err = d.call(ctx, "apply-history", r, &out)
 	return
 }
@@ -937,7 +937,7 @@ func (d *directAdapterEngine) DismissReceived(ctx context.Context, id engineapi.
 func (d *directAdapterEngine) ReconcileClipboardFiles(ctx context.Context, paths []string) error {
 	return d.call(ctx, "reconcile", paths, nil)
 }
-func (d *directAdapterEngine) SubmitContent(ctx context.Context, r engine.SubmitRequest) (out engineapi.OperationID, err error) {
+func (d *directAdapterEngine) SubmitContent(ctx context.Context, r engineapi.SubmitRequest) (out engineapi.OperationID, err error) {
 	err = d.call(ctx, "submit", r, &out)
 	return
 }

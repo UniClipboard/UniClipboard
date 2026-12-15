@@ -85,10 +85,10 @@ func TestReconnectCatchupLookupTimeoutE2E(t *testing.T) {
 	liveTextVerified = true
 }
 
-func waitForReconnectCatchupTimeout(ctx context.Context, t *testing.T, e *Engine) AuditStep {
+func waitForReconnectCatchupTimeout(ctx context.Context, t *testing.T, e *Engine) api.AuditStep {
 	t.Helper()
 	for deadline := time.Now().Add(8 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-		page, err := e.ListAuditTraces(ctx, AuditListQuery{ReasonCode: "timeout"})
+		page, err := e.ListAuditTraces(ctx, api.AuditListQuery{ReasonCode: "timeout"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -109,5 +109,5 @@ func waitForReconnectCatchupTimeout(ctx context.Context, t *testing.T, e *Engine
 		}
 	}
 	t.Fatal("no finite reconnect catch-up timeout audit step")
-	return AuditStep{}
+	return api.AuditStep{}
 }

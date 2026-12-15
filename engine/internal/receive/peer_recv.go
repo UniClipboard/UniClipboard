@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/engine/api/directory"
 	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/observability"
@@ -18,7 +19,6 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/transport/lan"
 	"github.com/uniclipboard/unic/internal/audit"
 	"github.com/uniclipboard/unic/internal/clip"
-	"github.com/uniclipboard/unic/internal/directory"
 	"github.com/uniclipboard/unic/internal/peerbackend"
 	"github.com/uniclipboard/unic/internal/wire"
 	"github.com/uniclipboard/unic/plugin"
@@ -119,12 +119,12 @@ func (s *Service) openReceive(ctx context.Context, b *delivery.PeerBackend, peer
 		}
 		return discard, nil
 	}
-	var evidence *audit.ReceiveTransfer
+	var evidence *api.AuditReceiveTransfer
 	if s.obs.Recorder() != nil {
-		evidence = &audit.ReceiveTransfer{Route: string(api.RouteLANDirect), DeliveryMode: string(api.DeliveryLive)}
+		evidence = &api.AuditReceiveTransfer{Route: string(api.RouteLANDirect), DeliveryMode: string(api.DeliveryLive)}
 		if local == nil {
 			evidence.Route = string(api.RouteP2P)
-			evidence.P2P = &audit.ReceivePath{Bytes: total, TransportPath: b.SendSessionPath(peer, connID)}
+			evidence.P2P = &api.AuditReceivePath{Bytes: total, TransportPath: b.SendSessionPath(peer, connID)}
 		}
 	}
 	request := ReceiveRequest{

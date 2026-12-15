@@ -76,7 +76,7 @@ func (f *fakePeer) last() (rpc.SyncState, int) {
 
 func peerNode(t *testing.T) (node, *fakePeer) {
 	fp := &fakePeer{}
-	n := newContentNode(t, func(o *Options) { o.Plugins = []PluginInstance{{Plugin: fp}} })
+	n := newContentNode(t, func(o *Options) { o.Plugins = []api.PluginInstance{{Plugin: fp}} })
 	return n, fp
 }
 
@@ -122,7 +122,7 @@ func TestPeerStateSnapshotAndBarrier(t *testing.T) {
 
 	// Unpair returns only after the backend has the new state.
 	cur, _ := n.e.st.Device("dev1")
-	if err := n.e.UnpairDevice(bg, UnpairDeviceRequest{ID: "dev1", ExpectedRevision: cur.Revision}); err != nil {
+	if err := n.e.UnpairDevice(bg, api.UnpairDeviceRequest{ID: "dev1", ExpectedRevision: cur.Revision}); err != nil {
 		t.Fatal(err)
 	}
 	s, cnt = fp.last()
@@ -393,7 +393,7 @@ func TestPeerConnectionEvents(t *testing.T) {
 
 	// Revoking the device ends its connection before Unpair returns.
 	cur, _ := na.e.st.Device(idB)
-	if err := na.e.UnpairDevice(bg, UnpairDeviceRequest{ID: idB, ExpectedRevision: cur.Revision}); err != nil {
+	if err := na.e.UnpairDevice(bg, api.UnpairDeviceRequest{ID: idB, ExpectedRevision: cur.Revision}); err != nil {
 		t.Fatal(err)
 	}
 	if pa.Connected(idB) {
@@ -448,7 +448,7 @@ func TestPeerPairingThroughBackend(t *testing.T) {
 	if fa.purposes[0] != rpc.AddressExport {
 		t.Fatalf("purpose %v", fa.purposes)
 	}
-	op, err := nb.e.JoinByTicket(bg, JoinTicketRequest{RequestID: "r1", Ticket: tk.Ticket})
+	op, err := nb.e.JoinByTicket(bg, api.JoinTicketRequest{RequestID: "r1", Ticket: tk.Ticket})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -478,7 +478,7 @@ func TestPeerPairingRouting(t *testing.T) {
 	// A ticket for a backend this device does not have is refused, not rerouted.
 	nc := newContentNode(t, func(*Options) {})
 	start(t, nc)
-	op, err := nc.e.JoinByTicket(bg, JoinTicketRequest{RequestID: "r1", Ticket: tk.Ticket})
+	op, err := nc.e.JoinByTicket(bg, api.JoinTicketRequest{RequestID: "r1", Ticket: tk.Ticket})
 	if err == nil {
 		o := waitOp(t, nc.e, op, api.PhaseFailed)
 		if o.Error == nil || o.Error.Code != api.CodeUnsupported {

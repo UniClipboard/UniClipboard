@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/relayserver"
 )
@@ -63,7 +62,7 @@ func TestRelayInlineDownloadGrantE2E(t *testing.T) {
 			sendRelayDiagnosticText(ctx, t, phone, macID, "inline-download-"+tc.name, text, engineapi.TargetSent)
 			var received engineapi.HistoryID
 			waitUntil(t, 5*time.Second, "Mac history", func() bool {
-				history, err := mac.ListHistory(ctx, engine.ListHistoryRequest{Limit: 10})
+				history, err := mac.ListHistory(ctx, engineapi.ListHistoryRequest{Limit: 10})
 				if err != nil {
 					return false
 				}

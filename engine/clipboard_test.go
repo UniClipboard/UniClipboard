@@ -236,7 +236,7 @@ func TestApplyThenObserveIsNotAnEcho(t *testing.T) {
 
 	// The system adds a representation of its own: the read-back differs from
 	// what was sent, and that is what the baseline becomes.
-	back, _ := b.e.ImportContent(bg, ContentInput{Representations: []api.RepresentationInput{rep(MimeText, "from a"), rep(MimeHTML, "<p>from a</p>")}})
+	back, _ := b.e.ImportContent(bg, api.ContentInput{Representations: []api.RepresentationInput{rep(MimeText, "from a"), rep(MimeHTML, "<p>from a</p>")}})
 	hb.seq++
 	if err := b.e.ReportApplyResult(bg, api.ApplyResult{Token: tk.Token, Outcome: api.ApplyOutcomeApplied, BaselineLeaseID: back.LeaseID, Epoch: hb.epoch, Sequence: hb.seq}); err != nil {
 		t.Fatal(err)
@@ -255,7 +255,7 @@ func TestApplyThenObserveIsNotAnEcho(t *testing.T) {
 	}
 
 	// The poll then sees the clipboard it just wrote (with the extra format).
-	hd, _ := b.e.ImportContent(bg, ContentInput{Representations: []api.RepresentationInput{rep(MimeText, "from a"), rep(MimeHTML, "<p>from a</p>")}})
+	hd, _ := b.e.ImportContent(bg, api.ContentInput{Representations: []api.RepresentationInput{rep(MimeText, "from a"), rep(MimeHTML, "<p>from a</p>")}})
 	hb.seq++
 	res, err := b.e.ObserveClipboard(bg, api.Observation{Epoch: hb.epoch, Sequence: hb.seq, Mode: api.ObserveChange, LeaseID: hd.LeaseID})
 	_ = b.e.ReleaseContent(bg, hd.LeaseID)
@@ -299,7 +299,7 @@ func TestEchoByTokenAndLocalCopyDuringApply(t *testing.T) {
 	if d := hb.must(api.ObserveChange, "user copy"); d != api.DispSubmitted {
 		t.Fatalf("user copy = %s (a local change during an apply is a real change)", d)
 	}
-	back, _ := b.e.ImportContent(bg, ContentInput{Representations: []api.RepresentationInput{rep(MimeText, "remote")}})
+	back, _ := b.e.ImportContent(bg, api.ContentInput{Representations: []api.RepresentationInput{rep(MimeText, "remote")}})
 	lastAccepted := hb.seq
 	hb.seq++
 	err = b.e.ReportApplyResult(bg, api.ApplyResult{Token: tk.Token, Outcome: api.ApplyOutcomeApplied, BaselineLeaseID: back.LeaseID, Epoch: hb.epoch, Sequence: hb.seq})

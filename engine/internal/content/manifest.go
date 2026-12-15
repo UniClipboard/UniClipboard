@@ -9,12 +9,9 @@ import (
 	"slices"
 
 	"github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/engine/api/directory"
 	"github.com/uniclipboard/unic/engine/internal/fault"
-	"github.com/uniclipboard/unic/internal/directory"
 )
-
-// MimeDirectory identifies a structured tree manifest, not a text alternative.
-const MimeDirectory = directory.MIME
 
 func DirectoryReference(c *Object) bool { return c.DirectoryPart(directory.ReferenceMIME) != nil }
 
@@ -127,7 +124,7 @@ func readDirectoryMember(ctx context.Context, dst io.Writer, r io.ReadCloser, si
 }
 
 // Keep the SDK callback and its borrowed readers inside one lifetime.
-func offerDirectory(ctx context.Context, tree *directorySnapshot, storeDirectory func(context.Context, ReceivedDirectory) (StoredDirectory, error)) (StoredDirectory, error) {
+func offerDirectory(ctx context.Context, tree *directorySnapshot, storeDirectory func(context.Context, api.ReceivedDirectory) (api.StoredDirectory, error)) (api.StoredDirectory, error) {
 	files := LendDirectory(func(i int) (io.ReadCloser, error) {
 		if i < 0 || i >= len(tree.files) {
 			return nil, fault.New(api.CodeInvalidArgument, "invalid directory member")
@@ -140,13 +137,13 @@ func offerDirectory(ctx context.Context, tree *directorySnapshot, storeDirectory
 	})
 	defer files.Close()
 	m := tree.manifest
-	return storeDirectory(ctx, ReceivedDirectory{
+	return storeDirectory(ctx, api.ReceivedDirectory{
 		Manifest: directory.Manifest{Roots: slices.Clone(m.Roots), Entries: slices.Clone(m.Entries)},
 		OpenFile: files.Open,
 	})
 }
 
-func storeReceivedDirectory(ctx context.Context, c *Object, m *directory.Manifest, storeDirectory func(context.Context, ReceivedDirectory) (StoredDirectory, error)) (failure *fault.Error) {
+func storeReceivedDirectory(ctx context.Context, c *Object, m *directory.Manifest, storeDirectory func(context.Context, api.ReceivedDirectory) (api.StoredDirectory, error)) (failure *fault.Error) {
 	unavailable := fault.New(api.CodeUnavailable, "custom directory storage failed")
 	defer func() {
 		if recover() != nil {
@@ -186,10 +183,4 @@ func storeReceivedDirectory(ctx context.Context, c *Object, m *directory.Manifes
 	}
 	tree.part.TreeRoots = slices.Clone(stored.Roots)
 	return nil
-}
-
-// FolderLister is implemented by a host directory source that can list one
-// level of the live folder. It never recurses.
-type FolderLister interface {
-	ListFolder(ctx context.Context, limit int) (entries []api.FolderEntry, truncated bool, err error)
 }

@@ -96,7 +96,7 @@ func TestBuiltinSecurityGuardBlocksSecretsBeforeSyncAndHistory(t *testing.T) {
 	e, err := engine.New(ctx, engine.Options{
 		DataDir:     evalTempDir(t),
 		PluginOrder: []string{"thirdparty.sync", builtinclassify.ID, builtinsecurity.ID},
-		Plugins: []engine.PluginInstance{
+		Plugins: []engineapi.PluginInstance{
 			{Plugin: syncBackend},
 			{Plugin: classifier},
 			{Plugin: guard, Builtin: true},
@@ -115,7 +115,7 @@ func TestBuiltinSecurityGuardBlocksSecretsBeforeSyncAndHistory(t *testing.T) {
 
 	// 1. Sensitive private key: must NOT persist to history and must NOT sync.
 	secretText := "-----BEGIN OPENSSH PRIVATE KEY-----\nSUPER_SECRET_MATERIAL_DO_NOT_LEAK\n-----END OPENSSH PRIVATE KEY-----"
-	lease, err := e.ImportContent(ctx, engine.ContentInput{
+	lease, err := e.ImportContent(ctx, engineapi.ContentInput{
 		Representations: []engineapi.RepresentationInput{{
 			MIME:   engine.MimeText,
 			Size:   int64(len(secretText)),
@@ -144,7 +144,7 @@ func TestBuiltinSecurityGuardBlocksSecretsBeforeSyncAndHistory(t *testing.T) {
 
 	// 2. Password manager source app: must block even plain text.
 	pmText := "my-plain-value"
-	pmLease, err := e.ImportContent(ctx, engine.ContentInput{
+	pmLease, err := e.ImportContent(ctx, engineapi.ContentInput{
 		SourceApplication: &sourceapp.Application{Platform: "darwin", Identifier: "com.1password.1password", Name: "1Password", Attribution: "foreground"},
 		Representations: []engineapi.RepresentationInput{{
 			MIME:   engine.MimeText,
@@ -165,7 +165,7 @@ func TestBuiltinSecurityGuardBlocksSecretsBeforeSyncAndHistory(t *testing.T) {
 
 	// 3. Normal text: must persist and be classified normally.
 	plain := "Hello normal clipboard note"
-	plainLease, err := e.ImportContent(ctx, engine.ContentInput{
+	plainLease, err := e.ImportContent(ctx, engineapi.ContentInput{
 		Representations: []engineapi.RepresentationInput{{
 			MIME:   engine.MimeText,
 			Size:   int64(len(plain)),
@@ -198,7 +198,7 @@ func TestBuiltinSecurityExpireModeAndAllowlist(t *testing.T) {
 	}
 	e, err := engine.New(ctx, engine.Options{
 		DataDir: evalTempDir(t),
-		Plugins: []engine.PluginInstance{{Plugin: guard, Builtin: true}},
+		Plugins: []engineapi.PluginInstance{{Plugin: guard, Builtin: true}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -210,7 +210,7 @@ func TestBuiltinSecurityExpireModeAndAllowlist(t *testing.T) {
 
 	// Matched custom keyword in expire mode -> persisted locally with tag & expiry, no sync.
 	body := "Project internal-codename launch plan"
-	lease, err := e.ImportContent(ctx, engine.ContentInput{
+	lease, err := e.ImportContent(ctx, engineapi.ContentInput{
 		Representations: []engineapi.RepresentationInput{{MIME: engine.MimeText, Size: int64(len(body)), Reader: strings.NewReader(body)}},
 	})
 	if err != nil {
@@ -232,7 +232,7 @@ func TestBuiltinSecurityExpireModeAndAllowlist(t *testing.T) {
 	}
 
 	// Allowed app bypasses detection.
-	bypassLease, err := e.ImportContent(ctx, engine.ContentInput{
+	bypassLease, err := e.ImportContent(ctx, engineapi.ContentInput{
 		SourceApplication: &sourceapp.Application{Platform: "darwin", Identifier: "com.example.trusted", Name: "Trusted", Attribution: "foreground"},
 		Representations:   []engineapi.RepresentationInput{{MIME: engine.MimeText, Size: int64(len(body)), Reader: strings.NewReader(body)}},
 	})

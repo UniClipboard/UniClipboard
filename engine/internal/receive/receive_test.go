@@ -34,7 +34,7 @@ func newReceiveTestService(t *testing.T) *Service {
 	ev := &events.Stream{}
 	ev.Configure(8, 32)
 	inst := ids.Instance("test-inst")
-	ops := &operations.RequestIndex{
+	ops := &operations.Index[api.RequestID, api.OperationID, operations.SubmissionEntry, operations.Operation]{
 		Instance: inst, MaxResults: 16, ResultTTL: time.Minute,
 		MaxOperations: 16, OperationTTL: time.Minute,
 	}

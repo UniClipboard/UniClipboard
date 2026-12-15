@@ -12,8 +12,8 @@ import (
 
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/engine/api/directory"
 	"github.com/uniclipboard/unic/internal/clip"
-	"github.com/uniclipboard/unic/internal/directory"
 	"github.com/uniclipboard/unic/internal/imagecapture"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/localcontent"
@@ -163,9 +163,9 @@ func (c *Clipboard) observeCaptureBlock(ctx context.Context, copyID, marker stri
 	}
 	c.seen, c.seenCopyID, c.blockedCopyID = "", copyID, copyID
 	if recorder, ok := c.e.(interface {
-		RecordCaptureBlock(context.Context, engine.CaptureBlockReport) (string, error)
+		RecordCaptureBlock(context.Context, engineapi.CaptureBlockReport) (string, error)
 	}); ok {
-		_, _ = recorder.RecordCaptureBlock(ctx, engine.CaptureBlockReport{OSMarker: marker})
+		_, _ = recorder.RecordCaptureBlock(ctx, engineapi.CaptureBlockReport{OSMarker: marker})
 	}
 }
 
@@ -592,7 +592,7 @@ func (c *Clipboard) applyHistory(ctx context.Context, id engineapi.HistoryID, sy
 	if c.epoch == "" || c.uncertainWrite != nil {
 		return out, &engine.Error{Code: engineapi.CodeUnavailable, Message: "the clipboard is not available"}
 	}
-	tk, err := c.e.BeginApplyHistory(ctx, engine.ApplyHistoryRequest{HistoryID: id, UserRestore: syncRestore, ExpectedEpoch: c.epoch, ExpectedSequence: c.seq})
+	tk, err := c.e.BeginApplyHistory(ctx, engineapi.ApplyHistoryRequest{HistoryID: id, UserRestore: syncRestore, ExpectedEpoch: c.epoch, ExpectedSequence: c.seq})
 	if err != nil {
 		if c.lost(err) {
 			c.epoch = ""
@@ -748,7 +748,7 @@ func (c *Clipboard) Send(ctx context.Context, s clip.Snapshot) error {
 	if lease == "" {
 		return nil // nothing the engine can carry: the clipboard is set, nothing to send
 	}
-	_, err = c.e.SubmitContent(ctx, engine.SubmitRequest{RequestID: engineapi.RequestID("send-" + randID()), LeaseID: lease, Origin: engineapi.OriginExplicit})
+	_, err = c.e.SubmitContent(ctx, engineapi.SubmitRequest{RequestID: engineapi.RequestID("send-" + randID()), LeaseID: lease, Origin: engineapi.OriginExplicit})
 	var ee *engine.Error
 	switch {
 	case err == nil:

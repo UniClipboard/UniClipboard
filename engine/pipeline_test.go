@@ -38,7 +38,7 @@ func (p *pipelineProcessor) Process(ctx context.Context, c plugin.ProcessContext
 func withTestProcessors(steps ...*pipelineProcessor) func(*Options) {
 	return func(o *Options) {
 		for _, p := range steps {
-			o.Plugins = append(o.Plugins, PluginInstance{Plugin: p, Events: p.events})
+			o.Plugins = append(o.Plugins, api.PluginInstance{Plugin: p, Events: p.events})
 		}
 	}
 }
@@ -142,7 +142,7 @@ func TestPipelineCoalescesConcurrentSubmissions(t *testing.T) {
 	start(t, n)
 	l := newLegacy(t, n)
 	h := importText(t, n.e, "original")
-	req := SubmitRequest{RequestID: "concurrent", LeaseID: h.LeaseID, Origin: api.OriginExplicit}
+	req := api.SubmitRequest{RequestID: "concurrent", LeaseID: h.LeaseID, Origin: api.OriginExplicit}
 	ids := make(chan api.OperationID, 8)
 	var wg sync.WaitGroup
 	for range 8 {
@@ -250,7 +250,7 @@ func TestPipelineReceiveRechecksAdmissionAfterProcessing(t *testing.T) {
 				updateSettings(t, b.e, policy(api.BackendTailcat, func(p *api.BackendSyncPolicy) { p.Text = false }))
 			} else if d, ok := listedDevice(b, a); !ok {
 				t.Fatal("a is not listed")
-			} else if err := b.e.UnpairDevice(bg, UnpairDeviceRequest{ID: d.ID, ExpectedRevision: d.Revision}); err != nil {
+			} else if err := b.e.UnpairDevice(bg, api.UnpairDeviceRequest{ID: d.ID, ExpectedRevision: d.Revision}); err != nil {
 				t.Fatal(err)
 			}
 			close(proceed)

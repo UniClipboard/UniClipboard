@@ -54,7 +54,7 @@ func TestRefreshConnectionsProjectsPathLatencyAndConnecting(t *testing.T) {
 		fakePeer: fa,
 		snaps:    map[string]rpc.PeerLinkStatus{},
 	}
-	na := newContentNode(t, func(o *Options) { o.Plugins = []PluginInstance{{Plugin: insp}} })
+	na := newContentNode(t, func(o *Options) { o.Plugins = []api.PluginInstance{{Plugin: insp}} })
 	nb, fb := peerNode(t)
 	bind := []byte("first")
 	if _, ea, _, eb := runHandshake(t, fa, fb, "first", nil, bind, bind); ea != nil || eb != nil {

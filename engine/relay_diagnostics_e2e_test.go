@@ -118,14 +118,14 @@ func TestRelaySendDiagnosticsE2E(t *testing.T) {
 			}
 		}
 	}
-	page, err := mac.ListHistory(ctx, engine.ListHistoryRequest{Limit: 10})
+	page, err := mac.ListHistory(ctx, engineapi.ListHistoryRequest{Limit: 10})
 	if err != nil || len(page.Items) != 0 {
 		t.Fatalf("failed transfers produced receiver history: count=%d err=%v", len(page.Items), err)
 	}
 	fault.Store(nil)
 	sendRelayDiagnosticText(ctx, t, phone, macID, "success", privateContent+"-success", engineapi.TargetSent)
 	waitUntil(t, 5*time.Second, "successful receive", func() bool {
-		page, err := mac.ListHistory(ctx, engine.ListHistoryRequest{Limit: 10})
+		page, err := mac.ListHistory(ctx, engineapi.ListHistoryRequest{Limit: 10})
 		return err == nil && len(page.Items) == 1
 	})
 	phoneTransport.SetBlocked(false)
@@ -315,20 +315,20 @@ func TestRelayReceiveDiagnosticsE2E(t *testing.T) {
 	})
 
 	sendRelayDiagnosticText(ctx, t, phone, macID, "waiting", clipboard+"-waiting", engineapi.TargetSent)
-	page, err := mac.ListHistory(ctx, engine.ListHistoryRequest{Limit: 10})
+	page, err := mac.ListHistory(ctx, engineapi.ListHistoryRequest{Limit: 10})
 	if err != nil || len(page.Items) != 0 || relay.ActiveTransferCount() != 1 {
 		t.Fatalf("muted stream: receiver history %d, relay pending %d, error %v", len(page.Items), relay.ActiveTransferCount(), err)
 	}
 	releaseMutedStreams()
 	waitUntil(t, 5*time.Second, "reconnect catch-up commits history", func() bool {
-		page, err := mac.ListHistory(ctx, engine.ListHistoryRequest{Limit: 10})
+		page, err := mac.ListHistory(ctx, engineapi.ListHistoryRequest{Limit: 10})
 		return err == nil && len(page.Items) == 1
 	})
 	waitUntil(t, 5*time.Second, "live subscriptions", func() bool { return liveStreams.Load() >= 2 })
 
 	sendRelayDiagnosticText(ctx, t, phone, macID, "live", clipboard+"-live", engineapi.TargetSent)
 	waitUntil(t, 5*time.Second, "live notification commits history", func() bool {
-		page, err := mac.ListHistory(ctx, engine.ListHistoryRequest{Limit: 10})
+		page, err := mac.ListHistory(ctx, engineapi.ListHistoryRequest{Limit: 10})
 		return err == nil && len(page.Items) == 2
 	})
 
@@ -423,7 +423,7 @@ func sendRelayDiagnosticText(ctx context.Context, t *testing.T, sender *engine.E
 
 func sendDiagnosticText(ctx context.Context, t *testing.T, sender *engine.Engine, deviceID, label, body string, want engineapi.TargetState, wantReceipt engineapi.ReceiptStage) {
 	t.Helper()
-	lease, err := sender.ImportContent(ctx, engine.ContentInput{Representations: []engineapi.RepresentationInput{{
+	lease, err := sender.ImportContent(ctx, engineapi.ContentInput{Representations: []engineapi.RepresentationInput{{
 		MIME: engine.MimeText, Size: int64(len(body)), Reader: strings.NewReader(body),
 	}}})
 	if err != nil {

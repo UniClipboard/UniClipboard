@@ -57,10 +57,10 @@ func TestReceiveBetweenEngines(t *testing.T) {
 	defer func() { _ = sub.Close() }()
 
 	img := pngBytes(t)
-	h, err := a.e.ImportContent(bg, ContentInput{
+	h, err := a.e.ImportContent(bg, api.ContentInput{
 		Representations: []api.RepresentationInput{rep(MimeText, "héllo"), rep(MimeHTML, "<i>x</i>"),
 			{MIME: MimePNG, Size: int64(len(img)), Reader: strings.NewReader(string(img))}},
-		Files: []FileInput{fileIn("../report.txt", "file body")},
+		Files: []api.FileInput{fileIn("../report.txt", "file body")},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -263,7 +263,7 @@ func TestReceiverHonoursItsOwnSettings(t *testing.T) {
 	})
 
 	// Text off: only the file of a mixed clip is kept; a text-only clip vanishes.
-	h, _ := a.e.ImportContent(bg, ContentInput{Representations: []api.RepresentationInput{rep(MimeText, "words")}, Files: []FileInput{fileIn("f.bin", "file")}})
+	h, _ := a.e.ImportContent(bg, api.ContentInput{Representations: []api.RepresentationInput{rep(MimeText, "words")}, Files: []api.FileInput{fileIn("f.bin", "file")}})
 	id, _ := submit(a.e, h)
 	waitSend(t, a.e, id)
 	r := waitReceived(t, b.e, 1)[0]
@@ -294,7 +294,7 @@ func TestReceiverHonoursItsOwnSettings(t *testing.T) {
 
 func TestReceivedFilesAreRemovedWithTheirContent(t *testing.T) {
 	a, b := pairedPair(t, nil)
-	h, _ := a.e.ImportContent(bg, ContentInput{Files: []FileInput{fileIn("f", "bytes")}})
+	h, _ := a.e.ImportContent(bg, api.ContentInput{Files: []api.FileInput{fileIn("f", "bytes")}})
 	id, _ := submit(a.e, h)
 	waitSend(t, a.e, id)
 	r := waitReceived(t, b.e, 1)[0]
@@ -313,7 +313,7 @@ func TestReceivedFilesAreRemovedWithTheirContent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := b.e.DeleteItem(bg, DeleteItemRequest{ID: item.ID, ExpectedRevision: item.Revision}); err != nil {
+	if err := b.e.DeleteItem(bg, api.DeleteItemRequest{ID: item.ID, ExpectedRevision: item.Revision}); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := os.ReadFile(path); err != nil || string(got) != "bytes" {
@@ -330,7 +330,7 @@ func TestReceivedFilesAreRemovedWithTheirContent(t *testing.T) {
 
 func TestCloseAndStartupClearTheReceiveDirectory(t *testing.T) {
 	a, b := pairedPair(t, nil)
-	h, _ := a.e.ImportContent(bg, ContentInput{Files: []FileInput{fileIn("f", "bytes")}})
+	h, _ := a.e.ImportContent(bg, api.ContentInput{Files: []api.FileInput{fileIn("f", "bytes")}})
 	id, _ := submit(a.e, h)
 	waitSend(t, a.e, id)
 	waitReceived(t, b.e, 1)
@@ -392,7 +392,7 @@ func TestConsecutiveSendsAndPausedPath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.e.SetBindingSync(bg, SetBindingSyncRequest{ID: d.Bindings[0].ID, ExpectedRevision: d.Bindings[0].Revision, Enabled: false}); err != nil {
+	if _, err := a.e.SetBindingSync(bg, api.SetBindingSyncRequest{ID: d.Bindings[0].ID, ExpectedRevision: d.Bindings[0].Revision, Enabled: false}); err != nil {
 		t.Fatal(err)
 	}
 	// The auth revision changes when a binding is paused. Wait for a session

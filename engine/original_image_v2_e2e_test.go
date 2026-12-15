@@ -65,7 +65,7 @@ func TestOriginalImageV2DirectAndRelayE2E(t *testing.T) {
 				return err == nil && len(devices) == 1 && devices[0].Bindings[0].RelayRouteReady
 			})
 
-			lease, err := sender.ImportContent(ctx, engine.ContentInput{
+			lease, err := sender.ImportContent(ctx, engineapi.ContentInput{
 				Representations: []engineapi.RepresentationInput{{MIME: fixture.mime, Size: int64(len(encoded)), Reader: bytes.NewReader(encoded)}},
 			})
 			if err != nil {
@@ -88,7 +88,7 @@ func TestOriginalImageV2DirectAndRelayE2E(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := receiver.DeleteItem(ctx, engine.DeleteItemRequest{ID: directID, ExpectedRevision: item.Revision}); err != nil {
+			if err := receiver.DeleteItem(ctx, engineapi.DeleteItemRequest{ID: directID, ExpectedRevision: item.Revision}); err != nil {
 				t.Fatal(err)
 			}
 			sendTransport.SetBlocked(true)
@@ -147,7 +147,7 @@ func findOriginalV2Received(t *testing.T, e *engine.Engine, source engineapi.Dev
 	t.Helper()
 	var id engineapi.HistoryID
 	waitUntil(t, 20*time.Second, "original image v2 receive", func() bool {
-		page, err := e.ListHistory(t.Context(), engine.ListHistoryRequest{Limit: 20})
+		page, err := e.ListHistory(t.Context(), engineapi.ListHistoryRequest{Limit: 20})
 		if err != nil {
 			return false
 		}

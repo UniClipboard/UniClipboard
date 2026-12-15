@@ -97,7 +97,7 @@ func newNodeWithPlugin(t *testing.T, p plugin.Plugin) node {
 	e, err := New(bg, Options{
 		DataDir:  dir,
 		Settings: DefaultSettings(),
-		Plugins:  []PluginInstance{{Plugin: p, Builtin: true}},
+		Plugins:  []api.PluginInstance{{Plugin: p, Builtin: true}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -161,7 +161,7 @@ func pairCustomPair(t *testing.T, a, b node) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	op, err := a.e.JoinByTicket(bg, JoinTicketRequest{RequestID: api.RequestID(ids.Hex(8)), Ticket: tk.Ticket})
+	op, err := a.e.JoinByTicket(bg, api.JoinTicketRequest{RequestID: api.RequestID(ids.Hex(8)), Ticket: tk.Ticket})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,8 +185,8 @@ func TestTransferProgressAndRemoteReceiptEndToEnd(t *testing.T) {
 	}
 	defer func() { _ = sub.Close() }()
 
-	h, err := a.e.ImportContent(bg, ContentInput{
-		Files: []FileInput{{
+	h, err := a.e.ImportContent(bg, api.ContentInput{
+		Files: []api.FileInput{{
 			Name:   secretFile,
 			MIME:   "application/pdf",
 			Size:   int64(len(payload)),
@@ -253,12 +253,12 @@ func TestBidirectionalConcurrentLargeFileTransferNoDeadlock(t *testing.T) {
 	hashA := sha256.Sum256(bufA)
 	hashB := sha256.Sum256(bufB)
 
-	ha, err := a.e.ImportContent(bg, ContentInput{Files: []FileInput{{Name: "a.bin", Size: int64(len(bufA)), Reader: bytes.NewReader(bufA)}}})
+	ha, err := a.e.ImportContent(bg, api.ContentInput{Files: []api.FileInput{{Name: "a.bin", Size: int64(len(bufA)), Reader: bytes.NewReader(bufA)}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = a.e.ReleaseContent(bg, ha.LeaseID) }()
-	hb, err := b.e.ImportContent(bg, ContentInput{Files: []FileInput{{Name: "b.bin", Size: int64(len(bufB)), Reader: bytes.NewReader(bufB)}}})
+	hb, err := b.e.ImportContent(bg, api.ContentInput{Files: []api.FileInput{{Name: "b.bin", Size: int64(len(bufB)), Reader: bytes.NewReader(bufB)}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -314,8 +314,8 @@ func TestRemoteDiscardedMapsToTargetDiscarded(t *testing.T) {
 	})
 
 	fileData := bytes.Repeat([]byte("file-bytes"), 1024)
-	h, err := a.e.ImportContent(bg, ContentInput{
-		Files: []FileInput{{Name: "blocked.bin", Size: int64(len(fileData)), Reader: bytes.NewReader(fileData)}},
+	h, err := a.e.ImportContent(bg, api.ContentInput{
+		Files: []api.FileInput{{Name: "blocked.bin", Size: int64(len(fileData)), Reader: bytes.NewReader(fileData)}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -415,7 +415,7 @@ func TestRevocationCancelsAckWaitImmediately(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := a.e.UnpairDevice(bg, UnpairDeviceRequest{ID: dev.ID, ExpectedRevision: dev.Revision}); err != nil {
+	if err := a.e.UnpairDevice(bg, api.UnpairDeviceRequest{ID: dev.ID, ExpectedRevision: dev.Revision}); err != nil {
 		t.Fatal(err)
 	}
 	if elapsed := time.Since(start); elapsed > 5*time.Second {
@@ -528,8 +528,8 @@ func TestReceiveProgressAndMidTransferUserDiscardPreservesSession(t *testing.T) 
 
 	// 1. Transfer a 1 MiB file and observe monotonic receive progress + commit.
 	payload1 := bytes.Repeat([]byte("rx-prog-"), 128*1024) // 1 MiB
-	h1, err := a.e.ImportContent(bg, ContentInput{
-		Files: []FileInput{{Name: "progress-ok.bin", Size: int64(len(payload1)), Reader: bytes.NewReader(payload1)}},
+	h1, err := a.e.ImportContent(bg, api.ContentInput{
+		Files: []api.FileInput{{Name: "progress-ok.bin", Size: int64(len(payload1)), Reader: bytes.NewReader(payload1)}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -589,8 +589,8 @@ rx1Done:
 
 	// 2. Transfer a second 2 MiB file and call DiscardReceive mid-flight!
 	payload2 := bytes.Repeat([]byte("rx-drop-"), 256*1024) // 2 MiB
-	h2, err := a.e.ImportContent(bg, ContentInput{
-		Files: []FileInput{{Name: "discard-me.bin", Size: int64(len(payload2)), Reader: bytes.NewReader(payload2)}},
+	h2, err := a.e.ImportContent(bg, api.ContentInput{
+		Files: []api.FileInput{{Name: "discard-me.bin", Size: int64(len(payload2)), Reader: bytes.NewReader(payload2)}},
 	})
 	if err != nil {
 		t.Fatal(err)

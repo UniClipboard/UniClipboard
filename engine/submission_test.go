@@ -21,7 +21,7 @@ func TestSubmissionRetainsFailuresWithoutContent(t *testing.T) {
 	))
 	start(t, n)
 	h := importText(t, n.e, "input")
-	req := SubmitRequest{RequestID: "retained-failure", LeaseID: h.LeaseID, Origin: api.OriginExplicit}
+	req := api.SubmitRequest{RequestID: "retained-failure", LeaseID: h.LeaseID, Origin: api.OriginExplicit}
 	if _, err := n.e.SubmitContent(bg, req); code(err) != api.CodeNoTargets {
 		t.Fatal(err)
 	}
@@ -58,7 +58,7 @@ func TestSubmissionCallerCancellationAndCapacity(t *testing.T) {
 	))
 	start(t, n)
 	h := importText(t, n.e, "input")
-	req := SubmitRequest{RequestID: "cancel-wait", LeaseID: h.LeaseID, Origin: api.OriginExplicit}
+	req := api.SubmitRequest{RequestID: "cancel-wait", LeaseID: h.LeaseID, Origin: api.OriginExplicit}
 	ctx, cancel := context.WithCancel(bg)
 	done := make(chan error, 1)
 	go func() { _, err := n.e.SubmitContent(ctx, req); done <- err }()
@@ -178,7 +178,7 @@ func TestSubmissionResultSurvivesOperationEviction(t *testing.T) {
 	start(t, n)
 	l := newLegacy(t, n)
 	h := importText(t, n.e, "once")
-	req := SubmitRequest{RequestID: "independent", LeaseID: h.LeaseID, Origin: api.OriginExplicit}
+	req := api.SubmitRequest{RequestID: "independent", LeaseID: h.LeaseID, Origin: api.OriginExplicit}
 	id, err := n.e.SubmitContent(bg, req)
 	if err != nil {
 		t.Fatal(err)
@@ -275,7 +275,7 @@ func TestCommitContentSeparatesCommitFromSync(t *testing.T) {
 	}
 	// The old facade shares the record and keeps its error contract.
 	_ = n.e.ReleaseContent(bg, h.LeaseID)
-	if _, err := n.e.SubmitContent(bg, SubmitRequest{RequestID: "commit-1", LeaseID: h.LeaseID, Origin: api.OriginExplicit}); code(err) != api.CodeNoTargets {
+	if _, err := n.e.SubmitContent(bg, api.SubmitRequest{RequestID: "commit-1", LeaseID: h.LeaseID, Origin: api.OriginExplicit}); code(err) != api.CodeNoTargets {
 		t.Fatalf("facade: %v", err)
 	}
 	got, err := n.e.GetSubmission(bg, "commit-1")
@@ -302,7 +302,7 @@ func TestCommitContentSyncDisabledAndReservedFields(t *testing.T) {
 	if err != nil || r.Phase != api.SubmissionCommitted || r.SyncDisposition != api.SyncDisabled {
 		t.Fatalf("%+v, %v", r, err)
 	}
-	if _, err := n.e.SubmitContent(bg, SubmitRequest{RequestID: "commit-off", LeaseID: h.LeaseID, Origin: api.OriginExplicit}); code(err) != api.CodeSyncDisabled {
+	if _, err := n.e.SubmitContent(bg, api.SubmitRequest{RequestID: "commit-off", LeaseID: h.LeaseID, Origin: api.OriginExplicit}); code(err) != api.CodeSyncDisabled {
 		t.Fatal(err)
 	}
 	if _, err := n.e.CommitContent(bg, api.CommitRequest{RequestID: "g", LeaseID: h.LeaseID, WritebackGuard: &api.WritebackGuard{Epoch: "e"}}); code(err) != api.CodeUnsupported {

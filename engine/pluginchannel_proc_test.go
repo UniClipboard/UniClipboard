@@ -14,7 +14,6 @@ import (
 	"github.com/uniclipboard/unic/engine/api"
 
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
-	"github.com/uniclipboard/unic/internal/pluginproc"
 	"github.com/uniclipboard/unic/plugin"
 )
 
@@ -85,18 +84,18 @@ func envID() string {
 	return "example.wx"
 }
 
-func chanInstance() PluginInstance { return chanInstanceID("example.wx") }
+func chanInstance() api.PluginInstance { return chanInstanceID("example.wx") }
 
-func chanInstanceID(id string) PluginInstance {
+func chanInstanceID(id string) api.PluginInstance {
 	path, digest := procExe()
-	return PluginInstance{Process: &PluginProcess{
+	return api.PluginInstance{Process: &api.PluginProcess{
 		Path: path, SHA256: digest, Args: []string{"-test.run=^$"}, Env: []string{"UNIC_TEST_PLUGIN=channel", "UNIC_TEST_ID=" + id}, Spec: chanHelperSpec(id),
-		Options: pluginproc.Options{ProcessTimeout: 2 * time.Second, CancelGrace: 100 * time.Millisecond, Backoff: []time.Duration{20 * time.Millisecond}},
+		Options: api.PluginProcessOptions{ProcessTimeout: 2 * time.Second, CancelGrace: 100 * time.Millisecond, Backoff: []time.Duration{20 * time.Millisecond}},
 	}}
 }
 
 func TestProcessChannelBackend(t *testing.T) {
-	n := newContentNode(t, func(o *Options) { o.Plugins = []PluginInstance{chanInstance()} })
+	n := newContentNode(t, func(o *Options) { o.Plugins = []api.PluginInstance{chanInstance()} })
 	start(t, n)
 	c := addCh(t, n, "example.wx")
 	if !c.RemoteRevocation {
@@ -130,7 +129,7 @@ func TestProcessChannelBackend(t *testing.T) {
 	if rs[0].ChannelID != c.ID || rs[0].PeerID != "" {
 		t.Fatalf("%+v", rs)
 	}
-	page, err := n.e.ListHistory(bg, ListHistoryRequest{Filter: api.HistoryFilter{OriginKinds: []api.HistoryOriginKind{api.OriginKindExternal}}})
+	page, err := n.e.ListHistory(bg, api.ListHistoryRequest{Filter: api.HistoryFilter{OriginKinds: []api.HistoryOriginKind{api.OriginKindExternal}}})
 	if err != nil || len(page.Items) != 1 || page.Items[0].Origin.PluginID != "example.wx" {
 		t.Fatalf("%+v %v", page, err)
 	}
@@ -142,7 +141,7 @@ func TestProcessChannelBackend(t *testing.T) {
 		return r.SyncDisposition == api.SyncQueued
 	})
 
-	if err := n.e.RemoveChannel(bg, RemoveChannelRequest{ID: c.ID, ExpectedRevision: mustChannel(t, n, c.ID).Revision}); err != nil {
+	if err := n.e.RemoveChannel(bg, api.RemoveChannelRequest{ID: c.ID, ExpectedRevision: mustChannel(t, n, c.ID).Revision}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := n.e.GetChannel(bg, c.ID); err == nil {
@@ -162,7 +161,7 @@ func mustChannel(t *testing.T, n node, id string) api.Channel {
 func TestBackendInstanceDirAndLock(t *testing.T) {
 	dir := t.TempDir()
 	opts, _ := newOpts(t, dir)
-	opts.Plugins = []PluginInstance{chanInstance(), {Plugin: &storeBackend{id: "test.repo", kind: plugin.TransportObjectStore}}}
+	opts.Plugins = []api.PluginInstance{chanInstance(), {Plugin: &storeBackend{id: "test.repo", kind: plugin.TransportObjectStore}}}
 	e, err := New(bg, opts)
 	if err != nil {
 		t.Fatal(err)
@@ -187,7 +186,7 @@ func TestBackendInstanceDirAndLock(t *testing.T) {
 
 	own := chanInstance()
 	own.Process.Dir = t.TempDir()
-	opts.Plugins = []PluginInstance{own}
+	opts.Plugins = []api.PluginInstance{own}
 	if e, err := New(bg, opts); err == nil {
 		_ = e.Close(bg)
 		t.Fatal("a backend must not choose its own directory")
@@ -198,7 +197,7 @@ func TestBackendInstanceDirAndLock(t *testing.T) {
 // directories, crashes and history origins stay per instance.
 func TestTwoChannelBackendInstancesAreIsolated(t *testing.T) {
 	n := newContentNode(t, func(o *Options) {
-		o.Plugins = []PluginInstance{chanInstanceID("example.wx"), chanInstanceID("example.wy")}
+		o.Plugins = []api.PluginInstance{chanInstanceID("example.wx"), chanInstanceID("example.wy")}
 	})
 	start(t, n)
 	cx, cy := addCh(t, n, "example.wx"), addCh(t, n, "example.wy")
@@ -219,7 +218,7 @@ func TestTwoChannelBackendInstancesAreIsolated(t *testing.T) {
 	})
 
 	// disabling one channel leaves the other instance's sending untouched
-	if _, err := n.e.SetChannelEnabled(bg, SetChannelEnabledRequest{ID: cx.ID, ExpectedRevision: cx.Revision, Enabled: false}); err != nil {
+	if _, err := n.e.SetChannelEnabled(bg, api.SetChannelEnabledRequest{ID: cx.ID, ExpectedRevision: cx.Revision, Enabled: false}); err != nil {
 		t.Fatal(err)
 	}
 	r = commitText(t, n.e, "one", "hello 2")
@@ -231,7 +230,7 @@ func TestTwoChannelBackendInstancesAreIsolated(t *testing.T) {
 	// content received through one instance is attributed to it only
 	commitText(t, n.e, "echo", "echo me")
 	waitReceived(t, n.e, 1)
-	page, _ := n.e.ListHistory(bg, ListHistoryRequest{Filter: api.HistoryFilter{OriginKinds: []api.HistoryOriginKind{api.OriginKindExternal}}})
+	page, _ := n.e.ListHistory(bg, api.ListHistoryRequest{Filter: api.HistoryFilter{OriginKinds: []api.HistoryOriginKind{api.OriginKindExternal}}})
 	if len(page.Items) != 1 || page.Items[0].Origin.PluginID != "example.wy" {
 		t.Fatalf("%+v", page.Items)
 	}
@@ -241,7 +240,7 @@ func TestTwoChannelBackendInstancesAreIsolated(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := n.e.SetChannelEnabled(bg, SetChannelEnabledRequest{ID: cx.ID, ExpectedRevision: cx.Revision, Enabled: true}); err != nil {
+	if _, err := n.e.SetChannelEnabled(bg, api.SetChannelEnabledRequest{ID: cx.ID, ExpectedRevision: cx.Revision, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
 	r = commitText(t, n.e, "crash", "crash example.wy")
@@ -276,7 +275,7 @@ func TestTwoChannelBackendInstancesAreIsolated(t *testing.T) {
 func TestExternalChannelInstanceWorkflow(t *testing.T) {
 	first, second := chanInstance(), chanInstance()
 	first.ID, second.ID = "example.channel_one", "example.channel_two"
-	n := newContentNode(t, func(o *Options) { o.Plugins = []PluginInstance{first, second} })
+	n := newContentNode(t, func(o *Options) { o.Plugins = []api.PluginInstance{first, second} })
 	start(t, n)
 	backends, err := n.e.ListSyncBackends(bg)
 	if err != nil || len(backends) != 2 {

@@ -8,7 +8,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -70,7 +69,7 @@ func seedStartupHistory(ctx context.Context, p *Profile, fixtureDir string, mani
 		res.SeededTexts++
 	}
 
-	out, err := client.CountHistorySearches(ctx, engine.HistorySearchCountsRequest{Queries: []engineapi.HistorySearchQuery{
+	out, err := client.CountHistorySearches(ctx, engineapi.HistorySearchCountsRequest{Queries: []engineapi.HistorySearchQuery{
 		{},
 		{Types: []engineapi.HistorySearchType{"text"}},
 		{Types: []engineapi.HistorySearchType{"image"}},

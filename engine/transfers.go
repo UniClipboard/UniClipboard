@@ -5,7 +5,7 @@ import (
 	"slices"
 
 	"github.com/uniclipboard/unic/engine/api"
-	"github.com/uniclipboard/unic/engine/internal/delivery"
+	"github.com/uniclipboard/unic/engine/internal/operations"
 	"github.com/uniclipboard/unic/engine/internal/receive"
 )
 
@@ -72,7 +72,7 @@ func (e *Engine) CommitContent(ctx context.Context, req api.CommitRequest) (Subm
 
 // CommitAutomaticText processes a host capture without changing clipboard state.
 // Automatic sync, processing and history policy apply to the leased text.
-func (e *Engine) CommitAutomaticText(ctx context.Context, req AutomaticTextRequest) (SubmissionResult, error) {
+func (e *Engine) CommitAutomaticText(ctx context.Context, req api.AutomaticTextRequest) (SubmissionResult, error) {
 	result, err := e.sub.CommitAutomaticText(ctx, req.RequestID, req.Text)
 	return outSubmissionResult(result), publicError(err)
 }
@@ -119,6 +119,6 @@ func (in *TransferInbox) Abort() {
 	(*receive.TransferInbox)(in).Abort()
 }
 
-func outBackendSubmissionResult(v delivery.BackendSubmissionResult) BackendSubmissionResult {
+func outBackendSubmissionResult(v operations.BackendSubmissionResult) BackendSubmissionResult {
 	return BackendSubmissionResult{BackendID: v.BackendID, Disposition: v.Disposition, Error: outError(v.Error)}
 }

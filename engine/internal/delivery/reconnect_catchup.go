@@ -5,7 +5,9 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/engine/internal/devices"
 	"github.com/uniclipboard/unic/engine/internal/fault"
+	"github.com/uniclipboard/unic/engine/internal/operations"
 	"github.com/uniclipboard/unic/engine/internal/policy"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 	"github.com/uniclipboard/unic/internal/audit"
@@ -14,10 +16,10 @@ import (
 	"github.com/uniclipboard/unic/plugin"
 )
 
-func (b *PeerBackend) catchupSession(peer, conn, token string) (Session, bool) {
+func (b *PeerBackend) catchupSession(peer, conn, token string) (devices.Session[operations.CatchupClipboard], bool) {
 	s, err := b.Authenticated(conn, token)
 	if err != nil || !s.Active() || !s.Reconnect || s.Peer != peer {
-		return Session{}, false
+		return devices.Session[operations.CatchupClipboard]{}, false
 	}
 	return s, true
 }
@@ -27,14 +29,14 @@ func (b *PeerBackend) canQueryCatchup(peer, conn, token string) bool {
 	return ok
 }
 
-func (b *PeerBackend) catchupBinding(peer, conn, token string) (Session, store.Binding, string) {
+func (b *PeerBackend) catchupBinding(peer, conn, token string) (devices.Session[operations.CatchupClipboard], store.Binding, string) {
 	s, ok := b.catchupSession(peer, conn, token)
 	if !ok {
-		return Session{}, store.Binding{}, "session_ended"
+		return devices.Session[operations.CatchupClipboard]{}, store.Binding{}, "session_ended"
 	}
 	bd, rev, allowed := b.TrustedBinding(peer)
 	if !allowed || rev != s.Trust || bd.ID != s.Binding || bd.AuthRevision != s.BindingRevision {
-		return Session{}, store.Binding{}, "permission_denied"
+		return devices.Session[operations.CatchupClipboard]{}, store.Binding{}, "permission_denied"
 	}
 	return s, bd, ""
 }

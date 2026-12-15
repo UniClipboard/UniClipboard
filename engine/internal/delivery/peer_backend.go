@@ -32,9 +32,6 @@ const (
 	unknownReceiveDuration = time.Duration(-1)
 )
 
-// Session is an authenticated peer session with reconnect catch-up baseline.
-type Session = devices.Session[operations.CatchupClipboard]
-
 // PeerInbound is the narrow transport-ingress interface implemented by Receive
 // and Devices for inbound frames arriving on a peer backend.
 type PeerInbound interface {
@@ -733,15 +730,15 @@ func (l *LANCoordinator) File(peer, transfer string) lan.Inbox {
 	return l.s.inbound.LANFile(l.PeerBackend, peer, transfer)
 }
 
-func (l *LANCoordinator) sendClip(ctx context.Context, c *lan.Conn, v BackendView, k Target, msgClip rpc.Clip, h DispatchReporter) (transferFact, error) {
+func (l *LANCoordinator) sendClip(ctx context.Context, c *lan.Conn, v BackendView, k Target, msgClip rpc.Clip, h DispatchReporter) (Fact, error) {
 	src := &peerSendSource{b: l.PeerBackend, v: v, local: c, h: h, key: k, totalBytes: v.Set.Total, partCount: len(v.Set.Parts)}
 	defer src.close()
 	msg := peerSendMessage(v, k.ID, "", "", msgClip, l.id)
 	result, err := c.SendClip(ctx, msg, src, src.authorized)
 	if err != nil {
-		return transferFact{Receipt: api.ReceiptStage(result.ReceiptStage)}, err
+		return Fact{Receipt: api.ReceiptStage(result.ReceiptStage)}, err
 	}
-	return transferFact{Receipt: api.ReceiptStage(PeerReceipt(result, true)), Reason: result.Reason}, nil
+	return Fact{Receipt: api.ReceiptStage(PeerReceipt(result, true)), Reason: result.Reason}, nil
 }
 
 func (s *Service) dispatchLAN(ctx context.Context, d *Dispatch, backends []Backend, view BackendView) PreparedDispatch {
@@ -750,11 +747,11 @@ func (s *Service) dispatchLAN(ctx context.Context, d *Dispatch, backends []Backe
 		if !ok || b.lan == nil {
 			continue
 		}
-		res := BackendSubmissionResult{BackendID: b.id, Disposition: api.BackendFailed}
+		res := operations.BackendSubmissionResult{BackendID: b.id, Disposition: api.BackendFailed}
 		catalog, err := PlanLANFiles(ctx, d.content)
 		if err != nil {
 			res.Error = err
-			return PreparedDispatch{Disposition: api.SyncFailed, Results: []BackendSubmissionResult{res}, SyncError: err}
+			return PreparedDispatch{Disposition: api.SyncFailed, Results: []operations.BackendSubmissionResult{res}, SyncError: err}
 		}
 		d.holdContent()
 		queued, err := d.offer(func(host DispatchReporter) (bool, *fault.Error) {
@@ -766,7 +763,7 @@ func (s *Service) dispatchLAN(ctx context.Context, d *Dispatch, backends []Backe
 		} else {
 			res.Error = err
 		}
-		return s.finishPrepared(d, []BackendSubmissionResult{res})
+		return s.finishPrepared(d, []operations.BackendSubmissionResult{res})
 	}
 	return PreparedDispatch{Disposition: api.SyncFailed, SyncError: fault.New(api.CodeUnsupported, "no LAN Direct backend is available")}
 }

@@ -4,12 +4,13 @@ import (
 	"cmp"
 
 	"github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/engine/internal/operations"
 	"github.com/uniclipboard/unic/internal/store"
 )
 
 // Registration guarantees a unique key per target. Project only persistent
 // fields while the live targets are stable, never their byte progress.
-func SyncTargetUpdates(targets []TargetStatus, nowMs int64) []store.TargetSync {
+func SyncTargetUpdates(targets []operations.TargetStatus, nowMs int64) []store.TargetSync {
 	updates := make([]store.TargetSync, 0, len(targets))
 	for _, t := range targets {
 		t.TargetID = cmp.Or(t.TargetID, string(t.PeerID))
@@ -119,7 +120,7 @@ func summarize(backends map[string]store.BackendSync, targets []store.TargetSync
 
 // SummaryForHistory applies the attempted backends to the previous snapshot.
 // Retrying one target must preserve results for all the other devices.
-func SummaryForHistory(item store.HistoryItem, results []BackendSubmissionResult, updates []store.TargetSync) (api.HistorySyncState, map[string]store.BackendSync) {
+func SummaryForHistory(item store.HistoryItem, results []operations.BackendSubmissionResult, updates []store.TargetSync) (api.HistorySyncState, map[string]store.BackendSync) {
 	backends := item.BackendStates
 	if backends == nil {
 		backends = make(map[string]store.BackendSync, len(results))

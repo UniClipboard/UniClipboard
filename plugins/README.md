@@ -38,7 +38,7 @@ Go 插件是独立程序：宿主（Engine）启动它，通过标准输入/输�
 
 ## 订阅与装配
 
-宿主用 `engine.PluginInstance{Process: &engine.PluginProcess{...}}` 装配：给出绝对路径、SHA-256 摘要和期望的 `Spec`；握手中的 Spec 必须与之完全一致。`Events` 为空时 processor 订阅 captured+received，observer 订阅全部事件（committed/updated/deleted/expired、pasted、app.started、app.shutdown）；`pasted` 只表示经宿主 UI 应用历史，不代表所有系统粘贴；`app.*` 的 ItemID 为空；列出时每个已声明的能力至少要有一个对应事件。`Disabled` 的实例只校验描述、不启动。
+宿主用 `api.PluginInstance{Process: &api.PluginProcess{...}}` 装配：给出绝对路径、SHA-256 摘要和期望的 `Spec`；握手中的 Spec 必须与之完全一致。`Events` 为空时 processor 订阅 captured+received，observer 订阅全部事件（committed/updated/deleted/expired、pasted、app.started、app.shutdown）；`pasted` 只表示经宿主 UI 应用历史，不代表所有系统粘贴；`app.*` 的 ItemID 为空；列出时每个已声明的能力至少要有一个对应事件。`Disabled` 的实例只校验描述、不启动。
 
 ## 失败与恢复
 

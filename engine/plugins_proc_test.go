@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine/api"
-	"github.com/uniclipboard/unic/internal/pluginproc"
 	"github.com/uniclipboard/unic/plugin"
+	"github.com/uniclipboard/unic/plugins/examples/loopback"
 )
 
 // procHelper is the plugin side of the process tests: the test binary
@@ -70,7 +70,7 @@ func TestMain(m *testing.M) {
 			fmt.Fprintln(os.Stderr, s) // a plugin that chatters: the host must not forward it
 		}
 		if v == "tcppeer" {
-			_ = plugin.Serve(&tcpPeer{})
+			_ = plugin.Serve(&loopback.Peer{})
 			os.Exit(0)
 		}
 		if v == "channel" {
@@ -96,16 +96,16 @@ var procExe = sync.OnceValues(func() (string, string) {
 	return path, hex.EncodeToString(sum[:])
 })
 
-func procInstance(onError string) PluginInstance {
+func procInstance(onError string) api.PluginInstance {
 	path, digest := procExe()
-	return PluginInstance{OnError: onError, Process: &PluginProcess{
+	return api.PluginInstance{OnError: onError, Process: &api.PluginProcess{
 		Path: path, SHA256: digest, Args: []string{"-test.run=^$"}, Env: []string{"UNIC_TEST_PLUGIN=1"}, Spec: procHelperSpec(),
-		Options: pluginproc.Options{ProcessTimeout: 150 * time.Millisecond, CancelGrace: 100 * time.Millisecond, Backoff: []time.Duration{20 * time.Millisecond}},
+		Options: api.PluginProcessOptions{ProcessTimeout: 150 * time.Millisecond, CancelGrace: 100 * time.Millisecond, Backoff: []time.Duration{20 * time.Millisecond}},
 	}}
 }
 
 func TestProcessPluginAnnotatesAndRunsActions(t *testing.T) {
-	n := newContentNode(t, func(o *Options) { o.Plugins = []PluginInstance{procInstance("")} })
+	n := newContentNode(t, func(o *Options) { o.Plugins = []api.PluginInstance{procInstance("")} })
 	start(t, n)
 	r := commitText(t, n.e, "m", "mail me@example.com")
 	it, err := n.e.GetItem(bg, r.HistoryID)
@@ -126,7 +126,7 @@ func TestProcessPluginAnnotatesAndRunsActions(t *testing.T) {
 }
 
 func TestHungProcessPluginDoesNotBlockCommit(t *testing.T) {
-	n := newContentNode(t, func(o *Options) { o.Plugins = []PluginInstance{procInstance("")} })
+	n := newContentNode(t, func(o *Options) { o.Plugins = []api.PluginInstance{procInstance("")} })
 	start(t, n)
 	begin := time.Now()
 	r := commitText(t, n.e, "h", "hang forever me@example.com")
@@ -155,19 +155,19 @@ func TestProcessPluginRejectedAtStartup(t *testing.T) {
 	bad := procInstance("")
 	bad.Process.SHA256 = strings.Repeat("0", 64)
 	opts, _ := newOpts(t, t.TempDir())
-	opts.Plugins = []PluginInstance{bad}
+	opts.Plugins = []api.PluginInstance{bad}
 	if e, err := New(bg, opts); err == nil {
 		_ = e.Close(bg)
 		t.Fatal("started with a wrong digest")
 	}
 	both := procInstance("")
 	both.Plugin = procHelper{}
-	opts.Plugins = []PluginInstance{both}
+	opts.Plugins = []api.PluginInstance{both}
 	if e, err := New(bg, opts); err == nil {
 		_ = e.Close(bg)
 		t.Fatal("accepted Plugin and Process together")
 	}
-	opts.Plugins = []PluginInstance{procInstance("explode")}
+	opts.Plugins = []api.PluginInstance{procInstance("explode")}
 	if e, err := New(bg, opts); err == nil {
 		_ = e.Close(bg)
 		t.Fatal("accepted an unknown on_error")
@@ -179,7 +179,7 @@ func TestRestartPluginAfterItGaveUp(t *testing.T) {
 	in.Process.Options.MaxRestarts = 1
 	in.Process.Options.RestartWindow = time.Minute
 	n := newContentNode(t, func(o *Options) {
-		o.Plugins = []PluginInstance{in, {Plugin: fakeProcessor{fakePlugin{spec: plugin.Spec{ID: "ok.inproc", Version: "1", APIVersion: 1, Capabilities: []string{plugin.CapProcessor}}, closed: new([]string)}}}}
+		o.Plugins = []api.PluginInstance{in, {Plugin: fakeProcessor{fakePlugin{spec: plugin.Spec{ID: "ok.inproc", Version: "1", APIVersion: 1, Capabilities: []string{plugin.CapProcessor}}, closed: new([]string)}}}}
 	})
 	start(t, n)
 	id := api.PluginID("example.helper")
@@ -210,7 +210,7 @@ func TestRestartPluginAfterItGaveUp(t *testing.T) {
 func TestProcessPluginReceivesExternalChannelOrigin(t *testing.T) {
 	b := &storeBackend{id: "test.ext", kind: plugin.TransportObjectStore, chans: true}
 	n := newContentNode(t, func(o *Options) {
-		o.Plugins = []PluginInstance{
+		o.Plugins = []api.PluginInstance{
 			procInstance(""),
 			{Plugin: b},
 		}
@@ -226,7 +226,7 @@ func TestProcessPluginReceivesExternalChannelOrigin(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("Receive secret-drop: %v", err)
 	}
-	page, err := n.e.ListHistory(bg, ListHistoryRequest{Limit: 10})
+	page, err := n.e.ListHistory(bg, api.ListHistoryRequest{Limit: 10})
 	if err != nil {
 		t.Fatalf("ListHistory: %v", err)
 	}
@@ -242,7 +242,7 @@ func TestProcessPluginReceivesExternalChannelOrigin(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("Receive benign: %v", err)
 	}
-	page, err = n.e.ListHistory(bg, ListHistoryRequest{Limit: 10})
+	page, err = n.e.ListHistory(bg, api.ListHistoryRequest{Limit: 10})
 	if err != nil {
 		t.Fatalf("ListHistory: %v", err)
 	}

@@ -84,8 +84,8 @@ func TestClipboardBodyOnlyAppearsInContentReads(t *testing.T) {
 	}
 	op := waitSend(t, a.e, r.OperationID)
 	waitReceived(t, b.e, 1)
-	hist, _ := a.e.ListHistory(bg, ListHistoryRequest{Limit: 50})
-	histB, _ := b.e.ListHistory(bg, ListHistoryRequest{Limit: 50})
+	hist, _ := a.e.ListHistory(bg, api.ListHistoryRequest{Limit: 50})
+	histB, _ := b.e.ListHistory(bg, api.ListHistoryRequest{Limit: 50})
 	_ = a.e.ReleaseContent(bg, h.LeaseID)
 
 	assertNone(t, map[string]string{
@@ -118,7 +118,7 @@ func TestRealProcessesKeepSecretsOutOfEveryOutput(t *testing.T) {
 			mutate(o)
 			inst := e2eInstance()
 			inst.Process.Env = append(inst.Process.Env, "UNIC_TEST_STDERR="+noise)
-			o.Plugins = []PluginInstance{inst}
+			o.Plugins = []api.PluginInstance{inst}
 		})
 	}
 	na, nb := newNode(), newNode()
@@ -137,7 +137,7 @@ func TestRealProcessesKeepSecretsOutOfEveryOutput(t *testing.T) {
 	if !ok {
 		t.Fatal("cannot parse the ticket")
 	}
-	op, err := nb.e.JoinByTicket(bg, JoinTicketRequest{RequestID: "join", Ticket: tk.Ticket})
+	op, err := nb.e.JoinByTicket(bg, api.JoinTicketRequest{RequestID: "join", Ticket: tk.Ticket})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +154,7 @@ func TestRealProcessesKeepSecretsOutOfEveryOutput(t *testing.T) {
 		return len(sent.Targets) == 1 && sent.Targets[0].State == api.TargetSent && len(received(nb.e)) > 0
 	})
 	// A failed join surfaces its error to the host; it must not echo the address.
-	badOp, _ := nb.e.JoinByTicket(bg, JoinTicketRequest{RequestID: "bad", Ticket: testTicketText()})
+	badOp, _ := nb.e.JoinByTicket(bg, api.JoinTicketRequest{RequestID: "bad", Ticket: testTicketText()})
 	failed := waitOp(t, nb.e, badOp, api.PhaseFailed)
 
 	_ = w.Close()

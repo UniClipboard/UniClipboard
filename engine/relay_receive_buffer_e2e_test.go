@@ -203,10 +203,10 @@ func (f *relayReceiveBufferFixture) newReceiver(t *testing.T, startupGate *relay
 	opts := engine.Options{
 		DataDir: f.receiverDir, Settings: settings,
 		History: engineapi.HistoryOptions{MaxBytes: f.historyCap},
-		Plugins: []engine.PluginInstance{{Plugin: backend, Builtin: true}},
+		Plugins: []engineapi.PluginInstance{{Plugin: backend, Builtin: true}},
 	}
 	if processor != nil {
-		opts.Plugins = append(opts.Plugins, engine.PluginInstance{Plugin: processor})
+		opts.Plugins = append(opts.Plugins, engineapi.PluginInstance{Plugin: processor})
 	}
 	receiver, err := engine.New(f.ctx, opts)
 	if err != nil {
@@ -227,7 +227,7 @@ func (f *relayReceiveBufferFixture) startReceiver(t *testing.T, processor plugin
 
 func relayReceiveHistoryCount(t *testing.T, ctx context.Context, receiver *engine.Engine) int {
 	t.Helper()
-	history, err := receiver.ListHistory(ctx, engine.ListHistoryRequest{Limit: 20})
+	history, err := receiver.ListHistory(ctx, engineapi.ListHistoryRequest{Limit: 20})
 	if err != nil {
 		t.Fatal(err)
 	}

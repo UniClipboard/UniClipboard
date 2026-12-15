@@ -10,9 +10,9 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine/api"
-	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/fault"
+	"github.com/uniclipboard/unic/sourceapp"
 )
 
 func TestSubmissionPublicationAndEvents(t *testing.T) {
@@ -27,7 +27,7 @@ func TestSubmissionPublicationAndEvents(t *testing.T) {
 	e, err := New(bg, Options{
 		DataDir: t.TempDir(),
 		OnCueMatch: func(m api.CueMatch) {
-			page, err := e.ListHistory(bg, ListHistoryRequest{})
+			page, err := e.ListHistory(bg, api.ListHistoryRequest{})
 			if err != nil {
 				observed.err = err
 				return
@@ -153,7 +153,7 @@ func TestEventObjectsAreIndependent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nextHistory := func(s *Subscription) Event {
+	nextHistory := func(s *Subscription) api.Event {
 		ctx, cancel := context.WithTimeout(bg, time.Second)
 		defer cancel()
 		for {
@@ -176,9 +176,9 @@ func TestEventObjectsAreIndependent(t *testing.T) {
 
 func TestReceivedSourceApplicationIsIndependent(t *testing.T) {
 	a, b := pairedPair(t, nil)
-	h, err := a.e.ImportContent(bg, ContentInput{
+	h, err := a.e.ImportContent(bg, api.ContentInput{
 		Representations:   []api.RepresentationInput{rep(MimeText, "synthetic provenance text")},
-		SourceApplication: &content.SourceApplication{Platform: "darwin", Identifier: "example.audit", Attribution: "clipboard_owner"},
+		SourceApplication: &sourceapp.Application{Platform: "darwin", Identifier: "example.audit", Attribution: "clipboard_owner"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -268,7 +268,7 @@ func TestSubmissionPublishesBeforeBackendStarts(t *testing.T) {
 			probe := func(h delivery.DispatchReporter) (bool, *fault.Error) {
 				ctx, cancel := context.WithTimeout(bg, time.Second)
 				defer cancel()
-				before, err := e.ListHistory(ctx, ListHistoryRequest{})
+				before, err := e.ListHistory(ctx, api.ListHistoryRequest{})
 				if err != nil || len(before.Items) != 0 {
 					t.Errorf("backend preparation saw history before commit: %+v, %v", before, err)
 				}

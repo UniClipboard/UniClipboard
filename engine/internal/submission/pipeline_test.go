@@ -60,7 +60,7 @@ func newTestPipelineService(t *testing.T, maxBytes int64, procs ...*testPipeline
 
 func importTestObject(t *testing.T, cs *content.Store, reps ...api.RepresentationInput) *content.Object {
 	t.Helper()
-	h, err := cs.Import(context.Background(), content.Input{Representations: reps}, 64<<20, nil, nil)
+	h, err := cs.Import(context.Background(), api.ContentInput{Representations: reps}, 64<<20, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func TestPipelineAtomicPatchesAndOwnership(t *testing.T) {
 			return c.SetExpire(time.Minute)
 		}},
 	)
-	out, err := svc.ProcessContent(context.Background(), PipelineCaptured, importTestObject(t, cs, textRep("original")), PipelineOrigin{Kind: "explicit"})
+	out, err := svc.ProcessContent(context.Background(), PipelineCaptured, importTestObject(t, cs, textRep("original")), plugins.PipelineOrigin{Kind: "explicit"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestPipelineIgnoredMethodFailureRollsBackPatch(t *testing.T) {
 			return nil
 		}},
 	)
-	out, err := svc.ProcessContent(context.Background(), PipelineCaptured, importTestObject(t, cs, textRep("original")), PipelineOrigin{Kind: "explicit"})
+	out, err := svc.ProcessContent(context.Background(), PipelineCaptured, importTestObject(t, cs, textRep("original")), plugins.PipelineOrigin{Kind: "explicit"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +164,7 @@ func TestPipelineCannotChangeContent(t *testing.T) {
 		textRep("me@example.com"),
 		api.RepresentationInput{MIME: "text/html", Size: int64(len("<b>me@example.com</b>")), Reader: strings.NewReader("<b>me@example.com</b>")},
 	)
-	out, err := svc.ProcessContent(context.Background(), PipelineCaptured, c, PipelineOrigin{Kind: "explicit"})
+	out, err := svc.ProcessContent(context.Background(), PipelineCaptured, c, plugins.PipelineOrigin{Kind: "explicit"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +191,7 @@ func TestPipelineFaultsDiscardWholePatch(t *testing.T) {
 					return c.AddTag(strings.Repeat("x", 65))
 				}},
 			)
-			out, err := svc.ProcessContent(context.Background(), PipelineCaptured, importTestObject(t, cs, textRep("base")), PipelineOrigin{Kind: "explicit"})
+			out, err := svc.ProcessContent(context.Background(), PipelineCaptured, importTestObject(t, cs, textRep("base")), plugins.PipelineOrigin{Kind: "explicit"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -221,14 +221,14 @@ func TestPipelineSetSyncOverridesButBlockSyncDoesNot(t *testing.T) {
 		}}
 	}
 	svc, cs := newTestPipelineService(t, 0, setSync("example.off", false, false, false), setSync("example.on", true, false, false))
-	out, err := svc.ProcessContent(context.Background(), PipelineCaptured, importTestObject(t, cs, textRep("a")), PipelineOrigin{Kind: "explicit"})
+	out, err := svc.ProcessContent(context.Background(), PipelineCaptured, importTestObject(t, cs, textRep("a")), plugins.PipelineOrigin{Kind: "explicit"})
 	if err != nil || !out.Policy.Sync {
 		t.Fatalf("a later SetSync(true) must win: %+v %v", out, err)
 	}
 	cs.Drop(out.Content)
 
 	svc, cs = newTestPipelineService(t, 0, setSync("example.lock", false, true, true), setSync("example.on", true, false, false))
-	out, err = svc.ProcessContent(context.Background(), PipelineCaptured, importTestObject(t, cs, textRep("b")), PipelineOrigin{Kind: "explicit"})
+	out, err = svc.ProcessContent(context.Background(), PipelineCaptured, importTestObject(t, cs, textRep("b")), plugins.PipelineOrigin{Kind: "explicit"})
 	if err != nil || out.Policy.Sync {
 		t.Fatalf("block_sync must not be lifted by a later processor: %+v %v", out, err)
 	}

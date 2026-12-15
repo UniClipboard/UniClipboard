@@ -5,6 +5,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/audit"
 )
 
@@ -45,7 +46,7 @@ func Admit(r *audit.Recorder, t *audit.TraceSummary, step audit.StepRecord) stri
 		t.Impact, t.Stages.Sync = audit.ImpactReceived, audit.StageSkipped
 	} else {
 		t.Impact = audit.ImpactLocalOnly
-		step.Meta = &audit.StepMeta{SourceAppID: t.SourceAppID}
+		step.Meta = &api.AuditStepMeta{SourceAppID: t.SourceAppID}
 	}
 	step.Stage, step.Status, step.AtMs = audit.StageCapture, audit.StepOK, t.CreatedMs
 	attachSize(step.Meta, t)
@@ -55,7 +56,7 @@ func Admit(r *audit.Recorder, t *audit.TraceSummary, step audit.StepRecord) stri
 }
 
 // Keep only the scalars referenced by the queued step, not the trace header.
-func attachSize(meta *audit.StepMeta, t *audit.TraceSummary) {
+func attachSize(meta *api.AuditStepMeta, t *audit.TraceSummary) {
 	size, count := t.SizeBytes, t.ItemCount
 	meta.ContentType, meta.SizeBytes, meta.ItemCount = t.ContentType, &size, &count
 }
@@ -74,7 +75,7 @@ func Block(r *audit.Recorder, t *audit.TraceSummary, step audit.StepRecord) stri
 	if step.Type == audit.StepCaptureBlocked {
 		t.OSMarker = audit.NormalizeOSMarker(t.OSMarker)
 		t.PrimaryReason = cmp.Or(t.PrimaryReason, markerReason(t.OSMarker))
-		step.Meta = &audit.StepMeta{OSMarker: t.OSMarker, SourceAppID: t.SourceAppID}
+		step.Meta = &api.AuditStepMeta{OSMarker: t.OSMarker, SourceAppID: t.SourceAppID}
 	} else {
 		t.ContentType = audit.NormalizeContentType(t.ContentType)
 		attachSize(step.Meta, t)

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine/internal/devices"
+	"github.com/uniclipboard/unic/engine/internal/operations"
 	"github.com/uniclipboard/unic/engine/internal/policy"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 	"github.com/uniclipboard/unic/engine/internal/transport/relay"
@@ -207,7 +208,7 @@ func TestRelayContinuationParallelUploadAndDiagnostics(t *testing.T) {
 
 	cont := relayContinuation{
 		backend: b,
-		initial: Session{Peer: peerID, Trust: trustRev},
+		initial: devices.Session[operations.CatchupClipboard]{Peer: peerID, Trust: trustRev},
 		plan: relayPlan{
 			key:   Target{ID: peerID},
 			route: route,

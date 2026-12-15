@@ -133,7 +133,7 @@ func TestContentProcessE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	marker := filepath.Join(dir, "admitted")
-	e, err := engine.New(ctx, engine.Options{DataDir: dir, Plugins: []engine.PluginInstance{{Process: &engine.PluginProcess{Path: exe, SHA256: hex.EncodeToString(digest[:]), Spec: actor{}.Spec(), Args: []string{"-test.run=^$"}, Env: []string{"UNIC_ACTION_E2E_HELPER=1", "UNIC_ACTION_ADMISSION_FILE=" + marker}}}}})
+	e, err := engine.New(ctx, engine.Options{DataDir: dir, Plugins: []engineapi.PluginInstance{{Process: &engineapi.PluginProcess{Path: exe, SHA256: hex.EncodeToString(digest[:]), Spec: actor{}.Spec(), Args: []string{"-test.run=^$"}, Env: []string{"UNIC_ACTION_E2E_HELPER=1", "UNIC_ACTION_ADMISSION_FILE=" + marker}}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,12 +152,12 @@ func TestContentProcessE2E(t *testing.T) {
 	blob := bytes.Repeat([]byte{0, 1, 2, 255}, 600000)
 	cases := []struct {
 		name string
-		in   engine.ContentInput
+		in   engineapi.ContentInput
 		data []byte
 	}{
-		{"text", engine.ContentInput{Representations: []engineapi.RepresentationInput{{MIME: engine.MimeText, Reader: bytes.NewReader([]byte("synthetic")), Size: 9}}}, []byte("synthetic")},
-		{"image", engine.ContentInput{Representations: []engineapi.RepresentationInput{{MIME: "image/png", Reader: bytes.NewReader(img.Bytes()), Size: int64(img.Len())}}}, img.Bytes()},
-		{"files", engine.ContentInput{Files: []engine.FileInput{{Name: "large.bin", Reader: bytes.NewReader(blob), Size: int64(len(blob))}, {Name: "empty.txt", Reader: bytes.NewReader(nil), Size: 0}}}, blob},
+		{"text", engineapi.ContentInput{Representations: []engineapi.RepresentationInput{{MIME: engine.MimeText, Reader: bytes.NewReader([]byte("synthetic")), Size: 9}}}, []byte("synthetic")},
+		{"image", engineapi.ContentInput{Representations: []engineapi.RepresentationInput{{MIME: "image/png", Reader: bytes.NewReader(img.Bytes()), Size: int64(img.Len())}}}, img.Bytes()},
+		{"files", engineapi.ContentInput{Files: []engineapi.FileInput{{Name: "large.bin", Reader: bytes.NewReader(blob), Size: int64(len(blob))}, {Name: "empty.txt", Reader: bytes.NewReader(nil), Size: 0}}}, blob},
 	}
 	receipts := map[string]string{}
 	var actionAuditVerified bool
@@ -278,7 +278,7 @@ func TestContentProcessE2E(t *testing.T) {
 				if linked != 1 || cancelled != 1 || replayed != 1 {
 					t.Fatalf("Action audit lineage/outcome/replay counts = %d/%d/%d", linked, cancelled, replayed)
 				}
-				for _, trace := range []engine.AuditTraceDetail{sourceTrace, childTrace} {
+				for _, trace := range []engineapi.AuditTraceDetail{sourceTrace, childTrace} {
 					data, err := json.Marshal(trace)
 					if err != nil || bytes.Contains(data, []byte(syntheticResultURL)) || bytes.Contains(data, []byte(marker)) {
 						t.Fatal("private Action material entered audit", err)
@@ -295,11 +295,11 @@ func TestContentProcessE2E(t *testing.T) {
 	}
 
 	t.Run("early-close-and-cancel-preserve-process", func(t *testing.T) {
-		var files []engine.FileInput
+		var files []engineapi.FileInput
 		for i := 0; i < 16; i++ {
-			files = append(files, engine.FileInput{Name: fmt.Sprintf("part-%d", i), Reader: bytes.NewReader(blob), Size: int64(len(blob))})
+			files = append(files, engineapi.FileInput{Name: fmt.Sprintf("part-%d", i), Reader: bytes.NewReader(blob), Size: int64(len(blob))})
 		}
-		h, err := e.ImportContent(ctx, engine.ContentInput{Files: files})
+		h, err := e.ImportContent(ctx, engineapi.ContentInput{Files: files})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -387,9 +387,9 @@ func TestContentProcessE2E(t *testing.T) {
 	fmt.Println("Action content process E2E completed")
 }
 
-func auditedHistory(ctx context.Context, t *testing.T, e *engine.Engine, id engineapi.HistoryID) engine.AuditTraceDetail {
+func auditedHistory(ctx context.Context, t *testing.T, e *engine.Engine, id engineapi.HistoryID) engineapi.AuditTraceDetail {
 	t.Helper()
-	list, err := e.ListAuditTraces(ctx, engine.AuditListQuery{HistoryID: string(id)})
+	list, err := e.ListAuditTraces(ctx, engineapi.AuditListQuery{HistoryID: string(id)})
 	if err != nil || len(list.Traces) != 1 {
 		t.Fatalf("expected one audit trace for history, got %d: %v", len(list.Traces), err)
 	}

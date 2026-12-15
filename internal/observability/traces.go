@@ -15,12 +15,11 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
-// Compile-time verification that Controller implements engine.Tracer.
-var _ engine.Tracer = (*Controller)(nil)
+// Compile-time verification that Controller implements engineapi.Tracer.
+var _ engineapi.Tracer = (*Controller)(nil)
 
 // Link-time override is reserved for synthetic acceptance builds. There is no
 // runtime environment or TOML sampling override. Production roots sample at 1%.

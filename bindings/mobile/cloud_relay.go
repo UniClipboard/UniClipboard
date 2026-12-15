@@ -189,7 +189,7 @@ func effectiveMobileManualKey(manualKey string) string {
 	return strings.TrimSpace(os.Getenv("UNIC_RELAY_ACCESS_KEY"))
 }
 
-// AccessKey implements engine.RelayAuthProvider.
+// AccessKey implements engineapi.RelayAuthProvider.
 func (c *mobileCloudRelay) AccessKey(origin string) (string, bool) {
 	if c == nil || c.mgr == nil {
 		return "", false
@@ -231,7 +231,7 @@ func (c *mobileCloudRelay) AccessKey(origin string) (string, bool) {
 	return "", false
 }
 
-// OnUnauthorized implements engine.RelayAuthProvider.
+// OnUnauthorized implements engineapi.RelayAuthProvider.
 func (c *mobileCloudRelay) OnUnauthorized(ctx context.Context, origin, rejectedKey string) bool {
 	if c == nil || c.mgr == nil {
 		return false
@@ -739,7 +739,7 @@ func mobileCredChanged(a cloudauth.Session, aOK bool, b cloudauth.Session, bOK b
 	return ac != bc || mobileOfficialRelayOrigin(a) != mobileOfficialRelayOrigin(b) || a.EffectiveState() != b.EffectiveState()
 }
 
-var _ engine.RelayAuthProvider = (*mobileCloudRelay)(nil)
+var _ engineapi.RelayAuthProvider = (*mobileCloudRelay)(nil)
 
 type finishCloudLoginDTO struct {
 	CloudURL        string `json:"cloud_url,omitempty"`

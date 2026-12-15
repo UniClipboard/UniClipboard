@@ -38,7 +38,7 @@ type failingWriter struct{ err error }
 func (f failingWriter) Write([]byte) (int, error) { return 0, f.err }
 func (f failingWriter) Close() error              { return nil }
 
-func newTestRecords(t *testing.T, dir string, resolve func(string) content.FileSource) (*Records, *content.Store, *store.Store) {
+func newTestRecords(t *testing.T, dir string, resolve func(string) api.FileSource) (*Records, *content.Store, *store.Store) {
 	t.Helper()
 	st, err := store.Open(filepath.Join(dir, "unic.db"))
 	if err != nil {
@@ -64,7 +64,7 @@ func TestResolveFileRefUsesNoHistoryLock(t *testing.T) {
 	}
 	var rec *Records
 	var resolverSawLock bool
-	rec, cs, _ := newTestRecords(t, dir, func(ref string) content.FileSource {
+	rec, cs, _ := newTestRecords(t, dir, func(ref string) api.FileSource {
 		if rec.Writer.TryLock() {
 			rec.Writer.Unlock()
 		} else {
@@ -73,8 +73,8 @@ func TestResolveFileRefUsesNoHistoryLock(t *testing.T) {
 		return testPathSource{ref}
 	})
 
-	h, err := cs.Import(context.Background(), content.Input{
-		Files: []content.FileInput{{Name: "synthetic.bin", Size: 4, Source: testPathSource{file}}},
+	h, err := cs.Import(context.Background(), api.ContentInput{
+		Files: []api.FileInput{{Name: "synthetic.bin", Size: 4, Source: testPathSource{file}}},
 	}, 64<<20, nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -149,7 +149,7 @@ func TestExpiryFollowsWallClockAndSweep(t *testing.T) {
 
 	dir := t.TempDir()
 	rec, cs, _ := newTestRecords(t, dir, nil)
-	h, err := cs.Import(context.Background(), content.Input{
+	h, err := cs.Import(context.Background(), api.ContentInput{
 		Representations: []api.RepresentationInput{{MIME: "text/plain", Size: 7, Reader: strings.NewReader("expires")}},
 	}, 64<<20, nil, nil)
 	if err != nil {
@@ -203,8 +203,8 @@ func TestExpiryFollowsWallClockAndSweep(t *testing.T) {
 func TestFullDiskFailsPrepareWithRetryableError(t *testing.T) {
 	dir := t.TempDir()
 	rec, cs, _ := newTestRecords(t, dir, nil)
-	h, err := cs.Import(context.Background(), content.Input{
-		Files: []content.FileInput{{Name: "f.bin", Size: 7, Reader: strings.NewReader("payload")}},
+	h, err := cs.Import(context.Background(), api.ContentInput{
+		Files: []api.FileInput{{Name: "f.bin", Size: 7, Reader: strings.NewReader("payload")}},
 	}, 64<<20, nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -252,7 +252,7 @@ func TestCommitPreparedDetachesLargeBlobFromHeap(t *testing.T) {
 	dir := t.TempDir()
 	rec, cs, _ := newTestRecords(t, dir, nil)
 	payload := bytes.Repeat([]byte("img-"), (InlineMaxBytes+64<<10)/4)
-	h, err := cs.Import(context.Background(), content.Input{
+	h, err := cs.Import(context.Background(), api.ContentInput{
 		Representations: []api.RepresentationInput{{MIME: "text/plain", Size: int64(len(payload)), Reader: bytes.NewReader(payload)}},
 	}, 64<<20, nil, nil)
 	if err != nil {

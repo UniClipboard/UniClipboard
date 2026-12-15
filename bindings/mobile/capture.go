@@ -103,7 +103,7 @@ func (m *Engine) ImportRepresentationSource(mime, obsKey string, maxBytes int64,
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		return "", wrapErr(&engine.Error{Code: engineapi.CodeUnavailable, Message: "cannot import clipboard image"})
 	}
-	handle, err := m.e.ImportContent(context.Background(), engine.ContentInput{
+	handle, err := m.e.ImportContent(context.Background(), engineapi.ContentInput{
 		ObservationKey: obsKey,
 		Representations: []engineapi.RepresentationInput{{
 			MIME: canonical, Size: copied, Reader: file,

@@ -8,8 +8,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/engine"
 	api "github.com/uniclipboard/unic/internal/localapi"
+	"github.com/uniclipboard/unic/sourceapp"
 )
 
 func qpBindStaticEntries(t *testing.T, p *quickPanelState, entries []qpEntry) {
@@ -81,7 +81,7 @@ func TestQuickPanelProjectsSourceApplicationFromLiveEntries(t *testing.T) {
 			ID:        "with-icon",
 			Kind:      "text",
 			CreatedAt: now,
-			SourceApplication: &engine.SourceApplication{
+			SourceApplication: &sourceapp.Application{
 				Platform:    "darwin",
 				Identifier:  "com.microsoft.VSCode",
 				Name:        "VS Code",
@@ -93,7 +93,7 @@ func TestQuickPanelProjectsSourceApplicationFromLiveEntries(t *testing.T) {
 			ID:        "name-only",
 			Kind:      "text",
 			CreatedAt: now - 1000,
-			SourceApplication: &engine.SourceApplication{
+			SourceApplication: &sourceapp.Application{
 				Platform:    "linux",
 				Identifier:  "org.example.Tool",
 				Name:        "InternalTool",

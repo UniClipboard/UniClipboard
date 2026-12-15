@@ -8,6 +8,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/uniclipboard/unic/engine/api"
 )
 
 type opKind uint8
@@ -58,7 +60,7 @@ type writeOp struct {
 	traceID       string
 	reason        string
 	atMs          int64
-	gap           GapWindow
+	gap           api.AuditGapWindow
 	perfSample    perfSampleWrite
 	perfSession   PerfSession
 	flushDone     chan struct{}
@@ -126,7 +128,7 @@ type Recorder struct {
 	degraded          bool
 	lastErrorReason   string
 	droppedTotal      int64
-	pendingGap        *GapWindow
+	pendingGap        *api.AuditGapWindow
 	pendingIncomplete map[string]string // traceID -> reason, bounded to 256
 	writesSincePrune  int
 }
@@ -278,7 +280,7 @@ func (r *Recorder) recordDroppedLocked(ops []writeOp, nowMs int64, reason string
 	}
 	r.droppedTotal += dropped
 	if r.pendingGap == nil {
-		r.pendingGap = &GapWindow{
+		r.pendingGap = &api.AuditGapWindow{
 			StartedMs:    nowMs,
 			EndedMs:      nowMs,
 			Reason:       reason,
@@ -680,16 +682,16 @@ func (r *Recorder) FindTraceByHistoryID(ctx context.Context, historyID string) (
 }
 
 // Availability returns current audit collection health and known gap windows.
-func (r *Recorder) Availability(ctx context.Context) Availability {
+func (r *Recorder) Availability(ctx context.Context) api.AuditAvailability {
 	if r == nil {
-		return Availability{Status: "unavailable"}
+		return api.AuditAvailability{Status: "unavailable"}
 	}
 	r.stateMu.Lock()
 	degraded := r.degraded
 	dropped := r.droppedTotal
 	lastErr := r.lastErrorReason
 	retentionDays := int(r.retention / (24 * time.Hour))
-	var pendingGap *GapWindow
+	var pendingGap *api.AuditGapWindow
 	if r.pendingGap != nil {
 		g := *r.pendingGap
 		pendingGap = &g
@@ -698,14 +700,14 @@ func (r *Recorder) Availability(ctx context.Context) Availability {
 
 	gaps, _ := r.st.gaps(ctx, 20)
 	if pendingGap != nil {
-		gaps = append([]GapWindow{*pendingGap}, gaps...)
+		gaps = append([]api.AuditGapWindow{*pendingGap}, gaps...)
 	}
 
 	status := "healthy"
 	if degraded || len(gaps) > 0 && dropped > 0 {
 		status = "degraded"
 	}
-	return Availability{
+	return api.AuditAvailability{
 		Status:          status,
 		Degraded:        degraded,
 		DroppedCount:    dropped,
@@ -724,7 +726,7 @@ func (r *Recorder) ListTraces(ctx context.Context, q ListQuery) (ListResult, err
 	if r == nil {
 		return ListResult{
 			Traces:       []TraceSummary{},
-			Availability: Availability{Status: "unavailable"},
+			Availability: api.AuditAvailability{Status: "unavailable"},
 		}, nil
 	}
 	traces, next, err := r.st.list(ctx, q)

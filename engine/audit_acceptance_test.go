@@ -78,7 +78,7 @@ func TestAuditPhase1EndToEndAcceptance(t *testing.T) {
 	e, err := New(ctx, Options{
 		DataDir:       dir,
 		Settings:      cfg,
-		Plugins:       []PluginInstance{{Plugin: secPlugin, Builtin: true}},
+		Plugins:       []api.PluginInstance{{Plugin: secPlugin, Builtin: true}},
 		extraBackends: []delivery.Backend{fb},
 	})
 	if err != nil {
@@ -99,7 +99,7 @@ func TestAuditPhase1EndToEndAcceptance(t *testing.T) {
 
 	// 1. Policy block produces NO history row, records blocked audit trace, and NEVER leaks secret sentinel.
 	secretSentinel := "ghp_SYNTHETICSECRET0123456789abcdefghij"
-	hSecret, err := e.ImportContent(ctx, ContentInput{
+	hSecret, err := e.ImportContent(ctx, api.ContentInput{
 		Representations: []api.RepresentationInput{{MIME: MimeText, Size: int64(len(secretSentinel)), Reader: strings.NewReader(secretSentinel)}},
 		SourceApplication: &sourceapp.Application{
 			Platform:    "darwin",
@@ -123,7 +123,7 @@ func TestAuditPhase1EndToEndAcceptance(t *testing.T) {
 	}
 
 	// 2. Pre-read host capture block (no content read).
-	blockTraceID, err := e.RecordCaptureBlock(ctx, CaptureBlockReport{
+	blockTraceID, err := e.RecordCaptureBlock(ctx, api.CaptureBlockReport{
 		SourceApplication: &sourceapp.Application{Platform: "darwin", Identifier: "com.bitwarden.desktop", Name: "Bitwarden"},
 		OSMarker:          "concealed",
 	})
@@ -133,7 +133,7 @@ func TestAuditPhase1EndToEndAcceptance(t *testing.T) {
 
 	// 3. Normal text commit: relay_stored + P2P remote_received (both preserved), then replay vs retry, then delete history.
 	normalSentinel := "SYNTHETIC-NORMAL-CLIPBOARD-BODY-DO-NOT-AUDIT"
-	hNorm, err := e.ImportContent(ctx, ContentInput{
+	hNorm, err := e.ImportContent(ctx, api.ContentInput{
 		Representations: []api.RepresentationInput{{MIME: MimeText, Size: int64(len(normalSentinel)), Reader: strings.NewReader(normalSentinel)}},
 	})
 	if err != nil {
@@ -184,7 +184,7 @@ func TestAuditPhase1EndToEndAcceptance(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetItem: %v", err)
 	}
-	if err := e.DeleteItem(ctx, DeleteItemRequest{ID: res1.HistoryID, ExpectedRevision: item.Revision}); err != nil {
+	if err := e.DeleteItem(ctx, api.DeleteItemRequest{ID: res1.HistoryID, ExpectedRevision: item.Revision}); err != nil {
 		t.Fatalf("DeleteItem: %v", err)
 	}
 
@@ -193,7 +193,7 @@ func TestAuditPhase1EndToEndAcceptance(t *testing.T) {
 	}
 
 	// Verify blocked secret trace
-	blockedList, err := e.ListAuditTraces(ctx, AuditListQuery{Impact: "blocked"})
+	blockedList, err := e.ListAuditTraces(ctx, api.AuditListQuery{Impact: "blocked"})
 	if err != nil {
 		t.Fatalf("ListAuditTraces blocked: %v", err)
 	}
@@ -202,7 +202,7 @@ func TestAuditPhase1EndToEndAcceptance(t *testing.T) {
 	}
 
 	// Verify normal trace: 1 trace (replay didn't duplicate), 3 attempts (initial + 2 retries), weak history ref preserved & stage_end=deleted.
-	histList, err := e.ListAuditTraces(ctx, AuditListQuery{HistoryID: string(res1.HistoryID)})
+	histList, err := e.ListAuditTraces(ctx, api.AuditListQuery{HistoryID: string(res1.HistoryID)})
 	if err != nil {
 		t.Fatalf("ListAuditTraces history: %v", err)
 	}
@@ -220,7 +220,7 @@ func TestAuditPhase1EndToEndAcceptance(t *testing.T) {
 		t.Fatalf("expected 3 attempts (1 initial + 2 retries, replay excluded), got %d", len(det.Attempts))
 	}
 	// Attempts from the same millisecond can appear in either order.
-	targetsByOperation := make(map[api.OperationID]AuditTarget, len(det.Attempts))
+	targetsByOperation := make(map[api.OperationID]api.AuditTarget, len(det.Attempts))
 	for _, attempt := range det.Attempts {
 		if len(attempt.Targets) != 1 {
 			t.Fatalf("expected one target for operation %q, got %d", attempt.OperationID, len(attempt.Targets))
@@ -241,7 +241,7 @@ func TestAuditPhase1EndToEndAcceptance(t *testing.T) {
 	}
 
 	// 5. Clipboard content sentinels must stay out of the API and audit storage.
-	allList, err := e.ListAuditTraces(ctx, AuditListQuery{Limit: 100})
+	allList, err := e.ListAuditTraces(ctx, api.AuditListQuery{Limit: 100})
 	if err != nil {
 		t.Fatalf("ListAuditTraces all: %v", err)
 	}
@@ -309,7 +309,7 @@ func TestAuditWriteFailureDoesNotBlockPrimaryOperation(t *testing.T) {
 	}
 
 	// Primary business commit must succeed cleanly even while audit writer fails!
-	h, err := e.ImportContent(ctx, ContentInput{
+	h, err := e.ImportContent(ctx, api.ContentInput{
 		Representations: []api.RepresentationInput{{MIME: MimeText, Size: 5, Reader: strings.NewReader("hello")}},
 	})
 	if err != nil {
@@ -324,7 +324,7 @@ func TestAuditWriteFailureDoesNotBlockPrimaryOperation(t *testing.T) {
 	}
 	_ = e.FlushAudit(ctx)
 
-	list, err := e.ListAuditTraces(ctx, AuditListQuery{})
+	list, err := e.ListAuditTraces(ctx, api.AuditListQuery{})
 	if err != nil {
 		t.Fatalf("ListAuditTraces: %v", err)
 	}
@@ -334,10 +334,10 @@ func TestAuditWriteFailureDoesNotBlockPrimaryOperation(t *testing.T) {
 
 	// Recover writer and verify gap marker persists.
 	failWrites.Store(false)
-	_, _ = e.RecordCaptureBlock(ctx, CaptureBlockReport{OSMarker: "concealed"})
+	_, _ = e.RecordCaptureBlock(ctx, api.CaptureBlockReport{OSMarker: "concealed"})
 	_ = e.FlushAudit(ctx)
 
-	list2, err := e.ListAuditTraces(ctx, AuditListQuery{})
+	list2, err := e.ListAuditTraces(ctx, api.AuditListQuery{})
 	if err != nil {
 		t.Fatalf("ListAuditTraces after recovery: %v", err)
 	}
@@ -378,7 +378,7 @@ func TestAuditRestartMarksUnfinishedAttemptUnknown(t *testing.T) {
 	if err := e1.Start(ctx); err != nil {
 		t.Fatalf("Start 1: %v", err)
 	}
-	h, err := e1.ImportContent(ctx, ContentInput{
+	h, err := e1.ImportContent(ctx, api.ContentInput{
 		Representations: []api.RepresentationInput{{MIME: MimeText, Size: 4, Reader: strings.NewReader("ping")}},
 	})
 	if err != nil {
@@ -406,7 +406,7 @@ func TestAuditRestartMarksUnfinishedAttemptUnknown(t *testing.T) {
 	}
 	defer func() { _ = e2.Close(context.Background()) }()
 
-	list, err := e2.ListAuditTraces(ctx, AuditListQuery{HistoryID: string(res.HistoryID)})
+	list, err := e2.ListAuditTraces(ctx, api.AuditListQuery{HistoryID: string(res.HistoryID)})
 	if err != nil || len(list.Traces) != 1 {
 		t.Fatalf("ListAuditTraces after restart: len=%d err=%v", len(list.Traces), err)
 	}

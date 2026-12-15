@@ -32,14 +32,14 @@ func (a fixtureActor) Run(ctx context.Context, c plugin.ActionContext) error {
 	return plugin.ErrInvalidArgument
 }
 
-func actionFixture(id string, actions ...fixtureAction) PluginInstance {
+func actionFixture(id string, actions ...fixtureAction) api.PluginInstance {
 	spec := plugin.Spec{ID: id, Version: "1", APIVersion: 1, Capabilities: []string{plugin.CapAction}}
 	for _, a := range actions {
 		spec.Actions = append(spec.Actions, plugin.ActionSpec{
 			ID: a.id, Title: a.title, Accepts: []string{a.kind}, Placements: []string{plugin.ActionPlacementHistoryItemMenu}, PostActions: []string{plugin.ActionPostNone},
 		})
 	}
-	return PluginInstance{Plugin: fixtureActor{fakePlugin: fakePlugin{spec: spec, closed: new([]string)}, actions: actions}}
+	return api.PluginInstance{Plugin: fixtureActor{fakePlugin: fakePlugin{spec: spec, closed: new([]string)}, actions: actions}}
 }
 
 func withActions(id string, actions ...fixtureAction) func(*Options) {
@@ -58,7 +58,7 @@ func upperAction(calls *atomic.Int32) fixtureAction {
 
 func historyTotal(t *testing.T, e *Engine) int {
 	t.Helper()
-	p, err := e.ListHistory(bg, ListHistoryRequest{})
+	p, err := e.ListHistory(bg, api.ListHistoryRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}

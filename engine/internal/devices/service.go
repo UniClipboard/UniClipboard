@@ -55,7 +55,7 @@ type Service struct {
 
 	rt                  *lifecycle.Lifetime
 	ev                  *events.Stream
-	ops                 *operations.RequestIndex
+	ops                 *operations.Index[api.RequestID, api.OperationID, operations.SubmissionEntry, operations.Operation]
 	pol                 *syncpolicy.Store
 	offers              *Offers
 	transport           PairingTransport
@@ -249,7 +249,7 @@ func (s *Service) ApproveDevice(ctx context.Context, req api.ApproveDeviceReques
 		return api.Device{}, StoreError(err)
 	}
 	count := len(bindings)
-	s.obs.RecordSystem(generation, audit.StepDeviceApproved, req.ID, "", &audit.StepMeta{
+	s.obs.RecordSystem(generation, audit.StepDeviceApproved, req.ID, "", &api.AuditStepMeta{
 		TargetID: req.ID, TargetKind: "device", TargetCount: &count,
 	})
 	s.hooks.SyncPeerStates()

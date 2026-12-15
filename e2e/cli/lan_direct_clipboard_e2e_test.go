@@ -110,7 +110,7 @@ func TestLANDirectClipboardCutover(t *testing.T) {
 			})
 		}
 		// Wait for the requested send before cutting its authorizing session.
-		requireLANFixtureAuditStep(t, a, "history_id="+original, func(s engine.AuditStep) bool {
+		requireLANFixtureAuditStep(t, a, "history_id="+original, func(s engineapi.AuditStep) bool {
 			return s.Type == "sync.target_result" && s.Meta != nil && s.Meta.ReceiptStage == string(engineapi.ReceiptStageRemoteReceived)
 		})
 		cutTailcat(t, a, b)
@@ -154,13 +154,13 @@ func lanTextHistoryID(t *testing.T, h *observabilityRun, origin string, text []b
 	return id
 }
 
-func lanHistoryTrace(t *testing.T, h *observabilityRun, id string) engine.AuditTraceDetail {
+func lanHistoryTrace(t *testing.T, h *observabilityRun, id string) engineapi.AuditTraceDetail {
 	t.Helper()
-	var list engine.AuditListResult
+	var list engineapi.AuditListResult
 	if json.Unmarshal(h.get(t, "/v1/audit/traces?history_id="+id), &list) != nil || len(list.Traces) != 1 || list.NextCursor != "" {
 		t.Fatal("expected one audit trace for the history item")
 	}
-	var detail engine.AuditTraceDetail
+	var detail engineapi.AuditTraceDetail
 	if json.Unmarshal(h.get(t, "/v1/audit/traces/"+list.Traces[0].TraceID), &detail) != nil {
 		t.Fatal("read history audit steps")
 	}
@@ -183,20 +183,20 @@ func requireLANCatchup(t *testing.T, sender, receiver *observabilityRun, origina
 			}
 		}
 	}
-	if starts != 1 || !slices.ContainsFunc(sent.Steps, func(s engine.AuditStep) bool {
+	if starts != 1 || !slices.ContainsFunc(sent.Steps, func(s engineapi.AuditStep) bool {
 		return s.Type == "sync.skipped" && s.Meta != nil && s.Meta.Trigger == "auto" && s.Meta.Disposition == "no_targets"
 	}) {
 		t.Fatal("expected one catch-up attempt on the original offline history item")
 	}
 	received := lanHistoryTrace(t, receiver, lanTextHistoryID(t, receiver, "remote_device", text))
-	if received.Trace.ParentTraceID == "" || !slices.ContainsFunc(received.Steps, func(s engine.AuditStep) bool {
+	if received.Trace.ParentTraceID == "" || !slices.ContainsFunc(received.Steps, func(s engineapi.AuditStep) bool {
 		return s.Type == "receive.admitted" && s.Meta != nil && s.Meta.Trigger == trigger
-	}) || !slices.ContainsFunc(received.Steps, func(s engine.AuditStep) bool {
+	}) || !slices.ContainsFunc(received.Steps, func(s engineapi.AuditStep) bool {
 		return s.Type == "use.apply_deferred" && s.ReasonCode == "local_clipboard_changed"
 	}) {
 		t.Fatal("expected a requested catch-up deferred for the changed clipboard")
 	}
-	requireLANFixtureAuditStep(t, receiver, "trace_id="+received.Trace.ParentTraceID, func(s engine.AuditStep) bool {
+	requireLANFixtureAuditStep(t, receiver, "trace_id="+received.Trace.ParentTraceID, func(s engineapi.AuditStep) bool {
 		return s.Type == "sync.reconnect_catchup" && s.Meta != nil && s.Meta.Disposition == "requested"
 	})
 }

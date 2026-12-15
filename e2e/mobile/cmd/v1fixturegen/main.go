@@ -325,7 +325,7 @@ func runVerify(sourceDir, sourceDB, sourceSHA, targetDir string, expectedCount i
 		fatal("engine.New verify target: %v", err)
 	}
 
-	page, err := eng.ListHistory(ctx, engine.ListHistoryRequest{Limit: 50})
+	page, err := eng.ListHistory(ctx, engineapi.ListHistoryRequest{Limit: 50})
 	if err != nil {
 		fatal("ListHistory: %v", err)
 	}

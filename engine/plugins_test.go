@@ -33,11 +33,11 @@ type fakeActor struct{ fakePlugin }
 func (fakeActor) Run(context.Context, plugin.ActionContext) error { return nil }
 
 func TestPluginsAreValidatedAndUnwoundOnFailure(t *testing.T) {
-	good := func(id string, closed *[]string) PluginInstance {
-		return PluginInstance{Plugin: fakeProcessor{fakePlugin{spec: plugin.Spec{ID: id, Version: "1", APIVersion: 1, Capabilities: []string{plugin.CapProcessor}}, closed: closed}}}
+	good := func(id string, closed *[]string) api.PluginInstance {
+		return api.PluginInstance{Plugin: fakeProcessor{fakePlugin{spec: plugin.Spec{ID: id, Version: "1", APIVersion: 1, Capabilities: []string{plugin.CapProcessor}}, closed: closed}}}
 	}
-	badAction := func(closed *[]string, placements, postActions []string) PluginInstance {
-		return PluginInstance{Plugin: fakeActor{fakePlugin{spec: plugin.Spec{
+	badAction := func(closed *[]string, placements, postActions []string) api.PluginInstance {
+		return api.PluginInstance{Plugin: fakeActor{fakePlugin{spec: plugin.Spec{
 			ID: "x.act", Version: "1", APIVersion: 1, Capabilities: []string{plugin.CapAction},
 			Actions: []plugin.ActionSpec{{ID: "do", Title: "Do", Accepts: []string{"text"}, Placements: placements, PostActions: postActions}},
 		}, closed: closed}}}
@@ -45,7 +45,7 @@ func TestPluginsAreValidatedAndUnwoundOnFailure(t *testing.T) {
 	okPlaces := []string{plugin.ActionPlacementHistoryItemMenu}
 	okPosts := []string{plugin.ActionPostCopy}
 	var closed []string
-	bad := map[string]PluginInstance{
+	bad := map[string]api.PluginInstance{
 		"reserved":              good("builtin.tailcat", &closed),
 		"bad id":                good("Fake", &closed),
 		"api":                   {Plugin: fakeProcessor{fakePlugin{spec: plugin.Spec{ID: "x.y", Version: "1", APIVersion: 2, Capabilities: []string{plugin.CapProcessor}}, closed: &closed}}},
@@ -68,7 +68,7 @@ func TestPluginsAreValidatedAndUnwoundOnFailure(t *testing.T) {
 	for name, in := range bad {
 		closed = nil
 		opts, _ := newOpts(t, t.TempDir())
-		opts.Plugins = []PluginInstance{good("ok.first", &closed), in}
+		opts.Plugins = []api.PluginInstance{good("ok.first", &closed), in}
 		e, err := New(bg, opts)
 		if err == nil {
 			_ = e.Close(bg)
@@ -84,12 +84,12 @@ func TestPluginsAreValidatedAndUnwoundOnFailure(t *testing.T) {
 	}
 	closed = nil
 	opts, _ := newOpts(t, t.TempDir())
-	opts.Plugins = []PluginInstance{good("ok.a", &closed), good("ok.a", &closed)}
+	opts.Plugins = []api.PluginInstance{good("ok.a", &closed), good("ok.a", &closed)}
 	if _, err := New(bg, opts); code(err) != api.CodeInvalidArgument {
 		t.Fatalf("duplicate: %v", err)
 	}
 	opts, _ = newOpts(t, t.TempDir())
-	opts.Plugins = []PluginInstance{good("ok.a", &closed), good("ok.b", &closed)}
+	opts.Plugins = []api.PluginInstance{good("ok.a", &closed), good("ok.b", &closed)}
 	closed = nil
 	e, err := New(bg, opts)
 	if err != nil {

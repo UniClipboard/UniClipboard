@@ -9,13 +9,10 @@ import (
 	"github.com/uniclipboard/unic/plugins/examples/loopback"
 )
 
-// Keep Engine and product acceptance on the same external SDK fixture.
-type tcpPeer = loopback.Peer
-
-func e2eInstance() PluginInstance {
+func e2eInstance() api.PluginInstance {
 	path, digest := procExe()
-	return PluginInstance{Process: &PluginProcess{Path: path, SHA256: digest, Args: []string{"-test.run=^$"},
-		Env: []string{"UNIC_TEST_PLUGIN=tcppeer"}, Spec: (&tcpPeer{}).Spec()}}
+	return api.PluginInstance{Process: &api.PluginProcess{Path: path, SHA256: digest, Args: []string{"-test.run=^$"},
+		Env: []string{"UNIC_TEST_PLUGIN=tcppeer"}, Spec: (&loopback.Peer{}).Spec()}}
 }
 
 // approveDevice is what a user does on the pending request: trust the device
@@ -27,7 +24,7 @@ func approveDevice(t *testing.T, e *Engine, id string) {
 		return err == nil && len(d.Bindings) > 0
 	})
 	d, _ := e.GetDevice(bg, id)
-	if _, err := e.TrustDevice(bg, TrustDeviceRequest{ID: id, ExpectedRevision: d.Revision, ExpectedFingerprint: d.Fingerprint}); err != nil {
+	if _, err := e.TrustDevice(bg, api.TrustDeviceRequest{ID: id, ExpectedRevision: d.Revision, ExpectedFingerprint: d.Fingerprint}); err != nil {
 		t.Fatal(err)
 	}
 	d, _ = e.GetDevice(bg, id)
@@ -41,7 +38,7 @@ func approveDevice(t *testing.T, e *Engine, id string) {
 // sides, then clips travel in both directions.
 func TestRealProcessesPairAndSync(t *testing.T) {
 	newNode := func() node {
-		return newContentNode(t, func(o *Options) { o.Plugins = []PluginInstance{e2eInstance()} })
+		return newContentNode(t, func(o *Options) { o.Plugins = []api.PluginInstance{e2eInstance()} })
 	}
 	na, nb := newNode(), newNode()
 	start(t, na)
@@ -52,7 +49,7 @@ func TestRealProcessesPairAndSync(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	op, err := nb.e.JoinByTicket(bg, JoinTicketRequest{RequestID: "join", Ticket: tk.Ticket})
+	op, err := nb.e.JoinByTicket(bg, api.JoinTicketRequest{RequestID: "join", Ticket: tk.Ticket})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +97,7 @@ func TestRealProcessesPairAndSync(t *testing.T) {
 // to pair, both users approve, and A and C then sync directly.
 func TestRealProcessesIntroduceDevice(t *testing.T) {
 	newNode := func() node {
-		return newContentNode(t, func(o *Options) { o.Plugins = []PluginInstance{e2eInstance()} })
+		return newContentNode(t, func(o *Options) { o.Plugins = []api.PluginInstance{e2eInstance()} })
 	}
 	na, nb, nc := newNode(), newNode(), newNode()
 	for _, n := range []node{na, nb, nc} {
@@ -114,7 +111,7 @@ func TestRealProcessesIntroduceDevice(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		op, err := joiner.e.JoinByTicket(bg, JoinTicketRequest{RequestID: api.RequestID("join-" + jid[:6]), Ticket: tk.Ticket})
+		op, err := joiner.e.JoinByTicket(bg, api.JoinTicketRequest{RequestID: api.RequestID("join-" + jid[:6]), Ticket: tk.Ticket})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -147,7 +144,7 @@ func TestRealProcessesIntroduceDevice(t *testing.T) {
 		t.Fatalf("an introduction trusted a device: %+v", d)
 	}
 
-	op, err := nc.e.PairCandidate(bg, PairCandidateRequest{RequestID: "cand", DeviceID: idA, BackendID: cand.BackendID})
+	op, err := nc.e.PairCandidate(bg, api.PairCandidateRequest{RequestID: "cand", DeviceID: idA, BackendID: cand.BackendID})
 	if err != nil {
 		t.Fatal(err)
 	}

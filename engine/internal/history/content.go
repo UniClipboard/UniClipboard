@@ -9,10 +9,10 @@ import (
 	"strings"
 
 	"github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/engine/api/directory"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/internal/clip"
-	"github.com/uniclipboard/unic/internal/directory"
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/sourceapp"
 )
@@ -89,7 +89,7 @@ func (h *Records) ListFolder(ctx context.Context, id string, limit int) ([]api.F
 	if p == nil {
 		return nil, false, fault.New(api.CodeInvalidArgument, "the record is not a folder reference")
 	}
-	lister, ok := p.Source.(content.FolderLister)
+	lister, ok := p.Source.(api.FolderLister)
 	if !ok {
 		return nil, false, fault.New(api.CodeSourceChanged, "the folder is unavailable")
 	}

@@ -29,7 +29,7 @@ var SweepEvery = 30 * time.Second
 // mutations with reference accounting, including the last release of a blob.
 // Hooks connects History to sibling owners for change publication and auditing.
 type Hooks struct {
-	ResolveFileRef func(string) content.FileSource
+	ResolveFileRef func(string) api.FileSource
 	MigrationMode  bool
 	OnChanged      func(ids ...string)
 	OnObserver     func(event string, ids ...string)

@@ -3,99 +3,11 @@ package engine
 import (
 	"context"
 	"io"
+	"slices"
 
 	"github.com/uniclipboard/unic/engine/api"
-	"github.com/uniclipboard/unic/engine/internal/history"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 )
-
-// HistoryEnrichRequest requests high-priority on-demand or manual enrichment
-// for an existing persisted history record.
-type HistoryEnrichRequest struct {
-	HistoryID api.HistoryID `json:"history_id"`
-	PluginID  api.PluginID  `json:"plugin_id,omitempty"`
-	Force     bool          `json:"force,omitempty"`
-}
-
-// ApplyHistoryRequest names a record to write to the system clipboard, with
-// the observation position the host last reported (as for BeginApply).
-type ApplyHistoryRequest struct {
-	// UserRestore distinguishes explicit history restoration from Action application.
-	UserRestore      bool
-	HistoryID        api.HistoryID
-	ExpectedEpoch    string
-	ExpectedSequence uint64
-}
-
-// HistoryImportRequest is one immutable record from a local archive. Source
-// and RecordID must be opaque identifiers, never paths or user content.
-// Import is offline, durable, idempotent, and never invokes processors or sync.
-type HistoryImportRequest struct {
-	Source, RecordID         string
-	CreatedAtMs, UpdatedAtMs int64
-	Tags                     []string
-	Content                  ContentInput
-}
-
-type HistorySearchRequest struct {
-	Query  api.HistorySearchQuery `json:"query"`
-	Cursor string                 `json:"cursor,omitempty"`
-	Limit  int                    `json:"limit,omitempty"`
-}
-
-type HistorySearchHit struct {
-	Item    api.HistoryItem          `json:"item"`
-	Preview api.HistorySearchPreview `json:"preview"`
-}
-
-type HistorySearchPage struct {
-	Hits            []HistorySearchHit `json:"hits"`
-	NextCursor      string             `json:"next_cursor,omitempty"`
-	HistoryRevision uint64             `json:"history_revision,string"`
-	EvaluatedAtMs   int64              `json:"evaluated_at_ms"`
-	IndexIncomplete bool               `json:"index_incomplete,omitempty"`
-}
-
-type HistorySearchCandidate struct {
-	Value  string                   `json:"value"`
-	Label  string                   `json:"label"`
-	Source *api.HistorySearchSource `json:"source,omitempty"`
-}
-
-type HistorySearchCandidatesPage struct {
-	Candidates      []HistorySearchCandidate `json:"candidates"`
-	NextCursor      string                   `json:"next_cursor,omitempty"`
-	HistoryRevision uint64                   `json:"history_revision,string"`
-	EvaluatedAtMs   int64                    `json:"evaluated_at_ms"`
-}
-
-type HistorySearchCountsRequest struct {
-	Queries []api.HistorySearchQuery `json:"queries"`
-}
-
-type ListHistoryRequest struct {
-	Limit  int // 0: 50; 1..200
-	Cursor string
-	Filter api.HistoryFilter
-}
-
-type HistoryPage struct {
-	Items           []api.HistoryItem `json:"items"`
-	NextCursor      string            `json:"next_cursor,omitempty"`
-	HistoryRevision uint64            `json:"history_revision,string"`
-}
-
-type UpdateItemRequest struct {
-	ID               api.HistoryID
-	ExpectedRevision uint64
-	Tags             *[]string
-	ExpiresAtMs      *int64
-}
-
-type DeleteItemRequest struct {
-	ID               api.HistoryID
-	ExpectedRevision uint64
-}
 
 // GetHistoryAnnotations returns persisted derived annotations for an existing,
 // non-expired history record, ordered by configured plugin priority.
@@ -120,7 +32,7 @@ func (e *Engine) OpenHistoryAnnotationAsset(ctx context.Context, id api.HistoryI
 
 // EnrichHistory schedules high-priority on-demand or manual enrichment for an
 // existing persisted history record.
-func (e *Engine) EnrichHistory(ctx context.Context, req HistoryEnrichRequest) error {
+func (e *Engine) EnrichHistory(ctx context.Context, req api.HistoryEnrichRequest) error {
 	return publicError(e.enrich.EnrichHistory(ctx, req.HistoryID, req.PluginID, req.Force))
 }
 
@@ -134,13 +46,13 @@ func (e *Engine) GetItem(ctx context.Context, id api.HistoryID) (api.HistoryItem
 	})
 }
 
-func (e *Engine) ListHistory(ctx context.Context, req ListHistoryRequest) (HistoryPage, error) {
-	return admitVal(ctx, e, lifecycle.AdmitQuery, func() (HistoryPage, error) {
+func (e *Engine) ListHistory(ctx context.Context, req api.ListHistoryRequest) (api.HistoryPage, error) {
+	return admitVal(ctx, e, lifecycle.AdmitQuery, func() (api.HistoryPage, error) {
 		items, err := e.hist.List(req.Filter, req.Cursor, req.Limit)
 		if err != nil {
-			return HistoryPage{}, err
+			return api.HistoryPage{}, err
 		}
-		return HistoryPage{
+		return api.HistoryPage{
 			Items:           convertList(items.Items, e.hist.ProjectItem),
 			NextCursor:      items.NextCursor,
 			HistoryRevision: items.Revision,
@@ -172,7 +84,7 @@ func (e *Engine) retainHistory(ctx context.Context, id api.HistoryID, forSend bo
 // ReportApplyResult protocol, but needs neither network nor enabled sync nor
 // trust in the original device: the record is already local. It never reruns
 // processors, creates history or syncs.
-func (e *Engine) BeginApplyHistory(ctx context.Context, req ApplyHistoryRequest) (api.ApplyTicket, error) {
+func (e *Engine) BeginApplyHistory(ctx context.Context, req api.ApplyHistoryRequest) (api.ApplyTicket, error) {
 	result, err := e.clip.BeginApplyHistory(ctx, req.HistoryID, req.ExpectedEpoch, req.ExpectedSequence, req.UserRestore)
 	return result, publicError(err)
 }
@@ -180,7 +92,7 @@ func (e *Engine) BeginApplyHistory(ctx context.Context, req ApplyHistoryRequest)
 // UpdateItem changes tags and/or expiry of a record when ExpectedRevision
 // matches. Content is immutable. Setting the values it already has succeeds
 // without a new revision or event.
-func (e *Engine) UpdateItem(ctx context.Context, req UpdateItemRequest) (api.HistoryItem, error) {
+func (e *Engine) UpdateItem(ctx context.Context, req api.UpdateItemRequest) (api.HistoryItem, error) {
 	return admitVal(ctx, e, lifecycle.AdmitHistoryMutate, func() (api.HistoryItem, error) {
 		it, _, err := e.hist.Update(string(req.ID), req.ExpectedRevision, req.Tags, req.ExpiresAtMs)
 		if err != nil {
@@ -192,7 +104,7 @@ func (e *Engine) UpdateItem(ctx context.Context, req UpdateItemRequest) (api.His
 
 // DeleteItem removes a record. Readers, leases and applications that already
 // hold its content keep it until they finish; new requests get not_found.
-func (e *Engine) DeleteItem(ctx context.Context, req DeleteItemRequest) error {
+func (e *Engine) DeleteItem(ctx context.Context, req api.DeleteItemRequest) error {
 	return e.admitErr(ctx, lifecycle.AdmitHistoryMutate, func() error {
 		return e.hist.Delete(string(req.ID), req.ExpectedRevision)
 	})
@@ -208,14 +120,11 @@ func (e *Engine) LookupHistoryImport(ctx context.Context, source, record string)
 	return api.HistoryID(result), extra, publicError(err)
 }
 
-func (e *Engine) ImportHistory(ctx context.Context, req HistoryImportRequest) (api.HistoryImportResult, error) {
+func (e *Engine) ImportHistory(ctx context.Context, req api.HistoryImportRequest) (api.HistoryImportResult, error) {
 	return admitVal(ctx, e, lifecycle.AdmitHistoryMutate, func() (api.HistoryImportResult, error) {
-		result, err := e.hist.Import(ctx, history.ImportRequest{
-			Source: req.Source, RecordID: req.RecordID,
-			CreatedAtMs: req.CreatedAtMs, UpdatedAtMs: req.UpdatedAtMs,
-			Tags: req.Tags, Content: inContentInput(req.Content),
-		})
-		return result, err
+		// Archive imports reject host sources. Snapshot the file list before reading.
+		req.Content.Files = slices.Clone(req.Content.Files)
+		return e.hist.Import(ctx, req)
 	})
 }
 
@@ -233,49 +142,49 @@ func (e *Engine) ListHistoryTags(ctx context.Context) ([]string, error) {
 	})
 }
 
-func (e *Engine) SearchHistory(ctx context.Context, req HistorySearchRequest) (HistorySearchPage, error) {
+func (e *Engine) SearchHistory(ctx context.Context, req api.HistorySearchRequest) (api.HistorySearchPage, error) {
 	release, gerr := e.rt.Admit(ctx, lifecycle.AdmitHistoryContent)
 	if gerr != nil {
-		return HistorySearchPage{}, publicError(gerr)
+		return api.HistorySearchPage{}, publicError(gerr)
 	}
 	defer release()
 	matches, failure := e.hist.Search(ctx, req.Query, req.Cursor, req.Limit)
 	if failure != nil {
-		return HistorySearchPage{}, publicError(failure)
+		return api.HistorySearchPage{}, publicError(failure)
 	}
-	page := HistorySearchPage{
-		Hits: make([]HistorySearchHit, len(matches.Items)), NextCursor: matches.NextCursor,
+	page := api.HistorySearchPage{
+		Hits: make([]api.HistorySearchHit, len(matches.Items)), NextCursor: matches.NextCursor,
 		HistoryRevision: matches.Revision, EvaluatedAtMs: matches.EvaluatedAtMs, IndexIncomplete: matches.IndexIncomplete,
 	}
 	for i, hit := range matches.Items {
-		page.Hits[i] = HistorySearchHit{Item: e.hist.ProjectItem(hit.Item), Preview: matches.Preview(hit)}
+		page.Hits[i] = api.HistorySearchHit{Item: e.hist.ProjectItem(hit.Item), Preview: matches.Preview(hit)}
 	}
 	return page, nil
 }
 
-func (e *Engine) CountHistorySearches(ctx context.Context, req HistorySearchCountsRequest) (api.HistorySearchCounts, error) {
+func (e *Engine) CountHistorySearches(ctx context.Context, req api.HistorySearchCountsRequest) (api.HistorySearchCounts, error) {
 	return admitVal(ctx, e, lifecycle.AdmitHistoryContent, func() (api.HistorySearchCounts, error) {
 		result, err := e.hist.Count(ctx, req.Queries)
 		return result, err
 	})
 }
 
-func (e *Engine) ListHistorySearchCandidates(ctx context.Context, req api.HistorySearchCandidatesRequest) (HistorySearchCandidatesPage, error) {
+func (e *Engine) ListHistorySearchCandidates(ctx context.Context, req api.HistorySearchCandidatesRequest) (api.HistorySearchCandidatesPage, error) {
 	release, gerr := e.rt.Admit(ctx, lifecycle.AdmitHistoryContent)
 	if gerr != nil {
-		return HistorySearchCandidatesPage{}, publicError(gerr)
+		return api.HistorySearchCandidatesPage{}, publicError(gerr)
 	}
 	defer release()
 	values, failure := e.hist.Candidates(ctx, req)
 	if failure != nil {
-		return HistorySearchCandidatesPage{}, publicError(failure)
+		return api.HistorySearchCandidatesPage{}, publicError(failure)
 	}
-	page := HistorySearchCandidatesPage{
-		Candidates:      make([]HistorySearchCandidate, len(values.Items)),
+	page := api.HistorySearchCandidatesPage{
+		Candidates:      make([]api.HistorySearchCandidate, len(values.Items)),
 		HistoryRevision: values.Revision, EvaluatedAtMs: values.EvaluatedAtMs, NextCursor: values.NextCursor,
 	}
 	for i, v := range values.Items {
-		c := HistorySearchCandidate{Value: v.Value, Label: v.Label}
+		c := api.HistorySearchCandidate{Value: v.Value, Label: v.Label}
 		if v.Kind != "" {
 			c.Source = &api.HistorySearchSource{Kind: v.Kind, DeviceID: api.DeviceID(v.DeviceID)}
 		}

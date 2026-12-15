@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/engine/internal/operations"
 	"github.com/uniclipboard/unic/internal/peerbackend"
 )
 
@@ -74,15 +75,15 @@ func TestNextActionBudgetAndUncertainWrite(t *testing.T) {
 }
 
 func TestOutcomeMatrix(t *testing.T) {
-	st := func(s ...api.TargetState) []TargetStatus {
-		out := make([]TargetStatus, len(s))
+	st := func(s ...api.TargetState) []operations.TargetStatus {
+		out := make([]operations.TargetStatus, len(s))
 		for i, x := range s {
-			out[i] = TargetStatus{State: x}
+			out[i] = operations.TargetStatus{State: x}
 		}
 		return out
 	}
 	for _, c := range []struct {
-		in      []TargetStatus
+		in      []operations.TargetStatus
 		phase   string
 		outcome api.Outcome
 	}{

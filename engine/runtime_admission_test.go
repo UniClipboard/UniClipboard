@@ -89,7 +89,7 @@ func TestRuntimeAdmissionDuringStop(t *testing.T) {
 	e, err := engine.New(ctx, engine.Options{
 		DataDir:  t.TempDir(),
 		Settings: engine.DefaultSettings(),
-		Plugins:  []engine.PluginInstance{{Plugin: backend, Builtin: true}},
+		Plugins:  []engineapi.PluginInstance{{Plugin: backend, Builtin: true}},
 	})
 	if err != nil {
 		t.Fatalf("engine.New: %v", err)
@@ -106,7 +106,7 @@ func TestRuntimeAdmissionDuringStop(t *testing.T) {
 	if err := e.Start(ctx); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	lease, err := e.ImportContent(ctx, engine.ContentInput{
+	lease, err := e.ImportContent(ctx, engineapi.ContentInput{
 		Representations: []engineapi.RepresentationInput{{
 			MIME: engine.MimeText, Size: 5, Reader: strings.NewReader("hello"),
 		}},

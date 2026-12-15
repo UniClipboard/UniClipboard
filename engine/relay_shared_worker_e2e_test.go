@@ -60,7 +60,7 @@ func TestRelaySharedWorkerE2E(t *testing.T) {
 		settings.Sync.LanDirect.Enabled = false
 		settings.Sync.Relay = api.RelaySyncSettings{Enabled: true, URL: workerOrigin, MaxBytes: 8 << 20}
 		e, err := New(ctx, Options{
-			DataDir: t.TempDir(), Settings: settings, Plugins: []PluginInstance{{Plugin: tailcat.NewOn(tr), Builtin: true}},
+			DataDir: t.TempDir(), Settings: settings, Plugins: []api.PluginInstance{{Plugin: tailcat.NewOn(tr), Builtin: true}},
 			configureRelayClient: func(cfg *relayclient.Config) { *cfg = relayConfig },
 		})
 		labMust(t, err)
@@ -77,7 +77,7 @@ func TestRelaySharedWorkerE2E(t *testing.T) {
 		ids = append(ids, selfID(receiver))
 		ticket, err := sender.ExportPairingTicket(ctx)
 		labMust(t, err)
-		_, err = receiver.JoinByTicket(ctx, JoinTicketRequest{RequestID: "join", Ticket: ticket.Ticket})
+		_, err = receiver.JoinByTicket(ctx, api.JoinTicketRequest{RequestID: "join", Ticket: ticket.Ticket})
 		labMust(t, err)
 		approveDevice(t, sender, string(selfID(receiver)))
 		approveDevice(t, receiver, string(selfID(sender)))
@@ -101,7 +101,7 @@ func TestRelaySharedWorkerE2E(t *testing.T) {
 		var before, after workerBalance
 		labMust(t, workerControl(control, http.MethodGet, "/state", nil, &before))
 		body := bytes.Repeat([]byte{marker}, (2<<20)+128)
-		lease, err := sender.ImportContent(ctx, ContentInput{Files: []FileInput{{
+		lease, err := sender.ImportContent(ctx, api.ContentInput{Files: []api.FileInput{{
 			Name: name, Size: int64(len(body)), Reader: bytes.NewReader(body),
 		}}})
 		labMust(t, err)
@@ -200,7 +200,7 @@ func verifySharedSendSupersession(t *testing.T, sender *Engine, control *http.Cl
 	}()
 	startAutoBaseline(t, sender, "shared-worker")
 	copied := "automatic clipboard before explicit send"
-	auto := observeAutoContent(t, sender, "shared-worker", 2, ContentInput{
+	auto := observeAutoContent(t, sender, "shared-worker", 2, api.ContentInput{
 		Representations: []api.RepresentationInput{{MIME: MimeText, Size: int64(len(copied)), Reader: strings.NewReader(copied)}},
 	})
 	labUntil(t, 10*time.Second, "blocked shared upload", func() bool {
@@ -208,7 +208,7 @@ func verifySharedSendSupersession(t *testing.T, sender *Engine, control *http.Cl
 		return workerControl(control, http.MethodGet, "/state", nil, &balance) == nil && balance.Put.Waiting
 	})
 	replacement := importText(t, sender, "explicit replacement")
-	id, err := sender.SubmitContent(ctx, SubmitRequest{
+	id, err := sender.SubmitContent(ctx, api.SubmitRequest{
 		RequestID: "replace-shared", Origin: api.OriginExplicit, LeaseID: replacement.LeaseID, DeviceIDs: []api.DeviceID{target},
 	})
 	labMust(t, err)
@@ -282,7 +282,7 @@ func sharedTestPeerOnline(b *delivery.PeerBackend, id api.DeviceID) bool {
 }
 
 func receivedSharedFile(ctx context.Context, receiver *Engine, name string, want [32]byte) bool {
-	page, err := receiver.ListHistory(ctx, ListHistoryRequest{Limit: 10})
+	page, err := receiver.ListHistory(ctx, api.ListHistoryRequest{Limit: 10})
 	if err != nil {
 		return false
 	}

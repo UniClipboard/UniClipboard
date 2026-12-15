@@ -30,13 +30,13 @@ func (m *Manager[B, P]) admitExternal(in *Launch[B]) *fault.Error {
 }
 
 // StartExternalPlugin adds an inactive external Go plugin live without restarting Engine.
-func (m *Manager[B, P]) StartExternalPlugin(ctx context.Context, in InstanceSpec, policy P, commit func() error) (failure error) {
+func (m *Manager[B, P]) StartExternalPlugin(ctx context.Context, in api.PluginInstance, policy P, commit func() error) (failure error) {
 	release, gerr := m.enterChange(ctx)
 	if gerr != nil {
 		return gerr
 	}
 	defer release()
-	if !in.CanStartLive() || commit == nil {
+	if !canStartLive(in) || commit == nil {
 		return fault.New(api.CodeUnsupported, "this plugin cannot be started live")
 	}
 	next := Describe[B](in)
@@ -134,8 +134,8 @@ type externalChange[B any] struct {
 	next Launch[B]
 }
 
-func (m *Manager[B, P]) prepareOneReplacement(active Slots[B], in InstanceSpec, implID string, seen map[api.PluginID]bool) (externalChange[B], *store.BackendInstance, *fault.Error) {
-	if !in.CanStartLive() || in.Process.Dir != "" {
+func (m *Manager[B, P]) prepareOneReplacement(active Slots[B], in api.PluginInstance, implID string, seen map[api.PluginID]bool) (externalChange[B], *store.BackendInstance, *fault.Error) {
+	if !canStartLive(in) || in.Process.Dir != "" {
 		return externalChange[B]{}, nil, fault.New(api.CodeUnsupported, "this plugin cannot be updated live")
 	}
 	next := Describe[B](in)
@@ -167,7 +167,7 @@ func (m *Manager[B, P]) prepareOneReplacement(active Slots[B], in InstanceSpec, 
 	return change, &binding, nil
 }
 
-func (m *Manager[B, P]) prepareExternalReplacements(active Slots[B], instances []InstanceSpec) ([]externalChange[B], []store.BackendInstance, *fault.Error) {
+func (m *Manager[B, P]) prepareExternalReplacements(active Slots[B], instances []api.PluginInstance) ([]externalChange[B], []store.BackendInstance, *fault.Error) {
 	changes := make([]externalChange[B], 0, len(instances))
 	seen := make(map[api.PluginID]bool, len(instances))
 	var bindings []store.BackendInstance
@@ -208,7 +208,7 @@ func verifyReplacementsRunning[B any](changes []externalChange[B]) *fault.Error 
 }
 
 // ReplaceExternalPlugins replaces active instances of one external implementation atomically.
-func (m *Manager[B, P]) ReplaceExternalPlugins(ctx context.Context, instances []InstanceSpec, commit func() error) (failure error) {
+func (m *Manager[B, P]) ReplaceExternalPlugins(ctx context.Context, instances []api.PluginInstance, commit func() error) (failure error) {
 	release, gateErr := m.enterChange(ctx)
 	if gateErr != nil {
 		return gateErr
@@ -268,7 +268,7 @@ func (m *Manager[B, P]) restoreExternalPlugins(ctx context.Context, changes []ex
 	for _, c := range changes {
 		spec, opts, cfg := c.old.Plugin.(ExternalProcess).ReplacementSource()
 		imgAsImg := m.host.ImageFilesAsImages(c.old.Backend)
-		c.next = Describe[B](InstanceSpec{
+		c.next = Describe[B](api.PluginInstance{
 			ID: c.next.ID, Plugin: pluginproc.New(spec, opts), Config: cfg, Events: spec.Events,
 			ImageFilesAsImages: imgAsImg,
 		})

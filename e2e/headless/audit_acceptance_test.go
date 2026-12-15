@@ -15,7 +15,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/sqldb"
@@ -23,8 +22,8 @@ import (
 
 func verifyReceiveTransferAudit(ctx context.Context, t *testing.T, c *api.Client, artifacts string, id engineapi.HistoryID, size int64) {
 	t.Helper()
-	query := engine.AuditListQuery{HistoryID: string(id), Origin: "remote"}
-	var detail engine.AuditTraceDetail
+	query := engineapi.AuditListQuery{HistoryID: string(id), Origin: "remote"}
+	var detail engineapi.AuditTraceDetail
 	until(t, "receiver audit detail", func() bool {
 		page, err := c.ListAuditTraces(ctx, query)
 		if err != nil || len(page.Traces) != 1 {
@@ -33,7 +32,7 @@ func verifyReceiveTransferAudit(ctx context.Context, t *testing.T, c *api.Client
 		detail, err = c.GetAuditTrace(ctx, page.Traces[0].TraceID)
 		return err == nil && len(detail.Steps) > 0
 	})
-	var transfer *engine.AuditReceiveTransfer
+	var transfer *engineapi.AuditReceiveTransfer
 	for _, step := range detail.Steps {
 		if step.Type == "receive.admitted" && step.Meta != nil {
 			transfer = step.Meta.ReceiveTransfer
@@ -47,7 +46,7 @@ func verifyReceiveTransferAudit(ctx context.Context, t *testing.T, c *api.Client
 	}
 	var export bytes.Buffer
 	need(t, c.ExportAudit(ctx, "jsonl", query, &export))
-	var exported engine.AuditTraceDetail
+	var exported engineapi.AuditTraceDetail
 	need(t, json.Unmarshal(export.Bytes(), &exported))
 	for _, step := range exported.Steps {
 		if step.Type != "receive.admitted" || step.Meta == nil {
@@ -68,12 +67,12 @@ func verifyReceiveTransferAudit(ctx context.Context, t *testing.T, c *api.Client
 func verifyAuditPhase2(ctx context.Context, t *testing.T, c *api.Client, home, artifacts string, historyID engineapi.HistoryID, sourceID, actionID string, setupGeneration func(string)) []string {
 	t.Helper()
 	checks := []string{}
-	hasStep := func(d engine.AuditTraceDetail, stepType string) bool {
-		return slices.ContainsFunc(d.Steps, func(step engine.AuditStep) bool { return step.Type == stepType })
+	hasStep := func(d engineapi.AuditTraceDetail, stepType string) bool {
+		return slices.ContainsFunc(d.Steps, func(step engineapi.AuditStep) bool { return step.Type == stepType })
 	}
-	find := func(q engine.AuditListQuery, match func(engine.AuditTraceDetail) bool) engine.AuditTraceDetail {
+	find := func(q engineapi.AuditListQuery, match func(engineapi.AuditTraceDetail) bool) engineapi.AuditTraceDetail {
 		t.Helper()
-		var detail engine.AuditTraceDetail
+		var detail engineapi.AuditTraceDetail
 		until(t, "audit evidence for "+q.HistoryID+" "+q.Kind, func() bool {
 			page, err := c.ListAuditTraces(ctx, q)
 			if err != nil {
@@ -90,19 +89,19 @@ func verifyAuditPhase2(ctx context.Context, t *testing.T, c *api.Client, home, a
 		})
 		return detail
 	}
-	applied := find(engine.AuditListQuery{HistoryID: string(historyID)}, func(d engine.AuditTraceDetail) bool {
+	applied := find(engineapi.AuditListQuery{HistoryID: string(historyID)}, func(d engineapi.AuditTraceDetail) bool {
 		return hasStep(d, "use.apply_requested") && hasStep(d, "use.applied") && hasStep(d, "use.apply_failed")
 	})
-	parent := find(engine.AuditListQuery{HistoryID: sourceID}, func(d engine.AuditTraceDetail) bool {
+	parent := find(engineapi.AuditListQuery{HistoryID: sourceID}, func(d engineapi.AuditTraceDetail) bool {
 		return hasStep(d, "use.action_invoked") && hasStep(d, "use.action_finished")
 	})
-	child := find(engine.AuditListQuery{HistoryID: actionID}, func(d engine.AuditTraceDetail) bool {
+	child := find(engineapi.AuditListQuery{HistoryID: actionID}, func(d engineapi.AuditTraceDetail) bool {
 		return d.Trace.ParentTraceID == parent.Trace.TraceID && d.ParentTraceAvailable
 	})
 	if !slices.Contains(parent.ChildTraceIDs, child.Trace.TraceID) {
 		t.Fatal("committed Action lineage is missing from its source")
 	}
-	trust := find(engine.AuditListQuery{Kind: "system"}, func(d engine.AuditTraceDetail) bool {
+	trust := find(engineapi.AuditListQuery{Kind: "system"}, func(d engineapi.AuditTraceDetail) bool {
 		return hasStep(d, "trust.device_approved")
 	})
 	checks = append(checks, "audit records reported local application, failed application, Action lineage and trust approval")
@@ -110,15 +109,15 @@ func verifyAuditPhase2(ctx context.Context, t *testing.T, c *api.Client, home, a
 	sourceItem, err := c.GetHistory(ctx, sourceID)
 	need(t, err)
 	need(t, c.DeleteHistory(ctx, sourceID, sourceItem.Revision))
-	parent = find(engine.AuditListQuery{HistoryID: sourceID}, func(d engine.AuditTraceDetail) bool {
+	parent = find(engineapi.AuditListQuery{HistoryID: sourceID}, func(d engineapi.AuditTraceDetail) bool {
 		return hasStep(d, "end.history_deleted")
 	})
 	checks = append(checks, "history removal preserves its audit evidence")
 
 	var jsonl, csvOutput, empty bytes.Buffer
-	need(t, c.ExportAudit(ctx, "jsonl", engine.AuditListQuery{HistoryID: sourceID}, &jsonl))
-	need(t, c.ExportAudit(ctx, "csv", engine.AuditListQuery{HistoryID: sourceID}, &csvOutput))
-	need(t, c.ExportAudit(ctx, "jsonl", engine.AuditListQuery{TraceID: "trc_absent"}, &empty))
+	need(t, c.ExportAudit(ctx, "jsonl", engineapi.AuditListQuery{HistoryID: sourceID}, &jsonl))
+	need(t, c.ExportAudit(ctx, "csv", engineapi.AuditListQuery{HistoryID: sourceID}, &csvOutput))
+	need(t, c.ExportAudit(ctx, "jsonl", engineapi.AuditListQuery{TraceID: "trc_absent"}, &empty))
 	if empty.Len() != 0 {
 		t.Fatal("empty filtered export produced data")
 	}
@@ -127,7 +126,7 @@ func verifyAuditPhase2(ctx context.Context, t *testing.T, c *api.Client, home, a
 			t.Fatal("audit export exposed a field outside the allowlist")
 		}
 	}
-	var detail engine.AuditTraceDetail
+	var detail engineapi.AuditTraceDetail
 	need(t, json.Unmarshal(jsonl.Bytes(), &detail))
 	if detail.Trace.TraceID != parent.Trace.TraceID || !hasStep(detail, "use.action_finished") || !hasStep(detail, "end.history_deleted") {
 		t.Fatal("JSONL export omitted selected trace evidence")
@@ -137,7 +136,7 @@ func verifyAuditPhase2(ctx context.Context, t *testing.T, c *api.Client, home, a
 	if len(rows) != 2 || rows[0][0] != "trace_id" || rows[0][6] != "detail_json" || rows[1][0] != detail.Trace.TraceID {
 		t.Fatal("invalid CSV export")
 	}
-	var csvDetail engine.AuditTraceDetail
+	var csvDetail engineapi.AuditTraceDetail
 	need(t, json.Unmarshal([]byte(rows[1][6]), &csvDetail))
 	if !hasStep(csvDetail, "use.action_finished") || csvDetail.Trace.TraceID != detail.Trace.TraceID {
 		t.Fatal("CSV export omitted selected trace evidence")
@@ -147,16 +146,16 @@ func verifyAuditPhase2(ctx context.Context, t *testing.T, c *api.Client, home, a
 	checks = append(checks, "filtered JSONL and CSV export with completion receipt and allowlist")
 
 	need(t, c.SetAuditRetention(ctx, 90))
-	old, err := c.RecordCaptureBlock(ctx, engine.CaptureBlockReport{
+	old, err := c.RecordCaptureBlock(ctx, engineapi.CaptureBlockReport{
 		OSMarker: "concealed", AtMs: time.Now().Add(-10 * 24 * time.Hour).UnixMilli(),
 	})
 	need(t, err)
-	find(engine.AuditListQuery{TraceID: old}, func(engine.AuditTraceDetail) bool { return true })
+	find(engineapi.AuditListQuery{TraceID: old}, func(engineapi.AuditTraceDetail) bool { return true })
 	if err := c.SetAuditRetention(ctx, 14); api.ReasonOf(err) != "invalid_argument" {
 		t.Fatalf("invalid audit retention: %v", err)
 	}
 	need(t, c.SetAuditRetention(ctx, 7))
-	page, err := c.ListAuditTraces(ctx, engine.AuditListQuery{TraceID: old})
+	page, err := c.ListAuditTraces(ctx, engineapi.AuditListQuery{TraceID: old})
 	need(t, err)
 	if page.Availability.RetentionDays != 7 || len(page.Traces) != 0 {
 		t.Fatalf("retention did not prune the old trace: %+v", page)
@@ -189,15 +188,15 @@ func verifyAuditPhase2(ctx context.Context, t *testing.T, c *api.Client, home, a
 	for recorded := 0; recorded < slowExportTraceCount; recorded += captureBatchSize {
 		var lastCapture string
 		for range captureBatchSize {
-			lastCapture, err = c.RecordCaptureBlock(ctx, engine.CaptureBlockReport{OSMarker: "concealed"})
+			lastCapture, err = c.RecordCaptureBlock(ctx, engineapi.CaptureBlockReport{OSMarker: "concealed"})
 			need(t, err)
 		}
-		find(engine.AuditListQuery{TraceID: lastCapture}, func(d engine.AuditTraceDetail) bool {
+		find(engineapi.AuditListQuery{TraceID: lastCapture}, func(d engineapi.AuditTraceDetail) bool {
 			return hasStep(d, "end.terminated")
 		})
 	}
 	var count int
-	query := engine.AuditListQuery{Origin: "host_block", Limit: 50}
+	query := engineapi.AuditListQuery{Origin: "host_block", Limit: 50}
 	for {
 		page, err := c.ListAuditTraces(ctx, query)
 		need(t, err)
@@ -217,7 +216,7 @@ func verifyAuditPhase2(ctx context.Context, t *testing.T, c *api.Client, home, a
 	need(t, c.AdapterCall(ctx, "", "register", nil, &adapterGeneration))
 	setupGeneration(adapterGeneration)
 	var late engineapi.ApplyTicket
-	need(t, c.AdapterCall(ctx, adapterGeneration, "apply-history", engine.ApplyHistoryRequest{
+	need(t, c.AdapterCall(ctx, adapterGeneration, "apply-history", engineapi.ApplyHistoryRequest{
 		HistoryID: historyID, ExpectedEpoch: "fixture-" + adapterGeneration, ExpectedSequence: 1,
 	}, &late))
 
@@ -265,7 +264,7 @@ func verifyAuditPhase2(ctx context.Context, t *testing.T, c *api.Client, home, a
 	if resp.Trailer.Get(api.AuditExportStatusTrailer) != "conflict" {
 		t.Fatalf("clear did not interrupt previous-generation export: %v", resp.Trailer)
 	}
-	page, err = c.ListAuditTraces(ctx, engine.AuditListQuery{})
+	page, err = c.ListAuditTraces(ctx, engineapi.AuditListQuery{})
 	need(t, err)
 	if len(page.Traces) != 1 || page.Traces[0].TraceID != cleared.Trace.TraceID {
 		t.Fatal("old operation restored cleared evidence")

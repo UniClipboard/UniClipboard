@@ -41,7 +41,7 @@ func TestRelayLogoutKeepsOnlineP2P(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	start := func(name string, transport *toggleTransport, auth engine.RelayAuthProvider) *engine.Engine {
+	start := func(name string, transport *toggleTransport, auth engineapi.RelayAuthProvider) *engine.Engine {
 		return startRelayTestEngineWithPlugin(t, name, server.URL, true, 10<<20,
 			tailcat.NewOn(&logoutReproTransport{transport}), engine.Options{RelayAuth: auth})
 	}
@@ -73,7 +73,7 @@ func TestRelayLogoutKeepsOnlineP2P(t *testing.T) {
 	}
 	send := func(sender *engine.Engine, requestID, body string) engine.TargetStatus {
 		t.Helper()
-		sub, err := sender.CommitAutomaticText(ctx, engine.AutomaticTextRequest{RequestID: engineapi.RequestID(requestID), Text: body})
+		sub, err := sender.CommitAutomaticText(ctx, engineapi.AutomaticTextRequest{RequestID: engineapi.RequestID(requestID), Text: body})
 		if err != nil || sub.OperationID == "" {
 			t.Fatalf("expected send operation, got %v", err)
 		}

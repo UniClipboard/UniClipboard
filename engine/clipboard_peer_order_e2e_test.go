@@ -80,7 +80,7 @@ func TestAutomaticClipboardIgnoresStaleReceiptFromAnotherPeerE2E(t *testing.T) {
 	})
 	send := func(source *engine.Engine, body string, route engineapi.TransportRoute, receipt engineapi.ReceiptStage) {
 		t.Helper()
-		content, err := source.ImportContent(ctx, engine.ContentInput{Representations: []engineapi.RepresentationInput{
+		content, err := source.ImportContent(ctx, engineapi.ContentInput{Representations: []engineapi.RepresentationInput{
 			{MIME: engine.MimeText, Size: int64(len(body)), Reader: strings.NewReader(body)},
 		}})
 		if err != nil {

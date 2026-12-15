@@ -19,7 +19,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/tools/bench/internal/fixture"
 	"github.com/uniclipboard/unic/tools/bench/internal/report"
@@ -213,7 +213,7 @@ func checkPairedMemory(ctx context.Context, binDir, output string) error {
 func queryAudit(ctx context.Context, client *api.Client, r *receipt, started time.Time) error {
 	for i := range queryCount {
 		began := time.Now()
-		result, err := client.GetAuditPluginPerf(ctx, engine.AuditPluginPerfQuery{Window: "7d", Runtime: "all"})
+		result, err := client.GetAuditPluginPerf(ctx, engineapi.AuditPluginPerfQuery{Window: "7d", Runtime: "all"})
 		if err != nil {
 			return fmt.Errorf("audit performance query %d: %w", i+1, err)
 		}
@@ -222,7 +222,7 @@ func queryAudit(ctx context.Context, client *api.Client, r *receipt, started tim
 			return errors.New("audit performance query did not return the seeded window")
 		}
 		for segment := range auditSegments {
-			if !slices.ContainsFunc(result.Plugins, func(row engine.AuditPluginPerfSeries) bool {
+			if !slices.ContainsFunc(result.Plugins, func(row engineapi.AuditPluginPerfSeries) bool {
 				return row.ID == markerID(segment) && row.PeakCPUPercent == 1
 			}) {
 				return fmt.Errorf("audit performance query %d missing sample from segment %d", i+1, segment)

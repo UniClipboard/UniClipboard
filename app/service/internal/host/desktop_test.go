@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -103,7 +102,7 @@ type host struct {
 // configuration file, and starts it.
 func newHost(t *testing.T, extra bool) *host { return newHostWith(t, extra, nil) }
 
-func newHostWith(t *testing.T, extra bool, plugins []engine.PluginInstance) *host {
+func newHostWith(t *testing.T, extra bool, plugins []engineapi.PluginInstance) *host {
 	t.Helper()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.toml")

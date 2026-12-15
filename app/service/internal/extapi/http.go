@@ -15,7 +15,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -29,7 +28,7 @@ type Backend interface {
 	ExternalSystemSnapshot(context.Context) (clip.Snapshot, error)
 	Received(context.Context) ([]engineapi.ReceivedContent, error)
 	ReceivedContent(context.Context, string, int) (api.HistoryContent, error)
-	ExternalWrite(context.Context, engine.ContentInput, string, bool, engineapi.RequestID) (engineapi.SyncDisposition, uint64, error)
+	ExternalWrite(context.Context, engineapi.ContentInput, string, bool, engineapi.RequestID) (engineapi.SyncDisposition, uint64, error)
 }
 
 // Handler owns the TCP interface's routes and bounded per-listener state.

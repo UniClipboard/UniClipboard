@@ -81,7 +81,7 @@ func startTestLinkServer(t *testing.T) (*httptest.Server, *atomic.Int32) {
 func commitLinkText(t *testing.T, e *engine.Engine, reqID, urlStr string) engineapi.HistoryID {
 	t.Helper()
 	ctx := context.Background()
-	h, err := e.ImportContent(ctx, engine.ContentInput{
+	h, err := e.ImportContent(ctx, engineapi.ContentInput{
 		Representations: []engineapi.RepresentationInput{{
 			MIME:   engine.MimeText,
 			Reader: strings.NewReader(urlStr),
@@ -134,7 +134,7 @@ func TestBuiltinSmartPreviewEngineLifecycleEnabledAndDisabled(t *testing.T) {
 	}
 	e, err := engine.New(ctx, engine.Options{
 		DataDir: canonicalTempDir(t),
-		Plugins: []engine.PluginInstance{
+		Plugins: []engineapi.PluginInstance{
 			{Plugin: classifier},
 			{Plugin: previewer, Builtin: true},
 		},
@@ -169,7 +169,7 @@ func TestBuiltinSmartPreviewEngineLifecycleEnabledAndDisabled(t *testing.T) {
 		t.Fatalf("unexpected thumbnail asset meta=%+v len=%d", meta, len(assetBytes))
 	}
 
-	searchRes, err := e.SearchHistory(ctx, engine.HistorySearchRequest{
+	searchRes, err := e.SearchHistory(ctx, engineapi.HistorySearchRequest{
 		Query: engineapi.HistorySearchQuery{TextTerms: []string{"Smart Preview Engine Title"}},
 	})
 	if err != nil {
@@ -185,7 +185,7 @@ func TestBuiltinSmartPreviewEngineLifecycleEnabledAndDisabled(t *testing.T) {
 	previewer2, _ := builtinpreview.NewForTest(builtinpreview.Settings{}, true)
 	e2, err := engine.New(ctx, engine.Options{
 		DataDir: canonicalTempDir(t),
-		Plugins: []engine.PluginInstance{
+		Plugins: []engineapi.PluginInstance{
 			{Plugin: classifier2},
 			{Plugin: previewer2, Builtin: true, Disabled: true},
 		},
@@ -250,7 +250,7 @@ func TestExternalEnricherCanOverrideBuiltinPreviewViaOrder(t *testing.T) {
 	e, err := engine.New(ctx, engine.Options{
 		DataDir:     canonicalTempDir(t),
 		PluginOrder: []string{"ext.custompreview", builtinpreview.ID},
-		Plugins: []engine.PluginInstance{
+		Plugins: []engineapi.PluginInstance{
 			{Plugin: classifier},
 			{Plugin: previewer, Builtin: true},
 			{Plugin: customPreviewOverride{}},
@@ -275,7 +275,7 @@ func TestExternalPluginCannotSpoofBuiltinPreviewID(t *testing.T) {
 	previewer, _ := builtinpreview.New(builtinpreview.Settings{})
 	_, err := engine.New(context.Background(), engine.Options{
 		DataDir: canonicalTempDir(t),
-		Plugins: []engine.PluginInstance{
+		Plugins: []engineapi.PluginInstance{
 			{Plugin: previewer, Builtin: false},
 		},
 	})

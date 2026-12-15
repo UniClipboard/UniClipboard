@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/plugin"
@@ -221,7 +220,7 @@ func (r record) hit(terms []string) api.HistorySearchHit {
 }
 
 func (s *Server) searchHistory(w http.ResponseWriter, r *http.Request) {
-	var req engine.HistorySearchRequest
+	var req engineapi.HistorySearchRequest
 	if !decode(w, r, &req) {
 		return
 	}
@@ -240,7 +239,7 @@ func (s *Server) searchHistory(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) searchCounts(w http.ResponseWriter, r *http.Request) {
-	var req engine.HistorySearchCountsRequest
+	var req engineapi.HistorySearchCountsRequest
 	if !decode(w, r, &req) {
 		return
 	}
@@ -261,7 +260,7 @@ func (s *Server) searchCandidates(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	values := s.catalogue(req.Field)
-	candidates := []engine.HistorySearchCandidate{}
+	candidates := []engineapi.HistorySearchCandidate{}
 	for _, key := range slices.Sorted(maps.Keys(values)) {
 		v := values[key]
 		if strings.HasPrefix(strings.ToLower(v.Label), strings.ToLower(req.Prefix)) {
@@ -269,27 +268,27 @@ func (s *Server) searchCandidates(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	candidates, cursor := page(candidates, req.Cursor, req.Limit)
-	reply(w, engine.HistorySearchCandidatesPage{Candidates: candidates, NextCursor: cursor, HistoryRevision: s.historyRevision, EvaluatedAtMs: time.Now().UnixMilli()})
+	reply(w, engineapi.HistorySearchCandidatesPage{Candidates: candidates, NextCursor: cursor, HistoryRevision: s.historyRevision, EvaluatedAtMs: time.Now().UnixMilli()})
 }
 
-func (s *Server) catalogue(field string) map[string]engine.HistorySearchCandidate {
-	out := map[string]engine.HistorySearchCandidate{}
+func (s *Server) catalogue(field string) map[string]engineapi.HistorySearchCandidate {
+	out := map[string]engineapi.HistorySearchCandidate{}
 	switch field {
 	case "tag":
 		for _, tag := range s.tags() {
-			out[tag] = engine.HistorySearchCandidate{Value: tag, Label: tag}
+			out[tag] = engineapi.HistorySearchCandidate{Value: tag, Label: tag}
 		}
 	case "source":
 		for _, row := range s.history {
 			source := row.source()
 			key := cmp.Or(string(source.DeviceID), source.Kind)
-			out[key] = engine.HistorySearchCandidate{Value: key, Label: cmp.Or(row.item.DeviceName, key), Source: &source}
+			out[key] = engineapi.HistorySearchCandidate{Value: key, Label: cmp.Or(row.item.DeviceName, key), Source: &source}
 		}
 	case "extension":
 		for _, row := range s.history {
 			for _, part := range row.parts {
 				if ext := extension(part.name); ext != "" {
-					out[ext] = engine.HistorySearchCandidate{Value: ext, Label: ext}
+					out[ext] = engineapi.HistorySearchCandidate{Value: ext, Label: ext}
 				}
 			}
 		}

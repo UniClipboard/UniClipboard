@@ -57,7 +57,7 @@ type Engine struct {
 	rt     *lifecycle.Lifetime
 	ctrl   *lifecycle.Controller
 	ev     *events.Stream
-	ops    *operations.RequestIndex
+	ops    *operations.Index[api.RequestID, api.OperationID, operations.SubmissionEntry, operations.Operation]
 	pol    *syncpolicy.Store
 	obs    *observability.Service
 	cs     *content.Store
@@ -76,7 +76,7 @@ type Engine struct {
 
 // Subscription delivers events after an initial snapshot. Close it when done.
 type Subscription struct {
-	instanceID InstanceID
+	instanceID api.InstanceID
 	sub        *events.Subscription[State]
 }
 
@@ -106,7 +106,7 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 		extraIDs[i] = b.ID()
 	}
 	launches, backendIDs, lerr := plugins.Configure[delivery.Backend](
-		convertList(opts.Plugins, inPluginInstance),
+		opts.Plugins,
 		opts.LuaPlugins,
 		opts.PluginOrder, extraIDs,
 	)
@@ -217,7 +217,7 @@ func assembleEngine(
 	rt := lifecycle.New()
 	ev := &events.Stream{}
 	ev.Configure(res.MaxSubscriptions, res.EventBuffer)
-	ops := &operations.RequestIndex{
+	ops := &operations.Index[api.RequestID, api.OperationID, operations.SubmissionEntry, operations.Operation]{
 		Instance: instance, MaxResults: res.MaxSubmissions, ResultTTL: res.SubmissionTTL,
 		MaxOperations: res.MaxOperations, OperationTTL: res.OperationTTL,
 	}
@@ -491,11 +491,11 @@ func (e *Engine) stateSnapshotLocked() (State, error) {
 	}
 	st := State{
 		HistoryRevision: hrev,
-		InstanceID:      InstanceID(e.instanceID),
+		InstanceID:      api.InstanceID(e.instanceID),
 		Revision:        e.ev.Revision(),
 		Lifecycle:       e.rt.Phase(),
 		Runtime:         e.rt.Mode(),
-		Self:            Self{ID: api.DeviceID(e.ident.DeviceID()), Name: e.pol.SelfNameLocked()},
+		Self:            api.Self{ID: api.DeviceID(e.ident.DeviceID()), Name: e.pol.SelfNameLocked()},
 		Settings:        SettingsState{Revision: e.rt.SettingsRevision(), Value: Settings(e.pol.SettingsLocked())},
 		Capabilities:    e.capsLocked(),
 		Devices:         devs,
@@ -533,12 +533,12 @@ func (s *Subscription) Snapshot() State { return s.sub.Snapshot() }
 // Next returns the next event. When the consumer fell behind it returns one
 // resync_required error and the subscription ends: subscribe again and use the
 // new Snapshot. After Close it returns io.EOF. One Next at a time.
-func (s *Subscription) Next(ctx context.Context) (Event, error) {
+func (s *Subscription) Next(ctx context.Context) (api.Event, error) {
 	change, err := s.sub.Next(ctx)
 	if err != nil {
-		return Event{}, publicError(err)
+		return api.Event{}, publicError(err)
 	}
-	return Event{
+	return api.Event{
 		InstanceID: s.instanceID,
 		Revision:   change.Revision,
 		AtMs:       change.AtMs,
@@ -556,7 +556,7 @@ func (s *Subscription) Close() error { return publicError(s.sub.Close()) }
 // content. "Sent" means every byte was written to the connection, nothing
 // more. Nothing is queued for devices that are offline, and nothing is
 // resent after a reconnect.
-func (e *Engine) SubmitContent(ctx context.Context, req SubmitRequest) (api.OperationID, error) {
+func (e *Engine) SubmitContent(ctx context.Context, req api.SubmitRequest) (api.OperationID, error) {
 	result, err := e.sub.SubmitContent(ctx, inSubmitRequest(req))
 	return result, publicError(err)
 }

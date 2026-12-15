@@ -263,7 +263,7 @@ func TestTracerObserveActionCrossDeviceAndApply(t *testing.T) {
 	// 3. Action trace + idempotency on A.
 	trA.reset()
 	trB.reset()
-	page, err := nodeA.e.ListHistory(bg, ListHistoryRequest{Limit: 10})
+	page, err := nodeA.e.ListHistory(bg, api.ListHistoryRequest{Limit: 10})
 	if err != nil || len(page.Items) == 0 {
 		t.Fatalf("ListHistory: %v", err)
 	}
@@ -310,7 +310,7 @@ func TestTracerObserveActionCrossDeviceAndApply(t *testing.T) {
 
 	// 4. BeginApplyHistory creates an independent unic.apply span and cancellation closes it cleanly.
 	trA.reset()
-	histTk, err := nodeA.e.BeginApplyHistory(bg, ApplyHistoryRequest{HistoryID: actRes.HistoryID, ExpectedEpoch: "ep1", ExpectedSequence: 4, UserRestore: true})
+	histTk, err := nodeA.e.BeginApplyHistory(bg, api.ApplyHistoryRequest{HistoryID: actRes.HistoryID, ExpectedEpoch: "ep1", ExpectedSequence: 4, UserRestore: true})
 	if err != nil {
 		t.Fatalf("BeginApplyHistory: %v", err)
 	}

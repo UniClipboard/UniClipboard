@@ -11,11 +11,10 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
-func sampleAuditPerfData() engine.AuditPluginPerfResult {
+func sampleAuditPerfData() engineapi.AuditPluginPerfResult {
 	now := time.Now()
 	const pts = 24
 	ts := make([]int64, pts)
@@ -38,7 +37,7 @@ func sampleAuditPerfData() engine.AuditPluginPerfResult {
 		totMem[i] = ocrMem[i] + wtMem[i]
 	}
 
-	return engine.AuditPluginPerfResult{
+	return engineapi.AuditPluginPerfResult{
 		Window:            "1h",
 		SampleIntervalMs:  5000,
 		GeneratedMs:       now.UnixMilli(),
@@ -49,7 +48,7 @@ func sampleAuditPerfData() engine.AuditPluginPerfResult {
 		PeakMemoryBytes:   112 * 1024 * 1024,
 		TotalCPUSeries:    totCPU,
 		TotalMemorySeries: totMem,
-		Plugins: []engine.AuditPluginPerfSeries{
+		Plugins: []engineapi.AuditPluginPerfSeries{
 			{
 				ID: "system.gui", Name: "gui", Runtime: "core", PID: 48102, Running: true,
 				CurrentCPUPercent: 2.1, AvgCPUPercent: 1.9, PeakCPUPercent: 4.5, CPUSharePercent: 25,
@@ -167,7 +166,7 @@ func TestAuditPerfSchemeAView(t *testing.T) {
 	}
 }
 
-func sampleAuditPerfSeededData(base time.Time) (engine.AuditPluginPerfResult, engineapi.AuditBackgroundPerfResult) {
+func sampleAuditPerfSeededData(base time.Time) (engineapi.AuditPluginPerfResult, engineapi.AuditBackgroundPerfResult) {
 	const mb = uint64(1024 * 1024)
 	const pts = 25
 	ts := make([]int64, pts)
@@ -275,12 +274,12 @@ func sampleAuditPerfSeededData(base time.Time) (engine.AuditPluginPerfResult, en
 		},
 	}
 
-	perf := engine.AuditPluginPerfResult{
+	perf := engineapi.AuditPluginPerfResult{
 		Window: "24h", SampleIntervalMs: 5000, GeneratedMs: base.UnixMilli(),
 		TimestampsMs: ts, TotalCPUPercent: 5.8, PeakCPUPercent: 15.6,
 		TotalMemoryBytes: 209 * mb, PeakMemoryBytes: 242 * mb,
 		TotalCPUSeries: totCPU, TotalMemorySeries: totMem,
-		Plugins: []engine.AuditPluginPerfSeries{
+		Plugins: []engineapi.AuditPluginPerfSeries{
 			{ID: "system.gui", Name: "gui", Runtime: "core", PID: 48210, Running: true, CurrentCPUPercent: 2.9, AvgCPUPercent: 2.4, PeakCPUPercent: 11.4, CPUSharePercent: 50, MemorySupported: true, CurrentMemoryBytes: 118 * mb, AvgMemoryBytes: 112 * mb, PeakMemoryBytes: 143 * mb, CPUSeries: guiCPU, MemorySeries: guiMem},
 			{ID: "system.unicd", Name: "unicd", Runtime: "core", PID: 1024, Running: true, CurrentCPUPercent: 1.2, AvgCPUPercent: 0.9, PeakCPUPercent: 6.4, CPUSharePercent: 21, MemorySupported: true, CurrentMemoryBytes: 39 * mb, AvgMemoryBytes: 36 * mb, PeakMemoryBytes: 44 * mb, CPUSeries: unicdCPU, MemorySeries: unicdMem},
 			{ID: "ext.ocr", Name: "OCR 文字识别", Runtime: "proc", PID: 29411, Running: true, CurrentCPUPercent: 0.7, AvgCPUPercent: 0.6, PeakCPUPercent: 9.2, CPUSharePercent: 12, MemorySupported: true, CurrentMemoryBytes: 25 * mb, AvgMemoryBytes: 22 * mb, PeakMemoryBytes: 51 * mb, CPUSeries: ocrCPU, MemorySeries: ocrMem},

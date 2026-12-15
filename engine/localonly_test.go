@@ -47,7 +47,7 @@ func TestPairingStaysAvailableWhileSyncIsOff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	op, err := b.e.JoinByCode(bg, JoinRequest{RequestID: "j", Code: c.Code})
+	op, err := b.e.JoinByCode(bg, api.JoinRequest{RequestID: "j", Code: c.Code})
 	if err != nil {
 		t.Fatal(err)
 	}

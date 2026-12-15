@@ -59,11 +59,11 @@ func TestDeviceListShowsOneDeviceWithIndependentPaths(t *testing.T) {
 		t.Fatal("authorized a path of an untrusted device")
 	}
 	// Trust needs the fingerprint the user compared, and it is bound to this device.
-	if _, err := n.e.TrustDevice(bg, TrustDeviceRequest{ID: d.ID, ExpectedRevision: d.Revision, ExpectedFingerprint: "0000 0000"}); code(err) != api.CodeIdentityMismatch {
+	if _, err := n.e.TrustDevice(bg, api.TrustDeviceRequest{ID: d.ID, ExpectedRevision: d.Revision, ExpectedFingerprint: "0000 0000"}); code(err) != api.CodeIdentityMismatch {
 		t.Fatalf("wrong fingerprint: %v", err)
 	}
 	want := identity.Fingerprint(n.e.ident.Public(), pk)
-	d, err = n.e.TrustDevice(bg, TrustDeviceRequest{ID: d.ID, ExpectedRevision: d.Revision, ExpectedFingerprint: strings.ToLower(want)})
+	d, err = n.e.TrustDevice(bg, api.TrustDeviceRequest{ID: d.ID, ExpectedRevision: d.Revision, ExpectedFingerprint: strings.ToLower(want)})
 	if err != nil || d.Trust != api.DeviceTrustTrusted {
 		t.Fatalf("%+v %v", d, err)
 	}
@@ -83,7 +83,7 @@ func TestDeviceListShowsOneDeviceWithIndependentPaths(t *testing.T) {
 		t.Fatalf("stale: %v", err)
 	}
 	// Pausing and removing one path leave the other untouched.
-	if p, err := n.e.SetBindingSync(bg, SetBindingSyncRequest{ID: b1.ID, ExpectedRevision: a1.Revision, Enabled: false}); err != nil || p.SyncEnabled {
+	if p, err := n.e.SetBindingSync(bg, api.SetBindingSyncRequest{ID: b1.ID, ExpectedRevision: a1.Revision, Enabled: false}); err != nil || p.SyncEnabled {
 		t.Fatalf("%+v %v", p, err)
 	}
 	expectDeviceEvent(t, sub, d.ID)
@@ -97,7 +97,7 @@ func TestDeviceListShowsOneDeviceWithIndependentPaths(t *testing.T) {
 	}
 
 	// Renaming is the user's; the device's own name never overwrites it.
-	named, err := n.e.RenameDevice(bg, RenameDeviceRequest{ID: d.ID, ExpectedRevision: got.Revision, Name: "Bob"})
+	named, err := n.e.RenameDevice(bg, api.RenameDeviceRequest{ID: d.ID, ExpectedRevision: got.Revision, Name: "Bob"})
 	if err != nil || named.DisplayName() != "Bob" {
 		t.Fatalf("%+v %v", named, err)
 	}
@@ -108,13 +108,13 @@ func TestDeviceListShowsOneDeviceWithIndependentPaths(t *testing.T) {
 	if g, _ := n.e.GetDevice(bg, d.ID); g.DisplayName() != "Bob" || g.Trust != api.DeviceTrustTrusted {
 		t.Fatalf("%+v", g)
 	}
-	if _, err := n.e.RenameDevice(bg, RenameDeviceRequest{ID: d.ID, ExpectedRevision: named.Revision, Name: "bad\nname"}); code(err) != api.CodeInvalidArgument {
+	if _, err := n.e.RenameDevice(bg, api.RenameDeviceRequest{ID: d.ID, ExpectedRevision: named.Revision, Name: "bad\nname"}); code(err) != api.CodeInvalidArgument {
 		t.Fatal(err)
 	}
 
 	// Unpair removes every path and the device from the list.
 	cur, _ := n.e.GetDevice(bg, d.ID)
-	if err := n.e.UnpairDevice(bg, UnpairDeviceRequest{ID: d.ID, ExpectedRevision: cur.Revision}); err != nil {
+	if err := n.e.UnpairDevice(bg, api.UnpairDeviceRequest{ID: d.ID, ExpectedRevision: cur.Revision}); err != nil {
 		t.Fatal(err)
 	}
 	expectDeviceEvent(t, sub, d.ID)
@@ -196,7 +196,7 @@ func TestApproveDeviceIsAtomicAndBindsTheReviewedPaths(t *testing.T) {
 	if _, err := n.e.ApproveDevice(bg, stale); code(err) != api.CodeConflict {
 		t.Fatalf("missing path: %v", err)
 	}
-	if _, err := n.e.RenameDevice(bg, RenameDeviceRequest{ID: d.ID, ExpectedRevision: d.Revision, Name: "renamed"}); err != nil {
+	if _, err := n.e.RenameDevice(bg, api.RenameDeviceRequest{ID: d.ID, ExpectedRevision: d.Revision, Name: "renamed"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := n.e.ApproveDevice(bg, req); code(err) != api.CodeConflict {

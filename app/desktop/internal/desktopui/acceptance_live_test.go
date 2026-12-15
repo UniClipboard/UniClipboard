@@ -34,6 +34,7 @@ import (
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	"github.com/uniclipboard/unic/internal/testboard"
+	"github.com/uniclipboard/unic/sourceapp"
 )
 
 // Failure scenarios are specified in docs/exec/desktop-live-data.md.
@@ -176,7 +177,7 @@ func scenarioDesktopLiveData(t *testing.T) {
 	if err := png.Encode(&sourceIcon, image.NewRGBA(image.Rect(0, 0, 16, 16))); err != nil {
 		t.Fatal(err)
 	}
-	sourceApplication := &engine.SourceApplication{Platform: "darwin", Identifier: "org.example.SourceEditor", Name: "Source Editor", Attribution: "source_marker", IconPNG: sourceIcon.Bytes()}
+	sourceApplication := &sourceapp.Application{Platform: "darwin", Identifier: "org.example.SourceEditor", Name: "Source Editor", Attribution: "source_marker", IconPNG: sourceIcon.Bytes()}
 	id := submit("text", clip.Snapshot{SourceApplication: sourceApplication, Parts: []clip.Part{{Format: "text/plain", Data: []byte("Desktop live acceptance")}}})
 	spin("event refresh", func() bool {
 		if d.live.foregroundLoading {

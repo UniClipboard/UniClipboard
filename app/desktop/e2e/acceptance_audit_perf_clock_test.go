@@ -8,7 +8,7 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
 // Failure inventory: rollback projects old points into the future, drops the
@@ -41,7 +41,7 @@ func scenarioAuditPerfClockRollback(t *testing.T) {
 		"offset_after_first_cue_ms": -60000,
 		"not_run":                   []string{"host_clock_change", "native_gui_window", "native_cue_pill_window", "browser", "cross_os_vm"},
 	}
-	snapshots := map[string]engine.AuditPluginPerfResult{}
+	snapshots := map[string]engineapi.AuditPluginPerfResult{}
 	var profile *auditPerfProfile
 	defer func() {
 		clean := true
@@ -178,7 +178,7 @@ func scenarioAuditPerfClockRollback(t *testing.T) {
 	receipt["background_sample_count"] = bg.SampleCount
 }
 
-func auditPerfClockCuePulse(t *testing.T, profile *auditPerfProfile) (engine.AuditPluginPerfResult, engine.AuditPluginPerfResult, int) {
+func auditPerfClockCuePulse(t *testing.T, profile *auditPerfProfile) (engineapi.AuditPluginPerfResult, engineapi.AuditPluginPerfResult, int) {
 	t.Helper()
 	child := profile.launch("unic-desktop", "--role", "cue")
 	identity := profile.waitRole("cue")
@@ -202,7 +202,7 @@ func auditPerfClockCuePulse(t *testing.T, profile *auditPerfProfile) (engine.Aud
 	return active, exited, identity.PID
 }
 
-func assertAuditPerfClockSnapshot(t *testing.T, snapshot engine.AuditPluginPerfResult) {
+func assertAuditPerfClockSnapshot(t *testing.T, snapshot engineapi.AuditPluginPerfResult) {
 	t.Helper()
 	if len(snapshot.TimestampsMs) == 0 {
 		t.Fatal("performance response has no time positions")
@@ -217,7 +217,7 @@ func assertAuditPerfClockSnapshot(t *testing.T, snapshot engine.AuditPluginPerfR
 	}
 }
 
-func auditPerfCuePulsePositions(t *testing.T, snapshot engine.AuditPluginPerfResult) ([]int, []int) {
+func auditPerfCuePulsePositions(t *testing.T, snapshot engineapi.AuditPluginPerfResult) ([]int, []int) {
 	t.Helper()
 	row := findPerfRole(t, snapshot, "system.cue")
 	if len(row.MemorySeries) != len(snapshot.TimestampsMs) || len(row.CPUSeries) != len(snapshot.TimestampsMs) {

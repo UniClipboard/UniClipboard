@@ -22,7 +22,7 @@ func targetResult(state api.TargetState) Result {
 }
 
 // Summary reduces a complete snapshot such as a restored send.
-func Summary(statuses []TargetStatus) Result {
+func Summary(statuses []operations.TargetStatus) Result {
 	var c Counts
 	for _, s := range statuses {
 		c[targetResult(s.State)]++

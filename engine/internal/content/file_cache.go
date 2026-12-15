@@ -226,7 +226,7 @@ func (r *Incoming) promote(p *Part) error {
 
 // FinalizeFiles retains Engine-owned bytes or adopts a host-owned source.
 // Host callbacks run without Engine state, history, or content locks.
-func (r *Incoming) FinalizeFiles(ctx context.Context, c *Object, storeFile func(context.Context, api.ReceivedFile) (PersistentFileSource, error), storeDirectory func(context.Context, ReceivedDirectory) (StoredDirectory, error)) *fault.Error {
+func (r *Incoming) FinalizeFiles(ctx context.Context, c *Object, storeFile func(context.Context, api.ReceivedFile) (api.PersistentFileSource, error), storeDirectory func(context.Context, api.ReceivedDirectory) (api.StoredDirectory, error)) *fault.Error {
 	before := c.owned
 	defer func() { r.store.Refund(before - c.owned) }()
 	m, err := Manifest(c)
@@ -257,7 +257,7 @@ func (r *Incoming) FinalizeFiles(ctx context.Context, c *Object, storeFile func(
 	return nil
 }
 
-func storeReceivedFile(ctx context.Context, p *Part, storeFile func(context.Context, api.ReceivedFile) (PersistentFileSource, error)) (source PersistentFileSource, meta api.FileMeta, failure *fault.Error) {
+func storeReceivedFile(ctx context.Context, p *Part, storeFile func(context.Context, api.ReceivedFile) (api.PersistentFileSource, error)) (source api.PersistentFileSource, meta api.FileMeta, failure *fault.Error) {
 	// Host code can fail; no host error text, reference, path, or panic escapes.
 	defer func() {
 		if recover() != nil {

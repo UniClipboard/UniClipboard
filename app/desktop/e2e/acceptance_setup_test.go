@@ -184,7 +184,7 @@ func scenarioFirstInstallSetup(t *testing.T) {
 			if sourceErr != nil {
 				return sourceErr
 			}
-			req := engine.HistoryImportRequest{Source: src.ID(), RecordID: r.ID, CreatedAtMs: r.CreatedAtMs, UpdatedAtMs: r.UpdatedAtMs}
+			req := engineapi.HistoryImportRequest{Source: src.ID(), RecordID: r.ID, CreatedAtMs: r.CreatedAtMs, UpdatedAtMs: r.UpdatedAtMs}
 			for _, part := range r.Parts {
 				reader, err := part.Open()
 				if err != nil {

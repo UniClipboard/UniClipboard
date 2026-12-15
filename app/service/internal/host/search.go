@@ -3,12 +3,11 @@ package host
 import (
 	"context"
 
-	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
-func (n *Node) SearchHistory(ctx context.Context, q engine.HistorySearchRequest) (api.HistorySearchPage, error) {
+func (n *Node) SearchHistory(ctx context.Context, q engineapi.HistorySearchRequest) (api.HistorySearchPage, error) {
 	page, err := n.e.SearchHistory(ctx, q)
 	if err != nil {
 		return api.HistorySearchPage{}, apiErr0(err)
@@ -20,11 +19,11 @@ func (n *Node) SearchHistory(ctx context.Context, q engine.HistorySearchRequest)
 	}
 	return out, nil
 }
-func (n *Node) ListHistorySearchCandidates(ctx context.Context, q engineapi.HistorySearchCandidatesRequest) (engine.HistorySearchCandidatesPage, error) {
+func (n *Node) ListHistorySearchCandidates(ctx context.Context, q engineapi.HistorySearchCandidatesRequest) (engineapi.HistorySearchCandidatesPage, error) {
 	v, e := n.e.ListHistorySearchCandidates(ctx, q)
 	return v, apiErr0(e)
 }
-func (n *Node) CountHistorySearches(ctx context.Context, q engine.HistorySearchCountsRequest) (engineapi.HistorySearchCounts, error) {
+func (n *Node) CountHistorySearches(ctx context.Context, q engineapi.HistorySearchCountsRequest) (engineapi.HistorySearchCounts, error) {
 	v, e := n.e.CountHistorySearches(ctx, q)
 	return v, apiErr0(e)
 }

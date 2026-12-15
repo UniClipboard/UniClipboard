@@ -16,16 +16,8 @@ import (
 	"github.com/uniclipboard/unic/internal/wire"
 )
 
-// ImportRequest is one immutable record from a local archive.
-type ImportRequest struct {
-	Source, RecordID         string
-	CreatedAtMs, UpdatedAtMs int64
-	Tags                     []string
-	Content                  content.Input
-}
-
 // Import durably imports one offline archive record without running processors or sync.
-func (h *Records) Import(ctx context.Context, req ImportRequest) (api.HistoryImportResult, *fault.Error) {
+func (h *Records) Import(ctx context.Context, req api.HistoryImportRequest) (api.HistoryImportResult, *fault.Error) {
 	if !h.hooks.MigrationMode {
 		return api.HistoryImportResult{}, fault.New(api.CodeInvalidState, "history import requires an offline migration session")
 	}
@@ -80,7 +72,7 @@ func (h *Records) Import(ctx context.Context, req ImportRequest) (api.HistoryImp
 	return api.HistoryImportResult{HistoryID: api.HistoryID(it.ID)}, nil
 }
 
-func describeArchive(it *store.HistoryItem, in content.Input) *fault.Error {
+func describeArchive(it *store.HistoryItem, in api.ContentInput) *fault.Error {
 	count := len(in.Representations) + len(in.Files)
 	if count == 0 || count > wire.MaxParts {
 		return fault.New(api.CodeLimitExceeded, "invalid number of imported parts")

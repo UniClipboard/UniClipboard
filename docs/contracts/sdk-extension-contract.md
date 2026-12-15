@@ -1,6 +1,8 @@
 # 0004 / 0007 SDK 类型与错误契约
 
-> builtin 装配修订：默认 `builtin.tailcat` 位于 `internal/plugins/tailcat/`，由宿主显式创建进程内实例。下文 PluginProcesses/PluginProcessSpec 仅用于外部程序；builtin 同步实例装配和 SyncBackend/SyncHost 进程内接口仍须补齐，不能要求 builtin 提供可执行路径、摘要或 RPC 握手。两种装配遵守同一设备授权与后端业务契约。
+> The host supplies `builtin.tailcat` as an in-process `api.PluginInstance`.
+> Only external instances need an executable, digest and RPC handshake.
+> Both forms follow the same device authorization and backend rules.
 
 > 统一设备身份扩展：[设备契约](device-contract.md)定义统一设备、候选、配对操作与设备后端关联。对应具体 DTO/枚举、实例标识和 CAS 接口尚未定义，下文代码不是其完整类型规范；新增查询、关联审批/启停/移除和设备全路径撤销时须同批补齐类型、错误和测试，无旧 tailcat/SDK 兼容要求。
 
@@ -247,25 +249,6 @@ type PluginCapability string
 type TransportKind = api.TransportKind
 type PluginErrorPolicy string
 type PluginConfig map[string]any
-type PluginInstanceSettings struct {
-    Enabled bool
-    Events []string
-    Config PluginConfig
-}
-type PluginSettings struct {
-    Order []PluginID
-    Instances map[PluginID]PluginInstanceSettings
-    OnError PluginErrorPolicy
-}
-type PluginProcessSpec struct {
-    ID PluginID
-    Version string
-    APIVersion int
-    Capabilities []PluginCapability
-    TransportKind TransportKind
-    Executable string
-    SHA256 string
-}
 type LuaPluginSpec struct {
     ID PluginID
     Version string
@@ -284,13 +267,17 @@ type SyncSettings struct {
 }
 ```
 
-目标 Options 新增 `History HistoryOptions`、`Plugins PluginSettings`、`PluginProcesses []PluginProcessSpec`、`LuaPlugins []LuaPluginSpec`；Resources 新增 `MaxSyncBackends int`（0 取默认 8，合法 1..32）。Network 的移除时点仍是 P5，不在文档阶段删除现有接口。LuaPlugins 是宿主读完后传入的源码，不是路径、加载回调或 VM 对象；New 深拷贝并校验最大 256KiB，启用脚本语法/执行校验在启动时有界进行。热替换由后续 P6 定义的入口承接，不能因装配使用 []byte 允许调用方原地修改已运行状态。
+`engine.Options` accepts `History api.HistoryOptions`, `Plugins []api.PluginInstance`,
+`PluginOrder []string` and `LuaPlugins []api.LuaPluginSpec`. See the
+[Go plugin contract](plugin-contract.md) for process settings.
+
+Resources 新增 `MaxSyncBackends int`（0 取默认 8，合法 1..32）。Network 的移除时点仍是 P5，不在文档阶段删除现有接口。LuaPlugins 是宿主读完后传入的源码，不是路径、加载回调或 VM 对象；New 深拷贝并校验最大 256KiB，启用脚本语法/执行校验在启动时有界进行。热替换由后续 P6 定义的入口承接，不能因装配使用 []byte 允许调用方原地修改已运行状态。
 
 PluginCapability 为 processor/observer/action/sync_backend，TransportKind 为 peer_sessions/object_store；普通插件 TransportKind 必须为空，Lua 不支持 sync_backend；Spec 的 Actions 仅 action 能力携带。PluginErrorPolicy 为 continue/block_sync，空值默认 continue。Version/API/ID/能力/摘要的校验和生命周期仍按插件、RPC 与迁移契约。装配存在 object_store 标识不代表已定义其后端协议；首版启动不支持的 profile 返回 unsupported。
 
 同 ID 只能有一个 Go 或 Lua 描述；启用实例须有描述且在 Order 恰好一次；Order 不能包含禁用/未知实例。禁用描述不启动、不要求其本机程序当前可访问，但元数据仍须有效，不能保留重复/冲突 ID。无插件装配是本机模式，不默认开启 tailcat。Stop 后再 Start 不替换装配；重启项指关闭旧 Engine 后用新 Options 创建实例。
 
-Settings 新增 `BackendPolicies map[PluginID]BackendSyncPolicy`，是标准策略的唯一生效存储。PluginInstanceSettings **没有第二份 Sync 字段**；桌面 TOML 的 `.sync` 映射到该表。只允许键指向已装配的 sync_backend（含禁用实例），返回 SettingsState 时填满默认策略。缺少某键才默认 Text/Images/Files=true、阈值0；显式给出的全 false 是合法禁用，不能被默认化覆盖。阈值范围 0..4 GiB。
+Settings 新增 `BackendPolicies map[PluginID]BackendSyncPolicy`，是标准策略的唯一生效存储。`api.PluginInstance` has no separate sync policy. 桌面 TOML 的 `.sync` 映射到该表。只允许键指向已装配的 sync_backend（含禁用实例），返回 SettingsState 时填满默认策略。缺少某键才默认 Text/Images/Files=true、阈值0；显式给出的全 false 是合法禁用，不能被默认化覆盖。阈值范围 0..4 GiB。
 
 DefaultSettings 仍提供有效大小限制及全局 Enabled=true；后端默认值因装配而在 New 规范化。SDK 调用方要表达全局关闭，使用 DefaultSettings 后设置 Enabled=false；完整 Settings 零值仍沿用既有“使用默认设置”的约定。UpdateSettings 是全量 CAS，缺省策略重新按默认规范化，不表示保留旧值；不得借更新更改装配/启用/顺序。日志和公开 State 不包含 Executable、Source 或专属 Config；含秘密的后端配置不得通过完整装配快照泄漏。
 

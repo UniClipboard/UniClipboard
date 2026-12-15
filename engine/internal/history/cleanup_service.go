@@ -48,7 +48,7 @@ func NewMaintainer(cfg MaintainerConfig) *Maintainer {
 
 // RetentionLocked builds History's retention view from current settings.
 func (m *Maintainer) RetentionLocked() Retention {
-	r := Retention{Records: m.hist, CleanupSettings: m.pol.Settings.History}
+	r := Retention{Records: m.hist, HistoryCleanupSettings: m.pol.Settings.History}
 	if m.pol.MigrationMode {
 		r.AutoCleanup = false
 	}

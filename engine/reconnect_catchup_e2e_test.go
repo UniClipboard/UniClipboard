@@ -101,7 +101,7 @@ func TestReconnectCatchupPreservesOfflineClipboardE2E(t *testing.T) {
 }
 
 func catchupApplyEvidence(ctx context.Context, eng *engine.Engine, id engineapi.HistoryID) []string {
-	result, err := eng.ListAuditTraces(ctx, engine.AuditListQuery{HistoryID: string(id)})
+	result, err := eng.ListAuditTraces(ctx, engineapi.AuditListQuery{HistoryID: string(id)})
 	if err != nil {
 		return nil
 	}
@@ -165,7 +165,7 @@ func (n catchupClipboardNode) copy(t *testing.T, value string, wantCount int) {
 		t.Fatal(err)
 	}
 	waitUntil(t, 5*time.Second, "local clipboard capture commits while the peer is offline", func() bool {
-		page, err := n.engine.ListHistory(ctx, engine.ListHistoryRequest{
+		page, err := n.engine.ListHistory(ctx, engineapi.ListHistoryRequest{
 			Filter: engineapi.HistoryFilter{OriginKinds: []engineapi.HistoryOriginKind{engineapi.OriginKindLocalSystem}},
 		})
 		return err == nil && len(page.Items) == wantCount && n.finishedOfflineDispatch(ctx, page.Items[0].ID)
@@ -173,7 +173,7 @@ func (n catchupClipboardNode) copy(t *testing.T, value string, wantCount int) {
 }
 
 func (n catchupClipboardNode) finishedOfflineDispatch(ctx context.Context, id engineapi.HistoryID) bool {
-	page, err := n.engine.ListAuditTraces(ctx, engine.AuditListQuery{HistoryID: string(id)})
+	page, err := n.engine.ListAuditTraces(ctx, engineapi.AuditListQuery{HistoryID: string(id)})
 	if err != nil {
 		return false
 	}

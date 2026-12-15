@@ -183,3 +183,91 @@ const (
 	HistorySyncFailed       HistorySyncState = "failed"
 	HistorySyncInterrupted  HistorySyncState = "interrupted"
 )
+
+// HistoryEnrichRequest requests high-priority on-demand or manual enrichment
+// for an existing persisted history record.
+type HistoryEnrichRequest struct {
+	HistoryID HistoryID `json:"history_id"`
+	PluginID  PluginID  `json:"plugin_id,omitempty"`
+	Force     bool      `json:"force,omitempty"`
+}
+
+// ApplyHistoryRequest names a record to write to the system clipboard, with
+// the observation position the host last reported (as for BeginApply).
+type ApplyHistoryRequest struct {
+	// UserRestore distinguishes explicit history restoration from Action application.
+	UserRestore      bool
+	HistoryID        HistoryID
+	ExpectedEpoch    string
+	ExpectedSequence uint64
+}
+
+// HistoryImportRequest is one immutable record from a local archive. Source
+// and RecordID must be opaque identifiers, never paths or user content.
+// Import is offline, durable, idempotent, and never invokes processors or sync.
+type HistoryImportRequest struct {
+	Source, RecordID         string
+	CreatedAtMs, UpdatedAtMs int64
+	Tags                     []string
+	Content                  ContentInput
+}
+
+type HistorySearchRequest struct {
+	Query  HistorySearchQuery `json:"query"`
+	Cursor string             `json:"cursor,omitempty"`
+	Limit  int                `json:"limit,omitempty"`
+}
+
+type HistorySearchHit struct {
+	Item    HistoryItem          `json:"item"`
+	Preview HistorySearchPreview `json:"preview"`
+}
+
+type HistorySearchPage struct {
+	Hits            []HistorySearchHit `json:"hits"`
+	NextCursor      string             `json:"next_cursor,omitempty"`
+	HistoryRevision uint64             `json:"history_revision,string"`
+	EvaluatedAtMs   int64              `json:"evaluated_at_ms"`
+	IndexIncomplete bool               `json:"index_incomplete,omitempty"`
+}
+
+type HistorySearchCandidate struct {
+	Value  string               `json:"value"`
+	Label  string               `json:"label"`
+	Source *HistorySearchSource `json:"source,omitempty"`
+}
+
+type HistorySearchCandidatesPage struct {
+	Candidates      []HistorySearchCandidate `json:"candidates"`
+	NextCursor      string                   `json:"next_cursor,omitempty"`
+	HistoryRevision uint64                   `json:"history_revision,string"`
+	EvaluatedAtMs   int64                    `json:"evaluated_at_ms"`
+}
+
+type HistorySearchCountsRequest struct {
+	Queries []HistorySearchQuery `json:"queries"`
+}
+
+type ListHistoryRequest struct {
+	Limit  int // 0: 50; 1..200
+	Cursor string
+	Filter HistoryFilter
+}
+
+type HistoryPage struct {
+	Items           []HistoryItem `json:"items"`
+	NextCursor      string        `json:"next_cursor,omitempty"`
+	HistoryRevision uint64        `json:"history_revision,string"`
+}
+
+type UpdateItemRequest struct {
+	ID               HistoryID
+	ExpectedRevision uint64
+	Tags             *[]string
+	ExpiresAtMs      *int64
+}
+
+type DeleteItemRequest struct {
+	ID               HistoryID
+	ExpectedRevision uint64
+}

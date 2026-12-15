@@ -16,7 +16,6 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/devices"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/transport/relay"
-	"github.com/uniclipboard/unic/internal/audit"
 	"github.com/uniclipboard/unic/internal/relayclient"
 	"github.com/uniclipboard/unic/internal/relaycrypto"
 	"github.com/uniclipboard/unic/internal/store"
@@ -71,11 +70,11 @@ func (p *RelayPathEvidence) RecordTransportPath(path string) {
 	}
 }
 
-func (p RelayPathEvidence) AuditPath() *audit.ReceivePath {
+func (p RelayPathEvidence) AuditPath() *api.AuditReceivePath {
 	if p.chunks == 0 {
 		return nil
 	}
-	path := &audit.ReceivePath{Chunks: &p.chunks, Bytes: p.bytes, TransportPath: p.transportPath}
+	path := &api.AuditReceivePath{Chunks: &p.chunks, Bytes: p.bytes, TransportPath: p.transportPath}
 	if p.duration >= 0 {
 		ms := p.duration.Milliseconds()
 		path.DurationMs = &ms
@@ -83,7 +82,7 @@ func (p RelayPathEvidence) AuditPath() *audit.ReceivePath {
 	return path
 }
 
-func (a *relayAssembly) auditTransfer() *audit.ReceiveTransfer {
+func (a *relayAssembly) auditTransfer() *api.AuditReceiveTransfer {
 	p2p, relayPath := a.p2pEvidence.AuditPath(), a.relayEvidence.AuditPath()
 	var route api.TransportRoute
 	switch {
@@ -96,7 +95,7 @@ func (a *relayAssembly) auditTransfer() *audit.ReceiveTransfer {
 	default:
 		return nil
 	}
-	return &audit.ReceiveTransfer{
+	return &api.AuditReceiveTransfer{
 		Route: string(route), DeliveryMode: string(a.deliveryMode), P2P: p2p, Relay: relayPath,
 	}
 }

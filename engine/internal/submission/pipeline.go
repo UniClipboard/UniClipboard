@@ -21,19 +21,13 @@ const (
 	PipelineReceived = plugins.PipelineReceived
 )
 
-type (
-	PipelineOrigin       = plugins.PipelineOrigin
-	PipelineItem         = plugins.PipelineItem
-	AuditProcessorRecord = observability.ProcessorAuditRecord
-)
-
 // ProcessedContent owns exactly one content reference. Publication/dispatch
 // acquires its own reference before this working reference is released.
 type ProcessedContent struct {
 	Content                 *content.Object
-	Item                    PipelineItem
+	Item                    plugins.PipelineItem
 	Policy                  plugin.Policy
-	AuditRecs               []AuditProcessorRecord
+	AuditRecs               []observability.ProcessorAuditRecord
 	CrossNetworkFileBlocked bool
 	DirectoryPreparationErr *fault.Error
 	CatchupCandidate        store.CatchupCandidate
@@ -44,7 +38,7 @@ type ProcessedContent struct {
 type processingContext struct {
 	*plugins.Patch
 	event string
-	item  PipelineItem
+	item  plugins.PipelineItem
 }
 
 func (c *processingContext) Event() string { return c.event }
@@ -55,7 +49,7 @@ func (v processView) Item() plugin.Item { return plugins.PluginItem(v.item, fals
 
 // ProcessContent transfers the input reference on success. A plugin can only
 // edit policy, so all steps read the same item and no rollback touches content.
-func (s *Service) ProcessContent(ctx context.Context, event string, c *content.Object, origin PipelineOrigin) (*ProcessedContent, *fault.Error) {
+func (s *Service) ProcessContent(ctx context.Context, event string, c *content.Object, origin plugins.PipelineOrigin) (*ProcessedContent, *fault.Error) {
 	w := &ProcessedContent{Content: c, Item: plugins.DescribePipelineItem(s.instance.Next(), c, origin)}
 	processing := plugins.NewProcessing(!s.noPersistDefault)
 	for p := range s.plugins.Chain.Processors(event) {
@@ -69,7 +63,7 @@ func (s *Service) ProcessContent(ctx context.Context, event string, c *content.O
 			return err
 		})
 		pol := processing.Policy()
-		w.AuditRecs = append(w.AuditRecs, AuditProcessorRecord{
+		w.AuditRecs = append(w.AuditRecs, observability.ProcessorAuditRecord{
 			PluginID: p.ID, Stage: p.Stage, BlockSync: p.BlockSync,
 			DurationMs: step.Duration.Milliseconds(), Err: step.Err, TimedOut: step.TimedOut,
 			PersistAfter: pol.Persist, SyncBefore: step.SyncBefore, SyncAfter: step.SyncAfter,
@@ -108,7 +102,7 @@ func (s *Service) PrepareHistory(ctx context.Context, pc *ProcessedContent) (*hi
 }
 
 func (s *Service) retentionLocked() history.Retention {
-	r := history.Retention{Records: s.hist, CleanupSettings: s.pol.Settings.History}
+	r := history.Retention{Records: s.hist, HistoryCleanupSettings: s.pol.Settings.History}
 	if s.pol.MigrationMode {
 		r.AutoCleanup = false
 	}

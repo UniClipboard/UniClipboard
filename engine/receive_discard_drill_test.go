@@ -53,7 +53,7 @@ func TestReceiveFullInboxDiscardDrill(t *testing.T) {
 	})
 
 	sendText := func(reqID, body string) {
-		h, err := sender.ImportContent(ctx, engine.ContentInput{
+		h, err := sender.ImportContent(ctx, engineapi.ContentInput{
 			Representations: []engineapi.RepresentationInput{{
 				MIME: engine.MimeText, Size: int64(len(body)), Reader: strings.NewReader(body),
 			}},
@@ -98,7 +98,7 @@ func TestReceiveFullInboxDiscardDrill(t *testing.T) {
 			recs, _ := receiver.ListReceived(ctx)
 			return len(recs) == 1 && recs[0].ReceiptID != firstReceipt && acks.Load() == 2
 		})
-		hist, _ := receiver.ListHistory(ctx, engine.ListHistoryRequest{Limit: 10})
+		hist, _ := receiver.ListHistory(ctx, engineapi.ListHistoryRequest{Limit: 10})
 		if len(hist.Items) != 2 {
 			t.Fatalf("expected 2 history items after replacement, got %d", len(hist.Items))
 		}
@@ -109,7 +109,7 @@ func TestReceiveFullInboxDiscardDrill(t *testing.T) {
 		if len(recs) != 1 || recs[0].ReceiptID != firstReceipt || recs[0].HistoryID != firstHist {
 			t.Fatalf("expected original receipt %s preserved, got %+v", firstReceipt, recs)
 		}
-		hist, _ := receiver.ListHistory(ctx, engine.ListHistoryRequest{Limit: 10})
+		hist, _ := receiver.ListHistory(ctx, engineapi.ListHistoryRequest{Limit: 10})
 		if len(hist.Items) != 1 || hist.Items[0].ID != firstHist {
 			t.Fatalf("expected no new history published, got %+v", hist.Items)
 		}

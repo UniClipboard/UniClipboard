@@ -58,7 +58,7 @@ func TestHistoryImageBlobOnDemandReadDeleteCancelResend(t *testing.T) {
 
 	pngBytes := largeSyntheticPNG(t, history.InlineMaxBytes+64<<10)
 
-	in, err := n.e.ImportContent(bg, ContentInput{
+	in, err := n.e.ImportContent(bg, api.ContentInput{
 		Representations: []api.RepresentationInput{{MIME: MimePNG, Size: int64(len(pngBytes)), Reader: bytes.NewReader(pngBytes)}},
 	})
 	if err != nil {
@@ -147,7 +147,7 @@ func TestHistoryImageBlobOnDemandReadDeleteCancelResend(t *testing.T) {
 	if err := n.e.ReleaseContent(bg, h.LeaseID); err != nil {
 		t.Fatalf("ReleaseContent(history): %v", err)
 	}
-	if err := n.e.DeleteItem(bg, DeleteItemRequest{ID: committed.HistoryID, ExpectedRevision: 1}); err != nil {
+	if err := n.e.DeleteItem(bg, api.DeleteItemRequest{ID: committed.HistoryID, ExpectedRevision: 1}); err != nil {
 		t.Fatalf("DeleteItem: %v", err)
 	}
 
@@ -183,7 +183,7 @@ func TestHistoryImageBlobOnDemandReadDeleteCancelResend(t *testing.T) {
 	}
 
 	// 4. Re-sending a disk-backed history image via RetainHistoryForSend + CommitContent works.
-	in2, err := n.e.ImportContent(bg, ContentInput{
+	in2, err := n.e.ImportContent(bg, api.ContentInput{
 		Representations: []api.RepresentationInput{{MIME: MimePNG, Size: int64(len(pngBytes)), Reader: bytes.NewReader(pngBytes)}},
 	})
 	if err != nil {
@@ -230,7 +230,7 @@ func TestReceivedImageDetachesBlobFromHeap(t *testing.T) {
 	a, b := pairedPair(t, nil)
 
 	pngBytes := largeSyntheticPNG(t, history.InlineMaxBytes+64<<10)
-	in, err := a.e.ImportContent(bg, ContentInput{
+	in, err := a.e.ImportContent(bg, api.ContentInput{
 		Representations: []api.RepresentationInput{{MIME: MimePNG, Size: int64(len(pngBytes)), Reader: bytes.NewReader(pngBytes)}},
 	})
 	if err != nil {
@@ -275,7 +275,7 @@ func TestReceivedImageDetachesBlobFromHeap(t *testing.T) {
 	b.e.rt.Unlock()
 
 	// Deleting the history item while the receipt is still in e.recv must keep the blob readable.
-	if err := b.e.DeleteItem(bg, DeleteItemRequest{ID: got.HistoryID, ExpectedRevision: 1}); err != nil {
+	if err := b.e.DeleteItem(bg, api.DeleteItemRequest{ID: got.HistoryID, ExpectedRevision: 1}); err != nil {
 		t.Fatalf("DeleteItem(received history): %v", err)
 	}
 	rh, err := b.e.RetainContent(bg, got.Content.ID)
@@ -325,10 +325,10 @@ func TestRetainedHistoryBudgetEndToEnd(t *testing.T) {
 				size++
 			}
 			text := strings.Repeat("a", size)
-			input := ContentInput{Representations: []api.RepresentationInput{rep(MimeText, text)}}
+			input := api.ContentInput{Representations: []api.RepresentationInput{rep(MimeText, text)}}
 			if mode == "mixed" {
 				input.Representations = append(input.Representations, rep(MimeHTML, "<p>b</p>"))
-				input.Files = []FileInput{fileIn("small.bin", "data")}
+				input.Files = []api.FileInput{fileIn("small.bin", "data")}
 				size += len("<p>b</p>") + len("data")
 			}
 			in, err := n.e.ImportContent(bg, input)
@@ -368,7 +368,7 @@ func TestRetainedHistoryBudgetEndToEnd(t *testing.T) {
 			switch mode {
 			case "expire":
 				exp := clock.Load() + 1000
-				if _, err := n.e.UpdateItem(bg, UpdateItemRequest{ID: r.HistoryID, ExpectedRevision: 1, ExpiresAtMs: &exp}); err != nil {
+				if _, err := n.e.UpdateItem(bg, api.UpdateItemRequest{ID: r.HistoryID, ExpectedRevision: 1, ExpiresAtMs: &exp}); err != nil {
 					t.Fatal(err)
 				}
 				clock.Store(exp)
@@ -380,7 +380,7 @@ func TestRetainedHistoryBudgetEndToEnd(t *testing.T) {
 			case "pressure":
 				// The storage limit must skip an entirely held record.
 			default:
-				if err := n.e.DeleteItem(bg, DeleteItemRequest{ID: r.HistoryID, ExpectedRevision: 1}); err != nil {
+				if err := n.e.DeleteItem(bg, api.DeleteItemRequest{ID: r.HistoryID, ExpectedRevision: 1}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -393,7 +393,7 @@ func TestRetainedHistoryBudgetEndToEnd(t *testing.T) {
 			}
 			release(a)
 			over := strings.Repeat("z", limit-size+1)
-			if _, err := n.e.ImportContent(bg, ContentInput{Representations: []api.RepresentationInput{rep(MimeText, over)}}); code(err) != api.CodeResourceExhausted {
+			if _, err := n.e.ImportContent(bg, api.ContentInput{Representations: []api.RepresentationInput{rep(MimeText, over)}}); code(err) != api.CodeResourceExhausted {
 				t.Fatalf("one byte over budget with an open reader: %v", err)
 			}
 			if _, err := n.e.GetItem(bg, r.HistoryID); mode == "pressure" && err != nil {
@@ -429,7 +429,7 @@ func TestHistoryReclaimBeyondHeldPageEndToEnd(t *testing.T) {
 	var rows []api.HistoryID
 	for i := range held + 2 {
 		key := fmt.Sprintf("page-%d", i)
-		h, err := n.e.ImportContent(bg, ContentInput{Files: []FileInput{fileIn(key, "a")}})
+		h, err := n.e.ImportContent(bg, api.ContentInput{Files: []api.FileInput{fileIn(key, "a")}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -488,11 +488,11 @@ func TestRetainedHistoryBlobCountsAgainstStorageQuota(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := n.e.DeleteItem(bg, DeleteItemRequest{ID: committed.HistoryID, ExpectedRevision: 1}); err != nil {
+		if err := n.e.DeleteItem(bg, api.DeleteItemRequest{ID: committed.HistoryID, ExpectedRevision: 1}); err != nil {
 			t.Fatal(err)
 		}
 
-		if _, err := n.e.ImportContent(bg, ContentInput{
+		if _, err := n.e.ImportContent(bg, api.ContentInput{
 			Representations: []api.RepresentationInput{rep(MimeText, nextPayload)},
 		}); code(err) != api.CodeResourceExhausted {
 			t.Fatalf("ImportContent(768 KiB) while holding deleted 384 KiB blob = %v, want resource_exhausted", err)
@@ -502,7 +502,7 @@ func TestRetainedHistoryBlobCountsAgainstStorageQuota(t *testing.T) {
 		if err := n.e.ReleaseContent(bg, retained.LeaseID); err != nil {
 			t.Fatal(err)
 		}
-		h2, err := n.e.ImportContent(bg, ContentInput{
+		h2, err := n.e.ImportContent(bg, api.ContentInput{
 			Representations: []api.RepresentationInput{rep(MimeText, nextPayload)},
 		})
 		if err != nil {
@@ -536,7 +536,7 @@ func TestRetainedHistoryBlobCountsAgainstStorageQuota(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if _, err := n.e.ImportContent(bg, ContentInput{
+		if _, err := n.e.ImportContent(bg, api.ContentInput{
 			Representations: []api.RepresentationInput{rep(MimeText, nextPayload)},
 		}); code(err) != api.CodeResourceExhausted {
 			t.Fatalf("ImportContent(768 KiB) while reader holds 384 KiB blob = %v, want resource_exhausted", err)
@@ -550,7 +550,7 @@ func TestRetainedHistoryBlobCountsAgainstStorageQuota(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		h2, err := n.e.ImportContent(bg, ContentInput{
+		h2, err := n.e.ImportContent(bg, api.ContentInput{
 			Representations: []api.RepresentationInput{rep(MimeText, nextPayload)},
 		})
 		if err != nil {

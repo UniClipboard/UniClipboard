@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/plugin"
 )
 
@@ -137,7 +138,7 @@ func TestSubprocessMinimalEnvironment(t *testing.T) {
 	t.Setenv("HTTPS_PROXY", "http://127.0.0.1:17890")
 	t.Setenv("UNIC_TEST_UNRELATED_SECRET", "must-not-leak")
 
-	p, _ := start(t, exeSpec(t, "serve"), Options{}, nil)
+	p, _ := start(t, exeSpec(t, "serve"), api.PluginProcessOptions{}, nil)
 	ac := &fakeAction{id: "probe-env", item: newProc("probe").item}
 	if err := p.(plugin.Actor).Run(context.Background(), ac); err != nil {
 		t.Fatalf("probe-env action failed: %v", err)

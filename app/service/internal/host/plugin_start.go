@@ -85,14 +85,14 @@ func (n *Node) startInstalledPluginLocked(ctx context.Context, id string) error 
 
 func (n *Node) activatePluginLocked(ctx context.Context, s luascripts.Script, id, onError string, values plugin.Config, revision *string, commit func() error) error {
 	spec := s.Manifest.PluginSpec()
-	process := &engine.PluginProcess{Path: s.Executable(), SHA256: s.BinarySHA256, Spec: spec}
+	process := &engineapi.PluginProcess{Path: s.Executable(), SHA256: s.BinarySHA256, Spec: spec}
 	if !spec.ExternalChannels {
 		process.Dir = filepath.Join(n.dataDir, "plugins", "data", id)
 		if err := os.MkdirAll(process.Dir, 0700); err != nil {
 			return &api.Error{Status: 500, Reason: "unavailable", Message: "could not prepare plugin data directory"}
 		}
 	}
-	in := engine.PluginInstance{ID: engineapi.PluginID(id), Process: process, Config: values, OnError: onError, Events: s.Manifest.Events, ImageFilesAsImages: s.Manifest.ImageFilesAsImages}
+	in := engineapi.PluginInstance{ID: engineapi.PluginID(id), Process: process, Config: values, OnError: onError, Events: s.Manifest.Events, ImageFilesAsImages: s.Manifest.ImageFilesAsImages}
 	if err := n.e.StartExternalPlugin(ctx, in, n.cfg.Current().BackendPolicy(id), commit); err != nil {
 		if _, ok := err.(*api.Error); ok {
 			return err

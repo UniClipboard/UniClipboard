@@ -9,28 +9,27 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/uniclipboard/unic/engine"
 	engapi "github.com/uniclipboard/unic/engine/api"
 )
 
 // AuditBackend is the optional local-service backend interface for local audit queries.
 type AuditBackend interface {
-	ListAuditTraces(context.Context, engine.AuditListQuery) (engine.AuditListResult, error)
-	GetAuditTrace(context.Context, string) (engine.AuditTraceDetail, bool, error)
-	RecordCaptureBlock(context.Context, engine.CaptureBlockReport) (string, error)
+	ListAuditTraces(context.Context, engapi.AuditListQuery) (engapi.AuditListResult, error)
+	GetAuditTrace(context.Context, string) (engapi.AuditTraceDetail, bool, error)
+	RecordCaptureBlock(context.Context, engapi.CaptureBlockReport) (string, error)
 }
 
 // AuditManagementBackend is the optional local-service interface for audit management.
 type AuditManagementBackend interface {
-	ExportAudit(context.Context, string, engine.AuditListQuery, io.Writer) error
-	ClearAudit(context.Context) (engine.AuditTraceDetail, error)
+	ExportAudit(context.Context, string, engapi.AuditListQuery, io.Writer) error
+	ClearAudit(context.Context) (engapi.AuditTraceDetail, error)
 	SetAuditRetention(context.Context, int) error
 }
 
 // AuditPerfBackend is the optional local-service interface for plugin performance statistics.
 type AuditPerfBackend interface {
-	GetAuditPluginPerf(context.Context, engine.AuditPluginPerfQuery) (engine.AuditPluginPerfResult, error)
-	GetAuditBackgroundPerf(context.Context, engine.AuditBackgroundPerfQuery) (engapi.AuditBackgroundPerfResult, error)
+	GetAuditPluginPerf(context.Context, engapi.AuditPluginPerfQuery) (engapi.AuditPluginPerfResult, error)
+	GetAuditBackgroundPerf(context.Context, engapi.AuditBackgroundPerfQuery) (engapi.AuditBackgroundPerfResult, error)
 	RegisterAuditPerfProcess(role string, pid int) bool
 	UnregisterAuditPerfProcess(role string, expectedPID int) bool
 }
@@ -38,13 +37,13 @@ type AuditPerfBackend interface {
 const AuditExportStatusTrailer = "Unic-Audit-Export-Status"
 
 // ListAuditTraces queries paginated local audit traces and collection availability.
-func (c *Client) ListAuditTraces(ctx context.Context, q engine.AuditListQuery) (out engine.AuditListResult, err error) {
+func (c *Client) ListAuditTraces(ctx context.Context, q engapi.AuditListQuery) (out engapi.AuditListResult, err error) {
 	err = c.do(ctx, "GET", auditQueryPath("/v1/audit/traces", q), nil, &out)
 	return out, err
 }
 
 // GetAuditPluginPerf queries per-plugin CPU and memory statistics for the given window.
-func (c *Client) GetAuditPluginPerf(ctx context.Context, q engine.AuditPluginPerfQuery) (out engine.AuditPluginPerfResult, err error) {
+func (c *Client) GetAuditPluginPerf(ctx context.Context, q engapi.AuditPluginPerfQuery) (out engapi.AuditPluginPerfResult, err error) {
 	vals := url.Values{}
 	if v := strings.TrimSpace(q.Window); v != "" {
 		vals.Set("window", v)
@@ -67,7 +66,7 @@ func (c *Client) GetAuditPluginPerf(ctx context.Context, q engine.AuditPluginPer
 }
 
 // GetAuditBackgroundPerf queries historical GUI-free performance sessions.
-func (c *Client) GetAuditBackgroundPerf(ctx context.Context, q engine.AuditBackgroundPerfQuery) (out engapi.AuditBackgroundPerfResult, err error) {
+func (c *Client) GetAuditBackgroundPerf(ctx context.Context, q engapi.AuditBackgroundPerfQuery) (out engapi.AuditBackgroundPerfResult, err error) {
 	vals := url.Values{}
 	if q.SinceMs > 0 {
 		vals.Set("since_ms", strconv.FormatInt(q.SinceMs, 10))
@@ -104,7 +103,7 @@ func (c *Client) UnregisterAuditPerfProcess(ctx context.Context, role string, ex
 	}{Role: role, ExpectedPID: expectedPID}, nil, http.StatusNoContent)
 }
 
-func auditQueryPath(path string, q engine.AuditListQuery) string {
+func auditQueryPath(path string, q engapi.AuditListQuery) string {
 	vals := url.Values{}
 	for _, kv := range []struct{ k, v string }{
 		{"kind", q.Kind},
@@ -138,13 +137,13 @@ func auditQueryPath(path string, q engine.AuditListQuery) string {
 }
 
 // GetAuditTrace fetches the ordered steps, attempts, and evidence completeness for one trace.
-func (c *Client) GetAuditTrace(ctx context.Context, traceID string) (out engine.AuditTraceDetail, err error) {
+func (c *Client) GetAuditTrace(ctx context.Context, traceID string) (out engapi.AuditTraceDetail, err error) {
 	err = c.do(ctx, "GET", "/v1/audit/traces/"+url.PathEscape(traceID), nil, &out)
 	return out, err
 }
 
 // RecordCaptureBlock reports a content-free host pre-read capture block.
-func (c *Client) RecordCaptureBlock(ctx context.Context, rep engine.CaptureBlockReport) (string, error) {
+func (c *Client) RecordCaptureBlock(ctx context.Context, rep engapi.CaptureBlockReport) (string, error) {
 	var out struct {
 		TraceID string `json:"trace_id"`
 	}
@@ -155,7 +154,7 @@ func (c *Client) RecordCaptureBlock(ctx context.Context, rep engine.CaptureBlock
 }
 
 // ExportAudit streams matching trace details to dst. Callers must discard dst on error.
-func (c *Client) ExportAudit(ctx context.Context, format string, q engine.AuditListQuery, dst io.Writer) error {
+func (c *Client) ExportAudit(ctx context.Context, format string, q engapi.AuditListQuery, dst io.Writer) error {
 	if (format != "csv" && format != "jsonl") || dst == nil {
 		return &Error{Message: "invalid audit export options", Reason: "invalid_argument"}
 	}
@@ -197,7 +196,7 @@ func (c *Client) ExportAudit(ctx context.Context, format string, q engine.AuditL
 }
 
 // ClearAudit clears the log and returns the committed receipt.
-func (c *Client) ClearAudit(ctx context.Context) (out engine.AuditTraceDetail, err error) {
+func (c *Client) ClearAudit(ctx context.Context) (out engapi.AuditTraceDetail, err error) {
 	err = c.do(ctx, "POST", "/v1/audit/clear", nil, &out)
 	return out, err
 }

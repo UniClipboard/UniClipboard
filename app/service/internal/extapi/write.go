@@ -19,10 +19,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/engine/api/directory"
 	"github.com/uniclipboard/unic/internal/clip"
-	"github.com/uniclipboard/unic/internal/directory"
 )
 
 const (
@@ -42,7 +41,7 @@ var (
 )
 
 type upload struct {
-	input                engine.ContentInput
+	input                engineapi.ContentInput
 	files                []*os.File
 	fileHashes           [][32]byte
 	representationHashes [][32]byte
@@ -317,7 +316,7 @@ func (u *upload) stageFile(part *multipart.Part, name string) failure {
 		return stagingFailure
 	}
 	format := safeFileMIME(part.Header.Get("Content-Type"))
-	u.input.Files = append(u.input.Files, engine.FileInput{Reader: file, Size: size, Name: name, MIME: format})
+	u.input.Files = append(u.input.Files, engineapi.FileInput{Reader: file, Size: size, Name: name, MIME: format})
 	u.fileHashes = append(u.fileHashes, [32]byte(digest.Sum(nil)))
 	return failure{}
 }
@@ -415,7 +414,7 @@ func (h *Handler) claimWrite(key string, digest [32]byte) (*writeRecord, bool, f
 	return record, true, failure{}
 }
 
-func (h *Handler) performWrite(ctx context.Context, input engine.ContentInput, mode string, syncEnabled bool) writeOutcome {
+func (h *Handler) performWrite(ctx context.Context, input engineapi.ContentInput, mode string, syncEnabled bool) writeOutcome {
 	available := h.backend.ExternalSystemAvailable()
 	if mode == "auto" {
 		mode = "sync"

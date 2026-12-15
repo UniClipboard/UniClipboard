@@ -69,7 +69,7 @@ func TestLocalOnlyMergeSubmitAndPanelApplySkipsSyncAndCue(t *testing.T) {
 	n, err := Open(ctx, Options{
 		Dir:      dir,
 		Settings: config.Static(cfg),
-		Plugins:  []engine.PluginInstance{{Plugin: &testCueURLPlugin{}}},
+		Plugins:  []engineapi.PluginInstance{{Plugin: &testCueURLPlugin{}}},
 	})
 	if err != nil {
 		t.Fatalf("Open: %v", err)

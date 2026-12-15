@@ -71,7 +71,7 @@ func PersistentRef(p *content.Part) string {
 	if p.Cache != "" {
 		return "cache:" + p.Cache
 	}
-	if ps, ok := p.Source.(content.PersistentFileSource); ok {
+	if ps, ok := p.Source.(api.PersistentFileSource); ok {
 		return ps.PersistentRef()
 	}
 	return ""

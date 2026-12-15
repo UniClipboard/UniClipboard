@@ -60,7 +60,7 @@ func writeBoard(b Board, s clip.Snapshot, expected string) (string, error) {
 }
 
 type Engine interface {
-	ImportContent(context.Context, engine.ContentInput) (engineapi.ContentHandle, error)
+	ImportContent(context.Context, engineapi.ContentInput) (engineapi.ContentHandle, error)
 	RetainContent(context.Context, engineapi.ContentID) (engineapi.ContentHandle, error)
 	ReleaseContent(context.Context, engineapi.LeaseID) error
 	ReadContent(context.Context, engineapi.LeaseID, engineapi.PartID) (io.ReadCloser, error)
@@ -68,12 +68,12 @@ type Engine interface {
 	FileReference(context.Context, engineapi.LeaseID, engineapi.PartID) (string, error)
 	ObserveClipboard(context.Context, engineapi.Observation) (engineapi.ObservationResult, error)
 	BeginApply(context.Context, engineapi.ApplyRequest) (engineapi.ApplyTicket, error)
-	BeginApplyHistory(context.Context, engine.ApplyHistoryRequest) (engineapi.ApplyTicket, error)
+	BeginApplyHistory(context.Context, engineapi.ApplyHistoryRequest) (engineapi.ApplyTicket, error)
 	ReportApplyResult(context.Context, engineapi.ApplyResult) error
 	ListReceived(context.Context) ([]engineapi.ReceivedContent, error)
 	DismissReceived(context.Context, engineapi.ReceiptID) error
 	ReconcileClipboardFiles(context.Context, []string) error
-	SubmitContent(context.Context, engine.SubmitRequest) (engineapi.OperationID, error)
+	SubmitContent(context.Context, engineapi.SubmitRequest) (engineapi.OperationID, error)
 	SyncRestoredHistory(context.Context, engineapi.ApplyToken, engineapi.LeaseID) (engineapi.RestoreSyncResult, error)
 }
 type Local struct{ *engine.Engine }

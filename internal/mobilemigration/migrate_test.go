@@ -251,7 +251,7 @@ func TestIOSAppGroupMigrationCompletePartialRepairAndIdempotence(t *testing.T) {
 		t.Fatalf("engine.New: %v", err)
 	}
 	defer func() { _ = eng.Close(ctx) }()
-	page, err := eng.ListHistory(ctx, engine.ListHistoryRequest{Limit: 20})
+	page, err := eng.ListHistory(ctx, engineapi.ListHistoryRequest{Limit: 20})
 	if err != nil {
 		t.Fatalf("ListHistory: %v", err)
 	}

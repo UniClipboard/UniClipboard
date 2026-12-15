@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -69,7 +68,7 @@ func TestHostCueLifecycleConcurrencyAndPrivacy(t *testing.T) {
 	n, err := Open(ctx, Options{
 		Dir:      hostCueTestDir(t),
 		Settings: config.Static(cfg),
-		Plugins:  []engine.PluginInstance{{Plugin: actPlugin}},
+		Plugins:  []engineapi.PluginInstance{{Plugin: actPlugin}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -185,7 +184,7 @@ func TestHostCueDisabledSuppressesSlot(t *testing.T) {
 	n, err := Open(ctx, Options{
 		Dir:      hostCueTestDir(t),
 		Settings: config.Static(cfg),
-		Plugins:  []engine.PluginInstance{{Plugin: &testCueURLPlugin{}}},
+		Plugins:  []engineapi.PluginInstance{{Plugin: &testCueURLPlugin{}}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -215,7 +214,7 @@ func TestHostQuickOpenAndPluginPriorityRanking(t *testing.T) {
 	n, err := Open(ctx, Options{
 		Dir:      hostCueTestDir(t),
 		Settings: config.Static(cfg),
-		Plugins:  []engine.PluginInstance{{Plugin: actPlugin}},
+		Plugins:  []engineapi.PluginInstance{{Plugin: actPlugin}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -278,7 +277,7 @@ func TestHostCueLocalCopyAntiSpamGate(t *testing.T) {
 	n, err := Open(ctx, Options{
 		Dir:      hostCueTestDir(t),
 		Settings: config.Static(cfg),
-		Plugins:  []engine.PluginInstance{{Plugin: &testCueURLPlugin{}}},
+		Plugins:  []engineapi.PluginInstance{{Plugin: &testCueURLPlugin{}}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -312,7 +311,7 @@ func TestHostCueLocalCopyAntiSpamGate(t *testing.T) {
 	n2, err := Open(ctx, Options{
 		Dir:      hostCueTestDir(t),
 		Settings: config.Static(cfgOptIn),
-		Plugins:  []engine.PluginInstance{{Plugin: &testCueURLPlugin{}}},
+		Plugins:  []engineapi.PluginInstance{{Plugin: &testCueURLPlugin{}}},
 	})
 	if err != nil {
 		t.Fatal(err)

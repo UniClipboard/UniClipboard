@@ -136,8 +136,6 @@ func (p *PerfTracker) Due() bool {
 	return time.Since(p.lastSample) >= 2*time.Second
 }
 
-type perfProbe = func(int) procmetrics.Snapshot
-
 type perfReading struct {
 	id, runtime string
 	pid         int
@@ -193,7 +191,7 @@ func (p *PerfTracker) changeHost(id string, pid, expected int) int {
 
 // SetHost applies registrations and conditional exits. Recheck membership
 // after the OS probe so a late exit cannot remove a replacement.
-func (p *PerfTracker) SetHost(role string, pid, expected int, probe perfProbe) bool {
+func (p *PerfTracker) SetHost(role string, pid, expected int, probe func(int) procmetrics.Snapshot) bool {
 	id := perfRole(role)
 	if id == "" || expected < 0 {
 		return false
@@ -244,7 +242,7 @@ func (u *perfUpdate) stopHost(r *perfRecord) {
 
 // SamplePerf takes a snapshot of host membership before calling plugin code
 // or probing PIDs. Neither the SDK nor the tracker is locked during probes.
-func SamplePerf[ID ~string](p *PerfTracker, instances map[ID]plugin.Plugin, probe perfProbe, now time.Time, tick bool) {
+func SamplePerf[ID ~string](p *PerfTracker, instances map[ID]plugin.Plugin, probe func(int) procmetrics.Snapshot, now time.Time, tick bool) {
 	p.mu.Lock()
 	readings := make([]perfReading, 0, len(instances)+len(p.hosts)+1)
 	pending := p.pendingGUI

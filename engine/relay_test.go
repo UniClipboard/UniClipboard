@@ -186,7 +186,7 @@ func startRelayTestEngineWithPlugin(t *testing.T, name, relayURL string, relayEn
 		opts.DataDir = dir
 	}
 	opts.Settings = settings
-	opts.Plugins = []engine.PluginInstance{{Plugin: p, Builtin: true}}
+	opts.Plugins = []engineapi.PluginInstance{{Plugin: p, Builtin: true}}
 	eng, err := engine.New(context.Background(), opts)
 	if err != nil {
 		t.Fatalf("engine.New(%s): %v", name, err)
@@ -233,7 +233,7 @@ func pairAndConnect(t *testing.T, a, b *engine.Engine) (aID, bID string) {
 		return ticket != ""
 	})
 
-	if _, err := a.JoinByTicket(ctx, engine.JoinTicketRequest{RequestID: "join-ab", Ticket: ticket}); err != nil {
+	if _, err := a.JoinByTicket(ctx, engineapi.JoinTicketRequest{RequestID: "join-ab", Ticket: ticket}); err != nil {
 		t.Fatalf("JoinByTicket: %v", err)
 	}
 
@@ -315,7 +315,7 @@ func TestHybridRelayFallbackSingleAndMultiChunkAndRevocation(t *testing.T) {
 
 	// 1. While P2P is ONLINE: sending text must use P2P and make ZERO relay uploads.
 	p2pText := []byte("direct-over-p2p")
-	leaseP2P, err := a.ImportContent(ctx, engine.ContentInput{
+	leaseP2P, err := a.ImportContent(ctx, engineapi.ContentInput{
 		Representations: []engineapi.RepresentationInput{{MIME: engine.MimeText, Size: int64(len(p2pText)), Reader: bytes.NewReader(p2pText)}},
 	})
 	if err != nil {
@@ -348,7 +348,7 @@ func TestHybridRelayFallbackSingleAndMultiChunkAndRevocation(t *testing.T) {
 
 	// 2a. 0-wait single-chunk (1-RTT) text transfer over E2EE HTTP relay.
 	relayText := []byte("instant-via-e2ee-relay")
-	leaseRelay1, err := a.ImportContent(ctx, engine.ContentInput{
+	leaseRelay1, err := a.ImportContent(ctx, engineapi.ContentInput{
 		Representations: []engineapi.RepresentationInput{{MIME: engine.MimeText, Size: int64(len(relayText)), Reader: bytes.NewReader(relayText)}},
 	})
 	if err != nil {
@@ -373,7 +373,7 @@ func TestHybridRelayFallbackSingleAndMultiChunkAndRevocation(t *testing.T) {
 
 	// Verify Mac received the text via relay SSE and acked (server cleaned up).
 	waitUntil(t, 5*time.Second, "Mac received relay text", func() bool {
-		page, err := b.ListHistory(ctx, engine.ListHistoryRequest{Limit: 10})
+		page, err := b.ListHistory(ctx, engineapi.ListHistoryRequest{Limit: 10})
 		if err != nil {
 			return false
 		}
@@ -410,8 +410,8 @@ func TestHybridRelayFallbackSingleAndMultiChunkAndRevocation(t *testing.T) {
 	if err := os.WriteFile(tmpFile, fileBytes, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	leaseFile, err := a.ImportContent(ctx, engine.ContentInput{
-		Files: []engine.FileInput{{Name: "sample.bin", Size: int64(len(fileBytes)), Source: &memFileSource{path: tmpFile, size: int64(len(fileBytes))}}},
+	leaseFile, err := a.ImportContent(ctx, engineapi.ContentInput{
+		Files: []engineapi.FileInput{{Name: "sample.bin", Size: int64(len(fileBytes)), Source: &memFileSource{path: tmpFile, size: int64(len(fileBytes))}}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -435,7 +435,7 @@ func TestHybridRelayFallbackSingleAndMultiChunkAndRevocation(t *testing.T) {
 
 	// Verify Mac assembled and committed the multi-chunk file with identical SHA-256.
 	waitUntil(t, 10*time.Second, "Mac received multi-chunk file", func() bool {
-		page, err := b.ListHistory(ctx, engine.ListHistoryRequest{Limit: 10})
+		page, err := b.ListHistory(ctx, engineapi.ListHistoryRequest{Limit: 10})
 		if err != nil {
 			return false
 		}
@@ -474,11 +474,11 @@ func TestHybridRelayFallbackSingleAndMultiChunkAndRevocation(t *testing.T) {
 			phoneDev = d
 		}
 	}
-	if err := b.UnpairDevice(ctx, engine.UnpairDeviceRequest{ID: phoneDev.ID, ExpectedRevision: phoneDev.Revision}); err != nil {
+	if err := b.UnpairDevice(ctx, engineapi.UnpairDeviceRequest{ID: phoneDev.ID, ExpectedRevision: phoneDev.Revision}); err != nil {
 		t.Fatalf("UnpairDevice: %v", err)
 	}
 	blockedText := []byte("after-unpair")
-	leaseBlocked, _ := a.ImportContent(ctx, engine.ContentInput{
+	leaseBlocked, _ := a.ImportContent(ctx, engineapi.ContentInput{
 		Representations: []engineapi.RepresentationInput{{MIME: engine.MimeText, Size: int64(len(blockedText)), Reader: bytes.NewReader(blockedText)}},
 	})
 	resBlocked, err := a.CommitContent(ctx, engineapi.CommitRequest{
@@ -573,8 +573,8 @@ func TestHybridRelayMidReceiveDiscardDeletesServerTransfer(t *testing.T) {
 	if err := os.WriteFile(tmpFile, payload, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	lease, err := a.ImportContent(ctx, engine.ContentInput{
-		Files: []engine.FileInput{{Name: "discard.bin", Size: int64(len(payload)), Source: &memFileSource{path: tmpFile, size: int64(len(payload))}}},
+	lease, err := a.ImportContent(ctx, engineapi.ContentInput{
+		Files: []engineapi.FileInput{{Name: "discard.bin", Size: int64(len(payload)), Source: &memFileSource{path: tmpFile, size: int64(len(payload))}}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -620,7 +620,7 @@ func TestHybridRelayMidReceiveDiscardDeletesServerTransfer(t *testing.T) {
 	waitUntil(t, 5*time.Second, "relay server deleted discarded transfer", func() bool {
 		return srv.ActiveTransferCount() == 0 && srv.StoredObjectCount() == 0
 	})
-	page, err := b.ListHistory(ctx, engine.ListHistoryRequest{Limit: 10})
+	page, err := b.ListHistory(ctx, engineapi.ListHistoryRequest{Limit: 10})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -677,7 +677,7 @@ func TestHybridRelayRejectsOversizedOfflinePayload(t *testing.T) {
 	// Equal plaintext bytes do not fit once the encrypted header and GCM tag
 	// are added. The sender should reject this before it creates a transfer.
 	bigText := bytes.Repeat([]byte("A"), 64<<10)
-	lease, err := a.ImportContent(ctx, engine.ContentInput{
+	lease, err := a.ImportContent(ctx, engineapi.ContentInput{
 		Representations: []engineapi.RepresentationInput{{MIME: engine.MimeText, Size: int64(len(bigText)), Reader: bytes.NewReader(bigText)}},
 	})
 	if err != nil {
@@ -825,8 +825,8 @@ func TestHybridRelayLevel3MidTransferP2PHandoff(t *testing.T) {
 	if err := os.WriteFile(tmpFile, payload, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	lease, err := a.ImportContent(ctx, engine.ContentInput{
-		Files: []engine.FileInput{{Name: "handoff8m.bin", Size: int64(len(payload)), Source: &memFileSource{path: tmpFile, size: int64(len(payload))}}},
+	lease, err := a.ImportContent(ctx, engineapi.ContentInput{
+		Files: []engineapi.FileInput{{Name: "handoff8m.bin", Size: int64(len(payload)), Source: &memFileSource{path: tmpFile, size: int64(len(payload))}}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -873,7 +873,7 @@ func TestHybridRelayLevel3MidTransferP2PHandoff(t *testing.T) {
 
 	// Verify Mac committed the 8 MiB file EXACTLY ONCE with identical SHA-256.
 	waitUntil(t, 5*time.Second, "Mac committed handoff file", func() bool {
-		page, err := b.ListHistory(ctx, engine.ListHistoryRequest{Limit: 10})
+		page, err := b.ListHistory(ctx, engineapi.ListHistoryRequest{Limit: 10})
 		if err != nil {
 			return false
 		}
@@ -974,8 +974,8 @@ func TestHybridRelayP2PDropMidHandoffReverseFallbackToHTTP(t *testing.T) {
 	if err := os.WriteFile(tmpFile, payload, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	lease, err := a.ImportContent(ctx, engine.ContentInput{
-		Files: []engine.FileInput{{Name: "fallback8m.bin", Size: int64(len(payload)), Source: &memFileSource{path: tmpFile, size: int64(len(payload))}}},
+	lease, err := a.ImportContent(ctx, engineapi.ContentInput{
+		Files: []engineapi.FileInput{{Name: "fallback8m.bin", Size: int64(len(payload)), Source: &memFileSource{path: tmpFile, size: int64(len(payload))}}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1037,7 +1037,7 @@ func TestHybridRelayP2PDropMidHandoffReverseFallbackToHTTP(t *testing.T) {
 
 	// Receiver must assemble chunks across HTTP + P2P + reverse-fallback HTTP with identical SHA-256 and 0 duplicates.
 	waitUntil(t, 15*time.Second, "Mac assembled file after reverse fallback", func() bool {
-		page, err := b.ListHistory(ctx, engine.ListHistoryRequest{Limit: 10})
+		page, err := b.ListHistory(ctx, engineapi.ListHistoryRequest{Limit: 10})
 		if err != nil {
 			return false
 		}
@@ -1136,8 +1136,8 @@ func TestHybridRelayMidHandoffDiscardStopsSender(t *testing.T) {
 	if err := os.WriteFile(tmpFile, payload, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	lease, err := a.ImportContent(ctx, engine.ContentInput{
-		Files: []engine.FileInput{{Name: "discardhandoff8m.bin", Size: int64(len(payload)), Source: &memFileSource{path: tmpFile, size: int64(len(payload))}}},
+	lease, err := a.ImportContent(ctx, engineapi.ContentInput{
+		Files: []engineapi.FileInput{{Name: "discardhandoff8m.bin", Size: int64(len(payload)), Source: &memFileSource{path: tmpFile, size: int64(len(payload))}}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1219,7 +1219,7 @@ func TestHybridRelayMidHandoffDiscardStopsSender(t *testing.T) {
 	waitUntil(t, 5*time.Second, "relay server deleted discarded handoff transfer", func() bool {
 		return srv.ActiveTransferCount() == 0
 	})
-	page, err := b.ListHistory(ctx, engine.ListHistoryRequest{Limit: 10})
+	page, err := b.ListHistory(ctx, engineapi.ListHistoryRequest{Limit: 10})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1364,8 +1364,8 @@ func TestHybridRelayOfferFlapReplacementAvoidsExtraHTTPBatch(t *testing.T) {
 	if err := os.WriteFile(tmpFile, payload, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	lease, err := a.ImportContent(ctx, engine.ContentInput{
-		Files: []engine.FileInput{{Name: "offerflap8m.bin", Size: int64(len(payload)), Source: &memFileSource{path: tmpFile, size: int64(len(payload))}}},
+	lease, err := a.ImportContent(ctx, engineapi.ContentInput{
+		Files: []engineapi.FileInput{{Name: "offerflap8m.bin", Size: int64(len(payload)), Source: &memFileSource{path: tmpFile, size: int64(len(payload))}}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1415,7 +1415,7 @@ func TestHybridRelayOfferFlapReplacementAvoidsExtraHTTPBatch(t *testing.T) {
 	}
 
 	waitUntil(t, 5*time.Second, "Mac committed handoff file", func() bool {
-		page, err := b.ListHistory(ctx, engine.ListHistoryRequest{Limit: 10})
+		page, err := b.ListHistory(ctx, engineapi.ListHistoryRequest{Limit: 10})
 		if err != nil {
 			return false
 		}

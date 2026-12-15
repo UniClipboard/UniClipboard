@@ -76,7 +76,7 @@ func TestClipboardEchoE2E(t *testing.T) {
 		}
 		return n
 	}
-	stage := func(t *testing.T, node node, in ContentInput) api.LeaseID {
+	stage := func(t *testing.T, node node, in api.ContentInput) api.LeaseID {
 		t.Helper()
 		h, err := node.e.ImportContent(ctx, in)
 		if err != nil {
@@ -127,19 +127,19 @@ func TestClipboardEchoE2E(t *testing.T) {
 			}
 		}
 	}
-	capture := func(t *testing.T, in ContentInput, want api.Disposition) {
+	capture := func(t *testing.T, in api.ContentInput, want api.Disposition) {
 		t.Helper()
 		before := sendCount(t, phone)
 		got, err := phone.e.ObserveClipboard(ctx, nextObservation(stage(t, phone, in)))
 		check(t, phone, got, err, want, before)
 	}
-	text := func(s string) ContentInput {
-		return ContentInput{Representations: []api.RepresentationInput{rep(MimeText, s)}}
+	text := func(s string) api.ContentInput {
+		return api.ContentInput{Representations: []api.RepresentationInput{rep(MimeText, s)}}
 	}
-	file := func(s string) ContentInput {
-		return ContentInput{Files: []FileInput{fileIn("clipboard-fixture.txt", s)}}
+	file := func(s string) api.ContentInput {
+		return api.ContentInput{Files: []api.FileInput{fileIn("clipboard-fixture.txt", s)}}
 	}
-	picture := func(t *testing.T, shade uint8, compression png.CompressionLevel) ContentInput {
+	picture := func(t *testing.T, shade uint8, compression png.CompressionLevel) api.ContentInput {
 		t.Helper()
 		img := image.NewGray(image.Rect(0, 0, 2, 2))
 		img.SetGray(0, 0, color.Gray{Y: shade})
@@ -148,7 +148,7 @@ func TestClipboardEchoE2E(t *testing.T) {
 		if err := enc.Encode(&data, img); err != nil {
 			t.Fatal(err)
 		}
-		return ContentInput{Representations: []api.RepresentationInput{{
+		return api.ContentInput{Representations: []api.RepresentationInput{{
 			MIME: MimePNG, Size: int64(data.Len()), Reader: bytes.NewReader(data.Bytes()),
 		}}}
 	}
@@ -180,8 +180,8 @@ func TestClipboardEchoE2E(t *testing.T) {
 		capture(t, text("text-B"), api.DispSubmitted)
 	})
 	run("rich-text-fingerprint", func(t *testing.T) {
-		richText := func(plain, html string) ContentInput {
-			return ContentInput{Representations: []api.RepresentationInput{rep(MimeText, plain), rep(MimeHTML, html)}}
+		richText := func(plain, html string) api.ContentInput {
+			return api.ContentInput{Representations: []api.RepresentationInput{rep(MimeText, plain), rep(MimeHTML, html)}}
 		}
 		rc := send(t, mac, phone, stage(t, mac, richText("rich", "<b>rich</b>")), phoneID)
 		if len(rc.Content.Parts) != 2 {
@@ -193,8 +193,8 @@ func TestClipboardEchoE2E(t *testing.T) {
 		capture(t, text("other"), api.DispSubmitted)
 	})
 	run("plain-to-rich-projection", func(t *testing.T) {
-		richText := func(plain, html string) ContentInput {
-			return ContentInput{Representations: []api.RepresentationInput{rep(MimeText, plain), rep(MimeHTML, html)}}
+		richText := func(plain, html string) api.ContentInput {
+			return api.ContentInput{Representations: []api.RepresentationInput{rep(MimeText, plain), rep(MimeHTML, html)}}
 		}
 		send(t, mac, phone, stage(t, mac, text("plain-proj")), phoneID)
 		capture(t, richText("plain-proj", "<p>plain-proj</p>"), api.DispLocalOnly)
@@ -210,6 +210,7 @@ func TestClipboardEchoE2E(t *testing.T) {
 			err    error
 		}
 		done := make(chan outcome, 1)
+		started := time.Now()
 		go func() {
 			result, err := phone.e.ObserveClipboard(ctx, observation)
 			done <- outcome{result: result, err: err}
@@ -220,7 +221,9 @@ func TestClipboardEchoE2E(t *testing.T) {
 			_, sequence := phone.e.clip.CheckpointLocked()
 			return sequence == observation.Sequence
 		})
-		send(t, mac, phone, remoteLease, phoneID)
+		admitted := time.Since(started)
+		rc := send(t, mac, phone, remoteLease, phoneID)
+		t.Logf("observation start to checkpoint=%v, receipt creation=%dms, send completion=%v", admitted, rc.ReceivedAtMs-started.UnixMilli(), time.Since(started))
 		got := <-done
 		check(t, phone, got.result, got.err, api.DispLocalOnly, before)
 	})
@@ -236,11 +239,11 @@ func TestClipboardEchoE2E(t *testing.T) {
 		capture(t, file("file-B"), api.DispSubmitted)
 	})
 	run("unordered-file-batch", func(t *testing.T) {
-		a := func() FileInput { return fileIn("clipboard-A.txt", "batch-A") }
-		b := func() FileInput { return fileIn("clipboard-B.txt", "batch-B") }
-		send(t, mac, phone, stage(t, mac, ContentInput{Files: []FileInput{a(), b()}}), phoneID)
-		capture(t, ContentInput{Files: []FileInput{b(), a()}}, api.DispLocalOnly)
-		capture(t, ContentInput{Files: []FileInput{
+		a := func() api.FileInput { return fileIn("clipboard-A.txt", "batch-A") }
+		b := func() api.FileInput { return fileIn("clipboard-B.txt", "batch-B") }
+		send(t, mac, phone, stage(t, mac, api.ContentInput{Files: []api.FileInput{a(), b()}}), phoneID)
+		capture(t, api.ContentInput{Files: []api.FileInput{b(), a()}}, api.DispLocalOnly)
+		capture(t, api.ContentInput{Files: []api.FileInput{
 			fileIn("clipboard-A.txt", "batch-B"), fileIn("clipboard-B.txt", "batch-A"),
 		}}, api.DispSubmitted)
 	})

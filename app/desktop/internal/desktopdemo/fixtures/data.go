@@ -27,7 +27,7 @@ type Data struct {
 	Tags             []string
 	Backends         []api.SyncBackendInfo
 	Candidates       []api.Candidate
-	AuditTraces      []engine.AuditTraceDetail
+	AuditTraces      []engineapi.AuditTraceDetail
 	Layout, Selected string
 }
 

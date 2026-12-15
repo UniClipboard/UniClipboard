@@ -3,6 +3,7 @@ package observability
 import (
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/audit"
 )
 
@@ -19,7 +20,7 @@ func Register[T any](r *audit.Recorder, ref string, a audit.AttemptRecord, targe
 	count := len(targets)
 	recordAttempt(r, ref, a, audit.StepRecord{
 		Type: audit.StepSyncAttemptStart, Status: audit.StepInFlight, AtMs: a.StartedMs,
-		Meta: &audit.StepMeta{Trigger: a.Trigger, TargetCount: &count},
+		Meta: &api.AuditStepMeta{Trigger: a.Trigger, TargetCount: &count},
 	}, audit.TraceUpdate{StageSync: audit.StagePending, Impact: audit.ImpactPending})
 }
 
@@ -36,7 +37,7 @@ func Skip(r *audit.Recorder, ref string, a audit.AttemptRecord, status audit.Ste
 	}
 	recordAttempt(r, ref, a, audit.StepRecord{
 		Type: audit.StepSyncSkipped, Status: status, AtMs: a.FinishedMs,
-		Meta: &audit.StepMeta{Disposition: a.Disposition, Trigger: a.Trigger},
+		Meta: &api.AuditStepMeta{Disposition: a.Disposition, Trigger: a.Trigger},
 	}, update)
 }
 
@@ -86,6 +87,6 @@ func (d Delivery) Finish(r *audit.Recorder, ref string, a audit.AttemptRecord, c
 	recordAttempt(r, ref, a, audit.StepRecord{
 		Type: audit.StepSyncAttemptFinish, Status: status, AtMs: a.FinishedMs,
 		DurationMs: max(0, a.FinishedMs-createdMs),
-		Meta:       &audit.StepMeta{ConfirmedCount: &d.confirmed, RelayStoredCount: &d.stored, FailedCount: &d.failed},
+		Meta:       &api.AuditStepMeta{ConfirmedCount: &d.confirmed, RelayStoredCount: &d.stored, FailedCount: &d.failed},
 	}, audit.TraceUpdate{StageSync: stage, Impact: impact})
 }

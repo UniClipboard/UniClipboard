@@ -80,7 +80,7 @@ func TestPairCandidateRetriesUntilTheDeviceIsThere(t *testing.T) {
 	fa.pmu.Lock()
 	fa.nextConnectErr = rpc.NewError(rpc.CodeUnavailable)
 	fa.pmu.Unlock()
-	op, err := na.e.PairCandidate(bg, PairCandidateRequest{RequestID: "p1", DeviceID: idA, BackendID: "test.peer"})
+	op, err := na.e.PairCandidate(bg, api.PairCandidateRequest{RequestID: "p1", DeviceID: idA, BackendID: "test.peer"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestCandidatePairingAdmissionEndToEnd(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a, _, c, peer, _, _, conn, tok := candidateSetup(t)
-			req := PairCandidateRequest{RequestID: "pair-once", DeviceID: string(selfID(c.e)), BackendID: "test.peer"}
+			req := api.PairCandidateRequest{RequestID: "pair-once", DeviceID: string(selfID(c.e)), BackendID: "test.peer"}
 			if err := peer.auth.Introduce(bg, rpc.Introduce{
 				ConnectionID: conn, SessionToken: tok,
 				Candidates: []rpc.Candidate{{ID: req.DeviceID, Name: "A", Address: "fake://a"}},
@@ -164,7 +164,7 @@ func rejectCandidateWrite(t *testing.T, a node, abort string, check func()) {
 	}
 }
 
-func failCandidateWrite(t *testing.T, a node, req PairCandidateRequest, abort string) {
+func failCandidateWrite(t *testing.T, a node, req api.PairCandidateRequest, abort string) {
 	t.Helper()
 	if err := a.e.IgnoreCandidate(bg, req.DeviceID, true); err != nil {
 		t.Fatal(err)
@@ -207,7 +207,7 @@ func TestPairCandidateConflictDoesNotPersistRetryRequest(t *testing.T) {
 	_ = na.e.ReleaseContent(bg, h.LeaseID)
 
 	// Reusing "dup-req" for PairCandidate must fail with conflict and leave no retry request behind.
-	if _, err := na.e.PairCandidate(bg, PairCandidateRequest{
+	if _, err := na.e.PairCandidate(bg, api.PairCandidateRequest{
 		RequestID: "dup-req",
 		DeviceID:  idA,
 		BackendID: "test.peer",
@@ -252,7 +252,7 @@ func TestCandidateRetryIsIndependentOfHistorySweepCadence(t *testing.T) {
 	fa.pmu.Lock()
 	fa.nextConnectErr = rpc.NewError(rpc.CodeUnavailable)
 	fa.pmu.Unlock()
-	op, err := na.e.PairCandidate(bg, PairCandidateRequest{RequestID: "indep-retry", DeviceID: idA, BackendID: "test.peer"})
+	op, err := na.e.PairCandidate(bg, api.PairCandidateRequest{RequestID: "indep-retry", DeviceID: idA, BackendID: "test.peer"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -277,7 +277,7 @@ func TestCandidateIgnoreAndIntroducerRemoval(t *testing.T) {
 	fa.pmu.Lock()
 	fa.nextConnectErr = rpc.NewError(rpc.CodeUnavailable)
 	fa.pmu.Unlock()
-	op, err := na.e.PairCandidate(bg, PairCandidateRequest{RequestID: "ignore-pending", DeviceID: idA, BackendID: "test.peer"})
+	op, err := na.e.PairCandidate(bg, api.PairCandidateRequest{RequestID: "ignore-pending", DeviceID: idA, BackendID: "test.peer"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -307,13 +307,13 @@ func TestCandidateIgnoreAndIntroducerRemoval(t *testing.T) {
 	// Removing the introducer drops what only it vouched for, but nothing it
 	// already led to.
 	d, _ := na.e.st.Device(nb.e.ident.DeviceID())
-	if err := na.e.UnpairDevice(bg, UnpairDeviceRequest{ID: d.ID, ExpectedRevision: d.Revision}); err != nil {
+	if err := na.e.UnpairDevice(bg, api.UnpairDeviceRequest{ID: d.ID, ExpectedRevision: d.Revision}); err != nil {
 		t.Fatal(err)
 	}
 	if cs, _ := na.e.ListCandidates(bg); len(cs) != 0 {
 		t.Fatalf("candidate outlived its introducer: %+v", cs)
 	}
-	if _, err := na.e.PairCandidate(bg, PairCandidateRequest{RequestID: "p", DeviceID: idA, BackendID: "test.peer"}); errCode2(err) != api.CodeNotFound {
+	if _, err := na.e.PairCandidate(bg, api.PairCandidateRequest{RequestID: "p", DeviceID: idA, BackendID: "test.peer"}); errCode2(err) != api.CodeNotFound {
 		t.Fatalf("pairing a dropped candidate: %v", err)
 	}
 	writeReceiveE2EReceipt(t, "candidate-ignore.json", map[string]any{

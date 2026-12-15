@@ -19,7 +19,7 @@ import (
 // ExternalProcess is implemented by out-of-process Go plugins that support live replacement.
 type ExternalProcess interface {
 	plugin.Plugin
-	ReplacementSource() (pluginproc.Spec, pluginproc.Options, plugin.Config)
+	ReplacementSource() (pluginproc.Spec, api.PluginProcessOptions, plugin.Config)
 }
 
 // Slot holds one active plugin generation together with its private directory lock.

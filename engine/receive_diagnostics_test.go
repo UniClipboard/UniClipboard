@@ -116,9 +116,9 @@ func TestReceiveFailureDiagnosticsAndStructuredLogs(t *testing.T) {
 	logs := &captureHandler{}
 
 	fa, fb := &fakePeer{}, &fakePeer{}
-	na := newContentNode(t, func(o *Options) { o.Plugins = []PluginInstance{{Plugin: fa}} })
+	na := newContentNode(t, func(o *Options) { o.Plugins = []api.PluginInstance{{Plugin: fa}} })
 	nb := newContentNode(t, func(o *Options) {
-		o.Plugins = []PluginInstance{{Plugin: fb}}
+		o.Plugins = []api.PluginInstance{{Plugin: fb}}
 		o.Logger = slog.New(logs)
 		o.Diagnostics = func(_ context.Context, r api.DiagnosticRecord) {
 			diagMu.Lock()
@@ -271,7 +271,7 @@ func TestSendFailureDiagnosticsAndStructuredLogs(t *testing.T) {
 			fa := &failingSendPeer{sendErr: tc.sendErr}
 			fb := &fakePeer{}
 			na := newContentNode(t, func(o *Options) {
-				o.Plugins = []PluginInstance{{Plugin: fa}}
+				o.Plugins = []api.PluginInstance{{Plugin: fa}}
 				o.Logger = slog.New(logs)
 				o.Diagnostics = func(_ context.Context, r api.DiagnosticRecord) {
 					diagMu.Lock()
@@ -279,7 +279,7 @@ func TestSendFailureDiagnosticsAndStructuredLogs(t *testing.T) {
 					diagMu.Unlock()
 				}
 			})
-			nb := newContentNode(t, func(o *Options) { o.Plugins = []PluginInstance{{Plugin: fb}} })
+			nb := newContentNode(t, func(o *Options) { o.Plugins = []api.PluginInstance{{Plugin: fb}} })
 			bind := []byte("senddiag")
 			if _, ea, _, eb := runHandshake(t, &fa.fakePeer, fb, "s1", nil, bind, bind); ea != nil || eb != nil {
 				t.Fatal(ea, eb)
@@ -307,7 +307,7 @@ func TestSendFailureDiagnosticsAndStructuredLogs(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			h, err := na.e.ImportContent(bg, ContentInput{Files: []FileInput{fileIn("payload.bin", "123456")}})
+			h, err := na.e.ImportContent(bg, api.ContentInput{Files: []api.FileInput{fileIn("payload.bin", "123456")}})
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -11,6 +11,7 @@ import (
 	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/devices"
 	"github.com/uniclipboard/unic/engine/internal/fault"
+	"github.com/uniclipboard/unic/engine/internal/operations"
 	"github.com/uniclipboard/unic/engine/internal/transport/relay"
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/relayclient"
@@ -104,7 +105,7 @@ func (b *PeerBackend) offlineSend(v BackendView, d store.Device, binding store.B
 	key := Target{Backend: b.id, Kind: api.TargetDevice, ID: d.ID}
 	return &peerTarget{
 		b:    b,
-		s:    Session{Peer: d.ID, Binding: binding.ID, BindingRevision: binding.AuthRevision},
+		s:    devices.Session[operations.CatchupClipboard]{Peer: d.ID, Binding: binding.ID, BindingRevision: binding.AuthRevision},
 		view: v, key: key, clip: b.clipOf(v),
 		relay: relayPlan{peerPK: d.PublicKey, route: route, effectiveMax: limit, key: key, view: v, clip: b.wireClipOf(v), rejection: rejection},
 	}, false
@@ -168,71 +169,71 @@ func deleteRelayTransfer(parent context.Context, cli *relayclient.Client, route 
 	_ = cli.DeleteTransferAsSender(ctx, route.MailboxID, route.DeliveryToken, transferID)
 }
 
-func (b *PeerBackend) sendViaRelay(ctx context.Context, plan relayPlan, h DispatchReporter, queued time.Time) (transferFact, error) {
+func (b *PeerBackend) sendViaRelay(ctx context.Context, plan relayPlan, h DispatchReporter, queued time.Time) (Fact, error) {
 	started := time.Now()
 	s := b.s
 	limit, canUseCompatibility, err := b.checkRelaySend(ctx, plan)
 	if err != nil {
-		return transferFact{CanUseCompatibility: canUseCompatibility}, err
+		return Fact{CanUseCompatibility: canUseCompatibility}, err
 	}
 	plan.effectiveMax = limit
 	cli, _, ok := s.Relay.OutboundClient(ctx, plan.route, true)
 	if !ok {
-		return transferFact{CanUseCompatibility: true}, fault.Retryable(fault.New(api.CodeUnavailable, "relay route or credential is unavailable"))
+		return Fact{CanUseCompatibility: true}, fault.Retryable(fault.New(api.CodeUnavailable, "relay route or credential is unavailable"))
 	}
 	checked := time.Now()
 
 	var cleanupPacked func()
 	plan, cleanupPacked, err = s.packRelayImages(ctx, plan)
 	if err != nil {
-		return transferFact{}, err
+		return Fact{}, err
 	}
 	defer cleanupPacked()
 	hdrBytes, err := relaycrypto.EncodePlaintextHeader(plan.clip)
 	if err != nil {
-		return transferFact{}, err
+		return Fact{}, err
 	}
 	bodyBytes := RelayBodySize(plan.clip)
 	if bodyBytes > plan.effectiveMax {
-		return transferFact{CanUseCompatibility: true}, fault.New(api.CodeLimitExceeded, "content exceeds relay size limit")
+		return Fact{CanUseCompatibility: true}, fault.New(api.CodeLimitExceeded, "content exceeds relay size limit")
 	}
 	plainTotal := int64(len(hdrBytes)) + bodyBytes
 	chunkSize, totalChunks, err := relaycrypto.ChunkParams(plainTotal)
 	if err != nil {
-		return transferFact{}, fault.New(api.CodeLimitExceeded, "content too large for relay chunking")
+		return Fact{}, fault.New(api.CodeLimitExceeded, "content too large for relay chunking")
 	}
 	if plainTotal+int64(totalChunks)*relaycrypto.GCMTagSize > plan.effectiveMax {
-		return transferFact{CanUseCompatibility: true}, fault.New(api.CodeLimitExceeded, "encrypted payload exceeds relay limit")
+		return Fact{CanUseCompatibility: true}, fault.New(api.CodeLimitExceeded, "encrypted payload exceeds relay limit")
 	}
 	bodies, err := NewRelayChunkBodies(s.cs, s.recvDir(), plan.view.Set, chunkSize, totalChunks, plainTotal)
 	if err != nil {
-		return transferFact{}, err
+		return Fact{}, err
 	}
 	defer bodies.Close()
 	env, prep, err := s.sealRelayPayload(ctx, cli.Origin(), plan, hdrBytes, chunkSize, totalChunks, bodies.Write)
 	if err != nil {
-		return transferFact{}, err
+		return Fact{}, err
 	}
 	prep.Queue, prep.Checks = started.Sub(queued), checked.Sub(started)
 	if err := b.authorizeCatchupSend(ctx, plan.key.ID, plan.view); err != nil {
-		return transferFact{}, err
+		return Fact{}, err
 	}
 	if _, ok := s.Relay.CurrentPeerRoute(plan.route); !ok {
-		return transferFact{CanUseCompatibility: true}, fault.Retryable(fault.New(api.CodeUnavailable, "relay route is unavailable"))
+		return Fact{CanUseCompatibility: true}, fault.Retryable(fault.New(api.CodeUnavailable, "relay route is unavailable"))
 	}
 	return b.uploadRelay(ctx, plan, h, cli, env, bodies, prep)
 }
 
-func (b *PeerBackend) uploadRelay(ctx context.Context, plan relayPlan, h DispatchReporter, cli *relayclient.Client, env relaycrypto.Envelope, bodies RelayBodies, prep *relayclient.CreatePreparation) (transferFact, error) {
+func (b *PeerBackend) uploadRelay(ctx context.Context, plan relayPlan, h DispatchReporter, cli *relayclient.Client, env relaycrypto.Envelope, bodies RelayBodies, prep *relayclient.CreatePreparation) (Fact, error) {
 	totalChunks, totalCT := env.TotalChunks, env.TotalCiphertextBytes
 	createResp, err := relay.Create(ctx, cli, plan.delivery(env), bodies, prep, plan.reservationCleanup, plan.clip.Hedged, isTextOnlySendSet(plan.view.Set))
 	if errors.Is(err, relay.ErrReservation) {
-		return transferFact{}, fault.New(api.CodeInvalidState, err.Error())
+		return Fact{}, fault.New(api.CodeInvalidState, err.Error())
 	}
 	if err != nil {
 		var rejected *relayclient.Error
 		denied := errors.As(err, &rejected) && (rejected.Status == 413 || rejected.Status == 429)
-		return transferFact{CanUseCompatibility: denied}, err
+		return Fact{CanUseCompatibility: denied}, err
 	}
 	if totalChunks == 1 && (createResp.UploadMode == "inline" || createResp.UploadMode == "direct") {
 		return plan.stored(h), nil
@@ -245,10 +246,10 @@ func (b *PeerBackend) uploadRelay(ctx context.Context, plan relayPlan, h Dispatc
 			return plan.stored(h), nil
 		}
 		if plan.clip.Hedged {
-			return transferFact{PossibleCommit: chunks.MayBeStored()}, err
+			return Fact{PossibleCommit: chunks.MayBeStored()}, err
 		}
 		plan.abort(ctx, cli, env.TransferID, chunks)
-		return transferFact{}, err
+		return Fact{}, err
 	}
 	bridge, _ := b.pb.(plugin.PeerRelayHandoffBridge)
 	wake, unwatch := b.s.Relay.WatchPeerUp(plan.key.ID)
@@ -276,24 +277,24 @@ func (b *PeerBackend) uploadRelay(ctx context.Context, plan relayPlan, h Dispatc
 		route = api.RouteHybrid
 	}
 	if err != nil && errors.Is(context.Cause(ctx), ErrSuperseded) && relaycrypto.CountBits(chunks.Snapshot().Committed, totalChunks) == totalChunks {
-		return transferFact{Receipt: api.ReceiptStageRelayStored, Route: route}, nil
+		return Fact{Receipt: api.ReceiptStageRelayStored, Route: route}, nil
 	}
 	if err != nil {
 		if !result.AwaitExpiry {
 			plan.abort(ctx, cli, env.TransferID, chunks)
 		}
-		return transferFact{}, handoffFailure(err)
+		return Fact{}, handoffFailure(err)
 	}
 	if result.Receipt == rpc.ReceiptRemoteDiscarded {
 		deleteRelayTransfer(context.Background(), cli, plan.route, env.TransferID)
 	}
-	return transferFact{Receipt: api.ReceiptStage(cmp.Or(result.Receipt, RelayStored)), Route: route}, nil
+	return Fact{Receipt: api.ReceiptStage(cmp.Or(result.Receipt, RelayStored)), Route: route}, nil
 }
 
-func (p relayPlan) stored(h DispatchReporter) transferFact {
+func (p relayPlan) stored(h DispatchReporter) Fact {
 	total := p.view.Set.Total
 	h.Report(p.key, Update{Progress: &api.TransferProgress{BytesSent: total, TotalBytes: total, PartCount: len(p.view.Set.Parts)}})
-	return transferFact{Receipt: api.ReceiptStageRelayStored, Route: api.RouteRelay}
+	return Fact{Receipt: api.ReceiptStageRelayStored, Route: api.RouteRelay}
 }
 
 func (p relayPlan) abort(ctx context.Context, cli *relayclient.Client, id string, chunks *relay.Chunks) {

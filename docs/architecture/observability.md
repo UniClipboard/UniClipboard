@@ -82,7 +82,14 @@ Current workspace implementation and acceptance scope are recorded in the [PostH
 ## Current behavior
 
 The [public observability types](../../engine/api/observability.go) describe
-bounded diagnostic and trace values, product events and audit settings.
+bounded diagnostic and trace values, product events, audit settings,
+list queries, trace summaries and performance results. The host and the
+observability service share the `api.Tracer` interface. The contract package owns
+trace details, step metadata, receive evidence, availability and collection
+gap windows. The recorder returns fresh gap snapshots. The capture service
+reads only the source identifier and platform from the host application.
+The audit store sanitizes route labels
+and clears transport paths on relay evidence before recording them.
 Background sampling builds caller-owned process and session summaries directly.
 The SDK still projects audit storage records and plugin performance samples
 into public results. Internal audit fields stay behind that boundary.

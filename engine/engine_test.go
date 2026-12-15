@@ -100,7 +100,7 @@ type node struct {
 
 func newOpts(t *testing.T, dir string) (Options, *fakeNet) {
 	f := newFakeNet(t)
-	return Options{DataDir: dir, Plugins: []PluginInstance{{Plugin: tailcat.NewOn(f), Builtin: true}}}, f
+	return Options{DataDir: dir, Plugins: []api.PluginInstance{{Plugin: tailcat.NewOn(f), Builtin: true}}}, f
 }
 
 func newNode(t *testing.T, rv *rvtest.Server) node {
@@ -464,7 +464,7 @@ func pairTwo(t *testing.T, a, b node) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	op, err := b.e.JoinByTicket(bg, JoinTicketRequest{RequestID: "r1", Ticket: tk.Ticket})
+	op, err := b.e.JoinByTicket(bg, api.JoinTicketRequest{RequestID: "r1", Ticket: tk.Ticket})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -495,7 +495,7 @@ func approve(t *testing.T, x, y node) api.Device {
 		d, ok = listedDevice(x, y)
 		return ok
 	})
-	d, err := x.e.TrustDevice(bg, TrustDeviceRequest{ID: d.ID, ExpectedRevision: d.Revision, ExpectedFingerprint: d.Fingerprint})
+	d, err := x.e.TrustDevice(bg, api.TrustDeviceRequest{ID: d.ID, ExpectedRevision: d.Revision, ExpectedFingerprint: d.Fingerprint})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -535,7 +535,7 @@ func TestPairByTicketNeedsApprovalOnBothSides(t *testing.T) {
 	start(t, a)
 	start(t, b)
 	tk, _ := a.e.ExportPairingTicket(bg)
-	op, err := b.e.JoinByTicket(bg, JoinTicketRequest{RequestID: "r1", Ticket: tk.Ticket})
+	op, err := b.e.JoinByTicket(bg, api.JoinTicketRequest{RequestID: "r1", Ticket: tk.Ticket})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -561,13 +561,13 @@ func TestPairByTicketNeedsApprovalOnBothSides(t *testing.T) {
 		t.Fatal("an unapproved device was connected")
 	}
 	// A wrong fingerprint, a stale revision or an unknown device changes nothing.
-	if _, err := a.e.TrustDevice(bg, TrustDeviceRequest{ID: da.ID, ExpectedRevision: da.Revision, ExpectedFingerprint: "0000 0000 0000 0000"}); code(err) != api.CodeIdentityMismatch {
+	if _, err := a.e.TrustDevice(bg, api.TrustDeviceRequest{ID: da.ID, ExpectedRevision: da.Revision, ExpectedFingerprint: "0000 0000 0000 0000"}); code(err) != api.CodeIdentityMismatch {
 		t.Fatalf("wrong fingerprint: %v", err)
 	}
-	if _, err := a.e.TrustDevice(bg, TrustDeviceRequest{ID: da.ID, ExpectedRevision: da.Revision + 1, ExpectedFingerprint: da.Fingerprint}); code(err) != api.CodeConflict {
+	if _, err := a.e.TrustDevice(bg, api.TrustDeviceRequest{ID: da.ID, ExpectedRevision: da.Revision + 1, ExpectedFingerprint: da.Fingerprint}); code(err) != api.CodeConflict {
 		t.Fatalf("stale revision: %v", err)
 	}
-	if _, err := a.e.TrustDevice(bg, TrustDeviceRequest{ID: "nobody", ExpectedRevision: 1, ExpectedFingerprint: da.Fingerprint}); code(err) != api.CodeNotFound {
+	if _, err := a.e.TrustDevice(bg, api.TrustDeviceRequest{ID: "nobody", ExpectedRevision: 1, ExpectedFingerprint: da.Fingerprint}); code(err) != api.CodeNotFound {
 		t.Fatalf("unknown device: %v", err)
 	}
 	if d, _ := a.e.GetDevice(bg, da.ID); d.Trust != api.DeviceTrustPending {
@@ -585,7 +585,7 @@ func TestPairByTicketNeedsApprovalOnBothSides(t *testing.T) {
 	// Unpair drops both connections and revokes every authorization. A fresh
 	// handshake may list the device again, but only as pending.
 	d, _ := a.e.GetDevice(bg, da.ID)
-	if err := a.e.UnpairDevice(bg, UnpairDeviceRequest{ID: d.ID, ExpectedRevision: d.Revision}); err != nil {
+	if err := a.e.UnpairDevice(bg, api.UnpairDeviceRequest{ID: d.ID, ExpectedRevision: d.Revision}); err != nil {
 		t.Fatal(err)
 	}
 	assertUnpaired := func() {
@@ -613,7 +613,7 @@ func TestPairByTicketNeedsApprovalOnBothSides(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rejoin, err := a.e.JoinByTicket(bg, JoinTicketRequest{RequestID: "after-unpair", Ticket: rejoinTicket.Ticket})
+	rejoin, err := a.e.JoinByTicket(bg, api.JoinTicketRequest{RequestID: "after-unpair", Ticket: rejoinTicket.Ticket})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -633,9 +633,9 @@ func TestTicketIsUsedUpByTheFirstDevice(t *testing.T) {
 	start(t, b)
 	start(t, c)
 	tk, _ := a.e.ExportPairingTicket(bg)
-	op, _ := b.e.JoinByTicket(bg, JoinTicketRequest{RequestID: "r1", Ticket: tk.Ticket})
+	op, _ := b.e.JoinByTicket(bg, api.JoinTicketRequest{RequestID: "r1", Ticket: tk.Ticket})
 	waitOp(t, b.e, op, api.PhaseSucceeded)
-	op2, _ := c.e.JoinByTicket(bg, JoinTicketRequest{RequestID: "r1", Ticket: tk.Ticket})
+	op2, _ := c.e.JoinByTicket(bg, api.JoinTicketRequest{RequestID: "r1", Ticket: tk.Ticket})
 	// A spent ticket is refused outright, not downgraded to a plain request.
 	waitOp(t, c.e, op2, api.PhaseFailed)
 	if _, ok := listedDevice(a, c); ok {
@@ -650,7 +650,7 @@ func TestForeignTransportTicketHasNoBackend(t *testing.T) {
 	n := newNode(t, nil)
 	start(t, n)
 	tk := rendezvous.Ticket{Transport: rendezvous.TransportObjectStore, Backend: "test.backend", Device: make([]byte, 32), Access: []byte("x"), Token: rendezvous.NewToken()}
-	op, err := n.e.JoinByTicket(bg, JoinTicketRequest{RequestID: "x", Ticket: tk.Text()})
+	op, err := n.e.JoinByTicket(bg, api.JoinTicketRequest{RequestID: "x", Ticket: tk.Text()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -682,15 +682,15 @@ func TestPairByCode(t *testing.T) {
 		t.Fatalf("GetPairingCode = %+v %v", got, ok)
 	}
 
-	op, err := b.e.JoinByCode(bg, JoinRequest{RequestID: "j1", Code: strings.Replace(c.Code, "-", " ", 1)})
+	op, err := b.e.JoinByCode(bg, api.JoinRequest{RequestID: "j1", Code: strings.Replace(c.Code, "-", " ", 1)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	// The same RequestID returns the same operation, a different request conflicts.
-	if again, err := b.e.JoinByCode(bg, JoinRequest{RequestID: "j1", Code: c.Code}); err != nil || again != op {
+	if again, err := b.e.JoinByCode(bg, api.JoinRequest{RequestID: "j1", Code: c.Code}); err != nil || again != op {
 		t.Fatalf("repeat = %v, %v", again, err)
 	}
-	if _, err := b.e.JoinByCode(bg, JoinRequest{RequestID: "j1", Code: "111111"}); code(err) != api.CodeConflict {
+	if _, err := b.e.JoinByCode(bg, api.JoinRequest{RequestID: "j1", Code: "111111"}); code(err) != api.CodeConflict {
 		t.Fatalf("reused RequestID: %v", err)
 	}
 	res := waitOp(t, b.e, op, api.PhaseSucceeded)
@@ -710,10 +710,10 @@ func TestPairByCode(t *testing.T) {
 	eventually(t, "code consumed on the server", func() bool { return rv.WasConsumed(c.Code) })
 
 	// Failures are classified without text from below.
-	if _, err := b.e.JoinByCode(bg, JoinRequest{RequestID: "j2", Code: "12"}); code(err) != api.CodeIncomplete {
+	if _, err := b.e.JoinByCode(bg, api.JoinRequest{RequestID: "j2", Code: "12"}); code(err) != api.CodeIncomplete {
 		t.Fatalf("short code: %v", err)
 	}
-	op2, _ := b.e.JoinByCode(bg, JoinRequest{RequestID: "j3", Code: c.Code})
+	op2, _ := b.e.JoinByCode(bg, api.JoinRequest{RequestID: "j3", Code: c.Code})
 	if o := waitOp(t, b.e, op2, api.PhaseFailed); o.Error.Code != api.CodeExpired {
 		t.Fatalf("spent code: %+v", o.Error)
 	}
@@ -767,7 +767,7 @@ func TestNetworkWorkNeedsRunningAndActive(t *testing.T) {
 	if _, err := n.e.CreatePairingCode(bg); code(err) != api.CodeInvalidState {
 		t.Fatalf("before Start: %v", err)
 	}
-	if _, err := n.e.JoinByTicket(bg, JoinTicketRequest{RequestID: "x", Ticket: testTicketText()}); code(err) != api.CodeInvalidState {
+	if _, err := n.e.JoinByTicket(bg, api.JoinTicketRequest{RequestID: "x", Ticket: testTicketText()}); code(err) != api.CodeInvalidState {
 		t.Fatalf("before Start: %v", err)
 	}
 	start(t, n)
@@ -777,7 +777,7 @@ func TestNetworkWorkNeedsRunningAndActive(t *testing.T) {
 	if _, err := n.e.CreatePairingCode(bg); code(err) != api.CodeSuspended {
 		t.Fatalf("suspended: %v", err)
 	}
-	if _, err := n.e.JoinByTicket(bg, JoinTicketRequest{RequestID: "x", Ticket: testTicketText()}); code(err) != api.CodeSuspended {
+	if _, err := n.e.JoinByTicket(bg, api.JoinTicketRequest{RequestID: "x", Ticket: testTicketText()}); code(err) != api.CodeSuspended {
 		t.Fatalf("suspended: %v", err)
 	}
 	if err := n.e.NotifyNetworkChanged(bg); code(err) != api.CodeSuspended {
@@ -792,15 +792,15 @@ func TestNetworkWorkNeedsRunningAndActive(t *testing.T) {
 	if err := n.e.NotifyNetworkChanged(bg); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := n.e.JoinByTicket(bg, JoinTicketRequest{Ticket: testTicketText()}); code(err) != api.CodeInvalidArgument {
+	if _, err := n.e.JoinByTicket(bg, api.JoinTicketRequest{Ticket: testTicketText()}); code(err) != api.CodeInvalidArgument {
 		t.Fatalf("missing RequestID: %v", err)
 	}
-	if _, err := n.e.JoinByTicket(bg, JoinTicketRequest{RequestID: "z", Ticket: "has space"}); code(err) != api.CodeInvalidArgument {
+	if _, err := n.e.JoinByTicket(bg, api.JoinTicketRequest{RequestID: "z", Ticket: "has space"}); code(err) != api.CodeInvalidArgument {
 		t.Fatalf("bad ticket: %v", err)
 	}
 	// Our own ticket is refused, with a classified error.
 	own, _ := n.e.ExportPairingTicket(bg)
-	op, err := n.e.JoinByTicket(bg, JoinTicketRequest{RequestID: "own", Ticket: own.Ticket})
+	op, err := n.e.JoinByTicket(bg, api.JoinTicketRequest{RequestID: "own", Ticket: own.Ticket})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -839,7 +839,7 @@ func TestTrustSurvivesRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	opts, _ := newOpts(t, a.dir)
-	opts.Plugins = []PluginInstance{{Plugin: tailcat.NewOn(a.net), Builtin: true}} // same address as before
+	opts.Plugins = []api.PluginInstance{{Plugin: tailcat.NewOn(a.net), Builtin: true}} // same address as before
 	a2, err := New(bg, opts)
 	if err != nil {
 		t.Fatal(err)
@@ -1006,7 +1006,7 @@ func TestEventsAndStateCarryNoSecrets(t *testing.T) {
 	sub, _ := a.e.SubscribeEvents(bg)
 	defer func() { _ = sub.Close() }()
 	tk, _ := a.e.ExportPairingTicket(bg)
-	op, _ := b.e.JoinByTicket(bg, JoinTicketRequest{RequestID: "r", Ticket: tk.Ticket})
+	op, _ := b.e.JoinByTicket(bg, api.JoinTicketRequest{RequestID: "r", Ticket: tk.Ticket})
 	waitOp(t, b.e, op, api.PhaseSucceeded)
 	c, _ := a.e.CreatePairingCode(bg) // a new code replaces the spent ticket
 	eventually(t, "request", func() bool { _, ok := listedDevice(a, b); return ok })

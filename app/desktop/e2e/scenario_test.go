@@ -29,7 +29,6 @@ import (
 	"github.com/rogpeppe/go-internal/testscript"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/setupflow"
-	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -265,7 +264,7 @@ func desktopCommands() map[string]func(*testscript.TestScript, bool, []string) {
 			}
 			var actual uint64
 			err = s.wait(func() bool {
-				counts, e := s.client.CountHistorySearches(s.ctx, engine.HistorySearchCountsRequest{Queries: []engineapi.HistorySearchQuery{{}}})
+				counts, e := s.client.CountHistorySearches(s.ctx, engineapi.HistorySearchCountsRequest{Queries: []engineapi.HistorySearchQuery{{}}})
 				if e != nil || len(counts.Counts) != 1 {
 					return false
 				}

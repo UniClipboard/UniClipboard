@@ -26,7 +26,7 @@ func TestHistoryMigrationMergeResumeAndReopen(t *testing.T) {
 	if err := e.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	h, err := e.ImportContent(ctx, engine.ContentInput{Representations: []engineapi.RepresentationInput{{MIME: engine.MimeText, Size: 4, Reader: strings.NewReader("same")}}})
+	h, err := e.ImportContent(ctx, engineapi.ContentInput{Representations: []engineapi.RepresentationInput{{MIME: engine.MimeText, Size: 4, Reader: strings.NewReader("same")}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,11 +44,11 @@ func TestHistoryMigrationMergeResumeAndReopen(t *testing.T) {
 	}
 	importOne := func(id string, created int64) engineapi.HistoryImportResult {
 		t.Helper()
-		r, err := e.ImportHistory(ctx, engine.HistoryImportRequest{
+		r, err := e.ImportHistory(ctx, engineapi.HistoryImportRequest{
 			Source: "source-a", RecordID: id, CreatedAtMs: created, UpdatedAtMs: created + 1,
 			Tags: []string{strings.Repeat("中", 64), "Work"},
-			Content: engine.ContentInput{Representations: []engineapi.RepresentationInput{{MIME: engine.MimeText, Size: 4, Reader: strings.NewReader("same")}},
-				Files: []engine.FileInput{{Name: "test.bin", Size: 3, Reader: bytes.NewReader([]byte{0, 1, 2})}}},
+			Content: engineapi.ContentInput{Representations: []engineapi.RepresentationInput{{MIME: engine.MimeText, Size: 4, Reader: strings.NewReader("same")}},
+				Files: []engineapi.FileInput{{Name: "test.bin", Size: 3, Reader: bytes.NewReader([]byte{0, 1, 2})}}},
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -70,13 +70,13 @@ func TestHistoryMigrationMergeResumeAndReopen(t *testing.T) {
 	}
 	e = open(false)
 	defer func() { _ = e.Close(ctx) }()
-	page, err := e.ListHistory(ctx, engine.ListHistoryRequest{Limit: 1})
+	page, err := e.ListHistory(ctx, engineapi.ListHistoryRequest{Limit: 1})
 	if err != nil || len(page.Items) != 1 || page.Items[0].ID != existing.HistoryID {
 		t.Fatal("existing history was changed or reordered", err)
 	}
 	ids := []engineapi.HistoryID{page.Items[0].ID}
 	for page.NextCursor != "" {
-		page, err = e.ListHistory(ctx, engine.ListHistoryRequest{Limit: 1, Cursor: page.NextCursor})
+		page, err = e.ListHistory(ctx, engineapi.ListHistoryRequest{Limit: 1, Cursor: page.NextCursor})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -124,9 +124,9 @@ func TestHistoryMigrationFailureDoesNotPublishOrEvict(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = e.Close(ctx) }()
-	input := func(id string, reader io.Reader) engine.HistoryImportRequest {
-		return engine.HistoryImportRequest{Source: "s", RecordID: id, CreatedAtMs: 1000,
-			Content: engine.ContentInput{Files: []engine.FileInput{{Name: "x", Size: 4, Reader: reader}}}}
+	input := func(id string, reader io.Reader) engineapi.HistoryImportRequest {
+		return engineapi.HistoryImportRequest{Source: "s", RecordID: id, CreatedAtMs: 1000,
+			Content: engineapi.ContentInput{Files: []engineapi.FileInput{{Name: "x", Size: 4, Reader: reader}}}}
 	}
 	first, err := e.ImportHistory(ctx, input("a", strings.NewReader("1234")))
 	if err != nil {
@@ -138,7 +138,7 @@ func TestHistoryMigrationFailureDoesNotPublishOrEvict(t *testing.T) {
 	if _, err = e.ImportHistory(ctx, input("b", strings.NewReader("1234"))); err != nil {
 		t.Fatal(err)
 	}
-	p, err := e.ListHistory(ctx, engine.ListHistoryRequest{})
+	p, err := e.ListHistory(ctx, engineapi.ListHistoryRequest{})
 	if err != nil || len(p.Items) != 2 {
 		t.Fatal("migration evicted records", err)
 	}

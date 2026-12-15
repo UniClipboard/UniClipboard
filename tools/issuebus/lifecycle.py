@@ -93,6 +93,22 @@ GATES = {"ready": 1, "check": 2, "verify": 3, "approve": 4}
 RESULTS = {"pending", "running", "passed", "failed", "blocked", "skipped", "stale"}
 
 
+def skip_policies(data):
+    skips = data.get("skips", {})
+    require(
+        isinstance(skips, dict)
+        and all(
+            string(name)
+            and isinstance(v, dict)
+            and string(v.get("policy"))
+            and string(v.get("reason"))
+            for name, v in skips.items()
+        ),
+        "skip policy missing",
+    )
+    return skips
+
+
 def record(state, request, gate):
     data = request["data"]
     observation = data.get("evidence", {})
@@ -296,16 +312,7 @@ def apply(state, request):
                 if count > 2 or data.get("architecture"):
                     action = "plan"
             elif action == "approve":
-                skips = data.get("skips", {})
-                require(
-                    isinstance(skips, dict)
-                    and all(
-                        string(v.get("policy")) and string(v.get("reason"))
-                        for v in skips.values()
-                    ),
-                    "skip policy missing",
-                )
-                state["candidate"]["skips"] = skips
+                state["candidate"]["skips"] = skip_policies(data)
             elif action == "requeue":
                 state.update(owner=None)
                 state.pop("candidate")

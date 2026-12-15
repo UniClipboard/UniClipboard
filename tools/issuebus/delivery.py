@@ -3,7 +3,7 @@
 import json
 from devloop import gh, pages
 from issuebus import linked_prs_for_issue
-from lifecycle import require
+from lifecycle import require, skip_policies
 
 
 # gh pr view omits whether branch rules require each check. Fetch this only
@@ -141,6 +141,11 @@ def validate_pr(repo, number, candidate, action, data, read=gh, list_open=pages)
             )
         checks = pr["statusCheckRollup"]
         skips = candidate.get("skips", {})
+        if action == "merge":
+            # PR closure can create conditional jobs after approval.
+            extra = skip_policies(data)
+            require(not skips.keys() & extra.keys(), "duplicate skip policy")
+            skips = skips | extra
         if skips:
             checks = checks_with_requirements(repo, candidate, read)
         require(

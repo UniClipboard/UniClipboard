@@ -6,6 +6,62 @@ from issuebus import linked_prs_for_issue
 from lifecycle import require
 
 
+# gh pr view omits whether branch rules require each check. Fetch this only
+# when a result would otherwise need an explicit skip decision.
+CHECKS = """
+query($owner:String!, $name:String!, $number:Int!, $endCursor:String) {
+  repository(owner:$owner,name:$name) {
+    pullRequest(number:$number) {
+      headRefOid
+      commits(last:1) { nodes { commit {
+        oid
+        statusCheckRollup { contexts(first:100,after:$endCursor) {
+          totalCount
+          pageInfo { hasNextPage endCursor }
+          nodes {
+            ... on CheckRun { name conclusion status isRequired(pullRequestNumber:$number) }
+            ... on StatusContext { context state isRequired(pullRequestNumber:$number) }
+          }
+        } }
+      } } }
+    }
+  }
+}
+"""
+
+
+def checks_with_requirements(repo, candidate, read):
+    owner, name = repo.split("/")
+    pages = json.loads(
+        read(
+            "api",
+            "graphql",
+            "--paginate",
+            "--slurp",
+            "-f",
+            "query=" + CHECKS,
+            "-f",
+            "owner=" + owner,
+            "-f",
+            "name=" + name,
+            "-F",
+            f"number={candidate['pr']}",
+        )
+    )
+    require(pages, "missing check details")
+    checks = []
+    for page in pages:
+        pr = page["data"]["repository"]["pullRequest"]
+        commit = pr["commits"]["nodes"][0]["commit"]
+        require(
+            pr["headRefOid"] == commit["oid"] == candidate["head"], "changed PR head"
+        )
+        contexts = commit["statusCheckRollup"]["contexts"]
+        checks.extend(contexts["nodes"])
+    require(len(checks) == contexts["totalCount"], "incomplete check list")
+    return checks
+
+
 def validate_pr(repo, number, candidate, action, data, read=gh, list_open=pages):
     pr = json.loads(
         read(
@@ -42,6 +98,8 @@ def validate_pr(repo, number, candidate, action, data, read=gh, list_open=pages)
         )
         checks = pr["statusCheckRollup"]
         skips = candidate.get("skips", {})
+        if skips:
+            checks = checks_with_requirements(repo, candidate, read)
         require(
             any(
                 c.get("conclusion") == "SUCCESS" or c.get("state") == "SUCCESS"
@@ -55,7 +113,8 @@ def validate_pr(repo, number, candidate, action, data, read=gh, list_open=pages)
                 (c.get("conclusion") == "SUCCESS" and c.get("status") == "COMPLETED")
                 or c.get("state") == "SUCCESS"
                 or (
-                    c.get("conclusion") == "SKIPPED"
+                    c.get("conclusion") in {"SKIPPED", "NEUTRAL"}
+                    and c.get("isRequired") is False
                     and c.get("status") == "COMPLETED"
                     and c["name"] in skips
                 )

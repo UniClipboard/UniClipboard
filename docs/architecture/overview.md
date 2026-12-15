@@ -50,7 +50,7 @@ unic 使用 monorepo：平台无关的 Go 核心位于根目录，各端宿主�
 - Legacy scanning and lifecycle updates skip `devloop` issues. Managed claims reuse Issue Bus lease and grace durations. Renewal and takeover require the current generation. A takeover advances the generation.
 - Managed dependencies refer to issues in the same repository. Claim and completion require successful dependencies. Handoff records a published commit and evidence blob. Resume checks both objects and advances ownership.
 - Gate evidence names the source, execution, environment, harness, time and receipt checksum. The writer verifies the Git blob digest. Repairs invalidate prior results and retain the first failure. Two unsuccessful repair rounds require replanning.
-- Managed PR verification compares the current base and head with the recorded candidate. Approval checks review and CI results. A skipped job needs a named policy and reason. Merge requires the actual integration commit. Unmerged closure checks open replacements.
+- Managed PR verification compares the current base and head with the recorded candidate. Approval checks review and CI results. A neutral or skipped job needs a named policy and reason. The writer rechecks the head and GitHub branch requirements before allowing an exception. Required checks must succeed. Merge requires the actual integration commit. Unmerged closure checks open replacements.
 - The [Issue Bus scanner](../../tools/issuebus/issuebus.py) uses the open PR list to detect active work.
   If the list has no open PR for a testing handoff, the scanner checks the PR named in the handoff.
   Only a confirmed closed, unmerged PR triggers automatic requeue.

@@ -18,11 +18,36 @@ def main():
     data = dict(commit="d" * 40)
     results = []
 
+    def read(*args):
+        if args[0] != "api":
+            return json.dumps(pr)
+        commit = dict(
+            oid=pr["headRefOid"],
+            statusCheckRollup=dict(
+                contexts=dict(
+                    totalCount=len(pr["statusCheckRollup"]),
+                    nodes=pr["statusCheckRollup"],
+                )
+            ),
+        )
+        return json.dumps(
+            [
+                dict(
+                    data=dict(
+                        repository=dict(
+                            pullRequest=dict(
+                                headRefOid=commit["oid"],
+                                commits=dict(nodes=[dict(commit=commit)]),
+                            )
+                        )
+                    )
+                )
+            ]
+        )
+
     def run(action, ok):
         try:
-            validate_pr(
-                "test/repo", 1, candidate, action, data, lambda *args: json.dumps(pr)
-            )
+            validate_pr("test/repo", 1, candidate, action, data, read)
         except ValueError as error:
             assert not ok
             results.append(str(error))
@@ -37,6 +62,25 @@ def main():
     candidate["head"] = pr["headRefOid"]
     run("verify", True)
     run("approve", True)
+    job = dict(
+        name="advisory", status="COMPLETED", conclusion="NEUTRAL", isRequired=False
+    )
+    pr["statusCheckRollup"].append(job)
+    run("approve", False)
+    candidate["skips"] = {
+        "advisory": dict(policy="optional test review", reason="quota")
+    }
+    run("approve", True)
+    job["isRequired"] = True
+    run("approve", False)
+    job["conclusion"] = "SKIPPED"
+    run("approve", False)
+    job["isRequired"] = False
+    run("approve", True)
+    job["conclusion"] = "FAILURE"
+    run("approve", False)
+    pr["statusCheckRollup"].pop()
+    del candidate["skips"]
     run("merge", False)
     pr.update(state="MERGED", mergeCommit={"oid": data["commit"]})
     run("merge", True)

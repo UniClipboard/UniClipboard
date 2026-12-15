@@ -115,6 +115,8 @@ Android restricts background apps from reading the clipboard directly. Open **Se
 | **ADB events** | Reads only after a copy event; low interference and battery-friendly | Run a one-time `adb` command from a computer and grant overlay permission (must be re-run after reinstalling the app) |
 | **Timed polling** | No computer required; checks every second by briefly taking focus | Overlay permission only; can interrupt typing, dismiss the keyboard, or disturb full-screen apps (best for quick trials) |
 
+When you select Shizuku, **Ready** appears only after the clipboard service connects. If you see **Clipboard service connection failed**, tap **Open Shizuku** and restart Shizuku. The page updates automatically when the service reconnects.
+
 ### In-App Updates
 
 Both `arm64-v8a` and `armeabi-v7a` APKs support updates under **Settings → About**. The updater selects a compatible APK from the `stable` or `alpha` channel, verifies its SHA-256 digest, and opens the system installer.

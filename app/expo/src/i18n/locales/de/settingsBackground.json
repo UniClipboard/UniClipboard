@@ -40,19 +40,23 @@
         "overlay-event": "ADB-Ereignisse",
         "shizuku": "Shizuku"
       },
+      "connecting": "Verbindung zum Zwischenablagedienst wird hergestellt…",
       "issue": {
+        "binding-failed": "Verbindung zum Zwischenablagedienst fehlgeschlagen",
         "service-unavailable": "Shizuku wird nicht ausgeführt",
         "permission-required": "Der Zugriff auf die Zwischenablage benötigt noch eine Berechtigung",
         "system-restriction": "MIUI blockiert den Zugriff im Hintergrund",
         "monitoring-setup-required": "Einmalige Einrichtung erforderlich"
       },
       "issueDescription": {
+        "binding-failed": "Starte Shizuku neu. Der Status aktualisiert sich automatisch, sobald die Verbindung wiederhergestellt ist.",
         "service-unavailable": "Installiere und starte Shizuku und kehre dann zurück, um die Berechtigung zu erteilen",
         "permission-required": "Folge der Systemaufforderung, um UniClip diese Zugriffsmethode zu erlauben",
         "system-restriction": "Deaktiviere die MIUI-Beschränkung für die intelligente Zwischenablage mit Shizuku",
         "monitoring-setup-required": "Kopiere einen adb-Befehl und führe ihn auf deinem Computer aus"
       },
       "action": {
+        "binding-failed": "Shizuku öffnen",
         "service-unavailable": "Shizuku öffnen",
         "permission-required": "Berechtigung erteilen",
         "system-restriction": "Beheben",

@@ -3,7 +3,7 @@ title: Hybrid Relay & Self-Hosting
 description: How zero-wait zero-knowledge E2EE temporary relay works alongside LAN Direct and P2P, how to configure it, and how to self-host with Docker Compose or Cloudflare Workers.
 ---
 
-Unic tries [LAN Direct](./sync) first for clipboard sync when an authenticated local connection is available. Otherwise, it prefers a direct P2P session. When **Hybrid Relay (Hyper Relay)** is enabled, eligible sends can start immediately through Relay if a peer is offline or a direct P2P path is unavailable. An eligible online send can continue through Relay if its P2P connection fails or the receiver stops making progress.
+By default, Unic tries [LAN Direct](./sync) first for clipboard sync when an authenticated local connection is available. Otherwise, it prefers a direct P2P session. When **Hybrid Relay (Hyper Relay)** is enabled, eligible sends can start immediately through Relay if a peer is offline or a direct P2P path is unavailable. An eligible online send can continue through Relay if its P2P connection fails or the receiver stops making progress.
 
 When both devices support Relay profile withdrawal, a device that signs out of Unic Cloud and loses Relay access tells its paired peers to stop sending to its Relay mailbox. A live P2P session can still deliver clipboard content, including over Tailcat DERP.
 
@@ -38,6 +38,8 @@ flowchart LR
   D -->|6. Fetch presigned GET URL & decrypt| O
   D -->|7. Acknowledge after saving to history| R
 ```
+
+The following rules assume default routing. If the [custom transport policy](./sync) excludes Cloud Relay, an offline send cannot use it. If you select only Cloud Relay, Unic uses the configured relay even when P2P is connected. Selecting Cloud Relay does not enable the service.
 
 - **Healthy direct P2P** sends make zero Hybrid Relay requests for that transfer.
 - **Zero-wait offline fallback**: When a peer has no active P2P session and the payload fits within the per-transfer cap (official default **25 MiB**), unic starts encrypted HTTPS upload immediately while asynchronously waking P2P reconnection.

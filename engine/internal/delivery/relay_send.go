@@ -12,6 +12,7 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/devices"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/operations"
+	syncpolicy "github.com/uniclipboard/unic/engine/internal/policy"
 	"github.com/uniclipboard/unic/engine/internal/transport/relay"
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/relayclient"
@@ -53,7 +54,7 @@ func (s *Service) relayTargets(v BackendView) []store.Device {
 
 func (b *PeerBackend) planRelayFallbacks(v BackendView, live map[string]bool) ([]*peerTarget, *fault.Error) {
 	s := b.s
-	if s.Relay == nil {
+	if s.Relay == nil || !syncpolicy.OutboundCloud(b.syncSettings()) {
 		return nil, nil
 	}
 	cli, _, limit, ok := s.Relay.SnapshotClient()

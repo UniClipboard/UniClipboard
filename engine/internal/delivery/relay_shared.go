@@ -11,6 +11,7 @@ import (
 	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/fault"
+	syncpolicy "github.com/uniclipboard/unic/engine/internal/policy"
 	"github.com/uniclipboard/unic/engine/internal/transport/relay"
 	"github.com/uniclipboard/unic/internal/relayclient"
 	"github.com/uniclipboard/unic/internal/relaycrypto"
@@ -117,8 +118,11 @@ func (batch *relaySharedBatch) eligible(member relaySharedMember, requireOffline
 	if !ok || !route.Shared {
 		return 0, fault.New(api.CodeUnavailable, "peer relay route changed")
 	}
-	if requireOffline && (b.currentSendSession(target.s).Connection != "" ||
-		b.lan != nil && b.lan.Bridge.CanSendClip() && b.lan.Bridge.Available(target.key.ID)) {
+	syncSettings := b.syncSettings()
+	allowP2P := syncpolicy.OutboundP2P(syncSettings)
+	allowLAN := syncpolicy.OutboundLanDirect(syncSettings)
+	if requireOffline && ((allowP2P && b.currentSendSession(target.s).Connection != "") ||
+		(allowLAN && b.lan != nil && b.lan.Bridge.CanSendClip() && b.lan.Bridge.Available(target.key.ID))) {
 		return 0, fault.New(api.CodeUnavailable, "peer can now receive without relay")
 	}
 	limit, _, err := b.checkRelaySend(member.ctx, target.relay)

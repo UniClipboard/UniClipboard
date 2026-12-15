@@ -587,9 +587,15 @@ func (s *Service) lanSweepTick() {
 	s.rt.Unlock()
 }
 
+func (b *PeerBackend) syncSettings() api.SyncSettings {
+	b.s.rt.Lock()
+	defer b.s.rt.Unlock()
+	return b.s.pol.Settings.Sync
+}
+
 func (s *Service) lanEnabledLocked() bool {
 	settings := s.pol.Settings.Sync
-	return s.rt.Phase() == api.LifecycleRunning && s.rt.NetworkUp() && settings.Enabled && settings.LanDirect.Enabled
+	return s.rt.Phase() == api.LifecycleRunning && s.rt.NetworkUp() && settings.Enabled && policy.LanListenerEnabled(settings)
 }
 
 func (s *Service) eachLAN(procs []*PeerBackend, fn func(*PeerBackend)) {

@@ -7,6 +7,8 @@ Unic (`unic`) syncs your clipboard between devices that are paired and mutually 
 
 ## What happens on a copy
 
+The diagram shows default routing. To restrict sends on this device, open **Settings → Developer Options → Transport policy** and enable **Custom transport policy**. Select one or more routes. With LAN Direct alone, an unreachable peer causes the send to fail without a P2P or relay fallback. With Cloud Relay alone, even online sends require a working relay. Incoming transfers and peer signaling remain available. Turn off the custom policy to restore default routing.
+
 ```mermaid
 flowchart LR
   A["Copy / Explicit Send"] --> B["Process (tag, decide save/sync)"]

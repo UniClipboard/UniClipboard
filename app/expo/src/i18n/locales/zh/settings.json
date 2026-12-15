@@ -273,5 +273,27 @@
     "resetDone": "已重置流畅度统计",
     "unavailable": "当前运行环境不支持原生帧率采集",
     "noScreens": "滑动或切换其他页面后将自动记录分页数据"
+  },
+  "developerTransport": {
+    "sectionTitle": "传输策略",
+    "footer": "仅约束本机出站发送路由，可多选组合，持久化保存并在重启及 iOS 键盘扩展中自动生效。",
+    "activeRoute": "当前生效策略",
+    "summaryDefault": "默认路由",
+    "summaryCloudDisabled": "云中继未启用",
+    "cloudDisabledHint": "已勾选 Cloud，但尚未开启云中继，出站走云中继将会失败。",
+    "enableTitle": "自定义传输策略",
+    "enableDescription": "开启后仅允许使用下方勾选的传输通道发送",
+    "p2pTitle": "P2P",
+    "p2pShort": "P2P",
+    "p2pDescription": "允许通过 Tailcat P2P 通道发送（关闭时保留控制信令）",
+    "cloudTitle": "Cloud（云中继）",
+    "cloudShort": "Cloud",
+    "cloudDescription": "允许通过云中继发送（需先开启云中继）",
+    "lanDirectTitle": "局域网直连",
+    "lanDirectShort": "局域网直连",
+    "lanDirectDescription": "允许通过同局域网直连通道发送",
+    "resetDefault": "恢复默认",
+    "atLeastOne": "请至少保留一种传输方式",
+    "saveFailed": "保存传输策略失败"
   }
 }

@@ -652,7 +652,7 @@ func (s *Service) SelectBackends(selected []api.PluginID) []Backend {
 }
 
 func WantsLAN(req DispatchRequest, settings api.SyncSettings) bool {
-	return req.Origin == api.OriginExplicit && !req.Restored && !req.IsAction && len(req.DeviceIDs) > 0 && settings.LanDirect.Enabled
+	return req.Origin == api.OriginExplicit && !req.Restored && !req.IsAction && len(req.DeviceIDs) > 0 && policy.OutboundLanDirect(settings)
 }
 
 func isDir(c *content.Object) bool {

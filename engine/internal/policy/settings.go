@@ -97,6 +97,7 @@ func DefaultSettings() Settings {
 			Enabled: true, Automatic: true, Files: true, Introductions: true,
 			CrossNetworkFileMaxBytes: wire.DefaultCrossNetworkFileMaxBytes,
 			LanDirect:                api.LanDirectSettings{Enabled: true},
+			TransportPolicy:          api.TransportPolicy{P2P: true, Cloud: true, LanDirect: true},
 		},
 	}
 }
@@ -138,7 +139,33 @@ func (s *Settings) ValidateAndNormalize() *fault.Error {
 	if len(s.Sync.Relay.AccessKey) > 512 || strings.ContainsAny(s.Sync.Relay.AccessKey, "\r\n\x00") {
 		return fault.New(api.CodeInvalidArgument, "sync.relay.access_key: invalid access key")
 	}
+	if tp := s.Sync.TransportPolicy; tp.Enabled && !tp.P2P && !tp.Cloud && !tp.LanDirect {
+		return fault.New(api.CodeInvalidArgument, "sync.transport_policy: at least one transport must be enabled")
+	}
 	return s.validateLimits()
+}
+
+// OutboundP2P reports whether outbound data-plane delivery may use P2P.
+func OutboundP2P(s api.SyncSettings) bool {
+	return !s.TransportPolicy.Enabled || s.TransportPolicy.P2P
+}
+
+// OutboundCloud reports whether outbound data-plane delivery may use Cloud Relay.
+func OutboundCloud(s api.SyncSettings) bool {
+	return s.Relay.Enabled && (!s.TransportPolicy.Enabled || s.TransportPolicy.Cloud)
+}
+
+// OutboundLanDirect reports whether outbound data-plane delivery may use LAN Direct.
+func OutboundLanDirect(s api.SyncSettings) bool {
+	if s.TransportPolicy.Enabled {
+		return s.TransportPolicy.LanDirect
+	}
+	return s.LanDirect.Enabled
+}
+
+// LanListenerEnabled reports whether the local LAN Direct listener should run.
+func LanListenerEnabled(s api.SyncSettings) bool {
+	return s.LanDirect.Enabled || (s.TransportPolicy.Enabled && s.TransportPolicy.LanDirect)
 }
 
 func (s Settings) validateLimits() *fault.Error {

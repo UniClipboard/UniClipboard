@@ -213,6 +213,18 @@ func (l *Lifetime) FinishStart(success bool) bool {
 	return true
 }
 
+// CheckMutationLocked guards local state changes that must serialize with Stop.
+// The caller holds the publication lock through the change.
+func (l *Lifetime) CheckMutationLocked() *fault.Error {
+	if l.closing {
+		return fault.EngineClosed
+	}
+	if l.Stopping() {
+		return fault.New(api.CodeInvalidState, "the engine is stopping or stopped")
+	}
+	return nil
+}
+
 func (l *Lifetime) SetMode(mode api.RuntimeState) bool {
 	if l.mode == mode {
 		return false

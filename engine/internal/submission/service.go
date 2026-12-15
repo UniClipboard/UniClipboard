@@ -707,6 +707,10 @@ func (s *Service) CancelSubmission(ctx context.Context, id api.RequestID) error 
 	}
 	s.rt.Lock()
 	defer s.rt.Unlock()
+	if err := s.rt.CheckMutationLocked(); err != nil {
+		return err
+	}
+	s.ops.PruneResults(time.Now())
 	entry := s.ops.Result(id)
 	if entry == nil {
 		return fault.New(api.CodeNotFound, "submission not found")

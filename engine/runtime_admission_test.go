@@ -114,6 +114,8 @@ func TestRuntimeAdmissionDuringStop(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ImportContent: %v", err)
 	}
+	_, err = e.CommitContent(ctx, engineapi.CommitRequest{RequestID: "retained", LeaseID: lease.LeaseID, LocalOnly: true})
+	assertCode(t, "commit before stopping", err, "")
 	sub, err := e.SubscribeEvents(ctx)
 	if err != nil {
 		t.Fatalf("SubscribeEvents: %v", err)
@@ -148,6 +150,21 @@ func TestRuntimeAdmissionDuringStop(t *testing.T) {
 	// Ensure cancelled Stop waiter returned timeout without aborting teardown.
 	assertCode(t, "cancelled Stop waiter", <-stopErrCh, engineapi.CodeTimeout)
 
+	checkMutations := func() {
+		t.Helper()
+		before, err := e.GetState(ctx)
+		assertCode(t, "before rejected mutations", err, "")
+		assertCode(t, "runtime change", e.SetRuntimeState(ctx, engineapi.RuntimeSuspended), engineapi.CodeInvalidState)
+		assertCode(t, "cancel retained submission", e.CancelSubmission(ctx, "retained"), engineapi.CodeInvalidState)
+		assertCode(t, "restart plugin", e.RestartPlugin(ctx, "test.barrier"), engineapi.CodeInvalidState)
+		assertCode(t, "reload plugin", e.ReloadLuaPlugin(ctx, "missing", ""), engineapi.CodeInvalidState)
+		after, err := e.GetState(ctx)
+		assertCode(t, "after rejected mutations", err, "")
+		if after.Runtime != before.Runtime || after.Revision != before.Revision {
+			t.Fatal("rejected mutation changed runtime or revision")
+		}
+	}
+	checkMutations()
 	// While blocked in stopping:
 	// Default shipped rule: GetState and ListDevices succeed.
 	wantStoppingQueryCode := engineapi.Code("")
@@ -180,8 +197,12 @@ func TestRuntimeAdmissionDuringStop(t *testing.T) {
 	_, err = e.ListDevices(ctx)
 	assertCode(t, "ListDevices in stopped", err, "")
 
+	checkMutations()
+	_, err = e.GetSubmission(ctx, "retained")
+	assertCode(t, "retained submission after stop", err, "")
 	// Close: both queries must return closed.
 	assertCode(t, "Close", e.Close(ctx), "")
+	assertCode(t, "cancel after close", e.CancelSubmission(ctx, "retained"), engineapi.CodeClosed)
 	_, err = e.GetState(ctx)
 	assertCode(t, "GetState after Close", err, engineapi.CodeClosed)
 	_, err = e.ListDevices(ctx)

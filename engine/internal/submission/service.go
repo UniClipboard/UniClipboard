@@ -56,7 +56,7 @@ type Service struct {
 	instance         ids.Instance
 	rt               *lifecycle.Lifetime
 	ev               *events.Stream
-	ops              *operations.Index[api.RequestID, api.OperationID, operations.SubmissionEntry, operations.Operation]
+	ops              *operations.Index
 	pol              *policy.Store
 	cs               *content.Store
 	hist             *history.Records
@@ -80,7 +80,7 @@ type ServiceConfig struct {
 	Instance               ids.Instance
 	Runtime                *lifecycle.Lifetime
 	Events                 *events.Stream
-	Ops                    *operations.Index[api.RequestID, api.OperationID, operations.SubmissionEntry, operations.Operation]
+	Ops                    *operations.Index
 	Policy                 *policy.Store
 	Content                *content.Store
 	History                *history.Records

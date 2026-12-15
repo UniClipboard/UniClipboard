@@ -25,49 +25,49 @@ type Key struct {
 
 // Record is the read-only contract every domain operation (pairing, delivery,
 // receive) exposes to the passive index.
-type Record[R ~string, P any] interface {
-	Retention() (request R, updatedMS int64, terminal bool)
+type Record interface {
+	Retention() (request api.RequestID, updatedMS int64, terminal bool)
 	Published() bool
-	Snapshot() P
+	Snapshot() Operation
 }
 
-type claim[I ~string, S any] struct {
+type claim struct {
 	key       Key
-	result    *S
-	operation I
+	result    *SubmissionEntry
+	operation api.OperationID
 }
 
-type completion[R ~string] struct {
-	request R
+type completion struct {
+	request api.RequestID
 	at      time.Time
 }
 
 // Index retains instance request claims and operation records with independent
 // capacity and TTL clocks. Access is serialized by Runtime's publication lock.
-type Index[R, I ~string, S any, P any] struct {
+type Index struct {
 	Instance                  ids.Instance
 	MaxResults, MaxOperations int
 	ResultTTL, OperationTTL   time.Duration
 
-	claims   map[R]claim[I, S]
-	byID     map[I]Record[R, P]
+	claims   map[api.RequestID]claim
+	byID     map[api.OperationID]Record
 	results  int
-	finished []completion[R]
+	finished []completion
 }
 
 // NextID allocates the next instance-scoped operation identifier.
-func (t *Index[R, I, S, P]) NextID() I {
-	return I(t.Instance.Next())
+func (t *Index) NextID() api.OperationID {
+	return api.OperationID(t.Instance.Next())
 }
 
 // Foreign reports whether id was allocated by an earlier Engine instance.
-func (t *Index[R, I, S, P]) Foreign(id I) bool {
+func (t *Index) Foreign(id api.OperationID) bool {
 	return t.Instance.Foreign(string(id))
 }
 
 // Match checks for an existing request claim before validating new work.
 // A retained result takes precedence over an operation that may have expired.
-func (t *Index[R, I, S, P]) Match(id R, key Key, now time.Time) (*S, I, *fault.Error) {
+func (t *Index) Match(id api.RequestID, key Key, now time.Time) (*SubmissionEntry, api.OperationID, *fault.Error) {
 	t.PruneResults(now)
 	if r := t.claims[id]; r.result == nil && r.operation != "" {
 		if rec, ok := t.byID[r.operation]; ok {
@@ -78,7 +78,7 @@ func (t *Index[R, I, S, P]) Match(id R, key Key, now time.Time) (*S, I, *fault.E
 }
 
 // Replay returns an existing claim without advancing either retention clock.
-func (t *Index[R, I, S, P]) Replay(id R, key Key) (*S, I, *fault.Error) {
+func (t *Index) Replay(id api.RequestID, key Key) (*SubmissionEntry, api.OperationID, *fault.Error) {
 	r, ok := t.claims[id]
 	if !ok {
 		return nil, "", nil
@@ -91,43 +91,43 @@ func (t *Index[R, I, S, P]) Replay(id R, key Key) (*S, I, *fault.Error) {
 
 // AdmitResult reserves a submission result slot after input admission.
 // Only completed results can be evicted to make room.
-func (t *Index[R, I, S, P]) AdmitResult(id R, key Key) (*S, *fault.Error) {
+func (t *Index) AdmitResult(id api.RequestID, key Key) (*SubmissionEntry, *fault.Error) {
 	if t.results >= t.MaxResults {
 		if len(t.finished) == 0 {
 			return nil, fault.New(api.CodeResourceExhausted, "too many submissions in progress")
 		}
 		t.evictResult()
 	}
-	result := new(S)
-	t.retain(id, claim[I, S]{key: key, result: result})
+	result := new(SubmissionEntry)
+	t.retain(id, claim{key: key, result: result})
 	t.results++
 	return result, nil
 }
 
 // Result returns the retained submission result for id, if any.
-func (t *Index[R, I, S, P]) Result(id R) *S {
+func (t *Index) Result(id api.RequestID) *SubmissionEntry {
 	return t.claims[id].result
 }
 
 // CompleteResult starts the result TTL clock at publication and links any
 // created operation ID.
-func (t *Index[R, I, S, P]) CompleteResult(id R, operation I, now time.Time) {
+func (t *Index) CompleteResult(id api.RequestID, operation api.OperationID, now time.Time) {
 	r := t.claims[id]
 	r.operation = operation
 	t.claims[id] = r
-	t.finished = append(t.finished, completion[R]{id, now})
+	t.finished = append(t.finished, completion{id, now})
 }
 
 // PruneResults evicts expired completed submission results.
-func (t *Index[R, I, S, P]) PruneResults(now time.Time) {
+func (t *Index) PruneResults(now time.Time) {
 	for len(t.finished) > 0 && now.Sub(t.finished[0].at) >= t.ResultTTL {
 		t.evictResult()
 	}
 }
 
-func (t *Index[R, I, S, P]) evictResult() {
+func (t *Index) evictResult() {
 	id := t.finished[0].request
-	t.finished[0] = completion[R]{}
+	t.finished[0] = completion{}
 	t.finished = t.finished[1:]
 	t.results--
 	r := t.claims[id]
@@ -135,26 +135,26 @@ func (t *Index[R, I, S, P]) evictResult() {
 	t.retain(id, r)
 }
 
-func (t *Index[R, I, S, P]) retain(id R, r claim[I, S]) {
+func (t *Index) retain(id api.RequestID, r claim) {
 	if r.result == nil && r.operation == "" {
 		delete(t.claims, id)
 		return
 	}
 	if t.claims == nil {
-		t.claims = make(map[R]claim[I, S])
+		t.claims = make(map[api.RequestID]claim)
 	}
 	t.claims[id] = r
 }
 
 // BindOperation links a standalone request claim (such as pairing) to an
 // operation ID.
-func (t *Index[R, I, S, P]) BindOperation(id R, key Key, operation I) {
-	t.retain(id, claim[I, S]{key: key, operation: operation})
+func (t *Index) BindOperation(id api.RequestID, key Key, operation api.OperationID) {
+	t.retain(id, claim{key: key, operation: operation})
 }
 
 // slot selects a victim without mutating the index. Active operations are
 // never evicted. An empty victim with ok=true denotes unused capacity.
-func (t *Index[R, I, S, P]) slot() (victim I, ok bool) {
+func (t *Index) slot() (victim api.OperationID, ok bool) {
 	if len(t.byID) < t.MaxOperations {
 		return "", true
 	}
@@ -170,12 +170,12 @@ func (t *Index[R, I, S, P]) slot() (victim I, ok bool) {
 
 // CanReserve checks capacity before a durable write. The caller must keep
 // the publication lock until Reserve.
-func (t *Index[R, I, S, P]) CanReserve() bool {
+func (t *Index) CanReserve() bool {
 	_, ok := t.slot()
 	return ok
 }
 
-func (t *Index[R, I, S, P]) Reserve(id I, rec Record[R, P]) bool {
+func (t *Index) Reserve(id api.OperationID, rec Record) bool {
 	victim, ok := t.slot()
 	if !ok {
 		return false
@@ -184,14 +184,14 @@ func (t *Index[R, I, S, P]) Reserve(id I, rec Record[R, P]) bool {
 		t.Drop(victim)
 	}
 	if t.byID == nil {
-		t.byID = make(map[I]Record[R, P])
+		t.byID = make(map[api.OperationID]Record)
 	}
 	t.byID[id] = rec
 	return true
 }
 
 // Drop removes an operation record and unlinks its request claim.
-func (t *Index[R, I, S, P]) Drop(id I) {
+func (t *Index) Drop(id api.OperationID) {
 	rec, ok := t.byID[id]
 	if !ok {
 		return
@@ -204,7 +204,7 @@ func (t *Index[R, I, S, P]) Drop(id I) {
 	}
 }
 
-func (t *Index[R, I, S, P]) expire(id I, rec Record[R, P], now time.Time) bool {
+func (t *Index) expire(id api.OperationID, rec Record, now time.Time) bool {
 	_, updated, done := rec.Retention()
 	if done && now.UnixMilli()-updated > t.OperationTTL.Milliseconds() {
 		t.Drop(id)
@@ -214,12 +214,12 @@ func (t *Index[R, I, S, P]) expire(id I, rec Record[R, P], now time.Time) bool {
 }
 
 // Lookup returns an in-flight operation record without aging TTLs.
-func (t *Index[R, I, S, P]) Lookup(id I) Record[R, P] {
+func (t *Index) Lookup(id api.OperationID) Record {
 	return t.byID[id]
 }
 
 // Retained returns the non-expired operation record for id.
-func (t *Index[R, I, S, P]) Retained(id I, now time.Time) Record[R, P] {
+func (t *Index) Retained(id api.OperationID, now time.Time) Record {
 	rec, ok := t.byID[id]
 	if !ok {
 		return nil
@@ -232,21 +232,20 @@ func (t *Index[R, I, S, P]) Retained(id I, now time.Time) Record[R, P] {
 
 // Get returns the public projection for id, enforcing unpublished hiding and
 // foreign-instance vs not-found error codes.
-func (t *Index[R, I, S, P]) Get(id I, now time.Time) (P, *fault.Error) {
-	var zero P
+func (t *Index) Get(id api.OperationID, now time.Time) (Operation, *fault.Error) {
 	rec := t.Retained(id, now)
 	if rec == nil || !rec.Published() {
 		if t.Foreign(id) {
-			return zero, fault.New(api.CodeResourceExpired, "the operation belongs to an earlier instance")
+			return Operation{}, fault.New(api.CodeResourceExpired, "the operation belongs to an earlier instance")
 		}
-		return zero, fault.New(api.CodeNotFound, "no such operation (it may have expired)")
+		return Operation{}, fault.New(api.CodeNotFound, "no such operation (it may have expired)")
 	}
 	return rec.Snapshot(), nil
 }
 
 // All yields all non-expired operation records.
-func (t *Index[R, I, S, P]) All(now time.Time) (iter.Seq2[I, Record[R, P]], int) {
-	return func(yield func(I, Record[R, P]) bool) {
+func (t *Index) All(now time.Time) (iter.Seq2[api.OperationID, Record], int) {
+	return func(yield func(api.OperationID, Record) bool) {
 		for id, rec := range t.byID {
 			if !t.expire(id, rec, now) && !yield(id, rec) {
 				return
@@ -257,9 +256,9 @@ func (t *Index[R, I, S, P]) All(now time.Time) (iter.Seq2[I, Record[R, P]], int)
 
 // List returns non-expired, published operation projections in unsorted slice
 // form (always non-nil). Callers apply their presentation sort order.
-func (t *Index[R, I, S, P]) List(now time.Time) []P {
+func (t *Index) List(now time.Time) []Operation {
 	seq, capHint := t.All(now)
-	out := make([]P, 0, capHint)
+	out := make([]Operation, 0, capHint)
 	for _, rec := range seq {
 		if rec.Published() {
 			out = append(out, rec.Snapshot())

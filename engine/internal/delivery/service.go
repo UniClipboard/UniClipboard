@@ -66,7 +66,7 @@ type DispatchPayload struct {
 type Service struct {
 	rt                *lifecycle.Lifetime
 	ev                *events.Stream
-	ops               *operations.Index[api.RequestID, api.OperationID, operations.SubmissionEntry, operations.Operation]
+	ops               *operations.Index
 	pol               *policy.Store
 	st                *store.Store
 	ident             *identity.Identity
@@ -97,7 +97,7 @@ type Service struct {
 type ServiceConfig struct {
 	Runtime           *lifecycle.Lifetime
 	Events            *events.Stream
-	Ops               *operations.Index[api.RequestID, api.OperationID, operations.SubmissionEntry, operations.Operation]
+	Ops               *operations.Index
 	Policy            *policy.Store
 	Store             *store.Store
 	Identity          *identity.Identity

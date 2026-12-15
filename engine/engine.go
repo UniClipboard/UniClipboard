@@ -57,7 +57,7 @@ type Engine struct {
 	rt     *lifecycle.Lifetime
 	ctrl   *lifecycle.Controller
 	ev     *events.Stream
-	ops    *operations.Index[api.RequestID, api.OperationID, operations.SubmissionEntry, operations.Operation]
+	ops    *operations.Index
 	pol    *syncpolicy.Store
 	obs    *observability.Service
 	cs     *content.Store
@@ -217,7 +217,7 @@ func assembleEngine(
 	rt := lifecycle.New()
 	ev := &events.Stream{}
 	ev.Configure(res.MaxSubscriptions, res.EventBuffer)
-	ops := &operations.Index[api.RequestID, api.OperationID, operations.SubmissionEntry, operations.Operation]{
+	ops := &operations.Index{
 		Instance: instance, MaxResults: res.MaxSubmissions, ResultTTL: res.SubmissionTTL,
 		MaxOperations: res.MaxOperations, OperationTTL: res.OperationTTL,
 	}

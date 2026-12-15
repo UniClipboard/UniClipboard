@@ -151,3 +151,7 @@ Device and binding reads now share a transaction. The list path executes one SEL
 ### Step 4 (parent `691823cc5`)
 
 One selected-set projection now serves all three ordered limit checks. Eight race-enabled backend, policy and operation checks passed. A local one-backend submit probe (3 x 100 calls) showed 203–211 allocations before and 191–552 after under concurrent load. It cannot establish a net allocation or latency improvement.
+
+### Step 5 (parent `18eced106`)
+
+Removed the four type parameters and updated the existing fixtures to the production ID and projection types. The operation index, capacity, retained failures, independent expiry, late registration and approval checks passed with the race detector on parent and candidate. The unic_e2e build passed.

@@ -10,20 +10,20 @@ import (
 )
 
 type stubRec struct {
-	req       string
+	req       api.RequestID
 	updatedMs int64
 	terminal  bool
 	published bool
 	val       string
 }
 
-func (r *stubRec) Retention() (string, int64, bool) { return r.req, r.updatedMs, r.terminal }
-func (r *stubRec) Published() bool                  { return r.published }
-func (r *stubRec) Snapshot() string                 { return r.val }
+func (r *stubRec) Retention() (api.RequestID, int64, bool) { return r.req, r.updatedMs, r.terminal }
+func (r *stubRec) Published() bool                         { return r.published }
+func (r *stubRec) Snapshot() Operation                     { return Operation{ID: api.OperationID(r.val)} }
 
 func TestIndexProtectsActiveOperationsAndSeparatesClocks(t *testing.T) {
 	inst := ids.Instance("inst1")
-	idx := &Index[string, string, string, string]{
+	idx := &Index{
 		Instance:      inst,
 		MaxResults:    2,
 		MaxOperations: 2,
@@ -71,7 +71,7 @@ func TestIndexProtectsActiveOperationsAndSeparatesClocks(t *testing.T) {
 	if err != nil || res == nil {
 		t.Fatalf("AdmitResult: %v", err)
 	}
-	*res = "committed"
+	res.Stage = "committed"
 	idx.CompleteResult("req-a", id2, now)
 	if _, _, err := idx.Match("req-a", kB, now); err == nil || err.Code != api.CodeConflict {
 		t.Fatalf("expected conflict on mismatched digest, got %v", err)

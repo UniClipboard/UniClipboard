@@ -55,7 +55,7 @@ type Service struct {
 
 	rt                  *lifecycle.Lifetime
 	ev                  *events.Stream
-	ops                 *operations.Index[api.RequestID, api.OperationID, operations.SubmissionEntry, operations.Operation]
+	ops                 *operations.Index
 	pol                 *syncpolicy.Store
 	offers              *Offers
 	transport           PairingTransport

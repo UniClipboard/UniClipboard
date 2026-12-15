@@ -57,7 +57,7 @@ func TestAuditTransportPathRecording(t *testing.T) {
 	rt.FinishStart(true)
 	ev := &events.Stream{}
 	ev.Configure(8, 32)
-	ops := &operations.Index[api.RequestID, api.OperationID, operations.SubmissionEntry, operations.Operation]{
+	ops := &operations.Index{
 		Instance: "test-inst", MaxResults: 32, ResultTTL: time.Minute,
 		MaxOperations: 32, OperationTTL: time.Minute,
 	}

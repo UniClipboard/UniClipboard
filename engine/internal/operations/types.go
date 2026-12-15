@@ -217,7 +217,7 @@ type CatchupClipboard struct {
 }
 
 // ListOperationsOldest returns retained published operations sorted oldest-first.
-func ListOperationsOldest(idx *Index[api.RequestID, api.OperationID, SubmissionEntry, Operation], now time.Time) []Operation {
+func ListOperationsOldest(idx *Index, now time.Time) []Operation {
 	out := idx.List(now)
 	slices.SortFunc(out, func(a, b Operation) int {
 		return cmp.Or(cmp.Compare(a.CreatedAtMs, b.CreatedAtMs), cmp.Compare(a.ID, b.ID))
@@ -226,7 +226,7 @@ func ListOperationsOldest(idx *Index[api.RequestID, api.OperationID, SubmissionE
 }
 
 // ListOperationsNewest returns retained published operations sorted newest-first.
-func ListOperationsNewest(idx *Index[api.RequestID, api.OperationID, SubmissionEntry, Operation], now time.Time) []Operation {
+func ListOperationsNewest(idx *Index, now time.Time) []Operation {
 	out := ListOperationsOldest(idx, now)
 	slices.Reverse(out)
 	return out

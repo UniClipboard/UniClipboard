@@ -54,7 +54,7 @@ type PairingTransport interface {
 type PairingConfig struct {
 	Runtime          *lifecycle.Lifetime
 	Events           *events.Stream
-	Ops              *operations.Index[api.RequestID, api.OperationID, operations.SubmissionEntry, operations.Operation]
+	Ops              *operations.Index
 	Policy           *syncpolicy.Store
 	Offers           *Offers
 	Transport        PairingTransport

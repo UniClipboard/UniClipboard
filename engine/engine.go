@@ -151,9 +151,10 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 	}
 	endIdentity := startuptrace.Phase(ctx, "identity_open")
 	ident, defName, ierr := devices.OpenLocalIdentity(opts.DataDir, st)
-	endIdentity(ierr)
-	if ierr != nil {
-		return nil, publicError(ierr)
+	err = publicError(ierr)
+	endIdentity(err)
+	if err != nil {
+		return nil, err
 	}
 	e := assembleEngine(opts, instance, inboxDir, storedFloor, lock, st, hist, ident, defName, settings, res, host, expiredHistory)
 	lock = nil // controller finalize owns the profile lock from here onward

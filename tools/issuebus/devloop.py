@@ -130,22 +130,31 @@ def labels(issue):
 
 def blocker_events(repo, number):
     latest = {}
+    manual = set()
     for event in pages(f"repos/{repo}/issues/{number}/events?per_page=100"):
         if event["event"] not in {"labeled", "unlabeled"}:
             continue
         name = event["label"]["name"]
+        if not name.startswith("blocked:") or name not in LABELS:
+            continue
         latest.pop(name, None)
         app = event.get("performed_via_github_app")
-        # GitHub can omit App attribution on label events from the pinned bot.
-        if (
+        # A bot removal or restoration cannot clear a concurrent human hold.
+        bot = (event.get("actor") or {}).get("id") == BOT_ID and (
+            app is None or app.get("id") == APP_ID
+        )
+        if not bot:
+            if event["event"] == "labeled":
+                manual.add(name)
+            else:
+                manual.discard(name)
+        elif (
             event["event"] == "labeled"
-            and (event.get("actor") or {}).get("id") == BOT_ID
-            and (app is None or app.get("id") == APP_ID)
             and type(event.get("id")) is int
             and event["id"] > 0
         ):
             latest[name] = event["id"]
-    return latest
+    return latest, sorted(manual)
 
 
 def read_issue(repo, number):
@@ -156,8 +165,10 @@ def read_issue(repo, number):
         require("pull_request" not in issue, "expected issue")
         issue["history"] = pages(path + "/comments?per_page=100")
         if len(issue["history"]) == issue["comments"]:
-            if any(name.startswith("blocked:") for name in labels(issue) & LABELS):
-                issue["blocker_events"] = blocker_events(repo, number)
+            if any(
+                name.startswith("blocked:") for name in labels(issue) & LABELS
+            ) or any(event["action"] == "block" for event in events_for(issue)):
+                issue["blocker_events"], issue["manual"] = blocker_events(repo, number)
             return issue
     raise ValueError("issue changed during read")
 
@@ -196,8 +207,9 @@ def dependencies(number, deps, lookup):
 def holds_for(issue, history):
     actual = labels(issue)
     blocked = {name for name in actual if name.startswith("blocked:")}
+    holds = (actual & HOLDS) | set(issue.get("manual", []))
     if not blocked:
-        return actual & HOLDS
+        return holds
     # A recorded blocker can outlive unblock/cancel, or be replaced by a human.
     recorded = {
         "blocked:" + event["data"]["reason"]
@@ -205,7 +217,7 @@ def holds_for(issue, history):
         if event["action"] == "block"
     }
     managed = recorded & issue.get("blocker_events", {}).keys()
-    return (blocked - managed) | (actual & HOLDS)
+    return (blocked - managed) | holds
 
 
 def merge_recovery(issue, state):

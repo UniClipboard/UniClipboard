@@ -18,6 +18,7 @@ def main():
     lock = Lock()
     events = []
     interrupt = None
+    during_delete = None
 
     def write(method, path, **data):
         if path == "/comments":
@@ -48,6 +49,14 @@ def main():
             name = unquote(path.split("/")[-1])
             if name == interrupt:
                 raise InterruptedError
+            if name == during_delete:
+                events.extend(
+                    [
+                        dict(human, event="unlabeled", id=99),
+                        human,
+                        dict(latest, id=101, event="unlabeled"),
+                    ]
+                )
             issue["labels"].remove(dict(name=name))
         elif method == "PATCH":
             issue.update(data)
@@ -232,12 +241,37 @@ def main():
                     send("lead", action, revision, repo, **data)
                 else:
                     send("lead", "reconcile", revision + 1, repo)
-                assert reads == 2 and name not in labels(issue)
+                assert reads == 3 and name not in labels(issue)
                 assert len(issue["history"]) == revision + 1
                 assert issue["state"] == ("closed" if action == "cancel" else "open")
 
             latest = next(e for e in reversed(recorded) if e["label"]["name"] == name)
             human = dict(latest, id=100, actor=dict(id=42))
+            for fail_restore in (False, True):
+                issue = deepcopy(stale)
+                events = recorded[:]
+                during_delete = name
+                fail = fail_restore
+                try:
+                    send("lead", "reconcile", revision + 1, repo)
+                except (InterruptedError, ValueError):
+                    pass
+                else:
+                    raise AssertionError("lost manual hold during deletion")
+                fail = False
+                during_delete = None
+                assert name in inspect(read_issue(repo, 1))["holds"]
+                try:
+                    send("lead", "reconcile", revision + 1, repo)
+                except ValueError as err:
+                    assert "hold" in str(err)
+                else:
+                    raise AssertionError("removed restored hold")
+                assert name in labels(issue) and issue["state"] == "open"
+                assert name in inspect(read_issue(repo, 1))["holds"]
+                events.append(dict(human, event="unlabeled", id=102))
+                issue["labels"].remove(dict(name=name))
+                assert not inspect(read_issue(repo, 1))["holds"]
             for change, replacement in (
                 (human, None),
                 (dict(latest, actor=None), None),

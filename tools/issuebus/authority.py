@@ -39,6 +39,13 @@ def verify_blob(repo, evidence):
     return base64.b64decode(blob["content"])
 
 
+def preserve_holds(manual, actual, write):
+    missing = sorted(set(manual) - actual)
+    if missing:
+        write("POST", "/labels", labels=missing)
+    require(not manual, "explicit hold")
+
+
 def project(issue, write, repo):
     report = inspect(issue)
     drift = report["drift"]
@@ -46,9 +53,13 @@ def project(issue, write, repo):
         write("POST", "/labels", labels=drift["add"])
     for name in drift["remove"]:
         if name.startswith("blocked:"):
-            current = blocker_events(repo, issue["number"])
+            current, manual = blocker_events(repo, issue["number"])
+            require(not manual, "explicit hold")
             require(current.get(name) == issue["blocker_events"][name], "explicit hold")
         write("DELETE", "/labels/" + quote(name, safe=""))
+        if name.startswith("blocked:"):
+            _, manual = blocker_events(repo, issue["number"])
+            preserve_holds(manual, labels(issue) - {name}, write)
     if drift["closure"]:
         require(report["state"]["closed"], "manual closure requires reconciliation")
         write("PATCH", "", state="closed")
@@ -71,6 +82,7 @@ def process(issue, request, actor, write, now=None, repo=None):
             permission = json.loads(gh("api", path))["permission"]
             require(permission in {"read", "triage", "none"}, "legacy ownership")
     state = replay(history)
+    preserve_holds(issue.get("manual", []), labels(issue), write)
     require(not holds_for(issue, history), "explicit hold")
     if request["action"] == "reconcile":
         require(request["revision"] == state["revision"], "stale reconciliation")

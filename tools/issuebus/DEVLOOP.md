@@ -18,6 +18,9 @@ delayed resume job can still be in flight after a scan shows no owner.
    `./devloop reconcile NUMBER`. Compare the recorded source with the PR.
    Stop on unavailable data, unexplained gaps, holds or a stale owner.
    Read the event comments for plans and earlier failures.
+   If a manual blocker overlaps an automated deletion, the event history
+   keeps the hold active. Retry reconciliation to restore a missing label.
+   A maintainer must remove the restored label to release the hold.
 4. Resume an existing session if available. Otherwise fetch the checkpoint
    from the issue repository. Verify the commit with `git cat-file -t SHA`
    and read the evidence with `git cat-file blob BLOB`. Report work after

@@ -402,7 +402,8 @@ def main() -> int:
         parser.error("provide --all, --base, or explicit paths")
 
     flags["unicd_memory"] = flags["headless"] or any(
-        path.removeprefix("./").startswith("tools/bench/") and not is_ignored_doc(path)
+        path.removeprefix("./").startswith(("tools/bench/", "plugins/examples/lua/"))
+        and not is_ignored_doc(path)
         for path in changed
     )
     flags["desktop_idle_memory"] = flags["desktop_e2e"] or any(

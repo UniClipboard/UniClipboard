@@ -53,6 +53,10 @@ env:
   BASE_BRANCH: ${{ inputs.base_branch || 'main' }}
   VERSION_CHECKPOINT: ${{ inputs.daily_alpha && format('prepare-release-version-{0}', inputs.platform) || 'prepare-release-version' }}
   FINALIZED_CHECKPOINT: ${{ inputs.daily_alpha && format('prepare-release-finalized-{0}', inputs.platform) || 'prepare-release-finalized' }}
+  RELEASE_CHANGELOG_MODEL: ${{ vars.CODEX_MODEL || 'gpt-6-luna' }}
+  RELEASE_CHANGELOG_SCHEMA: >-
+    {"type":"object","properties":{"en-US":{"type":"string"},"zh-Hans":{"type":"string"}},
+    "required":["en-US","zh-Hans"],"additionalProperties":false}
 
 jobs:
   prepare:
@@ -78,6 +82,7 @@ jobs:
       ios_previous_version: ${{ steps.plan.outputs.ios_previous_version }}
       ios_range_expression: ${{ steps.plan.outputs.ios_range_expression }}
       needs_acceptance: ${{ steps.plan.outputs.needs_acceptance }}
+      promotion_request: ${{ steps.metadata.outputs.promotion_request }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
@@ -169,6 +174,7 @@ jobs:
             --date "$RELEASE_DATE"
 
       - name: Commit release metadata
+        id: metadata
         if: steps.plan.outputs.platform != ''
         env:
           PLATFORM: ${{ steps.plan.outputs.platform }}
@@ -178,6 +184,25 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add release/products.toml release/changelogs/
+          if [[ "$PLATFORM" == desktop && "$CHANNEL" == stable ]] && git diff --cached --quiet; then
+            # An existing Alpha can already have all the metadata and notes.
+            # Give its promotion a reviewable diff without editing those notes.
+            request="release/promotions/desktop/${IDENTITY}.md"
+            mkdir -p "$(dirname "$request")"
+            (
+              set -o noclobber
+              cat > "$request" <<EOF
+          # Desktop ${IDENTITY} Stable promotion
+
+          Promote the existing Desktop and bundled CLI builds after native acceptance.
+
+          - [English changelog](../../changelogs/desktop/${IDENTITY}.md)
+          - [Chinese changelog](../../changelogs/desktop/${IDENTITY}.zh.md)
+          EOF
+            )
+            git add "$request"
+            echo "promotion_request=$request" >> "$GITHUB_OUTPUT"
+          fi
           git commit -m "chore(release): prepare ${PLATFORM} ${CHANNEL} ${IDENTITY}"
 
       - name: Save release checkpoint
@@ -204,6 +229,9 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+    defaults:
+      run:
+        working-directory: source
     env:
       PLATFORM: ${{ needs.prepare.outputs.platform }}
       CHANNEL: ${{ needs.prepare.outputs.channel }}
@@ -214,13 +242,25 @@ jobs:
       BASE_SHA: ${{ needs.prepare.outputs.base_sha }}
       RELEASE_DATE: ${{ needs.prepare.outputs.release_date }}
       CODEX_API_KEY: ${{ secrets.CODEX_API_KEY }}
+      PROMOTION_REQUEST: ${{ needs.prepare.outputs.promotion_request }}
     steps:
       - name: Checkout pinned base
         uses: actions/checkout@v6
         with:
           ref: ${{ needs.prepare.outputs.base_sha }}
-          token: ${{ secrets.REPO_BOT_TOKEN }}
           fetch-depth: 0
+          path: source
+          persist-credentials: false
+
+      - name: Checkout changelog tooling
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: |
+            .github/prompts
+            tools/release
+          path: workflow-source
+          persist-credentials: false
 
       - name: Download release checkpoint
         uses: actions/download-artifact@v4
@@ -241,7 +281,7 @@ jobs:
           python-version: '3.13'
 
       - name: Render Codex changelog prompt
-        if: env.CODEX_API_KEY != ''
+        if: env.PROMOTION_REQUEST == '' && env.CODEX_API_KEY != ''
         id: render-prompt
         env:
           CHANGELOG_PLATFORM: ${{ needs.prepare.outputs.platform == 'mobile' && 'android' || needs.prepare.outputs.platform }}
@@ -249,7 +289,8 @@ jobs:
           PREVIOUS_VERSION: ${{ needs.prepare.outputs.previous_version }}
           RANGE_EXPRESSION: ${{ needs.prepare.outputs.range_expression }}
         run: |
-          python3 tools/release/prepare_release.py render-prompt \
+          python3 ../workflow-source/tools/release/prepare_release.py render-prompt \
+            --repo-root "$PWD" \
             --platform "$CHANGELOG_PLATFORM" \
             --channel "$CHANNEL" \
             --version "$VERSION" \
@@ -261,57 +302,53 @@ jobs:
             --github-output "$GITHUB_OUTPUT"
 
       - name: Codex generate changelog
-        if: env.CODEX_API_KEY != ''
+        if: steps.render-prompt.outputs.prompt != ''
+        id: generate
         uses: openai/codex-action@v1
         with:
+          # The scheduled GitHub App actor can arrive as lodyai without [bot].
+          # Match its account ID before passing the runner's actor name to Codex.
+          allow-users: >-
+            ${{ inputs.daily_alpha && github.event_name == 'schedule'
+            && github.workflow_ref == 'UniClipboard/UniClipboard/.github/workflows/daily-alpha.yml@refs/heads/main'
+            && github.actor_id == '251440992' && github.actor || '' }}
           safety-strategy: drop-sudo
-          model: gpt-5.6-luna
+          sandbox: read-only
+          working-directory: source
+          model: ${{ env.RELEASE_CHANGELOG_MODEL }}
           responses-api-endpoint: ${{ secrets.CODEX_API_ENDPOINT || 'https://api.openai.com/v1/responses' }}
           openai-api-key: ${{ env.CODEX_API_KEY }}
           prompt: ${{ steps.render-prompt.outputs.prompt }}
+          output-schema: ${{ env.RELEASE_CHANGELOG_SCHEMA }}
+
+      - name: Validate existing promotion changelogs
+        if: env.PROMOTION_REQUEST != ''
+        run: |
+          python3 ../workflow-source/tools/release/prepare_release.py validate-changelog \
+            --repo-root "$PWD" \
+            --platform "$PLATFORM" \
+            --version "$VERSION" \
+            --build-number "$BUILD_NUMBER"
 
       - name: Validate changelog output
+        if: env.PROMOTION_REQUEST == ''
         env:
-          CHANGELOG_FILES: ${{ needs.prepare.outputs.changelog_files }}
+          GENERATED_CHANGELOG: ${{ steps.render-prompt.outputs.maintenance || steps.generate.outputs.final-message }}
           CHANGELOG_PLATFORM: ${{ needs.prepare.outputs.platform == 'mobile' && 'android' || needs.prepare.outputs.platform }}
+          PREVIOUS_TAG: ${{ needs.prepare.outputs.previous_tag }}
         run: |
           if [ -z "${CODEX_API_KEY}" ]; then
             echo "CODEX_API_KEY is required to generate finalized changelog files." >&2
             exit 1
           fi
 
-          # Ensure Codex only modified the expected changelog files. A joint
-          # mobile release finalizes iOS in its own job because codex-action
-          # drop-sudo cannot run twice in one job.
-          allowed_files="$CHANGELOG_FILES"
-          if [ "$PLATFORM" = "mobile" ]; then
-            allowed_files=$(printf '%s\n' "$CHANGELOG_FILES" | grep -v '^release/changelogs/ios/')
-          fi
-          mapfile -t allowed <<< "$allowed_files"
-          while IFS= read -r changed; do
-            [ -z "$changed" ] && continue
-            ok=false
-            for path in "${allowed[@]}"; do
-              if [ "$changed" = "$path" ]; then
-                ok=true
-                break
-              fi
-            done
-            if [ "$ok" != true ]; then
-              echo "Unexpected file modified by Codex: $changed" >&2
-              exit 1
-            fi
-          done < <(
-            {
-              git diff --name-only HEAD
-              git ls-files --others --exclude-standard
-            } | sort -u
-          )
-
-          python3 tools/release/prepare_release.py validate-changelog \
+          printf '%s' "$GENERATED_CHANGELOG" | python3 ../workflow-source/tools/release/prepare_release.py write-changelog \
+            --repo-root "$PWD" \
             --platform "$CHANGELOG_PLATFORM" \
             --version "$VERSION" \
-            --build-number "$BUILD_NUMBER"
+            --build-number "$BUILD_NUMBER" \
+            --date "$RELEASE_DATE" \
+            --previous-tag "$PREVIOUS_TAG"
 
       - name: Generate F-Droid changelogs
         if: needs.prepare.outputs.channel == 'stable' && (needs.prepare.outputs.platform == 'android' || needs.prepare.outputs.platform == 'mobile')
@@ -323,7 +360,7 @@ jobs:
             "fastlane/metadata/android/zh-CN/changelogs/${BUILD_NUMBER}.txt"
 
       - name: Commit changelog changes
-        if: env.CODEX_API_KEY != ''
+        if: env.PROMOTION_REQUEST == '' && env.CODEX_API_KEY != ''
         run: |
           git add release/changelogs/
           git diff --cached --quiet || git commit -m "docs(release): finalize changelog for ${PLATFORM} ${IDENTITY}"
@@ -349,6 +386,9 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+    defaults:
+      run:
+        working-directory: source
     env:
       PLATFORM: ${{ needs.prepare.outputs.platform }}
       CHANNEL: ${{ needs.prepare.outputs.channel }}
@@ -364,8 +404,19 @@ jobs:
         uses: actions/checkout@v6
         with:
           ref: ${{ needs.prepare.outputs.base_sha }}
-          token: ${{ secrets.REPO_BOT_TOKEN }}
           fetch-depth: 0
+          path: source
+          persist-credentials: false
+
+      - name: Checkout changelog tooling
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: |
+            .github/prompts
+            tools/release
+          path: workflow-source
+          persist-credentials: false
 
       - name: Download release checkpoint
         uses: actions/download-artifact@v4
@@ -393,7 +444,8 @@ jobs:
           PREVIOUS_VERSION: ${{ needs.prepare.outputs.ios_previous_version }}
           RANGE_EXPRESSION: ${{ needs.prepare.outputs.ios_range_expression }}
         run: |
-          python3 tools/release/prepare_release.py render-prompt \
+          python3 ../workflow-source/tools/release/prepare_release.py render-prompt \
+            --repo-root "$PWD" \
             --platform ios \
             --channel "$CHANNEL" \
             --version "$VERSION" \
@@ -405,50 +457,36 @@ jobs:
             --github-output "$GITHUB_OUTPUT"
 
       - name: Codex generate iOS changelog for joint mobile release
-        if: env.CODEX_API_KEY != ''
+        if: steps.render-ios-prompt.outputs.prompt != ''
+        id: generate
         uses: openai/codex-action@v1
         with:
           safety-strategy: drop-sudo
-          model: gpt-5.6-luna
+          sandbox: read-only
+          working-directory: source
+          model: ${{ env.RELEASE_CHANGELOG_MODEL }}
           responses-api-endpoint: ${{ secrets.CODEX_API_ENDPOINT || 'https://api.openai.com/v1/responses' }}
           openai-api-key: ${{ env.CODEX_API_KEY }}
           prompt: ${{ steps.render-ios-prompt.outputs.prompt }}
+          output-schema: ${{ env.RELEASE_CHANGELOG_SCHEMA }}
 
       - name: Validate iOS changelog output
         env:
-          CHANGELOG_FILES: ${{ needs.prepare.outputs.changelog_files }}
+          GENERATED_CHANGELOG: ${{ steps.render-ios-prompt.outputs.maintenance || steps.generate.outputs.final-message }}
+          PREVIOUS_TAG: ${{ needs.prepare.outputs.ios_previous_tag }}
         run: |
           if [ -z "${CODEX_API_KEY}" ]; then
             echo "CODEX_API_KEY is required to generate finalized changelog files." >&2
             exit 1
           fi
 
-          # Ensure Codex only modified the expected iOS changelog files.
-          mapfile -t allowed <<< "$(printf '%s\n' "$CHANGELOG_FILES" | grep '^release/changelogs/ios/')"
-          while IFS= read -r changed; do
-            [ -z "$changed" ] && continue
-            ok=false
-            for path in "${allowed[@]}"; do
-              if [ "$changed" = "$path" ]; then
-                ok=true
-                break
-              fi
-            done
-            if [ "$ok" != true ]; then
-              echo "Unexpected file modified by Codex: $changed" >&2
-              exit 1
-            fi
-          done < <(
-            {
-              git diff --name-only HEAD
-              git ls-files --others --exclude-standard
-            } | sort -u
-          )
-
-          python3 tools/release/prepare_release.py validate-changelog \
+          printf '%s' "$GENERATED_CHANGELOG" | python3 ../workflow-source/tools/release/prepare_release.py write-changelog \
+            --repo-root "$PWD" \
             --platform ios \
             --version "$VERSION" \
-            --build-number "$BUILD_NUMBER"
+            --build-number "$BUILD_NUMBER" \
+            --date "$RELEASE_DATE" \
+            --previous-tag "$PREVIOUS_TAG"
 
       - name: Commit changelog changes
         if: env.CODEX_API_KEY != ''
@@ -490,6 +528,7 @@ jobs:
       PREVIOUS_TAG: ${{ needs.prepare.outputs.previous_tag }}
       IOS_PREVIOUS_TAG: ${{ needs.prepare.outputs.ios_previous_tag }}
       NEEDS_ACCEPTANCE: ${{ needs.prepare.outputs.needs_acceptance }}
+      PROMOTION_REQUEST: ${{ needs.prepare.outputs.promotion_request }}
     steps:
       - name: Checkout pinned base
         uses: actions/checkout@v6
@@ -578,11 +617,15 @@ jobs:
           This PR prepares the **${PLATFORM}** **${CHANNEL}** release \`${IDENTITY}\` on \`${BASE_BRANCH}\`. ${COMPARISON}
           ${ACCEPTANCE_NOTE}
           ### Changes
-          - Updated \`release/products.toml\` for \`${PLATFORM}\` (\`${IDENTITY}\`)
           EOF
-            while IFS= read -r changelog; do
-              printf -- "- Generated \`%s\`\n" "$changelog"
-            done <<< "$CHANGELOG_FILES"
+            if [ -n "$PROMOTION_REQUEST" ]; then
+              printf -- "- Recorded the Stable promotion request in \`%s\` and reused the existing bilingual changelogs.\n" "$PROMOTION_REQUEST"
+            else
+              printf -- "- Updated \`release/products.toml\` for \`%s\` (\`%s\`)\n" "$PLATFORM" "$IDENTITY"
+              while IFS= read -r changelog; do
+                printf -- "- Generated \`%s\`\n" "$changelog"
+              done <<< "$CHANGELOG_FILES"
+            fi
             while IFS= read -r changelog; do
               label=English
               if [[ "$changelog" == *.zh.md ]]; then
@@ -644,7 +687,7 @@ jobs:
               echo "The checked PR was submitted for merge. Release on PR Merge handles delivery."
             else
               echo "### Next Steps"
-              echo "1. Review the PR diff and generated bilingual changelog"
+              echo "1. Review the PR diff and bilingual changelog"
               echo "2. Merge the PR to automatically trigger the build and release workflow"
             fi
           } >> "$GITHUB_STEP_SUMMARY"

@@ -28,6 +28,7 @@ paths:
   - .github/workflows/build-desktop-test.yml
   - .github/workflows/package-acceptance.yml
   - .github/workflows/pr-checks.yml
+  - .github/workflows/react-doctor.yml
   - .github/workflows/desktop-designspec.yml
   - .github/workflows/desktop-e2e-nightly.yml
   - .github/workflows/codeql.yml
@@ -99,6 +100,10 @@ demo `shell` suite. Matching pushes to `main`, scheduled runs, and manual
 dispatches run the demo suite and build both Engine-enabled apps for `live`,
 `v1` and `migration` acceptance. CI uploads native receipts and Expo bundle
 verification artifacts separately.
+
+The iOS live suite gives XCTest runner preparation seven minutes for the cold
+build, connection and health check. The Android job stops the Gradle daemon
+after building the demo APK so the emulator can use the released memory.
 
 The **Android release** workflow builds separate `arm64-v8a` and `armeabi-v7a`
 production APKs when the selected source declares both APK targets. Both APKs
@@ -204,7 +209,15 @@ notes, `.github/workflows/prepare-ios-appstore-notes.yml` runs
 changelogs and commits since that shipped App Store baseline into plain-text
 `release/changelogs/ios/v<version>.md` and `v<version>.zh.md` files (validated
 against App Store Connect's plain-text and 4,000-character rules) and opens a
-review PR on `ios-appstore/v<version>`. Once merged,
+review PR on `ios-appstore/v<version>`. The generation job loads the prompt and
+validation tooling from the workflow commit and reads the changelog sources from
+the pinned release base. Codex uses the repository variable `CODEX_MODEL` when
+set and defaults to `gpt-6-luna`. It returns structured English and Simplified
+Chinese text from a read-only checkout. The release tooling validates both bodies
+before writing the two versioned files with their metadata headers. The `validate_only`
+dispatch input runs the same generation and validation and uploads the final
+bundle for inspection. The branch push and PR creation run only in the default
+mode. Once the notes PR is merged,
 `.github/workflows/submit-ios-appstore.yml` runs
 `tools/release/ios_appstore_submit.py` to create or reuse the iOS
 `appStoreVersions` record, attach the target TestFlight build, upload and
@@ -268,7 +281,25 @@ Android stable tag to retry without republishing the Android release.
 
 Run **Prepare Release** (`.github/workflows/prepare-release.yml`) with `platform` (`desktop`, `cli`, `mobile`, `android`, or `ios`), `channel` (`alpha` or `stable`), optional canonical semver `version` (defaults to the current product version in `release/products.toml`), and optional `base_branch` (defaults to `main`). `tools/release/prepare_release.py` computes the next unused build number, selects the comparison baseline, updates `release/products.toml` (preserving LF bytes and unrelated sections), and initializes bilingual Markdown under `release/changelogs/<product>/v<version>-build.<number>.md` and `.zh.md`. A `mobile` release gives Android and iOS one shared build identity and creates two files per product. Each product uses its own comparison baseline. When an iOS comparison tag is unavailable, preparation uses the recorded prior iOS build's changelog commit if available, including the historical combined Markdown layout.
 
-The `changelog` job uses `openai/codex-action@v1` with the explicit model `gpt-5.6-luna`, the `CODEX_API_ENDPOINT` and `CODEX_API_KEY` secrets, and `.github/prompts/prepare-release-changelog.codex.md` to generate user-facing Markdown. For `mobile`, it generates the Android changelog, and the separate `ios_changelog` job generates the iOS changelog because `codex-action` drop-sudo can run only once per job; that job replaces the finalized checkpoint before `publish` runs. It checks the list of edited files, rejects placeholders, and limits each Desktop and Android body to 4,000 UTF-16 code units and each iOS body to 4,000 UTF-8 bytes. The `publish` job runs `go run ./tools/docscheck` against the finalized release branch. If the check passes, the job pushes branch `release/<platform>-<channel>-v<version>-build.<number>` and opens a release PR against `base_branch` with each changelog preview.
+When a Desktop Stable promotion already has its metadata and bilingual build
+changelogs on the base branch, preparation records the request in
+`release/promotions/desktop/v<version>-build.<number>.md`. The request provides
+the release PR diff. The workflow validates and previews the existing build
+changelogs without regenerating them. Stable publication still requires the
+native acceptance receipts.
+
+The changelog jobs use `openai/codex-action@v1` with the repository variable `CODEX_MODEL` (default `gpt-6-luna`), the `CODEX_API_ENDPOINT` and `CODEX_API_KEY` secrets, and `.github/prompts/prepare-release-changelog.codex.md`. The prompt includes full commit hashes, summaries, and changed paths from the pinned comparison range. Codex runs read-only and returns structured English and Simplified Chinese Markdown bodies. Release tooling from the workflow revision resolves PR citations and validates both bodies before writing the two files with their generated release headings. Validation rejects placeholders and limits each Desktop and Android body to 4,000 UTF-16 code units and each iOS body to 4,000 UTF-8 bytes.
+
+When the comparison has no Desktop, Android, or iOS release input changes for the selected product, the tooling writes the bilingual maintenance entry without calling Codex. It uses the same product path classification as daily Alpha planning.
+
+For `mobile`, the `changelog` job generates the Android changelog and the separate `ios_changelog` job generates the iOS changelog because `codex-action` drop-sudo can run only once per job. The iOS job replaces the finalized checkpoint before `publish` runs. The `publish` job runs `go run ./tools/docscheck` against the finalized release branch. If the check passes, the job pushes branch `release/<platform>-<channel>-v<version>-build.<number>` and opens a release PR against `base_branch` with each changelog preview.
+
+Prepare Release takes a source commit from each generated changelog entry and
+resolves its PR from the product's comparison range. A GitHub merge
+establishes ownership for commits it introduces, and a first-parent squash
+commit can identify its PR in its subject. Entries without either form of
+evidence are published without a PR number. Both languages use the same Git
+history, and PR citations supplied directly by Codex are discarded.
 
 **Daily Alpha releases** (`.github/workflows/daily-alpha.yml`) runs on the
 default branch at 01:00 UTC+08:00. It checks Desktop, iOS, and Android
@@ -291,6 +322,9 @@ that product's daily release.
 Daily Alpha uses the same release PR and merge dispatch as manual preparation.
 Each product in the daily matrix uses its own initial and finalized checkpoint
 artifact names.
+The changelog job accepts the Lody GitHub App by account ID for scheduled Daily
+Alpha runs from this repository's `main` branch. Manual preparation uses the
+Codex Action's default repository write-access check.
 The repository bot requests a merge at the exact prepared head after **PR
 checks** and **Release checks** pass. Failed checks or a changed head stop the
 automatic merge. GitHub's branch rules still apply. Desktop follows its joint
@@ -368,6 +402,8 @@ Alpha runs prepare definitions and build preview packages. COPR submits to its s
 The publication destinations are the project Homebrew Tap, Homebrew Cask, Scoop Extras, Chocolatey, WinGet, the project AUR packages, the signed x86_64 pacman repository, COPR and the Snap Store. Nix and Flatpak publish versioned first-party assets through GitHub Releases. Flatpak renders its AppStream metadata from `packaging/linux/app.uniclipboard.desktop.metainfo.xml` and validates it with `flatpak-builder-lint appstream` in `check-linux-metadata.yml` and `release-flatpak.yml`; Flathub itself still requires a human-authored submission per Flathub policy. See the [delivery runbook](../exec/0018-desktop-release-runbook.md#package-manager-distribution) for credentials, retry inputs and first-party installation.
 
 Scoop Extras discovers updates from `https://release.uniclipboard.app/v1/desktop/stable.json`, not the repository-wide GitHub Latest release, which can be Android or iOS. It uses the Windows x64 updater filename from that feed only to read the version and build; Scoop still installs the matching Windows x64 or ARM64 GitHub portable archive and checks the GitHub SHA-256 list. The generated manifest uses four-space JSON indentation, retains `bin` shims for the bundled `unic.exe` and `unicd.exe`, and directs v1 users to the Desktop setup wizard for an explicit history import.
+
+Scoop Extras and Homebrew Cask create package PR branches from the upstream default branch. Before pushing a new branch, they fast-forward the fork only if its workflow files differ from the upstream files in the package branch's parent commit. If the fork has diverged and GitHub rejects that sync, publication stops. A retry can reuse a previously pushed branch after verifying its package files.
 
 WinGet declares the schema for each manifest type and validates the complete set on Windows before submission. The Chocolatey package declares the required `clipboard`, `clipboard-manager` and `sync` tags. Snap repackages the accepted Debian artifact, excludes its host launcher symlink, and checks the finished archive before upload. The Snap command points directly to the packaged Desktop executable.
 
@@ -613,6 +649,7 @@ PR checks classifies the full merge-preview diff and runs the repository documen
 | Workflow | File | Trigger scope |
 |---|---|---|
 | PR checks | `.github/workflows/pr-checks.yml` | All pull requests and merge groups. Classification gates Lint, Go race tests, production headless E2E, the [macOS unicd memory gate](desktop-benchmark.md#macos-unicd-memory-gate), and two-shard Desktop E2E smoke plus changed isolated cases. Pushes to `main` use path filters. Manual dispatch runs all core checks. Full Desktop E2E, DesignSpec, and native acceptance also run nightly. |
+| React Doctor | `.github/workflows/react-doctor.yml` | Advisory scan for PRs that change Expo, the BoardUI React reference, the docs-site application, or the workflow itself. PR path filters skip README and AGENTS files, docs-site content, and public assets. Every push to `main` runs a full scan. |
 | CodeQL | `.github/workflows/codeql.yml` | PR checks on `main` select languages by source extension and skip analysis for documentation or release metadata alone. Unclassified changes select all languages. Matching pushes to `main`, weekly runs, and manual runs use the full matrix. |
 | Build CLI | `.github/workflows/build-cli.yml` | Builds and accepts complete candidates on matching pushes to `main`, manual runs, and release calls. |
 | Package process acceptance | `.github/workflows/package-acceptance.yml` | Runs independently on PRs that change Desktop packaging, installers, updaters, app icons/license assets, the Desktop release-note template, or Desktop packaging/release workflows. It also accepts manual runs. |
@@ -632,6 +669,10 @@ The workflow also supports GitHub's `merge_group` event. When a branch ruleset r
 `tools/ci/pr_changes_test.py` verifies the job classifier and the independent PR workflow filters.
 
 `Go race tests` runs the root Go test suite outside `desktopui`. PR changes with Desktop impact run two `Desktop UI race tests` shards for the non-DesignSpec UI tests. Desktop-related changes run the existing default DesignSpec matrix. Changes to layout, themes, fonts, shared UI, DesignSpec fixtures, or global build inputs select the full matrix. Nightly Desktop acceptance uses the same full matrix. It runs the light and dark laws in separate processes and runs the remaining cue and interaction tests in a third process. Each DesignSpec shard uploads annotated failure screenshots. The result jobs verify each selected job and accept a skipped result only when the classifier did not select it.
+
+The Go race, Desktop UI race, and DesignSpec jobs install `fonts-noto-cjk`
+using only the runner's Ubuntu distribution sources. The font setup keeps
+APT signature verification enabled and leaves the runner's source files intact.
 
 Package process acceptance runs the GitHub and R2 transport replay on the Ubuntu runner with GitHub CLI installed. It uploads the transport receipt with the GitHub release checks. The Linux containers run format construction and package lifecycle checks.
 

@@ -203,12 +203,12 @@ func (e *Engine) SearchHistory(ctx context.Context, req HistorySearchRequest) (H
 }
 func searchPreview(text string, terms []string) HistorySearchPreview {
 	p := HistorySearchPreview{Text: text, Highlights: []HistorySearchRange{}}
-	r := []rune(strings.ToLower(text))
-	for start := 0; start < len(r); start++ {
+	folded := strings.ToLower(text)
+	start := 0
+	for offset := range folded {
 		for _, t := range terms {
-			tr := []rune(t)
-			if len(tr) > 0 && start+len(tr) <= len(r) && string(r[start:start+len(tr)]) == t {
-				end := start + len(tr)
+			if t != "" && strings.HasPrefix(folded[offset:], t) {
+				end := start + utf8.RuneCountInString(t)
 				if len(p.Highlights) > 0 && start <= p.Highlights[len(p.Highlights)-1].End {
 					p.Highlights[len(p.Highlights)-1].End = max(end, p.Highlights[len(p.Highlights)-1].End)
 				} else {
@@ -216,6 +216,7 @@ func searchPreview(text string, terms []string) HistorySearchPreview {
 				}
 			}
 		}
+		start++
 	}
 	return p
 }

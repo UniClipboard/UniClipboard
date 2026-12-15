@@ -380,7 +380,21 @@ func scenarioDesktopProcesses(t *testing.T) {
 	var status map[string]any
 	must(t, command(home, "helper", "status", &status))
 	for round := 0; round < 3; round++ {
-		must(t, command(home, "helper", "open-gui", nil))
+		if round == 1 && runtime.GOOS != "windows" {
+			// Simulate the original failure between GUI close and one manual launch.
+			root := filepath.Join(home, "desktop-runtime")
+			path := filepath.Join(root, "helper.sock")
+			if _, err := os.Lstat(path); os.IsNotExist(err) {
+				sum := sha256.Sum256([]byte(root))
+				path = fmt.Sprintf("/tmp/unic-desktop-%d/%x-helper.sock", os.Getuid(), sum[:16])
+			}
+			must(t, os.Remove(path))
+			start := time.Now()
+			success(home, "unic-desktop")
+			receipt["manual_relaunch_after_unlink_ms"] = time.Since(start).Milliseconds()
+		} else {
+			must(t, command(home, "helper", "open-gui", nil))
+		}
 		gui := waitRole(home, "gui")
 		if gui.PID == tray.PID || gui.PID == external.PID {
 			t.Fatal("GUI does not have an independent OS process")

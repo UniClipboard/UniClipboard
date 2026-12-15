@@ -47,6 +47,7 @@ Desktop settings; the CLI service only persists them.
 | `quick_panel_shortcut` | macOS `"Cmd+Ctrl+V"`, others `"Ctrl+Alt+V"` | Also supports ``"Ctrl+`"``, `"CmdOrCtrl+Shift+Space"`, or an empty string |
 | `quick_panel_double_tap` | `""` (disabled) | `alt`, `control`, `meta`: double-tap this modifier key to open the Quick Panel |
 | `quick_panel_position` | `"center"` | `center`, `cursor`, `caret`: open the Quick Panel at the screen center, mouse pointer, or text cursor on macOS and Windows |
+| `quick_panel_flip_above` | `true` | On macOS and Windows, flip the Quick Panel bottom-up when `cursor` or `caret` placement opens it above the anchor due to limited space below (places the search field and newest item closest to the anchor and aligns vertical navigation with visual direction) |
 | `history_sort` | `"recent_use"` | History list sort order (shared by the main window and Quick Panel): `recent_use` (Recently Used: move items to the top after copying or pasting; unused items fall back to date added) or `created_at` (Date Added descending); takes effect immediately |
 | `[desktop.shortcuts]` | Built-in shortcuts | Map of action names to key lists, e.g. `"clipboard.search" = ["mod+f"]`; use `[]` to disable |
 | `stack.display_mode` | `"cursor"` | [Floating Stack](../core-features/quick-panel) display mode: `cursor` (follow cursor stacked cards) or `cue` (pinned bottom capsule); takes effect immediately |

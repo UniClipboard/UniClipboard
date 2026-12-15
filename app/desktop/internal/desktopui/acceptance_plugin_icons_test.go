@@ -58,7 +58,7 @@ func scenarioSharedPluginIcons(t *testing.T) {
 		draw          func(*viewState, desktopkit.Kit)
 	}{
 		{"market-card", pluginName, true, true, "", func(d *viewState, k desktopkit.Kit) {
-			d.marketplaceCard(k, d.live.marketplace.Plugins[0], func() bool { return true })
+			d.marketplaceCard(k, d.live.marketplace.Plugins[0], false)
 		}},
 		{"market-detail", pluginName, true, true, "", func(d *viewState, k desktopkit.Kit) {
 			d.marketplaceDetailInspector(k, d.live.marketplace.Plugins[0])
@@ -95,18 +95,18 @@ func scenarioSharedPluginIcons(t *testing.T) {
 		}},
 		{"external-sync-result", channelName, false, true, "正在传输…", func(d *viewState, k desktopkit.Kit) {
 			liveResult(d, engine.TargetStatus{BackendID: instanceID, TargetID: channelID, TargetKind: engine.TargetGroup, State: engine.TargetSending})
-			d.renderDeliverySection(k, &entry{id: recordID}, false)
+			d.renderDeliverySection(k, &entry{id: recordID}, false, nil)
 		}},
 		{"native-device-result", deviceName, false, false, "正在传输到 1 台设备", func(d *viewState, k desktopkit.Kit) {
 			liveResult(d, engine.TargetStatus{BackendID: instanceID, TargetID: deviceID, TargetKind: engine.TargetDevice, State: engine.TargetSending})
-			d.renderDeliverySection(k, &entry{id: recordID}, false)
+			d.renderDeliverySection(k, &entry{id: recordID}, false, nil)
 		}},
 		{"stored-sync-result", "已发送", false, true, "同步状态：已发送", func(d *viewState, k desktopkit.Kit) {
 			stored := source
 			stored.SyncState = string(engine.HistorySyncSent)
 			stored.Backends = []api.HistoryBackendSync{{BackendID: instanceID, State: stored.SyncState, Disposition: string(engine.BackendQueued)}}
 			v := projectHistory(stored)
-			d.renderDeliverySection(k, &v, true)
+			d.renderDeliverySection(k, &v, true, nil)
 		}},
 	} {
 		t.Run(sample.name, func(t *testing.T) {

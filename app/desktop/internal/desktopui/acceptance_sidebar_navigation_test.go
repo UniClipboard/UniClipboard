@@ -248,7 +248,7 @@ func scenarioSidebarNavigation(t *testing.T) {
 				}
 				all = row("全部项目, 22")
 				tt.ClickAt(ui.Point{X: all.X + all.W/2, Y: all.Y + all.H/2})
-				tt.Frame()
+				settleFixtureHistory(t, tt, d)
 				if d.nav.Value != "all" || d.tag != "" || len(d.filtered()) != 22 {
 					t.Fatal("all-items navigation did not clear the tag filter")
 				}
@@ -373,11 +373,15 @@ func checkSidebarDevices(t *testing.T, theme string) {
 	}
 	tt.MoveTo(ui.Point{X: 500, Y: 400})
 	d.devices[2].bindings = nil
+	// Publish the fixture change through the retained sidebar's view revision.
+	d.publishView()
 	tt.Frame()
 	if updated := deviceRow("Laptop", "macOS", "离线"); updated != laptop {
 		t.Errorf("status change moved the device row: before=%+v after=%+v", laptop, updated)
 	}
 	d.devices[2].bindings = []deviceBinding{connecting}
+	d.publishView()
+	tt.Frame()
 	if err := tt.Click("Laptop"); err != nil || d.source != "mac" {
 		t.Fatalf("device row did not select its history filter: %v, source=%q", err, d.source)
 	}

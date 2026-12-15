@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
@@ -586,33 +587,79 @@ func EvaluateColorConstraints(spec *CompiledSpec, ctx EvalContext, img *image.RG
 
 	var vs []Violation
 	for _, c := range sc.Constraints {
-		if c.Rule != "interior_color_matches_token" {
-			continue
-		}
 		target, found := anchors[c.Target]
 		if !found {
 			continue
 		}
-		want := kit.Color(c.Token)
-		if want.A < 255 {
-			want = want.Over(base)
+		switch c.Rule {
+		case "interior_color_matches_token":
+			if v, failed := evaluateTokenColorConstraint(c, ctx, img, target, scale, kit, base); failed {
+				vs = append(vs, v)
+			}
+		case "no_text_bleed":
+			vs = append(vs, evaluateNoTextBleedConstraint(spec.Laws.Pixel, c, ctx, img, target, scale)...)
 		}
-		wantRGBA := color.RGBA{R: want.R, G: want.G, B: want.B, A: 255}
-		got := sampleLeadingInterior(img, target.Bounds, scale)
-		diff := maxRGBDiff(wantRGBA, got)
-		if diff <= c.ToleranceRGB {
-			continue
-		}
+	}
+	return vs
+}
+
+func evaluateTokenColorConstraint(c ConstraintSpec, ctx EvalContext, img *image.RGBA, target ui.AccessInfo, scale float32, kit boardui.Kit, base style.Color) (Violation, bool) {
+	want := kit.Color(c.Token)
+	if want.A < 255 {
+		want = want.Over(base)
+	}
+	wantRGBA := color.RGBA{R: want.R, G: want.G, B: want.B, A: 255}
+	got := sampleLeadingInterior(img, target.Bounds, scale)
+	diff := maxRGBDiff(wantRGBA, got)
+	if diff <= c.ToleranceRGB {
+		return Violation{}, false
+	}
+	rect := target.Bounds
+	return Violation{
+		SpecID:  c.ID,
+		Context: ctx,
+		Summary: fmt.Sprintf("Anchor %q interior color rgb(%d,%d,%d) deviates from boardui token %q rgb(%d,%d,%d) by %d > %d",
+			c.Target, got.R, got.G, got.B, c.Token, wantRGBA.R, wantRGBA.G, wantRGBA.B, diff, c.ToleranceRGB),
+		Details: []string{
+			fmt.Sprintf("bounds={x:%.1f, y:%.1f, w:%.1f, h:%.1f}", target.Bounds.X, target.Bounds.Y, target.Bounds.W, target.Bounds.H),
+		},
+		Hint:      "Bind control background to the semantic boardui color token instead of hardcoded RGB values.",
+		Highlight: &rect,
+	}, true
+}
+
+func evaluateNoTextBleedConstraint(px PixelSpec, c ConstraintSpec, ctx EvalContext, img *image.RGBA, target ui.AccessInfo, scale float32) []Violation {
+	if target.Bounds.W < 8 || target.Bounds.H < 16 {
+		return nil
+	}
+	inset := px.TextBleedInsetDIP
+	thresh := px.TextBleedRGBThreshold
+	var vs []Violation
+	if bleedPixels, maxDiff := probeRightInnerEdge(img, target.Bounds, scale, inset, thresh); bleedPixels > 0 {
 		rect := target.Bounds
 		vs = append(vs, Violation{
 			SpecID:  c.ID,
 			Context: ctx,
-			Summary: fmt.Sprintf("Anchor %q interior color rgb(%d,%d,%d) deviates from boardui token %q rgb(%d,%d,%d) by %d > %d",
-				c.Target, got.R, got.G, got.B, c.Token, wantRGBA.R, wantRGBA.G, wantRGBA.B, diff, c.ToleranceRGB),
+			Summary: fmt.Sprintf("Anchor %q (%s %q) has %d glyph pixels colliding with its right inner edge (maxRGBDiff=%d > %d)",
+				c.Target, RoleName(target.Role), target.Name, bleedPixels, maxDiff, thresh),
 			Details: []string{
 				fmt.Sprintf("bounds={x:%.1f, y:%.1f, w:%.1f, h:%.1f}", target.Bounds.X, target.Bounds.Y, target.Bounds.W, target.Bounds.H),
 			},
-			Hint:      "Bind control background to the semantic boardui color token instead of hardcoded RGB values.",
+			Hint:      "Widen the control or provide an explicit width so rendered text never clips against the right inner border.",
+			Highlight: &rect,
+		})
+	}
+	if bleedPixels, maxDiff := probeLeftInnerEdge(img, target.Bounds, scale, inset, thresh); bleedPixels > 0 {
+		rect := target.Bounds
+		vs = append(vs, Violation{
+			SpecID:  c.ID,
+			Context: ctx,
+			Summary: fmt.Sprintf("Anchor %q (%s %q) has %d glyph pixels colliding with its left inner edge (maxRGBDiff=%d > %d)",
+				c.Target, RoleName(target.Role), target.Name, bleedPixels, maxDiff, thresh),
+			Details: []string{
+				fmt.Sprintf("bounds={x:%.1f, y:%.1f, w:%.1f, h:%.1f}", target.Bounds.X, target.Bounds.Y, target.Bounds.W, target.Bounds.H),
+			},
+			Hint:      "Widen the control or preserve inner horizontal padding so rendered text never clips against the left inner border.",
 			Highlight: &rect,
 		})
 	}

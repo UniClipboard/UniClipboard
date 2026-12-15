@@ -36,12 +36,17 @@ width = 760
 height = 600
 
 [geometry]
+# At 1100 DIP the local device, marketplace and preview cards used 24/18/44 DIP
+# side margins. Check both edges against the pane, even when the window grows.
+workspace_inset_dip = 24
 viewport_tolerance_dip = 0.5
 container_tolerance_dip = 0.5
 min_gap_dip = 0.0
 overlap_tolerance_dip = 0.5
 min_hit_width_dip = 20.0
 min_hit_height_dip = 20.0
+min_input_width_dip = 80.0
+min_input_width_roles = ["text_field", "search"]
 control_height_roles = ["popup_button", "text_field", "search"]
 allowed_control_heights_dip = [24.0, 28.0, 30.0, 32.0, 36.0, 38.0]
 control_height_tolerance_dip = 1.0
@@ -80,3 +85,10 @@ enabled = true
 height_shift_tolerance_dip = 0.5
 position_shift_tolerance_dip = 0.5
 forbid_conditional_row_growth = true
+
+[popup_stability]
+enabled = true
+dismiss_on_scroll = true
+forbid_origin_teleport = true
+origin_teleport_threshold_dip = 16.0
+max_outside_diff_pixels = 0

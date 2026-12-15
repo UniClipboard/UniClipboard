@@ -27,6 +27,8 @@ func cmdRun(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 	desktopBin := fs.String("desktop", "", "optional prebuilt production unic-desktop binary")
 	unicdProbeBin := fs.String("unicd-probe", "", "optional prebuilt bench_probe unicd binary")
 	desktopE2EBin := fs.String("desktop-e2e", "", "optional prebuilt desktop_e2e,bench_probe unic-desktop binary")
+	buildOnly := fs.Bool("build-only", false, "prepare benchmark binaries without running scenarios")
+	usePrebuilt := fs.Bool("use-prebuilt", false, "require existing benchmark binaries in the output directory or at explicit binary paths")
 	keepProfile := fs.Bool("keep-profile", false, "preserve temporary UNIC_HOME after run")
 	asJSON := fs.Bool("json", false, "print report.json summary to stdout")
 
@@ -38,6 +40,9 @@ func cmdRun(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 	}
 	if fs.NArg() != 0 {
 		return &exitError{code: exitUsage, err: fmt.Errorf("unexpected positional arguments: %v", fs.Args())}
+	}
+	if *buildOnly && *usePrebuilt {
+		return &exitError{code: exitUsage, err: errors.New("--build-only and --use-prebuilt are mutually exclusive")}
 	}
 
 	suite, err := scenarios.ParseScenarios(*suiteStr)
@@ -74,6 +79,8 @@ func cmdRun(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 		DesktopE2EProbe: *desktopE2EBin,
 	}
 	opts.KeepProfile = *keepProfile
+	opts.BuildOnly = *buildOnly
+	opts.UsePrebuilt = *usePrebuilt
 	opts.Logf = func(format string, a ...any) {
 		_, _ = fmt.Fprintf(stderr, "[unic-bench] "+format+"\n", a...)
 	}

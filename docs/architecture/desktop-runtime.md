@@ -106,6 +106,8 @@ Settings > Storage > Migrate from v1 reopens the migration flow. The GUI request
 General, Sync and Storage controls save through the revision-checked local configuration API.
 The Startup & Mode group stays mounted across unrelated view updates so its
 switches keep the same pointer target between press and release.
+The language picker keeps its pointer target and open list across unrelated
+view updates.
 The External API page sits directly below Sync in the Sync & Data group.
 It uses the same save API for its enable and read/write switches.
 The documentation action uses the BoardUI link button with a lighter accent in dark mode.
@@ -147,7 +149,7 @@ pointer action can complete after the service consumes its slot and broadcasts
 the clear event. On Windows, the shortcut and pointer action share the reveal
 executor. It quotes the validated path separately from Explorer's `/select,`
 switch so Explorer selects received items whose paths contain spaces.
-Settings > Shortcuts exposes `desktop.cue.*` (including
+Settings > Quick Panel exposes `desktop.cue.*` (including
 `allow_local_copy`, defaulting to false) and the six host-owned Quick Open
 toggles (`desktop.quick_open.*`), while the Plugins workspace excludes host Quick
 Open from the built-in plugin list.
@@ -157,6 +159,27 @@ previous `tray` role share the profile's kernel lock. On upgrade the new build
 verifies a live legacy endpoint against the installed executable identity before
 requesting retirement. It waits for the shared lock before opening its endpoint.
 Existing resource metrics and crash reports keep the `tray` role label.
+
+On Unix, Desktop binds each role at
+`<canonical profile>/desktop-runtime/<role>.sock`. Each address must leave
+room for the terminating NUL in the platform socket address (103 usable
+bytes on macOS). Only an overlong address uses the old private
+`/tmp/unic-desktop-<uid>/<hash>-<role>.sock` path. Clients can still find a
+previous build there during handoff. Both locations require an owner-only
+directory. The existing profile, PID and executable checks apply to both.
+Windows roles use named pipes.
+
+The Unix accept loop checks the socket and held lock every two seconds,
+including while idle. A missing socket is rebound by the same owner without
+releasing its lock or closing accepted streams. The owner prepares a private
+socket in the same directory and publishes it with a hard link. Publication
+fails if another entry already occupies the address. The temporary socket-only
+directory can be recreated. A conflicting entry is left untouched and retries
+back off to ten seconds. A missing or replaced role lock stops admission and
+requests normal role shutdown. Close and drain serialize with rebind. Cleanup
+only removes the owned socket while the original lock still matches.
+See [Unix listener](../../app/desktop/internal/desktopprocess/listener_unix.go)
+and [endpoint selection](../../app/desktop/internal/desktopprocess/platform_unix.go).
 
 Helper also coordinates Floating Stack sessions (`app/desktop/internal/stackhelper`)
 and launches an ephemeral `--role stack` overlay (`desktopprocess.Stack`, rendered by
@@ -170,7 +193,8 @@ or via Quick Panel multi-select's `⌘K` action menu) hot-reload into the active
 
 Open Plugins from the Activity Rail. Its sidebar links directly to each built-in
 plugin, including Tailcat sync, Sensitive Content Guard, Smart Preview, content
-classification and Export. A detail page shows the plugin name in the toolbar.
+classification and Export. The toolbar title and accessible label follow the
+selected Plugins sidebar entry while the workspace stays open.
 Its header shows status and offers an enable switch for independently
 configurable plugins. The overview shows capabilities, pipeline stage and
 subscribed events.
@@ -295,7 +319,7 @@ and Actions. The independent Update window uses the system frame. Native
 operating-system dialogs use their platform frame.
 
 `desktop.system_window_frame` is a persisted boolean, defaulting to `false`.
-Settings > General exposes the same switch on Windows, Linux and macOS. The host
+Settings > Appearance exposes the same switch on Windows, Linux and macOS. The host
 captures its value when creating each GUI window. Saving a change leaves the
 existing window intact. The restart action recreates only the main window when
 the frame preference is the only pending change. It preserves the tray, quick
@@ -376,6 +400,9 @@ marker. Windows 11 Snap behavior requires separate native acceptance. Close
 invokes the existing GUI-close lifecycle and does not recreate a tray. System
 mode uses the native caption controls. See the
 [acceptance receipt](../exec/desktop-window-chrome.md).
+
+The startup-error page shows the failure inline and offers Retry and Export
+Diagnostic Logs. Diagnostic export results appear in a toast.
 
 ## Native application updates
 
@@ -486,8 +513,12 @@ The [Desktop source application receipt](../exec/desktop-source-application.md) 
 
 Settings organizes active categories into three grouped sidebar sections:
 General & Experience (`general`, `appearance`, `shortcuts`, `quickPanel`, `notifications`), Sync & Data
-(`cloud`, `sync`, `storage`, `plugins`), and Diagnostics & System (`diagnostics`,
+(`cloud`, `sync`, `external-api`, `storage`), and Diagnostics & System (`diagnostics`,
 `about`), removing unimplemented placeholder categories from the navigation.
+
+Settings > Quick Panel keeps the position menu open through background refreshes
+when the position controls are unchanged. Applying a position change uses the
+latest configuration snapshot to preserve unrelated settings.
 
 Settings > Cloud and Settings > Sync > Hybrid Relay separate managed Cloud sign-in
 from self-hosted relay keys: when `sync.relay.url` is empty (official hosted relay),
@@ -522,7 +553,9 @@ pending usage results when the profile or sign-in changes.
 The Sync page places monthly usage after the account controls so an async
 usage result keeps sign-in and sign-out controls in place.
 
-Settings > Notifications exposes `desktop.notifications.enabled` and `desktop.notifications.device_pairing` (both defaulting on and applying immediately without a restart), passive system notification status reading, an explicit test notification trigger, and an Open System Settings action. When pending device or sync-path approval requests exist, the GUI highlights the Manage Devices sidebar entry with a red numeric badge (and a red dot on the collapsed sidebar toggle and compact navigation rail), updates the Dock/app badge count, shows a dismissible actionable guidance toast with a direct jump to fingerprint verification when viewing other pages, and surfaces a top tray menu shortcut.
+Settings > Notifications exposes `desktop.notifications.enabled` and `desktop.notifications.device_pairing` (both defaulting on and applying immediately without a restart), passive system notification status reading, an explicit test notification trigger, and an Open System Settings action. While this page is open, the next passive permission read starts five seconds after the previous result is applied, even when the page is idle. The view cancels its scheduled wake when it is replaced.
+
+When pending device or sync-path approval requests exist, the GUI highlights the Manage Devices sidebar entry with a red numeric badge (and a red dot on the collapsed sidebar toggle and compact navigation rail), updates the Dock/app badge count, shows a dismissible actionable guidance toast with a direct jump to fingerprint verification when viewing other pages, and surfaces a top tray menu shortcut.
 
 Settings > Appearance exposes `desktop.color_mode` as `system`, `light` or
 `dark` (default `system`) via visual theme cards, alongside `desktop.tray_icon`
@@ -727,6 +760,9 @@ The host opens the system Downloads directory on the first receive that uses the
 Engine calls that callback with `ReceivedFile{Name, MIME, Size, Reader}` after processing the received content.
 The callback consumes the stream and returns a readable `PersistentFileSource`.
 The desktop host creates the file exclusively and owns its destination, permissions, and reference format.
+Ordinary received files keep their original basename when the local filesystem supports it.
+If that name already exists in the receive directory, the host saves the incoming file in a new subdirectory under the same name.
+The clipboard passes those paths to the file manager, which handles name conflicts in the paste destination.
 Engine validates the source and stores its persistent reference without interpreting the reference.
 A callback failure publishes no received item or history and does not fall back to the default cache.
 The callback runs without Engine state, history, or content locks and must honor its context.
@@ -737,9 +773,13 @@ The desktop host uses an opaque `desktop-received:` reference for custom receive
 `ResolveFileRef` resolves that reference after restart.
 `FileReference` returns a checked host reference under a content lease.
 `LocalFilePath` returns paths only for Engine-owned files and reports `unsupported` for host sources.
-Only the desktop host decodes references for system clipboard writes and Cue
-file actions. Cue obtains the checked file reference under a content lease
-before resolving and validating the local path.
+Only the desktop host decodes references for system clipboard writes and Quick Open
+file actions. Quick Open obtains the checked file reference under a content lease
+before resolving and validating the local path. The History list and grid reuse
+the host reveal action when the user chooses Show in Finder or Show in folder
+for a file or folder entry. The service resolves the first backed path on demand
+and Desktop opens its existing location in the current graphical session. On
+Linux the reveal command opens a directory in the file manager.
 Ordinary history responses, cache inventory, logs, and events contain no host references.
 A partial custom destination from failed finalization remains for the user to inspect.
 
@@ -789,7 +829,7 @@ See the [execution receipt](../exec/0016-sync-and-file-settings.md) for exact ve
 
 ## Gaps
 
-The production Settings tab exposes startup, sync, history-cleanup and quick-panel shortcut controls. Other controls remain available through CLI/TOML.
+The Settings tab does not expose every configuration key. For example, set `rendezvous_url` through the CLI or TOML. When it is empty, the service uses `UNIC_RENDEZVOUS_URL`.
 Native clipboard and folder-picker interaction acceptance remains with the user.
 Crash injection at every filesystem/database instruction and forced disk-full/unlink-failure acceptance are not complete.
 Unknown retained-cache entries are not deleted through filename scans; only the ledger grants retained-payload deletion authority.
@@ -825,6 +865,7 @@ The normal history window uses explicit service search, not filtering its loaded
 Escape clears the active query and filter tokens. When the field is empty, Escape closes an open filter menu or leaves the field. Focus returns to the narrow toolbar's search button or to the history region in the wide layout.
 Selected full content remains a separate bounded read. Search counts and content reads have independent cancellation and never share the desktop mutation queue.
 The real-data quick panel uses the same service query and catalogue with its existing phrase and tag-union semantics.
+Search edits that cancel a request keep the latest query pending until a search slot is available, even when trimming whitespace leaves the query key unchanged.
 The Quick Panel highlights the current filter suggestion across the full row with a BoardUI accent fill and on-accent text in both color schemes. The highlight follows arrow-key navigation.
 Unsupported OS paste and semantic classifications remain separate from retrieval. See the [search contract](../contracts/history-search-contract.md) and [execution receipt](../exec/desktop-search-implementation.md).
 
@@ -874,6 +915,8 @@ Quick Panel ordered multi-select and built-in text merge live in `app/desktop/in
 
 Floating Stack session coordination (`app/desktop/internal/stackhelper`) runs inside the resident Desktop Helper alongside `cuehelper.Coordinator` on the shared `/v1/events` stream. It handles global empty-stack Toggle (`desktopkeys.ToggleStack`), Quick Panel multi-select handoff (`stack-start` IPC), FIFO persisted-history auto-enqueue with self-write suppression, tail deduplication and 50-item cap, local-only sequential paste dispatch, dynamic session shortcut registration/release, and mutual exclusion with Action Cue (suppressing Cue during both Quick Panel visibility and active Floating Stack sessions via `cuehelper.Coordinator.SetSuppressed`). The global Floating Stack toggle defaults to `⌘⌃C` (`super+ctrl+c`) on macOS and `Ctrl+Alt+C` on Windows and Linux; saved shortcut overrides remain in effect. When active, the Helper launches and syncs the ephemeral `desktopprocess.Stack` (`unic-desktop --stack` / `--role stack`) non-activating transparent overlay (`app/desktop/internal/stackui`), rendering either click-through cursor-following stacked cards with a perched `20×14` direct-painted pixel cat micro-interaction (respecting reduced motion) or the clickable 3-tier bottom control bar fallback when shortcuts, cursor position, or explicit placement are unavailable, exiting on session end to release GPU memory.
 
+The Helper suppresses Action Cue immediately on Stack activation. For cursor mode it waits for the initial shortcut registration result before launching or syncing the overlay. A failed registration selects the control bar. An explicit control bar preference does not wait for registration.
+
 The Helper remembers history IDs already queued in the current session. Later `EventHistory` notifications for those IDs can update metadata without adding another card. New copies receive new history IDs and still enter the queue in FIFO order.
 
 On Windows, the Stack converts physical pointer and target-window coordinates to mygo display DIPs before placing the overlay. Its window remains programmatically movable because the Windows backend also applies the move restriction to `SetBounds`. The resident Helper installs the temporary `Ctrl+V` low-level hook with its process module and a message-pumping thread while the stack contains items. The hook passes injected paste input through and is removed when interception ends.
@@ -887,6 +930,13 @@ macOS uses a nonactivating mygo panel, Accessibility-gated CoreGraphics input, a
 `make desktop-e2e` is the canonical local and CI acceptance entry. Declarative testscript cases live under `app/desktop/e2e/cases`; the generated catalogue is checked during ordinary Go tests. The runner owns source snapshots, binary assembly, private profiles, per-case results and one HTML report. It retains screenshots and continuously sampled window-content recordings for native cases, with source/program/evidence hashes. All 25 former Desktop acceptance entries are migrated into package-local scenario registries. The generated catalogue identifies each case's mode and environment. PR CI (`pr-checks.yml`) runs the curated smoke suite (`SUITE=smoke`) plus any isolated cases modified in the PR across two duration-balanced shards (twenty-minute budget per job). Nightly CI (`desktop-e2e-nightly.yml`, also callable on demand) runs all ordinary isolated cases in six disjoint duration-balanced shards (thirty-minute budget per job) alongside the timing report and cross-platform native acceptance; full acceptance requires all six shards to pass. View cases retain decodable software-rendered checkpoints. The runner verifies Go JSON events and rejects skipped subcases. Registry/catalogue mismatches fail preflight. Original test entries and standalone scripts are removed.
 
 The native script runner sets Simplified Chinese in its private profile so accessibility selectors resolve consistently across host locales. The separate `i18n` case exercises language changes.
+
+The `boardui-surfaces` view case captures its idle baseline after entrance motion settles. It requires exact pixel restoration after pointer exit in both themes and checks that the Send to picker can be cancelled without sending.
+
+The `settings-cloud-relay` view case applies asynchronous service results through
+the Desktop view update path. It publishes simulated session, draft and busy
+timestamp changes before rendering. With provisioning held, it checks that the
+relay switch becomes disabled at the 120 ms threshold and keeps its bounds.
 
 The `audit-management` process case runs export, retention, cancel, clear, and restart assertions with a private service profile and its own deadline. The `data-binding` process case covers history, pair approval, send, and reconnect with its own service processes.
 
@@ -948,7 +998,7 @@ channel status card stays in the footer and opens the channel overview.
 
 Device invitation and connection tasks select a running peer-sessions channel (hiding the selector when only one channel is running, and replacing the form with plugin-settings guidance when zero are running). External-channel and unsupported object-store types do not enter device pairing. Opening the pairing sheet snapshots existing pending revisions so inline approval switches only for matching new or updated requests.
 
-History detail shows a collapsed delivery summary by default. Live operations show device and external-channel rows with progress, failure details and eligible retry actions. When the live operation is unavailable, the view uses stored backend outcomes or the overall sync state. See [delivery status and disclosure](overview.md#live-desktop-composition).
+History detail shows a collapsed delivery summary when an entry is selected. The list detail pane and grid drawer preserve the user's expansion choice when background history or preview updates refresh that same entry. Live operations show device and external-channel rows with progress, failure details and eligible retry actions. When the live operation is unavailable, the view uses stored backend outcomes or the overall sync state. See [delivery status and disclosure](overview.md#live-desktop-composition).
 
 The device list offers **Refresh Status** for all devices. The selected device offers **Check Connection** where it supports that operation. A binding can show the connection state, transport category, measured round-trip time and last check time when the backend supplies them. On macOS, the active tray also notifies the service when the system wakes. See [device connection refresh](identity-and-trust.md#device-connection-refresh).
 
@@ -1001,9 +1051,13 @@ and [Wormhole](https://github.com/UniClipboard/unic-plugin-wormhole) share
 Actions. The Wormhole link contains the decryption key and follows normal
 Action result history and sync policy.
 
-The marketplace lists one plugin per row. Wide windows show the selected
-plugin beside the list. Narrow windows open the list first, show the detail
-when a user selects a card, and provide toolbar navigation back to the list.
+Device details, the marketplace header and grid, and plugin settings fill the available pane with fixed 24 DIP side margins. DesignSpec checks both edges of the local device, featured plugin and built-in preview cards against their respective content panes.
+
+The unfiltered marketplace features the first official catalog entry once,
+above a wrapping grid of the remaining plugins. Searches and category filters
+show only the matching grid. Cards offer direct installation. Opening a card
+shows its detail in the content pane at all window sizes. Back navigation
+restores the search and category.
 The sidebar updates when installed instances and catalog results arrive.
 Each card shows the available author, version, category and install status.
 Cards and details can show the catalog

@@ -31,10 +31,7 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Install CJK font for desktop UI pixel tests
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
-          fc-cache -f
+        run: bash tools/ci/install-cjk-fonts.sh
       # Linux Testers share app font state. Keep each shard in its own process.
       - name: Test design specification with race detector
         env:

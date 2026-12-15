@@ -13,12 +13,14 @@ import (
 
 	"github.com/uniclipboard/unic/engine"
 	api "github.com/uniclipboard/unic/internal/localapi"
+	"github.com/uniclipboard/unic/internal/quickopen"
 	"github.com/uniclipboard/unic/plugin"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/cue"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 )
 
@@ -401,9 +403,16 @@ func (d *viewState) renderHistoryResults(k desktopkit.Kit, mode string, state hi
 				size            float64
 				displayed       string
 			}
+			var lastRows rowsVersion
+			hasRows := false
 			ui.DynamicOn(func() rowsVersion {
 				revision.Get()
-				return rowsVersion{d.live.appliedSerial, d.live.contentSerial, d.gridSize, d.live.displayedKey}
+				if d.list.MenuOpen() && hasRows {
+					return lastRows
+				}
+				lastRows = rowsVersion{d.live.appliedSerial, d.live.contentSerial, d.gridSize, d.live.displayedKey}
+				hasRows = true
+				return lastRows
 			}, func(_ rowsVersion) { d.historyList(k, d.filtered()) })
 		}
 	})
@@ -943,6 +952,8 @@ func (d *viewState) handleHistoryListEvent(items []entry) {
 			d.useEntry()
 		case cmd == "pin":
 			d.toggleFavorites(ids)
+		case cmd == "reveal" && len(ids) == 1:
+			d.revealHistoryItem(ids[0])
 		case strings.HasPrefix(cmd, "send:"):
 			d.sendTo(strings.TrimPrefix(cmd, "send:"))
 		case strings.HasPrefix(cmd, "action:"):
@@ -1070,6 +1081,9 @@ func (d *viewState) historyItemMenu(ids []string) []desktopkit.MenuEntry {
 		{ID: "send", Label: d.tr("发送到"), Icon: desktopkit.IconSend, Disabled: sendDisabled, Children: sendChildren},
 	}
 	if len(ids) == 1 {
+		if d.canRevealHistoryItem(ids[0]) {
+			entries = append(entries, desktopkit.MenuEntry{ID: "reveal", Label: d.revealInFolderLabel(), Icon: desktopkit.IconFolder})
+		}
 		if directActions := d.historyActionsFor(ids[0], "action:", plugin.ActionPlacementHistoryContextMenu); len(directActions) > 0 {
 			entries = append(entries, directActions...)
 		}
@@ -1088,6 +1102,45 @@ func (d *viewState) historyItemMenu(ids []string) []desktopkit.MenuEntry {
 		desktopkit.MenuEntry{ID: "delete", Label: d.tr("删除"), Icon: desktopkit.IconDelete, Destructive: true, Disabled: len(ids) == 0},
 	)
 	return entries
+}
+
+func (d *viewState) canRevealHistoryItem(id string) bool {
+	l := d.live
+	item := l.items[id]
+	switch item.Kind {
+	case "files", "directory", "directory_reference":
+		return l.config.Config.Desktop.QuickOpen.RevealOrDefault() && slices.ContainsFunc(item.Parts, func(part api.HistoryPart) bool {
+			return part.Available
+		})
+	default:
+		return false
+	}
+}
+
+func (d *viewState) revealHistoryItem(id string) {
+	if !d.canRevealHistoryItem(id) {
+		return
+	}
+	l := d.live
+	l.enqueue(func(ctx context.Context) func() {
+		result, err := l.client.ExecuteAction(ctx, id, "host.open/reveal", api.ActionInput{})
+		return func() {
+			if l.ctx.Err() != nil {
+				return
+			}
+			if effect := result.HostOpen; err == nil && effect != nil && effect.Target == quickopen.TargetReveal {
+				if cue.ExecuteOpenEffect(effect.Target, effect.Value) == nil {
+					return
+				}
+			}
+			opts := desktopkit.ToastOptions{ID: toastIDLiveMessage}
+			switch api.ReasonOf(err) {
+			case "unavailable", "not_found", "resource_expired", "source_changed":
+				opts.Description = d.tr("文件内容不可用。")
+			}
+			d.toastError(fmt.Sprintf(d.tr("「%s」执行失败"), d.revealInFolderLabel()), opts)
+		}
+	})
 }
 
 func (d *viewState) historySourceName(v entry) string {
@@ -1147,7 +1200,10 @@ func (d *viewState) historyDetailVersion() historyDetailVersion {
 func (d *viewState) detail(k desktopkit.Kit) {
 	progress := desktopkit.DetailSwitchProgress(func() string { d.viewRevision().Get(); return d.selected })
 	ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Overflow(style.Clip)).Children(func() {
-		ui.DynamicOn(d.historyDetailVersion, func(_ historyDetailVersion) { d.renderDetail(k, progress) })
+		ui.DynamicOn(func() string { d.viewRevision().Get(); return d.selected }, func(_ string) {
+			deliveryOpen := ui.NewSignal(false)
+			ui.DynamicOn(d.historyDetailVersion, func(_ historyDetailVersion) { d.renderDetail(k, progress, deliveryOpen) })
+		})
 		d.detailDock(k)
 	})
 }
@@ -1177,7 +1233,7 @@ func (d *viewState) detailDock(k desktopkit.Kit) {
 	})
 }
 
-func (d *viewState) renderDetail(k desktopkit.Kit, progress *ui.Animated) {
+func (d *viewState) renderDetail(k desktopkit.Kit, progress *ui.Animated, deliveryOpen *ui.Signal[bool]) {
 	if ids := d.list.Selection(); len(ids) > 1 {
 		k.ContentUnavailable(desktopkit.ContentUnavailableProps{Icon: desktopkit.IconCopy, Title: fmt.Sprintf(d.tr("已选择 %d 项"), len(ids)), Description: d.tr("通过工具栏置顶或删除所选历史。")}, nil)
 		return
@@ -1205,7 +1261,7 @@ func (d *viewState) renderDetail(k desktopkit.Kit, progress *ui.Animated) {
 					d.renderHistoryImageFacts(k, v)
 				}
 				d.detailTags(k, v)
-				d.renderDeliverySection(k, v, false)
+				d.renderDeliverySection(k, v, false, deliveryOpen)
 			})
 		})
 	})
@@ -1401,13 +1457,14 @@ func (d *viewState) gridDetailDrawer(k desktopkit.Kit, _ []entry) {
 			ui.Animate(&ui.Transition{Pose: true, Opacity: true,
 				Animation: ui.Animation{Duration: 210 * time.Millisecond, Ease: easeHistoryStage}})).
 			Children(func() {
-				ui.DynamicOn(d.historyDetailVersion, func(_ historyDetailVersion) { d.gridDetailDrawerContent(k, d.filtered()) })
+				deliveryOpen := ui.NewSignal(false)
+				ui.DynamicOn(d.historyDetailVersion, func(_ historyDetailVersion) { d.gridDetailDrawerContent(k, d.filtered(), deliveryOpen) })
 				d.detailDock(k)
 			})
 	})
 }
 
-func (d *viewState) gridDetailDrawerContent(k desktopkit.Kit, items []entry) {
+func (d *viewState) gridDetailDrawerContent(k desktopkit.Kit, items []entry, deliveryOpen *ui.Signal[bool]) {
 	v := d.current()
 	if v == nil {
 		return
@@ -1444,7 +1501,7 @@ func (d *viewState) gridDetailDrawerContent(k desktopkit.Kit, items []entry) {
 			d.renderHistoryDrawerActions(k, v, len(items), step)
 		})
 
-		d.renderHistoryDrawerBody(k, v, curIdx, len(items), border)
+		d.renderHistoryDrawerBody(k, v, curIdx, len(items), border, deliveryOpen)
 
 	})
 }
@@ -1468,7 +1525,7 @@ func (d *viewState) renderHistoryDrawerTitle(k desktopkit.Kit, key string, item 
 	})
 }
 
-func (d *viewState) renderHistoryDrawerBody(k desktopkit.Kit, item *entry, idx, itemCount int, border style.Color) {
+func (d *viewState) renderHistoryDrawerBody(k desktopkit.Kit, item *entry, idx, itemCount int, border style.Color, deliveryOpen *ui.Signal[bool]) {
 	layer := k.Scroll().Key("drawer-scroll-" + item.id).Style(style.Grow(1)).Style(style.MinHeight(0))
 	desktopkit.ApplyStaleDimming(layer, func() bool {
 		d.viewRevision().Get()
@@ -1494,7 +1551,7 @@ func (d *viewState) renderHistoryDrawerBody(k desktopkit.Kit, item *entry, idx, 
 			d.renderHistoryEntryPreview(k, item, drawerHighlights, border, d.historyPreviewKind(*item), true)
 			d.renderHistoryDetailFacts(k, item, sourceName, k.DrawerInnerSurface(), border)
 			d.detailTags(k, item)
-			d.renderDeliverySection(k, item, true)
+			d.renderDeliverySection(k, item, true, deliveryOpen)
 		})
 	})
 }

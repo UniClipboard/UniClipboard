@@ -108,8 +108,15 @@ func CaptureFootprint(ctx context.Context, pids []int) (*FootprintReport, error)
 			args = append(args, "-p", strconv.Itoa(pid))
 		}
 	}
+	// Category attribution is optional. A stalled system profiler must
+	// not consume the remaining time for the measured scenarios.
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
 	cmd := exec.CommandContext(ctx, "/usr/bin/footprint", args...)
 	if out, err := cmd.CombinedOutput(); err != nil {
+		if ctx.Err() != nil {
+			return nil, fmt.Errorf("run footprint -j: %w", ctx.Err())
+		}
 		return nil, fmt.Errorf("run footprint -j: %w: %s", err, strings.TrimSpace(string(out)))
 	}
 	data, err := os.ReadFile(outPath)
@@ -163,6 +170,21 @@ func captureAttributionNative(ctx context.Context, phase string, rolePIDs map[st
 	fpRep, err := CaptureFootprint(ctx, pids)
 	if err != nil {
 		snap.Warnings = append(snap.Warnings, err.Error())
+		// The kernel still reports process totals without region access.
+		// Leave categories absent and identify the source in the artifact.
+		for _, pid := range pids {
+			sample, sampleErr := sampleProcessNative(pid)
+			if sampleErr != nil {
+				snap.Warnings = append(snap.Warnings, sampleErr.Error())
+				continue
+			}
+			snap.Processes[pid] = ProcessAttribution{
+				PID: pid, Role: pidToRole[pid],
+				PhysFootprintBytes:     sample.PhysFootprintBytes,
+				PhysFootprintPeakBytes: sample.LifetimeMaxPhysFootprintBytes,
+				Note:                   "proc_pid_rusage totals only. Region attribution unavailable.",
+			}
+		}
 	} else {
 		for _, proc := range fpRep.Processes {
 			pa := ProcessAttribution{

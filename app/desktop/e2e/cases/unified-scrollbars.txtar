@@ -1,8 +1,8 @@
 # Case: Unified scrollbars
 # Mode: view
 # Purpose: Scrollbar visibility during hover, scroll, idle and nested preview interaction.
-# Steps: Execute the registered scenario and all its BoardUI scheme and interaction subcases.
-# Expected: Three skins and both themes preserve edge indicators and independent nested scroll ownership.
+# Steps: Wait for history previews and their layout updates, then hover and scroll the list, grid, detail, and nested preview in both BoardUI themes.
+# Expected: Scrolling draws an edge indicator until idle. Hover alone keeps it hidden, and scrolling the nested preview leaves the parent indicator hidden.
 # Forbidden: Skipped subcases, lost assertions, or software-view images labeled as native evidence.
 
 acceptance desktopui unified-scrollbars

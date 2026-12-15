@@ -70,9 +70,15 @@ func (p *quickPanelState) renderPanel(win *mygo.Window) {
 	windowchrome.DecorateFloatingRoot(win, root, a.border, k.Dark, false)
 	root.Children(func() {
 		ui.Show(func() bool { p.observePanel(); return p.visible }, func() {
-			p.searchRow(k, a)
-			p.historyRows(k, a)
-			p.panelFooter(k, a)
+			if p.bottomUp {
+				p.panelFooter(k, a)
+				p.historyRows(k, a)
+				p.searchRow(k, a)
+			} else {
+				p.searchRow(k, a)
+				p.historyRows(k, a)
+				p.panelFooter(k, a)
+			}
 		}, func() {
 			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(12), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
 				ui.Text(p.tr("面板已关闭")).Style(s.FontSize(p.scaledPanelText(15)))
@@ -143,10 +149,14 @@ func (p *quickPanelState) historyRows(k desktopkit.Kit, a qpPalette) {
 		for i, e := range p.rows {
 			items[i] = qpIndexedEntry{index: i, entry: e}
 		}
+		if p.bottomUp {
+			slices.Reverse(items)
+		}
 		return items
 	}
 	stale := ui.NewMemo(p.panelSearchPending)
 	scroll := k.Scroll().Key("history-scroll").TrackScroll(offset).Style(s.Grow(1), s.MinHeight(0))
+	viewport := scroll.Size()
 	scroll.Children(func() {
 		opacity := ui.AnimateTo(func() float32 {
 			if p.panelLoading() && len(p.rows) > 0 {
@@ -155,6 +165,14 @@ func (p *quickPanelState) historyRows(k desktopkit.Kit, a qpPalette) {
 			return 1
 		}, ui.Animation{Duration: 140 * time.Millisecond, Ease: ui.EaseOut, NonMotion: true})
 		body := ui.Column().Style(s.Width(s.Fill), s.Padding(6), s.Opacity(opacity.Get))
+		if p.bottomUp {
+			body.Style(s.MinHeight(func() float32 {
+				if h := viewport.Get().Height; h > 0 {
+					return h
+				}
+				return 0
+			}), s.Justify(s.End))
+		}
 		body.Children(func() { p.renderPanelHistory(k, a, rowsList, stale.Get, rememberRow) })
 	})
 	type viewportChange struct {
@@ -162,11 +180,16 @@ func (p *quickPanelState) historyRows(k desktopkit.Kit, a qpPalette) {
 		viewport ui.Size
 		input    ui.Size
 		scroll   float32
+		maxY     float32
 	}
-	viewport, input := scroll.Size(), p.input.Size()
 	postGeometry := false
+	prevMaxY := float32(0)
 	ui.Watch(func() viewportChange {
-		return viewportChange{p.panelRevision().Get(), viewport.Get(), input.Get(), offset.Y()}
+		var inputSize ui.Size
+		if p.input.Valid() {
+			inputSize = p.input.Size().Get()
+		}
+		return viewportChange{p.panelRevision().Get(), viewport.Get(), inputSize, offset.Y(), offset.MaxY()}
 	}, func(_, _ viewportChange) {
 		if postGeometry {
 			return
@@ -177,9 +200,15 @@ func (p *quickPanelState) historyRows(k desktopkit.Kit, a qpPalette) {
 			if !scroll.Valid() || p.live == nil || !p.visible {
 				return
 			}
+			curMaxY := offset.MaxY()
+			if p.bottomUp && !p.revealSelection && prevMaxY > 0 && curMaxY > prevMaxY {
+				// Preserve the user's visual position when older pages prepend above the viewport.
+				offset.ScrollTo(0, offset.Y()+(curMaxY-prevMaxY))
+			}
+			prevMaxY = curMaxY
 			p.listViewport = scroll.Bounds()
 			p.searchInputBounds = p.input.Bounds()
-			p.syncPanelRows(elements)
+			p.syncPanelRows(elements, offset)
 			p.withPanelTextMeasure(c, p.syncFloatingAnchors)
 		})
 	})
@@ -233,7 +262,7 @@ func (p *quickPanelState) renderPanelHistory(k desktopkit.Kit, a qpPalette, rows
 	})
 }
 
-func (p *quickPanelState) syncPanelRows(elements map[string]ui.Element) {
+func (p *quickPanelState) syncPanelRows(elements map[string]ui.Element, offset *ui.ScrollState) {
 	p.anchor = ui.Rect{}
 	first, last := len(p.rows), -1
 	active := p.activeIndex()
@@ -242,11 +271,21 @@ func (p *quickPanelState) syncPanelRows(elements map[string]ui.Element) {
 		if !el.Valid() {
 			continue
 		}
-		if i == p.selected && p.keyboard && p.revealSelection {
-			el.ScrollIntoView(ui.ScrollIntoViewOptions{})
-			p.revealSelection = false
-		}
 		rect := el.Bounds()
+		if i == p.selected && p.revealSelection && rect.H > 0 && p.listViewport.H > 0 {
+			if p.bottomUp && p.selected == 0 && offset != nil {
+				maxY := offset.MaxY()
+				if maxY > 0 {
+					offset.ScrollTo(0, maxY)
+					p.revealSelection = false
+				} else if rect.Y+rect.H <= p.listViewport.Y+p.listViewport.H {
+					p.revealSelection = false
+				}
+			} else if p.keyboard {
+				el.ScrollIntoView(ui.ScrollIntoViewOptions{})
+				p.revealSelection = false
+			}
+		}
 		if rect.H > 0 && p.listViewport.H > 0 && rect.Y < p.listViewport.Y+p.listViewport.H && rect.Y+rect.H > p.listViewport.Y {
 			first, last = min(first, i), i
 		}
@@ -273,7 +312,11 @@ func (p *quickPanelState) withPanelTextMeasure(c *ui.Context, fn func()) {
 }
 
 func (p *quickPanelState) panelFooter(k desktopkit.Kit, a qpPalette) {
-	ui.Row().Style(s.Height(34), s.NoShrink(true), s.Padding(0, 10, 0, 12), s.BorderColor(a.border), s.Align(s.Center), s.Gap(7), s.BorderWidth(1, 0, 0, 0)).Children(func() {
+	footerBorder := s.BorderWidth(1, 0, 0, 0)
+	if p.bottomUp {
+		footerBorder = s.BorderWidth(0, 0, 1, 0)
+	}
+	ui.Row().Style(s.Height(34), s.NoShrink(true), s.Padding(0, 10, 0, 12), s.BorderColor(a.border), s.Align(s.Center), s.Gap(7), footerBorder).Children(func() {
 		ui.Row().Style(s.Width(16), s.Height(16), s.Radius(4), s.Background(a.foreground), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			ui.Text("T").Style(s.FontSize(p.scaledPanelText(9)), s.TextColor(a.background))
 		})
@@ -363,7 +406,11 @@ func (p *quickPanelState) panelToggleInk(a qpPalette, on func() bool) func() s.C
 func (p *quickPanelState) searchRow(k desktopkit.Kit, a qpPalette) {
 	c := ui.Current()
 	overrides := p.live.d.live.config.Config.Desktop.Shortcuts
-	ui.Row().Style(s.Height(48), s.NoShrink(true), s.Padding(0, 14, 0, 14), s.Gap(8), s.Align(s.Center), s.BorderColor(a.border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+	searchBorder := s.BorderWidth(0, 0, 1, 0)
+	if p.bottomUp {
+		searchBorder = s.BorderWidth(1, 0, 0, 0)
+	}
+	ui.Row().Style(s.Height(48), s.NoShrink(true), s.Padding(0, 14, 0, 14), s.Gap(8), s.Align(s.Center), s.BorderColor(a.border), searchBorder).Children(func() {
 		ui.Show(p.panelLoading, func() {
 			ui.Spinner().Key("search-spin").Style(s.Width(16), s.Height(16), s.TextColor(a.primary), s.NoShrink(true)).AccessHidden(true)
 		}, func() {
@@ -811,18 +858,10 @@ func (p *quickPanelState) bindPanelNavigation(command ui.Modifiers, bind func(ui
 	bind(0, ui.KeyUp, func() { p.navigate(false) })
 	bind(0, ui.KeyDown, func() { p.navigate(true) })
 	bind(ui.Shift, ui.KeyUp, func() {
-		step := -1
-		if p.kind == "图片" {
-			step = -3
-		}
-		p.extendMultiSelect(step)
+		p.extendMultiSelect(p.verticalListStep(false, 1, 3))
 	})
 	bind(ui.Shift, ui.KeyDown, func() {
-		step := 1
-		if p.kind == "图片" {
-			step = 3
-		}
-		p.extendMultiSelect(step)
+		p.extendMultiSelect(p.verticalListStep(true, 1, 3))
 	})
 	bind(ui.Alt, ui.KeyS, func() {
 		if p.inMultiSelect() {
@@ -1470,6 +1509,9 @@ func (p *quickPanelState) bindPanelRow(b ui.Element, index int, e qpEntry) {
 func (p *quickPanelState) imageGrid(k desktopkit.Kit, a qpPalette, rememberRow func(string, ui.Element)) {
 	grid := ui.Column().Key("image-wall").Style(s.Width(s.Fill)).OnScroll(func(ev ui.ScrollEvent) bool {
 		rows := int(math.Round(float64(ev.DY) / 30))
+		if p.bottomUp {
+			rows = -rows
+		}
 		p.gridTop = max(0, min(p.gridTop+rows, max(0, (len(p.rows)+2)/3-p.imageGridVisibleRows())))
 		p.update()
 		return true
@@ -1477,7 +1519,11 @@ func (p *quickPanelState) imageGrid(k desktopkit.Kit, a qpPalette, rememberRow f
 	grid.Children(func() {
 		ui.For(func() []int {
 			p.observePanel()
-			return []int{0, 1, 2}[:p.imageGridVisibleRows()]
+			rows := slices.Clone([]int{0, 1, 2}[:p.imageGridVisibleRows()])
+			if p.bottomUp {
+				slices.Reverse(rows)
+			}
+			return rows
 		}, func(i int) int { return i }, func(row int) {
 			ui.Row().Key(row).Style(s.Width(s.Fill), s.Height(90), s.Gap(4)).Children(func() {
 				for col := range 3 {

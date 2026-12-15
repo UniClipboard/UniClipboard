@@ -1,4 +1,4 @@
-# 0062 · Android clipboard recovery after an empty or unreadable clipboard
+# 0063 · Android clipboard recovery after an empty or unreadable clipboard
 
 - Status: Proposed for discussion
 - Date: 2026-12-12
@@ -22,7 +22,7 @@ after reboot and with delivery during lock.
 
 ## Failure path
 
-In build 243, `ClipboardUserService.getPrimaryClipVersion` returns null
+In builds 243 and 244, `ClipboardUserService.getPrimaryClipVersion` returns null
 when Android returns no clip. An empty clipboard, a locked device and a
 denied read can all look this way. The automatic guard in
 `UnicEngineHost.applyReceivedToClipboard` requires a known matching

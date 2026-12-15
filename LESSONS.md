@@ -48,11 +48,11 @@ Rules:
 - **Evidence**: `a8c743886` (2026-12-07) — late async v1 detection result overwrote setup `Stage` after entering the accessibility step; `bbb283d8a` (2026-12-07, PR #2745 review) — async merged text could apply after the Quick Panel session ended
 - **Seen**: 1× (2026-12-07)
 
-### L-005: Keep primary collapsible toggles reachable above the 720px fold in Desktop UI
-- **Rule**: Place primary interactive toggles and entry controls above long dynamic schema forms (within the default 720px Desktop E2E viewport) so users and `ui-click` E2E steps can reach them without offscreen misses.
-- **Why**: Rendering a collapsed toggle below an expanded settings form pushes it past Y=720 in the default test window, breaking E2E click reachability and discoverability.
-- **Evidence**: `8d37cd309` (2026-12-07, `Review-Source: ci`) — collapsed new-instance toggle rendered offscreen at Y=832 in a 720px window, causing `external-sync-workflow` `ui-click` failure
-- **Seen**: 1× (2026-12-07)
+### L-005: Keep Desktop controls reachable in constrained viewports
+- **Rule**: In the smallest supported Desktop viewport, keep primary controls above long dynamic forms and let variable-length labels shrink and ellipsize before fixed actions; verify reachability with verbose locales.
+- **Why**: Long forms and non-shrinking labels can push required controls outside the visible viewport.
+- **Evidence**: `8d37cd309` (2026-12-07, `Review-Source: ci`) — a collapsed new-instance toggle rendered below the 720px fold; `6320fb1ba` (2026-12-10, `Review-Source: ci`) — the Quick Panel paste target label pushed footer actions past the 380-DIP viewport.
+- **Seen**: 2× (2026-12-07, 2026-12-10)
 
 ### L-006: Retry `WinError 32` on Windows temp-dir cleanup after binary execution
 - **Rule**: In Windows smoke or release scripts that execute a freshly unpacked `.exe` inside a temporary directory, wrap cleanup in a bounded retry loop for `WinError 32` (sharing violation) instead of relying on immediate `TemporaryDirectory` teardown.
@@ -114,22 +114,10 @@ Rules:
 - **Evidence**: `f11427820` (2026-12-09, `Review-Source: ci`) — production daemon fixtures relied on a missing Downloads directory until each daemon received an explicit inbox.
 - **Seen**: 1× (2026-12-09)
 
-### L-017: Update Desktop E2E selectors when navigation controls change
-- **Rule**: When changing a Desktop navigation control, update affected E2E steps to use its current role and name, pin the fixture locale, and reveal offscreen actions before clicking them.
-- **Why**: A scenario can fail before its behavior assertions when it targets a removed control, assumes the host locale, or clicks an offscreen action.
-- **Evidence**: `c7c3bef04` (2026-12-09, `Review-Source: ci`) — storage cleanup E2E used a removed settings item and an offscreen action; `6b054f029` (2026-12-10, `Review-Source: ci`) — native acceptance used stale control names and inherited the host locale; `0d24e3a52` (2026-12-10, `Review-Source: ci`) — onboarding E2E used an old button label and Settings role; `222eaf864` (2026-12-10, `Review-Source: ci`) — Cloud Relay acceptance clicked controls below the Sync viewport.
-- **Seen**: 2× (2026-12-09, 2026-12-10)
-
 ### L-018: Stop fixture daemons even when process observation fails
 - **Rule**: In E2E fixture cleanup, identify the active daemon generation, request its shutdown even if exit observation cannot be installed, and verify process exit before deleting its profile.
 - **Why**: A shutdown acknowledgment does not mean a detached daemon has released its log files; skipping shutdown after an observer error can leave the process running.
 - **Evidence**: `8b387534f` (2026-12-10) — lightweight Desktop cleanup removed the private profile before the detached daemon exited; `a42803900` (2026-12-10, `Review-Source: verifier`) — observer setup failure skipped the best-effort stop request.
-- **Seen**: 1× (2026-12-10)
-
-### L-019: Let optional labels shrink before fixed controls in narrow Desktop rows
-- **Rule**: In fixed-width Desktop control rows, make variable-length labels shrink and ellipsize before fixed-size actions; verify the narrowest supported viewport and verbose locales.
-- **Why**: A non-shrinking label can push required controls beyond the viewport when another action is added.
-- **Evidence**: `6320fb1ba` (2026-12-10, `Review-Source: ci`) — the Quick Panel paste target label pushed footer actions past the 380-DIP viewport after sorting was added.
 - **Seen**: 1× (2026-12-10)
 
 ### L-020: Clear blocking UI overlays before E2E clicks
@@ -149,3 +137,39 @@ Rules:
 - **Why**: The stopped network stack can exit without delivering a TCP close, leaving a cached connected session until the next probe.
 - **Evidence**: `42475b345` (2026-12-11, `Review-Source: ci`) — reconnect acceptance polled cached connectivity after peer shutdown until it used the existing device refresh.
 - **Seen**: 1× (2026-12-11)
+
+### L-023: Wake retained Desktop views when asynchronous work becomes ready
+- **Rule**: When a retained Desktop view schedules a deadline or releases a bounded worker slot, schedule a view wake at that transition so pending work can run without another user action.
+- **Why**: Recording a deadline or pending query does not trigger rendering; the view can remain stale until a later recovery poll.
+- **Evidence**: `addeb6c89` (2026-12-12, `Review-Source: ci`) — notification permission refresh had a deadline but no wake; `98a49d4da` (2026-12-12, `Review-Source: ci`) — a canceled Quick Panel search left its replacement pending until the worker released its slot and woke the view.
+- **Seen**: 1× (2026-12-12)
+
+### L-024: Include the active language in retained Desktop view keys
+- **Rule**: When a retained Desktop view renders translated labels or options, include the resolved language in its view key so language changes rebuild those controls while unrelated refreshes keep them mounted.
+- **Why**: A key that tracks only control values can preserve stale translations after configuration changes the interface language.
+- **Evidence**: `0813a7c2c` (2026-12-12, `Review-Source: ci`) — the main window appearance key ignored the resolved language; `2d7ef22bd` (2026-12-12, PR #3154 CodeRabbit review) — the Quick Panel position view key still omits the current language.
+- **Seen**: 1× (2026-12-12)
+
+### L-025: Register extracted CI helpers as change-classifier inputs
+- **Rule**: When moving workflow setup into a script, register that script in the PR change classifier for every job that consumes it.
+- **Why**: A later script-only PR can skip the checks that would exercise its changed setup.
+- **Evidence**: `1824548a8` (2026-12-12, PR #3149 CodeRabbit review) — `tools/ci/install-cjk-fonts.sh` was extracted for three CI jobs but remained outside the classifier's global input and DesignSpec selection paths.
+- **Seen**: 1× (2026-12-12)
+
+### L-026: Wait for each asynchronous completion before asserting its state
+- **Rule**: After an operation reports success, use a bounded poll for each later asynchronous state that the test asserts, including subscriber delivery and worker resource release.
+- **Why**: The operation can publish its result before the event pump delivers a notification or the worker releases its content reference.
+- **Evidence**: `551d94a6d` (2026-12-13, `Review-Source: ci`) — the channel test sampled its queue before the host forwarded the update; `24f7f1546` (2026-12-13, `Review-Source: ci`) — a second assertion still sampled the queue before delivery; `7d83643df` (2026-12-14, `Review-Source: ci`) — the Engine submission result preceded worker content release.
+- **Seen**: 2× (2026-12-13, 2026-12-14)
+
+### L-027: Ground generated release notes in the selected product's changes
+- **Rule**: Before writing generated release notes, classify the comparison for the selected product and reject feature claims or PR citations that cannot be traced to its source commits.
+- **Why**: A shared comparison can include changes for other products, and generated text can attribute those changes to the wrong release.
+- **Evidence**: `37a950361` (2026-12-13, `Review-Source: verifier`) — an iOS maintenance artifact claimed features from other products; `d463f905c` (2026-12-13) — a Desktop Alpha note cited a PR unrelated to the feature commit.
+- **Seen**: 1× (2026-12-13)
+
+### L-028: Scope readiness deduplication to the view lifecycle
+- **Rule**: When a benchmark or UI probe suppresses repeated readiness events, include the view identity in its deduplication key so a newly opened view can report the same selected item.
+- **Why**: A process-wide item key can suppress the first readiness event of a new view and make warm lifecycle acceptance time out.
+- **Evidence**: `f05247c4b` (2026-12-14, `Review-Source: ci`) — a warm Quick Panel reopen selected the same image, but the benchmark probe suppressed its new readiness event.
+- **Seen**: 1× (2026-12-14)

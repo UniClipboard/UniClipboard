@@ -283,7 +283,7 @@ class WorkflowTriggerMatrixTests(unittest.TestCase):
         files = [".github/workflows/release-ios.yml", "app/expo/app.config.js"]
         self.assertEqual(
             pr_trigger_workflows(files),
-            {"check-expo.yml", "release-checks.yml", "pr-checks.yml"},
+            {"check-expo.yml", "release-checks.yml", "pr-checks.yml", "react-doctor.yml"},
         )
 
     def test_pr_2416_mobile_release_tooling(self):
@@ -303,7 +303,7 @@ class WorkflowTriggerMatrixTests(unittest.TestCase):
         ]
         self.assertEqual(
             pr_trigger_workflows(files),
-            {"check-expo.yml", "release-checks.yml", "pr-checks.yml"},
+            {"check-expo.yml", "release-checks.yml", "pr-checks.yml", "react-doctor.yml"},
         )
 
     def test_pr_2414_prepare_release_workflow(self):
@@ -367,6 +367,26 @@ class WorkflowTriggerMatrixTests(unittest.TestCase):
             pr_trigger_workflows(["docs-site/content/docs/index.mdx"]),
             {"docs-check.yml", "pr-checks.yml"},
         )
+
+    def test_react_doctor_runs_for_project_inputs_and_workflow_changes(self):
+        for path in (
+            "app/expo/package.json",
+            "app/desktop/boardui/reference/fixture.tsx",
+            "docs-site/src/components/mdx.tsx",
+            "docs-site/bun.lock",
+            ".github/workflows/react-doctor.yml",
+        ):
+            with self.subTest(path=path):
+                self.assertIn("react-doctor.yml", pr_trigger_workflows([path]))
+
+    def test_react_doctor_skips_project_documentation_and_site_assets(self):
+        for path in (
+            "app/expo/README.md",
+            "app/desktop/boardui/reference/README.md",
+            "docs-site/public/images/docs/overview/desktop-main-window.png",
+        ):
+            with self.subTest(path=path):
+                self.assertNotIn("react-doctor.yml", pr_trigger_workflows([path]))
 
     def test_pure_packaging_change_runs_package_acceptance(self):
         self.assertEqual(

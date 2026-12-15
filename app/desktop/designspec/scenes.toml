@@ -50,6 +50,21 @@ vertical_scroll = true
 min_interactive_controls = 2
 
 [[scenes]]
+id = "devices:local"
+vertical_scroll = true
+min_interactive_controls = 2
+
+[[scenes]]
+id = "plugins:market"
+vertical_scroll = true
+min_interactive_controls = 2
+
+[[scenes]]
+id = "plugins:preview"
+vertical_scroll = true
+min_interactive_controls = 2
+
+[[scenes]]
 id = "audit"
 vertical_scroll = true
 min_interactive_controls = 2
@@ -79,12 +94,22 @@ id = "language_selector"
 role = "popup_button"
 name_key = "界面语言"
 
+[[scenes.anchors]]
+id = "device_name_input"
+role = "text_field"
+name_key = "设备名称"
+
 [[scenes.constraints]]
 id = "SPEC-SETTINGS-LANG-BG"
 rule = "interior_color_matches_token"
 target = "language_selector"
 token = "background-primary-default"
 tolerance_rgb = 6
+
+[[scenes.constraints]]
+id = "SPEC-SETTINGS-DEVICE-NAME-BLEED"
+rule = "no_text_bleed"
+target = "device_name_input"
 
 [[scenes]]
 id = "settings:appearance"

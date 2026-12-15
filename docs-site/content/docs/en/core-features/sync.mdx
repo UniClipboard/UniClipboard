@@ -30,6 +30,8 @@ flowchart LR
 
 When file sync completes, Unic Desktop plays one chime per received batch. Clipboard text and images stay silent. To disable the chime, turn off **Settings → Notifications → System Notifications**.
 
+When you paste ordinary synced files in Finder or File Explorer, they keep their original names where the receiving system supports them. If a name already exists in Unic's receive folder, Unic keeps the incoming file's original name and saves it in a separate subfolder. Finder or File Explorer handles any name conflict in the folder you paste into.
+
 On macOS and iOS, Unic writes received or restored history content to the system clipboard for pasting on the current device. The iOS keyboard extension follows the same rule. Apple Universal Clipboard excludes these writes. Ordinary copies in other apps can still use Handoff.
 
 On all platforms, Unic compares automatic clipboard captures with content recently received from paired devices. A match follows the local history rules and skips automatic sending. If you copy the same content again just after receiving it, it may stay on this device. To send it again, use **Send to** from history.

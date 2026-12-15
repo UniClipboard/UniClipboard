@@ -15,6 +15,26 @@ import (
 	"github.com/uniclipboard/unic/engine"
 )
 
+func TestHistoryToolbarFollowsLiveLanguage(t *testing.T) {
+	data := fixtures.Desktop("light")
+	data.Config.Desktop.Language = ""
+	desktop := openFixtureDesktop(t, "history", data)
+	desktop.SetPreferredLanguages([]string{"en"})
+	d := desktop.d
+	view := ui.NewTester(desktop.View, 1100, 720)
+	if _, ok := view.AccessByRole(ui.RoleComboBox, "Search history"); !ok {
+		t.Fatal("history search did not use the English fallback")
+	}
+
+	cfg := d.live.config.Config
+	cfg.Desktop.Language = "zh-CN"
+	d.saveLiveConfig(cfg)
+	waitFixtureView(t, view, func() bool { return !d.live.busy && d.currentLanguage() == "zh-CN" })
+	if _, ok := view.AccessByRole(ui.RoleComboBox, "搜索历史"); !ok {
+		t.Fatal("mounted history search did not switch to the configured language")
+	}
+}
+
 // Failure inventory: missing catalogue entries; lost format arguments;
 // translated content, device names, tags or filter IDs; stale navigation after
 // switching; unsupported persisted languages; selection not applied.
@@ -45,20 +65,24 @@ func scenarioI18n(t *testing.T) {
 					d := openFixtureDesktop(t, "settings", data).d
 					tt := ui.NewTesterWith(func() { d.view() }, 1100, 760, ui.TesterOptions{Dark: theme == "dark"})
 					proof.Capture(t, tt)
-					role := ui.RolePopUpButton
-					target, ok := tt.AccessByRole(role, "界面语言")
+					target, ok := tt.AccessByRole(ui.RolePopUpButton, "界面语言")
 					if !ok {
 						t.Fatal("language selector missing")
 					}
-					x, y := target.Bounds.X+target.Bounds.W/2, target.Bounds.Y+target.Bounds.H/2
-					tt.Press(ui.Point{X: x, Y: y}, 0)
-					tt.Release(ui.Point{X: x, Y: y})
+					point := target.Bounds.Center()
+					// Refresh with the pointer held and again with the menu open.
+					tt.Press(point, 0)
+					d.publishView()
+					tt.Frame()
+					tt.Release(point)
+					d.publishView()
+					tt.Frame()
 
-					{
-						if err := tt.Click(language.native); err != nil {
-							t.Fatal(err)
-						}
+					choice, ok := tt.AccessByRole(ui.RoleListItem, language.native)
+					if !ok || choice.Offscreen {
+						t.Fatalf("language option %q missing after view update", language.native)
 					}
+					tt.ClickAt(choice.Bounds.Center())
 					waitFixtureView(t, tt, func() bool { return !d.live.busy && d.currentLanguage() == language.code })
 					for id, source := range map[string]string{
 						"builtin:text": "文本", "builtin:image": "图片", "builtin:files": "文件", "builtin:folder": "文件夹",
@@ -137,10 +161,15 @@ func scenarioI18n(t *testing.T) {
 					if dev, tag := d.deviceByID("windows"), d.tagByID("工作"); dev == nil || dev.name != "工作电脑" || tag == nil || tag.name != "工作" {
 						t.Fatal("device or tag name changed")
 					}
-					d.kind = "文件"
-					d.search.refresh(d)
+					if err := tt.Click(d.tr("搜索历史")); err != nil {
+						t.Fatal(err)
+					}
+					tt.Type("/file")
+					if err := tt.Click(d.tr("文件")); err != nil {
+						t.Fatal(err)
+					}
 					settleFixtureHistory(t, tt, d)
-					if len(d.filtered()) != 1 || d.filtered()[0].id != "files" {
+					if d.kind != "文件" || len(d.filtered()) != 1 || d.filtered()[0].id != "files" {
 						t.Fatal("localized filter changed internal identity")
 					}
 					if strings.Contains(fmt.Sprintf(d.tr("已选择 %d 项"), 2), "%!") {

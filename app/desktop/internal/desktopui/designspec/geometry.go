@@ -40,9 +40,11 @@ func EvaluateGeometry(spec *CompiledSpec, ctx EvalContext, nodes []ui.AccessInfo
 		geom.MinHitHeightDIP = sc.MinHitHeightDIP
 	}
 
+	vs = append(vs, checkWorkspaceEdges(geom, ctx, nodes, translate)...)
 	vs = append(vs, checkViewportContainment(geom, ctx, leaves, scrolls, allowVerticalFold)...)
 	vs = append(vs, checkToolbarContainment(geom, ctx, nodes, indexed, overlays)...)
 	vs = append(vs, checkHitTargets(geom, ctx, leaves)...)
+	vs = append(vs, checkInputWidths(spec, ctx, leaves)...)
 	vs = append(vs, checkControlHeights(spec, ctx, leaves)...)
 	vs = append(vs, checkSiblingOverlap(geom, ctx, indexed, overlays, allowVerticalFold)...)
 	vs = append(vs, checkPrematureWrap(geom, ctx, nodes, overlays)...)
@@ -199,6 +201,35 @@ func checkHitTargets(g GeometrySpec, ctx EvalContext, leaves []ui.AccessInfo) []
 				fmt.Sprintf("bounds={x:%.1f, y:%.1f, w:%.1f, h:%.1f}", n.Bounds.X, n.Bounds.Y, n.Bounds.W, n.Bounds.H),
 			},
 			Hint: "Ensure the control uses a standard boardui size token or keeps minimum clickable dimensions.",
+		})
+	}
+	return vs
+}
+
+func checkInputWidths(spec *CompiledSpec, ctx EvalContext, leaves []ui.AccessInfo) []Violation {
+	minW := spec.Laws.Geometry.MinInputWidthDIP
+	if minW <= 0 || len(spec.MinInputWidthRoles) == 0 {
+		return nil
+	}
+	var vs []Violation
+	for _, n := range leaves {
+		if !spec.MinInputWidthRoles[n.Role] {
+			continue
+		}
+		if n.Bounds.W+0.5 >= minW {
+			continue
+		}
+		rect := n.Bounds
+		vs = append(vs, Violation{
+			SpecID:  "SPEC-GEO-INPUT-WIDTH",
+			Context: ctx,
+			Summary: fmt.Sprintf("Control %s %q width %.1f dip is narrower than minimum usable input width %.0f dip",
+				RoleName(n.Role), n.Name, n.Bounds.W, minW),
+			Details: []string{
+				fmt.Sprintf("bounds={x:%.1f, y:%.1f, w:%.1f, h:%.1f}", n.Bounds.X, n.Bounds.Y, n.Bounds.W, n.Bounds.H),
+			},
+			Hint:      "Give text inputs an explicit usable width or minimum width (e.g. inside SettingsRow) so flex siblings with Grow(1) never collapse them into an unreadable sliver.",
+			Highlight: &rect,
 		})
 	}
 	return vs
@@ -414,4 +445,38 @@ func rectIntersection(a, b ui.Rect) (float32, float32) {
 	right := min(a.X+a.W, b.X+b.W)
 	bottom := min(a.Y+a.H, b.Y+b.H)
 	return right - left, bottom - top
+}
+
+var workspaceEdges = map[string]struct{ pane, card string }{
+	"devices:local":   {"设备详情", "本机"},
+	"plugins:market":  {"插件市场", "官方推荐"},
+	"plugins:preview": {"智能预览", "智能预览"},
+}
+
+func checkWorkspaceEdges(g GeometrySpec, ctx EvalContext, nodes []ui.AccessInfo, tr TranslateFunc) []Violation {
+	keys, ok := workspaceEdges[ctx.Scene]
+	if !ok {
+		return nil
+	}
+	var pane, card ui.Rect
+	for _, n := range nodes {
+		if n.Role == ui.RoleRegion && n.Name == tr(keys.pane) {
+			pane = n.Bounds
+		}
+		if n.Role == ui.RoleGroup && n.Name == tr(keys.card) {
+			card = n.Bounds
+		}
+	}
+	v := Violation{SpecID: "SPEC-GEO-WORKSPACE-EDGES", Context: ctx, Highlight: &card, Hint: "Use the shared centered workspace column."}
+	if pane.W <= 0 || card.W <= 0 {
+		v.Summary = fmt.Sprintf("missing workspace anchors: %s %+v, %s %+v", keys.pane, pane, keys.card, card)
+		return []Violation{v}
+	}
+	inset := g.WorkspaceInsetDIP
+	left, right := card.X-pane.X, pane.X+pane.W-card.X-card.W
+	if math.Round(float64(left*ctx.Scale)) == math.Round(float64(inset*ctx.Scale)) && math.Round(float64(right*ctx.Scale)) == math.Round(float64(inset*ctx.Scale)) {
+		return nil
+	}
+	v.Summary = fmt.Sprintf("workspace margins %.2f / %.2f DIP, expected %.2f DIP on both sides", left, right, inset)
+	return []Violation{v}
 }

@@ -3,6 +3,7 @@ package desktopui
 import (
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
@@ -104,29 +105,31 @@ func (d *viewState) smartPreviewSettings(k desktopkit.Kit, cfg config.Config, in
 			Label:       d.tr("排除域名"),
 			Description: d.tr("不抓取匹配的域名（支持子域名，多个域名用逗号分隔，回车保存）。"),
 		}, nil, func() {
-			k.TextField(desktopkit.TextFieldProps{
-				Label:       d.tr("排除域名"),
-				Placeholder: "intranet.example, corp.local",
-				Value:       ui.NewSignal(ps.excludedDraft),
-				OnEdit:      func(value string) { ps.excludedDraft = value },
-				Disabled:    busy || !enabled || !linkOn.Peek(),
-				Error:       d.tr(ps.excludedError),
-				OnSubmit: func() {
-					if l.busy {
-						return
-					}
-					domains := parseExcludedDomainsDraft(ps.excludedDraft)
-					candidate := s
-					candidate.ExcludedDomains = domains
-					if err := candidate.Validate(); err != nil {
-						ps.excludedError = "域名格式无效，请以逗号分隔合法主机名（最多 64 个）。"
-					} else {
-						ps.excludedError = ""
-						s.ExcludedDomains = domains
-						save(enabled, s)
-					}
-					d.publishView()
-				},
+			ui.Box().Key("excluded-domains-box").Style(style.Width(240)).Children(func() {
+				k.TextField(desktopkit.TextFieldProps{
+					Label:       d.tr("排除域名"),
+					Placeholder: "intranet.example, corp.local",
+					Value:       ui.NewSignal(ps.excludedDraft),
+					OnEdit:      func(value string) { ps.excludedDraft = value },
+					Disabled:    busy || !enabled || !linkOn.Peek(),
+					Error:       d.tr(ps.excludedError),
+					OnSubmit: func() {
+						if l.busy {
+							return
+						}
+						domains := parseExcludedDomainsDraft(ps.excludedDraft)
+						candidate := s
+						candidate.ExcludedDomains = domains
+						if err := candidate.Validate(); err != nil {
+							ps.excludedError = "域名格式无效，请以逗号分隔合法主机名（最多 64 个）。"
+						} else {
+							ps.excludedError = ""
+							s.ExcludedDomains = domains
+							save(enabled, s)
+						}
+						d.publishView()
+					},
+				})
 			})
 		}).Key("excluded-domains")
 	}).Key("smart-preview-link")

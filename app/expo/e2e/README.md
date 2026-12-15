@@ -67,8 +67,10 @@ node e2e/run.mjs --platform android --device emulator-5554 \
 ```
 
 Clear the Metro cache when changing the runtime (use `--reset-cache` with
-`expo export:embed`). Set `EXPO_PUBLIC_UNIC_RUNTIME=demo` at bundle time for the default `shell`
-suite and for `--suite account`. In English or Simplified Chinese, the account flow
+`expo export:embed`). The Android CI demo build uses its own temporary directory
+for Metro's transform cache. Set `EXPO_PUBLIC_UNIC_RUNTIME=demo` at bundle time
+for the default `shell` suite and for `--suite account`. In English or Simplified
+Chinese, the account flow
 captures the collapsed and expanded Danger Zone, visits both confirmation
 dialogs, cancels deletion, and checks that reopening the page collapses it.
 
@@ -82,8 +84,7 @@ node e2e/run.mjs --platform android --device emulator-5554 --app /path/to/demo.a
 
 Use `--platform ios`, a simulator ID and a demo `.app` to run the same flow on iOS.
 Select `shell`, `search` or `selection` within the shell suite. The account and
-iOS transfer demo suites each run one feature flow. Omit `--record-video` for a
-screenshot-only run. The assertions and screenshots run in either mode.
+iOS transfer demo suites each run one feature flow. Omit `--record-video` to keep video only on failure for opted-in flows. The assertions and screenshots run in either mode.
 With recording enabled, each flow also writes `video.mp4` and records its relative
 path and SHA-256 in the flow receipt. Use media from the affected platforms in the
 [PR visual evidence workflow](../../../.agents/rules/pre-pr-mobile-ui-evidence.md).
@@ -96,21 +97,25 @@ with a real peer to verify delivery and recovery after a failed send.
 
 Leave the demo override unset for `live`, `v1` and `migration`.
 Use `--suite native` to run all three suites with one installed build.
-On iOS, the controller builds and installs the clipboard fixture once for that run.
+On iOS, the controller builds and installs the clipboard fixture. The fixture flow
+starts it with `simctl` and checks the simulator pasteboard before returning to Unic.
 Use [`--suite v1`](../../../e2e/mobile/README.md) for encrypted vault migration,
 partial recovery and clean installation. Use `--suite migration` for SQLite.
 Use `--suite live` with an Engine-enabled Release build to exercise fresh
 Setup, history intake and search, the device page, and diagnostics settings.
-This suite clears the test app data before Setup. The iOS diagnostics flow
-selects Unic in the system share sheet and verifies that Send To displays the
-diagnostic ZIP. Use an ad hoc signed build with App Group entitlements.
-The flow expects the Unic tile in the second share slot. Verify its position
-when changing the simulator model or runtime. The harness builds and
+This suite clears the test app data before Setup. The iOS controller reinstalls
+the test shell when present, clears the clipboard, and prepares the XCTest runner before
+the framework opens the shell. Android warms the snapshot helper with
+`open --foreground` before recording. The first assertion uses the prepared
+session on both platforms. The iOS diagnostics flow finds the named Unic share
+cell and uses the share sheet's screen position to tap its icon. It verifies
+that Send To displays the diagnostic ZIP. Use an ad hoc
+signed build with App Group entitlements. The harness builds and
 installs a separate clipboard fixture app on the selected simulator. The
 fixture clears the clipboard before Setup and migration and writes distinct
-synthetic values for the history flow. The flow selects a fixture action
-for each write. With Auto-push off, the flow checks
-that requesting paste permission leaves history empty. It then checks that
+synthetic values for the history flow. With Auto-push off, the flow requests paste access and selects
+Allow under Paste from Other Apps in the disposable simulator's Settings. It
+checks that granting access leaves history empty. It then checks that
 Home offers a read action and adds the next value to history after a tap. With
 Auto-push on, the flow checks that the final value appears in history when the
 app returns to the foreground. The flow accepts iOS paste prompts when the
@@ -151,6 +156,8 @@ The suite harness verifies and installs the supplied artifact. It passes
 `node e2e/mobile/run-flow.mjs` from the repository by absolute path with
 `--platform`, `--device`, `--flow` and `--output`. The flow runner controls
 the installed app. Each invocation has a separate output directory.
+CI gives the device driver a job-local `AGENT_DEVICE_STATE_DIR`. Use a separate
+state directory when running suites locally alongside another worktree.
 Keep fixture values in the child environment and use synthetic data only.
 
 The suite writes `e2e/results/<run>/receipt.json` on success and failure.
@@ -165,7 +172,7 @@ CI runs the mobile preflight once per workflow. Pull requests that change Expo,
 the shared mobile runner or this workflow run the Android demo `shell` suite.
 Matching pushes to `main`, scheduled runs and manual runs also execute the
 Engine-enabled `native` suite on iOS and Android. CI uploads receipts, sanitized
-JSON and JUnit reports, and selected PNGs even on failure. Preserve the first
+JSON and JUnit reports, selected PNGs, sanitized failure traces and validated failure videos from opted-in synthetic flows. See [failure diagnostics](../../../e2e/mobile/README.md#diagnose-a-failed-flow). Preserve the first
 failure before repeating a run with the same artifact and test source.
 Bundle checks alone leave native UI acceptance at `NOT RUN`.
 

@@ -76,7 +76,7 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 			if err := os.MkdirAll(home, 0o700); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte("device_name = \""+name+"\"\n[telemetry]\nenabled=false\n[sync]\nenabled=false\n"), 0o600); err != nil {
+			if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte("device_name = \""+name+"\"\n[telemetry]\nenabled=false\n[sync]\nenabled=false\n[desktop]\nlanguage=\"zh-CN\"\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			var logs bytes.Buffer
@@ -135,8 +135,9 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 			return d.live.loaded && len(d.devices) == 1 && d.devices[0].deviceID != ""
 		})
 
-		d.deviceList.Value = "local"
-		tt.Frame()
+		if err := tt.Click("local-host"); err != nil {
+			t.Fatal(err)
+		}
 
 		if _, ok := tt.AccessByRole(ui.RoleImage, "本机头像"); !ok {
 			t.Fatalf("local device missing pixel-cat avatar with label 本机头像")
@@ -171,18 +172,34 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 		d.pairLive(ticket, "")
 		spin("pending request", func() bool { return !d.live.busy && len(d.pending) == 1 })
 		pend := d.pending[0]
-		d.deviceList.Value = "pending:" + pend.id
-		tt.Frame()
-		if !tt.HasText("新设备请求加入") || !tt.HasText("和对方屏幕上的猫一样吗？") {
-			t.Fatalf("pending detail missing expected approval UI; texts=%v", tt.Texts())
+		tt.Advance(350 * time.Millisecond)
+		proof.Capture(t, tt)
+		dialog, ok := tt.AccessByRole(ui.RoleDialog, "添加设备")
+		if !ok || dialog.Offscreen {
+			t.Fatal("pairing approval dialog is missing")
 		}
-		for _, forbidden := range []string{"类别", "未知设备", "未知系统"} {
-			if tt.HasText(forbidden) {
-				t.Fatalf("pending approval must omit %q; texts=%v", forbidden, tt.Texts())
+		var dialogText []string
+		for _, node := range tt.AccessAll() {
+			if node.Role == ui.RoleText && !node.Offscreen && dialog.Bounds.Contains(node.Bounds.Center()) {
+				dialogText = append(dialogText, node.Name)
 			}
 		}
+		if !slices.Contains(dialogText, "核对并批准") || !slices.Contains(dialogText, "和对方屏幕上的猫一样吗？") ||
+			!slices.ContainsFunc(dialogText, func(label string) bool { return strings.HasPrefix(label, "peer-host · ") }) {
+			t.Fatalf("pending approval dialog missing the peer or fingerprint prompt: %v", dialogText)
+		}
+		for _, forbidden := range []string{"类别", "电脑", "未知设备", "系统", "未知系统", wantOS} {
+			if slices.Contains(dialogText, forbidden) {
+				t.Fatalf("pending approval dialog must omit %q", forbidden)
+			}
+		}
+		if d.deviceByID(pend.id) != nil {
+			t.Fatal("peer was trusted before explicit approval")
+		}
 
-		d.approveLive(pend.id, true)
+		if err := tt.Click("接受"); err != nil {
+			t.Fatal(err)
+		}
 		spin("local approval", func() bool { return !d.live.busy })
 		if d.deviceList.Value != pend.id || !d.deviceDetailOpen || len(d.pending) != 0 || d.deviceByID(pend.id) == nil {
 			t.Fatal("local approval did not select the newly trusted peer and remove the pending request")
@@ -209,9 +226,8 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 			dev := d.deviceByID(pend.id)
 			return dev != nil && dev.deviceInfo != nil && dev.deviceInfo.Kind == engine.DeviceKindComputer && dev.deviceInfo.OS == localDeviceInfo().OS
 		})
-		d.deviceList.Value = pend.id
 		tt.Frame()
-		if !tt.HasText("peer-host") || !tt.HasText("电脑") || !tt.HasText(wantOS) {
+		if !tt.HasExactText("peer-host") || !tt.HasExactText("电脑") || !tt.HasExactText(wantOS) {
 			t.Fatalf("real paired peer missing category/OS presentation; texts=%v", tt.Texts())
 		}
 	})
@@ -320,9 +336,12 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 				mux := http.NewServeMux()
 				mux.HandleFunc("GET /v1/history", reply(api.HistoryPage{}))
 				mux.HandleFunc("GET /v1/history/tags", reply([]string{}))
+				mux.HandleFunc("GET /v1/operations", reply([]engine.Operation{}))
 				mux.HandleFunc("GET /v1/candidates", reply([]api.Candidate{}))
 				mux.HandleFunc("POST /v1/history/search", reply(api.HistorySearchPage{}))
-				mux.HandleFunc("GET /v1/config", reply(config.State{Revision: "rev-1", Config: config.Default()}))
+				cfg := config.Default()
+				cfg.Desktop.Language = "zh-CN"
+				mux.HandleFunc("GET /v1/config", reply(config.State{Revision: "rev-1", Config: cfg}))
 				mux.HandleFunc("GET /v1/actions", reply(map[string]any{"actions": []api.Action{}}))
 				mux.HandleFunc("GET /v1/plugins", reply([]api.PluginInfo{}))
 				mux.HandleFunc("GET /v1/sync-backends", reply([]api.SyncBackendInfo{
@@ -399,13 +418,15 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 					t.Fatalf("timed out waiting for %s", label)
 				}
 
-				waitUI("synthetic peers loaded", func() bool {
-					return d.live.loaded && len(d.devices) == 6 && len(d.pending) == len(coats) && len(d.channels) == 1
+				waitUI("initial device and operation reads", func() bool {
+					return d.live.loaded && !d.live.loading && !d.live.opsLoading &&
+						len(d.devices) == 6 && len(d.pending) == len(coats) && len(d.channels) == 1
 				})
 
 				// 1. Check all paired devices and local device cards + hero specs.
-				d.deviceList.Value = "peer-win"
-				tt.Frame()
+				if err := tt.Click("My Phone"); err != nil {
+					t.Fatal(err)
+				}
 				for _, want := range []string{"Windows", "Android", "iOS", "Linux", "未知系统", "电脑", "类别", "系统"} {
 					if !slices.ContainsFunc(tt.Texts(), func(label string) bool { return strings.Contains(label, want) }) {
 						t.Fatalf("missing expected label %q in %s view; texts=%v", want, theme, tt.Texts())
@@ -428,8 +449,9 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 				}
 
 				// 2. Legacy omitted device_info -> unknown fallback in inspector.
-				d.deviceList.Value = "peer-legacy"
-				tt.Frame()
+				if err := tt.Click("Legacy Node"); err != nil {
+					t.Fatal(err)
+				}
 				if !tt.HasText("未知设备") || !tt.HasText("未知系统") {
 					t.Fatalf("legacy peer missing unknown fallback specs; texts=%v", tt.Texts())
 				}
@@ -438,7 +460,7 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 				var coatImages [][]byte
 				for _, coat := range coats {
 					t.Run(coat.id, func(t *testing.T) {
-						d.deviceList.Value = "pending:" + coat.id
+						d.openPendingDevice(coat.id)
 						tt.Frame()
 						proof.Capture(t, tt)
 						if !tt.HasText("新设备请求加入") || !tt.HasText(coat.label) {
@@ -497,8 +519,9 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 				}
 
 				// 4. External channel retains IconChat and omits cat avatar / category / OS specs.
-				d.deviceList.Value = "channel:ch-wetype"
-				tt.Frame()
+				if err := tt.Click("微信输入法 · 个人组"); err != nil {
+					t.Fatal(err)
+				}
 				if !tt.HasText("外部渠道") {
 					t.Fatal("external channel inspector did not open")
 				}
@@ -510,8 +533,9 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 				}
 
 				// 5. Live "peers" SSE event upgrades Legacy Node with tablet/ios and updates UI in place.
-				d.deviceList.Value = "peer-legacy"
-				tt.Frame()
+				if err := tt.Click("Legacy Node"); err != nil {
+					t.Fatal(err)
+				}
 				mu.Lock()
 				peers[4].DeviceInfo = &engine.DeviceInfo{Kind: engine.DeviceKindTablet, OS: engine.DeviceOSiOS}
 				mu.Unlock()

@@ -599,7 +599,7 @@ func (b *Backend) resetDialAndKick(peerID string, checkedMs int64) {
 				delete(b.dialers, peerID)
 				b.mu.Unlock()
 				b.logConnection("manual_check", "outgoing", "started", "unknown", 0)
-				b.keepDialing(r, p)
+				b.keepDialing(r, p, true)
 				b.notifyLinkChanged(peerID)
 				return
 			}

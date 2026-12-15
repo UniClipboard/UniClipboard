@@ -346,7 +346,7 @@ func (d *viewState) view() ui.Element {
 			if !system {
 				dark = d.theme == "dark"
 			}
-			return appearance{system, dark, d.language, d.colors, zoomScale(d.zoomStep)}
+			return appearance{system, dark, d.currentLanguage(), d.colors, zoomScale(d.zoomStep)}
 		}, func(theme appearance) {
 			k := desktopkit.Kit{Dark: theme.dark, Colors: theme.colors}
 			ui.Watch(func() float32 { return c.Size().Get().Width }, func(width, _ float32) {
@@ -427,7 +427,7 @@ func (d *viewState) bindWorkspaceKeys(scale float32) {
 			})
 		}
 		if keys.pluginsEscape {
-			ui.Shortcut(0, ui.KeyEscape, func() { d.escapePluginWorkspace(c, scale) })
+			ui.Shortcut(0, ui.KeyEscape, func() { d.escapePluginWorkspace(c) })
 		}
 		if keys.devicesEscape {
 			ui.Shortcut(0, ui.KeyEscape, func() {
@@ -441,7 +441,7 @@ func (d *viewState) bindWorkspaceKeys(scale float32) {
 	})
 }
 
-func (d *viewState) escapePluginWorkspace(c *ui.Context, scale float32) {
+func (d *viewState) escapePluginWorkspace(c *ui.Context) {
 	if c.ShortcutRepeated() || d.compact && !d.sidebarHidden {
 		return
 	}
@@ -454,7 +454,7 @@ func (d *viewState) escapePluginWorkspace(c *ui.Context, scale float32) {
 		p.marketDetailOpen = false
 		return
 	}
-	if p.showingMarketplace() && p.marketDetailOpen && c.Size().Peek().Width/scale < desktopkit.SinglePaneWidth {
+	if p.showingMarketplace() && p.marketDetailOpen {
 		p.marketDetailOpen = false
 		return
 	}

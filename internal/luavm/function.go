@@ -102,7 +102,7 @@ func newFunctionProto(name string) *FunctionProto {
 
 		DbgSourcePositions: make([]int, 0, 128),
 		DbgLocals:          make([]*DbgLocalInfo, 0, 16),
-		DbgCalls:           make([]DbgCall, 0, 128),
+		DbgCalls:           make([]DbgCall, 0, 4),
 		DbgUpvalues:        make([]string, 0, 16),
 
 		stringConstants: make([]string, 0, 32),

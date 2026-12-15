@@ -117,6 +117,7 @@ type Desktop struct {
 	QuickPanelDoubleTap string               `toml:"quick_panel_double_tap,omitempty" json:"quick_panel_double_tap,omitempty"`
 	QuickPanelShortcut  string               `toml:"quick_panel_shortcut" json:"quick_panel_shortcut"`
 	QuickPanelPosition  string               `toml:"quick_panel_position,omitempty" json:"quick_panel_position,omitempty"`
+	QuickPanelFlipAbove *bool                `toml:"quick_panel_flip_above,omitempty" json:"quick_panel_flip_above,omitempty"`
 	HistorySort         string               `toml:"history_sort,omitempty" json:"history_sort,omitempty"`
 	Mode                string               `toml:"mode" json:"mode"`
 	LaunchAtLogin       bool                 `toml:"launch_at_login" json:"launch_at_login"`
@@ -167,6 +168,13 @@ func (d Desktop) QuickPanelPositionOrDefault() string {
 		return "center"
 	}
 	return d.QuickPanelPosition
+}
+
+// QuickPanelFlipAboveOrDefault reports whether the Quick Panel reverses its
+// vertical layout (bottom-up) when cursor/caret placement opens it above the anchor.
+// Defaults to true when unset.
+func (d Desktop) QuickPanelFlipAboveOrDefault() bool {
+	return d.QuickPanelFlipAbove == nil || *d.QuickPanelFlipAbove
 }
 
 // DesktopNotifications configures desktop system and in-app notifications.
@@ -905,6 +913,7 @@ const Template = `# unic configuration. Saving this file applies it at once.
 # macOS default: "Cmd+Ctrl+V"
 # quick_panel_double_tap = ""  # off, alt, control, or meta
 # quick_panel_position = "center"  # "center", "cursor", or "caret" (macOS and Windows)
+# quick_panel_flip_above = true    # flip panel layout bottom-up when placed above cursor/caret
 # [desktop.shortcuts]
 # "clipboard.search" = ["mod+f"]  # [] disables the binding
 # [desktop.notifications]

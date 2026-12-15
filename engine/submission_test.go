@@ -71,9 +71,11 @@ func TestSubmissionCallerCancellationAndCapacity(t *testing.T) {
 	if _, err := n.e.SubmitContent(bg, req); code(err) != CodeNoTargets {
 		t.Fatalf("cancelled caller cancelled admitted work: %v", err)
 	}
-	if calls.Load() != 1 || stored(n.e) != 0 {
-		t.Fatal("work repeated or leaked")
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("processor ran %d times, want 1", got)
 	}
+	// The result is published before the worker releases its content reference.
+	eventually(t, "submission content to be released", func() bool { return stored(n.e) == 0 })
 	// A terminal entry can be evicted; an invalid request cannot evict it.
 	if _, err := n.e.SubmitContent(bg, other); code(err) != CodeResourceExpired {
 		t.Fatal(err)

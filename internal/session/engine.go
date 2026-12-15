@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"runtime"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -133,6 +134,9 @@ type Backend struct {
 
 // runState is one up period of the network.
 type runState struct {
+	reconnectSlots chan struct{}
+	idleDial       chan struct{}
+
 	ctx     context.Context
 	cancel  context.CancelFunc
 	mu      sync.Mutex // guards ln
@@ -458,6 +462,10 @@ func (b *Backend) up(_ context.Context) error {
 	if r == nil {
 		rctx, cancel := context.WithCancel(context.Background())
 		r = &runState{ctx: rctx, cancel: cancel, conns: map[net.Conn]struct{}{}}
+		if runtime.GOOS == "darwin" {
+			r.reconnectSlots = make(chan struct{}, 2)
+			r.idleDial = make(chan struct{}, 1)
+		}
 		b.run = r
 	}
 	if !b.trReady && !b.trUsed {
@@ -1237,6 +1245,9 @@ func (b *Backend) establish(r *runState, s *session) bool {
 	// The verified handshake itself provides an inbound liveness sample.
 	s.lastRxUnixNs.Store(now.UnixNano())
 	b.sessions[s.peerID] = s
+	if d := b.dialers[s.peerID]; !s.outgoing && d != nil && d.cancelAttempt != nil {
+		d.cancelAttempt()
+	}
 	delete(b.dialing, s.peerID)
 	s.observation = sessionObservation{epoch: epoch, started: now, observed: now}
 	recovery, recovered := b.recoveries[s.peerID]
@@ -2656,9 +2667,10 @@ func (p *recvParts) drain() error {
 
 // dialer keeps one outgoing connection to a peer, with backoff.
 type dialer struct {
-	addr   string
-	cancel context.CancelFunc
-	wake   chan struct{}
+	cancelAttempt context.CancelFunc // guarded by Backend.mu; only the current automatic transport dial
+	addr          string
+	cancel        context.CancelFunc
+	wake          chan struct{}
 }
 
 // connectedLocked: a live session with the peer exists. b.mu must be held.
@@ -2800,12 +2812,12 @@ func (b *Backend) reconcile() {
 		b.spawn(r, func() { b.probeAndHeal(sess) })
 	}
 	for _, p := range start {
-		b.keepDialing(r, p)
+		b.keepDialing(r, p, false)
 	}
 }
 
 // keepDialing maintains an outgoing connection to p, with backoff.
-func (b *Backend) keepDialing(r *runState, p rpc.StatePeer) {
+func (b *Backend) keepDialing(r *runState, p rpc.StatePeer, manual bool) {
 	ctx, cancel := context.WithCancel(r.ctx)
 	d := &dialer{addr: p.Address, cancel: cancel, wake: make(chan struct{}, 1)}
 	b.mu.Lock()
@@ -2823,37 +2835,20 @@ func (b *Backend) keepDialing(r *runState, p rpc.StatePeer) {
 			up := b.connectedLocked(p.ID)
 			b.mu.Unlock()
 			if up {
+				manual = false
 				if !wait(ctx, d.wake, 5*time.Second) {
 					return
 				}
 				backoff = time.Second
 				continue
 			}
-			if b.dialOnce(ctx, r, d, p) {
+			connected := b.dialOnce(ctx, r, d, p, manual)
+			manual = false
+			if connected {
 				backoff = time.Second
 				continue
 			}
-			notify := false
-			b.mu.Lock()
-			if b.dialers[p.ID] == d && !b.connectedLocked(p.ID) {
-				now := time.Now()
-				ds := b.dialing[p.ID]
-				wasVisible := ds.visibleConnecting
-				if ds.owner == d {
-					ds.owner = nil
-					ds.inFlight = false
-				}
-				ds.attempts++
-				if ds.attempts >= maxConnectingAttempts || !now.Before(ds.activeUntil) {
-					ds.attempts = max(ds.attempts, maxConnectingAttempts)
-					ds.activeUntil = time.Time{}
-					ds.visibleConnecting = false
-				}
-				b.dialing[p.ID] = ds
-				notify = wasVisible && !ds.visibleConnecting
-			}
-			b.mu.Unlock()
-			if notify {
+			if b.recordDialFailure(p.ID, d) {
 				b.notifyLinkChanged(p.ID)
 			}
 			if !wait(ctx, d.wake, backoff) {
@@ -2873,17 +2868,73 @@ func (b *Backend) keepDialing(r *runState, p rpc.StatePeer) {
 	}
 }
 
+// recordDialFailure reports whether this attempt cleared the visible connecting state.
+func (b *Backend) recordDialFailure(id string, d *dialer) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.dialers[id] != d || b.connectedLocked(id) {
+		return false
+	}
+	ds := b.dialing[id]
+	wasVisible := ds.visibleConnecting
+	ds.attempts++
+	if ds.attempts >= maxConnectingAttempts || !time.Now().Before(ds.activeUntil) {
+		ds.attempts = max(ds.attempts, maxConnectingAttempts)
+		ds.activeUntil = time.Time{}
+		ds.visibleConnecting = false
+	}
+	b.dialing[id] = ds
+	return wasVisible && !ds.visibleConnecting
+}
+
+func acquireDial(ctx context.Context, slots chan struct{}) bool {
+	select {
+	case slots <- struct{}{}:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
 // dialOnce makes one attempt and reports whether a session came up.
-func (b *Backend) dialOnce(ctx context.Context, r *runState, d *dialer, p rpc.StatePeer) bool {
+func (b *Backend) dialOnce(ctx context.Context, r *runState, d *dialer, p rpc.StatePeer, manual bool) bool {
 	if err := b.waitTransport(ctx); err != nil {
 		return false
 	}
+	// Queue before starting the timeout. Pairing and the first attempt
+	// of a manual check do not wait behind unreachable peers.
+	if !manual && r.reconnectSlots != nil {
+		if !acquireDial(ctx, r.reconnectSlots) {
+			return false
+		}
+		defer func() { <-r.reconnectSlots }()
+
+		// Let two peers race to restore connectivity. Once connected,
+		// only build one additional background tunnel at a time.
+		b.mu.Lock()
+		online := len(b.sessions) > 0
+		b.mu.Unlock()
+		if online {
+			if !acquireDial(ctx, r.idleDial) {
+				return false
+			}
+			defer func() { <-r.idleDial }()
+		}
+	}
 	b.mu.Lock()
+	if b.connectedLocked(p.ID) {
+		b.mu.Unlock()
+		return true
+	}
 	if b.dialers[p.ID] != d {
 		b.mu.Unlock()
 		return false
 	}
 	ds := b.dialing[p.ID]
+	dctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	if !manual && r.reconnectSlots != nil {
+		d.cancelAttempt = cancel
+	}
 	ds.owner = d
 	ds.inFlight = true
 	b.dialing[p.ID] = ds
@@ -2897,9 +2948,11 @@ func (b *Backend) dialOnce(ctx context.Context, r *runState, d *dialer, p rpc.St
 		}
 		b.mu.Unlock()
 	}()
-	dctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	conn, err := b.dial(dctx, p.Address)
 	cancel()
+	b.mu.Lock()
+	d.cancelAttempt = nil
+	b.mu.Unlock()
 	if err != nil {
 		return false
 	}

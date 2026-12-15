@@ -98,6 +98,16 @@ target still has focus. It places the panel below the text caret, or above it
 when space is limited. If the caret is unavailable, it tries a focused compact
 input control before falling back to the pointer.
 
+`desktop.quick_panel_flip_above` (boolean, defaults to `true`) reverses the Quick
+Panel's vertical layout into bottom-up order whenever `"cursor"` or `"caret"`
+placement opens the panel above its anchor due to limited space below: the footer
+moves to the top, the search input moves to the bottom closest to the anchor, list
+and image-grid rows order from bottom (`⌘1` / `Ctrl+1`) upward, vertical navigation
+(`↑`/`↓`, `Ctrl+P`/`N`, `Shift+↑`/`↓`, `PageUp`/`PageDown`) follows the visual
+direction, normal preview/action satellites continue tracking the active row, and
+panel-aligned satellites (multi-select / Wayland stable mode) align to the bottom
+edge (`right-end`).
+
 - macOS uses a bounded Accessibility query of the captured target. It tries
   browser text-marker bounds and native text-range bounds. It can approximate
   a missing insertion rectangle from adjacent character bounds. The query uses

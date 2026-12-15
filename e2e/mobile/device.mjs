@@ -1,9 +1,14 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
 export const shell = "app.uniclipboard.shell";
 export const clipboard = "app.uniclipboard.e2e.clipboard";
+
+export function driverSession(device) {
+  return "unic-" + createHash("sha256").update(device).digest("hex").slice(0, 16);
+}
 
 function read(bin, ...args) {
   try {

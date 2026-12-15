@@ -1,8 +1,8 @@
 # Case: Search disclosure
 # Mode: view
-# Purpose: Animated toolbar search expansion, collapse, filtering and keyboard dismissal.
-# Steps: Execute the registered scenario and all its BoardUI scheme and interaction subcases.
-# Expected: Search interaction preserves toolbar geometry. Escape on an empty search returns focus to history. Cmd+F returns focus to search.
+# Purpose: Verify toolbar search focus, filtering and keyboard dismissal.
+# Steps: Type a query and clear it, waiting for the service-backed fixture to publish the matching results each time. Exercise the search and filter keyboard interactions.
+# Expected: The query narrows history to one match and clearing it restores all entries. Search interaction preserves toolbar geometry. Escape on an empty search returns focus to history. Cmd+F returns focus to search.
 # Forbidden: Keeping text input active after exiting search, skipping subcases, or labeling software-view images as native evidence.
 
 acceptance desktopui search-disclosure

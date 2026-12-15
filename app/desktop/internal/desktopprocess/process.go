@@ -97,6 +97,11 @@ type Owner struct {
 	workers      sync.WaitGroup
 }
 
+type roleLock struct {
+	release func()
+	check   func() error
+}
+
 func validRole(role Role) bool {
 	return role == Helper || role == GUI || role == QuickPanel || role == Cue || role == Stack || role == Update
 }
@@ -324,16 +329,19 @@ func HoldUpdateInstallation(ctx context.Context, dir string) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	var unlock func()
+	var held *roleLock
 	err = servicelaunch.Wait(ctx, func() (bool, error) {
-		release, lockErr := lock(filepath.Join(root, "install.lock"))
+		candidate, lockErr := lock(filepath.Join(root, "install.lock"))
 		if errors.Is(lockErr, ErrRunning) {
 			return false, nil
 		}
-		unlock = release
+		held = candidate
 		return lockErr == nil, lockErr
 	})
-	return unlock, err
+	if err != nil {
+		return nil, err
+	}
+	return held.release, nil
 }
 
 // Acquire holds a kernel lock for the entire role lifetime. It never trusts a PID file.
@@ -353,7 +361,7 @@ func Acquire(ctx context.Context, dir string, role Role, handler Handler) (*Owne
 		lockRole = legacyTray
 	}
 	lockPath := filepath.Join(root, string(lockRole)+".lock")
-	unlock, err := lock(lockPath)
+	held, err := lock(lockPath)
 	if role == QuickPanel && errors.Is(err, ErrRunning) {
 		waitCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
@@ -365,14 +373,14 @@ func Acquire(ctx context.Context, dir string, role Role, handler Handler) (*Owne
 				return false, probeErr
 			}
 			var lockErr error
-			unlock, lockErr = lock(lockPath)
+			held, lockErr = lock(lockPath)
 			if errors.Is(lockErr, ErrRunning) {
 				return false, nil
 			}
 			return lockErr == nil, lockErr
 		})
 	} else if role == Helper && errors.Is(err, ErrRunning) {
-		unlock, err = acquireHelperAfterUpgrade(ctx, root, lockPath, info)
+		held, err = acquireHelperAfterUpgrade(ctx, root, lockPath, info)
 		if err != nil {
 			return nil, err
 		}
@@ -395,13 +403,13 @@ func Acquire(ctx context.Context, dir string, role Role, handler Handler) (*Owne
 		}
 		return nil, err
 	}
-	ln, err := listen(root, role)
+	ln, err := listen(root, role, held)
 	if err != nil {
-		unlock()
+		held.release()
 		return nil, err
 	}
 	ownerCtx, cancel := context.WithCancel(ctx)
-	owner := &Owner{info: info, listener: ln, unlock: unlock, cancel: cancel}
+	owner := &Owner{info: info, listener: ln, unlock: held.release, cancel: cancel}
 	owner.stopListener = context.AfterFunc(ownerCtx, func() { _ = owner.closeListener() })
 	owner.workers.Add(1)
 	go func() {
@@ -471,16 +479,16 @@ func Acquire(ctx context.Context, dir string, role Role, handler Handler) (*Owne
 	return owner, nil
 }
 
-func acquireHelperAfterUpgrade(ctx context.Context, root, lockPath string, info Info) (func(), error) {
+func acquireHelperAfterUpgrade(ctx context.Context, root, lockPath string, info Info) (*roleLock, error) {
 	ready, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	legacy := info
 	legacy.Role = legacyTray
-	var unlock func()
+	var held *roleLock
 	err := servicelaunch.Wait(ready, func() (bool, error) {
-		release, err := lock(lockPath)
+		candidate, err := lock(lockPath)
 		if !errors.Is(err, ErrRunning) {
-			unlock = release
+			held = candidate
 			return err == nil, err
 		}
 		if _, err := Probe(ready, info.Profile, Helper); !errors.Is(err, ErrUnavailable) {
@@ -500,7 +508,7 @@ func acquireHelperAfterUpgrade(ctx context.Context, root, lockPath string, info 
 		}
 		return false, err // Wait for the actual lock release after retirement.
 	})
-	return unlock, err
+	return held, err
 }
 
 // BackgroundRoleOwnsLock reports whether a helper or a legacy tray owns the profile.
@@ -509,14 +517,14 @@ func BackgroundRoleOwnsLock(dir string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	unlock, err := lock(filepath.Join(root, string(legacyTray)+".lock"))
+	held, err := lock(filepath.Join(root, string(legacyTray)+".lock"))
 	if errors.Is(err, ErrRunning) {
 		return true, nil
 	}
 	if err != nil {
 		return false, err
 	}
-	unlock()
+	held.release()
 	return false, nil
 }
 

@@ -31,14 +31,17 @@ paths:
 ---
 # Headless service and desktop integration
 
-On macOS, the service schedules idle Go heap reclamation after transfer or
-audit query activity. It waits for 20 quiet seconds and checks the process
-physical footprint. It starts reclamation at 28,000,000 bytes and waits 25
-seconds before handling a new request to reclaim. After collecting, it can
-retry once five seconds later if the footprint is still at least 30,000,000
+On macOS, the service schedules idle Go heap reclamation after transfers,
+device events, history changes, history searches and audit queries. It waits for 20 quiet seconds and checks the process
+physical footprint. It starts reclamation at 24,000,000 bytes and waits 25
+seconds before handling a new request to reclaim. An initial GC lets idle
+pooled buffers expire during the collection in `debug.FreeOSMemory`. The service also calls `libc.MemTrim`
+to return empty SQLite allocator pages to the OS. It can
+retry once five seconds later if the footprint is still at least 25,000,000
 bytes. The service checks for active sends and receives, pending submissions,
 and performance history reads before reclaiming. It uses a Go GC percentage
-of 15 unless the environment supplies `GOGC`.
+of 15 unless the environment supplies `GOGC`. The service leaves `GOMAXPROCS`
+under Go runtime and environment control.
 
 All programs expose `--version --json` before configuration and host initialization. Versioned CLI packaging and npm channels follow the [release architecture](releases.md).
 
@@ -118,14 +121,6 @@ A missing adapter is normal. Observe and Apply are `unavailable` until an adapte
 Generation expiry releases owned leases and disables clipboard command dispatch.
 The adapter session expires after ten seconds without renewal; the client sends heartbeats every two seconds.
 A local launch key suppresses duplicate startup analytics across ready retries and reconnects. It is not an adapter credential and never enters telemetry.
-
-On macOS, the daemon coalesces history, operation, and clipboard application
-events into one heap page release check after 20 quiet seconds. The check
-requires a physical footprint of at least 40 MiB and at least 8 MiB of free Go
-heap pages. Before collecting, the daemon checks for active Engine send and
-receive operations and pending local submissions. At least one minute
-separates forced collections. The check runs only after activity, and its
-worker stops with the service.
 
 A manual no-argument Desktop launch always opens or activates the GUI. In normal mode, closing it terminates only the GUI process and keeps tray integration running. In lightweight mode, closing it also retires tray and Quick Panel and retains unicd. An open Update window continues running in either mode. An enabled native adapter continues running. Explicit application Quit stops UI roles and only a tray-owned service. A borrowed standalone service survives Quit.
 
@@ -235,7 +230,8 @@ configuration, credentials, databases or history. See section 12 of the
 - The launcher never unlinks a socket or kills a process it did not create and verify.
 - Desktop explicitly enables the native clipboard adapter in `unicd` over the owner-only local socket. Platform access is limited to the active macOS console user, an interactive Windows session, or a supported local Linux display session. Windows uses clipboard notifications and skips unchanged, verified generations. Linux prefers native Wayland data control and falls back to local X11 selection and INCR transfers, including through XWayland. The compositor determines which clipboard contents it bridges to XWayland. Settings reports sessions without background support. Explicit Linux history copy can use the local Desktop board on those sessions.
 - The daemon's Wayland adapter polls a persistent data-control connection for regular selection events. It skips payload reads for an unchanged selection and checks the generation before and after capture. This keeps an owner that encodes different bytes on each request from creating repeated history entries for one copy.
-- Before the bundled macOS service first opens the native clipboard, it requests the background-only activation policy on the main OS thread. The daemon keeps its Go service loop. If macOS declines the policy, the clipboard adapter continues through ordinary admission and error handling.
+- On Windows, file batches containing UNC paths use native Unicode `CF_HDROP` for the entire batch. The adapter reads these paths with `DragQueryFileW` only for the clipboard generation it wrote. Other generations retain the existing file capture policy. History copy reports local unavailability as a copy failure, without suggesting a sync channel change.
+- Before the bundled macOS service first opens the native clipboard, it requests the background-only activation policy on the main OS thread. It calls `TransformProcessType` directly and falls back to the AppKit activation policy if the call is unavailable or fails. The daemon keeps its Go service loop. If macOS declines the policy, the clipboard adapter continues through ordinary admission and error handling.
 - macOS clipboard writes by the native adapter use the current-host-only option. Automatic receive and history restore, including Quick Panel, use the same adapter. AppKit's write generation and the actual read-back must agree before the adapter confirms the write. Paste remains available on the receiving Mac. See the [clipboard application contract](../contracts/engine-contract.md#82-应用流程).
 - The tray owns menus, shortcuts and target capture. A bundled macOS service may take over system pairing notifications when the tray hands off. Desktop retains OS focus and input handling.
 - Reconnecting the local desktop adapter establishes a fresh clipboard
@@ -337,7 +333,7 @@ Lightweight GUI close transfers a tray-owned service to standalone ownership wit
 
 Desktop also releases the owned generation on exit if CLI login startup was enabled while the desktop service was running.
 
-Role ownership uses live kernel locks and private IPC rather than PID files. Unix endpoints are owner-only sockets in a private per-user runtime directory. Windows endpoints are named pipes restricted to the current user SID. Requests bind the canonical profile, role, executable path and SHA-256. The transport verifies the peer PID and executable through the OS, reusing the cached executable SHA-256 only while the resolved path keeps its initial OS file identity (device/volume, inode/file index, size and timestamps) and re-hashing on any change. A different profile, installation or executable build cannot activate an existing role. Runtime state stays profile-scoped; Engine remains the only history owner.
+Role ownership uses live kernel locks and private IPC rather than PID files. Unix roles keep owner-only sockets in the profile's private `desktop-runtime` directory. Overlong addresses use the hashed per-user temporary path. The [Desktop runtime](desktop-runtime.md) restores a missing socket while the original lock remains intact. Windows endpoints are named pipes restricted to the current user SID. Requests bind the canonical profile, role, executable path and SHA-256. The transport verifies the peer PID and executable through the OS, reusing the cached executable SHA-256 only while the resolved path keeps its initial OS file identity (device/volume, inode/file index, size and timestamps) and re-hashing on any change. A different profile, installation or executable build cannot activate an existing role. Runtime state stays profile-scoped; Engine remains the only history owner.
 
 A GUI or quick-panel crash leaves tray integration active. The next request creates the missing UI role. A tray crash releases its native registrations and closes its owned-service pipe. Existing UI clients reconnect after a later desktop launch recreates the tray. Service recovery renews the adapter session and establishes a fresh clipboard baseline; it never applies disconnected backlog. See the [process design](../exec/desktop-process-design.md) for ownership and failure policy. Native focus, tray clicks and receiving-application paste require separate platform evidence.
 

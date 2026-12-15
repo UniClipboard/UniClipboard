@@ -70,6 +70,8 @@ func (k Kit) ContextMenu(p ContextMenuProps, body func()) ui.Element {
 	open := p.Open
 	if open == nil {
 		open = ui.NewSignal(false)
+	} else if open.Peek() {
+		open.Set(false)
 	}
 	k.menuPopup(ui.ContextMenuBase(area, open), p.Items, p.ReadItems, p.OnChoose)
 	return area

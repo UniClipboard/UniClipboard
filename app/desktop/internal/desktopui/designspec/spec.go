@@ -25,37 +25,39 @@ import (
 // SPEC_TAMPERED. This prevents automated agents from loosening tolerances to
 // make failing UI tests pass.
 const (
-	MaxLegalViewportToleranceDIP           = 1.0
-	MaxLegalOverlapToleranceDIP            = 1.0
-	MaxLegalHeightToleranceDIP             = 1.0
-	MaxLegalColorToleranceRGB              = 12
-	MinLegalGapDIP                         = 0.0
-	MinLegalHitTargetDIP                   = 16.0
-	MinLegalFastWindowMS                   = 100
-	MaxLegalNarrowViewportWidth            = 800
-	MinLegalContrastRatio                  = 3.0
-	MaxLegalSingleLineInkRatio             = 0.78
-	MaxLegalVerticalBleedInsetDIP          = 2.0
-	MaxLegalIconFillRatio                  = 0.60
-	MaxLegalIconSiblingRatio               = 1.35
-	MaxLegalCueHeightToleranceDIP          = 0.5
-	MaxLegalCueControlToleranceDIP         = 0.5
-	MaxLegalCueAlignToleranceDIP           = 0.5
-	MinLegalCueControlGapDIP               = 4.0
-	MaxLegalCueColorToleranceRGB           = 2
-	MaxLegalCueCornerOpaqueAlpha           = 199
-	MaxLegalCueBottomShadowAlpha           = 4
-	MinLegalCueTextContrastRatio           = 4.5
-	MinLegalCueIconContrastRatio           = 3.0
-	MaxLegalHoverLayoutShiftToleranceDIP   = 0.5
-	MaxLegalHoverOverlayHaloDIP            = 32.0
-	MaxLegalMediaChangedPixelRatio         = 0.05
-	MaxLegalMediaRGBThreshold              = 24
-	MinLegalMediaTransitionFrames          = 3
-	MinLegalPrematureWrapLineGapDIP        = 12.0
-	MaxLegalPrematureWrapSpareMarginDIP    = 24.0
-	MaxLegalStateHeightShiftToleranceDIP   = 0.5
-	MaxLegalStatePositionShiftToleranceDIP = 0.5
+	MaxLegalViewportToleranceDIP            = 1.0
+	MaxLegalOverlapToleranceDIP             = 1.0
+	MaxLegalHeightToleranceDIP              = 1.0
+	MaxLegalColorToleranceRGB               = 12
+	MinLegalGapDIP                          = 0.0
+	MinLegalHitTargetDIP                    = 16.0
+	MinLegalInputWidthDIP                   = 80.0
+	MinLegalFastWindowMS                    = 100
+	MaxLegalNarrowViewportWidth             = 800
+	MinLegalContrastRatio                   = 3.0
+	MaxLegalSingleLineInkRatio              = 0.78
+	MaxLegalVerticalBleedInsetDIP           = 2.0
+	MaxLegalIconFillRatio                   = 0.60
+	MaxLegalIconSiblingRatio                = 1.35
+	MaxLegalCueHeightToleranceDIP           = 0.5
+	MaxLegalCueControlToleranceDIP          = 0.5
+	MaxLegalCueAlignToleranceDIP            = 0.5
+	MinLegalCueControlGapDIP                = 4.0
+	MaxLegalCueColorToleranceRGB            = 2
+	MaxLegalCueCornerOpaqueAlpha            = 199
+	MaxLegalCueBottomShadowAlpha            = 4
+	MinLegalCueTextContrastRatio            = 4.5
+	MinLegalCueIconContrastRatio            = 3.0
+	MaxLegalHoverLayoutShiftToleranceDIP    = 0.5
+	MaxLegalHoverOverlayHaloDIP             = 32.0
+	MaxLegalMediaChangedPixelRatio          = 0.05
+	MaxLegalMediaRGBThreshold               = 24
+	MinLegalMediaTransitionFrames           = 3
+	MinLegalPrematureWrapLineGapDIP         = 12.0
+	MaxLegalPrematureWrapSpareMarginDIP     = 24.0
+	MaxLegalStateHeightShiftToleranceDIP    = 0.5
+	MaxLegalStatePositionShiftToleranceDIP  = 0.5
+	MaxLegalPopupOriginTeleportThresholdDIP = 24.0
 )
 
 // Viewport defines a target window size in DIPs.
@@ -75,12 +77,15 @@ type MatrixSpec struct {
 
 // GeometrySpec defines global geometric invariants.
 type GeometrySpec struct {
+	WorkspaceInsetDIP              float32   `toml:"workspace_inset_dip"`
 	ViewportToleranceDIP           float32   `toml:"viewport_tolerance_dip"`
 	ContainerToleranceDIP          float32   `toml:"container_tolerance_dip"`
 	MinGapDIP                      float32   `toml:"min_gap_dip"`
 	OverlapToleranceDIP            float32   `toml:"overlap_tolerance_dip"`
 	MinHitWidthDIP                 float32   `toml:"min_hit_width_dip"`
 	MinHitHeightDIP                float32   `toml:"min_hit_height_dip"`
+	MinInputWidthDIP               float32   `toml:"min_input_width_dip"`
+	MinInputWidthRoles             []string  `toml:"min_input_width_roles"`
 	ControlHeightRoles             []string  `toml:"control_height_roles"`
 	AllowedControlHeightsDIP       []float32 `toml:"allowed_control_heights_dip"`
 	ControlHeightToleranceDIP      float32   `toml:"control_height_tolerance_dip"`
@@ -129,6 +134,16 @@ type StateStabilitySpec struct {
 	ForbidConditionalRowGrowth bool    `toml:"forbid_conditional_row_growth"`
 }
 
+// PopupStabilitySpec defines global pointer-anchored popup / context-menu
+// scroll-dismissal and origin-teleport prevention laws.
+type PopupStabilitySpec struct {
+	Enabled                    bool    `toml:"enabled"`
+	DismissOnScroll            bool    `toml:"dismiss_on_scroll"`
+	ForbidOriginTeleport       bool    `toml:"forbid_origin_teleport"`
+	OriginTeleportThresholdDIP float32 `toml:"origin_teleport_threshold_dip"`
+	MaxOutsideDiffPixels       int     `toml:"max_outside_diff_pixels"`
+}
+
 // LawsFile is the top-level schema for laws.toml.
 type LawsFile struct {
 	Version        int                `toml:"version"`
@@ -138,6 +153,7 @@ type LawsFile struct {
 	Pixel          PixelSpec          `toml:"pixel"`
 	Hover          HoverSpec          `toml:"hover"`
 	StateStability StateStabilitySpec `toml:"state_stability"`
+	PopupStability PopupStabilitySpec `toml:"popup_stability"`
 }
 
 // InteractionSpec defines a fast-window / slow-window / resolved stability contract.
@@ -197,6 +213,19 @@ type StateInteractionSpec struct {
 	ForbidConditionalHeightRow bool   `toml:"forbid_conditional_height_row"`
 }
 
+// PopupInteractionSpec declares a pixel-level stability contract for
+// pointer-anchored popups/context menus during container scroll and view rebuild.
+type PopupInteractionSpec struct {
+	ID                   string `toml:"id"`
+	Scene                string `toml:"scene"`
+	Action               string `toml:"action"`
+	PopupRole            string `toml:"popup_role"`
+	DismissOnScroll      bool   `toml:"dismiss_on_scroll"`
+	ForbidOriginTeleport bool   `toml:"forbid_origin_teleport"`
+	ZeroPixelDiffOutside bool   `toml:"zero_pixel_diff_outside"`
+	TestRebuildStability bool   `toml:"test_rebuild_stability"`
+}
+
 // InteractionsFile is the top-level schema for interactions.toml.
 type InteractionsFile struct {
 	Version                    int                             `toml:"version"`
@@ -204,6 +233,7 @@ type InteractionsFile struct {
 	HoverInteractions          []HoverInteractionSpec          `toml:"hover_interactions"`
 	SelectionMediaInteractions []SelectionMediaInteractionSpec `toml:"selection_media_interactions"`
 	StateInteractions          []StateInteractionSpec          `toml:"state_interactions"`
+	PopupInteractions          []PopupInteractionSpec          `toml:"popup_interactions"`
 }
 
 // AnchorSpec identifies a required semantic control within a scene.
@@ -216,7 +246,7 @@ type AnchorSpec struct {
 // ConstraintSpec defines a relative topological or token-color constraint between scene anchors.
 type ConstraintSpec struct {
 	ID           string   `toml:"id"`
-	Rule         string   `toml:"rule"` // "align_center_y" | "horizontal_order" | "interior_color_matches_token" | "no_label_truncation"
+	Rule         string   `toml:"rule"` // "align_center_y" | "horizontal_order" | "interior_color_matches_token" | "no_label_truncation" | "no_text_bleed"
 	Targets      []string `toml:"targets"`
 	Target       string   `toml:"target"`
 	Token        string   `toml:"token"`
@@ -332,6 +362,7 @@ type CompiledSpec struct {
 	HoverInteractions          []HoverInteractionSpec
 	SelectionMediaInteractions []SelectionMediaInteractionSpec
 	StateInteractions          []StateInteractionSpec
+	PopupInteractions          []PopupInteractionSpec
 	Scenes                     []SceneSpec
 	CueProfile                 CueCapsuleProfile
 	CueScenes                  []CueSceneSpec
@@ -340,6 +371,7 @@ type CompiledSpec struct {
 	LightCueBackdrop           style.Color
 	DarkCueBackdrop            style.Color
 	ControlHeightRoles         map[ui.AccessRole]bool
+	MinInputWidthRoles         map[ui.AccessRole]bool
 	TextBleedRoles             map[ui.AccessRole]bool
 	ContrastRoles              map[ui.AccessRole]bool
 	IconSizeContainerRoles     map[ui.AccessRole]bool
@@ -382,6 +414,10 @@ func CompileWithCues(laws LawsFile, interactions InteractionsFile, scenes Scenes
 	if err != nil {
 		return nil, err
 	}
+	inputWidthRoles, err := parseRoleSet("min_input_width_roles", laws.Geometry.MinInputWidthRoles)
+	if err != nil {
+		return nil, err
+	}
 	bleedRoles, err := parseRoleSet("text_bleed_roles", laws.Pixel.TextBleedRoles)
 	if err != nil {
 		return nil, err
@@ -406,8 +442,10 @@ func CompileWithCues(laws LawsFile, interactions InteractionsFile, scenes Scenes
 		HoverInteractions:          interactions.HoverInteractions,
 		SelectionMediaInteractions: interactions.SelectionMediaInteractions,
 		StateInteractions:          interactions.StateInteractions,
+		PopupInteractions:          interactions.PopupInteractions,
 		Scenes:                     scenes.Scenes,
 		ControlHeightRoles:         heightRoles,
+		MinInputWidthRoles:         inputWidthRoles,
 		TextBleedRoles:             bleedRoles,
 		ContrastRoles:              contrastRoles,
 		IconSizeContainerRoles:     iconContainerRoles,
@@ -477,6 +515,9 @@ func validateLaws(laws LawsFile) error {
 		}
 	}
 	g := laws.Geometry
+	if g.WorkspaceInsetDIP != 24 {
+		return errors.New("SPEC_TAMPERED: workspace requires fixed 24 DIP margins")
+	}
 	if g.ViewportToleranceDIP < 0 || g.ViewportToleranceDIP > MaxLegalViewportToleranceDIP {
 		return fmt.Errorf("SPEC_TAMPERED: viewport_tolerance_dip=%.2f outside legal range [0, %.2f]", g.ViewportToleranceDIP, MaxLegalViewportToleranceDIP)
 	}
@@ -491,6 +532,9 @@ func validateLaws(laws LawsFile) error {
 	}
 	if g.MinHitWidthDIP < MinLegalHitTargetDIP || g.MinHitHeightDIP < MinLegalHitTargetDIP {
 		return fmt.Errorf("SPEC_TAMPERED: min_hit target (%.1fx%.1f) below legal minimum %.1f", g.MinHitWidthDIP, g.MinHitHeightDIP, MinLegalHitTargetDIP)
+	}
+	if err := validateInputWidthLaws(g); err != nil {
+		return err
 	}
 	if len(g.ControlHeightRoles) > 0 {
 		if len(g.AllowedControlHeightsDIP) == 0 {
@@ -534,7 +578,41 @@ func validateLaws(laws LawsFile) error {
 	if err := validateHoverLaws(laws.Hover); err != nil {
 		return err
 	}
-	return validateStateStabilityLaws(laws.StateStability)
+	if err := validateStateStabilityLaws(laws.StateStability); err != nil {
+		return err
+	}
+	return validatePopupStabilityLaws(laws.PopupStability)
+}
+
+func validateInputWidthLaws(g GeometrySpec) error {
+	if g.MinInputWidthDIP < MinLegalInputWidthDIP {
+		return fmt.Errorf("SPEC_TAMPERED: min_input_width_dip=%.1f below legal minimum %.1f", g.MinInputWidthDIP, MinLegalInputWidthDIP)
+	}
+	for _, req := range []string{"text_field", "search"} {
+		if !slices.Contains(g.MinInputWidthRoles, req) {
+			return fmt.Errorf("SPEC_TAMPERED: geometry.min_input_width_roles must include %q", req)
+		}
+	}
+	return nil
+}
+
+func validatePopupStabilityLaws(p PopupStabilitySpec) error {
+	if !p.Enabled {
+		return errors.New("SPEC_TAMPERED: popup_stability.enabled must be true")
+	}
+	if !p.DismissOnScroll {
+		return errors.New("SPEC_TAMPERED: popup_stability.dismiss_on_scroll must be true")
+	}
+	if !p.ForbidOriginTeleport {
+		return errors.New("SPEC_TAMPERED: popup_stability.forbid_origin_teleport must be true")
+	}
+	if p.OriginTeleportThresholdDIP <= 0 || p.OriginTeleportThresholdDIP > MaxLegalPopupOriginTeleportThresholdDIP {
+		return fmt.Errorf("SPEC_TAMPERED: popup_stability.origin_teleport_threshold_dip=%.2f outside legal range (0, %.2f]", p.OriginTeleportThresholdDIP, MaxLegalPopupOriginTeleportThresholdDIP)
+	}
+	if p.MaxOutsideDiffPixels != 0 {
+		return fmt.Errorf("SPEC_TAMPERED: popup_stability.max_outside_diff_pixels=%d must be 0", p.MaxOutsideDiffPixels)
+	}
+	return nil
 }
 
 func validateStateStabilityLaws(st StateStabilitySpec) error {
@@ -649,7 +727,32 @@ func validateInteractions(f InteractionsFile) error {
 	if err := validateSelectionMediaInteractions(f.SelectionMediaInteractions); err != nil {
 		return err
 	}
-	return validateStateInteractions(f.StateInteractions)
+	if err := validateStateInteractions(f.StateInteractions); err != nil {
+		return err
+	}
+	return validatePopupInteractions(f.PopupInteractions)
+}
+
+func validatePopupInteractions(items []PopupInteractionSpec) error {
+	if len(items) == 0 {
+		return errors.New("SPEC_TAMPERED: interactions.toml must define at least one popup_interactions stability contract")
+	}
+	for _, p := range items {
+		if p.ID == "" || p.Scene == "" || p.Action == "" {
+			return fmt.Errorf("SPEC_TAMPERED: popup interaction missing id/scene/action: %+v", p)
+		}
+		role, ok := ParseRole(p.PopupRole)
+		if !ok || !IsOverlayContainer(role) {
+			return fmt.Errorf("SPEC_TAMPERED: popup interaction %s has invalid popup_role %q", p.ID, p.PopupRole)
+		}
+		if !p.DismissOnScroll || !p.ForbidOriginTeleport || !p.ZeroPixelDiffOutside {
+			return fmt.Errorf("SPEC_TAMPERED: popup interaction %s must enforce dismiss_on_scroll, forbid_origin_teleport, and zero_pixel_diff_outside", p.ID)
+		}
+		if !p.TestRebuildStability {
+			return fmt.Errorf("SPEC_TAMPERED: popup interaction %s must enforce test_rebuild_stability", p.ID)
+		}
+	}
+	return nil
 }
 
 func validateStateInteractions(items []StateInteractionSpec) error {
@@ -724,6 +827,11 @@ func validateScenes(f ScenesFile) error {
 	}
 	if len(f.Scenes) == 0 {
 		return errors.New("SPEC_TAMPERED: scenes.toml must register at least one scene")
+	}
+	for id := range workspaceEdges {
+		if !slices.ContainsFunc(f.Scenes, func(sc SceneSpec) bool { return sc.ID == id && sc.CustomViewport == nil }) {
+			return fmt.Errorf("SPEC_TAMPERED: missing full workspace scene %s", id)
+		}
 	}
 	for _, sc := range f.Scenes {
 		if sc.ID == "" {

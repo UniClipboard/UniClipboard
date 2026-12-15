@@ -374,7 +374,13 @@ func (p *quickPanelState) satelliteAnchorBounds(panelWidth, panelHeight int) myg
 	}
 	anchor := p.anchor
 	if anchor.H <= 0 {
-		anchor = ui.Rect{Y: 54, W: float32(panelWidth), H: 30}
+		y := float32(54)
+		if p.bottomUp {
+			scale := zoomScale(p.windowZoom)
+			searchH := float32(qpSearchRowHeight) * scale
+			y = max(0, float32(panelHeight)-searchH-36)
+		}
+		anchor = ui.Rect{Y: y, W: float32(panelWidth), H: 30}
 	}
 	if p.listViewport.H > 0 {
 		anchor = p.clampedAnchor(anchor, p.listViewport)
@@ -387,6 +393,9 @@ func (p *quickPanelState) satelliteAnchorBounds(panelWidth, panelHeight int) myg
 
 func (p *quickPanelState) satellitePlacement() mygo.Placement {
 	if p.stableSatellite || (p.menu == "" && p.inMultiSelect()) {
+		if p.bottomUp {
+			return mygo.PlacementRightEnd
+		}
 		return mygo.PlacementRightStart
 	}
 	return mygo.PlacementRight
@@ -463,7 +472,16 @@ func (p *quickPanelState) suggestionAnchorBounds(panelWidth, flyoutWidth int) my
 	maxX := max(0, panelWidth-flyoutWidth)
 	x = max(0, min(x, maxX))
 	searchH := max(1, int(math.Round(float64(qpSearchRowHeight*scale))))
-	return mygo.Rectangle{X: x, Y: 0, Width: flyoutWidth, Height: searchH}
+	y := 0
+	if p.bottomUp {
+		if p.searchInputBounds.H > 0 {
+			y = max(0, int(math.Round(float64(p.searchInputBounds.Y-(float32(searchH)-p.searchInputBounds.H)/2))))
+		} else {
+			panelH := int(qpPanelHeight * scale)
+			y = max(0, panelH-searchH)
+		}
+	}
+	return mygo.Rectangle{X: x, Y: y, Width: flyoutWidth, Height: searchH}
 }
 
 func suggestionFlyoutPlacedBelow(parentContent, anchor, flyoutBounds mygo.Rectangle) bool {

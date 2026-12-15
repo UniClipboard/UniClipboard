@@ -682,7 +682,7 @@ func (d *viewState) pluginsMarketplaceWorkspace(k desktopkit.Kit) {
 			d.marketplaceWorkspace(k)
 			return
 		}
-		k.SettingsContent(desktopkit.SettingsContentProps{Label: d.tr("插件")}, func() {
+		k.SettingsContent(desktopkit.SettingsContentProps{FullWidth: true, Label: d.tr("插件")}, func() {
 			d.pluginSettingsContent(k, route[0], route[1])
 		})
 	})
@@ -707,9 +707,6 @@ func (d *viewState) marketplaceWorkspace(k desktopkit.Kit) {
 				return item
 			}
 		}
-		if len(entries) > 0 {
-			return entries[0]
-		}
 		return api.MarketplaceEntry{}
 	}, func(a, b api.MarketplaceEntry) bool { return reflect.DeepEqual(a, b) })
 	ui.Watch(func() string { return selected.Get().ID }, func(id, _ string) {
@@ -720,22 +717,27 @@ func (d *viewState) marketplaceWorkspace(k desktopkit.Kit) {
 		}
 	})
 	narrow := func() bool { return c.Size().Get().Width/zoomScale(d.zoomStep) < desktopkit.SinglePaneWidth }
-	ui.Column().Key("marketplace-workspace").Style(s.Grow(1), s.MinHeight(0), s.MinWidth(0)).Children(func() {
+	ui.Column().Key("marketplace-workspace").Style(s.Background(k.WorkspaceSurface()), s.Grow(1), s.MinHeight(0), s.MinWidth(0)).Children(func() {
 		ui.Show(func() bool {
 			d.viewRevision().Get()
-			return narrow() && p.marketDetailOpen && selected.Get().ID != ""
+			return p.marketDetailOpen && selected.Get().ID != ""
 		}, func() {
-			d.marketplaceInspector(k, selected.Get)
-		}, func() {
-			d.marketplaceFilters(k, query)
-			ui.Row().Key("market-split").Style(s.Grow(1), s.MinHeight(0), s.MinWidth(0), s.Align(s.Stretch)).Children(func() {
-				d.marketplaceList(k, filtered.Get, func() string { return selected.Get().ID })
-				ui.Show(func() bool { return !narrow() }, func() {
-					ui.Column().Key("market-right").Style(s.Width(380), s.NoShrink(true), s.MinHeight(0), s.Background(deviceInspectorBg(k)), s.Shadow(s.BoxShadow{X: 1, Color: k.Color("separator-border"), Inset: true})).Children(func() {
-						d.marketplaceInspector(k, selected.Get)
+			ui.Show(func() bool { return !narrow() }, func() {
+				ui.Row().Key("market-back").Style(s.Padding(10, 16, 0, 16)).Children(func() {
+					k.Button(d.tr("返回列表"), desktopkit.ButtonProps{Icon: desktopkit.IconBack, Variant: desktopkit.Subtle}).OnClick(func() {
+						p.marketDetailOpen = false
+						d.publishView()
 					})
 				})
 			})
+			d.marketplaceInspector(k, selected.Get)
+		}, func() {
+			d.marketplaceFilters(k, query)
+			recommend := ui.NewMemo(func() bool {
+				d.viewRevision().Get()
+				return p.marketCategory == "all" && strings.TrimSpace(query.Get()) == ""
+			})
+			d.marketplaceList(k, filtered.Get, recommend.Get)
 		})
 	})
 }
@@ -787,6 +789,11 @@ func (d *viewState) marketplaceInspector(k desktopkit.Kit, selected func() api.M
 	})
 }
 
+func (d *viewState) wideMarketplace() func() bool {
+	c := ui.Current()
+	return func() bool { return c.Size().Get().Width/zoomScale(d.zoomStep) >= 900 }
+}
+
 func (d *viewState) marketplaceFilters(k desktopkit.Kit, query *ui.Signal[string]) {
 	p := &d.pluginSettings
 	cats := []struct{ id, label string }{
@@ -798,157 +805,227 @@ func (d *viewState) marketplaceFilters(k desktopkit.Kit, query *ui.Signal[string
 		{"sync", "同步扩展"},
 	}
 
-	ui.Column().Key("market-header").Style(s.Padding(12, 18, 12, 18), s.Gap(10), s.Background(deviceToolbarBg(k)), s.Shadow(s.BoxShadow{X: 0, Y: -1, Blur: 0, Spread: 0, Color: k.Color("separator-border"), Inset: true}), s.NoShrink(true)).Children(func() {
+	ui.Column().Key("market-header").Style(s.Padding(12, desktopkit.WorkspaceInset), s.Shadow(s.BoxShadow{X: 0, Y: -1, Blur: 0, Spread: 0, Color: k.Color("separator-border"), Inset: true}), s.NoShrink(true)).Children(func() {
 
-		k.SearchField(desktopkit.SearchFieldProps{
-			Label:       d.tr("搜索插件市场"),
-			Placeholder: d.tr("搜索插件名称、功能或作者"),
-			Value:       query,
-			OnChange: func() {
-				p.marketQuery = query.Peek()
-				p.marketDetailOpen = false
-				p.marketTechOpen = false
-				d.publishView()
-			},
-			OnEscape: func() {
-				query.Set("")
-				p.marketQuery = ""
-				d.publishView()
-			},
-		}).Element.Key("market-search")
-		ui.Row().Key("market-cat-chips").Style(s.Wrap(true), s.Gap(6), s.Align(s.Center)).Children(func() {
-			accentBg, accentEdge := deviceAccentSurface(k)
-			accentFg := k.Color("accent-600")
-			if k.Dark {
-				accentFg = k.Color("accent-400")
-			}
-			for _, cat := range cats {
-				active := func() bool { d.viewRevision().Get(); return p.marketCategory == cat.id }
-				chip := ui.ButtonBase().Key("chip-"+cat.id).Label(d.tr(cat.label)).AccessSelected(active).
-					Style(s.Height(26), s.Padding(0, 11), s.Radius(999), s.Background(func() s.Color {
-						if active() {
-							return accentBg
-						}
-						return deviceCardBg(k)
-					}), s.BorderWidth(1), s.BorderColor(func() s.Color {
-						if active() {
-							return accentEdge
-						}
-						return deviceCardBorder(k)
-					}), s.Align(s.Center), s.Justify(s.Center))
-				chip.Children(func() {
-					k.Text(d.tr(cat.label), desktopkit.TextProps{Role: desktopkit.RoleCaption}).Key("l").Style(s.TextColor(func() s.Color {
-						if active() {
-							return accentFg
-						}
-						return k.Color("text-secondary")
-					}), s.FontWeight(func() s.Weight {
-						if active() {
-							return 600
-						}
-						return 400
-					}))
+		marketplaceColumn(func() {
+			wide := d.wideMarketplace()
+			ui.Row().Key("market-search-row").Style(s.Align(s.Center), s.Gap(12)).Children(func() {
+				ui.Show(wide, func() {
+					k.Text(d.tr("发现插件"), desktopkit.TextProps{Role: desktopkit.RoleTitle, Emphasized: true}).Key("discover").Style(s.Grow(1))
 				})
-				chip.OnClick(func() {
-					p.marketCategory = cat.id
-					p.marketDetailOpen = false
-					p.marketTechOpen = false
-					d.publishView()
-				})
-			}
-		})
-	})
-}
-
-func (d *viewState) marketplaceList(k desktopkit.Kit, entries func() []api.MarketplaceEntry, selected func() string) {
-	ui.Column().Key("market-left").Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Background(deviceCanvasBg(k))).Children(func() {
-		k.Scroll().Key("market-cards-scroll").Role(ui.RoleRegion).Label(d.tr("插件市场")).Style(s.Grow(1), s.MinHeight(0)).Children(func() {
-			ui.Column().Key("market-cards-pad").Style(s.Padding(16, 18, 20, 18), s.Gap(10), s.MinWidth(0)).Children(func() {
-				ui.DynamicOn(func() int {
-					d.viewRevision().Get()
-					return d.pluginUpdateCount()
-				}, func(count int) { d.marketplaceUpdateBanner(k, count) })
-				ui.Show(func() bool { return len(entries()) == 0 }, func() {
-					ui.Column().Key("market-empty").Style(s.Padding(32, 20), s.Radius(13), s.Background(deviceCardBg(k)), s.BorderWidth(1), s.BorderColor(deviceCardBorder(k)), s.Align(s.Center), s.Gap(6)).Children(func() {
-						k.Text(d.tr("无匹配插件"), desktopkit.TextProps{Emphasized: true}).Key("t")
-						k.Text(d.tr("尝试更换关键词或切换分类。"), secondary).Key("d")
-					})
-				})
-				ui.For(entries, func(entry api.MarketplaceEntry) string { return entry.ID }, func(entry api.MarketplaceEntry) {
-					d.marketplaceCard(k, entry, func() bool { return selected() == entry.ID })
+				ui.Column().Key("search-wrap").Style(s.Basis(310), s.Grow(func() float32 {
+					if !wide() {
+						return 1
+					}
+					return 0
+				}), s.MinWidth(0)).Children(func() {
+					k.SearchField(desktopkit.SearchFieldProps{
+						Label:       d.tr("搜索插件市场"),
+						Placeholder: d.tr("搜索插件名称、功能或作者"),
+						Value:       query,
+						OnChange: func() {
+							p.marketQuery = query.Peek()
+							p.marketDetailOpen = false
+							p.marketTechOpen = false
+							d.publishView()
+						},
+						OnEscape: func() {
+							query.Set("")
+							p.marketQuery = ""
+							d.publishView()
+						},
+					}).Element.Key("market-search")
 				})
 			})
-		})
-	})
-}
-
-func (d *viewState) marketplaceCard(k desktopkit.Kit, entry api.MarketplaceEntry, selected func() bool) {
-	icon, tone := pluginPresentationIcon(entry.Category, entry.Capabilities, entry.Icon)
-	accent, _ := deviceAccentSurface(k)
-	card := ui.ButtonBase().Key(entry.ID).Label(entry.Name).AccessSelected(selected).
-		Style(s.Width(s.Fill), s.MinWidth(0), s.Radius(12), s.Padding(13, 15), s.BorderWidth(1),
-			s.Dynamic(func() s.Attr {
-				if selected() {
-					return s.Of(s.Background(accent), s.BorderColor(k.Color("accent-500")))
+			ui.Row().Key("market-cat-chips").Style(s.Wrap(true), s.Gap(6), s.Align(s.Center)).Children(func() {
+				accentBg, accentEdge := deviceAccentSurface(k)
+				accentFg := k.Color("accent-600")
+				if k.Dark {
+					accentFg = k.Color("accent-400")
 				}
-				return s.Of(s.Background(deviceCardBg(k)), s.BorderColor(deviceCardBorder(k)), s.Hover(s.BorderColor(deviceCardBorderHover(k))))
-			})).
-		FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(2)
-
-	card.Children(func() {
-		ui.Row().Key("row").Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Start), s.MinWidth(0)).Children(func() {
-
-			ui.DynamicOn(func() ui.ImageSource {
-				d.viewRevision().Get()
-				return d.marketplacePluginImage(entry)
-			}, func(image ui.ImageSource) {
-				pluginIconTile(k, icon, tone, 40, image)
-			})
-			ui.Column().Key("body").Style(s.Grow(1), s.MinWidth(0), s.Gap(5)).Children(func() {
-				ui.Row().Key("top").Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.MinWidth(0)).Children(func() {
-					ui.Row().Key("title-row").Style(s.Grow(1), s.MinWidth(0), s.Gap(6), s.Align(s.Center), s.Wrap(true)).Children(func() {
-
-						k.Text(entry.Name, desktopkit.TextProps{Emphasized: true}).Key("name")
-						if entry.Official {
-							k.Tag(d.tr("官方"), desktopkit.TagProps{Color: "blue"}).Key("off")
-						}
+				for _, cat := range cats {
+					active := func() bool { d.viewRevision().Get(); return p.marketCategory == cat.id }
+					chip := ui.ButtonBase().Key("chip-"+cat.id).Label(d.tr(cat.label)).AccessSelected(active).
+						Style(s.Height(26), s.Padding(0, 11), s.Radius(999), s.Background(func() s.Color {
+							if active() {
+								return accentBg
+							}
+							return deviceCardBg(k)
+						}), s.BorderWidth(1), s.BorderColor(func() s.Color {
+							if active() {
+								return accentEdge
+							}
+							return deviceCardBorder(k)
+						}), s.Align(s.Center), s.Justify(s.Center))
+					chip.Children(func() {
+						k.Text(d.tr(cat.label), desktopkit.TextProps{Role: desktopkit.RoleCaption}).Key("l").Style(s.TextColor(func() s.Color {
+							if active() {
+								return accentFg
+							}
+							return k.Color("text-secondary")
+						}), s.FontWeight(func() s.Weight {
+							if active() {
+								return 600
+							}
+							return 400
+						}))
 					})
-					d.marketplaceCardBadge(k, entry)
-				})
-				k.Text(entry.Summary, secondary).Key("summary")
-				ui.Row().Key("foot").Style(s.Width(s.Fill), s.Gap(8), s.Justify(s.SpaceBetween), s.Align(s.Center), s.MinWidth(0)).Children(func() {
-					meta := entry.Author
-					if entry.Version != "" {
-						if meta != "" {
-							meta += " · "
-						}
-						meta += "v" + entry.Version
-					}
-					k.Text(meta, footnote).Key("meta").Style(s.Grow(1)).Style(s.MinWidth(0))
-					if catLabel := d.categoryLabel(entry.Category); catLabel != "" {
-						k.Text(catLabel, footnote).Key("cat").Style(s.Shrink(0))
-					}
+					chip.OnClick(func() {
+						p.marketCategory = cat.id
+						p.marketDetailOpen = false
+						p.marketTechOpen = false
+						d.publishView()
+					})
+				}
+			})
+		})
+	})
+}
+
+func marketplaceColumn(body func()) {
+	ui.Column().Key("market-column").Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(10)).Children(body)
+}
+
+func (d *viewState) marketplaceList(k desktopkit.Kit, entries func() []api.MarketplaceEntry, recommend func() bool) {
+	ui.Column().Key("market-left").Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).Children(func() {
+		k.Scroll().Key("market-cards-scroll").Role(ui.RoleRegion).Label(d.tr("插件市场")).Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+			ui.Column().Key("market-cards-pad").Style(s.Padding(16, desktopkit.WorkspaceInset, 20, desktopkit.WorkspaceInset), s.MinWidth(0)).Children(func() {
+				marketplaceColumn(func() {
+					ui.DynamicOn(func() int {
+						d.viewRevision().Get()
+						return d.pluginUpdateCount()
+					}, func(count int) { d.marketplaceUpdateBanner(k, count) })
+					ui.Show(func() bool { return len(entries()) == 0 }, func() {
+						ui.Column().Key("market-empty").Style(s.Padding(32, 20), s.Radius(13), s.Background(deviceCardBg(k)), s.BorderWidth(1), s.BorderColor(deviceCardBorder(k)), s.Align(s.Center), s.Gap(6)).Children(func() {
+							k.Text(d.tr("无匹配插件"), desktopkit.TextProps{Emphasized: true}).Key("t")
+							k.Text(d.tr("尝试更换关键词或切换分类。"), secondary).Key("d")
+						})
+					})
+					ui.Dynamic(func() {
+						d.marketplaceGrid(k, entries(), recommend())
+					})
 				})
 			})
 		})
 	})
+}
 
-	card.OnClick(func() {
-		d.pluginSettings.marketSelected = entry.ID
-		d.pluginSettings.marketDetailOpen = true
-		d.pluginSettings.marketTechOpen = false
-		d.publishView()
+func (d *viewState) marketplaceGrid(k desktopkit.Kit, items []api.MarketplaceEntry, recommend bool) {
+	featured := -1
+	if recommend {
+		featured = slices.IndexFunc(items, func(e api.MarketplaceEntry) bool { return e.Official })
+	}
+	if featured >= 0 {
+		d.marketplaceCard(k, items[featured], true)
+	}
+	if len(items) == 0 || (featured >= 0 && len(items) == 1) {
+		return
+	}
+	if featured >= 0 {
+		k.Text(d.tr("更多插件"), desktopkit.TextProps{Emphasized: true}).Key("more").Style(s.Padding(8, 0, 0, 0))
+	}
+	ui.Row().Key("market-grid").Style(s.Wrap(true), s.Gap(14), s.Align(s.Stretch), s.MinWidth(0)).Children(func() {
+		for i, entry := range items {
+			if i != featured {
+				d.marketplaceCard(k, entry, false)
+			}
+		}
 	})
 }
 
-func (d *viewState) marketplaceCardBadge(k desktopkit.Kit, entry api.MarketplaceEntry) {
-	ui.DynamicOn(func() pluginHeaderBadge {
-		d.viewRevision().Get()
-		return d.marketplaceBadge(entry)
-	}, func(status pluginHeaderBadge) {
-		if status.text != "" {
-			k.Tag(status.text, desktopkit.TagProps{Color: status.color}).Key("st").Style(s.NoShrink(true))
+func (d *viewState) marketplaceArtwork(k desktopkit.Kit, icon desktopkit.IconName, card ui.Element) {
+	wide := d.wideMarketplace()
+	card.Style(s.Dynamic(func() s.Attr {
+		if wide() {
+			return s.Of(s.Padding(13, 160, 13, 15), s.MinHeight(126))
 		}
+		return s.Padding(13, 15)
+	}))
+	ui.Show(wide, func() {
+		ui.Box().Key("art").PassThrough(true).AccessHidden(true).
+			Style(s.Position(s.Absolute), s.Right(28), s.Top(10), s.Width(108), s.Height(108), s.Radius(54),
+				s.Background(s.RGBA(255, 255, 255, .10)), s.BorderWidth(1), s.BorderColor(s.RGBA(255, 255, 255, .35)), s.Align(s.Center), s.Justify(s.Center)).
+			Children(func() {
+				ui.Box().Style(s.Width(80), s.Height(80), s.Radius(40), s.Background(s.RGBA(255, 255, 255, .20)), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+					k.Icon(icon, 44).Style(s.TextColor(k.Color("accent-500")))
+				})
+			})
+	})
+}
+
+func (d *viewState) marketplaceCardTitle(k desktopkit.Kit, entry api.MarketplaceEntry, featured bool) {
+	ui.Column().Key("title").Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
+		title := desktopkit.TextProps{Emphasized: true}
+		if featured {
+			k.Text(d.tr("官方推荐"), footnote).Key("recommend")
+			title.Role = desktopkit.RoleTitle
+		}
+		k.Text(entry.Name, title).Key("name")
+		meta := entry.Author
+		if entry.Version != "" {
+			if meta != "" {
+				meta += " · "
+			}
+			meta += "v" + entry.Version
+		}
+		k.Text(meta, footnote).Key("author")
+	})
+}
+
+func (d *viewState) marketplaceCard(k desktopkit.Kit, entry api.MarketplaceEntry, featured bool) {
+	icon, tone := pluginPresentationIcon(entry.Category, entry.Capabilities, entry.Icon)
+	tile := ui.Column().Key(entry.ID).Style(s.MinWidth(0), s.Radius(16), s.BorderWidth(1), s.BorderColor(deviceCardBorder(k)), s.Background(deviceCardBg(k)), s.Hover(s.BorderColor(deviceCardBorderHover(k))))
+	if featured {
+		accent, edge := deviceAccentSurface(k)
+		tile.Role(ui.RoleGroup).Label(d.tr("官方推荐")).Style(s.BorderColor(edge), ui.GradientFill(ui.LinearGradient{Angle: 110, Stops: []ui.GradientStop{{Color: accent, At: 0}, {Color: edge, At: 1}}}))
+	} else {
+		tile.Style(s.Basis(300), s.Grow(1))
+	}
+	tile.Children(func() {
+		card := ui.ButtonBase().Key("open").Label(entry.Name).AccessSelected(func() bool {
+			d.viewRevision().Get()
+			return d.pluginSettings.marketSelected == entry.ID
+		}).Style(s.Direction(s.Vertical), s.Grow(1), s.Align(s.Stretch), s.MinWidth(0), s.Gap(10), s.Padding(13, 15), s.Radius(15)).FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(2)
+		card.Children(func() {
+			if featured {
+				d.marketplaceArtwork(k, icon, card)
+			}
+
+			ui.Row().Key("head").Style(s.Align(s.Center), s.Gap(12), s.MinWidth(0)).Children(func() {
+				ui.DynamicOn(func() ui.ImageSource { d.viewRevision().Get(); return d.marketplacePluginImage(entry) }, func(image ui.ImageSource) { pluginIconTile(k, icon, tone, 40, image) })
+				d.marketplaceCardTitle(k, entry, featured)
+				if entry.Official && !featured {
+					k.Tag(d.tr("官方"), desktopkit.TagProps{Color: "blue"}).Key("off")
+				}
+			})
+			summary := k.Text(entry.Summary, secondary).Key("summary")
+			if k.Dark {
+				summary.Style(s.TextColor(k.Color("text-primary")), s.Opacity(.82))
+			}
+		})
+		card.OnClick(func() {
+			d.pluginSettings.marketSelected = entry.ID
+			d.pluginSettings.marketDetailOpen = true
+			d.pluginSettings.marketTechOpen = false
+			d.publishView()
+		})
+		ui.Row().Key("foot").Style(s.Padding(0, 15, 14, 15), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+			category := k.Text(d.categoryLabel(entry.Category), footnote).Key("category").Style(s.MinWidth(0))
+			if !featured {
+				category.Style(s.Grow(1))
+			}
+			ui.DynamicOn(func() pluginHeaderBadge {
+				d.viewRevision().Get()
+				return d.marketplaceBadge(entry)
+			}, func(status pluginHeaderBadge) {
+				if status.text != "" {
+					k.Tag(status.text, desktopkit.TagProps{Color: status.color}).Key("st")
+				}
+				if _, installed := d.installedExternalPlugin(entry.ID); !installed && d.pluginInstallTask(entry.ID) == nil {
+					d.marketplaceInstallActions(k, entry, nil)
+				}
+			})
+		})
 	})
 }
 

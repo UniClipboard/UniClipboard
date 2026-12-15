@@ -203,7 +203,7 @@ type pluginHeaderBadge struct {
 
 // pluginDetailHeaderCard renders the unified 14px-radius entity header card matching prototype/plugins-redesign.html.
 func pluginDetailHeaderCard(k desktopkit.Kit, icon desktopkit.IconName, tone string, image ui.ImageSource, title, desc string, badges []pluginHeaderBadge, actions func()) {
-	ui.Row().Style(s.Padding(18, 20), s.Radius(14), s.Background(deviceCardBg(k)), s.BorderWidth(1), s.BorderColor(deviceCardBorder(k)), s.Gap(16), s.Align(s.Start)).Children(func() {
+	ui.Row().Role(ui.RoleGroup).Label(title).Style(s.Padding(18, 20), s.Radius(14), s.Background(deviceCardBg(k)), s.BorderWidth(1), s.BorderColor(deviceCardBorder(k)), s.Gap(16), s.Align(s.Start)).Children(func() {
 
 		pluginIconTile(k, icon, tone, 44, image)
 		ui.Column().Key("meta").Style(s.Grow(1), s.MinWidth(0), s.Gap(5)).Children(func() {
@@ -618,21 +618,23 @@ func (d *viewState) syncPluginPolicy(k desktopkit.Kit, id string, cfg config.Con
 		k.SettingsRow(desktopkit.SettingsRowProps{Label: label, Description: d.tr("0 表示不增加限制。逐个文件检查。任一文件超限时跳过整次自动发送。主动发送不受此阈值限制。") + " " + d.tr("输入后按回车保存。")}, nil, func() {
 			draft := ui.NewSignal(p.threshold)
 			errText := ui.NewSignal(d.tr(p.thresholdError))
-			field := k.TextField(desktopkit.TextFieldProps{Label: label, Value: draft, OnEdit: func(text string) { p.threshold = text }, OnSubmit: func() {
-				if l.busy {
-					return
-				}
-				value, err := strconv.ParseInt(strings.TrimSpace(draft.Peek()), 10, 64)
-				if err != nil || value < 0 || value > 4096 {
-					p.thresholdError = "请输入 0 到 4096 之间的整数。"
-					errText.Set(d.tr(p.thresholdError))
-					return
-				}
-				p.thresholdError = ""
-				errText.Set("")
-				update(func(next *config.Instance) { next.Sync.AutoFileMaxBytes = config.Size(value * (1 << 20)) })
-			}})
-			field.Input.Disabled(d.pluginBusy).Error(errText)
+			ui.Box().Key("threshold-box").Style(s.Width(180)).Children(func() {
+				field := k.TextField(desktopkit.TextFieldProps{Label: label, Value: draft, OnEdit: func(text string) { p.threshold = text }, OnSubmit: func() {
+					if l.busy {
+						return
+					}
+					value, err := strconv.ParseInt(strings.TrimSpace(draft.Peek()), 10, 64)
+					if err != nil || value < 0 || value > 4096 {
+						p.thresholdError = "请输入 0 到 4096 之间的整数。"
+						errText.Set(d.tr(p.thresholdError))
+						return
+					}
+					p.thresholdError = ""
+					errText.Set("")
+					update(func(next *config.Instance) { next.Sync.AutoFileMaxBytes = config.Size(value * (1 << 20)) })
+				}})
+				field.Input.Disabled(d.pluginBusy).Error(errText)
+			})
 		}).Key("threshold")
 	}).Key("plugin-detail-" + id)
 }

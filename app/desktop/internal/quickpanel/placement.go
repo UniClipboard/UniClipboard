@@ -83,18 +83,32 @@ const (
 	caretGapYDIP       = 6
 )
 
+// PlacementResult holds the resolved Quick Panel top-left position in mygo's
+// unified DIP space and whether the panel was flipped above its cursor/caret anchor.
+type PlacementResult struct {
+	X, Y        int
+	AboveAnchor bool
+}
+
 // ResolvePlacement computes the Quick Panel's top-left corner in mygo's unified
 // DIP space for the requested mode.
 func ResolvePlacement(mode string, panelW, panelH int, anchor PlacementAnchor, displays []Display) (x, y int, ok bool) {
+	res, ok := ResolvePlacementResult(mode, panelW, panelH, anchor, displays)
+	return res.X, res.Y, ok
+}
+
+// ResolvePlacementResult computes the Quick Panel's position and whether it was
+// placed above its cursor/caret anchor due to limited space below.
+func ResolvePlacementResult(mode string, panelW, panelH int, anchor PlacementAnchor, displays []Display) (PlacementResult, bool) {
 	if len(displays) == 0 || panelW <= 0 || panelH <= 0 {
-		return 0, 0, false
+		return PlacementResult{}, false
 	}
 	switch NormalizePosition(mode) {
 	case PositionCaret:
 		if (anchor.Kind == AnchorCaret || anchor.Kind == AnchorInputControl) && anchor.Rect.Height > 0 {
 			if r, disp, matched := placementRectToDIP(anchor, displays); matched {
-				x, y = placeAtCaret(r, panelW, panelH, effectiveWorkArea(disp))
-				return x, y, true
+				x, y, above := placeAtCaret(r, panelW, panelH, effectiveWorkArea(disp))
+				return PlacementResult{X: x, Y: y, AboveAnchor: above}, true
 			}
 		}
 		return resolveCursorPlacement(panelW, panelH, anchor, displays)
@@ -105,23 +119,23 @@ func ResolvePlacement(mode string, panelW, panelH int, anchor PlacementAnchor, d
 	}
 }
 
-func resolveCenterPlacement(panelW, panelH int, anchor PlacementAnchor, displays []Display) (int, int, bool) {
+func resolveCenterPlacement(panelW, panelH int, anchor PlacementAnchor, displays []Display) (PlacementResult, bool) {
 	disp, ok := selectCenterDisplay(anchor, displays)
 	if !ok {
-		return 0, 0, false
+		return PlacementResult{}, false
 	}
 	work := effectiveWorkArea(disp)
 	x := work.X + (work.Width-panelW)/2
 	y := work.Y + (work.Height-panelH)/2
 	x, y = clampToWorkArea(x, y, panelW, panelH, work, placementMarginDIP)
-	return x, y, true
+	return PlacementResult{X: x, Y: y}, true
 }
 
-func resolveCursorPlacement(panelW, panelH int, anchor PlacementAnchor, displays []Display) (int, int, bool) {
+func resolveCursorPlacement(panelW, panelH int, anchor PlacementAnchor, displays []Display) (PlacementResult, bool) {
 	if anchor.HasCursor {
 		if pt, disp, ok := cursorPointToDIP(anchor, displays); ok {
-			x, y := placeAtCursor(pt, panelW, panelH, effectiveWorkArea(disp))
-			return x, y, true
+			x, y, above := placeAtCursor(pt, panelW, panelH, effectiveWorkArea(disp))
+			return PlacementResult{X: x, Y: y, AboveAnchor: above}, true
 		}
 	}
 	return resolveCenterPlacement(panelW, panelH, anchor, displays)
@@ -212,7 +226,7 @@ func selectCenterDisplay(anchor PlacementAnchor, displays []Display) (Display, b
 	return displays[0], true
 }
 
-func placeAtCursor(cursor Point, panelW, panelH int, work Rect) (int, int) {
+func placeAtCursor(cursor Point, panelW, panelH int, work Rect) (int, int, bool) {
 	rightLimit := work.X + work.Width - placementMarginDIP
 	bottomLimit := work.Y + work.Height - placementMarginDIP
 	leftLimit := work.X + placementMarginDIP
@@ -226,33 +240,39 @@ func placeAtCursor(cursor Point, panelW, panelH int, work Rect) (int, int) {
 		}
 	}
 
+	above := false
 	y := cursor.Y + cursorOffsetYDIP
 	if y+panelH > bottomLimit {
 		altY := cursor.Y - cursorOffsetYDIP - panelH
 		if altY >= topLimit || (bottomLimit-y) < (altY+panelH-topLimit) {
 			y = altY
+			above = true
 		}
 	}
 
-	return clampToWorkArea(x, y, panelW, panelH, work, placementMarginDIP)
+	cx, cy := clampToWorkArea(x, y, panelW, panelH, work, placementMarginDIP)
+	return cx, cy, above
 }
 
-func placeAtCaret(anchor Rect, panelW, panelH int, work Rect) (int, int) {
+func placeAtCaret(anchor Rect, panelW, panelH int, work Rect) (int, int, bool) {
 	bottomLimit := work.Y + work.Height - placementMarginDIP
 	topLimit := work.Y + placementMarginDIP
 
 	x := anchor.X
 	belowY := anchor.Y + anchor.Height + caretGapYDIP
 	y := belowY
+	above := false
 	if belowY+panelH > bottomLimit {
 		aboveY := anchor.Y - caretGapYDIP - panelH
 		spaceBelow := bottomLimit - (anchor.Y + anchor.Height + caretGapYDIP)
 		spaceAbove := (anchor.Y - caretGapYDIP) - topLimit
 		if aboveY >= topLimit || spaceAbove > spaceBelow {
 			y = aboveY
+			above = true
 		}
 	}
-	return clampToWorkArea(x, y, panelW, panelH, work, placementMarginDIP)
+	cx, cy := clampToWorkArea(x, y, panelW, panelH, work, placementMarginDIP)
+	return cx, cy, above
 }
 
 func clampToWorkArea(x, y, panelW, panelH int, work Rect, margin int) (int, int) {

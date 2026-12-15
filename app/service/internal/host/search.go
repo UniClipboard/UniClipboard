@@ -8,6 +8,7 @@ import (
 )
 
 func (n *Node) SearchHistory(ctx context.Context, q engine.HistorySearchRequest) (api.HistorySearchPage, error) {
+	defer n.scheduleHeapRelease()
 	page, err := n.e.SearchHistory(ctx, q)
 	if err != nil {
 		return api.HistorySearchPage{}, apiErr0(err)

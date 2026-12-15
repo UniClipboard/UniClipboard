@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"io"
@@ -573,16 +574,14 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 	started = true
 	go func() {
 		defer func() {
+			// The woken view may need the slot for a replacement search.
 			<-l.searchSlots
-			if firstPanelPage {
-				l.wake()
-			}
+			l.wake()
 		}()
 		defer cancel()
 		publish := func(apply func()) bool {
 			select {
 			case l.results <- apply:
-				l.wake()
 				return true
 			case <-l.ctx.Done():
 				return false
@@ -831,6 +830,7 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 				if !publish(func() { applyPage(pageErr, "") }) || pageErr != nil {
 					return nil
 				}
+				l.wake()
 				status, err = l.client.Status(ctx)
 			}
 			if err == nil {
@@ -1130,7 +1130,12 @@ func formatRelativeAt(t, now time.Time) string {
 	return t.Format("2006-01-02 15:04")
 }
 
+var errHistoryCopy = errors.New("history copy failed")
+
 func liveErrorMessage(err error) string {
+	if errors.Is(err, errHistoryCopy) {
+		return "复制失败，请重试。"
+	}
 	switch api.ReasonOf(err) {
 	case "config_apply_failed":
 		return "设置已保存，但未能生效。请检查设置后重试。"
@@ -1402,11 +1407,17 @@ func (d *viewState) useEntry() {
 	})
 }
 func (l *liveState) copyHistory(id, request string) func(context.Context) error {
-	if l.clipboardUnavailable != nil && l.clipboardUnavailable() {
-		return func(ctx context.Context) error { return l.copyFallback(ctx, id) }
-	}
+	fallback := l.clipboardUnavailable != nil && l.clipboardUnavailable()
 	return func(ctx context.Context) error {
-		_, err := l.client.RestoreHistory(ctx, id, request)
+		var err error
+		if fallback {
+			err = l.copyFallback(ctx, id)
+		} else {
+			_, err = l.client.RestoreHistory(ctx, id, request)
+		}
+		if api.ReasonOf(err) == "unavailable" {
+			return errHistoryCopy
+		}
 		return err
 	}
 }

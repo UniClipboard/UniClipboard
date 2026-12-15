@@ -491,7 +491,7 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 		pump := func(label string, cond func() bool) {
 			t.Helper()
 			wait(label, func() bool {
-				d.live.poll(d)
+				d.applyLive()
 				return cond()
 			})
 		}
@@ -516,6 +516,7 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 		}
 		capture := func(name string) string {
 			t.Helper()
+			d.publishView()
 			tt.Frame()
 			texts := strings.Join(tt.Texts(), " | ")
 			assertAbsentTexts(t, texts, "uc_dc_", "synth-secret", "synth-jwt", "synth-refresh",
@@ -766,6 +767,8 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 	d.cloud.signedIn = false
 	d.cloud.session = cloudauth.Session{}
 	d.cloud.err = ""
+	d.publishView()
+	tt.Frame()
 	loginCalls.Store(0)
 	checks = append(checks, "non-HTTPS Cloud-advertised relay_url rejected cleanly with zero HTTP requests sent")
 
@@ -784,7 +787,9 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 	if !d.cloud.busy || d.cloud.busySince.IsZero() {
 		t.Fatalf("expected d.cloud.busy=true with non-zero busySince immediately on click, got busy=%v since=%v", d.cloud.busy, d.cloud.busySince)
 	}
+	// Publish each synthetic timestamp to the retained view before sampling it.
 	d.cloud.busySince = time.Now().Add(5 * time.Second)
+	d.publishView()
 	tt.Frame()
 	if d.cloud.showBusy() {
 		t.Fatal("expected d.cloud.showBusy()=false inside <120ms window")
@@ -795,13 +800,14 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 	}
 	clickSwitch("启用混合中转")
 	d.cloud.busySince = time.Now().Add(-foregroundLoadingIndicatorDelay - 20*time.Millisecond)
+	d.publishView()
 	tt.Frame()
 	if !d.cloud.showBusy() {
 		t.Fatal("expected d.cloud.showBusy()=true after >=120ms")
 	}
 	swSlow, ok := tt.AccessByRole(ui.RoleSwitch, "启用混合中转")
 	if !ok || !swSlow.Disabled || swSlow.Bounds != swFast.Bounds {
-		t.Fatalf("expected relay switch visually disabled after >=120ms with identical bounds, fast=%+v slow=%+v", swFast.Bounds, swSlow.Bounds)
+		t.Fatalf("expected relay switch visually disabled after >=120ms with identical bounds, found=%v disabled=%v fast=%+v slow=%+v", ok, swSlow.Disabled, swFast.Bounds, swSlow.Bounds)
 	}
 	releaseGate()
 
@@ -847,6 +853,7 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 	}
 
 	d.settings.Value = "cloud"
+	d.publishView()
 	tt.Frame()
 	pump("official quota loaded", func() bool { return d.cloud.usageLoaded })
 	t3 := capture("03-cloud-account-signed-in")
@@ -876,6 +883,7 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 
 	// 5. Re-authenticate via 重新登录, then log out -> official relay flips off when unbacked.
 	d.settings.Value = "sync"
+	d.publishView()
 	tt.Frame()
 	reauthButton := visibleSyncButton(tt, "重新登录")
 	capture("04c-sync-reauth-action")
@@ -908,6 +916,7 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 
 	// 6. Configure explicit self-hosted TLS URL while signed out -> access key row appears and managed cred never hits selfhost.
 	d.relay.urlDraft = selfhostRelaySrv.URL + "/"
+	d.publishView()
 	tt.Frame()
 	clickEnabledButton("保存")
 	pump("save selfhost URL", func() bool {
@@ -920,6 +929,7 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 	clickEnabledButton("填写密钥")
 	tt.Frame()
 	d.relay.accessKeyDraft = selfhostKey
+	d.publishView()
 	tt.Frame()
 	clickEnabledButton("保存")
 	pump("save selfhost access key", func() bool {
@@ -940,7 +950,14 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 	checks = append(checks, "self-hosted mode shows write-only access-key controls, hides Cloud row, and never sends managed credentials")
 
 	// 7. Reset SelfHost -> Official via 恢复默认 clears key controls and disables unbacked official relay.
-	clickEnabledButton("恢复默认")
+	tt.Frame()
+	visibleSyncButton(tt, "恢复默认")
+	if err := tt.Click("恢复默认"); err != nil {
+		t.Fatal(err)
+	}
+	if d.live.config.Config.Sync.Relay.URL != "" {
+		t.Fatal("reset click did not clear the retained relay URL")
+	}
 	pump("reset back to official", func() bool {
 		return !d.live.busy && d.live.config.Config.Sync.Relay.URL == "" && !d.live.config.Config.Sync.Relay.Enabled && !d.live.config.Config.Sync.Relay.AccessKeySet
 	})
@@ -1017,6 +1034,7 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 		t.Fatal(err)
 	}
 	desktopHost.d.cloud.lastStatAt = time.Time{}
+	desktopHost.d.publishView()
 	ttHost.Frame()
 	clickHostBtn("退出登录")
 	pumpHost("logout preserves enabled relay with host env fallback", func() bool {

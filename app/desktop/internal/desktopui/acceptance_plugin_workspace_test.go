@@ -179,7 +179,7 @@ func scenarioPluginWorkspace(t *testing.T) {
 		waitPluginWorkspace(t, view, "wide marketplace", func() bool {
 			_, card := view.AccessByRole(ui.RoleButton, shareName)
 			_, detail := view.AccessByRole(ui.RoleRegion, syncName)
-			return card && detail
+			return card && !detail
 		})
 		close(pluginListReady)
 		waitPluginWorkspace(t, view, "installed instance in sidebar", func() bool {
@@ -202,6 +202,12 @@ func scenarioPluginWorkspace(t *testing.T) {
 		pluginWorkspaceClick(t, view, "更新至 v2.0.0")
 		waitPluginWorkspace(t, view, "first update request", func() bool { return len(started) == 1 })
 		pluginWorkspaceClick(t, view, "插件市场")
+		// The installed sidebar item has the same name as the market card.
+		card, ok := view.AccessByRole(ui.RoleButton, syncName)
+		if !ok {
+			t.Fatal("missing sync marketplace card")
+		}
+		view.ClickAt(ui.Point{X: card.Bounds.X + card.Bounds.W/2, Y: card.Bounds.Y + card.Bounds.H/2})
 		var cancel ui.Rect
 		waitPluginWorkspace(t, view, "shared cancel action in market detail", func() bool {
 			detail, ok := view.AccessByRole(ui.RoleRegion, syncName)

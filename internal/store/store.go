@@ -7,6 +7,7 @@ import (
 	"database/sql/driver"
 	"encoding/binary"
 	"errors"
+	"runtime"
 	"strconv"
 	"sync"
 
@@ -41,9 +42,17 @@ CREATE TABLE IF NOT EXISTS history_import_limits (
 );
 `
 
+// The writer and the independent history reader each retain a page cache.
+func storeOptions(options string) string {
+	if runtime.GOOS == "darwin" {
+		return options + "&_pragma=cache_size(-64)&_pragma=mmap_size(33554432)"
+	}
+	return options
+}
+
 func Open(path string) (*Store, error) {
 	// A single connection serializes access; the load is tiny.
-	db, err := sql.Open(sqldb.Driver, "file:"+path+sqldb.WriteOptions)
+	db, err := sql.Open(sqldb.Driver, "file:"+path+storeOptions(sqldb.WriteOptions))
 	if err != nil {
 		return nil, err
 	}

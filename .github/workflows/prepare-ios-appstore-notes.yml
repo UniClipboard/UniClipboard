@@ -29,6 +29,10 @@ on:
         required: false
         type: boolean
         default: false
+      validate_only:
+        description: 'Generate, validate, and upload notes as an artifact without opening a PR'
+        type: boolean
+        default: false
 
 concurrency:
   group: prepare-ios-appstore-notes-${{ inputs.version || 'current' }}-${{ inputs.base_branch || 'main' }}
@@ -105,6 +109,7 @@ jobs:
           python3 -B tools/release/ios_appstore_changelog.py plan "${args[@]}"
 
       - name: Check target branch does not exist
+        if: ${{ !inputs.validate_only }}
         env:
           BRANCH: ${{ steps.plan.outputs.branch }}
         run: |
@@ -149,6 +154,9 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+    defaults:
+      run:
+        working-directory: source
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
       BRANCH: ${{ needs.prepare.outputs.branch }}
@@ -166,8 +174,16 @@ jobs:
         uses: actions/checkout@v6
         with:
           ref: ${{ needs.prepare.outputs.base_sha }}
-          token: ${{ secrets.REPO_BOT_TOKEN }}
           fetch-depth: 0
+          path: source
+          persist-credentials: false
+
+      - name: Checkout release notes tooling
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          path: workflow-source
+          persist-credentials: false
 
       - name: Download checkpoint bundle
         uses: actions/download-artifact@v4
@@ -191,7 +207,8 @@ jobs:
         if: env.CODEX_API_KEY != ''
         id: render-prompt
         run: |
-          python3 -B tools/release/ios_appstore_changelog.py render-prompt \
+          python3 -B ../workflow-source/tools/release/ios_appstore_changelog.py render-prompt \
+            --repo-root "$PWD" \
             --version "$VERSION" \
             --previous-tag "$PREVIOUS_TAG" \
             --previous-version "$PREVIOUS_VERSION" \
@@ -202,31 +219,44 @@ jobs:
 
       - name: Codex synthesize App Store release notes
         if: env.CODEX_API_KEY != ''
+        id: synthesize
         uses: openai/codex-action@v1
         with:
           safety-strategy: drop-sudo
-          model: gpt-5.6-luna
+          sandbox: read-only
+          working-directory: source
+          model: ${{ vars.CODEX_MODEL || 'gpt-6-luna' }}
           responses-api-endpoint: ${{ secrets.CODEX_API_ENDPOINT || 'https://api.openai.com/v1/responses' }}
           openai-api-key: ${{ env.CODEX_API_KEY }}
           prompt: ${{ steps.render-prompt.outputs.prompt }}
+          output-schema: >-
+            {"type":"object","properties":{"en-US":{"type":"string"},"zh-Hans":{"type":"string"}},
+            "required":["en-US","zh-Hans"],"additionalProperties":false}
 
       - name: Validate synthesized App Store notes
+        env:
+          APPSTORE_SYNTHESIS: ${{ steps.synthesize.outputs.final-message }}
         run: |
           if [ -z "${CODEX_API_KEY}" ]; then
             echo "CODEX_API_KEY is required to synthesize App Store release notes." >&2
             exit 1
           fi
 
-          # Ensure Codex only modified the two expected App Store changelog files.
+          printf '%s' "$APPSTORE_SYNTHESIS" | \
+            python3 -B ../workflow-source/tools/release/ios_appstore_changelog.py write-synthesis \
+              --repo-root "$PWD" --version "$VERSION" --date "$RELEASE_DATE"
+
+          # Verify the checkpoint includes exactly the two expected changes.
           CHANGED=$(git status --porcelain | awk '{print $NF}' | sort)
           EXPECTED=$(printf '%s\n%s\n' "$CHANGELOG_EN" "$CHANGELOG_ZH" | sort)
           if [ "$CHANGED" != "$EXPECTED" ]; then
-            echo "Error: Codex modified unexpected files:" >&2
+            echo "Error: unexpected App Store changelog changes:" >&2
             git status --short >&2
             exit 1
           fi
 
-          python3 -B tools/release/ios_appstore_changelog.py validate --version "$VERSION"
+          python3 -B ../workflow-source/tools/release/ios_appstore_changelog.py validate \
+            --repo-root "$PWD" --version "$VERSION"
 
       - name: Commit synthesized App Store notes
         run: |
@@ -248,6 +278,7 @@ jobs:
   publish-pr:
     name: Open App Store release notes PR
     needs: [prepare, generate]
+    if: ${{ !inputs.validate_only }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write

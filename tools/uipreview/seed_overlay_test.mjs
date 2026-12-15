@@ -25,8 +25,9 @@ test("baseline.json builds deterministic 30-day seed", () => {
   assert.equal(seed.selected, "sprint-review");
   assert.equal(seed.layout, "list");
   assert.ok(seed.entries.length >= 40, `expected >= 40 entries, got ${seed.entries.length}`);
-  assert.equal(seed.quickEntries.length, 8);
-  assert.equal(seed.tags.length, 4);
+  assert.deepEqual(seed.quickEntries.slice(-baseline.quickEntries.length), baseline.quickEntries);
+  assert.deepEqual(seed.tags.slice(0, baseline.tags.length), baseline.tags);
+  assert.deepEqual(seed, buildSeedFromBaseline(baseline, 30));
 });
 
 test("sanitizeSeedOverlay preserves leading blank lines and CRLF in titles and text", () => {
@@ -95,7 +96,18 @@ test("applySeedOverlay prepends entries and selects first custom entry by defaul
 });
 
 test("harvestOverlaysIntoBaseline merges, deduplicates, and resolves ID collisions", () => {
-  const baseline = JSON.parse(readFileSync(baselinePath, "utf8"));
+  const existingEdge = {
+    id: "pr-2800",
+    prNumber: 2800,
+    quickEntries: [{ ID: "harvested-quick", Title: "Previously harvested sample" }],
+  };
+  const baseline = {
+    selected: "sprint-review",
+    featured: [{ id: "sprint-review", title: "Sprint review" }],
+    quickEntries: [{ ID: "base-quick", Title: "Curated sample" }],
+    tags: [{ id: "工作", name: "工作", color: "blue" }],
+    edgeCases: [existingEdge],
+  };
   const inputs = [
     {
       name: "pr-2848",
@@ -112,6 +124,7 @@ test("harvestOverlaysIntoBaseline merges, deduplicates, and resolves ID collisio
               text: "\n  前导空行标题\r\n第二行\n正文",
             },
           ],
+          quickEntries: [{ ID: "harvested-quick", Title: "New sample" }],
           tags: [
             { id: "工作", name: "工作", color: "blue" }, // already in baseline.tags -> deduped
             { id: "回归", name: "回归", color: "red" },
@@ -123,10 +136,12 @@ test("harvestOverlaysIntoBaseline merges, deduplicates, and resolves ID collisio
 
   const first = harvestOverlaysIntoBaseline(baseline, inputs);
   assert.equal(first.harvested.length, 1);
-  assert.equal(first.baseline.edgeCases.length, 1);
-  assert.equal(first.baseline.edgeCases[0].entries[0].id, "pr2848-sprint-review");
-  assert.equal(first.baseline.edgeCases[0].tags.length, 1);
-  assert.equal(first.baseline.edgeCases[0].tags[0].id, "回归");
+  assert.equal(first.baseline.edgeCases.length, 2);
+  const [preservedEdge, newEdge] = first.baseline.edgeCases;
+  assert.deepEqual(preservedEdge, existingEdge);
+  assert.equal(newEdge.id, "pr-2848");
+  assert.equal(newEdge.entries[0].id, "pr2848-sprint-review");
+  assert.deepEqual(newEdge.tags.map((tag) => tag.id), ["回归"]);
 
   // Re-running with the same PR skips it cleanly.
   const second = harvestOverlaysIntoBaseline(first.baseline, inputs);
@@ -138,6 +153,11 @@ test("harvestOverlaysIntoBaseline merges, deduplicates, and resolves ID collisio
   const rebuilt = buildSeedFromBaseline(first.baseline, 30);
   assert.equal(rebuilt.selected, "sprint-review");
   assert.ok(rebuilt.entries.some((e) => e.id === "pr2848-sprint-review"));
+  assert.deepEqual(rebuilt.quickEntries.map((entry) => entry.ID), [
+    "pr2848-harvested-quick",
+    "harvested-quick",
+    "base-quick",
+  ]);
 
   const summary = renderHarvestSummary(first.harvested, first.skipped);
   assert.match(summary, /#2848/);

@@ -130,6 +130,12 @@ def process(issue, request, actor, write, now=None, repo=None):
             require(
                 all(
                     item["number"] != issue["number"]
+                    or (
+                        item["repository"]["owner"]["login"]
+                        + "/"
+                        + item["repository"]["name"]
+                    ).casefold()
+                    != repo.casefold()
                     for item in pr["closingIssuesReferences"]
                 ),
                 "premature closing reference",

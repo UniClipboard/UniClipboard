@@ -29,7 +29,7 @@ def fake(args):
             baseRefOid="a" * 40,
             reviewDecision="APPROVED",
             isDraft=False,
-            closingIssuesReferences=[],
+            closingIssuesReferences=issue.get("references", []),
             statusCheckRollup=[dict(state="SUCCESS")],
             state="MERGED" if issue["state"] == "closed" else "OPEN",
             mergeCommit=dict(oid="b" * 40),
@@ -121,7 +121,7 @@ def run():
                 )
             )
 
-        def execute(event, bad=False):
+        def execute(event, bad=False, bad_link=False):
             data = event["data"]
             if "evidence" in data:
                 obs = data["evidence"]
@@ -142,15 +142,39 @@ def run():
                 env=dict(env, REQUEST=(home / "pending").read_text()),
                 capture_output=True,
             )
-            assert result.returncode == int(bad), (event["action"], result.stderr)
+            assert result.returncode == int(bad or bad_link), (
+                event["action"],
+                result.stderr,
+            )
             assert len(json.loads(path.read_text())["history"]) == event[
                 "revision"
-            ] + int(not bad)
+            ] + int(not (bad or bad_link))
 
         for item in history:
             del item["actor"], item["at"]
             if item["action"] in ("check", "verify"):
                 execute(item, True)
+            if item["action"] == "check":
+                from devloop import events_for
+
+                saved = path.read_text()
+                multi = events_for(json.loads(saved))
+                multi[0]["data"]["required"].append("ios")
+                for owner, name, denied in (
+                    ("Test", "Repo", True),
+                    ("other", "repo", False),
+                    ("test", "elsewhere", False),
+                ):
+                    row = fixture(multi)
+                    row["references"] = [
+                        dict(
+                            number=1,
+                            repository=dict(owner=dict(login=owner), name=name),
+                        )
+                    ]
+                    path.write_text(json.dumps(row))
+                    execute(item, bad_link=denied)
+                path.write_text(saved)
             if item["action"] == "merge":
                 path.write_text(
                     json.dumps(dict(json.loads(path.read_text()), state="closed"))

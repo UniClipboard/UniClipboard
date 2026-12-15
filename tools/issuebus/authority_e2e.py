@@ -37,6 +37,13 @@ if "/git/blobs/" in args[-1]:
     if failure == blob:
         raw += b" "
     value = dict(content=base64.b64encode(raw).decode())
+elif "/events?" in args[-1] and failure.startswith("opt-"):
+    event = dict(event="labeled",label=dict(name="devloop-dispatch"),
+                 actor=dict(login="maintainer",id=100,type="Bot" if failure=="opt-bot" else "User"))
+    value = [[event],[dict(event,event="unlabeled")]] if failure=="opt-removed" else [[event]]
+elif "/collaborators/maintainer/" in args[-1]:
+    value = dict(permission="read" if failure=="opt-read" else "admin",
+                 user=dict(type="User",id=101 if failure=="opt-mismatch" else 100))
 elif failure == "permission" and "/collaborators/" in args[-1]:
     count = len(json.loads(Path("issue.json").read_text())["history"])
     value = dict(permission="read" if count else "write", user=dict(type="User"))
@@ -124,6 +131,11 @@ print(json.dumps(value))
     backlog = dict(fixture([]), created_at="2026-12-15T16:49:24Z")
     path.write_text(json.dumps(backlog))
     dispatch(start, 0, ok=False)
+    backlog["labels"] = [dict(name="devloop-dispatch")]
+    path.write_text(json.dumps(backlog))
+    for failure in ("opt-read", "opt-bot", "opt-mismatch", "opt-removed"):
+        dispatch(start, 0, failure, False)
+    dispatch(start, 3, "opt-approved")
     path.write_text(json.dumps(dict(fixture([]), labels=[dict(name="bug")])))
     dispatch(start, 0, "linked", False)
     dispatch(start, 1, "permission", False)

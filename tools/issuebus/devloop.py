@@ -73,6 +73,7 @@ def active_pr(state, issue, prs, now, repo=None):
 
 MARKER = "<!-- unic-devloop: "
 MANAGED = "devloop"
+DISPATCH = "devloop-dispatch"
 BOT_ID = 369410763
 APP_ID = 6231015
 PHASES = {"triage", "cancelled"} | {dest for _, dest in EDGES.values()}
@@ -164,6 +165,33 @@ def blocker_events(repo, number):
     return latest, sorted(manual)
 
 
+def maintainer_dispatch(repo, number):
+    latest = None
+    for event in pages(f"repos/{repo}/issues/{number}/events?per_page=100"):
+        if event["event"] in {"labeled", "unlabeled"} and (
+            event.get("label") or {}
+        ).get("name") == DISPATCH:
+            latest = event
+    if not latest or latest["event"] != "labeled":
+        return False
+    actor = latest.get("actor") or {}
+    login = actor.get("login")
+    if (
+        actor.get("type") != "User"
+        or type(actor.get("id")) is not int
+        or not login
+        or not re.fullmatch(r"[a-zA-Z0-9-]+", login)
+    ):
+        return False
+    permission = json.loads(gh("api", f"repos/{repo}/collaborators/{login}/permission"))
+    user = permission.get("user") or {}
+    return (
+        user.get("id") == actor["id"]
+        and user.get("type") == "User"
+        and permission.get("permission") in {"admin", "maintain"}
+    )
+
+
 def read_issue(repo, number):
     path = f"repos/{repo}/issues/{number}"
     # A comment can land between GETs. Never combine old labels with new history.
@@ -172,6 +200,8 @@ def read_issue(repo, number):
         require("pull_request" not in issue, "expected issue")
         issue["history"] = pages(path + "/comments?per_page=100")
         if len(issue["history"]) == issue["comments"]:
+            if DISPATCH in labels(issue) and not fresh(issue) and not events_for(issue):
+                issue["maintainer_dispatch"] = maintainer_dispatch(repo, number)
             if any(
                 name.startswith("blocked:") for name in labels(issue) & LABELS
             ) or any(event["action"] == "block" for event in events_for(issue)):
@@ -415,8 +445,7 @@ def dispatch(repo, number, payload, wait=True):
     )
 
 
-# GitHub creation time of the cutover task (#3259). Labels cannot opt the
-# pre-cutover backlog in. Existing confirmed histories remain authoritative.
+# GitHub creation time of the cutover task (#3259).
 CUTOVER = parse_rfc3339("2026-12-15T16:49:25Z")
 
 
@@ -428,7 +457,11 @@ def fresh(issue):
 def enrollable(issue):
     names = labels(issue)
     return (
-        fresh(issue)
+        (fresh(issue) or (
+            DISPATCH in names
+            and parse_rfc3339(issue.get("created_at")) is not None
+            and issue.get("maintainer_dispatch") is True
+        ))
         and issue["state"] == "open"
         and not issue.get("assignees")
         and not issue.get("locked")
@@ -658,6 +691,7 @@ def main():
                 if "pull_request" not in item
                 and (
                     (MANAGED in labels(item) and item.get("comments", 1))
+                    or DISPATCH in labels(item)
                     or enrollable(item)
                 )
             ]

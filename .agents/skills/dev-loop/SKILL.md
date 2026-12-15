@@ -14,7 +14,7 @@ Follow [Create an issue](../../../tools/issuebus/DEVLOOP.md#create-an-issue). Fi
 Run `./devloop scan` first. Use GPT-6 Luna (`gpt-6-luna`) for scheduled triggers. Never use the retired Issue Bus scanner, skill, comments or transitions, even if DevLoop fails.
 
 1. If the scan returns `[]`, exit immediately. Report any scan diagnostics without exploring the repository or searching GitHub for more work. A partial scan cannot establish that the queue is idle.
-2. Select at most one eligible item in scan order. Do not batch warnings, dispatch multiple issues or scan again for another item in this session. Leave unconfirmed pre-cutover issues untouched. Never backfill or relabel them.
+2. Select at most one eligible item in scan order. Do not batch warnings, dispatch multiple issues or scan again for another item in this session. Only process a pre-cutover intake when the scanner verifies the current maintainer dispatch label. Never backfill or relabel issues yourself.
 3. Follow the [DevLoop command guide](../../../tools/issuebus/DEVLOOP.md) for requests, confirmation, recovery, budgets, metrics and evidence. Check the issue scope, holds and required capabilities. A pending request does not confer ownership. Stop on conflicting or unavailable state.
 
 | Scan action | Scope |

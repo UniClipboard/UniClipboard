@@ -15,6 +15,10 @@ import (
 
 type recommendation struct {
 	ID      string   `json:"id"`
+	Purpose string   `json:"purpose"`
+	Track   string   `json:"track"`
+	Dataset string   `json:"dataset"`
+	Metrics string   `json:"metrics"`
 	Reasons []string `json:"reasons"`
 }
 
@@ -25,6 +29,16 @@ type impact struct {
 }
 
 func recommend(path string) string {
+	if file, ok := strings.CutPrefix(path, "app/desktop/internal/desktopui/"); ok {
+		switch {
+		case strings.HasPrefix(file, "audit"):
+			return "desktop.audit"
+		case strings.Contains(file, "settings"):
+			return "desktop.settings"
+		case strings.HasPrefix(file, "quick_panel"), strings.HasPrefix(file, "live_quick"):
+			return "desktop.quick-panel"
+		}
+	}
 	switch {
 	case strings.HasPrefix(path, "engine/internal/history/"), strings.HasPrefix(path, "engine/history"), strings.HasPrefix(path, "internal/store/"), strings.HasPrefix(path, "internal/sqldb/"):
 		return "engine.retention,engine.commit"
@@ -113,19 +127,21 @@ func affected(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 	for _, group := range add {
 		reasons[group] = append(reasons[group], "explicit --add")
 	}
-	byID := map[string][]string{}
+	byID := map[string]recommendation{}
 	for group, why := range reasons {
 		work, err := selectWork(group)
 		if err != nil {
 			return &exitError{exitUsage, err}
 		}
 		for _, w := range work {
-			byID[w.ID] = append(byID[w.ID], why...)
+			byID[w.ID] = recommendation{ID: w.ID, Purpose: w.Purpose, Track: w.Track, Dataset: w.Dataset, Metrics: w.Metrics, Reasons: append(byID[w.ID].Reasons, why...)}
 		}
 	}
 	for _, id := range slices.Sorted(maps.Keys(byID)) {
-		slices.Sort(byID[id])
-		result.Scenarios = append(result.Scenarios, recommendation{id, slices.Compact(byID[id])})
+		sc := byID[id]
+		slices.Sort(sc.Reasons)
+		sc.Reasons = slices.Compact(sc.Reasons)
+		result.Scenarios = append(result.Scenarios, sc)
 	}
 	if *machine {
 		return json.NewEncoder(stdout).Encode(result)

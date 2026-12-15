@@ -28,6 +28,24 @@ jq -e '.scenarios[0].repetitions == 6 and .scenarios[0].dataset=="soak"' "$out/s
 check conflicting 2 plan engine --quick --soak
 check affected 0 affected --base HEAD --add engine.retention
 jq -e '[.scenarios[].id] | index("engine.retention") != null and index("sync.devices") == null' "$out/affected.json" >/dev/null
+# Exercise automatic selection without relying on the user's current edits.
+(
+    mkdir "$out/fixture"
+    cd "$out/fixture"
+    git init -q
+    git -c user.name=Fixture -c user.email=fixture@example.invalid -c commit.gpgSign=false commit -q --allow-empty -m baseline
+    mkdir -p engine/internal/history app/desktop/internal/desktopui
+    touch engine/internal/history/retention.go
+    git add engine/internal/history/retention.go
+    touch app/desktop/internal/desktopui/live_settings.go unknown.go
+    check automatic 0 affected --base HEAD
+    jq -e '
+      .unmatched == ["unknown.go"] and
+      ([.scenarios[].id] == ["desktop.settings","engine.commit","engine.retention"]) and
+      all(.scenarios[]; ([.purpose,.metrics,.dataset,.track] | all(type=="string" and length>0))) and
+      any(.scenarios[]; .id=="engine.retention" and .reasons==["engine/internal/history/retention.go"])
+    ' "$out/automatic.json" >/dev/null
+)
 check revision 2 run engine.selection --candidate invalid~benchmark~revision --output "$out"
 check invalid 2 run --suite invalid
 check mismatch 2 run --suite fg-interactive --track production

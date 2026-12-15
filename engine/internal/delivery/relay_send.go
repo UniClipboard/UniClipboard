@@ -73,7 +73,7 @@ func (b *PeerBackend) planRelayFallbacks(v BackendView, live map[string]bool) ([
 			continue
 		}
 		route, err := s.Relay.RelayRoute(d.ID)
-		if err != nil || !RelayRouteCanRefresh(cli, route, trusted, official) {
+		if err != nil || !relay.RouteCanRefresh(cli, route, trusted, official) {
 			continue
 		}
 		pv := v

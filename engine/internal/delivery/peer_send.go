@@ -394,7 +394,7 @@ func (d *peerTarget) preferLocal(ctx context.Context) (Fact, bool, error) {
 	if d.s.Connection != "" {
 		return Fact{}, false, nil
 	}
-	return Fact{}, true, LANReason("lan_unreachable")
+	return Fact{}, true, lan.Reason("lan_unreachable")
 }
 
 func (d *peerTarget) stream(ctx context.Context, current devices.Session[operations.CatchupClipboard]) (Fact, error) {

@@ -59,7 +59,11 @@ unic 使用 monorepo：平台无关的 Go 核心位于根目录，各端宿主�
 
 `engine.New` assembles the services directly. The plugin pipeline processes both captures and receipts and publishes eligible cues. Receive imports LAN roots through Content directly. Submission completes the result
 of a local request. The operations request index retains it. Delivery tracks
-dispatch targets and attempts. Receive owns inbound installation. Clipboard
+dispatch targets and attempts. Receive owns inbound installation and decides when to acknowledge a transfer.
+Transport selects link evidence and sends acknowledgements. The relay manager
+owns fleet replacement and draining. Receive checks mailbox identity against
+the active fleet. Devices supplies session authority. The originating LAN
+coordinator rechecks policy at publication. Clipboard
 tracks host application tickets and reports. A local commit need not create a dispatch. A receipt does not
 prove a host write. History retention and content lease lifetime are
 separate. See the [pipeline](pipeline.md) and [Engine contract](../contracts/engine-contract.md).
@@ -99,7 +103,7 @@ methods and translates internal errors.
 | [`engine/api/devices.go`](../../engine/api/devices.go) | Device snapshots, binding policies, approval inputs, candidates, channels and pairing values |
 | [`engine/api/transfers.go`](../../engine/api/transfers.go) | Plugin instance ID, transport and target enums, backend status, and temporary transfer data |
 | `engine/engine.go`、`types.go`、`options.go` | 公开 SDK 入口、类型转换与各领域服务直接装配 |
-| `engine/internal/`（`runtime`、`events`、`policy`、`operations`、`content`、`observability`、`plugins`、`history`、`devices`、`delivery`、`submission`、`clipboard`、`receive`、`transport/{lan,relay}`、`fault`、`ids`） | 单向无环的 Engine 内部单所有者领域模块（由 `tools/enginecheck` 守卫） |
+| `engine/internal/`（`runtime`、`events`、`policy`、`operations`、`content`、`observability`、`plugins`、`history`、`devices`、`delivery`、`submission`、`clipboard`、`receive`、`transport`、`transport/{lan,relay}`、`fault`、`ids`） | 单向无环的 Engine 内部单所有者领域模块（由 `tools/enginecheck` 守卫） |
 | `engine/boundary_test.go` | 公开 Engine 的传递依赖边界测试 |
 | [`tools/enginecheck/`](../../tools/enginecheck/) | Compares Engine source trees and reports changes in SDK compatibility, dependencies and redundant request mappings. |
 | `internal/store/`、`identity/`、`wire/`、`clip/` | SQLite、设备身份、线协议与内容模型 |

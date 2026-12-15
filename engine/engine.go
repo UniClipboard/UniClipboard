@@ -33,12 +33,11 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/observability"
 	"github.com/uniclipboard/unic/engine/internal/operations"
 	"github.com/uniclipboard/unic/engine/internal/plugins"
-
 	syncpolicy "github.com/uniclipboard/unic/engine/internal/policy"
 	"github.com/uniclipboard/unic/engine/internal/receive"
-
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 	"github.com/uniclipboard/unic/engine/internal/submission"
+	"github.com/uniclipboard/unic/engine/internal/transport/relay"
 	"github.com/uniclipboard/unic/internal/identity"
 	"github.com/uniclipboard/unic/internal/startuptrace"
 	"github.com/uniclipboard/unic/internal/store"
@@ -267,7 +266,10 @@ func assembleEngine(
 		Instance: instance, Content: cs, Chain: &reg.Chain, Obs: obs, NoPersistDefault: opts.noPersistDefault,
 		CueEnabled: opts.CueEnabled, OnCueMatch: opts.OnCueMatch, MatchCueActions: e.MatchCueActions,
 	}
+	peers := &delivery.PeerSet{}
+	active := &relay.Active{}
 	e.recv = receive.NewService(receive.ServiceConfig{
+		Links: peers.Links, Relay: active,
 		Instance: instance, Runtime: rt, Events: ev, Ops: ops, Policy: pol, Store: st, Identity: ident,
 		Content: cs, History: hist, Obs: obs, Logger: opts.Logger, DataDir: opts.DataDir, InboxDir: inboxDir,
 		StoreReceivedFile:      wrapStoreReceivedFile(opts.StoreReceivedFile),
@@ -275,23 +277,31 @@ func assembleEngine(
 		LANDirectDestination:   wrapLANDirectDestination(opts.LANDirectDestination),
 
 		Maintainer: e.maint, Pipeline: pipeline,
-		Introduce: func(_ context.Context, b *delivery.PeerBackend, r rpc.Introduce) error {
+	})
+	fleet := relay.NewManager(relay.ManagerConfig{
+		Active: active, Store: st, Identity: ident, Logger: opts.Logger,
+		Auth: opts.RelayAuth, Client: opts.relayClient, Configure: opts.configureRelayClient,
+		Hooks: relay.ManagerHooks{
+			Snapshot: func() (context.Context, api.RelaySyncSettings, bool) {
+				rt.Lock()
+				defer rt.Unlock()
+				syncSettings := pol.Settings.Sync
+				return rt.Run(), syncSettings.Relay, rt.NetworkUp() && !rt.Stopping() && syncSettings.Enabled && syncSettings.Relay.Enabled
+			},
+			Receiver: e.recv, WaitAssemblies: e.recv.WaitAssemblies, CancelAssembly: e.recv.CancelAssemblyForPeer,
+			ResetBackoff: e.recv.ResetReceiptsBackoff, PushProfiles: peers.PushRelayProfiles,
+			OnDeviceChanged: func(id string) { commitObj("device", id, api.EventDevices) },
+		},
+	})
+	e.deliv = delivery.NewService(delivery.ServiceConfig{
+		Peers: peers,
+		Introduce: func(b *delivery.PeerBackend, r rpc.Introduce) error {
 			return delivery.AuthenticateIntroduce(b, r, e.dev.RecordIntroductions)
 		},
 		PairUsedBy: func(backend api.PluginID, transcript [32]byte, proof []byte) bool {
 			return e.dev.PairUsedBy(backend, transcript, proof)
 		},
-	})
-	fleet := delivery.NewRelayFleet(delivery.RelayFleetConfig{
-		Runtime: rt, Policy: pol, Store: st, Identity: ident, Logger: opts.Logger,
-		Auth: opts.RelayAuth, Client: opts.relayClient, Configure: opts.configureRelayClient,
-		Hooks: delivery.RelayFleetHooks{
-			Receiver: e.recv, WaitAssemblies: e.recv.WaitAssemblies, CancelAssembly: e.recv.CancelAssemblyForPeer,
-			ResetBackoff: e.recv.ResetReceiptsBackoff, PushProfiles: func() { e.deliv.PushRelayProfiles() },
-			OnDeviceChanged: func(id string) { commitObj("device", id, api.EventDevices) },
-		},
-	})
-	e.deliv = delivery.NewService(delivery.ServiceConfig{
+
 		Runtime: rt, Events: ev, Ops: ops, Policy: pol, Store: st, Identity: ident, Content: cs, History: hist,
 		Obs: obs, Logger: opts.Logger, DataDir: opts.DataDir, InboxDir: inboxDir, MigrationMode: opts.MigrationMode,
 		HasLANDestination: opts.LANDirectDestination != nil,
@@ -299,7 +309,7 @@ func assembleEngine(
 		LocalCompat:       func() uint32 { return e.localSyncCompatibilityVersion },
 		Inbound:           e.recv, Relay: fleet, Plugins: reg,
 	})
-	e.recv.SetDelivery(e.deliv)
+
 	e.dev = devices.NewService(st, ident, instance, func() uint32 { return e.localSyncCompatibilityVersion }, obs, rt.Mutex(), devices.Hooks{
 		PeerLinks: e.deliv.PeerLinkSnapshots, PeerConnected: e.deliv.PeerConnected,
 		HasLivePeerVersion: e.deliv.HasLivePeerVersion, RelayRouteReady: e.deliv.Relay.RouteReady,

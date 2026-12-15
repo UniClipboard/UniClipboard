@@ -12,7 +12,7 @@ import (
 
 	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/api/directory"
-	"github.com/uniclipboard/unic/engine/internal/delivery"
+	"github.com/uniclipboard/unic/engine/internal/devices"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/observability"
 	"github.com/uniclipboard/unic/engine/internal/operations"
@@ -36,23 +36,6 @@ type pendingRecv struct {
 	route     api.TransportRoute
 }
 
-// Compile-time check that *Service implements delivery.PeerInbound.
-var _ delivery.PeerInbound = (*Service)(nil)
-
-func (s *Service) Introduce(ctx context.Context, b *delivery.PeerBackend, r rpc.Introduce) error {
-	if s.introduceFn == nil {
-		return nil
-	}
-	return s.introduceFn(ctx, b, r)
-}
-
-func (s *Service) PairUsedBy(id api.PluginID, token [32]byte, proof []byte) bool {
-	if s.pairUsedByFn == nil {
-		return false
-	}
-	return s.pairUsedByFn(id, token, proof)
-}
-
 func (s *Service) CatchupBaseline() operations.CatchupClipboard {
 	s.rt.Lock()
 	defer s.rt.Unlock()
@@ -72,7 +55,7 @@ func (s *Service) RememberCatchup(peer api.DeviceID, candidateID string, sourceS
 }
 
 // OpenReceive decides on the clip header alone (sync-backend-contract §5).
-func (s *Service) OpenReceive(ctx context.Context, b *delivery.PeerBackend, o rpc.ReceiveOpen) (rpc.ReceiveGrant, error) {
+func (s *Service) OpenReceive(ctx context.Context, b devices.ReceiveSource, o rpc.ReceiveOpen) (rpc.ReceiveGrant, error) {
 	discard := rpc.ReceiveGrant{Decision: rpc.DecisionDiscard}
 	sess, err := b.Authenticated(o.ConnectionID, o.SessionToken)
 	if err != nil {
@@ -85,11 +68,11 @@ func (s *Service) OpenReceive(ctx context.Context, b *delivery.PeerBackend, o rp
 	return s.openReceive(ctx, b, peer, o.Clip, o.ConnectionID, nil)
 }
 
-func (s *Service) OpenLANClip(ctx context.Context, b *delivery.PeerBackend, c *lan.Conn, msg rpc.Clip) (rpc.ReceiveGrant, error) {
+func (s *Service) OpenLANClip(ctx context.Context, b devices.ReceiveSource, c *lan.Conn, msg rpc.Clip) (rpc.ReceiveGrant, error) {
 	return s.openReceive(ctx, b, c.Peer(), msg, "", c)
 }
 
-func (s *Service) openReceive(ctx context.Context, b *delivery.PeerBackend, peer string, msg rpc.Clip, connID string, local *lan.Conn) (rpc.ReceiveGrant, error) {
+func (s *Service) openReceive(ctx context.Context, b devices.ReceiveSource, peer string, msg rpc.Clip, connID string, local *lan.Conn) (rpc.ReceiveGrant, error) {
 	discard := rpc.ReceiveGrant{Decision: rpc.DecisionDiscard}
 	var route api.TransportRoute
 	if local != nil {
@@ -173,7 +156,7 @@ func (s *Service) takeRecv(id string) *pendingRecv {
 }
 
 // Receive reads every part of an admitted clip and hands it to the pipeline.
-func (s *Service) Receive(ctx context.Context, b *delivery.PeerBackend, receiveID string, parts plugin.ReceiveParts) (string, error) {
+func (s *Service) Receive(ctx context.Context, id api.PluginID, receiveID string, parts plugin.ReceiveParts) (string, error) {
 	pr := s.takeRecv(receiveID)
 	if pr == nil {
 		return "", rpc.NewError(rpc.CodeNotFound)
@@ -187,13 +170,13 @@ func (s *Service) Receive(ctx context.Context, b *delivery.PeerBackend, receiveI
 		defer stop()
 	}
 	opID := s.startReceiveRoute(api.ReceiveOperation{
-		BackendID: b.ID(), PeerID: t.source, State: api.ReceiveReceiving,
+		BackendID: id, PeerID: t.source, State: api.ReceiveReceiving,
 		ContentKind: string(t.kind), FileCount: pr.fileCount, TransportRoute: pr.route,
 		Progress: api.ReceiveProgress{TotalBytes: pr.total, PartCount: len(pr.parts)},
 	}, t.route, func() {
 		cancelRead()
 		if d := t.claim.hedge; d != nil {
-			s.discardHedgeClaim(t.claim.identity(), d, b.ID())
+			s.discardHedgeClaim(t.claim.identity(), d, id)
 		}
 	})
 	var received int64

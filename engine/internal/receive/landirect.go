@@ -7,7 +7,6 @@ import (
 	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/api/directory"
 	"github.com/uniclipboard/unic/engine/internal/content"
-	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/history"
 	"github.com/uniclipboard/unic/engine/internal/plugins"
@@ -31,20 +30,21 @@ func (s *Service) LANClipReceived(peer, transfer, view string) bool {
 }
 
 // LANFile implements delivery.PeerInbound.
-func (s *Service) LANFile(b *delivery.PeerBackend, peer, transfer string) lan.Inbox {
+func (s *Service) LANFile(id api.PluginID, policyLocked func(string, bool) lan.Failure, peer, transfer string) lan.Inbox {
 	return &lanInbox{
-		s: s, id: b.ID(),
-		ticket: receiveTicket{auditGen: s.obs.Generation(), started: time.Now(), source: api.DeviceID(peer), backend: b.ID()},
+		s: s, id: id, policyLocked: policyLocked,
+		ticket: receiveTicket{auditGen: s.obs.Generation(), started: time.Now(), source: api.DeviceID(peer), backend: id},
 		dedup:  s.dedupRecord(store.DedupKey{Source: peer, Transfer: transfer, View: string(api.RouteLANDirect)}),
 	}
 }
 
 type lanInbox struct {
-	s      *Service
-	id     api.PluginID
-	ticket receiveTicket
-	dedup  store.Dedup
-	host   api.LANDirectDestination
+	policyLocked func(string, bool) lan.Failure
+	s            *Service
+	id           api.PluginID
+	ticket       receiveTicket
+	dedup        store.Dedup
+	host         api.LANDirectDestination
 }
 
 func (i *lanInbox) Committed() (bool, error) {
@@ -90,7 +90,7 @@ func (i *lanInbox) Receive(ctx context.Context, d *lan.Download) lan.Failure {
 	case route.Discarded():
 		s.finishReceiveOp(op, api.ReceiveDiscarded, nil)
 	default:
-		s.finishReceiveOp(op, api.ReceiveFailed, delivery.LANReason(reason))
+		s.finishReceiveOp(op, api.ReceiveFailed, lan.Reason(reason))
 	}
 	return reason
 }
@@ -169,7 +169,7 @@ func (i *lanInbox) publish(ctx context.Context, d *lan.Download, route *Route, p
 	if route.Discarded() {
 		return nil, fault.New(api.CodeCancelled, "LAN Direct receive was discarded")
 	}
-	if s.deliv.LANFilePolicyLocked(i.id, string(i.ticket.source), true) != "" || !d.StillTrusted() {
+	if i.policyLocked(string(i.ticket.source), true) != "" || !d.StillTrusted() {
 		return nil, fault.New(api.CodePermissionDenied, "LAN Direct receive is no longer authorized")
 	}
 	evictions, failure := s.maint.CommitLocked(ctx, processed, prepared, &i.dedup, false)

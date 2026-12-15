@@ -136,38 +136,3 @@ func PlanLANFiles(ctx context.Context, payload *content.Object) (*lan.Catalog, *
 	}
 	return c, nil
 }
-
-type lanFaultSpec struct {
-	code      api.Code
-	msg       string
-	retryable bool
-}
-
-var lanFailureSpecs = map[lan.Failure]lanFaultSpec{
-	lan.SyncDisabled:     {api.CodeSyncDisabled, "LAN Direct file sync is disabled", false},
-	lan.FilesDisabled:    {api.CodeSyncDisabled, "LAN Direct file sync is disabled", false},
-	lan.Unsupported:      {api.CodeUnsupported, "the device does not support LAN Direct reception", false},
-	lan.Busy:             {api.CodeResourceExhausted, "the device cannot reserve space for the LAN Direct transfer", true},
-	lan.DiskFull:         {api.CodeResourceExhausted, "the device cannot reserve space for the LAN Direct transfer", true},
-	lan.Rejected:         {api.CodePermissionDenied, "the device rejected the LAN Direct offer", false},
-	lan.UserCancelled:    {api.CodeCancelled, "the receiver cancelled the LAN Direct transfer", false},
-	lan.TokenUnavailable: {api.CodeUnavailable, "LAN Direct could not create a transfer token", false},
-	lan.InvalidManifest:  {api.CodeInvalidArgument, "LAN Direct manifest is invalid", false},
-	lan.SourceChanged:    {api.CodeSourceChanged, "the LAN Direct file source changed", false},
-}
-
-// LANReason translates a LAN Direct transport failure to a stable Engine fault.
-func LANReason(reason lan.Failure) *fault.Error {
-	if reason == lan.Interrupted {
-		return fault.Context(context.Canceled)
-	}
-	spec, ok := lanFailureSpecs[reason]
-	if !ok {
-		return fault.Retryable(fault.New(api.CodeLANUnreachable, "the device is unreachable over the local network"))
-	}
-	err := fault.New(spec.code, spec.msg)
-	if spec.retryable {
-		return fault.Retryable(err)
-	}
-	return err
-}

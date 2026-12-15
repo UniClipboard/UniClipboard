@@ -12,10 +12,19 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/engine/internal/operations"
 	"github.com/uniclipboard/unic/internal/identity"
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/plugin/rpc"
 )
+
+// ReceiveSource supplies the live authority and evidence for an incoming stream.
+type ReceiveSource interface {
+	ID() api.PluginID
+	Authenticated(string, string) (Session[operations.CatchupClipboard], error)
+	TrustedBinding(string) (store.Binding, uint64, bool)
+	SendSessionPath(string, string) string
+}
 
 // Session binds one connection to the authority proven in the handshake.
 // The last accepted event and the end timestamp determine liveness.

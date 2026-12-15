@@ -20,10 +20,13 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/plugins"
 	"github.com/uniclipboard/unic/engine/internal/policy"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
+	"github.com/uniclipboard/unic/engine/internal/transport"
+	"github.com/uniclipboard/unic/engine/internal/transport/relay"
 	"github.com/uniclipboard/unic/internal/audit"
 	"github.com/uniclipboard/unic/internal/identity"
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/internal/wire"
+	"github.com/uniclipboard/unic/plugin/rpc"
 )
 
 const MaxOnlineRelaySends = 4
@@ -81,20 +84,24 @@ type Service struct {
 	localDeviceInfo   api.DeviceInfo
 	localCompat       func() uint32
 	inbound           PeerInbound
-	Relay             *RelayFleet
+	Relay             *relay.Manager
 	plugins           *plugins.Registry[Backend]
 
-	syncBackends        []Backend      // guarded by rt.Lock
-	peerProcsMu         sync.RWMutex   // leaf lock guarding peerProcs; never nests rt.Lock
-	peerProcs           []*PeerBackend // guarded by peerProcsMu
-	peerStateDirty      bool           // guarded by rt.Lock
-	peerStateRefreshing bool           // guarded by rt.Lock
-	onlineRelaySends    int            // guarded by rt.Lock
-	lanSweepTimer       *time.Timer    // guarded by rt.Lock
+	syncBackends []Backend // guarded by rt.Lock
+	*PeerSet
+	introduce           func(*PeerBackend, rpc.Introduce) error
+	pairUsedBy          func(api.PluginID, [32]byte, []byte) bool
+	peerStateDirty      bool        // guarded by rt.Lock
+	peerStateRefreshing bool        // guarded by rt.Lock
+	onlineRelaySends    int         // guarded by rt.Lock
+	lanSweepTimer       *time.Timer // guarded by rt.Lock
 }
 
 // ServiceConfig supplies the dependencies for delivery.Service.
 type ServiceConfig struct {
+	Peers             *PeerSet
+	Introduce         func(*PeerBackend, rpc.Introduce) error
+	PairUsedBy        func(api.PluginID, [32]byte, []byte) bool
 	Runtime           *lifecycle.Lifetime
 	Events            *events.Stream
 	Ops               *operations.Index
@@ -112,12 +119,15 @@ type ServiceConfig struct {
 	LocalDeviceInfo   api.DeviceInfo
 	LocalCompat       func() uint32
 	Inbound           PeerInbound
-	Relay             *RelayFleet
+	Relay             *relay.Manager
 	Plugins           *plugins.Registry[Backend]
 }
 
 func NewService(cfg ServiceConfig) *Service {
 	return &Service{
+		PeerSet:           cfg.Peers,
+		introduce:         cfg.Introduce,
+		pairUsedBy:        cfg.PairUsedBy,
 		rt:                cfg.Runtime,
 		ev:                cfg.Events,
 		ops:               cfg.Ops,
@@ -426,11 +436,6 @@ func (d *Dispatch) recordRegistration(keys []Target) {
 	d.svc.obs.RecordOpRegistered(d.traceID, d.attemptID, d.req.AuditTrigger, d.op.Op.ID, recs)
 }
 
-// IsKnownTransportPath reports whether path is one of the canonical P2P link paths.
-func IsKnownTransportPath(path string) bool {
-	return path == "direct" || path == "derp" || path == "peer_relay"
-}
-
 func (s *Service) auditTransportPath(k Target, effectiveRoute, cached string) string {
 	if effectiveRoute != string(api.RouteP2P) || k.Kind != api.TargetDevice {
 		return ""
@@ -438,7 +443,7 @@ func (s *Service) auditTransportPath(k Target, effectiveRoute, cached string) st
 	if cached != "" {
 		return cached
 	}
-	return s.PeerTransportPath(k.Backend, k.ID)
+	return transport.Links(s.Links).PeerTransportPath(k.Backend, k.ID)
 }
 
 // Report serializes all backend facts with registration, publication and eviction.
@@ -473,7 +478,7 @@ func (d *Dispatch) Report(k Target, u Update) {
 		resolved := s.obs.RecordTargetRoute(task.TraceID, task.AttemptID, rec, u.Route, func(effective string) string {
 			return s.auditTransportPath(k, effective, change.Path)
 		})
-		if change.Path == "" && IsKnownTransportPath(resolved) {
+		if change.Path == "" && transport.IsKnownTransportPath(resolved) {
 			s.rt.Lock()
 			task.ResolvePath(k, u.Route, resolved)
 			s.rt.Unlock()

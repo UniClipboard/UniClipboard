@@ -13,6 +13,7 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/devices"
 	"github.com/uniclipboard/unic/engine/internal/fault"
+	"github.com/uniclipboard/unic/engine/internal/transport/relay"
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/relayclient"
 	"github.com/uniclipboard/unic/internal/relaycrypto"
@@ -89,7 +90,7 @@ func (b *PeerBackend) checkRelaySend(ctx context.Context, plan relayPlan) (int64
 	if err := b.validateSend(plan.key.ID, plan.view, lim, syncSettings.CrossNetworkFileMaxBytes, "local sync policy did not allow this transfer"); err != nil {
 		return 0, false, err
 	}
-	return min(plan.effectiveMax, RelayMaxBytes(syncSettings.Relay)), false, nil
+	return min(plan.effectiveMax, relay.MaxBytes(syncSettings.Relay)), false, nil
 }
 
 func (s *Service) sealRelayPayload(ctx context.Context, origin string, plan relayPlan, hdrBytes []byte, chunkSize, totalChunks int, saveChunk func(int, []byte) error) (relaycrypto.Envelope, *relayclient.CreatePreparation, error) {

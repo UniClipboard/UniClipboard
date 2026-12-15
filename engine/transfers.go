@@ -7,6 +7,7 @@ import (
 	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/operations"
 	"github.com/uniclipboard/unic/engine/internal/receive"
+	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 )
 
 // BackendSubmissionResult is one backend's decision for a commit.
@@ -56,7 +57,18 @@ func (e *Engine) NotifyRelayAuthChanged() {
 // RefreshRelay requests a mailbox scan and skips any active SSE reconnect
 // delay. The request returns before network I/O and leaves open streams in use.
 func (e *Engine) RefreshRelay(ctx context.Context) error {
-	return publicError(e.deliv.Relay.Refresh(ctx))
+	release, err := e.rt.Admit(ctx, lifecycle.AdmitMutation)
+	if err != nil {
+		return publicError(err)
+	}
+	defer release()
+	e.rt.Lock()
+	ready := e.rt.Active() && e.rt.NetworkUp() && e.pol.Settings.Sync.Enabled && e.pol.Settings.Sync.Relay.Enabled
+	e.rt.Unlock()
+	if ready {
+		e.deliv.Relay.Load().Wake(false)
+	}
+	return nil
 }
 
 // CommitContent processes leased content and reports the commit and the sync

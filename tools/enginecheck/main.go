@@ -35,8 +35,8 @@ func main() {
 	added := make(map[string]string)
 	existing := make(map[string]bool)
 	for _, tag := range []string{"", "unic_e2e"} {
-		old, oldAPI, baseline := sdk(before, tag)
-		current, api, findings := sdk(after, tag)
+		old, oldAPI, baseline := sdk(before, tag, true)
+		current, api, findings := sdk(after, tag, false)
 		checkSDK(old, current.Types, oldAPI, api)
 		for key, detail := range findings {
 			if _, found := baseline[key]; found {
@@ -107,10 +107,10 @@ var allowed = map[string][]string{
 	"history":       {"content", "plugins", "policy", "ids", "runtime", "events", "observability"},
 	"devices":       {"operations", "policy", "transport", "ids", "runtime", "events", "observability"},
 	"delivery":      {"devices", "policy", "content", "history", "operations", "plugins", "transport", "ids", "runtime", "events", "observability"},
-	"receive":       {"content", "devices", "delivery", "history", "plugins", "policy", "submission", "clipboard", "operations", "transport", "ids", "runtime", "events", "observability"},
+	"receive":       {"content", "devices", "history", "plugins", "policy", "clipboard", "operations", "transport", "ids", "runtime", "events", "observability"},
 }
 
-func sdk(dir, tag string) (*packages.Package, *types.Package, map[string]string) {
+func sdk(dir, tag string, baseline bool) (*packages.Package, *types.Package, map[string]string) {
 	cfg := &packages.Config{Dir: dir, Mode: packages.LoadSyntax, BuildFlags: []string{"-mod=readonly", "-tags=" + tag}}
 	pkgs, err := packages.Load(cfg, "./engine/...")
 	if err != nil {
@@ -138,19 +138,28 @@ func sdk(dir, tag string) (*packages.Package, *types.Package, map[string]string)
 			api = pkg
 			continue
 		}
-		owner, _, _ := strings.Cut(strings.TrimPrefix(pkg.PkgPath, internal), "/")
-		for dep := range pkg.Imports {
-			path, local := strings.CutPrefix(dep, internal)
-			target, _, _ := strings.Cut(path, "/")
-			if dep == root || local && owner != target && target != "fault" && !slices.Contains(allowed[owner], target) {
-				log.Fatalf("unexpected Engine dependency: %s imports %s", pkg.PkgPath, dep)
-			}
-		}
+		checkImports(pkg, baseline)
 	}
 	if api == nil {
 		log.Fatal("missing public SDK")
 	}
 	return api, contract, inspectBoundaries(api, pkgs)
+}
+
+func checkImports(pkg *packages.Package, baseline bool) {
+	owner, _, _ := strings.Cut(strings.TrimPrefix(pkg.PkgPath, internal), "/")
+	for dep := range pkg.Imports {
+		path, local := strings.CutPrefix(dep, internal)
+		target, _, _ := strings.Cut(path, "/")
+		// Pre-0067 baselines delegated receipt processing and routing to these
+		// owners. The candidate must never restore either direct import.
+		if baseline && local && owner == "receive" && (target == "delivery" || target == "submission") {
+			continue
+		}
+		if dep == root || local && owner != target && target != "fault" && !slices.Contains(allowed[owner], target) {
+			log.Fatalf("unexpected Engine dependency: %s imports %s", pkg.PkgPath, dep)
+		}
+	}
 }
 
 type totals struct{ Files, Functions, Decisions, Cognitive, SingleCall int }

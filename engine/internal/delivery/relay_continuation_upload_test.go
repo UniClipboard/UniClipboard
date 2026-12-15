@@ -138,14 +138,15 @@ func TestRelayContinuationParallelUploadAndDiagnostics(t *testing.T) {
 	rt.Unlock()
 
 	pol := &policy.Store{Settings: policy.DefaultSettings()}
-	relayFleet := NewRelayFleet(RelayFleetConfig{
-		Runtime:  rt,
-		Policy:   pol,
+	relayFleet := relay.NewManager(relay.ManagerConfig{
+		Active: &relay.Active{},
+
 		Store:    st,
 		Identity: ident,
 		Logger:   logger,
 	})
 	svc := NewService(ServiceConfig{
+		Peers:    &PeerSet{},
 		Runtime:  rt,
 		Policy:   pol,
 		Store:    st,

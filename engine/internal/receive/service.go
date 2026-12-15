@@ -11,7 +11,6 @@ import (
 	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/clipboard"
 	"github.com/uniclipboard/unic/engine/internal/content"
-	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/events"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/history"
@@ -21,11 +20,12 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/plugins"
 	"github.com/uniclipboard/unic/engine/internal/policy"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
+	"github.com/uniclipboard/unic/engine/internal/transport"
+	"github.com/uniclipboard/unic/engine/internal/transport/relay"
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/identity"
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/plugin"
-	"github.com/uniclipboard/unic/plugin/rpc"
 	"github.com/uniclipboard/unic/sourceapp"
 )
 
@@ -139,7 +139,8 @@ type Service struct {
 	hist     *history.Records
 	pipeline *plugins.Pipeline
 	clip     *clipboard.Service
-	deliv    *delivery.Service
+	links    transport.Links
+	relay    *relay.Active
 	obs      *observability.Service
 	log      *slog.Logger
 
@@ -149,9 +150,6 @@ type Service struct {
 	storeReceivedDirectory func(context.Context, api.ReceivedDirectory) (api.StoredDirectory, error)
 	lanDirectDestination   func() (api.LANDirectDestination, error)
 	maint                  *history.Maintainer
-
-	introduceFn  func(context.Context, *delivery.PeerBackend, rpc.Introduce) error
-	pairUsedByFn func(api.PluginID, [32]byte, []byte) bool
 
 	rx            rxState
 	hedgeReceives map[hedgeIdentity]*hedgeReceive
@@ -178,7 +176,8 @@ type ServiceConfig struct {
 	History                *history.Records
 	Pipeline               *plugins.Pipeline
 	Clipboard              *clipboard.Service
-	Delivery               *delivery.Service
+	Links                  transport.Links
+	Relay                  *relay.Active
 	Obs                    *observability.Service
 	Logger                 *slog.Logger
 	DataDir                string
@@ -187,9 +186,6 @@ type ServiceConfig struct {
 	StoreReceivedDirectory func(context.Context, api.ReceivedDirectory) (api.StoredDirectory, error)
 	LANDirectDestination   func() (api.LANDirectDestination, error)
 	Maintainer             *history.Maintainer
-
-	Introduce  func(context.Context, *delivery.PeerBackend, rpc.Introduce) error
-	PairUsedBy func(api.PluginID, [32]byte, []byte) bool
 }
 
 func NewService(cfg ServiceConfig) *Service {
@@ -205,7 +201,8 @@ func NewService(cfg ServiceConfig) *Service {
 		hist:                   cfg.History,
 		pipeline:               cfg.Pipeline,
 		clip:                   cfg.Clipboard,
-		deliv:                  cfg.Delivery,
+		links:                  cfg.Links,
+		relay:                  cfg.Relay,
 		obs:                    cfg.Obs,
 		log:                    cfg.Logger,
 		dataDir:                cfg.DataDir,
@@ -215,8 +212,6 @@ func NewService(cfg ServiceConfig) *Service {
 		lanDirectDestination:   cfg.LANDirectDestination,
 		maint:                  cfg.Maintainer,
 
-		introduceFn:   cfg.Introduce,
-		pairUsedByFn:  cfg.PairUsedBy,
 		dedupInflight: map[store.DedupKey]struct{}{},
 		relayReceipts: NewRelayReceipts(cfg.Store, cfg.Policy.Resources.SyncDedupTTL),
 	}
@@ -226,7 +221,6 @@ func NewService(cfg ServiceConfig) *Service {
 	return s
 }
 
-func (s *Service) SetDelivery(d *delivery.Service)   { s.deliv = d }
 func (s *Service) SetClipboard(c *clipboard.Service) { s.clip = c }
 
 func (s *Service) RecvDir() string     { return filepath.Join(s.inboxDir, content.ReceiveDir) }

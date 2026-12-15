@@ -64,6 +64,7 @@ func TestAuditTransportPathRecording(t *testing.T) {
 	pol := &policy.Store{Settings: policy.Settings{Sync: api.SyncSettings{Enabled: true}}}
 	cs := content.NewStore("test-inst", t.TempDir(), nil, nil, 0, 0)
 	deliv := NewService(ServiceConfig{
+		Peers:   &PeerSet{},
 		Runtime: rt,
 		Events:  ev,
 		Ops:     ops,

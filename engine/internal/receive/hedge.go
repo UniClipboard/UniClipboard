@@ -198,5 +198,9 @@ func (s *Service) discardHedgeClaim(id hedgeIdentity, d *hedgeReceive, backend a
 }
 
 func (s *Service) sendHedgeNotice(backend api.PluginID, id hedgeIdentity, view, state string) {
-	s.deliv.SendHedgeNotice(backend, id.sender, id.transfer, view, state)
+	for peer := range s.links {
+		if peer.ID() == backend {
+			peer.SendHedgeNotice(id.sender, id.transfer, view, state)
+		}
+	}
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/operations"
 	"github.com/uniclipboard/unic/engine/internal/policy"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
+	"github.com/uniclipboard/unic/engine/internal/transport"
 	"github.com/uniclipboard/unic/engine/internal/transport/lan"
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/landirect"
@@ -35,18 +36,17 @@ const (
 // PeerInbound is the narrow transport-ingress interface implemented by Receive
 // and Devices for inbound frames arriving on a peer backend.
 type PeerInbound interface {
-	OpenReceive(ctx context.Context, b *PeerBackend, o rpc.ReceiveOpen) (rpc.ReceiveGrant, error)
-	Receive(ctx context.Context, b *PeerBackend, receiveID string, parts plugin.ReceiveParts) (string, error)
-	Introduce(ctx context.Context, b *PeerBackend, r rpc.Introduce) error
+	OpenReceive(ctx context.Context, b devices.ReceiveSource, o rpc.ReceiveOpen) (rpc.ReceiveGrant, error)
+	Receive(ctx context.Context, id api.PluginID, receiveID string, parts plugin.ReceiveParts) (string, error)
+
 	HedgeResult(peer, id, view string) string
-	OpenLANClip(ctx context.Context, b *PeerBackend, c *lan.Conn, clip rpc.Clip) (rpc.ReceiveGrant, error)
+	OpenLANClip(ctx context.Context, b devices.ReceiveSource, c *lan.Conn, clip rpc.Clip) (rpc.ReceiveGrant, error)
 	LANClipReceived(peer, transfer, view string) bool
-	LANFile(b *PeerBackend, peer, transfer string) lan.Inbox
+	LANFile(id api.PluginID, policyLocked func(string, bool) lan.Failure, peer, transfer string) lan.Inbox
 	OnRelayHandoffOffer(peerID string, offer plugin.RelayHandoffOffer) plugin.RelayHandoffAck
 	OnRelayHandoffChunk(peerID, transferID string, index int, ciphertext []byte, duration time.Duration) plugin.RelayChunkAck
 	CatchupBaseline() operations.CatchupClipboard
 	RememberCatchup(peer api.DeviceID, candidateID string, sourceSeq uint64, baseline operations.CatchupClipboard, traceID string, expiresAt time.Time)
-	PairUsedBy(id api.PluginID, token [32]byte, proof []byte) bool
 }
 
 // PeerBackend is an out-of-process peer_sessions sync backend driven by Delivery.
@@ -230,11 +230,11 @@ func (b *PeerBackend) OpenReceive(ctx context.Context, o rpc.ReceiveOpen) (rpc.R
 }
 
 func (b *PeerBackend) Receive(ctx context.Context, receiveID string, parts plugin.ReceiveParts) (string, error) {
-	return b.s.inbound.Receive(ctx, b, receiveID, parts)
+	return b.s.inbound.Receive(ctx, b.id, receiveID, parts)
 }
 
 func (b *PeerBackend) Introduce(ctx context.Context, r rpc.Introduce) error {
-	return b.s.inbound.Introduce(ctx, b, r)
+	return b.s.introduce(b, r)
 }
 
 func (s *Service) authority(id api.PluginID) devices.Authority[operations.CatchupClipboard] {
@@ -252,7 +252,7 @@ func (s *Service) authority(id api.PluginID) devices.Authority[operations.Catchu
 			return gen, base
 		},
 		Redeem: func(t [32]byte, proof []byte) bool {
-			return s.inbound != nil && s.inbound.PairUsedBy(id, t, proof)
+			return s.pairUsedBy != nil && s.pairUsedBy(id, t, proof)
 		},
 		Changed: s.deviceChanged, Refresh: s.RefreshPeerStates,
 	}
@@ -302,27 +302,40 @@ func (b *PeerBackend) reportPeerDeviceInfo(connID, sessionToken string, raw plug
 	}
 }
 
-// ---- Service peer backend management ----
+// PeerSet retains the typed backend instances. Links exposes only connection
+// capabilities and never holds the registry lock across a plugin call.
+type PeerSet struct {
+	peerProcsMu sync.RWMutex
+	peerProcs   []*PeerBackend
+}
 
-func (s *Service) PeerProcs() []*PeerBackend {
+func (s *PeerSet) Links(yield func(transport.Peer) bool) {
+	for _, b := range s.PeerProcs() {
+		if !yield(b) {
+			return
+		}
+	}
+}
+
+func (s *PeerSet) PeerProcs() []*PeerBackend {
 	s.peerProcsMu.RLock()
 	defer s.peerProcsMu.RUnlock()
 	return append([]*PeerBackend(nil), s.peerProcs...)
 }
 
-func (s *Service) AddPeerProc(b *PeerBackend) {
+func (s *PeerSet) AddPeerProc(b *PeerBackend) {
 	s.peerProcsMu.Lock()
 	s.peerProcs = append(s.peerProcs, b)
 	s.peerProcsMu.Unlock()
 }
 
-func (s *Service) HasPeerProcsLocked() bool {
+func (s *PeerSet) HasPeerProcsLocked() bool {
 	s.peerProcsMu.RLock()
 	defer s.peerProcsMu.RUnlock()
 	return len(s.peerProcs) > 0
 }
 
-func (s *Service) SupportsRuntimeGenerationLocked() bool {
+func (s *PeerSet) SupportsRuntimeGenerationLocked() bool {
 	s.peerProcsMu.RLock()
 	defer s.peerProcsMu.RUnlock()
 	return slices.ContainsFunc(s.peerProcs, func(b *PeerBackend) bool { return b.supportsRuntimeGeneration })
@@ -396,50 +409,11 @@ func (s *Service) HasLivePeerVersion(binding store.Binding, d store.Device) bool
 	return false
 }
 
-func (s *Service) PeerTransportPath(backendID api.PluginID, peerID string) string {
-	procs := s.PeerProcs()
-	if peerID == "" || len(procs) == 0 {
-		return ""
-	}
-	var fallback string
-	for _, pb := range procs {
-		if backendID != "" && pb.id != backendID {
-			continue
-		}
-		tp := pb.PeerTransportPath(peerID)
-		if IsKnownTransportPath(tp) {
-			return tp
-		}
-		if tp != "" && fallback == "" {
-			fallback = tp
-		}
-	}
-	return fallback
-}
-
-func (s *Service) PushRelayProfiles() {
+func (s *PeerSet) PushRelayProfiles() {
 	for _, pp := range s.PeerProcs() {
 		if bridge, ok := pp.pb.(plugin.PeerRelayBridge); ok {
 			bridge.PushRelayProfiles()
 		}
-	}
-}
-
-func (s *Service) HandoffBridge(backendID api.PluginID) plugin.PeerRelayHandoffBridge {
-	for _, pp := range s.PeerProcs() {
-		if backendID != "" && pp.id != backendID {
-			continue
-		}
-		if hb, ok := pp.pb.(plugin.PeerRelayHandoffBridge); ok {
-			return hb
-		}
-	}
-	return nil
-}
-
-func (s *Service) SendClipAck(backendID api.PluginID, peerID, transferID, status string) {
-	if hb := s.HandoffBridge(backendID); hb != nil {
-		hb.SendRelayClipAck(peerID, transferID, status)
 	}
 }
 
@@ -627,7 +601,7 @@ func (s *Service) ReconcileLAN(networkChanged bool) {
 	s.rt.Lock()
 	defer s.rt.Unlock()
 	enabled := s.lanEnabledLocked()
-	s.eachLAN(s.peerProcs, func(b *PeerBackend) { b.lan.Bridge.Reconcile(enabled, networkChanged) })
+	s.eachLAN(s.PeerProcs(), func(b *PeerBackend) { b.lan.Bridge.Reconcile(enabled, networkChanged) })
 }
 
 func (s *Service) StopLANBinding(backend, peer string, inboundOnly, revoked bool) {
@@ -709,15 +683,6 @@ func (l *LANCoordinator) FilePolicyLocked(peer string, inbound bool) lan.Failure
 	return ""
 }
 
-func (s *Service) LANFilePolicyLocked(backendID api.PluginID, peer string, inbound bool) lan.Failure {
-	for _, pb := range s.PeerProcs() {
-		if pb.id == backendID && pb.lan != nil {
-			return pb.lan.FilePolicyLocked(peer, inbound)
-		}
-	}
-	return lan.SyncDisabled
-}
-
 func (l *LANCoordinator) OpenClip(ctx context.Context, c *lan.Conn, msg rpc.Clip) (rpc.ReceiveGrant, error) {
 	return l.s.inbound.OpenLANClip(ctx, l.PeerBackend, c, msg)
 }
@@ -727,7 +692,7 @@ func (l *LANCoordinator) ClipReceived(peer, transfer, view string) bool {
 }
 
 func (l *LANCoordinator) File(peer, transfer string) lan.Inbox {
-	return l.s.inbound.LANFile(l.PeerBackend, peer, transfer)
+	return l.s.inbound.LANFile(l.id, l.FilePolicyLocked, peer, transfer)
 }
 
 func (l *LANCoordinator) sendClip(ctx context.Context, c *lan.Conn, v BackendView, k Target, msgClip rpc.Clip, h DispatchReporter) (Fact, error) {
@@ -784,7 +749,7 @@ func (l *LANCoordinator) submit(lifetime context.Context, devs []api.DeviceID, c
 		l.Bridge.SendFiles(lifetime, target.ID, catalog, func(p lan.Progress) {
 			switch p.Phase {
 			case lan.Failed:
-				h.Report(target, Update{State: api.TargetFailed, Cause: LANReason(p.Failure)})
+				h.Report(target, Update{State: api.TargetFailed, Cause: lan.Reason(p.Failure)})
 			case lan.Sending:
 				h.Report(target, Update{State: api.TargetSending})
 			case lan.Verified, lan.Received:

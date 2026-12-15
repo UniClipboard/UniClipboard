@@ -163,3 +163,7 @@ History now owns preparation, retention, normalized tags, change events, enrichm
 ### Step 7 (parent `a170a81c3`)
 
 Receive no longer imports Submission or uses SetSubmission. It uses the shared plugin pipeline, Content and History. Clipboard still depends on Submission for local observations and restored sends. Moved existing processor fixtures with the implementation. Pipeline, Cue, Action, echo, temporary receipt, failed receive and both LAN Direct checks passed under the race detector before and after.
+
+### Step 8 (parent `def8c6017`)
+
+Receive uses transport links for path evidence, acknowledgements and hedge notices, Devices for session authority and the originating LAN coordinator for policy checks. Relay owns fleet replacement and stale mailbox admission. Delivery keeps retries and results. The first dependency check caught a reverse edge to Devices. Moving the receive source contract to Devices and injecting the relay settings snapshot fixed it. The checker now rejects direct Receive imports of Delivery and Submission on the candidate. Checker tests, both build tags, internal race checks and 13 race-enabled Engine scenarios passed, including fallback, duplicate arrivals, revocation, discard, real process introductions and both LAN cases. Same-origin stale mailbox rejection was inspected, without a dedicated fault injection.

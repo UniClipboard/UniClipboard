@@ -12,9 +12,9 @@ import (
 
 	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
-	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/devices"
 	"github.com/uniclipboard/unic/engine/internal/fault"
+	"github.com/uniclipboard/unic/engine/internal/transport"
 	"github.com/uniclipboard/unic/engine/internal/transport/relay"
 	"github.com/uniclipboard/unic/internal/relayclient"
 	"github.com/uniclipboard/unic/internal/relaycrypto"
@@ -65,7 +65,7 @@ func (p *RelayPathEvidence) RecordTransportPath(path string) {
 	if path == "" {
 		return
 	}
-	if delivery.IsKnownTransportPath(path) || p.transportPath == "" {
+	if transport.IsKnownTransportPath(path) || p.transportPath == "" {
 		p.transportPath = path
 	}
 }
@@ -156,7 +156,7 @@ func (s *Service) OnRelayHandoffOffer(peerID string, offer plugin.RelayHandoffOf
 	if env.TransferID != offer.TransferID || env.SenderID != peerID {
 		return reject("invalid_argument")
 	}
-	mailbox := s.deliv.Relay.Load().ForEnvelope(env)
+	mailbox := s.relay.Load().ForEnvelope(env)
 	if mailbox == nil {
 		return reject("unavailable")
 	}
@@ -169,7 +169,7 @@ func (s *Service) OnRelayHandoffOffer(peerID string, offer plugin.RelayHandoffOf
 			relaycrypto.SetBit(allOnes, i)
 		}
 		if bid, allowed := s.authorizedPeerBackend(peerID); allowed {
-			s.deliv.SendClipAck(bid, peerID, env.TransferID, wire.ClipAckReceived)
+			s.links.SendClipAck(bid, peerID, env.TransferID, wire.ClipAckReceived)
 		}
 		return plugin.RelayHandoffAck{
 			TransferID:    env.TransferID,
@@ -207,7 +207,7 @@ func (s *Service) OnRelayHandoffChunk(peerID, transferID string, index int, ciph
 }
 
 func (s *Service) authorizedPeerBackend(senderID string) (api.PluginID, bool) {
-	for _, pp := range s.deliv.PeerProcs() {
+	for pp := range s.links {
 		ok, err := devices.Allowed(s.st, string(pp.ID()), senderID)
 		if err == nil && ok && pp.SyncEnabled(senderID) {
 			return pp.ID(), true
@@ -240,7 +240,7 @@ func (s *Service) verifyReceiveEnvelope(origin string, env relaycrypto.Envelope,
 	if !settings.Enabled || !settings.Relay.Enabled {
 		return relaycrypto.VerifiedEnvelope{}, "", "policy"
 	}
-	if env.TotalCiphertextBytes > delivery.RelayMaxBytes(settings.Relay) {
+	if env.TotalCiphertextBytes > relay.MaxBytes(settings.Relay) {
 		return relaycrypto.VerifiedEnvelope{}, "", "limit_exceeded"
 	}
 	return ve, backendID, ""
@@ -279,7 +279,7 @@ func (s *Service) admitOrGetAssembly(message relay.Message) (asm *relayAssembly,
 	}
 
 	s.relayMu.Lock()
-	if s.deliv.Relay.Load().Mailbox(origin) != mb || mb.Context.Err() != nil {
+	if !s.relay.Current(origin, mb) {
 		s.relayMu.Unlock()
 		return nil, false, "unavailable"
 	}
@@ -323,7 +323,7 @@ func (s *Service) admitOrGetAssembly(message relay.Message) (asm *relayAssembly,
 			path := &asm.relayEvidence
 			if peer {
 				path = &asm.p2pEvidence
-				path.RecordTransportPath(s.deliv.PeerTransportPath("", env.SenderID))
+				path.RecordTransportPath(s.links.PeerTransportPath("", env.SenderID))
 			}
 			path.Record(size, elapsed)
 		}
@@ -390,7 +390,7 @@ func (s *Service) startAssembly(asmCtx context.Context, asm *relayAssembly) {
 			if err := s.st.PutDedup(dedup); err != nil {
 				s.obs.LogPipelineFailure(context.Background(), "receive", "failed", diagnosticBackend(backendID), "unknown", api.CodeInternal)
 			}
-			s.deliv.SendClipAck(backendID, env.SenderID, env.TransferID, wire.ClipAckDiscarded)
+			s.links.SendClipAck(backendID, env.SenderID, env.TransferID, wire.ClipAckDiscarded)
 		}
 		asm.cancel()
 	})
@@ -470,7 +470,7 @@ func (s *Service) installRelay(ctx context.Context, asm *relayAssembly, plainRea
 	if herr != nil || clipMsg.ID != env.TransferID || clipMsg.Origin != env.SenderID {
 		s.finishReceiveOp(asm.opID, api.ReceiveFailed, fault.New(api.CodeInvalidArgument, "malformed relay clip header"))
 		if p2pUsed {
-			s.deliv.SendClipAck(asm.backendID, env.SenderID, env.TransferID, wire.ClipAckFailed)
+			s.links.SendClipAck(asm.backendID, env.SenderID, env.TransferID, wire.ClipAckFailed)
 		}
 		return Rejected
 	}
@@ -539,7 +539,7 @@ func (s *Service) installRelay(ctx context.Context, asm *relayAssembly, plainRea
 	case rerr != nil:
 		s.finishReceiveOp(asm.opID, api.ReceiveFailed, rerr)
 		if p2pUsed {
-			s.deliv.SendClipAck(asm.backendID, env.SenderID, env.TransferID, wire.ClipAckFailed)
+			s.links.SendClipAck(asm.backendID, env.SenderID, env.TransferID, wire.ClipAckFailed)
 		}
 		if errors.Is(rerr, errReceiveHashMismatch) {
 			return Rejected
@@ -558,7 +558,7 @@ func (s *Service) confirmRelayReceipt(asm *relayAssembly, outcome Outcome, state
 	s.recordAssemblyOutcome(asm.Envelope, outcome)
 	s.finishReceiveOp(asm.opID, state, nil)
 	if p2pUsed {
-		s.deliv.SendClipAck(asm.backendID, asm.Envelope.SenderID, asm.Envelope.TransferID, wire.ClipAckReceived)
+		s.links.SendClipAck(asm.backendID, asm.Envelope.SenderID, asm.Envelope.TransferID, wire.ClipAckReceived)
 	}
 	return outcome
 }
@@ -570,7 +570,7 @@ func (s *Service) discardRelayAssembly(asm *relayAssembly) Outcome {
 	s.recordAssemblyOutcome(asm.Envelope, Discarded)
 	s.finishReceiveOp(asm.opID, api.ReceiveDiscarded, nil)
 	if asm.UsedPeer() {
-		s.deliv.SendClipAck(asm.backendID, asm.Envelope.SenderID, asm.Envelope.TransferID, wire.ClipAckDiscarded)
+		s.links.SendClipAck(asm.backendID, asm.Envelope.SenderID, asm.Envelope.TransferID, wire.ClipAckDiscarded)
 	}
 	return Discarded
 }
@@ -581,7 +581,7 @@ func (s *Service) handleAssemblyAbort(asm *relayAssembly, err error) Outcome {
 	}
 	s.finishReceiveOp(asm.opID, api.ReceiveFailed, err)
 	if asm.UsedPeer() {
-		s.deliv.SendClipAck(asm.backendID, asm.Envelope.SenderID, asm.Envelope.TransferID, wire.ClipAckFailed)
+		s.links.SendClipAck(asm.backendID, asm.Envelope.SenderID, asm.Envelope.TransferID, wire.ClipAckFailed)
 	}
 	return Unconfirmed
 }

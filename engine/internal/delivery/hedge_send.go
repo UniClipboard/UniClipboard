@@ -54,20 +54,15 @@ func (b *PeerBackend) handleHedgeControl(peer, conn string, msg wire.HedgeContro
 	b.controls.Report(peer, conn, msg)
 }
 
-// SendHedgeNotice sends a hedge state notice over authorized live sessions of backend.
-func (s *Service) SendHedgeNotice(backend api.PluginID, sender, transfer, view, state string) {
-	for _, b := range s.PeerProcs() {
-		if b.id != backend {
-			continue
-		}
-		bridge, ok := b.pb.(hedgeBridge)
-		if !ok {
-			return
-		}
-		for _, sess := range b.LiveTargets() {
-			if sess.Peer == sender && b.hedgeAuthorized(sess) {
-				bridge.SendHedgeControl(sess.Peer, sess.Connection, wire.HedgeControl{ID: transfer, View: view, State: state})
-			}
+// SendHedgeNotice rechecks each live session before sending a receipt.
+func (b *PeerBackend) SendHedgeNotice(sender, transfer, view, state string) {
+	bridge, ok := b.pb.(hedgeBridge)
+	if !ok {
+		return
+	}
+	for _, sess := range b.LiveTargets() {
+		if sess.Peer == sender && b.hedgeAuthorized(sess) {
+			bridge.SendHedgeControl(sess.Peer, sess.Connection, wire.HedgeControl{ID: transfer, View: view, State: state})
 		}
 	}
 }

@@ -1,0 +1,149 @@
+{
+  "base": "8d4275837c936c5d5dcba17aaae1f5860e31cb7e",
+  "checks": [
+    [
+      "Detect affected checks",
+      "SUCCESS"
+    ],
+    [
+      "repository_docs / Repository docs lifecycle check",
+      "SUCCESS"
+    ],
+    [
+      "codeql / Analyze (csharp)",
+      "SUCCESS"
+    ],
+    [
+      "codeql / Analyze (go)",
+      "SUCCESS"
+    ],
+    [
+      "codeql / Analyze (java-kotlin)",
+      "SUCCESS"
+    ],
+    [
+      "codeql / Analyze (javascript-typescript)",
+      "SUCCESS"
+    ],
+    [
+      "codeql / Analyze (python)",
+      "SUCCESS"
+    ],
+    [
+      "PR schema check",
+      "SKIPPED"
+    ],
+    [
+      "Lint",
+      "SKIPPED"
+    ],
+    [
+      "Go race tests",
+      "SKIPPED"
+    ],
+    [
+      "Desktop UI race tests (${{ matrix.shard }})",
+      "SKIPPED"
+    ],
+    [
+      "desktop_designspec",
+      "SKIPPED"
+    ],
+    [
+      "Production headless E2E",
+      "SKIPPED"
+    ],
+    [
+      "Bench memory (macOS ARM64)",
+      "SKIPPED"
+    ],
+    [
+      "Desktop E2E smoke (${{ matrix.shard }})",
+      "SKIPPED"
+    ],
+    [
+      "docs_site",
+      "SKIPPED"
+    ],
+    [
+      "linux_metadata",
+      "SKIPPED"
+    ],
+    [
+      "release",
+      "SKIPPED"
+    ],
+    [
+      "Test",
+      "SKIPPED"
+    ],
+    [
+      "CodeQL",
+      "SUCCESS"
+    ],
+    [
+      "CodeRabbit",
+      "SUCCESS"
+    ]
+  ],
+  "environment": "macOS and GitHub",
+  "execution": "issue-3239-gate-4-251df526deac",
+  "gate": 4,
+  "harness": "tools/issuebus",
+  "head": "251df526deac8ea8566d3ffaa176cd4905be9296",
+  "issue": 3239,
+  "pr": 3243,
+  "result": "passed",
+  "skips": {
+    "Bench memory (macOS ARM64)": {
+      "policy": "Optional GitHub Actions job condition",
+      "reason": "No applicable product, release, or dispatch trigger in this internal tooling PR"
+    },
+    "Desktop E2E smoke (${{ matrix.shard }})": {
+      "policy": "Optional GitHub Actions job condition",
+      "reason": "No applicable product, release, or dispatch trigger in this internal tooling PR"
+    },
+    "Desktop UI race tests (${{ matrix.shard }})": {
+      "policy": "Optional GitHub Actions job condition",
+      "reason": "No applicable product, release, or dispatch trigger in this internal tooling PR"
+    },
+    "Go race tests": {
+      "policy": "Optional GitHub Actions job condition",
+      "reason": "No applicable product, release, or dispatch trigger in this internal tooling PR"
+    },
+    "Lint": {
+      "policy": "Optional GitHub Actions job condition",
+      "reason": "No applicable product, release, or dispatch trigger in this internal tooling PR"
+    },
+    "PR schema check": {
+      "policy": "Optional GitHub Actions job condition",
+      "reason": "No applicable product, release, or dispatch trigger in this internal tooling PR"
+    },
+    "Production headless E2E": {
+      "policy": "Optional GitHub Actions job condition",
+      "reason": "No applicable product, release, or dispatch trigger in this internal tooling PR"
+    },
+    "Test": {
+      "policy": "Optional GitHub Actions job condition",
+      "reason": "No applicable product, release, or dispatch trigger in this internal tooling PR"
+    },
+    "desktop_designspec": {
+      "policy": "Optional GitHub Actions job condition",
+      "reason": "No applicable product, release, or dispatch trigger in this internal tooling PR"
+    },
+    "docs_site": {
+      "policy": "Optional GitHub Actions job condition",
+      "reason": "No applicable product, release, or dispatch trigger in this internal tooling PR"
+    },
+    "linux_metadata": {
+      "policy": "Optional GitHub Actions job condition",
+      "reason": "No applicable product, release, or dispatch trigger in this internal tooling PR"
+    },
+    "release": {
+      "policy": "Optional GitHub Actions job condition",
+      "reason": "No applicable product, release, or dispatch trigger in this internal tooling PR"
+    }
+  },
+  "summary": "GitHub checks and review verified against the current PR. No product publication required. Cross-account testing deferred by the maintainer.",
+  "time": "2026-12-15T14:19:40Z"
+}

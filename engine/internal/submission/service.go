@@ -39,7 +39,6 @@ type SubmitRequest struct {
 	History             api.HistoryID
 	ExcludeOriginDevice api.DeviceID
 	Restored            bool
-	ReconnectCatchup    bool
 	LocalOnly           bool
 	UserInitiated       bool
 	SuppressCue         bool
@@ -111,7 +110,7 @@ func NewService(cfg ServiceConfig) *Service {
 
 // ImportContent stores content under mutation admission and returns a lease.
 func (s *Service) ImportContent(ctx context.Context, in api.ContentInput) (api.ContentHandle, error) {
-	release, gerr := s.rt.Admit(ctx, lifecycle.AdmitMutation)
+	release, gerr := s.rt.Admit(ctx, lifecycle.AdmitHistoryMutate)
 	if gerr != nil {
 		return api.ContentHandle{}, gerr
 	}
@@ -317,8 +316,9 @@ func (s *Service) prepareSubmission(ctx context.Context, req *SubmitRequest, ent
 	if req.History == "" {
 		trace.guardReason = s.obs.RecordProcessing(trace.traceID, p.content.AuditRecs, p.content.Policy.Persist, p.content.Policy.Sync)
 	}
+	var sequenceErr *fault.Error
 	if p.content.Policy.Persist {
-		p.content.SendSequence, p.content.CatchupCandidate = s.deliv.PrepareCatchupCandidate(ctx, req.Origin, req.LocalOnly, req.History != "", len(req.BackendIDs) > 0 || len(req.DeviceIDs) > 0, p.content.Policy.Persist, p.content.Policy.Sync, p.content.Content)
+		p.content.CatchupCandidate, sequenceErr = s.deliv.PrepareCatchupCandidate(ctx, req.Origin, req.LocalOnly, req.History != "", len(req.BackendIDs) > 0 || len(req.DeviceIDs) > 0, p.content.Policy.Sync, p.content.Content)
 		p.history, err = s.maint.PrepareProcessed(ctx, p.content.ProcessedContent, p.content.CatchupCandidate)
 		if err != nil {
 			return err
@@ -329,7 +329,12 @@ func (s *Service) prepareSubmission(ctx context.Context, req *SubmitRequest, ent
 	if p.history != nil {
 		d.HistoryID = api.HistoryID(p.history.Item.ID)
 	}
-	prepared, err := s.PrepareDispatch(ctx, *req, p.content, trace.traceID, trace.attemptID, true)
+	var prepared delivery.PreparedDispatch
+	if sequenceErr != nil {
+		prepared = delivery.FailedDispatch(s.deliv.SelectBackends(req.BackendIDs), sequenceErr)
+	} else {
+		prepared, err = s.PrepareDispatch(ctx, *req, p.content, trace.traceID, trace.attemptID, true)
+	}
 	p.dispatch = prepared.Dispatch
 	d.OperationID, d.SyncDisposition, d.BackendResults, d.SyncError = prepared.OperationID, prepared.Disposition, prepared.Results, prepared.SyncError
 	return err
@@ -520,7 +525,6 @@ func dispatchRequest(req SubmitRequest) delivery.DispatchRequest {
 		HistoryID:           req.History,
 		Origin:              req.Origin,
 		Restored:            req.Restored,
-		ReconnectCatchup:    req.ReconnectCatchup,
 		LocalOnly:           req.LocalOnly,
 		IsAction:            req.action != nil,
 		BackendIDs:          req.BackendIDs,
@@ -534,8 +538,7 @@ func (s *Service) PrepareDispatch(ctx context.Context, req SubmitRequest, proces
 	payload := delivery.DispatchPayload{
 		Content:                 processed.Content,
 		Sync:                    processed.Policy.Sync,
-		SendSequence:            processed.SendSequence,
-		ReconnectCatchup:        processed.ReconnectCatchup,
+		SendSequence:            processed.CatchupCandidate.Sequence,
 		DirectoryPreparationErr: processed.DirectoryPreparationErr,
 		CrossNetworkFileBlocked: processed.CrossNetworkFileBlocked,
 	}
@@ -595,6 +598,10 @@ func (s *Service) CommitAutomaticText(ctx context.Context, requestID api.Request
 	hash := AutomaticText(text)
 	s.rt.Lock()
 	entry, err := s.findSubmissionLocked(requestID, "", operations.Key{Kind: string(api.OperationSend), Digest: hash}, time.Now())
+	// Import can evict durable history. Only a replay may skip admission.
+	if entry == nil && err == nil {
+		err = s.rt.NeedRunningLocked()
+	}
 	s.rt.Unlock()
 	if err != nil {
 		return operations.SubmissionResult{}, err
@@ -678,16 +685,7 @@ func (s *Service) validateTargetsLocked(req SubmitRequest) *fault.Error {
 			return fault.New(api.CodeInvalidArgument, "unknown sync backend")
 		}
 	}
-	for _, id := range req.DeviceIDs {
-		device, err := s.dev.GetDevice(string(id))
-		if err != nil {
-			return fault.New(api.CodeInvalidArgument, "unknown device")
-		}
-		if device.Trust != api.DeviceTrustTrusted {
-			return fault.New(api.CodeInvalidArgument, "device is not paired")
-		}
-	}
-	return nil
+	return s.dev.ValidateTargets(req.DeviceIDs)
 }
 
 func (s *Service) setSubmissionStage(entry *operations.SubmissionEntry, stage string) {
@@ -703,6 +701,10 @@ func (s *Service) CancelSubmission(ctx context.Context, id api.RequestID) error 
 	}
 	s.rt.Lock()
 	defer s.rt.Unlock()
+	if err := s.rt.CheckMutationLocked(); err != nil {
+		return err
+	}
+	s.ops.PruneResults(time.Now())
 	entry := s.ops.Result(id)
 	if entry == nil {
 		return fault.New(api.CodeNotFound, "submission not found")

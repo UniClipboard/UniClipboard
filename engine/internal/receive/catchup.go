@@ -79,9 +79,16 @@ func (s *catchupState) forget(peer api.DeviceID) {
 	delete(s.pending, peer)
 }
 
-func (s *catchupState) claimReceive(st *store.Store, key catchupReceiveKey, candidateID, view string, now time.Time, ttl time.Duration) receiveResult {
+func (s *catchupState) claimReceive(st *store.Store, owner *catchupReceiveKey, key catchupReceiveKey, candidateID, view string, now time.Time, ttl time.Duration) receiveResult {
 	if candidateID != "" && s.request(key.peer, key.sequence, now).candidateID != candidateID {
 		return receiveSuperseded
+	}
+	// Only routes admitted to the same verified hedge share an owner.
+	if *owner == key {
+		return receiveAdmitted
+	}
+	if owner.sequence != 0 {
+		return receiveRejected
 	}
 	if _, busy := s.inFlight[key]; busy {
 		return receiveInFlight
@@ -109,6 +116,7 @@ func (s *catchupState) claimReceive(st *store.Store, key catchupReceiveKey, cand
 		s.inFlight = make(map[catchupReceiveKey]struct{})
 	}
 	s.inFlight[key] = struct{}{}
+	*owner = key
 	return receiveAdmitted
 }
 

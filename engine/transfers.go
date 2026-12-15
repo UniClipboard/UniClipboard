@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"slices"
 
 	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/operations"
@@ -76,8 +75,6 @@ func (e *Engine) RefreshRelay(ctx context.Context) error {
 // still processed and committed; only SyncDisposition says nothing was sent.
 // A caller timeout says nothing about the work: retry with the same RequestID.
 func (e *Engine) CommitContent(ctx context.Context, req api.CommitRequest) (SubmissionResult, error) {
-	req.BackendIDs = slices.Clone(req.BackendIDs)
-	req.DeviceIDs = slices.Clone(req.DeviceIDs)
 	result, err := e.sub.CommitContent(ctx, req)
 	return outSubmissionResult(result), publicError(err)
 }
@@ -92,8 +89,6 @@ func (e *Engine) CommitAutomaticText(ctx context.Context, req api.AutomaticTextR
 // SendHistory sends an existing history record without creating another record
 // or running its processors again. Normal sync policy and target checks apply.
 func (e *Engine) SendHistory(ctx context.Context, req api.SendHistoryRequest) (SubmissionResult, error) {
-	req.BackendIDs = slices.Clone(req.BackendIDs)
-	req.DeviceIDs = slices.Clone(req.DeviceIDs)
 	result, err := e.sub.SendHistory(ctx, req)
 	return outSubmissionResult(result), publicError(err)
 }

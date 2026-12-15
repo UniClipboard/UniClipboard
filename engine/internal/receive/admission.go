@@ -341,7 +341,6 @@ type receiveClaim struct {
 	hedge      *hedgeReceive
 	hedgeRoute uint8
 	catchupKey catchupReceiveKey
-	hasCatchup bool
 }
 
 func (c *receiveClaim) identity() hedgeIdentity {
@@ -355,9 +354,8 @@ func (c *receiveClaim) releaseLocked(s *Service) {
 		c.hedge.delivery.Release(c.hedgeRoute)
 		s.releaseHedgeLocked(c.identity(), c.hedge)
 	}
-	if c.hasCatchup {
+	if c.catchupKey.sequence != 0 {
 		s.catchup.releaseReceive(c.catchupKey)
-		c.hasCatchup = false
 	}
 }
 
@@ -390,10 +388,12 @@ func (s *Service) claimReceive(t *receiveTicket, req ReceiveRequest) (receiveRes
 	if t.catchupText {
 		now := time.Now()
 		key := catchupReceiveKey{peer: req.Source, sequence: req.SendSeq}
-		result = s.catchup.claimReceive(s.st, key, req.CatchupID, req.View, now, s.pol.Resources.SyncDedupTTL)
-		if result == receiveAdmitted {
-			t.claim.catchupKey, t.claim.hasCatchup = key, true
-		} else {
+		owner := &t.claim.catchupKey
+		if d := t.claim.hedge; d != nil {
+			owner = &d.catchupKey
+		}
+		result = s.catchup.claimReceive(s.st, owner, key, req.CatchupID, req.View, now, s.pol.Resources.SyncDedupTTL)
+		if result != receiveAdmitted {
 			t.claim.releaseLocked(s)
 			if result == receiveLogicalDuplicate || result == receiveAlreadyProcessed || (req.CatchupID != "" && result == receiveInFlight) {
 				dedupTraceID = s.catchup.request(req.Source, req.SendSeq, now).requestTraceID

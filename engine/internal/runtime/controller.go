@@ -316,6 +316,10 @@ func (c *Controller) SetRuntimeState(ctx context.Context, state api.RuntimeState
 	}
 	defer c.rt.Release()
 	c.rt.Lock()
+	if err := c.rt.CheckMutationLocked(); err != nil {
+		c.rt.Unlock()
+		return err
+	}
 	if !c.rt.SetMode(state) {
 		c.rt.Unlock()
 		return nil

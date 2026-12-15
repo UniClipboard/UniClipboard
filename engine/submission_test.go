@@ -2,6 +2,8 @@ package engine
 
 import (
 	"context"
+	"database/sql"
+	"path/filepath"
 	"reflect"
 	"sync/atomic"
 	"testing"
@@ -475,4 +477,86 @@ func TestCommitContentDeviceSelectionAndHistoryResend(t *testing.T) {
 	if err != nil || len(page.Items) != 1 || page.Items[0].ID != first.HistoryID || calls.Load() != 1 {
 		t.Fatalf("history rows %d, processor calls %d, error %v", len(page.Items), calls.Load(), err)
 	}
+	device, err := n.e.GetDevice(bg, string(low))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := n.e.UnpairDevice(bg, api.UnpairDeviceRequest{ID: device.ID, ExpectedRevision: device.Revision}); err != nil {
+		t.Fatal(err)
+	}
+	_, err = n.e.SendHistory(bg, api.SendHistoryRequest{RequestID: "revoked", HistoryID: first.HistoryID, DeviceIDs: []api.DeviceID{low}})
+	if code(err) != api.CodeInvalidArgument {
+		t.Fatalf("revoked selection: %v", err)
+	}
+	if _, err = n.e.GetSubmission(bg, "revoked"); code(err) != api.CodeNotFound {
+		t.Fatal("retained unpaired target")
+	}
+	writeReceiveE2EReceipt(t, "selected-devices.json", map[string]any{"targets": 2, "resent_targets": 1, "revoked_rejected": true, "history_rows": len(page.Items)})
+
+}
+
+// A transient failure must not turn into a second allocation on the offer path.
+// SQLite FAIL preserves the counter increment before aborting the first write.
+func TestCatchupSequenceFailureE2E(t *testing.T) {
+	n := newContentNode(t, withHost)
+	start(t, n)
+	peer := newLegacy(t, n)
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(n.dir, "unic.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	_, err = db.Exec(`CREATE TABLE allocation_attempts(n INTEGER);
+	INSERT INTO allocation_attempts VALUES(0);
+	CREATE TRIGGER fail_first_sequence BEFORE INSERT ON meta WHEN NEW.k='sync.send_sequence' BEGIN
+		UPDATE allocation_attempts SET n=n+1;
+		SELECT RAISE(FAIL,'sequence write failed') WHERE (SELECT n FROM allocation_attempts)=1;
+	END;`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(wantAttempts, wantCandidates int) {
+		t.Helper()
+		var attempts, candidates int
+		if err := db.QueryRow("SELECT n,(SELECT count(*) FROM reconnect_candidate) FROM allocation_attempts").Scan(&attempts, &candidates); err != nil {
+			t.Fatal(err)
+		}
+		if attempts != wantAttempts || candidates != wantCandidates {
+			t.Fatalf("allocation attempts=%d candidates=%d", attempts, candidates)
+		}
+	}
+	observe := func(seq uint64, body string) (api.ObservationResult, error) {
+		h := importText(t, n.e, body)
+		defer func() { _ = n.e.ReleaseContent(bg, h.LeaseID) }()
+		return n.e.ObserveClipboard(bg, api.Observation{Epoch: "fixture", Sequence: seq, Mode: api.ObserveChange, LeaseID: h.LeaseID})
+	}
+	if _, err := n.e.ObserveClipboard(bg, api.Observation{Epoch: "fixture", Sequence: 1, Mode: api.ObserveBaseline}); err != nil {
+		t.Fatal(err)
+	}
+	first, err := observe(2, "first")
+	check(1, 0)
+	if code(err) != api.CodeUnavailable || first.HistoryID == "" || first.OperationID != "" {
+		t.Fatalf("failed observation: %v, history=%t, operation=%t", err, first.HistoryID != "", first.OperationID != "")
+	}
+	if _, err = n.e.GetItem(bg, first.HistoryID); err != nil {
+		t.Fatal(err)
+	}
+	ops, err := n.e.ListOperations(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range ops {
+		if op.Kind == api.OperationSend {
+			t.Fatal("failed sequence created a send")
+		}
+	}
+	next, err := observe(3, "second")
+	if err != nil || next.Disposition != api.DispSubmitted || next.OperationID == "" {
+		t.Fatalf("recovery: %s %v", next.Disposition, err)
+	}
+	if waitSend(t, n.e, next.OperationID).Outcome != api.OutcomeSuccess || peer.count() != 1 || historyTotal(t, n.e) != 2 {
+		t.Fatal("unexpected delivery or history count")
+	}
+	check(2, 1)
+	writeReceiveE2EReceipt(t, "catchup-sequence.json", map[string]any{"attempts": 2, "history": 2, "deliveries": 1, "candidates": 1})
 }

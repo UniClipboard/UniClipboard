@@ -450,7 +450,7 @@ func (m *Manager[B, P]) ConfigureLuaPlugin(ctx context.Context, id api.PluginID,
 }
 
 func (m *Manager[B, P]) reloadLua(ctx context.Context, id api.PluginID, source string, cfg plugin.Config, commit func() error) error {
-	release, gerr := m.rt.Admit(ctx, lifecycle.AdmitMutation)
+	release, gerr := m.rt.Admit(ctx, lifecycle.AdmitConfigMutate)
 	if gerr != nil {
 		return gerr
 	}
@@ -472,7 +472,7 @@ func (m *Manager[B, P]) RestartPlugin(ctx context.Context, id api.PluginID) erro
 
 func (m *Manager[B, P]) enterChange(ctx context.Context) (func(), *fault.Error) {
 	m.reg.Changes.Lock()
-	release, err := m.rt.Admit(ctx, lifecycle.AdmitMutation)
+	release, err := m.rt.Admit(ctx, lifecycle.AdmitConfigMutate)
 	if err != nil {
 		m.reg.Changes.Unlock()
 		return nil, err

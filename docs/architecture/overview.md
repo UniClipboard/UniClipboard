@@ -77,7 +77,10 @@ Runtime coordinates the owners under the lifecycle lock. History owns its
 expiry timer. Clipboard invalidates pending applications and observations on
 suspension. Runtime retires the generation before it cancels work, drains
 commits and stops the relay and enrichment workers. Stop waits for workers
-before stopping timers. Close drains admitted calls and holds the plugin
+before stopping timers. Once stopping begins, the publication lock prevents
+runtime mode changes and submission cancellation. Plugin edits require
+configuration admission. Retained submissions remain readable until Close.
+Close drains admitted calls and holds the plugin
 change lock through teardown. The plugin manager releases directory locks after
 storage closes. Runtime releases the profile lock last.
 

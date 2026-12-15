@@ -140,7 +140,7 @@ Only queued work triggers the clipboard `sent` notification. The notification
 does not confirm remote receipt. Observation uses its own admission and
 disposition rules.
 
-ObservationResult 增加可空 Submission 字段（SubmissionResult 快照），原 Disposition/OperationID 保留。baseline/empty/unchanged/echo 不建立 submission；有效变化即使无目标、同步关闭或无后端也完成处理/commit，并在结果中返回历史标识。
+`ObservationResult` reports `Disposition`, `OperationID` and `HistoryID`. Baseline, empty, unchanged and echo observations create no submission. An eligible change still runs processing and local commit when sync is disabled or no backend or target is available. A persisted capture returns its history ID.
 
 commit 后的观察处置映射：queued→submitted，disabled/not_requested→disabled，no_targets→no_targets，no_backend→新增 local_only，policy_filtered→disabled，failed/limit_exceeded→too_large，其余 failed→新增 sync_failed。commit 已完成的处置均推进原始观察基线，不因网络失败重报；处理器不改正文，提交内容即观察内容；宿主应用历史或 Action 结果后的基线由 apply token 协议确认，不能假定已写系统剪贴板。
 

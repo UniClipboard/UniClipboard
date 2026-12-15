@@ -1,0 +1,29 @@
+{
+  "issue": 3268,
+  "gate": 2,
+  "head": "f904dd44a3f57c1f0e486239f5e05f95c42dd669",
+  "base": "e6b301e9378ea0e379ebfc4a8928115a86b59086",
+  "result": "passed",
+  "time": "2026-12-15T17:44:49Z",
+  "environment": "macOS and GitHub",
+  "execution": "issue-3268-gate-2-passed-f904dd44a3f5",
+  "harness": "tools/issuebus",
+  "summary": "Thirteen DevLoop replays, Daily Alpha, 18 release checks, 36 CI classifier checks, pre-push, Ruff and docs preview passed. No matching product benchmark.",
+  "pr": 3270,
+  "artifacts": [
+    "080166f04eed09d1855c62a68b6f235b79a6f40ce03a8ed42c70b70f59fd84e4  authority_e2e.py.log",
+    "a36ed0407c0de7376280cc01a2104aefd7f1a74039c2f9960d0efeb3cd4167cd  create_e2e.py.log",
+    "335a553490f9c91d15e143943e0e0e347caf5c922a711d9ca4b7fc244aaaa594  delivery_e2e.py.log",
+    "6c69eeb321d99545baf775835b879a523843cfade61c525243ee170f47a2e7f5  devloop_e2e.py.log",
+    "fe89281eec0a68ffbfc915adc952c342f4d75d211861d9dc7a21e2dfb9f51a7a  escalation_e2e.py.log",
+    "80989cfe20643f5865150c415ec562180e6104ece1d54ec202c7981a3b614a30  followup_e2e.py.log",
+    "a575de081ec79b4f59c0a9ede4dc78ace33422334075a8b284e03407d7f4f388  handoff_e2e.py.log",
+    "508a3b2c7fec5b56f79e398e2bd96d8d8ce162184395cac86c90da517ad386a9  intake_e2e.py.log",
+    "4c864f5fc4299dcadfa0e9280ea7a9baa2450f6a951cf82f99aa041e7744aba3  integration_e2e.py.log",
+    "c4fe8600e51015f86e4a0193ad09081ee5e20ca26f67bfd9c307765f6bf11cb9  metrics_e2e.py.log",
+    "182e3a4b46a10ddc392159d8f2cc94136819a3db77905caef0e1644e3aab50ad  receipts_e2e.py.log",
+    "acbc87d550fea3e01c5b9afc1c7368af40fb70f2b10afcb5f221a38a1c5ee507  recovery_e2e.py.log",
+    "1edc3669bf67744bed7e0dfb3e33cac367b69ce147609299efcb1d0ace66a93e  workflow_e2e.py.log",
+    "2d06b36b1877878f3d067523a13826bd9dad5cfe1f9efd35c9e88e9fbb307d55  daily.json"
+  ]
+}

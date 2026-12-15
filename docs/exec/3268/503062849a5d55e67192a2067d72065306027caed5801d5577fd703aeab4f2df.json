@@ -1,0 +1,13 @@
+{
+  "issue": 3268,
+  "gate": 3,
+  "head": "f904dd44a3f57c1f0e486239f5e05f95c42dd669",
+  "base": "e6b301e9378ea0e379ebfc4a8928115a86b59086",
+  "result": "passed",
+  "time": "2026-12-15T17:44:49Z",
+  "environment": "macOS and GitHub",
+  "execution": "issue-3268-gate-3-passed-f904dd44a3f5",
+  "harness": "tools/issuebus",
+  "summary": "Verified L0 to L3, independent verification rejection, draft, review, holds, stale candidate and merge recovery with isolated GitHub transport. Daily Alpha retained standing authorization.",
+  "pr": 3270
+}

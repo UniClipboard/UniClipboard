@@ -1,0 +1,181 @@
+{
+  "generatedAt": "2026-12-15T17:05:45Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "设置中新增开发者选项，可配置并查看出站传输策略，另为审计详情补充局域网连接失败原因文案。",
+  "changedFiles": [
+    "app/desktop/designspec/scenes.toml",
+    "app/desktop/internal/desktopui/audit_view.go",
+    "app/desktop/internal/desktopui/developer_settings_test.go",
+    "app/desktop/internal/desktopui/live_settings.go",
+    "app/desktop/internal/desktopui/settings.go",
+    "app/desktop/internal/i18n/locales.json"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "设置 / 开发者选项",
+      "reason": "新增传输策略设置页，包含自定义策略开关、P2P/Cloud/局域网直连通道开关、策略摘要和恢复默认操作。"
+    },
+    {
+      "surface": "设置侧边栏",
+      "reason": "新增“开发者选项”入口，并在自定义传输策略启用时显示状态指示。"
+    },
+    {
+      "surface": "审计日志",
+      "reason": "新增 lan_unreachable 审计原因的可读说明；但离线合成数据未必包含该原因，无法保证预览呈现此新增文案。"
+    }
+  ],
+  "reviewHints": [
+    "重点检查开发者选项页各通道开关的启用/禁用状态、仅剩一个通道时的防误关限制，以及切换后策略摘要与侧边栏指示是否一致。",
+    "检查传输策略组的布局与恢复默认操作，特别是不同语言下长标签和描述的换行、截断及控件对齐。"
+  ],
+  "scenarios": [
+    {
+      "id": "settings-developer-light",
+      "title": "开发者选项中的传输策略设置（浅色）",
+      "page": "settings",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 9.211010793,
+      "mp4": "settings-developer-light.mp4",
+      "gif": "settings-developer-light.gif",
+      "screenshots": [
+        {
+          "file": "settings-developer-light-01-step-4.png",
+          "name": "step-4",
+          "caption": "记录开发者选项页面布局，供后续检查传输策略设置。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "settings-developer-light-02-step-8.png",
+          "name": "step-8",
+          "caption": "截图记录传输策略摘要、默认通道开关及恢复默认按钮的布局。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "确认当前位于设置页面，并定位左侧的开发者选项。",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开开发者选项页面。",
+          "target": "开发者选项",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "查看开发者选项页面是否已切换完成。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录开发者选项页面布局，供后续检查传输策略设置。",
+          "target": "settings-developer-light-01-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察开发者选项中的传输策略摘要、通道开关和页面布局。",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "查看“恢复默认”按钮的交互提示，不更改设置。",
+          "target": "恢复默认",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "查看 P2P 通道开关的当前呈现状态。",
+          "target": "P2P",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录传输策略摘要、默认通道开关及恢复默认按钮的布局。",
+          "target": "settings-developer-light-02-step-8.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "settings-developer-dark",
+      "title": "开发者选项中的传输策略设置（深色）",
+      "page": "settings",
+      "theme": "dark",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 7.941370237,
+      "mp4": "settings-developer-dark.mp4",
+      "gif": "settings-developer-dark.gif",
+      "screenshots": [
+        {
+          "file": "settings-developer-dark-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录当前深色主题下的设置界面。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "settings-developer-dark-02-step-4.png",
+          "name": "step-4",
+          "caption": "查看开发者选项页面加载后的界面。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "settings-developer-dark-03-step-5.png",
+          "name": "step-5",
+          "caption": "截取开发者选项中的传输策略组，检查深色主题下的文字对比度、状态提示及开关显示。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "先查看当前设置页与侧栏位置。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录当前深色主题下的设置界面。",
+          "target": "settings-developer-dark-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开侧栏中的开发者选项。",
+          "target": "开发者选项",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看开发者选项页面加载后的界面。",
+          "target": "settings-developer-dark-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取开发者选项中的传输策略组，检查深色主题下的文字对比度、状态提示及开关显示。",
+          "target": "settings-developer-dark-03-step-5.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察当前传输策略开关的状态与禁用态，不改变设置。",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

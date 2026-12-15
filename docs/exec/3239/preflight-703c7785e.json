@@ -1,0 +1,16 @@
+{
+  "base": "e340a91118fcc40ea3a71cd14fe379400c258d59",
+  "environment": "macOS",
+  "execution": "issue-3239-preflight-703c7785e",
+  "failures": [
+    "A legacy claim did not prevent enrollment.",
+    "Same-repository qualified and URL issue links did not block requeue.",
+    "A failed Gate 2 observation accepted a mismatched receipt base."
+  ],
+  "gate": 2,
+  "harness": "tools/issuebus and independent verifier replay",
+  "head": "703c7785e3f57e23324faf053ff7054d3d97ee2f",
+  "issue": 3239,
+  "result": "failed",
+  "time": "2026-12-15T13:29:00Z"
+}

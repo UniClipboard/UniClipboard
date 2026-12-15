@@ -98,29 +98,48 @@ def main():
     pr.update(state="MERGED", mergeCommit={"oid": data["commit"]})
     run("merge", True)
     pr["state"] = "CLOSED"
-    validate_pr(
-        "test/repo",
-        1,
-        candidate,
-        "requeue",
-        data,
-        lambda *args: json.dumps(pr),
-        lambda path: [],
+    opened = [{"head": {"ref": "unrelated"}}]
+    links = {"totalCount": 1}
+    response = dict(
+        data=dict(repository=dict(issue=dict(closedByPullRequestsReferences=links)))
     )
-    try:
-        validate_pr(
-            "test/repo",
-            1,
-            candidate,
-            "requeue",
-            data,
-            lambda *args: json.dumps(pr),
-            lambda path: [{"head": {"ref": "issue-1"}}],
-        )
-    except ValueError as err:
-        results.append(str(err))
-    else:
-        raise AssertionError("ignored replacement")
+
+    def read_requeue(*args):
+        if args[0] == "pr":
+            return read(*args)
+        assert args[:2] == ("api", "graphql")
+        assert "number=1" in args and "closedByPullRequestsReferences" in " ".join(args)
+        return json.dumps(response)
+
+    def requeue(ok):
+        try:
+            validate_pr(
+                "test/repo",
+                1,
+                candidate,
+                "requeue",
+                data,
+                read_requeue,
+                lambda path: opened,
+            )
+        except ValueError as err:
+            assert not ok
+            results.append(str(err))
+        else:
+            assert ok, "ignored replacement or unavailable links"
+            results.append("requeue")
+
+    requeue(False)  # Linked only through the Development sidebar.
+    links["totalCount"] = 0
+    requeue(True)
+    opened.append({"head": {"ref": "issue-1"}})
+    requeue(False)
+    opened.pop()
+    response["errors"] = [{"message": "partial result"}]
+    requeue(False)
+    del response["errors"]
+    links.clear()
+    requeue(False)
 
     def published(cmd, path):
         if "/compare/" in path:

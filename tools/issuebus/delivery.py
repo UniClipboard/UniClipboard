@@ -62,6 +62,17 @@ def checks_with_requirements(repo, candidate, read):
     return checks
 
 
+OPEN_LINKS = """
+query($owner:String!, $name:String!, $number:Int!) {
+  repository(owner:$owner,name:$name) {
+    issue(number:$number) {
+      closedByPullRequestsReferences(first:1,includeClosedPrs:false) { totalCount }
+    }
+  }
+}
+"""
+
+
 def validate_pr(repo, number, candidate, action, data, read=gh, list_open=pages):
     pr = json.loads(
         read(
@@ -82,6 +93,31 @@ def validate_pr(repo, number, candidate, action, data, read=gh, list_open=pages)
             for item in list_open(f"repos/{repo}/pulls?per_page=100")
         ]
         require(not linked_prs_for_issue(number, opened), "active replacement")
+        owner, name = repo.split("/")
+        result = json.loads(
+            read(
+                "api",
+                "graphql",
+                "-f",
+                "query=" + OPEN_LINKS,
+                "-f",
+                "owner=" + owner,
+                "-f",
+                "name=" + name,
+                "-F",
+                f"number={number}",
+            )
+        )
+        require(not result.get("errors"), "unconfirmed PR links")
+        try:
+            links = result["data"]["repository"]["issue"][
+                "closedByPullRequestsReferences"
+            ]
+            count = links["totalCount"]
+        except (KeyError, TypeError):
+            raise ValueError("unconfirmed PR links") from None
+        require(type(count) is int and count >= 0, "unconfirmed PR links")
+        require(count == 0, "active replacement")
         return
     require(
         pr["headRefOid"] == candidate["head"] and pr["baseRefName"] == "main",

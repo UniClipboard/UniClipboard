@@ -112,8 +112,17 @@ def publish(repo: str, number: int, files: list[Path]) -> list[dict]:
                 require(path.resolve() == tree.resolve() / name, "unsafe receipt path")
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(batch[name][0])
+                # Bind the committed bytes to the supplied receipt, including CRLF.
+                blob = git("hash-object", "-w", "--no-filters", name, cwd=tree)
+                require(blob == batch[name][1], "changed receipt")
+                git(
+                    "update-index",
+                    "--add",
+                    "--cacheinfo",
+                    f"100644,{blob},{name}",
+                    cwd=tree,
+                )
             if changed:
-                git("add", "--", *changed, cwd=tree)
                 git(
                     "commit",
                     "-m",

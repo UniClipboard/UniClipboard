@@ -24,7 +24,8 @@ def main(root):
     git("config", "user.email", "test@example.org")
     git("remote", "add", "origin", remote)
     Path("work").write_text("base")
-    git("add", "work")
+    Path(".gitattributes").write_text("*.json text eol=lf\n")
+    git("add", "work", ".gitattributes")
     git("commit", "-qm", "test(shared): seed fixture")
     git("push", "-q", "origin", "main")
     head = git("rev-parse", "HEAD")
@@ -69,7 +70,11 @@ def main(root):
             time="2026-12-15T12:00:00Z",
             summary="extra",
         )
-        path.write_bytes((json.dumps(data, indent=2) + "\n").encode())
+        path.write_bytes(
+            (json.dumps(data, indent=2) + "\n")
+            .replace("\n", "\r\n" if gate == 3 else "\n")
+            .encode()
+        )
         return path
 
     files = [receipt(3), receipt(2)]
@@ -148,7 +153,7 @@ def main(root):
         assert obs == dict(
             {k: v for k, v in data.items() if k not in ("issue", "gate", "summary")},
             sha256=hashlib.sha256(raw).hexdigest(),
-            blob=git("hash-object", path),
+            blob=git("hash-object", "--no-filters", path),
         )
         assert obs["blob"] in blobs
         stored = subprocess.check_output(["git", "cat-file", "blob", obs["blob"]])

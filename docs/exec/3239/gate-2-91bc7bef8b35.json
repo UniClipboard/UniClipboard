@@ -1,0 +1,37 @@
+{
+  "artifacts": [
+    "50c67119b5d9b908aca30f0b859c31ff9a97701fa54bb652a88f02ce70c1994c  affected.json",
+    "5e024db5654331fbdae0db11b7e3b92db70f3a88d43355452eccb7a7f00a7f1d  authority.json",
+    "e1aa62f688a6d1a6b0a94fdca515a356a41fc472906007ce183e0c9dca280773  delivery.json",
+    "6c69eeb321d99545baf775835b879a523843cfade61c525243ee170f47a2e7f5  devloop.json",
+    "7b7bec9514cdb1651261ecbd275abdbd673690f3bda0e1844a4552b9fc80230e  handoff.json",
+    "ca863f18e3e463a8e00eaeac782d6728220f5a7d9e6f2bcd7cb95f94a2f9149c  lifecycle.json",
+    "bc9011e6b12a7984efde1ef73d0dcc25e7badf871d1266014bf0a5166c9b13df  recovery.json",
+    "d823539783abee7165ecefe06991af87c356b2e6a5c7e1b24eec3e00be41d939  scan.json",
+    "8d80a7d234479afe3e6f22d3466d26ef33caf416b9415f3251bf7fca0cdc4d2b  workflow.json"
+  ],
+  "base": "8d4275837c936c5d5dcba17aaae1f5860e31cb7e",
+  "environment": "macOS and GitHub",
+  "execution": "issue-3239-gate-2-91bc7bef8b35",
+  "gate": 2,
+  "harness": "tools/issuebus",
+  "head": "91bc7bef8b35ead97ea516769e7fb9f3d6fd1b43",
+  "issue": 3239,
+  "original_failures": [
+    "Discovery aborted on pending create or read errors",
+    "Wrong receipt base passed",
+    "Foreign closing reference blocked",
+    "Unrelated blob passed",
+    "Blocker projection could not recover",
+    "Synthetic label events and receipt fixture collisions corrected"
+  ],
+  "pr": 3243,
+  "queue": [
+    49549597524,
+    49549687123,
+    49549711058
+  ],
+  "result": "passed",
+  "summary": "All eight Python end-to-end replays, Ruff, docscheck and pre-push checks passed. Hosted queue acceptance passed. Local actionlint 1.7.12 cannot parse queue. No other actionlint diagnostics. No matching benchmark for these scripts.",
+  "time": "2026-12-15T13:39:26Z"
+}

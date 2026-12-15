@@ -1,20 +1,83 @@
 # Managed development work
 
 Use a formal issue for development. Leave discussion and short investigations
-outside this process. Reuse an existing issue when possible. Keep established
-Issue Bus handoffs on the legacy path. Do not enroll a live handoff.
+outside this process. Reuse an issue only if it already belongs to DevLoop.
+Leave every legacy issue with Issue Bus, including idle issues. A claim or
+delayed resume job can still be in flight after a scan shows no owner.
+
+## L1 fast track
+
+Use one fresh worker in a clean branch at the current main commit. Pass only the issue number, reproduction, allowed paths, acceptance command and constraints. Do not inherit the coordinator transcript. Use a newly opened issue labeled `devloop`. Keep the public plan under 500 characters.
+
+1. Run `./devloop l1 start NUMBER --plan "Reproduction, invariant and test" --paths FILE ...`. The worker receives a compact brief. One serialized App run confirms create, direct readiness and claim. Recover a partial start with identical arguments.
+2. Reproduce the failure. Make the smallest change. Run the relevant checks, escalation check, documentation preflight and docs-site audit. Keep all hooks. Push once and open a ready PR with `Refs #NUMBER` to avoid repeated draft CI. Keep required documentation trailers in the commit and PR. Exclude closing keywords.
+3. Run `./devloop budget NUMBER` before continuing. At 30 calls, one million total tokens or 50,000 uncached input tokens, reduce context to the brief and summary. Reassess scope before further model work. Use a normal handoff if more roles or a new plan are necessary. Missing measurements remain unknown. The budget is advisory. Repeat `--usage-log FILE` for explicit logs. The interval runs from issue creation to closure or the current sample. Calls count distinct usage increases.
+4. Run `./devloop l1 finish NUMBER --pr PR --merge --test COMMAND ARG ...`. Use only a trusted local noninteractive acceptance command. Arguments after `--test` belong to that command. Omit `--merge` to stop at verified. The script checks the actual paths and source revisions, runs local acceptance and follows the PR checks run. It publishes three receipts in one push and confirms check, verify and approve in sequence. Explicit merge uses the exact head. A final App request confirms integration and closes the issue.
+5. Resume on exit. On failure, inspect the named run and `summary`. Keep first-failure evidence. For a partial gate batch resume from the confirmed phase using standard requests. A verified retry rechecks the candidate and live prerequisites. A merged retry returns the outcome. Never repeat the merge after integration.
+
+Use the standard lane for contracts, decisions, complex UI, releases, shared ownership, dependencies, multiple outcomes, independent approval or expanded work. The path classifier can escalate a task. It cannot authorize sensitive work. The operator retains responsibility for scope, test quality and merge authorization.
+
+## Keep handoffs small
+
+Run `./devloop summary NUMBER` first. Hand off the issue number, revision,
+generation, owner, candidate, blockers, next action and evidence links.
+Fetch the full history only for a discrepancy, investigation or recovery.
+
+Use `./devloop request NUMBER FILE --wait` for one completion notification.
+The CLI follows the exact run URL with `gh run watch`, then checks the
+confirmed request and projection. Resume the agent on process exit.
+If GitHub supplies no URL, the request remains pending. Do not resubmit.
+Inspect the named run on failure. For CI, watch the applicable Actions run
+by ID. Do not wait on the combined PR status or poll from the agent.
+
+The completion includes local metrics. Run `./devloop metrics NUMBER` to
+rebuild them. Each attempt reports elapsed seconds and observed tokens.
+The default source is the current Codex thread. Repeat `--usage-log FILE`
+for explicit coordinator and worker logs instead. Supply only logs scoped
+to the task. Counts use cumulative deltas between timestamped samples.
+Missing observations and unfinished end events are null. Concurrent work
+within the same thread can affect attribution. No session content is sent
+to GitHub. Review retries and merge latency separately.
+
+Publish all currently available receipts for the same issue together with
+`./devloop receipts NUMBER gate2.json gate3.json`. Each input includes
+issue, gate, head, base and execution details. Use only public-safe JSON.
+One commit and push to `evidence/NUMBER` stores the batch. Repeating the
+same content reuses the blobs. Use the returned observations in input
+order. Confirm every transition separately. Never anticipate a gate result.
+
+## Asynchronous CodeRabbit review
+
+Only GitHub-confirmed optional CodeRabbit results are advisory. Never
+override a required or unknown check, a blocking review or unrelated CI.
+Resolve known actionable issues. A late review does not reopen the source
+issue. On review completion, the default-branch collector checks merged PRs
+and creates a fresh managed triage issue per unresolved, current, actionable
+CodeRabbit root comment submitted after integration. It links the thread
+without copying its text. Verify applicability against current main before
+starting work. Exclude replies, dismissed reviews and obsolete changes.
+
+A six-hour reconciliation covers review comments updated in the last day.
+For older events, dispatch `gh workflow run devloop-review.yml -f pr=NUMBER`.
+Repeated delivery repairs interrupted creation and respects closed issues.
+Use the same App installation as the transition writer.
 
 ## Recover a task
 
 1. Run `./devloop doctor` and check the target repository with `gh repo view`.
 2. Run `./devloop scan`. It lists warnings, takeovers, resumptions and claims
-   in that order. Read the intent and acceptance criteria with
+   in that order. Each unreadable or unconfirmed issue produces a JSON
+   diagnostic on stderr. Check those issues separately. A partial result
+   cannot establish that all work is idle. Read the intent and acceptance criteria with
    `gh issue view NUMBER`. Match platform and device requirements against
    actual access. Discovery does not authorize a device or publication.
 3. Run `./devloop status NUMBER`, `./devloop next NUMBER` and
    `./devloop reconcile NUMBER`. Compare the recorded source with the PR.
    Stop on unavailable data, unexplained gaps, holds or a stale owner.
    Read the event comments for plans and earlier failures.
+   If a manual blocker overlaps an automated deletion, the event history
+   keeps the hold active. Retry reconciliation to restore a missing label.
+   A maintainer must remove the restored label to release the hold.
 4. Resume an existing session if available. Otherwise fetch the checkpoint
    from the issue repository. Verify the commit with `git cat-file -t SHA`
    and read the evidence with `git cat-file blob BLOB`. Report work after
@@ -37,7 +100,15 @@ Use a fresh issue. Only unedited events by `uniclipboard-devloop[bot]`
 Actions bot belong to the earlier sandbox checkout. Do not enroll them.
 The default branch must contain the workflow. Provision the `devloop` label,
 phase labels (`status:PHASE`) and blocker labels (`blocked:REASON`) first.
-Add the enrollment label to a new or idle issue. The first request may be:
+Create a fresh issue with its enrollment label in the same GitHub request.
+Do not add the label to an existing issue. If a legacy task needs follow-up,
+link the new issue and resolve ownership before marking it ready.
+
+```sh
+gh api --method POST "repos/{owner}/{repo}/issues" -f title="$title" -f body="$body" -f 'labels[]=devloop'
+```
+
+The first transition request may be:
 
 ```json
 {"v":1,"id":"example-1","revision":0,"action":"create","data":{"required":["desktop"],"channels":[],"dependencies":[],"independent":true}}
@@ -67,19 +138,20 @@ event and revision before continuing. Use the same envelope with action
 | plan, ready | Enter planning when needed. Supply the accepted plan and Gate 1 evidence on leaving planning. Classify simple work directly as ready. |
 | block, unblock | Specify a single reason from decision, dependency, environment, device, external or visual. Record the scope of a decision before clearing it. |
 | claim, renew, warn, takeover | Declare the required capabilities for claim and takeover when applicable. Subsequent lease operations require the current generation. The authenticated GitHub login owns the lease. |
-| handoff, resume | Supply generation, head and evidence blob for handoff. Resume with the same head. |
+| handoff, resume | Supply generation, head and evidence blob for handoff. Keep a branch pointing at the checkpoint commit until resume succeeds. Commit the evidence file in that tree. Both steps reject an incomplete tree or missing branch tip. Resume with the same head. |
 | check | Supply generation, PR number as pr, outcome, base, head and Gate 2 evidence. Complete pre-PR checks before opening the PR. |
 | evidence | Supply generation, gate and a non-passing observation. Preserve the first failure. |
 | verify, approve | Supply generation and Gate 3 or Gate 4 evidence. Approval may include skips keyed by job name with policy and reason. Only completed neutral or skipped checks explicitly reported as optional by GitHub are eligible. Never excuse a required check. |
 | repair, requeue | Supply generation. Identify the recurring problem for repair. Set architecture to true for an architectural conflict. Requeue only after unmerged closure. |
-| merge | Supply generation and actual merge commit as commit. Avoid closing references for multi-PR or release-bound work. |
+| merge | Supply generation and actual merge commit as commit. For new optional jobs that appear on closure, supply additional skips with a policy and reason per job. Keep approved entries unchanged. Avoid closing references for multi-PR or release-bound work. |
 | publish, release | Administrators record publication and final verification. Neither action performs publication. |
 | cancel | An administrator confirms cancellation. |
 
 Evidence includes result, head, harness, environment, execution, time (UTC),
 blob (repository Git object) and sha256 (raw receipt digest). The JSON
 gate receipt must contain the matching issue number, gate number, head,
-result, time, environment, execution and harness. See
+result, time, environment, execution and harness. Gate 2 also requires the
+matching base SHA in both the observation and receipt. See
 [the replay](devloop_e2e.py) for complete synthetic requests. Use a durable,
 reachable blob. A skipped observation needs a policy and reason. Required
 gates must pass. Publication receipts are JSON with issue, action, result,
@@ -95,7 +167,7 @@ versions map for all channels. Keep the issue open until every check passes.
    Check for truncation. Leave each open handoff with its current owner.
 2. Verify the default branch contains both workflow changes. Confirm the
    App installation, restricted access to its key and all required labels
-   before applying the enrollment label. Do not give unreviewed workflows
+   before creating a managed issue. Do not give unreviewed workflows
    access to the App key.
 3. Start with one authorized, fresh issue. Wait for the create event
    before scanning. Check the comment author, revision and projection with

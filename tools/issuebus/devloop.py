@@ -72,6 +72,8 @@ def active_pr(state, issue, prs, now):
 
 MARKER = "<!-- unic-devloop: "
 MANAGED = "devloop"
+BOT_ID = 369410763
+APP_ID = 6231015
 PHASES = {"triage", "cancelled"} | {dest for _, dest in EDGES.values()}
 LABELS = {"status:" + name for name in PHASES} | {
     "blocked:" + name for name in BLOCKERS
@@ -109,8 +111,8 @@ def events_for(issue):
         require(
             # Pin both GitHub.com identities independently of the issue content.
             author.get("type") == "Bot"
-            and author.get("id") == 369410763
-            and (comment.get("performed_via_github_app") or {}).get("id") == 6231015
+            and author.get("id") == BOT_ID
+            and (comment.get("performed_via_github_app") or {}).get("id") == APP_ID
             and body.count(MARKER) == 1
             and body.endswith(" -->")
             and comment["created_at"] == comment["updated_at"],
@@ -126,6 +128,35 @@ def labels(issue):
     return {label["name"] for label in issue["labels"]}
 
 
+def blocker_events(repo, number):
+    latest = {}
+    manual = set()
+    for event in pages(f"repos/{repo}/issues/{number}/events?per_page=100"):
+        if event["event"] not in {"labeled", "unlabeled"}:
+            continue
+        name = event["label"]["name"]
+        if not name.startswith("blocked:") or name not in LABELS:
+            continue
+        latest.pop(name, None)
+        app = event.get("performed_via_github_app")
+        # A bot removal or restoration cannot clear a concurrent human hold.
+        bot = (event.get("actor") or {}).get("id") == BOT_ID and (
+            app is None or app.get("id") == APP_ID
+        )
+        if not bot:
+            if event["event"] == "labeled":
+                manual.add(name)
+            else:
+                manual.discard(name)
+        elif (
+            event["event"] == "labeled"
+            and type(event.get("id")) is int
+            and event["id"] > 0
+        ):
+            latest[name] = event["id"]
+    return latest, sorted(manual)
+
+
 def read_issue(repo, number):
     path = f"repos/{repo}/issues/{number}"
     # A comment can land between GETs. Never combine old labels with new history.
@@ -134,6 +165,10 @@ def read_issue(repo, number):
         require("pull_request" not in issue, "expected issue")
         issue["history"] = pages(path + "/comments?per_page=100")
         if len(issue["history"]) == issue["comments"]:
+            if any(
+                name.startswith("blocked:") for name in labels(issue) & LABELS
+            ) or any(event["action"] == "block" for event in events_for(issue)):
+                issue["blocker_events"], issue["manual"] = blocker_events(repo, number)
             return issue
     raise ValueError("issue changed during read")
 
@@ -148,13 +183,14 @@ def dependencies(number, deps, lookup):
         if child in visited:
             return
         issue = lookup(child)
-        state = replay(events_for(issue))
+        history = events_for(issue)
+        state = replay(history)
         require(state["revision"], "unmanaged dependency")
         if (
             not state["closed"]
             or state["phase"] == "cancelled"
             or issue["state"] != "closed"
-            or holds_for(labels(issue), state)
+            or holds_for(issue, history)
         ):
             pending.add(child)
         stack.add(child)
@@ -168,13 +204,20 @@ def dependencies(number, deps, lookup):
     return sorted(pending)
 
 
-def holds_for(actual, state):
-    manual = {
-        name
-        for name in actual
-        if name.startswith("blocked:") and name not in state.get("labels", [])
+def holds_for(issue, history):
+    actual = labels(issue)
+    blocked = {name for name in actual if name.startswith("blocked:")}
+    holds = (actual & HOLDS) | set(issue.get("manual", []))
+    if not blocked:
+        return holds
+    # A recorded blocker can outlive unblock/cancel, or be replaced by a human.
+    recorded = {
+        "blocked:" + event["data"]["reason"]
+        for event in history
+        if event["action"] == "block"
     }
-    return manual | (actual & HOLDS)
+    managed = recorded & issue.get("blocker_events", {}).keys()
+    return (blocked - managed) | holds
 
 
 def merge_recovery(issue, state):
@@ -189,10 +232,11 @@ def merge_recovery(issue, state):
 
 def inspect(issue, lookup=None, pull_snapshot=None):
     actual = labels(issue)
-    state = replay(events_for(issue))
+    history = events_for(issue)
+    state = replay(history)
     require(state["revision"], "no confirmed history")
     desired = set(state["labels"]) | {MANAGED}
-    holds = sorted(holds_for(actual, state))
+    holds = sorted(holds_for(issue, history))
     missing = sorted(set(state["channels"]) - state["published"].keys())
     actions = ["merge"] if not holds and merge_recovery(issue, state) else []
     if not state["closed"] and not holds and issue["state"] == "open":
@@ -239,6 +283,129 @@ def inspect(issue, lookup=None, pull_snapshot=None):
     )
 
 
+INPUT_ERRORS = (
+    OSError,
+    subprocess.TimeoutExpired,
+    KeyError,
+    ValueError,
+    TypeError,
+    IndexError,
+    AttributeError,
+)
+
+
+def diagnostic(error):
+    return str(error) if type(error) is ValueError else "invalid or unavailable input"
+
+
+def compact(report):
+    state = report["state"]
+    candidate = state.get("candidate") or {}
+    return dict(
+        number=report["number"],
+        phase=state["phase"],
+        revision=state["revision"],
+        generation=state.get("generation"),
+        owner=state.get("owner"),
+        until=state.get("until"),
+        pr=candidate.get("pr"),
+        head=candidate.get("head"),
+        base=candidate.get("base"),
+        actions=report["actions"],
+        holds=sorted(
+            set(report["holds"]) | {"blocked:" + b for b in state["blockers"]}
+        ),
+        drift=report["drift"],
+        pending_dependencies=report["pending_dependencies"],
+        missing_capabilities=report["missing_capabilities"],
+    )
+
+
+def completion(repo, number, payload, run):
+    # Let gh handle the wait. Never choose the latest run from a shared queue.
+    try:
+        result = subprocess.run(
+            [
+                "gh",
+                "run",
+                "watch",
+                run,
+                "--repo",
+                repo,
+                "--exit-status",
+                "--interval",
+                "8",
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=3600,
+        )
+    except subprocess.TimeoutExpired:
+        raise ValueError(
+            f"timed out waiting for workflow run {run}, inspect it before retrying"
+        ) from None
+    require(result.returncode == 0, f"inspect workflow run {run} before retrying")
+    issue = read_issue(repo, number)
+    history = events_for(issue)
+    for item in payload.get("requests", [payload]):
+        if item["action"] == "reconcile":
+            continue
+        require(
+            any(
+                all(e[k] == item[k] for k in ("id", "action", "revision", "data"))
+                for e in history
+            ),
+            "unconfirmed request",
+        )
+    report = inspect(issue, lambda n: read_issue(repo, n), lambda: open_pulls(repo))
+    require(not any(report["drift"].values()), "projection incomplete")
+    from metrics import report as measure
+
+    return dict(
+        compact(report),
+        status="confirmed",
+        run=run,
+        id=payload.get("id"),
+        metrics=measure(history),
+    )
+
+
+def dispatch(repo, number, payload, wait=True):
+    if payload["action"] in ACQUIRE:
+        require(
+            not missing_capabilities(payload["data"].get("capabilities", [])),
+            "local capability unavailable",
+        )
+    branch = json.loads(gh("api", "repos/" + repo))["default_branch"]
+    dispatched = gh(
+        "workflow",
+        "run",
+        "devloop.yml",
+        "--repo",
+        repo,
+        "--ref",
+        branch,
+        "-f",
+        f"issue={number}",
+        "-f",
+        "request=" + json.dumps(payload),
+    )
+    url = dispatched.strip()
+    run = re.fullmatch(
+        "https://github.com/" + re.escape(repo) + r"/actions/runs/([0-9]+)",
+        url,
+        re.I,
+    )
+    if wait and run:
+        return completion(repo, number, payload, run[1])
+    return dict(
+        status="pending",
+        number=number,
+        id=payload.get("id"),
+        run=run[1] if run else None,
+    )
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
@@ -251,16 +418,40 @@ def main():
     submit = commands.add_parser("request")
     submit.add_argument("number", type=int)
     submit.add_argument("file", type=Path)
-    for name in ("status", "next", "reconcile"):
+    submit.add_argument("--wait", action="store_true")
+    batch = commands.add_parser("receipts")
+    batch.add_argument("number", type=int)
+    batch.add_argument("files", type=Path, nargs="+")
+    stats = commands.add_parser("metrics")
+    stats.add_argument("number", type=int)
+    stats.add_argument("--usage-log", action="append", type=Path)
+    for name in ("status", "next", "reconcile", "summary"):
         commands.add_parser(name).add_argument("number", type=int)
+    lane = commands.add_parser("l1").add_subparsers(dest="stage", required=True)
+    start = lane.add_parser("start")
+    start.add_argument("number", type=int)
+    start.add_argument("--plan", required=True)
+    start.add_argument("--paths", nargs="+", required=True)
+    finish = lane.add_parser("finish")
+    finish.add_argument("number", type=int)
+    finish.add_argument("--pr", required=True, type=int)
+    finish.add_argument("--merge", action="store_true")
+    finish.add_argument("--test", nargs=argparse.REMAINDER)
+    cost = commands.add_parser("budget")
+    cost.add_argument("number", type=int)
+    cost.add_argument("--usage-log", action="append", type=Path)
     args = parser.parse_args()
     if args.cmd == "doctor":
         return doctor()
     number = getattr(args, "number", None)
-    require(args.cmd != "request" or not args.fixture, "offline inputs are read only")
+    require(
+        args.cmd not in {"request", "receipts", "l1"} or not args.fixture,
+        "offline inputs are read only",
+    )
     repo = None
     if args.fixture:
         issues = json.loads(args.fixture.read_text())
+        numbers = [i["number"] for i in issues]
     else:
         repo = (
             args.repo
@@ -269,28 +460,17 @@ def main():
             ).strip()
         )
         require(re.fullmatch(r"[\w.-]+/[\w.-]+", repo), "invalid repository")
+        if args.cmd == "receipts":
+            from receipts import publish
+
+            return publish(repo, number, args.files)
         if args.cmd == "request":
             payload = json.loads(args.file.read_text())
-            if payload["action"] in ACQUIRE:
-                require(
-                    not missing_capabilities(payload["data"].get("capabilities", [])),
-                    "local capability unavailable",
-                )
-            branch = json.loads(gh("api", "repos/" + repo))["default_branch"]
-            gh(
-                "workflow",
-                "run",
-                "devloop.yml",
-                "--repo",
-                repo,
-                "--ref",
-                branch,
-                "-f",
-                f"issue={number}",
-                "-f",
-                "request=" + json.dumps(payload),
-            )
-            return dict(status="pending", number=number, id=payload.get("id"))
+            return dispatch(repo, number, payload, args.wait)
+        if args.cmd == "l1":
+            from fastlane import execute
+
+            return execute(repo, args)
         numbers = (
             [number]
             if number
@@ -300,7 +480,7 @@ def main():
                 if "pull_request" not in item
             ]
         )
-        issues = [read_issue(repo, n) for n in numbers]
+        issues = []
     index = {i["number"]: i for i in issues}
 
     def lookup(n):
@@ -316,18 +496,35 @@ def main():
     if args.cmd == "scan":
         priority = ("warn", "takeover", "resume", "claim")
         rows = []
-        for issue in issues:
-            if MANAGED not in labels(issue) or issue["state"] != "open":
+        for n in numbers:
+            try:
+                issue = lookup(n)
+                if MANAGED not in labels(issue) or issue["state"] != "open":
+                    continue
+                row = inspect(issue, lookup, snapshot)
+            except INPUT_ERRORS as error:
+                print(
+                    json.dumps(dict(number=n, error=diagnostic(error))), file=sys.stderr
+                )
                 continue
-            row = inspect(issue, lookup, snapshot)
             for rank, action in enumerate(priority):
                 if action in row["actions"]:
                     rows.append((rank, row))
                     break
         return [row for _, row in sorted(rows, key=lambda item: item[0])]
-    matches = [item for item in issues if item["number"] == number]
-    require(len(matches) == 1, "expected one issue")
-    result = inspect(matches[0], lookup, snapshot)
+    require(numbers.count(number) == 1, "expected one issue")
+    if args.cmd == "budget":
+        from metrics import budget
+
+        issue = lookup(number)
+        return budget(issue["created_at"], args.usage_log, issue.get("closed_at"))
+    result = inspect(lookup(number), lookup, snapshot)
+    if args.cmd == "summary":
+        return compact(result)
+    if args.cmd == "metrics":
+        from metrics import report
+
+        return report(events_for(lookup(number)), args.usage_log)
     if args.cmd == "status":
         return result
     return result["actions" if args.cmd == "next" else "drift"]
@@ -336,22 +533,6 @@ def main():
 if __name__ == "__main__":
     try:
         print(json.dumps(main(), sort_keys=True))
-    except (
-        OSError,
-        subprocess.TimeoutExpired,
-        KeyError,
-        ValueError,
-        TypeError,
-        IndexError,
-        AttributeError,
-    ) as error:
-        print(
-            json.dumps(
-                {
-                    "error": str(error)
-                    if type(error) is ValueError
-                    else "invalid or unavailable input"
-                }
-            )
-        )
+    except INPUT_ERRORS as error:
+        print(json.dumps({"error": diagnostic(error)}))
         sys.exit(1)

@@ -156,20 +156,20 @@ Rules:
 - **Evidence**: `1824548a8` (2026-12-12, PR #3149 CodeRabbit review) — `tools/ci/install-cjk-fonts.sh` was extracted for three CI jobs but remained outside the classifier's global input and DesignSpec selection paths.
 - **Seen**: 1× (2026-12-12)
 
-### L-026: Wait for each asynchronous completion before asserting its state
-- **Rule**: After an operation reports success, use a bounded poll for each later asynchronous state that the test asserts, including subscriber delivery and worker resource release.
-- **Why**: The operation can publish its result before the event pump delivers a notification or the worker releases its content reference.
-- **Evidence**: `551d94a6d` (2026-12-13, `Review-Source: ci`) — the channel test sampled its queue before the host forwarded the update; `24f7f1546` (2026-12-13, `Review-Source: ci`) — a second assertion still sampled the queue before delivery; `7d83643df` (2026-12-14, `Review-Source: ci`) — the Engine submission result preceded worker content release.
-- **Seen**: 2× (2026-12-13, 2026-12-14)
-
 ### L-027: Ground generated release notes in the selected product's changes
 - **Rule**: Before writing generated release notes, classify the comparison for the selected product and reject feature claims or PR citations that cannot be traced to its source commits.
 - **Why**: A shared comparison can include changes for other products, and generated text can attribute those changes to the wrong release.
-- **Evidence**: `37a950361` (2026-12-13, `Review-Source: verifier`) — an iOS maintenance artifact claimed features from other products; `d463f905c` (2026-12-13) — a Desktop Alpha note cited a PR unrelated to the feature commit.
-- **Seen**: 1× (2026-12-13)
+- **Evidence**: `37a950361` (2026-12-13, `Review-Source: verifier`) — an iOS maintenance artifact claimed features from other products; `d463f905c` (2026-12-13) — a Desktop Alpha note cited a PR unrelated to the feature commit; `a5ed80bc6` (2026-12-15) — the iOS build 248 changelog still contained an unsupported feature template and placeholder commit IDs until the release PR replaced them with source commits.
+- **Seen**: 2× (2026-12-13, 2026-12-15)
 
 ### L-028: Scope readiness deduplication to the view lifecycle
 - **Rule**: When a benchmark or UI probe suppresses repeated readiness events, include the view identity in its deduplication key so a newly opened view can report the same selected item.
 - **Why**: A process-wide item key can suppress the first readiness event of a new view and make warm lifecycle acceptance time out.
 - **Evidence**: `f05247c4b` (2026-12-14, `Review-Source: ci`) — a warm Quick Panel reopen selected the same image, but the benchmark probe suppressed its new readiness event.
 - **Seen**: 1× (2026-12-14)
+
+### L-029: Recheck CI job inventory at merge recording
+- **Rule**: Before recording a merged PR as integrated, read its current required and optional jobs again; require an explicit policy and reason for each newly skipped optional job, and reject failed, cancelled, or missing required jobs.
+- **Why**: Closing an issue can add skipped optional jobs after approval, so an earlier CI snapshot cannot describe the merge-time job set.
+- **Evidence**: `0c53f1dc3` (2026-12-15, `Review-Source: ci`) — DevLoop rejected the merged PR because three optional jobs appeared as skipped after approval and had no closure policy.
+- **Seen**: 1× (2026-12-15)

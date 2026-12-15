@@ -68,7 +68,7 @@ def main():
         before_claim = send("claim")
         send(
             "check",
-            evidence=evidence(str(pr) * 40),
+            evidence=dict(evidence(str(pr) * 40), base="a" * 40),
             outcome="ios" if pr == 3 else "desktop",
             pr=pr,
             generation=before_claim["generation"],
@@ -88,7 +88,7 @@ def main():
             "evidence",
             gate=2,
             generation=1,
-            evidence=dict(evidence(head), result="failed"),
+            evidence=dict(evidence(head), result="failed", base="a" * 40),
         )
         state = send(
             "check",
@@ -97,7 +97,7 @@ def main():
             generation=1,
             head=head,
             base="a" * 40,
-            evidence=evidence(head),
+            evidence=dict(evidence(head), base="a" * 40),
         )
         assert state["first_failure"]["2"]["head"] == "1" * 40
         state = send("repair", problem="render")

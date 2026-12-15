@@ -93,6 +93,22 @@ GATES = {"ready": 1, "check": 2, "verify": 3, "approve": 4}
 RESULTS = {"pending", "running", "passed", "failed", "blocked", "skipped", "stale"}
 
 
+def skip_policies(data):
+    skips = data.get("skips", {})
+    require(
+        isinstance(skips, dict)
+        and all(
+            string(name)
+            and isinstance(v, dict)
+            and string(v.get("policy"))
+            and string(v.get("reason"))
+            for name, v in skips.items()
+        ),
+        "skip policy missing",
+    )
+    return skips
+
+
 def record(state, request, gate):
     data = request["data"]
     observation = data.get("evidence", {})
@@ -108,6 +124,8 @@ def record(state, request, gate):
     )
     sha(observation["blob"])
     sha(observation["head"])
+    if gate == 2:
+        sha(observation["base"])
     require(re.fullmatch("[0-9a-f]{64}", observation["sha256"]), "invalid checksum")
     if observation["result"] == "skipped":
         require(
@@ -119,6 +137,8 @@ def record(state, request, gate):
         if gate > 1:
             expected = data["head"] if gate == 2 else state["candidate"]["head"]
             require(observation["head"] == expected, "stale evidence")
+        if gate == 2:
+            require(observation.get("base") == data["base"], "stale base")
         for previous in range(2, gate):
             require(
                 state["observations"][str(previous)]["result"] == "passed",
@@ -292,16 +312,7 @@ def apply(state, request):
                 if count > 2 or data.get("architecture"):
                     action = "plan"
             elif action == "approve":
-                skips = data.get("skips", {})
-                require(
-                    isinstance(skips, dict)
-                    and all(
-                        string(v.get("policy")) and string(v.get("reason"))
-                        for v in skips.values()
-                    ),
-                    "skip policy missing",
-                )
-                state["candidate"]["skips"] = skips
+                state["candidate"]["skips"] = skip_policies(data)
             elif action == "requeue":
                 state.update(owner=None)
                 state.pop("candidate")

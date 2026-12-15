@@ -60,10 +60,16 @@ def process(issue, request, actor, write, now=None, repo=None):
     if not history:
         require(labels(issue).isdisjoint(STATUS_LABELS), "legacy status")
     if not history or request["action"] in {"claim", "resume", "takeover"}:
-        require(
-            not any(extract_markers(comment["body"]) for comment in issue["history"]),
-            "legacy ownership",
-        )
+        authors = {
+            comment["user"]["login"]
+            for comment in issue["history"]
+            if extract_markers(comment["body"])
+        }
+        for login in authors:
+            require(repo, "unconfirmed legacy ownership")
+            path = f"repos/{repo}/collaborators/{quote(login, safe='')}/permission"
+            permission = json.loads(gh("api", path))["permission"]
+            require(permission in {"read", "triage", "none"}, "legacy ownership")
     state = replay(history)
     require(not holds_for(issue, history), "explicit hold")
     if request["action"] == "reconcile":

@@ -78,18 +78,49 @@ def main():
         user=dict(login="worker"),
         body='<!-- unic-bus: {"state":"claimed","owner":"worker"} -->',
     )
-    for field, entry in (
-        ("history", legacy),
-        ("labels", dict(name="status:in-progress")),
-    ):
-        issue[field].append(entry)
+    repo = "example/project"
+
+    def legacy_api(*args):
+        path = f"repos/{repo}/issues/1"
+        if args == ("api", path):
+            return json.dumps(dict(issue, comments=len(issue["history"])))
+        if args == ("api", "--paginate", "--slurp", path + "/comments?per_page=100"):
+            return json.dumps([issue["history"]])
+        for login, permission in (("reader", "read"), ("worker", "write")):
+            if args == ("api", f"repos/{repo}/collaborators/{login}/permission"):
+                return json.dumps(dict(permission=permission))
+        raise AssertionError(args)
+
+    with patch("devloop.gh", legacy_api), patch("authority.gh", legacy_api):
+        for field, entry in (
+            ("history", legacy),
+            ("labels", dict(name="status:in-progress")),
+        ):
+            issue[field].append(entry)
+            try:
+                send("lead", "create", 0, repo, required=["app"], channels=[])
+            except ValueError as err:
+                assert "legacy" in str(err)
+            else:
+                raise AssertionError("enrolled a legacy issue")
+            issue[field].pop()
+
+        issue["history"].append(dict(legacy, user=dict(login="reader")))
+        send("lead", "create", 0, repo, required=["app"], channels=[])
+        send("lead", "ready", 1, repo)
+        issue["history"].append(legacy)
         try:
-            send("lead", "create", 0, required=["app"], channels=[])
+            send("new", "claim", 2, repo)
         except ValueError as err:
-            assert "legacy" in str(err)
+            assert "legacy ownership" in str(err)
         else:
-            raise AssertionError("enrolled a legacy issue")
-        issue[field].pop()
+            raise AssertionError("ignored a legacy claim")
+        issue["history"].pop()
+        send("new", "claim", 2, repo)
+        assert inspect(issue)["state"]["owner"] == "new"
+
+    issue = fixture([])
+    events.clear()
     send("lead", "create", 0, required=["app"], channels=[], capabilities=["go"])
     send("lead", "ready", 1)
     manual = dict(name="blocked:decision")

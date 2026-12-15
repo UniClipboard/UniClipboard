@@ -66,6 +66,15 @@ def fake(args):
         path.write_text(json.dumps(issue))
         return result
     endpoint = args[-1]
+    if endpoint.endswith("/pulls/1"):
+        return dict(
+            user=dict(login="fixture"),
+            changed_files=1,
+            base=dict(ref="main"),
+            head=dict(sha="1" * 40, ref="fix", repo=dict(full_name="test/repo")),
+        )
+    if endpoint.endswith("/files?per_page=100"):
+        return [[dict(filename="internal/text/fix.go", status="modified")]]
     if "collaborators/" in endpoint:
         return dict(permission="admin", user=dict(type="User"))
     if "/commits/" in endpoint:

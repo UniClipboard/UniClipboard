@@ -248,7 +248,7 @@ class WorkflowTriggerMatrixTests(unittest.TestCase):
             ([python, "engine/options.go"], ["go", "python"], True),
             ([python, "tools/issuebus/unknown.yml"], full, False),
             (["tools/issuebus/shared.py", writer], ["python"], False),
-            ([python, ".github/workflows/pr-automerge.yml"], full, False),
+            ([python, ".github/workflows/docs-check.yml"], full, False),
             ([python, writer, "go.mod"], full, True),
             ([python, ".github/workflows/pr-checks.yml"], full, True),
             ([writer], full, False),

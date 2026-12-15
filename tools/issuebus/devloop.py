@@ -604,7 +604,6 @@ def main():
     finish = lane.add_parser("finish")
     finish.add_argument("number", type=int)
     finish.add_argument("--pr", required=True, type=int)
-    finish.add_argument("--merge", action="store_true")
     finish.add_argument("--test", nargs=argparse.REMAINDER)
     cost = commands.add_parser("budget")
     cost.add_argument("number", type=int)

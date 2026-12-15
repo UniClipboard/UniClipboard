@@ -6,10 +6,11 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import os
 import re
 import subprocess
 import sys
-from typing import Any
+from typing import Any, Iterable
 
 MARKER_RE = re.compile(r"<!--\s*unic-bus:\s*(\{.*?\})\s*-->", re.DOTALL)
 PR_ISSUE_REF_RE = re.compile(
@@ -19,52 +20,36 @@ PR_ISSUE_REF_RE = re.compile(
 
 DEFAULT_LEASE_MINUTES = 30
 DEFAULT_GRACE_MINUTES = 15
-DEFAULT_MAX_L1_FILES = 8
-TIER0_MAX_FILES = 15
-TIER0_MAX_LINES = 400
-TIER1_MAX_FILES = 4
-TIER1_MAX_LINES = 300
-ESCALATION_PREFIXES = ("docs/contracts/", "docs/decisions/")
-AUTOMERGE_DENY_PREFIXES = (
-    "docs/contracts/",
-    "docs/decisions/",
-    ".github/workflows/",
-    ".github/actions/",
-    "engine/",
-    "app/desktop/boardui/",
-    "app/desktop/internal/desktopui/",
+LEVELS = ("L0", "L1", "L2", "L3")
+MAX_LOCAL_FILES = 4
+MULTI_FILE_THRESHOLD = 8
+MAJOR_CHANGE_THRESHOLD = 25
+PROTECTED_PREFIXES = (
+    "docs/contracts/", "docs/decisions/", "docs/architecture/",
+    ".github/workflows/", ".github/actions/", "tools/issuebus/",
+    ".agents/skills/dev-loop/", "release/", "tools/release/", "tools/package/",
+    "nix/", "tools/enginecheck/", ".archify/",
 )
-AUTOMERGE_DENY_EXACT = {
-    "go.mod",
-    "go.sum",
-    "package.json",
-    "package-lock.json",
-    "bun.lock",
+PROTECTED_NAMES = {
+    "AGENTS.md", "go.mod", "go.sum", "go.work", "go.work.sum", "package.json",
+    "package-lock.json", "bun.lock", "bun.lockb", "yarn.lock", "pnpm-lock.yaml",
+    "Package.swift", "Package.resolved", "Gemfile", "Gemfile.lock", "libs.versions.toml",
+    "Cargo.toml", "Cargo.lock", "requirements.txt", "pyproject.toml", "uv.lock",
+    "flake.nix", "flake.lock", "skills-lock.json", "Podfile", "Podfile.lock",
 }
-AUTOMERGE_DENY_SEGMENT_RE = re.compile(
-    r"(?:^|/)(?:auth|billing|crypto|e2ee|identity|metrics|observability|otlp|pairing|posthog|relay|secret|security|tailcat|telemetry|trust)(?:/|_|\.|$)",
+SENSITIVE_PATH = re.compile(
+    r"(?:^|/)(?:architecture|auth|billing|cloudauth|crypto|e2ee|identity|metrics|"
+    r"observability|otlp|pairing|posthog|relay|relayclient|relaycrypto|relayserver|"
+    r"release|releaseinfo|secret|security|tailcat|telemetry|trust)(?:/|_|-|\.|$)",
     re.IGNORECASE,
 )
-TEST_FILE_RE = re.compile(
-    r"(?:_test\.go|\.(?:test|spec)\.[cm]?[jt]sx?|^app/desktop/e2e/cases/.*\.txtar)$",
-    re.IGNORECASE,
+UI_PATH = re.compile(
+    r"(?:^|/)(?:ui|desktopui|boardui|views|screens|components)/|\.(?:tsx|jsx|css|vue|svelte)\Z"
 )
-TIER0_EXACT = {
-    "LESSONS.md",
-    "README.md",
-    "README_zh.md",
-    "CONTRIBUTING.md",
+DOCS_AND_TRANSLATIONS = {
+    "LESSONS.md", "README.md", "README_zh.md", "CONTRIBUTING.md",
     "app/desktop/internal/i18n/locales.json",
-    "nix/package.nix",
-    "nix/unic.nix",
 }
-TIER0_PREFIXES = (
-    "docs/guidelines/",
-    "docs/architecture/",
-    "docs-site/content/docs/",
-    "app/expo/src/i18n/locales/",
-    ".github/ISSUE_TEMPLATE/",
-)
 
 # DevLoop rejects legacy claims without updating them.
 STATUS_LABELS = (
@@ -146,215 +131,92 @@ def has_recent_pr_activity(prs: list[dict[str, Any]], since: dt.datetime | None)
     return False
 
 
-def evaluate_escalation(changed_files: list[str], *, max_files: int = DEFAULT_MAX_L1_FILES) -> dict[str, Any]:
-    """Deterministic L1 -> L3 escalation gate based on changed file paths."""
-    normalized = sorted({path for path in changed_files if path})
-    reasons: list[str] = []
+def _is_documentation_or_translation(path: str) -> bool:
+    return (
+        path in DOCS_AND_TRANSLATIONS
+        or (path.startswith(("docs/guidelines/", "docs-site/content/docs/"))
+            and path.endswith((".md", ".mdx")))
+        or (path.startswith("docs-site/public/images/docs/") and path.endswith(".png"))
+        or (path.startswith("app/expo/src/i18n/locales/") and path.endswith(".json"))
+    )
 
-    contract_hits = [
-        path for path in normalized if any(path.startswith(prefix) for prefix in ESCALATION_PREFIXES)
-    ]
-    if contract_hits:
-        reasons.append(f"touches_contract_or_decision:{contract_hits}")
 
-    if len(normalized) > max_files:
-        reasons.append(f"too_many_files:{len(normalized)}>{max_files}")
+def merge_level(paths: Iterable[str], declared: str = "L0") -> str:
+    """Classify distinct Git paths. A declaration can only raise the level."""
+    if declared not in LEVELS:
+        raise ValueError(f"invalid merge level: {declared!r}")
+    files = paths if isinstance(paths, set) else set(paths)
+    if len(files) >= MAJOR_CHANGE_THRESHOLD:
+        return "L3"
 
-    if ("go.mod" in normalized or "go.sum" in normalized) and not (
-        "nix/package.nix" in normalized and "nix/unic.nix" in normalized
+    local_dirs = set()
+    level = declared
+    for path in files:
+        directory, _, name = path.rpartition("/")
+        if (
+            path == "devloop" or path.startswith(PROTECTED_PREFIXES)
+            or name.endswith((".gradle", ".gradle.kts", ".podspec", ".podspec.json"))
+            or name in PROTECTED_NAMES or SENSITIVE_PATH.search(path)
+            or (path.startswith("engine/") and not path.startswith("engine/internal/"))
+        ):
+            return "L3"
+        if _is_documentation_or_translation(path):
+            continue
+        local_dirs.add(directory)
+        if path.startswith(("app/", "engine/internal/")) or UI_PATH.search(path):
+            level = max(level, "L2")
+
+    if files and not local_dirs and len(files) < MULTI_FILE_THRESHOLD:
+        return level
+    if len(local_dirs) > 1 or len(files) > MAX_LOCAL_FILES:
+        return max(level, "L2")
+    return max(level, "L1")
+
+
+def evaluate_escalation(changed_files: list[str], declared: str = "L0") -> dict[str, Any]:
+    files = set(changed_files)
+    level = merge_level(files, declared)
+    escalate = level in ("L2", "L3")
+    reasons = [f"merge_level:{level}"] if escalate else []
+    if ("go.mod" in files or "go.sum" in files) and not (
+        "nix/package.nix" in files and "nix/unic.nix" in files
     ):
         reasons.append("missing_nix_vendor_hash_update:nix/package.nix,nix/unic.nix")
-
     return {
-        "escalate": bool(reasons),
-        "tier": "L3" if reasons else "L1",
-        "file_count": len(normalized),
+        "escalate": escalate,
+        "level": level,
+        "tier": level,
+        "file_count": len(files),
         "reasons": reasons,
-        "files": normalized,
+        "files": sorted(files),
     }
 
 
-def _is_test_file(path: str) -> bool:
-    return bool(TEST_FILE_RE.search(path))
-
-
-def _is_tier0_file(path: str) -> bool:
-    if path in TIER0_EXACT:
-        return True
-    if any(path.startswith(prefix) for prefix in TIER0_PREFIXES):
-        return True
-    if path.startswith("docs-site/public/images/docs/") and path.lower().endswith(".png"):
-        return True
-    return _is_test_file(path)
-
-
-def _is_automerge_denied(path: str) -> bool:
-    if path in AUTOMERGE_DENY_EXACT:
-        return True
-    if any(path.startswith(prefix) for prefix in AUTOMERGE_DENY_PREFIXES):
-        return True
-    if path.startswith("app/expo/src/") and not path.startswith("app/expo/src/i18n/locales/"):
-        return True
-    if AUTOMERGE_DENY_SEGMENT_RE.search(path) and not _is_test_file(path):
-        return True
-    return False
-
-
-def evaluate_automerge(
-    changed_files: list[str],
-    *,
-    changed_lines: int = 0,
-    head_ref: str = "",
-    same_repo: bool = True,
-    is_draft: bool = False,
-) -> dict[str, Any]:
-    """Deterministic Tier 0 / Tier 1 auto-merge eligibility gate."""
-    normalized = sorted({f.strip() for f in changed_files if f.strip()})
-    reasons: list[str] = []
-
-    if not normalized:
-        return {
-            "eligible": False,
-            "tier": "manual",
-            "file_count": 0,
-            "changed_lines": changed_lines,
-            "reasons": ["empty_diff"],
-            "files": [],
-        }
-
-    if not same_repo:
-        reasons.append("external_fork_pr")
-    if is_draft:
-        reasons.append("draft_pr")
-    if head_ref.startswith("release/"):
-        reasons.append("release_branch_forbidden")
-
-    denied = [p for p in normalized if _is_automerge_denied(p)]
-    if denied:
-        reasons.append(f"denylisted_paths:{denied}")
-
-    if reasons:
-        return {
-            "eligible": False,
-            "tier": "manual",
-            "file_count": len(normalized),
-            "changed_lines": changed_lines,
-            "reasons": reasons,
-            "files": normalized,
-        }
-
-    if all(_is_tier0_file(p) for p in normalized):
-        t0_reasons: list[str] = []
-        if len(normalized) > TIER0_MAX_FILES:
-            t0_reasons.append(f"tier0_too_many_files:{len(normalized)}>{TIER0_MAX_FILES}")
-        if changed_lines > TIER0_MAX_LINES:
-            t0_reasons.append(f"tier0_too_many_lines:{changed_lines}>{TIER0_MAX_LINES}")
-        return {
-            "eligible": not t0_reasons,
-            "tier": "tier0" if not t0_reasons else "manual",
-            "file_count": len(normalized),
-            "changed_lines": changed_lines,
-            "reasons": t0_reasons,
-            "files": normalized,
-        }
-
-    t1_reasons: list[str] = []
-    if len(normalized) > TIER1_MAX_FILES:
-        t1_reasons.append(f"tier1_too_many_files:{len(normalized)}>{TIER1_MAX_FILES}")
-    if changed_lines > TIER1_MAX_LINES:
-        t1_reasons.append(f"tier1_too_many_lines:{changed_lines}>{TIER1_MAX_LINES}")
-    if not any(_is_test_file(p) for p in normalized):
-        t1_reasons.append("tier1_requires_regression_test")
-
-    return {
-        "eligible": not t1_reasons,
-        "tier": "tier1" if not t1_reasons else "manual",
-        "file_count": len(normalized),
-        "changed_lines": changed_lines,
-        "reasons": t1_reasons,
-        "files": normalized,
-    }
-
-
-def run_cmd(args: list[str]) -> str:
-    proc = subprocess.run(args, capture_output=True, text=True, check=False)
-    if proc.returncode != 0:
-        raise RuntimeError(f"command failed ({proc.returncode}): {' '.join(args)}\n{proc.stderr.strip()}")
-    return proc.stdout
+def _git_paths(*args: str) -> list[str]:
+    # Text mode would translate CR and CRLF embedded in file names.
+    data = subprocess.check_output(["git", *args])
+    return [os.fsdecode(path) for path in data.split(b"\0") if path]
 
 
 def cmd_check_escalation(args: argparse.Namespace) -> int:
-    if args.files:
-        changed = [path.strip() for path in args.files]
-    else:
+    changed = args.files
+    if changed is None:
         # Include the old path when a rename leaves a protected directory.
-        tracked = run_cmd(["git", "diff", "--name-only", "--no-renames", "-z", args.base])
-        untracked = run_cmd(["git", "ls-files", "--others", "--exclude-standard", "-z"])
-        changed = (tracked + untracked).split("\0")
-    result = evaluate_escalation(changed, max_files=args.max_files)
-    print(json.dumps(result, indent=2, ensure_ascii=False))
+        changed = _git_paths("diff", "--name-only", "--no-renames", "-z", args.base, "--")
+        changed.extend(_git_paths("ls-files", "--others", "--exclude-standard", "-z"))
+    result = evaluate_escalation(changed, args.level)
+    print(json.dumps(result, indent=2))
     return 3 if result["escalate"] else 0
-
-
-def _git_numstat_lines(base: str) -> int:
-    total = 0
-    for line in run_cmd(["git", "diff", "--numstat", base]).splitlines():
-        parts = line.split("\t")
-        if len(parts) < 2:
-            continue
-        for val in parts[:2]:
-            if val.isdigit():
-                total += int(val)
-    return total
-
-
-def cmd_check_automerge(args: argparse.Namespace) -> int:
-    if args.files:
-        changed = args.files
-        changed_lines = args.changed_lines if args.changed_lines is not None else 0
-    else:
-        changed = run_cmd(["git", "diff", "--name-only", args.base]).splitlines()
-        untracked = run_cmd(["git", "ls-files", "--others", "--exclude-standard"]).splitlines()
-        changed.extend(untracked)
-        changed_lines = args.changed_lines if args.changed_lines is not None else _git_numstat_lines(args.base)
-
-    head_ref = args.head_ref
-    if not head_ref:
-        try:
-            head_ref = run_cmd(["git", "rev-parse", "--abbrev-ref", "HEAD"]).strip()
-        except RuntimeError:
-            head_ref = ""
-
-    result = evaluate_automerge(
-        changed,
-        changed_lines=changed_lines,
-        head_ref=head_ref,
-        same_repo=not args.external_fork,
-        is_draft=args.draft,
-    )
-    print(json.dumps(result, indent=2, ensure_ascii=False))
-    return 0 if result["eligible"] else 4
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Local change classification")
     sub = parser.add_subparsers(dest="command", required=True)
-
-    p_esc = sub.add_parser("check-escalation", help="Deterministic L1 -> L3 escalation check on diff")
-    p_esc.add_argument("--base", default="HEAD", help="Git diff base ref (default: HEAD)")
-    p_esc.add_argument("--max-files", type=int, default=DEFAULT_MAX_L1_FILES)
-    p_esc.add_argument("--files", nargs="*", help="Explicit file list instead of git diff")
-    p_esc.set_defaults(func=cmd_check_escalation)
-
-    p_am = sub.add_parser("check-automerge", help="Deterministic Tier 0 / Tier 1 auto-merge eligibility gate")
-    p_am.add_argument("--base", default="origin/main", help="Git diff base ref (default: origin/main)")
-    p_am.add_argument("--files", nargs="*", help="Explicit file list instead of git diff")
-    p_am.add_argument("--changed-lines", type=int, help="Explicit total added+deleted lines")
-    p_am.add_argument("--head-ref", default="", help="PR head branch name")
-    p_am.add_argument("--external-fork", action="store_true", help="Mark PR as originating from an external fork")
-    p_am.add_argument("--draft", action="store_true", help="Mark PR as draft")
-    p_am.set_defaults(func=cmd_check_automerge)
-
+    check = sub.add_parser("check-escalation", help="Report the merge level and exit 3 for L2 or L3")
+    check.add_argument("--base", default="HEAD", help="Git diff base ref (default: HEAD)")
+    check.add_argument("--level", choices=LEVELS, default="L0", help="Minimum merge level")
+    check.add_argument("--files", nargs="*", help="Explicit file list instead of git diff")
+    check.set_defaults(func=cmd_check_escalation)
     return parser
 
 

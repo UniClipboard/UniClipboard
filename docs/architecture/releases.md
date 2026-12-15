@@ -334,7 +334,7 @@ artifact names.
 The changelog job accepts the Lody GitHub App by account ID for scheduled Daily
 Alpha runs from this repository's `main` branch. Manual preparation uses the
 Codex Action's default repository write-access check.
-The repository bot requests a merge at the exact prepared head after **PR
+The [DevLoop integration entry](../../tools/issuebus/integration.py) accepts Daily Alpha from the release workflow without human approval. It requests a merge at the exact prepared head after **PR
 checks** and **Release checks** pass. Failed checks or a changed head stop the
 automatic merge. GitHub's branch rules still apply. Desktop follows its joint
 CLI release flow, Android follows its GitHub and Alpha updater delivery flow,

@@ -46,7 +46,7 @@ Apply the DevLoop claim, renewal, warning and takeover policy. Every new owner r
 
 ## Execution and gates
 
-Keep L1 inline, L2 independently verified when needed and L3 coordinated across planning, implementation and verification. Reuse escalation checks. A level change preserves valid evidence. Apply the existing contract approval boundary before implementation. Record prior approval rather than asking twice.
+Keep L0 and L1 inline, L2 independently verified and L3 coordinated across planning, implementation and verification. Reuse escalation checks. A level change preserves valid evidence. Apply the existing contract approval boundary before implementation. Record prior approval rather than asking twice.
 
 - Gate 1 covers scope, invariants, dependencies, failure cases, performance risk and necessary human decisions.
 - Gate 2 covers builds, applicable tests, lint, architecture, documentation and checks selected from the actual diff.
@@ -59,7 +59,7 @@ Use the [benchmark skill](../../../.agents/skills/bench/SKILL.md) and existing E
 
 ## L1 delivery
 
-Use a fresh single worker for one bounded local fix. Record the short plan and expected paths at direct readiness. Batch enrollment and gate decisions in the existing per-issue queue. Preserve every revision, precondition, observation and failure. Publish completed receipts together. Follow one ready PR and reuse successful checks for the same candidate. Stop on scope expansion or invalid evidence. Require explicit merge intent. Confirm the integration commit through the writer.
+Use a fresh single worker for one bounded local fix. Record the short plan and expected paths at direct readiness. Batch enrollment and gate decisions in the existing per-issue queue. Preserve every revision, precondition, observation and failure. Publish completed receipts together. Follow one ready PR and reuse successful checks for the same candidate. Stop on scope expansion or invalid evidence. Treat confirmed Gate 4 approval as the delivery request. DevLoop automatically integrates L0 and L1, and L2 after independent Gate 3 verification. L3 requires human approval and manual integration. Daily Alpha has standing approval through the dedicated release workflow. Confirm the integration commit through the writer.
 
 Track calls, cached and uncached input, output and total tokens locally. Use 30 calls, one million total tokens and 50,000 uncached input tokens as advisory limits. Compact the handoff and reassess scope when exceeded. Measure issue creation to confirmed closure separately from implementation cost.
 

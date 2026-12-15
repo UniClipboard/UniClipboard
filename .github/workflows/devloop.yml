@@ -36,8 +36,17 @@ jobs:
           permission-pull-requests: read
           permission-statuses: read
       - name: Validate and commit one request
+        id: transition
         env:
           GH_TOKEN: ${{ steps.writer.outputs.token }}
           ISSUE: ${{ inputs.issue }}
           REQUEST: ${{ inputs.request }}
         run: python3 -B tools/issuebus/authority.py
+      - name: Apply DevLoop merge policy to the confirmed approval
+        if: steps.transition.outputs.integrate == 'true'
+        env:
+          GH_TOKEN: ${{ steps.writer.outputs.token }}
+          REPO_BOT_TOKEN: ${{ secrets.REPO_BOT_TOKEN }}
+          ISSUE: ${{ inputs.issue }}
+          REQUEST: ${{ inputs.request }}
+        run: python3 -B tools/issuebus/integration.py

@@ -3,6 +3,7 @@
 import re
 from datetime import timedelta
 from shared import (
+    LEVELS,
     DEFAULT_LEASE_MINUTES,
     DEFAULT_GRACE_MINUTES,
     parse_rfc3339,
@@ -195,6 +196,7 @@ def apply(state, request):
             and len(set(required)) == len(required),
             "invalid outcomes",
         )
+        require(data.get("level", "L0") in LEVELS, "invalid merge level")
         channels = data["channels"]
         require(
             isinstance(channels, list)
@@ -204,6 +206,7 @@ def apply(state, request):
         )
         state.update(
             phase="triage",
+            level=data.get("level", "L0"),
             channels=channels,
             required=data["required"],
             published={},

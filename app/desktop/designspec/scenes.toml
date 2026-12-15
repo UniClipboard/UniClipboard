@@ -94,12 +94,22 @@ id = "language_selector"
 role = "popup_button"
 name_key = "界面语言"
 
+[[scenes.anchors]]
+id = "device_name_input"
+role = "text_field"
+name_key = "设备名称"
+
 [[scenes.constraints]]
 id = "SPEC-SETTINGS-LANG-BG"
 rule = "interior_color_matches_token"
 target = "language_selector"
 token = "background-primary-default"
 tolerance_rgb = 6
+
+[[scenes.constraints]]
+id = "SPEC-SETTINGS-DEVICE-NAME-BLEED"
+rule = "no_text_bleed"
+target = "device_name_input"
 
 [[scenes]]
 id = "settings:appearance"

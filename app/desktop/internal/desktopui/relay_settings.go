@@ -172,7 +172,9 @@ func (d *viewState) relayURLRow(k desktopkit.Kit, cfg *config.Config, save func(
 				Label: d.tr("服务地址"), Placeholder: relayclient.DefaultURL, Disabled: l.showBusy() || syncPaused,
 				Error: d.relay.urlErr, OnSubmit: submit,
 			})
-			k.TextField(props)
+			ui.Box().Key("relay-url-box").Style(s.Width(220)).Children(func() {
+				k.TextField(props)
+			})
 			k.Button(d.tr("保存"), desktopkit.ButtonProps{
 				Size:     desktopkit.SizeSmall,
 				Disabled: l.showBusy() || syncPaused,

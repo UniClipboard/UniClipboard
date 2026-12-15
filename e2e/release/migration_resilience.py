@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Real CLI importer resilience on synthetic, frozen Rust encrypted data."""
 import argparse
+from contextlib import closing
 import errno
 import hashlib
 import http.client
@@ -100,8 +101,15 @@ def main():
                 if stream and not stream.closed:
                     stream.close()
 
+    def open_offline_target(target):
+        path = target / "unic.db"
+        uri = path.as_uri() + "?mode=ro"
+        if not any(path.with_name(path.name + suffix).exists() for suffix in ("-wal", "-journal")):
+            uri += "&immutable=1"
+        return closing(sqlite3.connect(uri, uri=True))
+
     def target_state(target):
-        with sqlite3.connect(f"file:{target / 'unic.db'}?mode=ro", uri=True) as db:
+        with open_offline_target(target) as db:
             assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
             return (db.execute("SELECT count(*) FROM clip_items").fetchone()[0],
                     db.execute("SELECT count(*) FROM history_imports").fetchone()[0],
@@ -252,7 +260,7 @@ def main():
             recovered = run(source, full_target, fixture["passphrase"])
             receipt["reports"]["enospc_recovery"] = recovered
             check("freeing space permits complete verified recovery", recovered["status"] == "complete" and recovered["verified"] == args.records and target_state(full_target) == (args.records + seed_count,) * 3)
-            with sqlite3.connect(f"file:{full_target / 'unic.db'}?mode=ro", uri=True) as db:
+            with open_offline_target(full_target) as db:
                 retained = db.execute("SELECT count(*) FROM history_imports m JOIN clip_items i ON i.id=m.history_id WHERE m.record_id='seed-retained'").fetchone()[0]
             check("disk recovery retains unrelated seed and avoids eviction", seed_count == retained == 1)
             receipt["limited_filesystem_capacity_bytes"] = capacity

@@ -157,21 +157,14 @@ func (s *Service) projectDevice(d store.Device, bs []store.Binding, links map[ap
 }
 
 func (s *Service) ListDevices() ([]api.Device, *fault.Error) {
-	ds, err := s.st.Devices()
+	ds, bindings, err := s.st.DevicesWithBindings()
 	if err != nil {
 		return nil, StoreError(err)
 	}
 	links := s.peerLinks()
 	out := make([]api.Device, 0, len(ds))
 	for _, d := range ds {
-		if d.Trust == store.TrustRevoked {
-			continue
-		}
-		bs, err := s.st.Bindings(d.ID)
-		if err != nil {
-			return nil, StoreError(err)
-		}
-		out = append(out, s.projectDevice(d, bs, links))
+		out = append(out, s.projectDevice(d, bindings[d.ID], links))
 	}
 	return out, nil
 }

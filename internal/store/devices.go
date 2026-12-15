@@ -216,7 +216,11 @@ func (s *Store) RevokedDevices() ([]Device, error) {
 
 // Devices lists every device except revoked tombstones, by creation order.
 func (s *Store) Devices() ([]Device, error) {
-	rows, err := s.db.Query(`SELECT ` + deviceCols + ` FROM devices WHERE trust <> 'revoked' ORDER BY created_ms, id`)
+	return listDevices(s.db)
+}
+
+func listDevices(q queryer) ([]Device, error) {
+	rows, err := q.Query(`SELECT ` + deviceCols + ` FROM devices WHERE trust <> 'revoked' ORDER BY created_ms, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -230,6 +234,36 @@ func (s *Store) Devices() ([]Device, error) {
 		out = append(out, d)
 	}
 	return out, rows.Err()
+}
+
+// DevicesWithBindings reads the visible devices and their ordered bindings
+// from one SQLite snapshot. listDevices closes the first cursor before reuse.
+func (s *Store) DevicesWithBindings() ([]Device, map[string][]Binding, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	ds, err := listDevices(tx)
+	if err != nil || len(ds) == 0 {
+		return ds, nil, err
+	}
+	rows, err := tx.Query(`SELECT ` + bindingCols + ` FROM device_bindings
+ WHERE device_id IN (SELECT id FROM devices WHERE trust <> 'revoked')
+ ORDER BY device_id, created_ms, id`)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	byDevice := make(map[string][]Binding, len(ds))
+	for rows.Next() {
+		b, err := scanBinding(rows)
+		if err != nil {
+			return nil, nil, err
+		}
+		byDevice[b.DeviceID] = append(byDevice[b.DeviceID], b)
+	}
+	return ds, byDevice, rows.Err()
 }
 
 func (s *Store) bumpDevice(id string, expected int64, set string, args ...any) (Device, error) {

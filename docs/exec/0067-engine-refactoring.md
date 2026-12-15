@@ -143,3 +143,7 @@ All six candidates had only declarations in repository Go files. Removed them an
 ### Step 2 (parent `c54b05854`)
 
 The Engine now supplies its immutable ID directly. Seven race-enabled subscription and device checks passed. The pre-change benchmark fixture measures subscribe and close without the first public Snapshot. Run `go test ./engine -run "^$" -bench BenchmarkSubscribeDevices -benchtime=100x -count=3`. With 100 devices the median changed from 9,229 to 9,158 allocations and from 491,348 to 457,785 bytes per operation. Median time was 1.75 vs 1.89 ms. No latency improvement claimed.
+
+### Step 3 (parent `fb821df80`)
+
+Device and binding reads now share a transaction. The list path executes one SELECT for zero devices and two otherwise by inspection. The store and Engine race checks matching Device, Binding, Subscribe, Subscription, Snapshot or TrustSurvivesRestart passed. The same 100-device benchmark recorded 4,426 allocations, 298,151 bytes and 0.467 ms per operation (medians). Lock duration was not measured separately.

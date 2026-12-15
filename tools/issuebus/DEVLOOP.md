@@ -9,7 +9,9 @@ delayed resume job can still be in flight after a scan shows no owner.
 
 1. Run `./devloop doctor` and check the target repository with `gh repo view`.
 2. Run `./devloop scan`. It lists warnings, takeovers, resumptions and claims
-   in that order. Read the intent and acceptance criteria with
+   in that order. Each unreadable or unconfirmed issue produces a JSON
+   diagnostic on stderr. Check those issues separately. A partial result
+   cannot establish that all work is idle. Read the intent and acceptance criteria with
    `gh issue view NUMBER`. Match platform and device requirements against
    actual access. Discovery does not authorize a device or publication.
 3. Run `./devloop status NUMBER`, `./devloop next NUMBER` and

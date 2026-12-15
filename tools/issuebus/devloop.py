@@ -239,6 +239,21 @@ def inspect(issue, lookup=None, pull_snapshot=None):
     )
 
 
+INPUT_ERRORS = (
+    OSError,
+    subprocess.TimeoutExpired,
+    KeyError,
+    ValueError,
+    TypeError,
+    IndexError,
+    AttributeError,
+)
+
+
+def diagnostic(error):
+    return str(error) if type(error) is ValueError else "invalid or unavailable input"
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
@@ -261,6 +276,7 @@ def main():
     repo = None
     if args.fixture:
         issues = json.loads(args.fixture.read_text())
+        numbers = [i["number"] for i in issues]
     else:
         repo = (
             args.repo
@@ -300,7 +316,7 @@ def main():
                 if "pull_request" not in item
             ]
         )
-        issues = [read_issue(repo, n) for n in numbers]
+        issues = []
     index = {i["number"]: i for i in issues}
 
     def lookup(n):
@@ -316,18 +332,24 @@ def main():
     if args.cmd == "scan":
         priority = ("warn", "takeover", "resume", "claim")
         rows = []
-        for issue in issues:
-            if MANAGED not in labels(issue) or issue["state"] != "open":
+        for n in numbers:
+            try:
+                issue = lookup(n)
+                if MANAGED not in labels(issue) or issue["state"] != "open":
+                    continue
+                row = inspect(issue, lookup, snapshot)
+            except INPUT_ERRORS as error:
+                print(
+                    json.dumps(dict(number=n, error=diagnostic(error))), file=sys.stderr
+                )
                 continue
-            row = inspect(issue, lookup, snapshot)
             for rank, action in enumerate(priority):
                 if action in row["actions"]:
                     rows.append((rank, row))
                     break
         return [row for _, row in sorted(rows, key=lambda item: item[0])]
-    matches = [item for item in issues if item["number"] == number]
-    require(len(matches) == 1, "expected one issue")
-    result = inspect(matches[0], lookup, snapshot)
+    require(numbers.count(number) == 1, "expected one issue")
+    result = inspect(lookup(number), lookup, snapshot)
     if args.cmd == "status":
         return result
     return result["actions" if args.cmd == "next" else "drift"]
@@ -336,22 +358,6 @@ def main():
 if __name__ == "__main__":
     try:
         print(json.dumps(main(), sort_keys=True))
-    except (
-        OSError,
-        subprocess.TimeoutExpired,
-        KeyError,
-        ValueError,
-        TypeError,
-        IndexError,
-        AttributeError,
-    ) as error:
-        print(
-            json.dumps(
-                {
-                    "error": str(error)
-                    if type(error) is ValueError
-                    else "invalid or unavailable input"
-                }
-            )
-        )
+    except INPUT_ERRORS as error:
+        print(json.dumps({"error": diagnostic(error)}))
         sys.exit(1)

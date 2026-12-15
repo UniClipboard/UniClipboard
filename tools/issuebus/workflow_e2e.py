@@ -64,6 +64,10 @@ def fake(args):
         return dict(permission="admin", user=dict(type="User"))
     if "git/blobs/" in endpoint:
         return dict(content=base64.b64encode((root / "receipt").read_bytes()).decode())
+    if endpoint.endswith("issues?labels=devloop&per_page=100"):
+        return [[dict(number=2), dict(number=1)]]
+    if endpoint.endswith("/issues/2"):
+        sys.exit(1)
     if endpoint.endswith("/issues/1"):
         race = root / "race"
         count = len(issue["history"])
@@ -143,6 +147,20 @@ def run():
                 )
                 assert cli("next", "1") == ["merge"]
             execute(item)
+            if item["action"] == "ready":
+                mixed = subprocess.run(
+                    [root / "devloop", "--repo", "test/repo", "scan"],
+                    cwd=home,
+                    env=env,
+                    text=True,
+                    capture_output=True,
+                    check=True,
+                )
+                assert [row["number"] for row in json.loads(mixed.stdout)] == [1]
+                assert json.loads(mixed.stderr) == {
+                    "number": 2,
+                    "error": "GitHub request failed",
+                }
         snapshot = home / "snapshot.json"
         snapshot.write_text(json.dumps([json.loads(path.read_text())]))
         report = cli("status", "1")

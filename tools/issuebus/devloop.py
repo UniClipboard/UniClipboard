@@ -72,6 +72,8 @@ def active_pr(state, issue, prs, now):
 
 MARKER = "<!-- unic-devloop: "
 MANAGED = "devloop"
+BOT_ID = 369410763
+APP_ID = 6231015
 PHASES = {"triage", "cancelled"} | {dest for _, dest in EDGES.values()}
 LABELS = {"status:" + name for name in PHASES} | {
     "blocked:" + name for name in BLOCKERS
@@ -109,8 +111,8 @@ def events_for(issue):
         require(
             # Pin both GitHub.com identities independently of the issue content.
             author.get("type") == "Bot"
-            and author.get("id") == 369410763
-            and (comment.get("performed_via_github_app") or {}).get("id") == 6231015
+            and author.get("id") == BOT_ID
+            and (comment.get("performed_via_github_app") or {}).get("id") == APP_ID
             and body.count(MARKER) == 1
             and body.endswith(" -->")
             and comment["created_at"] == comment["updated_at"],
@@ -126,6 +128,26 @@ def labels(issue):
     return {label["name"] for label in issue["labels"]}
 
 
+def blocker_events(repo, number):
+    latest = {}
+    for event in pages(f"repos/{repo}/issues/{number}/events?per_page=100"):
+        if event["event"] not in {"labeled", "unlabeled"}:
+            continue
+        name = event["label"]["name"]
+        latest.pop(name, None)
+        app = event.get("performed_via_github_app")
+        # GitHub can omit App attribution on label events from the pinned bot.
+        if (
+            event["event"] == "labeled"
+            and (event.get("actor") or {}).get("id") == BOT_ID
+            and (app is None or app.get("id") == APP_ID)
+            and type(event.get("id")) is int
+            and event["id"] > 0
+        ):
+            latest[name] = event["id"]
+    return latest
+
+
 def read_issue(repo, number):
     path = f"repos/{repo}/issues/{number}"
     # A comment can land between GETs. Never combine old labels with new history.
@@ -134,6 +156,8 @@ def read_issue(repo, number):
         require("pull_request" not in issue, "expected issue")
         issue["history"] = pages(path + "/comments?per_page=100")
         if len(issue["history"]) == issue["comments"]:
+            if any(name.startswith("blocked:") for name in labels(issue) & LABELS):
+                issue["blocker_events"] = blocker_events(repo, number)
             return issue
     raise ValueError("issue changed during read")
 
@@ -148,13 +172,14 @@ def dependencies(number, deps, lookup):
         if child in visited:
             return
         issue = lookup(child)
-        state = replay(events_for(issue))
+        history = events_for(issue)
+        state = replay(history)
         require(state["revision"], "unmanaged dependency")
         if (
             not state["closed"]
             or state["phase"] == "cancelled"
             or issue["state"] != "closed"
-            or holds_for(labels(issue), state)
+            or holds_for(issue, history)
         ):
             pending.add(child)
         stack.add(child)
@@ -168,13 +193,19 @@ def dependencies(number, deps, lookup):
     return sorted(pending)
 
 
-def holds_for(actual, state):
-    manual = {
-        name
-        for name in actual
-        if name.startswith("blocked:") and name not in state.get("labels", [])
+def holds_for(issue, history):
+    actual = labels(issue)
+    blocked = {name for name in actual if name.startswith("blocked:")}
+    if not blocked:
+        return actual & HOLDS
+    # A recorded blocker can outlive unblock/cancel, or be replaced by a human.
+    recorded = {
+        "blocked:" + event["data"]["reason"]
+        for event in history
+        if event["action"] == "block"
     }
-    return manual | (actual & HOLDS)
+    managed = recorded & issue.get("blocker_events", {}).keys()
+    return (blocked - managed) | (actual & HOLDS)
 
 
 def merge_recovery(issue, state):
@@ -189,10 +220,11 @@ def merge_recovery(issue, state):
 
 def inspect(issue, lookup=None, pull_snapshot=None):
     actual = labels(issue)
-    state = replay(events_for(issue))
+    history = events_for(issue)
+    state = replay(history)
     require(state["revision"], "no confirmed history")
     desired = set(state["labels"]) | {MANAGED}
-    holds = sorted(holds_for(actual, state))
+    holds = sorted(holds_for(issue, history))
     missing = sorted(set(state["channels"]) - state["published"].keys())
     actions = ["merge"] if not holds and merge_recovery(issue, state) else []
     if not state["closed"] and not holds and issue["state"] == "open":

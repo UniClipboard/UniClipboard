@@ -10,6 +10,7 @@ from urllib.parse import quote
 
 from devloop import (
     active_pr,
+    blocker_events,
     open_pulls,
     holds_for,
     MANAGED,
@@ -38,12 +39,15 @@ def verify_blob(repo, evidence):
     return base64.b64decode(blob["content"])
 
 
-def project(issue, write):
+def project(issue, write, repo):
     report = inspect(issue)
     drift = report["drift"]
     if drift["add"]:
         write("POST", "/labels", labels=drift["add"])
     for name in drift["remove"]:
+        if name.startswith("blocked:"):
+            current = blocker_events(repo, issue["number"])
+            require(current.get(name) == issue["blocker_events"][name], "explicit hold")
         write("DELETE", "/labels/" + quote(name, safe=""))
     if drift["closure"]:
         require(report["state"]["closed"], "manual closure requires reconciliation")
@@ -54,10 +58,10 @@ def process(issue, request, actor, write, now=None, repo=None):
     require(MANAGED in labels(issue), "issue not enrolled")
     history = events_for(issue)
     state = replay(history)
-    require(not holds_for(labels(issue), state), "explicit hold")
+    require(not holds_for(issue, history), "explicit hold")
     if request["action"] == "reconcile":
         require(request["revision"] == state["revision"], "stale reconciliation")
-        project(issue, write)
+        project(issue, write, repo)
         return
     require(
         set(request) == {"v", "id", "revision", "action", "data"},
@@ -67,7 +71,7 @@ def process(issue, request, actor, write, now=None, repo=None):
     previous = next((e for e in history if e["id"] == event["id"]), None)
     if previous is not None:
         require(previous == dict(event, at=previous["at"]), "conflicting request")
-        project(issue, write)
+        project(issue, write, repo)
         return
     require(
         issue["state"] == "open"
@@ -188,11 +192,7 @@ def process(issue, request, actor, write, now=None, repo=None):
     comment = write("POST", "/comments", body=body)
     issue["history"].append(comment)
     require(inspect(issue)["state"] == result, "unconfirmed comment")
-    if action == "unblock":
-        name = "blocked:" + event["data"]["reason"]
-        if name in labels(issue):
-            write("DELETE", "/labels/" + quote(name, safe=""))
-    project(issue, write)
+    project(issue, write, repo)
 
 
 def main():

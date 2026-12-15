@@ -69,6 +69,13 @@ def fake(args):
         return [[dict(number=2), dict(number=1)]]
     if endpoint.endswith("/issues/2"):
         sys.exit(1)
+    if endpoint.endswith("/events?per_page=100"):
+        return [
+            [
+                dict(id=i, event="labeled", actor=dict(id=369410763), label=label)
+                for i, label in enumerate(issue["labels"], 1)
+            ]
+        ]
     if endpoint.endswith("/issues/1"):
         race = root / "race"
         count = len(issue["history"])

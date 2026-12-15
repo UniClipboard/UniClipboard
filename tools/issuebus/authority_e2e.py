@@ -6,15 +6,18 @@ import json
 from threading import Lock
 from datetime import datetime, timezone, timedelta
 from urllib.parse import unquote
+from unittest.mock import patch
 
 from authority import process
-from devloop import inspect, labels
+from devloop import inspect, labels, read_issue
 from recovery_e2e import fixture
 
 
 def main():
     issue = fixture([])
     lock = Lock()
+    events = []
+    interrupt = None
 
     def write(method, path, **data):
         if path == "/comments":
@@ -31,17 +34,32 @@ def main():
             if fail:
                 raise InterruptedError
             issue["labels"].extend(dict(name=n) for n in data["labels"])
+            for name in data["labels"]:
+                events.append(
+                    dict(
+                        id=len(events) + 1,
+                        event="labeled",
+                        label=dict(name=name),
+                        actor=dict(id=369410763),
+                        performed_via_github_app=None,
+                    )
+                )
         elif method == "DELETE":
-            issue["labels"].remove(dict(name=unquote(path.split("/")[-1])))
+            name = unquote(path.split("/")[-1])
+            if name == interrupt:
+                raise InterruptedError
+            issue["labels"].remove(dict(name=name))
+        elif method == "PATCH":
+            issue.update(data)
         else:
             raise AssertionError(path)
 
     now = datetime(2026, 12, 15, tzinfo=timezone.utc)
 
-    def send(actor, action, revision, **data):
+    def send(actor, action, revision, repo=None, **data):
         with lock:
             process(
-                deepcopy(issue),
+                read_issue(repo, 1) if repo else deepcopy(issue),
                 dict(
                     v=1,
                     id=actor + str(revision),
@@ -52,6 +70,7 @@ def main():
                 actor,
                 write,
                 now,
+                repo,
             )
 
     fail = False
@@ -113,7 +132,86 @@ def main():
     else:
         raise AssertionError("accepted stale owner")
     assert inspect(issue)["state"]["generation"] == 2
-    print(json.dumps(inspect(issue), sort_keys=True))
+    report = inspect(issue)
+
+    repo = "example/project"
+    path = f"repos/{repo}/issues/1"
+    reads = 0
+    replacement = None
+
+    def api(*args):
+        nonlocal reads
+        if args == ("api", path):
+            return json.dumps(dict(issue, comments=len(issue["history"])))
+        if args == ("api", "--paginate", "--slurp", path + "/comments?per_page=100"):
+            return json.dumps([issue["history"]])
+        assert args == ("api", "--paginate", "--slurp", path + "/events?per_page=100")
+        reads += 1
+        if replacement and reads == 2:
+            events.append(replacement)
+        return json.dumps([events[:1], events[1:]])
+
+    with patch("devloop.gh", api):
+        send("lead", "block", 6, repo, reason="decision")
+        assert reads == 0
+        blocked = deepcopy(issue)
+        original = events[-1]
+        for action in ("unblock", "cancel"):
+            issue = deepcopy(blocked)
+            events = [original]
+            data = dict(reason="decision") if action == "unblock" else {}
+            revision = 7
+            if action == "cancel":
+                send("lead", "block", revision, repo, reason="device")
+                events[-1]["performed_via_github_app"] = dict(id=6231015)
+                revision += 1
+            interrupt = "blocked:device" if action == "cancel" else "blocked:decision"
+            try:
+                send("lead", action, revision, repo, **data)
+            except InterruptedError:
+                pass
+            else:
+                raise AssertionError("missing blocker deletion")
+            assert len(issue["history"]) == revision + 1 and interrupt in labels(issue)
+            if action == "cancel":
+                assert "blocked:decision" not in labels(issue)
+            name, interrupt = interrupt, None
+            stale = deepcopy(issue)
+            recorded = events[:]
+            for retry in (True, False):
+                issue = deepcopy(stale)
+                reads = 0
+                if retry:
+                    send("lead", action, revision, repo, **data)
+                else:
+                    send("lead", "reconcile", revision + 1, repo)
+                assert reads == 2 and name not in labels(issue)
+                assert len(issue["history"]) == revision + 1
+                assert issue["state"] == ("closed" if action == "cancel" else "open")
+
+            latest = next(e for e in reversed(recorded) if e["label"]["name"] == name)
+            human = dict(latest, id=100, actor=dict(id=42))
+            for change, replacement in (
+                (human, None),
+                (dict(latest, actor=None), None),
+                (dict(latest, id=None), None),
+                (dict(latest, event="unlabeled"), None),
+                (dict(latest, performed_via_github_app=dict(id=42)), None),
+                (None, human),
+                (None, dict(latest, id=101)),
+            ):
+                issue = deepcopy(stale)
+                events = recorded + [change] if change else recorded[:]
+                reads = 0
+                try:
+                    send("lead", "reconcile", revision + 1, repo)
+                except ValueError as err:
+                    assert "hold" in str(err)
+                else:
+                    raise AssertionError("ignored a replacement or unknown hold")
+                assert name in labels(issue) and issue["state"] == "open"
+            replacement = None
+    print(json.dumps(report, sort_keys=True))
 
 
 if __name__ == "__main__":

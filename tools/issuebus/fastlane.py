@@ -400,16 +400,7 @@ def execute(repo, args):
         )
     merged = current()
     require(merged["state"] == "MERGED", "integration pending")
-    # PR closure starts conditional jobs after GitHub reports MERGED.
-    # Wait for the repository lifecycle run and re-read the optional skips.
-    for _ in range(30):
-        checks = checks_with_requirements(repo, c, gh)
-        if any(
-            row.get("name") == "sync-on-pr-closed" and row.get("status") == "COMPLETED"
-            for row in checks
-        ):
-            break
-        time.sleep(5)
+    # Re-read conditional jobs at integration without waiting for a specific job.
     extra = {k: v for k, v in policies(repo, c).items() if k not in c["skips"]}
     data = dict(commit=merged["mergeCommit"]["oid"], generation=generation, skips=extra)
     validate_pr(repo, n, c, "merge", data)

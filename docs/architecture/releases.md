@@ -117,13 +117,13 @@ checks `/v1/android/{stable,alpha}.json`, verifies downloaded APK SHA-256
 digests natively, and launches the system installer via `FileProvider`. When
 `publish` is enabled, a separate `Production` delivery job stages an immutable
 GitHub Release (`android/v<version>-build.<build>`, prerelease for `alpha`),
-uploads the `arm64-v8a` APK and `candidate.json` to R2 with create-only conditional writes
-under `artifacts/android/<version>/build.<build>/`, registers the numbered
-build in FlareRelease, optionally promotes `android/alpha` or `android/stable`
-with public `/v1/android/<channel>.json` read-back, and publishes the GitHub
-Release. The GitHub Release lists each APK and includes its SHA-256 checksum.
-Users on 32-bit ARM devices install and update the `armeabi-v7a` APK manually
-from GitHub Releases. Both APKs require Android 11 (API 30) or later.
+uploads each APK and its candidate receipt to R2 with create-only conditional writes
+under `artifacts/android/<version>/build.<build>/`, and registers all APKs in one
+numbered FlareRelease build. Promotion to `android/alpha` or `android/stable`
+checks the complete public APK list against the candidates, including each ABI,
+filename, download URL and SHA-256. GitHub Releases lists the same APKs and checksums.
+The website lists the Stable APKs. The in-app updater selects the first available
+ABI in Android's supported ABI order. Both ARM variants require Android 11 (API 30) or later.
 An optional `publish_play` flag uploads the signed AAB to Google Play
 (`internal`, `alpha`, or `production`). The GitHub Release and numbered FlareRelease
 build use the English and Simplified Chinese bodies from the Android Markdown

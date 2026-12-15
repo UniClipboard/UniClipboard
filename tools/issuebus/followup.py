@@ -36,10 +36,10 @@ query($owner:String!, $name:String!, $number:Int!, $endCursor:String) {
 
 def eligible(pr, thread):
     if thread["isResolved"] or thread["isOutdated"]:
-        return
+        return None
     rows = thread["comments"]["nodes"]
     if not rows:
-        return
+        return None
     item = rows[0]
     review = item.get("pullRequestReview") or {}
     if (
@@ -51,6 +51,7 @@ def eligible(pr, thread):
         and re.search(r"\b(Minor|Major|Critical|Trivial)\*\*", item["body"])
     ):
         return int(item["databaseId"])
+    return None
 
 
 def enroll(repo, number, cid, existing):

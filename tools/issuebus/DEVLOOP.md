@@ -86,7 +86,7 @@ event and revision before continuing. Use the same envelope with action
 | evidence | Supply generation, gate and a non-passing observation. Preserve the first failure. |
 | verify, approve | Supply generation and Gate 3 or Gate 4 evidence. Approval may include skips keyed by job name with policy and reason. Only completed neutral or skipped checks explicitly reported as optional by GitHub are eligible. Never excuse a required check. |
 | repair, requeue | Supply generation. Identify the recurring problem for repair. Set architecture to true for an architectural conflict. Requeue only after unmerged closure. |
-| merge | Supply generation and actual merge commit as commit. Avoid closing references for multi-PR or release-bound work. |
+| merge | Supply generation and actual merge commit as commit. For new optional jobs that appear on closure, supply additional skips with a policy and reason per job. Keep approved entries unchanged. Avoid closing references for multi-PR or release-bound work. |
 | publish, release | Administrators record publication and final verification. Neither action performs publication. |
 | cancel | An administrator confirms cancellation. |
 

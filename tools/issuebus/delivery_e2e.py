@@ -97,6 +97,22 @@ def main():
     run("merge", False)
     pr.update(state="MERGED", mergeCommit={"oid": data["commit"]})
     run("merge", True)
+    # Closing a PR can add conditional jobs after Gate 4 has been recorded.
+    job.update(name="resume-on-command", conclusion="SKIPPED", isRequired=False)
+    pr["statusCheckRollup"].append(job)
+    run("merge", False)
+    data["skips"] = {job["name"]: dict(policy="legacy only", reason="")}
+    run("merge", False)
+    data["skips"][job["name"]]["reason"] = "managed issue"
+    run("merge", True)
+    job["isRequired"] = True
+    run("merge", False)
+    job["isRequired"] = False
+    for conclusion in ("FAILURE", "CANCELLED"):
+        job["conclusion"] = conclusion
+        run("merge", False)
+    del data["skips"]
+    pr["statusCheckRollup"].pop()
     pr["state"] = "CLOSED"
     opened = [{"head": {"ref": "unrelated"}}]
     links = {"totalCount": 1}

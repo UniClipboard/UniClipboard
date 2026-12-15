@@ -143,10 +143,20 @@ func discover(cmd string, args []string, stdout, stderr io.Writer) error {
 		}
 	}
 	if *asJSON {
-		return json.NewEncoder(stdout).Encode(map[string]any{"schema_version": 1, "status": "ok", "scenarios": work})
+		if err := json.NewEncoder(stdout).Encode(map[string]any{"scenarios": work}); err != nil {
+			return err
+		}
+	} else {
+		for _, w := range work {
+			_, _ = fmt.Fprintf(stdout, "%s  %s  [%s, %s, %dx] missing=%v\n", w.ID, w.Purpose, w.Track, w.Dataset, w.Repetitions, w.Missing)
+		}
 	}
-	for _, w := range work {
-		_, _ = fmt.Fprintf(stdout, "%s  %s  [%s, %s, %dx] missing=%v\n", w.ID, w.Purpose, w.Track, w.Dataset, w.Repetitions, w.Missing)
+	if cmd == "doctor" {
+		for _, w := range work {
+			if len(w.Missing) > 0 {
+				return &exitError{exitUnavailable, errors.New(w.ID + ": " + strings.Join(w.Missing, ", "))}
+			}
+		}
 	}
 	return nil
 }

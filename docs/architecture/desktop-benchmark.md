@@ -24,6 +24,8 @@ paths:
 
 Run `./bench list --json` for stable IDs and default membership. `./bench plan desktop --json` resolves the six default Desktop scenarios without starting an application. Select optional variants by ID. A null estimate means unknown duration.
 
+`--json` writes one versioned result. Progress goes to stderr. Exit codes are 0 for completion, 1 for execution failure, 2 for invalid input, 3 for regression, 4 for missing prerequisites and 5 for incompatible evidence. Use `doctor GROUP` to require the capabilities listed by `plan`.
+
 ## 现状
 
 - **Desktop roles and lightweight comparison**:

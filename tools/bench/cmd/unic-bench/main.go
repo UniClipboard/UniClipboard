@@ -4,13 +4,17 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
+	"syscall"
 )
 
 const usageText = `unic-bench - cross-platform Windows & macOS desktop resource benchmark
@@ -31,10 +35,12 @@ Run 'unic-bench <command> --help' for command-specific flags.
 `
 
 const (
-	exitOK         = 0
-	exitFailed     = 1
-	exitUsage      = 2
-	exitRegression = 3
+	exitOK           = 0
+	exitFailed       = 1
+	exitUsage        = 2
+	exitRegression   = 3
+	exitUnavailable  = 4
+	exitIncompatible = 5
 )
 
 type exitError struct {
@@ -50,45 +56,68 @@ func main() {
 }
 
 func runCLI(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	ctx, stop := signal.NotifyContext(ctx, os.Interrupt)
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
-
-	if len(args) == 0 {
-		_, _ = fmt.Fprint(stderr, usageText)
-		return exitUsage
+	if !slices.Contains(args, "--json") {
+		return finish(dispatch(ctx, args, stdout, stderr), stderr)
 	}
-
-	cmd, rest := args[0], args[1:]
-	var err error
-	switch strings.ToLower(cmd) {
-	case "help", "-h", "--help":
-		_, _ = fmt.Fprint(stdout, usageText)
-		return exitOK
-	case "list", "plan":
-		err = discover(cmd, rest, stdout, stderr)
-	case "doctor":
-		err = cmdDoctor(ctx, rest, stdout, stderr)
-	case "seed":
-		err = cmdSeed(ctx, rest, stdout, stderr)
-	case "compare":
-		err = cmdCompare(rest, stdout, stderr)
-	case "render":
-		err = cmdRender(rest, stdout, stderr)
-	case "run":
-		err = cmdRun(ctx, rest, stdout, stderr)
-	default:
-		_, _ = fmt.Fprintf(stderr, "unknown command %q\n\n%s", cmd, usageText)
-		return exitUsage
+	var buf bytes.Buffer
+	err := dispatch(ctx, args, &buf, stderr)
+	code := finish(err, stderr)
+	result := map[string]any{"schema_version": 1, "scenarios": []string{}, "skipped": []string{}, "findings": []string{}, "artifacts": map[string]string{}}
+	decoder := json.NewDecoder(&buf)
+	decoder.UseNumber()
+	if buf.Len() > 0 && buf.Bytes()[0] == '{' {
+		if decodeErr := decoder.Decode(&result); decodeErr != nil {
+			return finish(decodeErr, stderr)
+		}
 	}
+	result["status"] = []string{"ok", "failed", "invalid", "regression", "unavailable", "incompatible"}[code]
+	if err != nil {
+		result["reason"] = err.Error()
+	}
+	if encodeErr := json.NewEncoder(stdout).Encode(result); encodeErr != nil {
+		return finish(encodeErr, stderr)
+	}
+	return code
+}
 
+func finish(err error, stderr io.Writer) int {
 	if err == nil {
 		return exitOK
 	}
-	var ee *exitError
-	if errors.As(err, &ee) {
-		_, _ = fmt.Fprintln(stderr, "error:", ee.err)
+	_, _ = fmt.Fprintln(stderr, "error:", err)
+	if ee, ok := errors.AsType[*exitError](err); ok {
 		return ee.code
 	}
-	_, _ = fmt.Fprintln(stderr, "error:", err)
 	return exitFailed
+}
+
+func dispatch(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	if len(args) == 0 {
+		return &exitError{exitUsage, errors.New(strings.TrimSpace(usageText))}
+	}
+	cmd, rest := args[0], args[1:]
+	switch strings.ToLower(cmd) {
+	case "help", "-h", "--help":
+		_, _ = fmt.Fprint(stdout, usageText)
+		return nil
+	case "list", "plan":
+		return discover(cmd, rest, stdout, stderr)
+	case "doctor":
+		if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+			return discover(cmd, rest, stdout, stderr)
+		}
+		return cmdDoctor(ctx, rest, stdout, stderr)
+	case "seed":
+		return cmdSeed(ctx, rest, stdout, stderr)
+	case "compare":
+		return cmdCompare(rest, stdout, stderr)
+	case "render":
+		return cmdRender(rest, stdout, stderr)
+	case "run":
+		return cmdRun(ctx, rest, stdout, stderr)
+	default:
+		return &exitError{exitUsage, errors.New("unknown command, see ./bench help")}
+	}
 }

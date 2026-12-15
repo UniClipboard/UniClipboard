@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -42,6 +43,7 @@ func cmdRender(args []string, stdout, stderr io.Writer) error {
 	latMs := fs.Float64("latency-threshold-ms", report.DefaultThresholds().LatencyDeltaMs, "latency regression delta threshold (ms)")
 	leakMiB := fs.Float64("leak-threshold-mib", 1.0, "leak slope threshold (MiB/round)")
 
+	asJSON := fs.Bool("json", false, "return HTML path")
 	pos, err := parseFlagsInterspersed(fs, args)
 	if err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -113,6 +115,9 @@ func cmdRender(args []string, stdout, stderr io.Writer) error {
 
 	targetOut := strings.TrimSpace(*outPath)
 	if targetOut == "" || targetOut == "-" {
+		if *asJSON {
+			return &exitError{exitUsage, errors.New("JSON rendering requires --out file")}
+		}
 		rendered, rerr := report.RenderHTML(htmlOpts)
 		if rerr != nil {
 			return rerr
@@ -125,6 +130,9 @@ func cmdRender(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 
+	if *asJSON {
+		return json.NewEncoder(stdout).Encode(map[string]any{"artifacts": map[string]string{"html": targetOut}})
+	}
 	_, _ = fmt.Fprintf(stdout, "Wrote HTML benchmark report to %s (reports=%d, compare=%t)\n", targetOut, len(reports), cmpRes != nil)
 	return nil
 }

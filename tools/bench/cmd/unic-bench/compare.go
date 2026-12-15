@@ -64,6 +64,9 @@ func cmdCompare(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 
+	if res.Incompatible {
+		return &exitError{exitIncompatible, errors.New(res.IncompatibilityReason)}
+	}
 	var formatted string
 	if *asJSON {
 		raw, err := json.MarshalIndent(res, "", "  ")

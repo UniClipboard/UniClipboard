@@ -39,7 +39,6 @@ type SubmitRequest struct {
 	History             api.HistoryID
 	ExcludeOriginDevice api.DeviceID
 	Restored            bool
-	ReconnectCatchup    bool
 	LocalOnly           bool
 	UserInitiated       bool
 	SuppressCue         bool
@@ -526,7 +525,6 @@ func dispatchRequest(req SubmitRequest) delivery.DispatchRequest {
 		HistoryID:           req.History,
 		Origin:              req.Origin,
 		Restored:            req.Restored,
-		ReconnectCatchup:    req.ReconnectCatchup,
 		LocalOnly:           req.LocalOnly,
 		IsAction:            req.action != nil,
 		BackendIDs:          req.BackendIDs,
@@ -541,7 +539,6 @@ func (s *Service) PrepareDispatch(ctx context.Context, req SubmitRequest, proces
 		Content:                 processed.Content,
 		Sync:                    processed.Policy.Sync,
 		SendSequence:            processed.CatchupCandidate.Sequence,
-		ReconnectCatchup:        processed.ReconnectCatchup,
 		DirectoryPreparationErr: processed.DirectoryPreparationErr,
 		CrossNetworkFileBlocked: processed.CrossNetworkFileBlocked,
 	}

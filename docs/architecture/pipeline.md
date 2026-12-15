@@ -163,7 +163,9 @@ defines the size and format bounds.
   retained automatic plain-text clipboard item and checks the device's
   original and current authorization. A receiver that needs the newer
   source version can request that item. The sender uses its regular target
-  queue and route selection. The receiver deduplicates the item with
+  queue and route selection. Delivery dispatches the retained item directly
+  with its original sequence, candidate and connection. This path creates
+  no new local submission. The receiver deduplicates the item with
   ordinary delivery and requires an unchanged local clipboard checkpoint
   for automatic writing. The catch-up state owns pending requests, receive
   claims, and the order of competing receives. The Engine serializes their

@@ -2,10 +2,8 @@ package submission
 
 import (
 	"github.com/uniclipboard/unic/engine/api"
-	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/plugins"
-	"github.com/uniclipboard/unic/internal/audit"
 	"github.com/uniclipboard/unic/internal/store"
 )
 
@@ -15,7 +13,6 @@ type ProcessedContent struct {
 	CrossNetworkFileBlocked bool
 	DirectoryPreparationErr *fault.Error
 	CatchupCandidate        store.CatchupCandidate
-	ReconnectCatchup        delivery.CatchupSend
 }
 
 func auditOriginEntry(req SubmitRequest) (origin, entryType string) {
@@ -33,8 +30,6 @@ func auditOriginEntry(req SubmitRequest) (origin, entryType string) {
 
 func auditTriggerForRequest(req SubmitRequest) string {
 	switch {
-	case req.ReconnectCatchup:
-		return audit.TriggerReconnectCatchup
 	case req.Restored:
 		return "restore"
 	case req.History != "":

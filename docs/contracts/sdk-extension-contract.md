@@ -108,7 +108,7 @@ lists for `LocalOnly`. See [request identity](pipeline-contract.md#4-幂等并�
 for ordering and replay. `SuppressCue` skips Action Cue matching.
 `WritebackGuard` is reserved. A non-nil guard returns `unsupported`.
 
-新增/扩展字段：`ObservationResult.Submission *SubmissionResult`、`State.HistoryRevision uint64`、`ReceivedContent.HistoryID HistoryID`。State 不嵌入整张 submission/历史表。
+`ObservationResult` exposes `Disposition`, `OperationID` and `HistoryID` as defined in the [Engine contract](engine-contract.md). `State.HistoryRevision` is a `uint64`. `ReceivedContent.HistoryID` identifies a persisted receipt. State does not embed submission or history tables.
 
 既有 ActiveApply 保留 ContentID，新增 `Kind ApplyKind`（received/history）、`HistoryID HistoryID`，已有 ReceiptID 改为按 Kind 可空。只有对应源 ID 非空；历史删除后仍可保留关联 ID。ApplyTicket 的 Token/ContentID/LeaseID 不变，不在 State 中加入租约。ReportApplyResult 的 ErrorCode 沿用稳定码输入，不接收原始平台错误文本。
 

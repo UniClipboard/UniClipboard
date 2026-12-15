@@ -151,7 +151,8 @@ def main(root):
             blob=git("hash-object", path),
         )
         assert obs["blob"] in blobs
-        assert subprocess.check_output(["git", "cat-file", "blob", obs["blob"]]) == raw
+        stored = subprocess.check_output(["git", "cat-file", "blob", obs["blob"]])
+        assert stored == raw
     print(
         json.dumps(
             dict(

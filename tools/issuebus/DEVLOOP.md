@@ -1,8 +1,9 @@
 # Managed development work
 
 Use a formal issue for development. Leave discussion and short investigations
-outside this process. Reuse an existing issue when possible. Keep established
-Issue Bus handoffs on the legacy path. Do not enroll a live handoff.
+outside this process. Reuse an issue only if it already belongs to DevLoop.
+Leave every legacy issue with Issue Bus, including idle issues. A claim or
+delayed resume job can still be in flight after a scan shows no owner.
 
 ## Recover a task
 
@@ -37,7 +38,15 @@ Use a fresh issue. Only unedited events by `uniclipboard-devloop[bot]`
 Actions bot belong to the earlier sandbox checkout. Do not enroll them.
 The default branch must contain the workflow. Provision the `devloop` label,
 phase labels (`status:PHASE`) and blocker labels (`blocked:REASON`) first.
-Add the enrollment label to a new or idle issue. The first request may be:
+Create a fresh issue with its enrollment label in the same GitHub request.
+Do not add the label to an existing issue. If a legacy task needs follow-up,
+link the new issue and resolve ownership before marking it ready.
+
+```sh
+gh api --method POST "repos/{owner}/{repo}/issues" -f title="$title" -f body="$body" -f 'labels[]=devloop'
+```
+
+The first transition request may be:
 
 ```json
 {"v":1,"id":"example-1","revision":0,"action":"create","data":{"required":["desktop"],"channels":[],"dependencies":[],"independent":true}}
@@ -95,7 +104,7 @@ versions map for all channels. Keep the issue open until every check passes.
    Check for truncation. Leave each open handoff with its current owner.
 2. Verify the default branch contains both workflow changes. Confirm the
    App installation, restricted access to its key and all required labels
-   before applying the enrollment label. Do not give unreviewed workflows
+   before creating a managed issue. Do not give unreviewed workflows
    access to the App key.
 3. Start with one authorized, fresh issue. Wait for the create event
    before scanning. Check the comment author, revision and projection with

@@ -32,6 +32,8 @@ Run `./bench list --json` for stable IDs and default membership. `./bench plan d
 
 Each completed run includes `candidate.json`, per-round evidence, `report.md`, `report.html` and recursive `SHA256SUMS`. Paired runs add `base.json` and `comparison.json`. Compare existing reports with `./bench compare BASE.json CANDIDATE.json --json`. Use `render --in FILE --out FILE.html` offline. Counts exclude warm-up. Pooled percentiles use nearest rank with at least 100 samples and three rounds. Native memory and CPU medians use the Desktop relative thresholds. Set an explicit per-metric median ceiling with `--budget` and `{"scenarios":{"engine.selection":{"max_median":{"select_1_allocs":40}}}}`. Metrics without an applicable decision rule remain unassessed. The command never treats cumulative mutex delay or clock uncertainty as operation latency.
 
+`./bench affected --base REV --json` compares the working tree with the named commit. It includes tracked changes, both sides of renames and untracked non-ignored paths. Each recommendation cites matching paths. `unmatched` lists paths without a rule. Repeat `--add ID` to extend the selection. The command never runs workloads. See the [agent skill](../../.agents/skills/bench/SKILL.md).
+
 ## 现状
 
 - **Desktop roles and lightweight comparison**:

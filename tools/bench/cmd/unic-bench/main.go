@@ -31,6 +31,7 @@ Use --output DIR to put each run in a new subdirectory.
 
 Commands:
   list      List registered workloads and default membership
+  affected  Recommend scenarios for changed paths with --base REV and optional --add ID
   plan      Resolve a group or scenario without running it
   doctor    Verify OS tools, native sampling, clipboard sequence, and binary architectures
   seed      Generate deterministic synthetic corpus and optionally seed an isolated profile
@@ -109,6 +110,8 @@ func dispatch(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 	case "help", "-h", "--help":
 		_, _ = fmt.Fprint(stdout, usageText)
 		return nil
+	case "affected":
+		return affected(ctx, rest, stdout, stderr)
 	case "list", "plan":
 		return discover(ctx, cmd, rest, stdout, stderr)
 	case "doctor":

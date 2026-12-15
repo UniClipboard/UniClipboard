@@ -90,7 +90,11 @@ unic config apply ./my-config.toml    # 用整个文件替换配置
 
 ### `[sync.lan_direct]`
 
-`enabled` 默认为 `true`。两台设备都需要开启此设置才能使用[局域网直传](../core-features/sync)。
+`enabled` 默认为 `true`。两台设备都需要支持[局域网直传](../core-features/sync)。即使关闭此开关，自定义传输策略仍可选择局域网直连发送。
+
+### `[sync.transport_policy]`
+
+`enabled` 默认为 `false`，此时使用默认路由。`p2p`、`cloud` 和 `lan_direct` 均默认为 `true`。开启自定义策略后，至少保留一个通道。Unic 只通过选中的通道发送。发送时，`lan_direct` 优先于常规局域网开关。`cloud` 仍需配置并启用中转服务。此策略不会阻止接收或关闭设备间的控制信令。
 
 ### `[sync.relay]`
 

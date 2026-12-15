@@ -110,6 +110,9 @@ def main():
     commands = parser.add_subparsers(dest="cmd", required=True)
     commands.add_parser("doctor")
     commands.add_parser("scan")
+    submit = commands.add_parser("request")
+    submit.add_argument("number", type=int)
+    submit.add_argument("file", type=Path)
     for name in ("status", "next", "reconcile"):
         commands.add_parser(name).add_argument("number", type=int)
     args = parser.parse_args()
@@ -122,6 +125,7 @@ def main():
             },
         )
     number = getattr(args, "number", None)
+    require(args.cmd != "request" or not args.fixture, "offline inputs are read only")
     if args.fixture:
         issues = json.loads(args.fixture.read_text())
     else:
@@ -132,6 +136,23 @@ def main():
             ).strip()
         )
         require(re.fullmatch(r"[\w.-]+/[\w.-]+", repo), "invalid repository")
+        if args.cmd == "request":
+            payload = json.loads(args.file.read_text())
+            branch = json.loads(gh("api", "repos/" + repo))["default_branch"]
+            gh(
+                "workflow",
+                "run",
+                "devloop.yml",
+                "--repo",
+                repo,
+                "--ref",
+                branch,
+                "-f",
+                f"issue={number}",
+                "-f",
+                "request=" + json.dumps(payload),
+            )
+            return dict(status="pending", number=number, id=payload.get("id"))
         numbers = (
             [number]
             if number

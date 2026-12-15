@@ -239,3 +239,13 @@ arch-check:
 	git archive -o "$$tmp/base.tar" "$$base" -- go.mod go.sum engine internal plugin plugins sourceapp; \
 	tar -xf "$$tmp/base.tar" -C "$$tmp"; \
 	go -C tools/enginecheck run -mod=readonly . "$$tmp" "$(CURDIR)"
+
+.PHONY: bench-engine
+bench-engine:
+	python3 tools/bench/engine/run.py --candidate "$(or $(BENCH_CANDIDATE),HEAD)" \
+		$(if $(BENCH_BASE),--base "$(BENCH_BASE)") --rounds "$(or $(BENCH_ROUNDS),3)" \
+		$(if $(BENCH_OUT),--out "$(BENCH_OUT)")
+
+.PHONY: bench-engine-sync
+bench-engine-sync:
+	go run ./e2e/real run --suite sync $(if $(LAB),--lab "$(LAB)",--lab tools/bench/engine/local.toml --allow-shared-hosts) $(if $(BENCH_OUT),--out "$(BENCH_OUT)")

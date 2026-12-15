@@ -44,6 +44,8 @@
 
 ## 6. 本地测试与 macOS 环境常见坑
 
+Use [Engine benchmarks](../../tools/bench/engine/README.md) for paired commit, memory, contention, retention and synchronization measurements.
+
 - **macOS `TMPDIR` 路径陷阱（必须用 `/private/tmp`）**：
   - 默认 `TMPDIR`（`/var/folders/...`）路径过长，会导致测试中的 Unix domain socket 超过 macOS 104 字节上限，报 `bind: invalid argument`（如 `plugin_marketplace_test.go`）。
   - 直接设置 `TMPDIR=/tmp` 在 macOS 上会触发 `openFileCache` 的反符号链接校验失败（`unavailable: cannot open default file cache`），因为 `/tmp` 是 `/private/tmp` 的符号链接。

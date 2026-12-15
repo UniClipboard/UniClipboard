@@ -1,0 +1,18 @@
+# Two logical nodes on one host. Use an independent lab for device measurements.
+version = 1
+
+[nodes.a]
+transport = "local"
+
+[nodes.b]
+transport = "local"
+
+[suite]
+topology = "mesh"
+repetitions = 3
+receive_timeout_seconds = 60
+scenarios = ["pairwise"]
+text_bytes = [1024]
+png_pixels = []
+file_bytes = []
+html_bytes = []

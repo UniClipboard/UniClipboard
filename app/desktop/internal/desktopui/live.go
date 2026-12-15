@@ -484,6 +484,15 @@ func (d *viewState) liveQuery() api.HistoryQuery {
 func (d *viewState) unsupportedSearch() bool {
 	return d.kind == "代码" || d.kind == "链接"
 }
+func (d *viewState) followsHistoryHead() bool {
+	first, _ := d.list.VisibleRange()
+	if d.queryOverride != nil || first != 0 || len(d.entries) == 0 || d.entries[0].id != d.selected {
+		return false
+	}
+	ids := d.list.Selection()
+	return len(ids) == 1 && ids[0] == d.selected
+}
+
 func (l *liveState) loadHistory(d *viewState, more bool) {
 	if l.loading {
 		return
@@ -549,6 +558,11 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 		anchors = nil
 		selected = ""
 		selectedEntry = nil
+	}
+	// A burst can push every old visible ID past the first page.
+	followHead := !queryChanged && !more && !previous && offset == 0 && d.followsHistoryHead()
+	if followHead {
+		anchors = nil
 	}
 	if more {
 		if l.cursor == "" || key != l.key || queryChanged {
@@ -688,6 +702,14 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 					var anchor string
 					if !queryChanged && first >= 0 && first < len(d.entries) {
 						anchor = d.entries[first].id
+					}
+					// Recheck after the asynchronous read so a user navigation wins.
+					if followHead && d.selected == selected && selectedEntry != nil && d.followsHistoryHead() &&
+						l.pendingSelectID == "" && len(entries) > 0 && entries[0].id != selected {
+						d.selectEntry(entries[0].id)
+						d.list.ScrollToTop()
+						anchor = ""
+						selectedEntry = nil
 					}
 					l.appliedSerial++
 					l.connected = true

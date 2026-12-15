@@ -193,7 +193,7 @@ func scenarioIncrementalBrowsing(t *testing.T) {
 	wait("service", func() bool { _, e := client.Status(ctx); return e == nil })
 
 	ids := []string{}
-	for n := 0; n < 620; n++ {
+	for n := range 618 {
 		out, err := client.Submit(ctx, api.SubmitInput{RequestID: fmt.Sprintf("browse-%d", n), Snapshot: clip.Snapshot{Parts: []clip.Part{{Format: "text/plain", Data: []byte(fmt.Sprintf("browsing row %03d", n))}}}})
 		if err != nil {
 			t.Fatal(err)
@@ -226,6 +226,25 @@ func scenarioIncrementalBrowsing(t *testing.T) {
 		wait(label, func() bool { d.applyLive(); return ready() })
 	}
 	spin("initial page", func() bool { return d.live.loaded && !d.live.loading && len(d.entries) == 50 })
+	tt := ui.NewTester(func() { d.view() }, 1100, 720)
+	tt.Frame()
+	for n := range 2 {
+		text := fmt.Sprintf("top row %d", n)
+		out, err := client.Submit(ctx, api.SubmitInput{RequestID: fmt.Sprintf("top-%d", n), Snapshot: clip.Snapshot{Parts: []clip.Part{{Format: "text/plain", Data: []byte(text)}}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := string(out.HistoryID)
+		ids = append(ids, id)
+		spin("follow new first row and detail", func() bool {
+			tt.Frame()
+			first, _ := d.list.VisibleRange()
+			return !d.live.loading && first == 0 && d.entries[0].id == id && d.selected == id &&
+				slices.Equal(d.list.Selection(), []string{id}) && d.current().text == text
+		})
+	}
+	proof.Capture(t, tt)
+	checks = append(checks, "two consecutive insertions keep the first row selected and update its detail")
 	selected := d.entries[20].id
 	d.selectEntry(selected)
 	d.detailOpen, d.inspector = true, true
@@ -254,7 +273,7 @@ func scenarioIncrementalBrowsing(t *testing.T) {
 	}
 	checks = append(checks, "unchanged idle list: no search reapplication across 11.5 seconds")
 	// Exercise the real list renderer and its scroll-triggered pager.
-	tt := ui.NewTester(func() { d.view() }, 1100, 720)
+	tt.Frame()
 	proof.Capture(t, tt)
 	list, ok := tt.AccessByRole(ui.RoleList, "历史条目")
 	if !ok {

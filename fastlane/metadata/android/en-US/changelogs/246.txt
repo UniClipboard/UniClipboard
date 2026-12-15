@@ -1,0 +1,1 @@
+- Fixed an issue where Shizuku clipboard access failures were hidden; the app now shows the failure until the connection recovers.

@@ -18,8 +18,8 @@ import (
 	"github.com/uniclipboard/unic/tools/bench/internal/sampler"
 )
 
-// Run executes the requested benchmark scenarios and writes report.json,
-// report.md, report.html, and SHA256SUMS into opts.OutputDir.
+// Run prepares binaries and, unless BuildOnly is set, executes the requested
+// scenarios and writes report.json, report.md, report.html and SHA256SUMS.
 func Run(ctx context.Context, opts Options) (*report.Report, error) {
 	if len(opts.Suite) == 0 {
 		opts.Suite = AllScenarioIDs()
@@ -54,7 +54,7 @@ func Run(ctx context.Context, opts Options) (*report.Report, error) {
 	}
 
 	bins, err := PrepareBinaries(ctx, &opts)
-	if err != nil {
+	if err != nil || opts.BuildOnly {
 		return nil, err
 	}
 
@@ -116,6 +116,7 @@ func Run(ctx context.Context, opts Options) (*report.Report, error) {
 	}
 
 	for _, scID := range opts.Suite {
+		runRunner.logf("starting scenario %s", scID)
 		results, err := runRunner.executeScenario(ctx, scID)
 		if err != nil {
 			rep.Scenarios = append(rep.Scenarios, report.ScenarioResult{
@@ -280,9 +281,11 @@ func (r *runner) executeScenario(ctx context.Context, id string) ([]report.Scena
 		ds := r.preferredStandardDataset()
 		var out []report.ScenarioResult
 		if wantProd {
+			r.logf("running %s [track=%s dataset=%s]", id, TrackProduction, ds)
 			out = append(out, r.runQpLifecycleOnce(ctx, TrackProduction, ds))
 		}
 		if wantInter {
+			r.logf("running %s [track=%s dataset=%s]", id, TrackInteractive, ds)
 			out = append(out, r.runQpLifecycleOnce(ctx, TrackInteractive, ds))
 		}
 		return out, nil

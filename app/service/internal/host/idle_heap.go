@@ -7,6 +7,8 @@ import (
 	"runtime/debug"
 	"time"
 
+	"modernc.org/libc"
+
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/procmetrics"
 )
@@ -14,9 +16,9 @@ import (
 const (
 	heapQuietPeriod      = 20 * time.Second
 	heapReleaseCooldown  = 25 * time.Second
-	heapReleaseFootprint = 28_000_000
+	heapReleaseFootprint = 24_000_000
 	heapRetryDelay       = 5 * time.Second
-	heapRetryFootprint   = 30_000_000
+	heapRetryFootprint   = 25_000_000
 	daemonGCPercent      = 15
 )
 
@@ -33,7 +35,7 @@ func (n *Node) startIdleHeapRelease(ctx context.Context) {
 
 func (n *Node) noteHeapActivity(kind engineapi.EventKind) {
 	switch kind {
-	case engineapi.EventOperations, engineapi.EventHistory, engineapi.EventApply, engineapi.EventReceived:
+	case engineapi.EventDevices, engineapi.EventOperations, engineapi.EventHistory, engineapi.EventApply, engineapi.EventReceived:
 		n.scheduleHeapRelease()
 	}
 }
@@ -83,7 +85,14 @@ func (n *Node) releaseIdleHeap(ctx context.Context) {
 				tick = timer.C
 				continue
 			}
+			// The first collection moves unused sync.Pool buffers to the
+			// victim cache. FreeOSMemory collects again before scavenging.
+			if !retry {
+				runtime.GC()
+			}
 			debug.FreeOSMemory()
+			// SQLite's allocator retains empty mappings outside the Go heap.
+			_ = libc.MemTrim()
 			nextRelease = time.Now().Add(heapReleaseCooldown)
 			if !retry {
 				retry = true

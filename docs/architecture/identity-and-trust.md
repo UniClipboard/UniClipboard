@@ -181,6 +181,17 @@ The cat can help spot differences when both clients use the same presentation. C
 
 ## Automatic peer reconnection
 
+On macOS each backend run admits up to two automatic outbound attempts
+while disconnected. Once a session is active, new background attempts
+run one at a time. Publishing an authenticated incoming session cancels
+a pending automatic transport dial to the same peer. Connections that
+already reached the handshake still use the session tie-break rules.
+Waiting peers receive their full dial timeout after admission.
+An offline peer can delay the next attempt. The backend skips a queued dial
+if an incoming session has already connected. Pairing, the first attempt of a
+manual connection check and incoming connections bypass this queue.
+Established sessions continue to transfer concurrently.
+
 Engine allocates a durable runtime generation before starting built-in peer sessions. A new Engine instance or an Engine resume advances it. An interface change within an active runtime preserves it.
 
 The built-in backend uses a [verified newer generation](../contracts/identity-protocol.md#authenticated-runtime-generation) to replace the same device's older session without waiting for a probe. Engine still checks the binding and discards the old session grant. Peers with equal or unavailable generations retain the [probe fallback](pipeline.md#current-behavior).

@@ -284,6 +284,7 @@ Received files use the default-cache ledger or a user-managed external reference
 Unified age/count cleanup and capacity reclamation delete eligible records and release their managed files, with the same tag exclusions.
 History scans in creation order and breaks ties by commit sequence. A page of held payloads does not end a search for reclaimable bytes.
 Deleting, evicting or expiring a row transfers its held bytes to Content before History lowers its total. Content counts inline parts once per row and external blobs once per blob, even with several leases. The last lease or reader releases the charge.
+Cleanup scans read only the item ID, sequence number, creation time and expiration time. Cache reclamation loads item details on demand.
 There is no separate file-retention or payload-only eviction path.
 History deletion and expiry preserve user-managed received files.
 See [desktop runtime](desktop-runtime.md) for host storage boundaries.
@@ -356,11 +357,18 @@ Service routes live in `app/service/internal/server/`; CLI handling lives in `ap
 
 ## Explicit history search
 
+On macOS the store requests a 64 KiB SQLite page cache on each of the writer
+and the independent history reader. The cache target applies per connection.
+SQLite can read up to 32 MiB of each database through file-backed mappings
+to avoid copying clean pages into private memory. The search pool closes
+its reader after ten idle seconds and reopens it on demand.
+
 Engine persists base search documents and readiness state with each history record in the same transaction.
 Both normal pipeline commits and offline imports use this path. Startup can repair missing base documents from persisted representations and basenames.
 Base documents contain committed text or an HTML-text fallback and individual file basenames. Search reads the stored index.
 A case-sensitive FTS5 trigram index accelerates normalized substring matching; canonical `instr` checks decide membership. One- and two-rune terms use exact substring scans.
 Search and batch counts look up documents by history item and check their integer IDs against the FTS matches. The SQL uses `+id` for this membership check so SQLite does not probe every matching FTS row ID for each item.
+Preview matching compares folded text at UTF-8 character boundaries and returns highlight ranges in Unicode code points.
 Delete cascades remove search documents and their FTS postings. Query-time expiry prevents stale hits before physical cleanup.
 A separate bounded SQLite reader serves search/count/catalogue work without holding the existing writer connection. `internal/sqldb` selects the platform SQLite driver. Android uses NDK-built SQLite with FTS5 on both supported ABIs and keeps the same search connection policies.
 Index quota or extraction failure preserves history and reports an incomplete index for content-dependent queries. Ordinary metadata browsing remains available.

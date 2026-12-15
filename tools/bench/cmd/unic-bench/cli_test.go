@@ -142,6 +142,16 @@ func TestCLIRunHelpAndBadFlags(t *testing.T) {
 	}
 }
 
+func TestCLIRunPrebuiltRequiresBinaries(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := runCLI(context.Background(), []string{
+		"run", "--use-prebuilt", "--output", t.TempDir(),
+	}, &stdout, &stderr)
+	if code != exitFailed || !strings.Contains(stderr.String(), "inspect benchmark binary unic:") {
+		t.Fatalf("missing prebuilt binary: exit=%d stderr=%s", code, stderr.String())
+	}
+}
+
 func TestCLIRenderSingleMultiCompareAndErrors(t *testing.T) {
 	dir := t.TempDir()
 	macPath := filepath.Join(dir, "mac.json")

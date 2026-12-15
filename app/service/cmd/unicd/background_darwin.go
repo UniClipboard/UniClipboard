@@ -70,6 +70,25 @@ func inDarwinAppBundle() bool {
 }
 
 func setBackgroundActivationPolicy() bool {
+	// Use the process policy directly. Creating an NSApplication for this
+	// single request keeps its UI state alive for the life of the daemon.
+	lib, err := purego.Dlopen("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices", purego.RTLD_NOW|purego.RTLD_LOCAL)
+	if err == nil {
+		var transform func(*[2]uint32, uint32) int32
+		if symbol, lookupErr := purego.Dlsym(lib, "TransformProcessType"); lookupErr == nil {
+			purego.RegisterFunc(&transform, symbol)
+			const currentProcess = 2
+			const backgroundApplication = 2
+			psn := [2]uint32{0, currentProcess}
+			if transform(&psn, backgroundApplication) == 0 {
+				return true
+			}
+		}
+	}
+	return setAppKitBackgroundPolicy()
+}
+
+func setAppKitBackgroundPolicy() bool {
 	_, err := purego.Dlopen("/System/Library/Frameworks/AppKit.framework/AppKit", purego.RTLD_NOW|purego.RTLD_GLOBAL)
 	if err != nil {
 		return false

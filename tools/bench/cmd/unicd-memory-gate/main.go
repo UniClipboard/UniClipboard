@@ -39,6 +39,7 @@ type measurement struct {
 	Phase          string `json:"phase"`
 	ElapsedMS      int64  `json:"elapsed_ms"`
 	FootprintBytes uint64 `json:"footprint_bytes"`
+	CPUTotalNS     uint64 `json:"cpu_total_ns"`
 	LifetimePeak   uint64 `json:"lifetime_peak_bytes"`
 }
 
@@ -77,13 +78,10 @@ func command() int {
 		fmt.Fprintln(os.Stderr, "the memory gate requires macOS physical footprint")
 		return 1
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
 	defer cancel()
 
-	r := receipt{
-		Status: "fail", OS: runtime.GOOS, Arch: runtime.GOARCH, BudgetBytes: budgetBytes,
-		Segments: auditSegments, SamplesPerSegment: samplesPerSegment,
-	}
+	r := newReceipt()
 	gateErr := run(ctx, *binDir, &r)
 	if gateErr == nil {
 		r.Status = "pass"
@@ -93,7 +91,8 @@ func command() int {
 	fmt.Printf("unicd audit memory: %s, startup max %d, settled max %d bytes (budget < %d bytes)\n", r.Status, r.StartupMaxBytes, r.SettledMaxBytes, r.BudgetBytes)
 	receiptErr := writeReceipt(*output, r)
 	pairedErr := checkPairedMemory(ctx, *binDir, filepath.Join(*output, "paired"))
-	if err := errors.Join(gateErr, receiptErr, pairedErr); err != nil {
+	reconnectErr := checkReconnect(ctx, *binDir, filepath.Join(*output, "reconnect"))
+	if err := errors.Join(gateErr, receiptErr, pairedErr, reconnectErr); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
@@ -102,7 +101,7 @@ func command() int {
 
 func run(ctx context.Context, binDir string, r *receipt) (err error) {
 	unicd := filepath.Join(binDir, "unicd")
-	if err := identifyBinary(unicd, r); err != nil {
+	if err := identifyBinary(unicd, r, ""); err != nil {
 		return err
 	}
 	p, err := fixture.InitProfile(ctx, fixture.ProfileOptions{
@@ -245,7 +244,7 @@ func (r *receipt) sample(phase string, started time.Time) error {
 	}
 	r.Memory = append(r.Memory, measurement{
 		Phase: phase, ElapsedMS: time.Since(started).Milliseconds(),
-		FootprintBytes: s.PhysFootprintBytes, LifetimePeak: s.LifetimeMaxPhysFootprintBytes,
+		CPUTotalNS: s.CPUTotalNS, FootprintBytes: s.PhysFootprintBytes, LifetimePeak: s.LifetimeMaxPhysFootprintBytes,
 	})
 	return nil
 }
@@ -261,7 +260,7 @@ func wait(ctx context.Context, d time.Duration) error {
 	}
 }
 
-func identifyBinary(path string, r *receipt) error {
+func identifyBinary(path string, r *receipt, wantTags string) error {
 	info, err := buildinfo.ReadFile(path)
 	if err != nil {
 		return err
@@ -269,9 +268,12 @@ func identifyBinary(path string, r *receipt) error {
 	if info.Path != "github.com/uniclipboard/unic/app/service/cmd/unicd" {
 		return fmt.Errorf("unexpected daemon package %q", info.Path)
 	}
+	var tags string
 	for _, setting := range info.Settings {
 		switch setting.Key {
-		case "-tags", "-race":
+		case "-tags":
+			tags = setting.Value
+		case "-race":
 			if setting.Value != "" && setting.Value != "false" {
 				return fmt.Errorf("daemon has instrumentation: %s=%s", setting.Key, setting.Value)
 			}
@@ -280,6 +282,9 @@ func identifyBinary(path string, r *receipt) error {
 		case "vcs.modified":
 			r.SourceModified = setting.Value == "true"
 		}
+	}
+	if tags != wantTags {
+		return fmt.Errorf("unexpected daemon tags %q, expected %q", tags, wantTags)
 	}
 	f, err := os.Open(path)
 	if err != nil {
@@ -294,7 +299,7 @@ func identifyBinary(path string, r *receipt) error {
 	return nil
 }
 
-func writeReceipt(dir string, r receipt) error {
+func writeReceipt(dir string, r any) error {
 	raw, err := json.MarshalIndent(r, "", "  ")
 	if err != nil {
 		return err
@@ -308,4 +313,11 @@ func writeReceipt(dir string, r receipt) error {
 	}
 	_, err = report.WriteSHA256SUMS(dir, name)
 	return err
+}
+
+func newReceipt() receipt {
+	return receipt{
+		Status: "fail", OS: runtime.GOOS, Arch: runtime.GOARCH, BudgetBytes: budgetBytes,
+		Segments: auditSegments, SamplesPerSegment: samplesPerSegment,
+	}
 }

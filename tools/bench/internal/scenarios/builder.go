@@ -42,7 +42,7 @@ func FindRepoRoot(start string) (string, error) {
 }
 
 // PrepareBinaries ensures required Track A / Track B binaries are available,
-// building any missing targets inside outputDir/bin without -race.
+// building missing targets inside outputDir/bin without -race unless UsePrebuilt is set.
 // Production binaries live together in bin/prod/ (so sibling resolution finds unicd)
 // and Track B binaries live together in bin/e2e-probe/.
 func PrepareBinaries(ctx context.Context, opts *Options) (map[string]report.BinaryInfo, error) {
@@ -59,6 +59,12 @@ func PrepareBinaries(ctx context.Context, opts *Options) (map[string]report.Bina
 	}
 
 	buildOne := func(dst string, pkg string, tags []string, isWindowsGUI bool) error {
+		if opts.UsePrebuilt {
+			return nil // collectBinaryInfo below checks the expected file and records its digest.
+		}
+		if opts.Logf != nil {
+			opts.Logf("building %s [tags=%s] -> %s", pkg, strings.Join(tags, ","), dst)
+		}
 		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 			return err
 		}
@@ -83,9 +89,6 @@ func PrepareBinaries(ctx context.Context, opts *Options) (map[string]report.Bina
 	// binary needs to be built so unic-desktop's lifecycle.Sibling() finds the matching unicd.
 	if opts.Binaries.Unic == "" {
 		dst := filepath.Join(prodDir, "unic"+exeExt)
-		if opts.Logf != nil {
-			opts.Logf("building production unic -> %s", dst)
-		}
 		if err := buildOne(dst, "./app/service/cmd/unic", nil, false); err != nil {
 			return nil, err
 		}
@@ -94,9 +97,6 @@ func PrepareBinaries(ctx context.Context, opts *Options) (map[string]report.Bina
 	if needProd {
 		if opts.Binaries.Unicd == "" {
 			dst := filepath.Join(prodDir, "unicd"+exeExt)
-			if opts.Logf != nil {
-				opts.Logf("building production unicd -> %s", dst)
-			}
 			if err := buildOne(dst, "./app/service/cmd/unicd", nil, false); err != nil {
 				return nil, err
 			}
@@ -105,9 +105,6 @@ func PrepareBinaries(ctx context.Context, opts *Options) (map[string]report.Bina
 		if needDesktop {
 			if opts.Binaries.Desktop == "" {
 				dst := filepath.Join(prodDir, "unic-desktop"+exeExt)
-				if opts.Logf != nil {
-					opts.Logf("building production unic-desktop -> %s", dst)
-				}
 				if err := buildOne(dst, "./app/desktop/cmd/unic-desktop", nil, true); err != nil {
 					return nil, err
 				}
@@ -122,9 +119,6 @@ func PrepareBinaries(ctx context.Context, opts *Options) (map[string]report.Bina
 	if needInteractive {
 		if opts.Binaries.UnicdProbe == "" {
 			dst := filepath.Join(probeDir, "unicd"+exeExt)
-			if opts.Logf != nil {
-				opts.Logf("building bench_probe unicd -> %s", dst)
-			}
 			if err := buildOne(dst, "./app/service/cmd/unicd", []string{"bench_probe"}, false); err != nil {
 				return nil, err
 			}
@@ -133,9 +127,6 @@ func PrepareBinaries(ctx context.Context, opts *Options) (map[string]report.Bina
 		if needDesktop {
 			if opts.Binaries.DesktopE2EProbe == "" {
 				dst := filepath.Join(probeDir, "unic-desktop"+exeExt)
-				if opts.Logf != nil {
-					opts.Logf("building desktop_e2e,bench_probe unic-desktop -> %s", dst)
-				}
 				if err := buildOne(dst, "./app/desktop/cmd/unic-desktop", []string{"desktop_e2e", "bench_probe"}, true); err != nil {
 					return nil, err
 				}
@@ -155,7 +146,7 @@ func PrepareBinaries(ctx context.Context, opts *Options) (map[string]report.Bina
 		}
 		bi, err := collectBinaryInfo(path, hostArch, tags)
 		if err != nil {
-			return err
+			return fmt.Errorf("inspect benchmark binary %s: %w", key, err)
 		}
 		info[key] = bi
 		return nil

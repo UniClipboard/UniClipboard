@@ -354,7 +354,7 @@ func (r *runner) runUnicdImagePairedOnce(ctx context.Context, track Track, round
 	if err := waitLocalStatus(ctx, receiverClient, 25*time.Second); err != nil {
 		return res, fmt.Errorf("wait receiver status: %w", err)
 	}
-	if err := pairLocalDaemons(ctx, senderClient, receiverClient); err != nil {
+	if err := PairLocalDaemons(ctx, senderClient, receiverClient); err != nil {
 		return res, fmt.Errorf("pair daemons: %w", err)
 	}
 
@@ -468,7 +468,8 @@ func (r *runner) runUnicdImagePairedOnce(ctx context.Context, track Track, round
 	return res, nil
 }
 
-func pairLocalDaemons(ctx context.Context, sender, receiver *http.Client) error {
+// PairLocalDaemons joins two isolated benchmark daemons and approves both ends.
+func PairLocalDaemons(ctx context.Context, sender, receiver *http.Client) error {
 	var ticketResp struct {
 		Ticket string `json:"ticket"`
 	}

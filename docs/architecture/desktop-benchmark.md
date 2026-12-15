@@ -12,6 +12,8 @@ paths:
   - app/desktop/internal/desktopui/bench_probe_noop.go
   - .github/workflows/desktop-benchmark.yml
   - .github/workflows/pr-checks.yml
+  - .github/workflows/unicd-memory-report.yml
+  - tools/ci/unicd_memory_report.py
   - tools/ci/pr_changes.py
 ---
 # Win/Mac 桌面资源 Benchmark
@@ -42,6 +44,13 @@ readiness events. It resolves each image's automation node from its history
 key immediately before selection, since preview loads can replace visible rows.
 
 The offline HTML report groups results into overview and alerts, memory lifecycle, Quick Panel and latency, comparison and budgets when comparison data is present, and OS attribution and scope. An in-page control switches between English and Simplified Chinese without network access.
+
+For Intel macOS in GitHub Actions, `build-intel` builds the runner and the
+selected benchmark binaries on `macos-15-intel`. The measurement job unpacks
+those same-run binaries and requires them with `--use-prebuilt`. This keeps
+compilation outside the 60-minute measurement job while preserving the suite,
+sampling windows, and repetitions. Each scenario is announced as it starts,
+including each Quick Panel track.
 
 ## Cold start with 10,000 history entries
 
@@ -112,17 +121,56 @@ The same gate runs the paired image scenario with two isolated daemons and a
 loopback relay. It verifies delivery of six PNGs, then samples each daemon
 from 30 to 50 seconds after the transfer. Every physical footprint sample
 in the startup, paired idle, and settled windows must be below 32,000,000
-bytes per daemon. The reports also record active query and transfer footprints
-and lifetime peaks.
+bytes per daemon. Equality fails. Active workload measurements and lifetime
+peaks are diagnostic.
+
+The reconnect check uses eight production peers and a hub built from the
+same source with `unic_e2e` and `bench_probe` in an app bundle layout.
+These tags enable a private named pasteboard and five-second Go runtime
+samples for the measured hub. The receipt includes heap, stack, GC and
+goroutine statistics. The check verifies the system pasteboard
+sequence before and after the run. It uses a loopback relay and a local
+telemetry endpoint. It seeds the same audit workload plus 4,396 generated
+text records and search documents. Three repository Lua examples replace
+machine-specific installed plugins. The check verifies that all three are
+running. It uses the daemon's own cache, Go runtime and dial settings.
+
+After both ends approve each pairing, the check stops the hub and seven
+peers, then restarts the hub. It checks three settled windows on this PID.
+Each window starts after 30 seconds of settling. Samples are 250 ms apart.
+Every hub footprint sample must be below the same 32,000,000 byte limit.
+The check verifies the expected peer count at the start, every five seconds
+and at the final sample of each window.
+
+| Window | Connected peers | Samples | Preceding workload |
+|---|---:|---:|---|
+| `offline` | 1 of 8 | 240 | Cold restart with seven offline peers |
+| `after_search` | 1 of 8 | 20 | 36 local API searches alternating 20 hits, one exact ID and no hits |
+| `online` | 8 of 8 | 20 | Seven simultaneous peer restarts with a 45 second recovery deadline |
+
+The reconnect receipt includes raw memory and CPU counters, per-window
+footprint distributions, mean CPU as a percentage of one core, search
+latencies and recovery time from the start of peer launches. The measured
+footprint excludes child processes. Budget failures are evaluated after
+collection so a regression in one window does not hide later measurements.
+Optional macOS region attribution runs after sampling. A 15-second timeout
+records a warning if `footprint -j` stalls. On tool failure, the snapshot
+labels totals from `proc_pid_rusage` and leaves region categories absent.
+The time series and budget checks use the same kernel samples in either case.
 
 The `unicd memory gate (macOS ARM64)` job runs for PRs with changes that
-select production headless E2E or touch the benchmark tools. It also runs for
-affected merge groups when a branch uses a merge queue. GitHub reports its
-result in PR checks. The job uploads `report.json` and `SHA256SUMS` on
-success or budget failure. The paired scenario stores its own report and
-checksum manifest alongside the audit receipt. Both use synthetic data and
-run without Desktop. The paired scenario checks the clipboard sequence when
-the platform supplies it.
+select production headless E2E or touch benchmark tools or Lua examples.
+It also runs for affected merge groups. GitHub uploads the
+`unicd-memory-gate` artifact even on failure. The root, `paired/` and
+`reconnect/` reports have their own checksum manifests. The gate runs
+without the Desktop UI.
+
+After a successful PR checks run with this artifact, the unicd memory report
+workflow updates one bot comment on the open PR at the tested head. It lists
+all nine peak footprints, remaining budget, search P95, recovery time and links
+to the run and artifact. The workflow runs from the default branch and reads
+only checksummed JSON data from the artifact. Failed runs and skipped memory
+jobs leave the previous comment and its tested commit unchanged.
 
 ### macOS Desktop idle memory gate
 
@@ -169,7 +217,7 @@ as well as success.
 | `tools/bench/ci/publish_pages.py`、`test_publish_pages.py` | GitHub Pages `/bench/` 目录纯标准库发布工具（`index.html`、`history.html`、`manifest.json`、30 轮归档裁剪与严格路径/XSS/CSP/git 隔离单测） |
 | `app/service/cmd/unicd/bench_probe.go` | `//go:build bench_probe` 纯标准库 `runtime/metrics` JSONL 探针（零 UI 依赖） |
 | `app/desktop/cmd/unic-desktop/bench_probe.go`、`app/desktop/internal/desktopui/bench_probe*.go` | `//go:build bench_probe` 桌面 UI `runtime/metrics` + `weak.Pointer` 缓存归因与无探针 noop 桩 |
-| `Makefile`、`.github/workflows/desktop-benchmark.yml` | 本地 `bench-mac` / `bench-unicd-image` / `bench-win-vm` / `bench-compare` / `bench-html` 入口，以及 Nightly 定时 + 手动跨端 CI Workflow（`prepare`、`benchmark`、`dashboard` 与受控 `publish` 作业） |
+| `Makefile`、`.github/workflows/desktop-benchmark.yml` | 本地 `bench-mac` / `bench-unicd-image` / `bench-win-vm` / `bench-compare` / `bench-html` 入口，以及 Nightly 定时 + 手动跨端 CI Workflow（`prepare`、`build-intel`、`benchmark`、`dashboard` 与受控 `publish` 作业） |
 
 ## 规格与背景
 

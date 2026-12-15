@@ -23,6 +23,9 @@ bin=$out/unic-bench
 jq -e '[.scenarios[].suite | select(.)] | unique | length == 11' "$out/list.json" >/dev/null
 check plan 0 plan desktop
 jq -e '.scenarios | length == 6' "$out/plan.json" >/dev/null
+check soak 0 plan desktop.idle --soak
+jq -e '.scenarios[0].repetitions == 6 and .scenarios[0].dataset=="soak"' "$out/soak.json" >/dev/null
+check conflicting 2 plan engine --quick --soak
 check invalid 2 run --suite invalid
 check mismatch 2 run --suite fg-interactive --track production
 check unavailable 4 run sync.devices

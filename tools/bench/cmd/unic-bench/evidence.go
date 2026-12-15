@@ -18,6 +18,9 @@ import (
 )
 
 func (r *receipt) finish(dir string, runErr error) error {
+	if r.Profile == "quick" {
+		r.Verdict = "insufficient_evidence"
+	}
 	if runErr == nil {
 		runErr = r.publish(dir)
 	}

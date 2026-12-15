@@ -17,10 +17,17 @@ import (
 	"syscall"
 )
 
-const usageText = `unic-bench - cross-platform Windows & macOS desktop resource benchmark
+const usageText = `unic-bench - Engine, Service, Desktop and Sync benchmarks
 
 Usage:
-  unic-bench <command> [flags]
+  ./bench list [--json]
+  ./bench plan|doctor|run GROUP_OR_IDS [--quick|--soak|--repetitions N] [--json]
+  ./bench compare GROUP_OR_IDS --base REV [--candidate REV] [--budget FILE] [--json]
+  ./bench compare BASE.json CANDIDATE.json [--budget FILE] [--json]
+  ./bench run sync.devices --inventory LAB.toml
+
+Use comma-separated scenario IDs. Groups select their defaults.
+Use --output DIR to put each run in a new subdirectory.
 
 Commands:
   list      List registered workloads and default membership
@@ -29,7 +36,7 @@ Commands:
   seed      Generate deterministic synthetic corpus and optionally seed an isolated profile
   compare   Compare candidate report.json against baseline and optional budget file
   render    Render one or more report.json files into an offline single-file HTML dashboard
-  run       Run desktop resource benchmark scenarios (Slice 2)
+  run       Run a registered workload or a legacy desktop suite
 
 Run 'unic-bench <command> --help' for command-specific flags.
 `

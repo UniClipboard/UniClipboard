@@ -141,7 +141,7 @@ func (r *receipt) runFrozen(ctx context.Context, stderr io.Writer, root, frozen 
 
 func (r *receipt) runWork(ctx context.Context, stderr io.Writer, frozen string, w workload, sides []string) error {
 	r.Skipped[w.ID] = "incomplete"
-	for round := range w.Repetitions + 1 {
+	for round := 1 - w.Warmups; round <= w.Repetitions; round++ {
 		for _, side := range sides {
 			name := fmt.Sprintf("%s/%s/%d", side, w.ID, round)
 			r.Order = append(r.Order, name)

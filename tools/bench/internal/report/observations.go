@@ -133,6 +133,9 @@ func compareObservations(a, b *Report, res *CompareResult, budget *BudgetFile) *
 			res.MetricDiffs = append(res.MetricDiffs, row)
 		}
 	}
+	if b.Preset == "quick" {
+		res.Verdict = "insufficient_evidence"
+	}
 	return res
 }
 

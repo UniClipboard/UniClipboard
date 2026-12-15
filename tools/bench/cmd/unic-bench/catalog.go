@@ -19,6 +19,9 @@ import (
 )
 
 type workload struct {
+	Warmups     int      `json:"warmup_rounds"`
+	Window      string   `json:"window"`
+	Tags        []string `json:"build_tags,omitempty"`
 	ID          string   `json:"id"`
 	Purpose     string   `json:"purpose"`
 	Legacy      string   `json:"suite,omitempty"`
@@ -144,6 +147,12 @@ func discover(ctx context.Context, cmd string, args []string, stdout, stderr io.
 		fs.StringVar(&base, "base", "", "baseline revision")
 		fs.StringVar(&candidate, "candidate", "", "candidate revision (default working tree)")
 	}
+	var flags profileFlags
+	if cmd != "list" {
+		flags.bind(fs)
+	} else {
+		flags.rounds = 3
+	}
 	pos, err := parseFlagsInterspersed(fs, args)
 	if errors.Is(err, flag.ErrHelp) {
 		return nil
@@ -154,25 +163,13 @@ func discover(ctx context.Context, cmd string, args []string, stdout, stderr io.
 	if cmd == "compare" && base == "" {
 		return &exitError{exitUsage, errors.New("revision comparison requires --base")}
 	}
-	work := catalog()
-	if cmd == "list" {
-		if len(pos) != 0 || *inventory != "" {
-			return &exitError{exitUsage, errors.New("list accepts only --json")}
-		}
-	} else {
-		if len(pos) != 1 {
-			return &exitError{exitUsage, errors.New("select one group or comma-separated scenarios")}
-		}
-		work, err = selectWork(pos[0])
-		if err != nil {
-			return &exitError{exitUsage, err}
-		}
-		if *inventory != "" && !slices.ContainsFunc(work, func(w workload) bool { return w.ID == "sync.devices" }) {
-			return &exitError{exitUsage, errors.New("--inventory requires explicit sync.devices")}
-		}
-		for i := range work {
-			work[i].check(*inventory)
-		}
+	profile, rounds, err := flags.resolve(fs)
+	if err != nil {
+		return &exitError{exitUsage, err}
+	}
+	work, err := plan(cmd, pos, *inventory, profile, rounds)
+	if err != nil {
+		return err
 	}
 	if cmd == "doctor" || cmd == "run" || cmd == "compare" {
 		if err := requireWork(work, *asJSON, stdout); err != nil {
@@ -187,10 +184,10 @@ func discover(ctx context.Context, cmd string, args []string, stdout, stderr io.
 				return &exitError{exitUsage, err}
 			}
 		}
-		return (request{Budget: budget, Base: base, Candidate: candidate, Work: work, Profile: "standard", Inventory: *inventory, Output: output}).execute(ctx, stdout, stderr, *asJSON)
+		return (request{Budget: budget, Base: base, Candidate: candidate, Work: work, Profile: profile, Inventory: *inventory, Output: output}).execute(ctx, stdout, stderr, *asJSON)
 	}
 	if *asJSON {
-		if err := json.NewEncoder(stdout).Encode(map[string]any{"scenarios": work}); err != nil {
+		if err := json.NewEncoder(stdout).Encode(map[string]any{"scenarios": work, "profile": profile}); err != nil {
 			return err
 		}
 	} else {
@@ -221,4 +218,32 @@ func requireWork(work []workload, machine bool, stdout io.Writer) error {
 		}
 	}
 	return &exitError{exitUnavailable, errors.New(strings.Join(reasons, ", "))}
+}
+
+func plan(cmd string, pos []string, inventory, profile string, rounds int) ([]workload, error) {
+	var err error
+	work := catalog()
+	if cmd == "list" {
+		if len(pos) != 0 || inventory != "" {
+			return nil, &exitError{exitUsage, errors.New("list accepts only --json")}
+		}
+	} else {
+		if len(pos) != 1 {
+			return nil, &exitError{exitUsage, errors.New("select one group or comma-separated scenarios")}
+		}
+		work, err = selectWork(pos[0])
+		if err != nil {
+			return nil, &exitError{exitUsage, err}
+		}
+		if inventory != "" && !slices.ContainsFunc(work, func(w workload) bool { return w.ID == "sync.devices" }) {
+			return nil, &exitError{exitUsage, errors.New("--inventory requires explicit sync.devices")}
+		}
+	}
+	for i := range work {
+		work[i].configure(profile, rounds)
+		if cmd != "list" {
+			work[i].check(inventory)
+		}
+	}
+	return work, nil
 }

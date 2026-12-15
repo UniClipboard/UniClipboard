@@ -1,0 +1,108 @@
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"strings"
+
+	"github.com/uniclipboard/unic/tools/bench/internal/scenarios"
+)
+
+type profileFlags struct {
+	quick, soak bool
+	rounds      int
+}
+
+func (p *profileFlags) bind(fs *flag.FlagSet) {
+	fs.BoolVar(&p.quick, "quick", false, "one exploratory round without a regression verdict")
+	fs.BoolVar(&p.soak, "soak", false, "extended observation windows and six measured rounds")
+	fs.IntVar(&p.rounds, "repetitions", 3, "standard measured rounds (minimum 3)")
+}
+
+func (p profileFlags) resolve(fs *flag.FlagSet) (string, int, error) {
+	explicit := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "repetitions" {
+			explicit = true
+		}
+	})
+	switch {
+	case p.quick && p.soak || explicit && (p.quick || p.soak):
+		return "", 0, errors.New("choose only one of --quick, --soak and --repetitions")
+	case p.quick:
+		return "quick", 1, nil
+	case p.soak:
+		return "soak", 6, nil
+	case p.rounds < 3:
+		return "", 0, errors.New("standard requires at least three rounds, use --quick for exploration")
+	default:
+		return "standard", p.rounds, nil
+	}
+}
+
+func (w *workload) configure(profile string, rounds int) {
+	w.Repetitions = rounds
+	w.Warmups = 1
+	if profile == "quick" {
+		w.Warmups = 0
+	}
+	if w.Track == "interactive" || w.Track == "both" {
+		w.Tags = []string{"bench_probe"}
+		if strings.HasPrefix(w.ID, "desktop.") {
+			w.Tags = append(w.Tags, "desktop_e2e")
+		}
+	}
+	t := scenarios.TimingsForProfile(scenarios.Profile(profile))
+	if profile == "soak" && strings.HasPrefix(w.ID, "desktop.") && w.ID != "desktop.startup" && w.ID != "desktop.audit" && w.ID != "desktop.settings" {
+		w.Dataset = "soak"
+	}
+	w.Window = w.window(profile, &t)
+}
+
+func (w *workload) window(profile string, t *scenarios.Timings) string {
+	switch w.ID {
+	case "desktop.idle", "desktop.lightweight", "service.idle":
+		steady := t.BgSteady.String()
+		if profile == "quick" && w.ID == "service.idle" {
+			steady = "5s"
+		}
+		return fmt.Sprintf("%s warm-up, %s steady, %s sampling", t.BgWarmup, steady, t.SampleInterval)
+	case "desktop.foreground":
+		return fmt.Sprintf("%s warm-up, %s steady", t.FgWarmup, t.FgSteady)
+	case "desktop.reclaim":
+		return fmt.Sprintf("%d cycles, %s open, %s rest, %s hidden", t.FgCloseRounds, t.FgCloseHold, t.FgCloseRest, t.FgHideHold)
+	case "desktop.quick-panel":
+		return fmt.Sprintf("%s cold, %s rest, %d warm cycles of %s open and %s rest", t.QpColdHold, t.QpColdRest, t.QpWarmRounds, t.QpWarmHold, t.QpWarmRest)
+	case "desktop.audit", "desktop.settings":
+		return "60s warm-up, 41 visits"
+	case "desktop.interaction":
+		return t.FgInteractiveSettle.String() + " settle"
+	case "desktop.startup":
+		return "one cold launch"
+	case "service.image", "service.image-paired":
+		if profile == "soak" {
+			return "12s idle, 180s settle, 200ms sampling"
+		}
+		return "12s idle, 50s settle, 200ms sampling"
+	case "service.lifecycle":
+		if profile == "soak" {
+			return "90 cold invocations"
+		}
+		return "30 cold invocations"
+	case "service.audit":
+		return map[string]string{"quick": "40 submissions, 5 queries", "standard": "400 submissions, 50 queries", "soak": "1200 submissions, 150 queries"}[profile]
+	case "engine.commit":
+		return "10 warm-ups, 100 timed calls"
+	case "engine.retention":
+		return "9 cells, 1 warm-up and 3 observations per cell"
+	case "engine.selection":
+		return "500 iterations per binding count"
+	case "engine.subscription":
+		return "50 iterations per device count"
+	case "sync.devices", "sync.local":
+		return "one transfer matrix per round"
+	default:
+		return w.Dataset
+	}
+}

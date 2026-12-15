@@ -106,6 +106,13 @@ def main():
         assert all(r["seconds"] == 1 and r["tokens"] is None for r in rows)
         assert report(history("create ready claim"))["gates"][-1]["end"] is None
 
+        reassigned = report(
+            history(
+                "create ready claim check takeover verify takeover approve takeover merge"
+            )
+        )
+        assert [row["gate"] for row in reassigned["gates"]] == [1, 2, 3, 3, 4, 4]
+        assert [row["end"] for row in reassigned["merge"]] == ["takeover", "merge"]
         attempts = history(
             "create ready claim evidence check evidence evidence verify evidence approve merge"
         )

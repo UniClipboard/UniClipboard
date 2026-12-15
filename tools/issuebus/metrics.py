@@ -111,6 +111,8 @@ def report(history, usage_files=None):
             gate = 1 if data.get("architecture") or repairs[problem] > 2 else 2
             if gate == 1:
                 repairs.clear()
+        elif action == "takeover":
+            continue
         elif action in ACQUIRE:
             gate = 2
         else:

@@ -64,7 +64,13 @@ def fake(args):
     if "git/blobs/" in endpoint:
         return dict(content=base64.b64encode((root / "receipt").read_bytes()).decode())
     if endpoint.endswith("/issues/1"):
-        return dict(issue, comments=len(issue["history"]))
+        race = root / "race"
+        count = len(issue["history"])
+        if race.exists():
+            missing = int(race.read_text())
+            race.write_text(str(max(0, missing - 1)))
+            count -= int(missing > 0)
+        return dict(issue, comments=count)
     if "/comments?" in endpoint:
         return [issue["history"]]
     assert endpoint == "repos/test/repo"
@@ -140,6 +146,22 @@ def run():
         snapshot.write_text(json.dumps([json.loads(path.read_text())]))
         report = cli("status", "1")
         assert report["state"]["closed"] and report["state"]["phase"] == "merged"
+        # A writer can append a comment between the issue and comments GETs.
+        race = home / "race"
+        race.write_text("1")
+        assert cli("status", "1") == report
+        race.write_text("3")
+        unstable = subprocess.run(
+            [root / "devloop", "--repo", "test/repo", "status", "1"],
+            cwd=home,
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        assert unstable.returncode == 1
+        assert json.loads(unstable.stdout)["error"] == "issue changed during read"
+        assert race.read_text() == "1"
+        assert json.loads(path.read_text()) == json.loads(snapshot.read_text())[0]
         timings = []
         for _ in range(7):
             start = time.monotonic()
@@ -149,6 +171,7 @@ def run():
             json.dumps(
                 dict(
                     events=len(history),
+                    concurrent_reads=["recovered", "rejected persistent drift"],
                     phase="merged",
                     receipt_mismatch="rejected",
                     milliseconds=timings,

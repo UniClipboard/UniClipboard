@@ -63,11 +63,14 @@ def labels(issue):
 
 def read_issue(repo, number):
     path = f"repos/{repo}/issues/{number}"
-    issue = json.loads(gh("api", path))
-    require("pull_request" not in issue, "expected issue")
-    issue["history"] = pages(path + "/comments?per_page=100")
-    require(len(issue["history"]) == issue["comments"], "issue changed during read")
-    return issue
+    # A comment can land between GETs. Never combine old labels with new history.
+    for _ in range(2):
+        issue = json.loads(gh("api", path))
+        require("pull_request" not in issue, "expected issue")
+        issue["history"] = pages(path + "/comments?per_page=100")
+        if len(issue["history"]) == issue["comments"]:
+            return issue
+    raise ValueError("issue changed during read")
 
 
 def dependencies(number, deps, lookup):

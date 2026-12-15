@@ -25,6 +25,13 @@ local. Respect source transfer and device permissions. A declaration alone
 does not authorize an interaction. If no matching host is idle, report the
 blocker or wait. Do not bypass the lock or move a running task.
 
+For Windows visual validation, check `computer_use_authorized` in
+`./pool list --json`. When authorized, hold `./pool reserve --node NAME` and
+use Codex Computer Use in the matching interactive Windows session for
+in-scope visual checks and clicks. Verify the target and desktop tool before
+acting. Stop on lock loss and release the reservation after the task.
+SSH availability alone does not establish desktop control.
+
 ## Performance checks for features and debugging
 
 Assess performance before editing and again before delivery, even when the user did not mention benchmarks. For unexplained slowness, resource growth, hot paths, I/O, caches, concurrency, background work, startup, rendering or sync changes, load the [bench skill](.agents/skills/bench/SKILL.md) immediately. Record the starting commit and existing edits. Reconcile the task with `./bench affected --base <starting-commit> --json` after code changes. Inspect unmatched paths. Skip prose-only edits and changes with no plausible runtime impact.

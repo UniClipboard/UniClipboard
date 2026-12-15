@@ -90,6 +90,23 @@ Plain commands skip device discovery. Targeted commands query only the
 relevant provider. The worker rechecks the selected alias under the host lock
 after the source upload and declines a stale selection before execution.
 
+## Windows visual validation
+
+To authorize Codex Computer Use for visual checks and clicks on a specific
+Windows node, add `computer_use = true` inside its private node table.
+The default is off. This permission covers only the requested validation.
+It grants no OS permissions. The `computer_use_authorized` field records
+local consent independently of the SSH GUI flag and live tool availability.
+
+1. Verify that Codex Computer Use is available in the matching Windows desktop
+   session. Identify the intended application and task.
+2. Run `./pool reserve --node NAME` in a terminal with open standard input.
+   Wait for the reservation message. The command holds the same host lock as
+   a build and sends no checkout. It does not launch a desktop session.
+3. Keep the terminal open while performing the authorized interactions in
+   the Windows session. Stop immediately if the reservation ends.
+4. Press Enter to release the host. Closing standard input also releases it.
+
 ## Run tasks
 
 ```sh

@@ -63,6 +63,12 @@ does not grant interaction permission or establish guest access. The pool does n
 The existing real harness retains its own inventory, acceptance and evidence
 requirements.
 
+For Windows visual checks, a private per-node Computer Use permission
+allows a controller to hold the same host lock without uploading source.
+The SSH channel owns the reservation. An interactive Windows Codex session
+performs the actual clicks. The permission flag does not establish session
+connectivity or desktop control.
+
 ## iOS simulator acceptance
 
 The `ios-sync-latency` suite uses a strict lab inventory with two distinct,

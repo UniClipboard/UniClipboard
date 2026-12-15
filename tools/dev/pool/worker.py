@@ -408,8 +408,15 @@ def main():
     directory.mkdir(mode=0o700, exist_ok=True)
     with (directory / "host.lock").open("a") as lock:
         info = status(job["limit"])
-        if not acquire(lock, "argv" in job):
+        if not acquire(lock, "argv" in job or job.get("reserve")):
             info["state"] = "busy"
+        if job.get("reserve"):
+            if info["state"] != "ready" or info["os"] != "windows":
+                print("declined")
+                return 75
+            print("reserved", flush=True)
+            sys.stdin.buffer.read(1)
+            return 0
         if "argv" not in job:
             lock.close()
             if job["kind"]:

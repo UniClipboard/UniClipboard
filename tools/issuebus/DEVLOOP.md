@@ -90,7 +90,8 @@ event and revision before continuing. Use the same envelope with action
 Evidence includes result, head, harness, environment, execution, time (UTC),
 blob (repository Git object) and sha256 (raw receipt digest). The JSON
 gate receipt must contain the matching issue number, gate number, head,
-result, time, environment, execution and harness. See
+result, time, environment, execution and harness. Gate 2 also requires the
+matching base SHA in both the observation and receipt. See
 [the replay](devloop_e2e.py) for complete synthetic requests. Use a durable,
 reachable blob. A skipped observation needs a policy and reason. Required
 gates must pass. Publication receipts are JSON with issue, action, result,

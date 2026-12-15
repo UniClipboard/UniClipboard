@@ -83,7 +83,9 @@ paths:
 
 ## Current implementation
 
-Managed issues track publication separately from build and upload. The
+Managed issues track publication separately from build and upload.
+For release-bound or multi-outcome work, reject PR closing references
+to the managed issue. Compare the owner, repository and issue number. The
 [delivery checks](../../tools/issuebus/delivery.py) require release source
 ancestry for each merged outcome. GitHub releases require a published tag.
 External channels rely on an administrator's explicit publication receipt.

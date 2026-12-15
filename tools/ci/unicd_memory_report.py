@@ -1,0 +1,119 @@
+"""Publish numeric unicd gate results from a successful PR checks run."""
+
+import hashlib
+import io
+import json
+import math
+import os
+from pathlib import Path
+import re
+import subprocess
+from urllib.parse import urlencode
+import zipfile
+
+MARKER = "<!-- unicd-memory-gate -->"
+BUDGET = 32_000_000
+
+
+def api(path, *options):
+    return subprocess.check_output(["gh", "api", f"repos/{os.environ['GITHUB_REPOSITORY']}/{path}", *options])
+
+
+def read_report(archive, prefix):
+    # The PR controls the archive. Never extract files or render its text.
+    def read(name):
+        entry = archive.getinfo(prefix + name)
+        if entry.file_size > 4_000_000:
+            raise ValueError("Unexpected report size")
+        return archive.read(entry)
+
+    data = read("report.json")
+    digest = hashlib.sha256(data).hexdigest().encode()
+    if digest + b"  report.json" not in read("SHA256SUMS").splitlines():
+        raise ValueError("Invalid report checksum")
+    return json.loads(data)
+
+
+def summary(archive):
+    audit, pair, hub = [read_report(archive, prefix) for prefix in ("", "paired/", "reconnect/")]
+    for report in (audit, hub):
+        if report["status"] != "pass" or report["budget_bytes"] != BUDGET:
+            raise ValueError("Unexpected gate result")
+    scenario, = pair["scenarios"]
+    if (scenario["id"] != "unicd-image-paired" or scenario["status"] != "PASS"
+            or pair["clipboard_integrity"]["unchanged"] is not True):
+        raise ValueError("Invalid paired run")
+    rows = [("Startup", audit["startup_max_bytes"]), ("After audit queries", audit["settled_max_bytes"])]
+    phases = {p["phase"]: p for p in scenario["phases"]}
+    for phase, name in (("connected_idle", "Connected idle"), ("settle_30_50", "After image transfer (30–50 s)")):
+        for role in ("sender", "receiver"):
+            stats = phases[phase]["by_role"]["unicd-" + role]["primary_memory_bytes"]
+            rows.append((f"{name}, {role}", stats["max"]))
+    windows = {w["phase"]: w for w in hub["windows"]}
+    for phase, name, peers in (("offline", "1 of 8 online", 1), ("after_search", "After search", 1),
+                               ("online", "8 of 8 online", 8)):
+        if windows[phase]["connected"] != peers:
+            raise ValueError("Unexpected peer count")
+        rows.append((name, windows[phase]["footprint_bytes"]["max"]))
+    if not all(type(n) is int and 0 < n < BUDGET for _, n in rows):
+        raise ValueError("Missing or over-budget footprint")
+    title, peak = max(rows, key=lambda row: row[1])
+    p95, recovery = hub["search_latency_us"]["p95"], hub["recovery_ms"]
+    if not all(type(n) in (int, float) and math.isfinite(n) and n >= 0 for n in (p95, recovery)):
+        raise ValueError("Invalid timing")
+    return "\n".join([
+        "### unicd memory · macOS ARM64 · 9/9 passed",
+        "",
+        f"**Peak {peak:,} bytes** ({title}) · {BUDGET - peak:,} bytes below the 32 MB limit.",
+        "",
+        "| Window | Peak footprint (MB) |", "| --- | ---: |",
+        *(f"| {label} | {n / 1e6:.2f} |" for label, n in rows),
+        "",
+        f"Search P95 {p95 / 1000:.2f} ms · Reconnect {recovery / 1000:.2f} s · 1 MB = 1,000,000 bytes",
+    ])
+
+
+def main():
+    run = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())["workflow_run"]
+    run_id = run["id"]
+    artifacts = json.loads(api(f"actions/runs/{run_id}/artifacts?name=unicd-memory-gate"))["artifacts"]
+    if not artifacts:
+        print("No memory gate artifact for this run.")
+        return
+    artifact, = artifacts
+    if artifact["expired"] or artifact["size_in_bytes"] > 10_000_000:
+        raise ValueError("Unavailable or oversized memory artifact")
+    with zipfile.ZipFile(io.BytesIO(api(f"actions/artifacts/{artifact['id']}/zip"))) as archive:
+        report = summary(archive)
+
+    # Fork runs can have an empty pull_requests array.
+    source = run["head_repository"]
+    query = urlencode({"state": "open", "head": f"{source['owner']['login']}:{run['head_branch']}"})
+    associated = {p["number"] for p in run["pull_requests"]}
+    matches = [p["number"] for p in json.loads(api("pulls?" + query))
+               if p["head"]["sha"] == run["head_sha"] and p["head"]["repo"]["id"] == source["id"]
+               and (not associated or p["number"] in associated)]
+    if len(matches) != 1:
+        print("No unique open PR for the tested head.")
+        return
+    number = matches[0]
+    path = f"issues/{number}/comments"
+    pages = json.loads(api(path + "?per_page=100", "--paginate", "--slurp"))
+    previous = next((c for page in pages for c in page
+                     if c["user"]["login"] == "github-actions[bot]" and c["body"].startswith(MARKER)), None)
+    url = f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{run_id}"
+    version = (run["run_number"], run["run_attempt"])
+    body = (f"{MARKER}\n<!-- run {version[0]}.{version[1]} -->\n{report}\n\n"
+            f"Head `{run['head_sha'][:12]}` · [PR checks]({url}/attempts/{version[1]}) · "
+            f"[Download reports]({url}/artifacts/{artifact['id']})")
+    if previous:
+        old = re.search(r"<!-- run (\d+)\.(\d+) -->", previous["body"])
+        if old and tuple(map(int, old.groups())) >= version:
+            return
+        api(f"issues/comments/{previous['id']}", "-X", "PATCH", "-f", "body=" + body)
+    else:
+        api(path, "-X", "POST", "-f", "body=" + body)
+
+
+if __name__ == "__main__":
+    main()

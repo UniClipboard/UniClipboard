@@ -202,7 +202,7 @@ func (e *Engine) evictStoredHistory(includeCache bool) bool {
 		return false
 	}
 	candidates, err := e.st.HistoryCleanupCandidates(h.cleanup.ExcludedTags, 0, 1, "owned")
-	var oldest store.HistoryItem
+	var oldest store.HistoryCleanupCandidate
 	if len(candidates) > 0 {
 		oldest = candidates[0]
 	}

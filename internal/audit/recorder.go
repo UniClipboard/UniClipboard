@@ -341,7 +341,7 @@ func (r *Recorder) run() {
 	defer pruneTicker.Stop()
 
 	const maxBatch = 64
-	batch := make([]writeOp, 0, maxBatch)
+	var batch []writeOp
 	var flushes []chan struct{}
 
 	addOp := func(op writeOp) {
@@ -357,7 +357,9 @@ func (r *Recorder) run() {
 			for _, ch := range flushes {
 				close(ch)
 			}
+			clear(flushes)
 			flushes = flushes[:0]
+			clear(batch)
 			batch = batch[:0]
 		}()
 
@@ -368,6 +370,7 @@ func (r *Recorder) run() {
 				current = append(current, op)
 			}
 		}
+		clear(batch[len(current):])
 		batch = current
 		nowMs := time.Now().UnixMilli()
 		recovery := r.drainRecoveryOps(nowMs)
@@ -375,9 +378,11 @@ func (r *Recorder) run() {
 			return
 		}
 
-		combined := make([]writeOp, 0, len(recovery)+len(batch))
-		combined = append(combined, recovery...)
-		combined = append(combined, batch...)
+		combined := batch
+		if len(recovery) != 0 {
+			combined = recovery
+			combined = append(combined, batch...)
+		}
 
 		var writeErr error
 		committed := 0

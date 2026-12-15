@@ -1134,9 +1134,15 @@ func (s *Store) DeleteDedup(k DedupKey) error {
 
 const deleteDedupSQL = `DELETE FROM sync_dedup WHERE source = ? AND transfer_id = ? AND view_hash = ?`
 
-// HistoryCleanupCandidates returns a bounded oldest-first batch. The Engine
+type HistoryCleanupCandidate struct {
+	Seq       int64
+	ID        string
+	CreatedMs int64
+}
+
+// HistoryCleanupCandidates returns an oldest-first batch. The Engine
 // serializes policy and tag mutations with selection/deletion under hist.mu.
-func (s *Store) HistoryCleanupCandidates(excluded []string, keep int64, limit int, storage string) ([]HistoryItem, error) {
+func (s *Store) HistoryCleanupCandidates(excluded []string, keep int64, limit int, storage string) ([]HistoryCleanupCandidate, error) {
 	where, args := cleanupWhere(excluded)
 	where += " AND seq <> ?"
 	args = append(args, keep)
@@ -1147,15 +1153,15 @@ func (s *Store) HistoryCleanupCandidates(excluded []string, keep int64, limit in
 		where += " AND EXISTS (SELECT 1 FROM clip_item_parts p WHERE p.item_seq=clip_items.seq AND p.ref LIKE 'cache:%')"
 	}
 	args = append(args, limit)
-	rows, err := s.db.Query(`SELECT `+itemCols+` FROM clip_items WHERE `+where+` ORDER BY created_ms,seq LIMIT ?`, args...)
+	rows, err := s.db.Query(`SELECT seq, id, created_ms FROM clip_items WHERE `+where+` ORDER BY created_ms,seq LIMIT ?`, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
-	var out []HistoryItem
+	var out []HistoryCleanupCandidate
 	for rows.Next() {
-		it, err := scanItem(rows)
-		if err != nil {
+		var it HistoryCleanupCandidate
+		if err := rows.Scan(&it.Seq, &it.ID, &it.CreatedMs); err != nil {
 			return nil, err
 		}
 		out = append(out, it)

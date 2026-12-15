@@ -5,7 +5,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"runtime"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/uniclipboard/unic/internal/sqldb"
@@ -58,12 +60,15 @@ func openSearch(db *sql.DB, path string) (*sql.DB, error) {
 	if _, err := db.Exec(searchSchema); err != nil {
 		return nil, err
 	}
-	r, err := sql.Open(sqldb.Driver, "file:"+path+sqldb.SearchOptions)
+	r, err := sql.Open(sqldb.Driver, "file:"+path+storeOptions(sqldb.SearchOptions))
 	if err != nil {
 		return nil, err
 	}
 	r.SetMaxOpenConns(1)
 	r.SetMaxIdleConns(1)
+	if runtime.GOOS == "darwin" {
+		r.SetConnMaxIdleTime(10 * time.Second)
+	}
 	if err = r.Ping(); err != nil {
 		_ = r.Close()
 		return nil, err

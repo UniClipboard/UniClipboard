@@ -413,9 +413,10 @@ type funcContext struct {
 }
 
 func newFuncContext(sourcename string, parent *funcContext) *funcContext {
+	proto := newFunctionProto(sourcename)
 	fc := &funcContext{
-		Proto:           newFunctionProto(sourcename),
-		Code:            &codeStore{make([]uint32, 0, 1024), make([]int, 0, 1024), 0},
+		Proto:           proto,
+		Code:            &codeStore{codes: proto.Code, lines: proto.DbgSourcePositions},
 		Parent:          parent,
 		Upvalues:        newVarNamePool(0),
 		Block:           newCodeBlock(newVarNamePool(0), labelNoJump, nil, nil, 0),

@@ -177,6 +177,7 @@ bench-unicd-memory-gate:
 		bin_dir=$$(mktemp -d /private/tmp/unicd-gate-bin.XXXXXX); \
 		trap 'rm -rf "$$bin_dir"' EXIT; \
 		CGO_ENABLED=0 go build -trimpath -ldflags '-s -w' -o "$$bin_dir/" ./app/service/cmd/unic ./app/service/cmd/unicd; \
+		CGO_ENABLED=0 go build -trimpath -tags unic_e2e,bench_probe -ldflags '-s -w' -o "$$bin_dir/Probe.app/Contents/MacOS/unicd" ./app/service/cmd/unicd; \
 		go run ./tools/bench/cmd/unicd-memory-gate --bin-dir "$$bin_dir" \
 			--output "$(or $(BENCH_OUT),.build/bench/unicd-memory-gate)"
 

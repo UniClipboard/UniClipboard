@@ -16,6 +16,15 @@
 | **各端应用指令** | `app/<平台>/AGENTS.md` | 桌面、服务、移动端各自专属约定（改对应端时必读） |
 | **开发闭环与文档维护** | [dev-loop](.agents/skills/dev-loop/SKILL.md) · [issue-bus](.agents/skills/issue-bus/SKILL.md) · [maintain-docs](.agents/skills/maintain-docs/SKILL.md) · [doc-recall-eval](.agents/skills/doc-recall-eval/SKILL.md) · [knowledge-loop](.agents/skills/knowledge-loop/SKILL.md) · [ui-gate](.agents/skills/ui-gate/SKILL.md) | L1/L2/L3 分级闭环、低 Token Issue 总线与超时接管、决策落地归档、文档拆分红/绿召回评估、每夜复盘知识闭环与像素级 UI Gate 反例沉淀 |
 
+## Developer resource pool
+
+When `$(git rev-parse --git-common-dir)/pool.toml` exists, use [./pool](tools/dev/pool/README.md)
+for eligible heavy builds and single-host device or VM validation. Check
+`./pool list` and request the required platform and resource. Keep the session
+local. Respect source transfer and device permissions. A declaration alone
+does not authorize an interaction. If no matching host is idle, report the
+blocker or wait. Do not bypass the lock or move a running task.
+
 ## Performance checks for features and debugging
 
 Assess performance before editing and again before delivery, even when the user did not mention benchmarks. For unexplained slowness, resource growth, hot paths, I/O, caches, concurrency, background work, startup, rendering or sync changes, load the [bench skill](.agents/skills/bench/SKILL.md) immediately. Record the starting commit and existing edits. Reconcile the task with `./bench affected --base <starting-commit> --json` after code changes. Inspect unmatched paths. Skip prose-only edits and changes with no plausible runtime impact.

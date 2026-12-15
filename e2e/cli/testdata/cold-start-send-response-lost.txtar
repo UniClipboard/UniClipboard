@@ -27,10 +27,11 @@ u-kill send KILL
 service-gone alpha
 
 u alpha history list
-stdout -count=1 'files'
+stdout -count=1 '^@[0-9]+\s'
+stdout '^@1\s+\S+\s+\S+\s+\S+\s+files\s+explicit\s+90\.0MB\s'
+! stdout '@2'
 ! u alpha dev submission lost-1
 stderr 'no such submission'
-! stdout '@2'
 service-gone alpha
 
 -- alpha/config.toml --

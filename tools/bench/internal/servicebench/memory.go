@@ -7,9 +7,11 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"time"
 
 	"github.com/uniclipboard/unic/tools/bench/internal/fixture"
+	"github.com/uniclipboard/unic/tools/bench/internal/report"
 	"github.com/uniclipboard/unic/tools/bench/internal/sample"
 	"github.com/uniclipboard/unic/tools/bench/internal/sampler"
 	"github.com/uniclipboard/unic/tools/bench/internal/scenarios"
@@ -81,41 +83,82 @@ func (r run) idle(ctx context.Context, bin string) (metrics []sample.Metric, err
 }
 
 func (r run) images(ctx context.Context, id string) ([]sample.Metric, error) {
-	suite, key := scenarios.ScenarioUnicdImage, "submit_and_read_ms"
+	suite := scenarios.ScenarioUnicdImage
 	if id == "service.image-paired" {
-		suite, key = scenarios.ScenarioUnicdImagePaired, "paired_image_ms"
+		suite = scenarios.ScenarioUnicdImagePaired
 	}
-	opts := scenarios.Options{RepoRoot: r.root, OutputDir: r.out, Suite: []string{suite}, Track: scenarios.TrackBoth, Profile: scenarios.ProfileDefault, Repetitions: 1}
+	opts := scenarios.Options{RepoRoot: r.root, Suite: []string{suite}, Profile: scenarios.ProfileDefault, Repetitions: 1}
 	if r.profile == "soak" {
 		opts.Profile = scenarios.ProfileSoak
 	}
-	rep, err := scenarios.Run(ctx, opts)
-	if err != nil || rep == nil || len(rep.Scenarios) != 2 {
-		return nil, errors.New("image measurement failed or missing a build track")
+	var metrics []sample.Metric
+	var previous string
+	// The headless runner normalizes TrackBoth to production.
+	for _, track := range []scenarios.Track{scenarios.TrackProduction, scenarios.TrackInteractive} {
+		opts.Track = track
+		opts.OutputDir = filepath.Join(r.out, string(track))
+		rep, err := scenarios.Run(ctx, opts)
+		if err != nil || rep == nil || rep.Track != string(track) || len(rep.Scenarios) != 1 || !rep.ClipboardIntegrity.Available || !rep.ClipboardIntegrity.Unchanged {
+			return nil, errors.New("incomplete image run: " + string(track))
+		}
+		name, daemon := "production", "unicd"
+		var tags []string
+		if track == scenarios.TrackInteractive {
+			name, daemon = "probe", "unicd-bench-probe"
+			tags = []string{"bench_probe"}
+		}
+		binary := rep.Binaries[daemon]
+		if len(binary.SHA256) != 64 || binary.SHA256 == previous || !slices.Equal(binary.BuildTags, tags) {
+			return nil, errors.New("invalid image daemon evidence")
+		}
+		previous = binary.SHA256
+		result := rep.Scenarios[0]
+		if result.ID != suite || result.Track != string(track) || result.Status != "PASS" || result.Rounds != 1 {
+			return nil, errors.New("unexpected image scenario result")
+		}
+		rows, err := imageMetrics(name, &result)
+		if err != nil {
+			return nil, err
+		}
+		metrics = append(metrics, rows...)
+	}
+	return metrics, nil
+}
+
+func imageMetrics(track string, s *report.ScenarioResult) ([]sample.Metric, error) {
+	key := "submit_and_read_ms"
+	phases := []string{"idle", "image_load", "settle_0_30", "settle_30_50"}
+	roles := []string{"unicd"}
+	if s.ID == scenarios.ScenarioUnicdImagePaired {
+		key = "paired_image_ms"
+		phases[0], phases[1] = "connected_idle", "send"
+		roles = []string{"unicd-sender", "unicd-receiver"}
+	}
+	lat := s.Latencies[key]
+	if len(s.Phases) != len(phases) || s.DerivedMetrics["verified_images"] != fixture.UnicdImageCount || lat.Count != fixture.UnicdImageCount || len(lat.SamplesMs) != fixture.UnicdImageCount {
+		return nil, errors.New("incomplete image verification")
 	}
 	var metrics []sample.Metric
-	for i, track := range []string{"production", "interactive"} {
-		s := rep.Scenarios[i]
-		lat := s.Latencies[key]
-		if s.ID != suite || s.Track != track || s.Status != "PASS" || s.Rounds != 1 || len(s.Phases) != 4 || s.DerivedMetrics["verified_images"] != fixture.UnicdImageCount || len(lat.SamplesMs) != fixture.UnicdImageCount {
-			return nil, errors.New("incomplete image verification")
+	for _, ms := range lat.SamplesMs {
+		if ms <= 0 {
+			return nil, errors.New("missing image latency")
 		}
-		if i == 1 {
-			track = "probe"
+		metrics = append(metrics, sample.Metric{Name: track + "_" + key, Unit: "ms", Value: ms})
+	}
+	for i, phase := range s.Phases {
+		if phase.Phase != phases[i] || phase.SampleCount == 0 || len(phase.MissingRoles) > 0 || phase.PrimaryMemoryBytes.Median <= 0 {
+			return nil, errors.New("incomplete image resource samples")
 		}
-		for _, ms := range lat.SamplesMs {
-			metrics = append(metrics, sample.Metric{Name: track + "_" + key, Unit: "ms", Value: ms})
-		}
-		for _, phase := range s.Phases {
-			if phase.SampleCount == 0 || len(phase.MissingRoles) > 0 || phase.PrimaryMemoryBytes.Median <= 0 {
-				return nil, errors.New("incomplete image resource samples")
+		for _, role := range roles {
+			if phase.ByRole[role].SampleCount != phase.SampleCount {
+				return nil, errors.New("missing image daemon samples")
 			}
-			prefix := track + "_" + phase.Phase + "_"
-			metrics = append(metrics,
-				sample.Metric{Name: prefix + memoryName() + "_median_bytes", Unit: "bytes", Value: phase.PrimaryMemoryBytes.Median},
-				sample.Metric{Name: prefix + memoryName() + "_peak_bytes", Unit: "bytes", Value: float64(phase.PeakPrimaryMemoryBytes)},
-				sample.Metric{Name: prefix + "cpu_seconds", Unit: "s", Value: phase.CPUSeconds})
 		}
+		prefix := track + "_" + phase.Phase + "_"
+		metrics = append(metrics,
+			sample.Metric{Name: prefix + memoryName() + "_median_bytes", Unit: "bytes", Value: phase.PrimaryMemoryBytes.Median},
+			sample.Metric{Name: prefix + memoryName() + "_peak_bytes", Unit: "bytes", Value: float64(phase.PeakPrimaryMemoryBytes)},
+			sample.Metric{Name: prefix + "cpu_seconds", Unit: "s", Value: phase.CPUSeconds})
 	}
 	return metrics, nil
 }

@@ -706,6 +706,8 @@ func (w *worker) handle(ctx context.Context, r request) (any, error) {
 			return nil, fmt.Errorf("invalid_request")
 		}
 		return w.directoryCommand(ctx, v)
+	case "benchmark-identity":
+		return w.benchmarkIdentity(r.Value)
 	case "hello":
 		id, free, err := machineInfo(w.root)
 		if err != nil {

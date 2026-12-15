@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 
 	"github.com/uniclipboard/unic/tools/bench/internal/report"
 )
@@ -42,6 +43,9 @@ func cmdCompare(args []string, stdout, stderr io.Writer) error {
 	cand, err := report.ReadJSON(pos[1])
 	if err != nil {
 		return err
+	}
+	if !matchingWorkloads(base, cand) {
+		return &exitError{exitIncompatible, errors.New("different workloads or incomplete evidence")}
 	}
 	var budget *report.BudgetFile
 	if *budgetPath != "" {
@@ -87,7 +91,7 @@ func cmdCompare(args []string, stdout, stderr io.Writer) error {
 		}
 	}
 
-	if *failOnReg && res.HasRegressions() {
+	if (*failOnReg || *asJSON || base.Harness != "") && res.HasRegressions() {
 		return &exitError{
 			code: exitRegression,
 			err:  fmt.Errorf("%d regression/budget finding(s) detected", len(res.Findings)),
@@ -108,4 +112,20 @@ func parseFlagsInterspersed(fs *flag.FlagSet, args []string) ([]string, error) {
 		pos = append(pos, fs.Arg(0))
 		args = fs.Args()[1:]
 	}
+}
+
+// Legacy dashboard rendering accepts cross-platform inputs. A CLI verdict
+// additionally requires a complete pair for every track and dataset.
+func matchingWorkloads(a, b *report.Report) bool {
+	if a.Environment.HostArch != b.Environment.HostArch || a.Preset != b.Preset || len(a.Scenarios) == 0 || len(a.Scenarios) != len(b.Scenarios) {
+		return false
+	}
+	for _, sc := range a.Scenarios {
+		if sc.Status != "PASS" || !slices.ContainsFunc(b.Scenarios, func(c report.ScenarioResult) bool {
+			return sc.ID == c.ID && sc.Track == c.Track && sc.Dataset == c.Dataset && sc.Preset == c.Preset && c.Status == "PASS" && sc.Rounds == c.Rounds
+		}) {
+			return false
+		}
+	}
+	return true
 }

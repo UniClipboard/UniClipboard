@@ -141,7 +141,7 @@ methods and translates internal errors.
 | `app/android/`、`app/ios/` | Platform integration guidance; no separate application projects |
 | `e2e/cli/`、`tools/docscheck/` | CLI 多进程端到端验证与文档/知识闭环检查（含 `LESSONS.md` 格式、容量与晋升阈值校验） |
 | `e2e/real/` | Node-configured real-machine CLI testing over local processes and SSH; see [architecture](real-machine-testing.md) |
-| `tools/bench/` | Win/Mac 桌面资源 Benchmark 工具链（`unic-bench` 与 Parallels VM 编排）；see [architecture](desktop-benchmark.md) |
+| `tools/bench/` | Engine, Service, Desktop and Sync measurements through `./bench`, including native Desktop sampling and Parallels orchestration. See [architecture](desktop-benchmark.md) |
 
 ## 规格与背景
 

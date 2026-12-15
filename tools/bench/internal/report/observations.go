@@ -1,0 +1,184 @@
+package report
+
+import (
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/uniclipboard/unic/tools/bench/internal/sample"
+	"github.com/uniclipboard/unic/tools/bench/internal/sampler"
+)
+
+// Distribution pools observations after the warm-up. Rounds remain separate
+// from Count so a single long batch cannot establish repeatability.
+type Distribution struct {
+	Unit         string   `json:"unit"`
+	HigherBetter bool     `json:"higher_better"`
+	Count        int      `json:"n"`
+	Rounds       int      `json:"rounds"`
+	Min          float64  `json:"min"`
+	Median       float64  `json:"median"`
+	Max          float64  `json:"max"`
+	P50          *float64 `json:"p50,omitempty"`
+	P95          *float64 `json:"p95,omitempty"`
+	P99          *float64 `json:"p99,omitempty"`
+}
+
+func Pool(rounds [][]sample.Metric) (map[string]Distribution, error) {
+	series := map[string][]float64{}
+	result := map[string]Distribution{}
+	for _, round := range rounds {
+		if len(round) == 0 {
+			return nil, errors.New("empty benchmark round")
+		}
+		seen := map[string]bool{}
+		for _, m := range round {
+			d, ok := result[m.Name]
+			if ok && (d.Unit != m.Unit || d.HigherBetter != m.HigherBetter) {
+				return nil, errors.New("metric definition changed")
+			}
+			d.Unit, d.HigherBetter = m.Unit, m.HigherBetter
+			if !seen[m.Name] {
+				d.Rounds++
+				seen[m.Name] = true
+			}
+			result[m.Name] = d
+			series[m.Name] = append(series[m.Name], m.Value)
+		}
+	}
+	for name, values := range series {
+		d := result[name]
+		stats := sampler.SummarizeValues(values)
+		d.Count, d.Min, d.Median, d.Max = stats.Count, stats.Min, stats.Median, stats.Max
+		// Engine uses nearest rank, unlike interpolated native phase summaries.
+		if len(values) >= 100 && d.Rounds >= 3 {
+			slices.Sort(values)
+			rank := func(p int) *float64 { return &values[(len(values)*p+99)/100-1] }
+			d.P50, d.P95, d.P99 = rank(50), rank(95), rank(99)
+		}
+		result[name] = d
+	}
+	return result, nil
+}
+
+type MetricDiff struct {
+	Scenario   string   `json:"scenario"`
+	Name       string   `json:"name"`
+	Unit       string   `json:"unit"`
+	Base       float64  `json:"base_median"`
+	Candidate  float64  `json:"candidate_median"`
+	Change     *float64 `json:"change_percent,omitempty"`
+	Assessment string   `json:"assessment"`
+}
+
+func compatible(a, b *Report) bool {
+	if a.Harness == "" || a.Harness != b.Harness || a.InputHash == "" || b.InputHash == "" || a.Preset != b.Preset || len(a.Scenarios) == 0 || len(a.Scenarios) != len(b.Scenarios) || a.Environment.HostArch != b.Environment.HostArch || a.Environment.GoVersion != b.Environment.GoVersion {
+		return false
+	}
+	for i, x := range a.Scenarios {
+		y := b.Scenarios[i]
+		// Device proofs are intentionally scoped to one paired invocation.
+		if x.ID == "sync.devices" && strings.TrimSuffix(a.RunID, "-base") != strings.TrimSuffix(b.RunID, "-candidate") {
+			return false
+		}
+		if x.ID != y.ID || x.Track != y.Track || x.Dataset != y.Dataset || x.Rounds != y.Rounds || x.Rounds < 1 || x.Status != "PASS" || y.Status != "PASS" || len(x.Metrics) == 0 || len(x.Metrics) != len(y.Metrics) {
+			return false
+		}
+		for name, d := range x.Metrics {
+			e, ok := y.Metrics[name]
+			if !ok || d.Unit == "" || d.Min > d.Median || d.Median > d.Max || e.Min > e.Median || e.Median > e.Max || e.Unit != d.Unit || e.HigherBetter != d.HigherBetter || d.Count != e.Count || d.Count < x.Rounds || d.Rounds != x.Rounds || e.Rounds != y.Rounds {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func compareObservations(a, b *Report, res *CompareResult, budget *BudgetFile) *CompareResult {
+	if res.Incompatible || !compatible(a, b) {
+		res.Incompatible = true
+		res.IncompatibilityReason = "different environment, harness, workload, metric definitions or incomplete samples"
+		res.Verdict = "incompatible"
+		return res
+	}
+	res.Verdict = "unassessed"
+	for i, sc := range b.Scenarios {
+		var limits ScenarioBudget
+		if budget != nil {
+			limits = budget.Scenarios[sc.ID]
+		}
+		for _, name := range slices.Sorted(maps.Keys(sc.Metrics)) {
+			x, y := a.Scenarios[i].Metrics[name], sc.Metrics[name]
+			row := MetricDiff{Scenario: sc.ID, Name: name, Unit: y.Unit, Base: x.Median, Candidate: y.Median, Assessment: "unassessed"}
+			if x.Median != 0 {
+				delta := 100 * (y.Median/x.Median - 1)
+				row.Change = &delta
+			}
+			rule, failed := assess(row, x, y, res.Thresholds, limits)
+			switch {
+			case rule == "":
+				res.Unassessed = append(res.Unassessed, sc.ID+"/"+name)
+			case failed:
+				row.Assessment = "regression"
+				res.Findings = append(res.Findings, CompareFinding{Severity: SeverityAlert, Scenario: sc.ID, Metric: name, Baseline: fmt.Sprint(x.Median), Candidate: fmt.Sprint(y.Median), Threshold: rule, Message: rule})
+				res.Verdict = "regression"
+			default:
+				row.Assessment = "within limits"
+				if res.Verdict == "unassessed" {
+					res.Verdict = "no_regression_detected"
+				}
+			}
+			res.MetricDiffs = append(res.MetricDiffs, row)
+		}
+	}
+	return res
+}
+
+func assess(row MetricDiff, x, y Distribution, t Thresholds, b ScenarioBudget) (string, bool) {
+	if y.Rounds < 3 || y.HigherBetter {
+		return "", false
+	}
+	if limit, ok := b.MetricMax[row.Name]; ok {
+		return fmt.Sprintf("median <= %g %s", limit, y.Unit), y.Median > limit
+	}
+	if row.Scenario == "service.lifecycle" && row.Name == "warm_status_median_ms" {
+		return "warm overhead <= 50 ms", y.Median-x.Median > 50
+	}
+	switch y.Unit {
+	case "bytes/round":
+		return "leak slope budget", y.Median > t.LeakSlopeBytesPerRound
+	case "ms":
+		if x.P95 != nil && y.P95 != nil && !strings.HasPrefix(row.Scenario, "sync.") {
+			return fmt.Sprintf("P95 increase <= %g ms", t.LatencyDeltaMs), *y.P95-*x.P95 > t.LatencyDeltaMs
+		}
+	case "%":
+		if x.Median > 0.05 {
+			return fmt.Sprintf("CPU increase <= %g%%", t.CPURelPct), relPct(x.Median, y.Median) > t.CPURelPct
+		}
+	case "bytes":
+		if strings.Contains(row.Name, "footprint") || strings.Contains(row.Name, "private_working_set") {
+			if x.Median > 0 {
+				return fmt.Sprintf("memory increase <= %g%%", t.MemoryRelPct), relPct(x.Median, y.Median) > t.MemoryRelPct
+			}
+		}
+	}
+	return "", false
+}
+
+func observationMarkdown(r *Report) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "# Benchmark %s\n\n%s/%s · %s · %s\n\n| Scenario | Metric | Unit | Rounds | N | Min | Median | Max | P95 | P99 |\n|---|---|---|---:|---:|---:|---:|---:|---:|---:|\n", r.RunID, r.Environment.OS, r.Environment.HostArch, r.Preset, r.Environment.GitCommit)
+	for _, sc := range r.Scenarios {
+		for _, name := range slices.Sorted(maps.Keys(sc.Metrics)) {
+			d := sc.Metrics[name]
+			tails := "— | —"
+			if d.P95 != nil && d.P99 != nil {
+				tails = fmt.Sprintf("%g | %g", *d.P95, *d.P99)
+			}
+			fmt.Fprintf(&b, "| %s | %s | %s | %d | %d | %g | %g | %g | %s |\n", sc.ID, name, d.Unit, d.Rounds, d.Count, d.Min, d.Median, d.Max, tails)
+		}
+	}
+	return b.String()
+}

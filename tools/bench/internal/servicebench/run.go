@@ -32,7 +32,7 @@ func Missing(id, inventory string) []string {
 		}
 		tools = append(tools, "pgrep")
 	case "sync.devices":
-		_, deps, err := deviceLab(inventory)
+		deps, err := deviceDependencies(inventory)
 		if err != nil {
 			missing = append(missing, err.Error())
 		}

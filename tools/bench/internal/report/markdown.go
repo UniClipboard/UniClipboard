@@ -11,6 +11,9 @@ func RenderMarkdown(r *Report) string {
 	if r == nil {
 		return ""
 	}
+	if r.Harness != "" {
+		return observationMarkdown(r)
+	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Desktop Resource Benchmark Report\n\n")
 	fmt.Fprintf(&b, "- **Run ID**: `%s`\n", r.RunID)

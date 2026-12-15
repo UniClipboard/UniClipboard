@@ -97,8 +97,13 @@ func cmdRun(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 	if rep != nil {
 		if *asJSON {
 			enc := json.NewEncoder(stdout)
-			enc.SetIndent("", "  ")
-			_ = enc.Encode(rep)
+			status := map[string]string{}
+			for _, sc := range rep.Scenarios {
+				status[sc.ID+"/"+sc.Track+"/"+sc.Dataset] = sc.Status
+			}
+			if err := enc.Encode(map[string]any{"scenarios": status, "artifacts": map[string]string{"directory": *outDir, "report": filepath.Join(*outDir, "report.json")}, "commit": rep.Environment.GitCommit}); err != nil {
+				return err
+			}
 		} else {
 			_, _ = fmt.Fprintf(stdout, "Wrote benchmark artifacts to %s (scenarios=%d, clipboard_unchanged=%t)\n",
 				*outDir, len(rep.Scenarios), rep.ClipboardIntegrity.Unchanged)

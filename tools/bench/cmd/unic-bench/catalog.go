@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/uniclipboard/unic/tools/bench/internal/enginebench"
+	"github.com/uniclipboard/unic/tools/bench/internal/report"
 	s "github.com/uniclipboard/unic/tools/bench/internal/scenarios"
 	"github.com/uniclipboard/unic/tools/bench/internal/servicebench"
 )
@@ -137,8 +138,9 @@ func discover(ctx context.Context, cmd string, args []string, stdout, stderr io.
 	if cmd == "run" || cmd == "compare" {
 		fs.StringVar(&output, "output", output, "parent for unique run directory")
 	}
-	var base, candidate string
+	var base, candidate, budgetPath string
 	if cmd == "compare" {
+		fs.StringVar(&budgetPath, "budget", "", "absolute budgets")
 		fs.StringVar(&base, "base", "", "baseline revision")
 		fs.StringVar(&candidate, "candidate", "", "candidate revision (default working tree)")
 	}
@@ -165,6 +167,9 @@ func discover(ctx context.Context, cmd string, args []string, stdout, stderr io.
 		if err != nil {
 			return &exitError{exitUsage, err}
 		}
+		if *inventory != "" && !slices.ContainsFunc(work, func(w workload) bool { return w.ID == "sync.devices" }) {
+			return &exitError{exitUsage, errors.New("--inventory requires explicit sync.devices")}
+		}
 		for i := range work {
 			work[i].check(*inventory)
 		}
@@ -175,7 +180,14 @@ func discover(ctx context.Context, cmd string, args []string, stdout, stderr io.
 		}
 	}
 	if cmd == "run" || cmd == "compare" {
-		return (request{Base: base, Candidate: candidate, Work: work, Profile: "standard", Inventory: *inventory, Output: output}).execute(ctx, stdout, stderr, *asJSON)
+		var budget *report.BudgetFile
+		if budgetPath != "" {
+			budget, err = report.LoadBudget(budgetPath)
+			if err != nil {
+				return &exitError{exitUsage, err}
+			}
+		}
+		return (request{Budget: budget, Base: base, Candidate: candidate, Work: work, Profile: "standard", Inventory: *inventory, Output: output}).execute(ctx, stdout, stderr, *asJSON)
 	}
 	if *asJSON {
 		if err := json.NewEncoder(stdout).Encode(map[string]any{"scenarios": work}); err != nil {

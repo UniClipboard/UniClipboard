@@ -21,6 +21,8 @@ const SchemaVersion = 1
 
 // Report is the top-level Schema v1 benchmark artifact written to report.json.
 type Report struct {
+	Harness            string                `json:"harness_sha256,omitempty"`
+	InputHash          string                `json:"input_sha256,omitempty"`
 	SchemaVersion      int                   `json:"schema_version"`
 	RunID              string                `json:"run_id"`
 	GeneratedAtUTC     string                `json:"generated_at_utc"`
@@ -119,6 +121,7 @@ type ProbeRoleSummary struct {
 
 // ScenarioResult holds summarized phases, latencies, attribution, and pass/fail state for one scenario.
 type ScenarioResult struct {
+	Metrics        map[string]Distribution       `json:"metrics,omitempty"`
 	ID             string                        `json:"id"`
 	Dataset        string                        `json:"dataset,omitempty"`
 	Track          string                        `json:"track"`

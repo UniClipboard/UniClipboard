@@ -95,6 +95,9 @@ func RenderHTML(opts HTMLOptions) (string, error) {
 		}
 	}
 
+	if opts.Reports[0].Harness != "" {
+		return observationHTML(opts)
+	}
 	payload := buildHTMLPayload(opts)
 	safeJSON, err := marshalSafeJSON(payload)
 	if err != nil {

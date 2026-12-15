@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/uniclipboard/unic/tools/bench/internal/enginebench"
+	"github.com/uniclipboard/unic/tools/bench/internal/report"
 	"github.com/uniclipboard/unic/tools/bench/internal/sample"
 	"github.com/uniclipboard/unic/tools/bench/internal/scenarios"
 	"github.com/uniclipboard/unic/tools/bench/internal/servicebench"
@@ -20,19 +21,24 @@ import (
 )
 
 type request struct {
-	Base      string     `json:"-"`
-	Candidate string     `json:"-"`
-	Work      []workload `json:"scenarios"`
-	Profile   string     `json:"profile"`
-	Inventory string     `json:"-"`
-	Output    string     `json:"-"`
+	Budget    *report.BudgetFile `json:"budget,omitempty"`
+	Base      string             `json:"-"`
+	Candidate string             `json:"-"`
+	Work      []workload         `json:"scenarios"`
+	Profile   string             `json:"profile"`
+	Inventory string             `json:"-"`
+	Output    string             `json:"-"`
 }
 
 type receipt struct {
-	Sources map[string]snapshot.Identity `json:"sources"`
-	OS      string                       `json:"os"`
-	Arch    string                       `json:"arch"`
-	Go      string                       `json:"go"`
+	Version    int                          `json:"schema_version"`
+	Verdict    string                       `json:"verdict,omitempty"`
+	Findings   []report.CompareFinding      `json:"findings,omitempty"`
+	Unassessed []string                     `json:"unassessed,omitempty"`
+	Sources    map[string]snapshot.Identity `json:"sources"`
+	OS         string                       `json:"os"`
+	Arch       string                       `json:"arch"`
+	Go         string                       `json:"go"`
 	request
 	Artifacts map[string]string `json:"artifacts"`
 	Order     []string          `json:"order"`
@@ -66,13 +72,12 @@ func (q request) execute(ctx context.Context, stdout, stderr io.Writer, machine 
 		return err
 	}
 	manifest := filepath.Join(dir, "manifest.json")
-	r := receipt{Sources: map[string]snapshot.Identity{}, OS: runtime.GOOS, Arch: runtime.GOARCH, Go: runtime.Version(), request: q, Artifacts: map[string]string{"directory": dir, "manifest": manifest}, Skipped: map[string]string{}}
+	r := receipt{Version: 1, Sources: map[string]snapshot.Identity{}, OS: runtime.GOOS, Arch: runtime.GOARCH, Go: runtime.Version(), request: q, Artifacts: map[string]string{"directory": dir, "manifest": manifest}, Skipped: map[string]string{}}
 	for _, w := range q.Work {
 		r.Skipped[w.ID] = "not reached"
 	}
 	defer func() {
-		r.Complete = err == nil
-		err = errors.Join(err, writeData(manifest, &r))
+		err = r.finish(dir, err)
 		if machine {
 			err = errors.Join(err, json.NewEncoder(stdout).Encode(&r))
 		} else {
@@ -88,6 +93,21 @@ func (q request) execute(ctx context.Context, stdout, stderr io.Writer, machine 
 	if err != nil {
 		return err
 	}
+	if q.Inventory != "" {
+		data, readErr := os.ReadFile(q.Inventory)
+		if readErr != nil {
+			return &exitError{exitUnavailable, errors.New("cannot freeze inventory")}
+		}
+		r.Inventory = filepath.Join(frozen, "lab.toml")
+		if err := os.WriteFile(r.Inventory, data, 0o600); err != nil {
+			return err
+		}
+	}
+	return r.runFrozen(ctx, stderr, root, frozen)
+}
+
+func (r *receipt) runFrozen(ctx context.Context, stderr io.Writer, root, frozen string) error {
+	q := r.request
 	sides := []string{"candidate"}
 	if q.Base != "" {
 		sides = []string{"base", "candidate"}

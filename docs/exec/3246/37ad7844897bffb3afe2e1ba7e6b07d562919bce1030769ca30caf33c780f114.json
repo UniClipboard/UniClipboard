@@ -1,0 +1,17 @@
+{
+  "issue": 3246,
+  "gate": 2,
+  "head": "010a38cd86cbc6b42838f2f37a0423ec9c683f9b",
+  "base": "35668fff2c7709c9f4864f0a171004420dc49097",
+  "result": "failed",
+  "time": "2026-12-15T14:53:15Z",
+  "environment": "macOS and GitHub",
+  "execution": "issue-3246-gate-2-failed-010a38cd86cb",
+  "harness": "tools/issuebus",
+  "summary": "Sandbox missing lifecycle dependency on initial attempt. Repeated synthetic thread created two issues before visibility barrier. See docs/exec/3246.md.",
+  "pr": 3247,
+  "runs": [
+    49566483417,
+    49567638890
+  ]
+}

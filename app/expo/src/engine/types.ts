@@ -537,7 +537,7 @@ export type BackgroundSyncNetwork = "any" | "wifi";
 
 export interface ClipboardAuthorizationState {
   status: "ready" | "unavailable" | "unauthorized" | "incompatible";
-  monitoring_status: "ready" | "setup-required";
+  monitoring_status: "ready" | "setup-required" | "connecting" | "binding-failed";
   setup_url?: string;
   setup_command?: string;
 }

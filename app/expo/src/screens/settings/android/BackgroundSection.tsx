@@ -213,10 +213,14 @@ export const BackgroundSection = memo(function BackgroundSection() {
         showMessage(t('advanced.clipboardAccess.setup.commandCopied'), 'success');
         openAdbSetupGuide('copied', nextStatus);
       }
-      if (result === 'completed') {
+      const latest = await refreshStatus();
+      if (
+        result === 'completed' &&
+        latest &&
+        getBackgroundClipboardSetupState(latest.authorization).status === 'ready'
+      ) {
         showMessage(t('advanced.clipboardAccess.setup.completed'), 'success');
       }
-      await refreshStatus();
     },
     [openAdbSetupGuide, refreshStatus, showMessage, t]
   );
@@ -292,6 +296,7 @@ export const BackgroundSection = memo(function BackgroundSection() {
       if (setup.issue === 'permission-required') return openShizukuGuide('authorize');
       closeSheet();
       if (setup.issue === 'system-restriction') return openRestrictionGuide();
+      if (setup.status !== 'ready') return;
       showMessage(t('advanced.clipboardAccess.setup.completed'), 'success');
     } catch (error: unknown) {
       showError(error);
@@ -495,6 +500,7 @@ export const BackgroundSection = memo(function BackgroundSection() {
           if (setup.issue === 'service-unavailable') return openShizukuGuide('notRunning');
           if (setup.issue === 'permission-required') return openShizukuGuide('authorize');
           if (setup.issue === 'system-restriction') return openRestrictionGuide();
+          if (setup.issue === 'binding-failed') return;
         }
         const result = await continueBackgroundClipboardSetup(method, next.authorization);
         await handleClipboardAccessSetupResult(result, next);
@@ -633,7 +639,14 @@ export const BackgroundSection = memo(function BackgroundSection() {
           }}
           onPress={handleOpenClipboardMethodSheet}
         />
-        {clipboardSetupState.status === 'action-required' && clipboardSetupState.issue ? (
+        {clipboardSetupState.status === 'connecting' ? (
+          <SettingsListRow
+            key="clipboardAccessConnecting"
+            testID="background-clipboard-access-connecting"
+            icon={ICONS.terminal}
+            title={t('advanced.clipboardAccess.connecting')}
+          />
+        ) : clipboardSetupState.status === 'action-required' && clipboardSetupState.issue ? (
           <SettingsListRow
             key="clipboardAccessIssue"
             testID="background-clipboard-access-issue"

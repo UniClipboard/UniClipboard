@@ -252,7 +252,8 @@ internal object UnicEngineHost {
         }
         resourceCollector?.recordStateSnapshot()
         engineScope.launch {
-          reconcileBackgroundMonitors(app)
+          // The controller already owns retry scheduling after a failed bind.
+          if (state != "binding-failed") reconcileBackgroundMonitors(app)
           refreshHostCapabilities(app)
         }
         notifyBackgroundSyncStateChanged(app, "shizuku:$state")
@@ -835,7 +836,7 @@ internal object UnicEngineHost {
           }
           else -> {
             obj.put("status", if (authorized) "ready" else "unauthorized")
-            obj.put("monitoring_status", if (authorized) "ready" else "setup-required")
+            obj.put("monitoring_status", if (authorized) shizuku.monitoringStatus() else "setup-required")
           }
         }
       }

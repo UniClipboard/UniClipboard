@@ -424,6 +424,11 @@ focus to the Engine owner. The `:sync` process skips React Native initialization
 A cold background start enables the selected clipboard monitor. The overlay
 uses a one-pixel software surface. The Shizuku clipboard worker starts when
 the selected access method or an explicit permission request needs it.
+Android background settings show Shizuku as ready only when the authorized
+clipboard service is connected. While the first bind is pending, the page
+shows a connecting state. A failed or timed-out bind prompts the user to
+restart Shizuku. The warning persists across retries. Native state events
+refresh the open page on failure and reconnection without polling.
 While monitoring remains enabled, foreground and background transitions keep
 the Shizuku polling baseline so a copy made during the transition can be
 observed by the next poll.

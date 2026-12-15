@@ -13,13 +13,14 @@ export const SHIZUKU_START_COMMAND =
   'adb -d shell sh /storage/emulated/0/Android/data/moe.shizuku.privileged.api/start.sh';
 
 export type BackgroundClipboardSetupIssue =
+  | 'binding-failed'
   | 'service-unavailable'
   | 'permission-required'
   | 'system-restriction'
   | 'monitoring-setup-required';
 
 export interface BackgroundClipboardSetupState {
-  status: 'ready' | 'action-required';
+  status: 'ready' | 'connecting' | 'action-required';
   issue: BackgroundClipboardSetupIssue | null;
 }
 
@@ -41,6 +42,12 @@ export function getBackgroundClipboardSetupState(
   }
   if (state.status === 'incompatible') {
     return { status: 'action-required', issue: 'system-restriction' };
+  }
+  if (state.monitoring_status === 'connecting') {
+    return { status: 'connecting', issue: null };
+  }
+  if (state.monitoring_status === 'binding-failed') {
+    return { status: 'action-required', issue: 'binding-failed' };
   }
   if (state.monitoring_status === 'setup-required') {
     return { status: 'action-required', issue: 'monitoring-setup-required' };
@@ -68,7 +75,7 @@ export async function continueBackgroundClipboardSetup(
       const ok = await unicEngineNative.resolveBackgroundClipboardRestriction();
       return ok ? 'completed' : 'failed';
     }
-    if (state.status === 'unavailable') {
+    if (state.status === 'unavailable' || state.monitoring_status === 'binding-failed') {
       const opened = await unicEngineNative.openShizukuAppOrGuide();
       return opened ? 'waiting-for-return' : 'failed';
     }

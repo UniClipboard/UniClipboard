@@ -40,19 +40,23 @@
         "overlay-event": "ADB events",
         "shizuku": "Shizuku"
       },
+      "connecting": "Connecting to the clipboard service…",
       "issue": {
+        "binding-failed": "Clipboard service connection failed",
         "service-unavailable": "Shizuku is not running",
         "permission-required": "Clipboard access still needs permission",
         "system-restriction": "MIUI is blocking background access",
         "monitoring-setup-required": "One-time setup needed"
       },
       "issueDescription": {
+        "binding-failed": "Restart Shizuku. This status updates automatically when the service reconnects.",
         "service-unavailable": "Install and start Shizuku, then return to authorize",
         "permission-required": "Follow the system prompt to allow UniClip to use this method",
         "system-restriction": "Use Shizuku to turn off the MIUI smart clipboard restriction",
         "monitoring-setup-required": "Copy one adb command and run it on your computer"
       },
       "action": {
+        "binding-failed": "Open Shizuku",
         "service-unavailable": "Open Shizuku",
         "permission-required": "Authorize",
         "system-restriction": "Resolve",

@@ -108,6 +108,8 @@ def record(state, request, gate):
     )
     sha(observation["blob"])
     sha(observation["head"])
+    if gate == 2:
+        sha(observation["base"])
     require(re.fullmatch("[0-9a-f]{64}", observation["sha256"]), "invalid checksum")
     if observation["result"] == "skipped":
         require(

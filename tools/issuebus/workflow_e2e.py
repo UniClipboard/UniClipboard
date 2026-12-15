@@ -138,9 +138,11 @@ def run():
             data = event["data"]
             if "evidence" in data:
                 obs = data["evidence"]
-                receipt = dict(obs, issue=1, gate=GATES[event["action"]])
-                if event["action"] == "check":
-                    receipt["base"] = "f" * 40 if bad else data["base"]
+                receipt = dict(
+                    obs, issue=1, gate=GATES.get(event["action"], data.get("gate"))
+                )
+                if receipt["gate"] == 2:
+                    receipt["base"] = "f" * 40 if bad else obs["base"]
                 elif bad:
                     receipt.update(result="failed", head="9" * 40)
                 raw = json.dumps(receipt).encode()
@@ -171,6 +173,18 @@ def run():
                 from devloop import events_for
 
                 saved = path.read_text()
+                failed = dict(
+                    item,
+                    action="evidence",
+                    data=dict(
+                        generation=1,
+                        gate=2,
+                        evidence=dict(item["data"]["evidence"], result="failed"),
+                    ),
+                )
+                execute(failed, bad=True)
+                execute(failed)
+                path.write_text(saved)
                 row = json.loads(saved)
                 handoff = dict(
                     v=1,

@@ -88,7 +88,7 @@ def main():
             "evidence",
             gate=2,
             generation=1,
-            evidence=dict(evidence(head), result="failed"),
+            evidence=dict(evidence(head), result="failed", base="a" * 40),
         )
         state = send(
             "check",

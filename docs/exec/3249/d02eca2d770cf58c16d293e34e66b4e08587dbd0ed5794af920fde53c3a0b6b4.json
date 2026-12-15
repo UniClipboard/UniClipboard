@@ -1,0 +1,137 @@
+{
+  "issue": 3249,
+  "gate": 4,
+  "head": "64a9f1d2db29c81347505bdd924f4dcd62ce7527",
+  "base": "80bff22bc5f51ecf96ba9d2f54b2779a14ad7160",
+  "result": "passed",
+  "time": "2026-12-15T16:10:25Z",
+  "environment": "macOS and GitHub",
+  "execution": "issue-3249-gate-4-passed-64a9f1d2db29",
+  "harness": "tools/issuebus",
+  "summary": "Applicable CI, reviews, docs audit and exact PR revisions verified. No release. Cross-account acceptance deferred.",
+  "pr": 3251,
+  "skips": {
+    "PR schema check": {
+      "policy": "Conditional GitHub Actions jobs",
+      "reason": "Job condition excluded this change or event"
+    },
+    "Lint": {
+      "policy": "Conditional GitHub Actions jobs",
+      "reason": "Job condition excluded this change or event"
+    },
+    "Go race tests": {
+      "policy": "Conditional GitHub Actions jobs",
+      "reason": "Job condition excluded this change or event"
+    },
+    "Desktop UI race tests (${{ matrix.shard }})": {
+      "policy": "Conditional GitHub Actions jobs",
+      "reason": "Job condition excluded this change or event"
+    },
+    "desktop_designspec": {
+      "policy": "Conditional GitHub Actions jobs",
+      "reason": "Job condition excluded this change or event"
+    },
+    "Production headless E2E": {
+      "policy": "Conditional GitHub Actions jobs",
+      "reason": "Job condition excluded this change or event"
+    },
+    "Bench memory (macOS ARM64)": {
+      "policy": "Conditional GitHub Actions jobs",
+      "reason": "Job condition excluded this change or event"
+    },
+    "Desktop E2E smoke (${{ matrix.shard }})": {
+      "policy": "Conditional GitHub Actions jobs",
+      "reason": "Job condition excluded this change or event"
+    },
+    "docs_site": {
+      "policy": "Conditional GitHub Actions jobs",
+      "reason": "Job condition excluded this change or event"
+    },
+    "linux_metadata": {
+      "policy": "Conditional GitHub Actions jobs",
+      "reason": "Job condition excluded this change or event"
+    },
+    "release": {
+      "policy": "Conditional GitHub Actions jobs",
+      "reason": "Job condition excluded this change or event"
+    },
+    "Test": {
+      "policy": "Conditional GitHub Actions jobs",
+      "reason": "Job condition excluded this change or event"
+    },
+    "CodeQL": {
+      "policy": "Affected CodeQL languages",
+      "reason": "Passed python. Outside scope: csharp, go, java-kotlin, javascript-typescript"
+    }
+  },
+  "checks": [
+    [
+      "Detect affected checks",
+      "SUCCESS"
+    ],
+    [
+      "repository_docs / Repository docs lifecycle check",
+      "SUCCESS"
+    ],
+    [
+      "codeql / Analyze (python)",
+      "SUCCESS"
+    ],
+    [
+      "PR schema check",
+      "SKIPPED"
+    ],
+    [
+      "Lint",
+      "SKIPPED"
+    ],
+    [
+      "Go race tests",
+      "SKIPPED"
+    ],
+    [
+      "Desktop UI race tests (${{ matrix.shard }})",
+      "SKIPPED"
+    ],
+    [
+      "desktop_designspec",
+      "SKIPPED"
+    ],
+    [
+      "Production headless E2E",
+      "SKIPPED"
+    ],
+    [
+      "Bench memory (macOS ARM64)",
+      "SKIPPED"
+    ],
+    [
+      "Desktop E2E smoke (${{ matrix.shard }})",
+      "SKIPPED"
+    ],
+    [
+      "docs_site",
+      "SKIPPED"
+    ],
+    [
+      "linux_metadata",
+      "SKIPPED"
+    ],
+    [
+      "release",
+      "SKIPPED"
+    ],
+    [
+      "Test",
+      "SKIPPED"
+    ],
+    [
+      "CodeRabbit",
+      "PENDING"
+    ],
+    [
+      "CodeQL",
+      "NEUTRAL"
+    ]
+  ]
+}

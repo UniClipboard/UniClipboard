@@ -367,6 +367,12 @@ Service routes live in `app/service/internal/server/`; CLI handling lives in `ap
 
 ## Explicit history search
 
+On macOS the store requests a 64 KiB SQLite page cache on each of the writer
+and the independent history reader. The cache target applies per connection.
+SQLite can read up to 32 MiB of each database through file-backed mappings
+to avoid copying clean pages into private memory. The search pool closes
+its reader after ten idle seconds and reopens it on demand.
+
 Engine persists base search documents and readiness state with each history record in the same transaction.
 Both normal pipeline commits and offline imports use this path. Startup can repair missing base documents from persisted representations and basenames.
 Base documents contain committed text or an HTML-text fallback and individual file basenames. Search reads the stored index.

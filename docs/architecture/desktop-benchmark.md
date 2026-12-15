@@ -118,18 +118,50 @@ second apart.
 The same gate runs the paired image scenario with two isolated daemons and a
 loopback relay. It verifies delivery of six PNGs, then samples each daemon
 from 30 to 50 seconds after the transfer. Every physical footprint sample
-in the startup, paired idle, and settled windows must be below 32,000,000
-bytes per daemon. The reports also record active query and transfer footprints
-and lifetime peaks.
+in the startup, paired idle, and settled windows must be below 30,000,000
+bytes per daemon. Equality fails. Active workload measurements and lifetime
+peaks are diagnostic.
+
+The reconnect check uses eight production peers and a hub built from the
+same source with `unic_e2e` and `bench_probe` in an app bundle layout.
+These tags enable a private named pasteboard and five-second Go runtime
+samples for the measured hub. The receipt includes heap, stack, GC and
+goroutine statistics. The check verifies the system pasteboard
+sequence before and after the run. It uses a loopback relay and a local
+telemetry endpoint. It seeds the same audit workload plus 4,396 generated
+text records and search documents. Three repository Lua examples replace
+machine-specific installed plugins. The check verifies that all three are
+running. It uses the daemon's own cache, Go runtime and dial settings.
+
+After both ends approve each pairing, the check stops the hub and seven
+peers, then restarts the hub. It checks three settled windows on this PID.
+Each window starts after 30 seconds of settling. Samples are 250 ms apart.
+Every hub footprint sample must be below the same 30,000,000 byte limit.
+The check verifies the expected peer count at the start, every five seconds
+and at the final sample of each window.
+
+| Window | Connected peers | Samples | Preceding workload |
+|---|---:|---:|---|
+| `offline` | 1 of 8 | 240 | Cold restart with seven offline peers |
+| `after_search` | 1 of 8 | 20 | 36 local API searches alternating 20 hits, one exact ID and no hits |
+| `online` | 8 of 8 | 20 | Seven simultaneous peer restarts with a 45 second recovery deadline |
+
+The reconnect receipt includes raw memory and CPU counters, per-window
+footprint distributions, mean CPU as a percentage of one core, search
+latencies and recovery time from the start of peer launches. The measured
+footprint excludes child processes. Budget failures are evaluated after
+collection so a regression in one window does not hide later measurements.
+Optional macOS region attribution runs after sampling. A 15-second timeout
+records a warning if `footprint -j` stalls. On tool failure, the snapshot
+labels totals from `proc_pid_rusage` and leaves region categories absent.
+The time series and budget checks use the same kernel samples in either case.
 
 The `unicd memory gate (macOS ARM64)` job runs for PRs with changes that
-select production headless E2E or touch the benchmark tools. It also runs for
-affected merge groups when a branch uses a merge queue. GitHub reports its
-result in PR checks. The job uploads `report.json` and `SHA256SUMS` on
-success or budget failure. The paired scenario stores its own report and
-checksum manifest alongside the audit receipt. Both use synthetic data and
-run without Desktop. The paired scenario checks the clipboard sequence when
-the platform supplies it.
+select production headless E2E or touch benchmark tools or Lua examples.
+It also runs for affected merge groups. GitHub uploads the
+`unicd-memory-gate` artifact even on failure. The root, `paired/` and
+`reconnect/` reports have their own checksum manifests. The gate runs
+without the Desktop UI.
 
 ### macOS Desktop idle memory gate
 

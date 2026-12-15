@@ -267,7 +267,7 @@ type Conn struct {
 	w io.Writer
 }
 
-func NewConn(rw io.ReadWriter) *Conn { return &Conn{r: bufio.NewReaderSize(rw, 64<<10), w: rw} }
+func NewConn(rw io.ReadWriter) *Conn { return &Conn{r: bufio.NewReader(rw), w: rw} }
 
 func (c *Conn) WriteJSON(v any) error {
 	b, err := json.Marshal(v)

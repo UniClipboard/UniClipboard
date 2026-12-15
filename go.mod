@@ -48,6 +48,7 @@ require (
 	golang.org/x/term v0.48.0
 	golang.org/x/text v0.44.0
 	google.golang.org/protobuf v1.36.12
+	modernc.org/libc v1.83.1
 	modernc.org/sqlite v1.61.1
 	tailscale.com v1.105.0-pre.0.20261122001623-1a4f4eb6ce08
 )
@@ -127,9 +128,8 @@ require (
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20260928230214-8a89bd6388cc // indirect
 	google.golang.org/grpc v1.83.2 // indirect
 	gvisor.dev/gvisor v0.0.0-20261117040555-0303b2605d5e // indirect
-	modernc.org/libc v1.79.0 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
-	modernc.org/memory v1.12.1 // indirect
+	modernc.org/memory v1.13.1 // indirect
 )
 
 replace github.com/tailscale/tailcat => github.com/UniClipboard/tailcat v0.7.0-unic.2

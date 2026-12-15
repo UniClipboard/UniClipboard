@@ -82,7 +82,7 @@ type generation struct {
 	active         bool
 	done           chan struct{}
 	flush          chan flushRequest
-	records        chan sdklog.Record
+	records        chan *sdklog.Record
 	diagnostics    chan metricRecord
 	handler        slog.Handler
 	provider       *sdklog.LoggerProvider
@@ -101,10 +101,6 @@ type generation struct {
 func (c *Controller) newGeneration(i int) (*generation, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	g := &generation{c: c, index: i, ctx: ctx, cancel: cancel, active: true, done: make(chan struct{}), flush: make(chan flushRequest)}
-	if i != 4 {
-		g.records = make(chan sdklog.Record, 1024)
-		g.diagnostics = make(chan metricRecord, 1024)
-	}
 	serviceName := "unicd"
 	if c.opts.ServiceName == "unic-mobile" {
 		serviceName = "unic-mobile"
@@ -148,6 +144,7 @@ func (c *Controller) newGeneration(i int) (*generation, error) {
 	var err error
 	switch i {
 	case 1:
+		g.records = make(chan *sdklog.Record, 1024)
 		g.logExporter, err = otlploghttp.New(ctx, otlploghttp.WithEndpointURL(endpoint+"/v1/logs"), otlploghttp.WithHTTPClient(client), otlploghttp.WithTLSClientConfig(g.transport.TLSClientConfig), otlploghttp.WithHeaders(headers), otlploghttp.WithTimeout(3*time.Second), otlploghttp.WithRetry(otlploghttp.RetryConfig{Enabled: false}), otlploghttp.WithCompression(otlploghttp.NoCompression))
 		if err == nil {
 			g.provider = sdklog.NewLoggerProvider(sdklog.WithResource(g.resource), sdklog.WithProcessor(g), sdklog.WithAttributeCountLimit(7), sdklog.WithAttributeValueLengthLimit(256), sdklog.WithAttributeValueDepthLimit(1))
@@ -156,6 +153,7 @@ func (c *Controller) newGeneration(i int) (*generation, error) {
 	case 4:
 		err = g.initTraces(ctx, endpoint, client, headers)
 	default:
+		g.diagnostics = make(chan metricRecord, 1024)
 		g.metricExporter, err = otlpmetrichttp.New(ctx, otlpmetrichttp.WithEndpointURL(endpoint+"/v1/metrics"), otlpmetrichttp.WithHTTPClient(client), otlpmetrichttp.WithTLSClientConfig(g.transport.TLSClientConfig), otlpmetrichttp.WithHeaders(headers), otlpmetrichttp.WithTimeout(3*time.Second), otlpmetrichttp.WithRetry(otlpmetrichttp.RetryConfig{Enabled: false}), otlpmetrichttp.WithCompression(otlpmetrichttp.NoCompression), otlpmetrichttp.WithTemporalitySelector(func(sdkmetric.InstrumentKind) metricdata.Temporality { return g.temporality() }))
 		if err == nil {
 			err = g.initMetrics()
@@ -189,8 +187,10 @@ func (g *generation) OnEmit(_ context.Context, r *sdklog.Record) error {
 	if !g.active {
 		return nil
 	}
+	// Keep the queue bounded without reserving a full SDK record per slot.
+	clone := r.Clone()
 	select {
-	case g.records <- r.Clone():
+	case g.records <- &clone:
 	default:
 		g.c.drop(1, 0, 1)
 	}
@@ -278,7 +278,10 @@ func (g *generation) run() {
 	}
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
-	batch := make([]sdklog.Record, 0, 128)
+	var batch []sdklog.Record
+	if g.index == 1 {
+		batch = make([]sdklog.Record, 0, 128)
+	}
 	export := func(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
@@ -316,7 +319,7 @@ func (g *generation) run() {
 		for {
 			select {
 			case r := <-g.records:
-				batch = append(batch, r)
+				batch = append(batch, *r)
 				if len(batch) == 128 {
 					export(g.ctx)
 				}
@@ -342,7 +345,7 @@ func (g *generation) run() {
 			}
 			return
 		case r := <-g.records:
-			batch = append(batch, r)
+			batch = append(batch, *r)
 			if len(batch) == 128 {
 				export(g.ctx)
 			}

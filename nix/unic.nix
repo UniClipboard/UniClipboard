@@ -6,7 +6,7 @@
   version ? (builtins.fromTOML (builtins.readFile ../release/products.toml)).products.cli.version,
   buildNumber ? toString (builtins.fromTOML (builtins.readFile ../release/products.toml)).products.cli.build_number,
   sourceRev ? "unknown",
-  vendorHash ? "sha256-4papUzv38sFnoM5s5GG4NlMqrrnCIWiOyxilckGFwKI=",
+  vendorHash ? "sha256-9FLY/EVLEtyr21iWZ2yutvLr+Z3lrzzRKcL3FCZM27w=",
 }:
 
 buildGoModule {

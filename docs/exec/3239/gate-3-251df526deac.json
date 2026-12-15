@@ -1,0 +1,13 @@
+{
+  "base": "8d4275837c936c5d5dcba17aaae1f5860e31cb7e",
+  "environment": "macOS and GitHub",
+  "execution": "issue-3239-gate-3-251df526deac",
+  "gate": 3,
+  "harness": "tools/issuebus",
+  "head": "251df526deac8ea8566d3ffaa176cd4905be9296",
+  "issue": 3239,
+  "pr": 3243,
+  "result": "passed",
+  "summary": "Independent verifier accepted all nine cases on 0cc8e6509 after both sets of counterexamples were resolved. All eight end-to-end scripts and artifact checks passed. Queue acceptance relied on the recorded hosted runs. The second pass had rejected standalone issue URLs and Refs with punctuation. Both now reject requeue for the same repository and ignore foreign references. The documentation audit found no public impact. Same-account transitions only.\nThe verifier repeated the eight replays and checksum checks at 91bc7bef8 after refreshing the base for CI job 152569866840. The reviewed patch and merge preview have the same 15-file diff. Local PR docscheck passed with four existing warnings.\nFinal independent read-only verification on 251df526d passed for the nine original cases and two additional PR review comments. Readers cannot block acquisition with a legacy marker. A maintainer claim is preserved. A manual hold persists across bot deletion and interrupted restoration. All eight replays and artifact checks passed.\n",
+  "time": "2026-12-15T14:03:03Z"
+}

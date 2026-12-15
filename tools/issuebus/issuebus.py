@@ -518,7 +518,7 @@ def evaluate_fencing(comments: list[dict[str, Any]], expected_owner: str) -> dic
 
 def evaluate_escalation(changed_files: list[str], *, max_files: int = DEFAULT_MAX_L1_FILES) -> dict[str, Any]:
     """Deterministic L1 -> L3 escalation gate based on changed file paths."""
-    normalized = sorted({f.strip() for f in changed_files if f.strip()})
+    normalized = sorted({path for path in changed_files if path})
     reasons: list[str] = []
 
     contract_hits = [
@@ -1077,11 +1077,12 @@ def cmd_transition(args: argparse.Namespace) -> int:
 
 def cmd_check_escalation(args: argparse.Namespace) -> int:
     if args.files:
-        changed = args.files
+        changed = [path.strip() for path in args.files]
     else:
-        changed = run_cmd(["git", "diff", "--name-only", args.base]).splitlines()
-        untracked = run_cmd(["git", "ls-files", "--others", "--exclude-standard"]).splitlines()
-        changed.extend(untracked)
+        # Include the old path when a rename leaves a protected directory.
+        tracked = run_cmd(["git", "diff", "--name-only", "--no-renames", "-z", args.base])
+        untracked = run_cmd(["git", "ls-files", "--others", "--exclude-standard", "-z"])
+        changed = (tracked + untracked).split("\0")
     result = evaluate_escalation(changed, max_files=args.max_files)
     print(json.dumps(result, indent=2, ensure_ascii=False))
     return 3 if result["escalate"] else 0

@@ -80,6 +80,52 @@ def lease(state, request):
     )
 
 
+GATES = {"ready": 1, "check": 2, "verify": 3, "approve": 4}
+RESULTS = {"pending", "running", "passed", "failed", "blocked", "skipped", "stale"}
+
+
+def record(state, request, gate):
+    data = request["data"]
+    observation = data.get("evidence", {})
+    require(type(gate) is int and gate in GATES.values(), "invalid gate")
+    require(observation.get("result") in RESULTS, "missing result")
+    require(
+        all(
+            string(observation.get(k))
+            for k in ("environment", "execution", "harness", "time")
+        )
+        and parse_rfc3339(observation["time"]),
+        "missing execution details",
+    )
+    sha(observation["blob"])
+    sha(observation["head"])
+    require(re.fullmatch("[0-9a-f]{64}", observation["sha256"]), "invalid checksum")
+    if observation["result"] == "skipped":
+        require(
+            string(observation.get("policy")) and string(observation.get("reason")),
+            "unexplained skip",
+        )
+    if request["action"] != "evidence":
+        require(observation["result"] == "passed", "gate unresolved")
+        if gate > 1:
+            expected = data["head"] if gate == 2 else state["candidate"]["head"]
+            require(observation["head"] == expected, "stale evidence")
+        for previous in range(2, gate):
+            require(
+                state["observations"][str(previous)]["result"] == "passed",
+                "earlier gate unresolved",
+            )
+        if gate == 3 and state["independent"]:
+            require(
+                request["actor"] != state["candidate"]["author"],
+                "independent verifier required",
+            )
+    key = str(gate)
+    state["observations"][key] = dict(observation, actor=request["actor"])
+    if observation["result"] == "failed":
+        state["first_failure"].setdefault(key, state["observations"][key])
+
+
 def apply(state, request):
     require(
         request["v"] == 1 and request["revision"] == state["revision"],
@@ -127,7 +173,21 @@ def apply(state, request):
             blockers=[],
             prs={},
             repairs={},
+            observations={},
+            first_failure={},
+            independent=data.get("independent", False),
         )
+    elif action == "evidence":
+        require(
+            phase in {"in-progress", "verifying", "in-review"}, "unexpected observation"
+        )
+        require(data["generation"] == state["generation"], "stale generation")
+        require(
+            data["gate"] == {"in-progress": 2, "verifying": 3, "in-review": 4}[phase],
+            "wrong observation phase",
+        )
+        require(data["evidence"]["result"] != "passed", "pass through gate action")
+        record(state, request, data["gate"])
     elif action in ("renew", "warn", "takeover"):
         lease(state, request)
     elif action in ("block", "unblock"):
@@ -153,6 +213,11 @@ def apply(state, request):
                 action in EDGES and phase in EDGES[action][0],
                 f"illegal {phase} -> {action}",
             )
+            if action in GATES and (action != "ready" or phase == "planning"):
+                record(state, request, GATES[action])
+            if action == "ready" and phase == "planning":
+                require(string(data.get("plan")), "missing accepted plan")
+                state["plan"] = data["plan"]
             if action in ("claim", "resume"):
                 require(
                     ("checkpoint" in state) == (action == "resume"),
@@ -181,6 +246,7 @@ def apply(state, request):
                 )
                 state["candidate"] = dict(
                     outcome=outcome,
+                    author=request["actor"],
                     pr=pr,
                     base=sha(data["base"]),
                     head=sha(data["head"]),
@@ -208,6 +274,10 @@ def apply(state, request):
                     set(state["channels"]) == set(state["published"]), "missing channel"
                 )
                 state["closed"] = True
+            if action in {"repair", "plan", "merge"}:
+                for key, value in state["observations"].items():
+                    if key != "1" or action == "plan":
+                        state["observations"][key] = dict(value, result="stale")
             if action == "plan":
                 state.update(owner=None, repairs={})
             if action != "merge":

@@ -1,6 +1,8 @@
 """Single writer invoked by the per-issue Actions concurrency group."""
 
 import json
+import hashlib
+import base64
 import os
 import re
 import sys
@@ -18,7 +20,7 @@ from devloop import (
     read_issue,
 )
 from issuebus import utc_now, format_rfc3339, parse_rfc3339, has_recent_pr_activity
-from lifecycle import replay, require, transition
+from lifecycle import sha, replay, require, transition
 
 
 def project(issue, write):
@@ -68,6 +70,10 @@ def process(issue, request, actor, write, now=None, repo=None):
             "warn",
             "renew",
             "takeover",
+            "check",
+            "verify",
+            "repair",
+            "evidence",
         },
         "action requires additional evidence",
     )
@@ -89,6 +95,15 @@ def process(issue, request, actor, write, now=None, repo=None):
         for kind, key in (("commits", "head"), ("git/blobs", "blob")):
             obj = json.loads(gh("api", f"repos/{repo}/{kind}/{checkpoint[key]}"))
             require(obj["sha"] == checkpoint[key], "unavailable checkpoint")
+    if "evidence" in event["data"]:
+        evidence = event["data"]["evidence"]
+        sha(evidence["blob"])
+        blob = json.loads(gh("api", f"repos/{repo}/git/blobs/{evidence['blob']}"))
+        require(
+            hashlib.sha256(base64.b64decode(blob["content"])).hexdigest()
+            == evidence["sha256"],
+            "receipt mismatch",
+        )
     payload = (
         json.dumps(event, sort_keys=True, ensure_ascii=True)
         .replace("<", "\\u003c")

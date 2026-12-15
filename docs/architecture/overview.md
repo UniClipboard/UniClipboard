@@ -49,6 +49,7 @@ unic 使用 monorepo：平台无关的 Go 核心位于根目录，各端宿主�
 - The [managed issue workflow](../../.github/workflows/devloop.yml) accepts explicit requests for issues enrolled with `devloop`. The CLI reports dispatch as pending. Only the writer appends confirmed events before projecting labels. A duplicate request repairs interrupted projections.
 - Legacy scanning and lifecycle updates skip `devloop` issues. Managed claims reuse Issue Bus lease and grace durations. Renewal and takeover require the current generation. A takeover advances the generation.
 - Managed dependencies refer to issues in the same repository. Claim and completion require successful dependencies. Handoff records a published commit and evidence blob. Resume checks both objects and advances ownership.
+- Gate evidence names the source, execution, environment, harness, time and receipt checksum. The writer verifies the Git blob digest. Repairs invalidate prior results and retain the first failure. Two unsuccessful repair rounds require replanning.
 - The [Issue Bus scanner](../../tools/issuebus/issuebus.py) uses the open PR list to detect active work.
   If the list has no open PR for a testing handoff, the scanner checks the PR named in the handoff.
   Only a confirmed closed, unmerged PR triggers automatic requeue.

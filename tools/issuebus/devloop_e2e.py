@@ -4,6 +4,19 @@ import json
 from lifecycle import replay, transition
 
 
+def evidence(head):
+    return dict(
+        result="passed",
+        head=head,
+        blob="d" * 40,
+        sha256="e" * 64,
+        environment="fixture",
+        execution="replay",
+        harness="test",
+        time="2026-12-15T01:00:00Z",
+    )
+
+
 def main():
     events = []
     rejected = []
@@ -47,22 +60,48 @@ def main():
         send("unblock", reason="decision")
         if channels:
             send("plan")
-        send("ready")
+        send("ready", plan="test plan", evidence=evidence("a" * 40))
 
     def deliver(pr):
         before_claim = send("claim")
         send(
             "check",
+            evidence=evidence(str(pr) * 40),
             outcome="ios" if pr == 3 else "desktop",
             pr=pr,
             generation=before_claim["generation"],
             head=str(pr) * 40,
             base="a" * 40,
         )
-        send("verify")
-        send("approve")
+        send("verify", deny=True, evidence=evidence("f" * 40))
+        send("verify", evidence=evidence(str(pr) * 40))
+        send("approve", evidence=evidence(str(pr) * 40))
         return send("merge", commit="b" * 40)
 
+    start([])
+    send("claim")
+    for attempt in range(3):
+        head = str(attempt + 1) * 40
+        send(
+            "evidence",
+            gate=2,
+            generation=1,
+            evidence=dict(evidence(head), result="failed"),
+        )
+        state = send(
+            "check",
+            outcome="desktop",
+            pr=1,
+            generation=1,
+            head=head,
+            base="a" * 40,
+            evidence=evidence(head),
+        )
+        assert state["first_failure"]["2"]["head"] == "1" * 40
+        state = send("repair", problem="render")
+        assert state["observations"]["2"]["result"] == "stale"
+    assert state["phase"] == "planning"
+    events.clear()
     start([])
     assert deliver(1)["closed"]
     small = events.copy()

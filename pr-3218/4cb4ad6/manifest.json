@@ -1,0 +1,422 @@
+{
+  "generatedAt": "2026-12-15T07:10:06Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "设计规范新增「最小输入宽度（text_field/search ≥ 80dip）」与 no_text_bleed 像素规则，并据此调整设置类页面的输入框宽度（设备名称、中继/预览/插件设置等），修复文本框被 flex 兄弟挤压成细条、文字贴边裁切的问题。",
+  "changedFiles": [
+    "app/desktop/designspec/laws.toml",
+    "app/desktop/designspec/scenes.toml",
+    "app/desktop/internal/desktopui/designspec/compiler_test.go",
+    "app/desktop/internal/desktopui/designspec/geometry.go",
+    "app/desktop/internal/desktopui/designspec/pixel.go",
+    "app/desktop/internal/desktopui/designspec/spec.go",
+    "app/desktop/internal/desktopui/live_settings.go",
+    "app/desktop/internal/desktopui/plugin_settings.go",
+    "app/desktop/internal/desktopui/preview_settings.go",
+    "app/desktop/internal/desktopui/relay_settings.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "settings / 通用 · 设备名称输入框",
+      "reason": "scenes.toml 新增 device_name_input 锚点与 SPEC-SETTINGS-DEVICE-NAME-BLEED 约束，输入框宽度与内边距被规范约束"
+    },
+    {
+      "surface": "settings / 连接与中继设置",
+      "reason": "relay_settings.go 调整输入框宽度/布局以通过 SPEC-GEO-INPUT-WIDTH"
+    },
+    {
+      "surface": "settings / 预览设置",
+      "reason": "preview_settings.go 重排输入控件，文本不再贴边或被裁切"
+    },
+    {
+      "surface": "settings / 插件设置",
+      "reason": "plugin_settings.go 输入控件宽度调整"
+    },
+    {
+      "surface": "settings / 实时（live）设置",
+      "reason": "live_settings.go 字段宽度调整"
+    },
+    {
+      "surface": "quick-panel / 紧凑搜索框 与 history 搜索框",
+      "reason": "新规则把 role=search 纳入最小输入宽度校验，紧凑搜索框需确认未被挤压"
+    }
+  ],
+  "reviewHints": [
+    "设置页中「设备名称」等 text_field 是否仍有被右侧 flex 兄弟挤成窄条的情况，文本左右两侧是否都与内边框保持内边距、无裁切",
+    "在窄视口（如 1120 宽）与浅/深两种主题下分别确认输入框宽度 ≥80dip 且文字不贴边，深浅色对比度一致",
+    "快捷剪贴板浮窗的紧凑搜索框（role=search）宽度是否仍满足新的最小可用宽度，长占位符/长条目名不出现贴边溢墨",
+    "若规范校验器输出 SPEC-GEO-INPUT-WIDTH / SPEC-SETTINGS-DEVICE-NAME-BLEED 违规高亮框，确认修复后高亮框不再出现"
+  ],
+  "scenarios": [
+    {
+      "id": "settings-input-width-light",
+      "title": "设置页输入框宽度与文字内边距（浅色）",
+      "page": "settings",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 7.180066779,
+      "mp4": "settings-input-width-light.mp4",
+      "gif": "settings-input-width-light.gif",
+      "screenshots": [
+        {
+          "file": "settings-input-width-light-01-step-3.png",
+          "name": "step-3",
+          "caption": "浅色主题下输入框宽度饱满（220x36），文本左侧与内边框留有内边距、无贴边裁切",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "settings-input-width-light-02-step-5.png",
+          "name": "step-5",
+          "caption": "光标停在文本末尾，右侧同样与内边框保持间距，未出现文字挤压或裁切",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "定位到设置页「通用」分组，确认语言与设备区域内的文本输入框可见",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点选「设备名称」输入框，使其获得焦点",
+          "target": "设备名称",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "浅色主题下输入框宽度饱满（220x36），文本左侧与内边框留有内边距、无贴边裁切",
+          "target": "settings-input-width-light-01-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "将光标移到设备名称文本末尾，检查右侧内边距表现",
+          "target": "End",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "光标停在文本末尾，右侧同样与内边框保持间距，未出现文字挤压或裁切",
+          "target": "settings-input-width-light-02-step-5.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "settings-input-width-dark",
+      "title": "设置页输入框宽度与文字内边距（深色）",
+      "page": "settings",
+      "theme": "dark",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 17.154037316,
+      "mp4": "settings-input-width-dark.mp4",
+      "gif": "settings-input-width-dark.gif",
+      "screenshots": [
+        {
+          "file": "settings-input-width-dark-01-step-2.png",
+          "name": "step-2",
+          "caption": "深色主题下设置页总览：记录设备名称输入框宽度（220dip）与界面语言、运行模式下拉框（100x38）的右对齐基线。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "settings-input-width-dark-02-step-6.png",
+          "name": "step-6",
+          "caption": "复查输入长文本后的深色渲染：文字左内边距充足、右侧无溢墨，输入框宽度未发生跳动。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "settings-input-width-dark-03-step-9.png",
+          "name": "step-9",
+          "caption": "截图：深色主题下通用设置页，复查设备名称输入框宽度是否 ≥80dip、文字是否贴边裁切",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "settings-input-width-dark-04-step-11.png",
+          "name": "step-11",
+          "caption": "截图：深色主题下插件设置页输入框的对齐与文字可读性，确认无溢墨",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "定位右侧「通用」面板中唯一的输入框：设备名称 textField（909,182,220x36），确认其与左侧说明文字、右侧下拉框的列对齐关系。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "深色主题下设置页总览：记录设备名称输入框宽度（220dip）与界面语言、运行模式下拉框（100x38）的右对齐基线。",
+          "target": "settings-input-width-dark-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停设备名称输入框，观察深色底上的边框与内边距是否留有充足呼吸空间、未被相邻控件挤压。",
+          "target": "设备名称",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击聚焦设备名称输入框，检查聚焦态下输入框宽度是否保持稳定、光标与左内边距关系。",
+          "target": "设备名称",
+          "status": "ok"
+        },
+        {
+          "action": "type",
+          "caption": "输入一段较长的设备名称，验证文本不会贴边、不会因 flex 挤压而被裁切成细条。",
+          "target": "设备名称=\"Unic-办公笔记本-MacBook Pro 14\"",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "复查输入长文本后的深色渲染：文字左内边距充足、右侧无溢墨，输入框宽度未发生跳动。",
+          "target": "settings-input-width-dark-02-step-6.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到「外部接口」设置分区，继续复查该页输入框宽度与文字内边距（下一轮抓取新面板节点）。",
+          "target": "外部接口",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击左侧「通用」设置项，返回包含设备名称输入框的页面做深色复查",
+          "target": "通用",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图：深色主题下通用设置页，复查设备名称输入框宽度是否 ≥80dip、文字是否贴边裁切",
+          "target": "settings-input-width-dark-03-step-9.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到「插件」页，检查插件设置类输入框的宽度与内边距",
+          "target": "插件",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图：深色主题下插件设置页输入框的对齐与文字可读性，确认无溢墨",
+          "target": "settings-input-width-dark-04-step-11.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "settings-narrow-input-width",
+      "title": "窄窗口下设置页输入框不被挤压",
+      "page": "settings",
+      "theme": "light",
+      "width": 1120,
+      "height": 688,
+      "pixelScale": 2,
+      "durationSec": 10.832650078,
+      "mp4": "settings-narrow-input-width.mp4",
+      "gif": "settings-narrow-input-width.gif",
+      "screenshots": [
+        {
+          "file": "settings-narrow-input-width-01-step-1.png",
+          "name": "step-1",
+          "caption": "窄窗口下进入设置-通用页，先记录设备名称输入框的初始宽度基线",
+          "width": 2240,
+          "height": 1376
+        },
+        {
+          "file": "settings-narrow-input-width-02-step-5.png",
+          "name": "step-5",
+          "caption": "截图确认输入后输入框仍保持 ≥80dip 最小宽度，文本完整可见无溢出",
+          "width": 2240,
+          "height": 1376
+        },
+        {
+          "file": "settings-narrow-input-width-03-step-7.png",
+          "name": "step-7",
+          "caption": "最终截图：窄视口下输入框与右侧 flex 兄弟控件布局稳定，未出现细条或文字裁切",
+          "width": 2240,
+          "height": 1376
+        }
+      ],
+      "steps": [
+        {
+          "action": "screenshot",
+          "caption": "窄窗口下进入设置-通用页，先记录设备名称输入框的初始宽度基线",
+          "target": "settings-narrow-input-width-01-step-1.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停设备名称输入框，确认它在右侧同级控件挤压下仍是完整矩形而非细条",
+          "target": "设备名称",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击聚焦设备名称输入框，准备输入较长文本验证最小可用宽度",
+          "target": "设备名称",
+          "status": "ok"
+        },
+        {
+          "action": "type",
+          "caption": "输入较长设备名称，检查文字是否单行显示、不贴边裁切也不换行溢出",
+          "target": "设备名称=\"\"",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图确认输入后输入框仍保持 ≥80dip 最小宽度，文本完整可见无溢出",
+          "target": "settings-narrow-input-width-02-step-5.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到「登录时启动」开关，让输入框失焦并再次确认布局未被撑变",
+          "target": "登录时启动",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "最终截图：窄视口下输入框与右侧 flex 兄弟控件布局稳定，未出现细条或文字裁切",
+          "target": "settings-narrow-input-width-03-step-7.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "quick-panel-search-width",
+      "title": "快捷浮窗紧凑搜索框宽度校验",
+      "page": "quick-panel",
+      "theme": "light",
+      "width": 680,
+      "height": 560,
+      "pixelScale": 2,
+      "durationSec": 7.682125452,
+      "mp4": "quick-panel-search-width.mp4",
+      "gif": "quick-panel-search-width.gif",
+      "screenshots": [
+        {
+          "file": "quick-panel-search-width-01-step-2.png",
+          "name": "step-2",
+          "caption": "初始态：搜索框宽度 239dip、左内边距 38dip，占位文本位于框内不贴边",
+          "width": 1640,
+          "height": 884
+        },
+        {
+          "file": "quick-panel-search-width-02-step-5.png",
+          "name": "step-5",
+          "caption": "输入长文本后：文字起始位置保留左内边距，右端未溢出搜索框边界",
+          "width": 760,
+          "height": 732
+        },
+        {
+          "file": "quick-panel-search-width-03-step-7.png",
+          "name": "step-7",
+          "caption": "过滤态复检：紧凑搜索框仍保持 ≥80dip 最小输入宽度，左右内边距对称",
+          "width": 760,
+          "height": 732
+        },
+        {
+          "file": "quick-panel-search-width-04-step-10.png",
+          "name": "step-10",
+          "caption": "截图确认搜索框仍保持 145x32 的紧凑宽度，文字左右留白正常、未贴边溢出",
+          "width": 760,
+          "height": 732
+        },
+        {
+          "file": "quick-panel-search-width-05-step-12.png",
+          "name": "step-12",
+          "caption": "清空后再次截图，确认紧凑搜索框恢复占位态且宽度、内边距未被挤压变形",
+          "width": 760,
+          "height": 732
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "打开 uni 快捷浮窗，定位顶部紧凑搜索框（textField：搜索快捷面板）",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "初始态：搜索框宽度 239dip、左内边距 38dip，占位文本位于框内不贴边",
+          "target": "quick-panel-search-width-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击聚焦紧凑搜索框，进入输入态以校验宽度与内边距",
+          "target": "搜索快捷面板",
+          "status": "ok"
+        },
+        {
+          "action": "type",
+          "caption": "输入长条目标题文本，验证长文本在紧凑宽度下不贴边、不裁切",
+          "target": "搜索快捷面板=\"Q4 桌面端发布检查清单\"",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "输入长文本后：文字起始位置保留左内边距，右端未溢出搜索框边界",
+          "target": "quick-panel-search-width-02-step-5.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换「仅看已收藏」过滤态，确认搜索框宽度不随列表内容变化被挤压",
+          "target": "仅看已收藏",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "过滤态复检：紧凑搜索框仍保持 ≥80dip 最小输入宽度，左右内边距对称",
+          "target": "quick-panel-search-width-03-step-7.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击紧凑搜索框（145x32）将其聚焦，准备输入长文本校验最小输入宽度与内边距",
+          "target": "搜索快捷面板",
+          "status": "ok"
+        },
+        {
+          "action": "type",
+          "caption": "输入长条目标题文本，检查文字是否与搜索框左右边缘贴边或被裁切",
+          "target": "搜索快捷面板=\"Q4 桌面端发布检查清单 · 长标题文字贴边测试\"",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图确认搜索框仍保持 145x32 的紧凑宽度，文字左右留白正常、未贴边溢出",
+          "target": "quick-panel-search-width-04-step-10.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击搜索框尾部「清空」按钮，复位输入内容",
+          "target": "清空",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "清空后再次截图，确认紧凑搜索框恢复占位态且宽度、内边距未被挤压变形",
+          "target": "quick-panel-search-width-05-step-12.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

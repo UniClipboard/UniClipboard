@@ -24,7 +24,7 @@ from devloop import (
     read_issue,
 )
 from delivery import validate_pr, publication
-from issuebus import utc_now, format_rfc3339
+from issuebus import STATUS_LABELS, extract_markers, utc_now, format_rfc3339
 from lifecycle import GATES, sha, replay, require, transition
 
 
@@ -57,6 +57,13 @@ def project(issue, write, repo):
 def process(issue, request, actor, write, now=None, repo=None):
     require(MANAGED in labels(issue), "issue not enrolled")
     history = events_for(issue)
+    if not history:
+        require(labels(issue).isdisjoint(STATUS_LABELS), "legacy status")
+    if not history or request["action"] in {"claim", "resume", "takeover"}:
+        require(
+            not any(extract_markers(comment["body"]) for comment in issue["history"]),
+            "legacy ownership",
+        )
     state = replay(history)
     require(not holds_for(issue, history), "explicit hold")
     if request["action"] == "reconcile":

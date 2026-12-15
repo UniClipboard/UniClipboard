@@ -74,6 +74,22 @@ def main():
             )
 
     fail = False
+    legacy = dict(
+        user=dict(login="worker"),
+        body='<!-- unic-bus: {"state":"claimed","owner":"worker"} -->',
+    )
+    for field, entry in (
+        ("history", legacy),
+        ("labels", dict(name="status:in-progress")),
+    ):
+        issue[field].append(entry)
+        try:
+            send("lead", "create", 0, required=["app"], channels=[])
+        except ValueError as err:
+            assert "legacy" in str(err)
+        else:
+            raise AssertionError("enrolled a legacy issue")
+        issue[field].pop()
     send("lead", "create", 0, required=["app"], channels=[], capabilities=["go"])
     send("lead", "ready", 1)
     manual = dict(name="blocked:decision")

@@ -42,7 +42,8 @@ elif "/events?" in args[-1] and failure.startswith("opt-"):
                  actor=dict(login="maintainer",id=100,type="Bot" if failure=="opt-bot" else "User"))
     value = [[event],[dict(event,event="unlabeled")]] if failure=="opt-removed" else [[event]]
 elif "/collaborators/maintainer/" in args[-1]:
-    value = dict(permission="read" if failure=="opt-read" else "admin",
+    value = dict(permission="read" if failure=="opt-read" else "write" if failure in ("opt-maintain","opt-write") else "admin",
+                 role_name="maintain" if failure=="opt-maintain" else "",
                  user=dict(type="User",id=101 if failure=="opt-mismatch" else 100))
 elif failure == "permission" and "/collaborators/" in args[-1]:
     count = len(json.loads(Path("issue.json").read_text())["history"])
@@ -133,9 +134,11 @@ print(json.dumps(value))
     dispatch(start, 0, ok=False)
     backlog["labels"] = [dict(name="devloop-dispatch")]
     path.write_text(json.dumps(backlog))
-    for failure in ("opt-read", "opt-bot", "opt-mismatch", "opt-removed"):
+    for failure in ("opt-write", "opt-read", "opt-bot", "opt-mismatch", "opt-removed"):
         dispatch(start, 0, failure, False)
     dispatch(start, 3, "opt-approved")
+    path.write_text(json.dumps(backlog))
+    dispatch(start, 3, "opt-maintain")
     path.write_text(json.dumps(dict(fixture([]), labels=[dict(name="bug")])))
     dispatch(start, 0, "linked", False)
     dispatch(start, 1, "permission", False)

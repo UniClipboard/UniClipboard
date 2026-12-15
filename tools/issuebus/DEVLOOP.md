@@ -40,6 +40,10 @@ Include the same requirements in claim, resume and takeover data. The CLI
 checks the local platform and tool availability. Actions compares the
 declaration with the recorded requirements. This is a self-report. Check
 device access separately. A missing capability never prevents a warning.
+For an expired lease, offline fixtures need an open PR snapshot in `prs`
+with number, title, body, headRefName and updatedAt. Use an empty array for
+a confirmed absence. Omit the snapshot to represent unknown PR activity.
+Unknown activity cannot establish eligibility for warning or takeover.
 
 Save the JSON outside the checkout. Run `./devloop request NUMBER FILE`.
 Use a unique request ID for each operation and the last confirmed revision.

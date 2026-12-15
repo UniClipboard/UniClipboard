@@ -10,6 +10,7 @@ from urllib.parse import quote
 
 from devloop import (
     active_pr,
+    open_pulls,
     holds_for,
     MANAGED,
     MARKER,
@@ -100,13 +101,14 @@ def process(issue, request, actor, write, now=None, repo=None):
         },
         "action requires additional evidence",
     )
-    event["at"] = format_rfc3339(now or utc_now())
-    if request["action"] in {"warn", "takeover"} and state.get("candidate"):
-        require(
-            not active_pr(repo, state, issue),
-            "active PR",
-        )
+    now = now or utc_now()
+    event["at"] = format_rfc3339(now)
     result = transition(history, event)
+    if request["action"] in {"warn", "takeover"}:
+        prs = open_pulls(repo) if repo else issue.get("prs")
+        require(
+            not active_pr(state, issue, prs, now), "active PR or unavailable snapshot"
+        )
     action = event["action"]
     if action in ("create", "claim", "resume", "takeover", "merge", "release"):
         pending = dependencies(

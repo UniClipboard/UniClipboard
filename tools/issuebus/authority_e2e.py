@@ -94,6 +94,14 @@ def main():
     assert labels(issue) == {"devloop", "bug", "status:in-progress"}
     send(winner, "renew", 3, generation=1)
     now += timedelta(minutes=30)
+    issue["prs"] = [dict(number=2, body="Refs #1", updatedAt=now.isoformat())]
+    try:
+        send("lead", "warn", 4, generation=1)
+    except ValueError as err:
+        assert "active PR" in str(err)
+    else:
+        raise AssertionError("missed linked PR before Gate 2")
+    now += timedelta(minutes=31)
     send("lead", "warn", 4, generation=1)
     now += timedelta(minutes=15)
     send("new", "takeover", 5, generation=1, capabilities=["go"])

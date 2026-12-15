@@ -6,11 +6,19 @@ import re
 import shutil
 import subprocess
 import sys
+from datetime import timedelta
 from functools import lru_cache
 from pathlib import Path
 
 from lifecycle import ACQUIRE, BLOCKERS, EDGES, TOOLS, replay, require
-from issuebus import has_recent_pr_activity, parse_rfc3339, utc_now
+from issuebus import (
+    DEFAULT_GRACE_MINUTES,
+    DEFAULT_LEASE_MINUTES,
+    has_recent_pr_activity,
+    linked_prs_for_issue,
+    parse_rfc3339,
+    utc_now,
+)
 
 
 @lru_cache(maxsize=1)
@@ -33,16 +41,33 @@ def missing_capabilities(required):
     )
 
 
-def active_pr(repo, state, issue):
-    candidate = state.get("candidate")
-    if not candidate:
-        return False
-    if repo:
-        pr = json.loads(gh("api", f"repos/{repo}/pulls/{candidate['pr']}"))
-        prs = [dict(updatedAt=pr["updated_at"])] if pr["state"] == "open" else []
-    else:
-        prs = issue["prs"]
-    return has_recent_pr_activity(prs, parse_rfc3339(state["activity"]))
+def open_pulls(repo):
+    return [
+        dict(
+            number=p["number"],
+            title=p["title"],
+            body=p["body"],
+            headRefName=p["head"]["ref"],
+            updatedAt=p["updated_at"],
+        )
+        for p in pages(f"repos/{repo}/pulls?state=open&per_page=100")
+    ]
+
+
+def active_pr(state, issue, prs, now):
+    # No PR snapshot means progress is unknown. Never recommend takeover on it.
+    if prs is None:
+        return True
+    candidate = state.get("candidate", {}).get("pr")
+    related = linked_prs_for_issue(issue["number"], prs)
+    related.extend(p for p in prs if candidate and p["number"] == candidate)
+    if any(not parse_rfc3339(p.get("updatedAt")) for p in related):
+        return True
+    minutes = (
+        DEFAULT_GRACE_MINUTES if state.get("takeover_at") else DEFAULT_LEASE_MINUTES
+    )
+    since = max(parse_rfc3339(state["activity"]), now - timedelta(minutes=minutes))
+    return has_recent_pr_activity(related, since)
 
 
 MARKER = "<!-- unic-devloop: "
@@ -157,7 +182,7 @@ def merge_recovery(issue, state):
     )
 
 
-def inspect(issue, lookup=None, repo=None):
+def inspect(issue, lookup=None, pull_snapshot=None):
     actual = labels(issue)
     state = replay(events_for(issue))
     require(state["revision"], "no confirmed history")
@@ -184,8 +209,11 @@ def inspect(issue, lookup=None, repo=None):
     unavailable = missing_capabilities(state["capabilities"])
     if actions and state.get("owner") and not state["blockers"] and lookup:
         deadline = state.get("takeover_at") or state["until"]
-        if utc_now() >= parse_rfc3339(deadline) and not active_pr(repo, state, issue):
-            actions.append("takeover" if state.get("takeover_at") else "warn")
+        now = utc_now()
+        if now >= parse_rfc3339(deadline):
+            prs = pull_snapshot() if pull_snapshot else issue.get("prs")
+            if not active_pr(state, issue, prs, now):
+                actions.append("takeover" if state.get("takeover_at") else "warn")
     if pending:
         actions = [a for a in actions if a not in ACQUIRE | {"merge", "release"}]
     if unavailable:
@@ -275,13 +303,18 @@ def main():
             index[n] = read_issue(repo, n)
         return index[n]
 
+    @lru_cache(maxsize=1)
+    def pulls():
+        return open_pulls(repo)
+
+    snapshot = pulls if repo else None
     if args.cmd == "scan":
         priority = ("warn", "takeover", "resume", "claim")
         rows = []
         for issue in issues:
             if MANAGED not in labels(issue) or issue["state"] != "open":
                 continue
-            row = inspect(issue, lookup, repo)
+            row = inspect(issue, lookup, snapshot)
             for rank, action in enumerate(priority):
                 if action in row["actions"]:
                     rows.append((rank, row))
@@ -289,7 +322,7 @@ def main():
         return [row for _, row in sorted(rows, key=lambda item: item[0])]
     matches = [item for item in issues if item["number"] == number]
     require(len(matches) == 1, "expected one issue")
-    result = inspect(matches[0], lookup, repo)
+    result = inspect(matches[0], lookup, snapshot)
     if args.cmd == "status":
         return result
     return result["actions" if args.cmd == "next" else "drift"]

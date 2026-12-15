@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 import sys
 from devloop import MARKER
+from issuebus import format_rfc3339, utc_now
 
 
 def fixture(events, number=1):
@@ -13,6 +14,7 @@ def fixture(events, number=1):
         number=number,
         labels=[dict(name="devloop"), dict(name="bug")],
         state="open",
+        prs=[],
         history=[
             dict(
                 user=dict(login="github-actions[bot]"),
@@ -56,8 +58,29 @@ def main():
         ],
         5,
     )
+    old = [*events[:7], dict(events[7], at="2020-01-01T00:00:00Z")]
+    recent = fixture(old, 6)
+    recent["prs"] = [
+        dict(number=42, body="Refs #6", updatedAt=format_rfc3339(utc_now()))
+    ]
+    candidate = [*old, dict(events[8], at="2020-01-01T00:01:00Z")]
+    quiet = fixture(candidate, 7)
+    quiet["prs"] = [
+        dict(number=events[8]["data"]["pr"], updatedAt="2020-01-02T00:00:00Z")
+    ]
+    unknown = fixture(candidate, 8)
+    unknown.pop("prs", None)
     snapshot = json.dumps(
-        [fixture(events[:7]), fixture(events[:18], 2), incompatible, expired, warned]
+        [
+            fixture(events[:7]),
+            fixture(events[:18], 2),
+            incompatible,
+            expired,
+            warned,
+            recent,
+            quiet,
+            unknown,
+        ]
     )
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "issues.json"
@@ -88,7 +111,10 @@ def main():
             assert cli("status", "3")["missing_capabilities"] == [other_os]
             assert "warn" in cli("next", "4")
             assert "takeover" in cli("next", "5")
-            assert [i["number"] for i in cli("scan")] == [4, 5, 1]
+            assert "warn" not in cli("next", "6")
+            assert "warn" in cli("next", "7")
+            assert "warn" not in cli("next", "8")
+            assert [i["number"] for i in cli("scan")] == [4, 7, 5, 1]
             assert cli("reconcile", "1") == dict(
                 add=["status:ready"], remove=[], closure=False
             )

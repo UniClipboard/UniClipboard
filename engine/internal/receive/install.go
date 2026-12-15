@@ -149,7 +149,7 @@ func (s *Service) authorizeReceiveLocked(t *receiveTicket, rc *Receipt) bool {
 	if !ok {
 		return false
 	}
-	if l := t.lan; l != nil && (!s.pol.Settings.Sync.LanDirect.Enabled || b.ID != l.bindingID || revision != l.revision) {
+	if l := t.lan; l != nil && (!policy.LanListenerEnabled(s.pol.Settings.Sync) || b.ID != l.bindingID || revision != l.revision) {
 		return false
 	}
 	return policy.ForBinding(t.backendPolicy, policy.Receive, b.Policy) == t.admittedPolicy

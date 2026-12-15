@@ -22,6 +22,12 @@
       "lan_direct": {
         "enabled": true
       },
+      "transport_policy": {
+        "enabled": false,
+        "p2p": true,
+        "cloud": true,
+        "lan_direct": true
+      },
       "enabled": true,
       "automatic": true,
       "on_restore": false,

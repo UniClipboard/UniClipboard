@@ -38,6 +38,16 @@ type LanDirectSettings struct {
 	Enabled bool `json:"enabled"`
 }
 
+// TransportPolicy restricts outbound data-plane transport routes when Enabled
+// is true. P2P, Cloud, and LanDirect may be combined freely; at least one must
+// be true when Enabled is true.
+type TransportPolicy struct {
+	Enabled   bool `json:"enabled"`
+	P2P       bool `json:"p2p"`
+	Cloud     bool `json:"cloud"`
+	LanDirect bool `json:"lan_direct"`
+}
+
 // SyncSettings holds host sync policy. With Enabled=false the engine keeps
 // connections without sending or applying content. Individual backend
 // permissions are in Settings.BackendPolicies.
@@ -46,6 +56,7 @@ type SyncSettings struct {
 	LanDirect                LanDirectSettings     `json:"lan_direct"`
 	Directories              DirectorySyncSettings `json:"directories"`
 	Relay                    RelaySyncSettings     `json:"relay"`
+	TransportPolicy          TransportPolicy       `json:"transport_policy"`
 	Enabled                  bool                  `json:"enabled"`
 	Automatic                bool                  `json:"automatic"`
 	OnRestore                bool                  `json:"on_restore"`

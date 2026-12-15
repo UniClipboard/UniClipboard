@@ -188,6 +188,7 @@ const (
 	ReasonNotPersisted          = "not_persisted"
 	ReasonStorageError          = "storage_error"
 	ReasonTransportError        = "transport_error"
+	ReasonLANUnreachable        = "lan_unreachable"
 	ReasonPeerDisconnected      = "peer_disconnected"
 	ReasonPeerRejected          = "peer_rejected"
 	ReasonRelayError            = "relay_error"
@@ -247,6 +248,7 @@ var allowedReasons = map[string]struct{}{
 	ReasonNotPersisted:          {},
 	ReasonStorageError:          {},
 	ReasonTransportError:        {},
+	ReasonLANUnreachable:        {},
 	ReasonPeerDisconnected:      {},
 	ReasonPeerRejected:          {},
 	ReasonRelayError:            {},

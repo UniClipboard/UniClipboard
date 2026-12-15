@@ -16,6 +16,7 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/observability"
 	"github.com/uniclipboard/unic/engine/internal/operations"
+	syncpolicy "github.com/uniclipboard/unic/engine/internal/policy"
 	"github.com/uniclipboard/unic/engine/internal/transport/relay"
 	"github.com/uniclipboard/unic/internal/peerbackend"
 	"github.com/uniclipboard/unic/internal/relayclient"
@@ -71,7 +72,7 @@ type relayContinuation struct {
 
 func (d *peerTarget) continuation(ctx context.Context, initial devices.Session[operations.CatchupClipboard]) *relayContinuation {
 	b, e := d.b, d.b.s
-	if d.view.Set.ContainsOriginalImage() {
+	if d.view.Set.ContainsOriginalImage() || !syncpolicy.OutboundCloud(b.syncSettings()) {
 		return nil
 	}
 	bridge, _ := b.pb.(plugin.PeerRelayHandoffBridge)

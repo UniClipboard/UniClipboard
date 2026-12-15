@@ -36,6 +36,7 @@ var settingsSections = []settingsSectionSpec{
 		id: "diagnostics-system", title: "排错与系统",
 		items: []desktopkit.SidebarNavItem{
 			{ID: "diagnostics", Label: "诊断与隐私", Icon: desktopkit.IconShield},
+			{ID: "developer", Label: "开发者选项", Icon: desktopkit.IconGear},
 			{ID: "about", Label: "关于", Icon: desktopkit.IconInfo},
 		},
 	},
@@ -89,6 +90,10 @@ func (d *viewState) settingsSidebarSections() ([]desktopkit.SidebarNavSection, s
 				}
 			case "diagnostics":
 				if diagActive {
+					it.Indicator = &warnTone
+				}
+			case "developer":
+				if d.live.config.Config.Sync.TransportPolicy.Enabled {
 					it.Indicator = &warnTone
 				}
 			}

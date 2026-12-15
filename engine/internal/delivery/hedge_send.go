@@ -8,6 +8,7 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/devices"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/operations"
+	syncpolicy "github.com/uniclipboard/unic/engine/internal/policy"
 	"github.com/uniclipboard/unic/internal/peerbackend"
 	"github.com/uniclipboard/unic/internal/wire"
 	"github.com/uniclipboard/unic/plugin/rpc"
@@ -71,10 +72,10 @@ func (d *peerTarget) hedge(parent context.Context, initial devices.Session[opera
 	b, v := d.b, d.view
 	bridge, ok := b.pb.(hedgeBridge)
 	c := b.wireClipOf(v)
-	if !ok || !c.HedgeEligible() || !b.hedgeAuthorized(initial) {
+	if !ok || !c.HedgeEligible() || !b.hedgeAuthorized(initial) || !syncpolicy.OutboundCloud(b.syncSettings()) {
 		return Fact{}, false, nil
 	}
-	plan, eligible := b.relayPlanForPeer(v, initial.Peer)
+	plan, _, eligible := b.relayPlanForPeer(v, initial.Peer)
 	if !eligible || !b.s.StartOnlineRelaySend(v.Set.Content) {
 		return Fact{}, false, nil
 	}

@@ -157,6 +157,11 @@ vertical_scroll = true
 min_interactive_controls = 4
 
 [[scenes]]
+id = "settings:developer"
+vertical_scroll = true
+min_interactive_controls = 4
+
+[[scenes]]
 id = "settings:about"
 vertical_scroll = true
 min_interactive_controls = 1

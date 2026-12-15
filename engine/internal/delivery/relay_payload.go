@@ -13,6 +13,7 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/devices"
 	"github.com/uniclipboard/unic/engine/internal/fault"
+	syncpolicy "github.com/uniclipboard/unic/engine/internal/policy"
 	"github.com/uniclipboard/unic/engine/internal/transport/relay"
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/relayclient"
@@ -81,8 +82,8 @@ func (b *PeerBackend) checkRelaySend(ctx context.Context, plan relayPlan) (int64
 	if rerr != nil {
 		return 0, false, rerr
 	}
-	if !syncSettings.Enabled || !syncSettings.Relay.Enabled {
-		return 0, syncSettings.Enabled, fault.New(api.CodeSyncDisabled, "sync is paused")
+	if !syncSettings.Enabled || !syncpolicy.OutboundCloud(syncSettings) {
+		return 0, syncSettings.Enabled && syncpolicy.OutboundP2P(syncSettings), fault.New(api.CodeSyncDisabled, "sync is paused")
 	}
 	if err := b.authorizeCatchupSend(ctx, plan.key.ID, plan.view); err != nil {
 		return 0, false, err

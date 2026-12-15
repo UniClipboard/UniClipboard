@@ -875,6 +875,13 @@ export function createDemoEngineRuntime(initialSeed?: DemoRuntimeSeed): UnicEngi
           message: "Settings revision mismatch",
         });
       }
+      const tp = req.value.sync.transport_policy;
+      if (tp?.enabled && !tp.p2p && !tp.cloud && !tp.lan_direct) {
+        throw new EngineError({
+          code: "invalid_argument",
+          message: "sync.transport_policy: at least one transport must be enabled",
+        });
+      }
       state.settings = clone(req.value);
       if (req.relay_access_key !== undefined && state.settings.sync.relay) {
         state.settings.sync.relay.has_access_key = req.relay_access_key.length > 0;

@@ -652,6 +652,14 @@ The Engine reports `transport_route: "lan_direct"` on send targets and receive o
 
 For ordinary clipboard content, each selected device has one target and uses the existing per-peer queue. The Engine can admit an eligible device with a valid LAN candidate while its Tailcat binding reports disconnected. Global, backend, binding and content policies still apply. Ordinary files retain the ordinary receive destination and file limits. The existing clipboard pipeline governs receiver deduplication, send order, history and clipboard application. The operation uses `local_written`, `remote_received` and `remote_discarded` according to the verified result. A local write alone cannot confirm delivery. See the [LAN Direct wire contract](sync-backend-contract.md#lan-direct-control-and-data) and [route contract](hybrid-relay-contract.md#41-逐目标路由判定).
 
+### Developer outbound transport policy
+
+`SyncSettings.TransportPolicy` (`{Enabled, P2P, Cloud, LanDirect}`) optionally restricts outbound data-plane routes from the local device without blocking inbound receives or tearing down Tailcat control-plane sessions (which remain needed for peer signaling, LAN endpoint introduction, and Relay profile updates). Defaults are `Enabled: false, P2P: true, Cloud: true, LanDirect: true`.
+
+- When `Enabled` is `false`, standard routing applies (`LanDirect.Enabled`, `Relay.Enabled`, and automatic P2P/Relay fallback).
+- When `Enabled` is `true`, at least one of `P2P`, `Cloud`, or `LanDirect` must be `true`; otherwise `UpdateSettings` returns `invalid_argument`.
+- Outbound sends only use enabled channels: disabling `P2P` prevents P2P stream, hedge, P2P-first continuation, P2P reconnect catch-up, and compatibility fallback to P2P (forcing Cloud Relay even when a direct Tailcat session is live if `Cloud` is enabled); disabling `Cloud` suppresses offline Relay planning, hedge/continuation, and session-loss fallback to Relay; disabling `LanDirect` skips LAN Direct clip dialing and explicit LAN file dispatch. `Cloud` still requires `SyncSettings.Relay.Enabled` and valid Relay admission.
+
 ## Unified automatic cleanup
 
 `Settings.History` exposes live `HistoryCleanupSettings{AutoCleanup, RetentionDays, MaxItems, ExcludedTags}`.

@@ -2170,6 +2170,8 @@ func (d *viewState) auditReasonLabel(rc string) string {
 		return d.tr("大文件未自动同步")
 	case "timeout":
 		return d.tr("超时")
+	case "lan_unreachable":
+		return d.tr("无法通过局域网连接对端")
 	case "transport_error":
 		return d.tr("传输错误")
 	case "relay_unconfirmed":

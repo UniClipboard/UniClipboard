@@ -274,5 +274,27 @@
     "resetDone": "Métricas de fluidez redefinidas",
     "unavailable": "A coleta nativa de quadros não está disponível neste ambiente",
     "noScreens": "Role ou navegue entre telas para registrar métricas por tela"
+  },
+  "developerTransport": {
+    "sectionTitle": "Política de transporte",
+    "footer": "Restringe apenas envios de saída deste dispositivo. Combine qualquer transporte; persiste após reiniciar e na extensão de teclado do iOS.",
+    "activeRoute": "Política ativa",
+    "summaryDefault": "Roteamento padrão",
+    "summaryCloudDisabled": "Retransmissão em nuvem desativada",
+    "cloudDisabledHint": "Cloud está selecionado, mas a retransmissão em nuvem está desativada.",
+    "enableTitle": "Política de transporte personalizada",
+    "enableDescription": "Usar apenas os transportes selecionados abaixo para envios",
+    "p2pTitle": "P2P",
+    "p2pShort": "P2P",
+    "p2pDescription": "Permitir envio via Tailcat P2P (sinalização de controle permanece ativa)",
+    "cloudTitle": "Cloud (Retransmissão)",
+    "cloudShort": "Cloud",
+    "cloudDescription": "Permitir envio via retransmissão em nuvem (requer ativação)",
+    "lanDirectTitle": "Transferência direta na LAN",
+    "lanDirectShort": "LAN",
+    "lanDirectDescription": "Permitir envio por conexões diretas na rede local",
+    "resetDefault": "Restaurar padrão",
+    "atLeastOne": "Mantenha pelo menos um transporte ativado",
+    "saveFailed": "Falha ao salvar política de transporte"
   }
 }

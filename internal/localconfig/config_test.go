@@ -550,3 +550,39 @@ shortcut = "Ctrl+Shift+Space"
 		}
 	}
 }
+
+func TestTransportPolicyConfig(t *testing.T) {
+	def := Default()
+	wantDef := TransportPolicy{Enabled: false, P2P: true, Cloud: true, LanDirect: true}
+	if def.Sync.TransportPolicy != wantDef {
+		t.Fatalf("default TransportPolicy = %+v, want %+v", def.Sync.TransportPolicy, wantDef)
+	}
+	if got := def.Settings().Sync.TransportPolicy; got != (engineapi.TransportPolicy{P2P: true, Cloud: true, LanDirect: true}) {
+		t.Fatalf("default Settings().Sync.TransportPolicy = %+v", got)
+	}
+
+	c, err := Parse([]byte(`
+[sync.transport_policy]
+enabled = true
+p2p = false
+cloud = true
+lan_direct = true
+`))
+	if err != nil {
+		t.Fatalf("parse valid transport_policy: %v", err)
+	}
+	wantEngine := engineapi.TransportPolicy{Enabled: true, P2P: false, Cloud: true, LanDirect: true}
+	if got := c.Settings().Sync.TransportPolicy; got != wantEngine {
+		t.Fatalf("Settings().Sync.TransportPolicy = %+v, want %+v", got, wantEngine)
+	}
+
+	if _, err := Parse([]byte(`
+[sync.transport_policy]
+enabled = true
+p2p = false
+cloud = false
+lan_direct = false
+`)); err == nil {
+		t.Fatal("expected error when transport_policy is enabled with all transports false")
+	}
+}

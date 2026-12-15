@@ -83,6 +83,10 @@ func (t *Target) resolve(route api.TransportRoute, receipt audit.ReceiptStage, o
 		receipt = audit.ReceiptNone
 	}
 	t.ReceiptStage = receipt
+	// A failure before route selection provides no evidence of a P2P attempt.
+	if route == "" && receipt == audit.ReceiptNone && !group {
+		return
+	}
 	switch route {
 	case api.RouteRelay:
 		t.Route, t.RelayOutcome = string(route), outcome

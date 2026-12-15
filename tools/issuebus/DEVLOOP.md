@@ -1,0 +1,64 @@
+# Managed development work
+
+Use a formal issue for development. Leave discussion and short investigations
+outside this process. Reuse an existing issue when possible. Keep established
+Issue Bus handoffs on the legacy path. Do not enroll a live handoff.
+
+## Recover a task
+
+1. Run `./devloop doctor` and check the target repository with `gh repo view`.
+2. Run `./devloop scan`. Read the intent and acceptance criteria with
+   `gh issue view NUMBER`. Match platform and device requirements against
+   actual access. Discovery does not authorize a device or publication.
+3. Run `./devloop status NUMBER`, `./devloop next NUMBER` and
+   `./devloop reconcile NUMBER`. Compare the recorded source with the PR.
+   Stop on unavailable data, unexplained gaps, holds or a stale owner.
+   Read the event comments for plans and earlier failures.
+4. Resume an existing session if available. Otherwise fetch the checkpoint
+   from the issue repository. Verify the commit with `git cat-file -t SHA`
+   and read the evidence with `git cat-file blob BLOB`. Report work after
+   the last published checkpoint as unverified. Do not infer that it survived.
+5. Use `python3 -B tools/issuebus/recovery_e2e.py` to rehearse recovery
+   offline. It exports the current index twice and needs no prior session.
+
+## Request a transition
+
+Only use explicitly authorized test issues until hosted acceptance passes.
+The default branch must contain the workflow. Provision the `devloop` label,
+phase labels (`status:PHASE`) and blocker labels (`blocked:REASON`) first.
+Add the enrollment label to a new or idle issue. The first request may be:
+
+```json
+{"v":1,"id":"example-1","revision":0,"action":"create","data":{"required":["desktop"],"channels":[],"dependencies":[],"independent":true}}
+```
+
+Save the JSON outside the checkout. Run `./devloop request NUMBER FILE`.
+Use a unique request ID for each operation and the last confirmed revision.
+Keep the original ID and payload on retry. Dispatch means pending. Check the
+event and revision before continuing. Use the same envelope with action
+`reconcile` and empty data for projection repair. Never include private data.
+
+| Action | Data and authority |
+|---|---|
+| create | List required outcomes, issue dependencies and release channels. Empty channels permit closure on merge. Use independent verification where required. |
+| plan, ready | Enter planning when needed. Supply the accepted plan and Gate 1 evidence on leaving planning. Classify simple work directly as ready. |
+| block, unblock | Specify a single reason from decision, dependency, environment, device, external or visual. Record the scope of a decision before clearing it. |
+| claim, renew, warn, takeover | Claim uses empty data. Subsequent lease operations require the current generation. The authenticated GitHub login owns the lease. |
+| handoff, resume | Supply generation, head and evidence blob for handoff. Resume with the same head. |
+| check | Supply generation, PR number as pr, outcome, base, head and Gate 2 evidence. Complete pre-PR checks before opening the PR. |
+| evidence | Supply generation, gate and a non-passing observation. Preserve the first failure. |
+| verify, approve | Supply generation and Gate 3 or Gate 4 evidence. Approval may include skips keyed by job name with policy and reason. |
+| repair, requeue | Supply generation. Identify the recurring problem for repair. Set architecture to true for an architectural conflict. Requeue only after unmerged closure. |
+| merge | Supply generation and actual merge commit as commit. Avoid closing references for multi-PR or release-bound work. |
+| publish, release | Administrators record publication and final verification. Neither action performs publication. |
+| cancel | An administrator confirms cancellation. |
+
+Evidence includes result, head, harness, environment, execution, time (UTC),
+blob (repository Git object) and sha256 (raw receipt digest). See
+[the replay](devloop_e2e.py) for complete synthetic requests. Use a durable,
+reachable blob. A skipped observation needs a policy and reason. Required
+gates must pass. Publication receipts are JSON with issue, action, result,
+product, platform, channel, source, provider and version. Use provider
+`github` for a published GitHub tag or `attested` for human-confirmed
+external publication. Final receipts contain issue, action, result and a
+versions map for all channels. Keep the issue open until every check passes.

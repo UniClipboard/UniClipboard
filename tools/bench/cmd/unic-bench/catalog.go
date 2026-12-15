@@ -72,12 +72,10 @@ func discover(ctx context.Context, cmd string, args []string, stdout, stderr io.
 	fs.SetOutput(stderr)
 	asJSON := fs.Bool("json", false, "machine-readable output")
 	inventory := fs.String("inventory", "", "device inventory")
+	var base, candidate, budgetPath string
 	output := ".cache/bench"
 	if cmd == "run" || cmd == "compare" {
 		fs.StringVar(&output, "output", output, "parent for unique run directory")
-	}
-	var base, candidate, budgetPath string
-	if cmd == "compare" || cmd == "run" {
 		fs.StringVar(&candidate, "candidate", "", "candidate revision (default working tree)")
 	}
 	if cmd == "compare" {
@@ -127,13 +125,10 @@ func discover(ctx context.Context, cmd string, args []string, stdout, stderr io.
 		return (request{Budget: budget, Base: base, Candidate: candidate, Work: work, Profile: profile, Inventory: *inventory, Output: output}).execute(ctx, stdout, stderr, *asJSON)
 	}
 	if *asJSON {
-		if err := json.NewEncoder(stdout).Encode(map[string]any{"scenarios": work, "profile": profile}); err != nil {
-			return err
-		}
-	} else {
-		for _, w := range work {
-			_, _ = fmt.Fprintf(stdout, "%s  %s  [%s, %s, %dx] missing=%v\n", w.ID, w.Purpose, w.Track, w.Dataset, w.Repetitions, w.Missing)
-		}
+		return json.NewEncoder(stdout).Encode(map[string]any{"scenarios": work, "profile": profile})
+	}
+	for _, w := range work {
+		_, _ = fmt.Fprintf(stdout, "%s  %s  [%s, %s, %dx] missing=%v\n", w.ID, w.Purpose, w.Track, w.Dataset, w.Repetitions, w.Missing)
 	}
 	return nil
 }

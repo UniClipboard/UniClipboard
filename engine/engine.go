@@ -260,8 +260,8 @@ func assembleEngine(
 		FindEnricher: func(id api.PluginID) *plugins.Enricher { return e.plugs.FindEnricher(id) },
 	})
 	e.maint = history.NewMaintainer(history.MaintainerConfig{
-		Runtime: rt, Events: ev, Policy: pol, Records: hist, Obs: obs,
-		OnObserver: func(event string, objectIDs ...string) { reg.Chain.Notify(event, objectIDs...) },
+		Runtime: rt, Events: ev, Policy: pol, Records: hist, Obs: obs, Enricher: e.enrich,
+		OnObserver: reg.Chain.Notify,
 	})
 	e.recv = receive.NewService(receive.ServiceConfig{
 		Instance: instance, Runtime: rt, Events: ev, Ops: ops, Policy: pol, Store: st, Identity: ident,
@@ -269,9 +269,8 @@ func assembleEngine(
 		StoreReceivedFile:      wrapStoreReceivedFile(opts.StoreReceivedFile),
 		StoreReceivedDirectory: wrapStoreReceivedDirectory(opts.StoreReceivedDirectory),
 		LANDirectDestination:   wrapLANDirectDestination(opts.LANDirectDestination),
-		EvictHistory:           e.maint.Evict,
-		RecordHistoryEvictions: e.maint.RecordEvictions,
-		EnqueueEnrichment:      e.enrich.EnqueueCommit,
+
+		Maintainer: e.maint,
 		Introduce: func(_ context.Context, b *delivery.PeerBackend, r rpc.Introduce) error {
 			return delivery.AuthenticateIntroduce(b, r, e.dev.RecordIntroductions)
 		},
@@ -324,7 +323,8 @@ func assembleEngine(
 		Instance: instance, Runtime: rt, Events: ev, Ops: ops, Policy: pol, Content: cs, History: hist,
 		Devices: e.dev, Delivery: e.deliv, Plugins: reg, Obs: obs, Logger: opts.Logger,
 		NoPersistDefault: opts.noPersistDefault, CueEnabled: opts.CueEnabled, OnCueMatch: opts.OnCueMatch,
-		EvictHistory: e.maint.Evict, RecordHistoryEvictions: e.maint.RecordEvictions, EnqueueEnrichment: e.enrich.EnqueueCommit,
+
+		Maintainer: e.maint,
 	})
 	e.clip = clipboard.NewService(clipboard.ServiceConfig{
 		Instance: instance, Runtime: rt, Events: ev, Policy: pol, Store: st, Content: cs,
@@ -336,7 +336,7 @@ func assembleEngine(
 	hist.Configure(history.Hooks{
 		ResolveFileRef: wrapResolveFileRef(opts.ResolveFileRef), MigrationMode: opts.MigrationMode,
 		OnChanged:  e.maint.Changed,
-		OnObserver: func(event string, objectIDs ...string) { reg.Chain.Notify(event, objectIDs...) },
+		OnObserver: reg.Chain.Notify,
 		OnDeletedAudit: func(id string) {
 			obs.RecordHistoryRemoval(obs.HistoryTrace(obs.Generation(), api.HistoryID(id), nil), "")
 		},

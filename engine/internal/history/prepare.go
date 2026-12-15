@@ -12,8 +12,10 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/ids"
+	"github.com/uniclipboard/unic/engine/internal/plugins"
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/store"
+	"github.com/uniclipboard/unic/plugin"
 )
 
 const InlineMaxBytes = 256 << 10
@@ -199,4 +201,49 @@ func (h *Records) CommitPreparedLocked(ctx context.Context, r Retention, c *cont
 		h.content.DetachOwned(c, detachedBytes)
 	}
 	return evictions, nil
+}
+
+// PrepareProcessed builds the durable history staging transaction for a processed item.
+func (m *Maintainer) PrepareProcessed(ctx context.Context, obj *content.Object, item plugins.PipelineItem, pol plugin.Policy, candidate store.CatchupCandidate) (*Prepared, *fault.Error) {
+	return m.hist.Prepare(ctx, PrepareInput{
+		Object:           obj,
+		ContentType:      item.Type,
+		OriginKind:       item.Origin.Kind,
+		DeviceID:         string(item.Origin.DeviceID),
+		PluginID:         item.Origin.PluginID,
+		CatchupCandidate: candidate,
+		CatchupInstance:  string(api.BackendTailcat),
+		SyncBlocked:      !pol.Sync,
+		ExpireAfter:      pol.ExpireAfter,
+		Tags:             pol.Tags,
+	})
+}
+
+// CommitLocked uses the current retention rules and exposes normalized tags
+// only after a successful transaction. Callers hold the publication locks.
+func (m *Maintainer) CommitLocked(ctx context.Context, obj *content.Object, pol *plugin.Policy, prepared *Prepared, dedup *store.Dedup, detachRepBlobs bool) ([]Eviction, *fault.Error) {
+	evictions, err := m.hist.CommitPreparedLocked(ctx, m.RetentionLocked(), obj, prepared, dedup, detachRepBlobs)
+	if err != nil {
+		return nil, err
+	}
+	pol.Tags = prepared.Item.Tags
+	return evictions, nil
+}
+
+// PublishLocked emits the history change event for id and any evicted records.
+func (m *Maintainer) PublishLocked(id api.HistoryID, evictions []Eviction) {
+	refs := make([]api.ObjectRef, 1+len(evictions))
+	refs[0] = api.ObjectRef{Type: "history", ID: string(id)}
+	for i, eviction := range evictions {
+		refs[i+1] = api.ObjectRef{Type: "history", ID: eviction.ID}
+	}
+	m.ev.Publish(refs, api.EventHistory)
+}
+
+// NotifyCommitted runs after releasing publication locks and recording evictions.
+// LAN Direct records its transfer audit between those two notifications.
+func (m *Maintainer) NotifyCommitted(generation int64, prepared *Prepared) {
+	item := &prepared.Item
+	m.enricher.EnqueueCommit(generation, item.ID, item.Kind, item.Tags)
+	m.notifyObservers(plugin.EventCommitted, item.ID)
 }

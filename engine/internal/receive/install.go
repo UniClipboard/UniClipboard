@@ -174,7 +174,7 @@ func (s *Service) commitReceive(t *receiveTicket, pc *submission.ProcessedConten
 	var hid api.HistoryID
 	if pc.Policy.Persist {
 		var err *fault.Error
-		prepared, err = s.sub.PrepareHistory(t.workCtx, pc)
+		prepared, err = s.maint.PrepareProcessed(t.workCtx, pc.Content, pc.Item, pc.Policy, store.CatchupCandidate{})
 		if err != nil {
 			return Unconfirmed, err
 		}
@@ -205,13 +205,8 @@ func (s *Service) commitReceive(t *receiveTicket, pc *submission.ProcessedConten
 		_ = os.RemoveAll(after.staging)
 	}
 	if hid != "" {
-		if s.recordHistoryEvictions != nil {
-			s.recordHistoryEvictions(t.auditGen, after.evictions)
-		}
-		if s.enqueueEnrichment != nil {
-			s.enqueueEnrichment(t.auditGen, string(hid), prepared.Item.Kind, pc.Policy.Tags)
-		}
-		s.sub.NotifyObservers(plugin.EventCommitted, string(hid))
+		s.maint.RecordEvictions(t.auditGen, after.evictions)
+		s.maint.NotifyCommitted(t.auditGen, prepared)
 		s.sub.PublishCue(hid, pc)
 	}
 	return result, nil
@@ -238,7 +233,7 @@ func (s *Service) installReceive(t *receiveTicket, pc *submission.ProcessedConte
 	slot, failure := s.selectRecvSlotLocked(t, rc)
 	if failure == nil {
 		if prepared != nil {
-			after.evictions, failure = s.sub.CommitPreparedHistoryLocked(t.workCtx, pc, prepared, dedup, true)
+			after.evictions, failure = s.maint.CommitLocked(t.workCtx, pc.Content, &pc.Policy, prepared, dedup, true)
 		} else if err := s.st.CommitReceive(t.workCtx, *dedup); err != nil {
 			failure = history.StoreError(err)
 		}
@@ -262,7 +257,7 @@ func (s *Service) installReceive(t *receiveTicket, pc *submission.ProcessedConte
 	}
 	if rc.HistoryID != "" {
 		after.staging, rc.ContentObj.Dir = rc.ContentObj.Dir, ""
-		s.sub.PublishHistoryLocked(rc.HistoryID, after.evictions)
+		s.maint.PublishLocked(rc.HistoryID, after.evictions)
 	}
 	s.clip.RememberEchoLocked(echo, time.Now())
 	t.route.Seal()

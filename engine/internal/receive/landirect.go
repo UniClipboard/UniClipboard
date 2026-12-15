@@ -16,7 +16,6 @@ import (
 	"github.com/uniclipboard/unic/internal/audit"
 	"github.com/uniclipboard/unic/internal/landirect"
 	"github.com/uniclipboard/unic/internal/store"
-	"github.com/uniclipboard/unic/plugin"
 )
 
 // LANClipReceived implements delivery.PeerInbound.
@@ -136,7 +135,7 @@ func (i *lanInbox) commit(ctx context.Context, d *lan.Download, route *Route, ro
 	if !processed.Policy.Persist {
 		return fault.New(api.CodePermissionDenied, "LAN Direct receive was not admitted to local history")
 	}
-	prepared, failure := s.sub.PrepareHistory(ctx, processed)
+	prepared, failure := s.maint.PrepareProcessed(ctx, processed.Content, processed.Item, processed.Policy, store.CatchupCandidate{})
 	if failure != nil {
 		return failure
 	}
@@ -147,15 +146,10 @@ func (i *lanInbox) commit(ctx context.Context, d *lan.Download, route *Route, ro
 		return failure
 	}
 	generation := ticket.auditGen
-	if s.recordHistoryEvictions != nil {
-		s.recordHistoryEvictions(generation, evictions)
-	}
+	s.maint.RecordEvictions(generation, evictions)
 	ticket.auditTransfer = &api.AuditReceiveTransfer{Route: string(api.RouteLANDirect), DeliveryMode: string(api.DeliveryLive)}
 	s.auditRecordReceive(ticket, processed.Content, processed.AuditRecs, processed.Policy, id, nil)
-	if s.enqueueEnrichment != nil {
-		s.enqueueEnrichment(generation, string(id), prepared.Item.Kind, processed.Policy.Tags)
-	}
-	s.sub.NotifyObservers(plugin.EventCommitted, string(id))
+	s.maint.NotifyCommitted(generation, prepared)
 	return nil
 }
 
@@ -175,9 +169,9 @@ func (i *lanInbox) publish(ctx context.Context, d *lan.Download, route *Route, p
 	if s.deliv.LANFilePolicyLocked(i.id, string(i.ticket.source), true) != "" || !d.StillTrusted() {
 		return nil, fault.New(api.CodePermissionDenied, "LAN Direct receive is no longer authorized")
 	}
-	evictions, failure := s.sub.CommitPreparedHistoryLocked(ctx, processed, prepared, &i.dedup, false)
+	evictions, failure := s.maint.CommitLocked(ctx, processed.Content, &processed.Policy, prepared, &i.dedup, false)
 	if failure == nil {
-		s.sub.PublishHistoryLocked(api.HistoryID(prepared.Item.ID), evictions)
+		s.maint.PublishLocked(api.HistoryID(prepared.Item.ID), evictions)
 		route.Seal()
 	}
 	return evictions, failure

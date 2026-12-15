@@ -311,7 +311,7 @@ func (s *Service) admitReceiveWithResult(req ReceiveRequest) (_ *Admission, resu
 		files = 0
 	}
 	t.reservation = s.cs.BeginIncoming(req.Total+int64(len(req.SourceApplication.Encode())), files, func(shortfall int64) bool {
-		return s.reclaimReceipt() || (s.evictHistory != nil && s.evictHistory(shortfall))
+		return s.reclaimReceipt() || (s.maint != nil && s.maint.Evict(shortfall))
 	})
 	if t.reservation == nil {
 		t.claim.release(s)

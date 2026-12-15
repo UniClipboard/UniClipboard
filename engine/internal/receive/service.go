@@ -148,11 +148,10 @@ type Service struct {
 	storeReceivedFile      func(context.Context, api.ReceivedFile) (api.PersistentFileSource, error)
 	storeReceivedDirectory func(context.Context, api.ReceivedDirectory) (api.StoredDirectory, error)
 	lanDirectDestination   func() (api.LANDirectDestination, error)
-	evictHistory           func(int64) bool
-	recordHistoryEvictions func(int64, []history.Eviction)
-	enqueueEnrichment      func(int64, string, string, []string)
-	introduceFn            func(context.Context, *delivery.PeerBackend, rpc.Introduce) error
-	pairUsedByFn           func(api.PluginID, [32]byte, []byte) bool
+	maint                  *history.Maintainer
+
+	introduceFn  func(context.Context, *delivery.PeerBackend, rpc.Introduce) error
+	pairUsedByFn func(api.PluginID, [32]byte, []byte) bool
 
 	rx            rxState
 	hedgeReceives map[hedgeIdentity]*hedgeReceive
@@ -187,11 +186,10 @@ type ServiceConfig struct {
 	StoreReceivedFile      func(context.Context, api.ReceivedFile) (api.PersistentFileSource, error)
 	StoreReceivedDirectory func(context.Context, api.ReceivedDirectory) (api.StoredDirectory, error)
 	LANDirectDestination   func() (api.LANDirectDestination, error)
-	EvictHistory           func(int64) bool
-	RecordHistoryEvictions func(int64, []history.Eviction)
-	EnqueueEnrichment      func(int64, string, string, []string)
-	Introduce              func(context.Context, *delivery.PeerBackend, rpc.Introduce) error
-	PairUsedBy             func(api.PluginID, [32]byte, []byte) bool
+	Maintainer             *history.Maintainer
+
+	Introduce  func(context.Context, *delivery.PeerBackend, rpc.Introduce) error
+	PairUsedBy func(api.PluginID, [32]byte, []byte) bool
 }
 
 func NewService(cfg ServiceConfig) *Service {
@@ -215,13 +213,12 @@ func NewService(cfg ServiceConfig) *Service {
 		storeReceivedFile:      cfg.StoreReceivedFile,
 		storeReceivedDirectory: cfg.StoreReceivedDirectory,
 		lanDirectDestination:   cfg.LANDirectDestination,
-		evictHistory:           cfg.EvictHistory,
-		recordHistoryEvictions: cfg.RecordHistoryEvictions,
-		enqueueEnrichment:      cfg.EnqueueEnrichment,
-		introduceFn:            cfg.Introduce,
-		pairUsedByFn:           cfg.PairUsedBy,
-		dedupInflight:          map[store.DedupKey]struct{}{},
-		relayReceipts:          NewRelayReceipts(cfg.Store, cfg.Policy.Resources.SyncDedupTTL),
+		maint:                  cfg.Maintainer,
+
+		introduceFn:   cfg.Introduce,
+		pairUsedByFn:  cfg.PairUsedBy,
+		dedupInflight: map[store.DedupKey]struct{}{},
+		relayReceipts: NewRelayReceipts(cfg.Store, cfg.Policy.Resources.SyncDedupTTL),
 	}
 	s.inbox = NewInbox[*Receipt](s.expireReceived, func(rc *Receipt) bool {
 		return s.clip != nil && s.clip.IsPinnedLocked(rc)

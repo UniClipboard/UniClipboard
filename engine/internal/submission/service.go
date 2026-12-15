@@ -69,54 +69,48 @@ type Service struct {
 	cueEnabled       func() bool
 	onCueMatch       func(api.CueMatch)
 
-	suppressEcho           func(context.Context, *content.Object, time.Time) bool
-	evictHistory           func(int64) bool
-	recordHistoryEvictions func(int64, []history.Eviction)
-	enqueueEnrichment      func(int64, string, string, []string)
+	suppressEcho func(context.Context, *content.Object, time.Time) bool
+	maint        *history.Maintainer
 }
 
 // ServiceConfig wires dependencies for submission.Service.
 type ServiceConfig struct {
-	Instance               ids.Instance
-	Runtime                *lifecycle.Lifetime
-	Events                 *events.Stream
-	Ops                    *operations.Index
-	Policy                 *policy.Store
-	Content                *content.Store
-	History                *history.Records
-	Devices                *devices.Service
-	Delivery               *delivery.Service
-	Plugins                *plugins.Registry[delivery.Backend]
-	Obs                    *observability.Service
-	Logger                 *slog.Logger
-	NoPersistDefault       bool
-	CueEnabled             func() bool
-	OnCueMatch             func(api.CueMatch)
-	EvictHistory           func(int64) bool
-	RecordHistoryEvictions func(int64, []history.Eviction)
-	EnqueueEnrichment      func(int64, string, string, []string)
+	Instance         ids.Instance
+	Runtime          *lifecycle.Lifetime
+	Events           *events.Stream
+	Ops              *operations.Index
+	Policy           *policy.Store
+	Content          *content.Store
+	History          *history.Records
+	Devices          *devices.Service
+	Delivery         *delivery.Service
+	Plugins          *plugins.Registry[delivery.Backend]
+	Obs              *observability.Service
+	Logger           *slog.Logger
+	NoPersistDefault bool
+	CueEnabled       func() bool
+	OnCueMatch       func(api.CueMatch)
+	Maintainer       *history.Maintainer
 }
 
 func NewService(cfg ServiceConfig) *Service {
 	return &Service{
-		instance:               cfg.Instance,
-		rt:                     cfg.Runtime,
-		ev:                     cfg.Events,
-		ops:                    cfg.Ops,
-		pol:                    cfg.Policy,
-		cs:                     cfg.Content,
-		hist:                   cfg.History,
-		dev:                    cfg.Devices,
-		deliv:                  cfg.Delivery,
-		plugins:                cfg.Plugins,
-		obs:                    cfg.Obs,
-		log:                    cfg.Logger,
-		noPersistDefault:       cfg.NoPersistDefault,
-		cueEnabled:             cfg.CueEnabled,
-		onCueMatch:             cfg.OnCueMatch,
-		evictHistory:           cfg.EvictHistory,
-		recordHistoryEvictions: cfg.RecordHistoryEvictions,
-		enqueueEnrichment:      cfg.EnqueueEnrichment,
+		instance:         cfg.Instance,
+		rt:               cfg.Runtime,
+		ev:               cfg.Events,
+		ops:              cfg.Ops,
+		pol:              cfg.Policy,
+		cs:               cfg.Content,
+		hist:             cfg.History,
+		dev:              cfg.Devices,
+		deliv:            cfg.Delivery,
+		plugins:          cfg.Plugins,
+		obs:              cfg.Obs,
+		log:              cfg.Logger,
+		noPersistDefault: cfg.NoPersistDefault,
+		cueEnabled:       cfg.CueEnabled,
+		onCueMatch:       cfg.OnCueMatch,
+		maint:            cfg.Maintainer,
 	}
 }
 
@@ -145,7 +139,7 @@ func (s *Service) ImportContentUnadmitted(ctx context.Context, in api.ContentInp
 	s.rt.Lock()
 	limit := s.pol.Settings.Limits.MaxTotalBytes
 	s.rt.Unlock()
-	return s.cs.Import(ctx, in, limit, s.evictHistory, s.deliv.WantsClipboardFileImageNow)
+	return s.cs.Import(ctx, in, limit, s.maint.Evict, s.deliv.WantsClipboardFileImageNow)
 }
 
 func cloneError(err *fault.Error) *fault.Error {
@@ -312,13 +306,8 @@ func (s *Service) finalizeCommittedHistory(req SubmitRequest, entry *operations.
 	if prepared.history == nil {
 		return
 	}
-	if s.recordHistoryEvictions != nil {
-		s.recordHistoryEvictions(generation, evictions)
-	}
-	if s.enqueueEnrichment != nil {
-		s.enqueueEnrichment(generation, string(entry.HistoryID), prepared.history.Item.Kind, prepared.content.Policy.Tags)
-	}
-	s.NotifyObservers(plugin.EventCommitted, string(entry.HistoryID))
+	s.maint.RecordEvictions(generation, evictions)
+	s.maint.NotifyCommitted(generation, prepared.history)
 	if !req.SuppressCue {
 		s.PublishCue(entry.HistoryID, prepared.content)
 	}
@@ -349,7 +338,7 @@ func (s *Service) prepareSubmission(ctx context.Context, req *SubmitRequest, ent
 	}
 	if p.content.Policy.Persist {
 		p.content.SendSequence, p.content.CatchupCandidate = s.deliv.PrepareCatchupCandidate(ctx, req.Origin, req.LocalOnly, req.History != "", len(req.BackendIDs) > 0 || len(req.DeviceIDs) > 0, p.content.Policy.Persist, p.content.Policy.Sync, p.content.Content)
-		p.history, err = s.PrepareHistory(ctx, p.content)
+		p.history, err = s.maint.PrepareProcessed(ctx, p.content.Content, p.content.Item, p.content.Policy, p.content.CatchupCandidate)
 		if err != nil {
 			return err
 		}
@@ -433,7 +422,7 @@ func (s *Service) publishSubmission(ctx context.Context, req SubmitRequest, entr
 		failure = s.checkSubmissionLocked(ctx)
 	}
 	if failure == nil && p.history != nil {
-		evictions, failure = s.CommitPreparedHistoryLocked(ctx, p.content, p.history, nil, false)
+		evictions, failure = s.maint.CommitLocked(ctx, p.content.Content, &p.content.Policy, p.history, nil, false)
 	}
 	dispatchErr := failure
 	entry.LocalOnly = req.LocalOnly
@@ -447,7 +436,7 @@ func (s *Service) publishSubmission(ctx context.Context, req SubmitRequest, entr
 	}
 	s.ops.CompleteResult(req.RequestID, entry.OperationID, time.Now())
 	if p.history != nil && failure == nil {
-		s.PublishHistoryLocked(entry.HistoryID, evictions)
+		s.maint.PublishLocked(entry.HistoryID, evictions)
 	}
 	if p.dispatch != nil {
 		if dispatchErr != nil {

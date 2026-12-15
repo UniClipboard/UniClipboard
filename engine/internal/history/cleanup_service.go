@@ -19,6 +19,7 @@ type MaintainerConfig struct {
 	Events     *events.Stream
 	Policy     *syncpolicy.Store
 	Records    *Records
+	Enricher   *Enricher
 	Obs        *observability.Service
 	OnObserver func(event string, ids ...string)
 }
@@ -30,6 +31,7 @@ type Maintainer struct {
 	ev         *events.Stream
 	pol        *syncpolicy.Store
 	hist       *Records
+	enricher   *Enricher
 	obs        *observability.Service
 	onObserver func(event string, ids ...string)
 }
@@ -41,6 +43,7 @@ func NewMaintainer(cfg MaintainerConfig) *Maintainer {
 		ev:         cfg.Events,
 		pol:        cfg.Policy,
 		hist:       cfg.Records,
+		enricher:   cfg.Enricher,
 		obs:        cfg.Obs,
 		onObserver: cfg.OnObserver,
 	}

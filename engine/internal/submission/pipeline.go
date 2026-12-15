@@ -8,7 +8,6 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/fault"
-	"github.com/uniclipboard/unic/engine/internal/history"
 	"github.com/uniclipboard/unic/engine/internal/observability"
 	"github.com/uniclipboard/unic/engine/internal/plugins"
 	"github.com/uniclipboard/unic/internal/audit"
@@ -83,50 +82,6 @@ func (s *Service) ProcessContent(ctx context.Context, event string, c *content.O
 	}
 	w.Policy = processing.Policy()
 	return w, nil
-}
-
-// PrepareHistory builds the durable history staging transaction for pc.
-func (s *Service) PrepareHistory(ctx context.Context, pc *ProcessedContent) (*history.Prepared, *fault.Error) {
-	return s.hist.Prepare(ctx, history.PrepareInput{
-		Object:           pc.Content,
-		ContentType:      pc.Item.Type,
-		OriginKind:       pc.Item.Origin.Kind,
-		DeviceID:         string(pc.Item.Origin.DeviceID),
-		PluginID:         pc.Item.Origin.PluginID,
-		CatchupCandidate: pc.CatchupCandidate,
-		CatchupInstance:  string(api.BackendTailcat),
-		SyncBlocked:      !pc.Policy.Sync,
-		ExpireAfter:      pc.Policy.ExpireAfter,
-		Tags:             pc.Policy.Tags,
-	})
-}
-
-func (s *Service) retentionLocked() history.Retention {
-	r := history.Retention{Records: s.hist, HistoryCleanupSettings: s.pol.Settings.History}
-	if s.pol.MigrationMode {
-		r.AutoCleanup = false
-	}
-	return r
-}
-
-// CommitPreparedHistoryLocked commits a prepared history transaction under publication locks.
-func (s *Service) CommitPreparedHistoryLocked(ctx context.Context, pc *ProcessedContent, prepared *history.Prepared, dedup *store.Dedup, detachRepBlobs bool) ([]history.Eviction, *fault.Error) {
-	evictions, err := s.hist.CommitPreparedLocked(ctx, s.retentionLocked(), pc.Content, prepared, dedup, detachRepBlobs)
-	if err != nil {
-		return nil, err
-	}
-	pc.Policy.Tags = prepared.Item.Tags
-	return evictions, nil
-}
-
-// PublishHistoryLocked emits the history change event for id and any evicted records.
-func (s *Service) PublishHistoryLocked(id api.HistoryID, evictions []history.Eviction) {
-	refs := make([]api.ObjectRef, 1+len(evictions))
-	refs[0] = api.ObjectRef{Type: "history", ID: string(id)}
-	for i, eviction := range evictions {
-		refs[i+1] = api.ObjectRef{Type: "history", ID: eviction.ID}
-	}
-	s.ev.Publish(refs, api.EventHistory)
 }
 
 func auditOriginEntry(req SubmitRequest) (origin, entryType string) {

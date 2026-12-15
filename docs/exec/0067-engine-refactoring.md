@@ -155,3 +155,7 @@ One selected-set projection now serves all three ordered limit checks. Eight rac
 ### Step 5 (parent `18eced106`)
 
 Removed the four type parameters and updated the existing fixtures to the production ID and projection types. The operation index, capacity, retained failures, independent expiry, late registration and approval checks passed with the race detector on parent and candidate. The unic_e2e build passed.
+
+### Step 6 (parent `016ba31e1`)
+
+History now owns preparation, retention, normalized tags, change events, enrichment and committed observers. The callers retain the commit barrier, history visibility and writer locks, then the runtime lock. Temporary receive still skips the writer and LAN Direct audits after eviction accounting. Thirteen race-enabled checks passed before and after, including both private-LAN cases, pressure, discard, publication, cue suppression and temporary ownership.

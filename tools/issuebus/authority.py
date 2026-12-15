@@ -10,6 +10,7 @@ from urllib.parse import quote
 
 from devloop import (
     active_pr,
+    BOT_ID,
     blocker_events,
     open_pulls,
     holds_for,
@@ -69,6 +70,9 @@ def process(issue, request, actor, write, now=None, repo=None):
     require(MANAGED in labels(issue), "issue not enrolled")
     history = events_for(issue)
     if not history:
+        # Only the serialized collector can enroll an issue created by this App.
+        if (issue.get("user") or {}).get("id") == BOT_ID:
+            require(actor == "uniclipboard-devloop[bot]", "reserved App enrollment")
         require(labels(issue).isdisjoint(STATUS_LABELS), "legacy status")
     if not history or request["action"] in {"claim", "resume", "takeover"}:
         authors = {
@@ -238,6 +242,22 @@ def process(issue, request, actor, write, now=None, repo=None):
     project(issue, write, repo)
 
 
+def issue_writer(repo, number):
+    path = f"repos/{repo}"
+
+    def write(method, suffix, **fields):
+        args = ["api", "-X", method, f"{path}/issues/{number}{suffix}"]
+        for key, value in fields.items():
+            if isinstance(value, list):
+                for item in value:
+                    args.extend(["-f", key + "[]=" + item])
+            else:
+                args.extend(["-f", key + "=" + value])
+        return json.loads(gh(*args) or "null")
+
+    return write
+
+
 def main():
     repo = os.environ["GITHUB_REPOSITORY"]
     actor = os.environ["GITHUB_ACTOR"]
@@ -251,16 +271,7 @@ def main():
         "unauthorized actor",
     )
 
-    def write(method, suffix, **fields):
-        args = ["api", "-X", method, f"{path}/issues/{number}{suffix}"]
-        for key, value in fields.items():
-            if isinstance(value, list):
-                for item in value:
-                    args.extend(["-f", key + "[]=" + item])
-            else:
-                args.extend(["-f", key + "=" + value])
-        return json.loads(gh(*args) or "null")
-
+    write = issue_writer(repo, number)
     issue = read_issue(repo, int(number))
     request = json.loads(os.environ["REQUEST"])
     if request["action"] in {"publish", "release", "cancel"}:

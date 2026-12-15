@@ -6,6 +6,7 @@ description: Scan the unic GitHub Issue Bus, warn about expired claims, and take
 # issue-bus（低 Token GitHub Issue 任务总线 + 超时接管手册）
 
 For an issue labeled `devloop`, follow the [managed issue guide](../../../tools/issuebus/DEVLOOP.md).
+Use `./devloop summary NUMBER` for a short handoff. Run `./devloop request NUMBER FILE --wait` once and resume on exit. Batch independent completed receipts with `./devloop receipts`. Do not poll from the model or wait for optional CodeRabbit. Inspect `./devloop metrics NUMBER` at handoff.
 Recover the confirmed revision and owner before acting. Never use legacy
 Issue Bus transitions on managed issues. Leave existing handoffs unchanged.
 

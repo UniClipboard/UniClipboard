@@ -20,6 +20,11 @@ def fake(args):
     issue = json.loads(path.read_text())
     if args[:2] == ["workflow", "run"]:
         (root / "pending").write_text(args[-1].removeprefix("request="))
+        return "https://github.com/test/repo/actions/runs/123"
+    if args[:2] == ["run", "watch"]:
+        assert args[2] == "123" and "--exit-status" in args
+        if (root / "failed").exists():
+            sys.exit(1)
         return
     if args[0] == "pr":
         return dict(
@@ -80,6 +85,13 @@ def fake(args):
         return dict(content=base64.b64encode((root / "receipt").read_bytes()).decode())
     if endpoint.endswith("issues?labels=devloop&per_page=100"):
         return [[dict(number=2), dict(number=1)]]
+    if "/issues/2" in endpoint and (root / "dependency").exists():
+        child = json.loads((root / "dependency").read_text())
+        if "/events?" in endpoint:
+            return [[]]
+        if "/comments?" in endpoint:
+            return [child["history"]]
+        return dict(child, comments=len(child["history"]))
     if endpoint.endswith("/issues/2"):
         sys.exit(1)
     if endpoint.endswith("/events?per_page=100"):
@@ -164,6 +176,33 @@ def run():
             assert len(json.loads(path.read_text())["history"]) == event[
                 "revision"
             ] + int(not (bad or denied))
+
+        blocked = fixture(history[:3])
+        blocked["labels"].extend(
+            dict(name=name) for name in ("blocked:decision", "blocked:device")
+        )
+        path.write_text(json.dumps(blocked))
+        holds = cli("summary", "1")["holds"]
+
+        dependency = home / "dependency"
+        dependency.write_text(json.dumps(dict(fixture(history, 2), state="closed")))
+        ready = history[:6]
+        ready[0] = dict(ready[0], data=dict(ready[0]["data"], dependencies=[2]))
+        row = fixture(ready)
+        row["labels"].append(dict(name="status:ready"))
+        path.write_text(json.dumps(row))
+        request = {k: v for k, v in ready[-1].items() if k not in ("actor", "at")}
+        (home / "input").write_text(json.dumps(request))
+        waited = cli("request", "1", "input", "--wait")
+        summary = cli("summary", "1")
+        assert summary["pending_dependencies"] == [] and summary["actions"] == ["claim"]
+        assert (
+            holds == ["blocked:decision", "blocked:device"]
+            and waited["pending_dependencies"] == summary["pending_dependencies"]
+            and waited["actions"] == summary["actions"]
+        ), (holds, waited["pending_dependencies"], waited["actions"])
+        dependency.unlink()
+        path.write_text(json.dumps(fixture([])))
 
         for item in history:
             del item["actor"], item["at"]
@@ -251,6 +290,34 @@ def run():
         snapshot = home / "snapshot.json"
         snapshot.write_text(json.dumps([json.loads(path.read_text())]))
         report = cli("status", "1")
+        summary = cli("summary", "1")
+        assert (
+            summary["phase"] == "merged"
+            and "state" not in summary
+            and summary["actions"] == []
+        )
+        assert len(cli("metrics", "1")["gates"]) == 4
+        confirmed = cli("request", "1", "input", "--wait")
+        assert confirmed["metrics"]["merge"][-1]["end"] == "merge"
+        assert confirmed["status"] == "confirmed" and confirmed["revision"] == len(
+            history
+        )
+        (home / "failed").touch()
+        failed = subprocess.run(
+            [
+                root / "devloop",
+                "--repo",
+                "test/repo",
+                "request",
+                "1",
+                "input",
+                "--wait",
+            ],
+            cwd=home,
+            env=env,
+            capture_output=True,
+        )
+        assert failed.returncode == 1 and b"confirmed" not in failed.stdout
         assert report["state"]["closed"] and report["state"]["phase"] == "merged"
         # A writer can append a comment between the issue and comments GETs.
         race = home / "race"
@@ -290,6 +357,7 @@ def run():
 
 if __name__ == "__main__":
     if Path(sys.argv[0]).name == "gh":
-        print(json.dumps(fake(sys.argv[1:])))
+        value = fake(sys.argv[1:])
+        print(value if isinstance(value, str) else json.dumps(value))
     else:
         run()

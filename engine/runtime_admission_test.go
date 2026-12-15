@@ -137,6 +137,10 @@ func TestRuntimeAdmissionDuringStop(t *testing.T) {
 	// Wait for BOTH EventLifecycle (entering stopping) and backend worker arrival.
 	evCtx, evCancel := context.WithTimeout(ctx, 5*time.Second)
 	ev, err := sub.Next(evCtx)
+	// The retained submission can publish asynchronous audit notifications.
+	for err == nil && ev.Kind == engineapi.EventAudit {
+		ev, err = sub.Next(evCtx)
+	}
 	evCancel()
 	if err != nil || ev.Kind != engineapi.EventLifecycle {
 		t.Fatalf("waiting for stopping EventLifecycle: ev=%+v err=%v", ev, err)
@@ -183,6 +187,10 @@ func TestRuntimeAdmissionDuringStop(t *testing.T) {
 	// Wait for stopped EventLifecycle.
 	ev2Ctx, ev2Cancel := context.WithTimeout(ctx, 5*time.Second)
 	ev2, err := sub.Next(ev2Ctx)
+	// The retained submission can publish asynchronous audit notifications.
+	for err == nil && ev2.Kind == engineapi.EventAudit {
+		ev2, err = sub.Next(ev2Ctx)
+	}
 	ev2Cancel()
 	if err != nil || ev2.Kind != engineapi.EventLifecycle {
 		t.Fatalf("waiting for stopped EventLifecycle: ev=%+v err=%v", ev2, err)

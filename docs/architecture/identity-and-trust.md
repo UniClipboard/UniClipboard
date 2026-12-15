@@ -220,7 +220,10 @@ Implementation IDs and runtime instance IDs are distinct. The user-approved cont
 ## External provider pairing
 
 An installed external-channel plugin can expose provider pairing. The local
-service accepts an explicit pairing code or a resume request. Engine keeps the
+service accepts an explicit pairing code or a resume request. Both require an
+active run even when sync is disabled. Stop waits for the provider call.
+Suspension cancels the call. Registration checks the original run and provider
+under the commit and plugin change locks. Engine keeps the
 provider group context private and creates a channel after confirmation. An
 external backend resolves its private group to the local channel before
 transferring clipboard content. See the [sync backend contract](../contracts/sync-backend-contract.md#provider-pairing-and-group-resolution).

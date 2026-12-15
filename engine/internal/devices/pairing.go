@@ -703,17 +703,40 @@ var pairChannelRPCErrors = map[string]struct {
 	rpc.CodeInvalidState:    {api.CodeInvalidState, "the backend has no pairing to resume"},
 }
 
+// Register under the same lock that starts Stop. A provider uses the run
+// lifetime even when automatic or global sync is disabled.
+func (s *Service) startChannelPairing() (context.Context, *fault.Error) {
+	s.rt.Lock()
+	defer s.rt.Unlock()
+	if s.rt.Closing() {
+		return nil, fault.EngineClosed
+	}
+	if err := s.rt.NeedRunningLocked(); err != nil {
+		return nil, err
+	}
+	if !s.rt.NetworkUp() {
+		return nil, fault.New(api.CodeUnavailable, "the network runtime is starting")
+	}
+	s.rt.Workers.Add(1)
+	return s.rt.Run(), nil
+}
+
 // PairChannel pairs an external channel provider instance and registers its channel.
 func (s *Service) PairChannel(ctx context.Context, backendID api.PluginID, code string) (api.Channel, error) {
 	if (rpc.ChannelPair{Code: code}).Validate() != nil {
 		return api.Channel{}, fault.New(api.CodeInvalidArgument, "channel pairing requires six ASCII digits")
 	}
-	release, gerr := s.rt.Admit(ctx, lifecycle.AdmitHistoryMutate)
+	release, gerr := s.rt.Admit(ctx, lifecycle.AdmitMutation)
 	if gerr != nil {
 		return api.Channel{}, gerr
 	}
+	defer release()
+	run, gerr := s.startChannelPairing()
+	if gerr != nil {
+		return api.Channel{}, gerr
+	}
+	defer s.rt.Workers.Done()
 	pairer := s.transport.ChannelPairer(backendID)
-	release()
 	if pairer == nil {
 		return api.Channel{}, fault.New(api.CodeNotFound, "no such external-channel backend")
 	}
@@ -724,9 +747,11 @@ func (s *Service) PairChannel(ctx context.Context, backendID api.PluginID, code 
 		return api.Channel{}, fault.New(api.CodeUnsupported, "this backend does not support channel pairing")
 	}
 	generation := s.obs.Generation()
-	remote, name, err := pairer.PairChannel(ctx, code)
-	if ctx.Err() != nil {
-		return api.Channel{}, fault.Context(ctx.Err())
+	pairCtx, cancel := lifecycle.DeriveContext(ctx, run)
+	defer cancel()
+	remote, name, err := pairer.PairChannel(pairCtx, code)
+	if pairCtx.Err() != nil {
+		return api.Channel{}, fault.Context(pairCtx.Err())
 	}
 	if err != nil {
 		if re, ok := errors.AsType[*rpc.Error](err); ok {
@@ -741,11 +766,18 @@ func (s *Service) PairChannel(ctx context.Context, backendID api.PluginID, code 
 	if pairer.Preparing() {
 		return api.Channel{}, fault.New(api.CodeUnavailable, "the backend changed during pairing")
 	}
-	release, gerr = s.rt.Admit(ctx, lifecycle.AdmitHistoryMutate)
-	if gerr != nil {
-		return api.Channel{}, gerr
+	// Serialize publication with run retirement, never the provider call.
+	s.rt.Commits.RLock()
+	defer s.rt.Commits.RUnlock()
+	s.rt.Lock()
+	current := s.rt.Active() && !s.rt.Closing() && s.rt.Run() == run && s.rt.NetworkUp()
+	s.rt.Unlock()
+	if !current {
+		return api.Channel{}, fault.Context(context.Canceled)
 	}
-	defer release()
+	if err := ctx.Err(); err != nil {
+		return api.Channel{}, fault.Context(err)
+	}
 	ch, ferr := s.AddChannel(api.AddChannelRequest{BackendID: backendID, RemoteContext: remote, ReportedName: name}, generation, false)
 	if ferr != nil {
 		return api.Channel{}, ferr

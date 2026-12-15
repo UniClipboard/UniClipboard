@@ -1,8 +1,11 @@
 package engine
 
 import (
+	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/plugin"
@@ -186,5 +189,133 @@ func TestChannelReceive(t *testing.T) {
 	}
 	if err := b.rcv.Receive(bg, "unknown", msg); err == nil {
 		t.Fatal("unknown channel")
+	}
+}
+
+type pairingProvider struct {
+	*storeBackend
+	calls   atomic.Int32
+	entered chan context.Context
+	release chan struct{}
+}
+
+func (p *pairingProvider) PairChannel(ctx context.Context, _ string) ([]byte, string, error) {
+	p.calls.Add(1)
+	if p.entered != nil {
+		p.entered <- ctx
+		<-p.release // Simulate a provider returning success even after cancellation.
+	}
+	return []byte("test-group"), "Fixture", nil
+}
+
+func TestPairChannelLifetimeE2E(t *testing.T) {
+	for _, mode := range []string{"created", "suspended", "active", "disabled", "missing", "resume", "stop", "replacement", "caller"} {
+		t.Run(mode, func(t *testing.T) {
+			p := &pairingProvider{storeBackend: &storeBackend{id: "test.pair", kind: plugin.TransportObjectStore, chans: true}}
+			opts := Options{DataDir: t.TempDir(), Settings: DefaultSettings()}
+			opts.Settings.Sync.Enabled = false
+			if mode != "missing" {
+				opts.Plugins = []api.PluginInstance{{Plugin: p, Disabled: mode == "disabled"}}
+			}
+			e, err := New(bg, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = e.Close(bg) }()
+			ctx, cancel := context.WithTimeout(bg, 8*time.Second)
+			defer cancel()
+			if mode != "created" {
+				if err = e.Start(ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if mode == "suspended" {
+				if err = e.SetRuntimeState(ctx, api.RuntimeSuspended); err != nil {
+					t.Fatal(err)
+				}
+			}
+			pair := func() error { _, err := e.PairChannel(ctx, api.PairChannelRequest{BackendID: "test.pair"}); return err }
+			var want api.Code
+			var calls int32
+			var registered int
+			switch mode {
+			case "created":
+				want = api.CodeInvalidState
+			case "suspended":
+				want = api.CodeSuspended
+			case "missing", "disabled":
+				want = api.CodeNotFound
+			case "active":
+				calls, registered = 1, 1
+			default:
+				calls = 1
+				p.entered, p.release = make(chan context.Context, 1), make(chan struct{})
+				defer func() {
+					select {
+					case <-p.release:
+					default:
+						close(p.release)
+					}
+				}()
+				done := make(chan error, 1)
+				go func() { done <- pair() }()
+				var provider context.Context
+				select {
+				case provider = <-p.entered:
+				case <-ctx.Done():
+					t.Fatal("provider not called")
+				}
+				want = api.CodeCancelled
+				switch mode {
+				case "resume":
+					if err = e.SetRuntimeState(ctx, api.RuntimeSuspended); err != nil {
+						t.Fatal(err)
+					}
+					if err = e.SetRuntimeState(ctx, api.RuntimeActive); err != nil {
+						t.Fatal(err)
+					}
+				case "stop":
+					short, stop := context.WithTimeout(ctx, 150*time.Millisecond)
+					defer stop()
+					if err = e.Stop(short); code(err) != api.CodeTimeout {
+						t.Fatalf("stop did not drain provider: %v", err)
+					}
+				case "replacement":
+					e.deliv.ChannelBackend("test.pair").SetPreparing(true)
+					want = api.CodeUnavailable
+				case "caller":
+					cancel()
+				}
+				if mode != "replacement" {
+					select {
+					case <-provider.Done():
+					case <-time.After(2 * time.Second):
+						t.Fatal("provider still running")
+					}
+				}
+				close(p.release)
+				select {
+				case err = <-done:
+				case <-time.After(3 * time.Second):
+					t.Fatal("pair did not finish")
+				}
+				if mode == "stop" {
+					if stopErr := e.Stop(ctx); stopErr != nil {
+						t.Fatal(stopErr)
+					}
+				}
+			}
+			if p.entered == nil {
+				err = pair()
+			}
+			if code(err) != want || (want == "" && err != nil) || p.calls.Load() != calls {
+				t.Fatalf("pair: %v, calls: %d", err, p.calls.Load())
+			}
+			chans, err := e.ListChannels(bg)
+			if err != nil || len(chans) != registered {
+				t.Fatalf("registered: %d, err: %v", len(chans), err)
+			}
+			writeReceiveE2EReceipt(t, "pair-channel-"+mode+".json", map[string]any{"calls": calls, "registered": registered, "code": want})
+		})
 	}
 }

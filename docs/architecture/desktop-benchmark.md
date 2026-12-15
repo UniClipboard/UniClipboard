@@ -23,7 +23,7 @@ paths:
 
 ## Unified benchmarks
 
-The repository entry point builds and executes the Go runner. The Engine Make shortcut pins HEAD unless overridden. `tools/bench/acceptance.sh` runs the local CLI contract and prints a verification directory. Run the script with jq and shasum available. The Parallels and Pages helpers retain platform and publication duties.
+The repository entry point builds and executes the Go runner. Use `make bench` to list workloads or `make bench ARGS="plan desktop --json"` to pass CLI arguments. Use `./bench` directly when exit codes matter. Make reports command failures with its own exit status. The dedicated targets cover CI memory checks, Parallels and lifecycle comparisons against a separate checkout. `tools/bench/acceptance.sh` runs the local CLI contract and prints a verification directory. Run the script with jq and shasum available. The Parallels and Pages helpers retain platform and publication duties.
 
 Run `./bench list --json` for stable IDs and default membership. `./bench plan desktop --json` resolves the six default Desktop scenarios without starting an application. Select optional variants by ID. A null estimate means unknown duration.
 
@@ -92,8 +92,6 @@ The interactive build uses its isolated directory clipboard. Read the raw sample
 Run the opt-in headless `unicd` image memory scenarios (without building or launching `unic-desktop`):
 
 ```sh
-make bench-unicd-image
-# or directly:
 ./bench run --suite unicd-image,unicd-image-paired --track production --repetitions 3 --output .build/bench/unicd-image
 ```
 
@@ -218,7 +216,7 @@ as well as success.
 - **Parallels VM 状态自动还原与产物核验**：`tools/bench/vm/run_parallels.py` 通过 `prlctl` 探测 VM 初始状态（如 `suspended`/`stopped`/`running`），仅当脚本主动恢复/启动了 VM 时才在结束/异常退出后恢复原状，避免干扰独立任务；宿主机交叉编译的 Track A/B 二进制须经 SHA-256 与 PE 架构校验后拷贝至 Guest 本地路径运行，最终报告输出至 `.build/bench/` 下的 Git 忽略目录。
 - **严谨比较口径**：禁止跨越不同构建轨、不同数据集、不同样本平台或仿真态直接宣布绝对内存回归；`unic-bench compare` 仅对同平台/同配置基线对比相对变化与 `LeakCheck` 斜率阈值，且不在同一基准任务中混入生产代码优化改动。
 - **零外链离线 HTML 可视化看板与受控 Pages 发布**：
-  - `unic-bench run` 同步生成同目录单文件离线 `report.html` 并纳入 `SHA256SUMS`（`tools/bench/vm/run_parallels.py` 同步回收）；`unic-bench render`（及 `make bench-html` / CI `dashboard` 作业）支持单报告与多平台并列看板渲染及 `--compare`/`--budget` 回归可视化，采用纯 Go 标准库 `html/template` + `embed` 内联 SVG/JS 与严格 CSP（`default-src 'none'`），守住双平台口径隔离、`VirtualQueryEx` `ReservedBytes` 独立展示、安全 JSON 转义与纯 DOM 文本渲染。
+  - `unic-bench run` 同步生成同目录单文件离线 `report.html` 并纳入 `SHA256SUMS`（`tools/bench/vm/run_parallels.py` 同步回收）；`unic-bench render`（及 `./bench render` / CI `dashboard` 作业）支持单报告与多平台并列看板渲染及 `--compare`/`--budget` 回归可视化，采用纯 Go 标准库 `html/template` + `embed` 内联 SVG/JS 与严格 CSP（`default-src 'none'`），守住双平台口径隔离、`VirtualQueryEx` `ReservedBytes` 独立展示、安全 JSON 转义与纯 DOM 文本渲染。
   - `.github/workflows/desktop-benchmark.yml` 支持 Nightly 定时调度（`schedule: 0 19 * * *` UTC）与手动 `workflow_dispatch`（含 `publish_pages` 布尔开关）；`publish` 作业强制门控 `github.repository == 'UniClipboard/UniClipboard' && github.ref == 'refs/heads/main'` 并授予 `contents: write` 与 `pages: write`。`tools/bench/ci/publish_pages.py` 严格 fail-closed 校验 `--summary-out`（禁止落入 `--pages-dir`）、`--dashboard-html`、`--run-id`、`--run-url`、已有 `manifest.json`（强制 `schema_version == 1` 且包含 `runs` 数组）以及保留归档读取路径反符号链接逃逸，并将变更严格隔离于 `gh-pages` 的 `/bench/` 子树（`index.html`、`history.html`、`manifest.json`、`runs/<run_id>/index.html`，保留最近 30 次），绝不修改根目录版本发布文件；推送阶段将 `publish_pages.py`、`git status --porcelain` / `git diff --cached` 隔离校验与 `git commit && git push` 置于最多 3 次重试循环内，遇非快进拒绝执行 `git fetch origin gh-pages && git reset --hard origin/gh-pages && git clean -fd -- bench` 后基于最新远端重新生成并推送（禁止 `rebase` 与 `--force`），推送成功后调用 `POST /repos/{owner}/{repo}/pages/builds` 触发 Legacy GitHub Pages 构建。
 
 ## 代码地图
@@ -238,7 +236,7 @@ as well as success.
 | `tools/bench/ci/publish_pages.py`、`test_publish_pages.py` | GitHub Pages `/bench/` 目录纯标准库发布工具（`index.html`、`history.html`、`manifest.json`、30 轮归档裁剪与严格路径/XSS/CSP/git 隔离单测） |
 | `app/service/cmd/unicd/bench_probe.go` | `//go:build bench_probe` 纯标准库 `runtime/metrics` JSONL 探针（零 UI 依赖） |
 | `app/desktop/cmd/unic-desktop/bench_probe.go`、`app/desktop/internal/desktopui/bench_probe*.go` | `//go:build bench_probe` 桌面 UI `runtime/metrics` + `weak.Pointer` 缓存归因与无探针 noop 桩 |
-| `Makefile`、`.github/workflows/desktop-benchmark.yml` | 本地 `bench-mac` / `bench-unicd-image` / `bench-win-vm` / `bench-compare` / `bench-html` 入口，以及 Nightly 定时 + 手动跨端 CI Workflow（`prepare`、`build-intel`、`benchmark`、`dashboard` 与受控 `publish` 作业） |
+| `Makefile`, `.github/workflows/desktop-benchmark.yml` | Local CLI shortcut, CI memory checks, Parallels, lifecycle comparison and scheduled or manual cross-platform runs |
 
 ## 规格与背景
 

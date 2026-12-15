@@ -10,7 +10,7 @@ Use macOS or Linux, the repository Go toolchain, Git, ps and BSD or GNU /usr/bin
 ./bench compare engine --base e637df662 --candidate 1ad8fbdcc --repetitions 6 --json
 ```
 
-The default candidate is the frozen working tree. Pass `--candidate HEAD` to exclude uncommitted product edits. Both builds use the same current benchmark fixtures. Use `--output DIR` to choose the parent of a unique run directory. The `make bench-engine` shortcut keeps HEAD as its default candidate and accepts BENCH_BASE, BENCH_CANDIDATE, BENCH_ROUNDS and BENCH_OUT.
+The default candidate is the frozen working tree. Pass `--candidate HEAD` to exclude uncommitted product edits. Both builds use the same current benchmark fixtures. Use `--output DIR` to choose the parent of a unique run directory. The equivalent Make shortcut for a committed run is `make bench ARGS="run engine --candidate HEAD"`.
 
 The runner builds independent binaries without race instrumentation, sets GOMAXPROCS to four, discards round zero and alternates version order. Each measurement starts a new process. Standard measurements require at least three rounds. The exploratory `--quick` profile runs one round without an outer warm-up and suppresses percentile and regression claims. Use six to balance the order. The Go overlays are confined to temporary builds. Only the retention binary includes store counters. No benchmark hooks ship in Engine.
 

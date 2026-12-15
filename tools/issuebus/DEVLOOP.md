@@ -3,6 +3,44 @@
 Use a formal issue for development. Leave discussion and short investigations
 outside this process. Reuse an issue only if it already belongs to DevLoop.
 
+## Create an issue
+
+For agent-authored development reports, use the [JSON template](issue-template.json).
+Check for an existing report before posting. Use a private temporary file outside
+the checkout. Keep credentials, addresses, clipboard content and private logs out
+of both the draft and the report.
+
+```sh
+draft=$(mktemp)
+./devloop create --template > "$draft"
+# Fill the draft, then review the rendered title, body and labels offline.
+./devloop create "$draft" --dry-run
+# Submit only after confirming the target repository and scope.
+./devloop --repo UniClipboard/UniClipboard create "$draft"
+```
+
+Choose one `type` from the issue's primary purpose.
+
+| Type | Use for | Additional required fields |
+| --- | --- | --- |
+| `bug` | A reproducible defect | `reproduction` and `actual` |
+| `enhancement` | A feature or improvement | None |
+| `documentation` | A documentation change | None |
+
+Write a short single-line `title`. Describe the problem, affected platform and
+known version in `context`. Put the intended outcome in `expected`. Use `scope`
+for constraints or exclusions. Supply `acceptance` as an array of observable
+single-line checks. For example, use `["The preview works offline", "The created issue matches the preview"]`.
+Separate observations from hypotheses. State what remains unknown. Never invent
+reproduction steps or evidence. Leave unused optional text fields empty.
+
+The CLI renders Markdown and submits one GitHub request with `devloop`,
+`status:triage` and the selected type. It accepts no label overrides. If GitHub
+omits labels, repair the reported issue. If the result is uncertain, look up
+the title before retrying. Creation does not claim the issue or write a signed
+lifecycle event. The next scan offers the eligible report for enrollment.
+Existing human report forms and the automated review collector keep their own inputs.
+
 ## Pick up one issue
 
 Run `./devloop scan` from the current default branch. This command is read-only.
@@ -127,11 +165,7 @@ Use a fresh issue. Only unedited events by `uniclipboard-devloop[bot]`
 Actions bot belong to the earlier sandbox checkout. Do not enroll them.
 The default branch must contain the workflow. Provision the `devloop` label,
 phase labels (`status:PHASE`) and blocker labels (`blocked:REASON`) first.
-To request explicit enrollment, include the label when opening the issue. The label alone grants no lease.
-
-```sh
-gh api --method POST "repos/{owner}/{repo}/issues" -f title="$title" -f body="$body" -f 'labels[]=devloop'
-```
+Use [Create an issue](#create-an-issue) for agent-authored reports. The labels alone grant no lease.
 
 The first transition request may be:
 

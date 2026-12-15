@@ -88,8 +88,14 @@ HOLDS = {
 }
 
 
-def gh(*args):
-    result = subprocess.run(["gh", *args], capture_output=True, text=True, timeout=60)
+def gh(*args, payload=None):
+    result = subprocess.run(
+        ["gh", *args],
+        input=json.dumps(payload) if payload is not None else None,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
     require(result.returncode == 0, "GitHub request failed")
     return result.stdout
 
@@ -494,6 +500,73 @@ def offer(issue, lookup, snapshot, repo):
     return row
 
 
+def issue_payload(path, fields):
+    data = json.loads(path.read_text(encoding="utf-8"))
+    require(
+        isinstance(data, dict) and not data.keys() - fields.keys(),
+        "unknown issue fields",
+    )
+    values = fields | data
+    checks = values.pop("acceptance")
+    require(all(isinstance(v, str) for v in values.values()), "expected text fields")
+    values = {k: v.strip() for k, v in values.items()}
+    kind = values.pop("type")
+    require(kind in {"bug", "enhancement", "documentation"}, "unsupported issue type")
+    title = values.pop("title")
+    require(
+        title and len(title.splitlines()) == 1 and len(title) <= 256,
+        "invalid issue title",
+    )
+    for key in ["context", "expected"] + (
+        ["reproduction", "actual"] if kind == "bug" else []
+    ):
+        require(values[key], "missing " + key)
+    require(
+        isinstance(checks, list)
+        and checks
+        and all(
+            isinstance(x, str) and x.strip() and len(x.strip().splitlines()) == 1
+            for x in checks
+        ),
+        "expected single-line acceptance criteria",
+    )
+    sections = [
+        f"## {key.capitalize()}\n\n{text}" for key, text in values.items() if text
+    ]
+    sections.append(
+        "## Acceptance criteria\n\n" + "\n".join("- [ ] " + x.strip() for x in checks)
+    )
+    body = "\n\n".join(sections)
+    require(len(body) <= 65536, "issue body too long")
+    return dict(title=title, body=body, labels=[MANAGED, "status:triage", kind])
+
+
+def create_issue(repo, payload):
+    try:
+        row = json.loads(
+            gh(
+                "api",
+                "--method",
+                "POST",
+                f"repos/{repo}/issues",
+                "--input",
+                "-",
+                payload=payload,
+            )
+        )
+        number = row["number"]
+    except INPUT_ERRORS as error:
+        raise ValueError(
+            "creation unconfirmed, check GitHub before retrying"
+        ) from error
+    missing = set(payload["labels"]) - labels(row)
+    require(
+        not missing,
+        f"created #{number}, missing labels {sorted(missing)}, do not recreate",
+    )
+    return dict(number=number, url=row["html_url"], labels=sorted(labels(row)))
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
@@ -503,6 +576,13 @@ def main():
     commands = parser.add_subparsers(dest="cmd", required=True)
     commands.add_parser("doctor")
     commands.add_parser("scan")
+    create = commands.add_parser(
+        "create", help="Open a labeled Issue from the agent template"
+    )
+    source = create.add_mutually_exclusive_group(required=True)
+    source.add_argument("--template", action="store_true")
+    source.add_argument("file", type=Path, nargs="?")
+    create.add_argument("--dry-run", action="store_true")
     commands.add_parser("recover").add_argument("number", type=int)
     submit = commands.add_parser("request")
     submit.add_argument("number", type=int)
@@ -532,9 +612,17 @@ def main():
     args = parser.parse_args()
     if args.cmd == "doctor":
         return doctor()
+    if args.cmd == "create":
+        fields = json.loads(Path(__file__).with_name("issue-template.json").read_text())
+        if args.template:
+            return fields
+        draft = issue_payload(args.file, fields)
+        if args.dry_run:
+            return draft
     number = getattr(args, "number", None)
     require(
-        args.cmd not in {"request", "receipts", "l1", "recover"} or not args.fixture,
+        args.cmd not in {"request", "receipts", "l1", "recover", "create"}
+        or not args.fixture,
         "offline inputs are read only",
     )
     repo = None
@@ -549,6 +637,8 @@ def main():
             ).strip()
         )
         require(re.fullmatch(r"[\w.-]+/[\w.-]+", repo), "invalid repository")
+        if args.cmd == "create":
+            return create_issue(repo, draft)
         if args.cmd == "receipts":
             from receipts import publish
 
@@ -661,7 +751,7 @@ def main():
 
 if __name__ == "__main__":
     try:
-        print(json.dumps(main(), sort_keys=True))
+        print(json.dumps(main(), sort_keys=True, ensure_ascii=False))
     except INPUT_ERRORS as error:
         print(json.dumps({"error": diagnostic(error)}))
         sys.exit(1)

@@ -40,19 +40,23 @@
         "overlay-event": "ADB 事件",
         "shizuku": "Shizuku"
       },
+      "connecting": "正在连接剪贴板服务…",
       "issue": {
+        "binding-failed": "剪贴板服务连接失败",
         "service-unavailable": "Shizuku 尚未运行",
         "permission-required": "还需允许剪贴板访问",
         "system-restriction": "MIUI 正在阻止后台访问",
         "monitoring-setup-required": "需要一次性设置"
       },
       "issueDescription": {
+        "binding-failed": "请重启 Shizuku。连接恢复后，状态会自动更新。",
         "service-unavailable": "先安装并启动 Shizuku，再返回授权",
         "permission-required": "按照系统提示允许 UniClip 使用当前方式",
         "system-restriction": "需要通过 Shizuku 关闭 MIUI 智能剪贴板限制",
         "monitoring-setup-required": "复制一条 adb 命令，在电脑上运行"
       },
       "action": {
+        "binding-failed": "打开 Shizuku",
         "service-unavailable": "打开 Shizuku",
         "permission-required": "去授权",
         "system-restriction": "处理限制",

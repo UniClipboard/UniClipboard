@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-15T09:36:15Z",
+  "generatedAt": "2026-12-15T09:48:53Z",
   "source": "fallback (llm-error)",
   "model": "deterministic",
   "coverage": "supported",
@@ -135,28 +135,35 @@
       "width": 1180,
       "height": 740,
       "pixelScale": 2,
-      "durationSec": 12.715938773,
+      "durationSec": 9.873805249,
       "mp4": "history-light.mp4",
       "gif": "history-light.gif",
       "screenshots": [
         {
           "file": "history-light-01-step-1.png",
           "name": "step-1",
-          "caption": "浅色主题下剪贴板历史页初始状态：左侧资料库+标签、中间历史条目、右侧详情预览",
+          "caption": "初始状态：浅色主题下三栏布局（工作区 / 资料库 / 历史列表 + 历史详情），确认 41 条历史记录与标签计数渲染正常。",
           "width": 2360,
           "height": 1480
         },
         {
-          "file": "history-light-02-step-4.png",
-          "name": "step-4",
-          "caption": "确认选中行高亮样式与右侧详情预览（来源 VS Code · Linux 工作站）排版是否同步更新",
+          "file": "history-light-02-step-3.png",
+          "name": "step-3",
+          "caption": "筛选后：历史列表仅保留「工作」标签条目，观察列表重排、标签高亮与详情区联动状态。",
           "width": 2360,
           "height": 1480
         },
         {
-          "file": "history-light-03-step-6.png",
-          "name": "step-6",
-          "caption": "检查筛选后的列表只保留带「工作」标签的条目，以及筛选态反馈（计数、选中标签样式）",
+          "file": "history-light-03-step-5.png",
+          "name": "step-5",
+          "caption": "详情预览：确认图片条目预览、来源应用（Figma · 我的手机）与元信息排版是否对齐一致。",
+          "width": 2360,
+          "height": 1480
+        },
+        {
+          "file": "history-light-04-step-7.png",
+          "name": "step-7",
+          "caption": "网格视图收尾：核对网格排布间距、卡片截断与详情区仍保持正确关联。",
           "width": 2360,
           "height": 1480
         }
@@ -164,46 +171,48 @@
       "steps": [
         {
           "action": "screenshot",
-          "caption": "浅色主题下剪贴板历史页初始状态：左侧资料库+标签、中间历史条目、右侧详情预览",
+          "caption": "初始状态：浅色主题下三栏布局（工作区 / 资料库 / 历史列表 + 历史详情），确认 41 条历史记录与标签计数渲染正常。",
           "target": "history-light-01-step-1.png",
           "status": "ok"
         },
         {
-          "action": "hover",
-          "caption": "悬停在历史条目「HTTP 超时与链路追踪中间件」上，检查浅色下的行悬停高亮与状态反馈",
-          "target": "HTTP 超时与链路追踪中间件",
-          "status": "ok"
-        },
-        {
           "action": "click",
-          "caption": "选中该 HTTP 代码片段条目，右侧详情区应切换为对应内容",
-          "target": "HTTP 超时与链路追踪中间件",
-          "status": "ok"
-        },
-        {
-          "action": "screenshot",
-          "caption": "确认选中行高亮样式与右侧详情预览（来源 VS Code · Linux 工作站）排版是否同步更新",
-          "target": "history-light-02-step-4.png",
-          "status": "ok"
-        },
-        {
-          "action": "click",
-          "caption": "在左侧标签区点击「工作」标签，触发历史列表按标签筛选",
+          "caption": "点击左侧标签「工作」，触发标签筛选，检查列表筛选后的排版与计数反馈。",
           "target": "工作, 33",
           "status": "ok"
         },
         {
           "action": "screenshot",
-          "caption": "检查筛选后的列表只保留带「工作」标签的条目，以及筛选态反馈（计数、选中标签样式）",
-          "target": "history-light-03-step-6.png",
+          "caption": "筛选后：历史列表仅保留「工作」标签条目，观察列表重排、标签高亮与详情区联动状态。",
+          "target": "history-light-02-step-3.png",
           "status": "ok"
         },
         {
           "action": "click",
-          "caption": "点击「全部项目」恢复完整历史列表，验证筛选复位后列表与详情的排版是否正常",
-          "target": "全部项目, 41",
+          "caption": "切换到图片类型条目「主窗口三栏布局-2x.png」，检查选中态描边与右侧详情区预览切换。",
+          "status": "failed"
+        },
+        {
+          "action": "screenshot",
+          "caption": "详情预览：确认图片条目预览、来源应用（Figma · 我的手机）与元信息排版是否对齐一致。",
+          "target": "history-light-03-step-5.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换显示方式为「网格」，检查视图模式切换的选中反馈与列表重排动画。",
+          "target": "网格",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "网格视图收尾：核对网格排布间距、卡片截断与详情区仍保持正确关联。",
+          "target": "history-light-04-step-7.png",
           "status": "ok"
         }
+      ],
+      "warnings": [
+        "element not found: id=\"662\" role=\"listItem\" label=\"主窗口三栏布局-2x.png\""
       ]
     },
     {
@@ -214,7 +223,7 @@
       "width": 1200,
       "height": 760,
       "pixelScale": 2,
-      "durationSec": 18.257789648,
+      "durationSec": 17.898509342,
       "mp4": "transfer-failure.mp4",
       "gif": "transfer-failure.gif",
       "screenshots": [
@@ -337,28 +346,28 @@
       "width": 1200,
       "height": 760,
       "pixelScale": 2,
-      "durationSec": 3.350554472,
+      "durationSec": 3.322565836,
       "mp4": "cue-light.mp4",
       "gif": "cue-light.gif",
       "screenshots": [
         {
-          "file": "cue-light-01-step-3.png",
-          "name": "step-3",
-          "caption": "截取主操作悬停时的视觉状态（高亮/背景变化）",
+          "file": "cue-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录动作提示初始状态，作为悬停反馈对比基线",
           "width": 1036,
           "height": 200
         },
         {
-          "file": "cue-light-02-step-5.png",
-          "name": "step-5",
-          "caption": "截取次操作悬停时的视觉状态，确认弱化样式",
+          "file": "cue-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "记录「打开链接」悬停态的主动作反馈样式",
           "width": 1036,
           "height": 200
         },
         {
           "file": "cue-light-03-step-7.png",
           "name": "step-7",
-          "caption": "截取关闭按钮悬停反馈，完成动作提示胶囊的悬停检查",
+          "caption": "记录关闭按钮悬停态，完成动作提示胶囊的主次动作与关闭反馈核对",
           "width": 1036,
           "height": 200
         }
@@ -366,42 +375,42 @@
       "steps": [
         {
           "action": "observe",
-          "caption": "观察动作提示浮窗：顶部为快捷操作条，包含打开链接、生成二维码、转纯文本与关闭按钮",
+          "caption": "观察动作提示页面整体结构：快捷操作工具条及其中的动作按钮组",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录动作提示初始状态，作为悬停反馈对比基线",
+          "target": "cue-light-01-step-2.png",
           "status": "ok"
         },
         {
           "action": "hover",
-          "caption": "悬停主操作胶囊「打开链接」，检查主操作的高亮反馈",
+          "caption": "悬停主动作「打开链接」，检查胶囊高亮与提示反馈",
           "target": "打开链接",
           "status": "ok"
         },
         {
           "action": "screenshot",
-          "caption": "截取主操作悬停时的视觉状态（高亮/背景变化）",
-          "target": "cue-light-01-step-3.png",
+          "caption": "记录「打开链接」悬停态的主动作反馈样式",
+          "target": "cue-light-02-step-4.png",
           "status": "ok"
         },
         {
           "action": "hover",
-          "caption": "悬停次操作胶囊「生成二维码」，对比主次动作的反馈差异",
+          "caption": "悬停次动作「生成二维码」，检查次要动作的悬停反馈是否弱于主动作",
           "target": "生成二维码",
           "status": "ok"
         },
         {
-          "action": "screenshot",
-          "caption": "截取次操作悬停时的视觉状态，确认弱化样式",
-          "target": "cue-light-02-step-5.png",
-          "status": "ok"
-        },
-        {
           "action": "hover",
-          "caption": "悬停右侧「关闭」按钮，检查关闭态图标的悬停反馈",
+          "caption": "悬停胶囊右侧「关闭」按钮，检查关闭图标悬停态反馈",
           "target": "关闭",
           "status": "ok"
         },
         {
           "action": "screenshot",
-          "caption": "截取关闭按钮悬停反馈，完成动作提示胶囊的悬停检查",
+          "caption": "记录关闭按钮悬停态，完成动作提示胶囊的主次动作与关闭反馈核对",
           "target": "cue-light-03-step-7.png",
           "status": "ok"
         }
@@ -415,28 +424,35 @@
       "width": 1200,
       "height": 760,
       "pixelScale": 2,
-      "durationSec": 1.428601514,
+      "durationSec": 1.416720283,
       "mp4": "receive-cue-light.mp4",
       "gif": "receive-cue-light.gif",
       "screenshots": [
         {
-          "file": "receive-cue-light-01-step-3.png",
+          "file": "receive-cue-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "截图记录接收提示：确认来源设备信息「来自 MacBook Pro」与文件数量",
+          "width": 934,
+          "height": 200
+        },
+        {
+          "file": "receive-cue-light-02-step-3.png",
           "name": "step-3",
-          "caption": "截图记录：设备来源与「3 个文件」标题展示",
+          "caption": "截图记录进度百分比 60% 与下方 12.0 MB / 20.0 MB 的传输量展示",
           "width": 934,
           "height": 200
         },
         {
-          "file": "receive-cue-light-02-step-5.png",
+          "file": "receive-cue-light-03-step-5.png",
           "name": "step-5",
-          "caption": "截图记录：百分比 60% 与体积进度 12.0 MB / 20.0 MB 一致",
+          "caption": "截图记录「放弃接收」按钮的悬停高亮样式",
           "width": 934,
           "height": 200
         },
         {
-          "file": "receive-cue-light-03-step-7.png",
+          "file": "receive-cue-light-04-step-7.png",
           "name": "step-7",
-          "caption": "截图记录：取消按钮高亮/提示态，接收进度浮窗交互完整",
+          "caption": "最终截图，定格进度、设备信息与取消按钮同屏的完整浮窗状态",
           "width": 934,
           "height": 200
         }
@@ -444,25 +460,31 @@
       "steps": [
         {
           "action": "observe",
-          "caption": "接收进度提示浮窗初始状态：标题、进度、体积与取消按钮均已渲染",
+          "caption": "接收浮窗已弹出，先整体观察快捷操作条与接收状态区",
           "status": "ok"
         },
         {
           "action": "screenshot",
-          "caption": "截图记录：设备来源与「3 个文件」标题展示",
-          "target": "receive-cue-light-01-step-3.png",
+          "caption": "截图记录接收提示：确认来源设备信息「来自 MacBook Pro」与文件数量",
+          "target": "receive-cue-light-01-step-2.png",
           "status": "ok"
         },
         {
           "action": "screenshot",
-          "caption": "截图记录：百分比 60% 与体积进度 12.0 MB / 20.0 MB 一致",
-          "target": "receive-cue-light-02-step-5.png",
+          "caption": "截图记录进度百分比 60% 与下方 12.0 MB / 20.0 MB 的传输量展示",
+          "target": "receive-cue-light-02-step-3.png",
           "status": "ok"
         },
         {
           "action": "screenshot",
-          "caption": "截图记录：取消按钮高亮/提示态，接收进度浮窗交互完整",
-          "target": "receive-cue-light-03-step-7.png",
+          "caption": "截图记录「放弃接收」按钮的悬停高亮样式",
+          "target": "receive-cue-light-03-step-5.png",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "最终截图，定格进度、设备信息与取消按钮同屏的完整浮窗状态",
+          "target": "receive-cue-light-04-step-7.png",
           "status": "ok"
         }
       ]
@@ -475,49 +497,35 @@
       "width": 1280,
       "height": 820,
       "pixelScale": 2,
-      "durationSec": 19.157801921,
+      "durationSec": 13.686348292,
       "mp4": "audit-perf.mp4",
       "gif": "audit-perf.gif",
       "screenshots": [
         {
           "file": "audit-perf-01-step-2.png",
           "name": "step-2",
-          "caption": "记录切换前的审计「复制追踪」基线视图（light 主题）。",
+          "caption": "记录审计日志初始状态（当前停留在「复制追踪」详情）",
           "width": 2560,
           "height": 1640
         },
         {
           "file": "audit-perf-02-step-4.png",
           "name": "step-4",
-          "caption": "抓取性能统计主视图，确认时间窗、CPU、内存趋势与后台进程区块均已渲染。",
+          "caption": "查看性能统计面板的时间窗、CPU 与内存趋势图，以及后台进程列表",
           "width": 2560,
           "height": 1640
         },
         {
           "file": "audit-perf-03-step-6.png",
           "name": "step-6",
-          "caption": "记录时间范围下拉展开后的状态，便于核对时间窗选项。",
+          "caption": "查看最近时段下的 CPU / 内存汇总与后台进程分布",
           "width": 2560,
           "height": 1640
         },
         {
-          "file": "audit-perf-04-step-8.png",
-          "name": "step-8",
-          "caption": "记录全部汇总模式下的后台平均/峰值 CPU、内存趋势与进程构成",
-          "width": 2560,
-          "height": 1640
-        },
-        {
-          "file": "audit-perf-05-step-10.png",
-          "name": "step-10",
-          "caption": "确认最近时段下后台平均 CPU 2.8%、峰值 5.1%，后台内存 91.8 MB 等关键指标",
-          "width": 2560,
-          "height": 1640
-        },
-        {
-          "file": "audit-perf-06-step-12.png",
-          "name": "step-12",
-          "caption": "定格 Quick Panel 短时进程明细，完成性能统计页面的审计核对",
+          "file": "audit-perf-04-step-9.png",
+          "name": "step-9",
+          "caption": "确认后台进程列表的 CPU / 内存均值与峰值展示正常",
           "width": 2560,
           "height": 1640
         }
@@ -525,73 +533,55 @@
       "steps": [
         {
           "action": "observe",
-          "caption": "确认审计日志页面结构：左侧为「系统与诊断」分组，包含「系统与信任」与「性能统计」两个入口。",
+          "caption": "观察当前审计日志页面，左侧「系统与诊断」分区下可见「性能统计」入口",
           "status": "ok"
         },
         {
           "action": "screenshot",
-          "caption": "记录切换前的审计「复制追踪」基线视图（light 主题）。",
+          "caption": "记录审计日志初始状态（当前停留在「复制追踪」详情）",
           "target": "audit-perf-01-step-2.png",
           "status": "ok"
         },
         {
           "action": "click",
-          "caption": "点击「系统与诊断 → 性能统计」，切换到性能统计视图。",
+          "caption": "点击左侧「系统与诊断」下的「性能统计」，切换到性能统计视图",
           "target": "性能统计",
           "status": "ok"
         },
         {
           "action": "screenshot",
-          "caption": "抓取性能统计主视图，确认时间窗、CPU、内存趋势与后台进程区块均已渲染。",
+          "caption": "查看性能统计面板的时间窗、CPU 与内存趋势图，以及后台进程列表",
           "target": "audit-perf-02-step-4.png",
           "status": "ok"
         },
         {
           "action": "click",
-          "caption": "展开顶部「时间范围」下拉，检查可选的统计时间窗。",
-          "target": "时间范围",
-          "status": "ok"
-        },
-        {
-          "action": "screenshot",
-          "caption": "记录时间范围下拉展开后的状态，便于核对时间窗选项。",
-          "target": "audit-perf-03-step-6.png",
-          "status": "ok"
-        },
-        {
-          "action": "click",
-          "caption": "切换到「全部汇总」视图，查看全部后台进程的整体性能统计",
-          "target": "全部汇总 (2)",
-          "status": "ok"
-        },
-        {
-          "action": "screenshot",
-          "caption": "记录全部汇总模式下的后台平均/峰值 CPU、内存趋势与进程构成",
-          "target": "audit-perf-04-step-8.png",
-          "status": "ok"
-        },
-        {
-          "action": "click",
-          "caption": "切回「最近时段」视图，对比最近完整时段的性能数据",
+          "caption": "点击“最近时段”，把性能统计时间窗切换到最近时段视图",
           "target": "最近时段",
           "status": "ok"
         },
         {
           "action": "screenshot",
-          "caption": "确认最近时段下后台平均 CPU 2.8%、峰值 5.1%，后台内存 91.8 MB 等关键指标",
-          "target": "audit-perf-05-step-10.png",
+          "caption": "查看最近时段下的 CPU / 内存汇总与后台进程分布",
+          "target": "audit-perf-03-step-6.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "再切回“全部汇总 (2)”，对比不同时间窗的统计口径",
+          "target": "全部汇总 (2)",
           "status": "ok"
         },
         {
           "action": "hover",
-          "caption": "悬停查看「单独统计的短时进程」中的 Quick Panel，确认其 12 个样本与活跃 3 次明细",
-          "target": "Quick Panel 快捷面板",
+          "caption": "悬停 unicd 后台服务的内存明细，查看均值与峰值",
+          "target": "均值 43.2 MB · 峰值 48.0 MB",
           "status": "ok"
         },
         {
           "action": "screenshot",
-          "caption": "定格 Quick Panel 短时进程明细，完成性能统计页面的审计核对",
-          "target": "audit-perf-06-step-12.png",
+          "caption": "确认后台进程列表的 CPU / 内存均值与峰值展示正常",
+          "target": "audit-perf-04-step-9.png",
           "status": "ok"
         }
       ]
@@ -604,77 +594,75 @@
       "width": 1280,
       "height": 780,
       "pixelScale": 2,
-      "durationSec": 12.06640554,
+      "durationSec": 12.417640764,
       "mp4": "audit-light.mp4",
       "gif": "audit-light.gif",
       "screenshots": [
         {
-          "file": "audit-light-01-step-2.png",
-          "name": "step-2",
-          "caption": "右侧「追踪详情」展示该记录的六个阶段概览（捕获→处理→落库→同步→使用→终结）",
+          "file": "audit-light-01-step-1.png",
+          "name": "step-1",
+          "caption": "审计日志页初始态：左侧筛选分类、中部审计追踪列表（今天 4 条）、右侧「追踪详情」展示 Notion 复制内容的六阶段时间线。",
           "width": 2560,
           "height": 1560
         },
         {
-          "file": "audit-light-02-step-5.png",
-          "name": "step-5",
-          "caption": "呈现 P2P / 中转 通道、sent / stored / 超时 状态及证据边界说明",
+          "file": "audit-light-02-step-3.png",
+          "name": "step-3",
+          "caption": "右侧详情区已切换为该条远端接收记录，展示涉及目标与已同步状态。",
           "width": 2560,
           "height": 1560
         },
         {
-          "file": "audit-light-03-step-7.png",
-          "name": "step-7",
-          "caption": "确认 JSON 证据视图渲染正确，传输路径与时间线数据一致",
+          "file": "audit-light-03-step-6.png",
+          "name": "step-6",
+          "caption": "多端分发路径展开：显示各目标的传输方式（P2P / 中转）、结果（sent / 超时）与证据边界说明。",
           "width": 2560,
           "height": 1560
         }
       ],
       "steps": [
         {
+          "action": "screenshot",
+          "caption": "审计日志页初始态：左侧筛选分类、中部审计追踪列表（今天 4 条）、右侧「追踪详情」展示 Notion 复制内容的六阶段时间线。",
+          "target": "audit-light-01-step-1.png",
+          "status": "ok"
+        },
+        {
           "action": "click",
-          "caption": "在审计列表中选中第一条「Notion 复制内容 · 328 B」记录",
-          "target": "Notion 复制内容 · 328 B",
+          "caption": "在审计列表中切换到第二条记录「收到远端内容 · 418.0 KB」，查看其来源与传输路径。",
+          "target": "收到远端内容 · 418.0 KB",
           "status": "ok"
         },
         {
           "action": "screenshot",
-          "caption": "右侧「追踪详情」展示该记录的六个阶段概览（捕获→处理→落库→同步→使用→终结）",
-          "target": "audit-light-01-step-2.png",
+          "caption": "右侧详情区已切换为该条远端接收记录，展示涉及目标与已同步状态。",
+          "target": "audit-light-02-step-3.png",
           "status": "ok"
         },
         {
           "action": "click",
-          "caption": "切换到 08:28:07 的「收到远端内容 · 18.6 MB」记录，对比不同传输路径",
+          "caption": "继续切换到大体积记录「收到远端内容 · 18.6 MB」，对比不同记录的追踪详情。",
           "target": "收到远端内容 · 18.6 MB",
           "status": "ok"
         },
         {
           "action": "click",
-          "caption": "展开 Sync 阶段，查看多端分发的目标设备与传输通道明细",
-          "status": "failed"
+          "caption": "展开第四条阶段「Sync · 多端分发」，查看工作电脑 / Linux 工作站的 P2P 与中转传输路径明细。",
+          "target": "来源应用",
+          "status": "ok"
         },
         {
           "action": "screenshot",
-          "caption": "呈现 P2P / 中转 通道、sent / stored / 超时 状态及证据边界说明",
-          "target": "audit-light-02-step-5.png",
+          "caption": "多端分发路径展开：显示各目标的传输方式（P2P / 中转）、结果（sent / 超时）与证据边界说明。",
+          "target": "audit-light-03-step-6.png",
           "status": "ok"
         },
         {
           "action": "click",
-          "caption": "将详情视图从「时间线」切换到「白名单 JSON」，核对原始证据字段",
-          "target": "白名单 JSON",
-          "status": "ok"
-        },
-        {
-          "action": "screenshot",
-          "caption": "确认 JSON 证据视图渲染正确，传输路径与时间线数据一致",
-          "target": "audit-light-03-step-7.png",
+          "caption": "切回「时间线」视图模式，确认阶段证据时间线与传输路径的一致展示。",
+          "target": "✓",
           "status": "ok"
         }
-      ],
-      "warnings": [
-        "element not found: id=\"665\" role=\"button\" label=\"④ Sync · 多端分发 1 次尝试 · 2 个目标 350 ms\""
       ]
     }
   ]

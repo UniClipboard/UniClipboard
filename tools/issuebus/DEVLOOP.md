@@ -1,0 +1,109 @@
+# Managed development work
+
+Use a formal issue for development. Leave discussion and short investigations
+outside this process. Reuse an existing issue when possible. Keep established
+Issue Bus handoffs on the legacy path. Do not enroll a live handoff.
+
+## Recover a task
+
+1. Run `./devloop doctor` and check the target repository with `gh repo view`.
+2. Run `./devloop scan`. It lists warnings, takeovers, resumptions and claims
+   in that order. Read the intent and acceptance criteria with
+   `gh issue view NUMBER`. Match platform and device requirements against
+   actual access. Discovery does not authorize a device or publication.
+3. Run `./devloop status NUMBER`, `./devloop next NUMBER` and
+   `./devloop reconcile NUMBER`. Compare the recorded source with the PR.
+   Stop on unavailable data, unexplained gaps, holds or a stale owner.
+   Read the event comments for plans and earlier failures.
+4. Resume an existing session if available. Otherwise fetch the checkpoint
+   from the issue repository. Verify the commit with `git cat-file -t SHA`
+   and read the evidence with `git cat-file blob BLOB`. Report work after
+   the last published checkpoint as unverified. Do not infer that it survived.
+5. Use `python3 -B tools/issuebus/recovery_e2e.py` to rehearse recovery
+   offline. It exports the current index twice and needs no prior session.
+
+## Request a transition
+
+Only use explicitly authorized test issues until hosted acceptance passes.
+Install the UniClipboard DevLoop App on the authorized repository. It
+needs Issues write access and read access to Actions, checks, contents,
+pull requests and commit statuses. Configure `DEVLOOP_APP_PRIVATE_KEY`
+as an Actions secret in the authorized scope. The workflow requests an
+installation token for the current repository only. There is no fallback
+to the default workflow token. Keep the key out of source and logs.
+
+Use a fresh issue. Only unedited events by `uniclipboard-devloop[bot]`
+(account 369410763, App 6231015) count. Old test histories from the shared
+Actions bot belong to the earlier sandbox checkout. Do not enroll them.
+The default branch must contain the workflow. Provision the `devloop` label,
+phase labels (`status:PHASE`) and blocker labels (`blocked:REASON`) first.
+Add the enrollment label to a new or idle issue. The first request may be:
+
+```json
+{"v":1,"id":"example-1","revision":0,"action":"create","data":{"required":["desktop"],"channels":[],"dependencies":[],"independent":true}}
+```
+
+Add `capabilities` to creation data when an outcome requires particular tools
+or an OS. For example, `["darwin","go"]` requires macOS and Go. Use one of
+`darwin`, `linux` or `win32` and any of `gh`, `git`, `go`, `bun`.
+Include the same requirements in claim, resume and takeover data. The CLI
+checks the local platform and tool availability. Actions compares the
+declaration with the recorded requirements. This is a self-report. Check
+device access separately. A missing capability never prevents a warning.
+For an expired lease, offline fixtures need an open PR snapshot in `prs`
+with number, title, body, headRefName and updatedAt. Use an empty array for
+a confirmed absence. Omit the snapshot to represent unknown PR activity.
+Unknown activity cannot establish eligibility for warning or takeover.
+
+Save the JSON outside the checkout. Run `./devloop request NUMBER FILE`.
+Use a unique request ID for each operation and the last confirmed revision.
+Keep the original ID and payload on retry. Dispatch means pending. Check the
+event and revision before continuing. Use the same envelope with action
+`reconcile` and empty data for projection repair. Never include private data.
+
+| Action | Data and authority |
+|---|---|
+| create | List required outcomes, issue dependencies and release channels. Empty channels permit closure on merge. Use independent verification where required. |
+| plan, ready | Enter planning when needed. Supply the accepted plan and Gate 1 evidence on leaving planning. Classify simple work directly as ready. |
+| block, unblock | Specify a single reason from decision, dependency, environment, device, external or visual. Record the scope of a decision before clearing it. |
+| claim, renew, warn, takeover | Declare the required capabilities for claim and takeover when applicable. Subsequent lease operations require the current generation. The authenticated GitHub login owns the lease. |
+| handoff, resume | Supply generation, head and evidence blob for handoff. Resume with the same head. |
+| check | Supply generation, PR number as pr, outcome, base, head and Gate 2 evidence. Complete pre-PR checks before opening the PR. |
+| evidence | Supply generation, gate and a non-passing observation. Preserve the first failure. |
+| verify, approve | Supply generation and Gate 3 or Gate 4 evidence. Approval may include skips keyed by job name with policy and reason. Only completed neutral or skipped checks explicitly reported as optional by GitHub are eligible. Never excuse a required check. |
+| repair, requeue | Supply generation. Identify the recurring problem for repair. Set architecture to true for an architectural conflict. Requeue only after unmerged closure. |
+| merge | Supply generation and actual merge commit as commit. Avoid closing references for multi-PR or release-bound work. |
+| publish, release | Administrators record publication and final verification. Neither action performs publication. |
+| cancel | An administrator confirms cancellation. |
+
+Evidence includes result, head, harness, environment, execution, time (UTC),
+blob (repository Git object) and sha256 (raw receipt digest). The JSON
+gate receipt must contain the matching issue number, gate number, head,
+result, time, environment, execution and harness. See
+[the replay](devloop_e2e.py) for complete synthetic requests. Use a durable,
+reachable blob. A skipped observation needs a policy and reason. Required
+gates must pass. Publication receipts are JSON with issue, action, result,
+product, platform, channel, source, provider and version. Use provider
+`github` for a published GitHub tag or `attested` for human-confirmed
+external publication. Final receipts contain issue, action, result and a
+versions map for all channels. Keep the issue open until every check passes.
+
+## Switch one repository
+
+1. Keep the legacy patrol running. Record its open handoffs with
+   `python3 tools/issuebus/issuebus.py scan --label '' --limit 500 --include-skipped`.
+   Check for truncation. Leave each open handoff with its current owner.
+2. Verify the default branch contains both workflow changes. Confirm the
+   App installation, restricted access to its key and all required labels
+   before applying the enrollment label. Do not give unreviewed workflows
+   access to the App key.
+3. Start with one authorized, fresh issue. Wait for the create event
+   before scanning. Check the comment author, revision and projection with
+   `./devloop status NUMBER`. A pending dispatch is not a confirmed event.
+4. After the ready transition, compare `./devloop scan` with the legacy
+   inventory. Only DevLoop should offer the new issue. Recheck the prior
+   handoffs and stop enrollment on any mismatch.
+5. To pause rollout, stop new enrollments. Preserve the enrollment label
+   on every managed issue and reconcile its history before further writes.
+   Removing the label can expose it to the legacy writer. Do not retire
+   legacy jobs while they still own open work.

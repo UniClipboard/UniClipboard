@@ -245,6 +245,9 @@ def evaluate_issue(
         for lbl in (issue.get("labels") or [])
     }
 
+    if "devloop" in labels:
+        return {"number": number, "title": title, "action": "skip", "reason": "managed_issue"}
+
     if "status:verified" in labels:
         return {
             "number": number,
@@ -1027,6 +1030,8 @@ def cmd_transition(args: argparse.Namespace) -> int:
             lbl["name"] if isinstance(lbl, dict) else str(lbl)
             for lbl in (info.get("labels") or [])
         }
+        if "devloop" in current_labels:
+            sys.exit("Use devloop for managed issues")
     add_labels, remove_labels = compute_label_diff(args.state, current_labels)
 
     result = {

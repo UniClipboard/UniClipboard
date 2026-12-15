@@ -5,6 +5,10 @@ description: 编排 unic 仓库的端到端开发闭环（Coordinator 调度 Lod
 
 # dev-loop（unic 开发闭环编排手册）
 
+For an issue labeled `devloop`, follow the [managed issue guide](../../../tools/issuebus/DEVLOOP.md).
+Recover the confirmed revision and owner before acting. Never use legacy
+Issue Bus transitions on managed issues. Leave existing handoffs unchanged.
+
 本手册面向 **Coordinator（总控会话）**，用于通过 **Lody Agent Roles** 将三个独立角色串成防漂移、可复核、不死循环的端到端交付闭环（各角色在 Lody 中可独立配置模型与思考等级）：
 
 - **Planner**（Lody Role，只读）：架构规划、公共契约守门、失败清单与分层验收矩阵 → 输出《规划单》

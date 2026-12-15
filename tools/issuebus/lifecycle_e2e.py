@@ -15,7 +15,7 @@ WORKFLOW = ROOT / ".github/workflows/issue-bus-resume.yml"
 RECEIPT = ROOT / ".build/issue-bus-lifecycle-e2e/receipt.json"
 
 HARNESS = r"""
-const script = JSON.parse(process.argv[1]);
+const scripts = JSON.parse(process.argv[1]);
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 const linkedIssue = {
   number: 2878,
@@ -25,6 +25,12 @@ const linked = {
   title: 'Fix issue #2878', body: 'Fixes #2878', merged: true, base: { ref: 'main' },
 };
 const cases = [
+  {
+    name: 'managed_verified_remains_open',
+    pr: linked,
+    state: 'open', labels: ['devloop', 'status:verified'],
+    expectedState: 'open', expectedLabels: ['devloop', 'status:verified'], expectedCloseUpdates: 0,
+  },
   {
     name: 'merged_open_ready_for_test',
     pr: linked,
@@ -111,6 +117,23 @@ const cases = [
   },
 ];
 
+for (const job of ['resume-on-command', 'resume-on-unlabel']) {
+  const paused = job === 'resume-on-command' ? ['status:needs-decision'] : [];
+  for (const [name, state, labels, resume] of [
+    ['enrolled_after_event', 'open', ['devloop', ...paused], false],
+    ['closed_after_event', 'closed', paused, false],
+    ['legacy', 'open', paused, true],
+    ...(job === 'resume-on-unlabel'
+      ? [['hold_restored', 'open', ['status:needs-decision'], false]] : []),
+  ]) {
+    cases.push({
+      job, name: job + '_' + name, state, labels, paused, resume,
+      expectedState: state, expectedLabels: resume ? ['status:triage'] : labels,
+      expectedCloseUpdates: 0,
+    });
+  }
+}
+
 async function runCase(fixture) {
   const issue = {
     number: 2878,
@@ -123,6 +146,7 @@ async function runCase(fixture) {
   };
   const github = {
     rest: {
+      reactions: { createForIssueComment: async () => {} },
       pulls: { list: async () => [] },
       issues: {
         get: async ({ issue_number }) => {
@@ -150,7 +174,8 @@ async function runCase(fixture) {
         },
       },
     },
-    paginate: async () => [],
+    paginate: async () => fixture.job
+      ? [{ body: '<!-- unic-bus: {"state":"needs_decision"} -->' }] : [],
     graphql: async (_query, variables) => {
       if (variables.owner !== 'UniClipboard' || variables.repo !== 'UniClipboard'
           || variables.number !== 2885) throw new Error('Wrong PR query');
@@ -162,10 +187,13 @@ async function runCase(fixture) {
   const context = {
     repo: { owner: 'UniClipboard', repo: 'UniClipboard' },
     payload: {
+      issue: { number: issue.number, state: 'open', labels: (fixture.paused || []).map(name => ({name})) },
+      comment: { body: '/resume', id: 42, user: { login: 'operator' } },
       repository: { default_branch: 'main' },
       pull_request: { number: 2885, ...fixture.pr },
     },
   };
+  const script = scripts[fixture.job || 'sync-on-pr-closed'];
   await new AsyncFunction('github', 'context', 'core', script)(
     github, context, { info: () => {} },
   );
@@ -187,7 +215,10 @@ async function runCase(fixture) {
     expected,
     actual,
     calls,
-    passed: JSON.stringify(actual) === JSON.stringify(expected),
+    passed: JSON.stringify(actual) === JSON.stringify(expected) &&
+      (!fixture.job || (fixture.resume
+        ? calls.filter(c => c.method === 'createComment').length === 1
+        : calls.length === 0)),
   };
 }
 
@@ -223,9 +254,9 @@ def load_workflow() -> dict:
 
 def main() -> int:
     workflow = load_workflow()
-    script = workflow["jobs"]["sync-on-pr-closed"]["steps"][0]["with"]["script"]
+    scripts = {name: job["steps"][0]["with"]["script"] for name, job in workflow["jobs"].items()}
     result = subprocess.run(
-        ["node", "-e", HARNESS, json.dumps(script)],
+        ["node", "-e", HARNESS, json.dumps(scripts)],
         capture_output=True,
         text=True,
         check=False,

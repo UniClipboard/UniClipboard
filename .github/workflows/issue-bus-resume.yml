@@ -30,8 +30,13 @@ jobs:
               core.info("No /resume or /requeue command found; skipping.");
               return;
             }
-            const issue = context.payload.issue;
-            const labels = new Set((issue.labels || []).map((l) => l.name));
+            const event = context.payload.issue;
+            if (event.labels.some((l) => l.name === "devloop")) return;
+            const { data: issue } = await github.rest.issues.get({
+              ...context.repo, issue_number: event.number,
+            });
+            const labels = new Set(issue.labels.map((l) => l.name));
+            if (issue.state !== "open" || labels.has("devloop")) return;
             const pauseLabels = ["status:needs-decision", "status:ready-for-test"].filter((l) =>
               labels.has(l)
             );
@@ -87,8 +92,14 @@ jobs:
         uses: actions/github-script@v7
         with:
           script: |
-            const issue = context.payload.issue;
-            const labels = new Set((issue.labels || []).map((l) => l.name));
+            const event = context.payload.issue;
+            if (event.labels.some((l) => l.name === "devloop")) return;
+            const { data: issue } = await github.rest.issues.get({
+              ...context.repo, issue_number: event.number,
+            });
+            const labels = new Set(issue.labels.map((l) => l.name));
+            if (issue.state !== "open" || labels.has("devloop")) return;
+            if (labels.has("status:needs-decision")) return;
             if (labels.has("status:in-progress") || labels.has("status:ready-for-test") || labels.has("status:blocked")) {
               core.info("Issue already transitioned to an active or blocked state; skipping.");
               return;
@@ -205,6 +216,7 @@ jobs:
               if (issue.pull_request) continue;
 
               const labels = new Set((issue.labels || []).map((l) => l.name));
+              if (labels.has("devloop")) continue;
 
               if (merged) {
                 if (["status:blocked", "status:needs-decision", "wontfix", "duplicate"].some((name) => labels.has(name))) {

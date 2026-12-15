@@ -5,6 +5,10 @@ description: Scan the unic GitHub Issue Bus, warn about expired claims, and take
 
 # issue-bus（低 Token GitHub Issue 任务总线 + 超时接管手册）
 
+For an issue labeled `devloop`, follow the [managed issue guide](../../../tools/issuebus/DEVLOOP.md).
+Recover the confirmed revision and owner before acting. Never use legacy
+Issue Bus transitions on managed issues. Leave existing handoffs unchanged.
+
 用 GitHub Issue 评论流充当“事件溯源黑板 + 软租约总线”，以 **L0 零 Token 确定性脚本 + L1 单会话直通** 替代昂贵的四角色接力，实现多会话/多机协作与防僵死超时接管。
 
 > **模型与隔离硬约定**

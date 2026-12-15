@@ -1,0 +1,190 @@
+#!/usr/bin/env python3
+"""Exercise request dispatch, workflow execution and recovery using a local gh fixture."""
+
+import base64
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import statistics
+import subprocess
+import sys
+import tempfile
+import time
+
+
+def fake(args):
+    root = Path.cwd()
+    path = root / "issue.json"
+    issue = json.loads(path.read_text())
+    if args[:2] == ["workflow", "run"]:
+        (root / "pending").write_text(args[-1].removeprefix("request="))
+        return
+    if args[0] == "pr":
+        return dict(
+            headRefOid="1" * 40,
+            baseRefName="main",
+            baseRefOid="a" * 40,
+            reviewDecision="APPROVED",
+            isDraft=False,
+            closingIssuesReferences=[],
+            statusCheckRollup=[dict(state="SUCCESS")],
+            state="MERGED" if issue["state"] == "closed" else "OPEN",
+            mergeCommit=dict(oid="b" * 40),
+        )
+    assert args[0] == "api"
+    if args[1] == "-X":
+        method, endpoint = args[2:4]
+        if endpoint.endswith("/comments"):
+            comment = dict(
+                user=dict(login="uniclipboard-devloop[bot]", id=369410763, type="Bot"),
+                performed_via_github_app=dict(id=6231015),
+                created_at="t",
+                updated_at="t",
+                body=args[-1].removeprefix("body="),
+            )
+            issue["history"].append(comment)
+            result = comment
+        elif method == "DELETE":
+            from urllib.parse import unquote
+
+            issue["labels"].remove(dict(name=unquote(endpoint.split("/")[-1])))
+            result = issue["labels"]
+        else:
+            assert endpoint.endswith("/labels")
+            issue["labels"].extend(
+                dict(name=arg.split("=", 1)[1]) for arg in args[5::2]
+            )
+            result = issue["labels"]
+        path.write_text(json.dumps(issue))
+        return result
+    endpoint = args[-1]
+    if "collaborators/" in endpoint:
+        return dict(permission="admin", user=dict(type="User"))
+    if "git/blobs/" in endpoint:
+        return dict(content=base64.b64encode((root / "receipt").read_bytes()).decode())
+    if endpoint.endswith("/issues/1"):
+        race = root / "race"
+        count = len(issue["history"])
+        if race.exists():
+            missing = int(race.read_text())
+            race.write_text(str(max(0, missing - 1)))
+            count -= int(missing > 0)
+        return dict(issue, comments=count)
+    if "/comments?" in endpoint:
+        return [issue["history"]]
+    assert endpoint == "repos/test/repo"
+    return dict(default_branch="main")
+
+
+def run():
+    from recovery_e2e import fixture
+    from lifecycle import GATES
+
+    root = Path(__file__).resolve().parents[2]
+    history = json.loads(
+        subprocess.check_output(
+            [sys.executable, "-B", str(root / "tools/issuebus/devloop_e2e.py")]
+        )
+    )["merge"]
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp)
+        gh = home / "gh"
+        shutil.copyfile(__file__, gh)
+        gh.chmod(0o700)
+        path = home / "issue.json"
+        path.write_text(json.dumps(fixture([])))
+        env = dict(
+            PATH=str(home) + os.pathsep + os.environ["PATH"],
+            GITHUB_REPOSITORY="test/repo",
+            GITHUB_ACTOR="fixture",
+            ISSUE="1",
+        )
+
+        def cli(*args):
+            return json.loads(
+                subprocess.check_output(
+                    [root / "devloop", "--repo", "test/repo", *args], cwd=home, env=env
+                )
+            )
+
+        def execute(event, bad=False):
+            data = event["data"]
+            if "evidence" in data:
+                obs = data["evidence"]
+                receipt = dict(obs, issue=1, gate=GATES[event["action"]])
+                if bad:
+                    receipt.update(result="failed", head="9" * 40)
+                raw = json.dumps(receipt).encode()
+                (home / "receipt").write_bytes(raw)
+                obs["sha256"] = hashlib.sha256(raw).hexdigest()
+            (home / "input").write_text(json.dumps(event))
+            assert cli("request", "1", "input")["status"] == "pending"
+            assert len(json.loads(path.read_text())["history"]) == event["revision"]
+            result = subprocess.run(
+                [sys.executable, "-B", root / "tools/issuebus/authority.py"],
+                cwd=home,
+                env=dict(env, REQUEST=(home / "pending").read_text()),
+                capture_output=True,
+            )
+            assert result.returncode == int(bad), (event["action"], result.stderr)
+            assert len(json.loads(path.read_text())["history"]) == event[
+                "revision"
+            ] + int(not bad)
+
+        for item in history:
+            del item["actor"], item["at"]
+            if item["action"] == "verify":
+                execute(item, True)
+            if item["action"] == "merge":
+                path.write_text(
+                    json.dumps(dict(json.loads(path.read_text()), state="closed"))
+                )
+                assert cli("next", "1") == ["merge"]
+            execute(item)
+        snapshot = home / "snapshot.json"
+        snapshot.write_text(json.dumps([json.loads(path.read_text())]))
+        report = cli("status", "1")
+        assert report["state"]["closed"] and report["state"]["phase"] == "merged"
+        # A writer can append a comment between the issue and comments GETs.
+        race = home / "race"
+        race.write_text("1")
+        assert cli("status", "1") == report
+        race.write_text("3")
+        unstable = subprocess.run(
+            [root / "devloop", "--repo", "test/repo", "status", "1"],
+            cwd=home,
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        assert unstable.returncode == 1
+        assert json.loads(unstable.stdout)["error"] == "issue changed during read"
+        assert race.read_text() == "1"
+        assert json.loads(path.read_text()) == json.loads(snapshot.read_text())[0]
+        timings = []
+        for _ in range(7):
+            start = time.monotonic()
+            assert cli("--fixture", snapshot, "status", "1") == report
+            timings.append(round((time.monotonic() - start) * 1000, 2))
+        print(
+            json.dumps(
+                dict(
+                    events=len(history),
+                    concurrent_reads=["recovered", "rejected persistent drift"],
+                    phase="merged",
+                    receipt_mismatch="rejected",
+                    milliseconds=timings,
+                    median=statistics.median(timings),
+                    snapshot_sha256=hashlib.sha256(snapshot.read_bytes()).hexdigest(),
+                )
+            )
+        )
+
+
+if __name__ == "__main__":
+    if Path(sys.argv[0]).name == "gh":
+        print(json.dumps(fake(sys.argv[1:])))
+    else:
+        run()

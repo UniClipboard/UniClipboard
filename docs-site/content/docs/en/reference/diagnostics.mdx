@@ -16,6 +16,8 @@ unic config        # Current configuration, config errors, keys requiring restar
 - Format: JSON Lines, up to 4 MiB per segment, 20 MiB total, retained for 7 days.
 - Logs never include clipboard payloads, device addresses, pairing tickets, or other secrets.
 
+If a copy is missing from history, search the local Desktop logs for `desktop.clipboard_capture`. This event stays in local logs. A result of `stalled` means the current capture phase has made no progress for at least five seconds. A result of `active` indicates that the capture loop is running. It does not confirm a history write.
+
 The default level is controlled by `logging.level` (default `info`); see [Configuration File](./configuration#logging-and-telemetry).
 
 ### Temporarily Adjusting Log Level

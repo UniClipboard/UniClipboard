@@ -96,6 +96,17 @@ Background sampling builds caller-owned process and session summaries directly.
 The SDK still projects audit storage records and plugin performance samples
 into public results. Internal audit fields stay behind that boundary.
 
+The Desktop adapter emits `desktop.clipboard_capture` only to bounded local logs.
+At INFO it records readiness, reconnects and a minute summary of native read
+attempts, accepted change observations (excluding unchanged results), failures,
+the latest phase and time since the last poll. An active loop does not prove
+a history write. DEBUG records individual observation dispositions. WARN records
+failed phases with allowlisted codes and detects a phase without progress for
+at least five seconds, sampled every five seconds outside the observer lock.
+Repeated warnings for the same phase and result are limited to one per minute.
+The adapter excludes native sequence numbers, application names, payloads, paths,
+identifiers and raw errors. These records never enter remote export.
+
 The built-in Desktop clipboard adapter records `desktop.clipboard_apply` in the
 bounded local logs included in diagnostic exports. Each attempt that enters
 the host write path records its trigger (received content or history), outcome,

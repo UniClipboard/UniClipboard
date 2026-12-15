@@ -5,9 +5,10 @@ package pluginproc
 import (
 	"os/exec"
 	"sync"
-	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/uniclipboard/unic/internal/winjob"
 )
 
 // Each plugin runs inside its own job object with KILL_ON_JOB_CLOSE, so
@@ -19,25 +20,8 @@ func setProcAttrs(cmd *exec.Cmd) {}
 // afterStart puts the started process in a new job. Best effort: without a job
 // killTree falls back to ending the process alone.
 func afterStart(cmd *exec.Cmd) {
-	job, err := windows.CreateJobObject(nil, nil)
+	job, err := winjob.Attach(cmd.Process.Pid)
 	if err != nil {
-		return
-	}
-	info := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{}
-	info.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation,
-		uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info))); err != nil {
-		_ = windows.CloseHandle(job)
-		return
-	}
-	h, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE, false, uint32(cmd.Process.Pid))
-	if err != nil {
-		_ = windows.CloseHandle(job)
-		return
-	}
-	defer windows.CloseHandle(h)
-	if err := windows.AssignProcessToJobObject(job, h); err != nil {
-		_ = windows.CloseHandle(job)
 		return
 	}
 	jobs.Store(cmd, job)

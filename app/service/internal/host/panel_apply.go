@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
@@ -688,6 +689,12 @@ func (n *Node) PanelApplyComplete(ctx context.Context, req api.PanelApplyComplet
 		}
 	}()
 
+	// Match the Windows observer's stable sequence so the first poll
+	// after a verified panel write does not submit it as a new copy.
+	var copyID string
+	if runtime.GOOS == "windows" && req.ReadBack != nil {
+		copyID = req.ReadBack.CopyID
+	}
 	nextSeq := a.lastEngineSeq + 1
 	rerr := n.e.ReportApplyResult(ctx, engineapi.ApplyResult{
 		Token:           tx.token,
@@ -695,6 +702,7 @@ func (n *Node) PanelApplyComplete(ctx context.Context, req api.PanelApplyComplet
 		BaselineLeaseID: baseLease,
 		Epoch:           tx.epoch,
 		Sequence:        nextSeq,
+		CopyID:          copyID,
 	})
 	if rerr != nil {
 		a.cancelPanelRestoreLocked(tx.requestID)

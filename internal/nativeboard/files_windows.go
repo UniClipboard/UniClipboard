@@ -54,7 +54,7 @@ func (b *fileClipboard) writeFiles(ctx context.Context, paths []string) error {
 		return err
 	}
 	defer destroyClipboardWindow.Call(hwnd)
-	if err := openFileClipboard(ctx, hwnd); err != nil {
+	if err := openClipboardUntil(ctx, hwnd); err != nil {
 		return err
 	}
 	defer closeClipboard.Call()
@@ -69,7 +69,7 @@ func (b *fileClipboard) writeFiles(ctx context.Context, paths []string) error {
 	return nil
 }
 
-func openFileClipboard(ctx context.Context, hwnd uintptr) error {
+func openClipboardUntil(ctx context.Context, hwnd uintptr) error {
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -117,7 +117,7 @@ func (b *fileClipboard) readFiles(ctx context.Context, revision uint64) ([]strin
 	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	if err := openFileClipboard(ctx, 0); err != nil {
+	if err := openClipboardUntil(ctx, 0); err != nil {
 		return nil, err
 	}
 	defer closeClipboard.Call()

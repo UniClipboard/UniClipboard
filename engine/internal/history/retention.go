@@ -10,14 +10,11 @@ import (
 	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/fault"
-	"github.com/uniclipboard/unic/engine/internal/policy"
 	"github.com/uniclipboard/unic/internal/audit"
 	"github.com/uniclipboard/unic/internal/store"
 )
 
 const batchSize = 256
-
-func DefaultCleanup() api.HistoryCleanupSettings { return policy.DefaultHistoryCleanup() }
 
 var errFull = errors.New("insufficient reclaimable history storage")
 

@@ -75,10 +75,9 @@ func NewRelayFleet(cfg RelayFleetConfig) *RelayFleet {
 	}
 }
 
-func (f *RelayFleet) ConfigureHooks(h RelayFleetHooks) { f.hooks = h }
-func (f *RelayFleet) Load() *relay.Fleet               { return f.fleet.Load() }
-func (f *RelayFleet) Store(fl *relay.Fleet)            { f.fleet.Store(fl) }
-func (f *RelayFleet) Routes() *relay.Routes            { return &f.routes }
+func (f *RelayFleet) Load() *relay.Fleet    { return f.fleet.Load() }
+func (f *RelayFleet) Store(fl *relay.Fleet) { f.fleet.Store(fl) }
+func (f *RelayFleet) Routes() *relay.Routes { return &f.routes }
 
 func RelayMaxBytes(s api.RelaySyncSettings) int64 {
 	if s.MaxBytes == 0 {

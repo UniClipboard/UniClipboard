@@ -15,9 +15,8 @@ import (
 )
 
 var (
-	ErrBusy                 = errors.New("concurrent subscription read")
-	ErrResync               = errors.New("event buffer exhausted")
-	ErrTooManySubscriptions = errors.New("too many subscriptions")
+	ErrBusy   = errors.New("concurrent subscription read")
+	ErrResync = errors.New("event buffer exhausted")
 )
 
 // A Change is immutable while queued. Each reader receives its own objects.

@@ -140,8 +140,6 @@ func NewService(cfg ServiceConfig) *Service {
 	}
 }
 
-func (s *Service) SetInbound(in PeerInbound) { s.inbound = in }
-
 func (s *Service) recvDir() string     { return filepath.Join(s.inboxDir, "recv") }
 func (s *Service) lanStateDir() string { return filepath.Join(s.dataDir, "lan-resume") }
 

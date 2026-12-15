@@ -106,12 +106,9 @@ func NewService(cfg ServiceConfig) *Service {
 	}
 }
 
-func (s *Service) SetReceipts(r ReceiptSource) { s.receipts = r }
-
 // State returns the underlying clipboard state machine (for tests).
 func (s *Service) State() *State { return &s.state }
 
-func (s *Service) CurrentWrite() *Write               { return s.state.Current() }
 func (s *Service) CheckpointLocked() (string, uint64) { return s.state.Checkpoint() }
 func (s *Service) ForgetPeerLocked(peer string)       { s.state.ForgetPeer(peer) }
 func (s *Service) ResetEchoesLocked()                 { s.state.ResetEchoes() }

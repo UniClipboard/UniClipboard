@@ -1,6 +1,13 @@
 """Replay confirmed GitHub issue requests. Callers own authentication and evidence."""
 
 import re
+from datetime import timedelta
+from issuebus import (
+    DEFAULT_LEASE_MINUTES,
+    DEFAULT_GRACE_MINUTES,
+    parse_rfc3339,
+    format_rfc3339,
+)
 
 EDGES = {
     "plan": ({"triage", "verifying", "in-progress", "in-review"}, "planning"),
@@ -30,6 +37,45 @@ def sha(value):
         isinstance(value, str) and re.fullmatch("[0-9a-f]{40}", value), "invalid commit"
     )
     return value
+
+
+def lease(state, request):
+    action = request["action"]
+    now = parse_rfc3339(request["at"])
+    require(now is not None, "invalid time")
+    if action != "claim":
+        require(
+            state.get("owner") and request["data"]["generation"] == state["generation"],
+            "stale generation",
+        )
+        require(now >= parse_rfc3339(state["activity"]), "clock regression")
+        if action == "warn":
+            require(
+                not state.get("takeover_at") and now >= parse_rfc3339(state["until"]),
+                "lease active",
+            )
+            state.update(
+                takeover_at=format_rfc3339(
+                    now + timedelta(minutes=DEFAULT_GRACE_MINUTES)
+                ),
+                activity=request["at"],
+            )
+            return
+        if action == "takeover":
+            require(
+                state.get("takeover_at") and now >= parse_rfc3339(state["takeover_at"]),
+                "grace active",
+            )
+        else:
+            require(state["owner"] == request["actor"], "wrong owner")
+    if action in ("claim", "takeover"):
+        state["generation"] = state.get("generation", 0) + 1
+    state.update(
+        owner=request["actor"],
+        until=format_rfc3339(now + timedelta(minutes=DEFAULT_LEASE_MINUTES)),
+        activity=request["at"],
+        takeover_at=None,
+    )
 
 
 def apply(state, request):
@@ -72,6 +118,8 @@ def apply(state, request):
             prs={},
             repairs={},
         )
+    elif action in ("renew", "warn", "takeover"):
+        lease(state, request)
     elif action in ("block", "unblock"):
         reason = data["reason"]
         require(reason in BLOCKERS, "unknown blocker")
@@ -96,8 +144,9 @@ def apply(state, request):
                 f"illegal {phase} -> {action}",
             )
             if action == "claim":
-                state["owner"] = request["actor"]
+                lease(state, request)
             elif action == "check":
+                lease(state, request)
                 pr = data["pr"]
                 require(type(pr) is int and pr > 0, "invalid PR")
                 outcome = data["outcome"]

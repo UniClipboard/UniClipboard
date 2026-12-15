@@ -26,6 +26,12 @@ const linked = {
 };
 const cases = [
   {
+    name: 'managed_verified_remains_open',
+    pr: linked,
+    state: 'open', labels: ['devloop', 'status:verified'],
+    expectedState: 'open', expectedLabels: ['devloop', 'status:verified'], expectedCloseUpdates: 0,
+  },
+  {
     name: 'merged_open_ready_for_test',
     pr: linked,
     state: 'open', labels: ['status:ready-for-test'],

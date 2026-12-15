@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 import json
 from threading import Lock
+from datetime import datetime, timezone, timedelta
 from urllib.parse import unquote
 
 from authority import process
@@ -34,6 +35,8 @@ def main():
         else:
             raise AssertionError(path)
 
+    now = datetime(2026, 12, 15, tzinfo=timezone.utc)
+
     def send(actor, action, revision, **data):
         with lock:
             process(
@@ -47,6 +50,7 @@ def main():
                 ),
                 actor,
                 write,
+                now,
             )
 
     fail = False
@@ -72,6 +76,18 @@ def main():
     send(winner, "claim", 2)
     assert len(issue["history"]) == 3 and inspect(issue)["state"]["owner"] == winner
     assert labels(issue) == {"devloop", "bug", "status:in-progress"}
+    send(winner, "renew", 3, generation=1)
+    now += timedelta(minutes=30)
+    send("lead", "warn", 4, generation=1)
+    now += timedelta(minutes=15)
+    send("new", "takeover", 5, generation=1)
+    try:
+        send(winner, "renew", 6, generation=1)
+    except ValueError as err:
+        assert "stale generation" in str(err)
+    else:
+        raise AssertionError("accepted stale owner")
+    assert inspect(issue)["state"]["generation"] == 2
     print(json.dumps(inspect(issue), sort_keys=True))
 
 

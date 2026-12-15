@@ -32,6 +32,7 @@ jobs:
             }
             const issue = context.payload.issue;
             const labels = new Set((issue.labels || []).map((l) => l.name));
+            if (labels.has("devloop")) return;
             const pauseLabels = ["status:needs-decision", "status:ready-for-test"].filter((l) =>
               labels.has(l)
             );
@@ -89,6 +90,7 @@ jobs:
           script: |
             const issue = context.payload.issue;
             const labels = new Set((issue.labels || []).map((l) => l.name));
+            if (labels.has("devloop")) return;
             if (labels.has("status:in-progress") || labels.has("status:ready-for-test") || labels.has("status:blocked")) {
               core.info("Issue already transitioned to an active or blocked state; skipping.");
               return;
@@ -205,6 +207,7 @@ jobs:
               if (issue.pull_request) continue;
 
               const labels = new Set((issue.labels || []).map((l) => l.name));
+              if (labels.has("devloop")) continue;
 
               if (merged) {
                 if (["status:blocked", "status:needs-decision", "wontfix", "duplicate"].some((name) => labels.has(name))) {

@@ -15,6 +15,7 @@ def main():
             id=str(len(events) + 1),
             revision=len(events),
             actor="fixture",
+            at="2026-12-15T01:00:00Z",
             action=action,
             data=data,
         )
@@ -49,11 +50,12 @@ def main():
         send("ready")
 
     def deliver(pr):
-        send("claim")
+        before_claim = send("claim")
         send(
             "check",
             outcome="ios" if pr == 3 else "desktop",
             pr=pr,
+            generation=before_claim["generation"],
             head=str(pr) * 40,
             base="a" * 40,
         )

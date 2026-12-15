@@ -47,6 +47,7 @@ unic 使用 monorepo：平台无关的 Go 核心位于根目录，各端宿主�
 - [devloop](../../devloop) reads GitHub through gh. Use `doctor` for local tools, `scan` for ready issues, and `status NUMBER`, `next NUMBER` or `reconcile NUMBER` for state, phase actions or projection drift. Supply `--fixture FILE` before the command to inspect an offline issue array.
 - The [development lifecycle](../../tools/issuebus/lifecycle.py) reconstructs one managed issue from ordered versioned events. Each required outcome records its PR and merge commit. A nonempty channel list keeps the issue open until publication and release verification. Blocking labels preserve the current phase. Legacy Issue Bus labels remain separate.
 - The [managed issue workflow](../../.github/workflows/devloop.yml) accepts explicit requests for issues enrolled with `devloop`. The CLI reports dispatch as pending. Only the writer appends confirmed events before projecting labels. A duplicate request repairs interrupted projections.
+- Legacy scanning and lifecycle updates skip `devloop` issues. Managed claims reuse Issue Bus lease and grace durations. Renewal and takeover require the current generation. A takeover advances the generation.
 - The [Issue Bus scanner](../../tools/issuebus/issuebus.py) uses the open PR list to detect active work.
   If the list has no open PR for a testing handoff, the scanner checks the PR named in the handoff.
   Only a confirmed closed, unmerged PR triggers automatic requeue.

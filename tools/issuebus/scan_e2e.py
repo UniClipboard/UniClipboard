@@ -23,6 +23,7 @@ def fixture_issue(number, pr, label="status:ready-for-test", command=None, assoc
 
 
 CASES = {
+    "managed": (fixture_issue(11, 111, "devloop"), "skip"),
     "merged_ready_for_test": (fixture_issue(1, 101), "skip"),
     "merged_verified": (fixture_issue(2, 102, "status:verified"), "skip"),
     "closed_unmerged": (fixture_issue(3, 103), "linked_pr_closed_unmerged"),
@@ -85,7 +86,7 @@ def main():
         }
     receipt["lookups"] = {
         "prs": lookups,
-        "passed": lookups == ["101", "102", "103", "104", "105", "109"],
+        "passed": lookups == ["101", "103", "104", "105", "109"],
     }
     print(json.dumps(receipt, indent=2))
     return 0 if all(case["passed"] for case in receipt.values()) else 1

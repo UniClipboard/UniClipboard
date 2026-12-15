@@ -7,6 +7,7 @@ import sys
 from urllib.parse import quote
 
 from devloop import HOLDS, MANAGED, MARKER, events_for, gh, inspect, labels, read_issue
+from issuebus import utc_now, format_rfc3339, parse_rfc3339, has_recent_pr_activity
 from lifecycle import replay, require, transition
 
 
@@ -22,7 +23,7 @@ def project(issue, write):
         write("PATCH", "", state="closed")
 
 
-def process(issue, request, actor, write):
+def process(issue, request, actor, write, now=None):
     require(MANAGED in labels(issue), "issue not enrolled")
     require(not labels(issue) & HOLDS, "explicit hold")
     history = events_for(issue)
@@ -38,15 +39,32 @@ def process(issue, request, actor, write):
     event = dict(request, issue=issue["number"], actor=actor)
     previous = next((e for e in history if e["id"] == event["id"]), None)
     if previous is not None:
-        require(previous == event, "conflicting request")
+        require(previous == dict(event, at=previous["at"]), "conflicting request")
         project(issue, write)
         return
     require(issue["state"] == "open", "issue is closed")
     require(
         request["action"]
-        in {"create", "plan", "ready", "block", "unblock", "claim", "cancel"},
+        in {
+            "create",
+            "plan",
+            "ready",
+            "block",
+            "unblock",
+            "claim",
+            "cancel",
+            "warn",
+            "renew",
+            "takeover",
+        },
         "action requires additional evidence",
     )
+    event["at"] = format_rfc3339(now or utc_now())
+    if request["action"] in {"warn", "takeover"} and state.get("candidate"):
+        require(
+            not has_recent_pr_activity(issue["prs"], parse_rfc3339(state["activity"])),
+            "active PR",
+        )
     result = transition(history, event)
     payload = (
         json.dumps(event, sort_keys=True, ensure_ascii=True)
@@ -84,9 +102,16 @@ def main():
                 args.extend(["-f", key + "=" + value])
         return json.loads(gh(*args) or "null")
 
-    process(
-        read_issue(repo, int(number)), json.loads(os.environ["REQUEST"]), actor, write
-    )
+    issue = read_issue(repo, int(number))
+    request = json.loads(os.environ["REQUEST"])
+    if request["action"] in {"warn", "takeover"}:
+        candidate = replay(events_for(issue)).get("candidate")
+        if candidate:
+            pr = json.loads(gh("api", f"{path}/pulls/{candidate['pr']}"))
+            issue["prs"] = (
+                [dict(updatedAt=pr["updated_at"])] if pr["state"] == "open" else []
+            )
+    process(issue, request, actor, write)
 
 
 if __name__ == "__main__":

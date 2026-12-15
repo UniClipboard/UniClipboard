@@ -524,7 +524,7 @@ func (e *Engine) SubscribeEvents(ctx context.Context) (*Subscription, error) {
 	if err != nil {
 		return nil, publicError(err)
 	}
-	return &Subscription{instanceID: sub.Snapshot().InstanceID, sub: sub}, nil
+	return &Subscription{instanceID: api.InstanceID(e.instanceID), sub: sub}, nil
 }
 
 // Snapshot is the state this subscription continues from.

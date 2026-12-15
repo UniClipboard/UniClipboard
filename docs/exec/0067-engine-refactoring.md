@@ -139,3 +139,7 @@ Each entry identifies the parent of the implementing commit. Checkboxes above de
 ### Step 1 (parent `dd6f1bba4`)
 
 All six candidates had only declarations in repository Go files. Removed them and the unused policy import. Both Engine builds passed. Lifecycle, ClipboardEchoE2E and SubscriptionCloseAndLimits passed with the race detector, including the seventeenth subscription and slot reuse.
+
+### Step 2 (parent `c54b05854`)
+
+The Engine now supplies its immutable ID directly. Seven race-enabled subscription and device checks passed. The pre-change benchmark fixture measures subscribe and close without the first public Snapshot. Run `go test ./engine -run "^$" -bench BenchmarkSubscribeDevices -benchtime=100x -count=3`. With 100 devices the median changed from 9,229 to 9,158 allocations and from 491,348 to 457,785 bytes per operation. Median time was 1.75 vs 1.89 ms. No latency improvement claimed.

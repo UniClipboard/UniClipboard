@@ -1,0 +1,13 @@
+{
+  "issue": 3246,
+  "gate": 3,
+  "head": "257b796ff4150b3982119722f5a187de875d02cf",
+  "base": "35668fff2c7709c9f4864f0a171004420dc49097",
+  "result": "passed",
+  "time": "2026-12-15T15:08:49Z",
+  "environment": "macOS and GitHub",
+  "execution": "issue-3246-gate-3-passed-257b796ff415",
+  "harness": "tools/issuebus",
+  "summary": "Independent verification of the explicit rejection and unconditional receipt read after the earlier five counterexamples passed. Real App repeated delivery used a synthetic review.",
+  "pr": 3247
+}

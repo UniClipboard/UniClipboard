@@ -1,0 +1,132 @@
+{
+  "generatedAt": "2026-12-15T17:14:09Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "审计详情中的远端接收时间线卡片新增圆角裁切，并加入浅深主题下检测卡片角部溢出的设计规范场景。",
+  "changedFiles": [
+    "app/desktop/designspec/scenes.toml",
+    "app/desktop/internal/desktopui/audit_view.go",
+    "app/desktop/internal/desktopui/designspec/compiler_test.go",
+    "app/desktop/internal/desktopui/designspec/pixel.go",
+    "app/desktop/internal/desktopui/designspec/spec.go",
+    "app/desktop/internal/desktopui/designspec_test.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "audit",
+      "reason": "审计详情时间线中的远端接收阶段卡片现在使用圆角裁切；新增的场景约束用于检查卡片角部是否覆盖外侧画布。"
+    }
+  ],
+  "reviewHints": [
+    "查看审计详情中的远端接收阶段卡片，确认悬停背景、卡片内容均受圆角边界裁切，不溢出覆盖边框。",
+    "对比浅色与深色主题下四角检测效果，确认角部与相邻画布的颜色比较不会误报。"
+  ],
+  "scenarios": [
+    {
+      "id": "audit-light",
+      "title": "审计日志远端接收时间线卡片圆角（浅色）",
+      "page": "audit",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 5.692710297,
+      "mp4": "audit-light.mp4",
+      "gif": "audit-light.gif",
+      "screenshots": [
+        {
+          "file": "audit-light-01-step-3.png",
+          "name": "step-3",
+          "caption": "检查切换后的远端接收时间线卡片及其圆角边界。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "确认当前审计详情与远端接收记录列表。",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开远端接收记录，查看对应的阶段时间线。",
+          "target": "收到远端内容 · 418.0 KB",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查切换后的远端接收时间线卡片及其圆角边界。",
+          "target": "audit-light-01-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "观察远端接收记录悬停反馈。",
+          "target": "收到远端内容 · 418.0 KB",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "audit-dark",
+      "title": "审计日志远端接收时间线卡片圆角（深色）",
+      "page": "audit",
+      "theme": "dark",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 6.999175306,
+      "mp4": "audit-dark.mp4",
+      "gif": "audit-dark.gif",
+      "screenshots": [
+        {
+          "file": "audit-dark-01-step-3.png",
+          "name": "step-3",
+          "caption": "查看深色主题下远端接收详情时间线卡片的圆角与边缘表现。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "audit-dark-02-step-5.png",
+          "name": "step-5",
+          "caption": "记录悬停状态，并检查卡片角部是否有内容溢出。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "确认当前审计日志列表与详情区域，准备查看远端接收记录。",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "选中远端接收记录，切换到对应的追踪详情。",
+          "target": "收到远端内容 · 418.0 KB",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看深色主题下远端接收详情时间线卡片的圆角与边缘表现。",
+          "target": "audit-dark-01-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停远端接收记录，观察列表项的悬停背景与边框对比。",
+          "target": "收到远端内容 · 418.0 KB",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录悬停状态，并检查卡片角部是否有内容溢出。",
+          "target": "audit-dark-02-step-5.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

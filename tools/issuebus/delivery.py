@@ -69,3 +69,29 @@ def validate_pr(repo, number, candidate, action, data, read=gh, list_open=pages)
             "unconfirmed merge",
         )
     return pr
+
+
+def publication(repo, state, entry, read=gh):
+    """Recheck integration ancestry and published GitHub records at closure."""
+    from urllib.parse import quote
+
+    path = f"repos/{repo}"
+    source = entry["source"]
+    for item in state["prs"].values():
+        comparison = json.loads(
+            read("api", f"{path}/compare/{item['commit']}...{source}")
+        )
+        require(comparison["status"] in {"identical", "ahead"}, "missing integration")
+    if entry["provider"] == "github":
+        tag = quote(entry["version"], safe="")
+        release = json.loads(read("api", f"{path}/releases/tags/{tag}"))
+        require(
+            release["published_at"]
+            and not release["draft"]
+            and release["tag_name"] == entry["version"],
+            "unpublished tag",
+        )
+        commit = json.loads(read("api", f"{path}/commits/{tag}"))
+        require(commit["sha"] == source, "different release source")
+    else:
+        require(entry["provider"] == "attested", "unexpected provider")

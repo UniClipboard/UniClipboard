@@ -1,7 +1,7 @@
 """Replay the PR facts seen across a review and integration."""
 
 import json
-from delivery import validate_pr
+from delivery import validate_pr, publication
 
 
 def main():
@@ -64,6 +64,30 @@ def main():
         results.append(str(err))
     else:
         raise AssertionError("ignored replacement")
+
+    def published(cmd, path):
+        if "/compare/" in path:
+            return '{"status":"ahead"}'
+        if "/releases/" in path:
+            return json.dumps(
+                dict(published_at="2026-12-15", draft=draft, tag_name="v2")
+            )
+        return json.dumps(dict(sha="a" * 40))
+
+    for draft in (True, False):
+        try:
+            publication(
+                "test/repo",
+                dict(prs={"app": data}),
+                dict(version="v2", source="a" * 40, provider="github"),
+                published,
+            )
+        except ValueError as err:
+            assert draft
+            results.append(str(err))
+        else:
+            assert not draft
+            results.append("published")
     print(json.dumps(results))
 
 

@@ -19,9 +19,20 @@ from devloop import (
     labels,
     read_issue,
 )
-from delivery import validate_pr
+from delivery import validate_pr, publication
 from issuebus import utc_now, format_rfc3339, parse_rfc3339, has_recent_pr_activity
 from lifecycle import sha, replay, require, transition
+
+
+def verify_blob(repo, evidence):
+    sha(evidence["blob"])
+    blob = json.loads(gh("api", f"repos/{repo}/git/blobs/{evidence['blob']}"))
+    require(
+        hashlib.sha256(base64.b64decode(blob["content"])).hexdigest()
+        == evidence["sha256"],
+        "receipt mismatch",
+    )
+    return base64.b64decode(blob["content"])
 
 
 def project(issue, write):
@@ -78,6 +89,8 @@ def process(issue, request, actor, write, now=None, repo=None):
             "approve",
             "merge",
             "requeue",
+            "publish",
+            "release",
         },
         "action requires additional evidence",
     )
@@ -114,15 +127,31 @@ def process(issue, request, actor, write, now=None, repo=None):
         for kind, key in (("commits", "head"), ("git/blobs", "blob")):
             obj = json.loads(gh("api", f"repos/{repo}/{kind}/{checkpoint[key]}"))
             require(obj["sha"] == checkpoint[key], "unavailable checkpoint")
+    if action in ("publish", "release"):
+        entries = (
+            [event["data"]] if action == "publish" else result["published"].values()
+        )
+        for entry in entries:
+            publication(repo, result, entry)
+            if action == "release":
+                verify_blob(repo, entry["evidence"])
     if "evidence" in event["data"]:
         evidence = event["data"]["evidence"]
-        sha(evidence["blob"])
-        blob = json.loads(gh("api", f"repos/{repo}/git/blobs/{evidence['blob']}"))
-        require(
-            hashlib.sha256(base64.b64decode(blob["content"])).hexdigest()
-            == evidence["sha256"],
-            "receipt mismatch",
-        )
+        contents = verify_blob(repo, evidence)
+        if action in ("release", "publish"):
+            receipt = json.loads(contents)
+            keys = (
+                ["product", "platform", "channel", "source", "version", "provider"]
+                if action == "publish"
+                else ["versions"]
+            )
+            require(
+                receipt["action"] == action
+                and receipt["result"] == "passed"
+                and receipt["issue"] == issue["number"]
+                and all(receipt[key] == event["data"][key] for key in keys),
+                "receipt scope mismatch",
+            )
     payload = (
         json.dumps(event, sort_keys=True, ensure_ascii=True)
         .replace("<", "\\u003c")
@@ -161,6 +190,8 @@ def main():
 
     issue = read_issue(repo, int(number))
     request = json.loads(os.environ["REQUEST"])
+    if request["action"] in {"publish", "release", "cancel"}:
+        require(permission["permission"] == "admin", "maintainer confirmation required")
     if request["action"] in {"warn", "takeover"}:
         candidate = replay(events_for(issue)).get("candidate")
         if candidate:

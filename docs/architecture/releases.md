@@ -83,6 +83,13 @@ paths:
 
 ## Current implementation
 
+Managed issues track publication separately from build and upload. The
+[delivery checks](../../tools/issuebus/delivery.py) require release source
+ancestry for each merged outcome. GitHub releases require a published tag.
+External channels rely on an administrator's explicit publication receipt.
+Closing a release-bound issue also requires a post-release receipt covering
+the published versions. These operations never publish a build.
+
 `release/products.toml` owns the standalone product metadata and declares the joint build targets and Desktop update key. CLI and Desktop have separate build and delivery controllers. A joint workflow coordinates both products. Android and iOS have independent release workflows and metadata.
 
 Engine owns the baseline sync compatibility version. CLI native smoke reads it from the archived `unicd` before recording it in the target receipt, and Desktop consumes that exact CLI build. Android and iOS candidate generation reads the compiled value in the native Engine libraries inside each packaged app. The [release contract](../contracts/release-contract.md) defines artifact evidence and channel validation.

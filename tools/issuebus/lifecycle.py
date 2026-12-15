@@ -208,7 +208,18 @@ def apply(state, request):
                 and string(data["version"]),
                 "invalid publication",
             )
-            state["published"][data["channel"]] = data["version"]
+            require(
+                data["provider"] in ("github", "attested")
+                and string(data["product"])
+                and string(data["platform"]),
+                "invalid release identity",
+            )
+            require(
+                data["evidence"]["result"] == "passed"
+                and data["evidence"]["head"] == sha(data["source"]),
+                "publication not verified",
+            )
+            state["published"][data["channel"]] = data
         else:
             require(
                 action in EDGES and phase in EDGES[action][0],
@@ -291,6 +302,12 @@ def apply(state, request):
             elif action == "release":
                 require(
                     set(state["channels"]) == set(state["published"]), "missing channel"
+                )
+                require(
+                    data["versions"]
+                    == {k: v["version"] for k, v in state["published"].items()}
+                    and data["evidence"]["result"] == "passed",
+                    "post-release verification missing",
                 )
                 state["closed"] = True
             if action in {"repair", "plan", "merge", "requeue"}:

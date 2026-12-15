@@ -112,10 +112,27 @@ def main():
     assert deliver(2)["phase"] == "ready"
     send("release", deny=True)
     assert not deliver(3)["closed"]
-    send("publish", channel="desktop/stable", version="2.0")
+
+    def published(platform):
+        send(
+            "publish",
+            channel=platform + "/stable",
+            version="2.0",
+            product="unic",
+            platform=platform,
+            source="b" * 40,
+            provider="attested",
+            evidence=evidence("b" * 40),
+        )
+
+    published("desktop")
     send("release", deny=True)
-    send("publish", channel="ios/stable", version="2.0")
-    assert send("release")["closed"]
+    published("ios")
+    assert send(
+        "release",
+        versions={"desktop/stable": "2.0", "ios/stable": "2.0"},
+        evidence=evidence("b" * 40),
+    )["closed"]
     print(
         json.dumps(
             {"merge": small, "release": events, "rejections": rejected},

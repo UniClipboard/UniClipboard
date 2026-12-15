@@ -1,0 +1,20 @@
+{
+  "base": "35668fff2c7709c9f4864f0a171004420dc49097",
+  "environment": "macOS and GitHub",
+  "execution": "issue-3246-gate-1-35668fff2c77",
+  "failures": [
+    "missing required checks",
+    "forged, resolved or obsolete feedback",
+    "retry after partial enrollment",
+    "incorrect or missing usage counters",
+    "unreachable or conflicting receipts",
+    "workflow failure misreported as success"
+  ],
+  "gate": 1,
+  "harness": "tools/issuebus",
+  "head": "35668fff2c7709c9f4864f0a171004420dc49097",
+  "issue": 3246,
+  "result": "passed",
+  "summary": "Keep required checks blocking. Only verified optional CodeRabbit results can be advisory. Track late actionable comments using default-branch code and App-confirmed triage. Add compact completion, batch receipts and per-gate cost reports. Verify isolation, retries, duplicates and incomplete counters before deployment.",
+  "time": "2026-12-15T14:40:02Z"
+}

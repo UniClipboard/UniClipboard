@@ -111,7 +111,7 @@ var codeToReason = map[api.Code]string{
 	api.CodeSourceChanged:  audit.ReasonSourceChanged,
 	api.CodeUnavailable:    audit.ReasonTransportError,
 	api.CodeSuspended:      audit.ReasonTransportError,
-	api.CodeLANUnreachable: audit.ReasonTransportError,
+	api.CodeLANUnreachable: audit.ReasonLANUnreachable,
 }
 
 func MapCodeToReason(code api.Code) string {

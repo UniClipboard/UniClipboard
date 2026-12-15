@@ -77,6 +77,7 @@ export function IconToggleRow({
   label,
   description,
   isOn,
+  disabled = false,
   onIsOnChange,
 }: {
   testID?: string;
@@ -85,12 +86,23 @@ export function IconToggleRow({
   label: string;
   description?: string;
   isOn: boolean;
+  disabled?: boolean;
   onIsOnChange: (v: boolean) => void;
 }) {
   return (
-    <HStack spacing={12} modifiers={[frame({ maxWidth: Infinity })]}>
+    <HStack
+      spacing={12}
+      modifiers={[frame({ maxWidth: Infinity }), ...(disabled ? [opacity(0.5)] : [])]}
+    >
       <SettingsIconTile systemName={icon} color={iconColor} />
-      <SettingsToggle testID={testID} isOn={isOn} onIsOnChange={onIsOnChange}>
+      <SettingsToggle
+        testID={testID}
+        isOn={isOn}
+        modifiers={disabled ? [disabledModifier(true)] : undefined}
+        onIsOnChange={(next) => {
+          if (!disabled) onIsOnChange(next);
+        }}
+      >
         <VStack alignment="leading" spacing={2}>
           <SwiftUIText>{label}</SwiftUIText>
           {description ? (

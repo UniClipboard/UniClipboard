@@ -90,7 +90,11 @@ Individual signal switches support hot reload. See [Diagnostics and Logs](./diag
 
 ### `[sync.lan_direct]`
 
-`enabled` defaults to `true`. Both devices must enable it for [LAN Direct](../core-features/sync).
+`enabled` defaults to `true`. Both peers must support [LAN Direct](../core-features/sync). A custom outbound policy can select LAN Direct even when this switch is off.
+
+### `[sync.transport_policy]`
+
+`enabled` defaults to `false`, which keeps the default routing rules. The three options `p2p`, `cloud`, and `lan_direct` each default to `true`. When you enable the policy, keep at least one option on. Unic sends only over selected routes. The `lan_direct` option overrides the general LAN switch for sending. The `cloud` option still requires a configured and enabled relay. The policy does not block incoming transfers or disable peer signaling.
 
 ### `[sync.relay]`
 

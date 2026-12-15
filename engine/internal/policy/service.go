@@ -233,7 +233,7 @@ func (s *Store) UpdateSettings(ctx context.Context, rt *lifecycle.Lifetime, expe
 		return s.SettingsLocked(), rt.SettingsRevision(), nil
 	}
 	toggled := value.Sync.Enabled != s.Settings.Sync.Enabled
-	lanDisabled := !value.Sync.LanDirect.Enabled || !value.Sync.Enabled
+	lanDisabled := !LanListenerEnabled(value.Sync) || !value.Sync.Enabled
 	storageChanged = value.Storage != s.Settings.Storage
 	hooks.SetStorageLimit(value.Storage.MaxBytes)
 	rt.AdvanceSettingsRevision()

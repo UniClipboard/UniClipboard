@@ -9,6 +9,7 @@ import {
   derivePeerPhase,
   derivePeerProgress,
   isTerminalOperation,
+  transferSlotsForSheet,
   useTransferProgressStore,
   type TransferContentKind,
   type TransferDeviceSlot,
@@ -48,14 +49,9 @@ export function useHistorySend(
   const [localSlots, setLocalSlots] = useState<Record<string, TransferDeviceSlot>>({});
   const [localOperations, setLocalOperations] = useState<Record<string, EngineOperation>>({});
 
-  const storeMatchesCurrent = Boolean(
-    handoffToStore &&
-      storeJob &&
-      ((sendSession && storeJob.sendSession === sendSession) ||
-        (historyID && storeJob.item?.profileHash === historyID)),
-  );
-  const slots = storeMatchesCurrent && storeJob ? storeJob.slots : localSlots;
-  const operations = storeMatchesCurrent && storeJob ? storeJob.operations : localOperations;
+  const storeSlots = transferSlotsForSheet(storeJob, historyID, sendSession);
+  const slots = storeSlots ?? localSlots;
+  const operations = storeSlots && storeJob ? storeJob.operations : localOperations;
 
   useEffect(() => {
     if (visible) return;

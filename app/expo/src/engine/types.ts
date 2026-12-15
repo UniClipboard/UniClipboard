@@ -446,10 +446,18 @@ export interface CloudRelayUsageSnapshot {
   fetched_at_ms: number;
 }
 
+export interface TransportPolicySettings {
+  enabled: boolean;
+  p2p: boolean;
+  cloud: boolean;
+  lan_direct: boolean;
+}
+
 export interface SyncSettings {
   directories: DirectorySyncSettings;
   relay?: RelaySyncSettings;
   lan_direct: { enabled: boolean };
+  transport_policy?: TransportPolicySettings;
   cross_network_file_max_bytes: number;
   enabled: boolean;
   automatic: boolean;

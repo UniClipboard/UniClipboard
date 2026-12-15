@@ -12,6 +12,7 @@ paths:
   - bindings/mobile/migration.go
   - engine/api/transfers.go
   - engine/internal/content/
+  - engine/internal/transport/links.go
   - engine/internal/transport/lan/
   - engine/internal/transport/relay/
   - engine/api/directory
@@ -331,7 +332,7 @@ See [observability](observability.md) and its [contract](../contracts/observabil
 | `engine/internal/clipboard/` | Observation epoch/sequence checkpoint, single-slot apply tickets, echo suppression, and history restore sync |
 | `engine/internal/delivery/` | Outbound dispatch host, backend selection, peer/plugin backends, LAN Direct outbound/control, Relay fleet/shared/continuation/hedging, and history sync projection |
 | `engine/internal/receive/` | Unified inbound admission, deduplication, P2P/LAN/Relay/external/temporary-transfer installation, discard arbitration, and Received inbox |
-| `engine/internal/transport/lan/`, `engine/internal/transport/relay/` | Protocol-level LAN HTTP/2 + control I/O and Relay chunk assembly, uploads/downloads, mailbox fleet, and probes |
+| `engine/internal/transport/` | Peer path selection and acknowledgements, LAN HTTP/2 and control messages, relay chunk assembly, uploads, downloads, mailbox fleet and probes |
 | `engine/internal/observability/` | Redacted audit recorder/export, diagnostics, product events, tracing hooks, and bounded performance sampling |
 | `internal/imagecapture/`, `internal/nativeboard/`, `internal/clipboardintegration/` | Encoded image choice, native desktop read and failure baseline |
 | `bindings/mobile/capture.go`, `app/expo/modules/unic-engine/`, `app/expo/targets/keyboard/`, `app/expo/ios-intents/` | Shared mobile decision, bounded representation import and native capture routes |

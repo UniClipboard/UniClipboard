@@ -68,6 +68,14 @@ tracks host application tickets and reports. A local commit need not create a di
 prove a host write. History retention and content lease lifetime are
 separate. See the [pipeline](pipeline.md) and [Engine contract](../contracts/engine-contract.md).
 
+Runtime coordinates the owners under the lifecycle lock. History owns its
+expiry timer. Clipboard invalidates pending applications and observations on
+suspension. Runtime retires the generation before it cancels work, drains
+commits and stops the relay and enrichment workers. Stop waits for workers
+before stopping timers. Close drains admitted calls and holds the plugin
+change lock through teardown. The plugin manager releases directory locks after
+storage closes. Runtime releases the profile lock last.
+
 The [public data contracts](../contracts/engine-contract.md#public-data-contracts)
 live in `engine/api`. Hosts and Engine services import this package directly for shared types and constants. The root SDK exposes operations and manages resource lifetimes.
 The SDK and services share host capability interfaces for file sources,

@@ -616,8 +616,8 @@ func (s *Service) StopLANPeer(deviceID string) {
 	s.eachLAN(s.PeerProcs(), func(b *PeerBackend) { b.lan.Bridge.StopPeer(deviceID, false, true) })
 }
 
-func (s *Service) StopAllLANLocked(keepAvailable bool) {
-	s.eachLAN(s.PeerProcs(), func(b *PeerBackend) { b.lan.Bridge.Stop(keepAvailable) })
+func (s *Service) StopAllLANLocked() {
+	s.eachLAN(s.PeerProcs(), func(b *PeerBackend) { b.lan.Bridge.Stop(false) })
 }
 
 func (s *Service) StopLANOnPolicyChangeLocked(lanDisabled bool) {

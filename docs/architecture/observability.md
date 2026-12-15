@@ -5,6 +5,7 @@ paths:
   - engine/internal/observability/
   - engine/devices.go
   - engine/internal/delivery/
+  - engine/internal/transport/links.go
   - engine/internal/clipboard/restore_service.go
   - internal/clipboardintegration
   - tools/package
@@ -88,6 +89,7 @@ observability service share the `api.Tracer` interface. The contract package own
 trace details, step metadata, receive evidence, availability and collection
 gap windows. The recorder returns fresh gap snapshots. The capture service
 reads only the source identifier and platform from the host application.
+Transport resolves peer path evidence for both Delivery and Receive.
 The audit store sanitizes route labels
 and clears transport paths on relay evidence before recording them.
 Background sampling builds caller-owned process and session summaries directly.

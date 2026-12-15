@@ -112,7 +112,13 @@ func (s *Service) State() *State { return &s.state }
 func (s *Service) CheckpointLocked() (string, uint64) { return s.state.Checkpoint() }
 func (s *Service) ForgetPeerLocked(peer string)       { s.state.ForgetPeer(peer) }
 func (s *Service) ResetEchoesLocked()                 { s.state.ResetEchoes() }
-func (s *Service) ResetObservationsLocked()           { s.state.ResetObservations() }
+
+// SuspendLocked retires pending writes and observations before catch-up is deferred.
+func (s *Service) SuspendLocked() {
+	s.InvalidateApplyLocked(false)
+	s.state.ResetObservations()
+}
+
 func (s *Service) RememberEchoLocked(r Receipt, now time.Time) {
 	s.state.Remember(r, now)
 }

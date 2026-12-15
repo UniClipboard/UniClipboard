@@ -10,7 +10,7 @@ paths:
   - engine/internal/devices/service.go
   - engine/internal/delivery/reconnect_catchup.go
   - engine/internal/delivery/relay_send.go
-  - engine/internal/delivery/relay_fleet.go
+  - engine/internal/transport/relay/manager.go
   - engine/internal/delivery/peer_backend.go
   - engine/internal/delivery/backend_status.go
   - engine/internal/policy/service.go

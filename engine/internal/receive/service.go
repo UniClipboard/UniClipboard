@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"sync"
 	"time"
@@ -227,6 +228,9 @@ func (s *Service) RecvDir() string     { return filepath.Join(s.inboxDir, conten
 func (s *Service) lanStateDir() string { return filepath.Join(s.dataDir, "lan-resume") }
 
 func (s *Service) Inbox() *Inbox[*Receipt] { return &s.inbox }
+
+// RemoveRecvDir removes transfer staging after workers and content handles close.
+func (s *Service) RemoveRecvDir() { _ = os.RemoveAll(s.RecvDir()) }
 
 // StopInboxLocked stops the receipt expiry timer under Runtime.Lock.
 func (s *Service) StopInboxLocked() { s.inbox.Stop() }

@@ -215,6 +215,14 @@ func (m *Manager[B, P]) NotifyObservers(kind string, objectIDs ...string) {
 	m.reg.Chain.Notify(kind, objectIDs...)
 }
 
+// ReleaseDirsLocked detaches the closed plugin generations before releasing
+// their directories. The caller holds both the change lock and runtime lock.
+func (m *Manager[B, P]) ReleaseDirsLocked() error {
+	closed := m.reg.Ordered
+	m.reg.Ordered, m.reg.Index = nil, nil
+	return closed.ReleaseDirs()
+}
+
 // CloseAll drains observers and closes all active plugins in reverse order.
 func (m *Manager[B, P]) CloseAll(ctx context.Context) {
 	m.reg.Close(ctx, m.host.PrepareClose)

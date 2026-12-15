@@ -22,7 +22,6 @@ import (
 
 // The clock is wall time. A backward jump delays expiry but cannot revive a deletion.
 var Now = time.Now
-var SweepEvery = 30 * time.Second
 
 // Records shares the profile store with the other use cases. Visibility spans
 // publication of a new record and its associated engine state. Writer serializes
@@ -47,7 +46,6 @@ type Records struct {
 	Bytes      atomic.Int64
 	Visibility sync.RWMutex
 	Writer     sync.Mutex
-	timer      *time.Timer
 }
 
 // Configure wires History's host reference resolver, migration mode flag, and
@@ -122,18 +120,6 @@ func Open(dataDir, instance string, st *store.Store, maxBytes int64) (*Records, 
 	}
 	_, _ = st.InterruptPending(time.Now().UnixMilli())
 	return h, ids, nil
-}
-
-// The lifecycle lock guards both timer operations and admission of the tick.
-func (h *Records) Schedule(tick func()) {
-	h.StopSweep()
-	h.timer = time.AfterFunc(SweepEvery, tick)
-}
-
-func (h *Records) StopSweep() {
-	if h.timer != nil {
-		h.timer.Stop()
-	}
 }
 
 func (h *Records) BeginPublication() func() {

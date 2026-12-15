@@ -91,38 +91,51 @@ func TestLifetimeAdmissionAndSettingsRevision(t *testing.T) {
 	}
 }
 
+// startupOwners holds enrichment startup open while a suspension competes
+// for the runtime gate. Other lifecycle operations have no external effects.
+type startupOwners struct {
+	entered, release chan struct{}
+}
+
+func (o *startupOwners) Start(context.Context)                   { close(o.entered); <-o.release }
+func (*startupOwners) Stop()                                     {}
+func (*startupOwners) Reconcile()                                {}
+func (*startupOwners) HasPeerProcsLocked() bool                  { return false }
+func (*startupOwners) SupportsRuntimeGenerationLocked() bool     { return false }
+func (*startupOwners) StopAllLANLocked()                         {}
+func (*startupOwners) ReconcileLAN(bool)                         {}
+func (*startupOwners) SyncPeerStates()                           {}
+func (*startupOwners) ScheduleLANSweepLocked()                   {}
+func (*startupOwners) StopLANSweepLocked()                       {}
+func (*startupOwners) ScheduleSweepLocked()                      {}
+func (*startupOwners) StopSweepLocked()                          {}
+func (*startupOwners) ScheduleCandidateRetryLocked()             {}
+func (*startupOwners) StopCandidateRetryLocked()                 {}
+func (*startupOwners) ResetEchoesLocked()                        {}
+func (*startupOwners) InvalidateApplyLocked(bool)                {}
+func (*startupOwners) SuspendLocked()                            {}
+func (*startupOwners) EmitCancelledApply(context.Context)        {}
+func (*startupOwners) DeferCatchupApplicationsLocked()           {}
+func (*startupOwners) StopInboxLocked()                          {}
+func (*startupOwners) ClearInboxLocked()                         {}
+func (*startupOwners) RemoveRecvDir()                            {}
+func (*startupOwners) Publish([]api.ObjectRef, ...api.EventKind) {}
+func (*startupOwners) Close()                                    {}
+func (*startupOwners) NotifyObservers(string, ...string)         {}
+func (*startupOwners) CloseAll(context.Context)                  {}
+func (*startupOwners) ReleaseDirsLocked() error                  { return nil }
+
 func TestSuspendDuringStartCancelsRun(t *testing.T) {
 	rt := New()
-	enteredEnrich := make(chan struct{})
-	releaseEnrich := make(chan struct{})
-	noop := func() {}
+	owners := &startupOwners{entered: make(chan struct{}), release: make(chan struct{})}
 	ctrl := NewController(rt, ControllerHooks{
-		SyncEnabledLocked:             func() bool { return true },
-		SupportsRuntimeGenerationLock: func() bool { return false },
-		ScheduleSweepLocked:           noop,
-		StartEnrichment: func(context.Context) {
-			close(enteredEnrich)
-			<-releaseEnrich
-		},
-		StopEnrichment:          noop,
-		ReconcileLAN:            func(bool) {},
-		StopAllLANLocked:        func(bool) {},
-		SyncPeerStates:          noop,
-		ReconcileRelay:          noop,
-		StopRelay:               noop,
-		ResetEchoesLocked:       noop,
-		InvalidateApplyLocked:   func(bool) {},
-		ResetObservationsLocked: noop,
-		DeferCatchupLocked:      noop,
-		EmitCancelledApply:      func(context.Context) {},
-		CommitLifecycleLocked:   noop,
-		CommitRuntimeLocked:     noop,
-		NotifyAppStarted:        noop,
+		SyncEnabledLocked: func() bool { return true },
+		Peers:             owners, Relay: owners, Enrichment: owners, History: owners, Candidates: owners,
+		Clipboard: owners, Receive: owners, Events: owners, Plugins: owners,
 	})
-
 	startDone := make(chan error, 1)
 	go func() { startDone <- ctrl.Start(t.Context()) }()
-	<-enteredEnrich
+	<-owners.entered
 
 	rt.Lock()
 	phase, hasRun := rt.Phase(), rt.Run() != nil
@@ -140,7 +153,7 @@ func TestSuspendDuringStartCancelsRun(t *testing.T) {
 	case <-time.After(50 * time.Millisecond):
 	}
 
-	close(releaseEnrich)
+	close(owners.release)
 	if err := <-startDone; err != nil {
 		t.Fatalf("Start: %v", err)
 	}

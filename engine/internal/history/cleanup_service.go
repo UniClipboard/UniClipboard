@@ -2,6 +2,7 @@ package history
 
 import (
 	"context"
+	"time"
 
 	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/events"
@@ -27,6 +28,7 @@ type MaintainerConfig struct {
 // Maintainer owns history retention cleanup, periodic expiry sweeps, and
 // default file-cache reconciliation.
 type Maintainer struct {
+	timer      *time.Timer
 	rt         *lifecycle.Lifetime
 	ev         *events.Stream
 	pol        *syncpolicy.Store
@@ -124,8 +126,23 @@ func (m *Maintainer) SweepExpired() []string {
 	return m.hist.expireLocked()
 }
 
-// SweepTick runs one periodic history expiry, cache reap, and retention cleanup tick.
-func (m *Maintainer) SweepTick() {
+var SweepEvery = 30 * time.Second
+
+// The lifecycle lock guards timer replacement and admission of each tick.
+func (m *Maintainer) ScheduleSweepLocked() {
+	m.StopSweepLocked()
+	m.timer = time.AfterFunc(SweepEvery, m.sweepTick)
+}
+
+func (m *Maintainer) StopSweepLocked() {
+	if m.timer != nil {
+		m.timer.Stop()
+		m.timer = nil
+	}
+}
+
+// sweepTick runs one periodic history expiry, cache reap, and retention cleanup tick.
+func (m *Maintainer) sweepTick() {
 	m.rt.Lock()
 	if m.rt.Phase() != api.LifecycleRunning {
 		m.rt.Unlock()
@@ -145,7 +162,7 @@ func (m *Maintainer) SweepTick() {
 		m.ev.Publish(historyRefs(expired), api.EventHistory)
 	}
 	if m.rt.Phase() == api.LifecycleRunning {
-		m.hist.Schedule(m.SweepTick)
+		m.ScheduleSweepLocked()
 	}
 	m.rt.Unlock()
 	m.notifyObservers(plugin.EventExpired, expired...)

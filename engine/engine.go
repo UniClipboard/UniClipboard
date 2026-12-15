@@ -15,9 +15,7 @@ package engine
 import (
 	"cmp"
 	"context"
-	"errors"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"time"
 
@@ -41,7 +39,6 @@ import (
 	"github.com/uniclipboard/unic/internal/identity"
 	"github.com/uniclipboard/unic/internal/startuptrace"
 	"github.com/uniclipboard/unic/internal/store"
-	"github.com/uniclipboard/unic/plugin"
 	"github.com/uniclipboard/unic/plugin/rpc"
 )
 
@@ -372,51 +369,10 @@ func assembleEngine(
 	})
 	e.ctrl = lifecycle.NewController(rt, lifecycle.ControllerHooks{
 		Store: st, Logger: opts.Logger, Lock: lock, MigrationMode: opts.MigrationMode,
-		SyncEnabledLocked:             func() bool { return pol.Settings.Sync.Enabled },
-		HasPeerProcsLocked:            e.deliv.HasPeerProcsLocked,
-		SupportsRuntimeGenerationLock: e.deliv.SupportsRuntimeGenerationLocked,
-		ScheduleSweepLocked: func() {
-			hist.Schedule(e.maint.SweepTick)
-			e.deliv.ScheduleLANSweepLocked()
-			e.dev.ScheduleCandidateRetryLocked()
-		},
-		StopSweepLocked: func() {
-			hist.StopSweep()
-			e.deliv.StopLANSweepLocked()
-			e.dev.StopCandidateRetryLocked()
-		},
-		StartEnrichment:         e.enrich.Start,
-		StopEnrichment:          e.enrich.Stop,
-		ReconcileLAN:            e.deliv.ReconcileLAN,
-		StopAllLANLocked:        e.deliv.StopAllLANLocked,
-		SyncPeerStates:          e.deliv.SyncPeerStates,
-		ReconcileRelay:          e.deliv.Relay.Reconcile,
-		StopRelay:               e.deliv.Relay.Stop,
-		ResetEchoesLocked:       e.clip.ResetEchoesLocked,
-		InvalidateApplyLocked:   e.clip.InvalidateApplyLocked,
-		ResetObservationsLocked: e.clip.ResetObservationsLocked,
-		DeferCatchupLocked:      e.recv.DeferCatchupApplicationsLocked,
-		EmitCancelledApply:      e.clip.EmitCancelledApply,
-		StopOffersTimerLocked:   e.offers.StopTimerLocked,
-		StopInboxLocked:         e.recv.StopInboxLocked,
-		ClearInboxLocked:        e.recv.ClearInboxLocked,
-		CommitLifecycleLocked:   func() { ev.Publish(nil, api.EventLifecycle) },
-		CommitRuntimeLocked:     func() { ev.Publish(nil, api.EventRuntime, api.EventCapabilities) },
-		NotifyAppStarted:        func() { e.plugs.NotifyObservers(plugin.EventAppStarted, "") },
-		NotifyAppShutdown:       func() { e.plugs.NotifyObservers(plugin.EventAppShutdown, "") },
-		AcquirePluginChangeLock: reg.Changes.Lock,
-		ReleasePluginChangeLock: reg.Changes.Unlock,
-		CloseEventsLocked:       ev.Close,
-		StopObs:                 obs.Stop,
-		ClosePlugins:            e.plugs.CloseAll,
-		CloseContent:            cs.Close,
-		RemoveRecvDir:           func() { _ = os.RemoveAll(e.recv.RecvDir()) },
-		CloseStorage:            func() error { return errors.Join(obs.Close(), st.Close()) },
-		ReleasePluginDirsLocked: func() error {
-			closed := reg.Ordered
-			reg.Ordered, reg.Index = nil, nil
-			return closed.ReleaseDirs()
-		},
+		SyncEnabledLocked: func() bool { return pol.Settings.Sync.Enabled },
+		Peers:             e.deliv, Relay: fleet, History: e.maint, Enrichment: e.enrich, Candidates: e.dev,
+		Clipboard: e.clip, Receive: e.recv, Events: ev, Plugins: e.plugs, PluginChanges: &reg.Changes,
+		Observation: obs, StopOffersTimerLocked: e.offers.StopTimerLocked, CloseContent: cs.Close,
 	})
 	return e
 }

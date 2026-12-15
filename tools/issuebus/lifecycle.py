@@ -13,6 +13,8 @@ EDGES = {
     "plan": ({"triage", "verifying", "in-progress", "in-review"}, "planning"),
     "ready": ({"triage", "planning"}, "ready"),
     "claim": ({"ready"}, "in-progress"),
+    "handoff": ({"in-progress"}, "ready"),
+    "resume": ({"ready"}, "in-progress"),
     "check": ({"in-progress"}, "verifying"),
     "verify": ({"verifying"}, "in-review"),
     "repair": ({"verifying", "in-review", "verified"}, "in-progress"),
@@ -43,7 +45,7 @@ def lease(state, request):
     action = request["action"]
     now = parse_rfc3339(request["at"])
     require(now is not None, "invalid time")
-    if action != "claim":
+    if action not in ("claim", "resume"):
         require(
             state.get("owner") and request["data"]["generation"] == state["generation"],
             "stale generation",
@@ -68,7 +70,7 @@ def lease(state, request):
             )
         else:
             require(state["owner"] == request["actor"], "wrong owner")
-    if action in ("claim", "takeover"):
+    if action in ("claim", "takeover", "resume"):
         state["generation"] = state.get("generation", 0) + 1
     state.update(
         owner=request["actor"],
@@ -94,6 +96,14 @@ def apply(state, request):
     )
     if phase is None:
         require(action == "create", "missing creation")
+        deps = data.get("dependencies", [])
+        require(
+            isinstance(deps, list)
+            and all(type(n) is int and n > 0 for n in deps)
+            and len(set(deps)) == len(deps),
+            "invalid dependencies",
+        )
+        state["dependencies"] = deps
         required = data["required"]
         require(
             isinstance(required, list)
@@ -143,8 +153,23 @@ def apply(state, request):
                 action in EDGES and phase in EDGES[action][0],
                 f"illegal {phase} -> {action}",
             )
-            if action == "claim":
+            if action in ("claim", "resume"):
+                require(
+                    ("checkpoint" in state) == (action == "resume"),
+                    "checkpoint required for resume",
+                )
                 lease(state, request)
+                if action == "resume":
+                    require(
+                        data["head"] == state["checkpoint"]["head"], "wrong checkpoint"
+                    )
+                    state["resumed"] = state.pop("checkpoint")
+            elif action == "handoff":
+                lease(state, request)
+                state["checkpoint"] = dict(
+                    head=sha(data["head"]), blob=sha(data["blob"])
+                )
+                state["owner"] = None
             elif action == "check":
                 lease(state, request)
                 pr = data["pr"]

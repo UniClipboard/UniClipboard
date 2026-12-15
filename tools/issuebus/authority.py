@@ -6,7 +6,17 @@ import re
 import sys
 from urllib.parse import quote
 
-from devloop import HOLDS, MANAGED, MARKER, events_for, gh, inspect, labels, read_issue
+from devloop import (
+    HOLDS,
+    MANAGED,
+    MARKER,
+    dependencies,
+    events_for,
+    gh,
+    inspect,
+    labels,
+    read_issue,
+)
 from issuebus import utc_now, format_rfc3339, parse_rfc3339, has_recent_pr_activity
 from lifecycle import replay, require, transition
 
@@ -23,7 +33,7 @@ def project(issue, write):
         write("PATCH", "", state="closed")
 
 
-def process(issue, request, actor, write, now=None):
+def process(issue, request, actor, write, now=None, repo=None):
     require(MANAGED in labels(issue), "issue not enrolled")
     require(not labels(issue) & HOLDS, "explicit hold")
     history = events_for(issue)
@@ -52,6 +62,8 @@ def process(issue, request, actor, write, now=None):
             "block",
             "unblock",
             "claim",
+            "handoff",
+            "resume",
             "cancel",
             "warn",
             "renew",
@@ -66,6 +78,17 @@ def process(issue, request, actor, write, now=None):
             "active PR",
         )
     result = transition(history, event)
+    action = event["action"]
+    if action in ("create", "claim", "resume", "merge", "release"):
+        pending = dependencies(
+            issue["number"], result["dependencies"], lambda n: read_issue(repo, n)
+        )
+        require(action == "create" or not pending, "pending dependency")
+    if action in ("handoff", "resume"):
+        checkpoint = result["checkpoint" if action == "handoff" else "resumed"]
+        for kind, key in (("commits", "head"), ("git/blobs", "blob")):
+            obj = json.loads(gh("api", f"repos/{repo}/{kind}/{checkpoint[key]}"))
+            require(obj["sha"] == checkpoint[key], "unavailable checkpoint")
     payload = (
         json.dumps(event, sort_keys=True, ensure_ascii=True)
         .replace("<", "\\u003c")
@@ -111,7 +134,7 @@ def main():
             issue["prs"] = (
                 [dict(updatedAt=pr["updated_at"])] if pr["state"] == "open" else []
             )
-    process(issue, request, actor, write)
+    process(issue, request, actor, write, repo=repo)
 
 
 if __name__ == "__main__":

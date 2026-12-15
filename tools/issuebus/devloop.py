@@ -70,7 +70,37 @@ def read_issue(repo, number):
     return issue
 
 
-def inspect(issue):
+def dependencies(number, deps, lookup):
+    pending = set()
+    stack = {number}
+    visited = set()
+
+    def visit(child):
+        require(child not in stack, "dependency cycle")
+        if child in visited:
+            return
+        issue = lookup(child)
+        state = replay(events_for(issue))
+        require(state["revision"], "unmanaged dependency")
+        if (
+            not state["closed"]
+            or state["phase"] == "cancelled"
+            or issue["state"] != "closed"
+            or labels(issue) & HOLDS
+        ):
+            pending.add(child)
+        stack.add(child)
+        for nested in state["dependencies"]:
+            visit(nested)
+        stack.remove(child)
+        visited.add(child)
+
+    for child in deps:
+        visit(child)
+    return sorted(pending)
+
+
+def inspect(issue, lookup=None):
     actual = labels(issue)
     state = replay(events_for(issue))
     require(state["revision"], "no confirmed history")
@@ -87,7 +117,19 @@ def inspect(issue):
             ]
             if missing and state["phase"] == "merged":
                 actions = ["publish"]
+    pending = (
+        dependencies(issue["number"], state["dependencies"], lookup)
+        if lookup
+        else state["dependencies"]
+    )
+    if state["phase"] == "ready" and "claim" in actions:
+        actions = ["resume" if "checkpoint" in state else "claim"]
+    if pending:
+        actions = [
+            a for a in actions if a not in {"claim", "resume", "merge", "release"}
+        ]
     return dict(
+        pending_dependencies=pending,
         number=issue["number"],
         state=state,
         holds=holds,
@@ -163,17 +205,26 @@ def main():
             ]
         )
         issues = [read_issue(repo, n) for n in numbers]
+    index = {i["number"]: i for i in issues}
+
+    def lookup(n):
+        if n not in index and not args.fixture:
+            index[n] = read_issue(repo, n)
+        return index[n]
+
     if args.cmd == "scan":
         return [
             row
             for issue in issues
             if MANAGED in labels(issue)
             and issue["state"] == "open"
-            and "claim" in (row := inspect(issue))["actions"]
+            and {"claim", "resume"}.intersection(
+                (row := inspect(issue, lookup))["actions"]
+            )
         ]
     matches = [item for item in issues if item["number"] == number]
     require(len(matches) == 1, "expected one issue")
-    result = inspect(matches[0])
+    result = inspect(matches[0], lookup)
     if args.cmd == "status":
         return result
     return result["actions" if args.cmd == "next" else "drift"]

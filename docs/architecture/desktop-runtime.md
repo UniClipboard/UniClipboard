@@ -247,6 +247,9 @@ Trace IDs and structured evidence retain their stored values.
 The **Received from peer** filter selects remote-origin traces, including
 size-limit rejections. A rejected header has no retained content, history ID,
 or receive-path evidence; its timeline shows the `size_limit` reason.
+Clipboard timeline cards clip the header hover fill and expanded body to the
+10 DIP corner radius. DesignSpec checks all four corners against the adjacent
+canvas in the hovered remote receive stage.
 The remote receive timeline shows the observed payload route, the underlying
 P2P transport path (`direct`, `derp`, `peer_relay`, or `unknown`) when
 available, and per-path bytes, chunks, and reception times. Sync target pills

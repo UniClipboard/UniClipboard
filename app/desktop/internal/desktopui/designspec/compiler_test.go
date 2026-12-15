@@ -145,7 +145,10 @@ func validBaseSpec() (LawsFile, InteractionsFile, ScenesFile) {
 		Scenes: []SceneSpec{{
 			ID:                     "history",
 			MinInteractiveControls: 1,
-		}, {ID: "devices:local"}, {ID: "plugins:market"}, {ID: "plugins:preview"}},
+		}, {ID: "devices:local"}, {ID: "plugins:market"}, {ID: "plugins:preview"}, {
+			ID: "audit:timeline", Anchors: []AnchorSpec{{ID: "stage", Role: "region", NameKey: "① Receive · 远端接收"}},
+			Constraints: []ConstraintSpec{{ID: "SPEC-PIX-CORNER-OVERFLOW", Rule: "rounded_corners", Target: "stage"}},
+		}},
 	}
 	return laws, interactions, scenes
 }
@@ -174,6 +177,7 @@ func TestAntiTamperRejectsLoosenedBounds(t *testing.T) {
 				l.Geometry.MinInputWidthRoles = []string{"text_field"}
 			},
 		},
+		{name: "missing_corner_probe", mutate: func(_ *LawsFile, _ *InteractionsFile, s *ScenesFile) { s.Scenes[4].Constraints = nil }},
 		{name: "workspace_scene", mutate: func(_ *LawsFile, _ *InteractionsFile, s *ScenesFile) { s.Scenes = s.Scenes[:2] }},
 		{name: "viewport_tolerance_too_high",
 			mutate: func(l *LawsFile, _ *InteractionsFile, _ *ScenesFile) { l.Geometry.ViewportToleranceDIP = 10 },

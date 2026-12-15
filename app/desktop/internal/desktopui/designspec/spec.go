@@ -246,7 +246,7 @@ type AnchorSpec struct {
 // ConstraintSpec defines a relative topological or token-color constraint between scene anchors.
 type ConstraintSpec struct {
 	ID           string   `toml:"id"`
-	Rule         string   `toml:"rule"` // "align_center_y" | "horizontal_order" | "interior_color_matches_token" | "no_label_truncation" | "no_text_bleed"
+	Rule         string   `toml:"rule"` // "align_center_y" | "horizontal_order" | "interior_color_matches_token" | "no_label_truncation" | "no_text_bleed" | "rounded_corners"
 	Targets      []string `toml:"targets"`
 	Target       string   `toml:"target"`
 	Token        string   `toml:"token"`
@@ -827,6 +827,17 @@ func validateScenes(f ScenesFile) error {
 	}
 	if len(f.Scenes) == 0 {
 		return errors.New("SPEC_TAMPERED: scenes.toml must register at least one scene")
+	}
+	if !slices.ContainsFunc(f.Scenes, func(sc SceneSpec) bool {
+		if sc.ID != "audit:timeline" {
+			return false
+		}
+		anchor := AnchorSpec{ID: "stage", Role: "region", NameKey: "① Receive · 远端接收"}
+		return slices.Contains(sc.Anchors, anchor) && slices.ContainsFunc(sc.Constraints, func(c ConstraintSpec) bool {
+			return c.ID == "SPEC-PIX-CORNER-OVERFLOW" && c.Rule == "rounded_corners" && c.Target == anchor.ID
+		})
+	}) {
+		return errors.New("SPEC_TAMPERED: missing audit timeline corner check")
 	}
 	for id := range workspaceEdges {
 		if !slices.ContainsFunc(f.Scenes, func(sc SceneSpec) bool { return sc.ID == id && sc.CustomViewport == nil }) {

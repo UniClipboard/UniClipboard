@@ -592,6 +592,8 @@ func EvaluateColorConstraints(spec *CompiledSpec, ctx EvalContext, img *image.RG
 			continue
 		}
 		switch c.Rule {
+		case "rounded_corners":
+			vs = append(vs, checkRoundedCorners(c.ID, ctx, img, target.Bounds, scale)...)
 		case "interior_color_matches_token":
 			if v, failed := evaluateTokenColorConstraint(c, ctx, img, target, scale, kit, base); failed {
 				vs = append(vs, v)
@@ -1064,4 +1066,33 @@ func absInt(v int) int {
 
 func clampInt(v, lo, hi int) int {
 	return min(max(v, lo), hi)
+}
+
+// The outer 2 DIP square at each corner lies outside a 10 DIP arc.
+// Compare with the adjacent canvas on the same scanline to avoid theme assumptions.
+func checkRoundedCorners(id string, ctx EvalContext, img *image.RGBA, b ui.Rect, scale float32) []Violation {
+	px := func(v float32) int { return int(math.Round(float64(v * scale))) }
+	size := px(2)
+	left, right := px(b.X), px(b.X+b.W)-size
+	top, bottom := px(b.Y), px(b.Y+b.H)-size
+	var vs []Violation
+	for _, corner := range []struct{ x, y, ref int }{
+		{left, top, left - size}, {right, top, right + size},
+		{left, bottom, left - size}, {right, bottom, right + size},
+	} {
+		delta := 0
+		for dy := range size {
+			y := corner.y + dy
+			canvas := img.RGBAAt(corner.ref, y)
+			for dx := range size {
+				delta = max(delta, maxRGBDiff(img.RGBAAt(corner.x+dx, y), canvas))
+			}
+		}
+		if delta > 2 {
+			box := ui.Rect{X: float32(corner.x) / scale, Y: float32(corner.y) / scale, W: 2, H: 2}
+			vs = append(vs, Violation{SpecID: id, Context: ctx,
+				Summary: fmt.Sprintf("corner at (%.1f, %.1f) differs from canvas by %d RGB levels", box.X, box.Y, delta), Highlight: &box})
+		}
+	}
+	return vs
 }

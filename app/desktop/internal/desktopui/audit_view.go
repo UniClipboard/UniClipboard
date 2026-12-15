@@ -651,7 +651,9 @@ func (d *viewState) renderAuditTimelineStage(k desktopkit.Kit, pal auditPalette,
 			}
 			return pal.cardBorder
 		}
-		card := ui.Column().Key("card").Style(style.Grow(1), style.MinWidth(0), style.Background(cardBg), style.Radius(10), style.BorderWidth(1), style.BorderColor(border))
+		card := ui.Column().Key("card").Role(ui.RoleRegion).Label(label).Style(
+			style.Grow(1), style.MinWidth(0), style.Background(cardBg),
+			style.Radius(10), style.Overflow(style.Clip), style.BorderWidth(1), style.BorderColor(border))
 
 		if isSkip {
 			card.Style(ui.LiveOpacity(0.76))

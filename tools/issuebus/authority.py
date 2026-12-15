@@ -9,7 +9,7 @@ import sys
 from urllib.parse import quote
 
 from devloop import (
-    HOLDS,
+    holds_for,
     MANAGED,
     MARKER,
     dependencies,
@@ -50,9 +50,9 @@ def project(issue, write):
 
 def process(issue, request, actor, write, now=None, repo=None):
     require(MANAGED in labels(issue), "issue not enrolled")
-    require(not labels(issue) & HOLDS, "explicit hold")
     history = events_for(issue)
     state = replay(history)
+    require(not holds_for(labels(issue), state), "explicit hold")
     if request["action"] == "reconcile":
         require(request["revision"] == state["revision"], "stale reconciliation")
         project(issue, write)
@@ -185,6 +185,10 @@ def process(issue, request, actor, write, now=None, repo=None):
     comment = write("POST", "/comments", body=body)
     issue["history"].append(comment)
     require(inspect(issue)["state"] == result, "unconfirmed comment")
+    if action == "unblock":
+        name = "blocked:" + event["data"]["reason"]
+        if name in labels(issue):
+            write("DELETE", "/labels/" + quote(name, safe=""))
     project(issue, write)
 
 

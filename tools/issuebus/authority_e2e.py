@@ -56,6 +56,16 @@ def main():
     fail = False
     send("lead", "create", 0, required=["app"], channels=[])
     send("lead", "ready", 1)
+    manual = dict(name="blocked:decision")
+    issue["labels"].append(manual)
+    assert not inspect(issue)["actions"] and not inspect(issue)["drift"]["remove"]
+    try:
+        send("early", "claim", 2)
+    except ValueError as err:
+        assert "hold" in str(err)
+    else:
+        raise AssertionError
+    issue["labels"].remove(manual)
     fail = True
 
     def claim(actor):

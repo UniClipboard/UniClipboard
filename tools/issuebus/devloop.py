@@ -86,7 +86,7 @@ def dependencies(number, deps, lookup):
             not state["closed"]
             or state["phase"] == "cancelled"
             or issue["state"] != "closed"
-            or labels(issue) & HOLDS
+            or holds_for(labels(issue), state)
         ):
             pending.add(child)
         stack.add(child)
@@ -98,6 +98,15 @@ def dependencies(number, deps, lookup):
     for child in deps:
         visit(child)
     return sorted(pending)
+
+
+def holds_for(actual, state):
+    manual = {
+        name
+        for name in actual
+        if name.startswith("blocked:") and name not in state.get("labels", [])
+    }
+    return manual | (actual & HOLDS)
 
 
 def merge_recovery(issue, state):
@@ -115,7 +124,7 @@ def inspect(issue, lookup=None):
     state = replay(events_for(issue))
     require(state["revision"], "no confirmed history")
     desired = set(state["labels"]) | {MANAGED}
-    holds = sorted(actual & HOLDS)
+    holds = sorted(holds_for(actual, state))
     missing = sorted(set(state["channels"]) - state["published"].keys())
     actions = ["merge"] if not holds and merge_recovery(issue, state) else []
     if not state["closed"] and not holds and issue["state"] == "open":
@@ -147,7 +156,7 @@ def inspect(issue, lookup=None):
         missing_channels=missing,
         drift=dict(
             add=sorted(desired - actual),
-            remove=sorted((actual & LABELS) - desired),
+            remove=sorted((actual & LABELS) - desired - set(holds)),
             closure=state["closed"] != (issue["state"] == "closed"),
         ),
     )

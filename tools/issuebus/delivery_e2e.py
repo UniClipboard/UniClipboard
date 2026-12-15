@@ -144,8 +144,9 @@ def main():
         ("Test/Repo#1", False),
         ("#1", False),
     ):
-        opened[0]["body"] = f"Refs {ref}"
-        requeue(ok)
+        for prefix in ("Refs ", "Refs: ", ""):
+            opened[0]["body"] = prefix + ref
+            requeue(ok)
     del opened[0]["body"]
     response["errors"] = [{"message": "partial result"}]
     requeue(False)

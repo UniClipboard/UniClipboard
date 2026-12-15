@@ -24,8 +24,10 @@ from collections.abc import Callable
 from typing import Any
 
 MARKER_RE = re.compile(r"<!--\s*unic-bus:\s*(\{.*?\})\s*-->", re.DOTALL)
-PR_ISSUE_PREFIX = r"(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|ref(?:s)?|issue)\s+"
-PR_ISSUE_REF_RE = re.compile(PR_ISSUE_PREFIX + r"#(\d+)", re.IGNORECASE)
+PR_ISSUE_REF_RE = re.compile(
+    r"(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|ref(?:s)?|issue)\s+#(\d+)",
+    re.IGNORECASE,
+)
 
 DEFAULT_LEASE_MINUTES = 30
 DEFAULT_GRACE_MINUTES = 15
@@ -188,7 +190,7 @@ def linked_prs_for_issue(
     if repo:
         slug = re.escape(repo)
         ref_re = re.compile(
-            PR_ISSUE_PREFIX + rf"(?:#|{slug}#|https://github\.com/{slug}/issues/)(\d+)",
+            rf"(?<![\w./-])(?:#|{slug}#|https?://github\.com/{slug}/issues/)(\d+)\b",
             re.IGNORECASE,
         )
     matched: list[dict[str, Any]] = []

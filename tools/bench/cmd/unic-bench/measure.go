@@ -152,7 +152,7 @@ func (r *receipt) runWork(ctx context.Context, stderr io.Writer, frozen string, 
 			if err := writeData(r.Artifacts["manifest"], r); err != nil {
 				return err
 			}
-			if err := r.measure(ctx, filepath.Join(frozen, side), filepath.Join(r.Artifacts["directory"], name), w); err != nil {
+			if err := r.measure(ctx, r.Sources[side], filepath.Join(frozen, side), filepath.Join(r.Artifacts["directory"], name), w); err != nil {
 				return fmt.Errorf("%s: %w", name, err)
 			}
 		}
@@ -163,13 +163,15 @@ func (r *receipt) runWork(ctx context.Context, stderr io.Writer, frozen string, 
 	return nil
 }
 
-func (q request) measure(ctx context.Context, root, out string, w workload) error {
+func (q request) measure(ctx context.Context, source snapshot.Identity, root, out string, w workload) error {
 	if err := os.MkdirAll(out, 0o700); err != nil {
 		return err
 	}
 	var metrics []sample.Metric
 	var err error
 	switch {
+	case w.ID == "desktop.idle-memory":
+		metrics, err = scenarios.DesktopIdleMemory(ctx, root, out, source.Commit, source.WorkingTree)
 	case strings.HasPrefix(w.ID, "desktop."):
 		metrics, err = desktop(ctx, root, out, w, q.Profile)
 	case strings.HasPrefix(w.ID, "engine."):

@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"runtime"
 	"slices"
@@ -44,6 +45,14 @@ func selectWork(target string) ([]workload, error) {
 func checkWork(w *workload, inventory string) {
 	if !slices.Contains(w.Platforms, runtime.GOOS) {
 		w.Missing = append(w.Missing, "requires "+strings.Join(w.Platforms, " or "))
+	}
+	if w.Arch != "" && w.Arch != runtime.GOARCH {
+		w.Missing = append(w.Missing, "requires "+w.Arch)
+	}
+	if w.ID == "desktop.idle-memory" && runtime.GOOS == "darwin" {
+		if err := exec.Command("launchctl", "print", fmt.Sprintf("gui/%d", os.Getuid())).Run(); err != nil {
+			w.Missing = append(w.Missing, "requires a signed-in macOS desktop")
+		}
 	}
 	for _, tool := range w.Requires {
 		if _, err := exec.LookPath(tool); err != nil {
@@ -98,6 +107,9 @@ func discover(ctx context.Context, cmd string, args []string, stdout, stderr io.
 	work, err := plan(cmd, pos, *inventory, profile, rounds)
 	if err != nil {
 		return err
+	}
+	if slices.ContainsFunc(work, func(w workload) bool { return w.Limit != 0 }) && (profile != "standard" || flags.explicit) {
+		return &exitError{exitUsage, errors.New("native memory checks require one full fixed pass without profile overrides")}
 	}
 	if cmd == "doctor" || cmd == "run" || cmd == "compare" {
 		if err := requireWork(work, *asJSON, stdout); err != nil {

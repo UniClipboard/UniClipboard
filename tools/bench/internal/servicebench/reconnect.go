@@ -1,4 +1,4 @@
-package main
+package servicebench
 
 import (
 	"context"
@@ -16,6 +16,7 @@ import (
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/tools/bench/internal/fixture"
 	"github.com/uniclipboard/unic/tools/bench/internal/report"
+	"github.com/uniclipboard/unic/tools/bench/internal/sample"
 	"github.com/uniclipboard/unic/tools/bench/internal/sampler"
 	"github.com/uniclipboard/unic/tools/bench/internal/scenarios"
 )
@@ -43,22 +44,31 @@ type window struct {
 	CPUPercent float64             `json:"cpu_percent"`
 }
 
-func checkReconnect(ctx context.Context, dir, output string) error {
+var errClipboardChanged = errors.New("system clipboard sequence unavailable or changed")
+
+func (runner run) reconnect(ctx context.Context, dir, output string) ([]sample.Metric, error) {
 	r := reconnectReceipt{receipt: newReceipt(), HistoryRows: historyRows}
-	err := r.runReconnect(ctx, dir)
-	if err == nil && r.SettledMaxBytes >= budgetBytes {
-		err = fmt.Errorf("reconnect settled maximum %d must be below %d bytes", r.SettledMaxBytes, budgetBytes)
-	}
-	if err != nil {
-		r.Error = err.Error()
-	} else {
+	err := r.runReconnect(ctx, dir, runner.root)
+	switch {
+	case errors.Is(err, errClipboardChanged):
+		r.Error = errClipboardChanged.Error()
+		err = errClipboardChanged
+	case err != nil:
+		r.Error = "reconnect measurement or verification failed"
+		err = errors.New(r.Error)
+	case r.SettledMaxBytes >= budgetBytes:
+		r.Error = "reconnect footprint at or above limit"
+	default:
 		r.Status = "pass"
 	}
-	fmt.Printf("unicd reconnect: %s, settled max %d bytes, search p95 %.0f us, recovery %d ms\n", r.Status, r.SettledMaxBytes, r.Latency.P95, r.RecoveryMS)
-	return errors.Join(err, writeReceipt(output, r))
+	metrics := []sample.Metric{{Name: "search_p95_us", Unit: "us", Value: r.Latency.P95}, {Name: "recovery_ms", Unit: "ms", Value: float64(r.RecoveryMS)}}
+	for _, w := range r.Windows {
+		metrics = append(metrics, peak(w.Phase, uint64(w.Bytes.Max)))
+	}
+	return metrics, errors.Join(err, writeReceipt(output, r))
 }
 
-func (r *reconnectReceipt) runReconnect(ctx context.Context, dir string) (err error) {
+func (r *reconnectReceipt) runReconnect(ctx context.Context, dir, root string) (err error) {
 	probe := filepath.Join(dir, "Probe.app", "Contents", "MacOS", "unicd")
 	if err := identifyBinary(probe, &r.receipt, "unic_e2e,bench_probe"); err != nil {
 		return err
@@ -70,7 +80,7 @@ func (r *reconnectReceipt) runReconnect(ctx context.Context, dir string) (err er
 	defer func() {
 		after, e := sampler.ClipboardSequence()
 		if e != nil || before != after {
-			err = errors.Join(err, errors.New("system clipboard sequence unavailable or changed"))
+			err = errors.Join(err, errClipboardChanged)
 		}
 	}()
 	relay, err := fixture.StartLoopbackDERP()
@@ -99,7 +109,7 @@ func (r *reconnectReceipt) runReconnect(ctx context.Context, dir string) (err er
 		nodes = append(nodes, p)
 	}
 	hub := nodes[0]
-	if err := r.seed(ctx, hub, relay.URL()); err != nil {
+	if err := r.seed(ctx, hub, relay.URL(), root); err != nil {
 		return err
 	}
 	if _, err := hub.StartDaemon(ctx); err != nil {
@@ -141,7 +151,7 @@ func (r *reconnectReceipt) runReconnect(ctx context.Context, dir string) (err er
 	return errors.Join(measureErr, readErr)
 }
 
-func (r *reconnectReceipt) seed(ctx context.Context, p *fixture.Profile, relay string) error {
+func (r *reconnectReceipt) seed(ctx context.Context, p *fixture.Profile, relay, root string) error {
 	if err := seedSearch(ctx, p.HomeDir); err != nil {
 		return err
 	}
@@ -151,7 +161,7 @@ func (r *reconnectReceipt) seed(ctx context.Context, p *fixture.Profile, relay s
 	}
 	r.FixtureBytes = size
 	for _, name := range []string{"emailtag", "urltag", "textcase"} {
-		src := filepath.Join("plugins", "examples", "lua", name)
+		src := filepath.Join(root, "plugins", "examples", "lua", name)
 		if err := os.CopyFS(filepath.Join(p.HomeDir, "plugins", "lua", name), os.DirFS(src)); err != nil {
 			return err
 		}
@@ -284,7 +294,6 @@ func (r *reconnectReceipt) window(ctx context.Context, c *api.Client, start time
 	}
 	w := window{Phase: phase, Connected: want, Bytes: sampler.SummarizeValues(values), CPUPercent: float64(b.CPUTotalNS-a.CPUTotalNS) / 1e4 / float64(b.ElapsedMS-a.ElapsedMS)}
 	r.Windows = append(r.Windows, w)
-	fmt.Printf("unicd %s: median %.0f p95 %.0f max %.0f bytes CPU %.2f%%\n", phase, w.Bytes.Median, w.Bytes.P95, w.Bytes.Max, w.CPUPercent)
 	return nil
 }
 

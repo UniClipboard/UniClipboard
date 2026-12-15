@@ -15,6 +15,7 @@ var benchmarkPage = template.Must(template.New("benchmark").Parse(`<!doctype htm
 {{range .MetricDiffs}}<tr><td>{{.Scenario}} / {{.Name}} ({{.Unit}})<td>{{.Base}}<td>{{.Candidate}}<td>{{.Assessment}}</tr>{{end}}</table>{{end}}
 {{range .Reports}}<h2>{{.RunID}} · {{.Preset}}</h2><small>{{.Environment.OS}} / {{.Environment.HostArch}} · {{.Environment.GoVersion}} · {{.Environment.GitCommit}}</small>
 <p>Input <code>{{.InputHash}}</code></p>
+{{with .MemorySummary}}<p><strong>{{.}}</strong></p>{{end}}
 {{range .Scenarios}}<h3>{{.ID}} · {{.Track}} · {{.Dataset}}</h3>
 <table><tr><th>Metric<th>Unit<th>Rounds<th>N<th>Minimum<th>Median<th>Maximum<th>P95<th>P99</tr>
 {{range $name,$d:=.Metrics}}<tr><td>{{$name}}<td>{{$d.Unit}}<td>{{$d.Rounds}}<td>{{$d.Count}}<td>{{$d.Min}}<td>{{$d.Median}}<td>{{$d.Max}}<td>{{with $d.P95}}{{.}}{{else}}—{{end}}<td>{{with $d.P99}}{{.}}{{else}}—{{end}}</tr>{{end}}</table>

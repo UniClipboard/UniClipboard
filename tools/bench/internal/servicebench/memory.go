@@ -97,15 +97,9 @@ func (r run) images(ctx context.Context, id string) ([]sample.Metric, error) {
 	for _, track := range []scenarios.Track{scenarios.TrackProduction, scenarios.TrackInteractive} {
 		opts.Track = track
 		opts.OutputDir = filepath.Join(r.out, string(track))
-		rep, err := scenarios.Run(ctx, opts)
-		if rep != nil && !rep.ClipboardIntegrity.Available {
-			return nil, errors.New("clipboard sequence unavailable: " + string(track))
-		}
-		if rep != nil && !rep.ClipboardIntegrity.Unchanged {
-			return nil, errors.New("clipboard sequence changed during image measurement: " + string(track))
-		}
-		if err != nil || rep == nil || rep.Track != string(track) || len(rep.Scenarios) != 1 {
-			return nil, errors.New("incomplete image run: " + string(track))
+		rep, err := runImages(ctx, opts)
+		if err != nil {
+			return nil, err
 		}
 		name, daemon := "production", "unicd"
 		var tags []string
@@ -119,9 +113,6 @@ func (r run) images(ctx context.Context, id string) ([]sample.Metric, error) {
 		}
 		previous = binary.SHA256
 		result := rep.Scenarios[0]
-		if result.ID != suite || result.Track != string(track) || result.Status != "PASS" || result.Rounds != 1 {
-			return nil, errors.New("unexpected image scenario result")
-		}
 		rows, err := imageMetrics(name, &result)
 		if err != nil {
 			return nil, err
@@ -129,6 +120,27 @@ func (r run) images(ctx context.Context, id string) ([]sample.Metric, error) {
 		metrics = append(metrics, rows...)
 	}
 	return metrics, nil
+}
+
+// Both diagnostic runs and the production memory check require a verified pair
+// or single daemon workload and an unchanged system clipboard.
+func runImages(ctx context.Context, opts scenarios.Options) (*report.Report, error) {
+	rep, err := scenarios.Run(ctx, opts)
+	track := string(opts.Track)
+	if rep != nil && !rep.ClipboardIntegrity.Available {
+		return nil, errors.New("clipboard sequence unavailable: " + track)
+	}
+	if rep != nil && !rep.ClipboardIntegrity.Unchanged {
+		return nil, errors.New("clipboard sequence changed during image measurement: " + track)
+	}
+	if err != nil || rep == nil || rep.Track != track || len(rep.Scenarios) != 1 {
+		return nil, errors.New("incomplete image run: " + track)
+	}
+	result := rep.Scenarios[0]
+	if result.ID != opts.Suite[0] || result.Track != track || result.Status != "PASS" || result.Rounds != 1 || result.DerivedMetrics["verified_images"] != fixture.UnicdImageCount {
+		return nil, errors.New("unexpected image scenario result")
+	}
+	return rep, nil
 }
 
 func imageMetrics(track string, s *report.ScenarioResult) ([]sample.Metric, error) {
@@ -141,7 +153,7 @@ func imageMetrics(track string, s *report.ScenarioResult) ([]sample.Metric, erro
 		roles = []string{"unicd-sender", "unicd-receiver"}
 	}
 	lat := s.Latencies[key]
-	if len(s.Phases) != len(phases) || s.DerivedMetrics["verified_images"] != fixture.UnicdImageCount || lat.Count != fixture.UnicdImageCount || len(lat.SamplesMs) != fixture.UnicdImageCount {
+	if len(s.Phases) != len(phases) || lat.Count != fixture.UnicdImageCount || len(lat.SamplesMs) != fixture.UnicdImageCount {
 		return nil, errors.New("incomplete image verification")
 	}
 	var metrics []sample.Metric

@@ -4,20 +4,22 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strconv"
-	"testing"
 	"time"
 
 	"github.com/uniclipboard/unic/tools/bench/internal/fixture"
 	"github.com/uniclipboard/unic/tools/bench/internal/report"
+	"github.com/uniclipboard/unic/tools/bench/internal/sample"
 	"github.com/uniclipboard/unic/tools/bench/internal/sampler"
 )
 
 const (
-	guiIdleMemoryLimit = 100_000_000
+	guiIdleMemoryLimit = report.DesktopLimit
 	guiIdleWarmup      = 24 * time.Second
 	guiIdleQuiet       = 12 * time.Second
 	guiIdleObservation = 108 * time.Second
@@ -27,7 +29,7 @@ const (
 type desktopIdleMemoryReceipt struct {
 	Passed           bool                         `json:"passed"`
 	Revision         string                       `json:"revision"`
-	Dirty            bool                         `json:"dirty"`
+	WorkingTree      bool                         `json:"working_tree"`
 	GOOS             string                       `json:"goos"`
 	GOARCH           string                       `json:"goarch"`
 	OSVersion        string                       `json:"os_version"`
@@ -54,74 +56,63 @@ type historyPaintInterval struct {
 	from, settledAt int64
 }
 
-// TestNativeDesktopIdleMemory starts a real GUI over an isolated service and
-// verifies the loaded image workload before enforcing the idle budget.
-func TestNativeDesktopIdleMemory(t *testing.T) {
-	output := os.Getenv("UNIC_DESKTOP_IDLE_MEMORY_OUT")
-	if output == "" {
-		t.Skip("run make bench-desktop-idle-memory")
-	}
-	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
-		t.Fatal("native Desktop memory gate requires macOS ARM64")
-	}
-	if err := os.MkdirAll(output, 0o700); err != nil {
-		t.Fatal(err)
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
+// DesktopIdleMemory measures the actual GUI PID over an isolated service.
+// The common reporter evaluates its verified peak against the fixed budget.
+func DesktopIdleMemory(ctx context.Context, root, output, revision string, workingTree bool) (metrics []sample.Metric, err error) {
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Minute)
 	defer cancel()
-	root, err := FindRepoRoot("")
+	tmp, err := os.MkdirTemp("", "desktop-memory-")
 	if err != nil {
-		t.Fatal(err)
+		return nil, err
 	}
-	revision, dirty := collectGitInfo(root)
-	receipt := desktopIdleMemoryReceipt{
-		Revision: revision, Dirty: dirty, GOOS: runtime.GOOS, GOARCH: runtime.GOARCH,
-		OSVersion: sampler.CollectHostInfo(ctx).OSVersion, GoVersion: runtime.Version(),
-		LimitBytes: guiIdleMemoryLimit,
+	defer func() { err = errors.Join(err, os.RemoveAll(tmp)) }()
+	receipt := desktopIdleMemoryReceipt{Revision: revision, WorkingTree: workingTree, GOOS: runtime.GOOS, GOARCH: runtime.GOARCH,
+		OSVersion: sampler.CollectHostInfo(ctx).OSVersion, GoVersion: runtime.Version(), LimitBytes: guiIdleMemoryLimit}
+	err = receipt.measure(ctx, root, output, tmp)
+	receipt.Passed = err == nil && receipt.IdleMaxBytes < receipt.LimitBytes
+	data, writeErr := json.MarshalIndent(receipt, "", "  ")
+	if writeErr == nil {
+		writeErr = os.WriteFile(filepath.Join(output, "report.json"), data, 0o600)
 	}
-	defer func() {
-		receipt.Passed = !t.Failed()
-		data, err := json.MarshalIndent(receipt, "", "  ")
-		if err == nil {
-			err = os.WriteFile(filepath.Join(output, "report.json"), data, 0o600)
-		}
-		if err != nil {
-			t.Error(err)
-		}
-	}()
-	opts := Options{RepoRoot: root, Track: TrackInteractive, OutputDir: t.TempDir(), Logf: t.Logf}
+	if err != nil || writeErr != nil {
+		return nil, errors.Join(err, writeErr)
+	}
+	return []sample.Metric{{Name: "idle_peak_bytes", Unit: "bytes", Value: float64(receipt.IdleMaxBytes)}}, nil
+}
+
+func (receipt *desktopIdleMemoryReceipt) measure(ctx context.Context, root, output, tmp string) (err error) {
+	opts := Options{RepoRoot: root, Track: TrackInteractive, OutputDir: tmp}
 	receipt.Binaries, err = PrepareBinaries(ctx, &opts)
 	if err != nil {
-		t.Fatal(err)
+		return err
 	}
-	corpus := t.TempDir()
+	corpus := filepath.Join(tmp, "corpus")
 	manifest, err := fixture.Generate(corpus, fixture.PresetStandard)
 	if err != nil {
-		t.Fatal(err)
+		return err
 	}
 	receipt.FixtureSHA256 = manifest.ManifestSHA256
 
 	clipboard, err := sampler.ClipboardSequence()
 	if err != nil {
-		t.Fatal(err)
+		return err
 	}
 	defer func() {
-		after, err := sampler.ClipboardSequence()
-		receipt.ClipboardIntact = err == nil && clipboard == after
+		after, readErr := sampler.ClipboardSequence()
+		receipt.ClipboardIntact = readErr == nil && clipboard == after
 		if !receipt.ClipboardIntact {
-			t.Errorf("clipboard integrity check failed: %v", err)
+			err = errors.Join(err, errors.New("clipboard integrity check failed"))
 		}
 	}()
 	probeDir, err := os.MkdirTemp(output, "probe-")
 	if err != nil {
-		t.Fatal(err)
+		return err
 	}
 	receipt.ProbeDir = filepath.Base(probeDir)
 	session, err := newBenchSession(ctx, opts.Binaries.Unic, opts.Binaries.UnicdProbe,
 		opts.Binaries.DesktopE2EProbe, "normal", true, probeDir)
 	if err != nil {
-		t.Fatal(err)
+		return err
 	}
 	defer func() {
 		probe, stop := context.WithTimeout(context.Background(), 4*time.Second)
@@ -129,132 +120,141 @@ func TestNativeDesktopIdleMemory(t *testing.T) {
 		for _, role := range []string{"gui", "tray", "quick-panel"} {
 			_, _ = session.roleProbe(probe, role)
 		}
-		if err := session.teardown(false); err != nil {
-			t.Error(err)
-		}
+		err = errors.Join(err, session.teardown(false))
 	}()
 	if err := session.seed(ctx, corpus, manifest); err != nil {
-		t.Fatal(err)
+		return err
 	}
 	if err := session.requireStopped(ctx); err != nil {
-		t.Fatal(err)
+		return err
 	}
 
+	// Wait for the measured service independently of the GUI launcher's retries.
+	if _, err := session.startDaemon(ctx); err != nil {
+		return fmt.Errorf("start isolated service: %w", err)
+	}
 	launched := time.Now()
 	if _, err := session.runDesktop(ctx); err != nil {
-		t.Fatal(err)
+		return err
 	}
 	gui, status, err := session.waitRoleReady(ctx, "gui", true)
-	if err != nil || status.SetupRequired {
-		t.Fatalf("main window not ready: setup=%t error=%v", status.SetupRequired, err)
+	if err != nil {
+		return err
+	}
+	if status.SetupRequired {
+		return errors.New("main window requires setup")
 	}
 	auto := &automationClient{socket: filepath.Join(session.profile.HomeDir, "automation.sock")}
 	receipt.Window, err = waitVisibleHistoryItem(ctx, auto)
 	if err != nil {
-		t.Fatal(err)
+		return fmt.Errorf("wait for visible History: %w", err)
 	}
+	return receipt.observe(ctx, session, gui.PID, launched, manifest)
+}
+
+func (receipt *desktopIdleMemoryReceipt) observe(ctx context.Context, session *benchSession, pid int, launched time.Time, manifest *fixture.Manifest) error {
+	probeDir := session.metricsDir
 	receipt.HistoryVisible = true
 
 	ready := time.Now()
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for {
-		sample, err := sampler.SampleProcess(gui.PID)
-		if err != nil || sample.PhysFootprintBytes == 0 {
-			t.Fatalf("GUI memory sample unavailable for PID %d: %v", gui.PID, err)
+		row, err := sampler.SampleProcess(pid)
+		if err != nil {
+			return err
 		}
-		sample.ElapsedSec = time.Since(launched).Seconds()
-		sample.UTCMillis = time.Now().UnixMilli()
-		receipt.Samples = append(receipt.Samples, sample)
+		if row.PhysFootprintBytes == 0 {
+			return fmt.Errorf("GUI memory sample unavailable for PID %d", pid)
+		}
+		row.ElapsedSec = time.Since(launched).Seconds()
+		row.UTCMillis = time.Now().UnixMilli()
+		receipt.Samples = append(receipt.Samples, row)
 		if time.Since(ready) < guiIdleWarmup {
-			receipt.StartupPeakBytes = max(receipt.StartupPeakBytes, sample.LifetimeMaxPhysFootprintBytes)
+			receipt.StartupPeakBytes = max(receipt.StartupPeakBytes, row.LifetimeMaxPhysFootprintBytes)
 		}
 		if time.Since(ready) >= guiIdleObservation {
 			break
 		}
 		select {
 		case <-ctx.Done():
-			t.Fatal(ctx.Err())
+			return ctx.Err()
 		case <-ticker.C:
 		}
 	}
 
-	probe, err := os.ReadFile(filepath.Join(probeDir, "gui-"+strconv.Itoa(gui.PID)+".runtime.jsonl"))
+	probe, err := os.ReadFile(filepath.Join(probeDir, "gui-"+strconv.Itoa(pid)+".runtime.jsonl"))
 	if err != nil {
-		t.Fatal(err)
+		return err
 	}
 	var paintIntervals []historyPaintInterval
 	var previousProbe, lastPaint int64
 	for line := range bytes.SplitSeq(probe, []byte("\n")) {
-		var sample probeRuntimeRow
-		if json.Unmarshal(line, &sample) == nil && sample.PID == gui.PID && sample.Cache != nil {
-			receipt.Runtime = sample
-			if sample.Cache.LastHistoryPaint > lastPaint {
-				lastPaint = sample.Cache.LastHistoryPaint
+		var row probeRuntimeRow
+		if json.Unmarshal(line, &row) == nil && row.PID == pid && row.Cache != nil {
+			receipt.Runtime = row
+			if row.Cache.LastHistoryPaint > lastPaint {
+				lastPaint = row.Cache.LastHistoryPaint
 				// A runtime sample reports the latest completed paint. Other
 				// frames may have started since the previous runtime sample.
 				paintIntervals = append(paintIntervals, historyPaintInterval{
 					from: previousProbe, settledAt: lastPaint + guiIdleQuiet.Milliseconds(),
 				})
 			}
-			previousProbe = sample.UTCMillis
+			previousProbe = row.UTCMillis
 		}
 	}
 	if len(paintIntervals) == 0 {
-		t.Fatal("no History paint was recorded")
+		return errors.New("no History paint was recorded")
 	}
 	receipt.measureQuietSamples(ready.Add(guiIdleWarmup), paintIntervals)
 	cache := receipt.Runtime.Cache
-	if receipt.Runtime.PID != gui.PID || receipt.Runtime.UTCMillis < ready.Add(guiIdleWarmup).UnixMilli() ||
+	if receipt.Runtime.PID != pid || receipt.Runtime.UTCMillis < ready.Add(guiIdleWarmup).UnixMilli() ||
 		cache == nil || cache.Entries != 50 ||
 		cache.ImageOwners != manifest.ImageCount || cache.DetailReads != 0 || cache.SelectedOriginals != 1 {
-		t.Fatalf("history image workload incomplete: %+v", receipt.Runtime)
+		return errors.New("history image workload incomplete")
 	}
-	events, err := ReadOriginalReadyEvents(probeDir, "gui", gui.PID, launched.UnixMilli())
+	events, err := ReadOriginalReadyEvents(probeDir, "gui", pid, launched.UnixMilli())
 	if err != nil || len(events) == 0 {
-		t.Fatalf("selected original was not decoded: %v", err)
+		return errors.Join(errors.New("selected original was not decoded"), err)
 	}
 	receipt.SelectedOriginal = events[len(events)-1]
 	if receipt.SelectedOriginal.Width != manifest.Images[0].Width || receipt.SelectedOriginal.Height != manifest.Images[0].Height {
-		t.Fatalf("selected preview dimensions changed: %+v", receipt.SelectedOriginal)
+		return errors.New("selected preview dimensions changed")
 	}
 	after, status, err := session.waitRoleReady(ctx, "gui", true)
-	if err != nil || after.PID != gui.PID || status.SetupRequired {
-		t.Fatalf("measured GUI stopped showing History: %v", err)
+	if err != nil || after.PID != pid || status.SetupRequired {
+		return errors.Join(errors.New("measured GUI stopped showing History"), err)
 	}
-	receipt.Attribution, _ = sampler.CaptureAttribution(ctx, "visible-history-idle", map[string]int{"gui": gui.PID})
-	t.Logf("GUI idle max %d bytes over %d samples, longest idle run %d, startup peak %d bytes",
-		receipt.IdleMaxBytes, receipt.IdleSamples, receipt.LongestIdleRun, receipt.StartupPeakBytes)
+	receipt.Attribution, _ = sampler.CaptureAttribution(ctx, "visible-history-idle", map[string]int{"gui": pid})
 	if receipt.LongestIdleRun < guiIdleSamples {
-		t.Errorf("GUI did not provide %d consecutive idle samples", guiIdleSamples)
+		return fmt.Errorf("GUI did not provide %d consecutive idle samples", guiIdleSamples)
 	}
-	if receipt.IdleMaxBytes >= receipt.LimitBytes {
-		t.Errorf("GUI idle footprint exceeds budget by %d bytes", receipt.IdleMaxBytes-receipt.LimitBytes)
-	}
+	return nil
 }
 
-func (r *desktopIdleMemoryReceipt) measureQuietSamples(warmupEnd time.Time, paints []historyPaintInterval) {
+func (receipt *desktopIdleMemoryReceipt) measureQuietSamples(warmupEnd time.Time, paints []historyPaintInterval) {
 	streak := 0
-	for i := range r.Samples {
-		sample := &r.Samples[i]
-		for len(paints) > 0 && paints[0].settledAt <= sample.UTCMillis {
+	for i := range receipt.Samples {
+		row := &receipt.Samples[i]
+		for len(paints) > 0 && paints[0].settledAt <= row.UTCMillis {
 			paints = paints[1:]
 		}
-		if sample.UTCMillis < warmupEnd.UnixMilli() {
-			sample.Phase = "startup"
+		if row.UTCMillis < warmupEnd.UnixMilli() {
+			row.Phase = "startup"
 			continue
 		}
-		r.PostWarmupPeak = max(r.PostWarmupPeak, sample.PhysFootprintBytes)
-		if sample.UTCMillis > r.Runtime.UTCMillis || len(paints) > 0 && paints[0].from <= sample.UTCMillis {
-			sample.Phase = "settling"
+		receipt.PostWarmupPeak = max(receipt.PostWarmupPeak, row.PhysFootprintBytes)
+		if row.UTCMillis > receipt.Runtime.UTCMillis || len(paints) > 0 && paints[0].from <= row.UTCMillis {
+			row.Phase = "settling"
 			streak = 0
 			continue
 		}
-		sample.Phase = "idle"
-		r.IdleSamples++
+		row.Phase = "idle"
+		receipt.IdleSamples++
 		streak++
-		r.LongestIdleRun = max(r.LongestIdleRun, streak)
-		r.IdleMaxBytes = max(r.IdleMaxBytes, sample.PhysFootprintBytes)
+		receipt.LongestIdleRun = max(receipt.LongestIdleRun, streak)
+		receipt.IdleMaxBytes = max(receipt.IdleMaxBytes, row.PhysFootprintBytes)
 	}
 }
 

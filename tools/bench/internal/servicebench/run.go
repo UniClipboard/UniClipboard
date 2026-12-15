@@ -37,7 +37,7 @@ func Missing(id, inventory string) []string {
 			missing = append(missing, err.Error())
 		}
 		tools = append(tools, deps...)
-	case "sync.local":
+	case "sync.local", "service.memory-gate", "service.audit-memory", "service.reconnect":
 	default:
 		return []string{"unknown service or sync scenario"}
 	}
@@ -61,6 +61,8 @@ func Run(ctx context.Context, root, out, id, profile, inventory string) ([]sampl
 	}
 	r := run{root, out, profile}
 	switch id {
+	case "service.memory-gate", "service.audit-memory", "service.reconnect":
+		return r.memoryGate(ctx, id)
 	case "sync.local", "sync.devices":
 		return r.sync(ctx, id, inventory)
 	case "service.image", "service.image-paired":

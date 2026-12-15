@@ -3,10 +3,14 @@ package scenarios
 import (
 	"runtime"
 	"strings"
+
+	"github.com/uniclipboard/unic/tools/bench/internal/report"
 )
 
 // Workload describes a selectable scenario and its effective plan.
 type Workload struct {
+	Limit       uint64   `json:"limit_bytes,omitempty"`
+	Arch        string   `json:"arch,omitempty"`
 	Warmups     int      `json:"warmup_rounds"`
 	Window      string   `json:"window"`
 	Tags        []string `json:"build_tags,omitempty"`
@@ -60,6 +64,14 @@ func Catalog() []Workload {
 			w.Platforms = []string{"darwin", "linux"}
 			w.Requires = append(w.Requires, "pgrep")
 		}
+		w.Limit = report.MemoryLimit(id)
+		if w.Limit != 0 {
+			w.Arch = "arm64"
+			w.Platforms = []string{"darwin"}
+			if id == "service.memory-gate" || id == "service.reconnect" {
+				w.Effects = append(w.Effects, "local peers", "clipboard integrity check")
+			}
+		}
 		all = append(all, w)
 	}
 	add("engine.commit", "Commit unique text and verify persistence", "", "test", "100 unique text commits without sync targets", "CommitContent latency, idle heap, goroutines, idle and peak RSS", true)
@@ -68,6 +80,10 @@ func Catalog() []Workload {
 	add("engine.subscription", "Subscribe with multiple devices", "", "test", "device counts", "allocations", true)
 	add("engine.contention", "Profile concurrent commits", "", "pprof", "3 batches of 20", "cumulative mutex delay", true)
 	add("engine.lifecycle", "Reopen after failed starts", "", "test", "6 failures", "heap, goroutines", true)
+	add("service.memory-gate", "Check nine daemon footprint windows", "", "production+probe", "audit, production paired images, search and eight peers", "9 peak footprints, search P95 and recovery time", false)
+	add("service.audit-memory", "Check startup and settled audit footprint", "", "production", "12 segments, 60000 samples, 3 queries", "2 peak footprints", false)
+	add("service.reconnect", "Check offline, search and reconnect footprint", "", "production+probe", "4396 records, 3 Lua plugins, 8 peers", "3 peak footprints, search P95 and recovery time", false)
+	add("desktop.idle-memory", "Check visible History GUI footprint", "", "interactive", "standard", "idle peak footprint", false)
 	add("service.idle", "Observe idle daemon", "", "production", "empty", "idle memory and CPU", true)
 	add("service.image", "Import images", ScenarioUnicdImage, "both", "six-1536px-png", "submit and read latency, phase memory and CPU time", true)
 	add("service.image-paired", "Transfer images between paired profiles", ScenarioUnicdImagePaired, "both", "six-1536px-png", "paired transfer latency, phase memory and CPU time", false)

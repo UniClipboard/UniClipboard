@@ -122,9 +122,35 @@ latency, and audit storage. Run it separately from the Desktop scenarios.
 See the [Audit Log benchmark receipt](../exec/0047-audit-resource-benchmark.md)
 for commands, results, and measurement limits.
 
+### Fixed native memory checks
+
+Select these macOS ARM64 scenarios by ID. They each run one complete pass
+per source, including the internal warm-up and settling windows. They reject
+`--quick`, `--soak` and `--repetitions`. Group defaults stay unchanged.
+
+| ID | Scope | Strict limit per window |
+| --- | --- | ---: |
+| `service.memory-gate` | Audit, paired image transfer and reconnect, nine windows | 32,000,000 bytes |
+| `service.audit-memory` | Startup and post-query, two windows | 32,000,000 bytes |
+| `service.reconnect` | Offline, post-search and online, three windows | 32,000,000 bytes |
+| `desktop.idle-memory` | Visible History GUI, quiet samples | 100,000,000 bytes |
+
+Use `service.image-paired` for separate production and probe diagnostics.
+The full check uses only the production pair and evaluates each PID separately.
+Run and compare evaluate the candidate's absolute peaks. Equality fails with
+exit 3, even when the base is higher. Search P95 and recovery time are
+diagnostic. A complete measurement can exceed its limit. Check the manifest
+verdict and findings. Incomplete measurements fail and retain partial evidence.
+Inspect `candidate/<id>/1/report.json` for native details. Keep the system
+clipboard unchanged throughout a measurement.
+
+PR checks run the two selected workloads sequentially through `./bench`.
+A service failure still allows the selected Desktop step to run.
+Both steps retain their own artifacts and fail the shared job on error.
+
 ### macOS unicd memory gate
 
-Run `make bench-unicd-memory-gate` on macOS. The gate builds production `unic`
+Run `./bench run service.memory-gate --json` on macOS ARM64. The gate builds production `unic`
 and `unicd` and starts the daemon on an isolated profile containing 12 audit
 segments and 60,000 retained performance samples. It checks the startup
 footprint at readiness and once per second for six seconds. It checks that
@@ -173,12 +199,12 @@ records a warning if `footprint -j` stalls. On tool failure, the snapshot
 labels totals from `proc_pid_rusage` and leaves region categories absent.
 The time series and budget checks use the same kernel samples in either case.
 
-The `unicd memory gate (macOS ARM64)` job runs for PRs with changes that
-select production headless E2E or touch benchmark tools or Lua examples.
+The `Bench memory (macOS ARM64)` job selects this scenario for PRs that
+select production headless E2E or touch the launcher, benchmark tools or Lua examples.
 It also runs for affected merge groups. GitHub uploads the
 `unicd-memory-gate` artifact even on failure. The root, `paired/` and
-`reconnect/` reports have their own checksum manifests. The gate runs
-without the Desktop UI.
+`reconnect/` reports have their own checksum manifests. The `unified/run-*/` directory contains the full benchmark and source hashes.
+The service scenario runs without the Desktop UI.
 
 After a successful PR checks run with this artifact, the unicd memory report
 workflow updates one bot comment on the open PR at the tested head. It lists
@@ -189,9 +215,9 @@ jobs leave the previous comment and its tested commit unchanged.
 
 ### macOS Desktop idle memory gate
 
-Run `make bench-desktop-idle-memory` from a signed-in macOS ARM64 desktop.
-The check launches the main window over a real service with an isolated profile
-and the standard image-rich corpus. It checks a visible History row and confirms
+Run `./bench run desktop.idle-memory --json` from a signed-in macOS ARM64 desktop.
+The check starts the isolated service and verifies its PID before launching
+the main window with the standard image-rich corpus. It checks a visible History row and confirms
 that the same GUI process still owns all twelve image previews and one selected
 original after sampling. The test uses the interactive build and a directory
 clipboard. It checks that the system clipboard sequence stays unchanged.

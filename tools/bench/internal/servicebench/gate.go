@@ -1,6 +1,4 @@
-// unicd-memory-gate checks production daemons at startup and after audit reads
-// and paired image transfers.
-package main
+package servicebench
 
 import (
 	"context"
@@ -9,7 +7,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -23,12 +20,13 @@ import (
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/tools/bench/internal/fixture"
 	"github.com/uniclipboard/unic/tools/bench/internal/report"
+	"github.com/uniclipboard/unic/tools/bench/internal/sample"
 	"github.com/uniclipboard/unic/tools/bench/internal/sampler"
 	"github.com/uniclipboard/unic/tools/bench/internal/scenarios"
 )
 
 const (
-	budgetBytes    = 32_000_000
+	budgetBytes    = report.ServiceLimit
 	startupSamples = 6
 	queryCount     = 3
 	settleDelay    = 30 * time.Second
@@ -62,44 +60,57 @@ type receipt struct {
 	Memory            []measurement `json:"memory"`
 }
 
-func main() {
-	os.Exit(command())
-}
-
-func command() int {
-	binDir := flag.String("bin-dir", "", "directory containing production unic and unicd")
-	output := flag.String("output", "", "directory for report.json and SHA256SUMS")
-	flag.Parse()
-	if *binDir == "" || *output == "" {
-		flag.Usage()
-		return 2
-	}
-	if runtime.GOOS != "darwin" {
-		fmt.Fprintln(os.Stderr, "the memory gate requires macOS physical footprint")
-		return 1
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
+// The gate runs the original production pair and a separate instrumented hub.
+// Collect every window before the unified reporter evaluates the candidate.
+func (r run) memoryGate(ctx context.Context, id string) (metrics []sample.Metric, err error) {
+	ctx, cancel := context.WithTimeout(ctx, 12*time.Minute)
 	defer cancel()
+	bin, err := os.MkdirTemp("", "unic-memory-")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, os.RemoveAll(bin)) }()
+	build := func(args ...string) error {
+		return r.command(ctx, []string{"CGO_ENABLED=0"}, "go", append([]string{"build", "-mod=readonly", "-trimpath", "-buildvcs=false", "-ldflags=-s -w"}, args...)...)
+	}
+	if err := build("-o", bin+string(filepath.Separator), "./app/service/cmd/unic", "./app/service/cmd/unicd"); err != nil {
+		return nil, err
+	}
+	if id != "service.audit-memory" {
+		if err := build("-tags", "unic_e2e,bench_probe", "-o", filepath.Join(bin, "Probe.app", "Contents", "MacOS", "unicd"), "./app/service/cmd/unicd"); err != nil {
+			return nil, err
+		}
+	}
+	if id == "service.reconnect" {
+		return r.reconnect(ctx, bin, r.out)
+	}
+	a := newReceipt()
+	auditErr := measureAudit(ctx, bin, &a)
+	switch {
+	case auditErr != nil:
+		a.Error = "audit measurement failed"
+		auditErr = errors.New(a.Error)
+	case max(a.StartupMaxBytes, a.SettledMaxBytes) >= budgetBytes:
+		a.Error = "audit footprint at or above limit"
+	default:
+		a.Status = "pass"
+	}
 
-	r := newReceipt()
-	gateErr := run(ctx, *binDir, &r)
-	if gateErr == nil {
-		r.Status = "pass"
-	} else {
-		r.Error = gateErr.Error()
+	err = errors.Join(auditErr, writeReceipt(r.out, a))
+	metrics = []sample.Metric{peak("startup", a.StartupMaxBytes), peak("after_audit", a.SettledMaxBytes)}
+	if id == "service.audit-memory" {
+		return metrics, err
 	}
-	fmt.Printf("unicd audit memory: %s, startup max %d, settled max %d bytes (budget < %d bytes)\n", r.Status, r.StartupMaxBytes, r.SettledMaxBytes, r.BudgetBytes)
-	receiptErr := writeReceipt(*output, r)
-	pairedErr := checkPairedMemory(ctx, *binDir, filepath.Join(*output, "paired"))
-	reconnectErr := checkReconnect(ctx, *binDir, filepath.Join(*output, "reconnect"))
-	if err := errors.Join(gateErr, receiptErr, pairedErr, reconnectErr); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 1
-	}
-	return 0
+	pair, pairErr := r.pairedMemory(ctx, bin, filepath.Join(r.out, "paired"))
+	hub, hubErr := r.reconnect(ctx, bin, filepath.Join(r.out, "reconnect"))
+	return append(append(metrics, pair...), hub...), errors.Join(err, pairErr, hubErr)
 }
 
-func run(ctx context.Context, binDir string, r *receipt) (err error) {
+func peak(window string, value uint64) sample.Metric {
+	return sample.Metric{Name: window + "_peak_bytes", Unit: "bytes", Value: float64(value)}
+}
+
+func measureAudit(ctx context.Context, binDir string, r *receipt) (err error) {
 	unicd := filepath.Join(binDir, "unicd")
 	if err := identifyBinary(unicd, r, ""); err != nil {
 		return err
@@ -159,14 +170,12 @@ func run(ctx context.Context, binDir string, r *receipt) (err error) {
 		}
 		r.SettledMaxBytes = max(r.SettledMaxBytes, r.Memory[len(r.Memory)-1].FootprintBytes)
 	}
-	if r.StartupMaxBytes >= r.BudgetBytes || r.SettledMaxBytes >= r.BudgetBytes {
-		return fmt.Errorf("startup and settled physical footprint must both be below %d bytes", r.BudgetBytes)
-	}
 	return nil
 }
 
-func checkPairedMemory(ctx context.Context, binDir, output string) error {
-	rep, err := scenarios.Run(ctx, scenarios.Options{
+func (r run) pairedMemory(ctx context.Context, binDir, output string) ([]sample.Metric, error) {
+	rep, err := runImages(ctx, scenarios.Options{
+		RepoRoot:    r.root,
 		Suite:       []string{scenarios.ScenarioUnicdImagePaired},
 		Track:       scenarios.TrackProduction,
 		Profile:     scenarios.ProfileDefault,
@@ -178,35 +187,23 @@ func checkPairedMemory(ctx context.Context, binDir, output string) error {
 		},
 	})
 	if err != nil {
-		return fmt.Errorf("paired memory scenario: %w", err)
+		return nil, err
 	}
-	if len(rep.Scenarios) != 1 {
-		return errors.New("missing paired memory scenario")
-	}
-	var budgetErr error
-	for _, expected := range []string{"connected_idle", "settle_30_50"} {
-		i := slices.IndexFunc(rep.Scenarios[0].Phases, func(phase sampler.PhaseSummary) bool {
-			return phase.Phase == expected
-		})
-		if i < 0 {
-			return fmt.Errorf("missing paired memory phase %s", expected)
+	sc := rep.Scenarios[0]
+	var metrics []sample.Metric
+	for _, phase := range sc.Phases {
+		if phase.Phase != "connected_idle" && phase.Phase != "settle_30_50" {
+			continue
 		}
-		phase := rep.Scenarios[0].Phases[i]
-		if len(phase.MissingRoles) != 0 {
-			return fmt.Errorf("missing paired memory samples for %v in %s", phase.MissingRoles, expected)
-		}
-		for _, role := range []string{"unicd-sender", "unicd-receiver"} {
-			stats := phase.ByRole[role].PrimaryMemoryBytes
-			if stats.Count == 0 || stats.Count != phase.SampleCount || stats.Min <= 0 {
-				return fmt.Errorf("missing physical footprint for %s in %s", role, expected)
+		for _, role := range []string{"sender", "receiver"} {
+			stats := phase.ByRole["unicd-"+role].PrimaryMemoryBytes
+			if len(phase.MissingRoles) != 0 || stats.Count == 0 || stats.Count != phase.SampleCount || stats.Min <= 0 {
+				return nil, errors.New("missing paired footprint samples")
 			}
-			fmt.Printf("unicd paired memory: %s %s max %.0f bytes\n", expected, role, stats.Max)
-			if stats.Max >= budgetBytes {
-				budgetErr = errors.Join(budgetErr, fmt.Errorf("%s %s physical footprint %.0f bytes must be below %d bytes", expected, role, stats.Max, budgetBytes))
-			}
+			metrics = append(metrics, peak(phase.Phase+"_"+role, uint64(stats.Max)))
 		}
 	}
-	return budgetErr
+	return metrics, nil
 }
 
 func queryAudit(ctx context.Context, client *api.Client, r *receipt, started time.Time) error {

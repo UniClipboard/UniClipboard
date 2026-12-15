@@ -10,8 +10,8 @@ import (
 )
 
 type profileFlags struct {
-	quick, soak bool
-	rounds      int
+	quick, soak, explicit bool
+	rounds                int
 }
 
 func (p *profileFlags) bind(fs *flag.FlagSet) {
@@ -20,15 +20,14 @@ func (p *profileFlags) bind(fs *flag.FlagSet) {
 	fs.IntVar(&p.rounds, "repetitions", 3, "standard measured rounds (minimum 3)")
 }
 
-func (p profileFlags) resolve(fs *flag.FlagSet) (string, int, error) {
-	explicit := false
+func (p *profileFlags) resolve(fs *flag.FlagSet) (string, int, error) {
 	fs.Visit(func(f *flag.Flag) {
 		if f.Name == "repetitions" {
-			explicit = true
+			p.explicit = true
 		}
 	})
 	switch {
-	case p.quick && p.soak || explicit && (p.quick || p.soak):
+	case p.quick && p.soak || p.explicit && (p.quick || p.soak):
 		return "", 0, errors.New("choose only one of --quick, --soak and --repetitions")
 	case p.quick:
 		return "quick", 1, nil
@@ -44,6 +43,13 @@ func (p profileFlags) resolve(fs *flag.FlagSet) (string, int, error) {
 func configure(w *workload, profile string, rounds int) {
 	w.Repetitions = rounds
 	w.Warmups = 1
+	if w.Limit != 0 {
+		w.Warmups = 0
+		w.Repetitions = 1
+	}
+	if w.Track == "production+probe" {
+		w.Tags = []string{"unic_e2e", "bench_probe"}
+	}
 	if profile == "quick" {
 		w.Warmups = 0
 	}
@@ -62,6 +68,14 @@ func configure(w *workload, profile string, rounds int) {
 
 func window(w *workload, profile string, t *scenarios.Timings) string {
 	switch w.ID {
+	case "desktop.idle-memory":
+		return "108s observation, 24s warm-up, 12s after paint, 42 consecutive quiet samples"
+	case "service.memory-gate":
+		return "startup, settled audit, paired idle and 30-50s recovery per role, 1/8 online, after search, 8/8 online"
+	case "service.audit-memory":
+		return "ready + 6s startup, 30s settle, 5 samples"
+	case "service.reconnect":
+		return "30s settle per window, 240/20/20 samples at 250ms"
 	case "desktop.idle", "desktop.lightweight", "service.idle":
 		steady := t.BgSteady.String()
 		if profile == "quick" && w.ID == "service.idle" {

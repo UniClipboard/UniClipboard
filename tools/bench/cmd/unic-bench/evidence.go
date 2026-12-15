@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -53,6 +54,9 @@ func (r *receipt) summarize(dir, side string) (*report.Report, error) {
 		}
 		rep.Scenarios = append(rep.Scenarios, report.ScenarioResult{ID: w.ID, Track: w.Track, Dataset: w.Dataset, Status: "PASS", Rounds: w.Repetitions, Metrics: metrics})
 	}
+	if _, err := report.MemoryFindings(rep); err != nil {
+		return nil, err
+	}
 	path := filepath.Join(dir, side+".json")
 	r.Artifacts[side] = path
 	return rep, report.WriteJSON(path, rep)
@@ -65,6 +69,16 @@ func (r *receipt) publish(dir string) error {
 	}
 	opts := report.HTMLOptions{Reports: []*report.Report{candidate}}
 	md := report.RenderMarkdown(candidate)
+	if r.Base == "" && slices.ContainsFunc(r.Work, func(w workload) bool { return w.Limit != 0 }) {
+		r.Findings, err = report.MemoryFindings(candidate)
+		if err != nil {
+			return err
+		}
+		r.Verdict = "within_limits"
+		if len(r.Findings) > 0 {
+			r.Verdict = "regression"
+		}
+	}
 	if r.Base != "" {
 		base, err := r.summarize(dir, "base")
 		if err != nil {

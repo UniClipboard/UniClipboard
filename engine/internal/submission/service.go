@@ -688,16 +688,7 @@ func (s *Service) validateTargetsLocked(req SubmitRequest) *fault.Error {
 			return fault.New(api.CodeInvalidArgument, "unknown sync backend")
 		}
 	}
-	for _, id := range req.DeviceIDs {
-		device, err := s.dev.GetDevice(string(id))
-		if err != nil {
-			return fault.New(api.CodeInvalidArgument, "unknown device")
-		}
-		if device.Trust != api.DeviceTrustTrusted {
-			return fault.New(api.CodeInvalidArgument, "device is not paired")
-		}
-	}
-	return nil
+	return s.dev.ValidateTargets(req.DeviceIDs)
 }
 
 func (s *Service) setSubmissionStage(entry *operations.SubmissionEntry, stage string) {

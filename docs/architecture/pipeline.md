@@ -305,6 +305,8 @@ File policy applies at both ends. The data plane opens four mutually authenticat
 
 The data plane pulls a paginated manifest, large-file chunks and small-file batches. The receiver validates file bytes against BLAKE3 before publishing completed roots in the host-owned receive directory. The inbox retains incomplete transfer staging and the Engine data directory retains checkpoints. Later sends can resume from verified checkpoints. The receiver includes the revalidated byte count in its first data request, so the sender's progress starts at the same checkpoint. Later requests carry the cumulative count. Successful local history and deduplication commit produce the sender's remote receipt. If the local control connection fails, the sender can query the retained result by the original transfer ID on a new authenticated connection. See the [wire contract](../contracts/sync-backend-contract.md#lan-direct-control-and-data) and [directory contract](../contracts/directory-contract.md#lan-direct-preparation-and-receive).
 
+Engine checks selected device trust at admission without loading bindings or live link status. Delivery checks binding authorization at send time.
+
 Desktop uses the history item's existing Send To action for an explicit device selection. Mobile uses the existing file picker and Send To sheet. Both display LAN Direct in the same transfer operations as ordinary sync.
 
 ## Receive boundaries and diagnostics

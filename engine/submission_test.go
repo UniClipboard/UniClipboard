@@ -477,6 +477,22 @@ func TestCommitContentDeviceSelectionAndHistoryResend(t *testing.T) {
 	if err != nil || len(page.Items) != 1 || page.Items[0].ID != first.HistoryID || calls.Load() != 1 {
 		t.Fatalf("history rows %d, processor calls %d, error %v", len(page.Items), calls.Load(), err)
 	}
+	device, err := n.e.GetDevice(bg, string(low))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := n.e.UnpairDevice(bg, api.UnpairDeviceRequest{ID: device.ID, ExpectedRevision: device.Revision}); err != nil {
+		t.Fatal(err)
+	}
+	_, err = n.e.SendHistory(bg, api.SendHistoryRequest{RequestID: "revoked", HistoryID: first.HistoryID, DeviceIDs: []api.DeviceID{low}})
+	if code(err) != api.CodeInvalidArgument {
+		t.Fatalf("revoked selection: %v", err)
+	}
+	if _, err = n.e.GetSubmission(bg, "revoked"); code(err) != api.CodeNotFound {
+		t.Fatal("retained unpaired target")
+	}
+	writeReceiveE2EReceipt(t, "selected-devices.json", map[string]any{"targets": 2, "resent_targets": 1, "revoked_rejected": true, "history_rows": len(page.Items)})
+
 }
 
 // A transient failure must not turn into a second allocation on the offer path.

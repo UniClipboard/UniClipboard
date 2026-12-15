@@ -169,6 +169,21 @@ func (s *Service) ListDevices() ([]api.Device, *fault.Error) {
 	return out, nil
 }
 
+// ValidateTargets checks trust at submission admission. Delivery still checks
+// binding authorization and connection state when it sends.
+func (s *Service) ValidateTargets(targets []api.DeviceID) *fault.Error {
+	for _, id := range targets {
+		d, err := s.st.Device(string(id))
+		if err != nil || d.Trust == store.TrustRevoked {
+			return fault.New(api.CodeInvalidArgument, "unknown device")
+		}
+		if d.Trust != store.TrustTrusted {
+			return fault.New(api.CodeInvalidArgument, "device is not paired")
+		}
+	}
+	return nil
+}
+
 func (s *Service) GetDevice(id string) (api.Device, *fault.Error) {
 	d, err := s.st.Device(id)
 	if err != nil || d.Trust == store.TrustRevoked {

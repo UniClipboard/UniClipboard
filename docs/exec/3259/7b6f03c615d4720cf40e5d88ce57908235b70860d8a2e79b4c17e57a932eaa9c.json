@@ -1,0 +1,13 @@
+{
+  "issue": 3259,
+  "gate": 3,
+  "head": "8b74f3e56f92b7a2beb6ce9110a893ed84deff5b",
+  "base": "71308c739c453a4ec61fc11f79ea2732ecaf145f",
+  "result": "passed",
+  "time": "2026-12-15T17:01:46Z",
+  "environment": "macOS and GitHub",
+  "execution": "issue-3259-gate-3-passed-8b74f3e56f92",
+  "harness": "tools/issuebus",
+  "summary": "Read-only production discovery and local writer checks cover the cutoff, new intake, preserved holds and recovery. No historical issue changes.",
+  "pr": 3261
+}

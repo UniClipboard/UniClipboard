@@ -1,0 +1,32 @@
+{
+  "issue": 3259,
+  "gate": 2,
+  "head": "8b74f3e56f92b7a2beb6ce9110a893ed84deff5b",
+  "base": "71308c739c453a4ec61fc11f79ea2732ecaf145f",
+  "result": "passed",
+  "time": "2026-12-15T17:01:46Z",
+  "environment": "macOS and GitHub",
+  "execution": "issue-3259-gate-2-passed-8b74f3e56f92",
+  "harness": "tools/issuebus",
+  "summary": "Eleven CLI and workflow replays, pre-push, Ruff and docs preview passed. No matching product benchmark.",
+  "pr": 3261,
+  "artifacts": [
+    "5e024db5654331fbdae0db11b7e3b92db70f3a88d43355452eccb7a7f00a7f1d  authority_e2e.py.log",
+    "335a553490f9c91d15e143943e0e0e347caf5c922a711d9ca4b7fc244aaaa594  delivery_e2e.py.log",
+    "6c69eeb321d99545baf775835b879a523843cfade61c525243ee170f47a2e7f5  devloop_e2e.py.log",
+    "d2afb84089d31b8aa97f47246e40cca316951c11f718e83ed423889a5a4dbc0d  escalation_e2e.py.log",
+    "80989cfe20643f5865150c415ec562180e6104ece1d54ec202c7981a3b614a30  followup_e2e.py.log",
+    "24115011e5fcbd590b5d0ebaffeaf428d500f63550474d61a415060ad5b50aff  handoff_e2e.py.log",
+    "508a3b2c7fec5b56f79e398e2bd96d8d8ce162184395cac86c90da517ad386a9  intake_e2e.py.log",
+    "c4fe8600e51015f86e4a0193ad09081ee5e20ca26f67bfd9c307765f6bf11cb9  metrics_e2e.py.log",
+    "113c3915a6542d96fc458d2f6dd60b9f0d12f9a501de38cff4b49dafa41ea4ed  receipts_e2e.py.log",
+    "a9e9fa4b4198d1a4b14970d284e7da170bbf43b3838b4078eb7fd37cf1b39391  recovery_e2e.py.log",
+    "8976d5b2f777a391f6f08808d70ab5d34c7d8464b2225ecdbff466fc690a2515  workflow_e2e.py.log",
+    "2fdda2e4bfbb71f73d4a97259e6e8fcbd3da282c92e24b9c9536f7647d72583d  results4",
+    "5724f4d0a0e1e3b1576eeedb620c064c48f63a5181ee31d7f21910aa2668948c  confirmedscan",
+    "b38a59149e67c410ff8161b98a62b0e65de856675afffc6071d767a16ce94d00  bench",
+    "b527b14fee553c91cfae75862ed0afaef80b36eed92f2fed44dae1eb7db5c6bd  previewlog3",
+    "33de7f59a5c8c19a2cc9b5244f0fbea8da26da3649dbb1f5e131c81147257b04  link-red",
+    "81b4bf90de9225b686b349d8690b750931e75d4c39aa8e747360d0bf72560a86  red2"
+  ]
+}

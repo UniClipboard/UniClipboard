@@ -153,14 +153,16 @@ func (d *viewState) languageAndDeviceSettings(k desktopkit.Kit) {
 			Label:       d.tr("设备名称"),
 			Description: d.tr("其他已配对设备将看到此名称，按回车保存。"),
 		}, nil, func() {
-			k.TextField(settingsDraft(&d.deviceName, desktopkit.TextFieldProps{Label: d.tr("设备名称"), OnSubmit: func() {
-				if !l.busy && strings.TrimSpace(d.deviceName) != "" {
-					cfg := l.config.Config
-					cfg.DeviceName = strings.TrimSpace(d.deviceName)
-					d.saveLiveConfig(cfg)
-					d.publishView()
-				}
-			}}))
+			ui.Box().Key("device-name-box").Style(s.Width(220)).Children(func() {
+				k.TextField(settingsDraft(&d.deviceName, desktopkit.TextFieldProps{Label: d.tr("设备名称"), OnSubmit: func() {
+					if !l.busy && strings.TrimSpace(d.deviceName) != "" {
+						cfg := l.config.Config
+						cfg.DeviceName = strings.TrimSpace(d.deviceName)
+						d.saveLiveConfig(cfg)
+						d.publishView()
+					}
+				}}))
+			})
 		}).Key("device-name")
 	})
 }

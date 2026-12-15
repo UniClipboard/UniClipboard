@@ -16,7 +16,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/directory"
 	"github.com/uniclipboard/unic/internal/localcontent"
@@ -25,11 +25,11 @@ import (
 const binaryMIME = "application/octet-stream"
 
 type partView struct {
-	Index int             `json:"index"`
-	Kind  engine.PartKind `json:"kind"`
-	Name  string          `json:"name,omitempty"`
-	MIME  string          `json:"mime"`
-	Size  int64           `json:"size"`
+	Index int                `json:"index"`
+	Kind  engineapi.PartKind `json:"kind"`
+	Name  string             `json:"name,omitempty"`
+	MIME  string             `json:"mime"`
+	Size  int64              `json:"size"`
 }
 
 type clipboardView struct {
@@ -46,10 +46,10 @@ type systemFile struct {
 	info os.FileInfo
 }
 
-func viewPart(i int, p engine.PartDescriptor) partView {
+func viewPart(i int, p engineapi.PartDescriptor) partView {
 	name := ""
 	format := p.MIME
-	if p.Kind == engine.PartFile {
+	if p.Kind == engineapi.PartFile {
 		name = p.Name
 		if !validFilename(name) {
 			name = "file-" + strconv.Itoa(i+1)
@@ -127,7 +127,7 @@ func describeSnapshot(ctx context.Context, snap clip.Snapshot) (clipboardView, [
 		switch rep.Format {
 		case clip.Text, clip.HTML, clip.PNG:
 			index := len(view.Parts)
-			view.Parts = append(view.Parts, partView{Index: index, Kind: engine.PartRepresentation, MIME: rep.Format, Size: int64(len(rep.Data))})
+			view.Parts = append(view.Parts, partView{Index: index, Kind: engineapi.PartRepresentation, MIME: rep.Format, Size: int64(len(rep.Data))})
 			view.data[index] = rep.Data
 			hashString(digest, "representation")
 			hashString(digest, rep.Format)
@@ -147,7 +147,7 @@ func describeSnapshot(ctx context.Context, snap clip.Snapshot) (clipboardView, [
 			continue
 		}
 		index := len(view.Parts)
-		view.Parts = append(view.Parts, viewPart(index, engine.PartDescriptor{Kind: engine.PartFile, Name: file.Name, Size: info.Size()}))
+		view.Parts = append(view.Parts, viewPart(index, engineapi.PartDescriptor{Kind: engineapi.PartFile, Name: file.Name, Size: info.Size()}))
 		view.files[index] = systemFile{file.Path, info}
 		hashString(digest, "file")
 		hashString(digest, file.Path)
@@ -243,7 +243,7 @@ func (h *Handler) readClipboard(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, view)
 	default:
 		for _, part := range view.Parts {
-			if part.Kind == engine.PartRepresentation && part.MIME == format {
+			if part.Kind == engineapi.PartRepresentation && part.MIME == format {
 				h.sendPart(w, r, view, part, false)
 				return
 			}
@@ -325,7 +325,7 @@ func (h *Handler) openPart(ctx context.Context, view clipboardView, part partVie
 		}
 		return stream, failure{}
 	}
-	if part.Kind == engine.PartRepresentation {
+	if part.Kind == engineapi.PartRepresentation {
 		return io.NopCloser(bytes.NewReader(view.data[part.Index])), failure{}
 	}
 	file := view.files[part.Index]
@@ -352,7 +352,7 @@ func negotiate(raw string, parts []partView) string {
 	}
 	types := []string{"application/json"}
 	for _, part := range parts {
-		if part.Kind == engine.PartRepresentation && (part.MIME == clip.Text || part.MIME == clip.PNG) {
+		if part.Kind == engineapi.PartRepresentation && (part.MIME == clip.Text || part.MIME == clip.PNG) {
 			types = append(types, part.MIME)
 		}
 	}

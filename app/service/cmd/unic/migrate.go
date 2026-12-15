@@ -17,6 +17,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/climigration"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
 	"github.com/uniclipboard/unic/internal/servicelaunch"
@@ -715,7 +716,7 @@ func initializeWithoutSource(ctx context.Context, target string, jsonMode bool, 
 
 func migrationTargetFailure(jsonMode bool, w io.Writer, err error) {
 	var ee *engine.Error
-	if errors.As(err, &ee) && ee.Code == engine.CodeInUse {
+	if errors.As(err, &ee) && ee.Code == engineapi.CodeInUse {
 		migrationFailure(jsonMode, w, "in_use", "Stop the service and Desktop using the target profile, then rerun migration initialization.", "unic daemon stop")
 		return
 	}

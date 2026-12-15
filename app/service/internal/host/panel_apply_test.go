@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/clipboardintegration"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -398,8 +399,8 @@ func TestPanelApplyAlongsideActiveObserverZeroEchoAndSeqContinuity(t *testing.T)
 	} else {
 		sess = string(rep.Value[1 : len(rep.Value)-1])
 	}
-	obsCh := make(chan engine.ObservationResult, 16)
-	remote := &directAdapterEngine{n: n, session: sess, onObserve: func(res engine.ObservationResult) {
+	obsCh := make(chan engineapi.ObservationResult, 16)
+	remote := &directAdapterEngine{n: n, session: sess, onObserve: func(res engineapi.ObservationResult) {
 		select {
 		case obsCh <- res:
 		default:
@@ -467,7 +468,7 @@ func TestPanelApplyAlongsideActiveObserverZeroEchoAndSeqContinuity(t *testing.T)
 	// Wait explicitly until the observer has observed the panel-written snapshot.
 	select {
 	case res := <-obsCh:
-		if res.Disposition != engine.DispUnchanged {
+		if res.Disposition != engineapi.DispUnchanged {
 			t.Fatalf("expected observer to treat panel snapshot as unchanged, got %q", res.Disposition)
 		}
 	case <-time.After(3 * time.Second):
@@ -541,8 +542,8 @@ func TestPanelApplyMidWriteObserverEmptyDoesNotEcho(t *testing.T) {
 	if err := remote.setCaps(ctx); err != nil {
 		t.Fatal(err)
 	}
-	importText := func(text string) engine.LeaseID {
-		var h engine.ContentHandle
+	importText := func(text string) engineapi.LeaseID {
+		var h engineapi.ContentHandle
 		if err := remote.call(ctx, "import", api.AdapterImport{
 			Snapshot: clip.Snapshot{Parts: []clip.Part{{Format: clip.Text, Data: []byte(text)}}},
 		}, &h); err != nil {
@@ -553,7 +554,7 @@ func TestPanelApplyMidWriteObserverEmptyDoesNotEcho(t *testing.T) {
 
 	initLease := importText("initial-text")
 	const ep = "obs-midwrite-epoch"
-	if _, err := remote.ObserveClipboard(ctx, engine.Observation{Epoch: ep, Sequence: 1, Mode: engine.ObserveBaseline, LeaseID: initLease}); err != nil {
+	if _, err := remote.ObserveClipboard(ctx, engineapi.Observation{Epoch: ep, Sequence: 1, Mode: engineapi.ObserveBaseline, LeaseID: initLease}); err != nil {
 		t.Fatal(err)
 	}
 	_ = remote.ReleaseContent(ctx, initLease)
@@ -571,12 +572,12 @@ func TestPanelApplyMidWriteObserverEmptyDoesNotEcho(t *testing.T) {
 
 	// Simulate an observer sampling a transient empty clipboard while panelTx is in flight.
 	type obsOut struct {
-		res engine.ObservationResult
+		res engineapi.ObservationResult
 		err error
 	}
 	blocked := make(chan obsOut, 1)
 	go func() {
-		res, err := remote.ObserveClipboard(ctx, engine.Observation{Epoch: ep, Sequence: 2, Mode: engine.ObserveChange})
+		res, err := remote.ObserveClipboard(ctx, engineapi.Observation{Epoch: ep, Sequence: 2, Mode: engineapi.ObserveChange})
 		blocked <- obsOut{res: res, err: err}
 	}()
 	time.Sleep(40 * time.Millisecond)
@@ -597,29 +598,29 @@ func TestPanelApplyMidWriteObserverEmptyDoesNotEcho(t *testing.T) {
 	if got.err != nil {
 		t.Fatalf("blocked observe failed: %v", got.err)
 	}
-	if got.res.Disposition != engine.DispUnchanged {
-		t.Fatalf("blocked mid-write empty observe disposition=%q want %q", got.res.Disposition, engine.DispUnchanged)
+	if got.res.Disposition != engineapi.DispUnchanged {
+		t.Fatalf("blocked mid-write empty observe disposition=%q want %q", got.res.Disposition, engineapi.DispUnchanged)
 	}
 
 	// Next poll sees the panel-written text: MUST be DispUnchanged (zero echo).
 	panelLease := importText("panel-target-text")
-	resAfter, err := remote.ObserveClipboard(ctx, engine.Observation{Epoch: ep, Sequence: 3, Mode: engine.ObserveChange, LeaseID: panelLease})
+	resAfter, err := remote.ObserveClipboard(ctx, engineapi.Observation{Epoch: ep, Sequence: 3, Mode: engineapi.ObserveChange, LeaseID: panelLease})
 	_ = remote.ReleaseContent(ctx, panelLease)
 	if err != nil {
 		t.Fatalf("post-panel observe failed: %v", err)
 	}
-	if resAfter.Disposition != engine.DispUnchanged {
-		t.Fatalf("post-panel observe echoed: disposition=%q want %q", resAfter.Disposition, engine.DispUnchanged)
+	if resAfter.Disposition != engineapi.DispUnchanged {
+		t.Fatalf("post-panel observe echoed: disposition=%q want %q", resAfter.Disposition, engineapi.DispUnchanged)
 	}
 
 	// A genuine new user copy MUST still be captured into history on the same epoch.
 	userLease := importText("genuine-new-copy")
-	resUser, err := remote.ObserveClipboard(ctx, engine.Observation{Epoch: ep, Sequence: 4, Mode: engine.ObserveChange, LeaseID: userLease})
+	resUser, err := remote.ObserveClipboard(ctx, engineapi.Observation{Epoch: ep, Sequence: 4, Mode: engineapi.ObserveChange, LeaseID: userLease})
 	_ = remote.ReleaseContent(ctx, userLease)
 	if err != nil {
 		t.Fatalf("subsequent user observe failed: %v", err)
 	}
-	if resUser.Disposition == engine.DispUnchanged || resUser.Disposition == engine.DispEcho {
+	if resUser.Disposition == engineapi.DispUnchanged || resUser.Disposition == engineapi.DispEcho {
 		t.Fatalf("subsequent user copy was suppressed: disposition=%q", resUser.Disposition)
 	}
 	page, err := n.ListHistory(ctx, api.HistoryQuery{Limit: 10})
@@ -656,8 +657,8 @@ func TestPanelApplyBlockedGenuineUserCopyNotSuppressed(t *testing.T) {
 	if err := remote.setCaps(ctx); err != nil {
 		t.Fatal(err)
 	}
-	importText := func(text string) engine.LeaseID {
-		var h engine.ContentHandle
+	importText := func(text string) engineapi.LeaseID {
+		var h engineapi.ContentHandle
 		if err := remote.call(ctx, "import", api.AdapterImport{
 			Snapshot: clip.Snapshot{Parts: []clip.Part{{Format: clip.Text, Data: []byte(text)}}},
 		}, &h); err != nil {
@@ -668,7 +669,7 @@ func TestPanelApplyBlockedGenuineUserCopyNotSuppressed(t *testing.T) {
 
 	initLease := importText("before-panel-text")
 	const ep = "obs-genuine-epoch"
-	if _, err := remote.ObserveClipboard(ctx, engine.Observation{Epoch: ep, Sequence: 1, Mode: engine.ObserveBaseline, LeaseID: initLease}); err != nil {
+	if _, err := remote.ObserveClipboard(ctx, engineapi.Observation{Epoch: ep, Sequence: 1, Mode: engineapi.ObserveBaseline, LeaseID: initLease}); err != nil {
 		t.Fatal(err)
 	}
 	_ = remote.ReleaseContent(ctx, initLease)
@@ -686,12 +687,12 @@ func TestPanelApplyBlockedGenuineUserCopyNotSuppressed(t *testing.T) {
 	// Observer imports a genuine brand-new user copy while panelTx is active, then blocks on observe.
 	genuineLease := importText("brand-new-user-copy")
 	type obsOut struct {
-		res engine.ObservationResult
+		res engineapi.ObservationResult
 		err error
 	}
 	blocked := make(chan obsOut, 1)
 	go func() {
-		res, err := remote.ObserveClipboard(ctx, engine.Observation{Epoch: ep, Sequence: 2, Mode: engine.ObserveChange, LeaseID: genuineLease})
+		res, err := remote.ObserveClipboard(ctx, engineapi.Observation{Epoch: ep, Sequence: 2, Mode: engineapi.ObserveChange, LeaseID: genuineLease})
 		blocked <- obsOut{res: res, err: err}
 	}()
 	time.Sleep(40 * time.Millisecond)
@@ -712,7 +713,7 @@ func TestPanelApplyBlockedGenuineUserCopyNotSuppressed(t *testing.T) {
 	if got.err != nil {
 		t.Fatalf("blocked genuine user observe failed: %v", got.err)
 	}
-	if got.res.Disposition == engine.DispUnchanged || got.res.Disposition == engine.DispEcho {
+	if got.res.Disposition == engineapi.DispUnchanged || got.res.Disposition == engineapi.DispEcho {
 		t.Fatalf("genuine user copy was wrongly suppressed: disposition=%q", got.res.Disposition)
 	}
 	page, err := n.ListHistory(ctx, api.HistoryQuery{Limit: 10})
@@ -727,7 +728,7 @@ func TestPanelApplyBlockedGenuineUserCopyNotSuppressed(t *testing.T) {
 func readHistoryText(t *testing.T, n *Node, historyID string) string {
 	t.Helper()
 	ctx := context.Background()
-	h, err := n.e.RetainHistoryContent(ctx, engine.HistoryID(historyID))
+	h, err := n.e.RetainHistoryContent(ctx, engineapi.HistoryID(historyID))
 	if err != nil {
 		t.Fatalf("RetainHistoryContent(%s): %v", historyID, err)
 	}
@@ -841,7 +842,7 @@ func TestPanelApplyFileLeaseProtectionAndUncertainRetention(t *testing.T) {
 type directAdapterEngine struct {
 	n         *Node
 	session   string
-	onObserve func(engine.ObservationResult)
+	onObserve func(engineapi.ObservationResult)
 }
 
 func (d *directAdapterEngine) call(ctx context.Context, method string, in, out any) error {
@@ -864,17 +865,17 @@ func (d *directAdapterEngine) call(ctx context.Context, method string, in, out a
 }
 
 func (d *directAdapterEngine) setCaps(ctx context.Context) error {
-	return d.call(ctx, "capabilities", engine.HostCapabilities{
+	return d.call(ctx, "capabilities", engineapi.HostCapabilities{
 		ReadFormats:  []string{engine.MimeText, engine.MimeHTML, engine.MimePNG},
 		WriteFormats: []string{engine.MimeText, engine.MimeHTML, engine.MimePNG},
 		ReadFiles:    true,
 		WriteFiles:   true,
-		Observe:      engine.AbilityAvailable,
-		Apply:        engine.AbilityAvailable,
+		Observe:      engineapi.AbilityAvailable,
+		Apply:        engineapi.AbilityAvailable,
 	}, nil)
 }
 
-func (d *directAdapterEngine) ImportContent(ctx context.Context, in engine.ContentInput) (out engine.ContentHandle, err error) {
+func (d *directAdapterEngine) ImportContent(ctx context.Context, in engine.ContentInput) (out engineapi.ContentHandle, err error) {
 	s := clip.Snapshot{CopyID: in.ObservationKey}
 	for _, p := range in.Representations {
 		b := make([]byte, p.Size)
@@ -884,66 +885,66 @@ func (d *directAdapterEngine) ImportContent(ctx context.Context, in engine.Conte
 	err = d.call(ctx, "import", api.AdapterImport{Snapshot: s}, &out)
 	return
 }
-func (d *directAdapterEngine) RetainContent(ctx context.Context, id engine.ContentID) (out engine.ContentHandle, err error) {
+func (d *directAdapterEngine) RetainContent(ctx context.Context, id engineapi.ContentID) (out engineapi.ContentHandle, err error) {
 	err = d.call(ctx, "retain", id, &out)
 	return
 }
-func (d *directAdapterEngine) ReleaseContent(ctx context.Context, id engine.LeaseID) error {
+func (d *directAdapterEngine) ReleaseContent(ctx context.Context, id engineapi.LeaseID) error {
 	return d.call(ctx, "release", id, nil)
 }
-func (d *directAdapterEngine) ReadContent(ctx context.Context, l engine.LeaseID, p engine.PartID) (io.ReadCloser, error) {
+func (d *directAdapterEngine) ReadContent(ctx context.Context, l engineapi.LeaseID, p engineapi.PartID) (io.ReadCloser, error) {
 	return d.n.AdapterContent(ctx, d.session, l, p)
 }
-func (d *directAdapterEngine) LocalFilePath(ctx context.Context, l engine.LeaseID, p engine.PartID) (out string, err error) {
+func (d *directAdapterEngine) LocalFilePath(ctx context.Context, l engineapi.LeaseID, p engineapi.PartID) (out string, err error) {
 	err = d.call(ctx, "path", struct {
-		Lease engine.LeaseID
-		Part  engine.PartID
+		Lease engineapi.LeaseID
+		Part  engineapi.PartID
 	}{l, p}, &out)
 	return
 }
-func (d *directAdapterEngine) FileReference(ctx context.Context, l engine.LeaseID, p engine.PartID) (out string, err error) {
+func (d *directAdapterEngine) FileReference(ctx context.Context, l engineapi.LeaseID, p engineapi.PartID) (out string, err error) {
 	err = d.call(ctx, "reference", struct {
-		Lease engine.LeaseID
-		Part  engine.PartID
+		Lease engineapi.LeaseID
+		Part  engineapi.PartID
 	}{l, p}, &out)
 	return
 }
-func (d *directAdapterEngine) ObserveClipboard(ctx context.Context, o engine.Observation) (out engine.ObservationResult, err error) {
+func (d *directAdapterEngine) ObserveClipboard(ctx context.Context, o engineapi.Observation) (out engineapi.ObservationResult, err error) {
 	err = d.call(ctx, "observe", o, &out)
 	if err == nil && d.onObserve != nil {
 		d.onObserve(out)
 	}
 	return
 }
-func (d *directAdapterEngine) BeginApply(ctx context.Context, r engine.ApplyRequest) (out engine.ApplyTicket, err error) {
+func (d *directAdapterEngine) BeginApply(ctx context.Context, r engineapi.ApplyRequest) (out engineapi.ApplyTicket, err error) {
 	err = d.call(ctx, "apply", r, &out)
 	return
 }
-func (d *directAdapterEngine) BeginApplyHistory(ctx context.Context, r engine.ApplyHistoryRequest) (out engine.ApplyTicket, err error) {
+func (d *directAdapterEngine) BeginApplyHistory(ctx context.Context, r engine.ApplyHistoryRequest) (out engineapi.ApplyTicket, err error) {
 	err = d.call(ctx, "apply-history", r, &out)
 	return
 }
-func (d *directAdapterEngine) ReportApplyResult(ctx context.Context, r engine.ApplyResult) error {
+func (d *directAdapterEngine) ReportApplyResult(ctx context.Context, r engineapi.ApplyResult) error {
 	return d.call(ctx, "report", r, nil)
 }
-func (d *directAdapterEngine) ListReceived(ctx context.Context) (out []engine.ReceivedContent, err error) {
+func (d *directAdapterEngine) ListReceived(ctx context.Context) (out []engineapi.ReceivedContent, err error) {
 	err = d.call(ctx, "received", nil, &out)
 	return
 }
-func (d *directAdapterEngine) DismissReceived(ctx context.Context, id engine.ReceiptID) error {
+func (d *directAdapterEngine) DismissReceived(ctx context.Context, id engineapi.ReceiptID) error {
 	return d.call(ctx, "dismiss", id, nil)
 }
 func (d *directAdapterEngine) ReconcileClipboardFiles(ctx context.Context, paths []string) error {
 	return d.call(ctx, "reconcile", paths, nil)
 }
-func (d *directAdapterEngine) SubmitContent(ctx context.Context, r engine.SubmitRequest) (out engine.OperationID, err error) {
+func (d *directAdapterEngine) SubmitContent(ctx context.Context, r engine.SubmitRequest) (out engineapi.OperationID, err error) {
 	err = d.call(ctx, "submit", r, &out)
 	return
 }
-func (d *directAdapterEngine) SyncRestoredHistory(ctx context.Context, token engine.ApplyToken, lease engine.LeaseID) (out engine.RestoreSyncResult, err error) {
+func (d *directAdapterEngine) SyncRestoredHistory(ctx context.Context, token engineapi.ApplyToken, lease engineapi.LeaseID) (out engine.RestoreSyncResult, err error) {
 	err = d.call(ctx, "restore-sync", struct {
-		Token engine.ApplyToken
-		Lease engine.LeaseID
+		Token engineapi.ApplyToken
+		Lease engineapi.LeaseID
 	}{token, lease}, &out)
 	return
 }

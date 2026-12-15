@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/observability"
 	"github.com/uniclipboard/unic/internal/plugins/tailcat"
 )
@@ -146,9 +147,9 @@ func TestMobileProductEventsPostHog(t *testing.T) {
 	root := t.TempDir()
 	dirA := filepath.Join(root, "mobile-a")
 	dirB := filepath.Join(root, "mobile-b")
-	caps := &engine.HostCapabilities{
-		Observe:      engine.AbilityAvailable,
-		Apply:        engine.AbilityAvailable,
+	caps := &engineapi.HostCapabilities{
+		Observe:      engineapi.AbilityAvailable,
+		Apply:        engineapi.AbilityAvailable,
 		WriteFormats: []string{engine.MimeText},
 	}
 	cfgA, _ := json.Marshal(map[string]any{
@@ -237,13 +238,13 @@ func TestMobileProductEventsPostHog(t *testing.T) {
 		}
 		var op engine.Operation
 		_ = json.Unmarshal([]byte(raw), &op)
-		return op.Phase == engine.PhaseSucceeded
+		return op.Phase == engineapi.PhaseSucceeded
 	})
-	approve := func(owner *Engine, peerID engine.DeviceID) {
-		var peer engine.Device
+	approve := func(owner *Engine, peerID engineapi.DeviceID) {
+		var peer engineapi.Device
 		eventuallyMobile(t, "pending peer", func() bool {
 			raw, _ := owner.ListDevices()
-			var ds []engine.Device
+			var ds []engineapi.Device
 			_ = json.Unmarshal([]byte(raw), &ds)
 			for _, d := range ds {
 				if d.ID == string(peerID) && len(d.Bindings) > 0 {
@@ -271,12 +272,12 @@ func TestMobileProductEventsPostHog(t *testing.T) {
 	approve(engB, snapA.Self.ID)
 	eventuallyMobile(t, "mobile peers connected", func() bool {
 		raw, _ := engA.ListDevices()
-		var ds []engine.Device
+		var ds []engineapi.Device
 		_ = json.Unmarshal([]byte(raw), &ds)
 		for _, d := range ds {
 			if d.ID == string(snapB.Self.ID) {
 				for _, b := range d.Bindings {
-					if b.Connection == engine.Connected {
+					if b.Connection == engineapi.Connected {
 						return true
 					}
 				}
@@ -291,7 +292,7 @@ func TestMobileProductEventsPostHog(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var h engine.ContentHandle
+		var h engineapi.ContentHandle
 		_ = json.Unmarshal([]byte(hJSON), &h)
 		commitReq, _ := json.Marshal(map[string]any{
 			"request_id": "mobile-analytics-req-canary-" + string(rune('1'+idx)),
@@ -311,14 +312,14 @@ func TestMobileProductEventsPostHog(t *testing.T) {
 			}
 			var op engine.Operation
 			_ = json.Unmarshal([]byte(raw), &op)
-			return op.Phase == engine.PhaseCompleted
+			return op.Phase == engineapi.PhaseCompleted
 		})
 	}
 
-	var received []engine.ReceivedContent
+	var received []engineapi.ReceivedContent
 	eventuallyMobile(t, "B receives both clips", func() bool {
 		raw, _ := engB.ListReceived()
-		var rs []engine.ReceivedContent
+		var rs []engineapi.ReceivedContent
 		_ = json.Unmarshal([]byte(raw), &rs)
 		if len(rs) >= 2 {
 			received = rs
@@ -332,9 +333,9 @@ func TestMobileProductEventsPostHog(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var applyTk engine.ApplyTicket
+		var applyTk engineapi.ApplyTicket
 		_ = json.Unmarshal([]byte(tkRaw), &applyTk)
-		repReq, _ := json.Marshal(map[string]any{"token": applyTk.Token, "outcome": engine.ApplyOutcomeApplied})
+		repReq, _ := json.Marshal(map[string]any{"token": applyTk.Token, "outcome": engineapi.ApplyOutcomeApplied})
 		if err := engB.ReportApplyResult(string(repReq)); err != nil {
 			t.Fatal(err)
 		}
@@ -355,9 +356,9 @@ func TestMobileProductEventsPostHog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var htk engine.ApplyTicket
+	var htk engineapi.ApplyTicket
 	_ = json.Unmarshal([]byte(htkRaw), &htk)
-	repHist, _ := json.Marshal(map[string]any{"token": htk.Token, "outcome": engine.ApplyOutcomeApplied})
+	repHist, _ := json.Marshal(map[string]any{"token": htk.Token, "outcome": engineapi.ApplyOutcomeApplied})
 	if err := engB.ReportApplyResult(string(repHist)); err != nil {
 		t.Fatal(err)
 	}
@@ -464,9 +465,9 @@ func TestMobileProductEventsLifecycleAndExtensionMode(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	caps := &engine.HostCapabilities{
-		Observe:      engine.AbilityAvailable,
-		Apply:        engine.AbilityAvailable,
+	caps := &engineapi.HostCapabilities{
+		Observe:      engineapi.AbilityAvailable,
+		Apply:        engineapi.AbilityAvailable,
 		WriteFormats: []string{engine.MimeText},
 	}
 	mainCfg, _ := json.Marshal(map[string]any{"data_dir": profile, "device_name": "iPhone Lifecycle", "host_capabilities": caps})
@@ -518,7 +519,7 @@ func TestMobileProductEventsLifecycleAndExtensionMode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var baseH engine.ContentHandle
+	var baseH engineapi.ContentHandle
 	_ = json.Unmarshal([]byte(baseHJSON), &baseH)
 	if _, err := eng.ObserveClipboard(`{"epoch":"life-ep","sequence":"1","mode":"baseline","lease_id":"` + string(baseH.LeaseID) + `"}`); err != nil {
 		t.Fatal(err)
@@ -555,7 +556,7 @@ func TestMobileProductEventsLifecycleAndExtensionMode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var extBaseH engine.ContentHandle
+	var extBaseH engineapi.ContentHandle
 	_ = json.Unmarshal([]byte(extBaseHJSON), &extBaseH)
 	if _, err := ext.ObserveClipboard(`{"epoch":"ext-ep","sequence":"1","mode":"baseline","lease_id":"` + string(extBaseH.LeaseID) + `"}`); err != nil {
 		t.Fatal(err)
@@ -565,7 +566,7 @@ func TestMobileProductEventsLifecycleAndExtensionMode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var obsH engine.ContentHandle
+	var obsH engineapi.ContentHandle
 	_ = json.Unmarshal([]byte(obsHJSON), &obsH)
 	if _, err := ext.ObserveClipboard(`{"epoch":"ext-ep","sequence":"2","mode":"change","lease_id":"` + string(obsH.LeaseID) + `"}`); err != nil {
 		t.Fatal(err)
@@ -575,7 +576,7 @@ func TestMobileProductEventsLifecycleAndExtensionMode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var h engine.ContentHandle
+	var h engineapi.ContentHandle
 	_ = json.Unmarshal([]byte(hJSON), &h)
 	commitReq, _ := json.Marshal(map[string]any{"request_id": "ext-commit-1", "lease_id": h.LeaseID, "local_only": true})
 	if _, err := ext.CommitContent(nil, string(commitReq)); err != nil {
@@ -623,7 +624,7 @@ func TestMobileProductEventsLifecycleAndExtensionMode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var h2 engine.ContentHandle
+	var h2 engineapi.ContentHandle
 	_ = json.Unmarshal([]byte(hJSON2), &h2)
 	commitReq2, _ := json.Marshal(map[string]any{"request_id": "rotated-commit-1", "lease_id": h2.LeaseID, "local_only": true})
 	if _, err := eng.CommitContent(nil, string(commitReq2)); err != nil {

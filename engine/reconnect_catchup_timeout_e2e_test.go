@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/plugins/tailcat"
 	"github.com/uniclipboard/unic/plugin"
 )
@@ -35,8 +36,8 @@ func TestReconnectCatchupLookupTimeoutE2E(t *testing.T) {
 	ctx := t.Context()
 	trA, trB := newDeviceInfoTestTransport(t), newDeviceInfoTestTransport(t)
 	offerStarted := make(chan struct{}, 1)
-	a := newDeviceInfoNode(t, t.TempDir(), trA, DeviceInfo{}, nil)
-	b := newDeviceInfoNode(t, t.TempDir(), trB, DeviceInfo{}, func(p *tailcat.Plugin) plugin.Plugin {
+	a := newDeviceInfoNode(t, t.TempDir(), trA, api.DeviceInfo{}, nil)
+	b := newDeviceInfoNode(t, t.TempDir(), trB, api.DeviceInfo{}, func(p *tailcat.Plugin) plugin.Plugin {
 		return &silentCatchupOffer{Plugin: p, started: offerStarted}
 	})
 	var result, reason string

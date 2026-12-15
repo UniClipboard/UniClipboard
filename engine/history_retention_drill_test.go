@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/plugin"
 )
 
@@ -46,7 +47,7 @@ func TestHistoryRetentionTieBreakerAndPins(t *testing.T) {
 		t.Fatalf("New migration: %v", err)
 	}
 	ts := time.Now().Add(-time.Minute).UnixMilli()
-	importAt := func(recID, body string, tags []string) engine.HistoryID {
+	importAt := func(recID, body string, tags []string) engineapi.HistoryID {
 		res, err := mig.ImportHistory(ctx, engine.HistoryImportRequest{
 			Source:      "w2-drill",
 			RecordID:    recID,
@@ -54,7 +55,7 @@ func TestHistoryRetentionTieBreakerAndPins(t *testing.T) {
 			UpdatedAtMs: ts,
 			Tags:        tags,
 			Content: engine.ContentInput{
-				Representations: []engine.RepresentationInput{{
+				Representations: []engineapi.RepresentationInput{{
 					MIME: engine.MimeText, Size: int64(len(body)), Reader: strings.NewReader(body),
 				}},
 			},
@@ -88,7 +89,7 @@ func TestHistoryRetentionTieBreakerAndPins(t *testing.T) {
 	}
 
 	// Open a reader on BOTH firstID and secondID before triggering eviction.
-	openReader := func(id engine.HistoryID) (engine.LeaseID, *engine.ContentReader) {
+	openReader := func(id engineapi.HistoryID) (engineapi.LeaseID, *engine.ContentReader) {
 		h, err := live.RetainHistoryContent(ctx, id)
 		if err != nil {
 			t.Fatalf("RetainHistoryContent %s: %v", id, err)
@@ -105,14 +106,14 @@ func TestHistoryRetentionTieBreakerAndPins(t *testing.T) {
 	// Commit a third non-excluded item -> count exceeds MaxItems(2) by 1,
 	// forcing exactly one tie-broken victim between firstID (seq 1) and secondID (seq 2).
 	thirdLease, err := live.ImportContent(ctx, engine.ContentInput{
-		Representations: []engine.RepresentationInput{{
+		Representations: []engineapi.RepresentationInput{{
 			MIME: engine.MimeText, Size: 5, Reader: strings.NewReader("third"),
 		}},
 	})
 	if err != nil {
 		t.Fatalf("ImportContent: %v", err)
 	}
-	res, err := live.CommitContent(ctx, engine.CommitRequest{
+	res, err := live.CommitContent(ctx, engineapi.CommitRequest{
 		RequestID: "w2-third", LeaseID: thirdLease.LeaseID, LocalOnly: true,
 	})
 	if err != nil || res.HistoryID == "" {

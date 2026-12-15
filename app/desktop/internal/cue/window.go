@@ -16,6 +16,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
 	"github.com/uniclipboard/unic/app/desktop/internal/windowchrome"
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
@@ -50,7 +51,7 @@ type cueWindow struct {
 	cueWake     chan struct{}
 
 	peerMu    sync.RWMutex
-	peerNames map[engine.DeviceID]string
+	peerNames map[engineapi.DeviceID]string
 
 	// Main-thread owned UI state.
 	win          *mygo.Window
@@ -110,7 +111,7 @@ func newCueWindow(ctx context.Context, client *api.Client, cfg config.Desktop, i
 		actionDone:   make(chan struct{}, 1),
 		opsWake:      make(chan struct{}, 1),
 		cueWake:      make(chan struct{}, 1),
-		peerNames:    map[engine.DeviceID]string{},
+		peerNames:    map[engineapi.DeviceID]string{},
 	}
 	duration := time.Duration(cfg.Cue.DurationOrDefault()) * time.Millisecond
 	w.ctrl = NewController(duration, cfg.Cue.Shortcut, w.sendKeepAlive)
@@ -157,11 +158,11 @@ func (w *cueWindow) loadPeers() {
 	if err != nil {
 		return
 	}
-	m := make(map[engine.DeviceID]string, len(st.Peers))
+	m := make(map[engineapi.DeviceID]string, len(st.Peers))
 	for _, p := range st.Peers {
 		name := peerDisplayName(p)
 		if name != "" {
-			m[engine.DeviceID(p.ID)] = name
+			m[engineapi.DeviceID(p.ID)] = name
 		}
 	}
 	w.peerMu.Lock()
@@ -169,7 +170,7 @@ func (w *cueWindow) loadPeers() {
 	w.peerMu.Unlock()
 }
 
-func (w *cueWindow) resolvePeerName(id engine.DeviceID) string {
+func (w *cueWindow) resolvePeerName(id engineapi.DeviceID) string {
 	w.peerMu.RLock()
 	name := w.peerNames[id]
 	w.peerMu.RUnlock()
@@ -463,7 +464,7 @@ func (w *cueWindow) reconcileReceive() {
 		}
 		return
 	}
-	if target.Receive.State == engine.ReceiveDiscarded {
+	if target.Receive.State == engineapi.ReceiveDiscarded {
 		opID := string(target.ID)
 		w.activeReceiveID.Store("")
 		mygo.RunOnMain(func() {
@@ -496,7 +497,7 @@ func selectReceiveOperation(ops []engine.Operation, tracked string) *engine.Oper
 	var foundTracked, activeOp *engine.Operation
 	for i := range ops {
 		op := &ops[i]
-		if op.Kind != engine.OperationReceive || op.Receive == nil {
+		if op.Kind != engineapi.OperationReceive || op.Receive == nil {
 			continue
 		}
 		if tracked != "" && string(op.ID) == tracked {

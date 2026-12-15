@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 )
 
@@ -11,11 +12,11 @@ import (
 // Keep even a partially opened handle until the owning operation closes it.
 type DirectoryFile struct{ Reader io.ReadCloser }
 
-func (f *DirectoryFile) Open(ctx context.Context, src FileSource, expected *FileMeta) (FileMeta, error) {
+func (f *DirectoryFile) Open(ctx context.Context, src FileSource, expected *api.FileMeta) (api.FileMeta, error) {
 	r, meta, err := src.Open(ctx)
 	f.Reader = r
 	if err == nil && (r == nil || expected != nil && meta != *expected) {
-		err = fault.New(fault.SourceChanged, "source changed during preparation")
+		err = fault.New(api.CodeSourceChanged, "source changed during preparation")
 	}
 	return meta, err
 }
@@ -27,7 +28,7 @@ func (f *DirectoryFile) Close() {
 	}
 }
 
-func DirectoryFileMeta(ctx context.Context, src FileSource, expected *FileMeta) (FileMeta, error) {
+func DirectoryFileMeta(ctx context.Context, src FileSource, expected *api.FileMeta) (api.FileMeta, error) {
 	var file DirectoryFile
 	defer file.Close()
 	return file.Open(ctx, src, expected)

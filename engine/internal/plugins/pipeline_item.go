@@ -3,8 +3,8 @@ package plugins
 import (
 	"slices"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
-	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/directory"
 	"github.com/uniclipboard/unic/plugin"
@@ -18,7 +18,7 @@ const (
 // PipelineOrigin identifies where a pipeline item originated.
 type PipelineOrigin struct {
 	Kind     string
-	DeviceID ids.Device
+	DeviceID api.DeviceID
 	PluginID string // set when Kind is "action"
 }
 
@@ -53,7 +53,7 @@ func DescribePipelineItem(id string, c *content.Object, origin PipelineOrigin) P
 	var hasImage, hasDirectory bool
 	for _, p := range c.Parts {
 		hasDirectory = hasDirectory || p.Desc.MIME == directory.MIME
-		if p.Desc.Kind == content.PartFile {
+		if p.Desc.Kind == api.PartFile {
 			i.Files = append(i.Files, plugin.File{Name: p.Desc.Name, Size: p.Desc.Size})
 			continue
 		}

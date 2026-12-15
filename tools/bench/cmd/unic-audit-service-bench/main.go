@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/tools/bench/internal/fixture"
@@ -372,8 +373,8 @@ func submit(ctx context.Context, c *api.Client, w workload) ([]observation, erro
 		reqCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		begin := time.Now()
 		res, err := c.Submit(reqCtx, req)
-		if elapsed := time.Since(begin); err == nil && res.Phase == engine.SubmissionCommitted &&
-			res.HistoryID != "" && res.SyncDisposition == engine.SyncDisabled {
+		if elapsed := time.Since(begin); err == nil && res.Phase == engineapi.SubmissionCommitted &&
+			res.HistoryID != "" && res.SyncDisposition == engineapi.SyncDisabled {
 			out = append(out, observation{string(res.HistoryID), millis(elapsed), millis(begin.Sub(due))})
 		} else {
 			cancel()

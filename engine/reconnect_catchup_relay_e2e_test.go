@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/relayserver"
 )
 
@@ -57,8 +58,8 @@ func TestReconnectCatchupOverlappingRelayE2E(t *testing.T) {
 	sender := startRelayTestEngine(t, "Sender", server.URL, true, 10<<20, sendNet)
 	receiver := startRelayTestEngine(t, "Receiver", server.URL, true, 10<<20, recvNet)
 	const receiverEpoch = "test-catchup-receiver"
-	if _, err := receiver.ObserveClipboard(ctx, engine.Observation{
-		Epoch: receiverEpoch, Mode: engine.ObserveBaseline, Sequence: 1,
+	if _, err := receiver.ObserveClipboard(ctx, engineapi.Observation{
+		Epoch: receiverEpoch, Mode: engineapi.ObserveBaseline, Sequence: 1,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -74,26 +75,26 @@ func TestReconnectCatchupOverlappingRelayE2E(t *testing.T) {
 	waitCatchupPeer(t, sender, receiverID, false)
 	waitCatchupPeer(t, receiver, senderID, false)
 	const body = "synthetic original and reconnect copy"
-	_, err := sender.ObserveClipboard(ctx, engine.Observation{Epoch: "test-catchup-relay", Mode: engine.ObserveBaseline, Sequence: 1})
+	_, err := sender.ObserveClipboard(ctx, engineapi.Observation{Epoch: "test-catchup-relay", Mode: engineapi.ObserveBaseline, Sequence: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
-	content, err := sender.ImportContent(ctx, engine.ContentInput{Representations: []engine.RepresentationInput{
+	content, err := sender.ImportContent(ctx, engine.ContentInput{Representations: []engineapi.RepresentationInput{
 		{MIME: engine.MimeText, Size: int64(len(body)), Reader: strings.NewReader(body)},
 	}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = sender.ReleaseContent(ctx, content.LeaseID) }()
-	observation, err := sender.ObserveClipboard(ctx, engine.Observation{
-		Epoch: "test-catchup-relay", Mode: engine.ObserveChange, Sequence: 2, LeaseID: content.LeaseID,
+	observation, err := sender.ObserveClipboard(ctx, engineapi.Observation{
+		Epoch: "test-catchup-relay", Mode: engineapi.ObserveChange, Sequence: 2, LeaseID: content.LeaseID,
 	})
 	if err != nil || observation.OperationID == "" {
 		t.Fatalf("offline clipboard capture did not queue: %v", err)
 	}
 	waitUntil(t, 5*time.Second, "Relay stored the original clipboard capture", func() bool {
 		op, err := sender.GetOperation(ctx, observation.OperationID)
-		return err == nil && op.Done() && len(op.Targets) == 1 && op.Targets[0].ReceiptStage == engine.ReceiptStageRelayStored
+		return err == nil && op.Done() && len(op.Targets) == 1 && op.Targets[0].ReceiptStage == engineapi.ReceiptStageRelayStored
 	})
 	select {
 	case <-downloadStarted:
@@ -125,8 +126,8 @@ func TestReconnectCatchupOverlappingRelayE2E(t *testing.T) {
 		rows, err := receiver.ListReceived(ctx)
 		return err == nil && len(rows) == 1 && rows[0].HistoryID == history && !rows[0].AutoApplySuperseded
 	})
-	if _, err := receiver.ObserveClipboard(ctx, engine.Observation{
-		Epoch: receiverEpoch, Mode: engine.ObserveChange, Sequence: 2,
+	if _, err := receiver.ObserveClipboard(ctx, engineapi.Observation{
+		Epoch: receiverEpoch, Mode: engineapi.ObserveChange, Sequence: 2,
 	}); err != nil {
 		t.Fatal(err)
 	}

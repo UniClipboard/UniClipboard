@@ -7,6 +7,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+
+	"github.com/uniclipboard/unic/engine/api"
 )
 
 type recordedSpan struct {
@@ -15,11 +17,11 @@ type recordedSpan struct {
 	ParentSpanID   string
 	RemoteParent   string
 	Name           string
-	Kind           TraceSpanKind
-	Backend        DiagnosticBackend
-	ContentKind    DiagnosticContentKind
-	Result         DiagnosticResult
-	Code           Code
+	Kind           api.TraceSpanKind
+	Backend        api.DiagnosticBackend
+	ContentKind    api.DiagnosticContentKind
+	Result         api.DiagnosticResult
+	Code           api.Code
 	ActionCategory string
 	Ended          bool
 }
@@ -45,7 +47,7 @@ func newRecordingTracer(sampled bool) *recordingTracer {
 	return tr
 }
 
-func (tr *recordingTracer) StartSpan(ctx context.Context, spec TraceSpanSpec) (context.Context, func(TraceSpanFinish)) {
+func (tr *recordingTracer) StartSpan(ctx context.Context, spec api.TraceSpanSpec) (context.Context, func(api.TraceSpanFinish)) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -82,7 +84,7 @@ func (tr *recordingTracer) StartSpan(ctx context.Context, spec TraceSpanSpec) (c
 		ContentKind:  spec.ContentKind,
 	}
 	next := context.WithValue(ctx, fakeTraceCtxKey{}, fakeTraceHandle{traceID: traceID, spanID: spanID, sampled: sampled})
-	return next, func(f TraceSpanFinish) {
+	return next, func(f api.TraceSpanFinish) {
 		if !sampled {
 			return
 		}
@@ -142,7 +144,7 @@ func (tr *recordingTracer) reset() {
 
 type panickingTracer struct{}
 
-func (panickingTracer) StartSpan(context.Context, TraceSpanSpec) (context.Context, func(TraceSpanFinish)) {
+func (panickingTracer) StartSpan(context.Context, api.TraceSpanSpec) (context.Context, func(api.TraceSpanFinish)) {
 	panic("boom start")
 }
 func (panickingTracer) InheritTrace(context.Context, context.Context) context.Context {
@@ -159,11 +161,11 @@ func TestTracerObserveActionCrossDeviceAndApply(t *testing.T) {
 	nodeA := newContentNode(t, func(o *Options) {
 		o.Tracer = trA
 		withActions("example.text", upperAction(nil))(o)
-		o.HostCapabilities = HostCapabilities{Observe: AbilityAvailable, Apply: AbilityAvailable, WriteFormats: []string{MimeText}}
+		o.HostCapabilities = api.HostCapabilities{Observe: api.AbilityAvailable, Apply: api.AbilityAvailable, WriteFormats: []string{MimeText}}
 	})
 	nodeB := newContentNode(t, func(o *Options) {
 		o.Tracer = trB
-		o.HostCapabilities = HostCapabilities{Observe: AbilityAvailable, Apply: AbilityAvailable, WriteFormats: []string{MimeText}}
+		o.HostCapabilities = api.HostCapabilities{Observe: api.AbilityAvailable, Apply: api.AbilityAvailable, WriteFormats: []string{MimeText}}
 	})
 	start(t, nodeA)
 	start(t, nodeB)
@@ -171,13 +173,13 @@ func TestTracerObserveActionCrossDeviceAndApply(t *testing.T) {
 
 	// 1. Baseline, unchanged, empty observations produce ZERO spans.
 	baseH := importText(t, nodeA.e, "initial")
-	if _, err := nodeA.e.ObserveClipboard(bg, Observation{Epoch: "ep1", Sequence: 1, Mode: ObserveBaseline, LeaseID: baseH.LeaseID}); err != nil {
+	if _, err := nodeA.e.ObserveClipboard(bg, api.Observation{Epoch: "ep1", Sequence: 1, Mode: api.ObserveBaseline, LeaseID: baseH.LeaseID}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := nodeA.e.ObserveClipboard(bg, Observation{Epoch: "ep1", Sequence: 2, Mode: ObserveChange, LeaseID: baseH.LeaseID}); err != nil {
+	if _, err := nodeA.e.ObserveClipboard(bg, api.Observation{Epoch: "ep1", Sequence: 2, Mode: api.ObserveChange, LeaseID: baseH.LeaseID}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := nodeA.e.ObserveClipboard(bg, Observation{Epoch: "ep1", Sequence: 3, Mode: ObserveChange}); err != nil {
+	if _, err := nodeA.e.ObserveClipboard(bg, api.Observation{Epoch: "ep1", Sequence: 3, Mode: api.ObserveChange}); err != nil {
 		t.Fatal(err)
 	}
 	_ = nodeA.e.ReleaseContent(bg, baseH.LeaseID)
@@ -187,13 +189,13 @@ func TestTracerObserveActionCrossDeviceAndApply(t *testing.T) {
 
 	// 2. Real clipboard change on A -> unic.observe -> unic.commit -> unic.sync.send -> cross-device unic.sync.receive -> unic.apply on B.
 	changeH := importText(t, nodeA.e, "hello cross device")
-	res, err := nodeA.e.ObserveClipboard(bg, Observation{Epoch: "ep1", Sequence: 4, Mode: ObserveChange, LeaseID: changeH.LeaseID})
+	res, err := nodeA.e.ObserveClipboard(bg, api.Observation{Epoch: "ep1", Sequence: 4, Mode: api.ObserveChange, LeaseID: changeH.LeaseID})
 	_ = nodeA.e.ReleaseContent(bg, changeH.LeaseID)
-	if err != nil || res.Disposition != DispSubmitted {
+	if err != nil || res.Disposition != api.DispSubmitted {
 		t.Fatalf("ObserveClipboard change: res=%+v err=%v", res, err)
 	}
 	// Duplicate sequence retry must NOT emit another span.
-	if _, err := nodeA.e.ObserveClipboard(bg, Observation{Epoch: "ep1", Sequence: 4, Mode: ObserveChange, LeaseID: changeH.LeaseID}); err != nil {
+	if _, err := nodeA.e.ObserveClipboard(bg, api.Observation{Epoch: "ep1", Sequence: 4, Mode: api.ObserveChange, LeaseID: changeH.LeaseID}); err != nil {
 		t.Fatalf("ObserveClipboard duplicate sequence: %v", err)
 	}
 
@@ -202,11 +204,11 @@ func TestTracerObserveActionCrossDeviceAndApply(t *testing.T) {
 	rec := rs[0]
 
 	// Apply received clip on B.
-	tk, err := nodeB.e.BeginApply(bg, ApplyRequest{ReceiptID: rec.ReceiptID})
+	tk, err := nodeB.e.BeginApply(bg, api.ApplyRequest{ReceiptID: rec.ReceiptID})
 	if err != nil {
 		t.Fatalf("BeginApply on B: %v", err)
 	}
-	if err := nodeB.e.ReportApplyResult(bg, ApplyResult{Token: tk.Token, Outcome: ApplyOutcomeApplied}); err != nil {
+	if err := nodeB.e.ReportApplyResult(bg, api.ApplyResult{Token: tk.Token, Outcome: api.ApplyOutcomeApplied}); err != nil {
 		t.Fatalf("ReportApplyResult on B: %v", err)
 	}
 	_ = nodeB.e.ReleaseContent(bg, tk.LeaseID)
@@ -234,7 +236,7 @@ func TestTracerObserveActionCrossDeviceAndApply(t *testing.T) {
 	if obsSpan.ParentSpanID != "" || commitSpan.ParentSpanID != obsSpan.SpanID || sendSpan.ParentSpanID != commitSpan.SpanID {
 		t.Fatalf("broken sender parent chain: obs=%+v commit=%+v send=%+v", obsSpan, commitSpan, sendSpan)
 	}
-	if sendSpan.Kind != TraceSpanClient || sendSpan.Backend != "tailcat" || sendSpan.ContentKind != "text" || sendSpan.Result != "succeeded" {
+	if sendSpan.Kind != api.TraceSpanClient || sendSpan.Backend != "tailcat" || sendSpan.ContentKind != "text" || sendSpan.Result != "succeeded" {
 		t.Fatalf("unexpected send span: %+v", sendSpan)
 	}
 
@@ -251,7 +253,7 @@ func TestTracerObserveActionCrossDeviceAndApply(t *testing.T) {
 	if recvSpan == nil || applySpan == nil {
 		t.Fatalf("missing receiver spans: recv=%v apply=%v", recvSpan != nil, applySpan != nil)
 	}
-	if recvSpan.TraceID != sendSpan.TraceID || recvSpan.ParentSpanID != sendSpan.SpanID || recvSpan.Kind != TraceSpanServer || recvSpan.Backend != "tailcat" {
+	if recvSpan.TraceID != sendSpan.TraceID || recvSpan.ParentSpanID != sendSpan.SpanID || recvSpan.Kind != api.TraceSpanServer || recvSpan.Backend != "tailcat" {
 		t.Fatalf("cross-device propagation mismatch: send=%+v recv=%+v", sendSpan, recvSpan)
 	}
 	if applySpan.TraceID != recvSpan.TraceID || applySpan.ParentSpanID != recvSpan.SpanID || applySpan.Result != "succeeded" || applySpan.ContentKind != "text" {
@@ -265,7 +267,7 @@ func TestTracerObserveActionCrossDeviceAndApply(t *testing.T) {
 	if err != nil || len(page.Items) == 0 {
 		t.Fatalf("ListHistory: %v", err)
 	}
-	actReq := RunActionRequest{RequestID: "act-trace-1", Key: "example.text/upper", HistoryID: page.Items[0].ID}
+	actReq := api.RunActionRequest{RequestID: "act-trace-1", Key: "example.text/upper", HistoryID: page.Items[0].ID}
 	actRes, err := nodeA.e.RunAction(bg, actReq)
 	if err != nil {
 		t.Fatalf("RunAction: %v", err)
@@ -313,12 +315,12 @@ func TestTracerObserveActionCrossDeviceAndApply(t *testing.T) {
 		t.Fatalf("BeginApplyHistory: %v", err)
 	}
 	// Baseline observation voids the active apply ticket -> must emit cancelled unic.apply span.
-	if _, err := nodeA.e.ObserveClipboard(bg, Observation{Epoch: "ep2", Sequence: 1, Mode: ObserveBaseline}); err != nil {
+	if _, err := nodeA.e.ObserveClipboard(bg, api.Observation{Epoch: "ep2", Sequence: 1, Mode: api.ObserveBaseline}); err != nil {
 		t.Fatalf("ObserveClipboard new baseline: %v", err)
 	}
 	_ = nodeA.e.ReleaseContent(bg, histTk.LeaseID)
 	spansAfterCancel := trA.snapshot()
-	if len(spansAfterCancel) != 1 || spansAfterCancel[0].Name != "unic.apply" || spansAfterCancel[0].Result != "cancelled" || spansAfterCancel[0].Code != CodeCancelled {
+	if len(spansAfterCancel) != 1 || spansAfterCancel[0].Name != "unic.apply" || spansAfterCancel[0].Result != "cancelled" || spansAfterCancel[0].Code != api.CodeCancelled {
 		t.Fatalf("expected single cancelled unic.apply span, got %+v", spansAfterCancel)
 	}
 
@@ -328,7 +330,7 @@ func TestTracerObserveActionCrossDeviceAndApply(t *testing.T) {
 	trA.sampled.Store(false)
 	trB.sampled.Store(false)
 	uH := importText(t, nodeA.e, "unsampled-content")
-	if _, err := nodeA.e.CommitContent(bg, CommitRequest{RequestID: "unsampled-1", LeaseID: uH.LeaseID}); err != nil {
+	if _, err := nodeA.e.CommitContent(bg, api.CommitRequest{RequestID: "unsampled-1", LeaseID: uH.LeaseID}); err != nil {
 		t.Fatalf("CommitContent unsampled: %v", err)
 	}
 	_ = nodeA.e.ReleaseContent(bg, uH.LeaseID)
@@ -345,8 +347,8 @@ func TestTracerPanicIsolation(t *testing.T) {
 	start(t, n)
 	h := importText(t, n.e, "still works")
 	defer func() { _ = n.e.ReleaseContent(bg, h.LeaseID) }()
-	res, err := n.e.CommitContent(bg, CommitRequest{RequestID: "panic-req-1", LeaseID: h.LeaseID, LocalOnly: true})
-	if err != nil || res.Phase != SubmissionCommitted {
+	res, err := n.e.CommitContent(bg, api.CommitRequest{RequestID: "panic-req-1", LeaseID: h.LeaseID, LocalOnly: true})
+	if err != nil || res.Phase != api.SubmissionCommitted {
 		t.Fatalf("panicking tracer broke business commit: res=%+v err=%v", res, err)
 	}
 }

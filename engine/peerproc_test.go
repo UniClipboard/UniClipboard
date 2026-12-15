@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/devices"
 	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/internal/store"
@@ -130,11 +131,11 @@ func TestPeerStateSnapshotAndBarrier(t *testing.T) {
 	}
 
 	// Suspend and network change each produce a new state.
-	_ = n.e.SetRuntimeState(bg, RuntimeSuspended)
+	_ = n.e.SetRuntimeState(bg, api.RuntimeSuspended)
 	if s, _ = fp.last(); s.Runtime != "suspended" {
 		t.Fatalf("runtime: %q", s.Runtime)
 	}
-	_ = n.e.SetRuntimeState(bg, RuntimeActive)
+	_ = n.e.SetRuntimeState(bg, api.RuntimeActive)
 	_, before := fp.last()
 	_ = n.e.NotifyNetworkChanged(bg)
 	if s, c := fp.last(); c != before+1 || s.NetworkGeneration == 0 {
@@ -344,7 +345,7 @@ func TestPeerConnectionEvents(t *testing.T) {
 	if err := ev("e1", tok, 1, "connected"); err != nil || !pa.Connected(idB) {
 		t.Fatalf("connected: %v", err)
 	}
-	if ds, _ := na.e.ListDevices(bg); len(ds) == 0 || ds[0].Bindings[0].Connection != Connected {
+	if ds, _ := na.e.ListDevices(bg); len(ds) == 0 || ds[0].Bindings[0].Connection != api.Connected {
 		t.Fatalf("listed as connected: %+v", ds)
 	}
 	if err := ev("e1", tok, 1, "connected"); err != nil {
@@ -451,7 +452,7 @@ func TestPeerPairingThroughBackend(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	o := waitOp(t, nb.e, op, PhaseSucceeded)
+	o := waitOp(t, nb.e, op, api.PhaseSucceeded)
 	if o.Pairing == nil || string(o.Pairing.PeerID) != string(na.e.ident.DeviceID()) || !o.Pairing.AwaitingRemoteApproval || !o.Pairing.AwaitingLocalApproval {
 		t.Fatalf("pairing result: %+v", o.Pairing)
 	}
@@ -479,11 +480,11 @@ func TestPeerPairingRouting(t *testing.T) {
 	start(t, nc)
 	op, err := nc.e.JoinByTicket(bg, JoinTicketRequest{RequestID: "r1", Ticket: tk.Ticket})
 	if err == nil {
-		o := waitOp(t, nc.e, op, PhaseFailed)
-		if o.Error == nil || o.Error.Code != CodeUnsupported {
+		o := waitOp(t, nc.e, op, api.PhaseFailed)
+		if o.Error == nil || o.Error.Code != api.CodeUnsupported {
 			t.Fatalf("no backend: %+v", o.Error)
 		}
-	} else if code(err) != CodeUnsupported {
+	} else if code(err) != api.CodeUnsupported {
 		t.Fatal(err)
 	}
 	// A pair proof for a ticket issued on another backend is not honoured.

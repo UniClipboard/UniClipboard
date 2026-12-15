@@ -7,7 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
 func TestDevicesActivityRailUpdateIndicator(t *testing.T) {
@@ -26,23 +26,23 @@ func TestDevicesActivityRailUpdateIndicator(t *testing.T) {
 		t.Fatal("expected at least one remote peer in fixture")
 	}
 
-	d.devices[peerIdx].syncCompatibility = &engine.SyncCompatibility{Status: engine.SyncCompatibilityMatch}
+	d.devices[peerIdx].syncCompatibility = &engineapi.SyncCompatibility{Status: engineapi.SyncCompatibilityMatch}
 	if tone := d.devicesUpdateIndicatorTone(); tone != nil {
 		t.Fatalf("match status should not show rail dot, got %v", *tone)
 	}
 
-	d.devices[peerIdx].syncCompatibility = &engine.SyncCompatibility{Status: engine.SyncCompatibilityUnknown}
+	d.devices[peerIdx].syncCompatibility = &engineapi.SyncCompatibility{Status: engineapi.SyncCompatibilityUnknown}
 	if tone := d.devicesUpdateIndicatorTone(); tone != nil {
 		t.Fatalf("unknown status should not show rail dot, got %v", *tone)
 	}
 
-	d.devices[peerIdx].syncCompatibility = &engine.SyncCompatibility{Status: engine.SyncCompatibilityUpdatePeer}
+	d.devices[peerIdx].syncCompatibility = &engineapi.SyncCompatibility{Status: engineapi.SyncCompatibilityUpdatePeer}
 	top, _ := d.activityRailItems()
 	if top[1].Indicator == nil || *top[1].Indicator != desktopkit.StatusWarning {
 		t.Fatalf("expected StatusWarning yellow dot on devices rail item, got %+v", top[1].Indicator)
 	}
 
-	d.devices[peerIdx].syncCompatibility = &engine.SyncCompatibility{Status: engine.SyncCompatibilityUpdateLocal}
+	d.devices[peerIdx].syncCompatibility = &engineapi.SyncCompatibility{Status: engineapi.SyncCompatibilityUpdateLocal}
 	top, _ = d.activityRailItems()
 	if top[1].Indicator == nil || *top[1].Indicator != desktopkit.StatusInfo {
 		t.Fatalf("expected StatusInfo dot on devices rail item for local update, got %+v", top[1].Indicator)
@@ -71,8 +71,8 @@ func TestDevicesCompatPillPopoverZeroShift(t *testing.T) {
 	if peerIdx < 0 {
 		t.Fatal("expected at least one remote peer in fixture")
 	}
-	d.devices[peerIdx].syncCompatibility = &engine.SyncCompatibility{
-		Status:                engine.SyncCompatibilityUpdatePeer,
+	d.devices[peerIdx].syncCompatibility = &engineapi.SyncCompatibility{
+		Status:                engineapi.SyncCompatibilityUpdatePeer,
 		PeerVersionCached:     true,
 		PeerVersionObservedMS: time.Date(2026, 12, 12, 10, 52, 0, 0, time.Local).UnixMilli(),
 	}
@@ -133,8 +133,8 @@ func TestDevicesCompatUpdateLocalOpensAbout(t *testing.T) {
 			break
 		}
 	}
-	d.devices[peerIdx].syncCompatibility = &engine.SyncCompatibility{
-		Status: engine.SyncCompatibilityUpdateLocal,
+	d.devices[peerIdx].syncCompatibility = &engineapi.SyncCompatibility{
+		Status: engineapi.SyncCompatibilityUpdateLocal,
 	}
 	d.selectDeviceDetail(d.devices[peerIdx].id)
 

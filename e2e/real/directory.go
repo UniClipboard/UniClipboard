@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"fmt"
 	"io"
 	"io/fs"
@@ -11,7 +10,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
 // Independent filesystem inventories do not trust the product manifest as an oracle.
@@ -124,7 +123,7 @@ func (w *worker) prepareDirectory(v prepareRequest, id, dir string) (fixture, er
 	w.fixtures[id] = f
 	return f.Meta, nil
 }
-func (w *worker) verifyDirectory(ctx context.Context, r engine.ReceivedContent, dir string) (delivery, error) {
+func (w *worker) verifyDirectory(r engineapi.ReceivedContent, dir string) (delivery, error) {
 	// Export ran through the production CLI before this independent walk.
 	actual := make([]treeRoot, 0, len(w.gate.Fixture.Trees))
 	for i, tree := range w.gate.Fixture.Trees {

@@ -1,15 +1,20 @@
 package delivery
 
-func targetResult(state TargetState) Result {
+import (
+	"github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/engine/internal/operations"
+)
+
+func targetResult(state api.TargetState) Result {
 	switch state {
-	case TargetQueued:
+	case api.TargetQueued:
 		return Queued
-	case TargetSent:
+	case api.TargetSent:
 		return Sent
-	case TargetSuperseded:
+	case api.TargetSuperseded:
 		return Superseded
 	default:
-		if state.Final() {
+		if operations.Final(state) {
 			return Failed
 		}
 		return Sending

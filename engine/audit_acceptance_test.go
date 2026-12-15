@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/internal/plugins/builtinsecurity"
@@ -19,12 +20,12 @@ import (
 )
 
 type auditFakeBackend struct {
-	id     PluginID
+	id     api.PluginID
 	onSend func(v delivery.BackendView, h delivery.DispatchReporter)
 }
 
-func (f *auditFakeBackend) ID() PluginID        { return f.id }
-func (f *auditFakeBackend) Kind() TransportKind { return TransportPeerSessions }
+func (f *auditFakeBackend) ID() api.PluginID        { return f.id }
+func (f *auditFakeBackend) Kind() api.TransportKind { return api.TransportPeerSessions }
 func (f *auditFakeBackend) Submit(_ context.Context, v delivery.BackendView, h delivery.DispatchReporter) (bool, *fault.Error) {
 	if f.onSend != nil {
 		f.onSend(v, h)
@@ -47,22 +48,22 @@ func TestAuditPhase1EndToEndAcceptance(t *testing.T) {
 	fb := &auditFakeBackend{
 		id: "test.sync",
 		onSend: func(v delivery.BackendView, h delivery.DispatchReporter) {
-			k := delivery.Target{Backend: "test.sync", Kind: TargetDevice, ID: "peer-alpha"}
+			k := delivery.Target{Backend: "test.sync", Kind: api.TargetDevice, ID: "peer-alpha"}
 			if err := h.Register([]delivery.Target{k}); err != nil {
 				return
 			}
 			switch sendMode.Load() {
 			case 0:
-				h.Report(k, delivery.Update{Route: delivery.RouteRelay})
-				h.Report(k, delivery.Update{Receipt: delivery.ReceiptStageRelayStored, Progress: &delivery.TransferProgress{BytesSent: 10, TotalBytes: 10}})
-				h.Report(k, delivery.Update{Route: delivery.RouteP2P})
-				h.Report(k, delivery.Update{State: delivery.TargetSent, Receipt: delivery.ReceiptStageRemoteReceived})
+				h.Report(k, delivery.Update{Route: api.RouteRelay})
+				h.Report(k, delivery.Update{Receipt: api.ReceiptStageRelayStored, Progress: &api.TransferProgress{BytesSent: 10, TotalBytes: 10}})
+				h.Report(k, delivery.Update{Route: api.RouteP2P})
+				h.Report(k, delivery.Update{State: api.TargetSent, Receipt: api.ReceiptStageRemoteReceived})
 			case 1:
-				h.Report(k, delivery.Update{Route: delivery.RouteRelay})
-				h.Report(k, delivery.Update{State: delivery.TargetSent, Receipt: delivery.ReceiptStageRelayStored})
+				h.Report(k, delivery.Update{Route: api.RouteRelay})
+				h.Report(k, delivery.Update{State: api.TargetSent, Receipt: api.ReceiptStageRelayStored})
 			case 2:
-				h.Report(k, delivery.Update{Route: delivery.RouteP2P})
-				h.Report(k, delivery.Update{State: delivery.TargetSent, Receipt: delivery.ReceiptStageLocalWritten})
+				h.Report(k, delivery.Update{Route: api.RouteP2P})
+				h.Report(k, delivery.Update{State: api.TargetSent, Receipt: api.ReceiptStageLocalWritten})
 			}
 		},
 	}
@@ -70,7 +71,7 @@ func TestAuditPhase1EndToEndAcceptance(t *testing.T) {
 	cfg := DefaultSettings()
 	cfg.Sync.Enabled = true
 	cfg.Sync.Automatic = true
-	cfg.BackendPolicies = map[PluginID]BackendSyncPolicy{
+	cfg.BackendPolicies = map[api.PluginID]api.BackendSyncPolicy{
 		"test.sync": DefaultBackendPolicy(),
 	}
 
@@ -99,7 +100,7 @@ func TestAuditPhase1EndToEndAcceptance(t *testing.T) {
 	// 1. Policy block produces NO history row, records blocked audit trace, and NEVER leaks secret sentinel.
 	secretSentinel := "ghp_SYNTHETICSECRET0123456789abcdefghij"
 	hSecret, err := e.ImportContent(ctx, ContentInput{
-		Representations: []RepresentationInput{{MIME: MimeText, Size: int64(len(secretSentinel)), Reader: strings.NewReader(secretSentinel)}},
+		Representations: []api.RepresentationInput{{MIME: MimeText, Size: int64(len(secretSentinel)), Reader: strings.NewReader(secretSentinel)}},
 		SourceApplication: &sourceapp.Application{
 			Platform:    "darwin",
 			Identifier:  "com.agilebits.onepassword7",
@@ -110,7 +111,7 @@ func TestAuditPhase1EndToEndAcceptance(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ImportContent secret: %v", err)
 	}
-	resSecret, err := e.CommitContent(ctx, CommitRequest{
+	resSecret, err := e.CommitContent(ctx, api.CommitRequest{
 		RequestID: "req-secret-1",
 		LeaseID:   hSecret.LeaseID,
 	})
@@ -133,13 +134,13 @@ func TestAuditPhase1EndToEndAcceptance(t *testing.T) {
 	// 3. Normal text commit: relay_stored + P2P remote_received (both preserved), then replay vs retry, then delete history.
 	normalSentinel := "SYNTHETIC-NORMAL-CLIPBOARD-BODY-DO-NOT-AUDIT"
 	hNorm, err := e.ImportContent(ctx, ContentInput{
-		Representations: []RepresentationInput{{MIME: MimeText, Size: int64(len(normalSentinel)), Reader: strings.NewReader(normalSentinel)}},
+		Representations: []api.RepresentationInput{{MIME: MimeText, Size: int64(len(normalSentinel)), Reader: strings.NewReader(normalSentinel)}},
 	})
 	if err != nil {
 		t.Fatalf("ImportContent normal: %v", err)
 	}
 	sendMode.Store(0)
-	res1, err := e.CommitContent(ctx, CommitRequest{
+	res1, err := e.CommitContent(ctx, api.CommitRequest{
 		RequestID: "req-norm-1",
 		LeaseID:   hNorm.LeaseID,
 	})
@@ -148,7 +149,7 @@ func TestAuditPhase1EndToEndAcceptance(t *testing.T) {
 	}
 
 	// 3a. Request replay with identical RequestID reuses original result and does NOT create a duplicate trace/attempt.
-	resReplay, err := e.CommitContent(ctx, CommitRequest{
+	resReplay, err := e.CommitContent(ctx, api.CommitRequest{
 		RequestID: "req-norm-1",
 		LeaseID:   hNorm.LeaseID,
 	})
@@ -158,10 +159,10 @@ func TestAuditPhase1EndToEndAcceptance(t *testing.T) {
 
 	// 3b. Intentional retry with a NEW RequestID on the same history appends a second attempt (relay_stored only).
 	sendMode.Store(1)
-	res2, err := e.SendHistory(ctx, SendHistoryRequest{
+	res2, err := e.SendHistory(ctx, api.SendHistoryRequest{
 		RequestID: "req-retry-2",
 		HistoryID: res1.HistoryID,
-		DeviceIDs: []DeviceID{"peer-alpha"},
+		DeviceIDs: []api.DeviceID{"peer-alpha"},
 	})
 	if err != nil || res2.OperationID == "" {
 		t.Fatalf("SendHistory retry: res=%+v err=%v", res2, err)
@@ -169,10 +170,10 @@ func TestAuditPhase1EndToEndAcceptance(t *testing.T) {
 
 	// 3c. Third attempt with local_written only.
 	sendMode.Store(2)
-	res3, err := e.SendHistory(ctx, SendHistoryRequest{
+	res3, err := e.SendHistory(ctx, api.SendHistoryRequest{
 		RequestID: "req-retry-3",
 		HistoryID: res1.HistoryID,
-		DeviceIDs: []DeviceID{"peer-alpha"},
+		DeviceIDs: []api.DeviceID{"peer-alpha"},
 	})
 	if err != nil || res3.OperationID == "" {
 		t.Fatalf("SendHistory local_written: res=%+v err=%v", res3, err)
@@ -219,12 +220,12 @@ func TestAuditPhase1EndToEndAcceptance(t *testing.T) {
 		t.Fatalf("expected 3 attempts (1 initial + 2 retries, replay excluded), got %d", len(det.Attempts))
 	}
 	// Attempts from the same millisecond can appear in either order.
-	targetsByOperation := make(map[OperationID]AuditTarget, len(det.Attempts))
+	targetsByOperation := make(map[api.OperationID]AuditTarget, len(det.Attempts))
 	for _, attempt := range det.Attempts {
 		if len(attempt.Targets) != 1 {
 			t.Fatalf("expected one target for operation %q, got %d", attempt.OperationID, len(attempt.Targets))
 		}
-		targetsByOperation[OperationID(attempt.OperationID)] = attempt.Targets[0]
+		targetsByOperation[api.OperationID(attempt.OperationID)] = attempt.Targets[0]
 	}
 	// Attempt 1: confirmed relay upload stayed visible even after P2P remote_received!
 	if tg := targetsByOperation[res1.OperationID]; tg.ReceiptStage != "remote_received" || tg.P2POutcome != "remote_received" || tg.RelayOutcome != "relay_stored" {
@@ -281,7 +282,7 @@ func TestAuditWriteFailureDoesNotBlockPrimaryOperation(t *testing.T) {
 
 	e, err := New(ctx, Options{
 		DataDir: dir,
-		Audit: &AuditOptions{
+		Audit: &api.AuditOptions{
 			MaxQueueLen: 8,
 			BeforeWrite: func(context.Context) error {
 				if failWrites.Load() {
@@ -309,12 +310,12 @@ func TestAuditWriteFailureDoesNotBlockPrimaryOperation(t *testing.T) {
 
 	// Primary business commit must succeed cleanly even while audit writer fails!
 	h, err := e.ImportContent(ctx, ContentInput{
-		Representations: []RepresentationInput{{MIME: MimeText, Size: 5, Reader: strings.NewReader("hello")}},
+		Representations: []api.RepresentationInput{{MIME: MimeText, Size: 5, Reader: strings.NewReader("hello")}},
 	})
 	if err != nil {
 		t.Fatalf("ImportContent: %v", err)
 	}
-	res, err := e.CommitContent(ctx, CommitRequest{
+	res, err := e.CommitContent(ctx, api.CommitRequest{
 		RequestID: "req-fault-1",
 		LeaseID:   h.LeaseID,
 	})
@@ -354,7 +355,7 @@ func TestAuditRestartMarksUnfinishedAttemptUnknown(t *testing.T) {
 	fb := &auditFakeBackend{
 		id: "test.hang",
 		onSend: func(v delivery.BackendView, h delivery.DispatchReporter) {
-			k := delivery.Target{Backend: "test.hang", Kind: TargetDevice, ID: "peer-offline"}
+			k := delivery.Target{Backend: "test.hang", Kind: api.TargetDevice, ID: "peer-offline"}
 			_ = h.Register([]delivery.Target{k})
 			close(registered)
 		},
@@ -362,7 +363,7 @@ func TestAuditRestartMarksUnfinishedAttemptUnknown(t *testing.T) {
 
 	cfg := DefaultSettings()
 	cfg.Sync.Enabled = true
-	cfg.BackendPolicies = map[PluginID]BackendSyncPolicy{
+	cfg.BackendPolicies = map[api.PluginID]api.BackendSyncPolicy{
 		"test.hang": DefaultBackendPolicy(),
 	}
 
@@ -378,12 +379,12 @@ func TestAuditRestartMarksUnfinishedAttemptUnknown(t *testing.T) {
 		t.Fatalf("Start 1: %v", err)
 	}
 	h, err := e1.ImportContent(ctx, ContentInput{
-		Representations: []RepresentationInput{{MIME: MimeText, Size: 4, Reader: strings.NewReader("ping")}},
+		Representations: []api.RepresentationInput{{MIME: MimeText, Size: 4, Reader: strings.NewReader("ping")}},
 	})
 	if err != nil {
 		t.Fatalf("ImportContent: %v", err)
 	}
-	res, err := e1.CommitContent(ctx, CommitRequest{
+	res, err := e1.CommitContent(ctx, api.CommitRequest{
 		RequestID: "req-restart-1",
 		LeaseID:   h.LeaseID,
 	})

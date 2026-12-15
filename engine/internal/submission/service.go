@@ -26,17 +26,18 @@ import (
 	"github.com/uniclipboard/unic/plugin"
 )
 
-const originAutomatic operations.Origin = "automatic"
+const originAutomatic api.Origin = "automatic"
 
-// SubmitRequest names leased content to send.
+// SubmitRequest retains target selections for asynchronous dispatch and
+// carries routing and history state that the host cannot supply.
 type SubmitRequest struct {
-	RequestID           ids.Request
-	LeaseID             content.LeaseID
-	Origin              operations.Origin
+	RequestID           api.RequestID
+	LeaseID             api.LeaseID
+	Origin              api.Origin
 	BackendIDs          []api.PluginID
-	DeviceIDs           []ids.Device
-	History             ids.History
-	ExcludeOriginDevice ids.Device
+	DeviceIDs           []api.DeviceID
+	History             api.HistoryID
+	ExcludeOriginDevice api.DeviceID
 	Restored            bool
 	ReconnectCatchup    bool
 	LocalOnly           bool
@@ -47,35 +48,14 @@ type SubmitRequest struct {
 	traceCtx            context.Context
 }
 
-// CommitRequest processes leased content and separates commit from sync dispatch.
-type CommitRequest struct {
-	RequestID       ids.Request
-	LeaseID         content.LeaseID
-	BackendIDs      []api.PluginID
-	DeviceIDs       []ids.Device
-	WritebackGuard  *operations.WritebackGuard
-	LocalOnly       bool
-	SuppressCue     bool
-	CancelOnContext bool
-}
-
-// SendHistoryRequest sends an existing history record without creating a new record.
-type SendHistoryRequest struct {
-	RequestID       ids.Request
-	HistoryID       ids.History
-	BackendIDs      []api.PluginID
-	DeviceIDs       []ids.Device
-	CancelOnContext bool
-}
-
 // Service owns submission idempotency, directory preparation, processor execution,
 // action execution, Cue matching, and atomic history+dispatch publication.
 type Service struct {
 	directoryProbe directoryProbe
 
 	instance         ids.Instance
-	rt               *lifecycle.Lifetime[lifecycle.Lifecycle, lifecycle.RuntimeState]
-	ev               *events.Stream[events.Kind, events.ObjectRef]
+	rt               *lifecycle.Lifetime
+	ev               *events.Stream
 	ops              *operations.RequestIndex
 	pol              *policy.Store
 	cs               *content.Store
@@ -87,7 +67,7 @@ type Service struct {
 	log              *slog.Logger
 	noPersistDefault bool
 	cueEnabled       func() bool
-	onCueMatch       func(CueMatch)
+	onCueMatch       func(api.CueMatch)
 
 	suppressEcho           func(context.Context, *content.Object, time.Time) bool
 	evictHistory           func(int64) bool
@@ -98,8 +78,8 @@ type Service struct {
 // ServiceConfig wires dependencies for submission.Service.
 type ServiceConfig struct {
 	Instance               ids.Instance
-	Runtime                *lifecycle.Lifetime[lifecycle.Lifecycle, lifecycle.RuntimeState]
-	Events                 *events.Stream[events.Kind, events.ObjectRef]
+	Runtime                *lifecycle.Lifetime
+	Events                 *events.Stream
 	Ops                    *operations.RequestIndex
 	Policy                 *policy.Store
 	Content                *content.Store
@@ -111,7 +91,7 @@ type ServiceConfig struct {
 	Logger                 *slog.Logger
 	NoPersistDefault       bool
 	CueEnabled             func() bool
-	OnCueMatch             func(CueMatch)
+	OnCueMatch             func(api.CueMatch)
 	EvictHistory           func(int64) bool
 	RecordHistoryEvictions func(int64, []history.Eviction)
 	EnqueueEnrichment      func(int64, string, string, []string)
@@ -151,17 +131,17 @@ func (s *Service) NotifyObservers(kind string, objectIDs ...string) {
 }
 
 // ImportContent stores content under mutation admission and returns a lease.
-func (s *Service) ImportContent(ctx context.Context, in content.Input) (content.Handle, error) {
+func (s *Service) ImportContent(ctx context.Context, in content.Input) (api.ContentHandle, error) {
 	release, gerr := s.rt.Admit(ctx, lifecycle.AdmitMutation)
 	if gerr != nil {
-		return content.Handle{}, gerr
+		return api.ContentHandle{}, gerr
 	}
 	defer release()
 	return s.ImportContentUnadmitted(ctx, in)
 }
 
 // ImportContentUnadmitted stores content when the caller already holds admission or runs internally.
-func (s *Service) ImportContentUnadmitted(ctx context.Context, in content.Input) (content.Handle, error) {
+func (s *Service) ImportContentUnadmitted(ctx context.Context, in content.Input) (api.ContentHandle, error) {
 	s.rt.Lock()
 	limit := s.pol.Settings.Limits.MaxTotalBytes
 	s.rt.Unlock()
@@ -204,10 +184,10 @@ func (s *Service) AdmitObservationLocked(lifetime context.Context, req SubmitReq
 
 // Admission, request ownership and worker registration are atomic with Stop.
 func (s *Service) admitSubmissionLocked(lifetime context.Context, req SubmitRequest, checkTargets bool) (*operations.SubmissionEntry, *fault.Error) {
-	key := operations.Key{Kind: string(operations.OperationSend), Digest: submissionHash(req)}
+	key := operations.Key{Kind: string(api.OperationSend), Digest: submissionHash(req)}
 	now := time.Now()
 	if old, err := s.findSubmissionLocked(req.RequestID, req.History, key, now); old != nil || err != nil {
-		if old != nil && old.Cancel != nil && lifetime.Done() != nil && req.Origin != operations.OriginClipboard {
+		if old != nil && old.Cancel != nil && lifetime.Done() != nil && req.Origin != api.OriginClipboard {
 			context.AfterFunc(lifetime, old.Cancel)
 		}
 		return old, err
@@ -231,7 +211,7 @@ func (s *Service) admitSubmissionLocked(lifetime context.Context, req SubmitRequ
 			return nil, err
 		}
 		if c == nil {
-			return nil, fault.New(fault.ResourceExpired, "the lease is no longer valid")
+			return nil, fault.New(api.CodeResourceExpired, "the lease is no longer valid")
 		}
 	}
 	entry, err := s.ops.AdmitResult(req.RequestID, key)
@@ -242,7 +222,7 @@ func (s *Service) admitSubmissionLocked(lifetime context.Context, req SubmitRequ
 		return nil, err
 	}
 	trace := submissionTrace{action: actionAudit{generation: s.obs.Generation(), started: now}}
-	entry.SubmissionResult = operations.SubmissionResult{RequestID: req.RequestID, Phase: operations.SubmissionProcessing, ItemID: ids.Item(s.instance.Next())}
+	entry.SubmissionResult = operations.SubmissionResult{RequestID: req.RequestID, Phase: api.SubmissionProcessing, ItemID: api.ItemID(s.instance.Next())}
 	entry.Done = make(chan struct{})
 	workCtx, cancel := lifecycle.DeriveContext(s.rt.Run(), lifetime)
 	entry.Cancel = cancel
@@ -253,34 +233,34 @@ func (s *Service) admitSubmissionLocked(lifetime context.Context, req SubmitRequ
 	return entry, nil
 }
 
-func (s *Service) findSubmissionLocked(id ids.Request, historyID ids.History, key operations.Key, now time.Time) (*operations.SubmissionEntry, *fault.Error) {
+func (s *Service) findSubmissionLocked(id api.RequestID, historyID api.HistoryID, key operations.Key, now time.Time) (*operations.SubmissionEntry, *fault.Error) {
 	entry, op, err := s.ops.Match(id, key, now)
 	if entry != nil || op == "" || err != nil {
 		return entry, err
 	}
 	entry = &operations.SubmissionEntry{Done: make(chan struct{})}
-	entry.SubmissionResult = operations.SubmissionResult{RequestID: id, HistoryID: historyID, Phase: operations.SubmissionCommitted, OperationID: op, SyncDisposition: operations.SyncQueued}
+	entry.SubmissionResult = operations.SubmissionResult{RequestID: id, HistoryID: historyID, Phase: api.SubmissionCommitted, OperationID: op, SyncDisposition: api.SyncQueued}
 	close(entry.Done)
 	return entry, nil
 }
 
-func (s *Service) submissionChangedLocked(id ids.Request) {
+func (s *Service) submissionChangedLocked(id api.RequestID) {
 	if ValidExternalID(string(id)) {
-		s.ev.Publish([]events.ObjectRef{{Type: "submission", ID: string(id)}}, events.Submissions)
+		s.ev.Publish([]api.ObjectRef{{Type: "submission", ID: string(id)}}, api.EventSubmissions)
 	}
 }
 
 type preparedSubmission struct {
 	content  *ProcessedContent
 	history  *history.Prepared
-	effect   *operations.ActionEffect
+	effect   *api.ActionEffect
 	dispatch *delivery.Dispatch
 	result   operations.SubmissionResult
 }
 
 type submissionTrace struct {
-	rootEnd, commitEnd func(observability.TraceSpanFinish)
-	kind               observability.DiagnosticContentKind
+	rootEnd, commitEnd func(api.TraceSpanFinish)
+	kind               api.DiagnosticContentKind
 	actionCategory     string
 	action             actionAudit
 	traceID, attemptID string
@@ -292,7 +272,7 @@ func (s *Service) runSubmission(ctx context.Context, req SubmitRequest, entry *o
 	trace.rootEnd, trace.commitEnd = observability.NoopTraceEnd, observability.NoopTraceEnd
 	trace.kind = observability.DiagnosticKind(input)
 	var prepared preparedSubmission
-	prepared.result = operations.SubmissionResult{RequestID: req.RequestID, Phase: operations.SubmissionCommitted, Stage: "complete", HistoryID: req.History}
+	prepared.result = operations.SubmissionResult{RequestID: req.RequestID, Phase: api.SubmissionCommitted, Stage: "complete", HistoryID: req.History}
 	var failure *fault.Error
 	switch {
 	case req.action != nil:
@@ -300,13 +280,13 @@ func (s *Service) runSubmission(ctx context.Context, req SubmitRequest, entry *o
 		if req.action.act.hostOwned || strings.HasPrefix(string(req.action.act.plugin.ID), "builtin.") {
 			trace.actionCategory = "builtin"
 		}
-		ctx, trace.rootEnd = s.obs.StartSpan(ctx, observability.TraceSpanSpec{Name: "unic.action"})
+		ctx, trace.rootEnd = s.obs.StartSpan(ctx, api.TraceSpanSpec{Name: "unic.action"})
 		input, prepared.effect, failure = req.action.produce(ctx, s, &trace.action)
-	case req.Origin == operations.OriginClipboard:
-		ctx, trace.rootEnd = s.obs.StartSpan(ctx, observability.TraceSpanSpec{Name: "unic.observe", ContentKind: trace.kind})
+	case req.Origin == api.OriginClipboard:
+		ctx, trace.rootEnd = s.obs.StartSpan(ctx, api.TraceSpanSpec{Name: "unic.observe", ContentKind: trace.kind})
 	}
 	if failure == nil && prepared.effect == nil {
-		ctx, trace.commitEnd = s.obs.StartSpan(ctx, observability.TraceSpanSpec{Name: "unic.commit", ContentKind: trace.kind})
+		ctx, trace.commitEnd = s.obs.StartSpan(ctx, api.TraceSpanSpec{Name: "unic.commit", ContentKind: trace.kind})
 		failure = s.prepareSubmission(ctx, &req, entry, input, &prepared, &trace)
 	}
 	evictions, dispatchErr := s.publishSubmission(ctx, req, entry, &prepared, failure)
@@ -355,7 +335,7 @@ func (s *Service) prepareSubmission(ctx context.Context, req *SubmitRequest, ent
 	if req.History != "" || req.action != nil {
 		trace.kind = observability.DiagnosticKind(input)
 	}
-	if req.Origin == operations.OriginClipboard && !req.LocalOnly && !req.UserInitiated && s.suppressEcho != nil {
+	if req.Origin == api.OriginClipboard && !req.LocalOnly && !req.UserInitiated && s.suppressEcho != nil {
 		req.LocalOnly = s.suppressEcho(ctx, input, trace.action.started)
 	}
 	origin, entryType := auditOriginEntry(*req)
@@ -377,7 +357,7 @@ func (s *Service) prepareSubmission(ctx context.Context, req *SubmitRequest, ent
 	d := &p.result
 	d.ItemID = entry.ItemID
 	if p.history != nil {
-		d.HistoryID = ids.History(p.history.Item.ID)
+		d.HistoryID = api.HistoryID(p.history.Item.ID)
 	}
 	prepared, err := s.PrepareDispatch(ctx, *req, p.content, trace.traceID, trace.attemptID, true)
 	p.dispatch = prepared.Dispatch
@@ -392,13 +372,13 @@ func (s *Service) processSubmission(ctx context.Context, req SubmitRequest, entr
 		sy := s.pol.Settings.Sync
 		s.rt.Unlock()
 		automatic := AutomaticDirectory(req.LocalOnly, sy)
-		if req.Origin == operations.OriginExplicit || automatic {
+		if req.Origin == api.OriginExplicit || automatic {
 			snapshot, err := s.prepareDirectory(ctx, c, entry)
 			switch {
 			case err == nil:
 				s.cs.Drop(c)
 				c = snapshot
-			case delivery.WantsLAN(dispatchRequest(req), sy) && err.Code == fault.LimitExceeded, req.Origin != operations.OriginExplicit && ctx.Err() == nil:
+			case delivery.WantsLAN(dispatchRequest(req), sy) && err.Code == api.CodeLimitExceeded, req.Origin != api.OriginExplicit && ctx.Err() == nil:
 				transferErr = err
 			default:
 				s.cs.Drop(c)
@@ -414,7 +394,7 @@ func (s *Service) processSubmission(ctx context.Context, req SubmitRequest, entr
 	switch {
 	case req.action != nil:
 		origin = PipelineOrigin{Kind: "action", PluginID: string(req.action.act.plugin.ID)}
-	case req.Origin == operations.OriginClipboard || req.Origin == originAutomatic:
+	case req.Origin == api.OriginClipboard || req.Origin == originAutomatic:
 		origin.Kind = "local_system"
 	}
 	pc, err := s.ProcessContent(ctx, PipelineCaptured, c, origin)
@@ -424,7 +404,7 @@ func (s *Service) processSubmission(ctx context.Context, req SubmitRequest, entr
 	if req.action != nil {
 		pc.Policy.Persist = true
 	}
-	pc.CrossNetworkFileBlocked = req.Origin != operations.OriginExplicit && transferErr == errDirectoryCrossNetworkLimit
+	pc.CrossNetworkFileBlocked = req.Origin != api.OriginExplicit && transferErr == errDirectoryCrossNetworkLimit
 	pc.DirectoryPreparationErr = transferErr
 	return pc, nil
 }
@@ -458,7 +438,7 @@ func (s *Service) publishSubmission(ctx context.Context, req SubmitRequest, entr
 	dispatchErr := failure
 	entry.LocalOnly = req.LocalOnly
 	if failure != nil {
-		entry.Phase, entry.Stage, entry.Error = operations.SubmissionFailed, "failed", cloneError(failure)
+		entry.Phase, entry.Stage, entry.Error = api.SubmissionFailed, "failed", cloneError(failure)
 	} else {
 		if p.dispatch != nil {
 			dispatchErr = recheckDispatch(&p.result, p.dispatch.Settings, s.pol.Settings)
@@ -482,18 +462,18 @@ func (s *Service) publishSubmission(ctx context.Context, req SubmitRequest, entr
 
 func recheckDispatch(d *operations.SubmissionResult, before, current policy.Settings) *fault.Error {
 	if !current.Sync.Enabled {
-		d.OperationID, d.SyncDisposition = "", operations.SyncDisabled
+		d.OperationID, d.SyncDisposition = "", api.SyncDisabled
 		for i := range d.BackendResults {
 			d.BackendResults[i].Disposition, d.BackendResults[i].Error = api.BackendDisabled, nil
 		}
-		return fault.New(fault.SyncDisabled, "sync is paused")
+		return fault.New(api.CodeSyncDisabled, "sync is paused")
 	}
 	if current.Sync == before.Sync && current.Limits == before.Limits && maps.Equal(current.BackendPolicies, before.BackendPolicies) {
 		d.Stage = "sending"
 		return nil
 	}
-	d.OperationID, d.SyncDisposition = "", operations.SyncFailed
-	d.SyncError = fault.Retryable(fault.New(fault.Conflict, "sync policy changed during preparation"))
+	d.OperationID, d.SyncDisposition = "", api.SyncFailed
+	d.SyncError = fault.Retryable(fault.New(api.CodeConflict, "sync policy changed during preparation"))
 	for i := range d.BackendResults {
 		if d.BackendResults[i].Disposition == api.BackendQueued {
 			d.BackendResults[i].Disposition, d.BackendResults[i].Error = api.BackendFailed, cloneError(d.SyncError)
@@ -515,7 +495,7 @@ func (s *Service) recordSubmission(req SubmitRequest, entry *operations.Submissi
 	}
 	if entry.HistoryID != "" && entry.OperationID == "" {
 		reason := trace.guardReason
-		if entry.SyncDisposition == operations.SyncPolicyFilter && pc.CrossNetworkFileBlocked {
+		if entry.SyncDisposition == api.SyncPolicyFilter && pc.CrossNetworkFileBlocked {
 			reason = audit.ReasonLargeFileAutoSyncBlocked
 		}
 		s.obs.RecordSyncSkipped(trace.traceID, trace.attemptID, auditTriggerForRequest(req), entry.SyncDisposition, entry.SyncError, reason)
@@ -527,21 +507,21 @@ func (s *Service) recordSubmission(req SubmitRequest, entry *operations.Submissi
 
 func (s *Service) completeSubmission(ctx context.Context, req SubmitRequest, entry *operations.SubmissionEntry, trace *submissionTrace) {
 	outcome, code := observability.DiagnosticOutcome(entry.Error)
-	trace.commitEnd(observability.TraceSpanFinish{Result: outcome, Code: code, ContentKind: trace.kind})
-	trace.rootEnd(observability.TraceSpanFinish{Result: outcome, Code: code, ContentKind: trace.kind, ActionCategory: trace.actionCategory})
+	trace.commitEnd(api.TraceSpanFinish{Result: outcome, Code: code, ContentKind: trace.kind})
+	trace.rootEnd(api.TraceSpanFinish{Result: outcome, Code: code, ContentKind: trace.kind, ActionCategory: trace.actionCategory})
 	close(entry.Done)
 
 	switch {
 	case req.action != nil:
-		event := observability.ProductEvent{Name: "action_completed", Result: string(outcome), Code: code, ActionCategory: trace.actionCategory}
+		event := api.ProductEvent{Name: "action_completed", Result: string(outcome), Code: code, ActionCategory: trace.actionCategory}
 		if entry.Effect == nil {
 			event.ContentKind = trace.kind
 		}
 		s.obs.ProductEvent(ctx, event)
-	case req.Origin == operations.OriginExplicit && entry.OperationID == "":
+	case req.Origin == api.OriginExplicit && entry.OperationID == "":
 		result := string(outcome)
 		switch {
-		case entry.SyncDisposition == operations.SyncFailed:
+		case entry.SyncDisposition == api.SyncFailed:
 			result = "failed"
 			if entry.SyncError != nil {
 				code = entry.SyncError.Code
@@ -549,11 +529,11 @@ func (s *Service) completeSubmission(ctx context.Context, req SubmitRequest, ent
 		case entry.Error == nil:
 			result = "skipped"
 		}
-		s.obs.ProductEvent(ctx, observability.ProductEvent{Name: "manual_send_completed", Result: result, Code: code, ContentKind: trace.kind})
-	case req.Origin == operations.OriginClipboard && entry.Error == nil:
-		s.obs.ProductEvent(ctx, observability.ProductEvent{Name: "daily_active"})
+		s.obs.ProductEvent(ctx, api.ProductEvent{Name: "manual_send_completed", Result: result, Code: code, ContentKind: trace.kind})
+	case req.Origin == api.OriginClipboard && entry.Error == nil:
+		s.obs.ProductEvent(ctx, api.ProductEvent{Name: "daily_active"})
 	}
-	s.obs.Diagnostic(ctx, observability.DiagnosticRecord{Stage: "commit", Result: outcome, Backend: "none", ContentKind: trace.kind, Code: code, Duration: time.Since(trace.action.started)})
+	s.obs.Diagnostic(ctx, api.DiagnosticRecord{Stage: "commit", Result: outcome, Backend: "none", ContentKind: trace.kind, Code: code, Duration: time.Since(trace.action.started)})
 	if s.log != nil && entry.Effect == nil {
 		if entry.Error == nil {
 			s.log.DebugContext(ctx, "pipeline.completed", "stage", "commit", "result", "succeeded")
@@ -594,13 +574,13 @@ func (s *Service) PrepareDispatch(ctx context.Context, req SubmitRequest, proces
 }
 
 // DispatchRestored dispatches an already-restored history record without a new commit or processors.
-func (s *Service) DispatchRestored(ctx context.Context, auditGen int64, req SubmitRequest, c *content.Object, syncAllowed bool) (ids.Operation, operations.SyncDisposition, *fault.Error) {
+func (s *Service) DispatchRestored(ctx context.Context, auditGen int64, req SubmitRequest, c *content.Object, syncAllowed bool) (api.OperationID, api.SyncDisposition, *fault.Error) {
 	origin, entryType := auditOriginEntry(req)
 	traceID, attemptID := s.obs.StartSubmission(auditGen, origin, entryType, req.History, c)
 	pc := &ProcessedContent{Content: c, Policy: plugin.Policy{Sync: syncAllowed}}
 	prepared, fail := s.PrepareDispatch(ctx, req, pc, traceID, attemptID, false)
 	if fail != nil {
-		return prepared.OperationID, operations.SyncFailed, fail
+		return prepared.OperationID, api.SyncFailed, fail
 	}
 	if prepared.OperationID == "" {
 		s.obs.RecordSyncSkipped(traceID, attemptID, auditTriggerForRequest(req), prepared.Disposition, prepared.SyncError, "")
@@ -610,22 +590,22 @@ func (s *Service) DispatchRestored(ctx context.Context, auditGen int64, req Subm
 }
 
 // SubmitContent sends leased content to the devices connected right now.
-func (s *Service) SubmitContent(ctx context.Context, req SubmitRequest) (ids.Operation, error) {
+func (s *Service) SubmitContent(ctx context.Context, req SubmitRequest) (api.OperationID, error) {
 	release, gerr := s.rt.Admit(ctx, lifecycle.AdmitMutation)
 	if gerr != nil {
 		return "", gerr
 	}
 	defer release()
-	if req.Origin != operations.OriginExplicit {
-		return "", fault.New(fault.InvalidArgument, "only explicit submissions are accepted; the clipboard path goes through ObserveClipboard")
+	if req.Origin != api.OriginExplicit {
+		return "", fault.New(api.CodeInvalidArgument, "only explicit submissions are accepted; the clipboard path goes through ObserveClipboard")
 	}
 	if !ValidExternalID(string(req.RequestID)) {
-		return "", fault.New(fault.InvalidArgument, "invalid submission RequestID")
+		return "", fault.New(api.CodeInvalidArgument, "invalid submission RequestID")
 	}
 	return s.submit(ctx, req)
 }
 
-func (s *Service) submit(ctx context.Context, req SubmitRequest) (ids.Operation, error) {
+func (s *Service) submit(ctx context.Context, req SubmitRequest) (api.OperationID, error) {
 	req.BackendIDs, req.DeviceIDs = slices.Clone(req.BackendIDs), slices.Clone(req.DeviceIDs)
 	req.traceCtx = s.obs.InheritTrace(context.Background(), ctx)
 	s.rt.Lock()
@@ -644,40 +624,40 @@ func (s *Service) submit(ctx context.Context, req SubmitRequest) (ids.Operation,
 }
 
 // CommitContent processes leased content and reports the commit and the sync decision separately.
-func (s *Service) CommitContent(ctx context.Context, req CommitRequest) (operations.SubmissionResult, error) {
+func (s *Service) CommitContent(ctx context.Context, req api.CommitRequest) (operations.SubmissionResult, error) {
 	release, gerr := s.rt.Admit(ctx, lifecycle.AdmitMutation)
 	if gerr != nil {
 		return operations.SubmissionResult{}, gerr
 	}
 	defer release()
 	if !ValidExternalID(string(req.RequestID)) {
-		return operations.SubmissionResult{}, fault.New(fault.InvalidArgument, "invalid submission RequestID")
+		return operations.SubmissionResult{}, fault.New(api.CodeInvalidArgument, "invalid submission RequestID")
 	}
 	if req.WritebackGuard != nil {
-		return operations.SubmissionResult{}, fault.New(fault.Unsupported, "automatic writeback is not implemented")
+		return operations.SubmissionResult{}, fault.New(api.CodeUnsupported, "automatic writeback is not implemented")
 	}
 	if req.LocalOnly && (req.BackendIDs != nil || req.DeviceIDs != nil) {
-		return operations.SubmissionResult{}, fault.New(fault.InvalidArgument, "local-only commit cannot select sync targets")
+		return operations.SubmissionResult{}, fault.New(api.CodeInvalidArgument, "local-only commit cannot select sync targets")
 	}
 	return s.commitSubmission(ctx, SubmitRequest{
-		RequestID: req.RequestID, LeaseID: req.LeaseID, Origin: operations.OriginExplicit,
+		RequestID: req.RequestID, LeaseID: req.LeaseID, Origin: api.OriginExplicit,
 		BackendIDs: req.BackendIDs, DeviceIDs: req.DeviceIDs, LocalOnly: req.LocalOnly, SuppressCue: req.SuppressCue,
 	}, req.CancelOnContext)
 }
 
 // CommitAutomaticText processes a host capture without changing clipboard state.
-func (s *Service) CommitAutomaticText(ctx context.Context, requestID ids.Request, text string) (operations.SubmissionResult, error) {
+func (s *Service) CommitAutomaticText(ctx context.Context, requestID api.RequestID, text string) (operations.SubmissionResult, error) {
 	release, err := s.rt.Admit(ctx, lifecycle.AdmitMutation)
 	if err != nil {
 		return operations.SubmissionResult{}, err
 	}
 	defer release()
 	if !ValidExternalID(string(requestID)) || text == "" {
-		return operations.SubmissionResult{}, fault.New(fault.InvalidArgument, "automatic text capture requires a RequestID and text")
+		return operations.SubmissionResult{}, fault.New(api.CodeInvalidArgument, "automatic text capture requires a RequestID and text")
 	}
 	hash := AutomaticText(text)
 	s.rt.Lock()
-	entry, err := s.findSubmissionLocked(requestID, "", operations.Key{Kind: string(operations.OperationSend), Digest: hash}, time.Now())
+	entry, err := s.findSubmissionLocked(requestID, "", operations.Key{Kind: string(api.OperationSend), Digest: hash}, time.Now())
 	s.rt.Unlock()
 	if err != nil {
 		return operations.SubmissionResult{}, err
@@ -685,7 +665,7 @@ func (s *Service) CommitAutomaticText(ctx context.Context, requestID ids.Request
 	if entry != nil {
 		return entry.WaitResult(ctx)
 	}
-	handle, importErr := s.ImportContentUnadmitted(ctx, content.Input{Representations: []content.RepresentationInput{
+	handle, importErr := s.ImportContentUnadmitted(ctx, content.Input{Representations: []api.RepresentationInput{
 		{MIME: content.MimeText, Size: int64(len(text)), Reader: strings.NewReader(text)},
 	}})
 	if importErr != nil {
@@ -698,17 +678,17 @@ func (s *Service) CommitAutomaticText(ctx context.Context, requestID ids.Request
 }
 
 // SendHistory sends an existing history record without creating another record or running processors again.
-func (s *Service) SendHistory(ctx context.Context, req SendHistoryRequest) (operations.SubmissionResult, error) {
+func (s *Service) SendHistory(ctx context.Context, req api.SendHistoryRequest) (operations.SubmissionResult, error) {
 	release, err := s.rt.Admit(ctx, lifecycle.AdmitMutation)
 	if err != nil {
 		return operations.SubmissionResult{}, err
 	}
 	defer release()
 	if !ValidExternalID(string(req.RequestID)) || req.HistoryID == "" || len(req.DeviceIDs) == 0 {
-		return operations.SubmissionResult{}, fault.New(fault.InvalidArgument, "history send requires a RequestID, a HistoryID and selected devices")
+		return operations.SubmissionResult{}, fault.New(api.CodeInvalidArgument, "history send requires a RequestID, a HistoryID and selected devices")
 	}
 	return s.commitSubmission(ctx, SubmitRequest{
-		RequestID: req.RequestID, History: req.HistoryID, Origin: operations.OriginExplicit,
+		RequestID: req.RequestID, History: req.HistoryID, Origin: api.OriginExplicit,
 		BackendIDs: req.BackendIDs, DeviceIDs: req.DeviceIDs,
 	}, req.CancelOnContext)
 }
@@ -734,12 +714,12 @@ func (s *Service) commitSubmission(ctx context.Context, req SubmitRequest, cance
 }
 
 // GetSubmission returns the retained result of an accepted request.
-func (s *Service) GetSubmission(ctx context.Context, id ids.Request) (operations.SubmissionResult, error) {
+func (s *Service) GetSubmission(ctx context.Context, id api.RequestID) (operations.SubmissionResult, error) {
 	if err := ctx.Err(); err != nil {
 		return operations.SubmissionResult{}, fault.Context(err)
 	}
 	if !ValidExternalID(string(id)) {
-		return operations.SubmissionResult{}, fault.New(fault.InvalidArgument, "invalid submission RequestID")
+		return operations.SubmissionResult{}, fault.New(api.CodeInvalidArgument, "invalid submission RequestID")
 	}
 	s.rt.Lock()
 	defer s.rt.Unlock()
@@ -749,7 +729,7 @@ func (s *Service) GetSubmission(ctx context.Context, id ids.Request) (operations
 	s.ops.PruneResults(time.Now())
 	entry := s.ops.Result(id)
 	if entry == nil {
-		return operations.SubmissionResult{}, fault.New(fault.NotFound, "no such submission (it may have expired)")
+		return operations.SubmissionResult{}, fault.New(api.CodeNotFound, "no such submission (it may have expired)")
 	}
 	return entry.Snapshot(), nil
 }
@@ -758,16 +738,16 @@ func (s *Service) validateTargetsLocked(req SubmitRequest) *fault.Error {
 	backends := s.deliv.BackendsLocked()
 	for _, id := range req.BackendIDs {
 		if !slices.ContainsFunc(backends, func(b delivery.Backend) bool { return b.ID() == id }) {
-			return fault.New(fault.InvalidArgument, "unknown sync backend")
+			return fault.New(api.CodeInvalidArgument, "unknown sync backend")
 		}
 	}
 	for _, id := range req.DeviceIDs {
 		device, err := s.dev.GetDevice(string(id))
 		if err != nil {
-			return fault.New(fault.InvalidArgument, "unknown device")
+			return fault.New(api.CodeInvalidArgument, "unknown device")
 		}
-		if req.History != "" && device.Trust != devices.TrustTrusted {
-			return fault.New(fault.InvalidArgument, "device is not paired")
+		if req.History != "" && device.Trust != api.DeviceTrustTrusted {
+			return fault.New(api.CodeInvalidArgument, "device is not paired")
 		}
 	}
 	return nil
@@ -780,7 +760,7 @@ func (s *Service) setSubmissionStage(entry *operations.SubmissionEntry, stage st
 }
 
 // CancelSubmission cancels an in-flight submission request if still retained.
-func (s *Service) CancelSubmission(ctx context.Context, id ids.Request) error {
+func (s *Service) CancelSubmission(ctx context.Context, id api.RequestID) error {
 	if err := ctx.Err(); err != nil {
 		return fault.Context(err)
 	}
@@ -788,7 +768,7 @@ func (s *Service) CancelSubmission(ctx context.Context, id ids.Request) error {
 	defer s.rt.Unlock()
 	entry := s.ops.Result(id)
 	if entry == nil {
-		return fault.New(fault.NotFound, "submission not found")
+		return fault.New(api.CodeNotFound, "submission not found")
 	}
 	entry.Cancel()
 	return nil

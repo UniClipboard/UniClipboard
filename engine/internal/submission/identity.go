@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 )
 
@@ -20,13 +21,13 @@ func ValidExternalID(id string) bool {
 // selection have different meanings at the SDK boundary.
 func Selection[T ~string](name string, ids []T) ([]T, *fault.Error) {
 	if ids != nil && len(ids) == 0 {
-		return nil, fault.New(fault.InvalidArgument, name+" must be omitted or non-empty")
+		return nil, fault.New(api.CodeInvalidArgument, name+" must be omitted or non-empty")
 	}
 	sorted := slices.Clone(ids)
 	slices.Sort(sorted)
 	for i := 1; i < len(sorted); i++ {
 		if sorted[i-1] == sorted[i] {
-			return nil, fault.New(fault.InvalidArgument, name+" has a repeated ID")
+			return nil, fault.New(api.CodeInvalidArgument, name+" has a repeated ID")
 		}
 	}
 	return sorted, nil

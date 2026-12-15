@@ -15,12 +15,10 @@ def main():
     source = args.source.resolve() / "app/service/internal/host/node.go"
     output = args.output.resolve()
     text = source.read_text(encoding="utf-8")
-    anchor = "\topts := engine.Options{\n"
+    anchor = "o.Audit,"
     if text.count(anchor) != 1:
-        parser.error(f"expected one Engine options initializer in {source}")
-    replacement = text.replace(
-        anchor, anchor + "\t\tAudit: &engine.AuditOptions{Disabled: true},\n", 1
-    )
+        parser.error(f"expected one audit option assignment in {source}")
+    replacement = text.replace(anchor, "&engineapi.AuditOptions{Disabled: true},", 1)
     output.mkdir(parents=True)
     node = output / "node.go"
     node.write_text(replacement, encoding="utf-8")

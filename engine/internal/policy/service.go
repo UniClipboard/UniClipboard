@@ -15,13 +15,13 @@ import (
 // NormalizePolicies checks backend policies against the assembled backends and
 // returns settings with the complete effective map.
 func NormalizePolicies(s Settings, backends []api.PluginID) (Settings, *fault.Error) {
-	out := make(map[api.PluginID]BackendSyncPolicy, len(backends))
+	out := make(map[api.PluginID]api.BackendSyncPolicy, len(backends))
 	for _, id := range backends {
 		out[id] = DefaultBackendPolicy()
 	}
 	for id, p := range s.BackendPolicies {
 		if _, ok := out[id]; !ok {
-			return s, fault.New(fault.InvalidArgument, "backend_policies: unknown sync backend")
+			return s, fault.New(api.CodeInvalidArgument, "backend_policies: unknown sync backend")
 		}
 		out[id] = p
 	}
@@ -30,7 +30,7 @@ func NormalizePolicies(s Settings, backends []api.PluginID) (Settings, *fault.Er
 }
 
 // PrepareStartup validates and normalizes initial settings, resource limits, and host capabilities.
-func PrepareStartup(s Settings, backendIDs []api.PluginID, res ResourcePolicy, host lifecycle.HostCapabilities) (Settings, ResourcePolicy, lifecycle.HostCapabilities, *fault.Error) {
+func PrepareStartup(s Settings, backendIDs []api.PluginID, res api.ResourcePolicy, host api.HostCapabilities) (Settings, api.ResourcePolicy, api.HostCapabilities, *fault.Error) {
 	if reflect.DeepEqual(s, Settings{}) {
 		s = DefaultSettings()
 	}
@@ -42,12 +42,12 @@ func PrepareStartup(s Settings, backendIDs []api.PluginID, res ResourcePolicy, h
 	if perr != nil {
 		return s, res, host, perr
 	}
-	res, rerr := res.WithDefaults()
+	res, rerr := withDefaults(res)
 	if rerr != nil {
 		return s, res, host, rerr
 	}
 	if res.MaxStoredBytes < pol.Limits.MaxTotalBytes {
-		return s, res, host, fault.New(fault.InvalidArgument, "MaxStoredBytes must hold limits.max_total_bytes")
+		return s, res, host, fault.New(api.CodeInvalidArgument, "MaxStoredBytes must hold limits.max_total_bytes")
 	}
 	h, herr := lifecycle.NormalizeHost(host)
 	if herr != nil {
@@ -57,11 +57,11 @@ func PrepareStartup(s Settings, backendIDs []api.PluginID, res ResourcePolicy, h
 }
 
 // SettingsLocked returns a secret-free copy that shares nothing with live settings.
-func (s *Store) SettingsLocked(revision uint64) SettingsState {
+func (s *Store) SettingsLocked() Settings {
 	v := s.Settings.Clone()
 	v.Sync.Relay.HasAccessKey = v.Sync.Relay.AccessKey != ""
 	v.Sync.Relay.AccessKey = ""
-	return SettingsState{Revision: revision, Value: v}
+	return v
 }
 
 func intersectStrings(a, b []string) []string {
@@ -90,9 +90,9 @@ func withoutStrings(in []string, drop ...string) []string {
 
 // CapsLocked computes effective capabilities from host declaration, lifecycle,
 // runtime state, and backend policies. Caller holds Runtime.Lock.
-func (s *Store) CapsLocked(phase lifecycle.Lifecycle, mode lifecycle.RuntimeState, backendIDs []api.PluginID, coreFormats, textFormats, imageFormats []string) lifecycle.Capabilities {
-	h := s.Host.Clone()
-	eff := lifecycle.HostCapabilities{
+func (s *Store) CapsLocked(phase api.Lifecycle, mode api.RuntimeState, backendIDs []api.PluginID, coreFormats, textFormats, imageFormats []string) api.Capabilities {
+	h := lifecycle.CloneHost(s.Host)
+	eff := api.HostCapabilities{
 		ReadFormats:  intersectStrings(h.ReadFormats, coreFormats),
 		WriteFormats: intersectStrings(h.WriteFormats, coreFormats),
 		ReadFiles:    h.ReadFiles,
@@ -102,10 +102,10 @@ func (s *Store) CapsLocked(phase lifecycle.Lifecycle, mode lifecycle.RuntimeStat
 	}
 	var why []string
 	blocked := false
-	if phase != lifecycle.LifecycleRunning {
+	if phase != api.LifecycleRunning {
 		why, blocked = append(why, "not_running"), true
 	}
-	if mode == lifecycle.RuntimeSuspended {
+	if mode == api.RuntimeSuspended {
 		why, blocked = append(why, "suspended"), true
 	}
 	if !s.Settings.Sync.Enabled {
@@ -128,14 +128,14 @@ func (s *Store) CapsLocked(phase lifecycle.Lifecycle, mode lifecycle.RuntimeStat
 	}
 	if blocked {
 		eff.ReadFormats, eff.WriteFormats, eff.ReadFiles, eff.WriteFiles = []string{}, []string{}, false, false
-		if eff.Observe == lifecycle.AbilityAvailable {
-			eff.Observe = lifecycle.AbilityUnavailable
+		if eff.Observe == api.AbilityAvailable {
+			eff.Observe = api.AbilityUnavailable
 		}
-		if eff.Apply == lifecycle.AbilityAvailable {
-			eff.Apply = lifecycle.AbilityUnavailable
+		if eff.Apply == api.AbilityAvailable {
+			eff.Apply = api.AbilityUnavailable
 		}
 	}
-	return lifecycle.Capabilities{
+	return api.Capabilities{
 		Host:         h,
 		CoreFormats:  append([]string{}, coreFormats...),
 		Effective:    eff,
@@ -151,7 +151,7 @@ type UpdateHostHooks struct {
 }
 
 // UpdateHostCapabilities validates and applies a new host capability declaration.
-func (s *Store) UpdateHostCapabilities(ctx context.Context, rt *lifecycle.Lifetime[lifecycle.Lifecycle, lifecycle.RuntimeState], caps lifecycle.HostCapabilities, hooks UpdateHostHooks) error {
+func (s *Store) UpdateHostCapabilities(ctx context.Context, rt *lifecycle.Lifetime, caps api.HostCapabilities, hooks UpdateHostHooks) error {
 	defer hooks.EmitCancelledApply(ctx)
 	release, gerr := rt.Admit(ctx, lifecycle.AdmitConfigMutate)
 	if gerr != nil {
@@ -164,11 +164,11 @@ func (s *Store) UpdateHostCapabilities(ctx context.Context, rt *lifecycle.Lifeti
 	}
 	rt.Lock()
 	defer rt.Unlock()
-	if phase := rt.Phase(); phase != lifecycle.LifecycleCreated && phase != lifecycle.LifecycleRunning {
-		return fault.New(fault.InvalidState, "the engine is not in a state that allows this")
+	if phase := rt.Phase(); phase != api.LifecycleCreated && phase != api.LifecycleRunning {
+		return fault.New(api.CodeInvalidState, "the engine is not in a state that allows this")
 	}
 	s.Host = h
-	if h.Apply != lifecycle.AbilityAvailable {
+	if h.Apply != api.AbilityAvailable {
 		hooks.InvalidateApplyLocked(false)
 	}
 	hooks.CommitCapabilities()
@@ -190,22 +190,22 @@ type UpdateSettingsHooks struct {
 }
 
 // UpdateSettings atomically validates, normalizes, and applies new settings.
-func (s *Store) UpdateSettings(ctx context.Context, rt *lifecycle.Lifetime[lifecycle.Lifecycle, lifecycle.RuntimeState], req UpdateSettingsRequest, hooks UpdateSettingsHooks) (SettingsState, error) {
+func (s *Store) UpdateSettings(ctx context.Context, rt *lifecycle.Lifetime, expected uint64, requested Settings, hooks UpdateSettingsHooks) (Settings, uint64, error) {
 	defer hooks.EmitCancelledApply(ctx)
 	release, gerr := rt.Admit(ctx, lifecycle.AdmitConfigMutate)
 	if gerr != nil {
-		return SettingsState{}, gerr
+		return Settings{}, 0, gerr
 	}
 	defer release()
-	if verr := req.Value.ValidateAndNormalize(); verr != nil {
-		return SettingsState{}, verr
+	if verr := requested.ValidateAndNormalize(); verr != nil {
+		return Settings{}, 0, verr
 	}
-	req.Value.Storage.MaxBytes = cmp.Or(req.Value.Storage.MaxBytes, DefaultStorageMaxBytes)
-	if req.Value.Limits.MaxTotalBytes > s.Resources.MaxStoredBytes {
-		return SettingsState{}, fault.New(fault.InvalidArgument, "limits.max_total_bytes exceeds the resource policy")
+	requested.Storage.MaxBytes = cmp.Or(requested.Storage.MaxBytes, DefaultStorageMaxBytes)
+	if requested.Limits.MaxTotalBytes > s.Resources.MaxStoredBytes {
+		return Settings{}, 0, fault.New(api.CodeInvalidArgument, "limits.max_total_bytes exceeds the resource policy")
 	}
-	req.Value.DeviceName = strings.TrimSpace(req.Value.DeviceName)
-	req.Value.RendezvousURL = strings.TrimRight(req.Value.RendezvousURL, "/")
+	requested.DeviceName = strings.TrimSpace(requested.DeviceName)
+	requested.RendezvousURL = strings.TrimRight(requested.RendezvousURL, "/")
 	changed := false
 	storageChanged := false
 	defer func() {
@@ -218,19 +218,19 @@ func (s *Store) UpdateSettings(ctx context.Context, rt *lifecycle.Lifetime[lifec
 	defer hooks.UnlockHistoryWriter()
 	rt.Lock()
 	defer rt.Unlock()
-	if phase := rt.Phase(); phase != lifecycle.LifecycleCreated && phase != lifecycle.LifecycleRunning {
-		return SettingsState{}, fault.New(fault.InvalidState, "the engine is not in a state that allows this")
+	if phase := rt.Phase(); phase != api.LifecycleCreated && phase != api.LifecycleRunning {
+		return Settings{}, 0, fault.New(api.CodeInvalidState, "the engine is not in a state that allows this")
 	}
-	if err := rt.CheckSettingsRevision(req.ExpectedRevision); err != nil {
-		return SettingsState{}, err
+	if err := rt.CheckSettingsRevision(expected); err != nil {
+		return Settings{}, 0, err
 	}
-	value, perr := NormalizePolicies(req.Value, hooks.BackendIDsLocked())
+	value, perr := NormalizePolicies(requested, hooks.BackendIDsLocked())
 	if perr != nil {
-		return SettingsState{}, perr
+		return Settings{}, 0, perr
 	}
 	value.Sync.Relay.HasAccessKey = false
 	if reflect.DeepEqual(value, s.Settings) {
-		return s.SettingsLocked(rt.SettingsRevision()), nil
+		return s.SettingsLocked(), rt.SettingsRevision(), nil
 	}
 	toggled := value.Sync.Enabled != s.Settings.Sync.Enabled
 	lanDisabled := !value.Sync.LanDirect.Enabled || !value.Sync.Enabled
@@ -243,9 +243,9 @@ func (s *Store) UpdateSettings(ctx context.Context, rt *lifecycle.Lifetime[lifec
 		rt.ResetTransfers(s.Settings.Sync.Enabled)
 	}
 	hooks.StopLANOnPolicyLocked(lanDisabled)
-	if !req.Value.Sync.Enabled {
+	if !requested.Sync.Enabled {
 		hooks.InvalidateApplyLocked(true)
 	}
 	hooks.CommitSettingsLocked()
-	return s.SettingsLocked(rt.SettingsRevision()), nil
+	return s.SettingsLocked(), rt.SettingsRevision(), nil
 }

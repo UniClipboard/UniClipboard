@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/internal/audit"
 )
@@ -19,10 +20,10 @@ const auditExportMaxBytes = 64 << 20
 // ValidateExport checks export arguments before admission.
 func ValidateExport(format string, q audit.ListQuery, dst io.Writer) *fault.Error {
 	if format != "jsonl" && format != "csv" {
-		return fault.New(fault.InvalidArgument, "audit export format must be jsonl or csv")
+		return fault.New(api.CodeInvalidArgument, "audit export format must be jsonl or csv")
 	}
 	if dst == nil || q.SinceMs < 0 || q.UntilMs < 0 || q.UntilMs > 0 && q.SinceMs > q.UntilMs {
-		return fault.New(fault.InvalidArgument, "invalid audit export options")
+		return fault.New(api.CodeInvalidArgument, "invalid audit export options")
 	}
 	return nil
 }
@@ -30,7 +31,7 @@ func ValidateExport(format string, q audit.ListQuery, dst io.Writer) *fault.Erro
 // ExportAudit streams allowlisted trace details to dst without holding Engine admission.
 func ExportAudit(ctx context.Context, recorder *audit.Recorder, format string, q audit.ListQuery, dst io.Writer) error {
 	if recorder == nil {
-		return fault.New(fault.Unavailable, "audit collection is unavailable")
+		return fault.New(api.CodeUnavailable, "audit collection is unavailable")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -46,10 +47,10 @@ func ExportAudit(ctx context.Context, recorder *audit.Recorder, format string, q
 			return auditManagementError(err)
 		}
 		if err := encodeAuditBatch(&output, format, batch, q.Cursor == ""); err != nil {
-			return fault.New(fault.Internal, "could not encode the audit export")
+			return fault.New(api.CodeInternal, "could not encode the audit export")
 		}
 		if sent+output.Len() > auditExportMaxBytes {
-			return fault.New(fault.LimitExceeded, "audit export exceeds the size limit")
+			return fault.New(api.CodeLimitExceeded, "audit export exceeds the size limit")
 		}
 		if err := ctx.Err(); err != nil {
 			return fault.Context(err)
@@ -117,10 +118,10 @@ func encodeAuditCSV(dst io.Writer, batch []audit.TraceDetail, first bool) error 
 func auditManagementError(err error) error {
 	switch {
 	case errors.Is(err, audit.ErrGenerationChanged):
-		return fault.New(fault.Conflict, "audit log was cleared during export")
+		return fault.New(api.CodeConflict, "audit log was cleared during export")
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return fault.Context(err)
 	default:
-		return fault.New(fault.Unavailable, "audit operation failed")
+		return fault.New(api.CodeUnavailable, "audit operation failed")
 	}
 }

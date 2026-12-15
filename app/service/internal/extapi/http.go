@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
@@ -26,9 +27,9 @@ const requestTimeout = 8 * time.Second
 type Backend interface {
 	ExternalSystemAvailable() bool
 	ExternalSystemSnapshot(context.Context) (clip.Snapshot, error)
-	Received(context.Context) ([]engine.ReceivedContent, error)
+	Received(context.Context) ([]engineapi.ReceivedContent, error)
 	ReceivedContent(context.Context, string, int) (api.HistoryContent, error)
-	ExternalWrite(context.Context, engine.ContentInput, string, bool, engine.RequestID) (engine.SyncDisposition, uint64, error)
+	ExternalWrite(context.Context, engine.ContentInput, string, bool, engineapi.RequestID) (engineapi.SyncDisposition, uint64, error)
 }
 
 // Handler owns the TCP interface's routes and bounded per-listener state.
@@ -260,24 +261,24 @@ func backendFailure(err error) failure {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return failure{http.StatusGatewayTimeout, "timeout"}
 	}
-	switch engine.Code(api.ReasonOf(err)) {
-	case engine.CodeInvalidArgument:
+	switch engineapi.Code(api.ReasonOf(err)) {
+	case engineapi.CodeInvalidArgument:
 		return failure{http.StatusBadRequest, "invalid_argument"}
-	case engine.CodeNotFound, engine.CodeResourceExpired:
+	case engineapi.CodeNotFound, engineapi.CodeResourceExpired:
 		return failure{http.StatusNotFound, "not_found"}
-	case engine.CodeConflict, engine.CodeSourceChanged, engine.CodeInUse:
+	case engineapi.CodeConflict, engineapi.CodeSourceChanged, engineapi.CodeInUse:
 		return failure{http.StatusConflict, "conflict"}
-	case engine.CodeLimitExceeded:
+	case engineapi.CodeLimitExceeded:
 		return failure{http.StatusRequestEntityTooLarge, "limit_exceeded"}
-	case engine.CodeResourceExhausted:
+	case engineapi.CodeResourceExhausted:
 		return failure{http.StatusTooManyRequests, "resource_exhausted"}
-	case engine.CodeUnsupported:
+	case engineapi.CodeUnsupported:
 		return failure{http.StatusUnsupportedMediaType, "unsupported"}
-	case engine.CodePermissionDenied:
+	case engineapi.CodePermissionDenied:
 		return failure{http.StatusForbidden, "permission_denied"}
-	case engine.CodeTimeout:
+	case engineapi.CodeTimeout:
 		return failure{http.StatusGatewayTimeout, "timeout"}
-	case engine.CodeUnavailable, engine.CodeCancelled, engine.CodeSuspended, engine.CodeClosed:
+	case engineapi.CodeUnavailable, engineapi.CodeCancelled, engineapi.CodeSuspended, engineapi.CodeClosed:
 		return failure{http.StatusServiceUnavailable, "unavailable"}
 	default:
 		return failure{http.StatusInternalServerError, "internal"}

@@ -20,11 +20,11 @@ func (m *Manager[B, P]) admitExternal(in *Launch[B]) *fault.Error {
 	defer m.rt.Unlock()
 	switch {
 	case !m.rt.CanEditPlugins():
-		return fault.New(fault.InvalidState, "the engine is not running")
+		return fault.New(api.CodeInvalidState, "the engine is not running")
 	case m.reg.Index[in.ID] != nil || m.host.HasBackendLocked(in.ID):
-		return fault.New(fault.Conflict, "the plugin is already active")
+		return fault.New(api.CodeConflict, "the plugin is already active")
 	case in.spec.ExternalChannels && m.host.BackendCountLocked() >= m.maxBack:
-		return fault.New(fault.LimitExceeded, "too many sync backends are enabled")
+		return fault.New(api.CodeLimitExceeded, "too many sync backends are enabled")
 	}
 	return nil
 }
@@ -37,7 +37,7 @@ func (m *Manager[B, P]) StartExternalPlugin(ctx context.Context, in InstanceSpec
 	}
 	defer release()
 	if !in.CanStartLive() || commit == nil {
-		return fault.New(fault.Unsupported, "this plugin cannot be started live")
+		return fault.New(api.CodeUnsupported, "this plugin cannot be started live")
 	}
 	next := Describe[B](in)
 	if err := m.admitExternal(&next); err != nil {
@@ -73,7 +73,7 @@ func (m *Manager[B, P]) StartExternalPlugin(ctx context.Context, in InstanceSpec
 	m.rt.Lock()
 	defer m.rt.Unlock()
 	if !m.rt.CanEditPlugins() {
-		return fault.New(fault.InvalidState, "the engine is stopping")
+		return fault.New(api.CodeInvalidState, "the engine is stopping")
 	}
 	inUse := m.activate(&next)
 	hasBackend := !m.host.IsZero(inUse.Backend)
@@ -93,7 +93,7 @@ func (m *Manager[B, P]) StopExternalPlugin(ctx context.Context, id api.PluginID,
 	}
 	defer release()
 	if commit == nil {
-		return fault.New(fault.InvalidArgument, "a configuration commit is required")
+		return fault.New(api.CodeInvalidArgument, "a configuration commit is required")
 	}
 	current, err := m.editablePlugins()
 	if err != nil {
@@ -101,10 +101,10 @@ func (m *Manager[B, P]) StopExternalPlugin(ctx context.Context, id api.PluginID,
 	}
 	old := current.Find(id)
 	if old == nil {
-		return fault.New(fault.NotFound, "the plugin is not active")
+		return fault.New(api.CodeNotFound, "the plugin is not active")
 	}
 	if old.LiveProcess() == nil {
-		return fault.New(fault.Unsupported, "this plugin cannot be stopped live")
+		return fault.New(api.CodeUnsupported, "this plugin cannot be stopped live")
 	}
 	if err := ctx.Err(); err != nil {
 		return fault.Context(err)
@@ -136,17 +136,17 @@ type externalChange[B any] struct {
 
 func (m *Manager[B, P]) prepareOneReplacement(active Slots[B], in InstanceSpec, implID string, seen map[api.PluginID]bool) (externalChange[B], *store.BackendInstance, *fault.Error) {
 	if !in.CanStartLive() || in.Process.Dir != "" {
-		return externalChange[B]{}, nil, fault.New(fault.Unsupported, "this plugin cannot be updated live")
+		return externalChange[B]{}, nil, fault.New(api.CodeUnsupported, "this plugin cannot be updated live")
 	}
 	next := Describe[B](in)
 	if seen[next.ID] || next.spec.ID != implID {
-		return externalChange[B]{}, nil, fault.New(fault.InvalidArgument, "replacements must name distinct instances of one implementation")
+		return externalChange[B]{}, nil, fault.New(api.CodeInvalidArgument, "replacements must name distinct instances of one implementation")
 	}
 	seen[next.ID] = true
 	old := active.Find(next.ID)
 	process := old.LiveProcess()
 	if process == nil || process.Spec().ID != next.spec.ID || process.Spec().ExternalChannels != next.spec.ExternalChannels {
-		return externalChange[B]{}, nil, fault.New(fault.Conflict, "the running plugin cannot be replaced by this version")
+		return externalChange[B]{}, nil, fault.New(api.CodeConflict, "the running plugin cannot be replaced by this version")
 	}
 	spec, _, _ := process.ReplacementSource()
 	next.openProcess(spec.Dir)
@@ -158,7 +158,7 @@ func (m *Manager[B, P]) prepareOneReplacement(active Slots[B], in InstanceSpec, 
 		return change, nil, nil
 	}
 	if m.host.IsZero(old.Backend) {
-		return externalChange[B]{}, nil, fault.New(fault.Conflict, "the running external backend is missing")
+		return externalChange[B]{}, nil, fault.New(api.CodeConflict, "the running external backend is missing")
 	}
 	binding, err := BackendInstanceBinding(string(next.ID), next.spec.ID, in.Config)
 	if err != nil {
@@ -193,7 +193,7 @@ func (m *Manager[B, P]) rollbackExternalReplacements(ctx context.Context, change
 		_ = c.next.Plugin.Close(ctx)
 	}
 	if !m.restoreExternalPlugins(ctx, changes) {
-		return fault.New(fault.Unavailable, "plugin update failed and the previous process could not restart")
+		return fault.New(api.CodeUnavailable, "plugin update failed and the previous process could not restart")
 	}
 	return nil
 }
@@ -201,7 +201,7 @@ func (m *Manager[B, P]) rollbackExternalReplacements(ctx context.Context, change
 func verifyReplacementsRunning[B any](changes []externalChange[B]) *fault.Error {
 	for i := range changes {
 		if changes[i].next.Plugin.(interface{ RuntimeStatus() string }).RuntimeStatus() != "running" {
-			return fault.New(fault.Unavailable, "the replacement plugin stopped during startup")
+			return fault.New(api.CodeUnavailable, "the replacement plugin stopped during startup")
 		}
 	}
 	return nil
@@ -215,7 +215,7 @@ func (m *Manager[B, P]) ReplaceExternalPlugins(ctx context.Context, instances []
 	}
 	defer release()
 	if len(instances) == 0 || commit == nil {
-		return fault.New(fault.InvalidArgument, "plugin replacements and an installation commit are required")
+		return fault.New(api.CodeInvalidArgument, "plugin replacements and an installation commit are required")
 	}
 	active, gateErr := m.editablePlugins()
 	if gateErr != nil {

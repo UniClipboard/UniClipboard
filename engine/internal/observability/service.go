@@ -8,22 +8,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/internal/audit"
 	"github.com/uniclipboard/unic/internal/procmetrics"
 	"github.com/uniclipboard/unic/plugin"
 )
-
-// AuditOptions configures the local audit recorder owned by Observability.
-type AuditOptions struct {
-	Disabled          bool
-	MaxQueueLen       int
-	MaxEventMetaBytes int
-	MaxStepsPerTrace  int
-	MaxDiskBytes      int64
-	Retention         time.Duration
-	BeforeWrite       func(ctx context.Context) error
-}
 
 // CaptureBlockReport records a content-free host pre-read capture block.
 type CaptureBlockReport struct {
@@ -37,10 +27,10 @@ type CaptureBlockReport struct {
 // Config configures the Observability service.
 type Config struct {
 	DataDir        string
-	Audit          *AuditOptions
+	Audit          *api.AuditOptions
 	Logger         *slog.Logger
-	Diagnostics    func(context.Context, DiagnosticRecord)
-	ProductEvents  func(context.Context, ProductEvent)
+	Diagnostics    func(context.Context, api.DiagnosticRecord)
+	ProductEvents  func(context.Context, api.ProductEvent)
 	Tracer         Tracer
 	OnAuditChanged func()
 }
@@ -56,8 +46,8 @@ type Service struct {
 	recorder       *audit.Recorder
 	perf           *PerfTracker
 	log            *slog.Logger
-	diagnostics    func(context.Context, DiagnosticRecord)
-	productEvents  func(context.Context, ProductEvent)
+	diagnostics    func(context.Context, api.DiagnosticRecord)
+	productEvents  func(context.Context, api.ProductEvent)
 	tracer         Tracer
 	onAuditChanged func()
 	changeWindow   AuditRefresh
@@ -258,7 +248,7 @@ func (s *Service) ListAuditTraces(ctx context.Context, q audit.ListQuery) (audit
 		return audit.ListResult{
 			Traces:       []audit.TraceSummary{},
 			Availability: res.Availability,
-		}, fault.New(fault.Unavailable, "audit query failed")
+		}, fault.New(api.CodeUnavailable, "audit query failed")
 	}
 	return res, nil
 }
@@ -270,7 +260,7 @@ func (s *Service) GetAuditTrace(ctx context.Context, traceID string) (audit.Trac
 	}
 	detail, ok, err := s.recorder.GetTrace(ctx, traceID)
 	if err != nil {
-		return audit.TraceDetail{}, false, fault.New(fault.Unavailable, "audit detail query failed")
+		return audit.TraceDetail{}, false, fault.New(api.CodeUnavailable, "audit detail query failed")
 	}
 	return detail, ok, nil
 }
@@ -299,7 +289,7 @@ func (s *Service) FlushAudit(ctx context.Context) error {
 // ClearAudit atomically replaces local audit data with a durable clear receipt.
 func (s *Service) ClearAudit(ctx context.Context) (audit.TraceDetail, error) {
 	if s.recorder == nil {
-		return audit.TraceDetail{}, fault.New(fault.Unavailable, "audit collection is unavailable")
+		return audit.TraceDetail{}, fault.New(api.CodeUnavailable, "audit collection is unavailable")
 	}
 	receipt, err := s.recorder.Clear(ctx)
 	if err != nil {
@@ -315,10 +305,10 @@ var validAuditRetentionDays = map[int]bool{7: true, 30: true, 90: true}
 // SetAuditRetention persists the selected retention period and prunes old records.
 func (s *Service) SetAuditRetention(ctx context.Context, days int) error {
 	if !validAuditRetentionDays[days] {
-		return fault.New(fault.InvalidArgument, "audit retention must be 7, 30, or 90 days")
+		return fault.New(api.CodeInvalidArgument, "audit retention must be 7, 30, or 90 days")
 	}
 	if s.recorder == nil {
-		return fault.New(fault.Unavailable, "audit collection is unavailable")
+		return fault.New(api.CodeUnavailable, "audit collection is unavailable")
 	}
 	if err := s.recorder.SetRetention(ctx, days); err != nil {
 		return auditManagementError(err)
@@ -331,13 +321,13 @@ func perfQueryError(err error, message string) error {
 	if errors.Is(err, ErrPerfDisabled) {
 		message = ErrPerfDisabled.Error()
 	}
-	return fault.New(fault.Unavailable, message)
+	return fault.New(api.CodeUnavailable, message)
 }
 
 // GetAuditPluginPerf returns per-plugin CPU/memory statistics and optional availability.
 func (s *Service) GetAuditPluginPerf(ctx context.Context, window, runtime string, sinceMs, untilMs int64) (PerfReport, *audit.Availability, error) {
 	if !ValidPerfRange(sinceMs, untilMs) {
-		return PerfReport{}, nil, fault.New(fault.InvalidArgument, "invalid performance time range")
+		return PerfReport{}, nil, fault.New(api.CodeInvalidArgument, "invalid performance time range")
 	}
 	if s.perf.Due() {
 		s.SampleNow(time.Now(), false)
@@ -355,22 +345,22 @@ func (s *Service) GetAuditPluginPerf(ctx context.Context, window, runtime string
 }
 
 // GetAuditBackgroundPerf returns stored GUI-free performance intervals and summaries.
-func (s *Service) GetAuditBackgroundPerf(ctx context.Context, sinceMs, untilMs int64, limit int) (PerfBackgroundResult, error) {
+func (s *Service) GetAuditBackgroundPerf(ctx context.Context, sinceMs, untilMs int64, limit int) (api.AuditBackgroundPerfResult, error) {
 	if limit < 0 || limit > PerfSessionLimit {
-		return PerfBackgroundResult{}, fault.New(fault.InvalidArgument, "invalid background performance limit")
+		return api.AuditBackgroundPerfResult{}, fault.New(api.CodeInvalidArgument, "invalid background performance limit")
 	}
 	if !ValidPerfRange(sinceMs, untilMs) {
-		return PerfBackgroundResult{}, fault.New(fault.InvalidArgument, "invalid performance time range")
+		return api.AuditBackgroundPerfResult{}, fault.New(api.CodeInvalidArgument, "invalid performance time range")
 	}
 	bg, err := s.perf.Background(ctx, sinceMs, untilMs, limit)
 	if err != nil {
-		return PerfBackgroundResult{}, perfQueryError(err, "background performance history is unavailable")
+		return api.AuditBackgroundPerfResult{}, perfQueryError(err, "background performance history is unavailable")
 	}
 	return bg, nil
 }
 
 // Diagnostic forwards one bounded business-stage record to the host hook.
-func (s *Service) Diagnostic(ctx context.Context, r DiagnosticRecord) {
+func (s *Service) Diagnostic(ctx context.Context, r api.DiagnosticRecord) {
 	if s == nil || s.diagnostics == nil {
 		return
 	}
@@ -379,7 +369,7 @@ func (s *Service) Diagnostic(ctx context.Context, r DiagnosticRecord) {
 }
 
 // ProductEvent forwards one finite completed-action record to the host hook.
-func (s *Service) ProductEvent(ctx context.Context, event ProductEvent) {
+func (s *Service) ProductEvent(ctx context.Context, event api.ProductEvent) {
 	if s == nil || s.productEvents == nil {
 		return
 	}
@@ -388,7 +378,7 @@ func (s *Service) ProductEvent(ctx context.Context, event ProductEvent) {
 }
 
 // StartSpan starts a bounded traced span via the optional host tracer.
-func (s *Service) StartSpan(ctx context.Context, spec TraceSpanSpec) (outCtx context.Context, end func(TraceSpanFinish)) {
+func (s *Service) StartSpan(ctx context.Context, spec api.TraceSpanSpec) (outCtx context.Context, end func(api.TraceSpanFinish)) {
 	if s == nil || s.tracer == nil {
 		return ctx, NoopTraceEnd
 	}
@@ -399,7 +389,7 @@ func (s *Service) StartSpan(ctx context.Context, spec TraceSpanSpec) (outCtx con
 		outCtx = next
 	}
 	if finish != nil {
-		end = func(f TraceSpanFinish) {
+		end = func(f api.TraceSpanFinish) {
 			defer IsolatePanic()
 			finish(f)
 		}
@@ -429,7 +419,7 @@ func (s *Service) TraceParent(ctx context.Context) (tp string) {
 	return s.tracer.TraceParent(ctx)
 }
 
-func (s *Service) LogPipelineFailure(ctx context.Context, stage DiagnosticStage, result DiagnosticResult, backend DiagnosticBackend, kind DiagnosticContentKind, code fault.Code) {
+func (s *Service) LogPipelineFailure(ctx context.Context, stage api.DiagnosticStage, result api.DiagnosticResult, backend api.DiagnosticBackend, kind api.DiagnosticContentKind, code api.Code) {
 	if s == nil || s.log == nil {
 		return
 	}
@@ -438,7 +428,7 @@ func (s *Service) LogPipelineFailure(ctx context.Context, stage DiagnosticStage,
 		"result", string(result),
 		"backend", string(backend),
 		"content_kind", string(kind),
-		"code", string(cmp.Or(code, fault.Internal)),
+		"code", string(cmp.Or(code, api.CodeInternal)),
 	)
 }
 
@@ -450,7 +440,7 @@ func (s *Service) LogReconnectCatchup(result string, elapsed time.Duration) {
 	s.log.Debug("sync.reconnect_catchup", "result", result, "duration_ms", max(0, elapsed.Milliseconds()))
 }
 
-func (s *Service) NewPeerSendLog(backend DiagnosticBackend, kind DiagnosticContentKind) *PeerSendLog {
+func (s *Service) NewPeerSendLog(backend api.DiagnosticBackend, kind api.DiagnosticContentKind) *PeerSendLog {
 	return NewPeerSendLog(s.Logger(), backend, kind, time.Now())
 }
 
@@ -541,7 +531,7 @@ func (s *Service) RecordCatchupApplyDeferred(traceID, reason string) {
 	DeferCatchup(s.Recorder(), traceID, reason)
 }
 
-func (s *Service) RecordReceiveRejected(peer, backend, route string, kind DiagnosticContentKind, size int64, fileCount int, reason string) {
+func (s *Service) RecordReceiveRejected(peer, backend, route string, kind api.DiagnosticContentKind, size int64, fileCount int, reason string) {
 	gen := s.Generation()
 	if gen == 0 {
 		return

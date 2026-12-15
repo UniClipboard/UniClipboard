@@ -15,6 +15,7 @@ import (
 // Tag variants double-report a finding. Reordering fields bypasses the check.
 // The new checks mask an SDK identity change or an invalid import.
 // A moved type changes shape, points at another owner, or hides later API drift.
+// A root alias or constant survives removal, or its contract disappears too.
 func TestEnginecheckE2E(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "enginecheck")
 	if out, err := exec.Command("go", "build", "-mod=readonly", "-o", bin, ".").CombinedOutput(); err != nil {
@@ -102,25 +103,55 @@ func Send(b Batch) { _ = make(map[string]bool, len(b.IDs)) }
 	alias := tree(direct, params)
 	writeFixture(t, alias, "engine/sdk.go", strings.Replace(sdk, "RequestID string", "RequestID = string", 1)+direct)
 	check("API", base, alias, true, "RequestID")
+	// A request owned by engine/api must still trigger A03 at the SDK boundary.
+	apiRequest := func(body, service string) string {
+		dir := tree(direct, params+service)
+		writeFixture(t, dir, "engine/api/request.go", "package api\ntype LookupRequest struct { ID string }")
+		writeFixture(t, dir, "engine/lookup.go", "package engine\nimport \"github.com/uniclipboard/unic/engine/api\"\nimport \"github.com/uniclipboard/unic/engine/internal/devices\"\nfunc Lookup(req api.LookupRequest) { devices.Lookup("+body+") }")
+		return dir
+	}
+	check("shared contract request", apiRequest("req.ID", "func Lookup(id string) {}"),
+		apiRequest("devices.Input(req)", "type Input struct { ID string }\nfunc Lookup(v Input) { _ = v.ID }"), true, "A03", "engine/api.LookupRequest")
+
 	original := tree(direct+"type PluginID string\n", params)
 	contract := func(target, body string) string {
 		dir := tree(direct, params)
 		writeFixture(t, dir, "engine/api/types.go", "package api\n"+body)
-		writeFixture(t, dir, "engine/alias.go", "package engine\nimport \"github.com/uniclipboard/unic/engine/api\"\ntype PluginID = api."+target+"\n")
+		if target != "" {
+			writeFixture(t, dir, "engine/alias.go", "package engine\nimport \"github.com/uniclipboard/unic/engine/api\"\ntype PluginID = api."+target+"\n")
+		}
 		return dir
 	}
-	moved := contract("PluginID", "type PluginID string")
+	moved := contract("", "type PluginID string")
 	check("public contract", original, moved, false)
-	check("changed shape", original, contract("PluginID", "type PluginID int"), true, "PluginID")
+	legacy := contract("PluginID", "type PluginID string")
+	check("remove root alias", legacy, moved, false)
+	check("reject root alias", original, legacy, true, "PluginID")
+	const backend = "type PluginID string\nconst BackendTailcat PluginID = \"builtin.tailcat\""
+	withConstant := contract("PluginID", backend)
+	writeFixture(t, withConstant, "engine/constant.go", "package engine\nimport \"github.com/uniclipboard/unic/engine/api\"\nconst BackendTailcat = api.BackendTailcat")
+	check("remove forwarded constant", withConstant, contract("", backend), false)
+	check("lost constant", withConstant, moved, true, "BackendTailcat")
+	check("changed constant", withConstant, contract("", strings.Replace(backend, "builtin.tailcat", "different", 1)), true, "BackendTailcat")
+	check("changed shape", original, contract("", "type PluginID int"), true, "PluginID")
 	check("different owner type", moved, contract("Other", "type PluginID string; type Other string"), true, "PluginID")
-	check("public package drift", moved, contract("PluginID", "type PluginID string; type Extra string"), true, "Extra")
+	check("public package drift", moved, contract("", "type PluginID string; type Extra string"), true, "Extra")
 	// apidiff alone ignores field tags. Test them after the initial move too.
 	taggedInfo := func(tag string) string {
-		return contract("PluginID", "type PluginID string\ntype SyncBackendInfo struct { ID PluginID `json:\""+tag+"\"` }")
+		return contract("", "type PluginID string\ntype SyncBackendInfo struct { ID PluginID `json:\""+tag+"\"` }")
 	}
 	check("contract JSON", taggedInfo("id"), taggedInfo("other"), true, "SyncBackendInfo")
-	internalImport := contract("PluginID", "import _ \"github.com/uniclipboard/unic/engine/internal/devices\"\ntype PluginID string")
+	internalImport := contract("", "import _ \"github.com/uniclipboard/unic/engine/internal/devices\"\ntype PluginID string")
 	check("contract dependency", moved, internalImport, true, "unexpected Engine dependency")
+	// A second move must keep the first contract intact and preserve methods.
+	first := contract("", "type PluginID string")
+	writeFixture(t, first, "engine/device.go", "package engine\nimport \"github.com/uniclipboard/unic/engine/api\"\ntype Device struct{ID api.PluginID}\nfunc (Device) DisplayName() string {return \"\"}")
+	second := func(method string) string {
+		return contract("", "type PluginID string\ntype Device struct{ID PluginID}\n"+method)
+	}
+	check("device move", first, second("func (Device) DisplayName() string {return \"\"}"), false)
+	check("lost method", first, second(""), true, "Device")
+	check("changed receiver", first, second("func (*Device) DisplayName() string {return \"\"}"), true, "Device")
 	dep := tree(direct, params)
 	writeFixture(t, dep, "engine/internal/history/types.go", "package history\n")
 	writeFixture(t, dep, "engine/internal/devices/bad.go", "package devices\nimport _ \"github.com/uniclipboard/unic/engine/internal/history\"\n")

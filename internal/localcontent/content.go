@@ -4,13 +4,14 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/directory"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
@@ -23,27 +24,27 @@ type PathSource struct{ Path string }
 // PersistentRef lets history remember the file by path instead of copying it.
 func (p PathSource) PersistentRef() string { return p.Path }
 
-func (p PathSource) Open(ctx context.Context) (io.ReadCloser, engine.FileMeta, error) {
+func (p PathSource) Open(ctx context.Context) (io.ReadCloser, engineapi.FileMeta, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, engine.FileMeta{}, err
+		return nil, engineapi.FileMeta{}, err
 	}
 	before, err := os.Lstat(p.Path)
 	if err != nil {
-		return nil, engine.FileMeta{}, err
+		return nil, engineapi.FileMeta{}, err
 	}
 	if !before.Mode().IsRegular() {
-		return nil, engine.FileMeta{}, sourceFailure(engine.CodeSourceChanged)
+		return nil, engineapi.FileMeta{}, sourceFailure(engineapi.CodeSourceChanged)
 	}
 	f, err := openSourceFile(p.Path)
 	if err != nil {
-		return nil, engine.FileMeta{}, err
+		return nil, engineapi.FileMeta{}, err
 	}
 	st, err := f.Stat()
 	if err != nil || !st.Mode().IsRegular() || !os.SameFile(before, st) {
 		_ = f.Close()
-		return nil, engine.FileMeta{}, errors.New("not a regular file")
+		return nil, engineapi.FileMeta{}, errors.New("not a regular file")
 	}
-	return f, engine.FileMeta{Size: st.Size(), Version: fmt.Sprint(st.ModTime().UnixNano())}, nil
+	return f, engineapi.FileMeta{Size: st.Size(), Version: strconv.FormatInt(st.ModTime().UnixNano(), 10)}, nil
 }
 
 // errUnrepresentable means a clipboard snapshot has nothing the engine can
@@ -68,20 +69,20 @@ func InputWithStaging(s clip.Snapshot) (engine.ContentInput, func(), error) {
 	in, err := input(s, func(p clip.Part) (io.Reader, error) {
 		if !clip.IsOriginalImage(p.Format) || !filepath.IsAbs(p.Path) || len(p.Data) != 0 ||
 			p.Size <= 0 || p.Size > clip.MaxOriginalImageBytes {
-			return nil, sourceFailure(engine.CodeInvalidArgument)
+			return nil, sourceFailure(engineapi.CodeInvalidArgument)
 		}
 		before, err := os.Lstat(p.Path)
 		if err != nil || !before.Mode().IsRegular() || before.Size() != p.Size {
-			return nil, sourceFailure(engine.CodeSourceChanged)
+			return nil, sourceFailure(engineapi.CodeSourceChanged)
 		}
 		file, err := os.Open(p.Path)
 		if err != nil {
-			return nil, sourceFailure(engine.CodeSourceChanged)
+			return nil, sourceFailure(engineapi.CodeSourceChanged)
 		}
 		after, err := file.Stat()
 		if err != nil || !os.SameFile(before, after) || after.Size() != p.Size {
 			_ = file.Close()
-			return nil, sourceFailure(engine.CodeSourceChanged)
+			return nil, sourceFailure(engineapi.CodeSourceChanged)
 		}
 		files = append(files, file)
 		return file, nil
@@ -137,7 +138,7 @@ func input(s clip.Snapshot, openStaged func(clip.Part) (io.Reader, error)) (engi
 
 func checkSelectedRoots(files []clip.File) error {
 	if len(files) > directory.MaxRoots {
-		return &engine.Error{Code: engine.CodeLimitExceeded, Message: "too many selected roots"}
+		return &engine.Error{Code: engineapi.CodeLimitExceeded, Message: "too many selected roots"}
 	}
 	var selected []string
 	for _, f := range files {
@@ -155,7 +156,7 @@ func checkSelectedRoots(files []clip.File) error {
 		}
 		for _, old := range selected {
 			if canonical == old || strings.HasPrefix(canonical, old+string(os.PathSeparator)) || strings.HasPrefix(old, canonical+string(os.PathSeparator)) {
-				return &engine.Error{Code: engine.CodeInvalidArgument, Message: "selected roots overlap"}
+				return &engine.Error{Code: engineapi.CodeInvalidArgument, Message: "selected roots overlap"}
 			}
 		}
 		selected = append(selected, canonical)
@@ -163,21 +164,21 @@ func checkSelectedRoots(files []clip.File) error {
 	return nil
 }
 
-func representationInput(p clip.Part, openStaged func(clip.Part) (io.Reader, error)) (engine.RepresentationInput, error) {
+func representationInput(p clip.Part, openStaged func(clip.Part) (io.Reader, error)) (engineapi.RepresentationInput, error) {
 	switch p.Format {
 	case clip.Text, clip.HTML, clip.PNG, clip.TIFF, clip.JPEG, clip.WebP, clip.GIF, clip.HEIC, clip.HEIF:
 	default:
-		return engine.RepresentationInput{}, nil
+		return engineapi.RepresentationInput{}, nil
 	}
 	if p.Path != "" {
 		if openStaged == nil {
-			return engine.RepresentationInput{}, sourceFailure(engine.CodeInvalidArgument)
+			return engineapi.RepresentationInput{}, sourceFailure(engineapi.CodeInvalidArgument)
 		}
 		reader, err := openStaged(p)
-		return engine.RepresentationInput{MIME: p.Format, Size: p.Size, Reader: reader}, err
+		return engineapi.RepresentationInput{MIME: p.Format, Size: p.Size, Reader: reader}, err
 	}
 	if len(p.Data) == 0 {
-		return engine.RepresentationInput{}, nil
+		return engineapi.RepresentationInput{}, nil
 	}
-	return engine.RepresentationInput{MIME: p.Format, Size: int64(len(p.Data)), Reader: bytes.NewReader(p.Data)}, nil
+	return engineapi.RepresentationInput{MIME: p.Format, Size: int64(len(p.Data)), Reader: bytes.NewReader(p.Data)}, nil
 }

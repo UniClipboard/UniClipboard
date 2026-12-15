@@ -1,6 +1,8 @@
 ---
 paths:
   - engine/api/transfers.go
+  - engine/api/devices.go
+  - engine/internal/devices/types.go
   - engine/internal/devices/handshake.go
   - engine/internal/devices/record.go
   - engine/internal/devices/session.go
@@ -60,6 +62,12 @@ Engine 统一管理“对端是谁、是否被信任、经哪条后端路径可�
 
 ## 现状
 
+The device service projects private records into [public device contracts](../contracts/engine-contract.md#public-data-contracts).
+The SDK returns fresh projections directly. It clones retained subscription
+snapshots on each read. The store and the sync policy evaluator use the same
+`api.BindingSyncPolicy` methods for validation and defaults. Store records keep
+private addresses and authorization revisions out of public projections.
+
 - **身份**：每台设备一把 Ed25519 密钥，首次启动由 Engine 生成，存 `<DataDir>/identity/device.key`（0600，目录 0700）；公钥登记在库的 `meta.identity.public`。DeviceID 由公钥导出（26 字符 base32）。密钥缺失、损坏或与登记不符时启动失败，不会重新生成。与任何传输密钥（如 tailcat 节点密钥）无关。
 - **握手**：插件后端只搬运字节，Hello/转录/签名/验证都在 Engine（`engine/internal/devices/handshake.go`：`IdentityHello`→`IdentityProve`→`CheckPeer`）。证明绑定后端提供的连接上下文与双方新鲜 nonce；nonce 记忆防重放，握手 60 秒过期、单次使用。同一 ID 配不同公钥、或同一公钥配不同 ID 为 `ErrIdentityConflict`，不覆盖记录。
 - **设备与关联**：`devices` 一行一台设备（`pending`/`trusted`/`revoked` 墓碑）；`device_bindings` 一行一条“设备×后端实例”路径（`pending`/`authorized` + 独立 `sync_enabled` 总开关 + 按 `text`/`images`/`files` 分方向的自动化同步/接收策略 `policy`，默认全 `bidirectional`）。握手通过（`recordPeer`）只会建立 `pending` 设备与 `pending` 关联；待批准设备上限 64（`tailcat_host.go`，仅限新设备与回流的墓碑；超限 `CheckPeer` 返回 reject，此时配对码/票据已被消耗）。有效权限 = 设备 `trusted` ∧ 关联 `authorized`（`allowedPeerOn`、`trustRevision`）。单路径 `policy` 仅在后端实例策略范围内收紧自动同步发送与接收，用户显式手动发送忽略该自动化策略；修改 `policy` 只递增 `revision`（CAS）不递增 `auth_revision`，不断开既有会话也不取消在途传输，仅影响之后新开始的传输。
@@ -95,6 +103,7 @@ Engine 统一管理“对端是谁、是否被信任、经哪条后端路径可�
 |---|---|
 | `internal/identity` | 密钥文件、DeviceID、指纹、Hello/转录/Proof、PairProof；向量见 identity-v1.json |
 | `engine/internal/devices/` | 身份打开、握手状态机（`handshake.go`/`session.go`）、待批准记录与权限（`record.go`/`authority.go`）、配对码/票据/候选人/渠道配对（`offers.go`/`pairing.go`/`service.go`） |
+| `engine/api/devices.go` | Device, binding, pairing and channel contracts |
 | `engine/devices.go` | 公开 SDK 的设备、关联、候选人、渠道与配对入口 |
 | `engine/internal/delivery/peer_backend.go`, `backend_status.go` | 向后端实例下发 peers（仅已授权）、`Introduce` 开关与同步后端状态 |
 | `internal/store/devices.go`, `candidates.go` | 设备/关联/候选表与 CAS、墓碑、上限 |

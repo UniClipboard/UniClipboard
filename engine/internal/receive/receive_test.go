@@ -9,7 +9,6 @@ import (
 
 	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
-	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/events"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/ids"
@@ -29,10 +28,10 @@ func newReceiveTestService(t *testing.T) *Service {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	rt := lifecycle.New[lifecycle.Lifecycle, lifecycle.RuntimeState]()
+	rt := lifecycle.New()
 	rt.BeginStart(t.Context())
 	rt.FinishStart(true)
-	ev := &events.Stream[events.Kind, events.ObjectRef]{}
+	ev := &events.Stream{}
 	ev.Configure(8, 32)
 	inst := ids.Instance("test-inst")
 	ops := &operations.RequestIndex{
@@ -40,8 +39,8 @@ func newReceiveTestService(t *testing.T) *Service {
 		MaxOperations: 16, OperationTTL: time.Minute,
 	}
 	pol := &policy.Store{
-		Settings: policy.Settings{Sync: policy.SyncSettings{Enabled: true}},
-		Resources: policy.ResourcePolicy{
+		Settings: policy.Settings{Sync: api.SyncSettings{Enabled: true}},
+		Resources: api.ResourcePolicy{
 			MaxReceived:         16,
 			ReceivedTTL:         time.Minute,
 			SyncDedupTTL:        time.Minute,
@@ -50,7 +49,7 @@ func newReceiveTestService(t *testing.T) *Service {
 	}
 	cs := content.NewStore(inst, t.TempDir(), nil, nil, 0, 0)
 	obs, _ := observability.Open(observability.Config{
-		Audit: &observability.AuditOptions{Disabled: true},
+		Audit: &api.AuditOptions{Disabled: true},
 	})
 	return NewService(ServiceConfig{
 		Instance: inst,
@@ -68,11 +67,11 @@ func TestLANReceivePostCommitDiscardRejectedAfterSeal(t *testing.T) {
 	s := newReceiveTestService(t)
 	route := NewRoute()
 	var cancelled atomic.Bool
-	opID := s.startReceiveRoute(operations.ReceiveOperation{
+	opID := s.startReceiveRoute(api.ReceiveOperation{
 		BackendID:      api.BackendTailcat,
 		PeerID:         "peer-1",
-		State:          operations.ReceiveReceiving,
-		TransportRoute: delivery.RouteLANDirect,
+		State:          api.ReceiveReceiving,
+		TransportRoute: api.RouteLANDirect,
 	}, route, func() { cancelled.Store(true) })
 	if opID == "" {
 		t.Fatal("failed to start LAN receive route")
@@ -86,18 +85,18 @@ func TestLANReceivePostCommitDiscardRejectedAfterSeal(t *testing.T) {
 	// A late DiscardReceive arriving before finishReceiveOp must fail with Conflict
 	// and never cancel or mark the committed LAN receive as discarded.
 	err := s.DiscardReceive(context.Background(), opID)
-	if fe := fault.As(err); fe == nil || fe.Code != fault.Conflict {
+	if fe := fault.As(err); fe == nil || fe.Code != api.CodeConflict {
 		t.Fatalf("DiscardReceive after LAN seal = %v, want conflict", err)
 	}
 	if cancelled.Load() {
 		t.Fatal("DiscardReceive invoked LAN cancel callback after commit seal")
 	}
 
-	s.finishReceiveOp(opID, operations.ReceiveCommitted, nil)
+	s.finishReceiveOp(opID, api.ReceiveCommitted, nil)
 	s.rt.Lock()
 	got := s.lookupReceiveLocked(opID).Snapshot()
 	s.rt.Unlock()
-	if got.Receive == nil || got.Receive.State != operations.ReceiveCommitted {
+	if got.Receive == nil || got.Receive.State != api.ReceiveCommitted {
 		t.Fatalf("final LAN receive op = %+v, want committed", got)
 	}
 }
@@ -106,11 +105,11 @@ func TestLANReceivePreCommitDiscardCancelsBeforeSeal(t *testing.T) {
 	s := newReceiveTestService(t)
 	route := NewRoute()
 	var cancelled atomic.Bool
-	opID := s.startReceiveRoute(operations.ReceiveOperation{
+	opID := s.startReceiveRoute(api.ReceiveOperation{
 		BackendID:      api.BackendTailcat,
 		PeerID:         "peer-1",
-		State:          operations.ReceiveReceiving,
-		TransportRoute: delivery.RouteLANDirect,
+		State:          api.ReceiveReceiving,
+		TransportRoute: api.RouteLANDirect,
 	}, route, func() { cancelled.Store(true) })
 
 	if err := s.DiscardReceive(context.Background(), opID); err != nil {
@@ -123,11 +122,11 @@ func TestLANReceivePreCommitDiscardCancelsBeforeSeal(t *testing.T) {
 		t.Fatal("LAN route was not marked discarded")
 	}
 	// Finishing after discard must keep the discarded state.
-	s.finishReceiveOp(opID, operations.ReceiveDiscarded, nil)
+	s.finishReceiveOp(opID, api.ReceiveDiscarded, nil)
 	s.rt.Lock()
 	got := s.lookupReceiveLocked(opID).Snapshot()
 	s.rt.Unlock()
-	if got.Receive == nil || got.Receive.State != operations.ReceiveDiscarded {
+	if got.Receive == nil || got.Receive.State != api.ReceiveDiscarded {
 		t.Fatalf("final LAN receive op = %+v, want discarded", got)
 	}
 }

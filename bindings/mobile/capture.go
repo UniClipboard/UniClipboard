@@ -8,6 +8,7 @@ import (
 	"os"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/imagecapture"
 )
@@ -34,7 +35,7 @@ type captureDecision struct {
 func DecideImageCapture(requestJSON string) (string, error) {
 	var request captureRequest
 	if err := json.Unmarshal([]byte(requestJSON), &request); err != nil {
-		return "", wrapErr(&engine.Error{Code: engine.CodeInvalidArgument, Message: "invalid image capture request"})
+		return "", wrapErr(&engine.Error{Code: engineapi.CodeInvalidArgument, Message: "invalid image capture request"})
 	}
 	decision := imagecapture.Choose(imagecapture.Request{
 		Offers: request.Offers, Supported: request.Supported,
@@ -53,37 +54,37 @@ func DecideImageCapture(requestJSON string) (string, error) {
 func (m *Engine) ImportRepresentationSource(mime, obsKey string, maxBytes int64, opener FileOpener) (string, error) {
 	canonical := imagecapture.CanonicalMIME(mime)
 	if canonical != engine.MimePNG && !clip.IsOriginalImage(canonical) {
-		return "", wrapErr(&engine.Error{Code: engine.CodeUnsupported, Message: "unsupported image representation"})
+		return "", wrapErr(&engine.Error{Code: engineapi.CodeUnsupported, Message: "unsupported image representation"})
 	}
 	if opener == nil || maxBytes < 0 {
-		return "", wrapErr(&engine.Error{Code: engine.CodeInvalidArgument, Message: "invalid image source"})
+		return "", wrapErr(&engine.Error{Code: engineapi.CodeInvalidArgument, Message: "invalid image source"})
 	}
 	length := opener.Size()
 	if length < -1 {
-		return "", wrapErr(&engine.Error{Code: engine.CodeInvalidArgument, Message: "invalid image source"})
+		return "", wrapErr(&engine.Error{Code: engineapi.CodeInvalidArgument, Message: "invalid image source"})
 	}
 	decision := imagecapture.Choose(imagecapture.Request{
 		Offers: []imagecapture.Offer{{Token: canonical}}, Supported: []string{canonical}, HostMaxBytes: maxBytes,
 	})
 	limit := decision.MaxBytes
 	if length > limit {
-		return "", wrapErr(&engine.Error{Code: engine.CodeLimitExceeded, Message: "clipboard image is over the size limit"})
+		return "", wrapErr(&engine.Error{Code: engineapi.CodeLimitExceeded, Message: "clipboard image is over the size limit"})
 	}
 	stream, err := opener.Open()
 	if err != nil {
-		return "", wrapErr(&engine.Error{Code: engine.CodeUnavailable, Message: "cannot open clipboard image"})
+		return "", wrapErr(&engine.Error{Code: engineapi.CodeUnavailable, Message: "cannot open clipboard image"})
 	}
 	if stream == nil {
-		return "", wrapErr(&engine.Error{Code: engine.CodeUnavailable, Message: "clipboard image stream is unavailable"})
+		return "", wrapErr(&engine.Error{Code: engineapi.CodeUnavailable, Message: "clipboard image stream is unavailable"})
 	}
 	defer func() { _ = stream.Close() }()
 
 	if err := os.MkdirAll(m.cacheDir, 0o700); err != nil {
-		return "", wrapErr(&engine.Error{Code: engine.CodeUnavailable, Message: "cannot stage clipboard image"})
+		return "", wrapErr(&engine.Error{Code: engineapi.CodeUnavailable, Message: "cannot stage clipboard image"})
 	}
 	file, err := os.CreateTemp(m.cacheDir, "unic-image-import-*")
 	if err != nil {
-		return "", wrapErr(&engine.Error{Code: engine.CodeUnavailable, Message: "cannot stage clipboard image"})
+		return "", wrapErr(&engine.Error{Code: engineapi.CodeUnavailable, Message: "cannot stage clipboard image"})
 	}
 	defer func() {
 		_ = file.Close()
@@ -94,17 +95,17 @@ func (m *Engine) ImportRepresentationSource(mime, obsKey string, maxBytes int64,
 		return "", wrapErr(copyErr)
 	}
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
-		return "", wrapErr(&engine.Error{Code: engine.CodeUnavailable, Message: "cannot validate clipboard image"})
+		return "", wrapErr(&engine.Error{Code: engineapi.CodeUnavailable, Message: "cannot validate clipboard image"})
 	}
 	if code := imagecapture.Validate(canonical, file, copied); code != "" {
-		return "", wrapErr(&engine.Error{Code: engine.Code(code), Message: "invalid clipboard image representation"})
+		return "", wrapErr(&engine.Error{Code: engineapi.Code(code), Message: "invalid clipboard image representation"})
 	}
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
-		return "", wrapErr(&engine.Error{Code: engine.CodeUnavailable, Message: "cannot import clipboard image"})
+		return "", wrapErr(&engine.Error{Code: engineapi.CodeUnavailable, Message: "cannot import clipboard image"})
 	}
 	handle, err := m.e.ImportContent(context.Background(), engine.ContentInput{
 		ObservationKey: obsKey,
-		Representations: []engine.RepresentationInput{{
+		Representations: []engineapi.RepresentationInput{{
 			MIME: canonical, Size: copied, Reader: file,
 		}},
 	})
@@ -120,22 +121,22 @@ func copyImageSource(file *os.File, stream FileStream, limit, length int64) (int
 	for {
 		chunk, readErr := stream.ReadChunk(chunkLimit)
 		if len(chunk) > chunkLimit {
-			return 0, &engine.Error{Code: engine.CodeInvalidArgument, Message: "clipboard image stream returned an oversized chunk"}
+			return 0, &engine.Error{Code: engineapi.CodeInvalidArgument, Message: "clipboard image stream returned an oversized chunk"}
 		}
 		if len(chunk) > 0 {
 			copied += int64(len(chunk))
 			if copied > limit {
-				return 0, &engine.Error{Code: engine.CodeLimitExceeded, Message: "clipboard image is over the size limit"}
+				return 0, &engine.Error{Code: engineapi.CodeLimitExceeded, Message: "clipboard image is over the size limit"}
 			}
 			if length >= 0 && copied > length {
-				return 0, &engine.Error{Code: engine.CodeInvalidArgument, Message: "clipboard image length changed"}
+				return 0, &engine.Error{Code: engineapi.CodeInvalidArgument, Message: "clipboard image length changed"}
 			}
 			if _, err := file.Write(chunk); err != nil {
-				return 0, &engine.Error{Code: engine.CodeUnavailable, Message: "cannot stage clipboard image"}
+				return 0, &engine.Error{Code: engineapi.CodeUnavailable, Message: "cannot stage clipboard image"}
 			}
 		}
 		if readErr != nil && !errors.Is(readErr, io.EOF) {
-			return 0, &engine.Error{Code: engine.CodeUnavailable, Message: "cannot read clipboard image"}
+			return 0, &engine.Error{Code: engineapi.CodeUnavailable, Message: "cannot read clipboard image"}
 		}
 		// FileStream defines an empty chunk with nil error as EOF.
 		// AndroidContentFileOpener rejects a zero-byte read before this boundary.
@@ -144,7 +145,7 @@ func copyImageSource(file *os.File, stream FileStream, limit, length int64) (int
 		}
 	}
 	if copied == 0 || (length >= 0 && copied != length) {
-		return 0, &engine.Error{Code: engine.CodeInvalidArgument, Message: "clipboard image length changed"}
+		return 0, &engine.Error{Code: engineapi.CodeInvalidArgument, Message: "clipboard image length changed"}
 	}
 	return copied, nil
 }

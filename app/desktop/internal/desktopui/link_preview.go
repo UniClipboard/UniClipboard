@@ -12,7 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/plugin"
 )
@@ -28,7 +28,7 @@ func canLoadLinkPreview(it api.HistoryItem) bool {
 	return it.Kind == "text" && slices.Contains(it.Tags, plugin.TagLink)
 }
 
-func loadLinkPreview(ctx context.Context, client *api.Client, id string, edge int, anns []engine.HistoryAnnotation) *linkPreviewInfo {
+func loadLinkPreview(ctx context.Context, client *api.Client, id string, edge int, anns []engineapi.HistoryAnnotation) *linkPreviewInfo {
 	for _, ann := range anns {
 		if ann.Type != plugin.AnnotationLinkPreviewV1 {
 			continue
@@ -48,13 +48,7 @@ func loadLinkPreview(ctx context.Context, client *api.Client, id string, edge in
 		}
 		if lp.FaviconAsset != "" {
 			if r, err := client.HistoryAnnotationAsset(ctx, id, string(ann.PluginID), ann.Type, lp.FaviconAsset); err == nil {
-				raw, rerr := io.ReadAll(io.LimitReader(r, (64<<10)+1))
-				_ = r.Close()
-				if rerr == nil && len(raw) > 0 && len(raw) <= 64<<10 {
-					if img, derr := ui.DecodeImage(raw); derr == nil {
-						info.favicon = img
-					}
-				}
+				info.favicon = readLinkFavicon(r)
 			}
 		}
 		if lp.ImageAsset != "" {
@@ -69,6 +63,19 @@ func loadLinkPreview(ctx context.Context, client *api.Client, id string, edge in
 		return info
 	}
 	return nil
+}
+
+func readLinkFavicon(r io.ReadCloser) ui.ImageSource {
+	defer func() { _ = r.Close() }()
+	raw, err := io.ReadAll(io.LimitReader(r, (64<<10)+1))
+	if err != nil || len(raw) == 0 || len(raw) > 64<<10 {
+		return nil
+	}
+	img, err := ui.DecodeImage(raw)
+	if err != nil {
+		return nil
+	}
+	return img
 }
 
 // renderLinkPreviewCard renders the unified link preview card in both the

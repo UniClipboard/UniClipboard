@@ -13,6 +13,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/uniclipboard/unic/engine/api"
 )
 
 func TestExternalImageFileProcessE2E(t *testing.T) {
@@ -45,7 +47,7 @@ func TestExternalImageFileProcessE2E(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer func() { _ = n.e.ReleaseContent(bg, h.LeaseID) }()
-		result, err := n.e.CommitContent(bg, CommitRequest{RequestID: RequestID(id), LeaseID: h.LeaseID})
+		result, err := n.e.CommitContent(bg, api.CommitRequest{RequestID: api.RequestID(id), LeaseID: h.LeaseID})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -61,11 +63,11 @@ func TestExternalImageFileProcessE2E(t *testing.T) {
 		s.BackendPolicies["example.image-files"] = p
 	})
 	result := commit("single-jpeg-file", file("screenshot.jpg", jpg.Bytes()))
-	if result.SyncDisposition != SyncQueued {
+	if result.SyncDisposition != api.SyncQueued {
 		t.Fatalf("single JPEG with only image sync enabled: %+v", result)
 	}
-	page, err := n.e.ListHistory(bg, ListHistoryRequest{Filter: HistoryFilter{Kinds: []HistoryKind{HistoryFiles}}})
-	if err != nil || len(page.Items) != 1 || page.Items[0].ID != result.HistoryID || len(page.Items[0].Parts) != 1 || page.Items[0].Parts[0].Kind != PartFile {
+	page, err := n.e.ListHistory(bg, ListHistoryRequest{Filter: api.HistoryFilter{Kinds: []api.HistoryKind{api.HistoryFiles}}})
+	if err != nil || len(page.Items) != 1 || page.Items[0].ID != result.HistoryID || len(page.Items[0].Parts) != 1 || page.Items[0].Parts[0].Kind != api.PartFile {
 		t.Fatalf("expected original file in history: %+v, %v", page, err)
 	}
 	received := waitReceived(t, n.e, 1)[0]
@@ -74,7 +76,7 @@ func TestExternalImageFileProcessE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = n.e.ReleaseContent(bg, h.LeaseID) }()
-	if len(h.Content.Parts) != 1 || h.Content.Parts[0].MIME != MimePNG || h.Content.Parts[0].Kind != PartRepresentation {
+	if len(h.Content.Parts) != 1 || h.Content.Parts[0].MIME != MimePNG || h.Content.Parts[0].Kind != api.PartRepresentation {
 		t.Fatalf("expected one PNG representation: %+v", h.Content)
 	}
 	body, err := n.e.ReadContent(bg, h.LeaseID, h.Content.Parts[0].ID)
@@ -97,10 +99,10 @@ func TestExternalImageFileProcessE2E(t *testing.T) {
 	alternative := commitInput("clipboard-image-and-file", ContentInput{
 		Files: []FileInput{file("underlying.jpg", jpg.Bytes())}, FileImagePNG: preferred.Bytes(),
 	})
-	if alternative.SyncDisposition != SyncQueued {
+	if alternative.SyncDisposition != api.SyncQueued {
 		t.Fatalf("clipboard image alternative was not queued: %+v", alternative)
 	}
-	var echo ReceivedContent
+	var echo api.ReceivedContent
 	eventually(t, "clipboard image alternative echoed", func() bool {
 		receivedItems, err := n.e.ListReceived(bg)
 		if err != nil {
@@ -128,8 +130,8 @@ func TestExternalImageFileProcessE2E(t *testing.T) {
 	if err != nil || !bytes.Equal(gotPNG, preferred.Bytes()) {
 		t.Fatal("the clipboard PNG was not preferred over the backing file")
 	}
-	page, err = n.e.ListHistory(bg, ListHistoryRequest{Filter: HistoryFilter{Kinds: []HistoryKind{HistoryFiles}}})
-	if err != nil || len(page.Items) != 2 || page.Items[0].ID != alternative.HistoryID || len(page.Items[0].Parts) != 1 || page.Items[0].Parts[0].Kind != PartFile {
+	page, err = n.e.ListHistory(bg, ListHistoryRequest{Filter: api.HistoryFilter{Kinds: []api.HistoryKind{api.HistoryFiles}}})
+	if err != nil || len(page.Items) != 2 || page.Items[0].ID != alternative.HistoryID || len(page.Items[0].Parts) != 1 || page.Items[0].Parts[0].Kind != api.PartFile {
 		t.Fatalf("the alternative was persisted with the file: %+v, %v", page, err)
 	}
 	for _, tc := range []struct {
@@ -139,7 +141,7 @@ func TestExternalImageFileProcessE2E(t *testing.T) {
 		{"not-an-image", []FileInput{file("fake.png", []byte("no pixels"))}},
 		{"multi-file", []FileInput{file("one.jpg", jpg.Bytes()), file("two.jpg", jpg.Bytes())}},
 	} {
-		if got := commit(tc.id, tc.files...); got.SyncDisposition != SyncPolicyFilter {
+		if got := commit(tc.id, tc.files...); got.SyncDisposition != api.SyncPolicyFilter {
 			t.Fatalf("%s unexpectedly submitted: %+v", tc.id, got)
 		}
 	}
@@ -151,7 +153,7 @@ func TestExternalImageFileProcessE2E(t *testing.T) {
 	if wanted, err := n.e.WantsClipboardFileImage(bg); err != nil || wanted {
 		t.Fatalf("capture requested while image policy was off: %v %v", wanted, err)
 	}
-	if got := commit("images-disabled", file("screenshot.jpg", jpg.Bytes())); got.SyncDisposition != SyncPolicyFilter {
+	if got := commit("images-disabled", file("screenshot.jpg", jpg.Bytes())); got.SyncDisposition != api.SyncPolicyFilter {
 		t.Fatalf("image policy was bypassed: %+v", got)
 	}
 	if dir := os.Getenv("UNIC_WXIME_E2E_ARTIFACTS"); dir != "" {
@@ -197,13 +199,13 @@ func TestExternalChannelWithoutImageFileOptInFiltersFiles(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		res, err := n.e.CommitContent(bg, CommitRequest{RequestID: RequestID(tc.id), LeaseID: h.LeaseID})
+		res, err := n.e.CommitContent(bg, api.CommitRequest{RequestID: api.RequestID(tc.id), LeaseID: h.LeaseID})
 		_ = n.e.ReleaseContent(bg, h.LeaseID)
 		if err != nil {
 			t.Fatal(err)
 		}
 		got := resultOf(res, "example.no-image-files")
-		if got.Disposition != BackendPolicyFiltered || got.Error != nil {
+		if got.Disposition != api.BackendPolicyFiltered || got.Error != nil {
 			t.Fatalf("%s: expected policy_filtered without error, got %+v (overall %+v)", tc.id, got, res)
 		}
 	}

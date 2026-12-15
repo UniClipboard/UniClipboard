@@ -14,6 +14,7 @@ import (
 	"github.com/fsnotify/fsnotify"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/cloudauth"
 	"github.com/uniclipboard/unic/internal/relayclient"
 	"github.com/uniclipboard/unic/internal/relaycrypto"
@@ -558,9 +559,9 @@ func (c *mobileCloudRelay) runRotationLoop(ctx context.Context) {
 			}
 
 			curSettings := engine.Settings{
-				Sync: engine.SyncSettings{
+				Sync: engineapi.SyncSettings{
 					Enabled: syncEnabled,
-					Relay: engine.RelaySyncSettings{
+					Relay: engineapi.RelaySyncSettings{
 						Enabled: relayEnabled,
 						URL:     rawURL,
 					},
@@ -765,19 +766,19 @@ func (m *Engine) GetCloudStatus() (string, error) {
 // from Unic Cloud GET /api/relay/v2/usage and returns it as JSON.
 func (m *Engine) GetCloudRelayUsage() (string, error) {
 	if m == nil || m.cloudRelay == nil || m.cloudRelay.mgr == nil {
-		return "", wrapErr(&engine.Error{Code: engine.CodeUnavailable, Message: "cloud relay controller not initialized"})
+		return "", wrapErr(&engine.Error{Code: engineapi.CodeUnavailable, Message: "cloud relay controller not initialized"})
 	}
 	m.cloudRelay.loopMu.Lock()
 	lifecycle := m.cloudRelay.loopCtx
 	m.cloudRelay.loopMu.Unlock()
 	if lifecycle == nil {
-		return "", wrapErr(&engine.Error{Code: engine.CodeUnavailable, Message: "cloud relay controller is stopped"})
+		return "", wrapErr(&engine.Error{Code: engineapi.CodeUnavailable, Message: "cloud relay controller is stopped"})
 	}
 	ctx, cancel := context.WithTimeout(lifecycle, 15*time.Second)
 	defer cancel()
 	usage, _, err := m.cloudRelay.mgr.GetRelayUsage(ctx)
 	if err != nil {
-		return "", wrapErr(&engine.Error{Code: engine.CodeUnavailable, Message: err.Error(), Retryable: true})
+		return "", wrapErr(&engine.Error{Code: engineapi.CodeUnavailable, Message: err.Error(), Retryable: true})
 	}
 	return marshalJSON(usage)
 }
@@ -791,7 +792,7 @@ func (m *Engine) FinishCloudLogin(reqJSON string) (string, error) {
 	}
 	var req finishCloudLoginDTO
 	if err := json.Unmarshal([]byte(reqJSON), &req); err != nil {
-		return "", wrapErr(&engine.Error{Code: engine.CodeInvalidArgument, Message: "invalid cloud login json"})
+		return "", wrapErr(&engine.Error{Code: engineapi.CodeInvalidArgument, Message: "invalid cloud login json"})
 	}
 	deviceName := strings.TrimSpace(req.DeviceName)
 	if deviceName == "" {
@@ -805,7 +806,7 @@ func (m *Engine) FinishCloudLogin(reqJSON string) (string, error) {
 
 	sess, err := cloudauth.ExchangeCode(ctx, m.cloudRelay.httpCli, req.CloudURL, req.Code, req.CodeVerifier, req.RedirectURI, deviceName)
 	if err != nil {
-		return "", wrapErr(&engine.Error{Code: engine.CodeUnavailable, Message: err.Error(), Retryable: true})
+		return "", wrapErr(&engine.Error{Code: engineapi.CodeUnavailable, Message: err.Error(), Retryable: true})
 	}
 	if _, err := m.cloudRelay.mgr.SetSession(sess); err != nil {
 		return "", wrapErr(err)
@@ -855,7 +856,7 @@ func (m *Engine) EnsureCloudRelay() (string, error) {
 	if !ok || sess.EffectiveState() != cloudauth.SessionStateActive {
 		m.reconcileCloudRelayState(ctx)
 		return "", wrapErr(&engine.Error{
-			Code:    engine.CodePermissionDenied,
+			Code:    engineapi.CodePermissionDenied,
 			Message: "cloud sign-in required",
 		})
 	}
@@ -863,11 +864,11 @@ func (m *Engine) EnsureCloudRelay() (string, error) {
 	_, _, provErr := m.cloudRelay.mgr.EnsureDeviceCredential(ctx)
 	if provErr != nil {
 		m.reconcileCloudRelayState(ctx)
-		code := engine.CodeUnavailable
+		code := engineapi.CodeUnavailable
 		retryable := true
 		updated, _, _ := m.cloudRelay.mgr.Reload()
 		if updated.EffectiveState() == cloudauth.SessionStateReauthRequired {
-			code = engine.CodePermissionDenied
+			code = engineapi.CodePermissionDenied
 			retryable = false
 		}
 		return "", wrapErr(&engine.Error{
@@ -938,16 +939,16 @@ func (m *Engine) DeleteCloudAccount() (string, error) {
 		m.e.NotifyRelayAuthChanged()
 		m.cloudRelay.notify()
 
-		code := engine.CodeUnavailable
+		code := engineapi.CodeUnavailable
 		retryable := true
 		updated, ok, _ := m.cloudRelay.mgr.Reload()
 		if !ok || updated.EffectiveState() != cloudauth.SessionStateActive {
-			code = engine.CodePermissionDenied
+			code = engineapi.CodePermissionDenied
 			retryable = false
 		}
 		var apiErr *cloudauth.APIError
 		if errors.As(err, &apiErr) && apiErr.Status == http.StatusUnauthorized {
-			code = engine.CodePermissionDenied
+			code = engineapi.CodePermissionDenied
 			retryable = false
 		}
 		return "", wrapErr(&engine.Error{
@@ -1004,7 +1005,7 @@ func (m *Engine) reconcileCloudRelayState(ctx context.Context) {
 	})
 }
 
-func relaySettingsDiffer(cur engine.RelaySyncSettings, next engine.RelaySyncSettings, manualKey string) bool {
+func relaySettingsDiffer(cur, next engineapi.RelaySyncSettings, manualKey string) bool {
 	return cur.Enabled != next.Enabled ||
 		strings.TrimSpace(cur.URL) != strings.TrimSpace(next.URL) ||
 		cur.MaxBytes != next.MaxBytes ||

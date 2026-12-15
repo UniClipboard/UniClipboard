@@ -53,8 +53,8 @@ type Service struct {
 	mu          *sync.Mutex
 	hooks       Hooks
 
-	rt                  *lifecycle.Lifetime[lifecycle.Lifecycle, lifecycle.RuntimeState]
-	ev                  *events.Stream[events.Kind, events.ObjectRef]
+	rt                  *lifecycle.Lifetime
+	ev                  *events.Stream
 	ops                 *operations.RequestIndex
 	pol                 *syncpolicy.Store
 	offers              *Offers
@@ -75,21 +75,21 @@ func (s *Service) peerLinks() map[api.PluginID]map[string]rpc.PeerLinkStatus {
 	return s.hooks.PeerLinks()
 }
 
-func (s *Service) peerSyncCompatibility(d store.Device, bindings []store.Binding) *SyncCompatibility {
-	compatibility := &SyncCompatibility{
+func (s *Service) peerSyncCompatibility(d store.Device, bindings []store.Binding) *api.SyncCompatibility {
+	compatibility := &api.SyncCompatibility{
 		LocalVersion: s.localCompat(), PeerVersion: d.PeerSyncCompatVersion,
-		PeerVersionObservedMS: d.PeerSyncVersionObservedMS, Status: SyncCompatibilityUnknown,
+		PeerVersionObservedMS: d.PeerSyncVersionObservedMS, Status: api.SyncCompatibilityUnknown,
 	}
 	if compatibility.PeerVersion == 0 && compatibility.PeerVersionObservedMS == 0 {
 		return compatibility
 	}
 	switch {
 	case compatibility.PeerVersion == compatibility.LocalVersion:
-		compatibility.Status = SyncCompatibilityMatch
+		compatibility.Status = api.SyncCompatibilityMatch
 	case compatibility.PeerVersion < compatibility.LocalVersion:
-		compatibility.Status = SyncCompatibilityUpdatePeer
+		compatibility.Status = api.SyncCompatibilityUpdatePeer
 	default:
-		compatibility.Status = SyncCompatibilityUpdateLocal
+		compatibility.Status = api.SyncCompatibilityUpdateLocal
 	}
 	live := false
 	for _, binding := range bindings {
@@ -102,12 +102,12 @@ func (s *Service) peerSyncCompatibility(d store.Device, bindings []store.Binding
 	return compatibility
 }
 
-func (s *Service) ProjectBinding(b store.Binding) DeviceBinding {
+func (s *Service) ProjectBinding(b store.Binding) api.DeviceBinding {
 	return s.projectBinding(b, s.peerLinks())
 }
 
-func (s *Service) projectBinding(b store.Binding, links map[api.PluginID]map[string]rpc.PeerLinkStatus) DeviceBinding {
-	conn := Disconnected
+func (s *Service) projectBinding(b store.Binding, links map[api.PluginID]map[string]rpc.PeerLinkStatus) api.DeviceBinding {
+	conn := api.Disconnected
 	var path string
 	var latencyMs, checkedMs int64
 	connected := s.hooks.PeerConnected(b.InstanceID, b.DeviceID)
@@ -118,34 +118,34 @@ func (s *Service) projectBinding(b store.Binding, links map[api.PluginID]map[str
 	}
 	validSt := hasSt && st.Validate() == nil
 	if connected {
-		conn = Connected
+		conn = api.Connected
 		if validSt {
 			path, latencyMs, checkedMs = st.Path, st.LatencyMs, st.LastCheckedMs
 		}
 	} else if validSt {
-		if st.State == rpc.LinkStateConnecting && b.State == BindingAuthorized {
-			conn = Connecting
+		if st.State == rpc.LinkStateConnecting && b.State == api.BindingAuthorized {
+			conn = api.Connecting
 		}
 		checkedMs = st.LastCheckedMs
 	}
 	relayReady := b.State == store.BindingAuthorized && b.SyncEnabled && s.hooks.RelayRouteReady(b.DeviceID)
-	return DeviceBinding{
+	return api.DeviceBinding{
 		ID: b.ID, InstanceID: b.InstanceID, State: b.State, SyncEnabled: b.SyncEnabled,
-		Policy: FromStoreBindingPolicy(b.Policy), Revision: b.Revision, LastActiveMs: b.LastActiveMs,
+		Policy: b.Policy, Revision: b.Revision, LastActiveMs: b.LastActiveMs,
 		LastError: b.LastError, Connection: conn, ConnectionPath: path, LatencyMs: latencyMs,
 		LastCheckedMs: checkedMs, Ticket: b.Ticket, RelayRouteReady: relayReady,
 	}
 }
 
-func (s *Service) projectDevice(d store.Device, bs []store.Binding, links map[api.PluginID]map[string]rpc.PeerLinkStatus) Device {
-	out := Device{
+func (s *Service) projectDevice(d store.Device, bs []store.Binding, links map[api.PluginID]map[string]rpc.PeerLinkStatus) api.Device {
+	out := api.Device{
 		ID: d.ID, Name: d.Name, ReportedName: d.ReportedName, Trust: d.Trust,
 		Revision: d.Revision, UpdatedMs: d.UpdatedMs,
 		Fingerprint: identity.Fingerprint(s.ident.Public(), d.PublicKey),
 	}
 	if d.Trust == store.TrustTrusted {
 		if d.DeviceKind != "" || d.DeviceOS != "" {
-			info := NormalizeDeviceInfo(DeviceInfo{Kind: DeviceKind(d.DeviceKind), OS: DeviceOS(d.DeviceOS)})
+			info := NormalizeDeviceInfo(api.DeviceInfo{Kind: api.DeviceKind(d.DeviceKind), OS: api.DeviceOS(d.DeviceOS)})
 			out.Info = &info
 		}
 		out.SyncCompatibility = s.peerSyncCompatibility(d, bs)
@@ -156,13 +156,13 @@ func (s *Service) projectDevice(d store.Device, bs []store.Binding, links map[ap
 	return out
 }
 
-func (s *Service) ListDevices() ([]Device, *fault.Error) {
+func (s *Service) ListDevices() ([]api.Device, *fault.Error) {
 	ds, err := s.st.Devices()
 	if err != nil {
 		return nil, StoreError(err)
 	}
 	links := s.peerLinks()
-	out := make([]Device, 0, len(ds))
+	out := make([]api.Device, 0, len(ds))
 	for _, d := range ds {
 		if d.Trust == store.TrustRevoked {
 			continue
@@ -176,47 +176,47 @@ func (s *Service) ListDevices() ([]Device, *fault.Error) {
 	return out, nil
 }
 
-func (s *Service) GetDevice(id string) (Device, *fault.Error) {
+func (s *Service) GetDevice(id string) (api.Device, *fault.Error) {
 	d, err := s.st.Device(id)
 	if err != nil || d.Trust == store.TrustRevoked {
 		if err == nil {
 			err = store.ErrDeviceNotFound
 		}
-		return Device{}, StoreError(err)
+		return api.Device{}, StoreError(err)
 	}
 	bs, err := s.st.Bindings(id)
 	if err != nil {
-		return Device{}, StoreError(err)
+		return api.Device{}, StoreError(err)
 	}
 	return s.projectDevice(d, bs, s.peerLinks()), nil
 }
 
-func (s *Service) RenameDevice(id string, expectedRevision int64, name string) (Device, *fault.Error) {
+func (s *Service) RenameDevice(id string, expectedRevision int64, name string) (api.Device, *fault.Error) {
 	if id == "" || expectedRevision == 0 || !ValidDeviceName(name) {
-		return Device{}, fault.New(fault.InvalidArgument, "ID, a non-zero ExpectedRevision and a valid name (at most 64 bytes, no control characters) are required")
+		return api.Device{}, fault.New(api.CodeInvalidArgument, "ID, a non-zero ExpectedRevision and a valid name (at most 64 bytes, no control characters) are required")
 	}
 	if _, err := s.st.SetDeviceName(id, expectedRevision, name); err != nil {
-		return Device{}, StoreError(err)
+		return api.Device{}, StoreError(err)
 	}
 	s.hooks.OnDeviceChanged(id)
 	return s.GetDevice(id)
 }
 
-func (s *Service) TrustDevice(id string, expectedRevision int64, expectedFingerprint string) (Device, *fault.Error) {
+func (s *Service) TrustDevice(id string, expectedRevision int64, expectedFingerprint string) (api.Device, *fault.Error) {
 	if id == "" || expectedRevision == 0 || expectedFingerprint == "" {
-		return Device{}, fault.New(fault.InvalidArgument, "ID, a non-zero ExpectedRevision and ExpectedFingerprint are required")
+		return api.Device{}, fault.New(api.CodeInvalidArgument, "ID, a non-zero ExpectedRevision and ExpectedFingerprint are required")
 	}
 	d, err := s.st.Device(id)
 	if err != nil {
-		return Device{}, StoreError(err)
+		return api.Device{}, StoreError(err)
 	}
 	want := identity.Fingerprint(s.ident.Public(), d.PublicKey)
 	if NormFingerprint(expectedFingerprint) != NormFingerprint(want) {
-		return Device{}, fault.New(fault.IdentityMismatch, "the fingerprint does not match this device")
+		return api.Device{}, fault.New(api.CodeIdentityMismatch, "the fingerprint does not match this device")
 	}
 	generation := s.obs.Generation()
 	if _, err := s.st.TrustDevice(id, expectedRevision); err != nil {
-		return Device{}, StoreError(err)
+		return api.Device{}, StoreError(err)
 	}
 	if d.Trust != store.TrustTrusted {
 		s.obs.RecordDeviceChange(generation, audit.StepDeviceTrusted, id, "", "")
@@ -226,27 +226,27 @@ func (s *Service) TrustDevice(id string, expectedRevision int64, expectedFingerp
 	return s.GetDevice(id)
 }
 
-func (s *Service) ApproveDevice(ctx context.Context, req ApproveDeviceRequest) (Device, *fault.Error) {
+func (s *Service) ApproveDevice(ctx context.Context, req api.ApproveDeviceRequest) (api.Device, *fault.Error) {
 	if req.ID == "" || req.ExpectedRevision <= 0 || strings.TrimSpace(req.ExpectedFingerprint) == "" || len(req.Bindings) == 0 {
-		return Device{}, fault.New(fault.InvalidArgument, "device revision, fingerprint and pending binding revisions are required")
+		return api.Device{}, fault.New(api.CodeInvalidArgument, "device revision, fingerprint and pending binding revisions are required")
 	}
 	bindings := make(map[string]int64, len(req.Bindings))
 	for _, b := range req.Bindings {
 		if b.ID == "" || b.ExpectedRevision <= 0 || bindings[b.ID] != 0 {
-			return Device{}, fault.New(fault.InvalidArgument, "invalid binding revisions")
+			return api.Device{}, fault.New(api.CodeInvalidArgument, "invalid binding revisions")
 		}
 		bindings[b.ID] = b.ExpectedRevision
 	}
 	d, err := s.st.Device(req.ID)
 	if err != nil {
-		return Device{}, StoreError(err)
+		return api.Device{}, StoreError(err)
 	}
 	if NormFingerprint(req.ExpectedFingerprint) != NormFingerprint(identity.Fingerprint(s.ident.Public(), d.PublicKey)) {
-		return Device{}, fault.New(fault.IdentityMismatch, "the fingerprint does not match this device")
+		return api.Device{}, fault.New(api.CodeIdentityMismatch, "the fingerprint does not match this device")
 	}
 	generation := s.obs.Generation()
 	if err := s.st.ApproveDevice(req.ID, req.ExpectedRevision, bindings); err != nil {
-		return Device{}, StoreError(err)
+		return api.Device{}, StoreError(err)
 	}
 	count := len(bindings)
 	s.obs.RecordSystem(generation, audit.StepDeviceApproved, req.ID, "", &audit.StepMeta{
@@ -255,47 +255,42 @@ func (s *Service) ApproveDevice(ctx context.Context, req ApproveDeviceRequest) (
 	s.hooks.SyncPeerStates()
 	s.hooks.OnDeviceChanged(req.ID)
 	if d.Trust != store.TrustTrusted {
-		s.obs.ProductEvent(ctx, observability.ProductEvent{Name: "pairing_completed", Result: "succeeded"})
+		s.obs.ProductEvent(ctx, api.ProductEvent{Name: "pairing_completed", Result: "succeeded"})
 	}
 	return s.GetDevice(req.ID)
 }
 
-func (s *Service) AuthorizeBinding(req BindingRequest) (DeviceBinding, *fault.Error) {
+func (s *Service) AuthorizeBinding(req api.BindingRequest) (api.DeviceBinding, *fault.Error) {
 	return s.bindingOp(req.ID, req.ExpectedRevision, audit.StepBindingAuthorized, true, func() (store.Binding, error) {
 		return s.st.AuthorizeBinding(req.ID, req.ExpectedRevision)
 	})
 }
 
-func (s *Service) UpdateBinding(id string, expectedRevision int64, enabled *bool, policy *BindingSyncPolicy) (DeviceBinding, *fault.Error) {
+func (s *Service) UpdateBinding(id string, expectedRevision int64, enabled *bool, policy *api.BindingSyncPolicy) (api.DeviceBinding, *fault.Error) {
 	if enabled == nil && policy == nil {
-		return DeviceBinding{}, fault.New(fault.InvalidArgument, "enabled or policy is required")
+		return api.DeviceBinding{}, fault.New(api.CodeInvalidArgument, "enabled or policy is required")
 	}
-	var sp *store.BindingPolicy
-	if policy != nil {
-		if !policy.Valid() {
-			return DeviceBinding{}, fault.New(fault.InvalidArgument, "valid text, images and files sync directions are required")
-		}
-		p := ToStoreBindingPolicy(*policy)
-		sp = &p
+	if policy != nil && !policy.Valid() {
+		return api.DeviceBinding{}, fault.New(api.CodeInvalidArgument, "valid text, images and files sync directions are required")
 	}
 	return s.bindingOp(id, expectedRevision, audit.StepBindingUpdated, enabled != nil, func() (store.Binding, error) {
-		return s.st.UpdateBinding(id, expectedRevision, enabled, sp)
+		return s.st.UpdateBinding(id, expectedRevision, enabled, policy)
 	})
 }
 
-func (s *Service) bindingOp(id string, rev int64, step audit.StepType, reconcile bool, do func() (store.Binding, error)) (DeviceBinding, *fault.Error) {
+func (s *Service) bindingOp(id string, rev int64, step audit.StepType, reconcile bool, do func() (store.Binding, error)) (api.DeviceBinding, *fault.Error) {
 	if id == "" || rev == 0 {
-		return DeviceBinding{}, fault.New(fault.InvalidArgument, "ID and a non-zero ExpectedRevision are required")
+		return api.DeviceBinding{}, fault.New(api.CodeInvalidArgument, "ID and a non-zero ExpectedRevision are required")
 	}
 	generation := s.obs.Generation()
 	s.mu.Lock()
 	b, err := do()
 	s.mu.Unlock()
 	if err != nil {
-		return DeviceBinding{}, StoreError(err)
+		return api.DeviceBinding{}, StoreError(err)
 	}
 	s.obs.RecordDeviceChange(generation, step, b.DeviceID, b.ID, b.InstanceID)
-	if !b.SyncEnabled || !syncpolicy.Receive.Permitted(b.Policy.Normalized().Files) {
+	if !b.SyncEnabled || !b.Policy.Normalized().Files.AllowsReceive() {
 		s.hooks.StopLANBinding(b.InstanceID, b.DeviceID, b.SyncEnabled, false)
 	}
 	if reconcile {
@@ -310,9 +305,9 @@ func (s *Service) bindingOp(id string, rev int64, step audit.StepType, reconcile
 	return s.projectBinding(b, s.peerLinks()), nil
 }
 
-func (s *Service) RemoveBinding(req BindingRequest) *fault.Error {
+func (s *Service) RemoveBinding(req api.BindingRequest) *fault.Error {
 	if req.ID == "" || req.ExpectedRevision == 0 {
-		return fault.New(fault.InvalidArgument, "ID and a non-zero ExpectedRevision are required")
+		return fault.New(api.CodeInvalidArgument, "ID and a non-zero ExpectedRevision are required")
 	}
 	b, err := s.st.Binding(req.ID)
 	if err != nil {
@@ -338,7 +333,7 @@ func (s *Service) RemoveBinding(req BindingRequest) *fault.Error {
 
 func (s *Service) UnpairDevice(id string, expectedRevision int64) *fault.Error {
 	if id == "" || expectedRevision == 0 {
-		return fault.New(fault.InvalidArgument, "ID and a non-zero ExpectedRevision are required")
+		return fault.New(api.CodeInvalidArgument, "ID and a non-zero ExpectedRevision are required")
 	}
 	generation := s.obs.Generation()
 	s.mu.Lock()
@@ -362,8 +357,8 @@ func (s *Service) UnpairDevice(id string, expectedRevision int64) *fault.Error {
 
 // ---- Channels ----
 
-func (s *Service) projectChannel(c store.Channel) Channel {
-	out := Channel{
+func (s *Service) projectChannel(c store.Channel) api.Channel {
+	out := api.Channel{
 		ID: c.ID, BackendID: api.PluginID(c.InstanceID), TargetKind: api.TargetGroup,
 		Name: c.Name, ReportedName: c.ReportedName, Enabled: c.Enabled, AutoApply: c.AutoApply,
 		Revision: c.Revision, UpdatedMs: c.UpdatedMs, LastActiveMs: c.LastActiveMs, LastError: c.LastError,
@@ -374,12 +369,12 @@ func (s *Service) projectChannel(c store.Channel) Channel {
 	return out
 }
 
-func (s *Service) AddChannel(req AddChannelRequest, generation int64, automatic bool) (Channel, *fault.Error) {
+func (s *Service) AddChannel(req api.AddChannelRequest, generation int64, automatic bool) (api.Channel, *fault.Error) {
 	if exists, _, _ := s.hooks.ChannelBackend(req.BackendID); !exists {
-		return Channel{}, fault.New(fault.NotFound, "no such external-channel backend")
+		return api.Channel{}, fault.New(api.CodeNotFound, "no such external-channel backend")
 	}
 	if len(req.RemoteContext) == 0 || len(req.RemoteContext) > 256 || !ValidDeviceName(req.ReportedName) {
-		return Channel{}, fault.New(fault.InvalidArgument, "invalid remote context or name")
+		return api.Channel{}, fault.New(api.CodeInvalidArgument, "invalid remote context or name")
 	}
 	id := s.instance.Next()
 	add := s.st.AddChannel
@@ -388,10 +383,10 @@ func (s *Service) AddChannel(req AddChannelRequest, generation int64, automatic 
 	}
 	c, err := add(id, string(req.BackendID), req.RemoteContext, req.ReportedName)
 	if err != nil {
-		return Channel{}, ChannelStoreError(err)
+		return api.Channel{}, ChannelStoreError(err)
 	}
 	if c.ID == "" {
-		return Channel{}, nil
+		return api.Channel{}, nil
 	}
 	if c.ID == id {
 		s.obs.RecordChannelChange(generation, audit.StepChannelAdded, c.ID, c.InstanceID)
@@ -400,27 +395,27 @@ func (s *Service) AddChannel(req AddChannelRequest, generation int64, automatic 
 	return s.projectChannel(c), nil
 }
 
-func (s *Service) ListChannels() ([]Channel, *fault.Error) {
+func (s *Service) ListChannels() ([]api.Channel, *fault.Error) {
 	cs, err := s.st.Channels()
 	if err != nil {
 		return nil, ChannelStoreError(err)
 	}
-	out := make([]Channel, len(cs))
+	out := make([]api.Channel, len(cs))
 	for i, c := range cs {
 		out[i] = s.projectChannel(c)
 	}
 	return out, nil
 }
 
-func (s *Service) GetChannel(id string) (Channel, *fault.Error) {
+func (s *Service) GetChannel(id string) (api.Channel, *fault.Error) {
 	c, err := s.st.Channel(id)
 	if err != nil {
-		return Channel{}, ChannelStoreError(err)
+		return api.Channel{}, ChannelStoreError(err)
 	}
 	return s.projectChannel(c), nil
 }
 
-func (s *Service) ListPeers() ([]Peer, *fault.Error) {
+func (s *Service) ListPeers() ([]api.Peer, *fault.Error) {
 	ds, derr := s.ListDevices()
 	if derr != nil {
 		return nil, derr
@@ -429,42 +424,42 @@ func (s *Service) ListPeers() ([]Peer, *fault.Error) {
 	if cerr != nil {
 		return nil, cerr
 	}
-	out := make([]Peer, 0, len(ds)+len(cs))
+	out := make([]api.Peer, 0, len(ds)+len(cs))
 	for i := range ds {
-		out = append(out, Peer{Kind: PeerDevice, Device: &ds[i]})
+		out = append(out, api.Peer{Kind: api.PeerDevice, Device: &ds[i]})
 	}
 	for i := range cs {
-		out = append(out, Peer{Kind: PeerChannel, Channel: &cs[i]})
+		out = append(out, api.Peer{Kind: api.PeerChannel, Channel: &cs[i]})
 	}
 	return out, nil
 }
 
-func (s *Service) channelOp(id string, rev int64, step audit.StepType, do func() (store.Channel, error)) (Channel, *fault.Error) {
+func (s *Service) channelOp(id string, rev int64, step audit.StepType, do func() (store.Channel, error)) (api.Channel, *fault.Error) {
 	if id == "" || rev == 0 {
-		return Channel{}, fault.New(fault.InvalidArgument, "ID and a non-zero ExpectedRevision are required")
+		return api.Channel{}, fault.New(api.CodeInvalidArgument, "ID and a non-zero ExpectedRevision are required")
 	}
 	generation := s.obs.Generation()
 	s.mu.Lock()
 	c, err := do()
 	s.mu.Unlock()
 	if err != nil {
-		return Channel{}, ChannelStoreError(err)
+		return api.Channel{}, ChannelStoreError(err)
 	}
 	s.obs.RecordChannelChange(generation, step, c.ID, c.InstanceID)
 	s.hooks.OnChannelChanged(c.ID)
 	return s.projectChannel(c), nil
 }
 
-func (s *Service) RenameChannel(id string, expectedRevision int64, name string) (Channel, *fault.Error) {
+func (s *Service) RenameChannel(id string, expectedRevision int64, name string) (api.Channel, *fault.Error) {
 	if !ValidDeviceName(name) {
-		return Channel{}, fault.New(fault.InvalidArgument, "name: at most 64 characters, one line")
+		return api.Channel{}, fault.New(api.CodeInvalidArgument, "name: at most 64 characters, one line")
 	}
 	return s.channelOp(id, expectedRevision, audit.StepChannelUpdated, func() (store.Channel, error) {
 		return s.st.SetChannelName(id, expectedRevision, name)
 	})
 }
 
-func (s *Service) SetChannelEnabled(id string, expectedRevision int64, enabled bool) (Channel, *fault.Error) {
+func (s *Service) SetChannelEnabled(id string, expectedRevision int64, enabled bool) (api.Channel, *fault.Error) {
 	step := audit.StepChannelDisabled
 	if enabled {
 		step = audit.StepChannelEnabled
@@ -474,7 +469,7 @@ func (s *Service) SetChannelEnabled(id string, expectedRevision int64, enabled b
 	})
 }
 
-func (s *Service) SetChannelAutoApply(id string, expectedRevision int64, autoApply bool) (Channel, *fault.Error) {
+func (s *Service) SetChannelAutoApply(id string, expectedRevision int64, autoApply bool) (api.Channel, *fault.Error) {
 	step := audit.StepChannelAutoApplyOff
 	if autoApply {
 		step = audit.StepChannelAutoApplyOn
@@ -486,7 +481,7 @@ func (s *Service) SetChannelAutoApply(id string, expectedRevision int64, autoApp
 
 func (s *Service) RemoveChannel(ctx context.Context, id string, expectedRevision int64) *fault.Error {
 	if id == "" || expectedRevision == 0 {
-		return fault.New(fault.InvalidArgument, "ID and a non-zero ExpectedRevision are required")
+		return fault.New(api.CodeInvalidArgument, "ID and a non-zero ExpectedRevision are required")
 	}
 	c, err := s.st.Channel(id)
 	if err != nil {
@@ -530,7 +525,7 @@ func (s *Service) leaveRemoteChannel(ctx context.Context, generation int64, leav
 		if lerr := leaver.LeaveChannel(ctx, c.ID); lerr != nil {
 			_ = s.st.ReportChannel(c.ID, c.LastActiveMs, "remove_failed")
 			s.hooks.OnChannelChanged(c.ID)
-			return c, fault.Retryable(fault.New(fault.Unavailable, "the backend could not leave the remote group"))
+			return c, fault.Retryable(fault.New(api.CodeUnavailable, "the backend could not leave the remote group"))
 		}
 	}
 	return c, nil
@@ -548,31 +543,31 @@ func (s *Service) ChannelAllowed(backend api.PluginID, id string) (bool, error) 
 
 // ---- Candidates ----
 
-func (s *Service) ListCandidates() ([]Candidate, *fault.Error) {
+func (s *Service) ListCandidates() ([]api.Candidate, *fault.Error) {
 	now := time.Now()
 	rows, err := s.st.Candidates(now.UnixMilli(), VouchTTL.Milliseconds())
 	if err != nil {
-		return nil, fault.New(fault.Internal, "could not read candidates")
+		return nil, fault.New(api.CodeInternal, "could not read candidates")
 	}
 	ign, err := s.st.IgnoredCandidates()
 	if err != nil {
-		return nil, fault.New(fault.Internal, "could not read candidates")
+		return nil, fault.New(api.CodeInternal, "could not read candidates")
 	}
 	reqs, err := s.st.CandidateRequests(now.UnixMilli(), RequestTTL.Milliseconds())
 	if err != nil {
-		return nil, fault.New(fault.Internal, "could not read candidates")
+		return nil, fault.New(api.CodeInternal, "could not read candidates")
 	}
 	asked := make(map[string]store.CandidateRequest, len(reqs))
 	for _, r := range reqs {
 		asked[r.DeviceID] = r
 	}
-	byKey := map[string]*Candidate{}
+	byKey := map[string]*api.Candidate{}
 	var order []string
 	for _, r := range rows {
 		key := r.DeviceID + "\x00" + r.InstanceID
 		c := byKey[key]
 		if c == nil {
-			c = &Candidate{DeviceID: r.DeviceID, BackendID: api.PluginID(r.InstanceID), Name: r.Name, LastSeenMs: r.SeenMs, Ignored: ign[r.DeviceID]}
+			c = &api.Candidate{DeviceID: r.DeviceID, BackendID: api.PluginID(r.InstanceID), Name: r.Name, LastSeenMs: r.SeenMs, Ignored: ign[r.DeviceID]}
 			if q, ok := asked[r.DeviceID]; ok && q.InstanceID == r.InstanceID {
 				c.Requested, c.RequestedUntilMs = true, q.RequestedMs+RequestTTL.Milliseconds()
 			}
@@ -581,11 +576,11 @@ func (s *Service) ListCandidates() ([]Candidate, *fault.Error) {
 		}
 		name := ""
 		if d, derr := s.st.Device(r.IntroducerID); derr == nil {
-			name = Device{Name: d.Name, ReportedName: d.ReportedName}.DisplayName()
+			name = api.Device{Name: d.Name, ReportedName: d.ReportedName}.DisplayName()
 		}
-		c.Introducers = append(c.Introducers, Introducer{DeviceID: r.IntroducerID, Name: name})
+		c.Introducers = append(c.Introducers, api.Introducer{DeviceID: r.IntroducerID, Name: name})
 	}
-	out := make([]Candidate, 0, len(order))
+	out := make([]api.Candidate, 0, len(order))
 	for _, k := range order {
 		out = append(out, *byKey[k])
 	}
@@ -595,10 +590,10 @@ func (s *Service) ListCandidates() ([]Candidate, *fault.Error) {
 
 func (s *Service) IgnoreCandidate(deviceID string, ignored bool) *fault.Error {
 	if !ValidDeviceID(deviceID) {
-		return fault.New(fault.InvalidArgument, "that is not a device ID")
+		return fault.New(api.CodeInvalidArgument, "that is not a device ID")
 	}
 	if err := s.st.SetCandidateIgnored(deviceID, ignored, time.Now().UnixMilli()); err != nil {
-		return fault.New(fault.Internal, "could not save the choice")
+		return fault.New(api.CodeInternal, "could not save the choice")
 	}
 	s.hooks.OnCandidateChanged(deviceID)
 	return nil

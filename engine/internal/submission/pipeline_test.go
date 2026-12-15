@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/fault"
@@ -40,7 +41,7 @@ func newTestPipelineService(t *testing.T, maxBytes int64, procs ...*testPipeline
 	}
 	cs := content.NewStore("test-inst", t.TempDir(), nil, new(atomic.Int64), maxBytes, maxBytes)
 	cs.SetLimit(maxBytes)
-	obs, err := observability.Open(observability.Config{Audit: &observability.AuditOptions{Disabled: true}})
+	obs, err := observability.Open(observability.Config{Audit: &api.AuditOptions{Disabled: true}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +58,7 @@ func newTestPipelineService(t *testing.T, maxBytes int64, procs ...*testPipeline
 	}, cs
 }
 
-func importTestObject(t *testing.T, cs *content.Store, reps ...content.RepresentationInput) *content.Object {
+func importTestObject(t *testing.T, cs *content.Store, reps ...api.RepresentationInput) *content.Object {
 	t.Helper()
 	h, err := cs.Import(context.Background(), content.Input{Representations: reps}, 64<<20, nil, nil)
 	if err != nil {
@@ -73,8 +74,8 @@ func importTestObject(t *testing.T, cs *content.Store, reps ...content.Represent
 	return c
 }
 
-func textRep(s string) content.RepresentationInput {
-	return content.RepresentationInput{MIME: "text/plain", Size: int64(len(s)), Reader: strings.NewReader(s)}
+func textRep(s string) api.RepresentationInput {
+	return api.RepresentationInput{MIME: "text/plain", Size: int64(len(s)), Reader: strings.NewReader(s)}
 }
 
 func TestPipelineAtomicPatchesAndOwnership(t *testing.T) {
@@ -118,7 +119,7 @@ func TestPipelineAtomicPatchesAndOwnership(t *testing.T) {
 	if out.Item.Origin.Kind != "explicit" {
 		t.Fatalf("wrong provenance: %+v", out.Item)
 	}
-	if fe := fault.As(ended.AddTag("late")); fe == nil || fe.Code != fault.ResourceExpired {
+	if fe := fault.As(ended.AddTag("late")); fe == nil || fe.Code != api.CodeResourceExpired {
 		t.Fatalf("ended context accepted mutation: %v", fe)
 	}
 	if stored, _ := cs.Usage(); stored != int64(len("original")) {
@@ -161,7 +162,7 @@ func TestPipelineCannotChangeContent(t *testing.T) {
 	)
 	c := importTestObject(t, cs,
 		textRep("me@example.com"),
-		content.RepresentationInput{MIME: "text/html", Size: int64(len("<b>me@example.com</b>")), Reader: strings.NewReader("<b>me@example.com</b>")},
+		api.RepresentationInput{MIME: "text/html", Size: int64(len("<b>me@example.com</b>")), Reader: strings.NewReader("<b>me@example.com</b>")},
 	)
 	out, err := svc.ProcessContent(context.Background(), PipelineCaptured, c, PipelineOrigin{Kind: "explicit"})
 	if err != nil {

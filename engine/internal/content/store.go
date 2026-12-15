@@ -19,13 +19,13 @@ import (
 	"syscall"
 	"unicode/utf8"
 
-	"github.com/uniclipboard/unic/plugin/rpc"
-
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/directory"
 	"github.com/uniclipboard/unic/internal/wire"
+	"github.com/uniclipboard/unic/plugin/rpc"
 )
 
 const (
@@ -98,12 +98,12 @@ func (t *tomb) has(id string) bool { _, ok := t.set[id]; return ok }
 type Part struct {
 	TreeRoots []string
 	Cache     string
-	Desc      PartDescriptor
-	Data      []byte     // representation
-	Path      string     // file or representation the engine owns
-	SHA256    string     // original image digest, in lowercase hexadecimal
-	Source    FileSource // file the host keeps
-	Meta      FileMeta   // source identity observed at import
+	Desc      api.PartDescriptor
+	Data      []byte       // representation
+	Path      string       // file or representation the engine owns
+	SHA256    string       // original image digest, in lowercase hexadecimal
+	Source    FileSource   // file the host keeps
+	Meta      api.FileMeta // source identity observed at import
 }
 
 // Object lives while a lease, reader, operation or received item holds it.
@@ -113,7 +113,7 @@ type Object struct {
 	tree      *directorySnapshot // validated once under treeMu, immutable after installation
 	treeMu    sync.Mutex
 	treePaths []string
-	ID        ID
+	ID        api.ContentID
 	Parts     []*Part
 	Total     int64
 	owned     int64 // bytes charged to the storage quota
@@ -138,8 +138,8 @@ type Store struct {
 	Cache           *Cache
 	Blobs           *Blobs
 	mu              sync.Mutex
-	contents        map[ID]*Object
-	leases          map[LeaseID]*Object
+	contents        map[api.ContentID]*Object
+	leases          map[api.LeaseID]*Object
 	gone            tomb
 	stored          int64
 	readers         map[*Reader]*Object
@@ -150,8 +150,8 @@ func NewStore(instance ids.Instance, inbox string, blobs *Blobs, historyBytes *a
 	return &Store{CreateNewFile: createNewFile,
 		instance: instance, inbox: inbox, historyBytes: historyBytes, capacity: capacity, floor: floor,
 		Blobs:    blobs,
-		contents: make(map[ID]*Object),
-		leases:   make(map[LeaseID]*Object),
+		contents: make(map[api.ContentID]*Object),
+		leases:   make(map[api.LeaseID]*Object),
 		readers:  make(map[*Reader]*Object),
 	}
 }
@@ -191,7 +191,7 @@ func (cs *Store) discardLocal(c *Object) {
 // A builder owns the first reference. Until publication it can be
 // rolled back with the same release operation as a live object.
 func (cs *Store) NewObject() *Object {
-	return &Object{ID: ID(cs.instance.Next()), refs: 1}
+	return &Object{ID: api.ContentID(cs.instance.Next()), refs: 1}
 }
 
 // DetachOwned transfers bytes already persisted into history blobs off a live
@@ -228,14 +228,14 @@ func (cs *Store) Shared(c *Object) bool {
 	return c.refs > 1
 }
 
-func (cs *Store) issueLocked(c *Object) LeaseID {
-	id := LeaseID(cs.instance.Next())
+func (cs *Store) issueLocked(c *Object) api.LeaseID {
+	id := api.LeaseID(cs.instance.Next())
 	cs.leases[id] = c
 	return id
 }
 
 // Share adds a lease while the caller keeps its reference.
-func (cs *Store) Share(c *Object) LeaseID {
+func (cs *Store) Share(c *Object) api.LeaseID {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
 	c.refs++
@@ -243,15 +243,15 @@ func (cs *Store) Share(c *Object) LeaseID {
 }
 
 // Give transfers the caller's existing reference to the returned lease.
-func (cs *Store) Give(c *Object) Handle {
+func (cs *Store) Give(c *Object) api.ContentHandle {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
 	cs.contents[c.ID] = c
-	return Handle{Content: c.Descriptor(), LeaseID: cs.issueLocked(c)}
+	return api.ContentHandle{Content: c.Descriptor(), LeaseID: cs.issueLocked(c)}
 }
 
-func (c *Object) Descriptor() Descriptor {
-	d := Descriptor{SourceApplication: c.Source.Clone(), ID: c.ID, TotalSize: c.Total, Parts: make([]PartDescriptor, len(c.Parts))}
+func (c *Object) Descriptor() api.ContentDescriptor {
+	d := api.ContentDescriptor{SourceApplication: c.Source.Clone(), ID: c.ID, TotalSize: c.Total, Parts: make([]api.PartDescriptor, len(c.Parts))}
 	for i, p := range c.Parts {
 		d.Parts[i] = p.Desc
 	}
@@ -260,7 +260,7 @@ func (c *Object) Descriptor() Descriptor {
 
 // Lazily resolved application IDs may denote an empty clipboard. An explicit
 // part or read always requires a real lease.
-func (cs *Store) Lookup(id LeaseID, hold bool) (*Object, *fault.Error) {
+func (cs *Store) Lookup(id api.LeaseID, hold bool) (*Object, *fault.Error) {
 	if id == "" {
 		return nil, nil
 	}
@@ -273,14 +273,14 @@ func (cs *Store) Lookup(id LeaseID, hold bool) (*Object, *fault.Error) {
 	return c, err
 }
 
-func (cs *Store) leasedLocked(id LeaseID) (*Object, *fault.Error) {
+func (cs *Store) leasedLocked(id api.LeaseID) (*Object, *fault.Error) {
 	if c := cs.leases[id]; c != nil {
 		return c, nil
 	}
 	if cs.instance.Foreign(string(id)) || cs.gone.has(string(id)) {
-		return nil, fault.New(fault.ResourceExpired, "the lease is no longer valid")
+		return nil, fault.New(api.CodeResourceExpired, "the lease is no longer valid")
 	}
-	return nil, fault.New(fault.NotFound, "no such lease")
+	return nil, fault.New(api.CodeNotFound, "no such lease")
 }
 
 // Live allocations, history rows and cache files draw from one budget.
@@ -294,13 +294,13 @@ func (cs *Store) shortfallLocked(n int64) int64 {
 }
 
 // DirectoryReferences returns only opaque host roots through an explicit lease call.
-func (cs *Store) DirectoryReferences(ctx context.Context, lease LeaseID) ([]string, *fault.Error) {
+func (cs *Store) DirectoryReferences(ctx context.Context, lease api.LeaseID) ([]string, *fault.Error) {
 	if err := ctx.Err(); err != nil {
 		return nil, fault.Context(err)
 	}
 	c, _ := cs.Lookup(lease, false)
 	if c == nil {
-		return nil, fault.New(fault.ResourceExpired, "directory lease expired")
+		return nil, fault.New(api.CodeResourceExpired, "directory lease expired")
 	}
 	if p := c.DirectoryPart(directory.MIME); p != nil {
 		return append([]string(nil), p.TreeRoots...), nil
@@ -310,28 +310,28 @@ func (cs *Store) DirectoryReferences(ctx context.Context, lease LeaseID) ([]stri
 
 // LocalFilePath returns the absolute path of an engine-managed file part
 // while lease is held. Referenced files and in-memory parts return Unsupported.
-func (cs *Store) LocalFilePath(lease LeaseID, part PartID) (string, *fault.Error) {
+func (cs *Store) LocalFilePath(lease api.LeaseID, part api.PartID) (string, *fault.Error) {
 	c, p, perr := cs.RetainPart(lease, part)
 	if perr != nil {
 		return "", perr
 	}
 	defer cs.Drop(c)
-	if p.Desc.Kind != PartFile || p.Path == "" || p.Source != nil {
-		return "", fault.New(fault.Unsupported, "this file is managed by the host; use FileReference")
+	if p.Desc.Kind != api.PartFile || p.Path == "" || p.Source != nil {
+		return "", fault.New(api.CodeUnsupported, "this file is managed by the host; use FileReference")
 	}
 	return p.Path, nil
 }
 
 // FileReference validates the host source and returns its opaque persistent ref.
-func (cs *Store) FileReference(ctx context.Context, lease LeaseID, part PartID) (string, *fault.Error) {
+func (cs *Store) FileReference(ctx context.Context, lease api.LeaseID, part api.PartID) (string, *fault.Error) {
 	c, p, perr := cs.RetainPart(lease, part)
 	if perr != nil {
 		return "", perr
 	}
 	defer cs.Drop(c)
 	source, ok := p.Source.(PersistentFileSource)
-	if !ok || p.Desc.Kind != PartFile {
-		return "", fault.New(fault.Unsupported, "this file has no host reference")
+	if !ok || p.Desc.Kind != api.PartFile {
+		return "", fault.New(api.CodeUnsupported, "this file has no host reference")
 	}
 	reader, oerr := OpenPart(ctx, p)
 	if oerr != nil {
@@ -427,7 +427,7 @@ func ExpectEOF(ctx context.Context, r io.Reader) *fault.Error {
 	for range 100 {
 		n, err := ContextReader{ctx, r}.Read(b[:])
 		if n > 0 {
-			return fault.New(fault.InvalidArgument, "the input is longer than its declared size")
+			return fault.New(api.CodeInvalidArgument, "the input is longer than its declared size")
 		}
 		if errors.Is(err, io.EOF) {
 			return nil
@@ -436,7 +436,7 @@ func ExpectEOF(ctx context.Context, r io.Reader) *fault.Error {
 			return InputErr(ctx, err)
 		}
 	}
-	return fault.New(fault.InvalidArgument, "the input does not end")
+	return fault.New(api.CodeInvalidArgument, "the input does not end")
 }
 
 func InputErr(ctx context.Context, err error) *fault.Error {
@@ -447,9 +447,9 @@ func InputErr(ctx context.Context, err error) *fault.Error {
 		return fault.Context(ctx.Err())
 	}
 	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-		return fault.New(fault.InvalidArgument, "the input is shorter than its declared size")
+		return fault.New(api.CodeInvalidArgument, "the input is shorter than its declared size")
 	}
-	return fault.New(fault.InvalidArgument, "the input could not be read")
+	return fault.New(api.CodeInvalidArgument, "the input could not be read")
 }
 
 // SourceErr classifies a FileSource failure without forwarding its text.
@@ -461,11 +461,11 @@ func SourceErr(ctx context.Context, err error) *fault.Error {
 	case ctx.Err() != nil:
 		return fault.Context(ctx.Err())
 	case errors.Is(err, fs.ErrNotExist):
-		return fault.New(fault.SourceChanged, "the file is gone")
+		return fault.New(api.CodeSourceChanged, "the file is gone")
 	case errors.Is(err, fs.ErrPermission):
-		return fault.New(fault.SourceChanged, "the file can no longer be opened (permission)")
+		return fault.New(api.CodeSourceChanged, "the file can no longer be opened (permission)")
 	}
-	return fault.New(fault.Unavailable, "cannot open the file")
+	return fault.New(api.CodeUnavailable, "cannot open the file")
 }
 
 type writeErr struct {
@@ -483,19 +483,19 @@ func (w *writeErr) Write(p []byte) (int, error) {
 
 // An ordinary import may carry an internal directory manifest. Offline
 // archives accept only core representations, with the same reader limits.
-func RepresentationFormats(reps []RepresentationInput, allowDirectory bool) ([]string, *fault.Error) {
+func RepresentationFormats(reps []api.RepresentationInput, allowDirectory bool) ([]string, *fault.Error) {
 	formats := make([]string, 0, len(reps))
 	for _, r := range reps {
 		m := strings.ToLower(strings.TrimSpace(r.MIME))
 		switch {
 		case !slices.Contains(CoreFormats, m) && (!allowDirectory || m != directory.MIME):
-			return nil, fault.New(fault.Unsupported, "unsupported format")
+			return nil, fault.New(api.CodeUnsupported, "unsupported format")
 		case slices.Contains(formats, m):
-			return nil, fault.New(fault.InvalidArgument, "a format appears twice")
+			return nil, fault.New(api.CodeInvalidArgument, "a format appears twice")
 		case r.Reader == nil || r.Size <= 0:
-			return nil, fault.New(fault.InvalidArgument, "a representation is empty")
+			return nil, fault.New(api.CodeInvalidArgument, "a representation is empty")
 		case r.Size > RepresentationLimit(m):
-			return nil, fault.New(fault.LimitExceeded, "a representation is over the size limit")
+			return nil, fault.New(api.CodeLimitExceeded, "a representation is over the size limit")
 		}
 		formats = append(formats, m)
 	}
@@ -511,13 +511,13 @@ type importPlan struct {
 
 func (in Input) plan(limit int64) (importPlan, *fault.Error) {
 	if in.SourceApplication.Validate() != nil {
-		return importPlan{}, fault.New(fault.InvalidArgument, "invalid source application metadata")
+		return importPlan{}, fault.New(api.CodeInvalidArgument, "invalid source application metadata")
 	}
 	if len(in.Representations)+len(in.Files) == 0 {
-		return importPlan{}, fault.New(fault.InvalidArgument, "the content is empty")
+		return importPlan{}, fault.New(api.CodeInvalidArgument, "the content is empty")
 	}
 	if len(in.Representations)+len(in.Files) > wire.MaxParts && !localFileReferences(in) {
-		return importPlan{}, fault.New(fault.LimitExceeded, "too many parts")
+		return importPlan{}, fault.New(api.CodeLimitExceeded, "too many parts")
 	}
 	mimes, validationErr := RepresentationFormats(in.Representations, true)
 	if validationErr != nil {
@@ -531,15 +531,15 @@ func (in Input) plan(limit int64) (importPlan, *fault.Error) {
 	for _, f := range in.Files {
 		switch {
 		case strings.TrimSpace(f.Name) == "" || len(f.Name) > 255:
-			return importPlan{}, fault.New(fault.InvalidArgument, "a file needs a name of at most 255 bytes")
+			return importPlan{}, fault.New(api.CodeInvalidArgument, "a file needs a name of at most 255 bytes")
 		case (f.Reader == nil) == (f.Source == nil):
-			return importPlan{}, fault.New(fault.InvalidArgument, "give a file either a Reader or a Source")
+			return importPlan{}, fault.New(api.CodeInvalidArgument, "give a file either a Reader or a Source")
 		case f.Size < 0:
-			return importPlan{}, fault.New(fault.InvalidArgument, "negative file size")
+			return importPlan{}, fault.New(api.CodeInvalidArgument, "negative file size")
 		case f.Reader != nil && f.Size > wire.MaxFileBytes:
-			return importPlan{}, fault.New(fault.LimitExceeded, "a file is over the size limit")
+			return importPlan{}, fault.New(api.CodeLimitExceeded, "a file is over the size limit")
 		case f.Size > math.MaxInt64-total:
-			return importPlan{}, fault.New(fault.LimitExceeded, "the content is over the size limit")
+			return importPlan{}, fault.New(api.CodeLimitExceeded, "the content is over the size limit")
 		}
 		total += f.Size
 		if f.Reader != nil {
@@ -547,7 +547,7 @@ func (in Input) plan(limit int64) (importPlan, *fault.Error) {
 		}
 	}
 	if owned > min(wire.MaxTotal, limit) {
-		return importPlan{}, fault.New(fault.LimitExceeded, "the content is over the size limit")
+		return importPlan{}, fault.New(api.CodeLimitExceeded, "the content is over the size limit")
 	}
 
 	owned += int64(len(in.SourceApplication.Encode()))
@@ -555,13 +555,13 @@ func (in Input) plan(limit int64) (importPlan, *fault.Error) {
 	return importPlan{formats: mimes, total: total, owned: owned}, nil
 }
 
-func (cs *Store) Import(ctx context.Context, in Input, limit int64, reclaim func(int64) bool, wantsFileImage func() bool) (Handle, error) {
+func (cs *Store) Import(ctx context.Context, in Input, limit int64, reclaim func(int64) bool, wantsFileImage func() bool) (api.ContentHandle, error) {
 	plan, err := in.plan(limit)
 	if err != nil {
-		return Handle{}, err
+		return api.ContentHandle{}, err
 	}
 	if !cs.ReserveWithReclaim(plan.owned, reclaim) {
-		return Handle{}, fault.Retryable(fault.New(fault.ResourceExhausted, "not enough storage for this content"))
+		return api.ContentHandle{}, fault.Retryable(fault.New(api.CodeResourceExhausted, "not enough storage for this content"))
 	}
 	c := cs.NewObject()
 	c.CopyID, c.Source, c.Total, c.owned = in.ObservationKey, in.SourceApplication.Clone(), plan.total, plan.owned
@@ -577,7 +577,7 @@ func (cs *Store) Import(ctx context.Context, in Input, limit int64, reclaim func
 		c.owned += int64(len(c.FileImagePNG))
 	}
 	if err := cs.readParts(ctx, c, in, plan.formats); err != nil {
-		return Handle{}, err
+		return api.ContentHandle{}, err
 	}
 	h := cs.Give(c)
 	c = nil // the caller now holds the reservation
@@ -604,9 +604,9 @@ func (cs *Store) readParts(ctx context.Context, c *Object, in Input, formats []s
 	return nil
 }
 
-func (c *Object) NextPart() PartID { return PartID("p" + strconv.Itoa(len(c.Parts)+1)) }
+func (c *Object) NextPart() api.PartID { return api.PartID("p" + strconv.Itoa(len(c.Parts)+1)) }
 
-func (cs *Store) importRepresentation(ctx context.Context, c *Object, r RepresentationInput) (*Part, *fault.Error) {
+func (cs *Store) importRepresentation(ctx context.Context, c *Object, r api.RepresentationInput) (*Part, *fault.Error) {
 	if clip.IsOriginalImage(r.MIME) {
 		return cs.importOriginalImage(ctx, c, c.NextPart(), r)
 	}
@@ -617,26 +617,26 @@ func (cs *Store) importRepresentation(ctx context.Context, c *Object, r Represen
 	switch r.MIME {
 	case MimeText, MimeHTML:
 		if !utf8.Valid(buf) {
-			return nil, fault.New(fault.InvalidArgument, "text is not valid UTF-8")
+			return nil, fault.New(api.CodeInvalidArgument, "text is not valid UTF-8")
 		}
 	case MimePNG:
 		if _, err := png.DecodeConfig(bytes.NewReader(buf)); err != nil {
-			return nil, fault.New(fault.InvalidArgument, "the image is not a valid PNG")
+			return nil, fault.New(api.CodeInvalidArgument, "the image is not a valid PNG")
 		}
 	}
 
-	return &Part{Data: buf, Desc: PartDescriptor{ID: c.NextPart(), Kind: PartRepresentation, MIME: r.MIME, Size: r.Size}}, nil
+	return &Part{Data: buf, Desc: api.PartDescriptor{ID: c.NextPart(), Kind: api.PartRepresentation, MIME: r.MIME, Size: r.Size}}, nil
 }
 
 func (cs *Store) importFile(ctx context.Context, c *Object, i int, f FileInput) (*Part, *fault.Error) {
 	mime := cmp.Or(strings.ToLower(strings.TrimSpace(f.MIME)), DefaultFileMIME)
 	if _, ok := f.Source.(DirectorySource); ok {
 		if f.Size != 0 {
-			return nil, fault.New(fault.InvalidArgument, "directory reference size must be zero")
+			return nil, fault.New(api.CodeInvalidArgument, "directory reference size must be zero")
 		}
 		mime = directory.ReferenceMIME
 	}
-	p := &Part{Desc: PartDescriptor{ID: c.NextPart(), Kind: PartFile, MIME: mime, Name: wire.SafeName(f.Name), Size: f.Size}}
+	p := &Part{Desc: api.PartDescriptor{ID: c.NextPart(), Kind: api.PartFile, MIME: mime, Name: wire.SafeName(f.Name), Size: f.Size}}
 	if f.Source != nil {
 		rc, meta, err := f.Source.Open(ctx)
 		if err != nil {
@@ -644,7 +644,7 @@ func (cs *Store) importFile(ctx context.Context, c *Object, i int, f FileInput) 
 		}
 		_ = rc.Close()
 		if meta.Size != f.Size {
-			return nil, fault.New(fault.InvalidArgument, "a file's size differs from the declared size")
+			return nil, fault.New(api.CodeInvalidArgument, "a file's size differs from the declared size")
 		}
 		p.Source, p.Meta, p.Desc.Referenced = f.Source, meta, true
 		if source, ok := f.Source.(PersistentFileSource); ok && cs.Cache != nil {
@@ -658,7 +658,7 @@ func (cs *Store) importFile(ctx context.Context, c *Object, i int, f FileInput) 
 	}
 	sub := filepath.Join(c.Dir, "f"+strconv.Itoa(i))
 	if err := os.Mkdir(sub, 0o700); err != nil {
-		return nil, fault.New(fault.Unavailable, "cannot store the file")
+		return nil, fault.New(api.CodeUnavailable, "cannot store the file")
 	}
 	path := filepath.Join(sub, p.Desc.Name)
 	if eerr := cs.CopyIn(ctx, path, f.Reader, f.Size); eerr != nil {
@@ -701,7 +701,7 @@ func createNewFile(path string) (io.WriteCloser, error) {
 func (cs *Store) CopyIn(ctx context.Context, path string, r io.Reader, size int64) *fault.Error {
 	f, err := cs.CreateNewFile(path)
 	if err != nil {
-		return fault.New(fault.Unavailable, "cannot store the file")
+		return fault.New(api.CodeUnavailable, "cannot store the file")
 	}
 	w := &writeErr{w: f}
 	_, cerr := io.CopyN(w, ContextReader{ctx, r}, size)
@@ -710,41 +710,41 @@ func (cs *Store) CopyIn(ctx context.Context, path string, r io.Reader, size int6
 	}
 	switch {
 	case errors.Is(w.err, syscall.ENOSPC):
-		return fault.Retryable(fault.New(fault.ResourceExhausted, "the disk is full"))
+		return fault.Retryable(fault.New(api.CodeResourceExhausted, "the disk is full"))
 	case w.err != nil:
-		return fault.New(fault.Unavailable, "cannot store the file")
+		return fault.New(api.CodeUnavailable, "cannot store the file")
 	case cerr != nil:
 		return InputErr(ctx, cerr)
 	}
 	return ExpectEOF(ctx, r)
 }
 
-func (cs *Store) Retain(id ID) (Handle, error) {
+func (cs *Store) Retain(id api.ContentID) (api.ContentHandle, error) {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
 	c := cs.contents[id]
 	if c == nil {
 		if cs.instance.Foreign(string(id)) || cs.gone.has(string(id)) {
-			return Handle{}, fault.New(fault.ResourceExpired, "the content is no longer available")
+			return api.ContentHandle{}, fault.New(api.CodeResourceExpired, "the content is no longer available")
 		}
-		return Handle{}, fault.New(fault.NotFound, "no such content")
+		return api.ContentHandle{}, fault.New(api.CodeNotFound, "no such content")
 	}
 	c.refs++
-	return Handle{Content: c.Descriptor(), LeaseID: cs.issueLocked(c)}, nil
+	return api.ContentHandle{Content: c.Descriptor(), LeaseID: cs.issueLocked(c)}, nil
 }
 
-func (cs *Store) Release(lease LeaseID) error {
+func (cs *Store) Release(lease api.LeaseID) error {
 	cs.mu.Lock()
 	c := cs.leases[lease]
 	if c == nil {
 		defer cs.mu.Unlock()
 		switch {
 		case cs.instance.Foreign(string(lease)):
-			return fault.New(fault.ResourceExpired, "the lease belongs to an earlier instance")
+			return fault.New(api.CodeResourceExpired, "the lease belongs to an earlier instance")
 		case cs.gone.has(string(lease)):
 			return nil
 		}
-		return fault.New(fault.NotFound, "no such lease")
+		return fault.New(api.CodeNotFound, "no such lease")
 	}
 	delete(cs.leases, lease)
 	cs.gone.add(string(lease))
@@ -753,7 +753,7 @@ func (cs *Store) Release(lease LeaseID) error {
 }
 
 // Hold the selected object across I/O so the host may release its lease.
-func (cs *Store) RetainPart(lease LeaseID, part PartID) (*Object, *Part, *fault.Error) {
+func (cs *Store) RetainPart(lease api.LeaseID, part api.PartID) (*Object, *Part, *fault.Error) {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
 	c, err := cs.leasedLocked(lease)
@@ -766,7 +766,7 @@ func (cs *Store) RetainPart(lease LeaseID, part PartID) (*Object, *Part, *fault.
 			return c, p, nil
 		}
 	}
-	return nil, nil, fault.New(fault.NotFound, "no such part")
+	return nil, nil, fault.New(api.CodeNotFound, "no such part")
 }
 
 // Reader streams the bytes of one part. Close it.
@@ -801,7 +801,7 @@ func (r *Reader) ReadAt(p []byte, off int64) (int, error) {
 	}
 	ra, ok := r.rc.(io.ReaderAt)
 	if !ok {
-		return 0, fault.New(fault.Unsupported, "content reader does not support random access")
+		return 0, fault.New(api.CodeUnsupported, "content reader does not support random access")
 	}
 	return ra.ReadAt(p, off)
 }
@@ -832,7 +832,7 @@ func (r *Reader) closeWith(reason error) error {
 	return err
 }
 
-func (cs *Store) Read(ctx context.Context, lease LeaseID, part PartID) (*Reader, error) {
+func (cs *Store) Read(ctx context.Context, lease api.LeaseID, part api.PartID) (*Reader, error) {
 	c, p, perr := cs.RetainPart(lease, part)
 	if perr != nil {
 		return nil, perr
@@ -868,13 +868,13 @@ func OpenPart(ctx context.Context, p *Part) (io.ReadCloser, *fault.Error) {
 		}
 		if meta != p.Meta {
 			_ = rc.Close()
-			return nil, fault.New(fault.SourceChanged, "the file changed after it was added")
+			return nil, fault.New(api.CodeSourceChanged, "the file changed after it was added")
 		}
 		return rc, nil
 	}
 	f, err := os.Open(p.Path)
 	if err != nil {
-		return nil, fault.New(fault.ResourceExpired, "the stored file is gone")
+		return nil, fault.New(api.CodeResourceExpired, "the stored file is gone")
 	}
 	return f, nil
 }

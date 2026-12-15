@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/plugins/builtinclassify"
 	"github.com/uniclipboard/unic/internal/plugins/builtinsecurity"
 	"github.com/uniclipboard/unic/plugin"
@@ -100,7 +101,7 @@ func TestBuiltinSecurityGuardBlocksSecretsBeforeSyncAndHistory(t *testing.T) {
 			{Plugin: classifier},
 			{Plugin: guard, Builtin: true},
 		},
-		PluginNotify: func(_ engine.PluginID, msg string) {
+		PluginNotify: func(_ engineapi.PluginID, msg string) {
 			notifications = append(notifications, msg)
 		},
 	})
@@ -115,7 +116,7 @@ func TestBuiltinSecurityGuardBlocksSecretsBeforeSyncAndHistory(t *testing.T) {
 	// 1. Sensitive private key: must NOT persist to history and must NOT sync.
 	secretText := "-----BEGIN OPENSSH PRIVATE KEY-----\nSUPER_SECRET_MATERIAL_DO_NOT_LEAK\n-----END OPENSSH PRIVATE KEY-----"
 	lease, err := e.ImportContent(ctx, engine.ContentInput{
-		Representations: []engine.RepresentationInput{{
+		Representations: []engineapi.RepresentationInput{{
 			MIME:   engine.MimeText,
 			Size:   int64(len(secretText)),
 			Reader: strings.NewReader(secretText),
@@ -124,14 +125,14 @@ func TestBuiltinSecurityGuardBlocksSecretsBeforeSyncAndHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := e.CommitContent(ctx, engine.CommitRequest{RequestID: "req-secret", LeaseID: lease.LeaseID})
+	res, err := e.CommitContent(ctx, engineapi.CommitRequest{RequestID: "req-secret", LeaseID: lease.LeaseID})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if res.HistoryID != "" {
 		t.Fatalf("expected secret not persisted to history, got history_id=%s", res.HistoryID)
 	}
-	if res.SyncDisposition != engine.SyncNotRequested {
+	if res.SyncDisposition != engineapi.SyncNotRequested {
 		t.Fatalf("expected secret sync blocked, got %s", res.SyncDisposition)
 	}
 	if syncBackend.submitted {
@@ -145,7 +146,7 @@ func TestBuiltinSecurityGuardBlocksSecretsBeforeSyncAndHistory(t *testing.T) {
 	pmText := "my-plain-value"
 	pmLease, err := e.ImportContent(ctx, engine.ContentInput{
 		SourceApplication: &sourceapp.Application{Platform: "darwin", Identifier: "com.1password.1password", Name: "1Password", Attribution: "foreground"},
-		Representations: []engine.RepresentationInput{{
+		Representations: []engineapi.RepresentationInput{{
 			MIME:   engine.MimeText,
 			Size:   int64(len(pmText)),
 			Reader: bytes.NewReader([]byte(pmText)),
@@ -154,18 +155,18 @@ func TestBuiltinSecurityGuardBlocksSecretsBeforeSyncAndHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pmRes, err := e.CommitContent(ctx, engine.CommitRequest{RequestID: "req-pm", LeaseID: pmLease.LeaseID})
+	pmRes, err := e.CommitContent(ctx, engineapi.CommitRequest{RequestID: "req-pm", LeaseID: pmLease.LeaseID})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pmRes.HistoryID != "" || pmRes.SyncDisposition != engine.SyncNotRequested {
+	if pmRes.HistoryID != "" || pmRes.SyncDisposition != engineapi.SyncNotRequested {
 		t.Fatalf("expected password manager item blocked: %+v", pmRes)
 	}
 
 	// 3. Normal text: must persist and be classified normally.
 	plain := "Hello normal clipboard note"
 	plainLease, err := e.ImportContent(ctx, engine.ContentInput{
-		Representations: []engine.RepresentationInput{{
+		Representations: []engineapi.RepresentationInput{{
 			MIME:   engine.MimeText,
 			Size:   int64(len(plain)),
 			Reader: strings.NewReader(plain),
@@ -174,7 +175,7 @@ func TestBuiltinSecurityGuardBlocksSecretsBeforeSyncAndHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plainRes, err := e.CommitContent(ctx, engine.CommitRequest{RequestID: "req-plain", LeaseID: plainLease.LeaseID})
+	plainRes, err := e.CommitContent(ctx, engineapi.CommitRequest{RequestID: "req-plain", LeaseID: plainLease.LeaseID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,16 +211,16 @@ func TestBuiltinSecurityExpireModeAndAllowlist(t *testing.T) {
 	// Matched custom keyword in expire mode -> persisted locally with tag & expiry, no sync.
 	body := "Project internal-codename launch plan"
 	lease, err := e.ImportContent(ctx, engine.ContentInput{
-		Representations: []engine.RepresentationInput{{MIME: engine.MimeText, Size: int64(len(body)), Reader: strings.NewReader(body)}},
+		Representations: []engineapi.RepresentationInput{{MIME: engine.MimeText, Size: int64(len(body)), Reader: strings.NewReader(body)}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := e.CommitContent(ctx, engine.CommitRequest{RequestID: "req-exp", LeaseID: lease.LeaseID})
+	res, err := e.CommitContent(ctx, engineapi.CommitRequest{RequestID: "req-exp", LeaseID: lease.LeaseID})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.HistoryID == "" || res.SyncDisposition != engine.SyncNotRequested {
+	if res.HistoryID == "" || res.SyncDisposition != engineapi.SyncNotRequested {
 		t.Fatalf("unexpected expire-mode result: %+v", res)
 	}
 	item, err := e.GetItem(ctx, res.HistoryID)
@@ -233,12 +234,12 @@ func TestBuiltinSecurityExpireModeAndAllowlist(t *testing.T) {
 	// Allowed app bypasses detection.
 	bypassLease, err := e.ImportContent(ctx, engine.ContentInput{
 		SourceApplication: &sourceapp.Application{Platform: "darwin", Identifier: "com.example.trusted", Name: "Trusted", Attribution: "foreground"},
-		Representations:   []engine.RepresentationInput{{MIME: engine.MimeText, Size: int64(len(body)), Reader: strings.NewReader(body)}},
+		Representations:   []engineapi.RepresentationInput{{MIME: engine.MimeText, Size: int64(len(body)), Reader: strings.NewReader(body)}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	bypassRes, err := e.CommitContent(ctx, engine.CommitRequest{RequestID: "req-allow", LeaseID: bypassLease.LeaseID})
+	bypassRes, err := e.CommitContent(ctx, engineapi.CommitRequest{RequestID: "req-allow", LeaseID: bypassLease.LeaseID})
 	if err != nil {
 		t.Fatal(err)
 	}

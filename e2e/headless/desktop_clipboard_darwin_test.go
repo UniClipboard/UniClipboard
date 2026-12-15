@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/nativeboard"
@@ -202,7 +203,7 @@ mode = "block"
 			var adapterSession string
 			err = client.AdapterCall(ctx, "", "register", api.AdapterRegistration{}, &adapterSession)
 			var adapterError *engine.Error
-			if !errors.As(err, &adapterError) || adapterError.Code != engine.CodeInUse {
+			if !errors.As(err, &adapterError) || adapterError.Code != engineapi.CodeInUse {
 				t.Fatalf("second adapter registration: %v", err)
 			}
 			page, err := client.ListHistory(ctx, "", "")

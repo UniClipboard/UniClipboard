@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/localcontent"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
 )
@@ -22,7 +23,7 @@ var errDownloadsUnavailable = errors.New("system download directory is unavailab
 
 type receiveDestination struct {
 	path      string
-	file      func(context.Context, engine.ReceivedFile) (engine.PersistentFileSource, error)
+	file      func(context.Context, engineapi.ReceivedFile) (engine.PersistentFileSource, error)
 	directory func(context.Context, engine.ReceivedDirectory) (engine.StoredDirectory, error)
 	lan       func() (engine.LANDirectDestination, error)
 }
@@ -68,7 +69,7 @@ func configureReceiveDestination(inbox, dataDir string) (receiveDestination, err
 	}
 	return receiveDestination{
 		path: path,
-		file: func(ctx context.Context, file engine.ReceivedFile) (engine.PersistentFileSource, error) {
+		file: func(ctx context.Context, file engineapi.ReceivedFile) (engine.PersistentFileSource, error) {
 			dest, err := open()
 			if err != nil {
 				return nil, err
@@ -173,7 +174,7 @@ func resolveDesktopFile(ref string) engine.FileSource {
 
 // receivedFileWriter captures the active startup destination. Configuration
 // changes require restart. Only this host interprets the selected directory.
-func receivedFileWriter(directory, dataDir string) (func(context.Context, engine.ReceivedFile) (engine.PersistentFileSource, error), error) {
+func receivedFileWriter(directory, dataDir string) (func(context.Context, engineapi.ReceivedFile) (engine.PersistentFileSource, error), error) {
 	if directory == "" {
 		return nil, nil
 	}
@@ -181,7 +182,7 @@ func receivedFileWriter(directory, dataDir string) (func(context.Context, engine
 	if err != nil {
 		return nil, err
 	}
-	return func(ctx context.Context, file engine.ReceivedFile) (engine.PersistentFileSource, error) {
+	return func(ctx context.Context, file engineapi.ReceivedFile) (engine.PersistentFileSource, error) {
 		current, err := os.Stat(resolved)
 		if err != nil || !os.SameFile(identity, current) {
 			return nil, errors.New("custom receive directory changed")

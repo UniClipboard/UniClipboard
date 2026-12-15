@@ -20,6 +20,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 	"github.com/uniclipboard/unic/internal/observability"
 	"github.com/uniclipboard/unic/internal/plugins/builtinclassify"
@@ -549,9 +550,9 @@ type BackendSync struct {
 	AutoFileMaxBytes Size  `toml:"auto_file_max_bytes,omitzero" json:"auto_file_max_bytes,omitempty"`
 }
 
-func (b BackendSync) policy() engine.BackendSyncPolicy {
+func (b BackendSync) policy() engineapi.BackendSyncPolicy {
 	on := func(p *bool) bool { return p == nil || *p }
-	return engine.BackendSyncPolicy{Text: on(b.Text), Images: on(b.Images), Files: on(b.Files), AutoFileMaxBytes: int64(b.AutoFileMaxBytes)}
+	return engineapi.BackendSyncPolicy{Text: on(b.Text), Images: on(b.Images), Files: on(b.Files), AutoFileMaxBytes: int64(b.AutoFileMaxBytes)}
 }
 
 // DefaultTrayIcon is the tray style used when no preference is saved.
@@ -658,14 +659,14 @@ func (c Config) Settings() engine.Settings {
 	defaults := engine.DefaultSettings()
 	return engine.Settings{
 		DeviceName: c.DeviceName, RendezvousURL: c.RendezvousURL,
-		History: engine.HistoryCleanupSettings{AutoCleanup: c.History.AutoCleanup, RetentionDays: c.History.RetentionDays, MaxItems: c.History.MaxItems, ExcludedTags: append([]string{}, c.History.ExcludedTags...)},
-		Storage: engine.StorageSettings{MaxBytes: int64(c.Storage.MaxBytes)},
+		History: engineapi.HistoryCleanupSettings{AutoCleanup: c.History.AutoCleanup, RetentionDays: c.History.RetentionDays, MaxItems: c.History.MaxItems, ExcludedTags: append([]string{}, c.History.ExcludedTags...)},
+		Storage: engineapi.StorageSettings{MaxBytes: int64(c.Storage.MaxBytes)},
 		Limits:  defaults.Limits,
-		Sync: engine.SyncSettings{
-			Directories:              engine.DirectorySyncSettings{Automatic: c.Sync.Directories.Automatic},
+		Sync: engineapi.SyncSettings{
+			Directories:              engineapi.DirectorySyncSettings{Automatic: c.Sync.Directories.Automatic},
 			CrossNetworkFileMaxBytes: int64(c.Sync.CrossNetworkFileMaxBytes),
-			LanDirect:                engine.LanDirectSettings{Enabled: c.Sync.LanDirect.Enabled},
-			Relay: engine.RelaySyncSettings{
+			LanDirect:                engineapi.LanDirectSettings{Enabled: c.Sync.LanDirect.Enabled},
+			Relay: engineapi.RelaySyncSettings{
 				Enabled:   c.Sync.Relay.Enabled,
 				URL:       c.Sync.Relay.URL,
 				AccessKey: c.Sync.Relay.AccessKey,
@@ -682,19 +683,19 @@ func (c Config) Settings() engine.Settings {
 }
 
 // BackendPolicy returns the configured standard policy for one runtime instance.
-func (c Config) BackendPolicy(id string) engine.BackendSyncPolicy {
+func (c Config) BackendPolicy(id string) engineapi.BackendSyncPolicy {
 	return c.Plugins.Instances[id].Sync.policy()
 }
 
 // backendPolicies supplies explicit policies; Engine validates backend membership.
-func (c Config) backendPolicies() map[engine.PluginID]engine.BackendSyncPolicy {
-	out := map[engine.PluginID]engine.BackendSyncPolicy{}
-	if c.PluginEnabled(string(engine.BackendTailcat)) {
-		out[engine.BackendTailcat] = c.Plugins.Instances[string(engine.BackendTailcat)].Sync.policy()
+func (c Config) backendPolicies() map[engineapi.PluginID]engineapi.BackendSyncPolicy {
+	out := map[engineapi.PluginID]engineapi.BackendSyncPolicy{}
+	if c.PluginEnabled(string(engineapi.BackendTailcat)) {
+		out[engineapi.BackendTailcat] = c.Plugins.Instances[string(engineapi.BackendTailcat)].Sync.policy()
 	}
 	for _, id := range c.ExternalPlugins() {
 		if in := c.Plugins.Instances[id]; c.PluginEnabled(id) && in.Sync != (BackendSync{}) {
-			out[engine.PluginID(id)] = in.Sync.policy()
+			out[engineapi.PluginID(id)] = in.Sync.policy()
 		}
 	}
 	return out
@@ -851,7 +852,7 @@ func (c Config) Validate() error {
 			continue
 		}
 		switch id {
-		case string(engine.BackendTailcat):
+		case string(engineapi.BackendTailcat):
 			if in.OnError != "" {
 				return fmt.Errorf("plugins.instances.%q: a sync backend is not a processor", id)
 			}

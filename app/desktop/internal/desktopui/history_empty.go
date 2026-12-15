@@ -13,7 +13,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/appicons"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
@@ -115,8 +115,8 @@ func emptyPaletteFor(k desktopkit.Kit) emptyPalette {
 	}
 }
 
-func allHistoryQuery() engine.HistorySearchQuery {
-	return engine.HistorySearchQuery{TagMatch: "all"}
+func allHistoryQuery() engineapi.HistorySearchQuery {
+	return engineapi.HistorySearchQuery{TagMatch: "all"}
 }
 
 func (d *viewState) historyHeadingTitle() string {
@@ -195,7 +195,7 @@ func (d *viewState) clearAllHistoryFilters() {
 type historyRelaxation struct {
 	id    string
 	label string
-	query engine.HistorySearchQuery
+	query engineapi.HistorySearchQuery
 	count int
 	apply func()
 }
@@ -384,12 +384,12 @@ func (d *viewState) candidateMatchCount(trial viewState) int {
 	return 0
 }
 
-func (d *viewState) searchRelaxationQueries() []engine.HistorySearchQuery {
+func (d *viewState) searchRelaxationQueries() []engineapi.HistorySearchQuery {
 	if !d.hasActiveSearchOrFilter() || d.unsupportedSearch() {
 		return nil
 	}
 	cands := d.buildRelaxationCandidates()
-	queries := make([]engine.HistorySearchQuery, 0, len(cands))
+	queries := make([]engineapi.HistorySearchQuery, 0, len(cands))
 	for _, r := range cands {
 		queries = append(queries, r.query)
 	}

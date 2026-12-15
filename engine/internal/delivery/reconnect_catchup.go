@@ -6,8 +6,6 @@ import (
 
 	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/fault"
-	"github.com/uniclipboard/unic/engine/internal/ids"
-	"github.com/uniclipboard/unic/engine/internal/operations"
 	"github.com/uniclipboard/unic/engine/internal/policy"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 	"github.com/uniclipboard/unic/internal/audit"
@@ -83,7 +81,7 @@ func (b *PeerBackend) requestCatchup(ctx context.Context, peer, conn, token stri
 		s.rt.Unlock()
 		return "sync_disabled"
 	}
-	if !s.pol.BackendPolicyLocked(b.id).ForBinding(policy.Receive, binding.Policy).Text {
+	if !policy.ForBinding(s.pol.BackendPolicyLocked(b.id), policy.Receive, binding.Policy).Text {
 		s.rt.Unlock()
 		return "policy_blocked"
 	}
@@ -104,7 +102,7 @@ func (b *PeerBackend) requestCatchup(ctx context.Context, peer, conn, token stri
 	s.rt.Unlock()
 
 	traceID := s.obs.RecordCatchupDecision(peer, "requested")
-	s.inbound.RememberCatchup(ids.Device(peer), c.ID, c.Sequence, sess.Baseline, traceID, expiresAt)
+	s.inbound.RememberCatchup(api.DeviceID(peer), c.ID, c.Sequence, sess.Baseline, traceID, expiresAt)
 	return "requested"
 }
 
@@ -147,15 +145,15 @@ func (b *PeerBackend) queueCatchup(ctx context.Context, peer, conn, token string
 	if candidate.ID != c.ID || candidate.Sequence != c.Sequence {
 		return "candidate_unavailable"
 	}
-	hid := ids.History(candidate.HistoryID)
+	hid := api.HistoryID(candidate.HistoryID)
 	body, failure := s.hist.LoadContent(string(hid), true)
 	if failure != nil {
 		return "candidate_unavailable"
 	}
 	defer s.cs.Drop(body)
 	req := DispatchRequest{
-		Origin: operations.OriginClipboard, HistoryID: hid, ReconnectCatchup: true,
-		RequestID: ids.Request(wire.NewID()), BackendIDs: []api.PluginID{b.id}, DeviceIDs: []ids.Device{ids.Device(peer)},
+		Origin: api.OriginClipboard, HistoryID: hid, ReconnectCatchup: true,
+		RequestID: api.RequestID(wire.NewID()), BackendIDs: []api.PluginID{b.id}, DeviceIDs: []api.DeviceID{api.DeviceID(peer)},
 		AuditTrigger: audit.TriggerReconnectCatchup,
 	}
 	trace, attempt := s.obs.StartSubmission(s.obs.Generation(), "local_system", "observe", hid, body)
@@ -169,7 +167,7 @@ func (b *PeerBackend) queueCatchup(ctx context.Context, peer, conn, token string
 	}
 	disposition, syncErr := prepared.Disposition, prepared.SyncError
 	if commitErr != nil {
-		disposition, syncErr = operations.SyncFailed, commitErr
+		disposition, syncErr = api.SyncFailed, commitErr
 	}
 	s.obs.RecordSyncSkipped(trace, attempt, req.AuditTrigger, disposition, syncErr, "")
 	return "failed"
@@ -182,18 +180,18 @@ func (b *PeerBackend) authorizeCatchupSend(ctx context.Context, peer string, v B
 	s, _ := b.Snapshot(v.ReconnectCatchup.Connection)
 	current := s.Peer == peer && s.Active()
 	if !current {
-		return fault.New(fault.Unavailable, "catch-up request session ended")
+		return fault.New(api.CodeUnavailable, "catch-up request session ended")
 	}
 	binding, _, ok := b.TrustedBinding(peer)
 	if !ok || !binding.SyncEnabled {
-		return fault.New(fault.PermissionDenied, "catch-up peer is no longer authorized")
+		return fault.New(api.CodePermissionDenied, "catch-up peer is no longer authorized")
 	}
 	if b.catchupSendRestriction(binding) != "" {
-		return fault.New(fault.SyncDisabled, "automatic text sync is paused")
+		return fault.New(api.CodeSyncDisabled, "automatic text sync is paused")
 	}
 	candidate, err := b.s.CatchupCandidate(ctx, binding)
 	if err != nil || candidate.ID != v.ReconnectCatchup.ID || candidate.Sequence != v.SendSeq {
-		return fault.New(fault.Conflict, "catch-up candidate is unavailable")
+		return fault.New(api.CodeConflict, "catch-up candidate is unavailable")
 	}
 	return nil
 }
@@ -206,7 +204,7 @@ func (b *PeerBackend) catchupSendRestriction(binding store.Binding) string {
 	if s.rt.NeedRunningLocked() != nil || !sy.Enabled || !sy.Automatic || !binding.SyncEnabled {
 		return "sync_disabled"
 	}
-	if !s.pol.BackendPolicyLocked(b.id).ForBinding(policy.Send, binding.Policy).Text {
+	if !policy.ForBinding(s.pol.BackendPolicyLocked(b.id), policy.Send, binding.Policy).Text {
 		return "policy_blocked"
 	}
 	return ""

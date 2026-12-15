@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/internal/plugins/tailcat"
 	"github.com/uniclipboard/unic/internal/relayclient"
@@ -57,7 +58,7 @@ func TestRelaySharedWorkerE2E(t *testing.T) {
 		tr := newDeviceInfoTestTransport(t)
 		settings := DefaultSettings()
 		settings.Sync.LanDirect.Enabled = false
-		settings.Sync.Relay = RelaySyncSettings{Enabled: true, URL: workerOrigin, MaxBytes: 8 << 20}
+		settings.Sync.Relay = api.RelaySyncSettings{Enabled: true, URL: workerOrigin, MaxBytes: 8 << 20}
 		e, err := New(ctx, Options{
 			DataDir: t.TempDir(), Settings: settings, Plugins: []PluginInstance{{Plugin: tailcat.NewOn(tr), Builtin: true}},
 			configureRelayClient: func(cfg *relayclient.Config) { *cfg = relayConfig },
@@ -69,7 +70,7 @@ func TestRelaySharedWorkerE2E(t *testing.T) {
 	}
 	sender, net := newPeer()
 	var recipients []*Engine
-	var ids []DeviceID
+	var ids []api.DeviceID
 	for range 4 {
 		receiver, network := newPeer()
 		recipients = append(recipients, receiver)
@@ -86,7 +87,7 @@ func TestRelaySharedWorkerE2E(t *testing.T) {
 			return aErr == nil && bErr == nil && a.Shared && b.Shared
 		})
 		network.SetBlocked(true)
-		labMust(t, receiver.SetRuntimeState(ctx, RuntimeSuspended))
+		labMust(t, receiver.SetRuntimeState(ctx, api.RuntimeSuspended))
 	}
 	net.SetBlocked(true)
 	for _, id := range ids {
@@ -105,7 +106,7 @@ func TestRelaySharedWorkerE2E(t *testing.T) {
 		}}})
 		labMust(t, err)
 		defer func() { _ = sender.ReleaseContent(ctx, lease.LeaseID) }()
-		res, err := sender.CommitContent(ctx, CommitRequest{RequestID: RequestID(name), LeaseID: lease.LeaseID, DeviceIDs: ids})
+		res, err := sender.CommitContent(ctx, api.CommitRequest{RequestID: api.RequestID(name), LeaseID: lease.LeaseID, DeviceIDs: ids})
 		labMust(t, err)
 		if name == "shared.bin" {
 			verifySharedIntermediateProgress(t, sender, res.OperationID, ids)
@@ -116,7 +117,7 @@ func TestRelaySharedWorkerE2E(t *testing.T) {
 			t.Fatalf("reported %d targets, want %d", len(op.Targets), len(ids))
 		}
 		for _, target := range op.Targets {
-			if target.State != TargetSent || target.ReceiptStage != ReceiptStageRelayStored {
+			if target.State != api.TargetSent || target.ReceiptStage != api.ReceiptStageRelayStored {
 				t.Fatalf("shared send status = %s, %s, %v", target.State, target.ReceiptStage, target.Error)
 			}
 		}
@@ -136,7 +137,7 @@ func TestRelaySharedWorkerE2E(t *testing.T) {
 		t.Helper()
 		// Claim and durably ACK each device before the next one comes online.
 		for _, receiver := range recipients {
-			labMust(t, receiver.SetRuntimeState(ctx, RuntimeActive))
+			labMust(t, receiver.SetRuntimeState(ctx, api.RuntimeActive))
 			labUntil(t, 10*time.Second, "independent durable file receipt", func() bool {
 				return receivedSharedFile(ctx, receiver, name, want)
 			})
@@ -148,7 +149,7 @@ func TestRelaySharedWorkerE2E(t *testing.T) {
 				listing, err := relay.ListTransfers(ctx, receiver.ident, mailbox.ID)
 				return err == nil && len(listing) == 0
 			})
-			labMust(t, receiver.SetRuntimeState(ctx, RuntimeSuspended))
+			labMust(t, receiver.SetRuntimeState(ctx, api.RuntimeSuspended))
 		}
 	}
 
@@ -172,7 +173,7 @@ func TestRelaySharedWorkerE2E(t *testing.T) {
 	verifySharedSendSupersession(t, sender, control, ids)
 }
 
-func verifySharedIntermediateProgress(t *testing.T, sender *Engine, id OperationID, ids []DeviceID) {
+func verifySharedIntermediateProgress(t *testing.T, sender *Engine, id api.OperationID, ids []api.DeviceID) {
 	t.Helper()
 	labUntil(t, 10*time.Second, "partial progress on every shared target", func() bool {
 		op, err := sender.GetOperation(t.Context(), id)
@@ -181,12 +182,12 @@ func verifySharedIntermediateProgress(t *testing.T, sender *Engine, id Operation
 		}
 		return !slices.ContainsFunc(op.Targets, func(target TargetStatus) bool {
 			p := target.Progress
-			return target.State != TargetSending || p == nil || p.BytesSent <= 0 || p.BytesSent >= p.TotalBytes
+			return target.State != api.TargetSending || p == nil || p.BytesSent <= 0 || p.BytesSent >= p.TotalBytes
 		})
 	})
 }
 
-func verifySharedSendSupersession(t *testing.T, sender *Engine, control *http.Client, ids []DeviceID) {
+func verifySharedSendSupersession(t *testing.T, sender *Engine, control *http.Client, ids []api.DeviceID) {
 	t.Helper()
 	ctx := t.Context()
 	target := ids[0]
@@ -200,7 +201,7 @@ func verifySharedSendSupersession(t *testing.T, sender *Engine, control *http.Cl
 	startAutoBaseline(t, sender, "shared-worker")
 	copied := "automatic clipboard before explicit send"
 	auto := observeAutoContent(t, sender, "shared-worker", 2, ContentInput{
-		Representations: []RepresentationInput{{MIME: MimeText, Size: int64(len(copied)), Reader: strings.NewReader(copied)}},
+		Representations: []api.RepresentationInput{{MIME: MimeText, Size: int64(len(copied)), Reader: strings.NewReader(copied)}},
 	})
 	labUntil(t, 10*time.Second, "blocked shared upload", func() bool {
 		var balance workerBalance
@@ -208,11 +209,11 @@ func verifySharedSendSupersession(t *testing.T, sender *Engine, control *http.Cl
 	})
 	replacement := importText(t, sender, "explicit replacement")
 	id, err := sender.SubmitContent(ctx, SubmitRequest{
-		RequestID: "replace-shared", Origin: OriginExplicit, LeaseID: replacement.LeaseID, DeviceIDs: []DeviceID{target},
+		RequestID: "replace-shared", Origin: api.OriginExplicit, LeaseID: replacement.LeaseID, DeviceIDs: []api.DeviceID{target},
 	})
 	labMust(t, err)
 	op := waitSend(t, sender, id)
-	if len(op.Targets) != 1 || op.Targets[0].ReceiptStage != ReceiptStageRelayStored {
+	if len(op.Targets) != 1 || op.Targets[0].ReceiptStage != api.ReceiptStageRelayStored {
 		t.Fatal("new send did not finish while other recipients' shared upload was blocked")
 	}
 	labMust(t, workerControl(control, http.MethodPost, "/put/release", nil, nil))
@@ -225,10 +226,10 @@ func verifySharedSendSupersession(t *testing.T, sender *Engine, control *http.Cl
 	for _, status := range statuses {
 		if status.TargetID == string(target) {
 			found = true
-			if status.State != TargetSuperseded {
+			if status.State != api.TargetSuperseded {
 				t.Fatalf("replaced target state = %s, want superseded", status.State)
 			}
-		} else if status.ReceiptStage != ReceiptStageRelayStored {
+		} else if status.ReceiptStage != api.ReceiptStageRelayStored {
 			t.Fatal("replacing one peer canceled another peer's shared delivery")
 		}
 	}
@@ -276,7 +277,7 @@ func (f *sharedWorkerFaults) RoundTrip(req *http.Request) (*http.Response, error
 	return nil, errors.New("fixture dropped the successful response")
 }
 
-func sharedTestPeerOnline(b *delivery.PeerBackend, id DeviceID) bool {
+func sharedTestPeerOnline(b *delivery.PeerBackend, id api.DeviceID) bool {
 	return b.Connected(string(id))
 }
 
@@ -293,7 +294,7 @@ func receivedSharedFile(ctx context.Context, receiver *Engine, name string, want
 	return false
 }
 
-func matchesSharedFile(ctx context.Context, receiver *Engine, id HistoryID, name string, want [32]byte) bool {
+func matchesSharedFile(ctx context.Context, receiver *Engine, id api.HistoryID, name string, want [32]byte) bool {
 	lease, err := receiver.RetainHistoryContent(ctx, id)
 	if err != nil {
 		return false

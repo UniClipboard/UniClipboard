@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clipboardintegration"
 	"github.com/uniclipboard/unic/internal/plugins/tailcat"
 	"github.com/uniclipboard/unic/internal/relayserver"
@@ -65,9 +66,9 @@ func TestAutomaticClipboardIgnoresStaleReceiptFromAnotherPeerE2E(t *testing.T) {
 	senderNetwork, receiverNetwork := newToggleTransport(), newToggleTransport()
 	sender := startRelayTestEngine(t, "First sender", server.URL, true, 10<<20, senderNetwork)
 	receiver := startRelayTestEngineWithPlugin(t, "Receiver", server.URL, true, 10<<20, tailcat.NewOn(receiverNetwork), engine.Options{
-		HostCapabilities: engine.HostCapabilities{
+		HostCapabilities: engineapi.HostCapabilities{
 			ReadFormats: []string{engine.MimeText}, WriteFormats: []string{engine.MimeText},
-			Observe: engine.AbilityAvailable, Apply: engine.AbilityAvailable,
+			Observe: engineapi.AbilityAvailable, Apply: engineapi.AbilityAvailable,
 		},
 	})
 	other := startRelayTestEngine(t, "Other sender", server.URL, true, 10<<20, newToggleTransport())
@@ -77,17 +78,17 @@ func TestAutomaticClipboardIgnoresStaleReceiptFromAnotherPeerE2E(t *testing.T) {
 		devices, err := sender.ListDevices(ctx)
 		return err == nil && len(devices) == 1 && len(devices[0].Bindings) > 0 && devices[0].Bindings[0].RelayRouteReady
 	})
-	send := func(source *engine.Engine, body string, route engine.TransportRoute, receipt engine.ReceiptStage) {
+	send := func(source *engine.Engine, body string, route engineapi.TransportRoute, receipt engineapi.ReceiptStage) {
 		t.Helper()
-		content, err := source.ImportContent(ctx, engine.ContentInput{Representations: []engine.RepresentationInput{
+		content, err := source.ImportContent(ctx, engine.ContentInput{Representations: []engineapi.RepresentationInput{
 			{MIME: engine.MimeText, Size: int64(len(body)), Reader: strings.NewReader(body)},
 		}})
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer func() { _ = source.ReleaseContent(ctx, content.LeaseID) }()
-		result, err := source.CommitContent(ctx, engine.CommitRequest{
-			RequestID: engine.RequestID(body), LeaseID: content.LeaseID, DeviceIDs: []engine.DeviceID{engine.DeviceID(receiverID)},
+		result, err := source.CommitContent(ctx, engineapi.CommitRequest{
+			RequestID: engineapi.RequestID(body), LeaseID: content.LeaseID, DeviceIDs: []engineapi.DeviceID{engineapi.DeviceID(receiverID)},
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -105,19 +106,19 @@ func TestAutomaticClipboardIgnoresStaleReceiptFromAnotherPeerE2E(t *testing.T) {
 
 	const older, newer, otherText = "peer-order-A", "peer-order-C", "peer-order-D"
 	senderNetwork.SetBlocked(true)
-	if err := receiver.SetRuntimeState(ctx, engine.RuntimeSuspended); err != nil {
+	if err := receiver.SetRuntimeState(ctx, engineapi.RuntimeSuspended); err != nil {
 		t.Fatal(err)
 	}
 	waitUntil(t, 5*time.Second, "sender offline with Relay ready", func() bool {
 		devices, err := sender.ListDevices(ctx)
 		return err == nil && len(devices) == 1 && len(devices[0].Bindings) > 0 &&
-			devices[0].Bindings[0].RelayRouteReady && devices[0].Bindings[0].Connection != engine.Connected
+			devices[0].Bindings[0].RelayRouteReady && devices[0].Bindings[0].Connection != engineapi.Connected
 	})
-	send(sender, older, engine.RouteRelay, engine.ReceiptStageRelayStored)
+	send(sender, older, engineapi.RouteRelay, engineapi.ReceiptStageRelayStored)
 	record("A stored on Relay before either P2P send")
 
 	senderNetwork.SetBlocked(false)
-	if err := receiver.SetRuntimeState(ctx, engine.RuntimeActive); err != nil {
+	if err := receiver.SetRuntimeState(ctx, engineapi.RuntimeActive); err != nil {
 		t.Fatal(err)
 	}
 	if err := sender.NotifyNetworkChanged(ctx); err != nil {
@@ -131,7 +132,7 @@ func TestAutomaticClipboardIgnoresStaleReceiptFromAnotherPeerE2E(t *testing.T) {
 	for _, source := range []*engine.Engine{sender, other} {
 		waitUntil(t, 5*time.Second, "P2P reconnected", func() bool {
 			devices, err := source.ListDevices(ctx)
-			return err == nil && len(devices) == 1 && len(devices[0].Bindings) > 0 && devices[0].Bindings[0].Connection == engine.Connected
+			return err == nil && len(devices) == 1 && len(devices[0].Bindings) > 0 && devices[0].Bindings[0].Connection == engineapi.Connected
 		})
 	}
 
@@ -154,7 +155,7 @@ func TestAutomaticClipboardIgnoresStaleReceiptFromAnotherPeerE2E(t *testing.T) {
 		})
 	}
 	stopAfterC := startAdapter()
-	send(sender, newer, engine.RouteP2P, engine.ReceiptStageRemoteReceived)
+	send(sender, newer, engineapi.RouteP2P, engineapi.ReceiptStageRemoteReceived)
 	waitClipboard(newer)
 	waitUntil(t, 4*time.Second, "C applied and dismissed", func() bool {
 		receipts, err := receiver.ListReceived(ctx)
@@ -163,13 +164,13 @@ func TestAutomaticClipboardIgnoresStaleReceiptFromAnotherPeerE2E(t *testing.T) {
 	stopAfterC()
 	record("C applied over P2P and dismissed; adapter paused without restarting the receiver")
 
-	send(other, otherText, engine.RouteP2P, engine.ReceiptStageRemoteReceived)
+	send(other, otherText, engineapi.RouteP2P, engineapi.ReceiptStageRemoteReceived)
 	waitForHistoryText(t, receiver, otherID, otherText, 2)
 	releaseDownload()
 	waitForHistoryText(t, receiver, senderID, older, 3)
 	receipts, err := receiver.ListReceived(ctx)
-	if err != nil || len(receipts) != 2 || !receipts[0].AutoApplySuperseded || receipts[0].PeerID != engine.DeviceID(senderID) ||
-		receipts[0].ApplyState != engine.ApplyAvailable || receipts[1].AutoApplySuperseded || receipts[1].PeerID != engine.DeviceID(otherID) {
+	if err != nil || len(receipts) != 2 || !receipts[0].AutoApplySuperseded || receipts[0].PeerID != engineapi.DeviceID(senderID) ||
+		receipts[0].ApplyState != engineapi.ApplyAvailable || receipts[1].AutoApplySuperseded || receipts[1].PeerID != engineapi.DeviceID(otherID) {
 		t.Fatalf("expected stale A at the head and eligible D next, got %+v (%v)", receipts, err)
 	}
 	record("late A remains in history and is first in received order; the other device's D is eligible")
@@ -178,7 +179,7 @@ func TestAutomaticClipboardIgnoresStaleReceiptFromAnotherPeerE2E(t *testing.T) {
 	waitClipboard(otherText)
 	waitUntil(t, 4*time.Second, "D applied and A retained", func() bool {
 		remaining, err := receiver.ListReceived(ctx)
-		return err == nil && len(remaining) == 1 && remaining[0].ReceiptID == receipts[0].ReceiptID && remaining[0].ApplyState == engine.ApplyAvailable
+		return err == nil && len(remaining) == 1 && remaining[0].ReceiptID == receipts[0].ReceiptID && remaining[0].ApplyState == engineapi.ApplyAvailable
 	})
 	record("D applied to the clipboard; A remains available for manual apply")
 }

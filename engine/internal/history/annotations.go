@@ -2,7 +2,6 @@ package history
 
 import (
 	"cmp"
-	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
@@ -19,27 +18,10 @@ import (
 	"github.com/uniclipboard/unic/plugin/rpc"
 )
 
-// AnnotationAsset describes one binary attachment owned by an annotation.
-type AnnotationAsset struct {
-	Key  string `json:"key"`
-	MIME string `json:"mime"`
-	Size int64  `json:"size"`
-}
-
-// Annotation is one persisted derived annotation for a history record.
-type Annotation struct {
-	PluginID      api.PluginID      `json:"plugin_id"`
-	Type          string            `json:"type"`
-	PluginVersion string            `json:"plugin_version"`
-	Payload       json.RawMessage   `json:"payload"`
-	Assets        []AnnotationAsset `json:"assets,omitempty"`
-	UpdatedAtMs   int64             `json:"updated_at_ms"`
-}
-
 // ListAnnotations returns persisted annotations ordered by plugin priority.
-func (h *Records) ListAnnotations(id string, pluginOrder map[api.PluginID]int) ([]Annotation, *fault.Error) {
+func (h *Records) ListAnnotations(id string, pluginOrder map[api.PluginID]int) ([]api.HistoryAnnotation, *fault.Error) {
 	if id == "" {
-		return nil, fault.New(fault.InvalidArgument, "history ID is required")
+		return nil, fault.New(api.CodeInvalidArgument, "history ID is required")
 	}
 	h.Visibility.RLock()
 	anns, err := h.db.ListAnnotations(id, Now().UnixMilli())
@@ -47,9 +29,9 @@ func (h *Records) ListAnnotations(id string, pluginOrder map[api.PluginID]int) (
 	if err != nil {
 		return nil, StoreError(err)
 	}
-	out := make([]Annotation, 0, len(anns))
+	out := make([]api.HistoryAnnotation, 0, len(anns))
 	for _, a := range anns {
-		ha := Annotation{
+		ha := api.HistoryAnnotation{
 			PluginID:      api.PluginID(a.PluginID),
 			Type:          a.Type,
 			PluginVersion: a.PluginVersion,
@@ -57,7 +39,7 @@ func (h *Records) ListAnnotations(id string, pluginOrder map[api.PluginID]int) (
 			UpdatedAtMs:   a.UpdatedMs,
 		}
 		for _, asset := range a.Assets {
-			ha.Assets = append(ha.Assets, AnnotationAsset{
+			ha.Assets = append(ha.Assets, api.HistoryAnnotationAsset{
 				Key: asset.Key, MIME: asset.MIME, Size: asset.ByteSize,
 			})
 		}
@@ -67,7 +49,7 @@ func (h *Records) ListAnnotations(id string, pluginOrder map[api.PluginID]int) (
 		return out, nil
 	}
 	rank := func(pid api.PluginID) int { return cmp.Or(pluginOrder[pid], len(pluginOrder)+1) }
-	slices.SortStableFunc(out, func(a, b Annotation) int {
+	slices.SortStableFunc(out, func(a, b api.HistoryAnnotation) int {
 		return cmp.Or(rank(a.PluginID)-rank(b.PluginID), cmp.Compare(a.PluginID, b.PluginID), strings.Compare(a.Type, b.Type))
 	})
 	return out, nil
@@ -91,9 +73,9 @@ func (f *heldBlobFile) Close() error {
 
 // OpenAnnotationAsset streams one persisted annotation binary asset while
 // pinning its blob against concurrent deletion.
-func (h *Records) OpenAnnotationAsset(id string, pluginID api.PluginID, annType, assetKey string) (io.ReadCloser, AnnotationAsset, *fault.Error) {
+func (h *Records) OpenAnnotationAsset(id string, pluginID api.PluginID, annType, assetKey string) (io.ReadCloser, api.HistoryAnnotationAsset, *fault.Error) {
 	if id == "" || pluginID == "" || !rpc.ValidAnnotationType(annType) || !rpc.ValidEnrichAssetKey(assetKey) {
-		return nil, AnnotationAsset{}, fault.New(fault.InvalidArgument, "invalid annotation asset parameters")
+		return nil, api.HistoryAnnotationAsset{}, fault.New(api.CodeInvalidArgument, "invalid annotation asset parameters")
 	}
 	h.Visibility.RLock()
 	defer h.Visibility.RUnlock()
@@ -101,19 +83,19 @@ func (h *Records) OpenAnnotationAsset(id string, pluginID api.PluginID, annType,
 	defer h.Writer.Unlock()
 	asset, err := h.db.GetAnnotationAsset(id, string(pluginID), annType, assetKey, Now().UnixMilli())
 	if err != nil {
-		return nil, AnnotationAsset{}, StoreError(err)
+		return nil, api.HistoryAnnotationAsset{}, StoreError(err)
 	}
 	if asset.Blob == "" {
-		return nil, AnnotationAsset{}, fault.New(fault.NotFound, "annotation asset not found")
+		return nil, api.HistoryAnnotationAsset{}, fault.New(api.CodeNotFound, "annotation asset not found")
 	}
 	ref := content.PayloadRef{Blob: asset.Blob}
 	h.content.Blobs.Hold(ref, asset.ByteSize)
 	f, err := os.Open(h.content.Blobs.Path(asset.Blob))
 	if err != nil {
 		h.content.Blobs.Release(ref)
-		return nil, AnnotationAsset{}, fault.New(fault.ResourceExpired, "annotation asset unavailable")
+		return nil, api.HistoryAnnotationAsset{}, fault.New(api.CodeResourceExpired, "annotation asset unavailable")
 	}
-	meta := AnnotationAsset{Key: asset.Key, MIME: asset.MIME, Size: asset.ByteSize}
+	meta := api.HistoryAnnotationAsset{Key: asset.Key, MIME: asset.MIME, Size: asset.ByteSize}
 	return &heldBlobFile{File: f, tracker: h.content.Blobs, ref: ref}, meta, nil
 }
 

@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/internal/store"
@@ -185,11 +186,11 @@ func StoreError(err error) *fault.Error {
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return fault.Context(err)
 	case errors.Is(err, store.ErrNotFound):
-		return fault.New(fault.NotFound, "no such history item")
+		return fault.New(api.CodeNotFound, "no such history item")
 	case errors.Is(err, store.ErrConflict):
-		return fault.New(fault.Conflict, "the history item changed; reload it")
+		return fault.New(api.CodeConflict, "the history item changed; reload it")
 	}
-	return fault.Retryable(fault.New(fault.Unavailable, "the history database failed"))
+	return fault.Retryable(fault.New(api.CodeUnavailable, "the history database failed"))
 }
 
 // Get does not acquire a publication lock. A caller retaining parts must
@@ -218,7 +219,7 @@ func (h *Records) Touch(id string) bool {
 
 func checkRevision(id string, expected uint64) *fault.Error {
 	if id == "" || expected == 0 {
-		return fault.New(fault.InvalidArgument, "ID and a non-zero ExpectedRevision are required")
+		return fault.New(api.CodeInvalidArgument, "ID and a non-zero ExpectedRevision are required")
 	}
 	return nil
 }
@@ -228,7 +229,7 @@ func (h *Records) Update(id string, expected uint64, newTags *[]string, expires 
 		return store.HistoryItem{}, false, err
 	}
 	if newTags == nil && expires == nil {
-		return store.HistoryItem{}, false, fault.New(fault.InvalidArgument, "nothing to update")
+		return store.HistoryItem{}, false, fault.New(api.CodeInvalidArgument, "nothing to update")
 	}
 	now := Now().UnixMilli()
 	var tags *[]string
@@ -240,7 +241,7 @@ func (h *Records) Update(id string, expected uint64, newTags *[]string, expires 
 		tags = &n
 	}
 	if x := expires; x != nil && (*x < 0 || (*x > 0 && *x <= now)) {
-		return store.HistoryItem{}, false, fault.New(fault.InvalidArgument, "ExpiresAtMs must be 0 or in the future")
+		return store.HistoryItem{}, false, fault.New(api.CodeInvalidArgument, "ExpiresAtMs must be 0 or in the future")
 	}
 	h.Writer.Lock()
 	it, changed, _, err := h.db.UpdateHistory(id, expected, tags, expires, now)
@@ -274,7 +275,7 @@ func (h *Records) Delete(id string, expected uint64) *fault.Error {
 
 func (h *Records) ImportTags(names []string) error {
 	if !h.hooks.MigrationMode {
-		return fault.New(fault.InvalidState, "tag import requires an offline migration session")
+		return fault.New(api.CodeInvalidState, "tag import requires an offline migration session")
 	}
 	tags, err := NormalizeTags(names)
 	if err != nil {
@@ -309,7 +310,7 @@ func (h *Records) LookupImport(source, record string) (string, bool, *fault.Erro
 // Check idempotency before tags or content. Known entries consume no readers.
 func (h *Records) CheckImportLocked(source, record string, created, updated int64) (string, bool, *fault.Error) {
 	if source == "" || len(source) > 256 || record == "" || len(record) > 256 || created < 0 || updated < 0 {
-		return "", false, fault.New(fault.InvalidArgument, "invalid history import metadata")
+		return "", false, fault.New(api.CodeInvalidArgument, "invalid history import metadata")
 	}
 	return h.LookupImport(source, record)
 }

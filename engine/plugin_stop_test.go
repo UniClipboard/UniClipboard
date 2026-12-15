@@ -2,6 +2,8 @@ package engine
 
 import (
 	"testing"
+
+	"github.com/uniclipboard/unic/engine/api"
 )
 
 func TestStopExternalPluginLiveAndRestart(t *testing.T) {
@@ -10,7 +12,7 @@ func TestStopExternalPluginLiveAndRestart(t *testing.T) {
 
 	in := chanInstanceID("example.livestop")
 	var enabled bool
-	if err := n.e.StartExternalPlugin(bg, in, DefaultSettings().BackendPolicies[BackendTailcat], func() error {
+	if err := n.e.StartExternalPlugin(bg, in, DefaultSettings().BackendPolicies[api.BackendTailcat], func() error {
 		enabled = true
 		return nil
 	}); err != nil {
@@ -35,7 +37,7 @@ func TestStopExternalPluginLiveAndRestart(t *testing.T) {
 	}
 
 	// Start live again: verifies dirLock was released and re-registration succeeds.
-	if err := n.e.StartExternalPlugin(bg, in, DefaultSettings().BackendPolicies[BackendTailcat], func() error {
+	if err := n.e.StartExternalPlugin(bg, in, DefaultSettings().BackendPolicies[api.BackendTailcat], func() error {
 		enabled = true
 		return nil
 	}); err != nil {

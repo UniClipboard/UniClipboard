@@ -24,6 +24,7 @@ import (
 
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
@@ -140,7 +141,7 @@ func scenarioIncrementalBrowsing(t *testing.T) {
 		t.Fatal(e)
 	}
 	imported := "Imported migration marker"
-	_, e = importer.ImportHistory(ctx, engine.HistoryImportRequest{Source: "acceptance", RecordID: "1", CreatedAtMs: time.Now().Add(-48 * time.Hour).UnixMilli(), Content: engine.ContentInput{Representations: []engine.RepresentationInput{{MIME: "text/plain", Size: int64(len(imported)), Reader: strings.NewReader(imported)}}}})
+	_, e = importer.ImportHistory(ctx, engine.HistoryImportRequest{Source: "acceptance", RecordID: "1", CreatedAtMs: time.Now().Add(-48 * time.Hour).UnixMilli(), Content: engine.ContentInput{Representations: []engineapi.RepresentationInput{{MIME: "text/plain", Size: int64(len(imported)), Reader: strings.NewReader(imported)}}}})
 	if e != nil {
 		t.Fatal(e)
 	}

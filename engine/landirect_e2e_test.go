@@ -9,23 +9,25 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/uniclipboard/unic/engine/api"
 )
 
 type lanTestFile string
 
 func (f lanTestFile) PersistentRef() string { return string(f) }
 
-func (f lanTestFile) Open(_ context.Context) (io.ReadCloser, FileMeta, error) {
+func (f lanTestFile) Open(_ context.Context) (io.ReadCloser, api.FileMeta, error) {
 	file, err := os.Open(string(f))
 	if err != nil {
-		return nil, FileMeta{}, err
+		return nil, api.FileMeta{}, err
 	}
 	info, err := file.Stat()
 	if err != nil {
 		_ = file.Close()
-		return nil, FileMeta{}, err
+		return nil, api.FileMeta{}, err
 	}
-	return file, FileMeta{Size: info.Size(), Version: fmt.Sprint(info.ModTime().UnixNano())}, nil
+	return file, api.FileMeta{Size: info.Size(), Version: fmt.Sprint(info.ModTime().UnixNano())}, nil
 }
 
 // Exercise ordinary file inspection even on machines without a LAN interface.
@@ -34,7 +36,7 @@ func TestLANDirectFilePolicyEndToEnd(t *testing.T) {
 	a, b := pairedPair(t, nil)
 	updateSettings(t, a.e, func(s *Settings) {
 		s.Sync.CrossNetworkFileMaxBytes = 1
-		policy(BackendTailcat, func(p *BackendSyncPolicy) { p.Files = false })(s)
+		policy(api.BackendTailcat, func(p *api.BackendSyncPolicy) { p.Files = false })(s)
 	})
 	h, err := a.e.ImportContent(bg, ContentInput{Files: []FileInput{fileIn("batch.bin", "ab")}})
 	if err != nil {
@@ -42,14 +44,14 @@ func TestLANDirectFilePolicyEndToEnd(t *testing.T) {
 	}
 	defer func() { _ = a.e.ReleaseContent(bg, h.LeaseID) }()
 	id, err := a.e.SubmitContent(bg, SubmitRequest{
-		RequestID: "lan-file-policy", LeaseID: h.LeaseID, Origin: OriginExplicit, DeviceIDs: []DeviceID{selfID(b.e)},
+		RequestID: "lan-file-policy", LeaseID: h.LeaseID, Origin: api.OriginExplicit, DeviceIDs: []api.DeviceID{selfID(b.e)},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	op := waitSend(t, a.e, id)
-	if op.Outcome != OutcomeFailed || len(op.Targets) != 1 || op.Targets[0].TransportRoute != RouteLANDirect ||
-		op.Targets[0].Error == nil || op.Targets[0].Error.Code != CodeSyncDisabled || len(received(b.e)) != 0 {
+	if op.Outcome != api.OutcomeFailed || len(op.Targets) != 1 || op.Targets[0].TransportRoute != api.RouteLANDirect ||
+		op.Targets[0].Error == nil || op.Targets[0].Error.Code != api.CodeSyncDisabled || len(received(b.e)) != 0 {
 		t.Fatal("disabled file policy did not reject the LAN offer locally")
 	}
 	writeReceiveE2EReceipt(t, "lan-file-policy.json", map[string]any{
@@ -88,13 +90,13 @@ func TestLANDirectExplicitFilesEndToEnd(t *testing.T) {
 	ctx, cancel := context.WithTimeout(bg, 30*time.Second)
 	defer cancel()
 	id, err := a.e.SubmitContent(ctx, SubmitRequest{
-		RequestID: "explicit-lan-file-batch", LeaseID: h.LeaseID, Origin: OriginExplicit, DeviceIDs: []DeviceID{peer},
+		RequestID: "explicit-lan-file-batch", LeaseID: h.LeaseID, Origin: api.OriginExplicit, DeviceIDs: []api.DeviceID{peer},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	op := waitSend(t, a.e, id)
-	if op.Outcome != OutcomeSuccess || len(op.Targets) != 1 || op.Targets[0].TransportRoute != RouteLANDirect || op.Targets[0].ReceiptStage != ReceiptStageRemoteReceived {
+	if op.Outcome != api.OutcomeSuccess || len(op.Targets) != 1 || op.Targets[0].TransportRoute != api.RouteLANDirect || op.Targets[0].ReceiptStage != api.ReceiptStageRemoteReceived {
 		t.Fatalf("missing LAN Direct delivery receipt: %+v", op)
 	}
 	operations, err := b.e.ListOperations(ctx)
@@ -103,7 +105,7 @@ func TestLANDirectExplicitFilesEndToEnd(t *testing.T) {
 	}
 	var received bool
 	for _, operation := range operations {
-		if r := operation.Receive; r != nil && r.State == ReceiveCommitted && r.TransportRoute == RouteLANDirect {
+		if r := operation.Receive; r != nil && r.State == api.ReceiveCommitted && r.TransportRoute == api.RouteLANDirect {
 			received = true
 			break
 		}
@@ -123,13 +125,13 @@ func TestLANDirectExplicitFilesEndToEnd(t *testing.T) {
 	}
 	updateSettings(t, b.e, func(s *Settings) { s.Sync.Enabled = false })
 	paused, err := a.e.SubmitContent(ctx, SubmitRequest{
-		RequestID: "rejected-lan-file-batch", LeaseID: h.LeaseID, Origin: OriginExplicit, DeviceIDs: []DeviceID{peer},
+		RequestID: "rejected-lan-file-batch", LeaseID: h.LeaseID, Origin: api.OriginExplicit, DeviceIDs: []api.DeviceID{peer},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	rejected := waitSend(t, a.e, paused)
-	if rejected.Outcome != OutcomeFailed || len(rejected.Targets) != 1 || rejected.Targets[0].Error == nil || rejected.Targets[0].Error.Code != CodeSyncDisabled {
+	if rejected.Outcome != api.OutcomeFailed || len(rejected.Targets) != 1 || rejected.Targets[0].Error == nil || rejected.Targets[0].Error.Code != api.CodeSyncDisabled {
 		t.Fatalf("paused receiver did not reject the offer explicitly: %+v", rejected)
 	}
 	writeReceiveE2EReceipt(t, "lan-direct-explicit-transfer.json", map[string]any{

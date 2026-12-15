@@ -16,11 +16,12 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/sqldb"
 )
 
-func verifyReceiveTransferAudit(ctx context.Context, t *testing.T, c *api.Client, artifacts string, id engine.HistoryID, size int64) {
+func verifyReceiveTransferAudit(ctx context.Context, t *testing.T, c *api.Client, artifacts string, id engineapi.HistoryID, size int64) {
 	t.Helper()
 	query := engine.AuditListQuery{HistoryID: string(id), Origin: "remote"}
 	var detail engine.AuditTraceDetail
@@ -39,7 +40,7 @@ func verifyReceiveTransferAudit(ctx context.Context, t *testing.T, c *api.Client
 			break
 		}
 	}
-	if transfer == nil || transfer.Route != string(engine.RouteP2P) || transfer.DeliveryMode != string(engine.DeliveryLive) ||
+	if transfer == nil || transfer.Route != string(engineapi.RouteP2P) || transfer.DeliveryMode != string(engineapi.DeliveryLive) ||
 		transfer.Relay != nil || transfer.P2P == nil || transfer.P2P.Bytes != size ||
 		transfer.P2P.Chunks != nil || transfer.P2P.DurationMs == nil {
 		t.Fatalf("missing P2P stream evidence: %+v", transfer)
@@ -64,7 +65,7 @@ func verifyReceiveTransferAudit(ctx context.Context, t *testing.T, c *api.Client
 	t.Fatal("receiver audit export omitted P2P stream evidence")
 }
 
-func verifyAuditPhase2(t *testing.T, ctx context.Context, c *api.Client, home, artifacts string, historyID engine.HistoryID, sourceID, actionID string, setupGeneration func(string)) []string {
+func verifyAuditPhase2(ctx context.Context, t *testing.T, c *api.Client, home, artifacts string, historyID engineapi.HistoryID, sourceID, actionID string, setupGeneration func(string)) []string {
 	t.Helper()
 	checks := []string{}
 	hasStep := func(d engine.AuditTraceDetail, stepType string) bool {
@@ -215,7 +216,7 @@ func verifyAuditPhase2(t *testing.T, ctx context.Context, c *api.Client, home, a
 	var adapterGeneration string
 	need(t, c.AdapterCall(ctx, "", "register", nil, &adapterGeneration))
 	setupGeneration(adapterGeneration)
-	var late engine.ApplyTicket
+	var late engineapi.ApplyTicket
 	need(t, c.AdapterCall(ctx, adapterGeneration, "apply-history", engine.ApplyHistoryRequest{
 		HistoryID: historyID, ExpectedEpoch: "fixture-" + adapterGeneration, ExpectedSequence: 1,
 	}, &late))
@@ -256,7 +257,7 @@ func verifyAuditPhase2(t *testing.T, ctx context.Context, c *api.Client, home, a
 	if !hasStep(cleared, "audit.cleared") {
 		t.Fatal("clear did not return its durable receipt")
 	}
-	need(t, c.AdapterCall(ctx, adapterGeneration, "report", engine.ApplyResult{Token: late.Token, Outcome: engine.ApplyOutcomeFailed}, nil))
+	need(t, c.AdapterCall(ctx, adapterGeneration, "report", engineapi.ApplyResult{Token: late.Token, Outcome: engineapi.ApplyOutcomeFailed}, nil))
 	need(t, c.AdapterCall(ctx, adapterGeneration, "close", nil, nil))
 	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
 		t.Fatalf("read export after clear: %v", err)

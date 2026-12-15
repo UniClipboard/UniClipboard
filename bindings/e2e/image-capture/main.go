@@ -17,6 +17,7 @@ import (
 
 	"github.com/uniclipboard/unic/bindings/mobile"
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
 func must[T any](value T, err error) T {
@@ -147,8 +148,8 @@ func main() {
 		if mime == "image/jpeg" {
 			length = -1 // unknown provider length
 		}
-		handle := decode[engine.ContentHandle](must(m.ImportRepresentationSource(mime, "fixture-"+mime, 0, source{original, length})))
-		require(len(handle.Content.Parts) == 1 && handle.Content.Parts[0].Kind == engine.PartRepresentation &&
+		handle := decode[engineapi.ContentHandle](must(m.ImportRepresentationSource(mime, "fixture-"+mime, 0, source{original, length})))
+		require(len(handle.Content.Parts) == 1 && handle.Content.Parts[0].Kind == engineapi.PartRepresentation &&
 			handle.Content.Parts[0].MIME == mime, "source must remain an image representation")
 		result := decode[engine.SubmissionResult](must(m.CommitContent(nil, encode(map[string]any{
 			"request_id": "image-" + mime, "lease_id": handle.LeaseID, "local_only": true,
@@ -157,8 +158,8 @@ func main() {
 		if err := m.ReleaseContent(string(handle.LeaseID)); err != nil {
 			panic(err)
 		}
-		item := decode[engine.HistoryItem](must(m.GetHistoryItem(string(result.HistoryID))))
-		require(item.Kind == engine.HistoryImage, "image history kind changed")
+		item := decode[engineapi.HistoryItem](must(m.GetHistoryItem(string(result.HistoryID))))
+		require(item.Kind == engineapi.HistoryImage, "image history kind changed")
 		path := filepath.Join(root, "export-"+filepath.Base(mime))
 		_, err := m.ExportHistoryPartToFile(string(result.HistoryID), "image/", path)
 		if err != nil {

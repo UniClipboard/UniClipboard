@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -109,7 +110,7 @@ func auditPerfRoutes(mux *http.ServeMux, perf api.AuditPerfBackend) {
 			res.TotalMemorySeries = []uint64{}
 		}
 		if res.BackgroundWindow != nil && res.BackgroundWindow.Processes == nil {
-			res.BackgroundWindow.Processes = []engine.AuditBackgroundPerfProcess{}
+			res.BackgroundWindow.Processes = []engineapi.AuditBackgroundPerfProcess{}
 		}
 		reply(w, 200, res)
 	}), 8))
@@ -134,7 +135,7 @@ func auditPerfRoutes(mux *http.ServeMux, perf api.AuditPerfBackend) {
 			return
 		}
 		if res.Sessions == nil {
-			res.Sessions = []engine.AuditBackgroundPerfWindow{}
+			res.Sessions = []engineapi.AuditBackgroundPerfWindow{}
 		}
 		reply(w, 200, res)
 	}), 8))

@@ -53,7 +53,7 @@ func (b *PeerBackend) clipOf(v BackendView) rpc.Clip {
 	}
 	for i, p := range v.Set.Parts {
 		cp := rpc.ClipPart{Index: i, Size: rpc.U64(p.Desc.Size)}
-		if p.Desc.Kind == content.PartFile {
+		if p.Desc.Kind == api.PartFile {
 			cp.Kind, cp.Name = "file", p.Desc.Name
 		} else {
 			cp.Kind, cp.MIME = "representation", p.Desc.MIME
@@ -122,7 +122,7 @@ func (b *PeerBackend) Submit(ctx context.Context, v BackendView, h DispatchRepor
 	e := b.s
 	disp, ok := b.pb.(plugin.PeerDispatcher)
 	if !ok {
-		return false, fault.New(fault.Unsupported, "the backend cannot send")
+		return false, fault.New(api.CodeUnsupported, "the backend cannot send")
 	}
 	e.rt.Lock()
 	rerr := e.rt.NeedRunningLocked()
@@ -134,7 +134,7 @@ func (b *PeerBackend) Submit(ctx context.Context, v BackendView, h DispatchRepor
 	case rerr != nil:
 		return false, rerr
 	case paused:
-		return false, fault.New(fault.SyncDisabled, "sync is paused")
+		return false, fault.New(api.CodeSyncDisabled, "sync is paused")
 	}
 	targets, relayErr := b.destinations(v)
 	if len(targets) == 0 {
@@ -170,22 +170,22 @@ func (b *PeerBackend) Submit(ctx context.Context, v BackendView, h DispatchRepor
 	return true, nil
 }
 
-type transferFact = Fact[ReceiptStage, TransportRoute]
+type transferFact = Fact[api.ReceiptStage, api.TransportRoute]
 
-func (d *peerTarget) queueEvent(result observability.DiagnosticResult, code fault.Code) {
+func (d *peerTarget) queueEvent(result api.DiagnosticResult, code api.Code) {
 	wait := time.Since(d.queued)
-	d.b.s.obs.Diagnostic(context.Background(), observability.DiagnosticRecord{Stage: "send_queue", Result: result, Code: code, Backend: d.log.Backend(), ContentKind: d.log.Kind(), Duration: wait})
+	d.b.s.obs.Diagnostic(context.Background(), api.DiagnosticRecord{Stage: "send_queue", Result: result, Code: code, Backend: d.log.Backend(), ContentKind: d.log.Kind(), Duration: wait})
 	d.log.Queue(context.Background(), result, wait)
 }
 
 func (d *peerTarget) drop(err error) {
 	if errors.Is(err, ErrSuperseded) {
-		d.h.Report(d.key, Update{State: TargetSuperseded})
+		d.h.Report(d.key, Update{State: api.TargetSuperseded})
 		d.queueEvent("superseded", "")
 		return
 	}
-	d.h.Report(d.key, Update{State: TargetFailed, Cause: err})
-	d.queueEvent("cancelled", fault.Cancelled)
+	d.h.Report(d.key, Update{State: api.TargetFailed, Cause: err})
+	d.queueEvent("cancelled", api.CodeCancelled)
 }
 
 func (d *peerTarget) run(parent context.Context) {
@@ -201,68 +201,68 @@ func (d *peerTarget) run(parent context.Context) {
 	e := d.b.s
 	d.log.SetStarted(time.Now())
 	d.queueEvent("started", "")
-	d.h.Report(d.key, Update{State: TargetSending})
-	d.h.Report(d.key, Update{Progress: &TransferProgress{TotalBytes: d.view.Set.Total, PartCount: len(d.view.Set.Parts)}})
-	span, end := e.obs.StartSpan(e.obs.InheritTrace(ctx, d.view.TraceCtx), observability.TraceSpanSpec{Name: "unic.sync.send", Kind: observability.TraceSpanClient, Backend: d.log.Backend(), ContentKind: d.log.Kind()})
+	d.h.Report(d.key, Update{State: api.TargetSending})
+	d.h.Report(d.key, Update{Progress: &api.TransferProgress{TotalBytes: d.view.Set.Total, PartCount: len(d.view.Set.Parts)}})
+	span, end := e.obs.StartSpan(e.obs.InheritTrace(ctx, d.view.TraceCtx), api.TraceSpanSpec{Name: "unic.sync.send", Kind: api.TraceSpanClient, Backend: d.log.Backend(), ContentKind: d.log.Kind()})
 	d.clip.TraceParent = e.obs.TraceParent(span)
 	fact, err := d.send(ctx)
 	outcome, code := d.finish(ctx, fact, err)
 	if d.afterReceipt != nil {
 		d.afterReceipt()
 	}
-	end(observability.TraceSpanFinish{Result: outcome, Code: code, Backend: d.log.Backend(), ContentKind: d.log.Kind()})
+	end(api.TraceSpanFinish{Result: outcome, Code: code, Backend: d.log.Backend(), ContentKind: d.log.Kind()})
 }
 
-func (d *peerTarget) finish(ctx context.Context, fact transferFact, err error) (observability.DiagnosticResult, fault.Code) {
-	state := TargetState(fact.Resolve(ctx, err))
+func (d *peerTarget) finish(ctx context.Context, fact transferFact, err error) (api.DiagnosticResult, api.Code) {
+	state := api.TargetState(fact.Resolve(ctx, err))
 	// A cancelled local probe and an interrupted stream share one outcome.
 	// Do not reclassify a completed peer receipt after a policy change.
-	if state == TargetFailed && errors.Is(context.Cause(ctx), lifecycle.ErrSyncDisabled) {
+	if state == api.TargetFailed && errors.Is(context.Cause(ctx), lifecycle.ErrSyncDisabled) {
 		err = lifecycle.ErrSyncDisabled
 	}
 	if fact.Route != "" {
 		d.h.Report(d.key, Update{Route: fact.Route})
 	}
-	if fact.Receipt == ReceiptStageRemoteReceived {
+	if fact.Receipt == api.ReceiptStageRemoteReceived {
 		route := fact.Route
 		if route == "" {
-			route = RouteP2P
+			route = api.RouteP2P
 		}
 		d.log.FirstProgress(ctx, string(route), "remote_receipt")
 	}
 	result, code := d.measure(ctx, state, err, false)
 	switch state {
-	case TargetDiscarded:
+	case api.TargetDiscarded:
 		if fact.Reason == rpc.CodeLimitExceeded {
-			err = fault.New(fault.LimitExceeded, "receiver size limit exceeded")
+			err = fault.New(api.CodeLimitExceeded, "receiver size limit exceeded")
 		}
-	case TargetSuperseded:
+	case api.TargetSuperseded:
 		err, fact.Receipt = nil, ""
 	}
 	d.h.Report(d.key, Update{State: state, Receipt: fact.Receipt, Cause: err})
 	return result, code
 }
 
-func (d *peerTarget) measure(ctx context.Context, state TargetState, err error, resuming bool) (observability.DiagnosticResult, fault.Code) {
+func (d *peerTarget) measure(ctx context.Context, state api.TargetState, err error, resuming bool) (api.DiagnosticResult, api.Code) {
 	e := d.b.s
-	var result observability.DiagnosticResult
-	var code fault.Code
+	var result api.DiagnosticResult
+	var code api.Code
 	switch {
-	case state == TargetSent:
+	case state == api.TargetSent:
 		result = "succeeded"
-	case state == TargetDiscarded:
+	case state == api.TargetDiscarded:
 		result = "discarded"
-	case state == TargetSuperseded:
+	case state == api.TargetSuperseded:
 		result = "superseded"
 	case ctx.Err() != nil:
-		result, code = "cancelled", fault.Cancelled
+		result, code = "cancelled", api.CodeCancelled
 	default:
 		e.rt.Lock()
 		result, code = observability.DiagnosticOutcome(e.EnvironmentLocked().Failure(err))
 		e.rt.Unlock()
 	}
 	if !d.attempt.IsZero() {
-		e.obs.Diagnostic(ctx, observability.DiagnosticRecord{Stage: "send", Result: result, Backend: d.log.Backend(), ContentKind: d.log.Kind(), Code: code, Duration: time.Since(d.attempt)})
+		e.obs.Diagnostic(ctx, api.DiagnosticRecord{Stage: "send", Result: result, Backend: d.log.Backend(), ContentKind: d.log.Kind(), Code: code, Duration: time.Since(d.attempt)})
 		if result == "failed" && !resuming {
 			e.obs.LogPipelineFailure(ctx, "send", result, d.log.Backend(), d.log.Kind(), code)
 		}
@@ -276,10 +276,10 @@ func (d *peerTarget) send(ctx context.Context) (transferFact, error) {
 		result := shared.arrive(ctx, d)
 		if result.handled {
 			d.attempt = d.log.Started()
-			d.h.Report(d.key, Update{Route: RouteRelay})
-			d.log.Route(ctx, string(RouteRelay), "no_session")
+			d.h.Report(d.key, Update{Route: api.RouteRelay})
+			d.log.Route(ctx, string(api.RouteRelay), "no_session")
 			if result.err == nil {
-				d.h.Report(d.key, Update{Progress: &TransferProgress{BytesSent: d.view.Set.Total, TotalBytes: d.view.Set.Total, PartCount: len(d.view.Set.Parts)}})
+				d.h.Report(d.key, Update{Progress: &api.TransferProgress{BytesSent: d.view.Set.Total, TotalBytes: d.view.Set.Total, PartCount: len(d.view.Set.Parts)}})
 			}
 			return result.send, result.err
 		}
@@ -306,7 +306,7 @@ func (d *peerTarget) send(ctx context.Context) (transferFact, error) {
 		}
 		next, ok := b.awaitSurvivor(ctx, d.s)
 		if !ok {
-			return transferFact{}, fault.New(fault.Unavailable, "peer Session did not reconnect")
+			return transferFact{}, fault.New(api.CodeUnavailable, "peer Session did not reconnect")
 		}
 		current = next
 	}
@@ -330,7 +330,7 @@ func (d *peerTarget) send(ctx context.Context) (transferFact, error) {
 func (d *peerTarget) checkPeerFormats() *fault.Error {
 	b, set := d.b, d.view.Set
 	if b.id == api.BackendTailcat && set.HasLargeFile() && !b.peerSupportsLargeFiles(d.key.ID) {
-		return fault.New(fault.LimitExceeded, "the receiving device needs an update for files over 2 GiB")
+		return fault.New(api.CodeLimitExceeded, "the receiving device needs an update for files over 2 GiB")
 	}
 	if containsOriginalImage(set) {
 		caps, ok := b.pb.(interface{ SupportsOriginalImages(string) bool })
@@ -348,8 +348,8 @@ func (d *peerTarget) checkPeerFormats() *fault.Error {
 }
 
 func (d *peerTarget) sendRelay(ctx context.Context, plan relayPlan, reason string) (transferFact, error) {
-	d.h.Report(d.key, Update{Route: RouteRelay})
-	d.log.Route(ctx, string(RouteRelay), reason)
+	d.h.Report(d.key, Update{Route: api.RouteRelay})
+	d.log.Route(ctx, string(api.RouteRelay), reason)
 	d.attempt = time.Now()
 	return d.b.sendViaRelay(ctx, plan, d.h, d.queued)
 }
@@ -358,15 +358,15 @@ func (d *peerTarget) preferLocal(ctx context.Context) (transferFact, bool, error
 	b, s, k := d.b, d.s, d.key
 	binding, err := b.s.st.InstanceBinding(k.ID, string(b.id))
 	if err != nil || binding.ID != s.Binding || binding.AuthRevision != s.BindingRevision || binding.State != store.BindingAuthorized {
-		return transferFact{}, true, fault.New(fault.PermissionDenied, "peer binding no longer allows this transfer")
+		return transferFact{}, true, fault.New(api.CodePermissionDenied, "peer binding no longer allows this transfer")
 	}
 	if !binding.SyncEnabled {
-		return transferFact{}, true, fault.New(fault.SyncDisabled, "local sync policy did not allow this transfer")
+		return transferFact{}, true, fault.New(api.CodeSyncDisabled, "local sync policy did not allow this transfer")
 	}
 	if b.lan != nil && b.lan.Bridge.CanSendClip() {
 		if c := b.lan.Bridge.Dial(ctx, k.ID); c != nil {
-			d.h.Report(k, Update{Route: RouteLANDirect})
-			d.log.Route(ctx, string(RouteLANDirect), "local")
+			d.h.Report(k, Update{Route: api.RouteLANDirect})
+			d.log.Route(ctx, string(api.RouteLANDirect), "local")
 			d.attempt = time.Now()
 			fact, err := b.lan.sendClip(ctx, c, d.view, k, d.clip, d.h)
 			return fact, true, err
@@ -399,14 +399,14 @@ func (d *peerTarget) preferLocal(ctx context.Context) (transferFact, bool, error
 
 func (d *peerTarget) stream(ctx context.Context, current Session) (transferFact, error) {
 	b, v := d.b, d.view
-	d.log.Route(ctx, string(RouteP2P), "stream")
+	d.log.Route(ctx, string(api.RouteP2P), "stream")
 	for attempt := 0; ; attempt++ {
 		d.attempt = time.Now()
 		ev, err := d.sendOver(ctx, current)
 		if err == nil {
-			return transferFact{Receipt: ReceiptStage(PeerReceipt(ev.result, false)), Reason: ev.result.Reason}, nil
+			return transferFact{Receipt: api.ReceiptStage(PeerReceipt(ev.result, false)), Reason: ev.result.Reason}, nil
 		}
-		if containsOriginalImage(v.Set) && isRPCCode(err, string(fault.Unsupported)) {
+		if containsOriginalImage(v.Set) && isRPCCode(err, string(api.CodeUnsupported)) {
 			err = UnsupportedOriginalImage()
 		}
 		next, ok := b.Survivor(current)
@@ -415,7 +415,7 @@ func (d *peerTarget) stream(ctx context.Context, current Session) (transferFact,
 			// resume on next survivor Session
 		case ActionFallbackRelayOrReconnect:
 			if plan, found := b.relayPlanForPeer(v, current.Peer); found {
-				d.measure(ctx, TargetFailed, err, false)
+				d.measure(ctx, api.TargetFailed, err, false)
 				b.wakePeer(current.Peer)
 				return d.sendRelay(ctx, plan, "session_lost")
 			}
@@ -426,7 +426,7 @@ func (d *peerTarget) stream(ctx context.Context, current Session) (transferFact,
 			}
 		case ActionFallbackRelay:
 			if plan, found := b.relayPlanForPeer(v, current.Peer); found {
-				d.measure(ctx, TargetFailed, err, false)
+				d.measure(ctx, api.TargetFailed, err, false)
 				b.wakePeer(current.Peer)
 				return d.sendRelay(ctx, plan, "session_lost")
 			}
@@ -440,7 +440,7 @@ func (d *peerTarget) stream(ctx context.Context, current Session) (transferFact,
 		default:
 			return transferFact{}, err
 		}
-		d.measure(ctx, TargetFailed, err, ev.authorized)
+		d.measure(ctx, api.TargetFailed, err, ev.authorized)
 		current = next
 		b.reportPeerRoute(d.h, d.key, current)
 	}
@@ -451,7 +451,7 @@ func (b *PeerBackend) reportPeerRoute(h DispatchReporter, k Target, s Session) s
 	if b.lan != nil {
 		path = b.SendSessionPath(s.Peer, s.Connection)
 	}
-	h.Report(k, Update{Route: RouteP2P, Path: path})
+	h.Report(k, Update{Route: api.RouteP2P, Path: path})
 	return path
 }
 
@@ -470,7 +470,7 @@ func (b *PeerBackend) peerSupportsLargeFiles(peerID string) bool {
 }
 
 func (b *PeerBackend) relayPlanForPeer(v BackendView, peerID string) (relayPlan, bool) {
-	v.Devices = []ids.Device{ids.Device(peerID)}
+	v.Devices = []api.DeviceID{api.DeviceID(peerID)}
 	v.Filtered = nil
 	plans, _ := b.planRelayFallbacks(v, nil)
 	if len(plans) != 1 || plans[0].view.Set.Hash != v.Set.Hash {
@@ -490,7 +490,7 @@ func (b *PeerBackend) preflightSendSession(ctx context.Context, s Session) (Sess
 	case err == nil:
 		return s, "", nil
 	case !b.peerDeliveryAuthorized(s):
-		return s, "", fault.New(fault.PermissionDenied, "peer binding no longer allows this transfer")
+		return s, "", fault.New(api.CodePermissionDenied, "peer binding no longer allows this transfer")
 	case errors.Is(err, context.DeadlineExceeded):
 		return s, "idle_probe_timeout", nil
 	}
@@ -716,15 +716,15 @@ func (s *peerSendSource) ReportProgress(_ context.Context, p rpc.SendProgress) e
 	if s.h == nil {
 		return nil
 	}
-	var stage ReceiptStage
+	var stage api.ReceiptStage
 	if p.Stage == rpc.SendStageAwaitingReceipt {
-		stage = ReceiptStageLocalWritten
+		stage = api.ReceiptStageLocalWritten
 	}
 	partIdx := 0
 	if p.PartIndex != nil {
 		partIdx = *p.PartIndex
 	}
-	s.h.Report(s.key, Update{Receipt: stage, Progress: &TransferProgress{
+	s.h.Report(s.key, Update{Receipt: stage, Progress: &api.TransferProgress{
 		BytesSent:  int64(p.BytesSent),
 		TotalBytes: s.totalBytes,
 		PartIndex:  partIdx,
@@ -735,7 +735,7 @@ func (s *peerSendSource) ReportProgress(_ context.Context, p rpc.SendProgress) e
 
 // Validate every planned part again before granting a read, including when
 // switching transport in the middle of a send. Never silently trim a plan.
-func (b *PeerBackend) validateSend(peer string, v BackendView, lim syncpolicy.TransferLimits, fileLimit int64, denied string) error {
+func (b *PeerBackend) validateSend(peer string, v BackendView, lim api.Limits, fileLimit int64, denied string) error {
 	effective := syncpolicy.Rules(b.s.policyOf(b.id))
 	if !v.Manual {
 		effective = effective.Restrict(syncpolicy.Send, b.BindingPolicy(peer))

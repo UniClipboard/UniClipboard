@@ -36,19 +36,19 @@ func TestTaskOwnsTargetsAndTerminalImmutability(t *testing.T) {
 	now := time.Now()
 	task.Seal()
 
-	ch := task.Apply(k, Update{State: TargetSent, Receipt: ReceiptStageRemoteReceived}, now, env)
-	if ch.Result != Sent || ch.Status.State != TargetSent || ch.Status.ReceiptStage != ReceiptStageRemoteReceived {
+	ch := task.Apply(k, Update{State: api.TargetSent, Receipt: api.ReceiptStageRemoteReceived}, now, env)
+	if ch.Result != Sent || ch.Status.State != api.TargetSent || ch.Status.ReceiptStage != api.ReceiptStageRemoteReceived {
 		t.Fatalf("unexpected terminal transition: %+v", ch)
 	}
 	// Late failure cannot overwrite a terminal target.
-	late := task.Apply(k, Update{State: TargetFailed, Cause: errors.New("late")}, now.Add(time.Second), env)
+	late := task.Apply(k, Update{State: api.TargetFailed, Cause: errors.New("late")}, now.Add(time.Second), env)
 	if late.Status.State != "" {
 		t.Fatalf("late update mutated terminal target: %+v", late)
 	}
 	// Returned snapshot is a deep copy.
 	snap := task.Targets()
-	snap[0].State = TargetFailed
-	if task.Targets()[0].State != TargetSent {
+	snap[0].State = api.TargetFailed
+	if task.Targets()[0].State != api.TargetSent {
 		t.Fatal("mutating snapshot altered Task internal state")
 	}
 }
@@ -74,7 +74,7 @@ func TestNextActionBudgetAndUncertainWrite(t *testing.T) {
 }
 
 func TestOutcomeMatrix(t *testing.T) {
-	st := func(s ...TargetState) []TargetStatus {
+	st := func(s ...api.TargetState) []TargetStatus {
 		out := make([]TargetStatus, len(s))
 		for i, x := range s {
 			out[i] = TargetStatus{State: x}
@@ -84,20 +84,20 @@ func TestOutcomeMatrix(t *testing.T) {
 	for _, c := range []struct {
 		in      []TargetStatus
 		phase   string
-		outcome Outcome
+		outcome api.Outcome
 	}{
-		{st(TargetQueued, TargetQueued), "queued", ""},
-		{st(TargetQueued, TargetSending), "sending", ""},
-		{st(TargetSent, TargetQueued), "sending", ""},
-		{st(TargetSent, TargetSent), "completed", OutcomeSuccess},
-		{st(TargetSuperseded, TargetSuperseded), "completed", OutcomeSuperseded},
-		{st(TargetSent, TargetFailed), "completed", OutcomePartial},
-		{st(TargetSent, TargetSuperseded), "completed", OutcomePartial},
-		{st(TargetFailed, TargetFailed), "completed", OutcomeFailed},
-		{st(TargetFailed, TargetSuperseded), "completed", OutcomeFailed},
-		{st(TargetDiscarded), "completed", OutcomeFailed},
-		{st(TargetSent, TargetDiscarded), "completed", OutcomePartial},
-		{st(TargetDiscarded, TargetSuperseded), "completed", OutcomeFailed},
+		{st(api.TargetQueued, api.TargetQueued), "queued", ""},
+		{st(api.TargetQueued, api.TargetSending), "sending", ""},
+		{st(api.TargetSent, api.TargetQueued), "sending", ""},
+		{st(api.TargetSent, api.TargetSent), "completed", api.OutcomeSuccess},
+		{st(api.TargetSuperseded, api.TargetSuperseded), "completed", api.OutcomeSuperseded},
+		{st(api.TargetSent, api.TargetFailed), "completed", api.OutcomePartial},
+		{st(api.TargetSent, api.TargetSuperseded), "completed", api.OutcomePartial},
+		{st(api.TargetFailed, api.TargetFailed), "completed", api.OutcomeFailed},
+		{st(api.TargetFailed, api.TargetSuperseded), "completed", api.OutcomeFailed},
+		{st(api.TargetDiscarded), "completed", api.OutcomeFailed},
+		{st(api.TargetSent, api.TargetDiscarded), "completed", api.OutcomePartial},
+		{st(api.TargetDiscarded, api.TargetSuperseded), "completed", api.OutcomeFailed},
 	} {
 		if p, o := PhaseAndOutcome(Summary(c.in)); p != c.phase || o != c.outcome {
 			t.Errorf("%v: %s/%s, want %s/%s", c.in, p, o, c.phase, c.outcome)

@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/relaycrypto"
 	"github.com/uniclipboard/unic/internal/relayserver"
 )
@@ -174,7 +175,7 @@ func (f *routeLatencyRelay) stage(method, path string) (string, int, time.Durati
 type routeLatencyCase struct {
 	name      string
 	relay     bool
-	wantRoute TransportRoute
+	wantRoute api.TransportRoute
 }
 
 type routeLatencyReceipt struct {
@@ -185,10 +186,10 @@ type routeLatencyReceipt struct {
 	SenderPID, ReceiverPID                         int
 	StartAt, CommitObservedAt, SenderDoneAt        int64
 	ReceiverMS, SenderMS                           float64
-	Route                                          TransportRoute
-	Receipt                                        ReceiptStage
-	Target                                         TargetState
-	TargetError                                    Code
+	Route                                          api.TransportRoute
+	Receipt                                        api.ReceiptStage
+	Target                                         api.TargetState
+	TargetError                                    api.Code
 	SenderWire, ReceiverWire                       *phase2Wire
 	Relay                                          phase2RelayTrace
 	HTTP                                           []routeLatencyHTTP
@@ -212,14 +213,14 @@ func TestPhase2RouteLatencyE2E(t *testing.T) {
 	digest := fmt.Sprintf("%x", sha256.Sum256(payload))
 	enc := json.NewEncoder(file)
 	cases := []routeLatencyCase{
-		{"healthy_p2p", false, RouteP2P},
-		{"healthy_hybrid", true, RouteP2P},
-		{"gap_p2p", false, RouteP2P},
-		{"recover_slow_commit", true, RouteP2P},
-		{"recover_timeout", true, RouteP2P},
-		{"stalled_hybrid", true, RouteRelay},
-		{"paced_p2p", false, RouteP2P},
-		{"paced_hybrid_slow", true, RouteP2P},
+		{"healthy_p2p", false, api.RouteP2P},
+		{"healthy_hybrid", true, api.RouteP2P},
+		{"gap_p2p", false, api.RouteP2P},
+		{"recover_slow_commit", true, api.RouteP2P},
+		{"recover_timeout", true, api.RouteP2P},
+		{"stalled_hybrid", true, api.RouteRelay},
+		{"paced_p2p", false, api.RouteP2P},
+		{"paced_hybrid_slow", true, api.RouteP2P},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -302,7 +303,7 @@ func runPhase2LatencyCase(t *testing.T, enc *json.Encoder, tc routeLatencyCase, 
 		if !sent.Ready {
 			sent = a.ask(t, labCommand{Action: "poll_end"})
 		}
-		return sent.Ready && (row.CommitObservedAt != 0 || sent.Target != TargetSent)
+		return sent.Ready && (row.CommitObservedAt != 0 || sent.Target != api.TargetSent)
 	})
 	row.StartAt, row.SenderDoneAt, row.Route, row.Receipt = sent.Start, sent.End, sent.Route, sent.Receipt
 	row.Target, row.TargetError = sent.Target, sent.Code
@@ -310,7 +311,7 @@ func runPhase2LatencyCase(t *testing.T, enc *json.Encoder, tc routeLatencyCase, 
 	if row.CommitObservedAt != 0 {
 		row.ReceiverMS = latencyMilliseconds(row.CommitObservedAt - sent.Start)
 	}
-	if row.Target != TargetSent {
+	if row.Target != api.TargetSent {
 		t.Fatalf("send finished with %s, code %s, route %s", row.Target, row.TargetError, row.Route)
 	}
 	labUntil(t, 4*time.Second, "delivery staging cleanup", func() bool {
@@ -360,19 +361,19 @@ func (r *routeLatencyReceipt) countReadsBeforeRelay() {
 }
 
 func (r routeLatencyReceipt) check(tc routeLatencyCase) error {
-	if r.Receipt != ReceiptStageRemoteReceived || r.Route != tc.wantRoute || r.HistoryDelta != 1 || r.ExpectedSHA256 != r.ReceiverSHA256 {
+	if r.Receipt != api.ReceiptStageRemoteReceived || r.Route != tc.wantRoute || r.HistoryDelta != 1 || r.ExpectedSHA256 != r.ReceiverSHA256 {
 		return fmt.Errorf("one matching receiver commit and %s receipt required, got %s %s history=%d", tc.wantRoute, r.Receipt, r.Route, r.HistoryDelta)
 	}
 	if r.SenderWire == nil || r.ReceiverWire == nil {
 		return fmt.Errorf("missing peer wire evidence")
 	}
-	if tc.wantRoute == RouteP2P && !r.SessionRetained {
+	if tc.wantRoute == api.RouteP2P && !r.SessionRetained {
 		return fmt.Errorf("P2P did not deliver over the original authenticated session")
 	}
 	if tc.relay && (len(r.SenderWire.Offers) != 1 || r.SenderWire.Offers[0].Chunks != 3) {
 		return fmt.Errorf("expected a three-chunk handoff offer on Relay-enabled delivery")
 	}
-	if tc.wantRoute == RouteRelay {
+	if tc.wantRoute == api.RouteRelay {
 		return r.checkSustainedStall()
 	}
 	if tc.relay {

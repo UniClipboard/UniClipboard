@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine/api"
-	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 	"github.com/uniclipboard/unic/internal/clip"
@@ -22,20 +21,6 @@ import (
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/plugin"
 )
-
-// LuaSpec declares one host-supplied Lua plugin.
-type LuaSpec struct {
-	ID             string
-	Version        string
-	APIVersion     int
-	Capabilities   []string
-	ProcessorStage string
-	Source         string
-	Config         plugin.Config
-	Disabled       bool
-	Events         []string
-	OnError        string
-}
 
 // InstanceSpec is one configured plugin instance in processing order.
 type InstanceSpec struct {
@@ -85,11 +70,11 @@ func (in InstanceSpec) CanStartLive() bool {
 
 // InvalidPlugin formats a plugin validation error without leaking secrets.
 func InvalidPlugin(id, why string) *fault.Error {
-	return fault.New(fault.InvalidArgument, fmt.Sprintf("plugin %q: %s", id, why))
+	return fault.New(api.CodeInvalidArgument, fmt.Sprintf("plugin %q: %s", id, why))
 }
 
 // LuaInstances builds plugin instances from Lua specs.
-func LuaInstances(specs []LuaSpec) ([]InstanceSpec, *fault.Error) {
+func LuaInstances(specs []api.LuaPluginSpec) ([]InstanceSpec, *fault.Error) {
 	var out []InstanceSpec
 	for _, s := range specs {
 		if slices.Contains(s.Capabilities, plugin.CapSyncBackend) {
@@ -100,9 +85,9 @@ func LuaInstances(specs []LuaSpec) ([]InstanceSpec, *fault.Error) {
 			Capabilities: s.Capabilities, ProcessorStage: s.ProcessorStage, Source: s.Source,
 		})
 		if err != nil {
-			code := fault.InvalidArgument
+			code := api.CodeInvalidArgument
 			if errors.Is(err, luaplugin.ErrResource) {
-				code = fault.ResourceExhausted
+				code = api.CodeResourceExhausted
 			}
 			return nil, fault.New(code, "Lua plugin "+s.ID+" could not be loaded")
 		}
@@ -146,10 +131,10 @@ func OpenBackendDir(dataDir string, id api.PluginID) (string, *lifecycle.Lock, *
 	}
 	dir, lock, err := lifecycle.OpenInstanceDir(dataDir, string(id))
 	if errors.Is(err, lifecycle.ErrLocked) {
-		return "", nil, fault.New(fault.InUse, "the backend instance is used by another process")
+		return "", nil, fault.New(api.CodeInUse, "the backend instance is used by another process")
 	}
 	if err != nil {
-		return "", nil, fault.New(fault.Unavailable, "cannot prepare the backend directory")
+		return "", nil, fault.New(api.CodeUnavailable, "cannot prepare the backend directory")
 	}
 	return dir, lock, nil
 }
@@ -165,9 +150,9 @@ func BackendInstanceBinding(id, implementation string, cfg plugin.Config) (store
 }
 
 // LegacyParts filters out v2 original-image representations for plugins that do not opt in.
-func LegacyParts(parts []content.PartDescriptor) []content.PartDescriptor {
-	return slices.DeleteFunc(parts, func(p content.PartDescriptor) bool {
-		return p.Kind == content.PartRepresentation && clip.IsOriginalImage(p.MIME)
+func LegacyParts(parts []api.PartDescriptor) []api.PartDescriptor {
+	return slices.DeleteFunc(parts, func(p api.PartDescriptor) bool {
+		return p.Kind == api.PartRepresentation && clip.IsOriginalImage(p.MIME)
 	})
 }
 

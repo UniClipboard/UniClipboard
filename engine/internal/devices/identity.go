@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/internal/identity"
 	"github.com/uniclipboard/unic/internal/store"
@@ -61,14 +62,14 @@ func DefaultName(st *store.Store, id string) (string, error) {
 func OpenLocalIdentity(dataDir string, st *store.Store) (*identity.Identity, string, *fault.Error) {
 	ident, err := OpenIdentity(dataDir, st)
 	if errors.Is(err, ErrIdentityMismatch) {
-		return nil, "", fault.New(fault.IdentityMismatch, "the device identity does not match this data directory")
+		return nil, "", fault.New(api.CodeIdentityMismatch, "the device identity does not match this data directory")
 	}
 	if err != nil {
-		return nil, "", fault.New(fault.Unavailable, "cannot open the device identity")
+		return nil, "", fault.New(api.CodeUnavailable, "cannot open the device identity")
 	}
 	defName, err := DefaultName(st, ident.DeviceID())
 	if err != nil {
-		return nil, "", fault.New(fault.Unavailable, "cannot read the device identity")
+		return nil, "", fault.New(api.CodeUnavailable, "cannot read the device identity")
 	}
 	return ident, defName, nil
 }

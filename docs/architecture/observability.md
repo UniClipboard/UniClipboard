@@ -1,5 +1,6 @@
 ---
 paths:
+  - engine/api/observability.go
   - engine/observability.go
   - engine/internal/observability/
   - engine/devices.go
@@ -79,6 +80,12 @@ The UI-free service owns OTLP/HTTP logs, metrics and sampled traces plus PostHog
 Current workspace implementation and acceptance scope are recorded in the [PostHog execution receipt](../exec/0019-posthog-integration.md). Local process evidence and Cloud read-back are recorded separately. The selected Cloud project is US Cloud / UniClipboard (722858).
 
 ## Current behavior
+
+The [public observability types](../../engine/api/observability.go) describe
+bounded diagnostic and trace values, product events and audit settings.
+Background sampling builds caller-owned process and session summaries directly.
+The SDK still projects audit storage records and plugin performance samples
+into public results. Internal audit fields stay behind that boundary.
 
 The built-in Desktop clipboard adapter records `desktop.clipboard_apply` in the
 bounded local logs included in diagnostic exports. Each attempt that enters

@@ -5,6 +5,7 @@ import (
 	"io"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
 func (n *Node) ListAuditTraces(ctx context.Context, q engine.AuditListQuery) (engine.AuditListResult, error) {
@@ -36,7 +37,7 @@ func (n *Node) GetAuditPluginPerf(ctx context.Context, q engine.AuditPluginPerfQ
 	return n.e.GetAuditPluginPerf(ctx, q)
 }
 
-func (n *Node) GetAuditBackgroundPerf(ctx context.Context, q engine.AuditBackgroundPerfQuery) (engine.AuditBackgroundPerfResult, error) {
+func (n *Node) GetAuditBackgroundPerf(ctx context.Context, q engine.AuditBackgroundPerfQuery) (engineapi.AuditBackgroundPerfResult, error) {
 	defer n.beginHeapAuditRead()()
 	return n.e.GetAuditBackgroundPerf(ctx, q)
 }

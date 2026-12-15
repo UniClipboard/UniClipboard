@@ -6,6 +6,7 @@ import (
 	"io"
 	"testing"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/plugin"
 	"github.com/uniclipboard/unic/plugin/rpc"
 )
@@ -125,7 +126,7 @@ func TestPeerSendReceiveLoopback(t *testing.T) {
 	}
 	op := waitSend(t, na.e, id)
 	t.Logf("op %+v sends=%d", op, fa.sends.Load())
-	if len(op.Targets) != 1 || op.Targets[0].State != TargetSent {
+	if len(op.Targets) != 1 || op.Targets[0].State != api.TargetSent {
 		t.Fatalf("operation: %+v", op)
 	}
 	eventually(t, "recv", func() bool { return len(received(nb.e)) == 1 || fa.lastDec != "" })
@@ -208,7 +209,7 @@ func TestPeerSendQueueSupersedes(t *testing.T) {
 	}
 	fa.hold = make(chan struct{})
 	fa.peer, fa.peerConn, fa.peerTok = fb, "q", "x"
-	var ids []OperationID
+	var ids []api.OperationID
 	for _, s := range []string{"one", "two", "three"} {
 		id, err := submit(na.e, importText(t, na.e, s))
 		if err != nil {
@@ -222,7 +223,7 @@ func TestPeerSendQueueSupersedes(t *testing.T) {
 	// the middle one is replaced by the newest while the first is in flight
 	eventually(t, "superseded", func() bool {
 		o, _ := na.e.GetOperation(bg, ids[1])
-		return len(o.Targets) == 1 && o.Targets[0].State == TargetSuperseded
+		return len(o.Targets) == 1 && o.Targets[0].State == api.TargetSuperseded
 	})
 	close(fa.hold)
 	eventually(t, "third dispatched", func() bool { return fa.sends.Load() == 2 })
@@ -282,7 +283,7 @@ func TestPeerSendResumesOverSurvivorAfterAuthorizedSessionLost(t *testing.T) {
 		t.Fatal(err)
 	}
 	op := waitSend(t, na.e, id)
-	if len(op.Targets) != 1 || op.Targets[0].State != TargetSent {
+	if len(op.Targets) != 1 || op.Targets[0].State != api.TargetSent {
 		t.Fatalf("operation: %+v", op)
 	}
 	if got := fa.sends.Load(); got != 2 {
@@ -344,11 +345,11 @@ func TestPeerSendDoesNotAutoRetryAfterAwaitingReceipt(t *testing.T) {
 	if got := fa.sends.Load(); got != 1 {
 		t.Fatalf("sends = %d, want 1 (uncertain post-body write must not retry)", got)
 	}
-	if op.Outcome != OutcomeFailed || len(op.Targets) != 1 || op.Targets[0].State != TargetFailed {
+	if op.Outcome != api.OutcomeFailed || len(op.Targets) != 1 || op.Targets[0].State != api.TargetFailed {
 		t.Fatalf("operation = %+v, want failed target", op)
 	}
-	if op.Targets[0].ReceiptStage != ReceiptStageLocalWritten {
-		t.Fatalf("target.ReceiptStage = %q, want %q", op.Targets[0].ReceiptStage, ReceiptStageLocalWritten)
+	if op.Targets[0].ReceiptStage != api.ReceiptStageLocalWritten {
+		t.Fatalf("target.ReceiptStage = %q, want %q", op.Targets[0].ReceiptStage, api.ReceiptStageLocalWritten)
 	}
 	waitReceived(t, nb.e, 1)
 }
@@ -413,7 +414,7 @@ func TestDeliveryRecoveryBudgetDrill(t *testing.T) {
 	}
 	op := waitSend(t, na.e, id)
 
-	wantState := TargetSent
+	wantState := api.TargetSent
 	wantSends := int64(3)
 	if len(op.Targets) != 1 || op.Targets[0].State != wantState {
 		t.Fatalf("operation: %+v, want target state %s", op, wantState)

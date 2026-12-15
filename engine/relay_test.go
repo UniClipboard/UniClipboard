@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/plugins/tailcat"
 	"github.com/uniclipboard/unic/internal/relayserver"
 	"github.com/uniclipboard/unic/plugin"
@@ -172,7 +173,7 @@ func startRelayTestEngineWithPlugin(t *testing.T, name, relayURL string, relayEn
 	settings.DeviceName = name
 	// These nodes exercise the P2P and Relay paths through this fixture.
 	settings.Sync.LanDirect.Enabled = false
-	settings.Sync.Relay = engine.RelaySyncSettings{
+	settings.Sync.Relay = engineapi.RelaySyncSettings{
 		Enabled:  relayEnabled,
 		URL:      relayURL,
 		MaxBytes: relayMaxBytes,
@@ -248,16 +249,16 @@ func pairAndConnect(t *testing.T, a, b *engine.Engine) (aID, bID string) {
 					if d.Trust == "trusted" && d.Bindings[0].State == "authorized" {
 						return true
 					}
-					var bs []engine.BindingRequest
+					var bs []engineapi.BindingRequest
 					for _, bd := range d.Bindings {
 						if bd.State == "pending" {
-							bs = append(bs, engine.BindingRequest{ID: bd.ID, ExpectedRevision: bd.Revision})
+							bs = append(bs, engineapi.BindingRequest{ID: bd.ID, ExpectedRevision: bd.Revision})
 						}
 					}
 					if len(bs) == 0 {
 						return false
 					}
-					_, err := host.ApproveDevice(ctx, engine.ApproveDeviceRequest{
+					_, err := host.ApproveDevice(ctx, engineapi.ApproveDeviceRequest{
 						ID:                  d.ID,
 						ExpectedRevision:    d.Revision,
 						ExpectedFingerprint: d.Fingerprint,
@@ -275,7 +276,7 @@ func pairAndConnect(t *testing.T, a, b *engine.Engine) (aID, bID string) {
 	waitUntil(t, 5*time.Second, "p2p connected", func() bool {
 		ds, _ := a.ListDevices(ctx)
 		for _, d := range ds {
-			if d.ID == bID && len(d.Bindings) > 0 && d.Bindings[0].Connection == engine.Connected {
+			if d.ID == bID && len(d.Bindings) > 0 && d.Bindings[0].Connection == engineapi.Connected {
 				return true
 			}
 		}
@@ -315,18 +316,18 @@ func TestHybridRelayFallbackSingleAndMultiChunkAndRevocation(t *testing.T) {
 	// 1. While P2P is ONLINE: sending text must use P2P and make ZERO relay uploads.
 	p2pText := []byte("direct-over-p2p")
 	leaseP2P, err := a.ImportContent(ctx, engine.ContentInput{
-		Representations: []engine.RepresentationInput{{MIME: engine.MimeText, Size: int64(len(p2pText)), Reader: bytes.NewReader(p2pText)}},
+		Representations: []engineapi.RepresentationInput{{MIME: engine.MimeText, Size: int64(len(p2pText)), Reader: bytes.NewReader(p2pText)}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	resP2P, err := a.CommitContent(ctx, engine.CommitRequest{RequestID: "req-p2p-1", LeaseID: leaseP2P.LeaseID})
-	if err != nil || resP2P.SyncDisposition != engine.SyncQueued {
+	resP2P, err := a.CommitContent(ctx, engineapi.CommitRequest{RequestID: "req-p2p-1", LeaseID: leaseP2P.LeaseID})
+	if err != nil || resP2P.SyncDisposition != engineapi.SyncQueued {
 		t.Fatalf("p2p commit failed: res=%+v err=%v", resP2P, err)
 	}
 	waitUntil(t, 5*time.Second, "p2p op complete", func() bool {
 		op, err := a.GetOperation(ctx, resP2P.OperationID)
-		return err == nil && op.Done() && len(op.Targets) == 1 && op.Targets[0].State == engine.TargetSent && op.Targets[0].TransportRoute == engine.RouteP2P
+		return err == nil && op.Done() && len(op.Targets) == 1 && op.Targets[0].State == engineapi.TargetSent && op.Targets[0].TransportRoute == engineapi.RouteP2P
 	})
 	if srv.ActiveTransferCount() != 0 {
 		t.Fatalf("expected 0 relay transfers during P2P send")
@@ -338,7 +339,7 @@ func TestHybridRelayFallbackSingleAndMultiChunkAndRevocation(t *testing.T) {
 	waitUntil(t, 5*time.Second, "p2p disconnected on Phone", func() bool {
 		ds, _ := a.ListDevices(ctx)
 		for _, d := range ds {
-			if d.ID == bID && len(d.Bindings) > 0 && d.Bindings[0].Connection != engine.Connected {
+			if d.ID == bID && len(d.Bindings) > 0 && d.Bindings[0].Connection != engineapi.Connected {
 				return true
 			}
 		}
@@ -348,17 +349,17 @@ func TestHybridRelayFallbackSingleAndMultiChunkAndRevocation(t *testing.T) {
 	// 2a. 0-wait single-chunk (1-RTT) text transfer over E2EE HTTP relay.
 	relayText := []byte("instant-via-e2ee-relay")
 	leaseRelay1, err := a.ImportContent(ctx, engine.ContentInput{
-		Representations: []engine.RepresentationInput{{MIME: engine.MimeText, Size: int64(len(relayText)), Reader: bytes.NewReader(relayText)}},
+		Representations: []engineapi.RepresentationInput{{MIME: engine.MimeText, Size: int64(len(relayText)), Reader: bytes.NewReader(relayText)}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	resRelay1, err := a.CommitContent(ctx, engine.CommitRequest{
+	resRelay1, err := a.CommitContent(ctx, engineapi.CommitRequest{
 		RequestID: "req-relay-single",
 		LeaseID:   leaseRelay1.LeaseID,
-		DeviceIDs: []engine.DeviceID{engine.DeviceID(bID)},
+		DeviceIDs: []engineapi.DeviceID{engineapi.DeviceID(bID)},
 	})
-	if err != nil || resRelay1.SyncDisposition != engine.SyncQueued {
+	if err != nil || resRelay1.SyncDisposition != engineapi.SyncQueued {
 		t.Fatalf("relay single commit failed: res=%+v err=%v", resRelay1, err)
 	}
 	waitUntil(t, 5*time.Second, "relay single op complete", func() bool {
@@ -367,7 +368,7 @@ func TestHybridRelayFallbackSingleAndMultiChunkAndRevocation(t *testing.T) {
 			return false
 		}
 		tg := op.Targets[0]
-		return tg.State == engine.TargetSent && tg.TransportRoute == engine.RouteRelay && tg.ReceiptStage == engine.ReceiptStageRelayStored
+		return tg.State == engineapi.TargetSent && tg.TransportRoute == engineapi.RouteRelay && tg.ReceiptStage == engineapi.ReceiptStageRelayStored
 	})
 
 	// Verify Mac received the text via relay SSE and acked (server cleaned up).
@@ -377,22 +378,23 @@ func TestHybridRelayFallbackSingleAndMultiChunkAndRevocation(t *testing.T) {
 			return false
 		}
 		for _, it := range page.Items {
-			if it.Origin.Kind == engine.OriginKindRemoteDevice && it.Origin.DeviceID == engine.DeviceID(aID) && it.Kind == engine.HistoryText {
-				ret, rerr := b.RetainHistoryContent(ctx, it.ID)
-				if rerr != nil || len(ret.Content.Parts) == 0 {
-					continue
-				}
-				rc, oerr := b.ReadContent(ctx, ret.LeaseID, ret.Content.Parts[0].ID)
-				if oerr != nil {
-					_ = b.ReleaseContent(ctx, ret.LeaseID)
-					continue
-				}
-				data, _ := io.ReadAll(rc)
-				_ = rc.Close()
+			if it.Origin.Kind != engineapi.OriginKindRemoteDevice || it.Origin.DeviceID != engineapi.DeviceID(aID) || it.Kind != engineapi.HistoryText {
+				continue
+			}
+			ret, rerr := b.RetainHistoryContent(ctx, it.ID)
+			if rerr != nil || len(ret.Content.Parts) == 0 {
+				continue
+			}
+			rc, oerr := b.ReadContent(ctx, ret.LeaseID, ret.Content.Parts[0].ID)
+			if oerr != nil {
 				_ = b.ReleaseContent(ctx, ret.LeaseID)
-				if string(data) == "instant-via-e2ee-relay" {
-					return true
-				}
+				continue
+			}
+			data, _ := io.ReadAll(rc)
+			_ = rc.Close()
+			_ = b.ReleaseContent(ctx, ret.LeaseID)
+			if string(data) == "instant-via-e2ee-relay" {
+				return true
 			}
 		}
 		return false
@@ -414,12 +416,12 @@ func TestHybridRelayFallbackSingleAndMultiChunkAndRevocation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resFile, err := a.CommitContent(ctx, engine.CommitRequest{
+	resFile, err := a.CommitContent(ctx, engineapi.CommitRequest{
 		RequestID: "req-relay-multi",
 		LeaseID:   leaseFile.LeaseID,
-		DeviceIDs: []engine.DeviceID{engine.DeviceID(bID)},
+		DeviceIDs: []engineapi.DeviceID{engineapi.DeviceID(bID)},
 	})
-	if err != nil || resFile.SyncDisposition != engine.SyncQueued {
+	if err != nil || resFile.SyncDisposition != engineapi.SyncQueued {
 		t.Fatalf("relay multi commit failed: res=%+v err=%v", resFile, err)
 	}
 	waitUntil(t, 10*time.Second, "relay multi op complete", func() bool {
@@ -428,7 +430,7 @@ func TestHybridRelayFallbackSingleAndMultiChunkAndRevocation(t *testing.T) {
 			return false
 		}
 		tg := op.Targets[0]
-		return tg.State == engine.TargetSent && tg.TransportRoute == engine.RouteRelay && tg.ReceiptStage == engine.ReceiptStageRelayStored
+		return tg.State == engineapi.TargetSent && tg.TransportRoute == engineapi.RouteRelay && tg.ReceiptStage == engineapi.ReceiptStageRelayStored
 	})
 
 	// Verify Mac assembled and committed the multi-chunk file with identical SHA-256.
@@ -438,7 +440,7 @@ func TestHybridRelayFallbackSingleAndMultiChunkAndRevocation(t *testing.T) {
 			return false
 		}
 		for _, it := range page.Items {
-			if it.Kind != engine.HistoryFiles || it.Origin.DeviceID != engine.DeviceID(aID) {
+			if it.Kind != engineapi.HistoryFiles || it.Origin.DeviceID != engineapi.DeviceID(aID) {
 				continue
 			}
 			ret, rerr := b.RetainHistoryContent(ctx, it.ID)
@@ -466,7 +468,7 @@ func TestHybridRelayFallbackSingleAndMultiChunkAndRevocation(t *testing.T) {
 	// 3. Unpair Phone on Mac: Mac revokes Phone's sender token on relay server,
 	// so Phone can no longer upload to Mac's mailbox.
 	dsB, _ := b.ListDevices(ctx)
-	var phoneDev engine.Device
+	var phoneDev engineapi.Device
 	for _, d := range dsB {
 		if d.ID == aID {
 			phoneDev = d
@@ -477,12 +479,12 @@ func TestHybridRelayFallbackSingleAndMultiChunkAndRevocation(t *testing.T) {
 	}
 	blockedText := []byte("after-unpair")
 	leaseBlocked, _ := a.ImportContent(ctx, engine.ContentInput{
-		Representations: []engine.RepresentationInput{{MIME: engine.MimeText, Size: int64(len(blockedText)), Reader: bytes.NewReader(blockedText)}},
+		Representations: []engineapi.RepresentationInput{{MIME: engine.MimeText, Size: int64(len(blockedText)), Reader: bytes.NewReader(blockedText)}},
 	})
-	resBlocked, err := a.CommitContent(ctx, engine.CommitRequest{
+	resBlocked, err := a.CommitContent(ctx, engineapi.CommitRequest{
 		RequestID: "req-after-unpair",
 		LeaseID:   leaseBlocked.LeaseID,
-		DeviceIDs: []engine.DeviceID{engine.DeviceID(bID)},
+		DeviceIDs: []engineapi.DeviceID{engineapi.DeviceID(bID)},
 	})
 	if err != nil {
 		t.Fatalf("commit after unpair: %v", err)
@@ -490,7 +492,7 @@ func TestHybridRelayFallbackSingleAndMultiChunkAndRevocation(t *testing.T) {
 	if resBlocked.OperationID != "" {
 		waitUntil(t, 5*time.Second, "revoked relay upload fails", func() bool {
 			op, err := a.GetOperation(ctx, resBlocked.OperationID)
-			return err == nil && op.Done() && len(op.Targets) == 1 && op.Targets[0].State == engine.TargetFailed
+			return err == nil && op.Done() && len(op.Targets) == 1 && op.Targets[0].State == engineapi.TargetFailed
 		})
 	}
 }
@@ -558,7 +560,7 @@ func TestHybridRelayMidReceiveDiscardDeletesServerTransfer(t *testing.T) {
 	waitUntil(t, 5*time.Second, "p2p offline", func() bool {
 		ds, _ := a.ListDevices(ctx)
 		for _, d := range ds {
-			if d.ID == bID && len(d.Bindings) > 0 && d.Bindings[0].Connection != engine.Connected {
+			if d.ID == bID && len(d.Bindings) > 0 && d.Bindings[0].Connection != engineapi.Connected {
 				return true
 			}
 		}
@@ -577,10 +579,10 @@ func TestHybridRelayMidReceiveDiscardDeletesServerTransfer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.CommitContent(ctx, engine.CommitRequest{
+	if _, err := a.CommitContent(ctx, engineapi.CommitRequest{
 		RequestID: "req-relay-discard",
 		LeaseID:   lease.LeaseID,
-		DeviceIDs: []engine.DeviceID{engine.DeviceID(bID)},
+		DeviceIDs: []engineapi.DeviceID{engineapi.DeviceID(bID)},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -591,14 +593,14 @@ func TestHybridRelayMidReceiveDiscardDeletesServerTransfer(t *testing.T) {
 		t.Fatal("timed out waiting for receiver to start chunk 1 download")
 	}
 
-	var recvOpID engine.OperationID
+	var recvOpID engineapi.OperationID
 	waitUntil(t, 5*time.Second, "active receive operation on Mac", func() bool {
 		ops, err := b.ListOperations(ctx)
 		if err != nil {
 			return false
 		}
 		for _, op := range ops {
-			if op.Kind == engine.OperationReceive && op.Receive != nil && op.Receive.PeerID == engine.DeviceID(aID) && op.Receive.State == engine.ReceiveReceiving {
+			if op.Kind == engineapi.OperationReceive && op.Receive != nil && op.Receive.PeerID == engineapi.DeviceID(aID) && op.Receive.State == engineapi.ReceiveReceiving {
 				recvOpID = op.ID
 				return true
 			}
@@ -613,7 +615,7 @@ func TestHybridRelayMidReceiveDiscardDeletesServerTransfer(t *testing.T) {
 
 	waitUntil(t, 5*time.Second, "receive op marked discarded", func() bool {
 		op, err := b.GetOperation(ctx, recvOpID)
-		return err == nil && op.Receive != nil && op.Receive.State == engine.ReceiveDiscarded
+		return err == nil && op.Receive != nil && op.Receive.State == engineapi.ReceiveDiscarded
 	})
 	waitUntil(t, 5*time.Second, "relay server deleted discarded transfer", func() bool {
 		return srv.ActiveTransferCount() == 0 && srv.StoredObjectCount() == 0
@@ -623,7 +625,7 @@ func TestHybridRelayMidReceiveDiscardDeletesServerTransfer(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, it := range page.Items {
-		if it.Kind == engine.HistoryFiles && it.Origin.DeviceID == engine.DeviceID(aID) {
+		if it.Kind == engineapi.HistoryFiles && it.Origin.DeviceID == engineapi.DeviceID(aID) {
 			t.Fatalf("discarded relay file unexpectedly committed to history: %+v", it)
 		}
 	}
@@ -665,7 +667,7 @@ func TestHybridRelayRejectsOversizedOfflinePayload(t *testing.T) {
 	waitUntil(t, 5*time.Second, "p2p offline", func() bool {
 		ds, _ := a.ListDevices(ctx)
 		for _, d := range ds {
-			if d.ID == bID && len(d.Bindings) > 0 && d.Bindings[0].Connection != engine.Connected {
+			if d.ID == bID && len(d.Bindings) > 0 && d.Bindings[0].Connection != engineapi.Connected {
 				return true
 			}
 		}
@@ -676,15 +678,15 @@ func TestHybridRelayRejectsOversizedOfflinePayload(t *testing.T) {
 	// are added. The sender should reject this before it creates a transfer.
 	bigText := bytes.Repeat([]byte("A"), 64<<10)
 	lease, err := a.ImportContent(ctx, engine.ContentInput{
-		Representations: []engine.RepresentationInput{{MIME: engine.MimeText, Size: int64(len(bigText)), Reader: bytes.NewReader(bigText)}},
+		Representations: []engineapi.RepresentationInput{{MIME: engine.MimeText, Size: int64(len(bigText)), Reader: bytes.NewReader(bigText)}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := a.CommitContent(ctx, engine.CommitRequest{
+	res, err := a.CommitContent(ctx, engineapi.CommitRequest{
 		RequestID: "req-relay-oversized",
 		LeaseID:   lease.LeaseID,
-		DeviceIDs: []engine.DeviceID{engine.DeviceID(bID)},
+		DeviceIDs: []engineapi.DeviceID{engineapi.DeviceID(bID)},
 	})
 	if err != nil {
 		t.Fatalf("CommitContent: %v", err)
@@ -698,7 +700,7 @@ func TestHybridRelayRejectsOversizedOfflinePayload(t *testing.T) {
 			return false
 		}
 		tg := op.Targets[0]
-		return tg.State == engine.TargetFailed && tg.Error != nil && tg.Error.Code == engine.CodeLimitExceeded
+		return tg.State == engineapi.TargetFailed && tg.Error != nil && tg.Error.Code == engineapi.CodeLimitExceeded
 	})
 	if creates.Load() != 0 || srv.ActiveTransferCount() != 0 {
 		t.Fatalf("oversized relay payload created a transfer: requests=%d active=%d", creates.Load(), srv.ActiveTransferCount())
@@ -711,7 +713,7 @@ func TestHybridRelayRejectsOversizedOfflinePayload(t *testing.T) {
 			"scenario":              "offline relay encrypted payload limit",
 			"plaintext_body_bytes":  len(bigText),
 			"relay_max_bytes":       64 << 10,
-			"sender_error_code":     engine.CodeLimitExceeded,
+			"sender_error_code":     engineapi.CodeLimitExceeded,
 			"relay_create_requests": creates.Load(),
 		}, "", "  ")
 		if err != nil {
@@ -809,7 +811,7 @@ func TestHybridRelayLevel3MidTransferP2PHandoff(t *testing.T) {
 	waitUntil(t, 5*time.Second, "p2p offline", func() bool {
 		ds, _ := a.ListDevices(ctx)
 		for _, d := range ds {
-			if d.ID == bID && len(d.Bindings) > 0 && d.Bindings[0].Connection != engine.Connected {
+			if d.ID == bID && len(d.Bindings) > 0 && d.Bindings[0].Connection != engineapi.Connected {
 				return true
 			}
 		}
@@ -829,12 +831,12 @@ func TestHybridRelayLevel3MidTransferP2PHandoff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := a.CommitContent(ctx, engine.CommitRequest{
+	res, err := a.CommitContent(ctx, engineapi.CommitRequest{
 		RequestID: "req-level3-handoff",
 		LeaseID:   lease.LeaseID,
-		DeviceIDs: []engine.DeviceID{engine.DeviceID(bID)},
+		DeviceIDs: []engineapi.DeviceID{engineapi.DeviceID(bID)},
 	})
-	if err != nil || res.SyncDisposition != engine.SyncQueued {
+	if err != nil || res.SyncDisposition != engineapi.SyncQueued {
 		t.Fatalf("CommitContent: res=%+v err=%v", res, err)
 	}
 
@@ -858,9 +860,9 @@ func TestHybridRelayLevel3MidTransferP2PHandoff(t *testing.T) {
 			return false
 		}
 		tg := op.Targets[0]
-		return tg.State == engine.TargetSent &&
-			tg.TransportRoute == engine.RouteHybrid &&
-			tg.ReceiptStage == engine.ReceiptStageRemoteReceived
+		return tg.State == engineapi.TargetSent &&
+			tg.TransportRoute == engineapi.RouteHybrid &&
+			tg.ReceiptStage == engineapi.ReceiptStageRemoteReceived
 	})
 	releaseGate()
 
@@ -877,23 +879,24 @@ func TestHybridRelayLevel3MidTransferP2PHandoff(t *testing.T) {
 		}
 		matches := 0
 		for _, it := range page.Items {
-			if it.Kind == engine.HistoryFiles && it.Origin.DeviceID == engine.DeviceID(aID) {
-				matches++
-				ret, rerr := b.RetainHistoryContent(ctx, it.ID)
-				if rerr != nil || len(ret.Content.Parts) == 0 {
-					continue
-				}
-				rc, oerr := b.ReadContent(ctx, ret.LeaseID, ret.Content.Parts[0].ID)
-				if oerr != nil {
-					_ = b.ReleaseContent(ctx, ret.LeaseID)
-					continue
-				}
-				got, _ := io.ReadAll(rc)
-				_ = rc.Close()
+			if it.Kind != engineapi.HistoryFiles || it.Origin.DeviceID != engineapi.DeviceID(aID) {
+				continue
+			}
+			matches++
+			ret, rerr := b.RetainHistoryContent(ctx, it.ID)
+			if rerr != nil || len(ret.Content.Parts) == 0 {
+				continue
+			}
+			rc, oerr := b.ReadContent(ctx, ret.LeaseID, ret.Content.Parts[0].ID)
+			if oerr != nil {
 				_ = b.ReleaseContent(ctx, ret.LeaseID)
-				if sha256.Sum256(got) != wantHash {
-					t.Fatalf("handoff file SHA-256 mismatch")
-				}
+				continue
+			}
+			got, _ := io.ReadAll(rc)
+			_ = rc.Close()
+			_ = b.ReleaseContent(ctx, ret.LeaseID)
+			if sha256.Sum256(got) != wantHash {
+				t.Fatalf("handoff file SHA-256 mismatch")
 			}
 		}
 		if matches > 1 {
@@ -957,7 +960,7 @@ func TestHybridRelayP2PDropMidHandoffReverseFallbackToHTTP(t *testing.T) {
 	waitUntil(t, 5*time.Second, "p2p offline", func() bool {
 		ds, _ := a.ListDevices(ctx)
 		for _, d := range ds {
-			if d.ID == bID && len(d.Bindings) > 0 && d.Bindings[0].Connection != engine.Connected {
+			if d.ID == bID && len(d.Bindings) > 0 && d.Bindings[0].Connection != engineapi.Connected {
 				return true
 			}
 		}
@@ -977,12 +980,12 @@ func TestHybridRelayP2PDropMidHandoffReverseFallbackToHTTP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := a.CommitContent(ctx, engine.CommitRequest{
+	res, err := a.CommitContent(ctx, engineapi.CommitRequest{
 		RequestID: "req-reverse-fallback",
 		LeaseID:   lease.LeaseID,
-		DeviceIDs: []engine.DeviceID{engine.DeviceID(bID)},
+		DeviceIDs: []engineapi.DeviceID{engineapi.DeviceID(bID)},
 	})
-	if err != nil || res.SyncDisposition != engine.SyncQueued {
+	if err != nil || res.SyncDisposition != engineapi.SyncQueued {
 		t.Fatalf("CommitContent: res=%+v err=%v", res, err)
 	}
 
@@ -1027,9 +1030,9 @@ func TestHybridRelayP2PDropMidHandoffReverseFallbackToHTTP(t *testing.T) {
 			return false
 		}
 		tg := op.Targets[0]
-		return tg.State == engine.TargetSent &&
-			tg.TransportRoute == engine.RouteHybrid &&
-			tg.ReceiptStage == engine.ReceiptStageRelayStored
+		return tg.State == engineapi.TargetSent &&
+			tg.TransportRoute == engineapi.RouteHybrid &&
+			tg.ReceiptStage == engineapi.ReceiptStageRelayStored
 	})
 
 	// Receiver must assemble chunks across HTTP + P2P + reverse-fallback HTTP with identical SHA-256 and 0 duplicates.
@@ -1040,23 +1043,24 @@ func TestHybridRelayP2PDropMidHandoffReverseFallbackToHTTP(t *testing.T) {
 		}
 		matches := 0
 		for _, it := range page.Items {
-			if it.Kind == engine.HistoryFiles && it.Origin.DeviceID == engine.DeviceID(aID) {
-				matches++
-				ret, rerr := b.RetainHistoryContent(ctx, it.ID)
-				if rerr != nil || len(ret.Content.Parts) == 0 {
-					continue
-				}
-				rc, oerr := b.ReadContent(ctx, ret.LeaseID, ret.Content.Parts[0].ID)
-				if oerr != nil {
-					_ = b.ReleaseContent(ctx, ret.LeaseID)
-					continue
-				}
-				got, _ := io.ReadAll(rc)
-				_ = rc.Close()
+			if it.Kind != engineapi.HistoryFiles || it.Origin.DeviceID != engineapi.DeviceID(aID) {
+				continue
+			}
+			matches++
+			ret, rerr := b.RetainHistoryContent(ctx, it.ID)
+			if rerr != nil || len(ret.Content.Parts) == 0 {
+				continue
+			}
+			rc, oerr := b.ReadContent(ctx, ret.LeaseID, ret.Content.Parts[0].ID)
+			if oerr != nil {
 				_ = b.ReleaseContent(ctx, ret.LeaseID)
-				if sha256.Sum256(got) != wantHash {
-					t.Fatalf("reverse-fallback file SHA-256 mismatch")
-				}
+				continue
+			}
+			got, _ := io.ReadAll(rc)
+			_ = rc.Close()
+			_ = b.ReleaseContent(ctx, ret.LeaseID)
+			if sha256.Sum256(got) != wantHash {
+				t.Fatalf("reverse-fallback file SHA-256 mismatch")
 			}
 		}
 		if matches > 1 {
@@ -1120,7 +1124,7 @@ func TestHybridRelayMidHandoffDiscardStopsSender(t *testing.T) {
 	waitUntil(t, 5*time.Second, "p2p offline", func() bool {
 		ds, _ := a.ListDevices(ctx)
 		for _, d := range ds {
-			if d.ID == bID && len(d.Bindings) > 0 && d.Bindings[0].Connection != engine.Connected {
+			if d.ID == bID && len(d.Bindings) > 0 && d.Bindings[0].Connection != engineapi.Connected {
 				return true
 			}
 		}
@@ -1138,12 +1142,12 @@ func TestHybridRelayMidHandoffDiscardStopsSender(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := a.CommitContent(ctx, engine.CommitRequest{
+	res, err := a.CommitContent(ctx, engineapi.CommitRequest{
 		RequestID: "req-handoff-discard",
 		LeaseID:   lease.LeaseID,
-		DeviceIDs: []engine.DeviceID{engine.DeviceID(bID)},
+		DeviceIDs: []engineapi.DeviceID{engineapi.DeviceID(bID)},
 	})
-	if err != nil || res.SyncDisposition != engine.SyncQueued {
+	if err != nil || res.SyncDisposition != engineapi.SyncQueued {
 		t.Fatalf("CommitContent: res=%+v err=%v", res, err)
 	}
 
@@ -1180,14 +1184,14 @@ func TestHybridRelayMidHandoffDiscardStopsSender(t *testing.T) {
 	}
 
 	// Find active receive operation on Mac and discard it mid-handoff.
-	var recvOpID engine.OperationID
+	var recvOpID engineapi.OperationID
 	waitUntil(t, 5*time.Second, "active receive op on Mac", func() bool {
 		ops, err := b.ListOperations(ctx)
 		if err != nil {
 			return false
 		}
 		for _, op := range ops {
-			if op.Kind == engine.OperationReceive && op.Receive != nil && op.Receive.PeerID == engine.DeviceID(aID) && op.Receive.State == engine.ReceiveReceiving {
+			if op.Kind == engineapi.OperationReceive && op.Receive != nil && op.Receive.PeerID == engineapi.DeviceID(aID) && op.Receive.State == engineapi.ReceiveReceiving {
 				recvOpID = op.ID
 				return true
 			}
@@ -1207,9 +1211,9 @@ func TestHybridRelayMidHandoffDiscardStopsSender(t *testing.T) {
 			return false
 		}
 		tg := op.Targets[0]
-		return tg.State == engine.TargetDiscarded &&
-			tg.ReceiptStage == engine.ReceiptStageRemoteDiscarded &&
-			tg.TransportRoute == engine.RouteHybrid
+		return tg.State == engineapi.TargetDiscarded &&
+			tg.ReceiptStage == engineapi.ReceiptStageRemoteDiscarded &&
+			tg.TransportRoute == engineapi.RouteHybrid
 	})
 
 	waitUntil(t, 5*time.Second, "relay server deleted discarded handoff transfer", func() bool {
@@ -1220,7 +1224,7 @@ func TestHybridRelayMidHandoffDiscardStopsSender(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, it := range page.Items {
-		if it.Kind == engine.HistoryFiles && it.Origin.DeviceID == engine.DeviceID(aID) {
+		if it.Kind == engineapi.HistoryFiles && it.Origin.DeviceID == engineapi.DeviceID(aID) {
 			t.Fatalf("discarded handoff file unexpectedly committed to history: %+v", it)
 		}
 	}
@@ -1347,7 +1351,7 @@ func TestHybridRelayOfferFlapReplacementAvoidsExtraHTTPBatch(t *testing.T) {
 	waitUntil(t, 5*time.Second, "p2p offline", func() bool {
 		ds, _ := a.ListDevices(ctx)
 		for _, d := range ds {
-			if d.ID == bID && len(d.Bindings) > 0 && d.Bindings[0].Connection != engine.Connected {
+			if d.ID == bID && len(d.Bindings) > 0 && d.Bindings[0].Connection != engineapi.Connected {
 				return true
 			}
 		}
@@ -1366,12 +1370,12 @@ func TestHybridRelayOfferFlapReplacementAvoidsExtraHTTPBatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := a.CommitContent(ctx, engine.CommitRequest{
+	res, err := a.CommitContent(ctx, engineapi.CommitRequest{
 		RequestID: "req-offer-flap",
 		LeaseID:   lease.LeaseID,
-		DeviceIDs: []engine.DeviceID{engine.DeviceID(bID)},
+		DeviceIDs: []engineapi.DeviceID{engineapi.DeviceID(bID)},
 	})
-	if err != nil || res.SyncDisposition != engine.SyncQueued {
+	if err != nil || res.SyncDisposition != engineapi.SyncQueued {
 		t.Fatalf("CommitContent: res=%+v err=%v", res, err)
 	}
 
@@ -1397,9 +1401,9 @@ func TestHybridRelayOfferFlapReplacementAvoidsExtraHTTPBatch(t *testing.T) {
 			return false
 		}
 		tg := op.Targets[0]
-		return tg.State == engine.TargetSent &&
-			tg.TransportRoute == engine.RouteHybrid &&
-			tg.ReceiptStage == engine.ReceiptStageRemoteReceived
+		return tg.State == engineapi.TargetSent &&
+			tg.TransportRoute == engineapi.RouteHybrid &&
+			tg.ReceiptStage == engineapi.ReceiptStageRemoteReceived
 	})
 	releaseGate()
 
@@ -1417,23 +1421,24 @@ func TestHybridRelayOfferFlapReplacementAvoidsExtraHTTPBatch(t *testing.T) {
 		}
 		matches := 0
 		for _, it := range page.Items {
-			if it.Kind == engine.HistoryFiles && it.Origin.DeviceID == engine.DeviceID(aID) {
-				matches++
-				ret, rerr := b.RetainHistoryContent(ctx, it.ID)
-				if rerr != nil || len(ret.Content.Parts) == 0 {
-					continue
-				}
-				rc, oerr := b.ReadContent(ctx, ret.LeaseID, ret.Content.Parts[0].ID)
-				if oerr != nil {
-					_ = b.ReleaseContent(ctx, ret.LeaseID)
-					continue
-				}
-				got, _ := io.ReadAll(rc)
-				_ = rc.Close()
+			if it.Kind != engineapi.HistoryFiles || it.Origin.DeviceID != engineapi.DeviceID(aID) {
+				continue
+			}
+			matches++
+			ret, rerr := b.RetainHistoryContent(ctx, it.ID)
+			if rerr != nil || len(ret.Content.Parts) == 0 {
+				continue
+			}
+			rc, oerr := b.ReadContent(ctx, ret.LeaseID, ret.Content.Parts[0].ID)
+			if oerr != nil {
 				_ = b.ReleaseContent(ctx, ret.LeaseID)
-				if sha256.Sum256(got) != wantHash {
-					t.Fatalf("handoff file SHA-256 mismatch")
-				}
+				continue
+			}
+			got, _ := io.ReadAll(rc)
+			_ = rc.Close()
+			_ = b.ReleaseContent(ctx, ret.LeaseID)
+			if sha256.Sum256(got) != wantHash {
+				t.Fatalf("handoff file SHA-256 mismatch")
 			}
 		}
 		if matches > 1 {
@@ -1452,10 +1457,10 @@ type memFileSource struct {
 	size int64
 }
 
-func (m *memFileSource) Open(context.Context) (io.ReadCloser, engine.FileMeta, error) {
+func (m *memFileSource) Open(context.Context) (io.ReadCloser, engineapi.FileMeta, error) {
 	f, err := os.Open(m.path)
 	if err != nil {
-		return nil, engine.FileMeta{}, err
+		return nil, engineapi.FileMeta{}, err
 	}
-	return f, engine.FileMeta{Size: m.size, Version: "v1"}, nil
+	return f, engineapi.FileMeta{Size: m.size, Version: "v1"}, nil
 }

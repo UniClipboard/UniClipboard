@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/startuptrace"
 )
 
@@ -45,7 +46,7 @@ func TestStartupOutcomeCategorizesPluginAndIdentityErrors(t *testing.T) {
 		},
 		{
 			name:       "engine identity mismatch",
-			err:        &engine.Error{Code: engine.CodeIdentityMismatch, Message: "mismatch"},
+			err:        &engine.Error{Code: engineapi.CodeIdentityMismatch, Message: "mismatch"},
 			wantResult: "failed",
 			wantCode:   "identity_mismatch",
 		},

@@ -3,6 +3,7 @@ package history
 import (
 	"context"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/events"
 	"github.com/uniclipboard/unic/engine/internal/observability"
 	syncpolicy "github.com/uniclipboard/unic/engine/internal/policy"
@@ -14,8 +15,8 @@ import (
 // MaintainerConfig wires History's retention, cleanup, sweep, and clipboard
 // cache reconciliation owner.
 type MaintainerConfig struct {
-	Runtime    *lifecycle.Lifetime[lifecycle.Lifecycle, lifecycle.RuntimeState]
-	Events     *events.Stream[events.Kind, events.ObjectRef]
+	Runtime    *lifecycle.Lifetime
+	Events     *events.Stream
 	Policy     *syncpolicy.Store
 	Records    *Records
 	Obs        *observability.Service
@@ -25,8 +26,8 @@ type MaintainerConfig struct {
 // Maintainer owns history retention cleanup, periodic expiry sweeps, and
 // default file-cache reconciliation.
 type Maintainer struct {
-	rt         *lifecycle.Lifetime[lifecycle.Lifecycle, lifecycle.RuntimeState]
-	ev         *events.Stream[events.Kind, events.ObjectRef]
+	rt         *lifecycle.Lifetime
+	ev         *events.Stream
 	pol        *syncpolicy.Store
 	hist       *Records
 	obs        *observability.Service
@@ -123,7 +124,7 @@ func (m *Maintainer) SweepExpired() []string {
 // SweepTick runs one periodic history expiry, cache reap, and retention cleanup tick.
 func (m *Maintainer) SweepTick() {
 	m.rt.Lock()
-	if m.rt.Phase() != lifecycle.LifecycleRunning {
+	if m.rt.Phase() != api.LifecycleRunning {
 		m.rt.Unlock()
 		return
 	}
@@ -138,9 +139,9 @@ func (m *Maintainer) SweepTick() {
 	m.Cleanup()
 	m.rt.Lock()
 	if len(expired) > 0 {
-		m.ev.Publish(historyRefs(expired), events.History)
+		m.ev.Publish(historyRefs(expired), api.EventHistory)
 	}
-	if m.rt.Phase() == lifecycle.LifecycleRunning {
+	if m.rt.Phase() == api.LifecycleRunning {
 		m.hist.Schedule(m.SweepTick)
 	}
 	m.rt.Unlock()
@@ -150,7 +151,7 @@ func (m *Maintainer) SweepTick() {
 // Changed emits an EventHistory commit for the specified history record IDs.
 func (m *Maintainer) Changed(historyIDs ...string) {
 	m.rt.Lock()
-	m.ev.Publish(historyRefs(historyIDs), events.History)
+	m.ev.Publish(historyRefs(historyIDs), api.EventHistory)
 	m.rt.Unlock()
 }
 
@@ -160,10 +161,10 @@ func (m *Maintainer) notifyObservers(event string, ids ...string) {
 	}
 }
 
-func historyRefs(historyIDs []string) []events.ObjectRef {
-	refs := make([]events.ObjectRef, len(historyIDs))
+func historyRefs(historyIDs []string) []api.ObjectRef {
+	refs := make([]api.ObjectRef, len(historyIDs))
 	for i, id := range historyIDs {
-		refs[i] = events.ObjectRef{Type: "history", ID: id}
+		refs[i] = api.ObjectRef{Type: "history", ID: id}
 	}
 	return refs
 }

@@ -15,9 +15,6 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/devices"
 	"github.com/uniclipboard/unic/engine/internal/fault"
-	"github.com/uniclipboard/unic/engine/internal/ids"
-	"github.com/uniclipboard/unic/engine/internal/operations"
-	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 	"github.com/uniclipboard/unic/engine/internal/transport/relay"
 	"github.com/uniclipboard/unic/internal/audit"
 	"github.com/uniclipboard/unic/internal/relayclient"
@@ -40,8 +37,8 @@ type relayAssembly struct {
 	*relay.Assembly
 	mailbox      *relay.Mailbox
 	backendID    api.PluginID
-	deliveryMode operations.DeliveryMode
-	opID         ids.Operation
+	deliveryMode api.DeliveryMode
+	opID         api.OperationID
 	cancel       context.CancelFunc
 	relayReceiveCommit
 	p2pEvidence, relayEvidence RelayPathEvidence
@@ -88,14 +85,14 @@ func (p RelayPathEvidence) AuditPath() *audit.ReceivePath {
 
 func (a *relayAssembly) auditTransfer() *audit.ReceiveTransfer {
 	p2p, relayPath := a.p2pEvidence.AuditPath(), a.relayEvidence.AuditPath()
-	var route delivery.TransportRoute
+	var route api.TransportRoute
 	switch {
 	case p2p != nil && relayPath != nil:
-		route = delivery.RouteHybrid
+		route = api.RouteHybrid
 	case p2p != nil:
-		route = delivery.RouteP2P
+		route = api.RouteP2P
 	case relayPath != nil:
-		route = delivery.RouteRelay
+		route = api.RouteRelay
 	default:
 		return nil
 	}
@@ -315,9 +312,9 @@ func (s *Service) admitOrGetAssembly(message relay.Message) (asm *relayAssembly,
 	}
 	mb.Claimed(env.Sig)
 
-	mode := operations.DeliveryLive
+	mode := api.DeliveryLive
 	if !fromP2P && message.Trigger != relay.Live {
-		mode = operations.DeliveryCatchup
+		mode = api.DeliveryCatchup
 	}
 	asm = &relayAssembly{mailbox: mb, backendID: backendID, deliveryMode: mode}
 	asm.relayReceiveCommit = relayReceiveCommit{route: NewRoute(), signature: env.Sig, auditGen: s.obs.Generation()}
@@ -375,12 +372,12 @@ func (s *Service) replayLocked(env relaycrypto.Envelope, active, peer bool) (don
 func (s *Service) startAssembly(asmCtx context.Context, asm *relayAssembly) {
 	env, backendID := asm.Envelope, asm.backendID
 	estPlain := max(env.TotalCiphertextBytes-int64(env.TotalChunks)*relaycrypto.GCMTagSize, 0)
-	opID := s.startReceiveRoute(operations.ReceiveOperation{
+	opID := s.startReceiveRoute(api.ReceiveOperation{
 		BackendID:   backendID,
-		PeerID:      ids.Device(env.SenderID),
-		State:       operations.ReceiveReceiving,
+		PeerID:      api.DeviceID(env.SenderID),
+		State:       api.ReceiveReceiving,
 		ContentKind: "unknown",
-		Progress: operations.ReceiveProgress{
+		Progress: api.ReceiveProgress{
 			TotalBytes: estPlain,
 			PartCount:  env.TotalChunks,
 		},
@@ -392,7 +389,7 @@ func (s *Service) startAssembly(asmCtx context.Context, asm *relayAssembly) {
 			dedup := s.dedupRecord(key)
 			dedup.RelaySignature = env.Sig
 			if err := s.st.PutDedup(dedup); err != nil {
-				s.obs.LogPipelineFailure(context.Background(), "receive", "failed", diagnosticBackend(backendID), "unknown", fault.Internal)
+				s.obs.LogPipelineFailure(context.Background(), "receive", "failed", diagnosticBackend(backendID), "unknown", api.CodeInternal)
 			}
 			s.deliv.SendClipAck(backendID, env.SenderID, env.TransferID, wire.ClipAckDiscarded)
 		}
@@ -438,12 +435,12 @@ func (s *Service) runAssembly(ctx context.Context, asm *relayAssembly) Outcome {
 	input, err := asm.Download(ctx, asm.mailbox, func(size int64, index int) { s.updateReceiveProgress(asm.opID, size, index) })
 	switch {
 	case errors.Is(err, relay.ErrYield):
-		s.finishReceiveOp(asm.opID, operations.ReceiveFailed, fault.New(fault.Unavailable, err.Error()))
+		s.finishReceiveOp(asm.opID, api.ReceiveFailed, fault.New(api.CodeUnavailable, err.Error()))
 		return Yielded
 	case errors.Is(err, relay.ErrGone):
-		err = fault.New(fault.NotFound, err.Error())
+		err = fault.New(api.CodeNotFound, err.Error())
 	case errors.Is(err, relay.ErrChunkSize), errors.Is(err, relay.ErrChunkIndex):
-		err = fault.New(fault.InvalidArgument, err.Error())
+		err = fault.New(api.CodeInvalidArgument, err.Error())
 	}
 	if err != nil {
 		return s.handleAssemblyAbort(asm, err)
@@ -451,7 +448,7 @@ func (s *Service) runAssembly(ctx context.Context, asm *relayAssembly) Outcome {
 
 	s.rt.Lock()
 	startDone := s.rt.Started()
-	starting := s.rt.Phase() == lifecycle.Starting
+	starting := s.rt.Phase() == api.LifecycleStarting
 	s.rt.Unlock()
 	if starting {
 		select {
@@ -472,7 +469,7 @@ func (s *Service) installRelay(ctx context.Context, asm *relayAssembly, plainRea
 	auditTransfer := asm.auditTransfer()
 	clipMsg, herr := relaycrypto.ReadPlaintextHeader(plainReader)
 	if herr != nil || clipMsg.ID != env.TransferID || clipMsg.Origin != env.SenderID {
-		s.finishReceiveOp(asm.opID, operations.ReceiveFailed, fault.New(fault.InvalidArgument, "malformed relay clip header"))
+		s.finishReceiveOp(asm.opID, api.ReceiveFailed, fault.New(api.CodeInvalidArgument, "malformed relay clip header"))
 		if p2pUsed {
 			s.deliv.SendClipAck(asm.backendID, env.SenderID, env.TransferID, wire.ClipAckFailed)
 		}
@@ -497,7 +494,7 @@ func (s *Service) installRelay(ctx context.Context, asm *relayAssembly, plainRea
 	var hedgeView string
 	if clipMsg.Hedged {
 		if !clipMsg.HedgeEligible() || env.TotalChunks != 1 {
-			s.finishReceiveOp(asm.opID, operations.ReceiveFailed, fault.New(fault.InvalidArgument, "invalid hedged delivery"))
+			s.finishReceiveOp(asm.opID, api.ReceiveFailed, fault.New(api.CodeInvalidArgument, "invalid hedged delivery"))
 			return Rejected
 		}
 		hedgeView = clipMsg.HedgeView()
@@ -515,7 +512,7 @@ func (s *Service) installRelay(ctx context.Context, asm *relayAssembly, plainRea
 		SourceApplication: clipMsg.SourceApplication,
 		TraceParent:       clipMsg.TraceParent,
 		Backend:           asm.backendID,
-		Source:            ids.Device(env.SenderID),
+		Source:            api.DeviceID(env.SenderID),
 		Origin:            clipMsg.Origin,
 		Transfer:          clipMsg.ID,
 		View:              clipMsg.Hash,
@@ -527,11 +524,11 @@ func (s *Service) installRelay(ctx context.Context, asm *relayAssembly, plainRea
 	case receiveExplicitlyDiscarded, receiveConflictingView, receiveSuperseded, receiveLogicalDuplicate:
 		return s.discardRelayAssembly(asm)
 	case receiveAlreadyCommittedHistory:
-		return s.confirmRelayReceipt(asm, History, operations.ReceiveCommitted, p2pUsed)
+		return s.confirmRelayReceipt(asm, History, api.ReceiveCommitted, p2pUsed)
 	case receiveAlreadyProcessed:
-		return s.confirmRelayReceipt(asm, Temporary, operations.ReceiveDiscarded, p2pUsed)
+		return s.confirmRelayReceipt(asm, Temporary, api.ReceiveDiscarded, p2pUsed)
 	default:
-		return s.handleAssemblyAbort(asm, fault.New(fault.Unavailable, "relay receive admission did not complete"))
+		return s.handleAssemblyAbort(asm, fault.New(api.CodeUnavailable, "relay receive admission did not complete"))
 	}
 
 	body := &receiveBodyReader{r: content.ContextReader{Context: ctx, Reader: plainReader}, route: asm.route}
@@ -541,7 +538,7 @@ func (s *Service) installRelay(ctx context.Context, asm *relayAssembly, plainRea
 	case outcome == Discarded:
 		return s.discardRelayAssembly(asm)
 	case rerr != nil:
-		s.finishReceiveOp(asm.opID, operations.ReceiveFailed, rerr)
+		s.finishReceiveOp(asm.opID, api.ReceiveFailed, rerr)
 		if p2pUsed {
 			s.deliv.SendClipAck(asm.backendID, env.SenderID, env.TransferID, wire.ClipAckFailed)
 		}
@@ -550,15 +547,15 @@ func (s *Service) installRelay(ctx context.Context, asm *relayAssembly, plainRea
 		}
 		return Unconfirmed
 	case !outcome.Committed():
-		return s.handleAssemblyAbort(asm, fault.New(fault.Unavailable, "relay receive did not commit"))
+		return s.handleAssemblyAbort(asm, fault.New(api.CodeUnavailable, "relay receive did not commit"))
 	}
 	if hedgeView != "" {
 		s.sendHedgeNotice(asm.backendID, hedgeIdentity{env.SenderID, env.TransferID}, hedgeView, "committed")
 	}
-	return s.confirmRelayReceipt(asm, outcome, operations.ReceiveCommitted, p2pUsed)
+	return s.confirmRelayReceipt(asm, outcome, api.ReceiveCommitted, p2pUsed)
 }
 
-func (s *Service) confirmRelayReceipt(asm *relayAssembly, outcome Outcome, state operations.ReceiveState, p2pUsed bool) Outcome {
+func (s *Service) confirmRelayReceipt(asm *relayAssembly, outcome Outcome, state api.ReceiveState, p2pUsed bool) Outcome {
 	s.recordAssemblyOutcome(asm.Envelope, outcome)
 	s.finishReceiveOp(asm.opID, state, nil)
 	if p2pUsed {
@@ -572,7 +569,7 @@ func (s *Service) discardRelayAssembly(asm *relayAssembly) Outcome {
 	asm.route.Reject()
 	s.rt.Unlock()
 	s.recordAssemblyOutcome(asm.Envelope, Discarded)
-	s.finishReceiveOp(asm.opID, operations.ReceiveDiscarded, nil)
+	s.finishReceiveOp(asm.opID, api.ReceiveDiscarded, nil)
 	if asm.UsedPeer() {
 		s.deliv.SendClipAck(asm.backendID, asm.Envelope.SenderID, asm.Envelope.TransferID, wire.ClipAckDiscarded)
 	}
@@ -583,7 +580,7 @@ func (s *Service) handleAssemblyAbort(asm *relayAssembly, err error) Outcome {
 	if asm.route.Discarded() {
 		return s.discardRelayAssembly(asm)
 	}
-	s.finishReceiveOp(asm.opID, operations.ReceiveFailed, err)
+	s.finishReceiveOp(asm.opID, api.ReceiveFailed, err)
 	if asm.UsedPeer() {
 		s.deliv.SendClipAck(asm.backendID, asm.Envelope.SenderID, asm.Envelope.TransferID, wire.ClipAckFailed)
 	}

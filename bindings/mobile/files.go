@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/wire"
 )
 
@@ -84,15 +85,15 @@ type bridgedFileSource struct {
 	opener FileOpener
 }
 
-func (s *bridgedFileSource) Open(ctx context.Context) (io.ReadCloser, engine.FileMeta, error) {
+func (s *bridgedFileSource) Open(ctx context.Context) (io.ReadCloser, engineapi.FileMeta, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, engine.FileMeta{}, err
+		return nil, engineapi.FileMeta{}, err
 	}
 	stream, err := s.opener.Open()
 	if err != nil {
-		return nil, engine.FileMeta{}, err
+		return nil, engineapi.FileMeta{}, err
 	}
-	meta := engine.FileMeta{
+	meta := engineapi.FileMeta{
 		Size:    s.opener.Size(),
 		Version: s.opener.Version(),
 	}

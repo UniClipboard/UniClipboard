@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/directory"
 )
@@ -60,11 +61,11 @@ func (u *upload) close() {
 }
 
 type writeResult struct {
-	OK              bool                   `json:"ok"`
-	Mode            string                 `json:"mode"`
-	Seq             uint64                 `json:"seq"`
-	ClientWriteID   string                 `json:"client_write_id"`
-	SyncDisposition engine.SyncDisposition `json:"sync_disposition"`
+	OK              bool                      `json:"ok"`
+	Mode            string                    `json:"mode"`
+	Seq             uint64                    `json:"seq"`
+	ClientWriteID   string                    `json:"client_write_id"`
+	SyncDisposition engineapi.SyncDisposition `json:"sync_disposition"`
 }
 
 type writeOutcome struct {
@@ -186,7 +187,7 @@ func (h *Handler) readUpload(w http.ResponseWriter, r *http.Request, u *upload) 
 }
 
 func (u *upload) addRepresentation(format string, data []byte) {
-	u.input.Representations = append(u.input.Representations, engine.RepresentationInput{MIME: format, Size: int64(len(data)), Reader: bytes.NewReader(data)})
+	u.input.Representations = append(u.input.Representations, engineapi.RepresentationInput{MIME: format, Size: int64(len(data)), Reader: bytes.NewReader(data)})
 	u.representationHashes = append(u.representationHashes, sha256.Sum256(data))
 }
 
@@ -427,7 +428,7 @@ func (h *Handler) performWrite(ctx context.Context, input engine.ContentInput, m
 	}
 
 	id := "ext-" + rand.Text()
-	disposition, seq, err := h.backend.ExternalWrite(ctx, input, mode, syncEnabled, engine.RequestID(id))
+	disposition, seq, err := h.backend.ExternalWrite(ctx, input, mode, syncEnabled, engineapi.RequestID(id))
 	if err != nil {
 		failed := backendFailure(err)
 		if mode == "system" && failed.status == http.StatusServiceUnavailable {

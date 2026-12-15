@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/sqldb"
 )
 
@@ -386,7 +387,7 @@ PRAGMA user_version = 2;
 	if err != nil {
 		t.Fatalf("InstanceBinding after migration failed: %v", err)
 	}
-	if b.Policy != DefaultBindingPolicy() || b.AuthRevision != 1 {
+	if b.Policy != (api.BindingSyncPolicy{}).Normalized() || b.AuthRevision != 1 {
 		t.Fatalf("migrated binding policy/auth = %+v / %d", b.Policy, b.AuthRevision)
 	}
 	hits, _, _, _, err := s.SearchHistory(context.Background(), SearchRead{

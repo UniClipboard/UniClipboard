@@ -4,7 +4,6 @@ import (
 	"strings"
 
 	"github.com/uniclipboard/unic/engine/api"
-	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 )
 
 // Store owns the effective settings, host capabilities, default device name,
@@ -12,9 +11,9 @@ import (
 // Runtime's publication lock.
 type Store struct {
 	Settings      Settings
-	Host          lifecycle.HostCapabilities
+	Host          api.HostCapabilities
 	DefName       string
-	Resources     ResourcePolicy
+	Resources     api.ResourcePolicy
 	MigrationMode bool
 }
 
@@ -27,17 +26,17 @@ func (s *Store) SelfNameLocked() string {
 }
 
 // BackendPolicyLocked returns the effective sync policy for id.
-func (s *Store) BackendPolicyLocked(id api.PluginID) BackendSyncPolicy {
+func (s *Store) BackendPolicyLocked(id api.PluginID) api.BackendSyncPolicy {
 	return s.Settings.BackendPolicy(id)
 }
 
 // CapturePolicyLocked returns the union of backend capture policies (or the
 // default policy when no sync backends are installed).
-func (s *Store) CapturePolicyLocked(backendIDs []api.PluginID) BackendSyncPolicy {
+func (s *Store) CapturePolicyLocked(backendIDs []api.PluginID) api.BackendSyncPolicy {
 	if len(backendIDs) == 0 {
 		return DefaultBackendPolicy()
 	}
-	var out BackendSyncPolicy
+	var out api.BackendSyncPolicy
 	for _, id := range backendIDs {
 		p := s.BackendPolicyLocked(id)
 		out.Text = out.Text || p.Text

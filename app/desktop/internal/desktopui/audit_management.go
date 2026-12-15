@@ -10,6 +10,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
 type auditManagementState struct {
@@ -235,7 +236,7 @@ func (d *viewState) clearAudit() {
 			d.audit.perf.lastLoadedAt = time.Time{}
 			d.audit.perf.loaded = false
 			d.audit.perf.data = engine.AuditPluginPerfResult{}
-			d.audit.perf.background = engine.AuditBackgroundPerfResult{}
+			d.audit.perf.background = engineapi.AuditBackgroundPerfResult{}
 			d.audit.perf.backgroundLoaded = false
 			d.audit.perf.backgroundSelection = ""
 			d.audit.traces = nil

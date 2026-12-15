@@ -7,7 +7,6 @@ import (
 	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/fault"
-	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/engine/internal/operations"
 	"github.com/uniclipboard/unic/internal/audit"
 )
@@ -32,7 +31,7 @@ type ReceiveAuditMeta struct {
 	Generation        int64
 	Started           time.Time
 	Backend           api.PluginID
-	Source            ids.Device
+	Source            api.DeviceID
 	Channel           string
 	Ephemeral         bool
 	Catchup           bool
@@ -49,7 +48,7 @@ func DescribeContent(c *content.Object, kindOnly bool) Content {
 	}
 	for _, part := range c.Parts {
 		d := &part.Desc
-		if result.Add(d.Kind == content.PartFile, d.MIME, d.Size) && kindOnly {
+		if result.Add(d.Kind == api.PartFile, d.MIME, d.Size) && kindOnly {
 			break
 		}
 	}
@@ -57,8 +56,8 @@ func DescribeContent(c *content.Object, kindOnly bool) Content {
 }
 
 // DiagnosticKind returns the diagnostic content kind of c.
-func DiagnosticKind(c *content.Object) DiagnosticContentKind {
-	return DiagnosticContentKind(DescribeContent(c, true).Kind())
+func DiagnosticKind(c *content.Object) api.DiagnosticContentKind {
+	return api.DiagnosticContentKind(DescribeContent(c, true).Kind())
 }
 
 // SourceAppIDs extracts audit-safe source application metadata.
@@ -95,7 +94,7 @@ func AuditTarget(backend api.PluginID, kind api.SyncTargetKind, id string, provi
 }
 
 // HistoryTrace resolves or creates a trace ID for an existing history item.
-func (s *Service) HistoryTrace(generation int64, historyID ids.History, c *content.Object) string {
+func (s *Service) HistoryTrace(generation int64, historyID api.HistoryID, c *content.Object) string {
 	rec := s.Recorder()
 	if rec == nil || generation == 0 || historyID == "" {
 		return ""
@@ -107,7 +106,7 @@ func (s *Service) HistoryTrace(generation int64, historyID ids.History, c *conte
 }
 
 // StartSubmission opens a submission audit trace and attempt.
-func (s *Service) StartSubmission(generation int64, origin, entryType string, historyID ids.History, c *content.Object) (traceID, attemptID string) {
+func (s *Service) StartSubmission(generation int64, origin, entryType string, historyID api.HistoryID, c *content.Object) (traceID, attemptID string) {
 	if generation == 0 || generation != s.Generation() {
 		return "", ""
 	}
@@ -145,34 +144,34 @@ func (s *Service) RecordProcessing(traceID string, recs []ProcessorAuditRecord, 
 }
 
 // RecordCommit records the commit stage outcome.
-func (s *Service) RecordCommit(traceID string, historyID ids.History, persist bool, failure *fault.Error, reason string) {
+func (s *Service) RecordCommit(traceID string, historyID api.HistoryID, persist bool, failure *fault.Error, reason string) {
 	if rec := s.Recorder(); traceID != "" && rec != nil {
 		Commit(rec, traceID, string(historyID), persist, FailureReason(failure), reason, nil)
 	}
 }
 
-var syncSkipDefaultReasons = map[operations.SyncDisposition]string{
-	operations.SyncDisabled:  audit.ReasonSyncDisabled,
-	operations.SyncNoTargets: audit.ReasonNoTargets,
-	operations.SyncNoBackend: audit.ReasonNoBackend,
+var syncSkipDefaultReasons = map[api.SyncDisposition]string{
+	api.SyncDisabled:  audit.ReasonSyncDisabled,
+	api.SyncNoTargets: audit.ReasonNoTargets,
+	api.SyncNoBackend: audit.ReasonNoBackend,
 }
 
 // RecordSyncSkipped records a skipped/blocked/failed sync disposition.
-func (s *Service) RecordSyncSkipped(traceID, attemptID, trigger string, disp operations.SyncDisposition, syncErr *fault.Error, reason string) {
+func (s *Service) RecordSyncSkipped(traceID, attemptID, trigger string, disp api.SyncDisposition, syncErr *fault.Error, reason string) {
 	rec := s.Recorder()
 	if rec == nil || traceID == "" {
 		return
 	}
 	status := audit.StepSkipped
 	switch disp {
-	case operations.SyncFailed:
+	case api.SyncFailed:
 		status = audit.StepFailed
 		reason = cmp.Or(reason, FailureReason(syncErr), audit.ReasonTransportError)
-	case operations.SyncDisabled:
+	case api.SyncDisabled:
 		if reason != "" && reason != audit.ReasonAutoSyncDisabled {
 			status = audit.StepBlocked
 		}
-	case operations.SyncPolicyFilter:
+	case api.SyncPolicyFilter:
 		if reason == audit.ReasonLargeFileAutoSyncBlocked {
 			status = audit.StepBlocked
 		}
@@ -189,18 +188,18 @@ func (s *Service) HasAttempt(traceID, attemptID string) bool {
 }
 
 // RecordOpRegistered records the sync attempt start and queued targets.
-func (s *Service) RecordOpRegistered(traceID, attemptID, trigger string, opID ids.Operation, targets []audit.TargetRecord) {
+func (s *Service) RecordOpRegistered(traceID, attemptID, trigger string, opID api.OperationID, targets []audit.TargetRecord) {
 	if !s.HasAttempt(traceID, attemptID) {
 		return
 	}
 	Register(s.Recorder(), traceID, audit.AttemptRecord{
 		AttemptID: attemptID, OperationID: string(opID),
-		Trigger: trigger, Disposition: string(operations.SyncQueued),
+		Trigger: trigger, Disposition: string(api.SyncQueued),
 	}, targets, func(t audit.TargetRecord) audit.TargetRecord { return t })
 }
 
 // RecordTargetRoute records target route selection and returns the chosen path.
-func (s *Service) RecordTargetRoute(traceID, attemptID string, rec audit.TargetRecord, route operations.TransportRoute, resolvePath func(effectiveRoute string) string) string {
+func (s *Service) RecordTargetRoute(traceID, attemptID string, rec audit.TargetRecord, route api.TransportRoute, resolvePath func(effectiveRoute string) string) string {
 	if !s.HasAttempt(traceID, attemptID) || route == "" {
 		return ""
 	}
@@ -217,7 +216,7 @@ func (s *Service) RecordTargetRoute(traceID, attemptID string, rec audit.TargetR
 }
 
 // RecordTargetProgress records an intermediate receipt stage for a target.
-func (s *Service) RecordTargetProgress(traceID, attemptID string, rec audit.TargetRecord, route operations.TransportRoute, stage operations.ReceiptStage) {
+func (s *Service) RecordTargetProgress(traceID, attemptID string, rec audit.TargetRecord, route api.TransportRoute, stage api.ReceiptStage) {
 	if !s.HasAttempt(traceID, attemptID) || stage == "" {
 		return
 	}
@@ -229,7 +228,7 @@ func (s *Service) RecordTargetProgress(traceID, attemptID string, rec audit.Targ
 }
 
 // RecordTargetFinal records the terminal outcome of one target.
-func (s *Service) RecordTargetFinal(traceID, attemptID string, opID ids.Operation, rec audit.TargetRecord, t operations.TargetStatus, resolvePath func(effectiveRoute string) string) {
+func (s *Service) RecordTargetFinal(traceID, attemptID string, opID api.OperationID, rec audit.TargetRecord, t operations.TargetStatus, resolvePath func(effectiveRoute string) string) {
 	if !s.HasAttempt(traceID, attemptID) {
 		return
 	}
@@ -253,7 +252,7 @@ func (s *Service) RecordOpFinished(traceID, attemptID string, op operations.Oper
 	var aggregate Delivery
 	for i := range op.Targets {
 		t := &op.Targets[i]
-		aggregate.Add(t.State == operations.TargetFailed, audit.ReceiptStage(t.ReceiptStage))
+		aggregate.Add(t.State == api.TargetFailed, audit.ReceiptStage(t.ReceiptStage))
 	}
 	aggregate.Finish(s.Recorder(), traceID, audit.AttemptRecord{
 		AttemptID: attemptID, OperationID: string(op.ID), Disposition: string(op.Outcome), FinishedMs: nowMs,
@@ -261,7 +260,7 @@ func (s *Service) RecordOpFinished(traceID, attemptID string, op operations.Oper
 }
 
 // RecordReceive records admission, processing, and commit of an inbound transfer.
-func (s *Service) RecordReceive(m ReceiveAuditMeta, c *content.Object, procRecs []ProcessorAuditRecord, persist, sync bool, historyID ids.History, failure *fault.Error) string {
+func (s *Service) RecordReceive(m ReceiveAuditMeta, c *content.Object, procRecs []ProcessorAuditRecord, persist, sync bool, historyID api.HistoryID, failure *fault.Error) string {
 	if m.Generation == 0 || m.Generation != s.Generation() {
 		return ""
 	}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
 type auditPalette struct {
@@ -846,7 +847,7 @@ func (d *viewState) renderAuditAttemptBox(k desktopkit.Kit, pal auditPalette, at
 
 func (d *viewState) renderAuditTargetRouteRow(k desktopkit.Kit, pal auditPalette, tg engine.AuditTarget, route, transportPath string, isLast bool) {
 	targetName := d.auditTargetName(tg.TargetID)
-	lanDirect := route == string(engine.RouteLANDirect)
+	lanDirect := route == string(engineapi.RouteLANDirect)
 
 	row := ui.Column().Style(style.Padding(9, 11), style.Gap(6))
 	if !isLast {
@@ -1360,7 +1361,7 @@ func auditTargetRoute(steps []engine.AuditStep, attemptID, targetID, backendID s
 		if st.Meta.TargetID != targetID || st.Meta.BackendID != backendID {
 			continue
 		}
-		if st.Meta.TransportPath == "" && st.Meta.Route != string(engine.RouteLANDirect) {
+		if st.Meta.TransportPath == "" && st.Meta.Route != string(engineapi.RouteLANDirect) {
 			continue
 		}
 		switch st.Type {
@@ -1384,9 +1385,9 @@ func (d *viewState) auditReceiveRouteLabel(transfer *engine.AuditReceiveTransfer
 	if transfer != nil {
 		tp := auditReceiveP2PTransportPath(transfer)
 		switch transfer.Route {
-		case string(engine.RouteLANDirect):
+		case string(engineapi.RouteLANDirect):
 			return d.tr("局域网直传")
-		case string(engine.RouteP2P):
+		case string(engineapi.RouteP2P):
 			switch tp {
 			case "direct":
 				return d.tr("仅 P2P（UDP 直连）")
@@ -1397,9 +1398,9 @@ func (d *viewState) auditReceiveRouteLabel(transfer *engine.AuditReceiveTransfer
 			default:
 				return d.tr("仅 P2P")
 			}
-		case string(engine.RouteRelay):
+		case string(engineapi.RouteRelay):
 			return d.tr("仅中转")
-		case string(engine.RouteHybrid):
+		case string(engineapi.RouteHybrid):
 			switch tp {
 			case "direct":
 				return d.tr("P2P（UDP 直连）+ 中转")
@@ -1418,16 +1419,16 @@ func (d *viewState) auditReceiveRouteLabel(transfer *engine.AuditReceiveTransfer
 func auditReceiveRouteColors(k desktopkit.Kit, transfer *engine.AuditReceiveTransfer) (bg, fg, dot style.Color, hybrid bool) {
 	if transfer != nil {
 		switch transfer.Route {
-		case string(engine.RouteLANDirect):
+		case string(engineapi.RouteLANDirect):
 			bg, fg, dot = auditToneColors(k, desktopkit.StatusPositive)
 			return bg, fg, dot, false
-		case string(engine.RouteP2P):
+		case string(engineapi.RouteP2P):
 			bg, fg, dot = auditToneColors(k, auditTransportPathTone(auditReceiveP2PTransportPath(transfer)))
 			return bg, fg, dot, false
-		case string(engine.RouteRelay):
+		case string(engineapi.RouteRelay):
 			bg, fg, dot = auditToneColors(k, desktopkit.StatusInfo)
 			return bg, fg, dot, false
-		case string(engine.RouteHybrid):
+		case string(engineapi.RouteHybrid):
 			return k.Color("status-purple-background"), k.Color("status-purple-text"), k.Color("status-purple-text"), true
 		}
 	}
@@ -1514,7 +1515,7 @@ func (d *viewState) renderAuditReceiveTransferBox(k desktopkit.Kit, pal auditPal
 			})
 			return
 		}
-		if transfer.Route == string(engine.RouteLANDirect) {
+		if transfer.Route == string(engineapi.RouteLANDirect) {
 			return
 		}
 
@@ -1538,7 +1539,7 @@ func (d *viewState) renderAuditReceiveTransferHeader(k desktopkit.Kit, pal audit
 			ui.Text(d.tr("传输路径")).Key("sum").Style(style.FontSize(11), style.TextColor(k.Color("text-tertiary")), style.SingleLine(true), style.NoShrink(true))
 			return
 		}
-		if transfer.Route == string(engine.RouteLANDirect) {
+		if transfer.Route == string(engineapi.RouteLANDirect) {
 			return
 		}
 		summary := humanBytes(st.totalBytes())
@@ -1551,9 +1552,9 @@ func (d *viewState) renderAuditReceiveTransferHeader(k desktopkit.Kit, pal audit
 
 func (d *viewState) renderAuditReceiveDeliveryChip(k desktopkit.Kit, pal auditPalette, mode string) {
 	switch mode {
-	case string(engine.DeliveryLive):
+	case string(engineapi.DeliveryLive):
 		d.renderAuditNeutralChip(k, pal, d.tr("实时接收"))
-	case string(engine.DeliveryCatchup):
+	case string(engineapi.DeliveryCatchup):
 		bg, fg, _ := auditToneColors(k, desktopkit.StatusWarning)
 		ui.Box().Style(style.Padding(1.5, 6), style.Radius(5), style.Background(bg), style.BorderWidth(1), style.BorderColor(fg.Alpha(0.26)), style.NoShrink(true)).Children(func() {
 			ui.Text(d.tr("补收")).Key("t").Style(style.FontSize(10.5), style.FontWeight(600), style.TextColor(fg), style.SingleLine(true))
@@ -1569,7 +1570,7 @@ func (d *viewState) renderAuditReceiveChunkBar(k desktopkit.Kit, pal auditPalett
 	if !st.chunked {
 		var barBg, barFg style.Color
 		var label string
-		if transfer.Route == string(engine.RouteRelay) {
+		if transfer.Route == string(engineapi.RouteRelay) {
 			barBg, barFg, label = relayBg, relayFg, d.tr("普通中转流（未启用分块）")
 		} else {
 			tp := auditReceiveP2PTransportPath(transfer)

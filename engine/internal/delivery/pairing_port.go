@@ -30,7 +30,7 @@ func (a peerDialerAdapter) PairingAddress(ctx context.Context, purpose string) (
 func (a peerDialerAdapter) Dial(ctx context.Context, addr, expect string, tok []byte) (string, bool, error) {
 	aid, err := a.pp.NewAttempt(addr, expect, tok)
 	if err != nil {
-		return "", false, fault.Retryable(fault.New(fault.Unavailable, "too many pairing attempts at once"))
+		return "", false, fault.Retryable(fault.New(api.CodeUnavailable, "too many pairing attempts at once"))
 	}
 	defer a.pp.EndAttempt(aid)
 	res, err := a.pair.Connect(ctx, rpc.Connect{AttemptID: aid, Address: addr, ExpectedPeerID: expect})
@@ -152,8 +152,8 @@ func (s *Service) PluginBackendHost(
 	onChannelReceive ChannelReceiveFunc,
 	onMembershipLocked func(hasBackend bool),
 	onReplacementLocked func(),
-) plugins.BackendHost[Backend, policy.BackendSyncPolicy] {
-	return plugins.BackendHost[Backend, policy.BackendSyncPolicy]{
+) plugins.BackendHost[Backend, api.BackendSyncPolicy] {
+	return plugins.BackendHost[Backend, api.BackendSyncPolicy]{
 		ExtraBackends:      extra,
 		HasBackendLocked:   s.HasBackendLocked,
 		BackendCountLocked: func() int { return len(s.BackendsLocked()) },
@@ -203,7 +203,7 @@ func (s *Service) PluginBackendHost(
 			}
 			return pb
 		},
-		SetBackendPolicyLocked: func(id api.PluginID, p policy.BackendSyncPolicy) {
+		SetBackendPolicyLocked: func(id api.PluginID, p api.BackendSyncPolicy) {
 			s.pol.Settings.BackendPolicies[id] = p
 		},
 		DeleteBackendPolicyLocked: func(id api.PluginID) {

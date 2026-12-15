@@ -11,7 +11,6 @@ import (
 	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/devices"
-	"github.com/uniclipboard/unic/engine/internal/events"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/history"
 	"github.com/uniclipboard/unic/engine/internal/ids"
@@ -49,7 +48,7 @@ type PeerInbound interface {
 	OnRelayHandoffOffer(peerID string, offer plugin.RelayHandoffOffer) plugin.RelayHandoffAck
 	OnRelayHandoffChunk(peerID, transferID string, index int, ciphertext []byte, duration time.Duration) plugin.RelayChunkAck
 	CatchupBaseline() operations.CatchupClipboard
-	RememberCatchup(peer ids.Device, candidateID string, sourceSeq uint64, baseline operations.CatchupClipboard, traceID string, expiresAt time.Time)
+	RememberCatchup(peer api.DeviceID, candidateID string, sourceSeq uint64, baseline operations.CatchupClipboard, traceID string, expiresAt time.Time)
 	PairUsedBy(id api.PluginID, token [32]byte, proof []byte) bool
 }
 
@@ -171,7 +170,7 @@ func (b *PeerBackend) snapshot() (rpc.SyncState, error) {
 		SyncEnabled:       set.Sync.Enabled,
 		Introduce:         set.Sync.Introductions,
 		Policy:            rpc.BackendPolicy{Text: pol.Text, Images: pol.Images, Files: pol.Files, AutoFileMaxBytes: rpc.U64(max(pol.AutoFileMaxBytes, 0))},
-		Limits:            rpc.StateLimits{MaxFileBytes: rpc.U64(max(set.Limits.FileByteLimit(), 0)), MaxTotalBytes: rpc.U64(max(set.Limits.MaxTotalBytes, 0))},
+		Limits:            rpc.StateLimits{MaxFileBytes: rpc.U64(max(policy.FileByteLimit(set.Limits), 0)), MaxTotalBytes: rpc.U64(max(set.Limits.MaxTotalBytes, 0))},
 		NetworkGeneration: rpc.U64(gen),
 		Peers:             []rpc.StatePeer{}, Rejected: []rpc.StateRejected{},
 	}
@@ -191,7 +190,7 @@ func (b *PeerBackend) snapshot() (rpc.SyncState, error) {
 			continue
 		}
 		st.Peers = append(st.Peers, rpc.StatePeer{
-			ID: d.ID, Name: clipName(devices.Device{Name: d.Name, ReportedName: d.ReportedName}.DisplayName(), maxStateName),
+			ID: d.ID, Name: clipName(api.Device{Name: d.Name, ReportedName: d.ReportedName}.DisplayName(), maxStateName),
 			Address: string(bd.Endpoint), TrustRevision: rpc.U64(devices.Revision(d, bd)),
 		})
 	}
@@ -295,14 +294,14 @@ func (b *PeerBackend) reportPeerDeviceInfo(connID, sessionToken string, raw plug
 	}
 	defer release()
 
-	normalized := devices.NormalizeDeviceInfo(devices.DeviceInfo{Kind: devices.DeviceKind(raw.Kind), OS: devices.DeviceOS(raw.OS)})
+	normalized := devices.NormalizeDeviceInfo(api.DeviceInfo{Kind: api.DeviceKind(raw.Kind), OS: api.DeviceOS(raw.OS)})
 	s.rt.Lock()
 	defer s.rt.Unlock()
 	if !s.rt.NetworkUp() {
 		return
 	}
 	if peerID := b.RecordVersion(connID, sessionToken, s.rt.NetworkGeneration(), string(normalized.Kind), string(normalized.OS), raw.SyncCompatVersion); peerID != "" {
-		s.ev.Publish([]events.ObjectRef{{Type: "device", ID: peerID}}, events.Devices)
+		s.ev.Publish([]api.ObjectRef{{Type: "device", ID: peerID}}, api.EventDevices)
 	}
 }
 
@@ -597,7 +596,7 @@ func (s *Service) StopLANSweepLocked() {
 
 func (s *Service) lanSweepTick() {
 	s.rt.Lock()
-	if s.rt.Phase() != lifecycle.LifecycleRunning {
+	if s.rt.Phase() != api.LifecycleRunning {
 		s.rt.Unlock()
 		return
 	}
@@ -608,7 +607,7 @@ func (s *Service) lanSweepTick() {
 	s.SweepLAN()
 
 	s.rt.Lock()
-	if s.rt.Phase() == lifecycle.LifecycleRunning {
+	if s.rt.Phase() == api.LifecycleRunning {
 		s.ScheduleLANSweepLocked()
 	}
 	s.rt.Unlock()
@@ -616,7 +615,7 @@ func (s *Service) lanSweepTick() {
 
 func (s *Service) lanEnabledLocked() bool {
 	settings := s.pol.Settings.Sync
-	return s.rt.Phase() == lifecycle.LifecycleRunning && s.rt.NetworkUp() && settings.Enabled && settings.LanDirect.Enabled
+	return s.rt.Phase() == api.LifecycleRunning && s.rt.NetworkUp() && settings.Enabled && settings.LanDirect.Enabled
 }
 
 func (s *Service) eachLAN(procs []*PeerBackend, fn func(*PeerBackend)) {
@@ -740,9 +739,9 @@ func (l *LANCoordinator) sendClip(ctx context.Context, c *lan.Conn, v BackendVie
 	msg := peerSendMessage(v, k.ID, "", "", msgClip, l.id)
 	result, err := c.SendClip(ctx, msg, src, src.authorized)
 	if err != nil {
-		return transferFact{Receipt: ReceiptStage(result.ReceiptStage)}, err
+		return transferFact{Receipt: api.ReceiptStage(result.ReceiptStage)}, err
 	}
-	return transferFact{Receipt: ReceiptStage(PeerReceipt(result, true)), Reason: result.Reason}, nil
+	return transferFact{Receipt: api.ReceiptStage(PeerReceipt(result, true)), Reason: result.Reason}, nil
 }
 
 func (s *Service) dispatchLAN(ctx context.Context, d *Dispatch, backends []Backend, view BackendView) PreparedDispatch {
@@ -755,7 +754,7 @@ func (s *Service) dispatchLAN(ctx context.Context, d *Dispatch, backends []Backe
 		catalog, err := PlanLANFiles(ctx, d.content)
 		if err != nil {
 			res.Error = err
-			return PreparedDispatch{Disposition: operations.SyncFailed, Results: []BackendSubmissionResult{res}, SyncError: err}
+			return PreparedDispatch{Disposition: api.SyncFailed, Results: []BackendSubmissionResult{res}, SyncError: err}
 		}
 		d.holdContent()
 		queued, err := d.offer(func(host DispatchReporter) (bool, *fault.Error) {
@@ -769,12 +768,12 @@ func (s *Service) dispatchLAN(ctx context.Context, d *Dispatch, backends []Backe
 		}
 		return s.finishPrepared(d, []BackendSubmissionResult{res})
 	}
-	return PreparedDispatch{Disposition: operations.SyncFailed, SyncError: fault.New(fault.Unsupported, "no LAN Direct backend is available")}
+	return PreparedDispatch{Disposition: api.SyncFailed, SyncError: fault.New(api.CodeUnsupported, "no LAN Direct backend is available")}
 }
 
-func (l *LANCoordinator) submit(lifetime context.Context, devs []ids.Device, catalog *lan.Catalog, h DispatchReporter) *fault.Error {
+func (l *LANCoordinator) submit(lifetime context.Context, devs []api.DeviceID, catalog *lan.Catalog, h DispatchReporter) *fault.Error {
 	if catalog.Empty() || len(devs) == 0 {
-		return fault.New(fault.InvalidArgument, "LAN Direct requires files and selected devices")
+		return fault.New(api.CodeInvalidArgument, "LAN Direct requires files and selected devices")
 	}
 	selection := make([]Target, 0, len(devs))
 	for _, peer := range devs {
@@ -784,17 +783,17 @@ func (l *LANCoordinator) submit(lifetime context.Context, devs []ids.Device, cat
 		return err
 	}
 	for _, target := range selection {
-		h.Report(target, Update{Route: RouteLANDirect})
+		h.Report(target, Update{Route: api.RouteLANDirect})
 		l.Bridge.SendFiles(lifetime, target.ID, catalog, func(p lan.Progress) {
 			switch p.Phase {
 			case lan.Failed:
-				h.Report(target, Update{State: TargetFailed, Cause: LANReason(p.Failure)})
+				h.Report(target, Update{State: api.TargetFailed, Cause: LANReason(p.Failure)})
 			case lan.Sending:
-				h.Report(target, Update{State: TargetSending})
+				h.Report(target, Update{State: api.TargetSending})
 			case lan.Verified, lan.Received:
-				h.Report(target, Update{Progress: &TransferProgress{BytesSent: p.Bytes, TotalBytes: catalog.Total, PartCount: catalog.Files}})
+				h.Report(target, Update{Progress: &api.TransferProgress{BytesSent: p.Bytes, TotalBytes: catalog.Total, PartCount: catalog.Files}})
 				if p.Phase == lan.Received {
-					h.Report(target, Update{State: TargetSent, Receipt: ReceiptStageRemoteReceived})
+					h.Report(target, Update{State: api.TargetSent, Receipt: api.ReceiptStageRemoteReceived})
 				}
 			}
 		})
@@ -804,8 +803,8 @@ func (l *LANCoordinator) submit(lifetime context.Context, devs []ids.Device, cat
 
 // ---- Catch-up candidate reservation ----
 
-func (s *Service) PrepareCatchupCandidate(ctx context.Context, origin operations.Origin, localOnly, hasHistory, hasSelection, persist, syncAllowed bool, c *content.Object) (uint64, store.CatchupCandidate) {
-	if origin != operations.OriginClipboard || localOnly || hasHistory || hasSelection || !persist || !syncAllowed || !catchupText(c) {
+func (s *Service) PrepareCatchupCandidate(ctx context.Context, origin api.Origin, localOnly, hasHistory, hasSelection, persist, syncAllowed bool, c *content.Object) (uint64, store.CatchupCandidate) {
+	if origin != api.OriginClipboard || localOnly || hasHistory || hasSelection || !persist || !syncAllowed || !catchupText(c) {
 		return 0, store.CatchupCandidate{}
 	}
 	s.rt.Lock()
@@ -825,7 +824,7 @@ func (s *Service) PrepareCatchupCandidate(ctx context.Context, origin operations
 }
 
 func catchupText(c *content.Object) bool {
-	return len(c.Parts) == 1 && c.Parts[0].Desc.Kind == content.PartRepresentation && c.Parts[0].Desc.MIME == clip.Text && c.Total <= wire.MaxPartBytes
+	return len(c.Parts) == 1 && c.Parts[0].Desc.Kind == api.PartRepresentation && c.Parts[0].Desc.MIME == clip.Text && c.Total <= wire.MaxPartBytes
 }
 
 func (s *Service) CatchupCandidate(ctx context.Context, binding store.Binding) (store.CatchupCandidate, error) {

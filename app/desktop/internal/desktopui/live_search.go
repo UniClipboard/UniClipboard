@@ -8,26 +8,27 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	"github.com/uniclipboard/unic/plugin"
 )
 
-func (d *viewState) historySortMode() engine.HistorySearchSort {
+func (d *viewState) historySortMode() engineapi.HistorySearchSort {
 	if d == nil || d.live == nil {
-		return engine.HistorySearchSortRecentUse
+		return engineapi.HistorySearchSortRecentUse
 	}
 	if d.live.config.Config.Desktop.HistorySortOrDefault() == config.HistorySortCreatedAt {
-		return engine.HistorySearchSortCreatedAt
+		return engineapi.HistorySearchSortCreatedAt
 	}
-	return engine.HistorySearchSortRecentUse
+	return engineapi.HistorySearchSortRecentUse
 }
 
-func (d *viewState) setHistorySortMode(mode engine.HistorySearchSort) {
+func (d *viewState) setHistorySortMode(mode engineapi.HistorySearchSort) {
 	if d == nil || d.live == nil {
 		return
 	}
 	next := config.HistorySortRecentUse
-	if mode == engine.HistorySearchSortCreatedAt {
+	if mode == engineapi.HistorySearchSortCreatedAt {
 		next = config.HistorySortCreatedAt
 	}
 	if d.live.config.Config.Desktop.HistorySortOrDefault() == next {
@@ -42,19 +43,19 @@ func (d *viewState) setHistorySortMode(mode engine.HistorySearchSort) {
 }
 
 func (d *viewState) entryDisplayDate(v entry) string {
-	if d.historySortMode() == engine.HistorySearchSortRecentUse && v.lastUsedAt > 0 {
+	if d.historySortMode() == engineapi.HistorySearchSortRecentUse && v.lastUsedAt > 0 {
 		return formatDate(max(v.lastUsedAt, v.createdAt))
 	}
 	return v.date
 }
 
-func searchQueryKey(q engine.HistorySearchQuery) string { b, _ := json.Marshal(q); return string(b) }
-func (d *viewState) historySearchQuery() engine.HistorySearchQuery {
+func searchQueryKey(q engineapi.HistorySearchQuery) string { b, _ := json.Marshal(q); return string(b) }
+func (d *viewState) historySearchQuery() engineapi.HistorySearchQuery {
 	if d.queryOverride != nil {
 		return d.queryOverride()
 	}
 	base := d.liveQuery()
-	q := engine.HistorySearchQuery{Tags: selectedSearchTags(d.tag), TagMatch: "all", CreatedFromMs: base.FromMs, CreatedBeforeMs: base.BeforeMs, Sort: d.historySortMode()}
+	q := engineapi.HistorySearchQuery{Tags: selectedSearchTags(d.tag), TagMatch: "all", CreatedFromMs: base.FromMs, CreatedBeforeMs: base.BeforeMs, Sort: d.historySortMode()}
 	favorite := d.nav.Value == "pinned" || d.search.favorite
 	for _, w := range searchWords(d.query) {
 		if w.dimension == "tag" && w.partial == plugin.TagFavorite {
@@ -68,30 +69,30 @@ func (d *viewState) historySearchQuery() engine.HistorySearchQuery {
 	}
 	switch d.kind {
 	case "文本", "text":
-		q.Types = []engine.HistorySearchType{"text"}
+		q.Types = []engineapi.HistorySearchType{"text"}
 	case "富文本", "richtext":
-		q.Types = []engine.HistorySearchType{"richtext"}
+		q.Types = []engineapi.HistorySearchType{"richtext"}
 	case "图片", "image":
-		q.Types = []engine.HistorySearchType{"image"}
+		q.Types = []engineapi.HistorySearchType{"image"}
 	case "文件", "file":
-		q.Types = []engine.HistorySearchType{"files"}
+		q.Types = []engineapi.HistorySearchType{"files"}
 	case "文件夹", "folder":
-		q.Types = []engine.HistorySearchType{"directory", "directory_reference"}
+		q.Types = []engineapi.HistorySearchType{"directory", "directory_reference"}
 	}
 	if d.source != "" && d.source != "all" {
-		q.Sources = []engine.HistorySearchSource{searchSource(d.source)}
+		q.Sources = []engineapi.HistorySearchSource{searchSource(d.source)}
 	}
 	if d.search.extension != "" {
 		q.Extensions = []string{d.search.extension}
 	}
 	return q
 }
-func searchSource(value string) engine.HistorySearchSource {
+func searchSource(value string) engineapi.HistorySearchSource {
 	switch value {
 	case "local", "external", "migration":
-		return engine.HistorySearchSource{Kind: value}
+		return engineapi.HistorySearchSource{Kind: value}
 	default:
-		return engine.HistorySearchSource{Kind: "device", DeviceID: engine.DeviceID(value)}
+		return engineapi.HistorySearchSource{Kind: "device", DeviceID: engineapi.DeviceID(value)}
 	}
 }
 func mergeSearchCandidates(base, extra []engine.HistorySearchCandidate) []engine.HistorySearchCandidate {
@@ -159,7 +160,7 @@ func (l *liveState) loadCatalogue(d *viewState) {
 		values := map[string][]engine.HistorySearchCandidate{}
 		for _, f := range []string{"tag", "source", "extension"} {
 			if needBase {
-				page, e := client.ListHistorySearchCandidates(ctx, engine.HistorySearchCandidatesRequest{Field: f, Prefix: "", Limit: 200})
+				page, e := client.ListHistorySearchCandidates(ctx, engineapi.HistorySearchCandidatesRequest{Field: f, Prefix: "", Limit: 200})
 				if e != nil {
 					return
 				}
@@ -171,7 +172,7 @@ func (l *liveState) loadCatalogue(d *viewState) {
 			}
 			values[f] = base[f]
 			if !complete[f] && field == f && prefix != "" {
-				page, e := client.ListHistorySearchCandidates(ctx, engine.HistorySearchCandidatesRequest{Field: f, Prefix: prefix, Limit: 200})
+				page, e := client.ListHistorySearchCandidates(ctx, engineapi.HistorySearchCandidatesRequest{Field: f, Prefix: prefix, Limit: 200})
 				if e != nil {
 					return
 				}
@@ -197,12 +198,12 @@ func (l *liveState) loadCatalogue(d *viewState) {
 		}
 	}()
 }
-func (l *liveState) requestCounts(queries []engine.HistorySearchQuery) {
+func (l *liveState) requestCounts(queries []engineapi.HistorySearchQuery) {
 	if len(queries) > 32 {
 		queries = queries[:32]
 	}
 	b, _ := json.Marshal(struct {
-		Queries  []engine.HistorySearchQuery
+		Queries  []engineapi.HistorySearchQuery
 		Revision uint64
 	}{queries, l.appliedSerial})
 	key := string(b)
@@ -292,11 +293,11 @@ func (d *viewState) liveScopeKey() string {
 	return d.nav.Value
 }
 
-func tagHistoryQuery(tagID string) engine.HistorySearchQuery {
-	return engine.HistorySearchQuery{Tags: []string{tagID}, TagMatch: "all"}
+func tagHistoryQuery(tagID string) engineapi.HistorySearchQuery {
+	return engineapi.HistorySearchQuery{Tags: []string{tagID}, TagMatch: "all"}
 }
 
-func (l *liveState) countFor(q engine.HistorySearchQuery) (uint64, bool) {
+func (l *liveState) countFor(q engineapi.HistorySearchQuery) (uint64, bool) {
 	k := searchQueryKey(q)
 	if n, ok := l.sidebarCounts[k]; ok {
 		return n, true
@@ -311,7 +312,7 @@ func (l *liveState) loadSidebarCounts(d *viewState) {
 	if l.serviceID == "" {
 		return
 	}
-	queries := make([]engine.HistorySearchQuery, 0, 2+len(d.tags))
+	queries := make([]engineapi.HistorySearchQuery, 0, 2+len(d.tags))
 	queries = append(queries, allHistoryQuery(), favoriteHistoryQuery())
 	for _, tag := range d.tags {
 		if !tag.sidebar {
@@ -325,7 +326,7 @@ func (l *liveState) loadSidebarCounts(d *viewState) {
 	b, _ := json.Marshal(struct {
 		ServiceID string
 		Revision  uint64
-		Queries   []engine.HistorySearchQuery
+		Queries   []engineapi.HistorySearchQuery
 	}{l.serviceID, l.historyRevision, queries})
 	key := string(b)
 	if key == l.sidebarCountKey {
@@ -371,7 +372,7 @@ func (l *liveState) invalidateSearch() {
 		l.countCancel()
 	}
 }
-func copySearchQuery(q engine.HistorySearchQuery) engine.HistorySearchQuery {
+func copySearchQuery(q engineapi.HistorySearchQuery) engineapi.HistorySearchQuery {
 	q.TextTerms = slices.Clone(q.TextTerms)
 	q.Tags = slices.Clone(q.Tags)
 	q.Types = slices.Clone(q.Types)

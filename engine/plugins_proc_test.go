@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/pluginproc"
 	"github.com/uniclipboard/unic/plugin"
 )
@@ -111,7 +112,7 @@ func TestProcessPluginAnnotatesAndRunsActions(t *testing.T) {
 	if err != nil || !slices.Equal(it.Tags, []string{"email"}) {
 		t.Fatalf("%v %v", it.Tags, err)
 	}
-	a, err := n.e.RunAction(bg, RunActionRequest{RequestID: "a", Key: "example.helper/upper", HistoryID: r.HistoryID})
+	a, err := n.e.RunAction(bg, api.RunActionRequest{RequestID: "a", Key: "example.helper/upper", HistoryID: r.HistoryID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +120,7 @@ func TestProcessPluginAnnotatesAndRunsActions(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 	ai, _ := n.e.GetItem(bg, a.HistoryID)
-	if ai.Origin.Kind != OriginKindAction || ai.Origin.PluginID != "example.helper" || !slices.Equal(ai.Tags, []string{"email"}) {
+	if ai.Origin.Kind != api.OriginKindAction || ai.Origin.PluginID != "example.helper" || !slices.Equal(ai.Tags, []string{"email"}) {
 		t.Fatalf("%+v", ai)
 	}
 }
@@ -181,14 +182,14 @@ func TestRestartPluginAfterItGaveUp(t *testing.T) {
 		o.Plugins = []PluginInstance{in, {Plugin: fakeProcessor{fakePlugin{spec: plugin.Spec{ID: "ok.inproc", Version: "1", APIVersion: 1, Capabilities: []string{plugin.CapProcessor}}, closed: new([]string)}}}}
 	})
 	start(t, n)
-	id := PluginID("example.helper")
-	if code(n.e.RestartPlugin(bg, id)) != CodeInvalidState {
+	id := api.PluginID("example.helper")
+	if code(n.e.RestartPlugin(bg, id)) != api.CodeInvalidState {
 		t.Fatal("restarted a running plugin")
 	}
-	if code(n.e.RestartPlugin(bg, "no.such")) != CodeNotFound {
+	if code(n.e.RestartPlugin(bg, "no.such")) != api.CodeNotFound {
 		t.Fatal("restarted an unknown plugin")
 	}
-	if code(n.e.RestartPlugin(bg, "ok.inproc")) != CodeUnsupported {
+	if code(n.e.RestartPlugin(bg, "ok.inproc")) != api.CodeUnsupported {
 		t.Fatal("restarted an in-process plugin")
 	}
 	tagged := func(req string) bool {

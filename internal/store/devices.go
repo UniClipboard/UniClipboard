@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/uniclipboard/unic/engine/api"
 )
 
 // Device and binding errors.
@@ -32,59 +34,6 @@ const (
 	BindingPending    = "pending"
 	BindingAuthorized = "authorized"
 )
-
-// Binding sync direction values (local perspective).
-const (
-	SyncDirectionBidirectional = "bidirectional"
-	SyncDirectionSendOnly      = "send_only"
-	SyncDirectionReceiveOnly   = "receive_only"
-	SyncDirectionDisabled      = "disabled"
-)
-
-// BindingPolicy configures per-content-type automatic sync and receive
-// direction on one device-to-backend-instance binding.
-type BindingPolicy struct {
-	Text   string
-	Images string
-	Files  string
-}
-
-// DefaultBindingPolicy returns the default bidirectional policy for all types.
-func DefaultBindingPolicy() BindingPolicy {
-	return BindingPolicy{
-		Text:   SyncDirectionBidirectional,
-		Images: SyncDirectionBidirectional,
-		Files:  SyncDirectionBidirectional,
-	}
-}
-
-// ValidSyncDirection reports whether dir is one of the finite direction values.
-func ValidSyncDirection(dir string) bool {
-	switch dir {
-	case SyncDirectionBidirectional, SyncDirectionSendOnly, SyncDirectionReceiveOnly, SyncDirectionDisabled:
-		return true
-	}
-	return false
-}
-
-// Valid reports whether every content-type direction is valid.
-func (p BindingPolicy) Valid() bool {
-	return ValidSyncDirection(p.Text) && ValidSyncDirection(p.Images) && ValidSyncDirection(p.Files)
-}
-
-// Normalized fills empty fields with bidirectional.
-func (p BindingPolicy) Normalized() BindingPolicy {
-	if p.Text == "" {
-		p.Text = SyncDirectionBidirectional
-	}
-	if p.Images == "" {
-		p.Images = SyncDirectionBidirectional
-	}
-	if p.Files == "" {
-		p.Files = SyncDirectionBidirectional
-	}
-	return p
-}
 
 const deviceSchema = `CREATE TABLE devices (
   id            TEXT PRIMARY KEY,
@@ -160,7 +109,7 @@ type Binding struct {
 	RemoteContext []byte
 	State         string
 	SyncEnabled   bool
-	Policy        BindingPolicy
+	Policy        api.BindingSyncPolicy
 	AuthRevision  int64
 	Revision      int64
 	CreatedMs     int64
@@ -451,7 +400,7 @@ func (s *Store) AddBinding(id, deviceID, instanceID string, remoteContext []byte
 		return Binding{}, ErrDeviceNotFound
 	}
 	b, err := scanBinding(tx.QueryRow(`SELECT `+bindingCols+` FROM device_bindings WHERE device_id=? AND instance_id=?`, deviceID, instanceID))
-	defPol := DefaultBindingPolicy()
+	defPol := (api.BindingSyncPolicy{}).Normalized()
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		b = Binding{ID: id, DeviceID: deviceID, InstanceID: instanceID, RemoteContext: remoteContext, State: BindingPending,
@@ -541,7 +490,7 @@ func (s *Store) SetBindingSync(id string, expected int64, enabled bool) (Binding
 // SetBindingPolicy updates per-type sync directions on one path, by CAS.
 // It does not bump auth_revision so existing live sessions and in-flight
 // transfers remain undisturbed.
-func (s *Store) SetBindingPolicy(id string, expected int64, p BindingPolicy) (Binding, error) {
+func (s *Store) SetBindingPolicy(id string, expected int64, p api.BindingSyncPolicy) (Binding, error) {
 	if !p.Valid() {
 		return Binding{}, fmt.Errorf("store: invalid binding policy")
 	}
@@ -550,7 +499,7 @@ func (s *Store) SetBindingPolicy(id string, expected int64, p BindingPolicy) (Bi
 
 // UpdateBinding atomically updates sync_enabled and/or per-type policy by CAS.
 // auth_revision is bumped only when enabled is supplied.
-func (s *Store) UpdateBinding(id string, expected int64, enabled *bool, policy *BindingPolicy) (Binding, error) {
+func (s *Store) UpdateBinding(id string, expected int64, enabled *bool, policy *api.BindingSyncPolicy) (Binding, error) {
 	if enabled == nil && policy == nil {
 		return Binding{}, fmt.Errorf("store: empty binding update")
 	}

@@ -11,7 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	"github.com/uniclipboard/unic/internal/relayclient"
 	"github.com/uniclipboard/unic/internal/relaycrypto"
@@ -31,7 +31,7 @@ func (d *viewState) relayReadyCounts() (ready, total int) {
 		hasTailcat := false
 		isReady := false
 		for _, b := range dev.bindings {
-			if b.instanceID == string(engine.BackendTailcat) && b.state == "authorized" {
+			if b.instanceID == string(engineapi.BackendTailcat) && b.state == "authorized" {
 				hasTailcat = true
 				if b.relayRouteReady {
 					isReady = true

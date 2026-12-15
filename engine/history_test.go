@@ -12,20 +12,21 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/history"
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/plugin"
 )
 
-var commitLeases = map[string]LeaseID{}
+var commitLeases = map[string]api.LeaseID{}
 
-func leaseOf(t *testing.T, _ *Engine, id string) LeaseID { return commitLeases[id] }
+func leaseOf(t *testing.T, _ *Engine, id string) api.LeaseID { return commitLeases[id] }
 
 func commitText(t *testing.T, e *Engine, id, text string) SubmissionResult {
 	t.Helper()
 	h := importText(t, e, text)
 	commitLeases[id] = h.LeaseID
-	r, err := e.CommitContent(bg, CommitRequest{RequestID: RequestID(id), LeaseID: h.LeaseID})
+	r, err := e.CommitContent(bg, api.CommitRequest{RequestID: api.RequestID(id), LeaseID: h.LeaseID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,18 +38,18 @@ func TestCommitPersistsHistoryWithoutTargets(t *testing.T) {
 	n := newContentNode(t, nil)
 	start(t, n)
 	r := commitText(t, n.e, "h1", "hello history")
-	if r.HistoryID == "" || r.Phase != SubmissionCommitted || r.SyncDisposition != SyncNoTargets {
+	if r.HistoryID == "" || r.Phase != api.SubmissionCommitted || r.SyncDisposition != api.SyncNoTargets {
 		t.Fatalf("%+v", r)
 	}
 	it, err := n.e.GetItem(bg, r.HistoryID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if it.Revision != 1 || it.Kind != HistoryText || it.Origin.Kind != OriginKindExplicit || it.TotalBytes != 13 || it.SyncState != HistorySyncNotRequested || len(it.Parts) != 1 || it.Tags == nil {
+	if it.Revision != 1 || it.Kind != api.HistoryText || it.Origin.Kind != api.OriginKindExplicit || it.TotalBytes != 13 || it.SyncState != api.HistorySyncNotRequested || len(it.Parts) != 1 || it.Tags == nil {
 		t.Fatalf("%+v", it)
 	}
 	// Retry of the same request returns the same record, nothing new is stored.
-	if r2, err := n.e.CommitContent(bg, CommitRequest{RequestID: "h1", LeaseID: leaseOf(t, n.e, "h1")}); err != nil || r2.HistoryID != r.HistoryID {
+	if r2, err := n.e.CommitContent(bg, api.CommitRequest{RequestID: "h1", LeaseID: leaseOf(t, n.e, "h1")}); err != nil || r2.HistoryID != r.HistoryID {
 		t.Fatal("retry created a second record", r2, err)
 	}
 	h, err := n.e.RetainHistoryContent(bg, r.HistoryID)
@@ -64,7 +65,7 @@ func TestCommitPersistsHistoryWithoutTargets(t *testing.T) {
 	if string(b) != "hello history" {
 		t.Fatalf("read %q", b)
 	}
-	if _, err := n.e.GetItem(bg, "nope"); code(err) != CodeNotFound {
+	if _, err := n.e.GetItem(bg, "nope"); code(err) != api.CodeNotFound {
 		t.Fatal(err)
 	}
 }
@@ -77,7 +78,7 @@ func TestPersistFalseLeavesNoRecord(t *testing.T) {
 	))
 	start(t, n)
 	r := commitText(t, n.e, "np", "secret")
-	if r.HistoryID != "" || r.Phase != SubmissionCommitted {
+	if r.HistoryID != "" || r.Phase != api.SubmissionCommitted {
 		t.Fatalf("%+v", r)
 	}
 	page, err := n.e.ListHistory(bg, ListHistoryRequest{})
@@ -101,26 +102,26 @@ func TestListHistoryPagingAndCursorRules(t *testing.T) {
 	if err != nil || len(p2.Items) != 3 || p2.NextCursor != "" {
 		t.Fatalf("%+v %v", p2, err)
 	}
-	seen := map[HistoryID]bool{}
+	seen := map[api.HistoryID]bool{}
 	for _, it := range append(p1.Items, p2.Items...) {
 		if seen[it.ID] {
 			t.Fatal("duplicate across pages")
 		}
 		seen[it.ID] = true
 	}
-	if _, err := n.e.ListHistory(bg, ListHistoryRequest{Cursor: p1.NextCursor, Filter: HistoryFilter{Kinds: []HistoryKind{HistoryImage}}}); code(err) != CodeConflict {
+	if _, err := n.e.ListHistory(bg, ListHistoryRequest{Cursor: p1.NextCursor, Filter: api.HistoryFilter{Kinds: []api.HistoryKind{api.HistoryImage}}}); code(err) != api.CodeConflict {
 		t.Fatalf("changed filter: %v", err)
 	}
-	if _, err := n.e.ListHistory(bg, ListHistoryRequest{Cursor: p1.NextCursor + "x"}); code(err) != CodeInvalidArgument {
+	if _, err := n.e.ListHistory(bg, ListHistoryRequest{Cursor: p1.NextCursor + "x"}); code(err) != api.CodeInvalidArgument {
 		t.Fatalf("tampered: %v", err)
 	}
-	if _, err := n.e.ListHistory(bg, ListHistoryRequest{Limit: 500}); code(err) != CodeInvalidArgument {
+	if _, err := n.e.ListHistory(bg, ListHistoryRequest{Limit: 500}); code(err) != api.CodeInvalidArgument {
 		t.Fatal(err)
 	}
-	if _, err := n.e.ListHistory(bg, ListHistoryRequest{Filter: HistoryFilter{Kinds: []HistoryKind{"bogus"}}}); code(err) != CodeInvalidArgument {
+	if _, err := n.e.ListHistory(bg, ListHistoryRequest{Filter: api.HistoryFilter{Kinds: []api.HistoryKind{"bogus"}}}); code(err) != api.CodeInvalidArgument {
 		t.Fatal(err)
 	}
-	all, _ := n.e.ListHistory(bg, ListHistoryRequest{Filter: HistoryFilter{Kinds: []HistoryKind{HistoryText}}})
+	all, _ := n.e.ListHistory(bg, ListHistoryRequest{Filter: api.HistoryFilter{Kinds: []api.HistoryKind{api.HistoryText}}})
 	if len(all.Items) != 6 {
 		t.Fatalf("%d", len(all.Items))
 	}
@@ -144,7 +145,7 @@ func TestHistorySurvivesRestartAndKeepsFiles(t *testing.T) {
 	if err := e.Start(bg); err != nil {
 		t.Fatal(err)
 	}
-	r, err := e.CommitContent(bg, CommitRequest{RequestID: "f1", LeaseID: h.LeaseID})
+	r, err := e.CommitContent(bg, api.CommitRequest{RequestID: "f1", LeaseID: h.LeaseID})
 	if err != nil || r.HistoryID == "" {
 		t.Fatal(r, err)
 	}
@@ -155,7 +156,7 @@ func TestHistorySurvivesRestartAndKeepsFiles(t *testing.T) {
 	e = open()
 	defer func() { _ = e.Close(bg) }()
 	it, err := e.GetItem(bg, r.HistoryID)
-	if err != nil || it.Kind != HistoryFiles {
+	if err != nil || it.Kind != api.HistoryFiles {
 		t.Fatalf("%+v %v", it, err)
 	}
 	rh, err := e.RetainHistoryContent(bg, r.HistoryID)
@@ -202,7 +203,7 @@ func TestReferencedFilesAreRememberedNotCopied(t *testing.T) {
 	if err := e.Start(bg); err != nil {
 		t.Fatal(err)
 	}
-	r, err := e.CommitContent(bg, CommitRequest{RequestID: "ref", LeaseID: h.LeaseID})
+	r, err := e.CommitContent(bg, api.CommitRequest{RequestID: "ref", LeaseID: h.LeaseID})
 	if err != nil || r.HistoryID == "" {
 		t.Fatal(r, err)
 	}
@@ -235,7 +236,7 @@ func TestReferencedFilesAreRememberedNotCopied(t *testing.T) {
 
 	// Without a resolver, or once the file changed, reading says source_changed.
 	e = open(false)
-	if err := read(e); code(err) != CodeSourceChanged {
+	if err := read(e); code(err) != api.CodeSourceChanged {
 		t.Fatalf("no resolver: %v", err)
 	}
 	_ = e.Close(bg)
@@ -247,7 +248,7 @@ func TestReferencedFilesAreRememberedNotCopied(t *testing.T) {
 	e = open(true)
 	defer func() { _ = e.Close(bg) }()
 	rh, _ := e.RetainHistoryContent(bg, r.HistoryID)
-	if _, err := e.ReadContent(bg, rh.LeaseID, rh.Content.Parts[0].ID); code(err) != CodeSourceChanged {
+	if _, err := e.ReadContent(bg, rh.LeaseID, rh.Content.Parts[0].ID); code(err) != api.CodeSourceChanged {
 		t.Fatalf("changed file: %v", err)
 	}
 	if it, err := e.GetItem(bg, r.HistoryID); err != nil || it.TotalBytes != 8 {
@@ -267,11 +268,11 @@ func TestUpdateAndDeleteRules(t *testing.T) {
 	ctx, cancel := context.WithTimeout(bg, time.Second)
 	defer cancel()
 	ev, err := sub.Next(ctx)
-	if err != nil || ev.Kind != EventSubmissions || len(ev.Objects) != 1 || ev.Objects[0].ID != "u1" {
+	if err != nil || ev.Kind != api.EventSubmissions || len(ev.Objects) != 1 || ev.Objects[0].ID != "u1" {
 		t.Fatalf("submission admission event: %+v, %v", ev, err)
 	}
 	ev, err = sub.Next(ctx)
-	if err != nil || ev.Kind != EventHistory || len(ev.Objects) != 1 || ev.Objects[0].ID != string(r.HistoryID) {
+	if err != nil || ev.Kind != api.EventHistory || len(ev.Objects) != 1 || ev.Objects[0].ID != string(r.HistoryID) {
 		t.Fatalf("event %+v", ev)
 	}
 	if st := state(t, n.e); st.HistoryRevision != 1 {
@@ -282,7 +283,7 @@ func TestUpdateAndDeleteRules(t *testing.T) {
 	if err != nil || it.Revision != 2 || len(it.Tags) != 2 || it.Tags[0] != "a" {
 		t.Fatalf("%+v %v", it, err)
 	}
-	if _, err := n.e.UpdateItem(bg, UpdateItemRequest{ID: r.HistoryID, ExpectedRevision: 1, Tags: &tags}); code(err) != CodeConflict {
+	if _, err := n.e.UpdateItem(bg, UpdateItemRequest{ID: r.HistoryID, ExpectedRevision: 1, Tags: &tags}); code(err) != api.CodeConflict {
 		t.Fatalf("stale revision: %v", err)
 	}
 	same := []string{"a", "b"}
@@ -295,7 +296,7 @@ func TestUpdateAndDeleteRules(t *testing.T) {
 		{ID: r.HistoryID, ExpectedRevision: 2, ExpiresAtMs: &past},
 		{ID: r.HistoryID, Tags: &tags},
 	} {
-		if _, err := n.e.UpdateItem(bg, bad); code(err) != CodeInvalidArgument {
+		if _, err := n.e.UpdateItem(bg, bad); code(err) != api.CodeInvalidArgument {
 			t.Fatalf("%+v: %v", bad, err)
 		}
 	}
@@ -304,19 +305,19 @@ func TestUpdateAndDeleteRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := n.e.DeleteItem(bg, DeleteItemRequest{ID: r.HistoryID, ExpectedRevision: 1}); code(err) != CodeConflict {
+	if err := n.e.DeleteItem(bg, DeleteItemRequest{ID: r.HistoryID, ExpectedRevision: 1}); code(err) != api.CodeConflict {
 		t.Fatal(err)
 	}
 	if err := n.e.DeleteItem(bg, DeleteItemRequest{ID: r.HistoryID, ExpectedRevision: 2}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := n.e.GetItem(bg, r.HistoryID); code(err) != CodeNotFound {
+	if _, err := n.e.GetItem(bg, r.HistoryID); code(err) != api.CodeNotFound {
 		t.Fatal(err)
 	}
-	if err := n.e.DeleteItem(bg, DeleteItemRequest{ID: r.HistoryID, ExpectedRevision: 2}); code(err) != CodeNotFound {
+	if err := n.e.DeleteItem(bg, DeleteItemRequest{ID: r.HistoryID, ExpectedRevision: 2}); code(err) != api.CodeNotFound {
 		t.Fatalf("delete is not idempotent: %v", err)
 	}
-	if _, err := n.e.RetainHistoryContent(bg, r.HistoryID); code(err) != CodeNotFound {
+	if _, err := n.e.RetainHistoryContent(bg, r.HistoryID); code(err) != api.CodeNotFound {
 		t.Fatal(err)
 	}
 	rd, err := n.e.ReadContent(bg, h.LeaseID, h.Content.Parts[0].ID)
@@ -336,7 +337,7 @@ func TestDeletedFileBlobSurvivesUntilReleased(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := n.e.CommitContent(bg, CommitRequest{RequestID: "blob", LeaseID: in.LeaseID})
+	r, err := n.e.CommitContent(bg, api.CommitRequest{RequestID: "blob", LeaseID: in.LeaseID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -370,7 +371,7 @@ func TestExpirySweepRemovesRecords(t *testing.T) {
 	}
 	eventually(t, "expired and hidden", func() bool {
 		_, err := n.e.GetItem(bg, r.HistoryID)
-		return code(err) == CodeNotFound
+		return code(err) == api.CodeNotFound
 	})
 	eventually(t, "row physically gone", func() bool {
 		items, _, _, _ := n.e.st.ListHistory(store.HistoryQuery{Limit: 10})
@@ -384,7 +385,7 @@ func TestHistoryEvictsOldestOverCount(t *testing.T) {
 	a := commitText(t, n.e, "e1", "one")
 	commitText(t, n.e, "e2", "two")
 	c := commitText(t, n.e, "e3", "three")
-	if _, err := n.e.GetItem(bg, a.HistoryID); code(err) != CodeNotFound {
+	if _, err := n.e.GetItem(bg, a.HistoryID); code(err) != api.CodeNotFound {
 		t.Fatalf("oldest survived: %v", err)
 	}
 	if _, err := n.e.GetItem(bg, c.HistoryID); err != nil {
@@ -400,16 +401,16 @@ func TestBeginApplyHistoryUsesTheSharedSlot(t *testing.T) {
 	n := newContentNode(t, withHost)
 	start(t, n)
 	hb := newHost(t, n.e)
-	hb.must(ObserveBaseline, "")
+	hb.must(api.ObserveBaseline, "")
 	r := commitText(t, n.e, "ah1", "from history")
 	req := ApplyHistoryRequest{HistoryID: r.HistoryID, ExpectedEpoch: hb.epoch, ExpectedSequence: hb.seq}
 
 	stale := req
 	stale.ExpectedSequence--
-	if _, err := n.e.BeginApplyHistory(bg, stale); code(err) != CodeConflict {
+	if _, err := n.e.BeginApplyHistory(bg, stale); code(err) != api.CodeConflict {
 		t.Fatalf("stale observation: %v", err)
 	}
-	if _, err := n.e.BeginApplyHistory(bg, ApplyHistoryRequest{HistoryID: "nope", ExpectedEpoch: hb.epoch, ExpectedSequence: hb.seq}); code(err) != CodeNotFound {
+	if _, err := n.e.BeginApplyHistory(bg, ApplyHistoryRequest{HistoryID: "nope", ExpectedEpoch: hb.epoch, ExpectedSequence: hb.seq}); code(err) != api.CodeNotFound {
 		t.Fatal(err)
 	}
 	// Pausing sync does not matter for a local record, and does not void the ticket.
@@ -419,10 +420,10 @@ func TestBeginApplyHistoryUsesTheSharedSlot(t *testing.T) {
 		t.Fatal(err)
 	}
 	updateSettings(t, n.e, func(s *Settings) { s.Sync.Enabled = false; s.DeviceName = "renamed" })
-	if st := state(t, n.e); st.ActiveApply == nil || st.ActiveApply.Kind != ApplyKindHistory || st.ActiveApply.HistoryID != r.HistoryID {
+	if st := state(t, n.e); st.ActiveApply == nil || st.ActiveApply.Kind != api.ApplyKindHistory || st.ActiveApply.HistoryID != r.HistoryID {
 		t.Fatalf("%+v", st.ActiveApply)
 	}
-	if _, err := n.e.BeginApplyHistory(bg, req); code(err) != CodeInUse {
+	if _, err := n.e.BeginApplyHistory(bg, req); code(err) != api.CodeInUse {
 		t.Fatalf("second apply: %v", err)
 	}
 	// Deleting the record mid-application leaves the ticket's content readable.
@@ -433,12 +434,12 @@ func TestBeginApplyHistoryUsesTheSharedSlot(t *testing.T) {
 		t.Fatalf("ticket content = %v", got)
 	}
 	// The write comes back marked with the token: an echo, not a new item.
-	if res, err := hb.observe(ObserveChange, "from history", tk.Token); err != nil || res.Disposition != DispEcho {
+	if res, err := hb.observe(api.ObserveChange, "from history", tk.Token); err != nil || res.Disposition != api.DispEcho {
 		t.Fatalf("echo = %+v, %v", res, err)
 	}
 	back := importText(t, n.e, "from history")
 	hb.seq++
-	if err := n.e.ReportApplyResult(bg, ApplyResult{Token: tk.Token, Outcome: ApplyOutcomeApplied, BaselineLeaseID: back.LeaseID, Epoch: hb.epoch, Sequence: hb.seq}); err != nil {
+	if err := n.e.ReportApplyResult(bg, api.ApplyResult{Token: tk.Token, Outcome: api.ApplyOutcomeApplied, BaselineLeaseID: back.LeaseID, Epoch: hb.epoch, Sequence: hb.seq}); err != nil {
 		t.Fatal(err)
 	}
 	if st := state(t, n.e); st.ActiveApply != nil {
@@ -453,7 +454,7 @@ func TestBeginApplyHistoryNeedsHostAbility(t *testing.T) {
 	n := newContentNode(t, nil) // no host abilities
 	start(t, n)
 	r := commitText(t, n.e, "ah2", "x")
-	if _, err := n.e.BeginApplyHistory(bg, ApplyHistoryRequest{HistoryID: r.HistoryID}); code(err) != CodeUnsupported {
+	if _, err := n.e.BeginApplyHistory(bg, ApplyHistoryRequest{HistoryID: r.HistoryID}); code(err) != api.CodeUnsupported {
 		t.Fatal(err)
 	}
 }
@@ -487,15 +488,15 @@ func TestFailedDatabaseWriteFailsTheCommitAndLeavesNoDebris(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := n.e.CommitContent(bg, CommitRequest{RequestID: "doomed", LeaseID: in.LeaseID})
-	if code(err) != CodeUnavailable || r.Phase != SubmissionFailed || r.HistoryID != "" || r.OperationID != "" {
+	r, err := n.e.CommitContent(bg, api.CommitRequest{RequestID: "doomed", LeaseID: in.LeaseID})
+	if code(err) != api.CodeUnavailable || r.Phase != api.SubmissionFailed || r.HistoryID != "" || r.OperationID != "" {
 		t.Fatalf("%+v %v", r, err)
 	}
 	if got := entries(t, n.e.hist.Dir); got != 0 {
 		t.Fatalf("%d blobs left behind by the failed commit", got)
 	}
 	// The failure is the cached answer for this request, and earlier history is untouched.
-	if r2, err := n.e.GetSubmission(bg, "doomed"); err != nil || r2.Phase != SubmissionFailed {
+	if r2, err := n.e.GetSubmission(bg, "doomed"); err != nil || r2.Phase != api.SubmissionFailed {
 		t.Fatalf("%+v %v", r2, err)
 	}
 	if _, err := n.e.GetItem(bg, good.HistoryID); err != nil {
@@ -505,7 +506,7 @@ func TestFailedDatabaseWriteFailsTheCommitAndLeavesNoDebris(t *testing.T) {
 	if _, err := db.Exec(`DROP TRIGGER inject`); err != nil {
 		t.Fatal(err)
 	}
-	if r3, err := n.e.CommitContent(bg, CommitRequest{RequestID: "retry", LeaseID: in.LeaseID}); err != nil || r3.HistoryID == "" {
+	if r3, err := n.e.CommitContent(bg, api.CommitRequest{RequestID: "retry", LeaseID: in.LeaseID}); err != nil || r3.HistoryID == "" {
 		t.Fatalf("%+v %v", r3, err)
 	}
 }
@@ -521,8 +522,8 @@ func TestUnwritableBlobDirectoryFailsTheCommit(t *testing.T) {
 	}
 	defer func() { _ = os.Chmod(n.e.hist.Dir, 0o700) }()
 	in, _ := n.e.ImportContent(bg, ContentInput{Files: []FileInput{fileIn("f.bin", "x")}})
-	r, err := n.e.CommitContent(bg, CommitRequest{RequestID: "ro", LeaseID: in.LeaseID})
-	if err == nil || r.Phase != SubmissionFailed {
+	r, err := n.e.CommitContent(bg, api.CommitRequest{RequestID: "ro", LeaseID: in.LeaseID})
+	if err == nil || r.Phase != api.SubmissionFailed {
 		t.Fatalf("%+v %v", r, err)
 	}
 	if page, _ := n.e.ListHistory(bg, ListHistoryRequest{}); len(page.Items) != 0 {
@@ -535,8 +536,8 @@ func TestOversizedItemIsRefusedWithoutDeletingHistory(t *testing.T) {
 	start(t, n)
 	old := commitText(t, n.e, "small", "tiny")
 	big := importText(t, n.e, "this text is longer than sixteen bytes")
-	r, err := n.e.CommitContent(bg, CommitRequest{RequestID: "big", LeaseID: big.LeaseID})
-	if code(err) != CodeResourceExhausted || r.Phase != SubmissionFailed {
+	r, err := n.e.CommitContent(bg, api.CommitRequest{RequestID: "big", LeaseID: big.LeaseID})
+	if code(err) != api.CodeResourceExhausted || r.Phase != api.SubmissionFailed {
 		t.Fatalf("%+v %v", r, err)
 	}
 	if _, err := n.e.GetItem(bg, old.HistoryID); err != nil {
@@ -549,7 +550,7 @@ func TestByteLimitEvictsOldestAndFreesTheirBlobs(t *testing.T) {
 	start(t, n)
 	file := func(id, body string) SubmissionResult {
 		in, _ := n.e.ImportContent(bg, ContentInput{Files: []FileInput{fileIn(id+".bin", body)}})
-		r, err := n.e.CommitContent(bg, CommitRequest{RequestID: RequestID(id), LeaseID: in.LeaseID})
+		r, err := n.e.CommitContent(bg, api.CommitRequest{RequestID: api.RequestID(id), LeaseID: in.LeaseID})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -559,7 +560,7 @@ func TestByteLimitEvictsOldestAndFreesTheirBlobs(t *testing.T) {
 	a := file("a", "0123456789") // 10
 	b := file("b", "0123456789") // 20: fits
 	c := file("c", "0123456789") // 30: the oldest must go
-	if _, err := n.e.GetItem(bg, a.HistoryID); code(err) != CodeNotFound {
+	if _, err := n.e.GetItem(bg, a.HistoryID); code(err) != api.CodeNotFound {
 		t.Fatalf("oldest survived: %v", err)
 	}
 	for _, r := range []SubmissionResult{b, c} {
@@ -579,7 +580,7 @@ func TestConcurrentCommitsKeepTheLimitAndNeverDuplicate(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			h := importText(t, n.e, fmt.Sprintf("item %d", i))
-			if _, err := n.e.CommitContent(bg, CommitRequest{RequestID: RequestID(fmt.Sprintf("c%d", i)), LeaseID: h.LeaseID}); err != nil {
+			if _, err := n.e.CommitContent(bg, api.CommitRequest{RequestID: api.RequestID(fmt.Sprintf("c%d", i)), LeaseID: h.LeaseID}); err != nil {
 				t.Error(err)
 			}
 		}()
@@ -589,7 +590,7 @@ func TestConcurrentCommitsKeepTheLimitAndNeverDuplicate(t *testing.T) {
 	if err != nil || len(page.Items) != 5 {
 		t.Fatalf("%d items, %v", len(page.Items), err)
 	}
-	seen := map[HistoryID]bool{}
+	seen := map[api.HistoryID]bool{}
 	for _, it := range page.Items {
 		if seen[it.ID] {
 			t.Fatal("duplicate")
@@ -613,19 +614,19 @@ func TestHistoryInStoppedEngine(t *testing.T) {
 		t.Fatal(err)
 	}
 	tags := []string{"x"}
-	if _, err := n.e.UpdateItem(bg, UpdateItemRequest{ID: r.HistoryID, ExpectedRevision: 1, Tags: &tags}); code(err) != CodeInvalidState {
+	if _, err := n.e.UpdateItem(bg, UpdateItemRequest{ID: r.HistoryID, ExpectedRevision: 1, Tags: &tags}); code(err) != api.CodeInvalidState {
 		t.Fatalf("update after stop: %v", err)
 	}
-	if err := n.e.DeleteItem(bg, DeleteItemRequest{ID: r.HistoryID, ExpectedRevision: 1}); code(err) != CodeInvalidState {
+	if err := n.e.DeleteItem(bg, DeleteItemRequest{ID: r.HistoryID, ExpectedRevision: 1}); code(err) != api.CodeInvalidState {
 		t.Fatalf("delete after stop: %v", err)
 	}
-	if _, err := n.e.BeginApplyHistory(bg, ApplyHistoryRequest{HistoryID: r.HistoryID}); code(err) != CodeInvalidState {
+	if _, err := n.e.BeginApplyHistory(bg, ApplyHistoryRequest{HistoryID: r.HistoryID}); code(err) != api.CodeInvalidState {
 		t.Fatalf("apply after stop: %v", err)
 	}
 	if err := n.e.Close(bg); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := n.e.GetItem(bg, r.HistoryID); code(err) != CodeClosed {
+	if _, err := n.e.GetItem(bg, r.HistoryID); code(err) != api.CodeClosed {
 		t.Fatalf("after close: %v", err)
 	}
 }
@@ -641,7 +642,7 @@ func TestCrashLeftoversAreCleanedAndValidHistoryKept(t *testing.T) {
 		t.Fatal(err)
 	}
 	in, _ := e.ImportContent(bg, ContentInput{Files: []FileInput{fileIn("keep.bin", "keep me")}})
-	r, err := e.CommitContent(bg, CommitRequest{RequestID: "k", LeaseID: in.LeaseID})
+	r, err := e.CommitContent(bg, api.CommitRequest{RequestID: "k", LeaseID: in.LeaseID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -679,7 +680,7 @@ func smallBudget(max int64) func(*Options) {
 	return func(o *Options) {
 		o.Resources.MaxStoredBytes = max
 		o.Settings = DefaultSettings()
-		o.Settings.Limits = Limits{MaxFileBytes: max, MaxTotalBytes: max}
+		o.Settings.Limits = api.Limits{MaxFileBytes: max, MaxTotalBytes: max}
 		o.History.MaxBytes = max
 	}
 }
@@ -691,7 +692,7 @@ func TestHistoryAndLiveContentShareOneBudget(t *testing.T) {
 	h1 := commitText(t, n.e, "h1", big('a', 60)) // history now stores 60 bytes
 	// A 40-byte import fits next to it; committing it needs 60+40 = 100.
 	in := importText(t, n.e, big('b', 40))
-	r2, err := n.e.CommitContent(bg, CommitRequest{RequestID: "h2", LeaseID: in.LeaseID})
+	r2, err := n.e.CommitContent(bg, api.CommitRequest{RequestID: "h2", LeaseID: in.LeaseID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -701,18 +702,18 @@ func TestHistoryAndLiveContentShareOneBudget(t *testing.T) {
 	// Another import of 50 does not fit beside 100 stored bytes of history:
 	// the oldest history item gives way instead of the import failing.
 	_ = n.e.ReleaseContent(bg, in.LeaseID)
-	in3, err := n.e.ImportContent(bg, ContentInput{Representations: []RepresentationInput{rep(MimeText, big('c', 50))}})
+	in3, err := n.e.ImportContent(bg, ContentInput{Representations: []api.RepresentationInput{rep(MimeText, big('c', 50))}})
 	if err != nil {
 		t.Fatalf("history must make room for live content: %v", err)
 	}
-	if _, err := n.e.GetItem(bg, h1.HistoryID); code(err) != CodeNotFound {
+	if _, err := n.e.GetItem(bg, h1.HistoryID); code(err) != api.CodeNotFound {
 		t.Fatalf("the oldest item should have been evicted: %v", err)
 	}
 	if _, err := n.e.GetItem(bg, r2.HistoryID); err != nil {
 		t.Fatalf("the newer item must survive: %v", err)
 	}
 	// Committing it evicts what is needed so that live content plus history stay in budget.
-	r3, err := n.e.CommitContent(bg, CommitRequest{RequestID: "h3", LeaseID: in3.LeaseID})
+	r3, err := n.e.CommitContent(bg, api.CommitRequest{RequestID: "h3", LeaseID: in3.LeaseID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -736,7 +737,7 @@ func TestFilesKeptByReferenceCostNoBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := n.e.CommitContent(bg, CommitRequest{RequestID: "ref", LeaseID: in.LeaseID}); err != nil {
+	if _, err := n.e.CommitContent(bg, api.CommitRequest{RequestID: "ref", LeaseID: in.LeaseID}); err != nil {
 		t.Fatal(err)
 	}
 	if n.e.hist.Bytes.Load() != 0 {
@@ -747,9 +748,9 @@ func TestFilesKeptByReferenceCostNoBudget(t *testing.T) {
 func TestFullReceivedListIsNoticedBeforeAnythingIsStored(t *testing.T) {
 	n := dedupNode(t, func(o *Options) {
 		o.Resources.MaxReceived = 1
-		o.HostCapabilities = HostCapabilities{
+		o.HostCapabilities = api.HostCapabilities{
 			ReadFormats: []string{MimeText}, WriteFormats: []string{MimeText},
-			Observe: AbilityAvailable, Apply: AbilityAvailable,
+			Observe: api.AbilityAvailable, Apply: api.AbilityAvailable,
 		}
 	})
 	if !receiveVia(n.e, clipReq("test.a", "t1", "h", "first"), "first") {
@@ -759,7 +760,7 @@ func TestFullReceivedListIsNoticedBeforeAnythingIsStored(t *testing.T) {
 	if err != nil || len(recs) != 1 {
 		t.Fatalf("ListReceived: %+v %v", recs, err)
 	}
-	ticket, err := n.e.BeginApply(bg, ApplyRequest{ReceiptID: recs[0].ReceiptID})
+	ticket, err := n.e.BeginApply(bg, api.ApplyRequest{ReceiptID: recs[0].ReceiptID})
 	if err != nil {
 		t.Fatalf("BeginApply: %v", err)
 	}
@@ -772,7 +773,7 @@ func TestFullReceivedListIsNoticedBeforeAnythingIsStored(t *testing.T) {
 	if stored(n.e) != 5 {
 		t.Fatalf("storage = %d, the dropped clip leaked its reservation", stored(n.e))
 	}
-	if err := n.e.ReportApplyResult(bg, ApplyResult{Token: ticket.Token, Outcome: ApplyOutcomeDeferred}); err != nil {
+	if err := n.e.ReportApplyResult(bg, api.ApplyResult{Token: ticket.Token, Outcome: api.ApplyOutcomeDeferred}); err != nil {
 		t.Fatalf("ReportApplyResult: %v", err)
 	}
 	_ = n.e.ReleaseContent(bg, ticket.LeaseID)
@@ -864,7 +865,7 @@ PRAGMA user_version = 1;
 	if _, err := e.ListPeers(bg); err != nil {
 		t.Fatalf("ListPeers after opening early v2 db: %v", err)
 	}
-	res, err := e.SearchHistory(bg, HistorySearchRequest{Query: HistorySearchQuery{TextTerms: []string{"hello"}}, Limit: 10})
+	res, err := e.SearchHistory(bg, HistorySearchRequest{Query: api.HistorySearchQuery{TextTerms: []string{"hello"}}, Limit: 10})
 	if err != nil || len(res.Hits) != 1 || res.Hits[0].Item.ID != "legacy-1" {
 		t.Fatalf("SearchHistory(hello) = %+v, %v", res, err)
 	}

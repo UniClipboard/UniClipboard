@@ -20,6 +20,7 @@ import (
 	_ "modernc.org/sqlite"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/plugins/tailcat"
 	"github.com/uniclipboard/unic/internal/v1migration/v1fixture"
 )
@@ -45,7 +46,7 @@ func (s *testSink) OnResyncRequired(_ string) {
 	s.mu.Unlock()
 }
 
-func (s *testSink) countKind(kind engine.EventKind) int {
+func (s *testSink) countKind(kind engineapi.EventKind) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	n := 0
@@ -183,7 +184,7 @@ func TestEngineLifecycleCommitHistorySearchAndAntiLoopback(t *testing.T) {
 	if err := json.Unmarshal([]byte(snapJSON), &snap); err != nil {
 		t.Fatalf("unmarshal snapshot: %v", err)
 	}
-	if snap.Self.Name != "Pixel Test" || snap.Lifecycle != engine.LifecycleCreated {
+	if snap.Self.Name != "Pixel Test" || snap.Lifecycle != engineapi.LifecycleCreated {
 		t.Fatalf("unexpected initial snapshot: %+v", snap.Self)
 	}
 
@@ -202,7 +203,7 @@ func TestEngineLifecycleCommitHistorySearchAndAntiLoopback(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ImportText: %v", err)
 	}
-	var handle engine.ContentHandle
+	var handle engineapi.ContentHandle
 	if err := json.Unmarshal([]byte(handleJSON), &handle); err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +216,7 @@ func TestEngineLifecycleCommitHistorySearchAndAntiLoopback(t *testing.T) {
 	if err := json.Unmarshal([]byte(commitJSON), &sub); err != nil {
 		t.Fatal(err)
 	}
-	if sub.Phase != engine.SubmissionCommitted || sub.HistoryID == "" {
+	if sub.Phase != engineapi.SubmissionCommitted || sub.HistoryID == "" {
 		t.Fatalf("unexpected submission: %+v", sub)
 	}
 
@@ -255,7 +256,7 @@ func TestEngineLifecycleCommitHistorySearchAndAntiLoopback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var baseHandle engine.ContentHandle
+	var baseHandle engineapi.ContentHandle
 	_ = json.Unmarshal([]byte(baseHandleJSON), &baseHandle)
 	obsResJSON, err := eng.ObserveClipboard(`{"epoch":"ep1","sequence":"1","mode":"baseline","lease_id":"` + string(baseHandle.LeaseID) + `"}`)
 	if err != nil {
@@ -282,7 +283,7 @@ func TestEngineLifecycleCommitHistorySearchAndAntiLoopback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var appliedHandle engine.ContentHandle
+	var appliedHandle engineapi.ContentHandle
 	_ = json.Unmarshal([]byte(appliedLeaseJSON), &appliedHandle)
 	if err := eng.ReportApplyResult(`{"token":"` + ticket.Token + `","outcome":"applied","baseline_lease_id":"` + string(appliedHandle.LeaseID) + `","epoch":"ep1","sequence":"2"}`); err != nil {
 		t.Fatalf("ReportApplyResult: %v", err)
@@ -296,7 +297,7 @@ func TestEngineLifecycleCommitHistorySearchAndAntiLoopback(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ImportFileSource: %v", err)
 	}
-	var fileHandle engine.ContentHandle
+	var fileHandle engineapi.ContentHandle
 	_ = json.Unmarshal([]byte(fileHandleJSON), &fileHandle)
 	destPath := filepath.Join(tempDirReal(t), "exported.txt")
 	written, err := eng.ExportPartToFile(string(fileHandle.LeaseID), string(fileHandle.Content.Parts[0].ID), destPath)
@@ -326,10 +327,10 @@ func TestEngineLifecycleCommitHistorySearchAndAntiLoopback(t *testing.T) {
 	}
 
 	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) && sink.countKind(engine.EventHistory) == 0 {
+	for time.Now().Before(deadline) && sink.countKind(engineapi.EventHistory) == 0 {
 		time.Sleep(10 * time.Millisecond)
 	}
-	if sink.countKind(engine.EventHistory) == 0 {
+	if sink.countKind(engineapi.EventHistory) == 0 {
 		t.Fatal("expected EventHistory on EventSink")
 	}
 
@@ -410,7 +411,7 @@ func TestSetupFlowDetectionConflictCancelResumeAndBypass(t *testing.T) {
 	if err := os.MkdirAll(badDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := sess.SelectSource(badDir); decodeMobileErr(t, err).Code != string(engine.CodeInvalidArgument) {
+	if _, err := sess.SelectSource(badDir); decodeMobileErr(t, err).Code != string(engineapi.CodeInvalidArgument) {
 		t.Fatal("expected invalid_argument for invalid v1 source")
 	}
 
@@ -430,14 +431,14 @@ func TestSetupFlowDetectionConflictCancelResumeAndBypass(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, runErr := sess.Run(nil, []byte(f.Passphrase), nil, nil)
-	if me := decodeMobileErr(t, runErr); me.Code != string(engine.CodeInUse) {
+	if me := decodeMobileErr(t, runErr); me.Code != string(engineapi.CodeInUse) {
 		t.Fatalf("expected in_use conflict, got %+v", me)
 	}
 	_ = runningEng.Close(nil)
 
 	// 5. Wrong passphrase returns permission_denied (retryable in UI).
 	_, runErr = sess.Run(nil, []byte("wrong-passphrase"), nil, nil)
-	if me := decodeMobileErr(t, runErr); me.Code != string(engine.CodePermissionDenied) {
+	if me := decodeMobileErr(t, runErr); me.Code != string(engineapi.CodePermissionDenied) {
 		t.Fatalf("expected permission_denied, got %+v", me)
 	}
 
@@ -622,21 +623,21 @@ func TestTwoEnginesPairApproveAndSync(t *testing.T) {
 		}
 		var op engine.Operation
 		_ = json.Unmarshal([]byte(opJSON), &op)
-		if op.Phase == engine.PhaseFailed {
+		if op.Phase == engineapi.PhaseFailed {
 			t.Fatalf("join failed: %+v", op.Error)
 		}
-		return op.Phase == engine.PhaseSucceeded
+		return op.Phase == engineapi.PhaseSucceeded
 	})
 
 	// 2. Both sides approve the pending device and its reviewed bindings.
-	approvePeer := func(owner *Engine, peerID engine.DeviceID) {
-		var peer engine.Device
+	approvePeer := func(owner *Engine, peerID engineapi.DeviceID) {
+		var peer engineapi.Device
 		eventuallyMobile(t, "pending device "+string(peerID), func() bool {
 			raw, err := owner.ListDevices()
 			if err != nil {
 				t.Fatal(err)
 			}
-			var ds []engine.Device
+			var ds []engineapi.Device
 			_ = json.Unmarshal([]byte(raw), &ds)
 			for _, d := range ds {
 				if d.ID == string(peerID) && len(d.Bindings) > 0 {
@@ -671,12 +672,12 @@ func TestTwoEnginesPairApproveAndSync(t *testing.T) {
 		if err != nil {
 			return false
 		}
-		var ds []engine.Device
+		var ds []engineapi.Device
 		_ = json.Unmarshal([]byte(raw), &ds)
 		for _, d := range ds {
 			if d.ID == string(snapB.Self.ID) {
 				for _, b := range d.Bindings {
-					if b.Connection == engine.Connected {
+					if b.Connection == engineapi.Connected {
 						return true
 					}
 				}
@@ -690,7 +691,7 @@ func TestTwoEnginesPairApproveAndSync(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ImportText A: %v", err)
 	}
-	var handle engine.ContentHandle
+	var handle engineapi.ContentHandle
 	_ = json.Unmarshal([]byte(handleJSON), &handle)
 	commitReq, _ := json.Marshal(map[string]any{
 		"request_id": "commit-sync-1",
@@ -704,11 +705,11 @@ func TestTwoEnginesPairApproveAndSync(t *testing.T) {
 	_ = engA.ReleaseContent(string(handle.LeaseID))
 	var sub engine.SubmissionResult
 	_ = json.Unmarshal([]byte(commitJSON), &sub)
-	if sub.Phase != engine.SubmissionCommitted {
+	if sub.Phase != engineapi.SubmissionCommitted {
 		t.Fatalf("unexpected commit phase: %+v", sub)
 	}
 
-	var syncedID engine.HistoryID
+	var syncedID engineapi.HistoryID
 	eventuallyMobile(t, "peer B receives synced history", func() bool {
 		raw, err := engB.ListHistory(`{"limit":10}`)
 		if err != nil {
@@ -717,7 +718,7 @@ func TestTwoEnginesPairApproveAndSync(t *testing.T) {
 		var page engine.HistoryPage
 		_ = json.Unmarshal([]byte(raw), &page)
 		for _, item := range page.Items {
-			if item.Origin.Kind == engine.OriginKindRemoteDevice {
+			if item.Origin.Kind == engineapi.OriginKindRemoteDevice {
 				syncedID = item.ID
 				return true
 			}
@@ -734,7 +735,7 @@ func TestTwoEnginesPairApproveAndSync(t *testing.T) {
 	if prev.Text != "sync from A 🚀" || prev.Truncated {
 		t.Fatalf("unexpected synced preview on B: %+v", prev)
 	}
-	if sinkB.countKind(engine.EventReceived) == 0 && sinkB.countKind(engine.EventHistory) == 0 {
+	if sinkB.countKind(engineapi.EventReceived) == 0 && sinkB.countKind(engineapi.EventHistory) == 0 {
 		t.Fatalf("expected EventReceived or EventHistory on B sink")
 	}
 }
@@ -859,12 +860,12 @@ func TestSetupFlowCompleteMigrationAndEngineReadbackIntegrity(t *testing.T) {
 		t.Fatalf("missing expected migrated tags in %v", allTags)
 	}
 
-	readPartBytes := func(historyID engine.HistoryID) []byte {
+	readPartBytes := func(historyID engineapi.HistoryID) []byte {
 		hJSON, err := eng.RetainHistoryContent(string(historyID))
 		if err != nil {
 			t.Fatalf("RetainHistoryContent(%s): %v", historyID, err)
 		}
-		var h engine.ContentHandle
+		var h engineapi.ContentHandle
 		if err := json.Unmarshal([]byte(hJSON), &h); err != nil {
 			t.Fatal(err)
 		}
@@ -898,11 +899,11 @@ func TestSetupFlowCompleteMigrationAndEngineReadbackIntegrity(t *testing.T) {
 	fileCount := 0
 
 	for _, item := range page.Items {
-		if item.Origin.Kind != engine.OriginKindMigration {
+		if item.Origin.Kind != engineapi.OriginKindMigration {
 			t.Fatalf("expected migration origin, got %+v", item.Origin)
 		}
 		switch item.Kind {
-		case engine.HistoryText:
+		case engineapi.HistoryText:
 			prevJSON, err := eng.ReadHistoryTextPreview(string(item.ID), 512)
 			if err != nil {
 				t.Fatalf("ReadHistoryTextPreview(%s): %v", item.ID, err)
@@ -922,13 +923,13 @@ func TestSetupFlowCompleteMigrationAndEngineReadbackIntegrity(t *testing.T) {
 			default:
 				t.Fatalf("unexpected migrated text item: %q", prev.Text)
 			}
-		case engine.HistoryImage:
+		case engineapi.HistoryImage:
 			imageCount++
 			got := readPartBytes(item.ID)
 			if !bytes.Equal(got, wantPixel) {
 				t.Fatalf("migrated image bytes mismatch: got %d bytes, want %d", len(got), len(wantPixel))
 			}
-		case engine.HistoryFiles:
+		case engineapi.HistoryFiles:
 			fileCount++
 			got := readPartBytes(item.ID)
 			if !bytes.Equal(got, wantFile) {
@@ -972,7 +973,7 @@ func TestApplyWithoutBaselineRepeatedAndFailureRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ImportText: %v", err)
 	}
-	var h engine.ContentHandle
+	var h engineapi.ContentHandle
 	_ = json.Unmarshal([]byte(hJSON), &h)
 	cJSON, err := eng.CommitContent(nil, `{"request_id":"req-apply-1","lease_id":"`+string(h.LeaseID)+`"}`)
 	if err != nil {
@@ -1123,7 +1124,7 @@ func TestM1ContractsBindingSyncReceivedResendFullTextAndPagination(t *testing.T)
 	if err != nil {
 		t.Fatalf("ImportText large: %v", err)
 	}
-	var lh engine.ContentHandle
+	var lh engineapi.ContentHandle
 	_ = json.Unmarshal([]byte(lhJSON), &lh)
 	lSubJSON, err := engA.CommitContent(nil, `{"request_id":"req-large","lease_id":"`+string(lh.LeaseID)+`"}`)
 	if err != nil {
@@ -1213,13 +1214,13 @@ func TestM1ContractsBindingSyncReceivedResendFullTextAndPagination(t *testing.T)
 		}
 		var op engine.Operation
 		_ = json.Unmarshal([]byte(raw), &op)
-		return op.Phase == engine.PhaseSucceeded
+		return op.Phase == engineapi.PhaseSucceeded
 	})
-	approve := func(owner *Engine, peerID engine.DeviceID) engine.Device {
-		var peer engine.Device
+	approve := func(owner *Engine, peerID engineapi.DeviceID) engineapi.Device {
+		var peer engineapi.Device
 		eventuallyMobile(t, "m1 pending "+string(peerID), func() bool {
 			raw, _ := owner.ListDevices()
-			var ds []engine.Device
+			var ds []engineapi.Device
 			_ = json.Unmarshal([]byte(raw), &ds)
 			for _, d := range ds {
 				if d.ID == string(peerID) && len(d.Bindings) > 0 {
@@ -1243,21 +1244,21 @@ func TestM1ContractsBindingSyncReceivedResendFullTextAndPagination(t *testing.T)
 		if err != nil {
 			t.Fatalf("ApproveDevice: %v", err)
 		}
-		var approved engine.Device
+		var approved engineapi.Device
 		_ = json.Unmarshal([]byte(out), &approved)
 		return approved
 	}
 	approvedBOnA := approve(engA, snapB.Self.ID)
 	approve(engB, snapA.Self.ID)
 
-	connected := func(owner *Engine, peerID engine.DeviceID) bool {
+	connected := func(owner *Engine, peerID engineapi.DeviceID) bool {
 		raw, _ := owner.ListDevices()
-		var ds []engine.Device
+		var ds []engineapi.Device
 		_ = json.Unmarshal([]byte(raw), &ds)
 		for _, d := range ds {
 			if d.ID == string(peerID) {
 				for _, b := range d.Bindings {
-					if b.SyncEnabled && b.Connection == engine.Connected {
+					if b.SyncEnabled && b.Connection == engineapi.Connected {
 						return true
 					}
 				}
@@ -1281,7 +1282,7 @@ func TestM1ContractsBindingSyncReceivedResendFullTextAndPagination(t *testing.T)
 	if err != nil {
 		t.Fatalf("SetBindingSync(false): %v", err)
 	}
-	var pausedBinding engine.DeviceBinding
+	var pausedBinding engineapi.DeviceBinding
 	_ = json.Unmarshal([]byte(pausedJSON), &pausedBinding)
 	if pausedBinding.SyncEnabled {
 		t.Fatalf("expected SyncEnabled=false after pause, got %+v", pausedBinding)
@@ -1295,7 +1296,7 @@ func TestM1ContractsBindingSyncReceivedResendFullTextAndPagination(t *testing.T)
 	if err != nil {
 		t.Fatalf("SetBindingSync(true): %v", err)
 	}
-	var resumedBinding engine.DeviceBinding
+	var resumedBinding engineapi.DeviceBinding
 	_ = json.Unmarshal([]byte(resumedJSON), &resumedBinding)
 	if !resumedBinding.SyncEnabled {
 		t.Fatalf("expected SyncEnabled=true after resume, got %+v", resumedBinding)
@@ -1320,7 +1321,7 @@ func TestM1ContractsBindingSyncReceivedResendFullTextAndPagination(t *testing.T)
 		t.Fatalf("ResendHistoryItem: %v", err)
 	}
 	var resend engine.SubmissionResult
-	if err := json.Unmarshal([]byte(resendJSON), &resend); err != nil || resend.HistoryID != lSub.HistoryID || resend.SyncDisposition != engine.SyncQueued || resend.OperationID == "" {
+	if err := json.Unmarshal([]byte(resendJSON), &resend); err != nil || resend.HistoryID != lSub.HistoryID || resend.SyncDisposition != engineapi.SyncQueued || resend.OperationID == "" {
 		t.Fatalf("resend must use the original history record and queue a send: %s (%v)", resendJSON, err)
 	}
 	replayJSON, err := engA.ResendHistoryItem(nil, string(resendReq))
@@ -1334,13 +1335,13 @@ func TestM1ContractsBindingSyncReceivedResendFullTextAndPagination(t *testing.T)
 		t.Fatalf("resend must leave one sender history item: %s (%v)", cntJSON, err)
 	}
 
-	var recvEntry engine.ReceivedContent
+	var recvEntry engineapi.ReceivedContent
 	eventuallyMobile(t, "B receives resent item in ListReceived", func() bool {
 		raw, err := engB.ListReceived()
 		if err != nil {
 			return false
 		}
-		var rs []engine.ReceivedContent
+		var rs []engineapi.ReceivedContent
 		_ = json.Unmarshal([]byte(raw), &rs)
 		if len(rs) > 0 {
 			recvEntry = rs[0]
@@ -1398,7 +1399,7 @@ func TestM1ContractsBindingSyncReceivedResendFullTextAndPagination(t *testing.T)
 		if err != nil {
 			t.Fatalf("ImportText %d: %v", i, err)
 		}
-		var ih engine.ContentHandle
+		var ih engineapi.ContentHandle
 		_ = json.Unmarshal([]byte(ihJSON), &ih)
 		_, err = engA.CommitContent(nil, fmt.Sprintf(`{"request_id":"req-page-%03d","lease_id":"%s"}`, i, ih.LeaseID))
 		_ = engA.ReleaseContent(string(ih.LeaseID))
@@ -1406,7 +1407,7 @@ func TestM1ContractsBindingSyncReceivedResendFullTextAndPagination(t *testing.T)
 			t.Fatalf("CommitContent %d: %v", i, err)
 		}
 	}
-	seenIDs := map[engine.HistoryID]bool{}
+	seenIDs := map[engineapi.HistoryID]bool{}
 	cursor := ""
 	pages := 0
 	for {

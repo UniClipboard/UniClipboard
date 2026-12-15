@@ -3,31 +3,12 @@ package engine
 import (
 	"context"
 	"io"
-	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/observability"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 	"github.com/uniclipboard/unic/internal/audit"
 )
-
-// AuditOptions configures the local audit recorder owned by Engine.
-// Zero values use decision 0047 defaults (enabled, 30-day retention, 512 MiB disk target).
-type AuditOptions struct {
-	// Disabled bypasses audit collection (used by control runs in benchmarks).
-	Disabled bool
-	// MaxQueueLen overrides the default 1024-event queue bound when > 0.
-	MaxQueueLen int
-	// MaxEventMetaBytes overrides the default 2048-byte metadata bound when > 0.
-	MaxEventMetaBytes int
-	// MaxStepsPerTrace overrides the default 128-step bound when > 0.
-	MaxStepsPerTrace int
-	// MaxDiskBytes overrides the default disk target when positive.
-	MaxDiskBytes int64
-	// Retention overrides the default 30-day retention when > 0.
-	Retention time.Duration
-	// BeforeWrite is an optional test hook invoked before each audit batch commit.
-	BeforeWrite func(ctx context.Context) error
-}
 
 // AuditStageSummary is the 6-stage summary of a clipboard lifecycle trace.
 type AuditStageSummary struct {
@@ -218,24 +199,6 @@ type CaptureBlockReport struct {
 	AtMs              int64              `json:"at_ms,omitempty"`
 }
 
-type DiagnosticStage string
-
-type DiagnosticResult string
-
-type DiagnosticBackend string
-
-type DiagnosticContentKind string
-
-// DiagnosticRecord contains only bounded categories, never content or IDs.
-type DiagnosticRecord struct {
-	Stage       DiagnosticStage
-	Result      DiagnosticResult
-	Backend     DiagnosticBackend
-	ContentKind DiagnosticContentKind
-	Code        Code
-	Duration    time.Duration
-}
-
 // AuditPluginPerfQuery filters the local plugin performance telemetry snapshot.
 type AuditPluginPerfQuery struct {
 	Window  string // "15m", "1h", "24h", "7d" (default "1h")
@@ -268,52 +231,22 @@ type AuditPluginPerfSeries struct {
 
 // AuditPluginPerfResult is the response payload for GetAuditPluginPerf.
 type AuditPluginPerfResult struct {
-	Window            string                     `json:"window"`
-	SampleIntervalMs  int64                      `json:"sample_interval_ms"`
-	ChartResolutionMs int64                      `json:"chart_resolution_ms,omitempty"`
-	GeneratedMs       int64                      `json:"generated_ms"`
-	TimestampsMs      []int64                    `json:"timestamps_ms"`
-	ChartGaps         []bool                     `json:"chart_gaps,omitempty"`
-	MemoryChartGaps   []bool                     `json:"memory_chart_gaps,omitempty"`
-	TotalCPUPercent   float64                    `json:"total_cpu_percent"`
-	PeakCPUPercent    float64                    `json:"peak_cpu_percent"`
-	TotalMemoryBytes  uint64                     `json:"total_memory_bytes"`
-	PeakMemoryBytes   uint64                     `json:"peak_memory_bytes"`
-	TotalCPUSeries    []float64                  `json:"total_cpu_series"`
-	TotalMemorySeries []uint64                   `json:"total_memory_series"`
-	Plugins           []AuditPluginPerfSeries    `json:"plugins"`
-	BackgroundWindow  *AuditBackgroundPerfWindow `json:"background_window,omitempty"`
-	Availability      *AuditAvailability         `json:"availability,omitempty"`
-}
-
-// AuditBackgroundPerfProcess summarizes one process during a GUI-free interval.
-type AuditBackgroundPerfProcess struct {
-	ID              string  `json:"id"`
-	Name            string  `json:"name"`
-	Runtime         string  `json:"runtime"`
-	SampleCount     int     `json:"sample_count"`
-	Activations     int     `json:"activations,omitempty"`
-	AvgCPUPercent   float64 `json:"avg_cpu_percent"`
-	PeakCPUPercent  float64 `json:"peak_cpu_percent"`
-	MemorySupported bool    `json:"memory_supported"`
-	AvgMemoryBytes  uint64  `json:"avg_memory_bytes,omitempty"`
-	PeakMemoryBytes uint64  `json:"peak_memory_bytes,omitempty"`
-}
-
-// AuditBackgroundPerfWindow records a period sampled while the GUI was absent.
-type AuditBackgroundPerfWindow struct {
-	Status               string                       `json:"status"`
-	StartedAtMs          int64                        `json:"started_at_ms"`
-	EndedAtMs            int64                        `json:"ended_at_ms"`
-	DurationMs           int64                        `json:"duration_ms"`
-	SampleCount          int                          `json:"sample_count"`
-	TotalAvgCPUPercent   float64                      `json:"total_avg_cpu_percent"`
-	TotalPeakCPUPercent  float64                      `json:"total_peak_cpu_percent"`
-	TotalAvgMemoryBytes  uint64                       `json:"total_avg_memory_bytes"`
-	TotalPeakMemoryBytes uint64                       `json:"total_peak_memory_bytes"`
-	MemorySupported      bool                         `json:"memory_supported"`
-	Processes            []AuditBackgroundPerfProcess `json:"processes"`
-	OnDemand             []AuditBackgroundPerfProcess `json:"on_demand,omitempty"`
+	Window            string                         `json:"window"`
+	SampleIntervalMs  int64                          `json:"sample_interval_ms"`
+	ChartResolutionMs int64                          `json:"chart_resolution_ms,omitempty"`
+	GeneratedMs       int64                          `json:"generated_ms"`
+	TimestampsMs      []int64                        `json:"timestamps_ms"`
+	ChartGaps         []bool                         `json:"chart_gaps,omitempty"`
+	MemoryChartGaps   []bool                         `json:"memory_chart_gaps,omitempty"`
+	TotalCPUPercent   float64                        `json:"total_cpu_percent"`
+	PeakCPUPercent    float64                        `json:"peak_cpu_percent"`
+	TotalMemoryBytes  uint64                         `json:"total_memory_bytes"`
+	PeakMemoryBytes   uint64                         `json:"peak_memory_bytes"`
+	TotalCPUSeries    []float64                      `json:"total_cpu_series"`
+	TotalMemorySeries []uint64                       `json:"total_memory_series"`
+	Plugins           []AuditPluginPerfSeries        `json:"plugins"`
+	BackgroundWindow  *api.AuditBackgroundPerfWindow `json:"background_window,omitempty"`
+	Availability      *AuditAvailability             `json:"availability,omitempty"`
 }
 
 // AuditBackgroundPerfQuery selects stored GUI-free performance intervals.
@@ -323,59 +256,11 @@ type AuditBackgroundPerfQuery struct {
 	Limit   int
 }
 
-// AuditBackgroundPerfResult contains one range summary and its sessions.
-type AuditBackgroundPerfResult struct {
-	Summary  *AuditBackgroundPerfWindow  `json:"summary,omitempty"`
-	Sessions []AuditBackgroundPerfWindow `json:"sessions"`
-}
-
-// ProductEvent describes a completed product action using finite categories.
-// It contains no identity, request ID, content, path or arbitrary property map.
-// The host owns consent/configuration, installation identity and delivery.
-type ProductEvent struct {
-	Name           string
-	Product        string
-	Result         string
-	Code           Code
-	ContentKind    DiagnosticContentKind
-	ActionCategory string
-	SourceKind     string
-}
-
-// TraceSpanKind classifies a traced span using standard-library strings only.
-type TraceSpanKind string
-
-const (
-	TraceSpanInternal = TraceSpanKind(observability.TraceSpanInternal)
-	TraceSpanClient   = TraceSpanKind(observability.TraceSpanClient)
-	TraceSpanServer   = TraceSpanKind(observability.TraceSpanServer)
-	TraceSpanProducer = TraceSpanKind(observability.TraceSpanProducer)
-	TraceSpanConsumer = TraceSpanKind(observability.TraceSpanConsumer)
-)
-
-// TraceSpanSpec describes a bounded, allowlisted span started by Engine or its host.
-type TraceSpanSpec struct {
-	Name         string
-	Kind         TraceSpanKind
-	RemoteParent string // optional W3C traceparent for inbound cross-device receives
-	Backend      DiagnosticBackend
-	ContentKind  DiagnosticContentKind
-}
-
-// TraceSpanFinish supplies the terminal finite attributes of a span.
-type TraceSpanFinish struct {
-	Result         DiagnosticResult
-	Code           Code
-	Backend        DiagnosticBackend
-	ContentKind    DiagnosticContentKind
-	ActionCategory string
-}
-
 // Tracer is an optional host-owned tracing hook using standard-library and
 // public Engine types only. Implementations must be non-blocking, panic-safe,
 // and never call back into Engine or retain arbitrary caller contexts.
 type Tracer interface {
-	StartSpan(ctx context.Context, spec TraceSpanSpec) (context.Context, func(TraceSpanFinish))
+	StartSpan(ctx context.Context, spec api.TraceSpanSpec) (context.Context, func(api.TraceSpanFinish))
 	InheritTrace(dst, src context.Context) context.Context
 	TraceParent(ctx context.Context) string
 }
@@ -476,13 +361,9 @@ func (e *Engine) GetAuditPluginPerf(ctx context.Context, q AuditPluginPerfQuery)
 
 // GetAuditBackgroundPerf returns stored GUI-free intervals and their exact
 // summaries from the retained raw process readings.
-func (e *Engine) GetAuditBackgroundPerf(ctx context.Context, q AuditBackgroundPerfQuery) (AuditBackgroundPerfResult, error) {
-	return admitVal(ctx, e, lifecycle.AdmitQuery, func() (AuditBackgroundPerfResult, error) {
-		bg, err := e.obs.GetAuditBackgroundPerf(ctx, q.SinceMs, q.UntilMs, q.Limit)
-		if err != nil {
-			return AuditBackgroundPerfResult{}, err
-		}
-		return outAuditBackgroundPerfResult(bg), nil
+func (e *Engine) GetAuditBackgroundPerf(ctx context.Context, q AuditBackgroundPerfQuery) (api.AuditBackgroundPerfResult, error) {
+	return admitVal(ctx, e, lifecycle.AdmitQuery, func() (api.AuditBackgroundPerfResult, error) {
+		return e.obs.GetAuditBackgroundPerf(ctx, q.SinceMs, q.UntilMs, q.Limit)
 	})
 }
 
@@ -528,31 +409,6 @@ func outAuditAvailability(v audit.Availability) AuditAvailability {
 	}
 }
 
-func outAuditBackgroundPerfResult(v observability.PerfBackgroundResult) AuditBackgroundPerfResult {
-	return AuditBackgroundPerfResult{
-		Summary:  convertPtr(v.Summary, outAuditBackgroundPerfWindow),
-		Sessions: convertList(v.Sessions, outAuditBackgroundPerfWindow),
-	}
-}
-
-func outAuditBackgroundPerfWindow(w observability.PerfWindow) AuditBackgroundPerfWindow {
-	return AuditBackgroundPerfWindow{
-		Status: w.Status, StartedAtMs: w.Start, EndedAtMs: w.End, DurationMs: w.Duration, SampleCount: w.Samples,
-		TotalAvgCPUPercent: w.AvgCPU, TotalPeakCPUPercent: w.PeakCPU, TotalAvgMemoryBytes: w.AvgMemory,
-		TotalPeakMemoryBytes: w.PeakMemory, MemorySupported: w.MemorySupported,
-		Processes: convertList(w.Processes, outAuditBackgroundPerfProcess),
-		OnDemand:  convertList(w.OnDemand, outAuditBackgroundPerfProcess),
-	}
-}
-
-func outAuditBackgroundPerfProcess(r observability.PerfProcess) AuditBackgroundPerfProcess {
-	return AuditBackgroundPerfProcess{
-		ID: r.ID, Name: r.Name, Runtime: r.Runtime, SampleCount: r.Samples, Activations: r.Activations,
-		AvgCPUPercent: r.AvgCPU, PeakCPUPercent: r.PeakCPU, MemorySupported: r.MemorySupported,
-		AvgMemoryBytes: r.AvgMemory, PeakMemoryBytes: r.PeakMemory,
-	}
-}
-
 func outAuditListResult(v audit.ListResult) AuditListResult {
 	return AuditListResult{
 		Traces:       convertList(v.Traces, outAuditTraceSummary),
@@ -562,6 +418,10 @@ func outAuditListResult(v audit.ListResult) AuditListResult {
 }
 
 func outAuditPluginPerfResult(report observability.PerfReport, avail *audit.Availability) AuditPluginPerfResult {
+	var availability *AuditAvailability
+	if avail != nil {
+		availability = new(outAuditAvailability(*avail))
+	}
 	return AuditPluginPerfResult{
 		Window: report.Window, SampleIntervalMs: observability.PerfInterval.Milliseconds(),
 		GeneratedMs: report.Generated, ChartResolutionMs: report.Resolution, TimestampsMs: report.Timestamps,
@@ -576,8 +436,8 @@ func outAuditPluginPerfResult(report observability.PerfReport, avail *audit.Avai
 				PeakMemoryBytes: row.PeakMemory, MemorySharePercent: row.MemoryShare, CPUSeries: row.CPU, MemorySeries: row.Memory,
 			}
 		}),
-		BackgroundWindow: convertPtr(report.Background, outAuditBackgroundPerfWindow),
-		Availability:     convertPtr(avail, outAuditAvailability),
+		BackgroundWindow: report.Background,
+		Availability:     availability,
 	}
 }
 
@@ -614,43 +474,4 @@ func outAuditTraceSummary(t audit.TraceSummary) AuditTraceSummary {
 		},
 		TargetIDs: t.TargetIDs, AttemptCount: t.AttemptCount, StepCount: t.StepCount,
 	}
-}
-
-func outDiagnosticRecord(v observability.DiagnosticRecord) DiagnosticRecord {
-	return DiagnosticRecord{
-		Stage: DiagnosticStage(v.Stage), Result: DiagnosticResult(v.Result),
-		Backend: DiagnosticBackend(v.Backend), ContentKind: DiagnosticContentKind(v.ContentKind),
-		Code: Code(v.Code), Duration: v.Duration,
-	}
-}
-
-func outProductEvent(v observability.ProductEvent) ProductEvent {
-	return ProductEvent{
-		Name: v.Name, Product: v.Product, Result: v.Result, Code: Code(v.Code),
-		ContentKind: DiagnosticContentKind(v.ContentKind), ActionCategory: v.ActionCategory, SourceKind: v.SourceKind,
-	}
-}
-
-func outTraceSpanFinish(v observability.TraceSpanFinish) TraceSpanFinish {
-	return TraceSpanFinish{
-		Result: DiagnosticResult(v.Result), Code: Code(v.Code),
-		Backend: DiagnosticBackend(v.Backend), ContentKind: DiagnosticContentKind(v.ContentKind), ActionCategory: v.ActionCategory,
-	}
-}
-
-func outTraceSpanSpec(v observability.TraceSpanSpec) TraceSpanSpec {
-	return TraceSpanSpec{
-		Name: v.Name, Kind: TraceSpanKind(v.Kind), RemoteParent: v.RemoteParent,
-		Backend: DiagnosticBackend(v.Backend), ContentKind: DiagnosticContentKind(v.ContentKind),
-	}
-}
-
-type hostTracer struct{ Tracer }
-
-func (t hostTracer) StartSpan(ctx context.Context, spec observability.TraceSpanSpec) (context.Context, func(observability.TraceSpanFinish)) {
-	next, finish := t.Tracer.StartSpan(ctx, outTraceSpanSpec(spec))
-	if finish == nil {
-		return next, nil
-	}
-	return next, func(result observability.TraceSpanFinish) { finish(outTraceSpanFinish(result)) }
 }

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
 // Failure inventory is kept in cases/audit-perf-persistence.txtar. The case
@@ -341,7 +342,7 @@ func scenarioAuditPerfPersistence(t *testing.T) {
 	if len(background.Sessions) == 0 {
 		t.Fatal("background session disappeared after restart")
 	}
-	var matchedPeriod *engine.AuditBackgroundPerfWindow
+	var matchedPeriod *engineapi.AuditBackgroundPerfWindow
 	for i := range background.Sessions {
 		period := &background.Sessions[i]
 		if period.Status == "completed" &&
@@ -374,7 +375,7 @@ func scenarioAuditPerfPersistence(t *testing.T) {
 	cancel()
 	must(t, clippedErr)
 	snapshots["completed_background_clipped_before_end"] = clipped
-	var clippedPeriod *engine.AuditBackgroundPerfWindow
+	var clippedPeriod *engineapi.AuditBackgroundPerfWindow
 	for i := range clipped.Sessions {
 		if clipped.Sessions[i].StartedAtMs == matchedPeriod.StartedAtMs {
 			clippedPeriod = &clipped.Sessions[i]
@@ -515,7 +516,7 @@ func auditPerfNearMillis(a, b int64) bool {
 	return delta >= -1000 && delta <= 1000
 }
 
-func auditPerfBackgroundRole(t *testing.T, window *engine.AuditBackgroundPerfWindow, id string) engine.AuditBackgroundPerfProcess {
+func auditPerfBackgroundRole(t *testing.T, window *engineapi.AuditBackgroundPerfWindow, id string) engineapi.AuditBackgroundPerfProcess {
 	t.Helper()
 	if window != nil {
 		for _, row := range window.Processes {
@@ -525,5 +526,5 @@ func auditPerfBackgroundRole(t *testing.T, window *engine.AuditBackgroundPerfWin
 		}
 	}
 	t.Fatalf("missing background performance role %s", id)
-	return engine.AuditBackgroundPerfProcess{}
+	return engineapi.AuditBackgroundPerfProcess{}
 }

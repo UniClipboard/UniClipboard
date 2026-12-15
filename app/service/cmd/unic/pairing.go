@@ -13,7 +13,7 @@ import (
 	"github.com/skip2/go-qrcode"
 	"golang.org/x/term"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -328,7 +328,7 @@ func reviewPendingInteractive(ctx context.Context, c *api.Client, targetID, expe
 				break
 			}
 		}
-		reviewed := pairingPaths(request.Paths, backend, engine.BindingPending)
+		reviewed := pairingPaths(request.Paths, backend, engineapi.BindingPending)
 		if len(reviewed) == 0 {
 			for _, peer := range st.Peers {
 				if peer.ID != targetID {
@@ -337,7 +337,7 @@ func reviewPendingInteractive(ctx context.Context, c *api.Client, targetID, expe
 				if expectedFingerprint != "" && peer.Fingerprint != expectedFingerprint {
 					continue
 				}
-				approved := pairingPaths(peer.Bindings, backend, engine.BindingAuthorized)
+				approved := pairingPaths(peer.Bindings, backend, engineapi.BindingAuthorized)
 				if len(approved) > 0 {
 					return waitForInteractivePairing(ctx, c, api.PairResult{
 						PeerStatus:  peer,
@@ -383,7 +383,7 @@ func reviewPendingInteractive(ctx context.Context, c *api.Client, targetID, expe
 			}, reviewed, activeBefore)
 		}
 		switch api.ReasonOf(err) {
-		case string(engine.CodeConflict), string(engine.CodeNotFound):
+		case string(engineapi.CodeConflict), string(engineapi.CodeNotFound):
 			fmt.Fprintln(os.Stderr, "Pairing request changed. Review it again.")
 		default:
 			return err
@@ -397,7 +397,7 @@ func printPairingCard(w io.Writer, req api.PendingPeer) {
 	if len(req.Bindings) > 1 {
 		_, _ = fmt.Fprintln(w, "\n  Paths to approve:")
 		for _, path := range req.Paths {
-			if path.State == engine.BindingPending {
+			if path.State == engineapi.BindingPending {
 				_, _ = fmt.Fprintf(w, "    %s\n", path.InstanceID)
 			}
 		}
@@ -426,7 +426,7 @@ func pendingProvenance(p api.PendingPeer) string {
 	}
 }
 
-func pairingPaths(paths []engine.DeviceBinding, backend, state string) []string {
+func pairingPaths(paths []engineapi.DeviceBinding, backend, state string) []string {
 	var ids []string
 	for _, path := range paths {
 		if path.State == state && (backend == "" || path.InstanceID == backend) {

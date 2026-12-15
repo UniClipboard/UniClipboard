@@ -16,6 +16,7 @@ import (
 
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
 // Failure inventory: an exited Cue disappears or retains current usage;
@@ -217,7 +218,7 @@ func scenarioAuditPerfPersistedHistoryView(t *testing.T) {
 	d.audit.perf.customUntil = time.UnixMilli(d.audit.perf.untilMs).Local().Format("2006-01-02 15:04")
 	d.audit.perf.data = data
 	d.audit.perf.backgroundLoaded = true
-	d.audit.perf.background = engine.AuditBackgroundPerfResult{Summary: &period, Sessions: []engine.AuditBackgroundPerfWindow{period}}
+	d.audit.perf.background = engineapi.AuditBackgroundPerfResult{Summary: &period, Sessions: []engineapi.AuditBackgroundPerfWindow{period}}
 	d.audit.perf.backgroundSelection = perfBackgroundSelectionKey(period)
 	view := ui.NewTesterWith(func() { d.view() }, 1280, 820, ui.TesterOptions{})
 	t.Cleanup(view.Close)
@@ -535,17 +536,17 @@ func auditPerfViewFixture() engine.AuditPluginPerfResult {
 				MemorySupported: true, CurrentMemoryBytes: 0, AvgMemoryBytes: 17 * mb, PeakMemoryBytes: 21 * mb,
 				CPUSeries: []float64{0, 2.8, 0}, MemorySeries: []uint64{0, 21 * mb, 0}},
 		},
-		BackgroundWindow: &engine.AuditBackgroundPerfWindow{
+		BackgroundWindow: &engineapi.AuditBackgroundPerfWindow{
 			Status: "completed", StartedAtMs: started, EndedAtMs: started + 60000,
 			DurationMs: 60000, SampleCount: 12,
 			TotalAvgCPUPercent: 2.3, TotalPeakCPUPercent: 4.1,
 			TotalAvgMemoryBytes: 60 * mb, TotalPeakMemoryBytes: 72 * mb,
-			Processes: []engine.AuditBackgroundPerfProcess{
+			Processes: []engineapi.AuditBackgroundPerfProcess{
 				{ID: "system.unicd", Name: "unicd", Runtime: "core", SampleCount: 12, AvgCPUPercent: 1.0, PeakCPUPercent: 2.1, MemorySupported: true, AvgMemoryBytes: 30 * mb, PeakMemoryBytes: 34 * mb},
 				{ID: "system.helper", Name: "helper", Runtime: "core", SampleCount: 12, AvgCPUPercent: 0.8, PeakCPUPercent: 1.4, MemorySupported: true, AvgMemoryBytes: 15 * mb, PeakMemoryBytes: 19 * mb},
 				{ID: "system.quick_panel", Name: "quick_panel", Runtime: "core", SampleCount: 12, AvgCPUPercent: 0.5, PeakCPUPercent: 0.6, MemorySupported: true, AvgMemoryBytes: 15 * mb, PeakMemoryBytes: 19 * mb},
 			},
-			OnDemand: []engine.AuditBackgroundPerfProcess{
+			OnDemand: []engineapi.AuditBackgroundPerfProcess{
 				{ID: "system.cue", Name: "cue", Runtime: "core", SampleCount: 1, Activations: 1, AvgCPUPercent: 1.6, PeakCPUPercent: 3.5, MemorySupported: true, AvgMemoryBytes: 18 * mb, PeakMemoryBytes: 19 * mb},
 				{ID: "system.stack", Name: "stack", Runtime: "core", SampleCount: 1, Activations: 1, AvgCPUPercent: 1.2, PeakCPUPercent: 2.8, MemorySupported: true, AvgMemoryBytes: 20 * mb, PeakMemoryBytes: 21 * mb},
 			},

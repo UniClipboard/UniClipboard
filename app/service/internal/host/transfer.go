@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/rendezvous"
@@ -288,7 +289,7 @@ func (n *Node) Receive(ctx context.Context, in api.ReceiveInput) (api.ReceiveRes
 	var inbox *engine.TransferInbox
 	var layout []transferPlacement
 	got, err := webtransfer.Pull(dctx, conn, t.Token, func(o webtransfer.Offer) error {
-		var offer engine.TransferOffer
+		var offer engineapi.TransferOffer
 		offer, layout = planTransfer(o)
 		var aerr error
 		inbox, aerr = n.e.AdmitTransfer(dctx, offer)
@@ -341,8 +342,8 @@ type transferPlacement struct {
 	name string
 }
 
-func planTransfer(o webtransfer.Offer) (engine.TransferOffer, []transferPlacement) {
-	var parts []engine.TransferPart
+func planTransfer(o webtransfer.Offer) (engineapi.TransferOffer, []transferPlacement) {
+	var parts []engineapi.TransferPart
 	var plan []transferPlacement
 	haveText, havePNG := -1, -1
 	var textSize int64
@@ -352,17 +353,17 @@ func planTransfer(o webtransfer.Offer) (engine.TransferOffer, []transferPlacemen
 		case m.Kind == webtransfer.KindText && m.Size > 0:
 			if haveText < 0 {
 				haveText = len(parts)
-				parts = append(parts, engine.TransferPart{MIME: engine.MimeText})
+				parts = append(parts, engineapi.TransferPart{MIME: engine.MimeText})
 			}
 			plan = append(plan, transferPlacement{item: i})
 			textSize += m.Size + 1 // a newline joins texts
 		case m.Kind == webtransfer.KindImage && mt == engine.MimePNG && havePNG < 0 && m.Size > 0:
 			havePNG = len(parts)
-			parts = append(parts, engine.TransferPart{MIME: engine.MimePNG, Size: m.Size})
+			parts = append(parts, engineapi.TransferPart{MIME: engine.MimePNG, Size: m.Size})
 			plan = append(plan, transferPlacement{item: i})
 		default:
 			name := safeName(m.Name, i)
-			parts = append(parts, engine.TransferPart{File: true, Name: name, Size: m.Size})
+			parts = append(parts, engineapi.TransferPart{File: true, Name: name, Size: m.Size})
 			plan = append(plan, transferPlacement{item: i, file: true, name: name})
 		}
 	}
@@ -373,7 +374,7 @@ func planTransfer(o webtransfer.Offer) (engine.TransferOffer, []transferPlacemen
 	for _, m := range o.Items {
 		sum.Write([]byte(m.SHA256))
 	}
-	return engine.TransferOffer{TransferID: o.TransferID, View: hex.EncodeToString(sum.Sum(nil)), Parts: parts}, plan
+	return engineapi.TransferOffer{TransferID: o.TransferID, View: hex.EncodeToString(sum.Sum(nil)), Parts: parts}, plan
 }
 
 func safeName(name string, i int) string {
@@ -384,8 +385,8 @@ func safeName(name string, i int) string {
 	return name
 }
 
-func placeTransfer(dir string, plan []transferPlacement, got []webtransfer.Item) (engine.TransferContent, []api.ReceivedItem, error) {
-	var c engine.TransferContent
+func placeTransfer(dir string, plan []transferPlacement, got []webtransfer.Item) (engineapi.TransferContent, []api.ReceivedItem, error) {
+	var c engineapi.TransferContent
 	var items []api.ReceivedItem
 	var text bytes.Buffer
 	used := map[string]bool{}
@@ -403,7 +404,7 @@ func placeTransfer(dir string, plan []transferPlacement, got []webtransfer.Item)
 			if err := os.WriteFile(path, it.Data, 0o600); err != nil {
 				return c, nil, err
 			}
-			c.Files = append(c.Files, engine.TransferFile{Name: name, Path: path, Size: it.Size})
+			c.Files = append(c.Files, engineapi.TransferFile{Name: name, Path: path, Size: it.Size})
 		case it.Kind == webtransfer.KindText:
 			if text.Len() > 0 {
 				text.WriteByte('\n')
@@ -411,12 +412,12 @@ func placeTransfer(dir string, plan []transferPlacement, got []webtransfer.Item)
 			text.Write(it.Data)
 			ri.Text = string(it.Data)
 		default:
-			c.Representations = append(c.Representations, engine.TransferRepresentation{MIME: engine.MimePNG, Data: it.Data})
+			c.Representations = append(c.Representations, engineapi.TransferRepresentation{MIME: engine.MimePNG, Data: it.Data})
 		}
 		items = append(items, ri)
 	}
 	if text.Len() > 0 {
-		c.Representations = append([]engine.TransferRepresentation{{MIME: engine.MimeText, Data: text.Bytes()}}, c.Representations...)
+		c.Representations = append([]engineapi.TransferRepresentation{{MIME: engine.MimeText, Data: text.Bytes()}}, c.Representations...)
 	}
 	return c, items, nil
 }

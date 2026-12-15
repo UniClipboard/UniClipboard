@@ -9,6 +9,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/plugin"
 	"github.com/uniclipboard/unic/plugin/rpc"
 )
@@ -104,11 +105,11 @@ func (f *failingSendPeer) Send(ctx context.Context, s rpc.Send, src plugin.SendS
 
 func TestReceiveFailureDiagnosticsAndStructuredLogs(t *testing.T) {
 	var diagMu sync.Mutex
-	var diags []DiagnosticRecord
-	popDiags := func() []DiagnosticRecord {
+	var diags []api.DiagnosticRecord
+	popDiags := func() []api.DiagnosticRecord {
 		diagMu.Lock()
 		defer diagMu.Unlock()
-		out := append([]DiagnosticRecord(nil), diags...)
+		out := append([]api.DiagnosticRecord(nil), diags...)
 		diags = nil
 		return out
 	}
@@ -119,7 +120,7 @@ func TestReceiveFailureDiagnosticsAndStructuredLogs(t *testing.T) {
 	nb := newContentNode(t, func(o *Options) {
 		o.Plugins = []PluginInstance{{Plugin: fb}}
 		o.Logger = slog.New(logs)
-		o.Diagnostics = func(_ context.Context, r DiagnosticRecord) {
+		o.Diagnostics = func(_ context.Context, r api.DiagnosticRecord) {
 			diagMu.Lock()
 			diags = append(diags, r)
 			diagMu.Unlock()
@@ -152,10 +153,10 @@ func TestReceiveFailureDiagnosticsAndStructuredLogs(t *testing.T) {
 	}
 	tok := *dB.SessionToken
 
-	assertDiagAndLog := func(t *testing.T, wantResult DiagnosticResult, wantCode Code) {
+	assertDiagAndLog := func(t *testing.T, wantResult api.DiagnosticResult, wantCode api.Code) {
 		t.Helper()
 		ds := popDiags()
-		var gotDiag *DiagnosticRecord
+		var gotDiag *api.DiagnosticRecord
 		for i := range ds {
 			if ds[i].Stage == "receive" {
 				gotDiag = &ds[i]
@@ -206,7 +207,7 @@ func TestReceiveFailureDiagnosticsAndStructuredLogs(t *testing.T) {
 		if err == nil {
 			t.Fatal("expected error")
 		}
-		assertDiagAndLog(t, "failed", CodeTimeout)
+		assertDiagAndLog(t, "failed", api.CodeTimeout)
 	})
 
 	t.Run("unexpected_eof", func(t *testing.T) {
@@ -222,7 +223,7 @@ func TestReceiveFailureDiagnosticsAndStructuredLogs(t *testing.T) {
 		if err == nil {
 			t.Fatal("expected error")
 		}
-		assertDiagAndLog(t, "failed", CodeUnavailable)
+		assertDiagAndLog(t, "failed", api.CodeUnavailable)
 	})
 
 	t.Run("hash_mismatch", func(t *testing.T) {
@@ -238,7 +239,7 @@ func TestReceiveFailureDiagnosticsAndStructuredLogs(t *testing.T) {
 		if errCode(err) != rpc.CodeInvalidState {
 			t.Fatalf("err = %v, want invalid_state", err)
 		}
-		assertDiagAndLog(t, "failed", CodeInvalidState)
+		assertDiagAndLog(t, "failed", api.CodeInvalidState)
 	})
 
 	t.Run("limit_exceeded", func(t *testing.T) {
@@ -248,7 +249,7 @@ func TestReceiveFailureDiagnosticsAndStructuredLogs(t *testing.T) {
 		if g.Decision != rpc.DecisionDiscard {
 			t.Fatalf("decision = %q, want discard", g.Decision)
 		}
-		assertDiagAndLog(t, "rejected", CodeLimitExceeded)
+		assertDiagAndLog(t, "rejected", api.CodeLimitExceeded)
 	})
 }
 
@@ -256,15 +257,15 @@ func TestSendFailureDiagnosticsAndStructuredLogs(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		sendErr   error
-		wantCode  Code
+		wantCode  api.Code
 		retryable bool
 	}{
-		{name: "timeout", sendErr: rpc.NewError(rpc.CodeTimeout), wantCode: CodeTimeout, retryable: true},
-		{name: "unavailable", sendErr: rpc.NewError(rpc.CodeUnavailable), wantCode: CodeUnavailable, retryable: true},
+		{name: "timeout", sendErr: rpc.NewError(rpc.CodeTimeout), wantCode: api.CodeTimeout, retryable: true},
+		{name: "unavailable", sendErr: rpc.NewError(rpc.CodeUnavailable), wantCode: api.CodeUnavailable, retryable: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var diagMu sync.Mutex
-			var diags []DiagnosticRecord
+			var diags []api.DiagnosticRecord
 			logs := &captureHandler{}
 
 			fa := &failingSendPeer{sendErr: tc.sendErr}
@@ -272,7 +273,7 @@ func TestSendFailureDiagnosticsAndStructuredLogs(t *testing.T) {
 			na := newContentNode(t, func(o *Options) {
 				o.Plugins = []PluginInstance{{Plugin: fa}}
 				o.Logger = slog.New(logs)
-				o.Diagnostics = func(_ context.Context, r DiagnosticRecord) {
+				o.Diagnostics = func(_ context.Context, r api.DiagnosticRecord) {
 					diagMu.Lock()
 					diags = append(diags, r)
 					diagMu.Unlock()
@@ -315,7 +316,7 @@ func TestSendFailureDiagnosticsAndStructuredLogs(t *testing.T) {
 				t.Fatal(err)
 			}
 			op := waitSend(t, na.e, opID)
-			if len(op.Targets) != 1 || op.Targets[0].State != TargetFailed || op.Targets[0].Error == nil {
+			if len(op.Targets) != 1 || op.Targets[0].State != api.TargetFailed || op.Targets[0].Error == nil {
 				t.Fatalf("op = %+v", op)
 			}
 			if op.Targets[0].Error.Code != tc.wantCode || op.Targets[0].Error.Retryable != tc.retryable {
@@ -323,7 +324,7 @@ func TestSendFailureDiagnosticsAndStructuredLogs(t *testing.T) {
 			}
 
 			diagMu.Lock()
-			var gotSend *DiagnosticRecord
+			var gotSend *api.DiagnosticRecord
 			for i := range diags {
 				if diags[i].Stage == "send" {
 					gotSend = &diags[i]

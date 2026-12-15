@@ -15,6 +15,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
@@ -94,17 +95,17 @@ func scenarioSharedPluginIcons(t *testing.T) {
 			d.historyList(k, []entry{projectHistory(source)})
 		}},
 		{"external-sync-result", channelName, false, true, "正在传输…", func(d *viewState, k desktopkit.Kit) {
-			liveResult(d, engine.TargetStatus{BackendID: instanceID, TargetID: channelID, TargetKind: engine.TargetGroup, State: engine.TargetSending})
+			liveResult(d, engine.TargetStatus{BackendID: instanceID, TargetID: channelID, TargetKind: engineapi.TargetGroup, State: engineapi.TargetSending})
 			d.renderDeliverySection(k, &entry{id: recordID}, false, nil)
 		}},
 		{"native-device-result", deviceName, false, false, "正在传输到 1 台设备", func(d *viewState, k desktopkit.Kit) {
-			liveResult(d, engine.TargetStatus{BackendID: instanceID, TargetID: deviceID, TargetKind: engine.TargetDevice, State: engine.TargetSending})
+			liveResult(d, engine.TargetStatus{BackendID: instanceID, TargetID: deviceID, TargetKind: engineapi.TargetDevice, State: engineapi.TargetSending})
 			d.renderDeliverySection(k, &entry{id: recordID}, false, nil)
 		}},
 		{"stored-sync-result", "已发送", false, true, "同步状态：已发送", func(d *viewState, k desktopkit.Kit) {
 			stored := source
-			stored.SyncState = string(engine.HistorySyncSent)
-			stored.Backends = []api.HistoryBackendSync{{BackendID: instanceID, State: stored.SyncState, Disposition: string(engine.BackendQueued)}}
+			stored.SyncState = string(engineapi.HistorySyncSent)
+			stored.Backends = []api.HistoryBackendSync{{BackendID: instanceID, State: stored.SyncState, Disposition: string(engineapi.BackendQueued)}}
 			v := projectHistory(stored)
 			d.renderDeliverySection(k, &v, true, nil)
 		}},

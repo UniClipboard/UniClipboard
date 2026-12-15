@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/identity"
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/plugin/rpc"
@@ -322,10 +323,10 @@ func (b *Authority[C]) SyncEnabled(peerID string) bool {
 }
 
 // BindingPolicy returns the per-type sync policy for this peer on this backend.
-func (b *Authority[C]) BindingPolicy(peerID string) store.BindingPolicy {
+func (b *Authority[C]) BindingPolicy(peerID string) api.BindingSyncPolicy {
 	bd, err := b.Store.InstanceBinding(peerID, b.Instance)
 	if err != nil {
-		return store.DefaultBindingPolicy()
+		return (api.BindingSyncPolicy{}).Normalized()
 	}
 	return bd.Policy.Normalized()
 }

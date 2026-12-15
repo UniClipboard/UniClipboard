@@ -6,14 +6,15 @@ import (
 	"os"
 	"slices"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/internal/directory"
 )
 
-func (cs *Store) Paths(ctx context.Context, lease LeaseID, dataDir string, reclaim func(int64) bool) ([]string, error) {
+func (cs *Store) Paths(ctx context.Context, lease api.LeaseID, dataDir string, reclaim func(int64) bool) ([]string, error) {
 	c, _ := cs.Lookup(lease, true)
 	if c == nil {
-		return nil, fault.New(fault.ResourceExpired, "directory lease expired")
+		return nil, fault.New(api.CodeResourceExpired, "directory lease expired")
 	}
 	defer cs.Drop(c)
 	m, failure := Manifest(c)
@@ -21,7 +22,7 @@ func (cs *Store) Paths(ctx context.Context, lease LeaseID, dataDir string, recla
 		return nil, failure
 	}
 	if m == nil {
-		return nil, fault.New(fault.Unsupported, "content is not a directory snapshot")
+		return nil, fault.New(api.CodeUnsupported, "content is not a directory snapshot")
 	}
 	c.treeMu.Lock()
 	defer c.treeMu.Unlock()
@@ -30,7 +31,7 @@ func (cs *Store) Paths(ctx context.Context, lease LeaseID, dataDir string, recla
 	}
 	created := c.Dir == ""
 	if err := cs.ensureContentDir(c); err != nil {
-		return nil, fault.New(fault.Unavailable, ErrView.Error())
+		return nil, fault.New(api.CodeUnavailable, ErrView.Error())
 	}
 	files := make([]string, len(c.tree.files))
 	for i, p := range c.tree.files {
@@ -54,7 +55,7 @@ func (cs *Store) Paths(ctx context.Context, lease LeaseID, dataDir string, recla
 	}()
 	paths, err := Materialize(ctx, c.Dir, dataDir, m, files, func(out *os.File, entry directory.Entry) error {
 		if !cs.ReserveWithReclaim(entry.Size, reclaim) {
-			return fault.New(fault.ResourceExhausted, "not enough directory view storage")
+			return fault.New(api.CodeResourceExhausted, "not enough directory view storage")
 		}
 		charge += entry.Size
 		r, err := OpenPart(ctx, c.tree.files[entry.File])
@@ -71,11 +72,11 @@ func (cs *Store) Paths(ctx context.Context, lease LeaseID, dataDir string, recla
 		c.treePaths = paths
 		return slices.Clone(paths), nil
 	case errors.Is(err, ErrHostPath):
-		return nil, fault.New(fault.Unsupported, err.Error())
+		return nil, fault.New(api.CodeUnsupported, err.Error())
 	case errors.Is(err, ErrPayload):
-		return nil, fault.New(fault.ResourceExpired, err.Error())
+		return nil, fault.New(api.CodeResourceExpired, err.Error())
 	case errors.Is(err, ErrStorage), errors.Is(err, ErrView), errors.Is(err, ErrLink):
-		return nil, fault.New(fault.Unavailable, err.Error())
+		return nil, fault.New(api.CodeUnavailable, err.Error())
 	default:
 		return nil, fault.As(err)
 	}

@@ -7,33 +7,13 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/plugin"
 )
 
 const searchTimeout = 2 * time.Second
-
-type Range struct {
-	Start int `json:"start"`
-	End   int `json:"end"`
-}
-type Preview struct {
-	Text       string  `json:"text"`
-	Highlights []Range `json:"highlights"`
-	MatchKind  string  `json:"match_kind,omitempty"`
-}
-type CandidatesRequest struct {
-	Field  string `json:"field"`
-	Prefix string `json:"prefix,omitempty"`
-	Cursor string `json:"cursor,omitempty"`
-	Limit  int    `json:"limit,omitempty"`
-}
-type Counts struct {
-	Counts          []uint64 `json:"counts"`
-	HistoryRevision uint64   `json:"history_revision,string"`
-	EvaluatedAtMs   int64    `json:"evaluated_at_ms"`
-}
 
 // List is metadata only. Search and catalogue access have a separate
 // admission policy and deadline. All three use one extra row as lookahead.
@@ -86,12 +66,12 @@ func pageLimit(n int, field string) (int, *fault.Error) {
 	return n, nil
 }
 
-func (f Filter[D]) List(h *Records, token string, n int) (Page[store.HistoryItem], error) {
+func (h *Records) List(f api.HistoryFilter, token string, n int) (Page[store.HistoryItem], error) {
 	limit, err := pageLimit(n, "Limit")
 	if err != nil {
 		return Page[store.HistoryItem]{}, err
 	}
-	filter, err := f.normalize()
+	filter, err := normalizeFilter(&f)
 	if err != nil {
 		return Page[store.HistoryItem]{}, err
 	}
@@ -108,7 +88,7 @@ func (f Filter[D]) List(h *Records, token string, n int) (Page[store.HistoryItem
 	}
 	p, last := page(w, items, rev)
 	if last != nil {
-		p.NextCursor = h.next(w.cursor, newest, *last, CreatedAt)
+		p.NextCursor = h.next(w.cursor, newest, *last, api.HistorySearchSortCreatedAt)
 	}
 	return p, nil
 }
@@ -124,15 +104,15 @@ func searchError(ctx context.Context, err error) error {
 		return fault.Context(ctx.Err())
 	}
 	if errors.Is(err, store.ErrSearchIncomplete) {
-		return fault.New(fault.Unavailable, "the search index is incomplete")
+		return fault.New(api.CodeUnavailable, "the search index is incomplete")
 	}
-	return fault.New(fault.Unavailable, "cannot read history search")
+	return fault.New(api.CodeUnavailable, "cannot read history search")
 }
 
-func (q Query[D]) Search(ctx context.Context, h *Records, token string, n int) (Matches, error) {
+func (h *Records) Search(ctx context.Context, q api.HistorySearchQuery, token string, n int) (Matches, error) {
 	ctx, cancel := context.WithTimeout(ctx, searchTimeout)
 	defer cancel()
-	filter, err := q.normalize()
+	filter, err := normalizeQuery(&q)
 	if err != nil {
 		return Matches{}, err
 	}
@@ -154,8 +134,8 @@ func (q Query[D]) Search(ctx context.Context, h *Records, token string, n int) (
 	return Matches{Page: p, IndexIncomplete: !complete, terms: filter.Terms}, nil
 }
 
-func (m Matches) Preview(hit store.SearchHit) Preview {
-	p := Preview{Text: hit.Preview, MatchKind: hit.MatchKind, Highlights: []Range{}}
+func (m Matches) Preview(hit store.SearchHit) api.HistorySearchPreview {
+	p := api.HistorySearchPreview{Text: hit.Preview, MatchKind: hit.MatchKind, Highlights: []api.HistorySearchRange{}}
 	if len(m.terms) == 0 {
 		return p
 	}
@@ -171,7 +151,7 @@ func (m Matches) Preview(hit store.SearchHit) Preview {
 			if last >= 0 && start <= p.Highlights[last].End {
 				p.Highlights[last].End = max(end, p.Highlights[last].End)
 			} else {
-				p.Highlights = append(p.Highlights, Range{Start: start, End: end})
+				p.Highlights = append(p.Highlights, api.HistorySearchRange{Start: start, End: end})
 			}
 		}
 		start++
@@ -179,17 +159,17 @@ func (m Matches) Preview(hit store.SearchHit) Preview {
 	return p
 }
 
-func Count[D ~string](ctx context.Context, h *Records, queries []Query[D]) (Counts, error) {
+func (h *Records) Count(ctx context.Context, queries []api.HistorySearchQuery) (api.HistorySearchCounts, error) {
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
 	if len(queries) > 32 {
-		return Counts{}, fault.New(fault.InvalidArgument, "too many search count queries")
+		return api.HistorySearchCounts{}, fault.New(api.CodeInvalidArgument, "too many search count queries")
 	}
 	filters := make([]store.SearchFilter, 0, len(queries))
 	for _, q := range queries {
-		filter, eerr := q.normalize()
+		filter, eerr := normalizeQuery(&q)
 		if eerr != nil {
-			return Counts{}, eerr
+			return api.HistorySearchCounts{}, eerr
 		}
 		filters = append(filters, filter)
 	}
@@ -198,19 +178,19 @@ func Count[D ~string](ctx context.Context, h *Records, queries []Query[D]) (Coun
 	counts, rev, serr := h.db.CountHistorySearches(ctx, filters, now)
 	h.Visibility.RUnlock()
 	if serr != nil {
-		return Counts{}, searchError(ctx, serr)
+		return api.HistorySearchCounts{}, searchError(ctx, serr)
 	}
 	if counts == nil {
 		counts = []uint64{}
 	}
-	return Counts{Counts: counts, HistoryRevision: rev, EvaluatedAtMs: now}, nil
+	return api.HistorySearchCounts{Counts: counts, HistoryRevision: rev, EvaluatedAtMs: now}, nil
 }
 
-func (h *Records) Candidates(ctx context.Context, req CandidatesRequest) (Page[store.SearchCandidate], error) {
+func (h *Records) Candidates(ctx context.Context, req api.HistorySearchCandidatesRequest) (Page[store.SearchCandidate], error) {
 	ctx, cancel := context.WithTimeout(ctx, searchTimeout)
 	defer cancel()
 	if (req.Field != "tag" && req.Field != "source" && req.Field != "extension") || !validText(req.Prefix, 4096) {
-		return Page[store.SearchCandidate]{}, fault.New(fault.InvalidArgument, "invalid search catalogue request")
+		return Page[store.SearchCandidate]{}, fault.New(api.CodeInvalidArgument, "invalid search catalogue request")
 	}
 	prefix := strings.ToLower(req.Prefix)
 	w, err := h.searchWindow("catalogue", []string{req.Field, prefix}, req.Cursor, req.Limit)

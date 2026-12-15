@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/plugins/tailcat"
 	"github.com/uniclipboard/unic/internal/relayserver"
 )
@@ -34,7 +35,7 @@ func TestReceiveFullInboxDiscardDrill(t *testing.T) {
 	sNet, rNet := newToggleTransport(), newToggleTransport()
 	sender := startRelayTestEngine(t, "Sender", server.URL, true, 10<<20, sNet)
 	receiver := startRelayTestEngineWithPlugin(t, "Receiver", server.URL, true, 10<<20, tailcat.NewOn(rNet), engine.Options{
-		Resources: engine.ResourcePolicy{MaxReceived: 1},
+		Resources: engineapi.ResourcePolicy{MaxReceived: 1},
 	})
 	_, rID := pairAndConnect(t, sender, receiver)
 	waitUntil(t, 5*time.Second, "sender Relay route ready", func() bool {
@@ -48,12 +49,12 @@ func TestReceiveFullInboxDiscardDrill(t *testing.T) {
 	waitUntil(t, 5*time.Second, "disconnected", func() bool {
 		_, _ = sender.RefreshConnections(ctx, "")
 		devs, _ := sender.ListDevices(ctx)
-		return len(devs) == 1 && len(devs[0].Bindings) > 0 && devs[0].Bindings[0].Connection != engine.Connected
+		return len(devs) == 1 && len(devs[0].Bindings) > 0 && devs[0].Bindings[0].Connection != engineapi.Connected
 	})
 
 	sendText := func(reqID, body string) {
 		h, err := sender.ImportContent(ctx, engine.ContentInput{
-			Representations: []engine.RepresentationInput{{
+			Representations: []engineapi.RepresentationInput{{
 				MIME: engine.MimeText, Size: int64(len(body)), Reader: strings.NewReader(body),
 			}},
 		})
@@ -61,9 +62,9 @@ func TestReceiveFullInboxDiscardDrill(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer func() { _ = sender.ReleaseContent(ctx, h.LeaseID) }()
-		res, err := sender.CommitContent(ctx, engine.CommitRequest{
-			RequestID: engine.RequestID(reqID), LeaseID: h.LeaseID,
-			DeviceIDs: []engine.DeviceID{engine.DeviceID(rID)},
+		res, err := sender.CommitContent(ctx, engineapi.CommitRequest{
+			RequestID: engineapi.RequestID(reqID), LeaseID: h.LeaseID,
+			DeviceIDs: []engineapi.DeviceID{engineapi.DeviceID(rID)},
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -76,8 +77,8 @@ func TestReceiveFullInboxDiscardDrill(t *testing.T) {
 
 	// 1. Fill the 1-slot inbox with an unpinned item.
 	sendText("w5-first", "first-item")
-	var firstReceipt engine.ReceiptID
-	var firstHist engine.HistoryID
+	var firstReceipt engineapi.ReceiptID
+	var firstHist engineapi.HistoryID
 	waitUntil(t, 5*time.Second, "first item received and ACKed", func() bool {
 		recs, _ := receiver.ListReceived(ctx)
 		if len(recs) == 1 && acks.Load() == 1 {

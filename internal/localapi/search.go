@@ -4,11 +4,12 @@ import (
 	"context"
 
 	"github.com/uniclipboard/unic/engine"
+	engapi "github.com/uniclipboard/unic/engine/api"
 )
 
 type HistorySearchHit struct {
 	Item    HistoryItem                 `json:"item"`
-	Preview engine.HistorySearchPreview `json:"preview"`
+	Preview engapi.HistorySearchPreview `json:"preview"`
 }
 type HistorySearchPage struct {
 	Hits            []HistorySearchHit `json:"hits"`
@@ -19,19 +20,19 @@ type HistorySearchPage struct {
 }
 type HistorySearchBackend interface {
 	SearchHistory(context.Context, engine.HistorySearchRequest) (HistorySearchPage, error)
-	ListHistorySearchCandidates(context.Context, engine.HistorySearchCandidatesRequest) (engine.HistorySearchCandidatesPage, error)
-	CountHistorySearches(context.Context, engine.HistorySearchCountsRequest) (engine.HistorySearchCounts, error)
+	ListHistorySearchCandidates(context.Context, engapi.HistorySearchCandidatesRequest) (engine.HistorySearchCandidatesPage, error)
+	CountHistorySearches(context.Context, engine.HistorySearchCountsRequest) (engapi.HistorySearchCounts, error)
 }
 
 func (c *Client) SearchHistory(ctx context.Context, q engine.HistorySearchRequest) (out HistorySearchPage, err error) {
 	err = c.do(ctx, "POST", "/v1/history/search", q, &out)
 	return
 }
-func (c *Client) ListHistorySearchCandidates(ctx context.Context, q engine.HistorySearchCandidatesRequest) (out engine.HistorySearchCandidatesPage, err error) {
+func (c *Client) ListHistorySearchCandidates(ctx context.Context, q engapi.HistorySearchCandidatesRequest) (out engine.HistorySearchCandidatesPage, err error) {
 	err = c.do(ctx, "POST", "/v1/history/search/candidates", q, &out)
 	return
 }
-func (c *Client) CountHistorySearches(ctx context.Context, q engine.HistorySearchCountsRequest) (out engine.HistorySearchCounts, err error) {
+func (c *Client) CountHistorySearches(ctx context.Context, q engine.HistorySearchCountsRequest) (out engapi.HistorySearchCounts, err error) {
 	err = c.do(ctx, "POST", "/v1/history/search/counts", q, &out)
 	return
 }

@@ -8,6 +8,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/plugin"
 )
 
@@ -95,15 +96,15 @@ func TestPluginBackendsRunBesideEachOther(t *testing.T) {
 	n := pluginBackendNode(t, a, b)
 	start(t, n)
 	h := importText(t, n.e, "hello")
-	r, err := n.e.CommitContent(bg, CommitRequest{RequestID: "pb", LeaseID: h.LeaseID})
-	if err != nil || r.SyncDisposition != SyncQueued {
+	r, err := n.e.CommitContent(bg, api.CommitRequest{RequestID: "pb", LeaseID: h.LeaseID})
+	if err != nil || r.SyncDisposition != api.SyncQueued {
 		t.Fatalf("%+v %v", r, err)
 	}
-	if resultOf(r, "test.repo").Disposition != BackendQueued {
+	if resultOf(r, "test.repo").Disposition != api.BackendQueued {
 		t.Fatalf("%+v", r.BackendResults)
 	}
 	fb := resultOf(r, "test.peer")
-	if fb.Disposition != BackendFailed || fb.Error == nil || fb.Error.Message == "" || strings.Contains(fb.Error.Message, "secret") {
+	if fb.Disposition != api.BackendFailed || fb.Error == nil || fb.Error.Message == "" || strings.Contains(fb.Error.Message, "secret") {
 		t.Fatalf("failure must be isolated and carry no plugin text: %+v", fb)
 	}
 	a.mu.Lock()
@@ -121,11 +122,11 @@ func TestPluginBackendsRunBesideEachOther(t *testing.T) {
 	}
 	_ = rc.Close()
 	op, _ := n.e.GetOperation(bg, r.OperationID)
-	if len(op.Targets) != 1 || op.Targets[0].TargetKind != TargetRepository || op.Targets[0].BackendID != "test.repo" {
+	if len(op.Targets) != 1 || op.Targets[0].TargetKind != api.TargetRepository || op.Targets[0].BackendID != "test.repo" {
 		t.Fatalf("targets = %+v", op.Targets)
 	}
 	a.host.Report("r1", plugin.SyncSent, nil)
-	if op, _ = n.e.GetOperation(bg, r.OperationID); op.Phase != PhaseCompleted {
+	if op, _ = n.e.GetOperation(bg, r.OperationID); op.Phase != api.PhaseCompleted {
 		t.Fatalf("op = %+v", op)
 	}
 }
@@ -147,7 +148,7 @@ func TestPluginBackendLoadFailureClosesStartedOnes(t *testing.T) {
 func TestPluginBackendRejections(t *testing.T) {
 	cases := map[string][]PluginInstance{
 		"duplicate": {{Plugin: &storeBackend{id: "test.x", kind: plugin.TransportObjectStore}}, {Plugin: &storeBackend{id: "test.x", kind: plugin.TransportObjectStore}}},
-		"reserved":  {{Plugin: &storeBackend{id: string(BackendTailcat), kind: plugin.TransportPeerSessions}}},
+		"reserved":  {{Plugin: &storeBackend{id: string(api.BackendTailcat), kind: plugin.TransportPeerSessions}}},
 		"no kind":   {{Plugin: &storeBackend{id: "test.y"}}},
 	}
 	for name, list := range cases {

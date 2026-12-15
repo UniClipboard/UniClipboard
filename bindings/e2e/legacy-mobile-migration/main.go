@@ -23,6 +23,7 @@ import (
 
 	"github.com/uniclipboard/unic/bindings/mobile"
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/sqldb"
 )
 
@@ -257,13 +258,13 @@ func readAndVerify(root string) {
 	page := decode[engine.HistoryPage](must(m.ListHistory(`{"limit":20}`)))
 	require(len(page.Items) == 8, fmt.Sprintf("expected 8 migrated items after reopen, got %d", len(page.Items)))
 
-	byKind := map[engine.HistoryKind]int{}
+	byKind := map[engineapi.HistoryKind]int{}
 	seenFiles := map[string]string{}
 	sawPinnedStarredText := false
 	for _, it := range page.Items {
-		require(it.Origin.Kind == engine.OriginKindMigration, "unexpected origin: "+string(it.Origin.Kind))
+		require(it.Origin.Kind == engineapi.OriginKindMigration, "unexpected origin: "+string(it.Origin.Kind))
 		byKind[it.Kind]++
-		if it.Kind == engine.HistoryText {
+		if it.Kind == engineapi.HistoryText {
 			preview := decode[struct {
 				Text string `json:"text"`
 			}](must(m.ReadHistoryTextPreview(string(it.ID), 512)))
@@ -273,7 +274,7 @@ func readAndVerify(root string) {
 				sawPinnedStarredText = true
 			}
 		}
-		if it.Kind == engine.HistoryFiles {
+		if it.Kind == engineapi.HistoryFiles {
 			staged := decode[struct {
 				Directory string `json:"directory"`
 				Files     []struct {
@@ -293,7 +294,7 @@ func readAndVerify(root string) {
 		}
 	}
 	require(sawPinnedStarredText, "missing migrated pinned+starred text record")
-	require(byKind[engine.HistoryText] == 1 && byKind[engine.HistoryImage] == 2 && byKind[engine.HistoryFiles] == 5,
+	require(byKind[engineapi.HistoryText] == 1 && byKind[engineapi.HistoryImage] == 2 && byKind[engineapi.HistoryFiles] == 5,
 		fmt.Sprintf("unexpected kind distribution: %+v", byKind))
 	require(seenFiles["live.heic"] == expected["heic_sha256"], "heic sha mismatch")
 	require(seenFiles["notes.txt"] == expected["doc_sha256"], "doc sha mismatch")

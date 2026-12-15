@@ -5,72 +5,22 @@ import (
 	"io"
 	"os"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/directory"
 	"github.com/uniclipboard/unic/sourceapp"
 )
 
-// ID names stored content; LeaseID is one holder's claim on it; PartID
-// names one part within a content. All are opaque.
-type (
-	ID      string
-	LeaseID string
-	PartID  string
-)
-
-// PartKind tells an in-memory representation from a file.
-type PartKind string
-
-const (
-	PartRepresentation PartKind = "representation"
-	PartFile           PartKind = "file"
-)
-
-// PartDescriptor describes one part. It carries no bytes and no path.
-type PartDescriptor struct {
-	ID   PartID   `json:"id"`
-	Kind PartKind `json:"kind"`
-	MIME string   `json:"mime"`
-	Name string   `json:"name,omitempty"` // files: display name only
-	Size int64    `json:"size"`
-	// Referenced is true for a file the host keeps: the engine opens it again
-	// when it needs the bytes and fails with source_changed if it changed.
-	Referenced bool `json:"referenced,omitempty"`
-}
-
-// Descriptor describes stored content.
-type Descriptor struct {
-	SourceApplication *SourceApplication `json:"source_application,omitempty"`
-	ID                ID                 `json:"id"`
-	Parts             []PartDescriptor   `json:"parts"`
-	TotalSize         int64              `json:"total_size"`
-}
-
-func (d Descriptor) Clone() Descriptor {
+func CloneDescriptor(d api.ContentDescriptor) api.ContentDescriptor {
 	d.SourceApplication = d.SourceApplication.Clone()
-	d.Parts = append([]PartDescriptor{}, d.Parts...)
+	d.Parts = append([]api.PartDescriptor{}, d.Parts...)
 	return d
-}
-
-// Handle is what an import returns: the content and the caller's lease
-// on it. Release the lease when done.
-type Handle struct {
-	Content Descriptor `json:"content"`
-	LeaseID LeaseID    `json:"lease_id"`
-}
-
-// FileMeta is what a FileSource reports about its file.
-type FileMeta struct {
-	Size int64
-	// Version is an opaque change marker (a modification time, an etag). If it
-	// differs from the value seen at import, the file is treated as changed.
-	Version string
 }
 
 // FileSource lets the host keep a file where it is. The engine never learns a
 // path or URI: it calls Open whenever it needs the bytes. Open may be called
 // from any goroutine and more than once.
 type FileSource interface {
-	Open(ctx context.Context) (io.ReadCloser, FileMeta, error)
+	Open(ctx context.Context) (io.ReadCloser, api.FileMeta, error)
 }
 
 // PersistentFileSource is implemented by a FileSource whose file can be found
@@ -82,23 +32,6 @@ type FileSource interface {
 type PersistentFileSource interface {
 	FileSource
 	PersistentRef() string
-}
-
-// ReceivedFile supplies a host with one complete received file, not a path.
-// Reader is valid only until Options.StoreReceivedFile returns. The host must
-// consume exactly Size bytes before returning a readable PersistentFileSource.
-type ReceivedFile struct {
-	Name   string
-	MIME   string
-	Size   int64
-	Reader io.Reader
-}
-
-// RepresentationInput supplies one encoded form of the content.
-type RepresentationInput struct {
-	MIME   string
-	Size   int64 // exact number of bytes Reader yields; must be > 0
-	Reader io.Reader
 }
 
 // FileInput is a file. Give exactly one of Reader (the bytes are copied into
@@ -118,7 +51,7 @@ type SourceApplication = sourceapp.Application
 type Input struct {
 	SourceApplication *SourceApplication
 	ObservationKey    string // local copy-action marker; never transmitted
-	Representations   []RepresentationInput
+	Representations   []api.RepresentationInput
 	Files             []FileInput
 	// FileImagePNG is a clipboard-supplied image alternative for a single
 	// file. It is retained for eligible external-channel sync and excluded from history.

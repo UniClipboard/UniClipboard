@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
@@ -23,9 +24,9 @@ type adapterState struct {
 	launchID             string
 	lastStartup          string
 	until                time.Time
-	leases               map[engine.LeaseID]bool
-	leaseContent         map[engine.LeaseID]engine.ContentID
-	ticket               engine.ApplyToken
+	leases               map[engineapi.LeaseID]bool
+	leaseContent         map[engineapi.LeaseID]engineapi.ContentID
+	ticket               engineapi.ApplyToken
 	commands             chan api.DesktopCommand
 	waiting              map[string]chan api.DesktopResult
 	ready                bool
@@ -33,13 +34,13 @@ type adapterState struct {
 	obsEpoch             string
 	lastEngineSeq        uint64
 	seqOffset            uint64
-	lastObservedContent  engine.ContentID
-	lastPanelPreContent  engine.ContentID
-	lastPanelPostContent engine.ContentID
+	lastObservedContent  engineapi.ContentID
+	lastPanelPreContent  engineapi.ContentID
+	lastPanelPostContent engineapi.ContentID
 	panelCommitSeq       uint64
 	panelTx              *panelApplyTx
-	panelHeldLease       engine.LeaseID
-	panelHeldToken       engine.ApplyToken
+	panelHeldLease       engineapi.LeaseID
+	panelHeldToken       engineapi.ApplyToken
 	panelHeldPaths       []string
 	panelHeldEpoch       string
 	panelHeldSeq         uint64
@@ -56,8 +57,8 @@ func (a *adapterState) init(n *Node) {
 	a.gate = make(chan struct{}, 8)
 	a.commands = make(chan api.DesktopCommand, 16)
 	a.waiting = map[string]chan api.DesktopResult{}
-	a.leases = map[engine.LeaseID]bool{}
-	a.leaseContent = map[engine.LeaseID]engine.ContentID{}
+	a.leases = map[engineapi.LeaseID]bool{}
+	a.leaseContent = map[engineapi.LeaseID]engineapi.ContentID{}
 	a.panelRestores = map[string]*panelRestoreRecord{}
 	a.slotChanged = make(chan struct{})
 }
@@ -69,7 +70,7 @@ func (a *adapterState) notifySlotLocked() {
 	a.slotChanged = make(chan struct{})
 }
 
-func adapterError(code engine.Code) *engine.Error {
+func adapterError(code engineapi.Code) *engine.Error {
 	return &engine.Error{Code: code, Message: "desktop adapter request failed"}
 }
 func (a *adapterState) resetLocked() {
@@ -82,10 +83,10 @@ func (a *adapterState) resetLocked() {
 		hadPanel = false
 	}
 	if !hadPanel {
-		_ = a.n.e.UpdateHostCapabilities(context.Background(), engine.HostCapabilities{Observe: engine.AbilityUnavailable, Apply: engine.AbilityUnavailable})
+		_ = a.n.e.UpdateHostCapabilities(context.Background(), engineapi.HostCapabilities{Observe: engineapi.AbilityUnavailable, Apply: engineapi.AbilityUnavailable})
 	}
 	if a.ticket != "" {
-		_ = a.n.e.ReportApplyResult(context.Background(), engine.ApplyResult{Token: a.ticket, Outcome: engine.ApplyOutcomeFailed, ErrorCode: "unavailable"})
+		_ = a.n.e.ReportApplyResult(context.Background(), engineapi.ApplyResult{Token: a.ticket, Outcome: engineapi.ApplyOutcomeFailed, ErrorCode: "unavailable"})
 	}
 	for r, cancel := range a.readers {
 		cancel()
@@ -96,7 +97,7 @@ func (a *adapterState) resetLocked() {
 		_ = a.n.e.ReleaseContent(context.Background(), l)
 	}
 	for id, ch := range a.waiting {
-		ch <- api.DesktopResult{ID: id, Error: adapterError(engine.CodeUnavailable)}
+		ch <- api.DesktopResult{ID: id, Error: adapterError(engineapi.CodeUnavailable)}
 	}
 	a.session = ""
 	a.launchID = ""
@@ -109,8 +110,8 @@ func (a *adapterState) resetLocked() {
 		a.lastObservedContent = ""
 	}
 	a.seqOffset = 0
-	a.leases = map[engine.LeaseID]bool{}
-	a.leaseContent = map[engine.LeaseID]engine.ContentID{}
+	a.leases = map[engineapi.LeaseID]bool{}
+	a.leaseContent = map[engineapi.LeaseID]engineapi.ContentID{}
 	a.waiting = map[string]chan api.DesktopResult{}
 	a.commands = make(chan api.DesktopCommand, 16)
 	a.notifySlotLocked()
@@ -150,11 +151,11 @@ func (a *adapterState) command(ctx context.Context, c api.DesktopCommand) (api.D
 	a.mu.Lock()
 	if !a.validLocked(a.session) || !a.ready {
 		a.mu.Unlock()
-		return api.DesktopResult{}, adapterError(engine.CodeUnavailable)
+		return api.DesktopResult{}, adapterError(engineapi.CodeUnavailable)
 	}
 	if len(a.waiting) >= 16 {
 		a.mu.Unlock()
-		return api.DesktopResult{}, adapterError(engine.CodeResourceExhausted)
+		return api.DesktopResult{}, adapterError(engineapi.CodeResourceExhausted)
 	}
 	c.ID = randomID()
 	ch := make(chan api.DesktopResult, 1)
@@ -164,7 +165,7 @@ func (a *adapterState) command(ctx context.Context, c api.DesktopCommand) (api.D
 	default:
 		delete(a.waiting, c.ID)
 		a.mu.Unlock()
-		return api.DesktopResult{}, adapterError(engine.CodeResourceExhausted)
+		return api.DesktopResult{}, adapterError(engineapi.CodeResourceExhausted)
 	}
 	a.mu.Unlock()
 	timer := time.NewTimer(8 * time.Second)
@@ -177,23 +178,23 @@ func (a *adapterState) command(ctx context.Context, c api.DesktopCommand) (api.D
 		}
 		return out, nil
 	case <-ctx.Done():
-		return api.DesktopResult{}, adapterError(engine.CodeTimeout)
+		return api.DesktopResult{}, adapterError(engineapi.CodeTimeout)
 	case <-timer.C:
-		return api.DesktopResult{}, adapterError(engine.CodeTimeout)
+		return api.DesktopResult{}, adapterError(engineapi.CodeTimeout)
 	}
 }
 func (n *Node) AdapterCall(ctx context.Context, in api.AdapterRequest) api.AdapterReply {
 	a := &n.adapter
 	ctx, finish, ok := a.startCall(ctx)
 	if !ok {
-		return api.AdapterReply{Error: adapterError(engine.CodeResourceExhausted)}
+		return api.AdapterReply{Error: adapterError(engineapi.CodeResourceExhausted)}
 	}
 	defer finish()
 	var out any
 	var err error
 	decode := func(v any) bool {
 		if json.Unmarshal(in.Value, v) != nil {
-			err = adapterError(engine.CodeInvalidArgument)
+			err = adapterError(engineapi.CodeInvalidArgument)
 			return false
 		}
 		return true
@@ -201,17 +202,17 @@ func (n *Node) AdapterCall(ctx context.Context, in api.AdapterRequest) api.Adapt
 	if in.Method == "register" {
 		var registration api.AdapterRegistration
 		if len(in.Value) > 0 && !decode(&registration) {
-			return api.AdapterReply{Error: adapterError(engine.CodeInvalidArgument)}
+			return api.AdapterReply{Error: adapterError(engineapi.CodeInvalidArgument)}
 		}
 		key := registration.LaunchID
 		if key != "" && (len(key) != 16 || strings.Trim(key, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") != "") {
-			return api.AdapterReply{Error: adapterError(engine.CodeInvalidArgument)}
+			return api.AdapterReply{Error: adapterError(engineapi.CodeInvalidArgument)}
 		}
 		if a.session != "" && time.Now().After(a.until) {
 			a.resetLocked()
 		}
 		if a.session != "" {
-			err = adapterError(engine.CodeInUse)
+			err = adapterError(engineapi.CodeInUse)
 		} else {
 			a.session = randomID()
 			a.launchID = key
@@ -219,7 +220,7 @@ func (n *Node) AdapterCall(ctx context.Context, in api.AdapterRequest) api.Adapt
 			out = a.session
 		}
 	} else if !a.validLocked(in.Session) {
-		err = adapterError(engine.CodeResourceExpired)
+		err = adapterError(engineapi.CodeResourceExpired)
 	} else {
 		waitedPanelApplied := false
 		switch in.Method {
@@ -232,7 +233,7 @@ func (n *Node) AdapterCall(ctx context.Context, in api.AdapterRequest) api.Adapt
 			}
 			waitedPanelApplied = hadPanel && a.panelCommitSeq > beforeCommits
 			if !a.validLocked(in.Session) {
-				err = adapterError(engine.CodeResourceExpired)
+				err = adapterError(engineapi.CodeResourceExpired)
 				break
 			}
 		}
@@ -244,7 +245,7 @@ func (n *Node) AdapterCall(ctx context.Context, in api.AdapterRequest) api.Adapt
 			var ev api.Event
 			if decode(&ev) {
 				if ev.Kind != "sent" || (ev.Info != "text" && ev.Info != "image" && ev.Info != "1 file" && !validFileSummary(ev.Info)) {
-					err = adapterError(engine.CodeInvalidArgument)
+					err = adapterError(engineapi.CodeInvalidArgument)
 				} else {
 					n.hub.emit(api.Event{Kind: "sent", Info: ev.Info})
 				}
@@ -254,26 +255,26 @@ func (n *Node) AdapterCall(ctx context.Context, in api.AdapterRequest) api.Adapt
 		case "close":
 			a.resetLocked()
 		case "capabilities":
-			var c engine.HostCapabilities
+			var c engineapi.HostCapabilities
 			if decode(&c) {
 				err = n.e.UpdateHostCapabilities(ctx, c)
 			}
 		case "ready":
 			if !a.baseline {
-				err = adapterError(engine.CodeInvalidState)
+				err = adapterError(engineapi.CodeInvalidState)
 			} else {
 				rs, e := n.e.ListReceived(ctx)
 				if e != nil {
 					err = e
 				} else {
-					ids := make([]engine.ReceiptID, 0, len(rs))
+					ids := make([]engineapi.ReceiptID, 0, len(rs))
 					for _, r := range rs {
 						ids = append(ids, r.ReceiptID)
 					}
 					out = ids
 					if a.launchID != "" && a.launchID != a.lastStartup {
 						a.lastStartup = a.launchID
-						n.diagnostics.ProductEvent(ctx, engine.ProductEvent{Name: "app_started", Product: "desktop"})
+						n.diagnostics.ProductEvent(ctx, engineapi.ProductEvent{Name: "app_started", Product: "desktop"})
 					}
 					a.ready = true
 				}
@@ -292,7 +293,7 @@ func (n *Node) AdapterCall(ctx context.Context, in api.AdapterRequest) api.Adapt
 				out = api.DesktopCommand{}
 			}
 			if !a.validLocked(in.Session) {
-				err = adapterError(engine.CodeResourceExpired)
+				err = adapterError(engineapi.CodeResourceExpired)
 			}
 		case "result":
 			var r api.DesktopResult
@@ -310,31 +311,31 @@ func (n *Node) AdapterCall(ctx context.Context, in api.AdapterRequest) api.Adapt
 				})
 			}
 		case "tree-references":
-			var l engine.LeaseID
+			var l engineapi.LeaseID
 			if decode(&l) {
 				if !a.leases[l] {
-					err = adapterError(engine.CodeResourceExpired)
+					err = adapterError(engineapi.CodeResourceExpired)
 				} else {
 					out, err = n.e.DirectoryReferences(ctx, l)
 				}
 			}
 		case "tree-paths":
-			var l engine.LeaseID
+			var l engineapi.LeaseID
 			if decode(&l) {
 				if !a.leases[l] {
-					err = adapterError(engine.CodeResourceExpired)
+					err = adapterError(engineapi.CodeResourceExpired)
 				} else {
 					out, err = n.e.DirectoryPaths(ctx, l)
 				}
 			}
 		case "retain":
-			var id engine.ContentID
+			var id engineapi.ContentID
 			if decode(&id) {
 				if len(a.leases) >= 128 {
-					err = adapterError(engine.CodeResourceExhausted)
+					err = adapterError(engineapi.CodeResourceExhausted)
 					break
 				}
-				var h engine.ContentHandle
+				var h engineapi.ContentHandle
 				h, err = n.e.RetainContent(ctx, id)
 				if err == nil {
 					a.leases[h.LeaseID] = true
@@ -343,10 +344,10 @@ func (n *Node) AdapterCall(ctx context.Context, in api.AdapterRequest) api.Adapt
 				}
 			}
 		case "release":
-			var l engine.LeaseID
+			var l engineapi.LeaseID
 			if decode(&l) {
 				if !a.leases[l] {
-					err = adapterError(engine.CodeResourceExpired)
+					err = adapterError(engineapi.CodeResourceExpired)
 				} else {
 					err = n.e.ReleaseContent(ctx, l)
 					delete(a.leases, l)
@@ -358,10 +359,10 @@ func (n *Node) AdapterCall(ctx context.Context, in api.AdapterRequest) api.Adapt
 			if decode(&v) {
 				o := v.Observation
 				if o.LeaseID != "" && !a.leases[o.LeaseID] {
-					err = adapterError(engine.CodeResourceExpired)
-				} else if in.Method == "external-observe" && o.Mode != engine.ObserveBaseline {
-					err = adapterError(engine.CodeInvalidArgument)
-				} else if waitedPanelApplied && o.Mode == engine.ObserveChange && o.Epoch == a.obsEpoch && a.obsEpoch != "" && a.shouldSuppressPostPanelObserveLocked(o.LeaseID) {
+					err = adapterError(engineapi.CodeResourceExpired)
+				} else if in.Method == "external-observe" && o.Mode != engineapi.ObserveBaseline {
+					err = adapterError(engineapi.CodeInvalidArgument)
+				} else if waitedPanelApplied && o.Mode == engineapi.ObserveChange && o.Epoch == a.obsEpoch && a.obsEpoch != "" && a.shouldSuppressPostPanelObserveLocked(o.LeaseID) {
 					// This observation was sampled before or during a panel write that
 					// has since been verified by read-back and committed as the new
 					// baseline, and matches either the transient empty window, the
@@ -371,25 +372,25 @@ func (n *Node) AdapterCall(ctx context.Context, in api.AdapterRequest) api.Adapt
 					if a.seqOffset > 0 {
 						a.seqOffset--
 					}
-					out = engine.ObservationResult{Disposition: engine.DispUnchanged}
+					out = engineapi.ObservationResult{Disposition: engineapi.DispUnchanged}
 				} else {
 					mapped := o
-					if mapped.Mode == engine.ObserveChange && mapped.Epoch == a.obsEpoch && a.obsEpoch != "" {
+					if mapped.Mode == engineapi.ObserveChange && mapped.Epoch == a.obsEpoch && a.obsEpoch != "" {
 						mapped.Sequence += a.seqOffset
 					}
 					result, observeErr := n.e.ObserveClipboard(ctx, mapped)
 					out, err = result, observeErr
 					if err == nil {
 						// Emit only for a new local copy, including copies that sync skips.
-						if a.ready && in.Method == "observe" && mapped.Mode == engine.ObserveChange &&
+						if a.ready && in.Method == "observe" && mapped.Mode == engineapi.ObserveChange &&
 							mapped.Epoch == a.obsEpoch && mapped.Sequence > a.lastEngineSeq &&
 							mapped.LeaseID != "" && mapped.AppliedToken == "" && !mapped.LocalOnly && !mapped.UserInitiated {
 							switch result.Disposition {
-							case engine.DispSubmitted, engine.DispPreparing, engine.DispDisabled, engine.DispNoTargets, engine.DispTooLarge:
+							case engineapi.DispSubmitted, engineapi.DispPreparing, engineapi.DispDisabled, engineapi.DispNoTargets, engineapi.DispTooLarge:
 								n.hub.emit(api.Event{Kind: api.EventClipboardCopy})
 							}
 						}
-						if mapped.Mode == engine.ObserveBaseline {
+						if mapped.Mode == engineapi.ObserveBaseline {
 							a.baseline = true
 							a.obsEpoch = mapped.Epoch
 							a.lastEngineSeq = mapped.Sequence
@@ -407,7 +408,7 @@ func (n *Node) AdapterCall(ctx context.Context, in api.AdapterRequest) api.Adapt
 								out = n.publishExternalSystem(ctx, a.lastObservedContent, "external", v.ClientWriteID)
 							} else {
 								origin := "clipboard"
-								if mapped.Mode == engine.ObserveBaseline {
+								if mapped.Mode == engineapi.ObserveBaseline {
 									origin = "local"
 								}
 								n.publishExternalSystem(ctx, a.lastObservedContent, origin, "")
@@ -418,15 +419,15 @@ func (n *Node) AdapterCall(ctx context.Context, in api.AdapterRequest) api.Adapt
 			}
 		case "apply":
 			if len(a.leases) >= 128 {
-				err = adapterError(engine.CodeResourceExhausted)
+				err = adapterError(engineapi.CodeResourceExhausted)
 				break
 			}
-			var r engine.ApplyRequest
+			var r engineapi.ApplyRequest
 			if decode(&r) {
 				if r.ExpectedEpoch == a.obsEpoch && a.obsEpoch != "" {
 					r.ExpectedSequence += a.seqOffset
 				}
-				var t engine.ApplyTicket
+				var t engineapi.ApplyTicket
 				t, err = n.e.BeginApply(ctx, r)
 				if err == nil {
 					a.ticket = t.Token
@@ -437,7 +438,7 @@ func (n *Node) AdapterCall(ctx context.Context, in api.AdapterRequest) api.Adapt
 			}
 		case "apply-history":
 			if len(a.leases) >= 128 {
-				err = adapterError(engine.CodeResourceExhausted)
+				err = adapterError(engineapi.CodeResourceExhausted)
 				break
 			}
 			var r engine.ApplyHistoryRequest
@@ -445,7 +446,7 @@ func (n *Node) AdapterCall(ctx context.Context, in api.AdapterRequest) api.Adapt
 				if r.ExpectedEpoch == a.obsEpoch && a.obsEpoch != "" {
 					r.ExpectedSequence += a.seqOffset
 				}
-				var t engine.ApplyTicket
+				var t engineapi.ApplyTicket
 				t, err = n.e.BeginApplyHistory(ctx, r)
 				if err == nil {
 					a.ticket = t.Token
@@ -455,19 +456,19 @@ func (n *Node) AdapterCall(ctx context.Context, in api.AdapterRequest) api.Adapt
 				}
 			}
 		case "report":
-			var r engine.ApplyResult
+			var r engineapi.ApplyResult
 			if decode(&r) {
 				if r.Token != a.ticket || (r.BaselineLeaseID != "" && !a.leases[r.BaselineLeaseID]) {
-					err = adapterError(engine.CodeConflict)
+					err = adapterError(engineapi.CodeConflict)
 				} else {
 					mapped := r
-					if mapped.Outcome == engine.ApplyOutcomeApplied && mapped.Epoch == a.obsEpoch && a.obsEpoch != "" {
+					if mapped.Outcome == engineapi.ApplyOutcomeApplied && mapped.Epoch == a.obsEpoch && a.obsEpoch != "" {
 						mapped.Sequence += a.seqOffset
 					}
 					err = n.e.ReportApplyResult(ctx, mapped)
 					if err == nil {
 						a.ticket = ""
-						if mapped.Outcome == engine.ApplyOutcomeApplied && mapped.Epoch == a.obsEpoch && a.obsEpoch != "" {
+						if mapped.Outcome == engineapi.ApplyOutcomeApplied && mapped.Epoch == a.obsEpoch && a.obsEpoch != "" {
 							a.lastEngineSeq = mapped.Sequence
 							if mapped.BaselineLeaseID == "" {
 								a.lastObservedContent = ""
@@ -483,7 +484,7 @@ func (n *Node) AdapterCall(ctx context.Context, in api.AdapterRequest) api.Adapt
 		case "received":
 			out, err = n.e.ListReceived(ctx)
 		case "dismiss":
-			var id engine.ReceiptID
+			var id engineapi.ReceiptID
 			if decode(&id) {
 				err = n.e.DismissReceived(ctx, id)
 			}
@@ -503,31 +504,31 @@ func (n *Node) AdapterCall(ctx context.Context, in api.AdapterRequest) api.Adapt
 			var r engine.SubmitRequest
 			if decode(&r) {
 				if !a.leases[r.LeaseID] {
-					err = adapterError(engine.CodeResourceExpired)
+					err = adapterError(engineapi.CodeResourceExpired)
 				} else {
 					out, err = n.e.SubmitContent(ctx, r)
 				}
 			}
 		case "restore-sync":
 			var r struct {
-				Token engine.ApplyToken
-				Lease engine.LeaseID
+				Token engineapi.ApplyToken
+				Lease engineapi.LeaseID
 			}
 			if decode(&r) {
 				if !a.leases[r.Lease] {
-					err = adapterError(engine.CodeResourceExpired)
+					err = adapterError(engineapi.CodeResourceExpired)
 				} else {
 					out, err = n.e.SyncRestoredHistory(ctx, r.Token, r.Lease)
 				}
 			}
 		case "path", "reference", "read":
 			var r struct {
-				Lease engine.LeaseID
-				Part  engine.PartID
+				Lease engineapi.LeaseID
+				Part  engineapi.PartID
 			}
 			if decode(&r) {
 				if !a.leases[r.Lease] {
-					err = adapterError(engine.CodeResourceExpired)
+					err = adapterError(engineapi.CodeResourceExpired)
 					break
 				}
 				switch in.Method {
@@ -536,11 +537,11 @@ func (n *Node) AdapterCall(ctx context.Context, in api.AdapterRequest) api.Adapt
 				case "reference":
 					out, err = n.e.FileReference(ctx, r.Lease, r.Part)
 				case "read":
-					err = adapterError(engine.CodeUnsupported)
+					err = adapterError(engineapi.CodeUnsupported)
 				}
 			}
 		default:
-			err = adapterError(engine.CodeUnsupported)
+			err = adapterError(engineapi.CodeUnsupported)
 		}
 	}
 replyOut:
@@ -570,34 +571,34 @@ func (a *adapterState) startCall(ctx context.Context) (context.Context, func(), 
 }
 
 // ImportAdapterContent imports a built-in clipboard snapshot for its active session.
-func (n *Node) ImportAdapterContent(ctx context.Context, session string, in engine.ContentInput) (engine.ContentHandle, error) {
+func (n *Node) ImportAdapterContent(ctx context.Context, session string, in engine.ContentInput) (engineapi.ContentHandle, error) {
 	a := &n.adapter
 	ctx, finish, ok := a.startCall(ctx)
 	if !ok {
-		return engine.ContentHandle{}, adapterError(engine.CodeResourceExhausted)
+		return engineapi.ContentHandle{}, adapterError(engineapi.CodeResourceExhausted)
 	}
 	defer finish()
 	if !a.validLocked(session) {
-		return engine.ContentHandle{}, adapterError(engine.CodeResourceExpired)
+		return engineapi.ContentHandle{}, adapterError(engineapi.CodeResourceExpired)
 	}
 	h, err := a.importLocked(ctx, func() (engine.ContentInput, error) { return in, nil })
 	if err != nil {
-		return engine.ContentHandle{}, adapterReplyError(err)
+		return engineapi.ContentHandle{}, adapterReplyError(err)
 	}
 	return h, nil
 }
 
-func (a *adapterState) importLocked(ctx context.Context, input func() (engine.ContentInput, error)) (engine.ContentHandle, error) {
+func (a *adapterState) importLocked(ctx context.Context, input func() (engine.ContentInput, error)) (engineapi.ContentHandle, error) {
 	if len(a.leases) >= 128 {
-		return engine.ContentHandle{}, adapterError(engine.CodeResourceExhausted)
+		return engineapi.ContentHandle{}, adapterError(engineapi.CodeResourceExhausted)
 	}
 	in, err := input()
 	if err != nil {
-		return engine.ContentHandle{}, err
+		return engineapi.ContentHandle{}, err
 	}
 	h, err := a.n.e.ImportContent(ctx, in)
 	if err != nil {
-		return engine.ContentHandle{}, err
+		return engineapi.ContentHandle{}, err
 	}
 	a.leases[h.LeaseID] = true
 	a.leaseContent[h.LeaseID] = h.Content.ID
@@ -608,7 +609,7 @@ func adapterReplyError(err error) *engine.Error {
 	if ee, ok := errors.AsType[*engine.Error](err); ok {
 		return ee
 	}
-	return adapterError(engine.CodeUnavailable)
+	return adapterError(engineapi.CodeUnavailable)
 }
 
 type remoteDesktop struct{ n *Node }
@@ -620,14 +621,14 @@ func (n *Node) CompleteAdapterRead(ctx context.Context, session string, result a
 	a := &n.adapter
 	ctx, finish, ok := a.startCall(ctx)
 	if !ok {
-		return adapterError(engine.CodeResourceExhausted)
+		return adapterError(engineapi.CodeResourceExhausted)
 	}
 	defer finish()
 	if !a.validLocked(session) {
-		return adapterError(engine.CodeResourceExpired)
+		return adapterError(engineapi.CodeResourceExpired)
 	}
 	if ctx.Err() != nil {
-		return adapterError(engine.CodeTimeout)
+		return adapterError(engineapi.CodeTimeout)
 	}
 	return a.completeCommandLocked(result)
 }
@@ -635,7 +636,7 @@ func (n *Node) CompleteAdapterRead(ctx context.Context, session string, result a
 func (a *adapterState) completeCommandLocked(result api.DesktopResult) error {
 	ch := a.waiting[result.ID]
 	if ch == nil {
-		return adapterError(engine.CodeConflict)
+		return adapterError(engineapi.CodeConflict)
 	}
 	delete(a.waiting, result.ID)
 	ch <- result
@@ -650,24 +651,24 @@ func (r *remoteDesktop) Send(ctx context.Context, s clip.Snapshot) error {
 	_, e := r.n.adapter.command(ctx, api.DesktopCommand{Kind: "copy", Snapshot: s})
 	return e
 }
-func (r *remoteDesktop) UseHistory(ctx context.Context, id engine.HistoryID) error {
+func (r *remoteDesktop) UseHistory(ctx context.Context, id engineapi.HistoryID) error {
 	_, e := r.n.adapter.command(ctx, api.DesktopCommand{Kind: "apply", HistoryID: id})
 	return e
 }
-func (r *remoteDesktop) RestoreHistory(ctx context.Context, id engine.HistoryID, request string) (engine.RestoreSyncResult, error) {
+func (r *remoteDesktop) RestoreHistory(ctx context.Context, id engineapi.HistoryID, request string) (engine.RestoreSyncResult, error) {
 	o, e := r.n.adapter.command(ctx, api.DesktopCommand{Kind: "restore", HistoryID: id, RequestID: request})
 	return o.Restore, e
 }
 
-func (n *Node) AdapterContent(ctx context.Context, s string, l engine.LeaseID, p engine.PartID) (api.HistoryContent, error) {
+func (n *Node) AdapterContent(ctx context.Context, s string, l engineapi.LeaseID, p engineapi.PartID) (api.HistoryContent, error) {
 	a := &n.adapter
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if !a.validLocked(s) || !a.leases[l] {
-		return api.HistoryContent{}, apiErr(adapterError(engine.CodeResourceExpired), false)
+		return api.HistoryContent{}, apiErr(adapterError(engineapi.CodeResourceExpired), false)
 	}
 	if len(a.readers) >= 4 {
-		return api.HistoryContent{}, apiErr(adapterError(engine.CodeResourceExhausted), false)
+		return api.HistoryContent{}, apiErr(adapterError(engineapi.CodeResourceExhausted), false)
 	}
 	stream, cancel := context.WithTimeout(ctx, 8*time.Second)
 	reader, err := n.e.ReadContent(stream, l, p)

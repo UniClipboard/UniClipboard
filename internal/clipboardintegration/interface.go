@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/imagecapture"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -59,25 +60,25 @@ func writeBoard(b Board, s clip.Snapshot, expected string) (string, error) {
 }
 
 type Engine interface {
-	ImportContent(context.Context, engine.ContentInput) (engine.ContentHandle, error)
-	RetainContent(context.Context, engine.ContentID) (engine.ContentHandle, error)
-	ReleaseContent(context.Context, engine.LeaseID) error
-	ReadContent(context.Context, engine.LeaseID, engine.PartID) (io.ReadCloser, error)
-	LocalFilePath(context.Context, engine.LeaseID, engine.PartID) (string, error)
-	FileReference(context.Context, engine.LeaseID, engine.PartID) (string, error)
-	ObserveClipboard(context.Context, engine.Observation) (engine.ObservationResult, error)
-	BeginApply(context.Context, engine.ApplyRequest) (engine.ApplyTicket, error)
-	BeginApplyHistory(context.Context, engine.ApplyHistoryRequest) (engine.ApplyTicket, error)
-	ReportApplyResult(context.Context, engine.ApplyResult) error
-	ListReceived(context.Context) ([]engine.ReceivedContent, error)
-	DismissReceived(context.Context, engine.ReceiptID) error
+	ImportContent(context.Context, engine.ContentInput) (engineapi.ContentHandle, error)
+	RetainContent(context.Context, engineapi.ContentID) (engineapi.ContentHandle, error)
+	ReleaseContent(context.Context, engineapi.LeaseID) error
+	ReadContent(context.Context, engineapi.LeaseID, engineapi.PartID) (io.ReadCloser, error)
+	LocalFilePath(context.Context, engineapi.LeaseID, engineapi.PartID) (string, error)
+	FileReference(context.Context, engineapi.LeaseID, engineapi.PartID) (string, error)
+	ObserveClipboard(context.Context, engineapi.Observation) (engineapi.ObservationResult, error)
+	BeginApply(context.Context, engineapi.ApplyRequest) (engineapi.ApplyTicket, error)
+	BeginApplyHistory(context.Context, engine.ApplyHistoryRequest) (engineapi.ApplyTicket, error)
+	ReportApplyResult(context.Context, engineapi.ApplyResult) error
+	ListReceived(context.Context) ([]engineapi.ReceivedContent, error)
+	DismissReceived(context.Context, engineapi.ReceiptID) error
 	ReconcileClipboardFiles(context.Context, []string) error
-	SubmitContent(context.Context, engine.SubmitRequest) (engine.OperationID, error)
-	SyncRestoredHistory(context.Context, engine.ApplyToken, engine.LeaseID) (engine.RestoreSyncResult, error)
+	SubmitContent(context.Context, engine.SubmitRequest) (engineapi.OperationID, error)
+	SyncRestoredHistory(context.Context, engineapi.ApplyToken, engineapi.LeaseID) (engine.RestoreSyncResult, error)
 }
 type Local struct{ *engine.Engine }
 
-func (l Local) ReadContent(ctx context.Context, a engine.LeaseID, b engine.PartID) (io.ReadCloser, error) {
+func (l Local) ReadContent(ctx context.Context, a engineapi.LeaseID, b engineapi.PartID) (io.ReadCloser, error) {
 	return l.Engine.ReadContent(ctx, a, b)
 }
 func New(e Engine, b Board, poll time.Duration, emit func(api.Event)) *Clipboard {
@@ -87,7 +88,7 @@ func New(e Engine, b Board, poll time.Duration, emit func(api.Event)) *Clipboard
 	if emit == nil {
 		emit = func(api.Event) {}
 	}
-	return &Clipboard{e: e, board: b, poll: poll, emit: emit, logf: func(string, ...any) {}, name: func(context.Context, engine.DeviceID) string { return "" }, channelName: func(context.Context, string) string { return "" }}
+	return &Clipboard{e: e, board: b, poll: poll, emit: emit, logf: func(string, ...any) {}, name: func(context.Context, engineapi.DeviceID) string { return "" }, channelName: func(context.Context, string) string { return "" }}
 }
 func (c *Clipboard) Read(ctx context.Context) (clip.Snapshot, error) {
 	c.mu.Lock()
@@ -95,7 +96,7 @@ func (c *Clipboard) Read(ctx context.Context) (clip.Snapshot, error) {
 	return c.board.Read()
 }
 func randID() string { return rand.Text()[:16] }
-func readPart(ctx context.Context, e Engine, l engine.LeaseID, p engine.PartID) ([]byte, error) {
+func readPart(ctx context.Context, e Engine, l engineapi.LeaseID, p engineapi.PartID) ([]byte, error) {
 	r, err := e.ReadContent(ctx, l, p)
 	if err != nil {
 		return nil, err

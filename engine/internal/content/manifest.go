@@ -8,6 +8,7 @@ import (
 	"io"
 	"slices"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/internal/directory"
 )
@@ -56,7 +57,7 @@ func Manifest(c *Object) (*directory.Manifest, *fault.Error) {
 			continue
 		}
 		if part != nil {
-			return nil, fault.New(fault.InvalidArgument, "duplicate directory manifest")
+			return nil, fault.New(api.CodeInvalidArgument, "duplicate directory manifest")
 		}
 		if p.Data != nil || p.Path != "" {
 			part = p
@@ -68,7 +69,7 @@ func Manifest(c *Object) (*directory.Manifest, *fault.Error) {
 	data := part.Data
 	if data == nil {
 		if part.Desc.Size < 0 || part.Desc.Size > directory.MaxManifest {
-			return nil, fault.New(fault.InvalidArgument, "invalid directory manifest")
+			return nil, fault.New(api.CodeInvalidArgument, "invalid directory manifest")
 		}
 		var err *fault.Error
 		data, err = ReadBlob(part.Path, part.Desc.Size)
@@ -79,14 +80,14 @@ func Manifest(c *Object) (*directory.Manifest, *fault.Error) {
 	var files []*Part
 	var sizes []int64
 	for _, p := range c.Parts {
-		if p.Desc.Kind == PartFile {
+		if p.Desc.Kind == api.PartFile {
 			files = append(files, p)
 			sizes = append(sizes, p.Desc.Size)
 		}
 	}
 	m, err := directory.Decode(data, sizes)
 	if err != nil {
-		return nil, fault.New(fault.InvalidArgument, "invalid directory manifest")
+		return nil, fault.New(api.CodeInvalidArgument, "invalid directory manifest")
 	}
 	c.tree = &directorySnapshot{manifest: m, part: part, files: files}
 	return m, nil
@@ -109,7 +110,7 @@ func verifyDirectory(ctx context.Context, c *Object) *fault.Error {
 		}
 		digest.Reset()
 		if err := readDirectoryMember(ctx, digest, r, entry.Size); err != nil || hex.EncodeToString(digest.Sum(nil)) != entry.SHA256 {
-			return fault.New(fault.InvalidArgument, "directory payload integrity failed")
+			return fault.New(api.CodeInvalidArgument, "directory payload integrity failed")
 		}
 	}
 	return nil
@@ -129,7 +130,7 @@ func readDirectoryMember(ctx context.Context, dst io.Writer, r io.ReadCloser, si
 func offerDirectory(ctx context.Context, tree *directorySnapshot, storeDirectory func(context.Context, ReceivedDirectory) (StoredDirectory, error)) (StoredDirectory, error) {
 	files := LendDirectory(func(i int) (io.ReadCloser, error) {
 		if i < 0 || i >= len(tree.files) {
-			return nil, fault.New(fault.InvalidArgument, "invalid directory member")
+			return nil, fault.New(api.CodeInvalidArgument, "invalid directory member")
 		}
 		r, err := OpenPart(ctx, tree.files[i])
 		if err != nil {
@@ -146,14 +147,14 @@ func offerDirectory(ctx context.Context, tree *directorySnapshot, storeDirectory
 }
 
 func storeReceivedDirectory(ctx context.Context, c *Object, m *directory.Manifest, storeDirectory func(context.Context, ReceivedDirectory) (StoredDirectory, error)) (failure *fault.Error) {
-	unavailable := fault.New(fault.Unavailable, "custom directory storage failed")
+	unavailable := fault.New(api.CodeUnavailable, "custom directory storage failed")
 	defer func() {
 		if recover() != nil {
 			failure = unavailable
 		}
 	}()
 	if storeDirectory == nil {
-		return fault.New(fault.Unsupported, "host cannot store directories")
+		return fault.New(api.CodeUnsupported, "host cannot store directories")
 	}
 	tree := c.tree
 	stored, err := offerDirectory(ctx, tree, storeDirectory)
@@ -162,10 +163,10 @@ func storeReceivedDirectory(ctx context.Context, c *Object, m *directory.Manifes
 	}
 	roots, _ := json.Marshal(stored.Roots)
 	if len(roots) > 65536 {
-		return fault.New(fault.LimitExceeded, "custom directory roots exceed limit")
+		return fault.New(api.CodeLimitExceeded, "custom directory roots exceed limit")
 	}
 	// Validate the whole result before transferring ownership of any member.
-	metas := make([]FileMeta, len(tree.files))
+	metas := make([]api.FileMeta, len(tree.files))
 	for i, src := range stored.Files {
 		if src == nil || src.PersistentRef() == "" {
 			return unavailable
@@ -175,7 +176,7 @@ func storeReceivedDirectory(ctx context.Context, c *Object, m *directory.Manifes
 			return unavailable
 		}
 		if meta.Size != tree.files[i].Desc.Size {
-			return fault.New(fault.SourceChanged, "custom directory member changed")
+			return fault.New(api.CodeSourceChanged, "custom directory member changed")
 		}
 		metas[i] = meta
 	}
@@ -187,15 +188,8 @@ func storeReceivedDirectory(ctx context.Context, c *Object, m *directory.Manifes
 	return nil
 }
 
-// FolderEntry is one direct child of a listed folder.
-type FolderEntry struct {
-	Name      string
-	Directory bool
-	Size      int64
-}
-
 // FolderLister is implemented by a host directory source that can list one
 // level of the live folder. It never recurses.
 type FolderLister interface {
-	ListFolder(ctx context.Context, limit int) (entries []FolderEntry, truncated bool, err error)
+	ListFolder(ctx context.Context, limit int) (entries []api.FolderEntry, truncated bool, err error)
 }

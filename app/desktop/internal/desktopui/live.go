@@ -27,6 +27,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/cue"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/benchstartup"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
@@ -209,7 +210,7 @@ type liveState struct {
 	stopServiceAndQuit                         func(done func(error))
 	stoppingService                            bool
 	sendCancel                                 context.CancelFunc
-	sendRequest                                engine.RequestID
+	sendRequest                                engineapi.RequestID
 	sendStage, sendRetryItem                   string
 	sendCancelling                             bool
 	appliedSerial, contentSerial               uint64
@@ -252,7 +253,7 @@ type liveState struct {
 	transferAutoHideAt                           time.Time
 	transferSpeeds                               map[string]transferSpeedSample
 	opsByHistory                                 map[string]engine.Operation
-	retryTargets                                 map[engine.RequestID]historyRetry
+	retryTargets                                 map[engineapi.RequestID]historyRetry
 	recovery                                     chan struct{}
 	searchSlots                                  chan struct{}
 	connected, loaded, loading, busy, detailBusy bool
@@ -994,7 +995,7 @@ func projectLivePeer(p api.PeerStatus, implByID map[string]string) device {
 			relayRouteReady:  b.RelayRouteReady,
 		})
 	}
-	var info *engine.DeviceInfo
+	var info *engineapi.DeviceInfo
 	if p.DeviceInfo != nil {
 		norm := engine.NormalizeDeviceInfo(*p.DeviceInfo)
 		info = &norm
@@ -1015,29 +1016,29 @@ func projectLivePeer(p api.PeerStatus, implByID map[string]string) device {
 	}
 }
 
-func localDeviceInfo() engine.DeviceInfo {
+func localDeviceInfo() engineapi.DeviceInfo {
 	switch runtime.GOOS {
 	case "windows":
-		return engine.DeviceInfo{Kind: engine.DeviceKindComputer, OS: engine.DeviceOSWindows}
+		return engineapi.DeviceInfo{Kind: engineapi.DeviceKindComputer, OS: engineapi.DeviceOSWindows}
 	case "darwin":
-		return engine.DeviceInfo{Kind: engine.DeviceKindComputer, OS: engine.DeviceOSMacOS}
+		return engineapi.DeviceInfo{Kind: engineapi.DeviceKindComputer, OS: engineapi.DeviceOSMacOS}
 	case "linux":
-		return engine.DeviceInfo{Kind: engine.DeviceKindComputer, OS: engine.DeviceOSLinux}
+		return engineapi.DeviceInfo{Kind: engineapi.DeviceKindComputer, OS: engineapi.DeviceOSLinux}
 	default:
-		return engine.DeviceInfo{Kind: engine.DeviceKindUnknown, OS: engine.DeviceOSUnknown}
+		return engineapi.DeviceInfo{Kind: engineapi.DeviceKindUnknown, OS: engineapi.DeviceOSUnknown}
 	}
 }
 
-func deviceKindIcon(info *engine.DeviceInfo) desktopkit.IconName {
+func deviceKindIcon(info *engineapi.DeviceInfo) desktopkit.IconName {
 	if info == nil {
 		return desktopkit.IconDesktop
 	}
 	switch engine.NormalizeDeviceInfo(*info).Kind {
-	case engine.DeviceKindComputer:
+	case engineapi.DeviceKindComputer:
 		return desktopkit.IconDesktop
-	case engine.DeviceKindPhone:
+	case engineapi.DeviceKindPhone:
 		return desktopkit.IconPhone
-	case engine.DeviceKindTablet:
+	case engineapi.DeviceKindTablet:
 		return desktopkit.IconTablet
 	default:
 		return desktopkit.IconDevices
@@ -1069,7 +1070,7 @@ func projectHistory(it api.HistoryItem) entry {
 		source = it.Origin
 	}
 	v := entry{generatedTitle: true, id: it.ID, title: title, source: source, date: formatDate(it.CreatedAt), size: humanBytes(it.TotalBytes), kind: kind, tags: withFavoriteTag(it.Tags, false), pinned: slices.Contains(it.Tags, plugin.TagFavorite), createdAt: it.CreatedAt, lastUsedAt: it.LastUsedAt, syncState: it.SyncState}
-	if it.Origin == string(engine.OriginKindExternal) {
+	if it.Origin == string(engineapi.OriginKindExternal) {
 		v.sourceBackendID = it.PluginID
 	}
 	v.syncBackends = it.Backends

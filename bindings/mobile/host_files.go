@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/localcontent"
 )
 
@@ -120,34 +121,34 @@ type descriptorSource struct {
 
 func (s descriptorSource) PersistentRef() string { return mobileDescriptorRef + s.token }
 
-func (s descriptorSource) Open(ctx context.Context) (io.ReadCloser, engine.FileMeta, error) {
+func (s descriptorSource) Open(ctx context.Context) (io.ReadCloser, engineapi.FileMeta, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, engine.FileMeta{}, err
+		return nil, engineapi.FileMeta{}, err
 	}
 	fd, err := s.resolver.OpenFileDescriptor(s.token)
 	if err != nil || fd < 0 {
-		return nil, engine.FileMeta{}, errMobileFileUnavailable
+		return nil, engineapi.FileMeta{}, errMobileFileUnavailable
 	}
 	file := os.NewFile(uintptr(fd), "mobile file")
 	if file == nil {
-		return nil, engine.FileMeta{}, errMobileFileUnavailable
+		return nil, engineapi.FileMeta{}, errMobileFileUnavailable
 	}
 	info, err := file.Stat()
 	if err != nil || !info.Mode().IsRegular() {
 		_ = file.Close()
-		return nil, engine.FileMeta{}, errMobileFileUnavailable
+		return nil, engineapi.FileMeta{}, errMobileFileUnavailable
 	}
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		_ = file.Close()
-		return nil, engine.FileMeta{}, errMobileFileUnavailable
+		return nil, engineapi.FileMeta{}, errMobileFileUnavailable
 	}
-	return file, engine.FileMeta{Size: info.Size(), Version: strconv.FormatInt(info.ModTime().UnixNano(), 10)}, nil
+	return file, engineapi.FileMeta{Size: info.Size(), Version: strconv.FormatInt(info.ModTime().UnixNano(), 10)}, nil
 }
 
 // ImportFileReference imports a native file without copying it into history storage.
 func (m *Engine) ImportFileReference(displayName, mime string, size int64, reference string) (string, error) {
 	if m.files.resolver == nil || reference == "" {
-		return "", wrapErr(&engine.Error{Code: engine.CodeInvalidArgument, Message: "missing mobile file reference"})
+		return "", wrapErr(&engine.Error{Code: engineapi.CodeInvalidArgument, Message: "missing mobile file reference"})
 	}
 	handle, err := m.e.ImportContent(context.Background(), engine.ContentInput{Files: []engine.FileInput{{
 		Name: displayName, MIME: mime, Size: size,

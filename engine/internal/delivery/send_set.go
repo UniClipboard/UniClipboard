@@ -5,6 +5,7 @@ import (
 	"os"
 	"slices"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/policy"
@@ -20,7 +21,7 @@ const OriginalImageUpgradeMessage = "the receiving device needs a newer version 
 
 // UnsupportedOriginalImage returns the stable unsupported fault for original images.
 func UnsupportedOriginalImage() *fault.Error {
-	return fault.New(fault.Unsupported, OriginalImageUpgradeMessage)
+	return fault.New(api.CodeUnsupported, OriginalImageUpgradeMessage)
 }
 
 // SendSet is what will go out: the parts of a content that the sync settings
@@ -37,7 +38,7 @@ func (s SendSet) HasLargeFile() bool {
 		return false
 	}
 	for _, part := range s.Parts {
-		if part.Desc.Kind == content.PartFile && part.Desc.Size > wire.LegacyMaxFileBytes {
+		if part.Desc.Kind == api.PartFile && part.Desc.Size > wire.LegacyMaxFileBytes {
 			return true
 		}
 	}
@@ -46,19 +47,19 @@ func (s SendSet) HasLargeFile() bool {
 
 func (s SendSet) ContainsOriginalImage() bool {
 	return slices.ContainsFunc(s.Parts, func(p *content.Part) bool {
-		return p.Desc.Kind == content.PartRepresentation && clip.IsOriginalImage(p.Desc.MIME)
+		return p.Desc.Kind == api.PartRepresentation && clip.IsOriginalImage(p.Desc.MIME)
 	})
 }
 
 func (s SendSet) ContainsV2OriginalImage() bool {
 	return slices.ContainsFunc(s.Parts, func(p *content.Part) bool {
-		return p.Desc.Kind == content.PartRepresentation && clip.IsV2OriginalImage(p.Desc.MIME)
+		return p.Desc.Kind == api.PartRepresentation && clip.IsV2OriginalImage(p.Desc.MIME)
 	})
 }
 
 func (s SendSet) HasTIFF() bool {
 	return slices.ContainsFunc(s.Parts, func(p *content.Part) bool {
-		return p.Desc.Kind == content.PartRepresentation && p.Desc.MIME == clip.TIFF
+		return p.Desc.Kind == api.PartRepresentation && p.Desc.MIME == clip.TIFF
 	})
 }
 
@@ -71,7 +72,7 @@ func PolicyParts(parts []*content.Part) []policy.PartInfo {
 	out := make([]policy.PartInfo, len(parts))
 	for i, p := range parts {
 		out[i] = policy.PartInfo{
-			IsFile: p.Desc.Kind == content.PartFile,
+			IsFile: p.Desc.Kind == api.PartFile,
 			MIME:   p.Desc.MIME,
 			Size:   p.Desc.Size,
 		}
@@ -79,19 +80,19 @@ func PolicyParts(parts []*content.Part) []policy.PartInfo {
 	return out
 }
 
-func PolicyLimits(lim policy.TransferLimits, crossNetworkMax int64) policy.Limits {
+func PolicyLimits(lim api.Limits, crossNetworkMax int64) policy.Limits {
 	return policy.Limits{
 		MaxTotalBytes:            lim.MaxTotalBytes,
-		MaxFileBytes:             lim.FileByteLimit(),
+		MaxFileBytes:             policy.FileByteLimit(lim),
 		CrossNetworkFileMaxBytes: crossNetworkMax,
 	}
 }
 
-func BuildSendSet(c *content.Object, sy policy.BackendSyncPolicy) SendSet {
+func BuildSendSet(c *content.Object, sy api.BackendSyncPolicy) SendSet {
 	return BuildBackendSendSet(c, sy, true)
 }
 
-func BuildBackendSendSet(c *content.Object, sy policy.BackendSyncPolicy, originalImages bool) SendSet {
+func BuildBackendSendSet(c *content.Object, sy api.BackendSyncPolicy, originalImages bool) SendSet {
 	set := SendSet{Content: c}
 	for _, idx := range policy.Rules(sy).SelectParts(policy.Send, PolicyParts(c.Parts), originalImages) {
 		p := c.Parts[idx]
@@ -145,11 +146,11 @@ func NewRelayChunkBodies(cs *content.Store, recvDir string, set SendSet, chunkSi
 	}
 	bodies, ok := ReserveRelayFile(cs, chunkSize, plainTotal+int64(count)*relaycrypto.GCMTagSize)
 	if !ok {
-		return RelayBodies{}, fault.New(fault.ResourceExhausted, "not enough storage to stage relay image")
+		return RelayBodies{}, fault.New(api.CodeResourceExhausted, "not enough storage to stage relay image")
 	}
 	if err := bodies.Open(recvDir, "outgoing-relay-image-"); err != nil {
 		bodies.Close()
-		return RelayBodies{}, fault.New(fault.Unavailable, "cannot stage relay image")
+		return RelayBodies{}, fault.New(api.CodeUnavailable, "cannot stage relay image")
 	}
 	return bodies, nil
 }
@@ -186,7 +187,7 @@ func (b RelayBodies) Write(index int, data []byte) error {
 		return nil
 	}
 	if _, err := b.File.WriteAt(data, int64(index)*b.Stride); err != nil {
-		return fault.New(fault.Unavailable, "cannot stage relay image")
+		return fault.New(api.CodeUnavailable, "cannot stage relay image")
 	}
 	return nil
 }
@@ -197,7 +198,7 @@ func (b RelayBodies) ReadChunk(index int) ([]byte, error) {
 	}
 	data := make([]byte, b.Size(index))
 	if _, err := b.File.ReadAt(data, int64(index)*b.Stride); err != nil {
-		return nil, fault.New(fault.Unavailable, "cannot read relay image chunk")
+		return nil, fault.New(api.CodeUnavailable, "cannot read relay image chunk")
 	}
 	return data, nil
 }

@@ -5,16 +5,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/uniclipboard/unic/engine/internal/fault"
+	"github.com/uniclipboard/unic/engine/api"
 )
 
 func TestLifetimeAdmissionAndSettingsRevision(t *testing.T) {
-	rt := New[string, string]()
+	rt := New()
 	if rt.SettingsRevision() != 1 {
 		t.Fatalf("initial settings revision = %d, want 1", rt.SettingsRevision())
 	}
 	rt.Lock()
-	if err := rt.CheckSettingsRevision(2); err == nil || err.Code != fault.Conflict {
+	if err := rt.CheckSettingsRevision(2); err == nil || err.Code != api.CodeConflict {
 		t.Fatalf("expected conflict on stale revision, got %v", err)
 	}
 	if rev := rt.AdvanceSettingsRevision(); rev != 2 {
@@ -24,12 +24,12 @@ func TestLifetimeAdmissionAndSettingsRevision(t *testing.T) {
 
 	// Nil and cancelled contexts rejected.
 	var nilCtx context.Context
-	if _, err := rt.Admit(nilCtx, AdmitQuery); err == nil || err.Code != fault.InvalidArgument {
+	if _, err := rt.Admit(nilCtx, AdmitQuery); err == nil || err.Code != api.CodeInvalidArgument {
 		t.Fatalf("nil ctx expected invalid_argument, got %v", err)
 	}
 	cctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := rt.Admit(cctx, AdmitQuery); err == nil || err.Code != fault.Cancelled {
+	if _, err := rt.Admit(cctx, AdmitQuery); err == nil || err.Code != api.CodeCancelled {
 		t.Fatalf("cancelled ctx expected cancelled, got %v", err)
 	}
 
@@ -41,7 +41,7 @@ func TestLifetimeAdmissionAndSettingsRevision(t *testing.T) {
 	}
 	rt.Unlock()
 
-	if _, err := rt.Admit(t.Context(), AdmitHistoryMutate); err == nil || err.Code != fault.InvalidState {
+	if _, err := rt.Admit(t.Context(), AdmitHistoryMutate); err == nil || err.Code != api.CodeInvalidState {
 		t.Fatalf("history mutate during starting expected invalid_state, got %v", err)
 	}
 
@@ -65,7 +65,7 @@ func TestLifetimeAdmissionAndSettingsRevision(t *testing.T) {
 		t.Fatalf("AdmitLeaseRelease during stopping: %v", err)
 	}
 	relL()
-	if _, err := rt.Admit(t.Context(), AdmitHistoryContent); err == nil || err.Code != fault.InvalidState {
+	if _, err := rt.Admit(t.Context(), AdmitHistoryContent); err == nil || err.Code != api.CodeInvalidState {
 		t.Fatalf("history content during stopping expected invalid_state, got %v", err)
 	}
 
@@ -85,14 +85,14 @@ func TestLifetimeAdmissionAndSettingsRevision(t *testing.T) {
 		t.Fatal("BeginClose failed")
 	}
 	for _, class := range []AdmissionClass{AdmitQuery, AdmitMutation, AdmitLeaseRelease, AdmitHistoryMutate, AdmitHistoryContent} {
-		if _, err := rt.Admit(t.Context(), class); err == nil || err.Code != fault.Closed {
+		if _, err := rt.Admit(t.Context(), class); err == nil || err.Code != api.CodeClosed {
 			t.Fatalf("class %d after close expected closed, got %v", class, err)
 		}
 	}
 }
 
 func TestSuspendDuringStartCancelsRun(t *testing.T) {
-	rt := New[Lifecycle, RuntimeState]()
+	rt := New()
 	enteredEnrich := make(chan struct{})
 	releaseEnrich := make(chan struct{})
 	noop := func() {}
@@ -127,12 +127,12 @@ func TestSuspendDuringStartCancelsRun(t *testing.T) {
 	rt.Lock()
 	phase, hasRun := rt.Phase(), rt.Run() != nil
 	rt.Unlock()
-	if phase != LifecycleStarting || !hasRun {
+	if phase != api.LifecycleStarting || !hasRun {
 		t.Fatalf("during Start: phase=%s hasRun=%t, want starting/true", phase, hasRun)
 	}
 
 	suspended := make(chan error, 1)
-	go func() { suspended <- ctrl.SetRuntimeState(t.Context(), RuntimeSuspended) }()
+	go func() { suspended <- ctrl.SetRuntimeState(t.Context(), api.RuntimeSuspended) }()
 	// Suspension must wait while Start is still setting up its run.
 	select {
 	case err := <-suspended:
@@ -151,7 +151,7 @@ func TestSuspendDuringStartCancelsRun(t *testing.T) {
 	rt.Lock()
 	runErr, mode, netUp := rt.Run().Err(), rt.Mode(), rt.NetworkUp()
 	rt.Unlock()
-	if mode != RuntimeSuspended || netUp || runErr == nil {
+	if mode != api.RuntimeSuspended || netUp || runErr == nil {
 		t.Fatalf("mode=%s netUp=%t runErr=%v", mode, netUp, runErr)
 	}
 }

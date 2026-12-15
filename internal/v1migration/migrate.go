@@ -15,6 +15,7 @@ import (
 	"github.com/zeebo/blake3"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
 )
 
@@ -142,7 +143,7 @@ func (s *Source) Run(ctx context.Context, opts RunOptions) (report Report, runEr
 			report.Skipped++
 			item, err := target.GetItem(ctx, id)
 			var ee *engine.Error
-			if errors.As(err, &ee) && ee.Code == engine.CodeNotFound {
+			if errors.As(err, &ee) && ee.Code == engineapi.CodeNotFound {
 				return nil
 			}
 			if err != nil {
@@ -185,7 +186,7 @@ func (s *Source) Run(ctx context.Context, opts RunOptions) (report Report, runEr
 			var ee *engine.Error
 			// A storage failure is session-wide; continuing could repeatedly
 			// write against a full disk. Content failures remain retryable rows.
-			if errors.As(err, &ee) && (ee.Code == engine.CodeUnavailable || ee.Code == engine.CodeResourceExhausted) {
+			if errors.As(err, &ee) && (ee.Code == engineapi.CodeUnavailable || ee.Code == engineapi.CodeResourceExhausted) {
 				return err
 			}
 			report.Failed++
@@ -325,7 +326,7 @@ func (r *Record) importRequest(source string) (engine.HistoryImportRequest, []io
 		}
 		closers = append(closers, reader)
 		if p.Name == "" {
-			req.Content.Representations = append(req.Content.Representations, engine.RepresentationInput{MIME: p.MIME, Size: p.Size, Reader: reader})
+			req.Content.Representations = append(req.Content.Representations, engineapi.RepresentationInput{MIME: p.MIME, Size: p.Size, Reader: reader})
 		} else {
 			req.Content.Files = append(req.Content.Files, engine.FileInput{Name: p.Name, MIME: p.MIME, Size: p.Size, Reader: reader})
 		}
@@ -378,7 +379,7 @@ func (f *checkedFile) Read(b []byte) (int, error) {
 	return n, err
 }
 
-func verifyRecord(ctx context.Context, e *engine.Engine, id engine.HistoryID, r *Record) error {
+func verifyRecord(ctx context.Context, e *engine.Engine, id engineapi.HistoryID, r *Record) error {
 	item, err := e.GetItem(ctx, id)
 	if err != nil {
 		return err

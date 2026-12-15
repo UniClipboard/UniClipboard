@@ -52,21 +52,21 @@ func mergeSyncTargets(previous, updates []store.TargetSync) []store.TargetSync {
 }
 
 var queuedResultStates = [...]struct {
-	state                 HistorySyncState
+	state                 api.HistorySyncState
 	pending, sent, failed bool
 }{
-	Queued:     {HistorySyncPending, true, false, false},
-	Sending:    {HistorySyncPending, true, false, false},
-	Sent:       {HistorySyncSent, false, true, false},
-	Partial:    {HistorySyncPartial, false, true, true},
-	Failed:     {HistorySyncFailed, false, false, true},
-	Superseded: {HistorySyncFailed, false, false, true},
+	Queued:     {api.HistorySyncPending, true, false, false},
+	Sending:    {api.HistorySyncPending, true, false, false},
+	Sent:       {api.HistorySyncSent, false, true, false},
+	Partial:    {api.HistorySyncPartial, false, true, true},
+	Failed:     {api.HistorySyncFailed, false, false, true},
+	Superseded: {api.HistorySyncFailed, false, false, true},
 }
 
 // summarize groups the merged targets once. History treats a fully
 // superseded backend as failed and a skipped backend as a partial success
 // only if some other backend actually sent content.
-func summarize(backends map[string]store.BackendSync, targets []store.TargetSync) HistorySyncState {
+func summarize(backends map[string]store.BackendSync, targets []store.TargetSync) api.HistorySyncState {
 	type summary struct {
 		counts     Counts
 		firstError string
@@ -74,7 +74,7 @@ func summarize(backends map[string]store.BackendSync, targets []store.TargetSync
 	byBackend := make(map[string]summary, len(backends))
 	for _, t := range targets {
 		s := byBackend[t.BackendID]
-		state := targetResult(TargetState(t.State))
+		state := targetResult(api.TargetState(t.State))
 		s.counts[state]++
 		if s.firstError == "" && (state == Failed || state == Superseded) {
 			s.firstError = t.ErrorCode
@@ -83,17 +83,17 @@ func summarize(backends map[string]store.BackendSync, targets []store.TargetSync
 	}
 	var pending, sent, failed, skipped bool
 	for id, b := range backends {
-		state := HistorySyncNotRequested
+		state := api.HistorySyncNotRequested
 		switch api.BackendDisposition(b.Disposition) {
 		case api.BackendFailed:
-			state, failed = HistorySyncFailed, true
+			state, failed = api.HistorySyncFailed, true
 		case api.BackendPolicyFiltered, api.BackendAutoFileTooLarge:
 			skipped = true
 		case api.BackendQueued:
 			s, found := byBackend[id]
 			b.ErrorCode = s.firstError
 			if !found {
-				state, failed = HistorySyncFailed, true
+				state, failed = api.HistorySyncFailed, true
 				break
 			}
 			r := queuedResultStates[s.counts.Result()]
@@ -105,21 +105,21 @@ func summarize(backends map[string]store.BackendSync, targets []store.TargetSync
 	}
 	switch {
 	case pending:
-		return HistorySyncPending
+		return api.HistorySyncPending
 	case sent && (failed || skipped):
-		return HistorySyncPartial
+		return api.HistorySyncPartial
 	case sent:
-		return HistorySyncSent
+		return api.HistorySyncSent
 	case failed:
-		return HistorySyncFailed
+		return api.HistorySyncFailed
 	default:
-		return HistorySyncNotRequested
+		return api.HistorySyncNotRequested
 	}
 }
 
 // SummaryForHistory applies the attempted backends to the previous snapshot.
 // Retrying one target must preserve results for all the other devices.
-func SummaryForHistory(item store.HistoryItem, results []BackendSubmissionResult, updates []store.TargetSync) (HistorySyncState, map[string]store.BackendSync) {
+func SummaryForHistory(item store.HistoryItem, results []BackendSubmissionResult, updates []store.TargetSync) (api.HistorySyncState, map[string]store.BackendSync) {
 	backends := item.BackendStates
 	if backends == nil {
 		backends = make(map[string]store.BackendSync, len(results))

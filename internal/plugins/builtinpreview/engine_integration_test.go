@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/plugins/builtinclassify"
 	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
 	"github.com/uniclipboard/unic/plugin"
@@ -77,11 +78,11 @@ func startTestLinkServer(t *testing.T) (*httptest.Server, *atomic.Int32) {
 	return srv, &hits
 }
 
-func commitLinkText(t *testing.T, e *engine.Engine, reqID, urlStr string) engine.HistoryID {
+func commitLinkText(t *testing.T, e *engine.Engine, reqID, urlStr string) engineapi.HistoryID {
 	t.Helper()
 	ctx := context.Background()
 	h, err := e.ImportContent(ctx, engine.ContentInput{
-		Representations: []engine.RepresentationInput{{
+		Representations: []engineapi.RepresentationInput{{
 			MIME:   engine.MimeText,
 			Reader: strings.NewReader(urlStr),
 			Size:   int64(len(urlStr)),
@@ -90,8 +91,8 @@ func commitLinkText(t *testing.T, e *engine.Engine, reqID, urlStr string) engine
 	if err != nil {
 		t.Fatalf("ImportContent: %v", err)
 	}
-	res, err := e.CommitContent(ctx, engine.CommitRequest{
-		RequestID: engine.RequestID(reqID),
+	res, err := e.CommitContent(ctx, engineapi.CommitRequest{
+		RequestID: engineapi.RequestID(reqID),
 		LeaseID:   h.LeaseID,
 	})
 	_ = e.ReleaseContent(ctx, h.LeaseID)
@@ -101,7 +102,7 @@ func commitLinkText(t *testing.T, e *engine.Engine, reqID, urlStr string) engine
 	return res.HistoryID
 }
 
-func waitForAnnotations(t *testing.T, e *engine.Engine, id engine.HistoryID, wantCount int) []engine.HistoryAnnotation {
+func waitForAnnotations(t *testing.T, e *engine.Engine, id engineapi.HistoryID, wantCount int) []engineapi.HistoryAnnotation {
 	t.Helper()
 	deadline := time.Now().Add(8 * time.Second)
 	for time.Now().Before(deadline) {
@@ -169,7 +170,7 @@ func TestBuiltinSmartPreviewEngineLifecycleEnabledAndDisabled(t *testing.T) {
 	}
 
 	searchRes, err := e.SearchHistory(ctx, engine.HistorySearchRequest{
-		Query: engine.HistorySearchQuery{TextTerms: []string{"Smart Preview Engine Title"}},
+		Query: engineapi.HistorySearchQuery{TextTerms: []string{"Smart Preview Engine Title"}},
 	})
 	if err != nil {
 		t.Fatalf("SearchHistory: %v", err)

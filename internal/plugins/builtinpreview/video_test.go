@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/plugins/builtinclassify"
 	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
 	"github.com/uniclipboard/unic/plugin"
@@ -391,7 +392,7 @@ func TestBuiltinSmartPreviewVideoEngineSearchIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ImportContent: %v", err)
 	}
-	res, err := e.CommitContent(ctx, engine.CommitRequest{
+	res, err := e.CommitContent(ctx, engineapi.CommitRequest{
 		RequestID: "req-video-1",
 		LeaseID:   h.LeaseID,
 	})
@@ -415,7 +416,7 @@ func TestBuiltinSmartPreviewVideoEngineSearchIntegration(t *testing.T) {
 	// Verify derived search tokens ("4K", "HEVC") find the video clip.
 	for _, query := range []string{"4K", "HEVC"} {
 		sr, err := e.SearchHistory(ctx, engine.HistorySearchRequest{
-			Query: engine.HistorySearchQuery{TextTerms: []string{query}},
+			Query: engineapi.HistorySearchQuery{TextTerms: []string{query}},
 		})
 		if err != nil {
 			t.Fatalf("SearchHistory(%q): %v", query, err)

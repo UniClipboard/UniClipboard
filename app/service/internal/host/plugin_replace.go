@@ -7,6 +7,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/service/internal/luascripts"
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -44,7 +45,7 @@ func (n *Node) replaceInstalledPluginLocked(ctx context.Context, candidate luasc
 		}
 		revisions[id] = revision
 		replacements = append(replacements, engine.PluginInstance{
-			ID: engine.PluginID(id), Config: values, OnError: onError, Events: s.Manifest.Events, ImageFilesAsImages: s.Manifest.ImageFilesAsImages,
+			ID: engineapi.PluginID(id), Config: values, OnError: onError, Events: s.Manifest.Events, ImageFilesAsImages: s.Manifest.ImageFilesAsImages,
 			Process: &engine.PluginProcess{Path: s.Executable(), SHA256: s.BinarySHA256, Spec: spec},
 		})
 	}

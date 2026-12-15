@@ -5,10 +5,9 @@ import (
 	"slices"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
-	"github.com/uniclipboard/unic/engine/internal/events"
 	"github.com/uniclipboard/unic/engine/internal/fault"
-	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/engine/internal/observability"
 	"github.com/uniclipboard/unic/engine/internal/policy"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
@@ -23,60 +22,60 @@ func (s *Service) InvalidateApplyLocked(syncPaused bool) {
 	}
 }
 
-func (s *Service) publishInvalidationLocked(t *applyTicket) {
-	s.auditFinishApply(t, Failed, fault.Cancelled)
+func (s *Service) publishInvalidationLocked(t *Write) {
+	s.auditFinishApply(t, api.ApplyFailed, api.CodeCancelled)
 	if t.Host.Receipt != nil && t.Host.Receipt.SetState != nil {
-		t.Host.Receipt.SetState(Available)
+		t.Host.Receipt.SetState(api.ApplyAvailable)
 	}
-	s.ev.Publish(nil, events.Apply, events.Received)
+	s.ev.Publish(nil, api.EventApply, api.EventReceived)
 	if s.receipts != nil {
 		s.receipts.ScheduleInbox()
 	}
 }
 
 // BeginApply starts putting received content on the host's clipboard.
-func (s *Service) BeginApply(ctx context.Context, req ApplyRequest) (ApplyTicket, error) {
+func (s *Service) BeginApply(ctx context.Context, req api.ApplyRequest) (api.ApplyTicket, error) {
 	release, gerr := s.rt.Admit(ctx, lifecycle.AdmitMutation)
 	if gerr != nil {
-		return ApplyTicket{}, gerr
+		return api.ApplyTicket{}, gerr
 	}
 	defer release()
-	return s.beginApply(ctx, req, nil, &applyTicket{})
+	return s.beginApply(ctx, req, nil, &Write{})
 }
 
 // BeginApplyHistory starts writing a stored history record to the host clipboard.
-func (s *Service) BeginApplyHistory(ctx context.Context, historyID ids.History, epoch string, sequence uint64, userRestore bool) (ApplyTicket, error) {
+func (s *Service) BeginApplyHistory(ctx context.Context, historyID api.HistoryID, epoch string, sequence uint64, userRestore bool) (api.ApplyTicket, error) {
 	release, gerr := s.rt.Admit(ctx, lifecycle.AdmitMutation)
 	if gerr != nil {
-		return ApplyTicket{}, gerr
+		return api.ApplyTicket{}, gerr
 	}
 	defer release()
 	if historyID == "" {
-		return ApplyTicket{}, fault.New(fault.InvalidArgument, "HistoryID is required")
+		return api.ApplyTicket{}, fault.New(api.CodeInvalidArgument, "HistoryID is required")
 	}
 	c, lerr := s.hist.LoadContent(string(historyID), false)
 	if lerr != nil {
-		return ApplyTicket{}, lerr
+		return api.ApplyTicket{}, lerr
 	}
 	defer s.cs.Drop(c)
 	item, sourceErr := s.hist.Get(string(historyID), false)
 	if sourceErr != nil {
-		return ApplyTicket{}, sourceErr
+		return api.ApplyTicket{}, sourceErr
 	}
-	return s.beginApply(ctx, ApplyRequest{ExpectedEpoch: epoch, ExpectedSequence: sequence}, c,
-		&applyTicket{HistoryID: string(historyID), Host: ApplyDetails{UserRestore: userRestore, SourceKind: observability.ProductSource(item.OriginKind)}})
+	return s.beginApply(ctx, api.ApplyRequest{ExpectedEpoch: epoch, ExpectedSequence: sequence}, c,
+		&Write{HistoryID: string(historyID), Host: ApplyDetails{UserRestore: userRestore, SourceKind: observability.ProductSource(item.OriginKind)}})
 }
 
 // beginApply serializes the same slot and lease handoff for both sources.
 // Keep span creation outside both locks because the tracer belongs to the host.
-func (s *Service) beginApply(ctx context.Context, req ApplyRequest, local *content.Object, t *applyTicket) (ApplyTicket, error) {
+func (s *Service) beginApply(ctx context.Context, req api.ApplyRequest, local *content.Object, t *Write) (api.ApplyTicket, error) {
 	s.state.Serial.Lock()
 	s.rt.Lock()
 	ticket, err := s.reserveApplyLocked(req, local, t)
 	s.rt.Unlock()
 	s.state.Serial.Unlock()
 	if err != nil {
-		return ApplyTicket{}, err
+		return api.ApplyTicket{}, err
 	}
 
 	parent := context.Background()
@@ -85,32 +84,32 @@ func (s *Service) beginApply(ctx context.Context, req ApplyRequest, local *conte
 	} else if t.Host.Receipt.TraceCtx != nil {
 		parent = t.Host.Receipt.TraceCtx
 	}
-	_, end := s.obs.StartSpan(parent, observability.TraceSpanSpec{Name: "unic.apply", ContentKind: t.Host.Kind})
+	_, end := s.obs.StartSpan(parent, api.TraceSpanSpec{Name: "unic.apply", ContentKind: t.Host.Kind})
 	s.attachApplyTrace(t, t.Host.Kind, end)
 	return ticket, nil
 }
 
-func (s *Service) reserveApplyLocked(req ApplyRequest, c *content.Object, t *applyTicket) (ApplyTicket, *fault.Error) {
+func (s *Service) reserveApplyLocked(req api.ApplyRequest, c *content.Object, t *Write) (api.ApplyTicket, *fault.Error) {
 	if err := s.rt.NeedRunningLocked(); err != nil {
-		if err.Code == fault.Suspended && c != nil {
-			return ApplyTicket{}, fault.New(fault.Suspended, "the host suspended the engine")
+		if err.Code == api.CodeSuspended && c != nil {
+			return api.ApplyTicket{}, fault.New(api.CodeSuspended, "the host suspended the engine")
 		}
-		return ApplyTicket{}, err
+		return api.ApplyTicket{}, err
 	}
 	paused := c == nil && !s.pol.Settings.Sync.Enabled
-	if err := s.state.CheckWrite(string(s.pol.Host.Apply), paused, req.ExpectedEpoch, req.ExpectedSequence); err != nil {
-		return ApplyTicket{}, err
+	if err := s.state.CheckWrite(s.pol.Host.Apply, paused, req.ExpectedEpoch, req.ExpectedSequence); err != nil {
+		return api.ApplyTicket{}, err
 	}
 	bp := policy.DefaultBackendPolicy()
 	var peer string
 	var sequence uint64
 	if c == nil {
 		if s.receipts == nil {
-			return ApplyTicket{}, fault.New(fault.NotFound, "no such received content (it may have expired)")
+			return api.ApplyTicket{}, fault.New(api.CodeNotFound, "no such received content (it may have expired)")
 		}
 		rc, err := s.receipts.ReceiptForApplyLocked(req)
 		if err != nil {
-			return ApplyTicket{}, err
+			return api.ApplyTicket{}, err
 		}
 		t.Host.Receipt, c, bp = rc, rc.Content, s.pol.BackendPolicyLocked(rc.Backend)
 		if req.Automatic {
@@ -118,29 +117,29 @@ func (s *Service) reserveApplyLocked(req ApplyRequest, c *content.Object, t *app
 		}
 	}
 	if !s.AppliableLocked(c, bp) {
-		return ApplyTicket{}, fault.New(fault.Unsupported, "nothing in this content can be applied here")
+		return api.ApplyTicket{}, fault.New(api.CodeUnsupported, "nothing in this content can be applied here")
 	}
 
 	t.Host.ContentID, t.Host.Kind, t.Host.Started = c.ID, observability.DiagnosticKind(c), time.Now()
-	ticket := ApplyTicket{Token: ApplyToken(s.instance.Next()), ContentID: c.ID, LeaseID: s.cs.Share(c)}
+	ticket := api.ApplyTicket{Token: api.ApplyToken(s.instance.Next()), ContentID: c.ID, LeaseID: s.cs.Share(c)}
 	s.auditBeginApply(t, c)
 	s.state.Begin(t, ticket.Token, peer, sequence)
 	if t.Host.Receipt != nil {
 		if t.Host.Receipt.SetState != nil {
-			t.Host.Receipt.SetState(Applying)
+			t.Host.Receipt.SetState(api.ApplyApplying)
 		}
-		s.ev.Publish(nil, events.Apply, events.Received)
+		s.ev.Publish(nil, api.EventApply, api.EventReceived)
 	} else {
-		s.ev.Publish(nil, events.Apply)
+		s.ev.Publish(nil, api.EventApply)
 	}
 	return ticket, nil
 }
 
 // AppliableLocked reports whether some part can be written by this host under sy.
-func (s *Service) AppliableLocked(c *content.Object, sy policy.BackendSyncPolicy) bool {
+func (s *Service) AppliableLocked(c *content.Object, sy api.BackendSyncPolicy) bool {
 	return slices.ContainsFunc(c.Parts, func(p *content.Part) bool {
 		mime := p.Desc.MIME
-		if p.Desc.Kind == content.PartFile || mime == directory.MIME {
+		if p.Desc.Kind == api.PartFile || mime == directory.MIME {
 			return sy.Files && s.pol.Host.WriteFiles
 		}
 		return slices.Contains(s.pol.Host.WriteFormats, mime) && policy.Rules(sy).Allows(policy.Send, false, mime)
@@ -148,7 +147,7 @@ func (s *Service) AppliableLocked(c *content.Object, sy policy.BackendSyncPolicy
 }
 
 // ReportApplyResult closes an application.
-func (s *Service) ReportApplyResult(ctx context.Context, r ApplyResult[content.LeaseID]) error {
+func (s *Service) ReportApplyResult(ctx context.Context, r api.ApplyResult) error {
 	release, err := s.rt.Admit(ctx, lifecycle.AdmitMutation)
 	if err != nil {
 		return err
@@ -162,7 +161,7 @@ func (s *Service) ReportApplyResult(ctx context.Context, r ApplyResult[content.L
 	if report.history != "" && s.hist != nil && s.st != nil {
 		if s.hist.Touch(string(report.history)) {
 			s.rt.Lock()
-			s.ev.Publish([]events.ObjectRef{{Type: "history", ID: string(report.history)}}, events.History)
+			s.ev.Publish([]api.ObjectRef{{Type: "history", ID: string(report.history)}}, api.EventHistory)
 			s.rt.Unlock()
 		}
 	}
@@ -173,10 +172,10 @@ func (s *Service) ReportApplyResult(ctx context.Context, r ApplyResult[content.L
 }
 
 type applyReport struct {
-	history    ids.History
-	product    observability.ProductEvent
-	diagnostic *observability.DiagnosticRecord
-	endTrace   func(observability.TraceSpanFinish)
+	history    api.HistoryID
+	product    api.ProductEvent
+	diagnostic *api.DiagnosticRecord
+	endTrace   func(api.TraceSpanFinish)
 }
 
 func (r applyReport) emit(ctx context.Context, s *Service) {
@@ -188,7 +187,7 @@ func (r applyReport) emit(ctx context.Context, s *Service) {
 		return
 	}
 	if r.endTrace != nil {
-		r.endTrace(observability.TraceSpanFinish{Result: d.Result, Code: d.Code, ContentKind: d.ContentKind})
+		r.endTrace(api.TraceSpanFinish{Result: d.Result, Code: d.Code, ContentKind: d.ContentKind})
 	}
 	s.obs.Diagnostic(ctx, *d)
 	if s.log != nil {
@@ -196,8 +195,8 @@ func (r applyReport) emit(ctx context.Context, s *Service) {
 	}
 }
 
-func (s *Service) reportApply(r ApplyResult[content.LeaseID]) (applyReport, *fault.Error) {
-	if err := r.Validate(); err != nil {
+func (s *Service) reportApply(r api.ApplyResult) (applyReport, *fault.Error) {
+	if err := validateApplyResult(r); err != nil {
 		return applyReport{}, err
 	}
 	s.state.Serial.Lock()
@@ -210,7 +209,7 @@ func (s *Service) reportApply(r ApplyResult[content.LeaseID]) (applyReport, *fau
 	}
 
 	var key string
-	if r.Outcome == Applied {
+	if r.Outcome == api.ApplyOutcomeApplied {
 		c, err := s.cs.Lookup(r.BaselineLeaseID, true)
 		if err != nil {
 			return applyReport{}, err
@@ -231,22 +230,22 @@ func (s *Service) reportApply(r ApplyResult[content.LeaseID]) (applyReport, *fau
 		}
 	}
 	var report applyReport
-	report.diagnostic, report.endTrace = s.claimApplyDiagnosticLocked(t, observability.DiagnosticResult(done.Diagnostic), done.Code)
-	s.ev.Publish(nil, events.Apply, events.Received)
+	report.diagnostic, report.endTrace = s.claimApplyDiagnosticLocked(t, api.DiagnosticResult(done.Diagnostic), done.Code)
+	s.ev.Publish(nil, api.EventApply, api.EventReceived)
 	if s.receipts != nil {
 		s.receipts.ScheduleInbox()
 	}
-	if done.State != Applied {
+	if done.State != api.ApplyApplied {
 		return report, conflict
 	}
 	if r.Epoch != "" && s.receipts != nil {
 		s.receipts.DeferCatchupApplicationsLocked()
 	}
-	report.history = ids.History(t.HistoryID)
+	report.history = api.HistoryID(t.HistoryID)
 	if t.Host.UserRestore {
-		report.product = observability.ProductEvent{Name: "history_applied", Result: "succeeded", SourceKind: t.Host.SourceKind}
+		report.product = api.ProductEvent{Name: "history_applied", Result: "succeeded", SourceKind: t.Host.SourceKind}
 	} else if rc := t.Host.Receipt; rc != nil && rc.PeerID != "" && rc.ChannelID == "" {
-		report.product = observability.ProductEvent{Name: "remote_content_applied", Result: "succeeded", ContentKind: t.Host.Kind, SourceKind: "remote"}
+		report.product = api.ProductEvent{Name: "remote_content_applied", Result: "succeeded", ContentKind: t.Host.Kind, SourceKind: "remote"}
 	}
 	if report.history != "" {
 		s.sub.NotifyObservers(plugin.EventPasted, t.HistoryID)
@@ -254,7 +253,7 @@ func (s *Service) reportApply(r ApplyResult[content.LeaseID]) (applyReport, *fau
 	return report, nil
 }
 
-func (s *Service) claimApplyDiagnosticLocked(write *applyTicket, result observability.DiagnosticResult, code fault.Code) (*observability.DiagnosticRecord, func(observability.TraceSpanFinish)) {
+func (s *Service) claimApplyDiagnosticLocked(write *Write, result api.DiagnosticResult, code api.Code) (*api.DiagnosticRecord, func(api.TraceSpanFinish)) {
 	t := &write.Host
 	if t.DiagnosticRecorded {
 		return nil, nil
@@ -266,13 +265,13 @@ func (s *Service) claimApplyDiagnosticLocked(write *applyTicket, result observab
 	if end.IsZero() {
 		end = time.Now()
 	}
-	return &observability.DiagnosticRecord{
+	return &api.DiagnosticRecord{
 		Stage: "apply", Result: result, Backend: "none",
 		ContentKind: t.Kind, Code: code, Duration: end.Sub(t.Started),
 	}, endTrace
 }
 
-func (s *Service) attachApplyTrace(t *applyTicket, kind observability.DiagnosticContentKind, end func(observability.TraceSpanFinish)) {
+func (s *Service) attachApplyTrace(t *Write, kind api.DiagnosticContentKind, end func(api.TraceSpanFinish)) {
 	if end == nil {
 		return
 	}
@@ -283,35 +282,35 @@ func (s *Service) attachApplyTrace(t *applyTicket, kind observability.Diagnostic
 	}
 	s.rt.Unlock()
 	if alreadyRecorded {
-		end(observability.TraceSpanFinish{Result: "cancelled", Code: fault.Cancelled, ContentKind: kind})
+		end(api.TraceSpanFinish{Result: "cancelled", Code: api.CodeCancelled, ContentKind: kind})
 	}
 }
 
 // EmitCancelledApply emits diagnostics and finishes the span if the current write was invalidated.
 func (s *Service) EmitCancelledApply(ctx context.Context) {
 	s.rt.Lock()
-	var r *observability.DiagnosticRecord
-	var endTrace func(observability.TraceSpanFinish)
+	var r *api.DiagnosticRecord
+	var endTrace func(api.TraceSpanFinish)
 	if t := s.state.Current(); t != nil && t.Invalidated() {
-		r, endTrace = s.claimApplyDiagnosticLocked(t, "cancelled", fault.Cancelled)
+		r, endTrace = s.claimApplyDiagnosticLocked(t, "cancelled", api.CodeCancelled)
 	}
 	s.rt.Unlock()
 	if endTrace != nil && r != nil {
-		endTrace(observability.TraceSpanFinish{Result: r.Result, Code: r.Code, ContentKind: r.ContentKind})
+		endTrace(api.TraceSpanFinish{Result: r.Result, Code: r.Code, ContentKind: r.ContentKind})
 	}
 	if r != nil {
 		s.obs.Diagnostic(ctx, *r)
 	}
 }
 
-func (s *Service) auditBeginApply(write *applyTicket, c *content.Object) {
+func (s *Service) auditBeginApply(write *Write, c *content.Object) {
 	rec := s.obs.Recorder()
 	if rec == nil {
 		return
 	}
 	generation := s.obs.Generation()
 	t := &write.Host
-	historyID := ids.History(write.HistoryID)
+	historyID := api.HistoryID(write.HistoryID)
 	origin := "remote"
 	if t.Receipt != nil {
 		historyID = t.Receipt.HistoryID
@@ -335,7 +334,7 @@ func (s *Service) auditBeginApply(write *applyTicket, c *content.Object) {
 	})
 }
 
-func (s *Service) auditFinishApply(write *applyTicket, state ApplyState, code fault.Code) {
+func (s *Service) auditFinishApply(write *Write, state api.ApplyState, code api.Code) {
 	t := &write.Host
 	if t.AuditTraceID == "" {
 		return

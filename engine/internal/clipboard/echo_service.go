@@ -6,8 +6,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
-	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/engine/internal/observability"
 	"github.com/uniclipboard/unic/internal/directory"
 	"github.com/uniclipboard/unic/internal/store"
@@ -47,7 +47,7 @@ func (s echoSource) Part(index int) Part {
 	p := s.c.Parts[index]
 	return Part{
 		MIME: p.Desc.MIME, Name: p.Desc.Name, Size: p.Desc.Size, Data: p.Data, SHA256: p.SHA256,
-		RegularFile: p.Desc.Kind == content.PartFile && p.Desc.MIME != directory.ReferenceMIME,
+		RegularFile: p.Desc.Kind == api.PartFile && p.Desc.MIME != directory.ReferenceMIME,
 	}
 }
 
@@ -78,7 +78,7 @@ func (s echoSource) ReadImage(ctx context.Context, index int) []byte {
 }
 
 // EchoFromPeer computes the echo-suppression fingerprint for a remote receive.
-func (s *Service) EchoFromPeer(ctx context.Context, c *content.Object, peer ids.Device, ephemeral bool) Receipt {
+func (s *Service) EchoFromPeer(ctx context.Context, c *content.Object, peer api.DeviceID, ephemeral bool) Receipt {
 	return FromPeer(ctx, clipboardPeers{s}, string(peer), ephemeral, echoSource{c})
 }
 

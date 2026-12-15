@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/uniclipboard/unic/engine/internal/fault"
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/ids"
 )
 
@@ -55,12 +55,12 @@ func TestIndexProtectsActiveOperationsAndSeparatesClocks(t *testing.T) {
 	if !idx.Reserve(id3, &stubRec{req: "req-3", updatedMs: now.UnixMilli(), published: true, val: "active-3"}) {
 		t.Fatal("terminal operation was not evicted")
 	}
-	if _, err := idx.Get(id1, now); err == nil || err.Code != fault.NotFound {
+	if _, err := idx.Get(id1, now); err == nil || err.Code != api.CodeNotFound {
 		t.Fatalf("evicted op expected not_found, got %v", err)
 	}
 
 	// Foreign instance ID returns resource_expired.
-	if _, err := idx.Get("other-1", now); err == nil || err.Code != fault.ResourceExpired {
+	if _, err := idx.Get("other-1", now); err == nil || err.Code != api.CodeResourceExpired {
 		t.Fatalf("foreign op expected resource_expired, got %v", err)
 	}
 
@@ -73,7 +73,7 @@ func TestIndexProtectsActiveOperationsAndSeparatesClocks(t *testing.T) {
 	}
 	*res = "committed"
 	idx.CompleteResult("req-a", id2, now)
-	if _, _, err := idx.Match("req-a", kB, now); err == nil || err.Code != fault.Conflict {
+	if _, _, err := idx.Match("req-a", kB, now); err == nil || err.Code != api.CodeConflict {
 		t.Fatalf("expected conflict on mismatched digest, got %v", err)
 	}
 	// After ResultTTL elapses, result expires while operation link survives.

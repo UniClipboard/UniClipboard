@@ -13,6 +13,7 @@ import (
 	// Register WebP decoder for image-file PNG projection.
 	_ "golang.org/x/image/webp"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/directory"
@@ -34,7 +35,7 @@ func singleImageFile(c *Object) *Part {
 		if part.Desc.MIME == directory.MIME || part.Desc.MIME == directory.ReferenceMIME {
 			return nil
 		}
-		if part.Desc.Kind != PartFile {
+		if part.Desc.Kind != api.PartFile {
 			continue
 		}
 		if file != nil {
@@ -59,7 +60,7 @@ func readImageFilePNG(ctx context.Context, file *Part) ([]byte, *fault.Error) {
 		return nil, SourceErr(ctx, readErr)
 	}
 	if int64(len(data)) != file.Desc.Size {
-		return nil, fault.New(fault.SourceChanged, "the image file changed during reading")
+		return nil, fault.New(api.CodeSourceChanged, "the image file changed during reading")
 	}
 	return NormalizeImageFilePNG(data), nil
 }
@@ -82,8 +83,8 @@ func ImageFilePNG(ctx context.Context, c *Object) (*Part, string, *fault.Error) 
 	if err := ctx.Err(); err != nil {
 		return nil, "", fault.Context(err)
 	}
-	imagePart := &Part{Data: pngBytes, Desc: PartDescriptor{
-		Kind: PartRepresentation, MIME: MimePNG, Size: int64(len(pngBytes)),
+	imagePart := &Part{Data: pngBytes, Desc: api.PartDescriptor{
+		Kind: api.PartRepresentation, MIME: MimePNG, Size: int64(len(pngBytes)),
 	}}
 	snapshot := clip.Snapshot{Parts: []clip.Part{{Format: MimePNG, Data: pngBytes}}}
 	return imagePart, snapshot.Hash(), nil

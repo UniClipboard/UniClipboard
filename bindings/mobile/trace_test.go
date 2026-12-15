@@ -21,6 +21,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/observability"
 	"github.com/uniclipboard/unic/internal/plugins/tailcat"
 )
@@ -138,9 +139,9 @@ func TestMobileTracesOTLP(t *testing.T) {
 		observability.PostHogToken = oldToken
 	})
 
-	caps := &engine.HostCapabilities{
-		Observe:      engine.AbilityAvailable,
-		Apply:        engine.AbilityAvailable,
+	caps := &engineapi.HostCapabilities{
+		Observe:      engineapi.AbilityAvailable,
+		Apply:        engineapi.AbilityAvailable,
 		WriteFormats: []string{engine.MimeText},
 	}
 	cfgA, _ := json.Marshal(map[string]any{
@@ -211,13 +212,13 @@ func TestMobileTracesOTLP(t *testing.T) {
 		}
 		var op engine.Operation
 		_ = json.Unmarshal([]byte(raw), &op)
-		return op.Phase == engine.PhaseSucceeded
+		return op.Phase == engineapi.PhaseSucceeded
 	})
-	approve := func(owner *Engine, peerID engine.DeviceID) {
-		var peer engine.Device
+	approve := func(owner *Engine, peerID engineapi.DeviceID) {
+		var peer engineapi.Device
 		eventuallyMobile(t, "pending peer", func() bool {
 			raw, _ := owner.ListDevices()
-			var ds []engine.Device
+			var ds []engineapi.Device
 			_ = json.Unmarshal([]byte(raw), &ds)
 			for _, d := range ds {
 				if d.ID == string(peerID) && len(d.Bindings) > 0 {
@@ -245,12 +246,12 @@ func TestMobileTracesOTLP(t *testing.T) {
 	approve(engB, snapA.Self.ID)
 	eventuallyMobile(t, "mobile peers connected", func() bool {
 		raw, _ := engA.ListDevices()
-		var ds []engine.Device
+		var ds []engineapi.Device
 		_ = json.Unmarshal([]byte(raw), &ds)
 		for _, d := range ds {
 			if d.ID == string(snapB.Self.ID) {
 				for _, b := range d.Bindings {
-					if b.Connection == engine.Connected {
+					if b.Connection == engineapi.Connected {
 						return true
 					}
 				}
@@ -264,7 +265,7 @@ func TestMobileTracesOTLP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var h engine.ContentHandle
+	var h engineapi.ContentHandle
 	_ = json.Unmarshal([]byte(hJSON), &h)
 	commitReq, _ := json.Marshal(map[string]any{"request_id": "mobile-req-canary-1", "lease_id": h.LeaseID})
 	subJSON, err := engA.CommitContent(nil, string(commitReq))
@@ -279,10 +280,10 @@ func TestMobileTracesOTLP(t *testing.T) {
 	var sub engine.SubmissionResult
 	_ = json.Unmarshal([]byte(subJSON), &sub)
 
-	var recv engine.ReceivedContent
+	var recv engineapi.ReceivedContent
 	eventuallyMobile(t, "B receives mobile commit", func() bool {
 		raw, _ := engB.ListReceived()
-		var rs []engine.ReceivedContent
+		var rs []engineapi.ReceivedContent
 		_ = json.Unmarshal([]byte(raw), &rs)
 		if len(rs) > 0 {
 			recv = rs[0]
@@ -295,9 +296,9 @@ func TestMobileTracesOTLP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var applyTk engine.ApplyTicket
+	var applyTk engineapi.ApplyTicket
 	_ = json.Unmarshal([]byte(tkRaw), &applyTk)
-	repReq, _ := json.Marshal(map[string]any{"token": applyTk.Token, "outcome": engine.ApplyOutcomeApplied})
+	repReq, _ := json.Marshal(map[string]any{"token": applyTk.Token, "outcome": engineapi.ApplyOutcomeApplied})
 	if err := engB.ReportApplyResult(string(repReq)); err != nil {
 		t.Fatal(err)
 	}
@@ -305,14 +306,14 @@ func TestMobileTracesOTLP(t *testing.T) {
 
 	// 2. Mobile ObserveClipboard (baseline + real change).
 	obsBaseH, _ := engA.ImportText("mobile-base", "", "")
-	var ob engine.ContentHandle
+	var ob engineapi.ContentHandle
 	_ = json.Unmarshal([]byte(obsBaseH), &ob)
 	if _, err := engA.ObserveClipboard(`{"epoch":"mep1","sequence":"1","mode":"baseline","lease_id":"` + string(ob.LeaseID) + `"}`); err != nil {
 		t.Fatal(err)
 	}
 	_ = engA.ReleaseContent(string(ob.LeaseID))
 	obsChH, _ := engA.ImportText("mobile-secret-body-2", "", "")
-	var oc engine.ContentHandle
+	var oc engineapi.ContentHandle
 	_ = json.Unmarshal([]byte(obsChH), &oc)
 	if _, err := engA.ObserveClipboard(`{"epoch":"mep1","sequence":"2","mode":"change","lease_id":"` + string(oc.LeaseID) + `"}`); err != nil {
 		t.Fatal(err)
@@ -320,7 +321,7 @@ func TestMobileTracesOTLP(t *testing.T) {
 	_ = engA.ReleaseContent(string(oc.LeaseID))
 	eventuallyMobile(t, "B receives observed clipboard", func() bool {
 		raw, _ := engB.ListReceived()
-		var rs []engine.ReceivedContent
+		var rs []engineapi.ReceivedContent
 		_ = json.Unmarshal([]byte(raw), &rs)
 		return len(rs) >= 2
 	})

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/internal/rendezvous"
 )
@@ -61,7 +62,7 @@ func assertNone(t *testing.T, sinks map[string]string, secrets map[string]string
 func TestClipboardBodyOnlyAppearsInContentReads(t *testing.T) {
 	logs, mutate := captureLogs(t)
 	const body = "BODY-SENTINEL-7f3a9c"
-	bad := &fakeBackend{id: "test.bad", pol: allTypes, fail: fault.New(fault.Unavailable, "backend unavailable")}
+	bad := &fakeBackend{id: "test.bad", pol: allTypes, fail: fault.New(api.CodeUnavailable, "backend unavailable")}
 	a := newContentNode(t, func(o *Options) { mutate(o); o.extraBackends = append(o.extraBackends, bad) })
 	b := newContentNode(t, mutate)
 	start(t, a)
@@ -77,7 +78,7 @@ func TestClipboardBodyOnlyAppearsInContentReads(t *testing.T) {
 	pairTwo(t, a, b)
 
 	h := importText(t, a.e, body)
-	r, err := a.e.CommitContent(bg, CommitRequest{RequestID: "sentinel", LeaseID: h.LeaseID})
+	r, err := a.e.CommitContent(bg, api.CommitRequest{RequestID: "sentinel", LeaseID: h.LeaseID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +141,7 @@ func TestRealProcessesKeepSecretsOutOfEveryOutput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	joined := waitOp(t, nb.e, op, PhaseSucceeded)
+	joined := waitOp(t, nb.e, op, api.PhaseSucceeded)
 	approveDevice(t, na.e, idB)
 	approveDevice(t, nb.e, idA)
 	var sent Operation
@@ -150,11 +151,11 @@ func TestRealProcessesKeepSecretsOutOfEveryOutput(t *testing.T) {
 			return false
 		}
 		sent = waitSend(t, na.e, id)
-		return len(sent.Targets) == 1 && sent.Targets[0].State == TargetSent && len(received(nb.e)) > 0
+		return len(sent.Targets) == 1 && sent.Targets[0].State == api.TargetSent && len(received(nb.e)) > 0
 	})
 	// A failed join surfaces its error to the host; it must not echo the address.
 	badOp, _ := nb.e.JoinByTicket(bg, JoinTicketRequest{RequestID: "bad", Ticket: testTicketText()})
-	failed := waitOp(t, nb.e, badOp, PhaseFailed)
+	failed := waitOp(t, nb.e, badOp, api.PhaseFailed)
 
 	_ = w.Close()
 	_ = r.SetReadDeadline(time.Now().Add(2 * time.Second)) // a child that inherited the pipe keeps it open

@@ -33,7 +33,7 @@ type ChannelReceiveFunc func(ctx context.Context, backendID api.PluginID, channe
 // The plugin never sees engine types, policies or other backends; what it
 // reports is mapped to stable states, and its error text is dropped.
 type PluginBackend struct {
-	rt                 *lifecycle.Lifetime[lifecycle.Lifecycle, lifecycle.RuntimeState]
+	rt                 *lifecycle.Lifetime
 	st                 *store.Store
 	dev                *devices.Service
 	obs                *observability.Service
@@ -49,7 +49,7 @@ type PluginBackend struct {
 
 // PluginBackendDeps holds the domain services needed by a PluginBackend.
 type PluginBackendDeps struct {
-	Runtime   *lifecycle.Lifetime[lifecycle.Lifecycle, lifecycle.RuntimeState]
+	Runtime   *lifecycle.Lifetime
 	Store     *store.Store
 	Devices   *devices.Service
 	Obs       *observability.Service
@@ -146,7 +146,7 @@ func (b *PluginBackend) AuthorizeChannel(ctx context.Context, channelID, mime st
 }
 
 func (b *PluginBackend) Receive(ctx context.Context, channelID string, r plugin.Received) error {
-	declined := fault.New(fault.Unavailable, "the content was declined")
+	declined := fault.New(api.CodeUnavailable, "the content was declined")
 	if b.preparing.Load() || b.onReceive == nil {
 		return declined
 	}
@@ -158,7 +158,7 @@ func (b *PluginBackend) Receive(ctx context.Context, channelID string, r plugin.
 
 func (b *PluginBackend) Submit(ctx context.Context, v BackendView, h DispatchReporter) (bool, *fault.Error) {
 	if b.preparing.Load() {
-		return false, fault.New(fault.Unavailable, "the backend is changing versions")
+		return false, fault.New(api.CodeUnavailable, "the backend is changing versions")
 	}
 	if len(v.Devices) > 0 {
 		return false, nil
@@ -166,7 +166,7 @@ func (b *PluginBackend) Submit(ctx context.Context, v BackendView, h DispatchRep
 	view := plugin.SyncView{SourceApplication: v.Set.Content.Source.Clone(), ID: v.ID, TimestampMs: v.TsMs}
 	for _, p := range v.Set.Parts {
 		view.Parts = append(view.Parts, plugin.SyncPart{
-			MIME: p.Desc.MIME, File: p.Desc.Kind == content.PartFile, Name: p.Desc.Name, Size: p.Desc.Size,
+			MIME: p.Desc.MIME, File: p.Desc.Kind == api.PartFile, Name: p.Desc.Name, Size: p.Desc.Size,
 			Open: func(ctx context.Context) (io.ReadCloser, error) {
 				rc, err := content.OpenPart(ctx, p)
 				if err != nil {
@@ -194,16 +194,16 @@ func (b *PluginBackend) Submit(ctx context.Context, v BackendView, h DispatchRep
 		traceCtx:    v.TraceCtx,
 		contentKind: observability.DiagnosticKind(v.Set.Content),
 		mu:          &sync.Mutex{},
-		spans:       map[string]func(observability.TraceSpanFinish){},
+		spans:       map[string]func(api.TraceSpanFinish){},
 	}
 	queued, err := b.sb.Submit(ctx, view, syncHost)
 	switch {
 	case ctx.Err() != nil && err != nil:
-		syncHost.finishRemaining("cancelled", fault.Cancelled)
+		syncHost.finishRemaining("cancelled", api.CodeCancelled)
 		return false, fault.Context(ctx.Err())
 	case err != nil:
-		syncHost.finishRemaining("failed", fault.Unavailable)
-		return false, fault.New(fault.Unavailable, "the sync backend failed")
+		syncHost.finishRemaining("failed", api.CodeUnavailable)
+		return false, fault.New(api.CodeUnavailable, "the sync backend failed")
 	}
 	return queued, nil
 }
@@ -213,22 +213,22 @@ type pluginSyncHost struct {
 	h           DispatchReporter
 	kind        api.SyncTargetKind
 	traceCtx    context.Context
-	contentKind observability.DiagnosticContentKind
+	contentKind api.DiagnosticContentKind
 	mu          *sync.Mutex
-	spans       map[string]func(observability.TraceSpanFinish)
+	spans       map[string]func(api.TraceSpanFinish)
 }
 
 func (s pluginSyncHost) key(t string) Target {
 	return Target{Backend: s.b.id, Kind: s.kind, ID: t, ProviderOwnedID: s.kind != api.TargetGroup}
 }
 
-func (s pluginSyncHost) diagBackend() observability.DiagnosticBackend {
+func (s pluginSyncHost) diagBackend() api.DiagnosticBackend {
 	return observability.DiagnosticBackendFor(string(s.b.id), s.b.id == api.BackendTailcat)
 }
 
-func (s pluginSyncHost) finishRemaining(result observability.DiagnosticResult, code fault.Code) {
+func (s pluginSyncHost) finishRemaining(result api.DiagnosticResult, code api.Code) {
 	s.mu.Lock()
-	remaining := make([]func(observability.TraceSpanFinish), 0, len(s.spans))
+	remaining := make([]func(api.TraceSpanFinish), 0, len(s.spans))
 	for k, end := range s.spans {
 		remaining = append(remaining, end)
 		delete(s.spans, k)
@@ -236,7 +236,7 @@ func (s pluginSyncHost) finishRemaining(result observability.DiagnosticResult, c
 	s.mu.Unlock()
 	backend := s.diagBackend()
 	for _, end := range remaining {
-		end(observability.TraceSpanFinish{Result: result, Code: code, Backend: backend, ContentKind: s.contentKind})
+		end(api.TraceSpanFinish{Result: result, Code: code, Backend: backend, ContentKind: s.contentKind})
 	}
 }
 
@@ -245,17 +245,17 @@ func (s pluginSyncHost) Register(targets []string) error {
 		allowed := s.b.EnabledChannels()
 		for _, t := range targets {
 			if !slices.Contains(allowed, t) {
-				return fault.New(fault.InvalidArgument, "target is not an enabled channel of this backend")
+				return fault.New(api.CodeInvalidArgument, "target is not an enabled channel of this backend")
 			}
 		}
 	}
 	if len(targets) == 0 || len(targets) > 1024 {
-		return fault.New(fault.InvalidArgument, "a backend registers between 1 and 1024 targets")
+		return fault.New(api.CodeInvalidArgument, "a backend registers between 1 and 1024 targets")
 	}
 	keys := make([]Target, len(targets))
 	for i, t := range targets {
 		if t == "" || len(t) > 128 {
-			return fault.New(fault.InvalidArgument, "invalid target ID")
+			return fault.New(api.CodeInvalidArgument, "invalid target ID")
 		}
 		keys[i] = s.key(t)
 	}
@@ -268,9 +268,9 @@ func (s pluginSyncHost) Register(targets []string) error {
 		parent = context.Background()
 	}
 	for _, t := range targets {
-		_, end := s.b.obs.StartSpan(parent, observability.TraceSpanSpec{
+		_, end := s.b.obs.StartSpan(parent, api.TraceSpanSpec{
 			Name:        "unic.sync.send",
-			Kind:        observability.TraceSpanClient,
+			Kind:        api.TraceSpanClient,
 			Backend:     backend,
 			ContentKind: s.contentKind,
 		})
@@ -284,21 +284,21 @@ func (s pluginSyncHost) Register(targets []string) error {
 }
 
 var pluginSyncStateSpecs = map[plugin.SyncState]struct {
-	state       TargetState
-	traceResult observability.DiagnosticResult
-	traceCode   fault.Code
+	state       api.TargetState
+	traceResult api.DiagnosticResult
+	traceCode   api.Code
 	terminal    bool
 }{
-	plugin.SyncSending:    {TargetSending, "", "", false},
-	plugin.SyncSent:       {TargetSent, "succeeded", "", true},
-	plugin.SyncSuperseded: {TargetSuperseded, "superseded", "", true},
-	plugin.SyncFailed:     {TargetFailed, "failed", fault.Unavailable, true},
+	plugin.SyncSending:    {api.TargetSending, "", "", false},
+	plugin.SyncSent:       {api.TargetSent, "succeeded", "", true},
+	plugin.SyncSuperseded: {api.TargetSuperseded, "superseded", "", true},
+	plugin.SyncFailed:     {api.TargetFailed, "failed", api.CodeUnavailable, true},
 }
 
 func (s pluginSyncHost) Report(target string, st plugin.SyncState, cause error) {
 	spec, ok := pluginSyncStateSpecs[st]
 	if !ok {
-		spec.state = TargetQueued
+		spec.state = api.TargetQueued
 	}
 	if spec.terminal {
 		s.mu.Lock()
@@ -306,7 +306,7 @@ func (s pluginSyncHost) Report(target string, st plugin.SyncState, cause error) 
 		delete(s.spans, target)
 		s.mu.Unlock()
 		if end != nil {
-			end(observability.TraceSpanFinish{Result: spec.traceResult, Code: spec.traceCode, Backend: s.diagBackend(), ContentKind: s.contentKind})
+			end(api.TraceSpanFinish{Result: spec.traceResult, Code: spec.traceCode, Backend: s.diagBackend(), ContentKind: s.contentKind})
 		}
 	}
 	s.h.Report(s.key(target), Update{State: spec.state, Cause: cause})

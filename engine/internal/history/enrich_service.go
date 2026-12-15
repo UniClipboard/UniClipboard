@@ -10,7 +10,6 @@ import (
 	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/fault"
-	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/engine/internal/observability"
 	"github.com/uniclipboard/unic/engine/internal/plugins"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
@@ -22,7 +21,7 @@ const enrichGlobalWorkers = 2
 
 // EnricherConfig wires History's enrichment scheduler to sibling owners.
 type EnricherConfig struct {
-	Runtime      *lifecycle.Lifetime[lifecycle.Lifecycle, lifecycle.RuntimeState]
+	Runtime      *lifecycle.Lifetime
 	Store        *store.Store
 	Records      *Records
 	Content      *content.Store
@@ -33,7 +32,7 @@ type EnricherConfig struct {
 
 // Enricher owns bounded background and on-demand history enrichment execution.
 type Enricher struct {
-	rt      *lifecycle.Lifetime[lifecycle.Lifecycle, lifecycle.RuntimeState]
+	rt      *lifecycle.Lifetime
 	st      *store.Store
 	hist    *Records
 	cs      *content.Store
@@ -148,7 +147,7 @@ func (s *Enricher) run(ctx context.Context, task Enrichment) {
 	}
 	defer s.cs.Drop(src)
 	item := plugins.DescribePipelineItem(task.HistoryID, src, plugins.PipelineOrigin{
-		Kind: it.OriginKind, DeviceID: ids.Device(it.DeviceID), PluginID: it.PluginID,
+		Kind: it.OriginKind, DeviceID: api.DeviceID(it.DeviceID), PluginID: it.PluginID,
 	})
 	call := p.Begin(ctx)
 	if call == nil {
@@ -177,7 +176,7 @@ func (s *Enricher) run(ctx context.Context, task Enrichment) {
 		return
 	}
 	outcome, code := observability.DiagnosticOutcome(callErr)
-	s.obs.Diagnostic(ctx, observability.DiagnosticRecord{
+	s.obs.Diagnostic(ctx, api.DiagnosticRecord{
 		Stage: "enrich", Result: outcome, Backend: "none", ContentKind: observability.DiagnosticKind(src),
 		Code: code, Duration: time.Since(started),
 	})
@@ -206,14 +205,14 @@ func (c *enrichmentInput) SetResult(result plugin.EnrichmentResult) error {
 }
 
 // EnrichHistory schedules high-priority on-demand or manual enrichment for an existing record.
-func (s *Enricher) EnrichHistory(ctx context.Context, historyID ids.History, pluginID api.PluginID, force bool) error {
+func (s *Enricher) EnrichHistory(ctx context.Context, historyID api.HistoryID, pluginID api.PluginID, force bool) error {
 	release, gerr := s.rt.Admit(ctx, lifecycle.AdmitMutation)
 	if gerr != nil {
 		return gerr
 	}
 	defer release()
 	if historyID == "" {
-		return fault.New(fault.InvalidArgument, "history ID is required")
+		return fault.New(api.CodeInvalidArgument, "history ID is required")
 	}
 	s.rt.Lock()
 	if err := s.rt.NeedRunningLocked(); err != nil {
@@ -234,7 +233,7 @@ func (s *Enricher) EnrichHistory(ctx context.Context, historyID ids.History, plu
 		HistoryID: string(historyID), PluginID: string(pluginID),
 		Trigger: trigger, AuditGeneration: s.obs.Generation(),
 	}) {
-		return fault.New(fault.NotFound, "no such enricher plugin")
+		return fault.New(api.CodeNotFound, "no such enricher plugin")
 	}
 	return nil
 }

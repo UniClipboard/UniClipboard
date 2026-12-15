@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -599,7 +600,7 @@ func findPerfRole(t *testing.T, snapshot engine.AuditPluginPerfResult, id string
 	return engine.AuditPluginPerfSeries{}
 }
 
-func assertBackgroundRoles(t *testing.T, bg *engine.AuditBackgroundPerfWindow, status string, want, onDemand []string) {
+func assertBackgroundRoles(t *testing.T, bg *engineapi.AuditBackgroundPerfWindow, status string, want, onDemand []string) {
 	t.Helper()
 	if bg == nil || bg.Status != status || bg.SampleCount < 1 || bg.EndedAtMs < bg.StartedAtMs || bg.TotalAvgMemoryBytes == 0 {
 		t.Fatalf("invalid background window: %+v", bg)

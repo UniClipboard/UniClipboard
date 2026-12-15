@@ -3,6 +3,8 @@ package store
 import (
 	"errors"
 	"testing"
+
+	"github.com/uniclipboard/unic/engine/api"
 )
 
 func key(b byte) []byte {
@@ -187,7 +189,7 @@ func TestBindingPolicyCASAndAuthRevisionIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if b.Policy != DefaultBindingPolicy() || b.AuthRevision != 1 {
+	if b.Policy != (api.BindingSyncPolicy{}).Normalized() || b.AuthRevision != 1 {
 		t.Fatalf("initial binding = %+v", b)
 	}
 	a, err := s.AuthorizeBinding(b.ID, b.Revision)
@@ -196,7 +198,7 @@ func TestBindingPolicyCASAndAuthRevisionIsolation(t *testing.T) {
 	}
 
 	// Updating per-type policy bumps revision for CAS, but keeps auth_revision unchanged.
-	want := BindingPolicy{Text: SyncDirectionSendOnly, Images: SyncDirectionReceiveOnly, Files: SyncDirectionDisabled}
+	want := api.BindingSyncPolicy{Text: api.SyncDirectionSendOnly, Images: api.SyncDirectionReceiveOnly, Files: api.SyncDirectionDisabled}
 	p, err := s.SetBindingPolicy(a.ID, a.Revision, want)
 	if err != nil {
 		t.Fatal(err)
@@ -208,7 +210,7 @@ func TestBindingPolicyCASAndAuthRevisionIsolation(t *testing.T) {
 	if _, err := s.SetBindingPolicy(a.ID, a.Revision, want); !errors.Is(err, ErrBindingConflict) {
 		t.Fatalf("stale SetBindingPolicy err = %v, want ErrBindingConflict", err)
 	}
-	if _, err := s.SetBindingPolicy(a.ID, p.Revision, BindingPolicy{Text: "bogus", Images: SyncDirectionBidirectional, Files: SyncDirectionBidirectional}); err == nil {
+	if _, err := s.SetBindingPolicy(a.ID, p.Revision, api.BindingSyncPolicy{Text: "bogus", Images: api.SyncDirectionBidirectional, Files: api.SyncDirectionBidirectional}); err == nil {
 		t.Fatal("accepted invalid sync direction")
 	}
 
@@ -223,7 +225,7 @@ func TestBindingPolicyCASAndAuthRevisionIsolation(t *testing.T) {
 
 	// Atomic UpdateBinding with enabled=true + policy resets policy and bumps auth_revision once.
 	en := true
-	def := DefaultBindingPolicy()
+	def := (api.BindingSyncPolicy{}).Normalized()
 	resumed, err := s.UpdateBinding(a.ID, paused.Revision, &en, &def)
 	if err != nil {
 		t.Fatal(err)

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/devices"
 	"github.com/uniclipboard/unic/engine/internal/history"
 	"github.com/uniclipboard/unic/plugin/rpc"
@@ -83,7 +84,7 @@ func TestPairCandidateRetriesUntilTheDeviceIsThere(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitOp(t, na.e, op, PhaseFailed)
+	waitOp(t, na.e, op, api.PhaseFailed)
 	cs, _ := na.e.ListCandidates(bg)
 	if len(cs) != 1 || !cs[0].Requested || cs[0].RequestedUntilMs == 0 {
 		t.Fatalf("request not kept: %+v", cs)
@@ -126,7 +127,7 @@ func TestCandidatePairingAdmissionEndToEnd(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			op := waitOp(t, a.e, id, PhaseSucceeded)
+			op := waitOp(t, a.e, id, api.PhaseSucceeded)
 			if op.Pairing == nil || !op.Pairing.AwaitingLocalApproval {
 				t.Fatal("candidate pairing bypassed local approval")
 			}
@@ -136,12 +137,12 @@ func TestCandidatePairingAdmissionEndToEnd(t *testing.T) {
 			if again, err := a.e.PairCandidate(bg, req); err != nil || again != id {
 				t.Fatalf("completed candidate replay failed: %v", err)
 			}
-			req.BackendID = BackendTailcat
-			if _, err := a.e.PairCandidate(bg, req); code(err) != CodeConflict {
+			req.BackendID = api.BackendTailcat
+			if _, err := a.e.PairCandidate(bg, req); code(err) != api.CodeConflict {
 				t.Fatalf("changed backend should conflict: %v", err)
 			}
 			writeReceiveE2EReceipt(t, "candidate-"+tc.name+".json", map[string]any{
-				"replayed": true, "awaiting_approval": op.Pairing.AwaitingLocalApproval, "changed_request": CodeConflict,
+				"replayed": true, "awaiting_approval": op.Pairing.AwaitingLocalApproval, "changed_request": api.CodeConflict,
 			})
 		})
 	}
@@ -169,7 +170,7 @@ func failCandidateWrite(t *testing.T, a node, req PairCandidateRequest, abort st
 		t.Fatal(err)
 	}
 	rejectCandidateWrite(t, a, abort, func() {
-		if id, err := a.e.PairCandidate(bg, req); id != "" || code(err) != CodeInternal {
+		if id, err := a.e.PairCandidate(bg, req); id != "" || code(err) != api.CodeInternal {
 			t.Fatalf("failed write published a pairing: %v", err)
 		}
 	})
@@ -200,7 +201,7 @@ func TestPairCandidateConflictDoesNotPersistRetryRequest(t *testing.T) {
 	}
 	// Occupy RequestID "dup-req" with an unrelated operation first.
 	h := importText(t, na.e, "occupy-request-id")
-	if _, err := na.e.CommitContent(bg, CommitRequest{RequestID: "dup-req", LeaseID: h.LeaseID, LocalOnly: true}); err != nil {
+	if _, err := na.e.CommitContent(bg, api.CommitRequest{RequestID: "dup-req", LeaseID: h.LeaseID, LocalOnly: true}); err != nil {
 		t.Fatal(err)
 	}
 	_ = na.e.ReleaseContent(bg, h.LeaseID)
@@ -210,7 +211,7 @@ func TestPairCandidateConflictDoesNotPersistRetryRequest(t *testing.T) {
 		RequestID: "dup-req",
 		DeviceID:  idA,
 		BackendID: "test.peer",
-	}); code(err) != CodeConflict {
+	}); code(err) != api.CodeConflict {
 		t.Fatalf("PairCandidate with conflicting RequestID = %v, want conflict", err)
 	}
 	cs, err := na.e.ListCandidates(bg)
@@ -255,7 +256,7 @@ func TestCandidateRetryIsIndependentOfHistorySweepCadence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitOp(t, na.e, op, PhaseFailed)
+	waitOp(t, na.e, op, api.PhaseFailed)
 
 	// The first dial consumed the outage. Only the Devices timer can start
 	// another dial, even if it ticks before waitOp has observed the failure.
@@ -280,7 +281,7 @@ func TestCandidateIgnoreAndIntroducerRemoval(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitOp(t, na.e, op, PhaseFailed)
+	waitOp(t, na.e, op, api.PhaseFailed)
 	checkChoice := func(ignored, requested bool) {
 		t.Helper()
 		cs, err := na.e.ListCandidates(bg)
@@ -290,7 +291,7 @@ func TestCandidateIgnoreAndIntroducerRemoval(t *testing.T) {
 	}
 	checkChoice(false, true)
 	rejectCandidateWrite(t, na, "DELETE ON candidate_requests", func() {
-		if err := na.e.IgnoreCandidate(bg, idA, true); code(err) != CodeInternal {
+		if err := na.e.IgnoreCandidate(bg, idA, true); code(err) != api.CodeInternal {
 			t.Errorf("failed hide must return internal, got %v", err)
 		}
 	})
@@ -312,7 +313,7 @@ func TestCandidateIgnoreAndIntroducerRemoval(t *testing.T) {
 	if cs, _ := na.e.ListCandidates(bg); len(cs) != 0 {
 		t.Fatalf("candidate outlived its introducer: %+v", cs)
 	}
-	if _, err := na.e.PairCandidate(bg, PairCandidateRequest{RequestID: "p", DeviceID: idA, BackendID: "test.peer"}); errCode2(err) != CodeNotFound {
+	if _, err := na.e.PairCandidate(bg, PairCandidateRequest{RequestID: "p", DeviceID: idA, BackendID: "test.peer"}); errCode2(err) != api.CodeNotFound {
 		t.Fatalf("pairing a dropped candidate: %v", err)
 	}
 	writeReceiveE2EReceipt(t, "candidate-ignore.json", map[string]any{
@@ -320,6 +321,6 @@ func TestCandidateIgnoreAndIntroducerRemoval(t *testing.T) {
 	})
 }
 
-func errCode2(err error) Code {
+func errCode2(err error) api.Code {
 	return code(err)
 }

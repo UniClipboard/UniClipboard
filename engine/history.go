@@ -2,42 +2,19 @@ package engine
 
 import (
 	"context"
-	"encoding/json"
 	"io"
 
-	"github.com/uniclipboard/unic/engine/internal/delivery"
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/history"
-	"github.com/uniclipboard/unic/engine/internal/ids"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
-	"github.com/uniclipboard/unic/internal/store"
-	"github.com/uniclipboard/unic/sourceapp"
 )
-
-// HistoryAnnotationAsset describes one binary attachment owned by an annotation.
-type HistoryAnnotationAsset struct {
-	Key  string `json:"key"`
-	MIME string `json:"mime"`
-	Size int64  `json:"size"`
-}
-
-// HistoryAnnotation is one persisted derived annotation for a history record.
-// Annotations are local-only, ordered by configured plugin priority, and never
-// included in ordinary ListHistory metadata responses.
-type HistoryAnnotation struct {
-	PluginID      PluginID                 `json:"plugin_id"`
-	Type          string                   `json:"type"`
-	PluginVersion string                   `json:"plugin_version"`
-	Payload       json.RawMessage          `json:"payload"`
-	Assets        []HistoryAnnotationAsset `json:"assets,omitempty"`
-	UpdatedAtMs   int64                    `json:"updated_at_ms"`
-}
 
 // HistoryEnrichRequest requests high-priority on-demand or manual enrichment
 // for an existing persisted history record.
 type HistoryEnrichRequest struct {
-	HistoryID HistoryID `json:"history_id"`
-	PluginID  PluginID  `json:"plugin_id,omitempty"`
-	Force     bool      `json:"force,omitempty"`
+	HistoryID api.HistoryID `json:"history_id"`
+	PluginID  api.PluginID  `json:"plugin_id,omitempty"`
+	Force     bool          `json:"force,omitempty"`
 }
 
 // ApplyHistoryRequest names a record to write to the system clipboard, with
@@ -45,7 +22,7 @@ type HistoryEnrichRequest struct {
 type ApplyHistoryRequest struct {
 	// UserRestore distinguishes explicit history restoration from Action application.
 	UserRestore      bool
-	HistoryID        HistoryID
+	HistoryID        api.HistoryID
 	ExpectedEpoch    string
 	ExpectedSequence uint64
 }
@@ -60,60 +37,15 @@ type HistoryImportRequest struct {
 	Content                  ContentInput
 }
 
-type HistoryImportResult struct {
-	HistoryID       HistoryID `json:"history_id"`
-	AlreadyImported bool      `json:"already_imported"`
-}
-
-// Search is an explicit, bounded content read. Ordinary history DTOs remain metadata-only.
-type HistorySearchType string
-
-type HistoryTagMatch string
-
-type HistorySearchSort string
-
-const (
-	HistorySearchSortCreatedAt = HistorySearchSort(history.CreatedAt)
-	HistorySearchSortRecentUse = HistorySearchSort(history.RecentUse)
-)
-
-type HistorySearchSource struct {
-	Kind     string   `json:"kind"`
-	DeviceID DeviceID `json:"device_id,omitempty"`
-}
-
-type HistorySearchQuery struct {
-	TextTerms       []string              `json:"text_terms,omitempty"`
-	Types           []HistorySearchType   `json:"types,omitempty"`
-	Tags            []string              `json:"tags,omitempty"`
-	TagMatch        HistoryTagMatch       `json:"tag_match,omitempty"`
-	Sources         []HistorySearchSource `json:"sources,omitempty"`
-	Extensions      []string              `json:"extensions,omitempty"`
-	CreatedFromMs   int64                 `json:"created_from_ms,omitempty"`
-	CreatedBeforeMs int64                 `json:"created_before_ms,omitempty"`
-	Sort            HistorySearchSort     `json:"sort,omitempty"`
-}
-
 type HistorySearchRequest struct {
-	Query  HistorySearchQuery `json:"query"`
-	Cursor string             `json:"cursor,omitempty"`
-	Limit  int                `json:"limit,omitempty"`
-}
-
-type HistorySearchRange struct {
-	Start int `json:"start"`
-	End   int `json:"end"`
-}
-
-type HistorySearchPreview struct {
-	Text       string               `json:"text"`
-	Highlights []HistorySearchRange `json:"highlights"`
-	MatchKind  string               `json:"match_kind,omitempty"`
+	Query  api.HistorySearchQuery `json:"query"`
+	Cursor string                 `json:"cursor,omitempty"`
+	Limit  int                    `json:"limit,omitempty"`
 }
 
 type HistorySearchHit struct {
-	Item    HistoryItem          `json:"item"`
-	Preview HistorySearchPreview `json:"preview"`
+	Item    api.HistoryItem          `json:"item"`
+	Preview api.HistorySearchPreview `json:"preview"`
 }
 
 type HistorySearchPage struct {
@@ -124,17 +56,10 @@ type HistorySearchPage struct {
 	IndexIncomplete bool               `json:"index_incomplete,omitempty"`
 }
 
-type HistorySearchCandidatesRequest struct {
-	Field  string `json:"field"`
-	Prefix string `json:"prefix,omitempty"`
-	Cursor string `json:"cursor,omitempty"`
-	Limit  int    `json:"limit,omitempty"`
-}
-
 type HistorySearchCandidate struct {
-	Value  string               `json:"value"`
-	Label  string               `json:"label"`
-	Source *HistorySearchSource `json:"source,omitempty"`
+	Value  string                   `json:"value"`
+	Label  string                   `json:"label"`
+	Source *api.HistorySearchSource `json:"source,omitempty"`
 }
 
 type HistorySearchCandidatesPage struct {
@@ -145,184 +70,78 @@ type HistorySearchCandidatesPage struct {
 }
 
 type HistorySearchCountsRequest struct {
-	Queries []HistorySearchQuery `json:"queries"`
-}
-
-type HistorySearchCounts struct {
-	Counts          []uint64 `json:"counts"`
-	HistoryRevision uint64   `json:"history_revision,string"`
-	EvaluatedAtMs   int64    `json:"evaluated_at_ms"`
-}
-
-type HistoryKind string
-
-type HistoryOriginKind string
-
-type HistorySyncState string
-
-const (
-	HistoryDirectory          = HistoryKind(history.Directory)
-	HistoryDirectoryReference = HistoryKind(history.DirectoryReference)
-	HistoryText               = HistoryKind(history.Text)
-	HistoryImage              = HistoryKind(history.Image)
-	HistoryFiles              = HistoryKind(history.Files)
-	OriginKindLocalSystem     = HistoryOriginKind(history.LocalSystem)
-	OriginKindRemoteDevice    = HistoryOriginKind(history.RemoteDevice)
-	OriginKindAction          = HistoryOriginKind(history.Action)
-	OriginKindExplicit        = HistoryOriginKind(history.Explicit)
-	OriginKindExternal        = HistoryOriginKind(history.External)
-	OriginKindMigration       = HistoryOriginKind(history.Migration)
-	HistorySyncNotRequested   = HistorySyncState(delivery.HistorySyncNotRequested)
-	HistorySyncPending        = HistorySyncState(delivery.HistorySyncPending)
-	HistorySyncSent           = HistorySyncState(delivery.HistorySyncSent)
-	HistorySyncPartial        = HistorySyncState(delivery.HistorySyncPartial)
-	HistorySyncFailed         = HistorySyncState(delivery.HistorySyncFailed)
-	HistorySyncInterrupted    = HistorySyncState(delivery.HistorySyncInterrupted)
-)
-
-type HistoryOrigin struct {
-	Kind     HistoryOriginKind `json:"kind"`
-	DeviceID DeviceID          `json:"device_id,omitempty"`
-	PluginID PluginID          `json:"plugin_id,omitempty"`
-}
-
-type HistoryPartSummary struct {
-	Available bool     `json:"available"`
-	Kind      PartKind `json:"kind"`
-	MIME      string   `json:"mime,omitempty"`
-	Size      int64    `json:"size"`
-}
-
-// HistoryBackendSyncState is one backend's part in a record's sync. State is
-// about the targets actually tried; Disposition is the decision taken at
-// commit; ErrorCode a stable failure class. Nothing here says the other side
-// received or applied anything.
-type HistoryBackendSyncState struct {
-	BackendID   PluginID           `json:"backend_id"`
-	State       HistorySyncState   `json:"state"`
-	Disposition BackendDisposition `json:"disposition"`
-	ErrorCode   Code               `json:"error_code,omitempty"`
-}
-
-// HistoryTargetSyncState is the persisted delivery summary for one target
-// device or channel on a history record. It omits transient byte progress,
-// addresses, tokens, filenames, and content.
-type HistoryTargetSyncState struct {
-	BackendID      PluginID       `json:"backend_id"`
-	TargetKind     SyncTargetKind `json:"target_kind"`
-	TargetID       string         `json:"target_id"`
-	PeerID         DeviceID       `json:"peer_id,omitempty"`
-	State          TargetState    `json:"state"`
-	ReceiptStage   ReceiptStage   `json:"receipt_stage,omitempty"`
-	TransportRoute TransportRoute `json:"transport_route,omitempty"`
-	ErrorCode      Code           `json:"error_code,omitempty"`
-	UpdatedAtMs    int64          `json:"updated_at_ms,omitempty"`
-}
-
-type HistoryItem struct {
-	ID                HistoryID              `json:"id"`
-	Revision          uint64                 `json:"revision,string"`
-	Kind              HistoryKind            `json:"kind"`
-	Origin            HistoryOrigin          `json:"origin"`
-	SourceApplication *sourceapp.Application `json:"source_application,omitempty"`
-	CreatedAtMs       int64                  `json:"created_at_ms"`
-	UpdatedAtMs       int64                  `json:"updated_at_ms"`
-	LastUsedAtMs      int64                  `json:"last_used_at_ms,omitempty"`
-	ExpiresAtMs       int64                  `json:"expires_at_ms"`
-	Tags              []string               `json:"tags"`
-	Parts             []HistoryPartSummary   `json:"parts"`
-	TotalBytes        int64                  `json:"total_bytes"`
-	SyncState         HistorySyncState       `json:"sync_state"`
-	// BackendSyncStates is sorted by BackendID; empty when nothing was tried.
-	BackendSyncStates []HistoryBackendSyncState `json:"backend_sync_states"`
-	// SyncTargets is sorted by (BackendID, TargetKind, TargetID); empty when no
-	// per-target delivery summary has been recorded.
-	SyncTargets []HistoryTargetSyncState `json:"sync_targets"`
-}
-
-type HistoryFilter struct {
-	Kinds           []HistoryKind
-	Tags            []string
-	OriginKinds     []HistoryOriginKind
-	DeviceID        DeviceID
-	CreatedFromMs   int64
-	CreatedBeforeMs int64
+	Queries []api.HistorySearchQuery `json:"queries"`
 }
 
 type ListHistoryRequest struct {
 	Limit  int // 0: 50; 1..200
 	Cursor string
-	Filter HistoryFilter
+	Filter api.HistoryFilter
 }
 
 type HistoryPage struct {
-	Items           []HistoryItem `json:"items"`
-	NextCursor      string        `json:"next_cursor,omitempty"`
-	HistoryRevision uint64        `json:"history_revision,string"`
+	Items           []api.HistoryItem `json:"items"`
+	NextCursor      string            `json:"next_cursor,omitempty"`
+	HistoryRevision uint64            `json:"history_revision,string"`
 }
 
 type UpdateItemRequest struct {
-	ID               HistoryID
+	ID               api.HistoryID
 	ExpectedRevision uint64
 	Tags             *[]string
 	ExpiresAtMs      *int64
 }
 
 type DeleteItemRequest struct {
-	ID               HistoryID
+	ID               api.HistoryID
 	ExpectedRevision uint64
-}
-
-// HistoryOptions sets the storage budget at New. Cleanup rules are live Settings.
-type HistoryOptions struct {
-	MaxBytes int64 // optional additional history-only ceiling; defaults to ResourcePolicy.MaxStoredBytes
 }
 
 // GetHistoryAnnotations returns persisted derived annotations for an existing,
 // non-expired history record, ordered by configured plugin priority.
-func (e *Engine) GetHistoryAnnotations(ctx context.Context, id HistoryID) ([]HistoryAnnotation, error) {
-	return admitVal(ctx, e, lifecycle.AdmitHistoryContent, func() ([]HistoryAnnotation, error) {
+func (e *Engine) GetHistoryAnnotations(ctx context.Context, id api.HistoryID) ([]api.HistoryAnnotation, error) {
+	return admitVal(ctx, e, lifecycle.AdmitHistoryContent, func() ([]api.HistoryAnnotation, error) {
 		result, err := e.hist.ListAnnotations(string(id), e.plugs.EnricherPriority())
-		return convertList(result, outHistoryAnnotation), err
+		return result, err
 	})
 }
 
 // OpenHistoryAnnotationAsset streams one persisted annotation binary asset while
 // holding a blob reference against concurrent deletion.
-func (e *Engine) OpenHistoryAnnotationAsset(ctx context.Context, id HistoryID, pluginID PluginID, annType, assetKey string) (io.ReadCloser, HistoryAnnotationAsset, error) {
+func (e *Engine) OpenHistoryAnnotationAsset(ctx context.Context, id api.HistoryID, pluginID api.PluginID, annType, assetKey string) (io.ReadCloser, api.HistoryAnnotationAsset, error) {
 	release, gerr := e.rt.Admit(ctx, lifecycle.AdmitHistoryContent)
 	if gerr != nil {
-		return nil, HistoryAnnotationAsset{}, publicError(gerr)
+		return nil, api.HistoryAnnotationAsset{}, publicError(gerr)
 	}
 	defer release()
 	result, extra, err := e.hist.OpenAnnotationAsset(string(id), pluginID, annType, assetKey)
-	return result, HistoryAnnotationAsset(extra), publicError(err)
+	return result, extra, publicError(err)
 }
 
 // EnrichHistory schedules high-priority on-demand or manual enrichment for an
 // existing persisted history record.
 func (e *Engine) EnrichHistory(ctx context.Context, req HistoryEnrichRequest) error {
-	return publicError(e.enrich.EnrichHistory(ctx, ids.History(req.HistoryID), req.PluginID, req.Force))
+	return publicError(e.enrich.EnrichHistory(ctx, req.HistoryID, req.PluginID, req.Force))
 }
 
-func (e *Engine) GetItem(ctx context.Context, id HistoryID) (HistoryItem, error) {
-	return admitVal(ctx, e, lifecycle.AdmitQuery, func() (HistoryItem, error) {
+func (e *Engine) GetItem(ctx context.Context, id api.HistoryID) (api.HistoryItem, error) {
+	return admitVal(ctx, e, lifecycle.AdmitQuery, func() (api.HistoryItem, error) {
 		it, err := e.hist.Metadata(string(id))
 		if err != nil {
-			return HistoryItem{}, err
+			return api.HistoryItem{}, err
 		}
-		return outHistoryItem(e.hist.ProjectItem(it)), nil
+		return e.hist.ProjectItem(it), nil
 	})
 }
 
 func (e *Engine) ListHistory(ctx context.Context, req ListHistoryRequest) (HistoryPage, error) {
 	return admitVal(ctx, e, lifecycle.AdmitQuery, func() (HistoryPage, error) {
-		items, err := inHistoryFilter(req.Filter).List(e.hist, req.Cursor, req.Limit)
+		items, err := e.hist.List(req.Filter, req.Cursor, req.Limit)
 		if err != nil {
 			return HistoryPage{}, err
 		}
 		return HistoryPage{
-			Items:           convertList(items.Items, func(it store.HistoryItem) HistoryItem { return outHistoryItem(e.hist.ProjectItem(it)) }),
+			Items:           convertList(items.Items, e.hist.ProjectItem),
 			NextCursor:      items.NextCursor,
 			HistoryRevision: items.Revision,
 		}, nil
@@ -332,19 +151,19 @@ func (e *Engine) ListHistory(ctx context.Context, req ListHistoryRequest) (Histo
 // RetainHistoryContent opens a record's content for reading and returns a
 // lease on it. The content keeps its blobs alive until released, even if the
 // record is deleted meanwhile.
-func (e *Engine) RetainHistoryContent(ctx context.Context, id HistoryID) (ContentHandle, error) {
+func (e *Engine) RetainHistoryContent(ctx context.Context, id api.HistoryID) (api.ContentHandle, error) {
 	return e.retainHistory(ctx, id, false)
 }
 
 // RetainHistoryForSend retains a record's content unless its processors prohibited sync.
-func (e *Engine) RetainHistoryForSend(ctx context.Context, id HistoryID) (ContentHandle, error) {
+func (e *Engine) RetainHistoryForSend(ctx context.Context, id api.HistoryID) (api.ContentHandle, error) {
 	return e.retainHistory(ctx, id, true)
 }
 
-func (e *Engine) retainHistory(ctx context.Context, id HistoryID, forSend bool) (ContentHandle, error) {
-	return admitVal(ctx, e, lifecycle.AdmitHistoryContent, func() (ContentHandle, error) {
+func (e *Engine) retainHistory(ctx context.Context, id api.HistoryID, forSend bool) (api.ContentHandle, error) {
+	return admitVal(ctx, e, lifecycle.AdmitHistoryContent, func() (api.ContentHandle, error) {
 		handle, err := e.hist.RetainContent(string(id), forSend)
-		return outContentHandle(handle), err
+		return handle, err
 	})
 }
 
@@ -353,21 +172,21 @@ func (e *Engine) retainHistory(ctx context.Context, id HistoryID, forSend bool) 
 // ReportApplyResult protocol, but needs neither network nor enabled sync nor
 // trust in the original device: the record is already local. It never reruns
 // processors, creates history or syncs.
-func (e *Engine) BeginApplyHistory(ctx context.Context, req ApplyHistoryRequest) (ApplyTicket, error) {
-	result, err := e.clip.BeginApplyHistory(ctx, ids.History(req.HistoryID), req.ExpectedEpoch, req.ExpectedSequence, req.UserRestore)
-	return outApplyTicket(result), publicError(err)
+func (e *Engine) BeginApplyHistory(ctx context.Context, req ApplyHistoryRequest) (api.ApplyTicket, error) {
+	result, err := e.clip.BeginApplyHistory(ctx, req.HistoryID, req.ExpectedEpoch, req.ExpectedSequence, req.UserRestore)
+	return result, publicError(err)
 }
 
 // UpdateItem changes tags and/or expiry of a record when ExpectedRevision
 // matches. Content is immutable. Setting the values it already has succeeds
 // without a new revision or event.
-func (e *Engine) UpdateItem(ctx context.Context, req UpdateItemRequest) (HistoryItem, error) {
-	return admitVal(ctx, e, lifecycle.AdmitHistoryMutate, func() (HistoryItem, error) {
+func (e *Engine) UpdateItem(ctx context.Context, req UpdateItemRequest) (api.HistoryItem, error) {
+	return admitVal(ctx, e, lifecycle.AdmitHistoryMutate, func() (api.HistoryItem, error) {
 		it, _, err := e.hist.Update(string(req.ID), req.ExpectedRevision, req.Tags, req.ExpiresAtMs)
 		if err != nil {
-			return HistoryItem{}, err
+			return api.HistoryItem{}, err
 		}
-		return outHistoryItem(e.hist.ProjectItem(it)), nil
+		return e.hist.ProjectItem(it), nil
 	})
 }
 
@@ -379,24 +198,24 @@ func (e *Engine) DeleteItem(ctx context.Context, req DeleteItemRequest) error {
 	})
 }
 
-func (e *Engine) LookupHistoryImport(ctx context.Context, source, record string) (HistoryID, bool, error) {
+func (e *Engine) LookupHistoryImport(ctx context.Context, source, record string) (api.HistoryID, bool, error) {
 	release, gerr := e.rt.Admit(ctx, lifecycle.AdmitQuery)
 	if gerr != nil {
 		return "", false, publicError(gerr)
 	}
 	defer release()
 	result, extra, err := e.hist.LookupImport(source, record)
-	return HistoryID(result), extra, publicError(err)
+	return api.HistoryID(result), extra, publicError(err)
 }
 
-func (e *Engine) ImportHistory(ctx context.Context, req HistoryImportRequest) (HistoryImportResult, error) {
-	return admitVal(ctx, e, lifecycle.AdmitHistoryMutate, func() (HistoryImportResult, error) {
+func (e *Engine) ImportHistory(ctx context.Context, req HistoryImportRequest) (api.HistoryImportResult, error) {
+	return admitVal(ctx, e, lifecycle.AdmitHistoryMutate, func() (api.HistoryImportResult, error) {
 		result, err := e.hist.Import(ctx, history.ImportRequest{
 			Source: req.Source, RecordID: req.RecordID,
 			CreatedAtMs: req.CreatedAtMs, UpdatedAtMs: req.UpdatedAtMs,
 			Tags: req.Tags, Content: inContentInput(req.Content),
 		})
-		return HistoryImportResult{HistoryID: HistoryID(result.HistoryID), AlreadyImported: result.AlreadyImported}, err
+		return result, err
 	})
 }
 
@@ -420,7 +239,7 @@ func (e *Engine) SearchHistory(ctx context.Context, req HistorySearchRequest) (H
 		return HistorySearchPage{}, publicError(gerr)
 	}
 	defer release()
-	matches, failure := inHistorySearchQuery(req.Query).Search(ctx, e.hist, req.Cursor, req.Limit)
+	matches, failure := e.hist.Search(ctx, req.Query, req.Cursor, req.Limit)
 	if failure != nil {
 		return HistorySearchPage{}, publicError(failure)
 	}
@@ -429,25 +248,25 @@ func (e *Engine) SearchHistory(ctx context.Context, req HistorySearchRequest) (H
 		HistoryRevision: matches.Revision, EvaluatedAtMs: matches.EvaluatedAtMs, IndexIncomplete: matches.IndexIncomplete,
 	}
 	for i, hit := range matches.Items {
-		page.Hits[i] = HistorySearchHit{Item: outHistoryItem(e.hist.ProjectItem(hit.Item)), Preview: outHistorySearchPreview(matches.Preview(hit))}
+		page.Hits[i] = HistorySearchHit{Item: e.hist.ProjectItem(hit.Item), Preview: matches.Preview(hit)}
 	}
 	return page, nil
 }
 
-func (e *Engine) CountHistorySearches(ctx context.Context, req HistorySearchCountsRequest) (HistorySearchCounts, error) {
-	return admitVal(ctx, e, lifecycle.AdmitHistoryContent, func() (HistorySearchCounts, error) {
-		result, err := history.Count(ctx, e.hist, convertList(req.Queries, inHistorySearchQuery))
-		return HistorySearchCounts(result), err
+func (e *Engine) CountHistorySearches(ctx context.Context, req HistorySearchCountsRequest) (api.HistorySearchCounts, error) {
+	return admitVal(ctx, e, lifecycle.AdmitHistoryContent, func() (api.HistorySearchCounts, error) {
+		result, err := e.hist.Count(ctx, req.Queries)
+		return result, err
 	})
 }
 
-func (e *Engine) ListHistorySearchCandidates(ctx context.Context, req HistorySearchCandidatesRequest) (HistorySearchCandidatesPage, error) {
+func (e *Engine) ListHistorySearchCandidates(ctx context.Context, req api.HistorySearchCandidatesRequest) (HistorySearchCandidatesPage, error) {
 	release, gerr := e.rt.Admit(ctx, lifecycle.AdmitHistoryContent)
 	if gerr != nil {
 		return HistorySearchCandidatesPage{}, publicError(gerr)
 	}
 	defer release()
-	values, failure := e.hist.Candidates(ctx, history.CandidatesRequest(req))
+	values, failure := e.hist.Candidates(ctx, req)
 	if failure != nil {
 		return HistorySearchCandidatesPage{}, publicError(failure)
 	}
@@ -458,91 +277,9 @@ func (e *Engine) ListHistorySearchCandidates(ctx context.Context, req HistorySea
 	for i, v := range values.Items {
 		c := HistorySearchCandidate{Value: v.Value, Label: v.Label}
 		if v.Kind != "" {
-			c.Source = &HistorySearchSource{Kind: v.Kind, DeviceID: DeviceID(v.DeviceID)}
+			c.Source = &api.HistorySearchSource{Kind: v.Kind, DeviceID: api.DeviceID(v.DeviceID)}
 		}
 		page.Candidates[i] = c
 	}
 	return page, nil
-}
-
-func inHistoryFilter(v HistoryFilter) history.Filter[ids.Device] {
-	return history.Filter[ids.Device]{
-		Kinds:           values[history.Kind](v.Kinds),
-		Tags:            v.Tags,
-		OriginKinds:     values[history.OriginKind](v.OriginKinds),
-		DeviceID:        ids.Device(v.DeviceID),
-		CreatedFromMs:   v.CreatedFromMs,
-		CreatedBeforeMs: v.CreatedBeforeMs,
-	}
-}
-
-func inHistorySearchQuery(v HistorySearchQuery) history.Query[ids.Device] {
-	return history.Query[ids.Device]{
-		TextTerms: v.TextTerms,
-		Types:     values[history.SearchType](v.Types),
-		Tags:      v.Tags,
-		TagMatch:  history.TagMatch(v.TagMatch),
-		Sources: convertList(v.Sources, func(s HistorySearchSource) history.Source[ids.Device] {
-			return history.Source[ids.Device]{Kind: s.Kind, DeviceID: ids.Device(s.DeviceID)}
-		}),
-		Extensions:      v.Extensions,
-		CreatedFromMs:   v.CreatedFromMs,
-		CreatedBeforeMs: v.CreatedBeforeMs,
-		Sort:            history.Sort(v.Sort),
-	}
-}
-
-func outHistoryAnnotation(v history.Annotation) HistoryAnnotation {
-	return HistoryAnnotation{
-		PluginID:      v.PluginID,
-		Type:          v.Type,
-		PluginVersion: v.PluginVersion,
-		Payload:       v.Payload,
-		Assets:        convertList(v.Assets, func(v history.AnnotationAsset) HistoryAnnotationAsset { return HistoryAnnotationAsset(v) }),
-		UpdatedAtMs:   v.UpdatedAtMs,
-	}
-}
-
-func outHistoryBackendSyncState(v history.BackendSyncState) HistoryBackendSyncState {
-	return HistoryBackendSyncState{BackendID: v.BackendID, State: HistorySyncState(v.State), Disposition: v.Disposition, ErrorCode: Code(v.ErrorCode)}
-}
-
-func outHistoryItem(v history.Item) HistoryItem {
-	return HistoryItem{
-		ID:                HistoryID(v.ID),
-		Revision:          v.Revision,
-		Kind:              HistoryKind(v.Kind),
-		Origin:            HistoryOrigin{Kind: HistoryOriginKind(v.Origin.Kind), DeviceID: DeviceID(v.Origin.DeviceID), PluginID: v.Origin.PluginID},
-		SourceApplication: v.SourceApplication,
-		CreatedAtMs:       v.CreatedAtMs,
-		UpdatedAtMs:       v.UpdatedAtMs,
-		LastUsedAtMs:      v.LastUsedAtMs,
-		ExpiresAtMs:       v.ExpiresAtMs,
-		Tags:              v.Tags,
-		Parts: convertList(v.Parts, func(p history.PartSummary) HistoryPartSummary {
-			return HistoryPartSummary{Available: p.Available, Kind: PartKind(p.Kind), MIME: p.MIME, Size: p.Size}
-		}),
-		TotalBytes:        v.TotalBytes,
-		SyncState:         HistorySyncState(v.SyncState),
-		BackendSyncStates: convertList(v.BackendSyncStates, outHistoryBackendSyncState),
-		SyncTargets:       convertList(v.SyncTargets, outHistoryTargetSyncState),
-	}
-}
-
-func outHistorySearchPreview(v history.Preview) HistorySearchPreview {
-	return HistorySearchPreview{Text: v.Text, Highlights: convertList(v.Highlights, func(r history.Range) HistorySearchRange { return HistorySearchRange(r) }), MatchKind: v.MatchKind}
-}
-
-func outHistoryTargetSyncState(v history.TargetSyncState) HistoryTargetSyncState {
-	return HistoryTargetSyncState{
-		BackendID:      v.BackendID,
-		TargetKind:     v.TargetKind,
-		TargetID:       v.TargetID,
-		PeerID:         DeviceID(v.PeerID),
-		State:          TargetState(v.State),
-		ReceiptStage:   ReceiptStage(v.ReceiptStage),
-		TransportRoute: TransportRoute(v.TransportRoute),
-		ErrorCode:      Code(v.ErrorCode),
-		UpdatedAtMs:    v.UpdatedAtMs,
-	}
 }

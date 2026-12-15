@@ -9,9 +9,6 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/history"
-	"github.com/uniclipboard/unic/engine/internal/ids"
-	"github.com/uniclipboard/unic/engine/internal/observability"
-	"github.com/uniclipboard/unic/engine/internal/operations"
 	"github.com/uniclipboard/unic/engine/internal/submission"
 	"github.com/uniclipboard/unic/engine/internal/transport/lan"
 	"github.com/uniclipboard/unic/internal/audit"
@@ -38,8 +35,8 @@ func (s *Service) LANClipReceived(peer, transfer, view string) bool {
 func (s *Service) LANFile(b *delivery.PeerBackend, peer, transfer string) lan.Inbox {
 	return &lanInbox{
 		s: s, id: b.ID(),
-		ticket: receiveTicket{auditGen: s.obs.Generation(), started: time.Now(), source: ids.Device(peer), backend: b.ID()},
-		dedup:  s.dedupRecord(store.DedupKey{Source: peer, Transfer: transfer, View: string(delivery.RouteLANDirect)}),
+		ticket: receiveTicket{auditGen: s.obs.Generation(), started: time.Now(), source: api.DeviceID(peer), backend: b.ID()},
+		dedup:  s.dedupRecord(store.DedupKey{Source: peer, Transfer: transfer, View: string(api.RouteLANDirect)}),
 	}
 }
 
@@ -73,16 +70,16 @@ func (i *lanInbox) Rejected(d *lan.Download, reason lan.Failure) {
 	if reason == lan.FilesDisabled {
 		category = audit.ReasonFilePolicy
 	}
-	i.s.obs.RecordReceiveRejected(string(i.ticket.source), string(i.id), string(delivery.RouteLANDirect), observability.DiagnosticContentKind(d.Kind()), d.TotalBytes(), d.FileCount(), category)
+	i.s.obs.RecordReceiveRejected(string(i.ticket.source), string(i.id), string(api.RouteLANDirect), api.DiagnosticContentKind(d.Kind()), d.TotalBytes(), d.FileCount(), category)
 }
 
 func (i *lanInbox) Receive(ctx context.Context, d *lan.Download) lan.Failure {
 	s := i.s
 	route := NewRoute()
-	op := s.startReceiveRoute(operations.ReceiveOperation{
-		BackendID: i.id, PeerID: i.ticket.source, State: operations.ReceiveReceiving,
-		ContentKind: d.Kind(), FileCount: d.FileCount(), TransportRoute: delivery.RouteLANDirect,
-		Progress: operations.ReceiveProgress{TotalBytes: d.TotalBytes(), PartCount: d.FileCount()},
+	op := s.startReceiveRoute(api.ReceiveOperation{
+		BackendID: i.id, PeerID: i.ticket.source, State: api.ReceiveReceiving,
+		ContentKind: d.Kind(), FileCount: d.FileCount(), TransportRoute: api.RouteLANDirect,
+		Progress: api.ReceiveProgress{TotalBytes: d.TotalBytes(), PartCount: d.FileCount()},
 	}, route, d.Cancel)
 	roots, reason := d.Pull(ctx, func(n int64) { s.updateReceiveProgress(op, n, 0) })
 	if reason == "" && i.commit(ctx, d, route, roots) != nil {
@@ -90,11 +87,11 @@ func (i *lanInbox) Receive(ctx context.Context, d *lan.Download) lan.Failure {
 	}
 	switch {
 	case reason == "":
-		s.finishReceiveOp(op, operations.ReceiveCommitted, nil)
+		s.finishReceiveOp(op, api.ReceiveCommitted, nil)
 	case route.Discarded():
-		s.finishReceiveOp(op, operations.ReceiveDiscarded, nil)
+		s.finishReceiveOp(op, api.ReceiveDiscarded, nil)
 	default:
-		s.finishReceiveOp(op, operations.ReceiveFailed, delivery.LANReason(reason))
+		s.finishReceiveOp(op, api.ReceiveFailed, delivery.LANReason(reason))
 	}
 	return reason
 }
@@ -102,13 +99,13 @@ func (i *lanInbox) Receive(ctx context.Context, d *lan.Download) lan.Failure {
 func (i *lanInbox) commit(ctx context.Context, d *lan.Download, route *Route, roots []landirect.ReceivedRoot) *fault.Error {
 	s, ticket := i.s, i.ticket
 	if route.Discarded() || !d.Allowed() {
-		return fault.New(fault.PermissionDenied, "LAN Direct receive is no longer authorized")
+		return fault.New(api.CodePermissionDenied, "LAN Direct receive is no longer authorized")
 	}
 	var input content.Input
 	for _, root := range roots {
 		source, err := i.host.Adopt(root.Path, root.Directory)
 		if err != nil || source == nil {
-			return fault.New(fault.Unavailable, "LAN Direct receive could not retain the completed file")
+			return fault.New(api.CodeUnavailable, "LAN Direct receive could not retain the completed file")
 		}
 		r, meta, err := source.Open(ctx)
 		if err != nil {
@@ -136,14 +133,14 @@ func (i *lanInbox) commit(ctx context.Context, d *lan.Download, route *Route, ro
 	}
 	defer s.cs.Drop(processed.Content)
 	if !processed.Policy.Persist {
-		return fault.New(fault.PermissionDenied, "LAN Direct receive was not admitted to local history")
+		return fault.New(api.CodePermissionDenied, "LAN Direct receive was not admitted to local history")
 	}
 	prepared, failure := s.sub.PrepareHistory(ctx, processed)
 	if failure != nil {
 		return failure
 	}
 	defer prepared.Discard(s.hist.Dir)
-	id := ids.History(prepared.Item.ID)
+	id := api.HistoryID(prepared.Item.ID)
 	evictions, failure := i.publish(ctx, d, route, processed, prepared)
 	if failure != nil {
 		return failure
@@ -152,7 +149,7 @@ func (i *lanInbox) commit(ctx context.Context, d *lan.Download, route *Route, ro
 	if s.recordHistoryEvictions != nil {
 		s.recordHistoryEvictions(generation, evictions)
 	}
-	ticket.auditTransfer = &audit.ReceiveTransfer{Route: string(delivery.RouteLANDirect), DeliveryMode: string(operations.DeliveryLive)}
+	ticket.auditTransfer = &audit.ReceiveTransfer{Route: string(api.RouteLANDirect), DeliveryMode: string(api.DeliveryLive)}
 	s.auditRecordReceive(ticket, processed.Content, processed.AuditRecs, processed.Policy, id, nil)
 	if s.enqueueEnrichment != nil {
 		s.enqueueEnrichment(generation, string(id), prepared.Item.Kind, processed.Policy.Tags)
@@ -166,20 +163,20 @@ func (i *lanInbox) publish(ctx context.Context, d *lan.Download, route *Route, p
 	s.rt.Commits.RLock()
 	defer s.rt.Commits.RUnlock()
 	if ctx.Err() != nil || route.Discarded() || !d.Current() {
-		return nil, fault.New(fault.PermissionDenied, "LAN Direct receive is no longer authorized")
+		return nil, fault.New(api.CodePermissionDenied, "LAN Direct receive is no longer authorized")
 	}
 	defer s.hist.BeginPublication()()
 	s.rt.Lock()
 	defer s.rt.Unlock()
 	if route.Discarded() {
-		return nil, fault.New(fault.Cancelled, "LAN Direct receive was discarded")
+		return nil, fault.New(api.CodeCancelled, "LAN Direct receive was discarded")
 	}
 	if s.deliv.LANFilePolicyLocked(i.id, string(i.ticket.source), true) != "" || !d.StillTrusted() {
-		return nil, fault.New(fault.PermissionDenied, "LAN Direct receive is no longer authorized")
+		return nil, fault.New(api.CodePermissionDenied, "LAN Direct receive is no longer authorized")
 	}
 	evictions, failure := s.sub.CommitPreparedHistoryLocked(ctx, processed, prepared, &i.dedup, false)
 	if failure == nil {
-		s.sub.PublishHistoryLocked(ids.History(prepared.Item.ID), evictions)
+		s.sub.PublishHistoryLocked(api.HistoryID(prepared.Item.ID), evictions)
 		route.Seal()
 	}
 	return evictions, failure

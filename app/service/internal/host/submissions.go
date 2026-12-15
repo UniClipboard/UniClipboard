@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
@@ -45,7 +46,7 @@ func (n *Node) Submit(ctx context.Context, v api.SubmitInput) (engine.Submission
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
-		return engine.SubmissionResult{}, apiErr(adapterError(engine.CodeClosed), false)
+		return engine.SubmissionResult{}, apiErr(adapterError(engineapi.CodeClosed), false)
 	}
 	if s.entries == nil {
 		s.entries = map[string]*submissionRecord{}
@@ -61,12 +62,12 @@ func (n *Node) Submit(ctx context.Context, v api.SubmitInput) (engine.Submission
 	r := s.entries[v.RequestID]
 	if r != nil && r.hash != hash {
 		s.mu.Unlock()
-		return engine.SubmissionResult{}, apiErr(adapterError(engine.CodeConflict), false)
+		return engine.SubmissionResult{}, apiErr(adapterError(engineapi.CodeConflict), false)
 	}
 	if r == nil {
 		if len(s.entries) >= 1024 {
 			s.mu.Unlock()
-			return engine.SubmissionResult{}, apiErr(adapterError(engine.CodeResourceExhausted), false)
+			return engine.SubmissionResult{}, apiErr(adapterError(engineapi.CodeResourceExhausted), false)
 		}
 		workCtx, cancel := context.WithCancel(n.runCtx)
 		r = &submissionRecord{cancel: cancel, hash: hash, done: make(chan struct{})}
@@ -76,7 +77,7 @@ func (n *Node) Submit(ctx context.Context, v api.SubmitInput) (engine.Submission
 			defer s.wg.Done()
 			out, err := n.commitExplicit(workCtx, v)
 			if err != nil && out.RequestID == "" {
-				out = engine.SubmissionResult{RequestID: engine.RequestID(v.RequestID), Phase: engine.SubmissionFailed, Error: &engine.Error{Code: engine.Code(api.ReasonOf(err)), Message: "explicit submission failed"}}
+				out = engine.SubmissionResult{RequestID: engineapi.RequestID(v.RequestID), Phase: engineapi.SubmissionFailed, Error: &engine.Error{Code: engineapi.Code(api.ReasonOf(err)), Message: "explicit submission failed"}}
 			}
 			s.mu.Lock()
 			r.out, r.err, r.at = out, err, time.Now()
@@ -90,23 +91,23 @@ func (n *Node) Submit(ctx context.Context, v api.SubmitInput) (engine.Submission
 		case <-r.done:
 			return r.out, r.err
 		default:
-			return engine.SubmissionResult{RequestID: engine.RequestID(v.RequestID), Phase: engine.SubmissionProcessing}, nil
+			return engine.SubmissionResult{RequestID: engineapi.RequestID(v.RequestID), Phase: engineapi.SubmissionProcessing}, nil
 		}
 	}
 	select {
 	case <-r.done:
 		return r.out, r.err
 	case <-ctx.Done():
-		return engine.SubmissionResult{}, apiErr(adapterError(engine.CodeTimeout), false)
+		return engine.SubmissionResult{}, apiErr(adapterError(engineapi.CodeTimeout), false)
 	}
 }
-func deviceIDs(ids []string) []engine.DeviceID {
+func deviceIDs(ids []string) []engineapi.DeviceID {
 	if ids == nil {
 		return nil
 	}
-	out := make([]engine.DeviceID, len(ids))
+	out := make([]engineapi.DeviceID, len(ids))
 	for i, id := range ids {
-		out[i] = engine.DeviceID(id)
+		out[i] = engineapi.DeviceID(id)
 	}
 	return out
 }
@@ -121,17 +122,17 @@ func (n *Node) commitExplicit(ctx context.Context, v api.SubmitInput) (result en
 	var out engine.SubmissionResult
 	var err error
 	if v.HistoryID != "" && len(v.DeviceIDs) > 0 {
-		out, err = n.e.SendHistory(ctx, engine.SendHistoryRequest{
+		out, err = n.e.SendHistory(ctx, engineapi.SendHistoryRequest{
 			CancelOnContext: true,
-			RequestID:       engine.RequestID(v.RequestID),
-			HistoryID:       engine.HistoryID(v.HistoryID),
+			RequestID:       engineapi.RequestID(v.RequestID),
+			HistoryID:       engineapi.HistoryID(v.HistoryID),
 			DeviceIDs:       deviceIDs(v.DeviceIDs),
 		})
 		err = apiErr0(err)
 	} else {
 		out, err = n.commitExplicitContent(ctx, v)
 	}
-	if err == nil && out.SyncDisposition == engine.SyncQueued {
+	if err == nil && out.SyncDisposition == engineapi.SyncQueued {
 		info := "text"
 		for _, p := range v.Snapshot.Parts {
 			if p.Format == clip.PNG || clip.IsOriginalImage(p.Format) {
@@ -147,10 +148,10 @@ func (n *Node) commitExplicit(ctx context.Context, v api.SubmitInput) (result en
 }
 
 func (n *Node) commitExplicitContent(ctx context.Context, v api.SubmitInput) (engine.SubmissionResult, error) {
-	var h engine.ContentHandle
+	var h engineapi.ContentHandle
 	var err error
 	if v.HistoryID != "" {
-		h, err = n.e.RetainHistoryForSend(ctx, engine.HistoryID(v.HistoryID))
+		h, err = n.e.RetainHistoryForSend(ctx, engineapi.HistoryID(v.HistoryID))
 	} else {
 		input, inputErr := contentInput(v.Snapshot)
 		if inputErr != nil {
@@ -162,9 +163,9 @@ func (n *Node) commitExplicitContent(ctx context.Context, v api.SubmitInput) (en
 		return engine.SubmissionResult{}, apiErr(err, false)
 	}
 	defer func() { _ = n.e.ReleaseContent(context.Background(), h.LeaseID) }()
-	out, err := n.e.CommitContent(ctx, engine.CommitRequest{
+	out, err := n.e.CommitContent(ctx, engineapi.CommitRequest{
 		CancelOnContext: true,
-		RequestID:       engine.RequestID(v.RequestID),
+		RequestID:       engineapi.RequestID(v.RequestID),
 		LeaseID:         h.LeaseID,
 		DeviceIDs:       deviceIDs(v.DeviceIDs),
 		LocalOnly:       v.LocalOnly,
@@ -183,19 +184,19 @@ func (n *Node) CancelSubmission(ctx context.Context, id string) error {
 		r.cancel()
 	}
 	n.submissions.mu.Unlock()
-	err := n.e.CancelSubmission(ctx, engine.RequestID(id))
+	err := n.e.CancelSubmission(ctx, engineapi.RequestID(id))
 	if r != nil {
 		return nil
 	}
 	return apiErr0(err)
 }
 
-func traceOutcome(err error) (engine.DiagnosticResult, engine.Code) {
+func traceOutcome(err error) (engineapi.DiagnosticResult, engineapi.Code) {
 	if err == nil {
 		return "succeeded", ""
 	}
-	code := engine.Code(api.ReasonOf(err))
-	if code == engine.CodeCancelled {
+	code := engineapi.Code(api.ReasonOf(err))
+	if code == engineapi.CodeCancelled {
 		return "cancelled", code
 	}
 	return "failed", code

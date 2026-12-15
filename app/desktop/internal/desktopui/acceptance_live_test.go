@@ -28,6 +28,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/clipboardintegration"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -386,7 +387,7 @@ func scenarioDesktopLiveData(t *testing.T) {
 	}()
 	wait("adapter", func() bool {
 		c, e := client.Capabilities(ctx)
-		return e == nil && c.Host.Apply == engine.AbilityAvailable
+		return e == nil && c.Host.Apply == engineapi.AbilityAvailable
 	})
 	// RunRemote's command loop is ready once the clipboard read command succeeds.
 	wait("adapter commands", func() bool { _, e := client.Clipboard(ctx); return e == nil })
@@ -885,12 +886,12 @@ func checkHistorySendCancellation(t *testing.T, ctx context.Context, socket, his
 	})
 	peer := d.devices[1]
 	original := engine.Operation{
-		ID: "previous-send", Kind: engine.OperationSend, HistoryID: engine.HistoryID(historyID),
-		Phase:       engine.PhaseSending,
+		ID: "previous-send", Kind: engineapi.OperationSend, HistoryID: engineapi.HistoryID(historyID),
+		Phase:       engineapi.PhaseSending,
 		UpdatedAtMs: time.Now().Add(-time.Minute).UnixMilli(),
 		Targets: []engine.TargetStatus{
-			{BackendID: engine.BackendTailcat, TargetKind: engine.TargetDevice, TargetID: peer.id, PeerID: engine.DeviceID(peer.id), State: engine.TargetFailed},
-			{BackendID: engine.BackendTailcat, TargetKind: engine.TargetDevice, TargetID: "验收设备 B", State: engine.TargetSending, Progress: &engine.TransferProgress{BytesSent: 12, TotalBytes: 100}},
+			{BackendID: engineapi.BackendTailcat, TargetKind: engineapi.TargetDevice, TargetID: peer.id, PeerID: engineapi.DeviceID(peer.id), State: engineapi.TargetFailed},
+			{BackendID: engineapi.BackendTailcat, TargetKind: engineapi.TargetDevice, TargetID: "验收设备 B", State: engineapi.TargetSending, Progress: &engineapi.TransferProgress{BytesSent: 12, TotalBytes: 100}},
 		},
 	}
 	tt := ui.NewTesterWith(desktop.View, 1100, 720, ui.TesterOptions{Dark: true, Preferences: ui.Preferences{ReduceMotion: true, TextScale: 1}})
@@ -975,21 +976,21 @@ func checkHistorySendCancellation(t *testing.T, ctx context.Context, socket, his
 	tt.Key(0, ui.KeyEscape)
 	retryOp := original
 	retryOp.ID = "retry-progress"
-	retryOp.RequestID = engine.RequestID(requestID)
-	retryOp.Phase = engine.PhaseSending
+	retryOp.RequestID = engineapi.RequestID(requestID)
+	retryOp.Phase = engineapi.PhaseSending
 	retryOp.Outcome = ""
 	retryOp.UpdatedAtMs = time.Now().UnixMilli()
 	retryOp.Targets = []engine.TargetStatus{original.Targets[0]}
-	retryOp.Targets[0].State = engine.TargetSending
-	retryOp.Targets[0].Progress = &engine.TransferProgress{BytesSent: 42, TotalBytes: 100}
+	retryOp.Targets[0].State = engineapi.TargetSending
+	retryOp.Targets[0].Progress = &engineapi.TransferProgress{BytesSent: 42, TotalBytes: 100}
 	finishedOriginal := original
-	finishedOriginal.Phase = engine.PhaseCompleted
-	finishedOriginal.Outcome = engine.OutcomePartial
+	finishedOriginal.Phase = engineapi.PhaseCompleted
+	finishedOriginal.Outcome = engineapi.OutcomePartial
 	finishedOriginal.UpdatedAtMs = time.Now().UnixMilli()
 	finishedOriginal.Targets = slices.Clone(original.Targets)
-	finishedOriginal.Targets[1].State = engine.TargetSent
-	finishedOriginal.Targets[1].ReceiptStage = engine.ReceiptStageRemoteReceived
-	finishedOriginal.Targets[1].Progress = &engine.TransferProgress{BytesSent: 100, TotalBytes: 100}
+	finishedOriginal.Targets[1].State = engineapi.TargetSent
+	finishedOriginal.Targets[1].ReceiptStage = engineapi.ReceiptStageRemoteReceived
+	finishedOriginal.Targets[1].Progress = &engineapi.TransferProgress{BytesSent: 100, TotalBytes: 100}
 	progress := []engine.Operation{retryOp, finishedOriginal}
 	showOperations(progress)
 	captureHistoryRetryFrame(t, tt, "retry-02-delivery-progress")
@@ -1060,7 +1061,7 @@ func checkHistoryResend(ctx context.Context, t *testing.T, desktop *Desktop, cli
 		return ids
 	}
 	before := historyIDs()
-	checkSend := func(label string, want engine.SyncDisposition) engine.OperationID {
+	checkSend := func(label string, want engineapi.SyncDisposition) engineapi.OperationID {
 		t.Helper()
 		var input api.SubmitInput
 		select {
@@ -1076,14 +1077,14 @@ func checkHistoryResend(ctx context.Context, t *testing.T, desktop *Desktop, cli
 			t.Fatalf("%s sent another history row or device selection", label)
 		}
 		result, err := client.Submission(ctx, input.RequestID)
-		if err != nil || result.HistoryID != engine.HistoryID(historyID) || result.SyncDisposition != want {
+		if err != nil || result.HistoryID != engineapi.HistoryID(historyID) || result.SyncDisposition != want {
 			t.Fatalf("%s lost the original history ID or did not report %s: %+v, %v", label, want, result, err)
 		}
 		return result.OperationID
 	}
 
 	d.sendTo("all")
-	checkSend("Send to all devices", engine.SyncDisabled)
+	checkSend("Send to all devices", engineapi.SyncDisabled)
 	for _, node := range []*api.Client{remote, client} {
 		state, err := node.Config(ctx)
 		if err != nil {
@@ -1105,13 +1106,13 @@ func checkHistoryResend(ctx context.Context, t *testing.T, desktop *Desktop, cli
 	// Project the retained failed delivery that exposes Retry. The send after
 	// the click goes to the same real service as the Send to action.
 	d.live.opsByHistory[historyID] = engine.Operation{
-		ID: "retry-fixture", Kind: engine.OperationSend, HistoryID: engine.HistoryID(historyID),
-		Phase: engine.PhaseCompleted, Outcome: engine.OutcomeFailed,
+		ID: "retry-fixture", Kind: engineapi.OperationSend, HistoryID: engineapi.HistoryID(historyID),
+		Phase: engineapi.PhaseCompleted, Outcome: engineapi.OutcomeFailed,
 		UpdatedAtMs: time.Now().UnixMilli(),
 		Targets: []engine.TargetStatus{{
-			BackendID: engine.BackendTailcat, TargetKind: engine.TargetDevice,
-			TargetID: peerID, PeerID: engine.DeviceID(peerID), State: engine.TargetFailed,
-			Error: &engine.Error{Code: engine.CodeTimeout},
+			BackendID: engineapi.BackendTailcat, TargetKind: engineapi.TargetDevice,
+			TargetID: peerID, PeerID: engineapi.DeviceID(peerID), State: engineapi.TargetFailed,
+			Error: &engine.Error{Code: engineapi.CodeTimeout},
 		}},
 	}
 	tt := ui.NewTesterWith(desktop.View, 1100, 720, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, TextScale: 1}})
@@ -1126,9 +1127,9 @@ func checkHistoryResend(ctx context.Context, t *testing.T, desktop *Desktop, cli
 	if err := tt.Click("重试"); err != nil {
 		t.Fatal(err)
 	}
-	opID := checkSend("Retry", engine.SyncQueued)
+	opID := checkSend("Retry", engineapi.SyncQueued)
 	op, err := client.Operation(ctx, string(opID))
-	if err != nil || op.Outcome != engine.OutcomeSuccess || len(op.Targets) != 1 || op.Targets[0].ReceiptStage != engine.ReceiptStageRemoteReceived {
+	if err != nil || op.Outcome != engineapi.OutcomeSuccess || len(op.Targets) != 1 || op.Targets[0].ReceiptStage != engineapi.ReceiptStageRemoteReceived {
 		t.Fatalf("Retry did not receive confirmation from the paired service: outcome=%s, err=%v", op.Outcome, err)
 	}
 	spin("Retry receipt on the original delivery row", func() bool {

@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 )
 
@@ -59,7 +60,7 @@ func (i *invocation) change(expired string, apply func() error) error {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	if i.sealed {
-		return fault.New(fault.ResourceExpired, expired)
+		return fault.New(api.CodeResourceExpired, expired)
 	}
 	if i.fault == nil {
 		i.fault = apply()

@@ -8,85 +8,10 @@ import (
 
 	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/fault"
-	"github.com/uniclipboard/unic/engine/internal/ids"
-	"github.com/uniclipboard/unic/plugin/rpc"
 )
 
-// OperationKind is what an operation does.
-type OperationKind string
-
-const (
-	OperationPairing OperationKind = "pairing"
-	OperationSend    OperationKind = "send"
-	OperationReceive OperationKind = "receive"
-)
-
-// Phase is how far an operation is.
-type Phase string
-
-const (
-	PhaseResolving   Phase = "resolving"
-	PhaseConnecting  Phase = "connecting"
-	PhaseHandshaking Phase = "handshaking"
-	PhaseSucceeded   Phase = "succeeded"
-	PhaseFailed      Phase = "failed"
-	PhaseQueued      Phase = "queued"
-	PhaseSending     Phase = "sending"
-	PhaseReceiving   Phase = "receiving"
-	PhaseCompleted   Phase = "completed"
-)
-
-// PairingResult is the outcome of a successful pairing operation.
-type PairingResult struct {
-	PeerID                 ids.Device `json:"peer_id"`
-	Fingerprint            string     `json:"fingerprint"`
-	AwaitingLocalApproval  bool       `json:"awaiting_local_approval"`
-	AwaitingRemoteApproval bool       `json:"awaiting_remote_approval"`
-}
-
-// TargetState is how far content got towards one device.
-type TargetState string
-
-const (
-	TargetQueued      TargetState = "queued"
-	TargetSending     TargetState = "sending"
-	TargetSent        TargetState = "sent"
-	TargetDiscarded   TargetState = "discarded"
-	TargetFailed      TargetState = "failed"
-	TargetSuperseded  TargetState = "superseded"
-	TargetInterrupted TargetState = "interrupted"
-)
-
-func (t TargetState) Final() bool {
-	return t == TargetSent || t == TargetDiscarded || t == TargetFailed || t == TargetSuperseded || t == TargetInterrupted
-}
-
-// ReceiptStage records the highest verified delivery stage for one target.
-type ReceiptStage string
-
-const (
-	ReceiptStageLocalWritten    ReceiptStage = rpc.ReceiptLocalWritten
-	ReceiptStageRelayStored     ReceiptStage = "relay_stored"
-	ReceiptStageRemoteReceived  ReceiptStage = rpc.ReceiptRemoteReceived
-	ReceiptStageRemoteDiscarded ReceiptStage = rpc.ReceiptRemoteDiscarded
-)
-
-// TransportRoute identifies which transport path carried a target transfer.
-type TransportRoute string
-
-const (
-	RouteP2P       TransportRoute = "p2p"
-	RouteRelay     TransportRoute = "relay"
-	RouteHybrid    TransportRoute = "hybrid"
-	RouteLANDirect TransportRoute = "lan_direct"
-)
-
-// TransferProgress is the in-memory byte/part progress of one target transfer.
-type TransferProgress struct {
-	BytesSent  int64 `json:"bytes_sent"`
-	TotalBytes int64 `json:"total_bytes"`
-	PartIndex  int   `json:"part_index,omitempty"`
-	PartCount  int   `json:"part_count,omitempty"`
+func Final(t api.TargetState) bool {
+	return t == api.TargetSent || t == api.TargetDiscarded || t == api.TargetFailed || t == api.TargetSuperseded || t == api.TargetInterrupted
 }
 
 // BackendSubmissionResult is one backend's decision for a commit.
@@ -98,76 +23,37 @@ type BackendSubmissionResult struct {
 
 // TargetStatus is the progress towards one device.
 type TargetStatus struct {
-	BackendID      api.PluginID       `json:"backend_id,omitempty"`
-	TargetKind     api.SyncTargetKind `json:"target_kind,omitempty"`
-	TargetID       string             `json:"target_id,omitempty"`
-	PeerID         ids.Device         `json:"peer_id,omitempty"`
-	State          TargetState        `json:"state"`
-	TransportRoute TransportRoute     `json:"transport_route,omitempty"`
-	ReceiptStage   ReceiptStage       `json:"receipt_stage,omitempty"`
-	Progress       *TransferProgress  `json:"progress,omitempty"`
-	Error          *fault.Error       `json:"error,omitempty"`
-}
-
-// Outcome summarizes a finished send.
-type Outcome string
-
-const (
-	OutcomeSuccess    Outcome = "success"
-	OutcomePartial    Outcome = "partial"
-	OutcomeFailed     Outcome = "failed"
-	OutcomeSuperseded Outcome = "superseded"
-)
-
-// ReceiveState is the lifecycle state of an inbound transfer operation.
-type ReceiveState string
-
-const (
-	ReceiveReceiving ReceiveState = "receiving"
-	ReceiveCommitted ReceiveState = "committed"
-	ReceiveDiscarded ReceiveState = "discarded"
-	ReceiveFailed    ReceiveState = "failed"
-)
-
-// ReceiveProgress is the in-memory byte/part progress of one inbound transfer.
-type ReceiveProgress struct {
-	BytesReceived int64 `json:"bytes_received"`
-	TotalBytes    int64 `json:"total_bytes"`
-	PartIndex     int   `json:"part_index,omitempty"`
-	PartCount     int   `json:"part_count,omitempty"`
-}
-
-// ReceiveOperation tracks an in-flight or recently completed inbound peer transfer.
-type ReceiveOperation struct {
-	BackendID      api.PluginID    `json:"backend_id"`
-	PeerID         ids.Device      `json:"peer_id"`
-	State          ReceiveState    `json:"state"`
-	ContentKind    string          `json:"content_kind,omitempty"`
-	FileCount      int             `json:"file_count,omitempty"`
-	TransportRoute TransportRoute  `json:"transport_route,omitempty"`
-	Progress       ReceiveProgress `json:"progress"`
+	BackendID      api.PluginID          `json:"backend_id,omitempty"`
+	TargetKind     api.SyncTargetKind    `json:"target_kind,omitempty"`
+	TargetID       string                `json:"target_id,omitempty"`
+	PeerID         api.DeviceID          `json:"peer_id,omitempty"`
+	State          api.TargetState       `json:"state"`
+	TransportRoute api.TransportRoute    `json:"transport_route,omitempty"`
+	ReceiptStage   api.ReceiptStage      `json:"receipt_stage,omitempty"`
+	Progress       *api.TransferProgress `json:"progress,omitempty"`
+	Error          *fault.Error          `json:"error,omitempty"`
 }
 
 // Operation tracks an asynchronous request. It never contains the code or the
 // address that started it.
 type Operation struct {
-	ID          ids.Operation     `json:"id"`
-	RequestID   ids.Request       `json:"request_id"`
-	Kind        OperationKind     `json:"kind"`
-	HistoryID   ids.History       `json:"history_id,omitempty"`
-	CreatedAtMs int64             `json:"created_at_ms"`
-	UpdatedAtMs int64             `json:"updated_at_ms"`
-	Phase       Phase             `json:"phase"`
-	Pairing     *PairingResult    `json:"pairing,omitempty"`
-	Error       *fault.Error      `json:"error,omitempty"`
-	Targets     []TargetStatus    `json:"targets,omitempty"`
-	Outcome     Outcome           `json:"outcome,omitempty"`
-	Receive     *ReceiveOperation `json:"receive,omitempty"`
+	ID          api.OperationID       `json:"id"`
+	RequestID   api.RequestID         `json:"request_id"`
+	Kind        api.OperationKind     `json:"kind"`
+	HistoryID   api.HistoryID         `json:"history_id,omitempty"`
+	CreatedAtMs int64                 `json:"created_at_ms"`
+	UpdatedAtMs int64                 `json:"updated_at_ms"`
+	Phase       api.Phase             `json:"phase"`
+	Pairing     *api.PairingResult    `json:"pairing,omitempty"`
+	Error       *fault.Error          `json:"error,omitempty"`
+	Targets     []TargetStatus        `json:"targets,omitempty"`
+	Outcome     api.Outcome           `json:"outcome,omitempty"`
+	Receive     *api.ReceiveOperation `json:"receive,omitempty"`
 }
 
 // Done reports whether the operation reached a final phase.
 func (o Operation) Done() bool {
-	return o.Phase == PhaseSucceeded || o.Phase == PhaseFailed || o.Phase == PhaseCompleted
+	return o.Phase == api.PhaseSucceeded || o.Phase == api.PhaseFailed || o.Phase == api.PhaseCompleted
 }
 
 // Clone returns a deep copy of o.
@@ -202,45 +88,19 @@ func (o Operation) Clone() Operation {
 	return o
 }
 
-// Origin says where submitted content came from.
-type Origin string
-
 const (
-	OriginExplicit  Origin = "explicit"
-	OriginClipboard Origin = "clipboard"
-	OriginAutomatic Origin = "automatic"
-)
-
-type SubmissionPhase string
-
-const (
-	SubmissionProcessing SubmissionPhase = "processing"
-	SubmissionCommitted  SubmissionPhase = "committed"
-	SubmissionFailed     SubmissionPhase = "failed"
-)
-
-// SyncDisposition is the sync decision taken at commit.
-type SyncDisposition string
-
-const (
-	SyncNotRequested SyncDisposition = "not_requested"
-	SyncDisabled     SyncDisposition = "disabled"
-	SyncPolicyFilter SyncDisposition = "policy_filtered"
-	SyncNoTargets    SyncDisposition = "no_targets"
-	SyncNoBackend    SyncDisposition = "no_backend"
-	SyncQueued       SyncDisposition = "queued"
-	SyncFailed       SyncDisposition = "failed"
+	OriginAutomatic api.Origin = "automatic"
 )
 
 // SubmissionResult is a snapshot without content.
 type SubmissionResult struct {
 	Stage           string                    `json:"stage,omitempty"`
-	RequestID       ids.Request               `json:"request_id"`
-	Phase           SubmissionPhase           `json:"phase"`
-	ItemID          ids.Item                  `json:"item_id"`
-	HistoryID       ids.History               `json:"history_id,omitempty"`
-	SyncDisposition SyncDisposition           `json:"sync_disposition,omitempty"`
-	OperationID     ids.Operation             `json:"operation_id,omitempty"`
+	RequestID       api.RequestID             `json:"request_id"`
+	Phase           api.SubmissionPhase       `json:"phase"`
+	ItemID          api.ItemID                `json:"item_id"`
+	HistoryID       api.HistoryID             `json:"history_id,omitempty"`
+	SyncDisposition api.SyncDisposition       `json:"sync_disposition,omitempty"`
+	OperationID     api.OperationID           `json:"operation_id,omitempty"`
 	BackendResults  []BackendSubmissionResult `json:"backend_results,omitempty"`
 	SyncError       *fault.Error              `json:"sync_error,omitempty"`
 	Error           *fault.Error              `json:"error,omitempty"`
@@ -270,25 +130,8 @@ func (r SubmissionResult) Clone() SubmissionResult {
 	return r
 }
 
-// ActionExportFile describes a validated host-owned file export intent for one
-// source history part (effect="export_file").
-type ActionExportFile struct {
-	HistoryID     ids.History `json:"history_id"`
-	PartIndex     int         `json:"part_index"`
-	SuggestedName string      `json:"suggested_name"`
-	MIME          string      `json:"mime"`
-}
-
-// ActionEffect carries a bounded non-history result returned by RunAction.
-type ActionEffect struct {
-	Kind   string            `json:"kind"`
-	URL    string            `json:"url,omitempty"`
-	Notice string            `json:"notice,omitempty"`
-	Export *ActionExportFile `json:"export,omitempty"`
-}
-
-// Clone returns a deep copy of e.
-func (e *ActionEffect) Clone() *ActionEffect {
+// CloneEffect returns a deep copy of e.
+func CloneEffect(e *api.ActionEffect) *api.ActionEffect {
 	if e == nil {
 		return nil
 	}
@@ -305,13 +148,13 @@ type SubmissionEntry struct {
 	SubmissionResult
 	Done      chan struct{}
 	Cancel    context.CancelFunc
-	Effect    *ActionEffect
+	Effect    *api.ActionEffect
 	LocalOnly bool
 }
 
 // RequestIndex is the concrete passive request/operation lookup table shared
 // across domains under Runtime's publication lock.
-type RequestIndex = Index[ids.Request, ids.Operation, SubmissionEntry, Operation]
+type RequestIndex = Index[api.RequestID, api.OperationID, SubmissionEntry, Operation]
 
 func cloneFault(err *fault.Error) *fault.Error {
 	if err == nil {
@@ -337,14 +180,14 @@ func (s *SubmissionEntry) LegacyErr() *fault.Error {
 	switch {
 	case s.Error != nil:
 		return cloneFault(s.Error)
-	case s.SyncDisposition == SyncQueued || s.SyncDisposition == "":
+	case s.SyncDisposition == api.SyncQueued || s.SyncDisposition == "":
 		return nil
-	case s.SyncDisposition == SyncNoTargets:
-		return fault.New(fault.NoTargets, "no paired device is connected")
-	case s.SyncDisposition == SyncFailed:
+	case s.SyncDisposition == api.SyncNoTargets:
+		return fault.New(api.CodeNoTargets, "no paired device is connected")
+	case s.SyncDisposition == api.SyncFailed:
 		return cloneFault(s.SyncError)
 	}
-	return fault.New(fault.SyncDisabled, "sync is disabled for this content")
+	return fault.New(api.CodeSyncDisabled, "sync is disabled for this content")
 }
 
 // Wait blocks until the submission completes or ctx ends.
@@ -368,28 +211,6 @@ func (s *SubmissionEntry) WaitResult(ctx context.Context) (SubmissionResult, err
 	}
 	return r, nil
 }
-
-// WritebackGuard names the observation a future automatic writeback is bound to.
-type WritebackGuard struct {
-	Epoch    string
-	Sequence uint64
-}
-
-// ApplyKind says what an ActiveApply writes.
-type ApplyKind string
-
-const (
-	ApplyKindReceived ApplyKind = "received"
-	ApplyKindHistory  ApplyKind = "history"
-)
-
-// DeliveryMode describes how the receiver first admitted a delivery.
-type DeliveryMode string
-
-const (
-	DeliveryLive    DeliveryMode = "live"
-	DeliveryCatchup DeliveryMode = "catchup"
-)
 
 // CatchupClipboard captures local clipboard epoch/sequence and receive
 // generation for reconnect catch-up deferral checks.

@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 )
 
@@ -20,27 +21,27 @@ var (
 )
 
 // A Change is immutable while queued. Each reader receives its own objects.
-type Change[K, O any] struct {
+type Change struct {
 	Revision uint64
 	AtMs     int64
-	Kind     K
-	Objects  []O
+	Kind     api.EventKind
+	Objects  []api.ObjectRef
 }
 
 // Stream owns instance event revisions, subscription capacity, and bounded
 // per-reader queues. Publish, Revision and Subscribe are serialized with the
 // state snapshot under Runtime's publication boundary. Readers and cancellations
 // never need the publication lock.
-type Stream[K, O any] struct {
+type Stream struct {
 	maxReaders int
 	buffer     int
 	revision   uint64
 	mu         sync.Mutex
-	readers    map[*Reader[K, O]]struct{}
+	readers    map[*Reader]struct{}
 }
 
 // Configure sets the maximum concurrent subscriptions and per-reader buffer.
-func (s *Stream[K, O]) Configure(maxReaders, buffer int) {
+func (s *Stream) Configure(maxReaders, buffer int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.maxReaders = maxReaders
@@ -48,61 +49,61 @@ func (s *Stream[K, O]) Configure(maxReaders, buffer int) {
 }
 
 // Reader is one subscriber's bounded queue.
-type Reader[K, O any] struct {
-	stream *Stream[K, O]
-	queue  chan Change[K, O]
+type Reader struct {
+	stream *Stream
+	queue  chan Change
 	busy   atomic.Bool
 	end    error // protected by stream.mu
 }
 
-func (s *Stream[K, O]) Revision() uint64 { return s.revision }
+func (s *Stream) Revision() uint64 { return s.revision }
 
-func (s *Stream[K, O]) Count() int {
+func (s *Stream) Count() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return len(s.readers)
 }
 
 // Subscribe registers a new reader with the given buffer capacity.
-func (s *Stream[K, O]) Subscribe(buffer int) *Reader[K, O] {
+func (s *Stream) Subscribe(buffer int) *Reader {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.readers == nil {
-		s.readers = make(map[*Reader[K, O]]struct{})
+		s.readers = make(map[*Reader]struct{})
 	}
-	r := &Reader[K, O]{stream: s, queue: make(chan Change[K, O], buffer)}
+	r := &Reader{stream: s, queue: make(chan Change, buffer)}
 	s.readers[r] = struct{}{}
 	return r
 }
 
 // Subscription delivers events after an initial snapshot captured atomically
 // with registration under Runtime's publication boundary.
-type Subscription[S, K, O any] struct {
+type Subscription[S any] struct {
 	snapshot S
 	clone    func(S) S
-	reader   *Reader[K, O]
+	reader   *Reader
 }
 
 // SubscribeWithSnapshot enforces the subscription cap, captures the caller's
 // consistent state snapshot under the publication lock already held by the
 // caller, and registers the reader atomically at that snapshot revision.
-func SubscribeWithSnapshot[S, K, O any](s *Stream[K, O], snapshot func() (S, error), clone func(S) S) (*Subscription[S, K, O], error) {
+func SubscribeWithSnapshot[S any](s *Stream, snapshot func() (S, error), clone func(S) S) (*Subscription[S], error) {
 	s.mu.Lock()
 	full := s.maxReaders > 0 && len(s.readers) >= s.maxReaders
 	buf := s.buffer
 	s.mu.Unlock()
 	if full {
-		return nil, fault.New(fault.ResourceExhausted, "too many subscriptions")
+		return nil, fault.New(api.CodeResourceExhausted, "too many subscriptions")
 	}
 	st, err := snapshot()
 	if err != nil {
 		return nil, err
 	}
-	return &Subscription[S, K, O]{snapshot: st, clone: clone, reader: s.Subscribe(buf)}, nil
+	return &Subscription[S]{snapshot: st, clone: clone, reader: s.Subscribe(buf)}, nil
 }
 
 // Snapshot returns a copy of the state this subscription continues from.
-func (s *Subscription[S, K, O]) Snapshot() S {
+func (s *Subscription[S]) Snapshot() S {
 	if s.clone != nil {
 		return s.clone(s.snapshot)
 	}
@@ -111,32 +112,32 @@ func (s *Subscription[S, K, O]) Snapshot() S {
 
 // Next returns the next event change. On overflow it returns one ResyncRequired
 // fault and terminates; after Close it returns io.EOF.
-func (s *Subscription[S, K, O]) Next(ctx context.Context) (Change[K, O], error) {
+func (s *Subscription[S]) Next(ctx context.Context) (Change, error) {
 	if ctx == nil {
-		return Change[K, O]{}, fault.New(fault.InvalidArgument, "nil context")
+		return Change{}, fault.New(api.CodeInvalidArgument, "nil context")
 	}
 	change, err := s.reader.Next(ctx)
 	switch {
 	case err == nil:
 		return change, nil
 	case errors.Is(err, io.EOF):
-		return Change[K, O]{}, io.EOF
+		return Change{}, io.EOF
 	case errors.Is(err, ErrBusy):
-		return Change[K, O]{}, fault.New(fault.InUse, "another Next is waiting on this subscription")
+		return Change{}, fault.New(api.CodeInUse, "another Next is waiting on this subscription")
 	case errors.Is(err, ErrResync):
-		return Change[K, O]{}, fault.New(fault.ResyncRequired, "events were lost; subscribe again")
+		return Change{}, fault.New(api.CodeResyncRequired, "events were lost; subscribe again")
 	default:
-		return Change[K, O]{}, fault.Context(err)
+		return Change{}, fault.Context(err)
 	}
 }
 
 // Close ends the subscription and wakes any waiting Next. It is idempotent.
-func (s *Subscription[S, K, O]) Close() error {
+func (s *Subscription[S]) Close() error {
 	s.reader.Close()
 	return nil
 }
 
-func (s *Stream[K, O]) Publish(objects []O, kinds ...K) {
+func (s *Stream) Publish(objects []api.ObjectRef, kinds ...api.EventKind) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(s.readers) == 0 {
@@ -146,7 +147,7 @@ func (s *Stream[K, O]) Publish(objects []O, kinds ...K) {
 	owned := slices.Clone(objects)
 	for _, kind := range kinds {
 		s.revision++
-		change := Change[K, O]{s.revision, time.Now().UnixMilli(), kind, owned}
+		change := Change{s.revision, time.Now().UnixMilli(), kind, owned}
 		for r := range s.readers {
 			r.offer(change)
 		}
@@ -155,7 +156,7 @@ func (s *Stream[K, O]) Publish(objects []O, kinds ...K) {
 
 // Keep an overflowing reader registered until it is closed or observes
 // ErrResync. It still counts towards the subscription limit.
-func (r *Reader[K, O]) offer(change Change[K, O]) {
+func (r *Reader) offer(change Change) {
 	if r.end != nil {
 		return
 	}
@@ -166,7 +167,7 @@ func (r *Reader[K, O]) offer(change Change[K, O]) {
 	}
 }
 
-func (r *Reader[K, O]) finish(reason error) {
+func (r *Reader) finish(reason error) {
 	if r.end == nil {
 		close(r.queue)
 		for range r.queue {
@@ -175,7 +176,7 @@ func (r *Reader[K, O]) finish(reason error) {
 	r.end = reason
 }
 
-func (r *Reader[K, O]) Next(ctx context.Context) (change Change[K, O], err error) {
+func (r *Reader) Next(ctx context.Context) (change Change, err error) {
 	if !r.busy.CompareAndSwap(false, true) {
 		return change, ErrBusy
 	}
@@ -198,20 +199,20 @@ func (r *Reader[K, O]) Next(ctx context.Context) (change Change[K, O], err error
 	}
 	r.stream.mu.Unlock()
 	if err != nil {
-		return Change[K, O]{}, err
+		return Change{}, err
 	}
 	change.Objects = slices.Clone(change.Objects)
 	return change, nil
 }
 
-func (r *Reader[K, O]) Close() {
+func (r *Reader) Close() {
 	r.stream.mu.Lock()
 	defer r.stream.mu.Unlock()
 	r.finish(io.EOF)
 	delete(r.stream.readers, r)
 }
 
-func (s *Stream[K, O]) Close() {
+func (s *Stream) Close() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for r := range s.readers {

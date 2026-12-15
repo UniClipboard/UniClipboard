@@ -8,7 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 )
 
@@ -57,10 +57,10 @@ func (d *viewState) devicesUpdateIndicatorTone() *desktopkit.StatusTone {
 			continue
 		}
 		switch dev.syncCompatibility.Status {
-		case engine.SyncCompatibilityUpdatePeer:
+		case engineapi.SyncCompatibilityUpdatePeer:
 			warn := desktopkit.StatusWarning
 			return &warn
-		case engine.SyncCompatibilityUpdateLocal:
+		case engineapi.SyncCompatibilityUpdateLocal:
 			hasLocalUpdate = true
 		}
 	}

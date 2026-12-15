@@ -13,7 +13,6 @@ import (
 	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/fault"
-	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/engine/internal/observability"
 	"github.com/uniclipboard/unic/engine/internal/operations"
 	"github.com/uniclipboard/unic/engine/internal/transport/lan"
@@ -26,7 +25,7 @@ import (
 	"github.com/uniclipboard/unic/plugin/rpc"
 )
 
-var errReceiveDiscarded = fault.New(fault.Cancelled, "receive discarded by user")
+var errReceiveDiscarded = fault.New(api.CodeCancelled, "receive discarded by user")
 
 type pendingRecv struct {
 	adm       *Admission
@@ -34,7 +33,7 @@ type pendingRecv struct {
 	total     int64
 	fileCount int
 	timer     *time.Timer
-	route     delivery.TransportRoute
+	route     api.TransportRoute
 }
 
 // Compile-time check that *Service implements delivery.PeerInbound.
@@ -60,7 +59,7 @@ func (s *Service) CatchupBaseline() operations.CatchupClipboard {
 	return s.catchup.checkpoint(s.clip.CheckpointLocked())
 }
 
-func (s *Service) RememberCatchup(peer ids.Device, candidateID string, sourceSeq uint64, baseline operations.CatchupClipboard, traceID string, expiresAt time.Time) {
+func (s *Service) RememberCatchup(peer api.DeviceID, candidateID string, sourceSeq uint64, baseline operations.CatchupClipboard, traceID string, expiresAt time.Time) {
 	s.rt.Lock()
 	defer s.rt.Unlock()
 	s.catchup.remember(peer, catchupPending{
@@ -92,9 +91,9 @@ func (s *Service) OpenLANClip(ctx context.Context, b *delivery.PeerBackend, c *l
 
 func (s *Service) openReceive(ctx context.Context, b *delivery.PeerBackend, peer string, msg rpc.Clip, connID string, local *lan.Conn) (rpc.ReceiveGrant, error) {
 	discard := rpc.ReceiveGrant{Decision: rpc.DecisionDiscard}
-	var route delivery.TransportRoute
+	var route api.TransportRoute
 	if local != nil {
-		route = delivery.RouteLANDirect
+		route = api.RouteLANDirect
 	}
 	var total int64
 	var fileCount int
@@ -114,7 +113,7 @@ func (s *Service) openReceive(ctx context.Context, b *delivery.PeerBackend, peer
 		}
 		_, endTrace := s.startReceiveTrace(b.ID(), kind, msg.TraceParent)
 		s.finishReceiveTrace(&receiveTicket{backend: b.ID(), kind: kind, endTrace: endTrace}, outcome, code)
-		if code == fault.LimitExceeded {
+		if code == api.CodeLimitExceeded {
 			s.obs.RecordReceiveRejected(peer, string(b.ID()), string(route), kind, total, fileCount, audit.ReasonSizeLimit)
 			discard.Reason = rpc.CodeLimitExceeded
 		}
@@ -122,9 +121,9 @@ func (s *Service) openReceive(ctx context.Context, b *delivery.PeerBackend, peer
 	}
 	var evidence *audit.ReceiveTransfer
 	if s.obs.Recorder() != nil {
-		evidence = &audit.ReceiveTransfer{Route: string(delivery.RouteLANDirect), DeliveryMode: string(operations.DeliveryLive)}
+		evidence = &audit.ReceiveTransfer{Route: string(api.RouteLANDirect), DeliveryMode: string(api.DeliveryLive)}
 		if local == nil {
-			evidence.Route = string(delivery.RouteP2P)
+			evidence.Route = string(api.RouteP2P)
 			evidence.P2P = &audit.ReceivePath{Bytes: total, TransportPath: b.SendSessionPath(peer, connID)}
 		}
 	}
@@ -133,7 +132,7 @@ func (s *Service) openReceive(ctx context.Context, b *delivery.PeerBackend, peer
 		AuditTransfer: evidence,
 		CatchupID:     msg.ReconnectCandidate,
 		SendSeq:       uint64(msg.SendSeq), SendIntent: msg.SendIntent,
-		SourceApplication: msg.SourceApplication, TraceParent: msg.TraceParent, Backend: b.ID(), Source: ids.Device(peer), Origin: msg.Origin,
+		SourceApplication: msg.SourceApplication, TraceParent: msg.TraceParent, Backend: b.ID(), Source: api.DeviceID(peer), Origin: msg.Origin,
 		Transfer: msg.WireID, View: msg.Hash, Total: total, Parts: parts,
 	}
 	if local != nil {
@@ -146,14 +145,14 @@ func (s *Service) openReceive(ctx context.Context, b *delivery.PeerBackend, peer
 	}
 	var raw [32]byte
 	if _, err := rand.Read(raw[:]); err != nil {
-		adm.fail("", fault.New(fault.Internal, "receive id generation failed"))
+		adm.fail("", fault.New(api.CodeInternal, "receive id generation failed"))
 		return discard, rpc.NewError(rpc.CodeInternal)
 	}
 	id := hex.EncodeToString(raw[:])
 	pr := &pendingRecv{adm: adm, parts: msg.Parts, total: total, fileCount: fileCount, route: route}
 	pr.timer = time.AfterFunc(rpc.ReceiveOpenTTLMs*time.Millisecond, func() {
 		if s.takeRecv(id) != nil {
-			adm.fail("", fault.New(fault.Timeout, "receive grant expired"))
+			adm.fail("", fault.New(api.CodeTimeout, "receive grant expired"))
 		}
 	})
 	s.rx.mu.Lock()
@@ -187,10 +186,10 @@ func (s *Service) Receive(ctx context.Context, b *delivery.PeerBackend, receiveI
 		stop := context.AfterFunc(d.ctx, cancelRead)
 		defer stop()
 	}
-	opID := s.startReceiveRoute(operations.ReceiveOperation{
-		BackendID: b.ID(), PeerID: t.source, State: operations.ReceiveReceiving,
+	opID := s.startReceiveRoute(api.ReceiveOperation{
+		BackendID: b.ID(), PeerID: t.source, State: api.ReceiveReceiving,
 		ContentKind: string(t.kind), FileCount: pr.fileCount, TransportRoute: pr.route,
-		Progress: operations.ReceiveProgress{TotalBytes: pr.total, PartCount: len(pr.parts)},
+		Progress: api.ReceiveProgress{TotalBytes: pr.total, PartCount: len(pr.parts)},
 	}, t.route, func() {
 		cancelRead()
 		if d := t.claim.hedge; d != nil {
@@ -212,15 +211,15 @@ func (s *Service) Receive(ctx context.Context, b *delivery.PeerBackend, receiveI
 		t.auditTransfer.P2P.DurationMs = &duration
 	}
 	if errors.Is(err, wire.ErrClipCancelled) {
-		err = fault.New(fault.Cancelled, "cancelled by sender")
+		err = fault.New(api.CodeCancelled, "cancelled by sender")
 	}
 	outcome, err := pr.adm.finishBody(snap, dir, err)
 	switch {
 	case outcome == Discarded:
-		s.finishReceiveOp(opID, operations.ReceiveDiscarded, nil)
+		s.finishReceiveOp(opID, api.ReceiveDiscarded, nil)
 		return rpc.OutcomeDiscard, nil
 	case outcome.Committed():
-		s.finishReceiveOp(opID, operations.ReceiveCommitted, nil)
+		s.finishReceiveOp(opID, api.ReceiveCommitted, nil)
 		return rpc.OutcomeCommit, nil
 	}
 	if errors.Is(err, errReceiveHashMismatch) {
@@ -228,7 +227,7 @@ func (s *Service) Receive(ctx context.Context, b *delivery.PeerBackend, receiveI
 	} else if err == nil {
 		err = rpc.NewError(rpc.CodeUnavailable)
 	}
-	s.finishReceiveOp(opID, operations.ReceiveFailed, err)
+	s.finishReceiveOp(opID, api.ReceiveFailed, err)
 	return "", err
 }
 

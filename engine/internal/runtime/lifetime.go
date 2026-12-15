@@ -9,18 +9,8 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/fault"
-)
-
-const (
-	Created   = "created"
-	Starting  = "starting"
-	Running   = "running"
-	Stopping  = "stopping"
-	Stopped   = "stopped"
-	Closed    = "closed"
-	Active    = "active"
-	Suspended = "suspended"
 )
 
 // AdmissionClass classifies an incoming SDK call for lifecycle gating.
@@ -38,10 +28,10 @@ const (
 // Lifetime owns the Engine's publication mutex, lifecycle phases, admission
 // classes, run generation, settings revision, and shutdown drain.
 // Control serializes startup, suspension and teardown.
-type Lifetime[L, M ~string] struct {
+type Lifetime struct {
 	mu            sync.Mutex
-	phase         L
-	mode          M
+	phase         api.Lifecycle
+	mode          api.RuntimeState
 	closing       bool
 	settingsRev   uint64
 	netGen        uint64
@@ -63,10 +53,10 @@ type Lifetime[L, M ~string] struct {
 
 // New constructs a Lifetime that owns its publication mutex and starts at
 // settings revision 1, phase Created, mode Active.
-func New[L, M ~string]() *Lifetime[L, M] {
-	return &Lifetime[L, M]{
-		phase:       Created,
-		mode:        Active,
+func New() *Lifetime {
+	return &Lifetime{
+		phase:       api.LifecycleCreated,
+		mode:        api.RuntimeActive,
 		settingsRev: 1,
 		control:     make(chan struct{}, 1),
 		stopped:     make(chan struct{}),
@@ -75,78 +65,80 @@ func New[L, M ~string]() *Lifetime[L, M] {
 }
 
 // Lock acquires Runtime's publication boundary mutex.
-func (l *Lifetime[L, M]) Lock() { l.mu.Lock() }
+func (l *Lifetime) Lock() { l.mu.Lock() }
 
 // Unlock releases Runtime's publication boundary mutex.
-func (l *Lifetime[L, M]) Unlock() { l.mu.Unlock() }
+func (l *Lifetime) Unlock() { l.mu.Unlock() }
 
 // Mutex exposes the publication mutex only for leaf helpers that serialize
 // timers with publication during domain transitions.
-func (l *Lifetime[L, M]) Mutex() *sync.Mutex { return &l.mu }
+func (l *Lifetime) Mutex() *sync.Mutex { return &l.mu }
 
-func (l *Lifetime[L, M]) Phase() L     { return l.phase }
-func (l *Lifetime[L, M]) Mode() M      { return l.mode }
-func (l *Lifetime[L, M]) Active() bool { return l.phase == Running && l.mode == Active }
-func (l *Lifetime[L, M]) Stopping() bool {
-	return l.phase == Stopping || l.phase == Stopped || l.phase == Closed
+func (l *Lifetime) Phase() api.Lifecycle   { return l.phase }
+func (l *Lifetime) Mode() api.RuntimeState { return l.mode }
+func (l *Lifetime) Active() bool {
+	return l.phase == api.LifecycleRunning && l.mode == api.RuntimeActive
 }
-func (l *Lifetime[L, M]) Closing() bool              { return l.closing }
-func (l *Lifetime[L, M]) CanEditPlugins() bool       { return l.phase == Running && !l.closing }
-func (l *Lifetime[L, M]) Run() context.Context       { return l.run }
-func (l *Lifetime[L, M]) Transfers() context.Context { return l.transfers }
-func (l *Lifetime[L, M]) NetworkUp() bool            { return l.stopRun != nil }
-func (l *Lifetime[L, M]) Generation() uint64         { return l.generation.Load() }
-func (l *Lifetime[L, M]) Started() <-chan struct{}   { return l.started }
-func (l *Lifetime[L, M]) Stopped() <-chan struct{}   { return l.stopped }
+func (l *Lifetime) Stopping() bool {
+	return l.phase == api.LifecycleStopping || l.phase == api.LifecycleStopped || l.phase == api.LifecycleClosed
+}
+func (l *Lifetime) Closing() bool              { return l.closing }
+func (l *Lifetime) CanEditPlugins() bool       { return l.phase == api.LifecycleRunning && !l.closing }
+func (l *Lifetime) Run() context.Context       { return l.run }
+func (l *Lifetime) Transfers() context.Context { return l.transfers }
+func (l *Lifetime) NetworkUp() bool            { return l.stopRun != nil }
+func (l *Lifetime) Generation() uint64         { return l.generation.Load() }
+func (l *Lifetime) Started() <-chan struct{}   { return l.started }
+func (l *Lifetime) Stopped() <-chan struct{}   { return l.stopped }
 
 // SettingsRevision returns the current settings revision. Caller holds Lock().
-func (l *Lifetime[L, M]) SettingsRevision() uint64 { return l.settingsRev }
+func (l *Lifetime) SettingsRevision() uint64 { return l.settingsRev }
 
 // CheckSettingsRevision validates the caller's expected revision. Caller holds Lock().
-func (l *Lifetime[L, M]) CheckSettingsRevision(expected uint64) *fault.Error {
+func (l *Lifetime) CheckSettingsRevision(expected uint64) *fault.Error {
 	if expected != l.settingsRev {
-		return fault.New(fault.Conflict, "the settings changed; read them again")
+		return fault.New(api.CodeConflict, "the settings changed; read them again")
 	}
 	return nil
 }
 
 // AdvanceSettingsRevision increments and returns the settings revision. Caller holds Lock().
-func (l *Lifetime[L, M]) AdvanceSettingsRevision() uint64 {
+func (l *Lifetime) AdvanceSettingsRevision() uint64 {
 	l.settingsRev++
 	return l.settingsRev
 }
 
 // NetworkGeneration returns the current network change counter. Caller holds Lock().
-func (l *Lifetime[L, M]) NetworkGeneration() uint64 { return l.netGen }
+func (l *Lifetime) NetworkGeneration() uint64 { return l.netGen }
 
 // BumpNetworkGeneration increments the network change counter. Caller holds Lock().
-func (l *Lifetime[L, M]) BumpNetworkGeneration() uint64 {
+func (l *Lifetime) BumpNetworkGeneration() uint64 {
 	l.netGen++
 	return l.netGen
 }
 
 // NeedRunningLocked checks that the engine is Running and Active. Caller holds Lock().
-func (l *Lifetime[L, M]) NeedRunningLocked() *fault.Error {
-	if l.phase != Running {
-		return fault.New(fault.InvalidState, "the engine is not running")
+func (l *Lifetime) NeedRunningLocked() *fault.Error {
+	if l.phase != api.LifecycleRunning {
+		return fault.New(api.CodeInvalidState, "the engine is not running")
 	}
-	if l.mode == Suspended {
-		return fault.New(fault.Suspended, "the host suspended networking")
+	if l.mode == api.RuntimeSuspended {
+		return fault.New(api.CodeSuspended, "the host suspended networking")
 	}
 	return nil
 }
 
 // allowQueryInPhaseLocked is Runtime's sole decision for whether read-only
 // queries are admitted in the current lifecycle phase (before Close).
-func (l *Lifetime[L, M]) allowQueryInPhaseLocked() bool {
+func (l *Lifetime) allowQueryInPhaseLocked() bool {
 	return true
 }
 
 // Admit validates ctx and lifecycle admission rules under the publication lock.
 // The returned release function must be called when the admitted call returns.
-func (l *Lifetime[L, M]) Admit(ctx context.Context, class AdmissionClass) (func(), *fault.Error) {
+func (l *Lifetime) Admit(ctx context.Context, class AdmissionClass) (func(), *fault.Error) {
 	if ctx == nil {
-		return nil, fault.New(fault.InvalidArgument, "nil context")
+		return nil, fault.New(api.CodeInvalidArgument, "nil context")
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, fault.Context(err)
@@ -159,15 +151,15 @@ func (l *Lifetime[L, M]) Admit(ctx context.Context, class AdmissionClass) (func(
 	switch class {
 	case AdmitQuery:
 		if !l.allowQueryInPhaseLocked() {
-			return nil, fault.New(fault.InvalidState, "the engine is not in a state that allows queries")
+			return nil, fault.New(api.CodeInvalidState, "the engine is not in a state that allows queries")
 		}
 	case AdmitHistoryMutate, AdmitConfigMutate:
-		if l.phase != Created && l.phase != Running {
-			return nil, fault.New(fault.InvalidState, "the engine is not in a state that allows this")
+		if l.phase != api.LifecycleCreated && l.phase != api.LifecycleRunning {
+			return nil, fault.New(api.CodeInvalidState, "the engine is not in a state that allows this")
 		}
 	case AdmitHistoryContent:
-		if l.phase == Stopping || l.phase == Starting {
-			return nil, fault.New(fault.InvalidState, "the engine is not in a state that allows this")
+		if l.phase == api.LifecycleStopping || l.phase == api.LifecycleStarting {
+			return nil, fault.New(api.CodeInvalidState, "the engine is not in a state that allows this")
 		}
 	case AdmitLeaseRelease, AdmitMutation:
 		// Admitted until Close seals admission.
@@ -177,17 +169,17 @@ func (l *Lifetime[L, M]) Admit(ctx context.Context, class AdmissionClass) (func(
 }
 
 // AdmitWorkers accounts for background workers started while Running.
-func (l *Lifetime[L, M]) AdmitWorkers(n int) bool {
+func (l *Lifetime) AdmitWorkers(n int) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.phase != Running {
+	if l.phase != api.LifecycleRunning {
 		return false
 	}
 	l.Workers.Add(n)
 	return true
 }
 
-func (l *Lifetime[L, M]) Acquire(ctx context.Context) error {
+func (l *Lifetime) Acquire(ctx context.Context) error {
 	select {
 	case l.control <- struct{}{}:
 		return nil
@@ -196,32 +188,32 @@ func (l *Lifetime[L, M]) Acquire(ctx context.Context) error {
 	}
 }
 
-func (l *Lifetime[L, M]) Release() { <-l.control }
+func (l *Lifetime) Release() { <-l.control }
 
-func (l *Lifetime[L, M]) BeginStart(ctx context.Context) context.Context {
-	if l.phase != Created {
+func (l *Lifetime) BeginStart(ctx context.Context) context.Context {
+	if l.phase != api.LifecycleCreated {
 		return nil
 	}
 	ctx, l.startCancel = context.WithCancel(ctx)
-	l.phase = Starting
+	l.phase = api.LifecycleStarting
 	l.started = make(chan struct{})
 	return ctx
 }
 
 // FinishStart completes startup. A concurrent stop owns the transition once it
 // has cancelled startup.
-func (l *Lifetime[L, M]) FinishStart(success bool) bool {
+func (l *Lifetime) FinishStart(success bool) bool {
 	l.startCancel()
 	l.startCancel = nil
 	close(l.started)
-	if l.phase != Starting || !success {
+	if l.phase != api.LifecycleStarting || !success {
 		return false
 	}
-	l.phase = Running
+	l.phase = api.LifecycleRunning
 	return true
 }
 
-func (l *Lifetime[L, M]) SetMode(mode M) bool {
+func (l *Lifetime) SetMode(mode api.RuntimeState) bool {
 	if l.mode == mode {
 		return false
 	}
@@ -230,7 +222,7 @@ func (l *Lifetime[L, M]) SetMode(mode M) bool {
 }
 
 // Activate publishes one generation for the lifetime of the new run.
-func (l *Lifetime[L, M]) Activate(generation uint64, enabled bool) context.Context {
+func (l *Lifetime) Activate(generation uint64, enabled bool) context.Context {
 	l.run, l.stopRun = context.WithCancel(context.Background())
 	l.generation.Store(generation)
 	l.ResetTransfers(enabled)
@@ -241,7 +233,7 @@ func (l *Lifetime[L, M]) Activate(generation uint64, enabled bool) context.Conte
 var ErrSyncDisabled = errors.New("sync disabled")
 
 // ResetTransfers invalidates every previously captured transfer context.
-func (l *Lifetime[L, M]) ResetTransfers(enabled bool) {
+func (l *Lifetime) ResetTransfers(enabled bool) {
 	if l.run == nil {
 		return
 	}
@@ -256,19 +248,19 @@ func (l *Lifetime[L, M]) ResetTransfers(enabled bool) {
 
 // Retire makes the inactive state visible before cancellation can wake work.
 // The cancelled context remains available until the next activation.
-func (l *Lifetime[L, M]) Retire() context.CancelFunc {
+func (l *Lifetime) Retire() context.CancelFunc {
 	cancel := l.stopRun
 	l.stopRun = nil
 	l.generation.Store(0)
 	return cancel
 }
 
-func (l *Lifetime[L, M]) BeginStop() bool {
+func (l *Lifetime) BeginStop() bool {
 	switch l.phase {
-	case Created:
+	case api.LifecycleCreated:
 		l.FinishStop()
-	case Starting, Running:
-		l.phase = Stopping
+	case api.LifecycleStarting, api.LifecycleRunning:
+		l.phase = api.LifecycleStopping
 		if l.startCancel != nil {
 			l.startCancel()
 		}
@@ -278,13 +270,13 @@ func (l *Lifetime[L, M]) BeginStop() bool {
 	return true
 }
 
-func (l *Lifetime[L, M]) FinishStop() {
-	l.phase = Stopped
+func (l *Lifetime) FinishStop() {
+	l.phase = api.LifecycleStopped
 	close(l.stopped)
 }
 
 // BeginClose elects one finalizer. Waiting callers share its result.
-func (l *Lifetime[L, M]) BeginClose() bool {
+func (l *Lifetime) BeginClose() bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.closing {
@@ -294,10 +286,10 @@ func (l *Lifetime[L, M]) BeginClose() bool {
 	return true
 }
 
-func (l *Lifetime[L, M]) DrainCalls() { l.calls.Wait() }
-func (l *Lifetime[L, M]) MarkClosed() { l.phase = Closed }
+func (l *Lifetime) DrainCalls() { l.calls.Wait() }
+func (l *Lifetime) MarkClosed() { l.phase = api.LifecycleClosed }
 
-func (l *Lifetime[L, M]) FinishClose(storage, lock error) {
+func (l *Lifetime) FinishClose(storage, lock error) {
 	switch {
 	case storage != nil && lock != nil:
 		l.failure = "cannot confirm engine storage closure and lock release"
@@ -309,7 +301,7 @@ func (l *Lifetime[L, M]) FinishClose(storage, lock error) {
 	close(l.closed)
 }
 
-func (l *Lifetime[L, M]) WaitClosed(ctx context.Context) (string, error) {
+func (l *Lifetime) WaitClosed(ctx context.Context) (string, error) {
 	select {
 	case <-l.closed:
 		return l.failure, nil
@@ -320,7 +312,7 @@ func (l *Lifetime[L, M]) WaitClosed(ctx context.Context) (string, error) {
 
 // DrainCommits waits for publishers that passed their last authority check
 // before the retired run was cancelled.
-func (l *Lifetime[L, M]) DrainCommits() {
+func (l *Lifetime) DrainCommits() {
 	l.Commits.Lock()
 	l.Commits.Unlock() //nolint:gocritic,staticcheck // A writer lock is the barrier that drains admitted readers.
 }

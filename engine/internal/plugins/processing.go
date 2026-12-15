@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/plugin"
 	"github.com/uniclipboard/unic/plugin/rpc"
@@ -108,7 +109,7 @@ func (p *Patch) RemoveTag(tag string) error { return p.tag(tag, false) }
 func (p *Patch) tag(tag string, add bool) error {
 	return p.change(processingEnded, func() error {
 		if tag == "" || len(tag) > rpc.MaxTagBytes || !utf8.ValidString(tag) {
-			return fault.New(fault.InvalidArgument, "invalid tag")
+			return fault.New(api.CodeInvalidArgument, "invalid tag")
 		}
 		tags := p.policy.Tags
 		index, found := slices.BinarySearch(tags, tag)
@@ -118,7 +119,7 @@ func (p *Patch) tag(tag string, add bool) error {
 		case !add:
 			p.policy.Tags = slices.Delete(slices.Clone(tags), index, index+1)
 		case len(tags) >= rpc.MaxTags:
-			return fault.New(fault.LimitExceeded, "too many tags")
+			return fault.New(api.CodeLimitExceeded, "too many tags")
 		default:
 			p.policy.Tags = slices.Insert(tags, index, tag)
 		}
@@ -137,7 +138,7 @@ func (p *Patch) SetSync(v bool) error {
 func (p *Patch) SetExpire(v time.Duration) error {
 	return p.change(processingEnded, func() error {
 		if v <= 0 || v%time.Millisecond != 0 {
-			return fault.New(fault.InvalidArgument, "expiry must be positive whole milliseconds")
+			return fault.New(api.CodeInvalidArgument, "expiry must be positive whole milliseconds")
 		}
 		p.policy.ExpireAfter = v
 		return nil

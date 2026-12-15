@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"path/filepath"
 	"testing"
+
+	"github.com/uniclipboard/unic/engine/api"
 )
 
 func TestReceiveSequenceFailureKeepsEarlierHistory(t *testing.T) {
@@ -19,7 +21,7 @@ func TestReceiveSequenceFailureKeepsEarlierHistory(t *testing.T) {
 		s.Sync.Relay.Enabled = false
 	})
 	h := importText(t, b.e, "synthetic earlier local item")
-	prior, err := b.e.CommitContent(bg, CommitRequest{RequestID: "earlier-review-item", LeaseID: h.LeaseID, LocalOnly: true})
+	prior, err := b.e.CommitContent(bg, api.CommitRequest{RequestID: "earlier-review-item", LeaseID: h.LeaseID, LocalOnly: true})
 	if err != nil || prior.HistoryID == "" {
 		t.Fatalf("seed history: %v", err)
 	}
@@ -41,7 +43,7 @@ func TestReceiveSequenceFailureKeepsEarlierHistory(t *testing.T) {
 	if len(op.Targets) != 1 {
 		t.Fatalf("targets = %d", len(op.Targets))
 	}
-	if op.Targets[0].ReceiptStage == ReceiptStageRemoteReceived {
+	if op.Targets[0].ReceiptStage == api.ReceiptStageRemoteReceived {
 		t.Error("sender received remote_received even though the receiver rolled history back and published no receipt")
 	}
 }

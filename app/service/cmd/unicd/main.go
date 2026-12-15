@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
 	"github.com/uniclipboard/unic/internal/releaseinfo"
 	"github.com/uniclipboard/unic/internal/servicelaunch"
@@ -31,7 +32,7 @@ func main() {
 }
 
 func daemonMain() int {
-	if releaseinfo.Print(os.Stdout, "unicd", "cli", os.Args[1:], engine.SyncCompatibilityVersion) {
+	if releaseinfo.Print(os.Stdout, "unicd", "cli", os.Args[1:], engineapi.SyncCompatibilityVersion) {
 		return 0
 	}
 	mode, profile, ok := parseArgs(os.Args[1:])
@@ -66,7 +67,7 @@ func daemonMain() int {
 	if err := runDaemonPlatform(mode, login); err != nil {
 		logDaemonStderr("%v", err)
 		var engineError *engine.Error
-		if errors.As(err, &engineError) && engineError.Code == engine.CodeInUse {
+		if errors.As(err, &engineError) && engineError.Code == engineapi.CodeInUse {
 			return servicelifecycle.ExitDirectoryInUse
 		}
 		return 1

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/plugin/rpc"
 )
 
@@ -82,7 +83,7 @@ func TestRefreshConnectionsProjectsPathLatencyAndConnecting(t *testing.T) {
 	if err != nil || len(ds) != 1 || len(ds[0].Bindings) != 1 {
 		t.Fatalf("ListDevices: %+v %v", ds, err)
 	}
-	if ds[0].Bindings[0].Connection != Connecting {
+	if ds[0].Bindings[0].Connection != api.Connecting {
 		t.Fatalf("Connection = %q, want connecting", ds[0].Bindings[0].Connection)
 	}
 
@@ -112,12 +113,12 @@ func TestRefreshConnectionsProjectsPathLatencyAndConnecting(t *testing.T) {
 		t.Fatalf("refreshed = %+v", refreshed)
 	}
 	b := refreshed[0].Bindings[0]
-	if b.Connection != Connected || b.ConnectionPath != "direct" || b.LatencyMs != 7 || b.LastCheckedMs == 0 {
+	if b.Connection != api.Connected || b.ConnectionPath != "direct" || b.LatencyMs != 7 || b.LastCheckedMs == 0 {
 		t.Fatalf("unexpected refreshed binding: %+v", b)
 	}
 
 	// Unknown device ID must return CodeNotFound.
-	if _, err := na.e.RefreshConnections(bg, "nonexistent"); code(err) != CodeNotFound {
+	if _, err := na.e.RefreshConnections(bg, "nonexistent"); code(err) != api.CodeNotFound {
 		t.Fatalf("unknown device err = %v, want not_found", err)
 	}
 }

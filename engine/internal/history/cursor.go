@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/internal/store"
 )
@@ -77,21 +78,21 @@ func (h *Records) resume(query binding, token string) (cursor, *fault.Error) {
 	sum, err2 := enc.DecodeString(tag)
 	switch {
 	case !ok || err1 != nil || err2 != nil || !hmac.Equal(sum, h.mac(b)) || json.Unmarshal(b, &c) != nil:
-		return c, fault.New(fault.InvalidArgument, query.invalid)
+		return c, fault.New(api.CodeInvalidArgument, query.invalid)
 	case c.Inst != h.instance:
-		return c, fault.New(fault.ResourceExpired, query.expired)
+		return c, fault.New(api.CodeResourceExpired, query.expired)
 	case c.Filter != query.key:
-		return c, fault.New(fault.Conflict, query.conflict)
+		return c, fault.New(api.CodeConflict, query.conflict)
 	}
 	return c, nil
 }
 
-func (h *Records) next(c cursor, newest int64, last store.HistoryItem, order Sort) string {
+func (h *Records) next(c cursor, newest int64, last store.HistoryItem, order api.HistorySearchSort) string {
 	if c.Upper == 0 {
 		c.Upper = newest
 	}
 	c.After, c.AfterTime = last.Seq, last.OrderMs
-	if order == RecentUse {
+	if order == api.HistorySearchSortRecentUse {
 		c.AfterTime = last.RecentUseOrderMs()
 	}
 	return h.seal(c)

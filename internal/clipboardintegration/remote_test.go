@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/imagecapture"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -61,18 +62,18 @@ func startFakeAdapterServer(t *testing.T, failCapabilities bool) (*api.Client, *
 			fail := srv.failCapabilities
 			srv.mu.Unlock()
 			if fail {
-				reply.Error = &engine.Error{Code: engine.CodeUnavailable, Message: "unavailable"}
+				reply.Error = &engine.Error{Code: engineapi.CodeUnavailable, Message: "unavailable"}
 			}
 		case "received":
-			writeVal([]engine.ReceivedContent{})
+			writeVal([]engineapi.ReceivedContent{})
 		case "reconcile", "heartbeat", "close":
 		case "import":
-			writeVal(engine.ContentHandle{LeaseID: "lease-1"})
+			writeVal(engineapi.ContentHandle{LeaseID: "lease-1"})
 		case "release":
 		case "observe":
-			writeVal(engine.ObservationResult{})
+			writeVal(engineapi.ObservationResult{})
 		case "ready":
-			writeVal([]engine.ReceiptID{})
+			writeVal([]engineapi.ReceiptID{})
 		case "next":
 			select {
 			case <-r.Context().Done():
@@ -80,7 +81,7 @@ func startFakeAdapterServer(t *testing.T, failCapabilities bool) (*api.Client, *
 			}
 			writeVal(api.DesktopCommand{})
 		default:
-			reply.Error = &engine.Error{Code: engine.CodeUnsupported, Message: "unsupported"}
+			reply.Error = &engine.Error{Code: engineapi.CodeUnsupported, Message: "unsupported"}
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(reply)

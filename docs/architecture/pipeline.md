@@ -1,5 +1,11 @@
 ---
 paths:
+  - engine/api/clipboard.go
+  - engine/api/content.go
+  - engine/api/history.go
+  - engine/api/operations.go
+  - engine/api/settings.go
+  - engine/api/actions.go
   - internal/v1migration/
   - internal/mobilemigration/
   - bindings/mobile/migration.go
@@ -84,6 +90,13 @@ paths:
 Engine owns processing, commit, synchronization, local history and user-triggered Actions.
 
 ## Current behavior
+
+Clipboard, submission and history services consume shared [public data contracts](../contracts/engine-contract.md#public-data-contracts).
+Submission retains its own routing and history context. It copies selected
+targets before asynchronous work. History normalizes a private query before
+sorting filters. Receive copies the source application and part descriptors
+when building a snapshot. Subscription snapshots copy them again on each read
+because the subscription retains its initial state.
 
 The stage chain is Capture/Receive → Processing → Commit → Sync → Use → End.
 

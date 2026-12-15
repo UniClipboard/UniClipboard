@@ -37,17 +37,7 @@ func main() {
 	for _, tag := range []string{"", "unic_e2e"} {
 		old, oldAPI, baseline := sdk(before, tag)
 		current, api, findings := sdk(after, tag)
-		previous := old.Types
-		if oldAPI == nil && api != nil {
-			previous = relocatedSDK(old, api)
-		}
-		checkCompatibility(previous, current.Types)
-		if oldAPI != nil {
-			if api == nil {
-				log.Fatal("missing engine/api")
-			}
-			checkCompatibility(oldAPI, api)
-		}
+		checkSDK(old, current.Types, oldAPI, api)
 		for key, detail := range findings {
 			if _, found := baseline[key]; found {
 				if strings.HasPrefix(key, "A03 ") {
@@ -135,7 +125,8 @@ func sdk(dir, tag string) (*packages.Package, *types.Package, map[string]string)
 		if pkg.PkgPath == contractPath {
 			contract = pkg.Types
 			for dep := range pkg.Imports {
-				if strings.HasPrefix(dep, rootPrefix) {
+				// Existing public field types come from these two public SDKs.
+				if strings.HasPrefix(dep, rootPrefix) && dep != rootPrefix+"sourceapp" && dep != rootPrefix+"plugin" {
 					log.Fatalf("unexpected Engine dependency: %s imports %s", pkg.PkgPath, dep)
 				}
 			}

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/relayserver"
 )
 
@@ -55,19 +56,19 @@ func TestRelayInlineDownloadGrantE2E(t *testing.T) {
 			macTransport.SetBlocked(true)
 			waitUntil(t, 5*time.Second, "P2P disconnected", func() bool {
 				devices, _ := phone.ListDevices(ctx)
-				return len(devices) == 1 && len(devices[0].Bindings) > 0 && devices[0].Bindings[0].Connection != engine.Connected
+				return len(devices) == 1 && len(devices[0].Bindings) > 0 && devices[0].Bindings[0].Connection != engineapi.Connected
 			})
 
 			const text = "test clipboard encrypted through the live relay"
-			sendRelayDiagnosticText(t, ctx, phone, macID, "inline-download-"+tc.name, text, engine.TargetSent)
-			var received engine.HistoryID
+			sendRelayDiagnosticText(ctx, t, phone, macID, "inline-download-"+tc.name, text, engineapi.TargetSent)
+			var received engineapi.HistoryID
 			waitUntil(t, 5*time.Second, "Mac history", func() bool {
 				history, err := mac.ListHistory(ctx, engine.ListHistoryRequest{Limit: 10})
 				if err != nil {
 					return false
 				}
 				for _, item := range history.Items {
-					if item.Kind == engine.HistoryText && item.Origin.Kind == engine.OriginKindRemoteDevice && item.Origin.DeviceID == engine.DeviceID(phoneID) {
+					if item.Kind == engineapi.HistoryText && item.Origin.Kind == engineapi.OriginKindRemoteDevice && item.Origin.DeviceID == engineapi.DeviceID(phoneID) {
 						received = item.ID
 						return true
 					}

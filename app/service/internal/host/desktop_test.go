@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
@@ -302,7 +303,7 @@ func checkReceivedFileReveal(t *testing.T, b *host, path string) {
 		t.Fatal(err)
 	}
 	result, err = b.n.ExecuteAction(bg, id, HostOpenKeyReveal, api.ActionInput{})
-	if api.ReasonOf(err) != string(engine.CodeSourceChanged) || result.HostOpen != nil {
+	if api.ReasonOf(err) != string(engineapi.CodeSourceChanged) || result.HostOpen != nil {
 		t.Fatalf("missing received file must report a source change: %v", err)
 	}
 }

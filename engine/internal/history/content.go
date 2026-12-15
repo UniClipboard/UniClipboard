@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/internal/clip"
@@ -20,10 +21,10 @@ import (
 func Capacity(st *store.Store, maxStored, historyMax int64) (newMaxStored, newHistoryMax, storedFloor int64, failure *fault.Error) {
 	_, bytesFloor, floor, err := st.HistoryImportLimits()
 	if err != nil {
-		return 0, 0, 0, fault.New(fault.Unavailable, "cannot read history capacity")
+		return 0, 0, 0, fault.New(api.CodeUnavailable, "cannot read history capacity")
 	}
 	if historyMax < 0 {
-		return 0, 0, 0, fault.New(fault.InvalidArgument, "history options must not be negative")
+		return 0, 0, 0, fault.New(api.CodeInvalidArgument, "history options must not be negative")
 	}
 	maxStored = max(maxStored, floor)
 	if historyMax == 0 {
@@ -33,7 +34,7 @@ func Capacity(st *store.Store, maxStored, historyMax int64) (newMaxStored, newHi
 		historyMax = max(historyMax, bytesFloor)
 	}
 	if historyMax > maxStored {
-		return 0, 0, 0, fault.New(fault.InvalidArgument, "history MaxBytes must not exceed MaxStoredBytes")
+		return 0, 0, 0, fault.New(api.CodeInvalidArgument, "history MaxBytes must not exceed MaxStoredBytes")
 	}
 	return maxStored, historyMax, floor, nil
 }
@@ -69,16 +70,16 @@ func (h *Records) LoadContent(id string, forSend bool) (*content.Object, *fault.
 }
 
 // RetainContent materializes a record's content and hands the caller a lease.
-func (h *Records) RetainContent(id string, forSend bool) (content.Handle, *fault.Error) {
+func (h *Records) RetainContent(id string, forSend bool) (api.ContentHandle, *fault.Error) {
 	c, err := h.LoadContent(id, forSend)
 	if err != nil {
-		return content.Handle{}, err
+		return api.ContentHandle{}, err
 	}
 	return h.content.Give(c), nil
 }
 
 // ListFolder lists direct children of a stored directory-reference record.
-func (h *Records) ListFolder(ctx context.Context, id string, limit int) ([]content.FolderEntry, bool, error) {
+func (h *Records) ListFolder(ctx context.Context, id string, limit int) ([]api.FolderEntry, bool, error) {
 	c, err := h.LoadContent(id, false)
 	if err != nil {
 		return nil, false, err
@@ -86,11 +87,11 @@ func (h *Records) ListFolder(ctx context.Context, id string, limit int) ([]conte
 	defer h.content.Drop(c)
 	p := c.DirectoryPart(directory.ReferenceMIME)
 	if p == nil {
-		return nil, false, fault.New(fault.InvalidArgument, "the record is not a folder reference")
+		return nil, false, fault.New(api.CodeInvalidArgument, "the record is not a folder reference")
 	}
 	lister, ok := p.Source.(content.FolderLister)
 	if !ok {
-		return nil, false, fault.New(fault.SourceChanged, "the folder is unavailable")
+		return nil, false, fault.New(api.CodeSourceChanged, "the folder is unavailable")
 	}
 	return lister.ListFolder(ctx, limit)
 }
@@ -106,7 +107,7 @@ func (h *Records) retainPartsLocked(id string, forSend bool) (_ *content.Object,
 		return nil, nil, err
 	}
 	if forSend && it.SyncBlocked {
-		return nil, nil, fault.New(fault.SyncDisabled, "history synchronization is prohibited")
+		return nil, nil, fault.New(api.CodeSyncDisabled, "history synchronization is prohibited")
 	}
 	c := h.content.NewObject()
 	c.Source, c.Total = sourceapp.Decode(it.SourceApplication), it.TotalBytes
@@ -118,22 +119,22 @@ func (h *Records) retainPartsLocked(id string, forSend bool) (_ *content.Object,
 	var refs []unresolvedFile
 	var inline int64
 	for index, sp := range it.Parts {
-		p := &content.Part{Desc: content.PartDescriptor{ID: content.PartID("p" + strconv.Itoa(index+1)), Kind: content.PartRepresentation, MIME: sp.MIME, Size: sp.Size}}
+		p := &content.Part{Desc: api.PartDescriptor{ID: api.PartID("p" + strconv.Itoa(index+1)), Kind: api.PartRepresentation, MIME: sp.MIME, Size: sp.Size}}
 		c.Parts = append(c.Parts, p)
 		if sp.Kind == "file" {
-			p.Desc.Kind, p.Desc.Name = content.PartFile, sp.Name
+			p.Desc.Kind, p.Desc.Name = api.PartFile, sp.Name
 		}
 		cacheID, cached := strings.CutPrefix(sp.Ref, "cache:")
 		switch {
 		case sp.Kind == "file" && cached:
 			path, ok := h.content.Cache.Hold(cacheID)
 			if !ok {
-				return nil, nil, fault.New(fault.ResourceExpired, "cached file content is unavailable")
+				return nil, nil, fault.New(api.CodeResourceExpired, "cached file content is unavailable")
 			}
 			p.Cache, p.Path = cacheID, path
 		case sp.Kind == "file" && sp.Ref != "":
 			p.Desc.Referenced, p.Source = true, content.MissingSource{}
-			p.Meta = content.FileMeta{Size: sp.Size, Version: sp.Version}
+			p.Meta = api.FileMeta{Size: sp.Size, Version: sp.Version}
 			refs = append(refs, unresolvedFile{part: p, key: sp.Ref})
 		case sp.Blob != "" || sp.Kind == "file":
 			p.Path = filepath.Join(h.Dir, sp.Blob, BlobName(sp))
@@ -147,7 +148,7 @@ func (h *Records) retainPartsLocked(id string, forSend bool) (_ *content.Object,
 		}
 		if sp.MIME == directory.MIME && sp.Ref != "" {
 			if json.Unmarshal([]byte(sp.Ref), &p.TreeRoots) != nil {
-				return nil, nil, fault.New(fault.InvalidArgument, "invalid stored directory roots")
+				return nil, nil, fault.New(api.CodeInvalidArgument, "invalid stored directory roots")
 			}
 		}
 	}
@@ -163,14 +164,14 @@ func validateHistoryBlob(p *content.Part, stored store.HistoryPart) *fault.Error
 	}
 	info, err := os.Stat(p.Path)
 	if err != nil {
-		return fault.New(fault.ResourceExpired, "the stored content is gone")
+		return fault.New(api.CodeResourceExpired, "the stored content is gone")
 	}
 	if info.Size() < stored.Size {
-		return fault.New(fault.ResourceExpired, "the stored content is damaged")
+		return fault.New(api.CodeResourceExpired, "the stored content is damaged")
 	}
 	if clip.IsOriginalImage(stored.MIME) {
 		if info.Size() != stored.Size || !content.ValidOriginalImageDigest(stored.Version) {
-			return fault.New(fault.ResourceExpired, "the stored image is damaged")
+			return fault.New(api.CodeResourceExpired, "the stored image is damaged")
 		}
 		p.SHA256 = stored.Version
 	}

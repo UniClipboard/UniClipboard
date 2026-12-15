@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/plugins/builtinclassify"
 	"github.com/uniclipboard/unic/plugin"
 )
@@ -234,16 +235,16 @@ func TestCueActionOpenURLAndNotifyEffects(t *testing.T) {
 		t.Fatalf("engine.Start failed: %v", err)
 	}
 
-	commit := func(text, reqID string) engine.HistoryID {
+	commit := func(text, reqID string) engineapi.HistoryID {
 		t.Helper()
 		h, err := eng.ImportContent(ctx, engine.ContentInput{
-			Representations: []engine.RepresentationInput{{MIME: engine.MimeText, Reader: strings.NewReader(text), Size: int64(len(text))}},
+			Representations: []engineapi.RepresentationInput{{MIME: engine.MimeText, Reader: strings.NewReader(text), Size: int64(len(text))}},
 		})
 		if err != nil {
 			t.Fatalf("ImportContent failed: %v", err)
 		}
 		defer func() { _ = eng.ReleaseContent(ctx, h.LeaseID) }()
-		sub, err := eng.CommitContent(ctx, engine.CommitRequest{RequestID: engine.RequestID(reqID), LeaseID: h.LeaseID})
+		sub, err := eng.CommitContent(ctx, engineapi.CommitRequest{RequestID: engineapi.RequestID(reqID), LeaseID: h.LeaseID})
 		if err != nil {
 			t.Fatalf("CommitContent failed: %v", err)
 		}
@@ -252,7 +253,7 @@ func TestCueActionOpenURLAndNotifyEffects(t *testing.T) {
 
 	// open_url: https & mailto succeed without creating new history items.
 	hidHTTPS := commit("ok-https", "req-https")
-	res, err := eng.RunAction(ctx, engine.RunActionRequest{RequestID: "act-https", Key: "example.effects/open", HistoryID: hidHTTPS})
+	res, err := eng.RunAction(ctx, engineapi.RunActionRequest{RequestID: "act-https", Key: "example.effects/open", HistoryID: hidHTTPS})
 	if err != nil {
 		t.Fatalf("open_url https failed: %v", err)
 	}
@@ -261,7 +262,7 @@ func TestCueActionOpenURLAndNotifyEffects(t *testing.T) {
 	}
 
 	hidMail := commit("ok-mailto", "req-mail")
-	res, err = eng.RunAction(ctx, engine.RunActionRequest{RequestID: "act-mail", Key: "example.effects/open", HistoryID: hidMail})
+	res, err = eng.RunAction(ctx, engineapi.RunActionRequest{RequestID: "act-mail", Key: "example.effects/open", HistoryID: hidMail})
 	if err != nil || res.Effect == nil || res.Effect.URL != "mailto:hello@example.com" {
 		t.Fatalf("open_url mailto failed: res=%+v err=%v", res, err)
 	}
@@ -269,8 +270,8 @@ func TestCueActionOpenURLAndNotifyEffects(t *testing.T) {
 	// open_url rejects app schemes, javascript:, double call, and wrong method.
 	for i, text := range []string{"bad-app-scheme", "bad-js", "double", "wrong"} {
 		hid := commit(text, "req-bad-open-"+string(rune('a'+i)))
-		if _, err := eng.RunAction(ctx, engine.RunActionRequest{
-			RequestID: engine.RequestID("act-bad-open-" + string(rune('a'+i))),
+		if _, err := eng.RunAction(ctx, engineapi.RunActionRequest{
+			RequestID: engineapi.RequestID("act-bad-open-" + string(rune('a'+i))),
 			Key:       "example.effects/open",
 			HistoryID: hid,
 		}); err == nil {
@@ -284,7 +285,7 @@ func TestCueActionOpenURLAndNotifyEffects(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListHistory failed: %v", err)
 	}
-	res, err = eng.RunAction(ctx, engine.RunActionRequest{RequestID: "act-notice", Key: "example.effects/save", HistoryID: hidNotice})
+	res, err = eng.RunAction(ctx, engineapi.RunActionRequest{RequestID: "act-notice", Key: "example.effects/save", HistoryID: hidNotice})
 	if err != nil {
 		t.Fatalf("notify action failed: %v", err)
 	}
@@ -302,8 +303,8 @@ func TestCueActionOpenURLAndNotifyEffects(t *testing.T) {
 	// notify rejects multiline, overlong, and wrong method.
 	for i, text := range []string{"bad-multiline", "bad-long", "wrong"} {
 		hid := commit(text, "req-bad-notice-"+string(rune('a'+i)))
-		if _, err := eng.RunAction(ctx, engine.RunActionRequest{
-			RequestID: engine.RequestID("act-bad-notice-" + string(rune('a'+i))),
+		if _, err := eng.RunAction(ctx, engineapi.RunActionRequest{
+			RequestID: engineapi.RequestID("act-bad-notice-" + string(rune('a'+i))),
 			Key:       "example.effects/save",
 			HistoryID: hid,
 		}); err == nil {
@@ -401,21 +402,21 @@ return {
 		t.Fatalf("builtinclassify.New: %v", err)
 	}
 
-	var matches []engine.CueMatch
+	var matches []engineapi.CueMatch
 	eng, err := engine.New(ctx, engine.Options{
 		DataDir: cueTestDir(t),
 		Plugins: []engine.PluginInstance{
 			{Plugin: classifier, Builtin: true},
 			{Plugin: imgActor},
 		},
-		LuaPlugins: []engine.LuaPluginSpec{{
+		LuaPlugins: []engineapi.LuaPluginSpec{{
 			ID:           "example.jira",
 			Version:      "1.0.0",
 			APIVersion:   1,
 			Capabilities: []string{plugin.CapAction},
 			Source:       luaSource,
 		}},
-		OnCueMatch: func(m engine.CueMatch) {
+		OnCueMatch: func(m engineapi.CueMatch) {
 			matches = append(matches, m)
 		},
 	})
@@ -428,7 +429,7 @@ return {
 	}
 
 	// Zero-wake in-memory match: non-matching text returns no actions and never wakes plugin.
-	if got := eng.MatchCueActions(engine.CueMatchInput{
+	if got := eng.MatchCueActions(engineapi.CueMatchInput{
 		OriginKind: "remote_device",
 		ItemType:   "text",
 		Text:       "short",
@@ -438,7 +439,7 @@ return {
 	}
 
 	// Regex + byte-bound match returns open_issue (priority 120) ahead of save_note (priority 40).
-	got := eng.MatchCueActions(engine.CueMatchInput{
+	got := eng.MatchCueActions(engineapi.CueMatchInput{
 		OriginKind: "remote_device",
 		ItemType:   "text",
 		Text:       "Please review PROJ-42 today",
@@ -449,7 +450,7 @@ return {
 	}
 
 	// Exceeding max_bytes suppresses both text Cue actions.
-	if got := eng.MatchCueActions(engine.CueMatchInput{
+	if got := eng.MatchCueActions(engineapi.CueMatchInput{
 		OriginKind: "remote_device",
 		ItemType:   "text",
 		Text:       "PROJ-42 " + strings.Repeat("x", 300),
@@ -459,7 +460,7 @@ return {
 	}
 
 	// MIME match for image/png succeeds; image/jpeg does not.
-	if got := eng.MatchCueActions(engine.CueMatchInput{
+	if got := eng.MatchCueActions(engineapi.CueMatchInput{
 		OriginKind: "remote_device",
 		ItemType:   "image",
 		Formats:    []string{"image/png"},
@@ -467,7 +468,7 @@ return {
 	}); len(got) != 1 || got[0].Key != "example.img/upload" {
 		t.Fatalf("expected image/png MIME match, got %+v", got)
 	}
-	if got := eng.MatchCueActions(engine.CueMatchInput{
+	if got := eng.MatchCueActions(engineapi.CueMatchInput{
 		OriginKind: "remote_device",
 		ItemType:   "image",
 		Formats:    []string{"image/jpeg"},
@@ -481,7 +482,7 @@ return {
 
 	// End-to-end Lua execution of open_url and notify (without any processor).
 	h, err := eng.ImportContent(ctx, engine.ContentInput{
-		Representations: []engine.RepresentationInput{{
+		Representations: []engineapi.RepresentationInput{{
 			MIME:   engine.MimeText,
 			Reader: strings.NewReader("Check PROJ-99 please"),
 			Size:   20,
@@ -491,7 +492,7 @@ return {
 		t.Fatalf("ImportContent failed: %v", err)
 	}
 	defer func() { _ = eng.ReleaseContent(ctx, h.LeaseID) }()
-	sub, err := eng.CommitContent(ctx, engine.CommitRequest{
+	sub, err := eng.CommitContent(ctx, engineapi.CommitRequest{
 		RequestID: "req-lua-cue",
 		LeaseID:   h.LeaseID,
 	})
@@ -502,7 +503,7 @@ return {
 		t.Fatalf("unexpected OnCueMatch payload: %+v", matches)
 	}
 
-	openRes, err := eng.RunAction(ctx, engine.RunActionRequest{
+	openRes, err := eng.RunAction(ctx, engineapi.RunActionRequest{
 		RequestID: "act-lua-open",
 		Key:       "example.jira/open_issue",
 		HistoryID: sub.HistoryID,
@@ -511,7 +512,7 @@ return {
 		t.Fatalf("Lua open_url failed: res=%+v err=%v", openRes, err)
 	}
 
-	notifyRes, err := eng.RunAction(ctx, engine.RunActionRequest{
+	notifyRes, err := eng.RunAction(ctx, engineapi.RunActionRequest{
 		RequestID: "act-lua-notify",
 		Key:       "example.jira/save_note",
 		HistoryID: sub.HistoryID,

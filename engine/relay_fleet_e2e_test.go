@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/cloudauth"
 	"github.com/uniclipboard/unic/internal/plugins/tailcat"
 	"github.com/uniclipboard/unic/internal/relayclient"
@@ -217,14 +218,14 @@ func TestOfficialRelayFleetEndToEnd(t *testing.T) {
 	}
 
 	// An existing copy remains on East while the receiver is suspended.
-	if err := b.SetRuntimeState(ctx, engine.RuntimeSuspended); err != nil {
+	if err := b.SetRuntimeState(ctx, engineapi.RuntimeSuspended); err != nil {
 		t.Fatal(err)
 	}
 	const storedBeforeDrain = "stored before east drain"
 	queued := queueFleetText(t, a, bID, storedBeforeDrain)
 	waitUntil(t, 10*time.Second, "east copy stored before drain", func() bool {
 		op, err := a.GetOperation(ctx, queued)
-		return err == nil && op.Done() && len(op.Targets) == 1 && op.Targets[0].ReceiptStage == engine.ReceiptStageRelayStored
+		return err == nil && op.Done() && len(op.Targets) == 1 && op.Targets[0].ReceiptStage == engineapi.ReceiptStageRelayStored
 	})
 	eastDraining.Store(true)
 	expireFixtureDirectory(t, westManager)
@@ -239,7 +240,7 @@ func TestOfficialRelayFleetEndToEnd(t *testing.T) {
 	if _, err := eastManager.SetSession(session); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.SetRuntimeState(ctx, engine.RuntimeActive); err != nil {
+	if err := b.SetRuntimeState(ctx, engineapi.RuntimeActive); err != nil {
 		t.Fatal(err)
 	}
 	waitFleetText(t, a, b, aID, queued, storedBeforeDrain)
@@ -314,7 +315,7 @@ func waitFleetRoute(t *testing.T, host *engine.Engine, peer string, ready, onlin
 		for _, device := range devices {
 			if device.ID == peer && len(device.Bindings) > 0 {
 				binding := device.Bindings[0]
-				return binding.RelayRouteReady == ready && (binding.Connection == engine.Connected) == online
+				return binding.RelayRouteReady == ready && (binding.Connection == engineapi.Connected) == online
 			}
 		}
 		return false
@@ -326,31 +327,31 @@ func sendFleetText(t *testing.T, from, to *engine.Engine, fromID, toID, text str
 	waitFleetText(t, from, to, fromID, queueFleetText(t, from, toID, text), text)
 }
 
-func queueFleetText(t *testing.T, from *engine.Engine, toID, text string) engine.OperationID {
+func queueFleetText(t *testing.T, from *engine.Engine, toID, text string) engineapi.OperationID {
 	t.Helper()
 	ctx := t.Context()
 	content, err := from.ImportContent(ctx, engine.ContentInput{
-		Representations: []engine.RepresentationInput{{MIME: engine.MimeText, Size: int64(len(text)), Reader: strings.NewReader(text)}},
+		Representations: []engineapi.RepresentationInput{{MIME: engine.MimeText, Size: int64(len(text)), Reader: strings.NewReader(text)}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := from.CommitContent(ctx, engine.CommitRequest{
-		RequestID: engine.RequestID(text), LeaseID: content.LeaseID, DeviceIDs: []engine.DeviceID{engine.DeviceID(toID)},
+	result, err := from.CommitContent(ctx, engineapi.CommitRequest{
+		RequestID: engineapi.RequestID(text), LeaseID: content.LeaseID, DeviceIDs: []engineapi.DeviceID{engineapi.DeviceID(toID)},
 	})
-	if err != nil || result.SyncDisposition != engine.SyncQueued {
+	if err != nil || result.SyncDisposition != engineapi.SyncQueued {
 		t.Fatalf("relay submission result=%+v err=%v", result, err)
 	}
 	return result.OperationID
 }
 
-func waitFleetText(t *testing.T, from, to *engine.Engine, fromID string, operationID engine.OperationID, text string) {
+func waitFleetText(t *testing.T, from, to *engine.Engine, fromID string, operationID engineapi.OperationID, text string) {
 	t.Helper()
 	ctx := t.Context()
 	waitUntil(t, 10*time.Second, "encrypted relay delivery and receiver history", func() bool {
 		operation, err := from.GetOperation(ctx, operationID)
-		if err != nil || !operation.Done() || len(operation.Targets) != 1 || operation.Targets[0].TransportRoute != engine.RouteRelay ||
-			operation.Targets[0].ReceiptStage != engine.ReceiptStageRelayStored {
+		if err != nil || !operation.Done() || len(operation.Targets) != 1 || operation.Targets[0].TransportRoute != engineapi.RouteRelay ||
+			operation.Targets[0].ReceiptStage != engineapi.ReceiptStageRelayStored {
 			return false
 		}
 		page, err := to.ListHistory(ctx, engine.ListHistoryRequest{Limit: 20})
@@ -358,7 +359,7 @@ func waitFleetText(t *testing.T, from, to *engine.Engine, fromID string, operati
 			return false
 		}
 		for _, item := range page.Items {
-			if item.Origin.DeviceID != engine.DeviceID(fromID) {
+			if item.Origin.DeviceID != engineapi.DeviceID(fromID) {
 				continue
 			}
 			lease, err := to.RetainHistoryContent(ctx, item.ID)

@@ -65,7 +65,13 @@ prove a host write. History retention and content lease lifetime are
 separate. See the [pipeline](pipeline.md) and [Engine contract](../contracts/engine-contract.md).
 
 The [public data contracts](../contracts/engine-contract.md#public-data-contracts)
-live in `engine/api`. Delivery builds a fresh backend list under the runtime
+live in `engine/api`. Hosts and Engine services import this package directly for shared types and constants. The root SDK exposes operations and manages resource lifetimes.
+Runtime admission, clipboard writes and history queries use the same types
+as callers. The SDK and policy service attach their own validation methods
+to the field layout defined by `api.Settings`. The SDK translates internal
+errors. Each event reader copies queued object references before delivery.
+
+Delivery builds a fresh backend list under the runtime
 lock. The SDK returns that list directly. Receive validates the declared parts
 before admission and owns staging. On completion it copies representation
 bytes and records file metadata and paths. The SDK retains the inbox
@@ -74,8 +80,8 @@ methods and translates internal errors.
 ## 不变量
 
 - 应用依赖核心，根 `engine/`、`internal/`、`plugin/` 不得依赖任何 `app/*`。
-- Share a data type when the SDK and service agree on its semantics and representation. Keep separate models for distinct lifetimes, protocols, or error visibility. Keep `engine/api` independent of the runtime and internal packages.
-- `make arch-check BASE=<commit>` compares the public SDK, named type identity and internal dependencies under the default and `unic_e2e` builds. A03 rejects new one-to-one copies of exported SDK `*Request` values into untagged scalar structs with no methods and one internal parameter use. It matches direct conversions and field copies, including named scalar conversions. Existing matches are listed separately. A04 (single-use mappings), A05 (private delegates) and A06 (collection copies followed by allocations sized from the same field) prompt review only. These checks cover the loaded Go files and do not measure runtime cost.
+- Share a data type when the SDK and service agree on its semantics and representation. Keep separate models for distinct lifetimes, protocols, or error visibility. Keep `engine/api` independent of Engine runtime and services. Its only direct repository imports are the public `sourceapp` and `plugin` packages for existing field types.
+- `make arch-check BASE=<commit>` compares the public SDK, named type identity and internal dependencies under the default and `unic_e2e` builds. A03 rejects new one-to-one copies of exported `*Request` values from `engine` or `engine/api` into untagged scalar structs with no methods and one internal parameter use. It matches direct conversions and field copies, including named scalar conversions. Existing matches are listed separately. A04 (single-use mappings), A05 (private delegates) and A06 (collection copies followed by allocations sized from the same field) prompt review only. These checks cover the loaded Go files and do not measure runtime cost.
 - Application-specific Desktop packages live in `app/desktop/internal/`. The reusable native control package is `app/desktop/boardui`; it has no Engine or service ownership. Core packages and UI-free commands must not depend on either UI path. Cross-platform business capabilities use the public SDK or protocol. The existing migration exception is root `internal/v1migration/`.
 - `engine` 的传递依赖不得包含应用包、mygo、fsnotify、TOML 解析器、tailcat 会话层 `internal/session` 或传输层 `internal/tcnet`。`engine/boundary_test.go` 检查这条边界；内置后端由宿主显式装配。
 - 系统剪贴板、托盘、GUI、本机 HTTP/socket 服务和配置文件管理属于宿主；核心只接收类型化设置和宿主通过 SDK 提交的观察、应用结果。
@@ -86,6 +92,8 @@ methods and translates internal errors.
 
 | 路径 | 职责 |
 |---|---|
+| [`engine/api/`](../../engine/api/) | Shared IDs, codes, runtime state, settings, operations, clipboard, content, history, actions and observability data |
+| [`engine/api/devices.go`](../../engine/api/devices.go) | Device snapshots, binding policies, approval inputs, candidates, channels and pairing values |
 | [`engine/api/transfers.go`](../../engine/api/transfers.go) | Plugin instance ID, transport and target enums, backend status, and temporary transfer data |
 | `engine/engine.go`、`types.go`、`options.go` | 公开 SDK 入口、类型转换与各领域服务直接装配 |
 | `engine/internal/`（`runtime`、`events`、`policy`、`operations`、`content`、`observability`、`plugins`、`history`、`devices`、`delivery`、`submission`、`clipboard`、`receive`、`transport/{lan,relay}`、`fault`、`ids`） | 单向无环的 Engine 内部单所有者领域模块（由 `tools/enginecheck` 守卫） |

@@ -9,71 +9,15 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/internal/audit"
 	"github.com/uniclipboard/unic/plugin/rpc"
 )
 
-type (
-	DiagnosticStage       string
-	DiagnosticResult      string
-	DiagnosticBackend     string
-	DiagnosticContentKind string
-)
-
-// DiagnosticRecord contains only bounded categories, never content or IDs.
-type DiagnosticRecord struct {
-	Stage       DiagnosticStage
-	Result      DiagnosticResult
-	Backend     DiagnosticBackend
-	ContentKind DiagnosticContentKind
-	Code        fault.Code
-	Duration    time.Duration
-}
-
-// ProductEvent describes a completed product action using finite categories.
-type ProductEvent struct {
-	Name           string
-	Product        string
-	Result         string
-	Code           fault.Code
-	ContentKind    DiagnosticContentKind
-	ActionCategory string
-	SourceKind     string
-}
-
-// TraceSpanKind classifies a traced span using standard-library strings only.
-type TraceSpanKind string
-
-const (
-	TraceSpanInternal TraceSpanKind = "internal"
-	TraceSpanClient   TraceSpanKind = "client"
-	TraceSpanServer   TraceSpanKind = "server"
-	TraceSpanProducer TraceSpanKind = "producer"
-	TraceSpanConsumer TraceSpanKind = "consumer"
-)
-
-// TraceSpanSpec describes a bounded, allowlisted span started by Engine or its host.
-type TraceSpanSpec struct {
-	Name         string
-	Kind         TraceSpanKind
-	RemoteParent string
-	Backend      DiagnosticBackend
-	ContentKind  DiagnosticContentKind
-}
-
-// TraceSpanFinish supplies the terminal finite attributes of a span.
-type TraceSpanFinish struct {
-	Result         DiagnosticResult
-	Code           fault.Code
-	Backend        DiagnosticBackend
-	ContentKind    DiagnosticContentKind
-	ActionCategory string
-}
-
 // Tracer is an optional host-owned tracing hook using bounded attributes only.
 type Tracer interface {
-	StartSpan(ctx context.Context, spec TraceSpanSpec) (context.Context, func(TraceSpanFinish))
+	StartSpan(ctx context.Context, spec api.TraceSpanSpec) (context.Context, func(api.TraceSpanFinish))
 	InheritTrace(dst, src context.Context) context.Context
 	TraceParent(ctx context.Context) string
 }
@@ -82,7 +26,7 @@ type Tracer interface {
 func IsolatePanic() { _ = recover() }
 
 // NoopTraceEnd is a no-op span finish callback.
-func NoopTraceEnd(TraceSpanFinish) {}
+func NoopTraceEnd(api.TraceSpanFinish) {}
 
 var productSources = map[string]string{
 	"local_system":  "local",
@@ -98,7 +42,7 @@ func ProductSource(origin string) string {
 	return cmp.Or(productSources[origin], "unknown")
 }
 
-func DiagnosticBackendFor(id string, isTailcat bool) DiagnosticBackend {
+func DiagnosticBackendFor(id string, isTailcat bool) api.DiagnosticBackend {
 	if id == "" {
 		return "none"
 	}
@@ -108,7 +52,7 @@ func DiagnosticBackendFor(id string, isTailcat bool) DiagnosticBackend {
 	return "external"
 }
 
-func DiagnosticOutcome(err error) (DiagnosticResult, fault.Code) {
+func DiagnosticOutcome(err error) (api.DiagnosticResult, api.Code) {
 	if err != nil {
 		if failure := fault.As(err); failure != nil {
 			return FailureOutcome(failure.Code, false)
@@ -119,11 +63,11 @@ func DiagnosticOutcome(err error) (DiagnosticResult, fault.Code) {
 
 // FailureOutcome maps a fault code to a diagnostic outcome; inbound receive
 // admission distinguishes rejection from generic failure.
-func FailureOutcome(code fault.Code, receive bool) (DiagnosticResult, fault.Code) {
+func FailureOutcome(code api.Code, receive bool) (api.DiagnosticResult, api.Code) {
 	switch code {
-	case fault.Cancelled:
+	case api.CodeCancelled:
 		return "cancelled", code
-	case fault.LimitExceeded, fault.ResourceExhausted, fault.PermissionDenied:
+	case api.CodeLimitExceeded, api.CodeResourceExhausted, api.CodePermissionDenied:
 		if receive {
 			return "rejected", code
 		}
@@ -131,53 +75,53 @@ func FailureOutcome(code fault.Code, receive bool) (DiagnosticResult, fault.Code
 	return "failed", code
 }
 
-func ReceiveFailureOutcome(err error) (DiagnosticResult, fault.Code) {
+func ReceiveFailureOutcome(err error) (api.DiagnosticResult, api.Code) {
 	return FailureOutcome(ReceiveFailureCode(err), true)
 }
 
-var rpcFaultCodes = map[string]fault.Code{
-	rpc.CodeCancelled:       fault.Cancelled,
-	rpc.CodeTimeout:         fault.Timeout,
-	rpc.CodeInvalidArgument: fault.InvalidArgument,
-	rpc.CodeInvalidState:    fault.InvalidState,
-	rpc.CodeLimitExceeded:   fault.LimitExceeded,
-	rpc.CodeExhausted:       fault.ResourceExhausted,
-	rpc.CodePermission:      fault.PermissionDenied,
-	rpc.CodeInternal:        fault.Internal,
+var rpcFaultCodes = map[string]api.Code{
+	rpc.CodeCancelled:       api.CodeCancelled,
+	rpc.CodeTimeout:         api.CodeTimeout,
+	rpc.CodeInvalidArgument: api.CodeInvalidArgument,
+	rpc.CodeInvalidState:    api.CodeInvalidState,
+	rpc.CodeLimitExceeded:   api.CodeLimitExceeded,
+	rpc.CodeExhausted:       api.CodeResourceExhausted,
+	rpc.CodePermission:      api.CodePermissionDenied,
+	rpc.CodeInternal:        api.CodeInternal,
 }
 
-func ReceiveFailureCode(err error) fault.Code {
+func ReceiveFailureCode(err error) api.Code {
 	if ee, ok := errors.AsType[*fault.Error](err); ok && ee != nil {
 		return ee.Code
 	}
 	if errors.Is(err, context.Canceled) {
-		return fault.Cancelled
+		return api.CodeCancelled
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
-		return fault.Timeout
+		return api.CodeTimeout
 	}
 	if ne, ok := errors.AsType[net.Error](err); ok && ne.Timeout() {
-		return fault.Timeout
+		return api.CodeTimeout
 	}
 	if re, ok := errors.AsType[*rpc.Error](err); ok && re != nil {
-		return cmp.Or(rpcFaultCodes[re.Code], fault.Unavailable)
+		return cmp.Or(rpcFaultCodes[re.Code], api.CodeUnavailable)
 	}
-	return fault.Unavailable
+	return api.CodeUnavailable
 }
 
-var codeToReason = map[fault.Code]string{
-	fault.SyncDisabled:   audit.ReasonSyncDisabled,
-	fault.NoTargets:      audit.ReasonNoTargets,
-	fault.LimitExceeded:  audit.ReasonSizeLimit,
-	fault.Timeout:        audit.ReasonTimeout,
-	fault.Cancelled:      audit.ReasonCancelled,
-	fault.SourceChanged:  audit.ReasonSourceChanged,
-	fault.Unavailable:    audit.ReasonTransportError,
-	fault.Suspended:      audit.ReasonTransportError,
-	fault.LANUnreachable: audit.ReasonTransportError,
+var codeToReason = map[api.Code]string{
+	api.CodeSyncDisabled:   audit.ReasonSyncDisabled,
+	api.CodeNoTargets:      audit.ReasonNoTargets,
+	api.CodeLimitExceeded:  audit.ReasonSizeLimit,
+	api.CodeTimeout:        audit.ReasonTimeout,
+	api.CodeCancelled:      audit.ReasonCancelled,
+	api.CodeSourceChanged:  audit.ReasonSourceChanged,
+	api.CodeUnavailable:    audit.ReasonTransportError,
+	api.CodeSuspended:      audit.ReasonTransportError,
+	api.CodeLANUnreachable: audit.ReasonTransportError,
 }
 
-func MapCodeToReason(code fault.Code) string {
+func MapCodeToReason(code api.Code) string {
 	return cmp.Or(codeToReason[code], audit.ReasonUnknown)
 }
 
@@ -188,12 +132,12 @@ func FailureReason(failure *fault.Error) string {
 	return MapCodeToReason(failure.Code)
 }
 
-var applyCodeReasons = map[fault.Code]string{
-	fault.Conflict:         audit.ReasonClipboardConflict,
-	fault.PermissionDenied: audit.ReasonClipboardPermission,
+var applyCodeReasons = map[api.Code]string{
+	api.CodeConflict:         audit.ReasonClipboardConflict,
+	api.CodePermissionDenied: audit.ReasonClipboardPermission,
 }
 
-func ApplyReason(code fault.Code) string {
+func ApplyReason(code api.Code) string {
 	if code == "" {
 		return ""
 	}
@@ -203,22 +147,22 @@ func ApplyReason(code fault.Code) string {
 // PeerSendLog emits bounded structured peer-send stage timings.
 type PeerSendLog struct {
 	logger       *slog.Logger
-	backend      DiagnosticBackend
-	kind         DiagnosticContentKind
+	backend      api.DiagnosticBackend
+	kind         api.DiagnosticContentKind
 	started      time.Time
 	progressSeen bool
 }
 
-func NewPeerSendLog(logger *slog.Logger, backend DiagnosticBackend, kind DiagnosticContentKind, started time.Time) *PeerSendLog {
+func NewPeerSendLog(logger *slog.Logger, backend api.DiagnosticBackend, kind api.DiagnosticContentKind, started time.Time) *PeerSendLog {
 	return &PeerSendLog{logger: logger, backend: backend, kind: kind, started: started}
 }
 
-func (l *PeerSendLog) Backend() DiagnosticBackend  { return l.backend }
-func (l *PeerSendLog) Kind() DiagnosticContentKind { return l.kind }
-func (l *PeerSendLog) Started() time.Time          { return l.started }
-func (l *PeerSendLog) SetStarted(t time.Time)      { l.started = t }
+func (l *PeerSendLog) Backend() api.DiagnosticBackend  { return l.backend }
+func (l *PeerSendLog) Kind() api.DiagnosticContentKind { return l.kind }
+func (l *PeerSendLog) Started() time.Time              { return l.started }
+func (l *PeerSendLog) SetStarted(t time.Time)          { l.started = t }
 
-func (l *PeerSendLog) Queue(ctx context.Context, result DiagnosticResult, wait time.Duration) {
+func (l *PeerSendLog) Queue(ctx context.Context, result api.DiagnosticResult, wait time.Duration) {
 	l.record(ctx, "queue", wait, slog.String("result", string(result)))
 }
 

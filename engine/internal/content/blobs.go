@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 )
 
@@ -146,12 +147,12 @@ func blobDirSize(root string) int64 {
 func ReadBlob(path string, size int64) ([]byte, *fault.Error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, fault.New(fault.ResourceExpired, "the stored content is gone")
+		return nil, fault.New(api.CodeResourceExpired, "the stored content is gone")
 	}
 	defer func() { _ = f.Close() }()
 	buf := make([]byte, size)
 	if _, err := io.ReadFull(f, buf); err != nil {
-		return nil, fault.New(fault.ResourceExpired, "the stored content is damaged")
+		return nil, fault.New(api.CodeResourceExpired, "the stored content is damaged")
 	}
 	return buf, nil
 }
@@ -159,8 +160,8 @@ func ReadBlob(path string, size int64) ([]byte, *fault.Error) {
 // MissingSource stands in for a referenced file that cannot be resolved.
 type MissingSource struct{}
 
-func (MissingSource) Open(context.Context) (io.ReadCloser, FileMeta, error) {
-	return nil, FileMeta{}, fs.ErrNotExist
+func (MissingSource) Open(context.Context) (io.ReadCloser, api.FileMeta, error) {
+	return nil, api.FileMeta{}, fs.ErrNotExist
 }
 
 // Text reads a text representation for the processor view. An unavailable

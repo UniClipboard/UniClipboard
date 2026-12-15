@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -218,7 +219,7 @@ func (p perfProcess) series(index int) engine.AuditPluginPerfSeries {
 }
 
 func (s *Server) backgroundPerf(w http.ResponseWriter, r *http.Request) {
-	out := engine.AuditBackgroundPerfResult{Sessions: []engine.AuditBackgroundPerfWindow{}}
+	out := engineapi.AuditBackgroundPerfResult{Sessions: []engineapi.AuditBackgroundPerfWindow{}}
 	from, until := queryInt(r, "since_ms"), queryInt(r, "until_ms")
 	for _, age := range []time.Duration{time.Minute, 25 * time.Minute, 3 * time.Hour, 9 * time.Hour, 3 * 24 * time.Hour} {
 		window := backgroundWindow(s.started.Add(-age))
@@ -237,9 +238,9 @@ func (s *Server) backgroundPerf(w http.ResponseWriter, r *http.Request) {
 	reply(w, out)
 }
 
-func backgroundWindow(end time.Time) engine.AuditBackgroundPerfWindow {
+func backgroundWindow(end time.Time) engineapi.AuditBackgroundPerfWindow {
 	duration := 8 * time.Minute
-	window := engine.AuditBackgroundPerfWindow{
+	window := engineapi.AuditBackgroundPerfWindow{
 		Status: "completed", StartedAtMs: end.Add(-duration).UnixMilli(), EndedAtMs: end.UnixMilli(),
 		DurationMs: duration.Milliseconds(), SampleCount: 96, MemorySupported: true,
 	}
@@ -247,7 +248,7 @@ func backgroundWindow(end time.Time) engine.AuditBackgroundPerfWindow {
 		if p.id == "system.gui" || p.memory == 0 {
 			continue
 		}
-		proc := engine.AuditBackgroundPerfProcess{
+		proc := engineapi.AuditBackgroundPerfProcess{
 			ID: p.id, Name: p.name, Runtime: p.runtime, SampleCount: window.SampleCount,
 			AvgCPUPercent: p.cpu * .55, PeakCPUPercent: p.cpu, MemorySupported: true,
 			AvgMemoryBytes: p.memory * 9 / 10, PeakMemoryBytes: p.memory,

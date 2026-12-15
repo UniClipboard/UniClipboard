@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/plugins/tailcat"
 	"github.com/uniclipboard/unic/internal/relayserver"
 	"github.com/uniclipboard/unic/internal/wire"
@@ -297,8 +298,8 @@ func (c *deviceInfoConn) Read(p []byte) (int, error) {
 func TestOriginalImageLegacyPeerE2E(t *testing.T) {
 	trA, trB := newDeviceInfoTestTransport(t), newDeviceInfoTestTransport(t)
 	trA.stripOriginalImagesCap = true
-	a := newDeviceInfoNode(t, t.TempDir(), trA, DeviceInfo{Kind: DeviceKindComputer, OS: DeviceOSMacOS}, nil)
-	b := newDeviceInfoNode(t, t.TempDir(), trB, DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSAndroid}, nil)
+	a := newDeviceInfoNode(t, t.TempDir(), trA, api.DeviceInfo{Kind: api.DeviceKindComputer, OS: api.DeviceOSMacOS}, nil)
+	b := newDeviceInfoNode(t, t.TempDir(), trB, api.DeviceInfo{Kind: api.DeviceKindPhone, OS: api.DeviceOSAndroid}, nil)
 	start(t, a)
 	start(t, b)
 	pairTwo(t, a, b)
@@ -306,7 +307,7 @@ func TestOriginalImageLegacyPeerE2E(t *testing.T) {
 	if err := jpeg.Encode(&encoded, image.NewGray(image.Rect(0, 0, 16, 16)), nil); err != nil {
 		t.Fatal(err)
 	}
-	handle, err := a.e.ImportContent(bg, ContentInput{Representations: []RepresentationInput{{
+	handle, err := a.e.ImportContent(bg, ContentInput{Representations: []api.RepresentationInput{{
 		MIME: MimeJPEG, Size: int64(encoded.Len()), Reader: &encoded,
 	}}})
 	if err != nil {
@@ -318,8 +319,8 @@ func TestOriginalImageLegacyPeerE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	op := waitSend(t, a.e, id)
-	if len(op.Targets) != 1 || op.Targets[0].State != TargetFailed ||
-		op.Targets[0].Error == nil || op.Targets[0].Error.Code != CodeUnsupported ||
+	if len(op.Targets) != 1 || op.Targets[0].State != api.TargetFailed ||
+		op.Targets[0].Error == nil || op.Targets[0].Error.Code != api.CodeUnsupported ||
 		op.Targets[0].Error.Message != OriginalImageUpgradeMessage {
 		t.Fatalf("expected explicit unsupported target, got %+v", op.Targets)
 	}
@@ -336,8 +337,8 @@ func TestOriginalImageV2LegacyPeerE2E(t *testing.T) {
 	t.Cleanup(relay.Close)
 	trA, trB := newDeviceInfoTestTransport(t), newDeviceInfoTestTransport(t)
 	trA.stripOriginalImagesV2Cap = true
-	a := newDeviceInfoRelayNode(t, t.TempDir(), trA, DeviceInfo{Kind: DeviceKindComputer, OS: DeviceOSMacOS}, server.URL)
-	b := newDeviceInfoRelayNode(t, t.TempDir(), trB, DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSAndroid}, server.URL)
+	a := newDeviceInfoRelayNode(t, t.TempDir(), trA, api.DeviceInfo{Kind: api.DeviceKindComputer, OS: api.DeviceOSMacOS}, server.URL)
+	b := newDeviceInfoRelayNode(t, t.TempDir(), trB, api.DeviceInfo{Kind: api.DeviceKindPhone, OS: api.DeviceOSAndroid}, server.URL)
 	start(t, a)
 	start(t, b)
 	pairTwo(t, a, b)
@@ -349,7 +350,7 @@ func TestOriginalImageV2LegacyPeerE2E(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handle, err := a.e.ImportContent(bg, ContentInput{Representations: []RepresentationInput{{
+	handle, err := a.e.ImportContent(bg, ContentInput{Representations: []api.RepresentationInput{{
 		MIME: "image/gif", Size: int64(len(encoded)), Reader: bytes.NewReader(encoded),
 	}}})
 	if err != nil {
@@ -361,8 +362,8 @@ func TestOriginalImageV2LegacyPeerE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	op := waitSend(t, a.e, id)
-	if len(op.Targets) != 1 || op.Targets[0].State != TargetFailed ||
-		op.Targets[0].Error == nil || op.Targets[0].Error.Code != CodeUnsupported ||
+	if len(op.Targets) != 1 || op.Targets[0].State != api.TargetFailed ||
+		op.Targets[0].Error == nil || op.Targets[0].Error.Code != api.CodeUnsupported ||
 		op.Targets[0].Error.Message != OriginalImageUpgradeMessage {
 		t.Fatalf("expected v2 unsupported target, got %+v", op.Targets)
 	}
@@ -373,7 +374,7 @@ func TestOriginalImageV2LegacyPeerE2E(t *testing.T) {
 	if err := jpeg.Encode(&jpegBytes, image.NewGray(image.Rect(0, 0, 16, 16)), nil); err != nil {
 		t.Fatal(err)
 	}
-	legacy, err := a.e.ImportContent(bg, ContentInput{Representations: []RepresentationInput{{
+	legacy, err := a.e.ImportContent(bg, ContentInput{Representations: []api.RepresentationInput{{
 		MIME: MimeJPEG, Size: int64(jpegBytes.Len()), Reader: &jpegBytes,
 	}}})
 	if err != nil {
@@ -384,7 +385,7 @@ func TestOriginalImageV2LegacyPeerE2E(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sent := waitSend(t, a.e, legacyID); len(sent.Targets) != 1 || sent.Targets[0].State != TargetSent {
+	if sent := waitSend(t, a.e, legacyID); len(sent.Targets) != 1 || sent.Targets[0].State != api.TargetSent {
 		t.Fatalf("v1 image was rejected by v2 gate: %+v", sent.Targets)
 	}
 	beforeOffline := len(received(b.e))
@@ -394,15 +395,15 @@ func TestOriginalImageV2LegacyPeerE2E(t *testing.T) {
 	eventually(t, "legacy peer direct session closed with relay route retained", func() bool {
 		devices, err := a.e.ListDevices(bg)
 		return err == nil && len(devices) == 1 && len(devices[0].Bindings) == 1 &&
-			devices[0].Bindings[0].Connection != Connected && devices[0].Bindings[0].RelayRouteReady
+			devices[0].Bindings[0].Connection != api.Connected && devices[0].Bindings[0].RelayRouteReady
 	})
 	offlineID, err := submit(a.e, handle)
 	if err != nil {
 		t.Fatal(err)
 	}
 	offline := waitSend(t, a.e, offlineID)
-	if len(offline.Targets) != 1 || offline.Targets[0].State != TargetFailed ||
-		offline.Targets[0].Error == nil || offline.Targets[0].Error.Code != CodeUnsupported ||
+	if len(offline.Targets) != 1 || offline.Targets[0].State != api.TargetFailed ||
+		offline.Targets[0].Error == nil || offline.Targets[0].Error.Code != api.CodeUnsupported ||
 		offline.Targets[0].Error.Message != OriginalImageUpgradeMessage {
 		t.Fatalf("expected offline legacy route to reject v2 image, got %+v", offline.Targets)
 	}
@@ -414,8 +415,8 @@ func TestOriginalImageV2LegacyPeerE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	jpegSend := waitSend(t, a.e, jpegID)
-	if len(jpegSend.Targets) != 1 || jpegSend.Targets[0].State != TargetSent ||
-		jpegSend.Targets[0].TransportRoute != RouteRelay {
+	if len(jpegSend.Targets) != 1 || jpegSend.Targets[0].State != api.TargetSent ||
+		jpegSend.Targets[0].TransportRoute != api.RouteRelay {
 		t.Fatalf("v1 JPEG was rejected on offline relay route: %+v", jpegSend.Targets)
 	}
 	receipt, err := json.MarshalIndent(map[string]any{
@@ -488,7 +489,7 @@ func (p *deviceInfoTapPlugin) invokeRaw(connID, token string, info plugin.Device
 	}
 }
 
-func newDeviceInfoNode(t *testing.T, dir string, tr *deviceInfoTestTransport, info DeviceInfo, wrap func(*tailcat.Plugin) plugin.Plugin) node {
+func newDeviceInfoNode(t *testing.T, dir string, tr *deviceInfoTestTransport, info api.DeviceInfo, wrap func(*tailcat.Plugin) plugin.Plugin) node {
 	t.Helper()
 	tc := tailcat.NewOn(tr)
 	var p plugin.Plugin = tc
@@ -511,11 +512,11 @@ func newDeviceInfoNode(t *testing.T, dir string, tr *deviceInfoTestTransport, in
 	return node{e: e, dir: dir}
 }
 
-func newDeviceInfoRelayNode(t *testing.T, dir string, tr *deviceInfoTestTransport, info DeviceInfo, relayURL string) node {
+func newDeviceInfoRelayNode(t *testing.T, dir string, tr *deviceInfoTestTransport, info api.DeviceInfo, relayURL string) node {
 	t.Helper()
 	settings := DefaultSettings()
 	settings.Sync.LanDirect.Enabled = false
-	settings.Sync.Relay = RelaySyncSettings{Enabled: true, URL: relayURL, MaxBytes: 2 << 20}
+	settings.Sync.Relay = api.RelaySyncSettings{Enabled: true, URL: relayURL, MaxBytes: 2 << 20}
 	e, err := New(bg, Options{
 		DataDir: dir, LocalDeviceInfo: info, Settings: settings,
 		Plugins: []PluginInstance{{Plugin: tailcat.NewOn(tr), Builtin: true}},
@@ -537,7 +538,7 @@ func deliverTextAndWait(t *testing.T, from, to *Engine, text string) {
 			return false
 		}
 		op := waitSend(t, from, id)
-		if len(op.Targets) != 1 || op.Targets[0].State != TargetSent {
+		if len(op.Targets) != 1 || op.Targets[0].State != api.TargetSent {
 			return false
 		}
 		for i := 0; i < 20; i++ {
@@ -559,8 +560,8 @@ func TestPeerDeviceInfoE2EApprovalIsolationPersistenceAndUnpair(t *testing.T) {
 	trA := newDeviceInfoTestTransport(t)
 	trB := newDeviceInfoTestTransport(t)
 	dirA, dirB := t.TempDir(), t.TempDir()
-	a := newDeviceInfoNode(t, dirA, trA, DeviceInfo{Kind: DeviceKindComputer, OS: DeviceOSMacOS}, nil)
-	b := newDeviceInfoNode(t, dirB, trB, DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSAndroid}, nil)
+	a := newDeviceInfoNode(t, dirA, trA, api.DeviceInfo{Kind: api.DeviceKindComputer, OS: api.DeviceOSMacOS}, nil)
+	b := newDeviceInfoNode(t, dirB, trB, api.DeviceInfo{Kind: api.DeviceKindPhone, OS: api.DeviceOSAndroid}, nil)
 	start(t, a)
 	start(t, b)
 
@@ -572,13 +573,13 @@ func TestPeerDeviceInfoE2EApprovalIsolationPersistenceAndUnpair(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitOp(t, b.e, op, PhaseSucceeded)
+	waitOp(t, b.e, op, api.PhaseSucceeded)
 
 	// Pending state on both sides must omit device_info and send no control frame before mutual approval.
 	eventually(t, "pending visible on both sides", func() bool {
 		da, okA := listedDevice(a, b)
 		db, okB := listedDevice(b, a)
-		return okA && okB && da.Trust == DeviceTrustPending && db.Trust == DeviceTrustPending
+		return okA && okB && da.Trust == api.DeviceTrustPending && db.Trust == api.DeviceTrustPending
 	})
 	da, _ := listedDevice(a, b)
 	db, _ := listedDevice(b, a)
@@ -605,14 +606,14 @@ func TestPeerDeviceInfoE2EApprovalIsolationPersistenceAndUnpair(t *testing.T) {
 		da, okA := listedDevice(a, b)
 		db, okB := listedDevice(b, a)
 		return okA && okB && da.Info != nil && db.Info != nil &&
-			*da.Info == (DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSAndroid}) &&
-			*db.Info == (DeviceInfo{Kind: DeviceKindComputer, OS: DeviceOSMacOS})
+			*da.Info == (api.DeviceInfo{Kind: api.DeviceKindPhone, OS: api.DeviceOSAndroid}) &&
+			*db.Info == (api.DeviceInfo{Kind: api.DeviceKindComputer, OS: api.DeviceOSMacOS})
 	})
 
 	// Saving device_info must not bump device or binding revisions (only ApproveDevice incremented them by 1).
 	da, _ = listedDevice(a, b)
 	if compatibility := da.SyncCompatibility; compatibility == nil || compatibility.Status != "match" ||
-		compatibility.LocalVersion != SyncCompatibilityVersion || compatibility.PeerVersion != SyncCompatibilityVersion ||
+		compatibility.LocalVersion != api.SyncCompatibilityVersion || compatibility.PeerVersion != api.SyncCompatibilityVersion ||
 		compatibility.PeerVersionObservedMS == 0 || compatibility.PeerVersionCached {
 		t.Fatalf("approved peer sync compatibility = %+v", compatibility)
 	}
@@ -636,7 +637,7 @@ func TestPeerDeviceInfoE2EApprovalIsolationPersistenceAndUnpair(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if ev.Kind == EventDevices {
+		if ev.Kind == api.EventDevices {
 			for _, obj := range ev.Objects {
 				if obj.Type == "device" && obj.ID == da.ID {
 					sawDeviceEvent = true
@@ -650,24 +651,24 @@ func TestPeerDeviceInfoE2EApprovalIsolationPersistenceAndUnpair(t *testing.T) {
 	_ = a.e.Close(bg)
 
 	// Keep the loopback endpoints so either restarted device can dial its stored peer.
-	a2 := newDeviceInfoNode(t, dirA, trA, DeviceInfo{Kind: DeviceKindComputer, OS: DeviceOSMacOS}, nil)
-	a2.e.localSyncCompatibilityVersion = SyncCompatibilityVersion + 1
+	a2 := newDeviceInfoNode(t, dirA, trA, api.DeviceInfo{Kind: api.DeviceKindComputer, OS: api.DeviceOSMacOS}, nil)
+	a2.e.localSyncCompatibilityVersion = api.SyncCompatibilityVersion + 1
 	start(t, a2)
 
 	ds, err := a2.e.ListDevices(bg)
 	if err != nil || len(ds) != 1 || ds[0].Info == nil {
 		t.Fatalf("after restart offline peer lost device_info: %+v %v", ds, err)
 	}
-	if *ds[0].Info != (DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSAndroid}) {
+	if *ds[0].Info != (api.DeviceInfo{Kind: api.DeviceKindPhone, OS: api.DeviceOSAndroid}) {
 		t.Fatalf("persisted info = %+v", *ds[0].Info)
 	}
 	if compatibility := ds[0].SyncCompatibility; compatibility == nil || compatibility.Status != "update_peer" ||
-		compatibility.LocalVersion != SyncCompatibilityVersion+1 || compatibility.PeerVersion != SyncCompatibilityVersion ||
+		compatibility.LocalVersion != api.SyncCompatibilityVersion+1 || compatibility.PeerVersion != api.SyncCompatibilityVersion ||
 		compatibility.PeerVersionObservedMS != da.SyncCompatibility.PeerVersionObservedMS || !compatibility.PeerVersionCached {
 		t.Fatalf("offline peer sync compatibility after local upgrade = %+v", compatibility)
 	}
 
-	b2 := newDeviceInfoNode(t, dirB, trB, DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSAndroid}, nil)
+	b2 := newDeviceInfoNode(t, dirB, trB, api.DeviceInfo{Kind: api.DeviceKindPhone, OS: api.DeviceOSAndroid}, nil)
 	start(t, b2)
 	eventually(t, "both sides report the version difference after reconnect", func() bool {
 		peerA, okA := listedDevice(a2, b2)
@@ -680,8 +681,8 @@ func TestPeerDeviceInfoE2EApprovalIsolationPersistenceAndUnpair(t *testing.T) {
 	deliverTextAndWait(t, b2.e, a2.e, "sync-while-versions-differ")
 
 	_ = b2.e.Close(bg)
-	b3 := newDeviceInfoNode(t, dirB, trB, DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSAndroid}, nil)
-	b3.e.localSyncCompatibilityVersion = SyncCompatibilityVersion + 1
+	b3 := newDeviceInfoNode(t, dirB, trB, api.DeviceInfo{Kind: api.DeviceKindPhone, OS: api.DeviceOSAndroid}, nil)
+	b3.e.localSyncCompatibilityVersion = api.SyncCompatibilityVersion + 1
 	start(t, b3)
 	eventually(t, "both peers match after the other device upgrades", func() bool {
 		peerA, okA := listedDevice(a2, b3)
@@ -702,7 +703,7 @@ func TestPeerDeviceInfoE2EApprovalIsolationPersistenceAndUnpair(t *testing.T) {
 	}
 
 	// Restart B and re-join A -> pending on A must have Info == nil.
-	rejoining := newDeviceInfoNode(t, dirB, newDeviceInfoTestTransport(t), DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSAndroid}, nil)
+	rejoining := newDeviceInfoNode(t, dirB, newDeviceInfoTestTransport(t), api.DeviceInfo{Kind: api.DeviceKindPhone, OS: api.DeviceOSAndroid}, nil)
 	start(t, rejoining)
 	tk2, err := a2.e.ExportPairingTicket(bg)
 	if err != nil {
@@ -712,10 +713,10 @@ func TestPeerDeviceInfoE2EApprovalIsolationPersistenceAndUnpair(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitOp(t, rejoining.e, op2, PhaseSucceeded)
+	waitOp(t, rejoining.e, op2, api.PhaseSucceeded)
 	eventually(t, "re-paired device pending without stale device_info", func() bool {
 		d, ok := listedDevice(a2, rejoining)
-		return ok && d.Trust == DeviceTrustPending && d.Info == nil && d.SyncCompatibility == nil
+		return ok && d.Trust == api.DeviceTrustPending && d.Info == nil && d.SyncCompatibility == nil
 	})
 }
 
@@ -726,8 +727,8 @@ func TestPeerDeviceInfoE2ELegacyUpgradeAndMalformedFrames(t *testing.T) {
 		// Simulate an older peer B that does not advertise CapDeviceInfo.
 		trA.stripDeviceInfoCap.Store(true)
 		dirA, dirB := t.TempDir(), t.TempDir()
-		a := newDeviceInfoNode(t, dirA, trA, DeviceInfo{Kind: DeviceKindComputer, OS: DeviceOSLinux}, nil)
-		b := newDeviceInfoNode(t, dirB, trB, DeviceInfo{Kind: DeviceKindTablet, OS: DeviceOSiOS}, nil)
+		a := newDeviceInfoNode(t, dirA, trA, api.DeviceInfo{Kind: api.DeviceKindComputer, OS: api.DeviceOSLinux}, nil)
+		b := newDeviceInfoNode(t, dirB, trB, api.DeviceInfo{Kind: api.DeviceKindTablet, OS: api.DeviceOSiOS}, nil)
 		start(t, a)
 		start(t, b)
 		pairTwo(t, a, b)
@@ -743,13 +744,13 @@ func TestPeerDeviceInfoE2ELegacyUpgradeAndMalformedFrames(t *testing.T) {
 		_ = b.e.Close(bg)
 		trA.stripDeviceInfoCap.Store(false)
 		trB2 := newDeviceInfoTestTransport(t)
-		b2 := newDeviceInfoNode(t, dirB, trB2, DeviceInfo{Kind: DeviceKindTablet, OS: DeviceOSiOS}, nil)
+		b2 := newDeviceInfoNode(t, dirB, trB2, api.DeviceInfo{Kind: api.DeviceKindTablet, OS: api.DeviceOSiOS}, nil)
 		start(t, b2)
 		_ = a.e.NotifyNetworkChanged(bg)
 
 		eventually(t, "upgraded peer populates device_info without re-pairing", func() bool {
 			d, ok := listedDevice(a, b2)
-			return ok && d.Info != nil && *d.Info == (DeviceInfo{Kind: DeviceKindTablet, OS: DeviceOSiOS})
+			return ok && d.Info != nil && *d.Info == (api.DeviceInfo{Kind: api.DeviceKindTablet, OS: api.DeviceOSiOS})
 		})
 		deliverTextAndWait(t, b2.e, a.e, "upgraded-sync-ok")
 	})
@@ -760,8 +761,8 @@ func TestPeerDeviceInfoE2ELegacyUpgradeAndMalformedFrames(t *testing.T) {
 		trA.stripDeviceInfoCap.Store(true)
 		trA.queueInboundFrame(wire.DeviceInfo{T: "device_info", Kind: "phone", OS: "ios"})
 
-		a := newDeviceInfoNode(t, t.TempDir(), trA, DeviceInfo{Kind: DeviceKindComputer, OS: DeviceOSWindows}, nil)
-		b := newDeviceInfoNode(t, t.TempDir(), trB, DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSAndroid}, nil)
+		a := newDeviceInfoNode(t, t.TempDir(), trA, api.DeviceInfo{Kind: api.DeviceKindComputer, OS: api.DeviceOSWindows}, nil)
+		b := newDeviceInfoNode(t, t.TempDir(), trB, api.DeviceInfo{Kind: api.DeviceKindPhone, OS: api.DeviceOSAndroid}, nil)
 		start(t, a)
 		start(t, b)
 		pairTwo(t, a, b)
@@ -791,8 +792,8 @@ func TestPeerDeviceInfoE2ELegacyUpgradeAndMalformedFrames(t *testing.T) {
 		// 3. Duplicate valid-looking frame injected right after B's own valid report
 		trA.queueAfterDeviceInfoFrame(wire.DeviceInfo{T: "device_info", Kind: "tablet", OS: "windows"})
 
-		a := newDeviceInfoNode(t, t.TempDir(), trA, DeviceInfo{Kind: DeviceKindComputer, OS: DeviceOSLinux}, nil)
-		b := newDeviceInfoNode(t, t.TempDir(), trB, DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSAndroid}, nil)
+		a := newDeviceInfoNode(t, t.TempDir(), trA, api.DeviceInfo{Kind: api.DeviceKindComputer, OS: api.DeviceOSLinux}, nil)
+		b := newDeviceInfoNode(t, t.TempDir(), trB, api.DeviceInfo{Kind: api.DeviceKindPhone, OS: api.DeviceOSAndroid}, nil)
 		start(t, a)
 		start(t, b)
 		pairTwo(t, a, b)
@@ -800,11 +801,11 @@ func TestPeerDeviceInfoE2ELegacyUpgradeAndMalformedFrames(t *testing.T) {
 		// The bad frames are ignored, B's genuine frame is accepted once, and the duplicate is ignored.
 		eventually(t, "valid frame accepted amidst bad and duplicate frames", func() bool {
 			d, ok := listedDevice(a, b)
-			return ok && d.Info != nil && *d.Info == (DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSAndroid})
+			return ok && d.Info != nil && *d.Info == (api.DeviceInfo{Kind: api.DeviceKindPhone, OS: api.DeviceOSAndroid})
 		})
 		deliverTextAndWait(t, b.e, a.e, "sync-survives-malformed-device-info")
 		d, _ := listedDevice(a, b)
-		if d.Info == nil || *d.Info != (DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSAndroid}) {
+		if d.Info == nil || *d.Info != (api.DeviceInfo{Kind: api.DeviceKindPhone, OS: api.DeviceOSAndroid}) {
 			t.Fatalf("duplicate or malformed frame overwrote stored info: %+v", d.Info)
 		}
 	})
@@ -815,21 +816,21 @@ func TestPeerDeviceInfoE2ELegacyUpgradeAndMalformedFrames(t *testing.T) {
 		trA.setDeviceInfoReplacement(`{"t":"device_info","kind":"watch","os":"plan9","sync_compat_version":2}`)
 
 		dirA, dirB := t.TempDir(), t.TempDir()
-		a := newDeviceInfoNode(t, dirA, trA, DeviceInfo{Kind: DeviceKindComputer, OS: DeviceOSMacOS}, nil)
-		b := newDeviceInfoNode(t, dirB, trB, DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSAndroid}, nil)
+		a := newDeviceInfoNode(t, dirA, trA, api.DeviceInfo{Kind: api.DeviceKindComputer, OS: api.DeviceOSMacOS}, nil)
+		b := newDeviceInfoNode(t, dirB, trB, api.DeviceInfo{Kind: api.DeviceKindPhone, OS: api.DeviceOSAndroid}, nil)
 		start(t, a)
 		start(t, b)
 		pairTwo(t, a, b)
 
 		eventually(t, "unknown string values normalized to unknown", func() bool {
 			d, ok := listedDevice(a, b)
-			return ok && d.Info != nil && *d.Info == (DeviceInfo{Kind: DeviceKindUnknown, OS: DeviceOSUnknown}) &&
+			return ok && d.Info != nil && *d.Info == (api.DeviceInfo{Kind: api.DeviceKindUnknown, OS: api.DeviceOSUnknown}) &&
 				d.SyncCompatibility != nil && d.SyncCompatibility.Status == "update_local" && !d.SyncCompatibility.PeerVersionCached
 		})
 		original, _ := listedDevice(a, b)
 		_ = b.e.Close(bg)
 		trA.setDeviceInfoReplacement(`{"t":"device_info","kind":"tablet","os":"ios","sync_compat_version":0}`)
-		b2 := newDeviceInfoNode(t, dirB, newDeviceInfoTestTransport(t), DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSAndroid}, nil)
+		b2 := newDeviceInfoNode(t, dirB, newDeviceInfoTestTransport(t), api.DeviceInfo{Kind: api.DeviceKindPhone, OS: api.DeviceOSAndroid}, nil)
 		start(t, b2)
 		_ = a.e.NotifyNetworkChanged(bg)
 		deliverTextAndWait(t, b2.e, a.e, "sync-without-valid-version-report")
@@ -844,13 +845,13 @@ func TestPeerDeviceInfoE2ELegacyUpgradeAndMalformedFrames(t *testing.T) {
 			`{"t":"device_info","os":`,
 			`{"t":"device_info","os":"linux"}`,
 		)
-		b3 := newDeviceInfoNode(t, dirB, newDeviceInfoTestTransport(t), DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSAndroid}, nil)
+		b3 := newDeviceInfoNode(t, dirB, newDeviceInfoTestTransport(t), api.DeviceInfo{Kind: api.DeviceKindPhone, OS: api.DeviceOSAndroid}, nil)
 		start(t, b3)
 		_ = a.e.NotifyNetworkChanged(bg)
 
 		eventually(t, "valid report without a version replaces the prior report and recommends a peer update", func() bool {
 			d, ok := listedDevice(a, b3)
-			return ok && d.Info != nil && *d.Info == (DeviceInfo{Kind: DeviceKindUnknown, OS: DeviceOSLinux}) &&
+			return ok && d.Info != nil && *d.Info == (api.DeviceInfo{Kind: api.DeviceKindUnknown, OS: api.DeviceOSLinux}) &&
 				d.SyncCompatibility != nil && d.SyncCompatibility.Status == "update_peer" && d.SyncCompatibility.PeerVersion == 0 &&
 				!d.SyncCompatibility.PeerVersionCached &&
 				d.SyncCompatibility.PeerVersionObservedMS > original.SyncCompatibility.PeerVersionObservedMS
@@ -870,13 +871,13 @@ func TestPeerDeviceInfoE2ELegacyUpgradeAndMalformedFrames(t *testing.T) {
 		})
 
 		trA.setDeviceInfoReplacement()
-		b4 := newDeviceInfoNode(t, dirB, newDeviceInfoTestTransport(t), DeviceInfo{Kind: DeviceKindTablet, OS: DeviceOSiOS}, nil)
+		b4 := newDeviceInfoNode(t, dirB, newDeviceInfoTestTransport(t), api.DeviceInfo{Kind: api.DeviceKindTablet, OS: api.DeviceOSiOS}, nil)
 		start(t, b4)
 		_ = a.e.NotifyNetworkChanged(bg)
 		eventually(t, "peer upgrade clears the reminder without re-pairing", func() bool {
 			d, ok := listedDevice(a, b4)
 			return ok && d.SyncCompatibility != nil && d.SyncCompatibility.Status == "match" &&
-				d.SyncCompatibility.PeerVersion == SyncCompatibilityVersion && !d.SyncCompatibility.PeerVersionCached
+				d.SyncCompatibility.PeerVersion == api.SyncCompatibilityVersion && !d.SyncCompatibility.PeerVersionCached
 		})
 	})
 
@@ -884,28 +885,28 @@ func TestPeerDeviceInfoE2ELegacyUpgradeAndMalformedFrames(t *testing.T) {
 		trA := newDeviceInfoTestTransport(t)
 		trB := newDeviceInfoTestTransport(t)
 		dirA, dirB := t.TempDir(), t.TempDir()
-		a := newDeviceInfoNode(t, dirA, trA, DeviceInfo{Kind: DeviceKindComputer, OS: DeviceOSMacOS}, nil)
-		b := newDeviceInfoNode(t, dirB, trB, DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSAndroid}, nil)
+		a := newDeviceInfoNode(t, dirA, trA, api.DeviceInfo{Kind: api.DeviceKindComputer, OS: api.DeviceOSMacOS}, nil)
+		b := newDeviceInfoNode(t, dirB, trB, api.DeviceInfo{Kind: api.DeviceKindPhone, OS: api.DeviceOSAndroid}, nil)
 		start(t, a)
 		start(t, b)
 		pairTwo(t, a, b)
 
 		eventually(t, "initial device_info saved", func() bool {
 			d, ok := listedDevice(a, b)
-			return ok && d.Info != nil && *d.Info == (DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSAndroid})
+			return ok && d.Info != nil && *d.Info == (api.DeviceInfo{Kind: api.DeviceKindPhone, OS: api.DeviceOSAndroid})
 		})
 
 		// Inject a malformed JSON wire frame whose "t" cannot be parsed on the next session;
 		// ReadRaw rejects it per existing framing, closes that connection, and recovery preserves stored Info.
 		_ = b.e.Close(bg)
 		trA.queueInboundRaw([]byte(`{not-valid-json`))
-		b2 := newDeviceInfoNode(t, dirB, newDeviceInfoTestTransport(t), DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSAndroid}, nil)
+		b2 := newDeviceInfoNode(t, dirB, newDeviceInfoTestTransport(t), api.DeviceInfo{Kind: api.DeviceKindPhone, OS: api.DeviceOSAndroid}, nil)
 		start(t, b2)
 		_ = a.e.NotifyNetworkChanged(bg)
 
 		deliverTextAndWait(t, b2.e, a.e, "recovers-after-bad-framing")
 		d, ok := listedDevice(a, b2)
-		if !ok || d.Info == nil || *d.Info != (DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSAndroid}) {
+		if !ok || d.Info == nil || *d.Info != (api.DeviceInfo{Kind: api.DeviceKindPhone, OS: api.DeviceOSAndroid}) {
 			t.Fatalf("stored info lost or altered after bad frame recovery: %+v", d.Info)
 		}
 	})
@@ -917,11 +918,11 @@ func TestPeerDeviceInfoE2ESupersededAndRevokedLateCallbacks(t *testing.T) {
 	var tapA *deviceInfoTapPlugin
 	dirA, dirB := t.TempDir(), t.TempDir()
 
-	a := newDeviceInfoNode(t, dirA, trA, DeviceInfo{Kind: DeviceKindComputer, OS: DeviceOSMacOS}, func(tc *tailcat.Plugin) plugin.Plugin {
+	a := newDeviceInfoNode(t, dirA, trA, api.DeviceInfo{Kind: api.DeviceKindComputer, OS: api.DeviceOSMacOS}, func(tc *tailcat.Plugin) plugin.Plugin {
 		tapA = &deviceInfoTapPlugin{Plugin: tc}
 		return tapA
 	})
-	b := newDeviceInfoNode(t, dirB, trB, DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSAndroid}, nil)
+	b := newDeviceInfoNode(t, dirB, trB, api.DeviceInfo{Kind: api.DeviceKindPhone, OS: api.DeviceOSAndroid}, nil)
 	start(t, a)
 	start(t, b)
 	pairTwo(t, a, b)
@@ -929,7 +930,7 @@ func TestPeerDeviceInfoE2ESupersededAndRevokedLateCallbacks(t *testing.T) {
 	eventually(t, "initial device_info accepted", func() bool {
 		d, ok := listedDevice(a, b)
 		_, tapped := tapA.lastCaptured()
-		return ok && tapped && d.Info != nil && *d.Info == (DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSAndroid})
+		return ok && tapped && d.Info != nil && *d.Info == (api.DeviceInfo{Kind: api.DeviceKindPhone, OS: api.DeviceOSAndroid})
 	})
 	bID := string(selfID(b.e))
 	firstGrant, _ := tapA.lastCaptured()
@@ -938,15 +939,15 @@ func TestPeerDeviceInfoE2ESupersededAndRevokedLateCallbacks(t *testing.T) {
 	_ = b.e.Close(bg)
 	eventually(t, "peer disconnected", func() bool {
 		d, err := a.e.GetDevice(bg, bID)
-		return err == nil && len(d.Bindings) > 0 && d.Bindings[0].Connection != Connected
+		return err == nil && len(d.Bindings) > 0 && d.Bindings[0].Connection != api.Connected
 	})
 	tapA.invokeRaw(firstGrant.connID, firstGrant.token, plugin.DeviceInfo{Kind: "tablet", OS: "windows"})
-	if d, err := a.e.GetDevice(bg, bID); err != nil || d.Info == nil || *d.Info != (DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSAndroid}) {
+	if d, err := a.e.GetDevice(bg, bID); err != nil || d.Info == nil || *d.Info != (api.DeviceInfo{Kind: api.DeviceKindPhone, OS: api.DeviceOSAndroid}) {
 		t.Fatalf("late disconnected session report overwrote info: %+v %v", d.Info, err)
 	}
 
 	// 2. Reconnect B with updated info -> session s2 supersedes s1; late s1 callback cannot overwrite s2.
-	b2 := newDeviceInfoNode(t, dirB, newDeviceInfoTestTransport(t), DeviceInfo{Kind: DeviceKindTablet, OS: DeviceOSiOS}, nil)
+	b2 := newDeviceInfoNode(t, dirB, newDeviceInfoTestTransport(t), api.DeviceInfo{Kind: api.DeviceKindTablet, OS: api.DeviceOSiOS}, nil)
 	start(t, b2)
 	_ = a.e.NotifyNetworkChanged(bg)
 
@@ -954,12 +955,12 @@ func TestPeerDeviceInfoE2ESupersededAndRevokedLateCallbacks(t *testing.T) {
 		d, ok := listedDevice(a, b2)
 		secondGrant, tapped := tapA.lastCaptured()
 		return ok && tapped && secondGrant.connID != firstGrant.connID &&
-			d.Info != nil && *d.Info == (DeviceInfo{Kind: DeviceKindTablet, OS: DeviceOSiOS})
+			d.Info != nil && *d.Info == (api.DeviceInfo{Kind: api.DeviceKindTablet, OS: api.DeviceOSiOS})
 	})
 	secondGrant, _ := tapA.lastCaptured()
 
 	tapA.invokeRaw(firstGrant.connID, firstGrant.token, plugin.DeviceInfo{Kind: "computer", OS: "linux"})
-	if d, _ := listedDevice(a, b2); d.Info == nil || *d.Info != (DeviceInfo{Kind: DeviceKindTablet, OS: DeviceOSiOS}) {
+	if d, _ := listedDevice(a, b2); d.Info == nil || *d.Info != (api.DeviceInfo{Kind: api.DeviceKindTablet, OS: api.DeviceOSiOS}) {
 		t.Fatalf("superseded s1 report overwrote s2 info: %+v", d.Info)
 	}
 
@@ -974,12 +975,12 @@ func TestPeerDeviceInfoE2ESupersededAndRevokedLateCallbacks(t *testing.T) {
 	}
 	eventually(t, "revoked peer reconnects as pending", func() bool {
 		d, ok := listedDevice(a, b2)
-		return ok && d.Trust == DeviceTrustPending && len(d.Bindings) == 1 && d.Bindings[0].State == BindingPending
+		return ok && d.Trust == api.DeviceTrustPending && len(d.Bindings) == 1 && d.Bindings[0].State == api.BindingPending
 	})
 	tapA.invokeRaw(secondGrant.connID, secondGrant.token, plugin.DeviceInfo{Kind: "phone", OS: "android", SyncCompatVersion: 2})
 	pending, err := a.e.GetDevice(bg, bID)
-	if err != nil || pending.Trust != DeviceTrustPending || pending.Info != nil || pending.SyncCompatibility != nil ||
-		len(pending.Bindings) != 1 || pending.Bindings[0].State != BindingPending {
+	if err != nil || pending.Trust != api.DeviceTrustPending || pending.Info != nil || pending.SyncCompatibility != nil ||
+		len(pending.Bindings) != 1 || pending.Bindings[0].State != api.BindingPending {
 		t.Fatalf("late revoked session report changed the pending device: %+v %v", pending, err)
 	}
 	stored, err := a.e.st.Device(bID)

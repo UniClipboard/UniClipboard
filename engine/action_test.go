@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/submission"
 	"github.com/uniclipboard/unic/plugin"
 )
@@ -64,7 +65,7 @@ func historyTotal(t *testing.T, e *Engine) int {
 	return len(p.Items)
 }
 
-func historyText(t *testing.T, e *Engine, id HistoryID) string {
+func historyText(t *testing.T, e *Engine, id api.HistoryID) string {
 	t.Helper()
 	h, err := e.RetainHistoryContent(bg, id)
 	if err != nil {
@@ -78,18 +79,18 @@ func TestActionCommitsANewItemAndLeavesTheSource(t *testing.T) {
 	n := newContentNode(t, withActions("example.text", upperAction(nil)))
 	start(t, n)
 	src := commitText(t, n.e, "src", "hello")
-	r, err := n.e.RunAction(bg, RunActionRequest{RequestID: "run", Key: "example.text/upper", HistoryID: src.HistoryID})
+	r, err := n.e.RunAction(bg, api.RunActionRequest{RequestID: "run", Key: "example.text/upper", HistoryID: src.HistoryID})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.Phase != SubmissionCommitted || r.HistoryID == "" || r.HistoryID == src.HistoryID {
+	if r.Phase != api.SubmissionCommitted || r.HistoryID == "" || r.HistoryID == src.HistoryID {
 		t.Fatalf("%+v", r)
 	}
 	it, err := n.e.GetItem(bg, r.HistoryID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if it.Origin.Kind != OriginKindAction || it.Origin.PluginID != "example.text" || it.Kind != HistoryText {
+	if it.Origin.Kind != api.OriginKindAction || it.Origin.PluginID != "example.text" || it.Kind != api.HistoryText {
 		t.Fatalf("%+v", it.Origin)
 	}
 	if historyText(t, n.e, r.HistoryID) != "HELLO" || historyText(t, n.e, src.HistoryID) != "hello" {
@@ -112,7 +113,7 @@ func TestActionResultIsAnnotatedAndAlwaysPersisted(t *testing.T) {
 	))
 	start(t, n)
 	src := commitText(t, n.e, "src", "mail me@example.com")
-	r, err := n.e.RunAction(bg, RunActionRequest{RequestID: "run", Key: "example.text/upper", HistoryID: src.HistoryID})
+	r, err := n.e.RunAction(bg, api.RunActionRequest{RequestID: "run", Key: "example.text/upper", HistoryID: src.HistoryID})
 	if err != nil || r.HistoryID == "" {
 		t.Fatalf("%+v %v", r, err)
 	}
@@ -127,7 +128,7 @@ func TestActionRetriesNeverRunTwice(t *testing.T) {
 	n := newContentNode(t, withActions("example.text", upperAction(&calls)))
 	start(t, n)
 	src := commitText(t, n.e, "src", "hello")
-	req := RunActionRequest{RequestID: "once", Key: "example.text/upper", HistoryID: src.HistoryID}
+	req := api.RunActionRequest{RequestID: "once", Key: "example.text/upper", HistoryID: src.HistoryID}
 	a, err := n.e.RunAction(bg, req)
 	if err != nil {
 		t.Fatal(err)
@@ -140,7 +141,7 @@ func TestActionRetriesNeverRunTwice(t *testing.T) {
 		t.Fatal(got, err)
 	}
 	req.HistoryID = "other"
-	if _, err := n.e.RunAction(bg, req); code(err) != CodeConflict {
+	if _, err := n.e.RunAction(bg, req); code(err) != api.CodeConflict {
 		t.Fatalf("RequestID reused for another source: %v", err)
 	}
 	if historyTotal(t, n.e) != 2 {
@@ -170,11 +171,11 @@ func TestActionFailuresLeaveNothingBehind(t *testing.T) {
 	))
 	start(t, n)
 	src := commitText(t, n.e, "src", "hello")
-	want := map[string]Code{"error": CodeInternal, "panic": CodeInternal, "none": CodeInvalidArgument, "twice": CodeInvalidArgument,
-		"empty": CodeInvalidArgument, "badutf8": CodeInvalidArgument, "slow": CodeTimeout, "ignored": CodeInvalidArgument}
+	want := map[string]api.Code{"error": api.CodeInternal, "panic": api.CodeInternal, "none": api.CodeInvalidArgument, "twice": api.CodeInvalidArgument,
+		"empty": api.CodeInvalidArgument, "badutf8": api.CodeInvalidArgument, "slow": api.CodeTimeout, "ignored": api.CodeInvalidArgument}
 	for id, c := range want {
-		r, err := n.e.RunAction(bg, RunActionRequest{RequestID: RequestID("f-" + id), Key: "example.bad/" + id, HistoryID: src.HistoryID})
-		if code(err) != c || r.Phase != SubmissionFailed {
+		r, err := n.e.RunAction(bg, api.RunActionRequest{RequestID: api.RequestID("f-" + id), Key: "example.bad/" + id, HistoryID: src.HistoryID})
+		if code(err) != c || r.Phase != api.SubmissionFailed {
 			t.Errorf("%s: %v %+v", id, err, r)
 		}
 		if err != nil && strings.Contains(err.Error(), "private") {
@@ -193,15 +194,15 @@ func TestActionRejectsBadTargets(t *testing.T) {
 	start(t, n)
 	src := commitText(t, n.e, "src", "hello")
 	for name, tc := range map[string]struct {
-		req  RunActionRequest
-		want Code
+		req  api.RunActionRequest
+		want api.Code
 	}{
-		"no action":   {RunActionRequest{RequestID: "a", Key: "example.text/nope", HistoryID: src.HistoryID}, CodeNotFound},
-		"no item":     {RunActionRequest{RequestID: "b", Key: "example.text/upper", HistoryID: "missing"}, CodeNotFound},
-		"wrong kind":  {RunActionRequest{RequestID: "c", Key: "example.text/files", HistoryID: src.HistoryID}, CodeUnsupported},
-		"no id":       {RunActionRequest{RequestID: "d", Key: "example.text/upper"}, CodeInvalidArgument},
-		"no request":  {RunActionRequest{Key: "example.text/upper", HistoryID: src.HistoryID}, CodeInvalidArgument},
-		"internal id": {RunActionRequest{RequestID: "obs:x", Key: "example.text/upper", HistoryID: src.HistoryID}, CodeInvalidArgument},
+		"no action":   {api.RunActionRequest{RequestID: "a", Key: "example.text/nope", HistoryID: src.HistoryID}, api.CodeNotFound},
+		"no item":     {api.RunActionRequest{RequestID: "b", Key: "example.text/upper", HistoryID: "missing"}, api.CodeNotFound},
+		"wrong kind":  {api.RunActionRequest{RequestID: "c", Key: "example.text/files", HistoryID: src.HistoryID}, api.CodeUnsupported},
+		"no id":       {api.RunActionRequest{RequestID: "d", Key: "example.text/upper"}, api.CodeInvalidArgument},
+		"no request":  {api.RunActionRequest{Key: "example.text/upper", HistoryID: src.HistoryID}, api.CodeInvalidArgument},
+		"internal id": {api.RunActionRequest{RequestID: "obs:x", Key: "example.text/upper", HistoryID: src.HistoryID}, api.CodeInvalidArgument},
 	} {
 		if _, err := n.e.RunAction(bg, tc.req); code(err) != tc.want {
 			t.Errorf("%s: %v", name, err)
@@ -226,7 +227,7 @@ func TestStopCancelsARunningActionAndLeavesNothing(t *testing.T) {
 	src := commitText(t, n.e, "src", "hello")
 	done := make(chan error, 1)
 	go func() {
-		_, err := n.e.RunAction(bg, RunActionRequest{RequestID: "hang", Key: "example.slow/hang", HistoryID: src.HistoryID})
+		_, err := n.e.RunAction(bg, api.RunActionRequest{RequestID: "hang", Key: "example.slow/hang", HistoryID: src.HistoryID})
 		done <- err
 	}()
 	<-started

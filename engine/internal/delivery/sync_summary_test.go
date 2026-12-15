@@ -7,7 +7,6 @@ import (
 
 	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/fault"
-	"github.com/uniclipboard/unic/engine/internal/operations"
 	"github.com/uniclipboard/unic/internal/store"
 )
 
@@ -61,17 +60,17 @@ func TestSummaryForHistoryMergesSingleTargetRetry(t *testing.T) {
 				TargetKind:     api.TargetDevice,
 				TargetID:       "dev-a",
 				PeerID:         "dev-a",
-				State:          operations.TargetSent,
-				ReceiptStage:   operations.ReceiptStageRemoteReceived,
-				TransportRoute: operations.RouteP2P,
+				State:          api.TargetSent,
+				ReceiptStage:   api.ReceiptStageRemoteReceived,
+				TransportRoute: api.RouteP2P,
 			},
 			{
 				BackendID:  "test.persist",
 				TargetKind: api.TargetDevice,
 				TargetID:   "dev-b",
 				PeerID:     "dev-b",
-				State:      operations.TargetFailed,
-				Error:      fault.New(fault.Unavailable, "offline"),
+				State:      api.TargetFailed,
+				Error:      fault.New(api.CodeUnavailable, "offline"),
 			},
 		},
 	)
@@ -87,19 +86,19 @@ func TestSummaryForHistoryMergesSingleTargetRetry(t *testing.T) {
 			TargetKind:     api.TargetDevice,
 			TargetID:       "dev-b",
 			PeerID:         "dev-b",
-			State:          operations.TargetSent,
-			ReceiptStage:   operations.ReceiptStageRemoteReceived,
-			TransportRoute: operations.RouteP2P,
+			State:          api.TargetSent,
+			ReceiptStage:   api.ReceiptStageRemoteReceived,
+			TransportRoute: api.RouteP2P,
 		}},
 	)
 	if got.SyncState != "sent" || len(got.SyncTargets) != 2 {
 		t.Fatalf("expected merged sent state after single-target retry: %+v", got)
 	}
-	if got.SyncTargets[0].TargetID != "dev-a" || got.SyncTargets[0].State != string(operations.TargetSent) ||
-		got.SyncTargets[0].ReceiptStage != string(operations.ReceiptStageRemoteReceived) ||
-		got.SyncTargets[1].TargetID != "dev-b" || got.SyncTargets[1].State != string(operations.TargetSent) ||
-		got.SyncTargets[1].ReceiptStage != string(operations.ReceiptStageRemoteReceived) ||
-		got.SyncTargets[1].TransportRoute != string(operations.RouteP2P) {
+	if got.SyncTargets[0].TargetID != "dev-a" || got.SyncTargets[0].State != string(api.TargetSent) ||
+		got.SyncTargets[0].ReceiptStage != string(api.ReceiptStageRemoteReceived) ||
+		got.SyncTargets[1].TargetID != "dev-b" || got.SyncTargets[1].State != string(api.TargetSent) ||
+		got.SyncTargets[1].ReceiptStage != string(api.ReceiptStageRemoteReceived) ||
+		got.SyncTargets[1].TransportRoute != string(api.RouteP2P) {
 		t.Fatalf("unexpected merged sync targets: %+v", got.SyncTargets)
 	}
 }

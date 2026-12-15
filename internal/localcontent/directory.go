@@ -10,9 +10,11 @@ import (
 	"path/filepath"
 	"reflect"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/directory"
 )
 
@@ -27,7 +29,7 @@ type DirectorySource struct {
 	seen map[string]os.FileInfo
 }
 
-func sourceFailure(code engine.Code) error {
+func sourceFailure(code engineapi.Code) error {
 	return &engine.Error{Code: code, Message: "directory source is unavailable or unsupported"}
 }
 func identity(st os.FileInfo) string {
@@ -44,7 +46,7 @@ func identity(st os.FileInfo) string {
 		}
 	}
 	if s == "" {
-		s = fmt.Sprint(st.ModTime().UnixNano())
+		s = strconv.FormatInt(st.ModTime().UnixNano(), 10)
 	}
 	return s
 }
@@ -74,15 +76,15 @@ func DirectoryPath(ref string) (string, bool) {
 	return s.(*DirectorySource).ref.Path, true
 }
 func IsDirectoryRef(ref string) bool { return strings.HasPrefix(ref, directoryPrefix) }
-func (d *DirectorySource) Open(ctx context.Context) (io.ReadCloser, engine.FileMeta, error) {
+func (d *DirectorySource) Open(ctx context.Context) (io.ReadCloser, engineapi.FileMeta, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, engine.FileMeta{}, err
+		return nil, engineapi.FileMeta{}, err
 	}
 	st, err := os.Lstat(d.ref.Path)
 	if err != nil || !st.IsDir() || st.Mode()&os.ModeSymlink != 0 || identity(st) != d.ref.Identity {
-		return nil, engine.FileMeta{}, sourceFailure(engine.CodeSourceChanged)
+		return nil, engineapi.FileMeta{}, sourceFailure(engineapi.CodeSourceChanged)
 	}
-	return io.NopCloser(strings.NewReader("")), engine.FileMeta{Version: d.ref.Identity}, nil
+	return io.NopCloser(strings.NewReader("")), engineapi.FileMeta{Version: d.ref.Identity}, nil
 }
 func (d *DirectorySource) entries(ctx context.Context, maxEntries int) ([]engine.DirectoryEntry, error) {
 	rc, _, err := d.Open(ctx)
@@ -92,7 +94,7 @@ func (d *DirectorySource) entries(ctx context.Context, maxEntries int) ([]engine
 	_ = rc.Close()
 	root, err := os.OpenRoot(d.ref.Path)
 	if err != nil {
-		return nil, sourceFailure(engine.CodePermissionDenied)
+		return nil, sourceFailure(engineapi.CodePermissionDenied)
 	}
 	defer func() { _ = root.Close() }()
 	d.seen = map[string]os.FileInfo{}
@@ -104,17 +106,17 @@ func (d *DirectorySource) entries(ctx context.Context, maxEntries int) ([]engine
 		}
 		st, err := root.Lstat(path)
 		if err != nil {
-			return sourceFailure(engine.CodePermissionDenied)
+			return sourceFailure(engineapi.CodePermissionDenied)
 		}
 		if st.Mode()&os.ModeSymlink != 0 || (!st.IsDir() && !st.Mode().IsRegular()) {
-			return sourceFailure(engine.CodeUnsupported)
+			return sourceFailure(engineapi.CodeUnsupported)
 		}
 		rel := filepath.ToSlash(path)
 		if rel == "." {
 			rel = ""
 		}
 		if (maxEntries > 0 && len(out) >= maxEntries) || len(strings.Split(rel, "/")) > directory.MaxDepth || len(rel) > 4096 {
-			return sourceFailure(engine.CodeLimitExceeded)
+			return sourceFailure(engineapi.CodeLimitExceeded)
 		}
 		entry := engine.DirectoryEntry{Path: rel, Directory: st.IsDir(), Size: st.Size()}
 		if entry.Directory {
@@ -139,7 +141,7 @@ func (d *DirectorySource) entries(ctx context.Context, maxEntries int) ([]engine
 func walkChildren(root *os.Root, path string, walk func(string) error) error {
 	f, err := root.Open(path)
 	if err != nil {
-		return sourceFailure(engine.CodePermissionDenied)
+		return sourceFailure(engineapi.CodePermissionDenied)
 	}
 	defer func() { _ = f.Close() }()
 	for {
@@ -153,14 +155,14 @@ func walkChildren(root *os.Root, path string, walk func(string) error) error {
 			return nil
 		}
 		if err != nil {
-			return sourceFailure(engine.CodePermissionDenied)
+			return sourceFailure(engineapi.CodePermissionDenied)
 		}
 	}
 }
 func (d *DirectorySource) verify(ctx context.Context) error {
 	root, err := os.OpenRoot(d.ref.Path)
 	if err != nil {
-		return sourceFailure(engine.CodeSourceChanged)
+		return sourceFailure(engineapi.CodeSourceChanged)
 	}
 	defer func() { _ = root.Close() }()
 	for path, old := range d.seen {
@@ -169,7 +171,7 @@ func (d *DirectorySource) verify(ctx context.Context) error {
 		}
 		st, e := root.Lstat(path)
 		if e != nil || !os.SameFile(old, st) || old.Size() != st.Size() || !old.ModTime().Equal(st.ModTime()) {
-			return sourceFailure(engine.CodeSourceChanged)
+			return sourceFailure(engineapi.CodeSourceChanged)
 		}
 	}
 	return nil
@@ -180,30 +182,30 @@ type treeFileSource struct {
 	expected      os.FileInfo
 }
 
-func (s *treeFileSource) Open(ctx context.Context) (io.ReadCloser, engine.FileMeta, error) {
+func (s *treeFileSource) Open(ctx context.Context) (io.ReadCloser, engineapi.FileMeta, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, engine.FileMeta{}, err
+		return nil, engineapi.FileMeta{}, err
 	}
 	root, err := os.OpenRoot(s.rootPath)
 	if err != nil {
-		return nil, engine.FileMeta{}, sourceFailure(engine.CodeSourceChanged)
+		return nil, engineapi.FileMeta{}, sourceFailure(engineapi.CodeSourceChanged)
 	}
 	st, err := root.Lstat(s.rel)
 	if err != nil || !st.Mode().IsRegular() || !os.SameFile(s.expected, st) || st.Size() != s.expected.Size() || !st.ModTime().Equal(s.expected.ModTime()) {
 		_ = root.Close()
-		return nil, engine.FileMeta{}, sourceFailure(engine.CodeSourceChanged)
+		return nil, engineapi.FileMeta{}, sourceFailure(engineapi.CodeSourceChanged)
 	}
 	f, err := root.Open(s.rel)
 	_ = root.Close()
 	if err != nil {
-		return nil, engine.FileMeta{}, sourceFailure(engine.CodePermissionDenied)
+		return nil, engineapi.FileMeta{}, sourceFailure(engineapi.CodePermissionDenied)
 	}
 	opened, err := f.Stat()
 	if err != nil || !os.SameFile(st, opened) || opened.Size() != st.Size() || !opened.ModTime().Equal(st.ModTime()) {
 		_ = f.Close()
-		return nil, engine.FileMeta{}, sourceFailure(engine.CodeSourceChanged)
+		return nil, engineapi.FileMeta{}, sourceFailure(engineapi.CodeSourceChanged)
 	}
-	return f, engine.FileMeta{Size: st.Size(), Version: identity(st) + fmt.Sprint(st.ModTime().UnixNano())}, nil
+	return f, engineapi.FileMeta{Size: st.Size(), Version: identity(st) + strconv.FormatInt(st.ModTime().UnixNano(), 10)}, nil
 }
 
 func (d *DirectorySource) ReadDirectory(ctx context.Context) (engine.DirectoryListing, error) {
@@ -225,7 +227,7 @@ func (d *DirectorySource) readDirectory(ctx context.Context, maxEntries int) (en
 
 // ListFolder lists the direct children of the folder: no recursion, no links
 // followed. Directories come first, then names in order.
-func (d *DirectorySource) ListFolder(ctx context.Context, limit int) ([]engine.FolderEntry, bool, error) {
+func (d *DirectorySource) ListFolder(ctx context.Context, limit int) ([]engineapi.FolderEntry, bool, error) {
 	rc, _, err := d.Open(ctx)
 	if err != nil {
 		return nil, false, err
@@ -233,21 +235,21 @@ func (d *DirectorySource) ListFolder(ctx context.Context, limit int) ([]engine.F
 	_ = rc.Close()
 	root, err := os.OpenRoot(d.ref.Path)
 	if err != nil {
-		return nil, false, sourceFailure(engine.CodePermissionDenied)
+		return nil, false, sourceFailure(engineapi.CodePermissionDenied)
 	}
 	defer func() { _ = root.Close() }()
 	f, err := root.Open(".")
 	if err != nil {
-		return nil, false, sourceFailure(engine.CodePermissionDenied)
+		return nil, false, sourceFailure(engineapi.CodePermissionDenied)
 	}
 	defer func() { _ = f.Close() }()
 	infos, err := f.ReadDir(-1)
 	if err != nil {
-		return nil, false, sourceFailure(engine.CodePermissionDenied)
+		return nil, false, sourceFailure(engineapi.CodePermissionDenied)
 	}
-	out := make([]engine.FolderEntry, 0, len(infos))
+	out := make([]engineapi.FolderEntry, 0, len(infos))
 	for _, e := range infos {
-		fe := engine.FolderEntry{Name: e.Name(), Directory: e.IsDir()}
+		fe := engineapi.FolderEntry{Name: e.Name(), Directory: e.IsDir()}
 		if !fe.Directory {
 			if st, err := e.Info(); err == nil {
 				fe.Size = st.Size()

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 	"github.com/uniclipboard/unic/internal/relayclient"
@@ -18,16 +19,16 @@ func TestSharedPublicationFailureClassifiesRecipient(t *testing.T) {
 	for _, tc := range []struct {
 		reason string
 		err    error
-		want   fault.Code
+		want   api.Code
 	}{
-		{reason: "forbidden", want: fault.PermissionDenied},
-		{reason: "payload_too_large", want: fault.LimitExceeded},
-		{reason: "mailbox_full", err: pending, want: fault.ResourceExhausted},
-		{reason: "already_exists", want: fault.Conflict},
-		{reason: "expired", want: fault.ResourceExpired},
-		{reason: "excluded", want: fault.Cancelled},
-		{want: fault.Unavailable},
-		{err: pending, want: fault.Unavailable},
+		{reason: "forbidden", want: api.CodePermissionDenied},
+		{reason: "payload_too_large", want: api.CodeLimitExceeded},
+		{reason: "mailbox_full", err: pending, want: api.CodeResourceExhausted},
+		{reason: "already_exists", want: api.CodeConflict},
+		{reason: "expired", want: api.CodeResourceExpired},
+		{reason: "excluded", want: api.CodeCancelled},
+		{want: api.CodeUnavailable},
+		{err: pending, want: api.CodeUnavailable},
 	} {
 		if got := fault.As(sharedPublicationFailure(tc.reason, tc.err)).Code; got != tc.want {
 			t.Errorf("reject reason %q with publication error %v = %s, want %s", tc.reason, tc.err, got, tc.want)
@@ -38,7 +39,7 @@ func TestSharedPublicationFailureClassifiesRecipient(t *testing.T) {
 // Holding the session lock models the side of the original lock cycle that
 // was held by peer authentication. Enqueue and worker cleanup must not need it.
 func TestPeerSendQueueDoesNotTakeSessionLock(t *testing.T) {
-	rt := lifecycle.New[lifecycle.Lifecycle, lifecycle.RuntimeState]()
+	rt := lifecycle.New()
 	rt.BeginStart(t.Context())
 	rt.FinishStart(true)
 	b := &PeerBackend{scheduler: NewScheduler[relaySharedBatch](rt.AdmitWorkers, &rt.Workers)}

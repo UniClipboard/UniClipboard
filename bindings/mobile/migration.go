@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/mobilemigration"
 	"github.com/uniclipboard/unic/internal/v1migration"
 )
@@ -456,7 +457,7 @@ func (m *MigrationSession) Run(token *CancelToken, passphrase []byte, secrets Se
 	probe, err := engine.New(ctx, engine.Options{DataDir: targetDir, MigrationMode: true})
 	if err != nil {
 		var ee *engine.Error
-		if errors.As(err, &ee) && ee.Code == engine.CodeInUse {
+		if errors.As(err, &ee) && ee.Code == engineapi.CodeInUse {
 			return "", wrapErr(errTargetBusy)
 		}
 		return "", wrapErr(err)
@@ -517,7 +518,7 @@ func (m *MigrationSession) Run(token *CancelToken, passphrase []byte, secrets Se
 
 	if runErr != nil {
 		var ee *engine.Error
-		if errors.As(runErr, &ee) && ee.Code == engine.CodeInUse {
+		if errors.As(runErr, &ee) && ee.Code == engineapi.CodeInUse {
 			return "", wrapErr(errTargetBusy)
 		}
 		if report.Total > 0 || ctx.Err() != nil {

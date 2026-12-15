@@ -3,6 +3,7 @@ package engine
 import (
 	"testing"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/rendezvous/rvtest"
 )
 
@@ -18,17 +19,17 @@ func TestLocalOnlyWithoutPeerBackend(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := importText(t, e, "local")
-	res, err := e.CommitContent(bg, CommitRequest{RequestID: "lo", LeaseID: h.LeaseID})
+	res, err := e.CommitContent(bg, api.CommitRequest{RequestID: "lo", LeaseID: h.LeaseID})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.SyncDisposition != SyncNoBackend {
+	if res.SyncDisposition != api.SyncNoBackend {
 		t.Fatalf("sync = %q, want no backend", res.SyncDisposition)
 	}
-	if _, err := e.CreatePairingCode(bg); code(err) != CodeUnsupported {
+	if _, err := e.CreatePairingCode(bg); code(err) != api.CodeUnsupported {
 		t.Fatalf("pairing code: %v", err)
 	}
-	if err := e.NotifyNetworkChanged(bg); code(err) != CodeUnsupported {
+	if err := e.NotifyNetworkChanged(bg); code(err) != api.CodeUnsupported {
 		t.Fatalf("network changed: %v", err)
 	}
 }
@@ -50,5 +51,5 @@ func TestPairingStaysAvailableWhileSyncIsOff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitOp(t, b.e, op, PhaseSucceeded)
+	waitOp(t, b.e, op, api.PhaseSucceeded)
 }

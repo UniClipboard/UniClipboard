@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/internal/store"
@@ -225,7 +226,7 @@ func (r *Incoming) promote(p *Part) error {
 
 // FinalizeFiles retains Engine-owned bytes or adopts a host-owned source.
 // Host callbacks run without Engine state, history, or content locks.
-func (r *Incoming) FinalizeFiles(ctx context.Context, c *Object, storeFile func(context.Context, ReceivedFile) (PersistentFileSource, error), storeDirectory func(context.Context, ReceivedDirectory) (StoredDirectory, error)) *fault.Error {
+func (r *Incoming) FinalizeFiles(ctx context.Context, c *Object, storeFile func(context.Context, api.ReceivedFile) (PersistentFileSource, error), storeDirectory func(context.Context, ReceivedDirectory) (StoredDirectory, error)) *fault.Error {
 	before := c.owned
 	defer func() { r.store.Refund(before - c.owned) }()
 	m, err := Manifest(c)
@@ -236,13 +237,13 @@ func (r *Incoming) FinalizeFiles(ctx context.Context, c *Object, storeFile func(
 		return storeReceivedDirectory(ctx, c, m, storeDirectory)
 	}
 	for _, p := range c.Parts {
-		if p.Desc.Kind != PartFile {
+		if p.Desc.Kind != api.PartFile {
 			continue
 		}
 		size := p.Desc.Size
 		if storeFile == nil {
 			if err := r.promote(p); err != nil {
-				return fault.New(fault.Unavailable, "cannot retain received file")
+				return fault.New(api.CodeUnavailable, "cannot retain received file")
 			}
 		} else {
 			source, meta, err := storeReceivedFile(ctx, p, storeFile)
@@ -256,12 +257,12 @@ func (r *Incoming) FinalizeFiles(ctx context.Context, c *Object, storeFile func(
 	return nil
 }
 
-func storeReceivedFile(ctx context.Context, p *Part, storeFile func(context.Context, ReceivedFile) (PersistentFileSource, error)) (source PersistentFileSource, meta FileMeta, failure *fault.Error) {
+func storeReceivedFile(ctx context.Context, p *Part, storeFile func(context.Context, api.ReceivedFile) (PersistentFileSource, error)) (source PersistentFileSource, meta api.FileMeta, failure *fault.Error) {
 	// Host code can fail; no host error text, reference, path, or panic escapes.
 	defer func() {
 		if recover() != nil {
 			source = nil
-			failure = fault.New(fault.Unavailable, "host file storage failed")
+			failure = fault.New(api.CodeUnavailable, "host file storage failed")
 		}
 	}()
 	reader, err := OpenPart(ctx, p)
@@ -270,24 +271,24 @@ func storeReceivedFile(ctx context.Context, p *Part, storeFile func(context.Cont
 	}
 	defer func() { _ = reader.Close() }()
 	limited := &io.LimitedReader{R: reader, N: p.Desc.Size}
-	stored, hostErr := storeFile(ctx, ReceivedFile{Name: p.Desc.Name, MIME: p.Desc.MIME, Size: p.Desc.Size, Reader: limited})
+	stored, hostErr := storeFile(ctx, api.ReceivedFile{Name: p.Desc.Name, MIME: p.Desc.MIME, Size: p.Desc.Size, Reader: limited})
 	if hostErr == nil && limited.N != 0 {
-		return nil, meta, fault.New(fault.InvalidArgument, "host file storage did not consume the received file")
+		return nil, meta, fault.New(api.CodeInvalidArgument, "host file storage did not consume the received file")
 	}
 	if hostErr != nil || stored == nil {
-		return nil, meta, fault.New(fault.Unavailable, "host file storage failed")
+		return nil, meta, fault.New(api.CodeUnavailable, "host file storage failed")
 	}
 	ref := stored.PersistentRef()
 	if ref == "" || len(ref) > 65536 || strings.HasPrefix(ref, "cache:") {
-		return nil, meta, fault.New(fault.InvalidArgument, "host file storage returned an invalid reference")
+		return nil, meta, fault.New(api.CodeInvalidArgument, "host file storage returned an invalid reference")
 	}
 	opened, meta, hostErr := stored.Open(ctx)
 	if hostErr != nil || opened == nil {
-		return nil, meta, fault.New(fault.Unavailable, "host file storage returned unreadable content")
+		return nil, meta, fault.New(api.CodeUnavailable, "host file storage returned unreadable content")
 	}
 	_ = opened.Close()
 	if meta.Size != p.Desc.Size {
-		return nil, meta, fault.New(fault.InvalidArgument, "host file storage returned the wrong size")
+		return nil, meta, fault.New(api.CodeInvalidArgument, "host file storage returned the wrong size")
 	}
 	if ctx.Err() != nil {
 		return nil, meta, fault.Context(ctx.Err())
@@ -295,28 +296,12 @@ func storeReceivedFile(ctx context.Context, p *Part, storeFile func(context.Cont
 	return stored, meta, nil
 }
 
-// CacheState contains no paths or filenames. Custom received files are outside this ledger.
-type CacheState struct {
-	Scope         string           `json:"scope"`
-	StoredBytes   int64            `json:"stored_bytes"`
-	ReservedBytes int64            `json:"reserved_bytes"`
-	Files         []CacheFileState `json:"files"`
-}
-
-type CacheFileState struct {
-	ID          string `json:"id"`
-	Size        int64  `json:"size"`
-	CompletedMs int64  `json:"completed_ms"`
-	Available   bool   `json:"available"`
-	Held        bool   `json:"held"`
-}
-
-func (c *Cache) State() CacheState {
+func (c *Cache) State() api.FileCacheState {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	out := CacheState{Scope: "default_directory_only", StoredBytes: c.bytes.Load(), ReservedBytes: c.reserved, Files: []CacheFileState{}}
+	out := api.FileCacheState{Scope: "default_directory_only", StoredBytes: c.bytes.Load(), ReservedBytes: c.reserved, Files: []api.CacheFileState{}}
 	for _, f := range c.files {
-		out.Files = append(out.Files, CacheFileState{ID: f.ID, Size: f.Size, CompletedMs: f.CompletedMs, Available: f.Available, Held: c.held(f)})
+		out.Files = append(out.Files, api.CacheFileState{ID: f.ID, Size: f.Size, CompletedMs: f.CompletedMs, Available: f.Available, Held: c.held(f)})
 	}
 	sort.Slice(out.Files, func(i, j int) bool { return out.Files[i].ID < out.Files[j].ID })
 	return out

@@ -8,6 +8,7 @@ import (
 	"os"
 	"sort"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 )
 
@@ -20,7 +21,7 @@ func HashParts(parts []*Part) string {
 	var reps []*Part
 	var files []*Part
 	for _, p := range parts {
-		if p.Desc.Kind == PartFile {
+		if p.Desc.Kind == api.PartFile {
 			files = append(files, p)
 		} else {
 			reps = append(reps, p)

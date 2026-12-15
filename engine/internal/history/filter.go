@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/policy"
 	"github.com/uniclipboard/unic/internal/store"
@@ -13,71 +14,19 @@ import (
 
 const MaxTags = policy.MaxTags
 
-type Kind string
-type OriginKind string
-type Sort string
-type SearchType string
-type TagMatch string
-
-const (
-	Directory          Kind = "directory"
-	DirectoryReference Kind = "directory_reference"
-	Text               Kind = "text"
-	Image              Kind = "image"
-	Files              Kind = "files"
-
-	LocalSystem  OriginKind = "local_system"
-	RemoteDevice OriginKind = "remote_device"
-	Action       OriginKind = "action"
-	Explicit     OriginKind = "explicit"
-	External     OriginKind = "external"
-	Migration    OriginKind = "migration"
-
-	CreatedAt Sort = "created_at"
-	RecentUse Sort = "recent_use"
-)
-
-func (k Kind) valid() bool {
+func validKind(k api.HistoryKind) bool {
 	switch k {
-	case Text, Image, Files, Directory, DirectoryReference:
+	case api.HistoryText, api.HistoryImage, api.HistoryFiles, api.HistoryDirectory, api.HistoryDirectoryReference:
 		return true
 	}
 	return false
 }
 
-func KindOf(t string) Kind {
-	if Kind(t).valid() {
-		return Kind(t)
+func KindOf(t string) api.HistoryKind {
+	if validKind(api.HistoryKind(t)) {
+		return api.HistoryKind(t)
 	}
-	return Text
-}
-
-// The device identifier is supplied by the caller. Both normalized forms are
-// serialized directly for cursor binding. Keep the declaration order stable.
-type Filter[D ~string] struct {
-	Kinds           []Kind
-	Tags            []string
-	OriginKinds     []OriginKind
-	DeviceID        D
-	CreatedFromMs   int64
-	CreatedBeforeMs int64
-}
-
-type Source[D ~string] struct {
-	Kind     string `json:"kind"`
-	DeviceID D      `json:"device_id,omitempty"`
-}
-
-type Query[D ~string] struct {
-	TextTerms       []string     `json:"text_terms,omitempty"`
-	Types           []SearchType `json:"types,omitempty"`
-	Tags            []string     `json:"tags,omitempty"`
-	TagMatch        TagMatch     `json:"tag_match,omitempty"`
-	Sources         []Source[D]  `json:"sources,omitempty"`
-	Extensions      []string     `json:"extensions,omitempty"`
-	CreatedFromMs   int64        `json:"created_from_ms,omitempty"`
-	CreatedBeforeMs int64        `json:"created_before_ms,omitempty"`
-	Sort            Sort         `json:"sort,omitempty"`
+	return api.HistoryText
 }
 
 func NormalizeTags(tags []string) ([]string, *fault.Error) {
@@ -93,25 +42,25 @@ func validRange(from, before int64) bool {
 	return from >= 0 && before >= 0 && (before == 0 || from < before)
 }
 
-func (f *Filter[D]) normalize() (store.HistoryFilter, *fault.Error) {
+func normalizeFilter(f *api.HistoryFilter) (store.HistoryFilter, *fault.Error) {
 	out := metadata(nil, f.CreatedFromMs, f.CreatedBeforeMs)
 	if !validRange(f.CreatedFromMs, f.CreatedBeforeMs) {
-		return out, fault.New(fault.InvalidArgument, "invalid created time range")
+		return out, fault.New(api.CodeInvalidArgument, "invalid created time range")
 	}
 	f.Kinds = slices.Compact(slices.Sorted(slices.Values(f.Kinds)))
 	for _, k := range f.Kinds {
-		if !k.valid() {
-			return out, fault.New(fault.InvalidArgument, "unknown history kind")
+		if !validKind(k) {
+			return out, fault.New(api.CodeInvalidArgument, "unknown history kind")
 		}
 		out.Kinds = append(out.Kinds, string(k))
 	}
 	f.OriginKinds = slices.Compact(slices.Sorted(slices.Values(f.OriginKinds)))
 	for _, k := range f.OriginKinds {
 		switch k {
-		case LocalSystem, RemoteDevice, Action, Explicit, External, Migration:
+		case api.OriginKindLocalSystem, api.OriginKindRemoteDevice, api.OriginKindAction, api.OriginKindExplicit, api.OriginKindExternal, api.OriginKindMigration:
 			out.OriginKinds = append(out.OriginKinds, string(k))
 		default:
-			return out, fault.New(fault.InvalidArgument, "unknown origin kind")
+			return out, fault.New(api.CodeInvalidArgument, "unknown origin kind")
 		}
 	}
 	tags, err := NormalizeTags(f.Tags)
@@ -124,7 +73,7 @@ func validText(s string, limit int) bool {
 	return len(s) <= limit && utf8.ValidString(s) && !strings.ContainsRune(s, 0)
 }
 
-func (s Source[D]) valid() bool {
+func validSource(s api.HistorySearchSource) bool {
 	switch s.Kind {
 	case "local", "external", "migration":
 		return s.DeviceID == ""
@@ -169,9 +118,9 @@ func extensions(values []string) ([]string, bool) {
 }
 
 // Search and prospective counts use the same normalized query and predicate.
-func (q *Query[D]) normalize() (store.SearchFilter, *fault.Error) {
+func normalizeQuery(q *api.HistorySearchQuery) (store.SearchFilter, *fault.Error) {
 	bad := func() (store.SearchFilter, *fault.Error) {
-		return store.SearchFilter{}, fault.New(fault.InvalidArgument, "invalid history search query")
+		return store.SearchFilter{}, fault.New(api.CodeInvalidArgument, "invalid history search query")
 	}
 	if len(q.TextTerms) > 16 || max(len(q.Types), len(q.Tags), len(q.Sources), len(q.Extensions)) > 64 || !validRange(q.CreatedFromMs, q.CreatedBeforeMs) {
 		return bad()
@@ -184,7 +133,7 @@ func (q *Query[D]) normalize() (store.SearchFilter, *fault.Error) {
 	q.Types = slices.Compact(slices.Sorted(slices.Values(q.Types)))
 	var types []string
 	for _, t := range q.Types {
-		if t != "richtext" && !Kind(t).valid() {
+		if t != "richtext" && !validKind(api.HistoryKind(t)) {
 			return bad()
 		}
 		types = append(types, string(t))
@@ -202,12 +151,12 @@ func (q *Query[D]) normalize() (store.SearchFilter, *fault.Error) {
 		return bad()
 	}
 	q.Extensions = exts
-	q.Sort = cmp.Or(q.Sort, CreatedAt)
-	if q.Sort != CreatedAt && q.Sort != RecentUse {
+	q.Sort = cmp.Or(q.Sort, api.HistorySearchSortCreatedAt)
+	if q.Sort != api.HistorySearchSortCreatedAt && q.Sort != api.HistorySearchSortRecentUse {
 		return bad()
 	}
 	q.Sources = slices.Clone(q.Sources)
-	slices.SortFunc(q.Sources, func(a, b Source[D]) int {
+	slices.SortFunc(q.Sources, func(a, b api.HistorySearchSource) int {
 		return cmp.Or(strings.Compare(a.Kind, b.Kind), cmp.Compare(a.DeviceID, b.DeviceID))
 	})
 	q.Sources = slices.Compact(q.Sources)
@@ -216,7 +165,7 @@ func (q *Query[D]) normalize() (store.SearchFilter, *fault.Error) {
 		Terms:         terms, Types: types, Extensions: exts, TagAny: q.TagMatch == "any", Sort: string(q.Sort),
 	}
 	for _, s := range q.Sources {
-		if !s.valid() {
+		if !validSource(s) {
 			return bad()
 		}
 		f.Sources = append(f.Sources, store.SearchSource{Kind: s.Kind, DeviceID: string(s.DeviceID)})

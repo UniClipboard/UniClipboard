@@ -10,6 +10,10 @@
 
 ## 1. 公共边界与表示
 
+The declarations below use unqualified names for readability. Import shared types
+and enum values directly from [`engine/api`](engine-contract.md#public-data-contracts).
+Use `engine` for the runtime, validation, resource handles and public errors.
+
 以下 Go 类型是目标声明，分阶段加入 engine；未重复列出的既有类型保持原定义。不得在公开签名、字段、导出泛型参数中出现 internal、SQLite、tailcat、mygo 或 VM 类型。公开 engine 与 plugin 的同义 DTO 独立定义并在 Engine 内转换，不使用类型别名形成反向依赖。
 
 新枚举使用各自的命名 string 类型，不能复用网络 Operation 的 Phase 或入参 Origin。ID 均不透明；统一设备身份要求插件实现标识与配置实例标识分离，同实现可有多个实例；后端策略/结果/设备关联按实例 ID 定位。下文 PluginID 同时用作实例与后端 ID 的类型草案尚须修订，不能据此限制新架构，也不建立旧标识兼容层。

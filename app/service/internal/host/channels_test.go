@@ -8,6 +8,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/service/internal/luascripts"
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	"github.com/uniclipboard/unic/plugin"
@@ -32,7 +33,7 @@ func TestExternalChannelInPeerListAndAutoApply(t *testing.T) {
 	cb := &chanBackend{}
 	h := newHostWith(t, false, []engine.PluginInstance{{Plugin: cb}})
 	waitForClipboardBaseline(t, h)
-	ch, err := h.n.e.AddChannel(bg, engine.AddChannelRequest{BackendID: "test.wx", RemoteContext: []byte("grp"), ReportedName: "WeType"})
+	ch, err := h.n.e.AddChannel(bg, engineapi.AddChannelRequest{BackendID: "test.wx", RemoteContext: []byte("grp"), ReportedName: "WeType"})
 	if err != nil {
 		t.Fatal(err)
 	}

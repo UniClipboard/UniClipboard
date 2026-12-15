@@ -13,6 +13,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/service/internal/host"
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
 const heldLANFileSize = 5<<20 + 3
@@ -27,8 +28,8 @@ type heldLANFile struct {
 
 func (*heldLANFile) PersistentRef() string { return "lan-file-fault-fixture" }
 
-func (f *heldLANFile) Open(ctx context.Context) (io.ReadCloser, engine.FileMeta, error) {
-	return &heldLANReader{Reader: strings.NewReader(f.data), ctx: ctx, file: f}, engine.FileMeta{Size: heldLANFileSize, Version: "fixture"}, nil
+func (f *heldLANFile) Open(ctx context.Context) (io.ReadCloser, engineapi.FileMeta, error) {
+	return &heldLANReader{Reader: strings.NewReader(f.data), ctx: ctx, file: f}, engineapi.FileMeta{Size: heldLANFileSize, Version: "fixture"}, nil
 }
 
 type heldLANReader struct {
@@ -92,7 +93,7 @@ func (f *lanFileFaultFixture) submit(w http.ResponseWriter, r *http.Request, e *
 		return
 	}
 	defer func() { _ = e.ReleaseContent(context.Background(), h.LeaseID) }()
-	res, err := e.CommitContent(r.Context(), engine.CommitRequest{RequestID: engine.RequestID(in.RequestID), LeaseID: h.LeaseID, DeviceIDs: []engine.DeviceID{engine.DeviceID(in.Peer)}})
+	res, err := e.CommitContent(r.Context(), engineapi.CommitRequest{RequestID: engineapi.RequestID(in.RequestID), LeaseID: h.LeaseID, DeviceIDs: []engineapi.DeviceID{engineapi.DeviceID(in.Peer)}})
 	if err != nil {
 		w.WriteHeader(http.StatusConflict)
 		return

@@ -2,9 +2,13 @@ package main
 
 import (
 	"go/ast"
+	"go/constant"
+	"go/token"
 	"go/types"
 	"log"
 	"slices"
+	"strconv"
+	"strings"
 
 	"golang.org/x/tools/go/ast/astutil"
 	"golang.org/x/tools/go/packages"
@@ -12,30 +16,146 @@ import (
 
 const contractPath = root + "/api"
 
-// Only the first move to engine/api changes the defining package. Check each
-// original declaration before comparing all SDK uses under its new identity.
-// This adapter can be deleted once all supported baselines contain engine/api.
-func relocatedSDK(old *packages.Package, contract *types.Package) *types.Package {
+// Project approved moves onto the baseline SDK before comparing all users.
+// A type already in api never qualifies for another move.
+func checkSDK(old *packages.Package, current, previous, contract *types.Package) {
+	if contract == nil {
+		if previous != nil {
+			log.Fatal("missing engine/api")
+		}
+		checkCompatibility(old.Types, current)
+		return
+	}
+
 	names := []string{"PluginID", "TransportKind", "SyncTargetKind", "BackendDisposition", "SyncBackendInfo",
-		"TransferPart", "TransferOffer", "TransferRepresentation", "TransferFile", "TransferContent"}
-	imports := packageImports{contractPath: contract}
+		"TransferPart", "TransferOffer", "TransferRepresentation", "TransferFile", "TransferContent",
+		"Device", "DeviceBinding", "DeviceInfo", "DeviceKind", "DeviceOS", "Connection", "SyncDirection",
+		"BindingSyncPolicy", "SyncCompatibility", "SyncCompatibilityStatus", "Candidate", "Introducer",
+		"Channel", "Peer", "BindingRequest", "ApproveDeviceRequest", "AddChannelRequest", "PairingCode",
+		"PairingCodeState", "SensitiveTicket",
+		"AuditBackgroundPerfProcess", "AuditBackgroundPerfWindow", "AuditBackgroundPerfResult",
+		"DeviceID", "OperationID", "RequestID", "HistoryID", "ItemID",
+		"ReceiptID", "ContentID", "PartID", "LeaseID", "Lifecycle",
+		"RuntimeState", "Ability", "HostCapabilities", "Capabilities", "EventKind",
+		"ObjectRef", "Limits", "HistoryCleanupSettings", "DirectorySyncSettings", "RelaySyncSettings",
+		"LanDirectSettings", "SyncSettings", "BackendSyncPolicy", "FileCacheSettings", "StorageSettings",
+		"ResourcePolicy", "HistoryOptions", "Code", "OperationKind", "Phase",
+		"PairingResult", "TargetState", "ReceiptStage", "TransportRoute", "TransferProgress",
+		"Outcome", "ReceiveState", "ReceiveProgress", "ReceiveOperation", "Origin",
+		"SubmissionPhase", "SyncDisposition", "WritebackGuard", "ApplyKind", "DeliveryMode",
+		"CommitRequest", "SendHistoryRequest", "ActionExportFile", "ActionEffect", "CueAction",
+		"CueMatch", "CueMatchInput", "RunActionRequest", "ObserveMode", "Observation",
+		"Disposition", "ObservationResult", "ApplyToken", "ApplyRequest", "ApplyTicket",
+		"ActiveApply", "ApplyState", "ApplyResult", "ApplyOutcome", "PartKind",
+		"PartDescriptor", "ContentDescriptor", "ContentHandle", "FileMeta", "ReceivedFile",
+		"RepresentationInput", "FolderEntry", "FileCacheState", "CacheFileState", "ReceivedContent",
+		"HistoryAnnotationAsset", "HistoryAnnotation", "HistoryKind", "HistoryOriginKind", "HistorySearchSort",
+		"HistorySearchType", "HistoryTagMatch", "HistoryFilter", "HistorySearchSource", "HistorySearchQuery",
+		"HistoryOrigin", "HistoryPartSummary", "HistoryBackendSyncState", "HistoryTargetSyncState", "HistoryItem",
+		"HistoryImportResult", "HistorySearchRange", "HistorySearchPreview", "HistorySearchCandidatesRequest", "HistorySearchCounts",
+		"HistorySyncState", "DiagnosticStage", "DiagnosticResult", "DiagnosticBackend", "DiagnosticContentKind",
+		"DiagnosticRecord", "ProductEvent", "TraceSpanKind", "TraceSpanSpec", "TraceSpanFinish",
+		"AuditOptions", "ActionInfo", "LuaPluginSpec",
+	}
+	moved := map[types.Object]bool{}
+	for _, name := range names {
+		before, ok := old.Types.Scope().Lookup(name).(*types.TypeName)
+		after := contract.Scope().Lookup(name)
+		if !ok || before.IsAlias() || after == nil || previous != nil && previous.Scope().Lookup(name) != nil {
+			continue
+		}
+		checkDataType(before, after)
+		moved[before] = true
+	}
+	removed := retiredExports(old.Types, current, previous, contract, moved)
+	checkContractMove(old.Types, previous, contract, moved)
+	if len(removed) == 0 {
+		checkCompatibility(old.Types, current)
+		return
+	}
+	checkCompatibility(relocatedSDK(old, contract, moved, removed), current)
+}
+
+// Only the approved moves and their earlier root re-exports may disappear.
+// checkContractMove checks the destination before the SDK comparison.
+func retiredExports(old, current, previous, contract *types.Package, moved map[types.Object]bool) map[types.Object]bool {
+	removed := make(map[types.Object]bool)
+	for _, name := range contract.Scope().Names() {
+		if !token.IsExported(name) || name == "Settings" {
+			continue
+		}
+		if current.Scope().Lookup(name) != nil {
+			log.Fatalf("public contract must be used directly from engine/api: %s", name)
+		}
+		obj := old.Scope().Lookup(name)
+		if obj == nil {
+			continue
+		}
+		if moved[obj] || movedConstant(obj, moved) || wasForwarded(obj, previous) {
+			removed[obj] = true
+		}
+	}
+	return removed
+}
+
+func wasForwarded(obj types.Object, previous *types.Package) bool {
+	if previous == nil {
+		return false
+	}
+	target := previous.Scope().Lookup(obj.Name())
+	if target == nil || !types.Identical(obj.Type(), target.Type()) {
+		return false
+	}
+	switch v := obj.(type) {
+	case *types.TypeName:
+		return v.IsAlias()
+	case *types.Const:
+		c, ok := target.(*types.Const)
+		return ok && constant.Compare(v.Val(), token.EQL, c.Val())
+	}
+	return false
+}
+
+func relocatedSDK(old *packages.Package, contract *types.Package, moved, removed map[types.Object]bool) *types.Package {
+	// Keep references in baseline signatures resolvable while removing the
+	// retired names from its exported surface. Never rename fields or locals.
+	for id, obj := range old.TypesInfo.Defs {
+		if removed[obj] {
+			id.Name = "_retired" + obj.Name()
+		}
+	}
+	for id, obj := range old.TypesInfo.Uses {
+		if removed[obj] {
+			id.Name = "_retired" + obj.Name()
+		}
+	}
+	imports := packageImports{}
 	for path, pkg := range old.Imports {
 		imports[path] = pkg.Types
 	}
+	imports[contractPath] = contract
 	for _, file := range old.Syntax {
+		// The method set was checked before replacing the receiver by an alias.
+		file.Decls = slices.DeleteFunc(file.Decls, func(decl ast.Decl) bool {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Recv == nil {
+				return false
+			}
+			t := old.TypesInfo.Defs[fn.Name].(*types.Func).Signature().Recv().Type()
+			if ptr, ok := t.(*types.Pointer); ok {
+				t = ptr.Elem()
+			}
+			n, ok := t.(*types.Named)
+			return ok && moved[n.Obj()]
+		})
 		changed := false
 		for node := range ast.Preorder(file) {
 			ts, ok := node.(*ast.TypeSpec)
-			if !ok || !slices.Contains(names, ts.Name.Name) {
+			if !ok || !moved[old.TypesInfo.Defs[ts.Name]] {
 				continue
 			}
-			before := old.TypesInfo.Defs[ts.Name]
-			if before.Parent() != old.Types.Scope() {
-				continue
-			}
-			checkDataType(before, contract.Scope().Lookup(ts.Name.Name))
 			ts.Assign = ts.Name.End()
-			ts.Type = &ast.SelectorExpr{X: ast.NewIdent("contractAPI"), Sel: ast.NewIdent(ts.Name.Name)}
+			ts.Type = &ast.SelectorExpr{X: ast.NewIdent("contractAPI"), Sel: ast.NewIdent(old.TypesInfo.Defs[ts.Name].Name())}
 			changed = true
 		}
 		if changed {
@@ -50,8 +170,87 @@ func relocatedSDK(old *packages.Package, contract *types.Package) *types.Package
 	return pkg
 }
 
+// The data package exposes only types and constants. During a move, check
+// both the original exports and the additions against their previous owners.
+func checkContractMove(sdk, previous, current *types.Package, moved map[types.Object]bool) {
+	if previous != nil {
+		for _, name := range previous.Scope().Names() {
+			if token.IsExported(name) && current.Scope().Lookup(name) == nil {
+				log.Fatalf("missing public contract: %s", name)
+			}
+		}
+	}
+	for _, name := range current.Scope().Names() {
+		if !token.IsExported(name) {
+			continue
+		}
+		var before types.Object
+		if previous != nil {
+			before = previous.Scope().Lookup(name)
+		}
+		after := current.Scope().Lookup(name)
+		if before == nil {
+			before = sdk.Scope().Lookup(name)
+			if moved[before] {
+				continue
+			}
+			if name == "Settings" {
+				checkSettingsData(before, after)
+				continue
+			}
+			if !movedConstant(before, moved) {
+				log.Fatalf("unexpected public contract: %s", name)
+			}
+		} else if _, ok := before.(*types.TypeName); ok {
+			checkDataType(before, after)
+			continue
+		}
+		a, aok := before.(*types.Const)
+		b, bok := after.(*types.Const)
+		if !aok || !bok || types.TypeString(a.Type(), ownerQualifier) != types.TypeString(b.Type(), ownerQualifier) || !constant.Compare(a.Val(), token.EQL, b.Val()) {
+			log.Fatalf("unexpected public contract: %s", name)
+		}
+	}
+}
+
+// Settings keeps Validate on the SDK type. Compare only the fields with
+// api.Settings. checkCompatibility checks the SDK method and identity.
+func checkSettingsData(before, after types.Object) {
+	t, ok := before.(*types.TypeName)
+	if !ok || t.IsAlias() {
+		log.Fatal("expected a defined SDK Settings type")
+	}
+	data := types.NewTypeName(token.NoPos, t.Pkg(), t.Name(), nil)
+	types.NewNamed(data, t.Type().Underlying(), nil)
+	checkDataType(data, after)
+}
+
+// Most constants move with their named enum. Device state strings and the
+// compatibility version have primitive types in the original SDK.
+func movedConstant(obj types.Object, moved map[types.Object]bool) bool {
+	c, ok := obj.(*types.Const)
+	if !ok {
+		return false
+	}
+	if named, ok := c.Type().(*types.Named); ok {
+		return moved[named.Obj()]
+	}
+	switch c.Name() {
+	case "DeviceTrustPending", "DeviceTrustTrusted", "BindingPending", "BindingAuthorized", "PeerDevice", "PeerChannel", "SyncCompatibilityVersion":
+		return moved[c.Pkg().Scope().Lookup("Device")]
+	}
+	return false
+}
+
+func ownerQualifier(pkg *types.Package) string {
+	if pkg.Path() == root || pkg.Path() == contractPath {
+		return ""
+	}
+	return pkg.Path()
+}
+
 // apidiff ignores struct tags. Compare the full shape, including field order
-// and JSON tags, relative to each owner. Shared data types have no methods.
+// and JSON tags, relative to each owner. Include receiver kind and method signatures.
 func checkDataType(before, after types.Object) {
 	shape := func(obj types.Object) string {
 		t, ok := obj.(*types.TypeName)
@@ -59,13 +258,45 @@ func checkDataType(before, after types.Object) {
 			return ""
 		}
 		n, ok := t.Type().(*types.Named)
-		if !ok || n.NumMethods() != 0 || n.TypeParams().Len() != 0 {
+		if !ok || n.TypeParams().Len() != 0 {
 			return ""
 		}
-		return types.TypeString(n.Underlying(), types.RelativeTo(obj.Pkg()))
+		var methods []string
+		for m := range n.Methods() {
+			// Private helpers such as HostCapabilities.clone belong to the implementation.
+			if !m.Exported() {
+				continue
+			}
+			sig := m.Signature()
+			methods = append(methods, types.TypeString(sig.Recv().Type(), ownerQualifier)+"."+m.Name()+types.TypeString(sig, ownerQualifier))
+		}
+		slices.Sort(methods)
+		return dataShape(n.Underlying()) + " " + strings.Join(methods, " ")
 	}
 	if want := shape(before); want == "" || want != shape(after) {
 		log.Fatalf("public contract changed: %s", before.Name())
+	}
+}
+
+// Resolve field aliases such as engine.SourceApplication without erasing
+// the identity of the named type they refer to.
+func dataShape(t types.Type) string {
+	switch t := types.Unalias(t).(type) {
+	case *types.Pointer:
+		return "*" + dataShape(t.Elem())
+	case *types.Struct:
+		var fields []string
+		for i := range t.NumFields() {
+			field := t.Field(i)
+			name := field.Name()
+			if field.Embedded() {
+				name = "embedded " + name
+			}
+			fields = append(fields, name+" "+dataShape(field.Type())+" "+strconv.Quote(t.Tag(i)))
+		}
+		return "struct{" + strings.Join(fields, ";") + "}"
+	default:
+		return types.TypeString(t, ownerQualifier)
 	}
 }
 

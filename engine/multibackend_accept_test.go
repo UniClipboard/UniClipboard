@@ -6,6 +6,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+
+	"github.com/uniclipboard/unic/engine/api"
 )
 
 // Acceptance checks that cross the single-feature tests: two backends at
@@ -18,7 +20,7 @@ func TestSamePeerOnTwoBackendsKeepsTargetsApart(t *testing.T) {
 	b := &fakeBackend{id: "test.b", pol: allTypes, targets: []string{"same"}}
 	n := multiNode(t, a, b)
 	h := importText(t, n.e, "both")
-	r, err := n.e.CommitContent(bg, CommitRequest{RequestID: "two", LeaseID: h.LeaseID})
+	r, err := n.e.CommitContent(bg, api.CommitRequest{RequestID: "two", LeaseID: h.LeaseID})
 	if err != nil || r.OperationID == "" {
 		t.Fatalf("%+v %v", r, err)
 	}
@@ -26,21 +28,21 @@ func TestSamePeerOnTwoBackendsKeepsTargetsApart(t *testing.T) {
 	if len(op.Targets) != 2 {
 		t.Fatalf("one device behind two backends must be two targets: %+v", op.Targets)
 	}
-	a.finish(TargetSent)
+	a.finish(api.TargetSent)
 	op, _ = n.e.GetOperation(bg, r.OperationID)
-	if op.Phase == PhaseCompleted {
+	if op.Phase == api.PhaseCompleted {
 		t.Fatalf("completed while b's target is open: %+v", op)
 	}
-	b.finish(TargetFailed)
+	b.finish(api.TargetFailed)
 	op, _ = n.e.GetOperation(bg, r.OperationID)
-	if op.Phase != PhaseCompleted || op.Outcome != OutcomePartial {
+	if op.Phase != api.PhaseCompleted || op.Outcome != api.OutcomePartial {
 		t.Fatalf("op = %+v", op)
 	}
-	got := map[PluginID]TargetState{}
+	got := map[api.PluginID]api.TargetState{}
 	for _, tg := range op.Targets {
 		got[tg.BackendID] = tg.State
 	}
-	if got["test.a"] != TargetSent || got["test.b"] != TargetFailed {
+	if got["test.a"] != api.TargetSent || got["test.b"] != api.TargetFailed {
 		t.Fatalf("states leaked across backends: %+v", got)
 	}
 }
@@ -58,7 +60,7 @@ func TestConcurrentDuplicateArrivalsAcrossBackends(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			backend := PluginID("test.a")
+			backend := api.PluginID("test.a")
 			if i%2 == 1 {
 				backend = "test.b"
 			}
@@ -95,7 +97,7 @@ func TestBackendsShareOneStorageQuota(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			backend := PluginID("test.a")
+			backend := api.PluginID("test.a")
 			if i%2 == 1 {
 				backend = "test.b"
 			}

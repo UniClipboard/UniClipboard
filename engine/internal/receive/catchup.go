@@ -4,7 +4,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine/api"
-	"github.com/uniclipboard/unic/engine/internal/ids"
+	"github.com/uniclipboard/unic/engine/internal/clipboard"
 	"github.com/uniclipboard/unic/engine/internal/operations"
 	"github.com/uniclipboard/unic/internal/audit"
 	"github.com/uniclipboard/unic/internal/clip"
@@ -13,7 +13,7 @@ import (
 )
 
 type catchupState struct {
-	pending           map[ids.Device]catchupPending
+	pending           map[api.DeviceID]catchupPending
 	inFlight          map[catchupReceiveKey]struct{}
 	receiveGeneration uint64
 }
@@ -27,7 +27,7 @@ type catchupPending struct {
 }
 
 type catchupReceiveKey struct {
-	peer     ids.Device
+	peer     api.DeviceID
 	sequence uint64
 }
 
@@ -52,9 +52,9 @@ func catchupDeferReason(checkpoint, current operations.CatchupClipboard) string 
 	}
 }
 
-func (s *catchupState) remember(peer ids.Device, request catchupPending, now time.Time) {
+func (s *catchupState) remember(peer api.DeviceID, request catchupPending, now time.Time) {
 	if s.pending == nil {
-		s.pending = make(map[ids.Device]catchupPending)
+		s.pending = make(map[api.DeviceID]catchupPending)
 	}
 	for sourceDevice, old := range s.pending {
 		if !now.Before(old.expiresAt) {
@@ -67,7 +67,7 @@ func (s *catchupState) remember(peer ids.Device, request catchupPending, now tim
 	s.pending[peer] = request
 }
 
-func (s *catchupState) request(peer ids.Device, sourceSequence uint64, now time.Time) catchupPending {
+func (s *catchupState) request(peer api.DeviceID, sourceSequence uint64, now time.Time) catchupPending {
 	request := s.pending[peer]
 	if request.sourceSequence == sourceSequence && now.Before(request.expiresAt) {
 		return request
@@ -75,7 +75,7 @@ func (s *catchupState) request(peer ids.Device, sourceSequence uint64, now time.
 	return catchupPending{}
 }
 
-func (s *catchupState) forget(peer ids.Device) {
+func (s *catchupState) forget(peer api.DeviceID) {
 	delete(s.pending, peer)
 }
 
@@ -146,7 +146,7 @@ func (s *Service) deferCatchupApplicationLocked(r *Receipt) bool {
 func (s *Service) DeferCatchupApplicationsLocked() {
 	now := time.Now()
 	for _, r := range s.inbox.Items() {
-		if r.Catchup && r.ApplyState.Candidate(r.Expires, now) {
+		if r.Catchup && clipboard.ApplyCandidate(r.ApplyState, r.Expires, now) {
 			s.deferCatchupApplicationLocked(r)
 		}
 	}

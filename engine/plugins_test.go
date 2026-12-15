@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/plugin"
 )
 
@@ -74,7 +75,7 @@ func TestPluginsAreValidatedAndUnwoundOnFailure(t *testing.T) {
 			t.Errorf("%s: accepted", name)
 			continue
 		}
-		if code(err) != CodeInvalidArgument || !slices.Equal(closed, []string{"ok.first"}) {
+		if code(err) != api.CodeInvalidArgument || !slices.Equal(closed, []string{"ok.first"}) {
 			t.Errorf("%s: %v closed=%v", name, err, closed)
 		}
 		if name == "init" && errors.Is(err, errors.New("secret body")) {
@@ -84,7 +85,7 @@ func TestPluginsAreValidatedAndUnwoundOnFailure(t *testing.T) {
 	closed = nil
 	opts, _ := newOpts(t, t.TempDir())
 	opts.Plugins = []PluginInstance{good("ok.a", &closed), good("ok.a", &closed)}
-	if _, err := New(bg, opts); code(err) != CodeInvalidArgument {
+	if _, err := New(bg, opts); code(err) != api.CodeInvalidArgument {
 		t.Fatalf("duplicate: %v", err)
 	}
 	opts, _ = newOpts(t, t.TempDir())

@@ -8,50 +8,17 @@ import (
 	"strconv"
 	"sync"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/fault"
-)
-
-type ObserveMode string
-
-const (
-	Baseline ObserveMode = "baseline"
-	Change   ObserveMode = "change"
-)
-
-type Observation[L ~string] struct {
-	Epoch           string
-	Sequence        uint64
-	Mode            ObserveMode
-	LeaseID         L
-	CopyID          string `json:",omitempty"`
-	LocalOnly       bool   `json:",omitempty"`
-	UserInitiated   bool   `json:",omitempty"`
-	CancelOnContext bool   `json:",omitempty"`
-	AppliedToken    ApplyToken
-}
-
-type Disposition string
-
-const (
-	SetBaseline Disposition = "baseline"
-	Unchanged   Disposition = "unchanged"
-	Empty       Disposition = "empty"
-	Echo        Disposition = "echo"
-	Submitted   Disposition = "submitted"
-	LocalOnly   Disposition = "local_only"
-	Preparing   Disposition = "preparing"
-	Disabled    Disposition = "disabled"
-	NoTargets   Disposition = "no_targets"
-	TooLarge    Disposition = "too_large"
 )
 
 // Serial excludes observation and application during read-back I/O. The
 // caller takes Serial before the instance lock and releases both before
 // waiting. Invalidation and worker completion only take the instance lock.
-type State[L ~string, T any] struct {
+type State struct {
 	Serial sync.Mutex
 	observations
-	writes[T]
+	writes
 	echoes
 }
 
@@ -92,7 +59,7 @@ type Record struct {
 }
 
 type Result struct {
-	Disposition Disposition
+	Disposition api.Disposition
 	OperationID string
 	HistoryID   string
 }
@@ -106,45 +73,45 @@ type Admission struct {
 	Preparing   bool
 }
 
-func (o Observation[L]) Validate() *fault.Error {
+func validateObservation(o api.Observation) *fault.Error {
 	if o.Epoch == "" || len(o.Epoch) > 64 || o.Sequence == 0 || len(o.CopyID) > maxCopyID ||
-		(o.Mode != Baseline && o.Mode != Change) ||
-		(o.Mode == Baseline && (o.AppliedToken != "" || o.LocalOnly || o.UserInitiated)) ||
+		(o.Mode != api.ObserveBaseline && o.Mode != api.ObserveChange) ||
+		(o.Mode == api.ObserveBaseline && (o.AppliedToken != "" || o.LocalOnly || o.UserInitiated)) ||
 		(o.LocalOnly && o.AppliedToken != "") {
-		return fault.New(fault.InvalidArgument, "invalid observation")
+		return fault.New(api.CodeInvalidArgument, "invalid observation")
 	}
 	return nil
 }
 
 // Cancellation ownership is fixed at admission and is not part of identity.
-func (o Observation[L]) identity() [sha256.Size]byte {
+func observationIdentity(o api.Observation) [sha256.Size]byte {
 	return sha256.Sum256([]byte(string(o.Mode) + "\x00" + string(o.LeaseID) + "\x00" + string(o.AppliedToken) +
 		"\x00" + o.CopyID + "\x00" + strconv.FormatBool(o.LocalOnly) + "\x00" + strconv.FormatBool(o.UserInitiated)))
 }
 
 // Check precedes lease resolution. A replay survives both lease release and
 // eviction from the submission cache.
-func (s *State[L, T]) Check(o Observation[L], running, suspended bool) (*Record, *fault.Error) {
+func (s *State) Check(o api.Observation, running, suspended bool) (*Record, *fault.Error) {
 	switch {
 	case o.Epoch != s.epoch:
-		if o.Mode != Baseline || o.Sequence != 1 {
-			return nil, fault.New(fault.InvalidArgument, "a new epoch starts with a baseline at sequence 1")
+		if o.Mode != api.ObserveBaseline || o.Sequence != 1 {
+			return nil, fault.New(api.CodeInvalidArgument, "a new epoch starts with a baseline at sequence 1")
 		}
 	case s.latest != nil && o.Sequence == s.sequence:
-		if s.latest.params != o.identity() {
-			return nil, fault.New(fault.Conflict, "that sequence number was used for another observation")
+		if s.latest.params != observationIdentity(o) {
+			return nil, fault.New(api.CodeConflict, "that sequence number was used for another observation")
 		}
 		return s.latest, nil
 	case o.Sequence <= s.sequence:
-		return nil, fault.New(fault.Conflict, "stale sequence number")
-	case o.Mode == Baseline:
-		return nil, fault.New(fault.InvalidArgument, "only the first observation of an epoch is a baseline")
+		return nil, fault.New(api.CodeConflict, "stale sequence number")
+	case o.Mode == api.ObserveBaseline:
+		return nil, fault.New(api.CodeInvalidArgument, "only the first observation of an epoch is a baseline")
 	}
 	if !running {
-		return nil, fault.New(fault.InvalidState, "the engine is not running")
+		return nil, fault.New(api.CodeInvalidState, "the engine is not running")
 	}
-	if suspended && o.Mode != Baseline {
-		return nil, fault.New(fault.Suspended, "the host suspended networking; start a new epoch when resuming")
+	if suspended && o.Mode != api.ObserveBaseline {
+		return nil, fault.New(api.CodeSuspended, "the host suspended networking; start a new epoch when resuming")
 	}
 	return nil, nil
 }
@@ -152,11 +119,11 @@ func (s *State[L, T]) Check(o Observation[L], running, suspended bool) (*Record,
 // Only the first caller may return Preparing without rechecking its lease.
 // Replays and joins after release must wait for the terminal result.
 func (a Admission) ReusedDirectory() bool {
-	return !a.Preparing && a.Record != nil && a.Record.result.Disposition == Preparing
+	return !a.Preparing && a.Record != nil && a.Record.result.Disposition == api.DispPreparing
 }
 
 func (r *Record) PrepareDirectory(cancel context.CancelFunc) {
-	r.result.Disposition, r.directoryCancel = Preparing, cancel
+	r.result.Disposition, r.directoryCancel = api.DispPreparing, cancel
 }
 
 // Pending is exactly the lifetime of the record's wait channel. A terminal
@@ -173,7 +140,7 @@ func (s *observations) pending() *Record {
 	}
 }
 
-func (o Observation[L]) unchanged(next, baseline snapshot) bool {
+func unchanged(o api.Observation, next, baseline snapshot) bool {
 	if o.UserInitiated && baseline.peerEcho || o.LocalOnly && o.CopyID == "" {
 		return false
 	}
@@ -183,7 +150,7 @@ func (o Observation[L]) unchanged(next, baseline snapshot) bool {
 // Supersession cancels directory work even if replacement admission fails.
 // A join changes only the sequence and replay identity, never cancellation
 // ownership. All other changes publish after submission admission succeeds.
-func (s *State[L, T]) Admit(o Observation[L], key string, start func(*Record) *fault.Error) (Admission, *fault.Error) {
+func (s *State) Admit(o api.Observation, key string, start func(*Record) *fault.Error) (Admission, *fault.Error) {
 	next := snapshot{key: key, copyID: o.CopyID}
 	prev := s.pending()
 	supersedes := prev != nil && !next.matches(prev.pending)
@@ -191,40 +158,40 @@ func (s *State[L, T]) Admit(o Observation[L], key string, start func(*Record) *f
 		prev.directoryCancel()
 	}
 	a := Admission{Advanced: true}
-	var disposition Disposition
+	var disposition api.Disposition
 	switch {
-	case o.Mode == Baseline:
-		disposition, a.Diagnostic = SetBaseline, "baseline"
+	case o.Mode == api.ObserveBaseline:
+		disposition, a.Diagnostic = api.DispBaseline, "baseline"
 		a.Invalidated = s.Invalidate(false) != nil
 	case o.AppliedToken != "":
 		if s.active == nil || s.active.Invalidated() || s.active.Token != o.AppliedToken {
-			return Admission{}, fault.New(fault.Conflict, "that apply token is not current")
+			return Admission{}, fault.New(api.CodeConflict, "that apply token is not current")
 		}
-		disposition, a.Diagnostic = Echo, "loop_prevented"
+		disposition, a.Diagnostic = api.DispEcho, "loop_prevented"
 	case prev != nil && !supersedes && o.CopyID != "":
 		if o.LocalOnly != prev.localOnly || o.UserInitiated != prev.userInitiated {
-			return Admission{}, fault.New(fault.Conflict, "that copy is already being observed under another policy")
+			return Admission{}, fault.New(api.CodeConflict, "that copy is already being observed under another policy")
 		}
-		s.sequence, prev.params = o.Sequence, o.identity()
+		s.sequence, prev.params = o.Sequence, observationIdentity(o)
 		a.Record = prev
 		return a, nil
-	case !supersedes && o.unchanged(next, s.baseline):
-		disposition, next = Unchanged, s.baseline
+	case !supersedes && unchanged(o, next, s.baseline):
+		disposition, next = api.DispUnchanged, s.baseline
 	case o.LeaseID == "":
-		disposition = Empty
+		disposition = api.DispEmpty
 	}
-	r := &Record{params: o.identity(), done: make(chan struct{})}
+	r := &Record{params: observationIdentity(o), done: make(chan struct{})}
 	if disposition == "" {
 		r.pending, r.localOnly, r.userInitiated = next, o.LocalOnly, o.UserInitiated
 		if err := start(r); err != nil {
 			return Admission{}, err
 		}
-		a.Diagnostic, a.Preparing = "accepted", r.result.Disposition == Preparing
+		a.Diagnostic, a.Preparing = "accepted", r.result.Disposition == api.DispPreparing
 	} else {
 		s.baseline, r.result.Disposition = next, disposition
 		close(r.done)
 	}
-	if s.active != nil && (disposition == Empty || disposition == "") {
+	if s.active != nil && (disposition == api.DispEmpty || disposition == "") {
 		s.active.changed = true
 	}
 	s.epoch, s.sequence, s.latest, a.Record = o.Epoch, o.Sequence, r, r
@@ -245,15 +212,15 @@ func (s *observations) Complete(r *Record, active bool, sub Submission) {
 	r.result = Result{HistoryID: sub.HistoryID}
 	switch {
 	case sub.LocalOnly && sub.Committed:
-		r.result.Disposition = LocalOnly
+		r.result.Disposition = api.DispLocalOnly
 	case sub.Failure == nil || sub.Failure.Code == "":
-		r.result.Disposition, r.result.OperationID = Submitted, sub.OperationID
-	case sub.Failure.Code == fault.NoTargets:
-		r.result.Disposition = NoTargets
-	case sub.Failure.Code == fault.SyncDisabled:
-		r.result.Disposition = Disabled
-	case sub.Failure.Code == fault.LimitExceeded:
-		r.result.Disposition = TooLarge
+		r.result.Disposition, r.result.OperationID = api.DispSubmitted, sub.OperationID
+	case sub.Failure.Code == api.CodeNoTargets:
+		r.result.Disposition = api.DispNoTargets
+	case sub.Failure.Code == api.CodeSyncDisabled:
+		r.result.Disposition = api.DispDisabled
+	case sub.Failure.Code == api.CodeLimitExceeded:
+		r.result.Disposition = api.DispTooLarge
 	default:
 		r.err = sub.Failure
 	}
@@ -267,7 +234,7 @@ func (s *observations) Complete(r *Record, active bool, sub Submission) {
 
 func (a Admission) Wait(ctx context.Context) (Result, error) {
 	if a.Preparing {
-		return Result{Disposition: Preparing}, nil
+		return Result{Disposition: api.DispPreparing}, nil
 	}
 	select {
 	case <-a.Record.done:

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/testboard"
@@ -50,7 +51,7 @@ func TestLANDirectClipboardCutover(t *testing.T) {
 
 	const explicit = "explicit text while automatic sync is paused"
 	a.run(t, "receive-direction-and-automatic-pause", func(t *testing.T) {
-		setLANFixtureTextDirection(t, b, engine.SyncDirectionSendOnly)
+		setLANFixtureTextDirection(t, b, engineapi.SyncDirectionSendOnly)
 		denied := []byte("text denied by receiver binding direction")
 		setLANBoard(t, a, engine.MimeText, denied)
 		waitLANLocalHistory(t, a, "text", len(denied))
@@ -58,7 +59,7 @@ func TestLANDirectClipboardCutover(t *testing.T) {
 		allowed := []byte("send-only binding permits reverse text")
 		setLANBoard(t, b, engine.MimeText, allowed)
 		waitLANClipboard(t, b, a, engine.MimeText, "text", allowed, 2, 1, 1)
-		setLANFixtureTextDirection(t, b, engine.SyncDirectionBidirectional)
+		setLANFixtureTextDirection(t, b, engineapi.SyncDirectionBidirectional)
 
 		a.cli(t, "config", "set", "sync.automatic", "false")
 		paused := []byte("automatic pause still records this local text")
@@ -66,7 +67,7 @@ func TestLANDirectClipboardCutover(t *testing.T) {
 		waitLANLocalHistory(t, a, "text", len(paused))
 		assertLANClipboardAbsent(t, b, engine.MimeText, paused, 2)
 		status, exit := lanFixtureSend(t, a, target, explicit)
-		if exit != 0 || status.State != engine.TargetSent || status.TransportRoute != engine.RouteLANDirect || status.ReceiptStage != engine.ReceiptStageRemoteReceived {
+		if exit != 0 || status.State != engineapi.TargetSent || status.TransportRoute != engineapi.RouteLANDirect || status.ReceiptStage != engineapi.ReceiptStageRemoteReceived {
 			t.Fatalf("explicit send exit=%d state=%s route=%s receipt=%s", exit, status.State, status.TransportRoute, status.ReceiptStage)
 		}
 		waitLANClipboard(t, a, b, engine.MimeText, "text", []byte(explicit), 1, 3, 2)
@@ -105,12 +106,12 @@ func TestLANDirectClipboardCutover(t *testing.T) {
 				t.Fatalf("refresh devices returned %d", code)
 			}
 			h.eventually(t, func() bool {
-				return bindingConnection(t, a, engine.Connected) && bindingConnection(t, b, engine.Connected)
+				return bindingConnection(t, a, engineapi.Connected) && bindingConnection(t, b, engineapi.Connected)
 			})
 		}
 		// Wait for the requested send before cutting its authorizing session.
 		requireLANFixtureAuditStep(t, a, "history_id="+original, func(s engine.AuditStep) bool {
-			return s.Type == "sync.target_result" && s.Meta != nil && s.Meta.ReceiptStage == string(engine.ReceiptStageRemoteReceived)
+			return s.Type == "sync.target_result" && s.Meta != nil && s.Meta.ReceiptStage == string(engineapi.ReceiptStageRemoteReceived)
 		})
 		cutTailcat(t, a, b)
 		assertLANClipboardAbsent(t, b, engine.MimeText, disabled, 4)
@@ -200,7 +201,7 @@ func requireLANCatchup(t *testing.T, sender, receiver *observabilityRun, origina
 	})
 }
 
-func setLANFixtureTextDirection(t *testing.T, node *observabilityRun, direction engine.SyncDirection) {
+func setLANFixtureTextDirection(t *testing.T, node *observabilityRun, direction engineapi.SyncDirection) {
 	t.Helper()
 	binding := lanFixturePeer(t, node).Bindings[0]
 	policy := binding.Policy
@@ -276,7 +277,7 @@ func waitLANClipboard(t *testing.T, sender, receiver *observabilityRun, format, 
 		return slices.ContainsFunc(lanClipboardHistory(t, sender), func(item api.HistoryItem) bool {
 			return item.Kind == kind && item.TotalBytes == int64(len(data)) &&
 				slices.ContainsFunc(item.SyncTargets, func(status api.HistoryTargetSync) bool {
-					return status.TransportRoute == string(engine.RouteLANDirect) && status.ReceiptStage == string(engine.ReceiptStageRemoteReceived)
+					return status.TransportRoute == string(engineapi.RouteLANDirect) && status.ReceiptStage == string(engineapi.ReceiptStageRemoteReceived)
 				})
 		})
 	})

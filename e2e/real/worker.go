@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
@@ -545,7 +546,7 @@ func (w *worker) submitContent(ctx context.Context, v submitRequest) (submitResu
 				}
 				if op.Done() {
 					report.Send.Operation = &op
-					if op.Outcome != engine.OutcomeSuccess {
+					if op.Outcome != engineapi.OutcomeSuccess {
 						return out, fmt.Errorf("timed_out_directory_operation_%s", op.Outcome)
 					}
 					out.SettledAfterTimeout = true
@@ -577,18 +578,18 @@ func (w *worker) submitContent(ctx context.Context, v submitRequest) (submitResu
 		return out, nil
 	}
 }
-func (w *worker) received(ctx context.Context) ([]engine.ReceivedContent, error) {
+func (w *worker) received(ctx context.Context) ([]engineapi.ReceivedContent, error) {
 	b, err := w.checkedCLI(ctx, "recv", "list")
 	if err != nil {
 		return nil, err
 	}
-	var out []engine.ReceivedContent
+	var out []engineapi.ReceivedContent
 	if err = json.Unmarshal(b, &out); err != nil {
 		return nil, fmt.Errorf("invalid_received_result")
 	}
 	return out, nil
 }
-func matches(r engine.ReceivedContent, g armRequest) bool {
+func matches(r engineapi.ReceivedContent, g armRequest) bool {
 	if string(r.PeerID) != g.Source {
 		return false
 	}
@@ -611,7 +612,7 @@ func matches(r engine.ReceivedContent, g armRequest) bool {
 	}
 	return true
 }
-func (w *worker) newReceipts(ctx context.Context) ([]engine.ReceivedContent, error) {
+func (w *worker) newReceipts(ctx context.Context) ([]engineapi.ReceivedContent, error) {
 	if w.gate == nil {
 		return nil, fmt.Errorf("receive_not_armed")
 	}
@@ -619,7 +620,7 @@ func (w *worker) newReceipts(ctx context.Context) ([]engine.ReceivedContent, err
 	if err != nil {
 		return nil, err
 	}
-	var out []engine.ReceivedContent
+	var out []engineapi.ReceivedContent
 	for _, r := range rs {
 		if !w.known[string(r.ReceiptID)] && matches(r, *w.gate) {
 			out = append(out, r)
@@ -659,7 +660,7 @@ func (w *worker) waitContent(ctx context.Context) (delivery, error) {
 				return delivery{}, err
 			}
 			if w.gate.Fixture.Kind == "directory" {
-				return w.verifyDirectory(ctx, r, dir)
+				return w.verifyDirectory(r, dir)
 			}
 			files, err := os.ReadDir(dir)
 			if err != nil || len(files) != len(w.gate.Fixture.Parts) {
@@ -931,20 +932,20 @@ func (w *worker) ensureAdapter(ctx context.Context) error {
 	if err := w.client.AdapterCall(ctx, "", "register", api.AdapterRegistration{}, &sess); err != nil {
 		return fmt.Errorf("adapter_register_failed")
 	}
-	caps := engine.HostCapabilities{
+	caps := engineapi.HostCapabilities{
 		ReadFormats:  []string{engine.MimeText, engine.MimeHTML, engine.MimePNG},
 		WriteFormats: []string{engine.MimeText, engine.MimeHTML, engine.MimePNG},
 		ReadFiles:    true,
 		WriteFiles:   true,
-		Observe:      engine.AbilityAvailable,
-		Apply:        engine.AbilityAvailable,
+		Observe:      engineapi.AbilityAvailable,
+		Apply:        engineapi.AbilityAvailable,
 	}
 	if err := w.client.AdapterCall(ctx, sess, "capabilities", caps, nil); err != nil {
 		_ = w.client.AdapterCall(ctx, sess, "close", nil, nil)
 		return fmt.Errorf("adapter_capabilities_failed")
 	}
 	epoch := "e2e-" + sess
-	if err := w.client.AdapterCall(ctx, sess, "observe", engine.Observation{Epoch: epoch, Sequence: 1, Mode: engine.ObserveBaseline}, nil); err != nil {
+	if err := w.client.AdapterCall(ctx, sess, "observe", engineapi.Observation{Epoch: epoch, Sequence: 1, Mode: engineapi.ObserveBaseline}, nil); err != nil {
 		_ = w.client.AdapterCall(ctx, sess, "close", nil, nil)
 		return fmt.Errorf("adapter_baseline_failed")
 	}
@@ -975,7 +976,7 @@ func (w *worker) observeAuto(ctx context.Context, v observeAutoRequest) (observe
 		}
 	}
 	t0 := time.Now()
-	var handle engine.ContentHandle
+	var handle engineapi.ContentHandle
 	if err := w.client.AdapterCall(ctx, w.adapterSession, "import", api.AdapterImport{Snapshot: snap}, &handle); err != nil {
 		return observeAutoResult{}, fmt.Errorf("adapter_import_failed")
 	}
@@ -985,11 +986,11 @@ func (w *worker) observeAuto(ctx context.Context, v observeAutoRequest) (observe
 		cancel()
 	}()
 	w.adapterSeq++
-	var obs engine.ObservationResult
-	if err := w.client.AdapterCall(ctx, w.adapterSession, "observe", engine.Observation{
+	var obs engineapi.ObservationResult
+	if err := w.client.AdapterCall(ctx, w.adapterSession, "observe", engineapi.Observation{
 		Epoch:    w.adapterEpoch,
 		Sequence: w.adapterSeq,
-		Mode:     engine.ObserveChange,
+		Mode:     engineapi.ObserveChange,
 		LeaseID:  handle.LeaseID,
 	}, &obs); err != nil {
 		return observeAutoResult{}, fmt.Errorf("adapter_observe_failed")
@@ -998,7 +999,7 @@ func (w *worker) observeAuto(ctx context.Context, v observeAutoRequest) (observe
 		Disposition: obs.Disposition,
 		OperationID: obs.OperationID,
 	}
-	if obs.Disposition == engine.DispSubmitted && obs.OperationID != "" {
+	if obs.Disposition == engineapi.DispSubmitted && obs.OperationID != "" {
 		deadline := time.Now().Add(60 * time.Second)
 		for time.Now().Before(deadline) {
 			op, err := w.client.Operation(ctx, string(obs.OperationID))
@@ -1107,7 +1108,7 @@ func (w *worker) sendWithProgress(ctx context.Context, v sendProgressRequest) (s
 				out.SawIntermediate = true
 			}
 		}
-		if tgt.State == engine.TargetSending && tgt.ReceiptStage == engine.ReceiptStageLocalWritten {
+		if tgt.State == engineapi.TargetSending && tgt.ReceiptStage == engineapi.ReceiptStageLocalWritten {
 			out.SawAwaitingReceipt = true
 		}
 		if lastSample == nil || *lastSample != s {

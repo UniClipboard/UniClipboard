@@ -9,10 +9,8 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/clipboard"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/devices"
-	"github.com/uniclipboard/unic/engine/internal/events"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/history"
-	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/engine/internal/observability"
 	"github.com/uniclipboard/unic/engine/internal/policy"
 	"github.com/uniclipboard/unic/engine/internal/submission"
@@ -21,7 +19,7 @@ import (
 	"github.com/uniclipboard/unic/plugin"
 )
 
-var errReceiveHashMismatch = fault.New(fault.InvalidState, "relay clip hash mismatch")
+var errReceiveHashMismatch = fault.New(api.CodeInvalidState, "relay clip hash mismatch")
 
 // Done is the completion boundary for channels and temporary transfers.
 func (a *Admission) Done(snap clip.Snapshot, dir string, ok bool) {
@@ -66,7 +64,7 @@ func (a *Admission) finish(snap clip.Snapshot, dir string, ok bool, cause error)
 	return a.outcome
 }
 
-func (t *receiveTicket) peer() ids.Device {
+func (t *receiveTicket) peer() api.DeviceID {
 	if t.channel != "" {
 		return ""
 	}
@@ -85,7 +83,7 @@ func (s *Service) receiveRunningLocked(t *receiveTicket) bool {
 }
 
 func (s *Service) deliverReceive(t *receiveTicket, snap clip.Snapshot, dir string, ok bool, cause error) Outcome {
-	outcome, code := observability.DiagnosticResult("failed"), fault.Internal
+	outcome, code := api.DiagnosticResult("failed"), api.CodeInternal
 	defer func() { s.finishReceiveTrace(t, outcome, code) }()
 	defer func() { t.reservation.Release(dir) }()
 
@@ -94,7 +92,7 @@ func (s *Service) deliverReceive(t *receiveTicket, snap clip.Snapshot, dir strin
 	s.rt.Unlock()
 	switch {
 	case !running:
-		outcome, code = "cancelled", fault.Cancelled
+		outcome, code = "cancelled", api.CodeCancelled
 		return Unconfirmed
 	case !enabled:
 		outcome, code = "policy_filtered", ""
@@ -154,7 +152,7 @@ func (s *Service) authorizeReceiveLocked(t *receiveTicket, rc *Receipt) bool {
 	if l := t.lan; l != nil && (!s.pol.Settings.Sync.LanDirect.Enabled || b.ID != l.bindingID || revision != l.revision) {
 		return false
 	}
-	return t.backendPolicy.ForBinding(policy.Receive, b.Policy) == t.admittedPolicy
+	return policy.ForBinding(t.backendPolicy, policy.Receive, b.Policy) == t.admittedPolicy
 }
 
 func (s *Service) commitReceive(t *receiveTicket, pc *submission.ProcessedContent, files []clip.File, echo clipboard.Receipt) (_ Outcome, failure *fault.Error) {
@@ -172,14 +170,14 @@ func (s *Service) commitReceive(t *receiveTicket, pc *submission.ProcessedConten
 	c.PruneReceiveStaging(files)
 	desc := c.Descriptor()
 
-	var hid ids.History
+	var hid api.HistoryID
 	if pc.Policy.Persist {
 		var err *fault.Error
 		prepared, err = s.sub.PrepareHistory(t.workCtx, pc)
 		if err != nil {
 			return Unconfirmed, err
 		}
-		hid = ids.History(prepared.Item.ID)
+		hid = api.HistoryID(prepared.Item.ID)
 	}
 	dedup := s.dedupRecord(t.claim.key)
 	if t.backend == api.BackendTailcat && t.channel == "" && !t.ephemeral {
@@ -189,9 +187,9 @@ func (s *Service) commitReceive(t *receiveTicket, pc *submission.ProcessedConten
 	now := time.Now()
 	expires := now.Add(s.pol.Resources.ReceivedTTL)
 	rc := &Receipt{ContentObj: c, Backend: t.backend, TraceCtx: t.traceCtx, Expires: expires, AuditGen: t.auditGen}
-	rc.ReceivedContent = ReceivedContent{
-		ReceiptID: ids.Receipt(s.instance.Next()), Content: desc, PeerID: t.peer(), ChannelID: t.channel, ReceivedAtMs: now.UnixMilli(),
-		ExpiresAtMs: expires.UnixMilli(), ApplyState: clipboard.Available, HistoryID: hid, DeliveryMode: t.deliveryMode,
+	rc.ReceivedContent = api.ReceivedContent{
+		ReceiptID: api.ReceiptID(s.instance.Next()), Content: desc, PeerID: t.peer(), ChannelID: t.channel, ReceivedAtMs: now.UnixMilli(),
+		ExpiresAtMs: expires.UnixMilli(), ApplyState: api.ApplyAvailable, HistoryID: hid, DeliveryMode: t.deliveryMode,
 		SendSeq: t.sendSeq, SendIntent: t.sendIntent,
 	}
 
@@ -256,7 +254,7 @@ func (s *Service) installReceive(t *receiveTicket, pc *submission.ProcessedConte
 
 	s.recordReceiptLocked(t, rc, pc)
 	s.cs.Hold(rc.ContentObj)
-	refs := []events.ObjectRef{rc.ref()}
+	refs := []api.ObjectRef{rc.ref()}
 	after.victim = s.inbox.Install(slot, rc)
 	if after.victim != nil {
 		refs = append(refs, after.victim.ref())
@@ -267,19 +265,19 @@ func (s *Service) installReceive(t *receiveTicket, pc *submission.ProcessedConte
 	}
 	s.clip.RememberEchoLocked(echo, time.Now())
 	t.route.Seal()
-	s.ev.Publish(refs, events.Received)
+	s.ev.Publish(refs, api.EventReceived)
 	return after, Confirmed(rc.HistoryID != ""), nil
 }
 
 func (s *Service) selectRecvSlotLocked(t *receiveTicket, rc *Receipt) (int, *fault.Error) {
 	if !s.authorizeReceiveLocked(t, rc) {
-		return -1, fault.New(fault.PermissionDenied, "receive authorization changed")
+		return -1, fault.New(api.CodePermissionDenied, "receive authorization changed")
 	}
 	if slot, ok := s.inbox.Slot(s.pol.Resources.MaxReceived); ok {
 		return slot, nil
 	}
-	s.ev.Publish(nil, events.ResourceWarning)
-	return -1, fault.New(fault.ResourceExhausted, "all received items are in use")
+	s.ev.Publish(nil, api.EventResourceWarning)
+	return -1, fault.New(api.CodeResourceExhausted, "all received items are in use")
 }
 
 func (s *Service) recordReceiptLocked(t *receiveTicket, rc *Receipt, pc *submission.ProcessedContent) {
@@ -296,7 +294,7 @@ func (s *Service) recordReceiptLocked(t *receiveTicket, rc *Receipt, pc *submiss
 	s.deferCatchupApplicationLocked(rc)
 }
 
-func (s *Service) auditRecordReceive(t receiveTicket, c *content.Object, procRecs []submission.AuditProcessorRecord, pol plugin.Policy, historyID ids.History, failure *fault.Error) string {
+func (s *Service) auditRecordReceive(t receiveTicket, c *content.Object, procRecs []submission.AuditProcessorRecord, pol plugin.Policy, historyID api.HistoryID, failure *fault.Error) string {
 	return s.obs.RecordReceive(observability.ReceiveAuditMeta{
 		Generation: t.auditGen, Started: t.started, Backend: t.backend, Source: t.source,
 		Channel: t.channel, Ephemeral: t.ephemeral, Catchup: t.catchup, CatchupTraceID: t.catchupTraceID,

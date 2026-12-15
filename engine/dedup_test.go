@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"testing"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/engine/internal/receive"
@@ -16,7 +17,7 @@ import (
 // tests drive that boundary directly, the way two backends delivering the
 // same transfer would.
 
-const sender = DeviceID("peer-1")
+const sender = "peer-1"
 
 func dedupNode(t *testing.T, mutate func(*Options)) node {
 	n := newContentNode(t, mutate)
@@ -25,8 +26,8 @@ func dedupNode(t *testing.T, mutate func(*Options)) node {
 	return n
 }
 
-func clipReq(backend PluginID, transfer, view, text string) receive.ReceiveRequest {
-	return receive.ReceiveRequest{Backend: backend, Source: ids.Device(sender), Origin: string(sender), Transfer: transfer, View: view,
+func clipReq(backend api.PluginID, transfer, view, text string) receive.ReceiveRequest {
+	return receive.ReceiveRequest{Backend: backend, Source: sender, Origin: string(sender), Transfer: transfer, View: view,
 		Total: int64(len(text)), Parts: []receive.ReceivePart{{MIME: MimeText, Size: int64(len(text))}}}
 }
 
@@ -166,25 +167,25 @@ func TestAdmissionRefusals(t *testing.T) {
 	n := dedupNode(t, nil)
 	// This backend does not take text: refused before a byte is read.
 	s := state(t, n.e).Settings
-	s.Value.BackendPolicies["test.a"] = BackendSyncPolicy{Images: true}
+	s.Value.BackendPolicies["test.a"] = api.BackendSyncPolicy{Images: true}
 	if _, err := n.e.UpdateSettings(bg, UpdateSettingsRequest{ExpectedRevision: s.Revision, Value: s.Value}); err == nil {
 		t.Fatal("test.a is not an assembled backend, its policy must be rejected")
 	}
 	n2 := dedupNode(t, func(o *Options) { o.extraBackends = []delivery.Backend{&fakeBackend{id: "test.a"}} })
 	s = state(t, n2.e).Settings
-	s.Value.BackendPolicies["test.a"] = BackendSyncPolicy{Images: true}
+	s.Value.BackendPolicies["test.a"] = api.BackendSyncPolicy{Images: true}
 	if _, err := n2.e.UpdateSettings(bg, UpdateSettingsRequest{ExpectedRevision: s.Revision, Value: s.Value}); err != nil {
 		t.Fatal(err)
 	}
 	if receiveVia(n2.e, clipReq("test.a", "t1", "h", "text"), "text") {
 		t.Fatal("a backend whose policy filters every part must not be asked for the bytes")
 	}
-	if !receiveVia(n2.e, clipReq(BackendTailcat, "t1", "h", "text"), "text") {
+	if !receiveVia(n2.e, clipReq(api.BackendTailcat, "t1", "h", "text"), "text") {
 		t.Fatal("another backend with a permissive policy still receives it")
 	}
 	// Sync off refuses everything.
 	updateSettings(t, n2.e, func(s *Settings) { s.Sync.Enabled = false })
-	if receiveVia(n2.e, clipReq(BackendTailcat, "t9", "h", "text"), "text") {
+	if receiveVia(n2.e, clipReq(api.BackendTailcat, "t9", "h", "text"), "text") {
 		t.Fatal("received while sync was off")
 	}
 }
@@ -201,7 +202,7 @@ func allowPeer(e *Engine, id string) {
 		panic(err)
 	}
 	// receiving checks the binding of the backend it came through
-	for _, inst := range []string{string(BackendTailcat), "test.a", "test.b"} {
+	for _, inst := range []string{string(api.BackendTailcat), "test.a", "test.b"} {
 		b, err := e.st.AddBinding(ids.Hex(8), id, inst, []byte("ctx"))
 		if err != nil {
 			panic(err)

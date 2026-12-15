@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
 func TestParseDefaultsAndValues(t *testing.T) {
@@ -52,7 +52,7 @@ auto_file_max_bytes = "100MB"
 		c.Sync.Enabled {
 		t.Errorf("unexpected: %+v", c)
 	}
-	p := c.Settings().BackendPolicies[engine.BackendTailcat]
+	p := c.Settings().BackendPolicies[engineapi.BackendTailcat]
 	if p.Images || !p.Text || !p.Files || p.AutoFileMaxBytes != 0 {
 		t.Errorf("policy = %+v (omitted booleans must stay true)", p)
 	}

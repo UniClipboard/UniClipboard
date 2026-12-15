@@ -26,7 +26,7 @@ import (
 	common "go.opentelemetry.io/proto/otlp/common/v1"
 	resourcepb "go.opentelemetry.io/proto/otlp/resource/v1"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/syncdiag"
 )
 
@@ -36,7 +36,7 @@ type flushRequest struct {
 }
 type metricRecord struct {
 	remoteApplication bool
-	pipeline          *engine.DiagnosticRecord
+	pipeline          *engineapi.DiagnosticRecord
 	sync              *syncdiag.Record
 	resource          *ResourceSample
 	power             *PowerSample
@@ -198,7 +198,7 @@ func (g *generation) OnEmit(_ context.Context, r *sdklog.Record) error {
 }
 func (g *generation) ForceFlush(ctx context.Context) error { return g.forceFlush(ctx) }
 func (g *generation) Shutdown(ctx context.Context) error   { return g.forceFlush(ctx) }
-func (g *generation) enqueueMetric(r engine.DiagnosticRecord) {
+func (g *generation) enqueueMetric(r engineapi.DiagnosticRecord) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if !g.active {

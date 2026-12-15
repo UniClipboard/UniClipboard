@@ -3,7 +3,7 @@ package clipboardintegration
 import (
 	"context"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
@@ -19,7 +19,7 @@ func (c *Clipboard) copyExternal(ctx context.Context, r *Remote, cmd api.Desktop
 	}
 	lease := h.LeaseID
 	defer func() { c.release(lease) }()
-	s, hasFiles, err := c.snapshotOf(ctx, engine.ApplyTicket{ContentID: h.Content.ID, LeaseID: lease})
+	s, hasFiles, err := c.snapshotOf(ctx, engineapi.ApplyTicket{ContentID: h.Content.ID, LeaseID: lease})
 	defer s.ReleaseOriginalImages()
 	if err != nil {
 		return 0, err
@@ -49,14 +49,14 @@ func (c *Clipboard) copyExternal(ctx context.Context, r *Remote, cmd api.Desktop
 		c.release(old)
 	}
 	var seq uint64
-	err = c.rebaseWith(ctx, back, baseline, func(ctx context.Context, o engine.Observation) (engine.ObservationResult, error) {
-		return engine.ObservationResult{}, r.call(ctx, "external-observe", api.ExternalClipboardObservation{
+	err = c.rebaseWith(ctx, back, baseline, func(ctx context.Context, o engineapi.Observation) (engineapi.ObservationResult, error) {
+		return engineapi.ObservationResult{}, r.call(ctx, "external-observe", api.ExternalClipboardObservation{
 			Observation: o, ClientWriteID: cmd.RequestID,
 		}, &seq)
 	})
 	return seq, err
 }
 
-func (c *Clipboard) holdExternalFiles(s clip.Snapshot, lease engine.LeaseID) {
+func (c *Clipboard) holdExternalFiles(s clip.Snapshot, lease engineapi.LeaseID) {
 	c.held, c.heldPaths = lease, snapshotFilePaths(s)
 }

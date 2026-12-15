@@ -6,6 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/policy"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 	"github.com/uniclipboard/unic/engine/internal/transport/relay"
@@ -29,7 +30,7 @@ type RelayFleetHooks struct {
 
 // RelayFleet owns the active Relay fleet, peer route store, and peer-up wakeups.
 type RelayFleet struct {
-	rt         *lifecycle.Lifetime[lifecycle.Lifecycle, lifecycle.RuntimeState]
+	rt         *lifecycle.Lifetime
 	pol        *policy.Store
 	st         *store.Store
 	ident      *identity.Identity
@@ -47,7 +48,7 @@ type RelayFleet struct {
 
 // RelayFleetConfig supplies the dependencies for RelayFleet.
 type RelayFleetConfig struct {
-	Runtime   *lifecycle.Lifetime[lifecycle.Lifecycle, lifecycle.RuntimeState]
+	Runtime   *lifecycle.Lifetime
 	Policy    *policy.Store
 	Store     *store.Store
 	Identity  *identity.Identity
@@ -79,7 +80,7 @@ func (f *RelayFleet) Load() *relay.Fleet               { return f.fleet.Load() }
 func (f *RelayFleet) Store(fl *relay.Fleet)            { f.fleet.Store(fl) }
 func (f *RelayFleet) Routes() *relay.Routes            { return &f.routes }
 
-func RelayMaxBytes(s policy.RelaySyncSettings) int64 {
+func RelayMaxBytes(s api.RelaySyncSettings) int64 {
 	if s.MaxBytes == 0 {
 		return wire.DefaultRelayMaxBytes
 	}

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/directory"
 	"github.com/uniclipboard/unic/internal/imagepreview"
 	"github.com/uniclipboard/unic/internal/wire"
@@ -39,8 +40,8 @@ func (m *Engine) ListKeyboardHistory(limit int, pinned bool) (string, error) {
 	}
 	page, err := m.e.ListHistory(ctx, engine.ListHistoryRequest{
 		Limit: limit,
-		Filter: engine.HistoryFilter{
-			Kinds: []engine.HistoryKind{engine.HistoryText, engine.HistoryImage},
+		Filter: engineapi.HistoryFilter{
+			Kinds: []engineapi.HistoryKind{engineapi.HistoryText, engineapi.HistoryImage},
 			Tags:  tags,
 		},
 	})
@@ -51,8 +52,8 @@ func (m *Engine) ListKeyboardHistory(limit int, pinned bool) (string, error) {
 	defer cancel()
 	files, err := m.e.SearchHistory(searchCtx, engine.HistorySearchRequest{
 		Limit: limit,
-		Query: engine.HistorySearchQuery{
-			Types:      []engine.HistorySearchType{"files"},
+		Query: engineapi.HistorySearchQuery{
+			Types:      []engineapi.HistorySearchType{"files"},
 			Extensions: []string{"png", "jpg", "jpeg"},
 			Tags:       tags,
 		},
@@ -60,10 +61,10 @@ func (m *Engine) ListKeyboardHistory(limit int, pinned bool) (string, error) {
 	// Keep text and image history usable if the index is unavailable or busy.
 	if err == nil {
 		regular := page.Items
-		page.Items = make([]engine.HistoryItem, 0, len(regular)+len(files.Hits))
+		page.Items = make([]engineapi.HistoryItem, 0, len(regular)+len(files.Hits))
 		for _, hit := range files.Hits {
 			item := hit.Item
-			if len(item.Parts) != 1 || item.Parts[0].Kind != engine.PartFile || !item.Parts[0].Available ||
+			if len(item.Parts) != 1 || item.Parts[0].Kind != engineapi.PartFile || !item.Parts[0].Available ||
 				item.Parts[0].Size > filePreviewMaxBytes {
 				continue
 			}
@@ -91,14 +92,14 @@ func (m *Engine) GetFileCacheState() (string, error) {
 
 func (m *Engine) HistoryFileMetadata(historyID string) (string, error) {
 	ctx := context.Background()
-	handle, err := m.e.RetainHistoryContent(ctx, engine.HistoryID(historyID))
+	handle, err := m.e.RetainHistoryContent(ctx, engineapi.HistoryID(historyID))
 	if err != nil {
 		return "", wrapErr(err)
 	}
 	defer m.e.ReleaseContent(ctx, handle.LeaseID)
-	var files []engine.PartDescriptor
+	var files []engineapi.PartDescriptor
 	for _, part := range handle.Content.Parts {
-		if part.Kind == engine.PartFile {
+		if part.Kind == engineapi.PartFile {
 			files = append(files, part)
 		}
 	}
@@ -113,7 +114,7 @@ type mobileFolderEntry struct {
 
 func (m *Engine) ListHistoryFolder(historyID string, limit int) (string, error) {
 	ctx := context.Background()
-	id := engine.HistoryID(historyID)
+	id := engineapi.HistoryID(historyID)
 	limit = min(max(limit, 1), 200)
 	item, err := m.e.GetItem(ctx, id)
 	if err != nil {
@@ -121,10 +122,8 @@ func (m *Engine) ListHistoryFolder(historyID string, limit int) (string, error) 
 	}
 	entries := []mobileFolderEntry{}
 	truncated := false
-	if item.Kind != engine.HistoryDirectory && item.Kind != engine.HistoryDirectoryReference {
-		return "", wrapErr(&engine.Error{Code: engine.CodeInvalidArgument, Message: "not a directory record"})
-	}
-	if item.Kind == engine.HistoryDirectoryReference {
+	switch item.Kind {
+	case engineapi.HistoryDirectoryReference:
 		children, more, err := m.e.ListHistoryFolder(ctx, id, limit)
 		if err != nil {
 			return "", wrapErr(err)
@@ -133,7 +132,7 @@ func (m *Engine) ListHistoryFolder(historyID string, limit int) (string, error) 
 		for _, child := range children {
 			entries = append(entries, mobileFolderEntry{child.Name, child.Directory, child.Size})
 		}
-	} else {
+	case engineapi.HistoryDirectory:
 		handle, err := m.e.RetainHistoryContent(ctx, id)
 		if err != nil {
 			return "", wrapErr(err)
@@ -154,7 +153,7 @@ func (m *Engine) ListHistoryFolder(historyID string, limit int) (string, error) 
 			}
 			var sizes []int64
 			for _, file := range handle.Content.Parts {
-				if file.Kind == engine.PartFile {
+				if file.Kind == engineapi.PartFile {
 					sizes = append(sizes, file.Size)
 				}
 			}
@@ -175,6 +174,8 @@ func (m *Engine) ListHistoryFolder(historyID string, limit int) (string, error) 
 			}
 			break
 		}
+	default:
+		return "", wrapErr(&engine.Error{Code: engineapi.CodeInvalidArgument, Message: "not a directory record"})
 	}
 	return marshalJSON(map[string]any{"entries": entries, "truncated": truncated})
 }
@@ -203,7 +204,7 @@ func exportExtension(mediaType string) string {
 // StageHistoryExport writes the original parts to a private, short-lived staging directory.
 func (m *Engine) StageHistoryExport(historyID string, imagesOnly bool) (string, error) {
 	ctx := context.Background()
-	handle, err := m.e.RetainHistoryContent(ctx, engine.HistoryID(historyID))
+	handle, err := m.e.RetainHistoryContent(ctx, engineapi.HistoryID(historyID))
 	if err != nil {
 		return "", wrapErr(err)
 	}
@@ -226,7 +227,7 @@ func (m *Engine) StageHistoryExport(historyID string, imagesOnly bool) (string, 
 	var files []mobileExportFile
 	for _, part := range handle.Content.Parts {
 		image := strings.HasPrefix(part.MIME, "image/")
-		if (imagesOnly && !image) || (!image && part.Kind != engine.PartFile) {
+		if (imagesOnly && !image) || (!image && part.Kind != engineapi.PartFile) {
 			continue
 		}
 		name := "Unic" + exportExtension(part.MIME)
@@ -247,7 +248,7 @@ func (m *Engine) StageHistoryExport(historyID string, imagesOnly bool) (string, 
 		files = append(files, mobileExportFile{path, name, part.MIME})
 	}
 	if len(files) == 0 {
-		return "", wrapErr(&engine.Error{Code: engine.CodeUnsupported, Message: "no exportable files"})
+		return "", wrapErr(&engine.Error{Code: engineapi.CodeUnsupported, Message: "no exportable files"})
 	}
 	out, err := marshalJSON(map[string]any{"directory": dir, "files": files})
 	keep = err == nil
@@ -281,14 +282,14 @@ func (m *Engine) ExportHistoryImagePreviewWithEncoder(historyID string, encoder 
 	m.previewMu.Lock()
 	defer m.previewMu.Unlock()
 	ctx := context.Background()
-	handle, err := m.e.RetainHistoryContent(ctx, engine.HistoryID(historyID))
+	handle, err := m.e.RetainHistoryContent(ctx, engineapi.HistoryID(historyID))
 	if err != nil {
 		return "", wrapErr(err)
 	}
 	defer func() { _ = m.e.ReleaseContent(ctx, handle.LeaseID) }()
 	for _, part := range handle.Content.Parts {
 		previewMIME := part.MIME
-		isFile := part.Kind == engine.PartFile
+		isFile := part.Kind == engineapi.PartFile
 		if isFile {
 			if len(handle.Content.Parts) != 1 {
 				continue
@@ -297,7 +298,7 @@ func (m *Engine) ExportHistoryImagePreviewWithEncoder(historyID string, encoder 
 			switch {
 			case ext == ".heic", ext == ".heif", part.MIME == "image/heic", part.MIME == "image/heif":
 				if encoder == nil {
-					return "", wrapErr(&engine.Error{Code: engine.CodeUnsupported, Message: "HEIF preview is unavailable"})
+					return "", wrapErr(&engine.Error{Code: engineapi.CodeUnsupported, Message: "HEIF preview is unavailable"})
 				}
 				return m.exportImageThumbnail(ctx, historyID, handle.LeaseID, part, filePreviewMaxBytes, encoder.EncodeImagePreview)
 			case ext == ".png":
@@ -310,7 +311,7 @@ func (m *Engine) ExportHistoryImagePreviewWithEncoder(historyID string, encoder 
 		} else if !strings.HasPrefix(previewMIME, "image/") {
 			continue
 		}
-		if previewMIME == engine.MimeTIFF && part.Kind == engine.PartRepresentation {
+		if previewMIME == engine.MimeTIFF && part.Kind == engineapi.PartRepresentation {
 			decodeCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 			result, err := m.exportImageThumbnail(decodeCtx, historyID, handle.LeaseID, part, imagepreview.MaxSourceBytes,
 				func(source, destination string, edge int) error {
@@ -320,7 +321,7 @@ func (m *Engine) ExportHistoryImagePreviewWithEncoder(historyID string, encoder 
 			return result, err
 		}
 		if part.Size > previewMaxBytes || (isFile && part.Size > filePreviewMaxBytes) {
-			return "", wrapErr(&engine.Error{Code: engine.CodeLimitExceeded, Message: "image exceeds preview cache size"})
+			return "", wrapErr(&engine.Error{Code: engineapi.CodeLimitExceeded, Message: "image exceeds preview cache size"})
 		}
 		dir := filepath.Join(m.cacheDir, "previews")
 		path := filepath.Join(dir, historyID+exportExtension(previewMIME))
@@ -334,19 +335,19 @@ func (m *Engine) ExportHistoryImagePreviewWithEncoder(historyID string, encoder 
 		}
 		if isFile && !validFileImagePreview(path, previewMIME, filePreviewMaxPixels) {
 			_ = os.Remove(path)
-			return "", wrapErr(&engine.Error{Code: engine.CodeUnsupported, Message: "invalid image file preview"})
+			return "", wrapErr(&engine.Error{Code: engineapi.CodeUnsupported, Message: "invalid image file preview"})
 		}
 		now := time.Now()
 		_ = os.Chtimes(path, now, now)
 		part.MIME = previewMIME
 		return marshalJSON(map[string]any{"part": part, "path": path})
 	}
-	return "", wrapErr(&engine.Error{Code: engine.CodeUnsupported, Message: "no image part"})
+	return "", wrapErr(&engine.Error{Code: engineapi.CodeUnsupported, Message: "no image part"})
 }
 
-func (m *Engine) exportImageThumbnail(ctx context.Context, historyID string, leaseID engine.LeaseID, part engine.PartDescriptor, sourceLimit int64, encode func(string, string, int) error) (string, error) {
+func (m *Engine) exportImageThumbnail(ctx context.Context, historyID string, leaseID engineapi.LeaseID, part engineapi.PartDescriptor, sourceLimit int64, encode func(string, string, int) error) (string, error) {
 	if part.Size > sourceLimit {
-		return "", wrapErr(&engine.Error{Code: engine.CodeLimitExceeded, Message: "image exceeds preview cache size"})
+		return "", wrapErr(&engine.Error{Code: engineapi.CodeLimitExceeded, Message: "image exceeds preview cache size"})
 	}
 
 	dir := filepath.Join(m.cacheDir, "previews")
@@ -366,7 +367,7 @@ func (m *Engine) exportImageThumbnail(ctx context.Context, historyID string, lea
 	return marshalJSON(map[string]any{"part": part, "path": path})
 }
 
-func (m *Engine) renderImageThumbnail(ctx context.Context, dir, path string, leaseID engine.LeaseID, part engine.PartDescriptor, encode func(string, string, int) error) (int64, error) {
+func (m *Engine) renderImageThumbnail(ctx context.Context, dir, path string, leaseID engineapi.LeaseID, part engineapi.PartDescriptor, encode func(string, string, int) error) (int64, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return 0, wrapErr(err)
 	}
@@ -379,7 +380,7 @@ func (m *Engine) renderImageThumbnail(ctx context.Context, dir, path string, lea
 	source, err := m.e.LocalFilePath(ctx, leaseID, part.ID)
 	if err != nil {
 		ext := ".heif"
-		if part.Kind == engine.PartRepresentation {
+		if part.Kind == engineapi.PartRepresentation {
 			ext = exportExtension(part.MIME)
 		}
 		source = filepath.Join(stage, "source"+ext)
@@ -389,11 +390,11 @@ func (m *Engine) renderImageThumbnail(ctx context.Context, dir, path string, lea
 	}
 	thumbnail := filepath.Join(stage, "thumbnail.png")
 	if err := encode(source, thumbnail, imagepreview.MaxEdge); err != nil {
-		return 0, wrapErr(&engine.Error{Code: engine.CodeUnsupported, Message: "could not decode image preview"})
+		return 0, wrapErr(&engine.Error{Code: engineapi.CodeUnsupported, Message: "could not decode image preview"})
 	}
 	size := pngThumbnailBytes(thumbnail)
 	if size == 0 {
-		return 0, wrapErr(&engine.Error{Code: engine.CodeUnsupported, Message: "invalid image preview thumbnail"})
+		return 0, wrapErr(&engine.Error{Code: engineapi.CodeUnsupported, Message: "invalid image preview thumbnail"})
 	}
 	if err := m.prunePreviews(1, size, false); err != nil {
 		return 0, wrapErr(err)
@@ -482,10 +483,10 @@ func (m *Engine) prunePreviews(reserved int, bytes int64, reconcile bool) error 
 		if reconcile {
 			ext := filepath.Ext(name)
 			id := strings.TrimSuffix(name, ext)
-			_, err := m.e.GetItem(context.Background(), engine.HistoryID(id))
+			_, err := m.e.GetItem(context.Background(), engineapi.HistoryID(id))
 			var engineErr *engine.Error
 			if ext == ".img" || strings.HasPrefix(name, ".unic-part-") ||
-				(errors.As(err, &engineErr) && engineErr.Code == engine.CodeNotFound) {
+				(errors.As(err, &engineErr) && engineErr.Code == engineapi.CodeNotFound) {
 				if err := os.Remove(filepath.Join(dir, name)); err != nil {
 					return err
 				}

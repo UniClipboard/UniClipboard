@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/ids"
@@ -86,18 +87,18 @@ func (h *Records) WriteBlob(ctx context.Context, p *content.Part, fname string) 
 	name := ids.Hex(16)
 	tmp := filepath.Join(h.Dir, "tmp-"+name)
 	if err := os.Mkdir(tmp, 0o700); err != nil {
-		return "", fault.New(fault.Unavailable, "cannot store the history item")
+		return "", fault.New(api.CodeUnavailable, "cannot store the history item")
 	}
 	if eerr := h.content.CopyIn(ctx, filepath.Join(tmp, fname), rc, p.Desc.Size); eerr != nil {
 		_ = os.RemoveAll(tmp)
-		if eerr.Code == fault.InvalidArgument {
-			return "", fault.New(fault.SourceChanged, "the file changed while it was saved")
+		if eerr.Code == api.CodeInvalidArgument {
+			return "", fault.New(api.CodeSourceChanged, "the file changed while it was saved")
 		}
 		return "", eerr
 	}
 	if err := os.Rename(tmp, filepath.Join(h.Dir, name)); err != nil {
 		_ = os.RemoveAll(tmp)
-		return "", fault.New(fault.Unavailable, "cannot store the history item")
+		return "", fault.New(api.CodeUnavailable, "cannot store the history item")
 	}
 	return name, nil
 }
@@ -112,7 +113,7 @@ func (h *Records) Prepare(ctx context.Context, in PrepareInput) (result *Prepare
 	for i, part := range c.Parts {
 		p := &it.Parts[i]
 		p.Kind, p.MIME, p.Size = "rep", part.Desc.MIME, part.Desc.Size
-		if part.Desc.Kind == content.PartFile {
+		if part.Desc.Kind == api.PartFile {
 			p.Kind, p.Name, p.Ref = "file", part.Desc.Name, PersistentRef(part)
 		} else if clip.IsOriginalImage(p.MIME) {
 			p.Version = part.SHA256
@@ -124,7 +125,7 @@ func (h *Records) Prepare(ctx context.Context, in PrepareInput) (result *Prepare
 		}
 	}
 	if prepared.Stored > h.MaxBytes {
-		return nil, fault.New(fault.ResourceExhausted, "the item is larger than the history allows")
+		return nil, fault.New(api.CodeResourceExhausted, "the item is larger than the history allows")
 	}
 	now := Now()
 	it.ID, it.Kind, it.OriginKind = ids.Hex(16), string(KindOf(in.ContentType)), in.OriginKind

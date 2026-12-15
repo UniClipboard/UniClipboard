@@ -8,7 +8,6 @@ import (
 	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/events"
-	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/engine/internal/observability"
 	"github.com/uniclipboard/unic/engine/internal/operations"
 	"github.com/uniclipboard/unic/engine/internal/policy"
@@ -53,16 +52,16 @@ func TestAuditTransportPathRecording(t *testing.T) {
 			"peer-unk":    {PeerID: "peer-unk", State: rpc.LinkStateConnected, Path: rpc.LinkPathUnknown},
 		},
 	}
-	rt := lifecycle.New[lifecycle.Lifecycle, lifecycle.RuntimeState]()
+	rt := lifecycle.New()
 	rt.BeginStart(t.Context())
 	rt.FinishStart(true)
-	ev := &events.Stream[events.Kind, events.ObjectRef]{}
+	ev := &events.Stream{}
 	ev.Configure(8, 32)
 	ops := &operations.RequestIndex{
 		Instance: "test-inst", MaxResults: 32, ResultTTL: time.Minute,
 		MaxOperations: 32, OperationTTL: time.Minute,
 	}
-	pol := &policy.Store{Settings: policy.Settings{Sync: policy.SyncSettings{Enabled: true}}}
+	pol := &policy.Store{Settings: policy.Settings{Sync: api.SyncSettings{Enabled: true}}}
 	cs := content.NewStore("test-inst", t.TempDir(), nil, nil, 0, 0)
 	deliv := NewService(ServiceConfig{
 		Runtime: rt,
@@ -75,7 +74,7 @@ func TestAuditTransportPathRecording(t *testing.T) {
 	deliv.AddPeerProc(newPeerBackendForTest(nil, "builtin.tailcat", insp))
 	deliv.AddPeerProc(newPeerBackendForTest(nil, "ext.noinspect", nil))
 
-	newDispatch := func(t *testing.T, reqID ids.Request, ref, attID string, k Target) *Dispatch {
+	newDispatch := func(t *testing.T, reqID api.RequestID, ref, attID string, k Target) *Dispatch {
 		t.Helper()
 		obj := &content.Object{}
 		cs.Hold(obj)
@@ -98,15 +97,15 @@ func TestAuditTransportPathRecording(t *testing.T) {
 		name      string
 		backendID api.PluginID
 		peerID    string
-		route     TransportRoute
+		route     api.TransportRoute
 		want      string
 	}{
-		{name: "direct", backendID: "builtin.tailcat", peerID: "peer-direct", route: RouteP2P, want: "direct"},
-		{name: "derp", backendID: "builtin.tailcat", peerID: "peer-derp", route: RouteP2P, want: "derp"},
-		{name: "peer_relay", backendID: "builtin.tailcat", peerID: "peer-pr", route: RouteHybrid, want: "peer_relay"},
-		{name: "unknown", backendID: "builtin.tailcat", peerID: "peer-unk", route: RouteP2P, want: "unknown"},
-		{name: "cloud_relay_omitted", backendID: "builtin.tailcat", peerID: "peer-derp", route: RouteRelay, want: ""},
-		{name: "non_inspectable_plugin_omitted", backendID: "ext.noinspect", peerID: "peer-direct", route: RouteP2P, want: ""},
+		{name: "direct", backendID: "builtin.tailcat", peerID: "peer-direct", route: api.RouteP2P, want: "direct"},
+		{name: "derp", backendID: "builtin.tailcat", peerID: "peer-derp", route: api.RouteP2P, want: "derp"},
+		{name: "peer_relay", backendID: "builtin.tailcat", peerID: "peer-pr", route: api.RouteHybrid, want: "peer_relay"},
+		{name: "unknown", backendID: "builtin.tailcat", peerID: "peer-unk", route: api.RouteP2P, want: "unknown"},
+		{name: "cloud_relay_omitted", backendID: "builtin.tailcat", peerID: "peer-derp", route: api.RouteRelay, want: ""},
+		{name: "non_inspectable_plugin_omitted", backendID: "ext.noinspect", peerID: "peer-direct", route: api.RouteP2P, want: ""},
 	}
 
 	gen := rec.Generation()
@@ -125,9 +124,9 @@ func TestAuditTransportPathRecording(t *testing.T) {
 				UpdatedMs:  now,
 			})
 			k := Target{Backend: tc.backendID, Kind: api.TargetDevice, ID: tc.peerID}
-			d := newDispatch(t, ids.Request("req-"+tc.name), ref, attID, k)
+			d := newDispatch(t, api.RequestID("req-"+tc.name), ref, attID, k)
 			d.Report(k, Update{Route: tc.route})
-			d.Report(k, Update{State: operations.TargetSent, Receipt: operations.ReceiptStageRemoteReceived})
+			d.Report(k, Update{State: api.TargetSent, Receipt: api.ReceiptStageRemoteReceived})
 			if err := rec.Flush(context.Background()); err != nil {
 				t.Fatalf("Flush: %v", err)
 			}
@@ -166,10 +165,10 @@ func TestAuditTransportPathRecording(t *testing.T) {
 		})
 		k := Target{Backend: "builtin.tailcat", Kind: api.TargetDevice, ID: "peer-derp"}
 		d := newDispatch(t, "req-session-drop", ref, attID, k)
-		d.Report(k, Update{Route: RouteP2P})
+		d.Report(k, Update{Route: api.RouteP2P})
 		// Simulate session disconnecting before final result is recorded.
 		delete(insp.snaps, "peer-derp")
-		d.Report(k, Update{State: operations.TargetFailed})
+		d.Report(k, Update{State: api.TargetFailed})
 		if err := rec.Flush(context.Background()); err != nil {
 			t.Fatalf("Flush: %v", err)
 		}

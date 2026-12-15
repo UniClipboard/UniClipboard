@@ -20,7 +20,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -50,7 +50,7 @@ func TestProductionSyncCompatibility(t *testing.T) {
 		need(t, os.WriteFile(filepath.Join(dir, "builds.json"), data, 0o600))
 	})
 
-	currentVersion := engine.SyncCompatibilityVersion
+	currentVersion := engineapi.SyncCompatibilityVersion
 	nextVersion := currentVersion + 1
 	defaultDaemon := filepath.Join(fixture.bin, "unicd")
 	buildSyncDaemon(ctx, t, root, fixture.bin, defaultDaemon, "", "0.0.100", 1, currentVersion, builds, identities)
@@ -69,14 +69,14 @@ func TestProductionSyncCompatibility(t *testing.T) {
 		node.config(t, "sync.relay.enabled", "false")
 	}
 	pairExternalNodes(t, a, b)
-	assertSyncCompatibility(t, a, engine.SyncCompatibilityMatch, currentVersion, currentVersion, false)
-	assertSyncCompatibility(t, b, engine.SyncCompatibilityMatch, currentVersion, currentVersion, false)
+	assertSyncCompatibility(t, a, engineapi.SyncCompatibilityMatch, currentVersion, currentVersion, false)
+	assertSyncCompatibility(t, b, engineapi.SyncCompatibilityMatch, currentVersion, currentVersion, false)
 	checks = append(checks, "different product versions matched on both devices at the same sync version")
 
 	stopCatchupDaemon(t, b)
 	stopCatchupDaemon(t, a)
 	a.startBinary(t, newer)
-	assertSyncCompatibility(t, a, engine.SyncCompatibilityUpdatePeer, nextVersion, currentVersion, true)
+	assertSyncCompatibility(t, a, engineapi.SyncCompatibilityUpdatePeer, nextVersion, currentVersion, true)
 	output, err := a.command(t, "status")
 	need(t, err)
 	if !bytes.Contains(output, []byte("Check for updates on peer (last confirmed ")) {
@@ -85,14 +85,14 @@ func TestProductionSyncCompatibility(t *testing.T) {
 	checks = append(checks, "upgraded process read the last confirmed peer version with the peer offline and displayed the CLI reminder")
 
 	b.startBinary(t, same)
-	assertSyncCompatibility(t, a, engine.SyncCompatibilityUpdatePeer, nextVersion, currentVersion, false)
-	assertSyncCompatibility(t, b, engine.SyncCompatibilityUpdateLocal, currentVersion, nextVersion, false)
+	assertSyncCompatibility(t, a, engineapi.SyncCompatibilityUpdatePeer, nextVersion, currentVersion, false)
+	assertSyncCompatibility(t, b, engineapi.SyncCompatibilityUpdateLocal, currentVersion, nextVersion, false)
 	checks = append(checks, "the reconnected processes reported both update directions")
 	stopCatchupDaemon(t, b)
 	waitCatchupOffline(t, a)
 	b.startBinary(t, newer)
-	assertSyncCompatibility(t, a, engine.SyncCompatibilityMatch, nextVersion, nextVersion, false)
-	assertSyncCompatibility(t, b, engine.SyncCompatibilityMatch, nextVersion, nextVersion, false)
+	assertSyncCompatibility(t, a, engineapi.SyncCompatibilityMatch, nextVersion, nextVersion, false)
+	assertSyncCompatibility(t, b, engineapi.SyncCompatibilityMatch, nextVersion, nextVersion, false)
 	const text = "sync-compatibility-synthetic-item"
 	_, err = a.local.Submit(ctx, api.SubmitInput{RequestID: "sync-compatibility", Snapshot: snapshot(text)})
 	need(t, err)
@@ -102,7 +102,7 @@ func TestProductionSyncCompatibility(t *testing.T) {
 	checks = append(checks, "peer upgrade and reconnect cleared both reminders and the clipboard item synced")
 }
 
-func assertSyncCompatibility(t *testing.T, node *externalNode, state engine.SyncCompatibilityStatus, local, peer uint32, cached bool) {
+func assertSyncCompatibility(t *testing.T, node *externalNode, state engineapi.SyncCompatibilityStatus, local, peer uint32, cached bool) {
 	t.Helper()
 	until(t, fmt.Sprintf("sync compatibility %s (cached %t)", state, cached), func() bool {
 		status, err := node.local.Status(node.fixture.ctx)

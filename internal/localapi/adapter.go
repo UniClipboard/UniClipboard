@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/uniclipboard/unic/engine"
+	engapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 )
 
@@ -36,9 +37,9 @@ type DesktopCommand struct {
 	ID        string           `json:"id"`
 	Kind      string           `json:"kind"`
 	Snapshot  clip.Snapshot    `json:"snapshot,omitempty"`
-	HistoryID engine.HistoryID `json:"history_id,omitempty"`
+	HistoryID engapi.HistoryID `json:"history_id,omitempty"`
 	RequestID string           `json:"request_id,omitempty"`
-	ContentID engine.ContentID `json:"content_id,omitempty"`
+	ContentID engapi.ContentID `json:"content_id,omitempty"`
 }
 type DesktopResult struct {
 	ID       string                   `json:"id"`
@@ -50,7 +51,7 @@ type DesktopResult struct {
 
 // ExternalClipboardObservation is the verified baseline of an API write.
 type ExternalClipboardObservation struct {
-	engine.Observation
+	engapi.Observation
 	ClientWriteID string `json:"client_write_id"`
 }
 

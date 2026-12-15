@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/clipboardintegration"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -25,18 +26,18 @@ func (n *Node) Submission(ctx context.Context, id string) (engine.SubmissionResu
 			return out, nil
 		default:
 			n.submissions.mu.Unlock()
-			if out, err := n.e.GetSubmission(ctx, engine.RequestID(id)); err == nil {
+			if out, err := n.e.GetSubmission(ctx, engineapi.RequestID(id)); err == nil {
 				return out, nil
 			}
-			return engine.SubmissionResult{RequestID: engine.RequestID(id), Phase: engine.SubmissionProcessing}, nil
+			return engine.SubmissionResult{RequestID: engineapi.RequestID(id), Phase: engineapi.SubmissionProcessing}, nil
 		}
 	}
 	n.submissions.mu.Unlock()
-	v, e := n.e.GetSubmission(ctx, engine.RequestID(id))
+	v, e := n.e.GetSubmission(ctx, engineapi.RequestID(id))
 	return v, apiErr0(e)
 }
 func (n *Node) Operation(ctx context.Context, id string) (engine.Operation, error) {
-	v, e := n.e.GetOperation(ctx, engine.OperationID(id))
+	v, e := n.e.GetOperation(ctx, engineapi.OperationID(id))
 	return v, apiErr0(e)
 }
 
@@ -53,11 +54,11 @@ func (n *Node) Operations(ctx context.Context, filter api.OperationsFilter) ([]e
 		}
 		if filter.Active {
 			switch op.Kind {
-			case engine.OperationSend:
+			case engineapi.OperationSend:
 				if op.Done() && now.Sub(time.UnixMilli(op.UpdatedAtMs)) > activeOperationRecentWindow {
 					continue
 				}
-			case engine.OperationReceive:
+			case engineapi.OperationReceive:
 				if op.Done() {
 					continue
 				}
@@ -70,21 +71,21 @@ func (n *Node) Operations(ctx context.Context, filter api.OperationsFilter) ([]e
 	return out, nil
 }
 func (n *Node) DiscardReceive(ctx context.Context, id string) error {
-	return apiErr0(n.e.DiscardReceive(ctx, engine.OperationID(id)))
+	return apiErr0(n.e.DiscardReceive(ctx, engineapi.OperationID(id)))
 }
-func (n *Node) Capabilities(ctx context.Context) (engine.Capabilities, error) {
+func (n *Node) Capabilities(ctx context.Context) (engineapi.Capabilities, error) {
 	v, e := n.e.GetCapabilities(ctx)
 	return v, apiErr0(e)
 }
-func (n *Node) Received(ctx context.Context) ([]engine.ReceivedContent, error) {
+func (n *Node) Received(ctx context.Context) ([]engineapi.ReceivedContent, error) {
 	v, e := n.e.ListReceived(ctx)
 	if v == nil {
-		v = []engine.ReceivedContent{}
+		v = []engineapi.ReceivedContent{}
 	}
 	return v, apiErr0(e)
 }
 func (n *Node) DismissReceived(ctx context.Context, id string) error {
-	return apiErr0(n.e.DismissReceived(ctx, engine.ReceiptID(id)))
+	return apiErr0(n.e.DismissReceived(ctx, engineapi.ReceiptID(id)))
 }
 func (n *Node) ReceivedContent(ctx context.Context, id string, part int) (api.HistoryContent, error) {
 	rs, e := n.e.ListReceived(ctx)
@@ -125,7 +126,7 @@ func (n *Node) ExecuteAction(ctx context.Context, id, key string, in api.ActionI
 			return out, err
 		}
 	}
-	r, e := n.e.RunAction(ctx, engine.RunActionRequest{RequestID: engine.RequestID(in.RequestID), Key: key, HistoryID: engine.HistoryID(id), CancelOnContext: in.CancelOnContext})
+	r, e := n.e.RunAction(ctx, engineapi.RunActionRequest{RequestID: engineapi.RequestID(in.RequestID), Key: key, HistoryID: engineapi.HistoryID(id), CancelOnContext: in.CancelOnContext})
 	if e != nil {
 		return out, apiErr(e, false)
 	}
@@ -147,7 +148,7 @@ func (n *Node) ExecuteAction(ctx context.Context, id, key string, in api.ActionI
 			if errors.As(e, &ee) {
 				out.ApplyError = ee
 			} else {
-				out.ApplyError = adapterError(engine.CodeUnavailable)
+				out.ApplyError = adapterError(engineapi.CodeUnavailable)
 			}
 		}
 	}
@@ -160,18 +161,18 @@ func (n *Node) checkActionApply(ctx context.Context) error {
 		return apiErr(err, false)
 	}
 	switch caps.Host.Apply {
-	case engine.AbilityAvailable:
+	case engineapi.AbilityAvailable:
 		return nil
-	case engine.AbilityPermissionRequired:
-		return apiErr(adapterError(engine.CodePermissionDenied), false)
-	case engine.AbilityUnsupported:
-		return apiErr(adapterError(engine.CodeUnsupported), false)
+	case engineapi.AbilityPermissionRequired:
+		return apiErr(adapterError(engineapi.CodePermissionDenied), false)
+	case engineapi.AbilityUnsupported:
+		return apiErr(adapterError(engineapi.CodeUnsupported), false)
 	default:
-		return apiErr(adapterError(engine.CodeUnavailable), false)
+		return apiErr(adapterError(engineapi.CodeUnavailable), false)
 	}
 }
 
-func (n *Node) checkPlainTextHistory(ctx context.Context, source engine.HistoryID) error {
+func (n *Node) checkPlainTextHistory(ctx context.Context, source engineapi.HistoryID) error {
 	item, err := n.e.GetItem(ctx, source)
 	if err != nil {
 		return apiErr(err, false)
@@ -190,7 +191,7 @@ func (n *Node) UseHistoryLocal(ctx context.Context, id string) error {
 	if err := n.checkActionApply(ctx); err != nil {
 		return err
 	}
-	if err := n.clip.UseHistory(ctx, engine.HistoryID(id)); err != nil {
+	if err := n.clip.UseHistory(ctx, engineapi.HistoryID(id)); err != nil {
 		return clipboardintegration.ErrClipboard
 	}
 	return nil
@@ -198,13 +199,13 @@ func (n *Node) UseHistoryLocal(ctx context.Context, id string) error {
 
 // ApplyPlainTextHistory runs the tracked daemon clipboard's plain-paste command.
 func (n *Node) ApplyPlainTextHistory(ctx context.Context, request, source string) error {
-	if err := n.checkPlainTextHistory(ctx, engine.HistoryID(source)); err != nil {
+	if err := n.checkPlainTextHistory(ctx, engineapi.HistoryID(source)); err != nil {
 		return err
 	}
 	if err := n.checkActionApply(ctx); err != nil {
 		return err
 	}
-	result, err := n.e.PreparePlainTextHistory(ctx, engine.RequestID(request), engine.HistoryID(source))
+	result, err := n.e.PreparePlainTextHistory(ctx, engineapi.RequestID(request), engineapi.HistoryID(source))
 	if err != nil {
 		return apiErr(err, false)
 	}

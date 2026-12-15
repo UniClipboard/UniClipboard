@@ -20,6 +20,7 @@ import (
 	"github.com/uniclipboard/unic/app/service/internal/extapi"
 	"github.com/uniclipboard/unic/app/service/internal/luascripts"
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
@@ -39,8 +40,8 @@ import (
 type desktop interface {
 	Read(context.Context) (clip.Snapshot, error)
 	Send(context.Context, clip.Snapshot) error
-	UseHistory(context.Context, engine.HistoryID) error
-	RestoreHistory(context.Context, engine.HistoryID, string) (engine.RestoreSyncResult, error)
+	UseHistory(context.Context, engineapi.HistoryID) error
+	RestoreHistory(context.Context, engineapi.HistoryID, string) (engine.RestoreSyncResult, error)
 }
 
 // Options configure a Node.
@@ -56,7 +57,7 @@ type Options struct {
 	Plugins []engine.PluginInstance
 	// Audit overrides local audit bounds for embedded or test hosts. The
 	// production daemon leaves this nil and uses Engine defaults.
-	Audit *engine.AuditOptions
+	Audit *engineapi.AuditOptions
 	// LuaDir holds installed Lua plugins; the ones listed in the
 	// configuration's plugins.lua run, and edits to their scripts are applied
 	// while the node runs. Empty: no Lua plugins.
@@ -175,15 +176,15 @@ func Open(ctx context.Context, o Options) (*Node, error) {
 		Settings:               toSettings(c),
 		RelayAuth:              n.cloudRelay,
 		LocalDeviceInfo:        localDeviceInfo(),
-		HostCapabilities: engine.HostCapabilities{
-			Observe: engine.AbilityUnavailable, Apply: engine.AbilityUnavailable,
+		HostCapabilities: engineapi.HostCapabilities{
+			Observe: engineapi.AbilityUnavailable, Apply: engineapi.AbilityUnavailable,
 		},
 		// History remembers files by path; they are never copied.
 		ResolveFileRef: resolveDesktopFile,
 		CueEnabled:     func() bool { return n.cfg.Current().Desktop.Cue.EnabledOrDefault() },
 		OnCueMatch:     n.onCueMatch,
 	}
-	if c.PluginEnabled(string(engine.BackendTailcat)) {
+	if c.PluginEnabled(string(engineapi.BackendTailcat)) {
 		opts.Plugins = append(opts.Plugins, engine.PluginInstance{Plugin: peer, Builtin: true})
 	}
 	if c.PluginEnabled(builtinsecurity.ID) {
@@ -279,7 +280,7 @@ func Open(ctx context.Context, o Options) (*Node, error) {
 					return nil, err
 				}
 			}
-			opts.Plugins = append(opts.Plugins, engine.PluginInstance{ID: engine.PluginID(id), Process: pp, Config: values, OnError: onError, Events: s.Manifest.Events, ImageFilesAsImages: s.Manifest.ImageFilesAsImages})
+			opts.Plugins = append(opts.Plugins, engine.PluginInstance{ID: engineapi.PluginID(id), Process: pp, Config: values, OnError: onError, Events: s.Manifest.Events, ImageFilesAsImages: s.Manifest.ImageFilesAsImages})
 			n.runningPlugins[id] = s
 		}
 		endDiscover(nil)
@@ -434,7 +435,7 @@ func (n *Node) pushSettings(ctx context.Context) error {
 		}
 		// Assembly changes apply after restart. Policies still target the running
 		// instances, including a backend whose disable is pending restart.
-		policies := make(map[engine.PluginID]engine.BackendSyncPolicy)
+		policies := make(map[engineapi.PluginID]engineapi.BackendSyncPolicy)
 		for id := range st.Settings.Value.BackendPolicies {
 			policies[id] = configured.BackendPolicy(string(id))
 		}
@@ -450,14 +451,14 @@ func (n *Node) pushSettings(ctx context.Context) error {
 		}
 		_, err = n.e.UpdateSettings(ctx, engine.UpdateSettingsRequest{ExpectedRevision: st.Settings.Revision, Value: want})
 		var ee *engine.Error
-		if !errors.As(err, &ee) || ee.Code != engine.CodeConflict {
+		if !errors.As(err, &ee) || ee.Code != engineapi.CodeConflict {
 			return err
 		}
 	}
 	return errors.New("settings keep changing")
 }
 
-func (n *Node) validBackendPolicies(policies map[engine.PluginID]engine.BackendSyncPolicy) bool {
+func (n *Node) validBackendPolicies(policies map[engineapi.PluginID]engineapi.BackendSyncPolicy) bool {
 	n.runningPluginsMu.RLock()
 	defer n.runningPluginsMu.RUnlock()
 	for id := range policies {
@@ -485,7 +486,7 @@ func asCode(err error) string {
 	return "error"
 }
 
-func (n *Node) peerName(ctx context.Context, id engine.DeviceID) string {
+func (n *Node) peerName(ctx context.Context, id engineapi.DeviceID) string {
 	if d, err := n.e.GetDevice(ctx, string(id)); err == nil {
 		return d.DisplayName()
 	}
@@ -498,50 +499,50 @@ func (n *Node) peerName(ctx context.Context, id engine.DeviceID) string {
 // the engine's unified device list: a peer is a trusted device with an
 // authorized path, a pending request is anything still waiting for the user.
 
-func deviceConnected(d engine.Device) bool {
+func deviceConnected(d engineapi.Device) bool {
 	for _, b := range d.Bindings {
-		if b.Connection == engine.Connected {
+		if b.Connection == engineapi.Connected {
 			return true
 		}
 	}
 	return false
 }
 
-func devicePeer(d engine.Device) bool { return d.Trust == engine.DeviceTrustTrusted }
+func devicePeer(d engineapi.Device) bool { return d.Trust == engineapi.DeviceTrustTrusted }
 
-func devicePending(d engine.Device) bool {
-	if d.Trust == engine.DeviceTrustPending {
+func devicePending(d engineapi.Device) bool {
+	if d.Trust == engineapi.DeviceTrustPending {
 		return true
 	}
 	for _, b := range d.Bindings {
-		if b.State == engine.BindingPending {
+		if b.State == engineapi.BindingPending {
 			return true
 		}
 	}
 	return false
 }
 
-func localDeviceInfo() engine.DeviceInfo {
+func localDeviceInfo() engineapi.DeviceInfo {
 	switch runtime.GOOS {
 	case "windows":
-		return engine.DeviceInfo{Kind: engine.DeviceKindComputer, OS: engine.DeviceOSWindows}
+		return engineapi.DeviceInfo{Kind: engineapi.DeviceKindComputer, OS: engineapi.DeviceOSWindows}
 	case "darwin":
-		return engine.DeviceInfo{Kind: engine.DeviceKindComputer, OS: engine.DeviceOSMacOS}
+		return engineapi.DeviceInfo{Kind: engineapi.DeviceKindComputer, OS: engineapi.DeviceOSMacOS}
 	case "linux":
-		return engine.DeviceInfo{Kind: engine.DeviceKindComputer, OS: engine.DeviceOSLinux}
+		return engineapi.DeviceInfo{Kind: engineapi.DeviceKindComputer, OS: engineapi.DeviceOSLinux}
 	default:
-		return engine.DeviceInfo{Kind: engine.DeviceKindUnknown, OS: engine.DeviceOSUnknown}
+		return engineapi.DeviceInfo{Kind: engineapi.DeviceKindUnknown, OS: engineapi.DeviceOSUnknown}
 	}
 }
 
-func apiPeer(d engine.Device) api.PeerStatus {
+func apiPeer(d engineapi.Device) api.PeerStatus {
 	var last int64
 	for _, b := range d.Bindings {
 		if b.LastActiveMs > last {
 			last = b.LastActiveMs
 		}
 	}
-	var info *engine.DeviceInfo
+	var info *engineapi.DeviceInfo
 	if d.Info != nil {
 		cp := *d.Info
 		info = &cp
@@ -561,7 +562,7 @@ func apiPeer(d engine.Device) api.PeerStatus {
 	}
 }
 
-func apiChannel(c engine.Channel) api.PeerStatus {
+func apiChannel(c engineapi.Channel) api.PeerStatus {
 	return api.PeerStatus{
 		ID:               c.ID,
 		Name:             c.DisplayName(),
@@ -586,7 +587,7 @@ func (n *Node) channelName(ctx context.Context, id string) string {
 }
 
 func (n *Node) PairChannel(ctx context.Context, req api.ChannelPairRequest) (api.PeerStatus, error) {
-	c, err := n.e.PairChannel(ctx, engine.PairChannelRequest{BackendID: engine.PluginID(req.BackendID), Code: req.Code})
+	c, err := n.e.PairChannel(ctx, engine.PairChannelRequest{BackendID: engineapi.PluginID(req.BackendID), Code: req.Code})
 	if err != nil {
 		return api.PeerStatus{}, apiErr(err, false)
 	}
@@ -594,8 +595,8 @@ func (n *Node) PairChannel(ctx context.Context, req api.ChannelPairRequest) (api
 }
 
 func (n *Node) AddChannel(ctx context.Context, in api.ChannelAdd) (api.PeerStatus, error) {
-	c, err := n.e.AddChannel(ctx, engine.AddChannelRequest{
-		BackendID: engine.PluginID(in.BackendID), RemoteContext: []byte("local:" + in.Name),
+	c, err := n.e.AddChannel(ctx, engineapi.AddChannelRequest{
+		BackendID: engineapi.PluginID(in.BackendID), RemoteContext: []byte("local:" + in.Name),
 		ReportedName: in.Name,
 	})
 	if err != nil {
@@ -606,7 +607,7 @@ func (n *Node) AddChannel(ctx context.Context, in api.ChannelAdd) (api.PeerStatu
 
 func (n *Node) UpdateChannel(ctx context.Context, id string, u api.ChannelUpdate) (api.PeerStatus, error) {
 	rev := u.Revision
-	var c engine.Channel
+	var c engineapi.Channel
 	var err error
 	// Each change bumps the revision, so chain the results.
 	if u.Name != nil {
@@ -636,14 +637,14 @@ func (n *Node) RemoveChannel(ctx context.Context, id string, revision int64) err
 	return apiErr0(n.e.RemoveChannel(ctx, engine.RemoveChannelRequest{ID: id, ExpectedRevision: revision}))
 }
 
-func apiPending(d engine.Device) api.PendingPeer {
+func apiPending(d engineapi.Device) api.PendingPeer {
 	byTicket := false
 	for _, b := range d.Bindings {
 		byTicket = byTicket || b.Ticket
 	}
 	out := api.PendingPeer{Paths: slices.Clone(d.Bindings), ID: d.ID, Name: d.DisplayName(), ByCode: byTicket, Fingerprint: d.Fingerprint, Time: d.UpdatedMs / 1000, Revision: d.Revision, Bindings: []api.BindingApproval{}}
 	for _, b := range d.Bindings {
-		if b.State == engine.BindingPending {
+		if b.State == engineapi.BindingPending {
 			out.Bindings = append(out.Bindings, api.BindingApproval{ID: b.ID, Revision: b.Revision})
 		}
 	}
@@ -659,40 +660,40 @@ func apiErr(err error, viaCode bool) error {
 	}
 	e := &api.Error{Message: ee.Message, Status: 502, Reason: string(ee.Code)}
 	switch ee.Code {
-	case engine.CodeIncomplete:
+	case engineapi.CodeIncomplete:
 		e.Status, e.Reason = 400, "incomplete"
-	case engine.CodeInvalid:
+	case engineapi.CodeInvalid:
 		e.Status, e.Reason = 400, "invalid"
-	case engine.CodeExpired:
+	case engineapi.CodeExpired:
 		e.Status, e.Reason = 404, "expired"
-	case engine.CodeRateLimited:
+	case engineapi.CodeRateLimited:
 		e.Status, e.Reason = 429, "rate-limited"
-	case engine.CodeUnavailable:
+	case engineapi.CodeUnavailable:
 		e.Status = 503
 		if viaCode {
 			e.Status, e.Reason = 503, "unavailable"
 		}
-	case engine.CodeInvalidArgument:
+	case engineapi.CodeInvalidArgument:
 		e.Status = 400
-	case engine.CodeUnsupported:
+	case engineapi.CodeUnsupported:
 		e.Status = 501
-	case engine.CodePermissionDenied:
+	case engineapi.CodePermissionDenied:
 		e.Status = 403
-	case engine.CodeInUse:
+	case engineapi.CodeInUse:
 		e.Status = 409
-	case engine.CodeResourceExhausted:
+	case engineapi.CodeResourceExhausted:
 		e.Status = 429
-	case engine.CodeResourceExpired:
+	case engineapi.CodeResourceExpired:
 		e.Status = 410
-	case engine.CodeSourceChanged:
+	case engineapi.CodeSourceChanged:
 		e.Status = 409
-	case engine.CodeTimeout:
+	case engineapi.CodeTimeout:
 		e.Status = 504
-	case engine.CodeNotFound:
+	case engineapi.CodeNotFound:
 		e.Status = 404
-	case engine.CodeConflict, engine.CodeIdentityMismatch:
+	case engineapi.CodeConflict, engineapi.CodeIdentityMismatch:
 		e.Status = 409
-	case engine.CodeInvalidState, engine.CodeSuspended, engine.CodeClosed:
+	case engineapi.CodeInvalidState, engineapi.CodeSuspended, engineapi.CodeClosed:
 		e.Status = 503
 	}
 	return e
@@ -723,14 +724,14 @@ func (n *Node) Status(ctx context.Context) (api.Status, error) {
 }
 
 // await waits for a pairing operation and turns its result into the reply.
-func (n *Node) await(ctx context.Context, id engine.OperationID, viaCode bool) (api.PairResult, error) {
+func (n *Node) await(ctx context.Context, id engineapi.OperationID, viaCode bool) (api.PairResult, error) {
 	for {
 		op, err := n.e.GetOperation(ctx, id)
 		if err != nil {
 			return api.PairResult{}, apiErr(err, viaCode)
 		}
 		if op.Done() {
-			if op.Phase == engine.PhaseFailed {
+			if op.Phase == engineapi.PhaseFailed {
 				return api.PairResult{}, apiErr(op.Error, viaCode)
 			}
 			res := api.PairResult{Awaiting: op.Pairing.AwaitingRemoteApproval, Fingerprint: op.Pairing.Fingerprint}
@@ -746,14 +747,14 @@ func (n *Node) await(ctx context.Context, id engine.OperationID, viaCode bool) (
 }
 
 func ctxError(err error) error {
-	return &engine.Error{Code: engine.CodeTimeout, Message: "the operation timed out"}
+	return &engine.Error{Code: engineapi.CodeTimeout, Message: "the operation timed out"}
 }
 
 func (n *Node) Pair(ctx context.Context, addr string) (api.PairResult, error) {
 	return n.PairVia(ctx, addr, "")
 }
 func (n *Node) PairVia(ctx context.Context, addr, backend string) (api.PairResult, error) {
-	id, err := n.e.JoinByTicket(ctx, engine.JoinTicketRequest{BackendID: engine.PluginID(backend), RequestID: engine.RequestID("pair-" + randID()), Ticket: addr})
+	id, err := n.e.JoinByTicket(ctx, engine.JoinTicketRequest{BackendID: engineapi.PluginID(backend), RequestID: engineapi.RequestID("pair-" + randID()), Ticket: addr})
 	if err != nil {
 		return api.PairResult{}, apiErr(err, false)
 	}
@@ -764,7 +765,7 @@ func (n *Node) Join(ctx context.Context, code string) (api.PairResult, error) {
 	return n.JoinVia(ctx, code, "")
 }
 func (n *Node) JoinVia(ctx context.Context, code, backend string) (api.PairResult, error) {
-	id, err := n.e.JoinByCode(ctx, engine.JoinRequest{BackendID: engine.PluginID(backend), RequestID: engine.RequestID("join-" + randID()), Code: code})
+	id, err := n.e.JoinByCode(ctx, engine.JoinRequest{BackendID: engineapi.PluginID(backend), RequestID: engineapi.RequestID("join-" + randID()), Code: code})
 	if err != nil {
 		return api.PairResult{}, apiErr(err, true)
 	}
@@ -780,14 +781,14 @@ func (n *Node) Code(ctx context.Context) (api.Code, bool, error) {
 }
 
 func (n *Node) NewCode(ctx context.Context) (api.Code, error) {
-	return n.NewCodeVia(ctx, string(engine.BackendTailcat))
+	return n.NewCodeVia(ctx, string(engineapi.BackendTailcat))
 }
 
 func (n *Node) NewCodeVia(ctx context.Context, backend string) (api.Code, error) {
 	if backend == "" {
-		backend = string(engine.BackendTailcat)
+		backend = string(engineapi.BackendTailcat)
 	}
-	c, err := n.e.CreatePairingCodeVia(ctx, engine.PluginID(backend))
+	c, err := n.e.CreatePairingCodeVia(ctx, engineapi.PluginID(backend))
 	if err != nil {
 		return api.Code{}, apiErr(err, true)
 	}
@@ -821,14 +822,14 @@ func (n *Node) Pending(ctx context.Context) ([]api.PendingPeer, error) {
 
 // ExportTicket is an explicit request for a secret pairing ticket.
 func (n *Node) ExportTicket(ctx context.Context) (string, error) {
-	return n.ExportTicketVia(ctx, string(engine.BackendTailcat))
+	return n.ExportTicketVia(ctx, string(engineapi.BackendTailcat))
 }
 
 func (n *Node) ExportTicketVia(ctx context.Context, backend string) (string, error) {
 	if backend == "" {
-		backend = string(engine.BackendTailcat)
+		backend = string(engineapi.BackendTailcat)
 	}
-	t, err := n.e.ExportPairingTicketVia(ctx, engine.PluginID(backend))
+	t, err := n.e.ExportPairingTicketVia(ctx, engineapi.PluginID(backend))
 	if err != nil {
 		return "", apiErr(err, false)
 	}
@@ -836,9 +837,9 @@ func (n *Node) ExportTicketVia(ctx context.Context, backend string) (string, err
 }
 
 func (n *Node) Approve(ctx context.Context, id string, approval api.Approval) (api.PeerStatus, error) {
-	req := engine.ApproveDeviceRequest{ID: id, ExpectedRevision: approval.Revision, ExpectedFingerprint: approval.Fingerprint}
+	req := engineapi.ApproveDeviceRequest{ID: id, ExpectedRevision: approval.Revision, ExpectedFingerprint: approval.Fingerprint}
 	for _, b := range approval.Bindings {
-		req.Bindings = append(req.Bindings, engine.BindingRequest{ID: b.ID, ExpectedRevision: b.Revision})
+		req.Bindings = append(req.Bindings, engineapi.BindingRequest{ID: b.ID, ExpectedRevision: b.Revision})
 	}
 	d, err := n.e.ApproveDevice(ctx, req)
 	if err != nil {
@@ -866,7 +867,7 @@ func (n *Node) Candidates(ctx context.Context) ([]api.Candidate, error) {
 }
 
 func (n *Node) PairCandidate(ctx context.Context, id, backendID string) (api.PairResult, error) {
-	op, err := n.e.PairCandidate(ctx, engine.PairCandidateRequest{RequestID: engine.RequestID("cand-" + randID()), DeviceID: id, BackendID: engine.PluginID(backendID)})
+	op, err := n.e.PairCandidate(ctx, engine.PairCandidateRequest{RequestID: engineapi.RequestID("cand-" + randID()), DeviceID: id, BackendID: engineapi.PluginID(backendID)})
 	if err != nil {
 		return api.PairResult{}, apiErr(err, false)
 	}

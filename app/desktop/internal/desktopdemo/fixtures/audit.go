@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
 // AuditTraces returns realistic synthetic audit traces covering local sync targets,
@@ -51,8 +52,8 @@ func AuditTraces() []engine.AuditTraceDetail {
 				{Seq: 1, Stage: "capture", Type: "clipboard_captured", Status: "ok", AtMs: t1, DurationMs: 4},
 				{Seq: 2, Stage: "processing", Type: "processor_completed", Status: "ok", AtMs: t1 + 6, DurationMs: 12},
 				{Seq: 3, Stage: "commit", Type: "history_committed", Status: "ok", AtMs: t1 + 20, DurationMs: 9},
-				{Seq: 4, Stage: "sync", Type: "target_delivered", Status: "ok", AtMs: t1 + 95, DurationMs: 65, Meta: &engine.AuditStepMeta{TargetID: "windows", TargetKind: "peer", BackendID: "builtin.tailcat", Route: string(engine.RouteP2P), RouteOutcome: "sent", ReceiptStage: "applied"}},
-				{Seq: 5, Stage: "sync", Type: "target_delivered", Status: "ok", AtMs: t1 + 380, DurationMs: 285, Meta: &engine.AuditStepMeta{TargetID: "linux", TargetKind: "peer", BackendID: "builtin.tailcat", Route: string(engine.RouteRelay), RouteOutcome: "stored", ReceiptStage: "received"}},
+				{Seq: 4, Stage: "sync", Type: "target_delivered", Status: "ok", AtMs: t1 + 95, DurationMs: 65, Meta: &engine.AuditStepMeta{TargetID: "windows", TargetKind: "peer", BackendID: "builtin.tailcat", Route: string(engineapi.RouteP2P), RouteOutcome: "sent", ReceiptStage: "applied"}},
+				{Seq: 5, Stage: "sync", Type: "target_delivered", Status: "ok", AtMs: t1 + 380, DurationMs: 285, Meta: &engine.AuditStepMeta{TargetID: "linux", TargetKind: "peer", BackendID: "builtin.tailcat", Route: string(engineapi.RouteRelay), RouteOutcome: "stored", ReceiptStage: "received"}},
 			},
 			Attempts: []engine.AuditAttempt{
 				{
@@ -98,8 +99,8 @@ func AuditTraces() []engine.AuditTraceDetail {
 					Seq: 1, Stage: "capture", Type: "remote_received", Status: "ok", AtMs: t2, DurationMs: 496,
 					Meta: &engine.AuditStepMeta{
 						ReceiveTransfer: &engine.AuditReceiveTransfer{
-							Route:        string(engine.RouteHybrid),
-							DeliveryMode: string(engine.DeliveryLive),
+							Route:        string(engineapi.RouteHybrid),
+							DeliveryMode: string(engineapi.DeliveryLive),
 							P2P:          &engine.AuditReceivePath{Chunks: &p2pChunks, Bytes: 321024, DurationMs: &p2pMs},
 							Relay:        &engine.AuditReceivePath{Chunks: &relayChunks, Bytes: 107008, DurationMs: &relayMs},
 						},
@@ -139,8 +140,8 @@ func AuditTraces() []engine.AuditTraceDetail {
 					Seq: 1, Stage: "capture", Type: "remote_received", Status: "ok", AtMs: t3, DurationMs: 42,
 					Meta: &engine.AuditStepMeta{
 						ReceiveTransfer: &engine.AuditReceiveTransfer{
-							Route:        string(engine.RouteP2P),
-							DeliveryMode: string(engine.DeliveryLive),
+							Route:        string(engineapi.RouteP2P),
+							DeliveryMode: string(engineapi.DeliveryLive),
 							P2P:          &engine.AuditReceivePath{Bytes: 264, DurationMs: &ordinaryMs},
 						},
 					},
@@ -179,8 +180,8 @@ func AuditTraces() []engine.AuditTraceDetail {
 					Seq: 1, Stage: "capture", Type: "remote_received", Status: "ok", AtMs: t4, DurationMs: 620,
 					Meta: &engine.AuditStepMeta{
 						ReceiveTransfer: &engine.AuditReceiveTransfer{
-							Route:        string(engine.RouteRelay),
-							DeliveryMode: string(engine.DeliveryCatchup),
+							Route:        string(engineapi.RouteRelay),
+							DeliveryMode: string(engineapi.DeliveryCatchup),
 							Relay:        &engine.AuditReceivePath{Chunks: &relayChunks, Bytes: 19503513, DurationMs: &relayMs},
 						},
 					},

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/plugin"
 	"github.com/uniclipboard/unic/plugin/rpc"
 )
@@ -64,7 +65,7 @@ func (b *stoppingBarrierBackend) ApplyState(_ context.Context, s rpc.SyncState) 
 	return nil
 }
 
-func assertCode(t *testing.T, label string, err error, want engine.Code) {
+func assertCode(t *testing.T, label string, err error, want engineapi.Code) {
 	t.Helper()
 	if want == "" {
 		if err != nil {
@@ -106,7 +107,7 @@ func TestRuntimeAdmissionDuringStop(t *testing.T) {
 		t.Fatalf("Start: %v", err)
 	}
 	lease, err := e.ImportContent(ctx, engine.ContentInput{
-		Representations: []engine.RepresentationInput{{
+		Representations: []engineapi.RepresentationInput{{
 			MIME: engine.MimeText, Size: 5, Reader: strings.NewReader("hello"),
 		}},
 	})
@@ -118,7 +119,7 @@ func TestRuntimeAdmissionDuringStop(t *testing.T) {
 		t.Fatalf("SubscribeEvents: %v", err)
 	}
 	defer func() { _ = sub.Close() }()
-	if snap := sub.Snapshot(); snap.Lifecycle != engine.LifecycleRunning {
+	if snap := sub.Snapshot(); snap.Lifecycle != engineapi.LifecycleRunning {
 		t.Fatalf("snapshot lifecycle = %q, want running", snap.Lifecycle)
 	}
 
@@ -135,7 +136,7 @@ func TestRuntimeAdmissionDuringStop(t *testing.T) {
 	evCtx, evCancel := context.WithTimeout(ctx, 5*time.Second)
 	ev, err := sub.Next(evCtx)
 	evCancel()
-	if err != nil || ev.Kind != engine.EventLifecycle {
+	if err != nil || ev.Kind != engineapi.EventLifecycle {
 		t.Fatalf("waiting for stopping EventLifecycle: ev=%+v err=%v", ev, err)
 	}
 	select {
@@ -145,11 +146,11 @@ func TestRuntimeAdmissionDuringStop(t *testing.T) {
 	}
 
 	// Ensure cancelled Stop waiter returned timeout without aborting teardown.
-	assertCode(t, "cancelled Stop waiter", <-stopErrCh, engine.CodeTimeout)
+	assertCode(t, "cancelled Stop waiter", <-stopErrCh, engineapi.CodeTimeout)
 
 	// While blocked in stopping:
 	// Default shipped rule: GetState and ListDevices succeed.
-	wantStoppingQueryCode := engine.Code("")
+	wantStoppingQueryCode := engineapi.Code("")
 	_, stateErr := e.GetState(ctx)
 	assertCode(t, "GetState in stopping", stateErr, wantStoppingQueryCode)
 	_, devErr := e.ListDevices(ctx)
@@ -166,14 +167,14 @@ func TestRuntimeAdmissionDuringStop(t *testing.T) {
 	ev2Ctx, ev2Cancel := context.WithTimeout(ctx, 5*time.Second)
 	ev2, err := sub.Next(ev2Ctx)
 	ev2Cancel()
-	if err != nil || ev2.Kind != engine.EventLifecycle {
+	if err != nil || ev2.Kind != engineapi.EventLifecycle {
 		t.Fatalf("waiting for stopped EventLifecycle: ev=%+v err=%v", ev2, err)
 	}
 
 	// Stopped: both queries must succeed.
 	st, err := e.GetState(ctx)
 	assertCode(t, "GetState in stopped", err, "")
-	if st.Lifecycle != engine.LifecycleStopped {
+	if st.Lifecycle != engineapi.LifecycleStopped {
 		t.Fatalf("lifecycle after stop = %q, want stopped", st.Lifecycle)
 	}
 	_, err = e.ListDevices(ctx)
@@ -182,7 +183,7 @@ func TestRuntimeAdmissionDuringStop(t *testing.T) {
 	// Close: both queries must return closed.
 	assertCode(t, "Close", e.Close(ctx), "")
 	_, err = e.GetState(ctx)
-	assertCode(t, "GetState after Close", err, engine.CodeClosed)
+	assertCode(t, "GetState after Close", err, engineapi.CodeClosed)
 	_, err = e.ListDevices(ctx)
-	assertCode(t, "ListDevices after Close", err, engine.CodeClosed)
+	assertCode(t, "ListDevices after Close", err, engineapi.CodeClosed)
 }

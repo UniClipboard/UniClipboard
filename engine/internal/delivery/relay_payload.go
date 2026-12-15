@@ -9,6 +9,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/devices"
 	"github.com/uniclipboard/unic/engine/internal/fault"
@@ -23,7 +24,7 @@ func (s *Service) packRelayImages(ctx context.Context, plan relayPlan) (relayPla
 		return plan, func() {}, nil
 	}
 	if err := os.MkdirAll(s.recvDir(), 0o700); err != nil {
-		return plan, nil, fault.New(fault.Unavailable, "cannot stage relay images")
+		return plan, nil, fault.New(api.CodeUnavailable, "cannot stage relay images")
 	}
 	plan.clip.Parts = slices.Clone(plan.clip.Parts)
 	plan.packedImages = make(map[int]io.ReadCloser)
@@ -33,7 +34,7 @@ func (s *Service) packRelayImages(ctx context.Context, plan relayPlan) (relayPla
 		}
 	}
 	for i, p := range plan.view.Set.Parts {
-		if p.Desc.Kind != content.PartRepresentation || p.Desc.MIME != clip.TIFF {
+		if p.Desc.Kind != api.PartRepresentation || p.Desc.MIME != clip.TIFF {
 			continue
 		}
 		reader, err := content.OpenPart(ctx, p)
@@ -48,7 +49,7 @@ func (s *Service) packRelayImages(ctx context.Context, plan relayPlan) (relayPla
 			if ctx.Err() != nil {
 				return plan, nil, fault.Context(ctx.Err())
 			}
-			return plan, nil, fault.New(fault.Unavailable, "cannot compress relay image")
+			return plan, nil, fault.New(api.CodeUnavailable, "cannot compress relay image")
 		}
 		plan.packedImages[i] = packed
 		plan.clip.Parts[i].PackedSize = size
@@ -70,7 +71,7 @@ func (b *PeerBackend) checkRelaySend(ctx context.Context, plan relayPlan) (int64
 	}
 	allowed, err := devices.Allowed(s.st, string(b.id), plan.key.ID)
 	if err != nil || !allowed || !b.SyncEnabled(plan.key.ID) {
-		return 0, false, fault.New(fault.PermissionDenied, "peer is no longer authorized")
+		return 0, false, fault.New(api.CodePermissionDenied, "peer is no longer authorized")
 	}
 	s.rt.Lock()
 	rerr := s.rt.NeedRunningLocked()
@@ -80,7 +81,7 @@ func (b *PeerBackend) checkRelaySend(ctx context.Context, plan relayPlan) (int64
 		return 0, false, rerr
 	}
 	if !syncSettings.Enabled || !syncSettings.Relay.Enabled {
-		return 0, syncSettings.Enabled, fault.New(fault.SyncDisabled, "sync is paused")
+		return 0, syncSettings.Enabled, fault.New(api.CodeSyncDisabled, "sync is paused")
 	}
 	if err := b.authorizeCatchupSend(ctx, plan.key.ID, plan.view); err != nil {
 		return 0, false, err
@@ -168,7 +169,7 @@ func (s *Service) prepareRelayPayload(ctx context.Context, origin string, plan r
 	plainTotal := int64(len(hdrBytes)) + RelayBodySize(plan.clip)
 	cek := make([]byte, relaycrypto.CEKSize)
 	if _, err := rand.Read(cek); err != nil {
-		return relaycrypto.SealEnvelopeInput{}, nil, fault.New(fault.Internal, "random key generation failed")
+		return relaycrypto.SealEnvelopeInput{}, nil, fault.New(api.CodeInternal, "random key generation failed")
 	}
 	var cc *relaycrypto.ChunkCipher
 	if shared {
@@ -190,7 +191,7 @@ func (s *Service) prepareRelayPayload(ctx context.Context, origin string, plan r
 		return relaycrypto.SealEnvelopeInput{}, nil, err
 	}
 	if totalCT > plan.effectiveMax {
-		return relaycrypto.SealEnvelopeInput{}, nil, fault.New(fault.LimitExceeded, "encrypted payload exceeds relay limit")
+		return relaycrypto.SealEnvelopeInput{}, nil, fault.New(api.CodeLimitExceeded, "encrypted payload exceeds relay limit")
 	}
 
 	now := time.Now()

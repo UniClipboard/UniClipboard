@@ -5,7 +5,6 @@ import (
 	"slices"
 
 	"github.com/uniclipboard/unic/engine/api"
-	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/engine/internal/operations"
 	"github.com/uniclipboard/unic/engine/internal/policy"
 	"github.com/uniclipboard/unic/internal/store"
@@ -27,15 +26,15 @@ type BackendView struct {
 	TsMs             int64
 	SendSeq          uint64
 	ReconnectCatchup CatchupSend
-	Devices          []ids.Device
-	ExcludeDevice    ids.Device
+	Devices          []api.DeviceID
+	ExcludeDevice    api.DeviceID
 	Manual           bool
-	BackendPolicy    policy.BackendSyncPolicy
+	BackendPolicy    api.BackendSyncPolicy
 	Filtered         *bool
 }
 
 func (v BackendView) AllowsDevice(peerID string) bool {
-	id := ids.Device(peerID)
+	id := api.DeviceID(peerID)
 	if v.ExcludeDevice != "" && id == v.ExcludeDevice {
 		return false
 	}
@@ -50,8 +49,8 @@ func (v BackendView) SendIntent() string {
 }
 
 // FilterBinding narrows the immutable submission for one automatic target.
-func (v *BackendView) FilterBinding(id api.PluginID, p store.BindingPolicy, files bool) bool {
-	effective := v.BackendPolicy.ForBinding(policy.Send, p)
+func (v *BackendView) FilterBinding(id api.PluginID, p api.BindingSyncPolicy, files bool) bool {
+	effective := policy.ForBinding(v.BackendPolicy, policy.Send, p)
 	if effective == v.BackendPolicy {
 		return true
 	}
@@ -74,7 +73,7 @@ type SendOp struct {
 	Op          operations.Operation
 }
 
-func (s *SendOp) Retention() (ids.Request, int64, bool) {
+func (s *SendOp) Retention() (api.RequestID, int64, bool) {
 	return s.Op.RequestID, s.Op.UpdatedAtMs, !s.Unpublished && s.Op.Done()
 }
 
@@ -91,7 +90,7 @@ func (s *SendOp) Snapshot() operations.Operation {
 // RecordSync projects either an active operation or its frozen terminal targets.
 // Take the live snapshot inside History's writer. A terminal projection that
 // wins the writer first must never be overwritten by a pending snapshot.
-func (s *Service) RecordSync(id ids.History, active ids.Operation, results []BackendSubmissionResult, targets []TargetStatus) {
+func (s *Service) RecordSync(id api.HistoryID, active api.OperationID, results []BackendSubmissionResult, targets []TargetStatus) {
 	if active == "" && targets == nil && !slices.ContainsFunc(results, func(r BackendSubmissionResult) bool { return r.Disposition == api.BackendFailed }) {
 		return
 	}

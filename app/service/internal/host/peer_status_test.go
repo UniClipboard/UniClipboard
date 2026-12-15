@@ -10,6 +10,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/service/internal/server"
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/plugin"
 )
@@ -196,7 +197,7 @@ func TestStatusPeerProjectionExternalChannel(t *testing.T) {
 	waitForClipboardBaseline(t, h)
 
 	const remoteCtxSecret = "secret-remote-context-group-999"
-	ch, err := h.n.e.AddChannel(bg, engine.AddChannelRequest{
+	ch, err := h.n.e.AddChannel(bg, engineapi.AddChannelRequest{
 		BackendID:     "test.wx.revoke",
 		RemoteContext: []byte(remoteCtxSecret),
 		ReportedName:  "WeType Group",

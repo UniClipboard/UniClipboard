@@ -12,11 +12,9 @@ import (
 
 	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
-	"github.com/uniclipboard/unic/engine/internal/devices"
 	"github.com/uniclipboard/unic/engine/internal/events"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/history"
-	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/engine/internal/observability"
 	"github.com/uniclipboard/unic/engine/internal/operations"
 	"github.com/uniclipboard/unic/engine/internal/plugins"
@@ -39,16 +37,16 @@ type Backend interface {
 
 // DispatchRequest carries the immutable submission intent needed by Delivery.
 type DispatchRequest struct {
-	RequestID           ids.Request
-	HistoryID           ids.History
-	Origin              operations.Origin
+	RequestID           api.RequestID
+	HistoryID           api.HistoryID
+	Origin              api.Origin
 	Restored            bool
 	ReconnectCatchup    bool
 	LocalOnly           bool
 	IsAction            bool
 	BackendIDs          []api.PluginID
-	DeviceIDs           []ids.Device
-	ExcludeOriginDevice ids.Device
+	DeviceIDs           []api.DeviceID
+	ExcludeOriginDevice api.DeviceID
 	AuditTrigger        string
 }
 
@@ -66,8 +64,8 @@ type DispatchPayload struct {
 // LAN Direct outbound/control, Relay fleet/outbound, send operation transitions,
 // history sync recording, and online relay slot accounting.
 type Service struct {
-	rt                *lifecycle.Lifetime[lifecycle.Lifecycle, lifecycle.RuntimeState]
-	ev                *events.Stream[events.Kind, events.ObjectRef]
+	rt                *lifecycle.Lifetime
+	ev                *events.Stream
 	ops               *operations.RequestIndex
 	pol               *policy.Store
 	st                *store.Store
@@ -80,7 +78,7 @@ type Service struct {
 	inboxDir          string
 	migrationMode     bool
 	hasLANDestination bool
-	localDeviceInfo   devices.DeviceInfo
+	localDeviceInfo   api.DeviceInfo
 	localCompat       func() uint32
 	inbound           PeerInbound
 	Relay             *RelayFleet
@@ -97,8 +95,8 @@ type Service struct {
 
 // ServiceConfig supplies the dependencies for delivery.Service.
 type ServiceConfig struct {
-	Runtime           *lifecycle.Lifetime[lifecycle.Lifecycle, lifecycle.RuntimeState]
-	Events            *events.Stream[events.Kind, events.ObjectRef]
+	Runtime           *lifecycle.Lifetime
+	Events            *events.Stream
 	Ops               *operations.RequestIndex
 	Policy            *policy.Store
 	Store             *store.Store
@@ -111,7 +109,7 @@ type ServiceConfig struct {
 	InboxDir          string
 	MigrationMode     bool
 	HasLANDestination bool
-	LocalDeviceInfo   devices.DeviceInfo
+	LocalDeviceInfo   api.DeviceInfo
 	LocalCompat       func() uint32
 	Inbound           PeerInbound
 	Relay             *RelayFleet
@@ -149,13 +147,13 @@ func (s *Service) lanStateDir() string { return filepath.Join(s.dataDir, "lan-re
 
 func (s *Service) historyChanged(id string) {
 	s.rt.Lock()
-	s.ev.Publish([]events.ObjectRef{{Type: "history", ID: id}}, events.History)
+	s.ev.Publish([]api.ObjectRef{{Type: "history", ID: id}}, api.EventHistory)
 	s.rt.Unlock()
 }
 
 func (s *Service) deviceChanged(id string) {
 	s.rt.Lock()
-	s.ev.Publish([]events.ObjectRef{{Type: "device", ID: id}}, events.Devices)
+	s.ev.Publish([]api.ObjectRef{{Type: "device", ID: id}}, api.EventDevices)
 	s.rt.Unlock()
 }
 
@@ -238,27 +236,27 @@ func (s *Service) FinishOnlineRelaySend(c *content.Object) {
 }
 
 // ReserveSendLocked reserves a new send operation in ops. Caller holds rt.Lock.
-func (s *Service) ReserveSendLocked(req ids.Request, prepared bool) (*SendOp, *fault.Error) {
+func (s *Service) ReserveSendLocked(req api.RequestID, prepared bool) (*SendOp, *fault.Error) {
 	now := time.Now()
 	ms := now.UnixMilli()
 	if !prepared {
-		key := operations.Key{Kind: string(operations.OperationSend), Digest: sha256.Sum256([]byte(req))}
+		key := operations.Key{Kind: string(api.OperationSend), Digest: sha256.Sum256([]byte(req))}
 		entry, id, err := s.ops.Match(req, key, now)
 		if err != nil {
 			return nil, err
 		}
 		if entry != nil || id != "" {
-			return nil, fault.New(fault.Conflict, "the send operation already exists")
+			return nil, fault.New(api.CodeConflict, "the send operation already exists")
 		}
 		o := &SendOp{
 			Send: &Task{},
 			Op: operations.Operation{
-				ID: s.ops.NextID(), RequestID: req, Kind: operations.OperationSend,
-				CreatedAtMs: ms, UpdatedAtMs: ms, Phase: operations.PhaseQueued,
+				ID: s.ops.NextID(), RequestID: req, Kind: api.OperationSend,
+				CreatedAtMs: ms, UpdatedAtMs: ms, Phase: api.PhaseQueued,
 			},
 		}
 		if !s.ops.Reserve(o.Op.ID, o) {
-			return nil, fault.Retryable(fault.New(fault.ResourceExhausted, "too many operations in progress"))
+			return nil, fault.Retryable(fault.New(api.CodeResourceExhausted, "too many operations in progress"))
 		}
 		s.ops.BindOperation(req, key, o.Op.ID)
 		s.SendChangedLocked(o)
@@ -268,12 +266,12 @@ func (s *Service) ReserveSendLocked(req ids.Request, prepared bool) (*SendOp, *f
 		Send:        &Task{},
 		Unpublished: true,
 		Op: operations.Operation{
-			ID: s.ops.NextID(), RequestID: req, Kind: operations.OperationSend,
-			CreatedAtMs: ms, UpdatedAtMs: ms, Phase: operations.PhaseQueued,
+			ID: s.ops.NextID(), RequestID: req, Kind: api.OperationSend,
+			CreatedAtMs: ms, UpdatedAtMs: ms, Phase: api.PhaseQueued,
 		},
 	}
 	if !s.ops.Reserve(o.Op.ID, o) {
-		return nil, fault.Retryable(fault.New(fault.ResourceExhausted, "too many operations in progress"))
+		return nil, fault.Retryable(fault.New(api.CodeResourceExhausted, "too many operations in progress"))
 	}
 	o.Send.Cancel = s.ops.Result(req).Cancel
 	return o, nil
@@ -281,29 +279,29 @@ func (s *Service) ReserveSendLocked(req ids.Request, prepared bool) (*SendOp, *f
 
 func (s *Service) SendChangedLocked(o *SendOp) {
 	if !o.Unpublished {
-		s.ev.Publish([]events.ObjectRef{{Type: "operation", ID: string(o.Op.ID)}}, events.Operations)
+		s.ev.Publish([]api.ObjectRef{{Type: "operation", ID: string(o.Op.ID)}}, api.EventOperations)
 	}
 }
 
-func (s *Service) LookupSendLocked(id ids.Operation) *SendOp {
+func (s *Service) LookupSendLocked(id api.OperationID) *SendOp {
 	o, _ := s.ops.Lookup(id).(*SendOp)
 	return o
 }
 
 func (s *Service) EnvironmentLocked() Environment {
-	return Environment{SyncEnabled: s.pol.Settings.Sync.Enabled, Suspended: s.rt.Mode() == lifecycle.RuntimeSuspended}
+	return Environment{SyncEnabled: s.pol.Settings.Sync.Enabled, Suspended: s.rt.Mode() == api.RuntimeSuspended}
 }
 
 // PublishSendLocked commits a transition and transfers ownership on completion.
 func (s *Service) PublishSendLocked(o *SendOp, result Result) *Task {
 	phase, outcome := PhaseAndOutcome(result)
-	o.Op.Phase, o.Op.Outcome = operations.Phase(phase), outcome
+	o.Op.Phase, o.Op.Outcome = api.Phase(phase), outcome
 	o.Op.UpdatedAtMs = time.Now().UnixMilli()
-	if o.Op.Phase == operations.PhaseCompleted {
+	if o.Op.Phase == api.PhaseCompleted {
 		o.Op.Targets = o.Send.Targets()
 	}
 	s.SendChangedLocked(o)
-	if o.Op.Phase != operations.PhaseCompleted {
+	if o.Op.Phase != api.PhaseCompleted {
 		return nil
 	}
 	done := o.Send
@@ -328,10 +326,10 @@ func (s *Service) FinishSend(o *SendOp, done *Task) {
 	s.obs.RecordOpFinished(done.TraceID, done.AttemptID, *op)
 	if done.ManualKind != "" {
 		result := string(op.Outcome)
-		if op.Outcome == OutcomeSuccess {
+		if op.Outcome == api.OutcomeSuccess {
 			result = "succeeded"
 		}
-		event := observability.ProductEvent{Name: "manual_send_completed", Result: result, ContentKind: observability.DiagnosticContentKind(done.ManualKind)}
+		event := api.ProductEvent{Name: "manual_send_completed", Result: result, ContentKind: api.DiagnosticContentKind(done.ManualKind)}
 		for _, t := range op.Targets {
 			if t.Error != nil {
 				event.Code = t.Error.Code
@@ -385,14 +383,14 @@ func (d *Dispatch) waitPublished() *fault.Error {
 
 func (d *Dispatch) registerLocked(keys []Target) ([]Target, *fault.Error) {
 	if len(keys) == 0 {
-		return nil, fault.New(fault.InvalidArgument, "a backend must register at least one target")
+		return nil, fault.New(api.CodeInvalidArgument, "a backend must register at least one target")
 	}
 	if d.op == nil {
 		o, err := d.svc.ReserveSendLocked(d.req.RequestID, d.staged)
 		if err != nil {
 			return nil, err
 		}
-		if d.req.Origin == operations.OriginExplicit && !d.req.IsAction && !d.req.Restored {
+		if d.req.Origin == api.OriginExplicit && !d.req.IsAction && !d.req.Restored {
 			o.Send.ManualKind = string(observability.DiagnosticKind(d.content))
 		}
 		o.Send.TraceID, o.Send.AttemptID = d.traceID, d.attemptID
@@ -406,7 +404,7 @@ func (d *Dispatch) registerLocked(keys []Target) ([]Target, *fault.Error) {
 		}
 	}
 	if len(added) == 0 {
-		return nil, fault.New(fault.Conflict, "targets already registered")
+		return nil, fault.New(api.CodeConflict, "targets already registered")
 	}
 	if d.op.Unpublished && d.traceID != "" {
 		d.pendingAudit = append(d.pendingAudit, added...)
@@ -436,7 +434,7 @@ func IsKnownTransportPath(path string) bool {
 }
 
 func (s *Service) auditTransportPath(k Target, effectiveRoute, cached string) string {
-	if effectiveRoute != string(RouteP2P) || k.Kind != api.TargetDevice {
+	if effectiveRoute != string(api.RouteP2P) || k.Kind != api.TargetDevice {
 		return ""
 	}
 	if cached != "" {
@@ -484,7 +482,7 @@ func (d *Dispatch) Report(k Target, u Update) {
 		}
 	case change.ReceiptChanged:
 		s.obs.RecordTargetProgress(task.TraceID, task.AttemptID, rec, change.Status.TransportRoute, u.Receipt)
-	case change.Status.State.Final():
+	case operations.Final(change.Status.State):
 		s.obs.RecordTargetFinal(task.TraceID, task.AttemptID, o.Op.ID, rec, change.Status, func(effective string) string {
 			return s.auditTransportPath(k, effective, change.Path)
 		})
@@ -493,7 +491,7 @@ func (d *Dispatch) Report(k Target, u Update) {
 }
 
 // PublishLocked makes a staged dispatch visible under rt.Lock once submission commits.
-func (d *Dispatch) PublishLocked(historyID ids.History) {
+func (d *Dispatch) PublishLocked(historyID api.HistoryID) {
 	if d == nil || d.op == nil {
 		return
 	}
@@ -573,7 +571,7 @@ func (o *offerSink) Register(keys []Target) *fault.Error {
 	d.svc.rt.Lock()
 	if o.returned {
 		d.svc.rt.Unlock()
-		return fault.New(fault.InvalidState, "backend registration has ended")
+		return fault.New(api.CodeInvalidState, "backend registration has ended")
 	}
 	before := len(o.registered)
 	added, err := d.registerLocked(keys)
@@ -602,16 +600,16 @@ func (o *offerSink) run(submit func(DispatchReporter) (bool, *fault.Error)) (boo
 	o.d.svc.rt.Unlock()
 	if len(keys) == 0 {
 		if queued && err == nil {
-			err = fault.New(fault.Internal, "a backend queued work without registering its targets")
+			err = fault.New(api.CodeInternal, "a backend queued work without registering its targets")
 		}
 		return false, err
 	}
 	if (!queued || err != nil) && o.d.waitPublished() == nil {
 		if err == nil {
-			err = fault.New(fault.Unavailable, "a backend did not start its registered work")
+			err = fault.New(api.CodeUnavailable, "a backend did not start its registered work")
 		}
 		for _, key := range keys {
-			o.d.Report(key, Update{State: TargetFailed, Cause: err})
+			o.d.Report(key, Update{State: api.TargetFailed, Cause: err})
 		}
 	}
 	return true, nil
@@ -649,8 +647,8 @@ func (s *Service) SelectBackends(selected []api.PluginID) []Backend {
 	return out
 }
 
-func WantsLAN(req DispatchRequest, settings policy.SyncSettings) bool {
-	return req.Origin == operations.OriginExplicit && !req.Restored && !req.IsAction && len(req.DeviceIDs) > 0 && settings.LanDirect.Enabled
+func WantsLAN(req DispatchRequest, settings api.SyncSettings) bool {
+	return req.Origin == api.OriginExplicit && !req.Restored && !req.IsAction && len(req.DeviceIDs) > 0 && settings.LanDirect.Enabled
 }
 
 func isDir(c *content.Object) bool {
@@ -675,8 +673,8 @@ func initialBackendResults(backends []Backend, disposition api.BackendDispositio
 // abandon it under rt.Lock and then call Dispatch.Release.
 type PreparedDispatch struct {
 	Dispatch    *Dispatch
-	OperationID ids.Operation
-	Disposition operations.SyncDisposition
+	OperationID api.OperationID
+	Disposition api.SyncDisposition
 	Results     []BackendSubmissionResult
 	SyncError   *fault.Error
 }
@@ -702,7 +700,7 @@ func (s *Service) PrepareDispatch(ctx context.Context, req DispatchRequest, proc
 	s.rt.Unlock()
 
 	if req.LocalOnly {
-		return PreparedDispatch{Disposition: operations.SyncNotRequested}, nil
+		return PreparedDispatch{Disposition: api.SyncNotRequested}, nil
 	}
 	backends := s.SelectBackends(req.BackendIDs)
 	d := NewDispatch(s, req, processed.Content, traceID, attemptID, nil)
@@ -715,34 +713,34 @@ func (s *Service) PrepareDispatch(ctx context.Context, req DispatchRequest, proc
 	useLAN := WantsLAN(req, syncSettings) && (processed.DirectoryPreparationErr != nil || len(processed.Content.Parts) > wire.MaxParts || CrossNetworkFilesTooLarge(processed.Content.Parts, syncSettings.CrossNetworkFileMaxBytes))
 	switch {
 	case !syncSettings.Enabled:
-		return PreparedDispatch{Disposition: operations.SyncDisabled, Results: initialBackendResults(backends, api.BackendDisabled)}, nil
-	case (req.Origin == operations.OriginClipboard || req.Origin == operations.OriginAutomatic) && !syncSettings.Automatic:
-		return PreparedDispatch{Disposition: operations.SyncNotRequested, Results: initialBackendResults(backends, api.BackendNotRequested)}, nil
+		return PreparedDispatch{Disposition: api.SyncDisabled, Results: initialBackendResults(backends, api.BackendDisabled)}, nil
+	case (req.Origin == api.OriginClipboard || req.Origin == operations.OriginAutomatic) && !syncSettings.Automatic:
+		return PreparedDispatch{Disposition: api.SyncNotRequested, Results: initialBackendResults(backends, api.BackendNotRequested)}, nil
 	case !processed.Sync:
-		return PreparedDispatch{Disposition: operations.SyncNotRequested, Results: initialBackendResults(backends, api.BackendNotRequested)}, nil
+		return PreparedDispatch{Disposition: api.SyncNotRequested, Results: initialBackendResults(backends, api.BackendNotRequested)}, nil
 	case useLAN:
 		return s.dispatchLAN(ctx, d, backends, BackendView{WorkContext: workContext}), nil
 	case content.DirectoryReference(processed.Content) && !processed.CrossNetworkFileBlocked && processed.DirectoryPreparationErr == nil:
-		return PreparedDispatch{Disposition: operations.SyncNotRequested, Results: initialBackendResults(backends, api.BackendNotRequested)}, nil
-	case req.Origin != operations.OriginExplicit && (processed.CrossNetworkFileBlocked || CrossNetworkFilesTooLarge(processed.Content.Parts, syncSettings.CrossNetworkFileMaxBytes)):
+		return PreparedDispatch{Disposition: api.SyncNotRequested, Results: initialBackendResults(backends, api.BackendNotRequested)}, nil
+	case req.Origin != api.OriginExplicit && (processed.CrossNetworkFileBlocked || CrossNetworkFilesTooLarge(processed.Content.Parts, syncSettings.CrossNetworkFileMaxBytes)):
 		processed.CrossNetworkFileBlocked = true
-		return PreparedDispatch{Disposition: operations.SyncPolicyFilter, Results: initialBackendResults(backends, api.BackendAutoFileTooLarge)}, nil
+		return PreparedDispatch{Disposition: api.SyncPolicyFilter, Results: initialBackendResults(backends, api.BackendAutoFileTooLarge)}, nil
 	case processed.DirectoryPreparationErr != nil:
 		results := initialBackendResults(backends, api.BackendFailed)
 		for i := range results {
 			results[i].Error = cloneFault(processed.DirectoryPreparationErr)
 		}
-		return PreparedDispatch{Disposition: operations.SyncFailed, Results: results, SyncError: cloneFault(processed.DirectoryPreparationErr)}, nil
+		return PreparedDispatch{Disposition: api.SyncFailed, Results: results, SyncError: cloneFault(processed.DirectoryPreparationErr)}, nil
 	case len(processed.Content.Parts) > wire.MaxParts:
-		return PreparedDispatch{Disposition: operations.SyncPolicyFilter, Results: initialBackendResults(backends, api.BackendPolicyFiltered)}, nil
+		return PreparedDispatch{Disposition: api.SyncPolicyFilter, Results: initialBackendResults(backends, api.BackendPolicyFiltered)}, nil
 	case len(backends) == 0:
-		return PreparedDispatch{Disposition: operations.SyncNoBackend}, nil
+		return PreparedDispatch{Disposition: api.SyncNoBackend}, nil
 	}
 
 	return s.offerProcessed(ctx, workContext, d, processed, backends, settings), nil
 }
 
-func (s *Service) policyOf(id api.PluginID) policy.BackendSyncPolicy {
+func (s *Service) policyOf(id api.PluginID) api.BackendSyncPolicy {
 	s.rt.Lock()
 	defer s.rt.Unlock()
 	return s.pol.BackendPolicyLocked(id)
@@ -762,7 +760,7 @@ func (s *Service) offerProcessed(ctx, workContext context.Context, d *Dispatch, 
 			for i := range results {
 				results[i].Error = failure
 			}
-			return PreparedDispatch{Disposition: operations.SyncFailed, Results: results, SyncError: failure}
+			return PreparedDispatch{Disposition: api.SyncFailed, Results: results, SyncError: failure}
 		}
 		break
 	}
@@ -777,7 +775,7 @@ func (s *Service) offerProcessed(ctx, workContext context.Context, d *Dispatch, 
 		ReconnectCatchup: processed.ReconnectCatchup,
 		Devices:          d.req.DeviceIDs,
 		ExcludeDevice:    d.req.ExcludeOriginDevice,
-		Manual:           d.req.Origin == operations.OriginExplicit,
+		Manual:           d.req.Origin == api.OriginExplicit,
 	}
 	results := make([]BackendSubmissionResult, 0, len(backends))
 	for _, b := range backends {
@@ -827,7 +825,7 @@ func (s *Service) offerBackend(ctx context.Context, d *Dispatch, backend Backend
 		switch {
 		case queued:
 			result.Disposition = api.BackendQueued
-		case err != nil && err.Code == fault.SyncDisabled:
+		case err != nil && err.Code == api.CodeSyncDisabled:
 			result.Disposition = api.BackendDisabled
 		case err != nil:
 			result.Disposition, result.Error = api.BackendFailed, err
@@ -865,18 +863,18 @@ func (s *Service) aggregate(d *Dispatch, results []BackendSubmissionResult) Prep
 			d.op.Send.Results = results
 		}
 		s.rt.Unlock()
-		return PreparedDispatch{OperationID: d.op.Op.ID, Disposition: operations.SyncQueued, Results: results}
+		return PreparedDispatch{OperationID: d.op.Op.ID, Disposition: api.SyncQueued, Results: results}
 	}
-	disposition := operations.SyncPolicyFilter
+	disposition := api.SyncPolicyFilter
 	for _, r := range results {
 		switch r.Disposition {
 		case api.BackendFailed:
-			return PreparedDispatch{Disposition: operations.SyncFailed, Results: results, SyncError: cloneFault(r.Error)}
+			return PreparedDispatch{Disposition: api.SyncFailed, Results: results, SyncError: cloneFault(r.Error)}
 		case api.BackendDisabled:
-			disposition = operations.SyncDisabled
+			disposition = api.SyncDisabled
 		case api.BackendNoTargets:
-			if disposition != operations.SyncDisabled {
-				disposition = operations.SyncNoTargets
+			if disposition != api.SyncDisabled {
+				disposition = api.SyncNoTargets
 			}
 		}
 	}

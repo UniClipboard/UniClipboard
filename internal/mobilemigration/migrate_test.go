@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/sqldb"
 	"github.com/uniclipboard/unic/internal/v1migration"
 )
@@ -270,7 +271,7 @@ func TestIOSAppGroupMigrationCompletePartialRepairAndIdempotence(t *testing.T) {
 	if !slices.Equal(textItem.Tags, []string{"pinned", "starred"}) {
 		t.Fatalf("text tags = %v, want [pinned starred]", textItem.Tags)
 	}
-	if textItem.Origin.Kind != engine.OriginKindMigration {
+	if textItem.Origin.Kind != engineapi.OriginKindMigration {
 		t.Fatalf("origin = %q, want migration", textItem.Origin.Kind)
 	}
 
@@ -283,7 +284,7 @@ func TestIOSAppGroupMigrationCompletePartialRepairAndIdempotence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetItem jpg: %v", err)
 	}
-	if jpgItem.Kind != engine.HistoryImage {
+	if jpgItem.Kind != engineapi.HistoryImage {
 		t.Fatalf("jpg kind = %q, want image", jpgItem.Kind)
 	}
 

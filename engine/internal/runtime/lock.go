@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 )
 
@@ -28,11 +29,11 @@ func OpenProfileLock(dir string) (*Lock, *fault.Error) {
 	lock, err := LockProfile(dir)
 	switch {
 	case errors.Is(err, ErrDirectory):
-		return nil, fault.New(fault.Unavailable, "cannot create the data directory")
+		return nil, fault.New(api.CodeUnavailable, "cannot create the data directory")
 	case errors.Is(err, ErrLocked):
-		return nil, fault.New(fault.InUse, "the data directory is used by another instance")
+		return nil, fault.New(api.CodeInUse, "the data directory is used by another instance")
 	case err != nil:
-		return nil, fault.New(fault.Unavailable, "cannot lock the data directory")
+		return nil, fault.New(api.CodeUnavailable, "cannot lock the data directory")
 	}
 	return lock, nil
 }

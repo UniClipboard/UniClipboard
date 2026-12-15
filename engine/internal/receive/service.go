@@ -32,26 +32,9 @@ import (
 
 const receiveProgressEventMinInterval = 200 * time.Millisecond
 
-// ReceivedContent is content that arrived from a paired device or channel.
-type ReceivedContent struct {
-	ReceiptID           ids.Receipt             `json:"receipt_id"`
-	Content             content.Descriptor      `json:"content"`
-	PeerID              ids.Device              `json:"peer_id,omitempty"`
-	ChannelID           string                  `json:"channel_id,omitempty"`
-	AutoApply           bool                    `json:"auto_apply,omitempty"`
-	ReceivedAtMs        int64                   `json:"received_at_ms"`
-	ExpiresAtMs         int64                   `json:"expires_at_ms"`
-	ApplyState          clipboard.ApplyState    `json:"apply_state"`
-	DeliveryMode        operations.DeliveryMode `json:"delivery_mode"`
-	SendSeq             uint64                  `json:"send_seq,omitempty"`
-	SendIntent          string                  `json:"send_intent,omitempty"`
-	AutoApplySuperseded bool                    `json:"auto_apply_superseded,omitempty"`
-	HistoryID           ids.History             `json:"history_id,omitempty"`
-}
-
 // Receipt is an entry of the received inbox; it holds a reference on its content.
 type Receipt struct {
-	ReceivedContent
+	api.ReceivedContent
 	ContentObj          *content.Object
 	Backend             api.PluginID
 	TraceCtx            context.Context
@@ -63,8 +46,8 @@ type Receipt struct {
 	CatchupManualReason string
 }
 
-func (r *Receipt) ref() events.ObjectRef {
-	return events.ObjectRef{Type: "received", ID: string(r.ReceiptID)}
+func (r *Receipt) ref() api.ObjectRef {
+	return api.ObjectRef{Type: "received", ID: string(r.ReceiptID)}
 }
 
 func (r *Receipt) Expiry() time.Time { return r.Expires }
@@ -76,7 +59,7 @@ type ReceiveRequest struct {
 	HedgeView         string
 	HedgeRoute        uint8
 	Relay             *relayReceiveCommit
-	DeliveryMode      operations.DeliveryMode
+	DeliveryMode      api.DeliveryMode
 	CatchupID         string
 	AuditTransfer     *audit.ReceiveTransfer
 	SendSeq           uint64
@@ -84,7 +67,7 @@ type ReceiveRequest struct {
 	SourceApplication *sourceapp.Application
 	TraceParent       string
 	Backend           api.PluginID
-	Source            ids.Device
+	Source            api.DeviceID
 	Channel           string
 	Ephemeral         bool
 	Origin            string
@@ -132,7 +115,7 @@ type receiveOp struct {
 	lastProgressEvent  time.Time
 }
 
-func (r *receiveOp) Retention() (ids.Request, int64, bool) {
+func (r *receiveOp) Retention() (api.RequestID, int64, bool) {
 	return r.op.RequestID, r.op.UpdatedAtMs, r.op.Done()
 }
 func (r *receiveOp) Published() bool                { return true }
@@ -147,8 +130,8 @@ type rxState struct {
 // LAN Direct, Relay/hybrid handoff, external channels, and temporary transfers.
 type Service struct {
 	instance ids.Instance
-	rt       *lifecycle.Lifetime[lifecycle.Lifecycle, lifecycle.RuntimeState]
-	ev       *events.Stream[events.Kind, events.ObjectRef]
+	rt       *lifecycle.Lifetime
+	ev       *events.Stream
 	ops      *operations.RequestIndex
 	pol      *policy.Store
 	st       *store.Store
@@ -163,7 +146,7 @@ type Service struct {
 
 	dataDir                string
 	inboxDir               string
-	storeReceivedFile      func(context.Context, content.ReceivedFile) (content.PersistentFileSource, error)
+	storeReceivedFile      func(context.Context, api.ReceivedFile) (content.PersistentFileSource, error)
 	storeReceivedDirectory func(context.Context, content.ReceivedDirectory) (content.StoredDirectory, error)
 	lanDirectDestination   func() (content.LANDirectDestination, error)
 	evictHistory           func(int64) bool
@@ -187,8 +170,8 @@ type Service struct {
 // ServiceConfig wires dependencies for receive.Service.
 type ServiceConfig struct {
 	Instance               ids.Instance
-	Runtime                *lifecycle.Lifetime[lifecycle.Lifecycle, lifecycle.RuntimeState]
-	Events                 *events.Stream[events.Kind, events.ObjectRef]
+	Runtime                *lifecycle.Lifetime
+	Events                 *events.Stream
 	Ops                    *operations.RequestIndex
 	Policy                 *policy.Store
 	Store                  *store.Store
@@ -202,7 +185,7 @@ type ServiceConfig struct {
 	Logger                 *slog.Logger
 	DataDir                string
 	InboxDir               string
-	StoreReceivedFile      func(context.Context, content.ReceivedFile) (content.PersistentFileSource, error)
+	StoreReceivedFile      func(context.Context, api.ReceivedFile) (content.PersistentFileSource, error)
 	StoreReceivedDirectory func(context.Context, content.ReceivedDirectory) (content.StoredDirectory, error)
 	LANDirectDestination   func() (content.LANDirectDestination, error)
 	EvictHistory           func(int64) bool
@@ -265,7 +248,7 @@ func (s *Service) StopInboxLocked() { s.inbox.Stop() }
 func (s *Service) ClearInboxLocked() { s.inbox.Clear() }
 
 // ForgetCatchupLocked removes pending catch-up state for peer under Runtime.Lock.
-func (s *Service) ForgetCatchupLocked(peer ids.Device) { s.catchup.forget(peer) }
+func (s *Service) ForgetCatchupLocked(peer api.DeviceID) { s.catchup.forget(peer) }
 
 // Diagnostic/test inspection helpers.
 func (s *Service) PendingCount() int {
@@ -283,10 +266,10 @@ func (s *Service) HasActiveAssembly() bool {
 }
 
 // ActiveDiscardableReceiveLocked returns the first in-flight receive op that has a route discard handle.
-func (s *Service) ActiveDiscardableReceiveLocked() ids.Operation {
+func (s *Service) ActiveDiscardableReceiveLocked() api.OperationID {
 	all, _ := s.ops.All(time.Now())
 	for key, rec := range all {
-		if op, ok := rec.(*receiveOp); ok && op.op.Receive.State == operations.ReceiveReceiving && op.markReceiveDiscard != nil {
+		if op, ok := rec.(*receiveOp); ok && op.op.Receive.State == api.ReceiveReceiving && op.markReceiveDiscard != nil {
 			return key
 		}
 	}
@@ -295,12 +278,12 @@ func (s *Service) ActiveDiscardableReceiveLocked() ids.Operation {
 
 // ReceiveFromChannel admits and delivers content pushed by an external-channel plugin.
 func (s *Service) ReceiveFromChannel(_ context.Context, backendID api.PluginID, channelID string, r plugin.Received) error {
-	declined := fault.New(fault.Unavailable, "the content was declined")
+	declined := fault.New(api.CodeUnavailable, "the content was declined")
 	req := ReceiveRequest{
 		SourceApplication: r.SourceApplication,
 		Backend:           backendID,
 		Channel:           channelID,
-		Source:            ids.Device(channelID),
+		Source:            api.DeviceID(channelID),
 		Origin:            channelID,
 		Transfer:          r.Transfer,
 		View:              r.View,
@@ -326,7 +309,7 @@ func (s *Service) ReceiveFromChannel(_ context.Context, backendID api.PluginID, 
 
 func (s *Service) dismissReceiptLocked(index int) *Receipt {
 	r := s.inbox.Dismiss(index)
-	s.ev.Publish([]events.ObjectRef{r.ref()}, events.Received)
+	s.ev.Publish([]api.ObjectRef{r.ref()}, api.EventReceived)
 	return r
 }
 
@@ -347,11 +330,11 @@ func (s *Service) expireReceived() {
 	s.rt.Lock()
 	gone := s.inbox.Expire(time.Now())
 	if len(gone) > 0 {
-		refs := make([]events.ObjectRef, len(gone))
+		refs := make([]api.ObjectRef, len(gone))
 		for i, r := range gone {
 			refs[i] = r.ref()
 		}
-		s.ev.Publish(refs, events.Received)
+		s.ev.Publish(refs, api.EventReceived)
 	}
 	s.rt.Unlock()
 	for _, r := range gone {
@@ -368,7 +351,7 @@ func (s *Service) autoApplySupersededLocked(r *Receipt, now time.Time) bool {
 	}
 	for _, newer := range s.inbox.Items() {
 		if newer.PeerID == r.PeerID && newer.SendSeq > r.SendSeq &&
-			newer.ApplyState.Candidate(newer.Expires, now) &&
+			clipboard.ApplyCandidate(newer.ApplyState, newer.Expires, now) &&
 			s.clip.AppliableLocked(newer.ContentObj, s.pol.BackendPolicyLocked(newer.Backend)) {
 			return true
 		}
@@ -377,10 +360,11 @@ func (s *Service) autoApplySupersededLocked(r *Receipt, now time.Time) bool {
 }
 
 // ReceivedLocked lists non-expired receipts newest first. Caller holds Runtime.Lock.
-func (s *Service) ReceivedLocked(now time.Time) []ReceivedContent {
-	out := make([]ReceivedContent, 0, len(s.inbox.Items()))
+func (s *Service) ReceivedLocked(now time.Time) []api.ReceivedContent {
+	out := make([]api.ReceivedContent, 0, len(s.inbox.Items()))
 	for r := range s.inbox.Visible(now) {
 		item := r.ReceivedContent
+		item.Content = content.CloneDescriptor(item.Content)
 		item.AutoApplySuperseded = s.catchupApplyReasonLocked(r) != "" || s.autoApplySupersededLocked(r, now)
 		out = append(out, item)
 	}
@@ -388,7 +372,7 @@ func (s *Service) ReceivedLocked(now time.Time) []ReceivedContent {
 }
 
 // ListReceived returns what arrived and is still listed, newest first.
-func (s *Service) ListReceived(ctx context.Context) ([]ReceivedContent, error) {
+func (s *Service) ListReceived(ctx context.Context) ([]api.ReceivedContent, error) {
 	release, gerr := s.rt.Admit(ctx, lifecycle.AdmitQuery)
 	if gerr != nil {
 		return nil, gerr
@@ -397,14 +381,12 @@ func (s *Service) ListReceived(ctx context.Context) ([]ReceivedContent, error) {
 	s.rt.Lock()
 	rs := s.ReceivedLocked(time.Now())
 	s.rt.Unlock()
-	for i := range rs {
-		rs[i].Content = rs[i].Content.Clone()
-	}
+
 	return rs, nil
 }
 
 // DismissReceived removes an entry from the list.
-func (s *Service) DismissReceived(ctx context.Context, id ids.Receipt) error {
+func (s *Service) DismissReceived(ctx context.Context, id api.ReceiptID) error {
 	release, gerr := s.rt.Admit(ctx, lifecycle.AdmitMutation)
 	if gerr != nil {
 		return gerr
@@ -416,7 +398,7 @@ func (s *Service) DismissReceived(ctx context.Context, id ids.Receipt) error {
 		if r.ReceiptID == id {
 			if s.inbox.IsPinned(r) {
 				s.rt.Unlock()
-				return fault.New(fault.InUse, "the received item is in use")
+				return fault.New(api.CodeInUse, "the received item is in use")
 			}
 			gone = s.dismissReceiptLocked(i)
 			break
@@ -430,16 +412,16 @@ func (s *Service) DismissReceived(ctx context.Context, id ids.Receipt) error {
 }
 
 // ReceiptForApplyLocked implements clipboard.ReceiptSource.
-func (s *Service) ReceiptForApplyLocked(req clipboard.ApplyRequest) (*clipboard.AppliedReceipt, *fault.Error) {
+func (s *Service) ReceiptForApplyLocked(req api.ApplyRequest) (*clipboard.AppliedReceipt, *fault.Error) {
 	for _, rc := range s.inbox.Items() {
 		if rc.ReceiptID != req.ReceiptID || !time.Now().Before(rc.Expires) {
 			continue
 		}
 		if req.Automatic && s.deferCatchupApplicationLocked(rc) {
-			return nil, fault.New(fault.Conflict, "reconnect catch-up cannot replace the current clipboard")
+			return nil, fault.New(api.CodeConflict, "reconnect catch-up cannot replace the current clipboard")
 		}
 		if req.Automatic && s.autoApplySupersededLocked(rc, time.Now()) {
-			return nil, fault.New(fault.Conflict, "a newer send from this device takes precedence")
+			return nil, fault.New(api.CodeConflict, "a newer send from this device takes precedence")
 		}
 		rec := rc
 		return &clipboard.AppliedReceipt{
@@ -453,11 +435,11 @@ func (s *Service) ReceiptForApplyLocked(req clipboard.ApplyRequest) (*clipboard.
 			AuditGen:     rec.AuditGen,
 			AuditTraceID: rec.AuditTraceID,
 			TraceCtx:     rec.TraceCtx,
-			SetState:     func(st clipboard.ApplyState) { rec.ApplyState = st },
+			SetState:     func(st api.ApplyState) { rec.ApplyState = st },
 			Opaque:       rec,
 		}, nil
 	}
-	return nil, fault.New(fault.NotFound, "no such received content (it may have expired)")
+	return nil, fault.New(api.CodeNotFound, "no such received content (it may have expired)")
 }
 
 // ScheduleInbox implements clipboard.ReceiptSource.
@@ -465,16 +447,16 @@ func (s *Service) ScheduleInbox() { s.inbox.Schedule() }
 
 // ---- Receive operation tracking ----
 
-func (s *Service) lookupReceiveLocked(id ids.Operation) *receiveOp {
+func (s *Service) lookupReceiveLocked(id api.OperationID) *receiveOp {
 	o, _ := s.ops.Lookup(id).(*receiveOp)
 	return o
 }
 
-func (s *Service) operationIDChangedLocked(id ids.Operation) {
-	s.ev.Publish([]events.ObjectRef{{Type: "operation", ID: string(id)}}, events.Operations)
+func (s *Service) operationIDChangedLocked(id api.OperationID) {
+	s.ev.Publish([]api.ObjectRef{{Type: "operation", ID: string(id)}}, api.EventOperations)
 }
 
-func (s *Service) startReceiveRoute(recv operations.ReceiveOperation, route *Route, discard func()) ids.Operation {
+func (s *Service) startReceiveRoute(recv api.ReceiveOperation, route *Route, discard func()) api.OperationID {
 	s.rt.Lock()
 	defer s.rt.Unlock()
 	ms := time.Now().UnixMilli()
@@ -482,8 +464,8 @@ func (s *Service) startReceiveRoute(recv operations.ReceiveOperation, route *Rou
 		markReceiveDiscard: route,
 		discardReceive:     discard,
 		op: operations.Operation{
-			ID: s.ops.NextID(), Kind: operations.OperationReceive,
-			CreatedAtMs: ms, UpdatedAtMs: ms, Phase: operations.PhaseReceiving,
+			ID: s.ops.NextID(), Kind: api.OperationReceive,
+			CreatedAtMs: ms, UpdatedAtMs: ms, Phase: api.PhaseReceiving,
 			Receive: &recv,
 		},
 	}
@@ -494,14 +476,14 @@ func (s *Service) startReceiveRoute(recv operations.ReceiveOperation, route *Rou
 	return o.op.ID
 }
 
-func (s *Service) updateReceiveProgress(id ids.Operation, bytesReceived int64, partIndex int) {
+func (s *Service) updateReceiveProgress(id api.OperationID, bytesReceived int64, partIndex int) {
 	if id == "" {
 		return
 	}
 	s.rt.Lock()
 	defer s.rt.Unlock()
 	o := s.lookupReceiveLocked(id)
-	if o == nil || o.op.Receive == nil || o.op.Receive.State != operations.ReceiveReceiving {
+	if o == nil || o.op.Receive == nil || o.op.Receive.State != api.ReceiveReceiving {
 		return
 	}
 	if bytesReceived < o.op.Receive.Progress.BytesReceived {
@@ -520,32 +502,32 @@ func (s *Service) updateReceiveProgress(id ids.Operation, bytesReceived int64, p
 	}
 }
 
-func (s *Service) finishReceiveOp(id ids.Operation, state operations.ReceiveState, cause error) {
+func (s *Service) finishReceiveOp(id api.OperationID, state api.ReceiveState, cause error) {
 	if id == "" {
 		return
 	}
 	s.rt.Lock()
 	defer s.rt.Unlock()
 	o := s.lookupReceiveLocked(id)
-	if o == nil || o.op.Receive == nil || o.op.Receive.State != operations.ReceiveReceiving {
+	if o == nil || o.op.Receive == nil || o.op.Receive.State != api.ReceiveReceiving {
 		return
 	}
 	s.finishReceiveLocked(o, state, cause)
 }
 
-func (s *Service) finishReceiveLocked(o *receiveOp, state operations.ReceiveState, cause error) {
+func (s *Service) finishReceiveLocked(o *receiveOp, state api.ReceiveState, cause error) {
 	o.markReceiveDiscard, o.discardReceive = nil, nil
 	o.op.Receive.State = state
-	o.op.Phase = operations.PhaseCompleted
-	if state == operations.ReceiveCommitted && o.op.Receive.Progress.TotalBytes > 0 {
+	o.op.Phase = api.PhaseCompleted
+	if state == api.ReceiveCommitted && o.op.Receive.Progress.TotalBytes > 0 {
 		o.op.Receive.Progress.BytesReceived = o.op.Receive.Progress.TotalBytes
 	}
-	if state == operations.ReceiveFailed && cause != nil {
+	if state == api.ReceiveFailed && cause != nil {
 		if ee, ok := errors.AsType[*fault.Error](cause); ok {
 			cloned := *ee
 			o.op.Error = &cloned
 		} else {
-			o.op.Error = fault.New(fault.Unavailable, "receive failed")
+			o.op.Error = fault.New(api.CodeUnavailable, "receive failed")
 		}
 	}
 	o.op.UpdatedAtMs = time.Now().UnixMilli()
@@ -553,7 +535,7 @@ func (s *Service) finishReceiveLocked(o *receiveOp, state operations.ReceiveStat
 }
 
 // DiscardReceive cancels an in-flight inbound peer receive operation.
-func (s *Service) DiscardReceive(ctx context.Context, id ids.Operation) error {
+func (s *Service) DiscardReceive(ctx context.Context, id api.OperationID) error {
 	release, gerr := s.rt.Admit(ctx, lifecycle.AdmitMutation)
 	if gerr != nil {
 		return gerr
@@ -565,29 +547,29 @@ func (s *Service) DiscardReceive(ctx context.Context, id ids.Operation) error {
 		foreign := s.ops.Foreign(id)
 		s.rt.Unlock()
 		if foreign {
-			return fault.New(fault.ResourceExpired, "the operation belongs to an earlier instance")
+			return fault.New(api.CodeResourceExpired, "the operation belongs to an earlier instance")
 		}
-		return fault.New(fault.NotFound, "no such operation (it may have expired)")
+		return fault.New(api.CodeNotFound, "no such operation (it may have expired)")
 	}
 	o, ok := rec.(*receiveOp)
 	if !ok || o.op.Receive == nil {
 		s.rt.Unlock()
-		return fault.New(fault.InvalidArgument, "operation is not a receive transfer")
+		return fault.New(api.CodeInvalidArgument, "operation is not a receive transfer")
 	}
 	switch o.op.Receive.State {
-	case operations.ReceiveDiscarded:
+	case api.ReceiveDiscarded:
 		s.rt.Unlock()
 		return nil
-	case operations.ReceiveCommitted, operations.ReceiveFailed:
+	case api.ReceiveCommitted, api.ReceiveFailed:
 		s.rt.Unlock()
-		return fault.New(fault.Conflict, "receive operation already finished")
+		return fault.New(api.CodeConflict, "receive operation already finished")
 	}
 	if o.markReceiveDiscard != nil && !o.markReceiveDiscard.Discard() {
 		s.rt.Unlock()
-		return fault.New(fault.Conflict, "delivery already committed")
+		return fault.New(api.CodeConflict, "delivery already committed")
 	}
 	fn := o.discardReceive
-	s.finishReceiveLocked(o, operations.ReceiveDiscarded, nil)
+	s.finishReceiveLocked(o, api.ReceiveDiscarded, nil)
 	s.rt.Unlock()
 	if fn != nil {
 		fn()

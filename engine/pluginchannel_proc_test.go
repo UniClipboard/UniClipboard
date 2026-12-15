@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
+
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 	"github.com/uniclipboard/unic/internal/pluginproc"
 	"github.com/uniclipboard/unic/plugin"
@@ -103,12 +105,12 @@ func TestProcessChannelBackend(t *testing.T) {
 	send := func(id, text string) SubmissionResult { return commitText(t, n.e, id, text) }
 
 	r := send("s1", "hello")
-	if r.SyncDisposition != SyncQueued {
+	if r.SyncDisposition != api.SyncQueued {
 		t.Fatalf("%+v", r)
 	}
 	eventually(t, "sent", func() bool {
 		op, err := n.e.GetOperation(bg, r.OperationID)
-		return err == nil && op.Phase == PhaseCompleted && len(op.Targets) == 1 && op.Targets[0].TargetID == c.ID
+		return err == nil && op.Phase == api.PhaseCompleted && len(op.Targets) == 1 && op.Targets[0].TargetID == c.ID
 	})
 
 	r = send("s2", "fail please")
@@ -120,7 +122,7 @@ func TestProcessChannelBackend(t *testing.T) {
 		if e := op.Targets[0].Error; e != nil && strings.Contains(e.Message, "secret") {
 			t.Fatal("plugin text leaked")
 		}
-		return op.Targets[0].State == TargetFailed
+		return op.Targets[0].State == api.TargetFailed
 	})
 
 	send("s3", "echo me")
@@ -128,7 +130,7 @@ func TestProcessChannelBackend(t *testing.T) {
 	if rs[0].ChannelID != c.ID || rs[0].PeerID != "" {
 		t.Fatalf("%+v", rs)
 	}
-	page, err := n.e.ListHistory(bg, ListHistoryRequest{Filter: HistoryFilter{OriginKinds: []HistoryOriginKind{OriginKindExternal}}})
+	page, err := n.e.ListHistory(bg, ListHistoryRequest{Filter: api.HistoryFilter{OriginKinds: []api.HistoryOriginKind{api.OriginKindExternal}}})
 	if err != nil || len(page.Items) != 1 || page.Items[0].Origin.PluginID != "example.wx" {
 		t.Fatalf("%+v %v", page, err)
 	}
@@ -137,7 +139,7 @@ func TestProcessChannelBackend(t *testing.T) {
 	send("s4", "crash example.wx")
 	eventually(t, "recovered", func() bool {
 		r := send("ok"+time.Now().String(), "hello again")
-		return r.SyncDisposition == SyncQueued
+		return r.SyncDisposition == api.SyncQueued
 	})
 
 	if err := n.e.RemoveChannel(bg, RemoveChannelRequest{ID: c.ID, ExpectedRevision: mustChannel(t, n, c.ID).Revision}); err != nil {
@@ -148,7 +150,7 @@ func TestProcessChannelBackend(t *testing.T) {
 	}
 }
 
-func mustChannel(t *testing.T, n node, id string) Channel {
+func mustChannel(t *testing.T, n node, id string) api.Channel {
 	t.Helper()
 	c, err := n.e.GetChannel(bg, id)
 	if err != nil {
@@ -206,10 +208,10 @@ func TestTwoChannelBackendInstancesAreIsolated(t *testing.T) {
 	r := commitText(t, n.e, "both", "hello")
 	eventually(t, "both sent", func() bool {
 		op, err := n.e.GetOperation(bg, r.OperationID)
-		if err != nil || op.Phase != PhaseCompleted || len(op.Targets) != 2 {
+		if err != nil || op.Phase != api.PhaseCompleted || len(op.Targets) != 2 {
 			return false
 		}
-		got := map[string]PluginID{}
+		got := map[string]api.PluginID{}
 		for _, tg := range op.Targets {
 			got[tg.TargetID] = tg.BackendID
 		}
@@ -229,7 +231,7 @@ func TestTwoChannelBackendInstancesAreIsolated(t *testing.T) {
 	// content received through one instance is attributed to it only
 	commitText(t, n.e, "echo", "echo me")
 	waitReceived(t, n.e, 1)
-	page, _ := n.e.ListHistory(bg, ListHistoryRequest{Filter: HistoryFilter{OriginKinds: []HistoryOriginKind{OriginKindExternal}}})
+	page, _ := n.e.ListHistory(bg, ListHistoryRequest{Filter: api.HistoryFilter{OriginKinds: []api.HistoryOriginKind{api.OriginKindExternal}}})
 	if len(page.Items) != 1 || page.Items[0].Origin.PluginID != "example.wy" {
 		t.Fatalf("%+v", page.Items)
 	}
@@ -249,7 +251,7 @@ func TestTwoChannelBackendInstancesAreIsolated(t *testing.T) {
 			return false
 		}
 		for _, tg := range op.Targets {
-			if tg.BackendID == "example.wx" && tg.State == TargetSent {
+			if tg.BackendID == "example.wx" && tg.State == api.TargetSent {
 				return true
 			}
 		}
@@ -284,7 +286,7 @@ func TestExternalChannelInstanceWorkflow(t *testing.T) {
 		if b.ImplementationID != "example.wx" || b.Pairing || !b.ExternalChannels || b.State != "running" {
 			t.Fatalf("channel capability projection: %+v", b)
 		}
-		if _, err := n.e.ExportPairingTicketVia(bg, b.ID); code(err) != CodeUnsupported {
+		if _, err := n.e.ExportPairingTicketVia(bg, b.ID); code(err) != api.CodeUnsupported {
 			t.Fatal("channel was offered device pairing")
 		}
 	}
@@ -295,7 +297,7 @@ func TestExternalChannelInstanceWorkflow(t *testing.T) {
 		t.Fatal("channels were not separate group targets")
 	}
 	for _, target := range operation.Targets {
-		if target.TargetKind != TargetGroup || target.State != TargetSent {
+		if target.TargetKind != api.TargetGroup || target.State != api.TargetSent {
 			t.Fatalf("channel target: %+v", target)
 		}
 	}

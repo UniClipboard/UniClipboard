@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
 )
 
@@ -42,9 +43,9 @@ func sendText(t *testing.T, from, to node, s string) Operation {
 	return waitSend(t, from.e, id)
 }
 
-func received(e *Engine) []ReceivedContent { r, _ := e.ListReceived(bg); return r }
+func received(e *Engine) []api.ReceivedContent { r, _ := e.ListReceived(bg); return r }
 
-func waitReceived(t *testing.T, e *Engine, n int) []ReceivedContent {
+func waitReceived(t *testing.T, e *Engine, n int) []api.ReceivedContent {
 	t.Helper()
 	eventually(t, "received list", func() bool { return len(received(e)) == n })
 	return received(e)
@@ -57,7 +58,7 @@ func TestReceiveBetweenEngines(t *testing.T) {
 
 	img := pngBytes(t)
 	h, err := a.e.ImportContent(bg, ContentInput{
-		Representations: []RepresentationInput{rep(MimeText, "héllo"), rep(MimeHTML, "<i>x</i>"),
+		Representations: []api.RepresentationInput{rep(MimeText, "héllo"), rep(MimeHTML, "<i>x</i>"),
 			{MIME: MimePNG, Size: int64(len(img)), Reader: strings.NewReader(string(img))}},
 		Files: []FileInput{fileIn("../report.txt", "file body")},
 	})
@@ -65,12 +66,12 @@ func TestReceiveBetweenEngines(t *testing.T) {
 		t.Fatal(err)
 	}
 	id, _ := submit(a.e, h)
-	if o := waitSend(t, a.e, id); o.Outcome != OutcomeSuccess {
+	if o := waitSend(t, a.e, id); o.Outcome != api.OutcomeSuccess {
 		t.Fatalf("send = %+v", o)
 	}
 	rs := waitReceived(t, b.e, 1)
 	r := rs[0]
-	if r.PeerID != selfID(a.e) || r.ApplyState != ApplyAvailable || r.ExpiresAtMs <= r.ReceivedAtMs || len(r.Content.Parts) != 4 {
+	if r.PeerID != selfID(a.e) || r.ApplyState != api.ApplyAvailable || r.ExpiresAtMs <= r.ReceivedAtMs || len(r.Content.Parts) != 4 {
 		t.Fatalf("received = %+v", r)
 	}
 	if st := state(t, b.e); len(st.Received) != 1 || st.Received[0].ReceiptID != r.ReceiptID {
@@ -81,7 +82,7 @@ func TestReceiveBetweenEngines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var file PartDescriptor
+	var file api.PartDescriptor
 	for _, p := range lease.Content.Parts {
 		switch p.MIME {
 		case MimeText:
@@ -93,7 +94,7 @@ func TestReceiveBetweenEngines(t *testing.T) {
 				t.Fatal("png differs")
 			}
 		}
-		if p.Kind == PartFile {
+		if p.Kind == api.PartFile {
 			file = p
 		}
 	}
@@ -115,7 +116,7 @@ func TestReceiveBetweenEngines(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		saw = ev.Kind == EventReceived && len(ev.Objects) == 1 && ev.Objects[0].ID == string(r.ReceiptID)
+		saw = ev.Kind == api.EventReceived && len(ev.Objects) == 1 && ev.Objects[0].ID == string(r.ReceiptID)
 	}
 }
 
@@ -157,7 +158,7 @@ func TestReceivedListIsBounded(t *testing.T) {
 	}
 }
 
-func textOf(t *testing.T, e *Engine, r ReceivedContent) string {
+func textOf(t *testing.T, e *Engine, r api.ReceivedContent) string {
 	t.Helper()
 	l, err := e.RetainContent(bg, r.Content.ID)
 	if err != nil {
@@ -190,7 +191,7 @@ func TestReceivedEntriesExpire(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if ev.Kind == EventReceived {
+		if ev.Kind == api.EventReceived {
 			if events++; events == 2 { // arrival, then expiry
 				break
 			}
@@ -229,7 +230,7 @@ func TestStorageIsMadeByDroppingOldEntries(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		warned = ev.Kind == EventResourceWarning
+		warned = ev.Kind == api.EventResourceWarning
 	}
 	if rs := received(b.e); len(rs) != 1 || textOf(t, b.e, rs[0]) != big("b") {
 		t.Fatal("the held content must stay listed")
@@ -258,15 +259,15 @@ func TestReceiverHonoursItsOwnSettings(t *testing.T) {
 	}
 	updateSettings(t, b.e, func(s *Settings) {
 		s.Sync.Enabled = true
-		policy(BackendTailcat, func(p *BackendSyncPolicy) { p.Text = false })(s)
+		policy(api.BackendTailcat, func(p *api.BackendSyncPolicy) { p.Text = false })(s)
 	})
 
 	// Text off: only the file of a mixed clip is kept; a text-only clip vanishes.
-	h, _ := a.e.ImportContent(bg, ContentInput{Representations: []RepresentationInput{rep(MimeText, "words")}, Files: []FileInput{fileIn("f.bin", "file")}})
+	h, _ := a.e.ImportContent(bg, ContentInput{Representations: []api.RepresentationInput{rep(MimeText, "words")}, Files: []FileInput{fileIn("f.bin", "file")}})
 	id, _ := submit(a.e, h)
 	waitSend(t, a.e, id)
 	r := waitReceived(t, b.e, 1)[0]
-	if len(r.Content.Parts) != 1 || r.Content.Parts[0].Kind != PartFile || stored(b.e) != 0 || b.e.cs.Cache.Bytes() != 4 {
+	if len(r.Content.Parts) != 1 || r.Content.Parts[0].Kind != api.PartFile || stored(b.e) != 0 || b.e.cs.Cache.Bytes() != 4 {
 		t.Fatalf("received = %+v stored=%d", r.Content.Parts, stored(b.e))
 	}
 	sendText(t, a, b, "only text")
@@ -277,7 +278,7 @@ func TestReceiverHonoursItsOwnSettings(t *testing.T) {
 
 	// The receiver's own size limit applies too (the sender allows more).
 	updateSettings(t, b.e, func(s *Settings) {
-		policy(BackendTailcat, func(p *BackendSyncPolicy) { p.Text = true })(s)
+		policy(api.BackendTailcat, func(p *api.BackendSyncPolicy) { p.Text = true })(s)
 		s.Limits.MaxTotalBytes = 10
 	})
 	sendText(t, a, b, "this is longer than ten bytes")
@@ -355,7 +356,7 @@ func TestCloseAndStartupClearTheReceiveDirectory(t *testing.T) {
 }
 
 // textOfE is textOf for callers without a *testing.T.
-func textOfE(e *Engine, r ReceivedContent) string {
+func textOfE(e *Engine, r api.ReceivedContent) string {
 	l, err := e.RetainContent(bg, r.Content.ID)
 	if err != nil {
 		return ""
@@ -381,7 +382,7 @@ func textOfE(e *Engine, r ReceivedContent) string {
 func TestConsecutiveSendsAndPausedPath(t *testing.T) {
 	a, b := pairedPair(t, nil)
 	for i := 0; i < 3; i++ {
-		if o := sendText(t, a, b, fmt.Sprint("clip ", i)); o.Outcome != OutcomeSuccess {
+		if o := sendText(t, a, b, fmt.Sprint("clip ", i)); o.Outcome != api.OutcomeSuccess {
 			t.Fatalf("send %d = %+v", i, o)
 		}
 	}
@@ -398,8 +399,8 @@ func TestConsecutiveSendsAndPausedPath(t *testing.T) {
 	// on the new revision so this exercises a connected, paused path.
 	eventually(t, "paused path reconnected", func() bool { return connected(a, b) })
 	paused := sendText(t, a, b, "paused")
-	if paused.Outcome != OutcomeFailed || len(paused.Targets) != 1 ||
-		paused.Targets[0].Error == nil || paused.Targets[0].Error.Code != CodeSyncDisabled {
+	if paused.Outcome != api.OutcomeFailed || len(paused.Targets) != 1 ||
+		paused.Targets[0].Error == nil || paused.Targets[0].Error.Code != api.CodeSyncDisabled {
 		t.Fatalf("paused peer send = %+v, want sync_disabled", paused)
 	}
 	if n := len(received(b.e)); n != 3 {

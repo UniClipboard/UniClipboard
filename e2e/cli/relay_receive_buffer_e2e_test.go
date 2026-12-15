@@ -17,7 +17,7 @@ import (
 
 	"github.com/rogpeppe/go-internal/testscript"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/nativeboard"
@@ -284,8 +284,8 @@ func runRelayReceiveProcesses(t *testing.T, name, script string, nativeClipboard
 			receipts, err := client.Received(ctx)
 			if err == nil {
 				for _, r := range receipts {
-					if r.SendSeq == seq && r.DeliveryMode == engine.DeliveryCatchup &&
-						r.AutoApplySuperseded && r.ApplyState == engine.ApplyAvailable && r.HistoryID != "" {
+					if r.SendSeq == seq && r.DeliveryMode == engineapi.DeliveryCatchup &&
+						r.AutoApplySuperseded && r.ApplyState == engineapi.ApplyAvailable && r.HistoryID != "" {
 						observations = append(observations, fmt.Sprintf("catchup_sequence=%d; automatic_write_blocked=true; manual_apply=available", seq))
 						return
 					}

@@ -8,11 +8,8 @@ import (
 
 	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
-	"github.com/uniclipboard/unic/engine/internal/events"
 	"github.com/uniclipboard/unic/engine/internal/fault"
-	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/engine/internal/observability"
-	"github.com/uniclipboard/unic/engine/internal/operations"
 	"github.com/uniclipboard/unic/engine/internal/policy"
 	"github.com/uniclipboard/unic/internal/audit"
 	"github.com/uniclipboard/unic/internal/clip"
@@ -41,13 +38,13 @@ type receiveTicket struct {
 	runCtx            context.Context
 	sourceApplication *sourceapp.Application
 	traceCtx          context.Context
-	endTrace          func(observability.TraceSpanFinish)
+	endTrace          func(api.TraceSpanFinish)
 	started           time.Time
-	kind              observability.DiagnosticContentKind
+	kind              api.DiagnosticContentKind
 	backend           api.PluginID
-	source            ids.Device
+	source            api.DeviceID
 	channel           string
-	deliveryMode      operations.DeliveryMode
+	deliveryMode      api.DeliveryMode
 	catchup           bool
 	catchupText       bool
 	sendView          string
@@ -57,8 +54,8 @@ type receiveTicket struct {
 	ephemeral         bool
 	reservation       *content.Incoming
 	originalSizes     map[string]int64
-	backendPolicy     policy.BackendSyncPolicy
-	admittedPolicy    policy.BackendSyncPolicy
+	backendPolicy     api.BackendSyncPolicy
+	admittedPolicy    api.BackendSyncPolicy
 	auditGen          int64
 	auditTransfer     *audit.ReceiveTransfer
 }
@@ -70,7 +67,7 @@ func (s *Service) dedupRecord(k store.DedupKey) store.Dedup {
 	}
 }
 
-func allowsAny(parts []ReceivePart, pol policy.BackendSyncPolicy) bool {
+func allowsAny(parts []ReceivePart, pol api.BackendSyncPolicy) bool {
 	allowed := false
 	for _, p := range parts {
 		if p.File || p.MIME == directory.MIME {
@@ -81,10 +78,10 @@ func allowsAny(parts []ReceivePart, pol policy.BackendSyncPolicy) bool {
 	return allowed
 }
 
-func receivePartsKind(parts []ReceivePart) observability.DiagnosticContentKind {
-	kind := observability.DiagnosticContentKind("unknown")
+func receivePartsKind(parts []ReceivePart) api.DiagnosticContentKind {
+	kind := api.DiagnosticContentKind("unknown")
 	for _, p := range parts {
-		k := observability.DiagnosticContentKind("text")
+		k := api.DiagnosticContentKind("text")
 		if p.File {
 			k = "files"
 		} else if strings.HasPrefix(p.MIME, "image/") {
@@ -103,10 +100,10 @@ func (s *Service) receiveContent(t *receiveTicket, snap clip.Snapshot, dir strin
 	c := s.cs.NewObject()
 	c.Source, c.Dir = t.sourceApplication.Clone(), dir
 	for _, part := range snap.Parts {
-		p := &content.Part{Data: part.Data, Desc: content.PartDescriptor{ID: c.NextPart(), Kind: content.PartRepresentation, MIME: part.Format, Size: int64(len(part.Data))}}
+		p := &content.Part{Data: part.Data, Desc: api.PartDescriptor{ID: c.NextPart(), Kind: api.PartRepresentation, MIME: part.Format, Size: int64(len(part.Data))}}
 		if clip.IsOriginalImage(part.Format) {
 			if t.originalSizes[part.Format] == 0 || t.originalSizes[part.Format] != part.Size {
-				return nil, fault.New(fault.InvalidArgument, "received image size differs from admission")
+				return nil, fault.New(api.CodeInvalidArgument, "received image size differs from admission")
 			}
 			delete(t.originalSizes, part.Format)
 			if err := s.cs.ValidateOriginal(t.workCtx, dir, part); err != nil {
@@ -121,36 +118,36 @@ func (s *Service) receiveContent(t *receiveTicket, snap clip.Snapshot, dir strin
 		c.Total += p.Desc.Size
 	}
 	if len(t.originalSizes) != 0 {
-		return nil, fault.New(fault.InvalidArgument, "an admitted original image is missing")
+		return nil, fault.New(api.CodeInvalidArgument, "an admitted original image is missing")
 	}
 	if t.admittedPolicy.Files {
 		for _, f := range snap.Files {
-			c.Parts = append(c.Parts, &content.Part{Path: f.Path, Desc: content.PartDescriptor{ID: c.NextPart(), Kind: content.PartFile, MIME: "application/octet-stream", Name: f.Name, Size: f.Size}})
+			c.Parts = append(c.Parts, &content.Part{Path: f.Path, Desc: api.PartDescriptor{ID: c.NextPart(), Kind: api.PartFile, MIME: "application/octet-stream", Name: f.Name, Size: f.Size}})
 			c.Total += f.Size
 		}
 	}
 	return c, nil
 }
 
-func diagnosticBackend(id api.PluginID) observability.DiagnosticBackend {
+func diagnosticBackend(id api.PluginID) api.DiagnosticBackend {
 	return observability.DiagnosticBackendFor(string(id), id == api.BackendTailcat)
 }
 
-func (s *Service) startReceiveTrace(backend api.PluginID, kind observability.DiagnosticContentKind, parent string) (context.Context, func(observability.TraceSpanFinish)) {
-	return s.obs.StartSpan(context.Background(), observability.TraceSpanSpec{
-		Name: "unic.sync.receive", Kind: observability.TraceSpanServer, RemoteParent: parent,
+func (s *Service) startReceiveTrace(backend api.PluginID, kind api.DiagnosticContentKind, parent string) (context.Context, func(api.TraceSpanFinish)) {
+	return s.obs.StartSpan(context.Background(), api.TraceSpanSpec{
+		Name: "unic.sync.receive", Kind: api.TraceSpanServer, RemoteParent: parent,
 		Backend: diagnosticBackend(backend), ContentKind: kind,
 	})
 }
 
-func (s *Service) finishReceiveTrace(t *receiveTicket, outcome observability.DiagnosticResult, code fault.Code) {
+func (s *Service) finishReceiveTrace(t *receiveTicket, outcome api.DiagnosticResult, code api.Code) {
 	backend := diagnosticBackend(t.backend)
-	t.endTrace(observability.TraceSpanFinish{Result: outcome, Code: code, Backend: backend, ContentKind: t.kind})
+	t.endTrace(api.TraceSpanFinish{Result: outcome, Code: code, Backend: backend, ContentKind: t.kind})
 	var elapsed time.Duration
 	if !t.started.IsZero() {
 		elapsed = time.Since(t.started)
 	}
-	s.obs.Diagnostic(context.Background(), observability.DiagnosticRecord{
+	s.obs.Diagnostic(context.Background(), api.DiagnosticRecord{
 		Stage: "receive", Result: outcome, Code: code, Backend: backend, ContentKind: t.kind, Duration: elapsed,
 	})
 	if outcome == "failed" || outcome == "rejected" {
@@ -201,7 +198,7 @@ func (s *Service) checkClipLimits(parts []ReceivePart) error {
 			if fileMax == 0 {
 				return rpc.NewError(rpc.CodeLimitExceeded)
 			}
-			limit = min(int64(wire.MaxFileBytes), lim.FileByteLimit(), fileRemaining)
+			limit = min(int64(wire.MaxFileBytes), policy.FileByteLimit(lim), fileRemaining)
 			fileRemaining -= p.Size
 		case clip.IsOriginalImage(p.MIME):
 			limit = clip.MaxOriginalImageBytes
@@ -244,7 +241,7 @@ func (req *ReceiveRequest) validateParts() (fileBytes int64, originals map[strin
 
 func (s *Service) admitPolicy(t *receiveTicket, parts []ReceivePart) bool {
 	device := t.channel == "" && !t.ephemeral && t.source != ""
-	var binding store.BindingPolicy
+	var binding api.BindingSyncPolicy
 	if device {
 		if b, err := s.st.InstanceBinding(string(t.source), string(t.backend)); err == nil {
 			binding = b.Policy
@@ -257,7 +254,7 @@ func (s *Service) admitPolicy(t *receiveTicket, parts []ReceivePart) bool {
 	s.rt.Unlock()
 	t.admittedPolicy = t.backendPolicy
 	if device {
-		t.admittedPolicy = t.backendPolicy.ForBinding(policy.Receive, binding)
+		t.admittedPolicy = policy.ForBinding(t.backendPolicy, policy.Receive, binding)
 	}
 	return enabled && allowsAny(parts, t.admittedPolicy)
 }
@@ -274,7 +271,7 @@ func (s *Service) admitReceiveWithResult(req ReceiveRequest) (_ *Admission, resu
 	t.started, t.backend, t.kind = time.Now(), req.Backend, receivePartsKind(req.Parts)
 	traceCtx, endTrace := s.startReceiveTrace(t.backend, t.kind, req.TraceParent)
 	t.endTrace = endTrace
-	outcome, code := observability.DiagnosticResult("rejected"), fault.InvalidArgument
+	outcome, code := api.DiagnosticResult("rejected"), api.CodeInvalidArgument
 	defer func() {
 		if result != receiveAdmitted {
 			s.finishReceiveTrace(t, outcome, code)
@@ -284,7 +281,7 @@ func (s *Service) admitReceiveWithResult(req ReceiveRequest) (_ *Admission, resu
 		return nil, receiveRejected
 	}
 	if req.Ctx != nil && req.Ctx.Err() != nil {
-		outcome, code = "cancelled", fault.Cancelled
+		outcome, code = "cancelled", api.CodeCancelled
 		return nil, receiveRejected
 	}
 	files, originals, valid := req.validateParts()
@@ -320,9 +317,9 @@ func (s *Service) admitReceiveWithResult(req ReceiveRequest) (_ *Admission, resu
 	if t.reservation == nil {
 		t.claim.release(s)
 		s.rt.Lock()
-		s.ev.Publish(nil, events.ResourceWarning)
+		s.ev.Publish(nil, api.EventResourceWarning)
 		s.rt.Unlock()
-		outcome, code = "rejected", fault.ResourceExhausted
+		outcome, code = "rejected", api.CodeResourceExhausted
 		return nil, receiveRejected
 	}
 	t.workCtx = req.Ctx
@@ -335,7 +332,7 @@ func (s *Service) admitReceiveWithResult(req ReceiveRequest) (_ *Admission, resu
 	t.sendView, t.sendSeq, t.sendIntent = req.View, req.SendSeq, req.SendIntent
 	t.catchup, t.deliveryMode = req.CatchupID != "", req.DeliveryMode
 	if t.deliveryMode == "" {
-		t.deliveryMode = operations.DeliveryLive
+		t.deliveryMode = api.DeliveryLive
 	}
 	return a, receiveAdmitted
 }
@@ -373,7 +370,7 @@ func (c *receiveClaim) release(s *Service) {
 
 // claimReceive atomically checks and claims wire/hedge identity and catch-up
 // send-sequence occupancy under a single runtime lock acquisition.
-func (s *Service) claimReceive(t *receiveTicket, req ReceiveRequest) (receiveResult, observability.DiagnosticResult, fault.Code) {
+func (s *Service) claimReceive(t *receiveTicket, req ReceiveRequest) (receiveResult, api.DiagnosticResult, api.Code) {
 	source := string(req.Source)
 	if req.Channel != "" {
 		source = "channel:" + req.Channel
@@ -381,7 +378,7 @@ func (s *Service) claimReceive(t *receiveTicket, req ReceiveRequest) (receiveRes
 	t.claim.key = store.DedupKey{Source: source, Transfer: req.Transfer, View: req.View}
 	t.catchupText = req.catchupVersionedText()
 	if !t.catchupText && req.CatchupID != "" {
-		return receiveRejected, "rejected", fault.InvalidArgument
+		return receiveRejected, "rejected", api.CodeInvalidArgument
 	}
 
 	s.rt.Lock()
@@ -410,7 +407,7 @@ func (s *Service) claimReceive(t *receiveTicket, req ReceiveRequest) (receiveRes
 		return result, "", ""
 	}
 	if result == receiveRejected {
-		return result, "rejected", fault.InvalidArgument
+		return result, "rejected", api.CodeInvalidArgument
 	}
 	if dedupTraceID != "" {
 		s.obs.RecordCatchupReceiveDedup(dedupTraceID)
@@ -418,13 +415,13 @@ func (s *Service) claimReceive(t *receiveTicket, req ReceiveRequest) (receiveRes
 	return result, "duplicate", ""
 }
 
-func (s *Service) claimWireLocked(t *receiveTicket, req ReceiveRequest) (receiveResult, observability.DiagnosticResult, fault.Code) {
+func (s *Service) claimWireLocked(t *receiveTicket, req ReceiveRequest) (receiveResult, api.DiagnosticResult, api.Code) {
 	c := &t.claim
 	id := c.identity()
 	if req.HedgeView != "" {
 		shared, result := s.claimHedgeLocked(id, req.HedgeView, req.HedgeRoute, t.route)
 		if result != receiveAdmitted {
-			return result, "rejected", fault.InvalidArgument
+			return result, "rejected", api.CodeInvalidArgument
 		}
 		c.key, c.hedge, c.hedgeRoute = hedgeCommitKey(id, req.HedgeView), shared, req.HedgeRoute
 		t.auditGen = shared.auditGen
@@ -436,7 +433,7 @@ func (s *Service) claimWireLocked(t *receiveTicket, req ReceiveRequest) (receive
 	seen, histCommitted, conflict, err := s.st.LookupOrdinaryReceiveDedup(c.key, time.Now().UnixMilli(), s.pol.Resources.SyncDedupTTL.Milliseconds())
 	switch {
 	case err != nil:
-		return receiveRejected, "failed", fault.Internal
+		return receiveRejected, "failed", api.CodeInternal
 	case conflict:
 		return receiveRejected, "duplicate", ""
 	case seen && histCommitted:

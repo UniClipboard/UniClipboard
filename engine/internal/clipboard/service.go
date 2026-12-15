@@ -13,97 +13,64 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/history"
 	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/engine/internal/observability"
-	"github.com/uniclipboard/unic/engine/internal/operations"
 	"github.com/uniclipboard/unic/engine/internal/policy"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 	"github.com/uniclipboard/unic/engine/internal/submission"
 	"github.com/uniclipboard/unic/internal/store"
 )
 
-// ObservationResult is the answer to an observation.
-type ObservationResult struct {
-	Disposition Disposition
-	OperationID ids.Operation
-	HistoryID   ids.History `json:",omitempty"`
-}
-
-// ApplyRequest asks to put received content to use.
-type ApplyRequest struct {
-	ReceiptID        ids.Receipt
-	ExpectedEpoch    string
-	ExpectedSequence uint64
-	Automatic        bool
-}
-
-// ApplyTicket entitles the host to write the content.
-type ApplyTicket struct {
-	Token     ApplyToken
-	ContentID content.ID
-	LeaseID   content.LeaseID
-}
-
-// ActiveApply reports the in-flight clipboard application in State snapshots.
-type ActiveApply struct {
-	Kind      operations.ApplyKind `json:"kind"`
-	ContentID content.ID           `json:"content_id"`
-	ReceiptID ids.Receipt          `json:"receipt_id,omitempty"`
-	HistoryID ids.History          `json:"history_id,omitempty"`
-}
-
 // RestoreSyncResult separates a successful local restore from network work.
 type RestoreSyncResult struct {
-	LocalApplied    bool                       `json:"local_applied"`
-	SyncDisposition operations.SyncDisposition `json:"sync_disposition"`
-	OperationID     ids.Operation              `json:"operation_id,omitempty"`
-	SyncError       *fault.Error               `json:"sync_error,omitempty"`
+	LocalApplied    bool                `json:"local_applied"`
+	SyncDisposition api.SyncDisposition `json:"sync_disposition"`
+	OperationID     api.OperationID     `json:"operation_id,omitempty"`
+	SyncError       *fault.Error        `json:"sync_error,omitempty"`
 }
 
 // AppliedReceipt is the narrow handle Receive hands to Clipboard for one
 // received item being applied to the system clipboard.
 type AppliedReceipt struct {
-	ID           ids.Receipt
+	ID           api.ReceiptID
 	Content      *content.Object
 	Backend      api.PluginID
-	PeerID       ids.Device
+	PeerID       api.DeviceID
 	ChannelID    string
 	SendSeq      uint64
-	HistoryID    ids.History
+	HistoryID    api.HistoryID
 	AuditGen     int64
 	AuditTraceID string
 	TraceCtx     context.Context
-	SetState     func(ApplyState) // called under Runtime.Lock
-	Opaque       any              // identity pointer for inbox pinning
+	SetState     func(api.ApplyState) // called under Runtime.Lock
+	Opaque       any                  // identity pointer for inbox pinning
 }
 
 // ReceiptSource is the narrow Layer-7 Receive port needed by Clipboard.
 type ReceiptSource interface {
-	ReceiptForApplyLocked(req ApplyRequest) (*AppliedReceipt, *fault.Error)
+	ReceiptForApplyLocked(req api.ApplyRequest) (*AppliedReceipt, *fault.Error)
 	ScheduleInbox()
 	DeferCatchupApplicationsLocked()
 }
 
 // ApplyDetails holds host-local receipt and instrumentation references for one write.
 type ApplyDetails struct {
-	ContentID          content.ID
+	ContentID          api.ContentID
 	Receipt            *AppliedReceipt
 	Started            time.Time
-	Kind               observability.DiagnosticContentKind
+	Kind               api.DiagnosticContentKind
 	DiagnosticRecorded bool
-	TraceEnd           func(observability.TraceSpanFinish)
+	TraceEnd           func(api.TraceSpanFinish)
 	UserRestore        bool
 	SourceKind         string
 	AuditTraceID       string
 	AuditAttemptID     string
 }
 
-type applyTicket = Write[ApplyDetails]
-
 // Service owns clipboard observation state, apply-slot serialization, echo
 // suppression, and history restore sync authorization.
 type Service struct {
 	instance ids.Instance
-	rt       *lifecycle.Lifetime[lifecycle.Lifecycle, lifecycle.RuntimeState]
-	ev       *events.Stream[events.Kind, events.ObjectRef]
+	rt       *lifecycle.Lifetime
+	ev       *events.Stream
 	pol      *policy.Store
 	st       *store.Store
 	cs       *content.Store
@@ -113,14 +80,14 @@ type Service struct {
 	log      *slog.Logger
 	receipts ReceiptSource
 
-	state State[content.LeaseID, ApplyDetails]
+	state State
 }
 
 // ServiceConfig wires dependencies for clipboard.Service.
 type ServiceConfig struct {
 	Instance   ids.Instance
-	Runtime    *lifecycle.Lifetime[lifecycle.Lifecycle, lifecycle.RuntimeState]
-	Events     *events.Stream[events.Kind, events.ObjectRef]
+	Runtime    *lifecycle.Lifetime
+	Events     *events.Stream
 	Policy     *policy.Store
 	Store      *store.Store
 	Content    *content.Store
@@ -150,9 +117,9 @@ func NewService(cfg ServiceConfig) *Service {
 func (s *Service) SetReceipts(r ReceiptSource) { s.receipts = r }
 
 // State returns the underlying clipboard state machine (for tests).
-func (s *Service) State() *State[content.LeaseID, ApplyDetails] { return &s.state }
+func (s *Service) State() *State { return &s.state }
 
-func (s *Service) CurrentWrite() *Write[ApplyDetails] { return s.state.Current() }
+func (s *Service) CurrentWrite() *Write               { return s.state.Current() }
 func (s *Service) CheckpointLocked() (string, uint64) { return s.state.Checkpoint() }
 func (s *Service) ForgetPeerLocked(peer string)       { s.state.ForgetPeer(peer) }
 func (s *Service) ResetEchoesLocked()                 { s.state.ResetEchoes() }
@@ -171,27 +138,27 @@ func (s *Service) IsPinnedLocked(opaque any) bool {
 }
 
 // ActiveApplyLocked projects the active write for State snapshots.
-func (s *Service) ActiveApplyLocked() *ActiveApply {
+func (s *Service) ActiveApplyLocked() *api.ActiveApply {
 	t := s.state.Current()
 	if t == nil {
 		return nil
 	}
 	if r := t.Host.Receipt; r != nil {
-		return &ActiveApply{Kind: operations.ApplyKindReceived, ContentID: t.Host.ContentID, ReceiptID: r.ID}
+		return &api.ActiveApply{Kind: api.ApplyKindReceived, ContentID: t.Host.ContentID, ReceiptID: r.ID}
 	}
-	return &ActiveApply{Kind: operations.ApplyKindHistory, ContentID: t.Host.ContentID, HistoryID: ids.History(t.HistoryID)}
+	return &api.ActiveApply{Kind: api.ApplyKindHistory, ContentID: t.Host.ContentID, HistoryID: api.HistoryID(t.HistoryID)}
 }
 
 // ObserveClipboard tells the engine what the host's clipboard holds.
-func (s *Service) ObserveClipboard(ctx context.Context, o Observation[content.LeaseID]) (ObservationResult, error) {
+func (s *Service) ObserveClipboard(ctx context.Context, o api.Observation) (api.ObservationResult, error) {
 	defer s.EmitCancelledApply(ctx)
 	release, gerr := s.rt.Admit(ctx, lifecycle.AdmitMutation)
 	if gerr != nil {
-		return ObservationResult{}, gerr
+		return api.ObservationResult{}, gerr
 	}
 	defer release()
-	if err := o.Validate(); err != nil {
-		return ObservationResult{}, err
+	if err := validateObservation(o); err != nil {
+		return api.ObservationResult{}, err
 	}
 	s.state.Serial.Lock()
 	s.rt.Lock()
@@ -206,22 +173,22 @@ func (s *Service) ObserveClipboard(ctx context.Context, o Observation[content.Le
 	s.rt.Unlock()
 	s.state.Serial.Unlock()
 	if err != nil {
-		return ObservationResult{}, err
+		return api.ObservationResult{}, err
 	}
 	if admission.Diagnostic != "" {
-		s.obs.Diagnostic(ctx, observability.DiagnosticRecord{
-			Stage: "observe", Result: observability.DiagnosticResult(admission.Diagnostic),
+		s.obs.Diagnostic(ctx, api.DiagnosticRecord{
+			Stage: "observe", Result: api.DiagnosticResult(admission.Diagnostic),
 			Backend: "none", ContentKind: "unknown",
 		})
 	}
 	result, waitErr := admission.Wait(ctx)
-	return ObservationResult{
-		Disposition: result.Disposition, OperationID: ids.Operation(result.OperationID), HistoryID: ids.History(result.HistoryID),
+	return api.ObservationResult{
+		Disposition: result.Disposition, OperationID: api.OperationID(result.OperationID), HistoryID: api.HistoryID(result.HistoryID),
 	}, waitErr
 }
 
-func (s *Service) admitObservationLocked(ctx context.Context, o Observation[content.LeaseID]) (Admission, *fault.Error) {
-	replay, err := s.state.Check(o, s.rt.Phase() == lifecycle.Running, s.rt.Mode() == lifecycle.Suspended)
+func (s *Service) admitObservationLocked(ctx context.Context, o api.Observation) (Admission, *fault.Error) {
+	replay, err := s.state.Check(o, s.rt.Phase() == api.LifecycleRunning, s.rt.Mode() == api.RuntimeSuspended)
 	if err != nil || replay != nil {
 		return Admission{Record: replay}, err
 	}
@@ -241,11 +208,11 @@ func (s *Service) admitObservationLocked(ctx context.Context, o Observation[cont
 	return a, err
 }
 
-func (s *Service) startObservationLocked(ctx context.Context, o Observation[content.LeaseID], c *content.Object, record *Record) *fault.Error {
+func (s *Service) startObservationLocked(ctx context.Context, o api.Observation, c *content.Object, record *Record) *fault.Error {
 	req := submission.SubmitRequest{
-		RequestID:     ids.Request("obs:" + string(s.instance) + ":" + o.Epoch + ":" + strconv.FormatUint(o.Sequence, 10)),
+		RequestID:     api.RequestID("obs:" + string(s.instance) + ":" + o.Epoch + ":" + strconv.FormatUint(o.Sequence, 10)),
 		LeaseID:       o.LeaseID,
-		Origin:        operations.OriginClipboard,
+		Origin:        api.OriginClipboard,
 		LocalOnly:     o.LocalOnly,
 		UserInitiated: o.UserInitiated,
 	}

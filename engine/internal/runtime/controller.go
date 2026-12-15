@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/internal/store"
 )
@@ -56,12 +57,12 @@ type ControllerHooks struct {
 // Controller owns Engine's lifecycle transitions (Start, Stop, Close,
 // SetRuntimeState, NotifyNetworkChanged) and coordinates graceful teardown.
 type Controller struct {
-	rt    *Lifetime[Lifecycle, RuntimeState]
+	rt    *Lifetime
 	hooks ControllerHooks
 }
 
 // NewController constructs a lifecycle controller bound to rt.
-func NewController(rt *Lifetime[Lifecycle, RuntimeState], hooks ControllerHooks) *Controller {
+func NewController(rt *Lifetime, hooks ControllerHooks) *Controller {
 	return &Controller{rt: rt, hooks: hooks}
 }
 
@@ -89,7 +90,7 @@ func (c *Controller) Start(ctx context.Context) error {
 	}
 	defer release()
 	if c.hooks.MigrationMode {
-		return fault.New(fault.InvalidState, "an offline migration session cannot start")
+		return fault.New(api.CodeInvalidState, "an offline migration session cannot start")
 	}
 	if err := c.rt.Acquire(ctx); err != nil {
 		return fault.Context(err)
@@ -99,10 +100,10 @@ func (c *Controller) Start(ctx context.Context) error {
 	if sctx == nil {
 		c.rt.Unlock()
 		c.rt.Release()
-		return fault.New(fault.InvalidState, "the engine was already started")
+		return fault.New(api.CodeInvalidState, "the engine was already started")
 	}
 	c.hooks.CommitLifecycleLocked()
-	active := c.rt.Mode() == RuntimeActive
+	active := c.rt.Mode() == api.RuntimeActive
 	c.rt.Unlock()
 
 	var err error
@@ -114,7 +115,7 @@ func (c *Controller) Start(ctx context.Context) error {
 		c.hooks.CommitLifecycleLocked()
 		c.hooks.ScheduleSweepLocked()
 	} else if err == nil {
-		err = fault.New(fault.Cancelled, "the engine was stopped while starting")
+		err = fault.New(api.CodeCancelled, "the engine was stopped while starting")
 	}
 	c.rt.Unlock()
 	c.rt.Release()
@@ -123,7 +124,7 @@ func (c *Controller) Start(ctx context.Context) error {
 		c.beginStop()
 		failure := fault.As(err)
 		c.Logf(slog.LevelWarn, "start failed", "code", string(failure.Code))
-		if failure.Code != fault.Cancelled && failure.Code != fault.Timeout {
+		if failure.Code != api.CodeCancelled && failure.Code != api.CodeTimeout {
 			waitCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 			defer cancel()
 			select {
@@ -141,9 +142,9 @@ func (c *Controller) Start(ctx context.Context) error {
 
 func (c *Controller) startRun(ctx context.Context) error {
 	c.rt.Lock()
-	if c.rt.Stopping() || c.rt.Mode() != RuntimeActive {
+	if c.rt.Stopping() || c.rt.Mode() != api.RuntimeActive {
 		c.rt.Unlock()
-		return fault.New(fault.InvalidState, "the engine cannot run now")
+		return fault.New(api.CodeInvalidState, "the engine cannot run now")
 	}
 	var generation uint64
 	var generationErr error
@@ -183,7 +184,7 @@ func (c *Controller) beginStop() {
 	if !c.rt.BeginStop() {
 		return
 	}
-	if c.rt.Phase() == LifecycleStopping {
+	if c.rt.Phase() == api.LifecycleStopping {
 		c.hooks.InvalidateApplyLocked(false)
 		go c.teardown()
 	}
@@ -211,7 +212,7 @@ func (c *Controller) teardown() {
 // Stop shuts the network down and waits until teardown completes or ctx ends.
 func (c *Controller) Stop(ctx context.Context) error {
 	if ctx == nil {
-		return fault.New(fault.InvalidArgument, "nil context")
+		return fault.New(api.CodeInvalidArgument, "nil context")
 	}
 	c.beginStop()
 	select {
@@ -225,7 +226,7 @@ func (c *Controller) Stop(ctx context.Context) error {
 // Close stops the engine and releases storage, locks, plugins, and subscriptions.
 func (c *Controller) Close(ctx context.Context) error {
 	if ctx == nil {
-		return fault.New(fault.InvalidArgument, "nil context")
+		return fault.New(api.CodeInvalidArgument, "nil context")
 	}
 	if c.rt.BeginClose() {
 		c.beginStop()
@@ -236,7 +237,7 @@ func (c *Controller) Close(ctx context.Context) error {
 		return fault.Context(err)
 	}
 	if failure != "" {
-		return fault.New(fault.Unavailable, failure)
+		return fault.New(api.CodeUnavailable, failure)
 	}
 	return nil
 }
@@ -269,15 +270,15 @@ func (c *Controller) finalize() {
 }
 
 // SetRuntimeState switches between active and suspended network mode.
-func (c *Controller) SetRuntimeState(ctx context.Context, state RuntimeState) error {
+func (c *Controller) SetRuntimeState(ctx context.Context, state api.RuntimeState) error {
 	defer c.hooks.EmitCancelledApply(ctx)
 	release, gerr := c.rt.Admit(ctx, AdmitMutation)
 	if gerr != nil {
 		return gerr
 	}
 	defer release()
-	if state != RuntimeActive && state != RuntimeSuspended {
-		return fault.New(fault.InvalidArgument, "unknown runtime state")
+	if state != api.RuntimeActive && state != api.RuntimeSuspended {
+		return fault.New(api.CodeInvalidArgument, "unknown runtime state")
 	}
 	if err := c.rt.Acquire(ctx); err != nil {
 		return fault.Context(err)
@@ -288,19 +289,19 @@ func (c *Controller) SetRuntimeState(ctx context.Context, state RuntimeState) er
 		c.rt.Unlock()
 		return nil
 	}
-	if state == RuntimeSuspended {
+	if state == api.RuntimeSuspended {
 		c.hooks.InvalidateApplyLocked(false)
 		c.hooks.ResetObservationsLocked()
 		c.hooks.DeferCatchupLocked()
 	}
 	c.hooks.CommitRuntimeLocked()
-	running := c.rt.Phase() == LifecycleRunning
+	running := c.rt.Phase() == api.LifecycleRunning
 	c.rt.Unlock()
 	if !running {
 		c.hooks.SyncPeerStates()
 		return nil
 	}
-	if state == RuntimeSuspended {
+	if state == api.RuntimeSuspended {
 		c.stopRun()
 		c.hooks.SyncPeerStates()
 		return nil
@@ -327,7 +328,7 @@ func (c *Controller) NotifyNetworkChanged(ctx context.Context) error {
 	}
 	if !c.hooks.HasPeerProcsLocked() {
 		c.rt.Unlock()
-		return fault.New(fault.Unsupported, "no peer-to-peer backend is installed")
+		return fault.New(api.CodeUnsupported, "no peer-to-peer backend is installed")
 	}
 	c.rt.BumpNetworkGeneration()
 	c.rt.Unlock()

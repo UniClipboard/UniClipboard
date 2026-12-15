@@ -20,6 +20,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	"github.com/uniclipboard/unic/plugin"
@@ -294,8 +295,8 @@ func TestFavoriteAndTagMutationPreservesLayoutAndDetailCache(t *testing.T) {
 		mu.Unlock()
 		_ = json.NewEncoder(w).Encode(api.HistorySearchPage{
 			Hits: []api.HistorySearchHit{
-				{Item: t1, Preview: engine.HistorySearchPreview{Text: "https://github.com/UniClipboard/UniClipboard"}},
-				{Item: i1, Preview: engine.HistorySearchPreview{Text: "图片"}},
+				{Item: t1, Preview: engineapi.HistorySearchPreview{Text: "https://github.com/UniClipboard/UniClipboard"}},
+				{Item: i1, Preview: engineapi.HistorySearchPreview{Text: "图片"}},
 			},
 			HistoryRevision: rev,
 		})

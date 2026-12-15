@@ -17,7 +17,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/cue"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
@@ -274,7 +274,7 @@ func fetchInitialCueState(ctx context.Context, c *api.Client) cue.InitialState {
 		return initial
 	}
 	for _, op := range ops {
-		if op.Kind != engine.OperationReceive || !cue.ShouldShowReceiveCue(op.Receive) {
+		if op.Kind != engineapi.OperationReceive || !cue.ShouldShowReceiveCue(op.Receive) {
 			continue
 		}
 		peerName := resolvePeerDisplayName(ctx, c, op.Receive.PeerID)
@@ -286,13 +286,13 @@ func fetchInitialCueState(ctx context.Context, c *api.Client) cue.InitialState {
 	return initial
 }
 
-func resolvePeerDisplayName(ctx context.Context, c *api.Client, id engine.DeviceID) string {
+func resolvePeerDisplayName(ctx context.Context, c *api.Client, id engineapi.DeviceID) string {
 	status, err := c.Status(ctx)
 	if err != nil {
 		return ""
 	}
 	for _, p := range status.Peers {
-		if engine.DeviceID(p.ID) != id {
+		if engineapi.DeviceID(p.ID) != id {
 			continue
 		}
 		if p.Name != "" {

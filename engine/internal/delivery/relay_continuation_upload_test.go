@@ -129,7 +129,7 @@ func TestRelayContinuationParallelUploadAndDiagnostics(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rt := lifecycle.New[lifecycle.Lifecycle, lifecycle.RuntimeState]()
+	rt := lifecycle.New()
 	rt.Lock()
 	rt.BeginStart(ctx)
 	rt.Activate(1, true)

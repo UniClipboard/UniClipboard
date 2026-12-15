@@ -8,21 +8,22 @@ import (
 	"os"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 )
 
 // readOriginalImage stages the already-leased bytes for a native pasteboard
 // write without building a full Go slice. The returned snapshot owns the file.
-func readOriginalImage(ctx context.Context, e Engine, lease engine.LeaseID, part engine.PartDescriptor) (clip.Part, error) {
+func readOriginalImage(ctx context.Context, e Engine, lease engineapi.LeaseID, part engineapi.PartDescriptor) (clip.Part, error) {
 	if part.Size <= 0 || part.Size > clip.MaxOriginalImageBytes {
-		return clip.Part{}, &engine.Error{Code: engine.CodeLimitExceeded, Message: "clipboard image exceeds the size limit"}
+		return clip.Part{}, &engine.Error{Code: engineapi.CodeLimitExceeded, Message: "clipboard image exceeds the size limit"}
 	}
 	reader, err := e.ReadContent(ctx, lease, part.ID)
 	if err != nil {
 		return clip.Part{}, err
 	}
 	defer func() { _ = reader.Close() }()
-	unavailable := &engine.Error{Code: engine.CodeUnavailable, Message: "cannot stage clipboard image"}
+	unavailable := &engine.Error{Code: engineapi.CodeUnavailable, Message: "cannot stage clipboard image"}
 	file, err := os.CreateTemp("", "unic-clipboard-apply-*")
 	if err != nil {
 		return clip.Part{}, unavailable

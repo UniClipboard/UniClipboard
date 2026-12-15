@@ -18,6 +18,7 @@ import (
 	"golang.org/x/image/tiff"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/relayserver"
 )
 
@@ -81,35 +82,35 @@ func TestOriginalTIFFDirectAndRelayE2E(t *testing.T) {
 	waitUntil(t, 5*time.Second, "relay route and direct connection", func() bool {
 		devices, err := sender.ListDevices(ctx)
 		return err == nil && len(devices) == 1 && devices[0].Bindings[0].RelayRouteReady &&
-			devices[0].Bindings[0].Connection == engine.Connected
+			devices[0].Bindings[0].Connection == engineapi.Connected
 	})
 
-	var localHistory engine.HistoryID
-	var lease engine.ContentHandle
+	var localHistory engineapi.HistoryID
+	var lease engineapi.ContentHandle
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		t.Fatal(err)
 	}
-	lease, err = sender.ImportContent(ctx, engine.ContentInput{Representations: []engine.RepresentationInput{{
+	lease, err = sender.ImportContent(ctx, engine.ContentInput{Representations: []engineapi.RepresentationInput{{
 		MIME: "image/tiff", Size: size, Reader: file,
 	}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = sender.ReleaseContent(ctx, lease.LeaseID) }()
-	send := func(label string, route engine.TransportRoute, receipt engine.ReceiptStage) {
+	send := func(label string, route engineapi.TransportRoute, receipt engineapi.ReceiptStage) {
 		t.Helper()
-		var id engine.OperationID
+		var id engineapi.OperationID
 		if localHistory == "" {
-			result, err := sender.CommitContent(ctx, engine.CommitRequest{
-				RequestID: engine.RequestID(label), LeaseID: lease.LeaseID, DeviceIDs: []engine.DeviceID{engine.DeviceID(receiverID)},
+			result, err := sender.CommitContent(ctx, engineapi.CommitRequest{
+				RequestID: engineapi.RequestID(label), LeaseID: lease.LeaseID, DeviceIDs: []engineapi.DeviceID{engineapi.DeviceID(receiverID)},
 			})
-			if err != nil || result.SyncDisposition != engine.SyncQueued {
+			if err != nil || result.SyncDisposition != engineapi.SyncQueued {
 				t.Fatalf("%s submission: %v (%s)", label, err, result.SyncDisposition)
 			}
 			id, localHistory = result.OperationID, result.HistoryID
 		} else {
-			result, err := sender.SendHistory(ctx, engine.SendHistoryRequest{
-				RequestID: engine.RequestID(label), HistoryID: localHistory, DeviceIDs: []engine.DeviceID{engine.DeviceID(receiverID)},
+			result, err := sender.SendHistory(ctx, engineapi.SendHistoryRequest{
+				RequestID: engineapi.RequestID(label), HistoryID: localHistory, DeviceIDs: []engineapi.DeviceID{engineapi.DeviceID(receiverID)},
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -122,27 +123,27 @@ func TestOriginalTIFFDirectAndRelayE2E(t *testing.T) {
 			return err == nil && op.Done() && len(op.Targets) == 1
 		})
 		target := op.Targets[0]
-		if target.State != engine.TargetSent || target.TransportRoute != route || target.ReceiptStage != receipt {
+		if target.State != engineapi.TargetSent || target.TransportRoute != route || target.ReceiptStage != receipt {
 			t.Fatalf("%s state=%s, route=%s, receipt=%s, error=%v", label, target.State, target.TransportRoute, target.ReceiptStage, target.Error)
 		}
 	}
-	verify := func(previous engine.HistoryID) engine.HistoryID {
+	verify := func(previous engineapi.HistoryID) engineapi.HistoryID {
 		t.Helper()
-		var item engine.HistoryItem
+		var item engineapi.HistoryItem
 		waitUntil(t, 20*time.Second, "received original image", func() bool {
 			page, err := receiver.ListHistory(ctx, engine.ListHistoryRequest{Limit: 20})
 			if err != nil {
 				return false
 			}
 			for _, candidate := range page.Items {
-				if candidate.Origin.DeviceID == engine.DeviceID(senderID) && candidate.ID != previous {
+				if candidate.Origin.DeviceID == engineapi.DeviceID(senderID) && candidate.ID != previous {
 					item = candidate
 					return true
 				}
 			}
 			return false
 		})
-		if item.Kind != engine.HistoryImage || len(item.Parts) != 1 || item.Parts[0].MIME != "image/tiff" || item.Parts[0].Size != size {
+		if item.Kind != engineapi.HistoryImage || len(item.Parts) != 1 || item.Parts[0].MIME != "image/tiff" || item.Parts[0].Size != size {
 			t.Fatalf("received item does not preserve original image metadata: kind=%s parts=%v", item.Kind, item.Parts)
 		}
 		retained, err := receiver.RetainHistoryContent(ctx, item.ID)
@@ -162,7 +163,7 @@ func TestOriginalTIFFDirectAndRelayE2E(t *testing.T) {
 		}
 		return item.ID
 	}
-	send("original-tiff-direct", engine.RouteP2P, engine.ReceiptStageRemoteReceived)
+	send("original-tiff-direct", engineapi.RouteP2P, engineapi.ReceiptStageRemoteReceived)
 	directID := verify("")
 	direct, err := receiver.GetItem(ctx, directID)
 	if err != nil {
@@ -175,13 +176,13 @@ func TestOriginalTIFFDirectAndRelayE2E(t *testing.T) {
 	recvTransport.SetBlocked(true)
 	waitUntil(t, 5*time.Second, "receiver direct connection closed", func() bool {
 		devices, err := sender.ListDevices(ctx)
-		return err == nil && len(devices) == 1 && devices[0].Bindings[0].Connection != engine.Connected
+		return err == nil && len(devices) == 1 && devices[0].Bindings[0].Connection != engineapi.Connected
 	})
-	send("original-tiff-relay", engine.RouteRelay, engine.ReceiptStageRelayStored)
+	send("original-tiff-relay", engineapi.RouteRelay, engineapi.ReceiptStageRelayStored)
 	verify(directID)
 	receipt := originalImageReceipt{
 		OriginalBytes: size, SHA256: digest,
-		Direct: string(engine.ReceiptStageRemoteReceived), Relay: string(engine.ReceiptStageRelayStored),
+		Direct: string(engineapi.ReceiptStageRemoteReceived), Relay: string(engineapi.ReceiptStageRelayStored),
 		RelayBytes: uploadedBytes.Load(), RelayLimit: relayLimit,
 	}
 	if receipt.RelayBytes <= 0 || receipt.RelayBytes >= relayLimit {

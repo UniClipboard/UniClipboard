@@ -111,22 +111,22 @@ func (batch *relaySharedBatch) eligible(member relaySharedMember, requireOffline
 	target := member.target
 	binding, err := b.s.st.InstanceBinding(target.key.ID, string(b.id))
 	if err != nil || binding.ID != target.s.Binding || binding.AuthRevision != target.s.BindingRevision {
-		return 0, fault.New(fault.PermissionDenied, "peer no longer authorizes delivery")
+		return 0, fault.New(api.CodePermissionDenied, "peer no longer authorizes delivery")
 	}
 	route, ok := b.s.Relay.CurrentPeerRoute(target.relay.route)
 	if !ok || !route.Shared {
-		return 0, fault.New(fault.Unavailable, "peer relay route changed")
+		return 0, fault.New(api.CodeUnavailable, "peer relay route changed")
 	}
 	if requireOffline && (b.currentSendSession(target.s).Connection != "" ||
 		b.lan != nil && b.lan.Bridge.CanSendClip() && b.lan.Bridge.Available(target.key.ID)) {
-		return 0, fault.New(fault.Unavailable, "peer can now receive without relay")
+		return 0, fault.New(api.CodeUnavailable, "peer can now receive without relay")
 	}
 	limit, _, err := b.checkRelaySend(member.ctx, target.relay)
 	if err != nil {
 		return 0, err
 	}
 	if !target.view.Set.SupportedBy(route) {
-		return 0, fault.New(fault.Unsupported, "peer no longer supports this relay content")
+		return 0, fault.New(api.CodeUnsupported, "peer no longer supports this relay content")
 	}
 	if route.MaxBytes > 0 {
 		limit = min(limit, route.MaxBytes)
@@ -192,7 +192,7 @@ func (batch *relaySharedBatch) run() {
 	plainSize := int64(len(header)) + RelayBodySize(plan.clip)
 	chunkSize, count, err := relaycrypto.ChunkParams(plainSize)
 	if err != nil {
-		batch.fail(members, fault.New(fault.LimitExceeded, "content too large for relay chunking"))
+		batch.fail(members, fault.New(api.CodeLimitExceeded, "content too large for relay chunking"))
 		return
 	}
 	encryptedSize := plainSize + int64(count)*relaycrypto.GCMTagSize
@@ -251,7 +251,7 @@ func (batch *relaySharedBatch) publicationError(member relaySharedMember, size i
 		return err
 	}
 	if size > limit {
-		return fault.New(fault.LimitExceeded, "encrypted payload exceeds relay limit")
+		return fault.New(api.CodeLimitExceeded, "encrypted payload exceeds relay limit")
 	}
 	return nil
 }
@@ -275,7 +275,7 @@ func (batch *relaySharedBatch) settleMember(member relaySharedMember, size int64
 		batch.results[id] = relaySharedResult{handled: true, err: sharedPublicationFailure(reason, err)}
 	default:
 		batch.results[id] = relaySharedResult{handled: true, send: transferFact{
-			Receipt: ReceiptStageRelayStored, Route: RouteRelay,
+			Receipt: api.ReceiptStageRelayStored, Route: api.RouteRelay,
 		}}
 	}
 	return withdraw
@@ -302,15 +302,15 @@ func (batch *relaySharedBatch) publish(ctx context.Context, cli *relayclient.Cli
 }
 
 var sharedFailureReasons = map[string]struct {
-	code fault.Code
+	code api.Code
 	msg  string
 }{
-	"forbidden":         {fault.PermissionDenied, "relay delivery authorization ended"},
-	"payload_too_large": {fault.LimitExceeded, "encrypted payload exceeds the recipient relay limit"},
-	"mailbox_full":      {fault.ResourceExhausted, "recipient relay mailbox is full"},
-	"already_exists":    {fault.Conflict, "recipient relay mailbox already has this transfer"},
-	"expired":           {fault.ResourceExpired, "relay transfer expired during publication"},
-	"excluded":          {fault.Cancelled, "relay delivery was excluded"},
+	"forbidden":         {api.CodePermissionDenied, "relay delivery authorization ended"},
+	"payload_too_large": {api.CodeLimitExceeded, "encrypted payload exceeds the recipient relay limit"},
+	"mailbox_full":      {api.CodeResourceExhausted, "recipient relay mailbox is full"},
+	"already_exists":    {api.CodeConflict, "recipient relay mailbox already has this transfer"},
+	"expired":           {api.CodeResourceExpired, "relay transfer expired during publication"},
+	"excluded":          {api.CodeCancelled, "relay delivery was excluded"},
 }
 
 func sharedPublicationFailure(reason string, publishErr error) error {
@@ -319,9 +319,9 @@ func sharedPublicationFailure(reason string, publishErr error) error {
 	}
 	var reject *relayclient.Error
 	if errors.As(publishErr, &reject) && reject.Status >= 400 && reject.Status < 500 {
-		return fault.New(fault.Code(reject.Code), "relay rejected shared publication")
+		return fault.New(api.Code(reject.Code), "relay rejected shared publication")
 	}
-	return fault.New(fault.Unavailable, "relay did not confirm delivery to this recipient")
+	return fault.New(api.CodeUnavailable, "relay did not confirm delivery to this recipient")
 }
 
 func removeWithdrawnSharedDeliveries(cli *relayclient.Client, members []relaySharedMember) {
@@ -383,7 +383,7 @@ func (batch *relaySharedBatch) reportUploadProgress(members []relaySharedMember,
 		// The relay counts encrypted bytes, while progress represents the
 		// uncompressed view. The final update waits for mailbox publication.
 		sent := int64(float64(uploaded) / float64(size) * float64(set.Total))
-		batch.host.Report(member.target.key, Update{Progress: &TransferProgress{
+		batch.host.Report(member.target.key, Update{Progress: &api.TransferProgress{
 			BytesSent: sent, TotalBytes: set.Total, PartCount: len(set.Parts),
 		}})
 	}

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/plugin"
 )
 
@@ -138,14 +139,14 @@ func TestPluginInstanceActionConcurrencyDrill(t *testing.T) {
 	keyBQuick := keyFor(pluginB.id, "quick")
 
 	lease, err := e.ImportContent(ctx, engine.ContentInput{
-		Representations: []engine.RepresentationInput{{
+		Representations: []engineapi.RepresentationInput{{
 			MIME: engine.MimeText, Size: 10, Reader: strings.NewReader("drill-item"),
 		}},
 	})
 	if err != nil {
 		t.Fatalf("ImportContent: %v", err)
 	}
-	subRes, err := e.CommitContent(ctx, engine.CommitRequest{
+	subRes, err := e.CommitContent(ctx, engineapi.CommitRequest{
 		RequestID: "w7-seed", LeaseID: lease.LeaseID, LocalOnly: true,
 	})
 	_ = e.ReleaseContent(ctx, lease.LeaseID)
@@ -161,7 +162,7 @@ func TestPluginInstanceActionConcurrencyDrill(t *testing.T) {
 	}
 	slowDone := make(chan actionOut, 1)
 	go func() {
-		r, er := e.RunAction(ctx, engine.RunActionRequest{
+		r, er := e.RunAction(ctx, engineapi.RunActionRequest{
 			RequestID: "w7-a-slow", HistoryID: histID, Key: keyASlow,
 		})
 		slowDone <- actionOut{r, er}
@@ -173,7 +174,7 @@ func TestPluginInstanceActionConcurrencyDrill(t *testing.T) {
 	}
 
 	// 2. Control: plugin B's quick action MUST always succeed independently.
-	resB, errB := e.RunAction(ctx, engine.RunActionRequest{
+	resB, errB := e.RunAction(ctx, engineapi.RunActionRequest{
 		RequestID: "w7-b-quick", HistoryID: histID, Key: keyBQuick,
 	})
 	if errB != nil || resB.Effect == nil || resB.Effect.Kind != "open_url" {
@@ -181,12 +182,12 @@ func TestPluginInstanceActionConcurrencyDrill(t *testing.T) {
 	}
 
 	// 3. Run plugin A's quick action while A's slow action is held at the barrier.
-	resAQ, errAQ := e.RunAction(ctx, engine.RunActionRequest{
+	resAQ, errAQ := e.RunAction(ctx, engineapi.RunActionRequest{
 		RequestID: "w7-a-quick", HistoryID: histID, Key: keyAQuick,
 	})
 
 	// Default shipped serialization (limit=1): A's quick action times out with 0 entries and peak=1.
-	wantQuickCode := engine.CodeTimeout
+	wantQuickCode := engineapi.CodeTimeout
 	wantQuickEntries := int32(0)
 	wantPeakA := int32(1)
 	assertCode(t, "plugin A quick action", errAQ, wantQuickCode)

@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/uniclipboard/unic/engine"
+	engapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 )
 
@@ -25,7 +26,7 @@ type PanelApplyBeginRequest struct {
 type PanelApplyGrant struct {
 	ServiceID string                    `json:"service_id"`
 	Epoch     string                    `json:"epoch"`
-	Token     engine.ApplyToken         `json:"token"`
+	Token     engapi.ApplyToken         `json:"token"`
 	Snapshot  clip.Snapshot             `json:"snapshot"`
 	HasFiles  bool                      `json:"has_files,omitempty"`
 	Replayed  bool                      `json:"replayed,omitempty"`
@@ -38,7 +39,7 @@ type PanelApplyCompleteRequest struct {
 	Profile   string            `json:"profile"`
 	ServiceID string            `json:"service_id"`
 	RequestID string            `json:"request_id"`
-	Token     engine.ApplyToken `json:"token"`
+	Token     engapi.ApplyToken `json:"token"`
 	Outcome   string            `json:"outcome"`
 	ReadBack  *clip.Snapshot    `json:"read_back,omitempty"`
 	ErrorCode string            `json:"error_code,omitempty"`
@@ -56,7 +57,7 @@ type PanelApplyCompleteReply struct {
 type PanelApplyReleaseRequest struct {
 	Profile      string            `json:"profile"`
 	ServiceID    string            `json:"service_id"`
-	Token        engine.ApplyToken `json:"token"`
+	Token        engapi.ApplyToken `json:"token"`
 	CurrentPaths []string          `json:"current_paths,omitempty"`
 }
 

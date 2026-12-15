@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clipboardintegration"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	"github.com/uniclipboard/unic/internal/observability"
@@ -28,7 +29,7 @@ func openDesktop(ctx context.Context, o desktopOptions) (*Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	_ = n.e.UpdateHostCapabilities(ctx, engine.HostCapabilities{ReadFormats: []string{engine.MimeText, engine.MimeHTML, engine.MimePNG}, WriteFormats: []string{engine.MimeText, engine.MimeHTML, engine.MimePNG}, ReadFiles: true, WriteFiles: true, Observe: engine.AbilityAvailable, Apply: engine.AbilityAvailable})
+	_ = n.e.UpdateHostCapabilities(ctx, engineapi.HostCapabilities{ReadFormats: []string{engine.MimeText, engine.MimeHTML, engine.MimePNG}, WriteFormats: []string{engine.MimeText, engine.MimeHTML, engine.MimePNG}, ReadFiles: true, WriteFiles: true, Observe: engineapi.AbilityAvailable, Apply: engineapi.AbilityAvailable})
 	c := clipboardintegration.New(clipboardintegration.Local{Engine: n.e}, o.Board, o.Poll, n.hub.emit)
 	n.clip = c
 	return n, nil

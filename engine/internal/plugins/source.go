@@ -3,6 +3,7 @@ package plugins
 import (
 	"context"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/plugin"
 )
@@ -23,11 +24,11 @@ func (s *Source) Reserve(ctx context.Context, index int) error {
 	defer s.mu.Unlock()
 	switch {
 	case s.sealed || ctx.Err() != nil:
-		return fault.New(fault.ResourceExpired, s.ended)
+		return fault.New(api.CodeResourceExpired, s.ended)
 	case index < 0 || index >= s.parts || (len(s.opened) > index && s.opened[index]):
-		return fault.New(fault.InvalidArgument, "invalid or reopened "+s.kind+" part")
+		return fault.New(api.CodeInvalidArgument, "invalid or reopened "+s.kind+" part")
 	case s.live >= 4:
-		return fault.New(fault.LimitExceeded, "too many open "+s.kind+" parts")
+		return fault.New(api.CodeLimitExceeded, "too many open "+s.kind+" parts")
 	}
 	if s.opened == nil {
 		s.opened = make([]bool, s.parts)
@@ -66,7 +67,7 @@ func (p *Enricher) NewCall(parts int) *EnrichmentCall {
 func (c *EnrichmentCall) SetResult(result plugin.EnrichmentResult) error {
 	return c.change(c.ended, func() error {
 		if code, reason := c.enricher.AcceptResult(&c.result, result); code != "" {
-			return fault.New(fault.Code(code), reason)
+			return fault.New(api.Code(code), reason)
 		}
 		return nil
 	})
@@ -76,7 +77,7 @@ func (c *EnrichmentCall) Finish(err error) (plugin.EnrichmentResult, error) {
 	if failure := c.seal(); failure != nil {
 		err = failure
 	} else if err == nil && c.result.Status == "" {
-		err = fault.New(fault.InvalidArgument, "enricher produced no result")
+		err = fault.New(api.CodeInvalidArgument, "enricher produced no result")
 	}
 	c.enricher = nil
 	if err != nil {

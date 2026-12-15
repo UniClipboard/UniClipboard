@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/plugin"
 )
 
@@ -138,19 +139,19 @@ func TestGuardProcessorRunsBeforeEarlierAnnotateProcessorsAndSyncBackends(t *tes
 
 	body := []byte("hello secret")
 	lease, err := e.ImportContent(ctx, engine.ContentInput{
-		Representations: []engine.RepresentationInput{{MIME: engine.MimeText, Size: int64(len(body)), Reader: bytes.NewReader(body)}},
+		Representations: []engineapi.RepresentationInput{{MIME: engine.MimeText, Size: int64(len(body)), Reader: bytes.NewReader(body)}},
 	})
 	if err != nil {
 		t.Fatalf("ImportContent: %v", err)
 	}
-	res, err := e.CommitContent(ctx, engine.CommitRequest{RequestID: "req-stage-order", LeaseID: lease.LeaseID})
+	res, err := e.CommitContent(ctx, engineapi.CommitRequest{RequestID: "req-stage-order", LeaseID: lease.LeaseID})
 	if err != nil {
 		t.Fatalf("CommitContent: %v", err)
 	}
-	if res.Phase != engine.SubmissionCommitted {
+	if res.Phase != engineapi.SubmissionCommitted {
 		t.Fatalf("phase = %s, want committed", res.Phase)
 	}
-	if res.SyncDisposition != engine.SyncNotRequested {
+	if res.SyncDisposition != engineapi.SyncNotRequested {
 		t.Fatalf("sync disposition = %s, want not_requested (blocked by guard)", res.SyncDisposition)
 	}
 	select {
@@ -201,7 +202,7 @@ return {
 				return nil
 			}}},
 		},
-		LuaPlugins: []engine.LuaPluginSpec{{
+		LuaPlugins: []engineapi.LuaPluginSpec{{
 			ID:             "ext.lua_guard",
 			Version:        "1.0.0",
 			APIVersion:     1,
@@ -220,12 +221,12 @@ return {
 
 	body := []byte("secret-token")
 	lease, err := e.ImportContent(ctx, engine.ContentInput{
-		Representations: []engine.RepresentationInput{{MIME: engine.MimeText, Size: int64(len(body)), Reader: bytes.NewReader(body)}},
+		Representations: []engineapi.RepresentationInput{{MIME: engine.MimeText, Size: int64(len(body)), Reader: bytes.NewReader(body)}},
 	})
 	if err != nil {
 		t.Fatalf("ImportContent: %v", err)
 	}
-	if _, err := e.CommitContent(ctx, engine.CommitRequest{RequestID: "req-lua-guard", LeaseID: lease.LeaseID}); err != nil {
+	if _, err := e.CommitContent(ctx, engineapi.CommitRequest{RequestID: "req-lua-guard", LeaseID: lease.LeaseID}); err != nil {
 		t.Fatalf("CommitContent: %v", err)
 	}
 	if !slices.Equal(trace, []string{"saw-guard"}) {

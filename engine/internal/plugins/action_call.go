@@ -5,6 +5,7 @@ import (
 	"errors"
 	"unicode/utf8"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/plugin"
 	"github.com/uniclipboard/unic/plugin/rpc"
@@ -56,22 +57,22 @@ func (a *ActionCall) set(r Result, mismatch string) error {
 	return a.change(actionEnded, func() error {
 		switch {
 		case a.effect != r.Kind:
-			return fault.New(fault.InvalidArgument, mismatch)
+			return fault.New(api.CodeInvalidArgument, mismatch)
 		case a.result.Kind != "":
-			return fault.New(fault.InvalidArgument, "the action already produced a result")
+			return fault.New(api.CodeInvalidArgument, "the action already produced a result")
 		case r.Kind == plugin.ActionEffectCommitText:
 			if r.Value == "" || !utf8.ValidString(r.Value) {
-				return fault.New(fault.InvalidArgument, "the result must be non-empty UTF-8 text")
+				return fault.New(api.CodeInvalidArgument, "the result must be non-empty UTF-8 text")
 			}
 			if int64(len(r.Value)) > a.maxText {
-				return fault.New(fault.LimitExceeded, "the result is over the representation limit")
+				return fault.New(api.CodeLimitExceeded, "the result is over the representation limit")
 			}
 		case r.Kind == plugin.ActionEffectOpenURL && plugin.ValidatePluginOpenURL(r.Value) != nil:
-			return fault.New(fault.InvalidArgument, "the open URL is invalid or not permitted")
+			return fault.New(api.CodeInvalidArgument, "the open URL is invalid or not permitted")
 		case r.Kind == plugin.ActionEffectNotify && plugin.ValidateActionNotice(r.Value) != nil:
-			return fault.New(fault.InvalidArgument, "the notice must be non-empty single-line UTF-8 within 256 bytes")
+			return fault.New(api.CodeInvalidArgument, "the notice must be non-empty single-line UTF-8 within 256 bytes")
 		case r.Kind == plugin.ActionEffectExportFile && (plugin.ValidateExportFileSpec(r.File) != nil || r.File.PartIndex >= a.parts):
-			return fault.New(fault.InvalidArgument, "the export_file spec is invalid or out of range")
+			return fault.New(api.CodeInvalidArgument, "the export_file spec is invalid or out of range")
 		}
 		a.result = r
 		return nil
@@ -90,11 +91,11 @@ func (a *ActionCall) Finish(ctx context.Context, runErr error) (Result, error) {
 	isRemote := errors.As(runErr, &remote) && remote != nil
 	switch {
 	case ctx.Err() != nil || errors.Is(runErr, context.DeadlineExceeded) || (isRemote && remote.Code == rpc.CodeTimeout):
-		return Result{}, fault.New(fault.Timeout, "the action took too long")
+		return Result{}, fault.New(api.CodeTimeout, "the action took too long")
 	case errors.Is(runErr, plugin.ErrInvalidArgument) || (isRemote && remote.Code == rpc.CodeInvalidArgument):
-		return Result{}, fault.New(fault.InvalidArgument, "the action rejected the input")
+		return Result{}, fault.New(api.CodeInvalidArgument, "the action rejected the input")
 	case runErr != nil:
-		return Result{}, fault.New(fault.Internal, "the action failed")
+		return Result{}, fault.New(api.CodeInternal, "the action failed")
 	case a.result.Kind != "":
 		return a.result, nil
 	}
@@ -107,5 +108,5 @@ func (a *ActionCall) Finish(ctx context.Context, runErr error) (Result, error) {
 	case plugin.ActionEffectExportFile:
 		reason = "the action produced no valid export_file intent"
 	}
-	return Result{}, fault.New(fault.InvalidArgument, reason)
+	return Result{}, fault.New(api.CodeInvalidArgument, reason)
 }

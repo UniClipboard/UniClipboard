@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -44,7 +45,7 @@ func cloneCueSlot(slot *api.CueSlot) *api.CueSlot {
 	return &cp
 }
 
-func (n *Node) onCueMatch(m engine.CueMatch) {
+func (n *Node) onCueMatch(m engineapi.CueMatch) {
 	if m.HistoryID == "" {
 		return
 	}
@@ -298,7 +299,7 @@ func (n *Node) DevTriggerCue(ctx context.Context, text string, custom []api.CueA
 		text = "https://uniclipboard.app"
 	}
 	h, err := n.e.ImportContent(ctx, engine.ContentInput{
-		Representations: []engine.RepresentationInput{{
+		Representations: []engineapi.RepresentationInput{{
 			MIME:   engine.MimeText,
 			Reader: strings.NewReader(text),
 			Size:   int64(len(text)),
@@ -307,8 +308,8 @@ func (n *Node) DevTriggerCue(ctx context.Context, text string, custom []api.CueA
 	if err != nil {
 		return api.CueState{}, err
 	}
-	sub, err := n.e.CommitContent(ctx, engine.CommitRequest{
-		RequestID: engine.RequestID("dev-cue-" + randomID()),
+	sub, err := n.e.CommitContent(ctx, engineapi.CommitRequest{
+		RequestID: engineapi.RequestID("dev-cue-" + randomID()),
 		LeaseID:   h.LeaseID,
 	})
 	if err != nil {
@@ -324,7 +325,7 @@ func (n *Node) DevTriggerCue(ctx context.Context, text string, custom []api.CueA
 	if gerr != nil {
 		return api.CueState{}, apiErr(gerr, false)
 	}
-	matched := n.e.MatchCueActions(engine.CueMatchInput{
+	matched := n.e.MatchCueActions(engineapi.CueMatchInput{
 		OriginKind: "remote_device",
 		ItemType:   "text",
 		Tags:       item.Tags,
@@ -332,7 +333,7 @@ func (n *Node) DevTriggerCue(ctx context.Context, text string, custom []api.CueA
 		SizeBytes:  int64(len(text)),
 		Formats:    []string{engine.MimeText},
 	})
-	n.onCueMatch(engine.CueMatch{
+	n.onCueMatch(engineapi.CueMatch{
 		HistoryID:  sub.HistoryID,
 		OriginKind: "remote_device",
 		ItemType:   "text",

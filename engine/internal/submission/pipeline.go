@@ -7,12 +7,9 @@ import (
 	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/delivery"
-	"github.com/uniclipboard/unic/engine/internal/events"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/history"
-	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/engine/internal/observability"
-	"github.com/uniclipboard/unic/engine/internal/operations"
 	"github.com/uniclipboard/unic/engine/internal/plugins"
 	"github.com/uniclipboard/unic/internal/audit"
 	"github.com/uniclipboard/unic/internal/store"
@@ -80,7 +77,7 @@ func (s *Service) ProcessContent(ctx context.Context, event string, c *content.O
 		})
 		if !step.Started.IsZero() {
 			outcome, code := observability.DiagnosticOutcome(step.Err)
-			s.obs.Diagnostic(ctx, observability.DiagnosticRecord{
+			s.obs.Diagnostic(ctx, api.DiagnosticRecord{
 				Stage: "process", Result: outcome, Backend: "none",
 				ContentKind: observability.DiagnosticKind(c), Code: code, Duration: time.Since(step.Started),
 			})
@@ -129,20 +126,20 @@ func (s *Service) CommitPreparedHistoryLocked(ctx context.Context, pc *Processed
 }
 
 // PublishHistoryLocked emits the history change event for id and any evicted records.
-func (s *Service) PublishHistoryLocked(id ids.History, evictions []history.Eviction) {
-	refs := make([]events.ObjectRef, 1+len(evictions))
-	refs[0] = events.ObjectRef{Type: "history", ID: string(id)}
+func (s *Service) PublishHistoryLocked(id api.HistoryID, evictions []history.Eviction) {
+	refs := make([]api.ObjectRef, 1+len(evictions))
+	refs[0] = api.ObjectRef{Type: "history", ID: string(id)}
 	for i, eviction := range evictions {
-		refs[i+1] = events.ObjectRef{Type: "history", ID: eviction.ID}
+		refs[i+1] = api.ObjectRef{Type: "history", ID: eviction.ID}
 	}
-	s.ev.Publish(refs, events.History)
+	s.ev.Publish(refs, api.EventHistory)
 }
 
 func auditOriginEntry(req SubmitRequest) (origin, entryType string) {
 	switch {
 	case req.action != nil:
 		return "action", "action"
-	case req.Origin == operations.OriginClipboard:
+	case req.Origin == api.OriginClipboard:
 		return "local_system", "observe"
 	case req.Origin == originAutomatic:
 		return "local_system", "automatic_text"
@@ -159,7 +156,7 @@ func auditTriggerForRequest(req SubmitRequest) string {
 		return "restore"
 	case req.History != "":
 		return "history_send"
-	case req.Origin == operations.OriginExplicit:
+	case req.Origin == api.OriginExplicit:
 		return "explicit"
 	default:
 		return "auto"

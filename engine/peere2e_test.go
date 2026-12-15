@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/plugins/examples/loopback"
 )
 
@@ -30,7 +31,7 @@ func approveDevice(t *testing.T, e *Engine, id string) {
 		t.Fatal(err)
 	}
 	d, _ = e.GetDevice(bg, id)
-	if _, err := e.AuthorizeBinding(bg, BindingRequest{ID: d.Bindings[0].ID, ExpectedRevision: d.Bindings[0].Revision}); err != nil {
+	if _, err := e.AuthorizeBinding(bg, api.BindingRequest{ID: d.Bindings[0].ID, ExpectedRevision: d.Bindings[0].Revision}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -55,7 +56,7 @@ func TestRealProcessesPairAndSync(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	o := waitOp(t, nb.e, op, PhaseSucceeded)
+	o := waitOp(t, nb.e, op, api.PhaseSucceeded)
 	if o.Pairing == nil || string(o.Pairing.PeerID) != idA || !o.Pairing.AwaitingRemoteApproval {
 		t.Fatalf("pairing: %+v", o.Pairing)
 	}
@@ -77,7 +78,7 @@ func TestRealProcessesPairAndSync(t *testing.T) {
 				return false
 			}
 			op := waitSend(t, from.e, id)
-			if len(op.Targets) != 1 || op.Targets[0].State != TargetSent {
+			if len(op.Targets) != 1 || op.Targets[0].State != api.TargetSent {
 				return false
 			}
 			for i := 0; i < 20; i++ {
@@ -113,18 +114,18 @@ func TestRealProcessesIntroduceDevice(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		op, err := joiner.e.JoinByTicket(bg, JoinTicketRequest{RequestID: RequestID("join-" + jid[:6]), Ticket: tk.Ticket})
+		op, err := joiner.e.JoinByTicket(bg, JoinTicketRequest{RequestID: api.RequestID("join-" + jid[:6]), Ticket: tk.Ticket})
 		if err != nil {
 			t.Fatal(err)
 		}
-		waitOp(t, joiner.e, op, PhaseSucceeded)
+		waitOp(t, joiner.e, op, api.PhaseSucceeded)
 		approveDevice(t, issuer.e, jid)
 		approveDevice(t, joiner.e, iid)
 	}
 	pair(na, nb, idA, idB) // B joins A
 	pair(nb, nc, idB, idC) // C joins B
 
-	var cand Candidate
+	var cand api.Candidate
 	eventually(t, "C is told about A", func() bool {
 		cs, err := nc.e.ListCandidates(bg)
 		if err != nil {
@@ -150,7 +151,7 @@ func TestRealProcessesIntroduceDevice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitOp(t, nc.e, op, PhaseSucceeded)
+	waitOp(t, nc.e, op, api.PhaseSucceeded)
 	approveDevice(t, na.e, idC)
 	approveDevice(t, nc.e, idA)
 
@@ -173,7 +174,7 @@ func TestRealProcessesIntroduceDevice(t *testing.T) {
 		last = o
 		sent := false
 		for _, tg := range o.Targets {
-			if tg.State == TargetSent && string(tg.PeerID) == idA {
+			if tg.State == api.TargetSent && string(tg.PeerID) == idA {
 				sent = true
 			}
 		}

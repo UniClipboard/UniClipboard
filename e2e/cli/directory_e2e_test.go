@@ -20,7 +20,7 @@ import (
 
 	"github.com/rogpeppe/go-internal/testscript"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
 // treeInventory includes empty directories, file sizes and exact byte hashes.
@@ -266,7 +266,7 @@ func cmdReceivedDismissAll(ts *testscript.TestScript, neg bool, args []string) {
 	n := stateOf(ts).node(ts, args[0])
 	out, _, err := n.unic("recv", "list")
 	ts.Check(err)
-	var receipts []engine.ReceivedContent
+	var receipts []engineapi.ReceivedContent
 	ts.Check(json.Unmarshal([]byte(out), &receipts))
 	for _, r := range receipts {
 		_, _, err := n.unic("recv", "dismiss", string(r.ReceiptID))

@@ -9,6 +9,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/service/internal/luascripts"
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/plugin"
 )
@@ -91,7 +92,7 @@ func (n *Node) activatePluginLocked(ctx context.Context, s luascripts.Script, id
 			return &api.Error{Status: 500, Reason: "unavailable", Message: "could not prepare plugin data directory"}
 		}
 	}
-	in := engine.PluginInstance{ID: engine.PluginID(id), Process: process, Config: values, OnError: onError, Events: s.Manifest.Events, ImageFilesAsImages: s.Manifest.ImageFilesAsImages}
+	in := engine.PluginInstance{ID: engineapi.PluginID(id), Process: process, Config: values, OnError: onError, Events: s.Manifest.Events, ImageFilesAsImages: s.Manifest.ImageFilesAsImages}
 	if err := n.e.StartExternalPlugin(ctx, in, n.cfg.Current().BackendPolicy(id), commit); err != nil {
 		if _, ok := err.(*api.Error); ok {
 			return err
@@ -113,8 +114,8 @@ func (n *Node) ensureDefaultChannel(ctx context.Context, id string, s luascripts
 	if name == "" || !s.Manifest.ExternalChannels {
 		return
 	}
-	if err := n.e.EnsureDefaultChannel(ctx, engine.AddChannelRequest{
-		BackendID:     engine.PluginID(id),
+	if err := n.e.EnsureDefaultChannel(ctx, engineapi.AddChannelRequest{
+		BackendID:     engineapi.PluginID(id),
 		RemoteContext: []byte("local:" + name),
 		ReportedName:  name,
 	}); err != nil {
@@ -153,7 +154,7 @@ func (n *Node) stopInstalledPluginLocked(ctx context.Context, id string) error {
 		return n.setPluginEnabledLocked(id, false)
 	}
 	if _, active := n.runningPlugins[id]; active {
-		if err := n.e.StopExternalPlugin(ctx, engine.PluginID(id), disable); err != nil {
+		if err := n.e.StopExternalPlugin(ctx, engineapi.PluginID(id), disable); err != nil {
 			if apiErr, ok := errors.AsType[*api.Error](err); ok {
 				return apiErr
 			}

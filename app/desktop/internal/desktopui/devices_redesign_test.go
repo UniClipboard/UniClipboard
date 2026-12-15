@@ -21,6 +21,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -275,14 +276,14 @@ func TestTrustedDevicePendingPathRejectUsesRemoveBinding(t *testing.T) {
 			pending: map[string]api.PendingPeer{
 				"trusted-1": {
 					ID: "trusted-1", Name: "Work PC", Revision: 5,
-					Paths: []engine.DeviceBinding{
+					Paths: []engineapi.DeviceBinding{
 						{ID: "b-auth", InstanceID: "builtin.tailcat", State: "authorized", Revision: 2},
 						{ID: "b-pend", InstanceID: "e2e.work", State: "pending", Revision: 7},
 					},
 				},
 				"brand-new": {
 					ID: "brand-new", Name: "New Laptop", Revision: 1,
-					Paths: []engine.DeviceBinding{
+					Paths: []engineapi.DeviceBinding{
 						{ID: "b-new", InstanceID: "builtin.tailcat", State: "pending", Revision: 1},
 					},
 				},
@@ -769,10 +770,10 @@ func TestBindingPolicyPlanAInteractionsAndLivePayload(t *testing.T) {
 				tt.Frame()
 
 				dev := d.deviceByID("phone")
-				want := engine.BindingSyncPolicy{
-					Text:   engine.SyncDirectionSendOnly,
-					Images: engine.SyncDirectionReceiveOnly,
-					Files:  engine.SyncDirectionDisabled,
+				want := engineapi.BindingSyncPolicy{
+					Text:   engineapi.SyncDirectionSendOnly,
+					Images: engineapi.SyncDirectionReceiveOnly,
+					Files:  engineapi.SyncDirectionDisabled,
 				}
 				if dev.bindings[0].policy != want {
 					t.Fatalf("policy = %+v, want %+v", dev.bindings[0].policy, want)
@@ -806,10 +807,10 @@ func TestBindingPolicyPlanAInteractionsAndLivePayload(t *testing.T) {
 				}
 				settleFixtureHistory(t, tt, d)
 				tt.Frame()
-				wantSend := engine.BindingSyncPolicy{
-					Text:   engine.SyncDirectionSendOnly,
-					Images: engine.SyncDirectionSendOnly,
-					Files:  engine.SyncDirectionSendOnly,
+				wantSend := engineapi.BindingSyncPolicy{
+					Text:   engineapi.SyncDirectionSendOnly,
+					Images: engineapi.SyncDirectionSendOnly,
+					Files:  engineapi.SyncDirectionSendOnly,
 				}
 				dev = d.deviceByID("phone")
 				if dev.bindings[0].policy != wantSend {
@@ -852,10 +853,10 @@ func TestBindingPolicyPlanAInteractionsAndLivePayload(t *testing.T) {
 		}
 		go d.live.work()
 
-		pol := engine.BindingSyncPolicy{
-			Text:   engine.SyncDirectionBidirectional,
-			Images: engine.SyncDirectionSendOnly,
-			Files:  engine.SyncDirectionDisabled,
+		pol := engineapi.BindingSyncPolicy{
+			Text:   engineapi.SyncDirectionBidirectional,
+			Images: engineapi.SyncDirectionSendOnly,
+			Files:  engineapi.SyncDirectionDisabled,
 		}
 		d.setLiveBindingPolicy("b-42", 7, nil, pol)
 
@@ -931,10 +932,10 @@ func TestCaptureDevicePolicyEvidence(t *testing.T) {
 					id: "b2", instanceID: "builtin.tailcat", implementationID: "builtin.tailcat",
 					state: "authorized", syncEnabled: true, connection: "disconnected",
 					lastActive: "今天 13:18",
-					policy: engine.BindingSyncPolicy{
-						Text:   engine.SyncDirectionBidirectional,
-						Images: engine.SyncDirectionSendOnly,
-						Files:  engine.SyncDirectionDisabled,
+					policy: engineapi.BindingSyncPolicy{
+						Text:   engineapi.SyncDirectionBidirectional,
+						Images: engineapi.SyncDirectionSendOnly,
+						Files:  engineapi.SyncDirectionDisabled,
 					},
 				}},
 			},
@@ -959,10 +960,10 @@ func TestCaptureDevicePolicyEvidence(t *testing.T) {
 	// 2. Dark mode: upper-layer channel ceiling lock on Files + custom policy.
 	dDark := makeScreenshotState("dark")
 	dDark.syncChannels[0].noFiles = true
-	dDark.devices[2].bindings[0].policy = engine.BindingSyncPolicy{
-		Text:   engine.SyncDirectionReceiveOnly,
-		Images: engine.SyncDirectionBidirectional,
-		Files:  engine.SyncDirectionBidirectional,
+	dDark.devices[2].bindings[0].policy = engineapi.BindingSyncPolicy{
+		Text:   engineapi.SyncDirectionReceiveOnly,
+		Images: engineapi.SyncDirectionBidirectional,
+		Files:  engineapi.SyncDirectionBidirectional,
 	}
 	ttDark := ui.NewTesterWith(func() { dDark.view() }, 1120, 760, ui.TesterOptions{Dark: true})
 	ttDark.SetScale(2)
@@ -974,15 +975,15 @@ func TestCaptureDevicePolicyEvidence(t *testing.T) {
 	dMulti.deviceList.Value = "linux"
 	for i := range dMulti.devices {
 		if dMulti.devices[i].id == "linux" && len(dMulti.devices[i].bindings) >= 2 {
-			dMulti.devices[i].bindings[0].policy = engine.BindingSyncPolicy{
-				Text:   engine.SyncDirectionSendOnly,
-				Images: engine.SyncDirectionSendOnly,
-				Files:  engine.SyncDirectionSendOnly,
+			dMulti.devices[i].bindings[0].policy = engineapi.BindingSyncPolicy{
+				Text:   engineapi.SyncDirectionSendOnly,
+				Images: engineapi.SyncDirectionSendOnly,
+				Files:  engineapi.SyncDirectionSendOnly,
 			}
-			dMulti.devices[i].bindings[1].policy = engine.BindingSyncPolicy{
-				Text:   engine.SyncDirectionBidirectional,
-				Images: engine.SyncDirectionReceiveOnly,
-				Files:  engine.SyncDirectionDisabled,
+			dMulti.devices[i].bindings[1].policy = engineapi.BindingSyncPolicy{
+				Text:   engineapi.SyncDirectionBidirectional,
+				Images: engineapi.SyncDirectionReceiveOnly,
+				Files:  engineapi.SyncDirectionDisabled,
 			}
 			dMulti.expandedBindings = map[string]bool{
 				dMulti.devices[i].bindings[0].id: true,

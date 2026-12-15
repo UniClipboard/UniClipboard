@@ -25,7 +25,7 @@ func TestTemporaryTransferOwnershipE2E(t *testing.T) {
 	data := []byte(original)
 	offer := api.TransferOffer{
 		TransferID: "aborted", View: "view",
-		Parts: []TransferPart{{MIME: MimeText, Size: int64(len(data))}},
+		Parts: []api.TransferPart{{MIME: MimeText, Size: int64(len(data))}},
 	}
 	inbox, err := e.AdmitTransfer(bg, offer)
 	if err != nil {
@@ -40,7 +40,7 @@ func TestTemporaryTransferOwnershipE2E(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	inbox.Complete(TransferContent{Representations: []api.TransferRepresentation{{MIME: MimeText, Data: data}}})
+	inbox.Complete(api.TransferContent{Representations: []api.TransferRepresentation{{MIME: MimeText, Data: data}}})
 	clear(data)
 	rows, err := e.ListReceived(bg)
 	if err != nil || len(rows) != 1 || rows[0].ChannelID != "transfer" {
@@ -58,7 +58,7 @@ func TestTemporaryTransferOwnershipE2E(t *testing.T) {
 	if len(h.Content.Parts) != 1 || readAll(t, e, h.LeaseID, h.Content.Parts[0].ID) != original {
 		t.Fatal("input reuse changed installed content")
 	}
-	if _, err := e.AdmitTransfer(bg, offer); code(err) != CodePermissionDenied {
+	if _, err := e.AdmitTransfer(bg, offer); code(err) != api.CodePermissionDenied {
 		t.Fatalf("duplicate admission: %v", err)
 	}
 }

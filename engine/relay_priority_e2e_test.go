@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/relaycrypto"
 	"github.com/uniclipboard/unic/internal/relayserver"
 )
@@ -60,7 +61,7 @@ func TestExplicitSendPreservesRelayCommitE2E(t *testing.T) {
 				devices, err := sender.ListDevices(ctx)
 				return err == nil && len(devices) == 1 && len(devices[0].Bindings) == 1 && devices[0].Bindings[0].RelayRouteReady
 			})
-			if err := receiver.SetRuntimeState(ctx, engine.RuntimeSuspended); err != nil {
+			if err := receiver.SetRuntimeState(ctx, engineapi.RuntimeSuspended); err != nil {
 				t.Fatal(err)
 			}
 			senderTransport.SetBlocked(true)
@@ -68,7 +69,7 @@ func TestExplicitSendPreservesRelayCommitE2E(t *testing.T) {
 			waitUntil(t, 5*time.Second, "sender P2P disconnected", func() bool {
 				devices, err := sender.ListDevices(ctx)
 				return err == nil && len(devices) == 1 && len(devices[0].Bindings) == 1 &&
-					devices[0].Bindings[0].Connection != engine.Connected
+					devices[0].Bindings[0].Connection != engineapi.Connected
 			})
 
 			a, err := sender.CommitAutomaticText(ctx, engine.AutomaticTextRequest{RequestID: "automatic-a", Text: tc.text})
@@ -87,14 +88,14 @@ func TestExplicitSendPreservesRelayCommitE2E(t *testing.T) {
 
 			const cText = "explicit C preempts the pending Relay reply"
 			content, err := sender.ImportContent(ctx, engine.ContentInput{
-				Representations: []engine.RepresentationInput{{MIME: engine.MimeText, Size: int64(len(cText)), Reader: strings.NewReader(cText)}},
+				Representations: []engineapi.RepresentationInput{{MIME: engine.MimeText, Size: int64(len(cText)), Reader: strings.NewReader(cText)}},
 			})
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer func() { _ = sender.ReleaseContent(ctx, content.LeaseID) }()
-			c, err := sender.CommitContent(ctx, engine.CommitRequest{
-				RequestID: "explicit-c", LeaseID: content.LeaseID, DeviceIDs: []engine.DeviceID{engine.DeviceID(receiverID)},
+			c, err := sender.CommitContent(ctx, engineapi.CommitRequest{
+				RequestID: "explicit-c", LeaseID: content.LeaseID, DeviceIDs: []engineapi.DeviceID{engineapi.DeviceID(receiverID)},
 			})
 			if err != nil || c.OperationID == "" {
 				t.Fatalf("queue explicit C: no operation=%t, err=%v", c.OperationID == "", err)
@@ -105,7 +106,7 @@ func TestExplicitSendPreservesRelayCommitE2E(t *testing.T) {
 				t.Fatal("explicit C did not cancel the wait for A's Relay reply")
 			}
 
-			terminalTarget := func(id engine.OperationID) engine.TargetStatus {
+			terminalTarget := func(id engineapi.OperationID) engine.TargetStatus {
 				t.Helper()
 				var op engine.Operation
 				waitUntil(t, 5*time.Second, "terminal target", func() bool {
@@ -114,10 +115,10 @@ func TestExplicitSendPreservesRelayCommitE2E(t *testing.T) {
 				})
 				return op.Targets[0]
 			}
-			if target := terminalTarget(a.OperationID); target.State != engine.TargetSuperseded || target.ReceiptStage != "" {
+			if target := terminalTarget(a.OperationID); target.State != engineapi.TargetSuperseded || target.ReceiptStage != "" {
 				t.Fatalf("A has no verified receipt, got %+v", target)
 			}
-			if target := terminalTarget(c.OperationID); target.State != engine.TargetSent || target.ReceiptStage != engine.ReceiptStageRelayStored {
+			if target := terminalTarget(c.OperationID); target.State != engineapi.TargetSent || target.ReceiptStage != engineapi.ReceiptStageRelayStored {
 				t.Fatalf("C did not finish while A's reply was withheld: %+v", target)
 			}
 			if got := senderDeletes.Load(); got != 0 || relay.ActiveTransferCount() != 2 {
@@ -125,7 +126,7 @@ func TestExplicitSendPreservesRelayCommitE2E(t *testing.T) {
 			}
 			t.Log("Explicit C reached Relay with no sender DELETE and both deliveries waiting")
 
-			if err := receiver.SetRuntimeState(ctx, engine.RuntimeActive); err != nil {
+			if err := receiver.SetRuntimeState(ctx, engineapi.RuntimeActive); err != nil {
 				t.Fatal(err)
 			}
 			waitForHistoryText(t, receiver, senderID, cText, 1)

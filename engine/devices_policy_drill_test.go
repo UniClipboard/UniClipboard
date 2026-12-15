@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/plugins/tailcat"
 	"github.com/uniclipboard/unic/internal/rendezvous/rvtest"
 )
@@ -76,8 +77,8 @@ func TestPolicyAutoFileThresholdDrill(t *testing.T) {
 	const threshold = 64
 
 	settings := engine.DefaultSettings()
-	settings.BackendPolicies = map[engine.PluginID]engine.BackendSyncPolicy{
-		engine.BackendTailcat: {Text: true, Images: true, Files: true, AutoFileMaxBytes: threshold},
+	settings.BackendPolicies = map[engineapi.PluginID]engineapi.BackendSyncPolicy{
+		engineapi.BackendTailcat: {Text: true, Images: true, Files: true, AutoFileMaxBytes: threshold},
 	}
 	senderNet, receiverNet := newToggleTransport(), newToggleTransport()
 	newPeer := func(name string, net *toggleTransport) *engine.Engine {
@@ -86,10 +87,10 @@ func TestPolicyAutoFileThresholdDrill(t *testing.T) {
 		e, err := engine.New(ctx, engine.Options{
 			DataDir:  t.TempDir(),
 			Settings: s,
-			HostCapabilities: engine.HostCapabilities{
+			HostCapabilities: engineapi.HostCapabilities{
 				ReadFormats: []string{engine.MimeText}, WriteFormats: []string{engine.MimeText},
 				ReadFiles: true, WriteFiles: true,
-				Observe: engine.AbilityAvailable, Apply: engine.AbilityAvailable,
+				Observe: engineapi.AbilityAvailable, Apply: engineapi.AbilityAvailable,
 			},
 			Plugins: []engine.PluginInstance{{Plugin: tailcat.NewOn(net), Builtin: true}},
 		})
@@ -108,12 +109,12 @@ func TestPolicyAutoFileThresholdDrill(t *testing.T) {
 	_, recvID := pairAndConnect(t, sender, receiver)
 
 	// Baseline observation.
-	_, err := sender.ObserveClipboard(ctx, engine.Observation{Epoch: "ep-p", Sequence: 1, Mode: engine.ObserveBaseline})
+	_, err := sender.ObserveClipboard(ctx, engineapi.Observation{Epoch: "ep-p", Sequence: 1, Mode: engineapi.ObserveBaseline})
 	if err != nil {
 		t.Fatalf("baseline: %v", err)
 	}
 
-	importFile := func(name string, size int) engine.ContentHandle {
+	importFile := func(name string, size int) engineapi.ContentHandle {
 		data := bytes.Repeat([]byte("x"), size)
 		h, err := sender.ImportContent(ctx, engine.ContentInput{
 			Files: []engine.FileInput{{Name: name, Size: int64(size), Reader: bytes.NewReader(data)}},
@@ -126,19 +127,19 @@ func TestPolicyAutoFileThresholdDrill(t *testing.T) {
 
 	// 1. One byte below threshold (63 bytes) is ALWAYS eligible for automatic send.
 	hBelow := importFile("below.bin", threshold-1)
-	resBelow, err := sender.ObserveClipboard(ctx, engine.Observation{
-		Epoch: "ep-p", Sequence: 2, Mode: engine.ObserveChange, LeaseID: hBelow.LeaseID,
+	resBelow, err := sender.ObserveClipboard(ctx, engineapi.Observation{
+		Epoch: "ep-p", Sequence: 2, Mode: engineapi.ObserveChange, LeaseID: hBelow.LeaseID,
 	})
 	_ = sender.ReleaseContent(ctx, hBelow.LeaseID)
-	if err != nil || resBelow.Disposition != engine.DispSubmitted {
+	if err != nil || resBelow.Disposition != engineapi.DispSubmitted {
 		t.Fatalf("63-byte auto file: got %+v err=%v, want submitted", resBelow, err)
 	}
 
 	// 2. Exact threshold (64 bytes): admitted under shipped rule (>), excluded under >= drill.
-	wantExactDisp := engine.DispSubmitted
+	wantExactDisp := engineapi.DispSubmitted
 	hExact := importFile("exact.bin", threshold)
-	resExact, err := sender.ObserveClipboard(ctx, engine.Observation{
-		Epoch: "ep-p", Sequence: 3, Mode: engine.ObserveChange, LeaseID: hExact.LeaseID,
+	resExact, err := sender.ObserveClipboard(ctx, engineapi.Observation{
+		Epoch: "ep-p", Sequence: 3, Mode: engineapi.ObserveChange, LeaseID: hExact.LeaseID,
 	})
 	_ = sender.ReleaseContent(ctx, hExact.LeaseID)
 	if err != nil || resExact.Disposition != wantExactDisp {
@@ -147,12 +148,12 @@ func TestPolicyAutoFileThresholdDrill(t *testing.T) {
 
 	// 3. Explicit send of exact threshold (and above) ALWAYS succeeds under global/hard limits.
 	hExplicit := importFile("explicit.bin", threshold+10)
-	subRes, err := sender.CommitContent(ctx, engine.CommitRequest{
+	subRes, err := sender.CommitContent(ctx, engineapi.CommitRequest{
 		RequestID: "w3-explicit-file", LeaseID: hExplicit.LeaseID,
-		DeviceIDs: []engine.DeviceID{engine.DeviceID(recvID)},
+		DeviceIDs: []engineapi.DeviceID{engineapi.DeviceID(recvID)},
 	})
 	_ = sender.ReleaseContent(ctx, hExplicit.LeaseID)
-	if err != nil || subRes.SyncDisposition != engine.SyncQueued {
+	if err != nil || subRes.SyncDisposition != engineapi.SyncQueued {
 		t.Fatalf("explicit file send: got %+v err=%v, want queued", subRes, err)
 	}
 }

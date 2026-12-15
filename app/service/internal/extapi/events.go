@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 )
 
@@ -24,7 +24,7 @@ type Change struct {
 	Ref           string
 	Origin        string
 	ClientWriteID string
-	Parts         []engine.PartDescriptor
+	Parts         []engineapi.PartDescriptor
 }
 
 type changeEvent struct {
@@ -102,7 +102,7 @@ func eventMeta(change Change) changeEvent {
 	for _, p := range change.Parts {
 		format := p.MIME
 		switch {
-		case p.Kind == engine.PartFile:
+		case p.Kind == engineapi.PartFile:
 			format = binaryMIME
 			event.Kind = "files"
 		case format == clip.PNG:

@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/quickopen"
 )
@@ -213,32 +213,32 @@ func TestShouldShowReceiveCueThreshold(t *testing.T) {
 	if ShouldShowReceiveCue(nil) {
 		t.Fatal("nil receive should not show")
 	}
-	if ShouldShowReceiveCue(&engine.ReceiveOperation{
-		State:       engine.ReceiveCommitted,
+	if ShouldShowReceiveCue(&engineapi.ReceiveOperation{
+		State:       engineapi.ReceiveCommitted,
 		ContentKind: "file",
 		FileCount:   1,
 	}) {
 		t.Fatal("non-receiving op should not trigger initial cue")
 	}
-	if ShouldShowReceiveCue(&engine.ReceiveOperation{
-		State:       engine.ReceiveReceiving,
+	if ShouldShowReceiveCue(&engineapi.ReceiveOperation{
+		State:       engineapi.ReceiveReceiving,
 		ContentKind: "text",
-		Progress:    engine.ReceiveProgress{TotalBytes: ReceiveCueMinBytes - 1},
+		Progress:    engineapi.ReceiveProgress{TotalBytes: ReceiveCueMinBytes - 1},
 	}) {
 		t.Fatal("small text payload below threshold should not show")
 	}
-	if !ShouldShowReceiveCue(&engine.ReceiveOperation{
-		State:       engine.ReceiveReceiving,
+	if !ShouldShowReceiveCue(&engineapi.ReceiveOperation{
+		State:       engineapi.ReceiveReceiving,
 		ContentKind: "image",
-		Progress:    engine.ReceiveProgress{TotalBytes: ReceiveCueMinBytes},
+		Progress:    engineapi.ReceiveProgress{TotalBytes: ReceiveCueMinBytes},
 	}) {
 		t.Fatal("image payload at threshold should show")
 	}
-	if !ShouldShowReceiveCue(&engine.ReceiveOperation{
-		State:       engine.ReceiveReceiving,
+	if !ShouldShowReceiveCue(&engineapi.ReceiveOperation{
+		State:       engineapi.ReceiveReceiving,
 		ContentKind: "file",
 		FileCount:   1,
-		Progress:    engine.ReceiveProgress{TotalBytes: 1024},
+		Progress:    engineapi.ReceiveProgress{TotalBytes: 1024},
 	}) {
 		t.Fatal("file transfer should always show regardless of size")
 	}

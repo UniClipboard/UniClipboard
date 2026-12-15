@@ -1,6 +1,8 @@
 // Package engine is unic's public SDK: pairing, trust, sessions and sync
 // policy behind typed methods, independent of any UI or system clipboard.
 //
+// Import github.com/uniclipboard/unic/engine/api for shared data types and constants.
+//
 // A host (desktop daemon, mobile app) creates one Engine per data directory,
 // tells it what the platform can do, and drives it through the methods below.
 // The engine never touches the system clipboard or a UI; it does not promise
@@ -19,6 +21,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/clipboard"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/delivery"
@@ -30,8 +33,10 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/observability"
 	"github.com/uniclipboard/unic/engine/internal/operations"
 	"github.com/uniclipboard/unic/engine/internal/plugins"
+
 	syncpolicy "github.com/uniclipboard/unic/engine/internal/policy"
 	"github.com/uniclipboard/unic/engine/internal/receive"
+
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 	"github.com/uniclipboard/unic/engine/internal/submission"
 	"github.com/uniclipboard/unic/internal/identity"
@@ -49,9 +54,9 @@ type Engine struct {
 	st                            *store.Store
 	localSyncCompatibilityVersion uint32
 
-	rt     *lifecycle.Lifetime[lifecycle.Lifecycle, lifecycle.RuntimeState]
+	rt     *lifecycle.Lifetime
 	ctrl   *lifecycle.Controller
-	ev     *events.Stream[events.Kind, events.ObjectRef]
+	ev     *events.Stream
 	ops    *operations.RequestIndex
 	pol    *syncpolicy.Store
 	obs    *observability.Service
@@ -65,14 +70,14 @@ type Engine struct {
 	sub    *submission.Service
 	clip   *clipboard.Service
 	recv   *receive.Service
-	plugs  *plugins.Manager[delivery.Backend, syncpolicy.BackendSyncPolicy]
+	plugs  *plugins.Manager[delivery.Backend, api.BackendSyncPolicy]
 	_      [0]func() // A running Engine is a handle, never a comparable value.
 }
 
 // Subscription delivers events after an initial snapshot. Close it when done.
 type Subscription struct {
 	instanceID InstanceID
-	sub        *events.Subscription[State, events.Kind, events.ObjectRef]
+	sub        *events.Subscription[State]
 }
 
 const (
@@ -88,27 +93,27 @@ var (
 // device identity. It does not touch the network: Start does.
 func New(ctx context.Context, opts Options) (*Engine, error) {
 	if ctx == nil {
-		return nil, publicError(fault.New(fault.InvalidArgument, "nil context"))
+		return nil, publicError(fault.New(api.CodeInvalidArgument, "nil context"))
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, publicError(fault.Context(err))
 	}
 	if opts.DataDir == "" {
-		return nil, publicError(fault.New(fault.InvalidArgument, "DataDir is required"))
+		return nil, publicError(fault.New(api.CodeInvalidArgument, "DataDir is required"))
 	}
-	extraIDs := make([]PluginID, len(opts.extraBackends))
+	extraIDs := make([]api.PluginID, len(opts.extraBackends))
 	for i, b := range opts.extraBackends {
 		extraIDs[i] = b.ID()
 	}
 	launches, backendIDs, lerr := plugins.Configure[delivery.Backend](
 		convertList(opts.Plugins, inPluginInstance),
-		convertList(opts.LuaPlugins, func(v LuaPluginSpec) plugins.LuaSpec { return plugins.LuaSpec(v) }),
+		opts.LuaPlugins,
 		opts.PluginOrder, extraIDs,
 	)
 	if lerr != nil {
 		return nil, publicError(lerr)
 	}
-	settings, res, host, perr := syncpolicy.PrepareStartup(inSettings(opts.Settings), backendIDs, syncpolicy.ResourcePolicy(opts.Resources), inHostCapabilities(opts.HostCapabilities))
+	settings, res, host, perr := syncpolicy.PrepareStartup(syncpolicy.Settings(opts.Settings), backendIDs, opts.Resources, opts.HostCapabilities)
 	if perr != nil {
 		return nil, publicError(perr)
 	}
@@ -127,14 +132,14 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 		}
 	}()
 	if err := content.ClearTransientInbox(inboxDir); err != nil {
-		return nil, publicError(fault.New(fault.Unavailable, "cannot clear temporary content"))
+		return nil, publicError(fault.New(api.CodeUnavailable, "cannot clear temporary content"))
 	}
 	endStore := startuptrace.Phase(ctx, "store_open")
 	var err error
 	st, err = store.Open(filepath.Join(opts.DataDir, "unic.db"))
 	endStore(err)
 	if err != nil {
-		return nil, publicError(fault.New(fault.Unavailable, "cannot open the database"))
+		return nil, publicError(fault.New(api.CodeUnavailable, "cannot open the database"))
 	}
 	maxStored, histMax, storedFloor, historyErr := history.Capacity(st, res.MaxStoredBytes, opts.History.MaxBytes)
 	if historyErr != nil {
@@ -146,7 +151,7 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 	hist, expiredHistory, err := history.Open(opts.DataDir, string(instance), st, histMax)
 	endHistory(err)
 	if err != nil {
-		return nil, publicError(fault.New(fault.Unavailable, "cannot prepare the history"))
+		return nil, publicError(fault.New(api.CodeUnavailable, "cannot prepare the history"))
 	}
 	endIdentity := startuptrace.Phase(ctx, "identity_open")
 	ident, defName, ierr := devices.OpenLocalIdentity(opts.DataDir, st)
@@ -172,7 +177,7 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 	endCache(cacheErr)
 	if cacheErr != nil {
 		_ = e.Close(context.WithoutCancel(ctx))
-		return nil, publicError(fault.New(fault.Unavailable, "cannot open default file cache"))
+		return nil, publicError(fault.New(api.CodeUnavailable, "cannot open default file cache"))
 	}
 	e.deliv.SweepLAN()
 	if !deferred {
@@ -205,12 +210,12 @@ func assembleEngine(
 	ident *identity.Identity,
 	defName string,
 	settings syncpolicy.Settings,
-	res syncpolicy.ResourcePolicy,
-	host lifecycle.HostCapabilities,
+	res api.ResourcePolicy,
+	host api.HostCapabilities,
 	expiredHistory []string,
 ) *Engine {
-	rt := lifecycle.New[lifecycle.Lifecycle, lifecycle.RuntimeState]()
-	ev := &events.Stream[events.Kind, events.ObjectRef]{}
+	rt := lifecycle.New()
+	ev := &events.Stream{}
 	ev.Configure(res.MaxSubscriptions, res.EventBuffer)
 	ops := &operations.RequestIndex{
 		Instance: instance, MaxResults: res.MaxSubmissions, ResultTTL: res.SubmissionTTL,
@@ -221,16 +226,16 @@ func assembleEngine(
 	cs.SetLimit(settings.Storage.MaxBytes)
 	hist.AttachContent(cs)
 
-	auditOpts := (*observability.AuditOptions)(opts.Audit)
+	auditOpts := opts.Audit
 	if opts.MigrationMode {
-		auditOpts = &observability.AuditOptions{Disabled: true}
+		auditOpts = &api.AuditOptions{Disabled: true}
 	}
 	obs, aerr := observability.Open(observability.Config{
 		DataDir: opts.DataDir, Audit: auditOpts, Logger: opts.Logger,
-		Diagnostics:    wrapDiagnostics(opts.Diagnostics),
-		ProductEvents:  wrapProductEvents(opts.ProductEvents),
-		Tracer:         wrapTracer(opts.Tracer),
-		OnAuditChanged: func() { rt.Lock(); ev.Publish(nil, events.Audit); rt.Unlock() },
+		Diagnostics:    opts.Diagnostics,
+		ProductEvents:  opts.ProductEvents,
+		Tracer:         opts.Tracer,
+		OnAuditChanged: func() { rt.Lock(); ev.Publish(nil, api.EventAudit); rt.Unlock() },
 	})
 	if aerr != nil && opts.Logger != nil {
 		opts.Logger.Warn("audit store unavailable; continuing without local audit log")
@@ -240,19 +245,19 @@ func assembleEngine(
 	reg := &plugins.Registry[delivery.Backend]{}
 	e := &Engine{
 		instanceID: instance, dataDir: opts.DataDir, ident: ident, st: st,
-		localSyncCompatibilityVersion: SyncCompatibilityVersion,
+		localSyncCompatibilityVersion: api.SyncCompatibilityVersion,
 		rt:                            rt, ev: ev, ops: ops, pol: pol, obs: obs, cs: cs, hist: hist,
 	}
-	commitObj := func(typ, id string, kind events.Kind) {
+	commitObj := func(typ, id string, kind api.EventKind) {
 		rt.Lock()
-		ev.Publish([]events.ObjectRef{{Type: typ, ID: id}}, kind)
+		ev.Publish([]api.ObjectRef{{Type: typ, ID: id}}, kind)
 		rt.Unlock()
 	}
-	e.offers = devices.NewOffers(rt.Mutex(), opts.rendezvous, func() { ev.Publish(nil, events.PairingCode) })
+	e.offers = devices.NewOffers(rt.Mutex(), opts.rendezvous, func() { ev.Publish(nil, api.EventPairingCode) })
 	e.enrich = history.NewEnricher(history.EnricherConfig{
 		Runtime: rt, Store: st, Records: hist, Content: cs, Obs: obs,
 		Enrichers:    func() []*plugins.Enricher { return e.plugs.Enrichers() },
-		FindEnricher: func(id PluginID) *plugins.Enricher { return e.plugs.FindEnricher(id) },
+		FindEnricher: func(id api.PluginID) *plugins.Enricher { return e.plugs.FindEnricher(id) },
 	})
 	e.maint = history.NewMaintainer(history.MaintainerConfig{
 		Runtime: rt, Events: ev, Policy: pol, Records: hist, Obs: obs,
@@ -270,7 +275,7 @@ func assembleEngine(
 		Introduce: func(_ context.Context, b *delivery.PeerBackend, r rpc.Introduce) error {
 			return delivery.AuthenticateIntroduce(b, r, e.dev.RecordIntroductions)
 		},
-		PairUsedBy: func(backend PluginID, transcript [32]byte, proof []byte) bool {
+		PairUsedBy: func(backend api.PluginID, transcript [32]byte, proof []byte) bool {
 			return e.dev.PairUsedBy(backend, transcript, proof)
 		},
 	})
@@ -280,14 +285,14 @@ func assembleEngine(
 		Hooks: delivery.RelayFleetHooks{
 			Receiver: e.recv, WaitAssemblies: e.recv.WaitAssemblies, CancelAssembly: e.recv.CancelAssemblyForPeer,
 			ResetBackoff: e.recv.ResetReceiptsBackoff, PushProfiles: func() { e.deliv.PushRelayProfiles() },
-			OnDeviceChanged: func(id string) { commitObj("device", id, events.Devices) },
+			OnDeviceChanged: func(id string) { commitObj("device", id, api.EventDevices) },
 		},
 	})
 	e.deliv = delivery.NewService(delivery.ServiceConfig{
 		Runtime: rt, Events: ev, Ops: ops, Policy: pol, Store: st, Identity: ident, Content: cs, History: hist,
 		Obs: obs, Logger: opts.Logger, DataDir: opts.DataDir, InboxDir: inboxDir, MigrationMode: opts.MigrationMode,
 		HasLANDestination: opts.LANDirectDestination != nil,
-		LocalDeviceInfo:   devices.NormalizeDeviceInfo(inDeviceInfo(opts.LocalDeviceInfo)),
+		LocalDeviceInfo:   devices.NormalizeDeviceInfo(opts.LocalDeviceInfo),
 		LocalCompat:       func() uint32 { return e.localSyncCompatibilityVersion },
 		Inbound:           e.recv, Relay: fleet, Plugins: reg,
 	})
@@ -298,17 +303,17 @@ func assembleEngine(
 		SyncPeerStates: e.deliv.SyncPeerStates, StopLANBinding: e.deliv.StopLANBinding,
 		StopLANPeer: e.deliv.StopLANPeer, RevokeRelayPeer: e.deliv.Relay.RevokePeer, RefreshLANDirect: e.deliv.RefreshLANDirect,
 		OnBindingRemovedLocked: func(b store.Binding) {
-			if b.InstanceID == string(BackendTailcat) {
-				e.recv.ForgetCatchupLocked(ids.Device(b.DeviceID))
+			if b.InstanceID == string(api.BackendTailcat) {
+				e.recv.ForgetCatchupLocked(api.DeviceID(b.DeviceID))
 			}
 		},
 		OnDeviceRevokedLocked: func(deviceID string) {
 			e.clip.ForgetPeerLocked(deviceID)
-			e.recv.ForgetCatchupLocked(ids.Device(deviceID))
+			e.recv.ForgetCatchupLocked(api.DeviceID(deviceID))
 		},
-		OnDeviceChanged:    func(id string) { commitObj("device", id, events.Devices) },
-		OnCandidateChanged: func(id string) { commitObj("candidate", id, events.Devices) },
-		OnChannelChanged:   func(id string) { commitObj("channel", id, events.Devices) },
+		OnDeviceChanged:    func(id string) { commitObj("device", id, api.EventDevices) },
+		OnCandidateChanged: func(id string) { commitObj("candidate", id, api.EventDevices) },
+		OnChannelChanged:   func(id string) { commitObj("channel", id, api.EventDevices) },
 		ChannelBackend:     e.deliv.ChannelBackendInfo,
 	})
 	e.dev.ConfigurePairing(devices.PairingConfig{
@@ -318,7 +323,7 @@ func assembleEngine(
 	e.sub = submission.NewService(submission.ServiceConfig{
 		Instance: instance, Runtime: rt, Events: ev, Ops: ops, Policy: pol, Content: cs, History: hist,
 		Devices: e.dev, Delivery: e.deliv, Plugins: reg, Obs: obs, Logger: opts.Logger,
-		NoPersistDefault: opts.noPersistDefault, CueEnabled: opts.CueEnabled, OnCueMatch: wrapCueMatch(opts.OnCueMatch),
+		NoPersistDefault: opts.noPersistDefault, CueEnabled: opts.CueEnabled, OnCueMatch: opts.OnCueMatch,
 		EvictHistory: e.maint.Evict, RecordHistoryEvictions: e.maint.RecordEvictions, EnqueueEnrichment: e.enrich.EnqueueCommit,
 	})
 	e.clip = clipboard.NewService(clipboard.ServiceConfig{
@@ -333,23 +338,23 @@ func assembleEngine(
 		OnChanged:  e.maint.Changed,
 		OnObserver: func(event string, objectIDs ...string) { reg.Chain.Notify(event, objectIDs...) },
 		OnDeletedAudit: func(id string) {
-			obs.RecordHistoryRemoval(obs.HistoryTrace(obs.Generation(), ids.History(id), nil), "")
+			obs.RecordHistoryRemoval(obs.HistoryTrace(obs.Generation(), api.HistoryID(id), nil), "")
 		},
 	})
 	e.deliv.SetBackendsLocked(append([]delivery.Backend(nil), opts.extraBackends...))
-	e.plugs = plugins.NewManager(plugins.ManagerConfig[delivery.Backend, syncpolicy.BackendSyncPolicy]{
+	e.plugs = plugins.NewManager(plugins.ManagerConfig[delivery.Backend, api.BackendSyncPolicy]{
 		Runtime: rt, Registry: reg, Store: st, DataDir: opts.DataDir, MaxSyncBackends: res.MaxSyncBackends,
 		Notify: opts.PluginNotify,
 		Host: e.deliv.PluginBackendHost(opts.extraBackends, e.dev, e.recv.ReceiveFromChannel,
 			func(hasBackend bool) {
 				if !hasBackend {
-					ev.Publish(nil, events.Capabilities)
+					ev.Publish(nil, api.EventCapabilities)
 					return
 				}
 				rt.AdvanceSettingsRevision()
-				ev.Publish(nil, events.Settings, events.Capabilities, events.Devices)
+				ev.Publish(nil, api.EventSettings, api.EventCapabilities, api.EventDevices)
 			},
-			func() { ev.Publish(nil, events.Capabilities, events.Devices) },
+			func() { ev.Publish(nil, api.EventCapabilities, api.EventDevices) },
 		),
 	})
 	e.ctrl = lifecycle.NewController(rt, lifecycle.ControllerHooks{
@@ -382,8 +387,8 @@ func assembleEngine(
 		StopOffersTimerLocked:   e.offers.StopTimerLocked,
 		StopInboxLocked:         e.recv.StopInboxLocked,
 		ClearInboxLocked:        e.recv.ClearInboxLocked,
-		CommitLifecycleLocked:   func() { ev.Publish(nil, events.Lifecycle) },
-		CommitRuntimeLocked:     func() { ev.Publish(nil, events.Runtime, events.Capabilities) },
+		CommitLifecycleLocked:   func() { ev.Publish(nil, api.EventLifecycle) },
+		CommitRuntimeLocked:     func() { ev.Publish(nil, api.EventRuntime, api.EventCapabilities) },
 		NotifyAppStarted:        func() { e.plugs.NotifyObservers(plugin.EventAppStarted, "") },
 		NotifyAppShutdown:       func() { e.plugs.NotifyObservers(plugin.EventAppShutdown, "") },
 		AcquirePluginChangeLock: reg.Changes.Lock,
@@ -449,8 +454,8 @@ func (e *Engine) Close(ctx context.Context) error {
 // Suspended closes all sessions and fails transfers in flight; active listens
 // and reconnects again. It does not grant OS permissions and is unrelated to
 // the sync.enabled setting, which keeps connections up.
-func (e *Engine) SetRuntimeState(ctx context.Context, state RuntimeState) error {
-	return publicError(e.ctrl.SetRuntimeState(ctx, lifecycle.RuntimeState(state)))
+func (e *Engine) SetRuntimeState(ctx context.Context, state api.RuntimeState) error {
+	return publicError(e.ctrl.SetRuntimeState(ctx, state))
 }
 
 // NotifyNetworkChanged tells the engine the host's network changed. It
@@ -465,12 +470,12 @@ func (e *Engine) NotifyNetworkChanged(ctx context.Context) error {
 // transport path where supported, tearing down half-open links, and resetting
 // backoff for disconnected targets). Empty deviceID refreshes all trusted
 // devices; a non-empty deviceID targets only that device.
-func (e *Engine) RefreshConnections(ctx context.Context, deviceID string) ([]Device, error) {
+func (e *Engine) RefreshConnections(ctx context.Context, deviceID string) ([]api.Device, error) {
 	result, err := e.dev.RefreshConnections(ctx, deviceID)
-	return convertList(result, outDevice), publicError(err)
+	return result, publicError(err)
 }
 
-func (e *Engine) capsLocked() lifecycle.Capabilities {
+func (e *Engine) capsLocked() api.Capabilities {
 	return e.pol.CapsLocked(e.rt.Phase(), e.rt.Mode(), e.deliv.BackendIDsLocked(), content.CoreFormats, textCapabilityFormats, imageCapabilityFormats)
 }
 
@@ -482,24 +487,24 @@ func (e *Engine) stateSnapshotLocked() (State, error) {
 	now := time.Now()
 	hrev, herr := e.st.HistoryRevision()
 	if herr != nil {
-		return State{}, fault.Retryable(fault.New(fault.Unavailable, "the history database failed"))
+		return State{}, fault.Retryable(fault.New(api.CodeUnavailable, "the history database failed"))
 	}
 	st := State{
 		HistoryRevision: hrev,
 		InstanceID:      InstanceID(e.instanceID),
 		Revision:        e.ev.Revision(),
-		Lifecycle:       Lifecycle(e.rt.Phase()),
-		Runtime:         RuntimeState(e.rt.Mode()),
-		Self:            Self{ID: DeviceID(e.ident.DeviceID()), Name: e.pol.SelfNameLocked()},
-		Settings:        outSettingsState(e.pol.SettingsLocked(e.rt.SettingsRevision())),
-		Capabilities:    outCapabilities(e.capsLocked()),
-		Devices:         convertList(devs, outDevice),
+		Lifecycle:       e.rt.Phase(),
+		Runtime:         e.rt.Mode(),
+		Self:            Self{ID: api.DeviceID(e.ident.DeviceID()), Name: e.pol.SelfNameLocked()},
+		Settings:        SettingsState{Revision: e.rt.SettingsRevision(), Value: Settings(e.pol.SettingsLocked())},
+		Capabilities:    e.capsLocked(),
+		Devices:         devs,
 		Operations:      convertList(operations.ListOperationsOldest(e.ops, now), outOperation),
-		Received:        convertList(e.recv.ReceivedLocked(now), outReceivedContent),
-		ActiveApply:     convertPtr(e.clip.ActiveApplyLocked(), outActiveApply),
+		Received:        e.recv.ReceivedLocked(now),
+		ActiveApply:     e.clip.ActiveApplyLocked(),
 	}
 	if c := e.offers.CodeLocked(now); c.Code != "" {
-		st.PairingCode = PairingCodeState{Active: true, ExpiresAtMs: c.Expires.UnixMilli()}
+		st.PairingCode = api.PairingCodeState{Active: true, ExpiresAtMs: c.Expires.UnixMilli()}
 	}
 	return st, nil
 }
@@ -537,8 +542,8 @@ func (s *Subscription) Next(ctx context.Context) (Event, error) {
 		InstanceID: s.instanceID,
 		Revision:   change.Revision,
 		AtMs:       change.AtMs,
-		Kind:       EventKind(change.Kind),
-		Objects:    convertList(change.Objects, func(v events.ObjectRef) ObjectRef { return ObjectRef(v) }),
+		Kind:       change.Kind,
+		Objects:    change.Objects,
 	}, nil
 }
 
@@ -551,9 +556,9 @@ func (s *Subscription) Close() error { return publicError(s.sub.Close()) }
 // content. "Sent" means every byte was written to the connection, nothing
 // more. Nothing is queued for devices that are offline, and nothing is
 // resent after a reconnect.
-func (e *Engine) SubmitContent(ctx context.Context, req SubmitRequest) (OperationID, error) {
+func (e *Engine) SubmitContent(ctx context.Context, req SubmitRequest) (api.OperationID, error) {
 	result, err := e.sub.SubmitContent(ctx, inSubmitRequest(req))
-	return OperationID(result), publicError(err)
+	return result, publicError(err)
 }
 
 // GetState returns a consistent snapshot without secrets (no pairing code, no
@@ -567,22 +572,22 @@ func (e *Engine) GetState(ctx context.Context) (State, error) {
 }
 
 // GetCapabilities returns the declared, supported and effective abilities.
-func (e *Engine) GetCapabilities(ctx context.Context) (Capabilities, error) {
-	return admitVal(ctx, e, lifecycle.AdmitQuery, func() (Capabilities, error) {
+func (e *Engine) GetCapabilities(ctx context.Context) (api.Capabilities, error) {
+	return admitVal(ctx, e, lifecycle.AdmitQuery, func() (api.Capabilities, error) {
 		e.rt.Lock()
 		defer e.rt.Unlock()
-		return outCapabilities(e.capsLocked()), nil
+		return e.capsLocked(), nil
 	})
 }
 
 // UpdateHostCapabilities replaces the host's declaration, for example after
 // the user grants a permission. It changes no trust and starts no clipboard
 // access.
-func (e *Engine) UpdateHostCapabilities(ctx context.Context, caps HostCapabilities) error {
-	return publicError(e.pol.UpdateHostCapabilities(ctx, e.rt, inHostCapabilities(caps), syncpolicy.UpdateHostHooks{
+func (e *Engine) UpdateHostCapabilities(ctx context.Context, caps api.HostCapabilities) error {
+	return publicError(e.pol.UpdateHostCapabilities(ctx, e.rt, caps, syncpolicy.UpdateHostHooks{
 		EmitCancelledApply:    e.clip.EmitCancelledApply,
 		InvalidateApplyLocked: e.clip.InvalidateApplyLocked,
-		CommitCapabilities:    func() { e.ev.Publish(nil, events.Capabilities) },
+		CommitCapabilities:    func() { e.ev.Publish(nil, api.EventCapabilities) },
 	}))
 }
 
@@ -591,7 +596,7 @@ func (e *Engine) UpdateHostCapabilities(ctx context.Context, caps HostCapabiliti
 // their next connection, a limit change applies to transfers that start
 // afterwards.
 func (e *Engine) UpdateSettings(ctx context.Context, req UpdateSettingsRequest) (SettingsState, error) {
-	result, err := e.pol.UpdateSettings(ctx, e.rt, inUpdateSettingsRequest(req), syncpolicy.UpdateSettingsHooks{
+	value, revision, err := e.pol.UpdateSettings(ctx, e.rt, req.ExpectedRevision, syncpolicy.Settings(req.Value), syncpolicy.UpdateSettingsHooks{
 		EmitCancelledApply:    e.clip.EmitCancelledApply,
 		LockHistoryWriter:     e.hist.Writer.Lock,
 		UnlockHistoryWriter:   e.hist.Writer.Unlock,
@@ -599,7 +604,7 @@ func (e *Engine) UpdateSettings(ctx context.Context, req UpdateSettingsRequest) 
 		SetStorageLimit:       e.cs.SetLimit,
 		StopLANOnPolicyLocked: e.deliv.StopLANOnPolicyChangeLocked,
 		InvalidateApplyLocked: e.clip.InvalidateApplyLocked,
-		CommitSettingsLocked:  func() { e.ev.Publish(nil, events.Settings, events.Capabilities) },
+		CommitSettingsLocked:  func() { e.ev.Publish(nil, api.EventSettings, api.EventCapabilities) },
 		AfterStorageChanged: func(storageChanged bool) {
 			if e.cs.Cache != nil {
 				e.maint.Cleanup()
@@ -615,7 +620,7 @@ func (e *Engine) UpdateSettings(ctx context.Context, req UpdateSettingsRequest) 
 			e.deliv.Relay.Reconcile()
 		},
 	})
-	return outSettingsState(result), publicError(err)
+	return SettingsState{Revision: revision, Value: Settings(value)}, publicError(err)
 }
 
 // Preserve nil selections. Some calls distinguish an omitted list from
@@ -629,16 +634,4 @@ func convertList[A, B any](src []A, convert func(A) B) []B {
 		dst[i] = convert(v)
 	}
 	return dst
-}
-
-func values[B, A ~string](src []A) []B {
-	return convertList(src, func(v A) B { return B(v) })
-}
-
-func convertPtr[A, B any](src *A, convert func(A) B) *B {
-	if src == nil {
-		return nil
-	}
-	dst := convert(*src)
-	return &dst
 }

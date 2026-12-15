@@ -19,6 +19,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	"github.com/uniclipboard/unic/internal/v1migration"
@@ -230,11 +231,11 @@ func TestProductionMigrationTags(t *testing.T) {
 	sourceID := src.ID()
 	need(t, src.Close())
 	expected := map[string][]string{"entry-text": {"Links", "builtin:code", "标签"}, "entry-duplicate": {"builtin:link"}, "entry-image": {"builtin:image"}, "entry-file": {"builtin:folder"}}
-	read := func(target string) map[string]engine.HistoryItem {
+	read := func(target string) map[string]engineapi.HistoryItem {
 		e, err := engine.New(ctx, engine.Options{DataDir: target, MigrationMode: true})
 		need(t, err)
 		defer func() { need(t, e.Close(ctx)) }()
-		items := map[string]engine.HistoryItem{}
+		items := map[string]engineapi.HistoryItem{}
 		for record := range expected {
 			id, known, err := e.LookupHistoryImport(ctx, sourceID, record)
 			need(t, err)
@@ -317,7 +318,7 @@ func TestProductionMigrationTags(t *testing.T) {
 				if len(page.Items) != 1 || page.Items[0].ID != string(initial[record].ID) {
 					t.Fatalf("filter %s: %+v", tag, page)
 				}
-				search, err := c.SearchHistory(ctx, engine.HistorySearchRequest{Query: engine.HistorySearchQuery{Tags: []string{tag}}})
+				search, err := c.SearchHistory(ctx, engine.HistorySearchRequest{Query: engineapi.HistorySearchQuery{Tags: []string{tag}}})
 				need(t, err)
 				if len(search.Hits) != 1 || search.Hits[0].Item.ID != string(initial[record].ID) {
 					t.Fatalf("search filter %s: %+v", tag, search)
@@ -331,7 +332,7 @@ func TestProductionMigrationTags(t *testing.T) {
 	old := filepath.Join(work, "old")
 	e, err := engine.New(ctx, engine.Options{DataDir: old, MigrationMode: true})
 	need(t, err)
-	unrelated, err := e.ImportHistory(ctx, engine.HistoryImportRequest{Source: "unrelated-source", RecordID: "unrelated-record", Tags: []string{"keep-existing"}, Content: engine.ContentInput{Representations: []engine.RepresentationInput{{MIME: "text/plain", Size: 8, Reader: strings.NewReader("existing")}}}})
+	unrelated, err := e.ImportHistory(ctx, engine.HistoryImportRequest{Source: "unrelated-source", RecordID: "unrelated-record", Tags: []string{"keep-existing"}, Content: engine.ContentInput{Representations: []engineapi.RepresentationInput{{MIME: "text/plain", Size: 8, Reader: strings.NewReader("existing")}}}})
 	need(t, err)
 	src, err = v1migration.Open(ctx, source, "fixture", []byte(f.Passphrase), nil)
 	need(t, err)
@@ -347,7 +348,7 @@ func TestProductionMigrationTags(t *testing.T) {
 			}
 			defer func() { need(t, reader.Close()) }()
 			if part.Name == "" {
-				req.Content.Representations = append(req.Content.Representations, engine.RepresentationInput{MIME: part.MIME, Size: part.Size, Reader: reader})
+				req.Content.Representations = append(req.Content.Representations, engineapi.RepresentationInput{MIME: part.MIME, Size: part.Size, Reader: reader})
 			} else {
 				req.Content.Files = append(req.Content.Files, engine.FileInput{Name: part.Name, MIME: part.MIME, Size: part.Size, Reader: reader})
 			}
@@ -516,7 +517,7 @@ INSERT INTO search_entry_tag VALUES('default','entry-image','favorited');`)
 	if favoriteReport["verified"] != float64(4) || favoriteReport["unsupported_tags"] != float64(0) {
 		t.Fatal(favoriteReport)
 	}
-	checkFavorites := func(dir string) map[string]engine.HistoryItem {
+	checkFavorites := func(dir string) map[string]engineapi.HistoryItem {
 		items := read(dir)
 		for record, tags := range expected {
 			want := slices.Clone(tags)
@@ -579,7 +580,7 @@ INSERT INTO search_entry_tag VALUES('default','entry-image','favorited');`)
 		if !policy.Config.History.AutoCleanup || policy.Config.History.RetentionDays != 180 || !slices.Equal(policy.Config.History.ExcludedTags, wantProtection) {
 			t.Fatalf("unexpected running cleanup policy: %+v", policy.Config.History)
 		}
-		favorites, err := c.SearchHistory(ctx, engine.HistorySearchRequest{Query: engine.HistorySearchQuery{Tags: []string{"favorite"}}})
+		favorites, err := c.SearchHistory(ctx, engine.HistorySearchRequest{Query: engineapi.HistorySearchQuery{Tags: []string{"favorite"}}})
 		need(t, err)
 		all, err := c.ListHistory(ctx, "", "")
 		need(t, err)

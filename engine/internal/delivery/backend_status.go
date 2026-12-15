@@ -36,9 +36,9 @@ func (s *Service) ListSyncBackends(ctx context.Context) ([]api.SyncBackendInfo, 
 		if status, ok := p.(interface{ RuntimeStatus() string }); ok {
 			state = status.RuntimeStatus()
 		}
-		if life != lifecycle.LifecycleRunning {
+		if life != api.LifecycleRunning {
 			state = "stopped"
-		} else if mode == lifecycle.RuntimeSuspended {
+		} else if mode == api.RuntimeSuspended {
 			state = "suspended"
 		}
 		_, pairing := p.(plugin.PeerPairing)

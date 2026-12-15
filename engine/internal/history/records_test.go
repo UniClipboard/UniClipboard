@@ -11,24 +11,24 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
-	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/internal/store"
 )
 
 type testPathSource struct{ path string }
 
-func (p testPathSource) Open(context.Context) (io.ReadCloser, content.FileMeta, error) {
+func (p testPathSource) Open(context.Context) (io.ReadCloser, api.FileMeta, error) {
 	f, err := os.Open(p.path)
 	if err != nil {
-		return nil, content.FileMeta{}, err
+		return nil, api.FileMeta{}, err
 	}
 	info, err := f.Stat()
 	if err != nil {
 		_ = f.Close()
-		return nil, content.FileMeta{}, err
+		return nil, api.FileMeta{}, err
 	}
-	return f, content.FileMeta{Size: info.Size(), Version: info.ModTime().UTC().Format(time.RFC3339Nano)}, nil
+	return f, api.FileMeta{Size: info.Size(), Version: info.ModTime().UTC().Format(time.RFC3339Nano)}, nil
 }
 
 func (p testPathSource) PersistentRef() string { return p.path }
@@ -150,7 +150,7 @@ func TestExpiryFollowsWallClockAndSweep(t *testing.T) {
 	dir := t.TempDir()
 	rec, cs, _ := newTestRecords(t, dir, nil)
 	h, err := cs.Import(context.Background(), content.Input{
-		Representations: []content.RepresentationInput{{MIME: "text/plain", Size: 7, Reader: strings.NewReader("expires")}},
+		Representations: []api.RepresentationInput{{MIME: "text/plain", Size: 7, Reader: strings.NewReader("expires")}},
 	}, 64<<20, nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -186,7 +186,7 @@ func TestExpiryFollowsWallClockAndSweep(t *testing.T) {
 	}
 	// Set clock forward: hidden immediately before sweep.
 	now = base.Add(2 * time.Hour)
-	if _, ferr := rec.Get(itemID, false); ferr == nil || ferr.Code != fault.NotFound {
+	if _, ferr := rec.Get(itemID, false); ferr == nil || ferr.Code != api.CodeNotFound {
 		t.Fatalf("clock set forward did not hide item: %v", ferr)
 	}
 	expired := NewMaintainer(MaintainerConfig{Records: rec}).SweepExpired()
@@ -195,7 +195,7 @@ func TestExpiryFollowsWallClockAndSweep(t *testing.T) {
 	}
 	// Moving the clock back after sweep does not resurrect the deleted item.
 	now = base
-	if _, ferr := rec.Get(itemID, false); ferr == nil || ferr.Code != fault.NotFound {
+	if _, ferr := rec.Get(itemID, false); ferr == nil || ferr.Code != api.CodeNotFound {
 		t.Fatalf("deleted record reappeared after clock reset: %v", ferr)
 	}
 }
@@ -225,7 +225,7 @@ func TestFullDiskFailsPrepareWithRetryableError(t *testing.T) {
 		ContentType: "files",
 		OriginKind:  "explicit",
 	})
-	if ferr == nil || ferr.Code != fault.ResourceExhausted || !ferr.Retryable {
+	if ferr == nil || ferr.Code != api.CodeResourceExhausted || !ferr.Retryable {
 		t.Fatalf("Prepare on ENOSPC = %v, want retryable resource_exhausted", ferr)
 	}
 	if ents, err := os.ReadDir(rec.Dir); err != nil || len(ents) != 0 {
@@ -253,7 +253,7 @@ func TestCommitPreparedDetachesLargeBlobFromHeap(t *testing.T) {
 	rec, cs, _ := newTestRecords(t, dir, nil)
 	payload := bytes.Repeat([]byte("img-"), (InlineMaxBytes+64<<10)/4)
 	h, err := cs.Import(context.Background(), content.Input{
-		Representations: []content.RepresentationInput{{MIME: "text/plain", Size: int64(len(payload)), Reader: bytes.NewReader(payload)}},
+		Representations: []api.RepresentationInput{{MIME: "text/plain", Size: int64(len(payload)), Reader: bytes.NewReader(payload)}},
 	}, 64<<20, nil, nil)
 	if err != nil {
 		t.Fatal(err)

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/plugin"
 )
 
@@ -17,8 +18,8 @@ func channelNode(t *testing.T, b *storeBackend) node {
 	return n
 }
 
-func addCh(t *testing.T, n node, id string) Channel {
-	c, err := n.e.AddChannel(bg, AddChannelRequest{BackendID: PluginID(id), RemoteContext: []byte("group-secret-" + id), ReportedName: "WeType"})
+func addCh(t *testing.T, n node, id string) api.Channel {
+	c, err := n.e.AddChannel(bg, api.AddChannelRequest{BackendID: api.PluginID(id), RemoteContext: []byte("group-secret-" + id), ReportedName: "WeType"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,13 +29,13 @@ func addCh(t *testing.T, n node, id string) Channel {
 func TestChannelLifecycleAndMixedList(t *testing.T) {
 	n := channelNode(t, &storeBackend{id: "test.wx"})
 	c := addCh(t, n, "test.wx")
-	if !c.Enabled || !c.AutoApply || c.TargetKind != TargetGroup || c.RemoteRevocation {
+	if !c.Enabled || !c.AutoApply || c.TargetKind != api.TargetGroup || c.RemoteRevocation {
 		t.Fatalf("defaults: %+v", c)
 	}
 	if again := addCh(t, n, "test.wx"); again.ID != c.ID {
 		t.Fatal("same remote context must return the same channel")
 	}
-	if _, err := n.e.AddChannel(bg, AddChannelRequest{BackendID: "nope", RemoteContext: []byte("x"), ReportedName: "n"}); !errors.Is(err, &Error{Code: CodeNotFound}) && err == nil {
+	if _, err := n.e.AddChannel(bg, api.AddChannelRequest{BackendID: "nope", RemoteContext: []byte("x"), ReportedName: "n"}); !errors.Is(err, &Error{Code: api.CodeNotFound}) && err == nil {
 		t.Fatal("unknown backend must fail")
 	}
 	r, err := n.e.RenameChannel(bg, RenameChannelRequest{ID: c.ID, ExpectedRevision: c.Revision, Name: "Phone group"})
@@ -50,7 +51,7 @@ func TestChannelLifecycleAndMixedList(t *testing.T) {
 	}
 	var chans int
 	for _, p := range ps {
-		if p.Kind == PeerChannel && p.Channel != nil && p.Device == nil {
+		if p.Kind == api.PeerChannel && p.Channel != nil && p.Device == nil {
 			chans++
 		}
 	}
@@ -64,28 +65,28 @@ func TestChannelGatesSending(t *testing.T) {
 	n := channelNode(t, b)
 	send := func(id string) SubmissionResult {
 		h := importText(t, n.e, id)
-		r, err := n.e.CommitContent(bg, CommitRequest{RequestID: RequestID(id), LeaseID: h.LeaseID})
+		r, err := n.e.CommitContent(bg, api.CommitRequest{RequestID: api.RequestID(id), LeaseID: h.LeaseID})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return r
 	}
-	if r := send("none"); r.SyncDisposition == SyncQueued {
+	if r := send("none"); r.SyncDisposition == api.SyncQueued {
 		t.Fatalf("no channel: nothing to send: %+v", r)
 	}
 	c := addCh(t, n, "test.wx")
 	r := send("one")
-	if r.SyncDisposition != SyncQueued {
+	if r.SyncDisposition != api.SyncQueued {
 		t.Fatalf("%+v", r)
 	}
-	if op, _ := n.e.GetOperation(bg, r.OperationID); len(op.Targets) != 1 || op.Targets[0].TargetKind != TargetGroup || op.Targets[0].TargetID != c.ID {
+	if op, _ := n.e.GetOperation(bg, r.OperationID); len(op.Targets) != 1 || op.Targets[0].TargetKind != api.TargetGroup || op.Targets[0].TargetID != c.ID {
 		t.Fatalf("one group target expected: %+v", op.Targets)
 	}
 	d, err := n.e.SetChannelEnabled(bg, SetChannelEnabledRequest{ID: c.ID, ExpectedRevision: c.Revision, Enabled: false})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r := send("off"); r.SyncDisposition == SyncQueued {
+	if r := send("off"); r.SyncDisposition == api.SyncQueued {
 		t.Fatalf("disabled channel must not be offered: %+v", r)
 	}
 	b.mu.Lock()
@@ -163,7 +164,7 @@ func TestChannelReceive(t *testing.T) {
 	if len(rs) != 1 || rs[0].ChannelID != c.ID || rs[0].PeerID != "" || !rs[0].AutoApply {
 		t.Fatalf("received = %+v", rs)
 	}
-	page, err := n.e.ListHistory(bg, ListHistoryRequest{Filter: HistoryFilter{OriginKinds: []HistoryOriginKind{OriginKindExternal}}})
+	page, err := n.e.ListHistory(bg, ListHistoryRequest{Filter: api.HistoryFilter{OriginKinds: []api.HistoryOriginKind{api.OriginKindExternal}}})
 	if err != nil || len(page.Items) != 1 || page.Items[0].Origin.PluginID != "test.wx" || page.Items[0].Origin.DeviceID != "" {
 		t.Fatalf("history = %+v %v", page, err)
 	}

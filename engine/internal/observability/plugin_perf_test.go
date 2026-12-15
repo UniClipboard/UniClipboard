@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/procmetrics"
 	"github.com/uniclipboard/unic/plugin"
 )
@@ -35,7 +36,7 @@ func (f fakeBuiltinPlugin) Start(context.Context) error                         
 func (f fakeBuiltinPlugin) Close(context.Context) error                            { return nil }
 
 func TestPluginPerfSamplingAndFiltering(t *testing.T) {
-	obs, err := Open(Config{Audit: &AuditOptions{Disabled: true}})
+	obs, err := Open(Config{Audit: &api.AuditOptions{Disabled: true}})
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}

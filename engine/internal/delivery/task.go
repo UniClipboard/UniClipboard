@@ -8,7 +8,7 @@ import (
 
 	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
-	"github.com/uniclipboard/unic/engine/internal/ids"
+	"github.com/uniclipboard/unic/engine/internal/operations"
 )
 
 // Result groups target states by how they contribute to a send. Partial is
@@ -48,24 +48,24 @@ func (c Counts) Result() Result {
 
 var phaseOutcomes = [...]struct {
 	phase   string
-	outcome Outcome
+	outcome api.Outcome
 }{
 	Queued:     {"queued", ""},
 	Sending:    {"sending", ""},
-	Sent:       {"completed", OutcomeSuccess},
-	Failed:     {"completed", OutcomeFailed},
-	Superseded: {"completed", OutcomeSuperseded},
-	Partial:    {"completed", OutcomePartial},
+	Sent:       {"completed", api.OutcomeSuccess},
+	Failed:     {"completed", api.OutcomeFailed},
+	Superseded: {"completed", api.OutcomeSuperseded},
+	Partial:    {"completed", api.OutcomePartial},
 }
 
 // PhaseAndOutcome maps Delivery's aggregate Result to the public phase and
 // terminal outcome strings.
-func PhaseAndOutcome(result Result) (phase string, outcome Outcome) {
+func PhaseAndOutcome(result Result) (phase string, outcome api.Outcome) {
 	if int(result) < len(phaseOutcomes) {
 		po := phaseOutcomes[result]
 		return po.phase, po.outcome
 	}
-	return "completed", OutcomeFailed
+	return "completed", api.OutcomeFailed
 }
 
 // Task owns a send's ordered target list and state transitions until the
@@ -119,9 +119,9 @@ func (t *Task) Register(target Target) bool {
 		t.index = make(map[key]location)
 	}
 	t.index[k] = location{index: len(t.targets)}
-	status := TargetStatus{BackendID: k.Backend, TargetKind: k.Kind, TargetID: k.ID, State: TargetQueued}
+	status := TargetStatus{BackendID: k.Backend, TargetKind: k.Kind, TargetID: k.ID, State: api.TargetQueued}
 	if k.Kind == api.TargetDevice {
-		status.PeerID = ids.Device(k.ID)
+		status.PeerID = api.DeviceID(k.ID)
 	}
 	t.targets = append(t.targets, status)
 	t.counts[Queued]++
@@ -139,11 +139,11 @@ func (t *Task) Seal() Result {
 // can accompany bytes or a terminal state. Relay storage and remote delivery
 // retain their different meanings throughout the operation.
 type Update struct {
-	Route    TransportRoute
+	Route    api.TransportRoute
 	Path     string
-	Progress *TransferProgress
-	Receipt  ReceiptStage
-	State    TargetState
+	Progress *api.TransferProgress
+	Receipt  api.ReceiptStage
+	State    api.TargetState
 	Cause    error
 }
 
@@ -160,7 +160,7 @@ type Change struct {
 func (t *Task) Apply(target Target, u Update, now time.Time, env Environment) Change {
 	k := target.identity()
 	loc, ok := t.index[k]
-	if !ok || t.targets[loc.index].State.Final() {
+	if !ok || operations.Final(t.targets[loc.index].State) {
 		return Change{}
 	}
 	status := &t.targets[loc.index]
@@ -197,10 +197,10 @@ func (t *Task) applyState(status *TargetStatus, u Update, env Environment) Resul
 	t.counts[targetResult(status.State)]--
 	t.counts[targetResult(u.State)]++
 	status.State = u.State
-	if u.State == TargetFailed || (u.State == TargetDiscarded && u.Cause != nil) {
+	if u.State == api.TargetFailed || (u.State == api.TargetDiscarded && u.Cause != nil) {
 		status.Error = env.Failure(u.Cause)
 	}
-	if (u.State == TargetSent || u.State == TargetDiscarded) && status.Progress != nil {
+	if (u.State == api.TargetSent || u.State == api.TargetDiscarded) && status.Progress != nil {
 		status.Progress.BytesSent = status.Progress.TotalBytes
 	}
 	res := t.counts.Result()
@@ -210,7 +210,7 @@ func (t *Task) applyState(status *TargetStatus, u Update, env Environment) Resul
 	return res
 }
 
-func advanceTargetProgress(s *TargetStatus, p *TransferProgress) bool {
+func advanceTargetProgress(s *TargetStatus, p *api.TransferProgress) bool {
 	var previous int64
 	if s.Progress != nil {
 		previous = s.Progress.BytesSent
@@ -224,24 +224,24 @@ func advanceTargetProgress(s *TargetStatus, p *TransferProgress) bool {
 
 func (t *Task) selectRoute(k key, loc location, u Update) string {
 	switch {
-	case u.Path != "" || u.Route == RouteRelay || u.Route == RouteLANDirect:
+	case u.Path != "" || u.Route == api.RouteRelay || u.Route == api.RouteLANDirect:
 		loc.path = u.Path
 		t.index[k] = loc
-	case u.Route == RouteHybrid:
+	case u.Route == api.RouteHybrid:
 		return loc.path
 	}
 	return u.Path
 }
 
 // ResolvePath caches late audit evidence only while that same route is live.
-func (t *Task) ResolvePath(target Target, route TransportRoute, path string) {
+func (t *Task) ResolvePath(target Target, route api.TransportRoute, path string) {
 	k := target.identity()
 	loc, ok := t.index[k]
 	if !ok {
 		return
 	}
 	s := &t.targets[loc.index]
-	if loc.path == "" && s.TransportRoute == route && !s.State.Final() {
+	if loc.path == "" && s.TransportRoute == route && !operations.Final(s.State) {
 		loc.path = path
 		t.index[k] = loc
 	}

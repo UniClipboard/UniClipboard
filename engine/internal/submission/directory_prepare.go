@@ -23,7 +23,7 @@ var errDirectoryCrossNetworkLimit = policy.CrossNetworkFileLimitError()
 
 // AutomaticDirectory reports whether a clipboard directory reference should
 // start asynchronous cross-network snapshot preparation.
-func AutomaticDirectory(localOnly bool, sy policy.SyncSettings) bool {
+func AutomaticDirectory(localOnly bool, sy api.SyncSettings) bool {
 	return !localOnly && sy.Enabled && sy.Files && sy.Automatic && sy.Directories.Automatic
 }
 
@@ -36,20 +36,20 @@ type directoryScan struct {
 	probe    *directoryProbe
 	active   content.DirectoryFile
 	digest   hash.Hash
-	limits   policy.TransferLimits
+	limits   api.Limits
 	budget   int64
 	total    int64
 }
 
 func (s *directoryScan) addRoot(p *content.Part) *fault.Error {
-	if p.Desc.Kind != content.PartFile {
-		return fault.New(fault.Unsupported, "directory selections cannot contain alternate formats")
+	if p.Desc.Kind != api.PartFile {
+		return fault.New(api.CodeUnsupported, "directory selections cannot contain alternate formats")
 	}
 	src, isDir := p.Source.(content.DirectorySource)
 	s.manifest.Roots = append(s.manifest.Roots, directory.Root{Name: p.Desc.Name, Directory: isDir})
 	if !isDir {
 		if p.Desc.MIME == directory.ReferenceMIME {
-			return fault.New(fault.Unsupported, "directory source adapter unavailable")
+			return fault.New(api.CodeUnsupported, "directory source adapter unavailable")
 		}
 		return s.add(content.DirectoryEntry{Size: p.Desc.Size, Source: p.Source}, &p.Meta)
 	}
@@ -69,29 +69,29 @@ func (s *directoryScan) addRoot(p *content.Part) *fault.Error {
 // Placeholder digests have the exact encoded length of the final SHA-256.
 var pendingDirectoryHash = hex.EncodeToString(make([]byte, sha256.Size))
 
-func (s *directoryScan) add(entry content.DirectoryEntry, expected *content.FileMeta) *fault.Error {
+func (s *directoryScan) add(entry content.DirectoryEntry, expected *api.FileMeta) *fault.Error {
 	m := &s.manifest
 	if len(m.Entries) >= directory.MaxEntries {
-		return fault.New(fault.LimitExceeded, "too many directory entries")
+		return fault.New(api.CodeLimitExceeded, "too many directory entries")
 	}
 	v := directory.Entry{Root: len(m.Roots) - 1, Path: entry.Path, Directory: entry.Directory, Size: entry.Size}
 	if !entry.Directory {
 		switch {
 		case entry.Source == nil:
-			return fault.New(fault.Unsupported, "selection source is unavailable")
+			return fault.New(api.CodeUnsupported, "selection source is unavailable")
 		case entry.Size > s.budget-s.total:
 			return errDirectoryCrossNetworkLimit
-		case len(s.files) >= directory.MaxFiles || entry.Size > s.limits.FileByteLimit() || entry.Size < 0:
-			return fault.New(fault.LimitExceeded, "directory file limit exceeded")
+		case len(s.files) >= directory.MaxFiles || entry.Size > policy.FileByteLimit(s.limits) || entry.Size < 0:
+			return fault.New(api.CodeLimitExceeded, "directory file limit exceeded")
 		case entry.Size > s.limits.MaxTotalBytes-s.total:
-			return fault.New(fault.LimitExceeded, "directory total limit exceeded")
+			return fault.New(api.CodeLimitExceeded, "directory total limit exceeded")
 		}
 		meta, err := content.DirectoryFileMeta(s.ctx, entry.Source, expected)
 		if err != nil {
 			return content.SourceErr(s.ctx, err)
 		}
 		if meta.Size != entry.Size {
-			return fault.New(fault.SourceChanged, "source changed during preparation")
+			return fault.New(api.CodeSourceChanged, "source changed during preparation")
 		}
 		s.total += entry.Size
 		v.File, v.SHA256 = len(s.files), pendingDirectoryHash
@@ -111,7 +111,7 @@ func (s *directoryScan) add(entry content.DirectoryEntry, expected *content.File
 type snapshotReader struct {
 	scan     *directoryScan
 	source   content.FileSource
-	expected content.FileMeta
+	expected api.FileMeta
 	entry    int
 	end      error
 }
@@ -153,14 +153,14 @@ func (s *directoryScan) input(source *content.SourceApplication) (content.Input,
 		sizes[i] = file.Size
 	}
 	if err := m.Validate(sizes); err != nil {
-		return content.Input{}, fault.New(fault.InvalidArgument, "invalid selected directory structure")
+		return content.Input{}, fault.New(api.CodeInvalidArgument, "invalid selected directory structure")
 	}
 	initial, _ := json.Marshal(m)
 	if len(initial) > directory.MaxManifest {
-		return content.Input{}, fault.New(fault.LimitExceeded, "directory manifest limit exceeded")
+		return content.Input{}, fault.New(api.CodeLimitExceeded, "directory manifest limit exceeded")
 	}
 	return content.Input{
-		Representations:   []content.RepresentationInput{{MIME: directory.MIME, Size: int64(len(initial)), Reader: bytes.NewReader(initial)}},
+		Representations:   []api.RepresentationInput{{MIME: directory.MIME, Size: int64(len(initial)), Reader: bytes.NewReader(initial)}},
 		SourceApplication: source,
 		Files:             s.files,
 	}, nil
@@ -184,9 +184,9 @@ func (s *Service) prepareDirectory(ctx context.Context, c *content.Object, entry
 	s.rt.Unlock()
 	switch {
 	case !sy.Enabled || !sy.Files:
-		return nil, fault.New(fault.SyncDisabled, "directory send is disabled")
+		return nil, fault.New(api.CodeSyncDisabled, "directory send is disabled")
 	case !allowed:
-		return nil, fault.New(fault.SyncDisabled, "directory send is disabled by backend policy")
+		return nil, fault.New(api.CodeSyncDisabled, "directory send is disabled by backend policy")
 	case scan.budget == 0:
 		return nil, errDirectoryCrossNetworkLimit
 	}
@@ -195,7 +195,7 @@ func (s *Service) prepareDirectory(ctx context.Context, c *content.Object, entry
 		return nil, fault.Context(err)
 	}
 	if len(c.Parts) > directory.MaxRoots {
-		return nil, fault.New(fault.LimitExceeded, "too many selected roots")
+		return nil, fault.New(api.CodeLimitExceeded, "too many selected roots")
 	}
 	for _, p := range c.Parts {
 		if err := scan.addRoot(p); err != nil {
@@ -224,7 +224,7 @@ func (s *Service) importDirectory(scan *directoryScan, in content.Input) (*conte
 	defer func() { _ = s.cs.Release(h.LeaseID) }()
 	for _, listing := range scan.listings {
 		if listing.Verify == nil {
-			return nil, fault.New(fault.InvalidArgument, "invalid directory listing")
+			return nil, fault.New(api.CodeInvalidArgument, "invalid directory listing")
 		}
 		if err := listing.Verify(ctx); err != nil {
 			return nil, content.SourceErr(ctx, err)

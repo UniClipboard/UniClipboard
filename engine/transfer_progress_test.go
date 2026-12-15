@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/ids"
-	"github.com/uniclipboard/unic/engine/internal/operations"
 	"github.com/uniclipboard/unic/internal/plugins/tailcat"
 
 	peersess "github.com/uniclipboard/unic/internal/session"
@@ -112,9 +112,9 @@ func newNodeWithPlugin(t *testing.T, p plugin.Plugin) node {
 	return node{e: e, dir: dir}
 }
 
-func approvePendingDevice(t *testing.T, e *Engine, peerID ids.Device) {
+func approvePendingDevice(t *testing.T, e *Engine, peerID api.DeviceID) {
 	t.Helper()
-	var dev Device
+	var dev api.Device
 	eventually(t, "pending device", func() bool {
 		d, err := e.GetDevice(bg, string(peerID))
 		if err == nil && len(d.Bindings) > 0 {
@@ -123,13 +123,13 @@ func approvePendingDevice(t *testing.T, e *Engine, peerID ids.Device) {
 		}
 		return false
 	})
-	bindings := make([]BindingRequest, 0, len(dev.Bindings))
+	bindings := make([]api.BindingRequest, 0, len(dev.Bindings))
 	for _, b := range dev.Bindings {
-		if b.State == BindingPending {
-			bindings = append(bindings, BindingRequest{ID: b.ID, ExpectedRevision: b.Revision})
+		if b.State == api.BindingPending {
+			bindings = append(bindings, api.BindingRequest{ID: b.ID, ExpectedRevision: b.Revision})
 		}
 	}
-	if _, err := e.ApproveDevice(bg, ApproveDeviceRequest{
+	if _, err := e.ApproveDevice(bg, api.ApproveDeviceRequest{
 		ID:                  dev.ID,
 		ExpectedRevision:    dev.Revision,
 		ExpectedFingerprint: dev.Fingerprint,
@@ -139,7 +139,7 @@ func approvePendingDevice(t *testing.T, e *Engine, peerID ids.Device) {
 	}
 }
 
-func waitPeerConnected(t *testing.T, e *Engine, peerID ids.Device) {
+func waitPeerConnected(t *testing.T, e *Engine, peerID api.DeviceID) {
 	t.Helper()
 	eventually(t, "peer connected", func() bool {
 		d, err := e.GetDevice(bg, string(peerID))
@@ -147,7 +147,7 @@ func waitPeerConnected(t *testing.T, e *Engine, peerID ids.Device) {
 			return false
 		}
 		for _, b := range d.Bindings {
-			if b.Connection == Connected {
+			if b.Connection == api.Connected {
 				return true
 			}
 		}
@@ -161,15 +161,15 @@ func pairCustomPair(t *testing.T, a, b node) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	op, err := a.e.JoinByTicket(bg, JoinTicketRequest{RequestID: RequestID(ids.Hex(8)), Ticket: tk.Ticket})
+	op, err := a.e.JoinByTicket(bg, JoinTicketRequest{RequestID: api.RequestID(ids.Hex(8)), Ticket: tk.Ticket})
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitOp(t, a.e, op, PhaseSucceeded)
-	approvePendingDevice(t, b.e, ids.Device(selfID(a.e)))
-	approvePendingDevice(t, a.e, ids.Device(selfID(b.e)))
-	waitPeerConnected(t, a.e, ids.Device(selfID(b.e)))
-	waitPeerConnected(t, b.e, ids.Device(selfID(a.e)))
+	waitOp(t, a.e, op, api.PhaseSucceeded)
+	approvePendingDevice(t, b.e, selfID(a.e))
+	approvePendingDevice(t, a.e, selfID(b.e))
+	waitPeerConnected(t, a.e, selfID(b.e))
+	waitPeerConnected(t, b.e, selfID(a.e))
 }
 
 func TestTransferProgressAndRemoteReceiptEndToEnd(t *testing.T) {
@@ -198,7 +198,7 @@ func TestTransferProgressAndRemoteReceiptEndToEnd(t *testing.T) {
 	}
 	defer func() { _ = a.e.ReleaseContent(bg, h.LeaseID) }()
 
-	res, err := a.e.CommitContent(bg, CommitRequest{RequestID: "prog-e2e-1", LeaseID: h.LeaseID})
+	res, err := a.e.CommitContent(bg, api.CommitRequest{RequestID: "prog-e2e-1", LeaseID: h.LeaseID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,11 +210,11 @@ func TestTransferProgressAndRemoteReceiptEndToEnd(t *testing.T) {
 	if op.HistoryID != res.HistoryID {
 		t.Fatalf("op.HistoryID = %q, want %q", op.HistoryID, res.HistoryID)
 	}
-	if op.Outcome != OutcomeSuccess || len(op.Targets) != 1 {
+	if op.Outcome != api.OutcomeSuccess || len(op.Targets) != 1 {
 		t.Fatalf("op = %+v, want success with 1 target", op)
 	}
 	tgt := op.Targets[0]
-	if tgt.State != TargetSent || tgt.ReceiptStage != ReceiptStageRemoteReceived {
+	if tgt.State != api.TargetSent || tgt.ReceiptStage != api.ReceiptStageRemoteReceived {
 		t.Fatalf("target = %+v, want sent + remote_received", tgt)
 	}
 	if tgt.Progress == nil || tgt.Progress.BytesSent != int64(len(payload)) || tgt.Progress.TotalBytes != int64(len(payload)) {
@@ -270,7 +270,7 @@ func TestBidirectionalConcurrentLargeFileTransferNoDeadlock(t *testing.T) {
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		r, err := a.e.CommitContent(bg, CommitRequest{RequestID: "bidir-a", LeaseID: ha.LeaseID})
+		r, err := a.e.CommitContent(bg, api.CommitRequest{RequestID: "bidir-a", LeaseID: ha.LeaseID})
 		if err != nil {
 			errA = err
 			return
@@ -279,7 +279,7 @@ func TestBidirectionalConcurrentLargeFileTransferNoDeadlock(t *testing.T) {
 	}()
 	go func() {
 		defer wg.Done()
-		r, err := b.e.CommitContent(bg, CommitRequest{RequestID: "bidir-b", LeaseID: hb.LeaseID})
+		r, err := b.e.CommitContent(bg, api.CommitRequest{RequestID: "bidir-b", LeaseID: hb.LeaseID})
 		if err != nil {
 			errB = err
 			return
@@ -291,10 +291,10 @@ func TestBidirectionalConcurrentLargeFileTransferNoDeadlock(t *testing.T) {
 	if errA != nil || errB != nil {
 		t.Fatalf("commit errors: a=%v b=%v", errA, errB)
 	}
-	if opA.Outcome != OutcomeSuccess || opA.Targets[0].ReceiptStage != ReceiptStageRemoteReceived {
+	if opA.Outcome != api.OutcomeSuccess || opA.Targets[0].ReceiptStage != api.ReceiptStageRemoteReceived {
 		t.Fatalf("opA = %+v, want success/remote_received", opA)
 	}
-	if opB.Outcome != OutcomeSuccess || opB.Targets[0].ReceiptStage != ReceiptStageRemoteReceived {
+	if opB.Outcome != api.OutcomeSuccess || opB.Targets[0].ReceiptStage != api.ReceiptStageRemoteReceived {
 		t.Fatalf("opB = %+v, want success/remote_received", opB)
 	}
 	if got := sha256.Sum256([]byte(readReceiptPart(t, b.e, received(b.e)[0], 0))); got != hashA {
@@ -322,21 +322,21 @@ func TestRemoteDiscardedMapsToTargetDiscarded(t *testing.T) {
 	}
 	defer func() { _ = a.e.ReleaseContent(bg, h.LeaseID) }()
 
-	res, err := a.e.CommitContent(bg, CommitRequest{RequestID: "discard-1", LeaseID: h.LeaseID})
+	res, err := a.e.CommitContent(bg, api.CommitRequest{RequestID: "discard-1", LeaseID: h.LeaseID})
 	if err != nil {
 		t.Fatal(err)
 	}
 	op := waitSend(t, a.e, res.OperationID)
-	if op.Outcome != OutcomeFailed || len(op.Targets) != 1 {
+	if op.Outcome != api.OutcomeFailed || len(op.Targets) != 1 {
 		t.Fatalf("op = %+v, want failed (discarded must not be OutcomeSuccess)", op)
 	}
-	if op.Targets[0].State != TargetDiscarded || op.Targets[0].ReceiptStage != ReceiptStageRemoteDiscarded {
+	if op.Targets[0].State != api.TargetDiscarded || op.Targets[0].ReceiptStage != api.ReceiptStageRemoteDiscarded {
 		t.Fatalf("target = %+v, want discarded/remote_discarded", op.Targets[0])
 	}
 
 	// Session must remain alive and deliver subsequent allowed text cleanly.
 	op2 := sendText(t, a, b, "after-discard")
-	if op2.Outcome != OutcomeSuccess || op2.Targets[0].ReceiptStage != ReceiptStageRemoteReceived {
+	if op2.Outcome != api.OutcomeSuccess || op2.Targets[0].ReceiptStage != api.ReceiptStageRemoteReceived {
 		t.Fatalf("subsequent send = %+v, want success/remote_received", op2)
 	}
 	waitReceived(t, b.e, 1)
@@ -345,10 +345,10 @@ func TestRemoteDiscardedMapsToTargetDiscarded(t *testing.T) {
 func TestLegacyPeerWithoutClipAckFallsBackToLocalWritten(t *testing.T) {
 	a, b := pairedCustomNodes(t, peersess.Config{}, peersess.Config{DisableClipAck: true})
 	op := sendText(t, a, b, "hello-legacy")
-	if op.Outcome != OutcomeSuccess || len(op.Targets) != 1 {
+	if op.Outcome != api.OutcomeSuccess || len(op.Targets) != 1 {
 		t.Fatalf("op = %+v, want success", op)
 	}
-	if op.Targets[0].State != TargetSent || op.Targets[0].ReceiptStage != ReceiptStageLocalWritten {
+	if op.Targets[0].State != api.TargetSent || op.Targets[0].ReceiptStage != api.ReceiptStageLocalWritten {
 		t.Fatalf("target = %+v, want sent/local_written for legacy peer", op.Targets[0])
 	}
 	waitReceived(t, b.e, 1)
@@ -370,14 +370,14 @@ func TestAckTimeoutPreservesLocalWrittenUncertainOutcome(t *testing.T) {
 		t.Fatal(err)
 	}
 	op := waitSend(t, a.e, id)
-	if op.Outcome != OutcomeFailed || len(op.Targets) != 1 {
+	if op.Outcome != api.OutcomeFailed || len(op.Targets) != 1 {
 		t.Fatalf("op = %+v, want failed on ACK timeout", op)
 	}
 	tgt := op.Targets[0]
-	if tgt.State != TargetFailed || tgt.Error == nil || tgt.Error.Code != CodeTimeout {
+	if tgt.State != api.TargetFailed || tgt.Error == nil || tgt.Error.Code != api.CodeTimeout {
 		t.Fatalf("target = %+v, want failed/timeout", tgt)
 	}
-	if tgt.ReceiptStage != ReceiptStageLocalWritten {
+	if tgt.ReceiptStage != api.ReceiptStageLocalWritten {
 		t.Fatalf("target.ReceiptStage = %q, want local_written (uncertain remote outcome)", tgt.ReceiptStage)
 	}
 	if tgt.Progress == nil || tgt.Progress.BytesSent != tgt.Progress.TotalBytes {
@@ -404,7 +404,7 @@ func TestRevocationCancelsAckWaitImmediately(t *testing.T) {
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		op, err := a.e.GetOperation(bg, id)
-		if err == nil && len(op.Targets) == 1 && op.Targets[0].State == TargetSending && op.Targets[0].ReceiptStage == ReceiptStageLocalWritten {
+		if err == nil && len(op.Targets) == 1 && op.Targets[0].State == api.TargetSending && op.Targets[0].ReceiptStage == api.ReceiptStageLocalWritten {
 			break
 		}
 		time.Sleep(15 * time.Millisecond)
@@ -422,7 +422,7 @@ func TestRevocationCancelsAckWaitImmediately(t *testing.T) {
 		t.Fatalf("UnpairDevice took %v while waiting for clip_ack, want immediate cancellation", elapsed)
 	}
 	op := waitSend(t, a.e, id)
-	if op.Outcome != OutcomeFailed {
+	if op.Outcome != api.OutcomeFailed {
 		t.Fatalf("op = %+v, want failed after unpair", op)
 	}
 }
@@ -436,24 +436,24 @@ func TestProgressEventsAreThrottled(t *testing.T) {
 	}
 	defer func() { _ = sub.Close() }()
 
-	k := delivery.Target{Backend: BackendTailcat, Kind: TargetDevice, ID: "peer-1"}
+	k := delivery.Target{Backend: api.BackendTailcat, Kind: api.TargetDevice, ID: "peer-1"}
 	n.e.rt.Lock()
 	o, gerr := n.e.deliv.ReserveSendLocked("req-throttle", false)
 	if gerr != nil {
 		n.e.rt.Unlock()
 		t.Fatal(gerr)
 	}
-	o.Op.Phase = operations.PhaseSending
+	o.Op.Phase = api.PhaseSending
 	o.Send.Register(k)
-	o.Send.Apply(k, delivery.Update{State: delivery.TargetSending}, time.Now(), delivery.Environment{SyncEnabled: true})
+	o.Send.Apply(k, delivery.Update{State: api.TargetSending}, time.Now(), delivery.Environment{SyncEnabled: true})
 	h := delivery.NewDispatch(n.e.deliv, delivery.DispatchRequest{}, nil, "", "", o)
 	n.e.rt.Unlock()
 
 	for i := int64(1); i <= 500; i++ {
-		h.Report(k, delivery.Update{Progress: &delivery.TransferProgress{BytesSent: i * 1024, TotalBytes: 500 * 1024, PartCount: 1}})
+		h.Report(k, delivery.Update{Progress: &api.TransferProgress{BytesSent: i * 1024, TotalBytes: 500 * 1024, PartCount: 1}})
 	}
 	// Transition to awaiting_receipt must emit immediately even within the throttle window.
-	h.Report(k, delivery.Update{Receipt: delivery.ReceiptStageLocalWritten, Progress: &delivery.TransferProgress{BytesSent: 500 * 1024, TotalBytes: 500 * 1024, PartCount: 1}})
+	h.Report(k, delivery.Update{Receipt: api.ReceiptStageLocalWritten, Progress: &api.TransferProgress{BytesSent: 500 * 1024, TotalBytes: 500 * 1024, PartCount: 1}})
 
 	// Drain available events without resync_required overflow.
 	var opEvents int
@@ -462,12 +462,12 @@ func TestProgressEventsAreThrottled(t *testing.T) {
 	for {
 		ev, err := sub.Next(drainCtx)
 		if err != nil {
-			if code(err) == CodeResyncRequired {
+			if code(err) == api.CodeResyncRequired {
 				t.Fatalf("progress updates overflowed event buffer: %v", err)
 			}
 			break
 		}
-		if ev.Kind == EventOperations {
+		if ev.Kind == api.EventOperations {
 			opEvents++
 		}
 	}
@@ -536,27 +536,27 @@ func TestReceiveProgressAndMidTransferUserDiscardPreservesSession(t *testing.T) 
 	}
 	defer func() { _ = a.e.ReleaseContent(bg, h1.LeaseID) }()
 
-	res1, err := a.e.CommitContent(bg, CommitRequest{RequestID: "rx-prog-1", LeaseID: h1.LeaseID})
+	res1, err := a.e.CommitContent(bg, api.CommitRequest{RequestID: "rx-prog-1", LeaseID: h1.LeaseID})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	var sawIntermediate bool
-	var rxOp1ID OperationID
+	var rxOp1ID api.OperationID
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		ops, err := b.e.ListOperations(bg)
 		if err == nil {
 			for _, op := range ops {
-				if op.Kind != OperationReceive || op.Receive == nil {
+				if op.Kind != api.OperationReceive || op.Receive == nil {
 					continue
 				}
 				rxOp1ID = op.ID
 				p := op.Receive.Progress
-				if op.Receive.State == ReceiveReceiving && p.BytesReceived > 0 && p.BytesReceived < p.TotalBytes {
+				if op.Receive.State == api.ReceiveReceiving && p.BytesReceived > 0 && p.BytesReceived < p.TotalBytes {
 					sawIntermediate = true
 				}
-				if op.Receive.State == ReceiveCommitted {
+				if op.Receive.State == api.ReceiveCommitted {
 					goto rx1Done
 				}
 			}
@@ -569,21 +569,21 @@ rx1Done:
 		t.Fatal("never observed intermediate receive bytes progress on receiver")
 	}
 	opSend1 := waitSend(t, a.e, res1.OperationID)
-	if opSend1.Outcome != OutcomeSuccess || opSend1.Targets[0].ReceiptStage != ReceiptStageRemoteReceived {
+	if opSend1.Outcome != api.OutcomeSuccess || opSend1.Targets[0].ReceiptStage != api.ReceiptStageRemoteReceived {
 		t.Fatalf("send1 = %+v, want success/remote_received", opSend1)
 	}
 	// Discarding an already-committed receive returns conflict.
-	if err := b.e.DiscardReceive(bg, rxOp1ID); code(err) != CodeConflict {
+	if err := b.e.DiscardReceive(bg, rxOp1ID); code(err) != api.CodeConflict {
 		t.Fatalf("DiscardReceive(committed) = %v, want conflict", err)
 	}
 	// Discarding a non-receive op returns invalid_argument; unknown returns not_found.
-	if err := a.e.DiscardReceive(bg, res1.OperationID); code(err) != CodeInvalidArgument {
+	if err := a.e.DiscardReceive(bg, res1.OperationID); code(err) != api.CodeInvalidArgument {
 		t.Fatalf("DiscardReceive(send) = %v, want invalid_argument", err)
 	}
-	if err := b.e.DiscardReceive(bg, "nonexistent-op"); code(err) != CodeResourceExpired {
+	if err := b.e.DiscardReceive(bg, "nonexistent-op"); code(err) != api.CodeResourceExpired {
 		t.Fatalf("DiscardReceive(foreign) = %v, want resource_expired", err)
 	}
-	if err := b.e.DiscardReceive(bg, OperationID(string(b.e.instanceID)+"-999999")); code(err) != CodeNotFound {
+	if err := b.e.DiscardReceive(bg, api.OperationID(string(b.e.instanceID)+"-999999")); code(err) != api.CodeNotFound {
 		t.Fatalf("DiscardReceive(unknown) = %v, want not_found", err)
 	}
 
@@ -597,18 +597,18 @@ rx1Done:
 	}
 	defer func() { _ = a.e.ReleaseContent(bg, h2.LeaseID) }()
 
-	res2, err := a.e.CommitContent(bg, CommitRequest{RequestID: "rx-drop-2", LeaseID: h2.LeaseID})
+	res2, err := a.e.CommitContent(bg, api.CommitRequest{RequestID: "rx-drop-2", LeaseID: h2.LeaseID})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	var rxOp2ID OperationID
+	var rxOp2ID api.OperationID
 	deadline = time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		ops, err := b.e.ListOperations(bg)
 		if err == nil {
 			for _, op := range ops {
-				if op.Kind == OperationReceive && op.ID != rxOp1ID && op.Receive != nil && op.Receive.State == ReceiveReceiving && op.Receive.Progress.BytesReceived > 0 {
+				if op.Kind == api.OperationReceive && op.ID != rxOp1ID && op.Receive != nil && op.Receive.State == api.ReceiveReceiving && op.Receive.Progress.BytesReceived > 0 {
 					rxOp2ID = op.ID
 					break
 				}
@@ -633,11 +633,11 @@ rx1Done:
 
 	// Receiver op must be immediately discarded; sender must receive clip_ack(discarded).
 	rxOp2, err := b.e.GetOperation(bg, rxOp2ID)
-	if err != nil || rxOp2.Receive == nil || rxOp2.Receive.State != ReceiveDiscarded || !rxOp2.Done() {
+	if err != nil || rxOp2.Receive == nil || rxOp2.Receive.State != api.ReceiveDiscarded || !rxOp2.Done() {
 		t.Fatalf("rxOp2 = %+v err=%v, want completed/discarded", rxOp2, err)
 	}
 	opSend2 := waitSend(t, a.e, res2.OperationID)
-	if opSend2.Outcome != OutcomeFailed || len(opSend2.Targets) != 1 || opSend2.Targets[0].State != TargetDiscarded || opSend2.Targets[0].ReceiptStage != ReceiptStageRemoteDiscarded {
+	if opSend2.Outcome != api.OutcomeFailed || len(opSend2.Targets) != 1 || opSend2.Targets[0].State != api.TargetDiscarded || opSend2.Targets[0].ReceiptStage != api.ReceiptStageRemoteDiscarded {
 		t.Fatalf("send2 after user discard = %+v, want failed/TargetDiscarded/remote_discarded", opSend2)
 	}
 	// Discarded file must NEVER enter B's received list (still only payload1).
@@ -647,7 +647,7 @@ rx1Done:
 
 	// 3. Session must remain alive and deliver a subsequent text clip cleanly!
 	opSend3 := sendText(t, a, b, "after-user-discard")
-	if opSend3.Outcome != OutcomeSuccess || opSend3.Targets[0].ReceiptStage != ReceiptStageRemoteReceived {
+	if opSend3.Outcome != api.OutcomeSuccess || opSend3.Targets[0].ReceiptStage != api.ReceiptStageRemoteReceived {
 		t.Fatalf("send3 after user discard = %+v, want success/remote_received", opSend3)
 	}
 	waitReceived(t, b.e, 2)

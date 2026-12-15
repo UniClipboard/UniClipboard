@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/history"
 	"github.com/uniclipboard/unic/plugin"
 )
@@ -135,7 +136,7 @@ func TestObserverAndTransportValidation(t *testing.T) {
 		if e, err := New(bg, opts); err == nil {
 			_ = e.Close(bg)
 			t.Errorf("%s: accepted", name)
-		} else if code(err) != CodeInvalidArgument {
+		} else if code(err) != api.CodeInvalidArgument {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -156,13 +157,13 @@ func TestDisabledPluginsAreCheckedButNotStarted(t *testing.T) {
 	}
 	// its ID stays reserved and its description must still be valid
 	opts.Plugins = []PluginInstance{{Plugin: p, Disabled: true}, {Plugin: p}}
-	if _, err := New(bg, opts); code(err) != CodeInvalidArgument {
+	if _, err := New(bg, opts); code(err) != api.CodeInvalidArgument {
 		t.Fatalf("duplicate with a disabled entry: %v", err)
 	}
 	bad := p
 	bad.spec.APIVersion = 7
 	opts.Plugins = []PluginInstance{{Plugin: bad, Disabled: true}}
-	if _, err := New(bg, opts); code(err) != CodeInvalidArgument {
+	if _, err := New(bg, opts); code(err) != api.CodeInvalidArgument {
 		t.Fatalf("invalid disabled description: %v", err)
 	}
 }
@@ -173,7 +174,7 @@ func TestSyncBackendDescriptions(t *testing.T) {
 		return PluginInstance{Plugin: fakePlugin{spec: plugin.Spec{ID: id, Version: "1", APIVersion: 1,
 			Capabilities: []string{plugin.CapSyncBackend}, TransportKind: kind}, closed: &closed}}
 	}
-	try := func(max int, list ...PluginInstance) Code {
+	try := func(max int, list ...PluginInstance) api.Code {
 		opts, _ := newOpts(t, t.TempDir())
 		opts.Resources.MaxSyncBackends = max
 		opts.Plugins = list
@@ -184,13 +185,13 @@ func TestSyncBackendDescriptions(t *testing.T) {
 		}
 		return code(err)
 	}
-	if c := try(0, backend("net.one", "")); c != CodeInvalidArgument {
+	if c := try(0, backend("net.one", "")); c != api.CodeInvalidArgument {
 		t.Fatalf("no transport kind: %v", c)
 	}
-	if c := try(0, backend("net.one", "carrier_pigeon")); c != CodeInvalidArgument {
+	if c := try(0, backend("net.one", "carrier_pigeon")); c != api.CodeInvalidArgument {
 		t.Fatalf("unknown transport kind: %v", c)
 	}
-	if c := try(0, backend("net.one", plugin.TransportObjectStore)); c != CodeUnsupported {
+	if c := try(0, backend("net.one", plugin.TransportObjectStore)); c != api.CodeUnsupported {
 		t.Fatalf("object store: %v", c)
 	}
 	off := backend("net.two", plugin.TransportPeerSessions)
@@ -198,16 +199,16 @@ func TestSyncBackendDescriptions(t *testing.T) {
 	if c := try(0, off); c != "" {
 		t.Fatalf("a disabled backend must not stop the engine: %v", c)
 	}
-	if c := try(1, backend("net.one", plugin.TransportPeerSessions), backend("net.two", plugin.TransportPeerSessions)); c != CodeLimitExceeded {
+	if c := try(1, backend("net.one", plugin.TransportPeerSessions), backend("net.two", plugin.TransportPeerSessions)); c != api.CodeLimitExceeded {
 		t.Fatalf("more enabled backends than allowed: %v", c)
 	}
-	if c := try(2, backend("net.one", plugin.TransportPeerSessions), backend("net.two", plugin.TransportPeerSessions)); c != CodeUnsupported {
+	if c := try(2, backend("net.one", plugin.TransportPeerSessions), backend("net.two", plugin.TransportPeerSessions)); c != api.CodeUnsupported {
 		t.Fatalf("backends within the limit: %v", c)
 	}
-	if c := try(33); c != CodeInvalidArgument {
+	if c := try(33); c != api.CodeInvalidArgument {
 		t.Fatalf("limit above 32: %v", c)
 	}
-	if c := try(-1); c != CodeInvalidArgument {
+	if c := try(-1); c != api.CodeInvalidArgument {
 		t.Fatalf("negative limit: %v", c)
 	}
 }
@@ -218,18 +219,18 @@ func TestObserverSeesPastedAndLifecycle(t *testing.T) {
 	start(t, n)
 	eventually(t, "app.started", func() bool { return slices.Contains(obs.kinds(), "app.started ") })
 	hb := newHost(t, n.e)
-	hb.must(ObserveBaseline, "")
+	hb.must(api.ObserveBaseline, "")
 	r := commitText(t, n.e, "p1", "paste me")
 	tk, err := n.e.BeginApplyHistory(bg, ApplyHistoryRequest{HistoryID: r.HistoryID, ExpectedEpoch: hb.epoch, ExpectedSequence: hb.seq})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res, err := hb.observe(ObserveChange, "paste me", tk.Token); err != nil || res.Disposition != DispEcho {
+	if res, err := hb.observe(api.ObserveChange, "paste me", tk.Token); err != nil || res.Disposition != api.DispEcho {
 		t.Fatalf("echo = %+v, %v", res, err)
 	}
 	back := importText(t, n.e, "paste me")
 	hb.seq++
-	if err := n.e.ReportApplyResult(bg, ApplyResult{Token: tk.Token, Outcome: ApplyOutcomeApplied, BaselineLeaseID: back.LeaseID, Epoch: hb.epoch, Sequence: hb.seq}); err != nil {
+	if err := n.e.ReportApplyResult(bg, api.ApplyResult{Token: tk.Token, Outcome: api.ApplyOutcomeApplied, BaselineLeaseID: back.LeaseID, Epoch: hb.epoch, Sequence: hb.seq}); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "pasted", func() bool { return slices.Contains(obs.kinds(), "clipboard.pasted "+string(r.HistoryID)) })
@@ -249,12 +250,12 @@ func TestObserverSeesStoragePressureEviction(t *testing.T) {
 	})
 	start(t, n)
 	a := commitText(t, n.e, "old", strings.Repeat("a", 60))
-	in, err := n.e.ImportContent(bg, ContentInput{Representations: []RepresentationInput{rep(MimeText, strings.Repeat("b", 50))}})
+	in, err := n.e.ImportContent(bg, ContentInput{Representations: []api.RepresentationInput{rep(MimeText, strings.Repeat("b", 50))}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = n.e.ReleaseContent(bg, in.LeaseID) }()
-	if _, err := n.e.GetItem(bg, a.HistoryID); code(err) != CodeNotFound {
+	if _, err := n.e.GetItem(bg, a.HistoryID); code(err) != api.CodeNotFound {
 		t.Fatalf("not evicted: %v", err)
 	}
 	eventually(t, "one deleted event after eviction", func() bool {

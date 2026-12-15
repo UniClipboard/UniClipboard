@@ -6,24 +6,20 @@ package policy
 import (
 	"strings"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/directory"
-	"github.com/uniclipboard/unic/internal/store"
 )
 
-type Rules struct {
-	Text             bool
-	Images           bool
-	Files            bool
-	AutoFileMaxBytes int64
-}
+// Rules applies the runtime permission checks to a backend policy.
+type Rules api.BackendSyncPolicy
 
 type Flow string
 
 const (
-	Send    Flow = store.SyncDirectionSendOnly
-	Receive Flow = store.SyncDirectionReceiveOnly
+	Send    Flow = Flow(api.SyncDirectionSendOnly)
+	Receive Flow = Flow(api.SyncDirectionReceiveOnly)
 )
 
 // PartInfo is the immutable metadata Policy inspects to decide eligibility.
@@ -40,13 +36,13 @@ type Limits struct {
 	CrossNetworkFileMaxBytes int64
 }
 
-func (f Flow) Permitted(direction string) bool {
-	return direction == store.SyncDirectionBidirectional || direction == string(f)
+func (f Flow) Permitted(direction api.SyncDirection) bool {
+	return f == Send && direction.AllowsSend() || f == Receive && direction.AllowsReceive()
 }
 
 // Restrict can only narrow a backend policy. Explicit sends bypass the
 // automatic binding filter, never the global or backend settings.
-func (r Rules) Restrict(f Flow, binding store.BindingPolicy) Rules {
+func (r Rules) Restrict(f Flow, binding api.BindingSyncPolicy) Rules {
 	p := binding.Normalized()
 	r.Text = r.Text && f.Permitted(p.Text)
 	r.Images = r.Images && f.Permitted(p.Images)
@@ -121,7 +117,7 @@ func CrossNetworkFilesTooLarge(parts []PartInfo, maxBytes int64) bool {
 
 // CrossNetworkFileLimitError returns the stable error for cross-network file limit violations.
 func CrossNetworkFileLimitError() *fault.Error {
-	return fault.New(fault.LimitExceeded, "files exceed the cross-network file limit")
+	return fault.New(api.CodeLimitExceeded, "files exceed the cross-network file limit")
 }
 
 // SelectParts returns the ordered indices of permitted parts. A blocked file
@@ -143,11 +139,11 @@ func (r Rules) SelectParts(f Flow, parts []PartInfo, originalImages bool) []int 
 // CheckLimits enforces hard per-transfer and per-file size limits.
 func CheckLimits(parts []PartInfo, totalBytes int64, lim Limits) *fault.Error {
 	if totalBytes > lim.MaxTotalBytes {
-		return fault.New(fault.LimitExceeded, "the content is over the configured size limit")
+		return fault.New(api.CodeLimitExceeded, "the content is over the configured size limit")
 	}
 	for _, p := range parts {
 		if p.IsFile && p.Size > lim.MaxFileBytes {
-			return fault.New(fault.LimitExceeded, "a file is over the configured size limit")
+			return fault.New(api.CodeLimitExceeded, "a file is over the configured size limit")
 		}
 	}
 	return nil
@@ -158,7 +154,7 @@ func CheckLimits(parts []PartInfo, totalBytes int64, lim Limits) *fault.Error {
 func ValidatePlanned(f Flow, effective Rules, parts []PartInfo, totalBytes int64, lim Limits, checkCrossNetwork bool, deniedMsg string) *fault.Error {
 	for _, p := range parts {
 		if !effective.Allows(f, p.IsFile, p.MIME) {
-			return fault.New(fault.SyncDisabled, deniedMsg)
+			return fault.New(api.CodeSyncDisabled, deniedMsg)
 		}
 	}
 	if err := CheckLimits(parts, totalBytes, lim); err != nil {

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -132,7 +133,7 @@ func (s *Server) deletePeer(channel bool) http.HandlerFunc {
 func (s *Server) binding(w http.ResponseWriter, id string) (*api.PeerStatus, int) {
 	for i := range s.status.Peers {
 		p := &s.status.Peers[i]
-		if j := slices.IndexFunc(p.Bindings, func(b engine.DeviceBinding) bool { return b.ID == id }); j >= 0 {
+		if j := slices.IndexFunc(p.Bindings, func(b engineapi.DeviceBinding) bool { return b.ID == id }); j >= 0 {
 			return p, j
 		}
 	}
@@ -205,7 +206,7 @@ func (s *Server) approve(w http.ResponseWriter, r *http.Request) {
 	for _, path := range pending.Paths {
 		path.State, path.SyncEnabled, path.Policy = "authorized", true, engine.DefaultBindingSyncPolicy()
 		path.Revision++
-		if i := slices.IndexFunc(p.Bindings, func(b engine.DeviceBinding) bool { return b.ID == path.ID }); i >= 0 {
+		if i := slices.IndexFunc(p.Bindings, func(b engineapi.DeviceBinding) bool { return b.ID == path.ID }); i >= 0 {
 			p.Bindings[i] = path
 		} else {
 			p.Bindings = append(p.Bindings, path)

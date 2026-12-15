@@ -6,7 +6,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/uniclipboard/unic/engine/internal/content"
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/plugin"
@@ -15,8 +15,8 @@ import (
 // fakeBackend is a contract-test backend. It accepts the configured targets,
 // remembers the views it was offered and lets the test drive target progress.
 type fakeBackend struct {
-	id      PluginID
-	pol     BackendSyncPolicy // applied through settings by multiNode
+	id      api.PluginID
+	pol     api.BackendSyncPolicy // applied through settings by multiNode
 	targets []string
 	fail    *fault.Error
 	syncEnd bool // report sent from inside Submit, before later backends register
@@ -28,8 +28,8 @@ type fakeBackend struct {
 	calls atomic.Int32
 }
 
-func (f *fakeBackend) ID() PluginID        { return f.id }
-func (f *fakeBackend) Kind() TransportKind { return TransportPeerSessions }
+func (f *fakeBackend) ID() api.PluginID        { return f.id }
+func (f *fakeBackend) Kind() api.TransportKind { return api.TransportPeerSessions }
 func (f *fakeBackend) Submit(_ context.Context, v delivery.BackendView, h delivery.DispatchReporter) (bool, *fault.Error) {
 	f.calls.Add(1)
 	if f.fail != nil {
@@ -40,7 +40,7 @@ func (f *fakeBackend) Submit(_ context.Context, v delivery.BackendView, h delive
 	}
 	keys := make([]delivery.Target, len(f.targets))
 	for i, t := range f.targets {
-		keys[i] = delivery.Target{Backend: f.id, Kind: TargetDevice, ID: t}
+		keys[i] = delivery.Target{Backend: f.id, Kind: api.TargetDevice, ID: t}
 	}
 	if err := h.Register(keys); err != nil {
 		return false, err
@@ -50,18 +50,18 @@ func (f *fakeBackend) Submit(_ context.Context, v delivery.BackendView, h delive
 	f.mu.Unlock()
 	if f.syncEnd {
 		for _, k := range keys {
-			h.Report(k, delivery.Update{State: delivery.TargetSent})
+			h.Report(k, delivery.Update{State: api.TargetSent})
 		}
 	}
 	return true, nil
 }
 
-func (f *fakeBackend) finish(st TargetState) {
+func (f *fakeBackend) finish(st api.TargetState) {
 	f.mu.Lock()
 	h, keys := f.host, f.keys
 	f.mu.Unlock()
 	for _, k := range keys {
-		h.Report(k, delivery.Update{State: delivery.TargetState(st)})
+		h.Report(k, delivery.Update{State: st})
 	}
 }
 
@@ -91,7 +91,7 @@ func multiNodeWith(t *testing.T, mutate func(*Options), backs ...*fakeBackend) n
 	// A backend's policy is Engine's business: apply each fake's wish via settings.
 	s := state(t, n.e).Settings
 	for _, f := range backs {
-		s.Value.BackendPolicies[PluginID(f.id)] = f.pol
+		s.Value.BackendPolicies[f.id] = f.pol
 	}
 	if _, err := n.e.UpdateSettings(bg, UpdateSettingsRequest{ExpectedRevision: s.Revision, Value: s.Value}); err != nil {
 		t.Fatal(err)
@@ -99,10 +99,10 @@ func multiNodeWith(t *testing.T, mutate func(*Options), backs ...*fakeBackend) n
 	return n
 }
 
-func textAndFile(t *testing.T, e *Engine) ContentHandle {
+func textAndFile(t *testing.T, e *Engine) api.ContentHandle {
 	t.Helper()
 	h, err := e.ImportContent(bg, ContentInput{
-		Representations: []RepresentationInput{rep(MimeText, "words")},
+		Representations: []api.RepresentationInput{rep(MimeText, "words")},
 		Files:           []FileInput{fileIn("big.bin", "0123456789ABCDEF")}, // 16 bytes
 	})
 	if err != nil {
@@ -111,7 +111,7 @@ func textAndFile(t *testing.T, e *Engine) ContentHandle {
 	return h
 }
 
-func resultOf(r SubmissionResult, id PluginID) BackendSubmissionResult {
+func resultOf(r SubmissionResult, id api.PluginID) BackendSubmissionResult {
 	for _, b := range r.BackendResults {
 		if b.BackendID == id {
 			return b
@@ -122,7 +122,7 @@ func resultOf(r SubmissionResult, id PluginID) BackendSubmissionResult {
 
 func kinds(v delivery.BackendView) (reps, files int) {
 	for _, p := range v.Set.Parts {
-		if p.Desc.Kind == content.PartFile {
+		if p.Desc.Kind == api.PartFile {
 			files++
 		} else {
 			reps++
@@ -132,8 +132,8 @@ func kinds(v delivery.BackendView) (reps, files int) {
 }
 
 func TestBackendsGetIndependentViewsAndThresholds(t *testing.T) {
-	a := &fakeBackend{id: "test.a", pol: BackendSyncPolicy{Files: true}, targets: []string{"d1"}}
-	b := &fakeBackend{id: "test.b", pol: BackendSyncPolicy{Text: true, Images: true, Files: true, AutoFileMaxBytes: 10}, targets: []string{"repo"}}
+	a := &fakeBackend{id: "test.a", pol: api.BackendSyncPolicy{Files: true}, targets: []string{"d1"}}
+	b := &fakeBackend{id: "test.b", pol: api.BackendSyncPolicy{Text: true, Images: true, Files: true, AutoFileMaxBytes: 10}, targets: []string{"repo"}}
 	var runs atomic.Int32
 	n := multiNodeWith(t, composeOptions(withHost, withTestProcessors(
 		newPipelineProcessor("count", []string{plugin.EventCaptured}, func(context.Context, plugin.ProcessContext) error {
@@ -144,14 +144,14 @@ func TestBackendsGetIndependentViewsAndThresholds(t *testing.T) {
 	h := textAndFile(t, n.e)
 
 	// Manual send crosses the file threshold; each backend sees only what its policy allows.
-	r, err := n.e.CommitContent(bg, CommitRequest{RequestID: "man", LeaseID: h.LeaseID})
-	if err != nil || r.SyncDisposition != SyncQueued || r.OperationID == "" {
+	r, err := n.e.CommitContent(bg, api.CommitRequest{RequestID: "man", LeaseID: h.LeaseID})
+	if err != nil || r.SyncDisposition != api.SyncQueued || r.OperationID == "" {
 		t.Fatalf("%+v %v", r, err)
 	}
-	if len(r.BackendResults) != 3 || r.BackendResults[0].BackendID != BackendTailcat || r.BackendResults[0].Disposition != BackendNoTargets {
+	if len(r.BackendResults) != 3 || r.BackendResults[0].BackendID != api.BackendTailcat || r.BackendResults[0].Disposition != api.BackendNoTargets {
 		t.Fatalf("results = %+v", r.BackendResults)
 	}
-	if resultOf(r, "test.a").Disposition != BackendQueued || resultOf(r, "test.b").Disposition != BackendQueued {
+	if resultOf(r, "test.a").Disposition != api.BackendQueued || resultOf(r, "test.b").Disposition != api.BackendQueued {
 		t.Fatalf("results = %+v", r.BackendResults)
 	}
 	if reps, files := kinds(a.lastView(t)); reps != 0 || files != 1 {
@@ -170,27 +170,27 @@ func TestBackendsGetIndependentViewsAndThresholds(t *testing.T) {
 	if len(op.Targets) != 2 || op.Targets[0].BackendID == op.Targets[1].BackendID {
 		t.Fatalf("targets = %+v", op.Targets)
 	}
-	a.finish(TargetSent)
-	if op, _ = n.e.GetOperation(bg, r.OperationID); op.Phase == PhaseCompleted {
+	a.finish(api.TargetSent)
+	if op, _ = n.e.GetOperation(bg, r.OperationID); op.Phase == api.PhaseCompleted {
 		t.Fatal("completed while another backend's target was still sending")
 	}
-	b.finish(TargetFailed)
+	b.finish(api.TargetFailed)
 	op, _ = n.e.GetOperation(bg, r.OperationID)
-	if op.Phase != PhaseCompleted || op.Outcome != OutcomePartial {
+	if op.Phase != api.PhaseCompleted || op.Outcome != api.OutcomePartial {
 		t.Fatalf("op = %+v", op)
 	}
 
 	// An automatic clipboard send is held back from b by its threshold, but not from a.
-	if _, err := n.e.ObserveClipboard(bg, Observation{Epoch: "auto-ep", Sequence: 1, Mode: ObserveBaseline}); err != nil {
+	if _, err := n.e.ObserveClipboard(bg, api.Observation{Epoch: "auto-ep", Sequence: 1, Mode: api.ObserveBaseline}); err != nil {
 		t.Fatal(err)
 	}
 	h2 := textAndFile(t, n.e)
-	obsRes, err := n.e.ObserveClipboard(bg, Observation{Epoch: "auto-ep", Sequence: 2, Mode: ObserveChange, LeaseID: h2.LeaseID})
-	if err != nil || obsRes.Disposition != DispSubmitted || obsRes.OperationID == "" {
+	obsRes, err := n.e.ObserveClipboard(bg, api.Observation{Epoch: "auto-ep", Sequence: 2, Mode: api.ObserveChange, LeaseID: h2.LeaseID})
+	if err != nil || obsRes.Disposition != api.DispSubmitted || obsRes.OperationID == "" {
 		t.Fatalf("ObserveClipboard = %+v, %v", obsRes, err)
 	}
 	it := syncOf(t, n.e, obsRes.HistoryID)
-	if stateOfBackend(it, "test.b").Disposition != BackendAutoFileTooLarge || stateOfBackend(it, "test.a").Disposition != BackendQueued {
+	if stateOfBackend(it, "test.b").Disposition != api.BackendAutoFileTooLarge || stateOfBackend(it, "test.a").Disposition != api.BackendQueued {
 		t.Fatalf("auto backend states = %+v", it.BackendSyncStates)
 	}
 	if b.calls.Load() != 1 {
@@ -199,15 +199,15 @@ func TestBackendsGetIndependentViewsAndThresholds(t *testing.T) {
 }
 
 func TestBackendFailuresAreIsolated(t *testing.T) {
-	bad := &fakeBackend{id: "test.bad", pol: allTypes, fail: fault.New(fault.Unavailable, "boom")}
+	bad := &fakeBackend{id: "test.bad", pol: allTypes, fail: fault.New(api.CodeUnavailable, "boom")}
 	good := &fakeBackend{id: "test.good", pol: allTypes, targets: []string{"x"}}
 	n := multiNode(t, bad, good)
 	h := importText(t, n.e, "hello")
-	r, err := n.e.CommitContent(bg, CommitRequest{RequestID: "iso", LeaseID: h.LeaseID})
-	if err != nil || r.Phase != SubmissionCommitted || r.SyncDisposition != SyncQueued {
+	r, err := n.e.CommitContent(bg, api.CommitRequest{RequestID: "iso", LeaseID: h.LeaseID})
+	if err != nil || r.Phase != api.SubmissionCommitted || r.SyncDisposition != api.SyncQueued {
 		t.Fatalf("%+v %v", r, err)
 	}
-	if b := resultOf(r, "test.bad"); b.Disposition != BackendFailed || b.Error == nil || b.Error.Code != CodeUnavailable {
+	if b := resultOf(r, "test.bad"); b.Disposition != api.BackendFailed || b.Error == nil || b.Error.Code != api.CodeUnavailable {
 		t.Fatalf("bad = %+v", b)
 	}
 	if r.SyncError != nil || r.HistoryID == "" {
@@ -220,18 +220,18 @@ func TestBackendFailuresAreIsolated(t *testing.T) {
 }
 
 func TestAggregateWithoutAnyTask(t *testing.T) {
-	filesOnly := &fakeBackend{id: "test.files", pol: BackendSyncPolicy{Files: true}, targets: []string{"x"}}
+	filesOnly := &fakeBackend{id: "test.files", pol: api.BackendSyncPolicy{Files: true}, targets: []string{"x"}}
 	n := multiNode(t, filesOnly)
 	h := importText(t, n.e, "text only")
-	r, err := n.e.CommitContent(bg, CommitRequest{RequestID: "pf", LeaseID: h.LeaseID})
+	r, err := n.e.CommitContent(bg, api.CommitRequest{RequestID: "pf", LeaseID: h.LeaseID})
 	if err != nil || r.OperationID != "" {
 		t.Fatalf("%+v %v", r, err)
 	}
 	// tailcat has no peers (no_targets); the files-only backend filtered the text out.
-	if resultOf(r, "test.files").Disposition != BackendPolicyFiltered || resultOf(r, BackendTailcat).Disposition != BackendNoTargets {
+	if resultOf(r, "test.files").Disposition != api.BackendPolicyFiltered || resultOf(r, api.BackendTailcat).Disposition != api.BackendNoTargets {
 		t.Fatalf("%+v", r.BackendResults)
 	}
-	if r.SyncDisposition != SyncNoTargets {
+	if r.SyncDisposition != api.SyncNoTargets {
 		t.Fatalf("aggregate = %s, want no_targets (it outranks policy_filtered)", r.SyncDisposition)
 	}
 	if filesOnly.calls.Load() != 0 {
@@ -244,12 +244,12 @@ func TestGlobalSwitchStopsEveryBackend(t *testing.T) {
 	n := multiNode(t, a)
 	updateSettings(t, n.e, func(s *Settings) { s.Sync.Enabled = false })
 	h := importText(t, n.e, "x")
-	r, err := n.e.CommitContent(bg, CommitRequest{RequestID: "off", LeaseID: h.LeaseID})
-	if err != nil || r.SyncDisposition != SyncDisabled || r.HistoryID == "" {
+	r, err := n.e.CommitContent(bg, api.CommitRequest{RequestID: "off", LeaseID: h.LeaseID})
+	if err != nil || r.SyncDisposition != api.SyncDisabled || r.HistoryID == "" {
 		t.Fatalf("%+v %v", r, err)
 	}
 	for _, b := range r.BackendResults {
-		if b.Disposition != BackendDisabled {
+		if b.Disposition != api.BackendDisabled {
 			t.Fatalf("%+v", r.BackendResults)
 		}
 	}
@@ -263,12 +263,12 @@ func TestBackendSelection(t *testing.T) {
 	b := &fakeBackend{id: "test.b", pol: allTypes, targets: []string{"y"}}
 	n := multiNode(t, a, b)
 	h := importText(t, n.e, "pick")
-	for name, ids := range map[string][]PluginID{"empty": {}, "unknown": {"nope"}, "repeat": {"test.a", "test.a"}} {
-		if _, err := n.e.CommitContent(bg, CommitRequest{RequestID: RequestID("sel-" + name), LeaseID: h.LeaseID, BackendIDs: ids}); code(err) != CodeInvalidArgument {
+	for name, ids := range map[string][]api.PluginID{"empty": {}, "unknown": {"nope"}, "repeat": {"test.a", "test.a"}} {
+		if _, err := n.e.CommitContent(bg, api.CommitRequest{RequestID: api.RequestID("sel-" + name), LeaseID: h.LeaseID, BackendIDs: ids}); code(err) != api.CodeInvalidArgument {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}
-	r, err := n.e.CommitContent(bg, CommitRequest{RequestID: "sel", LeaseID: h.LeaseID, BackendIDs: []PluginID{"test.b"}})
+	r, err := n.e.CommitContent(bg, api.CommitRequest{RequestID: "sel", LeaseID: h.LeaseID, BackendIDs: []api.PluginID{"test.b"}})
 	if err != nil || len(r.BackendResults) != 1 || r.BackendResults[0].BackendID != "test.b" {
 		t.Fatalf("%+v %v", r, err)
 	}
@@ -276,10 +276,10 @@ func TestBackendSelection(t *testing.T) {
 		t.Fatalf("calls a=%d b=%d", a.calls.Load(), b.calls.Load())
 	}
 	// The selection is part of the request's identity.
-	if _, err := n.e.CommitContent(bg, CommitRequest{RequestID: "sel", LeaseID: h.LeaseID}); code(err) != CodeConflict {
+	if _, err := n.e.CommitContent(bg, api.CommitRequest{RequestID: "sel", LeaseID: h.LeaseID}); code(err) != api.CodeConflict {
 		t.Fatalf("changed selection under the same RequestID: %v", err)
 	}
-	if again, err := n.e.CommitContent(bg, CommitRequest{RequestID: "sel", LeaseID: h.LeaseID, BackendIDs: []PluginID{"test.b"}}); err != nil || again.OperationID != r.OperationID {
+	if again, err := n.e.CommitContent(bg, api.CommitRequest{RequestID: "sel", LeaseID: h.LeaseID, BackendIDs: []api.PluginID{"test.b"}}); err != nil || again.OperationID != r.OperationID {
 		t.Fatalf("%+v %v", again, err)
 	}
 }
@@ -290,17 +290,17 @@ func TestOperationWaitsForLateRegistrations(t *testing.T) {
 	b := &fakeBackend{id: "test.b", pol: allTypes, targets: []string{"y"}}
 	n := multiNode(t, a, b)
 	h := importText(t, n.e, "late")
-	r, err := n.e.CommitContent(bg, CommitRequest{RequestID: "late", LeaseID: h.LeaseID})
+	r, err := n.e.CommitContent(bg, api.CommitRequest{RequestID: "late", LeaseID: h.LeaseID})
 	if err != nil {
 		t.Fatal(err)
 	}
 	op, _ := n.e.GetOperation(bg, r.OperationID)
-	if op.Phase == PhaseCompleted || len(op.Targets) != 2 {
+	if op.Phase == api.PhaseCompleted || len(op.Targets) != 2 {
 		t.Fatalf("op = %+v", op)
 	}
-	b.finish(TargetSent)
+	b.finish(api.TargetSent)
 	op, _ = n.e.GetOperation(bg, r.OperationID)
-	if op.Phase != PhaseCompleted || op.Outcome != OutcomeSuccess {
+	if op.Phase != api.PhaseCompleted || op.Outcome != api.OutcomeSuccess {
 		t.Fatalf("op = %+v", op)
 	}
 	// Content is released once the operation completed and the lease is gone.
@@ -313,24 +313,26 @@ func TestBackendPoliciesAreEffectiveValidatedAndHotUpdated(t *testing.T) {
 	n := multiNode(t, a)
 	s := state(t, n.e).Settings
 	// The read-back map is complete and is a copy.
-	if len(s.Value.BackendPolicies) != 2 || s.Value.BackendPolicies[BackendTailcat] != DefaultBackendPolicy() {
+	if len(s.Value.BackendPolicies) != 2 || s.Value.BackendPolicies[api.BackendTailcat] != DefaultBackendPolicy() {
 		t.Fatalf("effective policies = %+v", s.Value.BackendPolicies)
 	}
-	s.Value.BackendPolicies["test.a"] = BackendSyncPolicy{}
+	s.Value.BackendPolicies["test.a"] = api.BackendSyncPolicy{}
 	if state(t, n.e).Settings.Value.BackendPolicies["test.a"] != DefaultBackendPolicy() {
 		t.Fatal("mutating a returned map changed the engine's settings")
 	}
 	// Validation: unknown backend, negative or oversized threshold. Nothing changes on error.
 	for name, mut := range map[string]func(*Settings){
-		"unknown":  func(v *Settings) { v.BackendPolicies["nope"] = DefaultBackendPolicy() },
-		"negative": func(v *Settings) { v.BackendPolicies["test.a"] = BackendSyncPolicy{Text: true, AutoFileMaxBytes: -1} },
+		"unknown": func(v *Settings) { v.BackendPolicies["nope"] = DefaultBackendPolicy() },
+		"negative": func(v *Settings) {
+			v.BackendPolicies["test.a"] = api.BackendSyncPolicy{Text: true, AutoFileMaxBytes: -1}
+		},
 		"huge": func(v *Settings) {
-			v.BackendPolicies["test.a"] = BackendSyncPolicy{Text: true, AutoFileMaxBytes: 5 << 30}
+			v.BackendPolicies["test.a"] = api.BackendSyncPolicy{Text: true, AutoFileMaxBytes: 5 << 30}
 		},
 	} {
 		cur := state(t, n.e).Settings
 		mut(&cur.Value)
-		if _, err := n.e.UpdateSettings(bg, UpdateSettingsRequest{ExpectedRevision: cur.Revision, Value: cur.Value}); code(err) != CodeInvalidArgument {
+		if _, err := n.e.UpdateSettings(bg, UpdateSettingsRequest{ExpectedRevision: cur.Revision, Value: cur.Value}); code(err) != api.CodeInvalidArgument {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}
@@ -345,20 +347,20 @@ func TestBackendPoliciesAreEffectiveValidatedAndHotUpdated(t *testing.T) {
 	h := textAndFile(t, n.e)
 	if _, err := n.e.UpdateSettings(bg, UpdateSettingsRequest{ExpectedRevision: got.Revision, Value: func() Settings {
 		v := got.Value
-		v.BackendPolicies = map[PluginID]BackendSyncPolicy{"test.a": {Text: true}}
+		v.BackendPolicies = map[api.PluginID]api.BackendSyncPolicy{"test.a": {Text: true}}
 		return v
 	}()}); err != nil {
 		t.Fatal(err)
 	}
-	r, err := n.e.CommitContent(bg, CommitRequest{RequestID: "hot", LeaseID: h.LeaseID})
+	r, err := n.e.CommitContent(bg, api.CommitRequest{RequestID: "hot", LeaseID: h.LeaseID})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resultOf(r, "test.a").Disposition != BackendPolicyFiltered || a.calls.Load() != 0 {
+	if resultOf(r, "test.a").Disposition != api.BackendPolicyFiltered || a.calls.Load() != 0 {
 		t.Fatalf("a blocked file batch must not fall back to text: %+v", r.BackendResults)
 	}
 	text := importText(t, n.e, "text after policy change")
-	if _, err := n.e.CommitContent(bg, CommitRequest{RequestID: "hot-text", LeaseID: text.LeaseID}); err != nil {
+	if _, err := n.e.CommitContent(bg, api.CommitRequest{RequestID: "hot-text", LeaseID: text.LeaseID}); err != nil {
 		t.Fatal(err)
 	}
 	if reps, files := kinds(a.lastView(t)); reps != 1 || files != 0 {
@@ -366,7 +368,7 @@ func TestBackendPoliciesAreEffectiveValidatedAndHotUpdated(t *testing.T) {
 	}
 }
 
-func syncOf(t *testing.T, e *Engine, id HistoryID) HistoryItem {
+func syncOf(t *testing.T, e *Engine, id api.HistoryID) api.HistoryItem {
 	t.Helper()
 	it, err := e.GetItem(bg, id)
 	if err != nil {
@@ -375,46 +377,46 @@ func syncOf(t *testing.T, e *Engine, id HistoryID) HistoryItem {
 	return it
 }
 
-func stateOfBackend(it HistoryItem, id PluginID) HistoryBackendSyncState {
+func stateOfBackend(it api.HistoryItem, id api.PluginID) api.HistoryBackendSyncState {
 	for _, b := range it.BackendSyncStates {
-		if b.BackendID == PluginID(id) {
+		if b.BackendID == id {
 			return b
 		}
 	}
-	return HistoryBackendSyncState{}
+	return api.HistoryBackendSyncState{}
 }
 
 func TestHistorySyncSummaryFollowsTheOperation(t *testing.T) {
 	a := &fakeBackend{id: "test.a", pol: allTypes, targets: []string{"x"}}
-	b := &fakeBackend{id: "test.b", pol: BackendSyncPolicy{Text: true, Files: true}, targets: []string{"y"}}
+	b := &fakeBackend{id: "test.b", pol: api.BackendSyncPolicy{Text: true, Files: true}, targets: []string{"y"}}
 	n := multiNode(t, a, b)
 	h := textAndFile(t, n.e)
-	r, err := n.e.CommitContent(bg, CommitRequest{RequestID: "sum", LeaseID: h.LeaseID})
+	r, err := n.e.CommitContent(bg, api.CommitRequest{RequestID: "sum", LeaseID: h.LeaseID})
 	if err != nil {
 		t.Fatal(err)
 	}
 	it := syncOf(t, n.e, r.HistoryID)
-	if it.SyncState != HistorySyncPending || stateOfBackend(it, "test.a").State != HistorySyncPending || stateOfBackend(it, "test.a").Disposition != BackendQueued {
+	if it.SyncState != api.HistorySyncPending || stateOfBackend(it, "test.a").State != api.HistorySyncPending || stateOfBackend(it, "test.a").Disposition != api.BackendQueued {
 		t.Fatalf("while sending: %+v", it)
 	}
 	if rev := it.Revision; rev < 2 {
 		t.Fatalf("a summary change must bump the revision, got %d", rev)
 	}
-	a.finish(TargetSent)
-	if it = syncOf(t, n.e, r.HistoryID); it.SyncState != HistorySyncPending {
+	a.finish(api.TargetSent)
+	if it = syncOf(t, n.e, r.HistoryID); it.SyncState != api.HistorySyncPending {
 		t.Fatalf("one backend done, another still sending: %s", it.SyncState)
 	}
-	b.finish(TargetFailed)
-	eventually(t, "final summary", func() bool { return syncOf(t, n.e, r.HistoryID).SyncState == HistorySyncPartial })
+	b.finish(api.TargetFailed)
+	eventually(t, "final summary", func() bool { return syncOf(t, n.e, r.HistoryID).SyncState == api.HistorySyncPartial })
 	it = syncOf(t, n.e, r.HistoryID)
-	if stateOfBackend(it, "test.a").State != HistorySyncSent || stateOfBackend(it, "test.b").State != HistorySyncFailed {
+	if stateOfBackend(it, "test.a").State != api.HistorySyncSent || stateOfBackend(it, "test.b").State != api.HistorySyncFailed {
 		t.Fatalf("%+v", it.BackendSyncStates)
 	}
 	// Listing carries the same summary.
 	page, _ := n.e.ListHistory(bg, ListHistoryRequest{Limit: 5})
 	found := false
 	for _, x := range page.Items {
-		found = found || (x.ID == r.HistoryID && x.SyncState == HistorySyncPartial)
+		found = found || (x.ID == r.HistoryID && x.SyncState == api.HistorySyncPartial)
 	}
 	if !found {
 		t.Fatal("list does not show the summary")
@@ -425,27 +427,27 @@ func TestHistorySyncSummaryAllSentAndSkipped(t *testing.T) {
 	a := &fakeBackend{id: "test.a", pol: allTypes, targets: []string{"x"}, syncEnd: true}
 	n := multiNode(t, a)
 	r := commitText(t, n.e, "ok", "fine")
-	eventually(t, "sent", func() bool { return syncOf(t, n.e, r.HistoryID).SyncState == HistorySyncSent })
+	eventually(t, "sent", func() bool { return syncOf(t, n.e, r.HistoryID).SyncState == api.HistorySyncSent })
 
 	// A second backend that filters the clip out turns a success into partial.
-	files := &fakeBackend{id: "test.files", pol: BackendSyncPolicy{Files: true}, targets: []string{"z"}}
+	files := &fakeBackend{id: "test.files", pol: api.BackendSyncPolicy{Files: true}, targets: []string{"z"}}
 	n2 := multiNode(t, &fakeBackend{id: "test.a", pol: allTypes, targets: []string{"x"}, syncEnd: true}, files)
 	r2 := commitText(t, n2.e, "skip", "text only")
-	eventually(t, "partial because a policy skipped one", func() bool { return syncOf(t, n2.e, r2.HistoryID).SyncState == HistorySyncPartial })
-	if st := stateOfBackend(syncOf(t, n2.e, r2.HistoryID), "test.files"); st.State != HistorySyncNotRequested || st.Disposition != BackendPolicyFiltered {
+	eventually(t, "partial because a policy skipped one", func() bool { return syncOf(t, n2.e, r2.HistoryID).SyncState == api.HistorySyncPartial })
+	if st := stateOfBackend(syncOf(t, n2.e, r2.HistoryID), "test.files"); st.State != api.HistorySyncNotRequested || st.Disposition != api.BackendPolicyFiltered {
 		t.Fatalf("%+v", st)
 	}
 }
 
 func TestHistorySyncSummaryFailure(t *testing.T) {
-	bad := &fakeBackend{id: "test.bad", pol: allTypes, fail: fault.New(fault.Unavailable, "boom")}
+	bad := &fakeBackend{id: "test.bad", pol: allTypes, fail: fault.New(api.CodeUnavailable, "boom")}
 	n := multiNode(t, bad)
 	r := commitText(t, n.e, "bad", "x")
 	it := syncOf(t, n.e, r.HistoryID)
-	if it.SyncState != HistorySyncFailed {
+	if it.SyncState != api.HistorySyncFailed {
 		t.Fatalf("%+v", it)
 	}
-	if st := stateOfBackend(it, "test.bad"); st.State != HistorySyncFailed || st.ErrorCode != CodeUnavailable {
+	if st := stateOfBackend(it, "test.bad"); st.State != api.HistorySyncFailed || st.ErrorCode != api.CodeUnavailable {
 		t.Fatalf("%+v", st)
 	}
 }
@@ -463,11 +465,11 @@ func TestPendingSummaryBecomesInterruptedAfterRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := importText(t, e, "never finishes")
-	r, err := e.CommitContent(bg, CommitRequest{RequestID: "hang", LeaseID: h.LeaseID})
+	r, err := e.CommitContent(bg, api.CommitRequest{RequestID: "hang", LeaseID: h.LeaseID})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if syncOf(t, e, r.HistoryID).SyncState != HistorySyncPending {
+	if syncOf(t, e, r.HistoryID).SyncState != api.HistorySyncPending {
 		t.Fatal("expected pending")
 	}
 	// Closing fails whatever is unfinished only through the backend; this one never reports.
@@ -479,10 +481,10 @@ func TestPendingSummaryBecomesInterruptedAfterRestart(t *testing.T) {
 	}
 	defer func() { _ = e2.Close(bg) }()
 	it := syncOf(t, e2, r.HistoryID)
-	if it.SyncState != HistorySyncInterrupted || stateOfBackend(it, "test.hang").State != HistorySyncInterrupted || stateOfBackend(it, "test.hang").Disposition != BackendQueued {
+	if it.SyncState != api.HistorySyncInterrupted || stateOfBackend(it, "test.hang").State != api.HistorySyncInterrupted || stateOfBackend(it, "test.hang").Disposition != api.BackendQueued {
 		t.Fatalf("%+v", it)
 	}
-	if len(it.SyncTargets) != 1 || it.SyncTargets[0].BackendID != "test.hang" || it.SyncTargets[0].TargetID != "x" || it.SyncTargets[0].State != TargetInterrupted {
+	if len(it.SyncTargets) != 1 || it.SyncTargets[0].BackendID != "test.hang" || it.SyncTargets[0].TargetID != "x" || it.SyncTargets[0].State != api.TargetInterrupted {
 		t.Fatalf("expected interrupted target after restart: %+v", it.SyncTargets)
 	}
 }
@@ -500,17 +502,17 @@ func TestSyncTargetsPersistAcrossRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := importText(t, e, "persist targets")
-	r, err := e.CommitContent(bg, CommitRequest{RequestID: "persist-1", LeaseID: h.LeaseID})
+	r, err := e.CommitContent(bg, api.CommitRequest{RequestID: "persist-1", LeaseID: h.LeaseID})
 	if err != nil {
 		t.Fatal(err)
 	}
 	b.mu.Lock()
 	host, keys := b.host, append([]delivery.Target(nil), b.keys...)
 	b.mu.Unlock()
-	host.Report(keys[0], delivery.Update{Route: delivery.RouteP2P})
-	host.Report(keys[0], delivery.Update{State: delivery.TargetSent, Receipt: delivery.ReceiptStageRemoteReceived})
-	host.Report(keys[1], delivery.Update{State: delivery.TargetFailed, Cause: fault.New(fault.Unavailable, "offline")})
-	eventually(t, "partial persisted", func() bool { return syncOf(t, e, r.HistoryID).SyncState == HistorySyncPartial })
+	host.Report(keys[0], delivery.Update{Route: api.RouteP2P})
+	host.Report(keys[0], delivery.Update{State: api.TargetSent, Receipt: api.ReceiptStageRemoteReceived})
+	host.Report(keys[1], delivery.Update{State: api.TargetFailed, Cause: fault.New(api.CodeUnavailable, "offline")})
+	eventually(t, "partial persisted", func() bool { return syncOf(t, e, r.HistoryID).SyncState == api.HistorySyncPartial })
 	_ = e.Close(bg)
 
 	// Reopen on the same data directory: in-memory operations are gone, but SyncTargets remain.
@@ -524,12 +526,12 @@ func TestSyncTargetsPersistAcrossRestart(t *testing.T) {
 		t.Fatalf("expected empty operations after restart, got %+v err=%v", ops, err)
 	}
 	it := syncOf(t, e2, r.HistoryID)
-	if it.SyncState != HistorySyncPartial || len(it.SyncTargets) != 2 {
+	if it.SyncState != api.HistorySyncPartial || len(it.SyncTargets) != 2 {
 		t.Fatalf("expected 2 persisted sync targets after restart: %+v", it)
 	}
-	if it.SyncTargets[0].TargetID != "dev-a" || it.SyncTargets[0].State != TargetSent ||
-		it.SyncTargets[0].ReceiptStage != ReceiptStageRemoteReceived || it.SyncTargets[0].TransportRoute != RouteP2P ||
-		it.SyncTargets[1].TargetID != "dev-b" || it.SyncTargets[1].State != TargetFailed || it.SyncTargets[1].ErrorCode != CodeUnavailable {
+	if it.SyncTargets[0].TargetID != "dev-a" || it.SyncTargets[0].State != api.TargetSent ||
+		it.SyncTargets[0].ReceiptStage != api.ReceiptStageRemoteReceived || it.SyncTargets[0].TransportRoute != api.RouteP2P ||
+		it.SyncTargets[1].TargetID != "dev-b" || it.SyncTargets[1].State != api.TargetFailed || it.SyncTargets[1].ErrorCode != api.CodeUnavailable {
 		t.Fatalf("unexpected persisted sync targets: %+v", it.SyncTargets)
 	}
 }
@@ -539,7 +541,7 @@ func TestLocalOnlyCommitLeavesTheSummaryUntouched(t *testing.T) {
 	start(t, n)
 	r := commitText(t, n.e, "local", "alone")
 	it := syncOf(t, n.e, r.HistoryID)
-	if it.SyncState != HistorySyncNotRequested || len(it.BackendSyncStates) != 0 || it.Revision != 1 {
+	if it.SyncState != api.HistorySyncNotRequested || len(it.BackendSyncStates) != 0 || it.Revision != 1 {
 		t.Fatalf("%+v", it)
 	}
 }

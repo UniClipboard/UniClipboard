@@ -116,12 +116,12 @@ func (s *Service) hedgeReplay(t *receiveTicket) (Outcome, error) {
 	case t.route.Discarded() || discarded:
 		return Discarded, errReceiveDiscarded
 	case err != nil || discardErr != nil:
-		return Unconfirmed, fault.New(fault.Unavailable, "receipt unavailable")
+		return Unconfirmed, fault.New(api.CodeUnavailable, "receipt unavailable")
 	case !seen:
 		return Unconfirmed, nil
 	}
 	if _, _, ok := s.receiveBinding(t); !ok {
-		return Unconfirmed, fault.New(fault.Unavailable, "receipt unavailable")
+		return Unconfirmed, fault.New(api.CodeUnavailable, "receipt unavailable")
 	}
 	return Confirmed(histCommitted), nil
 }
@@ -192,7 +192,7 @@ func (s *Service) discardHedgeClaim(id hedgeIdentity, d *hedgeReceive, backend a
 		return
 	}
 	if err := s.st.PutDedup(s.dedupRecord(hedgeDiscardKey(id, d.view))); err != nil {
-		s.obs.LogPipelineFailure(context.Background(), "receive", "failed", diagnosticBackend(backend), "unknown", fault.Internal)
+		s.obs.LogPipelineFailure(context.Background(), "receive", "failed", diagnosticBackend(backend), "unknown", api.CodeInternal)
 	}
 	s.sendHedgeNotice(backend, id, d.view, "discarded")
 }

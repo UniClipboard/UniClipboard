@@ -11,6 +11,7 @@ import (
 	"iter"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/ids"
 )
@@ -83,7 +84,7 @@ func (t *Index[R, I, S, P]) Replay(id R, key Key) (*S, I, *fault.Error) {
 		return nil, "", nil
 	}
 	if r.key != key {
-		return nil, "", fault.New(fault.Conflict, "this RequestID was used for a different request")
+		return nil, "", fault.New(api.CodeConflict, "this RequestID was used for a different request")
 	}
 	return r.result, r.operation, nil
 }
@@ -93,7 +94,7 @@ func (t *Index[R, I, S, P]) Replay(id R, key Key) (*S, I, *fault.Error) {
 func (t *Index[R, I, S, P]) AdmitResult(id R, key Key) (*S, *fault.Error) {
 	if t.results >= t.MaxResults {
 		if len(t.finished) == 0 {
-			return nil, fault.New(fault.ResourceExhausted, "too many submissions in progress")
+			return nil, fault.New(api.CodeResourceExhausted, "too many submissions in progress")
 		}
 		t.evictResult()
 	}
@@ -236,9 +237,9 @@ func (t *Index[R, I, S, P]) Get(id I, now time.Time) (P, *fault.Error) {
 	rec := t.Retained(id, now)
 	if rec == nil || !rec.Published() {
 		if t.Foreign(id) {
-			return zero, fault.New(fault.ResourceExpired, "the operation belongs to an earlier instance")
+			return zero, fault.New(api.CodeResourceExpired, "the operation belongs to an earlier instance")
 		}
-		return zero, fault.New(fault.NotFound, "no such operation (it may have expired)")
+		return zero, fault.New(api.CodeNotFound, "no such operation (it may have expired)")
 	}
 	return rec.Snapshot(), nil
 }

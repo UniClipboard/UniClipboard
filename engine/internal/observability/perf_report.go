@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/audit"
 )
 
@@ -39,7 +40,7 @@ type PerfReport struct {
 	CPU                     []float64
 	Memory                  []uint64
 	Series                  []PerfSeries
-	Background              *PerfWindow
+	Background              *api.AuditBackgroundPerfWindow
 }
 
 func ValidPerfRange(since, until int64) bool {

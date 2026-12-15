@@ -135,13 +135,13 @@ func (r *Registry[B]) Close(ctx context.Context, beforeClose func(B)) {
 func ReloadLua[B any](ctx context.Context, order Slots[B], id api.PluginID, source string, cfg plugin.Config, commit func() error) error {
 	i := slices.IndexFunc(order, func(in *Slot[B]) bool { return in.Plugin.Spec().ID == string(id) })
 	if i < 0 {
-		return fault.New(fault.NotFound, "no such plugin")
+		return fault.New(api.CodeNotFound, "no such plugin")
 	}
 	r, ok := order[i].Plugin.(interface {
 		Reload(context.Context, string, plugin.Config, func() error) error
 	})
 	if !ok {
-		return fault.New(fault.Unsupported, "this plugin is not a Lua plugin")
+		return fault.New(api.CodeUnsupported, "this plugin is not a Lua plugin")
 	}
 	var commitErr error
 	if commit != nil {
@@ -159,9 +159,9 @@ func ReloadLua[B any](ctx context.Context, order Slots[B], id api.PluginID, sour
 		case ctx.Err() != nil:
 			return fault.Context(ctx.Err())
 		case errors.Is(err, luaplugin.ErrResource):
-			return fault.New(fault.ResourceExhausted, "the Lua plugin exceeded its limits")
+			return fault.New(api.CodeResourceExhausted, "the Lua plugin exceeded its limits")
 		}
-		return fault.New(fault.InvalidArgument, "the Lua plugin could not be reloaded")
+		return fault.New(api.CodeInvalidArgument, "the Lua plugin could not be reloaded")
 	}
 	return nil
 }
@@ -170,20 +170,20 @@ func ReloadLua[B any](ctx context.Context, order Slots[B], id api.PluginID, sour
 func Restart(ctx context.Context, instances map[api.PluginID]plugin.Plugin, id api.PluginID) error {
 	p, exists := instances[id]
 	if !exists {
-		return fault.New(fault.NotFound, "no such plugin")
+		return fault.New(api.CodeNotFound, "no such plugin")
 	}
 	r, ok := p.(interface{ Restart(context.Context) error })
 	if !ok {
-		return fault.New(fault.Unsupported, "this plugin runs inside the host and cannot be restarted")
+		return fault.New(api.CodeUnsupported, "this plugin runs inside the host and cannot be restarted")
 	}
 	if err := r.Restart(ctx); err != nil {
 		if re, ok := errors.AsType[*rpc.Error](err); ok && re.Code == rpc.CodeInvalidState {
-			return fault.New(fault.InvalidState, "the plugin is not unavailable")
+			return fault.New(api.CodeInvalidState, "the plugin is not unavailable")
 		}
 		if ctx.Err() != nil {
 			return fault.Context(ctx.Err())
 		}
-		return fault.New(fault.Unavailable, "the plugin did not start")
+		return fault.New(api.CodeUnavailable, "the plugin did not start")
 	}
 	return nil
 }

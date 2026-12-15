@@ -7,13 +7,13 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
 func bindingRoutes(mux *http.ServeMux, b api.Backend) {
 	backend, ok := b.(interface {
-		SetBindingSync(context.Context, string, api.BindingEdit) (engine.DeviceBinding, error)
+		SetBindingSync(context.Context, string, api.BindingEdit) (engineapi.DeviceBinding, error)
 		RemoveBinding(context.Context, string, int64) error
 	})
 	if !ok {

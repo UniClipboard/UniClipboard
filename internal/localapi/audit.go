@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/uniclipboard/unic/engine"
+	engapi "github.com/uniclipboard/unic/engine/api"
 )
 
 // AuditBackend is the optional local-service backend interface for local audit queries.
@@ -29,7 +30,7 @@ type AuditManagementBackend interface {
 // AuditPerfBackend is the optional local-service interface for plugin performance statistics.
 type AuditPerfBackend interface {
 	GetAuditPluginPerf(context.Context, engine.AuditPluginPerfQuery) (engine.AuditPluginPerfResult, error)
-	GetAuditBackgroundPerf(context.Context, engine.AuditBackgroundPerfQuery) (engine.AuditBackgroundPerfResult, error)
+	GetAuditBackgroundPerf(context.Context, engine.AuditBackgroundPerfQuery) (engapi.AuditBackgroundPerfResult, error)
 	RegisterAuditPerfProcess(role string, pid int) bool
 	UnregisterAuditPerfProcess(role string, expectedPID int) bool
 }
@@ -66,7 +67,7 @@ func (c *Client) GetAuditPluginPerf(ctx context.Context, q engine.AuditPluginPer
 }
 
 // GetAuditBackgroundPerf queries historical GUI-free performance sessions.
-func (c *Client) GetAuditBackgroundPerf(ctx context.Context, q engine.AuditBackgroundPerfQuery) (out engine.AuditBackgroundPerfResult, err error) {
+func (c *Client) GetAuditBackgroundPerf(ctx context.Context, q engine.AuditBackgroundPerfQuery) (out engapi.AuditBackgroundPerfResult, err error) {
 	vals := url.Values{}
 	if q.SinceMs > 0 {
 		vals.Set("since_ms", strconv.FormatInt(q.SinceMs, 10))

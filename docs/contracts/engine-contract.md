@@ -22,14 +22,66 @@
 
 ### Public data contracts
 
+Import `github.com/uniclipboard/unic/engine/api` for shared data types and constants.
+The hosts use the local import name `engineapi` to distinguish it from the local service API.
+For example, pass an `engineapi.HistoryID` to an `engine.Engine` method and
+compare its public error code with `engineapi.CodeNotFound`.
+
 `engine/api` defines `PluginID`, `TransportKind`, `SyncTargetKind`,
 `BackendDisposition`, `SyncBackendInfo`, `TransferPart`, `TransferOffer`,
-`TransferRepresentation`, `TransferFile` and `TransferContent`. The same names
-in `engine` alias these types. Both packages expose the corresponding constants.
-Existing source can keep its imports. Reflection reports the defining path
-`github.com/uniclipboard/unic/engine/api` for these ten types. Code that
-keys on package paths or formatted Go type names must use the new identity.
-Field order, JSON tags, enum values and wire formats stay unchanged.
+`TransferRepresentation`, `TransferFile` and `TransferContent`.
+
+It also defines these device contracts.
+
+- Device state and classification include `Device`, `DeviceBinding`, `DeviceInfo`,
+  `DeviceKind`, `DeviceOS`, `Connection`, `SyncCompatibility` and `SyncCompatibilityStatus`.
+- Binding policy uses `SyncDirection` and `BindingSyncPolicy`.
+- Discovery and channels use `Candidate`, `Introducer`, `Channel` and `Peer`.
+- Shared requests include `BindingRequest`, `ApproveDeviceRequest` and `AddChannelRequest`.
+- Pairing uses `PairingCode`, `PairingCodeState` and `SensitiveTicket`.
+
+The other shared contracts are grouped by their owning files in [`engine/api`](../../engine/api).
+
+| Files | Public data |
+| --- | --- |
+| `ids.go`, `errors.go` | Device, operation, request, history, item, receipt, content, part and lease IDs, and error codes |
+| `runtime.go`, `settings.go` | Lifecycle, network state, host capabilities, event kinds, object references, limits, sync, retention and storage policies |
+| `operations.go`, `clipboard.go` | Commit and send requests, operation phases, progress, receipts, observation and apply data |
+| `content.go`, `history.go` | Content descriptors and handles, file metadata, received content, annotations, history items, search filters, counts and previews |
+| `actions.go` | Action and Cue metadata, requests, effects and Lua plugin declarations |
+| `observability.go` | Diagnostic categories, product events, trace values, audit options and background performance snapshots |
+
+Shared types and their constants are exported only by `engine/api`.
+This is a source-breaking change. Callers must import the contract package
+and qualify both type names and enum values with it. For example:
+
+```go
+import (
+    "context"
+
+    "github.com/uniclipboard/unic/engine"
+    "github.com/uniclipboard/unic/engine/api"
+)
+
+func backends(ctx context.Context, e *engine.Engine) ([]api.SyncBackendInfo, error) {
+    return e.ListSyncBackends(ctx)
+}
+```
+
+Reflection reports `github.com/uniclipboard/unic/engine/api` for these types.
+Removing the root aliases leaves that identity unchanged.
+Field order, JSON tags, enum values, method sets and wire formats stay unchanged.
+
+`api.Settings` defines the configuration fields. The distinct `engine.Settings`
+type keeps its original reflection identity and `Validate` method. Validation
+returns public errors. The runtime normalizes its own policy data and redacts
+relay credentials before returning settings. Error objects, resource handles
+with lifecycle methods, subscriptions and host adapters stay in `engine`.
+Sharing a declaration does not transfer ownership of mutable data. Services
+copy retained inputs and produce independent snapshots for each caller.
+
+`DefaultBindingSyncPolicy` and `NormalizeDeviceInfo` remain in `engine`.
+See [device ownership](device-contract.md#1-概念与所有权) for snapshot and input lifetimes.
 
 `ListSyncBackends` returns a caller-owned snapshot sorted by instance ID.
 A successful empty result is a non-nil slice. `BackendSubmissionResult`
@@ -91,7 +143,7 @@ The [Lua runtime contract](lua-runtime-contract.md) defines the enhanced VM, all
 
 ### SDK extension types and errors
 
-The [SDK extension contract](sdk-extension-contract.md) defines the history, submission and Action DTOs, optional values, plugin assembly, and configuration validation. Use the public `engine.Code` set for Engine errors and the [RPC code list](plugin-rpc-contract.md) for plugin protocol errors.
+The [SDK extension contract](sdk-extension-contract.md) defines the history, submission and Action DTOs, optional values, plugin assembly, and configuration validation. Use the public `api.Code` set for Engine errors and the [RPC code list](plugin-rpc-contract.md) for plugin protocol errors.
 
 ### Plugins and sync backends
 

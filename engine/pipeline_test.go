@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/plugin"
 )
 
@@ -84,8 +85,8 @@ func TestPipelineIngressesProcessBeforeDispatch(t *testing.T) {
 		t.Fatal("explicit ingress bypassed processing")
 	}
 	host := newHost(t, a.e)
-	host.must(ObserveBaseline, "baseline")
-	host.must(ObserveChange, "observed")
+	host.must(api.ObserveBaseline, "baseline")
+	host.must(api.ObserveChange, "observed")
 	r = waitReceived(t, b.e, 2)
 	if textOf(t, b.e, r[0]) != "observed" {
 		t.Fatal("observation ingress bypassed processing")
@@ -109,11 +110,11 @@ func TestPipelineProcessesLocalChangesWithSyncDisabled(t *testing.T) {
 	start(t, n)
 	updateSettings(t, n.e, func(s *Settings) { s.Sync.Enabled = false })
 	h := newHost(t, n.e)
-	h.must(ObserveBaseline, "baseline")
-	if h.must(ObserveChange, "local") != DispDisabled || calls.Load() != 1 {
+	h.must(api.ObserveBaseline, "baseline")
+	if h.must(api.ObserveChange, "local") != api.DispDisabled || calls.Load() != 1 {
 		t.Fatal("sync disabled skipped local processing")
 	}
-	h.must(ObserveChange, "local")
+	h.must(api.ObserveChange, "local")
 	if calls.Load() != 1 {
 		t.Fatal("unchanged observation reran processors")
 	}
@@ -141,8 +142,8 @@ func TestPipelineCoalescesConcurrentSubmissions(t *testing.T) {
 	start(t, n)
 	l := newLegacy(t, n)
 	h := importText(t, n.e, "original")
-	req := SubmitRequest{RequestID: "concurrent", LeaseID: h.LeaseID, Origin: OriginExplicit}
-	ids := make(chan OperationID, 8)
+	req := SubmitRequest{RequestID: "concurrent", LeaseID: h.LeaseID, Origin: api.OriginExplicit}
+	ids := make(chan api.OperationID, 8)
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Go(func() {
@@ -166,7 +167,7 @@ func TestPipelineCoalescesConcurrentSubmissions(t *testing.T) {
 	close(proceed)
 	wg.Wait()
 	close(ids)
-	var first OperationID
+	var first api.OperationID
 	for id := range ids {
 		if first == "" {
 			first = id
@@ -205,10 +206,10 @@ func TestPipelineSuspendDiscardsLatePatch(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { _, err := submit(n.e, h); done <- err }()
 	<-entered
-	if err := n.e.SetRuntimeState(bg, RuntimeSuspended); err != nil {
+	if err := n.e.SetRuntimeState(bg, api.RuntimeSuspended); err != nil {
 		t.Fatal(err)
 	}
-	if err := <-done; code(err) != CodeCancelled {
+	if err := <-done; code(err) != api.CodeCancelled {
 		t.Fatalf("late patch: %v", err)
 	}
 	if err := n.e.ReleaseContent(bg, h.LeaseID); err != nil {
@@ -246,7 +247,7 @@ func TestPipelineReceiveRechecksAdmissionAfterProcessing(t *testing.T) {
 			}
 			<-entered
 			if mode == "policy" {
-				updateSettings(t, b.e, policy(BackendTailcat, func(p *BackendSyncPolicy) { p.Text = false }))
+				updateSettings(t, b.e, policy(api.BackendTailcat, func(p *api.BackendSyncPolicy) { p.Text = false }))
 			} else if d, ok := listedDevice(b, a); !ok {
 				t.Fatal("a is not listed")
 			} else if err := b.e.UnpairDevice(bg, UnpairDeviceRequest{ID: d.ID, ExpectedRevision: d.Revision}); err != nil {

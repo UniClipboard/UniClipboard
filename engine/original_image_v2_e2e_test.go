@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/relayserver"
 )
 
@@ -65,22 +66,22 @@ func TestOriginalImageV2DirectAndRelayE2E(t *testing.T) {
 			})
 
 			lease, err := sender.ImportContent(ctx, engine.ContentInput{
-				Representations: []engine.RepresentationInput{{MIME: fixture.mime, Size: int64(len(encoded)), Reader: bytes.NewReader(encoded)}},
+				Representations: []engineapi.RepresentationInput{{MIME: fixture.mime, Size: int64(len(encoded)), Reader: bytes.NewReader(encoded)}},
 			})
 			if err != nil {
 				t.Fatalf("import %s: %v", fixture.mime, err)
 			}
 			defer func() { _ = sender.ReleaseContent(ctx, lease.LeaseID) }()
-			commit, err := sender.CommitContent(ctx, engine.CommitRequest{
-				RequestID: engine.RequestID("v2-direct-" + fixture.name), LeaseID: lease.LeaseID,
-				DeviceIDs: []engine.DeviceID{engine.DeviceID(receiverID)},
+			commit, err := sender.CommitContent(ctx, engineapi.CommitRequest{
+				RequestID: engineapi.RequestID("v2-direct-" + fixture.name), LeaseID: lease.LeaseID,
+				DeviceIDs: []engineapi.DeviceID{engineapi.DeviceID(receiverID)},
 			})
-			if err != nil || commit.SyncDisposition != engine.SyncQueued {
+			if err != nil || commit.SyncDisposition != engineapi.SyncQueued {
 				t.Fatalf("direct commit: %v (%s)", err, commit.SyncDisposition)
 			}
 			checkOriginalV2History(t, sender, commit.HistoryID, fixture.mime, fixture.sha256, len(encoded))
-			checkOriginalV2Operation(t, sender, commit.OperationID, engine.RouteP2P, engine.ReceiptStageRemoteReceived)
-			directID := findOriginalV2Received(t, receiver, engine.DeviceID(senderID), "")
+			checkOriginalV2Operation(t, sender, commit.OperationID, engineapi.RouteP2P, engineapi.ReceiptStageRemoteReceived)
+			directID := findOriginalV2Received(t, receiver, engineapi.DeviceID(senderID), "")
 			checkOriginalV2History(t, receiver, directID, fixture.mime, fixture.sha256, len(encoded))
 
 			item, err := receiver.GetItem(ctx, directID)
@@ -94,23 +95,23 @@ func TestOriginalImageV2DirectAndRelayE2E(t *testing.T) {
 			recvTransport.SetBlocked(true)
 			waitUntil(t, 5*time.Second, "direct session closed", func() bool {
 				devices, err := sender.ListDevices(ctx)
-				return err == nil && len(devices) == 1 && devices[0].Bindings[0].Connection != engine.Connected
+				return err == nil && len(devices) == 1 && devices[0].Bindings[0].Connection != engineapi.Connected
 			})
-			resent, err := sender.SendHistory(ctx, engine.SendHistoryRequest{
-				RequestID: engine.RequestID("v2-relay-" + fixture.name), HistoryID: commit.HistoryID,
-				DeviceIDs: []engine.DeviceID{engine.DeviceID(receiverID)},
+			resent, err := sender.SendHistory(ctx, engineapi.SendHistoryRequest{
+				RequestID: engineapi.RequestID("v2-relay-" + fixture.name), HistoryID: commit.HistoryID,
+				DeviceIDs: []engineapi.DeviceID{engineapi.DeviceID(receiverID)},
 			})
 			if err != nil {
 				t.Fatal(err)
 			}
-			checkOriginalV2Operation(t, sender, resent.OperationID, engine.RouteRelay, engine.ReceiptStageRelayStored)
-			relayID := findOriginalV2Received(t, receiver, engine.DeviceID(senderID), directID)
+			checkOriginalV2Operation(t, sender, resent.OperationID, engineapi.RouteRelay, engineapi.ReceiptStageRelayStored)
+			relayID := findOriginalV2Received(t, receiver, engineapi.DeviceID(senderID), directID)
 			checkOriginalV2History(t, receiver, relayID, fixture.mime, fixture.sha256, len(encoded))
 
 			receipts = append(receipts, originalImageV2Receipt{
 				MIME: fixture.mime, SourceBytes: len(encoded), SHA256: fixture.sha256,
-				Kind: string(engine.HistoryImage), DirectReceipt: string(engine.ReceiptStageRemoteReceived),
-				RelayReceipt: string(engine.ReceiptStageRelayStored),
+				Kind: string(engineapi.HistoryImage), DirectReceipt: string(engineapi.ReceiptStageRemoteReceived),
+				RelayReceipt: string(engineapi.ReceiptStageRelayStored),
 			})
 		})
 	}
@@ -129,7 +130,7 @@ func TestOriginalImageV2DirectAndRelayE2E(t *testing.T) {
 	}
 }
 
-func checkOriginalV2Operation(t *testing.T, e *engine.Engine, id engine.OperationID, route engine.TransportRoute, stage engine.ReceiptStage) {
+func checkOriginalV2Operation(t *testing.T, e *engine.Engine, id engineapi.OperationID, route engineapi.TransportRoute, stage engineapi.ReceiptStage) {
 	t.Helper()
 	var op engine.Operation
 	waitUntil(t, 20*time.Second, "original image v2 operation", func() bool {
@@ -137,14 +138,14 @@ func checkOriginalV2Operation(t *testing.T, e *engine.Engine, id engine.Operatio
 		op, err = e.GetOperation(t.Context(), id)
 		return err == nil && op.Done() && len(op.Targets) == 1
 	})
-	if op.Targets[0].State != engine.TargetSent || op.Targets[0].TransportRoute != route || op.Targets[0].ReceiptStage != stage {
+	if op.Targets[0].State != engineapi.TargetSent || op.Targets[0].TransportRoute != route || op.Targets[0].ReceiptStage != stage {
 		t.Fatalf("target state=%s route=%s receipt=%s error=%v", op.Targets[0].State, op.Targets[0].TransportRoute, op.Targets[0].ReceiptStage, op.Targets[0].Error)
 	}
 }
 
-func findOriginalV2Received(t *testing.T, e *engine.Engine, source engine.DeviceID, previous engine.HistoryID) engine.HistoryID {
+func findOriginalV2Received(t *testing.T, e *engine.Engine, source engineapi.DeviceID, previous engineapi.HistoryID) engineapi.HistoryID {
 	t.Helper()
-	var id engine.HistoryID
+	var id engineapi.HistoryID
 	waitUntil(t, 20*time.Second, "original image v2 receive", func() bool {
 		page, err := e.ListHistory(t.Context(), engine.ListHistoryRequest{Limit: 20})
 		if err != nil {
@@ -161,13 +162,13 @@ func findOriginalV2Received(t *testing.T, e *engine.Engine, source engine.Device
 	return id
 }
 
-func checkOriginalV2History(t *testing.T, e *engine.Engine, id engine.HistoryID, mime, digest string, size int) {
+func checkOriginalV2History(t *testing.T, e *engine.Engine, id engineapi.HistoryID, mime, digest string, size int) {
 	t.Helper()
 	item, err := e.GetItem(t.Context(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if item.Kind != engine.HistoryImage || len(item.Parts) != 1 || item.Parts[0].MIME != mime || item.Parts[0].Size != int64(size) {
+	if item.Kind != engineapi.HistoryImage || len(item.Parts) != 1 || item.Parts[0].MIME != mime || item.Parts[0].Size != int64(size) {
 		t.Fatalf("image metadata changed: kind=%s parts=%v", item.Kind, item.Parts)
 	}
 	lease, err := e.RetainHistoryContent(t.Context(), id)

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/plugin"
 )
 
@@ -60,25 +61,25 @@ func TestAuditPrivateProviderTargetE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	const sample = "synthetic repository content"
-	lease, err := e.ImportContent(ctx, engine.ContentInput{Representations: []engine.RepresentationInput{
+	lease, err := e.ImportContent(ctx, engine.ContentInput{Representations: []engineapi.RepresentationInput{
 		{MIME: engine.MimeText, Reader: strings.NewReader(sample), Size: int64(len(sample))},
 	}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = e.ReleaseContent(context.Background(), lease.LeaseID) }()
-	sub, err := e.CommitContent(ctx, engine.CommitRequest{RequestID: "provider-redaction", LeaseID: lease.LeaseID})
+	sub, err := e.CommitContent(ctx, engineapi.CommitRequest{RequestID: "provider-redaction", LeaseID: lease.LeaseID})
 	if err != nil {
 		t.Fatal(err)
 	}
 	op, err := e.GetOperation(ctx, sub.OperationID)
-	if err != nil || len(op.Targets) != 1 || op.Targets[0].TargetID != syntheticProviderTarget || op.Outcome != engine.OutcomeSuccess {
+	if err != nil || len(op.Targets) != 1 || op.Targets[0].TargetID != syntheticProviderTarget || op.Outcome != engineapi.OutcomeSuccess {
 		t.Fatal("provider target did not complete through the ordinary sync path", err)
 	}
 	if err := e.FlushAudit(ctx); err != nil {
 		t.Fatal(err)
 	}
-	detail := auditedHistory(t, ctx, e, sub.HistoryID)
+	detail := auditedHistory(ctx, t, e, sub.HistoryID)
 	var result bool
 	for _, step := range detail.Steps {
 		if step.Type == "sync.target_result" && step.Status == "ok" && step.Meta != nil &&

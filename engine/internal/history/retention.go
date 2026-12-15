@@ -7,10 +7,10 @@ import (
 	"slices"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/policy"
-
 	"github.com/uniclipboard/unic/internal/audit"
 	"github.com/uniclipboard/unic/internal/store"
 )
@@ -19,7 +19,7 @@ const batchSize = 256
 
 // CleanupSettings governs automatic record and managed-payload deletion.
 // Zero retention/count mean unlimited. ExcludedTags use exact, case-sensitive matching.
-type CleanupSettings = policy.HistoryCleanupSettings
+type CleanupSettings = api.HistoryCleanupSettings
 
 func DefaultCleanup() CleanupSettings { return policy.DefaultHistoryCleanup() }
 
@@ -42,7 +42,7 @@ type Eviction struct {
 func (r Retention) CommitLocked(ctx context.Context, item store.HistoryItem, dedup *store.Dedup, historyNeeded, sharedNeeded int64) ([]Eviction, *fault.Error) {
 	plan, err := r.plan(&item, historyNeeded, sharedNeeded)
 	if errors.Is(err, errFull) {
-		return nil, fault.Retryable(fault.New(fault.ResourceExhausted, "not enough storage for this history item"))
+		return nil, fault.Retryable(fault.New(api.CodeResourceExhausted, "not enough storage for this history item"))
 	}
 	if err != nil {
 		return nil, StoreError(err)

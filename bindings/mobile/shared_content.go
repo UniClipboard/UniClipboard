@@ -10,21 +10,22 @@ import (
 	"strings"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
 // CommitSharedItem consumes a host-owned share staging directory. The native
 // host resolves the directory from its private inbox, never from a JS path.
 func (m *Engine) CommitSharedItem(dir, deviceIDsJSON string) (string, error) {
 	ctx := context.Background()
-	var devices []engine.DeviceID
+	var devices []engineapi.DeviceID
 	if deviceIDsJSON != "" {
 		if err := json.Unmarshal([]byte(deviceIDsJSON), &devices); err != nil || len(devices) == 0 {
-			return "", wrapErr(&engine.Error{Code: engine.CodeInvalidArgument, Message: "select at least one device"})
+			return "", wrapErr(&engine.Error{Code: engineapi.CodeInvalidArgument, Message: "select at least one device"})
 		}
 	}
 
-	requestID := engine.RequestID("mobile-share-" + filepath.Base(dir))
-	if existing, err := m.e.GetSubmission(ctx, requestID); err == nil && existing.Phase == engine.SubmissionCommitted {
+	requestID := engineapi.RequestID("mobile-share-" + filepath.Base(dir))
+	if existing, err := m.e.GetSubmission(ctx, requestID); err == nil && existing.Phase == engineapi.SubmissionCommitted {
 		return marshalJSON(existing)
 	}
 
@@ -53,7 +54,7 @@ func (m *Engine) CommitSharedItem(dir, deviceIDsJSON string) (string, error) {
 	in := engine.ContentInput{}
 	switch item.Kind {
 	case "text":
-		in.Representations = []engine.RepresentationInput{{
+		in.Representations = []engineapi.RepresentationInput{{
 			MIME: engine.MimeText, Size: int64(len(item.Text)), Reader: strings.NewReader(item.Text),
 		}}
 	case "file":
@@ -73,7 +74,7 @@ func (m *Engine) CommitSharedItem(dir, deviceIDsJSON string) (string, error) {
 			return "", wrapErr(traceErr)
 		}
 		if item.MIME == engine.MimePNG {
-			in.Representations = []engine.RepresentationInput{{
+			in.Representations = []engineapi.RepresentationInput{{
 				MIME: item.MIME, Size: info.Size(), Reader: file,
 			}}
 		} else {
@@ -92,7 +93,7 @@ func (m *Engine) CommitSharedItem(dir, deviceIDsJSON string) (string, error) {
 		return "", wrapErr(err)
 	}
 	defer func() { _ = m.e.ReleaseContent(ctx, handle.LeaseID) }()
-	result, err := m.e.CommitContent(ctx, engine.CommitRequest{
+	result, err := m.e.CommitContent(ctx, engineapi.CommitRequest{
 		RequestID: requestID,
 		LeaseID:   handle.LeaseID,
 		DeviceIDs: devices,

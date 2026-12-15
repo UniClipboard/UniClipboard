@@ -46,7 +46,7 @@ func Describe[B any](in InstanceSpec) Launch[B] {
 
 // Configure resolves Go and Lua plugin instances in explicit processing order
 // and returns the list of enabled backend IDs (including extraBackends).
-func Configure[B any](instances []InstanceSpec, luaSpecs []LuaSpec, order []string, extraBackendIDs []api.PluginID) ([]Launch[B], []api.PluginID, *fault.Error) {
+func Configure[B any](instances []InstanceSpec, luaSpecs []api.LuaPluginSpec, order []string, extraBackendIDs []api.PluginID) ([]Launch[B], []api.PluginID, *fault.Error) {
 	lua, err := LuaInstances(luaSpecs)
 	if err != nil {
 		return nil, nil, err
@@ -136,7 +136,7 @@ type BackendHost[B any, P any] struct {
 
 // ManagerConfig wires Plugins' lifecycle manager.
 type ManagerConfig[B any, P any] struct {
-	Runtime         *lifecycle.Lifetime[lifecycle.Lifecycle, lifecycle.RuntimeState]
+	Runtime         *lifecycle.Lifetime
 	Registry        *Registry[B]
 	Store           *store.Store
 	DataDir         string
@@ -147,7 +147,7 @@ type ManagerConfig[B any, P any] struct {
 
 // Manager owns plugin initialization, activation, live start/stop, reload, restart, and replacement.
 type Manager[B any, P any] struct {
-	rt      *lifecycle.Lifetime[lifecycle.Lifecycle, lifecycle.RuntimeState]
+	rt      *lifecycle.Lifetime
 	reg     *Registry[B]
 	st      *store.Store
 	dataDir string
@@ -259,7 +259,7 @@ func (m *Manager[B, P]) loadOne(ctx context.Context, in *Launch[B], seen map[api
 	if in.spec.TransportKind != "" {
 		*backends++
 		if err := m.prepareBackend(in, *backends); err != nil {
-			return err.Code == fault.Unsupported, err
+			return err.Code == api.CodeUnsupported, err
 		}
 	}
 	if err := m.startPlugin(ctx, in, false); err != nil {
@@ -289,7 +289,7 @@ func (m *Manager[B, P]) Load(ctx context.Context, list []Launch[B]) *fault.Error
 		}
 	}
 	if unsupported {
-		return fault.New(fault.Unsupported, "sync backend plugins are not supported yet")
+		return fault.New(api.CodeUnsupported, "sync backend plugins are not supported yet")
 	}
 	for _, in := range m.reg.Ordered {
 		if !m.host.IsZero(in.Backend) {
@@ -302,7 +302,7 @@ func (m *Manager[B, P]) Load(ctx context.Context, list []Launch[B]) *fault.Error
 
 func (m *Manager[B, P]) prepareProcess(in *Launch[B], ownsDir bool) *fault.Error {
 	if in.Plugin != nil {
-		return fault.New(fault.InvalidArgument, "set Plugin or Process, not both")
+		return fault.New(api.CodeInvalidArgument, "set Plugin or Process, not both")
 	}
 	dir := in.Process.Dir
 	if ownsDir {
@@ -326,10 +326,10 @@ func (m *Manager[B, P]) preparePlugin(in *Launch[B]) *fault.Error {
 		}
 	}
 	if in.Plugin == nil {
-		return fault.New(fault.InvalidArgument, "nil plugin")
+		return fault.New(api.CodeInvalidArgument, "nil plugin")
 	}
 	if !validOnErrorPolicies[in.OnError] {
-		return fault.New(fault.InvalidArgument, "unknown on_error policy")
+		return fault.New(api.CodeInvalidArgument, "unknown on_error policy")
 	}
 	if err := in.validate(); err != nil {
 		return err
@@ -349,11 +349,11 @@ func (m *Manager[B, P]) prepareBackend(in *Launch[B], count int) *fault.Error {
 		return err
 	}
 	if count > m.maxBack {
-		return fault.New(fault.LimitExceeded, "too many sync backends are enabled")
+		return fault.New(api.CodeLimitExceeded, "too many sync backends are enabled")
 	}
 	_, canSubmit := in.Plugin.(plugin.SyncBackend)
 	if in.peerBackend() == nil && (!canSubmit || in.Process != nil && !in.spec.ExternalChannels) {
-		return fault.New(fault.Unsupported, "sync backend plugins are not supported yet")
+		return fault.New(api.CodeUnsupported, "sync backend plugins are not supported yet")
 	}
 	if _, leaves := in.Plugin.(plugin.ChannelLeaver); in.spec.RemoteRevocation && !leaves {
 		return InvalidPlugin(in.spec.ID, "remote revocation needs LeaveChannel")
@@ -384,7 +384,7 @@ func (m *Manager[B, P]) startPlugin(ctx context.Context, in *Launch[B], live boo
 	}()
 	if initErr != nil {
 		if live {
-			return fault.New(fault.Unavailable, "plugin initialization failed")
+			return fault.New(api.CodeUnavailable, "plugin initialization failed")
 		}
 		if re, ok := errors.AsType[*rpc.Error](initErr); ok && in.Builtin && in.spec.TransportKind != "" {
 			return InvalidPlugin(in.spec.ID, "Init failed: "+re.Code)
@@ -403,7 +403,7 @@ func (m *Manager[B, P]) startPlugin(ctx context.Context, in *Launch[B], live boo
 	}
 	if err := in.Plugin.Start(ctx); err != nil {
 		if live {
-			return fault.New(fault.Unavailable, "plugin startup failed")
+			return fault.New(api.CodeUnavailable, "plugin startup failed")
 		}
 		return InvalidPlugin(in.spec.ID, "Start failed")
 	}
@@ -421,9 +421,9 @@ func (m *Manager[B, P]) bindBackendInstance(id, implementation string, cfg plugi
 func (m *Manager[B, P]) bindBackendInstances(bindings []store.BackendInstance) *fault.Error {
 	if err := m.st.BindBackendInstances(bindings); err != nil {
 		if errors.Is(err, store.ErrDeviceConflict) {
-			return fault.New(fault.Conflict, "backend implementation changed; create a new instance")
+			return fault.New(api.CodeConflict, "backend implementation changed; create a new instance")
 		}
-		return fault.New(fault.Unavailable, "cannot bind backend configuration")
+		return fault.New(api.CodeUnavailable, "cannot bind backend configuration")
 	}
 	return nil
 }
@@ -436,7 +436,7 @@ func (m *Manager[B, P]) ReloadLuaPlugin(ctx context.Context, id api.PluginID, so
 // ConfigureLuaPlugin replaces a Lua plugin with cfg before committing host settings.
 func (m *Manager[B, P]) ConfigureLuaPlugin(ctx context.Context, id api.PluginID, cfg plugin.Config, commit func() error) error {
 	if commit == nil {
-		return fault.New(fault.InvalidArgument, "configuration commit is required")
+		return fault.New(api.CodeInvalidArgument, "configuration commit is required")
 	}
 	return m.reloadLua(ctx, id, "", cfg, commit)
 }
@@ -476,7 +476,7 @@ func (m *Manager[B, P]) editablePlugins() (Slots[B], *fault.Error) {
 	m.rt.Lock()
 	defer m.rt.Unlock()
 	if !m.rt.CanEditPlugins() {
-		return nil, fault.New(fault.InvalidState, "the engine is not running")
+		return nil, fault.New(api.CodeInvalidState, "the engine is not running")
 	}
 	return m.reg.Ordered, nil
 }

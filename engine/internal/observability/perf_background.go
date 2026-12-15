@@ -7,27 +7,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/audit"
 )
-
-type PerfProcess struct {
-	ID, Name, Runtime    string
-	Samples, Activations int
-	PerfStats
-}
-
-type PerfWindow struct {
-	Status               string
-	Start, End, Duration int64
-	Samples              int
-	PerfStats
-	Processes, OnDemand []PerfProcess
-}
-
-type PerfBackgroundResult struct {
-	Summary  *PerfWindow
-	Sessions []PerfWindow
-}
 
 type perfProcessStats struct {
 	name                          string
@@ -137,29 +119,34 @@ func (b *perfBackground) total(e audit.PerfEntry, panel bool) {
 	}
 }
 
-func (b *perfBackground) rows(group map[string]*perfProcessStats) []PerfProcess {
-	rows := make([]PerfProcess, 0, len(group))
+func (b *perfBackground) rows(group map[string]*perfProcessStats) []api.AuditBackgroundPerfProcess {
+	rows := make([]api.AuditBackgroundPerfProcess, 0, len(group))
 	for _, id := range slices.Sorted(maps.Keys(group)) {
 		r := group[id]
 		var absentCPU, absentMemory int
 		if id == perfPanel {
 			absentCPU, absentMemory = b.absentCPU, b.absentMemory
 		}
-		rows = append(rows, PerfProcess{ID: id, Name: r.name, Runtime: "core", Samples: r.samples, Activations: r.activations,
-			PerfStats: r.usage.stats(absentCPU, absentMemory)})
+		stats := r.usage.stats(absentCPU, absentMemory)
+		rows = append(rows, api.AuditBackgroundPerfProcess{ID: id, Name: r.name, Runtime: "core", SampleCount: r.samples, Activations: r.activations,
+			AvgCPUPercent: stats.AvgCPU, PeakCPUPercent: stats.PeakCPU, MemorySupported: stats.MemorySupported,
+			AvgMemoryBytes: stats.AvgMemory, PeakMemoryBytes: stats.PeakMemory})
 	}
 	return rows
 }
 
-func (b *perfBackground) window(status string, start, end, duration int64) *PerfWindow {
+func (b *perfBackground) window(status string, start, end, duration int64) *api.AuditBackgroundPerfWindow {
 	if b.count == 0 {
 		return nil
 	}
-	return &PerfWindow{Status: status, Start: start, End: max(start, end), Duration: duration, Samples: b.count,
-		PerfStats: b.usage.stats(0, 0), Processes: b.rows(b.resident), OnDemand: b.rows(b.demand)}
+	stats := b.usage.stats(0, 0)
+	return &api.AuditBackgroundPerfWindow{Status: status, StartedAtMs: start, EndedAtMs: max(start, end), DurationMs: duration, SampleCount: b.count,
+		TotalAvgCPUPercent: stats.AvgCPU, TotalPeakCPUPercent: stats.PeakCPU, MemorySupported: stats.MemorySupported,
+		TotalAvgMemoryBytes: stats.AvgMemory, TotalPeakMemoryBytes: stats.PeakMemory,
+		Processes: b.rows(b.resident), OnDemand: b.rows(b.demand)}
 }
 
-func (p *PerfTracker) liveBackground(now perfTime, generated int64, fallback bool) *PerfWindow {
+func (p *PerfTracker) liveBackground(now perfTime, generated int64, fallback bool) *api.AuditBackgroundPerfWindow {
 	s, status, end := p.active, "active", now
 	if s == nil || fallback && s.stats.count == 0 {
 		s, status = p.completed, "completed"
@@ -214,8 +201,8 @@ func (w *perfWindows) clip(m audit.PerfSession) (start, end, duration int64) {
 	return start, end, duration
 }
 
-func (w *perfWindows) result(limit int) PerfBackgroundResult {
-	var result PerfBackgroundResult
+func (w *perfWindows) result(limit int) api.AuditBackgroundPerfResult {
+	var result api.AuditBackgroundPerfResult
 	var duration int64
 	for _, m := range w.markers {
 		b := w.byID[m.SessionID]
@@ -244,19 +231,19 @@ func (w *perfWindows) result(limit int) PerfBackgroundResult {
 	return result
 }
 
-func (p *PerfTracker) Background(ctx context.Context, since, until int64, limit int) (PerfBackgroundResult, error) {
+func (p *PerfTracker) Background(ctx context.Context, since, until int64, limit int) (api.AuditBackgroundPerfResult, error) {
 	if p == nil || p.store == nil {
 		if since > 0 {
-			return PerfBackgroundResult{}, ErrPerfDisabled
+			return api.AuditBackgroundPerfResult{}, ErrPerfDisabled
 		}
-		var result PerfBackgroundResult
+		var result api.AuditBackgroundPerfResult
 		if p != nil {
 			p.mu.Lock()
 			now := perfNow()
 			result.Summary = p.liveBackground(now, now.at.UnixMilli(), false)
 			p.mu.Unlock()
 			if result.Summary != nil {
-				result.Sessions = []PerfWindow{*result.Summary}
+				result.Sessions = []api.AuditBackgroundPerfWindow{*result.Summary}
 			}
 		}
 		return result, nil
@@ -270,7 +257,7 @@ func (p *PerfTracker) Background(ctx context.Context, since, until int64, limit 
 	}
 	windows := perfWindows{all: &perfBackground{}, since: since, until: until}
 	if err := p.readHistory(ctx, &windows, nil); err != nil {
-		return PerfBackgroundResult{}, err
+		return api.AuditBackgroundPerfResult{}, err
 	}
 	return windows.result(limit), nil
 }

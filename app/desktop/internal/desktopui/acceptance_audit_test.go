@@ -17,6 +17,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
@@ -37,7 +38,7 @@ func TestAuditRemoteReceiveTimeline(t *testing.T) {
 			theme: "light",
 			width: 1320,
 			transfer: &engine.AuditReceiveTransfer{
-				Route: string(engine.RouteHybrid), DeliveryMode: string(engine.DeliveryLive),
+				Route: string(engineapi.RouteHybrid), DeliveryMode: string(engineapi.DeliveryLive),
 				P2P:   &engine.AuditReceivePath{Chunks: &p2pChunks, Bytes: 2048, DurationMs: &p2pTime},
 				Relay: &engine.AuditReceivePath{Chunks: &relayChunks, Bytes: 1024, DurationMs: &relayTime},
 			},
@@ -52,7 +53,7 @@ func TestAuditRemoteReceiveTimeline(t *testing.T) {
 			theme: "dark",
 			width: 720,
 			transfer: &engine.AuditReceiveTransfer{
-				Route: string(engine.RouteP2P), DeliveryMode: string(engine.DeliveryLive),
+				Route: string(engineapi.RouteP2P), DeliveryMode: string(engineapi.DeliveryLive),
 				P2P: &engine.AuditReceivePath{Chunks: &p2pChunks, Bytes: 2048, DurationMs: &p2pTime},
 			},
 			want: []string{
@@ -66,7 +67,7 @@ func TestAuditRemoteReceiveTimeline(t *testing.T) {
 			theme: "light",
 			width: 1320,
 			transfer: &engine.AuditReceiveTransfer{
-				Route: string(engine.RouteP2P), DeliveryMode: string(engine.DeliveryLive),
+				Route: string(engineapi.RouteP2P), DeliveryMode: string(engineapi.DeliveryLive),
 				P2P: &engine.AuditReceivePath{Bytes: 512, DurationMs: &p2pTime},
 			},
 			want: []string{
@@ -79,7 +80,7 @@ func TestAuditRemoteReceiveTimeline(t *testing.T) {
 			theme: "light",
 			width: 1320,
 			transfer: &engine.AuditReceiveTransfer{
-				Route: string(engine.RouteP2P), DeliveryMode: string(engine.DeliveryLive),
+				Route: string(engineapi.RouteP2P), DeliveryMode: string(engineapi.DeliveryLive),
 				P2P: &engine.AuditReceivePath{Bytes: 512, DurationMs: &p2pTime, TransportPath: "direct"},
 			},
 			want: []string{
@@ -92,7 +93,7 @@ func TestAuditRemoteReceiveTimeline(t *testing.T) {
 			theme: "dark",
 			width: 1320,
 			transfer: &engine.AuditReceiveTransfer{
-				Route: string(engine.RouteP2P), DeliveryMode: string(engine.DeliveryLive),
+				Route: string(engineapi.RouteP2P), DeliveryMode: string(engineapi.DeliveryLive),
 				P2P: &engine.AuditReceivePath{Bytes: 512, DurationMs: &p2pTime, TransportPath: "derp"},
 			},
 			want: []string{
@@ -105,7 +106,7 @@ func TestAuditRemoteReceiveTimeline(t *testing.T) {
 			theme: "light",
 			width: 1320,
 			transfer: &engine.AuditReceiveTransfer{
-				Route: string(engine.RouteHybrid), DeliveryMode: string(engine.DeliveryLive),
+				Route: string(engineapi.RouteHybrid), DeliveryMode: string(engineapi.DeliveryLive),
 				P2P:   &engine.AuditReceivePath{Chunks: &p2pChunks, Bytes: 2048, DurationMs: &p2pTime, TransportPath: "peer_relay"},
 				Relay: &engine.AuditReceivePath{Chunks: &relayChunks, Bytes: 1024, DurationMs: &relayTime},
 			},
@@ -118,7 +119,7 @@ func TestAuditRemoteReceiveTimeline(t *testing.T) {
 			theme: "light",
 			width: 1320,
 			transfer: &engine.AuditReceiveTransfer{
-				Route: string(engine.RouteRelay), DeliveryMode: string(engine.DeliveryCatchup),
+				Route: string(engineapi.RouteRelay), DeliveryMode: string(engineapi.DeliveryCatchup),
 				Relay: &engine.AuditReceivePath{Chunks: &relayChunks, Bytes: 1024},
 			},
 			want: []string{
@@ -131,7 +132,7 @@ func TestAuditRemoteReceiveTimeline(t *testing.T) {
 			theme: "dark",
 			width: 1320,
 			transfer: &engine.AuditReceiveTransfer{
-				Route: string(engine.RouteHybrid), DeliveryMode: string(engine.DeliveryLive),
+				Route: string(engineapi.RouteHybrid), DeliveryMode: string(engineapi.DeliveryLive),
 				P2P:   &engine.AuditReceivePath{Chunks: &manyP2P, Bytes: 14336, DurationMs: &p2pTime},
 				Relay: &engine.AuditReceivePath{Chunks: &manyRelay, Bytes: 6144, DurationMs: &relayTime},
 			},
@@ -145,7 +146,7 @@ func TestAuditRemoteReceiveTimeline(t *testing.T) {
 			theme: "light",
 			width: 1320,
 			transfer: &engine.AuditReceiveTransfer{
-				Route: string(engine.RouteHybrid), DeliveryMode: string(engine.DeliveryLive),
+				Route: string(engineapi.RouteHybrid), DeliveryMode: string(engineapi.DeliveryLive),
 				P2P:   &engine.AuditReceivePath{Chunks: &skewP2P, Bytes: 998 * 1024, DurationMs: &p2pTime},
 				Relay: &engine.AuditReceivePath{Chunks: &skewRelay, Bytes: 2 * 1024, DurationMs: &relayTime},
 			},
@@ -277,7 +278,7 @@ func TestAuditSyncTargetTransportPathPills(t *testing.T) {
 			}
 			if tc.lanFailed {
 				for i := range d.audit.detail.Steps {
-					d.audit.detail.Steps[i].Meta.Route = string(engine.RouteLANDirect)
+					d.audit.detail.Steps[i].Meta.Route = string(engineapi.RouteLANDirect)
 				}
 				result := &d.audit.detail.Steps[1]
 				result.Status = "failed"

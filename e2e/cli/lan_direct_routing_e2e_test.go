@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/relayserver"
 )
@@ -85,13 +86,13 @@ func TestLANDirectMixedRoutes(t *testing.T) {
 
 	payload := strings.Repeat("one operation, three routes\n", 224)
 	op, exit := lanFixtureSendOperation(t, a, []string{lanID, directID, relayID}, payload)
-	if exit != 0 || op.Outcome != engine.OutcomeSuccess || len(op.Targets) != 3 {
+	if exit != 0 || op.Outcome != engineapi.OutcomeSuccess || len(op.Targets) != 3 {
 		t.Fatalf("mixed send exit=%d outcome=%s targets=%d", exit, op.Outcome, len(op.Targets))
 	}
-	wantRoutes := map[string]engine.TransportRoute{lanID: engine.RouteLANDirect, directID: engine.RouteP2P, relayID: engine.RouteRelay}
-	wantReceipts := map[string]engine.ReceiptStage{lanID: engine.ReceiptStageRemoteReceived, directID: engine.ReceiptStageRemoteReceived, relayID: engine.ReceiptStageRelayStored}
+	wantRoutes := map[string]engineapi.TransportRoute{lanID: engineapi.RouteLANDirect, directID: engineapi.RouteP2P, relayID: engineapi.RouteRelay}
+	wantReceipts := map[string]engineapi.ReceiptStage{lanID: engineapi.ReceiptStageRemoteReceived, directID: engineapi.ReceiptStageRemoteReceived, relayID: engineapi.ReceiptStageRelayStored}
 	for _, target := range op.Targets {
-		if target.State != engine.TargetSent || target.TransportRoute != wantRoutes[target.TargetID] || target.ReceiptStage != wantReceipts[target.TargetID] {
+		if target.State != engineapi.TargetSent || target.TransportRoute != wantRoutes[target.TargetID] || target.ReceiptStage != wantReceipts[target.TargetID] {
 			t.Fatalf("unexpected target state=%s route=%s receipt=%s", target.State, target.TransportRoute, target.ReceiptStage)
 		}
 		delete(wantRoutes, target.TargetID)
@@ -129,7 +130,7 @@ func TestLANDirectMixedRoutes(t *testing.T) {
 		}
 		fresh := "stale LAN candidate falls back to the connected direct peer"
 		op, exit := lanFixtureSendOperation(t, a, []string{lanID}, fresh)
-		if exit != 0 || len(op.Targets) != 1 || op.Targets[0].TransportRoute != engine.RouteP2P || op.Targets[0].ReceiptStage != engine.ReceiptStageRemoteReceived {
+		if exit != 0 || len(op.Targets) != 1 || op.Targets[0].TransportRoute != engineapi.RouteP2P || op.Targets[0].ReceiptStage != engineapi.ReceiptStageRemoteReceived {
 			t.Fatal("expected one confirmed direct P2P target after the stale LAN candidate")
 		}
 		a.eventually(t, func() bool { return hasLANFixtureDirectAudit(t, a, op, lanID) })
@@ -148,7 +149,7 @@ func TestLANDirectMixedRoutes(t *testing.T) {
 		a.eventually(t, func() bool { return peerReady(directID, true, true) })
 		viaRelay := strings.Repeat("relay preferred over DERP compatibility\n", 160)
 		target, exit := lanFixtureSend(t, a, directID, viaRelay)
-		if exit != 0 || target.TransportRoute != engine.RouteRelay || target.ReceiptStage != engine.ReceiptStageRelayStored {
+		if exit != 0 || target.TransportRoute != engineapi.RouteRelay || target.ReceiptStage != engineapi.ReceiptStageRelayStored {
 			t.Fatal("expected Relay to precede the active DERP compatibility path")
 		}
 		c.eventually(t, func() bool { return countLANRemoteHistory(t, c) == 2 })
@@ -161,7 +162,7 @@ func TestLANDirectMixedRoutes(t *testing.T) {
 		a.eventually(t, func() bool { return peerReady(directID, true, false) })
 		withdrawn := "active DERP delivers after the receiver withdraws its Relay route"
 		op, exit := lanFixtureSendOperation(t, a, []string{directID}, withdrawn)
-		if exit != 0 || len(op.Targets) != 1 || op.Targets[0].TransportRoute != engine.RouteP2P || op.Targets[0].ReceiptStage != engine.ReceiptStageRemoteReceived {
+		if exit != 0 || len(op.Targets) != 1 || op.Targets[0].TransportRoute != engineapi.RouteP2P || op.Targets[0].ReceiptStage != engineapi.ReceiptStageRemoteReceived {
 			t.Fatal("expected a confirmed P2P receipt after the receiver withdrew Relay")
 		}
 		a.eventually(t, func() bool { return hasLANFixturePathAudit(t, a, op, directID, "derp") })
@@ -175,7 +176,7 @@ func TestLANDirectMixedRoutes(t *testing.T) {
 		a.cli(t, "config", "set", "sync.relay.enabled", "false")
 		legacy := "DERP compatibility path remains available with Relay disabled"
 		op, exit = lanFixtureSendOperation(t, a, []string{directID}, legacy)
-		if exit != 0 || len(op.Targets) != 1 || op.Targets[0].TransportRoute != engine.RouteP2P || op.Targets[0].ReceiptStage != engine.ReceiptStageRemoteReceived {
+		if exit != 0 || len(op.Targets) != 1 || op.Targets[0].TransportRoute != engineapi.RouteP2P || op.Targets[0].ReceiptStage != engineapi.ReceiptStageRemoteReceived {
 			t.Fatal("expected the existing P2P compatibility path while Relay is disabled")
 		}
 		a.eventually(t, func() bool { return hasLANFixturePathAudit(t, a, op, directID, "derp") })
@@ -204,7 +205,7 @@ func hasLANFixturePathAudit(t *testing.T, sender *observabilityRun, op engine.Op
 		}
 		for _, step := range detail.Steps {
 			if step.Type == "sync.target_route" && step.Meta != nil && step.Meta.TargetID == targetID &&
-				step.Meta.Route == string(engine.RouteP2P) && step.Meta.TransportPath == path {
+				step.Meta.Route == string(engineapi.RouteP2P) && step.Meta.TransportPath == path {
 				return true
 			}
 		}

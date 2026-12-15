@@ -16,6 +16,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
 type auditPerfState struct {
@@ -28,7 +29,7 @@ type auditPerfState struct {
 	sinceMs                           int64
 	untilMs                           int64
 	rangeError                        bool
-	background                        engine.AuditBackgroundPerfResult
+	background                        engineapi.AuditBackgroundPerfResult
 	backgroundLoaded                  bool
 	backgroundSelection               string
 	sortCol                           string // "cpu", "cpuPeak", "mem", "memPeak"
@@ -169,7 +170,7 @@ func (l *liveState) loadAuditPerf(d *viewState, force bool) {
 		reqCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 		res, err := l.client.GetAuditPluginPerf(reqCtx, q)
-		var background engine.AuditBackgroundPerfResult
+		var background engineapi.AuditBackgroundPerfResult
 		if err == nil {
 			background, err = l.client.GetAuditBackgroundPerf(reqCtx, bgQuery)
 		}
@@ -601,7 +602,7 @@ func (d *viewState) renderAuditPerfKPIRow(
 	})
 }
 
-func (d *viewState) selectedAuditBackgroundWindow(fallback *engine.AuditBackgroundPerfWindow) *engine.AuditBackgroundPerfWindow {
+func (d *viewState) selectedAuditBackgroundWindow(fallback *engineapi.AuditBackgroundPerfWindow) *engineapi.AuditBackgroundPerfWindow {
 	if !d.audit.perf.backgroundLoaded {
 		return fallback
 	}
@@ -619,7 +620,7 @@ func (d *viewState) selectedAuditBackgroundWindow(fallback *engine.AuditBackgrou
 	return history.Summary
 }
 
-func perfBackgroundSelectionKey(session engine.AuditBackgroundPerfWindow) string {
+func perfBackgroundSelectionKey(session engineapi.AuditBackgroundPerfWindow) string {
 	return fmt.Sprintf("%d:%d:%s", session.StartedAtMs, session.EndedAtMs, session.Status)
 }
 

@@ -6,8 +6,9 @@ import (
 	"path/filepath"
 
 	"github.com/uniclipboard/unic/engine/internal/fault"
-
 	"github.com/uniclipboard/unic/internal/clip"
+
+	"github.com/uniclipboard/unic/engine/api"
 )
 
 // ReceiveDir is where incoming files are written, inside InboxDir. The engine
@@ -26,7 +27,7 @@ func (c *Object) PruneReceiveStaging(files []clip.File) {
 		return
 	}
 	for _, p := range c.Parts {
-		if p.Desc.Kind != PartRepresentation || !clip.IsOriginalImage(p.Desc.MIME) {
+		if p.Desc.Kind != api.PartRepresentation || !clip.IsOriginalImage(p.Desc.MIME) {
 			continue
 		}
 		if _, ok := ReceiveChildPath(c.Dir, p.Path); ok {
@@ -43,28 +44,28 @@ func (c *Object) PruneReceiveStaging(files []clip.File) {
 }
 func (cs *Store) ValidateOriginal(ctx context.Context, dir string, part clip.Part) *fault.Error {
 	if len(part.Data) != 0 || part.Size == 0 || !ValidOriginalImageDigest(part.SHA256) {
-		return fault.New(fault.InvalidArgument, "invalid staged original image")
+		return fault.New(api.CodeInvalidArgument, "invalid staged original image")
 	}
 	if _, ok := ReceiveChildPath(filepath.Join(cs.inbox, ReceiveDir), dir); !ok {
-		return fault.New(fault.InvalidArgument, "invalid received image storage")
+		return fault.New(api.CodeInvalidArgument, "invalid received image storage")
 	}
 	name, ok := ReceiveChildPath(dir, part.Path)
 	if !ok {
-		return fault.New(fault.InvalidArgument, "invalid received image storage")
+		return fault.New(api.CodeInvalidArgument, "invalid received image storage")
 	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return fault.New(fault.Unavailable, "cannot open the received image")
+		return fault.New(api.CodeUnavailable, "cannot open the received image")
 	}
 	defer func() { _ = root.Close() }()
 	f, err := root.Open(name)
 	if err != nil {
-		return fault.New(fault.Unavailable, "cannot open the received image")
+		return fault.New(api.CodeUnavailable, "cannot open the received image")
 	}
 	defer func() { _ = f.Close() }()
 	info, err := f.Stat()
 	if err != nil || !info.Mode().IsRegular() || info.Size() != part.Size {
-		return fault.New(fault.InvalidArgument, "invalid received image storage")
+		return fault.New(api.CodeInvalidArgument, "invalid received image storage")
 	}
 	return ValidateOriginalImage(ctx, f, part.Format, part.Size)
 }
@@ -110,7 +111,7 @@ func (r *Incoming) Release(dir string) {
 func (r *Incoming) Adopt(ctx context.Context, c *Object) *fault.Error {
 	c.owned = c.Total + int64(len(c.Source.Encode()))
 	if c.owned > r.stored {
-		return fault.New(fault.LimitExceeded, "received content exceeds its storage reservation")
+		return fault.New(api.CodeLimitExceeded, "received content exceeds its storage reservation")
 	}
 	if err := verifyDirectory(ctx, c); err != nil {
 		return err

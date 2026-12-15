@@ -3,9 +3,11 @@ package engine
 import (
 	"slices"
 	"testing"
+
+	"github.com/uniclipboard/unic/engine/api"
 )
 
-func applyHistoryItem(t *testing.T, e *Engine, hb *clipboardHost, id HistoryID) {
+func applyHistoryItem(t *testing.T, e *Engine, hb *clipboardHost, id api.HistoryID) {
 	t.Helper()
 	tk, err := e.BeginApplyHistory(bg, ApplyHistoryRequest{
 		HistoryID:        id,
@@ -17,9 +19,9 @@ func applyHistoryItem(t *testing.T, e *Engine, hb *clipboardHost, id HistoryID) 
 		t.Fatalf("BeginApplyHistory(%s): %v", id, err)
 	}
 	hb.seq++
-	if err := e.ReportApplyResult(bg, ApplyResult{
+	if err := e.ReportApplyResult(bg, api.ApplyResult{
 		Token:           tk.Token,
-		Outcome:         ApplyOutcomeApplied,
+		Outcome:         api.ApplyOutcomeApplied,
 		BaselineLeaseID: tk.LeaseID,
 		Epoch:           hb.epoch,
 		Sequence:        hb.seq,
@@ -29,13 +31,13 @@ func applyHistoryItem(t *testing.T, e *Engine, hb *clipboardHost, id HistoryID) 
 	_ = e.ReleaseContent(bg, tk.LeaseID)
 }
 
-func searchHitIDs(t *testing.T, e *Engine, q HistorySearchQuery) []HistoryID {
+func searchHitIDs(t *testing.T, e *Engine, q api.HistorySearchQuery) []api.HistoryID {
 	t.Helper()
 	page, err := e.SearchHistory(bg, HistorySearchRequest{Query: q, Limit: 50})
 	if err != nil {
 		t.Fatalf("SearchHistory(%+v): %v", q, err)
 	}
-	ids := make([]HistoryID, len(page.Hits))
+	ids := make([]api.HistoryID, len(page.Hits))
 	for i, h := range page.Hits {
 		ids[i] = h.Item.ID
 	}
@@ -46,32 +48,32 @@ func TestSearchHistoryRecentUseSortAndPersistence(t *testing.T) {
 	n := newContentNode(t, withHost)
 	start(t, n)
 	hb := newHost(t, n.e)
-	hb.must(ObserveBaseline, "")
+	hb.must(api.ObserveBaseline, "")
 
 	a := commitText(t, n.e, "sort-a", "item A")
 	b := commitText(t, n.e, "sort-b", "item B")
 	c := commitText(t, n.e, "sort-c", "item C")
 
 	// Default (omitted) and created_at both return C -> B -> A.
-	wantCreated := []HistoryID{c.HistoryID, b.HistoryID, a.HistoryID}
-	if got := searchHitIDs(t, n.e, HistorySearchQuery{}); !slices.Equal(got, wantCreated) {
+	wantCreated := []api.HistoryID{c.HistoryID, b.HistoryID, a.HistoryID}
+	if got := searchHitIDs(t, n.e, api.HistorySearchQuery{}); !slices.Equal(got, wantCreated) {
 		t.Fatalf("default order = %v, want %v", got, wantCreated)
 	}
-	if got := searchHitIDs(t, n.e, HistorySearchQuery{Sort: HistorySearchSortCreatedAt}); !slices.Equal(got, wantCreated) {
+	if got := searchHitIDs(t, n.e, api.HistorySearchQuery{Sort: api.HistorySearchSortCreatedAt}); !slices.Equal(got, wantCreated) {
 		t.Fatalf("created_at order = %v, want %v", got, wantCreated)
 	}
 	// Before any apply, recent_use falls back to creation order.
-	if got := searchHitIDs(t, n.e, HistorySearchQuery{Sort: HistorySearchSortRecentUse}); !slices.Equal(got, wantCreated) {
+	if got := searchHitIDs(t, n.e, api.HistorySearchQuery{Sort: api.HistorySearchSortRecentUse}); !slices.Equal(got, wantCreated) {
 		t.Fatalf("initial recent_use order = %v, want %v", got, wantCreated)
 	}
 
 	// Applying A moves A to the front in recent_use while leaving created_at unchanged.
 	applyHistoryItem(t, n.e, hb, a.HistoryID)
-	wantRecent := []HistoryID{a.HistoryID, c.HistoryID, b.HistoryID}
-	if got := searchHitIDs(t, n.e, HistorySearchQuery{Sort: HistorySearchSortRecentUse}); !slices.Equal(got, wantRecent) {
+	wantRecent := []api.HistoryID{a.HistoryID, c.HistoryID, b.HistoryID}
+	if got := searchHitIDs(t, n.e, api.HistorySearchQuery{Sort: api.HistorySearchSortRecentUse}); !slices.Equal(got, wantRecent) {
 		t.Fatalf("after apply A, recent_use = %v, want %v", got, wantRecent)
 	}
-	if got := searchHitIDs(t, n.e, HistorySearchQuery{Sort: HistorySearchSortCreatedAt}); !slices.Equal(got, wantCreated) {
+	if got := searchHitIDs(t, n.e, api.HistorySearchQuery{Sort: api.HistorySearchSortCreatedAt}); !slices.Equal(got, wantCreated) {
 		t.Fatalf("after apply A, created_at = %v, want %v", got, wantCreated)
 	}
 
@@ -92,7 +94,7 @@ func TestSearchHistoryRecentUseSortAndPersistence(t *testing.T) {
 
 	// Cursor pagination under recent_use must return all items in exact order without gaps or duplicates.
 	p1, err := n.e.SearchHistory(bg, HistorySearchRequest{
-		Query: HistorySearchQuery{Sort: HistorySearchSortRecentUse},
+		Query: api.HistorySearchQuery{Sort: api.HistorySearchSortRecentUse},
 		Limit: 2,
 	})
 	if err != nil {
@@ -102,7 +104,7 @@ func TestSearchHistoryRecentUseSortAndPersistence(t *testing.T) {
 		t.Fatalf("unexpected page 1: hits=%d cursor=%q", len(p1.Hits), p1.NextCursor)
 	}
 	p2, err := n.e.SearchHistory(bg, HistorySearchRequest{
-		Query:  HistorySearchQuery{Sort: HistorySearchSortRecentUse},
+		Query:  api.HistorySearchQuery{Sort: api.HistorySearchSortRecentUse},
 		Limit:  2,
 		Cursor: p1.NextCursor,
 	})
@@ -115,17 +117,17 @@ func TestSearchHistoryRecentUseSortAndPersistence(t *testing.T) {
 
 	// Reusing a recent_use cursor with created_at must fail with CodeConflict.
 	if _, err := n.e.SearchHistory(bg, HistorySearchRequest{
-		Query:  HistorySearchQuery{Sort: HistorySearchSortCreatedAt},
+		Query:  api.HistorySearchQuery{Sort: api.HistorySearchSortCreatedAt},
 		Limit:  2,
 		Cursor: p1.NextCursor,
-	}); code(err) != CodeConflict {
+	}); code(err) != api.CodeConflict {
 		t.Fatalf("cross-sort cursor err = %v, want CodeConflict", err)
 	}
 
 	// Invalid sort value must return CodeInvalidArgument.
 	if _, err := n.e.SearchHistory(bg, HistorySearchRequest{
-		Query: HistorySearchQuery{Sort: HistorySearchSort("bogus")},
-	}); code(err) != CodeInvalidArgument {
+		Query: api.HistorySearchQuery{Sort: "bogus"},
+	}); code(err) != api.CodeInvalidArgument {
 		t.Fatalf("invalid sort err = %v, want CodeInvalidArgument", err)
 	}
 
@@ -140,7 +142,7 @@ func TestSearchHistoryRecentUseSortAndPersistence(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = reopenedEngine.Close(bg) })
 	start(t, node{reopenedEngine, f, n.dir})
-	if got := searchHitIDs(t, reopenedEngine, HistorySearchQuery{Sort: HistorySearchSortRecentUse}); !slices.Equal(got, wantRecent) {
+	if got := searchHitIDs(t, reopenedEngine, api.HistorySearchQuery{Sort: api.HistorySearchSortRecentUse}); !slices.Equal(got, wantRecent) {
 		t.Fatalf("after restart, recent_use = %v, want %v", got, wantRecent)
 	}
 }

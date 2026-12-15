@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/transport/lan"
@@ -17,9 +18,9 @@ func LANSourceError(ctx context.Context, err error) *fault.Error {
 	case err == nil:
 		return nil
 	case errors.Is(err, lan.ErrManifestSize):
-		return fault.New(fault.LimitExceeded, lan.ErrManifestSize.Error())
+		return fault.New(api.CodeLimitExceeded, lan.ErrManifestSize.Error())
 	case errors.Is(err, lan.ErrRandomAccess):
-		return fault.New(fault.Unsupported, lan.ErrRandomAccess.Error())
+		return fault.New(api.CodeUnsupported, lan.ErrRandomAccess.Error())
 	default:
 		return content.SourceErr(ctx, err)
 	}
@@ -41,7 +42,7 @@ func lanDirectoryFileOpener(ctx context.Context, entry content.DirectoryEntry) (
 		return nil, nil
 	}
 	if entry.Source == nil {
-		return nil, fault.New(fault.InvalidArgument, "LAN Direct file source is missing")
+		return nil, fault.New(api.CodeInvalidArgument, "LAN Direct file source is missing")
 	}
 	f, meta, err := entry.Source.Open(ctx)
 	if err != nil {
@@ -49,7 +50,7 @@ func lanDirectoryFileOpener(ctx context.Context, entry content.DirectoryEntry) (
 	}
 	_ = f.Close()
 	if meta.Size != entry.Size {
-		return nil, fault.New(fault.SourceChanged, "LAN Direct source changed")
+		return nil, fault.New(api.CodeSourceChanged, "LAN Direct source changed")
 	}
 	return func(ctx context.Context) (io.ReadCloser, error) {
 		r, current, err := entry.Source.Open(ctx)
@@ -103,7 +104,7 @@ func addLANPart(ctx context.Context, c *lan.Catalog, part *content.Part) *fault.
 	}
 	source, ok := part.Source.(content.DirectorySource)
 	if !ok {
-		return fault.New(fault.Unsupported, "LAN Direct directory source is unavailable")
+		return fault.New(api.CodeUnsupported, "LAN Direct directory source is unavailable")
 	}
 	return addLANDirectory(ctx, c, root, source)
 }
@@ -117,7 +118,7 @@ func PlanLANFiles(ctx context.Context, payload *content.Object) (*lan.Catalog, *
 	c := &lan.Catalog{}
 	var files []lan.Opener
 	for _, part := range payload.Parts {
-		if part.Desc.Kind != content.PartFile {
+		if part.Desc.Kind != api.PartFile {
 			continue
 		}
 		if manifest != nil {
@@ -137,22 +138,22 @@ func PlanLANFiles(ctx context.Context, payload *content.Object) (*lan.Catalog, *
 }
 
 type lanFaultSpec struct {
-	code      fault.Code
+	code      api.Code
 	msg       string
 	retryable bool
 }
 
 var lanFailureSpecs = map[lan.Failure]lanFaultSpec{
-	lan.SyncDisabled:     {fault.SyncDisabled, "LAN Direct file sync is disabled", false},
-	lan.FilesDisabled:    {fault.SyncDisabled, "LAN Direct file sync is disabled", false},
-	lan.Unsupported:      {fault.Unsupported, "the device does not support LAN Direct reception", false},
-	lan.Busy:             {fault.ResourceExhausted, "the device cannot reserve space for the LAN Direct transfer", true},
-	lan.DiskFull:         {fault.ResourceExhausted, "the device cannot reserve space for the LAN Direct transfer", true},
-	lan.Rejected:         {fault.PermissionDenied, "the device rejected the LAN Direct offer", false},
-	lan.UserCancelled:    {fault.Cancelled, "the receiver cancelled the LAN Direct transfer", false},
-	lan.TokenUnavailable: {fault.Unavailable, "LAN Direct could not create a transfer token", false},
-	lan.InvalidManifest:  {fault.InvalidArgument, "LAN Direct manifest is invalid", false},
-	lan.SourceChanged:    {fault.SourceChanged, "the LAN Direct file source changed", false},
+	lan.SyncDisabled:     {api.CodeSyncDisabled, "LAN Direct file sync is disabled", false},
+	lan.FilesDisabled:    {api.CodeSyncDisabled, "LAN Direct file sync is disabled", false},
+	lan.Unsupported:      {api.CodeUnsupported, "the device does not support LAN Direct reception", false},
+	lan.Busy:             {api.CodeResourceExhausted, "the device cannot reserve space for the LAN Direct transfer", true},
+	lan.DiskFull:         {api.CodeResourceExhausted, "the device cannot reserve space for the LAN Direct transfer", true},
+	lan.Rejected:         {api.CodePermissionDenied, "the device rejected the LAN Direct offer", false},
+	lan.UserCancelled:    {api.CodeCancelled, "the receiver cancelled the LAN Direct transfer", false},
+	lan.TokenUnavailable: {api.CodeUnavailable, "LAN Direct could not create a transfer token", false},
+	lan.InvalidManifest:  {api.CodeInvalidArgument, "LAN Direct manifest is invalid", false},
+	lan.SourceChanged:    {api.CodeSourceChanged, "the LAN Direct file source changed", false},
 }
 
 // LANReason translates a LAN Direct transport failure to a stable Engine fault.
@@ -162,7 +163,7 @@ func LANReason(reason lan.Failure) *fault.Error {
 	}
 	spec, ok := lanFailureSpecs[reason]
 	if !ok {
-		return fault.Retryable(fault.New(fault.LANUnreachable, "the device is unreachable over the local network"))
+		return fault.Retryable(fault.New(api.CodeLANUnreachable, "the device is unreachable over the local network"))
 	}
 	err := fault.New(spec.code, spec.msg)
 	if spec.retryable {

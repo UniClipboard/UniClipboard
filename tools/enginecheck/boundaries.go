@@ -139,7 +139,8 @@ func onlyReadsFields(info *types.Info, body *ast.BlockStmt, param *types.Var, us
 // A03 applies only to untagged scalar mirrors. Collections, additional state
 // and wire representations need human review.
 func requestCopy(src, dst *types.Named) bool {
-	if src.Obj().Pkg().Path() != root || !src.Obj().Exported() || !strings.HasSuffix(src.Obj().Name(), "Request") ||
+	owner := src.Obj().Pkg().Path()
+	if (owner != root && owner != contractPath) || !src.Obj().Exported() || !strings.HasSuffix(src.Obj().Name(), "Request") ||
 		!strings.HasPrefix(dst.Obj().Pkg().Path(), internal) {
 		return false
 	}

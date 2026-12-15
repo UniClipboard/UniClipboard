@@ -5,6 +5,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/uniclipboard/unic/engine/api"
 )
 
 func TestCommitContentSuppressCueSkipsOnCueMatch(t *testing.T) {
@@ -12,7 +14,7 @@ func TestCommitContentSuppressCueSkipsOnCueMatch(t *testing.T) {
 	var matches atomic.Int32
 	e, err := New(ctx, Options{
 		DataDir: t.TempDir(),
-		OnCueMatch: func(CueMatch) {
+		OnCueMatch: func(api.CueMatch) {
 			matches.Add(1)
 		},
 	})
@@ -27,7 +29,7 @@ func TestCommitContentSuppressCueSkipsOnCueMatch(t *testing.T) {
 	commit := func(reqID, body string, suppress bool) SubmissionResult {
 		t.Helper()
 		h, err := e.ImportContent(ctx, ContentInput{
-			Representations: []RepresentationInput{{
+			Representations: []api.RepresentationInput{{
 				MIME:   MimeText,
 				Size:   int64(len(body)),
 				Reader: strings.NewReader(body),
@@ -37,8 +39,8 @@ func TestCommitContentSuppressCueSkipsOnCueMatch(t *testing.T) {
 			t.Fatalf("ImportContent: %v", err)
 		}
 		defer func() { _ = e.ReleaseContent(ctx, h.LeaseID) }()
-		res, err := e.CommitContent(ctx, CommitRequest{
-			RequestID:   RequestID(reqID),
+		res, err := e.CommitContent(ctx, api.CommitRequest{
+			RequestID:   api.RequestID(reqID),
 			LeaseID:     h.LeaseID,
 			LocalOnly:   true,
 			SuppressCue: suppress,
@@ -64,7 +66,7 @@ func TestCommitContentSuppressCueSkipsOnCueMatch(t *testing.T) {
 
 	// Changing SuppressCue for the same RequestID + LeaseID must conflict.
 	h, err := e.ImportContent(ctx, ContentInput{
-		Representations: []RepresentationInput{{
+		Representations: []api.RepresentationInput{{
 			MIME:   MimeText,
 			Size:   int64(len("same-body")),
 			Reader: strings.NewReader("same-body"),
@@ -74,7 +76,7 @@ func TestCommitContentSuppressCueSkipsOnCueMatch(t *testing.T) {
 		t.Fatalf("ImportContent: %v", err)
 	}
 	defer func() { _ = e.ReleaseContent(ctx, h.LeaseID) }()
-	if _, err := e.CommitContent(ctx, CommitRequest{
+	if _, err := e.CommitContent(ctx, api.CommitRequest{
 		RequestID:   "same-req-suppress",
 		LeaseID:     h.LeaseID,
 		LocalOnly:   true,
@@ -82,12 +84,12 @@ func TestCommitContentSuppressCueSkipsOnCueMatch(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("first CommitContent: %v", err)
 	}
-	if _, err := e.CommitContent(ctx, CommitRequest{
+	if _, err := e.CommitContent(ctx, api.CommitRequest{
 		RequestID:   "same-req-suppress",
 		LeaseID:     h.LeaseID,
 		LocalOnly:   true,
 		SuppressCue: false,
-	}); code(err) != CodeConflict {
+	}); code(err) != api.CodeConflict {
 		t.Fatalf("changing SuppressCue on same RequestID got err=%v, want CodeConflict", err)
 	}
 }

@@ -15,6 +15,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/identity"
 )
 
@@ -669,15 +670,15 @@ func deviceCatTileSurface(k desktopkit.Kit) (bg, border s.Color) {
 	return s.RGB(0xF7, 0xF4, 0xEF), s.RGBA(180, 140, 95, 0.20)
 }
 
-func deviceCategoryBadgeStyle(k desktopkit.Kit, kind engine.DeviceKind) (icon desktopkit.IconName, bg, fg, border s.Color, dashed bool) {
+func deviceCategoryBadgeStyle(k desktopkit.Kit, kind engineapi.DeviceKind) (icon desktopkit.IconName, bg, fg, border s.Color, dashed bool) {
 	switch kind {
-	case engine.DeviceKindComputer:
+	case engineapi.DeviceKindComputer:
 		bg, fg = k.TagTint("blue")
 		return desktopkit.IconDesktop, bg, fg, fg.Alpha(0.35), false
-	case engine.DeviceKindPhone:
+	case engineapi.DeviceKindPhone:
 		bg, fg = k.TagTint("green")
 		return desktopkit.IconPhone, bg, fg, fg.Alpha(0.35), false
-	case engine.DeviceKindTablet:
+	case engineapi.DeviceKindTablet:
 		bg, fg = k.TagTint("purple")
 		return desktopkit.IconTablet, bg, fg, fg.Alpha(0.35), false
 	default:
@@ -685,7 +686,7 @@ func deviceCategoryBadgeStyle(k desktopkit.Kit, kind engine.DeviceKind) (icon de
 	}
 }
 
-func deviceCatAvatar(k desktopkit.Kit, f identity.CatFeatures, accessLabel string, info *engine.DeviceInfo, showBadge bool, size float32, accent bool, ringColor func() s.Color) {
+func deviceCatAvatar(k desktopkit.Kit, f identity.CatFeatures, accessLabel string, info *engineapi.DeviceInfo, showBadge bool, size float32, accent bool, ringColor func() s.Color) {
 	tileRadius := float32(11)
 	badgeSize := float32(19)
 	iconSize := float32(11)
@@ -716,7 +717,7 @@ func deviceCatAvatar(k desktopkit.Kit, f identity.CatFeatures, accessLabel strin
 				Role(ui.RoleImage).Label(accessLabel)
 		})
 		if showBadge {
-			kind := engine.DeviceKindUnknown
+			kind := engineapi.DeviceKindUnknown
 			if info != nil {
 				kind = engine.NormalizeDeviceInfo(*info).Kind
 			}

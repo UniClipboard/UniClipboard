@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
 func TestHistoryMigrationMergeResumeAndReopen(t *testing.T) {
@@ -25,11 +26,11 @@ func TestHistoryMigrationMergeResumeAndReopen(t *testing.T) {
 	if err := e.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	h, err := e.ImportContent(ctx, engine.ContentInput{Representations: []engine.RepresentationInput{{MIME: engine.MimeText, Size: 4, Reader: strings.NewReader("same")}}})
+	h, err := e.ImportContent(ctx, engine.ContentInput{Representations: []engineapi.RepresentationInput{{MIME: engine.MimeText, Size: 4, Reader: strings.NewReader("same")}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	existing, err := e.CommitContent(ctx, engine.CommitRequest{RequestID: "existing", LeaseID: h.LeaseID})
+	existing, err := e.CommitContent(ctx, engineapi.CommitRequest{RequestID: "existing", LeaseID: h.LeaseID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,12 +42,12 @@ func TestHistoryMigrationMergeResumeAndReopen(t *testing.T) {
 	if err = e.Start(ctx); err == nil {
 		t.Fatal("migration instance must not start networking")
 	}
-	importOne := func(id string, created int64) engine.HistoryImportResult {
+	importOne := func(id string, created int64) engineapi.HistoryImportResult {
 		t.Helper()
 		r, err := e.ImportHistory(ctx, engine.HistoryImportRequest{
 			Source: "source-a", RecordID: id, CreatedAtMs: created, UpdatedAtMs: created + 1,
 			Tags: []string{strings.Repeat("中", 64), "Work"},
-			Content: engine.ContentInput{Representations: []engine.RepresentationInput{{MIME: engine.MimeText, Size: 4, Reader: strings.NewReader("same")}},
+			Content: engine.ContentInput{Representations: []engineapi.RepresentationInput{{MIME: engine.MimeText, Size: 4, Reader: strings.NewReader("same")}},
 				Files: []engine.FileInput{{Name: "test.bin", Size: 3, Reader: bytes.NewReader([]byte{0, 1, 2})}}},
 		})
 		if err != nil {
@@ -73,7 +74,7 @@ func TestHistoryMigrationMergeResumeAndReopen(t *testing.T) {
 	if err != nil || len(page.Items) != 1 || page.Items[0].ID != existing.HistoryID {
 		t.Fatal("existing history was changed or reordered", err)
 	}
-	ids := []engine.HistoryID{page.Items[0].ID}
+	ids := []engineapi.HistoryID{page.Items[0].ID}
 	for page.NextCursor != "" {
 		page, err = e.ListHistory(ctx, engine.ListHistoryRequest{Limit: 1, Cursor: page.NextCursor})
 		if err != nil {
@@ -90,7 +91,7 @@ func TestHistoryMigrationMergeResumeAndReopen(t *testing.T) {
 		t.Fatal("migration order or record identity lost")
 	}
 	it, err := e.GetItem(ctx, old.HistoryID)
-	if err != nil || it.CreatedAtMs != now-100000 || it.UpdatedAtMs != now-99999 || len(it.Tags) != 2 || it.SyncState != engine.HistorySyncNotRequested {
+	if err != nil || it.CreatedAtMs != now-100000 || it.UpdatedAtMs != now-99999 || len(it.Tags) != 2 || it.SyncState != engineapi.HistorySyncNotRequested {
 		t.Fatal("metadata lost", err)
 	}
 	h, err = e.RetainHistoryContent(ctx, old.HistoryID)

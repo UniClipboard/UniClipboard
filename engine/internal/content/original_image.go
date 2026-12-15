@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/internal/clip"
@@ -33,17 +34,17 @@ func (cs *Store) ensureContentDir(c *Object) *fault.Error {
 		return nil
 	}
 	if err := os.MkdirAll(cs.inbox, 0o700); err != nil {
-		return fault.New(fault.Unavailable, "cannot create the storage directory")
+		return fault.New(api.CodeUnavailable, "cannot create the storage directory")
 	}
 	dir := filepath.Join(cs.inbox, DirPrefix+ids.Hex(8))
 	if err := os.Mkdir(dir, 0o700); err != nil {
-		return fault.New(fault.Unavailable, "cannot create the storage directory")
+		return fault.New(api.CodeUnavailable, "cannot create the storage directory")
 	}
 	c.Dir = dir
 	return nil
 }
 
-func (cs *Store) importOriginalImage(ctx context.Context, c *Object, id PartID, input RepresentationInput) (*Part, *fault.Error) {
+func (cs *Store) importOriginalImage(ctx context.Context, c *Object, id api.PartID, input api.RepresentationInput) (*Part, *fault.Error) {
 	if err := cs.ensureContentDir(c); err != nil {
 		return nil, err
 	}
@@ -52,19 +53,19 @@ func (cs *Store) importOriginalImage(ctx context.Context, c *Object, id PartID, 
 	if err != nil {
 		return nil, err
 	}
-	return &Part{Path: path, SHA256: digest, Desc: PartDescriptor{
-		ID: id, Kind: PartRepresentation, MIME: input.MIME, Size: input.Size,
+	return &Part{Path: path, SHA256: digest, Desc: api.PartDescriptor{
+		ID: id, Kind: api.PartRepresentation, MIME: input.MIME, Size: input.Size,
 	}}, nil
 }
 
-func (cs *Store) CopyOriginalImage(ctx context.Context, path string, input RepresentationInput) (string, *fault.Error) {
+func (cs *Store) CopyOriginalImage(ctx context.Context, path string, input api.RepresentationInput) (string, *fault.Error) {
 	hash := sha256.New()
 	if err := cs.CopyIn(ctx, path, io.TeeReader(input.Reader, hash), input.Size); err != nil {
 		return "", err
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		return "", fault.New(fault.Unavailable, "cannot validate the stored image")
+		return "", fault.New(api.CodeUnavailable, "cannot validate the stored image")
 	}
 	defer func() { _ = f.Close() }()
 	if err := ValidateOriginalImage(ctx, f, input.MIME, input.Size); err != nil {
@@ -84,7 +85,7 @@ func ValidateOriginalImage(ctx context.Context, r io.Reader, mime string, size i
 		if err := ctx.Err(); err != nil {
 			return fault.Context(err)
 		}
-		return fault.New(fault.Code(code), "invalid original image container")
+		return fault.New(api.Code(code), "invalid original image container")
 	case MimeJPEG:
 		if _, err := jpeg.DecodeConfig(image); err == nil {
 			return nil
@@ -97,7 +98,7 @@ func ValidateOriginalImage(ctx context.Context, r io.Reader, mime string, size i
 	if err := ctx.Err(); err != nil {
 		return fault.Context(err)
 	}
-	return fault.New(fault.InvalidArgument, "invalid original image")
+	return fault.New(api.CodeInvalidArgument, "invalid original image")
 }
 
 // validTIFFHeader checks the first directory offset without decoding any image

@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/plugin"
@@ -18,9 +19,9 @@ type InvocationSource struct {
 	Store  atomic.Pointer[content.Store]
 	Ctx    context.Context
 	Grants *Source
-	Lease  content.LeaseID
+	Lease  api.LeaseID
 	Meta   plugin.Item
-	Desc   []content.PartDescriptor
+	Desc   []api.PartDescriptor
 	Enrich bool
 }
 
@@ -32,7 +33,7 @@ func (c *InvocationSource) Parts() []plugin.ActionPart {
 	}
 	out := make([]plugin.ActionPart, len(c.Desc))
 	for i, p := range c.Desc {
-		out[i] = plugin.ActionPart{MIME: p.MIME, File: p.Kind == content.PartFile, Name: p.Name, Size: p.Size}
+		out[i] = plugin.ActionPart{MIME: p.MIME, File: p.Kind == api.PartFile, Name: p.Name, Size: p.Size}
 	}
 	return out
 }
@@ -101,7 +102,7 @@ func (r *actionReader) Read(b []byte) (int, error) {
 	r.remaining -= int64(n)
 	switch {
 	case r.remaining < 0:
-		r.record(fault.New(fault.SourceChanged, "source size changed"))
+		r.record(fault.New(api.CodeSourceChanged, "source size changed"))
 	case err == io.EOF && r.remaining != 0:
 		r.record(io.ErrUnexpectedEOF)
 	case err != nil && err != io.EOF:

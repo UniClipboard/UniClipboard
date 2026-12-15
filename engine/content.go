@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 	"github.com/uniclipboard/unic/internal/directory"
@@ -14,62 +15,11 @@ import (
 // ContentReader streams the bytes of one part. Close it.
 type ContentReader content.Reader
 
-// ContentID identifies stored content. LeaseID names a holder's claim.
-// PartID identifies a part within that content. All three are opaque.
-type (
-	ContentID string
-	LeaseID   string
-	PartID    string
-)
-
-// PartKind tells an in-memory representation from a file.
-type PartKind string
-
-const (
-	PartRepresentation = PartKind(content.PartRepresentation)
-	PartFile           = PartKind(content.PartFile)
-)
-
-// PartDescriptor describes one part. It carries no bytes and no path.
-type PartDescriptor struct {
-	ID   PartID   `json:"id"`
-	Kind PartKind `json:"kind"`
-	MIME string   `json:"mime"`
-	Name string   `json:"name,omitempty"` // files: display name only
-	Size int64    `json:"size"`
-	// Referenced is true for a file the host keeps: the engine opens it again
-	// when it needs the bytes and fails with source_changed if it changed.
-	Referenced bool `json:"referenced,omitempty"`
-}
-
-// ContentDescriptor describes stored content.
-type ContentDescriptor struct {
-	SourceApplication *SourceApplication `json:"source_application,omitempty"`
-	ID                ContentID          `json:"id"`
-	Parts             []PartDescriptor   `json:"parts"`
-	TotalSize         int64              `json:"total_size"`
-}
-
-// ContentHandle is what an import returns: the content and the caller's lease
-// on it. Release the lease when done.
-type ContentHandle struct {
-	Content ContentDescriptor `json:"content"`
-	LeaseID LeaseID           `json:"lease_id"`
-}
-
-// FileMeta is what a FileSource reports about its file.
-type FileMeta struct {
-	Size int64
-	// Version is an opaque change marker (a modification time, an etag). If it
-	// differs from the value seen at import, the file is treated as changed.
-	Version string
-}
-
 // FileSource lets the host keep a file where it is. The engine never learns a
 // path or URI: it calls Open whenever it needs the bytes. Open may be called
 // from any goroutine and more than once.
 type FileSource interface {
-	Open(ctx context.Context) (io.ReadCloser, FileMeta, error)
+	Open(ctx context.Context) (io.ReadCloser, api.FileMeta, error)
 }
 
 // PersistentFileSource is implemented by a FileSource whose file can be found
@@ -81,23 +31,6 @@ type FileSource interface {
 type PersistentFileSource interface {
 	FileSource
 	PersistentRef() string
-}
-
-// ReceivedFile supplies a host with one complete received file, not a path.
-// Reader is valid only until Options.StoreReceivedFile returns. The host must
-// consume exactly Size bytes before returning a readable PersistentFileSource.
-type ReceivedFile struct {
-	Name   string
-	MIME   string
-	Size   int64
-	Reader io.Reader
-}
-
-// RepresentationInput supplies one encoded form of the content.
-type RepresentationInput struct {
-	MIME   string
-	Size   int64 // exact number of bytes Reader yields; must be > 0
-	Reader io.Reader
 }
 
 // FileInput is a file. Give exactly one of Reader (the bytes are copied into
@@ -117,7 +50,7 @@ type SourceApplication = sourceapp.Application
 type ContentInput struct {
 	SourceApplication *SourceApplication
 	ObservationKey    string // local copy-action marker; never transmitted
-	Representations   []RepresentationInput
+	Representations   []api.RepresentationInput
 	Files             []FileInput
 	// FileImagePNG is a clipboard-supplied image alternative for a single
 	// file. It is retained for eligible external-channel sync and excluded from history.
@@ -183,59 +116,36 @@ const (
 	MimeDirectory = content.MimeDirectory
 )
 
-// FolderEntry is one direct child of a listed folder.
-type FolderEntry struct {
-	Name      string
-	Directory bool
-	Size      int64
-}
-
 // FolderLister is implemented by a host directory source that can list one
 // level of the live folder. It never recurses.
 type FolderLister interface {
-	ListFolder(ctx context.Context, limit int) (entries []FolderEntry, truncated bool, err error)
-}
-
-// FileCacheState contains no paths or filenames. Custom received files are outside this ledger.
-type FileCacheState struct {
-	Scope         string           `json:"scope"`
-	StoredBytes   int64            `json:"stored_bytes"`
-	ReservedBytes int64            `json:"reserved_bytes"`
-	Files         []CacheFileState `json:"files"`
-}
-
-type CacheFileState struct {
-	ID          string `json:"id"`
-	Size        int64  `json:"size"`
-	CompletedMs int64  `json:"completed_ms"`
-	Available   bool   `json:"available"`
-	Held        bool   `json:"held"`
+	ListFolder(ctx context.Context, limit int) (entries []api.FolderEntry, truncated bool, err error)
 }
 
 // ImportContent stores content so it can be sent. Original encoded image
 // representations are stored in private files. Other representations are copied into memory.
 // Files are copied (Reader) or kept where they are (Source). It returns a lease
 // the caller must release. On any error nothing is left behind.
-func (e *Engine) ImportContent(ctx context.Context, in ContentInput) (ContentHandle, error) {
+func (e *Engine) ImportContent(ctx context.Context, in ContentInput) (api.ContentHandle, error) {
 	result, err := e.sub.ImportContent(ctx, inContentInput(in))
-	return outContentHandle(result), publicError(err)
+	return result, publicError(err)
 }
 
 // RetainContent gives the caller a new lease on content that still exists, for
 // example one held by the received list.
-func (e *Engine) RetainContent(ctx context.Context, id ContentID) (ContentHandle, error) {
-	return admitVal(ctx, e, lifecycle.AdmitMutation, func() (ContentHandle, error) {
-		result, err := e.cs.Retain(content.ID(id))
-		return outContentHandle(result), err
+func (e *Engine) RetainContent(ctx context.Context, id api.ContentID) (api.ContentHandle, error) {
+	return admitVal(ctx, e, lifecycle.AdmitMutation, func() (api.ContentHandle, error) {
+		result, err := e.cs.Retain(id)
+		return result, err
 	})
 }
 
 // ReleaseContent gives up one lease. It is idempotent per lease. Content is
 // deleted when nothing references it any more; transfers and open readers keep
 // it alive until they finish.
-func (e *Engine) ReleaseContent(ctx context.Context, lease LeaseID) error {
+func (e *Engine) ReleaseContent(ctx context.Context, lease api.LeaseID) error {
 	return e.admitErr(ctx, lifecycle.AdmitLeaseRelease, func() error {
-		return e.cs.Release(content.LeaseID(lease))
+		return e.cs.Release(lease)
 	})
 }
 
@@ -253,9 +163,9 @@ func (r *ContentReader) Close() error {
 // its own reference, so releasing the lease does not cut a read short. For a
 // referenced file the host's file is opened again and checked against what it
 // was at import (source_changed if it differs).
-func (e *Engine) ReadContent(ctx context.Context, lease LeaseID, part PartID) (*ContentReader, error) {
+func (e *Engine) ReadContent(ctx context.Context, lease api.LeaseID, part api.PartID) (*ContentReader, error) {
 	return admitVal(ctx, e, lifecycle.AdmitQuery, func() (*ContentReader, error) {
-		result, err := e.cs.Read(ctx, content.LeaseID(lease), content.PartID(part))
+		result, err := e.cs.Read(ctx, lease, part)
 		return (*ContentReader)(result), err
 	})
 }
@@ -265,9 +175,9 @@ func (e *Engine) ReadContent(ctx context.Context, lease LeaseID, part PartID) (*
 // path is valid while the lease is held; it is host-local data and never
 // appears in a DTO, event or log. Referenced files and in-memory parts return
 // unsupported: the host already has the former, and reads the latter.
-func (e *Engine) LocalFilePath(ctx context.Context, lease LeaseID, part PartID) (string, error) {
+func (e *Engine) LocalFilePath(ctx context.Context, lease api.LeaseID, part api.PartID) (string, error) {
 	return admitVal(ctx, e, lifecycle.AdmitQuery, func() (string, error) {
-		path, err := e.cs.LocalFilePath(content.LeaseID(lease), content.PartID(part))
+		path, err := e.cs.LocalFilePath(lease, part)
 		if err != nil {
 			return "", err
 		}
@@ -277,9 +187,9 @@ func (e *Engine) LocalFilePath(ctx context.Context, lease LeaseID, part PartID) 
 
 // FileReference returns the opaque host reference after checking the source.
 // Only the host may interpret this explicit, lease-protected value as a URI or path.
-func (e *Engine) FileReference(ctx context.Context, lease LeaseID, part PartID) (string, error) {
+func (e *Engine) FileReference(ctx context.Context, lease api.LeaseID, part api.PartID) (string, error) {
 	return admitVal(ctx, e, lifecycle.AdmitQuery, func() (string, error) {
-		ref, err := e.cs.FileReference(ctx, content.LeaseID(lease), content.PartID(part))
+		ref, err := e.cs.FileReference(ctx, lease, part)
 		if err != nil {
 			return "", err
 		}
@@ -288,34 +198,34 @@ func (e *Engine) FileReference(ctx context.Context, lease LeaseID, part PartID) 
 }
 
 // DirectoryReferences returns only opaque host roots through an explicit lease call.
-func (e *Engine) DirectoryReferences(ctx context.Context, l LeaseID) ([]string, error) {
-	result, err := e.cs.DirectoryReferences(ctx, content.LeaseID(l))
+func (e *Engine) DirectoryReferences(ctx context.Context, l api.LeaseID) ([]string, error) {
+	result, err := e.cs.DirectoryReferences(ctx, l)
 	return result, publicError(err)
 }
 
 // ListHistoryFolder lists the direct children of a directory-reference record
 // as they are now. The read is bounded by limit and never follows links.
-func (e *Engine) ListHistoryFolder(ctx context.Context, id HistoryID, limit int) ([]FolderEntry, bool, error) {
+func (e *Engine) ListHistoryFolder(ctx context.Context, id api.HistoryID, limit int) ([]api.FolderEntry, bool, error) {
 	release, gerr := e.rt.Admit(ctx, lifecycle.AdmitHistoryContent)
 	if gerr != nil {
 		return nil, false, publicError(gerr)
 	}
 	defer release()
 	result, extra, err := e.hist.ListFolder(ctx, string(id), limit)
-	return convertList(result, func(v content.FolderEntry) FolderEntry { return FolderEntry(v) }), extra, publicError(err)
+	return result, extra, publicError(err)
 }
 
 // DirectoryPaths materializes a leased immutable tree for a platform clipboard.
 // Hard links reuse retained payload bytes; cross-filesystem copies are charged.
-func (e *Engine) DirectoryPaths(ctx context.Context, lease LeaseID) ([]string, error) {
+func (e *Engine) DirectoryPaths(ctx context.Context, lease api.LeaseID) ([]string, error) {
 	return admitVal(ctx, e, lifecycle.AdmitQuery, func() ([]string, error) {
-		return e.cs.Paths(ctx, content.LeaseID(lease), e.dataDir, e.maint.Evict)
+		return e.cs.Paths(ctx, lease, e.dataDir, e.maint.Evict)
 	})
 }
 
-func (e *Engine) GetFileCacheState(ctx context.Context) (FileCacheState, error) {
-	return admitVal(ctx, e, lifecycle.AdmitQuery, func() (FileCacheState, error) {
-		return outFileCacheState(e.cs.Cache.State()), nil
+func (e *Engine) GetFileCacheState(ctx context.Context) (api.FileCacheState, error) {
+	return admitVal(ctx, e, lifecycle.AdmitQuery, func() (api.FileCacheState, error) {
+		return e.cs.Cache.State(), nil
 	})
 }
 
@@ -329,7 +239,7 @@ func inContentInput(v ContentInput) content.Input {
 	return content.Input{
 		SourceApplication: v.SourceApplication,
 		ObservationKey:    v.ObservationKey,
-		Representations:   convertList(v.Representations, func(v RepresentationInput) content.RepresentationInput { return content.RepresentationInput(v) }),
+		Representations:   v.Representations,
 		Files:             convertList(v.Files, inFileInput),
 		FileImagePNG:      v.FileImagePNG,
 	}
@@ -357,36 +267,13 @@ func inStoredDirectory(v StoredDirectory) content.StoredDirectory {
 	return content.StoredDirectory{Files: convertList(v.Files, hostPersistent), Roots: v.Roots}
 }
 
-func outContentDescriptor(v content.Descriptor) ContentDescriptor {
-	return ContentDescriptor{SourceApplication: v.SourceApplication.Clone(), ID: ContentID(v.ID), Parts: convertList(v.Parts, outPartDescriptor), TotalSize: v.TotalSize}
-}
-
-func outContentHandle(v content.Handle) ContentHandle {
-	return ContentHandle{Content: outContentDescriptor(v.Content), LeaseID: LeaseID(v.LeaseID)}
-}
-
-func outFileCacheState(v content.CacheState) FileCacheState {
-	return FileCacheState{Scope: v.Scope, StoredBytes: v.StoredBytes, ReservedBytes: v.ReservedBytes, Files: convertList(v.Files, func(v content.CacheFileState) CacheFileState { return CacheFileState(v) })}
-}
-
-func outPartDescriptor(v content.PartDescriptor) PartDescriptor {
-	return PartDescriptor{
-		ID:         PartID(v.ID),
-		Kind:       PartKind(v.Kind),
-		MIME:       v.MIME,
-		Name:       v.Name,
-		Size:       v.Size,
-		Referenced: v.Referenced,
-	}
-}
-
 // Hosts can supply any combination of file capabilities. Preserve the
 // interfaces they actually implement, including optional folder listing.
 type fileSource struct{ FileSource }
 
-func (s fileSource) Open(ctx context.Context) (io.ReadCloser, content.FileMeta, error) {
+func (s fileSource) Open(ctx context.Context) (io.ReadCloser, api.FileMeta, error) {
 	r, m, err := s.FileSource.Open(ctx)
-	return r, content.FileMeta(m), internalError(err)
+	return r, m, internalError(err)
 }
 
 type persistent struct {
@@ -398,9 +285,9 @@ func (p persistent) PersistentRef() string { return p.ref() }
 
 type folder struct{ FolderLister }
 
-func (s folder) ListFolder(ctx context.Context, limit int) ([]content.FolderEntry, bool, error) {
+func (s folder) ListFolder(ctx context.Context, limit int) ([]api.FolderEntry, bool, error) {
 	entries, truncated, err := s.FolderLister.ListFolder(ctx, limit)
-	return convertList(entries, func(v FolderEntry) content.FolderEntry { return content.FolderEntry(v) }), truncated, internalError(err)
+	return entries, truncated, internalError(err)
 }
 
 type directorySource struct {

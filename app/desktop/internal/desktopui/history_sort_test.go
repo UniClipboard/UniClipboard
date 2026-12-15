@@ -6,16 +6,16 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
 func TestHistorySortMainWindowToggleAndDateGrouping(t *testing.T) {
 	d := newFixtureDesktop(t, "history", "light")
-	if got := d.historySortMode(); got != engine.HistorySearchSortRecentUse {
-		t.Fatalf("default historySortMode = %q, want %q", got, engine.HistorySearchSortRecentUse)
+	if got := d.historySortMode(); got != engineapi.HistorySearchSortRecentUse {
+		t.Fatalf("default historySortMode = %q, want %q", got, engineapi.HistorySearchSortRecentUse)
 	}
-	if got := d.historySearchQuery().Sort; got != engine.HistorySearchSortRecentUse {
-		t.Fatalf("default search query Sort = %q, want %q", got, engine.HistorySearchSortRecentUse)
+	if got := d.historySearchQuery().Sort; got != engineapi.HistorySearchSortRecentUse {
+		t.Fatalf("default search query Sort = %q, want %q", got, engineapi.HistorySearchSortRecentUse)
 	}
 
 	// An item created yesterday and used today displays under today in recent_use mode
@@ -48,11 +48,11 @@ func TestHistorySortMainWindowToggleAndDateGrouping(t *testing.T) {
 	}
 	tt.Frame()
 
-	if got := d.historySortMode(); got != engine.HistorySearchSortCreatedAt {
-		t.Fatalf("after selecting created_at, historySortMode = %q, want %q", got, engine.HistorySearchSortCreatedAt)
+	if got := d.historySortMode(); got != engineapi.HistorySearchSortCreatedAt {
+		t.Fatalf("after selecting created_at, historySortMode = %q, want %q", got, engineapi.HistorySearchSortCreatedAt)
 	}
-	if got := d.historySearchQuery().Sort; got != engine.HistorySearchSortCreatedAt {
-		t.Fatalf("after selecting created_at, search query Sort = %q, want %q", got, engine.HistorySearchSortCreatedAt)
+	if got := d.historySearchQuery().Sort; got != engineapi.HistorySearchSortCreatedAt {
+		t.Fatalf("after selecting created_at, search query Sort = %q, want %q", got, engineapi.HistorySearchSortCreatedAt)
 	}
 	if got := d.entryDisplayDate(e); got != formatDate(yesterday.UnixMilli()) {
 		t.Fatalf("created_at entryDisplayDate = %q, want yesterday's date %q", got, formatDate(yesterday.UnixMilli()))
@@ -61,11 +61,11 @@ func TestHistorySortMainWindowToggleAndDateGrouping(t *testing.T) {
 
 func TestHistorySortQuickPanelFooterToggleAndActionMenu(t *testing.T) {
 	p := newFixtureQuick(t, "light", "history")
-	if got := p.currentHistorySort(); got != engine.HistorySearchSortRecentUse {
-		t.Fatalf("default quick panel sort = %q, want %q", got, engine.HistorySearchSortRecentUse)
+	if got := p.currentHistorySort(); got != engineapi.HistorySearchSortRecentUse {
+		t.Fatalf("default quick panel sort = %q, want %q", got, engineapi.HistorySearchSortRecentUse)
 	}
-	if got := p.searchQuery().Sort; got != engine.HistorySearchSortRecentUse {
-		t.Fatalf("default quick panel searchQuery().Sort = %q, want %q", got, engine.HistorySearchSortRecentUse)
+	if got := p.searchQuery().Sort; got != engineapi.HistorySearchSortRecentUse {
+		t.Fatalf("default quick panel searchQuery().Sort = %q, want %q", got, engineapi.HistorySearchSortRecentUse)
 	}
 
 	hasAction := func(wantLabel string) bool {
@@ -91,11 +91,11 @@ func TestHistorySortQuickPanelFooterToggleAndActionMenu(t *testing.T) {
 	}
 	tt.Frame()
 
-	if got := p.currentHistorySort(); got != engine.HistorySearchSortCreatedAt {
-		t.Fatalf("after footer click, quick panel sort = %q, want %q", got, engine.HistorySearchSortCreatedAt)
+	if got := p.currentHistorySort(); got != engineapi.HistorySearchSortCreatedAt {
+		t.Fatalf("after footer click, quick panel sort = %q, want %q", got, engineapi.HistorySearchSortCreatedAt)
 	}
-	if got := p.searchQuery().Sort; got != engine.HistorySearchSortCreatedAt {
-		t.Fatalf("after footer click, quick panel searchQuery().Sort = %q, want %q", got, engine.HistorySearchSortCreatedAt)
+	if got := p.searchQuery().Sort; got != engineapi.HistorySearchSortCreatedAt {
+		t.Fatalf("after footer click, quick panel searchQuery().Sort = %q, want %q", got, engineapi.HistorySearchSortCreatedAt)
 	}
 	if !hasAction("排序：切换到最近使用") {
 		t.Fatalf("expected toggle_sort action for switching back to recent_use, got %+v", p.actions())
@@ -103,7 +103,7 @@ func TestHistorySortQuickPanelFooterToggleAndActionMenu(t *testing.T) {
 
 	// Toggling via action menu flips back to recent_use.
 	p.runAction("toggle_sort")
-	if got := p.currentHistorySort(); got != engine.HistorySearchSortRecentUse {
-		t.Fatalf("after action toggle_sort, quick panel sort = %q, want %q", got, engine.HistorySearchSortRecentUse)
+	if got := p.currentHistorySort(); got != engineapi.HistorySearchSortRecentUse {
+		t.Fatalf("after action toggle_sort, quick panel sort = %q, want %q", got, engineapi.HistorySearchSortRecentUse)
 	}
 }

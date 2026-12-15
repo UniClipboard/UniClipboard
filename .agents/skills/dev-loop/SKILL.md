@@ -1,9 +1,13 @@
 ---
 name: dev-loop
-description: Use DevLoop for manual and scheduled task pickup, recovery, implementation, verification and PR delivery in unic. Route one issue through L1, L2 or L3.
+description: Use DevLoop for opening GitHub issues, manual and scheduled task pickup, recovery, implementation, verification and PR delivery in unic. Route one issue through L1, L2 or L3.
 ---
 
 # DevLoop
+
+## Create a development issue
+
+Follow [Create an issue](../../../tools/issuebus/DEVLOOP.md#create-an-issue). Fill the [agent template](../../../tools/issuebus/issue-template.json) in the reporter's language. Choose the type from the requested outcome. Preview the payload and use `./devloop create` to submit once. Return the URL and confirmed labels. For a creation-only request, stop here.
 
 ## Pick up one item
 

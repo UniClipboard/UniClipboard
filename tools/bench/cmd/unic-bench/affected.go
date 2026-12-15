@@ -41,33 +41,37 @@ func recommend(path string) string {
 	}
 	switch {
 	case strings.HasPrefix(path, "engine/internal/history/"), strings.HasPrefix(path, "engine/history"), strings.HasPrefix(path, "internal/store/"), strings.HasPrefix(path, "internal/sqldb/"):
-		return "engine.retention,engine.commit"
+		return "engine.retention,engine.commit,service.memory-gate"
 	case strings.HasPrefix(path, "engine/internal/delivery/"), strings.HasPrefix(path, "engine/internal/receive/"), strings.HasPrefix(path, "engine/internal/transport/"), strings.HasPrefix(path, "internal/peerbackend/"), strings.HasPrefix(path, "internal/wire/"):
-		return "engine.selection,sync.local"
+		return "engine.selection,sync.local,service.memory-gate"
 	case strings.HasPrefix(path, "engine/internal/runtime/"), strings.HasPrefix(path, "engine/runtime"):
-		return "engine.contention,engine.lifecycle"
+		return "engine.contention,engine.lifecycle,service.memory-gate"
 	case strings.HasPrefix(path, "engine/internal/submission/"):
-		return "engine.commit,engine.contention"
+		return "engine.commit,engine.contention,service.memory-gate"
 	case strings.HasPrefix(path, "engine/internal/events/"), strings.HasPrefix(path, "engine/internal/devices/"):
-		return "engine.subscription"
+		return "engine.subscription,service.memory-gate"
 	case strings.HasPrefix(path, "engine/"):
-		return "engine"
+		return "engine,service.memory-gate"
 	case strings.HasPrefix(path, "app/desktop/internal/quickpanel"), strings.HasPrefix(path, "internal/quickopen/"):
 		return "desktop.quick-panel"
 	case strings.HasPrefix(path, "app/desktop/"):
-		return "desktop,desktop.startup"
+		return "desktop,desktop.startup,desktop.idle-memory"
 	case strings.HasPrefix(path, "internal/benchstartup/"):
 		return "desktop.startup"
 	case strings.HasPrefix(path, "internal/audit/"):
-		return "service.audit,desktop.audit"
+		return "service.audit,desktop.audit,service.audit-memory,service.memory-gate"
 	case strings.HasPrefix(path, "app/service/"), strings.HasPrefix(path, "internal/localapi/"), strings.HasPrefix(path, "internal/service"):
-		return "service,sync.local"
+		return "service,sync.local,service.memory-gate"
 	case strings.HasPrefix(path, "internal/image"):
-		return "service.image,service.image-paired,desktop.interaction"
-	case strings.HasPrefix(path, "e2e/real"), strings.HasPrefix(path, "internal/tcnet/"):
+		return "service.image,service.image-paired,desktop.interaction,service.memory-gate"
+	case strings.HasPrefix(path, "plugins/examples/lua/"):
+		return "service.memory-gate,service.reconnect"
+	case strings.HasPrefix(path, "internal/tcnet/"):
+		return "sync.local,service.memory-gate,service.reconnect"
+	case path == "bench", path == "go.mod", path == "go.sum", strings.HasPrefix(path, "tools/bench/"):
+		return "engine,service,desktop,sync,service.memory-gate,desktop.idle-memory"
+	case strings.HasPrefix(path, "e2e/real"):
 		return "sync.local"
-	case path == "go.mod", path == "go.sum", path == "bench", strings.HasPrefix(path, "tools/bench/"):
-		return "engine,service,desktop,sync"
 	default:
 		return ""
 	}

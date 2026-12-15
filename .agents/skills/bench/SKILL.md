@@ -20,11 +20,15 @@ description: Use proactively when implementing features, debugging slow operatio
 
 | Situation | Action |
 |---|---|
+| Native memory limits on macOS ARM64 | Run `./bench run service.memory-gate --json` for the nine daemon windows or `./bench run desktop.idle-memory --json` for authorized visible History checks. Use one fixed pass without profile flags. |
+| Focused daemon diagnosis | Select `service.audit-memory` or `service.reconnect` for fixed windows. Use `service.image-paired` for both image tracks. |
 | Low risk or initial diagnosis | `./bench run ID --quick --json` for a smoke check |
 | Hot path, repeated work, regression or optimization | `./bench compare ID --base "$BASE" --json` with standard repetitions |
 | New behavior absent on the base | `./bench run ID --json` to establish the first baseline |
 | Sustained growth or leakage | Use `--soak` when the scenario exercises the relevant lifetime and the run fits the task |
 | Existing evidence | `./bench compare BASE.json CANDIDATE.json --json` after checking compatibility |
+
+Run native memory checks serially. Keep the clipboard unchanged. Do not stop the user's processes without permission. A fixed check fails at or above its byte limit, even when a baseline used more memory. Inspect the native receipts under `candidate/<id>/1/` after any failure.
 
 ## Delivery
 

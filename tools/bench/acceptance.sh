@@ -25,6 +25,10 @@ check plan 0 plan desktop
 jq -e '.scenarios | length == 6' "$out/plan.json" >/dev/null
 check soak 0 plan desktop.idle --soak
 jq -e '.scenarios[0].repetitions == 6 and .scenarios[0].dataset=="soak"' "$out/soak.json" >/dev/null
+check gates 0 plan service.memory-gate,desktop.idle-memory
+jq -e '[.scenarios[].limit_bytes] == [32000000,100000000] and
+  all(.scenarios[]; .repetitions==1 and .warmup_rounds==0 and .default==false)' "$out/gates.json" >/dev/null
+check shortened 2 run service.memory-gate --quick
 check conflicting 2 plan engine --quick --soak
 check affected 0 affected --base HEAD --add engine.retention
 jq -e '[.scenarios[].id] | index("engine.retention") != null and index("sync.devices") == null' "$out/affected.json" >/dev/null
@@ -41,7 +45,7 @@ jq -e '[.scenarios[].id] | index("engine.retention") != null and index("sync.dev
     check automatic 0 affected --base HEAD
     jq -e '
       .unmatched == ["unknown.go"] and
-      ([.scenarios[].id] == ["desktop.settings","engine.commit","engine.retention"]) and
+      ([.scenarios[].id] == ["desktop.settings","engine.commit","engine.retention","service.memory-gate"]) and
       all(.scenarios[]; ([.purpose,.metrics,.dataset,.track] | all(type=="string" and length>0))) and
       any(.scenarios[]; .id=="engine.retention" and .reasons==["engine/internal/history/retention.go"])
     ' "$out/automatic.json" >/dev/null
@@ -55,6 +59,27 @@ dir=$(jq -r .artifacts.directory "$out/measured.json")
 (cd "$dir" && shasum -a 256 -c SHA256SUMS) >"$out/verified"
 rep=$dir/candidate.json
 jq -e '.scenarios[0].metrics.select_1_allocs | .n == 3 and .p95 == null' "$rep" >/dev/null
+# Synthetic report comparisons exercise strict equality and missing windows
+# through the CLI on every OS. They do not count as native measurements.
+jq '.environment.os="darwin" | .environment.host_arch="arm64" |
+    .scenarios[0] |= (.id="desktop.idle-memory" | .rounds=1 | .track="interactive" |
+    .metrics={idle_peak_bytes:{unit:"bytes",rounds:1,n:1,min:99999999,median:99999999,max:99999999}})' "$rep" >"$out/under.json"
+jq '.scenarios[0].metrics.idle_peak_bytes |= (.min=100000000|.median=100000000|.max=100000000)' "$out/under.json" >"$out/limit.json"
+check absolute 3 compare "$out/under.json" "$out/limit.json"
+check underlimit 0 compare "$out/under.json" "$out/under.json"
+jq 'def metric($unit;$n): {unit:$unit,rounds:1,n:1,min:$n,median:$n,max:$n};
+    .scenarios[0] |= (.id="service.memory-gate" | .track="production+probe" |
+    .metrics=(["startup","after_audit","connected_idle_sender","connected_idle_receiver",
+    "settle_30_50_sender","settle_30_50_receiver","offline","after_search","online"]
+    | map({key:(.+"_peak_bytes"),value:metric("bytes";31999999)}) | from_entries)
+    | .metrics.search_p95_us=metric("us";1000) | .metrics.recovery_ms=metric("ms";3000))' \
+    "$out/under.json" >"$out/nine.json"
+check ninewindows 0 compare "$out/nine.json" "$out/nine.json"
+jq '.scenarios[0].metrics.online_peak_bytes |= (.min=32000000|.median=32000000|.max=32000000)' "$out/nine.json" >"$out/service-limit.json"
+check strictservice 3 compare "$out/nine.json" "$out/service-limit.json"
+jq -e '[.findings[].metric]==["online_peak_bytes"]' "$out/strictservice.json" >/dev/null
+jq 'del(.scenarios[0].metrics.connected_idle_receiver_peak_bytes)' "$out/nine.json" >"$out/missing-windows.json"
+check incomplete 5 compare "$out/missing-windows.json" "$out/missing-windows.json"
 check render 0 render "$rep" --out "$out/offline.html"
 grep -q select_1_allocs "$out/offline.html"
 check equal 0 compare "$rep" "$rep"
@@ -66,7 +91,7 @@ check exceeded 3 compare "$rep" "$rep" --budget "$out/budget.json"
 jq -e '.verdict=="regression" and (.findings|length)>0' "$out/exceeded.json" >/dev/null
 "$bin" run engine.retention --output "$out/interrupted" --json >"$out/interrupted.json" 2>"$out/interrupted.stderr" &
 pid=$!
-for i in $(seq 1 600); do
+for _ in $(seq 1 600); do
     if test -s "$out/interrupted.stderr"; then break; fi
     sleep 0.1
 done

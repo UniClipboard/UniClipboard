@@ -87,3 +87,23 @@ product, platform, channel, source, provider and version. Use provider
 `github` for a published GitHub tag or `attested` for human-confirmed
 external publication. Final receipts contain issue, action, result and a
 versions map for all channels. Keep the issue open until every check passes.
+
+## Switch one repository
+
+1. Keep the legacy patrol running. Record its open handoffs with
+   `python3 tools/issuebus/issuebus.py scan --label '' --limit 500 --include-skipped`.
+   Check for truncation. Leave each open handoff with its current owner.
+2. Verify the default branch contains both workflow changes. Confirm the
+   App installation, restricted access to its key and all required labels
+   before applying the enrollment label. Do not give unreviewed workflows
+   access to the App key.
+3. Start with one authorized, fresh issue. Wait for the create event
+   before scanning. Check the comment author, revision and projection with
+   `./devloop status NUMBER`. A pending dispatch is not a confirmed event.
+4. After the ready transition, compare `./devloop scan` with the legacy
+   inventory. Only DevLoop should offer the new issue. Recheck the prior
+   handoffs and stop enrollment on any mismatch.
+5. To pause rollout, stop new enrollments. Preserve the enrollment label
+   on every managed issue and reconcile its history before further writes.
+   Removing the label can expose it to the legacy writer. Do not retire
+   legacy jobs while they still own open work.

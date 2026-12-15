@@ -25,6 +25,7 @@ def fake(args):
         return dict(
             headRefOid="1" * 40,
             baseRefName="main",
+            mergeStateStatus="CLEAN",
             baseRefOid="a" * 40,
             reviewDecision="APPROVED",
             isDraft=False,

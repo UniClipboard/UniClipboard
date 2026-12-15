@@ -20,7 +20,7 @@ def main():
 
     def read(*args):
         if args[0] != "api":
-            return json.dumps(pr)
+            return json.dumps({k: pr[k] for k in args[-1].split(",") if k in pr})
         commit = dict(
             oid=pr["headRefOid"],
             statusCheckRollup=dict(
@@ -61,6 +61,15 @@ def main():
     run("approve", False)
     candidate["head"] = pr["headRefOid"]
     run("verify", True)
+    # Only an optional success has reported. A missing required check blocks approval.
+    for status in ("BLOCKED", "UNKNOWN", "UNSTABLE", None):
+        pr["mergeStateStatus"] = status
+        run("approve", False)
+    del pr["mergeStateStatus"]
+    run("approve", False)
+    pr["mergeStateStatus"] = "HAS_HOOKS"
+    run("approve", True)
+    pr["mergeStateStatus"] = "CLEAN"
     run("approve", True)
     job = dict(
         name="advisory", status="COMPLETED", conclusion="NEUTRAL", isRequired=False
@@ -71,6 +80,9 @@ def main():
         "advisory": dict(policy="optional test review", reason="quota")
     }
     run("approve", True)
+    pr["mergeStateStatus"] = "BLOCKED"
+    run("approve", False)
+    pr["mergeStateStatus"] = "CLEAN"
     job["isRequired"] = True
     run("approve", False)
     job["conclusion"] = "SKIPPED"
@@ -81,6 +93,7 @@ def main():
     run("approve", False)
     pr["statusCheckRollup"].pop()
     del candidate["skips"]
+    del pr["mergeStateStatus"]
     run("merge", False)
     pr.update(state="MERGED", mergeCommit={"oid": data["commit"]})
     run("merge", True)

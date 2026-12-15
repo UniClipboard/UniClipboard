@@ -71,7 +71,8 @@ def validate_pr(repo, number, candidate, action, data, read=gh, list_open=pages)
             "--repo",
             repo,
             "--json",
-            "baseRefName,headRefOid,baseRefOid,reviewDecision,statusCheckRollup,state,mergeCommit,isDraft,closingIssuesReferences",
+            "baseRefName,headRefOid,baseRefOid,reviewDecision,statusCheckRollup,state,mergeCommit,isDraft,closingIssuesReferences"
+            + (",mergeStateStatus" if action == "approve" else ""),
         )
     )
     if action == "requeue":
@@ -96,6 +97,12 @@ def validate_pr(repo, number, candidate, action, data, read=gh, list_open=pages)
             not pr["isDraft"] and pr["reviewDecision"] in ("APPROVED", "", None),
             "review unresolved",
         )
+        if action == "approve":
+            # The rollup omits required checks that have not reported yet.
+            require(
+                pr.get("mergeStateStatus") in ("CLEAN", "HAS_HOOKS"),
+                "merge readiness unconfirmed",
+            )
         checks = pr["statusCheckRollup"]
         skips = candidate.get("skips", {})
         if skips:

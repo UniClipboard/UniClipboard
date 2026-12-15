@@ -60,6 +60,10 @@ jobs:
           RELEASE_ATTEMPT: ${{ inputs.release_run_attempt }}
           PACKAGE_CHANNEL: ${{ matrix.channel }}
         run: |
+          extra_inputs=()
+          if [[ "$PACKAGE_CHANNEL" == aur ]]; then
+            extra_inputs+=(-f publish_binary=true)
+          fi
           gh workflow run "release-${PACKAGE_CHANNEL}.yml" --repo "$GITHUB_REPOSITORY" \
             --ref "$DEFAULT_BRANCH" -f release_run_id="$RELEASE_RUN" \
-            -f release_run_attempt="$RELEASE_ATTEMPT" -f publish=true
+            -f release_run_attempt="$RELEASE_ATTEMPT" -f publish=true "${extra_inputs[@]}"

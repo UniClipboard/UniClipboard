@@ -211,7 +211,7 @@ func (e *Engine) reserveCachedFiles(n int64) bool {
 
 // oldestReclaimableCacheHistory finds an older eligible item that can free
 // private cache bytes. The caller holds hist.mu while selecting and deleting.
-func (e *Engine) oldestReclaimableCacheHistory(before store.HistoryItem) string {
+func (e *Engine) oldestReclaimableCacheHistory(before store.HistoryCleanupCandidate) string {
 	if e.cache == nil || e.cachedBytes() == 0 {
 		return before.ID
 	}

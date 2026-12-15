@@ -169,9 +169,11 @@ The cat can help spot differences when both clients use the same presentation. C
 
 ## Automatic peer reconnection
 
-On macOS each backend run admits up to three automatic outbound attempts
+On macOS each backend run admits up to two automatic outbound attempts
 while disconnected. Once a session is active, new background attempts
-run one at a time. Attempts already in progress can finish.
+run one at a time. Publishing an authenticated incoming session cancels
+a pending automatic transport dial to the same peer. Connections that
+already reached the handshake still use the session tie-break rules.
 Waiting peers receive their full dial timeout after admission.
 An offline peer can delay the next attempt. The backend skips a queued dial
 if an incoming session has already connected. Pairing, the first attempt of a

@@ -279,9 +279,6 @@ func (g *generation) run() {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	var batch []sdklog.Record
-	if g.index == 1 {
-		batch = make([]sdklog.Record, 0, 128)
-	}
 	export := func(ctx context.Context) {
 		if ctx.Err() != nil {
 			return

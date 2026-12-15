@@ -463,7 +463,7 @@ func (b *Backend) up(_ context.Context) error {
 		rctx, cancel := context.WithCancel(context.Background())
 		r = &runState{ctx: rctx, cancel: cancel, conns: map[net.Conn]struct{}{}}
 		if runtime.GOOS == "darwin" {
-			r.reconnectSlots = make(chan struct{}, 3)
+			r.reconnectSlots = make(chan struct{}, 2)
 			r.idleDial = make(chan struct{}, 1)
 		}
 		b.run = r
@@ -1245,6 +1245,9 @@ func (b *Backend) establish(r *runState, s *session) bool {
 	// The verified handshake itself provides an inbound liveness sample.
 	s.lastRxUnixNs.Store(now.UnixNano())
 	b.sessions[s.peerID] = s
+	if d := b.dialers[s.peerID]; !s.outgoing && d != nil && d.cancelAttempt != nil {
+		d.cancelAttempt()
+	}
 	delete(b.dialing, s.peerID)
 	s.observation = sessionObservation{epoch: epoch, started: now, observed: now}
 	recovery, recovered := b.recoveries[s.peerID]
@@ -2664,9 +2667,10 @@ func (p *recvParts) drain() error {
 
 // dialer keeps one outgoing connection to a peer, with backoff.
 type dialer struct {
-	addr   string
-	cancel context.CancelFunc
-	wake   chan struct{}
+	cancelAttempt context.CancelFunc // guarded by Backend.mu; only the current automatic transport dial
+	addr          string
+	cancel        context.CancelFunc
+	wake          chan struct{}
 }
 
 // connectedLocked: a live session with the peer exists. b.mu must be held.
@@ -2905,7 +2909,7 @@ func (b *Backend) dialOnce(ctx context.Context, r *runState, d *dialer, p rpc.St
 		}
 		defer func() { <-r.reconnectSlots }()
 
-		// Let several peers race to restore connectivity. Once connected,
+		// Let two peers race to restore connectivity. Once connected,
 		// only build one additional background tunnel at a time.
 		b.mu.Lock()
 		online := len(b.sessions) > 0
@@ -2927,6 +2931,10 @@ func (b *Backend) dialOnce(ctx context.Context, r *runState, d *dialer, p rpc.St
 		return false
 	}
 	ds := b.dialing[p.ID]
+	dctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	if !manual && r.reconnectSlots != nil {
+		d.cancelAttempt = cancel
+	}
 	ds.owner = d
 	ds.inFlight = true
 	b.dialing[p.ID] = ds
@@ -2940,9 +2948,11 @@ func (b *Backend) dialOnce(ctx context.Context, r *runState, d *dialer, p rpc.St
 		}
 		b.mu.Unlock()
 	}()
-	dctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	conn, err := b.dial(dctx, p.Address)
 	cancel()
+	b.mu.Lock()
+	d.cancelAttempt = nil
+	b.mu.Unlock()
 	if err != nil {
 		return false
 	}

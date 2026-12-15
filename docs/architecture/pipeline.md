@@ -288,6 +288,7 @@ History preserves processor sync prohibition for later restore sends.
 Received files use the default-cache ledger or a user-managed external reference.
 `storage.max_bytes` governs managed payloads and outstanding reservations across live content, history and private cache.
 Unified age/count cleanup and capacity reclamation delete eligible records and release their managed files, with the same tag exclusions.
+Cleanup scans read only the sequence number, item ID and creation time. Cache reclamation loads item details on demand.
 There is no separate file-retention or payload-only eviction path.
 History deletion and expiry preserve user-managed received files.
 See [desktop runtime](desktop-runtime.md) for host storage boundaries.
@@ -378,6 +379,7 @@ Both normal pipeline commits and offline imports use this path. Startup can repa
 Base documents contain committed text or an HTML-text fallback and individual file basenames. Search reads the stored index.
 A case-sensitive FTS5 trigram index accelerates normalized substring matching; canonical `instr` checks decide membership. One- and two-rune terms use exact substring scans.
 Search and batch counts look up documents by history item and check their integer IDs against the FTS matches. The SQL uses `+id` for this membership check so SQLite does not probe every matching FTS row ID for each item.
+Preview matching compares folded text at UTF-8 character boundaries and returns highlight ranges in Unicode code points.
 Delete cascades remove search documents and their FTS postings. Query-time expiry prevents stale hits before physical cleanup.
 A separate bounded SQLite reader serves search/count/catalogue work without holding the existing writer connection. `internal/sqldb` selects the platform SQLite driver. Android uses NDK-built SQLite with FTS5 on both supported ABIs and keeps the same search connection policies.
 Index quota or extraction failure preserves history and reports an incomplete index for content-dependent queries. Ordinary metadata browsing remains available.

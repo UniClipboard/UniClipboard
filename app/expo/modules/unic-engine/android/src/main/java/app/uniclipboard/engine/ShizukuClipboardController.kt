@@ -68,7 +68,10 @@ internal class ShizukuClipboardController(
   private val stateLock = Any()
 
   @Volatile private var clipboardService: IClipboardUserService? = null
-  @Volatile private var serviceConnected = false
+  // Keep a failed bind visible throughout backoff and subsequent attempts.
+  @Volatile private var bindFailed = false
+  private val serviceConnected get() = clipboardService != null
+
   @Volatile private var connectionLatch = CountDownLatch(1)
   @Volatile private var binding = false
   @Volatile private var bindingStartedAtMs = 0L
@@ -97,44 +100,57 @@ internal class ShizukuClipboardController(
       .version(8)
   }
 
-  private val bindWatchdogRunnable: Runnable = Runnable {
-    val timedOutMs = synchronized(stateLock) {
-      if (!binding || clipboardService != null) return@Runnable
-      val elapsed = SystemClock.elapsedRealtime() - bindingStartedAtMs
+  private fun reportBindFailure() {
+    synchronized(stateLock) {
+      if (clipboardService != null || bindFailed) return
+      bindFailed = true
+    }
+    onStateChanged("binding-failed")
+  }
+
+  private val bindWatchdogRunnable = Runnable { failPendingBind(timedOut = true) }
+
+  private fun failPendingBind(timedOut: Boolean = false) {
+    val elapsed = synchronized(stateLock) {
+      if (!binding || clipboardService != null) return
+      val duration = SystemClock.elapsedRealtime() - bindingStartedAtMs
       binding = false
       bindingStartedAtMs = 0L
       connectionLatch.countDown()
-      elapsed
+      duration
     }
-    Log.w(TAG, "Shizuku bindUserService watchdog timed out after ${timedOutMs}ms; unbinding")
-    try {
-      Shizuku.unbindUserService(userServiceArgs, serviceConnection, true)
-    } catch (_: Exception) {
+    workerHandler.removeCallbacks(bindWatchdogRunnable)
+    reportBindFailure()
+    if (timedOut) {
+      Log.w(TAG, "Shizuku bindUserService watchdog timed out after ${elapsed}ms; unbinding")
+      try {
+        Shizuku.unbindUserService(userServiceArgs, serviceConnection, true)
+      } catch (_: Exception) {
+      }
     }
-    if (monitoringDesired && hasPermission()) {
-      scheduleReconnect()
-    }
+    if (monitoringDesired && hasPermission()) scheduleReconnect()
   }
 
   private val serviceConnection: ServiceConnection = object : ServiceConnection {
     override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
       workerHandler.removeCallbacks(bindWatchdogRunnable)
       val iface = binder?.let(IClipboardUserService.Stub::asInterface)
+        ?: return onNullBinding(name)
       synchronized(stateLock) {
         binding = false
         bindingStartedAtMs = 0L
         clipboardService = iface
-        serviceConnected = iface != null
+        bindFailed = false
         reconnectBackoffMs = INITIAL_RECONNECT_BACKOFF_MS
         connectionLatch.countDown()
       }
       Log.i(
         TAG,
-        "ClipboardUserService connected (component=${name?.flattenToShortString()}, hasInterface=${iface != null}, monitoringDesired=$monitoringDesired)",
+        "ClipboardUserService connected (component=${name?.flattenToShortString()}, monitoringDesired=$monitoringDesired)",
       )
       workerHandler.post {
         try {
-          iface?.init(callerToken)
+          iface.init(callerToken)
         } catch (error: Exception) {
           Log.w(TAG, "ClipboardUserService init failed: ${error.javaClass.simpleName}")
         }
@@ -146,13 +162,14 @@ internal class ShizukuClipboardController(
       onStateChanged("connected")
     }
 
+    override fun onNullBinding(name: ComponentName?) = failPendingBind()
+
     override fun onServiceDisconnected(name: ComponentName?) {
       workerHandler.removeCallbacks(bindWatchdogRunnable)
       synchronized(stateLock) {
         binding = false
         bindingStartedAtMs = 0L
         clipboardService = null
-        serviceConnected = false
       }
       Log.w(
         TAG,
@@ -200,9 +217,9 @@ internal class ShizukuClipboardController(
     workerHandler.removeCallbacks(pollRunnable)
     workerHandler.removeCallbacks(reconnectRunnable)
     val wasConnected = synchronized(stateLock) {
-      val prev = serviceConnected || clipboardService != null
+      val prev = serviceConnected
       clipboardService = null
-      serviceConnected = false
+      bindFailed = false
       binding = false
       bindingStartedAtMs = 0L
       connectionLatch.countDown()
@@ -254,7 +271,6 @@ internal class ShizukuClipboardController(
         Log.w(TAG, "Shizuku user service binder died during poll; rebinding")
         synchronized(stateLock) {
           clipboardService = null
-          serviceConnected = false
           binding = false
           bindingStartedAtMs = 0L
         }
@@ -416,7 +432,7 @@ internal class ShizukuClipboardController(
     workerHandler.post {
       workerHandler.removeCallbacks(pollRunnable)
       workerHandler.removeCallbacks(reconnectRunnable)
-      workerHandler.removeCallbacks(bindWatchdogRunnable)
+      // Downloads and permission checks can still have an outstanding bind.
       lastStamp = ""
       lastSnapshotJson = ""
     }
@@ -446,8 +462,8 @@ internal class ShizukuClipboardController(
       } catch (_: DeadObjectException) {
         synchronized(stateLock) {
           clipboardService = null
-          serviceConnected = false
         }
+        onStateChanged("disconnected")
       } catch (_: Exception) {
       } finally {
         latch.countDown()
@@ -496,6 +512,12 @@ internal class ShizukuClipboardController(
   private fun shouldRunPollTick(): Boolean =
     monitoringDesired && screenInteractive && !appInForeground
 
+  fun monitoringStatus(): String = when {
+    serviceConnected -> "ready"
+    bindFailed -> "binding-failed"
+    else -> "connecting"
+  }
+
   fun isMonitoringActive(): Boolean =
     shouldRunPollTick() &&
       !cachedBgRestricted &&
@@ -537,9 +559,10 @@ internal class ShizukuClipboardController(
   }
 
   private fun bindUserServiceInternal() {
-    val shouldBind = synchronized(stateLock) {
+    val stale = synchronized(stateLock) {
       if (clipboardService != null || !hasPermission()) return
       val now = SystemClock.elapsedRealtime()
+      val wasBinding = binding
       if (binding) {
         if (now - bindingStartedAtMs < BIND_STALE_TIMEOUT_MS) {
           return
@@ -554,23 +577,17 @@ internal class ShizukuClipboardController(
       binding = true
       bindingStartedAtMs = now
       connectionLatch = CountDownLatch(1)
-      true
+      wasBinding
     }
-    if (!shouldBind) return
+    if (stale) reportBindFailure()
     Log.i(TAG, "Binding ClipboardUserService (version=8)")
     workerHandler.removeCallbacks(bindWatchdogRunnable)
     workerHandler.postDelayed(bindWatchdogRunnable, BIND_STALE_TIMEOUT_MS)
     try {
       Shizuku.bindUserService(userServiceArgs, serviceConnection)
     } catch (error: Exception) {
-      workerHandler.removeCallbacks(bindWatchdogRunnable)
       Log.w(TAG, "Shizuku bindUserService failed: ${error.javaClass.simpleName}")
-      synchronized(stateLock) {
-        binding = false
-        bindingStartedAtMs = 0L
-        connectionLatch.countDown()
-      }
-      if (monitoringDesired && hasPermission()) scheduleReconnect()
+      failPendingBind()
     }
   }
 
@@ -591,7 +608,7 @@ internal class ShizukuClipboardController(
     val active = synchronized(stateLock) {
       val wasBound = clipboardService != null || binding
       clipboardService = null
-      serviceConnected = false
+      bindFailed = false
       binding = false
       bindingStartedAtMs = 0L
       wasBound

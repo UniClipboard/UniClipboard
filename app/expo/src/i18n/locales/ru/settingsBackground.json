@@ -40,19 +40,23 @@
         "overlay-event": "События ADB",
         "shizuku": "Shizuku"
       },
+      "connecting": "Подключение к службе буфера обмена…",
       "issue": {
+        "binding-failed": "Не удалось подключиться к службе буфера обмена",
         "service-unavailable": "Shizuku не запущен",
         "permission-required": "Нужно разрешить доступ к буферу обмена",
         "system-restriction": "MIUI блокирует фоновый доступ",
         "monitoring-setup-required": "Нужна разовая настройка"
       },
       "issueDescription": {
+        "binding-failed": "Перезапустите Shizuku. После подключения статус обновится автоматически.",
         "service-unavailable": "Установите и запустите Shizuku, затем вернитесь для авторизации",
         "permission-required": "Разрешите UniClip использовать выбранный способ в системном запросе",
         "system-restriction": "Отключите ограничение умного буфера обмена MIUI через Shizuku",
         "monitoring-setup-required": "Скопируйте одну команду adb и выполните её на компьютере"
       },
       "action": {
+        "binding-failed": "Открыть Shizuku",
         "service-unavailable": "Открыть Shizuku",
         "permission-required": "Разрешить",
         "system-restriction": "Исправить",

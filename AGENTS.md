@@ -18,6 +18,8 @@
 
 ## Task intake
 
+When asked to open a development issue, use the [agent issue template](tools/issuebus/issue-template.json) and [creation procedure](tools/issuebus/DEVLOOP.md#create-an-issue). Use `./devloop create` for automatic labels. Creation alone does not request pickup.
+
 Run `./devloop scan` first for manual and scheduled task pickup. DevLoop is the only entry point. Never run the retired Issue Bus patrol or use its transitions. Exit immediately if the result is `[]`. Report scan errors separately. Handle at most one item in this session. Never enroll or process unconfirmed issues from before the cutover.
 
 Use GPT-6 Luna (`gpt-6-luna`) for scheduled triggers. Confirm the claim in this session before delegating execution to an independent Lody child session with `gpt-6.3-astra` and `medium` reasoning. Request only the final receipt. Follow [dev-loop](.agents/skills/dev-loop/SKILL.md) for routing and gates. See the [DevLoop command guide](tools/issuebus/DEVLOOP.md) for operations and recovery.

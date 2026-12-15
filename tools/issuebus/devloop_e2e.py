@@ -23,6 +23,8 @@ def main():
 
     def send(action, deny=False, **data):
         before = replay(events)
+        if action in ("verify", "approve", "repair", "requeue", "merge"):
+            data["generation"] = before.get("generation")
         request = dict(
             v=1,
             id=str(len(events) + 1),

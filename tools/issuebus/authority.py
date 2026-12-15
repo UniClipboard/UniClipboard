@@ -19,6 +19,7 @@ from devloop import (
     labels,
     read_issue,
 )
+from delivery import validate_pr
 from issuebus import utc_now, format_rfc3339, parse_rfc3339, has_recent_pr_activity
 from lifecycle import sha, replay, require, transition
 
@@ -74,6 +75,9 @@ def process(issue, request, actor, write, now=None, repo=None):
             "verify",
             "repair",
             "evidence",
+            "approve",
+            "merge",
+            "requeue",
         },
         "action requires additional evidence",
     )
@@ -90,6 +94,21 @@ def process(issue, request, actor, write, now=None, repo=None):
             issue["number"], result["dependencies"], lambda n: read_issue(repo, n)
         )
         require(action == "create" or not pending, "pending dependency")
+    if action in {"check", "verify", "approve", "merge", "requeue"}:
+        candidate = (
+            result["candidate"]
+            if action in {"check", "approve"}
+            else state["candidate"]
+        )
+        pr = validate_pr(repo, issue["number"], candidate, action, event["data"])
+        if action != "requeue" and (result["channels"] or len(result["required"]) > 1):
+            require(
+                all(
+                    item["number"] != issue["number"]
+                    for item in pr["closingIssuesReferences"]
+                ),
+                "premature closing reference",
+            )
     if action in ("handoff", "resume"):
         checkpoint = result["checkpoint" if action == "handoff" else "resumed"]
         for kind, key in (("commits", "head"), ("git/blobs", "blob")):

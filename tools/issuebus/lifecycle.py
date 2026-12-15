@@ -19,6 +19,7 @@ EDGES = {
     "verify": ({"verifying"}, "in-review"),
     "repair": ({"verifying", "in-review", "verified"}, "in-progress"),
     "approve": ({"in-review"}, "verified"),
+    "requeue": ({"verifying", "verified", "in-review"}, "ready"),
     "merge": ({"verified"}, "merged"),
     "release": ({"merged"}, "released"),
 }
@@ -213,6 +214,10 @@ def apply(state, request):
                 action in EDGES and phase in EDGES[action][0],
                 f"illegal {phase} -> {action}",
             )
+            if action in ("verify", "approve", "repair", "requeue", "merge"):
+                require(
+                    data.get("generation") == state["generation"], "stale generation"
+                )
             if action in GATES and (action != "ready" or phase == "planning"):
                 record(state, request, GATES[action])
             if action == "ready" and phase == "planning":
@@ -258,6 +263,20 @@ def apply(state, request):
                 state["repairs"][problem] = count
                 if count > 2 or data.get("architecture"):
                     action = "plan"
+            elif action == "approve":
+                skips = data.get("skips", {})
+                require(
+                    isinstance(skips, dict)
+                    and all(
+                        string(v.get("policy")) and string(v.get("reason"))
+                        for v in skips.values()
+                    ),
+                    "skip policy missing",
+                )
+                state["candidate"]["skips"] = skips
+            elif action == "requeue":
+                state.update(owner=None)
+                state.pop("candidate")
             elif action == "merge":
                 candidate = state["candidate"]
                 state["prs"][candidate["outcome"]] = {
@@ -274,7 +293,7 @@ def apply(state, request):
                     set(state["channels"]) == set(state["published"]), "missing channel"
                 )
                 state["closed"] = True
-            if action in {"repair", "plan", "merge"}:
+            if action in {"repair", "plan", "merge", "requeue"}:
                 for key, value in state["observations"].items():
                     if key != "1" or action == "plan":
                         state["observations"][key] = dict(value, result="stale")

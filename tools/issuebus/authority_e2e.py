@@ -2,18 +2,150 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
+import hashlib
 import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
 from threading import Lock
 from datetime import datetime, timezone, timedelta
 from urllib.parse import unquote
 from unittest.mock import patch
 
 from authority import process
-from devloop import inspect, labels, read_issue
+from devloop import events_for, inspect, labels, read_issue
+from devloop_e2e import evidence
 from recovery_e2e import fixture
 
 
+def batches(home):
+    # Reuse the workflow service, with per-blob receipts and mid-batch failures.
+    gh = home / "gh"
+    gh.write_text(
+        """#!/usr/bin/env python3
+import base64, json, os, sys
+from pathlib import Path
+from workflow_e2e import fake
+
+args = sys.argv[1:]
+failure = os.environ["FAIL"]
+if "/git/blobs/" in args[-1]:
+    blob = args[-1].split("/")[-1]
+    raw = Path(blob).read_bytes()
+    if failure == blob:
+        raw += b" "
+    value = dict(content=base64.b64encode(raw).decode())
+elif failure == "permission" and "/collaborators/" in args[-1]:
+    count = len(json.loads(Path("issue.json").read_text())["history"])
+    value = dict(permission="read" if count else "write", user=dict(type="User"))
+elif failure == "projection" and "labels[]=status:ready" in args:
+    sys.exit(1)
+else:
+    value = fake(args)
+print(json.dumps(value))
+"""
+    )
+    gh.chmod(0o700)
+    root = Path(__file__).resolve().parent
+    path = home / "issue.json"
+    path.write_text(json.dumps(fixture([])))
+
+    def dispatch(batch, count, fail="", ok=True):
+        result = subprocess.run(
+            [sys.executable, "-B", root / "authority.py"],
+            cwd=home,
+            env=dict(
+                PATH=str(home) + os.pathsep + os.environ["PATH"],
+                PYTHONPATH=str(root),
+                PYTHONDONTWRITEBYTECODE="1",
+                GITHUB_ACTOR="worker",
+                GITHUB_REPOSITORY="test/repo",
+                ISSUE="1",
+                REQUEST=json.dumps(batch),
+                FAIL=fail,
+            ),
+            capture_output=True,
+        )
+        assert result.returncode == int(not ok), result.stderr
+        issue = json.loads(path.read_text())
+        assert len(events_for(issue)) == count
+        return issue
+
+    def request(i, action, **data):
+        return dict(v=1, id=str(i), revision=i, action=action, data=data)
+
+    create = request(0, "create", required=["app"], channels=[])
+    start = dict(
+        action="batch", requests=[create, request(1, "ready"), request(2, "claim")]
+    )
+    for extra in (
+        dict(channels=["store"]),
+        dict(required=["app", "web"]),
+        dict(dependencies=[2]),
+        dict(independent=True),
+    ):
+        invalid = deepcopy(start)
+        invalid["requests"][0]["data"].update(extra)
+        dispatch(invalid, 0, ok=False)
+    dispatch(dict(start, actor="admin"), 0, ok=False)
+    dispatch(dict(start, requests=start["requests"][:2]), 0, ok=False)
+    dispatch(
+        dict(start, requests=[create, request(1, "ready"), request(2, "cancel")]),
+        0,
+        ok=False,
+    )
+    for invalid_claim in (
+        dict(request(2, "claim"), actor="admin"),
+        request(3, "claim"),
+        dict(request(2, "claim"), id=""),
+    ):
+        dispatch(
+            dict(start, requests=[*start["requests"][:2], invalid_claim]), 0, ok=False
+        )
+    dispatch(start, 1, "permission", False)
+    partial = dispatch(start, 2, "projection", False)
+    assert inspect(partial)["drift"]["add"] == ["status:ready"]
+    claimed = dispatch(start, 3)
+    assert labels(claimed) == {"bug", "devloop", "status:in-progress"}
+    assert dispatch(start, 3) == claimed
+
+    head, base = "1" * 40, "a" * 40
+    finish = dict(action="batch", requests=[])
+    for gate, action in enumerate(("check", "verify", "approve"), 2):
+        obs = dict(evidence(head), base=base, blob=str(gate) * 40)
+        raw = json.dumps(dict(obs, issue=1, gate=gate)).encode()
+        (home / obs["blob"]).write_bytes(raw)
+        obs["sha256"] = hashlib.sha256(raw).hexdigest()
+        item = request(gate + 1, action, generation=1, evidence=obs)
+        if gate == 2:
+            item["data"].update(pr=1, head=head, base=base, outcome="app")
+        finish["requests"].append(item)
+
+    conflict = deepcopy(start)
+    conflict["requests"][0]["data"]["required"] = ["different"]
+    dispatch(conflict, 3, ok=False)
+    history = events_for(claimed)
+    history[0]["data"]["independent"] = True
+    restricted = dict(fixture(history), labels=claimed["labels"])
+    path.write_text(json.dumps(restricted))
+    dispatch(finish, 3, ok=False)
+    path.write_text(json.dumps(claimed))
+    dispatch(finish, 4, "3" * 40, False)
+    verified = dispatch(finish, 6)
+    assert dispatch(finish, 6) == verified
+    assert inspect(verified)["state"]["phase"] == "verified"
+    assert labels(verified) == {"bug", "devloop", "status:verified"}
+
+    path.write_text(json.dumps(fixture([])))
+    dispatch(start, 3)
+    dispatch(finish, 6)
+
+
 def main():
+    with tempfile.TemporaryDirectory() as tmp:
+        batches(Path(tmp))
     issue = fixture([])
     lock = Lock()
     events = []

@@ -26,14 +26,14 @@ def history(actions):
     )
 
 
-def count(second, total, kind="event_msg"):
+def count(second, total, kind="event_msg", **usage):
     return json.dumps(
         dict(
             type=kind,
             timestamp=at(second),
             payload=dict(
                 type="token_count",
-                info=dict(total_token_usage=dict(total_tokens=total)),
+                info=dict(total_token_usage=dict(total_tokens=total, **usage)),
             ),
         )
     )
@@ -43,7 +43,7 @@ def main():
     with TemporaryDirectory() as folder:
         thread = "01912345-6789-7000-8000-0123456789ab"
         os.environ.update(CODEX_HOME=folder, CODEX_THREAD_ID=thread)
-        from metrics import report
+        from metrics import budget, report
 
         day = Path(folder) / "sessions/2026/12/15"
         day.mkdir(parents=True)
@@ -91,7 +91,80 @@ def main():
         assert report(events, [child])["gates"][1]["tokens"] is None
         assert report(history("create ready"), [child])["gates"][0]["tokens"] is None
         assert report(events, [day / "missing"])["merge"][0]["tokens"] is None
+        missing = dict(
+            calls=None,
+            total_tokens=None,
+            cached_input_tokens=None,
+            uncached_input_tokens=None,
+            output_tokens=None,
+            over=[],
+        )
+        assert budget(at(0), [day / "missing"]) == missing
+        assert budget(at(0), [child, child]) == dict(missing, calls=1, total_tokens=7)
+        assert budget(at(5)) == dict(missing, calls=3, total_tokens=14)
+
+        def sample(second, total, cached, output):
+            return count(
+                second,
+                total,
+                input_tokens=total - output,
+                cached_input_tokens=cached,
+                output_tokens=output,
+            )
+
+        samples = [sample(i, i * 1000, i * 900, i * 50) for i in range(31)]
+        samples += [sample(31, 30000, 27000, 1500), sample(32, 1001000, 900900, 50050)]
+        current.write_text("\n".join(samples))
+        limit = dict(
+            calls=30,
+            total_tokens=1000000,
+            cached_input_tokens=900000,
+            uncached_input_tokens=50000,
+            output_tokens=50000,
+            over=[],
+        )
+        assert budget(at(1)) == limit
+        assert budget(at(1), end="2026-12-15T08:00:02+08:00") == dict(
+            calls=1,
+            total_tokens=1000,
+            cached_input_tokens=900,
+            uncached_input_tokens=50,
+            output_tokens=50,
+            over=[],
+        )
+        assert budget(at(1), [current], at(32)) == limit
+        assert budget(at(1), end=at(1)) == missing
+        for invalid in ("invalid", at(0)):
+            try:
+                budget(at(1), end=invalid)
+            except ValueError:
+                continue
+            raise AssertionError("accepted invalid budget end")
+        child.write_text(sample(1, 0, 0, 0) + "\n" + sample(2, 3, 1, 1))
+        exceeded = budget(at(1), [current, child, child])
+        assert exceeded == dict(
+            calls=31,
+            total_tokens=1000003,
+            cached_input_tokens=900001,
+            uncached_input_tokens=50001,
+            output_tokens=50001,
+            over=["calls", "total_tokens", "uncached_input_tokens"],
+        )
+        assert budget(at(32)) == missing
+        child.write_text(
+            "\n".join(
+                [
+                    sample(0, 100, 70, 10),
+                    sample(1, 10, 6, 2),
+                    count(2, 15, input_tokens=12, output_tokens=3),
+                ]
+            )
+        )
+        assert budget(at(0), [child]) == dict(
+            missing, calls=2, total_tokens=15, output_tokens=3
+        )
         os.environ["CODEX_THREAD_ID"] = "*"
+        assert budget(at(0)) == missing
         assert all(row["tokens"] is None for row in report(events)["gates"])
         del os.environ["CODEX_THREAD_ID"]
         other = history("create ready claim handoff resume takeover check requeue")

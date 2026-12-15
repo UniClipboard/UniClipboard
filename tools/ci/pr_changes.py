@@ -127,6 +127,14 @@ DESIGNSPEC_PATHS = (
     "internal/testboard/",
 )
 
+# These entry points invoke tools/issuebus Python scripts. Keep the full
+# fallback for standalone entry point changes and mixed-language changes.
+DEVLOOP_ENTRY_POINTS = {
+    "devloop",
+    ".github/workflows/devloop.yml",
+    ".github/workflows/devloop-review.yml",
+}
+
 CODEQL_LANGUAGES = {
     "csharp": {".cs"},
     "go": {".go"},
@@ -263,16 +271,25 @@ def full_designspec(paths: list[str]) -> bool:
 
 def codeql_languages(paths: list[str]) -> list[str]:
     selected = set()
+    devloop_entry = False
+    devloop_source = False
     for path in paths:
         if is_ignored_doc(path) or path.startswith("release/"):
             continue
+        if path in DEVLOOP_ENTRY_POINTS:
+            devloop_entry = True
+            continue
         suffix = PurePosixPath(path).suffix
+        if path.startswith("tools/issuebus/") and suffix in CODEQL_LANGUAGES["python"]:
+            devloop_source = True
         if suffix == ".md" or (suffix == ".mdx" and path.startswith("docs-site/content/docs/")):
             continue
         languages = [language for language, extensions in CODEQL_LANGUAGES.items() if suffix in extensions]
         if not languages:
             return list(CODEQL_LANGUAGES)
         selected.update(languages)
+    if devloop_entry and not (devloop_source and selected == {"python"}):
+        return list(CODEQL_LANGUAGES)
     return sorted(selected)
 
 

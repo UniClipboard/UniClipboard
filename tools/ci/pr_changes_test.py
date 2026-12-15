@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from functools import cache
 import json
 from pathlib import Path
 import re
@@ -18,11 +19,15 @@ import pr_changes  # noqa: E402
 import validate_release  # noqa: E402
 
 
+# All trigger scenarios read the same checkout. Parse each workflow once.
+read_workflow = cache(pr_changes.load_yaml)
+
+
 def pr_trigger_workflows(files: list[str]) -> set[str]:
     """Return workflow filenames that would trigger on an opened/synchronize PR."""
     triggered = set()
     for wf_path in sorted(WORKFLOWS_DIR.glob("*.yml")):
-        data = pr_changes.load_yaml(wf_path)
+        data = read_workflow(wf_path)
         on_block = pr_changes.workflow_on(data)
         if not isinstance(on_block, dict) or "pull_request" not in on_block:
             continue
@@ -227,9 +232,43 @@ class PrChangesClassifierTests(unittest.TestCase):
 
 
 class WorkflowTriggerMatrixTests(unittest.TestCase):
+    def test_devloop_pr_checks_replay(self):
+        """Replay the classifier CLI and read the matrix consumed by PR checks."""
+        import tempfile
+
+        python = "tools/issuebus/devloop.py"
+        writer = ".github/workflows/devloop.yml"
+        review = ".github/workflows/devloop-review.yml"
+        full = ["csharp", "go", "java-kotlin", "javascript-typescript", "python"]
+        for paths, languages, core in (
+            ([python, "tools/issuebus/devloop_e2e.py"], ["python"], False),
+            ([python, writer, "docs/exec/3239.md"], ["python"], False),
+            ([python, review, ".agents/skills/dev-loop/SKILL.md"], ["python"], False),
+            ([python, "devloop"], ["python"], False),
+            ([python, "engine/options.go"], ["go", "python"], True),
+            ([python, "tools/issuebus/unknown.yml"], full, False),
+            ([python, ".github/workflows/issue-bus-resume.yml"], full, False),
+            ([python, writer, "go.mod"], full, True),
+            ([python, ".github/workflows/pr-checks.yml"], full, True),
+            ([writer], full, False),
+            (["tools/issuebus/DEVLOOP.md"], [], False),
+            (["--all"], full, True),
+        ):
+            with self.subTest(paths=paths), tempfile.TemporaryDirectory() as tmp:
+                output = Path(tmp) / "github-output"
+                subprocess.run(
+                    [sys.executable, "-B", "tools/ci/pr_changes.py", "--github-output", str(output), *paths],
+                    cwd=ROOT, check=True, stdout=subprocess.PIPE,
+                )
+                flags = dict(line.split("=", 1) for line in output.read_text().splitlines())
+                self.assertEqual(json.loads(flags["codeql_languages"]), languages)
+                for job in ("lint", "test", "headless", "desktop_e2e", "desktop_ui",
+                            "unicd_memory", "desktop_idle_memory"):
+                    self.assertEqual(flags[job], str(core).lower(), job)
+
     def test_all_workflows_are_valid_yaml_and_pr_path_filters_match_policy(self):
         for wf_path in sorted(WORKFLOWS_DIR.glob("*.yml")):
-            data = pr_changes.load_yaml(wf_path)
+            data = read_workflow(wf_path)
             self.assertIsInstance(data, dict, wf_path.name)
             on_block = pr_changes.workflow_on(data)
             if isinstance(on_block, dict) and "pull_request" in on_block:

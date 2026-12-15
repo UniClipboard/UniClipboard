@@ -83,8 +83,10 @@ def fake(args):
         return dict(sha=endpoint.split("/")[-1])
     if "git/blobs/" in endpoint:
         return dict(content=base64.b64encode((root / "receipt").read_bytes()).decode())
-    if endpoint.endswith("issues?labels=devloop&per_page=100"):
-        return [[dict(number=2), dict(number=1)]]
+    if endpoint.endswith("pulls?state=open&per_page=100"):
+        return [[]]
+    if endpoint.endswith("issues?state=open&per_page=100"):
+        return [[dict(number=n, labels=[dict(name="devloop")]) for n in (2, 1)]]
     if "/issues/2" in endpoint and (root / "dependency").exists():
         child = json.loads((root / "dependency").read_text())
         if "/events?" in endpoint:

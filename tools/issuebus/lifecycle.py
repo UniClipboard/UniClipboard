@@ -2,7 +2,7 @@
 
 import re
 from datetime import timedelta
-from issuebus import (
+from shared import (
     DEFAULT_LEASE_MINUTES,
     DEFAULT_GRACE_MINUTES,
     parse_rfc3339,

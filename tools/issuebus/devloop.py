@@ -11,8 +11,9 @@ from functools import lru_cache
 from pathlib import Path
 
 from lifecycle import ACQUIRE, BLOCKERS, EDGES, TOOLS, replay, require
-from issuebus import (
+from shared import (
     DEFAULT_GRACE_MINUTES,
+    STATUS_LABELS,
     DEFAULT_LEASE_MINUTES,
     has_recent_pr_activity,
     linked_prs_for_issue,
@@ -406,6 +407,91 @@ def dispatch(repo, number, payload, wait=True):
     )
 
 
+# GitHub creation time of the cutover task (#3259). Labels cannot opt the
+# pre-cutover backlog in. Existing confirmed histories remain authoritative.
+CUTOVER = parse_rfc3339("2026-12-15T16:49:25Z")
+
+
+def fresh(issue):
+    created = parse_rfc3339(issue.get("created_at"))
+    return created is not None and created >= CUTOVER
+
+
+def enrollable(issue):
+    names = labels(issue)
+    return (
+        fresh(issue)
+        and issue["state"] == "open"
+        and not issue.get("assignees")
+        and not issue.get("locked")
+        and not holds_for(issue, [])
+        and not (names & ((set(STATUS_LABELS) | LABELS) - {"status:triage"}))
+        and ((issue.get("user") or {}).get("type") != "Bot" or MANAGED in names)
+    )
+
+
+def recovery(issue, report, lookup):
+    state = report["state"]
+    if report["holds"] or not state["blockers"] or state["closed"]:
+        return
+    for reason in state["blockers"]:
+        if (
+            reason == "dependency"
+            and state["dependencies"]
+            and not report["pending_dependencies"]
+        ):
+            return reason
+        if reason not in {"environment", "device", "external"}:
+            continue
+        block = next(
+            e
+            for e in reversed(events_for(issue))
+            if e["action"] == "block" and e["data"]["reason"] == reason
+        )
+        data = block["data"]
+        if (
+            reason == "environment"
+            and data.get("recovery") == "capabilities"
+            and state["capabilities"]
+            and not report["missing_capabilities"]
+        ):
+            return reason
+        proof = data.get("recovery_issue")
+        if (
+            type(proof) is int
+            and proof > 0
+            and not dependencies(issue["number"], [proof], lookup)
+            and parse_rfc3339(events_for(lookup(proof))[-1]["at"])
+            > parse_rfc3339(block["at"])
+        ):
+            return reason
+
+
+def offer(issue, lookup, snapshot):
+    if issue["state"] != "open":
+        return
+    names = labels(issue)
+    if not events_for(issue):
+        require(parse_rfc3339(issue.get("created_at")), "invalid creation time")
+        if not enrollable(issue) or (issue.get("user") or {}).get("id") == BOT_ID:
+            return
+        prs = snapshot() if snapshot else issue.get("prs")
+        if prs is None or linked_prs_for_issue(issue["number"], prs):
+            return
+        return dict(number=issue["number"], actions=["create"], revision=0)
+    if MANAGED not in names:
+        raise ValueError("missing enrollment label")
+    row = inspect(issue, lookup, snapshot)
+    if row["state"]["blockers"]:
+        reason = recovery(issue, row, lookup)
+        if not reason:
+            return
+        row["reason"] = reason
+    elif row["state"]["phase"] == "triage" and "ready" in row["actions"]:
+        row["actions"] = ["triage"]
+    return row
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
@@ -415,6 +501,7 @@ def main():
     commands = parser.add_subparsers(dest="cmd", required=True)
     commands.add_parser("doctor")
     commands.add_parser("scan")
+    commands.add_parser("recover").add_argument("number", type=int)
     submit = commands.add_parser("request")
     submit.add_argument("number", type=int)
     submit.add_argument("file", type=Path)
@@ -445,7 +532,7 @@ def main():
         return doctor()
     number = getattr(args, "number", None)
     require(
-        args.cmd not in {"request", "receipts", "l1"} or not args.fixture,
+        args.cmd not in {"request", "receipts", "l1", "recover"} or not args.fixture,
         "offline inputs are read only",
     )
     repo = None
@@ -473,11 +560,15 @@ def main():
             return execute(repo, args)
         numbers = (
             [number]
-            if number
+            if number is not None
             else [
                 item["number"]
-                for item in pages(f"repos/{repo}/issues?labels={MANAGED}&per_page=100")
+                for item in pages(f"repos/{repo}/issues?state=open&per_page=100")
                 if "pull_request" not in item
+                and (
+                    (MANAGED in labels(item) and item.get("comments", 1))
+                    or enrollable(item)
+                )
             ]
         )
         issues = []
@@ -493,15 +584,51 @@ def main():
         return open_pulls(repo)
 
     snapshot = pulls if repo else None
+    if args.cmd == "recover":
+        issue = lookup(number)
+        report = inspect(issue, lookup)
+        reason = recovery(issue, report, lookup)
+        require(
+            reason and MANAGED in labels(issue) and issue["state"] == "open",
+            "no verified recovery",
+        )
+        revision = report["state"]["revision"]
+        return dispatch(
+            repo,
+            number,
+            dict(
+                v=1,
+                id=f"recover-{number}-{revision}-{reason}",
+                revision=revision,
+                action="unblock",
+                data=dict(
+                    reason=reason,
+                    automatic=True,
+                    capabilities=(
+                        report["state"]["capabilities"]
+                        if not report["missing_capabilities"]
+                        else []
+                    ),
+                ),
+            ),
+        )
     if args.cmd == "scan":
-        priority = ("warn", "takeover", "resume", "claim")
+        priority = (
+            "warn",
+            "takeover",
+            "resume",
+            "unblock",
+            "claim",
+            "triage",
+            "create",
+        )
         rows = []
         for n in numbers:
             try:
                 issue = lookup(n)
-                if MANAGED not in labels(issue) or issue["state"] != "open":
+                row = offer(issue, lookup, snapshot)
+                if not row:
                     continue
-                row = inspect(issue, lookup, snapshot)
             except INPUT_ERRORS as error:
                 print(
                     json.dumps(dict(number=n, error=diagnostic(error))), file=sys.stderr

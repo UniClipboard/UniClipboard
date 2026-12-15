@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import re
 
-from issuebus import parse_rfc3339, utc_now
+from shared import parse_rfc3339, utc_now
 from lifecycle import ACQUIRE, GATES
 
 BOUNDARIES = (

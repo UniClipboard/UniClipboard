@@ -2,7 +2,7 @@
 
 import json
 from devloop import gh, pages
-from issuebus import linked_prs_for_issue
+from shared import linked_prs_for_issue
 from lifecycle import require, skip_policies
 
 

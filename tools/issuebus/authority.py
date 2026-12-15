@@ -10,6 +10,8 @@ from urllib.parse import quote
 
 from devloop import (
     active_pr,
+    enrollable,
+    recovery,
     BOT_ID,
     blocker_events,
     open_pulls,
@@ -25,7 +27,7 @@ from devloop import (
     read_issue,
 )
 from delivery import validate_pr, publication
-from issuebus import STATUS_LABELS, extract_markers, utc_now, format_rfc3339
+from shared import linked_prs_for_issue, extract_markers, utc_now, format_rfc3339
 from lifecycle import GATES, sha, replay, require, string, transition
 
 
@@ -70,13 +72,22 @@ def project(issue, write, repo):
 
 
 def process(issue, request, actor, write, now=None, repo=None):
-    require(MANAGED in labels(issue), "issue not enrolled")
     history = events_for(issue)
+    require(
+        MANAGED in labels(issue)
+        or (request["action"] == "create" and not history)
+        or (history and request["action"] == "reconcile"),
+        "issue not enrolled",
+    )
     if not history:
         # Only the serialized collector can enroll an issue created by this App.
         if (issue.get("user") or {}).get("id") == BOT_ID:
             require(actor == "uniclipboard-devloop[bot]", "reserved App enrollment")
-        require(labels(issue).isdisjoint(STATUS_LABELS), "legacy status")
+        require(enrollable(issue), "legacy status or ineligible issue")
+        if repo and (issue.get("user") or {}).get("id") != BOT_ID:
+            require(
+                not linked_prs_for_issue(issue["number"], open_pulls(repo)), "linked PR"
+            )
     if not history or request["action"] in {"claim", "resume", "takeover"}:
         authors = {
             comment["user"]["login"]
@@ -146,6 +157,21 @@ def process(issue, request, actor, write, now=None, repo=None):
             not active_pr(state, issue, prs, now), "active PR or unavailable snapshot"
         )
     action = event["action"]
+    if action == "unblock" and event["data"].get("automatic"):
+
+        def lookup(n):
+            return read_issue(repo, n)
+
+        report = inspect(issue, lookup)
+        # As with claim, the authenticated caller declares the worker's
+        # capabilities. The Linux runner is not the execution machine.
+        offered = event["data"].get("capabilities", [])
+        require(isinstance(offered, list), "invalid capabilities")
+        report["missing_capabilities"] = set(state["capabilities"]) - set(offered)
+        require(
+            recovery(issue, report, lookup) == event["data"]["reason"],
+            "unverified recovery",
+        )
     if action in ("create", "claim", "resume", "takeover", "merge", "release"):
         pending = dependencies(
             issue["number"], result["dependencies"], lambda n: read_issue(repo, n)

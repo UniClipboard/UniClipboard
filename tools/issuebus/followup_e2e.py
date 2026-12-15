@@ -87,6 +87,7 @@ def main():
                 )
                 item = dict(
                     number=1,
+                    created_at="2026-12-16T01:00:00Z",
                     body=fields["body"],
                     labels=[dict(name="devloop")],
                     state="open",

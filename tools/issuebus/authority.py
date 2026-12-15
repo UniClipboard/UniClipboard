@@ -156,6 +156,7 @@ def process(issue, request, actor, write, now=None, repo=None):
             require(
                 receipt["issue"] == issue["number"]
                 and receipt["gate"] == gate
+                and (action != "check" or receipt.get("base") == event["data"]["base"])
                 and all(
                     receipt[key] == evidence[key]
                     for key in (

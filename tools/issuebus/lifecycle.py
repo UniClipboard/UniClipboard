@@ -119,6 +119,8 @@ def record(state, request, gate):
         if gate > 1:
             expected = data["head"] if gate == 2 else state["candidate"]["head"]
             require(observation["head"] == expected, "stale evidence")
+        if gate == 2:
+            require(observation.get("base") == data["base"], "stale base")
         for previous in range(2, gate):
             require(
                 state["observations"][str(previous)]["result"] == "passed",

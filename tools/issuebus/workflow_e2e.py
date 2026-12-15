@@ -126,7 +126,9 @@ def run():
             if "evidence" in data:
                 obs = data["evidence"]
                 receipt = dict(obs, issue=1, gate=GATES[event["action"]])
-                if bad:
+                if event["action"] == "check":
+                    receipt["base"] = "f" * 40 if bad else data["base"]
+                elif bad:
                     receipt.update(result="failed", head="9" * 40)
                 raw = json.dumps(receipt).encode()
                 (home / "receipt").write_bytes(raw)
@@ -147,7 +149,7 @@ def run():
 
         for item in history:
             del item["actor"], item["at"]
-            if item["action"] == "verify":
+            if item["action"] in ("check", "verify"):
                 execute(item, True)
             if item["action"] == "merge":
                 path.write_text(

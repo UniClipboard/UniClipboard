@@ -23,6 +23,9 @@ EDGES = {
     "merge": ({"verified"}, "merged"),
     "release": ({"merged"}, "released"),
 }
+TOOLS = ("gh", "git", "go", "bun")
+PLATFORMS = {"darwin", "linux", "win32"}
+ACQUIRE = {"claim", "resume", "takeover"}
 BLOCKERS = {"decision", "dependency", "environment", "device", "external", "visual"}
 
 
@@ -71,7 +74,12 @@ def lease(state, request):
             )
         else:
             require(state["owner"] == request["actor"], "wrong owner")
-    if action in ("claim", "takeover", "resume"):
+    if action in ACQUIRE:
+        offered = request["data"].get("capabilities", [])
+        require(
+            isinstance(offered, list) and set(state["capabilities"]).issubset(offered),
+            "required capability unavailable",
+        )
         state["generation"] = state.get("generation", 0) + 1
     state.update(
         owner=request["actor"],
@@ -151,6 +159,14 @@ def apply(state, request):
             "invalid dependencies",
         )
         state["dependencies"] = deps
+        capabilities = data.get("capabilities", [])
+        require(
+            isinstance(capabilities, list)
+            and set(capabilities) <= PLATFORMS.union(TOOLS)
+            and len(PLATFORMS.intersection(capabilities)) <= 1,
+            "invalid capabilities",
+        )
+        state["capabilities"] = sorted(set(capabilities))
         required = data["required"]
         require(
             isinstance(required, list)
@@ -190,6 +206,7 @@ def apply(state, request):
         require(data["evidence"]["result"] != "passed", "pass through gate action")
         record(state, request, data["gate"])
     elif action in ("renew", "warn", "takeover"):
+        require(action == "renew" or not state["blockers"], "blocked")
         lease(state, request)
     elif action in ("block", "unblock"):
         reason = data["reason"]

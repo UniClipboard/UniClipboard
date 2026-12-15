@@ -32,7 +32,33 @@ def main():
             [sys.executable, "-B", str(root / "tools/issuebus/devloop_e2e.py")]
         )
     )["release"]
-    snapshot = json.dumps([fixture(events[:7]), fixture(events[:18], 2)])
+    incompatible = fixture(events[:7], 3)
+    other_os = "linux" if sys.platform != "linux" else "darwin"
+    incompatible["history"][0] = fixture(
+        [dict(events[0], data=dict(events[0]["data"], capabilities=[other_os]))], 3
+    )["history"][0]
+    expired = fixture(events[:8], 4)
+    expired["history"][-1] = fixture([dict(events[7], at="2020-01-01T00:00:00Z")], 4)[
+        "history"
+    ][0]
+    warned = fixture(
+        [
+            *events[:7],
+            dict(events[7], at="2020-01-01T00:00:00Z"),
+            dict(
+                events[7],
+                action="warn",
+                id="warn",
+                revision=8,
+                at="2020-01-01T00:31:00Z",
+                data=dict(generation=1),
+            ),
+        ],
+        5,
+    )
+    snapshot = json.dumps(
+        [fixture(events[:7]), fixture(events[:18], 2), incompatible, expired, warned]
+    )
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "issues.json"
         path.write_text(snapshot)
@@ -58,7 +84,11 @@ def main():
 
             assert cli("next", "1") == ["claim"]
             assert cli("next", "2") == ["publish"]
-            assert [i["number"] for i in cli("scan")] == [1]
+            assert cli("next", "3") == []
+            assert cli("status", "3")["missing_capabilities"] == [other_os]
+            assert "warn" in cli("next", "4")
+            assert "takeover" in cli("next", "5")
+            assert [i["number"] for i in cli("scan")] == [4, 5, 1]
             assert cli("reconcile", "1") == dict(
                 add=["status:ready"], remove=[], closure=False
             )

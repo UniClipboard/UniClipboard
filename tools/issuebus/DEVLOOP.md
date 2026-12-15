@@ -7,7 +7,8 @@ Issue Bus handoffs on the legacy path. Do not enroll a live handoff.
 ## Recover a task
 
 1. Run `./devloop doctor` and check the target repository with `gh repo view`.
-2. Run `./devloop scan`. Read the intent and acceptance criteria with
+2. Run `./devloop scan`. It lists warnings, takeovers, resumptions and claims
+   in that order. Read the intent and acceptance criteria with
    `gh issue view NUMBER`. Match platform and device requirements against
    actual access. Discovery does not authorize a device or publication.
 3. Run `./devloop status NUMBER`, `./devloop next NUMBER` and
@@ -32,6 +33,14 @@ Add the enrollment label to a new or idle issue. The first request may be:
 {"v":1,"id":"example-1","revision":0,"action":"create","data":{"required":["desktop"],"channels":[],"dependencies":[],"independent":true}}
 ```
 
+Add `capabilities` to creation data when an outcome requires particular tools
+or an OS. For example, `["darwin","go"]` requires macOS and Go. Use one of
+`darwin`, `linux` or `win32` and any of `gh`, `git`, `go`, `bun`.
+Include the same requirements in claim, resume and takeover data. The CLI
+checks the local platform and tool availability. Actions compares the
+declaration with the recorded requirements. This is a self-report. Check
+device access separately. A missing capability never prevents a warning.
+
 Save the JSON outside the checkout. Run `./devloop request NUMBER FILE`.
 Use a unique request ID for each operation and the last confirmed revision.
 Keep the original ID and payload on retry. Dispatch means pending. Check the
@@ -43,7 +52,7 @@ event and revision before continuing. Use the same envelope with action
 | create | List required outcomes, issue dependencies and release channels. Empty channels permit closure on merge. Use independent verification where required. |
 | plan, ready | Enter planning when needed. Supply the accepted plan and Gate 1 evidence on leaving planning. Classify simple work directly as ready. |
 | block, unblock | Specify a single reason from decision, dependency, environment, device, external or visual. Record the scope of a decision before clearing it. |
-| claim, renew, warn, takeover | Claim uses empty data. Subsequent lease operations require the current generation. The authenticated GitHub login owns the lease. |
+| claim, renew, warn, takeover | Declare the required capabilities for claim and takeover when applicable. Subsequent lease operations require the current generation. The authenticated GitHub login owns the lease. |
 | handoff, resume | Supply generation, head and evidence blob for handoff. Resume with the same head. |
 | check | Supply generation, PR number as pr, outcome, base, head and Gate 2 evidence. Complete pre-PR checks before opening the PR. |
 | evidence | Supply generation, gate and a non-passing observation. Preserve the first failure. |

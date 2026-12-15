@@ -6,9 +6,44 @@ import re
 import shutil
 import subprocess
 import sys
+from functools import lru_cache
 from pathlib import Path
 
-from lifecycle import BLOCKERS, EDGES, replay, require
+from lifecycle import ACQUIRE, BLOCKERS, EDGES, TOOLS, replay, require
+from issuebus import has_recent_pr_activity, parse_rfc3339, utc_now
+
+
+@lru_cache(maxsize=1)
+def doctor():
+    return dict(
+        platform=sys.platform,
+        python=sys.version.split()[0],
+        tools={name: bool(shutil.which(name)) for name in TOOLS},
+    )
+
+
+def missing_capabilities(required):
+    if not required:
+        return []
+    available = doctor()
+    return sorted(
+        name
+        for name in required
+        if name != available["platform"] and not available["tools"].get(name)
+    )
+
+
+def active_pr(repo, state, issue):
+    candidate = state.get("candidate")
+    if not candidate:
+        return False
+    if repo:
+        pr = json.loads(gh("api", f"repos/{repo}/pulls/{candidate['pr']}"))
+        prs = [dict(updatedAt=pr["updated_at"])] if pr["state"] == "open" else []
+    else:
+        prs = issue["prs"]
+    return has_recent_pr_activity(prs, parse_rfc3339(state["activity"]))
+
 
 MARKER = "<!-- unic-devloop: "
 MANAGED = "devloop"
@@ -122,7 +157,7 @@ def merge_recovery(issue, state):
     )
 
 
-def inspect(issue, lookup=None):
+def inspect(issue, lookup=None, repo=None):
     actual = labels(issue)
     state = replay(events_for(issue))
     require(state["revision"], "no confirmed history")
@@ -146,12 +181,18 @@ def inspect(issue, lookup=None):
     )
     if state["phase"] == "ready" and "claim" in actions:
         actions = ["resume" if "checkpoint" in state else "claim"]
+    unavailable = missing_capabilities(state["capabilities"])
+    if actions and state.get("owner") and not state["blockers"] and lookup:
+        deadline = state.get("takeover_at") or state["until"]
+        if utc_now() >= parse_rfc3339(deadline) and not active_pr(repo, state, issue):
+            actions.append("takeover" if state.get("takeover_at") else "warn")
     if pending:
-        actions = [
-            a for a in actions if a not in {"claim", "resume", "merge", "release"}
-        ]
+        actions = [a for a in actions if a not in ACQUIRE | {"merge", "release"}]
+    if unavailable:
+        actions = [a for a in actions if a not in ACQUIRE]
     return dict(
         pending_dependencies=pending,
+        missing_capabilities=unavailable,
         number=issue["number"],
         state=state,
         holds=holds,
@@ -181,15 +222,10 @@ def main():
         commands.add_parser(name).add_argument("number", type=int)
     args = parser.parse_args()
     if args.cmd == "doctor":
-        return dict(
-            platform=sys.platform,
-            python=sys.version.split()[0],
-            tools={
-                name: bool(shutil.which(name)) for name in ("gh", "git", "go", "bun")
-            },
-        )
+        return doctor()
     number = getattr(args, "number", None)
     require(args.cmd != "request" or not args.fixture, "offline inputs are read only")
+    repo = None
     if args.fixture:
         issues = json.loads(args.fixture.read_text())
     else:
@@ -202,6 +238,11 @@ def main():
         require(re.fullmatch(r"[\w.-]+/[\w.-]+", repo), "invalid repository")
         if args.cmd == "request":
             payload = json.loads(args.file.read_text())
+            if payload["action"] in ACQUIRE:
+                require(
+                    not missing_capabilities(payload["data"].get("capabilities", [])),
+                    "local capability unavailable",
+                )
             branch = json.loads(gh("api", "repos/" + repo))["default_branch"]
             gh(
                 "workflow",
@@ -235,18 +276,20 @@ def main():
         return index[n]
 
     if args.cmd == "scan":
-        return [
-            row
-            for issue in issues
-            if MANAGED in labels(issue)
-            and issue["state"] == "open"
-            and {"claim", "resume"}.intersection(
-                (row := inspect(issue, lookup))["actions"]
-            )
-        ]
+        priority = ("warn", "takeover", "resume", "claim")
+        rows = []
+        for issue in issues:
+            if MANAGED not in labels(issue) or issue["state"] != "open":
+                continue
+            row = inspect(issue, lookup, repo)
+            for rank, action in enumerate(priority):
+                if action in row["actions"]:
+                    rows.append((rank, row))
+                    break
+        return [row for _, row in sorted(rows, key=lambda item: item[0])]
     matches = [item for item in issues if item["number"] == number]
     require(len(matches) == 1, "expected one issue")
-    result = inspect(matches[0], lookup)
+    result = inspect(matches[0], lookup, repo)
     if args.cmd == "status":
         return result
     return result["actions" if args.cmd == "next" else "drift"]

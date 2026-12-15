@@ -9,6 +9,7 @@ import sys
 from urllib.parse import quote
 
 from devloop import (
+    active_pr,
     holds_for,
     MANAGED,
     MARKER,
@@ -21,7 +22,7 @@ from devloop import (
     read_issue,
 )
 from delivery import validate_pr, publication
-from issuebus import utc_now, format_rfc3339, parse_rfc3339, has_recent_pr_activity
+from issuebus import utc_now, format_rfc3339
 from lifecycle import GATES, sha, replay, require, transition
 
 
@@ -102,12 +103,12 @@ def process(issue, request, actor, write, now=None, repo=None):
     event["at"] = format_rfc3339(now or utc_now())
     if request["action"] in {"warn", "takeover"} and state.get("candidate"):
         require(
-            not has_recent_pr_activity(issue["prs"], parse_rfc3339(state["activity"])),
+            not active_pr(repo, state, issue),
             "active PR",
         )
     result = transition(history, event)
     action = event["action"]
-    if action in ("create", "claim", "resume", "merge", "release"):
+    if action in ("create", "claim", "resume", "takeover", "merge", "release"):
         pending = dependencies(
             issue["number"], result["dependencies"], lambda n: read_issue(repo, n)
         )
@@ -219,13 +220,6 @@ def main():
     request = json.loads(os.environ["REQUEST"])
     if request["action"] in {"publish", "release", "cancel"}:
         require(permission["permission"] == "admin", "maintainer confirmation required")
-    if request["action"] in {"warn", "takeover"}:
-        candidate = replay(events_for(issue)).get("candidate")
-        if candidate:
-            pr = json.loads(gh("api", f"{path}/pulls/{candidate['pr']}"))
-            issue["prs"] = (
-                [dict(updatedAt=pr["updated_at"])] if pr["state"] == "open" else []
-            )
     process(issue, request, actor, write, repo=repo)
 
 

@@ -54,7 +54,7 @@ def main():
             )
 
     fail = False
-    send("lead", "create", 0, required=["app"], channels=[])
+    send("lead", "create", 0, required=["app"], channels=[], capabilities=["go"])
     send("lead", "ready", 1)
     manual = dict(name="blocked:decision")
     issue["labels"].append(manual)
@@ -66,11 +66,17 @@ def main():
     else:
         raise AssertionError
     issue["labels"].remove(manual)
+    try:
+        send("missing", "claim", 2)
+    except ValueError as err:
+        assert "capability" in str(err)
+    else:
+        raise AssertionError("claimed without required tools")
     fail = True
 
     def claim(actor):
         try:
-            send(actor, "claim", 2)
+            send(actor, "claim", 2, capabilities=["go"])
         except InterruptedError:
             return actor
         except ValueError as err:
@@ -82,15 +88,15 @@ def main():
         (winner,) = [a for a in pool.map(claim, ["one", "two"]) if a]
     assert inspect(issue)["drift"]["add"] == ["status:in-progress"]
     fail = False
-    send(winner, "claim", 2)
-    send(winner, "claim", 2)
+    send(winner, "claim", 2, capabilities=["go"])
+    send(winner, "claim", 2, capabilities=["go"])
     assert len(issue["history"]) == 3 and inspect(issue)["state"]["owner"] == winner
     assert labels(issue) == {"devloop", "bug", "status:in-progress"}
     send(winner, "renew", 3, generation=1)
     now += timedelta(minutes=30)
     send("lead", "warn", 4, generation=1)
     now += timedelta(minutes=15)
-    send("new", "takeover", 5, generation=1)
+    send("new", "takeover", 5, generation=1, capabilities=["go"])
     try:
         send(winner, "renew", 6, generation=1)
     except ValueError as err:

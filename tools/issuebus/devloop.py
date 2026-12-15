@@ -100,6 +100,16 @@ def dependencies(number, deps, lookup):
     return sorted(pending)
 
 
+def merge_recovery(issue, state):
+    return (
+        issue["state"] == "closed"
+        and state["phase"] == "verified"
+        and not state["channels"]
+        and len(state["prs"]) + 1 == len(state["required"])
+        and not state["blockers"]
+    )
+
+
 def inspect(issue, lookup=None):
     actual = labels(issue)
     state = replay(events_for(issue))
@@ -107,7 +117,7 @@ def inspect(issue, lookup=None):
     desired = set(state["labels"]) | {MANAGED}
     holds = sorted(actual & HOLDS)
     missing = sorted(set(state["channels"]) - state["published"].keys())
-    actions = []
+    actions = ["merge"] if not holds and merge_recovery(issue, state) else []
     if not state["closed"] and not holds and issue["state"] == "open":
         if state["blockers"]:
             actions = ["unblock"]

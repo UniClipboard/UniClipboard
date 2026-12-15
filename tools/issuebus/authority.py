@@ -17,6 +17,7 @@ from devloop import (
     gh,
     inspect,
     labels,
+    merge_recovery,
     read_issue,
 )
 from delivery import validate_pr, publication
@@ -66,7 +67,11 @@ def process(issue, request, actor, write, now=None, repo=None):
         require(previous == dict(event, at=previous["at"]), "conflicting request")
         project(issue, write)
         return
-    require(issue["state"] == "open", "issue is closed")
+    require(
+        issue["state"] == "open"
+        or (request["action"] == "merge" and merge_recovery(issue, state)),
+        "issue is closed",
+    )
     require(
         request["action"]
         in {

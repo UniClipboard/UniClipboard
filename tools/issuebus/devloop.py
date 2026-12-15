@@ -104,13 +104,13 @@ def events_for(issue):
     for comment in issue["history"]:
         body = comment["body"]
         author = comment["user"]
-        if author["login"] != "github-actions[bot]" or MARKER not in body:
+        if author["login"] != "uniclipboard-devloop[bot]" or MARKER not in body:
             continue
         require(
-            # GitHub.com Actions is shared across workflows. Test use only.
+            # Pin both GitHub.com identities independently of the issue content.
             author.get("type") == "Bot"
-            and author.get("id") == 41898282
-            and (comment.get("performed_via_github_app") or {}).get("id") == 15368
+            and author.get("id") == 369410763
+            and (comment.get("performed_via_github_app") or {}).get("id") == 6231015
             and body.count(MARKER) == 1
             and body.endswith(" -->")
             and comment["created_at"] == comment["updated_at"],

@@ -19,8 +19,8 @@ def main():
     def write(method, path, **data):
         if path == "/comments":
             comment = dict(
-                user=dict(login="github-actions[bot]", id=41898282, type="Bot"),
-                performed_via_github_app=dict(id=15368),
+                user=dict(login="uniclipboard-devloop[bot]", id=369410763, type="Bot"),
+                performed_via_github_app=dict(id=6231015),
                 created_at="t",
                 updated_at="t",
                 **data,

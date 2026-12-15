@@ -25,11 +25,16 @@ Issue Bus handoffs on the legacy path. Do not enroll a live handoff.
 ## Request a transition
 
 Only use explicitly authorized test issues until hosted acceptance passes.
-The test writer uses the shared GitHub.com Actions identity. Other
-workflows can share that identity. Keep production issues on Issue Bus.
-Before enabling a dedicated writer, confirm its owner, repository access
-and Issues write permission. Verify both the App ID and the bot account ID
-on a real comment in an authorized test repository.
+Install the UniClipboard DevLoop App on the authorized repository. It
+needs Issues write access and read access to Actions, checks, contents,
+pull requests and commit statuses. Configure `DEVLOOP_APP_PRIVATE_KEY`
+as an Actions secret in the authorized scope. The workflow requests an
+installation token for the current repository only. There is no fallback
+to the default workflow token. Keep the key out of source and logs.
+
+Use a fresh issue. Only unedited events by `uniclipboard-devloop[bot]`
+(account 369410763, App 6231015) count. Old test histories from the shared
+Actions bot belong to the earlier sandbox checkout. Do not enroll them.
 The default branch must contain the workflow. Provision the `devloop` label,
 phase labels (`status:PHASE`) and blocker labels (`blocked:REASON`) first.
 Add the enrollment label to a new or idle issue. The first request may be:

@@ -17,8 +17,8 @@ def fixture(events, number=1):
         prs=[],
         history=[
             dict(
-                user=dict(login="github-actions[bot]", id=41898282, type="Bot"),
-                performed_via_github_app=dict(id=15368),
+                user=dict(login="uniclipboard-devloop[bot]", id=369410763, type="Bot"),
+                performed_via_github_app=dict(id=6231015),
                 created_at="t",
                 updated_at="t",
                 body=MARKER + json.dumps(dict(event, issue=number)) + " -->",
@@ -124,8 +124,12 @@ def main():
             for override in (
                 dict(performed_via_github_app=None),
                 dict(performed_via_github_app=dict(id=99)),
-                dict(user=dict(login="github-actions[bot]", id=99, type="Bot")),
-                dict(user=dict(login="github-actions[bot]", id=41898282, type="User")),
+                dict(user=dict(login="uniclipboard-devloop[bot]", id=99, type="Bot")),
+                dict(
+                    user=dict(
+                        login="uniclipboard-devloop[bot]", id=369410763, type="User"
+                    )
+                ),
                 dict(updated_at="edited"),
             ):
                 invalid = fixture(events[:7])
@@ -144,6 +148,12 @@ def main():
                 ), override
             normal = fixture(events[:7])
             normal["history"].append(dict(user=dict(login="reader"), body=MARKER))
+            shared = fixture(events[:8])["history"][-1]
+            shared.update(
+                user=dict(login="github-actions[bot]", id=41898282, type="Bot"),
+                performed_via_github_app=dict(id=15368),
+            )
+            normal["history"].append(shared)
             path.write_text(json.dumps([normal]))
             assert cli("next", "1") == ["claim"]
             path.write_text(snapshot)

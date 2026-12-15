@@ -44,6 +44,7 @@ func EvaluateGeometry(spec *CompiledSpec, ctx EvalContext, nodes []ui.AccessInfo
 	vs = append(vs, checkViewportContainment(geom, ctx, leaves, scrolls, allowVerticalFold)...)
 	vs = append(vs, checkToolbarContainment(geom, ctx, nodes, indexed, overlays)...)
 	vs = append(vs, checkHitTargets(geom, ctx, leaves)...)
+	vs = append(vs, checkInputWidths(spec, ctx, leaves)...)
 	vs = append(vs, checkControlHeights(spec, ctx, leaves)...)
 	vs = append(vs, checkSiblingOverlap(geom, ctx, indexed, overlays, allowVerticalFold)...)
 	vs = append(vs, checkPrematureWrap(geom, ctx, nodes, overlays)...)
@@ -200,6 +201,35 @@ func checkHitTargets(g GeometrySpec, ctx EvalContext, leaves []ui.AccessInfo) []
 				fmt.Sprintf("bounds={x:%.1f, y:%.1f, w:%.1f, h:%.1f}", n.Bounds.X, n.Bounds.Y, n.Bounds.W, n.Bounds.H),
 			},
 			Hint: "Ensure the control uses a standard boardui size token or keeps minimum clickable dimensions.",
+		})
+	}
+	return vs
+}
+
+func checkInputWidths(spec *CompiledSpec, ctx EvalContext, leaves []ui.AccessInfo) []Violation {
+	minW := spec.Laws.Geometry.MinInputWidthDIP
+	if minW <= 0 || len(spec.MinInputWidthRoles) == 0 {
+		return nil
+	}
+	var vs []Violation
+	for _, n := range leaves {
+		if !spec.MinInputWidthRoles[n.Role] {
+			continue
+		}
+		if n.Bounds.W+0.5 >= minW {
+			continue
+		}
+		rect := n.Bounds
+		vs = append(vs, Violation{
+			SpecID:  "SPEC-GEO-INPUT-WIDTH",
+			Context: ctx,
+			Summary: fmt.Sprintf("Control %s %q width %.1f dip is narrower than minimum usable input width %.0f dip",
+				RoleName(n.Role), n.Name, n.Bounds.W, minW),
+			Details: []string{
+				fmt.Sprintf("bounds={x:%.1f, y:%.1f, w:%.1f, h:%.1f}", n.Bounds.X, n.Bounds.Y, n.Bounds.W, n.Bounds.H),
+			},
+			Hint:      "Give text inputs an explicit usable width or minimum width (e.g. inside SettingsRow) so flex siblings with Grow(1) never collapse them into an unreadable sliver.",
+			Highlight: &rect,
 		})
 	}
 	return vs

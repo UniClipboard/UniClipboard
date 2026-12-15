@@ -38,6 +38,8 @@ func validBaseSpec() (LawsFile, InteractionsFile, ScenesFile) {
 			OverlapToleranceDIP:            0.5,
 			MinHitWidthDIP:                 20,
 			MinHitHeightDIP:                20,
+			MinInputWidthDIP:               80,
+			MinInputWidthRoles:             []string{"text_field", "search"},
 			PrematureWrapEnabled:           true,
 			PrematureWrapMaxLineGapDIP:     16.0,
 			PrematureWrapMinSpareMarginDIP: 16.0,
@@ -158,6 +160,19 @@ func TestAntiTamperRejectsLoosenedBounds(t *testing.T) {
 	}{
 		{
 			name: "workspace_inset", mutate: func(l *LawsFile, _ *InteractionsFile, _ *ScenesFile) { l.Geometry.WorkspaceInsetDIP = 18 },
+		},
+		{
+			name: "min_input_width_too_small", mutate: func(l *LawsFile, _ *InteractionsFile, _ *ScenesFile) { l.Geometry.MinInputWidthDIP = 20 },
+		},
+		{
+			name: "min_input_width_missing_text_field", mutate: func(l *LawsFile, _ *InteractionsFile, _ *ScenesFile) {
+				l.Geometry.MinInputWidthRoles = []string{"search"}
+			},
+		},
+		{
+			name: "min_input_width_missing_search", mutate: func(l *LawsFile, _ *InteractionsFile, _ *ScenesFile) {
+				l.Geometry.MinInputWidthRoles = []string{"text_field"}
+			},
 		},
 		{name: "workspace_scene", mutate: func(_ *LawsFile, _ *InteractionsFile, s *ScenesFile) { s.Scenes = s.Scenes[:2] }},
 		{name: "viewport_tolerance_too_high",
@@ -1425,6 +1440,88 @@ func TestWorkspaceEdges(t *testing.T) {
 			if (len(vs) == 0) != tc.valid {
 				t.Errorf("%+v scale=%v: %v", tc, scale, vs)
 			}
+		}
+	}
+}
+
+func TestInputWidthAndNoTextBleedConstraint(t *testing.T) {
+	laws, interactions, scenes := validBaseSpec()
+	scenes.Scenes = append(scenes.Scenes, SceneSpec{
+		ID:                     "settings",
+		MinInteractiveControls: 1,
+		Anchors: []AnchorSpec{
+			{ID: "device_name_input", Role: "text_field", NameKey: "设备名称"},
+		},
+		Constraints: []ConstraintSpec{
+			{ID: "SPEC-SETTINGS-DEVICE-NAME-BLEED", Rule: "no_text_bleed", Target: "device_name_input"},
+		},
+	})
+	spec, err := Compile(laws, interactions, scenes)
+	if err != nil {
+		t.Fatalf("Compile failed: %v", err)
+	}
+	ctx := EvalContext{
+		Scene:    "settings",
+		Theme:    "light",
+		Locale:   "en",
+		Viewport: Viewport{Name: "default", Width: 1120, Height: 688},
+		Scale:    1,
+	}
+	translate := func(s string) string {
+		if s == "设备名称" {
+			return "Device name"
+		}
+		return s
+	}
+
+	t.Run("collapsed_input_fails_geometry_and_pixel_bleed", func(t *testing.T) {
+		collapsed := ui.Rect{X: 100, Y: 40, W: 20, H: 36}
+		nodes := []ui.AccessInfo{{Role: ui.RoleTextField, Name: "Device name", Bounds: collapsed}}
+		geoVS := EvaluateGeometry(spec, ctx, nodes, translate)
+		if !strings.Contains(FormatViolations(geoVS), "SPEC-GEO-INPUT-WIDTH") {
+			t.Fatalf("expected SPEC-GEO-INPUT-WIDTH violation, got:\n%s", FormatViolations(geoVS))
+		}
+
+		img := image.NewRGBA(image.Rect(0, 0, 200, 120))
+		bg := color.RGBA{R: 235, G: 235, B: 235, A: 255}
+		fillRectRGBA(img, collapsed, bg)
+		// Simulate glyph pixels colliding with the right inner edge of the 20 DIP capsule.
+		ink := color.RGBA{R: 20, G: 20, B: 20, A: 255}
+		for y := int(collapsed.Y + collapsed.H*0.42); y <= int(collapsed.Y+collapsed.H*0.58); y++ {
+			img.SetRGBA(int(collapsed.X+collapsed.W-2), y, ink)
+			img.SetRGBA(int(collapsed.X+collapsed.W-3), y, ink)
+		}
+		pixVS := EvaluateColorConstraints(spec, ctx, img, nodes, translate)
+		if !strings.Contains(FormatViolations(pixVS), "SPEC-SETTINGS-DEVICE-NAME-BLEED") {
+			t.Fatalf("expected SPEC-SETTINGS-DEVICE-NAME-BLEED violation, got:\n%s", FormatViolations(pixVS))
+		}
+	})
+
+	t.Run("usable_width_input_passes", func(t *testing.T) {
+		usable := ui.Rect{X: 100, Y: 40, W: 220, H: 36}
+		nodes := []ui.AccessInfo{{Role: ui.RoleTextField, Name: "Device name", Bounds: usable}}
+		if geoVS := EvaluateGeometry(spec, ctx, nodes, translate); len(geoVS) > 0 {
+			t.Fatalf("unexpected geometry violations:\n%s", FormatViolations(geoVS))
+		}
+
+		img := image.NewRGBA(image.Rect(0, 0, 400, 120))
+		bg := color.RGBA{R: 235, G: 235, B: 235, A: 255}
+		fillRectRGBA(img, usable, bg)
+		// Render glyph ink safely inside the padded interior away from left/right edges.
+		ink := color.RGBA{R: 20, G: 20, B: 20, A: 255}
+		for x := int(usable.X + 14); x <= int(usable.X+120); x++ {
+			img.SetRGBA(x, int(usable.Y+usable.H/2), ink)
+		}
+		if pixVS := EvaluateColorConstraints(spec, ctx, img, nodes, translate); len(pixVS) > 0 {
+			t.Fatalf("unexpected pixel violations:\n%s", FormatViolations(pixVS))
+		}
+	})
+}
+
+func fillRectRGBA(img *image.RGBA, r ui.Rect, c color.RGBA) {
+	for y := int(r.Y); y < int(r.Y+r.H); y++ {
+		for x := int(r.X); x < int(r.X+r.W); x++ {
+			img.SetRGBA(x, y, c)
 		}
 	}
 }

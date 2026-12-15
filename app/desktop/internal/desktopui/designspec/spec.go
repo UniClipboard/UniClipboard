@@ -31,6 +31,7 @@ const (
 	MaxLegalColorToleranceRGB               = 12
 	MinLegalGapDIP                          = 0.0
 	MinLegalHitTargetDIP                    = 16.0
+	MinLegalInputWidthDIP                   = 80.0
 	MinLegalFastWindowMS                    = 100
 	MaxLegalNarrowViewportWidth             = 800
 	MinLegalContrastRatio                   = 3.0
@@ -83,6 +84,8 @@ type GeometrySpec struct {
 	OverlapToleranceDIP            float32   `toml:"overlap_tolerance_dip"`
 	MinHitWidthDIP                 float32   `toml:"min_hit_width_dip"`
 	MinHitHeightDIP                float32   `toml:"min_hit_height_dip"`
+	MinInputWidthDIP               float32   `toml:"min_input_width_dip"`
+	MinInputWidthRoles             []string  `toml:"min_input_width_roles"`
 	ControlHeightRoles             []string  `toml:"control_height_roles"`
 	AllowedControlHeightsDIP       []float32 `toml:"allowed_control_heights_dip"`
 	ControlHeightToleranceDIP      float32   `toml:"control_height_tolerance_dip"`
@@ -243,7 +246,7 @@ type AnchorSpec struct {
 // ConstraintSpec defines a relative topological or token-color constraint between scene anchors.
 type ConstraintSpec struct {
 	ID           string   `toml:"id"`
-	Rule         string   `toml:"rule"` // "align_center_y" | "horizontal_order" | "interior_color_matches_token" | "no_label_truncation"
+	Rule         string   `toml:"rule"` // "align_center_y" | "horizontal_order" | "interior_color_matches_token" | "no_label_truncation" | "no_text_bleed"
 	Targets      []string `toml:"targets"`
 	Target       string   `toml:"target"`
 	Token        string   `toml:"token"`
@@ -368,6 +371,7 @@ type CompiledSpec struct {
 	LightCueBackdrop           style.Color
 	DarkCueBackdrop            style.Color
 	ControlHeightRoles         map[ui.AccessRole]bool
+	MinInputWidthRoles         map[ui.AccessRole]bool
 	TextBleedRoles             map[ui.AccessRole]bool
 	ContrastRoles              map[ui.AccessRole]bool
 	IconSizeContainerRoles     map[ui.AccessRole]bool
@@ -410,6 +414,10 @@ func CompileWithCues(laws LawsFile, interactions InteractionsFile, scenes Scenes
 	if err != nil {
 		return nil, err
 	}
+	inputWidthRoles, err := parseRoleSet("min_input_width_roles", laws.Geometry.MinInputWidthRoles)
+	if err != nil {
+		return nil, err
+	}
 	bleedRoles, err := parseRoleSet("text_bleed_roles", laws.Pixel.TextBleedRoles)
 	if err != nil {
 		return nil, err
@@ -437,6 +445,7 @@ func CompileWithCues(laws LawsFile, interactions InteractionsFile, scenes Scenes
 		PopupInteractions:          interactions.PopupInteractions,
 		Scenes:                     scenes.Scenes,
 		ControlHeightRoles:         heightRoles,
+		MinInputWidthRoles:         inputWidthRoles,
 		TextBleedRoles:             bleedRoles,
 		ContrastRoles:              contrastRoles,
 		IconSizeContainerRoles:     iconContainerRoles,
@@ -524,6 +533,9 @@ func validateLaws(laws LawsFile) error {
 	if g.MinHitWidthDIP < MinLegalHitTargetDIP || g.MinHitHeightDIP < MinLegalHitTargetDIP {
 		return fmt.Errorf("SPEC_TAMPERED: min_hit target (%.1fx%.1f) below legal minimum %.1f", g.MinHitWidthDIP, g.MinHitHeightDIP, MinLegalHitTargetDIP)
 	}
+	if err := validateInputWidthLaws(g); err != nil {
+		return err
+	}
 	if len(g.ControlHeightRoles) > 0 {
 		if len(g.AllowedControlHeightsDIP) == 0 {
 			return errors.New("SPEC_TAMPERED: allowed_control_heights_dip must not be empty when control_height_roles is set")
@@ -570,6 +582,18 @@ func validateLaws(laws LawsFile) error {
 		return err
 	}
 	return validatePopupStabilityLaws(laws.PopupStability)
+}
+
+func validateInputWidthLaws(g GeometrySpec) error {
+	if g.MinInputWidthDIP < MinLegalInputWidthDIP {
+		return fmt.Errorf("SPEC_TAMPERED: min_input_width_dip=%.1f below legal minimum %.1f", g.MinInputWidthDIP, MinLegalInputWidthDIP)
+	}
+	for _, req := range []string{"text_field", "search"} {
+		if !slices.Contains(g.MinInputWidthRoles, req) {
+			return fmt.Errorf("SPEC_TAMPERED: geometry.min_input_width_roles must include %q", req)
+		}
+	}
+	return nil
 }
 
 func validatePopupStabilityLaws(p PopupStabilitySpec) error {

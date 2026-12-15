@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from followup import collect
+from authority import process
 from devloop import BOT_ID, APP_ID
 
 
@@ -129,6 +130,23 @@ def main():
             pass
         else:
             raise AssertionError("missing interrupted projection")
+        try:
+            process(
+                dict(issues[0], history=[]),
+                dict(
+                    action="create",
+                    v=1,
+                    id="other",
+                    revision=0,
+                    data=dict(required=["other"], channels=[]),
+                ),
+                "owner",
+                lambda *a, **kw: None,
+            )
+        except ValueError as error:
+            assert "reserved" in str(error)
+        else:
+            raise AssertionError("concurrent enrollment")
         interrupt = False
         assert not hidden, "released the queue before the new issue was visible"
         threads[-1]["isResolved"] = True

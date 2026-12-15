@@ -10,6 +10,7 @@ from urllib.parse import quote
 
 from devloop import (
     active_pr,
+    BOT_ID,
     blocker_events,
     open_pulls,
     holds_for,
@@ -69,6 +70,9 @@ def process(issue, request, actor, write, now=None, repo=None):
     require(MANAGED in labels(issue), "issue not enrolled")
     history = events_for(issue)
     if not history:
+        # Only the serialized collector can enroll an issue created by this App.
+        if (issue.get("user") or {}).get("id") == BOT_ID:
+            require(actor == "uniclipboard-devloop[bot]", "reserved App enrollment")
         require(labels(issue).isdisjoint(STATUS_LABELS), "legacy status")
     if not history or request["action"] in {"claim", "resume", "takeover"}:
         authors = {

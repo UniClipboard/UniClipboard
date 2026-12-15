@@ -1,0 +1,149 @@
+{
+  "issue": 3246,
+  "gate": 4,
+  "head": "2d6812f758b23ae2318013c6d57e0f8e4a806d51",
+  "base": "35668fff2c7709c9f4864f0a171004420dc49097",
+  "result": "passed",
+  "time": "2026-12-15T15:38:37Z",
+  "environment": "macOS and GitHub",
+  "execution": "issue-3246-gate-4-passed-2d6812f758b2",
+  "harness": "tools/issuebus",
+  "summary": "Applicable CI, reviews, docs audit and exact PR revisions verified. No release. Cross-account acceptance deferred.",
+  "pr": 3247,
+  "skips": {
+    "PR schema check": {
+      "policy": "Optional GitHub Actions job condition",
+      "reason": "No applicable product, release, or dispatch trigger in this internal tooling PR"
+    },
+    "Lint": {
+      "policy": "Optional GitHub Actions job condition",
+      "reason": "No applicable product, release, or dispatch trigger in this internal tooling PR"
+    },
+    "Go race tests": {
+      "policy": "Optional GitHub Actions job condition",
+      "reason": "No applicable product, release, or dispatch trigger in this internal tooling PR"
+    },
+    "Desktop UI race tests (${{ matrix.shard }})": {
+      "policy": "Optional GitHub Actions job condition",
+      "reason": "No applicable product, release, or dispatch trigger in this internal tooling PR"
+    },
+    "desktop_designspec": {
+      "policy": "Optional GitHub Actions job condition",
+      "reason": "No applicable product, release, or dispatch trigger in this internal tooling PR"
+    },
+    "Production headless E2E": {
+      "policy": "Optional GitHub Actions job condition",
+      "reason": "No applicable product, release, or dispatch trigger in this internal tooling PR"
+    },
+    "Bench memory (macOS ARM64)": {
+      "policy": "Optional GitHub Actions job condition",
+      "reason": "No applicable product, release, or dispatch trigger in this internal tooling PR"
+    },
+    "Desktop E2E smoke (${{ matrix.shard }})": {
+      "policy": "Optional GitHub Actions job condition",
+      "reason": "No applicable product, release, or dispatch trigger in this internal tooling PR"
+    },
+    "docs_site": {
+      "policy": "Optional GitHub Actions job condition",
+      "reason": "No applicable product, release, or dispatch trigger in this internal tooling PR"
+    },
+    "linux_metadata": {
+      "policy": "Optional GitHub Actions job condition",
+      "reason": "No applicable product, release, or dispatch trigger in this internal tooling PR"
+    },
+    "release": {
+      "policy": "Optional GitHub Actions job condition",
+      "reason": "No applicable product, release, or dispatch trigger in this internal tooling PR"
+    },
+    "Test": {
+      "policy": "Optional GitHub Actions job condition",
+      "reason": "No applicable product, release, or dispatch trigger in this internal tooling PR"
+    }
+  },
+  "checks": [
+    [
+      "Detect affected checks",
+      "SUCCESS"
+    ],
+    [
+      "repository_docs / Repository docs lifecycle check",
+      "SUCCESS"
+    ],
+    [
+      "codeql / Analyze (csharp)",
+      "SUCCESS"
+    ],
+    [
+      "codeql / Analyze (go)",
+      "SUCCESS"
+    ],
+    [
+      "codeql / Analyze (java-kotlin)",
+      "SUCCESS"
+    ],
+    [
+      "codeql / Analyze (javascript-typescript)",
+      "SUCCESS"
+    ],
+    [
+      "codeql / Analyze (python)",
+      "SUCCESS"
+    ],
+    [
+      "PR schema check",
+      "SKIPPED"
+    ],
+    [
+      "Lint",
+      "SKIPPED"
+    ],
+    [
+      "Go race tests",
+      "SKIPPED"
+    ],
+    [
+      "Desktop UI race tests (${{ matrix.shard }})",
+      "SKIPPED"
+    ],
+    [
+      "desktop_designspec",
+      "SKIPPED"
+    ],
+    [
+      "Production headless E2E",
+      "SKIPPED"
+    ],
+    [
+      "Bench memory (macOS ARM64)",
+      "SKIPPED"
+    ],
+    [
+      "Desktop E2E smoke (${{ matrix.shard }})",
+      "SKIPPED"
+    ],
+    [
+      "docs_site",
+      "SKIPPED"
+    ],
+    [
+      "linux_metadata",
+      "SKIPPED"
+    ],
+    [
+      "release",
+      "SKIPPED"
+    ],
+    [
+      "Test",
+      "SKIPPED"
+    ],
+    [
+      "CodeQL",
+      "SUCCESS"
+    ],
+    [
+      "CodeRabbit",
+      "SUCCESS"
+    ]
+  ]
+}

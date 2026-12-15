@@ -741,6 +741,7 @@ func (m *Engine) UpdateSettings(reqJSON string) (string, error) {
 		Sync: engineapi.SyncSettings{
 			CrossNetworkFileMaxBytes: prevStored.Sync.CrossNetworkFileMaxBytes,
 			LanDirect:                prevStored.Sync.LanDirect,
+			TransportPolicy:          prevStored.Sync.TransportPolicy,
 		},
 		Storage: prevStored.Storage,
 	}}

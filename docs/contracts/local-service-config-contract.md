@@ -98,6 +98,11 @@ keys. They carry no paths or values. Saves use the canonical keys below.
   disables this file path. `sync.lan_direct.enabled` defaults to true and
   controls LAN Direct for ordinary clipboard sends and explicit LAN file
   sends. File sends still require permission to send files.
+- `sync.transport_policy` (`enabled`, `p2p`, `cloud`, `lan_direct`) configures
+  optional developer outbound transport restrictions. Defaults are
+  `enabled = false` with all three channels `true`. When `enabled = true`, at
+  least one channel must be `true`. Changes apply immediately without a service
+  restart and constrain outbound delivery routes only.
 - `storage.max_bytes` sets the application-managed budget. It defaults to 4 GiB,
   accepts 1 to 8 GiB and applies without a restart.
 - `storage.inbox` specifies an absolute user-managed receive directory.

@@ -680,6 +680,9 @@ sends queued from the sheet. Ties use the Engine's device creation order.
 The app saves the counts on this device across restarts. The ranking uses the
 counts from when the sheet opened. Connection and relay availability update
 on the existing cards without changing their order.
+Opening the same history item in a new sheet shows only ongoing transfers
+from earlier sheets. Completed and failed results stay in the sheet where
+the user started the send.
 The user can dismiss the sheet during preparation, queueing, transfer, or
 confirmation. On iOS and Android, the app continues submitted transfers
 after dismissal. Queued transfers start when ready. The user can cancel a

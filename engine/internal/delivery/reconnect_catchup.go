@@ -206,7 +206,7 @@ func (b *PeerBackend) catchupSendRestriction(binding store.Binding) string {
 	if s.rt.NeedRunningLocked() != nil || !sy.Enabled || !sy.Automatic || !binding.SyncEnabled {
 		return "sync_disabled"
 	}
-	if !policy.ForBinding(s.pol.BackendPolicyLocked(b.id), policy.Send, binding.Policy).Text {
+	if !policy.OutboundP2P(sy) || !policy.ForBinding(s.pol.BackendPolicyLocked(b.id), policy.Send, binding.Policy).Text {
 		return "policy_blocked"
 	}
 	return ""

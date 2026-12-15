@@ -22,6 +22,11 @@ retained. An unavailable parent can follow retention or a collection gap.
 Application requests and application results are separate steps. A successful
 local write requires an accepted host application report.
 
+A sender that cannot establish LAN Direct before selecting a route records
+`lan_unreachable` on the failed target. Neither P2P nor Relay has an outcome
+without evidence of an attempt. A selected LAN Direct route remains
+`lan_direct` through the remote receipt.
+
 On a paired-device `receive.admitted` step, optional
 `meta.receive_transfer` records the receiver's payload evidence. Its
 `route` is `p2p`, `relay`, or `hybrid`. The latter requires both paths to

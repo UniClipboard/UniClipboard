@@ -642,6 +642,7 @@ See the [permission settings receipt](../exec/desktop-settings-shortcuts.md).
 | `sync.relay.max_bytes` | `"25MiB"` | Per-transfer Relay ciphertext limit, up to 100 MiB. |
 | `sync.cross_network_file_max_bytes` | `"100MiB"` | Bound combined file bytes in cross-network sync. Zero disables file batches. |
 | `sync.lan_direct.enabled` | `true` | Allow authorized devices to sync clipboard content and send selected large files over the local network. |
+| `sync.transport_policy.{enabled,p2p,cloud,lan_direct}` | `false` / `true` / `true` / `true` | Optional developer outbound transport override exposed under Settings → Developer Options; combines any non-empty subset of P2P, Cloud Relay, and LAN Direct without blocking inbound receives, persists across restarts, and applies immediately without a service restart. |
 | `storage.inbox` | Empty | Empty selects the operating system Downloads directory. Changes take effect after restart. |
 | `storage.max_bytes` | `"4GiB"` | Share a live budget across managed storage, from 1 GiB to 8 GiB. |
 | `history.auto_cleanup` | `true` | Enable unified history and managed-file cleanup. |

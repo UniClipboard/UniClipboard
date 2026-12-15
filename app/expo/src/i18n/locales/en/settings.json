@@ -273,5 +273,27 @@
     "resetDone": "Smoothness metrics reset",
     "unavailable": "Native frame timing is unavailable in this environment",
     "noScreens": "Scroll or navigate across screens to collect per-screen metrics"
+  },
+  "developerTransport": {
+    "sectionTitle": "Transport policy",
+    "footer": "Restricts outbound sends from this device only. Combine any transports; persists across restarts and in the iOS keyboard extension.",
+    "activeRoute": "Active policy",
+    "summaryDefault": "Default routing",
+    "summaryCloudDisabled": "Cloud Relay disabled",
+    "cloudDisabledHint": "Cloud is selected, but Cloud Relay is currently disabled.",
+    "enableTitle": "Custom transport policy",
+    "enableDescription": "Only use the selected transports below for outbound sends",
+    "p2pTitle": "P2P",
+    "p2pShort": "P2P",
+    "p2pDescription": "Allow sending over Tailcat P2P (control signaling stays active)",
+    "cloudTitle": "Cloud Relay",
+    "cloudShort": "Cloud",
+    "cloudDescription": "Allow sending over Cloud Relay (requires Cloud Relay enabled)",
+    "lanDirectTitle": "LAN Direct",
+    "lanDirectShort": "LAN Direct",
+    "lanDirectDescription": "Allow sending over direct local-network connections",
+    "resetDefault": "Reset to default",
+    "atLeastOne": "Keep at least one transport enabled",
+    "saveFailed": "Failed to save transport policy"
   }
 }

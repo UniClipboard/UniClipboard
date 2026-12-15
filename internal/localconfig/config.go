@@ -364,6 +364,15 @@ type LanDirect struct {
 	Enabled bool `toml:"enabled" json:"enabled"`
 }
 
+// TransportPolicy restricts outbound data-plane transport routes when Enabled is true.
+// P2P, Cloud, and LanDirect may be combined freely; at least one must be true when Enabled is true.
+type TransportPolicy struct {
+	Enabled   bool `toml:"enabled" json:"enabled"`
+	P2P       bool `toml:"p2p" json:"p2p"`
+	Cloud     bool `toml:"cloud" json:"cloud"`
+	LanDirect bool `toml:"lan_direct" json:"lan_direct"`
+}
+
 // RelaySync configures the optional zero-knowledge E2EE HTTP relay fallback
 // (separate from Tailcat P2P DERP relays). AccessKey is secret and omitted
 // from JSON API responses; AccessKeySet (persisted TOML key) and
@@ -380,14 +389,15 @@ type RelaySync struct {
 }
 
 type Sync struct {
-	Directories              DirectorySync `toml:"directories" json:"directories"`
-	Relay                    RelaySync     `toml:"relay" json:"relay"`
-	LanDirect                LanDirect     `toml:"lan_direct" json:"lan_direct"`
-	CrossNetworkFileMaxBytes Size          `toml:"cross_network_file_max_bytes" json:"cross_network_file_max_bytes"`
-	Automatic                bool          `toml:"automatic" json:"automatic"`
-	OnRestore                bool          `toml:"on_restore" json:"on_restore"`
-	Files                    bool          `toml:"files" json:"files"`
-	Enabled                  bool          `toml:"enabled" json:"enabled"`
+	Directories              DirectorySync   `toml:"directories" json:"directories"`
+	Relay                    RelaySync       `toml:"relay" json:"relay"`
+	LanDirect                LanDirect       `toml:"lan_direct" json:"lan_direct"`
+	TransportPolicy          TransportPolicy `toml:"transport_policy" json:"transport_policy"`
+	CrossNetworkFileMaxBytes Size            `toml:"cross_network_file_max_bytes" json:"cross_network_file_max_bytes"`
+	Automatic                bool            `toml:"automatic" json:"automatic"`
+	OnRestore                bool            `toml:"on_restore" json:"on_restore"`
+	Files                    bool            `toml:"files" json:"files"`
+	Enabled                  bool            `toml:"enabled" json:"enabled"`
 	// Introductions: devices tell each other which others they vouch for; the
 	// result is only a list of candidates (see docs/architecture/identity-and-trust.md).
 	Introductions bool `toml:"introductions" json:"introductions"`
@@ -600,6 +610,12 @@ func Default() Config {
 			Enabled: true, Automatic: true, Files: true, Introductions: true,
 			CrossNetworkFileMaxBytes: Size(defaults.Sync.CrossNetworkFileMaxBytes),
 			LanDirect:                LanDirect{Enabled: defaults.Sync.LanDirect.Enabled},
+			TransportPolicy: TransportPolicy{
+				Enabled:   defaults.Sync.TransportPolicy.Enabled,
+				P2P:       defaults.Sync.TransportPolicy.P2P,
+				Cloud:     defaults.Sync.TransportPolicy.Cloud,
+				LanDirect: defaults.Sync.TransportPolicy.LanDirect,
+			},
 		},
 		History: History{
 			AutoCleanup: cleanup.AutoCleanup, RetentionDays: cleanup.RetentionDays, MaxItems: cleanup.MaxItems,
@@ -666,6 +682,12 @@ func (c Config) Settings() engine.Settings {
 			Directories:              engineapi.DirectorySyncSettings{Automatic: c.Sync.Directories.Automatic},
 			CrossNetworkFileMaxBytes: int64(c.Sync.CrossNetworkFileMaxBytes),
 			LanDirect:                engineapi.LanDirectSettings{Enabled: c.Sync.LanDirect.Enabled},
+			TransportPolicy: engineapi.TransportPolicy{
+				Enabled:   c.Sync.TransportPolicy.Enabled,
+				P2P:       c.Sync.TransportPolicy.P2P,
+				Cloud:     c.Sync.TransportPolicy.Cloud,
+				LanDirect: c.Sync.TransportPolicy.LanDirect,
+			},
 			Relay: engineapi.RelaySyncSettings{
 				Enabled:   c.Sync.Relay.Enabled,
 				URL:       c.Sync.Relay.URL,
@@ -984,6 +1006,13 @@ const Template = `# unic configuration. Saving this file applies it at once.
 
 # [sync.lan_direct]
 # enabled = true
+
+# Developer outbound transport policy override (combinable, at least one when enabled).
+# [sync.transport_policy]
+# enabled = false
+# p2p = true
+# cloud = true
+# lan_direct = true
 
 # [sync.directories]
 # automatic = false  # copy records references; explicit send prepares the tree

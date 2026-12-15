@@ -83,12 +83,16 @@ type peerTarget struct {
 // Resolve each destination once. An active authenticated Session wins over
 // a LAN introduction. Only peers without either are eligible for offline Relay.
 func (b *PeerBackend) destinations(v BackendView) ([]*peerTarget, *fault.Error) {
+	syncSettings := b.syncSettings()
+	allowLAN := syncpolicy.OutboundLanDirect(syncSettings)
+	allowCloud := syncpolicy.OutboundCloud(syncSettings)
+
 	sessions := b.LiveTargets()
 	live := make(map[string]bool, len(sessions))
 	for _, s := range sessions {
 		live[s.Peer] = true
 	}
-	if b.lan != nil && b.lan.Bridge.CanSendClip() {
+	if allowLAN && b.lan != nil && b.lan.Bridge.CanSendClip() {
 		for _, peer := range b.lan.Bridge.Candidates() {
 			if live[peer] || !v.AllowsDevice(peer) || !b.lan.Bridge.Available(peer) {
 				continue
@@ -109,6 +113,9 @@ func (b *PeerBackend) destinations(v BackendView) ([]*peerTarget, *fault.Error) 
 			continue
 		}
 		targets = append(targets, &peerTarget{b: b, s: s, key: Target{Backend: b.id, Kind: api.TargetDevice, ID: s.Peer}, view: pv, clip: b.clipOf(pv)})
+	}
+	if !allowCloud {
+		return targets, nil
 	}
 	offline, err := b.planRelayFallbacks(v, live)
 	for _, p := range offline {
@@ -288,7 +295,8 @@ func (d *peerTarget) send(ctx context.Context) (Fact, error) {
 	if err := b.authorizeCatchupSend(ctx, d.key.ID, d.view); err != nil {
 		return Fact{}, err
 	}
-	if b.lan != nil || d.s.Connection == "" {
+	syncSettings := b.syncSettings()
+	if (syncpolicy.OutboundLanDirect(syncSettings) && b.lan != nil) || d.s.Connection == "" || !syncpolicy.OutboundP2P(syncSettings) {
 		if fact, handled, err := d.preferLocal(ctx); handled {
 			return fact, err
 		}
@@ -299,8 +307,10 @@ func (d *peerTarget) send(ctx context.Context) (Fact, error) {
 	}
 	if reason != "" {
 		b.wakePeer(d.key.ID)
-		if plan, ok := b.relayPlanForPeer(d.view, d.key.ID); ok {
-			return d.sendRelay(ctx, plan, reason)
+		if syncpolicy.OutboundCloud(b.syncSettings()) {
+			if plan, _, ok := b.relayPlanForPeer(d.view, d.key.ID); ok {
+				return d.sendRelay(ctx, plan, reason)
+			}
 		}
 		next, ok := b.awaitSurvivor(ctx, d.s)
 		if !ok {
@@ -312,7 +322,8 @@ func (d *peerTarget) send(ctx context.Context) (Fact, error) {
 		return Fact{}, err
 	}
 	path := b.reportPeerRoute(d.h, d.key, current)
-	if b.lan == nil || path == rpc.LinkPathDirect {
+	syncSettings = b.syncSettings()
+	if syncpolicy.OutboundCloud(syncSettings) && (!syncpolicy.OutboundLanDirect(syncSettings) || b.lan == nil || path == rpc.LinkPathDirect) {
 		d.attempt = time.Now()
 		if fact, handled, err := d.hedge(ctx, current); handled {
 			return fact, err
@@ -361,12 +372,18 @@ func (d *peerTarget) preferLocal(ctx context.Context) (Fact, bool, error) {
 	if !binding.SyncEnabled {
 		return Fact{}, true, fault.New(api.CodeSyncDisabled, "local sync policy did not allow this transfer")
 	}
-	if b.lan != nil && b.lan.Bridge.CanSendClip() {
+	syncSettings := b.syncSettings()
+	allowP2P := syncpolicy.OutboundP2P(syncSettings)
+	allowCloud := syncpolicy.OutboundCloud(syncSettings)
+	allowLAN := syncpolicy.OutboundLanDirect(syncSettings)
+
+	if allowLAN && b.lan != nil && b.lan.Bridge.CanSendClip() {
 		if c := b.lan.Bridge.Dial(ctx, k.ID); c != nil {
 			d.h.Report(k, Update{Route: api.RouteLANDirect})
 			d.log.Route(ctx, string(api.RouteLANDirect), "local")
 			d.attempt = time.Now()
 			fact, err := b.lan.sendClip(ctx, c, d.view, k, d.clip, d.h)
+			fact.Route = api.RouteLANDirect
 			return fact, true, err
 		}
 	}
@@ -374,25 +391,46 @@ func (d *peerTarget) preferLocal(ctx context.Context) (Fact, bool, error) {
 		return Fact{}, true, context.Cause(ctx)
 	}
 	d.s = b.currentSendSession(s)
-	if d.s.Connection != "" && (b.lan == nil || b.SendSessionPath(k.ID, d.s.Connection) == rpc.LinkPathDirect) {
+	if allowP2P && d.s.Connection != "" && (!allowLAN || b.lan == nil || b.SendSessionPath(k.ID, d.s.Connection) == rpc.LinkPathDirect) {
 		return Fact{}, false, nil
 	}
-	plan, ok := b.relayPlanForPeer(d.view, k.ID)
-	if ok && (d.s.Connection == "" || plan.rejection == nil) {
-		reason := "no_session"
-		if d.s.Connection != "" {
-			reason = "no_direct_session"
+	var relayErr *fault.Error
+	if allowCloud {
+		plan, sizeErr, ok := b.relayPlanForPeer(d.view, k.ID)
+		relayErr = sizeErr
+		if ok && (!allowP2P || d.s.Connection == "" || plan.rejection == nil) {
+			reason := "no_session"
+			switch {
+			case !allowP2P:
+				reason = "policy_forced"
+			case d.s.Connection != "":
+				reason = "no_direct_session"
+			}
+			fact, err := d.sendRelay(ctx, plan, reason)
+			if err == nil || !allowP2P || d.s.Connection == "" || !fact.CanUseCompatibility || ctx.Err() != nil {
+				return fact, true, err
+			}
+			d.attempt = time.Time{}
 		}
-		fact, err := d.sendRelay(ctx, plan, reason)
-		if err == nil || d.s.Connection == "" || !fact.CanUseCompatibility || ctx.Err() != nil {
-			return fact, true, err
-		}
-		d.attempt = time.Time{}
 	}
-	if d.s.Connection != "" {
+	if allowP2P && d.s.Connection != "" {
 		return Fact{}, false, nil
 	}
-	return Fact{}, true, lan.Reason("lan_unreachable")
+	if relayErr != nil {
+		return Fact{}, true, relayErr
+	}
+	switch {
+	case allowLAN && !allowCloud:
+		return Fact{}, true, lan.Reason("lan_unreachable")
+	case syncSettings.TransportPolicy.Enabled && syncSettings.TransportPolicy.Cloud && !syncSettings.Relay.Enabled:
+		return Fact{}, true, fault.New(api.CodeUnavailable, "cloud relay is not enabled")
+	case allowCloud && !allowP2P:
+		return Fact{}, true, fault.New(api.CodeUnavailable, "cloud relay route is unavailable")
+	case !allowP2P && !allowCloud && !allowLAN:
+		return Fact{}, true, fault.New(api.CodeSyncDisabled, "outbound transport policy disables all routes")
+	default:
+		return Fact{}, true, lan.Reason("lan_unreachable")
+	}
 }
 
 func (d *peerTarget) stream(ctx context.Context, current devices.Session[operations.CatchupClipboard]) (Fact, error) {
@@ -412,10 +450,12 @@ func (d *peerTarget) stream(ctx context.Context, current devices.Session[operati
 		case ActionResumeSurvivor:
 			// resume on next survivor Session
 		case ActionFallbackRelayOrReconnect:
-			if plan, found := b.relayPlanForPeer(v, current.Peer); found {
-				d.measure(ctx, api.TargetFailed, err, false)
-				b.wakePeer(current.Peer)
-				return d.sendRelay(ctx, plan, "session_lost")
+			if syncpolicy.OutboundCloud(b.syncSettings()) {
+				if plan, _, found := b.relayPlanForPeer(v, current.Peer); found {
+					d.measure(ctx, api.TargetFailed, err, false)
+					b.wakePeer(current.Peer)
+					return d.sendRelay(ctx, plan, "session_lost")
+				}
 			}
 			var resumed bool
 			next, resumed = b.awaitSurvivor(ctx, current)
@@ -423,10 +463,12 @@ func (d *peerTarget) stream(ctx context.Context, current devices.Session[operati
 				return Fact{}, err
 			}
 		case ActionFallbackRelay:
-			if plan, found := b.relayPlanForPeer(v, current.Peer); found {
-				d.measure(ctx, api.TargetFailed, err, false)
-				b.wakePeer(current.Peer)
-				return d.sendRelay(ctx, plan, "session_lost")
+			if syncpolicy.OutboundCloud(b.syncSettings()) {
+				if plan, _, found := b.relayPlanForPeer(v, current.Peer); found {
+					d.measure(ctx, api.TargetFailed, err, false)
+					b.wakePeer(current.Peer)
+					return d.sendRelay(ctx, plan, "session_lost")
+				}
 			}
 			return Fact{}, err
 		case ActionAwaitReconnect:
@@ -467,14 +509,14 @@ func (b *PeerBackend) peerSupportsLargeFiles(peerID string) bool {
 	return ok && caps.SupportsLargeFiles(peerID)
 }
 
-func (b *PeerBackend) relayPlanForPeer(v BackendView, peerID string) (relayPlan, bool) {
+func (b *PeerBackend) relayPlanForPeer(v BackendView, peerID string) (relayPlan, *fault.Error, bool) {
 	v.Devices = []api.DeviceID{api.DeviceID(peerID)}
 	v.Filtered = nil
-	plans, _ := b.planRelayFallbacks(v, nil)
+	plans, sizeErr := b.planRelayFallbacks(v, nil)
 	if len(plans) != 1 || plans[0].view.Set.Hash != v.Set.Hash {
-		return relayPlan{}, false
+		return relayPlan{}, sizeErr, false
 	}
-	return plans[0].relay, true
+	return plans[0].relay, nil, true
 }
 
 func (b *PeerBackend) preflightSendSession(ctx context.Context, s devices.Session[operations.CatchupClipboard]) (devices.Session[operations.CatchupClipboard], string, error) {
@@ -627,7 +669,14 @@ func (s *peerSendSource) Authorize(ctx context.Context, a rpc.Authorize) (rpc.Se
 	if rerr != nil {
 		return rpc.SendGrant{}, rpcFromErr(rerr)
 	}
-	if !syncSettings.Enabled || s.local != nil && !syncSettings.LanDirect.Enabled {
+	if !syncSettings.Enabled {
+		return rpc.SendGrant{}, rpc.NewError("sync_disabled")
+	}
+	if s.local != nil {
+		if !syncpolicy.OutboundLanDirect(syncSettings) {
+			return rpc.SendGrant{}, rpc.NewError("sync_disabled")
+		}
+	} else if !syncpolicy.OutboundP2P(syncSettings) {
 		return rpc.SendGrant{}, rpc.NewError("sync_disabled")
 	}
 	if err := b.authorizeCatchupSend(ctx, peer, s.v); err != nil {

@@ -1,0 +1,25 @@
+{
+  "issue": 3260,
+  "gate": 2,
+  "pr": 3267,
+  "head": "1dc2d72f66f60a786301ab3b7c30a2dd21688f07",
+  "base": "024ac053b2ddff6d74b7480a2941ab11d72905c3",
+  "time": "2026-12-15T17:42:22Z",
+  "environment": "macOS, clean PR checkout",
+  "harness": "Offline Bash dispatch replay with stub gh, actionlint, docscheck and DevLoop escalation",
+  "execution": "Gate 2 only. Replayed all 11 channels against base. Only AUR adds -f publish_binary=true. Manual defaults and downstream validation unchanged. Dispatcher lint, merge-tree, docs-check, docs-site audit and pre-push passed. No publication.",
+  "result": "passed",
+  "scope": "Two PR files, no escalation at PR base. New main e6b301e93 adds seven unrelated files to a two-tree comparison. Merge-base scope verified separately.",
+  "limitations": "Existing actionlint 1.7.12 queue diagnostic in unchanged release-aur.yml on base and head. No package publication or Go runtime change.",
+  "ci": {
+    "pr_checks": [
+      49601518353,
+      49604381171
+    ],
+    "required": 0,
+    "optional_success": 22,
+    "optional_skipped": 24,
+    "optional_cancelled": 1,
+    "first_failure": "Package process acceptance run 49601518291 attempt 1 failed. Job 152745840356 cancelled after 902 seconds without a hosted macOS ARM64 runner. Zero steps executed. Delivery remains blocked. No retry."
+  }
+}

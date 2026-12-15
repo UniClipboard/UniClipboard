@@ -142,9 +142,20 @@ def process(issue, request, actor, write, now=None, repo=None):
             )
     if action in ("handoff", "resume"):
         checkpoint = result["checkpoint" if action == "handoff" else "resumed"]
-        for kind, key in (("commits", "head"), ("git/blobs", "blob")):
-            obj = json.loads(gh("api", f"repos/{repo}/{kind}/{checkpoint[key]}"))
-            require(obj["sha"] == checkpoint[key], "unavailable checkpoint")
+        head = checkpoint["head"]
+        branches = json.loads(
+            gh("api", f"repos/{repo}/commits/{head}/branches-where-head")
+        )
+        require(isinstance(branches, list) and branches, "unpublished checkpoint")
+        tree = json.loads(gh("api", f"repos/{repo}/git/trees/{head}?recursive=1"))
+        require(
+            tree["truncated"] is False
+            and any(
+                entry["type"] == "blob" and entry["sha"] == checkpoint["blob"]
+                for entry in tree["tree"]
+            ),
+            "unreachable checkpoint evidence",
+        )
     if action in ("publish", "release"):
         entries = (
             [event["data"]] if action == "publish" else result["published"].values()

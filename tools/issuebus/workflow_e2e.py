@@ -63,6 +63,19 @@ def fake(args):
     endpoint = args[-1]
     if "collaborators/" in endpoint:
         return dict(permission="admin", user=dict(type="User"))
+    if "/commits/" in endpoint:
+        if endpoint.endswith("/branches-where-head"):
+            return [] if issue.get("detached") else [dict(name="checkpoint")]
+        return dict(sha=endpoint.split("/")[-1])
+    if "/git/trees/" in endpoint:
+        return dict(
+            truncated=issue.get("truncated", False),
+            tree=[dict(type="blob", sha="c" * 40)],
+        )
+    if endpoint.endswith("git/blobs/" + "f" * 40) or endpoint.endswith(
+        "git/blobs/" + "c" * 40
+    ):
+        return dict(sha=endpoint.split("/")[-1])
     if "git/blobs/" in endpoint:
         return dict(content=base64.b64encode((root / "receipt").read_bytes()).decode())
     if endpoint.endswith("issues?labels=devloop&per_page=100"):
@@ -121,7 +134,7 @@ def run():
                 )
             )
 
-        def execute(event, bad=False, bad_link=False):
+        def execute(event, bad=False, denied=False):
             data = event["data"]
             if "evidence" in data:
                 obs = data["evidence"]
@@ -142,13 +155,13 @@ def run():
                 env=dict(env, REQUEST=(home / "pending").read_text()),
                 capture_output=True,
             )
-            assert result.returncode == int(bad or bad_link), (
+            assert result.returncode == int(bad or denied), (
                 event["action"],
                 result.stderr,
             )
             assert len(json.loads(path.read_text())["history"]) == event[
                 "revision"
-            ] + int(not (bad or bad_link))
+            ] + int(not (bad or denied))
 
         for item in history:
             del item["actor"], item["at"]
@@ -158,7 +171,33 @@ def run():
                 from devloop import events_for
 
                 saved = path.read_text()
-                multi = events_for(json.loads(saved))
+                row = json.loads(saved)
+                handoff = dict(
+                    v=1,
+                    id="handoff",
+                    action="handoff",
+                    revision=item["revision"],
+                    data=dict(head="e" * 40, blob="f" * 40, generation=1),
+                )
+                execute(handoff, denied=True)
+                handoff["data"]["blob"] = "c" * 40
+                path.write_text(json.dumps(dict(row, truncated=True)))
+                execute(handoff, denied=True)
+                path.write_text(saved)
+                execute(handoff)
+                resume = dict(
+                    v=1,
+                    id="resume",
+                    action="resume",
+                    revision=item["revision"] + 1,
+                    data=dict(head="e" * 40),
+                )
+                published = path.read_text()
+                path.write_text(json.dumps(dict(json.loads(published), detached=True)))
+                execute(resume, denied=True)
+                path.write_text(published)
+                execute(resume)
+                multi = events_for(row)
                 multi[0]["data"]["required"].append("ios")
                 for owner, name, denied in (
                     ("Test", "Repo", True),
@@ -173,7 +212,7 @@ def run():
                         )
                     ]
                     path.write_text(json.dumps(row))
-                    execute(item, bad_link=denied)
+                    execute(item, denied=denied)
                 path.write_text(saved)
             if item["action"] == "merge":
                 path.write_text(

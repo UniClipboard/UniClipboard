@@ -78,7 +78,7 @@ event and revision before continuing. Use the same envelope with action
 | plan, ready | Enter planning when needed. Supply the accepted plan and Gate 1 evidence on leaving planning. Classify simple work directly as ready. |
 | block, unblock | Specify a single reason from decision, dependency, environment, device, external or visual. Record the scope of a decision before clearing it. |
 | claim, renew, warn, takeover | Declare the required capabilities for claim and takeover when applicable. Subsequent lease operations require the current generation. The authenticated GitHub login owns the lease. |
-| handoff, resume | Supply generation, head and evidence blob for handoff. Resume with the same head. |
+| handoff, resume | Supply generation, head and evidence blob for handoff. Keep a branch pointing at the checkpoint commit until resume succeeds. Commit the evidence file in that tree. Both steps reject an incomplete tree or missing branch tip. Resume with the same head. |
 | check | Supply generation, PR number as pr, outcome, base, head and Gate 2 evidence. Complete pre-PR checks before opening the PR. |
 | evidence | Supply generation, gate and a non-passing observation. Preserve the first failure. |
 | verify, approve | Supply generation and Gate 3 or Gate 4 evidence. Approval may include skips keyed by job name with policy and reason. Only completed neutral or skipped checks explicitly reported as optional by GitHub are eligible. Never excuse a required check. |

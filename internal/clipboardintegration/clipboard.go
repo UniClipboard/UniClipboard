@@ -538,7 +538,7 @@ func (c *Clipboard) observeAfterUnverifiedWrite(ctx context.Context, back clip.S
 type restoreRecord struct {
 	history engineapi.HistoryID
 	at      time.Time
-	result  engine.RestoreSyncResult
+	result  engineapi.RestoreSyncResult
 	err     error
 }
 
@@ -548,14 +548,14 @@ func (c *Clipboard) UseHistory(ctx context.Context, id engineapi.HistoryID) erro
 	return err
 }
 
-func (c *Clipboard) RestoreHistory(ctx context.Context, id engineapi.HistoryID, request string) (engine.RestoreSyncResult, error) {
+func (c *Clipboard) RestoreHistory(ctx context.Context, id engineapi.HistoryID, request string) (engineapi.RestoreSyncResult, error) {
 	return c.useHistory(ctx, id, request, true)
 }
 
-func (c *Clipboard) useHistory(ctx context.Context, id engineapi.HistoryID, request string, syncRestore bool) (engine.RestoreSyncResult, error) {
+func (c *Clipboard) useHistory(ctx context.Context, id engineapi.HistoryID, request string, syncRestore bool) (engineapi.RestoreSyncResult, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	var out engine.RestoreSyncResult
+	var out engineapi.RestoreSyncResult
 	if syncRestore {
 		if request == "" || len(request) > 128 {
 			return out, &engine.Error{Code: engineapi.CodeInvalidArgument, Message: "restore request_id is required (at most 128 bytes)"}
@@ -586,8 +586,8 @@ func (c *Clipboard) useHistory(ctx context.Context, id engineapi.HistoryID, requ
 	return out, err
 }
 
-func (c *Clipboard) applyHistory(ctx context.Context, id engineapi.HistoryID, syncRestore bool) (engine.RestoreSyncResult, error) {
-	var out engine.RestoreSyncResult
+func (c *Clipboard) applyHistory(ctx context.Context, id engineapi.HistoryID, syncRestore bool) (engineapi.RestoreSyncResult, error) {
+	var out engineapi.RestoreSyncResult
 	c.tickLocked(ctx)
 	if c.epoch == "" || c.uncertainWrite != nil {
 		return out, &engine.Error{Code: engineapi.CodeUnavailable, Message: "the clipboard is not available"}
@@ -615,7 +615,7 @@ func (c *Clipboard) applyHistory(ctx context.Context, id engineapi.HistoryID, sy
 		result, serr := c.e.SyncRestoredHistory(ctx, tk.Token, held.LeaseID)
 		if serr != nil {
 			out.SyncDisposition = engineapi.SyncFailed
-			out.SyncError = &engine.Error{Code: engineapi.CodeUnavailable, Message: "local restore succeeded; sync could not start"}
+			out.SyncError = &engineapi.SyncError{Code: engineapi.CodeUnavailable, Message: "local restore succeeded; sync could not start"}
 			return out, nil
 		}
 		out = result

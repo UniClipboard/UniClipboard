@@ -4,16 +4,7 @@ import (
 	"context"
 
 	"github.com/uniclipboard/unic/engine/api"
-	"github.com/uniclipboard/unic/engine/internal/clipboard"
 )
-
-// RestoreSyncResult separates a successful local restore from network work.
-type RestoreSyncResult struct {
-	LocalApplied    bool                `json:"local_applied"`
-	SyncDisposition api.SyncDisposition `json:"sync_disposition"`
-	OperationID     api.OperationID     `json:"operation_id,omitempty"`
-	SyncError       *Error              `json:"sync_error,omitempty"`
-}
 
 // ObserveClipboard tells the engine what the host's clipboard holds. See
 // api.Observation for the protocol. Changes are sent (or not) according to the
@@ -52,11 +43,7 @@ func (e *Engine) WantsClipboardFileImage(ctx context.Context) (bool, error) {
 
 // SyncRestoredHistory sends the content of the last successful history apply.
 // The apply token authorizes one dispatch, without a new commit or processors.
-func (e *Engine) SyncRestoredHistory(ctx context.Context, token api.ApplyToken, lease api.LeaseID) (RestoreSyncResult, error) {
+func (e *Engine) SyncRestoredHistory(ctx context.Context, token api.ApplyToken, lease api.LeaseID) (api.RestoreSyncResult, error) {
 	result, err := e.clip.SyncRestoredHistory(ctx, token, lease)
-	return outRestoreSyncResult(result), publicError(err)
-}
-
-func outRestoreSyncResult(v clipboard.RestoreSyncResult) RestoreSyncResult {
-	return RestoreSyncResult{LocalApplied: v.LocalApplied, SyncDisposition: v.SyncDisposition, OperationID: v.OperationID, SyncError: outError(v.SyncError)}
+	return result, publicError(err)
 }

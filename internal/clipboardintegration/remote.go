@@ -356,7 +356,7 @@ func (r *Remote) SubmitContent(ctx context.Context, v engine.SubmitRequest) (out
 	return
 }
 
-func (r *Remote) SyncRestoredHistory(ctx context.Context, token engineapi.ApplyToken, lease engineapi.LeaseID) (out engine.RestoreSyncResult, err error) {
+func (r *Remote) SyncRestoredHistory(ctx context.Context, token engineapi.ApplyToken, lease engineapi.LeaseID) (out engineapi.RestoreSyncResult, err error) {
 	err = r.call(ctx, "restore-sync", struct {
 		Token engineapi.ApplyToken
 		Lease engineapi.LeaseID

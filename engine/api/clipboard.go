@@ -121,3 +121,20 @@ const (
 	ApplyOutcomeFailed   ApplyOutcome = "failed"
 	ApplyOutcomeDeferred ApplyOutcome = "deferred"
 )
+
+// RestoreSyncResult separates a successful local restore from network work.
+type RestoreSyncResult struct {
+	LocalApplied    bool            `json:"local_applied"`
+	SyncDisposition SyncDisposition `json:"sync_disposition"`
+	OperationID     OperationID     `json:"operation_id,omitempty"`
+	SyncError       *SyncError      `json:"sync_error,omitempty"`
+}
+
+// SyncError is a redacted snapshot of a sync failure after a local restore.
+// It carries no underlying error.
+type SyncError struct {
+	Code         Code   `json:"code"`
+	Message      string `json:"message"`
+	Retryable    bool   `json:"retryable,omitempty"`
+	RetryAfterMs int64  `json:"retry_after_ms,omitempty"`
+}

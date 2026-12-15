@@ -41,7 +41,7 @@ type panelRestoreRecord struct {
 	at        time.Time
 	inFlight  bool
 	done      chan struct{}
-	result    engine.RestoreSyncResult
+	result    engineapi.RestoreSyncResult
 	err       error
 }
 
@@ -752,11 +752,11 @@ func (n *Node) PanelApplyComplete(ctx context.Context, req api.PanelApplyComplet
 				_ = n.e.ReleaseContent(context.Background(), tx.syncLease)
 			}
 		}()
-		res := engine.RestoreSyncResult{LocalApplied: true, SyncDisposition: engineapi.SyncNotRequested}
+		res := engineapi.RestoreSyncResult{LocalApplied: true, SyncDisposition: engineapi.SyncNotRequested}
 		synced, serr := n.e.SyncRestoredHistory(ctx, tx.token, tx.syncLease)
 		if serr != nil {
 			res.SyncDisposition = engineapi.SyncFailed
-			res.SyncError = &engine.Error{Code: engineapi.CodeUnavailable, Message: "local restore succeeded; sync could not start"}
+			res.SyncError = &engineapi.SyncError{Code: engineapi.CodeUnavailable, Message: "local restore succeeded; sync could not start"}
 		} else {
 			res = synced
 		}

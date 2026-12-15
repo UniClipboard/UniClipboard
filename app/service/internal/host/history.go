@@ -167,7 +167,7 @@ func randomID() string {
 	return hex.EncodeToString(b)
 }
 
-func (n *Node) RestoreHistory(ctx context.Context, id, request string) (engine.RestoreSyncResult, error) {
+func (n *Node) RestoreHistory(ctx context.Context, id, request string) (engineapi.RestoreSyncResult, error) {
 	out, err := n.clip.RestoreHistory(ctx, engineapi.HistoryID(id), request)
 	return out, apiErr0(err)
 }

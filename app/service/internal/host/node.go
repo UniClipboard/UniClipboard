@@ -41,7 +41,7 @@ type desktop interface {
 	Read(context.Context) (clip.Snapshot, error)
 	Send(context.Context, clip.Snapshot) error
 	UseHistory(context.Context, engineapi.HistoryID) error
-	RestoreHistory(context.Context, engineapi.HistoryID, string) (engine.RestoreSyncResult, error)
+	RestoreHistory(context.Context, engineapi.HistoryID, string) (engineapi.RestoreSyncResult, error)
 }
 
 // Options configure a Node.

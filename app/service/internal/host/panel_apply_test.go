@@ -941,7 +941,7 @@ func (d *directAdapterEngine) SubmitContent(ctx context.Context, r engine.Submit
 	err = d.call(ctx, "submit", r, &out)
 	return
 }
-func (d *directAdapterEngine) SyncRestoredHistory(ctx context.Context, token engineapi.ApplyToken, lease engineapi.LeaseID) (out engine.RestoreSyncResult, err error) {
+func (d *directAdapterEngine) SyncRestoredHistory(ctx context.Context, token engineapi.ApplyToken, lease engineapi.LeaseID) (out engineapi.RestoreSyncResult, err error) {
 	err = d.call(ctx, "restore-sync", struct {
 		Token engineapi.ApplyToken
 		Lease engineapi.LeaseID

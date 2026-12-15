@@ -50,7 +50,7 @@ func TestSyncRestoredHistoryExcludesOriginDevice(t *testing.T) {
 		return h.LeaseID
 	}
 
-	restoreAndSync := func(t *testing.T, id api.HistoryID) RestoreSyncResult {
+	restoreAndSync := func(t *testing.T, id api.HistoryID) api.RestoreSyncResult {
 		t.Helper()
 		tk, err := mac.e.BeginApplyHistory(ctx, ApplyHistoryRequest{
 			HistoryID:        id,

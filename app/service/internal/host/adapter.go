@@ -655,7 +655,7 @@ func (r *remoteDesktop) UseHistory(ctx context.Context, id engineapi.HistoryID) 
 	_, e := r.n.adapter.command(ctx, api.DesktopCommand{Kind: "apply", HistoryID: id})
 	return e
 }
-func (r *remoteDesktop) RestoreHistory(ctx context.Context, id engineapi.HistoryID, request string) (engine.RestoreSyncResult, error) {
+func (r *remoteDesktop) RestoreHistory(ctx context.Context, id engineapi.HistoryID, request string) (engineapi.RestoreSyncResult, error) {
 	o, e := r.n.adapter.command(ctx, api.DesktopCommand{Kind: "restore", HistoryID: id, RequestID: request})
 	return o.Restore, e
 }

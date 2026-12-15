@@ -44,7 +44,7 @@ type DesktopCommand struct {
 type DesktopResult struct {
 	ID       string                   `json:"id"`
 	Snapshot clip.Snapshot            `json:"snapshot,omitempty"`
-	Restore  engine.RestoreSyncResult `json:"restore"`
+	Restore  engapi.RestoreSyncResult `json:"restore"`
 	Sequence uint64                   `json:"sequence,omitempty"`
 	Error    *engine.Error            `json:"error,omitempty"`
 }

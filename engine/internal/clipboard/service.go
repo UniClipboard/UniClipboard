@@ -19,14 +19,6 @@ import (
 	"github.com/uniclipboard/unic/internal/store"
 )
 
-// RestoreSyncResult separates a successful local restore from network work.
-type RestoreSyncResult struct {
-	LocalApplied    bool                `json:"local_applied"`
-	SyncDisposition api.SyncDisposition `json:"sync_disposition"`
-	OperationID     api.OperationID     `json:"operation_id,omitempty"`
-	SyncError       *fault.Error        `json:"sync_error,omitempty"`
-}
-
 // AppliedReceipt is the narrow handle Receive hands to Clipboard for one
 // received item being applied to the system clipboard.
 type AppliedReceipt struct {

@@ -330,5 +330,5 @@ func (s *Server) restoreHistory(w http.ResponseWriter, _ *http.Request, row *rec
 		return
 	}
 	s.clipboard = view
-	reply(w, engine.RestoreSyncResult{LocalApplied: true, SyncDisposition: engineapi.SyncNotRequested})
+	reply(w, engineapi.RestoreSyncResult{LocalApplied: true, SyncDisposition: engineapi.SyncNotRequested})
 }

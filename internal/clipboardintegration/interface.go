@@ -74,7 +74,7 @@ type Engine interface {
 	DismissReceived(context.Context, engineapi.ReceiptID) error
 	ReconcileClipboardFiles(context.Context, []string) error
 	SubmitContent(context.Context, engine.SubmitRequest) (engineapi.OperationID, error)
-	SyncRestoredHistory(context.Context, engineapi.ApplyToken, engineapi.LeaseID) (engine.RestoreSyncResult, error)
+	SyncRestoredHistory(context.Context, engineapi.ApplyToken, engineapi.LeaseID) (engineapi.RestoreSyncResult, error)
 }
 type Local struct{ *engine.Engine }
 

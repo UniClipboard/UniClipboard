@@ -46,7 +46,7 @@ func checkSDK(old *packages.Package, current, previous, contract *types.Package)
 		"CommitRequest", "SendHistoryRequest", "ActionExportFile", "ActionEffect", "CueAction",
 		"CueMatch", "CueMatchInput", "RunActionRequest", "ObserveMode", "Observation",
 		"Disposition", "ObservationResult", "ApplyToken", "ApplyRequest", "ApplyTicket",
-		"ActiveApply", "ApplyState", "ApplyResult", "ApplyOutcome", "PartKind",
+		"ActiveApply", "ApplyState", "ApplyResult", "ApplyOutcome", "RestoreSyncResult", "PartKind",
 		"PartDescriptor", "ContentDescriptor", "ContentHandle", "FileMeta", "ReceivedFile",
 		"RepresentationInput", "FolderEntry", "FileCacheState", "CacheFileState", "ReceivedContent",
 		"HistoryAnnotationAsset", "HistoryAnnotation", "HistoryKind", "HistoryOriginKind", "HistorySearchSort",
@@ -194,6 +194,10 @@ func checkContractMove(sdk, previous, current *types.Package, moved map[types.Ob
 			if moved[before] {
 				continue
 			}
+			if name == "SyncError" && moved[sdk.Scope().Lookup("RestoreSyncResult")] {
+				checkSyncError(sdk.Scope().Lookup("Error"), after)
+				continue
+			}
 			if name == "Settings" {
 				checkSettingsData(before, after)
 				continue
@@ -211,6 +215,29 @@ func checkContractMove(sdk, previous, current *types.Package, moved map[types.Ob
 			log.Fatalf("unexpected public contract: %s", name)
 		}
 	}
+}
+
+// The restore snapshot retains the public fields of the SDK error, without
+// its private cause or methods. Only the initial move uses this projection.
+func checkSyncError(before, after types.Object) {
+	if before == nil {
+		log.Fatal("missing SDK Error")
+	}
+	st, ok := before.Type().Underlying().(*types.Struct)
+	if !ok {
+		log.Fatal("expected an SDK Error struct")
+	}
+	var fields []*types.Var
+	var tags []string
+	for i := range st.NumFields() {
+		if f := st.Field(i); f.Exported() {
+			fields = append(fields, f)
+			tags = append(tags, st.Tag(i))
+		}
+	}
+	data := types.NewTypeName(token.NoPos, before.Pkg(), "SyncError", nil)
+	types.NewNamed(data, types.NewStruct(fields, tags), nil)
+	checkDataType(data, after)
 }
 
 // Settings keeps Validate on the SDK type. Compare only the fields with
@@ -273,7 +300,11 @@ func checkDataType(before, after types.Object) {
 		slices.Sort(methods)
 		return dataShape(n.Underlying()) + " " + strings.Join(methods, " ")
 	}
-	if want := shape(before); want == "" || want != shape(after) {
+	want := shape(before)
+	if before.Name() == "RestoreSyncResult" && before.Pkg().Path() == root {
+		want = strings.Replace(want, ";SyncError *Error ", ";SyncError *SyncError ", 1)
+	}
+	if want == "" || want != shape(after) {
 		log.Fatalf("public contract changed: %s", before.Name())
 	}
 }

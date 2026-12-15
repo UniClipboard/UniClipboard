@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/uniclipboard/unic/engine"
 	engapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 )
@@ -30,7 +29,7 @@ type PanelApplyGrant struct {
 	Snapshot  clip.Snapshot             `json:"snapshot"`
 	HasFiles  bool                      `json:"has_files,omitempty"`
 	Replayed  bool                      `json:"replayed,omitempty"`
-	Restore   *engine.RestoreSyncResult `json:"restore,omitempty"`
+	Restore   *engapi.RestoreSyncResult `json:"restore,omitempty"`
 }
 
 // PanelApplyCompleteRequest reports the verified write or failure outcome of
@@ -49,7 +48,7 @@ type PanelApplyCompleteRequest struct {
 // and any restore-sync result for a user restore.
 type PanelApplyCompleteReply struct {
 	Applied bool                      `json:"applied"`
-	Restore *engine.RestoreSyncResult `json:"restore,omitempty"`
+	Restore *engapi.RestoreSyncResult `json:"restore,omitempty"`
 }
 
 // PanelApplyReleaseRequest releases a held panel file lease once the clipboard

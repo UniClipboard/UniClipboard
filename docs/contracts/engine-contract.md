@@ -591,7 +591,11 @@ The 64 MiB representation guard, 128 MiB original-image guard and 4 GiB total pr
 `SyncRestoredHistory` requires the last successful history apply token and a retained content lease.
 The method consumes the token's resend permission once, preserves stored processor policy, and creates no duplicate history.
 When the restored history item originated from a `remote_device` peer, `SyncRestoredHistory` excludes that origin device from peer-session and offline Relay dispatch so restoring a received item never bounces it back to its sender; explicit `SendHistory` still allows targeting that device.
-Its result separates local apply from sync disposition, operation ID, and sync error.
+The method returns `api.RestoreSyncResult` instead of `engine.RestoreSyncResult`.
+After a successful local apply, a sync failure sets `SyncError` to a redacted
+`*api.SyncError` snapshot. It preserves the JSON fields `code`, `message`,
+`retryable` and `retry_after_ms` without an error chain. The method still
+returns Engine errors as `*engine.Error`.
 `Options.CacheDir` is an app-private directory selected by the host for Engine-owned payloads.
 `Options.StoreReceivedFile` is an optional host callback, separate from private-cache storage.
 When the callback is nil, Engine reserves and retains files in its private cache.

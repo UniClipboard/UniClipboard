@@ -135,6 +135,18 @@ def main():
     opened.append({"head": {"ref": "issue-1"}})
     requeue(False)
     opened.pop()
+    for ref, ok in (
+        ("other/repo#1", True),
+        ("https://github.com/test/other/issues/1", True),
+        ("test/repo#10", True),
+        ("test/repo#1", False),
+        ("https://github.com/test/repo/issues/1", False),
+        ("Test/Repo#1", False),
+        ("#1", False),
+    ):
+        opened[0]["body"] = f"Refs {ref}"
+        requeue(ok)
+    del opened[0]["body"]
     response["errors"] = [{"message": "partial result"}]
     requeue(False)
     del response["errors"]

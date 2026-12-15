@@ -92,7 +92,7 @@ def validate_pr(repo, number, candidate, action, data, read=gh, list_open=pages)
             dict(item, headRefName=item["head"]["ref"])
             for item in list_open(f"repos/{repo}/pulls?per_page=100")
         ]
-        require(not linked_prs_for_issue(number, opened), "active replacement")
+        require(not linked_prs_for_issue(number, opened, repo), "active replacement")
         owner, name = repo.split("/")
         result = json.loads(
             read(

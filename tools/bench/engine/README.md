@@ -2,36 +2,37 @@
 
 ## Run locally
 
-Use macOS or Linux, the repository Go toolchain, Python 3.10+, Git, tar, ps and BSD or GNU /usr/bin/time. Run from the repository root. Leave the machine idle and use the same power mode for both builds.
+Use macOS or Linux, the repository Go toolchain, Git, ps and BSD or GNU /usr/bin/time. Run from the repository root. Leave the machine idle and use the same power mode for both builds.
 
 ```sh
-make bench-engine
-make bench-engine BENCH_BASE=e637df662 BENCH_CANDIDATE=1ad8fbdcc BENCH_ROUNDS=6
+./bench doctor engine --json
+./bench run engine --json
+./bench compare engine --base e637df662 --candidate 1ad8fbdcc --repetitions 6 --json
 ```
 
-The first command measures HEAD. The second replays the Engine rewrite. Both source trees come from Git commits. Uncommitted Engine edits are excluded. The runner uses the current benchmark fixtures for both builds and records their hashes. Use BENCH_OUT to select a new directory. The default is a unique directory under .cache/engine-bench. Never reuse an incomplete directory.
+The default candidate is the frozen working tree. Pass `--candidate HEAD` to exclude uncommitted product edits. Both builds use the same current benchmark fixtures. Use `--output DIR` to choose the parent of a unique run directory. The `make bench-engine` shortcut keeps HEAD as its default candidate and accepts BENCH_BASE, BENCH_CANDIDATE, BENCH_ROUNDS and BENCH_OUT.
 
-The runner builds independent binaries without race instrumentation, sets GOMAXPROCS to four, discards round zero and alternates version order. Each measurement starts a new process. Three measured rounds are the minimum. Use six to balance the order. The Go overlays are confined to temporary builds. Only the retention binary includes store counters. No benchmark hooks ship in Engine.
+The runner builds independent binaries without race instrumentation, sets GOMAXPROCS to four, discards round zero and alternates version order. Each measurement starts a new process. Standard measurements require at least three rounds. The exploratory `--quick` profile runs one round without an outer warm-up and suppresses percentile and regression claims. Use six to balance the order. The Go overlays are confined to temporary builds. Only the retention binary includes store counters. No benchmark hooks ship in Engine.
 
 ## Read a receipt
 
 Verify the directory with `shasum -a 256 -c SHA256SUMS`. Keep it local. Build inputs and profile paths can identify the machine. A failed command leaves partial logs. Only accept a completed run with verified checksums.
 
-- `manifest.json` identifies revisions, platform, toolchain and fixtures. `summary.json` contains sample counts, ranges and medians. `median_change_percent.json` reports 100 × (candidate / base − 1) for paired, nonzero baselines. The runner sets no regression thresholds.
+- `manifest.json` records input hashes, environment, planned workloads and order. Per-side `candidate.json` and `base.json` contain counts, ranges and medians. `comparison.json` records percent changes for nonzero baselines. Engine metrics have no implicit thresholds. Inspect `report.md` or open `report.html` offline.
 - `commit_ns` measures synchronous CommitContent for unique local text with no targets, using the Engine test network. After ten warm-ups each process contributes 100 calls. P50, P95 and P99 use nearest rank over pooled calls. Keep the per-round JSON to check tail variability. Import, release and persisted-history verification run outside the timer.
 - Idle heap, goroutines and RSS are sampled after Start, one second of rest and a GC. Peak RSS covers the full commit test process. Reopen metrics sample an unstarted Engine after six independent startup failures, exclusive profile checks and repeated Close. Each stage uses a fresh profile within one lifecycle process.
 - `select_N_allocs` uses 500 iterations with text, HTML and PNG under N bindings. `subscribe_N_allocs` uses the existing 50-iteration subscription benchmark with N devices. Neither measures transfer latency.
 - `plan_N_D_sql` counts Store Query and QueryRow calls in history.go for N eligible rows and a shared shortfall of D bytes. Zero exits early, one evicts all candidates and two exceeds available capacity. Each cell drops a warm-up and keeps three samples per round. The ledger tracks live holds. A deterministic cache returns one byte per reclaimable file. Counters add work to both timed builds. The bytes metric reports Go allocations during planning.
-- `runtime_mutex_ns` and `publication_mutex_ns` are overlapping cumulative delays from three batches of 20 concurrent commits. The latter includes writer contention. Missing symbols omit the comparison. Inspect `go tool pprof -top -cum candidate/1.mutex` and `candidate/1.block` for attribution. Neither value measures lock hold time.
+- `runtime_mutex_ns` and `publication_mutex_ns` are overlapping cumulative delays from three batches of 20 concurrent commits. The latter includes writer contention. The measurement fails when both symbols are absent. A mismatched metric set or incomplete rounds make the comparison incompatible. Inspect `go tool pprof -top -cum candidate/engine.contention/1/contention.mutex` and `candidate/engine.contention/1/contention.block` for attribution. Neither value measures lock hold time.
 
 ## Sync latency
 
 ```sh
-make bench-engine-sync
-make bench-engine-sync LAB=e2e/real/lab.local.toml
+./bench run sync.local --json
+./bench run sync.devices --inventory e2e/real/lab.local.toml --json
 ```
 
-The first command runs a shared-host control with two isolated service profiles and three 1 KiB sends per direction. The second uses the [real-machine harness](../../../e2e/real/README.md) with distinct machine identities. Prepare an authorized inventory with the same suite settings as [local.toml](local.toml). This command builds from the working tree. Run once per clean revision and compare the source and program hashes. Keep the same machines, directions and payloads.
+The first command runs a shared-host control with two isolated service profiles and three measured 1 KiB sends per direction after warm-up. The second uses the [real-machine harness](../../../e2e/real/README.md) with distinct machine identities. Prepare an authorized inventory with the same suite settings as [local.toml](local.toml). This command builds from the working tree. Use one paired comparison to verify device continuity across revisions. The outer runner controls repetitions. Keep the same machines, directions and payloads.
 
 Check the public report, machine count, shared-host flag, planned sample count, hashes, cleanup and SHA256SUMS. Compare receive estimates with clock uncertainty separately from verified times, which include export and verification. Do not attribute either to transport alone. Shared-host runs cannot establish physical-device performance.
 

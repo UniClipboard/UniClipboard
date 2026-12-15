@@ -18,6 +18,8 @@ import (
 	"github.com/uniclipboard/unic/e2e/sourcecapture"
 )
 
+var ErrRevision = errors.New("cannot resolve benchmark revision")
+
 // Identity binds the product commit to the actual build tree, including the harness.
 type Identity struct {
 	Commit      string `json:"commit"`
@@ -99,7 +101,10 @@ func exportRevision(ctx context.Context, root, dest, ref string, harness []strin
 	resolve.Dir = root
 	output, err := resolve.Output()
 	if err != nil {
-		return "", errors.New("cannot resolve benchmark revision")
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		return "", ErrRevision
 	}
 	commit := strings.TrimSpace(string(output))
 	args := []string{"archive", "--format=tar", commit, "--", "."}

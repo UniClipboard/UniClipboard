@@ -55,7 +55,7 @@ func cmdRun(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 		return &exitError{code: exitUsage, err: err}
 	}
 	if *suiteStr != "all" && track != scenarios.TrackBoth {
-		for _, w := range catalog() {
+		for _, w := range scenarios.Catalog() {
 			if w.Legacy != "" && slices.Contains(suite, w.Legacy) && w.Track != "both" && w.Track != string(track) {
 				return &exitError{exitUsage, fmt.Errorf("%s requires %s", w.Legacy, w.Track)}
 			}

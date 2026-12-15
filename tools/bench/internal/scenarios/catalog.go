@@ -1,0 +1,88 @@
+package scenarios
+
+import (
+	"runtime"
+	"strings"
+)
+
+// Workload describes a selectable scenario and its effective plan.
+type Workload struct {
+	Warmups     int      `json:"warmup_rounds"`
+	Window      string   `json:"window"`
+	Tags        []string `json:"build_tags,omitempty"`
+	ID          string   `json:"id"`
+	Purpose     string   `json:"purpose"`
+	Legacy      string   `json:"suite,omitempty"`
+	Track       string   `json:"track"`
+	Dataset     string   `json:"dataset"`
+	Metrics     string   `json:"metrics"`
+	Default     bool     `json:"default"`
+	Platforms   []string `json:"platforms"`
+	Requires    []string `json:"requires"`
+	Missing     []string `json:"missing"`
+	Effects     []string `json:"side_effects"`
+	Comparisons []string `json:"comparisons"`
+	Estimate    *int     `json:"estimated_seconds"`
+	Repetitions int      `json:"repetitions"`
+}
+
+func Catalog() []Workload {
+	var all []Workload
+	add := func(id, purpose, legacy, track, data, metrics string, standard bool) {
+		w := Workload{
+			ID: id, Purpose: purpose, Legacy: legacy, Track: track, Dataset: data, Metrics: metrics, Default: standard,
+			Platforms: []string{"darwin", "linux", "windows"}, Requires: []string{"go", "git"},
+			Effects: []string{"private profiles", "local artifacts"}, Comparisons: []string{"reports", "revisions"}, Missing: []string{},
+		}
+		switch {
+		case strings.HasPrefix(id, "engine."):
+			w.Platforms = []string{"darwin", "linux"}
+			if id == "engine.commit" {
+				w.Requires = append(w.Requires, "ps", "/usr/bin/time")
+			}
+		case strings.HasPrefix(id, "desktop."):
+			w.Platforms = []string{"darwin", "windows"}
+			w.Effects = append(w.Effects, "desktop session", "clipboard integrity check")
+			if runtime.GOOS == "darwin" {
+				w.Requires = append(w.Requires, "top", "footprint")
+			}
+		case id == "sync.devices":
+			w.Effects = append(w.Effects, "remote devices", "network")
+		default:
+			w.Effects = append(w.Effects, "local sockets")
+		}
+		switch id {
+		case "service.idle", "service.image", "service.image-paired":
+			w.Platforms = []string{"darwin", "windows"}
+		case "service.audit":
+			w.Platforms = []string{"darwin"}
+		case "service.lifecycle":
+			w.Platforms = []string{"darwin", "linux"}
+			w.Requires = append(w.Requires, "pgrep")
+		}
+		all = append(all, w)
+	}
+	add("engine.commit", "Commit unique text and verify persistence", "", "test", "100 commits", "commit latency, idle and peak memory", true)
+	add("engine.retention", "Plan SQLite eviction under byte pressure", "", "store counters", "history shortfalls", "queries, duration, allocations", true)
+	add("engine.selection", "Select formats for bindings", "", "test", "text, HTML, PNG", "allocations", true)
+	add("engine.subscription", "Subscribe with multiple devices", "", "test", "device counts", "allocations", true)
+	add("engine.contention", "Profile concurrent commits", "", "pprof", "3 batches of 20", "cumulative mutex delay", true)
+	add("engine.lifecycle", "Reopen after failed starts", "", "test", "6 failures", "heap, goroutines", true)
+	add("service.idle", "Observe idle daemon", "", "production", "empty", "memory", true)
+	add("service.image", "Import images", ScenarioUnicdImage, "both", "six-1536px-png", "memory, CPU", true)
+	add("service.image-paired", "Transfer images between paired profiles", ScenarioUnicdImagePaired, "both", "six-1536px-png", "memory, CPU", false)
+	add("service.lifecycle", "Check daemon resource budgets", "", "production", "lifecycle", "resources", true)
+	add("service.audit", "Exercise audit history", "", "production", "audit", "latency", false)
+	add("desktop.startup", "Open populated history", ScenarioFgStartup, "interactive", "startup-10k", "startup latency", false)
+	add("desktop.idle", "Measure background residency", ScenarioBgIdleNormal, "production", "empty,standard", "memory, CPU", true)
+	add("desktop.lightweight", "Measure lightweight daemon", ScenarioBgIdleLightweight, "production", "standard", "memory, CPU", true)
+	add("desktop.foreground", "Keep history visible", ScenarioFgVisibleIdle, "production", "empty,standard", "memory, CPU", true)
+	add("desktop.interaction", "Exercise history", ScenarioFgInteractive, "interactive", "standard", "latency, memory", true)
+	add("desktop.audit", "Open audit workspace", ScenarioFgAuditInteractive, "interactive", "standard", "latency, memory", false)
+	add("desktop.settings", "Open settings workspace", ScenarioFgSettingsInteractive, "interactive", "standard", "latency, memory", false)
+	add("desktop.reclaim", "Measure memory after close", ScenarioFgCloseReclaim, "production", "standard", "memory, slope", true)
+	add("desktop.quick-panel", "Open cold and warm panels", ScenarioQpLifecycle, "both", "standard", "latency, memory", true)
+	add("sync.local", "Verify shared-host transfers", "", "production", "two local nodes, 1 KiB", "receive estimate, uncertainty, verification", true)
+	add("sync.devices", "Verify distinct machines", "", "production", "device inventory", "receive estimate, uncertainty, verification", false)
+	return all
+}

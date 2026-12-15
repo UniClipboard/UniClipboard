@@ -17,7 +17,7 @@ The repository provides one harness entry point for CLI and service tests across
 
 `e2e/real` builds one Go program with controller and native worker roles. In the `sync` suite, a TOML inventory declares node labels and `local`, `ssh`, or `parallels` (`prlctl`) transport. Operating-system roles are discovered, not encoded in scenarios. OpenSSH supplies host authentication, credentials and jump-host behavior; Parallels nodes use an ephemeral token-authenticated host-bridge socket and local artifact transfer without requiring SSH or shared folders. Remote hosts do not need Go or Python.
 
-The benchmark mode accepts only pairwise or mesh transfer workloads. It replaces lab aliases with ordinal labels. A private per-invocation challenge checks machine continuity across rounds and revisions. Only public controller evidence enters the benchmark directory. The controller deletes its temporary profiles on exit. The unified command removes the private inventory and challenge after both sides finish.
+The benchmark mode accepts only pairwise or mesh transfer workloads. It replaces lab aliases with ordinal labels. For distinct devices only, a private per-invocation challenge checks machine continuity across rounds and revisions. Only public controller evidence enters the benchmark directory. The controller can retain private state when requested or when node cleanup fails. The unified runner separately cleans up its local temporary directory. The unified command removes the private inventory and challenge after both sides finish.
 
 The controller and unified benchmark command share Git input selection, safe link materialization and file verification in `e2e/sourcecapture`. The benchmark command supplies a frozen tree for each side of a revision comparison.
 

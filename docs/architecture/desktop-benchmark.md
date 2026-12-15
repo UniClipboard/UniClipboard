@@ -1,5 +1,6 @@
 ---
 paths:
+  - bench
   - tools/bench
   - internal/benchstartup
   - app/desktop/cmd/unic-desktop/roles.go
@@ -22,15 +23,17 @@ paths:
 
 ## Unified benchmarks
 
+The repository entry point builds and executes the Go runner. The Engine Make shortcut pins HEAD unless overridden. `tools/bench/acceptance.sh` runs the local CLI contract and prints a verification directory. Run the script with jq and shasum available. The Parallels and Pages helpers retain platform and publication duties.
+
 Run `./bench list --json` for stable IDs and default membership. `./bench plan desktop --json` resolves the six default Desktop scenarios without starting an application. Select optional variants by ID. A null estimate means unknown duration.
 
 `--json` writes one versioned result. Progress goes to stderr. Exit codes are 0 for completion, 1 for execution failure, 2 for invalid input, 3 for regression, 4 for missing prerequisites and 5 for incompatible evidence. Use `doctor GROUP` to require the capabilities listed by `plan`.
 
 `./bench run GROUP_OR_ID` executes the planned workloads. Standard runs discard one warm-up and measure three rounds by default. Set `--repetitions N` for at least three measured rounds. `--quick` runs once without an outer warm-up and returns `insufficient_evidence`. Required inner stabilization still applies. `--soak` measures six rounds after warm-up. It extends idle and image observation, panel cycles, audit load and lifecycle trials. Use `plan` to inspect each window and dataset before launch. Inspect `manifest.json` and the per-round `samples.json` under the returned directory. The first error stops the run. Desktop requires a native clipboard sequence check. Engine uses isolated overlays and test processes. Service uses private profiles. Sync defaults to the local control. Only `sync.devices --inventory FILE` selects remote machines.
 
-`./bench compare engine --base origin/main` freezes the base commit and the working tree before measuring. Use `--candidate REV` for committed inputs. Both sides include the same current benchmark and E2E harness. The manifest records full commits, tree and harness hashes, toolchain and execution order. Round zero warms up both sides. The next round reverses their order. The runner verifies both trees again before removing them.
+`./bench compare engine --base origin/main` freezes the base commit and the working tree before measuring. Use `--candidate REV` for committed inputs. Both sides include the same current benchmark and E2E harness. The manifest records full commits, tree and harness hashes, toolchain and execution order. Round zero warms up both sides. The next round reverses their order. After all workloads succeed, the runner verifies both trees again before removing them.
 
-Each completed run includes `candidate.json`, per-round evidence, `report.md`, `report.html` and recursive `SHA256SUMS`. Paired runs add `base.json` and `comparison.json`. Compare existing reports with `./bench compare BASE.json CANDIDATE.json --json`. Use `render --in FILE --out FILE.html` offline. Counts exclude warm-up. Pooled percentiles use nearest rank with at least 100 samples and three rounds. Native memory and CPU medians use the Desktop relative thresholds. Set an explicit per-metric median ceiling with `--budget` and `{"scenarios":{"engine.selection":{"max_median":{"select_1_allocs":40}}}}`. Metrics without an applicable decision rule remain unassessed. The command never treats cumulative mutex delay or clock uncertainty as operation latency.
+Each completed run includes `candidate.json`, per-round evidence, `report.md`, `report.html` and recursive `SHA256SUMS`. Paired runs add `base.json` and `comparison.json`. Compare existing reports with `./bench compare BASE.json CANDIDATE.json --json`. Use `render --in FILE --out FILE.html` offline. Counts exclude warm-up. Pooled percentiles use nearest rank with at least 100 samples and three rounds. Relative thresholds apply to CPU medians above a 0.05% baseline and to footprint or private working set medians with a positive baseline. Unified scenarios accept the existing primary memory, peak memory, CPU, leak slope and latency P95 budgets for applicable metrics. Key a latency budget by its full metric name. Set an explicit per-metric median ceiling with `--budget` and `{"scenarios":{"engine.selection":{"max_median":{"select_1_allocs":40}}}}`. Metrics without an applicable decision rule remain unassessed. The command never treats cumulative mutex delay or clock uncertainty as operation latency.
 
 `./bench affected --base REV --json` compares the working tree with the named commit. It includes tracked changes, both sides of renames and untracked non-ignored paths. Each recommendation cites matching paths. `unmatched` lists paths without a rule. Repeat `--add ID` to extend the selection. The command never runs workloads. See the [agent skill](../../.agents/skills/bench/SKILL.md).
 
@@ -71,7 +74,7 @@ including each Quick Panel track.
 Run the opt-in startup scenario on a signed-in macOS or Windows desktop:
 
 ```sh
-go run ./tools/bench/cmd/unic-bench run --suite fg-startup --track interactive --dataset startup-10k --repetitions 3 --output .build/bench/startup-10k
+./bench run --suite fg-startup --track interactive --dataset startup-10k --repetitions 3 --output .build/bench/startup-10k
 ```
 
 The fixed-seed corpus contains 9,900 text records and 100 PNG records at 512 × 384 pixels. The runner verifies the stored total and the count of each kind before timing. A short, known text record appears beside recent images on the first history page.
@@ -91,7 +94,7 @@ Run the opt-in headless `unicd` image memory scenarios (without building or laun
 ```sh
 make bench-unicd-image
 # or directly:
-go run ./tools/bench/cmd/unic-bench run --suite unicd-image,unicd-image-paired --track production --repetitions 3 --output .build/bench/unicd-image
+./bench run --suite unicd-image,unicd-image-paired --track production --repetitions 3 --output .build/bench/unicd-image
 ```
 
 Both scenarios run production `unicd` with default Go GC, telemetry disabled, Smart Preview enabled, and Tailcat pointed at an in-process loopback DERP server (`fixture.StartLoopbackDERP` on `127.0.0.1`, never touching external relays or cloud services):
@@ -222,11 +225,15 @@ as well as success.
 
 | 路径 | 职责 |
 |---|---|
-| `tools/bench/cmd/unic-bench/` | CLI 入口，提供 `doctor`、`seed`、`run`、`compare`、`render` 五个子命令 |
+| `tools/bench/cmd/unic-bench/` | Command dispatch, planning, impact selection, execution and evidence publication |
+| `tools/bench/internal/snapshot/` | Git revision export and verified working tree capture |
+| `tools/bench/internal/enginebench/` | Per-source probe binaries, overlays and observation parsing |
+| `tools/bench/internal/servicebench/` | Service resources, single-arm audit and lifecycle checks, verified sync matrices |
 | `tools/bench/internal/fixture/` | 确定性合成语料生成（`empty`/`standard`/`soak`）、临时 `UNIC_HOME` 隔离与 PID 级 daemon 管理 |
 | `tools/bench/internal/sampler/` | macOS（`top`/`footprint`）与 Windows（`WorkingSet`/`PrivateWorkingSet`/`PrivateCommit`/`VirtualQueryEx`/Handles/GDI/USER/`debug/pe`）原生采样器及回归统计 |
-| `tools/bench/internal/scenarios/` | 6 大场景状态机编排、`unicd` 启动收敛等待、Track B 自动化驱动与时延/缓存归因聚合 |
-| `tools/bench/internal/report/` | 产出 `report.json`、`report.md`、零外链单文件离线交互看板 `report.html`、`comparison.json`/`comparison.md` 与 `SHA256SUMS`（`render` 支持单/多报告同屏对比及 `--compare`/`--budget` 可视化，严格守住双平台口径隔离与 XSS 转义） |
+| `tools/bench/internal/scenarios/` | Workload catalog, legacy suite parsing and native automation |
+| `tools/bench/cmd/unic-bench/evidence.go` | Unified receipts, report publication and checksums. The unified HTML is a static table. |
+| `tools/bench/internal/report/` | Shared statistics and rendering. Legacy Desktop outputs include `report.json`、`report.md`、零外链单文件离线交互看板 `report.html`、`comparison.json`/`comparison.md` 与 `SHA256SUMS`（`render` 支持单/多报告同屏对比及 `--compare`/`--budget` 可视化，严格守住双平台口径隔离与 XSS 转义） |
 | `tools/bench/vm/run_parallels.py`、`test_run_parallels.py` | 宿主机交叉编译（`windows/arm64` 或 `amd64`）、Parallels VM 生命周期管理、Guest 隔离执行、产物回收（含 `report.html`）与单测 |
 | `tools/bench/ci/publish_pages.py`、`test_publish_pages.py` | GitHub Pages `/bench/` 目录纯标准库发布工具（`index.html`、`history.html`、`manifest.json`、30 轮归档裁剪与严格路径/XSS/CSP/git 隔离单测） |
 | `app/service/cmd/unicd/bench_probe.go` | `//go:build bench_probe` 纯标准库 `runtime/metrics` JSONL 探针（零 UI 依赖） |

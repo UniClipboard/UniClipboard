@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -26,7 +27,6 @@ const (
 	coldStatusMax     = 5 * time.Second       // candidate cold status median
 	concurrentColdMax = 15 * time.Second      // 16 simultaneous cold commands, wall time
 	residueLogMax     = 64 << 10              // cli-daemon.log after repeated cold starts
-	repeatCold        = 30
 )
 
 func median(d []time.Duration) time.Duration {
@@ -36,8 +36,18 @@ func median(d []time.Duration) time.Duration {
 
 func TestServiceLifecycleResources(t *testing.T) {
 	baseDir, candDir := os.Getenv("UNIC_BENCH_BASE"), os.Getenv("UNIC_BENCH_CAND")
-	if baseDir == "" || candDir == "" {
-		t.Skip("run through `make service-lifecycle-bench`")
+	// The unified runner owns repetition counts and cross-revision comparisons.
+	single := os.Getenv("UNIC_BENCH_SINGLE_REPEATS")
+	if candDir == "" || (single == "" && baseDir == "") {
+		t.Skip("run through make service-lifecycle-bench or ./bench run service.lifecycle")
+	}
+	repeatCold := 30
+	if single != "" {
+		count, err := strconv.Atoi(single)
+		if err != nil || count < repeatCold || baseDir != "" {
+			t.Fatal("single-side lifecycle requires at least 30 cold invocations and no baseline")
+		}
+		repeatCold = count
 	}
 	root := shortTemp(t)
 	env := func(name string) (home, sock string, env []string) {
@@ -49,7 +59,7 @@ func TestServiceLifecycleResources(t *testing.T) {
 		// Prepare both sides with the candidate's explicit initialization outside
 		// the timed section; the historical baseline need not expose this command.
 		if err := initializeFixtureProfile(filepath.Join(candDir, "unic"), home, env); err != nil {
-			t.Fatal(err)
+			t.Fatal("isolated profile initialization failed")
 		}
 		return home, sock, env
 	}
@@ -57,8 +67,8 @@ func TestServiceLifecycleResources(t *testing.T) {
 		cmd := exec.Command(filepath.Join(bin, "unic"), "device", "list", "--json")
 		cmd.Env = e
 		began := time.Now()
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("device list: %v %s", err, out)
+		if _, err := cmd.CombinedOutput(); err != nil {
+			t.Fatal("device list failed")
 		}
 		return time.Since(began)
 	}
@@ -87,9 +97,12 @@ func TestServiceLifecycleResources(t *testing.T) {
 		}
 		return median(samples[1:]) // the first call warms the process cache
 	}
-	base := warm(baseDir, "warm-base")
+	var base time.Duration
+	if baseDir != "" {
+		base = warm(baseDir, "warm-base")
+	}
 	cand := warm(candDir, "warm-cand")
-	if cand-base > warmOverheadMax {
+	if baseDir != "" && cand-base > warmOverheadMax {
 		t.Errorf("warm status overhead %s exceeds %s (baseline %s, candidate %s)", cand-base, warmOverheadMax, base, cand)
 	}
 
@@ -128,8 +141,8 @@ func TestServiceLifecycleResources(t *testing.T) {
 			defer wg.Done()
 			cmd := exec.Command(filepath.Join(candDir, "unic"), "device", "list", "--json")
 			cmd.Env = ce
-			if out, err := cmd.CombinedOutput(); err != nil {
-				t.Errorf("burst status: %v %s", err, out)
+			if _, err := cmd.CombinedOutput(); err != nil {
+				t.Error("concurrent device list failed")
 			}
 		}()
 	}
@@ -149,7 +162,7 @@ func TestServiceLifecycleResources(t *testing.T) {
 		timeStatus(candDir, e)
 	}
 	if out, _ := exec.Command("pgrep", "-f", filepath.Join(candDir, "unicd")).Output(); len(strings.Fields(string(out))) != 0 {
-		t.Errorf("unicd processes remain after repeated cold commands: %s", out)
+		t.Error("unicd processes remain after repeated cold commands")
 	}
 	if _, err := os.Stat(sock); err == nil {
 		t.Error("socket remains after repeated cold commands")
@@ -160,20 +173,29 @@ func TestServiceLifecycleResources(t *testing.T) {
 	entries, _ := os.ReadDir(home)
 	summary := map[string]any{
 		"thresholds_ms": map[string]int64{"warm_overhead_max": warmOverheadMax.Milliseconds(), "cold_status_max": coldStatusMax.Milliseconds(), "concurrent_cold_max": concurrentColdMax.Milliseconds()},
-		"baseline":      map[string]any{"commit": "clean HEAD checkout", "warm_status_median_ms": base.Milliseconds(), "cold_status": "not available: the command failed without a running service"},
 		"candidate": map[string]any{
 			"warm_status_median_ms": cand.Milliseconds(), "cold_status_median_ms": median(cold).Milliseconds(),
 			"concurrent_16_wall_ms": burst.Milliseconds(), "max_simultaneous_unicd": maxProcs,
 			"state_dir_entries_after_repeats": len(entries), "repeat_cold_invocations": repeatCold,
 		},
-		"build": "go build, no race detector, no fixture tags, same toolchain on both sides",
+		"build": "go build, no race detector, no fixture tags",
 	}
-	b, _ := json.MarshalIndent(summary, "", "  ")
+	if baseDir != "" {
+		summary["baseline"] = map[string]any{"commit": "clean HEAD checkout", "warm_status_median_ms": base.Milliseconds(), "cold_status": "not available: the command failed without a running service"}
+		summary["build"] = "go build, no race detector, no fixture tags, same toolchain on both sides"
+	}
+	b, err := json.MarshalIndent(summary, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
 	dir := os.Getenv("UNIC_E2E_ARTIFACTS")
 	if dir == "" {
 		dir = t.TempDir()
 	}
-	_ = os.MkdirAll(dir, 0o700)
-	_ = os.WriteFile(filepath.Join(dir, "resource-bench.json"), append(b, '\n'), 0o600)
-	t.Logf("%s", b)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "resource-bench.json"), append(b, '\n'), 0o600); err != nil {
+		t.Fatal(err)
+	}
 }

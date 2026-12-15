@@ -99,6 +99,7 @@ type observation struct {
 func main() {
 	w := workload{SampleEvery: sampleInterval, PayloadBytes: payloadBytes}
 	var baselineDir, currentDir, offPath, output string
+	currentOnly := flag.Bool("current-only", false, "measure only the current audit-enabled daemon")
 	flag.StringVar(&baselineDir, "baseline-bin", "", "directory with pre-Audit unic and unicd")
 	flag.StringVar(&currentDir, "current-bin", "", "directory with current production unic and unicd")
 	flag.StringVar(&offPath, "audit-off", "", "current unicd built with the audit-disabled overlay")
@@ -111,7 +112,11 @@ func main() {
 	flag.DurationVar(&w.Recovery, "recovery", 8*time.Second, "sample duration after load")
 	flag.IntVar(&w.QueryRepeats, "queries", 50, "repetitions of Audit list and detail after recovery")
 	flag.Parse()
-	if flag.NArg() != 0 || baselineDir == "" || currentDir == "" || offPath == "" || output == "" ||
+	validArms := baselineDir != "" && offPath != ""
+	if *currentOnly {
+		validArms = baselineDir == "" && offPath == ""
+	}
+	if flag.NArg() != 0 || !validArms || currentDir == "" || output == "" ||
 		w.Rounds < 1 || w.Submissions < 1 || w.Rate < 1 || w.Rate > 10000 || w.Warmup < 0 ||
 		w.Idle < sampleInterval || w.Recovery < sampleInterval || w.QueryRepeats < 1 {
 		flag.Usage()
@@ -121,18 +126,22 @@ func main() {
 	err := run(ctx, w, baselineDir, currentDir, offPath, output)
 	stop()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprintln(os.Stderr, "audit benchmark failed")
 		os.Exit(1)
 	}
 }
 
 func run(ctx context.Context, w workload, baselineDir, currentDir, offPath, output string) error {
 	rep := report{SchemaVersion: 1, StartedUTC: time.Now().UTC(), Host: sampler.CollectHostInfo(ctx), Workload: w}
-	for _, spec := range []struct{ name, cli, daemon string }{
-		{"pre-audit", filepath.Join(baselineDir, "unic"), filepath.Join(baselineDir, "unicd")},
-		{"current-off", filepath.Join(currentDir, "unic"), offPath},
-		{"current-on", filepath.Join(currentDir, "unic"), filepath.Join(currentDir, "unicd")},
-	} {
+	type armSpec struct{ name, cli, daemon string }
+	var specs []armSpec
+	if baselineDir != "" {
+		specs = append(specs,
+			armSpec{"pre-audit", filepath.Join(baselineDir, "unic"), filepath.Join(baselineDir, "unicd")},
+			armSpec{"current-off", filepath.Join(currentDir, "unic"), offPath})
+	}
+	specs = append(specs, armSpec{"current-on", filepath.Join(currentDir, "unic"), filepath.Join(currentDir, "unicd")})
+	for _, spec := range specs {
 		cli, err := identifyBinary(spec.cli)
 		if err != nil {
 			return err
@@ -153,11 +162,9 @@ func run(ctx context.Context, w workload, baselineDir, currentDir, offPath, outp
 		for i := range rep.Arms {
 			a := rep.Arms[(round+i)%len(rep.Arms)]
 			r := result{Arm: a.Name, Round: round + 1}
-			fmt.Fprintf(os.Stderr, "round %d %s\n", r.Round, a.Name)
-			stem := filepath.Join(output, fmt.Sprintf("round-%02d-%s", r.Round, a.Name))
-			runErr := measureArm(ctx, a, w, stem, &r)
+			runErr := measureArm(ctx, a, w, &r)
 			if runErr != nil {
-				r.Error = runErr.Error()
+				r.Error = "audit measurement or verification failed"
 			}
 			rep.Runs = append(rep.Runs, r)
 			if err := writeReport(output, rep); err != nil {
@@ -238,16 +245,13 @@ func writeReport(output string, r report) error {
 	return os.Rename(dst+".tmp", dst)
 }
 
-func measureArm(ctx context.Context, a arm, w workload, stem string, r *result) (err error) {
+func measureArm(ctx context.Context, a arm, w workload, r *result) (err error) {
 	p, err := fixture.InitProfile(ctx, fixture.ProfileOptions{UnicBin: a.CLI.Path, UnicdBin: a.Daemon.Path})
 	if err != nil {
 		return err
 	}
 	defer func() {
 		err = errors.Join(err, p.StopDaemon(context.Background()))
-		if log, readErr := os.ReadFile(filepath.Join(p.HomeDir, "bench-unicd.log")); readErr == nil {
-			err = errors.Join(err, os.WriteFile(stem+".log", log, 0o600))
-		}
 		err = errors.Join(err, p.Cleanup())
 	}()
 	p.ExtraEnv = []string{"UNIC_RENDEZVOUS_URL=http://127.0.0.1:1"}

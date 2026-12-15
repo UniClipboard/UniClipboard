@@ -13,20 +13,6 @@ import (
 	"github.com/uniclipboard/unic/tools/bench/internal/sample"
 )
 
-const localLab = `version = 1
-[nodes.a]
-transport = "local"
-[nodes.b]
-transport = "local"
-[suite]
-repetitions = 1
-scenarios = ["pairwise"]
-text_bytes = [1024]
-png_pixels = []
-html_bytes = []
-file_bytes = []
-`
-
 func deviceDependencies(path string) ([]string, error) {
 	info, err := os.Stat(path)
 	if err != nil || !info.Mode().IsRegular() {
@@ -57,10 +43,7 @@ func (r run) sync(ctx context.Context, id, inventory string) (metrics []sample.M
 	}
 	defer func() { err = errors.Join(err, os.RemoveAll(tmp)) }()
 	if local {
-		inventory = filepath.Join(tmp, "lab.toml")
-		if err := os.WriteFile(inventory, []byte(localLab), 0o600); err != nil {
-			return nil, err
-		}
+		inventory = filepath.Join(r.root, "tools", "bench", "engine", "local.toml")
 	} else if !filepath.IsAbs(inventory) || filepath.Base(inventory) != "lab.toml" {
 		return nil, errors.New("expected a frozen device inventory")
 	}

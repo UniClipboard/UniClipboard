@@ -1,6 +1,6 @@
 # 0069 · Unified performance benchmarks for developers and agents
 
-- Status — Accepted on 2026-12-15, pending implementation.
+- Status — Accepted on 2026-12-15, implemented, pending platform and device acceptance.
 - Scope — Engine, Service, Desktop and Sync benchmarks under `tools/bench`.
 - Landing pages — [Desktop benchmarks](../../architecture/desktop-benchmark.md) and [real-machine testing](../../architecture/real-machine-testing.md).
 

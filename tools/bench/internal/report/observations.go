@@ -122,7 +122,11 @@ func compareObservations(a, b *Report, res *CompareResult, budget *BudgetFile) *
 				res.Unassessed = append(res.Unassessed, sc.ID+"/"+name)
 			case failed:
 				row.Assessment = "regression"
-				res.Findings = append(res.Findings, CompareFinding{Severity: SeverityAlert, Scenario: sc.ID, Metric: name, Baseline: fmt.Sprint(x.Median), Candidate: fmt.Sprint(y.Median), Threshold: rule, Message: rule})
+				base, candidate := x.Median, y.Median
+				if usesLatencyTail(row, x, y, limits) {
+					base, candidate = *x.P95, *y.P95
+				}
+				res.Findings = append(res.Findings, CompareFinding{Severity: SeverityAlert, Scenario: sc.ID, Metric: name, Baseline: fmt.Sprint(base), Candidate: fmt.Sprint(candidate), Threshold: rule, Message: rule})
 				res.Verdict = "regression"
 			default:
 				row.Assessment = "within limits"
@@ -139,12 +143,22 @@ func compareObservations(a, b *Report, res *CompareResult, budget *BudgetFile) *
 	return res
 }
 
+func usesLatencyTail(row MetricDiff, x, y Distribution, b ScenarioBudget) bool {
+	_, explicit := b.MetricMax[row.Name]
+	return !explicit && row.Unit == "ms" && x.Count >= 100 && y.Count >= 100 && x.P95 != nil && y.P95 != nil &&
+		!strings.HasPrefix(row.Scenario, "sync.") && row.Scenario != "service.lifecycle"
+}
+
 func assess(row MetricDiff, x, y Distribution, t Thresholds, b ScenarioBudget) (string, bool) {
 	if y.Rounds < 3 || y.HigherBetter {
 		return "", false
 	}
 	if limit, ok := b.MetricMax[row.Name]; ok {
 		return fmt.Sprintf("median <= %g %s", limit, y.Unit), y.Median > limit
+	}
+	limit := nativeLimit(row, b)
+	if limit > 0 && y.Median > limit {
+		return fmt.Sprintf("median <= %g %s", limit, y.Unit), true
 	}
 	if row.Scenario == "service.lifecycle" && row.Name == "warm_status_median_ms" {
 		return "warm overhead <= 50 ms", y.Median-x.Median > 50
@@ -153,7 +167,10 @@ func assess(row MetricDiff, x, y Distribution, t Thresholds, b ScenarioBudget) (
 	case "bytes/round":
 		return "leak slope budget", y.Median > t.LeakSlopeBytesPerRound
 	case "ms":
-		if x.P95 != nil && y.P95 != nil && !strings.HasPrefix(row.Scenario, "sync.") {
+		if usesLatencyTail(row, x, y, b) {
+			if limit := b.MaxLatencyP95Ms[row.Name]; limit > 0 && *y.P95 > limit {
+				return fmt.Sprintf("P95 <= %g ms", limit), true
+			}
 			return fmt.Sprintf("P95 increase <= %g ms", t.LatencyDeltaMs), *y.P95-*x.P95 > t.LatencyDeltaMs
 		}
 	case "%":
@@ -167,7 +184,27 @@ func assess(row MetricDiff, x, y Distribution, t Thresholds, b ScenarioBudget) (
 			}
 		}
 	}
+	if limit > 0 {
+		return fmt.Sprintf("median <= %g %s", limit, y.Unit), false
+	}
 	return "", false
+}
+
+func nativeLimit(row MetricDiff, b ScenarioBudget) float64 {
+	switch row.Unit {
+	case "%":
+		return b.MaxCPUPercent
+	case "bytes/round":
+		return b.MaxLeakSlopeBytesPerRound
+	case "bytes":
+		if strings.Contains(row.Name, "footprint") || strings.Contains(row.Name, "private_working_set") {
+			if strings.Contains(row.Name, "peak_") || strings.HasSuffix(row.Name, "_peak_bytes") {
+				return float64(b.MaxPeakPrimaryMemoryBytes)
+			}
+			return float64(b.MaxPrimaryMemoryBytes)
+		}
+	}
+	return 0
 }
 
 func observationMarkdown(r *Report) string {

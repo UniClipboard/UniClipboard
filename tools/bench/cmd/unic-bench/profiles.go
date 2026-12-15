@@ -41,7 +41,7 @@ func (p profileFlags) resolve(fs *flag.FlagSet) (string, int, error) {
 	}
 }
 
-func (w *workload) configure(profile string, rounds int) {
+func configure(w *workload, profile string, rounds int) {
 	w.Repetitions = rounds
 	w.Warmups = 1
 	if profile == "quick" {
@@ -57,10 +57,10 @@ func (w *workload) configure(profile string, rounds int) {
 	if profile == "soak" && strings.HasPrefix(w.ID, "desktop.") && w.ID != "desktop.startup" && w.ID != "desktop.audit" && w.ID != "desktop.settings" {
 		w.Dataset = "soak"
 	}
-	w.Window = w.window(profile, &t)
+	w.Window = window(w, profile, &t)
 }
 
-func (w *workload) window(profile string, t *scenarios.Timings) string {
+func window(w *workload, profile string, t *scenarios.Timings) string {
 	switch w.ID {
 	case "desktop.idle", "desktop.lightweight", "service.idle":
 		steady := t.BgSteady.String()

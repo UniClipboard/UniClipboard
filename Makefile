@@ -155,7 +155,7 @@ BENCH_ARCH ?= arm64
 
 .PHONY: bench-mac bench-unicd-image bench-unicd-memory-gate bench-desktop-idle-memory bench-win-vm bench-compare bench-html
 bench-mac:
-	go run ./tools/bench/cmd/unic-bench run \
+	./bench run \
 		--suite "$(BENCH_SUITE)" \
 		--track "$(BENCH_TRACK)" \
 		$(if $(BENCH_DATASET),--dataset "$(BENCH_DATASET)") \
@@ -164,7 +164,7 @@ bench-mac:
 		--output "$(or $(BENCH_OUT),.build/bench/mac-$(BENCH_PROFILE))"
 
 bench-unicd-image:
-	go run ./tools/bench/cmd/unic-bench run \
+	./bench run \
 		--suite "unicd-image,unicd-image-paired" \
 		--track "production" \
 		--profile "$(BENCH_PROFILE)" \
@@ -198,7 +198,7 @@ bench-win-vm:
 
 bench-compare:
 	test -n "$(BASE)" && test -n "$(CAND)"
-	go run ./tools/bench/cmd/unic-bench compare "$(BASE)" "$(CAND)" $(if $(BUDGET),--budget "$(BUDGET)") $(BENCH_COMPARE_FLAGS)
+	./bench compare "$(BASE)" "$(CAND)" $(if $(BUDGET),--budget "$(BUDGET)") $(BENCH_COMPARE_FLAGS)
 
 bench-html:
 	@bash -euo pipefail -c ' \
@@ -225,7 +225,7 @@ bench-html:
 		for f in "$${files[@]}"; do \
 			args+=(--in "$$f"); \
 		done; \
-		go run ./tools/bench/cmd/unic-bench "$${args[@]}" \
+		./bench "$${args[@]}" \
 	'
 
 # Compare the working tree to the start of the Engine rewrite, or BASE.
@@ -242,10 +242,10 @@ arch-check:
 
 .PHONY: bench-engine
 bench-engine:
-	python3 tools/bench/engine/run.py --candidate "$(or $(BENCH_CANDIDATE),HEAD)" \
-		$(if $(BENCH_BASE),--base "$(BENCH_BASE)") --rounds "$(or $(BENCH_ROUNDS),3)" \
-		$(if $(BENCH_OUT),--out "$(BENCH_OUT)")
+	./bench $(if $(BENCH_BASE),compare engine --base "$(BENCH_BASE)",run engine) \
+		--candidate "$(or $(BENCH_CANDIDATE),HEAD)" --repetitions "$(or $(BENCH_ROUNDS),3)" \
+		$(if $(BENCH_OUT),--output "$(BENCH_OUT)")
 
 .PHONY: bench-engine-sync
 bench-engine-sync:
-	go run ./e2e/real run --suite sync $(if $(LAB),--lab "$(LAB)",--lab tools/bench/engine/local.toml --allow-shared-hosts) $(if $(BENCH_OUT),--out "$(BENCH_OUT)")
+	./bench run $(if $(LAB),sync.devices --inventory "$(LAB)",sync.local) $(if $(BENCH_OUT),--output "$(BENCH_OUT)")

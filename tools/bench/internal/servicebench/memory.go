@@ -98,7 +98,13 @@ func (r run) images(ctx context.Context, id string) ([]sample.Metric, error) {
 		opts.Track = track
 		opts.OutputDir = filepath.Join(r.out, string(track))
 		rep, err := scenarios.Run(ctx, opts)
-		if err != nil || rep == nil || rep.Track != string(track) || len(rep.Scenarios) != 1 || !rep.ClipboardIntegrity.Available || !rep.ClipboardIntegrity.Unchanged {
+		if rep != nil && !rep.ClipboardIntegrity.Available {
+			return nil, errors.New("clipboard sequence unavailable: " + string(track))
+		}
+		if rep != nil && !rep.ClipboardIntegrity.Unchanged {
+			return nil, errors.New("clipboard sequence changed during image measurement: " + string(track))
+		}
+		if err != nil || rep == nil || rep.Track != string(track) || len(rep.Scenarios) != 1 {
 			return nil, errors.New("incomplete image run: " + string(track))
 		}
 		name, daemon := "production", "unicd"

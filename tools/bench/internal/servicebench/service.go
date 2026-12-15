@@ -14,21 +14,8 @@ func (r run) lifecycle(ctx context.Context, bin string) ([]sample.Metric, error)
 	if r.profile == "soak" {
 		repeats = 90
 	}
-	overlay, err := r.overlay("e2e/cli/lifecycle_bench_test.go",
-		[2]string{`baseDir, candDir := os.Getenv("UNIC_BENCH_BASE"), os.Getenv("UNIC_BENCH_CAND")`, `candDir := os.Getenv("UNIC_BENCH_CAND")`},
-		[2]string{`baseDir == "" || `, ""},
-		[2]string{`base := warm(baseDir, "warm-base")`, ""},
-		[2]string{`if cand-base > warmOverheadMax {
-		t.Errorf("warm status overhead %s exceeds %s (baseline %s, candidate %s)", cand-base, warmOverheadMax, base, cand)
-	}`, ""},
-		[2]string{`"baseline":      map[string]any{"commit": "clean HEAD checkout", "warm_status_median_ms": base.Milliseconds(), "cold_status": "not available: the command failed without a running service"},`, ""},
-		[2]string{"repeatCold        = 30", "repeatCold = " + strconv.Itoa(repeats)},
-		[2]string{", same toolchain on both sides", ""})
-	if err != nil {
-		return nil, err
-	}
-	env := []string{"UNIC_E2E=1", "UNIC_E2E_BIN=" + bin, "UNIC_BENCH_CAND=" + bin, "UNIC_E2E_ARTIFACTS=" + r.out}
-	if err := r.command(ctx, env, "go", "test", "-mod=readonly", overlay, "-run", "^TestServiceLifecycleResources$", "-count=1", "./e2e/cli"); err != nil {
+	env := []string{"UNIC_E2E=1", "UNIC_E2E_BIN=" + bin, "UNIC_BENCH_CAND=" + bin, "UNIC_BENCH_SINGLE_REPEATS=" + strconv.Itoa(repeats), "UNIC_E2E_ARTIFACTS=" + r.out}
+	if err := r.command(ctx, env, "go", "test", "-mod=readonly", "-run", "^TestServiceLifecycleResources$", "-count=1", "./e2e/cli"); err != nil {
 		return nil, err
 	}
 	var receipt struct{ Candidate map[string]int64 }
@@ -51,18 +38,8 @@ func (r run) lifecycle(ctx context.Context, bin string) ([]sample.Metric, error)
 
 func (r run) audit(ctx context.Context, bin string) ([]sample.Metric, error) {
 	const pkg = "tools/bench/cmd/unic-audit-service-bench"
-	overlay, err := r.overlay(pkg+"/main.go",
-		[2]string{`baselineDir == "" || currentDir == "" || offPath == ""`, `currentDir == ""`},
-		[2]string{`{"pre-audit", filepath.Join(baselineDir, "unic"), filepath.Join(baselineDir, "unicd")},
-		{"current-off", filepath.Join(currentDir, "unic"), offPath},`, ""},
-		[2]string{`if log, readErr := os.ReadFile(filepath.Join(p.HomeDir, "bench-unicd.log")); readErr == nil {
-			err = errors.Join(err, os.WriteFile(stem+".log", log, 0o600))
-		}`, ""})
-	if err != nil {
-		return nil, err
-	}
 	program := filepath.Join(bin, "audit")
-	if err := r.command(ctx, nil, "go", "build", "-mod=readonly", overlay, "-o", program, "./"+pkg); err != nil {
+	if err := r.command(ctx, nil, "go", "build", "-mod=readonly", "-o", program, "./"+pkg); err != nil {
 		return nil, err
 	}
 	n, q := 400, 50
@@ -73,7 +50,7 @@ func (r run) audit(ctx context.Context, bin string) ([]sample.Metric, error) {
 		n, q = 1200, 150
 	}
 	dir := filepath.Join(r.out, "audit")
-	if err := r.command(ctx, nil, program, "--current-bin", bin, "--output", dir, "--rounds", "1", "--submissions", strconv.Itoa(n), "--queries", strconv.Itoa(q)); err != nil {
+	if err := r.command(ctx, nil, program, "--current-only", "--current-bin", bin, "--output", dir, "--rounds", "1", "--submissions", strconv.Itoa(n), "--queries", strconv.Itoa(q)); err != nil {
 		return nil, err
 	}
 	var receipt struct {

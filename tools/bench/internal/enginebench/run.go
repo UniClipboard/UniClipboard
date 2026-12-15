@@ -74,12 +74,7 @@ func (r run) execute(ctx context.Context, log, dir, name string, args ...string)
 
 // Run returns raw observations. All profiles preserve the fixture's inner
 // sample counts. The caller controls warm-up and repetition across processes.
-func Run(ctx context.Context, root, out, id, profile, _ string) ([]sample.Metric, error) {
-	switch profile {
-	case "quick", "standard", "soak":
-	default:
-		return nil, fmt.Errorf("unknown profile %q", profile)
-	}
+func Run(ctx context.Context, root, out, id, binDir string) ([]sample.Metric, error) {
 	var test string
 	var extra []string
 	switch id {
@@ -98,13 +93,24 @@ func Run(ctx context.Context, root, out, id, profile, _ string) ([]sample.Metric
 	default:
 		return nil, fmt.Errorf("unknown Engine workload %q", id)
 	}
-	dir, err := os.MkdirTemp(out, "build-")
-	if err != nil {
+	// Each source owns three binaries. The general Engine probe is shared by
+	// commit, selection, subscription and contention. Never cache a process.
+	binary := "engine"
+	if id == "engine.lifecycle" || id == "engine.retention" {
+		binary = id
+	}
+	r := run{root, out, filepath.Join(binDir, binary)}
+	if _, err := os.Stat(r.binary); os.IsNotExist(err) {
+		if err := os.MkdirAll(binDir, 0o700); err != nil {
+			return nil, err
+		}
+		if err := r.build(ctx, id); err != nil {
+			return nil, err
+		}
+	} else if err != nil {
 		return nil, err
 	}
-	defer func() { _ = os.RemoveAll(dir) }()
-	r := run{root, out, filepath.Join(dir, "probe")}
-	if err := r.build(ctx, id); err != nil {
+	if err := r.recordHash(); err != nil {
 		return nil, err
 	}
 	return r.measure(ctx, id, test, extra)
@@ -175,6 +181,10 @@ func (r run) build(ctx context.Context, id string) error {
 	if _, err := r.execute(ctx, "build.log", r.root, "go", args...); err != nil {
 		return err
 	}
+	return nil
+}
+
+func (r run) recordHash() error {
 	f, err := os.Open(r.binary)
 	if err != nil {
 		return err

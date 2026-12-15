@@ -115,30 +115,3 @@ func read(path string, v any) error {
 	}
 	return nil
 }
-
-// Adapt the legacy package-main entry points at build time. Match each edit
-// exactly once so changes to a fixture cannot silently restore extra arms.
-func (r run) overlay(file string, edits ...[2]string) (string, error) {
-	path := filepath.Join(r.root, file)
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return "", err
-	}
-	src := string(b)
-	for _, e := range edits {
-		if strings.Count(src, e[0]) != 1 {
-			return "", errors.New("incompatible benchmark harness: " + file)
-		}
-		src = strings.Replace(src, e[0], e[1], 1)
-	}
-	target := filepath.Join(r.out, "fixture.go.txt")
-	if err := os.WriteFile(target, []byte(src), 0o600); err != nil {
-		return "", err
-	}
-	data, err := json.Marshal(map[string]map[string]string{"Replace": {path: target}})
-	if err != nil {
-		return "", err
-	}
-	overlay := filepath.Join(r.out, "overlay.json")
-	return "-overlay=" + overlay, os.WriteFile(overlay, data, 0o600)
-}

@@ -26,6 +26,9 @@ jq -e '.scenarios | length == 6' "$out/plan.json" >/dev/null
 check soak 0 plan desktop.idle --soak
 jq -e '.scenarios[0].repetitions == 6 and .scenarios[0].dataset=="soak"' "$out/soak.json" >/dev/null
 check conflicting 2 plan engine --quick --soak
+check affected 0 affected --base HEAD --add engine.retention
+jq -e '[.scenarios[].id] | index("engine.retention") != null and index("sync.devices") == null' "$out/affected.json" >/dev/null
+check revision 2 run engine.selection --candidate invalid~benchmark~revision --output "$out"
 check invalid 2 run --suite invalid
 check mismatch 2 run --suite fg-interactive --track production
 check unavailable 4 run sync.devices

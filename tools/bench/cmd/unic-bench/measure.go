@@ -118,6 +118,9 @@ func (r *receipt) runFrozen(ctx context.Context, stderr io.Writer, root, frozen 
 			ref = q.Base
 		}
 		id, err := snapshot.Freeze(ctx, root, filepath.Join(frozen, side), ref)
+		if errors.Is(err, snapshot.ErrRevision) {
+			return &exitError{exitUsage, err}
+		}
 		if err != nil {
 			return err
 		}
@@ -170,7 +173,7 @@ func (q request) measure(ctx context.Context, root, out string, w workload) erro
 	case strings.HasPrefix(w.ID, "desktop."):
 		metrics, err = desktop(ctx, root, out, w, q.Profile)
 	case strings.HasPrefix(w.ID, "engine."):
-		metrics, err = enginebench.Run(ctx, root, out, w.ID, q.Profile, q.Inventory)
+		metrics, err = enginebench.Run(ctx, root, out, w.ID, root+"-bin")
 	default:
 		metrics, err = servicebench.Run(ctx, root, out, w.ID, q.Profile, q.Inventory)
 	}
@@ -192,14 +195,20 @@ func desktop(ctx context.Context, root, out string, w workload, profile string) 
 		return nil, err
 	}
 	rep, err := scenarios.Run(ctx, opts)
+	if rep != nil && !rep.ClipboardIntegrity.Available {
+		return nil, errors.New("clipboard sequence unavailable")
+	}
+	if rep != nil && !rep.ClipboardIntegrity.Unchanged {
+		return nil, errors.New("clipboard sequence changed during desktop measurement")
+	}
 	if err != nil {
-		return nil, err
+		return nil, errors.New("desktop measurement failed, inspect the round report")
 	}
 	expected := len(opts.Datasets)
 	if w.Track == "both" {
 		expected *= 2
 	}
-	if rep == nil || len(rep.Scenarios) != expected || !rep.ClipboardIntegrity.Available || !rep.ClipboardIntegrity.Unchanged {
+	if rep == nil || len(rep.Scenarios) != expected {
 		return nil, errors.New("incomplete desktop or clipboard verification")
 	}
 	mem := "physical_footprint"

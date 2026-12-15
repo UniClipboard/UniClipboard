@@ -54,6 +54,36 @@ def send(repo, n, *items):
     return result
 
 
+def ci_runs(repo, view):
+    return {
+        row["detailsUrl"].split("/runs/")[1].split("/")[0]
+        for row in view["statusCheckRollup"]
+        if row.get("workflowName") == "PR checks"
+        and row.get("detailsUrl", "").startswith(
+            f"https://github.com/{repo}/actions/runs/"
+        )
+    }
+
+
+def ci_run(repo, pr, head, base, runs):
+    require(runs, "missing PR checks")
+    run = max(runs, key=int)
+    facts = json.loads(gh("api", f"repos/{repo}/actions/runs/{run}"))
+    require(
+        facts["head_sha"] == head
+        and facts["path"] == ".github/workflows/pr-checks.yml"
+        and facts["event"] == "pull_request"
+        and any(
+            link["number"] == pr
+            and link["base"]["sha"] == base
+            and link["head"]["sha"] == head
+            for link in facts.get("pull_requests", [])
+        ),
+        "wrong CI run",
+    )
+    return run, facts
+
+
 def wait_ci(repo, pr, head, base):
     # Bind the run to this PR rollup. Never follow the latest workflow on a branch.
     for _ in range(24):
@@ -72,32 +102,11 @@ def wait_ci(repo, pr, head, base):
             view["headRefOid"] == head and view["baseRefOid"] == base,
             "candidate changed",
         )
-        runs = {
-            row["detailsUrl"].split("/runs/")[1].split("/")[0]
-            for row in view["statusCheckRollup"]
-            if row.get("workflowName") == "PR checks"
-            and row.get("detailsUrl", "").startswith(
-                f"https://github.com/{repo}/actions/runs/"
-            )
-        }
+        runs = ci_runs(repo, view)
         if runs:
             break
         time.sleep(5)
-    require(runs, "missing PR checks")
-    run = max(runs, key=int)
-    facts = json.loads(gh("api", f"repos/{repo}/actions/runs/{run}"))
-    require(
-        facts["head_sha"] == head
-        and facts["path"] == ".github/workflows/pr-checks.yml"
-        and facts["event"] == "pull_request"
-        and any(
-            link["number"] == pr
-            and link["base"]["sha"] == base
-            and link["head"]["sha"] == head
-            for link in facts.get("pull_requests", [])
-        ),
-        "wrong CI run",
-    )
+    run, facts = ci_run(repo, pr, head, base, runs)
     if facts["status"] != "completed":
         try:
             code = subprocess.run(
@@ -171,9 +180,8 @@ def language_policy(repo, candidate, checks):
     )
 
 
-def policies(repo, candidate):
-    checks = checks_with_requirements(repo, candidate, gh)
-    skips = {
+def conditional_skips(checks):
+    return {
         row["name"]: dict(
             policy="Conditional GitHub Actions jobs",
             reason="Job condition excluded this change or event",
@@ -185,6 +193,11 @@ def policies(repo, candidate):
         and ((row.get("checkSuite") or {}).get("app") or {}).get("slug")
         == "github-actions"
     }
+
+
+def policies(repo, candidate):
+    checks = checks_with_requirements(repo, candidate, gh)
+    skips = conditional_skips(checks)
     if any(
         row.get("name") == "CodeQL"
         and row.get("isRequired") is False
@@ -356,53 +369,18 @@ def execute(repo, args):
                 skips=c["skips"],
             ),
         )
-        state = inspect(read_issue(repo, n))["state"]
-    require(
-        state["phase"] == "verified"
-        and all(state["candidate"][k] == c[k] for k in ("pr", "head", "base")),
-        "inspect confirmed gate history",
-    )
-    if not args.merge:
-        return dict(number=n, phase="verified", budget=usage)
-    c = state["candidate"]
-
-    def current():
-        return json.loads(
-            gh(
-                "pr",
-                "view",
-                str(args.pr),
-                "--repo",
-                repo,
-                "--json",
-                "state,mergeCommit",
-            )
-        )
-
-    if current()["state"] == "OPEN":
-        fresh = inspect(read_issue(repo, n))
+    elif state["phase"] == "verified":
         require(
-            fresh["state"] == state
-            and not fresh["holds"]
-            and not any(fresh["drift"].values()),
-            "issue changed",
+            all(state["candidate"][k] == c[k] for k in ("pr", "head", "base")),
+            "wrong candidate",
         )
-        validate_pr(repo, n, c, "approve", {})
-        gh(
-            "pr",
-            "merge",
-            str(args.pr),
-            "--repo",
-            repo,
-            "--squash",
-            "--match-head-commit",
-            head,
+        approval = next(e for e in reversed(history) if e["action"] == "approve")
+        send(
+            repo, n, {k: approval[k] for k in ("v", "id", "revision", "action", "data")}
         )
-    merged = current()
-    require(merged["state"] == "MERGED", "integration pending")
-    # Re-read conditional jobs at integration without waiting for a specific job.
-    extra = {k: v for k, v in policies(repo, c).items() if k not in c["skips"]}
-    data = dict(commit=merged["mergeCommit"]["oid"], generation=generation, skips=extra)
-    validate_pr(repo, n, c, "merge", data)
-    result = send(repo, n, event(n, state["revision"], "merge", **data))
-    return dict(result, budget=usage)
+    state = inspect(read_issue(repo, n))["state"]
+    require(
+        state["phase"] == "merged" and state["prs"]["l1"]["pr"] == args.pr,
+        "inspect integration or manual approval",
+    )
+    return dict(number=n, phase="merged", budget=usage)

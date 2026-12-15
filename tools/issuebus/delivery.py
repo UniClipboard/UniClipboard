@@ -2,7 +2,7 @@
 
 import json
 from devloop import gh, pages
-from shared import linked_prs_for_issue
+from shared import linked_prs_for_issue, merge_level
 from lifecycle import require, skip_policies
 
 
@@ -150,6 +150,44 @@ query($owner:String!, $name:String!, $number:Int!) {
   }
 }
 """
+
+
+def decision(repo, state, verifier):
+    c = state["candidate"]
+    path = f"repos/{repo}/pulls/{c['pr']}"
+    pr = json.loads(gh("api", path))
+    require(
+        pr["head"]["sha"] == c["head"] and pr["base"]["ref"] == "main", "changed PR"
+    )
+    require(
+        (pr["head"]["repo"] or {}).get("full_name", "").casefold() == repo.casefold(),
+        "foreign PR",
+    )
+    files = pages(path + "/files?per_page=100")
+    require(0 < len(files) == pr["changed_files"] <= 3000, "incomplete PR files")
+    paths = {row["filename"] for row in files}
+    require(len(paths) == len(files), "duplicate PR file")
+    paths.update(
+        row["previous_filename"] for row in files if row["status"] == "renamed"
+    )
+    floor = state["level"]
+    if state["independent"] or len(state["required"]) > 1 or state["channels"]:
+        floor = max(floor, "L2")
+    if pr["head"]["ref"].startswith("release/"):
+        floor = "L3"
+    level = merge_level(paths, floor)
+    if level == "L2":
+        verifier = verifier.casefold()
+        require(
+            verifier
+            not in {
+                pr["user"]["login"].casefold(),
+                c["author"].casefold(),
+                state["owner"].casefold(),
+            },
+            "independent Gate 3 required",
+        )
+    return level
 
 
 def validate_pr(repo, number, candidate, action, data, read=gh, list_open=pages):

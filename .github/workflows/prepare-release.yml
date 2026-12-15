@@ -663,7 +663,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.REPO_BOT_TOKEN }}
         run: |
-          python3 tools/release/prepare_release.py merge-daily-alpha \
+          python3 -B tools/issuebus/integration.py daily-alpha \
             --repo "$GITHUB_REPOSITORY" \
             --pr "$PR_URL" \
             --branch "$BRANCH" \

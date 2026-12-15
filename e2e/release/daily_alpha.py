@@ -139,7 +139,7 @@ print(json.dumps(result))
     ]
     data["pr"] = {"headRefOid": head, "headRefName": branch, "baseRefName": "main", "state": "OPEN",
                   "isDraft": False, "isCrossRepository": False, "reviewDecision": ""}
-    merge = (sys.executable, str(TOOL), "merge-daily-alpha", "--repo", REPO, "--pr", pr,
+    merge = (sys.executable, str(ROOT / "tools/issuebus/integration.py"), "daily-alpha", "--repo", REPO, "--pr", pr,
              "--branch", branch, "--head", head, "--base", "main")
 
     for field, invalid, message in (("conclusion", "failure", "concluded failure"),

@@ -70,6 +70,37 @@ successful delivery of that task after the block and successful completion of it
 device access. Without a verifiable condition, leave the blocker in place.
 Decision, visual and manual holds always require explicit resolution.
 
+## Merge policy
+
+DevLoop owns automatic merging. Submit Gate 4 `approve` only when ready to ship.
+It triggers integration in the same serialized workflow, including for a batch.
+CI completion, labels and a local claim cannot trigger a merge.
+
+Set `data.level` on `create` to the minimum level required by the task.
+The default is L0. Preview the diff with
+`python3 -B tools/issuebus/shared.py check-escalation --base origin/main --level L0`.
+Exit 3 selects the standard lane. The writer reads the full PR file list from
+GitHub and includes both paths of each rename. Use the highest applicable level.
+
+| Level | Scope | After technical approval |
+|---|---|---|
+| L0 | Allowlisted docs and translations | Automatic |
+| L1 | Small local fixes in one directory | Automatic |
+| L2 | Cross-directory, app, internal SDK, UI, multiple outcomes, release channels, explicit independence or at least eight paths | Automatic after a separate authorized GitHub user submits Gate 3. The PR author, Gate 2 submitter and owner cannot verify. |
+| L3 | Contracts, decisions, public SDK, security, dependencies, workflow controls, release branches or at least 25 paths | Use planning and Gate 1. Wait for explicit human approval and manual merge. A human administrator confirms the approved head in `merge.data.human_approval` and records the actual commit. |
+
+The release workflow calls the same entry for Daily Alpha. Its standing approval
+covers only the prepared Desktop, Android or iOS Alpha candidate after PR and
+release checks. An issue cannot opt into this exception.
+
+For automatic integration, use a ready same-repository PR to main. Resolve holds,
+dependencies, requested changes and projection drift. The writer verifies PR checks
+for the exact head and base before the repository bot submits a squash merge.
+Keep the App as the only issue writer. If integration is interrupted, inspect the
+confirmed history and retry the identical approval. If GitHub already merged,
+DevLoop only records the commit. Reconcile any projection drift. Use `merge`
+for manual recording or recovery. Never repeat a completed merge.
+
 ## L1 fast track
 
 Use one fresh worker in a clean branch at the current main commit. Pass only the issue number, reproduction, allowed paths, acceptance command and constraints. Do not inherit the coordinator transcript. Use a fresh eligible issue. Keep the public plan under 500 characters.
@@ -77,7 +108,7 @@ Use one fresh worker in a clean branch at the current main commit. Pass only the
 1. Run `./devloop l1 start NUMBER --plan "Reproduction, invariant and test" --paths FILE ...`. Run once before delegation. The worker receives a compact brief. One serialized App run confirms create, direct readiness and claim. Recover a partial start with identical arguments.
 2. Reproduce the failure. Make the smallest change. Run the relevant checks, escalation check, documentation preflight and docs-site audit. Keep all hooks. Push once and open a ready PR with `Refs #NUMBER` to avoid repeated draft CI. Keep required documentation trailers in the commit and PR. Exclude closing keywords.
 3. Run `./devloop budget NUMBER` before continuing. At 30 calls, one million total tokens or 50,000 uncached input tokens, reduce context to the brief and summary. Reassess scope before further model work. Use a normal handoff if more roles or a new plan are necessary. Missing measurements remain unknown. The budget is advisory. Repeat `--usage-log FILE` for explicit logs. The interval runs from issue creation to closure or the current sample. Calls count distinct usage increases.
-4. Run `./devloop l1 finish NUMBER --pr PR --merge --test COMMAND ARG ...`. Use only a trusted local noninteractive acceptance command. Arguments after `--test` belong to that command. Omit `--merge` to stop at verified. The script checks the actual paths and source revisions, runs local acceptance and follows the PR checks run. It publishes three receipts in one push and confirms check, verify and approve in sequence. Explicit merge uses the exact head. A final App request confirms integration and closes the issue.
+4. Run `./devloop l1 finish NUMBER --pr PR --test COMMAND ARG ...`. Use only a trusted local noninteractive acceptance command. Arguments after `--test` belong to that command. Stop before Gate 4 to defer delivery. The script checks the actual paths and source revisions, runs local acceptance and follows the PR checks run. It publishes three receipts in one push and confirms check, verify and approve in sequence. The same workflow integrates the checked head and records the actual commit.
 5. Resume on exit. On failure, inspect the named run and `summary`. Keep first-failure evidence. For a partial gate batch resume from the confirmed phase using standard requests. A verified retry rechecks the candidate and live prerequisites. A merged retry returns the outcome. Never repeat the merge after integration.
 
 Use the standard lane for contracts, decisions, complex UI, releases, shared ownership, dependencies, multiple outcomes, independent approval or expanded work. The path classifier can escalate a task. It cannot authorize sensitive work. The operator retains responsibility for scope, test quality and merge authorization.
@@ -193,7 +224,7 @@ event and revision before continuing. Use the same envelope with action
 
 | Action | Data and authority |
 |---|---|
-| create | List required outcomes, issue dependencies and release channels. Empty channels permit closure on merge. Use independent verification where required. |
+| create | Set the minimum `level` and list required outcomes, issue dependencies and release channels. Empty channels permit closure on merge. Use independent verification where required. |
 | plan, ready | Enter planning when needed. Supply the accepted plan and Gate 1 evidence on leaving planning. Classify simple work directly as ready. |
 | block, unblock | Specify a single reason from decision, dependency, environment, device, external or visual. Record the scope of a decision before clearing it. |
 | claim, renew, warn, takeover | Declare the required capabilities for claim and takeover when applicable. Subsequent lease operations require the current generation. The authenticated GitHub login owns the lease. |

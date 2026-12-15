@@ -26,7 +26,7 @@ from devloop import (
     merge_recovery,
     read_issue,
 )
-from delivery import validate_pr, publication
+from delivery import decision, validate_pr, publication
 from shared import linked_prs_for_issue, extract_markers, utc_now, format_rfc3339
 from lifecycle import GATES, sha, replay, require, string, transition
 
@@ -115,6 +115,9 @@ def process(issue, request, actor, write, now=None, repo=None):
     previous = next((e for e in history if e["id"] == event["id"]), None)
     if previous is not None:
         require(previous == dict(event, at=previous["at"]), "conflicting request")
+        # A closing reference can land before the writer records the commit.
+        if request["action"] == "approve" and merge_recovery(issue, state):
+            return
         project(issue, write, repo)
         return
     require(
@@ -357,7 +360,25 @@ def main():
                 and scope.get("independent", False) is False,
                 "batch requires L1 scope",
             )
+        if request["action"] in {"verify", "merge", "ready"}:
+            state = replay(events_for(issue))
+            if request["action"] == "ready" and state["phase"] == "triage":
+                require(state["level"] != "L3", "L3 requires an approved plan")
+            if request["action"] == "verify" and state["phase"] == "verifying":
+                decision(repo, state, actor)
+            if request["action"] == "merge" and state["phase"] == "verified":
+                level = decision(repo, state, state["observations"]["3"]["actor"])
+                if level == "L3":
+                    require(
+                        permission["permission"] == "admin"
+                        and request["data"].get("human_approval")
+                        == state["candidate"]["head"],
+                        "maintainer must confirm the approved head",
+                    )
         process(issue, request, actor, write, repo=repo)
+    if requests[-1]["action"] == "approve" and "GITHUB_OUTPUT" in os.environ:
+        with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+            print("integrate=true", file=output)
 
 
 if __name__ == "__main__":

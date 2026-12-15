@@ -1,18 +1,23 @@
 ---
 paths:
-  - engine/peerauth.go
-  - engine/reconnect_catchup.go
-  - engine/relay.go
-  - engine/relay_fleet.go
-  - engine/pairing.go
+  - engine/api/transfers.go
+  - engine/api/devices.go
+  - engine/internal/devices/types.go
+  - engine/internal/devices/handshake.go
+  - engine/internal/devices/record.go
+  - engine/internal/devices/session.go
+  - engine/internal/devices/pairing.go
+  - engine/internal/devices/service.go
+  - engine/internal/delivery/reconnect_catchup.go
+  - engine/internal/delivery/relay_send.go
+  - engine/internal/transport/relay/manager.go
+  - engine/internal/delivery/peer_backend.go
+  - engine/internal/delivery/backend_status.go
+  - engine/internal/policy/service.go
   - engine/devices.go
-  - engine/state.go
   - engine/engine.go
-  - engine/candidates.go
-  - engine/tailcat_host.go
-  - engine/peerproc.go
   - engine/plugins.go
-  - engine/backend_status.go
+  - engine/api/plugins.go
   - internal/store/backend_instances.go
   - app/service/internal/host/bindings.go
   - internal/localapi/bindings.go
@@ -58,8 +63,14 @@ Engine 统一管理“对端是谁、是否被信任、经哪条后端路径可�
 
 ## 现状
 
+The device service projects private records into [public device contracts](../contracts/engine-contract.md#public-data-contracts).
+The SDK returns fresh projections directly. It clones retained subscription
+snapshots on each read. The store and the sync policy evaluator use the same
+`api.BindingSyncPolicy` methods for validation and defaults. Store records keep
+private addresses and authorization revisions out of public projections.
+
 - **身份**：每台设备一把 Ed25519 密钥，首次启动由 Engine 生成，存 `<DataDir>/identity/device.key`（0600，目录 0700）；公钥登记在库的 `meta.identity.public`。DeviceID 由公钥导出（26 字符 base32）。密钥缺失、损坏或与登记不符时启动失败，不会重新生成。与任何传输密钥（如 tailcat 节点密钥）无关。
-- **握手**：插件后端只搬运字节，Hello/转录/签名/验证都在 Engine（`engine/peerauth.go`：`IdentityHello`→`IdentityProve`→`CheckPeer`）。证明绑定后端提供的连接上下文与双方新鲜 nonce；nonce 记忆防重放，握手 60 秒过期、单次使用。同一 ID 配不同公钥、或同一公钥配不同 ID 为 `ErrIdentityConflict`，不覆盖记录。
+- **握手**：插件后端只搬运字节，Hello/转录/签名/验证都在 Engine（`engine/internal/devices/handshake.go`：`IdentityHello`→`IdentityProve`→`CheckPeer`）。证明绑定后端提供的连接上下文与双方新鲜 nonce；nonce 记忆防重放，握手 60 秒过期、单次使用。同一 ID 配不同公钥、或同一公钥配不同 ID 为 `ErrIdentityConflict`，不覆盖记录。
 - **设备与关联**：`devices` 一行一台设备（`pending`/`trusted`/`revoked` 墓碑）；`device_bindings` 一行一条“设备×后端实例”路径（`pending`/`authorized` + 独立 `sync_enabled` 总开关 + 按 `text`/`images`/`files` 分方向的自动化同步/接收策略 `policy`，默认全 `bidirectional`）。握手通过（`recordPeer`）只会建立 `pending` 设备与 `pending` 关联；待批准设备上限 64（`tailcat_host.go`，仅限新设备与回流的墓碑；超限 `CheckPeer` 返回 reject，此时配对码/票据已被消耗）。有效权限 = 设备 `trusted` ∧ 关联 `authorized`（`allowedPeerOn`、`trustRevision`）。单路径 `policy` 仅在后端实例策略范围内收紧自动同步发送与接收，用户显式手动发送忽略该自动化策略；修改 `policy` 只递增 `revision`（CAS）不递增 `auth_revision`，不断开既有会话也不取消在途传输，仅影响之后新开始的传输。
 - **Approval**: `TrustDevice` requires the user-checked fingerprint and returns `identity_mismatch` on mismatch. It does not authorize a binding. The service host's `Node.Approve` calls `ApproveDevice` with the fingerprint, device revision and complete pending binding ID/revision set. One SQLite transaction checks that set before trusting the device and authorizing all bindings. Added, removed, revised or changed bindings invalidate the whole approval. An already trusted device still requires a fingerprint check for new bindings.
 - **Signed Relay profile**. Engine signs the origin, mailbox and delivery token for a specific trusted peer when both sessions negotiate multi-origin support. The receiving Engine verifies the profile using the paired device key and checks that the mailbox derives from that key and origin. The [Relay profile contract](../contracts/hybrid-relay-contract.md#31-信箱标识与路由交换relay_profile) defines the signature.
@@ -72,7 +83,10 @@ Engine 统一管理“对端是谁、是否被信任、经哪条后端路径可�
 
 ## 不变量
 
-- 配对码/票据只用于找到地址并证明“持有本次票据”，不授信：出码方的设备记录只能经 `recordPeer` 以 `pending` 入库，只有 `TrustDevice` + `AuthorizeBinding` 能改（`engine/tailcat_host.go`、`internal/store/devices.go`）。`ticket` 标记不影响授权。
+- Devices matches a retained `PairCandidate` request before looking up the current candidate. A matching replay returns the original operation even after pairing removes the candidate. Changed parameters return `conflict`.
+- Devices checks capacity before saving a new pairing request. Clearing the ignored flag and saving the retry request share one transaction. A failed write leaves the request ID free and publishes no operation. Pairing still requires explicit approval.
+- Hiding a candidate and withdrawing its retry share one transaction. A failed hide preserves the previous choice. Restoring visibility does not restart pairing.
+- 配对码/票据只用于找到地址并证明“持有本次票据”，不授信：出码方的设备记录只能经 `recordPeer` 以 `pending` 入库，只有 `TrustDevice` + `AuthorizeBinding` 能改（`engine/internal/devices/record.go`、`internal/store/devices.go`）。`ticket` 标记不影响授权。
 - 授权必须双方各自批准：本机 Engine 只在本机一侧批准（设备 `trusted` ∧ 关联 `authorized`）后才发放会话；对端是否批准由对端 Engine 决定，后端经 verdict 互换转告（`internal/session/engine.go`），本机 Engine 不独立验证（`remote_accepted` 仅作字段校验），`AwaitingRemoteApproval` 来自后端 `Connect` 结果。
 - **Fingerprint approval**: `TrustDevice` and `ApproveDevice` compare `ExpectedFingerprint` to the locally computed value. An HTTP approval carries `fingerprint`, `revision` and `bindings:[{id,revision}]`. Missing data, invalid JSON and stale revisions fail approval. GUI approval and interactive CLI approval submit the exact snapshot reviewed by the user. The manual `unic device approve <id> '<verified fingerprint>'` command requires the user-supplied fingerprint and reads the pending revisions from the service.
 - `AuthorizeBinding` 要求设备已 `trusted`；`trusted` 设备被 `UnpairDevice` 后不可经发现复活，只能作为新 `pending` 重来。
@@ -89,12 +103,10 @@ Engine 统一管理“对端是谁、是否被信任、经哪条后端路径可�
 | 路径 | 职责 |
 |---|---|
 | `internal/identity` | 密钥文件、DeviceID、指纹、Hello/转录/Proof、PairProof；向量见 identity-v1.json |
-| `engine/peerauth.go` | 握手状态机、attempt、会话与 `PeerEvent` 校验、`pruneSessions` |
-| `engine/pairing.go` | 票据、配对码、`JoinByCode/JoinByTicket`、`dialPeer`、配对操作 |
-| `engine/tailcat_host.go` | `recordPeer`（pending 入库）、`allowedPeerOn` |
-| `engine/devices.go` | 设备/关联 API：Trust、Authorize、SetSync、Remove、Unpair |
-| `engine/candidates.go` | 介绍：`Introduce`、候选列表、配对/忽略、重试 |
-| `engine/peerproc.go` | 向后端实例下发 peers（仅已授权）与 `Introduce` 开关 |
+| `engine/internal/devices/` | 身份打开、握手状态机（`handshake.go`/`session.go`）、待批准记录与权限（`record.go`/`authority.go`）、配对码/票据/候选人/渠道配对（`offers.go`/`pairing.go`/`service.go`） |
+| `engine/api/devices.go` | Device, binding, pairing and channel contracts |
+| `engine/devices.go` | 公开 SDK 的设备、关联、候选人、渠道与配对入口 |
+| `engine/internal/delivery/peer_backend.go`, `backend_status.go` | 向后端实例下发 peers（仅已授权）、`Introduce` 开关与同步后端状态 |
 | `internal/store/devices.go`, `candidates.go` | 设备/关联/候选表与 CAS、墓碑、上限 |
 | `internal/rendezvous` | 配对码服务客户端、票据编码 |
 | `internal/session/engine.go` | tailcat 会话层：握手搬运、介绍收发（`introduceLoop`） |
@@ -200,7 +212,7 @@ Implementation IDs and runtime instance IDs are distinct. The user-approved cont
 
 ### Runtime instance enforcement
 
-`engine/plugins.go` preserves handshake `Spec.ID` while using `PluginInstance.ID` for backend runtime authority and private directories. `engine/backend_status.go` projects local availability. `internal/store/backend_instances.go` atomically fixes implementation ownership and invalidates old instance authorizations when a changed Go configuration loads. The receiver selects a local instance through `JoinRequest.BackendID`; the ticket `be` names its implementation. Issuer redemption still checks the actual issuing instance. Protocol version remains 1.
+`engine/internal/plugins/manager.go` preserves handshake `Spec.ID` while using `api.PluginInstance.ID` for backend runtime authority and private directories. `engine/internal/delivery/backend_status.go` builds the public `api.SyncBackendInfo` snapshot for each assembled instance. `internal/store/backend_instances.go` atomically fixes implementation ownership and invalidates old instance authorizations when a changed Go configuration loads. The receiver selects a local instance through `JoinRequest.BackendID`; the ticket `be` names its implementation. Issuer redemption still checks the actual issuing instance. Protocol version remains 1.
 
 `app/service/internal/host/plugin_settings.go` resolves immutable installations separately from per-instance Schema settings. Desktop exposes these in Plugins, selects a running compatible instance in invite/connect tasks, and displays per-instance history outcomes. `app/service/internal/host/bindings.go` maps per-path pause/remove to the existing Engine CAS/barrier operations. Device details use the same service routes and show one device with multiple paths.
 

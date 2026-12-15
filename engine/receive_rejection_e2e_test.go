@@ -8,33 +8,32 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/uniclipboard/unic/engine/api"
 )
 
 func TestUnavailableHostFileStorageEndToEnd(t *testing.T) {
 	const secretDestination = "/test/missing-downloads"
 	a, b := pairedPair(t, func(o *Options) {
-		o.StoreReceivedFile = func(_ context.Context, _ ReceivedFile) (PersistentFileSource, error) {
+		o.StoreReceivedFile = func(_ context.Context, _ api.ReceivedFile) (api.PersistentFileSource, error) {
 			return nil, errors.New(secretDestination)
 		}
 	})
-	file, err := a.e.ImportContent(bg, ContentInput{Files: []FileInput{fileIn("download.bin", "test")}})
+	file, err := a.e.ImportContent(bg, api.ContentInput{Files: []api.FileInput{fileIn("download.bin", "test")}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = a.e.ReleaseContent(bg, file.LeaseID) }()
-	id, err := submit(a.e, file)
-	if err != nil {
-		t.Fatal(err)
-	}
+	id := commitQueued(t, a.e, file)
 	op := waitSend(t, a.e, id)
-	if op.Outcome != OutcomeFailed || len(op.Targets) != 1 || op.Targets[0].State != TargetFailed ||
-		op.Targets[0].ReceiptStage == ReceiptStageRemoteReceived || op.Targets[0].Error == nil {
+	if op.Outcome != api.OutcomeFailed || len(op.Targets) != 1 || op.Targets[0].State != api.TargetFailed ||
+		op.Targets[0].ReceiptStage == api.ReceiptStageRemoteReceived || op.Targets[0].Error == nil {
 		t.Fatalf("sender received a false acknowledgement: %+v", op)
 	}
 	if err := b.e.FlushAudit(bg); err != nil {
 		t.Fatal(err)
 	}
-	page, err := b.e.ListAuditTraces(bg, AuditListQuery{Origin: "remote", Impact: "failed"})
+	page, err := b.e.ListAuditTraces(bg, api.AuditListQuery{Origin: "remote", Impact: "failed"})
 	if err != nil || len(page.Traces) != 1 || page.Traces[0].HistoryID != "" || len(received(b.e)) != 0 {
 		t.Fatalf("host storage failure should be audited without a history entry: %+v, %v", page, err)
 	}
@@ -62,7 +61,7 @@ func TestReceiverSizeRejectionEndToEnd(t *testing.T) {
 	updateSettings(t, b.e, func(s *Settings) { s.Sync.CrossNetworkFileMaxBytes = 64 })
 
 	// Each file fits the receiver's limit on its own. The batch does not.
-	h, err := a.e.ImportContent(bg, ContentInput{Files: []FileInput{
+	h, err := a.e.ImportContent(bg, api.ContentInput{Files: []api.FileInput{
 		{Name: "first.bin", Size: 32, Reader: strings.NewReader(strings.Repeat("x", 32))},
 		{Name: "second.bin", Size: 33, Reader: strings.NewReader(strings.Repeat("y", 33))},
 	}})
@@ -70,14 +69,11 @@ func TestReceiverSizeRejectionEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = a.e.ReleaseContent(bg, h.LeaseID) }()
-	id, err := submit(a.e, h)
-	if err != nil {
-		t.Fatal(err)
-	}
+	id := commitQueued(t, a.e, h)
 	op := waitSend(t, a.e, id)
-	if op.Outcome != OutcomeFailed || len(op.Targets) != 1 || op.Targets[0].State != TargetDiscarded ||
-		op.Targets[0].ReceiptStage != ReceiptStageRemoteDiscarded || op.Targets[0].Error == nil ||
-		op.Targets[0].Error.Code != CodeLimitExceeded {
+	if op.Outcome != api.OutcomeFailed || len(op.Targets) != 1 || op.Targets[0].State != api.TargetDiscarded ||
+		op.Targets[0].ReceiptStage != api.ReceiptStageRemoteDiscarded || op.Targets[0].Error == nil ||
+		op.Targets[0].Error.Code != api.CodeLimitExceeded {
 		t.Fatalf("sender did not receive the receiver's size rejection: %+v", op)
 	}
 	if got := received(b.e); len(got) != 0 {
@@ -93,7 +89,7 @@ func TestReceiverSizeRejectionEndToEnd(t *testing.T) {
 	if err := b.e.FlushAudit(bg); err != nil {
 		t.Fatal(err)
 	}
-	page, err := b.e.ListAuditTraces(bg, AuditListQuery{Origin: "remote", Impact: "blocked"})
+	page, err := b.e.ListAuditTraces(bg, api.AuditListQuery{Origin: "remote", Impact: "blocked"})
 	if err != nil || len(page.Traces) != 1 {
 		t.Fatalf("receiver rejection audit trace missing: page=%+v err=%v", page, err)
 	}
@@ -107,7 +103,7 @@ func TestReceiverSizeRejectionEndToEnd(t *testing.T) {
 	if len(trace.Steps) != 1 || trace.Steps[0].Type != "receive.rejected" || trace.Steps[0].Status != "blocked" || trace.Steps[0].ReasonCode != "size_limit" {
 		t.Fatalf("receiver audit rejection step is missing: %+v", trace.Steps)
 	}
-	if later := sendText(t, a, b, "after rejection"); later.Outcome != OutcomeSuccess {
+	if later := sendText(t, a, b, "after rejection"); later.Outcome != api.OutcomeSuccess {
 		t.Fatalf("rejection desynchronized the peer session: %+v", later)
 	}
 	waitReceived(t, b.e, 1)
@@ -135,16 +131,13 @@ func TestManagedStorageBudgetEndToEnd(t *testing.T) {
 		o.Settings.Limits.MaxTotalBytes = budget
 		o.Resources.MaxStoredBytes = budget
 	})
-	file, err := a.e.ImportContent(bg, ContentInput{Files: []FileInput{fileIn("cached.bin", strings.Repeat("x", fileBytes))}})
+	file, err := a.e.ImportContent(bg, api.ContentInput{Files: []api.FileInput{fileIn("cached.bin", strings.Repeat("x", fileBytes))}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = a.e.ReleaseContent(bg, file.LeaseID) }()
-	id, err := submit(a.e, file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if op := waitSend(t, a.e, id); op.Outcome != OutcomeSuccess {
+	id := commitQueued(t, a.e, file)
+	if op := waitSend(t, a.e, id); op.Outcome != api.OutcomeSuccess {
 		t.Fatalf("file transfer failed: %+v", op)
 	}
 	received := waitReceived(t, b.e, 1)[0]
@@ -156,8 +149,8 @@ func TestManagedStorageBudgetEndToEnd(t *testing.T) {
 		t.Fatalf("received file bytes were not charged to the managed cache: %+v, %v", cache, err)
 	}
 
-	text := ContentInput{Representations: []RepresentationInput{rep(MimeText, strings.Repeat("y", textBytes))}}
-	if _, err := b.e.ImportContent(bg, text); code(err) != CodeResourceExhausted {
+	text := api.ContentInput{Representations: []api.RepresentationInput{rep(MimeText, strings.Repeat("y", textBytes))}}
+	if _, err := b.e.ImportContent(bg, text); code(err) != api.CodeResourceExhausted {
 		t.Fatalf("expected the shared budget to reject text while the cached file is pinned, got %v", err)
 	}
 	if err := b.e.DismissReceived(bg, received.ReceiptID); err != nil {
@@ -168,11 +161,11 @@ func TestManagedStorageBudgetEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = b.e.ReleaseContent(bg, h.LeaseID) }()
-	result, err := b.e.CommitContent(bg, CommitRequest{RequestID: "shared-storage-e2e", LeaseID: h.LeaseID, LocalOnly: true})
+	result, err := b.e.CommitContent(bg, api.CommitRequest{RequestID: "shared-storage-e2e", LeaseID: h.LeaseID, LocalOnly: true})
 	if err != nil || result.HistoryID == "" {
 		t.Fatalf("local text did not commit after reclaiming cache storage: %+v, %v", result, err)
 	}
-	history, err := b.e.ListHistory(bg, ListHistoryRequest{Limit: 10})
+	history, err := b.e.ListHistory(bg, api.ListHistoryRequest{Limit: 10})
 	if err != nil || len(history.Items) != 1 || history.Items[0].ID != result.HistoryID || history.Items[0].TotalBytes != textBytes {
 		t.Fatalf("history must contain only the replacement text: %+v, %v", history, err)
 	}
@@ -186,7 +179,7 @@ func TestManagedStorageBudgetEndToEnd(t *testing.T) {
 		"received_cache_bytes":    fileBytes,
 		"committed_history_bytes": textBytes,
 		"remaining_cache_bytes":   cache.StoredBytes,
-		"while_pinned_error":      CodeResourceExhausted,
+		"while_pinned_error":      api.CodeResourceExhausted,
 	})
 }
 

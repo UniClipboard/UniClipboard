@@ -11,8 +11,9 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/engine/api/directory"
 	"github.com/uniclipboard/unic/internal/clip"
-	"github.com/uniclipboard/unic/internal/directory"
 	"github.com/uniclipboard/unic/internal/imagecapture"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/localcontent"
@@ -30,7 +31,7 @@ type Clipboard struct {
 	emit   func(api.Event)
 	logf   func(string, ...any)
 	logger *slog.Logger
-	name   func(ctx context.Context, id engine.DeviceID) string
+	name   func(ctx context.Context, id engineapi.DeviceID) string
 	// channelName names an external channel for the event log.
 	channelName func(ctx context.Context, id string) string
 
@@ -43,8 +44,8 @@ type Clipboard struct {
 	blockedCopyID  string
 	uncertainWrite *unconfirmedWrite
 	heldPaths      []string
-	held           engine.LeaseID // lease on the received files now on the clipboard
-	tried          map[engine.ReceiptID]bool
+	held           engineapi.LeaseID // lease on the received files now on the clipboard
+	tried          map[engineapi.ReceiptID]bool
 	initialized    bool
 	restores       map[string]*restoreRecord
 }
@@ -59,7 +60,7 @@ func (c *Clipboard) lost(err error) bool {
 	var ee *engine.Error
 	if errors.As(err, &ee) {
 		switch ee.Code {
-		case engine.CodeConflict, engine.CodeInvalidArgument, engine.CodeInvalidState, engine.CodeSuspended:
+		case engineapi.CodeConflict, engineapi.CodeInvalidArgument, engineapi.CodeInvalidState, engineapi.CodeSuspended:
 			return true
 		}
 	}
@@ -68,7 +69,7 @@ func (c *Clipboard) lost(err error) bool {
 
 // importSnap leases the content of a snapshot. A failed image import must not
 // become an empty observation, because that would advance the native baseline.
-func (c *Clipboard) importSnap(ctx context.Context, s clip.Snapshot) (engine.LeaseID, error) {
+func (c *Clipboard) importSnap(ctx context.Context, s clip.Snapshot) (engineapi.LeaseID, error) {
 	in, closeReaders, err := localcontent.InputWithStaging(s)
 	if err != nil {
 		if hasImagePart(s) {
@@ -85,7 +86,7 @@ func (c *Clipboard) importSnap(ctx context.Context, s clip.Snapshot) (engine.Lea
 		var ee *engine.Error
 		if errors.As(err, &ee) {
 			switch ee.Code {
-			case engine.CodeLimitExceeded, engine.CodeUnsupported, engine.CodeInvalidArgument, engine.CodeSourceChanged:
+			case engineapi.CodeLimitExceeded, engineapi.CodeUnsupported, engineapi.CodeInvalidArgument, engineapi.CodeSourceChanged:
 				c.logf("not syncing the clipboard: %s", ee.Code)
 				return "", nil
 			}
@@ -104,7 +105,7 @@ func hasImagePart(s clip.Snapshot) bool {
 	return false
 }
 
-func (c *Clipboard) release(l engine.LeaseID) {
+func (c *Clipboard) release(l engineapi.LeaseID) {
 	if l != "" {
 		_ = c.e.ReleaseContent(context.Background(), l)
 	}
@@ -112,7 +113,7 @@ func (c *Clipboard) release(l engine.LeaseID) {
 
 // rebase starts a new observation epoch with the clipboard as it is now, which
 // sends nothing. lease, if not empty, is the content of snap already imported.
-func (c *Clipboard) rebase(ctx context.Context, snap clip.Snapshot, lease engine.LeaseID, haveLease bool) error {
+func (c *Clipboard) rebase(ctx context.Context, snap clip.Snapshot, lease engineapi.LeaseID, haveLease bool) error {
 	if !haveLease {
 		l, err := c.importSnap(ctx, snap)
 		if err != nil {
@@ -124,9 +125,9 @@ func (c *Clipboard) rebase(ctx context.Context, snap clip.Snapshot, lease engine
 	return c.rebaseWith(ctx, snap, lease, c.e.ObserveClipboard)
 }
 
-func (c *Clipboard) rebaseWith(ctx context.Context, snap clip.Snapshot, lease engine.LeaseID, observe func(context.Context, engine.Observation) (engine.ObservationResult, error)) error {
+func (c *Clipboard) rebaseWith(ctx context.Context, snap clip.Snapshot, lease engineapi.LeaseID, observe func(context.Context, engineapi.Observation) (engineapi.ObservationResult, error)) error {
 	epoch := "e-" + randID()
-	_, err := observe(ctx, engine.Observation{Epoch: epoch, Sequence: 1, Mode: engine.ObserveBaseline, LeaseID: lease, CopyID: c.copyID(snap)})
+	_, err := observe(ctx, engineapi.Observation{Epoch: epoch, Sequence: 1, Mode: engineapi.ObserveBaseline, LeaseID: lease, CopyID: c.copyID(snap)})
 	if err != nil {
 		c.epoch = ""
 		return err
@@ -154,7 +155,7 @@ func (c *Clipboard) observeCaptureBlock(ctx context.Context, copyID, marker stri
 	// Advance the observation without a content lease. Keep any clipboard file
 	// lease until a readable snapshot confirms which files remain in use.
 	c.seq++
-	if _, err := c.e.ObserveClipboard(ctx, engine.Observation{Epoch: c.epoch, Sequence: c.seq, Mode: engine.ObserveChange}); err != nil {
+	if _, err := c.e.ObserveClipboard(ctx, engineapi.Observation{Epoch: c.epoch, Sequence: c.seq, Mode: engineapi.ObserveChange}); err != nil {
 		if c.lost(err) {
 			c.epoch = ""
 		}
@@ -162,9 +163,9 @@ func (c *Clipboard) observeCaptureBlock(ctx context.Context, copyID, marker stri
 	}
 	c.seen, c.seenCopyID, c.blockedCopyID = "", copyID, copyID
 	if recorder, ok := c.e.(interface {
-		RecordCaptureBlock(context.Context, engine.CaptureBlockReport) (string, error)
+		RecordCaptureBlock(context.Context, engineapi.CaptureBlockReport) (string, error)
 	}); ok {
-		_, _ = recorder.RecordCaptureBlock(ctx, engine.CaptureBlockReport{OSMarker: marker})
+		_, _ = recorder.RecordCaptureBlock(ctx, engineapi.CaptureBlockReport{OSMarker: marker})
 	}
 }
 
@@ -272,8 +273,8 @@ func (c *Clipboard) observeSnapshotLocked(ctx context.Context, s clip.Snapshot) 
 	}
 	defer c.release(lease)
 	c.seq++
-	res, err := c.e.ObserveClipboard(ctx, engine.Observation{
-		Epoch: c.epoch, Sequence: c.seq, Mode: engine.ObserveChange, LeaseID: lease,
+	res, err := c.e.ObserveClipboard(ctx, engineapi.Observation{
+		Epoch: c.epoch, Sequence: c.seq, Mode: engineapi.ObserveChange, LeaseID: lease,
 		CopyID: copyID, LocalOnly: localOnly,
 	})
 	switch {
@@ -281,7 +282,7 @@ func (c *Clipboard) observeSnapshotLocked(ctx context.Context, s clip.Snapshot) 
 		c.seen, c.seenCopyID = h, s.CopyID
 		c.failedCopyID = ""
 		c.uncertainWrite = nil
-		if res.Disposition == engine.DispSubmitted {
+		if res.Disposition == engineapi.DispSubmitted {
 			c.emit(api.Event{Kind: "sent", Info: describe(s)})
 		}
 	case c.lost(err):
@@ -339,7 +340,7 @@ func (c *Clipboard) tryApply(ctx context.Context) {
 	if err != nil || len(rs) == 0 {
 		return
 	}
-	live := map[engine.ReceiptID]bool{}
+	live := map[engineapi.ReceiptID]bool{}
 	for _, r := range rs {
 		live[r.ReceiptID] = true
 	}
@@ -348,14 +349,14 @@ func (c *Clipboard) tryApply(ctx context.Context) {
 			delete(c.tried, id)
 		}
 	}
-	i := slices.IndexFunc(rs, func(candidate engine.ReceivedContent) bool {
+	i := slices.IndexFunc(rs, func(candidate engineapi.ReceivedContent) bool {
 		return !candidate.AutoApplySuperseded
 	})
 	if i < 0 {
 		return
 	}
 	r := rs[i]
-	if r.ApplyState != engine.ApplyAvailable || c.tried[r.ReceiptID] {
+	if r.ApplyState != engineapi.ApplyAvailable || c.tried[r.ReceiptID] {
 		return
 	}
 	c.tried[r.ReceiptID] = true
@@ -369,13 +370,13 @@ func (c *Clipboard) tryApply(ctx context.Context) {
 	if c.epoch == "" || blocked != c.blockedCopyID || c.uncertainWrite != nil || (epoch != "" && (epoch != c.epoch || sequence != c.seq)) {
 		return
 	}
-	tk, err := c.e.BeginApply(ctx, engine.ApplyRequest{ReceiptID: r.ReceiptID, ExpectedEpoch: c.epoch, ExpectedSequence: c.seq, Automatic: true})
+	tk, err := c.e.BeginApply(ctx, engineapi.ApplyRequest{ReceiptID: r.ReceiptID, ExpectedEpoch: c.epoch, ExpectedSequence: c.seq, Automatic: true})
 	if err != nil {
 		if c.lost(err) {
 			c.epoch = ""
 		}
 		var ee *engine.Error
-		if !errors.As(err, &ee) || (ee.Code != engine.CodeSyncDisabled && ee.Code != engine.CodeConflict) {
+		if !errors.As(err, &ee) || (ee.Code != engineapi.CodeSyncDisabled && ee.Code != engineapi.CodeConflict) {
 			c.logf("not applying received content: %v", asCode(err))
 		}
 		return
@@ -400,13 +401,13 @@ func (c *Clipboard) tryApply(ctx context.Context) {
 // result with what was read back as baseline, so the write does not bounce
 // back. It returns the applied content category on success. The ticket is
 // closed either way. c.mu held.
-func (c *Clipboard) writeTicket(ctx context.Context, tk engine.ApplyTicket, trigger string) (string, bool) {
+func (c *Clipboard) writeTicket(ctx context.Context, tk engineapi.ApplyTicket, trigger string) (string, bool) {
 	started := time.Now()
-	outcome, reason := engine.ApplyOutcomeFailed, "snapshot_failed"
+	outcome, reason := engineapi.ApplyOutcomeFailed, "snapshot_failed"
 	if c.logger != nil {
 		defer func() {
 			level := slog.LevelDebug
-			if outcome == engine.ApplyOutcomeFailed {
+			if outcome == engineapi.ApplyOutcomeFailed {
 				level = slog.LevelWarn
 			}
 			c.logger.Log(ctx, level, "desktop.clipboard_apply", "trigger", trigger,
@@ -416,7 +417,7 @@ func (c *Clipboard) writeTicket(ctx context.Context, tk engine.ApplyTicket, trig
 	snap, hasFiles, err := c.snapshotOf(ctx, tk)
 	defer snap.ReleaseOriginalImages()
 	if err != nil {
-		_ = c.e.ReportApplyResult(ctx, engine.ApplyResult{Token: tk.Token, Outcome: engine.ApplyOutcomeFailed, ErrorCode: "write_failed"})
+		_ = c.e.ReportApplyResult(ctx, engineapi.ApplyResult{Token: tk.Token, Outcome: engineapi.ApplyOutcomeFailed, ErrorCode: "write_failed"})
 		c.release(tk.LeaseID)
 		return "", false
 	}
@@ -426,11 +427,11 @@ func (c *Clipboard) writeTicket(ctx context.Context, tk engine.ApplyTicket, trig
 		((marker != "" || c.blockedCopyID != "") && current.CopyID != c.blockedCopyID)
 	current.ReleaseOriginalImages()
 	if conflict {
-		outcome, reason = engine.ApplyOutcomeDeferred, "prewrite_changed"
+		outcome, reason = engineapi.ApplyOutcomeDeferred, "prewrite_changed"
 		if readErr != nil {
 			reason = "prewrite_read_failed"
 		}
-		_ = c.e.ReportApplyResult(ctx, engine.ApplyResult{Token: tk.Token, Outcome: engine.ApplyOutcomeDeferred, ErrorCode: "conflict"})
+		_ = c.e.ReportApplyResult(ctx, engineapi.ApplyResult{Token: tk.Token, Outcome: engineapi.ApplyOutcomeDeferred, ErrorCode: "conflict"})
 		c.release(tk.LeaseID)
 		if readErr == nil {
 			c.tickLocked(ctx)
@@ -442,9 +443,9 @@ func (c *Clipboard) writeTicket(ctx context.Context, tk engine.ApplyTicket, trig
 		c.logf("write clipboard: %v", asCode(writeErr))
 		reason = "native_write_failed"
 		if expected != "" {
-			outcome = engine.ApplyOutcomeDeferred
+			outcome = engineapi.ApplyOutcomeDeferred
 		}
-		_ = c.e.ReportApplyResult(ctx, engine.ApplyResult{Token: tk.Token, Outcome: outcome, ErrorCode: "write_failed"})
+		_ = c.e.ReportApplyResult(ctx, engineapi.ApplyResult{Token: tk.Token, Outcome: outcome, ErrorCode: "write_failed"})
 		c.release(tk.LeaseID)
 		c.tickLocked(ctx)
 		return "", false
@@ -477,13 +478,13 @@ func (c *Clipboard) writeTicket(ctx context.Context, tk engine.ApplyTicket, trig
 	base, err := c.importSnap(ctx, back)
 	if err != nil {
 		reason = "baseline_import_failed"
-		_ = c.e.ReportApplyResult(ctx, engine.ApplyResult{Token: tk.Token, Outcome: engine.ApplyOutcomeFailed, ErrorCode: "unavailable"})
+		_ = c.e.ReportApplyResult(ctx, engineapi.ApplyResult{Token: tk.Token, Outcome: engineapi.ApplyOutcomeFailed, ErrorCode: "unavailable"})
 		c.epoch = ""
 		return "", false
 	}
 	c.seq++
-	err = c.e.ReportApplyResult(ctx, engine.ApplyResult{
-		Token: tk.Token, Outcome: engine.ApplyOutcomeApplied, BaselineLeaseID: base,
+	err = c.e.ReportApplyResult(ctx, engineapi.ApplyResult{
+		Token: tk.Token, Outcome: engineapi.ApplyOutcomeApplied, BaselineLeaseID: base,
 		Epoch: c.epoch, Sequence: c.seq, CopyID: written,
 	})
 	c.release(base)
@@ -491,18 +492,18 @@ func (c *Clipboard) writeTicket(ctx context.Context, tk engine.ApplyTicket, trig
 		// The user copied something while we wrote, or the engine voided the
 		// ticket. Look at the clipboard as it really is.
 		reason = "apply_result_rejected"
-		_ = c.e.ReportApplyResult(ctx, engine.ApplyResult{Token: tk.Token, Outcome: engine.ApplyOutcomeFailed, ErrorCode: "conflict"})
+		_ = c.e.ReportApplyResult(ctx, engineapi.ApplyResult{Token: tk.Token, Outcome: engineapi.ApplyOutcomeFailed, ErrorCode: "conflict"})
 		c.epoch = ""
 		return "", false
 	}
 	c.seen, c.seenCopyID = back.ObservationHash(), back.CopyID
 	c.blockedCopyID = ""
-	outcome, reason = engine.ApplyOutcomeApplied, ""
+	outcome, reason = engineapi.ApplyOutcomeApplied, ""
 	return describe(snap), true
 }
 
-func (c *Clipboard) endUnverifiedApply(ctx context.Context, ticket engine.ApplyTicket, snap, back clip.Snapshot, readErr error) {
-	_ = c.e.ReportApplyResult(ctx, engine.ApplyResult{Token: ticket.Token, Outcome: engine.ApplyOutcomeFailed, ErrorCode: "conflict"})
+func (c *Clipboard) endUnverifiedApply(ctx context.Context, ticket engineapi.ApplyTicket, snap, back clip.Snapshot, readErr error) {
+	_ = c.e.ReportApplyResult(ctx, engineapi.ApplyResult{Token: ticket.Token, Outcome: engineapi.ApplyOutcomeFailed, ErrorCode: "conflict"})
 	paths := snapshotFilePaths(snap)
 	if len(paths) > 0 && (readErr != nil || sameHeldPaths(back, paths)) {
 		// A partly successful write may still have installed file paths.
@@ -535,29 +536,29 @@ func (c *Clipboard) observeAfterUnverifiedWrite(ctx context.Context, back clip.S
 // is applied under the observation protocol, so the write is not taken for a
 // new copy; unlike it, nothing is synced and no record is added.
 type restoreRecord struct {
-	history engine.HistoryID
+	history engineapi.HistoryID
 	at      time.Time
-	result  engine.RestoreSyncResult
+	result  engineapi.RestoreSyncResult
 	err     error
 }
 
 // UseHistory applies an Action result locally. It never triggers restore sync.
-func (c *Clipboard) UseHistory(ctx context.Context, id engine.HistoryID) error {
+func (c *Clipboard) UseHistory(ctx context.Context, id engineapi.HistoryID) error {
 	_, err := c.useHistory(ctx, id, "", false)
 	return err
 }
 
-func (c *Clipboard) RestoreHistory(ctx context.Context, id engine.HistoryID, request string) (engine.RestoreSyncResult, error) {
+func (c *Clipboard) RestoreHistory(ctx context.Context, id engineapi.HistoryID, request string) (engineapi.RestoreSyncResult, error) {
 	return c.useHistory(ctx, id, request, true)
 }
 
-func (c *Clipboard) useHistory(ctx context.Context, id engine.HistoryID, request string, syncRestore bool) (engine.RestoreSyncResult, error) {
+func (c *Clipboard) useHistory(ctx context.Context, id engineapi.HistoryID, request string, syncRestore bool) (engineapi.RestoreSyncResult, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	var out engine.RestoreSyncResult
+	var out engineapi.RestoreSyncResult
 	if syncRestore {
 		if request == "" || len(request) > 128 {
-			return out, &engine.Error{Code: engine.CodeInvalidArgument, Message: "restore request_id is required (at most 128 bytes)"}
+			return out, &engine.Error{Code: engineapi.CodeInvalidArgument, Message: "restore request_id is required (at most 128 bytes)"}
 		}
 		if c.restores == nil {
 			c.restores = map[string]*restoreRecord{}
@@ -570,12 +571,12 @@ func (c *Clipboard) useHistory(ctx context.Context, id engine.HistoryID, request
 		}
 		if old := c.restores[request]; old != nil {
 			if old.history != id {
-				return out, &engine.Error{Code: engine.CodeConflict, Message: "restore request_id already names another item"}
+				return out, &engine.Error{Code: engineapi.CodeConflict, Message: "restore request_id already names another item"}
 			}
 			return old.result, old.err
 		}
 		if len(c.restores) >= 1024 {
-			return out, &engine.Error{Code: engine.CodeResourceExhausted, Message: "restore request cache is full"}
+			return out, &engine.Error{Code: engineapi.CodeResourceExhausted, Message: "restore request cache is full"}
 		}
 	}
 	out, err := c.applyHistory(ctx, id, syncRestore)
@@ -585,13 +586,13 @@ func (c *Clipboard) useHistory(ctx context.Context, id engine.HistoryID, request
 	return out, err
 }
 
-func (c *Clipboard) applyHistory(ctx context.Context, id engine.HistoryID, syncRestore bool) (engine.RestoreSyncResult, error) {
-	var out engine.RestoreSyncResult
+func (c *Clipboard) applyHistory(ctx context.Context, id engineapi.HistoryID, syncRestore bool) (engineapi.RestoreSyncResult, error) {
+	var out engineapi.RestoreSyncResult
 	c.tickLocked(ctx)
 	if c.epoch == "" || c.uncertainWrite != nil {
-		return out, &engine.Error{Code: engine.CodeUnavailable, Message: "the clipboard is not available"}
+		return out, &engine.Error{Code: engineapi.CodeUnavailable, Message: "the clipboard is not available"}
 	}
-	tk, err := c.e.BeginApplyHistory(ctx, engine.ApplyHistoryRequest{HistoryID: id, UserRestore: syncRestore, ExpectedEpoch: c.epoch, ExpectedSequence: c.seq})
+	tk, err := c.e.BeginApplyHistory(ctx, engineapi.ApplyHistoryRequest{HistoryID: id, UserRestore: syncRestore, ExpectedEpoch: c.epoch, ExpectedSequence: c.seq})
 	if err != nil {
 		if c.lost(err) {
 			c.epoch = ""
@@ -601,20 +602,20 @@ func (c *Clipboard) applyHistory(ctx context.Context, id engine.HistoryID, syncR
 	// Hold an independent lease because writeTicket releases text-only tickets.
 	held, err := c.e.RetainContent(ctx, tk.ContentID)
 	if err != nil {
-		_ = c.e.ReportApplyResult(ctx, engine.ApplyResult{Token: tk.Token, Outcome: engine.ApplyOutcomeFailed})
+		_ = c.e.ReportApplyResult(ctx, engineapi.ApplyResult{Token: tk.Token, Outcome: engineapi.ApplyOutcomeFailed})
 		c.release(tk.LeaseID)
 		return out, err
 	}
 	defer c.release(held.LeaseID)
 	if _, ok := c.writeTicket(ctx, tk, "history"); !ok {
-		return out, &engine.Error{Code: engine.CodeUnavailable, Message: "could not write the clipboard"}
+		return out, &engine.Error{Code: engineapi.CodeUnavailable, Message: "could not write the clipboard"}
 	}
-	out.LocalApplied, out.SyncDisposition = true, engine.SyncNotRequested
+	out.LocalApplied, out.SyncDisposition = true, engineapi.SyncNotRequested
 	if syncRestore {
 		result, serr := c.e.SyncRestoredHistory(ctx, tk.Token, held.LeaseID)
 		if serr != nil {
-			out.SyncDisposition = engine.SyncFailed
-			out.SyncError = &engine.Error{Code: engine.CodeUnavailable, Message: "local restore succeeded; sync could not start"}
+			out.SyncDisposition = engineapi.SyncFailed
+			out.SyncError = &engineapi.SyncError{Code: engineapi.CodeUnavailable, Message: "local restore succeeded; sync could not start"}
 			return out, nil
 		}
 		out = result
@@ -624,7 +625,7 @@ func (c *Clipboard) applyHistory(ctx context.Context, id engine.HistoryID, syncR
 
 // snapshotOf reads the ticket's content into a snapshot for the clipboard.
 // Files win over the text some file managers put next to them.
-func (c *Clipboard) snapshotOf(ctx context.Context, tk engine.ApplyTicket) (s clip.Snapshot, hasFiles bool, err error) {
+func (c *Clipboard) snapshotOf(ctx context.Context, tk engineapi.ApplyTicket) (s clip.Snapshot, hasFiles bool, err error) {
 	h, err := c.e.RetainContent(ctx, tk.ContentID)
 	if err != nil {
 		return s, false, err
@@ -632,42 +633,12 @@ func (c *Clipboard) snapshotOf(ctx context.Context, tk engine.ApplyTicket) (s cl
 	defer c.release(h.LeaseID)
 	for _, p := range h.Content.Parts {
 		if p.MIME == directory.MIME {
-			provider, ok := c.e.(interface {
-				DirectoryPaths(context.Context, engine.LeaseID) ([]string, error)
-			})
-			if !ok {
-				return s, false, &engine.Error{Code: engine.CodeUnsupported, Message: "directory apply unavailable"}
-			}
-			var paths []string
-			if host, ok := c.e.(interface {
-				DirectoryReferences(context.Context, engine.LeaseID) ([]string, error)
-			}); ok {
-				refs, err := host.DirectoryReferences(ctx, tk.LeaseID)
-				if err != nil {
-					return s, false, err
-				}
-				for _, ref := range refs {
-					path, err := desktopFilePath(ref)
-					if err != nil {
-						return s, false, err
-					}
-					paths = append(paths, path)
-				}
-			}
-			if len(paths) == 0 {
-				paths, err = provider.DirectoryPaths(ctx, tk.LeaseID)
-			}
-			if err != nil {
-				return s, false, err
-			}
-			for _, path := range paths {
-				s.Files = append(s.Files, clip.File{Name: filepath.Base(path), Path: path})
-			}
-			return s, true, nil
+			s.Files, err = c.directoryFiles(ctx, tk.LeaseID)
+			return s, err == nil, err
 		}
 	}
 	for _, p := range h.Content.Parts {
-		if p.Kind != engine.PartFile {
+		if p.Kind != engineapi.PartFile {
 			continue
 		}
 		var path string
@@ -710,9 +681,44 @@ func (c *Clipboard) snapshotOf(ctx context.Context, tk engine.ApplyTicket) (s cl
 		s.Parts = append(s.Parts, clip.Part{Format: p.MIME, Data: data})
 	}
 	if s.Empty() {
-		return s, false, &engine.Error{Code: engine.CodeUnsupported, Message: "nothing to write to the clipboard"}
+		return s, false, &engine.Error{Code: engineapi.CodeUnsupported, Message: "nothing to write to the clipboard"}
 	}
 	return s, false, nil
+}
+
+func (c *Clipboard) directoryFiles(ctx context.Context, lease engineapi.LeaseID) (files []clip.File, err error) {
+	provider, ok := c.e.(interface {
+		DirectoryPaths(context.Context, engineapi.LeaseID) ([]string, error)
+	})
+	if !ok {
+		return nil, &engine.Error{Code: engineapi.CodeUnsupported, Message: "directory apply unavailable"}
+	}
+	var paths []string
+	if host, ok := c.e.(interface {
+		DirectoryReferences(context.Context, engineapi.LeaseID) ([]string, error)
+	}); ok {
+		refs, err := host.DirectoryReferences(ctx, lease)
+		if err != nil {
+			return nil, err
+		}
+		for _, ref := range refs {
+			path, err := desktopFilePath(ref)
+			if err != nil {
+				return nil, err
+			}
+			paths = append(paths, path)
+		}
+	}
+	if len(paths) == 0 {
+		paths, err = provider.DirectoryPaths(ctx, lease)
+	}
+	if err != nil {
+		return nil, err
+	}
+	for _, path := range paths {
+		files = append(files, clip.File{Name: filepath.Base(path), Path: path})
+	}
+	return files, nil
 }
 
 // Send puts s on the clipboard on behalf of the user (CLI, GUI) and sends it
@@ -742,15 +748,17 @@ func (c *Clipboard) Send(ctx context.Context, s clip.Snapshot) error {
 	if lease == "" {
 		return nil // nothing the engine can carry: the clipboard is set, nothing to send
 	}
-	_, err = c.e.SubmitContent(ctx, engine.SubmitRequest{RequestID: engine.RequestID("send-" + randID()), LeaseID: lease, Origin: engine.OriginExplicit})
-	var ee *engine.Error
-	switch {
-	case err == nil:
-		c.emit(api.Event{Kind: "sent", Info: describe(back)})
-	case errors.As(err, &ee) && (ee.Code == engine.CodeNoTargets || ee.Code == engine.CodeSyncDisabled):
-		// Set locally; there is nobody to send to, or sync is paused.
-	default:
+	op, err := c.e.SubmitClipboard(ctx, api.AdapterSubmit{
+		RequestID: engineapi.RequestID("send-" + randID()), LeaseID: lease, Origin: engineapi.OriginExplicit,
+	})
+	if err != nil {
+		if ee, ok := errors.AsType[*engine.Error](err); ok && (ee.Code == engineapi.CodeNoTargets || ee.Code == engineapi.CodeSyncDisabled) {
+			return nil // The local copy succeeded without a transfer.
+		}
 		return err
+	}
+	if op != "" {
+		c.emit(api.Event{Kind: "sent", Info: describe(back)})
 	}
 	return nil
 }
@@ -758,7 +766,7 @@ func (c *Clipboard) Send(ctx context.Context, s clip.Snapshot) error {
 // writeSnapshot writes once and imports the verified baseline. The caller
 // may retain file content immediately after the platform accepts the write.
 // c.mu is held.
-func (c *Clipboard) writeSnapshot(ctx context.Context, s clip.Snapshot, retainFiles func()) (clip.Snapshot, engine.LeaseID, error) {
+func (c *Clipboard) writeSnapshot(ctx context.Context, s clip.Snapshot, retainFiles func()) (clip.Snapshot, engineapi.LeaseID, error) {
 	written, writeErr := writeBoard(c.board, s, "")
 	if retainFiles != nil && (writeErr == nil || written != "") {
 		retainFiles()
@@ -770,7 +778,7 @@ func (c *Clipboard) writeSnapshot(ctx context.Context, s clip.Snapshot, retainFi
 	if err != nil {
 		back.ReleaseOriginalImages()
 		c.observeAfterUnverifiedWrite(ctx, back, err, written, writeErr)
-		return clip.Snapshot{}, "", &engine.Error{Code: engine.CodeUnavailable, Message: "clipboard read-back failed"}
+		return clip.Snapshot{}, "", &engine.Error{Code: engineapi.CodeUnavailable, Message: "clipboard read-back failed"}
 	}
 	if writeErr != nil || marker != "" || !matchesWrittenSnapshot(s, back, written) {
 		if marker != "" {
@@ -779,7 +787,7 @@ func (c *Clipboard) writeSnapshot(ctx context.Context, s clip.Snapshot, retainFi
 			c.observeAfterUnverifiedWrite(ctx, back, nil, written, writeErr)
 		}
 		back.ReleaseOriginalImages()
-		return clip.Snapshot{}, "", &engine.Error{Code: engine.CodeConflict, Message: "clipboard changed during copy"}
+		return clip.Snapshot{}, "", &engine.Error{Code: engineapi.CodeConflict, Message: "clipboard changed during copy"}
 	}
 	c.uncertainWrite = nil
 	lease, err := c.importSnap(ctx, back)
@@ -808,7 +816,7 @@ func (c *Clipboard) Initialize(ctx context.Context) {
 		return
 	}
 	c.initialized = true
-	c.tried = map[engine.ReceiptID]bool{}
+	c.tried = map[engineapi.ReceiptID]bool{}
 	rs, err := c.e.ListReceived(ctx)
 	if err != nil {
 		c.initialized = false
@@ -896,7 +904,7 @@ func sameRepresentation(want, back clip.Part) bool {
 	return size(want) == size(back) && clip.ImageDigest(want.Data, want.SHA256) == clip.ImageDigest(back.Data, back.SHA256)
 }
 
-func (c *Clipboard) IgnoreReceipts(ids []engine.ReceiptID) {
+func (c *Clipboard) IgnoreReceipts(ids []engineapi.ReceiptID) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, id := range ids {

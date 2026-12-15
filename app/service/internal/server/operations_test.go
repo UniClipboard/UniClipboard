@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
@@ -34,17 +35,17 @@ func TestOperationsEndpointPassesFiltersAndSerializesProgress(t *testing.T) {
 		ops: []engine.Operation{{
 			ID:        "op-1",
 			RequestID: "req-1",
-			Kind:      engine.OperationSend,
+			Kind:      engineapi.OperationSend,
 			HistoryID: "hist-1",
-			Phase:     engine.PhaseSending,
+			Phase:     engineapi.PhaseSending,
 			Targets: []engine.TargetStatus{{
-				BackendID:    engine.BackendTailcat,
-				TargetKind:   engine.TargetDevice,
+				BackendID:    engineapi.BackendTailcat,
+				TargetKind:   engineapi.TargetDevice,
 				TargetID:     "dev-b",
 				PeerID:       "dev-b",
-				State:        engine.TargetSending,
-				ReceiptStage: engine.ReceiptStageLocalWritten,
-				Progress: &engine.TransferProgress{
+				State:        engineapi.TargetSending,
+				ReceiptStage: engineapi.ReceiptStageLocalWritten,
+				Progress: &engineapi.TransferProgress{
 					BytesSent:  524288,
 					TotalBytes: 1048576,
 					PartIndex:  0,
@@ -69,7 +70,7 @@ func TestOperationsEndpointPassesFiltersAndSerializesProgress(t *testing.T) {
 		t.Fatalf("got = %+v", got)
 	}
 	tgt := got[0].Targets[0]
-	if tgt.ReceiptStage != engine.ReceiptStageLocalWritten || tgt.Progress == nil || tgt.Progress.BytesSent != 524288 || tgt.Progress.TotalBytes != 1048576 {
+	if tgt.ReceiptStage != engineapi.ReceiptStageLocalWritten || tgt.Progress == nil || tgt.Progress.BytesSent != 524288 || tgt.Progress.TotalBytes != 1048576 {
 		t.Fatalf("target = %+v", tgt)
 	}
 }

@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"log"
 	"log/slog"
@@ -10,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/internal/rendezvous"
 )
 
@@ -59,7 +62,7 @@ func assertNone(t *testing.T, sinks map[string]string, secrets map[string]string
 func TestClipboardBodyOnlyAppearsInContentReads(t *testing.T) {
 	logs, mutate := captureLogs(t)
 	const body = "BODY-SENTINEL-7f3a9c"
-	bad := &fakeBackend{id: "test.bad", pol: allTypes, fail: newErr(CodeUnavailable, "backend unavailable")}
+	bad := &fakeBackend{id: "test.bad", pol: allTypes, fail: fault.New(api.CodeUnavailable, "backend unavailable")}
 	a := newContentNode(t, func(o *Options) { mutate(o); o.extraBackends = append(o.extraBackends, bad) })
 	b := newContentNode(t, mutate)
 	start(t, a)
@@ -75,14 +78,14 @@ func TestClipboardBodyOnlyAppearsInContentReads(t *testing.T) {
 	pairTwo(t, a, b)
 
 	h := importText(t, a.e, body)
-	r, err := a.e.CommitContent(bg, CommitRequest{RequestID: "sentinel", LeaseID: h.LeaseID})
+	r, err := a.e.CommitContent(bg, api.CommitRequest{RequestID: "sentinel", LeaseID: h.LeaseID})
 	if err != nil {
 		t.Fatal(err)
 	}
 	op := waitSend(t, a.e, r.OperationID)
 	waitReceived(t, b.e, 1)
-	hist, _ := a.e.ListHistory(bg, ListHistoryRequest{Limit: 50})
-	histB, _ := b.e.ListHistory(bg, ListHistoryRequest{Limit: 50})
+	hist, _ := a.e.ListHistory(bg, api.ListHistoryRequest{Limit: 50})
+	histB, _ := b.e.ListHistory(bg, api.ListHistoryRequest{Limit: 50})
 	_ = a.e.ReleaseContent(bg, h.LeaseID)
 
 	assertNone(t, map[string]string{
@@ -115,7 +118,7 @@ func TestRealProcessesKeepSecretsOutOfEveryOutput(t *testing.T) {
 			mutate(o)
 			inst := e2eInstance()
 			inst.Process.Env = append(inst.Process.Env, "UNIC_TEST_STDERR="+noise)
-			o.Plugins = []PluginInstance{inst}
+			o.Plugins = []api.PluginInstance{inst}
 		})
 	}
 	na, nb := newNode(), newNode()
@@ -134,25 +137,26 @@ func TestRealProcessesKeepSecretsOutOfEveryOutput(t *testing.T) {
 	if !ok {
 		t.Fatal("cannot parse the ticket")
 	}
-	op, err := nb.e.JoinByTicket(bg, JoinTicketRequest{RequestID: "join", Ticket: tk.Ticket})
+	op, err := nb.e.JoinByTicket(bg, api.JoinTicketRequest{RequestID: "join", Ticket: tk.Ticket})
 	if err != nil {
 		t.Fatal(err)
 	}
-	joined := waitOp(t, nb.e, op, PhaseSucceeded)
+	joined := waitOp(t, nb.e, op, api.PhaseSucceeded)
 	approveDevice(t, na.e, idB)
 	approveDevice(t, nb.e, idA)
 	var sent Operation
 	eventually(t, "delivered", func() bool {
-		id, err := submit(na.e, importText(t, na.e, "hello"))
-		if err != nil {
+		commit, err := commitHandle(na.e, importText(t, na.e, "hello"))
+		if err != nil || commit.Phase != api.SubmissionCommitted || commit.SyncDisposition != api.SyncQueued || commit.OperationID == "" {
 			return false
 		}
+		id := commit.OperationID
 		sent = waitSend(t, na.e, id)
-		return len(sent.Targets) == 1 && sent.Targets[0].State == TargetSent && len(received(nb.e)) > 0
+		return len(sent.Targets) == 1 && sent.Targets[0].State == api.TargetSent && len(received(nb.e)) > 0
 	})
 	// A failed join surfaces its error to the host; it must not echo the address.
-	badOp, _ := nb.e.JoinByTicket(bg, JoinTicketRequest{RequestID: "bad", Ticket: testTicketText()})
-	failed := waitOp(t, nb.e, badOp, PhaseFailed)
+	badOp, _ := nb.e.JoinByTicket(bg, api.JoinTicketRequest{RequestID: "bad", Ticket: testTicketText()})
+	failed := waitOp(t, nb.e, badOp, api.PhaseFailed)
 
 	_ = w.Close()
 	_ = r.SetReadDeadline(time.Now().Add(2 * time.Second)) // a child that inherited the pipe keeps it open
@@ -167,7 +171,7 @@ func TestRealProcessesKeepSecretsOutOfEveryOutput(t *testing.T) {
 	}
 	secrets := map[string]string{
 		"ticket": tk.Ticket, "ticket address": string(parsed.Access), "ticket token": string(parsed.Token),
-		"pairing token (base64)": b64.EncodeToString(parsed.Token),
+		"pairing token (base64)": base64.StdEncoding.EncodeToString(parsed.Token),
 	}
 	assertNone(t, map[string]string{
 		"logs": logs.String(), "events A": drainEvents(t, subA), "events B": drainEvents(t, subB),

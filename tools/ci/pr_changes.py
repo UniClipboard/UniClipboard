@@ -401,15 +401,16 @@ def main() -> int:
     else:
         parser.error("provide --all, --base, or explicit paths")
 
-    flags["unicd_memory"] = flags["headless"] or any(
-        path.removeprefix("./").startswith(("tools/bench/", "plugins/examples/lua/"))
+    bench_changed = any(
+        (path.removeprefix("./") == "bench" or path.removeprefix("./").startswith("tools/bench/"))
         and not is_ignored_doc(path)
         for path in changed
     )
-    flags["desktop_idle_memory"] = flags["desktop_e2e"] or any(
-        path.removeprefix("./").startswith("tools/bench/") and not is_ignored_doc(path)
+    flags["unicd_memory"] = flags["headless"] or bench_changed or any(
+        path.removeprefix("./").startswith("plugins/examples/lua/") and not is_ignored_doc(path)
         for path in changed
     )
+    flags["desktop_idle_memory"] = flags["desktop_e2e"] or bench_changed
 
     if args.merge_group:
         flags.update(dict.fromkeys(MERGE_WORKFLOWS, True) if all_checks else merge_workflows(changed))

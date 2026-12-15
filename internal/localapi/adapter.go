@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/uniclipboard/unic/engine"
+	engapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 )
 
@@ -26,6 +27,16 @@ type AdapterReply struct {
 	Error *engine.Error   `json:"error,omitempty"`
 }
 
+// AdapterSubmit preserves the original submit message field names. A nil
+// selection means broadcast. An explicit empty selection is invalid.
+type AdapterSubmit struct {
+	RequestID  engapi.RequestID
+	LeaseID    engapi.LeaseID
+	Origin     engapi.Origin
+	BackendIDs []engapi.PluginID
+	DeviceIDs  []engapi.DeviceID
+}
+
 // AdapterImport carries the optional clipboard image only on the private
 // import route. Shared clipboard reads and command results omit it.
 type AdapterImport struct {
@@ -36,21 +47,21 @@ type DesktopCommand struct {
 	ID        string           `json:"id"`
 	Kind      string           `json:"kind"`
 	Snapshot  clip.Snapshot    `json:"snapshot,omitempty"`
-	HistoryID engine.HistoryID `json:"history_id,omitempty"`
+	HistoryID engapi.HistoryID `json:"history_id,omitempty"`
 	RequestID string           `json:"request_id,omitempty"`
-	ContentID engine.ContentID `json:"content_id,omitempty"`
+	ContentID engapi.ContentID `json:"content_id,omitempty"`
 }
 type DesktopResult struct {
 	ID       string                   `json:"id"`
 	Snapshot clip.Snapshot            `json:"snapshot,omitempty"`
-	Restore  engine.RestoreSyncResult `json:"restore"`
+	Restore  engapi.RestoreSyncResult `json:"restore"`
 	Sequence uint64                   `json:"sequence,omitempty"`
 	Error    *engine.Error            `json:"error,omitempty"`
 }
 
 // ExternalClipboardObservation is the verified baseline of an API write.
 type ExternalClipboardObservation struct {
-	engine.Observation
+	engapi.Observation
 	ClientWriteID string `json:"client_write_id"`
 }
 

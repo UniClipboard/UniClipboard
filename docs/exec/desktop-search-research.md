@@ -49,7 +49,7 @@ Important fixture limits:
 
 The [history contract](../contracts/history-contract.md) gives Engine sole ownership of history and prohibits a second host-owned search index.
 `HistoryItem` intentionally excludes content, file names and file paths. The current metadata-list contract excludes full-text search and total counts.
-The [Engine query](../../engine/history_types.go), [service DTO](../../internal/localapi/api.go) and [SQLite query](../../internal/store/history.go) support types, origins, all-match tags, one remote device and an absolute time range.
+The [Engine query](../../engine/history.go), [service DTO](../../internal/localapi/api.go) and [SQLite query](../../internal/store/history.go) support types, origins, all-match tags, one remote device and an absolute time range.
 They do not support text, extensions, multiple source alternatives, any-match tags, content-derived previews or exact query counts.
 
 Existing pagination already provides useful semantics: signed opaque cursors, a first-page commit-sequence upper bound and stable `(order_ms, seq)` ordering. It is a live bounded traversal, not a retained database snapshot.

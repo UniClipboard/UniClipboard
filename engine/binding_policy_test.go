@@ -8,16 +8,18 @@ import (
 	"io"
 	"strings"
 	"testing"
+
+	"github.com/uniclipboard/unic/engine/api"
 )
 
-func observeAutoContent(t *testing.T, e *Engine, epoch string, seq uint64, in ContentInput) ObservationResult {
+func observeAutoContent(t *testing.T, e *Engine, epoch string, seq uint64, in api.ContentInput) api.ObservationResult {
 	t.Helper()
 	h, err := e.ImportContent(bg, in)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = e.ReleaseContent(bg, h.LeaseID) }()
-	res, err := e.ObserveClipboard(bg, Observation{Epoch: epoch, Sequence: seq, Mode: ObserveChange, LeaseID: h.LeaseID})
+	res, err := e.ObserveClipboard(bg, api.Observation{Epoch: epoch, Sequence: seq, Mode: api.ObserveChange, LeaseID: h.LeaseID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,12 +28,12 @@ func observeAutoContent(t *testing.T, e *Engine, epoch string, seq uint64, in Co
 
 func startAutoBaseline(t *testing.T, e *Engine, epoch string) {
 	t.Helper()
-	if _, err := e.ObserveClipboard(bg, Observation{Epoch: epoch, Sequence: 1, Mode: ObserveBaseline}); err != nil {
+	if _, err := e.ObserveClipboard(bg, api.Observation{Epoch: epoch, Sequence: 1, Mode: api.ObserveBaseline}); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func readReceiptPart(t *testing.T, e *Engine, rc ReceivedContent, idx int) string {
+func readReceiptPart(t *testing.T, e *Engine, rc api.ReceivedContent, idx int) string {
 	t.Helper()
 	h, err := e.RetainContent(bg, rc.Content.ID)
 	if err != nil {
@@ -81,12 +83,12 @@ func TestBindingPolicyDirectionsAndExplicitBypass(t *testing.T) {
 	}
 
 	// Set A's binding to B: Text=receive_only, Images=send_only, Files=disabled.
-	polAB := BindingSyncPolicy{
-		Text:   SyncDirectionReceiveOnly,
-		Images: SyncDirectionSendOnly,
-		Files:  SyncDirectionDisabled,
+	polAB := api.BindingSyncPolicy{
+		Text:   api.SyncDirectionReceiveOnly,
+		Images: api.SyncDirectionSendOnly,
+		Files:  api.SyncDirectionDisabled,
 	}
-	updated, err := a.e.SetBindingPolicy(bg, SetBindingPolicyRequest{
+	updated, err := a.e.SetBindingPolicy(bg, api.SetBindingPolicyRequest{
 		ID:               bindAB.ID,
 		ExpectedRevision: bindAB.Revision,
 		Policy:           polAB,
@@ -98,23 +100,23 @@ func TestBindingPolicyDirectionsAndExplicitBypass(t *testing.T) {
 		t.Fatalf("updated binding = %+v", updated)
 	}
 	// Decision #3: updating policy does NOT disconnect the existing live session.
-	if updated.Connection != Connected {
+	if updated.Connection != api.Connected {
 		t.Fatalf("live session dropped after SetBindingPolicy: connection=%q", updated.Connection)
 	}
 
 	// CAS conflict and invalid policy rejection.
-	if _, err := a.e.SetBindingPolicy(bg, SetBindingPolicyRequest{ID: bindAB.ID, ExpectedRevision: bindAB.Revision, Policy: polAB}); code(err) != CodeConflict {
+	if _, err := a.e.SetBindingPolicy(bg, api.SetBindingPolicyRequest{ID: bindAB.ID, ExpectedRevision: bindAB.Revision, Policy: polAB}); code(err) != api.CodeConflict {
 		t.Fatalf("stale revision err = %v, want conflict", err)
 	}
-	if _, err := a.e.SetBindingPolicy(bg, SetBindingPolicyRequest{ID: bindAB.ID, ExpectedRevision: updated.Revision, Policy: BindingSyncPolicy{Text: "bad", Images: SyncDirectionBidirectional, Files: SyncDirectionBidirectional}}); code(err) != CodeInvalidArgument {
+	if _, err := a.e.SetBindingPolicy(bg, api.SetBindingPolicyRequest{ID: bindAB.ID, ExpectedRevision: updated.Revision, Policy: api.BindingSyncPolicy{Text: "bad", Images: api.SyncDirectionBidirectional, Files: api.SyncDirectionBidirectional}}); code(err) != api.CodeInvalidArgument {
 		t.Fatalf("invalid policy err = %v, want invalid_argument", err)
 	}
 
 	// 1. Automatic text copy on A is blocked by Text=receive_only (filtered, not sent to B).
-	resText := observeAutoContent(t, a.e, "ep-a", 2, ContentInput{
-		Representations: []RepresentationInput{{MIME: MimeText, Size: 9, Reader: strings.NewReader("auto-text")}},
+	resText := observeAutoContent(t, a.e, "ep-a", 2, api.ContentInput{
+		Representations: []api.RepresentationInput{{MIME: MimeText, Size: 9, Reader: strings.NewReader("auto-text")}},
 	})
-	if resText.Disposition != DispDisabled || resText.OperationID != "" {
+	if resText.Disposition != api.DispDisabled || resText.OperationID != "" {
 		t.Fatalf("auto text result = %+v, want disabled with no operation", resText)
 	}
 	if got := len(received(b.e)); got != 0 {
@@ -122,7 +124,7 @@ func TestBindingPolicyDirectionsAndExplicitBypass(t *testing.T) {
 	}
 
 	// 2. Decision #2: Explicit manual send on A ignores automatic binding policy and delivers text to B!
-	if o := sendText(t, a, b, "explicit-text"); o.Outcome != OutcomeSuccess {
+	if o := sendText(t, a, b, "explicit-text"); o.Outcome != api.OutcomeSuccess {
 		t.Fatalf("explicit send with Text=receive_only failed: %+v", o)
 	}
 	waitReceived(t, b.e, 1)
@@ -132,13 +134,13 @@ func TestBindingPolicyDirectionsAndExplicitBypass(t *testing.T) {
 
 	// 3. Automatic image copy on A IS allowed by Images=send_only.
 	pngBytes := tinyPNG(t, 10, 20, 30)
-	resImg := observeAutoContent(t, a.e, "ep-a", 3, ContentInput{
-		Representations: []RepresentationInput{{MIME: MimePNG, Size: int64(len(pngBytes)), Reader: bytes.NewReader(pngBytes)}},
+	resImg := observeAutoContent(t, a.e, "ep-a", 3, api.ContentInput{
+		Representations: []api.RepresentationInput{{MIME: MimePNG, Size: int64(len(pngBytes)), Reader: bytes.NewReader(pngBytes)}},
 	})
-	if resImg.Disposition != DispSubmitted || resImg.OperationID == "" {
+	if resImg.Disposition != api.DispSubmitted || resImg.OperationID == "" {
 		t.Fatalf("auto image disposition = %+v, want submitted", resImg)
 	}
-	if o := waitSend(t, a.e, resImg.OperationID); o.Outcome != OutcomeSuccess {
+	if o := waitSend(t, a.e, resImg.OperationID); o.Outcome != api.OutcomeSuccess {
 		t.Fatalf("auto image send outcome = %+v", o)
 	}
 	waitReceived(t, b.e, 2)
@@ -148,21 +150,21 @@ func TestBindingPolicyDirectionsAndExplicitBypass(t *testing.T) {
 	//    - Text from B is ALLOWED (Text=receive_only).
 	// Use a distinct image so B dispatches it to A's receive policy.
 	bPNG := tinyPNG(t, 10, 20, 31)
-	resBImg := observeAutoContent(t, b.e, "ep-b", 2, ContentInput{
-		Representations: []RepresentationInput{{MIME: MimePNG, Size: int64(len(bPNG)), Reader: bytes.NewReader(bPNG)}},
+	resBImg := observeAutoContent(t, b.e, "ep-b", 2, api.ContentInput{
+		Representations: []api.RepresentationInput{{MIME: MimePNG, Size: int64(len(bPNG)), Reader: bytes.NewReader(bPNG)}},
 	})
-	if resBImg.Disposition != DispSubmitted {
+	if resBImg.Disposition != api.DispSubmitted {
 		t.Fatalf("B auto image = %+v", resBImg)
 	}
 	_ = waitSend(t, b.e, resBImg.OperationID)
 
-	resBText := observeAutoContent(t, b.e, "ep-b", 3, ContentInput{
-		Representations: []RepresentationInput{{MIME: MimeText, Size: 11, Reader: strings.NewReader("from-b-text")}},
+	resBText := observeAutoContent(t, b.e, "ep-b", 3, api.ContentInput{
+		Representations: []api.RepresentationInput{{MIME: MimeText, Size: 11, Reader: strings.NewReader("from-b-text")}},
 	})
-	if resBText.Disposition != DispSubmitted {
+	if resBText.Disposition != api.DispSubmitted {
 		t.Fatalf("B auto text = %+v", resBText)
 	}
-	if o := waitSend(t, b.e, resBText.OperationID); o.Outcome != OutcomeSuccess {
+	if o := waitSend(t, b.e, resBText.OperationID); o.Outcome != api.OutcomeSuccess {
 		t.Fatalf("B auto text send = %+v", o)
 	}
 	waitReceived(t, a.e, 1)
@@ -171,16 +173,16 @@ func TestBindingPolicyDirectionsAndExplicitBypass(t *testing.T) {
 	}
 
 	// 5. Mixed [Text + PNG] from B to A: A keeps Text and strips PNG per receive policy!
-	resBMixed := observeAutoContent(t, b.e, "ep-b", 4, ContentInput{
-		Representations: []RepresentationInput{
+	resBMixed := observeAutoContent(t, b.e, "ep-b", 4, api.ContentInput{
+		Representations: []api.RepresentationInput{
 			{MIME: MimeText, Size: 10, Reader: strings.NewReader("mixed-text")},
 			{MIME: MimePNG, Size: int64(len(pngBytes)), Reader: bytes.NewReader(pngBytes)},
 		},
 	})
-	if resBMixed.Disposition != DispSubmitted {
+	if resBMixed.Disposition != api.DispSubmitted {
 		t.Fatalf("B mixed = %+v", resBMixed)
 	}
-	if o := waitSend(t, b.e, resBMixed.OperationID); o.Outcome != OutcomeSuccess {
+	if o := waitSend(t, b.e, resBMixed.OperationID); o.Outcome != api.OutcomeSuccess {
 		t.Fatalf("B mixed send = %+v", o)
 	}
 	waitReceived(t, a.e, 2)
@@ -190,8 +192,8 @@ func TestBindingPolicyDirectionsAndExplicitBypass(t *testing.T) {
 	}
 
 	// 6. Upper-layer ceiling: disabling Images at backend level cannot be bypassed by binding bidirectional.
-	updateSettings(t, a.e, policy(BackendTailcat, func(p *BackendSyncPolicy) { p.Images = false }))
-	if _, err := a.e.SetBindingPolicy(bg, SetBindingPolicyRequest{
+	updateSettings(t, a.e, policy(api.BackendTailcat, func(p *api.BackendSyncPolicy) { p.Images = false }))
+	if _, err := a.e.SetBindingPolicy(bg, api.SetBindingPolicyRequest{
 		ID:               bindAB.ID,
 		ExpectedRevision: updated.Revision,
 		Policy:           DefaultBindingSyncPolicy(),
@@ -199,21 +201,21 @@ func TestBindingPolicyDirectionsAndExplicitBypass(t *testing.T) {
 		t.Fatal(err)
 	}
 	pngBytes2 := tinyPNG(t, 90, 80, 70)
-	resCeil := observeAutoContent(t, a.e, "ep-a", 4, ContentInput{
-		Representations: []RepresentationInput{{MIME: MimePNG, Size: int64(len(pngBytes2)), Reader: bytes.NewReader(pngBytes2)}},
+	resCeil := observeAutoContent(t, a.e, "ep-a", 4, api.ContentInput{
+		Representations: []api.RepresentationInput{{MIME: MimePNG, Size: int64(len(pngBytes2)), Reader: bytes.NewReader(pngBytes2)}},
 	})
-	if resCeil.Disposition != DispDisabled || resCeil.OperationID != "" {
+	if resCeil.Disposition != api.DispDisabled || resCeil.OperationID != "" {
 		t.Fatalf("backend ceiling bypassed: res=%+v", resCeil)
 	}
 
 	// 7. Subsequent new transfer after policy update takes effect immediately on the same connection.
-	resNext := observeAutoContent(t, a.e, "ep-a", 5, ContentInput{
-		Representations: []RepresentationInput{{MIME: MimeText, Size: 10, Reader: strings.NewReader("after-edit")}},
+	resNext := observeAutoContent(t, a.e, "ep-a", 5, api.ContentInput{
+		Representations: []api.RepresentationInput{{MIME: MimeText, Size: 10, Reader: strings.NewReader("after-edit")}},
 	})
-	if resNext.Disposition != DispSubmitted {
+	if resNext.Disposition != api.DispSubmitted {
 		t.Fatalf("text after reset to bidirectional = %+v", resNext)
 	}
-	if o := waitSend(t, a.e, resNext.OperationID); o.Outcome != OutcomeSuccess {
+	if o := waitSend(t, a.e, resNext.OperationID); o.Outcome != api.OutcomeSuccess {
 		t.Fatalf("send after reset = %+v", o)
 	}
 	waitReceived(t, b.e, 3)

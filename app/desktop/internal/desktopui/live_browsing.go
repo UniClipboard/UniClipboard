@@ -6,7 +6,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -68,7 +68,7 @@ func (l *liveState) browseRange(d *viewState, first, last, total int) {
 // append one page. Newer reads start at the closest retained checkpoint.
 // Reconciliation starts a fresh traversal and locates a surviving old anchor.
 // It retains only one bounded window even while scanning a distant anchor.
-func readHistoryWindow(ctx context.Context, client *api.Client, q engine.HistorySearchRequest, more, previous bool, offset, target int, anchors []string, points []historyCheckpoint, revision uint64) (api.HistorySearchPage, int, []historyCheckpoint, error) {
+func readHistoryWindow(ctx context.Context, client *api.Client, q engineapi.HistorySearchRequest, more, previous bool, offset, target int, anchors []string, points []historyCheckpoint, revision uint64) (api.HistorySearchPage, int, []historyCheckpoint, error) {
 	var out api.HistorySearchPage
 	start := 0
 	if more {
@@ -81,12 +81,7 @@ func readHistoryWindow(ctx context.Context, client *api.Client, q engine.History
 	wanted := offset
 	if previous {
 		wanted = max(0, (offset-50)/50*50)
-		for _, p := range points {
-			if p.offset <= wanted {
-				start = p.offset
-				q.Cursor = p.cursor
-			}
-		}
+		start, q.Cursor = historyWindowStart(points, wanted, q.Cursor)
 	} else {
 		points = nil
 	}
@@ -106,11 +101,8 @@ func readHistoryWindow(ctx context.Context, client *api.Client, q engine.History
 		out.HistoryRevision = page.HistoryRevision
 		out.IndexIncomplete = out.IndexIncomplete || page.IndexIncomplete
 		out.EvaluatedAtMs = page.EvaluatedAtMs
-		if !found {
-			found = slices.ContainsFunc(page.Hits, func(h api.HistorySearchHit) bool { return slices.Contains(anchors, h.Item.ID) })
-			if found {
-				wanted = start
-			}
+		if !found && slices.ContainsFunc(page.Hits, func(h api.HistorySearchHit) bool { return slices.Contains(anchors, h.Item.ID) }) {
+			found, wanted = true, start
 		}
 		if found && start >= wanted {
 			out.Hits = append(out.Hits, page.Hits...)
@@ -127,4 +119,13 @@ func readHistoryWindow(ctx context.Context, client *api.Client, q engine.History
 		}
 		q.Cursor = page.NextCursor
 	}
+}
+
+func historyWindowStart(points []historyCheckpoint, wanted int, cursor string) (int, string) {
+	for _, point := range slices.Backward(points) {
+		if point.offset <= wanted {
+			return point.offset, point.cursor
+		}
+	}
+	return 0, cursor
 }

@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
@@ -395,7 +396,7 @@ func runSubmit(ctx context.Context, c *api.Client, args []string) error {
 	if err != nil {
 		return err
 	}
-	if out.Phase == engine.SubmissionProcessing {
+	if out.Phase == engineapi.SubmissionProcessing {
 		out, err = c.WaitSubmission(ctx, *request, func(stage string) {
 			if stage != "" {
 				fmt.Fprintln(os.Stderr, stage)

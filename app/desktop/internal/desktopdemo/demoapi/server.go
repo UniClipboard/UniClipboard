@@ -14,6 +14,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	"github.com/uniclipboard/unic/internal/observability"
@@ -36,15 +37,15 @@ type Server struct {
 	seedTags        []string
 	candidates      []api.Candidate
 	backends        []api.SyncBackendInfo
-	traces          []engine.AuditTraceDetail
-	availability    engine.AuditAvailability
+	traces          []engineapi.AuditTraceDetail
+	availability    engineapi.AuditAvailability
 	plugins         []api.PluginInfo
 	pluginSettings  map[string]api.PluginSettings
 	marketplace     api.PluginMarketplace
 	levels          observability.LogLevelState
 	token           api.ExternalAPIToken
 	update          api.DesktopUpdateStatus
-	submissions     map[engine.RequestID]engine.SubmissionResult
+	submissions     map[engineapi.RequestID]engine.SubmissionResult
 	operations      []engine.Operation
 	nextID          uint64
 }
@@ -53,8 +54,8 @@ func New(data fixtures.Data, quickMode string) *Server {
 	s := &Server{
 		mux: http.NewServeMux(), misses: map[string]struct{}{}, routes: map[string]struct{}{},
 		subscribers: map[chan api.Event]struct{}{}, started: time.Now(), disconnected: quickMode == "disconnected",
-		historyRevision: 1, submissions: map[engine.RequestID]engine.SubmissionResult{},
-		availability: engine.AuditAvailability{Status: "ready", RetentionDays: 30, QueueCapacity: 256, DiskBytes: 840 << 10, DiskLimitBytes: 20 << 20},
+		historyRevision: 1, submissions: map[engineapi.RequestID]engine.SubmissionResult{},
+		availability: engineapi.AuditAvailability{Status: "ready", RetentionDays: 30, QueueCapacity: 256, DiskBytes: 840 << 10, DiskLimitBytes: 20 << 20},
 	}
 	s.seed(data, quickMode)
 	s.registerHistory()
@@ -186,9 +187,9 @@ func fail(w http.ResponseWriter, status int, message string) {
 	err := api.ErrorBody{Error: message}
 	switch status {
 	case http.StatusNotFound:
-		err.Reason = string(engine.CodeNotFound)
+		err.Reason = string(engineapi.CodeNotFound)
 	case http.StatusConflict:
-		err.Reason = string(engine.CodeConflict)
+		err.Reason = string(engineapi.CodeConflict)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)

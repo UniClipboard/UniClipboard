@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/plugin"
 )
 
@@ -132,7 +133,7 @@ func TestContentProcessE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	marker := filepath.Join(dir, "admitted")
-	e, err := engine.New(ctx, engine.Options{DataDir: dir, Plugins: []engine.PluginInstance{{Process: &engine.PluginProcess{Path: exe, SHA256: hex.EncodeToString(digest[:]), Spec: actor{}.Spec(), Args: []string{"-test.run=^$"}, Env: []string{"UNIC_ACTION_E2E_HELPER=1", "UNIC_ACTION_ADMISSION_FILE=" + marker}}}}})
+	e, err := engine.New(ctx, engine.Options{DataDir: dir, Plugins: []engineapi.PluginInstance{{Process: &engineapi.PluginProcess{Path: exe, SHA256: hex.EncodeToString(digest[:]), Spec: actor{}.Spec(), Args: []string{"-test.run=^$"}, Env: []string{"UNIC_ACTION_E2E_HELPER=1", "UNIC_ACTION_ADMISSION_FILE=" + marker}}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,12 +152,12 @@ func TestContentProcessE2E(t *testing.T) {
 	blob := bytes.Repeat([]byte{0, 1, 2, 255}, 600000)
 	cases := []struct {
 		name string
-		in   engine.ContentInput
+		in   engineapi.ContentInput
 		data []byte
 	}{
-		{"text", engine.ContentInput{Representations: []engine.RepresentationInput{{MIME: engine.MimeText, Reader: bytes.NewReader([]byte("synthetic")), Size: 9}}}, []byte("synthetic")},
-		{"image", engine.ContentInput{Representations: []engine.RepresentationInput{{MIME: "image/png", Reader: bytes.NewReader(img.Bytes()), Size: int64(img.Len())}}}, img.Bytes()},
-		{"files", engine.ContentInput{Files: []engine.FileInput{{Name: "large.bin", Reader: bytes.NewReader(blob), Size: int64(len(blob))}, {Name: "empty.txt", Reader: bytes.NewReader(nil), Size: 0}}}, blob},
+		{"text", engineapi.ContentInput{Representations: []engineapi.RepresentationInput{{MIME: engine.MimeText, Reader: bytes.NewReader([]byte("synthetic")), Size: 9}}}, []byte("synthetic")},
+		{"image", engineapi.ContentInput{Representations: []engineapi.RepresentationInput{{MIME: "image/png", Reader: bytes.NewReader(img.Bytes()), Size: int64(img.Len())}}}, img.Bytes()},
+		{"files", engineapi.ContentInput{Files: []engineapi.FileInput{{Name: "large.bin", Reader: bytes.NewReader(blob), Size: int64(len(blob))}, {Name: "empty.txt", Reader: bytes.NewReader(nil), Size: 0}}}, blob},
 	}
 	receipts := map[string]string{}
 	var actionAuditVerified bool
@@ -171,11 +172,11 @@ func TestContentProcessE2E(t *testing.T) {
 					t.Error(err)
 				}
 			}()
-			src, err := e.CommitContent(ctx, engine.CommitRequest{RequestID: engine.RequestID("source-" + tc.name), LeaseID: h.LeaseID})
+			src, err := e.CommitContent(ctx, engineapi.CommitRequest{RequestID: engineapi.RequestID("source-" + tc.name), LeaseID: h.LeaseID})
 			if err != nil {
 				t.Fatal(err)
 			}
-			req := engine.RunActionRequest{RequestID: engine.RequestID("hash-" + tc.name), Key: "example.content/hash", HistoryID: src.HistoryID}
+			req := engineapi.RunActionRequest{RequestID: engineapi.RequestID("hash-" + tc.name), Key: "example.content/hash", HistoryID: src.HistoryID}
 			result, err := e.RunAction(ctx, req)
 			if err != nil {
 				t.Fatal(err)
@@ -185,7 +186,7 @@ func TestContentProcessE2E(t *testing.T) {
 				t.Fatal("idempotency failed", err)
 			}
 			item, err := e.GetItem(ctx, result.HistoryID)
-			if err != nil || item.Origin.Kind != engine.OriginKindAction {
+			if err != nil || item.Origin.Kind != engineapi.OriginKindAction {
 				t.Fatal("result origin", err)
 			}
 			lease, err := e.RetainHistoryContent(ctx, result.HistoryID)
@@ -218,9 +219,9 @@ func TestContentProcessE2E(t *testing.T) {
 			}
 			receipts[tc.name] = want
 			if tc.name == "text" {
-				slow := engine.RunActionRequest{RequestID: "timeout", Key: "example.content/wait", HistoryID: src.HistoryID}
+				slow := engineapi.RunActionRequest{RequestID: "timeout", Key: "example.content/wait", HistoryID: src.HistoryID}
 				failed, err := e.RunAction(ctx, slow)
-				if !hasCode(err, engine.CodeTimeout) || failed.HistoryID != "" {
+				if !hasCode(err, engineapi.CodeTimeout) || failed.HistoryID != "" {
 					t.Fatal("deadline must return timeout", err)
 				}
 				if err := os.Remove(marker); err != nil {
@@ -235,24 +236,24 @@ func TestContentProcessE2E(t *testing.T) {
 				go func() { _, err := e.RunAction(child, slow); done <- err }()
 				waitAdmission(t, ctx, marker)
 				stop()
-				if err := <-done; !hasCode(err, engine.CodeCancelled) {
+				if err := <-done; !hasCode(err, engineapi.CodeCancelled) {
 					t.Fatal("caller cancellation", err)
 				}
-				if _, err = e.RunAction(ctx, slow); !hasCode(err, engine.CodeCancelled) {
+				if _, err = e.RunAction(ctx, slow); !hasCode(err, engineapi.CodeCancelled) {
 					t.Fatal("admitted cancellation must be cached", err)
 				}
 				if markerBytes, err := os.ReadFile(marker); err != nil || string(markerBytes) != "waitcancel" {
 					t.Fatal("synthetic external effect must survive local cancellation", err)
 				}
-				link, err := e.RunAction(ctx, engine.RunActionRequest{RequestID: "url", Key: "example.content/url", HistoryID: src.HistoryID})
+				link, err := e.RunAction(ctx, engineapi.RunActionRequest{RequestID: "url", Key: "example.content/url", HistoryID: src.HistoryID})
 				if err != nil {
 					t.Fatal(err)
 				}
 				if err := e.FlushAudit(ctx); err != nil {
 					t.Fatal(err)
 				}
-				sourceTrace := auditedHistory(t, ctx, e, src.HistoryID)
-				childTrace := auditedHistory(t, ctx, e, link.HistoryID)
+				sourceTrace := auditedHistory(ctx, t, e, src.HistoryID)
+				childTrace := auditedHistory(ctx, t, e, link.HistoryID)
 				if !childTrace.ParentTraceAvailable || childTrace.Trace.ParentTraceID != sourceTrace.Trace.TraceID {
 					t.Fatal("committed Action result lost its source trace")
 				}
@@ -277,7 +278,7 @@ func TestContentProcessE2E(t *testing.T) {
 				if linked != 1 || cancelled != 1 || replayed != 1 {
 					t.Fatalf("Action audit lineage/outcome/replay counts = %d/%d/%d", linked, cancelled, replayed)
 				}
-				for _, trace := range []engine.AuditTraceDetail{sourceTrace, childTrace} {
+				for _, trace := range []engineapi.AuditTraceDetail{sourceTrace, childTrace} {
 					data, err := json.Marshal(trace)
 					if err != nil || bytes.Contains(data, []byte(syntheticResultURL)) || bytes.Contains(data, []byte(marker)) {
 						t.Fatal("private Action material entered audit", err)
@@ -294,20 +295,20 @@ func TestContentProcessE2E(t *testing.T) {
 	}
 
 	t.Run("early-close-and-cancel-preserve-process", func(t *testing.T) {
-		var files []engine.FileInput
+		var files []engineapi.FileInput
 		for i := 0; i < 16; i++ {
-			files = append(files, engine.FileInput{Name: fmt.Sprintf("part-%d", i), Reader: bytes.NewReader(blob), Size: int64(len(blob))})
+			files = append(files, engineapi.FileInput{Name: fmt.Sprintf("part-%d", i), Reader: bytes.NewReader(blob), Size: int64(len(blob))})
 		}
-		h, err := e.ImportContent(ctx, engine.ContentInput{Files: files})
+		h, err := e.ImportContent(ctx, engineapi.ContentInput{Files: files})
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer func() { _ = e.ReleaseContent(ctx, h.LeaseID) }()
-		src, err := e.CommitContent(ctx, engine.CommitRequest{RequestID: "sixteen-parts", LeaseID: h.LeaseID})
+		src, err := e.CommitContent(ctx, engineapi.CommitRequest{RequestID: "sixteen-parts", LeaseID: h.LeaseID})
 		if err != nil {
 			t.Fatal(err)
 		}
-		readPID := func(id engine.HistoryID) string {
+		readPID := func(id engineapi.HistoryID) string {
 			t.Helper()
 			h, err := e.RetainHistoryContent(ctx, id)
 			if err != nil {
@@ -327,12 +328,12 @@ func TestContentProcessE2E(t *testing.T) {
 			}
 			return string(b)
 		}
-		first, err := e.RunAction(ctx, engine.RunActionRequest{RequestID: "first-pid", Key: "example.content/pid", HistoryID: src.HistoryID})
+		first, err := e.RunAction(ctx, engineapi.RunActionRequest{RequestID: "first-pid", Key: "example.content/pid", HistoryID: src.HistoryID})
 		if err != nil {
 			t.Fatal(err)
 		}
 		pid := readPID(first.HistoryID)
-		closeResult, err := e.RunAction(ctx, engine.RunActionRequest{RequestID: "early-close", Key: "example.content/close", HistoryID: src.HistoryID})
+		closeResult, err := e.RunAction(ctx, engineapi.RunActionRequest{RequestID: "early-close", Key: "example.content/close", HistoryID: src.HistoryID})
 		if err != nil {
 			t.Fatal("closing parts must release host slots", err)
 		}
@@ -344,18 +345,18 @@ func TestContentProcessE2E(t *testing.T) {
 		}
 		child, stop := context.WithCancel(ctx)
 		defer stop()
-		request := engine.RunActionRequest{RequestID: "blocked-cancel", Key: "example.content/blocked", HistoryID: src.HistoryID, CancelOnContext: true}
+		request := engineapi.RunActionRequest{RequestID: "blocked-cancel", Key: "example.content/blocked", HistoryID: src.HistoryID, CancelOnContext: true}
 		done := make(chan error, 1)
 		go func() { _, err := e.RunAction(child, request); done <- err }()
 		waitAdmission(t, ctx, marker)
 		stop()
-		if err := <-done; !hasCode(err, engine.CodeCancelled) {
+		if err := <-done; !hasCode(err, engineapi.CodeCancelled) {
 			t.Fatal(err)
 		}
-		if _, err := e.RunAction(ctx, request); !hasCode(err, engine.CodeCancelled) {
+		if _, err := e.RunAction(ctx, request); !hasCode(err, engineapi.CodeCancelled) {
 			t.Fatal("cancellation not cached", err)
 		}
-		after, err := e.RunAction(ctx, engine.RunActionRequest{RequestID: "last-pid", Key: "example.content/pid", HistoryID: src.HistoryID})
+		after, err := e.RunAction(ctx, engineapi.RunActionRequest{RequestID: "last-pid", Key: "example.content/pid", HistoryID: src.HistoryID})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -386,9 +387,9 @@ func TestContentProcessE2E(t *testing.T) {
 	fmt.Println("Action content process E2E completed")
 }
 
-func auditedHistory(t *testing.T, ctx context.Context, e *engine.Engine, id engine.HistoryID) engine.AuditTraceDetail {
+func auditedHistory(ctx context.Context, t *testing.T, e *engine.Engine, id engineapi.HistoryID) engineapi.AuditTraceDetail {
 	t.Helper()
-	list, err := e.ListAuditTraces(ctx, engine.AuditListQuery{HistoryID: string(id)})
+	list, err := e.ListAuditTraces(ctx, engineapi.AuditListQuery{HistoryID: string(id)})
 	if err != nil || len(list.Traces) != 1 {
 		t.Fatalf("expected one audit trace for history, got %d: %v", len(list.Traces), err)
 	}
@@ -399,7 +400,7 @@ func auditedHistory(t *testing.T, ctx context.Context, e *engine.Engine, id engi
 	return detail
 }
 
-func hasCode(err error, code engine.Code) bool {
+func hasCode(err error, code engineapi.Code) bool {
 	var e *engine.Error
 	return errors.As(err, &e) && e.Code == code
 }

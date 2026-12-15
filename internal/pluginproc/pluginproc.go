@@ -22,6 +22,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/plugin"
 	"github.com/uniclipboard/unic/plugin/rpc"
 )
@@ -39,24 +40,7 @@ type Spec struct {
 	Events []string
 }
 
-// Options tune timing; zero values use the contract defaults.
-type Options struct {
-	// Notify receives host.notify messages (already bounded and rate limited).
-	Notify         func(message string)
-	ProcessTimeout time.Duration // 200ms
-	SendTimeout    time.Duration // 10m, one backend.send
-	ActionTimeout  time.Duration // 10s
-	StopTimeout    time.Duration // 5s
-	CancelGrace    time.Duration // 1s
-	StartTimeout   time.Duration // 5s handshake
-	Backoff        []time.Duration
-	MaxRestarts    int           // 3
-	RestartWindow  time.Duration // 60s
-	// MaxActionBytes caps an action result (default rpc.MaxActionLen).
-	MaxActionBytes int
-}
-
-func (o *Options) fill() {
+func fillDefaults(o *api.PluginProcessOptions) {
 	def := func(d *time.Duration, v time.Duration) {
 		if *d <= 0 {
 			*d = v
@@ -99,7 +83,7 @@ type session struct {
 // Proxy is the engine-facing side of one plugin process.
 type Proxy struct {
 	spec Spec
-	opts Options
+	opts api.PluginProcessOptions
 	host plugin.Host
 	cfg  plugin.Config
 
@@ -135,8 +119,8 @@ var ErrUnavailable = rpc.NewError(rpc.CodeUnavailable)
 
 // New returns a plugin whose concrete type matches the capabilities in
 // spec.Expected, so engine capability checks see the right interfaces.
-func New(spec Spec, opts Options) plugin.Plugin {
-	opts.fill()
+func New(spec Spec, opts api.PluginProcessOptions) plugin.Plugin {
+	fillDefaults(&opts)
 	p := &Proxy{spec: spec, opts: opts, gate: make(chan struct{}, 1), applyGate: make(chan struct{}, 1), stop: make(chan struct{})}
 	has := func(c string) bool { return slices.Contains(spec.Expected.Capabilities, c) }
 	if has(plugin.CapSyncBackend) && spec.Expected.TransportKind == plugin.TransportPeerSessions && !spec.Expected.ExternalChannels {
@@ -312,7 +296,7 @@ func (p *Proxy) ProcessPID() int {
 // ReplacementSource returns the immutable launch description and current
 // configuration. Engine uses these to restart the previous executable if a
 // live update fails. The description and configuration are read-only.
-func (p *Proxy) ReplacementSource() (Spec, Options, plugin.Config) {
+func (p *Proxy) ReplacementSource() (Spec, api.PluginProcessOptions, plugin.Config) {
 	return p.spec, p.opts, p.cfg
 }
 

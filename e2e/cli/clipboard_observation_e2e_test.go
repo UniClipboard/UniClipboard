@@ -11,6 +11,7 @@ import (
 	"github.com/rogpeppe/go-internal/testscript"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
@@ -25,13 +26,13 @@ func TestClipboardObservationProcessesE2E(t *testing.T) {
 	t.Setenv("UNIC_RELAY_URL", "")
 	t.Setenv("UNIC_RELAY_ACCESS_KEY", "")
 	const replay = `TMPDIR=/private/tmp UNIC_E2E=1 go test -race ./e2e/cli -run '^TestClipboardObservationProcessesE2E$' -count=1 -v -artifacts`
-	var observations []engine.Disposition
+	var observations []engineapi.Disposition
 	t.Cleanup(func() {
 		result := struct {
-			Passed       bool                 `json:"passed"`
-			Replay       string               `json:"replay"`
-			Clipboard    string               `json:"clipboard"`
-			Observations []engine.Disposition `json:"observations"`
+			Passed       bool                    `json:"passed"`
+			Replay       string                  `json:"replay"`
+			Clipboard    string                  `json:"clipboard"`
+			Observations []engineapi.Disposition `json:"observations"`
 		}{!t.Failed(), replay, "private adapter fixture", observations}
 		data, err := json.MarshalIndent(result, "", "  ")
 		if err != nil {
@@ -54,13 +55,13 @@ func TestClipboardObservationProcessesE2E(t *testing.T) {
 		call := func(method string, in, out any) {
 			ts.Check(source.AdapterCall(ctx, session, method, in, out))
 		}
-		call("capabilities", engine.HostCapabilities{
+		call("capabilities", engineapi.HostCapabilities{
 			ReadFormats: []string{engine.MimeText}, WriteFormats: []string{engine.MimeText},
-			Observe: engine.AbilityAvailable, Apply: engine.AbilityAvailable,
+			Observe: engineapi.AbilityAvailable, Apply: engineapi.AbilityAvailable,
 		}, nil)
 		const epoch = "fixture-clipboard"
-		observe := func(o engine.Observation, want engine.Disposition) engine.ObservationResult {
-			var result engine.ObservationResult
+		observe := func(o engineapi.Observation, want engineapi.Disposition) engineapi.ObservationResult {
+			var result engineapi.ObservationResult
 			call("observe", o, &result)
 			observations = append(observations, result.Disposition)
 			if result.Disposition != want {
@@ -71,8 +72,8 @@ func TestClipboardObservationProcessesE2E(t *testing.T) {
 		textSnapshot := func(s string) clip.Snapshot {
 			return clip.Snapshot{Parts: []clip.Part{{Format: clip.Text, Data: []byte(s)}}}
 		}
-		importText := func(s string) engine.LeaseID {
-			var content engine.ContentHandle
+		importText := func(s string) engineapi.LeaseID {
+			var content engineapi.ContentHandle
 			call("import", api.AdapterImport{Snapshot: textSnapshot(s)}, &content)
 			return content.LeaseID
 		}
@@ -96,19 +97,19 @@ func TestClipboardObservationProcessesE2E(t *testing.T) {
 			})
 		}
 
-		observe(engine.Observation{Epoch: epoch, Sequence: 1, Mode: engine.ObserveBaseline, CopyID: "empty"}, engine.DispBaseline)
+		observe(engineapi.Observation{Epoch: epoch, Sequence: 1, Mode: engineapi.ObserveBaseline, CopyID: "empty"}, engineapi.DispBaseline)
 		call("ready", nil, nil)
-		copy := engine.Observation{Epoch: epoch, Sequence: 2, Mode: engine.ObserveChange, LeaseID: importText("fixture copied twice"), CopyID: "first"}
-		first := observe(copy, engine.DispSubmitted)
-		if replayed := observe(copy, engine.DispSubmitted); replayed != first {
+		copy := engineapi.Observation{Epoch: epoch, Sequence: 2, Mode: engineapi.ObserveChange, LeaseID: importText("fixture copied twice"), CopyID: "first"}
+		first := observe(copy, engineapi.DispSubmitted)
+		if replayed := observe(copy, engineapi.DispSubmitted); replayed != first {
 			ts.Fatalf("observation retry changed its result")
 		}
 		copy.Sequence++
-		observe(copy, engine.DispUnchanged)
+		observe(copy, engineapi.DispUnchanged)
 		peerHistory(1)
 		copy.Sequence++
 		copy.CopyID = "second"
-		second := observe(copy, engine.DispSubmitted)
+		second := observe(copy, engineapi.DispSubmitted)
 		if second.HistoryID == "" || second.HistoryID == first.HistoryID || second.OperationID == first.OperationID {
 			ts.Fatalf("distinct copy did not commit and dispatch independently")
 		}
@@ -118,10 +119,10 @@ func TestClipboardObservationProcessesE2E(t *testing.T) {
 		const incoming = "fixture peer copy"
 		send, err := peer.Submit(ctx, api.SubmitInput{RequestID: "fixture-peer-copy", Snapshot: textSnapshot(incoming)})
 		ts.Check(err)
-		if send.SyncDisposition != engine.SyncQueued {
+		if send.SyncDisposition != engineapi.SyncQueued {
 			ts.Fatalf("peer did not queue its clipboard send")
 		}
-		var receipt engine.ReceivedContent
+		var receipt engineapi.ReceivedContent
 		waitFor(func() bool {
 			received, err := source.Received(ctx)
 			ts.Check(err)
@@ -131,24 +132,24 @@ func TestClipboardObservationProcessesE2E(t *testing.T) {
 			return receipt.ReceiptID != ""
 		})
 		receiptSeen := time.Now()
-		var ticket engine.ApplyTicket
-		call("apply", engine.ApplyRequest{ReceiptID: receipt.ReceiptID, ExpectedEpoch: epoch, ExpectedSequence: 4}, &ticket)
+		var ticket engineapi.ApplyTicket
+		call("apply", engineapi.ApplyRequest{ReceiptID: receipt.ReceiptID, ExpectedEpoch: epoch, ExpectedSequence: 4}, &ticket)
 		lease := importText(incoming)
-		call("report", engine.ApplyResult{
-			Token: ticket.Token, Outcome: engine.ApplyOutcomeApplied, BaselineLeaseID: lease,
+		call("report", engineapi.ApplyResult{
+			Token: ticket.Token, Outcome: engineapi.ApplyOutcomeApplied, BaselineLeaseID: lease,
 			Epoch: epoch, Sequence: 5, CopyID: "applied",
 		}, nil)
 		call("release", ticket.LeaseID, nil)
-		copy = engine.Observation{Epoch: epoch, Sequence: 6, Mode: engine.ObserveChange, LeaseID: lease}
-		observe(copy, engine.DispUnchanged)
+		copy = engineapi.Observation{Epoch: epoch, Sequence: 6, Mode: engineapi.ObserveChange, LeaseID: lease}
+		observe(copy, engineapi.DispUnchanged)
 		copy.Sequence, copy.CopyID = 7, "applied"
-		observe(copy, engine.DispUnchanged)
+		observe(copy, engineapi.DispUnchanged)
 
-		call("apply-history", engine.ApplyHistoryRequest{HistoryID: second.HistoryID, ExpectedEpoch: epoch, ExpectedSequence: 7}, &ticket)
-		call("report", engine.ApplyResult{Token: ticket.Token, Outcome: engine.ApplyOutcomeDeferred, ErrorCode: "conflict"}, nil)
+		call("apply-history", engineapi.ApplyHistoryRequest{HistoryID: second.HistoryID, ExpectedEpoch: epoch, ExpectedSequence: 7}, &ticket)
+		call("report", engineapi.ApplyResult{Token: ticket.Token, Outcome: engineapi.ApplyOutcomeDeferred, ErrorCode: "conflict"}, nil)
 		call("release", ticket.LeaseID, nil)
 		copy.Sequence, copy.CopyID, copy.LocalOnly = 8, "", true
-		kept := observe(copy, engine.DispLocalOnly)
+		kept := observe(copy, engineapi.DispLocalOnly)
 		if kept.HistoryID == "" || kept.OperationID != "" {
 			ts.Fatalf("ambiguous read-back did not stay local in history")
 		}
@@ -156,7 +157,7 @@ func TestClipboardObservationProcessesE2E(t *testing.T) {
 		ts.Check(err)
 		sends := 0
 		for _, op := range ops {
-			if op.Kind == engine.OperationSend {
+			if op.Kind == engineapi.OperationSend {
 				sends++
 			}
 		}
@@ -167,10 +168,10 @@ func TestClipboardObservationProcessesE2E(t *testing.T) {
 		// The same intentional copy is eligible again after the receipt window.
 		time.Sleep(time.Until(receiptSeen.Add(3100 * time.Millisecond)))
 		copy.Sequence, copy.CopyID, copy.LocalOnly = 9, "after-conflict", false
-		observe(copy, engine.DispSubmitted)
+		observe(copy, engineapi.DispSubmitted)
 		peerHistory(4)
-		copy.Epoch, copy.Sequence, copy.Mode = "restarted-clipboard", 1, engine.ObserveBaseline
-		observe(copy, engine.DispBaseline)
+		copy.Epoch, copy.Sequence, copy.Mode = "restarted-clipboard", 1, engineapi.ObserveBaseline
+		observe(copy, engineapi.DispBaseline)
 		call("release", lease, nil)
 		call("close", nil, nil)
 	}

@@ -11,6 +11,7 @@ import (
 	"go.opentelemetry.io/otel/metric"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
 const (
@@ -117,9 +118,9 @@ func (a *StartupAttempt) Finish(err error) {
 		var engineErr *engine.Error
 		if errors.As(err, &engineErr) && engineErr != nil {
 			switch engineErr.Code {
-			case engine.CodeTimeout, engine.CodePermissionDenied, engine.CodeNotFound:
+			case engineapi.CodeTimeout, engineapi.CodePermissionDenied, engineapi.CodeNotFound:
 				a.current.Result, a.current.Code = "failed", string(engineErr.Code)
-			case engine.CodeCancelled:
+			case engineapi.CodeCancelled:
 				a.current.Result, a.current.Code = "cancelled", "cancelled"
 			}
 		}

@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/syncdiag"
 )
 
@@ -332,7 +332,7 @@ func (c *Controller) exported(i int, err error, ctx context.Context, status int)
 		}
 	}
 }
-func (c *Controller) Record(_ context.Context, r engine.DiagnosticRecord) {
+func (c *Controller) Record(_ context.Context, r engineapi.DiagnosticRecord) {
 	c.mu.Lock()
 	g := c.metrics
 	c.mu.Unlock()

@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/identity"
 	"github.com/uniclipboard/unic/internal/logarchive"
 	"github.com/uniclipboard/unic/internal/observability"
@@ -32,6 +33,7 @@ import (
 	"github.com/uniclipboard/unic/internal/relayclient"
 	"github.com/uniclipboard/unic/internal/relaycrypto"
 	"github.com/uniclipboard/unic/internal/relayserver"
+	"github.com/uniclipboard/unic/sourceapp"
 )
 
 type inlineE2EProxy struct {
@@ -343,23 +345,23 @@ func makeSmallPNG(t *testing.T, w, h int) []byte {
 	return buf.Bytes()
 }
 
-func waitForHistoryText(t *testing.T, eng *engine.Engine, senderID, wantText string, wantCount int) engine.HistoryID {
+func waitForHistoryText(t *testing.T, eng *engine.Engine, senderID, wantText string, wantCount int) engineapi.HistoryID {
 	t.Helper()
 	return waitForHistoryTextWithin(t, eng, senderID, wantText, wantCount, 5*time.Second)
 }
 
-func waitForHistoryTextWithin(t *testing.T, eng *engine.Engine, senderID, wantText string, wantCount int, timeout time.Duration) engine.HistoryID {
+func waitForHistoryTextWithin(t *testing.T, eng *engine.Engine, senderID, wantText string, wantCount int, timeout time.Duration) engineapi.HistoryID {
 	t.Helper()
 	ctx := context.Background()
 	wantSum := sha256.Sum256([]byte(wantText))
-	var historyID engine.HistoryID
+	var historyID engineapi.HistoryID
 	waitUntil(t, timeout, "receiver history "+wantText[:min(len(wantText), 16)], func() bool {
-		page, err := eng.ListHistory(ctx, engine.ListHistoryRequest{Limit: 20})
+		page, err := eng.ListHistory(ctx, engineapi.ListHistoryRequest{Limit: 20})
 		if err != nil || len(page.Items) != wantCount {
 			return false
 		}
 		for _, it := range page.Items {
-			if it.Origin.Kind != engine.OriginKindRemoteDevice || it.Origin.DeviceID != engine.DeviceID(senderID) || it.Kind != engine.HistoryText {
+			if it.Origin.Kind != engineapi.OriginKindRemoteDevice || it.Origin.DeviceID != engineapi.DeviceID(senderID) || it.Kind != engineapi.HistoryText {
 				continue
 			}
 			ret, rerr := eng.RetainHistoryContent(ctx, it.ID)
@@ -384,13 +386,13 @@ func waitForHistoryTextWithin(t *testing.T, eng *engine.Engine, senderID, wantTe
 	return historyID
 }
 
-func verifyInlineReceiveAudit(t *testing.T, receiver *engine.Engine, historyID engine.HistoryID, mode engine.DeliveryMode) *engine.AuditReceiveTransfer {
+func verifyInlineReceiveAudit(t *testing.T, receiver *engine.Engine, historyID engineapi.HistoryID, mode engineapi.DeliveryMode) *engineapi.AuditReceiveTransfer {
 	t.Helper()
 	ctx := context.Background()
 	if err := receiver.FlushAudit(ctx); err != nil {
 		t.Fatal(err)
 	}
-	page, err := receiver.ListAuditTraces(ctx, engine.AuditListQuery{HistoryID: string(historyID), Origin: "remote"})
+	page, err := receiver.ListAuditTraces(ctx, engineapi.AuditListQuery{HistoryID: string(historyID), Origin: "remote"})
 	if err != nil || len(page.Traces) != 1 {
 		t.Fatalf("expected one receive audit trace: count=%d, error=%v", len(page.Traces), err)
 	}
@@ -401,9 +403,9 @@ func verifyInlineReceiveAudit(t *testing.T, receiver *engine.Engine, historyID e
 	for _, step := range detail.Steps {
 		if step.Type == "receive.admitted" && step.Meta != nil {
 			transfer := step.Meta.ReceiveTransfer
-			if transfer == nil || transfer.Route != string(engine.RouteRelay) || transfer.DeliveryMode != string(mode) ||
+			if transfer == nil || transfer.Route != string(engineapi.RouteRelay) || transfer.DeliveryMode != string(mode) ||
 				transfer.P2P != nil || transfer.Relay == nil || transfer.Relay.Chunks == nil || *transfer.Relay.Chunks != 1 ||
-				transfer.Relay.Bytes <= 0 || (transfer.Relay.DurationMs != nil) != (mode == engine.DeliveryCatchup) {
+				transfer.Relay.Bytes <= 0 || (transfer.Relay.DurationMs != nil) != (mode == engineapi.DeliveryCatchup) {
 				t.Fatalf("unexpected Relay receive evidence for %s: %+v", mode, transfer)
 			}
 			return transfer
@@ -449,23 +451,23 @@ func TestRelayShortTextInlineE2E(t *testing.T) {
 
 	// 1. P2P online: zero relay requests.
 	reqBeforeP2P := srv.RequestCount()
-	sendP2PLease, err := phone.ImportContent(ctx, engine.ContentInput{
-		Representations: []engine.RepresentationInput{{MIME: engine.MimeText, Size: 11, Reader: strings.NewReader("p2p-primary")}},
+	sendP2PLease, err := phone.ImportContent(ctx, engineapi.ContentInput{
+		Representations: []engineapi.RepresentationInput{{MIME: engine.MimeText, Size: 11, Reader: strings.NewReader("p2p-primary")}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	p2pRes, err := phone.CommitContent(ctx, engine.CommitRequest{
+	p2pRes, err := phone.CommitContent(ctx, engineapi.CommitRequest{
 		RequestID: "inline-e2e-p2p",
 		LeaseID:   sendP2PLease.LeaseID,
-		DeviceIDs: []engine.DeviceID{engine.DeviceID(macID)},
+		DeviceIDs: []engineapi.DeviceID{engineapi.DeviceID(macID)},
 	})
-	if err != nil || p2pRes.SyncDisposition != engine.SyncQueued {
+	if err != nil || p2pRes.SyncDisposition != engineapi.SyncQueued {
 		t.Fatalf("p2p commit: %+v err=%v", p2pRes, err)
 	}
 	waitUntil(t, 5*time.Second, "p2p sent", func() bool {
 		op, err := phone.GetOperation(ctx, p2pRes.OperationID)
-		return err == nil && op.Done() && len(op.Targets) == 1 && op.Targets[0].State == engine.TargetSent && op.Targets[0].TransportRoute == engine.RouteP2P
+		return err == nil && op.Done() && len(op.Targets) == 1 && op.Targets[0].State == engineapi.TargetSent && op.Targets[0].TransportRoute == engineapi.RouteP2P
 	})
 	if srv.RequestCount() != reqBeforeP2P {
 		t.Fatalf("expected 0 new relay requests on P2P send, delta=%d", srv.RequestCount()-reqBeforeP2P)
@@ -477,22 +479,22 @@ func TestRelayShortTextInlineE2E(t *testing.T) {
 	macTr.SetBlocked(true)
 	waitUntil(t, 5*time.Second, "p2p disconnected", func() bool {
 		ds, _ := phone.ListDevices(ctx)
-		return len(ds) == 1 && len(ds[0].Bindings) > 0 && ds[0].Bindings[0].Connection != engine.Connected
+		return len(ds) == 1 && len(ds[0].Bindings) > 0 && ds[0].Bindings[0].Connection != engineapi.Connected
 	})
 
 	// 2. Online short text + SourceApplication icon -> ZERO S3 PUT/GET/DELETE calls!
 	proxy.resetCounts()
 	const privateSecretText = "inline-secret-clipboard-marker-alpha"
 	iconBytes := makeSmallPNG(t, 32, 32)
-	leaseInline, err := phone.ImportContent(ctx, engine.ContentInput{
-		SourceApplication: &engine.SourceApplication{
+	leaseInline, err := phone.ImportContent(ctx, engineapi.ContentInput{
+		SourceApplication: &sourceapp.Application{
 			Platform:    "darwin",
 			Identifier:  "com.example.Notes",
 			Name:        "Notes",
 			Attribution: "foreground",
 			IconPNG:     iconBytes,
 		},
-		Representations: []engine.RepresentationInput{{
+		Representations: []engineapi.RepresentationInput{{
 			MIME:   engine.MimeText,
 			Size:   int64(len(privateSecretText)),
 			Reader: strings.NewReader(privateSecretText),
@@ -501,20 +503,20 @@ func TestRelayShortTextInlineE2E(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resInline, err := phone.CommitContent(ctx, engine.CommitRequest{
+	resInline, err := phone.CommitContent(ctx, engineapi.CommitRequest{
 		RequestID: "inline-e2e-online",
 		LeaseID:   leaseInline.LeaseID,
-		DeviceIDs: []engine.DeviceID{engine.DeviceID(macID)},
+		DeviceIDs: []engineapi.DeviceID{engineapi.DeviceID(macID)},
 	})
-	if err != nil || resInline.SyncDisposition != engine.SyncQueued {
+	if err != nil || resInline.SyncDisposition != engineapi.SyncQueued {
 		t.Fatalf("inline commit: %+v err=%v", resInline, err)
 	}
 	waitUntil(t, 5*time.Second, "inline op sent", func() bool {
 		op, err := phone.GetOperation(ctx, resInline.OperationID)
 		return err == nil && op.Done() && len(op.Targets) == 1 &&
-			op.Targets[0].State == engine.TargetSent &&
-			op.Targets[0].ReceiptStage == engine.ReceiptStageRelayStored &&
-			op.Targets[0].TransportRoute == engine.RouteRelay
+			op.Targets[0].State == engineapi.TargetSent &&
+			op.Targets[0].ReceiptStage == engineapi.ReceiptStageRelayStored &&
+			op.Targets[0].TransportRoute == engineapi.RouteRelay
 	})
 	inlineHistoryID := waitForHistoryText(t, mac, phoneID, privateSecretText, 2)
 	waitUntil(t, 5*time.Second, "inline ack cleaned", func() bool { return srv.ActiveTransferCount() == 0 })
@@ -522,7 +524,7 @@ func TestRelayShortTextInlineE2E(t *testing.T) {
 		t.Fatalf("online inline expected 0 S3 ops & 1 inline create & 0 chunk GETs; got put=%d get=%d del=%d inline=%d directGet=%d",
 			proxy.s3Puts.Load(), proxy.s3Gets.Load(), proxy.s3Deletes.Load(), proxy.inlineCreateReqs.Load(), proxy.chunkDirectGets.Load())
 	}
-	inlineAudit := verifyInlineReceiveAudit(t, mac, inlineHistoryID, engine.DeliveryLive)
+	inlineAudit := verifyInlineReceiveAudit(t, mac, inlineHistoryID, engineapi.DeliveryLive)
 
 	// 3. Disconnected catch-up after successful inline commit -> 0 S3 ops, uses GET /chunks/0 direct octet-stream!
 	proxy.resetCounts()
@@ -530,7 +532,7 @@ func TestRelayShortTextInlineE2E(t *testing.T) {
 	proxy.dropNextAnnounceSSE = true
 	proxy.mu.Unlock()
 	const catchUpText = "inline-secret-catch-up-after-commit"
-	sendRelayDiagnosticText(t, ctx, phone, macID, "inline-e2e-catchup", catchUpText, engine.TargetSent)
+	sendRelayDiagnosticText(ctx, t, phone, macID, "inline-e2e-catchup", catchUpText, engineapi.TargetSent)
 	catchupHistoryID := waitForHistoryText(t, mac, phoneID, catchUpText, 3)
 	waitUntil(t, 5*time.Second, "catch-up ack cleaned", func() bool { return srv.ActiveTransferCount() == 0 })
 	if proxy.s3Puts.Load() != 0 || proxy.s3Gets.Load() != 0 || proxy.s3Deletes.Load() != 0 || proxy.inlineCreateReqs.Load() != 1 || proxy.chunkDirectGets.Load() != 1 {
@@ -543,7 +545,7 @@ func TestRelayShortTextInlineE2E(t *testing.T) {
 	if !droppedCatchup {
 		t.Fatal("expected the connection to drop before the catch-up transfer announcement")
 	}
-	catchupAudit := verifyInlineReceiveAudit(t, mac, catchupHistoryID, engine.DeliveryCatchup)
+	catchupAudit := verifyInlineReceiveAudit(t, mac, catchupHistoryID, engineapi.DeliveryCatchup)
 
 	// 4. Corrupted SSE inline_chunk_b64 -> falls back seamlessly to GET /chunks/0 direct octet-stream (0 S3 ops)!
 	proxy.resetCounts()
@@ -551,7 +553,7 @@ func TestRelayShortTextInlineE2E(t *testing.T) {
 	proxy.corruptNextInlineSSE = true
 	proxy.mu.Unlock()
 	const corruptFallbackText = "inline-secret-corrupt-sse-fallback"
-	sendRelayDiagnosticText(t, ctx, phone, macID, "inline-e2e-corrupt", corruptFallbackText, engine.TargetSent)
+	sendRelayDiagnosticText(ctx, t, phone, macID, "inline-e2e-corrupt", corruptFallbackText, engineapi.TargetSent)
 	waitForHistoryText(t, mac, phoneID, corruptFallbackText, 4)
 	waitUntil(t, 5*time.Second, "corrupt fallback ack cleaned", func() bool { return srv.ActiveTransferCount() == 0 })
 	if proxy.s3Puts.Load() != 0 || proxy.s3Gets.Load() != 0 || proxy.s3Deletes.Load() != 0 || proxy.chunkDirectGets.Load() != 1 {
@@ -562,26 +564,26 @@ func TestRelayShortTextInlineE2E(t *testing.T) {
 	// 5. Image (PNG) must use presigned S3 (never inline)!
 	proxy.resetCounts()
 	pngBytes := makeSmallPNG(t, 16, 16)
-	leaseImg, err := phone.ImportContent(ctx, engine.ContentInput{
-		Representations: []engine.RepresentationInput{{MIME: engine.MimePNG, Size: int64(len(pngBytes)), Reader: bytes.NewReader(pngBytes)}},
+	leaseImg, err := phone.ImportContent(ctx, engineapi.ContentInput{
+		Representations: []engineapi.RepresentationInput{{MIME: engine.MimePNG, Size: int64(len(pngBytes)), Reader: bytes.NewReader(pngBytes)}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	resImg, err := phone.CommitContent(ctx, engine.CommitRequest{
+	resImg, err := phone.CommitContent(ctx, engineapi.CommitRequest{
 		RequestID: "inline-e2e-image",
 		LeaseID:   leaseImg.LeaseID,
-		DeviceIDs: []engine.DeviceID{engine.DeviceID(macID)},
+		DeviceIDs: []engineapi.DeviceID{engineapi.DeviceID(macID)},
 	})
-	if err != nil || resImg.SyncDisposition != engine.SyncQueued {
+	if err != nil || resImg.SyncDisposition != engineapi.SyncQueued {
 		t.Fatalf("image commit: %+v err=%v", resImg, err)
 	}
 	waitUntil(t, 5*time.Second, "image sent", func() bool {
 		op, err := phone.GetOperation(ctx, resImg.OperationID)
-		return err == nil && op.Done() && len(op.Targets) == 1 && op.Targets[0].State == engine.TargetSent
+		return err == nil && op.Done() && len(op.Targets) == 1 && op.Targets[0].State == engineapi.TargetSent
 	})
 	waitUntil(t, 5*time.Second, "image received on Mac", func() bool {
-		page, err := mac.ListHistory(ctx, engine.ListHistoryRequest{Limit: 20})
+		page, err := mac.ListHistory(ctx, engineapi.ListHistoryRequest{Limit: 20})
 		return err == nil && len(page.Items) == 5
 	})
 	waitUntil(t, 5*time.Second, "image ack cleaned", func() bool { return srv.ActiveTransferCount() == 0 })
@@ -593,7 +595,7 @@ func TestRelayShortTextInlineE2E(t *testing.T) {
 	// 6. > 64 KiB text must use presigned S3 (never inline)!
 	proxy.resetCounts()
 	bigText := strings.Repeat("A", 70*1024)
-	sendRelayDiagnosticText(t, ctx, phone, macID, "inline-e2e-bigtext", bigText, engine.TargetSent)
+	sendRelayDiagnosticText(ctx, t, phone, macID, "inline-e2e-bigtext", bigText, engineapi.TargetSent)
 	waitForHistoryText(t, mac, phoneID, bigText, 6)
 	waitUntil(t, 5*time.Second, "big text ack cleaned", func() bool { return srv.ActiveTransferCount() == 0 })
 	if proxy.inlineCreateReqs.Load() != 0 || proxy.s3Puts.Load() != 1 || proxy.s3Gets.Load() != 1 {
@@ -608,26 +610,26 @@ func TestRelayShortTextInlineE2E(t *testing.T) {
 	if err := os.WriteFile(txtFilePath, txtFileBytes, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	leaseFile, err := phone.ImportContent(ctx, engine.ContentInput{
-		Files: []engine.FileInput{{Name: "note.txt", Size: int64(len(txtFileBytes)), Source: &memFileSource{path: txtFilePath, size: int64(len(txtFileBytes))}}},
+	leaseFile, err := phone.ImportContent(ctx, engineapi.ContentInput{
+		Files: []engineapi.FileInput{{Name: "note.txt", Size: int64(len(txtFileBytes)), Source: &memFileSource{path: txtFilePath, size: int64(len(txtFileBytes))}}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	resFile, err := phone.CommitContent(ctx, engine.CommitRequest{
+	resFile, err := phone.CommitContent(ctx, engineapi.CommitRequest{
 		RequestID: "inline-e2e-txtfile",
 		LeaseID:   leaseFile.LeaseID,
-		DeviceIDs: []engine.DeviceID{engine.DeviceID(macID)},
+		DeviceIDs: []engineapi.DeviceID{engineapi.DeviceID(macID)},
 	})
-	if err != nil || resFile.SyncDisposition != engine.SyncQueued {
+	if err != nil || resFile.SyncDisposition != engineapi.SyncQueued {
 		t.Fatalf("txt file commit: %+v err=%v", resFile, err)
 	}
 	waitUntil(t, 5*time.Second, "txt file sent", func() bool {
 		op, err := phone.GetOperation(ctx, resFile.OperationID)
-		return err == nil && op.Done() && len(op.Targets) == 1 && op.Targets[0].State == engine.TargetSent
+		return err == nil && op.Done() && len(op.Targets) == 1 && op.Targets[0].State == engineapi.TargetSent
 	})
 	waitUntil(t, 5*time.Second, "txt file received on Mac", func() bool {
-		page, err := mac.ListHistory(ctx, engine.ListHistoryRequest{Limit: 20})
+		page, err := mac.ListHistory(ctx, engineapi.ListHistoryRequest{Limit: 20})
 		return err == nil && len(page.Items) == 7
 	})
 	waitUntil(t, 5*time.Second, "txt file ack cleaned", func() bool { return srv.ActiveTransferCount() == 0 })
@@ -656,7 +658,7 @@ func TestRelayShortTextInlineE2E(t *testing.T) {
 		proxy.rejectInlineStatus = tc.status
 		proxy.rejectInlineBody = tc.body
 		proxy.mu.Unlock()
-		sendRelayDiagnosticText(t, ctx, phone, macID, "inline-e2e-ambiguous-"+tc.name, "no-resend-"+tc.name, engine.TargetFailed)
+		sendRelayDiagnosticText(ctx, t, phone, macID, "inline-e2e-ambiguous-"+tc.name, "no-resend-"+tc.name, engineapi.TargetFailed)
 		if proxy.inlineCreateReqs.Load() != 1 || proxy.jsonCreateReqs.Load() != 0 || proxy.s3Puts.Load() != 0 {
 			t.Fatalf("%s MUST NOT fallback/resend create: got inline=%d json=%d put=%d",
 				tc.name, proxy.inlineCreateReqs.Load(), proxy.jsonCreateReqs.Load(), proxy.s3Puts.Load())
@@ -675,7 +677,7 @@ func TestRelayShortTextInlineE2E(t *testing.T) {
 	proxy.lastJSONTransferID = ""
 	proxy.mu.Unlock()
 	const legacySrvText1 = "inline-secret-legacy-srv-cold-downgrade"
-	sendRelayDiagnosticText(t, ctx, phone, macID, "inline-e2e-legsrv-1", legacySrvText1, engine.TargetSent)
+	sendRelayDiagnosticText(ctx, t, phone, macID, "inline-e2e-legsrv-1", legacySrvText1, engineapi.TargetSent)
 	waitForHistoryText(t, mac, phoneID, legacySrvText1, 8)
 	waitUntil(t, 5*time.Second, "legacy srv 1 ack cleaned", func() bool { return srv.ActiveTransferCount() == 0 })
 	proxy.mu.Lock()
@@ -691,7 +693,7 @@ func TestRelayShortTextInlineE2E(t *testing.T) {
 
 	proxy.resetCounts()
 	const legacySrvText2 = "inline-secret-legacy-srv-warm"
-	sendRelayDiagnosticText(t, ctx, phone, macID, "inline-e2e-legsrv-2", legacySrvText2, engine.TargetSent)
+	sendRelayDiagnosticText(ctx, t, phone, macID, "inline-e2e-legsrv-2", legacySrvText2, engineapi.TargetSent)
 	waitForHistoryText(t, mac, phoneID, legacySrvText2, 9)
 	waitUntil(t, 5*time.Second, "legacy srv 2 ack cleaned", func() bool { return srv.ActiveTransferCount() == 0 })
 	if proxy.inlineCreateReqs.Load() != 0 || proxy.jsonCreateReqs.Load() != 1 || proxy.s3Puts.Load() != 1 {
@@ -701,16 +703,16 @@ func TestRelayShortTextInlineE2E(t *testing.T) {
 
 	// 7b. UnpairDevice revokes sender token; subsequent short text fails cleanly.
 	dsB, _ := mac.ListDevices(ctx)
-	var phoneDev engine.Device
+	var phoneDev engineapi.Device
 	for _, d := range dsB {
 		if d.ID == phoneID {
 			phoneDev = d
 		}
 	}
-	if err := mac.UnpairDevice(ctx, engine.UnpairDeviceRequest{ID: phoneDev.ID, ExpectedRevision: phoneDev.Revision}); err != nil {
+	if err := mac.UnpairDevice(ctx, engineapi.UnpairDeviceRequest{ID: phoneDev.ID, ExpectedRevision: phoneDev.Revision}); err != nil {
 		t.Fatalf("UnpairDevice: %v", err)
 	}
-	sendRelayDiagnosticText(t, ctx, phone, macID, "inline-e2e-unpaired", "after-unpair-inline", engine.TargetFailed)
+	sendRelayDiagnosticText(ctx, t, phone, macID, "inline-e2e-unpaired", "after-unpair-inline", engineapi.TargetFailed)
 
 	// 8. Debug log redaction: no plaintext, tokens, or mailbox IDs in exported logs.
 	flushCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
@@ -774,7 +776,7 @@ func TestRelayShortTextLegacySubscriberDowngradeE2E(t *testing.T) {
 	macTr.SetBlocked(true)
 	waitUntil(t, 5*time.Second, "p2p disconnected", func() bool {
 		ds, _ := phone.ListDevices(ctx)
-		return len(ds) == 1 && len(ds[0].Bindings) > 0 && ds[0].Bindings[0].Connection != engine.Connected
+		return len(ds) == 1 && len(ds[0].Bindings) > 0 && ds[0].Bindings[0].Connection != engineapi.Connected
 	})
 
 	if err := mac.Close(ctx); err != nil {
@@ -786,7 +788,7 @@ func TestRelayShortTextLegacySubscriberDowngradeE2E(t *testing.T) {
 
 	proxy.resetCounts()
 	const offlineText = "inline-downgrade-when-receiver-offline"
-	sendRelayDiagnosticText(t, ctx, phone, macID, "inline-e2e-offline", offlineText, engine.TargetSent)
+	sendRelayDiagnosticText(ctx, t, phone, macID, "inline-e2e-offline", offlineText, engineapi.TargetSent)
 	if proxy.s3Puts.Load() != 1 {
 		t.Fatalf("offline receiver expected 1 S3 PUT fallback, got %d", proxy.s3Puts.Load())
 	}
@@ -918,10 +920,10 @@ func TestRelayLegacyClientAndDisabledServerInlineE2E(t *testing.T) {
 	mTr.SetBlocked(true)
 	waitUntil(t, 5*time.Second, "disabled server p2p off", func() bool {
 		ds, _ := pEng.ListDevices(ctx)
-		return len(ds) == 1 && len(ds[0].Bindings) > 0 && ds[0].Bindings[0].Connection != engine.Connected
+		return len(ds) == 1 && len(ds[0].Bindings) > 0 && ds[0].Bindings[0].Connection != engineapi.Connected
 	})
 	proxyDisabled.resetCounts()
-	sendRelayDiagnosticText(t, ctx, pEng, mID, "disabled-srv-text", "disabled-server-presigned", engine.TargetSent)
+	sendRelayDiagnosticText(ctx, t, pEng, mID, "disabled-srv-text", "disabled-server-presigned", engineapi.TargetSent)
 	waitForHistoryText(t, mEng, pID, "disabled-server-presigned", 1)
 	if proxyDisabled.inlineCreateReqs.Load() != 0 || proxyDisabled.s3Puts.Load() != 1 || proxyDisabled.s3Gets.Load() != 1 {
 		t.Fatalf("disabled server expected 0 inline reqs & 1 S3 PUT/GET, got inline=%d put=%d get=%d",
@@ -1002,7 +1004,7 @@ func TestRelayConcurrentCatchUpAndLiveInlineE2E(t *testing.T) {
 	macTr.SetBlocked(true)
 	waitUntil(t, 5*time.Second, "p2p disconnected", func() bool {
 		ds, _ := phone.ListDevices(ctx)
-		return len(ds) == 1 && len(ds[0].Bindings) > 0 && ds[0].Bindings[0].Connection != engine.Connected
+		return len(ds) == 1 && len(ds[0].Bindings) > 0 && ds[0].Bindings[0].Connection != engineapi.Connected
 	})
 
 	// 1. Corrupt SSE inline chunk falls back to HTTP GET /chunks/0 recovery once in runAssembly.
@@ -1011,7 +1013,7 @@ func TestRelayConcurrentCatchUpAndLiveInlineE2E(t *testing.T) {
 	proxy.corruptNextInlineSSE = true
 	proxy.mu.Unlock()
 	const recoveredText = "inline-sse-corrupt-recovers-via-chunk-get"
-	sendRelayDiagnosticText(t, ctx, phone, macID, "inline-race-recover", recoveredText, engine.TargetSent)
+	sendRelayDiagnosticText(ctx, t, phone, macID, "inline-race-recover", recoveredText, engineapi.TargetSent)
 	waitForHistoryText(t, mac, phoneID, recoveredText, 1)
 	if proxy.s3Puts.Load() != 0 || proxy.s3Gets.Load() != 0 || proxy.s3Deletes.Load() != 0 {
 		t.Fatalf("expected 0 S3 ops during HTTP /chunks/0 recovery, got put=%d get=%d del=%d",
@@ -1029,7 +1031,7 @@ func TestRelayConcurrentCatchUpAndLiveInlineE2E(t *testing.T) {
 	proxy.mu.Unlock()
 	for i := 0; i < 5; i++ {
 		msg := strings.Repeat(string(rune('a'+i)), 12) + "-concurrent-inline"
-		sendRelayDiagnosticText(t, ctx, phone, macID, "inline-race-"+string(rune('0'+i)), msg, engine.TargetSent)
+		sendRelayDiagnosticText(ctx, t, phone, macID, "inline-race-"+string(rune('0'+i)), msg, engineapi.TargetSent)
 		waitForHistoryText(t, mac, phoneID, msg, 2+i)
 	}
 	if proxy.s3Puts.Load() != 0 || proxy.s3Gets.Load() != 0 || proxy.s3Deletes.Load() != 0 {
@@ -1061,7 +1063,7 @@ func TestRelayGracefulUnsubscribeE2E(t *testing.T) {
 	macTr.SetBlocked(true)
 	waitUntil(t, 5*time.Second, "p2p disconnected", func() bool {
 		ds, _ := phone.ListDevices(ctx)
-		return len(ds) == 1 && len(ds[0].Bindings) > 0 && ds[0].Bindings[0].Connection != engine.Connected
+		return len(ds) == 1 && len(ds[0].Bindings) > 0 && ds[0].Bindings[0].Connection != engineapi.Connected
 	})
 
 	// 1. Sudden server-side SSE drop during active runtime does not issue DELETE .../events.
@@ -1069,7 +1071,7 @@ func TestRelayGracefulUnsubscribeE2E(t *testing.T) {
 	proxy.mu.Lock()
 	proxy.dropNextAnnounceSSE = true
 	proxy.mu.Unlock()
-	sendRelayDiagnosticText(t, ctx, phone, macID, "unsub-sudden-drop", "sudden-sse-drop-no-delete", engine.TargetSent)
+	sendRelayDiagnosticText(ctx, t, phone, macID, "unsub-sudden-drop", "sudden-sse-drop-no-delete", engineapi.TargetSent)
 	waitForHistoryText(t, mac, phoneID, "sudden-sse-drop-no-delete", 1)
 	if proxy.deleteEventReqs.Load() != 0 {
 		t.Fatalf("unexpected DELETE .../events on transient SSE drop: %d", proxy.deleteEventReqs.Load())
@@ -1077,18 +1079,18 @@ func TestRelayGracefulUnsubscribeE2E(t *testing.T) {
 
 	// 2. Graceful suspend sends exactly 1 DELETE .../events before SetRuntimeState returns, so immediate send uses S3 PUT=1 before resume.
 	proxy.resetCounts()
-	if err := mac.SetRuntimeState(ctx, engine.RuntimeSuspended); err != nil {
+	if err := mac.SetRuntimeState(ctx, engineapi.RuntimeSuspended); err != nil {
 		t.Fatalf("suspend mac: %v", err)
 	}
 	if proxy.deleteEventReqs.Load() != 1 {
 		t.Fatalf("expected 1 DELETE .../events on graceful suspend, got %d", proxy.deleteEventReqs.Load())
 	}
 	const offlineText = "offline-after-graceful-unsubscribe"
-	sendRelayDiagnosticText(t, ctx, phone, macID, "unsub-offline", offlineText, engine.TargetSent)
+	sendRelayDiagnosticText(ctx, t, phone, macID, "unsub-offline", offlineText, engineapi.TargetSent)
 	if proxy.s3Puts.Load() != 1 {
 		t.Fatalf("expected PUT=1 immediately after graceful suspend before receiver wakes, got %d", proxy.s3Puts.Load())
 	}
-	if err := mac.SetRuntimeState(ctx, engine.RuntimeActive); err != nil {
+	if err := mac.SetRuntimeState(ctx, engineapi.RuntimeActive); err != nil {
 		t.Fatalf("resume mac: %v", err)
 	}
 	waitForHistoryText(t, mac, phoneID, offlineText, 2)
@@ -1097,17 +1099,17 @@ func TestRelayGracefulUnsubscribeE2E(t *testing.T) {
 	proxy.mu.Lock()
 	proxy.stripSubIDHeader = true
 	proxy.mu.Unlock()
-	if err := mac.SetRuntimeState(ctx, engine.RuntimeSuspended); err != nil {
+	if err := mac.SetRuntimeState(ctx, engineapi.RuntimeSuspended); err != nil {
 		t.Fatal(err)
 	}
 	proxy.resetCounts()
-	if err := mac.SetRuntimeState(ctx, engine.RuntimeActive); err != nil {
+	if err := mac.SetRuntimeState(ctx, engineapi.RuntimeActive); err != nil {
 		t.Fatal(err)
 	}
 	waitUntil(t, 5*time.Second, "mac resubscribed without sub id", func() bool {
 		return proxy.sseActive.Load() >= 2
 	})
-	if err := mac.SetRuntimeState(ctx, engine.RuntimeSuspended); err != nil {
+	if err := mac.SetRuntimeState(ctx, engineapi.RuntimeSuspended); err != nil {
 		t.Fatal(err)
 	}
 	if proxy.deleteEventReqs.Load() != 0 {

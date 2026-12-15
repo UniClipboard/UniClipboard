@@ -16,6 +16,12 @@
 | **各端应用指令** | `app/<平台>/AGENTS.md` | 桌面、服务、移动端各自专属约定（改对应端时必读） |
 | **开发闭环与文档维护** | [dev-loop](.agents/skills/dev-loop/SKILL.md) · [issue-bus](.agents/skills/issue-bus/SKILL.md) · [maintain-docs](.agents/skills/maintain-docs/SKILL.md) · [doc-recall-eval](.agents/skills/doc-recall-eval/SKILL.md) · [knowledge-loop](.agents/skills/knowledge-loop/SKILL.md) · [ui-gate](.agents/skills/ui-gate/SKILL.md) | L1/L2/L3 分级闭环、低 Token Issue 总线与超时接管、决策落地归档、文档拆分红/绿召回评估、每夜复盘知识闭环与像素级 UI Gate 反例沉淀 |
 
+## Performance checks for features and debugging
+
+Assess performance before editing and again before delivery, even when the user did not mention benchmarks. For unexplained slowness, resource growth, hot paths, I/O, caches, concurrency, background work, startup, rendering or sync changes, load the [bench skill](.agents/skills/bench/SKILL.md) immediately. Record the starting commit and existing edits. Reconcile the task with `./bench affected --base <starting-commit> --json` after code changes. Inspect unmatched paths. Skip prose-only edits and changes with no plausible runtime impact.
+
+Run the smallest relevant authorized measurement autonomously. Extend or add a reproducible workload for a lasting coverage gap using the [benchmark guide](docs/guidelines/benchmark-development.md). Preserve existing scope, device permissions and explicit no-test instructions. Report evidence, missing coverage and any unexecuted checks.
+
 ## 常用命令
 
 | 任务 | 命令 |
@@ -33,6 +39,14 @@
 - **依赖单向**：核心不得依赖 `app/*`（由 `engine/boundary_test.go` 守卫）；`unic` / `unicd` 不得引入任何 UI 传递依赖；Desktop 运行时不得调用 `unic` 子进程（通过共享 Go 包或 `unicd` 本地服务通信）。
 - **宿主与插件职责分离**：宿主拥有 OS 剪贴板、本机历史、授权、同步策略、资源上限与插件生命周期；插件拥有自身 provider 协议、凭据与格式转换；通过声明能力路由，未启用/缺失的可选插件不得给普通路径增加额外 I/O、内存或网络开销，验证需覆盖启用、禁用与缺失三种状态。
 - **公开契约变更先审批**：跨层追查缺陷根因；违反契约则直接修实现，若需变更任何公开契约（Engine API、同步行为、插件协议等），必须先向用户提供复现证据、受影响条款与新方案并等待确认。
+
+#### Engine request types and delegation
+
+- Preserve public SDK signatures and named type identity. Keep dependencies one-way. Never alias a public type to an internal type or import `engine` from `engine/internal`.
+- Delete redundant code first. Reuse existing types where dependencies permit. For a simple request with one internal consumer, pass typed parameters directly. For example, keep `api.PairCandidateRequest` at the SDK boundary and pass the request ID, device ID and plugin ID to the service.
+- Do not add an internal copy of an SDK request just to forward its fields. An independent representation must serve a current invariant, ownership or lifetime requirement, or a distinct protocol. Explain that requirement at the declaration. Inline trivial single-use mappings. Keep admission, validation, normalization, error translation and required snapshot copies intact.
+- Trace the complete call path. Review repeated collection allocations and preserve `nil` versus empty selections. Do not move a copy to another package, add dummy consumers or weaken a check to obtain a pass.
+- Before changing Engine code, record the base commit. Run `make arch-check BASE=<base-sha>` against that same commit before delivery. Use the target merge base for a full branch review. The default base predates the 0066 rewrite. Fix new A03 errors. Review A04–A06 and explain any retained mappings, delegates or copies. Report existing findings separately. When changing the checker, also run `go -C tools/enginecheck test -count=1 -v ./...`.
 
 ### 2. 安全、信任与计费底线
 - **秘密零泄露**：设备地址、配对票据、凭据与剪贴板正文不得写入日志、事件、错误信息或审计记录。

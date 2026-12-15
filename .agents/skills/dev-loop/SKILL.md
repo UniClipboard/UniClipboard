@@ -34,6 +34,14 @@ description: 编排 unic 仓库的端到端开发闭环（Coordinator 调度 Lod
 
 > 仅在 **L3**（或 **L2** 需要独立 `Verifier` 录证时）启用下方第三节的多角色编排与交接单流转；**L1 任务严禁无故拆分多 Tab**。
 
+### Performance checks at every level
+
+Apply the [bench skill](../bench/SKILL.md) within the selected level. L1 performs these steps inline. For delegated work, include them in the relevant handoff.
+
+1. **Planner** — Identify a user-visible operation and a cost that could change. For performance bugs, specify how to reproduce the symptom before fixing it. Record the starting commit, existing edits, workload, success condition and any coverage gap.
+2. **Implementer** — Preserve initial evidence. Reconcile the planned workloads with the actual diff before delivery, including after intermediate commits. Address lasting coverage gaps and run the smallest applicable authorized comparison. Include the manifest and first failure location.
+3. **Verifier** — Check that the workload exercised the changed behavior, validated its result and measured the intended cost. Check both source identities, sample sufficiency and verdict. Report skipped or blocked work separately. A successful quick run cannot establish an improvement.
+
 ## 三、标准闭环与 4 道硬门禁
 
 1. **阶段 1 — 委派 `Planner`（只读）**

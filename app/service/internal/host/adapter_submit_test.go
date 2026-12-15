@@ -1,0 +1,123 @@
+package host
+
+import (
+	"errors"
+	"net/http"
+	"path/filepath"
+	"testing"
+
+	"github.com/uniclipboard/unic/app/service/internal/server"
+	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/internal/clipboardintegration"
+	api "github.com/uniclipboard/unic/internal/localapi"
+	"github.com/uniclipboard/unic/internal/servicelifecycle"
+)
+
+func TestAdapterSubmitSocket(t *testing.T) {
+	ctx := t.Context()
+	n, _, _, cleanup := openPanelTestNode(t, servicelifecycle.ModeStandalone, nil, true)
+	defer cleanup()
+	sock := filepath.Join(t.TempDir(), "a.sock")
+	ln, err := server.Listen(sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: server.Handler(n, n.cfg)}
+	go func() { _ = srv.Serve(ln) }()
+	defer func() { _ = srv.Close() }()
+	client := api.NewClient(sock)
+	var session string
+	if err := client.AdapterCall(ctx, "", "register", nil, &session); err != nil {
+		t.Fatal(err)
+	}
+	remote := &clipboardintegration.Remote{Client: client, Session: session}
+	if err := client.AdapterCall(ctx, session, "capabilities", engineapi.HostCapabilities{Observe: engineapi.AbilityAvailable, ReadFormats: []string{engine.MimeText}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	var h engineapi.ContentHandle
+	if err := client.AdapterCall(ctx, session, "import", api.AdapterImport{Snapshot: text("adapter fixture")}, &h); err != nil {
+		t.Fatal(err)
+	}
+	foreign, err := n.e.RetainContent(ctx, h.Content.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = n.e.ReleaseContent(ctx, foreign.LeaseID) }()
+
+	// Exercise the original wire fields independently of the Go request type.
+	req := map[string]any{"RequestID": "adapter-send", "LeaseID": h.LeaseID, "Origin": "explicit"}
+	submit := func(want engineapi.Code) engineapi.OperationID {
+		t.Helper()
+		var id engineapi.OperationID
+		err := client.AdapterCall(ctx, session, "submit", req, &id)
+		if want == "" {
+			if err != nil || id == "" {
+				t.Fatalf("queued operation missing: %v", err)
+			}
+		} else if e, ok := errors.AsType[*engine.Error](err); !ok || e.Code != want || id != "" {
+			t.Fatalf("want %s without operation, got %v", want, err)
+		}
+		return id
+	}
+	for _, tc := range []struct {
+		key   string
+		value any
+		code  engineapi.Code
+	}{
+		{"Origin", "clipboard", engineapi.CodeInvalidArgument},
+		{"LeaseID", foreign.LeaseID, engineapi.CodeResourceExpired},
+		{"BackendIDs", []string{}, engineapi.CodeInvalidArgument},
+		{"DeviceIDs", []string{}, engineapi.CodeInvalidArgument},
+	} {
+		old := req[tc.key]
+		req[tc.key] = tc.value
+		submit(tc.code)
+		req[tc.key] = old
+	}
+	if page, err := n.ListHistory(ctx, api.HistoryQuery{Limit: 10}); err != nil || len(page.Items) != 0 {
+		t.Fatalf("invalid submission changed history: %v", err)
+	}
+	submit(engineapi.CodeNoTargets)
+	submit(engineapi.CodeNoTargets)
+	receipt, err := n.e.GetSubmission(ctx, "adapter-send")
+	if err != nil || receipt.HistoryID == "" || receipt.SyncDisposition != engineapi.SyncNoTargets {
+		t.Fatalf("missing local receipt: %v", err)
+	}
+	if page, err := n.ListHistory(ctx, api.HistoryQuery{Limit: 10}); err != nil || len(page.Items) != 1 || page.Items[0].ID != string(receipt.HistoryID) {
+		t.Fatalf("replay changed history: %v", err)
+	}
+	sent := 0
+	board := &fakeBoard{}
+	cb := clipboardintegration.New(remote, board, 0, func(event api.Event) {
+		if event.Kind == "sent" {
+			sent++
+		}
+	})
+	if err := cb.Send(ctx, text("local copy")); err != nil || sent != 0 {
+		t.Fatalf("local copy: sent=%d err=%v", sent, err)
+	}
+	n.adapter.mu.Lock()
+	baseline := n.adapter.baseline && n.adapter.lastEngineSeq == 1 && n.adapter.lastObservedContent != ""
+	n.adapter.mu.Unlock()
+	if !baseline || board.writes() != 1 {
+		t.Fatal("copy did not establish the read-back baseline with one write")
+	}
+	st, err := n.Status(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	peer := newHost(t, false)
+	pair(t, &host{n: n, id: st.ID}, peer)
+	req["RequestID"] = "adapter-queued"
+	req["DeviceIDs"] = []string{peer.id}
+	id := submit("")
+	if submit("") != id {
+		t.Fatal("replay changed operation")
+	}
+	eventually(t, "adapter submission received", func() bool { return got(peer) == "adapter fixture" })
+	if err := cb.Send(ctx, text("remote copy")); err != nil || sent != 1 {
+		t.Fatalf("queued copy: sent=%d err=%v", sent, err)
+	}
+	eventually(t, "clipboard copy received", func() bool { return got(peer) == "remote copy" })
+}

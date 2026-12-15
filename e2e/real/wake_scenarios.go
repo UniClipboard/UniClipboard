@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -30,18 +30,18 @@ func hasSensitiveNetworkLeak(raw []byte) bool {
 	return strings.Contains(s, "unic-pair:") || rawEndpointPattern.MatchString(s)
 }
 
-func bindingForPeer(st api.Status, peerID string) (engine.DeviceBinding, bool) {
+func bindingForPeer(st api.Status, peerID string) (engineapi.DeviceBinding, bool) {
 	for _, p := range st.Peers {
 		if p.ID != peerID {
 			continue
 		}
 		for _, b := range p.Bindings {
-			if b.State == engine.BindingAuthorized {
+			if b.State == engineapi.BindingAuthorized {
 				return b, true
 			}
 		}
 	}
-	return engine.DeviceBinding{}, false
+	return engineapi.DeviceBinding{}, false
 }
 
 func validObservedPath(path string) bool {
@@ -118,7 +118,7 @@ func (c *controller) wakeRefresh(ctx context.Context) error {
 			return fmt.Errorf("%s: invalid_refresh_status_json", src.name)
 		}
 		b, ok := bindingForPeer(st, dst.deviceID)
-		if !ok || b.Connection != engine.Connected {
+		if !ok || b.Connection != engineapi.Connected {
 			return fmt.Errorf("%s: refresh_peer_not_connected", src.name)
 		}
 		if !validObservedPath(b.ConnectionPath) {
@@ -167,14 +167,14 @@ func (c *controller) wakeRefresh(ctx context.Context) error {
 		if err := host.action(ctx, "notify_network", nil); err != nil {
 			return err
 		}
-		var bWarm engine.DeviceBinding
+		var bWarm engineapi.DeviceBinding
 		if err := poll(ctx, "live_wake_warmup", func() (bool, error) {
 			st, err := state(ctx, host)
 			if err != nil {
 				return false, err
 			}
 			b, ok := bindingForPeer(st, peer.deviceID)
-			if ok && b.Connection == engine.Connected && b.LastCheckedMs > bBefore.LastCheckedMs {
+			if ok && b.Connection == engineapi.Connected && b.LastCheckedMs > bBefore.LastCheckedMs {
 				bWarm = b
 				return true, nil
 			}
@@ -237,7 +237,7 @@ func (c *controller) wakeRefresh(ctx context.Context) error {
 	if err := host.action(ctx, "notify_network", nil); err != nil {
 		return err
 	}
-	var transitioned engine.Connection
+	var transitioned engineapi.Connection
 	detectDeadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(detectDeadline) {
 		st, err := state(ctx, host)
@@ -245,7 +245,7 @@ func (c *controller) wakeRefresh(ctx context.Context) error {
 			return err
 		}
 		b, ok := bindingForPeer(st, peer.deviceID)
-		if ok && b.Connection != engine.Connected {
+		if ok && b.Connection != engineapi.Connected {
 			transitioned = b.Connection
 			break
 		}
@@ -285,7 +285,7 @@ func (c *controller) wakeRefresh(ctx context.Context) error {
 		return err
 	}
 	bPost, ok := bindingForPeer(stRefreshed, peer.deviceID)
-	if !ok || bPost.Connection != engine.Connected || !validObservedPath(bPost.ConnectionPath) {
+	if !ok || bPost.Connection != engineapi.Connected || !validObservedPath(bPost.ConnectionPath) {
 		return fmt.Errorf("post_resume_refresh_invalid")
 	}
 	if err := c.recordWakeCheck(wakeCheck{
@@ -333,14 +333,14 @@ func (c *controller) wakeRefresh(ctx context.Context) error {
 	if err := host.action(ctx, "notify_network", nil); err != nil {
 		return err
 	}
-	var bWarmC engine.DeviceBinding
+	var bWarmC engineapi.DeviceBinding
 	if err := poll(ctx, "post_brief_freeze_warmup", func() (bool, error) {
 		st, err := state(ctx, host)
 		if err != nil {
 			return false, err
 		}
 		b, ok := bindingForPeer(st, peer.deviceID)
-		if ok && b.Connection == engine.Connected && b.LastCheckedMs > bBeforeC.LastCheckedMs {
+		if ok && b.Connection == engineapi.Connected && b.LastCheckedMs > bBeforeC.LastCheckedMs {
 			bWarmC = b
 			return true, nil
 		}

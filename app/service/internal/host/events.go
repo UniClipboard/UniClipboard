@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/app/service/internal/extapi"
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
@@ -16,10 +16,10 @@ import (
 // emits the familiar peer-up, peer-down, pending, peers and code events.
 // They carry names and kinds, never clipboard content.
 func (n *Node) pumpEvents(ctx context.Context) {
-	connected := map[engine.DeviceID]bool{}
-	pending := map[engine.DeviceID]bool{}
+	connected := map[engineapi.DeviceID]bool{}
+	pending := map[engineapi.DeviceID]bool{}
 	first := true
-	receipts := map[engine.ReceiptID]bool{}
+	receipts := map[engineapi.ReceiptID]bool{}
 	for ctx.Err() == nil {
 		sub, err := n.e.SubscribeEvents(ctx)
 		if err != nil {
@@ -42,7 +42,7 @@ func (n *Node) pumpEvents(ctx context.Context) {
 			}
 			n.noteHeapActivity(ev.Kind)
 			switch ev.Kind {
-			case engine.EventDevices:
+			case engineapi.EventDevices:
 				if ds, err := n.e.ListDevices(ctx); err == nil {
 					n.diffDevices(ds, connected, pending, true)
 				}
@@ -54,10 +54,10 @@ func (n *Node) pumpEvents(ctx context.Context) {
 						n.hub.emit(api.Event{Kind: "candidates", Info: o.ID})
 					}
 				}
-			case engine.EventReceived:
+			case engineapi.EventReceived:
 				rs, e := n.e.ListReceived(ctx)
 				if e == nil {
-					live := map[engine.ReceiptID]bool{}
+					live := map[engineapi.ReceiptID]bool{}
 					for _, r := range rs {
 						live[r.ReceiptID] = true
 						if receipts[r.ReceiptID] {
@@ -69,7 +69,7 @@ func (n *Node) pumpEvents(ctx context.Context) {
 						info := "text"
 						files := 0
 						for _, p := range r.Content.Parts {
-							if p.Kind == engine.PartFile {
+							if p.Kind == engineapi.PartFile {
 								files++
 							}
 							if p.MIME == clip.PNG || clip.IsOriginalImage(p.MIME) {
@@ -87,17 +87,17 @@ func (n *Node) pumpEvents(ctx context.Context) {
 					}
 					receipts = live
 				}
-			case engine.EventHistory:
+			case engineapi.EventHistory:
 				for _, o := range ev.Objects { // ids only: clients fetch the record again
 					n.hub.emit(api.Event{Kind: "history", Info: o.ID})
 				}
-			case engine.EventOperations:
+			case engineapi.EventOperations:
 				for _, o := range ev.Objects {
 					n.hub.emit(api.Event{Kind: "operations", Info: o.ID})
 				}
-			case engine.EventPairingCode:
+			case engineapi.EventPairingCode:
 				n.hub.emit(api.Event{Kind: "code"})
-			case engine.EventAudit:
+			case engineapi.EventAudit:
 				n.hub.emit(api.Event{Kind: "audit"})
 			}
 		}
@@ -106,10 +106,10 @@ func (n *Node) pumpEvents(ctx context.Context) {
 }
 
 // diffDevices announces what changed in the device list since the last look.
-func (n *Node) diffDevices(ds []engine.Device, connected, pending map[engine.DeviceID]bool, announce bool) {
-	nowUp, nowPend := map[engine.DeviceID]bool{}, map[engine.DeviceID]bool{}
+func (n *Node) diffDevices(ds []engineapi.Device, connected, pending map[engineapi.DeviceID]bool, announce bool) {
+	nowUp, nowPend := map[engineapi.DeviceID]bool{}, map[engineapi.DeviceID]bool{}
 	for _, d := range ds {
-		id := engine.DeviceID(d.ID)
+		id := engineapi.DeviceID(d.ID)
 		up, pend := devicePeer(d) && deviceConnected(d), devicePending(d)
 		nowUp[id], nowPend[id] = up, pend
 		if announce && up != connected[id] {

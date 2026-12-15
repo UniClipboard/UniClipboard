@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
 func directoryCall(ctx context.Context, n *node, v directoryCommand, out any) error {
@@ -205,7 +205,7 @@ func (c *controller) directoryFailures(ctx context.Context, focus string) error 
 			if err != nil {
 				return err
 			}
-			if out.Result.SyncDisposition != engine.SyncNoTargets {
+			if out.Result.SyncDisposition != engineapi.SyncNoTargets {
 				return fmt.Errorf("offline_directory_wrong_disposition")
 			}
 			if err = receiver.action(ctx, "start", nil); err != nil {

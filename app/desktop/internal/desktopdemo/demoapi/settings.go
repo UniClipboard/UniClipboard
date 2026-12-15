@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	"github.com/uniclipboard/unic/internal/observability"
@@ -64,7 +64,7 @@ func (s *Server) saveConfig(w http.ResponseWriter, r *http.Request) {
 func (s *Server) fileCache() api.FileCacheState {
 	return api.FileCacheState{
 		Scope: s.cfg.CacheScope, StoredBytes: 96 * mib, ReservedBytes: 8 * mib,
-		Files:             []engine.CacheFileState{{ID: "demo-cache-file", Size: 96 * mib, Available: true, CompletedMs: s.started.UnixMilli()}},
+		Files:             []engineapi.CacheFileState{{ID: "demo-cache-file", Size: 96 * mib, Available: true, CompletedMs: s.started.UnixMilli()}},
 		CustomDestination: s.cfg.Config.Storage.Inbox != "",
 	}
 }

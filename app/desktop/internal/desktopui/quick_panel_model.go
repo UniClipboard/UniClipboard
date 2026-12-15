@@ -11,14 +11,14 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	"github.com/uniclipboard/unic/plugin"
 )
 
 type qpEntry struct {
-	highlights                         []engine.HistorySearchRange
+	highlights                         []engineapi.HistorySearchRange
 	id, title, text, kind, source, age string
 	sourceAppName                      string
 	sourceAppIcon                      ui.ImageSource
@@ -1112,24 +1112,24 @@ func (p *quickPanelState) setFavoriteFilter(enabled bool) {
 	}
 }
 
-func (p *quickPanelState) currentHistorySort() engine.HistorySearchSort {
+func (p *quickPanelState) currentHistorySort() engineapi.HistorySearchSort {
 	if p.live == nil || p.live.d == nil {
-		return engine.HistorySearchSortRecentUse
+		return engineapi.HistorySearchSortRecentUse
 	}
 	return p.live.d.historySortMode()
 }
 
 func (p *quickPanelState) sortByCreatedAt() bool {
-	return p.currentHistorySort() == engine.HistorySearchSortCreatedAt
+	return p.currentHistorySort() == engineapi.HistorySearchSortCreatedAt
 }
 
 func (p *quickPanelState) toggleHistorySort() {
 	if p.live == nil || p.live.d == nil {
 		return
 	}
-	next := engine.HistorySearchSortCreatedAt
+	next := engineapi.HistorySearchSortCreatedAt
 	if p.sortByCreatedAt() {
-		next = engine.HistorySearchSortRecentUse
+		next = engineapi.HistorySearchSortRecentUse
 	}
 	p.live.d.setHistorySortMode(next)
 	p.queryDue = time.Time{}

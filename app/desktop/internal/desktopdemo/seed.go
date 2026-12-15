@@ -11,6 +11,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -151,23 +152,23 @@ func (p seedPending) peer(now time.Time) api.PendingPeer {
 	return out
 }
 
-func (b seedBinding) binding(now time.Time) engine.DeviceBinding {
-	return engine.DeviceBinding{
+func (b seedBinding) binding(now time.Time) engineapi.DeviceBinding {
+	return engineapi.DeviceBinding{
 		ID: b.ID, InstanceID: b.InstanceID, State: b.State, SyncEnabled: b.SyncEnabled,
-		Policy: engine.DefaultBindingSyncPolicy(), Connection: engine.Connection(b.Connection),
+		Policy: engine.DefaultBindingSyncPolicy(), Connection: engineapi.Connection(b.Connection),
 		ConnectionPath: b.ConnectionPath, LastError: b.LastError, LatencyMs: b.LatencyMs,
 		LastCheckedMs: now.UnixMilli(), LastActiveMs: now.UnixMilli(), Revision: 1,
 	}
 }
 
-func parseDeviceInfo(kind, osName string) *engine.DeviceInfo {
-	kinds := map[string]engine.DeviceKind{"phone": engine.DeviceKindPhone, "unknown": engine.DeviceKindUnknown}
-	systems := map[string]engine.DeviceOS{
-		"macos": engine.DeviceOSMacOS, "darwin": engine.DeviceOSMacOS, "windows": engine.DeviceOSWindows,
-		"linux": engine.DeviceOSLinux, "android": engine.DeviceOSAndroid, "ios": engine.DeviceOSiOS,
+func parseDeviceInfo(kind, osName string) *engineapi.DeviceInfo {
+	kinds := map[string]engineapi.DeviceKind{"phone": engineapi.DeviceKindPhone, "unknown": engineapi.DeviceKindUnknown}
+	systems := map[string]engineapi.DeviceOS{
+		"macos": engineapi.DeviceOSMacOS, "darwin": engineapi.DeviceOSMacOS, "windows": engineapi.DeviceOSWindows,
+		"linux": engineapi.DeviceOSLinux, "android": engineapi.DeviceOSAndroid, "ios": engineapi.DeviceOSiOS,
 	}
-	return &engine.DeviceInfo{
-		Kind: cmp.Or(kinds[strings.ToLower(strings.TrimSpace(kind))], engine.DeviceKindComputer),
-		OS:   cmp.Or(systems[strings.ToLower(strings.TrimSpace(osName))], engine.DeviceOSUnknown),
+	return &engineapi.DeviceInfo{
+		Kind: cmp.Or(kinds[strings.ToLower(strings.TrimSpace(kind))], engineapi.DeviceKindComputer),
+		OS:   cmp.Or(systems[strings.ToLower(strings.TrimSpace(osName))], engineapi.DeviceOSUnknown),
 	}
 }

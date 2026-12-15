@@ -5,13 +5,13 @@ import (
 	"slices"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/plugin"
 )
 
-func favoriteHistoryQuery() engine.HistorySearchQuery {
-	return engine.HistorySearchQuery{Tags: []string{plugin.TagFavorite}}
+func favoriteHistoryQuery() engineapi.HistorySearchQuery {
+	return engineapi.HistorySearchQuery{Tags: []string{plugin.TagFavorite}}
 }
 
 func withFavoriteTag(tags []string, on bool) []string {

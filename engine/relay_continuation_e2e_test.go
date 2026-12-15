@@ -26,6 +26,7 @@ import (
 	"tailscale.com/tailcfg"
 	"tailscale.com/types/key"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/relaycrypto"
 	"github.com/uniclipboard/unic/internal/relayserver"
 	"github.com/uniclipboard/unic/internal/wire"
@@ -181,9 +182,9 @@ func (c *labConn) writePhase2(probe *phaseProbe, p []byte) (int, error) {
 		}
 		c.continuation.left -= int64(bodyBytes)
 		if err == nil && c.continuation.left == 0 && probe.scenario == "phase2_healthy_final_write" {
-			// The receiver can acknowledge the body while this Write is returning.
+			// Hold the completed write until the other process has sent the ACK.
 			select {
-			case <-time.After(250 * time.Millisecond):
+			case <-probe.release:
 			case <-c.closed:
 				return n, net.ErrClosed
 			}
@@ -324,12 +325,13 @@ func (c *labConn) writePhase2(probe *phaseProbe, p []byte) (int, error) {
 		}
 		probe.mu.Unlock()
 	}
-	if frame.T == "clip_ack" && frame.Status == wire.ClipAckReceived {
+	n, err := c.Conn.Write(p)
+	if err == nil && n == len(p) && frame.T == "clip_ack" && frame.Status == wire.ClipAckReceived {
 		probe.mu.Lock()
 		probe.continuation.ClipACKSentAt = time.Now().UnixNano()
 		probe.mu.Unlock()
 	}
-	return c.Conn.Write(p)
+	return n, err
 }
 
 // Pace real ciphertext bytes. The first chunk must beat the stall deadline.
@@ -576,7 +578,7 @@ func (f *phase2RelayFixture) list(w http.ResponseWriter, req *http.Request) {
 type phase2Case struct {
 	name                    string
 	size, chunkSize, chunks int
-	route                   TransportRoute
+	route                   api.TransportRoute
 	uploads                 []int
 }
 
@@ -616,31 +618,31 @@ func TestPhase2ProcessE2E(t *testing.T) {
 	defer func() { labMust(t, f.Close()) }()
 	receipt := json.NewEncoder(f)
 	cases := []phase2Case{
-		{"healthy_medium", phase2MediumFile, 256 << 10, 5, RouteP2P, nil},
-		{"healthy_large", phase2LargeFile, 1 << 20, 3, RouteP2P, nil},
-		{"healthy_small", 128 << 10, 0, 1, RouteP2P, nil},
-		{"healthy_final_write", 128 << 10, 0, 1, RouteP2P, nil},
-		{"high_rtt", 128 << 10, 0, 1, RouteP2P, nil},
-		{"stall", phase2StallFile, 1 << 20, 4, RouteHybrid, []int{1, 2, 3}},
-		{"cooldown", phase2StallFile, 1 << 20, 4, RouteHybrid, []int{2, 3}},
-		{"disconnect", phase2LargeFile, 1 << 20, 3, RouteHybrid, []int{1, 2}},
-		{"slow", phase2FourChunks, 256 << 10, 4, RouteP2P, nil},
-		{"cumulative_ack", phase2FourChunks, 256 << 10, 4, RouteP2P, nil},
-		{"idle_healthy", phase2FourChunks, 256 << 10, 4, RouteP2P, nil},
-		{"idle_half_open", phase2FourChunks, 0, 0, RouteRelay, nil},
-		{"before_chunk0", phase2FourChunks, 256 << 10, 4, RouteRelay, []int{0, 1, 2, 3}},
-		{"receipt", phase2FourChunks, 256 << 10, 4, RouteP2P, nil},
-		{"receipt_reconnect", phase2FourChunks, 256 << 10, 4, RouteP2P, nil},
-		{"receipt_restart", phase2FourChunks, 256 << 10, 4, RouteP2P, nil},
-		{"reject_429", phase2FourChunks, 256 << 10, 4, RouteP2P, nil},
-		{"reject_503", phase2FourChunks, 256 << 10, 4, RouteP2P, nil},
-		{"reject_413", phase2FourChunks, 256 << 10, 4, RouteP2P, nil},
-		{"reject_429_slow", phase2FourChunks, 256 << 10, 4, RouteP2P, nil},
-		{"relay_timeout", phase2FourChunks, 256 << 10, 4, RouteP2P, nil},
-		{"overflow", phase2RelayLimit + 1, 0, 0, RouteP2P, nil},
-		{"overflow_encrypted", phase2RelayLimit - 1, 0, 0, RouteP2P, nil},
-		{"relay_disabled", phase2MediumFile, 0, 0, RouteP2P, nil},
-		{"ws", phase2FourChunks, 256 << 10, 4, RouteHybrid, []int{1, 2, 3}},
+		{"healthy_medium", phase2MediumFile, 256 << 10, 5, api.RouteP2P, nil},
+		{"healthy_large", phase2LargeFile, 1 << 20, 3, api.RouteP2P, nil},
+		{"healthy_small", 128 << 10, 0, 1, api.RouteP2P, nil},
+		{"healthy_final_write", 128 << 10, 0, 1, api.RouteP2P, nil},
+		{"high_rtt", 128 << 10, 0, 1, api.RouteP2P, nil},
+		{"stall", phase2StallFile, 1 << 20, 4, api.RouteHybrid, []int{1, 2, 3}},
+		{"cooldown", phase2StallFile, 1 << 20, 4, api.RouteHybrid, []int{2, 3}},
+		{"disconnect", phase2LargeFile, 1 << 20, 3, api.RouteHybrid, []int{1, 2}},
+		{"slow", phase2FourChunks, 256 << 10, 4, api.RouteP2P, nil},
+		{"cumulative_ack", phase2FourChunks, 256 << 10, 4, api.RouteP2P, nil},
+		{"idle_healthy", phase2FourChunks, 256 << 10, 4, api.RouteP2P, nil},
+		{"idle_half_open", phase2FourChunks, 0, 0, api.RouteRelay, nil},
+		{"before_chunk0", phase2FourChunks, 256 << 10, 4, api.RouteRelay, []int{0, 1, 2, 3}},
+		{"receipt", phase2FourChunks, 256 << 10, 4, api.RouteP2P, nil},
+		{"receipt_reconnect", phase2FourChunks, 256 << 10, 4, api.RouteP2P, nil},
+		{"receipt_restart", phase2FourChunks, 256 << 10, 4, api.RouteP2P, nil},
+		{"reject_429", phase2FourChunks, 256 << 10, 4, api.RouteP2P, nil},
+		{"reject_503", phase2FourChunks, 256 << 10, 4, api.RouteP2P, nil},
+		{"reject_413", phase2FourChunks, 256 << 10, 4, api.RouteP2P, nil},
+		{"reject_429_slow", phase2FourChunks, 256 << 10, 4, api.RouteP2P, nil},
+		{"relay_timeout", phase2FourChunks, 256 << 10, 4, api.RouteP2P, nil},
+		{"overflow", phase2RelayLimit + 1, 0, 0, api.RouteP2P, nil},
+		{"overflow_encrypted", phase2RelayLimit - 1, 0, 0, api.RouteP2P, nil},
+		{"relay_disabled", phase2MediumFile, 0, 0, api.RouteP2P, nil},
+		{"ws", phase2FourChunks, 256 << 10, 4, api.RouteHybrid, []int{1, 2, 3}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -735,7 +737,7 @@ func runPhase2Case(t *testing.T, receipt *json.Encoder, tc phase2Case) {
 		if !row.Sender.Ready {
 			row.Sender = a.ask(t, labCommand{Action: "poll_end"})
 		}
-		if row.Sender.Ready && row.Sender.Target != TargetSent {
+		if row.Sender.Ready && row.Sender.Target != api.TargetSent {
 			row.SenderWire = a.ask(t, labCommand{Action: "snapshot"}).Continuation
 			row.Failure = fmt.Sprintf("sender failed before receipt, state=%s code=%s", row.Sender.Target, row.Sender.Code)
 			t.Fatal(row.Failure)
@@ -743,6 +745,12 @@ func runPhase2Case(t *testing.T, receipt *json.Encoder, tc phase2Case) {
 		return row.HistoryDelta > 0
 	})
 	row.CommitObservedAt = time.Now().UnixNano()
+	if tc.name == "healthy_final_write" {
+		labUntil(t, 4*time.Second, "receiver sent the commit acknowledgment", func() bool {
+			return b.ask(t, labCommand{Action: "snapshot"}).Continuation.ClipACKSentAt != 0
+		})
+		a.ask(t, labCommand{Action: "unblock"})
+	}
 	if tc.name == "receipt_reconnect" || tc.name == "receipt_restart" {
 		labUntil(t, 2*time.Second, "first commit acknowledgment lost", func() bool {
 			row.Receiver = b.ask(t, labCommand{Action: "snapshot"})
@@ -844,10 +852,10 @@ func checkPhase2Cooldown(t *testing.T, a, b labProcess, fixture *phase2RelayFixt
 	for _, step := range []struct {
 		scenario string
 		probe    bool
-		route    TransportRoute
+		route    api.TransportRoute
 	}{
-		{"phase2_during_cooldown", false, RouteRelay},
-		{"phase2_after_pong", true, RouteP2P},
+		{"phase2_during_cooldown", false, api.RouteRelay},
+		{"phase2_after_pong", true, api.RouteP2P},
 	} {
 		a.ask(t, labCommand{Action: "arm", Scenario: step.scenario})
 		b.ask(t, labCommand{Action: "arm", Scenario: step.scenario})
@@ -862,7 +870,7 @@ func checkPhase2Cooldown(t *testing.T, a, b labProcess, fixture *phase2RelayFixt
 		labUntil(t, 2*time.Second, "follow-up commit", func() bool {
 			return b.ask(t, labCommand{Action: "snapshot"}).Hash == expectedHash && fixture.ref.ActiveTransferCount() == 0
 		})
-		if sent.Target != TargetSent || sent.Route != step.route || time.Duration(sent.Start-row.Sender.End) >= 3*time.Second {
+		if sent.Target != api.TargetSent || sent.Route != step.route || time.Duration(sent.Start-row.Sender.End) >= 3*time.Second {
 			t.Fatalf("follow-up %s did not use %s during the cooldown: state=%s route=%s", step.scenario, step.route, sent.Target, sent.Route)
 		}
 	}
@@ -874,10 +882,10 @@ func checkPhase2Cooldown(t *testing.T, a, b labProcess, fixture *phase2RelayFixt
 
 func checkPhase2ReceiveAudit(tc phase2Case, row phase2Receipt) string {
 	audit := row.Receiver.ReceiveAudit
-	if audit == nil || audit.Route != string(tc.route) || audit.DeliveryMode != string(DeliveryLive) {
+	if audit == nil || audit.Route != string(tc.route) || audit.DeliveryMode != string(api.DeliveryLive) {
 		return fmt.Sprintf("missing receive audit evidence for %s live delivery: %+v", tc.route, audit)
 	}
-	if tc.chunks == 0 && tc.route == RouteP2P {
+	if tc.chunks == 0 && tc.route == api.RouteP2P {
 		if audit.Relay != nil || audit.P2P == nil || audit.P2P.Chunks != nil ||
 			audit.P2P.Bytes != int64(tc.size) || audit.P2P.DurationMs == nil || *audit.P2P.DurationMs < 0 {
 			return "ordinary P2P stream audit must report its body bytes and duration without a chunk count"
@@ -899,7 +907,7 @@ func checkPhase2ReceiveAudit(tc phase2Case, row phase2Receipt) string {
 	stride := int64(envelope.ChunkSize + relaycrypto.GCMTagSize)
 	for _, path := range []struct {
 		name    string
-		got     *AuditReceivePath
+		got     *api.AuditReceivePath
 		indices []int
 	}{
 		{"P2P", audit.P2P, p2p},
@@ -927,14 +935,14 @@ func checkPhase2ReceiveAudit(tc phase2Case, row phase2Receipt) string {
 }
 
 func checkPhase2Case(tc phase2Case, row phase2Receipt) string {
-	if row.Sender.Target != TargetSent || row.HistoryDelta != 1 || row.Receiver.Hash != row.ExpectedSHA256 || row.Sender.Route != tc.route {
+	if row.Sender.Target != api.TargetSent || row.HistoryDelta != 1 || row.Receiver.Hash != row.ExpectedSHA256 || row.Sender.Route != tc.route {
 		return fmt.Sprintf("expected one history entry and route %s, got state=%s stage=%s route=%s code=%s history=%d hash=%s",
 			tc.route, row.Sender.Target, row.Sender.Receipt, row.Sender.Route, row.Sender.Code, row.HistoryDelta, row.Receiver.Hash)
 	}
-	if (tc.route == RouteP2P || tc.name == "stall" || tc.name == "slow" || tc.name == "ws") && row.Sender.Receipt != ReceiptStageRemoteReceived {
+	if (tc.route == api.RouteP2P || tc.name == "stall" || tc.name == "slow" || tc.name == "ws") && row.Sender.Receipt != api.ReceiptStageRemoteReceived {
 		return "missing authenticated remote commit receipt"
 	}
-	if tc.route != RouteP2P && row.Sender.Receipt != ReceiptStageRemoteReceived && row.Sender.Receipt != ReceiptStageRelayStored {
+	if tc.route != api.RouteP2P && row.Sender.Receipt != api.ReceiptStageRemoteReceived && row.Sender.Receipt != api.ReceiptStageRelayStored {
 		return "missing Relay storage or remote commit receipt"
 	}
 	sw, rw, relay := row.SenderWire, row.ReceiverWire, row.Relay
@@ -1035,7 +1043,7 @@ func checkPhase2Case(tc phase2Case, row phase2Receipt) string {
 			return "the second chunk did not start before the first ACK"
 		}
 	case "healthy_final_write":
-		if rw.ClipACKSentAt == 0 || sw.LastWriteReturnedAt <= rw.ClipACKSentAt || row.SessionReplaced {
+		if rw.ClipACKSentAt == 0 || sw.LastWriteReturnedAt <= rw.ClipACKSentAt || !row.SessionRetained {
 			return "P2P success did not preserve the session while the final write was returning"
 		}
 	case "high_rtt":

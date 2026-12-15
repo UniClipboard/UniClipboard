@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/plugins/tailcat"
 	"github.com/uniclipboard/unic/internal/relaycrypto"
 	"github.com/uniclipboard/unic/internal/relayserver"
@@ -96,7 +97,7 @@ func newRelayReceiveBufferFixture(t *testing.T, downloadGate, ackGate <-chan str
 	senderTransport.SetBlocked(true)
 	waitUntil(t, 5*time.Second, "receiver offline", func() bool {
 		ds, err := f.sender.ListDevices(f.ctx)
-		return err == nil && len(ds) == 1 && ds[0].Bindings[0].Connection != engine.Connected
+		return err == nil && len(ds) == 1 && ds[0].Bindings[0].Connection != engineapi.Connected
 	})
 	return f
 }
@@ -169,7 +170,7 @@ func (f *relayReceiveBufferFixture) ServeHTTP(w http.ResponseWriter, r *http.Req
 
 func (f *relayReceiveBufferFixture) send(t *testing.T, text string) {
 	t.Helper()
-	sendRelayDiagnosticText(t, f.ctx, f.sender, f.receiverID, text, text, engine.TargetSent)
+	sendRelayDiagnosticText(f.ctx, t, f.sender, f.receiverID, text, text, engineapi.TargetSent)
 }
 
 type relayReceiveStartGate struct {
@@ -191,7 +192,7 @@ func (f *relayReceiveBufferFixture) newReceiver(t *testing.T, startupGate *relay
 	t.Helper()
 	settings := engine.DefaultSettings()
 	settings.DeviceName = "phone"
-	settings.Sync.Relay = engine.RelaySyncSettings{Enabled: true, URL: f.url, MaxBytes: 10 << 20}
+	settings.Sync.Relay = engineapi.RelaySyncSettings{Enabled: true, URL: f.url, MaxBytes: 10 << 20}
 	transport := newToggleTransport()
 	transport.SetBlocked(true)
 	var backend plugin.Plugin = tailcat.NewOn(transport)
@@ -201,11 +202,11 @@ func (f *relayReceiveBufferFixture) newReceiver(t *testing.T, startupGate *relay
 	}
 	opts := engine.Options{
 		DataDir: f.receiverDir, Settings: settings,
-		History: engine.HistoryOptions{MaxBytes: f.historyCap},
-		Plugins: []engine.PluginInstance{{Plugin: backend, Builtin: true}},
+		History: engineapi.HistoryOptions{MaxBytes: f.historyCap},
+		Plugins: []engineapi.PluginInstance{{Plugin: backend, Builtin: true}},
 	}
 	if processor != nil {
-		opts.Plugins = append(opts.Plugins, engine.PluginInstance{Plugin: processor})
+		opts.Plugins = append(opts.Plugins, engineapi.PluginInstance{Plugin: processor})
 	}
 	receiver, err := engine.New(f.ctx, opts)
 	if err != nil {
@@ -226,7 +227,7 @@ func (f *relayReceiveBufferFixture) startReceiver(t *testing.T, processor plugin
 
 func relayReceiveHistoryCount(t *testing.T, ctx context.Context, receiver *engine.Engine) int {
 	t.Helper()
-	history, err := receiver.ListHistory(ctx, engine.ListHistoryRequest{Limit: 20})
+	history, err := receiver.ListHistory(ctx, engineapi.ListHistoryRequest{Limit: 20})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -476,7 +477,7 @@ func TestRelayReceiveBufferE2E(t *testing.T) {
 		f.send(t, "live-unfinished-upload")
 		waitUntil(t, 5*time.Second, "live incomplete upload acquired the slot", func() bool {
 			ops, err := receiver.ListOperations(f.ctx)
-			return err == nil && len(ops) == 1 && ops[0].Receive != nil && ops[0].Receive.State == engine.ReceiveReceiving
+			return err == nil && len(ops) == 1 && ops[0].Receive != nil && ops[0].Receive.State == engineapi.ReceiveReceiving
 		})
 		f.send(t, "ready-upload-behind-stalled-upload")
 		waitUntil(t, 8*time.Second, "slot yielded and ready transfer consumed", func() bool {
@@ -633,7 +634,7 @@ func TestRelayReceiveBufferE2E(t *testing.T) {
 				return false
 			}
 			for _, op := range ops {
-				if op.Receive != nil && op.Receive.State == engine.ReceiveFailed {
+				if op.Receive != nil && op.Receive.State == engineapi.ReceiveFailed {
 					return true
 				}
 			}

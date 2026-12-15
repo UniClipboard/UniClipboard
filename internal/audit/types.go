@@ -11,6 +11,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/uniclipboard/unic/engine/api"
 )
 
 // Hard resource limits defined by decision 0047.
@@ -385,23 +387,7 @@ func SanitizeToken(s string, maxBytes int) string {
 	return b.String()
 }
 
-// ReceivePath records the payload credited to one contributing route.
-type ReceivePath struct {
-	Chunks        *int   `json:"chunks,omitempty"`
-	Bytes         int64  `json:"bytes"`
-	DurationMs    *int64 `json:"duration_ms,omitempty"`
-	TransportPath string `json:"transport_path,omitempty"` // direct | derp | peer_relay | unknown (P2P only)
-}
-
-// ReceiveTransfer records the payload paths observed by the local receiver.
-type ReceiveTransfer struct {
-	Route        string       `json:"route"`
-	DeliveryMode string       `json:"delivery_mode,omitempty"`
-	P2P          *ReceivePath `json:"p2p,omitempty"`
-	Relay        *ReceivePath `json:"relay,omitempty"`
-}
-
-func (t *ReceiveTransfer) sanitized() *ReceiveTransfer {
+func sanitizeReceiveTransfer(t *api.AuditReceiveTransfer) *api.AuditReceiveTransfer {
 	if t == nil {
 		return nil
 	}
@@ -424,52 +410,13 @@ func (t *ReceiveTransfer) sanitized() *ReceiveTransfer {
 	return &clean
 }
 
-// StepMeta is the strictly typed, allowlisted metadata payload for an audit step.
-// No arbitrary map or free-form error text is permitted.
-type StepMeta struct {
-	ProcessorStage   string           `json:"processor_stage,omitempty"` // guard | annotate | enricher
-	Persist          *bool            `json:"persist,omitempty"`
-	Sync             *bool            `json:"sync,omitempty"`
-	ExpireSeconds    *int64           `json:"expire_seconds,omitempty"`
-	AddedTags        []string         `json:"added_tags,omitempty"`
-	OnErrorPolicy    string           `json:"on_error_policy,omitempty"` // continue | block_sync
-	Deduplicated     *bool            `json:"deduplicated,omitempty"`
-	TargetID         string           `json:"target_id,omitempty"`
-	TargetKind       string           `json:"target_kind,omitempty"` // device | channel | repository | provider
-	BackendID        string           `json:"backend_id,omitempty"`
-	BindingID        string           `json:"binding_id,omitempty"`
-	Route            string           `json:"route,omitempty"`          // p2p | relay | channel
-	TransportPath    string           `json:"transport_path,omitempty"` // direct | derp | peer_relay | unknown
-	RouteOutcome     string           `json:"route_outcome,omitempty"`
-	ReceiptStage     string           `json:"receipt_stage,omitempty"`
-	Disposition      string           `json:"disposition,omitempty"`
-	Trigger          string           `json:"trigger,omitempty"`
-	Replayed         *bool            `json:"replayed,omitempty"`
-	ActionKey        string           `json:"action_key,omitempty"`
-	ExternalEffect   string           `json:"external_effect,omitempty"` // none | confirmed | unknown
-	ChildTraceID     string           `json:"child_trace_id,omitempty"`
-	ParentTraceID    string           `json:"parent_trace_id,omitempty"`
-	OSMarker         string           `json:"os_marker,omitempty"`
-	SourceAppID      string           `json:"source_app_id,omitempty"`
-	SourceAppName    string           `json:"source_app_name,omitempty"`
-	ContentType      string           `json:"content_type,omitempty"`
-	SizeBytes        *int64           `json:"size_bytes,omitempty"`
-	ItemCount        *int             `json:"item_count,omitempty"`
-	TargetCount      *int             `json:"target_count,omitempty"`
-	ConfirmedCount   *int             `json:"confirmed_count,omitempty"`
-	RelayStoredCount *int             `json:"relay_stored_count,omitempty"`
-	FailedCount      *int             `json:"failed_count,omitempty"`
-	RemovedCount     *int             `json:"removed_count,omitempty"`
-	ReceiveTransfer  *ReceiveTransfer `json:"receive_transfer,omitempty"`
-}
-
-// Encode sanitizes StepMeta into bounded allowlisted JSON. If the encoded JSON
+// encodeStepMeta sanitizes step metadata into bounded allowlisted JSON. If the encoded JSON
 // exceeds maxBytes, it falls back to a minimal object and returns truncated=true.
-func (m StepMeta) Encode(maxBytes int) (encoded string, truncated bool) {
+func encodeStepMeta(m api.AuditStepMeta, maxBytes int) (encoded string, truncated bool) {
 	if maxBytes <= 0 {
 		maxBytes = DefaultMaxEventMetaBytes
 	}
-	clean := StepMeta{
+	clean := api.AuditStepMeta{
 		ProcessorStage:   sanitizeEnum(m.ProcessorStage, "guard", "annotate", "enricher"),
 		Persist:          m.Persist,
 		Sync:             m.Sync,
@@ -501,7 +448,7 @@ func (m StepMeta) Encode(maxBytes int) (encoded string, truncated bool) {
 		RelayStoredCount: m.RelayStoredCount,
 		FailedCount:      m.FailedCount,
 		RemovedCount:     m.RemovedCount,
-		ReceiveTransfer:  m.ReceiveTransfer.sanitized(),
+		ReceiveTransfer:  sanitizeReceiveTransfer(m.ReceiveTransfer),
 	}
 	raw, err := json.Marshal(clean)
 	if err != nil {
@@ -591,17 +538,17 @@ type TraceSummary struct {
 
 // StepRecord is one ordered allowlisted step inside a trace detail.
 type StepRecord struct {
-	Seq         int        `json:"seq"`
-	Stage       Stage      `json:"stage"`
-	Type        StepType   `json:"type"`
-	Status      StepStatus `json:"status"`
-	AtMs        int64      `json:"at_ms"`
-	DurationMs  int64      `json:"duration_ms"`
-	ActorID     string     `json:"actor_id,omitempty"`
-	AttemptID   string     `json:"attempt_id,omitempty"`
-	OperationID string     `json:"operation_id,omitempty"`
-	ReasonCode  string     `json:"reason_code,omitempty"`
-	Meta        *StepMeta  `json:"meta,omitempty"`
+	Seq         int                `json:"seq"`
+	Stage       Stage              `json:"stage"`
+	Type        StepType           `json:"type"`
+	Status      StepStatus         `json:"status"`
+	AtMs        int64              `json:"at_ms"`
+	DurationMs  int64              `json:"duration_ms"`
+	ActorID     string             `json:"actor_id,omitempty"`
+	AttemptID   string             `json:"attempt_id,omitempty"`
+	OperationID string             `json:"operation_id,omitempty"`
+	ReasonCode  string             `json:"reason_code,omitempty"`
+	Meta        *api.AuditStepMeta `json:"meta,omitempty"`
 }
 
 // TargetRecord captures per-target route outcomes and verified receipt stage.
@@ -640,29 +587,6 @@ type TraceDetail struct {
 	ParentTraceAvailable bool            `json:"parent_trace_available"`
 }
 
-// GapWindow describes a known collection gap window where audit events may be missing.
-type GapWindow struct {
-	StartedMs    int64  `json:"started_ms"`
-	EndedMs      int64  `json:"ended_ms"`
-	Reason       string `json:"reason"`
-	DroppedCount int64  `json:"dropped_count,omitempty"`
-}
-
-// Availability reports the current state of local audit collection independently
-// of whether a filtered query returned matches.
-type Availability struct {
-	Status          string      `json:"status"` // healthy | degraded | unavailable
-	Degraded        bool        `json:"degraded,omitempty"`
-	DroppedCount    int64       `json:"dropped_count,omitempty"`
-	QueueDepth      int         `json:"queue_depth,omitempty"`
-	QueueCapacity   int         `json:"queue_capacity,omitempty"`
-	RetentionDays   int         `json:"retention_days,omitempty"`
-	DiskBytes       int64       `json:"disk_bytes,omitempty"`
-	DiskLimitBytes  int64       `json:"disk_limit_bytes,omitempty"`
-	LastErrorReason string      `json:"last_error_reason,omitempty"`
-	Gaps            []GapWindow `json:"gaps,omitempty"`
-}
-
 // ListQuery filters and paginates audit traces.
 type ListQuery struct {
 	SinceMs        int64
@@ -683,7 +607,7 @@ type ListQuery struct {
 
 // ListResult is the paginated response for GET /v1/audit/traces.
 type ListResult struct {
-	Traces       []TraceSummary `json:"traces"`
-	NextCursor   string         `json:"next_cursor,omitempty"`
-	Availability Availability   `json:"availability"`
+	Traces       []TraceSummary        `json:"traces"`
+	NextCursor   string                `json:"next_cursor,omitempty"`
+	Availability api.AuditAvailability `json:"availability"`
 }

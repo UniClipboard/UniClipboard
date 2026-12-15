@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/v1migration/v1fixture"
 )
 
@@ -100,7 +101,7 @@ func TestRustFixtureMigrationResumeAndSourceIndependence(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = e.Close(ctx) }()
-	page, err := e.ListHistory(ctx, engine.ListHistoryRequest{})
+	page, err := e.ListHistory(ctx, engineapi.ListHistoryRequest{})
 	if err != nil || len(page.Items) != 5 {
 		t.Fatal("lost records", err)
 	}

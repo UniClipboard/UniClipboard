@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+bin=.cache/bench/unic-bench
+if ! go build -o "$bin" ./tools/bench/cmd/unic-bench; then
+    for arg do
+        if [ "$arg" = --json ]; then
+            printf '%s\n' '{"schema_version":1,"status":"failed","reason":"Cannot build unic-bench","scenarios":[],"artifacts":{}}'
+            break
+        fi
+    done
+    exit 1
+fi
+exec "$bin" "$@"

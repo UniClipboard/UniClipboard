@@ -17,6 +17,7 @@ import (
 	"github.com/uniclipboard/unic/app/service/internal/host"
 	"github.com/uniclipboard/unic/app/service/internal/server"
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/climigration"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
@@ -59,7 +60,7 @@ func runDaemon(mode servicelifecycle.Mode, login bool) error {
 		}
 		unlock()
 		var engineError *engine.Error
-		if !errors.As(err, &engineError) || engineError.Code != engine.CodeInUse {
+		if !errors.As(err, &engineError) || engineError.Code != engineapi.CodeInUse {
 			return err
 		}
 		// A previous generation may have closed its listener while Engine

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/plugin"
 	"github.com/uniclipboard/unic/plugin/rpc"
 )
@@ -110,7 +111,7 @@ func waitLog(t *testing.T, dir, want string) {
 
 func TestPeerBindAndState(t *testing.T) {
 	spec := peerExeSpec(t)
-	p, _ := start(t, spec, Options{}, nil)
+	p, _ := start(t, spec, api.PluginProcessOptions{}, nil)
 	pb := p.(plugin.PeerBackend)
 	ctx := context.Background()
 	if err := pb.ApplyState(ctx, testState(1)); err == nil {
@@ -150,7 +151,7 @@ func (a *endAuth) ProcessEnded() { a.ended.Add(1) }
 
 func TestPeerStateReplayedAfterCrash(t *testing.T) {
 	spec := peerExeSpec(t)
-	p, _ := start(t, spec, Options{Backoff: []time.Duration{10 * time.Millisecond}}, nil)
+	p, _ := start(t, spec, api.PluginProcessOptions{Backoff: []time.Duration{10 * time.Millisecond}}, nil)
 	pb := p.(plugin.PeerBackend)
 	ea := &endAuth{}
 	p.(plugin.PeerAuthorityAware).SetPeerAuthority(ea)
@@ -180,7 +181,7 @@ func TestPeerStateReplayedAfterCrash(t *testing.T) {
 
 func TestPeerStuckApplyKillsAndReplaysNewest(t *testing.T) {
 	spec := peerExeSpec(t)
-	p, _ := start(t, spec, Options{ProcessTimeout: 300 * time.Millisecond, Backoff: []time.Duration{10 * time.Millisecond}}, nil)
+	p, _ := start(t, spec, api.PluginProcessOptions{ProcessTimeout: 300 * time.Millisecond, Backoff: []time.Duration{10 * time.Millisecond}}, nil)
 	pb := p.(plugin.PeerBackend)
 	ctx := context.Background()
 	if err := pb.Bind(ctx, testBind()); err != nil {
@@ -222,7 +223,7 @@ func eventually(t *testing.T, ok func() bool) {
 
 func TestPeerRejectionKeepsProcessUnlessRevoking(t *testing.T) {
 	spec := peerExeSpec(t)
-	p, _ := start(t, spec, Options{Backoff: []time.Duration{10 * time.Millisecond}}, nil)
+	p, _ := start(t, spec, api.PluginProcessOptions{Backoff: []time.Duration{10 * time.Millisecond}}, nil)
 	pb := p.(plugin.PeerBackend)
 	ctx := context.Background()
 	if err := pb.Bind(ctx, testBind()); err != nil {
@@ -268,7 +269,7 @@ func (h *peerHelper) Connect(_ context.Context, c rpc.Connect) (rpc.ConnectResul
 
 func TestPeerPairingMethods(t *testing.T) {
 	spec := peerExeSpec(t)
-	p, _ := start(t, spec, Options{}, nil)
+	p, _ := start(t, spec, api.PluginProcessOptions{}, nil)
 	pp, ok := p.(plugin.PeerPairing)
 	if !ok {
 		t.Fatal("proxy does not offer pairing")

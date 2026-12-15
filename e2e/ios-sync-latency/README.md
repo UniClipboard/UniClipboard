@@ -167,7 +167,7 @@ The original sender renewed the three-second inactivity timer after a newly
 verified chunk ACK. A 1 MiB chunk needs four seconds of body time at 256 KiB/s.
 The timer could expire during continuous receive traffic, ending P2P scheduling
 and making delivery wait for Relay's last missing chunk.
-The [continuation sender](../../engine/relay_continuation.go) and the process
+The [continuation sender](../../engine/internal/delivery/relay_continuation.go) and the process
 receipt show both steps.
 
 A device export recorded a 27.563 s authenticated image receipt with zero

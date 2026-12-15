@@ -17,7 +17,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
 // Failure inventory: hovered and selected rows paint identically; a hover
@@ -313,16 +313,16 @@ func scenarioSidebarNavigation(t *testing.T) {
 // status after an update, or route the header command to the tag manager.
 func checkSidebarDevices(t *testing.T, theme string) {
 	d := newFixtureDesktop(t, "history", theme)
-	connecting := deviceBinding{state: engine.BindingAuthorized, syncEnabled: true, connection: string(engine.Connecting)}
+	connecting := deviceBinding{state: engineapi.BindingAuthorized, syncEnabled: true, connection: string(engineapi.Connecting)}
 	d.devices = []device{
 		{id: "local", name: "This computer"},
-		{id: "win", name: "Workstation", deviceInfo: &engine.DeviceInfo{Kind: engine.DeviceKindComputer, OS: engine.DeviceOSWindows}, online: true, bindings: []deviceBinding{connecting}},
-		{id: "mac", name: "Laptop", deviceInfo: &engine.DeviceInfo{Kind: engine.DeviceKindComputer, OS: engine.DeviceOSMacOS}, bindings: []deviceBinding{connecting}},
-		{id: "linux", name: "Server", deviceInfo: &engine.DeviceInfo{Kind: engine.DeviceKindComputer, OS: engine.DeviceOSLinux}},
-		{id: "phone", name: "Mobile", deviceInfo: &engine.DeviceInfo{Kind: engine.DeviceKindPhone, OS: engine.DeviceOSAndroid}},
+		{id: "win", name: "Workstation", deviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindComputer, OS: engineapi.DeviceOSWindows}, online: true, bindings: []deviceBinding{connecting}},
+		{id: "mac", name: "Laptop", deviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindComputer, OS: engineapi.DeviceOSMacOS}, bindings: []deviceBinding{connecting}},
+		{id: "linux", name: "Server", deviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindComputer, OS: engineapi.DeviceOSLinux}},
+		{id: "phone", name: "Mobile", deviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindPhone, OS: engineapi.DeviceOSAndroid}},
 		{id: "legacy", name: "Older peer", bindings: []deviceBinding{
-			{state: engine.BindingAuthorized, connection: string(engine.Connecting)},
-			{state: engine.BindingPending, syncEnabled: true, connection: string(engine.Connecting)},
+			{state: engineapi.BindingAuthorized, connection: string(engineapi.Connecting)},
+			{state: engineapi.BindingPending, syncEnabled: true, connection: string(engineapi.Connecting)},
 		}},
 	}
 	tt := ui.NewTesterWith(func() { d.view() }, 1100, 900, ui.TesterOptions{Dark: theme == "dark"})

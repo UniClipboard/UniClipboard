@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/imagecapture"
 )
@@ -12,23 +13,23 @@ import (
 type failingCaptureEngine struct {
 	Engine
 	failImport bool
-	observed   []engine.Observation
+	observed   []engineapi.Observation
 }
 
 func (*failingCaptureEngine) ReconcileClipboardFiles(context.Context, []string) error { return nil }
 
-func (e *failingCaptureEngine) ImportContent(context.Context, engine.ContentInput) (engine.ContentHandle, error) {
+func (e *failingCaptureEngine) ImportContent(context.Context, engineapi.ContentInput) (engineapi.ContentHandle, error) {
 	if e.failImport {
-		return engine.ContentHandle{}, &engine.Error{Code: engine.CodeLimitExceeded, Message: "image exceeds limit"}
+		return engineapi.ContentHandle{}, &engine.Error{Code: engineapi.CodeLimitExceeded, Message: "image exceeds limit"}
 	}
-	return engine.ContentHandle{LeaseID: "fixture-lease"}, nil
+	return engineapi.ContentHandle{LeaseID: "fixture-lease"}, nil
 }
 
-func (*failingCaptureEngine) ReleaseContent(context.Context, engine.LeaseID) error { return nil }
+func (*failingCaptureEngine) ReleaseContent(context.Context, engineapi.LeaseID) error { return nil }
 
-func (e *failingCaptureEngine) ObserveClipboard(_ context.Context, observation engine.Observation) (engine.ObservationResult, error) {
+func (e *failingCaptureEngine) ObserveClipboard(_ context.Context, observation engineapi.Observation) (engineapi.ObservationResult, error) {
 	e.observed = append(e.observed, observation)
-	return engine.ObservationResult{}, nil
+	return engineapi.ObservationResult{}, nil
 }
 
 type failingCaptureBoard struct {

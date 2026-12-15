@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/uniclipboard/unic/engine/api"
 )
 
 func TestClipboardEchoE2E(t *testing.T) {
@@ -33,26 +35,26 @@ func TestClipboardEchoE2E(t *testing.T) {
 		}
 	})
 
-	newHost := func(t *testing.T, info DeviceInfo) node {
+	newHost := func(t *testing.T, info api.DeviceInfo) node {
 		t.Helper()
 		return newContentNode(t, func(o *Options) {
 			o.LocalDeviceInfo = info
-			o.HostCapabilities = HostCapabilities{
+			o.HostCapabilities = api.HostCapabilities{
 				ReadFormats: []string{MimeText, MimeHTML, MimePNG}, WriteFormats: []string{MimeText, MimeHTML, MimePNG},
-				ReadFiles: true, WriteFiles: true, Observe: AbilityAvailable, Apply: AbilityAvailable,
+				ReadFiles: true, WriteFiles: true, Observe: api.AbilityAvailable, Apply: api.AbilityAvailable,
 			}
 		})
 	}
-	mac := newHost(t, DeviceInfo{Kind: DeviceKindComputer, OS: DeviceOSMacOS})
-	phone := newHost(t, DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSiOS})
+	mac := newHost(t, api.DeviceInfo{Kind: api.DeviceKindComputer, OS: api.DeviceOSMacOS})
+	phone := newHost(t, api.DeviceInfo{Kind: api.DeviceKindPhone, OS: api.DeviceOSiOS})
 	start(t, mac)
 	start(t, phone)
 	pairTwo(t, mac, phone)
 	eventually(t, "phone receives Mac classification", func() bool {
 		d, ok := listedDevice(phone, mac)
-		return ok && d.Info != nil && d.Info.OS == DeviceOSMacOS
+		return ok && d.Info != nil && d.Info.OS == api.DeviceOSMacOS
 	})
-	_, err := phone.e.ObserveClipboard(ctx, Observation{Epoch: epoch, Sequence: 1, Mode: ObserveBaseline})
+	_, err := phone.e.ObserveClipboard(ctx, api.Observation{Epoch: epoch, Sequence: 1, Mode: api.ObserveBaseline})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,13 +70,13 @@ func TestClipboardEchoE2E(t *testing.T) {
 		}
 		n := 0
 		for _, op := range ops {
-			if op.Kind == OperationSend {
+			if op.Kind == api.OperationSend {
 				n++
 			}
 		}
 		return n
 	}
-	stage := func(t *testing.T, node node, in ContentInput) LeaseID {
+	stage := func(t *testing.T, node node, in api.ContentInput) api.LeaseID {
 		t.Helper()
 		h, err := node.e.ImportContent(ctx, in)
 		if err != nil {
@@ -83,17 +85,17 @@ func TestClipboardEchoE2E(t *testing.T) {
 		t.Cleanup(func() { _ = node.e.ReleaseContent(bg, h.LeaseID) })
 		return h.LeaseID
 	}
-	send := func(t *testing.T, from, to node, lease LeaseID, target DeviceID) ReceivedContent {
+	send := func(t *testing.T, from, to node, lease api.LeaseID, target api.DeviceID) api.ReceivedContent {
 		t.Helper()
 		before := received(to.e)
-		result, err := from.e.CommitContent(ctx, CommitRequest{
-			RequestID: RequestID(t.Name()), LeaseID: lease, DeviceIDs: []DeviceID{target},
+		result, err := from.e.CommitContent(ctx, api.CommitRequest{
+			RequestID: api.RequestID(t.Name()), LeaseID: lease, DeviceIDs: []api.DeviceID{target},
 		})
 		if err != nil || result.OperationID == "" {
 			t.Fatalf("manual send did not queue: %+v (%v)", result, err)
 		}
 		op := waitSend(t, from.e, result.OperationID)
-		if len(op.Targets) != 1 || op.Targets[0].ReceiptStage != ReceiptStageRemoteReceived {
+		if len(op.Targets) != 1 || op.Targets[0].ReceiptStage != api.ReceiptStageRemoteReceived {
 			t.Fatalf("send did not get a receiver receipt: %+v", op)
 		}
 		after := received(to.e)
@@ -102,11 +104,11 @@ func TestClipboardEchoE2E(t *testing.T) {
 		}
 		return after[0]
 	}
-	nextObservation := func(lease LeaseID) Observation {
+	nextObservation := func(lease api.LeaseID) api.Observation {
 		sequence++
-		return Observation{Epoch: epoch, Sequence: sequence, Mode: ObserveChange, LeaseID: lease, CopyID: fmt.Sprint(sequence)}
+		return api.Observation{Epoch: epoch, Sequence: sequence, Mode: api.ObserveChange, LeaseID: lease, CopyID: fmt.Sprint(sequence)}
 	}
-	check := func(t *testing.T, receiver node, got ObservationResult, err error, want Disposition, before int) {
+	check := func(t *testing.T, receiver node, got api.ObservationResult, err error, want api.Disposition, before int) {
 		t.Helper()
 		if err != nil || got.Disposition != want {
 			t.Fatalf("observation = %+v (%v), want %s", got, err, want)
@@ -114,30 +116,30 @@ func TestClipboardEchoE2E(t *testing.T) {
 		if _, err := receiver.e.GetItem(ctx, got.HistoryID); err != nil {
 			t.Fatalf("observation history: %v", err)
 		}
-		if want == DispLocalOnly {
+		if want == api.DispLocalOnly {
 			if got.OperationID != "" || sendCount(t, receiver) != before {
 				t.Fatalf("local-only observation dispatched: %+v", got)
 			}
 		} else {
 			op := waitSend(t, receiver.e, got.OperationID)
-			if len(op.Targets) == 0 || op.Targets[0].ReceiptStage != ReceiptStageRemoteReceived || sendCount(t, receiver) != before+1 {
+			if len(op.Targets) == 0 || op.Targets[0].ReceiptStage != api.ReceiptStageRemoteReceived || sendCount(t, receiver) != before+1 {
 				t.Fatalf("observation did not dispatch: %+v", op)
 			}
 		}
 	}
-	capture := func(t *testing.T, in ContentInput, want Disposition) {
+	capture := func(t *testing.T, in api.ContentInput, want api.Disposition) {
 		t.Helper()
 		before := sendCount(t, phone)
 		got, err := phone.e.ObserveClipboard(ctx, nextObservation(stage(t, phone, in)))
 		check(t, phone, got, err, want, before)
 	}
-	text := func(s string) ContentInput {
-		return ContentInput{Representations: []RepresentationInput{rep(MimeText, s)}}
+	text := func(s string) api.ContentInput {
+		return api.ContentInput{Representations: []api.RepresentationInput{rep(MimeText, s)}}
 	}
-	file := func(s string) ContentInput {
-		return ContentInput{Files: []FileInput{fileIn("clipboard-fixture.txt", s)}}
+	file := func(s string) api.ContentInput {
+		return api.ContentInput{Files: []api.FileInput{fileIn("clipboard-fixture.txt", s)}}
 	}
-	picture := func(t *testing.T, shade uint8, compression png.CompressionLevel) ContentInput {
+	picture := func(t *testing.T, shade uint8, compression png.CompressionLevel) api.ContentInput {
 		t.Helper()
 		img := image.NewGray(image.Rect(0, 0, 2, 2))
 		img.SetGray(0, 0, color.Gray{Y: shade})
@@ -146,7 +148,7 @@ func TestClipboardEchoE2E(t *testing.T) {
 		if err := enc.Encode(&data, img); err != nil {
 			t.Fatal(err)
 		}
-		return ContentInput{Representations: []RepresentationInput{{
+		return api.ContentInput{Representations: []api.RepresentationInput{{
 			MIME: MimePNG, Size: int64(data.Len()), Reader: bytes.NewReader(data.Bytes()),
 		}}}
 	}
@@ -159,44 +161,44 @@ func TestClipboardEchoE2E(t *testing.T) {
 	run("receipt-first-after-deferred-apply", func(t *testing.T) {
 		const message = "receipt-first"
 		rc := send(t, mac, phone, stage(t, mac, text(message)), phoneID)
-		ticket, err := phone.e.BeginApply(ctx, ApplyRequest{
+		ticket, err := phone.e.BeginApply(ctx, api.ApplyRequest{
 			ReceiptID: rc.ReceiptID, ExpectedEpoch: epoch, ExpectedSequence: sequence, Automatic: true,
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer func() { _ = phone.e.ReleaseContent(ctx, ticket.LeaseID) }()
-		if err := phone.e.ReportApplyResult(ctx, ApplyResult{
-			Token: ticket.Token, Outcome: ApplyOutcomeDeferred, ErrorCode: "conflict",
+		if err := phone.e.ReportApplyResult(ctx, api.ApplyResult{
+			Token: ticket.Token, Outcome: api.ApplyOutcomeDeferred, ErrorCode: "conflict",
 		}); err != nil {
 			t.Fatal(err)
 		}
-		capture(t, text(message), DispLocalOnly)
+		capture(t, text(message), api.DispLocalOnly)
 	})
 	run("different-text-same-length", func(t *testing.T) {
 		send(t, mac, phone, stage(t, mac, text("text-A")), phoneID)
-		capture(t, text("text-B"), DispSubmitted)
+		capture(t, text("text-B"), api.DispSubmitted)
 	})
 	run("rich-text-fingerprint", func(t *testing.T) {
-		richText := func(plain, html string) ContentInput {
-			return ContentInput{Representations: []RepresentationInput{rep(MimeText, plain), rep(MimeHTML, html)}}
+		richText := func(plain, html string) api.ContentInput {
+			return api.ContentInput{Representations: []api.RepresentationInput{rep(MimeText, plain), rep(MimeHTML, html)}}
 		}
 		rc := send(t, mac, phone, stage(t, mac, richText("rich", "<b>rich</b>")), phoneID)
 		if len(rc.Content.Parts) != 2 {
 			t.Fatalf("expected plain text and HTML in the receipt, got %d parts", len(rc.Content.Parts))
 		}
-		capture(t, richText("rich", "<b>rich</b>"), DispLocalOnly)
-		capture(t, text("rich"), DispLocalOnly)
-		capture(t, richText("rich", "<i>rich</i>"), DispSubmitted)
-		capture(t, text("other"), DispSubmitted)
+		capture(t, richText("rich", "<b>rich</b>"), api.DispLocalOnly)
+		capture(t, text("rich"), api.DispLocalOnly)
+		capture(t, richText("rich", "<i>rich</i>"), api.DispSubmitted)
+		capture(t, text("other"), api.DispSubmitted)
 	})
 	run("plain-to-rich-projection", func(t *testing.T) {
-		richText := func(plain, html string) ContentInput {
-			return ContentInput{Representations: []RepresentationInput{rep(MimeText, plain), rep(MimeHTML, html)}}
+		richText := func(plain, html string) api.ContentInput {
+			return api.ContentInput{Representations: []api.RepresentationInput{rep(MimeText, plain), rep(MimeHTML, html)}}
 		}
 		send(t, mac, phone, stage(t, mac, text("plain-proj")), phoneID)
-		capture(t, richText("plain-proj", "<p>plain-proj</p>"), DispLocalOnly)
-		capture(t, richText("plain-other", "<p>plain-other</p>"), DispSubmitted)
+		capture(t, richText("plain-proj", "<p>plain-proj</p>"), api.DispLocalOnly)
+		capture(t, richText("plain-other", "<p>plain-other</p>"), api.DispSubmitted)
 	})
 	run("clipboard-first", func(t *testing.T) {
 		const message = "clipboard-first"
@@ -204,42 +206,46 @@ func TestClipboardEchoE2E(t *testing.T) {
 		observation := nextObservation(stage(t, phone, text(message)))
 		before := sendCount(t, phone)
 		type outcome struct {
-			result ObservationResult
+			result api.ObservationResult
 			err    error
 		}
 		done := make(chan outcome, 1)
+		started := time.Now()
 		go func() {
 			result, err := phone.e.ObserveClipboard(ctx, observation)
 			done <- outcome{result: result, err: err}
 		}()
 		eventually(t, "clipboard observation is admitted", func() bool {
-			phone.e.mu.Lock()
-			defer phone.e.mu.Unlock()
-			return phone.e.obs.seq == observation.Sequence
+			phone.e.rt.Lock()
+			defer phone.e.rt.Unlock()
+			_, sequence := phone.e.clip.CheckpointLocked()
+			return sequence == observation.Sequence
 		})
-		send(t, mac, phone, remoteLease, phoneID)
+		admitted := time.Since(started)
+		rc := send(t, mac, phone, remoteLease, phoneID)
+		t.Logf("observation start to checkpoint=%v, receipt creation=%dms, send completion=%v", admitted, rc.ReceivedAtMs-started.UnixMilli(), time.Since(started))
 		got := <-done
-		check(t, phone, got.result, got.err, DispLocalOnly, before)
+		check(t, phone, got.result, got.err, api.DispLocalOnly, before)
 	})
 	run("image-fingerprint", func(t *testing.T) {
 		send(t, mac, phone, stage(t, mac, picture(t, 24, png.NoCompression)), phoneID)
-		capture(t, picture(t, 24, png.NoCompression), DispLocalOnly)
-		capture(t, picture(t, 24, png.BestCompression), DispLocalOnly)
-		capture(t, picture(t, 25, png.NoCompression), DispSubmitted)
+		capture(t, picture(t, 24, png.NoCompression), api.DispLocalOnly)
+		capture(t, picture(t, 24, png.BestCompression), api.DispLocalOnly)
+		capture(t, picture(t, 25, png.NoCompression), api.DispSubmitted)
 	})
 	run("file-fingerprint", func(t *testing.T) {
 		send(t, mac, phone, stage(t, mac, file("file-A")), phoneID)
-		capture(t, file("file-A"), DispLocalOnly)
-		capture(t, file("file-B"), DispSubmitted)
+		capture(t, file("file-A"), api.DispLocalOnly)
+		capture(t, file("file-B"), api.DispSubmitted)
 	})
 	run("unordered-file-batch", func(t *testing.T) {
-		a := func() FileInput { return fileIn("clipboard-A.txt", "batch-A") }
-		b := func() FileInput { return fileIn("clipboard-B.txt", "batch-B") }
-		send(t, mac, phone, stage(t, mac, ContentInput{Files: []FileInput{a(), b()}}), phoneID)
-		capture(t, ContentInput{Files: []FileInput{b(), a()}}, DispLocalOnly)
-		capture(t, ContentInput{Files: []FileInput{
+		a := func() api.FileInput { return fileIn("clipboard-A.txt", "batch-A") }
+		b := func() api.FileInput { return fileIn("clipboard-B.txt", "batch-B") }
+		send(t, mac, phone, stage(t, mac, api.ContentInput{Files: []api.FileInput{a(), b()}}), phoneID)
+		capture(t, api.ContentInput{Files: []api.FileInput{b(), a()}}, api.DispLocalOnly)
+		capture(t, api.ContentInput{Files: []api.FileInput{
 			fileIn("clipboard-A.txt", "batch-B"), fileIn("clipboard-B.txt", "batch-A"),
-		}}, DispSubmitted)
+		}}, api.DispSubmitted)
 	})
 	run("manual-send", func(t *testing.T) {
 		const message = "user-sent"
@@ -250,39 +256,39 @@ func TestClipboardEchoE2E(t *testing.T) {
 		const message = "user-observed"
 		send(t, mac, phone, stage(t, mac, text(message)), phoneID)
 		before := sendCount(t, phone)
-		observe := func(userInitiated bool) (ObservationResult, error) {
+		observe := func(userInitiated bool) (api.ObservationResult, error) {
 			observation := nextObservation(stage(t, phone, text(message)))
 			observation.CopyID = ""
 			observation.UserInitiated = userInitiated
 			return phone.e.ObserveClipboard(ctx, observation)
 		}
 		got, err := observe(false)
-		check(t, phone, got, err, DispLocalOnly, before)
-		if got, err := observe(false); err != nil || got.Disposition != DispUnchanged {
-			t.Fatalf("repeated automatic observation = %+v (%v), want %s", got, err, DispUnchanged)
+		check(t, phone, got, err, api.DispLocalOnly, before)
+		if got, err := observe(false); err != nil || got.Disposition != api.DispUnchanged {
+			t.Fatalf("repeated automatic observation = %+v (%v), want %s", got, err, api.DispUnchanged)
 		}
 		got, err = observe(true)
-		check(t, phone, got, err, DispSubmitted, before)
+		check(t, phone, got, err, api.DispSubmitted, before)
 	})
 	run("expired-receipt", func(t *testing.T) {
 		const message = "expired-receipt"
 		rc := send(t, mac, phone, stage(t, mac, text(message)), phoneID)
 		time.Sleep(time.Until(time.UnixMilli(rc.ReceivedAtMs).Add(3100 * time.Millisecond)))
-		capture(t, text(message), DispSubmitted)
+		capture(t, text(message), api.DispSubmitted)
 	})
 	for _, pair := range []struct {
 		name     string
-		sender   DeviceOS
-		receiver DeviceOS
+		sender   api.DeviceOS
+		receiver api.DeviceOS
 	}{
-		{"linux-to-ios", DeviceOSLinux, DeviceOSiOS},
-		{"ios-to-linux", DeviceOSiOS, DeviceOSLinux},
-		{"android-to-windows", DeviceOSAndroid, DeviceOSWindows},
-		{"unknown-to-unknown", DeviceOSUnknown, DeviceOSUnknown},
+		{"linux-to-ios", api.DeviceOSLinux, api.DeviceOSiOS},
+		{"ios-to-linux", api.DeviceOSiOS, api.DeviceOSLinux},
+		{"android-to-windows", api.DeviceOSAndroid, api.DeviceOSWindows},
+		{"unknown-to-unknown", api.DeviceOSUnknown, api.DeviceOSUnknown},
 	} {
 		run(pair.name, func(t *testing.T) {
-			sender := newHost(t, DeviceInfo{OS: pair.sender})
-			receiver := newHost(t, DeviceInfo{OS: pair.receiver})
+			sender := newHost(t, api.DeviceInfo{OS: pair.sender})
+			receiver := newHost(t, api.DeviceInfo{OS: pair.receiver})
 			start(t, sender)
 			start(t, receiver)
 			pairTwo(t, sender, receiver)
@@ -290,15 +296,15 @@ func TestClipboardEchoE2E(t *testing.T) {
 				d, ok := listedDevice(receiver, sender)
 				return ok && d.Info != nil && d.Info.OS == pair.sender
 			})
-			if _, err := receiver.e.ObserveClipboard(ctx, Observation{Epoch: epoch, Sequence: 1, Mode: ObserveBaseline}); err != nil {
+			if _, err := receiver.e.ObserveClipboard(ctx, api.Observation{Epoch: epoch, Sequence: 1, Mode: api.ObserveBaseline}); err != nil {
 				t.Fatal(err)
 			}
 			send(t, sender, receiver, stage(t, sender, text(pair.name)), selfID(receiver.e))
 			before := sendCount(t, receiver)
-			got, err := receiver.e.ObserveClipboard(ctx, Observation{
-				Epoch: epoch, Sequence: 2, Mode: ObserveChange, LeaseID: stage(t, receiver, text(pair.name)), CopyID: "echo",
+			got, err := receiver.e.ObserveClipboard(ctx, api.Observation{
+				Epoch: epoch, Sequence: 2, Mode: api.ObserveChange, LeaseID: stage(t, receiver, text(pair.name)), CopyID: "echo",
 			})
-			check(t, receiver, got, err, DispLocalOnly, before)
+			check(t, receiver, got, err, api.DispLocalOnly, before)
 		})
 	}
 }

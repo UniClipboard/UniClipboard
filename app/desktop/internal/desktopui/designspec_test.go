@@ -23,6 +23,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/designspec"
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/observability"
@@ -258,17 +259,17 @@ func attachFixtureTransferDone(t *testing.T, d *viewState) {
 	nowMs := time.Now().UnixMilli()
 	live.applyOperations([]engine.Operation{{
 		ID:          "op-designspec-transfer-done",
-		Kind:        engine.OperationReceive,
-		Phase:       engine.PhaseCompleted,
+		Kind:        engineapi.OperationReceive,
+		Phase:       engineapi.PhaseCompleted,
 		CreatedAtMs: nowMs,
 		UpdatedAtMs: nowMs,
-		Receive: &engine.ReceiveOperation{
-			BackendID:   engine.BackendTailcat,
+		Receive: &engineapi.ReceiveOperation{
+			BackendID:   engineapi.BackendTailcat,
 			PeerID:      "dev-mac",
-			State:       engine.ReceiveCommitted,
+			State:       engineapi.ReceiveCommitted,
 			ContentKind: "file",
 			FileCount:   1,
-			Progress:    engine.ReceiveProgress{BytesReceived: 100 << 20, TotalBytes: 100 << 20, PartCount: 1},
+			Progress:    engineapi.ReceiveProgress{BytesReceived: 100 << 20, TotalBytes: 100 << 20, PartCount: 1},
 		},
 	}})
 	// Pin the auto-hide deadline far in the future so reusing this fixture
@@ -1052,8 +1053,8 @@ func runDevicesPeerUpdateStateStability(
 	if peerIdx < 0 {
 		t.Fatal("devices fixture must contain at least one remote peer")
 	}
-	d.devices[peerIdx].syncCompatibility = &engine.SyncCompatibility{
-		Status: engine.SyncCompatibilityMatch,
+	d.devices[peerIdx].syncCompatibility = &engineapi.SyncCompatibility{
+		Status: engineapi.SyncCompatibilityMatch,
 	}
 	d.selectDeviceDetail(d.devices[peerIdx].id)
 
@@ -1066,8 +1067,8 @@ func runDevicesPeerUpdateStateStability(
 	baselineNodes := designSpecLayoutBounds(t, tt, tt.AccessAll())
 
 	// Transition peer into SyncCompatibilityUpdatePeer (needs peer update).
-	d.devices[peerIdx].syncCompatibility = &engine.SyncCompatibility{
-		Status: engine.SyncCompatibilityUpdatePeer,
+	d.devices[peerIdx].syncCompatibility = &engineapi.SyncCompatibility{
+		Status: engineapi.SyncCompatibilityUpdatePeer,
 	}
 	d.publishView()
 	tt.Frame()

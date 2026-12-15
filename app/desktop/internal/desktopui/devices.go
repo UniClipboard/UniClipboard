@@ -15,6 +15,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/identity"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
@@ -297,17 +298,17 @@ func (d *viewState) deviceAggregateStatus(v device) (text string, tone desktopki
 	return d.tr("离线"), desktopkit.StatusNeutral, false
 }
 
-func isDefaultBindingPolicy(p engine.BindingSyncPolicy) bool {
+func isDefaultBindingPolicy(p engineapi.BindingSyncPolicy) bool {
 	return p.Normalized() == engine.DefaultBindingSyncPolicy()
 }
 
-func (d *viewState) bindingDirectionShortLabel(dir engine.SyncDirection) string {
+func (d *viewState) bindingDirectionShortLabel(dir engineapi.SyncDirection) string {
 	switch dir {
-	case engine.SyncDirectionSendOnly:
+	case engineapi.SyncDirectionSendOnly:
 		return d.tr("仅发")
-	case engine.SyncDirectionReceiveOnly:
+	case engineapi.SyncDirectionReceiveOnly:
 		return d.tr("仅收")
-	case engine.SyncDirectionDisabled:
+	case engineapi.SyncDirectionDisabled:
 		return d.tr("关闭")
 	default:
 		return d.tr("双向")
@@ -324,11 +325,11 @@ func (d *viewState) bindingPolicySummary(b deviceBinding) string {
 	}
 	if p.Text == p.Images && p.Images == p.Files {
 		switch p.Text {
-		case engine.SyncDirectionSendOnly:
+		case engineapi.SyncDirectionSendOnly:
 			return d.tr("仅发送")
-		case engine.SyncDirectionReceiveOnly:
+		case engineapi.SyncDirectionReceiveOnly:
 			return d.tr("仅接收")
-		case engine.SyncDirectionDisabled:
+		case engineapi.SyncDirectionDisabled:
 			return d.tr("不同步")
 		}
 	}
@@ -700,7 +701,7 @@ func (d *viewState) externalChannelIconTile(k desktopkit.Kit, instanceID string,
 	})
 }
 
-func deviceCategoryAndOS(v device) (engine.DeviceKind, engine.DeviceOS) {
+func deviceCategoryAndOS(v device) (engineapi.DeviceKind, engineapi.DeviceOS) {
 	if v.deviceInfo != nil {
 		norm := engine.NormalizeDeviceInfo(*v.deviceInfo)
 		return norm.Kind, norm.OS
@@ -709,63 +710,63 @@ func deviceCategoryAndOS(v device) (engine.DeviceKind, engine.DeviceOS) {
 		li := localDeviceInfo()
 		return li.Kind, li.OS
 	}
-	return engine.DeviceKindUnknown, engine.DeviceOSUnknown
+	return engineapi.DeviceKindUnknown, engineapi.DeviceOSUnknown
 }
 
-func (d *viewState) deviceCategoryLabel(kind engine.DeviceKind) string {
+func (d *viewState) deviceCategoryLabel(kind engineapi.DeviceKind) string {
 	switch kind {
-	case engine.DeviceKindComputer:
+	case engineapi.DeviceKindComputer:
 		return d.tr("电脑")
-	case engine.DeviceKindPhone:
+	case engineapi.DeviceKindPhone:
 		return d.tr("手机")
-	case engine.DeviceKindTablet:
+	case engineapi.DeviceKindTablet:
 		return d.tr("平板")
 	default:
 		return d.tr("未知设备")
 	}
 }
 
-func (d *viewState) deviceOSLabel(osKind engine.DeviceOS) string {
+func (d *viewState) deviceOSLabel(osKind engineapi.DeviceOS) string {
 	switch osKind {
-	case engine.DeviceOSWindows:
+	case engineapi.DeviceOSWindows:
 		return "Windows"
-	case engine.DeviceOSMacOS:
+	case engineapi.DeviceOSMacOS:
 		return "macOS"
-	case engine.DeviceOSLinux:
+	case engineapi.DeviceOSLinux:
 		return "Linux"
-	case engine.DeviceOSiOS:
+	case engineapi.DeviceOSiOS:
 		return "iOS"
-	case engine.DeviceOSAndroid:
+	case engineapi.DeviceOSAndroid:
 		return "Android"
 	default:
 		return d.tr("未知系统")
 	}
 }
 
-func deviceCategoryIcon(kind engine.DeviceKind) desktopkit.IconName {
+func deviceCategoryIcon(kind engineapi.DeviceKind) desktopkit.IconName {
 	switch kind {
-	case engine.DeviceKindComputer:
+	case engineapi.DeviceKindComputer:
 		return desktopkit.IconDesktop
-	case engine.DeviceKindPhone:
+	case engineapi.DeviceKindPhone:
 		return desktopkit.IconPhone
-	case engine.DeviceKindTablet:
+	case engineapi.DeviceKindTablet:
 		return desktopkit.IconTablet
 	default:
 		return desktopkit.IconUnknown
 	}
 }
 
-func deviceOSIcon(osKind engine.DeviceOS) desktopkit.IconName {
+func deviceOSIcon(osKind engineapi.DeviceOS) desktopkit.IconName {
 	switch osKind {
-	case engine.DeviceOSWindows:
+	case engineapi.DeviceOSWindows:
 		return desktopkit.IconOSWindows
-	case engine.DeviceOSMacOS:
+	case engineapi.DeviceOSMacOS:
 		return desktopkit.IconOSMacOS
-	case engine.DeviceOSLinux:
+	case engineapi.DeviceOSLinux:
 		return desktopkit.IconOSLinux
-	case engine.DeviceOSiOS:
+	case engineapi.DeviceOSiOS:
 		return desktopkit.IconOSiOS
-	case engine.DeviceOSAndroid:
+	case engineapi.DeviceOSAndroid:
 		return desktopkit.IconOSAndroid
 	default:
 		return desktopkit.IconUnknown
@@ -812,9 +813,9 @@ func (d *viewState) renderPendingAvatar(k desktopkit.Kit, p pendingDevice, size 
 func (d *viewState) heroDeviceSpecs(k desktopkit.Kit, v device, extras ...func()) {
 	kind, osKind := deviceCategoryAndOS(v)
 	ui.Row().Style(style.Wrap(true), style.Gap(7), style.Align(style.Center)).Children(func() {
-		deviceSpecChip(k, deviceCategoryIcon(kind), d.tr("类别"), d.deviceCategoryLabel(kind), kind == "" || kind == engine.DeviceKindUnknown)
+		deviceSpecChip(k, deviceCategoryIcon(kind), d.tr("类别"), d.deviceCategoryLabel(kind), kind == "" || kind == engineapi.DeviceKindUnknown)
 
-		deviceSpecChip(k, deviceOSIcon(osKind), d.tr("系统"), d.deviceOSLabel(osKind), osKind == "" || osKind == engine.DeviceOSUnknown)
+		deviceSpecChip(k, deviceOSIcon(osKind), d.tr("系统"), d.deviceOSLabel(osKind), osKind == "" || osKind == engineapi.DeviceOSUnknown)
 		for _, fn := range extras {
 			if fn != nil {
 				fn()
@@ -1494,8 +1495,8 @@ type bindingPolicyRow struct {
 	kind  string
 	label string
 	icon  desktopkit.IconName
-	cur   engine.SyncDirection
-	set   func(p *engine.BindingSyncPolicy, dir engine.SyncDirection)
+	cur   engineapi.SyncDirection
+	set   func(p *engineapi.BindingSyncPolicy, dir engineapi.SyncDirection)
 }
 
 func (d *viewState) bindingPolicyPanel(k desktopkit.Kit, b deviceBinding, chInfo *syncChannel, busy bool) {
@@ -1505,7 +1506,7 @@ func (d *viewState) bindingPolicyPanel(k desktopkit.Kit, b deviceBinding, chInfo
 	segTrackBg := k.Color("background-tertiary-default")
 	segActiveBg := deviceCardBg(k)
 
-	activePreset := engine.SyncDirection("")
+	activePreset := engineapi.SyncDirection("")
 	if b.syncEnabled && pol.Text == pol.Images && pol.Images == pol.Files {
 		activePreset = pol.Text
 	}
@@ -1522,15 +1523,15 @@ func (d *viewState) bindingPolicyPanel(k desktopkit.Kit, b deviceBinding, chInfo
 
 		// Per-type direction rows (Plan A)
 		rows := []bindingPolicyRow{
-			{"text", d.tr("文本"), desktopkit.IconText, pol.Text, func(p *engine.BindingSyncPolicy, dir engine.SyncDirection) { p.Text = dir }},
-			{"images", d.tr("图片"), desktopkit.IconImage, pol.Images, func(p *engine.BindingSyncPolicy, dir engine.SyncDirection) { p.Images = dir }},
-			{"files", d.tr("文件"), desktopkit.IconFile, pol.Files, func(p *engine.BindingSyncPolicy, dir engine.SyncDirection) { p.Files = dir }},
+			{"text", d.tr("文本"), desktopkit.IconText, pol.Text, func(p *engineapi.BindingSyncPolicy, dir engineapi.SyncDirection) { p.Text = dir }},
+			{"images", d.tr("图片"), desktopkit.IconImage, pol.Images, func(p *engineapi.BindingSyncPolicy, dir engineapi.SyncDirection) { p.Images = dir }},
+			{"files", d.tr("文件"), desktopkit.IconFile, pol.Files, func(p *engineapi.BindingSyncPolicy, dir engineapi.SyncDirection) { p.Files = dir }},
 		}
 		dirs := []bindingDirectionOption{
-			{engine.SyncDirectionBidirectional, d.tr("双向")},
-			{engine.SyncDirectionSendOnly, d.tr("仅发")},
-			{engine.SyncDirectionReceiveOnly, d.tr("仅收")},
-			{engine.SyncDirectionDisabled, d.tr("关闭")},
+			{engineapi.SyncDirectionBidirectional, d.tr("双向")},
+			{engineapi.SyncDirectionSendOnly, d.tr("仅发")},
+			{engineapi.SyncDirectionReceiveOnly, d.tr("仅收")},
+			{engineapi.SyncDirectionDisabled, d.tr("关闭")},
 		}
 
 		ui.Column().Key("matrix").Style(style.Gap(7)).Children(func() {
@@ -1573,7 +1574,7 @@ func (d *viewState) bindingPolicyPanel(k desktopkit.Kit, b deviceBinding, chInfo
 	})
 }
 
-func (d *viewState) renderBindingPolicyRows(rows []bindingPolicyRow, chInfo *syncChannel, k desktopkit.Kit, b deviceBinding, segTrackBg style.Color, dirs []bindingDirectionOption, busy, paused bool, segActiveBg style.Color, pol engine.BindingSyncPolicy) {
+func (d *viewState) renderBindingPolicyRows(rows []bindingPolicyRow, chInfo *syncChannel, k desktopkit.Kit, b deviceBinding, segTrackBg style.Color, dirs []bindingDirectionOption, busy, paused bool, segActiveBg style.Color, pol engineapi.BindingSyncPolicy) {
 
 	for _, tr := range rows {
 		reason, locked := d.bindingTypeLockedReason(chInfo, tr.kind)
@@ -1603,19 +1604,19 @@ func (d *viewState) renderBindingPolicyRows(rows []bindingPolicyRow, chInfo *syn
 	}
 }
 
-func (d *viewState) bindingPolicyPresets(k desktopkit.Kit, segTrackBg style.Color, activePreset engine.SyncDirection, busy, globalOn bool, segActiveBg style.Color, b deviceBinding) {
+func (d *viewState) bindingPolicyPresets(k desktopkit.Kit, segTrackBg style.Color, activePreset engineapi.SyncDirection, busy, globalOn bool, segActiveBg style.Color, b deviceBinding) {
 	k.Text(d.tr("快捷模式"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary, Emphasized: true}).Key("lbl").Style(style.Shrink(0))
 	ui.Spacer()
 
 	ui.Row().Key("track").Style(style.Wrap(true), style.Padding(2), style.Radius(7), style.Gap(2), style.Background(segTrackBg)).Children(func() {
 		presets := []struct {
-			dir   engine.SyncDirection
+			dir   engineapi.SyncDirection
 			label string
 		}{
-			{engine.SyncDirectionBidirectional, d.tr("全部双向")},
-			{engine.SyncDirectionSendOnly, d.tr("仅发送")},
-			{engine.SyncDirectionReceiveOnly, d.tr("仅接收")},
-			{engine.SyncDirectionDisabled, d.tr("不同步")},
+			{engineapi.SyncDirectionBidirectional, d.tr("全部双向")},
+			{engineapi.SyncDirectionSendOnly, d.tr("仅发送")},
+			{engineapi.SyncDirectionReceiveOnly, d.tr("仅接收")},
+			{engineapi.SyncDirectionDisabled, d.tr("不同步")},
 		}
 
 		for _, p := range presets {
@@ -1627,7 +1628,7 @@ func (d *viewState) bindingPolicyPresets(k desktopkit.Kit, segTrackBg style.Colo
 			if selected {
 				btn.Style(style.Background(segActiveBg))
 				fg = k.Color("text-primary")
-				if p.dir == engine.SyncDirectionBidirectional {
+				if p.dir == engineapi.SyncDirectionBidirectional {
 					fg = k.Color("accent-500")
 				}
 			}
@@ -1635,9 +1636,9 @@ func (d *viewState) bindingPolicyPresets(k desktopkit.Kit, segTrackBg style.Colo
 				k.Text(p.label, desktopkit.TextProps{Role: desktopkit.RoleCaption, Emphasized: selected}).Style(style.TextColor(fg), style.GroupHover(style.TextColor(k.Color("text-primary"))))
 			})
 			btn.OnClick(func() {
-				next := engine.BindingSyncPolicy{Text: p.dir, Images: p.dir, Files: p.dir}
+				next := engineapi.BindingSyncPolicy{Text: p.dir, Images: p.dir, Files: p.dir}
 				var enPtr *bool
-				if !b.syncEnabled && p.dir != engine.SyncDirectionDisabled {
+				if !b.syncEnabled && p.dir != engineapi.SyncDirectionDisabled {
 					en := true
 					enPtr = &en
 				}
@@ -1648,11 +1649,11 @@ func (d *viewState) bindingPolicyPresets(k desktopkit.Kit, segTrackBg style.Colo
 }
 
 type bindingDirectionOption struct {
-	dir   engine.SyncDirection
+	dir   engineapi.SyncDirection
 	label string
 }
 
-func (d *viewState) bindingDirectionChoices(dirs []bindingDirectionOption, b deviceBinding, tr bindingPolicyRow, busy, paused bool, k desktopkit.Kit, segActiveBg style.Color, pol engine.BindingSyncPolicy) {
+func (d *viewState) bindingDirectionChoices(dirs []bindingDirectionOption, b deviceBinding, tr bindingPolicyRow, busy, paused bool, k desktopkit.Kit, segActiveBg style.Color, pol engineapi.BindingSyncPolicy) {
 	for _, opt := range dirs {
 		active := b.syncEnabled && tr.cur == opt.dir
 		btn := ui.ButtonBase().Key("opt-"+string(opt.dir)).
@@ -1665,14 +1666,14 @@ func (d *viewState) bindingDirectionChoices(dirs []bindingDirectionOption, b dev
 		if active {
 			btn.Style(style.Background(segActiveBg))
 			switch opt.dir {
-			case engine.SyncDirectionBidirectional:
+			case engineapi.SyncDirectionBidirectional:
 				fg = k.Color("accent-500")
-			case engine.SyncDirectionSendOnly:
+			case engineapi.SyncDirectionSendOnly:
 				fg = k.Color("state-success-text")
 				if k.Dark {
 					fg = k.Color("notification-success-foreground")
 				}
-			case engine.SyncDirectionReceiveOnly:
+			case engineapi.SyncDirectionReceiveOnly:
 				fg = k.Color("text-primary")
 			default:
 				fg = k.Color("text-secondary")
@@ -1704,7 +1705,7 @@ func (d *viewState) bindingFileLimit(chInfo *syncChannel, k desktopkit.Kit, b de
 	}
 	label := fmt.Sprintf(d.tr("渠道自动文件上限：%s"), limit)
 	settingsLabel := d.tr("插件设置")
-	builtInPeer := chInfo.id == string(engine.BackendTailcat) && d.live != nil
+	builtInPeer := chInfo.id == string(engineapi.BackendTailcat) && d.live != nil
 	if builtInPeer {
 		size := d.live.config.Config.Sync.CrossNetworkFileMaxBytes
 		limit = d.tr("禁用（0）")

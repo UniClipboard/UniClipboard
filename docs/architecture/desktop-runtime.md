@@ -1,7 +1,7 @@
 ---
 paths:
-  - engine/directory.go
-  - internal/directory
+  - engine/internal/content/directory.go
+  - engine/api/directory
   - internal/localcontent/directory.go
   - app/desktop/internal/trayicon
   - app/desktop/internal/appicons
@@ -53,16 +53,16 @@ paths:
   - app/service/cmd/unicd/clipboard_desktop.go
   - app/service/cmd/unicd/update.go
   - engine/history.go
-  - engine/history_cleanup.go
-  - engine/file_cache.go
-  - engine/restore.go
+  - engine/internal/history/cleanup_service.go
+  - engine/internal/content/file_cache.go
+  - engine/internal/clipboard/restore_service.go
   - engine/content.go
-  - engine/content_types.go
+  - engine/internal/content/types.go
   - engine/options.go
   - engine/types.go
-  - engine/state.go
-  - engine/peerproc.go
-  - engine/receive.go
+  - engine/internal/policy/service.go
+  - engine/internal/delivery/peer_backend.go
+  - engine/internal/receive/service.go
   - internal/store/file_cache.go
 ---
 # Desktop configuration and received files
@@ -205,7 +205,7 @@ retains the authoritative service snapshot after a failed write. A successful
 save publishes the returned configuration on the view thread before controls
 accept another write. Saved-but-unapplied and invalid-file states remain visible.
 
-Tailcat exposes its standard `text`, `images`, `files` and `auto_file_max_bytes` backend policies. They apply immediately. The file permission covers files and entire directory snapshots, including empty trees. The automatic threshold uses the selected files' total byte count; explicit sends bypass only that threshold. Global synchronization permissions and automatic-directory intent remain on Settings > Sync. The Tailcat detail limits its controls to these backend policies.
+Tailcat exposes `text`, `images` and `files` policies. They apply immediately. The file permission covers files and entire directory snapshots, including empty trees. Settings > Sync owns global synchronization permissions, automatic-directory intent and the cross-network file limit. Other backends can set an additional `auto_file_max_bytes` threshold for automatic sends. The configuration writer omits zero backend thresholds so an unrelated edit cannot recreate the retired Tailcat key.
 
 Content classification exposes enablement and a processor failure policy. The dropdown offers inheritance from `plugins.on_error`, explicit continue and explicit block-sync choices. The inherited choice shows the current global policy; the accessible value shows the displayed choice. These settings apply after restarting the service. Quitting and reopening Desktop restarts a tray-owned service. An independently started service requires a separate restart by its owner. The Plugins page shows a pending-restart notice and does not claim the saved intent is already running. Service restart notices across Settings and Devices expose a restart action. The tray closes the graphical views, restarts its owned service, and reopens the main window. If the tray cannot close a view, it returns the error to the requesting window so the user can retry. Reverting to the startup settings clears the restart notice. Existing history is not reprocessed.
 

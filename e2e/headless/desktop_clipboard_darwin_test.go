@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/nativeboard"
@@ -202,7 +203,7 @@ mode = "block"
 			var adapterSession string
 			err = client.AdapterCall(ctx, "", "register", api.AdapterRegistration{}, &adapterSession)
 			var adapterError *engine.Error
-			if !errors.As(err, &adapterError) || adapterError.Code != engine.CodeInUse {
+			if !errors.As(err, &adapterError) || adapterError.Code != engineapi.CodeInUse {
 				t.Fatalf("second adapter registration: %v", err)
 			}
 			page, err := client.ListHistory(ctx, "", "")
@@ -211,7 +212,7 @@ mode = "block"
 				t.Fatal("startup baseline entered history")
 			}
 			if tc.name == "desktop" {
-				audit, err := client.ListAuditTraces(ctx, engine.AuditListQuery{Origin: "host_block"})
+				audit, err := client.ListAuditTraces(ctx, engineapi.AuditListQuery{Origin: "host_block"})
 				need(t, err)
 				if len(audit.Traces) != 0 {
 					t.Fatal("concealed startup baseline recorded a new copy")
@@ -306,7 +307,7 @@ mode = "block"
 				if len(page.Items) != 4 {
 					t.Fatalf("concealed copy entered history with block mode enabled: %d rows, want 4", len(page.Items))
 				}
-				audit, err := client.ListAuditTraces(ctx, engine.AuditListQuery{Origin: "host_block"})
+				audit, err := client.ListAuditTraces(ctx, engineapi.AuditListQuery{Origin: "host_block"})
 				need(t, err)
 				return len(audit.Traces) == 1 &&
 					audit.Traces[0].PrimaryReason == "concealed_type" &&
@@ -327,7 +328,7 @@ mode = "block"
 				page, err = client.ListHistory(ctx, "", "")
 				return err == nil && len(page.Items) == 5
 			})
-			audit, err := client.ListAuditTraces(ctx, engine.AuditListQuery{Origin: "host_block"})
+			audit, err := client.ListAuditTraces(ctx, engineapi.AuditListQuery{Origin: "host_block"})
 			need(t, err)
 			if len(audit.Traces) != 1 {
 				t.Fatalf("expected one trace for the concealed copy, got %d", len(audit.Traces))

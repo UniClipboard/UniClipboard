@@ -10,7 +10,7 @@ The latency follow-up amends the switch. Negotiated, increasing receiver offsets
 
 ## Context
 
-The sending Engine selects a route for each target. An eligible active P2P session takes priority at dispatch. Relay starts immediately when there is no eligible active session and Relay admission permits the transfer. A normal P2P send that times out reaches a failed state without starting Relay for that delivery. [Hybrid Relay contract](../../contracts/hybrid-relay-contract.md) · [Sender implementation](../../../engine/peersend.go)
+The sending Engine selects a route for each target. An eligible active P2P session takes priority at dispatch. Relay starts immediately when there is no eligible active session and Relay admission permits the transfer. A normal P2P send that times out reaches a failed state without starting Relay for that delivery. [Hybrid Relay contract](../../contracts/hybrid-relay-contract.md) · [Sender implementation](../../../engine/internal/delivery/peer_send.go)
 
 A Windows diagnostic export on December 1 recorded send timeouts for text, images, and files. It also recorded Relay heartbeats near capture time. The failure records identify Tailcat and omit the route and receipt stage. They establish the symptom and leave the route and timeout cause unresolved.
 

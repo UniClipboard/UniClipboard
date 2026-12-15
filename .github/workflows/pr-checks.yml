@@ -23,6 +23,7 @@ on:
       - '!e2e/packaging/**'
       - '!e2e/release/**'
       - 'tools/docscheck/**'
+      - 'bench'
       - 'tools/bench/**'
       - 'tools/package/*.go'
       - 'tools/release/update-sign/**'
@@ -294,48 +295,56 @@ jobs:
             .cache/relay-upgrade
           include-hidden-files: true
 
-  unicd_memory:
-    name: unicd memory gate (macOS ARM64)
+  bench_memory:
+    name: Bench memory (macOS ARM64)
     needs: changes
-    if: needs.changes.outputs.unicd_memory == 'true'
+    if: needs.changes.outputs.unicd_memory == 'true' || needs.changes.outputs.desktop_idle_memory == 'true'
     runs-on: macos-15
-    timeout-minutes: 20
+    timeout-minutes: 36
+    env:
+      TMPDIR: /private/tmp
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - uses: actions/setup-go@v6
+        id: setup
         with:
           go-version-file: go.mod
-      - name: Check audit, paired image, offline search and reconnect memory (<32 MB)
-        run: make bench-unicd-memory-gate
+      - name: Measure service.memory-gate
+        if: needs.changes.outputs.unicd_memory == 'true'
+        timeout-minutes: 20
+        run: ./bench run service.memory-gate --output .build/bench/unicd-memory-gate/unified --json
+      - name: Export checksummed receipts for the default-branch PR reporter
+        if: always() && needs.changes.outputs.unicd_memory == 'true'
+        run: |
+          cd .build/bench/unicd-memory-gate
+          for receipt in unified/run-*/candidate/service.memory-gate/1; do
+            if [[ -f "$receipt/SHA256SUMS" ]]; then
+              cp "$receipt/"{report.json,SHA256SUMS} .
+            fi
+            for part in paired reconnect; do
+              if [[ -d "$receipt/$part" ]]; then
+                cp -R "$receipt/$part" .
+              fi
+            done
+          done
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && needs.changes.outputs.unicd_memory == 'true'
         with:
           name: unicd-memory-gate
           overwrite: true
           path: .build/bench/unicd-memory-gate
           retention-days: 14
-
-  desktop_idle_memory:
-    name: Desktop idle memory gate (macOS ARM64)
-    needs: changes
-    if: needs.changes.outputs.desktop_idle_memory == 'true'
-    runs-on: macos-15
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: go.mod
-      - name: Check visible History memory on a native window
-        run: make bench-desktop-idle-memory
+      - name: Measure desktop.idle-memory
+        if: "!cancelled() && steps.setup.outcome == 'success' && needs.changes.outputs.desktop_idle_memory == 'true'"
+        timeout-minutes: 12
+        run: ./bench run desktop.idle-memory --output .build/bench/desktop-idle-memory --json
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && needs.changes.outputs.desktop_idle_memory == 'true'
         with:
           name: desktop-idle-memory
+          overwrite: true
           path: .build/bench/desktop-idle-memory
           retention-days: 14
 

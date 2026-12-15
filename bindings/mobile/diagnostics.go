@@ -21,6 +21,7 @@ import (
 	"unicode"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/observability"
 )
 
@@ -67,21 +68,21 @@ func mobileTelemetryEnabled(path string) bool {
 	return err == nil && json.Unmarshal(raw, &enabled) == nil && enabled != nil && *enabled
 }
 
-func traceOutcome(err error) (engine.DiagnosticResult, engine.Code) {
+func traceOutcome(err error) (engineapi.DiagnosticResult, engineapi.Code) {
 	if err == nil {
 		return "succeeded", ""
 	}
 	var ee *engine.Error
 	if errors.As(err, &ee) && ee != nil {
-		if ee.Code == engine.CodeCancelled {
-			return "cancelled", engine.CodeCancelled
+		if ee.Code == engineapi.CodeCancelled {
+			return "cancelled", engineapi.CodeCancelled
 		}
 		return "failed", ee.Code
 	}
 	if errors.Is(err, context.Canceled) {
-		return "cancelled", engine.CodeCancelled
+		return "cancelled", engineapi.CodeCancelled
 	}
-	return "failed", engine.CodeInternal
+	return "failed", engineapi.CodeInternal
 }
 
 func (d *mobileDiagnostics) appendLog(record []byte) {
@@ -125,7 +126,7 @@ func (m *Engine) SetTelemetryEnabled(enabled bool) (string, error) {
 	d.control.Lock()
 	defer d.control.Unlock()
 	if d.closed {
-		return "", wrapErr(&engine.Error{Code: engine.CodeInvalidState, Message: "mobile diagnostics closed"})
+		return "", wrapErr(&engine.Error{Code: engineapi.CodeInvalidState, Message: "mobile diagnostics closed"})
 	}
 	if err := saveSettingsAtomic(d.path, enabled); err != nil {
 		return "", wrapErr(err)
@@ -139,7 +140,7 @@ func (m *Engine) SetTelemetryEnabled(enabled bool) (string, error) {
 // GetDiagnosticLogLevelState returns the current local and remote log level state as JSON.
 func (m *Engine) GetDiagnosticLogLevelState() (string, error) {
 	if m.diagnostics.isClosed() {
-		return "", wrapErr(&engine.Error{Code: engine.CodeInvalidState, Message: "mobile diagnostics closed"})
+		return "", wrapErr(&engine.Error{Code: engineapi.CodeInvalidState, Message: "mobile diagnostics closed"})
 	}
 	return marshalJSON(m.diagnostics.controller.Levels())
 }
@@ -150,13 +151,13 @@ func (m *Engine) SetLocalLogLevelOverride(level string, durationSeconds int, res
 	d.control.Lock()
 	defer d.control.Unlock()
 	if d.closed {
-		return "", wrapErr(&engine.Error{Code: engine.CodeInvalidState, Message: "mobile diagnostics closed"})
+		return "", wrapErr(&engine.Error{Code: engineapi.CodeInvalidState, Message: "mobile diagnostics closed"})
 	}
 	state, err := d.controller.SetLevel("local", level, durationSeconds, reset)
 	if err != nil {
-		code := engine.CodeInvalidArgument
+		code := engineapi.CodeInvalidArgument
 		if err.Error() == "unavailable" {
-			code = engine.CodeUnavailable
+			code = engineapi.CodeUnavailable
 		}
 		return "", wrapErr(&engine.Error{Code: code, Message: err.Error()})
 	}
@@ -172,26 +173,26 @@ func (m *Engine) ExportRecentDiagnosticLogs() string {
 // from the mobile JS/native host onto the existing PostHog telemetry channel.
 func (m *Engine) RecordException(payloadJSON string) error {
 	if len(payloadJSON) == 0 || len(payloadJSON) > observability.MaxExceptionPayloadBytes {
-		return wrapErr(&engine.Error{Code: engine.CodeInvalidArgument, Message: "invalid exception payload size"})
+		return wrapErr(&engine.Error{Code: engineapi.CodeInvalidArgument, Message: "invalid exception payload size"})
 	}
 	d := m.diagnostics
 	if d.isClosed() {
-		return wrapErr(&engine.Error{Code: engine.CodeInvalidState, Message: "mobile diagnostics closed"})
+		return wrapErr(&engine.Error{Code: engineapi.CodeInvalidState, Message: "mobile diagnostics closed"})
 	}
 	dec := json.NewDecoder(strings.NewReader(payloadJSON))
 	dec.DisallowUnknownFields()
 	var report observability.ExceptionReport
 	if err := dec.Decode(&report); err != nil {
-		return wrapErr(&engine.Error{Code: engine.CodeInvalidArgument, Message: "invalid exception payload"})
+		return wrapErr(&engine.Error{Code: engineapi.CodeInvalidArgument, Message: "invalid exception payload"})
 	}
 	if _, err := dec.Token(); err != io.EOF {
-		return wrapErr(&engine.Error{Code: engine.CodeInvalidArgument, Message: "trailing exception payload"})
+		return wrapErr(&engine.Error{Code: engineapi.CodeInvalidArgument, Message: "trailing exception payload"})
 	}
 	if report.Type == "" {
-		return wrapErr(&engine.Error{Code: engine.CodeInvalidArgument, Message: "missing exception type"})
+		return wrapErr(&engine.Error{Code: engineapi.CodeInvalidArgument, Message: "missing exception type"})
 	}
 	if !observability.ValidProcessRole(report.ProcessRole) {
-		return wrapErr(&engine.Error{Code: engine.CodeInvalidArgument, Message: "invalid process role"})
+		return wrapErr(&engine.Error{Code: engineapi.CodeInvalidArgument, Message: "invalid process role"})
 	}
 	report.Product = "mobile"
 	if report.ProcessRole == "" {
@@ -201,7 +202,7 @@ func (m *Engine) RecordException(payloadJSON string) error {
 		_ = observability.WritePendingException(d.dir, report)
 	}
 	if err := d.controller.RecordException(report); err != nil {
-		return wrapErr(&engine.Error{Code: engine.CodeUnavailable, Message: err.Error()})
+		return wrapErr(&engine.Error{Code: engineapi.CodeUnavailable, Message: err.Error()})
 	}
 	return nil
 }
@@ -311,7 +312,7 @@ func parseDiagnosticAppMeta(metaJSON string) (mobileDiagnosticAppMeta, error) {
 	trimmed := strings.TrimSpace(metaJSON)
 	if trimmed != "" {
 		if err := json.Unmarshal([]byte(trimmed), &raw); err != nil {
-			return mobileDiagnosticAppMeta{}, &engine.Error{Code: engine.CodeInvalidArgument, Message: "invalid diagnostic metadata json"}
+			return mobileDiagnosticAppMeta{}, &engine.Error{Code: engineapi.CodeInvalidArgument, Message: "invalid diagnostic metadata json"}
 		}
 	}
 	return mobileDiagnosticAppMeta{
@@ -335,7 +336,7 @@ func (m *Engine) safeDiagnosticRuntime() *mobileDiagnosticRuntime {
 			paired++
 		}
 		for _, b := range dev.Bindings {
-			if b.Connection == engine.Connected {
+			if b.Connection == engineapi.Connected {
 				connected++
 				break
 			}
@@ -369,7 +370,7 @@ func (m *Engine) safeDiagnosticRuntime() *mobileDiagnosticRuntime {
 // SHA-256 digests and safe runtime/telemetry state.
 func (m *Engine) ExportDiagnosticArchive(metaJSON string) (string, error) {
 	if m.diagnostics.isClosed() {
-		return "", wrapErr(&engine.Error{Code: engine.CodeInvalidState, Message: "mobile diagnostics closed"})
+		return "", wrapErr(&engine.Error{Code: engineapi.CodeInvalidState, Message: "mobile diagnostics closed"})
 	}
 	appMeta, err := parseDiagnosticAppMeta(metaJSON)
 	if err != nil {
@@ -386,13 +387,13 @@ func (m *Engine) ExportDiagnosticArchive(metaJSON string) (string, error) {
 
 	exportsRoot := filepath.Join(m.cacheDir, "exports")
 	if err := os.MkdirAll(exportsRoot, 0700); err != nil {
-		return "", wrapErr(&engine.Error{Code: engine.CodeInternal, Message: "cannot prepare diagnostics export directory"})
+		return "", wrapErr(&engine.Error{Code: engineapi.CodeInternal, Message: "cannot prepare diagnostics export directory"})
 	}
 	pruneExpiredExports(exportsRoot)
 
 	stageDir, err := os.MkdirTemp(exportsRoot, "diagnostics-")
 	if err != nil {
-		return "", wrapErr(&engine.Error{Code: engine.CodeInternal, Message: "cannot create diagnostics staging directory"})
+		return "", wrapErr(&engine.Error{Code: engineapi.CodeInternal, Message: "cannot create diagnostics staging directory"})
 	}
 	keep := false
 	defer func() {
@@ -405,13 +406,13 @@ func (m *Engine) ExportDiagnosticArchive(metaJSON string) (string, error) {
 	fileName := fmt.Sprintf("unic-diagnostics-%s.zip", now.Format("20060102T150405Z"))
 	destRoot, err := os.OpenRoot(stageDir)
 	if err != nil {
-		return "", wrapErr(&engine.Error{Code: engine.CodeInternal, Message: "cannot open diagnostics staging directory"})
+		return "", wrapErr(&engine.Error{Code: engineapi.CodeInternal, Message: "cannot open diagnostics staging directory"})
 	}
 	defer func() { _ = destRoot.Close() }()
 
 	archiveFile, err := destRoot.OpenFile(fileName, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
-		return "", wrapErr(&engine.Error{Code: engine.CodeInternal, Message: "cannot create diagnostics archive"})
+		return "", wrapErr(&engine.Error{Code: engineapi.CodeInternal, Message: "cannot create diagnostics archive"})
 	}
 	defer func() { _ = archiveFile.Close() }()
 
@@ -439,25 +440,25 @@ func (m *Engine) ExportDiagnosticArchive(metaJSON string) (string, error) {
 	manifestBytes, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {
 		_ = zw.Close()
-		return "", wrapErr(&engine.Error{Code: engine.CodeInternal, Message: "cannot encode diagnostic manifest"})
+		return "", wrapErr(&engine.Error{Code: engineapi.CodeInternal, Message: "cannot encode diagnostic manifest"})
 	}
 	manifestBytes = append(manifestBytes, '\n')
 	if err := writeZipBytes(zw, "manifest.json", now, manifestBytes); err != nil {
 		_ = zw.Close()
-		return "", wrapErr(&engine.Error{Code: engine.CodeInternal, Message: "cannot write diagnostic manifest"})
+		return "", wrapErr(&engine.Error{Code: engineapi.CodeInternal, Message: "cannot write diagnostic manifest"})
 	}
 	if err := zw.Close(); err != nil {
-		return "", wrapErr(&engine.Error{Code: engine.CodeInternal, Message: "cannot finalize diagnostics archive"})
+		return "", wrapErr(&engine.Error{Code: engineapi.CodeInternal, Message: "cannot finalize diagnostics archive"})
 	}
 	if err := archiveFile.Sync(); err != nil {
-		return "", wrapErr(&engine.Error{Code: engine.CodeInternal, Message: "cannot save diagnostics archive"})
+		return "", wrapErr(&engine.Error{Code: engineapi.CodeInternal, Message: "cannot save diagnostics archive"})
 	}
 	info, err := archiveFile.Stat()
 	if err != nil {
-		return "", wrapErr(&engine.Error{Code: engine.CodeInternal, Message: "cannot inspect diagnostics archive"})
+		return "", wrapErr(&engine.Error{Code: engineapi.CodeInternal, Message: "cannot inspect diagnostics archive"})
 	}
 	if err := archiveFile.Close(); err != nil {
-		return "", wrapErr(&engine.Error{Code: engine.CodeInternal, Message: "cannot close diagnostics archive"})
+		return "", wrapErr(&engine.Error{Code: engineapi.CodeInternal, Message: "cannot close diagnostics archive"})
 	}
 
 	out := mobileDiagnosticArchive{

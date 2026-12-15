@@ -8,9 +8,10 @@ import (
 	"net/url"
 
 	"github.com/uniclipboard/unic/engine"
+	engapi "github.com/uniclipboard/unic/engine/api"
 )
 
-func (c *Client) AdapterContent(ctx context.Context, session string, l engine.LeaseID, p engine.PartID) (io.ReadCloser, error) {
+func (c *Client) AdapterContent(ctx context.Context, session string, l engapi.LeaseID, p engapi.PartID) (io.ReadCloser, error) {
 	q := url.Values{"lease": {string(l)}, "part": {string(p)}}
 	req, err := http.NewRequestWithContext(ctx, "GET", "http://unic/v1/adapter/content?"+q.Encode(), nil)
 	if err != nil {
@@ -25,7 +26,7 @@ func (c *Client) AdapterContent(ctx context.Context, session string, l engine.Le
 		defer func() { _ = resp.Body.Close() }()
 		var e errBody
 		_ = json.NewDecoder(resp.Body).Decode(&e)
-		return nil, &engine.Error{Code: engine.Code(e.Reason), Message: "adapter content unavailable"}
+		return nil, &engine.Error{Code: engapi.Code(e.Reason), Message: "adapter content unavailable"}
 	}
 	return resp.Body, nil
 }

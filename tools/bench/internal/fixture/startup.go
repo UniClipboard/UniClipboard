@@ -8,7 +8,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
@@ -43,7 +43,7 @@ func seedStartupHistory(ctx context.Context, p *Profile, fixtureDir string, mani
 		if err != nil {
 			return fmt.Errorf("seed %s %d: %w", kind, index, err)
 		}
-		if out.Phase != engine.SubmissionCommitted || out.HistoryID == "" {
+		if out.Phase != engineapi.SubmissionCommitted || out.HistoryID == "" {
 			return fmt.Errorf("seed %s %d: submission did not commit a history record (phase %q)", kind, index, out.Phase)
 		}
 		return nil
@@ -69,10 +69,10 @@ func seedStartupHistory(ctx context.Context, p *Profile, fixtureDir string, mani
 		res.SeededTexts++
 	}
 
-	out, err := client.CountHistorySearches(ctx, engine.HistorySearchCountsRequest{Queries: []engine.HistorySearchQuery{
+	out, err := client.CountHistorySearches(ctx, engineapi.HistorySearchCountsRequest{Queries: []engineapi.HistorySearchQuery{
 		{},
-		{Types: []engine.HistorySearchType{"text"}},
-		{Types: []engine.HistorySearchType{"image"}},
+		{Types: []engineapi.HistorySearchType{"text"}},
+		{Types: []engineapi.HistorySearchType{"image"}},
 	}})
 	if err != nil {
 		return fmt.Errorf("verify startup history counts: %w", err)

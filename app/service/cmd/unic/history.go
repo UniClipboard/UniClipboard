@@ -15,7 +15,7 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
@@ -92,7 +92,7 @@ func historyCmd(ctx context.Context, c *api.Client, args []string, io historyIO)
 		if err != nil {
 			return err
 		}
-		if out.Phase == engine.SubmissionProcessing {
+		if out.Phase == engineapi.SubmissionProcessing {
 			out, err = c.WaitSubmission(ctx, *request, nil)
 			if err != nil {
 				return err

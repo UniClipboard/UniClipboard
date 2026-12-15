@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
@@ -68,7 +68,7 @@ func TestHostCueLifecycleConcurrencyAndPrivacy(t *testing.T) {
 	n, err := Open(ctx, Options{
 		Dir:      hostCueTestDir(t),
 		Settings: config.Static(cfg),
-		Plugins:  []engine.PluginInstance{{Plugin: actPlugin}},
+		Plugins:  []engineapi.PluginInstance{{Plugin: actPlugin}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -184,7 +184,7 @@ func TestHostCueDisabledSuppressesSlot(t *testing.T) {
 	n, err := Open(ctx, Options{
 		Dir:      hostCueTestDir(t),
 		Settings: config.Static(cfg),
-		Plugins:  []engine.PluginInstance{{Plugin: &testCueURLPlugin{}}},
+		Plugins:  []engineapi.PluginInstance{{Plugin: &testCueURLPlugin{}}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -214,7 +214,7 @@ func TestHostQuickOpenAndPluginPriorityRanking(t *testing.T) {
 	n, err := Open(ctx, Options{
 		Dir:      hostCueTestDir(t),
 		Settings: config.Static(cfg),
-		Plugins:  []engine.PluginInstance{{Plugin: actPlugin}},
+		Plugins:  []engineapi.PluginInstance{{Plugin: actPlugin}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -233,12 +233,12 @@ func TestHostQuickOpenAndPluginPriorityRanking(t *testing.T) {
 	}
 
 	// Simulate remote_device commit with both a high-priority plugin (120) and host Quick Open (100).
-	n.onCueMatch(engine.CueMatch{
+	n.onCueMatch(engineapi.CueMatch{
 		HistoryID:  sub.HistoryID,
 		OriginKind: "remote_device",
 		ItemType:   "text",
 		Tags:       []string{plugin.TagLink, plugin.TagEmail},
-		Actions: []engine.CueAction{{
+		Actions: []engineapi.CueAction{{
 			Key:      "test.hostcue/open",
 			PluginID: "test.hostcue",
 			Title:    "Open Test",
@@ -277,7 +277,7 @@ func TestHostCueLocalCopyAntiSpamGate(t *testing.T) {
 	n, err := Open(ctx, Options{
 		Dir:      hostCueTestDir(t),
 		Settings: config.Static(cfg),
-		Plugins:  []engine.PluginInstance{{Plugin: &testCueURLPlugin{}}},
+		Plugins:  []engineapi.PluginInstance{{Plugin: &testCueURLPlugin{}}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -287,11 +287,11 @@ func TestHostCueLocalCopyAntiSpamGate(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	n.onCueMatch(engine.CueMatch{
+	n.onCueMatch(engineapi.CueMatch{
 		HistoryID:  "h-local-1",
 		OriginKind: "local_system",
 		ItemType:   "text",
-		Actions: []engine.CueAction{{
+		Actions: []engineapi.CueAction{{
 			Key:      "test.hostcue/open",
 			PluginID: "test.hostcue",
 			Title:    "Open Test",
@@ -311,7 +311,7 @@ func TestHostCueLocalCopyAntiSpamGate(t *testing.T) {
 	n2, err := Open(ctx, Options{
 		Dir:      hostCueTestDir(t),
 		Settings: config.Static(cfgOptIn),
-		Plugins:  []engine.PluginInstance{{Plugin: &testCueURLPlugin{}}},
+		Plugins:  []engineapi.PluginInstance{{Plugin: &testCueURLPlugin{}}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -320,11 +320,11 @@ func TestHostCueLocalCopyAntiSpamGate(t *testing.T) {
 	if err := n2.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	n2.onCueMatch(engine.CueMatch{
+	n2.onCueMatch(engineapi.CueMatch{
 		HistoryID:  "h-local-2",
 		OriginKind: "local_system",
 		ItemType:   "text",
-		Actions: []engine.CueAction{{
+		Actions: []engineapi.CueAction{{
 			Key:      "test.hostcue/open",
 			PluginID: "test.hostcue",
 			Title:    "Open Test",

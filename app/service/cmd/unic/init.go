@@ -17,6 +17,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/climigration"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
@@ -407,7 +408,7 @@ func setInitialDeviceName(cfgPath, name string) error {
 
 func initProbeFailure(jsonMode bool, errOut io.Writer, err error) {
 	var ee *engine.Error
-	if errors.As(err, &ee) && ee.Code == engine.CodeInUse {
+	if errors.As(err, &ee) && ee.Code == engineapi.CodeInUse {
 		initFailure(jsonMode, errOut, "in_use", "stop the running service for this profile (`unic daemon stop`) and retry `unic init`", "unic daemon stop")
 		return
 	}

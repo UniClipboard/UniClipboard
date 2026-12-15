@@ -897,38 +897,86 @@ func (s *Store) HistoryTotals() (items int, bytes int64, err error) {
 	return
 }
 
-// HistoryOwnedBytes is the history budget reclaimed by deleting one item.
-func (s *Store) HistoryOwnedBytes(seq int64) (int64, error) {
-	var size int64
-	err := s.db.QueryRow(`SELECT COALESCE(length(source_application),0)
-	+ (SELECT COALESCE(SUM(size),0) FROM clip_item_parts WHERE item_seq=? AND (kind <> 'file' OR ref=''))
-	+ (SELECT COALESCE(SUM(byte_size),0) FROM history_annotations WHERE item_seq=?)
-	+ (SELECT COALESCE(SUM(a.byte_size),0) FROM history_annotation_assets a JOIN history_annotations h ON h.id=a.annotation_id WHERE h.item_seq=?)
-	FROM clip_items WHERE seq=?`, seq, seq, seq, seq).Scan(&size)
-	return size, err
+func cleanupSeqs(items []CleanupCandidate) []any {
+	args := make([]any, len(items))
+	for i, item := range items {
+		args[i] = item.Seq
+	}
+	return args
 }
 
-// CacheReferences lists the cache files used by an item and how many items
-// refer to each file. Deleting a subset of those items does not reclaim it.
-func (s *Store) CacheReferences(seq int64) (map[string]int, error) {
-	rows, err := s.db.Query(`SELECT f.id, COUNT(DISTINCT p.item_seq)
-FROM file_cache f JOIN clip_item_parts p ON p.ref='cache:' || f.id
-WHERE p.ref IN (SELECT ref FROM clip_item_parts WHERE item_seq=? AND ref LIKE 'cache:%')
-GROUP BY f.id`, seq)
+// CacheReferences returns distinct item counts for unprotected cache files.
+// Restrict the keys to this page, but count and check tags across all pages.
+func (s *Store) CacheReferences(items []CleanupCandidate, excluded []string) (map[int64]map[string]int, error) {
+	args := cleanupSeqs(items)
+	protection := ""
+	if len(excluded) > 0 {
+		protection = ` HAVING NOT EXISTS (
+ SELECT 1 FROM clip_item_parts x JOIN clip_tags t ON t.item_seq=x.item_seq
+ WHERE x.ref=p.ref AND x.ref<>'' AND t.tag IN (` + placeholders(len(excluded)) + `))`
+		for _, tag := range excluded {
+			args = append(args, tag)
+		}
+	}
+	rows, err := s.db.Query(`WITH page AS (
+ SELECT DISTINCT item_seq,ref FROM clip_item_parts
+ WHERE item_seq IN (`+placeholders(len(items))+`) AND ref GLOB 'cache:*'
+), totals AS (
+ SELECT p.ref,COUNT(DISTINCT p.item_seq) AS n FROM clip_item_parts p
+ WHERE p.ref<>'' AND p.ref IN (SELECT ref FROM page)
+ GROUP BY p.ref`+protection+`
+)
+SELECT page.item_seq,f.id,totals.n FROM page
+JOIN totals ON totals.ref=page.ref
+JOIN file_cache f ON f.id=substr(page.ref,7)`, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
-	refs := make(map[string]int)
+	refs := make(map[int64]map[string]int)
 	for rows.Next() {
+		var seq int64
 		var id string
 		var count int
-		if err := rows.Scan(&id, &count); err != nil {
+		if err := rows.Scan(&seq, &id, &count); err != nil {
 			return nil, err
 		}
-		refs[id] = count
+		if refs[seq] == nil {
+			refs[seq] = make(map[string]int)
+		}
+		refs[seq][id] = count
 	}
 	return refs, rows.Err()
+}
+
+// HistoryBlobSizes groups part and annotation payloads by record for live hold checks.
+func (s *Store) HistoryBlobSizes(items []CleanupCandidate) (map[int64]map[string]int64, error) {
+	args := cleanupSeqs(items)
+	marks := placeholders(len(items))
+	rows, err := s.db.Query(`
+SELECT item_seq,blob,size FROM clip_item_parts WHERE item_seq IN (`+marks+`) AND blob<>''
+UNION ALL
+SELECT h.item_seq,a.blob,a.byte_size FROM history_annotation_assets a
+JOIN history_annotations h ON h.id=a.annotation_id WHERE h.item_seq IN (`+marks+`) AND a.blob<>''`, append(args, args...)...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	sizes := make(map[int64]map[string]int64)
+	for rows.Next() {
+		var seq, size int64
+		var name string
+		if err := rows.Scan(&seq, &name, &size); err != nil {
+			return nil, err
+		}
+		if size > sizes[seq][name] {
+			if sizes[seq] == nil {
+				sizes[seq] = make(map[string]int64)
+			}
+			sizes[seq][name] = size
+		}
+	}
+	return sizes, rows.Err()
 }
 
 // BlobInUse reports whether any item or annotation asset still references the blob.
@@ -1134,34 +1182,47 @@ func (s *Store) DeleteDedup(k DedupKey) error {
 
 const deleteDedupSQL = `DELETE FROM sync_dedup WHERE source = ? AND transfer_id = ? AND view_hash = ?`
 
-type HistoryCleanupCandidate struct {
-	Seq       int64
-	ID        string
-	CreatedMs int64
+// CleanupCandidate is the order key and identity needed for eviction. Paging
+// must not materialize clipboard data or source metadata.
+type CleanupCandidate struct {
+	OwnedBytes int64 // Only computed under storage pressure.
+	ID         string
+	Seq        int64
+	CreatedMs  int64
+	ExpiresMs  int64
 }
 
-// HistoryCleanupCandidates returns an oldest-first batch. The Engine
-// serializes policy and tag mutations with selection/deletion under hist.mu.
-func (s *Store) HistoryCleanupCandidates(excluded []string, keep int64, limit int, storage string) ([]HistoryCleanupCandidate, error) {
+// HistoryCleanupCandidates reads the next page while History serializes
+// changes to the records and tags. The sequence disambiguates equal clocks.
+func (s *Store) HistoryCleanupCandidates(excluded []string, after CleanupCandidate, limit int, payloadOnly, withBytes bool) ([]CleanupCandidate, error) {
 	where, args := cleanupWhere(excluded)
-	where += " AND seq <> ?"
-	args = append(args, keep)
-	switch storage {
-	case "owned":
-		where += " AND (length(source_application)>0 OR EXISTS (SELECT 1 FROM clip_item_parts p WHERE p.item_seq=clip_items.seq AND (p.kind<>'file' OR p.ref='')) OR EXISTS (SELECT 1 FROM history_annotations a WHERE a.item_seq=clip_items.seq))"
-	case "cache":
-		where += " AND EXISTS (SELECT 1 FROM clip_item_parts p WHERE p.item_seq=clip_items.seq AND p.ref LIKE 'cache:%')"
+	if after.Seq != 0 {
+		where += " AND (created_ms,seq) > (?,?)"
+		args = append(args, after.CreatedMs, after.Seq)
+	}
+	if payloadOnly {
+		where += ` AND (length(source_application)>0 OR EXISTS (
+			SELECT 1 FROM clip_item_parts p WHERE p.item_seq=clip_items.seq
+			AND (p.kind<>'file' OR p.ref='' OR p.ref LIKE 'cache:%')
+		) OR EXISTS (SELECT 1 FROM history_annotations a WHERE a.item_seq=clip_items.seq))`
 	}
 	args = append(args, limit)
-	rows, err := s.db.Query(`SELECT seq, id, created_ms FROM clip_items WHERE `+where+` ORDER BY created_ms,seq LIMIT ?`, args...)
+	owned := "0"
+	if withBytes {
+		owned = `COALESCE(length(source_application),0)
+	+ (SELECT COALESCE(SUM(size),0) FROM clip_item_parts WHERE item_seq=clip_items.seq AND (kind <> 'file' OR ref=''))
+	+ (SELECT COALESCE(SUM(byte_size),0) FROM history_annotations WHERE item_seq=clip_items.seq)
+	+ (SELECT COALESCE(SUM(a.byte_size),0) FROM history_annotation_assets a JOIN history_annotations h ON h.id=a.annotation_id WHERE h.item_seq=clip_items.seq)`
+	}
+	rows, err := s.db.Query(`SELECT id,seq,created_ms,expires_ms,`+owned+` FROM clip_items WHERE `+where+` ORDER BY created_ms,seq LIMIT ?`, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
-	var out []HistoryCleanupCandidate
+	var out []CleanupCandidate
 	for rows.Next() {
-		var it HistoryCleanupCandidate
-		if err := rows.Scan(&it.Seq, &it.ID, &it.CreatedMs); err != nil {
+		var it CleanupCandidate
+		if err := rows.Scan(&it.ID, &it.Seq, &it.CreatedMs, &it.ExpiresMs, &it.OwnedBytes); err != nil {
 			return nil, err
 		}
 		out = append(out, it)
@@ -1192,22 +1253,6 @@ func (s *Store) CachedFileReferenced(id string) (bool, error) {
 	var n int
 	err := s.db.QueryRow(`SELECT COUNT(*) FROM clip_item_parts WHERE ref=?`, "cache:"+id).Scan(&n)
 	return n > 0, err
-}
-
-// CachedFileProtected reports whether any history reference excludes this
-// payload from automatic reclamation. The caller holds the history mutex.
-func (s *Store) CachedFileProtected(id string, excluded []string) (bool, error) {
-	if len(excluded) == 0 {
-		return false, nil
-	}
-	marks := strings.TrimSuffix(strings.Repeat("?,", len(excluded)), ",")
-	args := []any{"cache:" + id}
-	for _, tag := range excluded {
-		args = append(args, tag)
-	}
-	var protected bool
-	err := s.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM clip_item_parts p JOIN clip_tags t ON t.item_seq=p.item_seq WHERE p.ref=? AND t.tag IN (`+marks+`))`, args...).Scan(&protected)
-	return protected, err
 }
 
 // HasOtherDedupView reports recent reuse of a sender's transfer identity with

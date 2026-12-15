@@ -11,6 +11,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -25,10 +26,10 @@ func TestTransferTargetRowStatesAndReceipts(t *testing.T) {
 	}
 
 	sending := d.transferTargetRow("op1", "hist-1", engine.TargetStatus{
-		BackendID: engine.BackendTailcat,
+		BackendID: engineapi.BackendTailcat,
 		TargetID:  "dev-mac",
-		State:     engine.TargetSending,
-		Progress:  &engine.TransferProgress{BytesSent: 50 * 1024 * 1024, TotalBytes: 100 * 1024 * 1024, PartCount: 1},
+		State:     engineapi.TargetSending,
+		Progress:  &engineapi.TransferProgress{BytesSent: 50 * 1024 * 1024, TotalBytes: 100 * 1024 * 1024, PartCount: 1},
 	})
 	if sending.Name != "MacBook Pro" || sending.Tone != desktopkit.StatusInfo || sending.Progress != 50 {
 		t.Fatalf("sending row = %+v", sending)
@@ -38,53 +39,53 @@ func TestTransferTargetRowStatesAndReceipts(t *testing.T) {
 	}
 
 	awaiting := d.transferTargetRow("op1", "hist-1", engine.TargetStatus{
-		BackendID:    engine.BackendTailcat,
+		BackendID:    engineapi.BackendTailcat,
 		TargetID:     "dev-mac",
-		State:        engine.TargetSending,
-		ReceiptStage: engine.ReceiptStageLocalWritten,
-		Progress:     &engine.TransferProgress{BytesSent: 100 * 1024 * 1024, TotalBytes: 100 * 1024 * 1024},
+		State:        engineapi.TargetSending,
+		ReceiptStage: engineapi.ReceiptStageLocalWritten,
+		Progress:     &engineapi.TransferProgress{BytesSent: 100 * 1024 * 1024, TotalBytes: 100 * 1024 * 1024},
 	})
 	if awaiting.Tone != desktopkit.StatusInfo || awaiting.Status != "等待确认…" {
 		t.Fatalf("awaiting row = %+v", awaiting)
 	}
 
 	received := d.transferTargetRow("op1", "hist-1", engine.TargetStatus{
-		BackendID:    engine.BackendTailcat,
+		BackendID:    engineapi.BackendTailcat,
 		TargetID:     "dev-mac",
-		State:        engine.TargetSent,
-		ReceiptStage: engine.ReceiptStageRemoteReceived,
+		State:        engineapi.TargetSent,
+		ReceiptStage: engineapi.ReceiptStageRemoteReceived,
 	})
 	if received.Tone != desktopkit.StatusPositive || received.Status != "已接收" || !received.Muted {
 		t.Fatalf("received row = %+v", received)
 	}
 
 	relayStored := d.transferTargetRow("op1", "hist-1", engine.TargetStatus{
-		BackendID:      engine.BackendTailcat,
+		BackendID:      engineapi.BackendTailcat,
 		TargetID:       "dev-mac",
-		State:          engine.TargetSent,
-		ReceiptStage:   engine.ReceiptStageRelayStored,
-		TransportRoute: engine.RouteRelay,
+		State:          engineapi.TargetSent,
+		ReceiptStage:   engineapi.ReceiptStageRelayStored,
+		TransportRoute: engineapi.RouteRelay,
 	})
 	if relayStored.Tone != desktopkit.StatusPositive || relayStored.Status != "已暂存中转" {
 		t.Fatalf("relay stored row = %+v", relayStored)
 	}
 
 	discarded := d.transferTargetRow("op1", "hist-1", engine.TargetStatus{
-		BackendID:    engine.BackendTailcat,
+		BackendID:    engineapi.BackendTailcat,
 		TargetID:     "dev-win",
-		State:        engine.TargetDiscarded,
-		ReceiptStage: engine.ReceiptStageRemoteDiscarded,
+		State:        engineapi.TargetDiscarded,
+		ReceiptStage: engineapi.ReceiptStageRemoteDiscarded,
 	})
 	if discarded.Name != "Workstation" || discarded.Tone != desktopkit.StatusWarning || discarded.Status != "对端未接纳" || discarded.RetryTarget != "dev-win" {
 		t.Fatalf("discarded row = %+v", discarded)
 	}
 
 	unconfirmed := d.transferTargetRow("op1", "hist-1", engine.TargetStatus{
-		BackendID:    engine.BackendTailcat,
+		BackendID:    engineapi.BackendTailcat,
 		TargetID:     "dev-win",
-		State:        engine.TargetFailed,
-		ReceiptStage: engine.ReceiptStageLocalWritten,
-		Error:        &engine.Error{Code: engine.CodeTimeout},
+		State:        engineapi.TargetFailed,
+		ReceiptStage: engineapi.ReceiptStageLocalWritten,
+		Error:        &engine.Error{Code: engineapi.CodeTimeout},
 	})
 	if unconfirmed.Tone != desktopkit.StatusWarning || unconfirmed.Status != "暂未响应" || unconfirmed.RetryTarget != "dev-win" {
 		t.Fatalf("unconfirmed row = %+v", unconfirmed)
@@ -100,15 +101,15 @@ func TestLiveDeliverySectionRendersPerDeviceProgressAndReceipt(t *testing.T) {
 	}
 	d.live.applyOperations([]engine.Operation{{
 		ID:          "op-file-1",
-		Kind:        engine.OperationSend,
+		Kind:        engineapi.OperationSend,
 		HistoryID:   "hist-file-1",
-		Phase:       engine.PhaseSending,
+		Phase:       engineapi.PhaseSending,
 		UpdatedAtMs: nowMs,
 		Targets: []engine.TargetStatus{{
-			BackendID: engine.BackendTailcat,
+			BackendID: engineapi.BackendTailcat,
 			TargetID:  "dev-mac",
-			State:     engine.TargetSending,
-			Progress:  &engine.TransferProgress{BytesSent: 40 << 20, TotalBytes: 100 << 20, PartCount: 1},
+			State:     engineapi.TargetSending,
+			Progress:  &engineapi.TransferProgress{BytesSent: 40 << 20, TotalBytes: 100 << 20, PartCount: 1},
 		}},
 	}})
 
@@ -135,7 +136,7 @@ func TestLiveDeliverySectionRendersPerDeviceProgressAndReceipt(t *testing.T) {
 	if !tester.HasText("MacBook Pro") || !tester.HasText("40%") {
 		t.Fatalf("expected per-device 40%% transfer item in delivery section, texts=%v", tester.Texts())
 	}
-	if tester.HasText(string(engine.BackendTailcat)) {
+	if tester.HasText(string(engineapi.BackendTailcat)) {
 		t.Fatalf("did not expect raw backend ID summary in delivery section, texts=%v", tester.Texts())
 	}
 	if _, ok := tester.Find("传输任务"); !ok {
@@ -148,17 +149,17 @@ func TestLiveDeliverySectionRendersPerDeviceProgressAndReceipt(t *testing.T) {
 	// Transition to remote_received and verify UI updates to "对端已接收" without collapsing.
 	d.live.applyOperations([]engine.Operation{{
 		ID:          "op-file-1",
-		Kind:        engine.OperationSend,
+		Kind:        engineapi.OperationSend,
 		HistoryID:   "hist-file-1",
-		Phase:       engine.PhaseCompleted,
-		Outcome:     engine.OutcomeSuccess,
+		Phase:       engineapi.PhaseCompleted,
+		Outcome:     engineapi.OutcomeSuccess,
 		UpdatedAtMs: nowMs,
 		Targets: []engine.TargetStatus{{
-			BackendID:    engine.BackendTailcat,
+			BackendID:    engineapi.BackendTailcat,
 			TargetID:     "dev-mac",
-			State:        engine.TargetSent,
-			ReceiptStage: engine.ReceiptStageRemoteReceived,
-			Progress:     &engine.TransferProgress{BytesSent: 100 << 20, TotalBytes: 100 << 20, PartCount: 1},
+			State:        engineapi.TargetSent,
+			ReceiptStage: engineapi.ReceiptStageRemoteReceived,
+			Progress:     &engineapi.TransferProgress{BytesSent: 100 << 20, TotalBytes: 100 << 20, PartCount: 1},
 		}},
 	}})
 	d.publishView()
@@ -175,7 +176,7 @@ func TestHistoryDeliveryDisclosureSurvivesDetailRefresh(t *testing.T) {
 			d.entries = []entry{{id: "first", text: "First"}, {id: "second", text: "Second"}}
 			for _, item := range d.entries {
 				d.live.opsByHistory[item.id] = engine.Operation{Targets: []engine.TargetStatus{{
-					TargetKind: engine.TargetDevice, TargetID: "windows", State: engine.TargetFailed,
+					TargetKind: engineapi.TargetDevice, TargetID: "windows", State: engineapi.TargetFailed,
 				}}}
 			}
 			d.selectEntry("first")
@@ -217,8 +218,8 @@ func TestDeliveryTargetMetaIconsExternalChannelAndRetryability(t *testing.T) {
 	d := &viewState{
 		language: "zh-CN",
 		devices: []device{
-			{id: "dev-iphone", deviceID: "dev-iphone", name: "iPhone", icon: desktopkit.IconDesktop, deviceInfo: &engine.DeviceInfo{Kind: engine.DeviceKindPhone, OS: engine.DeviceOSiOS}},
-			{id: "dev-mac", deviceID: "dev-mac", name: "Mac-mini.local", icon: desktopkit.IconDesktop, deviceInfo: &engine.DeviceInfo{Kind: engine.DeviceKindComputer, OS: engine.DeviceOSMacOS}},
+			{id: "dev-iphone", deviceID: "dev-iphone", name: "iPhone", icon: desktopkit.IconDesktop, deviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindPhone, OS: engineapi.DeviceOSiOS}},
+			{id: "dev-mac", deviceID: "dev-mac", name: "Mac-mini.local", icon: desktopkit.IconDesktop, deviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindComputer, OS: engineapi.DeviceOSMacOS}},
 		},
 		channels: []externalChannel{
 			{id: "ch-wetype", name: "WeType"},
@@ -227,38 +228,38 @@ func TestDeliveryTargetMetaIconsExternalChannelAndRetryability(t *testing.T) {
 	}
 
 	iphone := d.deliveryTargetItem("op1", engine.TargetStatus{
-		BackendID:    engine.BackendTailcat,
-		TargetKind:   engine.TargetDevice,
+		BackendID:    engineapi.BackendTailcat,
+		TargetKind:   engineapi.TargetDevice,
 		TargetID:     "dev-iphone",
 		PeerID:       "dev-iphone",
-		State:        engine.TargetFailed,
-		ReceiptStage: engine.ReceiptStageLocalWritten,
-		Error:        &engine.Error{Code: engine.CodeTimeout},
+		State:        engineapi.TargetFailed,
+		ReceiptStage: engineapi.ReceiptStageLocalWritten,
+		Error:        &engine.Error{Code: engineapi.CodeTimeout},
 	})
 	if iphone.Icon != desktopkit.IconPhone || iphone.External || !iphone.Retryable || iphone.RetryTarget != "dev-iphone" || iphone.Reason == "" {
 		t.Fatalf("iphone delivery item = %+v", iphone)
 	}
 
 	mac := d.deliveryTargetItem("op1", engine.TargetStatus{
-		BackendID:    engine.BackendTailcat,
-		TargetKind:   engine.TargetDevice,
+		BackendID:    engineapi.BackendTailcat,
+		TargetKind:   engineapi.TargetDevice,
 		TargetID:     "dev-mac",
 		PeerID:       "dev-mac",
-		State:        engine.TargetSent,
-		ReceiptStage: engine.ReceiptStageRemoteReceived,
+		State:        engineapi.TargetSent,
+		ReceiptStage: engineapi.ReceiptStageRemoteReceived,
 	})
 	if mac.Icon != desktopkit.IconDesktop || !mac.Confirmed || mac.Retryable {
 		t.Fatalf("mac delivery item = %+v", mac)
 	}
 
 	relay := d.deliveryTargetItem("op1", engine.TargetStatus{
-		BackendID:      engine.BackendTailcat,
-		TargetKind:     engine.TargetDevice,
+		BackendID:      engineapi.BackendTailcat,
+		TargetKind:     engineapi.TargetDevice,
 		TargetID:       "dev-mac",
 		PeerID:         "dev-mac",
-		State:          engine.TargetSent,
-		ReceiptStage:   engine.ReceiptStageRelayStored,
-		TransportRoute: engine.RouteRelay,
+		State:          engineapi.TargetSent,
+		ReceiptStage:   engineapi.ReceiptStageRelayStored,
+		TransportRoute: engineapi.RouteRelay,
 	})
 	if relay.Tone != desktopkit.StatusPositive || relay.Confirmed || relay.Status != "已暂存中转" {
 		t.Fatalf("relay delivery item = %+v", relay)
@@ -266,10 +267,10 @@ func TestDeliveryTargetMetaIconsExternalChannelAndRetryability(t *testing.T) {
 
 	wetype := d.deliveryTargetItem("op1", engine.TargetStatus{
 		BackendID:  "unic.wxime",
-		TargetKind: engine.TargetGroup,
+		TargetKind: engineapi.TargetGroup,
 		TargetID:   "ch-wetype",
-		State:      engine.TargetFailed,
-		Error:      &engine.Error{Code: engine.CodeTimeout},
+		State:      engineapi.TargetFailed,
+		Error:      &engine.Error{Code: engineapi.CodeTimeout},
 	})
 	if wetype.Icon != desktopkit.IconLink || !wetype.External || wetype.Retryable || wetype.Label != "WeType" {
 		t.Fatalf("wetype delivery item = %+v", wetype)
@@ -293,16 +294,16 @@ func TestSidebarTransferReceiveThresholdNoToastDiscardAndAutoHide(t *testing.T) 
 	// Small fast text receive (< 256 KiB and < 300ms) must NOT trigger the sidebar widget.
 	d.live.applyOperations([]engine.Operation{{
 		ID:          "op-rx-small",
-		Kind:        engine.OperationReceive,
-		Phase:       engine.PhaseReceiving,
+		Kind:        engineapi.OperationReceive,
+		Phase:       engineapi.PhaseReceiving,
 		CreatedAtMs: nowMs,
 		UpdatedAtMs: nowMs,
-		Receive: &engine.ReceiveOperation{
-			BackendID:   engine.BackendTailcat,
+		Receive: &engineapi.ReceiveOperation{
+			BackendID:   engineapi.BackendTailcat,
 			PeerID:      "dev-mac",
-			State:       engine.ReceiveReceiving,
+			State:       engineapi.ReceiveReceiving,
 			ContentKind: "text",
-			Progress:    engine.ReceiveProgress{BytesReceived: 64, TotalBytes: 128, PartCount: 1},
+			Progress:    engineapi.ReceiveProgress{BytesReceived: 64, TotalBytes: 128, PartCount: 1},
 		},
 	}})
 	if d.sidebarTransferVisible() {
@@ -312,17 +313,17 @@ func TestSidebarTransferReceiveThresholdNoToastDiscardAndAutoHide(t *testing.T) 
 	// File receive appears in the sidebar transfer widget (NOT as a toast) and stays collapsed by default.
 	d.live.applyOperations([]engine.Operation{{
 		ID:          "op-rx-file",
-		Kind:        engine.OperationReceive,
-		Phase:       engine.PhaseReceiving,
+		Kind:        engineapi.OperationReceive,
+		Phase:       engineapi.PhaseReceiving,
 		CreatedAtMs: nowMs,
 		UpdatedAtMs: nowMs,
-		Receive: &engine.ReceiveOperation{
-			BackendID:   engine.BackendTailcat,
+		Receive: &engineapi.ReceiveOperation{
+			BackendID:   engineapi.BackendTailcat,
 			PeerID:      "dev-mac",
-			State:       engine.ReceiveReceiving,
+			State:       engineapi.ReceiveReceiving,
 			ContentKind: "file",
 			FileCount:   1,
-			Progress:    engine.ReceiveProgress{BytesReceived: 40 << 20, TotalBytes: 100 << 20, PartCount: 1},
+			Progress:    engineapi.ReceiveProgress{BytesReceived: 40 << 20, TotalBytes: 100 << 20, PartCount: 1},
 		},
 	}})
 
@@ -354,17 +355,17 @@ func TestSidebarTransferReceiveThresholdNoToastDiscardAndAutoHide(t *testing.T) 
 	// Natural completion transitions in place without marking local discard, and pauses auto-hide while popover is open.
 	d.live.applyOperations([]engine.Operation{{
 		ID:          "op-rx-file",
-		Kind:        engine.OperationReceive,
-		Phase:       engine.PhaseCompleted,
+		Kind:        engineapi.OperationReceive,
+		Phase:       engineapi.PhaseCompleted,
 		CreatedAtMs: nowMs,
 		UpdatedAtMs: nowMs,
-		Receive: &engine.ReceiveOperation{
-			BackendID:   engine.BackendTailcat,
+		Receive: &engineapi.ReceiveOperation{
+			BackendID:   engineapi.BackendTailcat,
 			PeerID:      "dev-mac",
-			State:       engine.ReceiveCommitted,
+			State:       engineapi.ReceiveCommitted,
 			ContentKind: "file",
 			FileCount:   1,
-			Progress:    engine.ReceiveProgress{BytesReceived: 100 << 20, TotalBytes: 100 << 20, PartCount: 1},
+			Progress:    engineapi.ReceiveProgress{BytesReceived: 100 << 20, TotalBytes: 100 << 20, PartCount: 1},
 		},
 	}})
 	d.publishView()
@@ -396,17 +397,17 @@ func TestSidebarTransferReceiveThresholdNoToastDiscardAndAutoHide(t *testing.T) 
 	// User clicking "放弃接收" inside popover discards the active receive immediately.
 	d.live.applyOperations([]engine.Operation{{
 		ID:          "op-rx-file-2",
-		Kind:        engine.OperationReceive,
-		Phase:       engine.PhaseReceiving,
+		Kind:        engineapi.OperationReceive,
+		Phase:       engineapi.PhaseReceiving,
 		CreatedAtMs: nowMs + 1000,
 		UpdatedAtMs: nowMs + 1000,
-		Receive: &engine.ReceiveOperation{
-			BackendID:   engine.BackendTailcat,
+		Receive: &engineapi.ReceiveOperation{
+			BackendID:   engineapi.BackendTailcat,
 			PeerID:      "dev-mac",
-			State:       engine.ReceiveReceiving,
+			State:       engineapi.ReceiveReceiving,
 			ContentKind: "file",
 			FileCount:   1,
-			Progress:    engine.ReceiveProgress{BytesReceived: 20 << 20, TotalBytes: 100 << 20, PartCount: 1},
+			Progress:    engineapi.ReceiveProgress{BytesReceived: 20 << 20, TotalBytes: 100 << 20, PartCount: 1},
 		},
 	}})
 	d.publishView()
@@ -434,8 +435,8 @@ func TestPersistedSyncTargetsRenderAfterRestartWithoutLiveOperation(t *testing.T
 	d := &viewState{
 		language: "zh-CN",
 		devices: []device{
-			{id: "dev-mac", deviceID: "dev-mac", name: "Mac-mini.local", icon: desktopkit.IconDesktop, deviceInfo: &engine.DeviceInfo{Kind: engine.DeviceKindComputer, OS: engine.DeviceOSMacOS}},
-			{id: "dev-phone", deviceID: "dev-phone", name: "M02 Physical", icon: desktopkit.IconPhone, deviceInfo: &engine.DeviceInfo{Kind: engine.DeviceKindPhone, OS: engine.DeviceOSAndroid}},
+			{id: "dev-mac", deviceID: "dev-mac", name: "Mac-mini.local", icon: desktopkit.IconDesktop, deviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindComputer, OS: engineapi.DeviceOSMacOS}},
+			{id: "dev-phone", deviceID: "dev-phone", name: "M02 Physical", icon: desktopkit.IconPhone, deviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindPhone, OS: engineapi.DeviceOSAndroid}},
 		},
 		live: &liveState{
 			opsByHistory: map[string]engine.Operation{}, // empty after restart
@@ -445,11 +446,11 @@ func TestPersistedSyncTargetsRenderAfterRestartWithoutLiveOperation(t *testing.T
 		id:        "hist-persisted-1",
 		syncState: "sent",
 		syncBackends: []api.HistoryBackendSync{
-			{BackendID: string(engine.BackendTailcat), State: "sent", Disposition: string(engine.BackendQueued)},
+			{BackendID: string(engineapi.BackendTailcat), State: "sent", Disposition: string(engineapi.BackendQueued)},
 		},
 		syncTargets: []api.HistoryTargetSync{
-			{BackendID: string(engine.BackendTailcat), TargetKind: string(engine.TargetDevice), TargetID: "dev-mac", PeerID: "dev-mac", State: string(engine.TargetSent), ReceiptStage: string(engine.ReceiptStageRemoteReceived)},
-			{BackendID: string(engine.BackendTailcat), TargetKind: string(engine.TargetDevice), TargetID: "dev-phone", PeerID: "dev-phone", State: string(engine.TargetSent), ReceiptStage: string(engine.ReceiptStageRemoteReceived)},
+			{BackendID: string(engineapi.BackendTailcat), TargetKind: string(engineapi.TargetDevice), TargetID: "dev-mac", PeerID: "dev-mac", State: string(engineapi.TargetSent), ReceiptStage: string(engineapi.ReceiptStageRemoteReceived)},
+			{BackendID: string(engineapi.BackendTailcat), TargetKind: string(engineapi.TargetDevice), TargetID: "dev-phone", PeerID: "dev-phone", State: string(engineapi.TargetSent), ReceiptStage: string(engineapi.ReceiptStageRemoteReceived)},
 		},
 	}
 

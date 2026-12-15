@@ -23,7 +23,8 @@ node-start alpha
 ! u-wait send
 
 u alpha history list
-stdout -count=1 'files'
+stdout -count=1 '^@[0-9]+\s'
+stdout '^@1\s+\S+\s+\S+\s+\S+\s+files\s+explicit\s+90\.0MB\s'
 
 -- alpha/config.toml --
 device_name = "alpha"

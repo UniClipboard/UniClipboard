@@ -17,6 +17,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
@@ -195,7 +196,7 @@ func runCLI(ctx context.Context, c *api.Client, l leaf, args []string) error {
 				if i+1 >= len(args) {
 					return errors.New("missing direction value (bidirectional|send_only|receive_only|disabled)")
 				}
-				dir := engine.SyncDirection(args[i+1])
+				dir := engineapi.SyncDirection(args[i+1])
 				if !dir.Valid() {
 					return fmt.Errorf("invalid sync direction %q (want bidirectional|send_only|receive_only|disabled)", args[i+1])
 				}
@@ -439,17 +440,17 @@ func printPeers(ps []api.PeerStatus) {
 	_ = w.Flush()
 }
 
-func peerCompatibilitySummary(compatibility *engine.SyncCompatibility) string {
+func peerCompatibilitySummary(compatibility *engineapi.SyncCompatibility) string {
 	if compatibility == nil {
 		return "-"
 	}
 	var reminder string
 	switch compatibility.Status {
-	case engine.SyncCompatibilityUpdatePeer:
+	case engineapi.SyncCompatibilityUpdatePeer:
 		reminder = "Check for updates on peer"
-	case engine.SyncCompatibilityUpdateLocal:
+	case engineapi.SyncCompatibilityUpdateLocal:
 		reminder = "Check for updates on this device"
-	case engine.SyncCompatibilityUnknown:
+	case engineapi.SyncCompatibilityUnknown:
 		return "Sync version unknown"
 	default:
 		return "-"
@@ -470,30 +471,30 @@ func peerDeviceSummary(p api.PeerStatus) string {
 	return formatDeviceKind(p.DeviceInfo.Kind) + " · " + formatDeviceOS(p.DeviceInfo.OS)
 }
 
-func formatDeviceKind(k engine.DeviceKind) string {
+func formatDeviceKind(k engineapi.DeviceKind) string {
 	switch k {
-	case engine.DeviceKindComputer:
+	case engineapi.DeviceKindComputer:
 		return "Computer"
-	case engine.DeviceKindPhone:
+	case engineapi.DeviceKindPhone:
 		return "Phone"
-	case engine.DeviceKindTablet:
+	case engineapi.DeviceKindTablet:
 		return "Tablet"
 	default:
 		return "Unknown"
 	}
 }
 
-func formatDeviceOS(o engine.DeviceOS) string {
+func formatDeviceOS(o engineapi.DeviceOS) string {
 	switch o {
-	case engine.DeviceOSWindows:
+	case engineapi.DeviceOSWindows:
 		return "Windows"
-	case engine.DeviceOSMacOS:
+	case engineapi.DeviceOSMacOS:
 		return "macOS"
-	case engine.DeviceOSLinux:
+	case engineapi.DeviceOSLinux:
 		return "Linux"
-	case engine.DeviceOSiOS:
+	case engineapi.DeviceOSiOS:
 		return "iOS"
-	case engine.DeviceOSAndroid:
+	case engineapi.DeviceOSAndroid:
 		return "Android"
 	default:
 		return "Unknown"
@@ -511,11 +512,11 @@ func peerStateSummary(p api.PeerStatus) string {
 	var path string
 	var latencyMs int64
 	for _, b := range p.Bindings {
-		if b.State != engine.BindingAuthorized {
+		if b.State != engineapi.BindingAuthorized {
 			continue
 		}
 		switch b.Connection {
-		case engine.Connected:
+		case engineapi.Connected:
 			connected = true
 			if path == "" && b.ConnectionPath != "" && b.ConnectionPath != "unknown" {
 				path = b.ConnectionPath
@@ -523,7 +524,7 @@ func peerStateSummary(p api.PeerStatus) string {
 			if latencyMs == 0 && b.LatencyMs > 0 {
 				latencyMs = b.LatencyMs
 			}
-		case engine.Connecting:
+		case engineapi.Connecting:
 			connecting = true
 		}
 	}

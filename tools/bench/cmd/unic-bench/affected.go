@@ -1,0 +1,158 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"maps"
+	"os/exec"
+	"slices"
+	"strings"
+)
+
+type recommendation struct {
+	ID      string   `json:"id"`
+	Purpose string   `json:"purpose"`
+	Track   string   `json:"track"`
+	Dataset string   `json:"dataset"`
+	Metrics string   `json:"metrics"`
+	Reasons []string `json:"reasons"`
+}
+
+type impact struct {
+	Base      string           `json:"base"`
+	Scenarios []recommendation `json:"scenarios"`
+	Unmatched []string         `json:"unmatched"`
+}
+
+func recommend(path string) string {
+	if file, ok := strings.CutPrefix(path, "app/desktop/internal/desktopui/"); ok {
+		switch {
+		case strings.HasPrefix(file, "audit"):
+			return "desktop.audit"
+		case strings.Contains(file, "settings"):
+			return "desktop.settings"
+		case strings.HasPrefix(file, "quick_panel"), strings.HasPrefix(file, "live_quick"):
+			return "desktop.quick-panel"
+		}
+	}
+	switch {
+	case strings.HasPrefix(path, "engine/internal/history/"), strings.HasPrefix(path, "engine/history"), strings.HasPrefix(path, "internal/store/"), strings.HasPrefix(path, "internal/sqldb/"):
+		return "engine.retention,engine.commit,service.memory-gate"
+	case strings.HasPrefix(path, "engine/internal/delivery/"), strings.HasPrefix(path, "engine/internal/receive/"), strings.HasPrefix(path, "engine/internal/transport/"), strings.HasPrefix(path, "internal/peerbackend/"), strings.HasPrefix(path, "internal/wire/"):
+		return "engine.selection,sync.local,service.memory-gate"
+	case strings.HasPrefix(path, "engine/internal/runtime/"), strings.HasPrefix(path, "engine/runtime"):
+		return "engine.contention,engine.lifecycle,service.memory-gate"
+	case strings.HasPrefix(path, "engine/internal/submission/"):
+		return "engine.commit,engine.contention,service.memory-gate"
+	case strings.HasPrefix(path, "engine/internal/events/"), strings.HasPrefix(path, "engine/internal/devices/"):
+		return "engine.subscription,service.memory-gate"
+	case strings.HasPrefix(path, "engine/"):
+		return "engine,service.memory-gate"
+	case strings.HasPrefix(path, "app/desktop/internal/quickpanel"), strings.HasPrefix(path, "internal/quickopen/"):
+		return "desktop.quick-panel"
+	case strings.HasPrefix(path, "app/desktop/"):
+		return "desktop,desktop.startup,desktop.idle-memory"
+	case strings.HasPrefix(path, "internal/benchstartup/"):
+		return "desktop.startup"
+	case strings.HasPrefix(path, "internal/audit/"):
+		return "service.audit,desktop.audit,service.audit-memory,service.memory-gate"
+	case strings.HasPrefix(path, "app/service/"), strings.HasPrefix(path, "internal/localapi/"), strings.HasPrefix(path, "internal/service"):
+		return "service,sync.local,service.memory-gate"
+	case strings.HasPrefix(path, "internal/image"):
+		return "service.image,service.image-paired,desktop.interaction,service.memory-gate"
+	case strings.HasPrefix(path, "plugins/examples/lua/"):
+		return "service.memory-gate,service.reconnect"
+	case strings.HasPrefix(path, "internal/tcnet/"):
+		return "sync.local,service.memory-gate,service.reconnect"
+	case path == "bench", path == "go.mod", path == "go.sum", strings.HasPrefix(path, "tools/bench/"):
+		return "engine,service,desktop,sync,service.memory-gate,desktop.idle-memory"
+	case strings.HasPrefix(path, "e2e/real"):
+		return "sync.local"
+	default:
+		return ""
+	}
+}
+
+func changed(ctx context.Context, ref string) (string, []string, error) {
+	out, err := exec.CommandContext(ctx, "git", "rev-parse", "--verify", "--end-of-options", ref+"^{commit}").Output()
+	if err != nil {
+		return "", nil, &exitError{exitUsage, errors.New("cannot resolve --base")}
+	}
+	base := strings.TrimSpace(string(out))
+	paths := map[string]bool{}
+	for _, args := range [][]string{{"diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", base, "--"}, {"ls-files", "--others", "--exclude-standard", "-z", "--"}} {
+		data, err := exec.CommandContext(ctx, "git", args...).Output()
+		if err != nil {
+			return "", nil, errors.New("cannot enumerate changed paths")
+		}
+		for p := range strings.SplitSeq(string(data), "\x00") {
+			if p != "" {
+				paths[p] = true
+			}
+		}
+	}
+	return base, slices.Sorted(maps.Keys(paths)), nil
+}
+
+func affected(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("affected", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	base := fs.String("base", "", "revision to compare with the working tree")
+	machine := fs.Bool("json", false, "machine-readable recommendations")
+	var add stringSliceFlag
+	fs.Var(&add, "add", "explicit group or scenario (repeatable)")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return &exitError{exitUsage, err}
+	}
+	if fs.NArg() != 0 || *base == "" {
+		return &exitError{exitUsage, errors.New("affected requires --base REV")}
+	}
+	commit, files, err := changed(ctx, *base)
+	if err != nil {
+		return err
+	}
+	result := impact{Base: commit, Scenarios: []recommendation{}, Unmatched: []string{}}
+	reasons := map[string][]string{}
+	for _, path := range files {
+		group := recommend(path)
+		if group == "" {
+			result.Unmatched = append(result.Unmatched, path)
+			continue
+		}
+		reasons[group] = append(reasons[group], path)
+	}
+	for _, group := range add {
+		reasons[group] = append(reasons[group], "explicit --add")
+	}
+	byID := map[string]recommendation{}
+	for group, why := range reasons {
+		work, err := selectWork(group)
+		if err != nil {
+			return &exitError{exitUsage, err}
+		}
+		for _, w := range work {
+			byID[w.ID] = recommendation{ID: w.ID, Purpose: w.Purpose, Track: w.Track, Dataset: w.Dataset, Metrics: w.Metrics, Reasons: append(byID[w.ID].Reasons, why...)}
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(byID)) {
+		sc := byID[id]
+		slices.Sort(sc.Reasons)
+		sc.Reasons = slices.Compact(sc.Reasons)
+		result.Scenarios = append(result.Scenarios, sc)
+	}
+	if *machine {
+		return json.NewEncoder(stdout).Encode(result)
+	}
+	for _, sc := range result.Scenarios {
+		_, _ = fmt.Fprintln(stdout, sc.ID, strings.Join(sc.Reasons, ", "))
+	}
+	_, _ = fmt.Fprintln(stdout, "No workload mapping:", result.Unmatched)
+	return nil
+}

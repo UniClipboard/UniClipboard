@@ -1,0 +1,86 @@
+package engine
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/engine/internal/content"
+	"github.com/uniclipboard/unic/engine/internal/delivery"
+)
+
+func TestCommitProbe(t *testing.T) {
+	n := newContentNode(t, nil)
+	start(t, n)
+	time.Sleep(time.Second)
+	runtime.GC()
+	var stats runtime.MemStats
+	runtime.ReadMemStats(&stats)
+	threads := runtime.NumGoroutine()
+	rss, err := exec.Command("ps", "-o", "rss=", "-p", fmt.Sprint(os.Getpid())).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("idle_heap_bytes=%d goroutines=%d idle_rss_kib=%s", stats.HeapAlloc, threads, strings.TrimSpace(string(rss)))
+	seen := map[api.HistoryID]bool{}
+	for i := range 110 {
+		id := fmt.Sprintf("commit-%03d", i)
+		h := importText(t, n.e, id)
+		req := api.CommitRequest{RequestID: api.RequestID(id), LeaseID: h.LeaseID}
+		before := time.Now()
+		r, err := n.e.CommitContent(bg, req)
+		elapsed := time.Since(before)
+		if err != nil || r.Phase != api.SubmissionCommitted || r.HistoryID == "" || seen[r.HistoryID] || r.SyncDisposition != api.SyncNoTargets {
+			t.Fatalf("commit %d failed or duplicated", i)
+		}
+		seen[r.HistoryID] = true
+		if err := n.e.ReleaseContent(bg, h.LeaseID); err != nil {
+			t.Fatal(err)
+		}
+		if i >= 10 {
+			t.Logf("commit_ns=%d", elapsed.Nanoseconds())
+		}
+	}
+	page, err := n.e.ListHistory(bg, api.ListHistoryRequest{Limit: 200})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range page.Items {
+		delete(seen, item.ID)
+	}
+	if len(seen) != 0 {
+		t.Fatal("commits missing from history")
+	}
+}
+
+var selected delivery.SendSet
+
+func TestSelectionProbe(t *testing.T) {
+	c := &content.Object{}
+	for _, m := range []string{"text/plain", "text/html", "image/png"} {
+		c.Parts = append(c.Parts, &content.Part{Desc: api.PartDescriptor{Kind: api.PartRepresentation, MIME: m, Size: 3}, Data: []byte("abc")})
+	}
+	policy := api.BackendSyncPolicy{Text: true, Images: true, Files: true}
+	binding := api.BindingSyncPolicy{Text: api.SyncDirectionBidirectional, Images: api.SyncDirectionDisabled, Files: api.SyncDirectionBidirectional}
+	for _, n := range []int{1, 32} {
+		allocations := testing.AllocsPerRun(500, func() {
+			parent := delivery.BackendView{BackendPolicy: policy, Set: delivery.ContentParts(c).Select(policy, true)}
+			for range n {
+				v := parent
+				if !v.FilterBinding(binding) {
+					panic("empty selection")
+				}
+				selected = v.Set
+			}
+		})
+		if len(selected.Parts) != 2 || selected.Total != 6 || selected.Hash != "f0af7b4f22152d3a0028e24b3c664a76acbfad4e66ac6662ea7174ec78bda15b" {
+			t.Fatal("selection changed")
+		}
+		t.Logf("bindings=%d allocs=%.0f", n, allocations)
+	}
+}

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -264,13 +265,13 @@ func (c *controller) transfer(ctx context.Context, phase string, source *node, r
 		}
 		return out, err
 	}
-	if out.Result.Phase != engine.SubmissionCommitted || out.Result.HistoryID == "" {
+	if out.Result.Phase != engineapi.SubmissionCommitted || out.Result.HistoryID == "" {
 		return out, fmt.Errorf("local_commit_missing")
 	}
-	if len(receivers) > 0 && out.Result.SyncDisposition != engine.SyncQueued {
+	if len(receivers) > 0 && out.Result.SyncDisposition != engineapi.SyncQueued {
 		return out, fmt.Errorf("dispatch_not_queued")
 	}
-	if len(receivers) == 0 && out.Result.SyncDisposition != engine.SyncNoTargets {
+	if len(receivers) == 0 && out.Result.SyncDisposition != engineapi.SyncNoTargets {
 		return out, fmt.Errorf("offline_dispatch_was_queued")
 	}
 	type arrived struct {
@@ -432,7 +433,7 @@ func (c *controller) contracts(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if first.Result.Phase != engine.SubmissionCommitted || first.Result.SyncDisposition != engine.SyncNoTargets || first.Result.HistoryID == "" {
+	if first.Result.Phase != engineapi.SubmissionCommitted || first.Result.SyncDisposition != engineapi.SyncNoTargets || first.Result.HistoryID == "" {
 		return fmt.Errorf("no_target_local_commit_failed")
 	}
 	again, err := submit(ctx, a, f, key)
@@ -469,7 +470,7 @@ func (c *controller) contracts(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if out.Result.Phase != engine.SubmissionCommitted {
+		if out.Result.Phase != engineapi.SubmissionCommitted {
 			return fmt.Errorf("pending_local_commit_failed")
 		}
 		if err = sleep(ctx, time.Second); err != nil {
@@ -499,7 +500,7 @@ func (c *controller) contracts(ctx context.Context) error {
 		return fmt.Errorf("missing_concurrent_results")
 	}
 	for _, r := range retries {
-		if r.Phase != engine.SubmissionCommitted || !reflect.DeepEqual(r, retries[0]) {
+		if r.Phase != engineapi.SubmissionCommitted || !reflect.DeepEqual(r, retries[0]) {
 			return fmt.Errorf("concurrent_retry_not_idempotent")
 		}
 	}
@@ -542,7 +543,7 @@ func (c *controller) contracts(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if blocked.Result.Phase != engine.SubmissionCommitted || blocked.Result.SyncDisposition == engine.SyncQueued || !hasTag(it, "sensitive") || it.ExpiresAt == 0 {
+	if blocked.Result.Phase != engineapi.SubmissionCommitted || blocked.Result.SyncDisposition == engineapi.SyncQueued || !hasTag(it, "sensitive") || it.ExpiresAt == 0 {
 		return fmt.Errorf("sensitive_policy_failed")
 	}
 	if err = sleep(ctx, time.Second); err != nil {
@@ -556,8 +557,8 @@ func (c *controller) contracts(ctx context.Context) error {
 	}
 	for _, policy := range []struct {
 		key  string
-		want engine.SyncDisposition
-	}{{"enabled", engine.SyncDisabled}, {"text", engine.SyncPolicyFilter}} {
+		want engineapi.SyncDisposition
+	}{{"enabled", engineapi.SyncDisabled}, {"text", engineapi.SyncPolicyFilter}} {
 		if err = a.action(ctx, "policy", map[string]bool{policy.key: false}); err != nil {
 			return err
 		}
@@ -572,7 +573,7 @@ func (c *controller) contracts(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if out.Result.Phase != engine.SubmissionCommitted || out.Result.HistoryID == "" || out.Result.SyncDisposition != policy.want {
+		if out.Result.Phase != engineapi.SubmissionCommitted || out.Result.HistoryID == "" || out.Result.SyncDisposition != policy.want {
 			return fmt.Errorf("blocked_sync_prevented_local_commit")
 		}
 		if err = sleep(ctx, time.Second); err != nil {

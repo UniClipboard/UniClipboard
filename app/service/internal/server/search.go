@@ -5,7 +5,7 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -28,7 +28,7 @@ func searchRoutes(mux *http.ServeMux, b api.Backend) {
 		return true
 	}
 	mux.Handle("POST /v1/history/search", boundedRequests(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var q engine.HistorySearchRequest
+		var q engineapi.HistorySearchRequest
 		if !decode(w, r, &q) {
 			return
 		}
@@ -40,7 +40,7 @@ func searchRoutes(mux *http.ServeMux, b api.Backend) {
 		reply(w, 200, v)
 	}), 4))
 	mux.Handle("POST /v1/history/search/candidates", boundedRequests(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var q engine.HistorySearchCandidatesRequest
+		var q engineapi.HistorySearchCandidatesRequest
 		if !decode(w, r, &q) {
 			return
 		}
@@ -52,7 +52,7 @@ func searchRoutes(mux *http.ServeMux, b api.Backend) {
 		reply(w, 200, v)
 	}), 4))
 	mux.Handle("POST /v1/history/search/counts", boundedRequests(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var q engine.HistorySearchCountsRequest
+		var q engineapi.HistorySearchCountsRequest
 		if !decode(w, r, &q) {
 			return
 		}

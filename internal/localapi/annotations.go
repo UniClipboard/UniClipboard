@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"net/url"
 
-	"github.com/uniclipboard/unic/engine"
+	engapi "github.com/uniclipboard/unic/engine/api"
 )
 
 // HistoryAnnotationAsset is a binary attachment read handle returned by the local service.
@@ -25,14 +25,14 @@ type HistoryEnrichInput struct {
 
 // HistoryAnnotationBackend is implemented by service backends supporting derived annotations.
 type HistoryAnnotationBackend interface {
-	HistoryAnnotations(ctx context.Context, id string) ([]engine.HistoryAnnotation, error)
+	HistoryAnnotations(ctx context.Context, id string) ([]engapi.HistoryAnnotation, error)
 	HistoryAnnotationAsset(ctx context.Context, id, pluginID, annType, assetKey string) (HistoryAnnotationAsset, error)
 	EnrichHistory(ctx context.Context, id string, req HistoryEnrichInput) error
 }
 
 // HistoryAnnotations returns persisted derived annotations for a history item.
-func (c *Client) HistoryAnnotations(ctx context.Context, id string) ([]engine.HistoryAnnotation, error) {
-	var out []engine.HistoryAnnotation
+func (c *Client) HistoryAnnotations(ctx context.Context, id string) ([]engapi.HistoryAnnotation, error) {
+	var out []engapi.HistoryAnnotation
 	err := c.do(ctx, http.MethodGet, "/v1/history/"+url.PathEscape(id)+"/annotations", nil, &out)
 	return out, err
 }

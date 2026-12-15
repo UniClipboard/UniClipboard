@@ -77,7 +77,7 @@ func cmdDoctor(ctx context.Context, args []string, stdout, stderr io.Writer) err
 	}
 
 	if rep.Status == "fail" {
-		return &exitError{code: exitFailed, err: errors.New("doctor detected one or more failed checks")}
+		return &exitError{code: exitUnavailable, err: errors.New("doctor detected one or more failed checks")}
 	}
 	return nil
 }

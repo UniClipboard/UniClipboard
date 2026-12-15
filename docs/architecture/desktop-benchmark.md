@@ -1,5 +1,6 @@
 ---
 paths:
+  - bench
   - tools/bench
   - internal/benchstartup
   - app/desktop/cmd/unic-desktop/roles.go
@@ -19,6 +20,22 @@ paths:
 # Win/Mac 桌面资源 Benchmark
 
 仓库在 `tools/bench/` 提供独立、可复跑的双平台（macOS 与 Windows）桌面资源基准测量与回归对比工具链（`unic-bench`）及 Parallels Windows 11 VM 编排脚本，用于量化后台常驻、前台空闲、前台交互、关闭回收、最小化留存与独立 Quick Panel 生命周期的内存、CPU/唤醒、句柄/FD/GDI/USER 与交互就绪时延基线。本工具链仅负责可信度量与归因，不包含任何生产性能优化代码。
+
+## Unified benchmarks
+
+The repository entry point builds and executes the Go runner. Use `make bench` to list workloads or `make bench ARGS="plan desktop --json"` to pass CLI arguments. Use `./bench` directly when exit codes matter. Make reports command failures with its own exit status. The dedicated targets cover CI memory checks, Parallels and lifecycle comparisons against a separate checkout. `tools/bench/acceptance.sh` runs the local CLI contract and prints a verification directory. Run the script with jq and shasum available. The Parallels and Pages helpers retain platform and publication duties.
+
+Run `./bench list --json` for stable IDs and default membership. `./bench plan desktop --json` resolves the six default Desktop scenarios without starting an application. Select optional variants by ID. A null estimate means unknown duration.
+
+`--json` writes one versioned result. Progress goes to stderr. Exit codes are 0 for completion, 1 for execution failure, 2 for invalid input, 3 for regression, 4 for missing prerequisites and 5 for incompatible evidence. Use `doctor GROUP` to require the capabilities listed by `plan`.
+
+`./bench run GROUP_OR_ID` executes the planned workloads. Standard runs discard one warm-up and measure three rounds by default. Set `--repetitions N` for at least three measured rounds. `--quick` runs once without an outer warm-up and returns `insufficient_evidence`. Required inner stabilization still applies. `--soak` measures six rounds after warm-up. It extends idle and image observation, panel cycles, audit load and lifecycle trials. Use `plan` to inspect each window and dataset before launch. Inspect `manifest.json` and the per-round `samples.json` under the returned directory. The first error stops the run. Desktop requires a native clipboard sequence check. Engine uses isolated overlays and test processes. Service uses private profiles. Sync defaults to the local control. Only `sync.devices --inventory FILE` selects remote machines.
+
+`./bench compare engine --base origin/main` freezes the base commit and the working tree before measuring. Use `--candidate REV` for committed inputs. Both sides include the same current benchmark and E2E harness. The manifest records full commits, tree and harness hashes, toolchain and execution order. Round zero warms up both sides. The next round reverses their order. After all workloads succeed, the runner verifies both trees again before removing them.
+
+Each completed run includes `candidate.json`, per-round evidence, `report.md`, `report.html` and recursive `SHA256SUMS`. Paired runs add `base.json` and `comparison.json`. Compare existing reports with `./bench compare BASE.json CANDIDATE.json --json`. Use `render --in FILE --out FILE.html` offline. Counts exclude warm-up. Pooled percentiles use nearest rank with at least 100 samples and three rounds. Relative thresholds apply to CPU medians above a 0.05% baseline and to footprint or private working set medians with a positive baseline. Unified scenarios accept the existing primary memory, peak memory, CPU, leak slope and latency P95 budgets for applicable metrics. Key a latency budget by its full metric name. Set an explicit per-metric median ceiling with `--budget` and `{"scenarios":{"engine.selection":{"max_median":{"select_1_allocs":40}}}}`. Metrics without an applicable decision rule remain unassessed. The command never treats cumulative mutex delay or clock uncertainty as operation latency.
+
+`./bench affected --base REV --json` compares the working tree with the named commit. It includes tracked changes, both sides of renames and untracked non-ignored paths. Each JSON recommendation cites matching paths and includes purpose, track, dataset and metrics from the catalog. Check the effective plan for profile-specific overrides. The Desktop UI rules select settings, audit and Quick Panel workloads before the general Desktop fallback. Recommendations describe possible impact. Check that the operation and its cost are both covered. See the [benchmark development guide](../guidelines/benchmark-development.md) for coverage gaps. `unmatched` lists paths without a rule. Repeat `--add ID` to extend the selection. The command never runs workloads. See the [agent skill](../../.agents/skills/bench/SKILL.md).
 
 ## 现状
 
@@ -57,7 +74,7 @@ including each Quick Panel track.
 Run the opt-in startup scenario on a signed-in macOS or Windows desktop:
 
 ```sh
-go run ./tools/bench/cmd/unic-bench run --suite fg-startup --track interactive --dataset startup-10k --repetitions 3 --output .build/bench/startup-10k
+./bench run --suite fg-startup --track interactive --dataset startup-10k --repetitions 3 --output .build/bench/startup-10k
 ```
 
 The fixed-seed corpus contains 9,900 text records and 100 PNG records at 512 × 384 pixels. The runner verifies the stored total and the count of each kind before timing. A short, known text record appears beside recent images on the first history page.
@@ -75,9 +92,7 @@ The interactive build uses its isolated directory clipboard. Read the raw sample
 Run the opt-in headless `unicd` image memory scenarios (without building or launching `unic-desktop`):
 
 ```sh
-make bench-unicd-image
-# or directly:
-go run ./tools/bench/cmd/unic-bench run --suite unicd-image,unicd-image-paired --track production --repetitions 3 --output .build/bench/unicd-image
+./bench run --suite unicd-image,unicd-image-paired --track production --repetitions 3 --output .build/bench/unicd-image
 ```
 
 Both scenarios run production `unicd` with default Go GC, telemetry disabled, Smart Preview enabled, and Tailcat pointed at an in-process loopback DERP server (`fixture.StartLoopbackDERP` on `127.0.0.1`, never touching external relays or cloud services):
@@ -107,9 +122,35 @@ latency, and audit storage. Run it separately from the Desktop scenarios.
 See the [Audit Log benchmark receipt](../exec/0047-audit-resource-benchmark.md)
 for commands, results, and measurement limits.
 
+### Fixed native memory checks
+
+Select these macOS ARM64 scenarios by ID. They each run one complete pass
+per source, including the internal warm-up and settling windows. They reject
+`--quick`, `--soak` and `--repetitions`. Group defaults stay unchanged.
+
+| ID | Scope | Strict limit per window |
+| --- | --- | ---: |
+| `service.memory-gate` | Audit, paired image transfer and reconnect, nine windows | 32,000,000 bytes |
+| `service.audit-memory` | Startup and post-query, two windows | 32,000,000 bytes |
+| `service.reconnect` | Offline, post-search and online, three windows | 32,000,000 bytes |
+| `desktop.idle-memory` | Visible History GUI, quiet samples | 100,000,000 bytes |
+
+Use `service.image-paired` for separate production and probe diagnostics.
+The full check uses only the production pair and evaluates each PID separately.
+Run and compare evaluate the candidate's absolute peaks. Equality fails with
+exit 3, even when the base is higher. Search P95 and recovery time are
+diagnostic. A complete measurement can exceed its limit. Check the manifest
+verdict and findings. Incomplete measurements fail and retain partial evidence.
+Inspect `candidate/<id>/1/report.json` for native details. Keep the system
+clipboard unchanged throughout a measurement.
+
+PR checks run the two selected workloads sequentially through `./bench`.
+A service failure still allows the selected Desktop step to run.
+Both steps retain their own artifacts and fail the shared job on error.
+
 ### macOS unicd memory gate
 
-Run `make bench-unicd-memory-gate` on macOS. The gate builds production `unic`
+Run `./bench run service.memory-gate --json` on macOS ARM64. The gate builds production `unic`
 and `unicd` and starts the daemon on an isolated profile containing 12 audit
 segments and 60,000 retained performance samples. It checks the startup
 footprint at readiness and once per second for six seconds. It checks that
@@ -158,12 +199,12 @@ records a warning if `footprint -j` stalls. On tool failure, the snapshot
 labels totals from `proc_pid_rusage` and leaves region categories absent.
 The time series and budget checks use the same kernel samples in either case.
 
-The `unicd memory gate (macOS ARM64)` job runs for PRs with changes that
-select production headless E2E or touch benchmark tools or Lua examples.
+The `Bench memory (macOS ARM64)` job selects this scenario for PRs that
+select production headless E2E or touch the launcher, benchmark tools or Lua examples.
 It also runs for affected merge groups. GitHub uploads the
 `unicd-memory-gate` artifact even on failure. The root, `paired/` and
-`reconnect/` reports have their own checksum manifests. The gate runs
-without the Desktop UI.
+`reconnect/` reports have their own checksum manifests. The `unified/run-*/` directory contains the full benchmark and source hashes.
+The service scenario runs without the Desktop UI.
 
 After a successful PR checks run with this artifact, the unicd memory report
 workflow updates one bot comment on the open PR at the tested head. It lists
@@ -174,9 +215,9 @@ jobs leave the previous comment and its tested commit unchanged.
 
 ### macOS Desktop idle memory gate
 
-Run `make bench-desktop-idle-memory` from a signed-in macOS ARM64 desktop.
-The check launches the main window over a real service with an isolated profile
-and the standard image-rich corpus. It checks a visible History row and confirms
+Run `./bench run desktop.idle-memory --json` from a signed-in macOS ARM64 desktop.
+The check starts the isolated service and verifies its PID before launching
+the main window with the standard image-rich corpus. It checks a visible History row and confirms
 that the same GUI process still owns all twelve image previews and one selected
 original after sampling. The test uses the interactive build and a directory
 clipboard. It checks that the system clipboard sequence stays unchanged.
@@ -201,23 +242,27 @@ as well as success.
 - **Parallels VM 状态自动还原与产物核验**：`tools/bench/vm/run_parallels.py` 通过 `prlctl` 探测 VM 初始状态（如 `suspended`/`stopped`/`running`），仅当脚本主动恢复/启动了 VM 时才在结束/异常退出后恢复原状，避免干扰独立任务；宿主机交叉编译的 Track A/B 二进制须经 SHA-256 与 PE 架构校验后拷贝至 Guest 本地路径运行，最终报告输出至 `.build/bench/` 下的 Git 忽略目录。
 - **严谨比较口径**：禁止跨越不同构建轨、不同数据集、不同样本平台或仿真态直接宣布绝对内存回归；`unic-bench compare` 仅对同平台/同配置基线对比相对变化与 `LeakCheck` 斜率阈值，且不在同一基准任务中混入生产代码优化改动。
 - **零外链离线 HTML 可视化看板与受控 Pages 发布**：
-  - `unic-bench run` 同步生成同目录单文件离线 `report.html` 并纳入 `SHA256SUMS`（`tools/bench/vm/run_parallels.py` 同步回收）；`unic-bench render`（及 `make bench-html` / CI `dashboard` 作业）支持单报告与多平台并列看板渲染及 `--compare`/`--budget` 回归可视化，采用纯 Go 标准库 `html/template` + `embed` 内联 SVG/JS 与严格 CSP（`default-src 'none'`），守住双平台口径隔离、`VirtualQueryEx` `ReservedBytes` 独立展示、安全 JSON 转义与纯 DOM 文本渲染。
+  - `unic-bench run` 同步生成同目录单文件离线 `report.html` 并纳入 `SHA256SUMS`（`tools/bench/vm/run_parallels.py` 同步回收）；`unic-bench render`（及 `./bench render` / CI `dashboard` 作业）支持单报告与多平台并列看板渲染及 `--compare`/`--budget` 回归可视化，采用纯 Go 标准库 `html/template` + `embed` 内联 SVG/JS 与严格 CSP（`default-src 'none'`），守住双平台口径隔离、`VirtualQueryEx` `ReservedBytes` 独立展示、安全 JSON 转义与纯 DOM 文本渲染。
   - `.github/workflows/desktop-benchmark.yml` 支持 Nightly 定时调度（`schedule: 0 19 * * *` UTC）与手动 `workflow_dispatch`（含 `publish_pages` 布尔开关）；`publish` 作业强制门控 `github.repository == 'UniClipboard/UniClipboard' && github.ref == 'refs/heads/main'` 并授予 `contents: write` 与 `pages: write`。`tools/bench/ci/publish_pages.py` 严格 fail-closed 校验 `--summary-out`（禁止落入 `--pages-dir`）、`--dashboard-html`、`--run-id`、`--run-url`、已有 `manifest.json`（强制 `schema_version == 1` 且包含 `runs` 数组）以及保留归档读取路径反符号链接逃逸，并将变更严格隔离于 `gh-pages` 的 `/bench/` 子树（`index.html`、`history.html`、`manifest.json`、`runs/<run_id>/index.html`，保留最近 30 次），绝不修改根目录版本发布文件；推送阶段将 `publish_pages.py`、`git status --porcelain` / `git diff --cached` 隔离校验与 `git commit && git push` 置于最多 3 次重试循环内，遇非快进拒绝执行 `git fetch origin gh-pages && git reset --hard origin/gh-pages && git clean -fd -- bench` 后基于最新远端重新生成并推送（禁止 `rebase` 与 `--force`），推送成功后调用 `POST /repos/{owner}/{repo}/pages/builds` 触发 Legacy GitHub Pages 构建。
 
 ## 代码地图
 
 | 路径 | 职责 |
 |---|---|
-| `tools/bench/cmd/unic-bench/` | CLI 入口，提供 `doctor`、`seed`、`run`、`compare`、`render` 五个子命令 |
+| `tools/bench/cmd/unic-bench/` | Command dispatch, planning, impact selection, execution and evidence publication |
+| `tools/bench/internal/snapshot/` | Git revision export and verified working tree capture |
+| `tools/bench/internal/enginebench/` | Per-source probe binaries, overlays and observation parsing |
+| `tools/bench/internal/servicebench/` | Service resources, single-arm audit and lifecycle checks, verified sync matrices |
 | `tools/bench/internal/fixture/` | 确定性合成语料生成（`empty`/`standard`/`soak`）、临时 `UNIC_HOME` 隔离与 PID 级 daemon 管理 |
 | `tools/bench/internal/sampler/` | macOS（`top`/`footprint`）与 Windows（`WorkingSet`/`PrivateWorkingSet`/`PrivateCommit`/`VirtualQueryEx`/Handles/GDI/USER/`debug/pe`）原生采样器及回归统计 |
-| `tools/bench/internal/scenarios/` | 6 大场景状态机编排、`unicd` 启动收敛等待、Track B 自动化驱动与时延/缓存归因聚合 |
-| `tools/bench/internal/report/` | 产出 `report.json`、`report.md`、零外链单文件离线交互看板 `report.html`、`comparison.json`/`comparison.md` 与 `SHA256SUMS`（`render` 支持单/多报告同屏对比及 `--compare`/`--budget` 可视化，严格守住双平台口径隔离与 XSS 转义） |
+| `tools/bench/internal/scenarios/` | Workload catalog, legacy suite parsing and native automation |
+| `tools/bench/cmd/unic-bench/evidence.go` | Unified receipts, report publication and checksums. The unified HTML is a static table. |
+| `tools/bench/internal/report/` | Shared statistics and rendering. Legacy Desktop outputs include `report.json`、`report.md`、零外链单文件离线交互看板 `report.html`、`comparison.json`/`comparison.md` 与 `SHA256SUMS`（`render` 支持单/多报告同屏对比及 `--compare`/`--budget` 可视化，严格守住双平台口径隔离与 XSS 转义） |
 | `tools/bench/vm/run_parallels.py`、`test_run_parallels.py` | 宿主机交叉编译（`windows/arm64` 或 `amd64`）、Parallels VM 生命周期管理、Guest 隔离执行、产物回收（含 `report.html`）与单测 |
 | `tools/bench/ci/publish_pages.py`、`test_publish_pages.py` | GitHub Pages `/bench/` 目录纯标准库发布工具（`index.html`、`history.html`、`manifest.json`、30 轮归档裁剪与严格路径/XSS/CSP/git 隔离单测） |
 | `app/service/cmd/unicd/bench_probe.go` | `//go:build bench_probe` 纯标准库 `runtime/metrics` JSONL 探针（零 UI 依赖） |
 | `app/desktop/cmd/unic-desktop/bench_probe.go`、`app/desktop/internal/desktopui/bench_probe*.go` | `//go:build bench_probe` 桌面 UI `runtime/metrics` + `weak.Pointer` 缓存归因与无探针 noop 桩 |
-| `Makefile`、`.github/workflows/desktop-benchmark.yml` | 本地 `bench-mac` / `bench-unicd-image` / `bench-win-vm` / `bench-compare` / `bench-html` 入口，以及 Nightly 定时 + 手动跨端 CI Workflow（`prepare`、`build-intel`、`benchmark`、`dashboard` 与受控 `publish` 作业） |
+| `Makefile`, `.github/workflows/desktop-benchmark.yml` | Local CLI shortcut, CI memory checks, Parallels, lifecycle comparison and scheduled or manual cross-platform runs |
 
 ## 规格与背景
 

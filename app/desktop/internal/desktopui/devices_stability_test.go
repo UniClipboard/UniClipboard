@@ -17,6 +17,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
@@ -51,7 +52,7 @@ func TestDeviceSyncPolicySwitchAvoidsWholePageFlickerAndStaleGap(t *testing.T) {
 	defer func() { _ = ln.Close() }()
 
 	var mu sync.Mutex
-	binding := engine.DeviceBinding{
+	binding := engineapi.DeviceBinding{
 		ID:             "b-1",
 		InstanceID:     "builtin.tailcat",
 		State:          "authorized",
@@ -92,7 +93,7 @@ func TestDeviceSyncPolicySwitchAvoidsWholePageFlickerAndStaleGap(t *testing.T) {
 					LastSeen:     time.Now().Add(-2 * time.Minute).Unix(),
 					Fingerprint:  "4A8C 2E91 7B30 D6F5 08B1 E49A 53C2 7F6D",
 					Revision:     1,
-					Bindings:     []engine.DeviceBinding{b},
+					Bindings:     []engineapi.DeviceBinding{b},
 				},
 			},
 		})
@@ -122,7 +123,7 @@ func TestDeviceSyncPolicySwitchAvoidsWholePageFlickerAndStaleGap(t *testing.T) {
 		<-r.Context().Done()
 	})
 	mux.HandleFunc("POST /v1/history/search/counts", func(w http.ResponseWriter, r *http.Request) {
-		var req engine.HistorySearchCountsRequest
+		var req engineapi.HistorySearchCountsRequest
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		_ = json.NewEncoder(w).Encode(map[string]any{"counts": make([]uint64, len(req.Queries))})
 	})
@@ -234,10 +235,10 @@ func TestDeviceSyncPolicySwitchAvoidsWholePageFlickerAndStaleGap(t *testing.T) {
 	if !live.busy || live.showBusy() {
 		t.Fatalf("expected fast busy window (busy=true, showBusy=false), got busy=%v showBusy=%v", live.busy, live.showBusy())
 	}
-	wantSendOnly := engine.BindingSyncPolicy{
-		Text:   engine.SyncDirectionSendOnly,
-		Images: engine.SyncDirectionSendOnly,
-		Files:  engine.SyncDirectionSendOnly,
+	wantSendOnly := engineapi.BindingSyncPolicy{
+		Text:   engineapi.SyncDirectionSendOnly,
+		Images: engineapi.SyncDirectionSendOnly,
+		Files:  engineapi.SyncDirectionSendOnly,
 	}
 	if got := d.deviceByID("peer-1").bindings[0].policy; got != wantSendOnly {
 		t.Fatalf("policy during in-flight = %+v, want immediate %+v", got, wantSendOnly)

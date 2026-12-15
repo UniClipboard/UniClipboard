@@ -6,7 +6,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
 type dailyMarker struct {
@@ -19,7 +19,7 @@ type dailySlot struct {
 	tempFile   string
 	marked     string
 	pending    string
-	event      engine.ProductEvent
+	event      engineapi.ProductEvent
 	failed     bool
 }
 
@@ -115,7 +115,7 @@ func validDay(day string) bool {
 	return err == nil && v.Format("2006-01-02") == day
 }
 
-func (g *analyticsGeneration) notifyDaily(slotIdx int, event engine.ProductEvent) {
+func (g *analyticsGeneration) notifyDaily(slotIdx int, event engineapi.ProductEvent) {
 	day := g.c.now().UTC().Format("2006-01-02")
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -149,7 +149,7 @@ func (g *analyticsGeneration) dailyWorker() {
 					slot.marked = day
 				}
 				markerFile, tempFile, ev := slot.markerFile, slot.tempFile, slot.event
-				slot.event = engine.ProductEvent{}
+				slot.event = engineapi.ProductEvent{}
 				g.mu.Unlock()
 				if !admit {
 					continue

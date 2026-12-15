@@ -15,11 +15,11 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
-// Compile-time verification that Controller implements engine.Tracer.
-var _ engine.Tracer = (*Controller)(nil)
+// Compile-time verification that Controller implements engineapi.Tracer.
+var _ engineapi.Tracer = (*Controller)(nil)
 
 // Link-time override is reserved for synthetic acceptance builds. There is no
 // runtime environment or TOML sampling override. Production roots sample at 1%.
@@ -67,10 +67,10 @@ func (g *generation) initTraces(ctx context.Context, endpoint string, client *ht
 
 // StartSubmission is called only after unique host submission admission. It
 // intentionally ignores caller OTel context, baggage and socket metadata.
-func (c *Controller) StartSubmission(ctx context.Context) (context.Context, func(engine.DiagnosticResult, engine.Code)) {
-	next, end := c.StartSpan(ctx, engine.TraceSpanSpec{Name: "unic.submission"})
-	return next, func(result engine.DiagnosticResult, code engine.Code) {
-		end(engine.TraceSpanFinish{Result: result, Code: code})
+func (c *Controller) StartSubmission(ctx context.Context) (context.Context, func(engineapi.DiagnosticResult, engineapi.Code)) {
+	next, end := c.StartSpan(ctx, engineapi.TraceSpanSpec{Name: "unic.submission"})
+	return next, func(result engineapi.DiagnosticResult, code engineapi.Code) {
+		end(engineapi.TraceSpanFinish{Result: result, Code: code})
 	}
 }
 
@@ -110,11 +110,11 @@ func (c *Controller) TraceParent(ctx context.Context) string {
 
 // StartSpan starts an allowlisted span bound to the current or inherited trace
 // generation. Unapproved span names and attributes are ignored.
-func (c *Controller) StartSpan(ctx context.Context, spec engine.TraceSpanSpec) (context.Context, func(engine.TraceSpanFinish)) {
+func (c *Controller) StartSpan(ctx context.Context, spec engineapi.TraceSpanSpec) (context.Context, func(engineapi.TraceSpanFinish)) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	noop := func(engine.TraceSpanFinish) {}
+	noop := func(engineapi.TraceSpanFinish) {}
 	if !allowedSpans[spec.Name] {
 		return ctx, noop
 	}
@@ -165,61 +165,65 @@ func (c *Controller) StartSpan(ctx context.Context, spec engine.TraceSpanSpec) (
 	g.mu.Unlock()
 	next := context.WithValue(ctx, traceContextKey{}, localTrace{g, span.SpanContext()})
 	var once sync.Once
-	return next, func(finish engine.TraceSpanFinish) {
+	return next, func(finish engineapi.TraceSpanFinish) {
 		once.Do(func() {
-			result, code := normalizeTraceOutcome(finish.Result, finish.Code)
-			attrs := make([]attribute.KeyValue, 0, 5)
-			attrs = append(attrs, attribute.String("result", string(result)))
-			if code != "" {
-				attrs = append(attrs, attribute.String("code", string(code)))
-			}
-			backend := finish.Backend
-			if backend == "" {
-				backend = spec.Backend
-			}
-			if validTraceBackend(backend) {
-				attrs = append(attrs, attribute.String("backend", string(backend)))
-			}
-			kind := finish.ContentKind
-			if kind == "" {
-				kind = spec.ContentKind
-			}
-			if validTraceContentKind(kind) {
-				attrs = append(attrs, attribute.String("content_kind", string(kind)))
-			}
-			if finish.ActionCategory == "builtin" || finish.ActionCategory == "external" {
-				attrs = append(attrs, attribute.String("action_category", finish.ActionCategory))
-			}
-			span.SetAttributes(attrs...)
-			if result == "failed" || result == "rejected" || result == "cancelled" {
-				span.SetStatus(otelcodes.Error, "")
-			}
-			span.End()
+			finishSpan(span, spec, finish)
 		})
 	}
 }
 
-func otelSpanKind(k engine.TraceSpanKind) trace.SpanKind {
+func finishSpan(span trace.Span, spec engineapi.TraceSpanSpec, finish engineapi.TraceSpanFinish) {
+	result, code := normalizeTraceOutcome(finish.Result, finish.Code)
+	attrs := make([]attribute.KeyValue, 0, 5)
+	attrs = append(attrs, attribute.String("result", string(result)))
+	if code != "" {
+		attrs = append(attrs, attribute.String("code", string(code)))
+	}
+	backend := finish.Backend
+	if backend == "" {
+		backend = spec.Backend
+	}
+	if validTraceBackend(backend) {
+		attrs = append(attrs, attribute.String("backend", string(backend)))
+	}
+	kind := finish.ContentKind
+	if kind == "" {
+		kind = spec.ContentKind
+	}
+	if validTraceContentKind(kind) {
+		attrs = append(attrs, attribute.String("content_kind", string(kind)))
+	}
+	if finish.ActionCategory == "builtin" || finish.ActionCategory == "external" {
+		attrs = append(attrs, attribute.String("action_category", finish.ActionCategory))
+	}
+	span.SetAttributes(attrs...)
+	if result == "failed" || result == "rejected" || result == "cancelled" {
+		span.SetStatus(otelcodes.Error, "")
+	}
+	span.End()
+}
+
+func otelSpanKind(k engineapi.TraceSpanKind) trace.SpanKind {
 	switch k {
-	case engine.TraceSpanClient:
+	case engineapi.TraceSpanClient:
 		return trace.SpanKindClient
-	case engine.TraceSpanServer:
+	case engineapi.TraceSpanServer:
 		return trace.SpanKindServer
-	case engine.TraceSpanProducer:
+	case engineapi.TraceSpanProducer:
 		return trace.SpanKindProducer
-	case engine.TraceSpanConsumer:
+	case engineapi.TraceSpanConsumer:
 		return trace.SpanKindConsumer
 	default:
 		return trace.SpanKindInternal
 	}
 }
 
-func normalizeTraceOutcome(result engine.DiagnosticResult, code engine.Code) (engine.DiagnosticResult, engine.Code) {
+func normalizeTraceOutcome(result engineapi.DiagnosticResult, code engineapi.Code) (engineapi.DiagnosticResult, engineapi.Code) {
 	switch result {
 	case "succeeded", "superseded", "duplicate", "policy_filtered":
 		return result, ""
 	case "cancelled":
-		return "cancelled", engine.CodeCancelled
+		return "cancelled", engineapi.CodeCancelled
 	case "deferred":
 		if !validCode(string(code)) {
 			code = ""
@@ -227,19 +231,19 @@ func normalizeTraceOutcome(result engine.DiagnosticResult, code engine.Code) (en
 		return "deferred", code
 	case "failed", "rejected":
 		if !validCode(string(code)) {
-			code = engine.CodeInternal
+			code = engineapi.CodeInternal
 		}
 		return result, code
 	default:
-		return "failed", engine.CodeInternal
+		return "failed", engineapi.CodeInternal
 	}
 }
 
-func validTraceBackend(b engine.DiagnosticBackend) bool {
+func validTraceBackend(b engineapi.DiagnosticBackend) bool {
 	return b == "none" || b == "tailcat" || b == "external"
 }
 
-func validTraceContentKind(k engine.DiagnosticContentKind) bool {
+func validTraceContentKind(k engineapi.DiagnosticContentKind) bool {
 	switch k {
 	case "text", "image", "files", "mixed", "unknown":
 		return true

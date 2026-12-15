@@ -15,6 +15,7 @@ import (
 
 	"github.com/uniclipboard/unic/bindings/mobile"
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
 func must[T any](value T, err error) T {
@@ -66,11 +67,11 @@ func write(dir string) {
 	defer m.Close(nil)
 	state := decode[engine.State](must(m.GetState()))
 	require(state.Settings.Value.Sync.Enabled, "sync must be enabled in the fixture")
-	lease := decode[engine.ContentHandle](must(m.ImportText("local commit fixture", "", "")))
+	lease := decode[engineapi.ContentHandle](must(m.ImportText("local commit fixture", "", "")))
 	defer m.ReleaseContent(string(lease.LeaseID))
 	request := map[string]any{"request_id": "m3-local-save", "lease_id": lease.LeaseID, "local_only": true}
 	result := decode[engine.SubmissionResult](must(m.CommitContent(nil, encode(request))))
-	require(result.SyncDisposition == engine.SyncNotRequested, "local-only request reached network dispatch: "+string(result.SyncDisposition))
+	require(result.SyncDisposition == engineapi.SyncNotRequested, "local-only request reached network dispatch: "+string(result.SyncDisposition))
 	require(result.HistoryID != "" && result.OperationID == "", "local-only request must commit history and return no send operation")
 	retry := decode[engine.SubmissionResult](must(m.CommitContent(nil, encode(request))))
 	require(retry.HistoryID == result.HistoryID, "local-only replay wrote a second history item")
@@ -109,7 +110,7 @@ func verifyShares(m *mobile.Engine, dir string) {
 			check(os.WriteFile(filepath.Join(path, "payload"), item.payload, 0o600))
 		}
 		result := decode[engine.SubmissionResult](must(m.CommitSharedItem(path, "")))
-		require(result.HistoryID != "" && result.OperationID == "" && result.SyncDisposition == engine.SyncNotRequested,
+		require(result.HistoryID != "" && result.OperationID == "" && result.SyncDisposition == engineapi.SyncNotRequested,
 			"sharing local content must create history without dispatch")
 		retry := decode[engine.SubmissionResult](must(m.CommitSharedItem(path, "")))
 		require(retry.HistoryID == result.HistoryID, "shared item replay wrote a second history item")
@@ -119,21 +120,21 @@ func verifyShares(m *mobile.Engine, dir string) {
 func read(dir string) {
 	m := openProfile(dir)
 	defer m.Close(nil)
-	page := decode[engine.HistoryPage](must(m.ListHistory(`{"limit":10}`)))
+	page := decode[engineapi.HistoryPage](must(m.ListHistory(`{"limit":10}`)))
 	require(len(page.Items) == 4, "reopened profile must contain four local saves")
-	kinds := map[engine.HistoryKind]int{}
+	kinds := map[engineapi.HistoryKind]int{}
 	for _, item := range page.Items {
-		require(item.SyncState == engine.HistorySyncNotRequested, "reopened history must show sync was not requested")
+		require(item.SyncState == engineapi.HistorySyncNotRequested, "reopened history must show sync was not requested")
 		kinds[item.Kind]++
 	}
-	require(kinds[engine.HistoryText] == 2 && kinds[engine.HistoryImage] == 1 && kinds[engine.HistoryFiles] == 1,
+	require(kinds[engineapi.HistoryText] == 2 && kinds[engineapi.HistoryImage] == 1 && kinds[engineapi.HistoryFiles] == 1,
 		"the shared text, PNG and file must use their normal history kinds")
 	for _, item := range page.Items {
 		var fixture string
 		switch item.Kind {
-		case engine.HistoryImage:
+		case engineapi.HistoryImage:
 			fixture = "shared-photo"
-		case engine.HistoryFiles:
+		case engineapi.HistoryFiles:
 			fixture = "shared-document"
 		default:
 			continue
@@ -144,12 +145,12 @@ func read(dir string) {
 				Name string `json:"name"`
 				Path string `json:"path"`
 			} `json:"files"`
-		}](must(m.StageHistoryExport(string(item.ID), item.Kind == engine.HistoryImage)))
+		}](must(m.StageHistoryExport(string(item.ID), item.Kind == engineapi.HistoryImage)))
 		defer os.RemoveAll(export.Directory)
 		require(len(export.Files) == 1, "each fixture must export one file")
 		original := must(os.ReadFile(filepath.Join(filepath.Dir(dir), "shares", fixture, "payload")))
 		require(bytes.Equal(original, must(os.ReadFile(export.Files[0].Path))), "shared payload bytes changed across process restart")
-		if item.Kind == engine.HistoryFiles {
+		if item.Kind == engineapi.HistoryFiles {
 			require(export.Files[0].Name == "fixture.txt", "the original shared filename must survive restart")
 		}
 	}

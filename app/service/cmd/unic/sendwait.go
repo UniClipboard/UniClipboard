@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/observability"
 )
@@ -183,11 +184,11 @@ func waitForSendTargets(ctx context.Context, c *api.Client, deviceIDs []string, 
 
 // awaitSend observes only the operation this command created. It never replays the submission.
 // outcome is success, partial, failed, superseded, timeout, interrupted or none (no operation).
-func awaitSend(ctx context.Context, c *api.Client, id engine.OperationID) (outcome string, op *engine.Operation, err error) {
+func awaitSend(ctx context.Context, c *api.Client, id engineapi.OperationID) (outcome string, op *engine.Operation, err error) {
 	return awaitSendWithProgress(ctx, c, id, false)
 }
 
-func awaitSendWithProgress(ctx context.Context, c *api.Client, id engine.OperationID, showProgress bool) (outcome string, op *engine.Operation, err error) {
+func awaitSendWithProgress(ctx context.Context, c *api.Client, id engineapi.OperationID, showProgress bool) (outcome string, op *engine.Operation, err error) {
 	if id == "" {
 		return "none", nil, nil
 	}
@@ -237,7 +238,7 @@ func awaitSendWithProgress(ctx context.Context, c *api.Client, id engine.Operati
 }
 
 func lanSending(target engine.TargetStatus) bool {
-	return target.TransportRoute == engine.RouteLANDirect && target.State == engine.TargetSending
+	return target.TransportRoute == engineapi.RouteLANDirect && target.State == engineapi.TargetSending
 }
 
 func aggregateSendProgress(targets []engine.TargetStatus) (sent, total int64) {
@@ -345,11 +346,11 @@ func pollPairingConnection(ctx context.Context, c *api.Client, id string, review
 				continue
 			}
 			for _, path := range peer.Bindings {
-				if path.State != engine.BindingAuthorized || !slices.Contains(reviewed, path.ID) {
+				if path.State != engineapi.BindingAuthorized || !slices.Contains(reviewed, path.ID) {
 					continue
 				}
 				found = true
-				if path.Connection == engine.Connected || (activeBefore != nil && path.LastActiveMs > activeBefore[path.ID]) {
+				if path.Connection == engineapi.Connected || (activeBefore != nil && path.LastActiveMs > activeBefore[path.ID]) {
 					return peer, nil
 				}
 			}

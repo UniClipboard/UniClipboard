@@ -9,7 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
 func (d *viewState) syncCompatibilityBadge(v device) (desktopkit.StatusTone, string, bool) {
@@ -17,9 +17,9 @@ func (d *viewState) syncCompatibilityBadge(v device) (desktopkit.StatusTone, str
 		return desktopkit.StatusNeutral, "", false
 	}
 	switch v.syncCompatibility.Status {
-	case engine.SyncCompatibilityUpdatePeer:
+	case engineapi.SyncCompatibilityUpdatePeer:
 		return desktopkit.StatusWarning, d.tr("请在对端检查更新"), true
-	case engine.SyncCompatibilityUpdateLocal:
+	case engineapi.SyncCompatibilityUpdateLocal:
 		return desktopkit.StatusInfo, d.tr("请在本机检查更新"), true
 	default:
 		return desktopkit.StatusNeutral, "", false
@@ -94,7 +94,7 @@ func (d *viewState) deviceCompatPillAndPopover(k desktopkit.Kit, v *device) {
 		return
 	}
 
-	isPeer := v.syncCompatibility.Status == engine.SyncCompatibilityUpdatePeer
+	isPeer := v.syncCompatibility.Status == engineapi.SyncCompatibilityUpdatePeer
 	pillLabel := d.tr("建议更新本机")
 	if isPeer {
 		pillLabel = d.tr("建议更新对端")

@@ -1,0 +1,314 @@
+package relay
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/binary"
+	"errors"
+	"sync"
+	"time"
+
+	"github.com/uniclipboard/unic/internal/identity"
+	"github.com/uniclipboard/unic/internal/relayclient"
+	"github.com/uniclipboard/unic/internal/relaycrypto"
+	"github.com/uniclipboard/unic/internal/store"
+	"github.com/uniclipboard/unic/plugin"
+)
+
+// Routes orders promotion of authenticated profiles with withdrawal, even
+// while a credential hold has stopped all subscriptions.
+type Routes struct {
+	Store   *store.Store
+	mu      sync.Mutex
+	pending map[string]store.RelayRoute
+}
+
+// Admission distinguishes an expired directory from an authoritative denial.
+// Only the former may be refreshed during planning or held for promotion.
+type Admission uint8
+
+const (
+	Denied Admission = iota
+	NeedsDirectory
+	Allowed
+)
+
+func CheckRoute(primary *relayclient.Client, route store.RelayRoute, trusted []string, official bool) Admission {
+	switch {
+	case route.MailboxID == "" || route.DeliveryToken == "":
+		return Denied
+	case !official:
+		if primary.ValidatePeerOrigin(route.RelayOrigin) == nil {
+			return Allowed
+		}
+	case !route.MultiOrigin && route.RelayOrigin != relayclient.DefaultURL:
+		return Denied
+	case trusted == nil && relayclient.CanonicalOfficialOrigin(route.RelayOrigin):
+		return NeedsDirectory
+	case relayclient.ValidateOfficialPeerOrigin(route.RelayOrigin, trusted) == nil:
+		return Allowed
+	}
+	return Denied
+}
+
+func (f *Fleet) Outbound(ctx context.Context, route store.RelayRoute, refresh bool) (*relayclient.Client, int64, bool) {
+	if f == nil {
+		return nil, 0, false
+	}
+	_, trusted, official := f.Directory(ctx, refresh)
+	cli := f.Primary.Client
+	admission := CheckRoute(cli, route, trusted, official)
+	if admission == Denied || refresh && admission == NeedsDirectory {
+		return nil, 0, false
+	}
+	if official {
+		if refresh && !f.official.EnsureRelayOrigin(ctx, route.RelayOrigin) {
+			return nil, 0, false
+		}
+		mb := f.endpoint(route.RelayOrigin, false)
+		if mb == nil {
+			return nil, 0, false
+		}
+		cli = mb.Client
+	}
+	limit, ok := f.LimitFor(cli)
+	return cli, limit, ok
+}
+
+func (f *Fleet) Ready(peerID string) bool {
+	if f == nil {
+		return false
+	}
+	route, err := f.cfg.Routes.Store.RelayRoute(peerID)
+	if err != nil {
+		return false
+	}
+	_, trusted, official := f.Directory(context.Background(), false)
+	return CheckRoute(f.Primary.Client, route, trusted, official) == Allowed
+}
+
+func profilePayload(recipient string, prof plugin.RelayProfile) []byte {
+	var payload []byte
+	for _, field := range []string{recipient, prof.RelayOrigin, prof.MailboxID, prof.DeliveryToken} {
+		payload = binary.BigEndian.AppendUint16(payload, uint16(len(field)))
+		payload = append(payload, field...)
+	}
+	payload = binary.BigEndian.AppendUint64(payload, uint64(prof.MaxBytes))
+	return binary.BigEndian.AppendUint64(payload, prof.Epoch)
+}
+
+func (r *Routes) trusted(peerID string) (store.Device, bool) {
+	d, err := r.Store.Device(peerID)
+	return d, err == nil && d.Trust == store.TrustTrusted
+}
+
+func (r *Routes) save(route store.RelayRoute) bool {
+	_, trusted := r.trusted(route.DeviceID)
+	return trusted && r.Store.UpsertRelayRoute(route) == nil
+}
+
+// Accept verifies the original signed bytes before normalization. A pending
+// profile has already passed authentication but still lacks a directory.
+func (f *Fleet) Accept(peerID string, prof plugin.RelayProfile, multi bool) (saved, mismatch bool) {
+	if f == nil {
+		return false, false
+	}
+	r := f.cfg.Routes
+	device, ok := r.trusted(peerID)
+	if !ok {
+		return false, false
+	}
+	if multi {
+		signature, err := base64.RawURLEncoding.DecodeString(prof.Signature)
+		if err != nil || !identity.VerifyRelayProfile(device.PublicKey, profilePayload(f.cfg.Owner.DeviceID(), prof), signature) {
+			return false, false
+		}
+	}
+	_, trusted, official := f.Directory(context.Background(), false)
+	origin, err := relaycrypto.NormalizeRelayOrigin(prof.RelayOrigin)
+	if err != nil || official && origin != prof.RelayOrigin {
+		return false, false
+	}
+	mailbox, err := relaycrypto.DeriveMailboxID(origin, device.PublicKey)
+	if err != nil || mailbox != prof.MailboxID {
+		return false, false
+	}
+	route := store.RelayRoute{
+		DeviceID: peerID, RelayOrigin: origin, MailboxID: mailbox,
+		DeliveryToken: prof.DeliveryToken, MaxBytes: prof.MaxBytes, Epoch: prof.Epoch,
+		UpdatedMs: time.Now().UnixMilli(), MultiOrigin: multi, Shared: prof.Shared,
+		OriginalImages: prof.OriginalImages, OriginalImagesV2: prof.OriginalImagesV2,
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if f.Primary.Context.Err() != nil {
+		return false, false
+	}
+	switch CheckRoute(f.Primary.Client, route, trusted, official) {
+	case NeedsDirectory:
+		if r.pending == nil {
+			r.pending = make(map[string]store.RelayRoute)
+		}
+		r.pending[peerID] = route
+		signal(f.wake)
+		return false, false
+	case Allowed:
+		delete(r.pending, peerID)
+		return r.save(route), false
+	default:
+		return false, true
+	}
+}
+
+func (f *Fleet) promote(trusted []string) []string {
+	r := f.cfg.Routes
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if trusted == nil || f.Primary.Context.Err() != nil {
+		return nil
+	}
+	var changed []string
+	for id, route := range r.pending {
+		if CheckRoute(f.Primary.Client, route, trusted, true) == Allowed && r.save(route) {
+			changed = append(changed, id)
+		}
+	}
+	clear(r.pending)
+	return changed
+}
+
+func (r *Routes) Withdraw(peerID string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.pending, peerID)
+	deleted, err := r.Store.DeleteRelayRoute(peerID)
+	return err == nil && deleted
+}
+
+func (r *Routes) token(peer, origin string) (store.RelayToken, error) {
+	tok, err := r.Store.RelayToken(peer, origin)
+	if !errors.Is(err, store.ErrRelayTokenNotFound) {
+		return tok, err
+	}
+	raw, err := relaycrypto.NewDeliveryToken()
+	if err != nil {
+		return tok, err
+	}
+	err = r.Store.UpsertRelayToken(store.RelayToken{
+		DeviceID: peer, RelayOrigin: origin, DeliveryToken: raw,
+		TokenHash: relaycrypto.TokenHash(raw), Epoch: 1,
+	})
+	if err != nil {
+		return tok, err
+	}
+	// A concurrent insertion can win. Only advertise the persisted token.
+	return r.Store.RelayToken(peer, origin)
+}
+
+// Startup recovery and live profile exchange use the same registration cache.
+// A late response cannot populate a replacement mailbox or a different limit.
+func (mb *Mailbox) register(ctx context.Context, hash string, limit int64) error {
+	f := mb.fleet
+	f.mu.Lock()
+	registered := mb.registered[hash]
+	f.mu.Unlock()
+	if registered {
+		return nil
+	}
+	if err := mb.Client.RegisterSender(ctx, f.cfg.Owner, mb.ID, hash, limit); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	if f.cfg.Limit == limit {
+		mb.registered[hash] = true
+	}
+	f.mu.Unlock()
+	return nil
+}
+
+func (mb *Mailbox) restoreSenders() {
+	r := mb.fleet.cfg.Routes
+	tokens, err := r.Store.RelayTokens()
+	if err != nil {
+		return
+	}
+	limit, _ := mb.fleet.LimitFor(mb.Client)
+	for _, tok := range tokens {
+		if mb.Context.Err() != nil {
+			return
+		}
+		if tok.RelayOrigin != mb.Client.Origin() {
+			continue
+		}
+		if _, ok := r.trusted(tok.DeviceID); !ok {
+			continue
+		}
+		ctx, cancel := context.WithTimeout(mb.Context, 5*time.Second)
+		_ = mb.register(ctx, tok.TokenHash, limit)
+		cancel()
+	}
+}
+
+func (f *Fleet) Profile(peerID string, multi bool) (plugin.RelayProfile, bool, error) {
+	if f == nil {
+		return plugin.RelayProfile{}, false, nil
+	}
+	ctx, cancel := context.WithTimeout(f.Primary.Context, 8*time.Second)
+	defer cancel()
+	mb := f.Primary
+	recommended, trusted, official := f.Directory(ctx, true)
+	if official {
+		origin := relayclient.DefaultURL
+		if multi {
+			origin = f.preferred(recommended, trusted)
+		}
+		if relayclient.ValidateOfficialPeerOrigin(origin, trusted) != nil || !f.official.EnsureRelayOrigin(ctx, origin) {
+			return plugin.RelayProfile{}, false, nil
+		}
+		mb = f.endpoint(origin, true)
+		if mb == nil {
+			return plugin.RelayProfile{}, false, nil
+		}
+	}
+	if _, ok := f.cfg.Routes.trusted(peerID); !ok {
+		return plugin.RelayProfile{}, false, nil
+	}
+	origin := mb.Client.Origin()
+	tok, err := f.cfg.Routes.token(peerID, origin)
+	if err != nil || tok.DeliveryToken == "" {
+		return plugin.RelayProfile{}, false, nil
+	}
+	limit, _ := f.LimitFor(mb.Client)
+	if err := mb.register(ctx, tok.TokenHash, limit); err != nil {
+		return plugin.RelayProfile{}, false, err
+	}
+	if official && f.cfg.Routes.Store.RememberOfficialRelayMailbox(origin) != nil {
+		return plugin.RelayProfile{}, false, nil
+	}
+	profile := plugin.RelayProfile{
+		RelayOrigin: origin, MailboxID: mb.ID, DeliveryToken: tok.DeliveryToken,
+		MaxBytes: limit, Epoch: tok.Epoch,
+	}
+	if multi {
+		profile.Signature = base64.RawURLEncoding.EncodeToString(f.cfg.Owner.SignRelayProfile(profilePayload(peerID, profile)))
+	}
+	return profile, true, nil
+}
+
+func (r *Routes) Revoke(f *Fleet, peerID string) {
+	r.Withdraw(peerID)
+	tokens, err := r.Store.DeleteRelayTokens(peerID)
+	if err != nil || len(tokens) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), CleanupTimeout)
+	defer cancel()
+	for _, tok := range tokens {
+		if mb := f.Mailbox(tok.RelayOrigin); mb != nil {
+			f.mu.Lock()
+			delete(mb.registered, tok.TokenHash)
+			f.mu.Unlock()
+			_ = mb.Client.RevokeSender(ctx, f.cfg.Owner, mb.ID, tok.TokenHash)
+		}
+	}
+}

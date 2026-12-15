@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -73,7 +73,7 @@ func TestProductionReconnectCatchup(t *testing.T) {
 	checks = append(checks, "paired daemon received only the latest offline copy after the sender restarted, with Relay and LAN Direct disabled")
 	until(t, "catch-up receive and manual-only disposition in local audit", func() bool {
 		audit.Reset()
-		if err := a.local.ExportAudit(ctx, "jsonl", engine.AuditListQuery{}, &audit); err != nil {
+		if err := a.local.ExportAudit(ctx, "jsonl", engineapi.AuditListQuery{}, &audit); err != nil {
 			return false
 		}
 		return bytes.Contains(audit.Bytes(), []byte(`"trigger":"reconnect_catchup"`)) &&

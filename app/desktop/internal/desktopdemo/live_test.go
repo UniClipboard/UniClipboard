@@ -15,7 +15,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -189,7 +189,7 @@ func TestDemoHistoryWriteAndEventStream(t *testing.T) {
 		t.Fatalf("read after write = %+v, %v", again, err)
 	}
 	var exported bytes.Buffer
-	if err := demo.client.ExportAudit(ctx, "jsonl", engine.AuditListQuery{}, &exported); err != nil || !bytes.Contains(exported.Bytes(), []byte("trace-sync-multi")) {
+	if err := demo.client.ExportAudit(ctx, "jsonl", engineapi.AuditListQuery{}, &exported); err != nil || !bytes.Contains(exported.Bytes(), []byte("trace-sync-multi")) {
 		t.Fatalf("audit export bytes=%d, err=%v", exported.Len(), err)
 	}
 	verifyDemoSettingsWrites(ctx, t, demo.client)

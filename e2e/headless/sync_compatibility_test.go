@@ -6,16 +6,21 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -45,7 +50,7 @@ func TestProductionSyncCompatibility(t *testing.T) {
 		need(t, os.WriteFile(filepath.Join(dir, "builds.json"), data, 0o600))
 	})
 
-	currentVersion := engine.SyncCompatibilityVersion
+	currentVersion := engineapi.SyncCompatibilityVersion
 	nextVersion := currentVersion + 1
 	defaultDaemon := filepath.Join(fixture.bin, "unicd")
 	buildSyncDaemon(ctx, t, root, fixture.bin, defaultDaemon, "", "0.0.100", 1, currentVersion, builds, identities)
@@ -53,20 +58,7 @@ func TestProductionSyncCompatibility(t *testing.T) {
 	buildSyncDaemon(ctx, t, root, fixture.bin, same, "", "0.0.101", 2, currentVersion, builds, identities)
 
 	// Compile a second compatibility version without changing production source or adding a runtime override.
-	versionSource := filepath.Join(root, "engine", "devices.go")
-	original, err := os.ReadFile(versionSource)
-	need(t, err)
-	oldDecl := fmt.Appendf(nil, "const SyncCompatibilityVersion uint32 = %d", currentVersion)
-	if bytes.Count(original, oldDecl) != 1 {
-		t.Fatal("could not locate the single compatibility version declaration")
-	}
-	variant := filepath.Join(fixture.bin, "devices.go")
-	updated := bytes.Replace(original, oldDecl, fmt.Appendf(nil, "const SyncCompatibilityVersion uint32 = %d", nextVersion), 1)
-	need(t, os.WriteFile(variant, updated, 0o600))
-	overlay := filepath.Join(fixture.bin, "overlay.json")
-	data, err := json.Marshal(map[string]any{"Replace": map[string]string{versionSource: variant}})
-	need(t, err)
-	need(t, os.WriteFile(overlay, data, 0o600))
+	overlay := writeSyncCompatibilityVersionOverlay(t, root, fixture.bin, currentVersion, nextVersion)
 	newer := filepath.Join(fixture.bin, "newer-compat-unicd")
 	buildSyncDaemon(ctx, t, root, fixture.bin, newer, overlay, "0.0.102", 3, nextVersion, builds, identities)
 
@@ -77,14 +69,14 @@ func TestProductionSyncCompatibility(t *testing.T) {
 		node.config(t, "sync.relay.enabled", "false")
 	}
 	pairExternalNodes(t, a, b)
-	assertSyncCompatibility(t, a, engine.SyncCompatibilityMatch, currentVersion, currentVersion, false)
-	assertSyncCompatibility(t, b, engine.SyncCompatibilityMatch, currentVersion, currentVersion, false)
+	assertSyncCompatibility(t, a, engineapi.SyncCompatibilityMatch, currentVersion, currentVersion, false)
+	assertSyncCompatibility(t, b, engineapi.SyncCompatibilityMatch, currentVersion, currentVersion, false)
 	checks = append(checks, "different product versions matched on both devices at the same sync version")
 
 	stopCatchupDaemon(t, b)
 	stopCatchupDaemon(t, a)
 	a.startBinary(t, newer)
-	assertSyncCompatibility(t, a, engine.SyncCompatibilityUpdatePeer, nextVersion, currentVersion, true)
+	assertSyncCompatibility(t, a, engineapi.SyncCompatibilityUpdatePeer, nextVersion, currentVersion, true)
 	output, err := a.command(t, "status")
 	need(t, err)
 	if !bytes.Contains(output, []byte("Check for updates on peer (last confirmed ")) {
@@ -93,14 +85,14 @@ func TestProductionSyncCompatibility(t *testing.T) {
 	checks = append(checks, "upgraded process read the last confirmed peer version with the peer offline and displayed the CLI reminder")
 
 	b.startBinary(t, same)
-	assertSyncCompatibility(t, a, engine.SyncCompatibilityUpdatePeer, nextVersion, currentVersion, false)
-	assertSyncCompatibility(t, b, engine.SyncCompatibilityUpdateLocal, currentVersion, nextVersion, false)
+	assertSyncCompatibility(t, a, engineapi.SyncCompatibilityUpdatePeer, nextVersion, currentVersion, false)
+	assertSyncCompatibility(t, b, engineapi.SyncCompatibilityUpdateLocal, currentVersion, nextVersion, false)
 	checks = append(checks, "the reconnected processes reported both update directions")
 	stopCatchupDaemon(t, b)
 	waitCatchupOffline(t, a)
 	b.startBinary(t, newer)
-	assertSyncCompatibility(t, a, engine.SyncCompatibilityMatch, nextVersion, nextVersion, false)
-	assertSyncCompatibility(t, b, engine.SyncCompatibilityMatch, nextVersion, nextVersion, false)
+	assertSyncCompatibility(t, a, engineapi.SyncCompatibilityMatch, nextVersion, nextVersion, false)
+	assertSyncCompatibility(t, b, engineapi.SyncCompatibilityMatch, nextVersion, nextVersion, false)
 	const text = "sync-compatibility-synthetic-item"
 	_, err = a.local.Submit(ctx, api.SubmitInput{RequestID: "sync-compatibility", Snapshot: snapshot(text)})
 	need(t, err)
@@ -110,7 +102,7 @@ func TestProductionSyncCompatibility(t *testing.T) {
 	checks = append(checks, "peer upgrade and reconnect cleared both reminders and the clipboard item synced")
 }
 
-func assertSyncCompatibility(t *testing.T, node *externalNode, state engine.SyncCompatibilityStatus, local, peer uint32, cached bool) {
+func assertSyncCompatibility(t *testing.T, node *externalNode, state engineapi.SyncCompatibilityStatus, local, peer uint32, cached bool) {
 	t.Helper()
 	until(t, fmt.Sprintf("sync compatibility %s (cached %t)", state, cached), func() bool {
 		status, err := node.local.Status(node.fixture.ctx)
@@ -156,4 +148,82 @@ func buildSyncDaemon(ctx context.Context, t *testing.T, root, bin, output, overl
 		t.Fatal("compiled daemon did not report the expected product and sync compatibility versions")
 	}
 	builds[label] = data
+}
+
+func writeSyncCompatibilityVersionOverlay(t *testing.T, root, bin string, currentVersion, nextVersion uint32) string {
+	t.Helper()
+	type match struct {
+		path     string
+		original []byte
+		start    int
+		end      int
+	}
+	var matches []match
+	engineRoot := filepath.Join(root, "engine")
+	err := filepath.WalkDir(engineRoot, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		src, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		fset := token.NewFileSet()
+		file, err := parser.ParseFile(fset, path, src, 0)
+		if err != nil {
+			return err
+		}
+		tokFile := fset.File(file.Pos())
+		for _, decl := range file.Decls {
+			gen, ok := decl.(*ast.GenDecl)
+			if !ok || gen.Tok != token.CONST {
+				continue
+			}
+			for _, spec := range gen.Specs {
+				vs, ok := spec.(*ast.ValueSpec)
+				if !ok {
+					continue
+				}
+				for i, name := range vs.Names {
+					if name.Name != "SyncCompatibilityVersion" || i >= len(vs.Values) {
+						continue
+					}
+					lit, ok := vs.Values[i].(*ast.BasicLit)
+					if !ok || lit.Kind != token.INT {
+						continue
+					}
+					val, err := strconv.ParseUint(lit.Value, 0, 32)
+					if err != nil || val != uint64(currentVersion) {
+						continue
+					}
+					matches = append(matches, match{
+						path:     path,
+						original: src,
+						start:    tokFile.Offset(lit.Pos()),
+						end:      tokFile.Offset(lit.End()),
+					})
+				}
+			}
+		}
+		return nil
+	})
+	need(t, err)
+	if len(matches) != 1 {
+		t.Fatalf("located %d SyncCompatibilityVersion integer declarations under engine/, want 1", len(matches))
+	}
+	m := matches[0]
+	updated := make([]byte, 0, len(m.original)+8)
+	updated = append(updated, m.original[:m.start]...)
+	updated = strconv.AppendUint(updated, uint64(nextVersion), 10)
+	updated = append(updated, m.original[m.end:]...)
+	variant := filepath.Join(bin, filepath.Base(m.path))
+	need(t, os.WriteFile(variant, updated, 0o600))
+	overlay := filepath.Join(bin, "overlay.json")
+	data, err := json.Marshal(map[string]any{"Replace": map[string]string{m.path: variant}})
+	need(t, err)
+	need(t, os.WriteFile(overlay, data, 0o600))
+	return overlay
 }

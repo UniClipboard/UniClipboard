@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/emailaddr"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
@@ -112,7 +113,7 @@ func (n *Node) executeHostQuickOpen(ctx context.Context, historyID, key string) 
 	if !isHostQuickOpenEnabled(n.cfg.Current(), key) {
 		return api.ActionOutput{}, &api.Error{Status: 400, Reason: "unsupported", Message: "host quick open action is disabled"}
 	}
-	hid := engine.HistoryID(historyID)
+	hid := engineapi.HistoryID(historyID)
 	switch key {
 	case HostOpenKeyURL, HostOpenKeyApp, HostOpenKeyRevealPath, HostOpenKeyEmail:
 		text, err := n.readHistoryPlainText(ctx, historyID)
@@ -167,10 +168,10 @@ func (n *Node) executeHostQuickOpen(ctx context.Context, historyID, key string) 
 	return api.ActionOutput{}, &api.Error{Status: 404, Reason: "not_found", Message: "unknown host quick open action"}
 }
 
-func (n *Node) resolveQuickOpenPath(ctx context.Context, id engine.HistoryID) (string, error) {
+func (n *Node) resolveQuickOpenPath(ctx context.Context, id engineapi.HistoryID) (string, error) {
 	path, err := n.e.ResolveHistoryOpenPath(ctx, id)
 	var unavailable *engine.Error
-	if !errors.As(err, &unavailable) || unavailable.Code != engine.CodeUnavailable {
+	if !errors.As(err, &unavailable) || unavailable.Code != engineapi.CodeUnavailable {
 		return path, err
 	}
 
@@ -181,7 +182,7 @@ func (n *Node) resolveQuickOpenPath(ctx context.Context, id engine.HistoryID) (s
 	}
 	defer func() { _ = n.e.ReleaseContent(context.Background(), h.LeaseID) }()
 	for _, part := range h.Content.Parts {
-		if part.Kind != engine.PartFile || !part.Referenced {
+		if part.Kind != engineapi.PartFile || !part.Referenced {
 			continue
 		}
 		ref, err := n.e.FileReference(ctx, h.LeaseID, part.ID)
@@ -194,7 +195,7 @@ func (n *Node) resolveQuickOpenPath(ctx context.Context, id engine.HistoryID) (s
 }
 
 func (n *Node) readHistoryPlainText(ctx context.Context, historyID string) (string, error) {
-	item, err := n.e.GetItem(ctx, engine.HistoryID(historyID))
+	item, err := n.e.GetItem(ctx, engineapi.HistoryID(historyID))
 	if err != nil {
 		return "", apiErr(err, false)
 	}

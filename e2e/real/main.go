@@ -50,6 +50,7 @@ func mainCommand(ctx context.Context, args []string) error {
 	source := fs.String("source", ".", "repository root")
 	suite := fs.String("suite", "sync", "suite name")
 	allowShared := fs.Bool("allow-shared-hosts", false, "explicit controlled logical-node acceptance; not distinct-machine evidence")
+	benchmark := fs.Bool("benchmark", false, "measure one transfer matrix from frozen benchmark inputs")
 	keepPrivate := fs.Bool("keep-private", false, "retain node profiles and controller private artifacts for diagnosis")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
@@ -64,7 +65,7 @@ func mainCommand(ctx context.Context, args []string) error {
 	default:
 		return fmt.Errorf("unknown suite %q", *suite)
 	}
-	cfg, err := readLab(*labFile)
+	cfg, err := controllerLab(*labFile, *benchmark, *allowShared)
 	if err != nil {
 		return err
 	}
@@ -86,6 +87,9 @@ func mainCommand(ctx context.Context, args []string) error {
 		return err
 	}
 	c.config = cfg
+	if *benchmark {
+		c.benchmarkLab = *labFile
+	}
 	limits := []string{
 		"System clipboard, native rendering, sleep/wake and network switching are not exercised.",
 		"HTML submission uses a test injector through the production local API; other content uses the production CLI.",
@@ -170,6 +174,7 @@ func newController(mode, source, output string, keepPrivate bool) (*controller, 
 }
 
 type controller struct {
+	benchmarkLab                              string
 	config                                    lab
 	output, public, private, source, snapshot string
 	nodes                                     []*node
@@ -232,9 +237,7 @@ func (c *controller) execute(ctx context.Context, mode string, allowShared bool)
 	if err := c.save(); err != nil {
 		return err
 	}
-	c.snapshot = filepath.Join(c.private, "source")
-	fmt.Println("SNAPSHOT freezing build inputs")
-	source, err := freezeSource(ctx, c.source, c.snapshot)
+	source, err := c.captureSource(ctx)
 	if err != nil {
 		return err
 	}
@@ -324,6 +327,11 @@ func (c *controller) execute(ctx context.Context, mode string, allowShared bool)
 	}
 	if mode == "doctor" {
 		return nil
+	}
+	if c.benchmarkLab != "" && !allowShared {
+		if err := c.verifyBenchmarkDevices(ctx); err != nil {
+			return err
+		}
 	}
 	if err := c.runScenarios(ctx); err != nil {
 		return err

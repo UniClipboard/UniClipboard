@@ -62,7 +62,7 @@ Diagnostics func(context.Context, DiagnosticRecord)
 
 `Diagnostics == nil` 表示不采集业务 metrics。Logger 与 Diagnostics 分别注入。
 记录不含 `error`、自由文本、map、业务 ID、字节内容或文件引用。
-`Code` 成功时为空。失败时只使用公开 `engine.Code` 常量，禁止将底层错误转为字符串。
+Leave `Code` empty on success. On failure, use only public `api.Code` constants from `engine/api`. Never stringify the underlying error.
 适配层将未知 Code 映射为 `internal`；不得把未知值导出。
 
 回调必须快速返回。回调只校验固定字段并尝试放入有界队列。
@@ -824,7 +824,7 @@ Cross-device propagation uses W3C Trace Context v00 `traceparent` only (`00-<32 
 Spans admit only finite allowlisted attributes (SpanLimits: at most 5 attributes, value length at most 64 bytes):
 
 - `result`: `succeeded|failed|cancelled|superseded|duplicate|policy_filtered|rejected|deferred`
-- `code`: optional finite public `engine.Code` (unknown failures reduce to `internal`; omitted on `succeeded`, `duplicate`, `policy_filtered`, `superseded`)
+- `code`: optional finite public `api.Code` (unknown failures reduce to `internal`; omitted on `succeeded`, `duplicate`, `policy_filtered`, `superseded`)
 - `backend`: optional `none|tailcat|external`
 - `content_kind`: optional `text|image|files|mixed|unknown`
 - `action_category`: optional `builtin|external` (for `unic.action`)
@@ -955,7 +955,7 @@ Enumerations:
   - Allows only `distinct_id`, `schema_version`, `product`, `product_version`, `os`, `arch`, `process_role`, `code`, `$exception_list` (1..4 items, `<= 32` frames per item), and optional `$exception_fingerprint` (`^[A-Za-z0-9._:/-]{1,128}$`).
   - Caps serialized `$exception` event size at `16 KiB` (product events remain `<= 2 KiB`).
 - **Sanitization**:
-  - Raw `err.Error()` and arbitrary `panic(string)` text never enter `$exception_list[*].value`; only allowlisted Go runtime panic prefixes and finite `engine.Code` values are preserved, with all other values mapped to `"redacted"`.
+  - Raw `err.Error()` and arbitrary `panic(string)` text never enter `$exception_list[*].value`; only allowlisted Go runtime panic prefixes and finite `api.Code` values are preserved, with all other values mapped to `"redacted"`.
   - Stack frame filenames strip local filesystem prefixes (`/Users/...`, `/home/...`, `C:\Users\...`) before storage or export, retaining module-relative or source-relative paths.
 - **Crash persistence and next-startup pickup**:
   - `unicd`, `unic-desktop` roles, and `unic-mobile` bind `runtime/debug.SetCrashOutput` to private `0600` files under `<profile>/logs/crash-<role>-<pid>-<ts>.txt` (via `os.Root`, bounded to 8 retained files, removed on clean exit if 0 bytes).

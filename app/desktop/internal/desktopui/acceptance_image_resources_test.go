@@ -18,7 +18,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
@@ -132,7 +132,7 @@ func imageResourceAcceptance(t *testing.T, ctx context.Context, socket string, i
 		if err != nil {
 			t.Fatal(err)
 		}
-		page, err := client.SearchHistory(ctx, engine.HistorySearchRequest{Limit: 50})
+		page, err := client.SearchHistory(ctx, engineapi.HistorySearchRequest{Limit: 50})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -291,7 +291,7 @@ func imageResourceAcceptance(t *testing.T, ctx context.Context, socket string, i
 		if err != nil {
 			t.Fatal(err)
 		}
-		page, err := client.SearchHistory(ctx, engine.HistorySearchRequest{Limit: 50})
+		page, err := client.SearchHistory(ctx, engineapi.HistorySearchRequest{Limit: 50})
 		if err != nil {
 			t.Fatal(err)
 		}

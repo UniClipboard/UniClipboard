@@ -21,6 +21,7 @@ import (
 	"github.com/skip2/go-qrcode"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	"github.com/uniclipboard/unic/internal/plugins/builtinclassify"
 	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
@@ -68,44 +69,44 @@ type Engine struct {
 }
 
 type engineConfigDTO struct {
-	DataDir          string                   `json:"data_dir"`
-	CacheDir         string                   `json:"cache_dir,omitempty"`
-	DeviceName       string                   `json:"device_name,omitempty"`
-	DeviceInfo       *engine.DeviceInfo       `json:"device_info,omitempty"`
-	RendezvousURL    string                   `json:"rendezvous_url,omitempty"`
-	RelayEnabled     *bool                    `json:"relay_enabled,omitempty"`
-	RelayURL         string                   `json:"relay_url,omitempty"`
-	RelayAccessKey   string                   `json:"relay_access_key,omitempty"`
-	RelayMaxBytes    int64                    `json:"relay_max_bytes,omitempty"`
-	HostCapabilities *engine.HostCapabilities `json:"host_capabilities,omitempty"`
-	ExtensionMode    bool                     `json:"extension_mode,omitempty"`
-	DERPMapURL       string                   `json:"derp_map_url,omitempty"`
+	DataDir          string                      `json:"data_dir"`
+	CacheDir         string                      `json:"cache_dir,omitempty"`
+	DeviceName       string                      `json:"device_name,omitempty"`
+	DeviceInfo       *engineapi.DeviceInfo       `json:"device_info,omitempty"`
+	RendezvousURL    string                      `json:"rendezvous_url,omitempty"`
+	RelayEnabled     *bool                       `json:"relay_enabled,omitempty"`
+	RelayURL         string                      `json:"relay_url,omitempty"`
+	RelayAccessKey   string                      `json:"relay_access_key,omitempty"`
+	RelayMaxBytes    int64                       `json:"relay_max_bytes,omitempty"`
+	HostCapabilities *engineapi.HostCapabilities `json:"host_capabilities,omitempty"`
+	ExtensionMode    bool                        `json:"extension_mode,omitempty"`
+	DERPMapURL       string                      `json:"derp_map_url,omitempty"`
 }
 
-func defaultMobileDeviceOS() engine.DeviceOS {
+func defaultMobileDeviceOS() engineapi.DeviceOS {
 	switch runtime.GOOS {
 	case "ios":
-		return engine.DeviceOS("ios")
+		return engineapi.DeviceOS("ios")
 	case "android":
-		return engine.DeviceOS("android")
+		return engineapi.DeviceOS("android")
 	default:
-		return engine.DeviceOS("unknown")
+		return engineapi.DeviceOS("unknown")
 	}
 }
 
-func resolveMobileDeviceInfo(in *engine.DeviceInfo) engine.DeviceInfo {
-	out := engine.DeviceInfo{
-		Kind: engine.DeviceKind("unknown"),
+func resolveMobileDeviceInfo(in *engineapi.DeviceInfo) engineapi.DeviceInfo {
+	out := engineapi.DeviceInfo{
+		Kind: engineapi.DeviceKind("unknown"),
 		OS:   defaultMobileDeviceOS(),
 	}
 	if in == nil {
 		return out
 	}
 	if kind := strings.TrimSpace(string(in.Kind)); kind != "" {
-		out.Kind = engine.DeviceKind(kind)
+		out.Kind = engineapi.DeviceKind(kind)
 	}
 	if osName := strings.TrimSpace(string(in.OS)); osName != "" {
-		out.OS = engine.DeviceOS(osName)
+		out.OS = engineapi.DeviceOS(osName)
 	}
 	return out
 }
@@ -202,7 +203,7 @@ func decodeSavedSettings(raw []byte, defaults engine.Settings) (engine.Settings,
 	if err := json.Unmarshal(raw, &settingsKeys); err != nil {
 		return engine.Settings{}, err
 	}
-	tailcatPolicy, hasTailcatPolicy := saved.BackendPolicies[engine.BackendTailcat]
+	tailcatPolicy, hasTailcatPolicy := saved.BackendPolicies[engineapi.BackendTailcat]
 	if settingsKeys.Sync.CrossNetworkFileMaxBytes == nil {
 		saved.Sync.CrossNetworkFileMaxBytes = int64(config.LegacyCrossNetworkFileLimit(
 			config.Size(saved.Limits.MaxFileBytes), config.Size(saved.Limits.MaxTotalBytes), config.Size(tailcatPolicy.AutoFileMaxBytes),
@@ -210,7 +211,7 @@ func decodeSavedSettings(raw []byte, defaults engine.Settings) (engine.Settings,
 	}
 	if hasTailcatPolicy {
 		tailcatPolicy.AutoFileMaxBytes = 0
-		saved.BackendPolicies[engine.BackendTailcat] = tailcatPolicy
+		saved.BackendPolicies[engineapi.BackendTailcat] = tailcatPolicy
 	}
 	if settingsKeys.Storage.MaxBytes == nil {
 		saved.Storage.MaxBytes = int64(config.LegacyStorageBudget(0, config.Size(saved.FileCache.MaxBytes)))
@@ -473,9 +474,9 @@ func newEngineWithHostFiles(configJSON string, peer *tailcat.Plugin, cloudHTTP *
 	}
 	storedSettings.Sync.Relay.HasAccessKey = manualKey != "" && manualKeyBound
 
-	caps := engine.HostCapabilities{
-		Observe: engine.AbilityUnavailable,
-		Apply:   engine.AbilityUnavailable,
+	caps := engineapi.HostCapabilities{
+		Observe: engineapi.AbilityUnavailable,
+		Apply:   engineapi.AbilityUnavailable,
 	}
 	if cfg.HostCapabilities != nil {
 		caps = *cfg.HostCapabilities
@@ -492,7 +493,7 @@ func newEngineWithHostFiles(configJSON string, peer *tailcat.Plugin, cloudHTTP *
 	if err != nil {
 		return nil, wrapErr(err)
 	}
-	plugins := []engine.PluginInstance{
+	plugins := []engineapi.PluginInstance{
 		{Plugin: peer, Builtin: true},
 		{Plugin: classifier},
 	}
@@ -501,7 +502,7 @@ func newEngineWithHostFiles(configJSON string, peer *tailcat.Plugin, cloudHTTP *
 		if err != nil {
 			return nil, wrapErr(err)
 		}
-		plugins = append(plugins, engine.PluginInstance{Plugin: previewer, Builtin: true})
+		plugins = append(plugins, engineapi.PluginInstance{Plugin: previewer, Builtin: true})
 	}
 
 	m := &Engine{
@@ -619,7 +620,7 @@ func (m *Engine) Close(token *CancelToken) error {
 
 // SetRuntimeState sets Engine runtime networking permission ("active" or "suspended").
 func (m *Engine) SetRuntimeState(state string) error {
-	return wrapErr(m.e.SetRuntimeState(context.Background(), engine.RuntimeState(state)))
+	return wrapErr(m.e.SetRuntimeState(context.Background(), engineapi.RuntimeState(state)))
 }
 
 // NotifyNetworkChanged asks the network backend to re-evaluate interfaces and reset backoff.
@@ -637,7 +638,7 @@ func (m *Engine) RefreshRelay() error {
 
 // UpdateHostCapabilities updates platform clipboard read/write capabilities.
 func (m *Engine) UpdateHostCapabilities(capsJSON string) error {
-	var caps engine.HostCapabilities
+	var caps engineapi.HostCapabilities
 	if err := json.Unmarshal([]byte(capsJSON), &caps); err != nil {
 		return wrapErr(errors.New("invalid capabilities json"))
 	}
@@ -737,7 +738,7 @@ func (m *Engine) UpdateSettings(reqJSON string) (string, error) {
 	// Older bridge clients omit these new fields. Preserve the active values
 	// while accepting explicit zero for the cross-network limit.
 	req := updateSettingsDTO{Value: engine.Settings{
-		Sync: engine.SyncSettings{
+		Sync: engineapi.SyncSettings{
 			CrossNetworkFileMaxBytes: prevStored.Sync.CrossNetworkFileMaxBytes,
 			LanDirect:                prevStored.Sync.LanDirect,
 		},
@@ -857,7 +858,7 @@ func (m *Engine) ActiveSendCount() int {
 	}
 	n := 0
 	for _, op := range ops {
-		if op.Kind == engine.OperationSend && !op.Done() {
+		if op.Kind == engineapi.OperationSend && !op.Done() {
 			n++
 		}
 	}
@@ -893,7 +894,7 @@ func (m *Engine) Subscribe(sink EventSink) (string, error) {
 			ev, err := sub.Next(ctx)
 			if err != nil {
 				var ee *engine.Error
-				if errors.As(err, &ee) && ee.Code == engine.CodeResyncRequired {
+				if errors.As(err, &ee) && ee.Code == engineapi.CodeResyncRequired {
 					if sink != nil {
 						sink.OnResyncRequired("events_overflow")
 					}
@@ -915,10 +916,10 @@ func (m *Engine) Subscribe(sink EventSink) (string, error) {
 
 // ImportText imports UTF-8 plain text (and optional HTML) into Engine and returns a ContentHandle JSON.
 func (m *Engine) ImportText(text string, html string, obsKey string) (string, error) {
-	var reps []engine.RepresentationInput
+	var reps []engineapi.RepresentationInput
 	if text != "" {
 		b := []byte(text)
-		reps = append(reps, engine.RepresentationInput{
+		reps = append(reps, engineapi.RepresentationInput{
 			MIME:   engine.MimeText,
 			Size:   int64(len(b)),
 			Reader: bytes.NewReader(b),
@@ -926,13 +927,13 @@ func (m *Engine) ImportText(text string, html string, obsKey string) (string, er
 	}
 	if html != "" {
 		b := []byte(html)
-		reps = append(reps, engine.RepresentationInput{
+		reps = append(reps, engineapi.RepresentationInput{
 			MIME:   engine.MimeHTML,
 			Size:   int64(len(b)),
 			Reader: bytes.NewReader(b),
 		})
 	}
-	h, err := m.e.ImportContent(context.Background(), engine.ContentInput{
+	h, err := m.e.ImportContent(context.Background(), engineapi.ContentInput{
 		ObservationKey:  obsKey,
 		Representations: reps,
 	})
@@ -944,15 +945,15 @@ func (m *Engine) ImportText(text string, html string, obsKey string) (string, er
 
 // ImportBytes imports either a representation (when fileName is empty) or an owned file (when fileName is non-empty).
 func (m *Engine) ImportBytes(mime string, fileName string, data []byte) (string, error) {
-	in := engine.ContentInput{}
+	in := engineapi.ContentInput{}
 	if strings.TrimSpace(fileName) == "" {
-		in.Representations = []engine.RepresentationInput{{
+		in.Representations = []engineapi.RepresentationInput{{
 			MIME:   mime,
 			Size:   int64(len(data)),
 			Reader: bytes.NewReader(data),
 		}}
 	} else {
-		in.Files = []engine.FileInput{{
+		in.Files = []engineapi.FileInput{{
 			Name:   fileName,
 			MIME:   mime,
 			Size:   int64(len(data)),
@@ -971,7 +972,7 @@ func (m *Engine) ImportFileSource(displayName string, mime string, copyIntoEngin
 	if opener == nil {
 		return "", wrapErr(errors.New("file opener is nil"))
 	}
-	fi := engine.FileInput{
+	fi := engineapi.FileInput{
 		Name: displayName,
 		MIME: mime,
 		Size: opener.Size(),
@@ -988,8 +989,8 @@ func (m *Engine) ImportFileSource(displayName string, mime string, copyIntoEngin
 	} else {
 		fi.Source = &bridgedFileSource{opener: opener}
 	}
-	h, err := m.e.ImportContent(context.Background(), engine.ContentInput{
-		Files: []engine.FileInput{fi},
+	h, err := m.e.ImportContent(context.Background(), engineapi.ContentInput{
+		Files: []engineapi.FileInput{fi},
 	})
 	if err != nil {
 		return "", wrapErr(err)
@@ -999,7 +1000,7 @@ func (m *Engine) ImportFileSource(displayName string, mime string, copyIntoEngin
 
 // RetainContent creates a new lease for live content ID.
 func (m *Engine) RetainContent(contentID string) (string, error) {
-	h, err := m.e.RetainContent(context.Background(), engine.ContentID(contentID))
+	h, err := m.e.RetainContent(context.Background(), engineapi.ContentID(contentID))
 	if err != nil {
 		return "", wrapErr(err)
 	}
@@ -1008,7 +1009,7 @@ func (m *Engine) RetainContent(contentID string) (string, error) {
 
 // RetainHistoryContent opens a persisted history item for reading and returns a ContentHandle JSON.
 func (m *Engine) RetainHistoryContent(historyID string) (string, error) {
-	h, err := m.e.RetainHistoryContent(context.Background(), engine.HistoryID(historyID))
+	h, err := m.e.RetainHistoryContent(context.Background(), engineapi.HistoryID(historyID))
 	if err != nil {
 		return "", wrapErr(err)
 	}
@@ -1017,7 +1018,7 @@ func (m *Engine) RetainHistoryContent(historyID string) (string, error) {
 
 // RetainHistoryForSend opens a persisted history item for explicit resending while enforcing processor sync policies.
 func (m *Engine) RetainHistoryForSend(historyID string) (string, error) {
-	h, err := m.e.RetainHistoryForSend(context.Background(), engine.HistoryID(historyID))
+	h, err := m.e.RetainHistoryForSend(context.Background(), engineapi.HistoryID(historyID))
 	if err != nil {
 		return "", wrapErr(err)
 	}
@@ -1026,7 +1027,7 @@ func (m *Engine) RetainHistoryForSend(historyID string) (string, error) {
 
 // OpenPart opens a leased part for chunked streaming.
 func (m *Engine) OpenPart(leaseID string, partID string) (*ContentStream, error) {
-	r, err := m.e.ReadContent(context.Background(), engine.LeaseID(leaseID), engine.PartID(partID))
+	r, err := m.e.ReadContent(context.Background(), engineapi.LeaseID(leaseID), engineapi.PartID(partID))
 	if err != nil {
 		return nil, wrapErr(err)
 	}
@@ -1050,7 +1051,7 @@ func (m *Engine) ReadLeasedText(leaseID string, partID string, maxBytes int) (st
 	if maxBytes > 16<<20 {
 		maxBytes = 16 << 20
 	}
-	rd, err := m.e.ReadContent(context.Background(), engine.LeaseID(leaseID), engine.PartID(partID))
+	rd, err := m.e.ReadContent(context.Background(), engineapi.LeaseID(leaseID), engineapi.PartID(partID))
 	if err != nil {
 		return "", wrapErr(err)
 	}
@@ -1091,7 +1092,7 @@ func readBoundedUTF8(r io.Reader, maxBytes int) (string, bool, error) {
 
 // ReadHistoryTextPreview reads bounded text/plain and optional text/html previews and immediately releases its lease.
 func (m *Engine) ReadHistoryTextPreview(historyID string, maxBytes int) (string, error) {
-	h, err := m.e.RetainHistoryContent(context.Background(), engine.HistoryID(historyID))
+	h, err := m.e.RetainHistoryContent(context.Background(), engineapi.HistoryID(historyID))
 	if err != nil {
 		return "", wrapErr(err)
 	}
@@ -1099,7 +1100,7 @@ func (m *Engine) ReadHistoryTextPreview(historyID string, maxBytes int) (string,
 
 	out := textPreviewDTO{}
 	for _, p := range h.Content.Parts {
-		if p.Kind != engine.PartRepresentation {
+		if p.Kind != engineapi.PartRepresentation {
 			continue
 		}
 		if p.MIME != engine.MimeText && p.MIME != engine.MimeHTML {
@@ -1137,16 +1138,16 @@ func (m *Engine) ReadHistoryFullText(historyID string, maxBytes int) (string, er
 
 // ExportHistoryPartToFile exports the first matching part of a history record (by MIME prefix or exact MIME) to destPath and releases its lease.
 func (m *Engine) ExportHistoryPartToFile(historyID string, mimePrefix string, destPath string) (string, error) {
-	h, err := m.e.RetainHistoryContent(context.Background(), engine.HistoryID(historyID))
+	h, err := m.e.RetainHistoryContent(context.Background(), engineapi.HistoryID(historyID))
 	if err != nil {
 		return "", wrapErr(err)
 	}
 	defer func() { _ = m.e.ReleaseContent(context.Background(), h.LeaseID) }()
 
-	var chosen *engine.PartDescriptor
+	var chosen *engineapi.PartDescriptor
 	for i := range h.Content.Parts {
 		p := &h.Content.Parts[i]
-		if mimePrefix == "" || strings.HasPrefix(p.MIME, mimePrefix) || (mimePrefix == "file" && p.Kind == engine.PartFile) {
+		if mimePrefix == "" || strings.HasPrefix(p.MIME, mimePrefix) || (mimePrefix == "file" && p.Kind == engineapi.PartFile) {
 			chosen = p
 			break
 		}
@@ -1172,18 +1173,18 @@ func (m *Engine) ExportHistoryPartToFile(historyID string, mimePrefix string, de
 
 // ReleaseContent releases a LeaseID idempotently.
 func (m *Engine) ReleaseContent(leaseID string) error {
-	return wrapErr(m.e.ReleaseContent(context.Background(), engine.LeaseID(leaseID)))
+	return wrapErr(m.e.ReleaseContent(context.Background(), engineapi.LeaseID(leaseID)))
 }
 
 // ---- Submission & History ----
 
 type commitReqDTO struct {
-	CancelOnContext bool              `json:"cancel_on_context"`
-	RequestID       engine.RequestID  `json:"request_id"`
-	LeaseID         engine.LeaseID    `json:"lease_id"`
-	BackendIDs      []engine.PluginID `json:"backend_ids,omitempty"`
-	DeviceIDs       []engine.DeviceID `json:"device_ids,omitempty"`
-	LocalOnly       bool              `json:"local_only,omitempty"`
+	CancelOnContext bool                 `json:"cancel_on_context"`
+	RequestID       engineapi.RequestID  `json:"request_id"`
+	LeaseID         engineapi.LeaseID    `json:"lease_id"`
+	BackendIDs      []engineapi.PluginID `json:"backend_ids,omitempty"`
+	DeviceIDs       []engineapi.DeviceID `json:"device_ids,omitempty"`
+	LocalOnly       bool                 `json:"local_only,omitempty"`
 }
 
 // CommitContent commits leased content through the pipeline and optionally syncs it.
@@ -1194,11 +1195,11 @@ func (m *Engine) CommitContent(token *CancelToken, reqJSON string) (string, erro
 	}
 	ctx, cancel := withSubmissionToken(token, dto.CancelOnContext)
 	defer cancel()
-	var endTrace func(engine.DiagnosticResult, engine.Code)
+	var endTrace func(engineapi.DiagnosticResult, engineapi.Code)
 	if _, existsErr := m.e.GetSubmission(ctx, dto.RequestID); existsErr != nil {
 		ctx, endTrace = m.diagnostics.controller.StartSubmission(ctx)
 	}
-	res, err := m.e.CommitContent(ctx, engine.CommitRequest{
+	res, err := m.e.CommitContent(ctx, engineapi.CommitRequest{
 		CancelOnContext: dto.CancelOnContext,
 		RequestID:       dto.RequestID,
 		LeaseID:         dto.LeaseID,
@@ -1218,15 +1219,15 @@ func (m *Engine) CommitContent(token *CancelToken, reqJSON string) (string, erro
 // CommitAutomaticText submits a host capture under automatic synchronization policy.
 func (m *Engine) CommitAutomaticText(token *CancelToken, reqJSON string) (string, error) {
 	var dto struct {
-		RequestID engine.RequestID `json:"request_id"`
-		Text      string           `json:"text"`
+		RequestID engineapi.RequestID `json:"request_id"`
+		Text      string              `json:"text"`
 	}
 	if err := json.Unmarshal([]byte(reqJSON), &dto); err != nil {
 		return "", wrapErr(errors.New("invalid automatic text request json"))
 	}
 	ctx, cancel := withToken(token)
 	defer cancel()
-	res, err := m.e.CommitAutomaticText(ctx, engine.AutomaticTextRequest{
+	res, err := m.e.CommitAutomaticText(ctx, engineapi.AutomaticTextRequest{
 		RequestID: dto.RequestID,
 		Text:      dto.Text,
 	})
@@ -1237,11 +1238,11 @@ func (m *Engine) CommitAutomaticText(token *CancelToken, reqJSON string) (string
 }
 
 type resendHistoryReqDTO struct {
-	CancelOnContext bool              `json:"cancel_on_context"`
-	RequestID       engine.RequestID  `json:"request_id"`
-	HistoryID       engine.HistoryID  `json:"history_id"`
-	BackendIDs      []engine.PluginID `json:"backend_ids,omitempty"`
-	DeviceIDs       []engine.DeviceID `json:"device_ids,omitempty"`
+	CancelOnContext bool                 `json:"cancel_on_context"`
+	RequestID       engineapi.RequestID  `json:"request_id"`
+	HistoryID       engineapi.HistoryID  `json:"history_id"`
+	BackendIDs      []engineapi.PluginID `json:"backend_ids,omitempty"`
+	DeviceIDs       []engineapi.DeviceID `json:"device_ids,omitempty"`
 }
 
 // ResendHistoryItem sends the stored record to explicitly selected devices.
@@ -1252,11 +1253,11 @@ func (m *Engine) ResendHistoryItem(token *CancelToken, reqJSON string) (string, 
 	}
 	ctx, cancel := withSubmissionToken(token, dto.CancelOnContext)
 	defer cancel()
-	var endTrace func(engine.DiagnosticResult, engine.Code)
+	var endTrace func(engineapi.DiagnosticResult, engineapi.Code)
 	if _, existsErr := m.e.GetSubmission(ctx, dto.RequestID); existsErr != nil {
 		ctx, endTrace = m.diagnostics.controller.StartSubmission(ctx)
 	}
-	res, err := m.e.SendHistory(ctx, engine.SendHistoryRequest{
+	res, err := m.e.SendHistory(ctx, engineapi.SendHistoryRequest{
 		CancelOnContext: dto.CancelOnContext,
 		RequestID:       dto.RequestID,
 		HistoryID:       dto.HistoryID,
@@ -1274,7 +1275,7 @@ func (m *Engine) ResendHistoryItem(token *CancelToken, reqJSON string) (string, 
 
 // GetSubmission returns the retained submission result for a RequestID.
 func (m *Engine) GetSubmission(requestID string) (string, error) {
-	res, err := m.e.GetSubmission(context.Background(), engine.RequestID(requestID))
+	res, err := m.e.GetSubmission(context.Background(), engineapi.RequestID(requestID))
 	if err != nil {
 		return "", wrapErr(err)
 	}
@@ -1282,12 +1283,12 @@ func (m *Engine) GetSubmission(requestID string) (string, error) {
 }
 
 type historyFilterDTO struct {
-	Kinds           []engine.HistoryKind       `json:"kinds,omitempty"`
-	Tags            []string                   `json:"tags,omitempty"`
-	OriginKinds     []engine.HistoryOriginKind `json:"origin_kinds,omitempty"`
-	DeviceID        engine.DeviceID            `json:"device_id,omitempty"`
-	CreatedFromMs   int64                      `json:"created_from_ms,omitempty"`
-	CreatedBeforeMs int64                      `json:"created_before_ms,omitempty"`
+	Kinds           []engineapi.HistoryKind       `json:"kinds,omitempty"`
+	Tags            []string                      `json:"tags,omitempty"`
+	OriginKinds     []engineapi.HistoryOriginKind `json:"origin_kinds,omitempty"`
+	DeviceID        engineapi.DeviceID            `json:"device_id,omitempty"`
+	CreatedFromMs   int64                         `json:"created_from_ms,omitempty"`
+	CreatedBeforeMs int64                         `json:"created_before_ms,omitempty"`
 }
 
 type listHistoryReqDTO struct {
@@ -1304,10 +1305,10 @@ func (m *Engine) ListHistory(reqJSON string) (string, error) {
 			return "", wrapErr(errors.New("invalid list history json"))
 		}
 	}
-	page, err := m.e.ListHistory(context.Background(), engine.ListHistoryRequest{
+	page, err := m.e.ListHistory(context.Background(), engineapi.ListHistoryRequest{
 		Limit:  dto.Limit,
 		Cursor: dto.Cursor,
-		Filter: engine.HistoryFilter{
+		Filter: engineapi.HistoryFilter{
 			Kinds:           dto.Filter.Kinds,
 			Tags:            dto.Filter.Tags,
 			OriginKinds:     dto.Filter.OriginKinds,
@@ -1324,7 +1325,7 @@ func (m *Engine) ListHistory(reqJSON string) (string, error) {
 
 // GetHistoryItem fetches a single history item's metadata.
 func (m *Engine) GetHistoryItem(historyID string) (string, error) {
-	item, err := m.e.GetItem(context.Background(), engine.HistoryID(historyID))
+	item, err := m.e.GetItem(context.Background(), engineapi.HistoryID(historyID))
 	if err != nil {
 		return "", wrapErr(err)
 	}
@@ -1332,10 +1333,10 @@ func (m *Engine) GetHistoryItem(historyID string) (string, error) {
 }
 
 type updateItemReqDTO struct {
-	ID               engine.HistoryID `json:"id"`
-	ExpectedRevision json.RawMessage  `json:"expected_revision"`
-	Tags             *[]string        `json:"tags,omitempty"`
-	ExpiresAtMs      *int64           `json:"expires_at_ms,omitempty"`
+	ID               engineapi.HistoryID `json:"id"`
+	ExpectedRevision json.RawMessage     `json:"expected_revision"`
+	Tags             *[]string           `json:"tags,omitempty"`
+	ExpiresAtMs      *int64              `json:"expires_at_ms,omitempty"`
 }
 
 // UpdateHistoryItem updates tags or expiry with optimistic revision checking.
@@ -1348,7 +1349,7 @@ func (m *Engine) UpdateHistoryItem(reqJSON string) (string, error) {
 	if err != nil {
 		return "", wrapErr(errors.New("invalid expected_revision"))
 	}
-	item, err := m.e.UpdateItem(context.Background(), engine.UpdateItemRequest{
+	item, err := m.e.UpdateItem(context.Background(), engineapi.UpdateItemRequest{
 		ID:               dto.ID,
 		ExpectedRevision: rev,
 		Tags:             dto.Tags,
@@ -1366,8 +1367,8 @@ func (m *Engine) DeleteHistoryItem(historyID string, expectedRevision string) er
 	if err != nil {
 		return wrapErr(errors.New("invalid expected_revision"))
 	}
-	return wrapErr(m.e.DeleteItem(context.Background(), engine.DeleteItemRequest{
-		ID:               engine.HistoryID(historyID),
+	return wrapErr(m.e.DeleteItem(context.Background(), engineapi.DeleteItemRequest{
+		ID:               engineapi.HistoryID(historyID),
 		ExpectedRevision: rev,
 	}))
 }
@@ -1386,7 +1387,7 @@ func (m *Engine) ListHistoryTags() (string, error) {
 
 // SearchHistory executes a bounded history search query.
 func (m *Engine) SearchHistory(token *CancelToken, reqJSON string) (string, error) {
-	var req engine.HistorySearchRequest
+	var req engineapi.HistorySearchRequest
 	if err := json.Unmarshal([]byte(reqJSON), &req); err != nil {
 		return "", wrapErr(errors.New("invalid search request json"))
 	}
@@ -1401,7 +1402,7 @@ func (m *Engine) SearchHistory(token *CancelToken, reqJSON string) (string, erro
 
 // CountHistorySearches computes prospective counts for typed search queries.
 func (m *Engine) CountHistorySearches(token *CancelToken, reqJSON string) (string, error) {
-	var req engine.HistorySearchCountsRequest
+	var req engineapi.HistorySearchCountsRequest
 	if err := json.Unmarshal([]byte(reqJSON), &req); err != nil {
 		return "", wrapErr(errors.New("invalid count request json"))
 	}
@@ -1433,16 +1434,16 @@ func (m *Engine) ListActions() (string, error) {
 		return "", wrapErr(err)
 	}
 	if acts == nil {
-		acts = []engine.ActionInfo{}
+		acts = []engineapi.ActionInfo{}
 	}
 	return marshalJSON(acts)
 }
 
 type runActionReqDTO struct {
-	CancelOnContext bool             `json:"cancel_on_context"`
-	RequestID       engine.RequestID `json:"request_id"`
-	Key             string           `json:"key"`
-	HistoryID       engine.HistoryID `json:"history_id"`
+	CancelOnContext bool                `json:"cancel_on_context"`
+	RequestID       engineapi.RequestID `json:"request_id"`
+	Key             string              `json:"key"`
+	HistoryID       engineapi.HistoryID `json:"history_id"`
 }
 
 // RunAction executes an action on a stored history item.
@@ -1453,7 +1454,7 @@ func (m *Engine) RunAction(token *CancelToken, reqJSON string) (string, error) {
 	}
 	ctx, cancel := withToken(token)
 	defer cancel()
-	res, err := m.e.RunAction(ctx, engine.RunActionRequest{
+	res, err := m.e.RunAction(ctx, engineapi.RunActionRequest{
 		CancelOnContext: dto.CancelOnContext,
 		RequestID:       dto.RequestID,
 		Key:             dto.Key,
@@ -1468,14 +1469,14 @@ func (m *Engine) RunAction(token *CancelToken, reqJSON string) (string, error) {
 // ---- Clipboard Observe / Apply Anti-Loopback ----
 
 type observeReqDTO struct {
-	Epoch         string             `json:"epoch"`
-	Sequence      json.RawMessage    `json:"sequence"`
-	Mode          engine.ObserveMode `json:"mode"`
-	LeaseID       engine.LeaseID     `json:"lease_id,omitempty"`
-	AppliedToken  engine.ApplyToken  `json:"applied_token,omitempty"`
-	CopyID        string             `json:"copy_id,omitempty"`
-	LocalOnly     bool               `json:"local_only,omitempty"`
-	UserInitiated bool               `json:"user_initiated,omitempty"`
+	Epoch         string                `json:"epoch"`
+	Sequence      json.RawMessage       `json:"sequence"`
+	Mode          engineapi.ObserveMode `json:"mode"`
+	LeaseID       engineapi.LeaseID     `json:"lease_id,omitempty"`
+	AppliedToken  engineapi.ApplyToken  `json:"applied_token,omitempty"`
+	CopyID        string                `json:"copy_id,omitempty"`
+	LocalOnly     bool                  `json:"local_only,omitempty"`
+	UserInitiated bool                  `json:"user_initiated,omitempty"`
 }
 
 // ObserveClipboard reports a baseline or change observation from the host clipboard.
@@ -1494,7 +1495,7 @@ func (m *Engine) ObserveClipboardWithToken(token *CancelToken, reqJSON string) (
 	if err != nil {
 		return "", wrapErr(errors.New("invalid sequence"))
 	}
-	res, err := m.e.ObserveClipboard(token.context(), engine.Observation{
+	res, err := m.e.ObserveClipboard(token.context(), engineapi.Observation{
 		Epoch:           dto.Epoch,
 		Sequence:        seq,
 		Mode:            dto.Mode,
@@ -1516,13 +1517,13 @@ func (m *Engine) ObserveClipboardWithToken(token *CancelToken, reqJSON string) (
 }
 
 type applyReqDTO struct {
-	ReceiptID        engine.ReceiptID `json:"receipt_id"`
-	ExpectedEpoch    string           `json:"expected_epoch"`
-	ExpectedSequence json.RawMessage  `json:"expected_sequence"`
-	Automatic        bool             `json:"automatic,omitempty"`
+	ReceiptID        engineapi.ReceiptID `json:"receipt_id"`
+	ExpectedEpoch    string              `json:"expected_epoch"`
+	ExpectedSequence json.RawMessage     `json:"expected_sequence"`
+	Automatic        bool                `json:"automatic,omitempty"`
 }
 
-func marshalApplyTicket(t engine.ApplyTicket) (string, error) {
+func marshalApplyTicket(t engineapi.ApplyTicket) (string, error) {
 	return marshalJSON(map[string]string{
 		"token":      string(t.Token),
 		"content_id": string(t.ContentID),
@@ -1540,7 +1541,7 @@ func (m *Engine) BeginApply(reqJSON string) (string, error) {
 	if err != nil {
 		return "", wrapErr(errors.New("invalid expected_sequence"))
 	}
-	t, err := m.e.BeginApply(context.Background(), engine.ApplyRequest{
+	t, err := m.e.BeginApply(context.Background(), engineapi.ApplyRequest{
 		ReceiptID:        dto.ReceiptID,
 		ExpectedEpoch:    dto.ExpectedEpoch,
 		ExpectedSequence: seq,
@@ -1562,9 +1563,9 @@ func (m *Engine) BeginApplyHistory(historyID string, expectedEpoch string, expec
 			return "", wrapErr(errors.New("invalid expected_sequence"))
 		}
 	}
-	t, err := m.e.BeginApplyHistory(context.Background(), engine.ApplyHistoryRequest{
+	t, err := m.e.BeginApplyHistory(context.Background(), engineapi.ApplyHistoryRequest{
 		UserRestore:      userRestore,
-		HistoryID:        engine.HistoryID(historyID),
+		HistoryID:        engineapi.HistoryID(historyID),
 		ExpectedEpoch:    expectedEpoch,
 		ExpectedSequence: seq,
 	})
@@ -1575,13 +1576,13 @@ func (m *Engine) BeginApplyHistory(historyID string, expectedEpoch string, expec
 }
 
 type applyResultReqDTO struct {
-	Token           engine.ApplyToken   `json:"token"`
-	Outcome         engine.ApplyOutcome `json:"outcome"`
-	BaselineLeaseID engine.LeaseID      `json:"baseline_lease_id,omitempty"`
-	Epoch           string              `json:"epoch,omitempty"`
-	Sequence        json.RawMessage     `json:"sequence,omitempty"`
-	CopyID          string              `json:"copy_id,omitempty"`
-	ErrorCode       string              `json:"error_code,omitempty"`
+	Token           engineapi.ApplyToken   `json:"token"`
+	Outcome         engineapi.ApplyOutcome `json:"outcome"`
+	BaselineLeaseID engineapi.LeaseID      `json:"baseline_lease_id,omitempty"`
+	Epoch           string                 `json:"epoch,omitempty"`
+	Sequence        json.RawMessage        `json:"sequence,omitempty"`
+	CopyID          string                 `json:"copy_id,omitempty"`
+	ErrorCode       string                 `json:"error_code,omitempty"`
 }
 
 // ReportApplyResult closes an active apply ticket and updates the observation baseline on success.
@@ -1594,7 +1595,7 @@ func (m *Engine) ReportApplyResult(reqJSON string) error {
 	if err != nil {
 		return wrapErr(errors.New("invalid sequence"))
 	}
-	return wrapErr(m.e.ReportApplyResult(context.Background(), engine.ApplyResult{
+	return wrapErr(m.e.ReportApplyResult(context.Background(), engineapi.ApplyResult{
 		Token:           dto.Token,
 		Outcome:         dto.Outcome,
 		BaselineLeaseID: dto.BaselineLeaseID,
@@ -1612,14 +1613,14 @@ func (m *Engine) ListReceived() (string, error) {
 		return "", wrapErr(err)
 	}
 	if rs == nil {
-		rs = []engine.ReceivedContent{}
+		rs = []engineapi.ReceivedContent{}
 	}
 	return marshalJSON(rs)
 }
 
 // DismissReceived removes an entry from the transient received list.
 func (m *Engine) DismissReceived(receiptID string) error {
-	return wrapErr(m.e.DismissReceived(context.Background(), engine.ReceiptID(receiptID)))
+	return wrapErr(m.e.DismissReceived(context.Background(), engineapi.ReceiptID(receiptID)))
 }
 
 // ---- Devices & Pairing ----
@@ -1662,7 +1663,7 @@ func (m *Engine) ExportPairingTicket(token *CancelToken) (string, error) {
 		return "", wrapErr(err)
 	}
 	result := struct {
-		engine.SensitiveTicket
+		engineapi.SensitiveTicket
 		QRPNG string `json:"qr_png,omitempty"`
 	}{SensitiveTicket: t}
 	if png, err := qrcode.Encode(t.Ticket, qrcode.Low, 512); err == nil {
@@ -1672,9 +1673,9 @@ func (m *Engine) ExportPairingTicket(token *CancelToken) (string, error) {
 }
 
 type joinReqDTO struct {
-	BackendID engine.PluginID  `json:"backend_id,omitempty"`
-	RequestID engine.RequestID `json:"request_id"`
-	Code      string           `json:"code"`
+	BackendID engineapi.PluginID  `json:"backend_id,omitempty"`
+	RequestID engineapi.RequestID `json:"request_id"`
+	Code      string              `json:"code"`
 }
 
 // JoinByCode pairs with another device using a 6-digit code and returns its OperationID.
@@ -1685,7 +1686,7 @@ func (m *Engine) JoinByCode(token *CancelToken, reqJSON string) (string, error) 
 	}
 	ctx, cancel := withToken(token)
 	defer cancel()
-	opID, err := m.e.JoinByCode(ctx, engine.JoinRequest{
+	opID, err := m.e.JoinByCode(ctx, engineapi.JoinRequest{
 		BackendID: dto.BackendID,
 		RequestID: dto.RequestID,
 		Code:      dto.Code,
@@ -1697,9 +1698,9 @@ func (m *Engine) JoinByCode(token *CancelToken, reqJSON string) (string, error) 
 }
 
 type joinTicketReqDTO struct {
-	BackendID engine.PluginID  `json:"backend_id,omitempty"`
-	RequestID engine.RequestID `json:"request_id"`
-	Ticket    string           `json:"ticket"`
+	BackendID engineapi.PluginID  `json:"backend_id,omitempty"`
+	RequestID engineapi.RequestID `json:"request_id"`
+	Ticket    string              `json:"ticket"`
 }
 
 // JoinByTicket pairs with another device using an exported pairing ticket and returns its OperationID.
@@ -1710,7 +1711,7 @@ func (m *Engine) JoinByTicket(token *CancelToken, reqJSON string) (string, error
 	}
 	ctx, cancel := withToken(token)
 	defer cancel()
-	opID, err := m.e.JoinByTicket(ctx, engine.JoinTicketRequest{
+	opID, err := m.e.JoinByTicket(ctx, engineapi.JoinTicketRequest{
 		BackendID: dto.BackendID,
 		RequestID: dto.RequestID,
 		Ticket:    dto.Ticket,
@@ -1723,7 +1724,7 @@ func (m *Engine) JoinByTicket(token *CancelToken, reqJSON string) (string, error
 
 // GetOperation returns an operation's current state JSON.
 func (m *Engine) GetOperation(opID string) (string, error) {
-	op, err := m.e.GetOperation(context.Background(), engine.OperationID(opID))
+	op, err := m.e.GetOperation(context.Background(), engineapi.OperationID(opID))
 	if err != nil {
 		return "", wrapErr(err)
 	}
@@ -1744,7 +1745,7 @@ func (m *Engine) ListOperations() (string, error) {
 
 // DiscardReceive cancels an in-flight inbound peer receive operation.
 func (m *Engine) DiscardReceive(opID string) error {
-	if err := m.e.DiscardReceive(context.Background(), engine.OperationID(opID)); err != nil {
+	if err := m.e.DiscardReceive(context.Background(), engineapi.OperationID(opID)); err != nil {
 		return wrapErr(err)
 	}
 	return nil
@@ -1757,7 +1758,7 @@ func (m *Engine) ListDevices() (string, error) {
 		return "", wrapErr(err)
 	}
 	if ds == nil {
-		ds = []engine.Device{}
+		ds = []engineapi.Device{}
 	}
 	return marshalJSON(ds)
 }
@@ -1780,11 +1781,11 @@ func (m *Engine) ApproveDevice(reqJSON string) (string, error) {
 	if err := json.Unmarshal([]byte(reqJSON), &dto); err != nil {
 		return "", wrapErr(errors.New("invalid approve device json"))
 	}
-	bindings := make([]engine.BindingRequest, len(dto.Bindings))
+	bindings := make([]engineapi.BindingRequest, len(dto.Bindings))
 	for i, b := range dto.Bindings {
-		bindings[i] = engine.BindingRequest{ID: b.ID, ExpectedRevision: b.ExpectedRevision}
+		bindings[i] = engineapi.BindingRequest{ID: b.ID, ExpectedRevision: b.ExpectedRevision}
 	}
-	d, err := m.e.ApproveDevice(context.Background(), engine.ApproveDeviceRequest{
+	d, err := m.e.ApproveDevice(context.Background(), engineapi.ApproveDeviceRequest{
 		ID:                  dto.ID,
 		ExpectedRevision:    dto.ExpectedRevision,
 		ExpectedFingerprint: dto.ExpectedFingerprint,
@@ -1808,7 +1809,7 @@ func (m *Engine) RenameDevice(reqJSON string) (string, error) {
 	if err := json.Unmarshal([]byte(reqJSON), &dto); err != nil {
 		return "", wrapErr(errors.New("invalid rename device json"))
 	}
-	d, err := m.e.RenameDevice(context.Background(), engine.RenameDeviceRequest{
+	d, err := m.e.RenameDevice(context.Background(), engineapi.RenameDeviceRequest{
 		ID:               dto.ID,
 		ExpectedRevision: dto.ExpectedRevision,
 		Name:             dto.Name,
@@ -1831,7 +1832,7 @@ func (m *Engine) SetBindingSync(reqJSON string) (string, error) {
 	if err := json.Unmarshal([]byte(reqJSON), &dto); err != nil {
 		return "", wrapErr(errors.New("invalid set binding sync json"))
 	}
-	b, err := m.e.SetBindingSync(context.Background(), engine.SetBindingSyncRequest{
+	b, err := m.e.SetBindingSync(context.Background(), engineapi.SetBindingSyncRequest{
 		ID:               dto.ID,
 		ExpectedRevision: dto.ExpectedRevision,
 		Enabled:          dto.Enabled,
@@ -1844,7 +1845,7 @@ func (m *Engine) SetBindingSync(reqJSON string) (string, error) {
 
 // UnpairDevice revokes trust in a device and removes all paths to it.
 func (m *Engine) UnpairDevice(deviceID string, expectedRevision int64) error {
-	return wrapErr(m.e.UnpairDevice(context.Background(), engine.UnpairDeviceRequest{
+	return wrapErr(m.e.UnpairDevice(context.Background(), engineapi.UnpairDeviceRequest{
 		ID:               deviceID,
 		ExpectedRevision: expectedRevision,
 	}))
@@ -1857,15 +1858,15 @@ func (m *Engine) ListCandidates() (string, error) {
 		return "", wrapErr(err)
 	}
 	if cs == nil {
-		cs = []engine.Candidate{}
+		cs = []engineapi.Candidate{}
 	}
 	return marshalJSON(cs)
 }
 
 type pairCandidateReqDTO struct {
-	RequestID engine.RequestID `json:"request_id"`
-	DeviceID  string           `json:"device_id"`
-	BackendID engine.PluginID  `json:"backend_id"`
+	RequestID engineapi.RequestID `json:"request_id"`
+	DeviceID  string              `json:"device_id"`
+	BackendID engineapi.PluginID  `json:"backend_id"`
 }
 
 // PairCandidate initiates pairing with a suggested candidate device.
@@ -1874,7 +1875,7 @@ func (m *Engine) PairCandidate(reqJSON string) (string, error) {
 	if err := json.Unmarshal([]byte(reqJSON), &dto); err != nil {
 		return "", wrapErr(errors.New("invalid pair candidate json"))
 	}
-	opID, err := m.e.PairCandidate(context.Background(), engine.PairCandidateRequest{
+	opID, err := m.e.PairCandidate(context.Background(), engineapi.PairCandidateRequest{
 		RequestID: dto.RequestID,
 		DeviceID:  dto.DeviceID,
 		BackendID: dto.BackendID,

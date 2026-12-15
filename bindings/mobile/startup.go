@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/observability"
 )
 
@@ -44,5 +45,5 @@ func (s *Startup) Finish(code string) {
 		s.attempt.Finish(nil)
 		return
 	}
-	s.attempt.Finish(&engine.Error{Code: engine.Code(code)})
+	s.attempt.Finish(&engine.Error{Code: engineapi.Code(code)})
 }

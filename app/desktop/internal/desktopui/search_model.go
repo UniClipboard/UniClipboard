@@ -11,7 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 )
 
@@ -418,7 +418,7 @@ type historySearchPresentation struct {
 func (d *viewState) historySearchPresentation() historySearchPresentation {
 	s := &d.search
 	var suggestions []desktopkit.SearchSuggestion
-	var prospective []engine.HistorySearchQuery
+	var prospective []engineapi.HistorySearchQuery
 	previous := ""
 	for _, candidate := range s.options {
 		trial := *d
@@ -757,7 +757,7 @@ func filterPopoverTimes() [][2]string {
 	return [][2]string{{"today", "今天"}, {"yesterday", "昨天"}, {"last_7d", "最近 7 天"}, {"last_30d", "最近 30 天"}}
 }
 
-func (d *viewState) filterPopoverTrialQuery(dim, val string) engine.HistorySearchQuery {
+func (d *viewState) filterPopoverTrialQuery(dim, val string) engineapi.HistorySearchQuery {
 	trial := *d
 	switch dim {
 	case "favorite":
@@ -778,8 +778,8 @@ func (d *viewState) filterPopoverTrialQuery(dim, val string) engine.HistorySearc
 	return trial.historySearchQuery()
 }
 
-func (d *viewState) filterPopoverProspectiveQueries() []engine.HistorySearchQuery {
-	var queries []engine.HistorySearchQuery
+func (d *viewState) filterPopoverProspectiveQueries() []engineapi.HistorySearchQuery {
+	var queries []engineapi.HistorySearchQuery
 	queries = append(queries, d.filterPopoverTrialQuery("favorite", "1"))
 	for _, k := range d.filterPopoverKinds() {
 		queries = append(queries, d.filterPopoverTrialQuery("type", k))

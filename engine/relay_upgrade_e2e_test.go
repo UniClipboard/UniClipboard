@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/plugins/tailcat"
 	"github.com/uniclipboard/unic/internal/relayserver"
 	"github.com/uniclipboard/unic/internal/sqldb"
@@ -54,13 +55,13 @@ PRAGMA user_version = 9;`,
 			sender := start("desktop", senderDir, false)
 			receiver := start("phone", receiverDir, false)
 			senderID, receiverID := pairAndConnect(t, sender, receiver)
-			waitForRelayUpgradeBinding(t, sender, receiverID, engine.Connected)
+			waitForRelayUpgradeBinding(t, sender, receiverID, engineapi.Connected)
 
 			// Keep a received history record and the saved route on the profile
 			// being upgraded. Both belong to the same existing device binding.
 			const beforeText = "relay-upgrade-existing-history"
 			sendDiagnosticText(ctx, t, receiver, senderID, "before-upgrade", beforeText,
-				engine.TargetSent, engine.ReceiptStageRemoteReceived)
+				engineapi.TargetSent, engineapi.ReceiptStageRemoteReceived)
 			beforeID := waitForHistoryText(t, sender, receiverID, beforeText, 1)
 			if fixture.prepare != "" {
 				if err := sender.Close(ctx); err != nil {
@@ -70,7 +71,7 @@ PRAGMA user_version = 9;`,
 				// Start without P2P to prove the saved route is readable before
 				// a new exchange could replace it.
 				sender = start("desktop", senderDir, true)
-				waitForRelayUpgradeBinding(t, sender, receiverID, engine.Disconnected)
+				waitForRelayUpgradeBinding(t, sender, receiverID, engineapi.Disconnected)
 				if got := waitForHistoryText(t, sender, receiverID, beforeText, 1); got != beforeID {
 					t.Fatal("upgrade changed the existing history record")
 				}
@@ -78,16 +79,16 @@ PRAGMA user_version = 9;`,
 					t.Fatal(err)
 				}
 				sender = start("desktop", senderDir, false)
-				waitForRelayUpgradeBinding(t, sender, receiverID, engine.Connected)
+				waitForRelayUpgradeBinding(t, sender, receiverID, engineapi.Connected)
 				waitForRelayUpgradeExchange(t, senderDir)
 			}
 
 			if err := receiver.Close(ctx); err != nil {
 				t.Fatal(err)
 			}
-			waitForRelayUpgradeBinding(t, sender, receiverID, engine.Disconnected)
+			waitForRelayUpgradeBinding(t, sender, receiverID, engineapi.Disconnected)
 			const offlineText = "relay-upgrade-offline-delivery"
-			sendRelayDiagnosticText(t, ctx, sender, receiverID, "after-upgrade", offlineText, engine.TargetSent)
+			sendRelayDiagnosticText(ctx, t, sender, receiverID, "after-upgrade", offlineText, engineapi.TargetSent)
 			if got := relay.ActiveTransferCount(); got != 1 {
 				t.Fatalf("pending Relay transfers = %d, want 1", got)
 			}
@@ -122,7 +123,7 @@ func relayUpgradeDataDir(t *testing.T) string {
 	return dir
 }
 
-func waitForRelayUpgradeBinding(t *testing.T, eng *engine.Engine, peerID string, connection engine.Connection) {
+func waitForRelayUpgradeBinding(t *testing.T, eng *engine.Engine, peerID string, connection engineapi.Connection) {
 	t.Helper()
 	waitUntil(t, 5*time.Second, "paired device and readable Relay route ("+string(connection)+")", func() bool {
 		devices, err := eng.ListDevices(t.Context())
@@ -130,7 +131,7 @@ func waitForRelayUpgradeBinding(t *testing.T, eng *engine.Engine, peerID string,
 			return false
 		}
 		b := devices[0].Bindings[0]
-		return b.State == engine.BindingAuthorized && b.Connection == connection && b.RelayRouteReady
+		return b.State == engineapi.BindingAuthorized && b.Connection == connection && b.RelayRouteReady
 	})
 }
 

@@ -9,7 +9,7 @@ import (
 
 	"modernc.org/libc"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/procmetrics"
 )
 
@@ -33,9 +33,9 @@ func (n *Node) startIdleHeapRelease(ctx context.Context) {
 	n.wg.Go(func() { n.releaseIdleHeap(ctx) })
 }
 
-func (n *Node) noteHeapActivity(kind engine.EventKind) {
+func (n *Node) noteHeapActivity(kind engineapi.EventKind) {
 	switch kind {
-	case engine.EventDevices, engine.EventOperations, engine.EventHistory, engine.EventApply, engine.EventReceived:
+	case engineapi.EventDevices, engineapi.EventOperations, engineapi.EventHistory, engineapi.EventApply, engineapi.EventReceived:
 		n.scheduleHeapRelease()
 	}
 }
@@ -112,7 +112,7 @@ func (n *Node) canReleaseHeap(ctx context.Context) bool {
 		return false
 	}
 	for _, op := range ops {
-		if (op.Kind == engine.OperationSend || op.Kind == engine.OperationReceive) && !op.Done() {
+		if (op.Kind == engineapi.OperationSend || op.Kind == engineapi.OperationReceive) && !op.Done() {
 			return false
 		}
 	}

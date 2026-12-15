@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
@@ -19,10 +20,10 @@ type Remote struct {
 	readResult  localReadResult
 }
 
-type localImport func(context.Context, string, engine.ContentInput) (engine.ContentHandle, error)
+type localImport func(context.Context, string, engineapi.ContentInput) (engineapi.ContentHandle, error)
 type localReadResult func(context.Context, string, api.DesktopResult) error
 
-func (r *Remote) RecordCaptureBlock(ctx context.Context, rep engine.CaptureBlockReport) (string, error) {
+func (r *Remote) RecordCaptureBlock(ctx context.Context, rep engineapi.CaptureBlockReport) (string, error) {
 	if r.Client == nil {
 		return "", nil
 	}
@@ -36,14 +37,14 @@ func (r *Remote) call(ctx context.Context, m string, in, out any) error {
 	defer cancel()
 	return r.Client.AdapterCall(request, r.Session, m, in, out)
 }
-func (r *Remote) ImportContent(ctx context.Context, in engine.ContentInput) (out engine.ContentHandle, err error) {
+func (r *Remote) ImportContent(ctx context.Context, in engineapi.ContentInput) (out engineapi.ContentHandle, err error) {
 	if r.importLocal != nil && len(in.Files) == 0 {
 		return r.importLocal(ctx, r.Session, in)
 	}
 	s := clip.Snapshot{CopyID: in.ObservationKey, SourceApplication: in.SourceApplication.Clone()}
 	for _, p := range in.Representations {
 		if p.Size > 64<<20 {
-			return out, &engine.Error{Code: engine.CodeLimitExceeded, Message: "representation too large"}
+			return out, &engine.Error{Code: engineapi.CodeLimitExceeded, Message: "representation too large"}
 		}
 		var b []byte
 		b, err = io.ReadAll(io.LimitReader(p.Reader, p.Size+1))
@@ -51,14 +52,14 @@ func (r *Remote) ImportContent(ctx context.Context, in engine.ContentInput) (out
 			return
 		}
 		if int64(len(b)) != p.Size {
-			return out, &engine.Error{Code: engine.CodeSourceChanged, Message: "representation changed"}
+			return out, &engine.Error{Code: engineapi.CodeSourceChanged, Message: "representation changed"}
 		}
 		s.Parts = append(s.Parts, clip.Part{Format: p.MIME, Data: b})
 	}
 	for _, f := range in.Files {
 		ref, ok := f.Source.(interface{ PersistentRef() string })
 		if !ok {
-			return out, &engine.Error{Code: engine.CodeUnsupported, Message: "adapter files require persistent references"}
+			return out, &engine.Error{Code: engineapi.CodeUnsupported, Message: "adapter files require persistent references"}
 		}
 		s.Files = append(s.Files, clip.File{Name: f.Name, Size: f.Size, Path: ref.PersistentRef()})
 	}
@@ -70,7 +71,7 @@ func (r *Remote) WantsClipboardFileImage(ctx context.Context) (bool, error) {
 	err := r.call(ctx, "wants-file-image", nil, &wanted)
 	return wanted, err
 }
-func (r *Remote) ReadContent(ctx context.Context, l engine.LeaseID, p engine.PartID) (io.ReadCloser, error) {
+func (r *Remote) ReadContent(ctx context.Context, l engineapi.LeaseID, p engineapi.PartID) (io.ReadCloser, error) {
 	return r.Client.AdapterContent(ctx, r.Session, l, p)
 }
 
@@ -203,7 +204,7 @@ func runRemoteSession(ctx context.Context, c *api.Client, b Board, session strin
 	heart := r.startHeartbeat(run, stop)
 	// Establish the real baseline before accepting commands.
 	readyOK := false
-	var oldReceipts []engine.ReceiptID
+	var oldReceipts []engineapi.ReceiptID
 	if waitForBaseline(run, cb) && r.call(run, "ready", nil, &oldReceipts) == nil {
 		readyOK = true
 		// Startup was acknowledged. Future reconnects are not new launches,
@@ -227,14 +228,14 @@ func runRemoteSession(ctx context.Context, c *api.Client, b Board, session strin
 	return readyOK && time.Since(startedAt) >= time.Second
 }
 
-func remoteHostCapabilities(b Board, hasLocalImport bool) engine.HostCapabilities {
-	caps := engine.HostCapabilities{
+func remoteHostCapabilities(b Board, hasLocalImport bool) engineapi.HostCapabilities {
+	caps := engineapi.HostCapabilities{
 		ReadFormats:  []string{engine.MimeText, engine.MimeHTML, engine.MimePNG},
 		WriteFormats: []string{engine.MimeText, engine.MimeHTML, engine.MimePNG},
 		ReadFiles:    true,
 		WriteFiles:   true,
-		Observe:      engine.AbilityAvailable,
-		Apply:        engine.AbilityAvailable,
+		Observe:      engineapi.AbilityAvailable,
+		Apply:        engineapi.AbilityAvailable,
 	}
 	if hasLocalImport && supportsOriginalImageRead(b) {
 		caps.ReadFormats = append(caps.ReadFormats, clip.TIFF, clip.JPEG, clip.WebP, clip.GIF, clip.HEIC, clip.HEIF)
@@ -289,13 +290,13 @@ func (r *Remote) runCommands(ctx context.Context, cb *Clipboard) {
 		case "restore":
 			result.Restore, err = cb.RestoreHistory(ctx, cmd.HistoryID, cmd.RequestID)
 		default:
-			err = &engine.Error{Code: engine.CodeUnsupported, Message: "unknown desktop command"}
+			err = &engine.Error{Code: engineapi.CodeUnsupported, Message: "unknown desktop command"}
 		}
 		if err != nil {
 			if ee, ok := errors.AsType[*engine.Error](err); ok {
 				result.Error = ee
 			} else {
-				result.Error = &engine.Error{Code: engine.CodeUnavailable, Message: "clipboard operation failed"}
+				result.Error = &engine.Error{Code: engineapi.CodeUnavailable, Message: "clipboard operation failed"}
 			}
 		}
 		if cmd.Kind == "read" && r.readResult != nil {
@@ -309,40 +310,40 @@ func (r *Remote) runCommands(ctx context.Context, cb *Clipboard) {
 	}
 }
 
-func (r *Remote) RetainContent(ctx context.Context, id engine.ContentID) (out engine.ContentHandle, err error) {
+func (r *Remote) RetainContent(ctx context.Context, id engineapi.ContentID) (out engineapi.ContentHandle, err error) {
 	err = r.call(ctx, "retain", id, &out)
 	return
 }
 
-func (r *Remote) ReleaseContent(ctx context.Context, id engine.LeaseID) error {
+func (r *Remote) ReleaseContent(ctx context.Context, id engineapi.LeaseID) error {
 	return r.call(ctx, "release", id, nil)
 }
 
-func (r *Remote) ObserveClipboard(ctx context.Context, v engine.Observation) (out engine.ObservationResult, err error) {
+func (r *Remote) ObserveClipboard(ctx context.Context, v engineapi.Observation) (out engineapi.ObservationResult, err error) {
 	err = r.call(ctx, "observe", v, &out)
 	return
 }
 
-func (r *Remote) BeginApply(ctx context.Context, v engine.ApplyRequest) (out engine.ApplyTicket, err error) {
+func (r *Remote) BeginApply(ctx context.Context, v engineapi.ApplyRequest) (out engineapi.ApplyTicket, err error) {
 	err = r.call(ctx, "apply", v, &out)
 	return
 }
 
-func (r *Remote) BeginApplyHistory(ctx context.Context, v engine.ApplyHistoryRequest) (out engine.ApplyTicket, err error) {
+func (r *Remote) BeginApplyHistory(ctx context.Context, v engineapi.ApplyHistoryRequest) (out engineapi.ApplyTicket, err error) {
 	err = r.call(ctx, "apply-history", v, &out)
 	return
 }
 
-func (r *Remote) ReportApplyResult(ctx context.Context, v engine.ApplyResult) error {
+func (r *Remote) ReportApplyResult(ctx context.Context, v engineapi.ApplyResult) error {
 	return r.call(ctx, "report", v, nil)
 }
 
-func (r *Remote) ListReceived(ctx context.Context) (out []engine.ReceivedContent, err error) {
+func (r *Remote) ListReceived(ctx context.Context) (out []engineapi.ReceivedContent, err error) {
 	err = r.call(ctx, "received", nil, &out)
 	return
 }
 
-func (r *Remote) DismissReceived(ctx context.Context, id engine.ReceiptID) error {
+func (r *Remote) DismissReceived(ctx context.Context, id engineapi.ReceiptID) error {
 	return r.call(ctx, "dismiss", id, nil)
 }
 
@@ -350,41 +351,41 @@ func (r *Remote) ReconcileClipboardFiles(ctx context.Context, v []string) error 
 	return r.call(ctx, "reconcile", v, nil)
 }
 
-func (r *Remote) SubmitContent(ctx context.Context, v engine.SubmitRequest) (out engine.OperationID, err error) {
+func (r *Remote) SubmitClipboard(ctx context.Context, v api.AdapterSubmit) (out engineapi.OperationID, err error) {
 	err = r.call(ctx, "submit", v, &out)
 	return
 }
 
-func (r *Remote) SyncRestoredHistory(ctx context.Context, token engine.ApplyToken, lease engine.LeaseID) (out engine.RestoreSyncResult, err error) {
+func (r *Remote) SyncRestoredHistory(ctx context.Context, token engineapi.ApplyToken, lease engineapi.LeaseID) (out engineapi.RestoreSyncResult, err error) {
 	err = r.call(ctx, "restore-sync", struct {
-		Token engine.ApplyToken
-		Lease engine.LeaseID
+		Token engineapi.ApplyToken
+		Lease engineapi.LeaseID
 	}{token, lease}, &out)
 	return
 }
 
-func (r *Remote) LocalFilePath(ctx context.Context, lease engine.LeaseID, part engine.PartID) (out string, err error) {
+func (r *Remote) LocalFilePath(ctx context.Context, lease engineapi.LeaseID, part engineapi.PartID) (out string, err error) {
 	err = r.call(ctx, "path", struct {
-		Lease engine.LeaseID
-		Part  engine.PartID
+		Lease engineapi.LeaseID
+		Part  engineapi.PartID
 	}{lease, part}, &out)
 	return
 }
 
-func (r *Remote) FileReference(ctx context.Context, lease engine.LeaseID, part engine.PartID) (out string, err error) {
+func (r *Remote) FileReference(ctx context.Context, lease engineapi.LeaseID, part engineapi.PartID) (out string, err error) {
 	err = r.call(ctx, "reference", struct {
-		Lease engine.LeaseID
-		Part  engine.PartID
+		Lease engineapi.LeaseID
+		Part  engineapi.PartID
 	}{lease, part}, &out)
 	return
 }
 
-func (r *Remote) DirectoryPaths(ctx context.Context, l engine.LeaseID) (out []string, err error) {
+func (r *Remote) DirectoryPaths(ctx context.Context, l engineapi.LeaseID) (out []string, err error) {
 	err = r.call(ctx, "tree-paths", l, &out)
 	return
 }
 
-func (r *Remote) DirectoryReferences(ctx context.Context, l engine.LeaseID) (out []string, err error) {
+func (r *Remote) DirectoryReferences(ctx context.Context, l engineapi.LeaseID) (out []string, err error) {
 	err = r.call(ctx, "tree-references", l, &out)
 	return
 }

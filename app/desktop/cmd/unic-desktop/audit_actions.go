@@ -13,12 +13,12 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui"
 	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
 func bindAuditActions(screen *desktopui.Desktop, client *api.Client, language func() string) {
-	screen.SetAuditExporter(func(ctx context.Context, format string, query engine.AuditListQuery) (string, error) {
+	screen.SetAuditExporter(func(ctx context.Context, format string, query engineapi.AuditListQuery) (string, error) {
 		selected, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
 			Title:       i18n.Translate(language(), "导出审计日志"),
 			DefaultPath: "unic-audit-" + time.Now().UTC().Format("20060102T150405Z") + "." + format,
@@ -31,7 +31,7 @@ func bindAuditActions(screen *desktopui.Desktop, client *api.Client, language fu
 	})
 }
 
-func exportAuditToPath(ctx context.Context, client *api.Client, selected, format string, query engine.AuditListQuery) (string, error) {
+func exportAuditToPath(ctx context.Context, client *api.Client, selected, format string, query engineapi.AuditListQuery) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}

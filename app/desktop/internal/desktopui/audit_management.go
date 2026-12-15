@@ -9,11 +9,11 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
 type auditManagementState struct {
-	export                               func(context.Context, string, engine.AuditListQuery) (string, error)
+	export                               func(context.Context, string, engineapi.AuditListQuery) (string, error)
 	exportOpen, retentionOpen, clearOpen *ui.Signal[bool]
 	exportSince, writeSince              time.Time
 	format, scope, retention             *ui.Signal[string]
@@ -37,7 +37,7 @@ func (m *auditManagementState) dialogOpen() bool {
 
 // SetAuditExporter binds the Desktop-owned save dialog and destination writer.
 // The callback runs on a worker. An empty path indicates cancellation.
-func (s *Desktop) SetAuditExporter(export func(context.Context, string, engine.AuditListQuery) (string, error)) {
+func (s *Desktop) SetAuditExporter(export func(context.Context, string, engineapi.AuditListQuery) (string, error)) {
 	s.d.audit.management.export = export
 }
 
@@ -175,7 +175,7 @@ func (d *viewState) exportAudit() {
 	query := d.auditQuery()
 	query.Limit = 0
 	if m.scope.Peek() == "selected" && d.audit.selectedID != "" {
-		query = engine.AuditListQuery{TraceID: d.audit.selectedID}
+		query = engineapi.AuditListQuery{TraceID: d.audit.selectedID}
 	}
 	m.exportSince = time.Now()
 	l.scheduleWake(d)
@@ -234,8 +234,8 @@ func (d *viewState) clearAudit() {
 			d.audit.perf.loadingSince = time.Time{}
 			d.audit.perf.lastLoadedAt = time.Time{}
 			d.audit.perf.loaded = false
-			d.audit.perf.data = engine.AuditPluginPerfResult{}
-			d.audit.perf.background = engine.AuditBackgroundPerfResult{}
+			d.audit.perf.data = engineapi.AuditPluginPerfResult{}
+			d.audit.perf.background = engineapi.AuditBackgroundPerfResult{}
 			d.audit.perf.backgroundLoaded = false
 			d.audit.perf.backgroundSelection = ""
 			d.audit.traces = nil
@@ -244,7 +244,7 @@ func (d *viewState) clearAudit() {
 			d.audit.returnTraceID = ""
 			d.selectAuditTrace("")
 			if (d.auditNavValue() == "all" || d.auditNavValue() == "system") && strings.TrimSpace(d.audit.search) == "" && strings.TrimSpace(d.audit.targetFilter) == "" {
-				d.audit.traces = []engine.AuditTraceSummary{receipt.Trace}
+				d.audit.traces = []engineapi.AuditTraceSummary{receipt.Trace}
 				d.selectAuditTrace(receipt.Trace.TraceID)
 				d.audit.detail = &receipt
 				d.audit.detailLoadedID = receipt.Trace.TraceID

@@ -20,6 +20,7 @@ paths:
   - e2e/cli
   - tools/bench
   - tools/docscheck
+  - tools/enginecheck
   - tools/issuebus
 ---
 # 仓库布局与依赖边界
@@ -37,7 +38,7 @@ unic 使用 monorepo：平台无关的 Go 核心位于根目录，各端宿主�
 - `engine.Settings.Validate` validates Engine business settings. `internal/localconfig.Config.Validate` validates host settings and calls it. Engine does not parse TOML or watch configuration files.
 - `app/mac/` 是独立的 Swift Package，保留 SwiftUI 界面与插件设置表单的实验代码，尚未连接 daemon；该客户端路线已取消，停止推进服务接入，现有实验画面不作为最终界面规格。`app/expo/` owns the shared Expo 57 application for Android and iOS, embedding the Go Engine in-process via [`bindings/mobile/`](../../bindings/mobile/engine.go) and the Expo Local Module `app/expo/modules/unic-engine`, with a swappable in-memory demo runtime (`EXPO_PUBLIC_UNIC_RUNTIME=demo`) driving the exact same production UI for UI verification while production bundles strip demo modules at build time. `app/android/` and `app/ios/` retain platform guidance only. Every application directory has its own README and AGENTS.md.
 - Before starting the Engine, the Android host registers a Java network interface provider through the mobile binding. Tailcat reads a fresh interface snapshot from this provider because the Android app sandbox restricts Go's direct interface enumeration.
-- [PR checks](releases.md#pr-check-trigger-boundaries) runs the affected integration checks on the merge preview of each pull request to `main`. For relevant changes, it includes the [macOS unicd memory gate](desktop-benchmark.md#macos-unicd-memory-gate). Full Desktop E2E and native acceptance also run nightly and on demand.
+- [PR checks](releases.md#pr-check-trigger-boundaries) runs the affected integration checks on the merge preview of each pull request to `main`. For relevant changes, it includes the [unified service and Desktop memory checks](desktop-benchmark.md#fixed-native-memory-checks). Full Desktop E2E and native acceptance also run nightly and on demand.
   Product builds and package acceptance use dedicated workflows.
   The repository docs check compares each reviewed page and its tracked paths between the PR branch tip and the merge preview. When `main` changes a tracked path, update the PR branch, review the page again, and wait for the new check before merging, even if the page text is unchanged. After a two-parent merge, the push check accepts the branch tip's verification only if the page and its tracked paths match the merged tree. See the [architecture verification procedure](README.md#verification).
 - `check-expo.yml` verifies mobile bindings, TypeScript, Expo prebuild, and JavaScript bundles on matching PRs. PRs that change Expo, the shared mobile runner or the workflow also run Android demo-shell acceptance. The [mobile E2E runner](../../e2e/mobile/README.md) shares its device configuration with the project MCP server. The Expo controller installs the isolated shell and records source identities and artifact and flow hashes. Full iOS and Android simulator and emulator acceptance runs on matching pushes to `main`, on schedule, and on manual dispatch.
@@ -54,9 +55,58 @@ unic 使用 monorepo：平台无关的 Go 核心位于根目录，各端宿主�
   The `settings-cloud-relay` case starts its short credential expiry window after the first authenticated relay request, so daemon startup cannot consume that window.
   The case publishes simulated fixture changes to the retained view before sampling rendered controls. It checks the switch's disabled state and fixed bounds while provisioning is held.
 
+### Engine state ownership
+
+`engine.New` assembles the services directly. The plugin pipeline processes both captures and receipts and publishes eligible cues. Receive imports LAN roots through Content directly. Submission completes the result
+of a local request. The operations request index retains it. Delivery tracks
+dispatch targets and attempts. Receive owns inbound installation and decides when to acknowledge a transfer.
+Transport selects link evidence and sends acknowledgements. The relay manager
+owns fleet replacement and draining. Receive checks mailbox identity against
+the active fleet. Devices supplies session authority. The originating LAN
+coordinator rechecks policy at publication. Clipboard
+tracks host application tickets and reports. A local commit need not create a dispatch. A receipt does not
+prove a host write. History retention and content lease lifetime are
+separate. See the [pipeline](pipeline.md) and [Engine contract](../contracts/engine-contract.md).
+
+Clipboard constructs one `PeerState` before Receive and Submission. Receive
+uses its checkpoint and application slot. Submission checks echoes against
+the same state. Clipboard sends paste notifications directly to the plugin chain.
+Devices owns both the pairing offer and candidate retry timers.
+
+Runtime coordinates the owners under the lifecycle lock. History owns its
+expiry timer. Clipboard invalidates pending applications and observations on
+suspension. Runtime retires the generation before it cancels work, drains
+commits and stops the relay and enrichment workers. Stop waits for workers
+before stopping timers. Close drains admitted calls and holds the plugin
+change lock through teardown. The plugin manager releases directory locks after
+storage closes. Runtime releases the profile lock last.
+
+The [public data contracts](../contracts/engine-contract.md#public-data-contracts)
+live in `engine/api`. Hosts and Engine services import this package directly for shared types and constants. The root SDK exposes operations and manages resource lifetimes.
+The SDK and services share host capability interfaces for file sources,
+tracing and relay authentication. Hosts own the implementations. The SDK
+adapts callbacks that cross the public error boundary.
+Device operations, content imports, clipboard writes and history queries use the same public inputs
+as callers. The SDK and policy service attach their own validation methods
+to the field layout defined by `api.Settings`. The SDK translates internal
+errors. Each event reader copies queued object references before delivery.
+
+A subscription registers its reader at the revision captured under the runtime
+lock. Operations detaches mutable data before unlock. The SDK then sorts and
+projects those operations, oldest first in state and newest first in lists.
+Each call to `Snapshot` returns an independent copy of the initial state.
+
+Delivery builds a fresh backend list under the runtime
+lock. The SDK returns that list directly. Receive validates the declared parts
+before admission and owns staging. On completion it copies representation
+bytes and records file metadata and paths. The SDK retains the inbox
+methods and translates internal errors.
+
 ## 不变量
 
 - 应用依赖核心，根 `engine/`、`internal/`、`plugin/` 不得依赖任何 `app/*`。
+- Share a data type when the SDK and service agree on its semantics and representation. Keep separate models for distinct lifetimes, protocols, or error visibility. Keep `engine/api` independent of Engine runtime and services. Its direct repository imports are `sourceapp`, `plugin` and `engine/api/directory`. The directory package owns the manifest, decoding and validation rules and has no repository dependencies.
+- `make arch-check BASE=<commit>` compares the public SDK, named type identity and internal dependencies under the default and `unic_e2e` builds. A03 rejects new one-to-one copies of exported `*Request` values from `engine` or `engine/api` into untagged scalar structs with no methods and one internal parameter use. It matches direct conversions and field copies, including named scalar conversions. Existing matches are listed separately. A04 (single-use mappings), A05 (private delegates) and A06 (collection copies followed by allocations sized from the same field) prompt review only. These checks cover the loaded Go files and do not measure runtime cost.
 - Application-specific Desktop packages live in `app/desktop/internal/`. The reusable native control package is `app/desktop/boardui`; it has no Engine or service ownership. Core packages and UI-free commands must not depend on either UI path. Cross-platform business capabilities use the public SDK or protocol. The existing migration exception is root `internal/v1migration/`.
 - `engine` 的传递依赖不得包含应用包、mygo、fsnotify、TOML 解析器、tailcat 会话层 `internal/session` 或传输层 `internal/tcnet`。`engine/boundary_test.go` 检查这条边界；内置后端由宿主显式装配。
 - 系统剪贴板、托盘、GUI、本机 HTTP/socket 服务和配置文件管理属于宿主；核心只接收类型化设置和宿主通过 SDK 提交的观察、应用结果。
@@ -67,8 +117,13 @@ unic 使用 monorepo：平台无关的 Go 核心位于根目录，各端宿主�
 
 | 路径 | 职责 |
 |---|---|
-| `engine/engine.go`、`types.go`、`options.go` | SDK 入口、设置与校验 |
+| [`engine/api/`](../../engine/api/) | Shared IDs, codes, runtime state, settings, operations, clipboard, content, history, actions, plugin configuration and observability data |
+| [`engine/api/devices.go`](../../engine/api/devices.go) | Device snapshots, binding policies, approval inputs, candidates, channels and pairing values |
+| [`engine/api/transfers.go`](../../engine/api/transfers.go) | Plugin instance ID, transport and target enums, backend status, and temporary transfer data |
+| `engine/engine.go`、`types.go`、`options.go` | 公开 SDK 入口、类型转换与各领域服务直接装配 |
+| `engine/internal/`（`runtime`、`events`、`policy`、`operations`、`content`、`observability`、`plugins`、`history`、`devices`、`delivery`、`submission`、`clipboard`、`receive`、`transport`、`transport/{lan,relay}`、`fault`、`ids`） | 单向无环的 Engine 内部单所有者领域模块（由 `tools/enginecheck` 守卫） |
 | `engine/boundary_test.go` | 公开 Engine 的传递依赖边界测试 |
+| [`tools/enginecheck/`](../../tools/enginecheck/) | Compares Engine source trees and reports changes in SDK compatibility, dependencies and redundant request mappings. |
 | `internal/store/`、`identity/`、`wire/`、`clip/` | SQLite、设备身份、线协议与内容模型 |
 | `internal/session/`、`tcnet/`、`rendezvous/`、`plugins/tailcat/` | 内置 tailcat 后端的会话、传输、配对码与装配 |
 | `internal/plugins/`, `internal/luavm/`, `internal/luaplugin/`, `internal/pluginproc/`, `internal/peerbackend/` | Built-in plugins, Lua runtime and plugin adapters |
@@ -86,7 +141,7 @@ unic 使用 monorepo：平台无关的 Go 核心位于根目录，各端宿主�
 | `app/android/`、`app/ios/` | Platform integration guidance; no separate application projects |
 | `e2e/cli/`、`tools/docscheck/` | CLI 多进程端到端验证与文档/知识闭环检查（含 `LESSONS.md` 格式、容量与晋升阈值校验） |
 | `e2e/real/` | Node-configured real-machine CLI testing over local processes and SSH; see [architecture](real-machine-testing.md) |
-| `tools/bench/` | Win/Mac 桌面资源 Benchmark 工具链（`unic-bench` 与 Parallels VM 编排）；see [architecture](desktop-benchmark.md) |
+| `tools/bench/` | Engine, Service, Desktop and Sync measurements through `./bench`, including native Desktop sampling and Parallels orchestration. See [architecture](desktop-benchmark.md) |
 
 ## 规格与背景
 
@@ -245,6 +300,7 @@ View-level E2E verifies mygo input and layout without opening a native app. Nati
 
 ## 缺口
 
+- The [Engine verification record](../exec/archive/0066/0066-engine-verification.md#working-tree-follow-up) tracks outstanding complexity, performance, and external acceptance evidence.
 - The adopted demo supplies desktop composition and interaction. Native visual acceptance and the remaining live capabilities are recorded in the [execution receipt](../exec/desktop-live-data.md).
 - Mobile physical-device synchronization, system credential prompts and Store rollout have separate acceptance gates. See the [mobile completion plan](../exec/0031-mobile-completion-plan.md) and [release architecture](releases.md#mobile-candidates).
 

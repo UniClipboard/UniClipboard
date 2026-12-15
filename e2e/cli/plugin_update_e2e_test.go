@@ -20,7 +20,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/clipboardintegration"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -201,7 +201,7 @@ post_actions = ["none"]`)
 		}
 		return string(result.OperationID)
 	}
-	checkTargets := func(operationID string, want engine.TargetState) {
+	checkTargets := func(operationID string, want engineapi.TargetState) {
 		t.Helper()
 		op, err := client.Operation(ctx, operationID)
 		if err != nil || len(op.Targets) != 2 {
@@ -214,20 +214,20 @@ post_actions = ["none"]`)
 		}
 	}
 	interrupted := send("send-before-update")
-	checkTargets(interrupted, engine.TargetQueued)
+	checkTargets(interrupted, engineapi.TargetQueued)
 	updated, err := install(1)
 	if err != nil || updated.Commit != commits[1] || updated.RunningVersion != "2.0.0" || updated.Restart {
 		t.Fatalf("expected live version 2.0.0, got %+v: %v", updated, err)
 	}
-	checkTargets(interrupted, engine.TargetFailed)
-	checkTargets(send("send-after-update"), engine.TargetSent)
+	checkTargets(interrupted, engineapi.TargetFailed)
+	checkTargets(send("send-after-update"), engineapi.TargetSent)
 	checkCapture(true)
-	caps := engine.HostCapabilities{Observe: engine.AbilityAvailable, ReadFiles: true}
+	caps := engineapi.HostCapabilities{Observe: engineapi.AbilityAvailable, ReadFiles: true}
 	if err := client.AdapterCall(ctx, adapterSession, "capabilities", caps, nil); err != nil {
 		t.Fatal(err)
 	}
 	const epoch = "image-file-capture"
-	if err := client.AdapterCall(ctx, adapterSession, "observe", engine.Observation{Epoch: epoch, Sequence: 1, Mode: engine.ObserveBaseline}, nil); err != nil {
+	if err := client.AdapterCall(ctx, adapterSession, "observe", engineapi.Observation{Epoch: epoch, Sequence: 1, Mode: engineapi.ObserveBaseline}, nil); err != nil {
 		t.Fatal(err)
 	}
 	filePath := filepath.Join(work, "original.png")
@@ -248,13 +248,13 @@ post_actions = ["none"]`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var observed engine.ObservationResult
-	if err := client.AdapterCall(ctx, adapterSession, "observe", engine.Observation{
-		Epoch: epoch, Sequence: 2, Mode: engine.ObserveChange, LeaseID: handle.LeaseID,
+	var observed engineapi.ObservationResult
+	if err := client.AdapterCall(ctx, adapterSession, "observe", engineapi.Observation{
+		Epoch: epoch, Sequence: 2, Mode: engineapi.ObserveChange, LeaseID: handle.LeaseID,
 	}, &observed); err != nil || observed.OperationID == "" {
 		t.Fatalf("the adapter image did not reach the declared backend: %+v: %v", observed, err)
 	}
-	checkTargets(string(observed.OperationID), engine.TargetSent)
+	checkTargets(string(observed.OperationID), engineapi.TargetSent)
 	checkRunning := func() {
 		t.Helper()
 		list, err := client.Plugins(ctx)
@@ -319,7 +319,7 @@ post_actions = ["none"]`)
 			t.Fatalf("expected only the active action declaration, got %v", titles)
 		}
 	}
-	channelAudit := verifyChannelAudit(t, ctx, client, channel)
+	channelAudit := verifyChannelAudit(ctx, t, client, channel)
 	if dest := os.Getenv("UNIC_E2E_ARTIFACTS"); dest != "" {
 		if err := os.MkdirAll(dest, 0700); err != nil {
 			t.Fatal(err)
@@ -341,7 +341,7 @@ post_actions = ["none"]`)
 	}
 }
 
-func verifyChannelAudit(t *testing.T, ctx context.Context, client *api.Client, channel api.PeerStatus) []engine.AuditTraceDetail {
+func verifyChannelAudit(ctx context.Context, t *testing.T, client *api.Client, channel api.PeerStatus) []engineapi.AuditTraceDetail {
 	t.Helper()
 	off := false
 	paused, err := client.UpdateChannel(ctx, channel.ID, api.ChannelUpdate{Revision: channel.Revision, AutoApply: &off})
@@ -355,11 +355,11 @@ func verifyChannelAudit(t *testing.T, ctx context.Context, client *api.Client, c
 		t.Fatal(err)
 	}
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
-		page, err := client.ListAuditTraces(ctx, engine.AuditListQuery{Kind: "system"})
+		page, err := client.ListAuditTraces(ctx, engineapi.AuditListQuery{Kind: "system"})
 		if err != nil {
 			t.Fatal(err)
 		}
-		var details []engine.AuditTraceDetail
+		var details []engineapi.AuditTraceDetail
 		var added, changed, removed int
 		for _, summary := range page.Traces {
 			detail, err := client.GetAuditTrace(ctx, summary.TraceID)

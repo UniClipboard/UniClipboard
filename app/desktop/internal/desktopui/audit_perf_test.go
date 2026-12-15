@@ -11,10 +11,10 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
-func sampleAuditPerfData() engine.AuditPluginPerfResult {
+func sampleAuditPerfData() engineapi.AuditPluginPerfResult {
 	now := time.Now()
 	const pts = 24
 	ts := make([]int64, pts)
@@ -37,7 +37,7 @@ func sampleAuditPerfData() engine.AuditPluginPerfResult {
 		totMem[i] = ocrMem[i] + wtMem[i]
 	}
 
-	return engine.AuditPluginPerfResult{
+	return engineapi.AuditPluginPerfResult{
 		Window:            "1h",
 		SampleIntervalMs:  5000,
 		GeneratedMs:       now.UnixMilli(),
@@ -48,7 +48,7 @@ func sampleAuditPerfData() engine.AuditPluginPerfResult {
 		PeakMemoryBytes:   112 * 1024 * 1024,
 		TotalCPUSeries:    totCPU,
 		TotalMemorySeries: totMem,
-		Plugins: []engine.AuditPluginPerfSeries{
+		Plugins: []engineapi.AuditPluginPerfSeries{
 			{
 				ID: "system.gui", Name: "gui", Runtime: "core", PID: 48102, Running: true,
 				CurrentCPUPercent: 2.1, AvgCPUPercent: 1.9, PeakCPUPercent: 4.5, CPUSharePercent: 25,
@@ -166,7 +166,7 @@ func TestAuditPerfSchemeAView(t *testing.T) {
 	}
 }
 
-func sampleAuditPerfSeededData(base time.Time) (engine.AuditPluginPerfResult, engine.AuditBackgroundPerfResult) {
+func sampleAuditPerfSeededData(base time.Time) (engineapi.AuditPluginPerfResult, engineapi.AuditBackgroundPerfResult) {
 	const mb = uint64(1024 * 1024)
 	const pts = 25
 	ts := make([]int64, pts)
@@ -205,16 +205,16 @@ func sampleAuditPerfSeededData(base time.Time) (engine.AuditPluginPerfResult, en
 	s4Start := base.Add(-3*time.Hour - 10*time.Minute).UnixMilli()
 	s4End := base.Add(-20 * time.Minute).UnixMilli()
 
-	sessions := []engine.AuditBackgroundPerfWindow{
+	sessions := []engineapi.AuditBackgroundPerfWindow{
 		{
 			Status: "completed", StartedAtMs: s1Start, EndedAtMs: s1End, DurationMs: s1End - s1Start, SampleCount: 2760,
 			TotalAvgCPUPercent: 1.6, TotalPeakCPUPercent: 8.6, TotalAvgMemoryBytes: 64 * mb, TotalPeakMemoryBytes: 75 * mb, MemorySupported: true,
-			Processes: []engine.AuditBackgroundPerfProcess{
+			Processes: []engineapi.AuditBackgroundPerfProcess{
 				{ID: "system.unicd", Name: "unicd", Runtime: "core", SampleCount: 2760, AvgCPUPercent: 1.1, PeakCPUPercent: 6.4, MemorySupported: true, AvgMemoryBytes: 37 * mb, PeakMemoryBytes: 44 * mb},
 				{ID: "system.helper", Name: "helper", Runtime: "core", SampleCount: 2760, AvgCPUPercent: 0.3, PeakCPUPercent: 1.5, MemorySupported: true, AvgMemoryBytes: 16 * mb, PeakMemoryBytes: 18 * mb},
 				{ID: "system.quick_panel", Name: "quick_panel", Runtime: "core", SampleCount: 2760, AvgCPUPercent: 0.2, PeakCPUPercent: 1.1, MemorySupported: true, AvgMemoryBytes: 11 * mb, PeakMemoryBytes: 14 * mb},
 			},
-			OnDemand: []engine.AuditBackgroundPerfProcess{
+			OnDemand: []engineapi.AuditBackgroundPerfProcess{
 				{ID: "system.cue", Name: "cue", Runtime: "core", SampleCount: 27, Activations: 9, AvgCPUPercent: 2.1, PeakCPUPercent: 5.2, MemorySupported: true, AvgMemoryBytes: 20 * mb, PeakMemoryBytes: 23 * mb},
 				{ID: "system.stack", Name: "stack", Runtime: "core", SampleCount: 80, Activations: 2, AvgCPUPercent: 2.8, PeakCPUPercent: 7.4, MemorySupported: true, AvgMemoryBytes: 32 * mb, PeakMemoryBytes: 38 * mb},
 			},
@@ -222,24 +222,24 @@ func sampleAuditPerfSeededData(base time.Time) (engine.AuditPluginPerfResult, en
 		{
 			Status: "completed", StartedAtMs: s2Start, EndedAtMs: s2End, DurationMs: s2End - s2Start, SampleCount: 5760,
 			TotalAvgCPUPercent: 0.8, TotalPeakCPUPercent: 3.1, TotalAvgMemoryBytes: 60 * mb, TotalPeakMemoryBytes: 65 * mb, MemorySupported: true,
-			Processes: []engine.AuditBackgroundPerfProcess{
+			Processes: []engineapi.AuditBackgroundPerfProcess{
 				{ID: "system.unicd", Name: "unicd", Runtime: "core", SampleCount: 5760, AvgCPUPercent: 0.5, PeakCPUPercent: 2.2, MemorySupported: true, AvgMemoryBytes: 34 * mb, PeakMemoryBytes: 38 * mb},
 				{ID: "system.helper", Name: "helper", Runtime: "core", SampleCount: 5760, AvgCPUPercent: 0.2, PeakCPUPercent: 0.6, MemorySupported: true, AvgMemoryBytes: 15 * mb, PeakMemoryBytes: 16 * mb},
 				{ID: "system.quick_panel", Name: "quick_panel", Runtime: "core", SampleCount: 5760, AvgCPUPercent: 0.1, PeakCPUPercent: 0.4, MemorySupported: true, AvgMemoryBytes: 10 * mb, PeakMemoryBytes: 11 * mb},
 			},
-			OnDemand: []engine.AuditBackgroundPerfProcess{
+			OnDemand: []engineapi.AuditBackgroundPerfProcess{
 				{ID: "system.cue", Name: "cue", Runtime: "core", SampleCount: 6, Activations: 2, AvgCPUPercent: 0.9, PeakCPUPercent: 1.6, MemorySupported: true, AvgMemoryBytes: 18 * mb, PeakMemoryBytes: 19 * mb},
 			},
 		},
 		{
 			Status: "interrupted", StartedAtMs: s3Start, EndedAtMs: s3End, DurationMs: s3End - s3Start, SampleCount: 1224,
 			TotalAvgCPUPercent: 2.2, TotalPeakCPUPercent: 7.9, TotalAvgMemoryBytes: 66 * mb, TotalPeakMemoryBytes: 72 * mb, MemorySupported: true,
-			Processes: []engine.AuditBackgroundPerfProcess{
+			Processes: []engineapi.AuditBackgroundPerfProcess{
 				{ID: "system.unicd", Name: "unicd", Runtime: "core", SampleCount: 1224, AvgCPUPercent: 1.5, PeakCPUPercent: 5.8, MemorySupported: true, AvgMemoryBytes: 39 * mb, PeakMemoryBytes: 43 * mb},
 				{ID: "system.helper", Name: "helper", Runtime: "core", SampleCount: 1224, AvgCPUPercent: 0.4, PeakCPUPercent: 1.3, MemorySupported: true, AvgMemoryBytes: 16 * mb, PeakMemoryBytes: 18 * mb},
 				{ID: "system.quick_panel", Name: "quick_panel", Runtime: "core", SampleCount: 1224, AvgCPUPercent: 0.3, PeakCPUPercent: 1.0, MemorySupported: true, AvgMemoryBytes: 11 * mb, PeakMemoryBytes: 12 * mb},
 			},
-			OnDemand: []engine.AuditBackgroundPerfProcess{
+			OnDemand: []engineapi.AuditBackgroundPerfProcess{
 				{ID: "system.cue", Name: "cue", Runtime: "core", SampleCount: 15, Activations: 5, AvgCPUPercent: 1.7, PeakCPUPercent: 3.9, MemorySupported: true, AvgMemoryBytes: 19 * mb, PeakMemoryBytes: 22 * mb},
 				{ID: "system.stack", Name: "stack", Runtime: "core", SampleCount: 62, Activations: 2, AvgCPUPercent: 2.4, PeakCPUPercent: 6.1, MemorySupported: true, AvgMemoryBytes: 31 * mb, PeakMemoryBytes: 35 * mb},
 			},
@@ -247,39 +247,39 @@ func sampleAuditPerfSeededData(base time.Time) (engine.AuditPluginPerfResult, en
 		{
 			Status: "completed", StartedAtMs: s4Start, EndedAtMs: s4End, DurationMs: s4End - s4Start, SampleCount: 2040,
 			TotalAvgCPUPercent: 1.3, TotalPeakCPUPercent: 5.4, TotalAvgMemoryBytes: 62 * mb, TotalPeakMemoryBytes: 68 * mb, MemorySupported: true,
-			Processes: []engine.AuditBackgroundPerfProcess{
+			Processes: []engineapi.AuditBackgroundPerfProcess{
 				{ID: "system.unicd", Name: "unicd", Runtime: "core", SampleCount: 2040, AvgCPUPercent: 0.8, PeakCPUPercent: 3.9, MemorySupported: true, AvgMemoryBytes: 36 * mb, PeakMemoryBytes: 40 * mb},
 				{ID: "system.helper", Name: "helper", Runtime: "core", SampleCount: 2040, AvgCPUPercent: 0.3, PeakCPUPercent: 0.9, MemorySupported: true, AvgMemoryBytes: 16 * mb, PeakMemoryBytes: 17 * mb},
 				{ID: "system.quick_panel", Name: "quick_panel", Runtime: "core", SampleCount: 2040, AvgCPUPercent: 0.2, PeakCPUPercent: 0.8, MemorySupported: true, AvgMemoryBytes: 10 * mb, PeakMemoryBytes: 12 * mb},
 			},
-			OnDemand: []engine.AuditBackgroundPerfProcess{
+			OnDemand: []engineapi.AuditBackgroundPerfProcess{
 				{ID: "system.cue", Name: "cue", Runtime: "core", SampleCount: 6, Activations: 2, AvgCPUPercent: 1.5, PeakCPUPercent: 2.8, MemorySupported: true, AvgMemoryBytes: 19 * mb, PeakMemoryBytes: 21 * mb},
 			},
 		},
 	}
 
-	summary := engine.AuditBackgroundPerfWindow{
+	summary := engineapi.AuditBackgroundPerfWindow{
 		Status: "summary", StartedAtMs: s1Start, EndedAtMs: s4End,
 		DurationMs:  (s1End - s1Start) + (s2End - s2Start) + (s3End - s3Start) + (s4End - s4Start),
 		SampleCount: 11784, TotalAvgCPUPercent: 1.3, TotalPeakCPUPercent: 8.6,
 		TotalAvgMemoryBytes: 62 * mb, TotalPeakMemoryBytes: 75 * mb, MemorySupported: true,
-		Processes: []engine.AuditBackgroundPerfProcess{
+		Processes: []engineapi.AuditBackgroundPerfProcess{
 			{ID: "system.unicd", Name: "unicd", Runtime: "core", SampleCount: 11784, AvgCPUPercent: 0.8, PeakCPUPercent: 6.4, MemorySupported: true, AvgMemoryBytes: 36 * mb, PeakMemoryBytes: 44 * mb},
 			{ID: "system.helper", Name: "helper", Runtime: "core", SampleCount: 11784, AvgCPUPercent: 0.3, PeakCPUPercent: 1.5, MemorySupported: true, AvgMemoryBytes: 16 * mb, PeakMemoryBytes: 18 * mb},
 			{ID: "system.quick_panel", Name: "quick_panel", Runtime: "core", SampleCount: 11784, AvgCPUPercent: 0.2, PeakCPUPercent: 1.1, MemorySupported: true, AvgMemoryBytes: 10 * mb, PeakMemoryBytes: 14 * mb},
 		},
-		OnDemand: []engine.AuditBackgroundPerfProcess{
+		OnDemand: []engineapi.AuditBackgroundPerfProcess{
 			{ID: "system.cue", Name: "cue", Runtime: "core", SampleCount: 54, Activations: 18, AvgCPUPercent: 1.8, PeakCPUPercent: 5.2, MemorySupported: true, AvgMemoryBytes: 19 * mb, PeakMemoryBytes: 23 * mb},
 			{ID: "system.stack", Name: "stack", Runtime: "core", SampleCount: 142, Activations: 4, AvgCPUPercent: 2.6, PeakCPUPercent: 7.4, MemorySupported: true, AvgMemoryBytes: 32 * mb, PeakMemoryBytes: 38 * mb},
 		},
 	}
 
-	perf := engine.AuditPluginPerfResult{
+	perf := engineapi.AuditPluginPerfResult{
 		Window: "24h", SampleIntervalMs: 5000, GeneratedMs: base.UnixMilli(),
 		TimestampsMs: ts, TotalCPUPercent: 5.8, PeakCPUPercent: 15.6,
 		TotalMemoryBytes: 209 * mb, PeakMemoryBytes: 242 * mb,
 		TotalCPUSeries: totCPU, TotalMemorySeries: totMem,
-		Plugins: []engine.AuditPluginPerfSeries{
+		Plugins: []engineapi.AuditPluginPerfSeries{
 			{ID: "system.gui", Name: "gui", Runtime: "core", PID: 48210, Running: true, CurrentCPUPercent: 2.9, AvgCPUPercent: 2.4, PeakCPUPercent: 11.4, CPUSharePercent: 50, MemorySupported: true, CurrentMemoryBytes: 118 * mb, AvgMemoryBytes: 112 * mb, PeakMemoryBytes: 143 * mb, CPUSeries: guiCPU, MemorySeries: guiMem},
 			{ID: "system.unicd", Name: "unicd", Runtime: "core", PID: 1024, Running: true, CurrentCPUPercent: 1.2, AvgCPUPercent: 0.9, PeakCPUPercent: 6.4, CPUSharePercent: 21, MemorySupported: true, CurrentMemoryBytes: 39 * mb, AvgMemoryBytes: 36 * mb, PeakMemoryBytes: 44 * mb, CPUSeries: unicdCPU, MemorySeries: unicdMem},
 			{ID: "ext.ocr", Name: "OCR 文字识别", Runtime: "proc", PID: 29411, Running: true, CurrentCPUPercent: 0.7, AvgCPUPercent: 0.6, PeakCPUPercent: 9.2, CPUSharePercent: 12, MemorySupported: true, CurrentMemoryBytes: 25 * mb, AvgMemoryBytes: 22 * mb, PeakMemoryBytes: 51 * mb, CPUSeries: ocrCPU, MemorySeries: ocrMem},
@@ -291,7 +291,7 @@ func sampleAuditPerfSeededData(base time.Time) (engine.AuditPluginPerfResult, en
 		},
 		BackgroundWindow: &sessions[len(sessions)-1],
 	}
-	return perf, engine.AuditBackgroundPerfResult{Summary: &summary, Sessions: sessions}
+	return perf, engineapi.AuditBackgroundPerfResult{Summary: &summary, Sessions: sessions}
 }
 
 func TestAuditPerfSeededEvidence(t *testing.T) {

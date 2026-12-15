@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -31,14 +32,14 @@ func (c *controller) recordBindingPolicyCheck(row bindingPolicyCheck) error {
 	return c.save()
 }
 
-func (c *controller) setNodeBindingPolicy(ctx context.Context, src, peer *node, pol engine.BindingSyncPolicy) (engine.DeviceBinding, error) {
+func (c *controller) setNodeBindingPolicy(ctx context.Context, src, peer *node, pol engineapi.BindingSyncPolicy) (engineapi.DeviceBinding, error) {
 	st, err := state(ctx, src)
 	if err != nil {
-		return engine.DeviceBinding{}, err
+		return engineapi.DeviceBinding{}, err
 	}
 	b, ok := bindingForPeer(st, peer.deviceID)
 	if !ok {
-		return engine.DeviceBinding{}, fmt.Errorf("%s: authorized_binding_missing", src.name)
+		return engineapi.DeviceBinding{}, fmt.Errorf("%s: authorized_binding_missing", src.name)
 	}
 	res, err := src.cli(ctx, "device", "path", "policy", b.ID, strconv.FormatInt(b.Revision, 10),
 		"--text", string(pol.Text),
@@ -46,14 +47,14 @@ func (c *controller) setNodeBindingPolicy(ctx context.Context, src, peer *node, 
 		"--files", string(pol.Files),
 	)
 	if err != nil {
-		return engine.DeviceBinding{}, err
+		return engineapi.DeviceBinding{}, err
 	}
-	var updated engine.DeviceBinding
+	var updated engineapi.DeviceBinding
 	if err := json.Unmarshal(res.Out, &updated); err != nil {
-		return engine.DeviceBinding{}, fmt.Errorf("%s: invalid_binding_policy_json", src.name)
+		return engineapi.DeviceBinding{}, fmt.Errorf("%s: invalid_binding_policy_json", src.name)
 	}
 	if updated.Policy != pol || updated.Revision != b.Revision+1 {
-		return engine.DeviceBinding{}, fmt.Errorf("%s: binding_policy_response_mismatch", src.name)
+		return engineapi.DeviceBinding{}, fmt.Errorf("%s: binding_policy_response_mismatch", src.name)
 	}
 	return updated, nil
 }
@@ -75,7 +76,7 @@ func (c *controller) verifyAutoCell(ctx context.Context, caseName, policyLabel s
 		return fmt.Errorf("%s: observe_auto_failed: %w", caseName, err)
 	}
 	if expectDeliver {
-		if obs.Disposition != engine.DispSubmitted {
+		if obs.Disposition != engineapi.DispSubmitted {
 			return fmt.Errorf("%s: auto_disposition_%s_want_submitted", caseName, obs.Disposition)
 		}
 		var del delivery
@@ -94,7 +95,7 @@ func (c *controller) verifyAutoCell(ctx context.Context, caseName, policyLabel s
 		})
 	}
 
-	if expectSenderFiltered && obs.Disposition != engine.DispDisabled {
+	if expectSenderFiltered && obs.Disposition != engineapi.DispDisabled {
 		return fmt.Errorf("%s: auto_sender_not_filtered_got_%s", caseName, obs.Disposition)
 	}
 	if err := sleep(ctx, 1500*time.Millisecond); err != nil {
@@ -201,17 +202,17 @@ func (c *controller) bindingPolicyMatrix(ctx context.Context) error {
 	if !ok {
 		return fmt.Errorf("binding_missing_before_policy_matrix")
 	}
-	polAsym := engine.BindingSyncPolicy{
-		Text:   engine.SyncDirectionReceiveOnly,
-		Images: engine.SyncDirectionSendOnly,
-		Files:  engine.SyncDirectionDisabled,
+	polAsym := engineapi.BindingSyncPolicy{
+		Text:   engineapi.SyncDirectionReceiveOnly,
+		Images: engineapi.SyncDirectionSendOnly,
+		Files:  engineapi.SyncDirectionDisabled,
 	}
 	bAfter, err := c.setNodeBindingPolicy(ctx, host, peer, polAsym)
 	if err != nil {
 		return err
 	}
 	// Decision #3: updating policy keeps live session connected (no reconnect drop).
-	if bAfter.Connection != engine.Connected {
+	if bAfter.Connection != engineapi.Connected {
 		return fmt.Errorf("binding_policy_update_dropped_live_session")
 	}
 	// Stale revision must be rejected by CAS; invalid direction must fail cleanly.
@@ -272,8 +273,8 @@ func (c *controller) bindingPolicyMatrix(ctx context.Context) error {
 	}
 
 	// ---- Matrix Block 2: One-way pipe preset (host=all send_only, peer=all receive_only) ----
-	allSend := engine.BindingSyncPolicy{Text: engine.SyncDirectionSendOnly, Images: engine.SyncDirectionSendOnly, Files: engine.SyncDirectionSendOnly}
-	allRecv := engine.BindingSyncPolicy{Text: engine.SyncDirectionReceiveOnly, Images: engine.SyncDirectionReceiveOnly, Files: engine.SyncDirectionReceiveOnly}
+	allSend := engineapi.BindingSyncPolicy{Text: engineapi.SyncDirectionSendOnly, Images: engineapi.SyncDirectionSendOnly, Files: engineapi.SyncDirectionSendOnly}
+	allRecv := engineapi.BindingSyncPolicy{Text: engineapi.SyncDirectionReceiveOnly, Images: engineapi.SyncDirectionReceiveOnly, Files: engineapi.SyncDirectionReceiveOnly}
 	if _, err := c.setNodeBindingPolicy(ctx, host, peer, allSend); err != nil {
 		return err
 	}
@@ -297,7 +298,7 @@ func (c *controller) bindingPolicyMatrix(ctx context.Context) error {
 	}
 
 	// ---- Matrix Block 3: All-disabled preset ("不同步") still allows explicit manual send ----
-	allOff := engine.BindingSyncPolicy{Text: engine.SyncDirectionDisabled, Images: engine.SyncDirectionDisabled, Files: engine.SyncDirectionDisabled}
+	allOff := engineapi.BindingSyncPolicy{Text: engineapi.SyncDirectionDisabled, Images: engineapi.SyncDirectionDisabled, Files: engineapi.SyncDirectionDisabled}
 	allBi := engine.DefaultBindingSyncPolicy()
 	if _, err := c.setNodeBindingPolicy(ctx, host, peer, allOff); err != nil {
 		return err
@@ -348,7 +349,7 @@ func (c *controller) bindingPolicyMatrix(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	var bPaused engine.DeviceBinding
+	var bPaused engineapi.DeviceBinding
 	if err := json.Unmarshal(pauseOut.Out, &bPaused); err != nil || bPaused.SyncEnabled {
 		return fmt.Errorf("path_pause_failed")
 	}

@@ -19,6 +19,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/logarchive"
 	"github.com/uniclipboard/unic/internal/observability"
 	"github.com/uniclipboard/unic/internal/plugins/tailcat"
@@ -102,12 +103,12 @@ func TestRelaySendDiagnosticsE2E(t *testing.T) {
 	macTransport.SetBlocked(true)
 	waitUntil(t, 5*time.Second, "P2P disconnected", func() bool {
 		devices, _ := phone.ListDevices(ctx)
-		return len(devices) == 1 && devices[0].Bindings[0].Connection != engine.Connected
+		return len(devices) == 1 && devices[0].Bindings[0].Connection != engineapi.Connected
 	})
 
 	for i, step := range []string{"address_blocked", "transfer_create", "upload_grant", "storage_url", "object_put", "chunk_commit"} {
 		fault.Store(&step)
-		sendRelayDiagnosticText(t, ctx, phone, macID, step, privateContent+"-"+step, engine.TargetFailed)
+		sendRelayDiagnosticText(ctx, t, phone, macID, step, privateContent+"-"+step, engineapi.TargetFailed)
 		if relay.ActiveTransferCount() != 0 || relay.StoredObjectCount() != 0 {
 			t.Fatalf("relay retained a failed %s transfer", step)
 		}
@@ -117,14 +118,14 @@ func TestRelaySendDiagnosticsE2E(t *testing.T) {
 			}
 		}
 	}
-	page, err := mac.ListHistory(ctx, engine.ListHistoryRequest{Limit: 10})
+	page, err := mac.ListHistory(ctx, engineapi.ListHistoryRequest{Limit: 10})
 	if err != nil || len(page.Items) != 0 {
 		t.Fatalf("failed transfers produced receiver history: count=%d err=%v", len(page.Items), err)
 	}
 	fault.Store(nil)
-	sendRelayDiagnosticText(t, ctx, phone, macID, "success", privateContent+"-success", engine.TargetSent)
+	sendRelayDiagnosticText(ctx, t, phone, macID, "success", privateContent+"-success", engineapi.TargetSent)
 	waitUntil(t, 5*time.Second, "successful receive", func() bool {
-		page, err := mac.ListHistory(ctx, engine.ListHistoryRequest{Limit: 10})
+		page, err := mac.ListHistory(ctx, engineapi.ListHistoryRequest{Limit: 10})
 		return err == nil && len(page.Items) == 1
 	})
 	phoneTransport.SetBlocked(false)
@@ -134,9 +135,9 @@ func TestRelaySendDiagnosticsE2E(t *testing.T) {
 	}
 	waitUntil(t, 5*time.Second, "reconnected peer", func() bool {
 		devices, _ := phone.ListDevices(ctx)
-		return len(devices) == 1 && devices[0].Bindings[0].Connection == engine.Connected
+		return len(devices) == 1 && devices[0].Bindings[0].Connection == engineapi.Connected
 	})
-	sendDiagnosticText(ctx, t, phone, macID, "online", privateContent+"-online", engine.TargetSent, engine.ReceiptStageRemoteReceived)
+	sendDiagnosticText(ctx, t, phone, macID, "online", privateContent+"-online", engineapi.TargetSent, engineapi.ReceiptStageRemoteReceived)
 
 	flushCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
@@ -310,24 +311,24 @@ func TestRelayReceiveDiagnosticsE2E(t *testing.T) {
 	macTransport.SetBlocked(true)
 	waitUntil(t, 5*time.Second, "P2P disconnected", func() bool {
 		devices, _ := phone.ListDevices(ctx)
-		return len(devices) == 1 && len(devices[0].Bindings) > 0 && devices[0].Bindings[0].Connection != engine.Connected
+		return len(devices) == 1 && len(devices[0].Bindings) > 0 && devices[0].Bindings[0].Connection != engineapi.Connected
 	})
 
-	sendRelayDiagnosticText(t, ctx, phone, macID, "waiting", clipboard+"-waiting", engine.TargetSent)
-	page, err := mac.ListHistory(ctx, engine.ListHistoryRequest{Limit: 10})
+	sendRelayDiagnosticText(ctx, t, phone, macID, "waiting", clipboard+"-waiting", engineapi.TargetSent)
+	page, err := mac.ListHistory(ctx, engineapi.ListHistoryRequest{Limit: 10})
 	if err != nil || len(page.Items) != 0 || relay.ActiveTransferCount() != 1 {
 		t.Fatalf("muted stream: receiver history %d, relay pending %d, error %v", len(page.Items), relay.ActiveTransferCount(), err)
 	}
 	releaseMutedStreams()
 	waitUntil(t, 5*time.Second, "reconnect catch-up commits history", func() bool {
-		page, err := mac.ListHistory(ctx, engine.ListHistoryRequest{Limit: 10})
+		page, err := mac.ListHistory(ctx, engineapi.ListHistoryRequest{Limit: 10})
 		return err == nil && len(page.Items) == 1
 	})
 	waitUntil(t, 5*time.Second, "live subscriptions", func() bool { return liveStreams.Load() >= 2 })
 
-	sendRelayDiagnosticText(t, ctx, phone, macID, "live", clipboard+"-live", engine.TargetSent)
+	sendRelayDiagnosticText(ctx, t, phone, macID, "live", clipboard+"-live", engineapi.TargetSent)
 	waitUntil(t, 5*time.Second, "live notification commits history", func() bool {
-		page, err := mac.ListHistory(ctx, engine.ListHistoryRequest{Limit: 10})
+		page, err := mac.ListHistory(ctx, engineapi.ListHistoryRequest{Limit: 10})
 		return err == nil && len(page.Items) == 2
 	})
 
@@ -415,23 +416,23 @@ func (w *relayDiagnosticStreamWriter) Flush() {
 	}
 }
 
-func sendRelayDiagnosticText(t *testing.T, ctx context.Context, sender *engine.Engine, deviceID, label, body string, want engine.TargetState) {
+func sendRelayDiagnosticText(ctx context.Context, t *testing.T, sender *engine.Engine, deviceID, label, body string, want engineapi.TargetState) {
 	t.Helper()
-	sendDiagnosticText(ctx, t, sender, deviceID, label, body, want, engine.ReceiptStageRelayStored)
+	sendDiagnosticText(ctx, t, sender, deviceID, label, body, want, engineapi.ReceiptStageRelayStored)
 }
 
-func sendDiagnosticText(ctx context.Context, t *testing.T, sender *engine.Engine, deviceID, label, body string, want engine.TargetState, wantReceipt engine.ReceiptStage) {
+func sendDiagnosticText(ctx context.Context, t *testing.T, sender *engine.Engine, deviceID, label, body string, want engineapi.TargetState, wantReceipt engineapi.ReceiptStage) {
 	t.Helper()
-	lease, err := sender.ImportContent(ctx, engine.ContentInput{Representations: []engine.RepresentationInput{{
+	lease, err := sender.ImportContent(ctx, engineapi.ContentInput{Representations: []engineapi.RepresentationInput{{
 		MIME: engine.MimeText, Size: int64(len(body)), Reader: strings.NewReader(body),
 	}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := sender.CommitContent(ctx, engine.CommitRequest{
-		RequestID: engine.RequestID(label), LeaseID: lease.LeaseID, DeviceIDs: []engine.DeviceID{engine.DeviceID(deviceID)},
+	result, err := sender.CommitContent(ctx, engineapi.CommitRequest{
+		RequestID: engineapi.RequestID(label), LeaseID: lease.LeaseID, DeviceIDs: []engineapi.DeviceID{engineapi.DeviceID(deviceID)},
 	})
-	if err != nil || result.SyncDisposition != engine.SyncQueued {
+	if err != nil || result.SyncDisposition != engineapi.SyncQueued {
 		t.Fatalf("submit %s: %v, disposition %s", label, err, result.SyncDisposition)
 	}
 	var op engine.Operation
@@ -442,7 +443,7 @@ func sendDiagnosticText(ctx context.Context, t *testing.T, sender *engine.Engine
 	if op.Targets[0].State != want {
 		t.Fatalf("send %s state = %s, want %s", label, op.Targets[0].State, want)
 	}
-	if want == engine.TargetSent && op.Targets[0].ReceiptStage != wantReceipt {
+	if want == engineapi.TargetSent && op.Targets[0].ReceiptStage != wantReceipt {
 		t.Fatalf("send %s receipt = %s, want %s", label, op.Targets[0].ReceiptStage, wantReceipt)
 	}
 }

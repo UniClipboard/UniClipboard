@@ -4,7 +4,7 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/uniclipboard/unic/engine"
+	engapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 )
 
@@ -25,11 +25,11 @@ type PanelApplyBeginRequest struct {
 type PanelApplyGrant struct {
 	ServiceID string                    `json:"service_id"`
 	Epoch     string                    `json:"epoch"`
-	Token     engine.ApplyToken         `json:"token"`
+	Token     engapi.ApplyToken         `json:"token"`
 	Snapshot  clip.Snapshot             `json:"snapshot"`
 	HasFiles  bool                      `json:"has_files,omitempty"`
 	Replayed  bool                      `json:"replayed,omitempty"`
-	Restore   *engine.RestoreSyncResult `json:"restore,omitempty"`
+	Restore   *engapi.RestoreSyncResult `json:"restore,omitempty"`
 }
 
 // PanelApplyCompleteRequest reports the verified write or failure outcome of
@@ -38,7 +38,7 @@ type PanelApplyCompleteRequest struct {
 	Profile   string            `json:"profile"`
 	ServiceID string            `json:"service_id"`
 	RequestID string            `json:"request_id"`
-	Token     engine.ApplyToken `json:"token"`
+	Token     engapi.ApplyToken `json:"token"`
 	Outcome   string            `json:"outcome"`
 	ReadBack  *clip.Snapshot    `json:"read_back,omitempty"`
 	ErrorCode string            `json:"error_code,omitempty"`
@@ -48,7 +48,7 @@ type PanelApplyCompleteRequest struct {
 // and any restore-sync result for a user restore.
 type PanelApplyCompleteReply struct {
 	Applied bool                      `json:"applied"`
-	Restore *engine.RestoreSyncResult `json:"restore,omitempty"`
+	Restore *engapi.RestoreSyncResult `json:"restore,omitempty"`
 }
 
 // PanelApplyReleaseRequest releases a held panel file lease once the clipboard
@@ -56,7 +56,7 @@ type PanelApplyCompleteReply struct {
 type PanelApplyReleaseRequest struct {
 	Profile      string            `json:"profile"`
 	ServiceID    string            `json:"service_id"`
-	Token        engine.ApplyToken `json:"token"`
+	Token        engapi.ApplyToken `json:"token"`
 	CurrentPaths []string          `json:"current_paths,omitempty"`
 }
 

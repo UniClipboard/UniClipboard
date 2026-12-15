@@ -8,7 +8,7 @@ import (
 	"image/png"
 	"testing"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/sourceapp"
@@ -132,14 +132,14 @@ func TestSubmitIdempotentRetryAndConflict(t *testing.T) {
 	// Same RequestID with different image bytes must conflict.
 	reqDiffImg := req
 	reqDiffImg.Snapshot = clip.Snapshot{Parts: []clip.Part{{Format: clip.PNG, Data: imgB}}}
-	if _, err := n.Submit(ctx, reqDiffImg); api.ReasonOf(err) != string(engine.CodeConflict) {
+	if _, err := n.Submit(ctx, reqDiffImg); api.ReasonOf(err) != string(engineapi.CodeConflict) {
 		t.Fatalf("expected conflict for different image content, got %v", err)
 	}
 
 	// Same RequestID with different target DeviceIDs must conflict.
 	reqDiffTarget := req
 	reqDiffTarget.DeviceIDs = []string{"0123456789abcdef0123456789abcdef"}
-	if _, err := n.Submit(ctx, reqDiffTarget); api.ReasonOf(err) != string(engine.CodeConflict) {
+	if _, err := n.Submit(ctx, reqDiffTarget); api.ReasonOf(err) != string(engineapi.CodeConflict) {
 		t.Fatalf("expected conflict for different targets, got %v", err)
 	}
 }

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/plugins/tailcat"
 	"github.com/uniclipboard/unic/internal/relayserver"
 	"github.com/uniclipboard/unic/internal/wire"
@@ -102,29 +103,30 @@ func (p *handoffProbeTestPlugin) RegisterRelayChunkAckWaiter(peerID, transferID 
 func verifySingleHistoryFileHash(t *testing.T, ctx context.Context, eng *engine.Engine, senderID string, wantHash [32]byte) {
 	t.Helper()
 	waitUntil(t, 5*time.Second, "receiver committed single history file with matching hash", func() bool {
-		page, err := eng.ListHistory(ctx, engine.ListHistoryRequest{Limit: 10})
+		page, err := eng.ListHistory(ctx, engineapi.ListHistoryRequest{Limit: 10})
 		if err != nil {
 			return false
 		}
 		matches := 0
 		for _, it := range page.Items {
-			if it.Kind == engine.HistoryFiles && it.Origin.DeviceID == engine.DeviceID(senderID) {
-				matches++
-				ret, rerr := eng.RetainHistoryContent(ctx, it.ID)
-				if rerr != nil || len(ret.Content.Parts) == 0 {
-					continue
-				}
-				rc, oerr := eng.ReadContent(ctx, ret.LeaseID, ret.Content.Parts[0].ID)
-				if oerr != nil {
-					_ = eng.ReleaseContent(ctx, ret.LeaseID)
-					continue
-				}
-				got, _ := io.ReadAll(rc)
-				_ = rc.Close()
+			if it.Kind != engineapi.HistoryFiles || it.Origin.DeviceID != engineapi.DeviceID(senderID) {
+				continue
+			}
+			matches++
+			ret, rerr := eng.RetainHistoryContent(ctx, it.ID)
+			if rerr != nil || len(ret.Content.Parts) == 0 {
+				continue
+			}
+			rc, oerr := eng.ReadContent(ctx, ret.LeaseID, ret.Content.Parts[0].ID)
+			if oerr != nil {
 				_ = eng.ReleaseContent(ctx, ret.LeaseID)
-				if sha256.Sum256(got) != wantHash {
-					t.Fatalf("received file SHA-256 mismatch")
-				}
+				continue
+			}
+			got, _ := io.ReadAll(rc)
+			_ = rc.Close()
+			_ = eng.ReleaseContent(ctx, ret.LeaseID)
+			if sha256.Sum256(got) != wantHash {
+				t.Fatalf("received file SHA-256 mismatch")
 			}
 		}
 		if matches > 1 {
@@ -134,7 +136,7 @@ func verifySingleHistoryFileHash(t *testing.T, ctx context.Context, eng *engine.
 	})
 }
 
-func send8MiBRelayFile(t *testing.T, ctx context.Context, a *engine.Engine, bID, reqID, name string) (engine.OperationID, [32]byte) {
+func send8MiBRelayFile(ctx context.Context, t *testing.T, a *engine.Engine, bID, reqID, name string) (engineapi.OperationID, [32]byte) {
 	t.Helper()
 	payload := bytes.Repeat([]byte("0040-qualified-handoff-payload-012345678"), (8<<20)/40)
 	wantHash := sha256.Sum256(payload)
@@ -142,18 +144,18 @@ func send8MiBRelayFile(t *testing.T, ctx context.Context, a *engine.Engine, bID,
 	if err := os.WriteFile(tmpFile, payload, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	lease, err := a.ImportContent(ctx, engine.ContentInput{
-		Files: []engine.FileInput{{Name: name, Size: int64(len(payload)), Source: &memFileSource{path: tmpFile, size: int64(len(payload))}}},
+	lease, err := a.ImportContent(ctx, engineapi.ContentInput{
+		Files: []engineapi.FileInput{{Name: name, Size: int64(len(payload)), Source: &memFileSource{path: tmpFile, size: int64(len(payload))}}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := a.CommitContent(ctx, engine.CommitRequest{
-		RequestID: engine.RequestID(reqID),
+	res, err := a.CommitContent(ctx, engineapi.CommitRequest{
+		RequestID: engineapi.RequestID(reqID),
 		LeaseID:   lease.LeaseID,
-		DeviceIDs: []engine.DeviceID{engine.DeviceID(bID)},
+		DeviceIDs: []engineapi.DeviceID{engineapi.DeviceID(bID)},
 	})
-	if err != nil || res.SyncDisposition != engine.SyncQueued {
+	if err != nil || res.SyncDisposition != engineapi.SyncQueued {
 		t.Fatalf("CommitContent: res=%+v err=%v", res, err)
 	}
 	return res.OperationID, wantHash
@@ -209,14 +211,14 @@ func TestHybridRelay0040SlowP2PProbeKeepsRelay(t *testing.T) {
 	waitUntil(t, 5*time.Second, "p2p offline", func() bool {
 		ds, _ := a.ListDevices(ctx)
 		for _, d := range ds {
-			if d.ID == bID && len(d.Bindings) > 0 && d.Bindings[0].Connection != engine.Connected {
+			if d.ID == bID && len(d.Bindings) > 0 && d.Bindings[0].Connection != engineapi.Connected {
 				return true
 			}
 		}
 		return false
 	})
 
-	opID, wantHash := send8MiBRelayFile(t, ctx, a, bID, "req-0040-slow-p2p", "slowp2p8m.bin")
+	opID, wantHash := send8MiBRelayFile(ctx, t, a, bID, "req-0040-slow-p2p", "slowp2p8m.bin")
 
 	select {
 	case <-chunk2Reached:
@@ -235,8 +237,8 @@ func TestHybridRelay0040SlowP2PProbeKeepsRelay(t *testing.T) {
 		if err != nil || !op.Done() || len(op.Targets) != 1 {
 			return false
 		}
-		return op.Targets[0].State == engine.TargetSent &&
-			op.Targets[0].ReceiptStage == engine.ReceiptStageRelayStored
+		return op.Targets[0].State == engineapi.TargetSent &&
+			op.Targets[0].ReceiptStage == engineapi.ReceiptStageRelayStored
 	})
 
 	if chunks := probePlugin.chunkCalls.Load(); chunks > 1 {
@@ -289,14 +291,14 @@ func TestHybridRelay0040DuplicateProbeAckAbandonsProbe(t *testing.T) {
 	waitUntil(t, 5*time.Second, "p2p offline", func() bool {
 		ds, _ := a.ListDevices(ctx)
 		for _, d := range ds {
-			if d.ID == bID && len(d.Bindings) > 0 && d.Bindings[0].Connection != engine.Connected {
+			if d.ID == bID && len(d.Bindings) > 0 && d.Bindings[0].Connection != engineapi.Connected {
 				return true
 			}
 		}
 		return false
 	})
 
-	opID, wantHash := send8MiBRelayFile(t, ctx, a, bID, "req-0040-dup-probe", "dupprobe8m.bin")
+	opID, wantHash := send8MiBRelayFile(ctx, t, a, bID, "req-0040-dup-probe", "dupprobe8m.bin")
 
 	select {
 	case <-chunk1Reached:
@@ -314,8 +316,8 @@ func TestHybridRelay0040DuplicateProbeAckAbandonsProbe(t *testing.T) {
 		if err != nil || !op.Done() || len(op.Targets) != 1 {
 			return false
 		}
-		return op.Targets[0].State == engine.TargetSent &&
-			op.Targets[0].ReceiptStage == engine.ReceiptStageRelayStored
+		return op.Targets[0].State == engineapi.TargetSent &&
+			op.Targets[0].ReceiptStage == engineapi.ReceiptStageRelayStored
 	})
 
 	if chunks := probePlugin.chunkCalls.Load(); chunks > 1 {
@@ -368,14 +370,14 @@ func TestHybridRelay0040PeerWithoutChunkAckCapKeepsRelay(t *testing.T) {
 	waitUntil(t, 5*time.Second, "p2p offline", func() bool {
 		ds, _ := a.ListDevices(ctx)
 		for _, d := range ds {
-			if d.ID == bID && len(d.Bindings) > 0 && d.Bindings[0].Connection != engine.Connected {
+			if d.ID == bID && len(d.Bindings) > 0 && d.Bindings[0].Connection != engineapi.Connected {
 				return true
 			}
 		}
 		return false
 	})
 
-	opID, wantHash := send8MiBRelayFile(t, ctx, a, bID, "req-0040-no-cap", "nocap8m.bin")
+	opID, wantHash := send8MiBRelayFile(ctx, t, a, bID, "req-0040-no-cap", "nocap8m.bin")
 
 	select {
 	case <-chunk1Reached:
@@ -394,9 +396,9 @@ func TestHybridRelay0040PeerWithoutChunkAckCapKeepsRelay(t *testing.T) {
 			return false
 		}
 		tg := op.Targets[0]
-		return tg.State == engine.TargetSent &&
-			tg.TransportRoute == engine.RouteRelay &&
-			tg.ReceiptStage == engine.ReceiptStageRelayStored
+		return tg.State == engineapi.TargetSent &&
+			tg.TransportRoute == engineapi.RouteRelay &&
+			tg.ReceiptStage == engineapi.ReceiptStageRelayStored
 	})
 
 	if offers := probePlugin.offerCalls.Load(); offers != 0 {
@@ -496,14 +498,14 @@ func testHybridRelay0040TerminalRelayFailure(t *testing.T, activeProbe bool) {
 	waitUntil(t, 5*time.Second, "p2p offline", func() bool {
 		ds, _ := a.ListDevices(ctx)
 		for _, d := range ds {
-			if d.ID == bID && len(d.Bindings) > 0 && d.Bindings[0].Connection != engine.Connected {
+			if d.ID == bID && len(d.Bindings) > 0 && d.Bindings[0].Connection != engineapi.Connected {
 				return true
 			}
 		}
 		return false
 	})
 
-	opID, wantHash := send8MiBRelayFile(t, ctx, a, bID, "req-0040-relay-fail", "relayfail8m.bin")
+	opID, wantHash := send8MiBRelayFile(ctx, t, a, bID, "req-0040-relay-fail", "relayfail8m.bin")
 
 	select {
 	case <-chunk2Reached:
@@ -558,9 +560,9 @@ func testHybridRelay0040TerminalRelayFailure(t *testing.T, activeProbe bool) {
 			return false
 		}
 		tg := op.Targets[0]
-		return tg.State == engine.TargetSent &&
-			tg.TransportRoute == engine.RouteHybrid &&
-			tg.ReceiptStage == engine.ReceiptStageRemoteReceived
+		return tg.State == engineapi.TargetSent &&
+			tg.TransportRoute == engineapi.RouteHybrid &&
+			tg.ReceiptStage == engineapi.ReceiptStageRemoteReceived
 	})
 
 	if offers := probePlugin.offerCalls.Load(); !activeProbe && offers < 2 {
@@ -642,14 +644,14 @@ func TestHybridRelay0040ReceiptBeforeRelayCleanup(t *testing.T) {
 	waitUntil(t, 5*time.Second, "p2p offline", func() bool {
 		ds, _ := a.ListDevices(ctx)
 		for _, d := range ds {
-			if d.ID == bID && len(d.Bindings) > 0 && d.Bindings[0].Connection != engine.Connected {
+			if d.ID == bID && len(d.Bindings) > 0 && d.Bindings[0].Connection != engineapi.Connected {
 				return true
 			}
 		}
 		return false
 	})
 
-	opID, wantHash := send8MiBRelayFile(t, ctx, a, bID, "req-0040-ack-order", "ackorder8m.bin")
+	opID, wantHash := send8MiBRelayFile(ctx, t, a, bID, "req-0040-ack-order", "ackorder8m.bin")
 
 	select {
 	case <-chunk2Reached:
@@ -670,9 +672,9 @@ func TestHybridRelay0040ReceiptBeforeRelayCleanup(t *testing.T) {
 			return false
 		}
 		tg := op.Targets[0]
-		return tg.State == engine.TargetSent &&
-			tg.TransportRoute == engine.RouteHybrid &&
-			tg.ReceiptStage == engine.ReceiptStageRemoteReceived
+		return tg.State == engineapi.TargetSent &&
+			tg.TransportRoute == engineapi.RouteHybrid &&
+			tg.ReceiptStage == engineapi.ReceiptStageRemoteReceived
 	})
 
 	select {

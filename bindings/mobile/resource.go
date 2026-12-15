@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/observability"
 	"github.com/uniclipboard/unic/internal/procmetrics"
 )
@@ -176,11 +177,11 @@ func (m *Engine) collectResources(epoch uint64) ([]observability.ResourceSample,
 // the active metrics generation (for example on foreground/background switch).
 func (m *Engine) SubmitPowerWindow(windowJSON string) error {
 	if m.diagnostics.isClosed() {
-		return wrapErr(&engine.Error{Code: engine.CodeInvalidState, Message: "mobile diagnostics closed"})
+		return wrapErr(&engine.Error{Code: engineapi.CodeInvalidState, Message: "mobile diagnostics closed"})
 	}
 	var env hostResourceEnvelope
 	if err := json.Unmarshal([]byte(windowJSON), &env); err != nil {
-		return wrapErr(&engine.Error{Code: engine.CodeInvalidArgument, Message: "invalid power window json"})
+		return wrapErr(&engine.Error{Code: engineapi.CodeInvalidArgument, Message: "invalid power window json"})
 	}
 	m.normalizeEnvelope(&env)
 	if env.Resource != nil {
@@ -198,23 +199,23 @@ func (m *Engine) SubmitPowerWindow(windowJSON string) error {
 // SubmitMetricKitPayload admits a sanitized 24-hour iOS MetricKit summary.
 func (m *Engine) SubmitMetricKitPayload(payloadJSON string) error {
 	if m.diagnostics.isClosed() {
-		return wrapErr(&engine.Error{Code: engine.CodeInvalidState, Message: "mobile diagnostics closed"})
+		return wrapErr(&engine.Error{Code: engineapi.CodeInvalidState, Message: "mobile diagnostics closed"})
 	}
 	if m.extensionMode {
-		return wrapErr(&engine.Error{Code: engine.CodeUnsupported, Message: "metrickit is main-app only"})
+		return wrapErr(&engine.Error{Code: engineapi.CodeUnsupported, Message: "metrickit is main-app only"})
 	}
 	var report observability.MetricKitReport
 	if err := json.Unmarshal([]byte(payloadJSON), &report); err != nil {
-		return wrapErr(&engine.Error{Code: engine.CodeInvalidArgument, Message: "invalid metrickit payload json"})
+		return wrapErr(&engine.Error{Code: engineapi.CodeInvalidArgument, Message: "invalid metrickit payload json"})
 	}
 	if err := m.diagnostics.controller.RecordMetricKit(report); err != nil {
 		switch err.Error() {
 		case "invalid_argument":
-			return wrapErr(&engine.Error{Code: engine.CodeInvalidArgument, Message: "invalid metrickit values"})
+			return wrapErr(&engine.Error{Code: engineapi.CodeInvalidArgument, Message: "invalid metrickit values"})
 		case "resource_exhausted":
-			return wrapErr(&engine.Error{Code: engine.CodeInternal, Message: "metrickit queue full"})
+			return wrapErr(&engine.Error{Code: engineapi.CodeInternal, Message: "metrickit queue full"})
 		default:
-			return wrapErr(&engine.Error{Code: engine.CodeInvalidState, Message: "metrickit telemetry unavailable"})
+			return wrapErr(&engine.Error{Code: engineapi.CodeInvalidState, Message: "metrickit telemetry unavailable"})
 		}
 	}
 	return nil
@@ -224,7 +225,7 @@ func (m *Engine) SubmitMetricKitPayload(payloadJSON string) error {
 // the active metrics generation before background shutdown or extension teardown.
 func (m *Engine) FlushResourceSample() error {
 	if m.diagnostics.isClosed() {
-		return wrapErr(&engine.Error{Code: engine.CodeInvalidState, Message: "mobile diagnostics closed"})
+		return wrapErr(&engine.Error{Code: engineapi.CodeInvalidState, Message: "mobile diagnostics closed"})
 	}
 	epoch := m.diagnostics.controller.SyncEpoch()
 	if epoch == 0 {

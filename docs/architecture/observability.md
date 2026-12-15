@@ -1,27 +1,22 @@
 ---
 paths:
-  - engine/product_events.go
+  - engine/api/observability.go
+  - engine/observability.go
+  - engine/internal/observability/
   - engine/devices.go
-  - engine/backend.go
-  - engine/history_sync.go
-  - engine/restore.go
+  - engine/internal/delivery/
+  - engine/internal/transport/links.go
+  - engine/internal/clipboard/restore_service.go
   - internal/clipboardintegration
   - tools/package
   - e2e/posthogcloud
   - e2e/cli/posthog_e2e_test.go
-  - engine/diagnostics.go
   - engine/options.go
   - engine/engine.go
-  - engine/state.go
+  - engine/internal/policy/service.go
   - engine/history.go
-  - engine/submission.go
-  - engine/pipeline.go
-  - engine/peersend.go
-  - engine/peersend_log.go
-  - engine/relay.go
-  - engine/transfer.go
-  - engine/receive.go
-  - engine/catchup_audit.go
+  - engine/internal/submission/
+  - engine/internal/receive/
   - engine/clipboard.go
   - internal/observability
   - internal/relayclient
@@ -86,6 +81,20 @@ The UI-free service owns OTLP/HTTP logs, metrics and sampled traces plus PostHog
 Current workspace implementation and acceptance scope are recorded in the [PostHog execution receipt](../exec/0019-posthog-integration.md). Local process evidence and Cloud read-back are recorded separately. The selected Cloud project is US Cloud / UniClipboard (722858).
 
 ## Current behavior
+
+The [public observability types](../../engine/api/observability.go) describe
+bounded diagnostic and trace values, product events, audit settings,
+list queries, trace summaries and performance results. The host and the
+observability service share the `api.Tracer` interface. The contract package owns
+trace details, step metadata, receive evidence, availability and collection
+gap windows. The recorder returns fresh gap snapshots. The capture service
+reads only the source identifier and platform from the host application.
+Transport resolves peer path evidence for both Delivery and Receive.
+The audit store sanitizes route labels
+and clears transport paths on relay evidence before recording them.
+Background sampling builds caller-owned process and session summaries directly.
+The SDK still projects audit storage records and plugin performance samples
+into public results. Internal audit fields stay behind that boundary.
 
 The built-in Desktop clipboard adapter records `desktop.clipboard_apply` in the
 bounded local logs included in diagnostic exports. Each attempt that enters

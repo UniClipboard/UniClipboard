@@ -2,25 +2,19 @@ package engine
 
 import (
 	"context"
-	"errors"
 	"log/slog"
-	"net/url"
-	"strings"
-	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/engine/internal/delivery"
+	syncpolicy "github.com/uniclipboard/unic/engine/internal/policy"
 	"github.com/uniclipboard/unic/internal/relayclient"
-	"github.com/uniclipboard/unic/internal/relaycrypto"
 	"github.com/uniclipboard/unic/internal/rendezvous"
-	"github.com/uniclipboard/unic/internal/wire"
-	"github.com/uniclipboard/unic/plugin"
 )
 
-var errLocked = errors.New("data directory is locked")
-
 const (
-	MinStorageMaxBytes     = 1 << 30
-	DefaultStorageMaxBytes = 4 << 30
-	HardStorageMaxBytes    = 8 << 30
+	MinStorageMaxBytes     = syncpolicy.MinStorageMaxBytes
+	DefaultStorageMaxBytes = syncpolicy.DefaultStorageMaxBytes
+	HardStorageMaxBytes    = syncpolicy.HardStorageMaxBytes
 )
 
 // Options configure New. DataDir and the zero values of the rest are enough
@@ -40,11 +34,11 @@ type Options struct {
 	// Engine supplies a reader valid only during the call. The returned source
 	// must have a non-empty persistent reference and must remain readable.
 	// Engine never deletes host-managed files, including after a failed commit.
-	StoreReceivedFile      func(context.Context, ReceivedFile) (PersistentFileSource, error)
-	StoreReceivedDirectory func(context.Context, ReceivedDirectory) (StoredDirectory, error)
+	StoreReceivedFile      func(context.Context, api.ReceivedFile) (api.PersistentFileSource, error)
+	StoreReceivedDirectory func(context.Context, api.ReceivedDirectory) (api.StoredDirectory, error)
 	// LANDirectDestination selects a host-managed inbox and adopts completed
 	// files by reference. A nil callback leaves LAN Direct reception unavailable.
-	LANDirectDestination func() (LANDirectDestination, error)
+	LANDirectDestination func() (api.LANDirectDestination, error)
 	// DeferFileCleanup lets a clipboard host establish startup pins before physical reclamation.
 	DeferFileCleanup bool
 	// Settings is the complete configuration. The zero value means
@@ -52,18 +46,18 @@ type Options struct {
 	Settings Settings
 	// HostCapabilities describes the platform; by default all clipboard
 	// abilities are off.
-	HostCapabilities HostCapabilities
+	HostCapabilities api.HostCapabilities
 	// LocalDeviceInfo describes this host's device category and OS for
 	// post-approval peer display; zero values normalize to "unknown".
-	LocalDeviceInfo DeviceInfo
+	LocalDeviceInfo api.DeviceInfo
 	// Resources bounds memory and disk use; zero fields take the defaults.
-	Resources ResourcePolicy
+	Resources api.ResourcePolicy
 	// ResolveFileRef rebuilds the FileSource of a file history kept by
 	// reference (see PersistentFileSource). Nil: such files cannot be read
 	// after a restart and report source_changed.
-	ResolveFileRef func(ref string) FileSource
+	ResolveFileRef func(ref string) api.FileSource
 	// History bounds the persistent local history; zero fields take defaults.
-	History HistoryOptions
+	History api.HistoryOptions
 	// MigrationMode opens an offline import session. Start is forbidden;
 	// import bypasses clipboard processing and never evicts existing history.
 	MigrationMode bool
@@ -71,200 +65,99 @@ type Options struct {
 	// content, addresses, tickets or paths. It must not block. Nil: silent.
 	Logger *slog.Logger
 	// Diagnostics receives fixed business-stage records outside engine locks.
-	Diagnostics func(context.Context, DiagnosticRecord)
+	Diagnostics func(context.Context, api.DiagnosticRecord)
 	// ProductEvents receives finite completed-action records outside the state mutex.
 	// It must return immediately. Nil disables product event collection.
-	ProductEvents func(context.Context, ProductEvent)
+	ProductEvents func(context.Context, api.ProductEvent)
 	// Tracer receives bounded, allowlisted span lifecycle callbacks outside the
 	// state mutex using standard-library and public Engine types only.
-	Tracer Tracer
+	Tracer api.Tracer
 	// Audit configures the local-only audit log. Nil uses defaults.
-	Audit *AuditOptions
+	Audit *api.AuditOptions
 
 	// Plugins run in this process, in this order, before the engine is
 	// returned: Init and Start happen in New, Close when the engine closes.
-	Plugins []PluginInstance
+	Plugins []api.PluginInstance
 	// LuaPlugins run after Plugins, in this order, under the Lua sandbox.
-	LuaPlugins []LuaPluginSpec
+	LuaPlugins []api.LuaPluginSpec
 	// PluginOrder places named plugins in explicit processing order. Unlisted
 	// plugins retain their relative order ahead of the explicit list.
 	PluginOrder []string
 	// PluginNotify shows a plugin's short message to the user. It must not
 	// block. Nil: messages are dropped.
-	PluginNotify func(plugin PluginID, message string)
+	PluginNotify func(plugin api.PluginID, message string)
 	// CueEnabled controls automatic Cue matching and publication. It may be
 	// called concurrently and must return promptly. Nil permits matching.
 	CueEnabled func() bool
 	// OnCueMatch receives content-free match metadata after a history commit,
 	// even when no plugin action matches. It must not block. Nil skips matching.
-	OnCueMatch func(CueMatch)
+	OnCueMatch func(api.CueMatch)
 	// RelayAuth supplies dynamic X-Unic-Relay-Key credentials (e.g. Cloud-managed
 	// device credentials) for an active relay origin without persisting secrets
 	// into config.toml or Engine settings.
-	RelayAuth RelayAuthProvider
+	RelayAuth api.RelayAuthProvider
 
 	// Test seams, reachable from this package's tests only.
-	extraBackends        []syncBackend // fake backends for contract tests
-	noPersistDefault     bool          // processed items default to persist=false
+	extraBackends        []delivery.Backend
+	noPersistDefault     bool
 	rendezvous           *rendezvous.Client
 	relayClient          *relayclient.Client
 	configureRelayClient func(*relayclient.Config)
 }
 
-// RelayAuthProvider supplies dynamic control-plane credentials and handles
-// relay HTTP 401 unauthorized responses for a single canonical relay origin.
-//
-// AccessKey makes a single atomic credential + admission decision per request:
-//   - (key, true) with key != "": present this host-resolved credential
-//     (Cloud-managed or live manual/env fallback);
-//   - ("", true): send unauthenticated without X-Unic-Relay-Key on a permitted
-//     key-free self-hosted origin (never falling back to a client-creation snapshot);
-//   - ("", false): protected, disabled, stale, or mismatched origin denied;
-//     control-plane and SSE requests to it must not be sent.
-//
-// Implementations must not block AccessKey and must never return credentials
-// issued for a different origin.
-type RelayAuthProvider interface {
-	AccessKey(origin string) (key string, allow bool)
-	OnUnauthorized(ctx context.Context, origin, rejectedKey string) bool
-}
-
-// OfficialRelayAuthProvider adds Cloud-authenticated discovery and credential
-// preparation to a host's relay authentication provider. The directory is
-// unsupported in explicit relay mode and on legacy Cloud deployments.
-type OfficialRelayAuthProvider interface {
-	RelayAuthProvider
-	RelayDirectory(ctx context.Context, refresh bool) (recommended string, trustedOrigins []string, supported bool)
-	EnsureRelayOrigin(ctx context.Context, origin string) bool
-	EnsureDrainingRelayOrigin(ctx context.Context, origin string)
-}
-
-// ResourcePolicy bounds what the engine keeps. Zero fields mean the defaults.
-type ResourcePolicy struct {
-	MaxStoredBytes      int64         // default 8 GiB; must hold Settings.Limits.MaxTotalBytes
-	MaxReceived         int           // default 32
-	ReceivedTTL         time.Duration // default 30 minutes
-	MaxOperations       int           // default 1024
-	OperationTTL        time.Duration // default 30 minutes
-	MaxSubmissions      int           // default 1024; independent of retained send operations
-	SubmissionTTL       time.Duration // default 30 minutes from processing completion
-	MaxSyncDedupEntries int           // default 100000; committed receives remembered across restarts
-	SyncDedupTTL        time.Duration // default 7 days
-	MaxSubscriptions    int           // default 16
-	EventBuffer         int           // default 128, per subscription
-	MaxSyncBackends     int           // default 8, at most 32; sync backend plugins that may be enabled together
-}
-
 // DefaultSettings are the settings of a fresh install: everything syncs, up to
 // the protocol's limits.
 func DefaultSettings() Settings {
-	return Settings{
-		Storage: StorageSettings{MaxBytes: DefaultStorageMaxBytes},
-		History: HistoryCleanupSettings{AutoCleanup: true, RetentionDays: 180, ExcludedTags: []string{plugin.TagFavorite}},
-		Limits:  Limits{MaxFileBytes: 1 << 30, MaxTotalBytes: wire.MaxTotal},
-		Sync: SyncSettings{
-			Enabled: true, Automatic: true, Files: true, Introductions: true,
-			CrossNetworkFileMaxBytes: wire.DefaultCrossNetworkFileMaxBytes,
-			LanDirect:                LanDirectSettings{Enabled: true},
-		},
-	}
+	return Settings(syncpolicy.DefaultSettings())
 }
 
 // Validate checks s. The messages name the setting and the rule, never a value
 // that could be a secret, and use the names of the configuration file keys.
 // Hosts that read settings from a file use it to check them.
 func (s Settings) Validate() error {
-	if err := s.validate(); err != nil {
-		return err
-	}
-	return nil
+	return publicError(syncpolicy.Settings(s).Validate())
 }
 
-func (s Settings) validate() *Error {
-	if s.History.MaxItems < 0 || s.History.MaxItems > 1_000_000 || s.History.RetentionDays < 0 || s.History.RetentionDays > 36500 {
-		return newErr(CodeInvalidArgument, "history: invalid count or retention")
+func wrapStoreReceivedFile(f func(context.Context, api.ReceivedFile) (api.PersistentFileSource, error)) func(context.Context, api.ReceivedFile) (api.PersistentFileSource, error) {
+	if f == nil {
+		return nil
 	}
-	if _, err := normalizeTags(s.History.ExcludedTags); err != nil {
-		return err
+	return func(ctx context.Context, file api.ReceivedFile) (api.PersistentFileSource, error) {
+		source, err := f(ctx, file)
+		return hostPersistent(source), internalError(err)
 	}
-
-	if n := s.Storage.MaxBytes; n != 0 && (n < MinStorageMaxBytes || n > HardStorageMaxBytes) {
-		return newErr(CodeInvalidArgument, "storage.max_bytes: must be 0 or between 1GiB and 8GiB")
-	}
-	if n := s.Sync.CrossNetworkFileMaxBytes; n < 0 || n > wire.HardCrossNetworkFileMaxBytes {
-		return newErr(CodeInvalidArgument, "sync.cross_network_file_max_bytes: must be between 0 and 100MiB")
-	}
-	name := strings.TrimSpace(s.DeviceName)
-	if len(name) > 64 || strings.ContainsAny(name, "\r\n\x00") {
-		return newErr(CodeInvalidArgument, "device_name: at most 64 characters, one line")
-	}
-	if u := strings.TrimRight(s.RendezvousURL, "/"); u != "" {
-		if p, err := url.Parse(u); err != nil || (p.Scheme != "https" && p.Scheme != "http") || p.Host == "" {
-			return newErr(CodeInvalidArgument, "rendezvous_url: must be an http(s) URL")
-		}
-	}
-	if u := strings.TrimSpace(s.Sync.Relay.URL); u != "" {
-		if _, err := relaycrypto.NormalizeRelayOrigin(u); err != nil {
-			return newErr(CodeInvalidArgument, "sync.relay.url: must be a valid http(s) origin")
-		}
-	}
-	if s.Sync.Relay.MaxBytes < 0 || s.Sync.Relay.MaxBytes > wire.HardRelayMaxBytes {
-		return newErr(CodeInvalidArgument, "sync.relay.max_bytes: must be between 0 and 100MiB")
-	}
-	if len(s.Sync.Relay.AccessKey) > 512 || strings.ContainsAny(s.Sync.Relay.AccessKey, "\r\n\x00") {
-		return newErr(CodeInvalidArgument, "sync.relay.access_key: invalid access key")
-	}
-	for _, p := range s.BackendPolicies {
-		if p.AutoFileMaxBytes < 0 || p.AutoFileMaxBytes > wire.MaxFileBytes {
-			return errf(CodeInvalidArgument, "auto_file_max_bytes: must be between 0 and %d bytes (4GiB)", int64(wire.MaxFileBytes))
-		}
-	}
-	if f := s.Limits.MaxFileBytes; f < 0 || f > wire.MaxFileBytes {
-		return errf(CodeInvalidArgument, "limits.max_file_bytes: must be between 0 (no separate limit) and %d bytes (4GiB)", int64(wire.MaxFileBytes))
-	}
-	if t := s.Limits.MaxTotalBytes; t <= 0 || t > wire.MaxTotal {
-		return errf(CodeInvalidArgument, "limits.max_total_bytes: must be between 1 byte and %d bytes (4GiB)", int64(wire.MaxTotal))
-	}
-	return nil
 }
 
-func (p ResourcePolicy) withDefaults() (ResourcePolicy, *Error) {
-	if p.MaxStoredBytes < 0 || p.MaxReceived < 0 || p.ReceivedTTL < 0 || p.MaxOperations < 0 ||
-		p.OperationTTL < 0 || p.MaxSyncDedupEntries < 0 || p.SyncDedupTTL < 0 || p.MaxSubscriptions < 0 || p.EventBuffer < 0 || p.MaxSubmissions < 0 || p.SubmissionTTL < 0 || p.MaxSyncBackends < 0 {
-		return p, newErr(CodeInvalidArgument, "resource policy values must not be negative")
+func wrapStoreReceivedDirectory(f func(context.Context, api.ReceivedDirectory) (api.StoredDirectory, error)) func(context.Context, api.ReceivedDirectory) (api.StoredDirectory, error) {
+	if f == nil {
+		return nil
 	}
-	def := func(v *int64, d int64) {
-		if *v == 0 {
-			*v = d
+	return func(ctx context.Context, dir api.ReceivedDirectory) (api.StoredDirectory, error) {
+		result, err := f(ctx, dir)
+		result.Files = convertList(result.Files, hostPersistent)
+		return result, internalError(err)
+	}
+}
+
+func wrapLANDirectDestination(f func() (api.LANDirectDestination, error)) func() (api.LANDirectDestination, error) {
+	if f == nil {
+		return nil
+	}
+	return func() (api.LANDirectDestination, error) {
+		dest, err := f()
+		if adopt := dest.Adopt; adopt != nil {
+			dest.Adopt = func(path string, dir bool) (api.PersistentFileSource, error) {
+				src, err := adopt(path, dir)
+				return hostPersistent(src), internalError(err)
+			}
 		}
+		return dest, internalError(err)
 	}
-	defi := func(v *int, d int) {
-		if *v == 0 {
-			*v = d
-		}
+}
+
+func wrapResolveFileRef(f func(string) api.FileSource) func(string) api.FileSource {
+	if f == nil {
+		return nil
 	}
-	def(&p.MaxStoredBytes, 8<<30)
-	defi(&p.MaxReceived, 32)
-	defi(&p.MaxOperations, 1024)
-	defi(&p.MaxSubmissions, 1024)
-	defi(&p.MaxSyncDedupEntries, 100000)
-	defi(&p.MaxSubscriptions, 16)
-	defi(&p.EventBuffer, 128)
-	defi(&p.MaxSyncBackends, 8)
-	if p.MaxSyncBackends > 32 {
-		return p, newErr(CodeInvalidArgument, "MaxSyncBackends must be between 1 and 32")
-	}
-	if p.ReceivedTTL == 0 {
-		p.ReceivedTTL = 30 * time.Minute
-	}
-	if p.OperationTTL == 0 {
-		p.OperationTTL = 30 * time.Minute
-	}
-	if p.SyncDedupTTL == 0 {
-		p.SyncDedupTTL = 7 * 24 * time.Hour
-	}
-	if p.SubmissionTTL == 0 {
-		p.SubmissionTTL = 30 * time.Minute
-	}
-	return p, nil
+	return func(ref string) api.FileSource { return hostSource(f(ref)) }
 }

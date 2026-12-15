@@ -35,6 +35,7 @@ type BudgetFile struct {
 
 // ScenarioBudget defines absolute ceilings for one scenario ID (0 disables a ceiling).
 type ScenarioBudget struct {
+	MetricMax                 map[string]float64 `json:"max_median,omitempty"`
 	MaxPrimaryMemoryBytes     uint64             `json:"max_primary_memory_bytes,omitempty"`
 	MaxPeakPrimaryMemoryBytes uint64             `json:"max_peak_primary_memory_bytes,omitempty"`
 	MaxPrivateCommitBytes     uint64             `json:"max_private_commit_bytes,omitempty"`
@@ -122,6 +123,9 @@ type LatencyDiff struct {
 
 // CompareResult holds all diffs and threshold/budget findings.
 type CompareResult struct {
+	Verdict               string           `json:"verdict,omitempty"`
+	Unassessed            []string         `json:"unassessed,omitempty"`
+	MetricDiffs           []MetricDiff     `json:"metric_diffs,omitempty"`
 	BaselineRunID         string           `json:"baseline_run_id"`
 	CandidateRunID        string           `json:"candidate_run_id"`
 	Incompatible          bool             `json:"incompatible,omitempty"`
@@ -164,6 +168,9 @@ func Compare(base, cand *Report, opts CompareOptions) (*CompareResult, error) {
 		Incompatible:          incompatReason != "",
 		IncompatibilityReason: incompatReason,
 		Thresholds:            th,
+	}
+	if base.Harness != "" || cand.Harness != "" {
+		return compareObservations(base, cand, res, opts.Budget), nil
 	}
 
 	baseScenarios := make(map[string]int, len(base.Scenarios))
@@ -492,6 +499,13 @@ func Compare(base, cand *Report, opts CompareOptions) (*CompareResult, error) {
 		}
 	}
 
+	res.Verdict = "no_regression_detected"
+	if res.HasRegressions() {
+		res.Verdict = "regression"
+	}
+	if res.Incompatible {
+		res.Verdict = "incompatible"
+	}
 	return res, nil
 }
 
@@ -504,12 +518,18 @@ func RenderCompareMarkdown(res *CompareResult) string {
 	fmt.Fprintf(&b, "# Benchmark Comparison\n\n")
 	fmt.Fprintf(&b, "- **Baseline**: `%s`\n", res.BaselineRunID)
 	fmt.Fprintf(&b, "- **Candidate**: `%s`\n", res.CandidateRunID)
-	fmt.Fprintf(&b, "- **Status**: %s\n", map[bool]string{true: "REGRESSION / BUDGET ALERT", false: "OK"}[res.HasRegressions()])
+	fmt.Fprintf(&b, "- **Status**: %s\n", map[bool]string{true: "REGRESSION / BUDGET ALERT", false: res.Verdict}[res.HasRegressions()])
 	if res.IncompatibilityReason != "" {
 		fmt.Fprintf(&b, "- **Warning**: %s\n", res.IncompatibilityReason)
 	}
 	fmt.Fprintln(&b)
 
+	if len(res.MetricDiffs) > 0 {
+		fmt.Fprintf(&b, "Verdict %s\n\n| Scenario | Metric | Unit | Baseline | Candidate | Assessment |\n|---|---|---|---:|---:|---|\n", res.Verdict)
+		for _, d := range res.MetricDiffs {
+			fmt.Fprintf(&b, "| %s | %s | %s | %g | %g | %s |\n", d.Scenario, d.Name, d.Unit, d.Base, d.Candidate, d.Assessment)
+		}
+	}
 	if len(res.PhaseDiffs) > 0 {
 		fmt.Fprintf(&b, "## Memory & CPU Diff\n\n")
 		fmt.Fprintf(&b, "| Scenario | Track | Dataset | Phase | Base Mem | Cand Mem | Mem Delta | Base CPU | Cand CPU | CPU Delta |\n")

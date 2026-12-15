@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/plugins/tailcat"
 	"github.com/uniclipboard/unic/internal/relayserver"
 	"github.com/uniclipboard/unic/plugin/rpc"
@@ -40,7 +41,7 @@ func TestRelayLogoutKeepsOnlineP2P(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	start := func(name string, transport *toggleTransport, auth engine.RelayAuthProvider) *engine.Engine {
+	start := func(name string, transport *toggleTransport, auth engineapi.RelayAuthProvider) *engine.Engine {
 		return startRelayTestEngineWithPlugin(t, name, server.URL, true, 10<<20,
 			tailcat.NewOn(&logoutReproTransport{transport}), engine.Options{RelayAuth: auth})
 	}
@@ -52,7 +53,7 @@ func TestRelayLogoutKeepsOnlineP2P(t *testing.T) {
 	peerState := func(connected, relayReady bool) bool {
 		ds, err := desktop.ListDevices(ctx)
 		return err == nil && len(ds) == 1 && len(ds[0].Bindings) == 1 &&
-			(ds[0].Bindings[0].Connection == engine.Connected) == connected &&
+			(ds[0].Bindings[0].Connection == engineapi.Connected) == connected &&
 			ds[0].Bindings[0].RelayRouteReady == relayReady
 	}
 	waitUntil(t, 5*time.Second, "authenticated session and saved Relay route", func() bool { return peerState(true, true) })
@@ -72,7 +73,7 @@ func TestRelayLogoutKeepsOnlineP2P(t *testing.T) {
 	}
 	send := func(sender *engine.Engine, requestID, body string) engine.TargetStatus {
 		t.Helper()
-		sub, err := sender.CommitAutomaticText(ctx, engine.AutomaticTextRequest{RequestID: engine.RequestID(requestID), Text: body})
+		sub, err := sender.CommitAutomaticText(ctx, engineapi.AutomaticTextRequest{RequestID: engineapi.RequestID(requestID), Text: body})
 		if err != nil || sub.OperationID == "" {
 			t.Fatalf("expected send operation, got %v", err)
 		}
@@ -88,7 +89,7 @@ func TestRelayLogoutKeepsOnlineP2P(t *testing.T) {
 	setEffectiveRelay(false)
 	const heldText = "text queued while the receiver renews credentials"
 	held := send(desktop, "held", heldText)
-	if held.State != engine.TargetSent || held.TransportRoute != engine.RouteRelay || held.ReceiptStage != engine.ReceiptStageRelayStored ||
+	if held.State != engineapi.TargetSent || held.TransportRoute != engineapi.RouteRelay || held.ReceiptStage != engineapi.ReceiptStageRelayStored ||
 		relayCreates.Load() != 1 || !peerState(true, true) {
 		t.Fatalf("temporary credential hold lost offline Relay: state=%s route=%s receipt=%s", held.State, held.TransportRoute, held.ReceiptStage)
 	}
@@ -100,14 +101,14 @@ func TestRelayLogoutKeepsOnlineP2P(t *testing.T) {
 	waitUntil(t, 5*time.Second, "Relay route withdrawn on the live session", func() bool { return peerState(true, false) })
 
 	reverse := send(phone, "phone-to-desktop", "reverse test fixture")
-	if reverse.State != engine.TargetSent || reverse.TransportRoute != engine.RouteP2P || reverse.ReceiptStage != engine.ReceiptStageRemoteReceived {
+	if reverse.State != engineapi.TargetSent || reverse.TransportRoute != engineapi.RouteP2P || reverse.ReceiptStage != engineapi.ReceiptStageRemoteReceived {
 		t.Fatalf("reverse path: state=%s route=%s receipt=%s", reverse.State, reverse.TransportRoute, reverse.ReceiptStage)
 	}
 	waitForHistoryText(t, desktop, phoneID, "reverse test fixture", 2)
 	t.Log("phone to desktop: P2P remote receipt after phone disabled Relay")
 
 	forward := send(desktop, "desktop-to-phone", "forward test fixture")
-	if forward.State != engine.TargetSent || forward.TransportRoute != engine.RouteP2P || forward.ReceiptStage != engine.ReceiptStageRemoteReceived {
+	if forward.State != engineapi.TargetSent || forward.TransportRoute != engineapi.RouteP2P || forward.ReceiptStage != engineapi.ReceiptStageRemoteReceived {
 		t.Fatalf("expected P2P remote receipt: state=%s route=%s receipt=%s relay_pending=%d",
 			forward.State, forward.TransportRoute, forward.ReceiptStage, relay.ActiveTransferCount())
 	}

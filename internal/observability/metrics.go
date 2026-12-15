@@ -10,7 +10,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/metric/exemplar"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
 var exportClasses = []string{"dns", "tls", "timeout", "rate_limited", "unauthorized", "unavailable", "internal"}
@@ -28,7 +28,7 @@ var stages = map[string]map[string]bool{
 const codes = " invalid_argument invalid_state closed in_use conflict not_found resource_expired unsupported permission_denied sync_disabled suspended no_targets limit_exceeded resource_exhausted unavailable timeout cancelled identity_mismatch protocol_mismatch source_changed incomplete invalid expired rate_limited resync_required internal "
 
 func validCode(v string) bool { return v != "" && strings.Contains(codes, " "+v+" ") }
-func validRecord(r *engine.DiagnosticRecord) bool {
+func validRecord(r *engineapi.DiagnosticRecord) bool {
 	if !stages[string(r.Stage)][string(r.Result)] || r.Duration < 0 {
 		return false
 	}
@@ -41,15 +41,15 @@ func validRecord(r *engine.DiagnosticRecord) bool {
 		return false
 	}
 	if r.Code != "" && !validCode(string(r.Code)) {
-		r.Code = engine.CodeInternal
+		r.Code = engineapi.CodeInternal
 	}
 	switch r.Result {
 	case "failed", "rejected":
 		if r.Code == "" {
-			r.Code = engine.CodeInternal
+			r.Code = engineapi.CodeInternal
 		}
 	case "cancelled":
-		r.Code = engine.CodeCancelled
+		r.Code = engineapi.CodeCancelled
 	case "deferred":
 	default:
 		if r.Code != "" {
@@ -135,7 +135,7 @@ func (g *generation) initMetrics() error {
 	}
 	return g.initResourceMetrics()
 }
-func (g *generation) recordMetric(r engine.DiagnosticRecord) {
+func (g *generation) recordMetric(r engineapi.DiagnosticRecord) {
 	ctx := context.Background()
 	stage := attribute.String("stage", string(r.Stage))
 	result := attribute.String("result", string(r.Result))

@@ -15,7 +15,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
 )
@@ -24,7 +24,7 @@ type entry struct {
 	generatedTitle                      bool
 	rich                                *richtext.Document
 	preview                             string
-	highlights                          []engine.HistorySearchRange
+	highlights                          []engineapi.HistorySearchRange
 	picture                             *historyImage
 	image                               ui.ImageSource
 	sourceAppName, sourceAppID          string
@@ -115,7 +115,7 @@ type deviceBinding struct {
 	implementationID string
 	state            string // authorized, pending
 	syncEnabled      bool
-	policy           engine.BindingSyncPolicy
+	policy           engineapi.BindingSyncPolicy
 	connection       string // connected, connecting, disconnected
 	connectionPath   string // direct, derp, peer_relay, unknown, ""
 	latencyMs        int64
@@ -134,8 +134,8 @@ type device struct {
 	reportedName      string
 	deviceID          string
 	icon              desktopkit.IconName
-	deviceInfo        *engine.DeviceInfo
-	syncCompatibility *engine.SyncCompatibility
+	deviceInfo        *engineapi.DeviceInfo
+	syncCompatibility *engineapi.SyncCompatibility
 	online            bool
 	lastSeen          string
 	fingerprint       string
@@ -245,7 +245,7 @@ type viewState struct {
 	page, prevWorkspace, theme, query, kind, source, tag, timeRange, layout             string
 	nav, settings, pluginsNav                                                           desktopkit.NavState
 	list                                                                                desktopkit.ListState
-	queryOverride                                                                       func() engine.HistorySearchQuery
+	queryOverride                                                                       func() engineapi.HistorySearchQuery
 	deviceList                                                                          desktopkit.SourceState
 	entries                                                                             []entry
 	syncChannels                                                                        []syncChannel

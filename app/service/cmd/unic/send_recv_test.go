@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
@@ -199,8 +200,8 @@ func TestTargetReadiness(t *testing.T) {
 
 func TestAggregateSendProgressAndHumanBytes(t *testing.T) {
 	targets := []engine.TargetStatus{
-		{PeerID: "d1", Progress: &engine.TransferProgress{BytesSent: 512, TotalBytes: 1024}},
-		{PeerID: "d2", Progress: &engine.TransferProgress{BytesSent: 2048, TotalBytes: 1024}},
+		{PeerID: "d1", Progress: &engineapi.TransferProgress{BytesSent: 512, TotalBytes: 1024}},
+		{PeerID: "d2", Progress: &engineapi.TransferProgress{BytesSent: 2048, TotalBytes: 1024}},
 	}
 	sent, total := aggregateSendProgress(targets)
 	if sent != 1536 || total != 2048 {
@@ -252,30 +253,30 @@ func TestWriteOSC52(t *testing.T) {
 func TestSendObservationWithLANActivity(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
-		route  engine.TransportRoute
+		route  engineapi.TransportRoute
 		active bool
 		want   string
 	}{
-		{"LAN Direct active without new verified bytes", engine.RouteLANDirect, true, "success"},
-		{"LAN Direct stalled", engine.RouteLANDirect, false, "timeout"},
-		{"ordinary P2P active", engine.RouteP2P, true, "timeout"},
+		{"LAN Direct active without new verified bytes", engineapi.RouteLANDirect, true, "success"},
+		{"LAN Direct stalled", engineapi.RouteLANDirect, false, "timeout"},
+		{"ordinary P2P active", engineapi.RouteP2P, true, "timeout"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				start := time.Now()
 				client := api.NewClientWithHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 					op := engine.Operation{
-						ID: "op", Phase: engine.PhaseSending, UpdatedAtMs: start.UnixMilli(),
+						ID: "op", Phase: engineapi.PhaseSending, UpdatedAtMs: start.UnixMilli(),
 						Targets: []engine.TargetStatus{{
-							State: engine.TargetSending, TransportRoute: tc.route,
-							Progress: &engine.TransferProgress{BytesSent: 12 << 20, TotalBytes: 24 << 20},
+							State: engineapi.TargetSending, TransportRoute: tc.route,
+							Progress: &engineapi.TransferProgress{BytesSent: 12 << 20, TotalBytes: 24 << 20},
 						}},
 					}
 					if tc.active {
 						op.UpdatedAtMs = time.Now().Truncate(time.Second).UnixMilli()
 					}
 					if time.Since(start) > sendDeadline+time.Second {
-						op.Phase, op.Outcome = engine.PhaseCompleted, engine.OutcomeSuccess
+						op.Phase, op.Outcome = engineapi.PhaseCompleted, engineapi.OutcomeSuccess
 					}
 					_ = json.NewEncoder(w).Encode(op)
 				}))

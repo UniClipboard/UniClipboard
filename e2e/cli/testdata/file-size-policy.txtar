@@ -29,7 +29,7 @@ board-set alpha files exact.bin
 board-wait beta files exact.bin
 u beta config --json
 stdout '"resolved_inbox":"[^"]*/beta-downloads"'
-grep '[/\\]beta-downloads[/\\][^/\\]+-exact\.bin$' beta/board/files
+grep '[/\\]beta-downloads[/\\]exact\.bin$' beta/board/files
 cmp earlier.txt beta-downloads/Unic/earlier.txt
 file-path beta SAVED
 u beta h expire @1 1s

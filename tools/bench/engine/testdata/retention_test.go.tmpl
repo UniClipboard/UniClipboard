@@ -1,0 +1,115 @@
+package history
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"runtime"
+	"testing"
+	"time"
+
+	"github.com/uniclipboard/unic/engine/internal/content"
+	"github.com/uniclipboard/unic/internal/store"
+)
+
+type sampleCache struct{}
+
+func (sampleCache) ReclaimableSize(string) int64 { return 1 }
+func TestRetentionProbe(t *testing.T) {
+	for _, n := range []int{1, 256, 513} {
+		dir := t.TempDir()
+		path := dir + "/test.db"
+		db, err := store.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b := content.NewBlobs(dir)
+		h := &Records{db: db, content: &content.Store{Blobs: b}}
+		r := Retention{Records: h, Cache: sampleCache{}}
+		r.AutoCleanup = true
+		r.ExcludedTags = []string{"favorite"}
+		for _, id := range []string{"shared", "protected"} {
+			if err := db.PutCachedFile(store.CachedFile{ID: id, Size: 1, Available: true}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		f := store.HistoryPart{Kind: "file", Ref: "cache:shared", Size: 1}
+		p := store.HistoryPart{Kind: "file", Ref: "cache:protected", Size: 1}
+		for i := range n {
+			id := fmt.Sprint(i)
+			it := store.HistoryItem{ID: id, CreatedMs: 123, Parts: []store.HistoryPart{{Kind: "rep", Blob: "b" + id, Size: 1}, f, f, p}}
+			if _, _, err := db.InsertHistory(it); err != nil {
+				t.Fatal(err)
+			}
+			b.Hold(content.PayloadRef{Blob: "b" + id}, 1)
+		}
+		if _, _, err := db.InsertHistory(store.HistoryItem{ID: "pin", CreatedMs: 123, Tags: []string{"favorite"}, Parts: []store.HistoryPart{p}}); err != nil {
+			t.Fatal(err)
+		}
+		next := Prepared{Item: store.HistoryItem{ID: "next", CreatedMs: 123}}
+		for _, need := range []int64{0, 1, 2} {
+			for run := 0; run < 4; run++ {
+				store.QueryCount = 0
+				var a, z runtime.MemStats
+				runtime.ReadMemStats(&a)
+				start := time.Now()
+				v, e := r.plan(&next, 0, need)
+				elapsed := time.Since(start)
+				runtime.ReadMemStats(&z)
+				if need == 2 {
+					if !errors.Is(e, errFull) || len(v) != 0 {
+						t.Fatal("protected or held bytes credited", e)
+					}
+				} else if e != nil || len(v) != n*int(need) {
+					t.Fatal(n, len(v), e)
+				}
+				for j, x := range v {
+					if x.ID != fmt.Sprint(j) {
+						t.Fatal("order")
+					}
+				}
+				t.Logf("rows=%d need=%d run=%d victims=%d ns=%d alloc=%d sql=%d", n, need, run, len(v), elapsed.Nanoseconds(), z.TotalAlloc-a.TotalAlloc, store.QueryCount)
+			}
+		}
+		rev, _ := db.HistoryRevision()
+		if err := db.Inject(); err != nil {
+			t.Fatal(err)
+		}
+		if _, e := r.CommitLocked(context.Background(), &next, nil, 0, 1); e == nil {
+			t.Fatal("expected abort")
+		}
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
+		db, err = store.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.db = db
+		if got, e := db.HistoryRevision(); got != rev || e != nil {
+			t.Fatal("revision", e)
+		}
+		if _, e := db.GetHistory("next", 0, false); !errors.Is(e, store.ErrNotFound) {
+			t.Fatal("insert survived", e)
+		}
+		if got, e := db.CleanupHistoryCount(nil); got != n+1 || e != nil || b.RetiredBytes() != 0 {
+			t.Fatal("rollback", got, e)
+		}
+		if err := db.ClearInject(); err != nil {
+			t.Fatal(err)
+		}
+		if v, e := r.CommitLocked(context.Background(), &next, nil, 0, 1); e != nil || len(v) != n || b.RetiredBytes() != int64(n) {
+			t.Fatal("transfer", e, len(v), b.RetiredBytes())
+		}
+		for i := range n {
+			b.Release(content.PayloadRef{Blob: fmt.Sprint("b", i)})
+		}
+		if b.RetiredBytes() != 0 {
+			t.Fatal("leak")
+		}
+		t.Logf("rows=%d rollback_reopen=pass retired_after_release=0", n)
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

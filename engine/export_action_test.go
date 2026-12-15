@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/plugins/builtinexport"
 	"github.com/uniclipboard/unic/plugin"
 )
@@ -16,7 +17,7 @@ func TestBuiltinExportImageActionEndToEnd(t *testing.T) {
 	ctx := context.Background()
 	e, err := engine.New(ctx, engine.Options{
 		DataDir: cueTestDir(t),
-		Plugins: []engine.PluginInstance{
+		Plugins: []engineapi.PluginInstance{
 			{Plugin: builtinexport.New(), Builtin: true},
 		},
 	})
@@ -32,7 +33,7 @@ func TestBuiltinExportImageActionEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListActions: %v", err)
 	}
-	var found *engine.ActionInfo
+	var found *engineapi.ActionInfo
 	for i := range actions {
 		if actions[i].Key == builtinexport.ID+"/"+builtinexport.ActionExportImage {
 			found = &actions[i]
@@ -54,8 +55,8 @@ func TestBuiltinExportImageActionEndToEnd(t *testing.T) {
 		t.Fatalf("png.Encode: %v", err)
 	}
 	pngBytes := pngBuf.Bytes()
-	handle, err := e.ImportContent(ctx, engine.ContentInput{
-		Representations: []engine.RepresentationInput{{
+	handle, err := e.ImportContent(ctx, engineapi.ContentInput{
+		Representations: []engineapi.RepresentationInput{{
 			MIME:   "image/png",
 			Reader: bytes.NewReader(pngBytes),
 			Size:   int64(len(pngBytes)),
@@ -64,7 +65,7 @@ func TestBuiltinExportImageActionEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ImportContent: %v", err)
 	}
-	commitRes, err := e.CommitContent(ctx, engine.CommitRequest{
+	commitRes, err := e.CommitContent(ctx, engineapi.CommitRequest{
 		RequestID: "commit-img-1",
 		LeaseID:   handle.LeaseID,
 	})
@@ -73,7 +74,7 @@ func TestBuiltinExportImageActionEndToEnd(t *testing.T) {
 	}
 	_ = e.ReleaseContent(ctx, handle.LeaseID)
 
-	res, err := e.RunAction(ctx, engine.RunActionRequest{
+	res, err := e.RunAction(ctx, engineapi.RunActionRequest{
 		RequestID: "export-img-1",
 		Key:       builtinexport.ID + "/" + builtinexport.ActionExportImage,
 		HistoryID: commitRes.HistoryID,
@@ -98,8 +99,8 @@ func TestBuiltinExportImageActionEndToEnd(t *testing.T) {
 	}
 
 	// Verify text item is rejected as unsupported.
-	textHandle, err := e.ImportContent(ctx, engine.ContentInput{
-		Representations: []engine.RepresentationInput{{
+	textHandle, err := e.ImportContent(ctx, engineapi.ContentInput{
+		Representations: []engineapi.RepresentationInput{{
 			MIME:   engine.MimeText,
 			Reader: bytes.NewReader([]byte("hello")),
 			Size:   5,
@@ -108,7 +109,7 @@ func TestBuiltinExportImageActionEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ImportContent text: %v", err)
 	}
-	textCommit, err := e.CommitContent(ctx, engine.CommitRequest{
+	textCommit, err := e.CommitContent(ctx, engineapi.CommitRequest{
 		RequestID: "commit-text-1",
 		LeaseID:   textHandle.LeaseID,
 	})
@@ -116,7 +117,7 @@ func TestBuiltinExportImageActionEndToEnd(t *testing.T) {
 		t.Fatalf("CommitContent text: %v", err)
 	}
 	_ = e.ReleaseContent(ctx, textHandle.LeaseID)
-	if _, err := e.RunAction(ctx, engine.RunActionRequest{
+	if _, err := e.RunAction(ctx, engineapi.RunActionRequest{
 		RequestID: "export-text-1",
 		Key:       builtinexport.ID + "/" + builtinexport.ActionExportImage,
 		HistoryID: textCommit.HistoryID,

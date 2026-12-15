@@ -1,0 +1,104 @@
+package scenarios
+
+import (
+	"runtime"
+	"strings"
+
+	"github.com/uniclipboard/unic/tools/bench/internal/report"
+)
+
+// Workload describes a selectable scenario and its effective plan.
+type Workload struct {
+	Limit       uint64   `json:"limit_bytes,omitempty"`
+	Arch        string   `json:"arch,omitempty"`
+	Warmups     int      `json:"warmup_rounds"`
+	Window      string   `json:"window"`
+	Tags        []string `json:"build_tags,omitempty"`
+	ID          string   `json:"id"`
+	Purpose     string   `json:"purpose"`
+	Legacy      string   `json:"suite,omitempty"`
+	Track       string   `json:"track"`
+	Dataset     string   `json:"dataset"`
+	Metrics     string   `json:"metrics"`
+	Default     bool     `json:"default"`
+	Platforms   []string `json:"platforms"`
+	Requires    []string `json:"requires"`
+	Missing     []string `json:"missing"`
+	Effects     []string `json:"side_effects"`
+	Comparisons []string `json:"comparisons"`
+	Estimate    *int     `json:"estimated_seconds"`
+	Repetitions int      `json:"repetitions"`
+}
+
+func Catalog() []Workload {
+	var all []Workload
+	add := func(id, purpose, legacy, track, data, metrics string, standard bool) {
+		w := Workload{
+			ID: id, Purpose: purpose, Legacy: legacy, Track: track, Dataset: data, Metrics: metrics, Default: standard,
+			Platforms: []string{"darwin", "linux", "windows"}, Requires: []string{"go", "git"},
+			Effects: []string{"private profiles", "local artifacts"}, Comparisons: []string{"reports", "revisions"}, Missing: []string{},
+		}
+		switch {
+		case strings.HasPrefix(id, "engine."):
+			w.Platforms = []string{"darwin", "linux"}
+			if id == "engine.commit" {
+				w.Requires = append(w.Requires, "ps", "/usr/bin/time")
+			}
+		case strings.HasPrefix(id, "desktop."):
+			w.Platforms = []string{"darwin", "windows"}
+			w.Effects = append(w.Effects, "desktop session", "clipboard integrity check")
+			if runtime.GOOS == "darwin" {
+				w.Requires = append(w.Requires, "top", "footprint")
+			}
+		case id == "sync.devices":
+			w.Effects = append(w.Effects, "remote devices", "network")
+		default:
+			w.Effects = append(w.Effects, "local sockets")
+		}
+		switch id {
+		case "service.idle", "service.image", "service.image-paired":
+			w.Platforms = []string{"darwin", "windows"}
+		case "service.audit":
+			w.Platforms = []string{"darwin"}
+		case "service.lifecycle":
+			w.Platforms = []string{"darwin", "linux"}
+			w.Requires = append(w.Requires, "pgrep")
+		}
+		w.Limit = report.MemoryLimit(id)
+		if w.Limit != 0 {
+			w.Arch = "arm64"
+			w.Platforms = []string{"darwin"}
+			if id == "service.memory-gate" || id == "service.reconnect" {
+				w.Effects = append(w.Effects, "local peers", "clipboard integrity check")
+			}
+		}
+		all = append(all, w)
+	}
+	add("engine.commit", "Commit unique text and verify persistence", "", "test", "100 unique text commits without sync targets", "CommitContent latency, idle heap, goroutines, idle and peak RSS", true)
+	add("engine.retention", "Plan SQLite eviction under byte pressure", "", "store counters", "1, 256 or 513 eligible rows, 0/1/2 byte shortfall", "eviction planning time, allocated bytes, Store query calls", true)
+	add("engine.selection", "Select formats for bindings", "", "test", "text, HTML, PNG", "allocations", true)
+	add("engine.subscription", "Subscribe with multiple devices", "", "test", "device counts", "allocations", true)
+	add("engine.contention", "Profile concurrent commits", "", "pprof", "3 batches of 20", "cumulative mutex delay", true)
+	add("engine.lifecycle", "Reopen after failed starts", "", "test", "6 failures", "heap, goroutines", true)
+	add("service.memory-gate", "Check nine daemon footprint windows", "", "production+probe", "audit, production paired images, search and eight peers", "9 peak footprints, search P95 and recovery time", false)
+	add("service.audit-memory", "Check startup and settled audit footprint", "", "production", "12 segments, 60000 samples, 3 queries", "2 peak footprints", false)
+	add("service.reconnect", "Check offline, search and reconnect footprint", "", "production+probe", "4396 records, 3 Lua plugins, 8 peers", "3 peak footprints, search P95 and recovery time", false)
+	add("desktop.idle-memory", "Check visible History GUI footprint", "", "interactive", "standard", "idle peak footprint", false)
+	add("service.idle", "Observe idle daemon", "", "production", "empty", "idle memory and CPU", true)
+	add("service.image", "Import images", ScenarioUnicdImage, "both", "six-1536px-png", "submit and read latency, phase memory and CPU time", true)
+	add("service.image-paired", "Transfer images between paired profiles", ScenarioUnicdImagePaired, "both", "six-1536px-png", "paired transfer latency, phase memory and CPU time", false)
+	add("service.lifecycle", "Check daemon resource budgets", "", "production", "warm, cold and 16 concurrent status calls", "warm and cold median latency, concurrent wall time", true)
+	add("service.audit", "Exercise audit history", "", "production", "audit submissions and queries", "submission, list and detail latency", false)
+	add("desktop.startup", "Open populated history", ScenarioFgStartup, "interactive", "startup-10k", "startup latency", false)
+	add("desktop.idle", "Measure background residency", ScenarioBgIdleNormal, "production", "empty,standard", "memory, CPU", true)
+	add("desktop.lightweight", "Measure lightweight daemon", ScenarioBgIdleLightweight, "production", "standard", "memory, CPU", true)
+	add("desktop.foreground", "Keep history visible", ScenarioFgVisibleIdle, "production", "empty,standard", "memory, CPU", true)
+	add("desktop.interaction", "Exercise history", ScenarioFgInteractive, "interactive", "standard", "latency, memory", true)
+	add("desktop.audit", "Open audit workspace", ScenarioFgAuditInteractive, "interactive", "standard", "latency, memory", false)
+	add("desktop.settings", "Open settings workspace", ScenarioFgSettingsInteractive, "interactive", "standard", "latency, memory", false)
+	add("desktop.reclaim", "Measure memory after close", ScenarioFgCloseReclaim, "production", "standard", "memory, slope", true)
+	add("desktop.quick-panel", "Open cold and warm panels", ScenarioQpLifecycle, "both", "standard", "latency, memory", true)
+	add("sync.local", "Verify shared-host transfers", "", "production", "two local nodes, 1 KiB", "submission, receive estimate, uncertainty and verification time", true)
+	add("sync.devices", "Verify distinct machines", "", "production", "device inventory", "submission, receive estimate, uncertainty and verification time", false)
+	return all
+}

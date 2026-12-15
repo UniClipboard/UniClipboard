@@ -3,6 +3,8 @@ package engine
 import (
 	"fmt"
 	"testing"
+
+	"github.com/uniclipboard/unic/engine/api"
 )
 
 func TestSyncRestoredHistoryExcludesOriginDevice(t *testing.T) {
@@ -14,9 +16,9 @@ func TestSyncRestoredHistoryExcludesOriginDevice(t *testing.T) {
 		return newContentNode(t, func(o *Options) {
 			o.Settings = DefaultSettings()
 			o.Settings.Sync.OnRestore = onRestore
-			o.HostCapabilities = HostCapabilities{
+			o.HostCapabilities = api.HostCapabilities{
 				ReadFormats: []string{MimeText, MimeHTML, MimePNG}, WriteFormats: []string{MimeText, MimeHTML, MimePNG},
-				ReadFiles: true, WriteFiles: true, Observe: AbilityAvailable, Apply: AbilityAvailable,
+				ReadFiles: true, WriteFiles: true, Observe: api.AbilityAvailable, Apply: api.AbilityAvailable,
 			}
 		})
 	}
@@ -33,12 +35,12 @@ func TestSyncRestoredHistoryExcludesOriginDevice(t *testing.T) {
 	phoneID := selfID(phone.e)
 	winID := selfID(win.e)
 
-	if _, err := mac.e.ObserveClipboard(ctx, Observation{Epoch: epoch, Sequence: 1, Mode: ObserveBaseline}); err != nil {
+	if _, err := mac.e.ObserveClipboard(ctx, api.Observation{Epoch: epoch, Sequence: 1, Mode: api.ObserveBaseline}); err != nil {
 		t.Fatal(err)
 	}
 	seq := uint64(1)
 
-	stage := func(t *testing.T, n node, in ContentInput) LeaseID {
+	stage := func(t *testing.T, n node, in api.ContentInput) api.LeaseID {
 		t.Helper()
 		h, err := n.e.ImportContent(ctx, in)
 		if err != nil {
@@ -48,9 +50,9 @@ func TestSyncRestoredHistoryExcludesOriginDevice(t *testing.T) {
 		return h.LeaseID
 	}
 
-	restoreAndSync := func(t *testing.T, id HistoryID) RestoreSyncResult {
+	restoreAndSync := func(t *testing.T, id api.HistoryID) api.RestoreSyncResult {
 		t.Helper()
-		tk, err := mac.e.BeginApplyHistory(ctx, ApplyHistoryRequest{
+		tk, err := mac.e.BeginApplyHistory(ctx, api.ApplyHistoryRequest{
 			HistoryID:        id,
 			UserRestore:      true,
 			ExpectedEpoch:    epoch,
@@ -66,9 +68,9 @@ func TestSyncRestoredHistoryExcludesOriginDevice(t *testing.T) {
 		}
 		defer func() { _ = mac.e.ReleaseContent(bg, held.LeaseID) }()
 		seq++
-		if err := mac.e.ReportApplyResult(ctx, ApplyResult{
+		if err := mac.e.ReportApplyResult(ctx, api.ApplyResult{
 			Token:           tk.Token,
-			Outcome:         ApplyOutcomeApplied,
+			Outcome:         api.ApplyOutcomeApplied,
 			BaselineLeaseID: held.LeaseID,
 			Epoch:           epoch,
 			Sequence:        seq,
@@ -84,11 +86,11 @@ func TestSyncRestoredHistoryExcludesOriginDevice(t *testing.T) {
 	}
 
 	// 1. Phone sends a file to Mac; Mac restores it with only Phone paired -> excluded, no_targets.
-	sendFile := ContentInput{Files: []FileInput{fileIn("diag-logs.zip", "diagnostic-payload")}}
-	phoneRes, err := phone.e.CommitContent(ctx, CommitRequest{
+	sendFile := api.ContentInput{Files: []api.FileInput{fileIn("diag-logs.zip", "diagnostic-payload")}}
+	phoneRes, err := phone.e.CommitContent(ctx, api.CommitRequest{
 		RequestID: "phone-diag-send",
 		LeaseID:   stage(t, phone, sendFile),
-		DeviceIDs: []DeviceID{macID},
+		DeviceIDs: []api.DeviceID{macID},
 	})
 	if err != nil || phoneRes.OperationID == "" {
 		t.Fatalf("phone send failed: %+v (%v)", phoneRes, err)
@@ -103,7 +105,7 @@ func TestSyncRestoredHistoryExcludesOriginDevice(t *testing.T) {
 	phoneRecvBefore := len(received(phone.e))
 
 	res := restoreAndSync(t, remoteHistoryID)
-	if !res.LocalApplied || res.SyncDisposition != SyncNoTargets || res.OperationID != "" || res.SyncError != nil {
+	if !res.LocalApplied || res.SyncDisposition != api.SyncNoTargets || res.OperationID != "" || res.SyncError != nil {
 		t.Fatalf("restore remote item with only origin paired = %+v, want LocalApplied=true SyncNoTargets", res)
 	}
 	if got := len(received(phone.e)); got != phoneRecvBefore {
@@ -115,11 +117,11 @@ func TestSyncRestoredHistoryExcludesOriginDevice(t *testing.T) {
 	winRecvBefore := len(received(win.e))
 
 	res = restoreAndSync(t, remoteHistoryID)
-	if !res.LocalApplied || res.SyncDisposition != SyncQueued || res.OperationID == "" || res.SyncError != nil {
+	if !res.LocalApplied || res.SyncDisposition != api.SyncQueued || res.OperationID == "" || res.SyncError != nil {
 		t.Fatalf("restore remote item with another peer paired = %+v, want SyncQueued", res)
 	}
 	op := waitSend(t, mac.e, res.OperationID)
-	if len(op.Targets) != 1 || op.Targets[0].PeerID != winID || op.Targets[0].ReceiptStage != ReceiptStageRemoteReceived {
+	if len(op.Targets) != 1 || op.Targets[0].PeerID != winID || op.Targets[0].ReceiptStage != api.ReceiptStageRemoteReceived {
 		t.Fatalf("restore targets = %+v, want only win (%s)", op.Targets, winID)
 	}
 	if got := len(received(win.e)); got != winRecvBefore+1 {
@@ -130,16 +132,16 @@ func TestSyncRestoredHistoryExcludesOriginDevice(t *testing.T) {
 	}
 
 	// 3. Restoring a locally created history item still syncs to all paired devices (both phone and win).
-	localRes, err := mac.e.CommitContent(ctx, CommitRequest{
+	localRes, err := mac.e.CommitContent(ctx, api.CommitRequest{
 		RequestID: "mac-local-item",
-		LeaseID:   stage(t, mac, ContentInput{Representations: []RepresentationInput{rep(MimeText, "local-note")}}),
+		LeaseID:   stage(t, mac, api.ContentInput{Representations: []api.RepresentationInput{rep(MimeText, "local-note")}}),
 		LocalOnly: true,
 	})
 	if err != nil || localRes.HistoryID == "" {
 		t.Fatalf("mac local commit failed: %+v (%v)", localRes, err)
 	}
 	res = restoreAndSync(t, localRes.HistoryID)
-	if !res.LocalApplied || res.SyncDisposition != SyncQueued || res.OperationID == "" {
+	if !res.LocalApplied || res.SyncDisposition != api.SyncQueued || res.OperationID == "" {
 		t.Fatalf("restore local item = %+v, want SyncQueued", res)
 	}
 	op = waitSend(t, mac.e, res.OperationID)
@@ -148,16 +150,16 @@ func TestSyncRestoredHistoryExcludesOriginDevice(t *testing.T) {
 	}
 
 	// 4. Explicit SendHistory back to the origin device still works.
-	explicitRes, err := mac.e.SendHistory(ctx, SendHistoryRequest{
+	explicitRes, err := mac.e.SendHistory(ctx, api.SendHistoryRequest{
 		RequestID: "explicit-back-to-phone",
 		HistoryID: remoteHistoryID,
-		DeviceIDs: []DeviceID{phoneID},
+		DeviceIDs: []api.DeviceID{phoneID},
 	})
 	if err != nil || explicitRes.OperationID == "" {
 		t.Fatalf("explicit SendHistory to origin failed: %+v (%v)", explicitRes, err)
 	}
 	op = waitSend(t, mac.e, explicitRes.OperationID)
-	if len(op.Targets) != 1 || op.Targets[0].PeerID != phoneID || op.Targets[0].ReceiptStage != ReceiptStageRemoteReceived {
+	if len(op.Targets) != 1 || op.Targets[0].PeerID != phoneID || op.Targets[0].ReceiptStage != api.ReceiptStageRemoteReceived {
 		t.Fatalf("explicit SendHistory targets = %+v, want phone (%s)", op.Targets, phoneID)
 	}
 }

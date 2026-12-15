@@ -12,8 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/uniclipboard/unic/internal/pluginproc"
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/plugin"
+	"github.com/uniclipboard/unic/plugins/examples/loopback"
 )
 
 // procHelper is the plugin side of the process tests: the test binary
@@ -30,7 +31,13 @@ func procHelperSpec() plugin.Spec {
 		}}}
 }
 
-func (procHelper) Spec() plugin.Spec                                      { return procHelperSpec() }
+func (procHelper) Spec() plugin.Spec {
+	spec := procHelperSpec()
+	if os.Getenv("UNIC_TEST_PLUGIN") == "action" {
+		spec.Capabilities = []string{plugin.CapAction}
+	}
+	return spec
+}
 func (procHelper) Init(context.Context, plugin.Host, plugin.Config) error { return nil }
 func (procHelper) Start(context.Context) error                            { return nil }
 func (procHelper) Close(context.Context) error                            { return nil }
@@ -69,7 +76,7 @@ func TestMain(m *testing.M) {
 			fmt.Fprintln(os.Stderr, s) // a plugin that chatters: the host must not forward it
 		}
 		if v == "tcppeer" {
-			_ = plugin.Serve(&tcpPeer{})
+			_ = plugin.Serve(&loopback.Peer{})
 			os.Exit(0)
 		}
 		if v == "channel" {
@@ -95,23 +102,23 @@ var procExe = sync.OnceValues(func() (string, string) {
 	return path, hex.EncodeToString(sum[:])
 })
 
-func procInstance(onError string) PluginInstance {
+func procInstance(onError string) api.PluginInstance {
 	path, digest := procExe()
-	return PluginInstance{OnError: onError, Process: &PluginProcess{
+	return api.PluginInstance{OnError: onError, Process: &api.PluginProcess{
 		Path: path, SHA256: digest, Args: []string{"-test.run=^$"}, Env: []string{"UNIC_TEST_PLUGIN=1"}, Spec: procHelperSpec(),
-		Options: pluginproc.Options{ProcessTimeout: 150 * time.Millisecond, CancelGrace: 100 * time.Millisecond, Backoff: []time.Duration{20 * time.Millisecond}},
+		Options: api.PluginProcessOptions{ProcessTimeout: 150 * time.Millisecond, CancelGrace: 100 * time.Millisecond, Backoff: []time.Duration{20 * time.Millisecond}},
 	}}
 }
 
 func TestProcessPluginAnnotatesAndRunsActions(t *testing.T) {
-	n := newContentNode(t, func(o *Options) { o.Plugins = []PluginInstance{procInstance("")} })
+	n := newContentNode(t, func(o *Options) { o.Plugins = []api.PluginInstance{procInstance("")} })
 	start(t, n)
 	r := commitText(t, n.e, "m", "mail me@example.com")
 	it, err := n.e.GetItem(bg, r.HistoryID)
 	if err != nil || !slices.Equal(it.Tags, []string{"email"}) {
 		t.Fatalf("%v %v", it.Tags, err)
 	}
-	a, err := n.e.RunAction(bg, RunActionRequest{RequestID: "a", Key: "example.helper/upper", HistoryID: r.HistoryID})
+	a, err := n.e.RunAction(bg, api.RunActionRequest{RequestID: "a", Key: "example.helper/upper", HistoryID: r.HistoryID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,13 +126,13 @@ func TestProcessPluginAnnotatesAndRunsActions(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 	ai, _ := n.e.GetItem(bg, a.HistoryID)
-	if ai.Origin.Kind != OriginKindAction || ai.Origin.PluginID != "example.helper" || !slices.Equal(ai.Tags, []string{"email"}) {
+	if ai.Origin.Kind != api.OriginKindAction || ai.Origin.PluginID != "example.helper" || !slices.Equal(ai.Tags, []string{"email"}) {
 		t.Fatalf("%+v", ai)
 	}
 }
 
 func TestHungProcessPluginDoesNotBlockCommit(t *testing.T) {
-	n := newContentNode(t, func(o *Options) { o.Plugins = []PluginInstance{procInstance("")} })
+	n := newContentNode(t, func(o *Options) { o.Plugins = []api.PluginInstance{procInstance("")} })
 	start(t, n)
 	begin := time.Now()
 	r := commitText(t, n.e, "h", "hang forever me@example.com")
@@ -154,19 +161,19 @@ func TestProcessPluginRejectedAtStartup(t *testing.T) {
 	bad := procInstance("")
 	bad.Process.SHA256 = strings.Repeat("0", 64)
 	opts, _ := newOpts(t, t.TempDir())
-	opts.Plugins = []PluginInstance{bad}
+	opts.Plugins = []api.PluginInstance{bad}
 	if e, err := New(bg, opts); err == nil {
 		_ = e.Close(bg)
 		t.Fatal("started with a wrong digest")
 	}
 	both := procInstance("")
 	both.Plugin = procHelper{}
-	opts.Plugins = []PluginInstance{both}
+	opts.Plugins = []api.PluginInstance{both}
 	if e, err := New(bg, opts); err == nil {
 		_ = e.Close(bg)
 		t.Fatal("accepted Plugin and Process together")
 	}
-	opts.Plugins = []PluginInstance{procInstance("explode")}
+	opts.Plugins = []api.PluginInstance{procInstance("explode")}
 	if e, err := New(bg, opts); err == nil {
 		_ = e.Close(bg)
 		t.Fatal("accepted an unknown on_error")
@@ -178,17 +185,17 @@ func TestRestartPluginAfterItGaveUp(t *testing.T) {
 	in.Process.Options.MaxRestarts = 1
 	in.Process.Options.RestartWindow = time.Minute
 	n := newContentNode(t, func(o *Options) {
-		o.Plugins = []PluginInstance{in, {Plugin: fakeProcessor{fakePlugin{spec: plugin.Spec{ID: "ok.inproc", Version: "1", APIVersion: 1, Capabilities: []string{plugin.CapProcessor}}, closed: new([]string)}}}}
+		o.Plugins = []api.PluginInstance{in, {Plugin: fakeProcessor{fakePlugin{spec: plugin.Spec{ID: "ok.inproc", Version: "1", APIVersion: 1, Capabilities: []string{plugin.CapProcessor}}, closed: new([]string)}}}}
 	})
 	start(t, n)
-	id := PluginID("example.helper")
-	if code(n.e.RestartPlugin(bg, id)) != CodeInvalidState {
+	id := api.PluginID("example.helper")
+	if code(n.e.RestartPlugin(bg, id)) != api.CodeInvalidState {
 		t.Fatal("restarted a running plugin")
 	}
-	if code(n.e.RestartPlugin(bg, "no.such")) != CodeNotFound {
+	if code(n.e.RestartPlugin(bg, "no.such")) != api.CodeNotFound {
 		t.Fatal("restarted an unknown plugin")
 	}
-	if code(n.e.RestartPlugin(bg, "ok.inproc")) != CodeUnsupported {
+	if code(n.e.RestartPlugin(bg, "ok.inproc")) != api.CodeUnsupported {
 		t.Fatal("restarted an in-process plugin")
 	}
 	tagged := func(req string) bool {
@@ -209,7 +216,7 @@ func TestRestartPluginAfterItGaveUp(t *testing.T) {
 func TestProcessPluginReceivesExternalChannelOrigin(t *testing.T) {
 	b := &storeBackend{id: "test.ext", kind: plugin.TransportObjectStore, chans: true}
 	n := newContentNode(t, func(o *Options) {
-		o.Plugins = []PluginInstance{
+		o.Plugins = []api.PluginInstance{
 			procInstance(""),
 			{Plugin: b},
 		}
@@ -225,7 +232,7 @@ func TestProcessPluginReceivesExternalChannelOrigin(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("Receive secret-drop: %v", err)
 	}
-	page, err := n.e.ListHistory(bg, ListHistoryRequest{Limit: 10})
+	page, err := n.e.ListHistory(bg, api.ListHistoryRequest{Limit: 10})
 	if err != nil {
 		t.Fatalf("ListHistory: %v", err)
 	}
@@ -241,11 +248,40 @@ func TestProcessPluginReceivesExternalChannelOrigin(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("Receive benign: %v", err)
 	}
-	page, err = n.e.ListHistory(bg, ListHistoryRequest{Limit: 10})
+	page, err = n.e.ListHistory(bg, api.ListHistoryRequest{Limit: 10})
 	if err != nil {
 		t.Fatalf("ListHistory: %v", err)
 	}
 	if len(page.Items) != 1 || !slices.Contains(page.Items[0].Tags, "ext:test.ext") {
 		t.Fatalf("expected 1 persisted item tagged ext:test.ext, got %+v", page.Items)
+	}
+}
+
+func TestActionReplayAfterPluginStop(t *testing.T) {
+	in := procInstance("")
+	in.Process.Spec.Capabilities = []string{plugin.CapAction}
+	in.Process.Env = []string{"UNIC_TEST_PLUGIN=action"}
+	n := newContentNode(t, func(o *Options) { o.Plugins = []api.PluginInstance{in} })
+	start(t, n)
+	src := commitText(t, n.e, "source", "example")
+	req := api.RunActionRequest{RequestID: "once", Key: "example.helper/upper", HistoryID: src.HistoryID}
+	first, err := n.e.RunAction(bg, req)
+	if err != nil || first.HistoryID == "" {
+		t.Fatalf("initial action: %v", err)
+	}
+	if err := n.e.StopExternalPlugin(bg, "example.helper", func() error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if replay, err := n.e.RunAction(bg, req); err != nil || replay.HistoryID != first.HistoryID {
+		t.Fatalf("retained action: %v", err)
+	}
+	req.Key = "missing/action"
+	if _, err := n.e.RunAction(bg, req); code(err) != api.CodeConflict {
+		t.Fatalf("changed action: %v", err)
+	}
+	req.RequestID = "fresh"
+	req.Key = "example.helper/upper"
+	if _, err := n.e.RunAction(bg, req); code(err) != api.CodeNotFound || historyTotal(t, n.e) != 2 {
+		t.Fatalf("new action after stop: %v", err)
 	}
 }

@@ -5,14 +5,19 @@ import (
 	"crypto/sha256"
 	"testing"
 
+	"github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/engine/internal/delivery"
+	"github.com/uniclipboard/unic/engine/internal/ids"
+	"github.com/uniclipboard/unic/engine/internal/receive"
 	"github.com/uniclipboard/unic/internal/clip"
+	"github.com/uniclipboard/unic/plugin"
 )
 
 // A backend hands Engine a clip it read from an authenticated sender. These
 // tests drive that boundary directly, the way two backends delivering the
 // same transfer would.
 
-const sender = DeviceID("peer-1")
+const sender = "peer-1"
 
 func dedupNode(t *testing.T, mutate func(*Options)) node {
 	n := newContentNode(t, mutate)
@@ -21,14 +26,14 @@ func dedupNode(t *testing.T, mutate func(*Options)) node {
 	return n
 }
 
-func clipReq(backend PluginID, transfer, view, text string) receiveRequest {
-	return receiveRequest{backend: backend, source: sender, origin: string(sender), transfer: transfer, view: view,
-		total: int64(len(text)), parts: []receivePart{{mime: MimeText, size: int64(len(text))}}}
+func clipReq(backend api.PluginID, transfer, view, text string) receive.ReceiveRequest {
+	return receive.ReceiveRequest{Backend: backend, Source: sender, Origin: string(sender), Transfer: transfer, View: view,
+		Total: int64(len(text)), Parts: []receive.ReceivePart{{MIME: MimeText, Size: int64(len(text))}}}
 }
 
 // receiveVia runs one whole receive and reports whether it was admitted.
-func receiveVia(e *Engine, req receiveRequest, text string) bool {
-	adm, ok := e.admitReceive(req)
+func receiveVia(e *Engine, req receive.ReceiveRequest, text string) bool {
+	adm, ok := e.recv.AdmitReceive(req)
 	if !ok {
 		return false
 	}
@@ -47,7 +52,7 @@ func receivedCount(t *testing.T, e *Engine) int {
 
 func historyCount(t *testing.T, e *Engine) int {
 	t.Helper()
-	p, err := e.ListHistory(bg, ListHistoryRequest{Limit: 200})
+	p, err := e.ListHistory(bg, api.ListHistoryRequest{Limit: 200})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +79,7 @@ func TestSameTransferViaTwoBackendsIsCommittedOnce(t *testing.T) {
 	}
 	// The identity is the authenticated sender: another device's identical IDs do not collide.
 	other := clipReq("test.a", "t1", "h1", "hello")
-	other.source, other.origin = "peer-2", "peer-2"
+	other.Source, other.Origin = "peer-2", "peer-2"
 	allowPeer(n.e, "peer-2")
 	if !receiveVia(n.e, other, "hello") {
 		t.Fatal("a different sender must not be deduplicated against this one")
@@ -83,11 +88,11 @@ func TestSameTransferViaTwoBackendsIsCommittedOnce(t *testing.T) {
 
 func TestConcurrentArrivalsAndFailedFirstCopy(t *testing.T) {
 	n := dedupNode(t, nil)
-	first, ok := n.e.admitReceive(clipReq("test.a", "t1", "h1", "hello"))
+	first, ok := n.e.recv.AdmitReceive(clipReq("test.a", "t1", "h1", "hello"))
 	if !ok {
 		t.Fatal("first copy")
 	}
-	if _, ok := n.e.admitReceive(clipReq("test.b", "t1", "h1", "hello")); ok {
+	if _, ok := n.e.recv.AdmitReceive(clipReq("test.b", "t1", "h1", "hello")); ok {
 		t.Fatal("the second copy must wait out, not race, the first")
 	}
 	// The first copy fails; its placeholder is gone and a new arrival may try.
@@ -104,11 +109,12 @@ func TestConcurrentArrivalsAndFailedFirstCopy(t *testing.T) {
 }
 
 func TestPersistFalseStillRemembersTheTransfer(t *testing.T) {
-	n := newContentNode(t, nil)
+	n := newContentNode(t, withTestProcessors(
+		newPipelineProcessor("nop", []string{plugin.EventReceived}, func(_ context.Context, c plugin.ProcessContext) error {
+			return c.SetPersist(false)
+		}),
+	))
 	allowPeer(n.e, string(sender))
-	n.e.processors = []*pipelineProcessor{newPipelineProcessor("nop", []pipelineEvent{pipelineReceived}, false, func(_ context.Context, c *processingContext) error {
-		return c.SetPersist(false)
-	})}
 	start(t, n)
 	if !receiveVia(n.e, clipReq("test.a", "t1", "h1", "secret"), "secret") {
 		t.Fatal("accepted")
@@ -159,43 +165,27 @@ func TestDedupSurvivesRestartAndIsBounded(t *testing.T) {
 
 func TestAdmissionRefusals(t *testing.T) {
 	n := dedupNode(t, nil)
-	cases := map[string]func(*receiveRequest){
-		"origin differs from the authenticated sender": func(r *receiveRequest) { r.origin = "someone-else" },
-		"empty transfer id":                            func(r *receiveRequest) { r.transfer = "" },
-		"empty view hash":                              func(r *receiveRequest) { r.view = "" },
-		"nothing to receive":                           func(r *receiveRequest) { r.total = 0 },
-	}
-	for name, mut := range cases {
-		req := clipReq("test.a", "t-"+name, "h", "abc")
-		mut(&req)
-		if receiveVia(n.e, req, "abc") {
-			t.Fatalf("%s: was admitted", name)
-		}
-	}
-	if stored(n.e) != 0 {
-		t.Fatalf("a refused clip reserved %d bytes", stored(n.e))
-	}
 	// This backend does not take text: refused before a byte is read.
 	s := state(t, n.e).Settings
-	s.Value.BackendPolicies["test.a"] = BackendSyncPolicy{Images: true}
+	s.Value.BackendPolicies["test.a"] = api.BackendSyncPolicy{Images: true}
 	if _, err := n.e.UpdateSettings(bg, UpdateSettingsRequest{ExpectedRevision: s.Revision, Value: s.Value}); err == nil {
 		t.Fatal("test.a is not an assembled backend, its policy must be rejected")
 	}
-	n2 := dedupNode(t, func(o *Options) { o.extraBackends = []syncBackend{&fakeBackend{id: "test.a"}} })
+	n2 := dedupNode(t, func(o *Options) { o.extraBackends = []delivery.Backend{&fakeBackend{id: "test.a"}} })
 	s = state(t, n2.e).Settings
-	s.Value.BackendPolicies["test.a"] = BackendSyncPolicy{Images: true}
+	s.Value.BackendPolicies["test.a"] = api.BackendSyncPolicy{Images: true}
 	if _, err := n2.e.UpdateSettings(bg, UpdateSettingsRequest{ExpectedRevision: s.Revision, Value: s.Value}); err != nil {
 		t.Fatal(err)
 	}
 	if receiveVia(n2.e, clipReq("test.a", "t1", "h", "text"), "text") {
 		t.Fatal("a backend whose policy filters every part must not be asked for the bytes")
 	}
-	if !receiveVia(n2.e, clipReq(BackendTailcat, "t1", "h", "text"), "text") {
+	if !receiveVia(n2.e, clipReq(api.BackendTailcat, "t1", "h", "text"), "text") {
 		t.Fatal("another backend with a permissive policy still receives it")
 	}
 	// Sync off refuses everything.
 	updateSettings(t, n2.e, func(s *Settings) { s.Sync.Enabled = false })
-	if receiveVia(n2.e, clipReq(BackendTailcat, "t9", "h", "text"), "text") {
+	if receiveVia(n2.e, clipReq(api.BackendTailcat, "t9", "h", "text"), "text") {
 		t.Fatal("received while sync was off")
 	}
 }
@@ -212,8 +202,8 @@ func allowPeer(e *Engine, id string) {
 		panic(err)
 	}
 	// receiving checks the binding of the backend it came through
-	for _, inst := range []string{tailcatInstance, "test.a", "test.b"} {
-		b, err := e.st.AddBinding(randHex(8), id, inst, []byte("ctx"))
+	for _, inst := range []string{string(api.BackendTailcat), "test.a", "test.b"} {
+		b, err := e.st.AddBinding(ids.Hex(8), id, inst, []byte("ctx"))
 		if err != nil {
 			panic(err)
 		}

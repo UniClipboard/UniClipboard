@@ -8,11 +8,13 @@ import (
 	"io"
 	"net"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/plugins/tailcat"
 	"github.com/uniclipboard/unic/internal/rendezvous"
 	"github.com/uniclipboard/unic/internal/rendezvous/rvtest"
@@ -98,7 +100,7 @@ type node struct {
 
 func newOpts(t *testing.T, dir string) (Options, *fakeNet) {
 	f := newFakeNet(t)
-	return Options{DataDir: dir, Plugins: []PluginInstance{{Plugin: tailcat.NewOn(f), Builtin: true}}}, f
+	return Options{DataDir: dir, Plugins: []api.PluginInstance{{Plugin: tailcat.NewOn(f), Builtin: true}}}, f
 }
 
 func newNode(t *testing.T, rv *rvtest.Server) node {
@@ -134,9 +136,8 @@ func eventually(t *testing.T, what string, f func() bool) {
 	t.Fatalf("timed out waiting for %s", what)
 }
 
-func code(err error) Code {
-	var e *Error
-	if errors.As(err, &e) {
+func code(err error) api.Code {
+	if e, ok := errors.AsType[*Error](err); ok {
 		return e.Code
 	}
 	return ""
@@ -157,14 +158,14 @@ var bg = context.Background()
 
 func TestLifecycle(t *testing.T) {
 	n := newNode(t, nil)
-	if s := state(t, n.e); s.Lifecycle != LifecycleCreated || s.Self.ID == "" {
+	if s := state(t, n.e); s.Lifecycle != api.LifecycleCreated || s.Self.ID == "" {
 		t.Fatalf("state = %+v", s)
 	}
 	start(t, n)
-	if got := code(n.e.Start(bg)); got != CodeInvalidState {
+	if got := code(n.e.Start(bg)); got != api.CodeInvalidState {
 		t.Fatalf("second Start: %q", got)
 	}
-	if s := state(t, n.e); s.Lifecycle != LifecycleRunning {
+	if s := state(t, n.e); s.Lifecycle != api.LifecycleRunning {
 		t.Fatalf("lifecycle = %s", s.Lifecycle)
 	}
 	for i := 0; i < 2; i++ {
@@ -172,14 +173,14 @@ func TestLifecycle(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if s := state(t, n.e); s.Lifecycle != LifecycleStopped {
+	if s := state(t, n.e); s.Lifecycle != api.LifecycleStopped {
 		t.Fatalf("lifecycle = %s", s.Lifecycle)
 	}
 	// Stop only suspends the listener; the tunnel goes down with the plugin.
 	if n.net.closed != 0 {
 		t.Fatalf("transport closed %d times by Stop", n.net.closed)
 	}
-	if got := code(n.e.Start(bg)); got != CodeInvalidState {
+	if got := code(n.e.Start(bg)); got != api.CodeInvalidState {
 		t.Fatalf("Start after Stop: %q", got)
 	}
 	if _, err := n.e.ListDevices(bg); err != nil {
@@ -193,7 +194,7 @@ func TestLifecycle(t *testing.T) {
 	if n.net.closed != 1 {
 		t.Fatalf("transport closed %d times by Close", n.net.closed)
 	}
-	if got := code(func() error { _, err := n.e.GetState(bg); return err }()); got != CodeClosed {
+	if got := code(func() error { _, err := n.e.GetState(bg); return err }()); got != api.CodeClosed {
 		t.Fatalf("after Close: %q", got)
 	}
 	if err := n.e.Stop(bg); err != nil {
@@ -201,10 +202,50 @@ func TestLifecycle(t *testing.T) {
 	}
 }
 
+func TestStoppedEngineRejectsSettingsAndCapabilitiesMutation(t *testing.T) {
+	n := newNode(t, nil)
+
+	// Created allows configuration and host capability mutations.
+	s := state(t, n.e).Settings
+	s.Value.DeviceName = "before-start"
+	s, err := n.e.UpdateSettings(bg, UpdateSettingsRequest{ExpectedRevision: s.Revision, Value: s.Value})
+	if err != nil {
+		t.Fatalf("UpdateSettings in created: %v", err)
+	}
+	if err := n.e.UpdateHostCapabilities(bg, api.HostCapabilities{ReadFormats: []string{MimeText}}); err != nil {
+		t.Fatalf("UpdateHostCapabilities in created: %v", err)
+	}
+
+	// Running allows both as well.
+	start(t, n)
+	s.Value.DeviceName = "while-running"
+	s, err = n.e.UpdateSettings(bg, UpdateSettingsRequest{ExpectedRevision: s.Revision, Value: s.Value})
+	if err != nil {
+		t.Fatalf("UpdateSettings in running: %v", err)
+	}
+
+	if err := n.e.Stop(bg); err != nil {
+		t.Fatal(err)
+	}
+	revBefore := state(t, n.e).Settings.Revision
+
+	// Stopped must reject settings and capability mutations without advancing revision.
+	s.Value.DeviceName = "after-stop"
+	if _, err := n.e.UpdateSettings(bg, UpdateSettingsRequest{ExpectedRevision: s.Revision, Value: s.Value}); code(err) != api.CodeInvalidState {
+		t.Fatalf("UpdateSettings after Stop = %v, want invalid_state", err)
+	}
+	if after := state(t, n.e).Settings; after.Revision != revBefore || after.Value.DeviceName != "while-running" {
+		t.Fatalf("settings mutated after Stop: got rev=%d name=%q, want rev=%d name=%q", after.Revision, after.Value.DeviceName, revBefore, "while-running")
+	}
+	if err := n.e.UpdateHostCapabilities(bg, api.HostCapabilities{ReadFormats: []string{MimePNG}}); code(err) != api.CodeInvalidState {
+		t.Fatalf("UpdateHostCapabilities after Stop = %v, want invalid_state", err)
+	}
+}
+
 func TestDataDirIsExclusiveAndFreedByClose(t *testing.T) {
 	n := newNode(t, nil)
 	opts, _ := newOpts(t, n.dir)
-	if _, err := New(bg, opts); code(err) != CodeInUse {
+	if _, err := New(bg, opts); code(err) != api.CodeInUse {
 		t.Fatalf("second instance on one directory: %v", err)
 	}
 	if err := n.e.Close(bg); err != nil {
@@ -244,7 +285,7 @@ func TestStartSurvivesTransportFailure(t *testing.T) {
 	if err := n.e.Start(bg); err != nil {
 		t.Fatalf("Start = %v", err)
 	}
-	if s := state(t, n.e); s.Lifecycle != LifecycleRunning {
+	if s := state(t, n.e); s.Lifecycle != api.LifecycleRunning {
 		t.Fatalf("lifecycle = %s", s.Lifecycle)
 	}
 	if err := n.e.Close(bg); err != nil {
@@ -257,13 +298,13 @@ func TestStartSurvivesTransportFailure(t *testing.T) {
 
 func TestNilAndCancelledContext(t *testing.T) {
 	n := newNode(t, nil)
-	//lint:ignore SA1012 the contract rejects nil contexts
-	if _, err := n.e.GetState(nil); code(err) != CodeInvalidArgument { //nolint
+	var nilCtx context.Context
+	if _, err := n.e.GetState(nilCtx); code(err) != api.CodeInvalidArgument {
 		t.Fatalf("nil ctx: %v", err)
 	}
 	ctx, cancel := context.WithCancel(bg)
 	cancel()
-	if _, err := n.e.GetState(ctx); !errors.Is(err, context.Canceled) || code(err) != CodeCancelled {
+	if _, err := n.e.GetState(ctx); !errors.Is(err, context.Canceled) || code(err) != api.CodeCancelled {
 		t.Fatalf("cancelled ctx: %v", err)
 	}
 }
@@ -283,14 +324,14 @@ func TestSettingsCompareAndSwap(t *testing.T) {
 		t.Fatal("name not in effect")
 	}
 	// Based on a stale revision.
-	if _, err := n.e.UpdateSettings(bg, UpdateSettingsRequest{ExpectedRevision: s0.Revision, Value: v}); code(err) != CodeConflict {
+	if _, err := n.e.UpdateSettings(bg, UpdateSettingsRequest{ExpectedRevision: s0.Revision, Value: v}); code(err) != api.CodeConflict {
 		t.Fatalf("stale update: %v", err)
 	}
 	// One bad field keeps the whole previous value.
 	bad := got.Value
 	bad.DeviceName = "Other"
 	bad.Limits.MaxFileBytes = -1
-	if _, err := n.e.UpdateSettings(bg, UpdateSettingsRequest{ExpectedRevision: got.Revision, Value: bad}); code(err) != CodeInvalidArgument {
+	if _, err := n.e.UpdateSettings(bg, UpdateSettingsRequest{ExpectedRevision: got.Revision, Value: bad}); code(err) != api.CodeInvalidArgument {
 		t.Fatalf("invalid update: %v", err)
 	}
 	if cur := state(t, n.e).Settings; !reflect.DeepEqual(cur, got) {
@@ -310,11 +351,11 @@ func TestNewRejectsBadOptions(t *testing.T) {
 	for name, o := range map[string]Options{
 		"no dir":        {},
 		"bad settings":  {DataDir: d, Settings: bad},
-		"small storage": {DataDir: d, Resources: ResourcePolicy{MaxStoredBytes: 1 << 20}},
-		"negative":      {DataDir: d, Resources: ResourcePolicy{EventBuffer: -1}},
-		"bad mime":      {DataDir: d, HostCapabilities: HostCapabilities{ReadFormats: []string{"nonsense"}}},
+		"small storage": {DataDir: d, Resources: api.ResourcePolicy{MaxStoredBytes: 1 << 20}},
+		"negative":      {DataDir: d, Resources: api.ResourcePolicy{EventBuffer: -1}},
+		"bad mime":      {DataDir: d, HostCapabilities: api.HostCapabilities{ReadFormats: []string{"nonsense"}}},
 	} {
-		if _, err := New(bg, o); code(err) != CodeInvalidArgument {
+		if _, err := New(bg, o); code(err) != api.CodeInvalidArgument {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -330,18 +371,18 @@ func TestNewRejectsBadOptions(t *testing.T) {
 func TestCapabilities(t *testing.T) {
 	n := newNode(t, nil)
 	c, _ := n.e.GetCapabilities(bg)
-	if len(c.Effective.ReadFormats) != 0 || c.Host.Observe != AbilityUnsupported {
+	if len(c.Effective.ReadFormats) != 0 || c.Host.Observe != api.AbilityUnsupported {
 		t.Fatalf("by default nothing is on: %+v", c)
 	}
-	if err := n.e.UpdateHostCapabilities(bg, HostCapabilities{
+	if err := n.e.UpdateHostCapabilities(bg, api.HostCapabilities{
 		ReadFormats: []string{"Text/Plain", "image/png", "application/x-private"}, WriteFormats: []string{MimeText},
-		ReadFiles: true, Observe: AbilityAvailable, Apply: AbilityPermissionRequired,
+		ReadFiles: true, Observe: api.AbilityAvailable, Apply: api.AbilityPermissionRequired,
 	}); err != nil {
 		t.Fatal(err)
 	}
 	c, _ = n.e.GetCapabilities(bg)
 	// Not started yet: the host could observe, but the engine will not.
-	if c.Effective.Observe != AbilityUnavailable || len(c.Effective.ReadFormats) != 0 || !contains(c.Restrictions, "not_running") {
+	if c.Effective.Observe != api.AbilityUnavailable || len(c.Effective.ReadFormats) != 0 || !slices.Contains(c.Restrictions, "not_running") {
 		t.Fatalf("not running: %+v", c)
 	}
 	start(t, n)
@@ -349,15 +390,15 @@ func TestCapabilities(t *testing.T) {
 	if got := strings.Join(c.Effective.ReadFormats, ","); got != "image/png,text/plain" {
 		t.Fatalf("effective read formats = %s", got)
 	}
-	if c.Effective.Observe != AbilityAvailable || c.Effective.Apply != AbilityPermissionRequired || len(c.Restrictions) != 0 {
+	if c.Effective.Observe != api.AbilityAvailable || c.Effective.Apply != api.AbilityPermissionRequired || len(c.Restrictions) != 0 {
 		t.Fatalf("running: %+v", c)
 	}
 	// Turning images off removes the format, not the others.
 	s := state(t, n.e).Settings
-	policy(BackendTailcat, func(p *BackendSyncPolicy) { p.Images = false })(&s.Value)
+	policy(api.BackendTailcat, func(p *api.BackendSyncPolicy) { p.Images = false })(&s.Value)
 	_, _ = n.e.UpdateSettings(bg, UpdateSettingsRequest{ExpectedRevision: s.Revision, Value: s.Value})
 	c, _ = n.e.GetCapabilities(bg)
-	if got := strings.Join(c.Effective.ReadFormats, ","); got != "text/plain" || !contains(c.Restrictions, "images_disabled") {
+	if got := strings.Join(c.Effective.ReadFormats, ","); got != "text/plain" || !slices.Contains(c.Restrictions, "images_disabled") {
 		t.Fatalf("images off: %+v", c)
 	}
 	// Pausing sync keeps the connections but disables everything.
@@ -365,21 +406,52 @@ func TestCapabilities(t *testing.T) {
 	s.Value.Sync.Enabled = false
 	_, _ = n.e.UpdateSettings(bg, UpdateSettingsRequest{ExpectedRevision: s.Revision, Value: s.Value})
 	c, _ = n.e.GetCapabilities(bg)
-	if len(c.Effective.ReadFormats) != 0 || !contains(c.Restrictions, "sync_disabled") {
+	if len(c.Effective.ReadFormats) != 0 || !slices.Contains(c.Restrictions, "sync_disabled") {
 		t.Fatalf("sync off: %+v", c)
 	}
 }
 
 func TestSnapshotsAreIndependent(t *testing.T) {
 	n := newNode(t, nil)
-	_ = n.e.UpdateHostCapabilities(bg, HostCapabilities{ReadFormats: []string{MimeText}})
+	_ = n.e.UpdateHostCapabilities(bg, api.HostCapabilities{ReadFormats: []string{MimeText}})
 	s := state(t, n.e)
 	s.Capabilities.Host.ReadFormats[0] = "x/y"
 	s.Capabilities.CoreFormats[0] = "x/y"
-	s.Devices = append(s.Devices, Device{})
+	s.Devices = append(s.Devices, api.Device{})
 	if c, _ := n.e.GetCapabilities(bg); c.Host.ReadFormats[0] != MimeText || c.CoreFormats[0] != MimeText {
 		t.Fatal("a caller changed engine state through a returned DTO")
 	}
+}
+
+func TestSubscribeSnapshotMatchesGetStateJSON(t *testing.T) {
+	n := newNode(t, nil)
+	check := func(label string) {
+		t.Helper()
+		gotState, err := n.e.GetState(bg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sub, err := n.e.SubscribeEvents(bg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = sub.Close() }()
+
+		gotJSON, err := json.Marshal(gotState)
+		if err != nil {
+			t.Fatal(err)
+		}
+		snapJSON, err := json.Marshal(sub.Snapshot())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(gotJSON, snapJSON) {
+			t.Fatalf("%s: JSON mismatch between GetState and SubscribeEvents.Snapshot:\nGetState: %s\nSnapshot: %s", label, gotJSON, snapJSON)
+		}
+	}
+	check("created")
+	start(t, n)
+	check("running")
 }
 
 // ---- pairing ----
@@ -392,48 +464,48 @@ func pairTwo(t *testing.T, a, b node) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	op, err := b.e.JoinByTicket(bg, JoinTicketRequest{RequestID: "r1", Ticket: tk.Ticket})
+	op, err := b.e.JoinByTicket(bg, api.JoinTicketRequest{RequestID: "r1", Ticket: tk.Ticket})
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitOp(t, b.e, op, PhaseSucceeded)
+	waitOp(t, b.e, op, api.PhaseSucceeded)
 	approve(t, a, b)
 	approve(t, b, a)
 	eventually(t, "connected", func() bool { return connected(a, b) })
 }
 
 // listedDevice is y's entry in x's device list.
-func listedDevice(x, y node) (Device, bool) {
+func listedDevice(x, y node) (api.Device, bool) {
 	ds, _ := x.e.ListDevices(bg)
 	for _, d := range ds {
 		if d.ID == string(selfID(y.e)) && len(d.Bindings) > 0 {
 			return d, true
 		}
 	}
-	return Device{}, false
+	return api.Device{}, false
 }
 
 // approve is x's user trusting y after comparing fingerprints and allowing
 // the path.
-func approve(t *testing.T, x, y node) Device {
+func approve(t *testing.T, x, y node) api.Device {
 	t.Helper()
-	var d Device
+	var d api.Device
 	eventually(t, "device listed", func() bool {
 		var ok bool
 		d, ok = listedDevice(x, y)
 		return ok
 	})
-	d, err := x.e.TrustDevice(bg, TrustDeviceRequest{ID: d.ID, ExpectedRevision: d.Revision, ExpectedFingerprint: d.Fingerprint})
+	d, err := x.e.TrustDevice(bg, api.TrustDeviceRequest{ID: d.ID, ExpectedRevision: d.Revision, ExpectedFingerprint: d.Fingerprint})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := x.e.AuthorizeBinding(bg, BindingRequest{ID: d.Bindings[0].ID, ExpectedRevision: d.Bindings[0].Revision}); err != nil {
+	if _, err := x.e.AuthorizeBinding(bg, api.BindingRequest{ID: d.Bindings[0].ID, ExpectedRevision: d.Bindings[0].Revision}); err != nil {
 		t.Fatal(err)
 	}
 	return d
 }
 
-func waitOp(t *testing.T, e *Engine, id OperationID, phase Phase) Operation {
+func waitOp(t *testing.T, e *Engine, id api.OperationID, phase api.Phase) Operation {
 	t.Helper()
 	var o Operation
 	eventually(t, "operation "+string(phase), func() bool {
@@ -449,11 +521,11 @@ func waitOp(t *testing.T, e *Engine, id OperationID, phase Phase) Operation {
 	return o
 }
 
-func linked(x, y node) bool { return x.e.anyConnected(string(selfID(y.e))) }
+func linked(x, y node) bool { return x.e.deliv.PeerConnected("", string(selfID(y.e))) }
 
 func connected(a, b node) bool { return linked(a, b) && linked(b, a) }
 
-func selfID(e *Engine) DeviceID {
+func selfID(e *Engine) api.DeviceID {
 	s, _ := e.GetState(bg)
 	return s.Self.ID
 }
@@ -463,11 +535,11 @@ func TestPairByTicketNeedsApprovalOnBothSides(t *testing.T) {
 	start(t, a)
 	start(t, b)
 	tk, _ := a.e.ExportPairingTicket(bg)
-	op, err := b.e.JoinByTicket(bg, JoinTicketRequest{RequestID: "r1", Ticket: tk.Ticket})
+	op, err := b.e.JoinByTicket(bg, api.JoinTicketRequest{RequestID: "r1", Ticket: tk.Ticket})
 	if err != nil {
 		t.Fatal(err)
 	}
-	res := waitOp(t, b.e, op, PhaseSucceeded)
+	res := waitOp(t, b.e, op, api.PhaseSucceeded)
 	if !res.Pairing.AwaitingLocalApproval || !res.Pairing.AwaitingRemoteApproval || string(res.Pairing.PeerID) != string(selfID(a.e)) {
 		t.Fatalf("result = %+v", res.Pairing)
 	}
@@ -475,10 +547,10 @@ func TestPairByTicketNeedsApprovalOnBothSides(t *testing.T) {
 		t.Fatal("the ticket leaked into the operation")
 	}
 	// Both sides list the other as pending, with the same fingerprint.
-	var da, db Device
+	var da, db api.Device
 	eventually(t, "a lists b", func() bool { var ok bool; da, ok = listedDevice(a, b); return ok })
 	db, _ = listedDevice(b, a)
-	if da.Trust != DeviceTrustPending || da.Bindings[0].State != BindingPending || !da.Bindings[0].Ticket {
+	if da.Trust != api.DeviceTrustPending || da.Bindings[0].State != api.BindingPending || !da.Bindings[0].Ticket {
 		t.Fatalf("a's view of b = %+v", da)
 	}
 	if da.Fingerprint == "" || da.Fingerprint != db.Fingerprint {
@@ -489,16 +561,16 @@ func TestPairByTicketNeedsApprovalOnBothSides(t *testing.T) {
 		t.Fatal("an unapproved device was connected")
 	}
 	// A wrong fingerprint, a stale revision or an unknown device changes nothing.
-	if _, err := a.e.TrustDevice(bg, TrustDeviceRequest{ID: da.ID, ExpectedRevision: da.Revision, ExpectedFingerprint: "0000 0000 0000 0000"}); code(err) != CodeIdentityMismatch {
+	if _, err := a.e.TrustDevice(bg, api.TrustDeviceRequest{ID: da.ID, ExpectedRevision: da.Revision, ExpectedFingerprint: "0000 0000 0000 0000"}); code(err) != api.CodeIdentityMismatch {
 		t.Fatalf("wrong fingerprint: %v", err)
 	}
-	if _, err := a.e.TrustDevice(bg, TrustDeviceRequest{ID: da.ID, ExpectedRevision: da.Revision + 1, ExpectedFingerprint: da.Fingerprint}); code(err) != CodeConflict {
+	if _, err := a.e.TrustDevice(bg, api.TrustDeviceRequest{ID: da.ID, ExpectedRevision: da.Revision + 1, ExpectedFingerprint: da.Fingerprint}); code(err) != api.CodeConflict {
 		t.Fatalf("stale revision: %v", err)
 	}
-	if _, err := a.e.TrustDevice(bg, TrustDeviceRequest{ID: "nobody", ExpectedRevision: 1, ExpectedFingerprint: da.Fingerprint}); code(err) != CodeNotFound {
+	if _, err := a.e.TrustDevice(bg, api.TrustDeviceRequest{ID: "nobody", ExpectedRevision: 1, ExpectedFingerprint: da.Fingerprint}); code(err) != api.CodeNotFound {
 		t.Fatalf("unknown device: %v", err)
 	}
-	if d, _ := a.e.GetDevice(bg, da.ID); d.Trust != DeviceTrustPending {
+	if d, _ := a.e.GetDevice(bg, da.ID); d.Trust != api.DeviceTrustPending {
 		t.Fatal("a failed approval created trust")
 	}
 	// One side approving is not enough.
@@ -513,7 +585,7 @@ func TestPairByTicketNeedsApprovalOnBothSides(t *testing.T) {
 	// Unpair drops both connections and revokes every authorization. A fresh
 	// handshake may list the device again, but only as pending.
 	d, _ := a.e.GetDevice(bg, da.ID)
-	if err := a.e.UnpairDevice(bg, UnpairDeviceRequest{ID: d.ID, ExpectedRevision: d.Revision}); err != nil {
+	if err := a.e.UnpairDevice(bg, api.UnpairDeviceRequest{ID: d.ID, ExpectedRevision: d.Revision}); err != nil {
 		t.Fatal(err)
 	}
 	assertUnpaired := func() {
@@ -523,11 +595,11 @@ func TestPairByTicketNeedsApprovalOnBothSides(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, got := range ds {
-			if got.ID != d.ID || got.Trust != DeviceTrustPending || got.Revision <= d.Revision {
+			if got.ID != d.ID || got.Trust != api.DeviceTrustPending || got.Revision <= d.Revision {
 				t.Fatalf("device retained authorization after unpair: %+v", got)
 			}
 			for _, binding := range got.Bindings {
-				if binding.State != BindingPending {
+				if binding.State != api.BindingPending {
 					t.Fatalf("binding retained authorization after unpair: %+v", binding)
 				}
 			}
@@ -541,11 +613,11 @@ func TestPairByTicketNeedsApprovalOnBothSides(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rejoin, err := a.e.JoinByTicket(bg, JoinTicketRequest{RequestID: "after-unpair", Ticket: rejoinTicket.Ticket})
+	rejoin, err := a.e.JoinByTicket(bg, api.JoinTicketRequest{RequestID: "after-unpair", Ticket: rejoinTicket.Ticket})
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitOp(t, a.e, rejoin, PhaseSucceeded)
+	waitOp(t, a.e, rejoin, api.PhaseSucceeded)
 	if _, ok := listedDevice(a, b); !ok {
 		t.Fatal("fresh handshake did not register a pending binding")
 	}
@@ -561,11 +633,11 @@ func TestTicketIsUsedUpByTheFirstDevice(t *testing.T) {
 	start(t, b)
 	start(t, c)
 	tk, _ := a.e.ExportPairingTicket(bg)
-	op, _ := b.e.JoinByTicket(bg, JoinTicketRequest{RequestID: "r1", Ticket: tk.Ticket})
-	waitOp(t, b.e, op, PhaseSucceeded)
-	op2, _ := c.e.JoinByTicket(bg, JoinTicketRequest{RequestID: "r1", Ticket: tk.Ticket})
+	op, _ := b.e.JoinByTicket(bg, api.JoinTicketRequest{RequestID: "r1", Ticket: tk.Ticket})
+	waitOp(t, b.e, op, api.PhaseSucceeded)
+	op2, _ := c.e.JoinByTicket(bg, api.JoinTicketRequest{RequestID: "r1", Ticket: tk.Ticket})
 	// A spent ticket is refused outright, not downgraded to a plain request.
-	waitOp(t, c.e, op2, PhaseFailed)
+	waitOp(t, c.e, op2, api.PhaseFailed)
 	if _, ok := listedDevice(a, c); ok {
 		t.Fatal("a second device got in on a spent ticket")
 	}
@@ -578,11 +650,11 @@ func TestForeignTransportTicketHasNoBackend(t *testing.T) {
 	n := newNode(t, nil)
 	start(t, n)
 	tk := rendezvous.Ticket{Transport: rendezvous.TransportObjectStore, Backend: "test.backend", Device: make([]byte, 32), Access: []byte("x"), Token: rendezvous.NewToken()}
-	op, err := n.e.JoinByTicket(bg, JoinTicketRequest{RequestID: "x", Ticket: tk.Text()})
+	op, err := n.e.JoinByTicket(bg, api.JoinTicketRequest{RequestID: "x", Ticket: tk.Text()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if o := waitOp(t, n.e, op, PhaseFailed); o.Error.Code != CodeUnsupported {
+	if o := waitOp(t, n.e, op, api.PhaseFailed); o.Error.Code != api.CodeUnsupported {
 		t.Fatalf("error = %+v", o.Error)
 	}
 }
@@ -610,23 +682,23 @@ func TestPairByCode(t *testing.T) {
 		t.Fatalf("GetPairingCode = %+v %v", got, ok)
 	}
 
-	op, err := b.e.JoinByCode(bg, JoinRequest{RequestID: "j1", Code: strings.Replace(c.Code, "-", " ", 1)})
+	op, err := b.e.JoinByCode(bg, api.JoinRequest{RequestID: "j1", Code: strings.Replace(c.Code, "-", " ", 1)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	// The same RequestID returns the same operation, a different request conflicts.
-	if again, err := b.e.JoinByCode(bg, JoinRequest{RequestID: "j1", Code: c.Code}); err != nil || again != op {
+	if again, err := b.e.JoinByCode(bg, api.JoinRequest{RequestID: "j1", Code: c.Code}); err != nil || again != op {
 		t.Fatalf("repeat = %v, %v", again, err)
 	}
-	if _, err := b.e.JoinByCode(bg, JoinRequest{RequestID: "j1", Code: "111111"}); code(err) != CodeConflict {
+	if _, err := b.e.JoinByCode(bg, api.JoinRequest{RequestID: "j1", Code: "111111"}); code(err) != api.CodeConflict {
 		t.Fatalf("reused RequestID: %v", err)
 	}
-	res := waitOp(t, b.e, op, PhaseSucceeded)
+	res := waitOp(t, b.e, op, api.PhaseSucceeded)
 	if !res.Pairing.AwaitingRemoteApproval || !res.Pairing.AwaitingLocalApproval {
 		t.Fatalf("a code must not grant trust: %+v", res.Pairing)
 	}
 	eventually(t, "request through the code", func() bool { _, ok := listedDevice(a, b); return ok })
-	if d, _ := listedDevice(a, b); !d.Bindings[0].Ticket || d.Trust != DeviceTrustPending {
+	if d, _ := listedDevice(a, b); !d.Bindings[0].Ticket || d.Trust != api.DeviceTrustPending {
 		t.Fatalf("a code must mark the request and trust nothing: %+v", d)
 	}
 	if state(t, a.e).PairingCode.Active {
@@ -638,11 +710,11 @@ func TestPairByCode(t *testing.T) {
 	eventually(t, "code consumed on the server", func() bool { return rv.WasConsumed(c.Code) })
 
 	// Failures are classified without text from below.
-	if _, err := b.e.JoinByCode(bg, JoinRequest{RequestID: "j2", Code: "12"}); code(err) != CodeIncomplete {
+	if _, err := b.e.JoinByCode(bg, api.JoinRequest{RequestID: "j2", Code: "12"}); code(err) != api.CodeIncomplete {
 		t.Fatalf("short code: %v", err)
 	}
-	op2, _ := b.e.JoinByCode(bg, JoinRequest{RequestID: "j3", Code: c.Code})
-	if o := waitOp(t, b.e, op2, PhaseFailed); o.Error.Code != CodeExpired {
+	op2, _ := b.e.JoinByCode(bg, api.JoinRequest{RequestID: "j3", Code: c.Code})
+	if o := waitOp(t, b.e, op2, api.PhaseFailed); o.Error.Code != api.CodeExpired {
 		t.Fatalf("spent code: %+v", o.Error)
 	}
 	// Cancelling a code invalidates it here at once.
@@ -679,7 +751,7 @@ func TestPairingCodeExpiryIsAnnounced(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Next: %v (create %v)", err, sawCreate)
 		}
-		if ev.Kind != EventPairingCode {
+		if ev.Kind != api.EventPairingCode {
 			continue
 		}
 		if state(t, a.e).PairingCode.Active {
@@ -692,47 +764,47 @@ func TestPairingCodeExpiryIsAnnounced(t *testing.T) {
 
 func TestNetworkWorkNeedsRunningAndActive(t *testing.T) {
 	n := newNode(t, nil)
-	if _, err := n.e.CreatePairingCode(bg); code(err) != CodeInvalidState {
+	if _, err := n.e.CreatePairingCode(bg); code(err) != api.CodeInvalidState {
 		t.Fatalf("before Start: %v", err)
 	}
-	if _, err := n.e.JoinByTicket(bg, JoinTicketRequest{RequestID: "x", Ticket: testTicketText()}); code(err) != CodeInvalidState {
+	if _, err := n.e.JoinByTicket(bg, api.JoinTicketRequest{RequestID: "x", Ticket: testTicketText()}); code(err) != api.CodeInvalidState {
 		t.Fatalf("before Start: %v", err)
 	}
 	start(t, n)
-	if err := n.e.SetRuntimeState(bg, RuntimeSuspended); err != nil {
+	if err := n.e.SetRuntimeState(bg, api.RuntimeSuspended); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := n.e.CreatePairingCode(bg); code(err) != CodeSuspended {
+	if _, err := n.e.CreatePairingCode(bg); code(err) != api.CodeSuspended {
 		t.Fatalf("suspended: %v", err)
 	}
-	if _, err := n.e.JoinByTicket(bg, JoinTicketRequest{RequestID: "x", Ticket: testTicketText()}); code(err) != CodeSuspended {
+	if _, err := n.e.JoinByTicket(bg, api.JoinTicketRequest{RequestID: "x", Ticket: testTicketText()}); code(err) != api.CodeSuspended {
 		t.Fatalf("suspended: %v", err)
 	}
-	if err := n.e.NotifyNetworkChanged(bg); code(err) != CodeSuspended {
+	if err := n.e.NotifyNetworkChanged(bg); code(err) != api.CodeSuspended {
 		t.Fatalf("suspended: %v", err)
 	}
-	if err := n.e.SetRuntimeState(bg, "sleeping"); code(err) != CodeInvalidArgument {
+	if err := n.e.SetRuntimeState(bg, "sleeping"); code(err) != api.CodeInvalidArgument {
 		t.Fatalf("bad state: %v", err)
 	}
-	if err := n.e.SetRuntimeState(bg, RuntimeActive); err != nil {
+	if err := n.e.SetRuntimeState(bg, api.RuntimeActive); err != nil {
 		t.Fatal(err)
 	}
 	if err := n.e.NotifyNetworkChanged(bg); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := n.e.JoinByTicket(bg, JoinTicketRequest{Ticket: testTicketText()}); code(err) != CodeInvalidArgument {
+	if _, err := n.e.JoinByTicket(bg, api.JoinTicketRequest{Ticket: testTicketText()}); code(err) != api.CodeInvalidArgument {
 		t.Fatalf("missing RequestID: %v", err)
 	}
-	if _, err := n.e.JoinByTicket(bg, JoinTicketRequest{RequestID: "z", Ticket: "has space"}); code(err) != CodeInvalidArgument {
+	if _, err := n.e.JoinByTicket(bg, api.JoinTicketRequest{RequestID: "z", Ticket: "has space"}); code(err) != api.CodeInvalidArgument {
 		t.Fatalf("bad ticket: %v", err)
 	}
 	// Our own ticket is refused, with a classified error.
 	own, _ := n.e.ExportPairingTicket(bg)
-	op, err := n.e.JoinByTicket(bg, JoinTicketRequest{RequestID: "own", Ticket: own.Ticket})
+	op, err := n.e.JoinByTicket(bg, api.JoinTicketRequest{RequestID: "own", Ticket: own.Ticket})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if o := waitOp(t, n.e, op, PhaseFailed); o.Error.Code != CodeInvalidArgument {
+	if o := waitOp(t, n.e, op, api.PhaseFailed); o.Error.Code != api.CodeInvalidArgument {
 		t.Fatalf("own address: %+v", o.Error)
 	}
 }
@@ -743,7 +815,7 @@ func TestSuspendDropsConnectionsAndResumeReconnects(t *testing.T) {
 	start(t, b)
 	pairTwo(t, a, b)
 
-	if err := a.e.SetRuntimeState(bg, RuntimeSuspended); err != nil {
+	if err := a.e.SetRuntimeState(bg, api.RuntimeSuspended); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "b sees a go", func() bool {
@@ -752,7 +824,7 @@ func TestSuspendDropsConnectionsAndResumeReconnects(t *testing.T) {
 	if linked(a, b) {
 		t.Fatal("a still linked while suspended")
 	}
-	if err := a.e.SetRuntimeState(bg, RuntimeActive); err != nil {
+	if err := a.e.SetRuntimeState(bg, api.RuntimeActive); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "reconnected", func() bool { return connected(a, b) })
@@ -767,7 +839,7 @@ func TestTrustSurvivesRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	opts, _ := newOpts(t, a.dir)
-	opts.Plugins = []PluginInstance{{Plugin: tailcat.NewOn(a.net), Builtin: true}} // same address as before
+	opts.Plugins = []api.PluginInstance{{Plugin: tailcat.NewOn(a.net), Builtin: true}} // same address as before
 	a2, err := New(bg, opts)
 	if err != nil {
 		t.Fatal(err)
@@ -802,7 +874,7 @@ func TestSubscriptionContinuesFromSnapshot(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if ev.Revision != last+1 || ev.InstanceID != snap.InstanceID || ev.Kind != EventLifecycle {
+		if ev.Revision != last+1 || ev.InstanceID != snap.InstanceID || ev.Kind != api.EventLifecycle {
 			t.Fatalf("event %+v after revision %d", ev, last)
 		}
 		last = ev.Revision
@@ -812,7 +884,7 @@ func TestSubscriptionContinuesFromSnapshot(t *testing.T) {
 	}
 	// The snapshot is a copy.
 	s1 := sub.Snapshot()
-	s1.Devices = append(s1.Devices, Device{})
+	s1.Devices = append(s1.Devices, api.Device{})
 	if len(sub.Snapshot().Devices) != 0 {
 		t.Fatal("Snapshot shares memory")
 	}
@@ -836,7 +908,7 @@ func TestSlowSubscriberMustResync(t *testing.T) {
 	go func() {
 		defer close(done)
 		for i := 0; i < 10; i++ {
-			_ = e.UpdateHostCapabilities(bg, HostCapabilities{ReadFiles: i%2 == 0})
+			_ = e.UpdateHostCapabilities(bg, api.HostCapabilities{ReadFiles: i%2 == 0})
 		}
 	}()
 	select {
@@ -845,7 +917,7 @@ func TestSlowSubscriberMustResync(t *testing.T) {
 		t.Fatal("a slow subscriber blocked the engine")
 	}
 	_, err = sub.Next(bg)
-	if code(err) != CodeResyncRequired {
+	if code(err) != api.CodeResyncRequired {
 		t.Fatalf("Next = %v, want resync_required", err)
 	}
 	if _, err = sub.Next(bg); err != io.EOF {
@@ -869,7 +941,7 @@ func TestSubscriptionCloseAndLimits(t *testing.T) {
 	res := make(chan error, 2)
 	go func() { _, err := sub.Next(bg); res <- err }()
 	time.Sleep(50 * time.Millisecond)
-	if _, err := sub.Next(bg); code(err) != CodeInUse {
+	if _, err := sub.Next(bg); code(err) != api.CodeInUse {
 		t.Fatalf("concurrent Next: %v", err)
 	}
 	_ = sub.Close()
@@ -891,7 +963,7 @@ func TestSubscriptionCloseAndLimits(t *testing.T) {
 		}
 		subs = append(subs, s)
 	}
-	if _, err := n.e.SubscribeEvents(bg); code(err) != CodeResourceExhausted {
+	if _, err := n.e.SubscribeEvents(bg); code(err) != api.CodeResourceExhausted {
 		t.Fatalf("17th subscription: %v", err)
 	}
 	_ = subs[0].Close()
@@ -934,8 +1006,8 @@ func TestEventsAndStateCarryNoSecrets(t *testing.T) {
 	sub, _ := a.e.SubscribeEvents(bg)
 	defer func() { _ = sub.Close() }()
 	tk, _ := a.e.ExportPairingTicket(bg)
-	op, _ := b.e.JoinByTicket(bg, JoinTicketRequest{RequestID: "r", Ticket: tk.Ticket})
-	waitOp(t, b.e, op, PhaseSucceeded)
+	op, _ := b.e.JoinByTicket(bg, api.JoinTicketRequest{RequestID: "r", Ticket: tk.Ticket})
+	waitOp(t, b.e, op, api.PhaseSucceeded)
 	c, _ := a.e.CreatePairingCode(bg) // a new code replaces the spent ticket
 	eventually(t, "request", func() bool { _, ok := listedDevice(a, b); return ok })
 
@@ -960,7 +1032,7 @@ func TestEventsAndStateCarryNoSecrets(t *testing.T) {
 }
 
 // policy edits one backend's sync policy in a Settings value.
-func policy(id PluginID, f func(*BackendSyncPolicy)) func(*Settings) {
+func policy(id api.PluginID, f func(*api.BackendSyncPolicy)) func(*Settings) {
 	return func(s *Settings) {
 		p := s.BackendPolicies[id]
 		f(&p)

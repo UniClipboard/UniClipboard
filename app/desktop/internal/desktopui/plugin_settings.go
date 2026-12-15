@@ -12,7 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	"github.com/uniclipboard/unic/internal/plugins/builtinexport"
@@ -601,7 +601,7 @@ func (d *viewState) syncPluginPolicy(k desktopkit.Kit, id string, cfg config.Con
 			})
 		}).Key(key)
 	}
-	hasPluginThreshold := id != string(engine.BackendTailcat)
+	hasPluginThreshold := id != string(engineapi.BackendTailcat)
 	if hasPluginThreshold && (p.revision != l.config.Revision || p.thresholdID != id) {
 		p.revision, p.thresholdID = l.config.Revision, id
 		p.threshold = strconv.FormatFloat(float64(instance.Sync.AutoFileMaxBytes)/(1<<20), 'f', -1, 64)

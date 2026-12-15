@@ -1,0 +1,343 @@
+package clipboard
+
+import (
+	"context"
+	"slices"
+	"time"
+
+	"github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/engine/api/directory"
+	"github.com/uniclipboard/unic/engine/internal/content"
+	"github.com/uniclipboard/unic/engine/internal/fault"
+	"github.com/uniclipboard/unic/engine/internal/observability"
+	"github.com/uniclipboard/unic/engine/internal/policy"
+	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
+	"github.com/uniclipboard/unic/internal/audit"
+	"github.com/uniclipboard/unic/plugin"
+)
+
+func (s *Service) InvalidateApplyLocked(syncPaused bool) {
+	if t := s.state.Invalidate(syncPaused); t != nil {
+		s.publishInvalidationLocked(t)
+	}
+}
+
+func (s *Service) publishInvalidationLocked(t *Write) {
+	s.auditFinishApply(t, api.ApplyFailed, api.CodeCancelled)
+	if t.Host.Receipt != nil && t.Host.Receipt.SetState != nil {
+		t.Host.Receipt.SetState(api.ApplyAvailable)
+	}
+	s.ev.Publish(nil, api.EventApply, api.EventReceived)
+	if s.receipts != nil {
+		s.receipts.ScheduleInbox()
+	}
+}
+
+// BeginApply starts putting received content on the host's clipboard.
+func (s *Service) BeginApply(ctx context.Context, req api.ApplyRequest) (api.ApplyTicket, error) {
+	release, gerr := s.rt.Admit(ctx, lifecycle.AdmitMutation)
+	if gerr != nil {
+		return api.ApplyTicket{}, gerr
+	}
+	defer release()
+	return s.beginApply(ctx, req, nil, &Write{})
+}
+
+// BeginApplyHistory starts writing a stored history record to the host clipboard.
+func (s *Service) BeginApplyHistory(ctx context.Context, historyID api.HistoryID, epoch string, sequence uint64, userRestore bool) (api.ApplyTicket, error) {
+	release, gerr := s.rt.Admit(ctx, lifecycle.AdmitMutation)
+	if gerr != nil {
+		return api.ApplyTicket{}, gerr
+	}
+	defer release()
+	if historyID == "" {
+		return api.ApplyTicket{}, fault.New(api.CodeInvalidArgument, "HistoryID is required")
+	}
+	c, lerr := s.hist.LoadContent(string(historyID), false)
+	if lerr != nil {
+		return api.ApplyTicket{}, lerr
+	}
+	defer s.cs.Drop(c)
+	item, sourceErr := s.hist.Get(string(historyID), false)
+	if sourceErr != nil {
+		return api.ApplyTicket{}, sourceErr
+	}
+	return s.beginApply(ctx, api.ApplyRequest{ExpectedEpoch: epoch, ExpectedSequence: sequence}, c,
+		&Write{HistoryID: string(historyID), Host: ApplyDetails{UserRestore: userRestore, SourceKind: observability.ProductSource(item.OriginKind)}})
+}
+
+// beginApply serializes the same slot and lease handoff for both sources.
+// Keep span creation outside both locks because the tracer belongs to the host.
+func (s *Service) beginApply(ctx context.Context, req api.ApplyRequest, local *content.Object, t *Write) (api.ApplyTicket, error) {
+	s.state.Serial.Lock()
+	s.rt.Lock()
+	ticket, err := s.reserveApplyLocked(req, local, t)
+	s.rt.Unlock()
+	s.state.Serial.Unlock()
+	if err != nil {
+		return api.ApplyTicket{}, err
+	}
+
+	parent := context.Background()
+	if t.Host.Receipt == nil {
+		parent = s.obs.InheritTrace(parent, ctx)
+	} else if t.Host.Receipt.TraceCtx != nil {
+		parent = t.Host.Receipt.TraceCtx
+	}
+	_, end := s.obs.StartSpan(parent, api.TraceSpanSpec{Name: "unic.apply", ContentKind: t.Host.Kind})
+	s.attachApplyTrace(t, t.Host.Kind, end)
+	return ticket, nil
+}
+
+func (s *Service) reserveApplyLocked(req api.ApplyRequest, c *content.Object, t *Write) (api.ApplyTicket, *fault.Error) {
+	if err := s.rt.NeedRunningLocked(); err != nil {
+		if err.Code == api.CodeSuspended && c != nil {
+			return api.ApplyTicket{}, fault.New(api.CodeSuspended, "the host suspended the engine")
+		}
+		return api.ApplyTicket{}, err
+	}
+	paused := c == nil && !s.pol.Settings.Sync.Enabled
+	if err := s.state.CheckWrite(s.pol.Host.Apply, paused, req.ExpectedEpoch, req.ExpectedSequence); err != nil {
+		return api.ApplyTicket{}, err
+	}
+	bp := policy.DefaultBackendPolicy()
+	var peer string
+	var sequence uint64
+	if c == nil {
+		if s.receipts == nil {
+			return api.ApplyTicket{}, fault.New(api.CodeNotFound, "no such received content (it may have expired)")
+		}
+		rc, err := s.receipts.ReceiptForApplyLocked(req)
+		if err != nil {
+			return api.ApplyTicket{}, err
+		}
+		t.Host.Receipt, c, bp = rc, rc.Content, s.pol.BackendPolicyLocked(rc.Backend)
+		if req.Automatic {
+			peer, sequence = string(rc.PeerID), rc.SendSeq
+		}
+	}
+	if !s.AppliableLocked(c, bp) {
+		return api.ApplyTicket{}, fault.New(api.CodeUnsupported, "nothing in this content can be applied here")
+	}
+
+	t.Host.ContentID, t.Host.Kind, t.Host.Started = c.ID, observability.DiagnosticKind(c), time.Now()
+	ticket := api.ApplyTicket{Token: api.ApplyToken(s.instance.Next()), ContentID: c.ID, LeaseID: s.cs.Share(c)}
+	s.auditBeginApply(t, c)
+	s.state.Begin(t, ticket.Token, peer, sequence)
+	if t.Host.Receipt != nil {
+		if t.Host.Receipt.SetState != nil {
+			t.Host.Receipt.SetState(api.ApplyApplying)
+		}
+		s.ev.Publish(nil, api.EventApply, api.EventReceived)
+	} else {
+		s.ev.Publish(nil, api.EventApply)
+	}
+	return ticket, nil
+}
+
+// AppliableLocked reports whether some part can be written by this host under sy.
+func (s *PeerState) AppliableLocked(c *content.Object, sy api.BackendSyncPolicy) bool {
+	return slices.ContainsFunc(c.Parts, func(p *content.Part) bool {
+		mime := p.Desc.MIME
+		if p.Desc.Kind == api.PartFile || mime == directory.MIME {
+			return sy.Files && s.pol.Host.WriteFiles
+		}
+		return slices.Contains(s.pol.Host.WriteFormats, mime) && policy.Rules(sy).Allows(policy.Send, false, mime)
+	})
+}
+
+// ReportApplyResult closes an application.
+func (s *Service) ReportApplyResult(ctx context.Context, r api.ApplyResult) error {
+	release, err := s.rt.Admit(ctx, lifecycle.AdmitMutation)
+	if err != nil {
+		return err
+	}
+	var report applyReport
+	defer func() {
+		release()
+		report.emit(ctx, s)
+	}()
+	report, failure := s.reportApply(r)
+	if report.history != "" && s.hist != nil && s.st != nil {
+		if s.hist.Touch(string(report.history)) {
+			s.rt.Lock()
+			s.ev.Publish([]api.ObjectRef{{Type: "history", ID: string(report.history)}}, api.EventHistory)
+			s.rt.Unlock()
+		}
+	}
+	if failure != nil {
+		return failure
+	}
+	return nil
+}
+
+type applyReport struct {
+	history    api.HistoryID
+	product    api.ProductEvent
+	diagnostic *api.DiagnosticRecord
+	endTrace   func(api.TraceSpanFinish)
+}
+
+func (r applyReport) emit(ctx context.Context, s *Service) {
+	if r.product.Name != "" {
+		s.obs.ProductEvent(ctx, r.product)
+	}
+	d := r.diagnostic
+	if d == nil {
+		return
+	}
+	if r.endTrace != nil {
+		r.endTrace(api.TraceSpanFinish{Result: d.Result, Code: d.Code, ContentKind: d.ContentKind})
+	}
+	s.obs.Diagnostic(ctx, *d)
+	if s.log != nil {
+		s.log.DebugContext(ctx, "pipeline.completed", "stage", "apply", "result", string(d.Result))
+	}
+}
+
+func (s *Service) reportApply(r api.ApplyResult) (applyReport, *fault.Error) {
+	if err := validateApplyResult(r); err != nil {
+		return applyReport{}, err
+	}
+	s.state.Serial.Lock()
+	defer s.state.Serial.Unlock()
+	s.rt.Lock()
+	t, failure := s.state.Reporting(r)
+	s.rt.Unlock()
+	if t == nil {
+		return applyReport{}, failure
+	}
+
+	var key string
+	if r.Outcome == api.ApplyOutcomeApplied {
+		c, err := s.cs.Lookup(r.BaselineLeaseID, true)
+		if err != nil {
+			return applyReport{}, err
+		}
+		if c != nil {
+			defer s.cs.Drop(c)
+		}
+		key = content.Key(c)
+	}
+
+	s.rt.Lock()
+	defer s.rt.Unlock()
+	done, conflict := s.state.Finish(r, key)
+	if done.State != "" {
+		s.auditFinishApply(t, done.State, done.Code)
+		if t.Host.Receipt != nil && t.Host.Receipt.SetState != nil {
+			t.Host.Receipt.SetState(done.State)
+		}
+	}
+	var report applyReport
+	report.diagnostic, report.endTrace = s.claimApplyDiagnosticLocked(t, api.DiagnosticResult(done.Diagnostic), done.Code)
+	s.ev.Publish(nil, api.EventApply, api.EventReceived)
+	if s.receipts != nil {
+		s.receipts.ScheduleInbox()
+	}
+	if done.State != api.ApplyApplied {
+		return report, conflict
+	}
+	if r.Epoch != "" && s.receipts != nil {
+		s.receipts.DeferCatchupApplicationsLocked()
+	}
+	report.history = api.HistoryID(t.HistoryID)
+	if t.Host.UserRestore {
+		report.product = api.ProductEvent{Name: "history_applied", Result: "succeeded", SourceKind: t.Host.SourceKind}
+	} else if rc := t.Host.Receipt; rc != nil && rc.PeerID != "" && rc.ChannelID == "" {
+		report.product = api.ProductEvent{Name: "remote_content_applied", Result: "succeeded", ContentKind: t.Host.Kind, SourceKind: "remote"}
+	}
+	if report.history != "" {
+		s.notify(plugin.EventPasted, t.HistoryID)
+	}
+	return report, nil
+}
+
+func (s *Service) claimApplyDiagnosticLocked(write *Write, result api.DiagnosticResult, code api.Code) (*api.DiagnosticRecord, func(api.TraceSpanFinish)) {
+	t := &write.Host
+	if t.DiagnosticRecorded {
+		return nil, nil
+	}
+	t.DiagnosticRecorded = true
+	endTrace := t.TraceEnd
+	t.TraceEnd = nil
+	end := write.InvalidatedAt
+	if end.IsZero() {
+		end = time.Now()
+	}
+	return &api.DiagnosticRecord{
+		Stage: "apply", Result: result, Backend: "none",
+		ContentKind: t.Kind, Code: code, Duration: end.Sub(t.Started),
+	}, endTrace
+}
+
+func (s *Service) attachApplyTrace(t *Write, kind api.DiagnosticContentKind, end func(api.TraceSpanFinish)) {
+	if end == nil {
+		return
+	}
+	s.rt.Lock()
+	alreadyRecorded := t.Host.DiagnosticRecorded
+	if !alreadyRecorded {
+		t.Host.TraceEnd = end
+	}
+	s.rt.Unlock()
+	if alreadyRecorded {
+		end(api.TraceSpanFinish{Result: "cancelled", Code: api.CodeCancelled, ContentKind: kind})
+	}
+}
+
+// EmitCancelledApply emits diagnostics and finishes the span if the current write was invalidated.
+func (s *Service) EmitCancelledApply(ctx context.Context) {
+	s.rt.Lock()
+	var r *api.DiagnosticRecord
+	var endTrace func(api.TraceSpanFinish)
+	if t := s.state.Current(); t != nil && t.Invalidated() {
+		r, endTrace = s.claimApplyDiagnosticLocked(t, "cancelled", api.CodeCancelled)
+	}
+	s.rt.Unlock()
+	if endTrace != nil && r != nil {
+		endTrace(api.TraceSpanFinish{Result: r.Result, Code: r.Code, ContentKind: r.ContentKind})
+	}
+	if r != nil {
+		s.obs.Diagnostic(ctx, *r)
+	}
+}
+
+func (s *Service) auditBeginApply(write *Write, c *content.Object) {
+	rec := s.obs.Recorder()
+	if rec == nil {
+		return
+	}
+	generation := s.obs.Generation()
+	t := &write.Host
+	historyID := api.HistoryID(write.HistoryID)
+	origin := "remote"
+	if t.Receipt != nil {
+		historyID = t.Receipt.HistoryID
+		if historyID == "" && t.Receipt.AuditGen == generation {
+			t.AuditTraceID = t.Receipt.AuditTraceID
+		}
+		if t.Receipt.ChannelID != "" {
+			origin = "external"
+		}
+	}
+	if historyID != "" {
+		t.AuditTraceID = s.obs.HistoryTrace(generation, historyID, c)
+	} else if t.AuditTraceID == "" {
+		header := observability.CopyHeader(generation, c)
+		header.Origin, header.EntryType, header.Impact = origin, "apply", audit.ImpactReceived
+		header.Stages.Use = audit.StagePending
+		t.AuditTraceID = observability.Start(rec, &header)
+	}
+	t.AuditAttemptID = observability.BeginUse(rec, t.AuditTraceID, audit.StepRecord{
+		Type: audit.StepUseApplyRequested, AtMs: t.Started.UnixMilli(),
+	})
+}
+
+func (s *Service) auditFinishApply(write *Write, state api.ApplyState, code api.Code) {
+	t := &write.Host
+	if t.AuditTraceID == "" {
+		return
+	}
+	observability.FinishApply(s.obs.Recorder(), t.AuditTraceID, t.AuditAttemptID, t.Started, write.Invalidated(), string(state), observability.ApplyReason(code))
+}

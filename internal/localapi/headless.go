@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 )
 
@@ -59,7 +60,7 @@ type ActionInput struct {
 type ActionOutput struct {
 	Item       HistoryItem             `json:"item"`
 	Submission engine.SubmissionResult `json:"submission"`
-	Effect     *engine.ActionEffect    `json:"effect,omitempty"`
+	Effect     *engapi.ActionEffect    `json:"effect,omitempty"`
 	HostOpen   *HostOpenEffect         `json:"host_open,omitempty"`
 	Applied    bool                    `json:"applied"`
 	ApplyError *engine.Error           `json:"apply_error,omitempty"`
@@ -81,10 +82,10 @@ type HeadlessBackend interface {
 	Submit(context.Context, SubmitInput) (engine.SubmissionResult, error)
 	Submission(context.Context, string) (engine.SubmissionResult, error)
 	Operation(context.Context, string) (engine.Operation, error)
-	Received(context.Context) ([]engine.ReceivedContent, error)
+	Received(context.Context) ([]engapi.ReceivedContent, error)
 	ReceivedContent(context.Context, string, int) (HistoryContent, error)
 	DismissReceived(context.Context, string) error
-	Capabilities(context.Context) (engine.Capabilities, error)
+	Capabilities(context.Context) (engapi.Capabilities, error)
 	ExecuteAction(context.Context, string, string, ActionInput) (ActionOutput, error)
 }
 
@@ -116,11 +117,11 @@ func (c *Client) Submission(ctx context.Context, id string) (out engine.Submissi
 	err = c.do(ctx, "GET", "/v1/submissions/"+url.PathEscape(id), nil, &out)
 	return
 }
-func (c *Client) Capabilities(ctx context.Context) (out engine.Capabilities, err error) {
+func (c *Client) Capabilities(ctx context.Context) (out engapi.Capabilities, err error) {
 	err = c.do(ctx, "GET", "/v1/capabilities", nil, &out)
 	return
 }
-func (c *Client) Received(ctx context.Context) (out []engine.ReceivedContent, err error) {
+func (c *Client) Received(ctx context.Context) (out []engapi.ReceivedContent, err error) {
 	err = c.do(ctx, "GET", "/v1/received", nil, &out)
 	return
 }
@@ -165,10 +166,10 @@ func (c *Client) WaitSubmission(ctx context.Context, id string, progress func(st
 		if progress != nil {
 			progress(out.Stage)
 		}
-		if out.Phase == engine.SubmissionFailed {
+		if out.Phase == engapi.SubmissionFailed {
 			return out, out.Error
 		}
-		if out.Phase == engine.SubmissionCommitted {
+		if out.Phase == engapi.SubmissionCommitted {
 			return out, nil
 		}
 		select {

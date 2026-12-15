@@ -19,6 +19,7 @@ import (
 	_ "modernc.org/sqlite"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/v1migration/testdata"
 	"github.com/uniclipboard/unic/internal/v1migration/v1fixture"
 )
@@ -210,7 +211,7 @@ type partData struct {
 	data []byte
 }
 
-func readAllParts(ctx context.Context, eng *engine.Engine, id engine.HistoryID) []partData {
+func readAllParts(ctx context.Context, eng *engine.Engine, id engineapi.HistoryID) []partData {
 	h, err := eng.RetainHistoryContent(ctx, id)
 	if err != nil {
 		fatal("RetainHistoryContent(%s): %v", id, err)
@@ -256,7 +257,7 @@ func checkText(parts []partData) (repaired bool) {
 	return false
 }
 
-func checkMigratedRecords(ctx context.Context, eng *engine.Engine, items []engine.HistoryItem) {
+func checkMigratedRecords(ctx context.Context, eng *engine.Engine, items []engineapi.HistoryItem) {
 	tags, err := eng.ListHistoryTags(ctx)
 	if err != nil {
 		fatal("ListHistoryTags: %v", err)
@@ -273,12 +274,12 @@ func checkMigratedRecords(ctx context.Context, eng *engine.Engine, items []engin
 
 	var texts, tagged, repaired, images, files int
 	for _, item := range items {
-		if item.Origin.Kind != engine.OriginKindMigration {
+		if item.Origin.Kind != engineapi.OriginKindMigration {
 			fatal("unexpected origin kind on %s", item.ID)
 		}
 		parts := readAllParts(ctx, eng, item.ID)
 		switch item.Kind {
-		case engine.HistoryText:
+		case engineapi.HistoryText:
 			if checkText(parts) {
 				repaired++
 				continue
@@ -287,12 +288,12 @@ func checkMigratedRecords(ctx context.Context, eng *engine.Engine, items []engin
 			if slices.Contains(item.Tags, "标签") {
 				tagged++
 			}
-		case engine.HistoryImage:
+		case engineapi.HistoryImage:
 			images++
 			if len(parts) != 1 || !bytes.Equal(parts[0].data, wantPixel) {
 				fatal("image bytes mismatch")
 			}
-		case engine.HistoryFiles:
+		case engineapi.HistoryFiles:
 			files++
 			if len(parts) != 1 || !bytes.Equal(parts[0].data, wantFile) {
 				fatal("file bytes mismatch")
@@ -324,7 +325,7 @@ func runVerify(sourceDir, sourceDB, sourceSHA, targetDir string, expectedCount i
 		fatal("engine.New verify target: %v", err)
 	}
 
-	page, err := eng.ListHistory(ctx, engine.ListHistoryRequest{Limit: 50})
+	page, err := eng.ListHistory(ctx, engineapi.ListHistoryRequest{Limit: 50})
 	if err != nil {
 		fatal("ListHistory: %v", err)
 	}

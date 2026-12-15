@@ -1,0 +1,29 @@
+{
+  "approval": "Internal tooling only. No public product contract or release change.",
+  "base": "35c90f8e80c6f4a200e78176b19f7f3ccbd74181",
+  "baseline_ms": 52.62,
+  "environment": "macOS and GitHub",
+  "execution": "issue-3239-gate-1-35c90f8e80c6",
+  "failures": [
+    4929920647,
+    4929920761,
+    4929920780,
+    4929920800,
+    4929920819,
+    4929920848,
+    4929920927,
+    4929920945,
+    4929920966
+  ],
+  "gate": 1,
+  "harness": "tools/issuebus",
+  "head": "35c90f8e80c6f4a200e78176b19f7f3ccbd74181",
+  "issue": 3239,
+  "result": "passed",
+  "risks": [
+    "Extra reads for PR links, checkpoint trees and pending blocker cleanup",
+    "Label updates and repository reads are not atomic"
+  ],
+  "summary": "Resolve the nine linked findings in #3239. Use queued transitions, authoritative merge readiness, repository-scoped references, reachable evidence bound to source, isolated scanning, fresh enrollment and recoverable label projection. Preserve legacy ownership. Verify offline and against the private sandbox before integration.",
+  "time": "2026-12-15T13:18:53Z"
+}

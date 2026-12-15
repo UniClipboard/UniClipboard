@@ -218,6 +218,8 @@ type Options struct {
 	OutputDir   string
 	RepoRoot    string
 	Binaries    Binaries
+	BuildOnly   bool
+	UsePrebuilt bool
 	KeepProfile bool
 	Logf        func(string, ...any)
 }

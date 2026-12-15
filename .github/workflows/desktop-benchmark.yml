@@ -127,8 +127,49 @@ jobs:
           print(f"repetitions={repetitions}")
           print(f"target={sel}")
           PY
-  benchmark:
+  build-intel:
+    name: Build Intel macOS benchmark binaries
     needs: prepare
+    if: ${{ needs.prepare.outputs.target == 'all' || needs.prepare.outputs.target == 'darwin-amd64' }}
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    env:
+      CGO_ENABLED: '1'
+      BENCH_SUITE: ${{ needs.prepare.outputs.suite }}
+      BENCH_TRACK: ${{ needs.prepare.outputs.track }}
+      BENCH_DATASET: ${{ needs.prepare.outputs.dataset }}
+      BENCH_PROFILE: ${{ needs.prepare.outputs.profile }}
+      BENCH_REPETITIONS: ${{ needs.prepare.outputs.repetitions }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Build and pack benchmark binaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p .build/bin
+          go build -o .build/bin/unic-bench ./tools/bench/cmd/unic-bench
+          .build/bin/unic-bench run --build-only \
+            --suite "${BENCH_SUITE}" --track "${BENCH_TRACK}" --dataset "${BENCH_DATASET}" \
+            --profile "${BENCH_PROFILE}" --repetitions "${BENCH_REPETITIONS}" \
+            --output .build/bench/darwin-amd64
+          tar -cf "${RUNNER_TEMP}/intel-benchmark-binaries.tar" -C .build bin/unic-bench bench/darwin-amd64/bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: intel-benchmark-binaries
+          path: ${{ runner.temp }}/intel-benchmark-binaries.tar
+          compression-level: 1
+          retention-days: 30
+          if-no-files-found: error
+          overwrite: true
+  benchmark:
+    needs: [prepare, build-intel]
+    # Run other targets even when the optional Intel build is skipped or fails.
+    if: ${{ !cancelled() && needs.prepare.result == 'success' }}
     env:
       CGO_ENABLED: ${{ matrix.target == 'windows-arm64' && '0' || '1' }}
       BENCH_SUITE: ${{ needs.prepare.outputs.suite }}
@@ -146,10 +187,24 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@v4
+        if: ${{ matrix.target == 'darwin-amd64' }}
+        with:
+          name: intel-benchmark-binaries
+          path: ${{ runner.temp }}
+      - name: Unpack Intel macOS benchmark binaries
+        if: ${{ matrix.target == 'darwin-amd64' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p .build
+          tar -xf "${RUNNER_TEMP}/intel-benchmark-binaries.tar" -C .build
       - uses: actions/setup-go@v6
+        if: ${{ matrix.target != 'darwin-amd64' }}
         with:
           go-version-file: go.mod
       - name: Build unic-bench
+        if: ${{ matrix.target != 'darwin-amd64' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -186,6 +241,9 @@ jobs:
           )
           if [[ -n "${BENCH_DATASET}" ]]; then
             args+=(--dataset "${BENCH_DATASET}")
+          fi
+          if [[ "${BENCH_TARGET}" == "darwin-amd64" ]]; then
+            args+=(--use-prebuilt)
           fi
           ".build/bin/unic-bench${exe}" "${args[@]}"
       - name: Append report summary

@@ -49,6 +49,8 @@ On macOS, `BENCH_HEAP_TIMING=1` enables [paired benchmark diagnostics](desktop-b
 on standard error. The service samples heap and footprint counters when
 activity resets the timer, the timer fires, reclamation is deferred because
 the service is busy, or trimming finishes. The option is off by default.
+A `tick` can end without a `busy` or `trim` record if the footprint reading
+is unavailable or falls below the threshold for that attempt.
 
 All programs expose `--version --json` before configuration and host initialization. Versioned CLI packaging and npm channels follow the [release architecture](releases.md).
 

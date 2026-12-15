@@ -111,7 +111,7 @@ func NewService(cfg ServiceConfig) *Service {
 
 // ImportContent stores content under mutation admission and returns a lease.
 func (s *Service) ImportContent(ctx context.Context, in api.ContentInput) (api.ContentHandle, error) {
-	release, gerr := s.rt.Admit(ctx, lifecycle.AdmitMutation)
+	release, gerr := s.rt.Admit(ctx, lifecycle.AdmitHistoryMutate)
 	if gerr != nil {
 		return api.ContentHandle{}, gerr
 	}
@@ -595,6 +595,10 @@ func (s *Service) CommitAutomaticText(ctx context.Context, requestID api.Request
 	hash := AutomaticText(text)
 	s.rt.Lock()
 	entry, err := s.findSubmissionLocked(requestID, "", operations.Key{Kind: string(api.OperationSend), Digest: hash}, time.Now())
+	// Import can evict durable history. Only a replay may skip admission.
+	if entry == nil && err == nil {
+		err = s.rt.NeedRunningLocked()
+	}
 	s.rt.Unlock()
 	if err != nil {
 		return operations.SubmissionResult{}, err

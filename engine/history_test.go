@@ -870,3 +870,75 @@ PRAGMA user_version = 1;
 		t.Fatalf("SearchHistory(hello) = %+v, %v", res, err)
 	}
 }
+
+func TestAdmissionBeforeHistoryEvictionE2E(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		stop, direct bool
+		want         api.Code
+	}{
+		{"suspended", false, false, api.CodeSuspended},
+		{"stopped", true, false, api.CodeInvalidState},
+		{"stopped-import", true, true, api.CodeInvalidState},
+		{"suspended-import", false, true, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			o := Options{DataDir: t.TempDir()}
+			smallBudget(100)(&o)
+			e, err := New(bg, o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = e.Close(bg) }()
+			if err := e.Start(bg); err != nil {
+				t.Fatal(err)
+			}
+			req := api.AutomaticTextRequest{RequestID: "first", Text: string(bytes.Repeat([]byte{'a'}, 60))}
+			first, err := e.CommitAutomaticText(bg, req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.stop {
+				err = e.Stop(bg)
+			} else {
+				err = e.SetRuntimeState(bg, api.RuntimeSuspended)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			replay, err := e.CommitAutomaticText(bg, req)
+			if err != nil || replay.HistoryID != first.HistoryID {
+				t.Fatalf("replay: %v", err)
+			}
+			body := string(bytes.Repeat([]byte{'b'}, 50))
+			if tc.direct {
+				var h api.ContentHandle
+				h, err = e.ImportContent(bg, api.ContentInput{Representations: []api.RepresentationInput{rep(MimeText, body)}})
+				if err == nil {
+					_ = e.ReleaseContent(bg, h.LeaseID)
+				}
+			} else {
+				_, err = e.CommitAutomaticText(bg, api.AutomaticTextRequest{RequestID: "second", Text: body})
+			}
+			if code(err) != tc.want {
+				t.Errorf("new work: got %v, want %s", err, tc.want)
+			}
+			if _, err = e.GetSubmission(bg, "second"); code(err) != api.CodeNotFound {
+				t.Fatal("unexpected retained result")
+			}
+			if err = e.Close(bg); err != nil {
+				t.Fatal(err)
+			}
+			reopened, err := New(bg, o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = reopened.Close(bg) }()
+			_, err = reopened.GetItem(bg, first.HistoryID)
+			if (tc.want != "" && err != nil) || (tc.want == "" && code(err) != api.CodeNotFound) {
+				t.Fatalf("previous history after restart: %v", err)
+			}
+			writeReceiveE2EReceipt(t, "admission-"+tc.name+".json", map[string]any{"new_work": tc.want, "history_present": err == nil})
+		})
+	}
+}

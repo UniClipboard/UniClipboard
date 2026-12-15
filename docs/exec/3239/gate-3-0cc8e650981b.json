@@ -1,0 +1,13 @@
+{
+  "base": "e340a91118fcc40ea3a71cd14fe379400c258d59",
+  "environment": "macOS and GitHub",
+  "execution": "issue-3239-gate-3-0cc8e650981b",
+  "gate": 3,
+  "harness": "tools/issuebus",
+  "head": "0cc8e650981b4982826733ddd508c02f398bdbfb",
+  "issue": 3239,
+  "pr": 3243,
+  "result": "passed",
+  "summary": "Independent verifier accepted all nine cases on 0cc8e6509 after both sets of counterexamples were resolved. All eight end-to-end scripts and artifact checks passed. Queue acceptance relied on the recorded hosted runs. The second pass had rejected standalone issue URLs and Refs with punctuation. Both now reject requeue for the same repository and ignore foreign references. The documentation audit found no public impact. Same-account transitions only.\n",
+  "time": "2026-12-15T13:36:20Z"
+}

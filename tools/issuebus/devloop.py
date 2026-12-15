@@ -55,12 +55,12 @@ def open_pulls(repo):
     ]
 
 
-def active_pr(state, issue, prs, now):
+def active_pr(state, issue, prs, now, repo=None):
     # No PR snapshot means progress is unknown. Never recommend takeover on it.
     if prs is None:
         return True
     candidate = state.get("candidate", {}).get("pr")
-    related = linked_prs_for_issue(issue["number"], prs)
+    related = linked_prs_for_issue(issue["number"], prs, repo)
     related.extend(p for p in prs if candidate and p["number"] == candidate)
     if any(not parse_rfc3339(p.get("updatedAt")) for p in related):
         return True
@@ -231,7 +231,7 @@ def merge_recovery(issue, state):
     )
 
 
-def inspect(issue, lookup=None, pull_snapshot=None):
+def inspect(issue, lookup=None, pull_snapshot=None, repo=None):
     actual = labels(issue)
     history = events_for(issue)
     state = replay(history)
@@ -262,7 +262,7 @@ def inspect(issue, lookup=None, pull_snapshot=None):
         now = utc_now()
         if now >= parse_rfc3339(deadline):
             prs = pull_snapshot() if pull_snapshot else issue.get("prs")
-            if not active_pr(state, issue, prs, now):
+            if not active_pr(state, issue, prs, now, repo):
                 actions.append("takeover" if state.get("takeover_at") else "warn")
     if pending:
         actions = [a for a in actions if a not in ACQUIRE | {"merge", "release"}]
@@ -358,7 +358,9 @@ def completion(repo, number, payload, run):
             ),
             "unconfirmed request",
         )
-    report = inspect(issue, lambda n: read_issue(repo, n), lambda: open_pulls(repo))
+    report = inspect(
+        issue, lambda n: read_issue(repo, n), lambda: open_pulls(repo), repo
+    )
     require(not any(report["drift"].values()), "projection incomplete")
     from metrics import report as measure
 
@@ -467,7 +469,7 @@ def recovery(issue, report, lookup):
             return reason
 
 
-def offer(issue, lookup, snapshot):
+def offer(issue, lookup, snapshot, repo):
     if issue["state"] != "open":
         return
     names = labels(issue)
@@ -476,12 +478,12 @@ def offer(issue, lookup, snapshot):
         if not enrollable(issue) or (issue.get("user") or {}).get("id") == BOT_ID:
             return
         prs = snapshot() if snapshot else issue.get("prs")
-        if prs is None or linked_prs_for_issue(issue["number"], prs):
+        if prs is None or linked_prs_for_issue(issue["number"], prs, repo):
             return
         return dict(number=issue["number"], actions=["create"], revision=0)
     if MANAGED not in names:
         raise ValueError("missing enrollment label")
-    row = inspect(issue, lookup, snapshot)
+    row = inspect(issue, lookup, snapshot, repo)
     if row["state"]["blockers"]:
         reason = recovery(issue, row, lookup)
         if not reason:
@@ -626,7 +628,7 @@ def main():
         for n in numbers:
             try:
                 issue = lookup(n)
-                row = offer(issue, lookup, snapshot)
+                row = offer(issue, lookup, snapshot, args.repo or repo)
                 if not row:
                     continue
             except INPUT_ERRORS as error:
@@ -645,7 +647,7 @@ def main():
 
         issue = lookup(number)
         return budget(issue["created_at"], args.usage_log, issue.get("closed_at"))
-    result = inspect(lookup(number), lookup, snapshot)
+    result = inspect(lookup(number), lookup, snapshot, args.repo or repo)
     if args.cmd == "summary":
         return compact(result)
     if args.cmd == "metrics":

@@ -86,7 +86,8 @@ def process(issue, request, actor, write, now=None, repo=None):
         require(enrollable(issue), "legacy status or ineligible issue")
         if repo and (issue.get("user") or {}).get("id") != BOT_ID:
             require(
-                not linked_prs_for_issue(issue["number"], open_pulls(repo)), "linked PR"
+                not linked_prs_for_issue(issue["number"], open_pulls(repo), repo),
+                "linked PR",
             )
     if not history or request["action"] in {"claim", "resume", "takeover"}:
         authors = {
@@ -154,7 +155,8 @@ def process(issue, request, actor, write, now=None, repo=None):
     if request["action"] in {"warn", "takeover"}:
         prs = open_pulls(repo) if repo else issue.get("prs")
         require(
-            not active_pr(state, issue, prs, now), "active PR or unavailable snapshot"
+            not active_pr(state, issue, prs, now, repo),
+            "active PR or unavailable snapshot",
         )
     action = event["action"]
     if action == "unblock" and event["data"].get("automatic"):

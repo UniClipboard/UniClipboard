@@ -40,6 +40,9 @@ if "/git/blobs/" in args[-1]:
 elif failure == "permission" and "/collaborators/" in args[-1]:
     count = len(json.loads(Path("issue.json").read_text())["history"])
     value = dict(permission="read" if count else "write", user=dict(type="User"))
+elif failure == "linked" and "pulls?state=open" in args[-1]:
+    value = [[dict(number=23,title="",body="Fixes https://github.com/test/repo/issues/1",
+                   head=dict(ref="branch"),updated_at="2026-12-16T01:00:00Z")]]
 elif failure == "projection" and "labels[]=status:ready" in args:
     sys.exit(1)
 else:
@@ -122,6 +125,7 @@ print(json.dumps(value))
     path.write_text(json.dumps(backlog))
     dispatch(start, 0, ok=False)
     path.write_text(json.dumps(dict(fixture([]), labels=[dict(name="bug")])))
+    dispatch(start, 0, "linked", False)
     dispatch(start, 1, "permission", False)
     partial = dispatch(start, 2, "projection", False)
     assert inspect(partial)["drift"]["add"] == ["status:ready"]

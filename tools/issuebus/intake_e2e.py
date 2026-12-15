@@ -54,6 +54,28 @@ def main():
         ),
         row(12, create, ("block", dict(reason="device", recovery_issue=7))),
         row(13, create, ("block", dict(reason="external"))),
+        row(
+            15,
+            prs=[
+                dict(
+                    number=24,
+                    title="",
+                    body="Fixes https://github.com/test/repo/issues/15",
+                    headRefName="branch",
+                )
+            ],
+        ),
+        row(
+            16,
+            prs=[
+                dict(
+                    number=25,
+                    title="",
+                    body="Fixes https://github.com/another/repo/issues/16",
+                    headRefName="branch",
+                )
+            ],
+        ),
         row(14, prs=[dict(number=24, title="Refs #14", body="", headRefName="branch")]),
     ]
     with tempfile.TemporaryDirectory() as folder:
@@ -61,12 +83,15 @@ def main():
 
         def scan():
             path.write_text(json.dumps(issues))
-            out = subprocess.check_output(["./devloop", "--fixture", str(path), "scan"])
+            out = subprocess.check_output(
+                ["./devloop", "--repo", "test/repo", "--fixture", str(path), "scan"]
+            )
             return {str(r["number"]): r["actions"][0] for r in json.loads(out)}
 
         before = scan()
         assert before == {
             "1": "create",
+            "16": "create",
             "2": "create",
             "3": "triage",
             "7": "triage",

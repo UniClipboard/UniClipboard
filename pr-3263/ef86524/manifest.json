@@ -1,0 +1,237 @@
+{
+  "generatedAt": "2026-12-15T17:38:49Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "审计时间线接收卡片新增圆角裁剪与可访问区域标记，设置中的同步页改为分组渲染并保持文件传输上限选择状态稳定。",
+  "changedFiles": [
+    "app/desktop/designspec/scenes.toml",
+    "app/desktop/internal/desktopui/audit_view.go",
+    "app/desktop/internal/desktopui/designspec/compiler_test.go",
+    "app/desktop/internal/desktopui/designspec/pixel.go",
+    "app/desktop/internal/desktopui/designspec/spec.go",
+    "app/desktop/internal/desktopui/designspec_test.go",
+    "app/desktop/internal/desktopui/live_settings.go",
+    "app/desktop/internal/desktopui/settings_stability_test.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "audit",
+      "reason": "接收时间线卡片新增圆角溢出裁剪，影响审计详情中的卡片边缘与悬停呈现。"
+    },
+    {
+      "surface": "settings",
+      "reason": "同步设置改为分组渲染，文件传输上限选择项在无关刷新时保持打开状态，并通过统一保存与刷新更新配置。"
+    }
+  ],
+  "reviewHints": [
+    "在审计详情中检查接收阶段卡片的四角是否干净裁剪，悬停填充是否仍覆盖预期区域；可对比浅色与深色主题。",
+    "在设置的同步页检查分组顺序、文件传输上限选择器的展开与键盘焦点稳定性，以及保存后值和禁用状态是否正确更新。"
+  ],
+  "scenarios": [
+    {
+      "id": "audit-light",
+      "title": "审计接收时间线卡片圆角与悬停（浅色）",
+      "page": "audit",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 9.276571123,
+      "mp4": "audit-light.mp4",
+      "gif": "audit-light.gif",
+      "screenshots": [
+        {
+          "file": "audit-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录当前浅色主题下的审计详情页面。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "audit-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "截取切换后的追踪详情，供后续检查卡片圆角与悬停反馈。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "audit-light-03-step-6.png",
+          "name": "step-6",
+          "caption": "截取悬停状态，查看圆角边缘及卡片内容的裁剪效果。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看当前审计追踪列表与详情布局。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录当前浅色主题下的审计详情页面。",
+          "target": "audit-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开一条远端接收记录，查看其接收阶段卡片。",
+          "target": "收到远端内容 · 418.0 KB",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取切换后的追踪详情，供后续检查卡片圆角与悬停反馈。",
+          "target": "audit-light-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停远端接收阶段卡片，检查卡片边缘裁剪与悬停反馈。",
+          "target": "① Receive · 远端接收 未记录 · 内容 接收阶段耗时 496 ms",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取悬停状态，查看圆角边缘及卡片内容的裁剪效果。",
+          "target": "audit-light-03-step-6.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察卡片悬停后的视觉状态是否保持稳定。",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "audit-dark",
+      "title": "审计接收时间线卡片圆角与悬停（深色）",
+      "page": "audit",
+      "theme": "dark",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 7.396491381,
+      "mp4": "audit-dark.mp4",
+      "gif": "audit-dark.gif",
+      "screenshots": [
+        {
+          "file": "audit-dark-01-step-2.png",
+          "name": "step-2",
+          "caption": "截取当前画面，记录卡片边角与周围画布的融合效果。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "audit-dark-02-step-4.png",
+          "name": "step-4",
+          "caption": "检查远端接收阶段卡片的四角是否与深色画布融合。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "audit-dark-03-step-6.png",
+          "name": "step-6",
+          "caption": "截取悬停状态，确认卡片圆角裁剪与反馈表现。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察深色主题下的审计接收时间线与卡片布局。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取当前画面，记录卡片边角与周围画布的融合效果。",
+          "target": "audit-dark-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "选择一条远端接收记录，查看其接收阶段卡片。",
+          "target": "收到远端内容 · 418.0 KB",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查远端接收阶段卡片的四角是否与深色画布融合。",
+          "target": "audit-dark-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停在远端分发阶段卡片上，检查悬停反馈。",
+          "status": "failed"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取悬停状态，确认卡片圆角裁剪与反馈表现。",
+          "target": "audit-dark-03-step-6.png",
+          "status": "ok"
+        }
+      ],
+      "warnings": [
+        "element not found: id=\"665\" role=\"button\" label=\"④ Sync · 多端分发 1 次尝试 · 2 个目标 350 ms\""
+      ]
+    },
+    {
+      "id": "settings-sync",
+      "title": "同步设置分组与文件传输上限选择器",
+      "page": "settings",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 6.479388749,
+      "mp4": "settings-sync.mp4",
+      "gif": "settings-sync.gif",
+      "screenshots": [
+        {
+          "file": "settings-sync-01-step-3.png",
+          "name": "step-3",
+          "caption": "截图记录同步设置页面的初始布局。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "settings-sync-02-step-4.png",
+          "name": "step-4",
+          "caption": "再次检查页面显示，留意布局与当前状态是否稳定。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "click",
+          "caption": "打开同步设置，查看分组布局与文件传输上限选择器。",
+          "target": "同步",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察同步设置页面加载后的分组与当前选择状态。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录同步设置页面的初始布局。",
+          "target": "settings-sync-01-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "再次检查页面显示，留意布局与当前状态是否稳定。",
+          "target": "settings-sync-02-step-4.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

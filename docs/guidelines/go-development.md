@@ -55,6 +55,7 @@ Use [Engine benchmarks](../../tools/bench/engine/README.md) for paired commit, m
     ```
 - **高负载下的时间敏感测试**：全量 `-race` 并发跑时，个别依赖真实超时窗口的集成测试可能因 CPU 抖动偶发超时；先定向复跑单测确认是否稳定通过，再判断是否为真实回归。
 - **Wait for observable Desktop E2E state**: Before asserting asynchronously populated rows, decoded images, or unchanged history revisions, or advancing a visual fixture clock, wait for the specific result and any resulting UI reconciliation. An idle worker alone does not prove that the UI has applied the new revision. Use bounded polling of observable state, and keep expiring visual fixture state valid beyond the full matrix run.
+- **Wait for each asynchronous E2E transition**: Treat an operation result as evidence only for that operation. Before asserting a later subscriber event or worker release, poll for that exact state with a deadline. Before sending the next scripted CLI input, wait for its new terminal prompt and required terminal mode; a fixed sleep cannot establish readiness. Identify the expected event or attempt in timeout diagnostics without recording credentials or clipboard content.
 - **Select Desktop E2E controls by their live accessibility role and name**: After changing navigation or a control, inspect the native accessibility tree and update affected E2E steps to match its current role and name rather than an internal rendering role or removed label. Pin the fixture locale, reveal offscreen controls before clicking, and wait for the target to become observable before asserting its behavior.
 
 ## 7. 自动化门禁与提交纪律

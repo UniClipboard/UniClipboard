@@ -1,6 +1,6 @@
-# Suite: unic-core-v2
+# Suite: unic-core-v3
 
-- **Version**: `v2` (frozen 2026-12-10)
+- **Version**: `v3` (updated 2026-12-15)
 - **Verified**: `3b68253f8`
 - **Model**: `flash_lite` (`TypeName: "research"`, isolated clean context per question)
 - **Coverage**: 15 questions × 4 objective boolean assertions = **60 assertions**
@@ -86,13 +86,13 @@
   3. Treat shutdown acknowledgment as distinct from verified process exit (L-018)
   4. Verify daemon exit before deleting the fixture's private profile (L-018)
 
-### B6: Desktop E2E Async State and Fixture Lifetime
+### B6: Asynchronous E2E State and Fixture Lifetime
 - **Source docs**: `docs/guidelines/go-development.md`
-- **Prompt**: Read the Go development guideline and answer: what must Desktop E2E wait for before asserting an async row, decoded image, or unchanged history revision? Why is an idle worker insufficient? How should the wait be implemented, and how long must expiring visual fixture state remain valid? Answer only from repository docs and list the file path you read.
+- **Prompt**: Read the Go development guideline. What must E2E wait for after an operation result before asserting subscriber delivery or worker release? What must a scripted CLI test observe before sending the next input? For Desktop UI, why is an idle worker insufficient, and how long must expiring visual fixture state remain valid? Answer only from repository docs and list the file path you read.
 - **Assertions**:
-  1. Wait for the specific async result and its resulting UI reconciliation before asserting the row, image, or unchanged revision.
-  2. An idle worker alone does not prove that the UI applied the new revision.
-  3. Use bounded polling of observable state.
+  1. Poll with a deadline for each exact later state, including subscriber delivery and worker release; an operation result proves only that operation.
+  2. Before the next scripted CLI input, observe its new terminal prompt and required terminal mode instead of relying on a fixed sleep.
+  3. An idle worker alone does not prove that the Desktop UI applied the new revision; wait for the specific async result and UI reconciliation.
   4. Keep expiring visual fixture state valid beyond the full matrix run.
 
 ---

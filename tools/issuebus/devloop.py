@@ -103,10 +103,15 @@ def events_for(issue):
     events = []
     for comment in issue["history"]:
         body = comment["body"]
-        if comment["user"]["login"] != "github-actions[bot]" or MARKER not in body:
+        author = comment["user"]
+        if author["login"] != "github-actions[bot]" or MARKER not in body:
             continue
         require(
-            body.count(MARKER) == 1
+            # GitHub.com Actions is shared across workflows. Test use only.
+            author.get("type") == "Bot"
+            and author.get("id") == 41898282
+            and (comment.get("performed_via_github_app") or {}).get("id") == 15368
+            and body.count(MARKER) == 1
             and body.endswith(" -->")
             and comment["created_at"] == comment["updated_at"],
             "ambiguous control comment",

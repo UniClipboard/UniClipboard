@@ -25,6 +25,11 @@ Issue Bus handoffs on the legacy path. Do not enroll a live handoff.
 ## Request a transition
 
 Only use explicitly authorized test issues until hosted acceptance passes.
+The test writer uses the shared GitHub.com Actions identity. Other
+workflows can share that identity. Keep production issues on Issue Bus.
+Before enabling a dedicated writer, confirm its owner, repository access
+and Issues write permission. Verify both the App ID and the bot account ID
+on a real comment in an authorized test repository.
 The default branch must contain the workflow. Provision the `devloop` label,
 phase labels (`status:PHASE`) and blocker labels (`blocked:REASON`) first.
 Add the enrollment label to a new or idle issue. The first request may be:

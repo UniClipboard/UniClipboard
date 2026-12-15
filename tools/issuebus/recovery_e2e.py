@@ -17,7 +17,8 @@ def fixture(events, number=1):
         prs=[],
         history=[
             dict(
-                user=dict(login="github-actions[bot]"),
+                user=dict(login="github-actions[bot]", id=41898282, type="Bot"),
+                performed_via_github_app=dict(id=15368),
                 created_at="t",
                 updated_at="t",
                 body=MARKER + json.dumps(dict(event, issue=number)) + " -->",
@@ -119,7 +120,34 @@ def main():
                 add=["status:ready"], remove=[], closure=False
             )
             assert path.read_text() == snapshot
-            return cli("status", "2")
+            result = cli("status", "2")
+            for override in (
+                dict(performed_via_github_app=None),
+                dict(performed_via_github_app=dict(id=99)),
+                dict(user=dict(login="github-actions[bot]", id=99, type="Bot")),
+                dict(user=dict(login="github-actions[bot]", id=41898282, type="User")),
+                dict(updated_at="edited"),
+            ):
+                invalid = fixture(events[:7])
+                invalid["history"][-1].update(override)
+                path.write_text(json.dumps([invalid]))
+                denied = subprocess.run(
+                    ["./devloop", "--fixture", str(path), "status", "1"],
+                    cwd=dest,
+                    capture_output=True,
+                    text=True,
+                )
+                assert (
+                    denied.returncode
+                    and json.loads(denied.stdout)["error"]
+                    == "ambiguous control comment"
+                ), override
+            normal = fixture(events[:7])
+            normal["history"].append(dict(user=dict(login="reader"), body=MARKER))
+            path.write_text(json.dumps([normal]))
+            assert cli("next", "1") == ["claim"]
+            path.write_text(snapshot)
+            return result
 
         first = run("a")
         assert first == run("b")

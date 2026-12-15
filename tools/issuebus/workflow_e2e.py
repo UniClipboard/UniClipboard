@@ -38,7 +38,8 @@ def fake(args):
         method, endpoint = args[2:4]
         if endpoint.endswith("/comments"):
             comment = dict(
-                user=dict(login="github-actions[bot]"),
+                user=dict(login="github-actions[bot]", id=41898282, type="Bot"),
+                performed_via_github_app=dict(id=15368),
                 created_at="t",
                 updated_at="t",
                 body=args[-1].removeprefix("body="),

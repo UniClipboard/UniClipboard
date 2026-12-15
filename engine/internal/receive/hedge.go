@@ -13,12 +13,13 @@ import (
 type hedgeIdentity struct{ sender, transfer string }
 
 type hedgeReceive struct {
-	view     string
-	claim    sync.Mutex
-	delivery Delivery
-	ctx      context.Context
-	cancel   context.CancelFunc
-	auditGen int64
+	view       string
+	claim      sync.Mutex
+	delivery   Delivery
+	ctx        context.Context
+	cancel     context.CancelFunc
+	auditGen   int64
+	catchupKey catchupReceiveKey // Held until all routes and any discard record finish.
 }
 
 const (
@@ -104,6 +105,9 @@ func (s *Service) claimHedgeLocked(id hedgeIdentity, view string, route uint8, o
 func (s *Service) releaseHedgeLocked(id hedgeIdentity, d *hedgeReceive) {
 	if d.delivery.Releasable() && s.hedgeReceives[id] == d {
 		delete(s.hedgeReceives, id)
+		if d.catchupKey.sequence != 0 {
+			s.catchup.releaseReceive(d.catchupKey)
+		}
 		d.cancel()
 	}
 }

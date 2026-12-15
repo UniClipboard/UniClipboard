@@ -474,7 +474,7 @@ func TestPhase1EngineNode(t *testing.T) {
 			settings.Sync.Relay.MaxBytes = phase2RelayLimit
 		}
 	}
-	e, err := New(ctx, Options{DataDir: dir, Settings: settings, relayClient: cli, Plugins: []api.PluginInstance{instance}})
+	e, err := New(ctx, Options{DataDir: dir, Settings: settings, HostCapabilities: api.HostCapabilities{Observe: api.AbilityAvailable}, relayClient: cli, Plugins: []api.PluginInstance{instance}})
 	labMust(t, err)
 	defer func() { labMust(t, e.Close(ctx)) }()
 	labMust(t, e.Start(ctx))
@@ -675,14 +675,25 @@ func phaseSend(t *testing.T, e *Engine, cmd labCommand) labReply {
 	labMust(t, err)
 	defer func() { _ = e.ReleaseContent(ctx, lease.LeaseID) }()
 	out := labReply{Start: time.Now().UnixNano()}
-	res, err := e.CommitContent(ctx, api.CommitRequest{RequestID: api.RequestID(e.instanceID.Next()), LeaseID: lease.LeaseID})
-	labMust(t, err)
-	if res.SyncDisposition != api.SyncQueued {
-		t.Fatal("fixture expected a queued target")
+	if cmd.Scenario == "automatic_relay_first" {
+		_, err = e.ObserveClipboard(ctx, api.Observation{Epoch: "automatic", Mode: api.ObserveBaseline, Sequence: 1})
+		labMust(t, err)
+		obs, err := e.ObserveClipboard(ctx, api.Observation{Epoch: "automatic", Mode: api.ObserveChange, Sequence: 2, LeaseID: lease.LeaseID})
+		labMust(t, err)
+		if obs.Disposition != api.DispSubmitted {
+			t.Fatal("expected a submitted observation")
+		}
+		out.Operation = obs.OperationID
+	} else {
+		res, err := e.CommitContent(ctx, api.CommitRequest{RequestID: api.RequestID(e.instanceID.Next()), LeaseID: lease.LeaseID})
+		labMust(t, err)
+		if res.SyncDisposition != api.SyncQueued {
+			t.Fatal("fixture expected a queued target")
+		}
+		out.Operation = res.OperationID
 	}
-	out.Operation = res.OperationID
 	labUntil(t, terminalBudget, "terminal send", func() bool {
-		return phaseSendStatus(ctx, e, res.OperationID, &out)
+		return phaseSendStatus(ctx, e, out.Operation, &out)
 	})
 	return out
 }
@@ -958,7 +969,7 @@ func TestPhase1EngineE2E(t *testing.T) {
 	labMust(t, err)
 	defer func() { labMust(t, f.Close()) }()
 	enc := json.NewEncoder(f)
-	scenarios := []string{"healthy", "png_progress", "png_progress_missing", "hedge_timeout", "relay_first", "cancel_reservation", "lost_create", "simultaneous", "duplicate_replay", "conflicting_view", "pause_binding", "reject_403", "reject_429", "unsupported", "discard", "replace_receipt", "restart_receipt"}
+	scenarios := []string{"healthy", "png_progress", "png_progress_missing", "hedge_timeout", "automatic_relay_first", "relay_first", "cancel_reservation", "lost_create", "simultaneous", "duplicate_replay", "conflicting_view", "pause_binding", "reject_403", "reject_429", "unsupported", "discard", "replace_receipt", "restart_receipt"}
 	if only := os.Getenv("UNIC_0042_SCENARIO"); only != "" {
 		scenarios = strings.Split(only, ",")
 	}
@@ -967,7 +978,9 @@ func TestPhase1EngineE2E(t *testing.T) {
 	}
 	for _, scenario := range scenarios {
 		formats := []string{MimeText, MimePNG}
-		if workerProgressCase(scenario) {
+		if scenario == "automatic_relay_first" {
+			formats = []string{MimeText}
+		} else if workerProgressCase(scenario) {
 			formats = []string{MimePNG}
 		}
 		for _, mime := range formats {
@@ -1013,7 +1026,7 @@ func phaseRun(t *testing.T, a labProcess, receiver *labProcess, ledger *phaseLed
 			out.SessionContinued = s.Ready && s.Connection == oldA
 		}
 		unblock()
-	case "relay_first", "cancel_reservation", "lost_create", "simultaneous", "duplicate_replay", "conflicting_view", "pause_binding", "discard", "reject_403", "reject_429", "unsupported":
+	case "automatic_relay_first", "relay_first", "cancel_reservation", "lost_create", "simultaneous", "duplicate_replay", "conflicting_view", "pause_binding", "discard", "reject_403", "reject_429", "unsupported":
 		out.HadP2PClaim = await("P2P receive claim", 2*time.Second, func() bool { return b.ask(t, labCommand{Action: "snapshot"}).Claims == 1 })
 		switch scenario {
 		case "cancel_reservation", "simultaneous", "discard", "duplicate_replay", "pause_binding":
@@ -1131,7 +1144,7 @@ func phaseCheck(r phaseRow) string {
 		if r.Ledger.ReservedCreates != 1 || r.Sender.Route != api.RouteRelay {
 			return "missing PNG receive progress did not start Relay"
 		}
-	case "relay_first":
+	case "relay_first", "automatic_relay_first":
 		if !r.HadP2PClaim || r.Sender.Route != api.RouteRelay || r.Ledger.Settled <= 0 {
 			return "Relay failed to commit while P2P held an admission"
 		}

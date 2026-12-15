@@ -232,3 +232,28 @@ func TestExpiredApplyReceiptDoesNotRearmTimer(t *testing.T) {
 		t.Fatal("the expired pinned receipt scheduled an immediate expiry callback again")
 	}
 }
+
+// A competing transfer must stay excluded when either route finishes first.
+// A rejected route must not release another transfer's sequence.
+func TestHedgeHoldsSequenceUntilBothRoutesFinish(t *testing.T) {
+	s := newReceiveTestService(t)
+	req := ReceiveRequest{Backend: api.BackendTailcat, Source: "peer-a", Transfer: "shared", HedgeView: "view", SendSeq: 7, SendIntent: wire.SendIntentAutomatic, Parts: []ReceivePart{{MIME: clip.Text, Size: 5}}}
+	claim := func(id string, route uint8, want receiveResult) *receiveTicket {
+		t.Helper()
+		req.Transfer, req.HedgeRoute = id, route
+		ticket := &receiveTicket{route: NewRoute()}
+		if got, _, _ := s.claimReceive(ticket, req); got != want {
+			t.Fatalf("route %d: got %v, want %v", route, got, want)
+		}
+		return ticket
+	}
+	for _, first := range []uint8{hedgeReceiveP2P, hedgeReceiveRelay} {
+		a := claim("shared", first, receiveAdmitted)
+		b := claim("shared", first^hedgeReceiveP2P^hedgeReceiveRelay, receiveAdmitted)
+		claim("other", first, receiveInFlight)
+		a.claim.release(s)
+		claim("other", first, receiveInFlight)
+		b.claim.release(s)
+		claim("other", first, receiveAdmitted).claim.release(s)
+	}
+}

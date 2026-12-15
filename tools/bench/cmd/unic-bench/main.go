@@ -19,6 +19,8 @@ Usage:
   unic-bench <command> [flags]
 
 Commands:
+  list      List registered workloads and default membership
+  plan      Resolve a group or scenario without running it
   doctor    Verify OS tools, native sampling, clipboard sequence, and binary architectures
   seed      Generate deterministic synthetic corpus and optionally seed an isolated profile
   compare   Compare candidate report.json against baseline and optional budget file
@@ -62,6 +64,8 @@ func runCLI(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	case "help", "-h", "--help":
 		_, _ = fmt.Fprint(stdout, usageText)
 		return exitOK
+	case "list", "plan":
+		err = discover(cmd, rest, stdout, stderr)
 	case "doctor":
 		err = cmdDoctor(ctx, rest, stdout, stderr)
 	case "seed":

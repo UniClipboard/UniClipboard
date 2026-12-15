@@ -393,7 +393,9 @@ On Android, the main navigator owns the new-version dialog and APK download
 state. The daily startup check and the manual check in About open the same
 dialog when a newer version is available. The dialog shows the installed and
 available versions, release notes when present, and the R2 and GitHub download
-options. About shows the available version and active download progress.
+options. Both downloads use the APK selected from the same FlareRelease
+build in the device's preferred ABI order (`arm64-v8a` or `armeabi-v7a`).
+About shows the available version and active download progress.
 
 Native builds (`modules/unic-engine`) embed the root Go Engine via
 `bindings/mobile`. iOS links `UnicCore.xcframework` in its native host.
@@ -429,6 +431,11 @@ focus to the Engine owner. The `:sync` process skips React Native initialization
 A cold background start enables the selected clipboard monitor. The overlay
 uses a one-pixel software surface. The Shizuku clipboard worker starts when
 the selected access method or an explicit permission request needs it.
+Android background settings show Shizuku as ready only when the authorized
+clipboard service is connected. While the first bind is pending, the page
+shows a connecting state. A failed or timed-out bind prompts the user to
+restart Shizuku. The warning persists across retries. Native state events
+refresh the open page on failure and reconnection without polling.
 While monitoring remains enabled, foreground and background transitions keep
 the Shizuku polling baseline so a copy made during the transition can be
 observed by the next poll.

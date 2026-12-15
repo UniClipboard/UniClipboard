@@ -470,7 +470,7 @@ def test_mobile_delivery_end_to_end(
                 if payload["product"] == "android":
                     assert payload["buildNumber"] == "205"
                     assert payload["prerelease"] is True
-                    assert payload["artifacts"][0]["r2Key"] in objects
+                    assert all(item["r2Key"] in objects for item in payload["artifacts"])
                 elif payload["product"] == "ios":
                     assert payload["buildNumber"] == "216"
                     assert payload["tagName"] == "ios/v3.0.0-build.216"
@@ -587,7 +587,7 @@ def test_mobile_delivery_end_to_end(
                 "bytes": armv7_apk.stat().st_size,
             },
         }
-        github_armv7 = ["--armv7-candidate", str(armv7_candidate)]
+        armv7_args = ["--armv7-candidate", str(armv7_candidate)]
         draft_command = [
             sys.executable, str(ROOT / "tools/release/android_release.py"),
             "github", "draft",
@@ -607,7 +607,7 @@ def test_mobile_delivery_end_to_end(
         assert not git_refs and not releases and not assets
 
         armv7_candidate.write_text(json.dumps({**armv7, "source_sha": rejected_sha}), encoding="utf-8")
-        draft_command += github_armv7
+        draft_command += armv7_args
         rejected = subprocess.run(
             draft_command + ["--candidate", str(cand_json)], capture_output=True, text=True, env=env,
         )
@@ -653,6 +653,7 @@ def test_mobile_delivery_end_to_end(
             [
                 sys.executable, str(ROOT / "tools/release/android_release.py"),
                 "publish-r2",
+                *armv7_args,
                 "--candidate", str(cand_json),
                 "--source-root", str(source_root),
                 "--endpoint", base,
@@ -672,28 +673,47 @@ def test_mobile_delivery_end_to_end(
         assert len(registrations) == 1
         assert registrations[0]["notes"] == expected_updater_notes
         assert registrations[0]["source"] == source_sha
-        assert [entry["filename"] for entry in registrations[0]["artifacts"]] == [apk.name]
-        assert not any(key.endswith(armv7_apk.name) for key in objects)
+        assert [entry["filename"] for entry in registrations[0]["artifacts"]] == [apk.name, armv7_apk.name]
+        for entry, expected in zip(registrations[0]["artifacts"], [candidate, armv7], strict=True):
+            assert entry["architecture"] == expected["architecture"]
+            assert entry["downloadUrl"] == base + "/" + entry["r2Key"]
+            assert hashlib.sha256(objects[entry["r2Key"]]).hexdigest() == expected["artifact"]["sha256"] == entry["sha256"]
+        assert pub["objects"] == 4
 
         # 3. Promote android/alpha and verify public feed read-back
-        subprocess.run(
-            [
-                sys.executable, str(ROOT / "tools/release/android_release.py"),
-                "promote",
-                "--candidate", str(cand_json),
-                "--publication", str(pub_receipt),
-                "--admin", base,
-                "--public", base,
-                "--channel", "alpha",
-                "--expected-revision", "auto",
-                "--forward-only",
-                "--receipt", str(pro_receipt),
-                "--fixture",
-            ],
-            check=True,
-            env=env,
-        )
+        promote_alpha = [
+            sys.executable, str(ROOT / "tools/release/android_release.py"),
+            "promote",
+            "--candidate", str(cand_json),
+            *armv7_args,
+            "--publication", str(pub_receipt),
+            "--admin", base,
+            "--public", base,
+            "--channel", "alpha",
+            "--expected-revision", "auto",
+            "--forward-only",
+            "--receipt", str(pro_receipt),
+            "--fixture",
+        ]
+        subprocess.run(promote_alpha, check=True, env=env)
         assert json.loads(pro_receipt.read_text())["status"] == "promoted"
+
+        # A retry must reject a partial or altered public feed even after selection.
+        failed_receipt = temp / "rejected-promotion.json"
+        promote_alpha[promote_alpha.index("--receipt") + 1] = str(failed_receipt)
+        alpha = channels["android/alpha"]["release"]
+        primary, secondary = alpha["artifacts"]
+        for artifacts in (
+            [primary],
+            [primary, {**secondary, "architecture": "arm64-v8a"}],
+            [primary, {**secondary, "downloadUrl": primary["downloadUrl"]}],
+            [primary, {**secondary, "sha256": primary["sha256"]}],
+        ):
+            alpha["artifacts"] = artifacts
+            invalid = subprocess.run(promote_alpha, capture_output=True, text=True, env=env)
+            assert invalid.returncode != 0 and "does not match accepted APKs" in invalid.stderr, invalid.stderr
+            assert json.loads(failed_receipt.read_text())["status"] == "failed"
+        alpha["artifacts"] = [primary, secondary]
 
         # 4. Publish GitHub prerelease
         subprocess.run(
@@ -703,7 +723,7 @@ def test_mobile_delivery_end_to_end(
                 "--candidate", str(cand_json),
                 "--source-root", str(source_root),
                 "--output", str(gh_out),
-                *github_armv7,
+                *armv7_args,
                 "--channel", "alpha",
                 "--publication", str(pub_receipt),
                 "--promotion", str(pro_receipt),
@@ -734,6 +754,7 @@ def test_mobile_delivery_end_to_end(
             [
                 sys.executable, str(ROOT / "tools/release/android_release.py"),
                 "promote", "--candidate", str(cand_json),
+                *armv7_args,
                 "--publication", str(pub_receipt),
                 "--admin", base, "--public", base,
                 "--channel", "stable", "--expected-revision", "auto",
@@ -746,6 +767,7 @@ def test_mobile_delivery_end_to_end(
             [
                 sys.executable, str(ROOT / "tools/release/android_release.py"),
                 "promote", "--candidate", str(cand_json),
+                *armv7_args,
                 "--publication", str(pub_receipt),
                 "--admin", base, "--public", base,
                 "--channel", "stable", "--expected-revision", "auto",
@@ -762,7 +784,7 @@ def test_mobile_delivery_end_to_end(
                 sys.executable, str(ROOT / "tools/release/android_release.py"),
                 "github", "publish", "--candidate", str(cand_json),
                 "--source-root", str(source_root), "--output", str(gh_out),
-                *github_armv7,
+                *armv7_args,
                 "--channel", "stable", "--publication", str(pub_receipt),
                 "--promotion", str(stable_promotion), "--api-base", base, "--fixture",
             ],
@@ -787,7 +809,7 @@ def test_mobile_delivery_end_to_end(
                 sys.executable, str(ROOT / "tools/release/android_release.py"),
                 "github", "publish", "--candidate", str(cand_json),
                 "--source-root", str(source_root), "--output", str(gh_out),
-                *github_armv7,
+                *armv7_args,
                 "--channel", "stable", "--publication", str(pub_receipt),
                 "--promotion", str(stable_promotion), "--api-base", base, "--fixture",
             ],
@@ -795,12 +817,15 @@ def test_mobile_delivery_end_to_end(
         )
         assert releases[0]["body"] == legacy_stable_body
         android_receipt = {
+            "registration": registrations[0],
+            "stable_feed": channels["android/stable"]["release"],
             "source_sha": source_sha,
             "fixture_head_sha": rejected_sha,
             "checks": [
                 "missing committed translation rejected before GitHub writes",
                 "ARMv7 candidate source mismatch rejected before GitHub writes",
-                "ARMv7 APK and checksum are available on GitHub only",
+                "Both APKs verified on GitHub, R2 and FlareRelease in one build",
+                "Promotion rejects missing ARMv7, incorrect ABI, URL or digest",
                 "GitHub page and links use the candidate commit",
                 "New GitHub drafts and published prereleases use the Unic title",
                 "GitHub retry accepts the legacy title and reuses exact draft attachments",

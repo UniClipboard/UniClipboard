@@ -377,13 +377,18 @@ jobs:
           RELEASE_ADMIN: ${{ vars.FLARE_RELEASE_ADMIN_URL }}
           CHANNEL: ${{ inputs.channel }}
         run: |
+          args=()
+          if [[ "$BUILD_ARMV7" == true ]]; then
+            args+=(--armv7-candidate dist/candidate/armv7-candidate.json)
+          fi
           python3 -B "$RELEASE_TOOLS/release/android_release.py" publish-r2 \
             --candidate dist/candidate/candidate.json \
             --source-root . \
             --endpoint "$R2_ENDPOINT" \
             --admin "$RELEASE_ADMIN" \
             --channel "$CHANNEL" \
-            --receipt dist/publication.json
+            --receipt dist/publication.json \
+            "${args[@]}"
       - name: Promote FlareRelease Android channel
         if: inputs.promote
         env:
@@ -393,6 +398,9 @@ jobs:
           CHANNEL: ${{ inputs.channel }}
         run: |
           args=()
+          if [[ "$BUILD_ARMV7" == true ]]; then
+            args+=(--armv7-candidate dist/candidate/armv7-candidate.json)
+          fi
           if [[ "$CHANNEL" == stable ]]; then
             args+=(--source-root .)
           fi

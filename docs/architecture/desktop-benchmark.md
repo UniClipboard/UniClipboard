@@ -165,6 +165,18 @@ in the startup, paired idle, and settled windows must be below 32,000,000
 bytes per daemon. Equality fails. Active workload measurements and lifetime
 peaks are diagnostic.
 
+The paired scenario sets `BENCH_HEAP_TIMING=1` on the sender. On macOS,
+`heap3225` lines show the Unix timestamp in milliseconds, timer stage
+(`reset`, `tick`, `busy` or `trim`), allocated heap bytes, in-use heap bytes,
+idle heap bytes still held by Go, GC count and physical footprint in bytes.
+The runner prints matching lines with the round number when the round exits.
+Use their timestamps to compare events with the sampling window. The
+`settled max` line reports the sender's maximum sampled footprint in bytes
+from 30 to 50 seconds, while `sender_recovery_30_50_mib` records the median
+in MiB over the same window. Reading Go
+memory statistics can affect timing. The gate still evaluates the external
+physical footprint samples.
+
 The reconnect check uses eight production peers and a hub built from the
 same source with `unic_e2e` and `bench_probe` in an app bundle layout.
 These tags enable a private named pasteboard and five-second Go runtime

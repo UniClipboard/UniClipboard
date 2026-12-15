@@ -1,0 +1,30 @@
+{
+  "issue": 3249,
+  "gate": 2,
+  "head": "2c117078b1db27b7f8d2ec28b5f3f5fca3be76b9",
+  "base": "80bff22bc5f51ecf96ba9d2f54b2779a14ad7160",
+  "result": "passed",
+  "time": "2026-12-15T15:58:11Z",
+  "environment": "macOS and GitHub",
+  "execution": "issue-3249-gate-2-passed-2c117078b1db",
+  "harness": "tools/issuebus",
+  "summary": "L1 private PR and writer acceptance passed. CI classification replay passed. Eleven replays, pre-push, Ruff and docs preview passed. Local actionlint excludes unsupported queue key. No matching product benchmark.",
+  "pr": 3251,
+  "artifacts": [
+    "0f1d21d62af3cf2246437e1b4815b794ce7e21064686b7d16f3b4ba1f5fab4d2  affected.json",
+    "5e024db5654331fbdae0db11b7e3b92db70f3a88d43355452eccb7a7f00a7f1d  authority.json",
+    "335a553490f9c91d15e143943e0e0e347caf5c922a711d9ca4b7fc244aaaa594  delivery.json",
+    "6c69eeb321d99545baf775835b879a523843cfade61c525243ee170f47a2e7f5  devloop.json",
+    "80989cfe20643f5865150c415ec562180e6104ece1d54ec202c7981a3b614a30  followup.json",
+    "fc64d34dc278db68661c2cae1edfe135a38d568dd3064c6ee0c5a5c070deeb53  handoff.json",
+    "ca863f18e3e463a8e00eaeac782d6728220f5a7d9e6f2bcd7cb95f94a2f9149c  lifecycle.json",
+    "c4fe8600e51015f86e4a0193ad09081ee5e20ca26f67bfd9c307765f6bf11cb9  metrics.json",
+    "d5eec5df5aa87e50e660a47e48d5acddea53a02929ad76b2cf80cbe0d85198c3  receipts.json",
+    "8e940d980e77e073755f43a1effa8d6f3a4192ddb7b6c2555bf1efca655a2be0  recovery.json",
+    "d823539783abee7165ecefe06991af87c356b2e6a5c7e1b24eec3e00be41d939  scan.json",
+    "2dc45ed802245b43ffb70b218281017c8512a0a84d4014e841ee7e1e3596bcb8  workflow.json"
+  ],
+  "runs": [
+    49581200449
+  ]
+}

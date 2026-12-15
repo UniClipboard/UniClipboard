@@ -1,0 +1,13 @@
+{
+  "issue": 3249,
+  "gate": 3,
+  "head": "2c117078b1db27b7f8d2ec28b5f3f5fca3be76b9",
+  "base": "80bff22bc5f51ecf96ba9d2f54b2779a14ad7160",
+  "result": "passed",
+  "time": "2026-12-15T15:58:11Z",
+  "environment": "macOS and GitHub",
+  "execution": "issue-3249-gate-3-passed-2c117078b1db",
+  "harness": "tools/issuebus",
+  "summary": "Independent L1 review and required documentation audit completed. Private fixture verified enrollment, local failure and integration.",
+  "pr": 3251
+}

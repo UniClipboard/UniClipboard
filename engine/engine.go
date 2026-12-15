@@ -263,6 +263,10 @@ func assembleEngine(
 		Runtime: rt, Events: ev, Policy: pol, Records: hist, Obs: obs, Enricher: e.enrich,
 		OnObserver: reg.Chain.Notify,
 	})
+	pipeline := &plugins.Pipeline{
+		Instance: instance, Content: cs, Chain: &reg.Chain, Obs: obs, NoPersistDefault: opts.noPersistDefault,
+		CueEnabled: opts.CueEnabled, OnCueMatch: opts.OnCueMatch, MatchCueActions: e.MatchCueActions,
+	}
 	e.recv = receive.NewService(receive.ServiceConfig{
 		Instance: instance, Runtime: rt, Events: ev, Ops: ops, Policy: pol, Store: st, Identity: ident,
 		Content: cs, History: hist, Obs: obs, Logger: opts.Logger, DataDir: opts.DataDir, InboxDir: inboxDir,
@@ -270,7 +274,7 @@ func assembleEngine(
 		StoreReceivedDirectory: wrapStoreReceivedDirectory(opts.StoreReceivedDirectory),
 		LANDirectDestination:   wrapLANDirectDestination(opts.LANDirectDestination),
 
-		Maintainer: e.maint,
+		Maintainer: e.maint, Pipeline: pipeline,
 		Introduce: func(_ context.Context, b *delivery.PeerBackend, r rpc.Introduce) error {
 			return delivery.AuthenticateIntroduce(b, r, e.dev.RecordIntroductions)
 		},
@@ -322,16 +326,15 @@ func assembleEngine(
 	e.sub = submission.NewService(submission.ServiceConfig{
 		Instance: instance, Runtime: rt, Events: ev, Ops: ops, Policy: pol, Content: cs, History: hist,
 		Devices: e.dev, Delivery: e.deliv, Plugins: reg, Obs: obs, Logger: opts.Logger,
-		NoPersistDefault: opts.noPersistDefault, CueEnabled: opts.CueEnabled, OnCueMatch: opts.OnCueMatch,
 
-		Maintainer: e.maint,
+		Maintainer: e.maint, Pipeline: pipeline,
 	})
 	e.clip = clipboard.NewService(clipboard.ServiceConfig{
 		Instance: instance, Runtime: rt, Events: ev, Policy: pol, Store: st, Content: cs,
 		History: hist, Submission: e.sub, Obs: obs, Logger: opts.Logger, Receipts: e.recv,
 	})
 	e.sub.SetSuppressEcho(e.clip.SuppressEcho)
-	e.recv.SetSubmission(e.sub)
+
 	e.recv.SetClipboard(e.clip)
 	hist.Configure(history.Hooks{
 		ResolveFileRef: wrapResolveFileRef(opts.ResolveFileRef), MigrationMode: opts.MigrationMode,

@@ -57,7 +57,7 @@ unic 使用 monorepo：平台无关的 Go 核心位于根目录，各端宿主�
 
 ### Engine state ownership
 
-`engine.New` assembles the services directly. Submission completes the result
+`engine.New` assembles the services directly. The plugin pipeline processes both captures and receipts and publishes eligible cues. Receive imports LAN roots through Content directly. Submission completes the result
 of a local request. The operations request index retains it. Delivery tracks
 dispatch targets and attempts. Receive owns inbound installation. Clipboard
 tracks host application tickets and reports. A local commit need not create a dispatch. A receipt does not

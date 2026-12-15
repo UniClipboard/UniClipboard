@@ -18,9 +18,9 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/engine/internal/observability"
 	"github.com/uniclipboard/unic/engine/internal/operations"
+	"github.com/uniclipboard/unic/engine/internal/plugins"
 	"github.com/uniclipboard/unic/engine/internal/policy"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
-	"github.com/uniclipboard/unic/engine/internal/submission"
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/identity"
 	"github.com/uniclipboard/unic/internal/store"
@@ -137,7 +137,7 @@ type Service struct {
 	ident    *identity.Identity
 	cs       *content.Store
 	hist     *history.Records
-	sub      *submission.Service
+	pipeline *plugins.Pipeline
 	clip     *clipboard.Service
 	deliv    *delivery.Service
 	obs      *observability.Service
@@ -176,7 +176,7 @@ type ServiceConfig struct {
 	Identity               *identity.Identity
 	Content                *content.Store
 	History                *history.Records
-	Submission             *submission.Service
+	Pipeline               *plugins.Pipeline
 	Clipboard              *clipboard.Service
 	Delivery               *delivery.Service
 	Obs                    *observability.Service
@@ -203,7 +203,7 @@ func NewService(cfg ServiceConfig) *Service {
 		ident:                  cfg.Identity,
 		cs:                     cfg.Content,
 		hist:                   cfg.History,
-		sub:                    cfg.Submission,
+		pipeline:               cfg.Pipeline,
 		clip:                   cfg.Clipboard,
 		deliv:                  cfg.Delivery,
 		obs:                    cfg.Obs,
@@ -228,9 +228,6 @@ func NewService(cfg ServiceConfig) *Service {
 
 func (s *Service) SetDelivery(d *delivery.Service)   { s.deliv = d }
 func (s *Service) SetClipboard(c *clipboard.Service) { s.clip = c }
-func (s *Service) SetSubmission(sub *submission.Service) {
-	s.sub = sub
-}
 
 func (s *Service) RecvDir() string     { return filepath.Join(s.inboxDir, content.ReceiveDir) }
 func (s *Service) lanStateDir() string { return filepath.Join(s.dataDir, "lan-resume") }

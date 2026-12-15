@@ -159,3 +159,7 @@ Removed the four type parameters and updated the existing fixtures to the produc
 ### Step 6 (parent `016ba31e1`)
 
 History now owns preparation, retention, normalized tags, change events, enrichment and committed observers. The callers retain the commit barrier, history visibility and writer locks, then the runtime lock. Temporary receive still skips the writer and LAN Direct audits after eviction accounting. Thirteen race-enabled checks passed before and after, including both private-LAN cases, pressure, discard, publication, cue suppression and temporary ownership.
+
+### Step 7 (parent `a170a81c3`)
+
+Receive no longer imports Submission or uses SetSubmission. It uses the shared plugin pipeline, Content and History. Clipboard still depends on Submission for local observations and restored sends. Moved existing processor fixtures with the implementation. Pipeline, Cue, Action, echo, temporary receipt, failed receive and both LAN Direct checks passed under the race detector before and after.

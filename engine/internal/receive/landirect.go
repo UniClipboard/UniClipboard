@@ -11,7 +11,6 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/history"
 	"github.com/uniclipboard/unic/engine/internal/plugins"
-	"github.com/uniclipboard/unic/engine/internal/submission"
 	"github.com/uniclipboard/unic/engine/internal/transport/lan"
 	"github.com/uniclipboard/unic/internal/audit"
 	"github.com/uniclipboard/unic/internal/landirect"
@@ -118,7 +117,11 @@ func (i *lanInbox) commit(ctx context.Context, d *lan.Download, route *Route, ro
 		}
 		input.Files = append(input.Files, f)
 	}
-	handle, err := s.sub.ImportContentUnadmitted(ctx, input)
+	// LAN imports adopted roots only. They never carry a clipboard image.
+	s.rt.Lock()
+	limit := s.pol.Settings.Limits.MaxTotalBytes
+	s.rt.Unlock()
+	handle, err := s.cs.Import(ctx, input, limit, s.maint.Evict, nil)
 	if err != nil {
 		return fault.As(err)
 	}
@@ -127,7 +130,7 @@ func (i *lanInbox) commit(ctx context.Context, d *lan.Download, route *Route, ro
 	if failure != nil {
 		return failure
 	}
-	processed, failure := s.sub.ProcessContent(ctx, submission.PipelineReceived, c, plugins.PipelineOrigin{Kind: "remote_device", DeviceID: ticket.source})
+	processed, failure := s.pipeline.ProcessContent(ctx, plugins.PipelineReceived, c, plugins.PipelineOrigin{Kind: "remote_device", DeviceID: ticket.source})
 	if failure != nil {
 		return failure
 	}
@@ -135,7 +138,7 @@ func (i *lanInbox) commit(ctx context.Context, d *lan.Download, route *Route, ro
 	if !processed.Policy.Persist {
 		return fault.New(api.CodePermissionDenied, "LAN Direct receive was not admitted to local history")
 	}
-	prepared, failure := s.maint.PrepareProcessed(ctx, processed.Content, processed.Item, processed.Policy, store.CatchupCandidate{})
+	prepared, failure := s.maint.PrepareProcessed(ctx, processed, store.CatchupCandidate{})
 	if failure != nil {
 		return failure
 	}
@@ -153,7 +156,7 @@ func (i *lanInbox) commit(ctx context.Context, d *lan.Download, route *Route, ro
 	return nil
 }
 
-func (i *lanInbox) publish(ctx context.Context, d *lan.Download, route *Route, processed *submission.ProcessedContent, prepared *history.Prepared) ([]history.Eviction, *fault.Error) {
+func (i *lanInbox) publish(ctx context.Context, d *lan.Download, route *Route, processed *plugins.ProcessedContent, prepared *history.Prepared) ([]history.Eviction, *fault.Error) {
 	s := i.s
 	s.rt.Commits.RLock()
 	defer s.rt.Commits.RUnlock()
@@ -169,7 +172,7 @@ func (i *lanInbox) publish(ctx context.Context, d *lan.Download, route *Route, p
 	if s.deliv.LANFilePolicyLocked(i.id, string(i.ticket.source), true) != "" || !d.StillTrusted() {
 		return nil, fault.New(api.CodePermissionDenied, "LAN Direct receive is no longer authorized")
 	}
-	evictions, failure := s.maint.CommitLocked(ctx, processed.Content, &processed.Policy, prepared, &i.dedup, false)
+	evictions, failure := s.maint.CommitLocked(ctx, processed, prepared, &i.dedup, false)
 	if failure == nil {
 		s.maint.PublishLocked(api.HistoryID(prepared.Item.ID), evictions)
 		route.Seal()

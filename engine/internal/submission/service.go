@@ -48,69 +48,62 @@ type SubmitRequest struct {
 	traceCtx            context.Context
 }
 
-// Service owns submission idempotency, directory preparation, processor execution,
-// action execution, Cue matching, and atomic history+dispatch publication.
+// Service owns submission idempotency, directory preparation,
+// action execution, and atomic history+dispatch publication.
 type Service struct {
 	directoryProbe directoryProbe
 
-	instance         ids.Instance
-	rt               *lifecycle.Lifetime
-	ev               *events.Stream
-	ops              *operations.Index
-	pol              *policy.Store
-	cs               *content.Store
-	hist             *history.Records
-	dev              *devices.Service
-	deliv            *delivery.Service
-	plugins          *plugins.Registry[delivery.Backend]
-	obs              *observability.Service
-	log              *slog.Logger
-	noPersistDefault bool
-	cueEnabled       func() bool
-	onCueMatch       func(api.CueMatch)
-
+	instance     ids.Instance
+	rt           *lifecycle.Lifetime
+	ev           *events.Stream
+	ops          *operations.Index
+	pol          *policy.Store
+	cs           *content.Store
+	hist         *history.Records
+	dev          *devices.Service
+	deliv        *delivery.Service
+	plugins      *plugins.Registry[delivery.Backend]
+	obs          *observability.Service
+	log          *slog.Logger
+	pipeline     *plugins.Pipeline
 	suppressEcho func(context.Context, *content.Object, time.Time) bool
 	maint        *history.Maintainer
 }
 
 // ServiceConfig wires dependencies for submission.Service.
 type ServiceConfig struct {
-	Instance         ids.Instance
-	Runtime          *lifecycle.Lifetime
-	Events           *events.Stream
-	Ops              *operations.Index
-	Policy           *policy.Store
-	Content          *content.Store
-	History          *history.Records
-	Devices          *devices.Service
-	Delivery         *delivery.Service
-	Plugins          *plugins.Registry[delivery.Backend]
-	Obs              *observability.Service
-	Logger           *slog.Logger
-	NoPersistDefault bool
-	CueEnabled       func() bool
-	OnCueMatch       func(api.CueMatch)
-	Maintainer       *history.Maintainer
+	Instance   ids.Instance
+	Runtime    *lifecycle.Lifetime
+	Events     *events.Stream
+	Ops        *operations.Index
+	Policy     *policy.Store
+	Content    *content.Store
+	History    *history.Records
+	Devices    *devices.Service
+	Delivery   *delivery.Service
+	Plugins    *plugins.Registry[delivery.Backend]
+	Obs        *observability.Service
+	Logger     *slog.Logger
+	Pipeline   *plugins.Pipeline
+	Maintainer *history.Maintainer
 }
 
 func NewService(cfg ServiceConfig) *Service {
 	return &Service{
-		instance:         cfg.Instance,
-		rt:               cfg.Runtime,
-		ev:               cfg.Events,
-		ops:              cfg.Ops,
-		pol:              cfg.Policy,
-		cs:               cfg.Content,
-		hist:             cfg.History,
-		dev:              cfg.Devices,
-		deliv:            cfg.Delivery,
-		plugins:          cfg.Plugins,
-		obs:              cfg.Obs,
-		log:              cfg.Logger,
-		noPersistDefault: cfg.NoPersistDefault,
-		cueEnabled:       cfg.CueEnabled,
-		onCueMatch:       cfg.OnCueMatch,
-		maint:            cfg.Maintainer,
+		instance: cfg.Instance,
+		rt:       cfg.Runtime,
+		ev:       cfg.Events,
+		ops:      cfg.Ops,
+		pol:      cfg.Policy,
+		cs:       cfg.Content,
+		hist:     cfg.History,
+		dev:      cfg.Devices,
+		deliv:    cfg.Delivery,
+		plugins:  cfg.Plugins,
+		obs:      cfg.Obs,
+		log:      cfg.Logger,
+		pipeline: cfg.Pipeline,
+		maint:    cfg.Maintainer,
 	}
 }
 
@@ -131,11 +124,11 @@ func (s *Service) ImportContent(ctx context.Context, in api.ContentInput) (api.C
 		return api.ContentHandle{}, gerr
 	}
 	defer release()
-	return s.ImportContentUnadmitted(ctx, in)
+	return s.importContentUnadmitted(ctx, in)
 }
 
-// ImportContentUnadmitted stores content when the caller already holds admission or runs internally.
-func (s *Service) ImportContentUnadmitted(ctx context.Context, in api.ContentInput) (api.ContentHandle, error) {
+// importContentUnadmitted stores content when the caller already holds admission or runs internally.
+func (s *Service) importContentUnadmitted(ctx context.Context, in api.ContentInput) (api.ContentHandle, error) {
 	s.rt.Lock()
 	limit := s.pol.Settings.Limits.MaxTotalBytes
 	s.rt.Unlock()
@@ -309,7 +302,7 @@ func (s *Service) finalizeCommittedHistory(req SubmitRequest, entry *operations.
 	s.maint.RecordEvictions(generation, evictions)
 	s.maint.NotifyCommitted(generation, prepared.history)
 	if !req.SuppressCue {
-		s.PublishCue(entry.HistoryID, prepared.content)
+		s.pipeline.PublishCue(entry.HistoryID, prepared.content.ProcessedContent)
 	}
 }
 
@@ -338,7 +331,7 @@ func (s *Service) prepareSubmission(ctx context.Context, req *SubmitRequest, ent
 	}
 	if p.content.Policy.Persist {
 		p.content.SendSequence, p.content.CatchupCandidate = s.deliv.PrepareCatchupCandidate(ctx, req.Origin, req.LocalOnly, req.History != "", len(req.BackendIDs) > 0 || len(req.DeviceIDs) > 0, p.content.Policy.Persist, p.content.Policy.Sync, p.content.Content)
-		p.history, err = s.maint.PrepareProcessed(ctx, p.content.Content, p.content.Item, p.content.Policy, p.content.CatchupCandidate)
+		p.history, err = s.maint.PrepareProcessed(ctx, p.content.ProcessedContent, p.content.CatchupCandidate)
 		if err != nil {
 			return err
 		}
@@ -377,7 +370,7 @@ func (s *Service) processSubmission(ctx context.Context, req SubmitRequest, entr
 	}
 	s.setSubmissionStage(entry, "processing")
 	if req.History != "" {
-		return &ProcessedContent{Content: c, Policy: plugin.Policy{Sync: true}, DirectoryPreparationErr: transferErr}, nil
+		return &ProcessedContent{ProcessedContent: &plugins.ProcessedContent{Content: c, Policy: plugin.Policy{Sync: true}}, DirectoryPreparationErr: transferErr}, nil
 	}
 	origin := plugins.PipelineOrigin{Kind: "explicit"}
 	switch {
@@ -386,13 +379,14 @@ func (s *Service) processSubmission(ctx context.Context, req SubmitRequest, entr
 	case req.Origin == api.OriginClipboard || req.Origin == originAutomatic:
 		origin.Kind = "local_system"
 	}
-	pc, err := s.ProcessContent(ctx, PipelineCaptured, c, origin)
+	processed, err := s.pipeline.ProcessContent(ctx, plugins.PipelineCaptured, c, origin)
 	if err != nil {
 		return nil, err
 	}
 	if req.action != nil {
-		pc.Policy.Persist = true
+		processed.Policy.Persist = true
 	}
+	pc := &ProcessedContent{ProcessedContent: processed}
 	pc.CrossNetworkFileBlocked = req.Origin != api.OriginExplicit && transferErr == errDirectoryCrossNetworkLimit
 	pc.DirectoryPreparationErr = transferErr
 	return pc, nil
@@ -422,7 +416,7 @@ func (s *Service) publishSubmission(ctx context.Context, req SubmitRequest, entr
 		failure = s.checkSubmissionLocked(ctx)
 	}
 	if failure == nil && p.history != nil {
-		evictions, failure = s.maint.CommitLocked(ctx, p.content.Content, &p.content.Policy, p.history, nil, false)
+		evictions, failure = s.maint.CommitLocked(ctx, p.content.ProcessedContent, p.history, nil, false)
 	}
 	dispatchErr := failure
 	entry.LocalOnly = req.LocalOnly
@@ -566,7 +560,7 @@ func (s *Service) PrepareDispatch(ctx context.Context, req SubmitRequest, proces
 func (s *Service) DispatchRestored(ctx context.Context, auditGen int64, req SubmitRequest, c *content.Object, syncAllowed bool) (api.OperationID, api.SyncDisposition, *fault.Error) {
 	origin, entryType := auditOriginEntry(req)
 	traceID, attemptID := s.obs.StartSubmission(auditGen, origin, entryType, req.History, c)
-	pc := &ProcessedContent{Content: c, Policy: plugin.Policy{Sync: syncAllowed}}
+	pc := &ProcessedContent{ProcessedContent: &plugins.ProcessedContent{Content: c, Policy: plugin.Policy{Sync: syncAllowed}}}
 	prepared, fail := s.PrepareDispatch(ctx, req, pc, traceID, attemptID, false)
 	if fail != nil {
 		return prepared.OperationID, api.SyncFailed, fail
@@ -654,7 +648,7 @@ func (s *Service) CommitAutomaticText(ctx context.Context, requestID api.Request
 	if entry != nil {
 		return entry.WaitResult(ctx)
 	}
-	handle, importErr := s.ImportContentUnadmitted(ctx, api.ContentInput{Representations: []api.RepresentationInput{
+	handle, importErr := s.importContentUnadmitted(ctx, api.ContentInput{Representations: []api.RepresentationInput{
 		{MIME: content.MimeText, Size: int64(len(text)), Reader: strings.NewReader(text)},
 	}})
 	if importErr != nil {

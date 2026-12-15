@@ -20,7 +20,7 @@ type ActionResult struct {
 // persisted item without waking any plugin. Results are sorted by Priority
 // desc, plugin order asc, Key asc.
 func (e *Engine) MatchCueActions(in api.CueMatchInput) []api.CueAction {
-	return e.sub.MatchCueActions(in)
+	return e.plugs.MatchCueActions(in)
 }
 
 // ListActions returns the actions that are available, sorted by key.

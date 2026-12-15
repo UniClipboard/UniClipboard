@@ -14,7 +14,6 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/observability"
 	"github.com/uniclipboard/unic/engine/internal/plugins"
 	"github.com/uniclipboard/unic/engine/internal/policy"
-	"github.com/uniclipboard/unic/engine/internal/submission"
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/plugin"
@@ -117,7 +116,7 @@ func (s *Service) deliverReceive(t *receiveTicket, snap clip.Snapshot, dir strin
 
 	dir = "" // content references now own the staging directory
 	echo := s.clip.EchoFromPeer(t.workCtx, c, t.peer(), t.ephemeral)
-	processed, err := s.sub.ProcessContent(t.workCtx, submission.PipelineReceived, c, t.origin())
+	processed, err := s.pipeline.ProcessContent(t.workCtx, plugins.PipelineReceived, c, t.origin())
 	if err != nil {
 		outcome, code = observability.DiagnosticOutcome(err)
 		return Unconfirmed
@@ -156,7 +155,7 @@ func (s *Service) authorizeReceiveLocked(t *receiveTicket, rc *Receipt) bool {
 	return policy.ForBinding(t.backendPolicy, policy.Receive, b.Policy) == t.admittedPolicy
 }
 
-func (s *Service) commitReceive(t *receiveTicket, pc *submission.ProcessedContent, files []clip.File, echo clipboard.Receipt) (_ Outcome, failure *fault.Error) {
+func (s *Service) commitReceive(t *receiveTicket, pc *plugins.ProcessedContent, files []clip.File, echo clipboard.Receipt) (_ Outcome, failure *fault.Error) {
 	c := pc.Content
 	var prepared *history.Prepared
 	defer func() {
@@ -174,7 +173,7 @@ func (s *Service) commitReceive(t *receiveTicket, pc *submission.ProcessedConten
 	var hid api.HistoryID
 	if pc.Policy.Persist {
 		var err *fault.Error
-		prepared, err = s.maint.PrepareProcessed(t.workCtx, pc.Content, pc.Item, pc.Policy, store.CatchupCandidate{})
+		prepared, err = s.maint.PrepareProcessed(t.workCtx, pc, store.CatchupCandidate{})
 		if err != nil {
 			return Unconfirmed, err
 		}
@@ -207,7 +206,7 @@ func (s *Service) commitReceive(t *receiveTicket, pc *submission.ProcessedConten
 	if hid != "" {
 		s.maint.RecordEvictions(t.auditGen, after.evictions)
 		s.maint.NotifyCommitted(t.auditGen, prepared)
-		s.sub.PublishCue(hid, pc)
+		s.pipeline.PublishCue(hid, pc)
 	}
 	return result, nil
 }
@@ -218,7 +217,7 @@ type receiveCleanup struct {
 	evictions []history.Eviction
 }
 
-func (s *Service) installReceive(t *receiveTicket, pc *submission.ProcessedContent, prepared *history.Prepared, dedup *store.Dedup, rc *Receipt, echo clipboard.Receipt) (receiveCleanup, Outcome, *fault.Error) {
+func (s *Service) installReceive(t *receiveTicket, pc *plugins.ProcessedContent, prepared *history.Prepared, dedup *store.Dedup, rc *Receipt, echo clipboard.Receipt) (receiveCleanup, Outcome, *fault.Error) {
 	s.rt.Commits.RLock()
 	defer s.rt.Commits.RUnlock()
 	s.hist.Visibility.Lock()
@@ -233,7 +232,7 @@ func (s *Service) installReceive(t *receiveTicket, pc *submission.ProcessedConte
 	slot, failure := s.selectRecvSlotLocked(t, rc)
 	if failure == nil {
 		if prepared != nil {
-			after.evictions, failure = s.maint.CommitLocked(t.workCtx, pc.Content, &pc.Policy, prepared, dedup, true)
+			after.evictions, failure = s.maint.CommitLocked(t.workCtx, pc, prepared, dedup, true)
 		} else if err := s.st.CommitReceive(t.workCtx, *dedup); err != nil {
 			failure = history.StoreError(err)
 		}
@@ -276,7 +275,7 @@ func (s *Service) selectRecvSlotLocked(t *receiveTicket, rc *Receipt) (int, *fau
 	return -1, fault.New(api.CodeResourceExhausted, "all received items are in use")
 }
 
-func (s *Service) recordReceiptLocked(t *receiveTicket, rc *Receipt, pc *submission.ProcessedContent) {
+func (s *Service) recordReceiptLocked(t *receiveTicket, rc *Receipt, pc *plugins.ProcessedContent) {
 	request := s.catchup.request(rc.PeerID, t.sendSeq, time.Now())
 	if t.catchup || t.catchupText && request.candidateID != "" {
 		t.catchup = true

@@ -203,30 +203,30 @@ func (h *Records) CommitPreparedLocked(ctx context.Context, r Retention, c *cont
 	return evictions, nil
 }
 
-// PrepareProcessed builds the durable history staging transaction for a processed item.
-func (m *Maintainer) PrepareProcessed(ctx context.Context, obj *content.Object, item plugins.PipelineItem, pol plugin.Policy, candidate store.CatchupCandidate) (*Prepared, *fault.Error) {
+// PrepareProcessed builds the durable history staging transaction for a processed pc.Item.
+func (m *Maintainer) PrepareProcessed(ctx context.Context, pc *plugins.ProcessedContent, candidate store.CatchupCandidate) (*Prepared, *fault.Error) {
 	return m.hist.Prepare(ctx, PrepareInput{
-		Object:           obj,
-		ContentType:      item.Type,
-		OriginKind:       item.Origin.Kind,
-		DeviceID:         string(item.Origin.DeviceID),
-		PluginID:         item.Origin.PluginID,
+		Object:           pc.Content,
+		ContentType:      pc.Item.Type,
+		OriginKind:       pc.Item.Origin.Kind,
+		DeviceID:         string(pc.Item.Origin.DeviceID),
+		PluginID:         pc.Item.Origin.PluginID,
 		CatchupCandidate: candidate,
 		CatchupInstance:  string(api.BackendTailcat),
-		SyncBlocked:      !pol.Sync,
-		ExpireAfter:      pol.ExpireAfter,
-		Tags:             pol.Tags,
+		SyncBlocked:      !pc.Policy.Sync,
+		ExpireAfter:      pc.Policy.ExpireAfter,
+		Tags:             pc.Policy.Tags,
 	})
 }
 
 // CommitLocked uses the current retention rules and exposes normalized tags
 // only after a successful transaction. Callers hold the publication locks.
-func (m *Maintainer) CommitLocked(ctx context.Context, obj *content.Object, pol *plugin.Policy, prepared *Prepared, dedup *store.Dedup, detachRepBlobs bool) ([]Eviction, *fault.Error) {
-	evictions, err := m.hist.CommitPreparedLocked(ctx, m.RetentionLocked(), obj, prepared, dedup, detachRepBlobs)
+func (m *Maintainer) CommitLocked(ctx context.Context, pc *plugins.ProcessedContent, prepared *Prepared, dedup *store.Dedup, detachRepBlobs bool) ([]Eviction, *fault.Error) {
+	evictions, err := m.hist.CommitPreparedLocked(ctx, m.RetentionLocked(), pc.Content, prepared, dedup, detachRepBlobs)
 	if err != nil {
 		return nil, err
 	}
-	pol.Tags = prepared.Item.Tags
+	pc.Policy.Tags = prepared.Item.Tags
 	return evictions, nil
 }
 

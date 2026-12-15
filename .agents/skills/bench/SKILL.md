@@ -1,14 +1,33 @@
 ---
 name: bench
-description: Use the repository benchmark CLI to plan measurements, compare revisions and cite reproducible evidence.
+description: Use proactively when implementing features, debugging slow operations or resource growth, changing hot paths, startup, storage, rendering, caches, concurrency or sync, and when creating or reviewing benchmark coverage.
 ---
 
-Run from the repository root. Keep the working tree unchanged.
+# Performance checks
 
-1. Run `./bench list --json` and `./bench affected --base origin/main --json`. Review each reason and unmatched path. Use `--add ID` for extra coverage.
-2. Run `./bench plan ID --json` and `./bench doctor ID --json`. Check windows, build modes, missing tools and side effects. Use a comma-separated selection for multiple workloads. Require explicit authorization for desktop interaction and device access. Keep inventory files private.
-3. Use `./bench run ID --quick --json` for exploration. Use `./bench compare ID --base REV --json` for a measured comparison against the working tree. Add `--candidate REV` for a pinned pair. Use `--soak` for prolonged observation.
-4. Capture the exit code and stdout separately from stderr. Preserve the first failure directory. Check `complete`, `skipped`, `verdict`, `findings` and `unassessed`. A successful run alone establishes no performance claim.
-5. Verify `shasum -a 256 -c SHA256SUMS` in the returned directory. Cite both source hashes, workload settings, counts, spread, units and applicable rules. Link the manifest, JSON and HTML. State which platforms and devices were not run. Keep raw profiles and local diagnostics private.
+## Before editing
 
-For existing artifacts, use `./bench compare BASE.json CANDIDATE.json --json`. Never replace missing device evidence with a shared-host run.
+1. Identify the operation, input scale, expected outcome and suspected cost. Start from the symptom even with a clean tree. Skip prose, translations and changes without a plausible runtime effect.
+2. Record `BASE=$(git rev-parse HEAD)` and `git status --short`. Keep this SHA across intermediate commits. For branch review use the target merge base. Existing edits are part of a working-tree candidate. Capture a pre-edit run if they affect the operation. Never reset them or attribute their effect to this task.
+3. Run `./bench list --json`. Match purpose, dataset, track and metrics against the operation. Inspect the fixture if coverage is unclear. For a performance bug, reproduce the symptom on the original inputs and keep the first evidence. A paired comparison can reconstruct a clean committed baseline later.
+4. For a recurring gap, follow the [development guide](../../../docs/guidelines/benchmark-development.md). Prefer reuse, then extend a metric, then extend the workload, then add a scenario. Keep one-off diagnostics temporary.
+
+## After editing
+
+1. Run `./bench affected --base "$BASE" --json`. Check reasons and unmatched paths against task scope. Include symptom-based choices with repeated `--add ID`. Treat broad group matches as candidates. A history write workload cannot establish search latency. Reassess after fixes.
+2. Use `./bench plan ID --json` and `./bench doctor ID --json` for the smallest relevant selection. Check effects, platforms and missing prerequisites. Run authorized isolated checks without waiting for a benchmark request. Respect explicit testing limits. Use desktop interaction and physical devices only within existing authorization. Never substitute local sync for unavailable devices.
+3. Choose the measurement below. Use a comma-separated selection only for compatible environments. Keep other resource-intensive jobs idle during comparisons.
+
+| Situation | Action |
+|---|---|
+| Low risk or initial diagnosis | `./bench run ID --quick --json` for a smoke check |
+| Hot path, repeated work, regression or optimization | `./bench compare ID --base "$BASE" --json` with standard repetitions |
+| New behavior absent on the base | `./bench run ID --json` to establish the first baseline |
+| Sustained growth or leakage | Use `--soak` when the scenario exercises the relevant lifetime and the run fits the task |
+| Existing evidence | `./bench compare BASE.json CANDIDATE.json --json` after checking compatibility |
+
+## Delivery
+
+Use the executable directly to preserve exit codes. Keep stderr separate. Check `complete`, `skipped`, `verdict`, `findings` and `unassessed`. Preserve the first failure and its partial artifacts. Investigate before retrying. Verify `SHA256SUMS` inside the returned directory with `shasum -a 256 -c SHA256SUMS`.
+
+Report the operation, environment, input hashes, harness identity, settings, counts, spread, applicable rule and outcome. Link the manifest, JSON and HTML. Identify unresolved gaps, missing platforms and any unrelated edits affecting attribution. Keep private profiles and raw diagnostics local. Never infer improvement from a quick, incomplete, incompatible or unassessed result.

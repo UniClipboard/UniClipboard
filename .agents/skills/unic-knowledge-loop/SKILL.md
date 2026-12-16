@@ -1,9 +1,9 @@
 ---
-name: knowledge-loop
+name: unic-knowledge-loop
 description: Run the unic three-layer self-evolving knowledge loop — review recent commits/PRs for recurring agent mistakes, update LESSONS.md (Layer 1), promote Seen >= 3x entries to permanent standards (Layer 2), and harden repeatedly violated standards into automated guard tests or docscheck/lint rules (Layer 3). Use on nightly review schedules or when asked to run a commit retrospective / lessons audit.
 ---
 
-# knowledge-loop
+# unic-knowledge-loop
 
 Operate `unic`'s three-layer self-evolving knowledge loop:
 
@@ -75,7 +75,7 @@ For any entry whose distinct-date `Seen` count reaches `3×` (note: `docscheck` 
    - Platform-specific shell constraints → `app/<platform>/AGENTS.md`
 2. Distill the lesson into a crisp, durable rule in that Layer 2 doc (do not copy raw incident logs).
 3. Remove the promoted entry from [LESSONS.md](../../../LESSONS.md).
-4. **Feed the recall regression suite**: add a **Group B** regression question covering the promoted rule to `.agents/skills/doc-recall-eval/suites/unic-core-v*.md` (keeping the suite ≤ 15 questions by retiring low-risk saturated items if needed, and updating `Verified`).
+4. **Feed the recall regression suite**: add a **Group B** regression question covering the promoted rule to `.agents/skills/unic-doc-recall-eval/suites/unic-core-v*.md` (keeping the suite ≤ 15 questions by retiring low-risk saturated items if needed, and updating `Verified`).
 
 ### 4. Prune Stale Lessons
 
@@ -95,7 +95,7 @@ When a Layer 2 rule was violated despite being documented:
    ```sh
    go run ./tools/docscheck
    TMPDIR=/private/tmp go test -race ./tools/docscheck/...
-   python3 .agents/skills/doc-recall-eval/scripts/check_suite_staleness.py
+   python3 .agents/skills/unic-doc-recall-eval/scripts/check_suite_staleness.py
    ```
    (Run additional `go test -race` packages or `cd app/expo && npm run type-check && npm run verify` if you added Layer 3 guardrails. If `check_suite_staleness.py` flags stale suite questions whose `Source docs` changed, update their assertions and `Verified` baseline.)
 2. Verify **zero secrets** were written to any doc (no device addresses, pairing tickets, credentials, or clipboard content).

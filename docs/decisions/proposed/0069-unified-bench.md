@@ -88,7 +88,7 @@ For example, a missing device inventory should produce a concise result like thi
 }
 ```
 
-Add a short repository skill at `.agents/skills/bench/SKILL.md`. Teach agents to discover, plan, compare, inspect findings and cite evidence. Keep scenario definitions and path mappings in the tool. For example, history changes suggest retention and commit, delivery changes suggest selection and local sync, and runtime changes suggest contention and lifecycle. Explain unmatched paths and allow explicit additions.
+Add a short repository skill at `.agents/skills/unic-bench/SKILL.md`. Teach agents to discover, plan, compare, inspect findings and cite evidence. Keep scenario definitions and path mappings in the tool. For example, history changes suggest retention and commit, delivery changes suggest selection and local sync, and runtime changes suggest contention and lifecycle. Explain unmatched paths and allow explicit additions.
 
 ## Implementation order
 

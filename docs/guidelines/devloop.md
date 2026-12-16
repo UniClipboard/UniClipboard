@@ -130,7 +130,7 @@ For role delegation, read Lody help and resolve role IDs with `lody_catalog(acti
 
 ### Performance checks at every level
 
-Apply the [bench skill](../../.agents/skills/bench/SKILL.md) within the selected level. L1 performs these steps inline. For delegated work, include them in the relevant handoff.
+Apply the [unic-bench skill](../../.agents/skills/unic-bench/SKILL.md) within the selected level. L1 performs these steps inline. For delegated work, include them in the relevant handoff.
 
 1. **Planner** — Identify a user-visible operation and a cost that could change. For performance bugs, specify how to reproduce the symptom before fixing it. Record the starting commit, existing edits, workload, success condition and any coverage gap.
 2. **Implementer** — Preserve initial evidence. Reconcile the planned workloads with the actual diff before delivery, including after intermediate commits. Address lasting coverage gaps and run the smallest applicable authorized comparison. Include the manifest and first failure location.
@@ -147,7 +147,7 @@ Before editing, configure `lody_automation` in the execution session. Set `autoD
 
 ### PR and merge rules
 
-- Before any PR, including a draft, complete [documentation preflight](../../CONTRIBUTING.md#submit-a-change). Update live architecture or contracts for behavior changes. Include required `Docs-Verified` trailers. Use [maintain-docs](../../.agents/skills/maintain-docs/SKILL.md) for completed decisions. Run [docs-site-reviewer](../../.agents/agents/docs-site-reviewer.md) under the [site review rule](../../.agents/rules/pre-pr-docs-site-check.md).
+- Before any PR, including a draft, complete [documentation preflight](../../CONTRIBUTING.md#submit-a-change). Update live architecture or contracts for behavior changes. Include required `Docs-Verified` trailers. Use [unic-maintain-docs](../../.agents/skills/unic-maintain-docs/SKILL.md) for completed decisions. Run [docs-site-reviewer](../../.agents/agents/docs-site-reviewer.md) under the [site review rule](../../.agents/rules/pre-pr-docs-site-check.md).
 - For [mobile UI changes](../../.agents/rules/pre-pr-mobile-ui-evidence.md), capture local simulator or device evidence before opening the PR. Attach it immediately afterward with `gh pr comment PR --attach FILE`. Keep the PR in draft pending visual approval.
 - Follow the [DevLoop merge policy](../architecture/overview.md). Declare the minimum level at enrollment. Use one ready PR after preflight for eligible short tasks. Reuse an existing PR. Include `Refs #NUMBER` and verification results. Avoid closing keywords. Only submit `approve` when ready for immediate delivery. DevLoop merges L0–L2. Leave L3 for explicit human approval and manual integration. The Daily Alpha workflow has standing approval. Never enable a separate automatic merge or use labels to request one.
 - Watch the applicable CI run by ID. Preserve first-failure logs and artifacts. Do not wait for confirmed optional CodeRabbit checks. Address actionable feedback. Respect blocking reviews and required or unknown checks. Use the repository review trailers for repair commits.

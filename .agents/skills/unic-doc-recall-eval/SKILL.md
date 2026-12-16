@@ -1,9 +1,9 @@
 ---
-name: doc-recall-eval
+name: unic-doc-recall-eval
 description: Run a reproducible Red-vs-Green A/B recall and token-efficiency evaluation for documentation, contract, index, AGENTS.md, or skill refactors. Use when splitting long documents (>800-1000 lines), redesigning generated indexes (such as CASES.md), or proving with objective evidence that a knowledge-structure change reduces token overhead and truncations without hurting agent recall of global invariants.
 ---
 
-# doc-recall-eval
+# unic-doc-recall-eval
 
 Evaluate documentation or index refactors using a controlled **Red (pre-change) vs Green (post-change)** benchmark driven by isolated, weak/fast read-only subagents (`Model: "flash_lite"`). Using `flash_lite` deliberately stress-tests document discoverability, chunk boundaries, and global-invariant retention.
 
@@ -45,7 +45,7 @@ Save the frozen rubric to the conversation scratch directory (e.g. `<artifactDir
    - Score every answer strictly against the frozen boolean assertions (no partial credit fudging).
    - Extract objective metrics from transcripts:
      ```bash
-     python3 .agents/skills/doc-recall-eval/scripts/parse_eval.py \
+     python3 .agents/skills/unic-doc-recall-eval/scripts/parse_eval.py \
        --json /tmp/red.json \
        A1=<convId> A2=<convId> ...
      ```
@@ -68,7 +68,7 @@ When splitting long documents or slimming generated indexes:
 2. Score strictly against the **frozen** assertions.
 3. Run the comparison parser:
    ```bash
-   python3 .agents/skills/doc-recall-eval/scripts/parse_eval.py \
+   python3 .agents/skills/unic-doc-recall-eval/scripts/parse_eval.py \
      --json /tmp/green.json \
      --compare /tmp/red.json \
      A1=<convId> A2=<convId> ...
@@ -92,17 +92,17 @@ Present a transparent Red vs Green comparison table covering:
 
 ## Suite Lifecycle & Maintenance
 
-Reusable suites live under `.agents/skills/doc-recall-eval/suites/` (currently `suites/unic-core-v3.md`, 15 questions / 60 assertions).
+Reusable suites live under `.agents/skills/unic-doc-recall-eval/suites/` (currently `suites/unic-core-v3.md`, 15 questions / 60 assertions).
 
-Run the staleness & long-doc check at any time (also invoked by `maintain-docs` audit and `knowledge-loop` nightly verification):
+Run the staleness & long-doc check at any time (also invoked by `unic-maintain-docs` audit and `unic-knowledge-loop` nightly verification):
 
 ```bash
-python3 .agents/skills/doc-recall-eval/scripts/check_suite_staleness.py
+python3 .agents/skills/unic-doc-recall-eval/scripts/check_suite_staleness.py
 ```
 
 - **Event-driven updates only** (update a suite when one of these 4 events occurs):
   1. A contract or architecture PR changes semantics covered by a question's `Source docs` → update the affected Ground-Truth assertions in the same PR.
-  2. A recurring agent mistake lands in `LESSONS.md` or gets promoted to Layer 2 → add a **Group B** regression question (integrate with `knowledge-loop`).
+  2. A recurring agent mistake lands in `LESSONS.md` or gets promoted to Layer 2 → add a **Group B** regression question (integrate with `unic-knowledge-loop`).
   3. A living doc grows past 800 lines and is queued for splitting → add 2–4 targeted questions (or a temporary `suite-<topic>.md`) before running Red.
   4. A feature is deprecated or a decision is archived → remove obsolete questions (never link `docs/decisions/archive/`).
 - **Mid-A/B freeze rule**: Never modify prompts or assertions between Red and Green of the same evaluation run.

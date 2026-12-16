@@ -14,7 +14,7 @@
 | **设计决策台账** | [docs/decisions/README.md](docs/decisions/README.md) | `proposed/` 进行中决策索引与文档落地/归档生命周期 |
 | **开发规范与排坑** | [Go 规范](docs/guidelines/go-development.md) · [Expo RN 规范](docs/guidelines/expo-development.md) | 各端最佳实践、常见踩坑、测试说明与第 2 层知识沉淀落点 |
 | **各端应用指令** | `app/<平台>/AGENTS.md` | 桌面、服务、移动端各自专属约定（改对应端时必读） |
-| **Development and documentation** | [maintain-docs](.agents/skills/maintain-docs/SKILL.md) · [doc-recall-eval](.agents/skills/doc-recall-eval/SKILL.md) · [knowledge-loop](.agents/skills/knowledge-loop/SKILL.md) · [ui-gate](.agents/skills/ui-gate/SKILL.md) | Task levels, verification gates, decision archival, recall evaluation, nightly review and UI evidence |
+| **Development and documentation** | [unic-maintain-docs](.agents/skills/unic-maintain-docs/SKILL.md) · [unic-doc-recall-eval](.agents/skills/unic-doc-recall-eval/SKILL.md) · [unic-knowledge-loop](.agents/skills/unic-knowledge-loop/SKILL.md) · [unic-ui-gate](.agents/skills/unic-ui-gate/SKILL.md) | Task levels, verification gates, decision archival, recall evaluation, nightly review and UI evidence |
 
 <!-- devloop:begin -->
 ## DevLoop
@@ -52,7 +52,7 @@ after the task. SSH availability alone does not establish desktop control.
 
 ## Performance checks for features and debugging
 
-Assess performance before editing and again before delivery, even when the user did not mention benchmarks. For unexplained slowness, resource growth, hot paths, I/O, caches, concurrency, background work, startup, rendering or sync changes, load the [bench skill](.agents/skills/bench/SKILL.md) immediately. Record the starting commit and existing edits. Reconcile the task with `./bench affected --base <starting-commit> --json` after code changes. Inspect unmatched paths. Skip prose-only edits and changes with no plausible runtime impact.
+Assess performance before editing and again before delivery, even when the user did not mention benchmarks. For unexplained slowness, resource growth, hot paths, I/O, caches, concurrency, background work, startup, rendering or sync changes, load the [unic-bench skill](.agents/skills/unic-bench/SKILL.md) immediately. Record the starting commit and existing edits. Reconcile the task with `./bench affected --base <starting-commit> --json` after code changes. Inspect unmatched paths. Skip prose-only edits and changes with no plausible runtime impact.
 
 Run the smallest relevant authorized measurement autonomously. Extend or add a reproducible workload for a lasting coverage gap using the [benchmark guide](docs/guidelines/benchmark-development.md). Preserve existing scope, device permissions and explicit no-test instructions. Report evidence, missing coverage and any unexecuted checks.
 
@@ -94,4 +94,4 @@ Run the smallest relevant authorized measurement autonomously. Extend or add a r
 - **E2E 失败与验证纪律**：E2E 失败须保留首次现场并限制重试次数；重试通过也须记录原始失败与未解根因，未确认无关前不得放行。
 - **多语言与图片交付**：Desktop 翻译（`app/desktop/internal/i18n/locales.json`）须采用目标语言平台标准术语而非直译；Lody 对话中向用户展示图片须用 `lody_upload` 内联上传。
 - **评审修复提交纪律**：响应 CodeRabbit、人工 Review、Verifier 或 CI 的修复提交必须单主题、写明具体根因（禁止空泛 `address review comments`），并附 `Review-Source: <coderabbit|human|verifier|ci>` 与 `Review-Issue: <根因>` 尾注（由 `commit-msg` 钩子校验），以便每夜复盘归档。
-- **决策落地与归档**：已实现决策按 [maintain-docs](.agents/skills/maintain-docs/SKILL.md) 流程同步到活文档，再归档。新决策在 [决策台账](docs/decisions/README.md) 登记。
+- **决策落地与归档**：已实现决策按 [unic-maintain-docs](.agents/skills/unic-maintain-docs/SKILL.md) 流程同步到活文档，再归档。新决策在 [决策台账](docs/decisions/README.md) 登记。

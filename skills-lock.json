@@ -14,12 +14,13 @@
       "sourceUrl": "https://archify.si",
       "wellKnownDigest": "sha256:49fb45625f6feee8fefcb6956930a847d13e3e9483debd1bff935bc8ba80d607"
     },
-    "untangle-codebase": {
+    "unic-untangle-codebase": {
       "commit": "d5b68dace378219890d821adb3685538e2c69b04",
-      "computedHash": "73791c30d4da2e001bc095732771966338b764e2e7b57bb30a81439cff85aef4",
+      "computedHash": "155071ecc8389a72f9fd8fe75a99bf48f4209693128ab7abf240e10f7edba927",
       "skillPath": "skills/untangle-codebase/SKILL.md",
       "source": "caldoai/skills",
-      "sourceType": "github"
+      "sourceType": "github",
+      "skillName": "untangle-codebase"
     }
   },
   "version": 2

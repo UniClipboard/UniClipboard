@@ -108,7 +108,7 @@ def pct(old, new):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Parse subagent transcript metrics for doc-recall-eval.")
+    parser = argparse.ArgumentParser(description="Parse subagent transcript metrics for unic-doc-recall-eval.")
     parser.add_argument("--base", default=default_brain_dir(), help="Brain directory containing <convId> folders")
     parser.add_argument("--json", dest="json_out", help="Write structured results to JSON file")
     parser.add_argument("--compare", help="Path to baseline Red JSON file to print A/B deltas")

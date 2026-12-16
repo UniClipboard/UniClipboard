@@ -1,9 +1,9 @@
 ---
-name: maintain-docs
+name: unic-maintain-docs
 description: Operate the unic documentation loop — propose a decision, land a finished decision into living docs (docs/architecture, docs/contracts, AGENTS.md), archive it, supersede it, or audit stale pages. Use when a decision is implemented, when asked to "落地/归档 decision", to write or refresh an architecture page, or when `go run ./tools/docscheck` reports stale/broken docs.
 ---
 
-# maintain-docs
+# unic-maintain-docs
 
 Rules of the loop (authoritative text: `docs/decisions/README.md`):
 

@@ -3,19 +3,18 @@
 ## Install and verify
 
 Use a clean checkout, Git, Go 1.26 or newer and gh. Run from the UniClipboard root.
-The writer, review collector, release gate and release replay must use the same
-commit. Check all four workflows before changing the pin.
+The writer, review collector, release gate and release replay all track
+`UniClipboard/devloop@main`. Keep all four workflows aligned and update the
+local binaries from `main` together.
 
 ```sh
 set -eu
 repo=$(git rev-parse --show-toplevel)
-rev=c022bdd553de0d981117dd061b880877e5eccdbb
 work=$(mktemp -d)
 bin="$work/bin"
 mkdir "$bin"
-git clone https://github.com/UniClipboard/devloop.git "$work/src"
-git -C "$work/src" checkout --detach "$rev"
-test "$(git -C "$work/src" rev-parse HEAD)" = "$rev"
+git clone --branch main --single-branch https://github.com/UniClipboard/devloop.git "$work/src"
+rev=$(git -C "$work/src" rev-parse HEAD)
 for tool in devloop devloopd; do
   GOWORK=off go -C "$work/src" build -trimpath -o "$bin/$tool" "./cmd/$tool"
   go version -m "$bin/$tool" | grep -F "vcs.revision=$rev"
@@ -38,7 +37,7 @@ only to install the discovery block. Repeat it to confirm unchanged content.
 
 1. Review the [acceptance record](../exec/3277.md). Rehearse in an explicitly
    authorized test repository first. Use its own App identity and cutoff per
-   the [Action instructions](https://github.com/UniClipboard/devloop/blob/c022bdd553de0d981117dd061b880877e5eccdbb/docs/actions.md).
+   the [Action instructions](https://github.com/UniClipboard/devloop/blob/main/docs/actions.md).
    Confirm real App events, one linked worker, no second scan, an actual test
    merge and late review recovery. Keep production unchanged until this passes.
 2. Pause the existing scheduler and new requests. Drain both workflow queues.

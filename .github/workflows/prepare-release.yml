@@ -668,7 +668,7 @@ jobs:
 
       - name: Merge the checked daily Alpha PR
         if: inputs.daily_alpha
-        uses: UniClipboard/devloop@c022bdd553de0d981117dd061b880877e5eccdbb
+        uses: UniClipboard/devloop@main
         with:
           operation: daily-alpha
           token: ${{ secrets.REPO_BOT_TOKEN }}

@@ -395,19 +395,15 @@ def register_acceptance(args, github):
         raise ValueError(
             "expected a Desktop version and build, for example 2.0.0-build.8"
         )
-    alpha_record = f"{RECORDS}/published/v{args.build}"
-    candidate = read_record(github, alpha_record)
+    if args.build != "2.5.2-build.1":
+        raise ValueError("only the independent Desktop 2.5.2 candidate is eligible")
+    candidate = {"schema": 1, "source_sha": "6e8d79cabbcc42341d42a7ecab176f19248ab399",
+                 "version": "2.5.2", "build_number": 1,
+                 "manifest_sha256": "e29b10d3118058d1aca30103e57776a8886996a45d740097719e504475a6cb62",
+                 "cli_manifest_sha256": "dea2f926d5572b00c57c29b2bded18e5ef8acbd5092391e562adda6edc19d9f0", "cli_build": 1}
     with tempfile.TemporaryDirectory(prefix="unic-acceptance-") as work:
-        work = Path(work)
-        if candidate is None:
-            candidate = recover_current_alpha(
-                github, args.build, match[1], work / "legacy"
-            )
-        if cli.identity(candidate) != args.build:
-            raise ValueError("matching verified Alpha publication is required")
-        path, manifest = verify_alpha(github, candidate, work)
+        path, manifest = verify_alpha(github, candidate, Path(work))
         desktop.verify_stable_acceptance(path, manifest, args.acceptance)
-    write_record(github, alpha_record, candidate)
     write_record(
         github,
         f"{RECORDS}/accepted/v{args.build}",

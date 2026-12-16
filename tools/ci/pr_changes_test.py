@@ -236,23 +236,23 @@ class WorkflowTriggerMatrixTests(unittest.TestCase):
         """Replay the classifier CLI and read the matrix consumed by PR checks."""
         import tempfile
 
-        python = "tools/issuebus/devloop.py"
+        python = "e2e/release/daily_alpha.py"
         writer = ".github/workflows/devloop.yml"
         review = ".github/workflows/devloop-review.yml"
         full = ["csharp", "go", "java-kotlin", "javascript-typescript", "python"]
         for paths, languages, core in (
-            ([python, "tools/issuebus/devloop_e2e.py"], ["python"], False),
-            ([python, writer, "docs/exec/3239.md"], ["python"], False),
-            ([python, review, ".agents/skills/dev-loop/SKILL.md"], ["python"], False),
-            ([python, "devloop"], ["python"], False),
+            ([python, "tools/release/prepare_release.py"], ["python"], False),
+            ([python, writer, "docs/architecture/overview.md"], full, False),
+            ([python, review, "AGENTS.md"], full, False),
+            ([python, ".github/workflows/prepare-release.yml"], full, False),
             ([python, "engine/options.go"], ["go", "python"], True),
-            ([python, "tools/issuebus/unknown.yml"], full, False),
-            (["tools/issuebus/shared.py", writer], ["python"], False),
+            ([python, "tools/ci/unknown.yml"], full, False),
+            ([review, writer], full, False),
             ([python, ".github/workflows/docs-check.yml"], full, False),
             ([python, writer, "go.mod"], full, True),
             ([python, ".github/workflows/pr-checks.yml"], full, True),
             ([writer], full, False),
-            (["tools/issuebus/DEVLOOP.md"], [], False),
+            (["docs/guidelines/devloop.md"], [], False),
             (["--all"], full, True),
         ):
             with self.subTest(paths=paths), tempfile.TemporaryDirectory() as tmp:

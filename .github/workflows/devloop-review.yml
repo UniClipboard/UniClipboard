@@ -22,10 +22,6 @@ jobs:
       queue: max
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: ${{ github.event.repository.default_branch }}
-          persist-credentials: false
       - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         id: writer
         with:
@@ -34,9 +30,10 @@ jobs:
           permission-issues: write
           permission-pull-requests: read
       - name: Reconcile unresolved review threads
+        uses: UniClipboard/devloop@6fcac0d0c7888f6e8c13f2cc55c26c6b042083e4
+        with:
+          operation: review
+          token: ${{ steps.writer.outputs.token }}
         env:
-          GH_TOKEN: ${{ steps.writer.outputs.token }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           REVIEW_SHA: ${{ github.event.sha }}
           PR: ${{ inputs.pr }}
-        run: python3 -B tools/issuebus/followup.py

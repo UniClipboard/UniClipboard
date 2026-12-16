@@ -86,7 +86,7 @@ paths:
 Managed issues track publication separately from build and upload.
 For release-bound or multi-outcome work, reject PR closing references
 to the managed issue. Compare the owner, repository and issue number. The
-[delivery checks](../../tools/issuebus/delivery.py) require release source
+[delivery checks](../guidelines/devloop.md) require release source
 ancestry for each merged outcome. GitHub releases require a published tag.
 External channels rely on an administrator's explicit publication receipt.
 Closing a release-bound issue also requires a post-release receipt covering
@@ -334,7 +334,7 @@ artifact names.
 The changelog job accepts the Lody GitHub App by account ID for scheduled Daily
 Alpha runs from this repository's `main` branch. Manual preparation uses the
 Codex Action's default repository write-access check.
-The [DevLoop integration entry](../../tools/issuebus/integration.py) accepts Daily Alpha from the release workflow without human approval. It requests a merge at the exact prepared head after **PR
+The [pinned DevLoop Action](../../.github/workflows/prepare-release.yml) with `operation: daily-alpha` accepts Daily Alpha from the release workflow without human approval. It requests a merge at the exact prepared head after **PR
 checks** and **Release checks** pass. Failed checks or a changed head stop the
 automatic merge. GitHub's branch rules still apply. Desktop follows its joint
 CLI release flow, Android follows its GitHub and Alpha updater delivery flow,
@@ -761,6 +761,7 @@ Replay the daily Alpha decision and PR merge gate with a local Git repository
 and GitHub command fixture. The command writes a JSON receipt.
 
 ```sh
+# Install the pinned devloop CLI first (docs/guidelines/devloop.md).
 python3 e2e/release/daily_alpha.py --receipt /tmp/daily-alpha-e2e.json
 ```
 

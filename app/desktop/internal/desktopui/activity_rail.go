@@ -72,6 +72,9 @@ func (d *viewState) devicesUpdateIndicatorTone() *desktopkit.StatusTone {
 }
 
 func (d *viewState) switchWorkspace(target string) {
+	if target == "audit" && d.audit == nil {
+		return
+	}
 	prevPage := d.page
 	if prevPage == "" {
 		prevPage = "history"
@@ -204,17 +207,21 @@ func (d *viewState) activityRailItems() ([]desktopkit.ActivityRailItem, []deskto
 		pluginsItem.BadgeTone = desktopkit.StatusInfo
 	}
 
-	auditItem := desktopkit.ActivityRailItem{
-		ID:     "audit",
-		Label:  d.tr("审计日志"),
-		Icon:   desktopkit.IconShield,
-		Active: d.page == "audit",
-	}
-	if d.audit.availability.Degraded {
-		warn := desktopkit.StatusWarning
-		auditItem.Indicator = &warn
-	}
+	main := []desktopkit.ActivityRailItem{historyItem, devicesItem, pluginsItem}
+	if d.audit != nil {
+		auditItem := desktopkit.ActivityRailItem{
+			ID:     "audit",
+			Label:  d.tr("审计日志"),
+			Icon:   desktopkit.IconShield,
+			Active: d.page == "audit",
+		}
+		if d.audit.availability.Degraded {
+			warn := desktopkit.StatusWarning
+			auditItem.Indicator = &warn
+		}
 
+		main = append(main, auditItem)
+	}
 	settingsItem := desktopkit.ActivityRailItem{
 		ID:           "settings",
 		Label:        d.tr("设置"),
@@ -226,7 +233,7 @@ func (d *viewState) activityRailItems() ([]desktopkit.ActivityRailItem, []deskto
 		settingsItem.Indicator = tone
 	}
 
-	return []desktopkit.ActivityRailItem{historyItem, devicesItem, pluginsItem, auditItem}, []desktopkit.ActivityRailItem{settingsItem}
+	return main, []desktopkit.ActivityRailItem{settingsItem}
 }
 
 func (d *viewState) renderActivityRail(k desktopkit.Kit, compactStrip bool) {

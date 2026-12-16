@@ -4,11 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       release_run_id:
-        description: Successful joint release run ID
+        description: Default-branch release or reviewed independent Stable hotfix run ID
         required: true
         type: string
       release_run_attempt:
-        description: Successful joint release attempt
+        description: Exact release attempt
         required: true
         default: '1'
         type: string

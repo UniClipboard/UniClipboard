@@ -378,7 +378,7 @@ func runGUI(settings *config.Manager) error {
 		})
 		settings.OnChange = func(_, current config.Config, err error) {
 			if err == nil {
-				reporter.SetEnabled(current.Telemetry.Enabled && current.Telemetry.Metrics.Enabled)
+				reporter.ApplySettings(current)
 				mygo.RunOnMain(func() {
 					mygo.Theme.SetSource(mygo.ThemeSource(current.Desktop.ColorMode))
 					if session.setup != nil {

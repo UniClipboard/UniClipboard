@@ -93,10 +93,102 @@ def download_receipt(run_id, prefix, attempt, path):
     )
 
 
-def selection(gh, run_id, attempt, path):
-    success = product_job(
-        gh, run_id, attempt, "Advance and verify Desktop channel / deliver"
-    )
+# Reviewed independently of the delivery branch. Never read trust anchors from
+# dispatch inputs, a downloaded receipt or the candidate checkout.
+COPR_HOTFIX_RUN = "49728111263"
+COPR_NATIVE_RUNS = {
+    49726288705: "faadd34dd7991fdf7b19e86be042432129ffef48",
+    49726789973: "7bfa56f5417045d93ad778553aad39d7b34b7e3b",
+    49727270546: "2de186b9d2844945ecfb484fe65c828f4d28b842",
+}
+
+
+def reviewed_jobs(gh, run_id, sha, branch, workflow, event, conclusion):
+    path = f"{PREFIX}/actions/runs/{run_id}/attempts/1"
+    run = gh.api("GET", path)
+    if (
+        run["id"] != run_id
+        or run["run_attempt"] != 1
+        or run["repository"]["full_name"] != REPO
+        or run["head_repository"]["full_name"] != REPO
+        or run["path"] != f".github/workflows/{workflow}.yml"
+        or run["head_branch"] != branch
+        or run["head_sha"] != sha
+        or run["event"] != event
+        or run["conclusion"] != conclusion
+    ):
+        raise ValueError(f"untrusted COPR hotfix run: {run_id}")
+    jobs = get_jobs(f"{path}/jobs?per_page=100")
+    if any(
+        job["run_id"] != run_id or job["run_attempt"] != 1 or job["head_sha"] != sha
+        for job in jobs
+    ) or len({job["name"] for job in jobs}) != len(jobs):
+        raise ValueError(f"ambiguous COPR hotfix jobs: {run_id}")
+    return {job["name"] for job in jobs if job["conclusion"] == "success"}
+
+
+def verify_copr_hotfix(gh, manifest, catalogue, release):
+    acceptance = manifest.parent.parent / "stable-acceptance.json"
+    if (
+        catalogue["source_sha"] != "6e8d79cabbcc42341d42a7ecab176f19248ab399"
+        or release["tag_name"] != "desktop/v2.5.2-build.1"
+        or cli.digest(manifest)
+        != "e29b10d3118058d1aca30103e57776a8886996a45d740097719e504475a6cb62"
+        or cli.digest(acceptance)
+        != "8a051b2d63c6657c0663f539c3119773991e8daa47aa19878dc9bf6f860458d4"
+    ):
+        raise ValueError("unreviewed COPR hotfix catalogue or acceptance")
+    verify_asset(release, "desktop-cli-manifest.json", catalogue["cli_manifest_sha256"])
+    # The first matrix failed three jobs. Each file must point at a successful
+    # job, including the RPM and Windows ARM64 replacements on the same build.
+    passed = set()
+    for run_id, sha in COPR_NATIVE_RUNS.items():
+        jobs = reviewed_jobs(
+            gh,
+            run_id,
+            sha,
+            "ci/desktop-252-build-1-native-acceptance",
+            "desktop-252-build-1-native-acceptance",
+            "push",
+            "failure" if run_id == 49726288705 else "success",
+        )
+        passed.update(
+            (f"https://github.com/{REPO}/actions/runs/{run_id}", name) for name in jobs
+        )
+    evidence = {
+        a["file"]: a["evidence"]
+        for receipt in cli.read_json(acceptance).values()
+        for a in receipt["artifacts"]
+    }
+    for asset in catalogue["artifacts"]:
+        verify_asset(release, asset["file"], asset["sha256"], asset["size"])
+        scope = (
+            asset["format"] if asset["format"] in {"rpm", "archlinux"} else "desktop"
+        )
+        if (evidence[asset["file"]], f"{asset['target']} / {scope}") not in passed:
+            raise ValueError("missing successful native job: " + asset["file"])
+
+
+def selection(gh, run_id, attempt, path, *, copr=False):
+    delivery = "Advance and verify Desktop channel / deliver"
+    hotfix = copr and run_id == COPR_HOTFIX_RUN
+    if hotfix:
+        if attempt != "1":
+            raise ValueError("unreviewed COPR hotfix attempt")
+        jobs = reviewed_jobs(
+            gh,
+            int(run_id),
+            "a31131bba0d88eb8dc1ae406ca8954aca2ecc183",
+            "ci/desktop-252-independent",
+            "release-cli",
+            "workflow_dispatch",
+            "success",
+        )
+        if not {delivery, "verify_desktop"} <= jobs:
+            raise ValueError("missing successful COPR hotfix delivery")
+        success = 1
+    else:
+        success = product_job(gh, run_id, attempt, delivery)
     if success is None:
         return None
     path = path / "desktop-delivery-promote"
@@ -125,6 +217,10 @@ def selection(gh, run_id, attempt, path):
     if channel == "stable" and release["prerelease"]:
         raise ValueError("stable Desktop release is still a prerelease")
     verify_asset(release, manifest.name, digest, manifest.stat().st_size)
+    if hotfix:
+        if channel != "stable":
+            raise ValueError("independent COPR delivery requires Stable")
+        verify_copr_hotfix(gh, manifest, m, release)
     return channel, tag, manifest, m, release
 
 
@@ -152,7 +248,7 @@ def prepare(gh, args, work, selected):
     channel, tag, manifest, m, release = selected
     kind, platform = INPUTS[args.channel]
     live = args.publish and (channel == "stable" or args.channel == "copr")
-    if live:
+    if live or (args.channel == "copr" and args.run_id == COPR_HOTFIX_RUN):
         check_current(channel, m)
     if channel == "stable":
         desktop.verify_stable_acceptance(
@@ -304,7 +400,13 @@ def main():
         if args.operation == "prepare-formula":
             prepare_formula(gh, args, work)
             return
-        selected = selection(gh, args.run_id, args.attempt, work)
+        selected = selection(
+            gh,
+            args.run_id,
+            args.attempt,
+            work,
+            copr=args.operation == "prepare" and args.channel == "copr",
+        )
         if args.operation == "select":
             with args.github_output.open("a", encoding="utf-8") as stream:
                 print(f"joint={str(selected is not None).lower()}", file=stream)

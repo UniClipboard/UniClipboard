@@ -487,7 +487,10 @@ func (s *Service) installRelay(ctx context.Context, asm *relayAssembly, plainRea
 	if p2pUsed || !asm.Announced() {
 		asm.quality = syncdiag.RelaySpan{}
 	}
-	auditTransfer := asm.auditTransfer()
+	var auditTransfer *api.AuditReceiveTransfer
+	if asm.auditGen != 0 {
+		auditTransfer = asm.auditTransfer()
+	}
 	clipMsg, herr := relaycrypto.ReadPlaintextHeader(plainReader)
 	if herr != nil || clipMsg.ID != env.TransferID || clipMsg.Origin != env.SenderID {
 		s.finishReceiveOp(asm.opID, api.ReceiveFailed, fault.New(api.CodeInvalidArgument, "malformed relay clip header"))

@@ -678,6 +678,20 @@ Service restart invalidates local sessions and content leases.
 
 ## Local audit
 
+Local audit and performance sampling are one opt-in facility. Set
+`Options.Audit` to `&api.AuditOptions{Enabled: true}` before creating the Engine.
+Nil and zero options start with both facilities off. Call
+`Engine.SetAuditEnabled(ctx, enabled)` to change the running instance.
+The host owns persistence of this setting. Repeating the same value is a no-op.
+An explicit `Disabled` flag or migration mode prohibits enabling collection.
+A successful disable waits for active queries, stops sampling, drains queued
+writes and closes the recorder. Re-enabling uses a new sample run ID and
+preserves previous records under the configured retention policy.
+An unavailable store also prevents sampling. The disabled Engine opens no audit
+storage, starts no audit writer or sampler, and holds no plugin activity cache.
+It leaves existing records untouched. The following collection guarantees
+apply only when enabled.
+
 `ListAuditTraces` reports the current collection availability and filtered
 metadata. `GetAuditTrace` returns ordered evidence and weak related trace IDs.
 For a paired-device receive, `api.AuditStepMeta.ReceiveTransfer` can contain the
@@ -837,8 +851,9 @@ A selected partial interval uses the selected wall-clock bounds.
 Its status comes from the latest retained session marker, even when the
 selected end precedes the completion marker. A partial interval clips its
 displayed end and duration without changing a completed session to interrupted.
-When audit collection is disabled, relative queries use only the current
-Engine's memory; absolute historical queries return unavailable.
+When disabled, both performance APIs return `CodeUnavailable` for valid queries,
+including relative windows. Valid process registrations are no-ops. Trace lists
+are empty with availability `unavailable` until collection is enabled again.
 
 ## Receive admission and temporary startup cleanup
 

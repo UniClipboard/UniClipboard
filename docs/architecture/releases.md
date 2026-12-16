@@ -28,6 +28,8 @@ paths:
   - .github/workflows/build-desktop-test.yml
   - .github/workflows/package-acceptance.yml
   - .github/workflows/pr-checks.yml
+  - .github/workflows/pr-checks-audit.yml
+  - .agents/skills/pr-checks-audit
   - .github/workflows/react-doctor.yml
   - .github/workflows/desktop-designspec.yml
   - .github/workflows/desktop-e2e-nightly.yml
@@ -408,6 +410,8 @@ The joint release summary records both publication results and both dispatch res
 
 Alpha runs prepare definitions and build preview packages. COPR submits to its separate Alpha project. Stable runs can publish or submit after rechecking the current Stable selection and native acceptance. Each workflow can be retried independently against the same joint run. Registry review and public package availability have separate outcomes.
 
+Only the COPR preparation step can use a reviewed independent Stable delivery. The [release contract](../contracts/release-contract.md#package-manager-publication) identifies the exact attempt. `tools/release/package_channel.py` reads GitHub metadata and verified files without checking out the delivery branch. It checks native results per file because a replacement job can cover only part of a platform. The default branch still controls submission. A preview neither submits an SRPM nor proves Fedora package availability.
+
 The publication destinations are the project Homebrew Tap, Homebrew Cask, Scoop Extras, Chocolatey, WinGet, the project AUR packages, the signed x86_64 pacman repository, COPR and the Snap Store. Nix and Flatpak publish versioned first-party assets through GitHub Releases. Flatpak renders its AppStream metadata from `packaging/linux/app.uniclipboard.desktop.metainfo.xml` and validates it with `flatpak-builder-lint appstream` in `check-linux-metadata.yml` and `release-flatpak.yml`; Flathub itself still requires a human-authored submission per Flathub policy. See the [delivery runbook](../exec/0018-desktop-release-runbook.md#package-manager-distribution) for credentials, retry inputs and first-party installation.
 
 Scoop Extras discovers updates from `https://release.uniclipboard.app/v1/desktop/stable.json`, not the repository-wide GitHub Latest release, which can be Android or iOS. It uses the Windows x64 updater filename from that feed only to read the version and build; Scoop still installs the matching Windows x64 or ARM64 GitHub portable archive and checks the GitHub SHA-256 list. The generated manifest uses four-space JSON indentation, retains `bin` shims for the bundled `unic.exe` and `unicd.exe`, and directs v1 users to the Desktop setup wizard for an explicit history import.
@@ -688,7 +692,13 @@ The workflow also supports GitHub's `merge_group` event. When a branch ruleset r
 
 `tools/ci/pr_changes_test.py` verifies the job classifier and the independent PR workflow filters.
 
-`Go race tests` runs the root Go test suite outside `desktopui`. PR changes with Desktop impact run two `Desktop UI race tests` shards for the non-DesignSpec UI tests. Desktop-related changes run the existing default DesignSpec matrix. Changes to layout, themes, fonts, shared UI, DesignSpec fixtures, or global build inputs select the full matrix. Nightly Desktop acceptance uses the same full matrix. It runs the light and dark laws in separate processes and runs the remaining cue and interaction tests in a third process. Each DesignSpec shard uploads annotated failure screenshots. The result jobs verify each selected job and accept a skipped result only when the classifier did not select it.
+`Go race tests` excludes `desktopui`, which has separate shards. Direct PRs confined to `app/desktop/` run this job against `./app/desktop/...`. Other selected runs use `./...`. Direct PRs confined to Go component files in `app/desktop/internal/desktopkit/` also skip Desktop smoke under the [Desktop E2E rules](../contracts/desktop-e2e-contract.md#entry-and-catalogue). PR changes with Desktop impact run two `Desktop UI race tests` shards for the non-DesignSpec UI tests. Desktop-related changes run the existing default DesignSpec matrix. Changes to layout, themes, fonts, shared UI, DesignSpec fixtures, or global build inputs select the full matrix. Nightly Desktop acceptance uses the same full matrix. It runs the light and dark laws in separate processes and runs the remaining cue and interaction tests in a third process. Each DesignSpec shard uploads annotated failure screenshots. The result jobs verify each selected job and accept a skipped result only when the classifier did not select it.
+
+The [PR checks audit](../../.github/workflows/pr-checks-audit.yml) and [manual skill](../../.agents/skills/pr-checks-audit/SKILL.md) share the [ci-audit-state ledger](https://github.com/UniClipboard/UniClipboard/tree/ci-audit-state). On main pushes, daily and on dispatch, automation checks for the next multiple of ten merged PRs. Manual runs can review part of that group early. Both take the oldest unreviewed main merges in merge-time and PR-number order. Three early reviews leave seven for the automatic run.
+
+The ledger branch contains only audit data. Each write requires its previously read branch tip. The collector reserves the PR numbers in `cursor.json` before requesting diffs. An abandoned claim expires after 30 minutes. A saved review resumes without calling the model. Issue publication requires a separate reservation and checks the batch marker across open and closed reports. An uncertain submission without a matching issue requires manual reconciliation as described in the skill. The final commit advances the cursor and adds `batches/NNNNNN.json` together, including PR numbers, head SHAs, run attempts, review time, findings and optional issue URL. Restore a missing branch from its confirmed tip before resuming. Labels carry no progress data.
+
+The workflow sends bounded diff excerpts, final-head job attempts, current CI rules and triage context to the configured Responses endpoint using `CODEX_API_KEY`, optional `CODEX_API_ENDPOINT` and `CODEX_MODEL`. The model has no tools. Validated findings produce one triage issue per batch with `ci:pr-checks`, `enhancement` and `status:triage`. Clean reviews advance without an issue. Temporary evidence artifacts expire after 30 days. Run `python3 .agents/skills/pr-checks-audit/scripts/replay.py` with DevLoop installed for an offline replay and inspect `.build/pr-audit-replay.json`.
 
 The Go race, Desktop UI race, and DesignSpec jobs install `fonts-noto-cjk`
 using only the runner's Ubuntu distribution sources. The font setup keeps

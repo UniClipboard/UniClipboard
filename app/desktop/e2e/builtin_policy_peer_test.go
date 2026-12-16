@@ -249,7 +249,7 @@ func (s *desktopScenario) spawnPeer() (*pluginPolicyPeer, string, error) {
 	if err := os.MkdirAll(home, 0700); err != nil {
 		return nil, "", err
 	}
-	config := "[telemetry]\nenabled=false\n"
+	config := "[audit]\nenabled=true\n[telemetry]\nenabled=false\n"
 	if s.externalBackend {
 		config += "[plugins]\norder=['e2e.peer']\n[plugins.instances.\"builtin.tailcat\"]\nenabled=false\n[plugins.instances.\"e2e.peer\"]\nimplementation='e2e.tcp'\n"
 		if err := s.seedExternalPlugin(home); err != nil {

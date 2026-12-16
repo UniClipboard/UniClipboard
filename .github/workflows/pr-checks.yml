@@ -69,6 +69,7 @@ jobs:
       desktop_idle_memory: ${{ steps.classify.outputs.desktop_idle_memory }}
       desktop_e2e: ${{ steps.classify.outputs.desktop_e2e }}
       desktop_e2e_extra_cases: ${{ steps.classify.outputs.desktop_e2e_extra_cases }}
+      desktop_race_only: ${{ steps.classify.outputs.desktop_race_only }}
       desktop_ui: ${{ steps.classify.outputs.desktop_ui }}
       full_designspec: ${{ steps.classify.outputs.full_designspec }}
       codeql_languages: ${{ steps.classify.outputs.codeql_languages }}
@@ -97,6 +98,7 @@ jobs:
           integration=true
           case "$EVENT_NAME" in
             pull_request)
+              classifier_args+=(--pull-request)
               base="$(git rev-parse HEAD^1)"
               branch="$(jq -nr --arg ref "$PR_BASE_REF" '$ref | @uri')"
               rules="$(gh api "repos/$GITHUB_REPOSITORY/rules/branches/$branch")"
@@ -200,10 +202,16 @@ jobs:
         name: Install CJK font for desktop UI pixel tests
         run: bash tools/ci/install-cjk-fonts.sh
       - name: Test with race detector
-        # Desktop UI tests run in separate processes below. All other packages
-        # remain in the standard Go race suite.
+        # Fail if go list fails even when it emits a partial package list.
+        shell: bash
+        env:
+          DESKTOP_RACE_ONLY: ${{ needs.changes.outputs.desktop_race_only }}
         run: |
-          go list ./... | grep -v '/app/desktop/internal/desktopui$' > "$RUNNER_TEMP/go-packages.txt"
+          packages=./...
+          if [[ "$DESKTOP_RACE_ONLY" == true ]]; then
+            packages=./app/desktop/...
+          fi
+          go list "$packages" | grep -v '/app/desktop/internal/desktopui$' > "$RUNNER_TEMP/go-packages.txt"
           xargs go test -race -timeout 15m < "$RUNNER_TEMP/go-packages.txt"
 
   desktop_ui_race:

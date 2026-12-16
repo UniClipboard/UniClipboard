@@ -218,7 +218,9 @@ func (r *actionRun) produce(ctx context.Context, s *Service, rec *actionAudit) (
 	ac := &actionContext{
 		ActionCall: plugins.NewActionCall(r.act.Effect, content.RepresentationLimit(content.MimeText), len(parts)),
 		act:        r.act,
-		obs:        s.obs.RecordPluginExec,
+	}
+	if s.obs.Recorder() != nil {
+		ac.obs = s.obs.RecordPluginExec
 	}
 	ac.InvocationSource = plugins.InvocationSource{
 		Meta:   plugins.PluginItem(item, r.act.plugin.OriginalImages),
@@ -281,11 +283,12 @@ func runActor(ctx context.Context, c *actionContext) error {
 		return c.SetText(c.Meta.Text)
 	}
 	owner := c.act.plugin
+	if c.obs == nil {
+		return owner.Plugin.(plugin.Actor).Run(ctx, actionView{c, c})
+	}
 	started := time.Now()
 	err := owner.Plugin.(plugin.Actor).Run(ctx, actionView{c, c})
-	if c.obs != nil {
-		c.obs(string(owner.ID), time.Since(started))
-	}
+	c.obs(string(owner.ID), time.Since(started))
 	return err
 }
 

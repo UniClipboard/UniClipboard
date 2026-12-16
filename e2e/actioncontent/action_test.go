@@ -133,7 +133,7 @@ func TestContentProcessE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	marker := filepath.Join(dir, "admitted")
-	e, err := engine.New(ctx, engine.Options{DataDir: dir, Plugins: []engineapi.PluginInstance{{Process: &engineapi.PluginProcess{Path: exe, SHA256: hex.EncodeToString(digest[:]), Spec: actor{}.Spec(), Args: []string{"-test.run=^$"}, Env: []string{"UNIC_ACTION_E2E_HELPER=1", "UNIC_ACTION_ADMISSION_FILE=" + marker}}}}})
+	e, err := engine.New(ctx, engine.Options{Audit: &engineapi.AuditOptions{Enabled: true}, DataDir: dir, Plugins: []engineapi.PluginInstance{{Process: &engineapi.PluginProcess{Path: exe, SHA256: hex.EncodeToString(digest[:]), Spec: actor{}.Spec(), Args: []string{"-test.run=^$"}, Env: []string{"UNIC_ACTION_E2E_HELPER=1", "UNIC_ACTION_ADMISSION_FILE=" + marker}}}}})
 	if err != nil {
 		t.Fatal(err)
 	}

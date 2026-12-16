@@ -116,7 +116,7 @@ func openTransientCatchupReceiver(t *testing.T, relayURL string, network *toggle
 	s.DeviceName = "Receiver"
 	s.Sync.LanDirect.Enabled = false
 	s.Sync.Relay = engineapi.RelaySyncSettings{Enabled: true, URL: relayURL, MaxBytes: 10 << 20}
-	eng, err := engine.New(context.Background(), engine.Options{
+	eng, err := engine.New(context.Background(), engine.Options{Audit: &engineapi.AuditOptions{Enabled: true},
 		DataDir: t.TempDir(), Settings: s,
 		Plugins: []engineapi.PluginInstance{
 			{Plugin: tailcat.NewOn(network), Builtin: true},

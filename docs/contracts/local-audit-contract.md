@@ -5,6 +5,15 @@
 
 ## Local audit log
 
+`audit.enabled` in `config.toml` defaults to false. The service applies the setting
+during configuration reload or save. Desktop uses the same setting in
+Settings → Diagnostics & Privacy. A successful change needs no restart.
+Disabling stops the sampler, drains the writer and closes audit storage.
+Existing records remain on disk. Re-enabling starts a new sampling interval. Collection is independent of logging
+and remote telemetry. When disabled the trace list is empty with availability
+`unavailable`. No audit files are opened, pruned or deleted. Enable collection
+before managing existing records. The routes below describe enabled operation.
+
 | Method and path | Request | Result |
 |---|---|---|
 | `GET /v1/audit/traces` | Query params: `since_ms`, `until_ms`, `kind`, `trace_id`, `history_id`, `origin`, `content_type`, `target`, `impact`, `reason`, `q`, `cursor`, `limit` | `{traces, next_cursor?, availability}` |
@@ -156,8 +165,9 @@ pressure removes the oldest audit segments containing either kind of record.
 lifecycle traces only. See the [Engine audit contract](engine-contract.md#local-audit)
 for sampling and CPU attribution.
 
-When audit collection is disabled, relative performance windows use only the
-current Engine's memory. Absolute historical ranges return unavailable.
+When disabled, both performance read routes return unavailable for all valid
+windows. Valid process registrations and removals return 204 without retaining
+a PID or probing a process. Malformed requests retain their validation errors.
 
 `background_window` is present only after at least one complete GUI-free
 regular sample. It has `status` (`active`, `completed`, or `interrupted`), start/end times,

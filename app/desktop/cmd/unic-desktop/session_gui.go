@@ -330,7 +330,8 @@ func (s *desktopSession) startRuntime(mode runtimeStartMode) {
 			s.startupPhase = "history"
 			ctx, cancel := context.WithCancel(s.ctx)
 			s.startup.send("history", "")
-			screen := desktopui.NewDesktop(ctx, s.g.c)
+			auditEnabled := s.settings.Current().Audit.Enabled
+			screen := desktopui.NewDesktopWithAudit(ctx, s.g.c, auditEnabled)
 			if s.startup != nil {
 				screen.OnFirstHistoryFrame(func() { s.startup.send("", "ready") })
 			}

@@ -486,6 +486,7 @@ func newDeviceInfoNode(t *testing.T, dir string, tr *deviceInfoTestTransport, in
 	settings.Sync.LanDirect.Enabled = false
 	e, err := New(bg, Options{
 		DataDir:         dir,
+		Audit:           &api.AuditOptions{Enabled: true},
 		LocalDeviceInfo: info,
 		Settings:        settings,
 		Plugins:         []api.PluginInstance{{Plugin: p, Builtin: true}},

@@ -236,7 +236,16 @@ The bottom detail ActionDock `...` more menu (`history.actionbar_more` and legac
 
 ## Audit Log
 
-Open Audit Log from the Activity Rail. The view queries the service for local
+Settings → Diagnostics & Privacy exposes Local audit and performance statistics.
+It saves `audit.enabled` through the profile configuration API. The default is off.
+The live view creates the workspace on enable. On disable it cancels outstanding
+requests, drops cached results and removes the workspace and shortcut. A user
+viewing Audit Log returns to History. Late replies cannot update a new workspace.
+Resident roles follow profile changes. Helper notifies running Cue and Stack
+instances to reread the same setting. Disabled roles stop PID lease renewal.
+Remote resource telemetry has its own switches.
+
+When enabled, open Audit Log from the Activity Rail. The view queries the service for local
 trace details, related Action traces and collection availability. Workspace,
 timeline, and management labels follow the selected Desktop interface language.
 The sidebar keeps **Clipboard traces** and **System & diagnostics** visible
@@ -318,7 +327,11 @@ See the [performance API](../contracts/local-audit-contract.md#local-audit-perfo
 `windowchrome` creates application-owned Desktop windows and selects the frame
 for each window. History, Settings, Devices and Setup use the main window.
 Quick Panel uses a frameless window with a parent-owned mygo flyout for preview
-and Actions. The independent Update window uses the system frame. Native
+and Actions. For a content-sized link preview with cover art, the flyout measures
+the wrapped title, description and URL before applying its height cap. The body
+scrolls independently of the tags. The `quick-panel:link-satellite` scene checks
+the 16 DIP gutter above the tag bar and the visibility of both tags.
+The independent Update window uses the system frame. Native
 operating-system dialogs use their platform frame.
 
 `desktop.system_window_frame` is a persisted boolean, defaulting to `false`.
@@ -941,7 +954,7 @@ Windows ARM64 native hotkey delivery, panel foreground ownership and Escape targ
 
 ## Desktop acceptance entry
 
-`make desktop-e2e` is the canonical local and CI acceptance entry. Declarative testscript cases live under `app/desktop/e2e/cases`; the generated catalogue is checked during ordinary Go tests. The runner owns source snapshots, binary assembly, private profiles, per-case results and one HTML report. It retains screenshots and continuously sampled window-content recordings for native cases, with source/program/evidence hashes. All 25 former Desktop acceptance entries are migrated into package-local scenario registries. The generated catalogue identifies each case's mode and environment. PR CI (`pr-checks.yml`) runs the curated smoke suite (`SUITE=smoke`) plus any isolated cases modified in the PR across two duration-balanced shards (twenty-minute budget per job). Nightly CI (`desktop-e2e-nightly.yml`, also callable on demand) runs all ordinary isolated cases in six disjoint duration-balanced shards (thirty-minute budget per job) alongside the timing report and cross-platform native acceptance; full acceptance requires all six shards to pass. View cases retain decodable software-rendered checkpoints. The runner verifies Go JSON events and rejects skipped subcases. Registry/catalogue mismatches fail preflight. Original test entries and standalone scripts are removed.
+`make desktop-e2e` is the canonical local and CI acceptance entry. Declarative testscript cases live under `app/desktop/e2e/cases`; the generated catalogue is checked during ordinary Go tests. The runner owns source snapshots, binary assembly, private profiles, per-case results and one HTML report. It retains screenshots and continuously sampled window-content recordings for native cases, with source/program/evidence hashes. All 25 former Desktop acceptance entries are migrated into package-local scenario registries. The generated catalogue identifies each case's mode and environment. When selected by the [PR classifier](releases.md#pr-check-trigger-boundaries), PR CI (`pr-checks.yml`) runs the curated smoke suite (`SUITE=smoke`) plus any isolated cases modified in the PR across two duration-balanced shards (twenty-minute budget per job). Nightly CI (`desktop-e2e-nightly.yml`, also callable on demand) runs all ordinary isolated cases in six disjoint duration-balanced shards (thirty-minute budget per job) alongside the timing report and cross-platform native acceptance; full acceptance requires all six shards to pass. View cases retain decodable software-rendered checkpoints. The runner verifies Go JSON events and rejects skipped subcases. Registry/catalogue mismatches fail preflight. Original test entries and standalone scripts are removed.
 
 The native script runner sets Simplified Chinese in its private profile so accessibility selectors resolve consistently across host locales. The separate `i18n` case exercises language changes.
 
@@ -952,7 +965,7 @@ the Desktop view update path. It publishes simulated session, draft and busy
 timestamp changes before rendering. With provisioning held, it checks that the
 relay switch becomes disabled at the 120 ms threshold and keeps its bounds.
 
-The `audit-management` process case runs export, retention, cancel, clear, and restart assertions with a private service profile and its own deadline. The `data-binding` process case covers history, pair approval, send, and reconnect with its own service processes.
+The `audit-management` process case toggles live collection and runs export, retention, cancel, clear, and restart assertions with a private service profile and its own deadline. The `data-binding` process case covers history, pair approval, send, and reconnect with its own service processes.
 
 The `desktop_e2e` build tag imports mygo's opt-in automation plugin, assigns a unique application name and normally supplies the existing directory clipboard through the host Board seam. Untagged builds use the original system board and do not import automation. Ordinary native cases execute real desktop view actions against a production service and check directory-clipboard bytes. Those cases do not establish global key delivery, OS focus policy, system clipboard or cross-application paste.
 

@@ -50,24 +50,31 @@ func (v processView) Item() plugin.Item { return PluginItem(v.item, false) }
 // edit policy, so all steps read the same item and no rollback touches content.
 func (s *Pipeline) ProcessContent(ctx context.Context, event string, c *content.Object, origin PipelineOrigin) (*ProcessedContent, *fault.Error) {
 	w := &ProcessedContent{Content: c, Item: DescribePipelineItem(s.Instance.Next(), c, origin)}
+	auditEnabled := s.Obs.Recorder() != nil
 	processing := NewProcessing(!s.NoPersistDefault)
 	for p := range s.Chain.Processors(event) {
 		if ctx.Err() != nil {
 			break
 		}
 		step := processing.Run(ctx, p, func(call context.Context, patch *Patch) error {
+			view := processView{&processingContext{Patch: patch, event: event, item: w.Item}}
+			if !auditEnabled {
+				return p.Impl.Process(call, view)
+			}
 			started := time.Now()
-			err := p.Impl.Process(call, processView{&processingContext{Patch: patch, event: event, item: w.Item}})
+			err := p.Impl.Process(call, view)
 			s.Obs.RecordPluginExec(p.ID, time.Since(started))
 			return err
 		})
-		pol := processing.Policy()
-		w.AuditRecs = append(w.AuditRecs, observability.ProcessorAuditRecord{
-			PluginID: p.ID, Stage: p.Stage, BlockSync: p.BlockSync,
-			DurationMs: step.Duration.Milliseconds(), Err: step.Err, TimedOut: step.TimedOut,
-			PersistAfter: pol.Persist, SyncBefore: step.SyncBefore, SyncAfter: step.SyncAfter,
-			ExpireSeconds: step.ExpireSeconds, ReasonCode: step.Reason,
-		})
+		if auditEnabled {
+			pol := processing.Policy()
+			w.AuditRecs = append(w.AuditRecs, observability.ProcessorAuditRecord{
+				PluginID: p.ID, Stage: p.Stage, BlockSync: p.BlockSync,
+				DurationMs: step.Duration.Milliseconds(), Err: step.Err, TimedOut: step.TimedOut,
+				PersistAfter: pol.Persist, SyncBefore: step.SyncBefore, SyncAfter: step.SyncAfter,
+				ExpireSeconds: step.ExpireSeconds, ReasonCode: step.Reason,
+			})
+		}
 		if !step.Started.IsZero() {
 			outcome, code := observability.DiagnosticOutcome(step.Err)
 			s.Obs.Diagnostic(ctx, api.DiagnosticRecord{

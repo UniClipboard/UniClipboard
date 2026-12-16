@@ -10,6 +10,12 @@ dist/unic daemon start                 # keep unicd running in the background
 echo hello | dist/unic send --to all --json
 ```
 
+Local audit and performance sampling are off by default. Run
+`unic config set audit.enabled true` to enable both or
+`unic config set audit.enabled false` to disable both. Changes take effect immediately.
+Desktop exposes the same switch in Settings → Diagnostics & Privacy. Disabling collection preserves
+stored records. Logging and telemetry use separate settings.
+
 Send and receive without pairing (for example with the page at `try.uniclipboard.app`):
 
 ```sh

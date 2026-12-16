@@ -10,28 +10,32 @@ type catchupOutcome struct {
 	reason string
 }
 
-var catchupOutcomes = map[string]catchupOutcome{
-	"requested":             {audit.StepOK, ""},
-	"accepted":              {audit.StepOK, ""},
-	"already_received":      {audit.StepSkipped, audit.ReasonDeduplicated},
-	"duplicate":             {audit.StepSkipped, audit.ReasonDeduplicated},
-	"superseded":            {audit.StepSkipped, audit.ReasonSuperseded},
-	"sync_disabled":         {audit.StepBlocked, audit.ReasonSyncDisabled},
-	"permission_denied":     {audit.StepBlocked, audit.ReasonPeerRejected},
-	"policy_blocked":        {audit.StepBlocked, audit.ReasonPolicyBlocked},
-	"no_candidate":          {audit.StepSkipped, audit.ReasonCandidateUnavailable},
-	"candidate_unavailable": {audit.StepSkipped, audit.ReasonCandidateUnavailable},
-	"timeout":               {audit.StepFailed, audit.ReasonTimeout},
-	"session_ended":         {audit.StepSkipped, audit.ReasonPeerDisconnected},
-	"write_failed":          {audit.StepFailed, audit.ReasonCatchupWriteFailed},
-	"failed":                {audit.StepFailed, audit.ReasonTransportError},
-}
-
-var deferCatchupReasons = map[string]bool{
-	audit.ReasonClipboardBaseline:     true,
-	audit.ReasonLocalClipboardChanged: true,
-	audit.ReasonSuperseded:            true,
-	audit.ReasonAutoSyncDisabled:      true,
+func outcomeFor(result string) catchupOutcome {
+	switch result {
+	case "requested", "accepted":
+		return catchupOutcome{audit.StepOK, ""}
+	case "already_received", "duplicate":
+		return catchupOutcome{audit.StepSkipped, audit.ReasonDeduplicated}
+	case "superseded":
+		return catchupOutcome{audit.StepSkipped, audit.ReasonSuperseded}
+	case "sync_disabled":
+		return catchupOutcome{audit.StepBlocked, audit.ReasonSyncDisabled}
+	case "permission_denied":
+		return catchupOutcome{audit.StepBlocked, audit.ReasonPeerRejected}
+	case "policy_blocked":
+		return catchupOutcome{audit.StepBlocked, audit.ReasonPolicyBlocked}
+	case "no_candidate", "candidate_unavailable":
+		return catchupOutcome{audit.StepSkipped, audit.ReasonCandidateUnavailable}
+	case "timeout":
+		return catchupOutcome{audit.StepFailed, audit.ReasonTimeout}
+	case "session_ended":
+		return catchupOutcome{audit.StepSkipped, audit.ReasonPeerDisconnected}
+	case "write_failed":
+		return catchupOutcome{audit.StepFailed, audit.ReasonCatchupWriteFailed}
+	case "failed":
+		return catchupOutcome{audit.StepFailed, audit.ReasonTransportError}
+	}
+	return catchupOutcome{status: audit.StepSkipped}
 }
 
 func Catchup(r *audit.Recorder, peer, result string) string {
@@ -40,10 +44,7 @@ func Catchup(r *audit.Recorder, peer, result string) string {
 	if generation == 0 || result == "" {
 		return ""
 	}
-	outcome, ok := catchupOutcomes[result]
-	if !ok {
-		outcome.status = audit.StepSkipped
-	}
+	outcome := outcomeFor(result)
 	return System(r, generation, audit.StepRecord{
 		Type: audit.StepReconnectCatchup, Status: outcome.status, ActorID: peer, ReasonCode: outcome.reason,
 		Meta: &api.AuditStepMeta{
@@ -54,7 +55,12 @@ func Catchup(r *audit.Recorder, peer, result string) string {
 }
 
 func DeferCatchup(r *audit.Recorder, ref, reason string) {
-	if ref == "" || !deferCatchupReasons[reason] {
+	if ref == "" {
+		return
+	}
+	switch reason {
+	case audit.ReasonClipboardBaseline, audit.ReasonLocalClipboardChanged, audit.ReasonSuperseded, audit.ReasonAutoSyncDisabled:
+	default:
 		return
 	}
 	recordUse(r, ref, audit.StepRecord{

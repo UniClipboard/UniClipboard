@@ -76,6 +76,7 @@ func TestAuditPhase1EndToEndAcceptance(t *testing.T) {
 	}
 
 	e, err := New(ctx, Options{
+		Audit:         &api.AuditOptions{Enabled: true},
 		DataDir:       dir,
 		Settings:      cfg,
 		Plugins:       []api.PluginInstance{{Plugin: secPlugin, Builtin: true}},
@@ -283,7 +284,7 @@ func TestAuditWriteFailureDoesNotBlockPrimaryOperation(t *testing.T) {
 	e, err := New(ctx, Options{
 		DataDir: dir,
 		Audit: &api.AuditOptions{
-			MaxQueueLen: 8,
+			Enabled: true, MaxQueueLen: 8,
 			BeforeWrite: func(context.Context) error {
 				if failWrites.Load() {
 					return errors.New("simulated audit disk failure")
@@ -367,7 +368,7 @@ func TestAuditRestartMarksUnfinishedAttemptUnknown(t *testing.T) {
 		"test.hang": DefaultBackendPolicy(),
 	}
 
-	e1, err := New(ctx, Options{
+	e1, err := New(ctx, Options{Audit: &api.AuditOptions{Enabled: true},
 		DataDir:       dir,
 		Settings:      cfg,
 		extraBackends: []delivery.Backend{fb},
@@ -400,7 +401,7 @@ func TestAuditRestartMarksUnfinishedAttemptUnknown(t *testing.T) {
 	_ = e1.Close(context.Background())
 
 	// Re-open Engine (simulated restart).
-	e2, err := New(ctx, Options{DataDir: dir, Settings: DefaultSettings()})
+	e2, err := New(ctx, Options{Audit: &api.AuditOptions{Enabled: true}, DataDir: dir, Settings: DefaultSettings()})
 	if err != nil {
 		t.Fatalf("New 2: %v", err)
 	}
@@ -419,5 +420,44 @@ func TestAuditRestartMarksUnfinishedAttemptUnknown(t *testing.T) {
 	}
 	if len(det.Attempts) != 1 || det.Attempts[0].InFlight || det.Attempts[0].Disposition != "unknown" {
 		t.Fatalf("expected attempt unknown after restart, got %+v", det.Attempts)
+	}
+}
+
+func TestAuditOffEndToEnd(t *testing.T) {
+	for name, opt := range map[string]*api.AuditOptions{"default": nil, "zero": {}, "disabled": {Disabled: true}} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			dir := t.TempDir()
+			e, err := New(ctx, Options{DataDir: dir, Audit: opt})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = e.Close(ctx) }()
+			if err = e.Start(ctx); err != nil {
+				t.Fatal(err)
+			}
+			h := importText(t, e, "offline")
+			defer func() { _ = e.ReleaseContent(ctx, h.LeaseID) }()
+			res, err := e.CommitContent(ctx, api.CommitRequest{RequestID: "audit-off", LeaseID: h.LeaseID})
+			if err != nil || res.HistoryID == "" {
+				t.Fatalf("commit failed: %v", err)
+			}
+			if !e.RegisterHostProcess("gui", os.Getpid()) {
+				t.Fatal("valid registration must be a no-op")
+			}
+			list, err := e.ListAuditTraces(ctx, api.AuditListQuery{})
+			if err != nil || len(list.Traces) != 0 || list.Availability.Status != "unavailable" {
+				t.Errorf("unexpected collection status: %s, %v", list.Availability.Status, err)
+			}
+			if _, err = e.GetAuditPluginPerf(ctx, api.AuditPluginPerfQuery{Window: "1h"}); err == nil {
+				t.Error("live samples available")
+			}
+			if _, err = e.GetAuditBackgroundPerf(ctx, api.AuditBackgroundPerfQuery{}); err == nil {
+				t.Error("background samples available")
+			}
+			if paths, err := filepath.Glob(filepath.Join(dir, "audit-*")); err != nil || len(paths) != 0 {
+				t.Errorf("audit files created: %d, %v", len(paths), err)
+			}
+		})
 	}
 }

@@ -232,6 +232,43 @@ class PrChangesClassifierTests(unittest.TestCase):
 
 
 class WorkflowTriggerMatrixTests(unittest.TestCase):
+    def test_desktopkit_pr_replay(self):
+        """Replay the PR classifier through the output file consumed by Actions."""
+        import tempfile
+
+        kit = "app/desktop/internal/desktopkit/"
+        files = [kit + name for name in ("actionbar.go", "actionbar_test.go", "motion.go")]
+        case = "app/desktop/e2e/cases/data-binding.txtar"
+        for args, skip_smoke in (
+            (["--pull-request", *files], True),
+            (files, False),
+            (["--merge-group", *files], False),
+            (["--all"], False),
+            *[(["--pull-request", *files, other], False) for other in (
+                "engine/options.go", "app/desktop/internal/desktopui/live.go",
+                "app/desktop/boardui/theme.go", "app/desktop/e2e/run.py", case,
+                kit + "acceptance_test.go", kit + "icons-source.json",
+                kit + "nested/widget.go", "go.mod", "tools/ci/pr_changes.py",
+                ".github/workflows/pr-checks.yml",
+            )],
+        ):
+            with self.subTest(args=args), tempfile.TemporaryDirectory() as tmp:
+                output = Path(tmp) / "github-output"
+                subprocess.run(
+                    [sys.executable, "-B", "tools/ci/pr_changes.py", "--github-output", str(output), *args],
+                    cwd=ROOT, check=True, capture_output=True,
+                )
+                flags = dict(line.split("=", 1) for line in output.read_text().splitlines())
+                desktop_only = args[0] == "--pull-request" and all(
+                    path.startswith("app/desktop/") for path in args[1:]
+                )
+                self.assertEqual(flags["desktop_race_only"], str(desktop_only).lower())
+                self.assertEqual(flags["desktop_e2e"], str(not skip_smoke).lower())
+                for job in ("lint", "test", "desktop_ui", "full_designspec", "desktop_idle_memory"):
+                    self.assertEqual(flags[job], "true", job)
+                if case in args:
+                    self.assertEqual(flags["desktop_e2e_extra_cases"], "data-binding")
+
     def test_devloop_pr_checks_replay(self):
         """Replay the classifier CLI and read the matrix consumed by PR checks."""
         import tempfile

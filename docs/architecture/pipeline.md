@@ -434,7 +434,13 @@ not change RequestID deduplication. See the [Action contract](../contracts/clipb
 
 ## Local audit log
 
-Engine maintains a local audit catalogue at `audit-catalog.sqlite` and data
+Local audit and performance sampling default to off. The observability service
+allocates their shared state only on explicit opt-in. Without a recorder,
+plugins skip audit records and activity timing. No audit worker, sampling timer,
+process probe or performance cache starts. Reopening an enabled profile resumes
+normal retention. Disabling the facility preserves existing files.
+
+When enabled, Engine maintains a local audit catalogue at `audit-catalog.sqlite` and data
 segments in `audit-segments/` inside the Engine profile (`internal/audit/`,
 `engine/audit.go`).
 Business paths

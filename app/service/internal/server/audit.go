@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	engineapi "github.com/uniclipboard/unic/engine/api"
@@ -20,6 +21,16 @@ func auditRoutes(mux *http.ServeMux, b api.Backend) {
 		return
 	}
 
+	// Keep per-route queues out of profiles that never request audit data.
+	routes := sync.OnceValue(func() *http.ServeMux {
+		m := http.NewServeMux()
+		registerAuditRoutes(m, ab)
+		return m
+	})
+	mux.HandleFunc("/v1/audit/", func(w http.ResponseWriter, r *http.Request) { routes().ServeHTTP(w, r) })
+}
+
+func registerAuditRoutes(mux *http.ServeMux, ab api.AuditBackend) {
 	mux.Handle("GET /v1/audit/traces", boundedRequests(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		q, err := auditQuery(r.URL.Query())
 		if err != nil {
@@ -72,10 +83,10 @@ func auditRoutes(mux *http.ServeMux, b api.Backend) {
 		reply(w, 200, map[string]string{"trace_id": tid})
 	}), 8))
 
-	if management, ok := b.(api.AuditManagementBackend); ok {
+	if management, ok := ab.(api.AuditManagementBackend); ok {
 		auditManagementRoutes(mux, management)
 	}
-	if perf, ok := b.(api.AuditPerfBackend); ok {
+	if perf, ok := ab.(api.AuditPerfBackend); ok {
 		auditPerfRoutes(mux, perf)
 	}
 }

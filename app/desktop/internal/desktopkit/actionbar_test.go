@@ -2,6 +2,11 @@ package desktopkit
 
 import (
 	"bytes"
+	"image"
+	"image/png"
+	"math"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -43,7 +48,7 @@ func scenarioCompositionActionBar(t *testing.T) {
 func TestActionDockAdaptive1DAnd2D(t *testing.T) {
 	makeTargets := func(n int) []ActionDockTarget {
 		out := make([]ActionDockTarget, 0, n)
-		for i := 0; i < n; i++ {
+		for i := range n {
 			out = append(out, ActionDockTarget{
 				ID:      string(rune('a' + i)),
 				Name:    "Device-" + string(rune('A'+i)),
@@ -283,5 +288,214 @@ func TestActionDockIdleMountHasNoPhantomSpringAndPickerMorphs(t *testing.T) {
 	}
 	if builds != buildsAfterMount {
 		t.Fatalf("picker morph rebuilt the window %d times", builds-buildsAfterMount)
+	}
+}
+
+func TestActionDockExpandCloseAlignedAndDoubleClickSafe(t *testing.T) {
+	makeTargets := func(n int) []ActionDockTarget {
+		names := []string{"MARKEA46", "LNG-8XN9C54", "23127PN0CC", "M02 Physical", "iPhone", "iPad", "Linux Box", "Windows"}
+		out := make([]ActionDockTarget, 0, n)
+		for i := range n {
+			name := names[i%len(names)]
+			online := i < 3
+			tag := "中转待取"
+			if online {
+				tag = "在线"
+			}
+			out = append(out, ActionDockTarget{
+				ID:      string(rune('a' + i)),
+				Name:    name,
+				Online:  online,
+				LinkTag: tag,
+			})
+		}
+		return out
+	}
+
+	for _, tc := range []struct {
+		name    string
+		targets int
+		dark    bool
+	}{
+		{name: "1d-3-devices-dark", targets: 3, dark: true},
+		{name: "2d-8-devices-dark", targets: 8, dark: true},
+		{name: "2d-8-devices-light", targets: 8, dark: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			k := Kit{Dark: tc.dark}
+			var sent []string
+			pickerOpen := ui.NewSignal(false)
+			view := func() {
+				k.Apply()
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(k.Color("background-primary-default"))).Children(func() {
+					k.ActionDock(ActionDockProps{
+						Floating:      true,
+						CopyLabel:     "复制",
+						CopiedLabel:   "已复制",
+						CopyShortcut:  "↩",
+						SendMenuLabel: "发送到…",
+						QuickSendPref: "发给 ",
+						AllLabel:      "所有设备",
+						OnlineGroup:   "在线设备",
+						OfflineGroup:  "离线设备",
+						CloseLabel:    "关闭",
+						Targets:       makeTargets(tc.targets),
+						PickerOpen:    pickerOpen,
+						ShowPin:       true,
+						PinLabel:      "收藏",
+						MoreLabel:     "更多动作",
+						MoreItems:     []MenuEntry{{ID: "delete", Label: "删除", Destructive: true}},
+						OnAction: func(res ActionDockResult) {
+							if res.SendTargetID != "" {
+								sent = append(sent, res.SendTargetID)
+							}
+						},
+					})
+				})
+			}
+
+			tt := ui.NewTesterWith(view, 520, 480, ui.TesterOptions{Dark: tc.dark})
+			idleImg := tt.Image()
+			maybeDumpActionDockShot(t, tc.name+"-01-idle.png", idleImg)
+
+			expandBtn, ok := tt.AccessByRole(ui.RoleMenuButton, "发送到…")
+			if !ok {
+				t.Fatal("expand button missing")
+			}
+			copyBefore, ok := tt.AccessByRole(ui.RoleButton, "复制")
+			if !ok {
+				t.Fatal("copy button missing")
+			}
+			dockBefore, ok := tt.AccessByRole(ui.RoleToolbar, "")
+			if !ok {
+				t.Fatal("dock toolbar missing")
+			}
+			clickPt := expandBtn.Bounds.Center()
+
+			// 1. Click expand -> picker opens above dock.
+			tt.ClickAt(clickPt)
+			if !pickerOpen.Peek() {
+				t.Fatal("expected pickerOpen=true after first click")
+			}
+			tt.Advance(40 * time.Millisecond)
+			maybeDumpActionDockShot(t, tc.name+"-02-open-40ms.png", tt.Image())
+			tt.Advance(40 * time.Millisecond)
+			maybeDumpActionDockShot(t, tc.name+"-03-open-80ms.png", tt.Image())
+			tt.Advance(600 * time.Millisecond)
+			maybeDumpActionDockShot(t, tc.name+"-04-open-settled.png", tt.Image())
+
+			// 2. Close button must share the exact same horizontal level (Y) and X coordinate as expand.
+			closeBtn, ok := tt.AccessByRole(ui.RoleMenuButton, "关闭")
+			if !ok {
+				t.Fatal("close button missing while picker is open")
+			}
+			if math.Abs(float64(closeBtn.Bounds.Y-expandBtn.Bounds.Y)) > 0.5 ||
+				math.Abs(float64(closeBtn.Bounds.X-expandBtn.Bounds.X)) > 0.5 ||
+				math.Abs(float64(closeBtn.Bounds.W-expandBtn.Bounds.W)) > 0.5 ||
+				math.Abs(float64(closeBtn.Bounds.H-expandBtn.Bounds.H)) > 0.5 {
+				t.Fatalf("close button bounds=%+v must align with expand button bounds=%+v", closeBtn.Bounds, expandBtn.Bounds)
+			}
+
+			// 3. Bottom dock controls must stay stationary while picker is open.
+			copyAfter, ok := tt.AccessByRole(ui.RoleButton, "复制")
+			if !ok || copyAfter.Bounds != copyBefore.Bounds {
+				t.Fatalf("copy button shifted when picker opened: before=%+v after=%+v", copyBefore.Bounds, copyAfter.Bounds)
+			}
+
+			// 4. "All devices" must sit strictly above the bottom dock and never under the expand/close point.
+			allOpt, ok := tt.AccessByRole(ui.RoleListItem, "所有设备")
+			if !ok {
+				t.Fatal("all-devices option missing")
+			}
+			if allOpt.Bounds.Y+allOpt.Bounds.H >= dockBefore.Bounds.Y {
+				t.Fatalf("all-devices option %+v must stay strictly above dock %+v", allOpt.Bounds, dockBefore.Bounds)
+			}
+			if clickPt.X >= allOpt.Bounds.X && clickPt.X <= allOpt.Bounds.X+allOpt.Bounds.W &&
+				clickPt.Y >= allOpt.Bounds.Y && clickPt.Y <= allOpt.Bounds.Y+allOpt.Bounds.H {
+				t.Fatalf("expand click point %+v falls inside all-devices option %+v", clickPt, allOpt.Bounds)
+			}
+
+			// 5. Clicking again at the exact same point must close the picker without sending anything.
+			tt.ClickAt(clickPt)
+			if pickerOpen.Peek() {
+				t.Fatal("expected second click at expand coordinate to close picker")
+			}
+			if len(sent) != 0 {
+				t.Fatalf("double-clicking expand coordinate triggered unintended sends: %v", sent)
+			}
+
+			// 6. Close animation must stay strictly above the bottom dock (no drop-off-screen artifact).
+			for _, step := range []struct {
+				label string
+				dt    time.Duration
+			}{
+				{label: "05-close-40ms.png", dt: 40 * time.Millisecond},
+				{label: "06-close-80ms.png", dt: 40 * time.Millisecond},
+			} {
+				tt.Advance(step.dt)
+				frame := tt.Image()
+				maybeDumpActionDockShot(t, tc.name+"-"+step.label, frame)
+				belowY := int(math.Ceil(float64(dockBefore.Bounds.Y + dockBefore.Bounds.H + 2)))
+				if diffs := countPixelDiffsBelowY(idleImg, frame, belowY); diffs > 0 {
+					t.Fatalf("closing animation %s leaked %d changed pixels below dock (y>=%d)", step.label, diffs, belowY)
+				}
+			}
+
+			tt.Advance(500 * time.Millisecond)
+			tt.MoveTo(ui.Point{X: 1, Y: 1})
+			tt.Frame()
+			closedImg := tt.Image()
+			maybeDumpActionDockShot(t, tc.name+"-07-closed-settled.png", closedImg)
+			if tt.FrameRequested() {
+				t.Fatal("expected settled close animation to stop requesting frames")
+			}
+			if !bytes.Equal(idleImg.Pix, closedImg.Pix) {
+				t.Fatal("closed settled frame did not restore exact idle pixels")
+			}
+
+			// 7. Rapid double-click (second click mid-animation) also stays 100% safe.
+			tt.ClickAt(clickPt)
+			tt.Advance(25 * time.Millisecond)
+			tt.ClickAt(clickPt)
+			if pickerOpen.Peek() {
+				t.Fatal("expected rapid mid-flight second click to close picker")
+			}
+			if len(sent) != 0 {
+				t.Fatalf("rapid double-click triggered unintended sends: %v", sent)
+			}
+		})
+	}
+}
+
+func countPixelDiffsBelowY(a, b *image.RGBA, minY int) int {
+	if minY < a.Rect.Min.Y {
+		minY = a.Rect.Min.Y
+	}
+	diffs := 0
+	for y := minY; y < a.Rect.Max.Y; y++ {
+		for x := a.Rect.Min.X; x < a.Rect.Max.X; x++ {
+			if a.RGBAAt(x, y) != b.RGBAAt(x, y) {
+				diffs++
+			}
+		}
+	}
+	return diffs
+}
+
+func maybeDumpActionDockShot(t *testing.T, name string, img *image.RGBA) {
+	t.Helper()
+	dir := os.Getenv("UNIC_ACTIONDOCK_SHOT_DIR")
+	if dir == "" {
+		return
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatalf("mkdir shot dir: %v", err)
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatalf("encode png: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, name), buf.Bytes(), 0o600); err != nil {
+		t.Fatalf("write shot: %v", err)
 	}
 }

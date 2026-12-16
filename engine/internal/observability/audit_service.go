@@ -151,10 +151,16 @@ func (s *Service) RecordCommit(traceID string, historyID api.HistoryID, persist 
 	}
 }
 
-var syncSkipDefaultReasons = map[api.SyncDisposition]string{
-	api.SyncDisabled:  audit.ReasonSyncDisabled,
-	api.SyncNoTargets: audit.ReasonNoTargets,
-	api.SyncNoBackend: audit.ReasonNoBackend,
+func syncSkipDefaultReason(disp api.SyncDisposition) string {
+	switch disp {
+	case api.SyncDisabled:
+		return audit.ReasonSyncDisabled
+	case api.SyncNoTargets:
+		return audit.ReasonNoTargets
+	case api.SyncNoBackend:
+		return audit.ReasonNoBackend
+	}
+	return audit.ReasonPolicyBlocked
 }
 
 // RecordSyncSkipped records a skipped/blocked/failed sync disposition.
@@ -179,7 +185,7 @@ func (s *Service) RecordSyncSkipped(traceID, attemptID, trigger string, disp api
 	}
 	Skip(rec, traceID, audit.AttemptRecord{
 		AttemptID: attemptID, Trigger: trigger,
-		Disposition: string(disp), ReasonCode: cmp.Or(reason, syncSkipDefaultReasons[disp], audit.ReasonPolicyBlocked),
+		Disposition: string(disp), ReasonCode: cmp.Or(reason, syncSkipDefaultReason(disp)),
 	}, status)
 }
 

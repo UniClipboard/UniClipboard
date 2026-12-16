@@ -1,0 +1,12 @@
+---
+name: pr-checks-audit
+description: Audit unreviewed UniClipboard main merges against PR checks for CI cost, latency, failure and coverage opportunities. Share progress with the scheduled audit. Use for recurring triage, not for repairing a single live PR.
+---
+
+Run from the UniClipboard repository root with authenticated gh and DevLoop. Both entry points write to the public `ci-audit-state` branch. Never put private evidence, raw logs or patch text in the review.
+
+1. Set `audit=.agents/skills/pr-checks-audit/scripts/audit.py` and `out=$(mktemp -d)`. Run `python3 "$audit" collect --out "$out"`. Stop if no batch was returned. Manual collection claims the oldest unreviewed merges up to the next multiple of ten. The workflow passes `--pending` to wait for that boundary. Do not reset the cursor or read progress from labels.
+2. If `$out/review.json` exists, reuse it and skip analysis. Otherwise read `$out/batch.json`, [the shared review instructions](review.md), `tools/ci/pr_changes.py`, `.github/workflows/pr-checks.yml` and relevant called workflows. Compare every diff with its final-head attempts. For partial evidence inspect the full diff, first failed step and available artifacts with gh. Never execute PR code. Check open reports and pending fixes. Write the specified JSON to `$out/review.json`.
+3. Run `python3 "$audit" preview --out "$out"`. Inspect `$out/draft.json`. With publication authorized, run `python3 "$audit" publish --out "$out"` even when the draft is null. This saves the review, publishes at most one triage report and commits the receipt. The workflow uses `record` before building its offline DevLoop renderer. Clean results also advance the ledger. Do not claim a batch for an explicitly read-only inspection.
+4. On stale writes, collect again in a fresh directory. Unfinished claims expire after 30 minutes. Validated reviews resume immediately. If a publication is uncertain, check the batch marker in open and closed issues, including reports with removed labels. Restore missing labels on an existing issue. Only after confirming that no submission is in flight and no issue exists, run `publish --confirm-missing` with the recovered directory.
+5. Report the reviewed PRs, measured bottlenecks, missing evidence and issue URL or clean result. Link the receipt in [the ledger](https://github.com/UniClipboard/UniClipboard/tree/ci-audit-state/batches). Separate projected savings from measured results.

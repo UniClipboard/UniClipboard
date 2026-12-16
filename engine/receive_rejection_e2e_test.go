@@ -15,6 +15,7 @@ import (
 func TestUnavailableHostFileStorageEndToEnd(t *testing.T) {
 	const secretDestination = "/test/missing-downloads"
 	a, b := pairedPair(t, func(o *Options) {
+		o.Audit = &api.AuditOptions{Enabled: true}
 		o.StoreReceivedFile = func(_ context.Context, _ api.ReceivedFile) (api.PersistentFileSource, error) {
 			return nil, errors.New(secretDestination)
 		}
@@ -57,7 +58,7 @@ func TestUnavailableHostFileStorageEndToEnd(t *testing.T) {
 // TestReceiverSizeRejectionEndToEnd drives two paired Engines through the
 // actual peer session and verifies the sender, receiver audit, and cache.
 func TestReceiverSizeRejectionEndToEnd(t *testing.T) {
-	a, b := pairedPair(t, nil)
+	a, b := pairedPair(t, func(o *Options) { o.Audit = &api.AuditOptions{Enabled: true} })
 	updateSettings(t, b.e, func(s *Settings) { s.Sync.CrossNetworkFileMaxBytes = 64 })
 
 	// Each file fits the receiver's limit on its own. The batch does not.

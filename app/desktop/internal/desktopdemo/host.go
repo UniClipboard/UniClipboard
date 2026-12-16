@@ -49,7 +49,7 @@ func (d *demoHost) desktop(page string) *desktopui.Desktop {
 	if page == "transfer-failure" {
 		page = "history"
 	}
-	screen := desktopui.NewDesktop(d.ctx, d.client)
+	screen := desktopui.NewDesktopWithAudit(d.ctx, d.client, true)
 	screen.SetInitialWorkspace(page, d.layout, d.selected)
 	screen.SetPreferredLanguages([]string{"zh-CN"})
 	screen.SetOpenExternal(func(string) error { return errOffline })

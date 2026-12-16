@@ -70,10 +70,10 @@ in
     (lib.mkIf cfgDesktop.enable {
       home.packages = [ cfgDesktop.package ];
 
-      xdg.configFile."autostart/app.uniclipboard.desktop.desktop" = lib.mkIf (
+      xdg.configFile."autostart/app.uniclipboard.Unic.desktop" = lib.mkIf (
         pkgs.stdenv.hostPlatform.isLinux && cfgDesktop.autostart
       ) {
-        source = "${cfgDesktop.package}/share/applications/app.uniclipboard.desktop.desktop";
+        source = "${cfgDesktop.package}/share/applications/app.uniclipboard.Unic.desktop";
       };
     })
 

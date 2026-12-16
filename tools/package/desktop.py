@@ -29,6 +29,7 @@ spec = importlib.util.spec_from_file_location(
 cli = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(cli)
 APP_ID = "app.uniclipboard.desktop"
+LINUX_APP_ID = "app.uniclipboard.Unic"
 APP_NAME = "Unic"
 LINUX_ICONS = {
     "icon.png": "512x512/apps/uniclipboard.png",
@@ -562,7 +563,7 @@ def stage(args):
                 json.dumps(
                     {
                         "schema": 1,
-                        "application_id": APP_ID,
+                        "application_id": LINUX_APP_ID if os_name == "linux" else APP_ID,
                         "target": target,
                     }
                 )
@@ -800,7 +801,7 @@ def package(args):
                 },
                 {
                     "src": str(ROOT / "packaging/linux/uniclipboard.desktop"),
-                    "dst": "/usr/share/applications/" + APP_ID + ".desktop",
+                    "dst": "/usr/share/applications/" + LINUX_APP_ID + ".desktop",
                 },
             ]
             contents += [

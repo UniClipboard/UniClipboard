@@ -11,7 +11,7 @@ import sys
 from urllib.parse import quote, urlparse
 
 sys.dont_write_bytecode = True
-from desktop import APP_ID, APP_NAME, cli, fresh_output, sha  # noqa: E402
+from desktop import APP_ID, APP_NAME, LINUX_APP_ID, cli, fresh_output, sha  # noqa: E402
 
 CHANNELS = [
     "homebrew-tap",
@@ -465,7 +465,7 @@ rpm2cpio %{{payload}} | cpio -idm
 %files
 /usr/lib/uniclipboard
 /usr/bin/uniclipboard
-/usr/share/applications/{APP_ID}.desktop
+/usr/share/applications/{LINUX_APP_ID}.desktop
 /usr/share/icons/hicolor/48x48/apps/uniclipboard.png
 /usr/share/icons/hicolor/512x512/apps/uniclipboard.png
 /usr/share/icons/hicolor/scalable/apps/uniclipboard.svg
@@ -539,9 +539,9 @@ package() {{
                     }
                 )
             put(
-                "flatpak/" + APP_ID + ".json",
+                "flatpak/" + LINUX_APP_ID + ".json",
                 {
-                    "app-id": APP_ID,
+                    "app-id": LINUX_APP_ID,
                     "runtime": "org.gnome.Platform",
                     "runtime-version": "50",
                     "sdk": "org.gnome.Sdk",
@@ -568,13 +568,13 @@ package() {{
                                 "ln -s /app/lib/uniclipboard/unic-desktop /app/bin/uniclipboard",
                                 "cp -a usr/share/. /app/share/",
                                 "install -Dm644 "
-                                + APP_ID
+                                + LINUX_APP_ID
                                 + ".metainfo.xml /app/share/metainfo/"
-                                + APP_ID
+                                + LINUX_APP_ID
                                 + ".metainfo.xml",
                             ],
                             "sources": sources
-                            + [{"type": "file", "path": APP_ID + ".metainfo.xml"}],
+                            + [{"type": "file", "path": LINUX_APP_ID + ".metainfo.xml"}],
                         }
                     ],
                 },
@@ -582,7 +582,7 @@ package() {{
             template_path = (
                 Path(__file__).resolve().parents[2]
                 / "packaging/linux"
-                / (APP_ID + ".metainfo.xml")
+                / (LINUX_APP_ID + ".metainfo.xml")
             )
             release_date = getattr(args, "release_date", None) or date.today().isoformat()
             release_tag = f"desktop/v{version}-build.{build}"
@@ -605,7 +605,7 @@ package() {{
             )
             if f'version="{version}"' not in metainfo:
                 raise ValueError("Flatpak metainfo template missing <releases> block")
-            put("flatpak/" + APP_ID + ".metainfo.xml", metainfo)
+            put("flatpak/" + LINUX_APP_ID + ".metainfo.xml", metainfo)
         elif channel == "snap":
             # JSON-form YAML is accepted by YAML parsers. Render per-architecture
             # definitions to keep each download and digest explicit.
@@ -627,8 +627,8 @@ package() {{
                         "apps": {
                             "uniclipboard": {
                                 "command": "usr/lib/uniclipboard/unic-desktop",
-                                "common-id": APP_ID,
-                                "desktop": f"usr/share/applications/{APP_ID}.desktop",
+                                "common-id": LINUX_APP_ID,
+                                "desktop": f"usr/share/applications/{LINUX_APP_ID}.desktop",
                                 "environment": {"UNIC_HOME": "$SNAP_USER_COMMON/unic"},
                                 "extensions": ["gnome"],
                                 "plugs": [
@@ -656,7 +656,7 @@ package() {{
                                     "craftctl default\n"
                                     "sed -i 's|^Icon=.*|Icon=${SNAP}/usr/share/icons/"
                                     "hicolor/512x512/apps/uniclipboard.png|' "
-                                    f'"$CRAFT_PRIME/usr/share/applications/{APP_ID}.desktop"'
+                                    f'"$CRAFT_PRIME/usr/share/applications/{LINUX_APP_ID}.desktop"'
                                 ),
                                 # The GNOME content snap supplies GTK 4 and its graphics stack.
                                 "stage-packages": ["libpulse0"],

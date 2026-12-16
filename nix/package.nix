@@ -89,7 +89,7 @@ buildGoModule {
     ln -s unic $out/lib/uniclipboard/uniclip
     ln -s $out/lib/uniclipboard/unic-desktop $out/bin/uniclipboard
 
-    printf '{"schema":1,"application_id":"app.uniclipboard.desktop","target":"linux-%s"}\n' \
+    printf '{"schema":1,"application_id":"app.uniclipboard.Unic","target":"linux-%s"}\n' \
       "$(go env GOARCH)" > $out/lib/uniclipboard/installation.json
 
     install -Dm644 LICENSE $out/lib/uniclipboard/LICENSE
@@ -108,7 +108,7 @@ buildGoModule {
       $out/lib/uniclipboard/icon-linux.svg
 
     install -Dm644 packaging/linux/uniclipboard.desktop \
-      $out/share/applications/app.uniclipboard.desktop.desktop
+      $out/share/applications/app.uniclipboard.Unic.desktop
     install -Dm644 app/desktop/internal/appicons/icon-linux.svg \
       $out/share/icons/hicolor/scalable/apps/uniclipboard.svg
     install -Dm644 app/desktop/internal/appicons/icon-linux-48.png \

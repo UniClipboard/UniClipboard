@@ -9,6 +9,26 @@ import (
 	"github.com/ebitengine/purego"
 )
 
+const linuxDesktopAppID = "app.uniclipboard.Unic"
+
+func resolvePortalDesktopAppID(getenv func(string) string) string {
+	id := linuxDesktopAppID
+	for _, variable := range []string{"GIO_LAUNCHED_DESKTOP_FILE", "BAMF_DESKTOP_FILE_HINT"} {
+		if name, ok := strings.CutSuffix(filepath.Base(getenv(variable)), ".desktop"); ok && name != "" {
+			id = name
+			break
+		}
+	}
+	return id
+}
+
+func alignPortalDesktopEntryEnv(id string, getenv func(string) string, setenv func(string, string) error) {
+	if id == "" || getenv("GIO_LAUNCHED_DESKTOP_FILE") != "" || getenv("BAMF_DESKTOP_FILE_HINT") != "" {
+		return
+	}
+	_ = setenv("GIO_LAUNCHED_DESKTOP_FILE", id+".desktop")
+}
+
 // GTK reads portal settings during initialization. Register on GIO's shared
 // session connection first, and hold it alive until the tray exits so GTK and
 // MyGo use the same D-Bus identity. Sandboxed apps get their ID from the portal.
@@ -70,13 +90,8 @@ func prepareShortcutPortal() (bool, func()) {
 		return true
 	}
 	if os.Getenv("SNAP_NAME") == "" && os.Getenv("FLATPAK_ID") == "" {
-		id := "app.uniclipboard.desktop"
-		for _, variable := range []string{"GIO_LAUNCHED_DESKTOP_FILE", "BAMF_DESKTOP_FILE_HINT"} {
-			if name, ok := strings.CutSuffix(filepath.Base(os.Getenv(variable)), ".desktop"); ok && name != "" {
-				id = name
-				break
-			}
-		}
+		id := resolvePortalDesktopAppID(os.Getenv)
+		alignPortalDesktopEntryEnv(id, os.Getenv, os.Setenv)
 		callPortal("org.freedesktop.host.portal.Registry", "Register", "("+strconv.Quote(id)+", @a{sv} {})")
 	}
 	available := callPortal("org.freedesktop.DBus.Properties", "Get", `('org.freedesktop.portal.GlobalShortcuts', 'version')`)

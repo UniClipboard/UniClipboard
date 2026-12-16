@@ -5,6 +5,7 @@ on:
   pull_request:
     paths:
       - packaging/linux/**
+      - tools/package/desktop.py
       - tools/package/channels.py
       - e2e/packaging/channels.py
       - .github/workflows/release-flatpak.yml
@@ -13,6 +14,7 @@ on:
     branches: [main]
     paths:
       - packaging/linux/**
+      - tools/package/desktop.py
       - tools/package/channels.py
       - e2e/packaging/channels.py
       - .github/workflows/release-flatpak.yml
@@ -45,10 +47,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y appstream desktop-file-utils flatpak
           desktop-file-validate packaging/linux/uniclipboard.desktop
-          appstreamcli validate --pedantic --no-net packaging/linux/app.uniclipboard.desktop.metainfo.xml
+          appstreamcli validate --pedantic --no-net packaging/linux/app.uniclipboard.Unic.metainfo.xml
       - name: Validate AppStream metainfo with Flathub flatpak-builder-lint
         run: |
           flatpak --user remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
           flatpak --user install -y flathub org.flatpak.Builder
           flatpak run --command=flatpak-builder-lint org.flatpak.Builder appstream \
-            packaging/linux/app.uniclipboard.desktop.metainfo.xml
+            packaging/linux/app.uniclipboard.Unic.metainfo.xml

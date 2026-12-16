@@ -57,13 +57,13 @@ jobs:
           flatpak --user remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
           flatpak --user install -y flathub org.flatpak.Builder
           flatpak run --command=flatpak-builder-lint org.flatpak.Builder appstream \
-            dist/channel/flatpak/app.uniclipboard.desktop.metainfo.xml
+            dist/channel/flatpak/app.uniclipboard.Unic.metainfo.xml
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           mkdir -p dist/bundles
           flatpak-builder --user --install-deps-from=flathub --default-branch=stable \
-            --repo=dist/flatpak-repo dist/flatpak-build dist/channel/flatpak/app.uniclipboard.desktop.json
+            --repo=dist/flatpak-repo dist/flatpak-build dist/channel/flatpak/app.uniclipboard.Unic.json
           flatpak build-bundle dist/flatpak-repo \
-            "dist/bundles/uniclipboard-${TAG#desktop/v}-$ARCH.flatpak" app.uniclipboard.desktop stable
+            "dist/bundles/uniclipboard-${TAG#desktop/v}-$ARCH.flatpak" app.uniclipboard.Unic stable
       - uses: actions/upload-artifact@v4
         with:
           name: flatpak-${{ matrix.arch }}

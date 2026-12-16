@@ -313,6 +313,24 @@ func New(opts Options) *Coordinator {
 	}
 }
 
+// SetRegistrar replaces the shortcut registrar used for dynamic session
+// bindings (for example to disable portal shortcut churn on Wayland so
+// Floating Stack falls back to its clickable control bar).
+func (c *Coordinator) SetRegistrar(registrar ShortcutRegistrar) {
+	if registrar == nil {
+		registrar = mygoShortcutRegistrar{}
+	}
+	c.mu.Lock()
+	c.registrar = registrar
+	c.mu.Unlock()
+}
+
+func (c *Coordinator) currentRegistrar() ShortcutRegistrar {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.registrar
+}
+
 // SetRuntime attaches the native platform and clipboard applier once the
 // Helper UI runtime is ready.
 func (c *Coordinator) SetRuntime(platform quickpanel.Platform, clipboard ClipboardApplier) {
@@ -931,9 +949,10 @@ func (c *Coordinator) applyShortcuts() {
 	}
 
 	c.unregisterAllShortcuts()
+	registrar := c.currentRegistrar()
 	var added []string
 	for _, b := range desired {
-		if err := c.registrar.Register(b.key, b.fn); err != nil {
+		if err := registrar.Register(b.key, b.fn); err != nil {
 			c.unregisterKeys(added)
 			c.setShortcutsActive(false)
 			return
@@ -1005,8 +1024,9 @@ func (c *Coordinator) unregisterAllShortcuts() {
 }
 
 func (c *Coordinator) unregisterKeys(keys []string) {
+	registrar := c.currentRegistrar()
 	for _, key := range keys {
-		c.registrar.Unregister(key)
+		registrar.Unregister(key)
 	}
 }
 

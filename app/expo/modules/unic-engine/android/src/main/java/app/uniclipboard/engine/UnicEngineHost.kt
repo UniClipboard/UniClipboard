@@ -179,6 +179,7 @@ internal object UnicEngineHost {
   private var clipboardManager: ClipboardManager? = null
   private var clipListener: ClipboardManager.OnPrimaryClipChangedListener? = null
   private var screenReceiver: BroadcastReceiver? = null
+  private val screenStateLock = Any()
 
   private var observationEpoch: String = ""
   private var observationSequence: Long = 0L
@@ -261,7 +262,9 @@ internal object UnicEngineHost {
     ).also {
       shizukuController = it
       it.setForegroundState(isForeground)
-      it.setScreenInteractive(isScreenInteractive(app))
+      synchronized(screenStateLock) {
+        it.setScreenInteractive(isScreenInteractive(app))
+      }
       it.registerListeners()
     }
 
@@ -1822,10 +1825,10 @@ internal object UnicEngineHost {
     if (screenReceiver != null) return
     val receiver = object : BroadcastReceiver() {
       override fun onReceive(context: Context, intent: Intent) {
+        // The engine worker may be waiting for overlay focus during unlock.
         when (intent.action) {
-          Intent.ACTION_SCREEN_OFF -> applyScreenInteractiveState(interactive = false)
-          Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT ->
-            engineScope.launch { updateScreenInteractiveState(app) }
+          Intent.ACTION_SCREEN_OFF -> updateScreenInteractiveState(app, screenOff = true)
+          Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> updateScreenInteractiveState(app)
         }
       }
     }
@@ -1857,17 +1860,17 @@ internal object UnicEngineHost {
     }
   }
 
-  private fun applyScreenInteractiveState(interactive: Boolean) {
-    overlayController?.setScreenInteractive(interactive)
-    shizukuController?.setScreenInteractive(interactive)
-    resourceCollector?.recordStateSnapshot(screenState = if (interactive) "on" else "off")
+  private fun updateScreenInteractiveState(app: Context, screenOff: Boolean = false) {
+    // Startup runs on the engine worker and can overlap a screen-off broadcast.
+    synchronized(screenStateLock) {
+      val interactive = !screenOff && isScreenInteractive(app)
+      overlayController?.setScreenInteractive(interactive)
+      shizukuController?.setScreenInteractive(interactive)
+      resourceCollector?.recordStateSnapshot(screenState = if (interactive) "on" else "off")
+    }
     engineScope.launch {
       resourceCollector?.onStateTransition(engine)
     }
-  }
-
-  private fun updateScreenInteractiveState(app: Context) {
-    applyScreenInteractiveState(isScreenInteractive(app))
   }
 
   private fun isScreenInteractive(app: Context): Boolean {

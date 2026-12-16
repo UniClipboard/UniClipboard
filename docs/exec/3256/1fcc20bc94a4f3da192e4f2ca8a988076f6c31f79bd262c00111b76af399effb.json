@@ -1,0 +1,16 @@
+{
+  "issue": 3256,
+  "gate": 2,
+  "head": "6e5c34d990611fae097aa9786a479589a6601e29",
+  "base": "6e5c34d990611fae097aa9786a479589a6601e29",
+  "result": "blocked",
+  "time": "2026-12-16T12:10:43Z",
+  "environment": "iPhone 17 Pro simulator, iOS 26.5 zh-CN native Engine Release, isolated paired Windows 11 ARM64 headless receiver in Parallels (not original amd64).",
+  "harness": "agent-device 0.21.45, simctl recordVideo and accessibility snapshots, Windows CLI receive list. Single test PNG from Photos, displayed as an image on iOS and received as a file. Real sends, no relaunch.",
+  "execution": "Baseline reproduction. Before matrix: one import receipt and two diagnostic sends. Switch and card targeting failures, transient missing detail control and false direct-child tab assertion preserved separately. Formal sequence: all, cloud+LAN, LAN, P2P+LAN, P2P only. Five successful sends and five fresh matching-peer receipts. First four showed four accessible tabs, opened Settings and returned. Fifth: 1135 ms close to back request, then 695 ms to tree capture. Home visible without tab bar. Only detail-overflow remained actionable at 695 ms, at late check and 47 seconds. No Settings tap on failed case. Actual start intervals 1119-1140 and 636-728 ms on completed pairs, outside the 600 ms target. Stopped on first reproduction. 16 cases, slower and swipe checks outstanding. No root cause or fix claimed.",
+  "videoSha256": "085db6a0508656c2d4d0cccf861d62ce30eec34aa357989d1101d9f6c1087a53",
+  "eventSha256": "3dfdaa03f163f81a12c942c0da91c021193fd9ca4409c2bbb41e10b35fcea7f8",
+  "failureTreeSha256": "e9429aadfc796273badf4b75c72afdaad94142137d4a270e38b150a93c7dd05f",
+  "delayedImageSha256": "6012484db8e03966f3e4061f77d676eb26c055af4044567d8d0efd5fb49790e6",
+  "flowSha256": "42d868027fe74a96794f2ac7cee548bf1a5aa92058e530672f0a7ecb048e66ea"
+}

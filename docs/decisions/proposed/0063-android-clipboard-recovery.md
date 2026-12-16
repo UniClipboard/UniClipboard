@@ -45,6 +45,9 @@ addresses capture across app switches in the other direction.
    an unlocked interactive device, current authorization and independent
    evidence that reading is possible. A false `hasPrimaryClip()` alone
    cannot establish access. Record an empty observation before delivery.
+   Require reliable evidence that the observation stayed unchanged up to
+   the write. If observation was interrupted or a copy or clear occurred,
+   keep the receipt manual, even if the clipboard is empty again.
    Never use a non-empty clip first seen at write time to authorize its
    own replacement. Recheck the version immediately before writing and
    verify ownership on read-back. A competing copy between the check
@@ -77,6 +80,9 @@ safe conflict handling or support across devices.
 - Race a local copy and a clear against delivery and unlock. Include two
   senders, sharing and policy changes. An ambiguous read-back must never
   advance the applied baseline.
+- Start empty, copy locally, then clear before delivery. Even if both
+  snapshots are empty, the clear must win. Repeat with an observation gap
+  and verify that neither case causes an automatic write.
 - Repeat on stock Android and an OEM build. Use synthetic markers and
   record only outcomes, without clipboard contents or device identifiers.
 

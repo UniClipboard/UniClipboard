@@ -8,7 +8,7 @@ import (
 	"reflect"
 	"time"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
 type directoryCommand struct {
@@ -62,11 +62,11 @@ func (w *worker) directoryCommand(ctx context.Context, v directoryCommand) (any,
 		observed := false
 		for stageCtx.Err() == nil {
 			s, e := w.client.Submission(stageCtx, v.Key)
-			if e == nil && s.Stage == stage && s.Phase == engine.SubmissionProcessing {
+			if e == nil && s.Stage == stage && s.Phase == engineapi.SubmissionProcessing {
 				observed = true
 				break
 			}
-			if e == nil && s.Phase != engine.SubmissionProcessing {
+			if e == nil && s.Phase != engineapi.SubmissionProcessing {
 				break
 			}
 			select {
@@ -83,7 +83,7 @@ func (w *worker) directoryCommand(ctx context.Context, v directoryCommand) (any,
 			if err != nil {
 				return nil, err
 			}
-			if out.Result.Phase != engine.SubmissionCommitted {
+			if out.Result.Phase != engineapi.SubmissionCommitted {
 				return nil, fmt.Errorf("concurrent_text_not_committed")
 			}
 			return float64(time.Since(started)) / float64(time.Millisecond), nil
@@ -103,7 +103,7 @@ func (w *worker) directoryCommand(ctx context.Context, v directoryCommand) (any,
 				return nil, fmt.Errorf("changed_source_reported_success")
 			}
 			s, err := w.client.Submission(ctx, v.Key)
-			if err != nil || s.Error == nil || s.Error.Code != engine.CodeSourceChanged {
+			if err != nil || s.Error == nil || s.Error.Code != engineapi.CodeSourceChanged {
 				return nil, fmt.Errorf("changed_source_wrong_error")
 			}
 			return string(s.Error.Code), nil
@@ -185,7 +185,7 @@ func (w *worker) directoryCommand(ctx context.Context, v directoryCommand) (any,
 		if _, err = w.checkedCLI(ctx, "history", "export", string(rs[0].HistoryID), "--output", dir); err != nil {
 			return nil, err
 		}
-		if _, err = w.verifyDirectory(ctx, rs[0], dir); err != nil {
+		if _, err = w.verifyDirectory(rs[0], dir); err != nil {
 			return nil, err
 		}
 		repeated, err := w.cli(ctx, []string{"history", "export", string(rs[0].HistoryID), "--output", dir}, nil)
@@ -250,7 +250,7 @@ func (w *worker) directoryCommand(ctx context.Context, v directoryCommand) (any,
 		s, e := w.client.Submission(ctx, v.Key)
 		code := "cli_rejected_before_admission"
 		if e == nil {
-			if s.Phase != engine.SubmissionFailed {
+			if s.Phase != engineapi.SubmissionFailed {
 				return nil, fmt.Errorf("invalid_directory_committed")
 			}
 			if s.Error != nil {

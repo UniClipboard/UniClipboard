@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/uniclipboard/unic/engine/api"
 )
 
 func TestUnifiedIdentityIsCreatedOnceAndChecked(t *testing.T) {
@@ -31,7 +33,7 @@ func TestUnifiedIdentityIsCreatedOnceAndChecked(t *testing.T) {
 	if err := os.Remove(key); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := New(bg, opts); code(err) != CodeUnavailable {
+	if _, err := New(bg, opts); code(err) != api.CodeUnavailable {
 		t.Fatalf("missing key file: %v", err)
 	}
 	if _, err := os.Stat(key); !os.IsNotExist(err) {
@@ -45,7 +47,7 @@ func TestUnifiedIdentityIsCreatedOnceAndChecked(t *testing.T) {
 	if err := os.WriteFile(key, otherKey, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := New(bg, opts); code(err) != CodeIdentityMismatch {
+	if _, err := New(bg, opts); code(err) != api.CodeIdentityMismatch {
 		t.Fatalf("foreign key: %v", err)
 	}
 
@@ -53,7 +55,7 @@ func TestUnifiedIdentityIsCreatedOnceAndChecked(t *testing.T) {
 	if err := os.WriteFile(key, []byte("garbage"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := New(bg, opts); code(err) != CodeUnavailable {
+	if _, err := New(bg, opts); code(err) != api.CodeUnavailable {
 		t.Fatalf("damaged key: %v", err)
 	}
 	if b, _ := os.ReadFile(key); string(b) != "garbage" {

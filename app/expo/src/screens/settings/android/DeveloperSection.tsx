@@ -10,7 +10,9 @@ import {
 } from '@/engine/nativeModule';
 import { useMessageStore } from '@/stores/messageStore';
 import { SettingsSectionItem } from '../SettingsSectionItem';
+import { useTransportPolicy } from '../useTransportPolicy';
 import { SettingsListRow } from './SettingsListRow';
+import { SettingsSwitchRow } from './SettingsSwitchRow';
 
 const ICONS = {
   metrics: require('../../../assets/icons/analytics.xml'),
@@ -25,6 +27,7 @@ export const DeveloperSection = memo(function DeveloperSection() {
   const { t } = useTranslation();
   const colors = useMaterialColors();
   const showMessage = useMessageStore((s) => s.showMessage);
+  const transport = useTransportPolicy();
   const [snapshot, setSnapshot] = useState<SmoothnessSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -53,6 +56,94 @@ export const DeveloperSection = memo(function DeveloperSection() {
 
   return (
     <>
+      <SettingsSectionItem
+        variant="grouped"
+        title={t('settings:developerTransport.sectionTitle')}
+        footer={t('settings:developerTransport.footer')}
+      >
+        <SettingsListRow
+          key="transport-status"
+          testID="developer-transport-status"
+          icon={ICONS.terminal}
+          iconTone={transport.cloudDisabledWarning ? 'muted' : 'primary'}
+          tone={transport.cloudDisabledWarning ? 'warning' : 'default'}
+          title={t('settings:developerTransport.activeRoute')}
+          description={
+            transport.cloudDisabledWarning
+              ? t('settings:developerTransport.cloudDisabledHint')
+              : undefined
+          }
+          trailing={{
+            text: transport.summaryText,
+            color: transport.cloudDisabledWarning
+              ? colors.error
+              : transport.policy.enabled
+                ? colors.primary
+                : undefined,
+          }}
+        />
+        <SettingsSwitchRow
+          key="transport-enabled"
+          testID="developer-transport-enabled"
+          title={t('settings:developerTransport.enableTitle')}
+          description={t('settings:developerTransport.enableDescription')}
+          value={transport.policy.enabled}
+          disabled={!transport.available || transport.saving}
+          onValueChange={transport.setEnabled}
+        />
+        <SettingsSwitchRow
+          key="transport-p2p"
+          testID="developer-transport-p2p"
+          title={t('settings:developerTransport.p2pTitle')}
+          description={t('settings:developerTransport.p2pDescription')}
+          value={transport.policy.p2p}
+          disabled={
+            !transport.available ||
+            transport.saving ||
+            !transport.policy.enabled ||
+            (transport.policy.p2p && transport.selectedCount <= 1)
+          }
+          onValueChange={(next) => transport.setChannel('p2p', next)}
+        />
+        <SettingsSwitchRow
+          key="transport-cloud"
+          testID="developer-transport-cloud"
+          title={t('settings:developerTransport.cloudTitle')}
+          description={t('settings:developerTransport.cloudDescription')}
+          value={transport.policy.cloud}
+          disabled={
+            !transport.available ||
+            transport.saving ||
+            !transport.policy.enabled ||
+            (transport.policy.cloud && transport.selectedCount <= 1)
+          }
+          onValueChange={(next) => transport.setChannel('cloud', next)}
+        />
+        <SettingsSwitchRow
+          key="transport-lan"
+          testID="developer-transport-lan"
+          title={t('settings:developerTransport.lanDirectTitle')}
+          description={t('settings:developerTransport.lanDirectDescription')}
+          value={transport.policy.lan_direct}
+          disabled={
+            !transport.available ||
+            transport.saving ||
+            !transport.policy.enabled ||
+            (transport.policy.lan_direct && transport.selectedCount <= 1)
+          }
+          onValueChange={(next) => transport.setChannel('lan_direct', next)}
+        />
+        <SettingsListRow
+          key="transport-reset"
+          testID="developer-transport-reset"
+          icon={ICONS.refresh}
+          iconTone="muted"
+          title={t('settings:developerTransport.resetDefault')}
+          disabled={!transport.available || transport.saving || !transport.policy.enabled}
+          onPress={transport.resetDefault}
+        />
+      </SettingsSectionItem>
+
       <SettingsSectionItem
         variant="grouped"
         title={t('settings:developerSmoothness.sectionTitle')}

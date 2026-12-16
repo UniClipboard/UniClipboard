@@ -9,7 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/uniclipboard/unic/internal/directory"
+	"github.com/uniclipboard/unic/engine/api/directory"
 )
 
 // exportDirectory creates independent user-owned roots, including equal names.

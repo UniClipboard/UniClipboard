@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/relayserver"
 )
 
@@ -58,7 +59,7 @@ func TestExplicitSendPriorityAndRelayCatchupE2E(t *testing.T) {
 	receiverTransport.SetBlocked(true)
 	waitUntil(t, 5*time.Second, "sender P2P disconnected", func() bool {
 		devices, _ := sender.ListDevices(ctx)
-		return len(devices) == 1 && len(devices[0].Bindings) > 0 && devices[0].Bindings[0].Connection != engine.Connected
+		return len(devices) == 1 && len(devices[0].Bindings) > 0 && devices[0].Bindings[0].Connection != engineapi.Connected
 	})
 
 	waitGate := func(gate <-chan struct{}, description string) {
@@ -71,8 +72,8 @@ func TestExplicitSendPriorityAndRelayCatchupE2E(t *testing.T) {
 	}
 	capture := func(requestID, body string) engine.SubmissionResult {
 		t.Helper()
-		result, err := sender.CommitAutomaticText(ctx, engine.AutomaticTextRequest{
-			RequestID: engine.RequestID(requestID), Text: body,
+		result, err := sender.CommitAutomaticText(ctx, engineapi.AutomaticTextRequest{
+			RequestID: engineapi.RequestID(requestID), Text: body,
 		})
 		if err != nil || result.HistoryID == "" || result.OperationID == "" {
 			t.Fatalf("capture %q: %+v, %v", requestID, result, err)
@@ -81,8 +82,8 @@ func TestExplicitSendPriorityAndRelayCatchupE2E(t *testing.T) {
 	}
 	submit := func(body string) engine.SubmissionResult {
 		t.Helper()
-		lease, err := sender.ImportContent(ctx, engine.ContentInput{
-			Representations: []engine.RepresentationInput{{
+		lease, err := sender.ImportContent(ctx, engineapi.ContentInput{
+			Representations: []engineapi.RepresentationInput{{
 				MIME: engine.MimeText, Size: int64(len(body)), Reader: strings.NewReader(body),
 			}},
 		})
@@ -90,16 +91,16 @@ func TestExplicitSendPriorityAndRelayCatchupE2E(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer func() { _ = sender.ReleaseContent(ctx, lease.LeaseID) }()
-		result, err := sender.CommitContent(ctx, engine.CommitRequest{
-			RequestID: engine.RequestID(body), LeaseID: lease.LeaseID,
-			DeviceIDs: []engine.DeviceID{engine.DeviceID(receiverID)},
+		result, err := sender.CommitContent(ctx, engineapi.CommitRequest{
+			RequestID: engineapi.RequestID(body), LeaseID: lease.LeaseID,
+			DeviceIDs: []engineapi.DeviceID{engineapi.DeviceID(receiverID)},
 		})
 		if err != nil || result.OperationID == "" {
 			t.Fatalf("send %q: %+v, %v", body, result, err)
 		}
 		return result
 	}
-	waitTarget := func(result engine.SubmissionResult, want engine.TargetState, label string) engine.TargetStatus {
+	waitTarget := func(result engine.SubmissionResult, want engineapi.TargetState, label string) engine.TargetStatus {
 		t.Helper()
 		var target engine.TargetStatus
 		waitUntil(t, 5*time.Second, label, func() bool {
@@ -125,37 +126,37 @@ func TestExplicitSendPriorityAndRelayCatchupE2E(t *testing.T) {
 	waitGate(cleanupStarted, "sender cleanup request")
 
 	rejected := capture("automatic-while-explicit-queued", "automatic-while-explicit-queued")
-	waitTarget(rejected, engine.TargetSuperseded, "second automatic send superseded")
-	waitTarget(explicit, engine.TargetQueued, "explicit send remains queued")
+	waitTarget(rejected, engineapi.TargetSuperseded, "second automatic send superseded")
+	waitTarget(explicit, engineapi.TargetQueued, "explicit send remains queued")
 	close(releaseCleanup)
 
-	waitTarget(automatic, engine.TargetSuperseded, "first automatic send superseded")
-	target := waitTarget(explicit, engine.TargetSent, "explicit send delivered")
-	if target.ReceiptStage != engine.ReceiptStageRelayStored || target.TransportRoute != engine.RouteRelay {
+	waitTarget(automatic, engineapi.TargetSuperseded, "first automatic send superseded")
+	target := waitTarget(explicit, engineapi.TargetSent, "explicit send delivered")
+	if target.ReceiptStage != engineapi.ReceiptStageRelayStored || target.TransportRoute != engineapi.RouteRelay {
 		t.Fatalf("expected explicit committed to Relay, got %+v", target)
 	}
 	waitForHistoryText(t, receiver, senderID, explicitText, 1)
-	for _, id := range []engine.HistoryID{automatic.HistoryID, rejected.HistoryID} {
+	for _, id := range []engineapi.HistoryID{automatic.HistoryID, rejected.HistoryID} {
 		if _, err := sender.GetItem(ctx, id); err != nil {
 			t.Fatalf("automatic history %s: %v", id, err)
 		}
 	}
 	t.Log("cancelled the active automatic upload and preserved the queued explicit send and both local captures")
 
-	if err := receiver.SetRuntimeState(ctx, engine.RuntimeSuspended); err != nil {
+	if err := receiver.SetRuntimeState(ctx, engineapi.RuntimeSuspended); err != nil {
 		t.Fatal(err)
 	}
 	const offlineText = "stored-while-receiver-suspended"
-	target = waitTarget(submit(offlineText), engine.TargetSent, "offline send stored")
-	if target.ReceiptStage != engine.ReceiptStageRelayStored {
+	target = waitTarget(submit(offlineText), engineapi.TargetSent, "offline send stored")
+	if target.ReceiptStage != engineapi.ReceiptStageRelayStored {
 		t.Fatalf("expected offline Relay commit, got %+v", target)
 	}
-	if err := receiver.SetRuntimeState(ctx, engine.RuntimeActive); err != nil {
+	if err := receiver.SetRuntimeState(ctx, engineapi.RuntimeActive); err != nil {
 		t.Fatal(err)
 	}
 	waitForHistoryText(t, receiver, senderID, offlineText, 2)
 	received, err := receiver.ListReceived(ctx)
-	if err != nil || len(received) != 2 || received[0].DeliveryMode != engine.DeliveryCatchup {
+	if err != nil || len(received) != 2 || received[0].DeliveryMode != engineapi.DeliveryCatchup {
 		t.Fatalf("expected latest receipt from mailbox catch-up, got %+v, %v", received, err)
 	}
 	t.Log("published the offline send as catchup after receiver resume")
@@ -170,7 +171,7 @@ func TestExplicitSendPriorityAndRelayCatchupE2E(t *testing.T) {
 	}
 	waitUntil(t, 5*time.Second, "P2P reconnect before automatic body", func() bool {
 		devices, _ := sender.ListDevices(ctx)
-		return len(devices) == 1 && len(devices[0].Bindings) > 0 && devices[0].Bindings[0].Connection == engine.Connected
+		return len(devices) == 1 && len(devices[0].Bindings) > 0 && devices[0].Bindings[0].Connection == engineapi.Connected
 	})
 	senderTransport.dialBlocked.Store(true)
 	receiverTransport.dialBlocked.Store(true)
@@ -187,24 +188,24 @@ func TestExplicitSendPriorityAndRelayCatchupE2E(t *testing.T) {
 	})
 	directAutomatic := capture("automatic-p2p-body", strings.Repeat("p2p-body", 8192))
 	waitGate(bodyStarted, "automatic P2P body started")
-	if active := waitTarget(directAutomatic, engine.TargetSending, "automatic send uses P2P"); active.TransportRoute != engine.RouteP2P {
+	if active := waitTarget(directAutomatic, engineapi.TargetSending, "automatic send uses P2P"); active.TransportRoute != engineapi.RouteP2P {
 		t.Fatalf("expected active automatic send over P2P, got %+v", active)
 	}
 
 	const recoveredExplicit = "explicit-recovers-after-p2p-cancel"
 	afterDisconnect := submit(recoveredExplicit)
-	target = waitTarget(afterDisconnect, engine.TargetQueued, "explicit queued behind the automatic send")
+	target = waitTarget(afterDisconnect, engineapi.TargetQueued, "explicit queued behind the automatic send")
 	if target.TransportRoute != "" {
 		t.Fatalf("expected route selection to wait for the explicit send slot, got %+v", target)
 	}
 	waitUntil(t, 5*time.Second, "preempted body closes the P2P session", func() bool {
 		devices, _ := sender.ListDevices(ctx)
-		return len(devices) == 1 && len(devices[0].Bindings) > 0 && devices[0].Bindings[0].Connection != engine.Connected
+		return len(devices) == 1 && len(devices[0].Bindings) > 0 && devices[0].Bindings[0].Connection != engineapi.Connected
 	})
 	resumeBody()
-	waitTarget(directAutomatic, engine.TargetSuperseded, "P2P automatic send superseded")
-	target = waitTarget(afterDisconnect, engine.TargetSent, "explicit recovered with Relay")
-	if target.TransportRoute != engine.RouteRelay || target.ReceiptStage != engine.ReceiptStageRelayStored {
+	waitTarget(directAutomatic, engineapi.TargetSuperseded, "P2P automatic send superseded")
+	target = waitTarget(afterDisconnect, engineapi.TargetSent, "explicit recovered with Relay")
+	if target.TransportRoute != engineapi.RouteRelay || target.ReceiptStage != engineapi.ReceiptStageRelayStored {
 		t.Fatalf("expected explicit Relay receipt after session cancellation, got %+v", target)
 	}
 	// The cancelled P2P receive can hold the slot for five idle seconds.

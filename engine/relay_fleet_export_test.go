@@ -7,6 +7,6 @@ func ConfigureRelayForTest(opts *Options, configure func(*relayclient.Config)) {
 }
 
 func RelayRouteOriginForTest(e *Engine, peerID string) string {
-	route, _ := e.st.RelayRoute(peerID)
+	route, _ := e.deliv.Relay.RelayRoute(peerID)
 	return route.RelayOrigin
 }

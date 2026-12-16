@@ -358,15 +358,20 @@ interface TransferProgressStore {
   dismissTransfer: () => void;
 }
 
-function sameJobTarget(
+// Results belong to the sheet that started the send. Only ongoing transfers
+// follow the same history item into a new sheet.
+export function transferSlotsForSheet(
   current: ActiveTransferJob | null,
-  item?: ClipboardItem,
+  historyID?: string,
   sendSession?: SendSession,
-): boolean {
-  if (!current) return false;
-  if (sendSession && current.sendSession === sendSession) return true;
-  if (item && current.item?.profileHash === item.profileHash) return true;
-  return false;
+): ActiveTransferJob["slots"] | undefined {
+  if (!current) return;
+  if (sendSession && current.sendSession === sendSession) return current.slots;
+  if (!historyID || current.item?.profileHash !== historyID) return;
+  const active = Object.entries(current.slots).filter(([id, slot]) =>
+    ACTIVE_TRANSFER_PHASES.has(derivePeerPhase(id, slot, current.operations)),
+  );
+  return active.length ? Object.fromEntries(active) : undefined;
 }
 
 export const useTransferProgressStore = create<TransferProgressStore>((set, get) => ({
@@ -376,8 +381,8 @@ export const useTransferProgressStore = create<TransferProgressStore>((set, get)
   beginSubmitting: ({ deviceIds, title, kind, size, item, draftText, sendSession, deviceSession }) => {
     if (deviceIds.length === 0) return;
     set((state) => {
-      const reuse = sameJobTarget(state.job, item, sendSession);
-      const baseSlots = reuse && state.job ? { ...state.job.slots } : {};
+      const reuse = transferSlotsForSheet(state.job, item?.profileHash, sendSession);
+      const baseSlots = { ...reuse };
       for (const id of deviceIds) {
         baseSlots[id] = {
           submitting: true,
@@ -431,8 +436,8 @@ export const useTransferProgressStore = create<TransferProgressStore>((set, get)
     if (effectiveIds.length === 0) return;
 
     set((state) => {
-      const reuse = sameJobTarget(state.job, item, sendSession);
-      const nextSlots = reuse && state.job ? { ...state.job.slots } : {};
+      const reuse = transferSlotsForSheet(state.job, item?.profileHash, sendSession);
+      const nextSlots = { ...reuse };
       for (const id of effectiveIds) {
         nextSlots[id] = {
           opID,

@@ -20,7 +20,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
@@ -43,7 +43,7 @@ func TestHistoryHighlightTermsCoverage(t *testing.T) {
 	v := entry{
 		title:      shortText(longPreview, 90),
 		preview:    longPreview,
-		highlights: []engine.HistorySearchRange{{Start: 100, End: 113}},
+		highlights: []engineapi.HistorySearchRange{{Start: 100, End: 113}},
 	}
 	terms := d.historyHighlightTerms(v)
 	if len(terms) != 1 || terms[0] != "TargetKeyword" {
@@ -148,7 +148,7 @@ func TestProgressiveDetailAndHighlightViews(t *testing.T) {
 			{
 				id: "txt-long", kind: desktopkit.KindText, title: "Desktop Alpha release checklist",
 				preview: longText, date: "今天 18:20", source: "local",
-				highlights: []engine.HistorySearchRange{{Start: 14, End: 21}},
+				highlights: []engineapi.HistorySearchRange{{Start: 14, End: 21}},
 			},
 			{
 				id: "img-up", kind: desktopkit.KindImage, title: "release_spec.png",
@@ -252,7 +252,7 @@ func TestQuickPanelDebouncePreservesRows(t *testing.T) {
 	// Verify qpMarkedSpans uses live query while staleQuery is true.
 	entryWithOldSpans := qpEntry{
 		title:      "docker compose up",
-		highlights: []engine.HistorySearchRange{{Start: 7, End: 14}}, // old span for "compose"
+		highlights: []engineapi.HistorySearchRange{{Start: 7, End: 14}}, // old span for "compose"
 	}
 	spans := qpMarkedSpans(entryWithOldSpans, "docker", false, true, s.RGB(20, 20, 20), s.RGB(100, 100, 100))
 	if len(spans) != 2 || spans[0].Text != "docker" || s.Resolve(spans[0].Style).Background() == (s.Color{}) || spans[1].Text != " compose up" || s.Resolve(spans[1].Style).Background() != (s.Color{}) {
@@ -286,7 +286,7 @@ func TestSelectionContinuityVsScopeSwitch(t *testing.T) {
 				CreatedAt: time.Now().UnixMilli(),
 				Tags:      tags,
 			},
-			Preview: engine.HistorySearchPreview{Text: text},
+			Preview: engineapi.HistorySearchPreview{Text: text},
 		}
 	}
 
@@ -310,7 +310,7 @@ func TestSelectionContinuityVsScopeSwitch(t *testing.T) {
 		<-r.Context().Done()
 	})
 	mux.HandleFunc("POST /v1/history/search/counts", func(w http.ResponseWriter, r *http.Request) {
-		var req engine.HistorySearchCountsRequest
+		var req engineapi.HistorySearchCountsRequest
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		counts := make([]uint64, len(req.Queries))
 		_ = json.NewEncoder(w).Encode(map[string]any{"counts": counts})
@@ -322,7 +322,7 @@ func TestSelectionContinuityVsScopeSwitch(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(api.HistoryPage{Items: []api.HistoryItem{}, Revision: 1})
 	})
 	mux.HandleFunc("POST /v1/history/search", func(w http.ResponseWriter, r *http.Request) {
-		var req engine.HistorySearchRequest
+		var req engineapi.HistorySearchRequest
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		q := req.Query
 		var hits []api.HistorySearchHit
@@ -469,14 +469,14 @@ func makeEvidenceEntries(fullImg, thumbImg *ui.Bitmap) []entry {
 			id: "e1", kind: desktopkit.KindText, title: "Desktop Alpha build 4 release checklist",
 			preview: longText, text: longFull, date: "今天 18:24", source: "local",
 			sourceAppName: "Cursor", pinned: true, tags: []string{"work"}, size: "268 字符",
-			highlights: []engine.HistorySearchRange{{Start: 22, End: 29}},
+			highlights: []engineapi.HistorySearchRange{{Start: 22, End: 29}},
 		},
 		{
 			id: "e2", kind: desktopkit.KindCode, title: "docker compose up -d --build && go test -race ./app/desktop/...",
 			preview: "docker compose up -d --build && go test -race ./app/desktop/... -run Release",
 			text:    "# Verify release build & desktop smoothness tests\ndocker compose up -d --build\ngo test -race ./app/desktop/internal/desktopui -run TestSelectionContinuity",
 			date:    "今天 18:10", source: "local", sourceAppName: "WezTerm", tags: []string{"work"}, size: "152 字符",
-			highlights: []engine.HistorySearchRange{{Start: 69, End: 76}},
+			highlights: []engineapi.HistorySearchRange{{Start: 69, End: 76}},
 		},
 		{
 			id: "e3", kind: desktopkit.KindImage, title: "BoardUI_Release_Spec.png",
@@ -828,7 +828,7 @@ func TestSearchScrollsToTop(t *testing.T) {
 				Revision:  1,
 				CreatedAt: createdAt,
 			},
-			Preview: engine.HistorySearchPreview{Text: text},
+			Preview: engineapi.HistorySearchPreview{Text: text},
 		}
 		allHits = append(allHits, h)
 		if matchRun {
@@ -881,7 +881,7 @@ func TestSearchScrollsToTop(t *testing.T) {
 				<-r.Context().Done()
 			})
 			mux.HandleFunc("POST /v1/history/search/counts", func(w http.ResponseWriter, r *http.Request) {
-				var req engine.HistorySearchCountsRequest
+				var req engineapi.HistorySearchCountsRequest
 				_ = json.NewDecoder(r.Body).Decode(&req)
 				_ = json.NewEncoder(w).Encode(map[string]any{"counts": make([]uint64, len(req.Queries))})
 			})
@@ -892,7 +892,7 @@ func TestSearchScrollsToTop(t *testing.T) {
 				_ = json.NewEncoder(w).Encode(api.HistoryPage{Items: []api.HistoryItem{}, Revision: 1})
 			})
 			mux.HandleFunc("POST /v1/history/search", func(w http.ResponseWriter, r *http.Request) {
-				var req engine.HistorySearchRequest
+				var req engineapi.HistorySearchRequest
 				_ = json.NewDecoder(r.Body).Decode(&req)
 				hits := allHits
 				if len(req.Query.TextTerms) > 0 {

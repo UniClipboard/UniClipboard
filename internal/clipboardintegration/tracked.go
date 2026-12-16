@@ -40,7 +40,7 @@ func (b *TrackedBoard) SupportsOriginalImages() bool    { return supportsOrigina
 func (b *TrackedBoard) SupportsOriginalImageRead() bool { return supportsOriginalImageRead(b.board) }
 
 func (b *TrackedBoard) HasCopyID() bool {
-	native, ok := b.board.(copyIDBoard)
+	native, ok := b.board.(copyIdentity)
 	return ok && native.HasCopyID()
 }
 

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
@@ -68,7 +69,7 @@ func TestLocalOnlyMergeSubmitAndPanelApplySkipsSyncAndCue(t *testing.T) {
 	n, err := Open(ctx, Options{
 		Dir:      dir,
 		Settings: config.Static(cfg),
-		Plugins:  []engine.PluginInstance{{Plugin: &testCueURLPlugin{}}},
+		Plugins:  []engineapi.PluginInstance{{Plugin: &testCueURLPlugin{}}},
 	})
 	if err != nil {
 		t.Fatalf("Open: %v", err)
@@ -97,8 +98,8 @@ func TestLocalOnlyMergeSubmitAndPanelApplySkipsSyncAndCue(t *testing.T) {
 	if res.HistoryID == "" {
 		t.Fatal("expected non-empty HistoryID")
 	}
-	if res.SyncDisposition != engine.SyncNotRequested {
-		t.Fatalf("SyncDisposition = %q, want %q", res.SyncDisposition, engine.SyncNotRequested)
+	if res.SyncDisposition != engineapi.SyncNotRequested {
+		t.Fatalf("SyncDisposition = %q, want %q", res.SyncDisposition, engineapi.SyncNotRequested)
 	}
 
 	// Apply with LocalOnly=true, Plain=true must be rejected before creating any plain-text Action history.
@@ -128,7 +129,7 @@ func TestLocalOnlyMergeSubmitAndPanelApplySkipsSyncAndCue(t *testing.T) {
 		ServiceID: grant.ServiceID,
 		RequestID: "panel-merge-apply-1",
 		Token:     grant.Token,
-		Outcome:   string(engine.ApplyOutcomeApplied),
+		Outcome:   string(engineapi.ApplyOutcomeApplied),
 		ReadBack:  &grant.Snapshot,
 	})
 	if err != nil {
@@ -181,7 +182,7 @@ func TestLocalOnlyMergeSubmitAndPanelApplySkipsSyncAndCue(t *testing.T) {
 		ServiceID: normalGrant.ServiceID,
 		RequestID: "panel-normal-apply-1",
 		Token:     normalGrant.Token,
-		Outcome:   string(engine.ApplyOutcomeApplied),
+		Outcome:   string(engineapi.ApplyOutcomeApplied),
 		ReadBack:  &normalGrant.Snapshot,
 	})
 	if err != nil {

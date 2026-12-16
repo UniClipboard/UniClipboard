@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/plugin"
 )
@@ -16,13 +17,13 @@ import (
 const uppercaseAction = "demo.text-tools/uppercase"
 
 func (s *Server) registerOperations() {
-	s.mux.HandleFunc("GET /v1/capabilities", readOnly(func() engine.Capabilities {
+	s.mux.HandleFunc("GET /v1/capabilities", readOnly(func() engineapi.Capabilities {
 		formats := []string{"text/plain", "text/html", "image/png"}
-		host := engine.HostCapabilities{ReadFormats: formats, WriteFormats: formats, ReadFiles: true, WriteFiles: true, Apply: engine.AbilityAvailable}
-		return engine.Capabilities{Host: host, Effective: host, CoreFormats: formats}
+		host := engineapi.HostCapabilities{ReadFormats: formats, WriteFormats: formats, ReadFiles: true, WriteFiles: true, Apply: engineapi.AbilityAvailable}
+		return engineapi.Capabilities{Host: host, Effective: host, CoreFormats: formats}
 	}))
 	s.mux.HandleFunc("GET /v1/operations", s.listOperations)
-	s.mux.HandleFunc("GET /v1/received", readOnly(func() []engine.ReceivedContent { return []engine.ReceivedContent{} }))
+	s.mux.HandleFunc("GET /v1/received", readOnly(func() []engineapi.ReceivedContent { return []engineapi.ReceivedContent{} }))
 	s.mux.HandleFunc("GET /v1/operations/{id}", s.operation)
 	s.mux.HandleFunc("POST /v1/operations/{id}/discard", s.discardOperation)
 	s.mux.HandleFunc("GET /v1/actions", readOnly(func() []api.Action {
@@ -42,7 +43,7 @@ func (s *Server) submit(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
-	if previous, ok := s.submissions[engine.RequestID(in.RequestID)]; ok {
+	if previous, ok := s.submissions[engineapi.RequestID(in.RequestID)]; ok {
 		reply(w, previous)
 		return
 	}
@@ -75,18 +76,18 @@ func (s *Server) sendHistory(w http.ResponseWriter, in api.SubmitInput) {
 	result := s.commit(in.RequestID, in.HistoryID)
 	if !in.LocalOnly {
 		now := time.Now().UnixMilli()
-		result.OperationID = engine.OperationID(fmt.Sprintf("demo-send-%d", s.nextID))
-		result.SyncDisposition = engine.SyncQueued
+		result.OperationID = engineapi.OperationID(fmt.Sprintf("demo-send-%d", s.nextID))
+		result.SyncDisposition = engineapi.SyncQueued
 		targets := make([]engine.TargetStatus, 0, len(in.DeviceIDs))
 		for _, id := range in.DeviceIDs {
 			targets = append(targets, engine.TargetStatus{
-				PeerID: engine.DeviceID(id), TargetKind: engine.TargetDevice, TargetID: id, State: engine.TargetSent,
+				PeerID: engineapi.DeviceID(id), TargetKind: engineapi.TargetDevice, TargetID: id, State: engineapi.TargetSent,
 			})
 		}
 		s.operations = append(s.operations, engine.Operation{
-			ID: result.OperationID, RequestID: result.RequestID, Kind: engine.OperationSend,
-			HistoryID: result.HistoryID, CreatedAtMs: now, UpdatedAtMs: now, Phase: engine.PhaseCompleted,
-			Targets: targets, Outcome: engine.OutcomeSuccess,
+			ID: result.OperationID, RequestID: result.RequestID, Kind: engineapi.OperationSend,
+			HistoryID: result.HistoryID, CreatedAtMs: now, UpdatedAtMs: now, Phase: engineapi.PhaseCompleted,
+			Targets: targets, Outcome: engineapi.OutcomeSuccess,
 		})
 		s.submissions[result.RequestID] = result
 		s.changed("operations", "")
@@ -110,9 +111,9 @@ func (s *Server) addText(text, origin, pluginID string) api.HistoryItem {
 
 func (s *Server) commit(request, historyID string) engine.SubmissionResult {
 	s.nextID++
-	id := engine.RequestID(cmp.Or(request, fmt.Sprintf("demo-request-%d", s.nextID)))
+	id := engineapi.RequestID(cmp.Or(request, fmt.Sprintf("demo-request-%d", s.nextID)))
 	result := engine.SubmissionResult{
-		RequestID: id, HistoryID: engine.HistoryID(historyID), Phase: engine.SubmissionCommitted, SyncDisposition: engine.SyncNotRequested,
+		RequestID: id, HistoryID: engineapi.HistoryID(historyID), Phase: engineapi.SubmissionCommitted, SyncDisposition: engineapi.SyncNotRequested,
 	}
 	s.submissions[id] = result
 	return result
@@ -127,7 +128,7 @@ func (s *Server) runAction(w http.ResponseWriter, r *http.Request, row *record) 
 		fail(w, http.StatusBadRequest, "demo action unavailable for this item")
 		return
 	}
-	if previous, ok := s.submissions[engine.RequestID(input.RequestID)]; ok {
+	if previous, ok := s.submissions[engineapi.RequestID(input.RequestID)]; ok {
 		for _, saved := range s.history {
 			if saved.item.ID == string(previous.HistoryID) {
 				reply(w, api.ActionOutput{Item: saved.item, Submission: previous, Applied: input.Apply})
@@ -166,7 +167,7 @@ func (s *Server) operation(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) submission(w http.ResponseWriter, r *http.Request) {
-	if out, ok := s.submissions[engine.RequestID(r.PathValue("id"))]; ok {
+	if out, ok := s.submissions[engineapi.RequestID(r.PathValue("id"))]; ok {
 		reply(w, out)
 		return
 	}
@@ -174,7 +175,7 @@ func (s *Server) submission(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) discardOperation(w http.ResponseWriter, r *http.Request) {
-	id := engine.OperationID(r.PathValue("id"))
+	id := engineapi.OperationID(r.PathValue("id"))
 	for i, op := range s.operations {
 		if op.ID == id {
 			s.operations = slices.Delete(s.operations, i, i+1)
@@ -195,23 +196,23 @@ func (s *Server) SeedDemoTransfers(failedOnly bool) {
 	now := time.Now()
 	ms := func(d time.Duration) int64 { return now.Add(d).UnixMilli() }
 
-	pickHistory := func(wantKinds []string, used map[string]bool, fallback string) engine.HistoryID {
+	pickHistory := func(wantKinds []string, used map[string]bool, fallback string) engineapi.HistoryID {
 		for _, rec := range s.history {
 			if used[rec.item.ID] {
 				continue
 			}
 			if slices.Contains(wantKinds, rec.item.Kind) {
 				used[rec.item.ID] = true
-				return engine.HistoryID(rec.item.ID)
+				return engineapi.HistoryID(rec.item.ID)
 			}
 		}
 		for _, rec := range s.history {
 			if !used[rec.item.ID] {
 				used[rec.item.ID] = true
-				return engine.HistoryID(rec.item.ID)
+				return engineapi.HistoryID(rec.item.ID)
 			}
 		}
-		return engine.HistoryID(fallback)
+		return engineapi.HistoryID(fallback)
 	}
 	used := map[string]bool{}
 	filesID := pickHistory([]string{"directory", "files", "file"}, used, "files")
@@ -223,110 +224,110 @@ func (s *Server) SeedDemoTransfers(failedOnly bool) {
 	s.operations = []engine.Operation{
 		// 1. Active multi-device LAN send (progress bar + compact device chips).
 		{
-			ID: "demo-op-send-active", RequestID: "demo-req-send-active", Kind: engine.OperationSend,
+			ID: "demo-op-send-active", RequestID: "demo-req-send-active", Kind: engineapi.OperationSend,
 			HistoryID: filesID, CreatedAtMs: ms(-18 * time.Second), UpdatedAtMs: ms(-2 * time.Second),
-			Phase: engine.PhaseSending,
+			Phase: engineapi.PhaseSending,
 			Targets: []engine.TargetStatus{
 				{
-					BackendID: engine.BackendTailcat, PeerID: "windows", TargetKind: engine.TargetDevice, TargetID: "windows",
-					State: engine.TargetSent, ReceiptStage: engine.ReceiptStageRemoteReceived, TransportRoute: engine.RouteLANDirect,
-					Progress: &engine.TransferProgress{BytesSent: 184 << 20, TotalBytes: 184 << 20, PartCount: 3},
+					BackendID: engineapi.BackendTailcat, PeerID: "windows", TargetKind: engineapi.TargetDevice, TargetID: "windows",
+					State: engineapi.TargetSent, ReceiptStage: engineapi.ReceiptStageRemoteReceived, TransportRoute: engineapi.RouteLANDirect,
+					Progress: &engineapi.TransferProgress{BytesSent: 184 << 20, TotalBytes: 184 << 20, PartCount: 3},
 				},
 				{
-					BackendID: engine.BackendTailcat, PeerID: "linux", TargetKind: engine.TargetDevice, TargetID: "linux",
-					State: engine.TargetSending, TransportRoute: engine.RouteLANDirect,
-					Progress: &engine.TransferProgress{BytesSent: 114 << 20, TotalBytes: 184 << 20, PartCount: 3},
+					BackendID: engineapi.BackendTailcat, PeerID: "linux", TargetKind: engineapi.TargetDevice, TargetID: "linux",
+					State: engineapi.TargetSending, TransportRoute: engineapi.RouteLANDirect,
+					Progress: &engineapi.TransferProgress{BytesSent: 114 << 20, TotalBytes: 184 << 20, PartCount: 3},
 				},
 			},
 		},
 		// 2. Active receive (bidirectional concurrent transfer -> shows "全部取消" footer).
 		{
-			ID: "demo-op-recv-active", RequestID: "demo-req-recv-active", Kind: engine.OperationReceive,
+			ID: "demo-op-recv-active", RequestID: "demo-req-recv-active", Kind: engineapi.OperationReceive,
 			CreatedAtMs: ms(-12 * time.Second), UpdatedAtMs: ms(-1 * time.Second),
-			Phase: engine.PhaseReceiving,
-			Receive: &engine.ReceiveOperation{
-				BackendID: engine.BackendTailcat, PeerID: "windows", State: engine.ReceiveReceiving,
-				ContentKind: "image", FileCount: 6, TransportRoute: engine.RouteLANDirect,
-				Progress: engine.ReceiveProgress{BytesReceived: 31 << 20, TotalBytes: 42 << 20, PartCount: 6},
+			Phase: engineapi.PhaseReceiving,
+			Receive: &engineapi.ReceiveOperation{
+				BackendID: engineapi.BackendTailcat, PeerID: "windows", State: engineapi.ReceiveReceiving,
+				ContentKind: "image", FileCount: 6, TransportRoute: engineapi.RouteLANDirect,
+				Progress: engineapi.ReceiveProgress{BytesReceived: 31 << 20, TotalBytes: 42 << 20, PartCount: 6},
 			},
 		},
 		// 3. Partial undelivered (warm amber dot + 1-line summary + expandable device breakdown + Resend).
 		{
-			ID: failedID, RequestID: "demo-req-send-partial", Kind: engine.OperationSend,
+			ID: failedID, RequestID: "demo-req-send-partial", Kind: engineapi.OperationSend,
 			HistoryID: imageID, CreatedAtMs: ms(-2 * time.Minute), UpdatedAtMs: ms(-2 * time.Minute),
-			Phase: engine.PhaseCompleted, Outcome: engine.OutcomeFailed,
+			Phase: engineapi.PhaseCompleted, Outcome: engineapi.OutcomeFailed,
 			Targets: []engine.TargetStatus{
 				{
-					BackendID: engine.BackendTailcat, PeerID: "windows", TargetKind: engine.TargetDevice, TargetID: "windows",
-					State: engine.TargetSent, ReceiptStage: engine.ReceiptStageRemoteReceived,
+					BackendID: engineapi.BackendTailcat, PeerID: "windows", TargetKind: engineapi.TargetDevice, TargetID: "windows",
+					State: engineapi.TargetSent, ReceiptStage: engineapi.ReceiptStageRemoteReceived,
 				},
 				{
-					BackendID: engine.BackendTailcat, PeerID: "linux", TargetKind: engine.TargetDevice, TargetID: "linux",
-					State: engine.TargetFailed, Error: &engine.Error{Code: engine.CodeTimeout},
+					BackendID: engineapi.BackendTailcat, PeerID: "linux", TargetKind: engineapi.TargetDevice, TargetID: "linux",
+					State: engineapi.TargetFailed, Error: &engine.Error{Code: engineapi.CodeTimeout},
 				},
 				{
-					BackendID: engine.BackendTailcat, PeerID: "phone", TargetKind: engine.TargetDevice, TargetID: "phone",
-					State: engine.TargetFailed, Error: &engine.Error{Code: engine.CodeUnavailable},
+					BackendID: engineapi.BackendTailcat, PeerID: "phone", TargetKind: engineapi.TargetDevice, TargetID: "phone",
+					State: engineapi.TargetFailed, Error: &engine.Error{Code: engineapi.CodeUnavailable},
 				},
 			},
 		},
 		// 4. Receive interrupted (warm amber dot + calm message).
 		{
-			ID: "demo-op-recv-failed", RequestID: "demo-req-recv-failed", Kind: engine.OperationReceive,
+			ID: "demo-op-recv-failed", RequestID: "demo-req-recv-failed", Kind: engineapi.OperationReceive,
 			CreatedAtMs: ms(-4 * time.Minute), UpdatedAtMs: ms(-4 * time.Minute),
-			Phase: engine.PhaseCompleted, Outcome: engine.OutcomeFailed,
-			Error: &engine.Error{Code: engine.CodeTimeout},
-			Receive: &engine.ReceiveOperation{
-				BackendID: engine.BackendTailcat, PeerID: "linux", State: engine.ReceiveFailed,
+			Phase: engineapi.PhaseCompleted, Outcome: engineapi.OutcomeFailed,
+			Error: &engine.Error{Code: engineapi.CodeTimeout},
+			Receive: &engineapi.ReceiveOperation{
+				BackendID: engineapi.BackendTailcat, PeerID: "linux", State: engineapi.ReceiveFailed,
 				ContentKind: "file", FileCount: 1,
-				Progress: engine.ReceiveProgress{BytesReceived: 12 << 20, TotalBytes: 32 << 20, PartCount: 1},
+				Progress: engineapi.ReceiveProgress{BytesReceived: 12 << 20, TotalBytes: 32 << 20, PartCount: 1},
 			},
 		},
 		// 5. Expected skip: offline + sync paused (pure neutral gray, zero alarm dot).
 		{
-			ID: "demo-op-send-skipped", RequestID: "demo-req-send-skipped", Kind: engine.OperationSend,
+			ID: "demo-op-send-skipped", RequestID: "demo-req-send-skipped", Kind: engineapi.OperationSend,
 			HistoryID: codeID, CreatedAtMs: ms(-6 * time.Minute), UpdatedAtMs: ms(-6 * time.Minute),
-			Phase: engine.PhaseCompleted, Outcome: engine.OutcomeFailed,
+			Phase: engineapi.PhaseCompleted, Outcome: engineapi.OutcomeFailed,
 			Targets: []engine.TargetStatus{
 				{
-					BackendID: engine.BackendTailcat, PeerID: "windows", TargetKind: engine.TargetDevice, TargetID: "windows",
-					State: engine.TargetSent, ReceiptStage: engine.ReceiptStageRemoteReceived,
+					BackendID: engineapi.BackendTailcat, PeerID: "windows", TargetKind: engineapi.TargetDevice, TargetID: "windows",
+					State: engineapi.TargetSent, ReceiptStage: engineapi.ReceiptStageRemoteReceived,
 				},
 				{
-					BackendID: engine.BackendTailcat, PeerID: "phone", TargetKind: engine.TargetDevice, TargetID: "phone",
-					State: engine.TargetFailed, Error: &engine.Error{Code: engine.CodeUnavailable},
+					BackendID: engineapi.BackendTailcat, PeerID: "phone", TargetKind: engineapi.TargetDevice, TargetID: "phone",
+					State: engineapi.TargetFailed, Error: &engine.Error{Code: engineapi.CodeUnavailable},
 				},
 				{
-					BackendID: engine.BackendTailcat, PeerID: "spare", TargetKind: engine.TargetDevice, TargetID: "spare",
-					State: engine.TargetFailed, Error: &engine.Error{Code: engine.CodeSyncDisabled},
+					BackendID: engineapi.BackendTailcat, PeerID: "spare", TargetKind: engineapi.TargetDevice, TargetID: "spare",
+					State: engineapi.TargetFailed, Error: &engine.Error{Code: engineapi.CodeSyncDisabled},
 				},
 			},
 		},
 		// 6. Expected skip: superseded by newer clipboard copy (pure neutral gray).
 		{
-			ID: "demo-op-send-superseded", RequestID: "demo-req-send-superseded", Kind: engine.OperationSend,
+			ID: "demo-op-send-superseded", RequestID: "demo-req-send-superseded", Kind: engineapi.OperationSend,
 			HistoryID: textID, CreatedAtMs: ms(-7 * time.Minute), UpdatedAtMs: ms(-7 * time.Minute),
-			Phase: engine.PhaseCompleted, Outcome: engine.OutcomeSuccess,
+			Phase: engineapi.PhaseCompleted, Outcome: engineapi.OutcomeSuccess,
 			Targets: []engine.TargetStatus{
 				{
-					BackendID: engine.BackendTailcat, PeerID: "linux", TargetKind: engine.TargetDevice, TargetID: "linux",
-					State: engine.TargetSuperseded,
+					BackendID: engineapi.BackendTailcat, PeerID: "linux", TargetKind: engineapi.TargetDevice, TargetID: "linux",
+					State: engineapi.TargetSuperseded,
 				},
 			},
 		},
 		// 7. All delivered (quiet green dot + concise summary).
 		{
-			ID: "demo-op-send-done", RequestID: "demo-req-send-done", Kind: engine.OperationSend,
+			ID: "demo-op-send-done", RequestID: "demo-req-send-done", Kind: engineapi.OperationSend,
 			HistoryID: noteID, CreatedAtMs: ms(-9 * time.Minute), UpdatedAtMs: ms(-9 * time.Minute),
-			Phase: engine.PhaseCompleted, Outcome: engine.OutcomeSuccess,
+			Phase: engineapi.PhaseCompleted, Outcome: engineapi.OutcomeSuccess,
 			Targets: []engine.TargetStatus{
 				{
-					BackendID: engine.BackendTailcat, PeerID: "windows", TargetKind: engine.TargetDevice, TargetID: "windows",
-					State: engine.TargetSent, ReceiptStage: engine.ReceiptStageRemoteReceived,
+					BackendID: engineapi.BackendTailcat, PeerID: "windows", TargetKind: engineapi.TargetDevice, TargetID: "windows",
+					State: engineapi.TargetSent, ReceiptStage: engineapi.ReceiptStageRemoteReceived,
 				},
 				{
-					BackendID: engine.BackendTailcat, PeerID: "linux", TargetKind: engine.TargetDevice, TargetID: "linux",
-					State: engine.TargetSent, ReceiptStage: engine.ReceiptStageRemoteReceived,
+					BackendID: engineapi.BackendTailcat, PeerID: "linux", TargetKind: engineapi.TargetDevice, TargetID: "linux",
+					State: engineapi.TargetSent, ReceiptStage: engineapi.ReceiptStageRemoteReceived,
 				},
 			},
 		},

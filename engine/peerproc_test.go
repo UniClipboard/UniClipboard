@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"strings"
 	"sync"
@@ -9,6 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/engine/internal/devices"
+	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/plugin"
 	"github.com/uniclipboard/unic/plugin/rpc"
@@ -33,11 +37,14 @@ type fakePeer struct {
 	// afterAuthorize runs once inside the next Send right after authorization,
 	// then fails it with unavailable (a session lost mid-send).
 	afterAuthorize func()
+	// afterBody runs once inside the next Send after writing the full body and
+	// reporting awaiting_receipt, then fails with unavailable (lost receipt).
+	afterBody      func()
 	purposes       []string
 	dialed         rpc.Connect
 	partner        *fakePeer
 	tt             *testing.T
-	connErr        error
+	nextConnectErr error
 }
 
 func (f *fakePeer) Spec() plugin.Spec {
@@ -69,7 +76,7 @@ func (f *fakePeer) last() (rpc.SyncState, int) {
 
 func peerNode(t *testing.T) (node, *fakePeer) {
 	fp := &fakePeer{}
-	n := newContentNode(t, func(o *Options) { o.Plugins = []PluginInstance{{Plugin: fp}} })
+	n := newContentNode(t, func(o *Options) { o.Plugins = []api.PluginInstance{{Plugin: fp}} })
 	return n, fp
 }
 
@@ -85,7 +92,7 @@ func TestPeerStateSnapshotAndBarrier(t *testing.T) {
 		t.Fatalf("initial state: %+v (%d)", s, cnt)
 	}
 	// An unchanged snapshot is not pushed again.
-	n.e.syncPeerStates()
+	n.e.deliv.SyncPeerStates()
 	if _, c := fp.last(); c != 2 {
 		t.Fatalf("redundant push: %d", c)
 	}
@@ -107,7 +114,7 @@ func TestPeerStateSnapshotAndBarrier(t *testing.T) {
 	if err = n.e.st.SetBindingEndpoint(b.ID, []byte("addr-1"), false); err != nil {
 		t.Fatal(err)
 	}
-	n.e.syncPeerStates()
+	n.e.deliv.SyncPeerStates()
 	s, cnt = fp.last()
 	if cnt != 3 || s.Revision != 3 || len(s.Peers) != 1 || s.Peers[0].ID != "dev1" || s.Peers[0].Address != "addr-1" {
 		t.Fatalf("after authorize: %+v (%d)", s, cnt)
@@ -115,7 +122,7 @@ func TestPeerStateSnapshotAndBarrier(t *testing.T) {
 
 	// Unpair returns only after the backend has the new state.
 	cur, _ := n.e.st.Device("dev1")
-	if err := n.e.UnpairDevice(bg, UnpairDeviceRequest{ID: "dev1", ExpectedRevision: cur.Revision}); err != nil {
+	if err := n.e.UnpairDevice(bg, api.UnpairDeviceRequest{ID: "dev1", ExpectedRevision: cur.Revision}); err != nil {
 		t.Fatal(err)
 	}
 	s, cnt = fp.last()
@@ -124,11 +131,11 @@ func TestPeerStateSnapshotAndBarrier(t *testing.T) {
 	}
 
 	// Suspend and network change each produce a new state.
-	_ = n.e.SetRuntimeState(bg, RuntimeSuspended)
+	_ = n.e.SetRuntimeState(bg, api.RuntimeSuspended)
 	if s, _ = fp.last(); s.Runtime != "suspended" {
 		t.Fatalf("runtime: %q", s.Runtime)
 	}
-	_ = n.e.SetRuntimeState(bg, RuntimeActive)
+	_ = n.e.SetRuntimeState(bg, api.RuntimeActive)
 	_, before := fp.last()
 	_ = n.e.NotifyNetworkChanged(bg)
 	if s, c := fp.last(); c != before+1 || s.NetworkGeneration == 0 {
@@ -140,9 +147,7 @@ func TestPeerStateSnapshotAndBarrier(t *testing.T) {
 func TestPeerStateRejectedKeepsLast(t *testing.T) {
 	n, fp := peerNode(t)
 	fp.reject = rpc.NewError(rpc.CodeInvalidArgument)
-	n.e.mu.Lock()
-	cur := n.e.settings
-	n.e.mu.Unlock()
+	cur := state(t, n.e).Settings
 	v := cur.Value
 	v.DeviceName = "Renamed"
 	_, _ = n.e.UpdateSettings(bg, UpdateSettingsRequest{ExpectedRevision: cur.Revision, Value: v})
@@ -150,7 +155,7 @@ func TestPeerStateRejectedKeepsLast(t *testing.T) {
 		t.Fatalf("rejected state counted: %d", c)
 	}
 	fp.reject = nil
-	n.e.syncPeerStates()
+	n.e.deliv.SyncPeerStates()
 	if s, c := fp.last(); c != 2 || s.Revision != 2 || s.DeviceName != "Renamed" {
 		t.Fatalf("retry: %+v (%d)", s, c)
 	}
@@ -162,7 +167,7 @@ func (f *fakePeer) SetPeerAuthority(a plugin.PeerAuthority) { f.auth = a }
 // two backends would, carrying bytes only. bindB lets a test break the binding.
 func runHandshake(t *testing.T, a, b *fakePeer, conn string, attA *string, bindA, bindB []byte) (da rpc.PeerDecision, ea error, db rpc.PeerDecision, eb error) {
 	t.Helper()
-	b64s := func(x []byte) string { return b64.EncodeToString(x) }
+	b64s := func(x []byte) string { return base64.RawURLEncoding.EncodeToString(x) }
 	ha, err := a.auth.IdentityHello(bg, rpc.IdentityHello{ConnectionID: conn, Direction: "outgoing", AttemptID: attA, ContextBinding: b64s(bindA)})
 	if err != nil {
 		return da, err, db, nil
@@ -248,8 +253,8 @@ func TestPeerHandshakeLimitsAndAttempts(t *testing.T) {
 	_, fa := peerNode(t)
 	nb, fb := peerNode(t)
 	nc, fc := peerNode(t) // answers attempts; na is left full below
-	bind := b64.EncodeToString([]byte("x"))
-	for i := 0; i < maxHandshakes; i++ {
+	bind := base64.RawURLEncoding.EncodeToString([]byte("x"))
+	for i := range devices.MaxHandshakes {
 		if _, err := fa.auth.IdentityHello(bg, rpc.IdentityHello{ConnectionID: "h" + string(rune('a'+i)), Direction: "incoming", ContextBinding: bind}); err != nil {
 			t.Fatal(err)
 		}
@@ -258,17 +263,17 @@ func TestPeerHandshakeLimitsAndAttempts(t *testing.T) {
 		t.Fatalf("limit: %q", errCode(err))
 	}
 	// Unknown connection, unknown attempt.
-	if _, err := fb.auth.IdentityProve(bg, rpc.IdentityProve{ConnectionID: "nope", PeerHello: b64.EncodeToString(make([]byte, 66))}); errCode(err) != "not_found" {
+	if _, err := fb.auth.IdentityProve(bg, rpc.IdentityProve{ConnectionID: "nope", PeerHello: base64.RawURLEncoding.EncodeToString(make([]byte, 66))}); errCode(err) != "not_found" {
 		t.Fatalf("unknown conn: %q", errCode(err))
 	}
-	bogus := randHex(32)
+	bogus := ids.Hex(32)
 	if _, err := fb.auth.IdentityHello(bg, rpc.IdentityHello{ConnectionID: "q", Direction: "outgoing", AttemptID: &bogus, ContextBinding: bind}); errCode(err) != "not_found" {
 		t.Fatalf("unknown attempt: %q", errCode(err))
 	}
 
 	// An attempt that expects another peer fails with identity_mismatch and is used up.
-	pb := nb.e.peerProcs[0]
-	id, err := pb.newAttempt("somewhere", "not-the-peer", nil)
+	pb := nb.e.deliv.PeerProcs()[0]
+	id, err := pb.NewAttempt("somewhere", "not-the-peer", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +287,7 @@ func TestPeerHandshakeLimitsAndAttempts(t *testing.T) {
 
 	// With the right expectation and a pairing token the incoming side sees a
 	// pair proof it cannot match to a live ticket.
-	id, _ = pb.newAttempt("somewhere", nc.e.ident.DeviceID(), []byte("0123456789abcdef"))
+	id, _ = pb.NewAttempt("somewhere", nc.e.ident.DeviceID(), []byte("0123456789abcdef"))
 	_, _, _, eb := runHandshake(t, fb, fc, "c11", &id, []byte("b"), []byte("b"))
 	if errCode(eb) != "bad_pair_proof" {
 		t.Fatalf("stale ticket: %q", errCode(eb))
@@ -309,7 +314,7 @@ func allowedPair(t *testing.T) (na, nb node, fa, fb *fakePeer) {
 	if _, err := na.e.st.AuthorizeBinding(bd.ID, bd.Revision); err != nil {
 		t.Fatal(err)
 	}
-	na.e.syncPeerStates()
+	na.e.deliv.SyncPeerStates()
 	return
 }
 
@@ -330,17 +335,17 @@ func allowConn(t *testing.T, fa, fb *fakePeer, conn string, outgoing bool) strin
 }
 
 func TestPeerConnectionEvents(t *testing.T) {
-	na, _, fa, fb := allowedPair(t)
-	idB := fb.auth.(*peerProcBackend).e.ident.DeviceID()
-	pa := na.e.peerProcs[0]
+	na, nb, fa, fb := allowedPair(t)
+	idB := nb.e.ident.DeviceID()
+	pa := na.e.deliv.PeerProcs()[0]
 	ev := func(conn, tok string, seq uint64, state string) error {
 		return fa.auth.PeerEvent(bg, rpc.PeerEvent{ConnectionID: conn, SessionToken: tok, Sequence: rpc.U64(seq), State: state, RemoteAccepted: state == "connected"})
 	}
 	tok := allowConn(t, fa, fb, "e1", true)
-	if err := ev("e1", tok, 1, "connected"); err != nil || !pa.connected(idB) {
+	if err := ev("e1", tok, 1, "connected"); err != nil || !pa.Connected(idB) {
 		t.Fatalf("connected: %v", err)
 	}
-	if ds, _ := na.e.ListDevices(bg); len(ds) == 0 || ds[0].Bindings[0].Connection != Connected {
+	if ds, _ := na.e.ListDevices(bg); len(ds) == 0 || ds[0].Bindings[0].Connection != api.Connected {
 		t.Fatalf("listed as connected: %+v", ds)
 	}
 	if err := ev("e1", tok, 1, "connected"); err != nil {
@@ -355,10 +360,10 @@ func TestPeerConnectionEvents(t *testing.T) {
 	if err := ev("nope", tok, 2, "disconnected"); errCode(err) != "not_found" {
 		t.Fatalf("unknown connection: %q", errCode(err))
 	}
-	if err := ev("e1", tok, 3, "disconnected"); err != nil || pa.connected(idB) {
+	if err := ev("e1", tok, 3, "disconnected"); err != nil || pa.Connected(idB) {
 		t.Fatalf("disconnected: %v", err)
 	}
-	if err := ev("e1", tok, 2, "connected"); err != nil || pa.connected(idB) {
+	if err := ev("e1", tok, 2, "connected"); err != nil || pa.Connected(idB) {
 		t.Fatalf("a stale sequence changes nothing: %v", err)
 	}
 	if err := ev("e1", tok, 4, "connected"); errCode(err) != "invalid_state" {
@@ -377,21 +382,21 @@ func TestPeerConnectionEvents(t *testing.T) {
 	if ourWins && errCode(err) != "conflict" || !ourWins && err != nil {
 		t.Fatalf("winner rule (ours wins=%v): %v", ourWins, err)
 	}
-	if !pa.connected(idB) {
+	if !pa.Connected(idB) {
 		t.Fatal("one connection must survive")
 	}
 	if !ourWins { // d1 was replaced; its late report cannot flip the state
-		if err := ev("d1", t1, 2, "disconnected"); err != nil || !pa.connected(idB) {
+		if err := ev("d1", t1, 2, "disconnected"); err != nil || !pa.Connected(idB) {
 			t.Fatalf("replaced connection: %v", err)
 		}
 	}
 
 	// Revoking the device ends its connection before Unpair returns.
 	cur, _ := na.e.st.Device(idB)
-	if err := na.e.UnpairDevice(bg, UnpairDeviceRequest{ID: idB, ExpectedRevision: cur.Revision}); err != nil {
+	if err := na.e.UnpairDevice(bg, api.UnpairDeviceRequest{ID: idB, ExpectedRevision: cur.Revision}); err != nil {
 		t.Fatal(err)
 	}
-	if pa.connected(idB) {
+	if pa.Connected(idB) {
 		t.Fatal("still connected after revocation")
 	}
 }
@@ -409,7 +414,8 @@ func (f *fakePeer) PairingAddress(_ context.Context, purpose string) (string, er
 func (f *fakePeer) Connect(_ context.Context, c rpc.Connect) (rpc.ConnectResult, error) {
 	f.pmu.Lock()
 	f.dialed = c
-	cerr := f.connErr
+	cerr := f.nextConnectErr
+	f.nextConnectErr = nil
 	f.pmu.Unlock()
 	if cerr != nil {
 		return rpc.ConnectResult{}, cerr
@@ -442,11 +448,11 @@ func TestPeerPairingThroughBackend(t *testing.T) {
 	if fa.purposes[0] != rpc.AddressExport {
 		t.Fatalf("purpose %v", fa.purposes)
 	}
-	op, err := nb.e.JoinByTicket(bg, JoinTicketRequest{RequestID: "r1", Ticket: tk.Ticket})
+	op, err := nb.e.JoinByTicket(bg, api.JoinTicketRequest{RequestID: "r1", Ticket: tk.Ticket})
 	if err != nil {
 		t.Fatal(err)
 	}
-	o := waitOp(t, nb.e, op, PhaseSucceeded)
+	o := waitOp(t, nb.e, op, api.PhaseSucceeded)
 	if o.Pairing == nil || string(o.Pairing.PeerID) != string(na.e.ident.DeviceID()) || !o.Pairing.AwaitingRemoteApproval || !o.Pairing.AwaitingLocalApproval {
 		t.Fatalf("pairing result: %+v", o.Pairing)
 	}
@@ -472,17 +478,17 @@ func TestPeerPairingRouting(t *testing.T) {
 	// A ticket for a backend this device does not have is refused, not rerouted.
 	nc := newContentNode(t, func(*Options) {})
 	start(t, nc)
-	op, err := nc.e.JoinByTicket(bg, JoinTicketRequest{RequestID: "r1", Ticket: tk.Ticket})
+	op, err := nc.e.JoinByTicket(bg, api.JoinTicketRequest{RequestID: "r1", Ticket: tk.Ticket})
 	if err == nil {
-		o := waitOp(t, nc.e, op, PhaseFailed)
-		if o.Error == nil || o.Error.Code != CodeUnsupported {
+		o := waitOp(t, nc.e, op, api.PhaseFailed)
+		if o.Error == nil || o.Error.Code != api.CodeUnsupported {
 			t.Fatalf("no backend: %+v", o.Error)
 		}
-	} else if e, ok := err.(*Error); !ok || e.Code != CodeUnsupported {
+	} else if code(err) != api.CodeUnsupported {
 		t.Fatal(err)
 	}
 	// A pair proof for a ticket issued on another backend is not honoured.
-	if na.e.pairUsedBy("test.other", [32]byte{}, []byte("x")) {
+	if na.e.dev.PairUsedBy("test.other", [32]byte{}, []byte("x")) {
 		t.Fatal("wrong backend redeemed")
 	}
 	_ = nb
@@ -506,11 +512,11 @@ func TestRevokedPeerHandshakeDoesNotWaitForStatePush(t *testing.T) {
 	if err := na.e.st.RevokeDevice(d.ID, d.Revision); err != nil {
 		t.Fatal(err)
 	}
-	backend := na.e.peerProcs[0]
-	backend.pm.Lock()
+	backend := na.e.deliv.PeerProcs()[0]
+	unlockPush := backend.LockPush()
 	done := make(chan error, 1)
 	defer func() {
-		backend.pm.Unlock()
+		unlockPush()
 		select {
 		case err := <-done:
 			if err != nil {

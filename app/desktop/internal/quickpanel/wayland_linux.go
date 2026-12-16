@@ -120,6 +120,13 @@ func (p *waylandPlatform) Ready(t Target) (bool, error) {
 	return true, nil
 }
 
+func (p *waylandPlatform) MayPromptPortalConsent() bool {
+	// A cached session may close before Prepare checks it. Only Start
+	// marks a request as waiting, including when a restore token expires.
+	_, ok := p.backend.(*waylandPortalBackend)
+	return ok
+}
+
 func (p *waylandPlatform) PreparePaste(ctx context.Context) error {
 	if p.backend == nil {
 		return ErrUnsupported

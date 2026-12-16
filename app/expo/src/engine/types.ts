@@ -446,10 +446,18 @@ export interface CloudRelayUsageSnapshot {
   fetched_at_ms: number;
 }
 
+export interface TransportPolicySettings {
+  enabled: boolean;
+  p2p: boolean;
+  cloud: boolean;
+  lan_direct: boolean;
+}
+
 export interface SyncSettings {
   directories: DirectorySyncSettings;
   relay?: RelaySyncSettings;
   lan_direct: { enabled: boolean };
+  transport_policy?: TransportPolicySettings;
   cross_network_file_max_bytes: number;
   enabled: boolean;
   automatic: boolean;
@@ -537,7 +545,7 @@ export type BackgroundSyncNetwork = "any" | "wifi";
 
 export interface ClipboardAuthorizationState {
   status: "ready" | "unavailable" | "unauthorized" | "incompatible";
-  monitoring_status: "ready" | "setup-required";
+  monitoring_status: "ready" | "setup-required" | "connecting" | "binding-failed";
   setup_url?: string;
   setup_command?: string;
 }

@@ -15,7 +15,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
 // Failure inventory: an exited Cue disappears or retains current usage;
@@ -75,7 +75,7 @@ func scenarioAuditPerfView(t *testing.T) {
 		d.audit.nav.Value = "perf"
 		d.live.cancel()
 		d.audit.perf.loaded = true
-		d.audit.perf.data = engine.AuditPluginPerfResult{}
+		d.audit.perf.data = engineapi.AuditPluginPerfResult{}
 		view := ui.NewTesterWith(func() { d.view() }, 760, 600, ui.TesterOptions{})
 		t.Cleanup(view.Close)
 		proof.Capture(t, view)
@@ -193,11 +193,11 @@ func scenarioAuditPerfPersistedHistoryView(t *testing.T) {
 	data := auditPerfViewFixture()
 	data.ChartResolutionMs = 60_000
 	data.ChartGaps = []bool{false, true, false}
-	data.Availability = &engine.AuditAvailability{Degraded: true, Gaps: []engine.AuditGapWindow{{StartedMs: data.TimestampsMs[1], EndedMs: data.TimestampsMs[1]}}}
+	data.Availability = &engineapi.AuditAvailability{Degraded: true, Gaps: []engineapi.AuditGapWindow{{StartedMs: data.TimestampsMs[1], EndedMs: data.TimestampsMs[1]}}}
 	data.TotalCPUSeries = []float64{10, 0, 10}
 	data.TotalCPUPercent = 0
 	data.TotalMemoryBytes = 0
-	data.Plugins = []engine.AuditPluginPerfSeries{{
+	data.Plugins = []engineapi.AuditPluginPerfSeries{{
 		ID: "system.unicd", Name: "unicd", Runtime: "core", Running: false,
 		AvgCPUPercent: 10, PeakCPUPercent: 10, CurrentCPUPercent: 0, MemorySupported: true,
 		AvgMemoryBytes: 32 * 1024 * 1024, PeakMemoryBytes: 34 * 1024 * 1024,
@@ -217,7 +217,7 @@ func scenarioAuditPerfPersistedHistoryView(t *testing.T) {
 	d.audit.perf.customUntil = time.UnixMilli(d.audit.perf.untilMs).Local().Format("2006-01-02 15:04")
 	d.audit.perf.data = data
 	d.audit.perf.backgroundLoaded = true
-	d.audit.perf.background = engine.AuditBackgroundPerfResult{Summary: &period, Sessions: []engine.AuditBackgroundPerfWindow{period}}
+	d.audit.perf.background = engineapi.AuditBackgroundPerfResult{Summary: &period, Sessions: []engineapi.AuditBackgroundPerfWindow{period}}
 	d.audit.perf.backgroundSelection = perfBackgroundSelectionKey(period)
 	view := ui.NewTesterWith(func() { d.view() }, 1280, 820, ui.TesterOptions{})
 	t.Cleanup(view.Close)
@@ -247,7 +247,7 @@ func scenarioAuditPerfNonmonotonicTimeHover(t *testing.T) {
 	data := auditPerfViewFixture()
 	data.BackgroundWindow = nil
 	data.TimestampsMs = []int64{1000, 2000, 1500}
-	data.Plugins = []engine.AuditPluginPerfSeries{{
+	data.Plugins = []engineapi.AuditPluginPerfSeries{{
 		ID: "system.cue", Name: "cue", Runtime: "core", Running: false,
 		PeakCPUPercent: 10, MemorySupported: true, PeakMemoryBytes: 19 * 1024 * 1024,
 		CPUSeries: []float64{0, 10, 0}, MemorySeries: []uint64{0, 19 * 1024 * 1024, 0},
@@ -320,16 +320,16 @@ func scenarioAuditPerfExact1024Pulses(t *testing.T) {
 	}
 }
 
-func auditPerf1024PulseFixture() engine.AuditPluginPerfResult {
+func auditPerf1024PulseFixture() engineapi.AuditPluginPerfResult {
 	const (
 		points = 1024
 		mb     = 1024 * 1024
 	)
 	start := int64(1796600000000)
-	data := engine.AuditPluginPerfResult{
+	data := engineapi.AuditPluginPerfResult{
 		Window: "1h", SampleIntervalMs: 5000, GeneratedMs: start + points*1000,
 		TimestampsMs: make([]int64, points), TotalCPUSeries: make([]float64, points), TotalMemorySeries: make([]uint64, points),
-		Plugins: []engine.AuditPluginPerfSeries{
+		Plugins: []engineapi.AuditPluginPerfSeries{
 			{ID: "system.cue", Name: "cue", Runtime: "core", Running: false, MemorySupported: true, PeakCPUPercent: 10, PeakMemoryBytes: 19 * mb,
 				CPUSeries: make([]float64, points), MemorySeries: make([]uint64, points)},
 			{ID: "system.stack", Name: "stack", Runtime: "core", Running: false, MemorySupported: true, PeakCPUPercent: 6, PeakMemoryBytes: 21 * mb,
@@ -358,7 +358,7 @@ func auditPerf1024PulseFixture() engine.AuditPluginPerfResult {
 	return data
 }
 
-func assertAuditPerf1024Chart(t *testing.T, view *ui.Tester, data engine.AuditPluginPerfResult) {
+func assertAuditPerf1024Chart(t *testing.T, view *ui.Tester, data engineapi.AuditPluginPerfResult) {
 	t.Helper()
 	title, plotLeft, plotWidth := auditPerfCPUPlot(t, view)
 	frame := view.Image()
@@ -412,7 +412,7 @@ func scenarioAuditPerfCueTimeAxis(t *testing.T) {
 	start := data.TimestampsMs[0]
 	data.TimestampsMs = []int64{start, start + 1, start + 10001, start + 10002}
 	data.BackgroundWindow = nil
-	data.Plugins = []engine.AuditPluginPerfSeries{{
+	data.Plugins = []engineapi.AuditPluginPerfSeries{{
 		ID: "system.cue", Name: "cue", Runtime: "core", Running: false,
 		PeakCPUPercent: 10, MemorySupported: true, PeakMemoryBytes: 19 * 1024 * 1024,
 		CPUSeries:    []float64{0, 10, 10, 0},
@@ -512,16 +512,16 @@ func auditPerfTextFollowsBefore(lines []string, start, middle, end string) bool 
 	return false
 }
 
-func auditPerfViewFixture() engine.AuditPluginPerfResult {
+func auditPerfViewFixture() engineapi.AuditPluginPerfResult {
 	const mb = 1024 * 1024
 	started := int64(1796600000000)
-	return engine.AuditPluginPerfResult{
+	return engineapi.AuditPluginPerfResult{
 		Window: "1h", SampleIntervalMs: 5000, GeneratedMs: started + 120000,
 		TimestampsMs:    []int64{started, started + 5000, started + 10000},
 		TotalCPUPercent: 1.2, PeakCPUPercent: 4.0,
 		TotalMemoryBytes: 34 * mb, PeakMemoryBytes: 41 * mb,
 		TotalCPUSeries: []float64{2.0, 3.0, 1.2}, TotalMemorySeries: []uint64{32 * mb, 41 * mb, 34 * mb},
-		Plugins: []engine.AuditPluginPerfSeries{
+		Plugins: []engineapi.AuditPluginPerfSeries{
 			{ID: "system.unicd", Name: "unicd", Runtime: "core", Running: true, PID: 1001,
 				CurrentCPUPercent: 1.2, AvgCPUPercent: 1.0, PeakCPUPercent: 2.3,
 				MemorySupported: true, CurrentMemoryBytes: 34 * mb, AvgMemoryBytes: 32 * mb, PeakMemoryBytes: 41 * mb,
@@ -535,17 +535,17 @@ func auditPerfViewFixture() engine.AuditPluginPerfResult {
 				MemorySupported: true, CurrentMemoryBytes: 0, AvgMemoryBytes: 17 * mb, PeakMemoryBytes: 21 * mb,
 				CPUSeries: []float64{0, 2.8, 0}, MemorySeries: []uint64{0, 21 * mb, 0}},
 		},
-		BackgroundWindow: &engine.AuditBackgroundPerfWindow{
+		BackgroundWindow: &engineapi.AuditBackgroundPerfWindow{
 			Status: "completed", StartedAtMs: started, EndedAtMs: started + 60000,
 			DurationMs: 60000, SampleCount: 12,
 			TotalAvgCPUPercent: 2.3, TotalPeakCPUPercent: 4.1,
 			TotalAvgMemoryBytes: 60 * mb, TotalPeakMemoryBytes: 72 * mb,
-			Processes: []engine.AuditBackgroundPerfProcess{
+			Processes: []engineapi.AuditBackgroundPerfProcess{
 				{ID: "system.unicd", Name: "unicd", Runtime: "core", SampleCount: 12, AvgCPUPercent: 1.0, PeakCPUPercent: 2.1, MemorySupported: true, AvgMemoryBytes: 30 * mb, PeakMemoryBytes: 34 * mb},
 				{ID: "system.helper", Name: "helper", Runtime: "core", SampleCount: 12, AvgCPUPercent: 0.8, PeakCPUPercent: 1.4, MemorySupported: true, AvgMemoryBytes: 15 * mb, PeakMemoryBytes: 19 * mb},
 				{ID: "system.quick_panel", Name: "quick_panel", Runtime: "core", SampleCount: 12, AvgCPUPercent: 0.5, PeakCPUPercent: 0.6, MemorySupported: true, AvgMemoryBytes: 15 * mb, PeakMemoryBytes: 19 * mb},
 			},
-			OnDemand: []engine.AuditBackgroundPerfProcess{
+			OnDemand: []engineapi.AuditBackgroundPerfProcess{
 				{ID: "system.cue", Name: "cue", Runtime: "core", SampleCount: 1, Activations: 1, AvgCPUPercent: 1.6, PeakCPUPercent: 3.5, MemorySupported: true, AvgMemoryBytes: 18 * mb, PeakMemoryBytes: 19 * mb},
 				{ID: "system.stack", Name: "stack", Runtime: "core", SampleCount: 1, Activations: 1, AvgCPUPercent: 1.2, PeakCPUPercent: 2.8, MemorySupported: true, AvgMemoryBytes: 20 * mb, PeakMemoryBytes: 21 * mb},
 			},

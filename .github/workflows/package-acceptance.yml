@@ -3,6 +3,7 @@ on:
   workflow_call:
   pull_request:
     paths:
+      - 'tools/ci/pr_changes.py'
       - 'tools/package/**'
       - 'tools/release/**'
       - '!tools/release/android_release.py'
@@ -40,6 +41,35 @@ concurrency:
   group: package-acceptance-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  changes:
+    name: Detect affected packaging checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      native_matrix: ${{ steps.classify.outputs.native_matrix }}
+      run_linux: ${{ steps.classify.outputs.run_linux }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Classify the complete merge preview
+        id: classify
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          WORKFLOW_REF: ${{ github.workflow_ref }}
+          HEAD_SHA: ${{ github.sha }}
+          CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
+        run: |
+          args=(--all)
+          # Reusable workflows inherit the caller's event and workflow ref.
+          if [[ "$EVENT_NAME" == pull_request && "$WORKFLOW_REF" == "$GITHUB_REPOSITORY/.github/workflows/package-acceptance.yml@"* ]] &&
+             [[ "$(git rev-parse HEAD)" == "$HEAD_SHA" ]] &&
+             git rev-parse --verify HEAD^2 >/dev/null 2>&1; then
+            args=(--base HEAD^1 --head HEAD)
+          fi
+          python3 tools/ci/pr_changes.py "${args[@]}" --package-count "$CHANGED_FILES" --github-output "$GITHUB_OUTPUT"
   github-release:
     name: GitHub Release page process acceptance
     runs-on: ubuntu-24.04
@@ -65,7 +95,9 @@ jobs:
       - name: Legacy Desktop alpha and stable offer preparation and staging unit tests
         run: python3 -m unittest e2e/release/legacy_desktop_offer_test.py
       - name: Independent Desktop and CLI package dispatch
-        run: python3 e2e/packaging/product_dispatch.py
+        run: |
+          python3 e2e/packaging/product_dispatch.py
+          python3 e2e/packaging/package_scope.py
       - name: Package PR submission with a diverged fork
         run: bash e2e/packaging/package-github.sh
       - uses: actions/upload-artifact@v4
@@ -80,18 +112,12 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
   native:
+    needs: changes
+    if: needs.changes.outputs.native_matrix != '[]'
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - runner: macos-15
-            target: darwin-arm64
-          - runner: macos-15-intel
-            target: darwin-amd64
-          - runner: windows-2025
-            target: windows-amd64
-          - runner: windows-11-arm
-            target: windows-arm64
+        include: ${{ fromJSON(needs.changes.outputs.native_matrix) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
     steps:
@@ -135,6 +161,8 @@ jobs:
           include-hidden-files: true
           if-no-files-found: warn
   linux:
+    needs: changes
+    if: needs.changes.outputs.run_linux == 'true'
     strategy:
       fail-fast: false
       matrix:

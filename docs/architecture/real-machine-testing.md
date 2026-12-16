@@ -1,5 +1,9 @@
 ---
 paths:
+  - pool
+  - tools/dev/pool
+  - e2e/realconfig
+  - e2e/sourcecapture
   - e2e/real
   - e2e/ios-sync-latency
   - e2e/mobile-to-desktop/derp
@@ -14,6 +18,10 @@ The repository provides one harness entry point for CLI and service tests across
 ## Current implementation
 
 `e2e/real` builds one Go program with controller and native worker roles. In the `sync` suite, a TOML inventory declares node labels and `local`, `ssh`, or `parallels` (`prlctl`) transport. Operating-system roles are discovered, not encoded in scenarios. OpenSSH supplies host authentication, credentials and jump-host behavior; Parallels nodes use an ephemeral token-authenticated host-bridge socket and local artifact transfer without requiring SSH or shared folders. Remote hosts do not need Go or Python.
+
+The benchmark mode accepts only pairwise or mesh transfer workloads. It replaces lab aliases with ordinal labels. For distinct devices only, a private per-invocation challenge checks machine continuity across rounds and revisions. Only public controller evidence enters the benchmark directory. The controller can retain private state when requested or when node cleanup fails. The unified runner separately cleans up its local temporary directory. The unified command removes the private inventory and challenge after both sides finish.
+
+The controller and unified benchmark command share Git input selection, safe link materialization and file verification in `e2e/sourcecapture`. The benchmark command supplies a frozen tree for each side of a revision comparison.
 
 The controller snapshots tracked repository files and untracked production/harness inputs before building anything. Repository-internal file symlinks are materialized; external links are rejected. Workers and production programs are compiled from the private snapshot with CGO and VCS stamping explicitly disabled. The public manifest binds source hashes and actual artifact hashes. Later edits to the original checkout do not enter an active run.
 
@@ -30,6 +38,36 @@ Commit lookup uses `unic dev submission`. Explicit `--to all` selects paired-dev
 The worker starts a standalone `unicd`, so CLI commands borrow its service rather than own a CLI-temporary generation.
 
 Native clock exchanges bracket each payload cell. A remote-to-remote sample combines both node clock bounds, timestamp quantization and observed drift. Raw point estimates and bounds remain distinct from controller-monotonic export-verification time. Network route remains unknown unless independently observed.
+
+## Developer resource pool
+
+[The pool controller](../../tools/dev/pool/README.md) schedules one foreground
+command per execution account on a Linux, macOS or Windows host. The shared Git
+directory owns the private inventory across linked worktrees. The controller
+matches discovered capabilities and ranks live probes by load per logical
+CPU on Unix or sampled CPU utilization on Windows. It streams a Python 3.9+
+worker, job and archive through SSH standard input. The worker checks the
+archive digest and creates only regular files in a private directory. It checks
+load again and holds a nonblocking host lock across source verification,
+execution and output collection. Unix uses flock and Windows locks the first
+byte of the same account-local lock file.
+A busy host can decline before execution. Once execution might have started,
+the controller never retries a command automatically.
+
+Only machines and transports require configuration. The worker queries native
+VM and mobile tools in parallel for a full list. It exposes generated aliases,
+native state and host-aware availability. Plain builds skip device probes.
+For a targeted task the worker checks the selected device again under the
+host lock after source transfer. Native IDs stay on the worker. Discovery
+does not grant interaction permission or establish guest access. The pool does not reserve a second host for a multi-host scenario.
+The existing real harness retains its own inventory, acceptance and evidence
+requirements.
+
+For Windows visual checks, a private per-node Computer Use permission
+allows a controller to hold the same host lock without uploading source.
+The SSH channel owns the reservation. An interactive Windows Codex session
+performs the actual clicks. The permission flag does not establish session
+connectivity or desktop control.
 
 ## iOS simulator acceptance
 
@@ -78,6 +116,7 @@ Exact fixtures, predeclared budgets and remaining native boundaries are in the [
 
 | Path | Responsibility |
 |---|---|
+| `pool`, `tools/dev/pool/worker.py` | Developer inventory, placement, host lock and isolated command execution |
 | `e2e/real/main.go`, `config.go` | Commands, strict inventory, preflight, scenario selection and lifecycle |
 | `e2e/real/ios_latency.go`, `e2e/ios-sync-latency` | Native simulator suite dispatch, fixture setup, `@e2e-dev/mobile` flow and receipt |
 | `e2e/real/source.go` | Snapshot isolation, target builds and source/artifact identity |

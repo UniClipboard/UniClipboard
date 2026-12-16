@@ -7,6 +7,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
 // ReceiveCueMinBytes is the minimum payload size for non-file inbound transfers
@@ -41,8 +42,8 @@ type ReceiveSnapshot struct {
 
 // ShouldShowReceiveCue reports whether an active inbound transfer warrants
 // displaying the floating Receive Progress Cue.
-func ShouldShowReceiveCue(r *engine.ReceiveOperation) bool {
-	if r == nil || r.State != engine.ReceiveReceiving {
+func ShouldShowReceiveCue(r *engineapi.ReceiveOperation) bool {
+	if r == nil || r.State != engineapi.ReceiveReceiving {
 		return false
 	}
 	if r.FileCount > 0 || r.ContentKind == "file" || r.ContentKind == "directory" || r.ContentKind == "mixed" {
@@ -54,17 +55,17 @@ func ShouldShowReceiveCue(r *engine.ReceiveOperation) bool {
 // ReceiveSnapshotFromOperation converts an engine receive operation and a
 // resolved peer display name into a privacy-safe ReceiveSnapshot.
 func ReceiveSnapshotFromOperation(op engine.Operation, peerName string) (ReceiveSnapshot, bool) {
-	if op.Kind != engine.OperationReceive || op.Receive == nil {
+	if op.Kind != engineapi.OperationReceive || op.Receive == nil {
 		return ReceiveSnapshot{}, false
 	}
 	r := op.Receive
 	var phase ReceivePhase
 	switch r.State {
-	case engine.ReceiveReceiving:
+	case engineapi.ReceiveReceiving:
 		phase = ReceivePhaseReceiving
-	case engine.ReceiveCommitted:
+	case engineapi.ReceiveCommitted:
 		phase = ReceivePhaseCompleted
-	case engine.ReceiveFailed:
+	case engineapi.ReceiveFailed:
 		phase = ReceivePhaseFailed
 	default:
 		return ReceiveSnapshot{}, false
@@ -84,7 +85,7 @@ func ReceiveSnapshotFromOperation(op engine.Operation, peerName string) (Receive
 	return ReceiveSnapshot{
 		OperationID:     string(op.ID),
 		Phase:           phase,
-		CancelledByPeer: phase == ReceivePhaseFailed && op.Error != nil && op.Error.Code == engine.CodeCancelled,
+		CancelledByPeer: phase == ReceivePhaseFailed && op.Error != nil && op.Error.Code == engineapi.CodeCancelled,
 		PeerName:        name,
 		ContentKind:     r.ContentKind,
 		FileCount:       r.FileCount,

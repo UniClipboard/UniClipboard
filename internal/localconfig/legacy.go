@@ -6,6 +6,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/wire"
 )
 
@@ -53,7 +54,7 @@ func LegacyStorageBudget(history, cache Size) Size {
 func (raw configDocument) normalize(md toml.MetaData) (Config, []string, error) {
 	c := raw.Config
 	c.History = raw.History.History
-	tailcat := string(engine.BackendTailcat)
+	tailcat := string(engineapi.BackendTailcat)
 	backend := c.Plugins.Instances[tailcat]
 	var warnings []string
 	for _, old := range []struct {

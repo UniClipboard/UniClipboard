@@ -14,7 +14,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/cue"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
@@ -217,7 +217,7 @@ func (c *Coordinator) reconcileReceive(ctx context.Context, shown *string) bool 
 	}
 	hasReceive := false
 	for _, op := range ops {
-		if op.Kind == engine.OperationReceive && cue.ShouldShowReceiveCue(op.Receive) {
+		if op.Kind == engineapi.OperationReceive && cue.ShouldShowReceiveCue(op.Receive) {
 			hasReceive = true
 			break
 		}

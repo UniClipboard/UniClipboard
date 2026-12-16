@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/uniclipboard/unic/engine/api"
 )
 
 func TestRecorderBasicLifecycleAndFilters(t *testing.T) {
@@ -53,7 +55,7 @@ func TestRecorderBasicLifecycleAndFilters(t *testing.T) {
 		Status:     StepOK,
 		AtMs:       nowMs,
 		DurationMs: 2,
-		Meta:       &StepMeta{ContentType: "text"},
+		Meta:       &api.AuditStepMeta{ContentType: "text"},
 	})
 	rec.UpdateTrace(tid, func(u *TraceUpdate) {
 		u.HistoryID = "hist_123"
@@ -165,7 +167,7 @@ func TestRecorderStepLimitAndMetaCap(t *testing.T) {
 			Status:     StepOK,
 			ActorID:    fmt.Sprintf("plugin.%d", i),
 			ReasonCode: "raw error text with secret sk-1234567890", // must normalize to unknown
-			Meta: &StepMeta{
+			Meta: &api.AuditStepMeta{
 				AddedTags: []string{"tag-1", "tag-2", "tag-3", "tag-4", "tag-5", "tag-6"},
 			},
 		})
@@ -405,25 +407,25 @@ func TestRecorderPaginationAndRetention(t *testing.T) {
 
 func TestTransportPathAllowlist(t *testing.T) {
 	for _, valid := range []string{"direct", "derp", "peer_relay", "unknown"} {
-		raw, truncated := (StepMeta{
+		raw, truncated := encodeStepMeta(api.AuditStepMeta{
 			Route:         "p2p",
 			TransportPath: valid,
-			ReceiveTransfer: &ReceiveTransfer{
+			ReceiveTransfer: &api.AuditReceiveTransfer{
 				Route:        "hybrid",
 				DeliveryMode: "live",
-				P2P:          &ReceivePath{Bytes: 64, TransportPath: valid},
-				Relay:        &ReceivePath{Bytes: 32, TransportPath: valid},
+				P2P:          &api.AuditReceivePath{Bytes: 64, TransportPath: valid},
+				Relay:        &api.AuditReceivePath{Bytes: 32, TransportPath: valid},
 			},
-		}).Encode(DefaultMaxEventMetaBytes)
+		}, DefaultMaxEventMetaBytes)
 		if truncated {
 			t.Fatalf("Encode(%q) unexpectedly truncated", valid)
 		}
-		var got StepMeta
+		var got api.AuditStepMeta
 		if err := json.Unmarshal([]byte(raw), &got); err != nil {
 			t.Fatalf("Unmarshal(%q): %v", valid, err)
 		}
 		if got.TransportPath != valid {
-			t.Fatalf("StepMeta.TransportPath = %q, want %q", got.TransportPath, valid)
+			t.Fatalf("api.AuditStepMeta.TransportPath = %q, want %q", got.TransportPath, valid)
 		}
 		if got.ReceiveTransfer == nil || got.ReceiveTransfer.P2P == nil || got.ReceiveTransfer.P2P.TransportPath != valid {
 			t.Fatalf("ReceiveTransfer.P2P.TransportPath = %+v, want %q", got.ReceiveTransfer, valid)
@@ -434,18 +436,18 @@ func TestTransportPathAllowlist(t *testing.T) {
 	}
 
 	// Sensitive or unknown strings must be stripped completely.
-	raw, _ := (StepMeta{
+	raw, _ := encodeStepMeta(api.AuditStepMeta{
 		Route:         "p2p",
 		TransportPath: "192.168.1.5:41641",
-		ReceiveTransfer: &ReceiveTransfer{
+		ReceiveTransfer: &api.AuditReceiveTransfer{
 			Route: "p2p",
-			P2P:   &ReceivePath{Bytes: 12, TransportPath: "derp-sfo-region-9"},
+			P2P:   &api.AuditReceivePath{Bytes: 12, TransportPath: "derp-sfo-region-9"},
 		},
-	}).Encode(DefaultMaxEventMetaBytes)
+	}, DefaultMaxEventMetaBytes)
 	if strings.Contains(raw, "192.168.1.5") || strings.Contains(raw, "derp-sfo") {
 		t.Fatalf("sensitive transport_path leaked into encoded meta: %s", raw)
 	}
-	var got StepMeta
+	var got api.AuditStepMeta
 	if err := json.Unmarshal([]byte(raw), &got); err != nil {
 		t.Fatalf("Unmarshal: %v", err)
 	}

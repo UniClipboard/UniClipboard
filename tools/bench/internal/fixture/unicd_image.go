@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"image"
 	"image/png"
+	"io"
+	"log"
 	"math/rand/v2"
 	"net"
 	"net/http"
@@ -43,7 +45,10 @@ type LoopbackDERP struct {
 // StartLoopbackDERP starts a local loopback DERP server and DERPMap endpoint.
 func StartLoopbackDERP() (*LoopbackDERP, error) {
 	d := derpserver.New(key.NewNode(), func(string, ...any) {})
-	tlsSrv := httptest.NewTLSServer(derpserver.Handler(d))
+	tlsSrv := httptest.NewUnstartedServer(derpserver.Handler(d))
+	// net/http includes peer addresses in handshake diagnostics.
+	tlsSrv.Config.ErrorLog = log.New(io.Discard, "", 0)
+	tlsSrv.StartTLS()
 	tcpAddr, ok := tlsSrv.Listener.Addr().(*net.TCPAddr)
 	if !ok {
 		tlsSrv.Close()

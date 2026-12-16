@@ -212,8 +212,6 @@ func (t serverClient) Do(r *http.Request) (*http.Response, error) {
 // clipboard limits. Interrupted or wrongly authorized requests must never
 // produce a second public receive.
 func TestPagedBatchPullEndToEnd(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
 	dir := t.TempDir()
 	dest := Destination{Dir: filepath.Join(dir, "downloads"), StateDir: filepath.Join(dir, "state"), PeerID: "trusted-peer"}
 	if err := os.Mkdir(dest.Dir, 0o700); err != nil {
@@ -251,9 +249,14 @@ func TestPagedBatchPullEndToEnd(t *testing.T) {
 	server.EnableHTTP2 = true
 	server.StartTLS()
 	defer server.Close()
+
+	// The complete pull syncs over 2,000 staged files individually. Allow
+	// for filesystem latency on shared CI runners while keeping a test bound.
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
 	roots, err := Pull(ctx, serverClient{server}, id, token, dest, nil)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("paged batch pull after %d manifest requests and %d batch requests: %v", pages.Load(), batches.Load(), err)
 	}
 	if len(roots) != 1 || pages.Load() != 3 || batches.Load() != 9 {
 		t.Fatalf("roots %d, pages %d, batches %d", len(roots), pages.Load(), batches.Load())
@@ -264,8 +267,8 @@ func TestPagedBatchPullEndToEnd(t *testing.T) {
 			t.Fatalf("bad received file id %d", e.ID)
 		}
 	}
-	if _, err := Pull(ctx, serverClient{server}, id, "wrong-token", dest, nil); err == nil {
-		t.Fatal("unauthorized pull unexpectedly completed")
+	if _, err := Pull(ctx, serverClient{server}, id, "wrong-token", dest, nil); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("unauthorized pull returned %v, want %v", err, ErrUnavailable)
 	}
 	received, err := os.ReadDir(dest.Dir)
 	if err != nil || len(received) != 1 {

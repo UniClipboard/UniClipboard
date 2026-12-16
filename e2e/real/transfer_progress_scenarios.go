@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
 type transferProgressCheck struct {
@@ -72,7 +72,7 @@ func (c *controller) transferProgressMatrix(ctx context.Context) error {
 		}, &res); err != nil {
 			return fmt.Errorf("%s: send_with_progress: %w", caseName, err)
 		}
-		if res.Outcome != engine.OutcomeSuccess || res.FinalState != engine.TargetSent || res.FinalReceiptStage != engine.ReceiptStageRemoteReceived {
+		if res.Outcome != engineapi.OutcomeSuccess || res.FinalState != engineapi.TargetSent || res.FinalReceiptStage != engineapi.ReceiptStageRemoteReceived {
 			return fmt.Errorf("%s: unexpected final result: outcome=%s state=%s receipt=%s err=%s",
 				caseName, res.Outcome, res.FinalState, res.FinalReceiptStage, res.FinalErrorCode)
 		}
@@ -177,7 +177,7 @@ func (c *controller) transferProgressMatrix(ctx context.Context) error {
 		{"bidir-concurrent-a-to-b", a, b, fAB, resAB},
 		{"bidir-concurrent-b-to-a", b, a, fBA, resBA},
 	} {
-		if item.res.Outcome != engine.OutcomeSuccess || item.res.FinalState != engine.TargetSent || item.res.FinalReceiptStage != engine.ReceiptStageRemoteReceived || !item.res.Monotonic {
+		if item.res.Outcome != engineapi.OutcomeSuccess || item.res.FinalState != engineapi.TargetSent || item.res.FinalReceiptStage != engineapi.ReceiptStageRemoteReceived || !item.res.Monotonic {
 			return fmt.Errorf("%s: bad result %+v", item.name, item.res)
 		}
 		var del delivery
@@ -230,7 +230,7 @@ func (c *controller) transferProgressMatrix(ctx context.Context) error {
 	if err := a.call(ctx, "send_with_progress", sendProgressRequest{Fixture: fDisc.ID, Key: keyDisc, TimeoutSeconds: c.config.Suite.ReceiveTimeoutSeconds}, &resDisc); err != nil {
 		return fmt.Errorf("remote-discard: send_with_progress: %w", err)
 	}
-	if resDisc.FinalState != engine.TargetDiscarded || resDisc.FinalReceiptStage != engine.ReceiptStageRemoteDiscarded || resDisc.Outcome != engine.OutcomeFailed {
+	if resDisc.FinalState != engineapi.TargetDiscarded || resDisc.FinalReceiptStage != engineapi.ReceiptStageRemoteDiscarded || resDisc.Outcome != engineapi.OutcomeFailed {
 		return fmt.Errorf("remote-discard: got outcome=%s state=%s receipt=%s, want failed/discarded/remote_discarded",
 			resDisc.Outcome, resDisc.FinalState, resDisc.FinalReceiptStage)
 	}

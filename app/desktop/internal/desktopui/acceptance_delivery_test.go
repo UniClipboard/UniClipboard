@@ -18,6 +18,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -28,13 +29,13 @@ import (
 // add a second card when the operation feed reports the new attempt.
 func scenarioHistoryDeliveryStatus(t *testing.T) {
 	ctx := t.Context()
-	unavailable := &engine.Error{Code: engine.CodeUnavailable}
+	unavailable := &engine.Error{Code: engineapi.CodeUnavailable}
 	op := engine.Operation{
-		ID: "send", HistoryID: "history", Kind: engine.OperationSend,
-		Phase: engine.PhaseCompleted, Outcome: engine.OutcomePartial, UpdatedAtMs: time.Now().UnixMilli(),
+		ID: "send", HistoryID: "history", Kind: engineapi.OperationSend,
+		Phase: engineapi.PhaseCompleted, Outcome: engineapi.OutcomePartial, UpdatedAtMs: time.Now().UnixMilli(),
 		Targets: []engine.TargetStatus{
-			{TargetKind: engine.TargetDevice, TargetID: "phone", State: engine.TargetFailed, Error: unavailable},
-			{TargetKind: engine.TargetGroup, TargetID: "channel", State: engine.TargetSent},
+			{TargetKind: engineapi.TargetDevice, TargetID: "phone", State: engineapi.TargetFailed, Error: unavailable},
+			{TargetKind: engineapi.TargetGroup, TargetID: "channel", State: engineapi.TargetSent},
 		},
 	}
 	submissions := make(chan api.SubmitInput, 1)
@@ -60,11 +61,11 @@ func scenarioHistoryDeliveryStatus(t *testing.T) {
 				case <-r.Context().Done():
 					return nil, r.Context().Err()
 				}
-				payload = engine.SubmissionResult{RequestID: engine.RequestID(input.RequestID), Phase: engine.SubmissionCommitted, OperationID: "retry-attempt", SyncDisposition: engine.SyncQueued}
+				payload = engine.SubmissionResult{RequestID: engineapi.RequestID(input.RequestID), Phase: engineapi.SubmissionCommitted, OperationID: "retry-attempt", SyncDisposition: engineapi.SyncQueued}
 			case r.Method == http.MethodGet && r.URL.Path == "/v1/operations":
 				payload = []engine.Operation{op}
 			case r.Method == http.MethodGet && r.URL.Path == "/v1/operations/retry-attempt":
-				payload = engine.Operation{ID: "retry-attempt", Phase: engine.PhaseCompleted, Outcome: engine.OutcomeFailed}
+				payload = engine.Operation{ID: "retry-attempt", Phase: engineapi.PhaseCompleted, Outcome: engineapi.OutcomeFailed}
 			case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/v1/submissions/"):
 				return &http.Response{StatusCode: http.StatusNoContent, Body: http.NoBody}, nil
 			default:
@@ -117,7 +118,7 @@ func scenarioHistoryDeliveryStatus(t *testing.T) {
 		t.Fatalf("reconnection should update the label and respect the open disclosure, texts=%v", tt.Texts())
 	}
 	original := target.Targets[0]
-	target.Targets[0].Error = &engine.Error{Code: engine.CodeSyncDisabled}
+	target.Targets[0].Error = &engine.Error{Code: engineapi.CodeSyncDisabled}
 	d.publishView()
 	tt.Frame()
 	if !tt.HasText("本机暂停同步，未发送") || tt.HasText("未送达") || tt.HasText("发送失败") {
@@ -127,13 +128,13 @@ func scenarioHistoryDeliveryStatus(t *testing.T) {
 		t.Fatalf("local sync pause should use neutral styling, item=%+v", item)
 	}
 	target.Targets[0] = original
-	phone.Error = &engine.Error{Code: engine.CodeSyncDisabled}
-	phone.ReceiptStage = engine.ReceiptStageLocalWritten
+	phone.Error = &engine.Error{Code: engineapi.CodeSyncDisabled}
+	phone.ReceiptStage = engineapi.ReceiptStageLocalWritten
 	if item := d.deliveryTargetItem("send", phone); item.Status != "未收到对端确认" || item.Reason == "" {
 		t.Fatalf("local write must retain receipt uncertainty, item=%+v", item)
 	}
 	phone.ReceiptStage = ""
-	phone.Error = &engine.Error{Code: engine.CodeSourceChanged}
+	phone.Error = &engine.Error{Code: engineapi.CodeSourceChanged}
 	if item := d.deliveryTargetItem("send", phone); item.Tone != desktopkit.StatusCritical || item.Reason != "源文件已变更或不存在" {
 		t.Fatalf("explicit failure must retain its reason, item=%+v", item)
 	}
@@ -144,10 +145,10 @@ func scenarioHistoryDeliveryStatus(t *testing.T) {
 		t.Fatalf("details should collapse on request, texts=%v", tt.Texts())
 	}
 	t.Run("transfer-center-failure-label", func(t *testing.T) {
-		phone.Error = &engine.Error{Code: engine.CodeLANUnreachable}
-		phone.TransportRoute = engine.RouteLANDirect
+		phone.Error = &engine.Error{Code: engineapi.CodeLANUnreachable}
+		phone.TransportRoute = engineapi.RouteLANDirect
 		failed := op
-		failed.Outcome = engine.OutcomeFailed
+		failed.Outcome = engineapi.OutcomeFailed
 		failed.Targets = []engine.TargetStatus{phone}
 		failureView := &viewState{language: d.language, devices: d.devices, live: &liveState{}}
 		failureView.live.applyOperations([]engine.Operation{failed})
@@ -238,15 +239,15 @@ func checkTransferCenterRetry(t *testing.T, d *viewState, original engine.Operat
 	}
 
 	retry := original
-	retry.ID, retry.RequestID = "retry-attempt", engine.RequestID(input.RequestID)
-	retry.Phase, retry.Outcome = engine.PhaseSending, ""
+	retry.ID, retry.RequestID = "retry-attempt", engineapi.RequestID(input.RequestID)
+	retry.Phase, retry.Outcome = engineapi.PhaseSending, ""
 	retry.Targets = []engine.TargetStatus{original.Targets[0]}
-	retry.Targets[0].State, retry.Targets[0].Error = engine.TargetSending, nil
-	retry.Targets[0].Progress = &engine.TransferProgress{BytesSent: 42, TotalBytes: 100}
+	retry.Targets[0].State, retry.Targets[0].Error = engineapi.TargetSending, nil
+	retry.Targets[0].Progress = &engineapi.TransferProgress{BytesSent: 42, TotalBytes: 100}
 	independent := retry
 	independent.ID, independent.RequestID = "independent-attempt", "independent-request"
 	independent.Targets = slices.Clone(retry.Targets)
-	independent.Targets[0].Progress = &engine.TransferProgress{BytesSent: 1 << 19, TotalBytes: 1 << 20}
+	independent.Targets[0].Progress = &engineapi.TransferProgress{BytesSent: 1 << 19, TotalBytes: 1 << 20}
 	d.live.applyOperations([]engine.Operation{retry, independent, original})
 	d.publishView()
 	view.Frame()
@@ -265,7 +266,7 @@ func checkTransferCenterRetry(t *testing.T, d *viewState, original engine.Operat
 	}
 	t.Run("progress", func(t *testing.T) { proof.Capture(t, view) })
 
-	retry.Phase, retry.Outcome = engine.PhaseCompleted, engine.OutcomeFailed
+	retry.Phase, retry.Outcome = engineapi.PhaseCompleted, engineapi.OutcomeFailed
 	retry.Targets = []engine.TargetStatus{original.Targets[0]}
 	d.live.applyOperations([]engine.Operation{retry, independent, original})
 	close(admit)

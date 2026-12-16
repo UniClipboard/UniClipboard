@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
@@ -626,7 +626,7 @@ func Handler(b api.Backend, cfg *config.Manager) http.Handler {
 		}
 		if request != "" {
 			if restorer, ok := b.(interface {
-				RestoreHistory(context.Context, string, string) (engine.RestoreSyncResult, error)
+				RestoreHistory(context.Context, string, string) (engineapi.RestoreSyncResult, error)
 			}); ok {
 				result, err := restorer.RestoreHistory(r.Context(), r.PathValue("id"), request)
 				if err != nil {

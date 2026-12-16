@@ -18,6 +18,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
@@ -517,8 +518,8 @@ func TestQuickPanelLiveMergeFullTextAndSuppressCue(t *testing.T) {
 		default:
 		}
 		_ = json.NewEncoder(w).Encode(engine.SubmissionResult{
-			RequestID: engine.RequestID(in.RequestID),
-			Phase:     engine.SubmissionCommitted,
+			RequestID: engineapi.RequestID(in.RequestID),
+			Phase:     engineapi.SubmissionCommitted,
 			HistoryID: "h-merged",
 		})
 	})
@@ -633,8 +634,8 @@ func TestQuickPanelLiveMergeFailurePreservesSelectionAndCancelDropsStale(t *test
 		var in api.SubmitInput
 		_ = json.NewDecoder(r.Body).Decode(&in)
 		_ = json.NewEncoder(w).Encode(engine.SubmissionResult{
-			RequestID: engine.RequestID(in.RequestID),
-			Phase:     engine.SubmissionCommitted,
+			RequestID: engineapi.RequestID(in.RequestID),
+			Phase:     engineapi.SubmissionCommitted,
 			HistoryID: "h-merged-2",
 		})
 	})
@@ -935,14 +936,14 @@ func TestQuickPanelTerminalSubmitFailureRotatesRequestIDOnRetry(t *testing.T) {
 		if attempt == 1 {
 			// Terminal failure (e.g. storage full): must rotate RequestID on next retry.
 			w.WriteHeader(http.StatusInsufficientStorage)
-			_ = json.NewEncoder(w).Encode(api.ErrorBody{Error: "storage full", Reason: string(engine.CodeResourceExhausted)})
+			_ = json.NewEncoder(w).Encode(api.ErrorBody{Error: "storage full", Reason: string(engineapi.CodeResourceExhausted)})
 			return
 		}
 		_ = json.NewEncoder(w).Encode(engine.SubmissionResult{
-			RequestID:       engine.RequestID(in.RequestID),
-			Phase:           engine.SubmissionCommitted,
+			RequestID:       engineapi.RequestID(in.RequestID),
+			Phase:           engineapi.SubmissionCommitted,
 			HistoryID:       "h-merged-retry-ok",
-			SyncDisposition: engine.SyncNotRequested,
+			SyncDisposition: engineapi.SyncNotRequested,
 		})
 	})
 

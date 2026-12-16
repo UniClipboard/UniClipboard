@@ -8,19 +8,19 @@ import (
 
 	api "github.com/uniclipboard/unic/internal/localapi"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
 func adapterContentHandler(b api.Backend) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		v, ok := b.(interface {
-			AdapterContent(context.Context, string, engine.LeaseID, engine.PartID) (api.HistoryContent, error)
+			AdapterContent(context.Context, string, engineapi.LeaseID, engineapi.PartID) (api.HistoryContent, error)
 		})
 		if !ok {
 			fail(w, 501, &api.Error{Reason: "unsupported", Message: "adapter unavailable"})
 			return
 		}
-		c, err := v.AdapterContent(r.Context(), r.Header.Get("X-Unic-Adapter"), engine.LeaseID(r.URL.Query().Get("lease")), engine.PartID(r.URL.Query().Get("part")))
+		c, err := v.AdapterContent(r.Context(), r.Header.Get("X-Unic-Adapter"), engineapi.LeaseID(r.URL.Query().Get("lease")), engineapi.PartID(r.URL.Query().Get("part")))
 		if err != nil {
 			fail(w, 503, err)
 			return

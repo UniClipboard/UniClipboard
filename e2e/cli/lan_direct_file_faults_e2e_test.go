@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -32,7 +33,7 @@ func TestLANDirectFileFaults(t *testing.T) {
 		if len(op.Targets) != 1 {
 			t.Fatal("expected exactly one target for pin failure")
 		}
-		assertLANFailedFileTarget(t, op.Targets[0], engine.CodeLANUnreachable)
+		assertLANFailedFileTarget(t, op.Targets[0], engineapi.CodeLANUnreachable)
 		if exit != 4 {
 			t.Fatalf("pin fault returned CLI exit %d, want 4", exit)
 		}
@@ -48,9 +49,9 @@ func TestLANDirectFileFaults(t *testing.T) {
 				t.Fatal("mismatched pin reached file receive admission")
 			}
 		}
-		requireLANFixtureAuditStep(t, a, "history_id="+string(op.HistoryID), func(s engine.AuditStep) bool {
+		requireLANFixtureAuditStep(t, a, "history_id="+string(op.HistoryID), func(s engineapi.AuditStep) bool {
 			return s.Type == "sync.target_result" && s.OperationID == string(op.ID) &&
-				s.ReasonCode == "transport_error" && s.Meta != nil && s.Meta.Route == string(engine.RouteLANDirect)
+				s.ReasonCode == "transport_error" && s.Meta != nil && s.Meta.Route == string(engineapi.RouteLANDirect)
 		})
 		t.Log("a mismatched TLS pin refused the candidate before receive admission, file publication or a delivery receipt")
 	})
@@ -67,13 +68,13 @@ func TestLANDirectFileFaults(t *testing.T) {
 		}
 		lanFileFault(t, a, "release-body")
 		status := waitLANFileTarget(t, a, send)
-		if status.ReceiptStage != engine.ReceiptStageRemoteReceived {
+		if status.ReceiptStage != engineapi.ReceiptStageRemoteReceived {
 			t.Fatal("clearing audit prevented the file delivery")
 		}
 		assertLANFileCommitCount(t, b, 1)
 		// Read a later record to verify the audit writer has drained the
 		// earlier commit before checking the new generation.
-		id, err := client.RecordCaptureBlock(ctx, engine.CaptureBlockReport{})
+		id, err := client.RecordCaptureBlock(ctx, engineapi.CaptureBlockReport{})
 		if err != nil || id == "" {
 			t.Fatal("enqueue audit writer barrier")
 		}
@@ -81,7 +82,7 @@ func TestLANDirectFileFaults(t *testing.T) {
 			_, err := client.GetAuditTrace(ctx, id)
 			return err == nil
 		})
-		var traces engine.AuditListResult
+		var traces engineapi.AuditListResult
 		if json.Unmarshal(b.get(t, "/v1/audit/traces?origin=remote"), &traces) != nil || len(traces.Traces) != 0 {
 			t.Fatal("a file admitted before audit clear appeared in the new audit generation")
 		}
@@ -99,8 +100,8 @@ func TestLANDirectFileFaults(t *testing.T) {
 			if err := api.NewClient(b.sock).DiscardReceive(ctx, string(recv)); err != nil {
 				t.Fatal("discard the active LAN receive")
 			}
-			assertLANFailedFileTarget(t, waitLANFileTarget(t, a, send), engine.CodeCancelled)
-			if op := getLANFileOperation(t, b, recv); op.Receive == nil || op.Receive.State != engine.ReceiveDiscarded {
+			assertLANFailedFileTarget(t, waitLANFileTarget(t, a, send), engineapi.CodeCancelled)
+			if op := getLANFileOperation(t, b, recv); op.Receive == nil || op.Receive.State != engineapi.ReceiveDiscarded {
 				t.Fatal("receiver operation did not retain the discarded state")
 			}
 			a.eventually(t, func() bool { return lanFileReaderStats(t, a).Active == 0 })
@@ -119,7 +120,7 @@ func TestLANDirectFileFaults(t *testing.T) {
 			lanFileFault(t, a, "release-body")
 			b.eventually(t, func() bool {
 				op := getLANFileOperation(t, b, recv)
-				return op.Receive != nil && op.Receive.State == engine.ReceiveCommitted
+				return op.Receive != nil && op.Receive.State == engineapi.ReceiveCommitted
 			})
 			if getLANFileOperation(t, a, send).Done() {
 				t.Fatal("sender finished before the original receipt connection closed")
@@ -130,7 +131,7 @@ func TestLANDirectFileFaults(t *testing.T) {
 			}
 			lanFileFault(t, b, "drop-receipt")
 			status := waitLANFileTarget(t, a, send)
-			if status.State != engine.TargetSent || status.TransportRoute != engine.RouteLANDirect || status.ReceiptStage != engine.ReceiptStageRemoteReceived {
+			if status.State != engineapi.TargetSent || status.TransportRoute != engineapi.RouteLANDirect || status.ReceiptStage != engineapi.ReceiptStageRemoteReceived {
 				t.Fatalf("lost receipt recovery returned state=%s route=%s receipt=%s", status.State, status.TransportRoute, status.ReceiptStage)
 			}
 			got, err := os.ReadFile(filepath.Join(inbox, name))
@@ -142,9 +143,9 @@ func TestLANDirectFileFaults(t *testing.T) {
 				t.Fatal("receipt recovery read the source file again")
 			}
 			assertLANFileCommitCount(t, b, 1)
-			requireLANFixtureAuditStep(t, b, "origin=remote", func(s engine.AuditStep) bool {
+			requireLANFixtureAuditStep(t, b, "origin=remote", func(s engineapi.AuditStep) bool {
 				return s.Type == "receive.admitted" && s.DurationMs >= 200 && s.Meta != nil &&
-					s.Meta.ReceiveTransfer != nil && s.Meta.ReceiveTransfer.Route == string(engine.RouteLANDirect)
+					s.Meta.ReceiveTransfer != nil && s.Meta.ReceiveTransfer.Route == string(engineapi.RouteLANDirect)
 			})
 			assertTailcatDisconnected(t, a, b)
 			t.Logf("recovered the original committed LAN result, source reads unchanged at %d, one receiver commit, file SHA-256 %x", before.Reads, wantHash)
@@ -159,12 +160,12 @@ func TestLANDirectFileFaults(t *testing.T) {
 				t.Fatal("revoke the active file sender")
 			}
 			status := waitLANFileTarget(t, a, send)
-			if status.State != engine.TargetFailed || status.ReceiptStage != "" || status.TransportRoute != engine.RouteLANDirect {
+			if status.State != engineapi.TargetFailed || status.ReceiptStage != "" || status.TransportRoute != engineapi.RouteLANDirect {
 				t.Fatal("revoked file send did not end without a delivery receipt")
 			}
 			b.eventually(t, func() bool {
 				op := getLANFileOperation(t, b, recv)
-				return op.Receive != nil && op.Receive.State == engine.ReceiveFailed
+				return op.Receive != nil && op.Receive.State == engineapi.ReceiveFailed
 			})
 			if lanCandidateCount(t, b) != 0 {
 				t.Fatal("receiver retained the revoked sender's LAN candidate")
@@ -211,7 +212,7 @@ func lanFileReaderStats(t *testing.T, h *observabilityRun) lanFileReadCounts {
 	return stats
 }
 
-func beginHeldLANFile(t *testing.T, a, b *observabilityRun, target, requestID, name string) (send, recv engine.OperationID) {
+func beginHeldLANFile(t *testing.T, a, b *observabilityRun, target, requestID, name string) (send, recv engineapi.OperationID) {
 	t.Helper()
 	request, err := json.Marshal(map[string]string{"peer": target, "requestID": requestID, "name": name})
 	if err != nil {
@@ -219,7 +220,7 @@ func beginHeldLANFile(t *testing.T, a, b *observabilityRun, target, requestID, n
 	}
 	status, response := a.request(t, "POST", "/test/sync/lan-file/submit", string(request))
 	var sub engine.SubmissionResult
-	if status != 200 || json.Unmarshal(response, &sub) != nil || sub.Phase != engine.SubmissionCommitted || sub.OperationID == "" {
+	if status != 200 || json.Unmarshal(response, &sub) != nil || sub.Phase != engineapi.SubmissionCommitted || sub.OperationID == "" {
 		t.Fatalf("expected committed held-file submission and send operation, HTTP %d", status)
 	}
 	b.eventually(t, func() bool {
@@ -228,7 +229,7 @@ func beginHeldLANFile(t *testing.T, a, b *observabilityRun, target, requestID, n
 			t.Fatal("decode receiver operations")
 		}
 		for _, op := range operations {
-			if op.Receive != nil && op.Receive.State == engine.ReceiveReceiving && op.Receive.TransportRoute == engine.RouteLANDirect {
+			if op.Receive != nil && op.Receive.State == engineapi.ReceiveReceiving && op.Receive.TransportRoute == engineapi.RouteLANDirect {
 				recv = op.ID
 				return true
 			}
@@ -239,7 +240,7 @@ func beginHeldLANFile(t *testing.T, a, b *observabilityRun, target, requestID, n
 	return sub.OperationID, recv
 }
 
-func getLANFileOperation(t *testing.T, h *observabilityRun, id engine.OperationID) engine.Operation {
+func getLANFileOperation(t *testing.T, h *observabilityRun, id engineapi.OperationID) engine.Operation {
 	t.Helper()
 	var op engine.Operation
 	if json.Unmarshal(h.get(t, "/v1/operations/"+string(id)), &op) != nil || op.ID != id {
@@ -248,7 +249,7 @@ func getLANFileOperation(t *testing.T, h *observabilityRun, id engine.OperationI
 	return op
 }
 
-func waitLANFileTarget(t *testing.T, h *observabilityRun, id engine.OperationID) engine.TargetStatus {
+func waitLANFileTarget(t *testing.T, h *observabilityRun, id engineapi.OperationID) engine.TargetStatus {
 	t.Helper()
 	var op engine.Operation
 	h.eventually(t, func() bool {
@@ -261,9 +262,9 @@ func waitLANFileTarget(t *testing.T, h *observabilityRun, id engine.OperationID)
 	return op.Targets[0]
 }
 
-func assertLANFailedFileTarget(t *testing.T, status engine.TargetStatus, code engine.Code) {
+func assertLANFailedFileTarget(t *testing.T, status engine.TargetStatus, code engineapi.Code) {
 	t.Helper()
-	if status.State != engine.TargetFailed || status.Error == nil || status.Error.Code != code || status.ReceiptStage != "" || status.TransportRoute != engine.RouteLANDirect {
+	if status.State != engineapi.TargetFailed || status.Error == nil || status.Error.Code != code || status.ReceiptStage != "" || status.TransportRoute != engineapi.RouteLANDirect {
 		t.Fatalf("expected LAN failure code=%s without a receipt, got state=%s route=%s receipt=%s", code, status.State, status.TransportRoute, status.ReceiptStage)
 	}
 }

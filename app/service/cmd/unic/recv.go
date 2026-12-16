@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/webtransfer"
 
@@ -446,7 +446,7 @@ func updateReceiveProgress(ctx context.Context, c *api.Client, prog *progressLin
 	}
 	var recvd, total int64
 	for _, op := range ops {
-		if op.Kind != engine.OperationReceive || op.Receive == nil {
+		if op.Kind != engineapi.OperationReceive || op.Receive == nil {
 			continue
 		}
 		if fromID != "" && string(op.Receive.PeerID) != fromID {

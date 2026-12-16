@@ -18,7 +18,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/plugin"
 	"github.com/uniclipboard/unic/plugin/settings"
 )
@@ -257,12 +257,12 @@ func Scan(root string) (map[string]Script, map[string]error) {
 // Specs returns enabled Lua specs in processing order and all enabled
 // manifests for service assembly. Any enabled plugin that is missing or unreadable is
 // an error: the daemon must not start with less than the user asked for.
-func Specs(root string, enabled []string, settings func(id string) (onError string, cfg map[string]any)) ([]engine.LuaPluginSpec, map[string]Script, error) {
+func Specs(root string, enabled []string, lookupSettings func(id string) (onError string, cfg map[string]any)) ([]engineapi.LuaPluginSpec, map[string]Script, error) {
 	if len(enabled) == 0 {
 		return nil, nil, nil
 	}
 	found, errs := Scan(root)
-	var specs []engine.LuaPluginSpec
+	var specs []engineapi.LuaPluginSpec
 	loaded := map[string]Script{}
 	for _, id := range enabled {
 		s, ok := found[id]
@@ -279,7 +279,7 @@ func Specs(root string, enabled []string, settings func(id string) (onError stri
 		}
 		loaded[id] = s
 		m := s.Manifest
-		onError, c := settings(id)
+		onError, c := lookupSettings(id)
 		if m.Kind != "lua" {
 			continue
 		}
@@ -290,7 +290,7 @@ func Specs(root string, enabled []string, settings func(id string) (onError stri
 		if err != nil {
 			return nil, nil, err
 		}
-		specs = append(specs, engine.LuaPluginSpec{ID: m.ID, Version: m.Version, APIVersion: m.APIVersion,
+		specs = append(specs, engineapi.LuaPluginSpec{ID: m.ID, Version: m.Version, APIVersion: m.APIVersion,
 			Capabilities: m.Capabilities, ProcessorStage: m.ProcessorStage, Source: s.Source, Config: cfg, Events: m.Events, OnError: onError})
 	}
 	return specs, loaded, nil

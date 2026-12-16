@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/quickopen"
 	"github.com/uniclipboard/unic/plugin"
@@ -106,9 +107,9 @@ func (d *viewState) sidebarDeviceItem(v device) desktopkit.SidebarNavItem {
 	kind, osKind := deviceCategoryAndOS(v)
 	icon, label := deviceCategoryIcon(kind), d.deviceCategoryLabel(kind)
 	switch {
-	case osKind != engine.DeviceOSUnknown && kind != engine.DeviceKindPhone && kind != engine.DeviceKindTablet:
+	case osKind != engineapi.DeviceOSUnknown && kind != engineapi.DeviceKindPhone && kind != engineapi.DeviceKindTablet:
 		icon, label = deviceOSIcon(osKind), d.deviceOSLabel(osKind)
-	case kind == engine.DeviceKindUnknown:
+	case kind == engineapi.DeviceKindUnknown:
 		icon = desktopkit.IconDevices
 	}
 
@@ -116,7 +117,7 @@ func (d *viewState) sidebarDeviceItem(v device) desktopkit.SidebarNavItem {
 	if v.online {
 		status = desktopkit.NavStatusIcon{Label: d.tr("已连接"), Icon: desktopkit.IconCheck, Tone: desktopkit.StatusPositive}
 	} else if slices.ContainsFunc(v.bindings, func(b deviceBinding) bool {
-		return b.state == engine.BindingAuthorized && b.syncEnabled && b.connection == string(engine.Connecting)
+		return b.state == engineapi.BindingAuthorized && b.syncEnabled && b.connection == string(engineapi.Connecting)
 	}) {
 		status = desktopkit.NavStatusIcon{Label: d.tr("连接中"), Icon: desktopkit.IconMore, Tone: desktopkit.StatusWarning}
 	}
@@ -303,20 +304,20 @@ func (d *viewState) renderHistoryLayoutControls(k desktopkit.Kit, layout *ui.Sig
 						style.BorderColor(k.Color("text-tertiary")), style.NoShrink(true)).AccessHidden(true)
 				})
 		})
-		ui.DynamicOn(func() engine.HistorySearchSort { revision.Get(); return d.historySortMode() }, func(sortMode engine.HistorySearchSort) {
+		ui.DynamicOn(func() engineapi.HistorySearchSort { revision.Get(); return d.historySortMode() }, func(sortMode engineapi.HistorySearchSort) {
 			sortLabel := d.tr("最近使用")
-			if sortMode == engine.HistorySearchSortCreatedAt {
+			if sortMode == engineapi.HistorySearchSortCreatedAt {
 				sortLabel = d.tr("入库时间")
 			}
 			k.ToolbarIconMenu(desktopkit.ToolbarIconMenuProps{
 				Icon: desktopkit.IconSort, Label: d.tr("排序方式"),
 				Tooltip: fmt.Sprintf(d.tr("排序：%s"), sortLabel), Open: sortOpen,
-				Active: sortMode == engine.HistorySearchSortCreatedAt, ActiveColor: k.Color("accent-500"),
+				Active: sortMode == engineapi.HistorySearchSortCreatedAt, ActiveColor: k.Color("accent-500"),
 				Items: []desktopkit.MenuEntry{
-					{ID: string(engine.HistorySearchSortRecentUse), Label: d.tr("最近使用"), Subtitle: d.tr("复制或粘贴后移到最前"), Checked: sortMode == engine.HistorySearchSortRecentUse},
-					{ID: string(engine.HistorySearchSortCreatedAt), Label: d.tr("入库时间"), Subtitle: d.tr("按首次记录时间倒序"), Checked: sortMode == engine.HistorySearchSortCreatedAt},
+					{ID: string(engineapi.HistorySearchSortRecentUse), Label: d.tr("最近使用"), Subtitle: d.tr("复制或粘贴后移到最前"), Checked: sortMode == engineapi.HistorySearchSortRecentUse},
+					{ID: string(engineapi.HistorySearchSortCreatedAt), Label: d.tr("入库时间"), Subtitle: d.tr("按首次记录时间倒序"), Checked: sortMode == engineapi.HistorySearchSortCreatedAt},
 				},
-				OnChoose: func(id string) { d.setHistorySortMode(engine.HistorySearchSort(id)); d.publishView() },
+				OnChoose: func(id string) { d.setHistorySortMode(engineapi.HistorySearchSort(id)); d.publishView() },
 			}).Key("history-sort").Style(style.Margin(0, 6, 0, 0))
 		})
 		k.SegmentedControl(desktopkit.SegmentedControlProps{
@@ -1153,7 +1154,7 @@ func (d *viewState) historySourceName(v entry) string {
 }
 
 func (d *viewState) historySourceLabel(v entry) string {
-	if v.source == string(engine.OriginKindExternal) {
+	if v.source == string(engineapi.OriginKindExternal) {
 		return d.tr("同步渠道")
 	}
 	return d.tr("来源设备")
@@ -1773,7 +1774,7 @@ func (d *viewState) actionDockTransfer(entryID string) desktopkit.ActionDockTran
 			continue
 		}
 		for _, t := range op.Targets {
-			if (t.State == engine.TargetQueued || t.State == engine.TargetSending) && t.Progress != nil && t.Progress.TotalBytes > 0 {
+			if (t.State == engineapi.TargetQueued || t.State == engineapi.TargetSending) && t.Progress != nil && t.Progress.TotalBytes > 0 {
 				totalBytes += t.Progress.TotalBytes
 				sentBytes += t.Progress.BytesSent
 			}
@@ -1902,13 +1903,13 @@ func (d *viewState) startHistorySend(id, target, retryItem string, previous engi
 	request := newRequestID()
 	ctx, cancel := context.WithCancel(l.ctx)
 	l.sendCancel = cancel
-	l.sendRequest = engine.RequestID(request)
+	l.sendRequest = engineapi.RequestID(request)
 	l.sendRetryItem = retryItem
 	if retryItem != "" {
 		if l.retryTargets == nil {
-			l.retryTargets = make(map[engine.RequestID]historyRetry)
+			l.retryTargets = make(map[engineapi.RequestID]historyRetry)
 		}
-		var sources []engine.OperationID
+		var sources []engineapi.OperationID
 		if previous.RequestID != "" {
 			sources = slices.Clone(l.retryTargets[previous.RequestID].sources)
 		}
@@ -1948,7 +1949,7 @@ func (d *viewState) startHistorySend(id, target, retryItem string, previous engi
 		// cannot reach the service before it has registered this request.
 		// Cancellation does not guarantee that blocking work has stopped.
 		out, err := l.client.Submit(l.ctx, api.SubmitInput{RequestID: request, HistoryID: id, DeviceIDs: devices, Async: true})
-		if err == nil && out.Phase == engine.SubmissionProcessing {
+		if err == nil && out.Phase == engineapi.SubmissionProcessing {
 			out, err = l.client.WaitSubmission(ctx, request, progress)
 		}
 		if err == nil && out.OperationID != "" {
@@ -1987,15 +1988,15 @@ func (d *viewState) startHistorySend(id, target, retryItem string, previous engi
 			l.sendCancelling = false
 			l.nextRefresh = time.Time{}
 			l.markOperationsDirty()
-			if retry, ok := l.retryTargets[engine.RequestID(request)]; ok {
+			if retry, ok := l.retryTargets[engineapi.RequestID(request)]; ok {
 				// The operation feed can report the retry before the result is
 				// available, including when cancellation interrupts the wait.
 				if !retry.seen && out.OperationID == "" &&
-					(out.Phase == engine.SubmissionFailed || out.Phase == engine.SubmissionCommitted) {
-					delete(l.retryTargets, engine.RequestID(request))
+					(out.Phase == engineapi.SubmissionFailed || out.Phase == engineapi.SubmissionCommitted) {
+					delete(l.retryTargets, engineapi.RequestID(request))
 				} else {
 					retry.expiresAt = time.Now().Add(transferRecentBannerWindow)
-					l.retryTargets[engine.RequestID(request)] = retry
+					l.retryTargets[engineapi.RequestID(request)] = retry
 				}
 			}
 			if cancelled {
@@ -2003,11 +2004,11 @@ func (d *viewState) startHistorySend(id, target, retryItem string, previous engi
 			}
 			opts := desktopkit.ToastOptions{ID: toastIDLiveMessage}
 			switch {
-			case err != nil || out.SyncDisposition == engine.SyncFailed:
+			case err != nil || out.SyncDisposition == engineapi.SyncFailed:
 				d.toastError(d.tr("发送失败"), opts)
-			case out.SyncDisposition == engine.SyncDisabled:
+			case out.SyncDisposition == engineapi.SyncDisabled:
 				d.toastWarning(d.tr("同步已暂停"), opts)
-			case out.SyncDisposition != engine.SyncQueued:
+			case out.SyncDisposition != engineapi.SyncQueued:
 				d.toastWarning(d.tr("发送失败"), opts)
 			}
 		}:

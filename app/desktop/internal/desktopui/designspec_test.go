@@ -23,6 +23,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/designspec"
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/observability"
@@ -226,6 +227,41 @@ func renderDesignSpecSceneWithDesktop(t *testing.T, sharedDesktop *viewState, sc
 	d.compact = false
 	d.sidebarHidden = false
 	setFixtureLanguage(d, locale)
+	if sceneID == "audit:timeline" {
+		k := desktopkit.Kit{Dark: opts.Dark}
+		pal := newAuditPalette(k)
+		label := d.tr("① Receive · 远端接收")
+		const bytesReceived = 5_452_595
+		chunks, ms := 6, int64(3990)
+		det := &engineapi.AuditTraceDetail{
+			Trace: engineapi.AuditTraceSummary{TraceID: "fixture", Origin: "remote", ContentType: "files", SizeBytes: bytesReceived},
+			Steps: []engineapi.AuditStep{{Stage: "capture", Type: "receive.admitted", Status: "ok", DurationMs: 81,
+				Meta: &engineapi.AuditStepMeta{ReceiveTransfer: &engineapi.AuditReceiveTransfer{
+					Route: string(engineapi.RouteRelay), DeliveryMode: string(engineapi.DeliveryLive),
+					Relay: &engineapi.AuditReceivePath{Chunks: &chunks, Bytes: bytesReceived, DurationMs: &ms},
+				}},
+			}},
+		}
+		tt := ui.NewTesterWith(func() {
+			ui.Column().Style(s.Padding(16), s.Background(pal.workspaceBg)).Children(func() {
+				d.renderAuditTimelineStage(k, pal, "capture", label, "ok", det, true, false)
+			})
+		}, float32(vp.Width), float32(vp.Height), opts)
+		t.Cleanup(tt.Close)
+		tt.SetScale(scale)
+		tt.Frame()
+		stage, ok := tt.AccessByRole(ui.RoleRegion, label)
+		if !ok {
+			t.Fatal("missing receive stage header")
+		}
+		x, y := int(stage.Bounds.Center().X*scale), int((stage.Bounds.Y+5)*scale)
+		before := tt.Image().RGBAAt(x, y)
+		tt.MoveTo(ui.Point{X: stage.Bounds.Center().X, Y: stage.Bounds.Y + 16})
+		if tt.Image().RGBAAt(x, y) == before {
+			t.Fatal("stage header hover did not paint")
+		}
+		return tt, d.tr
+	}
 	tt := ui.NewTesterWith(func() { d.view() }, float32(vp.Width), float32(vp.Height), opts)
 	t.Cleanup(tt.Close)
 	if scale != 1 {
@@ -258,17 +294,17 @@ func attachFixtureTransferDone(t *testing.T, d *viewState) {
 	nowMs := time.Now().UnixMilli()
 	live.applyOperations([]engine.Operation{{
 		ID:          "op-designspec-transfer-done",
-		Kind:        engine.OperationReceive,
-		Phase:       engine.PhaseCompleted,
+		Kind:        engineapi.OperationReceive,
+		Phase:       engineapi.PhaseCompleted,
 		CreatedAtMs: nowMs,
 		UpdatedAtMs: nowMs,
-		Receive: &engine.ReceiveOperation{
-			BackendID:   engine.BackendTailcat,
+		Receive: &engineapi.ReceiveOperation{
+			BackendID:   engineapi.BackendTailcat,
 			PeerID:      "dev-mac",
-			State:       engine.ReceiveCommitted,
+			State:       engineapi.ReceiveCommitted,
 			ContentKind: "file",
 			FileCount:   1,
-			Progress:    engine.ReceiveProgress{BytesReceived: 100 << 20, TotalBytes: 100 << 20, PartCount: 1},
+			Progress:    engineapi.ReceiveProgress{BytesReceived: 100 << 20, TotalBytes: 100 << 20, PartCount: 1},
 		},
 	}})
 	// Pin the auto-hide deadline far in the future so reusing this fixture
@@ -1052,8 +1088,8 @@ func runDevicesPeerUpdateStateStability(
 	if peerIdx < 0 {
 		t.Fatal("devices fixture must contain at least one remote peer")
 	}
-	d.devices[peerIdx].syncCompatibility = &engine.SyncCompatibility{
-		Status: engine.SyncCompatibilityMatch,
+	d.devices[peerIdx].syncCompatibility = &engineapi.SyncCompatibility{
+		Status: engineapi.SyncCompatibilityMatch,
 	}
 	d.selectDeviceDetail(d.devices[peerIdx].id)
 
@@ -1066,8 +1102,8 @@ func runDevicesPeerUpdateStateStability(
 	baselineNodes := designSpecLayoutBounds(t, tt, tt.AccessAll())
 
 	// Transition peer into SyncCompatibilityUpdatePeer (needs peer update).
-	d.devices[peerIdx].syncCompatibility = &engine.SyncCompatibility{
-		Status: engine.SyncCompatibilityUpdatePeer,
+	d.devices[peerIdx].syncCompatibility = &engineapi.SyncCompatibility{
+		Status: engineapi.SyncCompatibilityUpdatePeer,
 	}
 	d.publishView()
 	tt.Frame()

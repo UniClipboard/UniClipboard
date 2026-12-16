@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
 // usageErr marks CLI syntax or usage errors so main exits with code 2.
@@ -39,16 +39,16 @@ type capabilitiesSummary struct {
 	Summary string `json:"summary"`
 }
 
-func capabilitiesView(c engine.Capabilities) capabilitiesSummary {
+func capabilitiesView(c engineapi.Capabilities) capabilitiesSummary {
 	obs := string(c.Effective.Observe)
 	app := string(c.Effective.Apply)
 	var summary string
 	switch {
-	case c.Effective.Observe == engine.AbilityAvailable && c.Effective.Apply == engine.AbilityAvailable:
+	case c.Effective.Observe == engineapi.AbilityAvailable && c.Effective.Apply == engineapi.AbilityAvailable:
 		summary = "available (observe + apply)"
-	case c.Effective.Observe == engine.AbilityAvailable:
+	case c.Effective.Observe == engineapi.AbilityAvailable:
 		summary = "observe only (apply: " + app + ")"
-	case c.Effective.Apply == engine.AbilityAvailable:
+	case c.Effective.Apply == engineapi.AbilityAvailable:
 		summary = "apply only (observe: " + obs + ")"
 	case obs == "unavailable" && app == "unavailable":
 		summary = "unavailable (headless)"

@@ -274,7 +274,7 @@ class StablePromotionChangelogTest(unittest.TestCase):
         }
         return manifest_path, pub_path, acc_path, cli_path, manifest_data, feed_template
 
-    def _android_fixture(self, temp: Path, version: str, build_number: int, source_sha: str):
+    def _android_fixture(self, base: str, temp: Path, version: str, build_number: int, source_sha: str):
         import desktop_release as dr
 
         apk_bytes = f"apk-{version}-{build_number}".encode()
@@ -320,6 +320,9 @@ class StablePromotionChangelogTest(unittest.TestCase):
             "artifacts": [
                 {
                     "filename": cand_data["artifact"]["name"],
+                    "format": "apk",
+                    "architecture": "arm64-v8a",
+                    "downloadUrl": f"{base}/artifacts/android/{version}/build.{build_number}/{apk_name}",
                     "sha256": apk_sha,
                 }
             ],
@@ -408,7 +411,7 @@ class StablePromotionChangelogTest(unittest.TestCase):
                     temp, "2.4.0", 6, desktop_sha
                 )
                 a_cand, a_pub, _, a_feed = self._android_fixture(
-                    temp, "3.5.0", 238, a_sha
+                    base, temp, "3.5.0", 238, a_sha
                 )
 
                 # Simulate ALREADY promoted 2.4.0 b6 and 3.5.0 b238 WITHOUT changelog (backfill test F11)
@@ -708,7 +711,7 @@ class StablePromotionChangelogTest(unittest.TestCase):
                 server, base, state = self._start_fixture_server()
                 try:
                     cand_json, pub_json, _, a_feed_tpl = self._android_fixture(
-                        temp, "3.5.0", 238, android_sha
+                        base, temp, "3.5.0", 238, android_sha
                     )
                     state["feeds"]["android/alpha"] = dict(a_feed_tpl)
                     state["feeds"]["android/stable"] = dict(a_feed_tpl)

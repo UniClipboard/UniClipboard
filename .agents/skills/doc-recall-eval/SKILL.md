@@ -92,7 +92,7 @@ Present a transparent Red vs Green comparison table covering:
 
 ## Suite Lifecycle & Maintenance
 
-Reusable suites live under `.agents/skills/doc-recall-eval/suites/` (currently `suites/unic-core-v2.md`, 14 questions / 56 assertions).
+Reusable suites live under `.agents/skills/doc-recall-eval/suites/` (currently `suites/unic-core-v3.md`, 15 questions / 60 assertions).
 
 Run the staleness & long-doc check at any time (also invoked by `maintain-docs` audit and `knowledge-loop` nightly verification):
 

@@ -8,7 +8,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -16,11 +16,11 @@ type stubBindingBackend struct {
 	fake
 	lastID   string
 	lastEdit api.BindingEdit
-	out      engine.DeviceBinding
+	out      engineapi.DeviceBinding
 	err      error
 }
 
-func (s *stubBindingBackend) SetBindingSync(_ context.Context, id string, in api.BindingEdit) (engine.DeviceBinding, error) {
+func (s *stubBindingBackend) SetBindingSync(_ context.Context, id string, in api.BindingEdit) (engineapi.DeviceBinding, error) {
 	s.lastID = id
 	s.lastEdit = in
 	return s.out, s.err
@@ -31,16 +31,16 @@ func (s *stubBindingBackend) RemoveBinding(_ context.Context, _ string, _ int64)
 }
 
 func TestPatchBindingPolicyRoutes(t *testing.T) {
-	wantPol := engine.BindingSyncPolicy{
-		Text:   engine.SyncDirectionBidirectional,
-		Images: engine.SyncDirectionSendOnly,
-		Files:  engine.SyncDirectionDisabled,
+	wantPol := engineapi.BindingSyncPolicy{
+		Text:   engineapi.SyncDirectionBidirectional,
+		Images: engineapi.SyncDirectionSendOnly,
+		Files:  engineapi.SyncDirectionDisabled,
 	}
 	b := &stubBindingBackend{
-		out: engine.DeviceBinding{
+		out: engineapi.DeviceBinding{
 			ID:          "b-1",
 			InstanceID:  "builtin.tailcat",
-			State:       engine.BindingAuthorized,
+			State:       engineapi.BindingAuthorized,
 			SyncEnabled: true,
 			Policy:      wantPol,
 			Revision:    3,
@@ -60,7 +60,7 @@ func TestPatchBindingPolicyRoutes(t *testing.T) {
 	if b.lastID != "b-1" || b.lastEdit.Revision != 2 || b.lastEdit.Enabled != nil || b.lastEdit.Policy == nil || *b.lastEdit.Policy != wantPol {
 		t.Fatalf("unexpected backend edit: id=%q edit=%+v", b.lastID, b.lastEdit)
 	}
-	var got engine.DeviceBinding
+	var got engineapi.DeviceBinding
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || got.Policy != wantPol {
 		t.Fatalf("response = %+v, err=%v", got, err)
 	}

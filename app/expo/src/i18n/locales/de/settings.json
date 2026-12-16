@@ -273,5 +273,27 @@
     "resetDone": "Messwerte zur Flüssigkeit zurückgesetzt",
     "unavailable": "Natives Frame-Timing ist in dieser Umgebung nicht verfügbar",
     "noScreens": "Scrolle oder wechsle zwischen Bildschirmen, um Messwerte pro Bildschirm zu erfassen"
+  },
+  "developerTransport": {
+    "sectionTitle": "Übertragungsrichtlinie",
+    "footer": "Begrenzt nur ausgehende Sendungen dieses Geräts. Beliebig kombinierbar; bleibt nach Neustart und in der iOS-Tastaturerweiterung erhalten.",
+    "activeRoute": "Aktive Richtlinie",
+    "summaryDefault": "Standard-Routing",
+    "summaryCloudDisabled": "Cloud-Relay deaktiviert",
+    "cloudDisabledHint": "Cloud ist ausgewählt, aber Cloud-Relay ist derzeit deaktiviert.",
+    "enableTitle": "Benutzerdefinierte Übertragungsrichtlinie",
+    "enableDescription": "Für ausgehende Sendungen nur die unten gewählten Wege nutzen",
+    "p2pTitle": "P2P",
+    "p2pShort": "P2P",
+    "p2pDescription": "Senden über Tailcat P2P zulassen (Steuerungssignale bleiben aktiv)",
+    "cloudTitle": "Cloud-Relay",
+    "cloudShort": "Cloud",
+    "cloudDescription": "Senden über Cloud-Relay zulassen (erfordert aktiviertes Cloud-Relay)",
+    "lanDirectTitle": "LAN-Direktübertragung",
+    "lanDirectShort": "LAN Direct",
+    "lanDirectDescription": "Senden über direkte Verbindungen im lokalen Netzwerk zulassen",
+    "resetDefault": "Auf Standard zurücksetzen",
+    "atLeastOne": "Mindestens einen Transportweg aktiviert lassen",
+    "saveFailed": "Übertragungsrichtlinie konnte nicht gespeichert werden"
   }
 }

@@ -11,7 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
 type perfBgRange struct {
@@ -19,10 +19,10 @@ type perfBgRange struct {
 	endMs   int64
 }
 
-func (d *viewState) renderAuditBackgroundView(k desktopkit.Kit, pal auditPalette, fallback *engine.AuditBackgroundPerfWindow, totalMemBytes uint64, bodyW float32) {
+func (d *viewState) renderAuditBackgroundView(k desktopkit.Kit, pal auditPalette, fallback *engineapi.AuditBackgroundPerfWindow, totalMemBytes uint64, bodyW float32) {
 	rev := d.viewRevision()
 	type backgroundResult struct {
-		data   engine.AuditBackgroundPerfResult
+		data   engineapi.AuditBackgroundPerfResult
 		loaded bool
 	}
 	history := ui.NewMemoFunc(func() backgroundResult {
@@ -48,7 +48,7 @@ func (d *viewState) renderAuditBackgroundView(k desktopkit.Kit, pal auditPalette
 			})
 			sessions := result.data.Sessions
 			if len(sessions) == 0 && !result.loaded && fallback != nil && fallback.SampleCount > 0 {
-				sessions = []engine.AuditBackgroundPerfWindow{*fallback}
+				sessions = []engineapi.AuditBackgroundPerfWindow{*fallback}
 			}
 			if len(sessions) > 0 {
 				d.renderAuditBackgroundTimeline(k, pal, sessions, d.auditPerfTimelineRange(sessions))
@@ -71,8 +71,8 @@ func (d *viewState) renderAuditBackgroundView(k desktopkit.Kit, pal auditPalette
 func (d *viewState) renderAuditBackgroundHeader(
 	k desktopkit.Kit,
 	pal auditPalette,
-	bg *engine.AuditBackgroundPerfWindow,
-	history engine.AuditBackgroundPerfResult,
+	bg *engineapi.AuditBackgroundPerfWindow,
+	history engineapi.AuditBackgroundPerfResult,
 ) {
 	ui.Row().Style(style.Align(style.Start), style.Gap(12), style.Wrap(true)).Children(func() {
 		ui.Column().Key("left").Style(style.Grow(1), style.MinWidth(220), style.Gap(4)).Children(func() {
@@ -104,7 +104,7 @@ func (d *viewState) renderAuditBackgroundHeader(
 	})
 }
 
-func (d *viewState) renderAuditBackgroundScopeToggle(k desktopkit.Kit, pal auditPalette, sessions []engine.AuditBackgroundPerfWindow) {
+func (d *viewState) renderAuditBackgroundScopeToggle(k desktopkit.Kit, pal auditPalette, sessions []engineapi.AuditBackgroundPerfWindow) {
 	selected := d.audit.perf.backgroundSelection
 	isSummary := selected == "" || selected == "summary"
 	latestKey := perfBackgroundSelectionKey(sessions[len(sessions)-1])
@@ -200,7 +200,7 @@ func renderPerfStatusPill(k desktopkit.Kit, pal auditPalette, label, tone string
 	})
 }
 
-func (d *viewState) auditPerfTimelineRange(sessions []engine.AuditBackgroundPerfWindow) perfBgRange {
+func (d *viewState) auditPerfTimelineRange(sessions []engineapi.AuditBackgroundPerfWindow) perfBgRange {
 	var startMs, endMs int64
 	for _, s := range sessions {
 		if s.StartedAtMs > 0 && (startMs == 0 || s.StartedAtMs < startMs) {
@@ -231,7 +231,7 @@ func (d *viewState) auditPerfTimelineRange(sessions []engine.AuditBackgroundPerf
 func (d *viewState) renderAuditBackgroundTimeline(
 	k desktopkit.Kit,
 	pal auditPalette,
-	sessions []engine.AuditBackgroundPerfWindow,
+	sessions []engineapi.AuditBackgroundPerfWindow,
 	rng perfBgRange,
 ) {
 	ui.Column().Style(style.Padding(12, 14), style.Gap(8), style.Radius(10), style.Background(pal.insetBg), style.BorderWidth(1), style.BorderColor(pal.sep)).Children(func() {
@@ -256,7 +256,7 @@ func renderPerfSwatchLegend(k desktopkit.Kit, col style.Color, label string) {
 	})
 }
 
-func (d *viewState) renderAuditBackgroundTrack(k desktopkit.Kit, pal auditPalette, sessions []engine.AuditBackgroundPerfWindow, rng perfBgRange) {
+func (d *viewState) renderAuditBackgroundTrack(k desktopkit.Kit, pal auditPalette, sessions []engineapi.AuditBackgroundPerfWindow, rng perfBgRange) {
 	span := float64(max(rng.endMs-rng.startMs, 1))
 	track := ui.Box().Style(style.Width(style.Fill), style.Height(28), style.Radius(7), style.BorderWidth(1), style.BorderColor(pal.sep), style.Overflow(style.Clip))
 	stripe := k.Color("text-primary").Alpha(.05)
@@ -277,7 +277,7 @@ func (d *viewState) renderAuditBackgroundTrack(k desktopkit.Kit, pal auditPalett
 	})
 }
 
-func (d *viewState) renderAuditBackgroundSessionBlock(k desktopkit.Kit, pal auditPalette, track ui.Element, session engine.AuditBackgroundPerfWindow, rng perfBgRange, span float64) {
+func (d *viewState) renderAuditBackgroundSessionBlock(k desktopkit.Kit, pal auditPalette, track ui.Element, session engineapi.AuditBackgroundPerfWindow, rng perfBgRange, span float64) {
 	key := perfBackgroundSelectionKey(session)
 	leftFrac := clamp01(float64(session.StartedAtMs-rng.startMs) / span)
 	rightFrac := clamp01(float64(session.EndedAtMs-rng.startMs) / span)
@@ -335,7 +335,7 @@ func (d *viewState) renderAuditBackgroundHoverSummary(
 	k desktopkit.Kit,
 	pal auditPalette,
 	anchor ui.Element,
-	s engine.AuditBackgroundPerfWindow,
+	s engineapi.AuditBackgroundPerfWindow,
 ) {
 	startTxt := time.UnixMilli(s.StartedAtMs).Local().Format("15:04")
 	endTxt := time.UnixMilli(s.EndedAtMs).Local().Format("15:04")
@@ -368,7 +368,7 @@ func (d *viewState) renderAuditBackgroundTicks(k desktopkit.Kit, rng perfBgRange
 func (d *viewState) renderAuditBackgroundStats(
 	k desktopkit.Kit,
 	pal auditPalette,
-	bg *engine.AuditBackgroundPerfWindow,
+	bg *engineapi.AuditBackgroundPerfWindow,
 	totalMemBytes uint64,
 	bodyW float32,
 ) {
@@ -479,7 +479,7 @@ func renderPerfGaugeTrack(trackCol, fillCol style.Color, ratio float32) {
 func (d *viewState) renderAuditBackgroundComposition(
 	k desktopkit.Kit,
 	pal auditPalette,
-	bg *engine.AuditBackgroundPerfWindow,
+	bg *engineapi.AuditBackgroundPerfWindow,
 	bodyW float32,
 ) {
 	if len(bg.Processes) == 0 {
@@ -556,7 +556,7 @@ func (d *viewState) renderAuditBackgroundComposition(
 func (d *viewState) renderAuditBackgroundProcessList(
 	k desktopkit.Kit,
 	pal auditPalette,
-	bg *engine.AuditBackgroundPerfWindow,
+	bg *engineapi.AuditBackgroundPerfWindow,
 	bodyW float32,
 ) {
 	maxCPU, maxMemMB := perfBackgroundMaxima(bg)
@@ -577,7 +577,7 @@ func (d *viewState) renderAuditBackgroundProcessList(
 func (d *viewState) renderAuditBackgroundProcessRow(
 	k desktopkit.Kit,
 	pal auditPalette,
-	p engine.AuditBackgroundPerfProcess,
+	p engineapi.AuditBackgroundPerfProcess,
 	idx int,
 	maxCPU, maxMemMB float64,
 	bodyW float32,
@@ -645,7 +645,7 @@ func (d *viewState) renderAuditBackgroundProcessRow(
 func (d *viewState) renderAuditBackgroundOnDemandList(
 	k desktopkit.Kit,
 	pal auditPalette,
-	bg *engine.AuditBackgroundPerfWindow,
+	bg *engineapi.AuditBackgroundPerfWindow,
 	bodyW float32,
 ) {
 	maxCPU, maxMemMB := perfBackgroundMaxima(bg)
@@ -682,7 +682,7 @@ func (d *viewState) renderAuditBackgroundOnDemandList(
 func (d *viewState) renderAuditBackgroundOnDemandCard(
 	k desktopkit.Kit,
 	pal auditPalette,
-	p engine.AuditBackgroundPerfProcess,
+	p engineapi.AuditBackgroundPerfProcess,
 	idx int,
 	maxCPU, maxMemMB float64,
 ) {
@@ -785,7 +785,7 @@ func renderPerfRangeLegend(k desktopkit.Kit, d *viewState) {
 	})
 }
 
-func (d *viewState) perfBackgroundMeta(k desktopkit.Kit, p engine.AuditBackgroundPerfProcess, fallbackIdx int) perfSeriesMeta {
+func (d *viewState) perfBackgroundMeta(k desktopkit.Kit, p engineapi.AuditBackgroundPerfProcess, fallbackIdx int) perfSeriesMeta {
 	idx := fallbackIdx
 	switch p.ID {
 	case "system.unicd":
@@ -799,10 +799,10 @@ func (d *viewState) perfBackgroundMeta(k desktopkit.Kit, p engine.AuditBackgroun
 	case "system.stack":
 		idx = 5
 	}
-	return d.perfMetaFor(k, engine.AuditPluginPerfSeries{ID: p.ID, Name: p.Name, Runtime: p.Runtime}, idx)
+	return d.perfMetaFor(k, engineapi.AuditPluginPerfSeries{ID: p.ID, Name: p.Name, Runtime: p.Runtime}, idx)
 }
 
-func perfBackgroundMaxima(bg *engine.AuditBackgroundPerfWindow) (float64, float64) {
+func perfBackgroundMaxima(bg *engineapi.AuditBackgroundPerfWindow) (float64, float64) {
 	maxCPU := 10.0
 	maxMemMB := 50.0
 	for _, p := range bg.Processes {

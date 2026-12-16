@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
 // These benchmarks use the public import and release path. The PNG and JPEG
@@ -133,8 +134,8 @@ func benchmarkOriginalImageImport(b *testing.B, mime string, data []byte) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for range b.N {
-		handle, err := e.ImportContent(ctx, engine.ContentInput{
-			Representations: []engine.RepresentationInput{{MIME: mime, Size: int64(len(data)), Reader: bytes.NewReader(data)}},
+		handle, err := e.ImportContent(ctx, engineapi.ContentInput{
+			Representations: []engineapi.RepresentationInput{{MIME: mime, Size: int64(len(data)), Reader: bytes.NewReader(data)}},
 		})
 		if err != nil {
 			b.Fatal(err)

@@ -1,0 +1,439 @@
+package desktopui
+
+import (
+	"context"
+	"slices"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/demoapi"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
+	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
+	api "github.com/uniclipboard/unic/internal/localapi"
+	"github.com/uniclipboard/unic/internal/observability"
+)
+
+// Failure inventory (written before implementation):
+// - F1: GNOME first-time RemoteDesktop.Start modal triggers OnBlur and ~163ms later dismissBlur cancels PreparePaste ctx and closes panel.
+// - F2: Approved portal consent with delayed wl_keyboard.enter focus return fails ErrFocus or steals focus instead of polling boundedly and pasting once.
+// - F3: External window switch during portal consent bypasses OwnsForeground, pastes into wrong app, steals focus, or leaves an unfocused orphan panel.
+// - F4: Explicit Start consent decline (ErrConsentDeclined) fails to fall back to Copy (writes=0, Sent=false, "已复制", copy/succeeded telemetry, Dismiss(false)).
+// - F5/F7: Explicit decline with plain=true on HTML-only rejects ErrPlain; timeout/ErrInput/ErrPermission never falls back to Copy.
+// - F6: Escape / Cancel during Start fails to cancel ctx or allows late response to copy/paste.
+// - F8/F9/F10: Blur during CreateSession/Select, warm session, or non-portal capturedPlatform wrongly suppresses blur or changes the original timeout.
+// - F11: Multi-select merge (StartLocalOnly) loses selection during portal modal blur or clears selection/mergeCommittedID on ErrFocus.
+
+type portalBlurTestPlatform struct {
+	mu          sync.Mutex
+	mayPrompt   bool
+	focused     bool
+	ready       bool
+	prepareFn   func(context.Context) error
+	pastes      int
+	activations int
+}
+
+func (p *portalBlurTestPlatform) Capture() (quickpanel.Target, error) {
+	return quickpanel.Target{ID: 0x5741594c, Name: "原应用"}, nil
+}
+func (p *portalBlurTestPlatform) Check(t quickpanel.Target) error {
+	if t.ID != 0x5741594c {
+		return quickpanel.ErrTarget
+	}
+	return nil
+}
+func (p *portalBlurTestPlatform) OwnsForeground() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.focused
+}
+func (p *portalBlurTestPlatform) Activate(quickpanel.Target) error {
+	p.mu.Lock()
+	p.activations++
+	p.focused = false
+	p.mu.Unlock()
+	return nil
+}
+func (p *portalBlurTestPlatform) Ready(quickpanel.Target) (bool, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.ready && !p.focused, nil
+}
+func (p *portalBlurTestPlatform) Paste(quickpanel.Target) error {
+	p.mu.Lock()
+	p.pastes++
+	p.mu.Unlock()
+	return nil
+}
+func (p *portalBlurTestPlatform) PreparePaste(ctx context.Context) error {
+	p.mu.Lock()
+	fn := p.prepareFn
+	p.mu.Unlock()
+	if fn != nil {
+		return fn(ctx)
+	}
+	return nil
+}
+func (p *portalBlurTestPlatform) MayPromptPortalConsent() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.mayPrompt
+}
+
+func openPortalBlurQuickPanel(t *testing.T, plat quickpanel.Platform, telemetry func(observability.QuickPanelSample)) (*quickPanelState, *ui.Tester, *stubQuickPanelClipboard) {
+	t.Helper()
+	client := api.NewClientWithHandler(demoapi.New(fixtures.Desktop("light"), "history"))
+	p := newLiveQuick(t.Context(), client, "light", nil)
+	t.Cleanup(p.live.d.live.cancel)
+
+	clip := &stubQuickPanelClipboard{restore: client.UseHistory}
+	p.nativeFocused = plat.OwnsForeground
+	p.live.system = quickpanel.New(quickpanel.Options{
+		Context:   p.live.d.live.ctx,
+		Client:    client,
+		Clipboard: clip,
+		Platform:  plat,
+		Dispatch: func(apply func()) {
+			select {
+			case p.live.mergeDone <- apply:
+			case <-t.Context().Done():
+			}
+		},
+		Visible:   func(visible bool) { p.visible = visible; p.update() },
+		Changed:   func() { p.update() },
+		Telemetry: telemetry,
+	})
+	p.live.system.Open()
+
+	tt := ui.NewTesterWith(p.panel, qpPanelWidth, qpPanelHeight, ui.TesterOptions{Dark: false})
+	t.Cleanup(tt.Close)
+	waitFixtureView(t, tt, func() bool {
+		return p.live.d.live.appliedSerial >= 2 && len(p.rows) > 0
+	})
+	return p, tt, clip
+}
+
+func simulatePortalBlurAfter(t *testing.T, p *quickPanelState, tt *ui.Tester, plat *portalBlurTestPlatform, ready <-chan struct{}, advance time.Duration) {
+	t.Helper()
+	select {
+	case <-ready:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for PreparePaste stage")
+	}
+	plat.mu.Lock()
+	plat.focused = false
+	plat.mu.Unlock()
+	p.handleNativeBlur(p.panelNow(), p.panelNow())
+	tt.Advance(advance)
+}
+
+func TestQuickPanelPortalBlurSuppressionAndApproval(t *testing.T) {
+	inStart, releaseStart := make(chan struct{}), make(chan struct{})
+	var ctxCanceled atomic.Bool
+	plat := &portalBlurTestPlatform{
+		mayPrompt: true,
+		focused:   true,
+		ready:     true,
+		prepareFn: func(ctx context.Context) error {
+			quickpanel.NotifyPortalConsentWait(ctx, true)
+			close(inStart)
+			select {
+			case <-releaseStart:
+				return nil
+			case <-ctx.Done():
+				ctxCanceled.Store(true)
+				return ctx.Err()
+			}
+		},
+	}
+
+	p, tt, clip := openPortalBlurQuickPanel(t, plat, nil)
+	p.restore(true, false, false)
+	simulatePortalBlurAfter(t, p, tt, plat, inStart, 200*time.Millisecond)
+
+	if ctxCanceled.Load() || !p.visible || !p.live.system.Busy || !p.live.system.PendingPortalConsent() {
+		t.Fatalf("OnBlur during Start consent broke state: canceled=%v vis=%v busy=%v pending=%v",
+			ctxCanceled.Load(), p.visible, p.live.system.Busy, p.live.system.PendingPortalConsent())
+	}
+
+	close(releaseStart)
+	time.Sleep(30 * time.Millisecond)
+	tt.Frame()
+	if !p.visible || !p.live.system.Busy {
+		t.Fatalf("panel dropped out before focus returned: vis=%v busy=%v msg=%q", p.visible, p.live.system.Busy, p.live.system.Message)
+	}
+
+	plat.mu.Lock()
+	plat.focused = true
+	plat.mu.Unlock()
+	p.handleNativeFocus()
+	waitFixtureView(t, tt, func() bool { return !p.live.system.Busy && p.live.system.Sent })
+
+	if p.visible || len(clip.applied) != 1 || plat.pastes != 1 || plat.activations != 1 {
+		t.Fatalf("approved portal paste mismatch: vis=%v app=%d paste=%d act=%d", p.visible, len(clip.applied), plat.pastes, plat.activations)
+	}
+	if alert, ok := tt.AccessByRole(ui.RoleAlert, ""); ok {
+		t.Fatalf("Quick Panel must never render RoleAlert: %+v", alert)
+	}
+}
+
+func TestQuickPanelPortalBlurNotSuppressedBeforeStartOrOnWarmOrNonPortal(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		mayPrompt bool
+	}{
+		{name: "CreateSession-before-Start", mayPrompt: true},
+		{name: "warm-or-non-portal", mayPrompt: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			inPrepare := make(chan struct{})
+			var ctxCanceled atomic.Bool
+			plat := &portalBlurTestPlatform{
+				mayPrompt: tc.mayPrompt,
+				focused:   true,
+				ready:     true,
+				prepareFn: func(ctx context.Context) error {
+					close(inPrepare)
+					<-ctx.Done()
+					ctxCanceled.Store(true)
+					return ctx.Err()
+				},
+			}
+			p, tt, clip := openPortalBlurQuickPanel(t, plat, nil)
+			p.restore(true, false, false)
+			simulatePortalBlurAfter(t, p, tt, plat, inPrepare, 150*time.Millisecond)
+			waitFixtureView(t, tt, func() bool { return !p.live.system.Busy && ctxCanceled.Load() })
+			if !ctxCanceled.Load() || p.visible || len(clip.applied) != 0 || plat.pastes != 0 {
+				t.Fatalf("%s expected blur dismissal: canceled=%v vis=%v app=%d paste=%d",
+					tc.name, ctxCanceled.Load(), p.visible, len(clip.applied), plat.pastes)
+			}
+		})
+	}
+}
+
+func TestQuickPanelPortalConsentOutcomes(t *testing.T) {
+	t.Run("explicit-decline-falls-back-to-copy-and-telemetry", func(t *testing.T) {
+		var mu sync.Mutex
+		var samples []observability.QuickPanelSample
+		inStart, release := make(chan struct{}), make(chan struct{})
+		plat := &portalBlurTestPlatform{
+			mayPrompt: true,
+			focused:   true,
+			ready:     true,
+			prepareFn: func(ctx context.Context) error {
+				quickpanel.NotifyPortalConsentWait(ctx, true)
+				close(inStart)
+				<-release
+				return quickpanel.ErrConsentDeclined
+			},
+		}
+		p, tt, clip := openPortalBlurQuickPanel(t, plat, func(s observability.QuickPanelSample) {
+			mu.Lock()
+			samples = append(samples, s)
+			mu.Unlock()
+		})
+		p.restore(true, false, false)
+		simulatePortalBlurAfter(t, p, tt, plat, inStart, 200*time.Millisecond)
+		close(release)
+		waitFixtureView(t, tt, func() bool { return !p.live.system.Busy })
+
+		if p.visible || p.live.system.Sent || p.live.system.Message != "已复制" || len(clip.applied) != 1 || plat.pastes != 0 || plat.activations != 0 {
+			t.Fatalf("decline fallback mismatch: vis=%v sent=%v msg=%q app=%d paste=%d act=%d",
+				p.visible, p.live.system.Sent, p.live.system.Message, len(clip.applied), plat.pastes, plat.activations)
+		}
+		mu.Lock()
+		gotSamples := append([]observability.QuickPanelSample(nil), samples...)
+		mu.Unlock()
+		var sawCopySucceeded, sawDispatched bool
+		for _, s := range gotSamples {
+			cp := s
+			if !observability.ValidateQuickPanelSample(&cp) {
+				t.Fatalf("invalid telemetry sample: %+v", s)
+			}
+			if s.Event == "action_result" && s.Kind == "copy" && s.Result == "succeeded" && s.Reason == "none" {
+				sawCopySucceeded = true
+			}
+			if s.Event == "action_result" && s.Result == "dispatched" {
+				sawDispatched = true
+			}
+		}
+		if !sawCopySucceeded || sawDispatched {
+			t.Fatalf("decline telemetry mismatch: copy=%v dispatched=%v", sawCopySucceeded, sawDispatched)
+		}
+	})
+
+	t.Run("external-focus-loss-aborts-and-cleans-orphan-panel", func(t *testing.T) {
+		inStart, release := make(chan struct{}), make(chan struct{})
+		plat := &portalBlurTestPlatform{
+			mayPrompt: true,
+			focused:   true,
+			ready:     true,
+			prepareFn: func(ctx context.Context) error {
+				quickpanel.NotifyPortalConsentWait(ctx, true)
+				close(inStart)
+				<-release
+				return nil
+			},
+		}
+		p, tt, clip := openPortalBlurQuickPanel(t, plat, nil)
+		p.restore(true, false, false)
+		simulatePortalBlurAfter(t, p, tt, plat, inStart, 200*time.Millisecond)
+		close(release)
+		waitFixtureView(t, tt, func() bool { return !p.live.system.Busy && !p.visible })
+
+		if p.live.system.Sent || len(clip.applied) != 0 || plat.pastes != 0 || plat.activations != 0 || p.live.system.FailureMessage() == "" {
+			t.Fatalf("external focus loss mismatch: sent=%v app=%d paste=%d act=%d fail=%q",
+				p.live.system.Sent, len(clip.applied), plat.pastes, plat.activations, p.live.system.FailureMessage())
+		}
+	})
+
+	t.Run("escape-during-Start-cancels-zero-copy", func(t *testing.T) {
+		inStart := make(chan struct{})
+		var ctxCanceled atomic.Bool
+		plat := &portalBlurTestPlatform{
+			mayPrompt: true,
+			focused:   true,
+			ready:     true,
+			prepareFn: func(ctx context.Context) error {
+				quickpanel.NotifyPortalConsentWait(ctx, true)
+				close(inStart)
+				<-ctx.Done()
+				ctxCanceled.Store(true)
+				return ctx.Err()
+			},
+		}
+		p, tt, clip := openPortalBlurQuickPanel(t, plat, nil)
+		p.restore(true, false, false)
+		<-inStart
+		p.escape()
+		waitFixtureView(t, tt, func() bool { return !p.live.system.Busy && !p.visible })
+		if !ctxCanceled.Load() || len(clip.applied) != 0 || plat.pastes != 0 {
+			t.Fatalf("escape must cancel Start with 0 writes/0 pastes: canceled=%v app=%d paste=%d", ctxCanceled.Load(), len(clip.applied), plat.pastes)
+		}
+	})
+}
+
+func TestQuickPanelMultiSelectMergePortalConsent(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		prepErr        error
+		wantApplied    int
+		wantMultiCount int
+		wantCommitted  bool
+	}{
+		{name: "decline-local-copy-clears-selection", prepErr: quickpanel.ErrConsentDeclined, wantApplied: 1, wantMultiCount: 0, wantCommitted: false},
+		{name: "external-focus-loss-preserves-queue", prepErr: nil, wantApplied: 0, wantMultiCount: 2, wantCommitted: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			inStart, release := make(chan struct{}), make(chan struct{})
+			plat := &portalBlurTestPlatform{
+				mayPrompt: true,
+				focused:   true,
+				ready:     true,
+				prepareFn: func(ctx context.Context) error {
+					quickpanel.NotifyPortalConsentWait(ctx, true)
+					close(inStart)
+					<-release
+					return tc.prepErr
+				},
+			}
+			p, tt, clip := openPortalBlurQuickPanel(t, plat, nil)
+			p.multiMode = true
+			p.multiIDs = []string{p.rows[0].id, p.rows[1].id}
+			p.mergeCommittedID = p.rows[0].id
+			p.startMergedApply(p.mergeCommittedID, true, false, p.mergeGen)
+
+			simulatePortalBlurAfter(t, p, tt, plat, inStart, 200*time.Millisecond)
+			if len(p.multiIDs) != 2 || p.mergeCommittedID == "" {
+				t.Fatal("modal blur during StartLocalOnly wrongly cleared multi-select state")
+			}
+
+			close(release)
+			waitFixtureView(t, tt, func() bool { return !p.live.system.Busy && !p.visible })
+			if len(clip.applied) != tc.wantApplied || plat.pastes != 0 || len(p.multiIDs) != tc.wantMultiCount || (p.mergeCommittedID != "") != tc.wantCommitted {
+				t.Fatalf("%s mismatch: app=%d paste=%d multi=%v committed=%q",
+					tc.name, len(clip.applied), plat.pastes, p.multiIDs, p.mergeCommittedID)
+			}
+			if tc.wantApplied == 1 && !slices.Equal(clip.appliedLocal, []bool{true}) {
+				t.Fatalf("expected local_only=true copy, got %v", clip.appliedLocal)
+			}
+		})
+	}
+}
+
+func TestCapturedPlatformMayPromptPortalConsent(t *testing.T) {
+	plain := &capturedPlatform{Platform: &stubQuickPanelPlatform{}}
+	if plain.MayPromptPortalConsent() {
+		t.Fatal("non-portal capturedPlatform must return MayPromptPortalConsent=false")
+	}
+	inner := &portalBlurTestPlatform{mayPrompt: true}
+	portal := &capturedPlatform{Platform: inner}
+	if !portal.MayPromptPortalConsent() {
+		t.Fatal("capturedPlatform must forward MayPromptPortalConsent from PortalConsentPreparer")
+	}
+	inner.mayPrompt = false
+	if portal.MayPromptPortalConsent() {
+		t.Fatal("capturedPlatform must reflect false when inner PortalConsentPreparer returns false")
+	}
+	var _ quickpanel.PortalConsentPreparer = plain
+}
+
+func TestQuickPanelFilteredEscapeDuringPortalPaste(t *testing.T) {
+	for _, phase := range []string{"warm-write", "consent", "decline-cleanup"} {
+		t.Run(phase, func(t *testing.T) {
+			entered := make(chan context.Context, 1)
+			release := make(chan struct{})
+			wait := func(ctx context.Context) error {
+				entered <- ctx
+				select {
+				case <-release:
+					return ctx.Err()
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			}
+			plat := &portalBlurTestPlatform{mayPrompt: true, focused: true, ready: true}
+			if phase != "warm-write" {
+				plat.prepareFn = func(ctx context.Context) error {
+					quickpanel.NotifyPortalConsentWait(ctx, true)
+					if phase == "decline-cleanup" {
+						quickpanel.NotifyPortalConsentWait(ctx, false)
+						_ = wait(ctx)
+						return quickpanel.ErrConsentDeclined
+					}
+					return wait(ctx)
+				}
+			}
+			p, tt, clip := openPortalBlurQuickPanel(t, plat, nil)
+			if phase == "warm-write" {
+				clip.restore = func(ctx context.Context, _ string) error { return wait(ctx) }
+			}
+			p.favoriteOnly = true
+			p.restore(true, false, false)
+			var ctx context.Context
+			select {
+			case ctx = <-entered:
+			case <-time.After(2 * time.Second):
+				t.Fatal("paste did not reach the requested phase")
+			}
+			p.escape()
+			canceled := ctx.Err() != nil
+			close(release)
+			if !p.visible || p.hasActiveFilter() || canceled != (phase != "warm-write") {
+				t.Fatalf("filtered Escape: visible=%v filtered=%v canceled=%v", p.visible, p.hasActiveFilter(), canceled)
+			}
+			if phase == "warm-write" {
+				waitFixtureView(t, tt, func() bool { return !p.live.system.Busy })
+				if !p.live.system.Sent || len(clip.applied) != 1 || plat.pastes != 1 {
+					t.Fatal("warm session must complete exactly one write and paste")
+				}
+			} else if p.live.system.Busy || p.live.system.Sent {
+				t.Fatal("canceled portal operation remained active")
+			}
+		})
+	}
+}

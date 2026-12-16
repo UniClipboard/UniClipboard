@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
@@ -33,7 +33,7 @@ type ChangeWatchBoard interface {
 
 type pendingPanelRelease struct {
 	serviceID    string
-	token        engine.ApplyToken
+	token        engineapi.ApplyToken
 	currentPaths []string
 }
 
@@ -46,7 +46,7 @@ type PanelClipboard struct {
 	mu                   sync.Mutex
 	client               *api.Client
 	heldService          string
-	heldToken            engine.ApplyToken
+	heldToken            engineapi.ApplyToken
 	heldPaths            []string
 	stopWatch            func()
 	pendingReleases      []pendingPanelRelease
@@ -280,11 +280,11 @@ func (p *PanelClipboard) updateFileLease(grant api.PanelApplyGrant) {
 	go p.checkRelease(serviceID, token)
 }
 
-func (p *PanelClipboard) checkRelease(serviceID string, token engine.ApplyToken) {
+func (p *PanelClipboard) checkRelease(serviceID string, token engineapi.ApplyToken) {
 	p.checkReleaseAttempt(serviceID, token, 0)
 }
 
-func (p *PanelClipboard) checkReleaseAttempt(serviceID string, token engine.ApplyToken, attempt int) {
+func (p *PanelClipboard) checkReleaseAttempt(serviceID string, token engineapi.ApplyToken, attempt int) {
 	snap, readErr := p.board.Read()
 
 	p.mu.Lock()

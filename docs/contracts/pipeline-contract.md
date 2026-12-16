@@ -1,6 +1,6 @@
 # 流水线提交契约 v0.1
 
-- 状态：已实现并有测试（提交结果与网络结果分离、请求幂等、旧 SubmitContent 门面、提交屏障、Received/跨后端去重与资源账本；见[执行计划](../exec/0004-clipboard-pipeline-lua.md) P1–P3、P8）；插件主动变换见[Action 契约](clipboard-action-contract.md)，RPC 核心帧见[RPC 核心协议](plugin-rpc-contract.md)，后端业务 DTO 见[同步后端契约](sync-backend-contract.md)，Lua 预算见[运行时契约](lua-runtime-contract.md)。
+- 状态：已实现并有测试（提交结果与网络结果分离、请求幂等、提交屏障、Received/跨后端去重与资源账本；见[执行计划](../exec/0004-clipboard-pipeline-lua.md) P1–P3、P8）；插件主动变换见[Action 契约](clipboard-action-contract.md)，RPC 核心帧见[RPC 核心协议](plugin-rpc-contract.md)，后端业务 DTO 见[同步后端契约](sync-backend-contract.md)，Lua 预算见[运行时契约](lua-runtime-contract.md)。
 - 日期：2026-11-07。
 - The [SDK extension contract](sdk-extension-contract.md) defines Go types, optional values, targets and error categories.
 - Related contracts: [Engine](engine-contract.md), [history](history-contract.md) and [plugins](plugin-contract.md).
@@ -11,19 +11,19 @@
 
 一次提交可能已完成处理和历史入库，却因策略、无目标或无后端没有发送。SDK 必须明确返回这两个结果，不能让宿主根据一个发送错误推断“没有入库”，更不能因此自动重跑处理器。
 
-新增 API，保留原 SubmitContent 签名作为兼容门面：
+The SDK separates explicit submission, automatic capture and result lookup.
 
 ```go
-func (e *Engine) CommitContent(ctx context.Context, req CommitRequest) (SubmissionResult, error)
-func (e *Engine) CommitAutomaticText(ctx context.Context, req AutomaticTextRequest) (SubmissionResult, error)
-func (e *Engine) GetSubmission(ctx context.Context, id RequestID) (SubmissionResult, error)
+func (e *Engine) CommitContent(ctx context.Context, req api.CommitRequest) (SubmissionResult, error)
+func (e *Engine) CommitAutomaticText(ctx context.Context, req api.AutomaticTextRequest) (SubmissionResult, error)
+func (e *Engine) GetSubmission(ctx context.Context, id api.RequestID) (SubmissionResult, error)
 ```
 
-`CommitRequest{RequestID, LeaseID, BackendIDs}` is for explicit host
-submissions and uses origin `explicit`. Clipboard capture uses the clipboard
+`CommitContent` accepts an `api.CommitRequest` with a `RequestID` and a content
+`LeaseID`. Engine sets origin `explicit`. Clipboard capture uses the clipboard
 observation protocol. Remote receipt has a separate admission path. Both use
 the shared pipeline. Only `RunAction` produces origin `action`.
-`BackendIDs` selects a subset of enabled backends under
+`DeviceIDs` restricts delivery to selected paired devices. `BackendIDs` selects a subset of enabled backends under
 [0007](../decisions/proposed/0007-multiple-sync-backends.md). Configuration and
 processors control processing, persistence and dispatch.
 
@@ -94,7 +94,22 @@ request idempotency.
 
 ## 4. 幂等、并发与保留
 
-新增独立 submission 表，不能仅依赖发送 Operation 的 RequestID 索引：没有网络任务的 commit 和失败也必须去重。显式 CommitContent 和 SubmitContent 共用同一命名空间与记录，语义参数为原始 LeaseID、explicit 来源及规范化 BackendIDs；改变参数使用同一键返回 conflict，不用已处理内容 hash 代替原始参数比较。
+Submission validates the request shape before looking up the request ID.
+For each of `BackendIDs` and `DeviceIDs`, nil leaves selection unrestricted.
+An explicit empty list, duplicate ID or selection with `LocalOnly` returns
+`invalid_argument`. Submission takes one private copy of each supplied list
+and sorts it before computing identity.
+
+The fingerprint covers the original lease ID, explicit origin, both normalized
+selections, `LocalOnly` and `SuppressCue`. It excludes `CancelOnContext`.
+A different fingerprint under a retained ID returns `conflict`. A match
+reuses the existing work before checking the lease or current targets.
+Only new work requires current target validation. Unknown backend or device
+IDs fail with `invalid_argument` before processing, history or dispatch.
+
+`RunAction` shares the namespace and uses its action key and history ID.
+`SendHistory` identifies the original record and normalized selections.
+Reusing a retained ID across methods returns `conflict`.
 
 Automatic text capture shares the submission ID namespace. Its idempotency
 key includes the original text and the submission method. Use an opaque ID
@@ -105,21 +120,27 @@ current Engine instance and its normal result retention window.
 
 同键并发只接纳一次，其他调用等待或查询同一结果；不会并发执行两遍插件。processing 返回给 GetSubmission；CommitContent 等待终态。重复识别早于租约校验，因此调用者释放原租约后仍可取得原结果。外部文件变化也不得导致已提交请求重跑。
 
-已接纳请求的终态成功和失败都缓存。相同键重试失败仍返回原错误，不再处理；成功重试只读取原提交结果；修改参数或希望重新尝试必须使用新 RequestID。插件可能产生无法回滚的外部副作用，幂等只保证 Engine 在保留期内不重复调用，不能提供外部事务保证。
+已接纳请求的终态成功和失败都缓存。相同键重试失败仍返回原错误，不再处理；成功重试只读取原提交结果。插件可能产生无法回滚的外部副作用，幂等只保证 Engine 在保留期内不重复调用，不能提供外部事务保证。
 
 创建选项 ResourcePolicy 新增 MaxSubmissions（默认 1024，>0）与 SubmissionTTL（默认 30 分钟，>0），独立于操作表。processing 不淘汰；终态从完成时计 TTL，容量压力可提前淘汰最旧终态记录。无可淘汰槽位则接纳前 resource_exhausted。查询和重试不延长保留期，驱逐不删除历史或中止发送。
 
-GetSubmission 结果中的 OperationID 可能先于 submission 被驱逐，GetOperation 返回 not_found 不会让 committed 失效。超出保留期后不再承诺去重，宿主不得将旧键当成永久幂等凭证，需遵守原 Engine 契约使用新 RequestID。
+Results and operations expire independently. If the operation expires first,
+`GetOperation` returns `not_found` and the retained commit remains valid.
+If the result expires first, `GetSubmission` returns `not_found`. While the
+operation remains, a matching retry returns `committed`, `queued` and the
+original operation ID without reconstructing the full result. Once both
+expire, deduplication ends. Never use a fresh ID to retry a local save.
 
 RequestID 禁止宿主使用 `obs:` 与 `recv:` 前缀，它们由 Engine 保留。观察键是实例/epoch/sequence，接收请求键保留但当前不生成：接收幂等由下述跨后端去重键承担，不建 submission 记录。它不同于 0007 定义的跨后端成功接收去重键；后者必须结合已认证来源、TransferID 与 ViewHash 并按有界持久记录处理，不能只信任对端 wire ID。
 
-## 5. 原 API 与观察协议迁移
+## 5. Clipboard adapter and observation
 
-SubmitContent 保留原 `(OperationID, error)` 签名、explicit 限制与网络返回码，通过同一提交器取得已缓存结果再映射：queued 返回 OperationID；not_requested/disabled 返回 sync_disabled；no_backend 返回 unsupported；no_targets 返回 no_targets；policy_filtered 返回 sync_disabled；failed 返回 SyncError；commit 前失败返回 Error。这些网络错误可发生在历史已保存之后，宿主展示结果应迁移到 CommitContent/GetSubmission，不能自动创建新请求重试。
+The host maps a committed result to the [local adapter response](local-service-contract.md#adapter-session).
+Only queued work triggers the clipboard `sent` notification. The notification
+does not confirm remote receipt. Observation uses its own admission and
+disposition rules.
 
-相同语义参数（含省略 BackendIDs）的 RequestID 跨 CommitContent/SubmitContent 仍读取同一结果，门面差异不能重复 commit；RunAction 使用同一幂等命名空间，但语义参数为 Key 与 HistoryID，与提交请求跨用此键返回 conflict。旧 HTTP `/v1` 响应形状保持；如需展示历史结果，使用新增适配接口，不能往旧响应隐式混入正文或破坏其字段含义。
-
-ObservationResult 增加可空 Submission 字段（SubmissionResult 快照），原 Disposition/OperationID 保留。baseline/empty/unchanged/echo 不建立 submission；有效变化即使无目标、同步关闭或无后端也完成处理/commit，并在结果中返回历史标识。
+`ObservationResult` reports `Disposition`, `OperationID` and `HistoryID`. Baseline, empty, unchanged and echo observations create no submission. An eligible change still runs processing and local commit when sync is disabled or no backend or target is available. A persisted capture returns its history ID.
 
 commit 后的观察处置映射：queued→submitted，disabled/not_requested→disabled，no_targets→no_targets，no_backend→新增 local_only，policy_filtered→disabled，failed/limit_exceeded→too_large，其余 failed→新增 sync_failed。commit 已完成的处置均推进原始观察基线，不因网络失败重报；处理器不改正文，提交内容即观察内容；宿主应用历史或 Action 结果后的基线由 apply token 协议确认，不能假定已写系统剪贴板。
 
@@ -255,7 +276,7 @@ the receipt available for manual application. See the
 
 ## 8. 待实现的验收用例
 
-- 相同请求并发/跨门面/释放原租约后重试，只执行一次 processor、commit 与派发；不同参数冲突。
+- Replay concurrent requests, reversed selections and retries after lease release or backend disconnection. Require one processing pass, one commit and at most one dispatch. Changed identity must conflict.
 - persist=true/false × 全局允许/禁止 × 多后端策略/阈值 × 有目标/无目标/无后端，结果字段与所有权一致，单次处理/commit 和目标资源引用正确。
 - commit 前校验、插件、落盘、数据库失败均不发送；已接纳失败缓存，未接纳失败可重试。
 - commit 成功后操作容量不足、后端故障、限额变化，以独立同步失败表示，不回滚历史或重跑处理器。

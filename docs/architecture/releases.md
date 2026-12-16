@@ -83,6 +83,15 @@ paths:
 
 ## Current implementation
 
+Managed issues track publication separately from build and upload.
+For release-bound or multi-outcome work, reject PR closing references
+to the managed issue. Compare the owner, repository and issue number. The
+[delivery checks](../../tools/issuebus/delivery.py) require release source
+ancestry for each merged outcome. GitHub releases require a published tag.
+External channels rely on an administrator's explicit publication receipt.
+Closing a release-bound issue also requires a post-release receipt covering
+the published versions. These operations never publish a build.
+
 `release/products.toml` owns the standalone product metadata and declares the joint build targets and Desktop update key. CLI and Desktop have separate build and delivery controllers. A joint workflow coordinates both products. Android and iOS have independent release workflows and metadata.
 
 Engine owns the baseline sync compatibility version. CLI native smoke reads it from the archived `unicd` before recording it in the target receipt, and Desktop consumes that exact CLI build. Android and iOS candidate generation reads the compiled value in the native Engine libraries inside each packaged app. The [release contract](../contracts/release-contract.md) defines artifact evidence and channel validation.
@@ -117,13 +126,13 @@ checks `/v1/android/{stable,alpha}.json`, verifies downloaded APK SHA-256
 digests natively, and launches the system installer via `FileProvider`. When
 `publish` is enabled, a separate `Production` delivery job stages an immutable
 GitHub Release (`android/v<version>-build.<build>`, prerelease for `alpha`),
-uploads the `arm64-v8a` APK and `candidate.json` to R2 with create-only conditional writes
-under `artifacts/android/<version>/build.<build>/`, registers the numbered
-build in FlareRelease, optionally promotes `android/alpha` or `android/stable`
-with public `/v1/android/<channel>.json` read-back, and publishes the GitHub
-Release. The GitHub Release lists each APK and includes its SHA-256 checksum.
-Users on 32-bit ARM devices install and update the `armeabi-v7a` APK manually
-from GitHub Releases. Both APKs require Android 11 (API 30) or later.
+uploads each APK and its candidate receipt to R2 with create-only conditional writes
+under `artifacts/android/<version>/build.<build>/`, and registers all APKs in one
+numbered FlareRelease build. Promotion to `android/alpha` or `android/stable`
+checks the complete public APK list against the candidates, including each ABI,
+filename, download URL and SHA-256. GitHub Releases lists the same APKs and checksums.
+The website lists the Stable APKs. The in-app updater selects the first available
+ABI in Android's supported ABI order. Both ARM variants require Android 11 (API 30) or later.
 An optional `publish_play` flag uploads the signed AAB to Google Play
 (`internal`, `alpha`, or `production`). The GitHub Release and numbered FlareRelease
 build use the English and Simplified Chinese bodies from the Android Markdown
@@ -325,7 +334,7 @@ artifact names.
 The changelog job accepts the Lody GitHub App by account ID for scheduled Daily
 Alpha runs from this repository's `main` branch. Manual preparation uses the
 Codex Action's default repository write-access check.
-The repository bot requests a merge at the exact prepared head after **PR
+The [DevLoop integration entry](../../tools/issuebus/integration.py) accepts Daily Alpha from the release workflow without human approval. It requests a merge at the exact prepared head after **PR
 checks** and **Release checks** pass. Failed checks or a changed head stop the
 automatic merge. GitHub's branch rules still apply. Desktop follows its joint
 CLI release flow, Android follows its GitHub and Alpha updater delivery flow,
@@ -408,6 +417,8 @@ Scoop Extras and Homebrew Cask create package PR branches from the upstream defa
 WinGet declares the schema for each manifest type and validates the complete set on Windows before submission. The Chocolatey package declares the required `clipboard`, `clipboard-manager` and `sync` tags. Snap repackages the accepted Debian artifact, excludes its host launcher symlink, and checks the finished archive before upload. The Snap command points directly to the packaged Desktop executable.
 
 The rolling AUR source package uses the CLI lock checked into the default branch source. A nonpublishing workflow run pins a temporary copy of the recipe to the workflow source commit for reproducible verification. Refresh the checked-in lock with an accepted CLI manifest when shared source changes. Desktop staging can acquire a published lock from the exact CLI release tag and verifies the manifest, target packages, and shared-source compatibility. A configured CI build record supplies candidate artifacts for an unpublished lock.
+
+The Desktop dispatcher passes `publish=true` to all channels and adds `publish_binary=true` only for AUR. For a verified Stable release, the AUR workflow publishes both `uniclipboard-git` and `uniclipboard-official-bin`. Alpha AUR runs remain previews. Manual runs of `release-aur.yml` default both publication inputs to `false`.
 
 The `aur-definitions` preview artifact includes `aur-build/.SRCINFO` and `aur-binary/.SRCINFO` alongside the corresponding package recipes and archives.
 
@@ -500,7 +511,14 @@ Native package smoke keeps version inspection state-free, then explicitly initia
 
 The primary PR Desktop suite uses the same Ubuntu 24.04 and native GTK 4.14 runtime baseline as the native Linux acceptance workflow. It installs display and recording tools. PR checks run the smoke suite and modified isolated cases in two shards. The nightly workflow runs the full suite in six shards. The runner records a separate evidence artifact for each shard.
 
-`package-acceptance.yml` runs six-target nonvisual package and signed-update process acceptance, plus DEB lifecycle checks in pinned Debian 13 (Trixie) containers that provide GTK 4.14 or later. Exact observed results are recorded in the package receipt. These build workflows do not publish.
+The package workflow runs nonvisual packaging and signed-update checks on six targets.
+Linux also checks the DEB lifecycle in pinned Debian 13 (Trixie) containers with GTK 4.14 or later.
+Direct pull requests compare the original PR paths with the merge preview. A mismatch selects all six targets.
+Git counts a rename once and reports both paths for platform selection.
+A PR that changes only `dispatch-package-releases.yml` runs the classifier and GitHub Release checks
+without platform builds. Editing this page in the same PR preserves that selection. Platform-specific assets select both architectures of each
+affected platform. Shared or unknown inputs, incomplete diffs, manual runs and reusable
+calls retain all six targets. The package receipts record observed results. These checks do not publish.
 
 ### Native application updates
 
@@ -626,6 +644,8 @@ previous offer, or remove the selected offer object to stop new offers.
 
 ## v1 upgrade notice and migration
 
+The [migration resilience runner](../../e2e/release/MIGRATION_RESILIENCE.md) checks the target read-only after the importer exits. When neither a WAL nor a rollback journal exists, it opens the offline database as immutable so macOS SQLite can verify it without creating a WAL. When a journal exists, normal read-only access preserves visibility of committed WAL records. The runner closes each connection before restarting the importer or service.
+
 The CLI checks known v1 paths only when stderr is a terminal and `--json` is absent. It performs directory stat calls; it does not open credentials or a database. A default v1 directory or the active `UC_PROFILE` directory triggers the warning. Missing paths and regular files remain silent. Custom and portable profiles outside these locations require explicit `--source` selection.
 
 The warning explains v1 incompatibility and points to migration help, preflight and import commands. It does not request acknowledgement or migrate automatically. `unic migrate --help` prints a concise read-only guide before opening any profile, while bare `unic migrate` runs offline import directly using the default v1 source and active target.
@@ -648,11 +668,11 @@ PR checks classifies the full merge-preview diff and runs the repository documen
 
 | Workflow | File | Trigger scope |
 |---|---|---|
-| PR checks | `.github/workflows/pr-checks.yml` | All pull requests and merge groups. Classification gates Lint, Go race tests, production headless E2E, the [macOS unicd memory gate](desktop-benchmark.md#macos-unicd-memory-gate), and two-shard Desktop E2E smoke plus changed isolated cases. Pushes to `main` use path filters. Manual dispatch runs all core checks. Full Desktop E2E, DesignSpec, and native acceptance also run nightly. |
+| PR checks | `.github/workflows/pr-checks.yml` | All pull requests and merge groups. Classification gates Lint, Go race tests, production headless E2E, the [unified service and Desktop memory checks](desktop-benchmark.md#fixed-native-memory-checks), and two-shard Desktop E2E smoke plus changed isolated cases. Pushes to `main` use path filters. Manual dispatch runs all core checks. Full Desktop E2E, DesignSpec, and native acceptance also run nightly. |
 | React Doctor | `.github/workflows/react-doctor.yml` | Advisory scan for PRs that change Expo, the BoardUI React reference, the docs-site application, or the workflow itself. PR path filters skip README and AGENTS files, docs-site content, and public assets. Every push to `main` runs a full scan. |
 | CodeQL | `.github/workflows/codeql.yml` | PR checks on `main` select languages by source extension and skip analysis for documentation or release metadata alone. Unclassified changes select all languages. Matching pushes to `main`, weekly runs, and manual runs use the full matrix. |
 | Build CLI | `.github/workflows/build-cli.yml` | Builds and accepts complete candidates on matching pushes to `main`, manual runs, and release calls. |
-| Package process acceptance | `.github/workflows/package-acceptance.yml` | Runs independently on PRs that change Desktop packaging, installers, updaters, app icons/license assets, the Desktop release-note template, or Desktop packaging/release workflows. It also accepts manual runs. |
+| Package process acceptance | `.github/workflows/package-acceptance.yml` | Runs independently on PRs that change Desktop packaging, installers, updaters, app icons/license assets, the Desktop release-note template, Desktop packaging/release workflows, or `tools/ci/pr_changes.py`. Direct PRs classify the merge-preview diff to run the classifier and `github-release` with zero platform builds for a dispatch-only change, whether or not this page also changes, affected platform targets for platform-specific or mixed changes, and all six targets for shared/uncertain/incomplete diffs, `workflow_dispatch`, and `workflow_call`. |
 | Mobile build and acceptance | `.github/workflows/check-expo.yml` | `app/expo/**`, `e2e/mobile/**`, shared mobile flows, `.codex/config.toml`, `bindings/**` and core Go packages transitively imported by `bindings/` (excluding desktop/service-only `internal/*` packages and `release/products.toml`). PRs run binding, Engine boundary, E2E collection, MCP discovery and Expo bundle checks. Expo, mobile runner and workflow changes also run Android demo-shell acceptance. Matching pushes to `main`, scheduled runs and manual dispatches run full simulator and emulator acceptance. |
 | Nix flake check | `.github/workflows/check-nix.yml` | `flake.nix`, `nix/**`, `go.mod`, `go.sum`, `packaging/linux/**`, Desktop icons/assets and workflow changes. Also runs weekly in the upstream repository, because the flake has no `flake.lock` and a nixpkgs change can break the build. |
 | Nix vendorHash check | `.github/workflows/check-nix-vendor.yml` | Any `*.go` file, `go.mod`, `go.sum`, `flake.nix`, `nix/**` and workflow changes. Builds only the vendored Go modules of both Nix packages, so a stale `vendorHash` fails in the pull request that causes it. |
@@ -674,7 +694,7 @@ The Go race, Desktop UI race, and DesignSpec jobs install `fonts-noto-cjk`
 using only the runner's Ubuntu distribution sources. The font setup keeps
 APT signature verification enabled and leaves the runner's source files intact.
 
-Package process acceptance runs the GitHub and R2 transport replay on the Ubuntu runner with GitHub CLI installed. It uploads the transport receipt with the GitHub release checks. The Linux containers run format construction and package lifecycle checks.
+Package process acceptance runs the GitHub, R2 transport, and 11-channel `dispatch-package-releases.yml` step replay (via `e2e/packaging/product_dispatch.py` with an isolated `gh` shim validating run/attempt inputs, AUR-only `publish_binary=true`, and failure propagation) on the Ubuntu runner with GitHub CLI installed. It uploads the transport receipt with the GitHub release checks. The Linux containers run format construction and package lifecycle checks when selected.
 
 The repository CodeQL workflow uses the `code-quality` query suite for C#, Go, Java, JavaScript/TypeScript, and Python. Go uses autobuild. Buildless Java analysis excludes Kotlin. Review its SARIF results in GitHub Code scanning. Keep GitHub-hosted Code Quality disabled while this workflow is active to avoid duplicate analysis.
 

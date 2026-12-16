@@ -11,13 +11,13 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
 const maxAuditDetailCacheEntries = 64
 
 type cachedAuditDetail struct {
-	detail           engine.AuditTraceDetail
+	detail           engineapi.AuditTraceDetail
 	historyAvailable bool
 }
 
@@ -29,11 +29,11 @@ type auditWorkspaceState struct {
 	searchValue            *ui.Signal[string]
 	targetFilter           string
 	timeRange              string // "24h", "7d", "30d", "all"
-	traces                 []engine.AuditTraceSummary
+	traces                 []engineapi.AuditTraceSummary
 	nextCursor             string
-	availability           engine.AuditAvailability
+	availability           engineapi.AuditAvailability
 	selectedID             string
-	detail                 *engine.AuditTraceDetail
+	detail                 *engineapi.AuditTraceDetail
 	detailLoadedID         string
 	detailHistoryAvailable bool
 	detailFailed           bool
@@ -64,7 +64,7 @@ func (a *auditWorkspaceState) clearDetailLoading() {
 	a.detailLoadingSince = time.Time{}
 }
 
-func (a *auditWorkspaceState) cacheDetail(traceID string, detail engine.AuditTraceDetail, histAvail bool) {
+func (a *auditWorkspaceState) cacheDetail(traceID string, detail engineapi.AuditTraceDetail, histAvail bool) {
 	if traceID == "" {
 		return
 	}
@@ -117,8 +117,8 @@ func (d *viewState) auditTimeRange() string {
 	return d.audit.timeRange
 }
 
-func (d *viewState) auditQuery() engine.AuditListQuery {
-	q := engine.AuditListQuery{
+func (d *viewState) auditQuery() engineapi.AuditListQuery {
+	q := engineapi.AuditListQuery{
 		Search:   strings.TrimSpace(d.audit.search),
 		TargetID: strings.TrimSpace(d.audit.targetFilter),
 		Limit:    50,
@@ -797,10 +797,10 @@ func (d *viewState) renderAuditMasterList(k desktopkit.Kit, pal auditPalette) {
 	revision := d.viewRevision()
 	k.Scroll().Key("scroll").Style(s.Grow(1), s.MinHeight(0)).Role(ui.RoleList).Label(d.tr("审计追踪列表")).Children(func() {
 		ui.Column().Key("col").Children(func() {
-			traces := ui.NewMemoFunc(func() []engine.AuditTraceSummary {
+			traces := ui.NewMemoFunc(func() []engineapi.AuditTraceSummary {
 				revision.Get()
 				return d.audit.traces
-			}, func(a, b []engine.AuditTraceSummary) bool { return reflect.DeepEqual(a, b) })
+			}, func(a, b []engineapi.AuditTraceSummary) bool { return reflect.DeepEqual(a, b) })
 			ui.Show(func() bool { return len(traces.Get()) == 0 }, func() {
 				ui.DynamicOn(func() bool {
 					revision.Get()
@@ -886,7 +886,7 @@ func (d *viewState) renderAuditInspectorPane(k desktopkit.Kit, pal auditPalette,
 			}
 			scroll.Children(func() {
 				type inspector struct {
-					detail                             *engine.AuditTraceDetail
+					detail                             *engineapi.AuditTraceDetail
 					returning                          string
 					selected, failed, historyAvailable bool
 					widthTier                          int

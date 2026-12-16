@@ -7,6 +7,16 @@
 
 ## 1. 概念与所有权
 
+The [shared contracts](engine-contract.md#public-data-contracts) define caller-owned
+device, peer, candidate and channel snapshots. Each query builds fresh results.
+Each `Subscription.Snapshot` call copies retained bindings, device information
+and compatibility details. Callers can change their copies independently.
+
+Keep `ApproveDeviceRequest.Bindings` and `AddChannelRequest.RemoteContext` stable
+during the call. The service reads these inputs synchronously. It checks the
+fingerprint and revisions before approval. A pairing code or ticket starts a
+request and grants no trust. Only explicit pairing methods return secrets.
+
 | 实体 | 含义与所有权 |
 |---|---|
 | Device | Engine 中的稳定设备记录：DeviceID、身份公钥绑定、名称、信任状态与修订；ID 不透明，不能单独作为认证证据 |

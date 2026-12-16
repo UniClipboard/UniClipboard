@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/plugin"
 )
@@ -24,7 +24,7 @@ func (s *Server) registerHistory() {
 	}))
 	s.mux.HandleFunc("GET /v1/history/{id}/content", s.withRecord(historyContent))
 	s.mux.HandleFunc("GET /v1/history/{id}/annotations", s.withRecord(func(w http.ResponseWriter, _ *http.Request, _ *record) {
-		reply(w, []engine.HistoryAnnotation{})
+		reply(w, []engineapi.HistoryAnnotation{})
 	}))
 	s.mux.HandleFunc("GET /v1/history/{id}/annotations/{plugin}/{type}/assets/{key}", s.withRecord(func(w http.ResponseWriter, _ *http.Request, _ *record) {
 		fail(w, http.StatusNotFound, "demo annotation asset not found")
@@ -147,14 +147,14 @@ func (s *Server) deleteHistory(w http.ResponseWriter, r *http.Request, row *reco
 	w.WriteHeader(http.StatusOK)
 }
 
-func (r record) source() engine.HistorySearchSource {
+func (r record) source() engineapi.HistorySearchSource {
 	if r.item.DeviceID != "" {
-		return engine.HistorySearchSource{Kind: "device", DeviceID: engine.DeviceID(r.item.DeviceID)}
+		return engineapi.HistorySearchSource{Kind: "device", DeviceID: engineapi.DeviceID(r.item.DeviceID)}
 	}
-	return engine.HistorySearchSource{Kind: "local"}
+	return engineapi.HistorySearchSource{Kind: "local"}
 }
 
-func (r record) matches(q engine.HistorySearchQuery) bool {
+func (r record) matches(q engineapi.HistorySearchQuery) bool {
 	if !inTimeRange(r.item.CreatedAt, q.CreatedFromMs, q.CreatedBeforeMs) ||
 		!matchesTags(r.item.Tags, q.Tags, q.TagMatch == "any") ||
 		(len(q.Types) != 0 && !slices.Contains(q.Types, r.searchType())) ||
@@ -175,11 +175,11 @@ func (r record) matches(q engine.HistorySearchQuery) bool {
 	})
 }
 
-func (r record) searchType() engine.HistorySearchType {
+func (r record) searchType() engineapi.HistorySearchType {
 	if r.item.Kind == "text" && slices.ContainsFunc(r.item.Parts, func(p api.HistoryPart) bool { return p.MIME == "text/html" }) {
 		return "richtext"
 	}
-	return engine.HistorySearchType(r.item.Kind)
+	return engineapi.HistorySearchType(r.item.Kind)
 }
 
 func extension(name string) string {
@@ -193,7 +193,7 @@ func (r record) hit(terms []string) api.HistorySearchHit {
 	}) {
 		text = cmp.Or(r.title, r.preview)
 	}
-	hit := api.HistorySearchHit{Item: r.item, Preview: engine.HistorySearchPreview{Text: text}}
+	hit := api.HistorySearchHit{Item: r.item, Preview: engineapi.HistorySearchPreview{Text: text}}
 	if len(terms) == 0 {
 		return hit
 	}
@@ -212,7 +212,7 @@ func (r record) hit(terms []string) api.HistorySearchHit {
 			}
 		}
 		if end > i {
-			hit.Preview.Highlights = append(hit.Preview.Highlights, engine.HistorySearchRange{Start: i, End: end})
+			hit.Preview.Highlights = append(hit.Preview.Highlights, engineapi.HistorySearchRange{Start: i, End: end})
 			i = end - 1
 		}
 	}
@@ -220,7 +220,7 @@ func (r record) hit(terms []string) api.HistorySearchHit {
 }
 
 func (s *Server) searchHistory(w http.ResponseWriter, r *http.Request) {
-	var req engine.HistorySearchRequest
+	var req engineapi.HistorySearchRequest
 	if !decode(w, r, &req) {
 		return
 	}
@@ -239,11 +239,11 @@ func (s *Server) searchHistory(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) searchCounts(w http.ResponseWriter, r *http.Request) {
-	var req engine.HistorySearchCountsRequest
+	var req engineapi.HistorySearchCountsRequest
 	if !decode(w, r, &req) {
 		return
 	}
-	out := engine.HistorySearchCounts{Counts: make([]uint64, len(req.Queries)), HistoryRevision: s.historyRevision, EvaluatedAtMs: time.Now().UnixMilli()}
+	out := engineapi.HistorySearchCounts{Counts: make([]uint64, len(req.Queries)), HistoryRevision: s.historyRevision, EvaluatedAtMs: time.Now().UnixMilli()}
 	for i, q := range req.Queries {
 		for _, row := range s.history {
 			if row.matches(q) {
@@ -255,12 +255,12 @@ func (s *Server) searchCounts(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) searchCandidates(w http.ResponseWriter, r *http.Request) {
-	var req engine.HistorySearchCandidatesRequest
+	var req engineapi.HistorySearchCandidatesRequest
 	if !decode(w, r, &req) {
 		return
 	}
 	values := s.catalogue(req.Field)
-	candidates := []engine.HistorySearchCandidate{}
+	candidates := []engineapi.HistorySearchCandidate{}
 	for _, key := range slices.Sorted(maps.Keys(values)) {
 		v := values[key]
 		if strings.HasPrefix(strings.ToLower(v.Label), strings.ToLower(req.Prefix)) {
@@ -268,27 +268,27 @@ func (s *Server) searchCandidates(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	candidates, cursor := page(candidates, req.Cursor, req.Limit)
-	reply(w, engine.HistorySearchCandidatesPage{Candidates: candidates, NextCursor: cursor, HistoryRevision: s.historyRevision, EvaluatedAtMs: time.Now().UnixMilli()})
+	reply(w, engineapi.HistorySearchCandidatesPage{Candidates: candidates, NextCursor: cursor, HistoryRevision: s.historyRevision, EvaluatedAtMs: time.Now().UnixMilli()})
 }
 
-func (s *Server) catalogue(field string) map[string]engine.HistorySearchCandidate {
-	out := map[string]engine.HistorySearchCandidate{}
+func (s *Server) catalogue(field string) map[string]engineapi.HistorySearchCandidate {
+	out := map[string]engineapi.HistorySearchCandidate{}
 	switch field {
 	case "tag":
 		for _, tag := range s.tags() {
-			out[tag] = engine.HistorySearchCandidate{Value: tag, Label: tag}
+			out[tag] = engineapi.HistorySearchCandidate{Value: tag, Label: tag}
 		}
 	case "source":
 		for _, row := range s.history {
 			source := row.source()
 			key := cmp.Or(string(source.DeviceID), source.Kind)
-			out[key] = engine.HistorySearchCandidate{Value: key, Label: cmp.Or(row.item.DeviceName, key), Source: &source}
+			out[key] = engineapi.HistorySearchCandidate{Value: key, Label: cmp.Or(row.item.DeviceName, key), Source: &source}
 		}
 	case "extension":
 		for _, row := range s.history {
 			for _, part := range row.parts {
 				if ext := extension(part.name); ext != "" {
-					out[ext] = engine.HistorySearchCandidate{Value: ext, Label: ext}
+					out[ext] = engineapi.HistorySearchCandidate{Value: ext, Label: ext}
 				}
 			}
 		}
@@ -329,5 +329,5 @@ func (s *Server) restoreHistory(w http.ResponseWriter, _ *http.Request, row *rec
 		return
 	}
 	s.clipboard = view
-	reply(w, engine.RestoreSyncResult{LocalApplied: true, SyncDisposition: engine.SyncNotRequested})
+	reply(w, engineapi.RestoreSyncResult{LocalApplied: true, SyncDisposition: engineapi.SyncNotRequested})
 }

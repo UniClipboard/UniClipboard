@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/servicelifecycle"
 	"github.com/uniclipboard/unic/internal/startuptrace"
 )
@@ -104,10 +105,10 @@ func startupOutcome(err error) (string, string) {
 		return "failed", "permission_denied"
 	case errors.Is(err, fs.ErrNotExist):
 		return "failed", "not_found"
-	case errors.As(err, &engineErr) && engineErr.Code == engine.CodeInUse,
+	case errors.As(err, &engineErr) && engineErr.Code == engineapi.CodeInUse,
 		errors.As(err, &exit) && exit.ExitCode() == servicelifecycle.ExitDirectoryInUse:
 		return "failed", "directory_in_use"
-	case errors.As(err, &engineErr) && engineErr.Code == engine.CodeIdentityMismatch:
+	case errors.As(err, &engineErr) && engineErr.Code == engineapi.CodeIdentityMismatch:
 		return "failed", "identity_mismatch"
 	case exit != nil:
 		return "failed", "process_exited"

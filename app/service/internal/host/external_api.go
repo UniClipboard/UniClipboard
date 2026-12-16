@@ -17,7 +17,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/service/internal/extapi"
 	"github.com/uniclipboard/unic/app/service/internal/exttoken"
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
@@ -292,7 +292,7 @@ func (n *Node) ExternalSystemSnapshot(ctx context.Context) (clip.Snapshot, error
 	return n.clip.Read(ctx)
 }
 
-func (n *Node) ExternalWrite(ctx context.Context, input engine.ContentInput, mode string, syncEnabled bool, id engine.RequestID) (engine.SyncDisposition, uint64, error) {
+func (n *Node) ExternalWrite(ctx context.Context, input engineapi.ContentInput, mode string, syncEnabled bool, id engineapi.RequestID) (engineapi.SyncDisposition, uint64, error) {
 	h, err := n.e.ImportContent(ctx, input)
 	if err != nil {
 		return "", 0, err
@@ -308,11 +308,11 @@ func (n *Node) ExternalWrite(ctx context.Context, input engine.ContentInput, mod
 		}
 		seq = applied.Sequence
 	}
-	out, err := n.e.CommitContent(ctx, engine.CommitRequest{
+	out, err := n.e.CommitContent(ctx, engineapi.CommitRequest{
 		RequestID: id, LeaseID: h.LeaseID, LocalOnly: !syncEnabled,
 	})
-	if mode == "system" && (err != nil || out.Phase != engine.SubmissionCommitted) {
-		return engine.SyncFailed, seq, nil
+	if mode == "system" && (err != nil || out.Phase != engineapi.SubmissionCommitted) {
+		return engineapi.SyncFailed, seq, nil
 	}
 	if err == nil && out.Error != nil {
 		err = out.Error
@@ -320,7 +320,7 @@ func (n *Node) ExternalWrite(ctx context.Context, input engine.ContentInput, mod
 	return out.SyncDisposition, seq, err
 }
 
-func (n *Node) publishExternalSystem(ctx context.Context, content engine.ContentID, origin, writeID string) uint64 {
+func (n *Node) publishExternalSystem(ctx context.Context, content engineapi.ContentID, origin, writeID string) uint64 {
 	h := n.external.Load()
 	if h == nil {
 		return 0

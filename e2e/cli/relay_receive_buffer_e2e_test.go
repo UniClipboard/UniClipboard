@@ -17,15 +17,16 @@ import (
 
 	"github.com/rogpeppe/go-internal/testscript"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/nativeboard"
+	"github.com/uniclipboard/unic/internal/relaycrypto"
 	"github.com/uniclipboard/unic/internal/relayserver"
 )
 
 // TestRelayReceiveBufferProcessesE2E runs the real unic CLI and two unicd
-// processes against a local Relay. Only the HTTP fault boundaries are simulated.
+// processes against a local Relay. The fixture controls HTTP faults and Relay expiry.
 func TestRelayReceiveBufferProcessesE2E(t *testing.T) {
 	runRelayReceiveProcesses(t, "relay-receiver-restarts", relayReceiverRestartScript, false)
 }
@@ -49,11 +50,18 @@ func runRelayReceiveProcesses(t *testing.T, name, script string, nativeClipboard
 	}
 	t.Setenv("UNIC_RELAY_URL", "")
 	t.Setenv("UNIC_RELAY_ACCESS_KEY", "")
-	relay := relayserver.New(relayserver.Config{KeepaliveInterval: 50 * time.Millisecond})
+	var clockOffset atomic.Int64
+	relay := relayserver.New(relayserver.Config{
+		KeepaliveInterval: 50 * time.Millisecond,
+		Now:               func() time.Time { return time.Now().Add(time.Duration(clockOffset.Load())) },
+	})
 	var receiverMailbox atomic.Value
 	receiverMailbox.Store("")
 	var failList, holdDownload, failAck atomic.Bool
 	var queriesFailed, downloads, acks, streams atomic.Int32
+	// Repeated attempts for one transfer must not satisfy the two-transfer check.
+	var ackMu sync.Mutex
+	unconfirmed := make(map[string]struct{})
 	downloadGate := make(chan struct{})
 	releaseDownload := sync.OnceFunc(func() { close(downloadGate) })
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -70,7 +78,15 @@ func runRelayReceiveProcesses(t *testing.T, name, script string, nativeClipboard
 				return
 			case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/ack"):
 				acks.Add(1)
-				if failAck.Load() {
+				fail := failAck.Load()
+				ackMu.Lock()
+				if fail {
+					unconfirmed[r.URL.Path] = struct{}{}
+				} else {
+					delete(unconfirmed, r.URL.Path)
+				}
+				ackMu.Unlock()
+				if fail {
 					http.Error(w, "temporary consume confirmation failure", http.StatusServiceUnavailable)
 					return
 				}
@@ -95,6 +111,11 @@ func runRelayReceiveProcesses(t *testing.T, name, script string, nativeClipboard
 	t.Cleanup(releaseDownload)
 
 	getCount := map[string]func() int{
+		"unconfirmed": func() int {
+			ackMu.Lock()
+			defer ackMu.Unlock()
+			return len(unconfirmed)
+		},
 		"pending":   relay.ActiveTransferCount,
 		"downloads": func() int { return int(downloads.Load()) },
 		"acks":      func() int { return int(acks.Load()) },
@@ -170,6 +191,8 @@ func runRelayReceiveProcesses(t *testing.T, name, script string, nativeClipboard
 			failAck.Store(true)
 		case "allow-ack":
 			failAck.Store(false)
+		case "expire-backlog":
+			clockOffset.Store(int64(relaycrypto.MaxTTL + time.Second))
 		default:
 			ts.Fatalf("unknown Relay fault %s", args[0])
 		}
@@ -261,8 +284,8 @@ func runRelayReceiveProcesses(t *testing.T, name, script string, nativeClipboard
 			receipts, err := client.Received(ctx)
 			if err == nil {
 				for _, r := range receipts {
-					if r.SendSeq == seq && r.DeliveryMode == engine.DeliveryCatchup &&
-						r.AutoApplySuperseded && r.ApplyState == engine.ApplyAvailable && r.HistoryID != "" {
+					if r.SendSeq == seq && r.DeliveryMode == engineapi.DeliveryCatchup &&
+						r.AutoApplySuperseded && r.ApplyState == engineapi.ApplyAvailable && r.HistoryID != "" {
 						observations = append(observations, fmt.Sprintf("catchup_sequence=%d; automatic_write_blocked=true; manual_apply=available", seq))
 						return
 					}
@@ -311,20 +334,20 @@ node-start beta
 pair alpha beta
 relay-route alpha online
 
-# The sender stores two pending transfers while the receiver process is gone.
+# Queue an older entry and the first marker in one offline window.
 node-stop beta TERM
-# Begin with the persisted Relay route after dropping the old Tailcat session.
 node-stop alpha TERM
 node-start alpha
 relay-route alpha offline
+u alpha send --to all --json process-older-skipped
+stdout '"receipt_stage":"relay_stored"'
 u alpha send --to all --json process-marker-one
 stdout '"receipt_stage":"relay_stored"'
-u alpha send --to all --json process-marker-two
-stdout '"receipt_stage":"relay_stored"'
 relay-count pending 2
+node-stop alpha TERM
 
-# A first mailbox failure must recover within the same SSE subscription. Kill
-# the receiver while the first download is blocked, before any consumption.
+# A first mailbox failure must recover within the same WebSocket subscription.
+# Kill the receiver while the newest transfer is blocked, before any consumption.
 relay-faults first-list
 relay-faults hold-download
 node-start beta
@@ -333,25 +356,50 @@ relay-count streams 1
 relay-count downloads 1
 sleep 200ms
 relay-count downloads 1
+relay-count streams 1
 relay-count acks 0
 relay-history beta
 node-stop beta KILL
+relay-count acks 0
 relay-count pending 2
 relay-faults release-download
 
-# Lose consumption acknowledgments after the restarted receiver commits.
+# Automatic catch-up selects only the newest entry. Lose its consumption ACK.
 relay-faults fail-ack
 node-start beta
-relay-history beta process-marker-one process-marker-two
-relay-count acks 2 at-least
+relay-history beta process-marker-one
+relay-count unconfirmed 1
+relay-count downloads 2
 relay-count pending 2
 node-stop beta KILL
 
-# The next process retries consumption from durable history without duplication.
+# A second offline window makes the next marker eligible for automatic catch-up.
+node-start alpha
+relay-route alpha offline
+u alpha send --to all --json process-marker-two
+stdout '"receipt_stage":"relay_stored"'
+relay-count pending 3
+node-stop alpha TERM
+node-start beta
+relay-history beta process-marker-one process-marker-two
+relay-count acks 2 at-least
+relay-count unconfirmed 2
+relay-count downloads 3
+relay-count pending 3
+node-stop beta KILL
+
+# Both durable commits must retry their own ACK without another download.
 relay-faults allow-ack
 node-start beta
-relay-count pending 0
+relay-count unconfirmed 0
+relay-count pending 1
 relay-history beta process-marker-one process-marker-two
+relay-count downloads 3
+
+# Advance only the Relay clock, after both ACKs have removed their transfers.
+node-stop beta TERM
+relay-faults expire-backlog
+relay-count pending 0
 `
 
 const relayCrossRouteOrderingScript = `

@@ -2,6 +2,7 @@ package host
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"runtime"
 	"runtime/debug"
@@ -9,7 +10,7 @@ import (
 
 	"modernc.org/libc"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/procmetrics"
 )
 
@@ -33,9 +34,9 @@ func (n *Node) startIdleHeapRelease(ctx context.Context) {
 	n.wg.Go(func() { n.releaseIdleHeap(ctx) })
 }
 
-func (n *Node) noteHeapActivity(kind engine.EventKind) {
+func (n *Node) noteHeapActivity(kind engineapi.EventKind) {
 	switch kind {
-	case engine.EventDevices, engine.EventOperations, engine.EventHistory, engine.EventApply, engine.EventReceived:
+	case engineapi.EventDevices, engineapi.EventOperations, engineapi.EventHistory, engineapi.EventApply, engineapi.EventReceived:
 		n.scheduleHeapRelease()
 	}
 }
@@ -56,6 +57,15 @@ func (n *Node) scheduleHeapRelease() {
 }
 
 func (n *Node) releaseIdleHeap(ctx context.Context) {
+	trace := func(stage string) {
+		if os.Getenv("BENCH_HEAP_TIMING") != "1" {
+			return
+		}
+		var stats runtime.MemStats
+		runtime.ReadMemStats(&stats)
+		fmt.Fprintf(os.Stderr, "heap3225 %d %s %d %d %d %d %d\n", time.Now().UnixMilli(), stage,
+			stats.HeapAlloc, stats.HeapInuse, stats.HeapIdle-stats.HeapReleased, stats.NumGC, procmetrics.ReadPIDSnapshot(os.Getpid()).MemoryFootprintBytes)
+	}
 	timer := time.NewTimer(heapQuietPeriod)
 	defer timer.Stop()
 	timer.Stop()
@@ -67,10 +77,12 @@ func (n *Node) releaseIdleHeap(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-n.heapActivity:
+			trace("reset")
 			retry = false
 			timer.Reset(max(heapQuietPeriod, time.Until(nextRelease)))
 			tick = timer.C
 		case <-tick:
+			trace("tick")
 			tick = nil
 			usage := procmetrics.ReadPIDSnapshot(os.Getpid())
 			budget := uint64(heapReleaseFootprint)
@@ -81,6 +93,7 @@ func (n *Node) releaseIdleHeap(ctx context.Context) {
 				continue
 			}
 			if !n.canReleaseHeap(ctx) {
+				trace("busy")
 				timer.Reset(heapQuietPeriod)
 				tick = timer.C
 				continue
@@ -93,6 +106,7 @@ func (n *Node) releaseIdleHeap(ctx context.Context) {
 			debug.FreeOSMemory()
 			// SQLite's allocator retains empty mappings outside the Go heap.
 			_ = libc.MemTrim()
+			trace("trim")
 			nextRelease = time.Now().Add(heapReleaseCooldown)
 			if !retry {
 				retry = true
@@ -112,7 +126,7 @@ func (n *Node) canReleaseHeap(ctx context.Context) bool {
 		return false
 	}
 	for _, op := range ops {
-		if (op.Kind == engine.OperationSend || op.Kind == engine.OperationReceive) && !op.Done() {
+		if (op.Kind == engineapi.OperationSend || op.Kind == engineapi.OperationReceive) && !op.Done() {
 			return false
 		}
 	}

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/texttoolsfixture"
@@ -103,7 +104,7 @@ func scenarioHistorySearchProcess(t *testing.T) {
 		t.Fatal(e)
 	}
 	imported := "Imported migration marker"
-	_, e = importer.ImportHistory(ctx, engine.HistoryImportRequest{Source: "acceptance", RecordID: "1", CreatedAtMs: time.Now().Add(-48 * time.Hour).UnixMilli(), Content: engine.ContentInput{Representations: []engine.RepresentationInput{{MIME: "text/plain", Size: int64(len(imported)), Reader: strings.NewReader(imported)}}}})
+	_, e = importer.ImportHistory(ctx, engineapi.HistoryImportRequest{Source: "acceptance", RecordID: "1", CreatedAtMs: time.Now().Add(-48 * time.Hour).UnixMilli(), Content: engineapi.ContentInput{Representations: []engineapi.RepresentationInput{{MIME: "text/plain", Size: int64(len(imported)), Reader: strings.NewReader(imported)}}}})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -164,15 +165,15 @@ func scenarioHistorySearchProcess(t *testing.T) {
 		}
 		return string(out.HistoryID)
 	}
-	search := func(q engine.HistorySearchQuery) api.HistorySearchPage {
+	search := func(q engineapi.HistorySearchQuery) api.HistorySearchPage {
 		t.Helper()
-		page, e := client.SearchHistory(ctx, engine.HistorySearchRequest{Query: q, Limit: 200})
+		page, e := client.SearchHistory(ctx, engineapi.HistorySearchRequest{Query: q, Limit: 200})
 		if e != nil {
 			t.Fatal(e)
 		}
 		return page
 	}
-	requireIDs := func(q engine.HistorySearchQuery, want ...string) {
+	requireIDs := func(q engineapi.HistorySearchQuery, want ...string) {
 		t.Helper()
 		page := search(q)
 		got := []string{}
@@ -201,7 +202,7 @@ func scenarioHistorySearchProcess(t *testing.T) {
 		submit(fmt.Sprintf("page-%d", n), fmt.Sprintf("unrelated row %d", n), "text/plain")
 	}
 	for _, term := range []string{"产", "产品", "产品讨", "café", "😀", "100%", "_tag", "AND", "a\"b"} {
-		requireIDs(engine.HistorySearchQuery{TextTerms: []string{term}}, longID)
+		requireIDs(engineapi.HistorySearchQuery{TextTerms: []string{term}}, longID)
 	}
 	var full bytes.Buffer
 	if e = client.CopyHistoryContent(ctx, longID, 0, &full); e != nil {
@@ -211,22 +212,22 @@ func scenarioHistorySearchProcess(t *testing.T) {
 		t.Fatal("payload hash mismatch")
 	}
 	checks = append(checks, "global short-CJK/literal/Unicode search finds long old content beyond previews; exact payload hash verified")
-	requireIDs(engine.HistorySearchQuery{TextTerms: []string{"foo", "bar"}}, separated, phrase)
-	requireIDs(engine.HistorySearchQuery{TextTerms: []string{"foo bar"}}, phrase)
-	requireIDs(engine.HistorySearchQuery{TextTerms: []string{"HTML visible"}, Types: []engine.HistorySearchType{"richtext"}}, htmlID)
+	requireIDs(engineapi.HistorySearchQuery{TextTerms: []string{"foo", "bar"}}, separated, phrase)
+	requireIDs(engineapi.HistorySearchQuery{TextTerms: []string{"foo bar"}}, phrase)
+	requireIDs(engineapi.HistorySearchQuery{TextTerms: []string{"HTML visible"}, Types: []engineapi.HistorySearchType{"richtext"}}, htmlID)
 	for _, term := range []string{"hidden-script-secret", "hidden-style-secret", "head-only-secret"} {
-		requireIDs(engine.HistorySearchQuery{TextTerms: []string{term}})
+		requireIDs(engineapi.HistorySearchQuery{TextTerms: []string{term}})
 	}
-	migrationPage := search(engine.HistorySearchQuery{TextTerms: []string{"migration marker"}})
+	migrationPage := search(engineapi.HistorySearchQuery{TextTerms: []string{"migration marker"}})
 	if len(migrationPage.Hits) != 1 {
 		t.Fatal("offline import missing")
 	}
-	requireIDs(engine.HistorySearchQuery{Sources: []engine.HistorySearchSource{{Kind: "migration"}}, TextTerms: []string{"migration marker"}}, migrationPage.Hits[0].Item.ID)
+	requireIDs(engineapi.HistorySearchQuery{Sources: []engineapi.HistorySearchSource{{Kind: "migration"}}, TextTerms: []string{"migration marker"}}, migrationPage.Hits[0].Item.ID)
 	malformedID := submit("html-fragment", "<head><title>hidden-fragment-title</title><body><p>fixed-fragment-needle</p>", "text/html")
-	requireIDs(engine.HistorySearchQuery{TextTerms: []string{"fixed-fragment-needle"}}, malformedID)
+	requireIDs(engineapi.HistorySearchQuery{TextTerms: []string{"fixed-fragment-needle"}}, malformedID)
 	inlineID := submit("html-inline", "<p>spanjoin<strong>case</strong></p>", "text/html")
-	requireIDs(engine.HistorySearchQuery{TextTerms: []string{"spanjoincase"}}, inlineID)
-	requireIDs(engine.HistorySearchQuery{TextTerms: []string{"hidden-fragment-title"}})
+	requireIDs(engineapi.HistorySearchQuery{TextTerms: []string{"spanjoincase"}}, inlineID)
+	requireIDs(engineapi.HistorySearchQuery{TextTerms: []string{"hidden-fragment-title"}})
 	checks = append(checks, "phrases and terms differ; HTML fallback omits scripts/styles/head; offline imports are indexed")
 	// Tag-mode differences must be explicit and counts must use exactly the same predicate.
 	for id, tags := range map[string][]string{longID: {"work", "design"}, phrase: {"work"}, separated: {"design"}} {
@@ -238,12 +239,12 @@ func scenarioHistorySearchProcess(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
-	all := engine.HistorySearchQuery{Tags: []string{"work", "design"}, TagMatch: "all"}
+	all := engineapi.HistorySearchQuery{Tags: []string{"work", "design"}, TagMatch: "all"}
 	any := all
 	any.TagMatch = "any"
 	requireIDs(all, longID)
 	requireIDs(any, longID, phrase, separated)
-	counts, e := client.CountHistorySearches(ctx, engine.HistorySearchCountsRequest{Queries: []engine.HistorySearchQuery{all, any, {TextTerms: []string{"foo bar"}}}})
+	counts, e := client.CountHistorySearches(ctx, engineapi.HistorySearchCountsRequest{Queries: []engineapi.HistorySearchQuery{all, any, {TextTerms: []string{"foo bar"}}}})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -264,20 +265,20 @@ func scenarioHistorySearchProcess(t *testing.T) {
 		t.Fatal(e)
 	}
 	fileID := string(sent.HistoryID)
-	requireIDs(engine.HistorySearchQuery{TextTerms: []string{"alpha", "beta"}}, fileID)
-	requireIDs(engine.HistorySearchQuery{TextTerms: []string{"alpha.txt\nbeta.png"}})
-	requireIDs(engine.HistorySearchQuery{TextTerms: []string{"not-searchable-file-body"}})
-	requireIDs(engine.HistorySearchQuery{Extensions: []string{"txt", "png"}}, fileID)
-	candidates, e := client.ListHistorySearchCandidates(ctx, engine.HistorySearchCandidatesRequest{Field: "extension", Limit: 200})
+	requireIDs(engineapi.HistorySearchQuery{TextTerms: []string{"alpha", "beta"}}, fileID)
+	requireIDs(engineapi.HistorySearchQuery{TextTerms: []string{"alpha.txt\nbeta.png"}})
+	requireIDs(engineapi.HistorySearchQuery{TextTerms: []string{"not-searchable-file-body"}})
+	requireIDs(engineapi.HistorySearchQuery{Extensions: []string{"txt", "png"}}, fileID)
+	candidates, e := client.ListHistorySearchCandidates(ctx, engineapi.HistorySearchCandidatesRequest{Field: "extension", Limit: 200})
 	if e != nil || len(candidates.Candidates) != 2 {
 		t.Fatal("extension catalogue", e)
 	}
-	candidates, e = client.ListHistorySearchCandidates(ctx, engine.HistorySearchCandidatesRequest{Field: "tag", Prefix: "wor", Limit: 200})
+	candidates, e = client.ListHistorySearchCandidates(ctx, engineapi.HistorySearchCandidatesRequest{Field: "tag", Prefix: "wor", Limit: 200})
 	if e != nil || len(candidates.Candidates) != 1 || candidates.Candidates[0].Value != "work" {
 		t.Fatal("tag catalogue", e)
 	}
 	checks = append(checks, "file-name/extension search uses stored basenames without body search; catalogues contain real values")
-	page := search(engine.HistorySearchQuery{TextTerms: []string{"产品"}})
+	page := search(engineapi.HistorySearchQuery{TextTerms: []string{"产品"}})
 	for _, hit := range page.Hits {
 		rr := []rune(hit.Preview.Text)
 		if len(rr) > 512 || len(hit.Preview.Highlights) == 0 {
@@ -290,19 +291,19 @@ func scenarioHistorySearchProcess(t *testing.T) {
 		}
 	}
 	checks = append(checks, "bounded previews carry valid rune highlight ranges")
-	first, e := client.SearchHistory(ctx, engine.HistorySearchRequest{Limit: 10})
+	first, e := client.SearchHistory(ctx, engineapi.HistorySearchRequest{Limit: 10})
 	if e != nil || first.NextCursor == "" {
 		t.Fatal("missing cursor", e)
 	}
-	if _, e = client.SearchHistory(ctx, engine.HistorySearchRequest{Query: all, Cursor: first.NextCursor}); api.ReasonOf(e) != "conflict" {
+	if _, e = client.SearchHistory(ctx, engineapi.HistorySearchRequest{Query: all, Cursor: first.NextCursor}); api.ReasonOf(e) != "conflict" {
 		t.Fatal("cursor not bound to full query", e)
 	}
-	if _, e = client.SearchHistory(ctx, engine.HistorySearchRequest{Cursor: first.NextCursor + "x"}); api.ReasonOf(e) != "invalid_argument" {
+	if _, e = client.SearchHistory(ctx, engineapi.HistorySearchRequest{Cursor: first.NextCursor + "x"}); api.ReasonOf(e) != "invalid_argument" {
 		t.Fatal("tampered cursor accepted", e)
 	}
 	cancelled, cc := context.WithCancel(ctx)
 	cc()
-	if _, e = client.SearchHistory(cancelled, engine.HistorySearchRequest{}); e == nil {
+	if _, e = client.SearchHistory(cancelled, engineapi.HistorySearchRequest{}); e == nil {
 		t.Fatal("cancelled search succeeded")
 	}
 	checks = append(checks, "signed cursors reject changed queries and tampering; cancellation is visible")
@@ -448,15 +449,15 @@ func scenarioHistorySearchProcess(t *testing.T) {
 	}
 	checks = append(checks, "quick-panel revision probe preserves results without reloading unchanged history")
 	// Fresh candidate pages, limit validation, expiry and Action commits use the same read surface.
-	catalogueFirst, e := client.ListHistorySearchCandidates(ctx, engine.HistorySearchCandidatesRequest{Field: "tag", Limit: 1})
+	catalogueFirst, e := client.ListHistorySearchCandidates(ctx, engineapi.HistorySearchCandidatesRequest{Field: "tag", Limit: 1})
 	if e != nil || catalogueFirst.NextCursor == "" {
 		t.Fatal("catalogue pagination", e)
 	}
-	if _, e = client.ListHistorySearchCandidates(ctx, engine.HistorySearchCandidatesRequest{Field: "source", Cursor: catalogueFirst.NextCursor}); api.ReasonOf(e) != "conflict" {
+	if _, e = client.ListHistorySearchCandidates(ctx, engineapi.HistorySearchCandidatesRequest{Field: "source", Cursor: catalogueFirst.NextCursor}); api.ReasonOf(e) != "conflict" {
 		t.Fatal("catalogue cursor not scoped", e)
 	}
-	invalid := engine.HistorySearchQuery{TextTerms: make([]string, 17)}
-	if _, e = client.SearchHistory(ctx, engine.HistorySearchRequest{Query: invalid}); api.ReasonOf(e) != "invalid_argument" {
+	invalid := engineapi.HistorySearchQuery{TextTerms: make([]string, 17)}
+	if _, e = client.SearchHistory(ctx, engineapi.HistorySearchRequest{Query: invalid}); api.ReasonOf(e) != "invalid_argument" {
 		t.Fatal("term limit not enforced", e)
 	}
 	expiringID := submit("expires", "expiring-specific-needle", "text/plain")
@@ -469,14 +470,14 @@ func scenarioHistorySearchProcess(t *testing.T) {
 		t.Fatal(e)
 	}
 	wait("expiry search", func() bool {
-		return len(search(engine.HistorySearchQuery{TextTerms: []string{"expiring-specific-needle"}}).Hits) == 0
+		return len(search(engineapi.HistorySearchQuery{TextTerms: []string{"expiring-specific-needle"}}).Hits) == 0
 	})
 	actionSource := submit("action-source", "action-specific-needle", "text/plain")
 	action, e := client.ExecuteAction(ctx, actionSource, "example.texttools/upper", api.ActionInput{RequestID: "search-action"})
 	if e != nil {
 		t.Fatal(e)
 	}
-	requireIDs(engine.HistorySearchQuery{TextTerms: []string{"action-specific-needle"}}, actionSource, action.Item.ID)
+	requireIDs(engineapi.HistorySearchQuery{TextTerms: []string{"action-specific-needle"}}, actionSource, action.Item.ID)
 	checks = append(checks, "catalogue cursors/limits, immediate expiry visibility and Action indexing verified")
 	// Inject a transaction failure through a private profile, never a user database.
 	inspect, e := sql.Open("sqlite", "file:"+filepath.Join(home, "unic.db"))
@@ -494,10 +495,10 @@ func scenarioHistorySearchProcess(t *testing.T) {
 	if _, e = inspect.Exec(`DROP TRIGGER reject_search_fixture`); e != nil {
 		t.Fatal(e)
 	}
-	requireIDs(engine.HistorySearchQuery{TextTerms: []string{"rollback-specific-needle"}})
+	requireIDs(engineapi.HistorySearchQuery{TextTerms: []string{"rollback-specific-needle"}})
 	checks = append(checks, "search-index insertion failure rolls back history and redacts private data")
 	// Counts use a read connection while an ordinary production submission writes.
-	batch := make([]engine.HistorySearchQuery, 32)
+	batch := make([]engineapi.HistorySearchQuery, 32)
 	for i := range batch {
 		batch[i].TextTerms = []string{string(rune(0x4e00 + i))}
 	}
@@ -506,7 +507,7 @@ func scenarioHistorySearchProcess(t *testing.T) {
 	countStart := time.Now()
 	go func() {
 		close(began)
-		_, err := client.CountHistorySearches(ctx, engine.HistorySearchCountsRequest{Queries: batch})
+		_, err := client.CountHistorySearches(ctx, engineapi.HistorySearchCountsRequest{Queries: batch})
 		finished <- err
 	}()
 	<-began
@@ -528,19 +529,19 @@ func scenarioHistorySearchProcess(t *testing.T) {
 	if e = os.MkdirAll(filepath.Join(quotaHome, "inbox", "file-cache"), 0700); e != nil {
 		t.Fatal(e)
 	}
-	quota, e := engine.New(ctx, engine.Options{DataDir: quotaHome, MigrationMode: true, History: engine.HistoryOptions{MaxBytes: 1024}})
+	quota, e := engine.New(ctx, engine.Options{DataDir: quotaHome, MigrationMode: true, History: engineapi.HistoryOptions{MaxBytes: 1024}})
 	if e != nil {
 		t.Fatal(e)
 	}
 	defer func() { _ = quota.Close(context.Background()) }()
 	quotaText := strings.Repeat("q", 128)
-	if _, e = quota.ImportHistory(ctx, engine.HistoryImportRequest{Source: "quota", RecordID: "1", Content: engine.ContentInput{Representations: []engine.RepresentationInput{{MIME: "text/plain", Size: 128, Reader: strings.NewReader(quotaText)}}}}); e != nil {
+	if _, e = quota.ImportHistory(ctx, engineapi.HistoryImportRequest{Source: "quota", RecordID: "1", Content: engineapi.ContentInput{Representations: []engineapi.RepresentationInput{{MIME: "text/plain", Size: 128, Reader: strings.NewReader(quotaText)}}}}); e != nil {
 		t.Fatal(e)
 	}
-	if _, e = quota.SearchHistory(ctx, engine.HistorySearchRequest{Query: engine.HistorySearchQuery{TextTerms: []string{"q"}}}); api.ReasonOf(e) != "unavailable" {
+	if _, e = quota.SearchHistory(ctx, engineapi.HistorySearchRequest{Query: engineapi.HistorySearchQuery{TextTerms: []string{"q"}}}); api.ReasonOf(e) != "unavailable" {
 		t.Fatal("incomplete index returned partial search", e)
 	}
-	quotaPage, e := quota.ListHistory(ctx, engine.ListHistoryRequest{})
+	quotaPage, e := quota.ListHistory(ctx, engineapi.ListHistoryRequest{})
 	if e != nil || len(quotaPage.Items) != 1 {
 		t.Fatal("index quota lost history", e)
 	}
@@ -556,7 +557,7 @@ func scenarioHistorySearchProcess(t *testing.T) {
 	if e = client.DeleteHistory(ctx, longID, it.Revision); e != nil {
 		t.Fatal(e)
 	}
-	requireIDs(engine.HistorySearchQuery{TextTerms: []string{"产品"}})
+	requireIDs(engineapi.HistorySearchQuery{TextTerms: []string{"产品"}})
 	stop()
 	// Rebuild only missing derived state from persisted authoritative content.
 	if _, e = inspect.Exec(`DELETE FROM history_search_docs WHERE item_seq=(SELECT seq FROM clip_items WHERE id=?)`, phrase); e != nil {
@@ -567,8 +568,8 @@ func scenarioHistorySearchProcess(t *testing.T) {
 	}
 	start()
 	wait("restart", func() bool { _, e := client.Status(ctx); return e == nil })
-	requireIDs(engine.HistorySearchQuery{TextTerms: []string{"foo bar"}}, phrase)
-	if _, e = client.SearchHistory(ctx, engine.HistorySearchRequest{Cursor: first.NextCursor}); api.ReasonOf(e) != "resource_expired" {
+	requireIDs(engineapi.HistorySearchQuery{TextTerms: []string{"foo bar"}}, phrase)
+	if _, e = client.SearchHistory(ctx, engineapi.HistorySearchRequest{Cursor: first.NextCursor}); api.ReasonOf(e) != "resource_expired" {
 		t.Fatal("cursor survived instance change", e)
 	}
 	checks = append(checks, "deletion removes search hits; missing projection repairs on reopen; old-instance cursors expire")
@@ -608,13 +609,13 @@ func scenarioHistorySearchProcess(t *testing.T) {
 	if err != nil || slices.Contains(names, "favorite") || !slices.Contains(names, "acceptance-visible") {
 		t.Fatal("reserved tag leaked into the history tag list", names, err)
 	}
-	choices, err := client.ListHistorySearchCandidates(ctx, engine.HistorySearchCandidatesRequest{Field: "tag", Prefix: "favorite"})
+	choices, err := client.ListHistorySearchCandidates(ctx, engineapi.HistorySearchCandidatesRequest{Field: "tag", Prefix: "favorite"})
 	if err != nil || len(choices.Candidates) != 0 {
 		t.Fatal("reserved tag leaked into search suggestions", choices, err)
 	}
-	requireIDs(engine.HistorySearchQuery{Tags: []string{"favorite"}}, favoriteID)
-	favoriteCounts, err := client.CountHistorySearches(ctx, engine.HistorySearchCountsRequest{
-		Queries: []engine.HistorySearchQuery{{Tags: []string{"favorite"}}},
+	requireIDs(engineapi.HistorySearchQuery{Tags: []string{"favorite"}}, favoriteID)
+	favoriteCounts, err := client.CountHistorySearches(ctx, engineapi.HistorySearchCountsRequest{
+		Queries: []engineapi.HistorySearchQuery{{Tags: []string{"favorite"}}},
 	})
 	if err != nil || !slices.Equal(favoriteCounts.Counts, []uint64{1}) {
 		t.Fatal("global favorite count is incorrect", favoriteCounts, err)
@@ -646,7 +647,7 @@ func scenarioHistorySearchProcess(t *testing.T) {
 	if err != nil || slices.Contains(favorite.Tags, "favorite") || !slices.Contains(favorite.Tags, "acceptance-visible") {
 		t.Fatal("removing a favorite changed ordinary tag membership", err)
 	}
-	requireIDs(engine.HistorySearchQuery{Tags: []string{"favorite"}})
+	requireIDs(engineapi.HistorySearchQuery{Tags: []string{"favorite"}})
 	favoriteQuick := newLiveQuick(ctx, client, "light", nil)
 	defer favoriteQuick.live.d.live.cancel()
 	favoriteQuick.query = "favorite acceptance marker"
@@ -662,7 +663,7 @@ func scenarioHistorySearchProcess(t *testing.T) {
 		favoriteQuick.live.poll(favoriteQuick)
 		return favoriteQuick.active() != nil && favoriteQuick.active().favorite
 	})
-	requireIDs(engine.HistorySearchQuery{Tags: []string{"favorite"}}, favoriteID)
+	requireIDs(engineapi.HistorySearchQuery{Tags: []string{"favorite"}}, favoriteID)
 	checks = append(checks, "history and Quick Panel favorites use a hidden history tag, survive restart, combine with text filters, and preserve order and user tags")
 
 	// Keep the search buffer and selection unchanged while the service replaces

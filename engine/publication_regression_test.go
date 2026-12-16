@@ -4,26 +4,30 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/engine/internal/delivery"
+	"github.com/uniclipboard/unic/engine/internal/fault"
+	"github.com/uniclipboard/unic/sourceapp"
 )
 
 func TestSubmissionPublicationAndEvents(t *testing.T) {
-	const id = RequestID("audit-commit")
+	const id = "audit-commit"
 	type cueObservation struct {
 		historical bool
-		phase      SubmissionPhase
+		phase      api.SubmissionPhase
 		err        error
 	}
 	var e *Engine
 	var observed cueObservation
 	e, err := New(bg, Options{
 		DataDir: t.TempDir(),
-		OnCueMatch: func(m CueMatch) {
-			page, err := e.ListHistory(bg, ListHistoryRequest{})
+		OnCueMatch: func(m api.CueMatch) {
+			page, err := e.ListHistory(bg, api.ListHistoryRequest{})
 			if err != nil {
 				observed.err = err
 				return
@@ -48,13 +52,13 @@ func TestSubmissionPublicationAndEvents(t *testing.T) {
 	}
 	defer func() { _ = sub.Close() }()
 	h := importText(t, e, "synthetic audit text")
-	if _, err := e.CommitContent(bg, CommitRequest{RequestID: id, LeaseID: h.LeaseID, LocalOnly: true}); err != nil {
+	if _, err := e.CommitContent(bg, api.CommitRequest{RequestID: id, LeaseID: h.LeaseID, LocalOnly: true}); err != nil {
 		t.Fatal(err)
 	}
 	if observed.err != nil || !observed.historical {
 		t.Fatalf("cue observation failed: %+v", observed)
 	}
-	if observed.phase != SubmissionCommitted {
+	if observed.phase != api.SubmissionCommitted {
 		t.Errorf("ListHistory exposed the item while GetSubmission returned %s", observed.phase)
 	}
 	var submissionEvents int
@@ -68,7 +72,7 @@ func TestSubmissionPublicationAndEvents(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if ev.Kind == EventSubmissions {
+		if ev.Kind == api.EventSubmissions {
 			for _, obj := range ev.Objects {
 				if obj.ID == string(id) {
 					submissionEvents++
@@ -78,6 +82,52 @@ func TestSubmissionPublicationAndEvents(t *testing.T) {
 	}
 	if submissionEvents != 2 {
 		t.Errorf("observed %d submission events, want admission and completion", submissionEvents)
+	}
+}
+
+func TestObserveClipboardDoesNotEmitSubmissionEvents(t *testing.T) {
+	e, err := New(bg, Options{
+		DataDir: t.TempDir(),
+		HostCapabilities: api.HostCapabilities{
+			ReadFormats: []string{MimeText}, WriteFormats: []string{MimeText},
+			Observe: api.AbilityAvailable, Apply: api.AbilityAvailable,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = e.Close(bg) })
+	if err := e.Start(bg); err != nil {
+		t.Fatal(err)
+	}
+	sub, err := e.SubscribeEvents(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = sub.Close() }()
+	h1 := importText(t, e, "baseline")
+	if _, err := e.ObserveClipboard(bg, api.Observation{Epoch: "ep", Sequence: 1, Mode: api.ObserveBaseline, LeaseID: h1.LeaseID}); err != nil {
+		t.Fatal(err)
+	}
+	_ = e.ReleaseContent(bg, h1.LeaseID)
+	h2 := importText(t, e, "observed-copy")
+	if _, err := e.ObserveClipboard(bg, api.Observation{Epoch: "ep", Sequence: 2, Mode: api.ObserveChange, LeaseID: h2.LeaseID}); err != nil {
+		t.Fatal(err)
+	}
+	_ = e.ReleaseContent(bg, h2.LeaseID)
+	ctx, cancel := context.WithTimeout(bg, 75*time.Millisecond)
+	defer cancel()
+	for {
+		ev, err := sub.Next(ctx)
+		if errors.Is(err, context.DeadlineExceeded) {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ev.Kind == api.EventSubmissions {
+			t.Fatalf("ObserveClipboard must not emit EventSubmissions: %+v", ev)
+		}
 	}
 }
 
@@ -99,11 +149,11 @@ func TestEventObjectsAreIndependent(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := importText(t, e, "synthetic event text")
-	r, err := e.CommitContent(bg, CommitRequest{RequestID: "audit-event", LeaseID: h.LeaseID, LocalOnly: true})
+	r, err := e.CommitContent(bg, api.CommitRequest{RequestID: "audit-event", LeaseID: h.LeaseID, LocalOnly: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	nextHistory := func(s *Subscription) Event {
+	nextHistory := func(s *Subscription) api.Event {
 		ctx, cancel := context.WithTimeout(bg, time.Second)
 		defer cancel()
 		for {
@@ -111,7 +161,7 @@ func TestEventObjectsAreIndependent(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if ev.Kind == EventHistory {
+			if ev.Kind == api.EventHistory {
 				return ev
 			}
 		}
@@ -126,17 +176,14 @@ func TestEventObjectsAreIndependent(t *testing.T) {
 
 func TestReceivedSourceApplicationIsIndependent(t *testing.T) {
 	a, b := pairedPair(t, nil)
-	h, err := a.e.ImportContent(bg, ContentInput{
-		Representations:   []RepresentationInput{rep(MimeText, "synthetic provenance text")},
-		SourceApplication: &SourceApplication{Platform: "darwin", Identifier: "example.audit", Attribution: "clipboard_owner"},
+	h, err := a.e.ImportContent(bg, api.ContentInput{
+		Representations:   []api.RepresentationInput{rep(MimeText, "synthetic provenance text")},
+		SourceApplication: &sourceapp.Application{Platform: "darwin", Identifier: "example.audit", Attribution: "clipboard_owner"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, err := submit(a.e, h)
-	if err != nil {
-		t.Fatal(err)
-	}
+	id := commitQueued(t, a.e, h)
 	waitSend(t, a.e, id)
 	prior := waitReceived(t, b.e, 1)
 	if prior[0].Content.SourceApplication == nil {
@@ -182,7 +229,7 @@ func TestFailedReceivePreservesPreviousReceipt(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, obj := range ev.Objects {
-			if ev.Kind == EventReceived && obj.ID == string(first) {
+			if ev.Kind == api.EventReceived && obj.ID == string(first) {
 				t.Error("second receive failed its history quota but evicted the first receipt")
 				return
 			}
@@ -194,117 +241,13 @@ func TestFailedReceivePreservesPreviousReceipt(t *testing.T) {
 	}
 }
 
-func TestResolveFileRefUsesNoHistoryLock(t *testing.T) {
-	file := filepath.Join(t.TempDir(), "synthetic.bin")
-	if err := os.WriteFile(file, []byte("data"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	var e *Engine
-	var resolverSawLock bool
-	var err error
-	e, err = New(bg, Options{
-		DataDir: t.TempDir(),
-		ResolveFileRef: func(ref string) FileSource {
-			if e.hist.mu.TryLock() {
-				e.hist.mu.Unlock()
-			} else {
-				resolverSawLock = true
-			}
-			return pathSource{ref}
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = e.Close(bg) }()
-	if err := e.Start(bg); err != nil {
-		t.Fatal(err)
-	}
-	h, err := e.ImportContent(bg, ContentInput{Files: []FileInput{{Name: "synthetic.bin", Size: 4, Source: refSource{pathSource{file}}}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	r, err := e.CommitContent(bg, CommitRequest{RequestID: "audit-reference", LeaseID: h.LeaseID, LocalOnly: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.RetainHistoryContent(bg, r.HistoryID); err != nil {
-		t.Fatal(err)
-	}
-	if resolverSawLock {
-		t.Error("ResolveFileRef called while history lock was held")
-	}
-}
-
-func TestSuspendDuringStartCancelsRun(t *testing.T) {
-	e, err := New(bg, Options{DataDir: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = e.Close(bg) }()
-	e.enrich.mu.Lock()
-	locked := true
-	defer func() {
-		if locked {
-			e.enrich.mu.Unlock()
-		}
-	}()
-	done := make(chan error, 1)
-	go func() { done <- e.Start(bg) }()
-	eventually(t, "Start opened a run context", func() bool {
-		e.mu.Lock()
-		defer e.mu.Unlock()
-		return e.life == LifecycleStarting && e.runCtx != nil
-	})
-	suspended := make(chan error, 1)
-	go func() { suspended <- e.SetRuntimeState(bg, RuntimeSuspended) }()
-	// Suspension must wait while Start is still setting up its run.
-	select {
-	case err := <-suspended:
-		t.Fatalf("suspension returned during startup: %v", err)
-	case <-time.After(50 * time.Millisecond):
-	}
-	e.enrich.mu.Unlock()
-	locked = false
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
-	if err := <-suspended; err != nil {
-		t.Fatal(err)
-	}
-	e.mu.Lock()
-	runErr, runtime, netUp := e.runCtx.Err(), e.runtime, e.netUp
-	e.mu.Unlock()
-	if runtime != RuntimeSuspended || netUp || runErr == nil {
-		t.Fatalf("runtime=%s netUp=%t run context error=%v", runtime, netUp, runErr)
-	}
-}
-
-func TestExpiredApplyReceiptDoesNotRearmTimer(t *testing.T) {
-	e, err := New(bg, Options{DataDir: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = e.Close(bg) }()
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	e.recv = []*receipt{{locked: true, expires: time.Now().Add(-time.Second)}}
-	e.rescheduleRecvLocked()
-	if e.recvTimer != nil {
-		e.recvTimer.Stop()
-		e.recvTimer = nil
-		e.recv = nil
-		t.Error("the expired locked receipt schedules an immediate expiry callback again")
-	}
-}
-
 type publicationBackend struct {
-	probe func(backendHost) (bool, *Error)
+	probe func(delivery.DispatchReporter) (bool, *fault.Error)
 }
 
-func (b publicationBackend) ID() PluginID        { return "example.publication" }
-func (b publicationBackend) Kind() TransportKind { return TransportObjectStore }
-func (b publicationBackend) Submit(_ context.Context, _ backendView, h backendHost) (bool, *Error) {
+func (b publicationBackend) ID() api.PluginID        { return "example.publication" }
+func (b publicationBackend) Kind() api.TransportKind { return api.TransportObjectStore }
+func (b publicationBackend) Submit(_ context.Context, _ delivery.BackendView, h delivery.DispatchReporter) (bool, *fault.Error) {
 	return b.probe(h)
 }
 
@@ -315,26 +258,26 @@ func TestSubmissionPublishesBeforeBackendStarts(t *testing.T) {
 			name = "failed"
 		}
 		t.Run(name, func(t *testing.T) {
-			const request = RequestID("submission-publication")
-			const backendID = PluginID("example.publication")
+			const request = "submission-publication"
+			const backendID = api.PluginID("example.publication")
 			var e *Engine
 			var backendStarted bool
-			probe := func(h backendHost) (bool, *Error) {
+			probe := func(h delivery.DispatchReporter) (bool, *fault.Error) {
 				ctx, cancel := context.WithTimeout(bg, time.Second)
 				defer cancel()
-				before, err := e.ListHistory(ctx, ListHistoryRequest{})
+				before, err := e.ListHistory(ctx, api.ListHistoryRequest{})
 				if err != nil || len(before.Items) != 0 {
 					t.Errorf("backend preparation saw history before commit: %+v, %v", before, err)
 				}
-				key := targetKey{backend: backendID, kind: TargetRepository, id: "repository"}
-				if err := h.Register([]targetKey{key}); err != nil {
+				key := delivery.Target{Backend: backendID, Kind: api.TargetRepository, ID: "repository"}
+				if err := h.Register([]delivery.Target{key}); err != nil {
 					return false, err
 				}
 				backendStarted = true
 				submission, err := e.GetSubmission(ctx, request)
-				if err != nil || submission.Phase != SubmissionCommitted || submission.HistoryID == "" || submission.OperationID == "" {
+				if err != nil || submission.Phase != api.SubmissionCommitted || submission.HistoryID == "" || submission.OperationID == "" {
 					t.Errorf("backend started before submission publication: %+v, %v", submission, err)
-					h.Report(key, TargetFailed, err)
+					h.Report(key, delivery.Update{State: api.TargetFailed, Cause: err})
 					return true, nil
 				}
 				op, err := e.GetOperation(ctx, submission.OperationID)
@@ -344,11 +287,11 @@ func TestSubmissionPublishesBeforeBackendStarts(t *testing.T) {
 				if _, err := e.GetItem(ctx, submission.HistoryID); err != nil {
 					t.Errorf("backend started before history publication: %v", err)
 				}
-				h.Report(key, TargetSent, nil)
+				h.Report(key, delivery.Update{State: api.TargetSent})
 				return true, nil
 			}
 			n := newContentNode(t, func(o *Options) {
-				o.extraBackends = []syncBackend{publicationBackend{probe: probe}}
+				o.extraBackends = []delivery.Backend{publicationBackend{probe: probe}}
 			})
 			e = n.e
 			start(t, n)
@@ -362,16 +305,16 @@ func TestSubmissionPublishesBeforeBackendStarts(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			content := importText(t, e, "submission publication")
-			res, err := e.CommitContent(bg, CommitRequest{RequestID: request, LeaseID: content.LeaseID, BackendIDs: []PluginID{backendID}})
+			imported := importText(t, e, "submission publication")
+			res, err := e.CommitContent(bg, api.CommitRequest{RequestID: request, LeaseID: imported.LeaseID, BackendIDs: []api.PluginID{backendID}})
 			if failCommit {
-				if err == nil || res.Phase != SubmissionFailed || backendStarted {
+				if err == nil || res.Phase != api.SubmissionFailed || backendStarted {
 					t.Fatalf("failed history commit released dispatch: %+v, %v", res, err)
 				}
 				if ops, err := e.ListOperations(bg); err != nil || len(ops) != 0 {
 					t.Fatalf("failed commit published an operation: %+v, %v", ops, err)
 				}
-			} else if err != nil || res.SyncDisposition != SyncQueued || !backendStarted {
+			} else if err != nil || res.SyncDisposition != api.SyncQueued || !backendStarted {
 				t.Fatalf("committed submission did not release dispatch: %+v, %v", res, err)
 			}
 		})

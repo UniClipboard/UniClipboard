@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -45,7 +45,7 @@ func scenarioAuditPerfCueBackground(t *testing.T) {
 		"not_run": []string{"native_gui_window", "native_cue_pill_window", "native_quick_panel_window", "cross_os_vm", "service_restart_while_gui_running"},
 	}
 	checks := []string{}
-	snapshots := map[string]engine.AuditPluginPerfResult{}
+	snapshots := map[string]engineapi.AuditPluginPerfResult{}
 	profiles := []*auditPerfProfile{}
 	defer func() {
 		clean := true
@@ -485,23 +485,23 @@ func (p *auditPerfProfile) servicePID() int {
 	return svc.PID
 }
 
-func (p *auditPerfProfile) snapshot() engine.AuditPluginPerfResult {
+func (p *auditPerfProfile) snapshot() engineapi.AuditPluginPerfResult {
 	p.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	result, err := p.client.GetAuditPluginPerf(ctx, engine.AuditPluginPerfQuery{Window: "15m", Runtime: "all"})
+	result, err := p.client.GetAuditPluginPerf(ctx, engineapi.AuditPluginPerfQuery{Window: "15m", Runtime: "all"})
 	must(p.t, err)
 	return result
 }
 
-func (p *auditPerfProfile) waitActiveBackground() engine.AuditPluginPerfResult {
+func (p *auditPerfProfile) waitActiveBackground() engineapi.AuditPluginPerfResult {
 	p.t.Helper()
 	deadline := time.Now().Add(18 * time.Second)
-	var last engine.AuditPluginPerfResult
+	var last engineapi.AuditPluginPerfResult
 	var lastErr error
 	for time.Now().Before(deadline) {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		last, lastErr = p.client.GetAuditPluginPerf(ctx, engine.AuditPluginPerfQuery{Window: "15m", Runtime: "all"})
+		last, lastErr = p.client.GetAuditPluginPerf(ctx, engineapi.AuditPluginPerfQuery{Window: "15m", Runtime: "all"})
 		cancel()
 		if lastErr == nil && last.BackgroundWindow != nil && last.BackgroundWindow.Status == "active" && last.BackgroundWindow.SampleCount >= 1 {
 			return last
@@ -509,7 +509,7 @@ func (p *auditPerfProfile) waitActiveBackground() engine.AuditPluginPerfResult {
 		time.Sleep(250 * time.Millisecond)
 	}
 	p.t.Fatalf("GUI-free background sample did not arrive: last=%+v, err=%v", last.BackgroundWindow, lastErr)
-	return engine.AuditPluginPerfResult{}
+	return engineapi.AuditPluginPerfResult{}
 }
 
 func (p *auditPerfProfile) waitPerfRoles(ids ...string) {
@@ -517,7 +517,7 @@ func (p *auditPerfProfile) waitPerfRoles(ids ...string) {
 	eventually(p.t, func() bool {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
-		result, err := p.client.GetAuditPluginPerf(ctx, engine.AuditPluginPerfQuery{Window: "15m", Runtime: "core"})
+		result, err := p.client.GetAuditPluginPerf(ctx, engineapi.AuditPluginPerfQuery{Window: "15m", Runtime: "core"})
 		if err != nil {
 			return false
 		}
@@ -588,7 +588,7 @@ func (p *auditPerfProfile) close() error {
 	return nil
 }
 
-func findPerfRole(t *testing.T, snapshot engine.AuditPluginPerfResult, id string) engine.AuditPluginPerfSeries {
+func findPerfRole(t *testing.T, snapshot engineapi.AuditPluginPerfResult, id string) engineapi.AuditPluginPerfSeries {
 	t.Helper()
 	for _, row := range snapshot.Plugins {
 		if row.ID == id {
@@ -596,10 +596,10 @@ func findPerfRole(t *testing.T, snapshot engine.AuditPluginPerfResult, id string
 		}
 	}
 	t.Fatalf("missing performance role %s", id)
-	return engine.AuditPluginPerfSeries{}
+	return engineapi.AuditPluginPerfSeries{}
 }
 
-func assertBackgroundRoles(t *testing.T, bg *engine.AuditBackgroundPerfWindow, status string, want, onDemand []string) {
+func assertBackgroundRoles(t *testing.T, bg *engineapi.AuditBackgroundPerfWindow, status string, want, onDemand []string) {
 	t.Helper()
 	if bg == nil || bg.Status != status || bg.SampleCount < 1 || bg.EndedAtMs < bg.StartedAtMs || bg.TotalAvgMemoryBytes == 0 {
 		t.Fatalf("invalid background window: %+v", bg)

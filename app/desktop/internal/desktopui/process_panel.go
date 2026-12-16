@@ -72,6 +72,11 @@ func (p *capturedPlatform) ActivateBeforeHide() bool {
 	handoff, ok := p.Platform.(quickpanel.ForegroundHandoff)
 	return ok && handoff.ActivateBeforeHide()
 }
+func (p *capturedPlatform) MayPromptPortalConsent() bool {
+	prep, ok := p.Platform.(quickpanel.PortalConsentPreparer)
+	return ok && prep.MayPromptPortalConsent()
+}
+
 func (p *capturedPlatform) PreparePaste(ctx context.Context) error {
 	if prep, ok := p.Platform.(quickpanel.PastePreparer); ok {
 		return prep.PreparePaste(ctx)
@@ -207,6 +212,7 @@ func (p *ProcessPanel) OpenWithTelemetry(target quickpanel.Target, captureError 
 			p.onVisibility(visible)
 		}
 		q.blurDue = time.Time{}
+		q.blurObservedDuringConsent = false
 		if visible && p.window != nil {
 			p.window.Show()
 			p.window.Focus()

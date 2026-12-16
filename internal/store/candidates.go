@@ -102,14 +102,26 @@ WHERE seen_ms >= ? AND device_id NOT IN (SELECT id FROM devices) ORDER BY device
 	return out, rows.Err()
 }
 
-// SetCandidateIgnored hides or restores a candidate.
+// SetCandidateIgnored withdraws a retry atomically when hiding a candidate.
+// Restoring visibility never starts a retry.
 func (s *Store) SetCandidateIgnored(deviceID string, ignored bool, now int64) error {
-	if ignored {
-		_, err := s.db.Exec(`INSERT INTO candidate_ignored (device_id, ms) VALUES (?,?) ON CONFLICT(device_id) DO UPDATE SET ms = excluded.ms`, deviceID, now)
+	if !ignored {
+		_, err := s.db.Exec(`DELETE FROM candidate_ignored WHERE device_id = ?`, deviceID)
 		return err
 	}
-	_, err := s.db.Exec(`DELETE FROM candidate_ignored WHERE device_id = ?`, deviceID)
-	return err
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(`INSERT INTO candidate_ignored (device_id, ms) VALUES (?,?)
+ON CONFLICT(device_id) DO UPDATE SET ms = excluded.ms`, deviceID, now); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM candidate_requests WHERE device_id = ?`, deviceID); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // IgnoredCandidates is the set of ignored device IDs.
@@ -130,11 +142,21 @@ func (s *Store) IgnoredCandidates() (map[string]bool, error) {
 	return out, rows.Err()
 }
 
-// RequestCandidate records that the user wants to pair with a candidate.
+// RequestCandidate restores the candidate and records the retry request together.
 func (s *Store) RequestCandidate(deviceID, instance string, now int64) error {
-	_, err := s.db.Exec(`INSERT INTO candidate_requests (device_id, instance_id, requested_ms) VALUES (?,?,?)
-ON CONFLICT(device_id) DO UPDATE SET instance_id = excluded.instance_id, requested_ms = excluded.requested_ms`, deviceID, instance, now)
-	return err
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(`DELETE FROM candidate_ignored WHERE device_id = ?`, deviceID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`INSERT INTO candidate_requests (device_id, instance_id, requested_ms) VALUES (?,?,?)
+ON CONFLICT(device_id) DO UPDATE SET instance_id = excluded.instance_id, requested_ms = excluded.requested_ms`, deviceID, instance, now); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // CandidateRequest is a wish to pair that has not succeeded yet.

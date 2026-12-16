@@ -144,7 +144,12 @@ desktop-cue-shots:
 traces-e2e:
 	sh docs/exec/evidence/observability-traces/replay.sh
 
-# Desktop resource benchmarks (macOS native, Parallels Windows VM, and regression compare).
+# List workloads by default. Example: make bench ARGS="plan desktop --json"
+.PHONY: bench bench-win-vm
+bench:
+	@./bench $(or $(ARGS),list)
+
+# Parallels guest configuration.
 BENCH_SUITE ?= all
 BENCH_TRACK ?= both
 BENCH_DATASET ?= empty,standard
@@ -152,38 +157,6 @@ BENCH_PROFILE ?= default
 BENCH_REPS ?= 3
 VM ?= Windows 11
 BENCH_ARCH ?= arm64
-
-.PHONY: bench-mac bench-unicd-image bench-unicd-memory-gate bench-desktop-idle-memory bench-win-vm bench-compare bench-html
-bench-mac:
-	go run ./tools/bench/cmd/unic-bench run \
-		--suite "$(BENCH_SUITE)" \
-		--track "$(BENCH_TRACK)" \
-		$(if $(BENCH_DATASET),--dataset "$(BENCH_DATASET)") \
-		--profile "$(BENCH_PROFILE)" \
-		--repetitions "$(BENCH_REPS)" \
-		--output "$(or $(BENCH_OUT),.build/bench/mac-$(BENCH_PROFILE))"
-
-bench-unicd-image:
-	go run ./tools/bench/cmd/unic-bench run \
-		--suite "unicd-image,unicd-image-paired" \
-		--track "production" \
-		--profile "$(BENCH_PROFILE)" \
-		--repetitions "$(BENCH_REPS)" \
-		--output "$(or $(BENCH_OUT),.build/bench/unicd-image-$(BENCH_PROFILE))"
-
-bench-unicd-memory-gate:
-	@set -eu; \
-		test "$$(go env GOOS)" = darwin; \
-		bin_dir=$$(mktemp -d /private/tmp/unicd-gate-bin.XXXXXX); \
-		trap 'rm -rf "$$bin_dir"' EXIT; \
-		CGO_ENABLED=0 go build -trimpath -ldflags '-s -w' -o "$$bin_dir/" ./app/service/cmd/unic ./app/service/cmd/unicd; \
-		CGO_ENABLED=0 go build -trimpath -tags unic_e2e,bench_probe -ldflags '-s -w' -o "$$bin_dir/Probe.app/Contents/MacOS/unicd" ./app/service/cmd/unicd; \
-		go run ./tools/bench/cmd/unicd-memory-gate --bin-dir "$$bin_dir" \
-			--output "$(or $(BENCH_OUT),.build/bench/unicd-memory-gate)"
-
-bench-desktop-idle-memory:
-	UNIC_DESKTOP_IDLE_MEMORY_OUT="$(abspath $(or $(BENCH_OUT),.build/bench/desktop-idle-memory))" TMPDIR=/private/tmp \
-		go test ./tools/bench/internal/scenarios -run '^TestNativeDesktopIdleMemory$$' -count=1 -v
 
 bench-win-vm:
 	python3 tools/bench/vm/run_parallels.py \
@@ -196,34 +169,14 @@ bench-win-vm:
 		--repetitions "$(BENCH_REPS)" \
 		--output "$(or $(BENCH_OUT),.build/bench/win-$(BENCH_ARCH))"
 
-bench-compare:
-	test -n "$(BASE)" && test -n "$(CAND)"
-	go run ./tools/bench/cmd/unic-bench compare "$(BASE)" "$(CAND)" $(if $(BUDGET),--budget "$(BUDGET)") $(BENCH_COMPARE_FLAGS)
-
-bench-html:
-	@bash -euo pipefail -c ' \
-		shopt -s nullglob; \
-		if [ -n "$$REPORTS" ]; then \
-			read -r -a files <<< "$$REPORTS"; \
-		else \
-			files=(.build/bench/*/report.json); \
-		fi; \
-		if [ "$${#files[@]}" -eq 0 ]; then \
-			echo "no report.json files found (set REPORTS=... or run bench-mac/bench-win-vm first)" >&2; \
-			exit 1; \
-		fi; \
-		args=(render --out "$${BENCH_HTML_OUT:-.build/bench/dashboard/index.html}"); \
-		if [ -n "$${BENCH_HTML_TITLE:-}" ]; then \
-			args+=(--title "$$BENCH_HTML_TITLE"); \
-		fi; \
-		if [ "$${BENCH_COMPARE:-}" = "1" ] || [ "$${BENCH_COMPARE:-}" = "true" ]; then \
-			args+=(--compare); \
-		fi; \
-		if [ -n "$${BUDGET:-}" ]; then \
-			args+=(--budget "$$BUDGET"); \
-		fi; \
-		for f in "$${files[@]}"; do \
-			args+=(--in "$$f"); \
-		done; \
-		go run ./tools/bench/cmd/unic-bench "$${args[@]}" \
-	'
+# Compare the working tree to the start of the Engine rewrite, or BASE.
+BASE ?= a6fd2cfac118dd70a95a3b21477d7ff8111d1dc3
+.PHONY: arch-check
+arch-check:
+	@set -eu; \
+	base=$$(git rev-parse --verify --end-of-options "$(BASE)^{commit}"); \
+	tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	echo "Comparing $$base with the working tree"; \
+	git archive -o "$$tmp/base.tar" "$$base" -- go.mod go.sum engine internal plugin plugins sourceapp; \
+	tar -xf "$$tmp/base.tar" -C "$$tmp"; \
+	go -C tools/enginecheck run -mod=readonly . "$$tmp" "$(CURDIR)"

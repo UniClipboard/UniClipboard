@@ -1,4 +1,4 @@
-package engine
+package engine_test
 
 import (
 	"os/exec"
@@ -13,11 +13,11 @@ func TestPublicEngineHasNoDesktopDependencies(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("go tool not available")
 	}
-	out, err := exec.Command("go", "list", "-deps", ".").Output()
+	out, err := exec.Command("go", "list", "-deps", ".").CombinedOutput()
 	if err != nil {
-		t.Skipf("go list: %v", err)
+		t.Fatalf("go list -deps .: %v\n%s", err, out)
 	}
-	for _, dep := range strings.Fields(string(out)) {
+	for dep := range strings.FieldsSeq(string(out)) {
 		for _, banned := range []string{"/app/", "egoist/mygo", "fsnotify", "BurntSushi/toml", "internal/session", "internal/tcnet"} {
 			if strings.Contains(dep, banned) {
 				t.Errorf("the public engine depends on %s", dep)

@@ -8,6 +8,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/engine/internal/content"
 )
 
 func updateSettings(t *testing.T, e *Engine, f func(*Settings)) {
@@ -33,16 +36,13 @@ func sendText(t *testing.T, from, to node, s string) Operation {
 	t.Helper()
 	h := importText(t, from.e, s)
 	defer func() { _ = from.e.ReleaseContent(bg, h.LeaseID) }()
-	id, err := submit(from.e, h)
-	if err != nil {
-		t.Fatal(err)
-	}
+	id := commitQueued(t, from.e, h)
 	return waitSend(t, from.e, id)
 }
 
-func received(e *Engine) []ReceivedContent { r, _ := e.ListReceived(bg); return r }
+func received(e *Engine) []api.ReceivedContent { r, _ := e.ListReceived(bg); return r }
 
-func waitReceived(t *testing.T, e *Engine, n int) []ReceivedContent {
+func waitReceived(t *testing.T, e *Engine, n int) []api.ReceivedContent {
 	t.Helper()
 	eventually(t, "received list", func() bool { return len(received(e)) == n })
 	return received(e)
@@ -54,21 +54,21 @@ func TestReceiveBetweenEngines(t *testing.T) {
 	defer func() { _ = sub.Close() }()
 
 	img := pngBytes(t)
-	h, err := a.e.ImportContent(bg, ContentInput{
-		Representations: []RepresentationInput{rep(MimeText, "héllo"), rep(MimeHTML, "<i>x</i>"),
+	h, err := a.e.ImportContent(bg, api.ContentInput{
+		Representations: []api.RepresentationInput{rep(MimeText, "héllo"), rep(MimeHTML, "<i>x</i>"),
 			{MIME: MimePNG, Size: int64(len(img)), Reader: strings.NewReader(string(img))}},
-		Files: []FileInput{fileIn("../report.txt", "file body")},
+		Files: []api.FileInput{fileIn("../report.txt", "file body")},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, _ := submit(a.e, h)
-	if o := waitSend(t, a.e, id); o.Outcome != OutcomeSuccess {
+	id := commitQueued(t, a.e, h)
+	if o := waitSend(t, a.e, id); o.Outcome != api.OutcomeSuccess {
 		t.Fatalf("send = %+v", o)
 	}
 	rs := waitReceived(t, b.e, 1)
 	r := rs[0]
-	if r.PeerID != selfID(a.e) || r.ApplyState != ApplyAvailable || r.ExpiresAtMs <= r.ReceivedAtMs || len(r.Content.Parts) != 4 {
+	if r.PeerID != selfID(a.e) || r.ApplyState != api.ApplyAvailable || r.ExpiresAtMs <= r.ReceivedAtMs || len(r.Content.Parts) != 4 {
 		t.Fatalf("received = %+v", r)
 	}
 	if st := state(t, b.e); len(st.Received) != 1 || st.Received[0].ReceiptID != r.ReceiptID {
@@ -79,7 +79,7 @@ func TestReceiveBetweenEngines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var file PartDescriptor
+	var file api.PartDescriptor
 	for _, p := range lease.Content.Parts {
 		switch p.MIME {
 		case MimeText:
@@ -91,7 +91,7 @@ func TestReceiveBetweenEngines(t *testing.T) {
 				t.Fatal("png differs")
 			}
 		}
-		if p.Kind == PartFile {
+		if p.Kind == api.PartFile {
 			file = p
 		}
 	}
@@ -99,7 +99,7 @@ func TestReceiveBetweenEngines(t *testing.T) {
 		t.Fatalf("file = %+v", file)
 	}
 	path, err := b.e.LocalFilePath(bg, lease.LeaseID, file.ID)
-	if err != nil || !strings.HasPrefix(path, b.e.cache.dir+string(filepath.Separator)) {
+	if err != nil || !strings.HasPrefix(path, filepath.Join(b.dir, "inbox", "file-cache")+string(filepath.Separator)) {
 		t.Fatalf("LocalFilePath = %q, %v", path, err)
 	}
 	if got, _ := os.ReadFile(path); string(got) != "file body" {
@@ -113,7 +113,7 @@ func TestReceiveBetweenEngines(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		saw = ev.Kind == EventReceived && len(ev.Objects) == 1 && ev.Objects[0].ID == string(r.ReceiptID)
+		saw = ev.Kind == api.EventReceived && len(ev.Objects) == 1 && ev.Objects[0].ID == string(r.ReceiptID)
 	}
 }
 
@@ -135,7 +135,7 @@ func TestDismissAndRetain(t *testing.T) {
 		t.Fatal("a retained lease lost its content on dismiss")
 	}
 	_ = b.e.ReleaseContent(bg, lease.LeaseID)
-	if stored(b.e) != 0 || len(b.e.cs.contents) != 0 {
+	if stored(b.e) != 0 || liveContents(b.e) != 0 {
 		t.Fatalf("content not freed: stored=%d", stored(b.e))
 	}
 }
@@ -150,12 +150,12 @@ func TestReceivedListIsBounded(t *testing.T) {
 	if len(rs) != 2 || textOf(t, b.e, rs[0]) != "three" || textOf(t, b.e, rs[1]) != "two" {
 		t.Fatalf("list = %d entries", len(rs))
 	}
-	if len(b.e.cs.contents) != 2 {
-		t.Fatalf("the evicted content was not freed: %d contents", len(b.e.cs.contents))
+	if liveContents(b.e) != 2 {
+		t.Fatalf("the evicted content was not freed: %d contents", liveContents(b.e))
 	}
 }
 
-func textOf(t *testing.T, e *Engine, r ReceivedContent) string {
+func textOf(t *testing.T, e *Engine, r api.ReceivedContent) string {
 	t.Helper()
 	l, err := e.RetainContent(bg, r.Content.ID)
 	if err != nil {
@@ -178,9 +178,8 @@ func TestReceivedEntriesExpire(t *testing.T) {
 	waitReceived(t, b.e, 1)
 	eventually(t, "expiry", func() bool { return len(received(b.e)) == 0 })
 	eventually(t, "content freed", func() bool {
-		b.e.cs.mu.Lock()
-		defer b.e.cs.mu.Unlock()
-		return len(b.e.cs.contents) == 0 && b.e.cs.stored == 0
+
+		return liveContents(b.e) == 0 && stored(b.e) == 0
 	})
 	// The change was announced, so a UI does not have to poll for it.
 	var events int
@@ -189,7 +188,7 @@ func TestReceivedEntriesExpire(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if ev.Kind == EventReceived {
+		if ev.Kind == api.EventReceived {
 			if events++; events == 2 { // arrival, then expiry
 				break
 			}
@@ -228,7 +227,7 @@ func TestStorageIsMadeByDroppingOldEntries(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		warned = ev.Kind == EventResourceWarning
+		warned = ev.Kind == api.EventResourceWarning
 	}
 	if rs := received(b.e); len(rs) != 1 || textOf(t, b.e, rs[0]) != big("b") {
 		t.Fatal("the held content must stay listed")
@@ -257,26 +256,26 @@ func TestReceiverHonoursItsOwnSettings(t *testing.T) {
 	}
 	updateSettings(t, b.e, func(s *Settings) {
 		s.Sync.Enabled = true
-		policy(BackendTailcat, func(p *BackendSyncPolicy) { p.Text = false })(s)
+		policy(api.BackendTailcat, func(p *api.BackendSyncPolicy) { p.Text = false })(s)
 	})
 
 	// Text off: only the file of a mixed clip is kept; a text-only clip vanishes.
-	h, _ := a.e.ImportContent(bg, ContentInput{Representations: []RepresentationInput{rep(MimeText, "words")}, Files: []FileInput{fileIn("f.bin", "file")}})
-	id, _ := submit(a.e, h)
+	h, _ := a.e.ImportContent(bg, api.ContentInput{Representations: []api.RepresentationInput{rep(MimeText, "words")}, Files: []api.FileInput{fileIn("f.bin", "file")}})
+	id := commitQueued(t, a.e, h)
 	waitSend(t, a.e, id)
 	r := waitReceived(t, b.e, 1)[0]
-	if len(r.Content.Parts) != 1 || r.Content.Parts[0].Kind != PartFile || stored(b.e) != 0 || b.e.cache.bytes.Load() != 4 {
+	if len(r.Content.Parts) != 1 || r.Content.Parts[0].Kind != api.PartFile || stored(b.e) != 0 || b.e.cs.Cache.Bytes() != 4 {
 		t.Fatalf("received = %+v stored=%d", r.Content.Parts, stored(b.e))
 	}
 	sendText(t, a, b, "only text")
 	time.Sleep(200 * time.Millisecond)
-	if len(received(b.e)) != 1 || stored(b.e) != 0 || b.e.cache.bytes.Load() != 4 {
+	if len(received(b.e)) != 1 || stored(b.e) != 0 || b.e.cs.Cache.Bytes() != 4 {
 		t.Fatalf("filtered-out clip was kept or leaked quota: stored=%d", stored(b.e))
 	}
 
 	// The receiver's own size limit applies too (the sender allows more).
 	updateSettings(t, b.e, func(s *Settings) {
-		policy(BackendTailcat, func(p *BackendSyncPolicy) { p.Text = true })(s)
+		policy(api.BackendTailcat, func(p *api.BackendSyncPolicy) { p.Text = true })(s)
 		s.Limits.MaxTotalBytes = 10
 	})
 	sendText(t, a, b, "this is longer than ten bytes")
@@ -292,8 +291,8 @@ func TestReceiverHonoursItsOwnSettings(t *testing.T) {
 
 func TestReceivedFilesAreRemovedWithTheirContent(t *testing.T) {
 	a, b := pairedPair(t, nil)
-	h, _ := a.e.ImportContent(bg, ContentInput{Files: []FileInput{fileIn("f", "bytes")}})
-	id, _ := submit(a.e, h)
+	h, _ := a.e.ImportContent(bg, api.ContentInput{Files: []api.FileInput{fileIn("f", "bytes")}})
+	id := commitQueued(t, a.e, h)
 	waitSend(t, a.e, id)
 	r := waitReceived(t, b.e, 1)[0]
 	lease, err := b.e.RetainContent(bg, r.Content.ID)
@@ -311,7 +310,7 @@ func TestReceivedFilesAreRemovedWithTheirContent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := b.e.DeleteItem(bg, DeleteItemRequest{ID: item.ID, ExpectedRevision: item.Revision}); err != nil {
+	if err := b.e.DeleteItem(bg, api.DeleteItemRequest{ID: item.ID, ExpectedRevision: item.Revision}); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := os.ReadFile(path); err != nil || string(got) != "bytes" {
@@ -322,24 +321,24 @@ func TestReceivedFilesAreRemovedWithTheirContent(t *testing.T) {
 	}
 	eventually(t, "files removed after the last owner releases them", func() bool {
 		_, err := os.Stat(path)
-		return os.IsNotExist(err) && b.e.cache.bytes.Load() == 0
+		return os.IsNotExist(err) && b.e.cs.Cache.Bytes() == 0
 	})
 }
 
 func TestCloseAndStartupClearTheReceiveDirectory(t *testing.T) {
 	a, b := pairedPair(t, nil)
-	h, _ := a.e.ImportContent(bg, ContentInput{Files: []FileInput{fileIn("f", "bytes")}})
-	id, _ := submit(a.e, h)
+	h, _ := a.e.ImportContent(bg, api.ContentInput{Files: []api.FileInput{fileIn("f", "bytes")}})
+	id := commitQueued(t, a.e, h)
 	waitSend(t, a.e, id)
 	waitReceived(t, b.e, 1)
 	if err := b.e.Close(bg); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(b.dir, "inbox", recvDirName)); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(b.dir, "inbox", content.ReceiveDir)); !os.IsNotExist(err) {
 		t.Fatalf("Close left received files: %v", err)
 	}
 	// A crash leaves them behind; the next start removes them.
-	if err := os.MkdirAll(filepath.Join(b.dir, "inbox", recvDirName, "clip-1"), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(b.dir, "inbox", content.ReceiveDir, "clip-1"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	opts, _ := newOpts(t, b.dir)
@@ -348,28 +347,29 @@ func TestCloseAndStartupClearTheReceiveDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = e2.Close(bg) }()
-	if _, err := os.Stat(filepath.Join(b.dir, "inbox", recvDirName)); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(b.dir, "inbox", content.ReceiveDir)); !os.IsNotExist(err) {
 		t.Fatal("startup kept stale received files")
 	}
 }
 
 // textOfE is textOf for callers without a *testing.T.
-func textOfE(e *Engine, r ReceivedContent) string {
+func textOfE(e *Engine, r api.ReceivedContent) string {
 	l, err := e.RetainContent(bg, r.Content.ID)
 	if err != nil {
 		return ""
 	}
 	defer func() { _ = e.ReleaseContent(bg, l.LeaseID) }()
 	for _, p := range l.Content.Parts {
-		if p.MIME == MimeText {
-			rd, err := e.ReadContent(bg, l.LeaseID, p.ID)
-			if err != nil {
-				return ""
-			}
-			defer func() { _ = rd.Close() }()
-			b, _ := io.ReadAll(rd)
-			return string(b)
+		if p.MIME != MimeText {
+			continue
 		}
+		rd, err := e.ReadContent(bg, l.LeaseID, p.ID)
+		if err != nil {
+			return ""
+		}
+		b, _ := io.ReadAll(rd)
+		_ = rd.Close()
+		return string(b)
 	}
 	return ""
 }
@@ -379,7 +379,7 @@ func textOfE(e *Engine, r ReceivedContent) string {
 func TestConsecutiveSendsAndPausedPath(t *testing.T) {
 	a, b := pairedPair(t, nil)
 	for i := 0; i < 3; i++ {
-		if o := sendText(t, a, b, fmt.Sprint("clip ", i)); o.Outcome != OutcomeSuccess {
+		if o := sendText(t, a, b, fmt.Sprint("clip ", i)); o.Outcome != api.OutcomeSuccess {
 			t.Fatalf("send %d = %+v", i, o)
 		}
 	}
@@ -389,15 +389,15 @@ func TestConsecutiveSendsAndPausedPath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.e.SetBindingSync(bg, SetBindingSyncRequest{ID: d.Bindings[0].ID, ExpectedRevision: d.Bindings[0].Revision, Enabled: false}); err != nil {
+	if _, err := a.e.SetBindingSync(bg, api.SetBindingSyncRequest{ID: d.Bindings[0].ID, ExpectedRevision: d.Bindings[0].Revision, Enabled: false}); err != nil {
 		t.Fatal(err)
 	}
 	// The auth revision changes when a binding is paused. Wait for a session
 	// on the new revision so this exercises a connected, paused path.
 	eventually(t, "paused path reconnected", func() bool { return connected(a, b) })
 	paused := sendText(t, a, b, "paused")
-	if paused.Outcome != OutcomeFailed || len(paused.Targets) != 1 ||
-		paused.Targets[0].Error == nil || paused.Targets[0].Error.Code != CodeSyncDisabled {
+	if paused.Outcome != api.OutcomeFailed || len(paused.Targets) != 1 ||
+		paused.Targets[0].Error == nil || paused.Targets[0].Error.Code != api.CodeSyncDisabled {
 		t.Fatalf("paused peer send = %+v, want sync_disabled", paused)
 	}
 	if n := len(received(b.e)); n != 3 {

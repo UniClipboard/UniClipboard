@@ -31,7 +31,7 @@ Source inspection on 2026-11-10 found:
 - `internal/plugins/tailcat/tailcat.go` discards raw tailcat logs because they can contain secret addresses. Preserve this protection.
 - `internal/session/engine.go` owns dialing, handshake, session replacement, receive loops and reconnect backoff.
 - Engine emits finite diagnostics through `Options.Diagnostics`. The service owns bounded OTLP export and PostHog delivery.
-- `engine.ProductEvent` and the final analytics allowlist do not currently carry history source classification. `history_applied` does not distinguish remote history.
+- `api.ProductEvent` and the final analytics allowlist do not currently carry history source classification. `history_applied` does not distinguish remote history.
 - Current public diagnostic records do not carry connection stages, path snapshots or byte measurements.
 
 The [tailcat v0.7.0 source](https://github.com/tailscale/tailcat/blob/v0.7.0/tailcat.go) provides these interfaces:

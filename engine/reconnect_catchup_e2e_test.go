@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/clipboardintegration"
 	"github.com/uniclipboard/unic/internal/plugins/tailcat"
@@ -99,8 +100,8 @@ func TestReconnectCatchupPreservesOfflineClipboardE2E(t *testing.T) {
 	checks = append(checks, "an unchanged board automatically applied the newer catch-up while the already-received peer copy was skipped")
 }
 
-func catchupApplyEvidence(ctx context.Context, eng *engine.Engine, id engine.HistoryID) []string {
-	result, err := eng.ListAuditTraces(ctx, engine.AuditListQuery{HistoryID: string(id)})
+func catchupApplyEvidence(ctx context.Context, eng *engine.Engine, id engineapi.HistoryID) []string {
+	result, err := eng.ListAuditTraces(ctx, engineapi.AuditListQuery{HistoryID: string(id)})
 	if err != nil {
 		return nil
 	}
@@ -128,9 +129,9 @@ func startCatchupClipboardNode(t *testing.T, name string) catchupClipboardNode {
 	ctx := t.Context()
 	network := newToggleTransport()
 	eng := startRelayTestEngineWithPlugin(t, name, "", false, 10<<20, tailcat.NewOn(network), engine.Options{
-		HostCapabilities: engine.HostCapabilities{
+		HostCapabilities: engineapi.HostCapabilities{
 			ReadFormats: []string{engine.MimeText}, WriteFormats: []string{engine.MimeText},
-			Observe: engine.AbilityAvailable, Apply: engine.AbilityAvailable,
+			Observe: engineapi.AbilityAvailable, Apply: engineapi.AbilityAvailable,
 		},
 	})
 	board := testboard.Dir(t.TempDir())
@@ -153,7 +154,7 @@ func waitCatchupPeer(t *testing.T, eng *engine.Engine, peer string, connected bo
 		if err != nil || len(devices) != 1 || devices[0].ID != peer || len(devices[0].Bindings) != 1 {
 			return false
 		}
-		return (devices[0].Bindings[0].Connection == engine.Connected) == connected
+		return (devices[0].Bindings[0].Connection == engineapi.Connected) == connected
 	})
 }
 
@@ -164,15 +165,15 @@ func (n catchupClipboardNode) copy(t *testing.T, value string, wantCount int) {
 		t.Fatal(err)
 	}
 	waitUntil(t, 5*time.Second, "local clipboard capture commits while the peer is offline", func() bool {
-		page, err := n.engine.ListHistory(ctx, engine.ListHistoryRequest{
-			Filter: engine.HistoryFilter{OriginKinds: []engine.HistoryOriginKind{engine.OriginKindLocalSystem}},
+		page, err := n.engine.ListHistory(ctx, engineapi.ListHistoryRequest{
+			Filter: engineapi.HistoryFilter{OriginKinds: []engineapi.HistoryOriginKind{engineapi.OriginKindLocalSystem}},
 		})
 		return err == nil && len(page.Items) == wantCount && n.finishedOfflineDispatch(ctx, page.Items[0].ID)
 	})
 }
 
-func (n catchupClipboardNode) finishedOfflineDispatch(ctx context.Context, id engine.HistoryID) bool {
-	page, err := n.engine.ListAuditTraces(ctx, engine.AuditListQuery{HistoryID: string(id)})
+func (n catchupClipboardNode) finishedOfflineDispatch(ctx context.Context, id engineapi.HistoryID) bool {
+	page, err := n.engine.ListAuditTraces(ctx, engineapi.AuditListQuery{HistoryID: string(id)})
 	if err != nil {
 		return false
 	}
@@ -182,7 +183,7 @@ func (n catchupClipboardNode) finishedOfflineDispatch(ctx context.Context, id en
 			continue
 		}
 		for _, step := range trace.Steps {
-			if step.Type == "sync.skipped" && step.Meta != nil && step.Meta.Disposition == string(engine.SyncNoTargets) {
+			if step.Type == "sync.skipped" && step.Meta != nil && step.Meta.Disposition == string(engineapi.SyncNoTargets) {
 				return true
 			}
 		}
@@ -204,7 +205,7 @@ func (n catchupClipboardNode) text(t *testing.T) string {
 	return ""
 }
 
-func (n catchupClipboardNode) assertManualOnly(t *testing.T, id engine.HistoryID, wantClipboard string) {
+func (n catchupClipboardNode) assertManualOnly(t *testing.T, id engineapi.HistoryID, wantClipboard string) {
 	t.Helper()
 	ctx := t.Context()
 	waitUntil(t, 5*time.Second, "competing local copy makes the receipt manual-only", func() bool {
@@ -214,7 +215,7 @@ func (n catchupClipboardNode) assertManualOnly(t *testing.T, id engine.HistoryID
 		}
 		for _, row := range rows {
 			if row.HistoryID == id {
-				return row.ApplyState == engine.ApplyAvailable && row.AutoApplySuperseded
+				return row.ApplyState == engineapi.ApplyAvailable && row.AutoApplySuperseded
 			}
 		}
 		return false

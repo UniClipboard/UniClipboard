@@ -115,13 +115,17 @@ Android restricts background apps from reading the clipboard directly. Open **Se
 | **ADB events** | Reads only after a copy event; low interference and battery-friendly | Run a one-time `adb` command from a computer and grant overlay permission (must be re-run after reinstalling the app) |
 | **Timed polling** | No computer required; checks every second by briefly taking focus | Overlay permission only; can interrupt typing, dismiss the keyboard, or disturb full-screen apps (best for quick trials) |
 
+When you select Shizuku, **Ready** appears only after the clipboard service connects. If you see **Clipboard service connection failed**, tap **Open Shizuku** and restart Shizuku. The page updates automatically when the service reconnects.
+
 ### In-App Updates
 
-The `arm64-v8a` APK from GitHub Releases supports in-app updates under **Settings → About**. The updater checks `stable` / `alpha` channel metadata, verifies the downloaded APK's SHA-256 digest, and opens the system installer. For the `armeabi-v7a` APK, download and install each update manually from GitHub Releases.
+Both `arm64-v8a` and `armeabi-v7a` APKs support updates under **Settings → About**. The updater selects a compatible APK from the `stable` or `alpha` channel, verifies its SHA-256 digest, and opens the system installer.
 
 The F-Droid build uses 6-digit pairing codes and leaves app updates to F-Droid. It keeps local diagnostic export available and disables telemetry upload.
 
 ## Background Suspension & Offline Delivery
+
+On iOS and Android, open **Settings → Developer options → Transport policy**. Enable **Custom transport policy**, choose at least one route, and check **Active policy**. This choice persists after restart. Choose **Reset to default** to restore [default routing](./sync). Reopening **Send To** for the same item shows ongoing transfers without carrying over completed or failed results.
 
 Mobile operating systems (especially iOS) suspend apps shortly after they move to the background, pausing active P2P connections. Enable [Hybrid Relay](./hybrid-relay) to stage transfers immediately when the receiving phone is offline or suspended. When the phone reconnects to Relay, it automatically pulls only the newest complete, unexpired transfer. Pull to refresh on the home screen to fetch older transfers before they expire.
 

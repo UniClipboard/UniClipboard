@@ -1,7 +1,7 @@
 ---
 paths:
-  - engine/directory.go
-  - internal/directory
+  - engine/internal/content/directory.go
+  - engine/api/directory
   - internal/localcontent/directory.go
   - app/desktop/internal/trayicon
   - app/desktop/internal/appicons
@@ -53,16 +53,16 @@ paths:
   - app/service/cmd/unicd/clipboard_desktop.go
   - app/service/cmd/unicd/update.go
   - engine/history.go
-  - engine/history_cleanup.go
-  - engine/file_cache.go
-  - engine/restore.go
+  - engine/internal/history/cleanup_service.go
+  - engine/internal/content/file_cache.go
+  - engine/internal/clipboard/restore_service.go
   - engine/content.go
-  - engine/content_types.go
+  - engine/internal/content/types.go
   - engine/options.go
   - engine/types.go
-  - engine/state.go
-  - engine/peerproc.go
-  - engine/receive.go
+  - engine/internal/policy/service.go
+  - engine/internal/delivery/peer_backend.go
+  - engine/internal/receive/service.go
   - internal/store/file_cache.go
 ---
 # Desktop configuration and received files
@@ -205,7 +205,7 @@ retains the authoritative service snapshot after a failed write. A successful
 save publishes the returned configuration on the view thread before controls
 accept another write. Saved-but-unapplied and invalid-file states remain visible.
 
-Tailcat exposes its standard `text`, `images`, `files` and `auto_file_max_bytes` backend policies. They apply immediately. The file permission covers files and entire directory snapshots, including empty trees. The automatic threshold uses the selected files' total byte count; explicit sends bypass only that threshold. Global synchronization permissions and automatic-directory intent remain on Settings > Sync. The Tailcat detail limits its controls to these backend policies.
+Tailcat exposes `text`, `images` and `files` policies. They apply immediately. The file permission covers files and entire directory snapshots, including empty trees. Settings > Sync owns global synchronization permissions, automatic-directory intent and the cross-network file limit. Other backends can set an additional `auto_file_max_bytes` threshold for automatic sends. The configuration writer omits zero backend thresholds so an unrelated edit cannot recreate the retired Tailcat key.
 
 Content classification exposes enablement and a processor failure policy. The dropdown offers inheritance from `plugins.on_error`, explicit continue and explicit block-sync choices. The inherited choice shows the current global policy; the accessible value shows the displayed choice. These settings apply after restarting the service. Quitting and reopening Desktop restarts a tray-owned service. An independently started service requires a separate restart by its owner. The Plugins page shows a pending-restart notice and does not claim the saved intent is already running. Service restart notices across Settings and Devices expose a restart action. The tray closes the graphical views, restarts its owned service, and reopens the main window. If the tray cannot close a view, it returns the error to the requesting window so the user can retry. Reverting to the startup settings clears the restart notice. Existing history is not reprocessed.
 
@@ -247,6 +247,9 @@ Trace IDs and structured evidence retain their stored values.
 The **Received from peer** filter selects remote-origin traces, including
 size-limit rejections. A rejected header has no retained content, history ID,
 or receive-path evidence; its timeline shows the `size_limit` reason.
+Clipboard timeline cards clip the header hover fill and expanded body to the
+10 DIP corner radius. DesignSpec checks all four corners against the adjacent
+canvas in the hovered remote receive stage.
 The remote receive timeline shows the observed payload route, the underlying
 P2P transport path (`direct`, `derp`, `peer_relay`, or `unknown`) when
 available, and per-path bytes, chunks, and reception times. Sync target pills
@@ -493,7 +496,7 @@ Quick-panel reopening invalidates its cleared row projection even when the
 service reuses an unchanged query/revision. It preserves the service cache and
 reconstructs the real result list and satellite instead of an empty panel.
 
-Service events trigger metadata revision checks. A 30-second bounded recovery probe detects missed notifications. An unchanged revision does not reload search results. Stream failure renews cursors, while query changes cancel stale generations. Selection, detail state and filters survive background reconciliation; selected deletion closes its detail and preview. See the [search contract](../contracts/history-search-contract.md#incremental-desktop-browsing) and [execution receipt](../exec/desktop-incremental-browsing.md).
+Service events trigger metadata revision checks. A 30-second bounded recovery probe detects missed notifications. An unchanged revision does not reload search results. Stream failure renews cursors, while query changes cancel stale generations. When the first result remains visible and singly selected in the main history list or grid, Desktop follows incoming results from the first page, selects the new first result, scrolls to the top and updates its detail. Otherwise, background reconciliation preserves the selection and scroll anchor. Filters and open detail state persist. Deleting the selected item closes its detail and preview. See the [search contract](../contracts/history-search-contract.md#incremental-desktop-browsing) and [execution receipt](../exec/desktop-incremental-browsing.md).
 
 ## History source application
 
@@ -515,6 +518,10 @@ Settings organizes active categories into three grouped sidebar sections:
 General & Experience (`general`, `appearance`, `shortcuts`, `quickPanel`, `notifications`), Sync & Data
 (`cloud`, `sync`, `external-api`, `storage`), and Diagnostics & System (`diagnostics`,
 `about`), removing unimplemented placeholder categories from the navigation.
+
+Settings > Sync preserves the cross-network file limit menu and keyboard focus
+when unrelated settings refresh. Selecting a limit updates the latest configuration
+so the save preserves other changes.
 
 Settings > Quick Panel keeps the position menu open through background refreshes
 when the position controls are unchanged. Applying a position change uses the
@@ -642,6 +649,7 @@ See the [permission settings receipt](../exec/desktop-settings-shortcuts.md).
 | `sync.relay.max_bytes` | `"25MiB"` | Per-transfer Relay ciphertext limit, up to 100 MiB. |
 | `sync.cross_network_file_max_bytes` | `"100MiB"` | Bound combined file bytes in cross-network sync. Zero disables file batches. |
 | `sync.lan_direct.enabled` | `true` | Allow authorized devices to sync clipboard content and send selected large files over the local network. |
+| `sync.transport_policy.{enabled,p2p,cloud,lan_direct}` | `false` / `true` / `true` / `true` | Optional developer outbound transport override exposed under Settings → Developer Options; combines any non-empty subset of P2P, Cloud Relay, and LAN Direct without blocking inbound receives, persists across restarts, and applies immediately without a service restart. |
 | `storage.inbox` | Empty | Empty selects the operating system Downloads directory. Changes take effect after restart. |
 | `storage.max_bytes` | `"4GiB"` | Share a live budget across managed storage, from 1 GiB to 8 GiB. |
 | `history.auto_cleanup` | `true` | Enable unified history and managed-file cleanup. |
@@ -923,7 +931,13 @@ On Windows, the Stack converts physical pointer and target-window coordinates to
 
 Generation cancellation prevents stale clipboard completions from sending input. Focus checks, held-key waits and input dispatch are bounded; failed or uncertain write completions never inject paste input or automatically replay the write. External blur does not restore focus. Explicit Escape dismissal restores the original target only while unic still owns the foreground. Target names, IDs and clipboard fingerprints remain transient host state and never enter logs or analytics.
 
-macOS uses a nonactivating mygo panel, Accessibility-gated CoreGraphics input, and NSRunningApplication identity. The original application remains frontmost while the panel receives keystrokes. Hiding the panel relinquishes keyboard focus. Windows uses process/window identity and SendInput. It requests target activation while the panel still owns the foreground, then hides the panel and verifies the target again before sending input. The Quick Panel never renders inline error alert banners; failed operations leave the panel available (or preserve the multi-select merge queue on reopen after a post-hide paste failure) without displaying an inline error section. Windows restores only a minimized target and preserves the size and placement of a visible target when returning focus. Linux X11 uses checked XGB/XTest requests and EWMH activation. Linux Wayland retains the mygo portal shortcut and Copy (including windowless selection serving after dismissal), and supports automatic paste via compositor-managed focus return plus pure-Go input injection: `zwp_virtual_keyboard_v1` (with standard `libxkbcommon` XKB keymap) on compositors that advertise `zwp_virtual_keyboard_manager_v1` (Niri, Hyprland, Sway, River, Labwc), or `org.freedesktop.portal.RemoteDesktop` (with `persist_mode=2` and a profile-scoped 0600 `restore_token`) on GNOME/KDE and other portal desktops; when neither mechanism is available, consent is declined, or the panel was opened from `unic` itself, Wayland falls back to Copy. Windows ARM64 native hotkey delivery, panel foreground ownership and Escape target restoration passed in the [process receipt](../exec/desktop-process-lifecycle.md). Real-VM standalone Quick Panel and cross-app auto-paste passed on Fedora 44 Niri Wayland (`zwp_virtual_keyboard_v1`), Fedora 44 native X11 (`Xvfb +extension XTEST` + `Openbox`), and Windows 11 ARM64 (`SendInput` with maximized geometry preservation and minimized target restore), along with Fedora 44 KWin Wayland Copy/lease and macOS 26.5 VM real `NSPasteboard` on-demand activation and file-lease reclamation, in [0033 execution receipt](../exec/0033-standalone-quick-panel.md); interactive GNOME/KDE portal consent dialogs, macOS Accessibility cross-app paste, and non-US keyboard-layout acceptance remain pending. See the [system contract](../contracts/desktop-quick-panel-contract.md) and [execution receipt](../exec/desktop-quick-panel-system.md).
+macOS uses a nonactivating mygo panel, Accessibility-gated CoreGraphics input, and NSRunningApplication identity. The original application remains frontmost while the panel receives keystrokes. Hiding the panel relinquishes keyboard focus. Windows uses process/window identity and SendInput. It requests target activation while the panel still owns the foreground, then hides the panel and verifies the target again before sending input. The Quick Panel never renders inline error alert banners; failed operations leave the panel available (or preserve the multi-select merge queue on reopen after a post-hide paste failure) without displaying an inline error section. Windows restores only a minimized target and preserves the size and placement of a visible target when returning focus. Linux X11 uses checked XGB/XTest requests and EWMH activation. Linux Wayland retains the mygo portal shortcut and Copy (including windowless selection serving after dismissal), and supports automatic paste via compositor-managed focus return plus pure-Go input injection: `zwp_virtual_keyboard_v1` (with standard `libxkbcommon` XKB keymap) on compositors that advertise `zwp_virtual_keyboard_manager_v1` (Niri, Hyprland, Sway, River, Labwc), or `org.freedesktop.portal.RemoteDesktop` (with `persist_mode=2` and a profile-scoped 0600 `restore_token`) on GNOME/KDE and other portal desktops.
+
+On Wayland, the panel defers automatic dismissal on focus loss only while the portal handles `RemoteDesktop.Start` and for up to 500 ms while keyboard focus returns after approval. Session creation, device selection, and reuse of an open session do not suppress dismissal. The panel never requests focus to complete authorization. It checks the target and waits for actual foreground ownership before applying the selection. If focus does not return, it dismisses without writing or pasting. After a verified write, the normal focus and clipboard checks still apply before a single paste.
+
+An explicit decline (`Start` response 1) falls back to Copy without activating the target. Copy retains windowless selection serving after dismissal. Copy also remains available when neither input mechanism is available or when unic opened the panel from its own window. Cancellation, shutdown, a newer operation, timeout, and other portal failures never trigger the fallback.
+
+Windows ARM64 native hotkey delivery, panel foreground ownership and Escape target restoration passed in the [process receipt](../exec/desktop-process-lifecycle.md). Real-VM standalone Quick Panel and cross-app auto-paste passed on Fedora 44 Niri Wayland (`zwp_virtual_keyboard_v1`), Fedora 44 native X11 (`Xvfb +extension XTEST` + `Openbox`), and Windows 11 ARM64 (`SendInput` with maximized geometry preservation and minimized target restore), along with Fedora 44 KWin Wayland Copy/lease and macOS 26.5 VM real `NSPasteboard` on-demand activation and file-lease reclamation, in [0033 execution receipt](../exec/0033-standalone-quick-panel.md); interactive GNOME/KDE portal consent dialogs, macOS Accessibility cross-app paste, and non-US keyboard-layout acceptance remain pending. See the [system contract](../contracts/desktop-quick-panel-contract.md) and [execution receipt](../exec/desktop-quick-panel-system.md).
 
 ## Desktop acceptance entry
 

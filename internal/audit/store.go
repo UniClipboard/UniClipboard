@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/sqldb"
 )
 
@@ -426,7 +427,7 @@ func (s *store) applyOpTx(tx *sql.Tx, op writeOp) error {
 		metaJSON := "{}"
 		truncated := false
 		if st.Meta != nil {
-			metaJSON, truncated = st.Meta.Encode(s.maxMetaByte)
+			metaJSON, truncated = encodeStepMeta(*st.Meta, s.maxMetaByte)
 		}
 		nextSeq := count + 1
 		if _, err := tx.Exec(`
@@ -612,7 +613,7 @@ func mergeRouteOutcome(cur, next RouteOutcome) RouteOutcome {
 	return cur
 }
 
-func (s *store) listGaps(ctx context.Context, limit int) ([]GapWindow, error) {
+func (s *store) listGaps(ctx context.Context, limit int) ([]api.AuditGapWindow, error) {
 	if limit <= 0 {
 		limit = 20
 	}
@@ -627,9 +628,9 @@ func (s *store) listGaps(ctx context.Context, limit int) ([]GapWindow, error) {
 	}
 	defer func() { _ = rows.Close() }()
 
-	var out []GapWindow
+	var out []api.AuditGapWindow
 	for rows.Next() {
-		var g GapWindow
+		var g api.AuditGapWindow
 		if err := rows.Scan(&g.StartedMs, &g.EndedMs, &g.Reason, &g.DroppedCount); err != nil {
 			return nil, err
 		}
@@ -885,7 +886,7 @@ func (s *store) getTrace(ctx context.Context, db queryReader, traceID string) (T
 			return TraceDetail{}, false, err
 		}
 		if metaJSON != "" && metaJSON != "{}" {
-			var m StepMeta
+			var m api.AuditStepMeta
 			if json.Unmarshal([]byte(metaJSON), &m) == nil {
 				m.SourceAppID = sourceAppID(m.SourceAppID)
 				st.Meta = &m

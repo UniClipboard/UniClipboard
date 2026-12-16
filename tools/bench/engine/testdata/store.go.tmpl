@@ -1,0 +1,21 @@
+package store
+
+import "database/sql"
+
+// Only linked into the single-threaded retention fixture.
+var QueryCount int
+
+func (s *Store) countedDB() *sql.DB {
+	QueryCount++
+	return s.db
+}
+
+func (s *Store) Inject() error {
+	_, err := s.db.Exec("CREATE TRIGGER inject AFTER DELETE ON clip_items BEGIN SELECT RAISE(ABORT,'injected'); END")
+	return err
+}
+
+func (s *Store) ClearInject() error {
+	_, err := s.db.Exec("DROP TRIGGER inject")
+	return err
+}

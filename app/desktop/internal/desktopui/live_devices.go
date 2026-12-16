@@ -7,6 +7,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -129,7 +130,7 @@ func (d *viewState) findDeviceBinding(bindingID string) (*device, *deviceBinding
 	return nil, nil
 }
 
-func (d *viewState) applyLiveBindingUpdate(updated engine.DeviceBinding) {
+func (d *viewState) applyLiveBindingUpdate(updated engineapi.DeviceBinding) {
 	if updated.ID == "" {
 		return
 	}
@@ -282,7 +283,7 @@ func (d *viewState) setLiveBindingSync(bindingID string, rev int64, enabled bool
 	}
 }
 
-func (d *viewState) setLiveBindingPolicy(bindingID string, rev int64, enabled *bool, policy engine.BindingSyncPolicy) {
+func (d *viewState) setLiveBindingPolicy(bindingID string, rev int64, enabled *bool, policy engineapi.BindingSyncPolicy) {
 	if d.live.busy {
 		return
 	}
@@ -290,7 +291,7 @@ func (d *viewState) setLiveBindingPolicy(bindingID string, rev int64, enabled *b
 	pol := policy.Normalized()
 	hadPrev := false
 	var prevEnabled bool
-	var prevPolicy engine.BindingSyncPolicy
+	var prevPolicy engineapi.BindingSyncPolicy
 	if _, b := d.findDeviceBinding(bindingID); b != nil {
 		hadPrev = true
 		prevEnabled = b.syncEnabled
@@ -366,7 +367,7 @@ func (d *viewState) setLiveAllBindingsSync(bindings []deviceBinding, enabled boo
 		msg = "已恢复全部路径"
 	}
 	d.mutate(func(ctx context.Context) error {
-		var updatedList []engine.DeviceBinding
+		var updatedList []engineapi.DeviceBinding
 		var firstErr error
 		for _, t := range targets {
 			updated, err := client.SetBindingSync(ctx, t.id, api.BindingEdit{Revision: t.rev, Enabled: &en})

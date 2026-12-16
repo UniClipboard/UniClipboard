@@ -32,6 +32,9 @@ func (m Clip) HedgeEligible() bool {
 
 // HedgeView binds the body hash and the immutable metadata shared by both routes.
 func (m Clip) HedgeView() string {
+	// Body framing is negotiated on the peer session. It can differ from
+	// the encrypted Relay copy even for the same immutable content.
+	m.Framed = false
 	m.TraceParent = ""
 	m.Hedged = true
 	raw, err := json.Marshal(m)

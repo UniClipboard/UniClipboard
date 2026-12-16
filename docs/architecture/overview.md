@@ -20,6 +20,7 @@ paths:
   - e2e/cli
   - tools/bench
   - tools/docscheck
+  - tools/enginecheck
   - tools/issuebus
 ---
 # 仓库布局与依赖边界
@@ -37,26 +38,82 @@ unic 使用 monorepo：平台无关的 Go 核心位于根目录，各端宿主�
 - `engine.Settings.Validate` validates Engine business settings. `internal/localconfig.Config.Validate` validates host settings and calls it. Engine does not parse TOML or watch configuration files.
 - `app/mac/` 是独立的 Swift Package，保留 SwiftUI 界面与插件设置表单的实验代码，尚未连接 daemon；该客户端路线已取消，停止推进服务接入，现有实验画面不作为最终界面规格。`app/expo/` owns the shared Expo 57 application for Android and iOS, embedding the Go Engine in-process via [`bindings/mobile/`](../../bindings/mobile/engine.go) and the Expo Local Module `app/expo/modules/unic-engine`, with a swappable in-memory demo runtime (`EXPO_PUBLIC_UNIC_RUNTIME=demo`) driving the exact same production UI for UI verification while production bundles strip demo modules at build time. `app/android/` and `app/ios/` retain platform guidance only. Every application directory has its own README and AGENTS.md.
 - Before starting the Engine, the Android host registers a Java network interface provider through the mobile binding. Tailcat reads a fresh interface snapshot from this provider because the Android app sandbox restricts Go's direct interface enumeration.
-- [PR checks](releases.md#pr-check-trigger-boundaries) runs the affected integration checks on the merge preview of each pull request to `main`. For relevant changes, it includes the [macOS unicd memory gate](desktop-benchmark.md#macos-unicd-memory-gate). Full Desktop E2E and native acceptance also run nightly and on demand.
+- [PR checks](releases.md#pr-check-trigger-boundaries) runs the affected integration checks on the merge preview of each pull request to `main`. For relevant changes, it includes the [unified service and Desktop memory checks](desktop-benchmark.md#fixed-native-memory-checks). Full Desktop E2E and native acceptance also run nightly and on demand.
   Product builds and package acceptance use dedicated workflows.
   The repository docs check compares each reviewed page and its tracked paths between the PR branch tip and the merge preview. When `main` changes a tracked path, update the PR branch, review the page again, and wait for the new check before merging, even if the page text is unchanged. After a two-parent merge, the push check accepts the branch tip's verification only if the page and its tracked paths match the merged tree. See the [architecture verification procedure](README.md#verification).
 - `check-expo.yml` verifies mobile bindings, TypeScript, Expo prebuild, and JavaScript bundles on matching PRs. PRs that change Expo, the shared mobile runner or the workflow also run Android demo-shell acceptance. The [mobile E2E runner](../../e2e/mobile/README.md) shares its device configuration with the project MCP server. The Expo controller installs the isolated shell and records source identities and artifact and flow hashes. Full iOS and Android simulator and emulator acceptance runs on matching pushes to `main`, on schedule, and on manual dispatch.
   The Android CI demo build isolates its Metro transform cache from the native build. The iOS live history flow retries the Auto-send copied step once if the off-state assertion fails. Each attempt taps only while the switch is on. With Auto-send copied off, the flow grants Paste from Other Apps in the disposable simulator's Settings and verifies that only an explicit read adds the next clipboard value to history.
   The iOS controller prepares the live suite with a fresh shell installation, an empty pasteboard, and a health check of the XCTest runner before the mobile engine opens the shell. Android opens the clean shell with an initial driver snapshot before recording. Both platforms use the same device session as the single worker and leave the first assertion to the flow. The iOS live suite allows 60 seconds per driver action, including foreground requests. First-run taps are sent at most once. During the iOS transition to Settings, only the foreground request may repeat once on ACTION_FAILED. The mobile runner exports driver preparation timings, step durations, poll counts and accessibility node counts without arguments or screen text. It keeps sanitized failure traces and validated failed-attempt video for opted-in synthetic flows. It collects captures before checking JUnit counts, including separate run-level errors. Interactive stepping and MCP observation use a disposable device outside CI. The live and migration suites launch the standalone clipboard fixture with a synthetic sample or an empty pasteboard and verify the read-back before driving Unic. The fixture may repeat a failed simulator inventory check once before launch. Both the controller and the flow report fixed fixture error codes. The fixture writes from a separate app, so the history flow still exercises iOS paste permissions.
-- The [Issue Bus scanner](../../tools/issuebus/issuebus.py) uses the open PR list to detect active work.
-  If the list has no open PR for a testing handoff, the scanner checks the PR named in the handoff.
-  Only a confirmed closed, unmerged PR triggers automatic requeue.
-  The scanner leaves merged PRs and unavailable PR states in the handoff state.
-  Maintainers can still requeue through the existing commands or status label.
-- The [Issue Bus lifecycle workflow](../../.github/workflows/issue-bus-resume.yml) reads GitHub's closing issue links for PRs merged into the default branch. For eligible issues, it removes `status:ready-for-test`, `status:in-progress`, and `status:triage`, adds `status:verified`, and explicitly closes the open issue. It skips issues marked `status:blocked`, `status:needs-decision`, `wontfix`, or `duplicate`. A retry can close an issue whose label changed before the close request completed. When a PR closes without merging, the workflow requeues a ready-for-test issue if no other open PR links to it.
-- The [PR auto-merge workflow](../../.github/workflows/pr-automerge.yml) evaluates Tier 0/1 eligibility from the Issue Bus when PR checks finish. After the PR checks workflow and other applicable CI pass on the current head, with no active human request for changes, it squash-merges eligible PRs into `main` or enqueues them when branch rules require a merge queue. Both paths require `REPO_BOT_TOKEN` so GitHub can start merge-group checks, the post-push repository docs check, and Issue Bus lifecycle sync. If the credential is missing, the workflow fails before merging or enqueuing. The [daily Alpha release workflow](releases.md#prepare-release-and-automatic-merge-dispatch) requests merge for its checked release PRs. Maintainers merge other PRs through GitHub.
+- [devloop](../../devloop) reads GitHub through gh. If the issue comment count changes during a read, the CLI fetches the issue and its comments once more. A second mismatch stops processing. Use `doctor` for local tools, `scan` for discovery, lease actions and verified recovery, and `status NUMBER`, `next NUMBER` or `reconcile NUMBER` for state, phase actions or projection drift. Supply `--fixture FILE` before the command to inspect an offline issue array.
+- The [development lifecycle](../../tools/issuebus/lifecycle.py) reconstructs one managed issue from ordered versioned events. Each required outcome records its PR and merge commit. A nonempty channel list keeps the issue open until publication and release verification. Blocking labels preserve the current phase.
+- The [managed issue workflow](../../.github/workflows/devloop.yml) validates enrollment and transitions for managed issues. The workflow needs read access to Actions because the PR checks query includes workflow run metadata. The CLI reports dispatch as pending. The default workflow token can only read contents. The UniClipboard DevLoop App receives a token scoped to the current repository. The reader checks its bot login, account ID, author type and App ID on unedited events. Shared Actions comments cannot advance state. Only the writer appends confirmed events before projecting labels. Each issue has its own pending queue. A duplicate request repairs interrupted projections. Removing a stale blocker requires a recorded block and a matching bot label event. Check the event ID before deletion and check the label history after deletion. A human hold survives bot removal and restoration until a human clears it. Recover missing labels on retry. Discovery reports individual read failures on stderr and continues with healthy issues.
+- [Agent issue creation](../../tools/issuebus/DEVLOOP.md#create-an-issue) uses one local template for both preview and submission. The CLI submits the Markdown report and its intake, triage and type labels together. It checks the returned labels and leaves enrollment and ownership to the existing workflow.
+- [DevLoop](../../tools/issuebus/DEVLOOP.md#pick-up-one-issue) owns discovery and enrollment. The scanner and writer exclude unconfirmed issues older than the cutover unless the latest active devloop-dispatch label event identifies a human with current maintain or admin access. Both recheck the event and account independently. Existing confirmed events remain authoritative. Check for holds, existing work and linked PRs before enrollment. Recheck ownership before acquisition. A recent PR update delays lease recovery. A missing PR snapshot prevents takeover.
+- `recover` confirms one eligible blocker at the current revision. Dependency closure requires successful delivery. Other automatic recoveries need an explicit capability condition or a managed verification issue. Manual, decision and visual holds need explicit resolution.
+- Managed dependencies refer to issues in the same repository. Claim and completion require successful dependencies. Handoff records a published commit and evidence blob. Handoff and resume require a branch tip whose complete recursive tree includes the evidence blob. Resume advances ownership.
+- The [L1 CLI](../../tools/issuebus/fastlane.py) uses a compact plan and a single ready PR. The App confirms each transition in order within a serialized batch. A failure preserves the confirmed prefix. Local token budgets report usage without publishing session logs. See the [L1 guide](../../tools/issuebus/DEVLOOP.md#l1-fast-track).
+- [Receipt publication](../../tools/issuebus/receipts.py) batches immutable blobs in an isolated worktree. [Local measurements](../../tools/issuebus/metrics.py) derive per-attempt durations from confirmed events and token counts from local usage counters. Gate evidence names the source, execution, environment, harness, time and receipt checksum. The writer verifies the Git blob digest. Gate 2 binds the receipt to both the PR head and base. Repairs invalidate prior results and retain the first failure. Two unsuccessful repair rounds require replanning.
+- Managed PR verification compares the current base and head with the recorded candidate. Approval requires acceptable review and CI results. Eligible states are clean, pending merge hooks and the limited unstable case below. An unstable rollup is eligible only when a verified optional CodeRabbit check explains it and all other checks qualify. Required reviews and checks remain mandatory. The [late review collector](../../.github/workflows/devloop-review.yml) reads GitHub threads from the default branch workflow and creates one managed triage issue per eligible root comment. It reconciles interrupted enrollment and never runs PR code. Only the serialized collector can enroll issues created by this App. Outside the verified optional CodeRabbit exception, a neutral or skipped job needs a named policy and reason. The writer rechecks the head and GitHub branch requirements before allowing an exception. Required checks must succeed. Merge requires the actual integration commit. A merge event can explain additional optional jobs triggered by closure. It cannot replace prior skip policies. Recheck every result and required flag. Unmerged closure checks open replacements through both text and GitHub Development links.
+- [DevLoop](../../tools/issuebus/integration.py) owns automatic integration. Its [serialized workflow](../../.github/workflows/devloop.yml) rechecks the signed approval, actual PR files, live holds, reviews and CI before submitting an exact-head squash with the repository bot. The [classifier](../../tools/issuebus/shared.py) can raise the declared level. L0 and L1 integrate after Gate 4. L2 also requires an independent GitHub verifier at Gate 3. L3 requires human approval and manual integration. The [Daily Alpha workflow](releases.md#prepare-release-and-automatic-merge-dispatch) uses the same entry with its own checked release candidate and standing authorization. CI completion or labels alone cannot trigger integration.
 - Desktop integration CI runs the curated smoke suite (`SUITE=smoke`) plus any isolated `cases/*.txtar` modified in the PR across two duration-balanced shards (twenty-minute limit per job). Full six-shard isolated Desktop E2E (thirty-minute limit per job), full Desktop DesignSpec, and six-target Win/macOS/Linux native acceptance run nightly in `desktop-e2e-nightly.yml`. Both Ubuntu workflows share a five-minute package bootstrap step that restricts APT to Ubuntu sources. It tries the Azure Ubuntu archive first, falls back to the official Ubuntu archive if the download fails, and installs from the downloaded packages without further network requests. See the [Desktop E2E contract](../contracts/desktop-e2e-contract.md).
   The `settings-cloud-relay` case starts its short credential expiry window after the first authenticated relay request, so daemon startup cannot consume that window.
   The case publishes simulated fixture changes to the retained view before sampling rendered controls. It checks the switch's disabled state and fixed bounds while provisioning is held.
 
+### Engine state ownership
+
+`engine.New` assembles the services directly. The plugin pipeline processes both captures and receipts and publishes eligible cues. Receive imports LAN roots through Content directly. Submission completes the result
+of a local request. The operations request index retains it. Delivery tracks
+dispatch targets and attempts. Receive owns inbound installation and decides when to acknowledge a transfer.
+Transport selects link evidence and sends acknowledgements. The relay manager
+owns fleet replacement and draining. Receive checks mailbox identity against
+the active fleet. Devices supplies session authority. The originating LAN
+coordinator rechecks policy at publication. Clipboard
+tracks host application tickets and reports. A local commit need not create a dispatch. A receipt does not
+prove a host write. History retention and content lease lifetime are
+separate. See the [pipeline](pipeline.md) and [Engine contract](../contracts/engine-contract.md).
+
+Clipboard constructs one `PeerState` before Receive and Submission. Receive
+uses its checkpoint and application slot. Submission checks echoes against
+the same state. Clipboard sends paste notifications directly to the plugin chain.
+Devices owns both the pairing offer and candidate retry timers.
+
+Runtime coordinates the owners under the lifecycle lock. History owns its
+expiry timer. Clipboard invalidates pending applications and observations on
+suspension. Runtime retires the generation before it cancels work, drains
+commits and stops the relay and enrichment workers. Stop waits for workers
+before stopping timers. Once stopping begins, the publication lock prevents
+runtime mode changes and submission cancellation. Plugin edits require
+configuration admission. Retained submissions remain readable until Close.
+Close drains admitted calls and holds the plugin
+change lock through teardown. The plugin manager releases directory locks after
+storage closes. Runtime releases the profile lock last.
+
+The [public data contracts](../contracts/engine-contract.md#public-data-contracts)
+live in `engine/api`. Hosts and Engine services import this package directly for shared types and constants. The root SDK exposes operations and manages resource lifetimes.
+The SDK and services share host capability interfaces for file sources,
+tracing and relay authentication. Hosts own the implementations. The SDK
+adapts callbacks that cross the public error boundary.
+Device operations, content imports, clipboard writes and history queries use the same public inputs
+as callers. The SDK and policy service attach their own validation methods
+to the field layout defined by `api.Settings`. The SDK translates internal
+errors. Each event reader copies queued object references before delivery.
+
+A subscription registers its reader at the revision captured under the runtime
+lock. Operations detaches mutable data before unlock. The SDK then sorts and
+projects those operations, oldest first in state and newest first in lists.
+Each call to `Snapshot` returns an independent copy of the initial state.
+
+Delivery builds a fresh backend list under the runtime
+lock. The SDK returns that list directly. Receive validates the declared parts
+before admission and owns staging. On completion it copies representation
+bytes and records file metadata and paths. The SDK retains the inbox
+methods and translates internal errors.
+
 ## 不变量
 
 - 应用依赖核心，根 `engine/`、`internal/`、`plugin/` 不得依赖任何 `app/*`。
+- Share a data type when the SDK and service agree on its semantics and representation. Keep separate models for distinct lifetimes, protocols, or error visibility. Keep `engine/api` independent of Engine runtime and services. Its direct repository imports are `sourceapp`, `plugin` and `engine/api/directory`. The directory package owns the manifest, decoding and validation rules and has no repository dependencies.
+- `make arch-check BASE=<commit>` compares the public SDK, named type identity and internal dependencies under the default and `unic_e2e` builds. A03 rejects new one-to-one copies of exported `*Request` values from `engine` or `engine/api` into untagged scalar structs with no methods and one internal parameter use. It matches direct conversions and field copies, including named scalar conversions. Existing matches are listed separately. A04 (single-use mappings), A05 (private delegates) and A06 (collection copies followed by allocations sized from the same field) prompt review only. These checks cover the loaded Go files and do not measure runtime cost.
 - Application-specific Desktop packages live in `app/desktop/internal/`. The reusable native control package is `app/desktop/boardui`; it has no Engine or service ownership. Core packages and UI-free commands must not depend on either UI path. Cross-platform business capabilities use the public SDK or protocol. The existing migration exception is root `internal/v1migration/`.
 - `engine` 的传递依赖不得包含应用包、mygo、fsnotify、TOML 解析器、tailcat 会话层 `internal/session` 或传输层 `internal/tcnet`。`engine/boundary_test.go` 检查这条边界；内置后端由宿主显式装配。
 - 系统剪贴板、托盘、GUI、本机 HTTP/socket 服务和配置文件管理属于宿主；核心只接收类型化设置和宿主通过 SDK 提交的观察、应用结果。
@@ -67,8 +124,13 @@ unic 使用 monorepo：平台无关的 Go 核心位于根目录，各端宿主�
 
 | 路径 | 职责 |
 |---|---|
-| `engine/engine.go`、`types.go`、`options.go` | SDK 入口、设置与校验 |
+| [`engine/api/`](../../engine/api/) | Shared IDs, codes, runtime state, settings, operations, clipboard, content, history, actions, plugin configuration and observability data |
+| [`engine/api/devices.go`](../../engine/api/devices.go) | Device snapshots, binding policies, approval inputs, candidates, channels and pairing values |
+| [`engine/api/transfers.go`](../../engine/api/transfers.go) | Plugin instance ID, transport and target enums, backend status, and temporary transfer data |
+| `engine/engine.go`、`types.go`、`options.go` | 公开 SDK 入口、类型转换与各领域服务直接装配 |
+| `engine/internal/`（`runtime`、`events`、`policy`、`operations`、`content`、`observability`、`plugins`、`history`、`devices`、`delivery`、`submission`、`clipboard`、`receive`、`transport`、`transport/{lan,relay}`、`fault`、`ids`） | 单向无环的 Engine 内部单所有者领域模块（由 `tools/enginecheck` 守卫） |
 | `engine/boundary_test.go` | 公开 Engine 的传递依赖边界测试 |
+| [`tools/enginecheck/`](../../tools/enginecheck/) | Compares Engine source trees and reports changes in SDK compatibility, dependencies and redundant request mappings. |
 | `internal/store/`、`identity/`、`wire/`、`clip/` | SQLite、设备身份、线协议与内容模型 |
 | `internal/session/`、`tcnet/`、`rendezvous/`、`plugins/tailcat/` | 内置 tailcat 后端的会话、传输、配对码与装配 |
 | `internal/plugins/`, `internal/luavm/`, `internal/luaplugin/`, `internal/pluginproc/`, `internal/peerbackend/` | Built-in plugins, Lua runtime and plugin adapters |
@@ -86,7 +148,7 @@ unic 使用 monorepo：平台无关的 Go 核心位于根目录，各端宿主�
 | `app/android/`、`app/ios/` | Platform integration guidance; no separate application projects |
 | `e2e/cli/`、`tools/docscheck/` | CLI 多进程端到端验证与文档/知识闭环检查（含 `LESSONS.md` 格式、容量与晋升阈值校验） |
 | `e2e/real/` | Node-configured real-machine CLI testing over local processes and SSH; see [architecture](real-machine-testing.md) |
-| `tools/bench/` | Win/Mac 桌面资源 Benchmark 工具链（`unic-bench` 与 Parallels VM 编排）；see [architecture](desktop-benchmark.md) |
+| `tools/bench/` | Engine, Service, Desktop and Sync measurements through `./bench`, including native Desktop sampling and Parallels orchestration. See [architecture](desktop-benchmark.md) |
 
 ## 规格与背景
 
@@ -245,6 +307,7 @@ View-level E2E verifies mygo input and layout without opening a native app. Nati
 
 ## 缺口
 
+- The [Engine verification record](../exec/archive/0066/0066-engine-verification.md#working-tree-follow-up) tracks outstanding complexity, performance, and external acceptance evidence.
 - The adopted demo supplies desktop composition and interaction. Native visual acceptance and the remaining live capabilities are recorded in the [execution receipt](../exec/desktop-live-data.md).
 - Mobile physical-device synchronization, system credential prompts and Store rollout have separate acceptance gates. See the [mobile completion plan](../exec/0031-mobile-completion-plan.md) and [release architecture](releases.md#mobile-candidates).
 
@@ -330,7 +393,9 @@ On Android, the main navigator owns the new-version dialog and APK download
 state. The daily startup check and the manual check in About open the same
 dialog when a newer version is available. The dialog shows the installed and
 available versions, release notes when present, and the R2 and GitHub download
-options. About shows the available version and active download progress.
+options. Both downloads use the APK selected from the same FlareRelease
+build in the device's preferred ABI order (`arm64-v8a` or `armeabi-v7a`).
+About shows the available version and active download progress.
 
 Native builds (`modules/unic-engine`) embed the root Go Engine via
 `bindings/mobile`. iOS links `UnicCore.xcframework` in its native host.
@@ -366,6 +431,11 @@ focus to the Engine owner. The `:sync` process skips React Native initialization
 A cold background start enables the selected clipboard monitor. The overlay
 uses a one-pixel software surface. The Shizuku clipboard worker starts when
 the selected access method or an explicit permission request needs it.
+Android background settings show Shizuku as ready only when the authorized
+clipboard service is connected. While the first bind is pending, the page
+shows a connecting state. A failed or timed-out bind prompts the user to
+restart Shizuku. The warning persists across retries. Native state events
+refresh the open page on failure and reconnection without polling.
 While monitoring remains enabled, foreground and background transitions keep
 the Shizuku polling baseline so a copy made during the transition can be
 observed by the next poll.
@@ -607,6 +677,9 @@ sends queued from the sheet. Ties use the Engine's device creation order.
 The app saves the counts on this device across restarts. The ranking uses the
 counts from when the sheet opened. Connection and relay availability update
 on the existing cards without changing their order.
+Opening the same history item in a new sheet shows only ongoing transfers
+from earlier sheets. Completed and failed results stay in the sheet where
+the user started the send.
 The user can dismiss the sheet during preparation, queueing, transfer, or
 confirmation. On iOS and Android, the app continues submitted transfers
 after dismissal. Queued transfers start when ready. The user can cancel a

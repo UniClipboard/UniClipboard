@@ -7,11 +7,48 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/engine/internal/submission"
+	"github.com/uniclipboard/unic/plugin"
 )
 
-func upperAction(p *actionPlugin, calls *atomic.Int32) *pipelineAction {
-	return &pipelineAction{plugin: p, id: "upper", title: "Upper case", accepts: []string{"text"},
-		run: func(_ context.Context, c *actionContext) error {
+type fixtureAction struct {
+	id, title, kind string
+	run             func(context.Context, plugin.ActionContext) error
+}
+
+type fixtureActor struct {
+	fakePlugin
+	actions []fixtureAction
+}
+
+func (a fixtureActor) Run(ctx context.Context, c plugin.ActionContext) error {
+	for _, action := range a.actions {
+		if action.id == c.Action() {
+			return action.run(ctx, c)
+		}
+	}
+	return plugin.ErrInvalidArgument
+}
+
+func actionFixture(id string, actions ...fixtureAction) api.PluginInstance {
+	spec := plugin.Spec{ID: id, Version: "1", APIVersion: 1, Capabilities: []string{plugin.CapAction}}
+	for _, a := range actions {
+		spec.Actions = append(spec.Actions, plugin.ActionSpec{
+			ID: a.id, Title: a.title, Accepts: []string{a.kind}, Placements: []string{plugin.ActionPlacementHistoryItemMenu}, PostActions: []string{plugin.ActionPostNone},
+		})
+	}
+	return api.PluginInstance{Plugin: fixtureActor{fakePlugin: fakePlugin{spec: spec, closed: new([]string)}, actions: actions}}
+}
+
+func withActions(id string, actions ...fixtureAction) func(*Options) {
+	return func(o *Options) { o.Plugins = append(o.Plugins, actionFixture(id, actions...)) }
+}
+
+func upperAction(calls *atomic.Int32) fixtureAction {
+	return fixtureAction{id: "upper", title: "Upper case", kind: "text",
+		run: func(_ context.Context, c plugin.ActionContext) error {
 			if calls != nil {
 				calls.Add(1)
 			}
@@ -21,14 +58,14 @@ func upperAction(p *actionPlugin, calls *atomic.Int32) *pipelineAction {
 
 func historyTotal(t *testing.T, e *Engine) int {
 	t.Helper()
-	p, err := e.ListHistory(bg, ListHistoryRequest{})
+	p, err := e.ListHistory(bg, api.ListHistoryRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return len(p.Items)
 }
 
-func historyText(t *testing.T, e *Engine, id HistoryID) string {
+func historyText(t *testing.T, e *Engine, id api.HistoryID) string {
 	t.Helper()
 	h, err := e.RetainHistoryContent(bg, id)
 	if err != nil {
@@ -39,23 +76,21 @@ func historyText(t *testing.T, e *Engine, id HistoryID) string {
 }
 
 func TestActionCommitsANewItemAndLeavesTheSource(t *testing.T) {
-	n := newContentNode(t, nil)
-	pl := newActionPlugin("example.text")
-	n.e.actions = []*pipelineAction{upperAction(pl, nil)}
+	n := newContentNode(t, withActions("example.text", upperAction(nil)))
 	start(t, n)
 	src := commitText(t, n.e, "src", "hello")
-	r, err := n.e.RunAction(bg, RunActionRequest{RequestID: "run", Key: "example.text/upper", HistoryID: src.HistoryID})
+	r, err := n.e.RunAction(bg, api.RunActionRequest{RequestID: "run", Key: "example.text/upper", HistoryID: src.HistoryID})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.Phase != SubmissionCommitted || r.HistoryID == "" || r.HistoryID == src.HistoryID {
+	if r.Phase != api.SubmissionCommitted || r.HistoryID == "" || r.HistoryID == src.HistoryID {
 		t.Fatalf("%+v", r)
 	}
 	it, err := n.e.GetItem(bg, r.HistoryID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if it.Origin.Kind != OriginKindAction || it.Origin.PluginID != "example.text" || it.Kind != HistoryText {
+	if it.Origin.Kind != api.OriginKindAction || it.Origin.PluginID != "example.text" || it.Kind != api.HistoryText {
 		t.Fatalf("%+v", it.Origin)
 	}
 	if historyText(t, n.e, r.HistoryID) != "HELLO" || historyText(t, n.e, src.HistoryID) != "hello" {
@@ -64,17 +99,21 @@ func TestActionCommitsANewItemAndLeavesTheSource(t *testing.T) {
 }
 
 func TestActionResultIsAnnotatedAndAlwaysPersisted(t *testing.T) {
-	n := newContentNode(t, nil)
-	n.e.actions = []*pipelineAction{upperAction(newActionPlugin("example.text"), nil)}
+	n := newContentNode(t, composeOptions(
+		withActions("example.text", upperAction(nil)),
+		withTestProcessors(newPipelineProcessor("example.tag", []string{plugin.EventCaptured}, func(_ context.Context, c plugin.ProcessContext) error {
+			if c.Item().Origin.Kind != "action" {
+				return nil
+			}
+			if err := c.AddTag("seen"); err != nil {
+				return err
+			}
+			return c.SetPersist(false)
+		})),
+	))
 	start(t, n)
 	src := commitText(t, n.e, "src", "mail me@example.com")
-	n.e.processors = []*pipelineProcessor{newPipelineProcessor("example.tag", []pipelineEvent{pipelineCaptured}, false, func(_ context.Context, c *processingContext) error {
-		if err := c.AddTag("seen"); err != nil {
-			return err
-		}
-		return c.SetPersist(false)
-	})}
-	r, err := n.e.RunAction(bg, RunActionRequest{RequestID: "run", Key: "example.text/upper", HistoryID: src.HistoryID})
+	r, err := n.e.RunAction(bg, api.RunActionRequest{RequestID: "run", Key: "example.text/upper", HistoryID: src.HistoryID})
 	if err != nil || r.HistoryID == "" {
 		t.Fatalf("%+v %v", r, err)
 	}
@@ -85,12 +124,11 @@ func TestActionResultIsAnnotatedAndAlwaysPersisted(t *testing.T) {
 }
 
 func TestActionRetriesNeverRunTwice(t *testing.T) {
-	n := newContentNode(t, nil)
 	var calls atomic.Int32
-	n.e.actions = []*pipelineAction{upperAction(newActionPlugin("example.text"), &calls)}
+	n := newContentNode(t, withActions("example.text", upperAction(&calls)))
 	start(t, n)
 	src := commitText(t, n.e, "src", "hello")
-	req := RunActionRequest{RequestID: "once", Key: "example.text/upper", HistoryID: src.HistoryID}
+	req := api.RunActionRequest{RequestID: "once", Key: "example.text/upper", HistoryID: src.HistoryID}
 	a, err := n.e.RunAction(bg, req)
 	if err != nil {
 		t.Fatal(err)
@@ -103,7 +141,7 @@ func TestActionRetriesNeverRunTwice(t *testing.T) {
 		t.Fatal(got, err)
 	}
 	req.HistoryID = "other"
-	if _, err := n.e.RunAction(bg, req); code(err) != CodeConflict {
+	if _, err := n.e.RunAction(bg, req); code(err) != api.CodeConflict {
 		t.Fatalf("RequestID reused for another source: %v", err)
 	}
 	if historyTotal(t, n.e) != 2 {
@@ -112,34 +150,32 @@ func TestActionRetriesNeverRunTwice(t *testing.T) {
 }
 
 func TestActionFailuresLeaveNothingBehind(t *testing.T) {
-	old := actionTimeout
-	actionTimeout = 50 * time.Millisecond
-	t.Cleanup(func() { actionTimeout = old })
-	n := newContentNode(t, nil)
-	pl := newActionPlugin("example.bad")
-	mk := func(id string, f func(context.Context, *actionContext) error) *pipelineAction {
-		return &pipelineAction{plugin: pl, id: id, title: id, accepts: []string{"text"}, run: f}
+	old := submission.ActionTimeout
+	submission.ActionTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { submission.ActionTimeout = old })
+	mk := func(id string, f func(context.Context, plugin.ActionContext) error) fixtureAction {
+		return fixtureAction{id: id, title: id, kind: "text", run: f}
 	}
-	n.e.actions = []*pipelineAction{
-		mk("error", func(context.Context, *actionContext) error { return errors.New("private body") }),
-		mk("panic", func(context.Context, *actionContext) error { panic("private body") }),
-		mk("none", func(context.Context, *actionContext) error { return nil }),
-		mk("twice", func(_ context.Context, c *actionContext) error {
+	n := newContentNode(t, withActions("example.bad",
+		mk("error", func(context.Context, plugin.ActionContext) error { return errors.New("private body") }),
+		mk("panic", func(context.Context, plugin.ActionContext) error { panic("private body") }),
+		mk("none", func(context.Context, plugin.ActionContext) error { return nil }),
+		mk("twice", func(_ context.Context, c plugin.ActionContext) error {
 			_ = c.SetText("a")
 			return c.SetText("b")
 		}),
-		mk("empty", func(_ context.Context, c *actionContext) error { return c.SetText("") }),
-		mk("badutf8", func(_ context.Context, c *actionContext) error { return c.SetText("\xff") }),
-		mk("slow", func(ctx context.Context, c *actionContext) error { <-ctx.Done(); return c.SetText("late") }),
-		mk("ignored", func(_ context.Context, c *actionContext) error { _ = c.SetText(""); return nil }),
-	}
+		mk("empty", func(_ context.Context, c plugin.ActionContext) error { return c.SetText("") }),
+		mk("badutf8", func(_ context.Context, c plugin.ActionContext) error { return c.SetText("\xff") }),
+		mk("slow", func(ctx context.Context, c plugin.ActionContext) error { <-ctx.Done(); return c.SetText("late") }),
+		mk("ignored", func(_ context.Context, c plugin.ActionContext) error { _ = c.SetText(""); return nil }),
+	))
 	start(t, n)
 	src := commitText(t, n.e, "src", "hello")
-	want := map[string]Code{"error": CodeInternal, "panic": CodeInternal, "none": CodeInvalidArgument, "twice": CodeInvalidArgument,
-		"empty": CodeInvalidArgument, "badutf8": CodeInvalidArgument, "slow": CodeTimeout, "ignored": CodeInvalidArgument}
+	want := map[string]api.Code{"error": api.CodeInternal, "panic": api.CodeInternal, "none": api.CodeInvalidArgument, "twice": api.CodeInvalidArgument,
+		"empty": api.CodeInvalidArgument, "badutf8": api.CodeInvalidArgument, "slow": api.CodeTimeout, "ignored": api.CodeInvalidArgument}
 	for id, c := range want {
-		r, err := n.e.RunAction(bg, RunActionRequest{RequestID: RequestID("f-" + id), Key: "example.bad/" + id, HistoryID: src.HistoryID})
-		if code(err) != c || r.Phase != SubmissionFailed {
+		r, err := n.e.RunAction(bg, api.RunActionRequest{RequestID: api.RequestID("f-" + id), Key: "example.bad/" + id, HistoryID: src.HistoryID})
+		if code(err) != c || r.Phase != api.SubmissionFailed {
 			t.Errorf("%s: %v %+v", id, err, r)
 		}
 		if err != nil && strings.Contains(err.Error(), "private") {
@@ -152,24 +188,21 @@ func TestActionFailuresLeaveNothingBehind(t *testing.T) {
 }
 
 func TestActionRejectsBadTargets(t *testing.T) {
-	n := newContentNode(t, nil)
-	pl := newActionPlugin("example.text")
-	n.e.actions = []*pipelineAction{
-		upperAction(pl, nil),
-		{plugin: pl, id: "files", title: "Files only", accepts: []string{"files"}, run: func(context.Context, *actionContext) error { return nil }},
-	}
+	n := newContentNode(t, withActions("example.text", upperAction(nil),
+		fixtureAction{id: "files", title: "Files only", kind: "files", run: func(context.Context, plugin.ActionContext) error { return nil }},
+	))
 	start(t, n)
 	src := commitText(t, n.e, "src", "hello")
 	for name, tc := range map[string]struct {
-		req  RunActionRequest
-		want Code
+		req  api.RunActionRequest
+		want api.Code
 	}{
-		"no action":   {RunActionRequest{RequestID: "a", Key: "example.text/nope", HistoryID: src.HistoryID}, CodeNotFound},
-		"no item":     {RunActionRequest{RequestID: "b", Key: "example.text/upper", HistoryID: "missing"}, CodeNotFound},
-		"wrong kind":  {RunActionRequest{RequestID: "c", Key: "example.text/files", HistoryID: src.HistoryID}, CodeUnsupported},
-		"no id":       {RunActionRequest{RequestID: "d", Key: "example.text/upper"}, CodeInvalidArgument},
-		"no request":  {RunActionRequest{Key: "example.text/upper", HistoryID: src.HistoryID}, CodeInvalidArgument},
-		"internal id": {RunActionRequest{RequestID: "obs:x", Key: "example.text/upper", HistoryID: src.HistoryID}, CodeInvalidArgument},
+		"no action":   {api.RunActionRequest{RequestID: "a", Key: "example.text/nope", HistoryID: src.HistoryID}, api.CodeNotFound},
+		"no item":     {api.RunActionRequest{RequestID: "b", Key: "example.text/upper", HistoryID: "missing"}, api.CodeNotFound},
+		"wrong kind":  {api.RunActionRequest{RequestID: "c", Key: "example.text/files", HistoryID: src.HistoryID}, api.CodeUnsupported},
+		"no id":       {api.RunActionRequest{RequestID: "d", Key: "example.text/upper"}, api.CodeInvalidArgument},
+		"no request":  {api.RunActionRequest{Key: "example.text/upper", HistoryID: src.HistoryID}, api.CodeInvalidArgument},
+		"internal id": {api.RunActionRequest{RequestID: "obs:x", Key: "example.text/upper", HistoryID: src.HistoryID}, api.CodeInvalidArgument},
 	} {
 		if _, err := n.e.RunAction(bg, tc.req); code(err) != tc.want {
 			t.Errorf("%s: %v", name, err)
@@ -183,20 +216,18 @@ func TestActionRejectsBadTargets(t *testing.T) {
 
 // Stop cancels an action that is running; it leaves no item behind.
 func TestStopCancelsARunningActionAndLeavesNothing(t *testing.T) {
-	n := newContentNode(t, nil)
-	pl := newActionPlugin("example.slow")
 	started := make(chan struct{})
-	n.e.actions = []*pipelineAction{{plugin: pl, id: "hang", title: "hang", accepts: []string{"text"},
-		run: func(ctx context.Context, c *actionContext) error {
+	n := newContentNode(t, withActions("example.slow", fixtureAction{id: "hang", title: "hang", kind: "text",
+		run: func(ctx context.Context, c plugin.ActionContext) error {
 			close(started)
 			<-ctx.Done()
 			return c.SetText("late")
-		}}}
+		}}))
 	start(t, n)
 	src := commitText(t, n.e, "src", "hello")
 	done := make(chan error, 1)
 	go func() {
-		_, err := n.e.RunAction(bg, RunActionRequest{RequestID: "hang", Key: "example.slow/hang", HistoryID: src.HistoryID})
+		_, err := n.e.RunAction(bg, api.RunActionRequest{RequestID: "hang", Key: "example.slow/hang", HistoryID: src.HistoryID})
 		done <- err
 	}()
 	<-started

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/uniclipboard/unic/engine/api"
 )
 
 type lockedBuf struct {
@@ -49,8 +51,8 @@ func TestLogsAndErrorsCarryNoSecrets(t *testing.T) {
 	pairTwo(t, a, b)
 	sendText(t, a, b, "clipboard text that is not a log subject")
 	// A failed pairing: the error surfaces to the host, not to logs.
-	op, _ := b.e.JoinByTicket(bg, JoinTicketRequest{RequestID: "bad", Ticket: testTicketText()})
-	failed := waitOp(t, b.e, op, PhaseFailed)
+	op, _ := b.e.JoinByTicket(bg, api.JoinTicketRequest{RequestID: "bad", Ticket: testTicketText()})
+	failed := waitOp(t, b.e, op, api.PhaseFailed)
 
 	secrets := map[string]string{
 		"address A": a.net.addr, "address B": b.net.addr, "ticket": tk.Ticket,

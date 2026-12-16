@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/localcontent"
 )
 
@@ -39,7 +40,7 @@ func (s mobileFileSources) configure(opts *engine.Options, extensionMode bool) {
 	}
 }
 
-func (s mobileFileSources) resolve(ref string) engine.FileSource {
+func (s mobileFileSources) resolve(ref string) engineapi.FileSource {
 	if name, ok := strings.CutPrefix(ref, mobileReceivedRef); ok {
 		return s.received(name)
 	}
@@ -49,7 +50,7 @@ func (s mobileFileSources) resolve(ref string) engine.FileSource {
 	return nil
 }
 
-func (s mobileFileSources) received(name string) engine.PersistentFileSource {
+func (s mobileFileSources) received(name string) engineapi.PersistentFileSource {
 	if !filepath.IsLocal(name) || filepath.Base(name) != name {
 		return nil
 	}
@@ -73,24 +74,24 @@ func (s mobileFileSources) received(name string) engine.PersistentFileSource {
 	}
 }
 
-func (s mobileFileSources) destination() (engine.LANDirectDestination, error) {
+func (s mobileFileSources) destination() (engineapi.LANDirectDestination, error) {
 	if err := os.MkdirAll(s.inbox, 0o700); err != nil {
-		return engine.LANDirectDestination{}, errMobileFileUnavailable
+		return engineapi.LANDirectDestination{}, errMobileFileUnavailable
 	}
 	identity, err := os.Lstat(s.inbox)
 	if err != nil || !identity.IsDir() {
-		return engine.LANDirectDestination{}, errMobileFileUnavailable
+		return engineapi.LANDirectDestination{}, errMobileFileUnavailable
 	}
-	return engine.LANDirectDestination{
+	return engineapi.LANDirectDestination{
 		Directory: s.inbox,
 		Identity:  identity,
-		Adopt: func(path string, directory bool) (engine.PersistentFileSource, error) {
+		Adopt: func(path string, directory bool) (engineapi.PersistentFileSource, error) {
 			current, err := os.Lstat(s.inbox)
 			if err != nil || !os.SameFile(current, identity) || filepath.Dir(path) != s.inbox {
 				return nil, errMobileFileUnavailable
 			}
 			source := s.received(filepath.Base(path))
-			_, isDirectory := source.(engine.DirectorySource)
+			_, isDirectory := source.(engineapi.DirectorySource)
 			if source == nil || directory != isDirectory {
 				return nil, errMobileFileUnavailable
 			}
@@ -120,36 +121,36 @@ type descriptorSource struct {
 
 func (s descriptorSource) PersistentRef() string { return mobileDescriptorRef + s.token }
 
-func (s descriptorSource) Open(ctx context.Context) (io.ReadCloser, engine.FileMeta, error) {
+func (s descriptorSource) Open(ctx context.Context) (io.ReadCloser, engineapi.FileMeta, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, engine.FileMeta{}, err
+		return nil, engineapi.FileMeta{}, err
 	}
 	fd, err := s.resolver.OpenFileDescriptor(s.token)
 	if err != nil || fd < 0 {
-		return nil, engine.FileMeta{}, errMobileFileUnavailable
+		return nil, engineapi.FileMeta{}, errMobileFileUnavailable
 	}
 	file := os.NewFile(uintptr(fd), "mobile file")
 	if file == nil {
-		return nil, engine.FileMeta{}, errMobileFileUnavailable
+		return nil, engineapi.FileMeta{}, errMobileFileUnavailable
 	}
 	info, err := file.Stat()
 	if err != nil || !info.Mode().IsRegular() {
 		_ = file.Close()
-		return nil, engine.FileMeta{}, errMobileFileUnavailable
+		return nil, engineapi.FileMeta{}, errMobileFileUnavailable
 	}
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		_ = file.Close()
-		return nil, engine.FileMeta{}, errMobileFileUnavailable
+		return nil, engineapi.FileMeta{}, errMobileFileUnavailable
 	}
-	return file, engine.FileMeta{Size: info.Size(), Version: strconv.FormatInt(info.ModTime().UnixNano(), 10)}, nil
+	return file, engineapi.FileMeta{Size: info.Size(), Version: strconv.FormatInt(info.ModTime().UnixNano(), 10)}, nil
 }
 
 // ImportFileReference imports a native file without copying it into history storage.
 func (m *Engine) ImportFileReference(displayName, mime string, size int64, reference string) (string, error) {
 	if m.files.resolver == nil || reference == "" {
-		return "", wrapErr(&engine.Error{Code: engine.CodeInvalidArgument, Message: "missing mobile file reference"})
+		return "", wrapErr(&engine.Error{Code: engineapi.CodeInvalidArgument, Message: "missing mobile file reference"})
 	}
-	handle, err := m.e.ImportContent(context.Background(), engine.ContentInput{Files: []engine.FileInput{{
+	handle, err := m.e.ImportContent(context.Background(), engineapi.ContentInput{Files: []engineapi.FileInput{{
 		Name: displayName, MIME: mime, Size: size,
 		Source: descriptorSource{resolver: m.files.resolver, token: reference},
 	}}})

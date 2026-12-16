@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -42,7 +42,7 @@ func (f *fakeCueBackend) TriggerCue(_ context.Context, req api.CueTriggerRequest
 	return api.CueTriggerResponse{
 		Triggered: true,
 		Result: &api.ActionOutput{
-			Effect: &engine.ActionEffect{Kind: "open_url", URL: "https://example.com"},
+			Effect: &engineapi.ActionEffect{Kind: "open_url", URL: "https://example.com"},
 		},
 	}, nil
 }

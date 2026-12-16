@@ -5,8 +5,8 @@ import (
 	"context"
 	"io"
 	"testing"
-	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/plugin"
 	"github.com/uniclipboard/unic/plugin/rpc"
 )
@@ -68,6 +68,21 @@ func (f *fakePeer) Send(ctx context.Context, s rpc.Send, src plugin.SendSource) 
 	if err != nil {
 		return rpc.SendResult{}, err
 	}
+	if h := f.afterBody; h != nil {
+		f.afterBody = nil
+		var total uint64
+		for _, part := range data {
+			total += uint64(len(part))
+		}
+		if err := src.ReportProgress(ctx, rpc.SendProgress{
+			GrantID: g.GrantID, BytesSent: rpc.U64(total), TotalBytes: rpc.U64(total),
+			Stage: rpc.SendStageAwaitingReceipt,
+		}); err != nil {
+			return rpc.SendResult{}, err
+		}
+		h()
+		return rpc.SendResult{}, rpc.NewError(rpc.CodeUnavailable)
+	}
 	return rpc.SendResult{State: rpc.SendSent, ReceiptStage: rpc.ReceiptRemoteReceived}, nil
 }
 
@@ -86,7 +101,7 @@ func TestPeerSendReceiveLoopback(t *testing.T) {
 	if _, err := nb.e.st.AuthorizeBinding(bd.ID, bd.Revision); err != nil {
 		t.Fatal(err)
 	}
-	nb.e.syncPeerStates()
+	nb.e.deliv.SyncPeerStates()
 	start(t, na)
 	start(t, nb)
 
@@ -105,13 +120,10 @@ func TestPeerSendReceiveLoopback(t *testing.T) {
 		}
 	}
 	_ = idB
-	id, err := submit(na.e, importText(t, na.e, "hello over peer_sessions"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	id := commitQueued(t, na.e, importText(t, na.e, "hello over peer_sessions"))
 	op := waitSend(t, na.e, id)
 	t.Logf("op %+v sends=%d", op, fa.sends.Load())
-	if len(op.Targets) != 1 || op.Targets[0].State != TargetSent {
+	if len(op.Targets) != 1 || op.Targets[0].State != api.TargetSent {
 		t.Fatalf("operation: %+v", op)
 	}
 	eventually(t, "recv", func() bool { return len(received(nb.e)) == 1 || fa.lastDec != "" })
@@ -135,7 +147,7 @@ func TestPeerReceiveGuards(t *testing.T) {
 	_, _ = nb.e.st.TrustDevice(idA, da.Revision)
 	bd, _ := nb.e.st.InstanceBinding(idA, "test.peer")
 	_, _ = nb.e.st.AuthorizeBinding(bd.ID, bd.Revision)
-	nb.e.syncPeerStates()
+	nb.e.deliv.SyncPeerStates()
 	start(t, nb)
 	bind := []byte("g")
 	_, _, dB, eB := runHandshake(t, fa, fb, "g", nil, bind, bind)
@@ -175,7 +187,7 @@ func TestPeerReceiveGuards(t *testing.T) {
 	// revoked authority: discard
 	dd, _ := nb.e.st.Device(idA)
 	_ = nb.e.st.RevokeDevice(idA, dd.Revision)
-	nb.e.syncPeerStates()
+	nb.e.deliv.SyncPeerStates()
 	if g, err := open(*dB.SessionToken, idA); err == nil && g.Decision == rpc.DecisionAccept {
 		t.Fatal("revoked peer admitted")
 	}
@@ -194,12 +206,9 @@ func TestPeerSendQueueSupersedes(t *testing.T) {
 	}
 	fa.hold = make(chan struct{})
 	fa.peer, fa.peerConn, fa.peerTok = fb, "q", "x"
-	var ids []OperationID
+	var ids []api.OperationID
 	for _, s := range []string{"one", "two", "three"} {
-		id, err := submit(na.e, importText(t, na.e, s))
-		if err != nil {
-			t.Fatal(err)
-		}
+		id := commitQueued(t, na.e, importText(t, na.e, s))
 		ids = append(ids, id)
 		if s == "one" {
 			eventually(t, "first send in flight", func() bool { return fa.sends.Load() == 1 })
@@ -208,59 +217,10 @@ func TestPeerSendQueueSupersedes(t *testing.T) {
 	// the middle one is replaced by the newest while the first is in flight
 	eventually(t, "superseded", func() bool {
 		o, _ := na.e.GetOperation(bg, ids[1])
-		return len(o.Targets) == 1 && o.Targets[0].State == TargetSuperseded
+		return len(o.Targets) == 1 && o.Targets[0].State == api.TargetSuperseded
 	})
 	close(fa.hold)
 	eventually(t, "third dispatched", func() bool { return fa.sends.Load() == 2 })
-}
-
-// Holding the session lock models the side of the original lock cycle that
-// was held by peer authentication. Enqueue and worker cleanup must not need it.
-func TestPeerSendQueueDoesNotTakeSessionLock(t *testing.T) {
-	e := &Engine{life: LifecycleRunning}
-	b := &peerProcBackend{e: e}
-	done := make(chan bool, 1)
-	ran := make(chan struct{})
-	b.am.Lock()
-	go func() {
-		if !b.enqueue(t.Context(), "peer", &peerJob{run: func(context.Context) { close(ran) }}) {
-			done <- false
-			return
-		}
-		e.opWG.Wait()
-		done <- true
-	}()
-
-	timer := time.NewTimer(3 * time.Second)
-	defer timer.Stop()
-	var admitted, completed bool
-	select {
-	case admitted = <-done:
-		completed = true
-	case <-timer.C:
-	}
-	b.am.Unlock()
-	if !completed {
-		t.Fatal("peer send queue did not drain while the session lock was held")
-	}
-	if !admitted {
-		t.Fatal("running engine rejected the peer send")
-	}
-	select {
-	case <-ran:
-	default:
-		t.Fatal("peer send was not run")
-	}
-
-	e.mu.Lock()
-	e.life = LifecycleStopping
-	e.mu.Unlock()
-	if b.enqueue(t.Context(), "peer", &peerJob{run: func(context.Context) {
-		t.Error("stopping engine ran a new peer send")
-	}}) {
-		e.opWG.Wait()
-		t.Fatal("stopping engine admitted a new peer send")
-	}
 }
 
 // A duplicate connection that loses the election is closed even under an
@@ -280,7 +240,7 @@ func TestPeerSendResumesOverSurvivorAfterAuthorizedSessionLost(t *testing.T) {
 	if _, err := nb.e.st.AuthorizeBinding(bd.ID, bd.Revision); err != nil {
 		t.Fatal(err)
 	}
-	nb.e.syncPeerStates()
+	nb.e.deliv.SyncPeerStates()
 	start(t, na)
 	start(t, nb)
 
@@ -312,16 +272,139 @@ func TestPeerSendResumesOverSurvivorAfterAuthorizedSessionLost(t *testing.T) {
 		fa.peer, fa.peerConn, fa.peerTok = fb, "conn-2", tokB2
 	}
 
-	id, err := submit(na.e, importText(t, na.e, "resume over survivor"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	id := commitQueued(t, na.e, importText(t, na.e, "resume over survivor"))
 	op := waitSend(t, na.e, id)
-	if len(op.Targets) != 1 || op.Targets[0].State != TargetSent {
+	if len(op.Targets) != 1 || op.Targets[0].State != api.TargetSent {
 		t.Fatalf("operation: %+v", op)
 	}
 	if got := fa.sends.Load(); got != 2 {
 		t.Fatalf("sends = %d, want 2 (lost attempt + resume)", got)
 	}
 	waitReceived(t, nb.e, 1)
+}
+
+func TestPeerSendDoesNotAutoRetryAfterAwaitingReceipt(t *testing.T) {
+	na, nb, fa, fb := allowedPair(t)
+	idA, idB := na.e.ident.DeviceID(), nb.e.ident.DeviceID()
+	da, _ := nb.e.st.Device(idA)
+	if _, err := nb.e.st.TrustDevice(idA, da.Revision); err != nil {
+		t.Fatal(err)
+	}
+	bd, err := nb.e.st.InstanceBinding(idA, "test.peer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := nb.e.st.AuthorizeBinding(bd.ID, bd.Revision); err != nil {
+		t.Fatal(err)
+	}
+	nb.e.deliv.SyncPeerStates()
+	start(t, na)
+	start(t, nb)
+
+	low, high := fa, fb
+	if idB < idA {
+		low, high = fb, fa
+	}
+	connect := func(conn string, dialer, listener *fakePeer) (tokA, tokB string) {
+		bind := []byte(conn)
+		dd, ed, dl, el := runHandshake(t, dialer, listener, conn, nil, bind, bind)
+		if ed != nil || el != nil || dd.Decision != "allow" || dl.Decision != "allow" {
+			t.Fatalf("%s: %+v %v / %+v %v", conn, dd, ed, dl, el)
+		}
+		tok := map[*fakePeer]string{dialer: *dd.SessionToken, listener: *dl.SessionToken}
+		for _, f := range []*fakePeer{fa, fb} {
+			if err := f.auth.PeerEvent(bg, rpc.PeerEvent{ConnectionID: conn, SessionToken: tok[f], Sequence: 1, State: "connected", RemoteAccepted: true}); err != nil {
+				t.Fatalf("%s connected: %v", conn, err)
+			}
+		}
+		return tok[fa], tok[fb]
+	}
+	_, tokB1 := connect("conn-1", high, low)
+	fa.peer, fa.peerConn, fa.peerTok = fb, "conn-1", tokB1
+	fa.afterBody = func() {
+		// Even with a surviving replacement session, an uncertain post-body
+		// write (awaiting_receipt / local_written) must not auto-retry.
+		_, tokB2 := connect("conn-2", low, high)
+		fa.peer, fa.peerConn, fa.peerTok = fb, "conn-2", tokB2
+	}
+
+	id := commitQueued(t, na.e, importText(t, na.e, "uncertain receipt body"))
+	op := waitSend(t, na.e, id)
+	if got := fa.sends.Load(); got != 1 {
+		t.Fatalf("sends = %d, want 1 (uncertain post-body write must not retry)", got)
+	}
+	if op.Outcome != api.OutcomeFailed || len(op.Targets) != 1 || op.Targets[0].State != api.TargetFailed {
+		t.Fatalf("operation = %+v, want failed target", op)
+	}
+	if op.Targets[0].ReceiptStage != api.ReceiptStageLocalWritten {
+		t.Fatalf("target.ReceiptStage = %q, want %q", op.Targets[0].ReceiptStage, api.ReceiptStageLocalWritten)
+	}
+	waitReceived(t, nb.e, 1)
+}
+
+// TestDeliveryRecoveryBudgetDrill exercises two consecutive safe survivor
+// replacements (shipped streamRetryLimit=2 succeeds in 3 sends; reducing
+// streamRetryLimit to 1 stops after 2 sends) while proving uncertain writes
+// still send no second body.
+func TestDeliveryRecoveryBudgetDrill(t *testing.T) {
+	na, nb, fa, fb := allowedPair(t)
+	idA, idB := na.e.ident.DeviceID(), nb.e.ident.DeviceID()
+	da, _ := nb.e.st.Device(idA)
+	if _, err := nb.e.st.TrustDevice(idA, da.Revision); err != nil {
+		t.Fatal(err)
+	}
+	bd, err := nb.e.st.InstanceBinding(idA, "test.peer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := nb.e.st.AuthorizeBinding(bd.ID, bd.Revision); err != nil {
+		t.Fatal(err)
+	}
+	nb.e.deliv.SyncPeerStates()
+	start(t, na)
+	start(t, nb)
+
+	low, high := fa, fb
+	if idB < idA {
+		low, high = fb, fa
+	}
+	connect := func(conn string, dialer, listener *fakePeer) (tokA, tokB string) {
+		bind := []byte(conn)
+		dd, ed, dl, el := runHandshake(t, dialer, listener, conn, nil, bind, bind)
+		if ed != nil || el != nil || dd.Decision != "allow" || dl.Decision != "allow" {
+			t.Fatalf("%s: %+v %v / %+v %v", conn, dd, ed, dl, el)
+		}
+		tok := map[*fakePeer]string{dialer: *dd.SessionToken, listener: *dl.SessionToken}
+		for _, f := range []*fakePeer{fa, fb} {
+			if err := f.auth.PeerEvent(bg, rpc.PeerEvent{ConnectionID: conn, SessionToken: tok[f], Sequence: 1, State: "connected", RemoteAccepted: true}); err != nil {
+				t.Fatalf("%s connected: %v", conn, err)
+			}
+		}
+		return tok[fa], tok[fb]
+	}
+	var tokA2, tokB2 string
+	_, tokB1 := connect("conn-1", high, low)
+	fa.peer, fa.peerConn, fa.peerTok = fb, "conn-1", tokB1
+	fa.afterAuthorize = func() {
+		tokA2, tokB2 = connect("conn-2", low, high)
+		fa.peer, fa.peerConn, fa.peerTok = fb, "conn-2", tokB2
+		fa.afterAuthorize = func() {
+			_ = fa.auth.PeerEvent(bg, rpc.PeerEvent{ConnectionID: "conn-2", SessionToken: tokA2, Sequence: 2, State: "disconnected"})
+			_ = fb.auth.PeerEvent(bg, rpc.PeerEvent{ConnectionID: "conn-2", SessionToken: tokB2, Sequence: 2, State: "disconnected"})
+			_, tokB3 := connect("conn-3", low, high)
+			fa.peer, fa.peerConn, fa.peerTok = fb, "conn-3", tokB3
+		}
+	}
+
+	id := commitQueued(t, na.e, importText(t, na.e, "recovery budget drill"))
+	op := waitSend(t, na.e, id)
+
+	wantState := api.TargetSent
+	wantSends := int64(3)
+	if len(op.Targets) != 1 || op.Targets[0].State != wantState {
+		t.Fatalf("operation: %+v, want target state %s", op, wantState)
+	}
+	if got := fa.sends.Load(); got != wantSends {
+		t.Fatalf("sends = %d, want %d", got, wantSends)
+	}
 }

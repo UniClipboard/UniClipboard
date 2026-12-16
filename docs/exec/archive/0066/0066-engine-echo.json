@@ -1,0 +1,58 @@
+{
+  "go": "go version go1.27.4 darwin/arm64",
+  "test": "TestClipboardEchoE2E",
+  "cases": [
+    "android-to-windows",
+    "clipboard-first",
+    "different-text-same-length",
+    "expired-receipt",
+    "file-fingerprint",
+    "image-fingerprint",
+    "ios-to-linux",
+    "linux-to-ios",
+    "manual-send",
+    "plain-to-rich-projection",
+    "receipt-first-after-deferred-apply",
+    "rich-text-fingerprint",
+    "unknown-to-unknown",
+    "unordered-file-batch",
+    "user-initiated-observation"
+  ],
+  "runs": [
+    {
+      "stage": "control",
+      "exit": 0,
+      "passed": 15,
+      "failed": [],
+      "ruleSHA256": "4e1ae60b001fe286e5e97ef56862813f4431d094a23191919cf9a24cf3927f3c",
+      "testSHA256": "3775160fcb143e89f63d0d01e29c0954a7e8c2f344660e6eed695bde72130283"
+    },
+    {
+      "stage": "old-expectations",
+      "exit": 1,
+      "passed": 13,
+      "failed": [
+        "plain-to-rich-projection",
+        "rich-text-fingerprint"
+      ],
+      "ruleSHA256": "a97d1e231cf54fd490f6fb60333d44719ce5074d864d0b85bd2d1fe96bee1dc9",
+      "testSHA256": "3775160fcb143e89f63d0d01e29c0954a7e8c2f344660e6eed695bde72130283"
+    },
+    {
+      "stage": "new-expectations",
+      "exit": 0,
+      "passed": 15,
+      "failed": [],
+      "ruleSHA256": "a97d1e231cf54fd490f6fb60333d44719ce5074d864d0b85bd2d1fe96bee1dc9",
+      "testSHA256": "92b65f80b560c30b31e1fcda6d380ede4f551edf9feef85cc245986877513f9e"
+    },
+    {
+      "stage": "restored",
+      "exit": 0,
+      "passed": 15,
+      "failed": [],
+      "ruleSHA256": "4e1ae60b001fe286e5e97ef56862813f4431d094a23191919cf9a24cf3927f3c",
+      "testSHA256": "3775160fcb143e89f63d0d01e29c0954a7e8c2f344660e6eed695bde72130283"
+    }
+  ]
+}

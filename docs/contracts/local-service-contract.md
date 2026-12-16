@@ -85,9 +85,41 @@ The error is an Engine error with a stable code; platform exception text is excl
 6. `heartbeat` renews the ten-second session deadline. The desktop sends it every two seconds.
 7. `close` releases the generation and its resources. A one-second service sweep expires abandoned generations.
 
-The same session also supports `retain`, `release`, `received`, `dismiss`, `reconcile`, `submit`,
+The same session also supports `retain`, `release`, `received`, `dismiss`, `reconcile`,
 `apply`, `apply-history`, `report`, `restore-sync`, `path`, and `reference`.
 These methods use the corresponding Engine DTOs and retain the Engine's single application slot.
+
+The adapter also accepts `method="submit"`. Its `value` is a local protocol
+object defined by `localapi.AdapterSubmit`. Use these JSON field names.
+
+| Field | Requirement |
+| --- | --- |
+| `RequestID` | Nonempty string in the [submission namespace](pipeline-contract.md#4-幂等并发与保留). |
+| `LeaseID` | String identifying a lease owned by the active adapter session. |
+| `Origin` | Required string `explicit`. Use `observe` for clipboard changes. |
+| `BackendIDs` | Optional array of backend IDs. |
+| `DeviceIDs` | Optional array of paired device IDs. |
+
+Omitted or null arrays leave selection unrestricted. Empty arrays and
+duplicate IDs return `invalid_argument`. Before calling `CommitContent`,
+the service checks session lease ownership (`resource_expired`) and rejects
+any origin other than `explicit` (`invalid_argument`). These checks apply
+even on replay. Forward the original request ID, lease and selections.
+
+The socket returns the operation ID string in `value` only for `queued`.
+Commit errors pass through. After commit, both in-process and remote
+clipboard paths use the same mapping.
+
+| Sync disposition | Adapter response | Clipboard write and send |
+| --- | --- | --- |
+| `queued` | Operation ID | Emit `sent` once for the write. |
+| `no_targets` | Error `no_targets` | Local success without notification. |
+| `not_requested`, `disabled`, `policy_filtered`, `no_backend` | Error `sync_disabled` | Local success without notification. |
+| `failed` | Dispatch error from `SyncError` | Report the failure without repeating the commit. |
+
+An adapter error can follow a successful local save. Do not retry that
+write with a new request ID.
+
 `wants-file-image` reports current Engine demand for an optional image representation of a single copied file.
 When the adapter reads that representation, it sends the bytes as `file_image_png` in the `import` request.
 The field is optional and does not change the imported file reference.

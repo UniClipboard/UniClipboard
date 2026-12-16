@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -51,7 +52,7 @@ func TestLANDirectCutover(t *testing.T) {
 	a.run(t, "new-file-and-directory-send-after-cutover", func(t *testing.T) {
 		for _, path := range []string{source, standalone} {
 			status, exit := lanFixtureSend(t, a, target, "-f", path)
-			if exit != 0 || status.State != engine.TargetSent || status.TransportRoute != engine.RouteLANDirect || status.ReceiptStage != engine.ReceiptStageRemoteReceived {
+			if exit != 0 || status.State != engineapi.TargetSent || status.TransportRoute != engineapi.RouteLANDirect || status.ReceiptStage != engineapi.ReceiptStageRemoteReceived {
 				t.Fatalf("send exit=%d state=%s route=%s receipt=%s", exit, status.State, status.TransportRoute, status.ReceiptStage)
 			}
 			assertTailcatDisconnected(t, a, b)
@@ -81,13 +82,13 @@ func TestLANDirectCutover(t *testing.T) {
 	a.run(t, "receiver-rejects-file-sync-disabled", func(t *testing.T) {
 		b.cli(t, "config", "set", "sync.files", "false")
 		status, exit := lanFixtureSend(t, a, target, "-f", standalone)
-		if exit != 4 || status.State != engine.TargetFailed || status.Error == nil || status.Error.Code != engine.CodeSyncDisabled || status.ReceiptStage != "" {
+		if exit != 4 || status.State != engineapi.TargetFailed || status.Error == nil || status.Error.Code != engineapi.CodeSyncDisabled || status.ReceiptStage != "" {
 			t.Fatal("expected sync_disabled without a receipt when the receiver disables files")
 		}
 		assertLANFileCommitCount(t, b, 2)
-		requireLANFixtureAuditStep(t, b, "origin=remote&impact=blocked", func(s engine.AuditStep) bool {
+		requireLANFixtureAuditStep(t, b, "origin=remote&impact=blocked", func(s engineapi.AuditStep) bool {
 			return s.Type == "receive.rejected" && s.ReasonCode == "file_policy" &&
-				s.Meta != nil && s.Meta.Route == string(engine.RouteLANDirect)
+				s.Meta != nil && s.Meta.Route == string(engineapi.RouteLANDirect)
 		})
 		b.cli(t, "config", "set", "sync.files", "true")
 		assertTailcatDisconnected(t, a, b)
@@ -96,7 +97,7 @@ func TestLANDirectCutover(t *testing.T) {
 		t.Setenv("UNIC_E2E_SYNC_DIAL_TIMEOUT", "1")
 		a.stop(t)
 		a.startConfig(t, senderConfig)
-		a.eventually(t, func() bool { return bindingConnection(t, a, engine.Disconnected) })
+		a.eventually(t, func() bool { return bindingConnection(t, a, engineapi.Disconnected) })
 		if count := lanCandidateCount(t, a); count != 0 {
 			t.Fatalf("restarted sender loaded %d LAN candidates", count)
 		}
@@ -105,7 +106,7 @@ func TestLANDirectCutover(t *testing.T) {
 			t.Fatal("read isolated receiver inbox")
 		}
 		status, exit := lanFixtureSend(t, a, target, "-f", source)
-		if exit != 4 || status.State != engine.TargetFailed || status.Error == nil || status.Error.Code != engine.CodeLANUnreachable || status.ReceiptStage != "" {
+		if exit != 4 || status.State != engineapi.TargetFailed || status.Error == nil || status.Error.Code != engineapi.CodeLANUnreachable || status.ReceiptStage != "" {
 			t.Fatal("expected lan_unreachable without a receipt after restart")
 		}
 		after, err := os.ReadDir(inbox)
@@ -118,16 +119,16 @@ func TestLANDirectCutover(t *testing.T) {
 	})
 }
 
-func requireLANFixtureAuditStep(t *testing.T, h *observabilityRun, query string, match func(engine.AuditStep) bool) {
+func requireLANFixtureAuditStep(t *testing.T, h *observabilityRun, query string, match func(engineapi.AuditStep) bool) {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
 	for {
-		var traces engine.AuditListResult
+		var traces engineapi.AuditListResult
 		if json.Unmarshal(h.get(t, "/v1/audit/traces?"+query), &traces) != nil {
 			t.Fatal("read LAN audit summaries")
 		}
 		for _, trace := range traces.Traces {
-			var detail engine.AuditTraceDetail
+			var detail engineapi.AuditTraceDetail
 			if json.Unmarshal(h.get(t, "/v1/audit/traces/"+trace.TraceID), &detail) != nil {
 				t.Fatal("read LAN audit steps")
 			}
@@ -167,11 +168,11 @@ func TestLANDirectLegacyPeer(t *testing.T) {
 	t.Cleanup(func() { a.stop(t); b.stop(t) })
 	pairSyncServices(t, a, b)
 	id := lanFixturePeer(t, a).ID
-	if lanCandidateCount(t, a) != 0 || !bindingConnection(t, a, engine.Connected) {
+	if lanCandidateCount(t, a) != 0 || !bindingConnection(t, a, engineapi.Connected) {
 		t.Fatal("expected a connected peer without an introduced LAN candidate")
 	}
 	status, exit := lanFixtureSend(t, a, id, "-f", source)
-	if exit != 0 || status.State != engine.TargetSent || status.TransportRoute != engine.RouteLANDirect || status.ReceiptStage != engine.ReceiptStageRemoteReceived {
+	if exit != 0 || status.State != engineapi.TargetSent || status.TransportRoute != engineapi.RouteLANDirect || status.ReceiptStage != engineapi.ReceiptStageRemoteReceived {
 		t.Fatal("expected LAN Direct receipt over the legacy control session")
 	}
 	got, err := os.ReadFile(filepath.Join(inbox, "legacy.bin"))
@@ -202,11 +203,11 @@ func lanFixturePeer(t *testing.T, h *observabilityRun) api.PeerStatus {
 	return status.Peers[0]
 }
 
-func bindingConnection(t *testing.T, h *observabilityRun, want engine.Connection) bool {
+func bindingConnection(t *testing.T, h *observabilityRun, want engineapi.Connection) bool {
 	t.Helper()
 	peer := lanFixturePeer(t, h)
 	binding := peer.Bindings[0]
-	return peer.Connected == (want == engine.Connected) && binding.InstanceID == string(engine.BackendTailcat) && binding.Connection == want
+	return peer.Connected == (want == engineapi.Connected) && binding.InstanceID == string(engineapi.BackendTailcat) && binding.Connection == want
 }
 
 func lanCandidateCount(t *testing.T, h *observabilityRun) int {
@@ -223,14 +224,14 @@ func lanCandidateCount(t *testing.T, h *observabilityRun) int {
 func cutTailcat(t *testing.T, nodes ...*observabilityRun) {
 	t.Helper()
 	for _, h := range nodes {
-		h.eventually(t, func() bool { return bindingConnection(t, h, engine.Connected) && lanCandidateCount(t, h) == 1 })
+		h.eventually(t, func() bool { return bindingConnection(t, h, engineapi.Connected) && lanCandidateCount(t, h) == 1 })
 		syncControl(t, h, "dial-timeout")
 	}
 	for _, h := range nodes {
 		syncControl(t, h, "disconnect")
 	}
 	for _, h := range nodes {
-		h.eventually(t, func() bool { return bindingConnection(t, h, engine.Disconnected) })
+		h.eventually(t, func() bool { return bindingConnection(t, h, engineapi.Disconnected) })
 	}
 	t.Log("both services exchanged LAN endpoints, then both Tailcat bindings disconnected with both dial faults active")
 }
@@ -238,7 +239,7 @@ func cutTailcat(t *testing.T, nodes ...*observabilityRun) {
 func assertTailcatDisconnected(t *testing.T, nodes ...*observabilityRun) {
 	t.Helper()
 	for _, h := range nodes {
-		if !bindingConnection(t, h, engine.Disconnected) {
+		if !bindingConnection(t, h, engineapi.Disconnected) {
 			t.Fatal("Tailcat reconnected during the LAN send")
 		}
 	}
@@ -272,7 +273,7 @@ func lanFixtureSendOperation(t *testing.T, a *observabilityRun, ids []string, co
 		t.Fatalf("missing CLI send report (exit %d)", exit)
 	}
 	op := report.Send.Operation
-	if report.Submission.Phase != engine.SubmissionCommitted || !op.Done() {
+	if report.Submission.Phase != engineapi.SubmissionCommitted || !op.Done() {
 		t.Fatal("expected a local commit and a completed send operation")
 	}
 	return op, exit
@@ -295,8 +296,8 @@ func assertLANFileCommitCount(t *testing.T, h *observabilityRun, want int) {
 	}
 	count := 0
 	for _, op := range operations {
-		if op.Receive != nil && op.Receive.State == engine.ReceiveCommitted {
-			if op.Receive.TransportRoute != engine.RouteLANDirect {
+		if op.Receive != nil && op.Receive.State == engineapi.ReceiveCommitted {
+			if op.Receive.TransportRoute != engineapi.RouteLANDirect {
 				t.Fatal("receiver committed a file outside LAN Direct")
 			}
 			count++

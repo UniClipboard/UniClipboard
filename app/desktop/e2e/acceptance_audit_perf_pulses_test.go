@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
 type auditPerfPulse struct {
@@ -57,7 +57,7 @@ func scenarioAuditPerfPulsesFIFO(t *testing.T) {
 		"clock":   "isolated unic_e2e service freezes elapsed time during synthetic events",
 		"not_run": []string{"native_gui_window", "native_cue_pill_window", "native_stack_window", "browser", "cross_os_vm"},
 	}
-	snapshots := map[string]engine.AuditPluginPerfResult{}
+	snapshots := map[string]engineapi.AuditPluginPerfResult{}
 	pulses := make([]auditPerfPulse, 0, 12)
 	var profile *auditPerfProfile
 	defer func() {
@@ -243,7 +243,7 @@ func scenarioAuditPerfPulsesFIFO(t *testing.T) {
 	// Start before the synthetic burst so reprojecting the frozen timestamp
 	// against a different response anchor keeps it inside the query.
 	narrowSinceMs := finalReal.GeneratedMs
-	narrowChart, chartErr := profile.client.GetAuditPluginPerf(chartCtx, engine.AuditPluginPerfQuery{
+	narrowChart, chartErr := profile.client.GetAuditPluginPerf(chartCtx, engineapi.AuditPluginPerfQuery{
 		SinceMs: narrowSinceMs, UntilMs: afterFIFO.GeneratedMs,
 	})
 	chartCancel()
@@ -279,7 +279,7 @@ func nextPulseStartIndex(pulses []auditPerfPulse, role string, after, end int) i
 	return end
 }
 
-func assertAuditPerfFIFO(t *testing.T, result engine.AuditPluginPerfResult, stackPID int) {
+func assertAuditPerfFIFO(t *testing.T, result engineapi.AuditPluginPerfResult, stackPID int) {
 	t.Helper()
 	const limit = 1024
 	if len(result.TimestampsMs) != limit || len(result.TotalCPUSeries) != limit || len(result.TotalMemorySeries) != limit {
@@ -356,7 +356,7 @@ func assertAuditPerfFIFO(t *testing.T, result engine.AuditPluginPerfResult, stac
 	}
 }
 
-func assertAuditPerfFIFOShift(t *testing.T, before, after engine.AuditPluginPerfResult) int {
+func assertAuditPerfFIFOShift(t *testing.T, before, after engineapi.AuditPluginPerfResult) int {
 	t.Helper()
 	const limit = 1024
 	beforeStack := findPerfRole(t, before, "system.stack")

@@ -16,6 +16,8 @@ unic config        # 当前配置、配置错误、需要重启的键
 - 格式：JSON Lines，每段最多 4 MiB，合计最多 20 MiB，保留 7 天。
 - 日志不包含剪贴板正文、设备地址、配对票据等秘密。
 
+桌面端仅在本机日志中记录 `desktop.clipboard_capture` 事件。复制后没有出现历史记录时，可搜索此事件。`stalled` 表示当前采集阶段至少 5 秒没有进展。`active` 表示采集循环仍在运行，无法据此确认内容已写入历史记录。
+
 默认等级由 `logging.level` 决定（默认 `info`），见[配置文件](./configuration#logging-与-telemetry)。
 
 ### 临时调整日志等级

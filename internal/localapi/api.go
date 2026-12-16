@@ -20,19 +20,20 @@ import (
 	"github.com/uniclipboard/unic/sourceapp"
 
 	"github.com/uniclipboard/unic/engine"
+	engapi "github.com/uniclipboard/unic/engine/api"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
 
 // PeerStatus is a paired device and whether it is connected right now.
 type PeerStatus struct {
-	Bindings          []engine.DeviceBinding    `json:"bindings,omitempty"`
+	Bindings          []engapi.DeviceBinding    `json:"bindings,omitempty"`
 	ID                string                    `json:"id"`
 	Name              string                    `json:"name"`
 	UserName          string                    `json:"user_name,omitempty"`
 	ReportedName      string                    `json:"reported_name,omitempty"`
 	Fingerprint       string                    `json:"fingerprint,omitempty"`
-	DeviceInfo        *engine.DeviceInfo        `json:"device_info,omitempty"`
-	SyncCompatibility *engine.SyncCompatibility `json:"sync_compatibility,omitempty"`
+	DeviceInfo        *engapi.DeviceInfo        `json:"device_info,omitempty"`
+	SyncCompatibility *engapi.SyncCompatibility `json:"sync_compatibility,omitempty"`
 	Connected         bool                      `json:"connected"`
 	LastSeen          int64                     `json:"last_seen,omitempty"`
 	// Kind is "device" (omitted) or "external": a channel of a backend whose
@@ -78,7 +79,7 @@ type Candidate struct {
 
 // PendingPeer is a device waiting for the user's approval.
 type PendingPeer struct {
-	Paths []engine.DeviceBinding `json:"paths"`
+	Paths []engapi.DeviceBinding `json:"paths"`
 	ID    string                 `json:"id"`
 	Name  string                 `json:"name"`
 	Via   string                 `json:"via,omitempty"` // who introduced it; empty if it connected to us directly
@@ -306,7 +307,7 @@ func ReasonOf(err error) string {
 // on top of the engine; tests can implement it with a fake.
 // FileCacheState adds the active receive ownership to Engine's private-cache inventory.
 type FileCacheState struct {
-	engine.FileCacheState
+	engapi.FileCacheState
 	CustomDestination bool `json:"custom_destination"`
 }
 

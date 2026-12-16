@@ -40,19 +40,23 @@
         "overlay-event": "Eventos ADB",
         "shizuku": "Shizuku"
       },
+      "connecting": "Conectando ao serviço da área de transferência…",
       "issue": {
+        "binding-failed": "Falha ao conectar ao serviço da área de transferência",
         "service-unavailable": "O Shizuku não está em execução",
         "permission-required": "O acesso à área de transferência ainda precisa de permissão",
         "system-restriction": "O MIUI está bloqueando o acesso em segundo plano",
         "monitoring-setup-required": "Configuração única necessária"
       },
       "issueDescription": {
+        "binding-failed": "Reinicie o Shizuku. O status será atualizado automaticamente quando o serviço se reconectar.",
         "service-unavailable": "Instale e inicie o Shizuku, depois volte para autorizar",
         "permission-required": "Siga a solicitação do sistema para permitir este método ao UniClip",
         "system-restriction": "Use o Shizuku para desativar a restrição da área de transferência inteligente do MIUI",
         "monitoring-setup-required": "Copie um comando adb e execute-o no computador"
       },
       "action": {
+        "binding-failed": "Abrir Shizuku",
         "service-unavailable": "Abrir Shizuku",
         "permission-required": "Autorizar",
         "system-restriction": "Resolver",

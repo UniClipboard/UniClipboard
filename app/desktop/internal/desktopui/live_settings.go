@@ -21,8 +21,8 @@ import (
 var showQuickPanelPositionSetting = runtime.GOOS == "windows" || runtime.GOOS == "darwin"
 
 func (d *viewState) liveSettingsContent(k desktopkit.Kit, page string) {
-	if page == "quickPanel" {
-		d.quickPanelSettings(k)
+	if page == "quickPanel" || page == "sync" {
+		d.groupedSettings(k, page)
 		return
 	}
 	ui.DynamicOn(d.viewRevision().Get, func(_ uint64) { d.renderLiveSettingsContent(k, page) })
@@ -50,14 +50,14 @@ func (d *viewState) renderLiveSettingsContent(k desktopkit.Kit, page string) {
 	case "diagnostics":
 		d.diagnosticsSettings(k, &cfg, save)
 
+	case "developer":
+		d.developerSettings(k, &cfg, save)
+
 	case "plugins":
 		d.builtinPluginsContent(k)
 
 	case "cloud":
 		d.cloudSettingsContent(k, &cfg)
-
-	case "sync":
-		d.syncSettings(k, &cfg, save)
 
 	case "storage":
 		d.storageSettings(k, &cfg, save)
@@ -312,43 +312,138 @@ func (d *viewState) syncSettings(k desktopkit.Kit, cfg *config.Config, save func
 			settingsNoteRow(k, d.tr("此平台无法识别同一路径的重复复制。请使用主动发送。"))
 		}
 	})
-	d.syncFileLimitSettings(k, cfg, save)
-	d.relaySettingsGroup(k, cfg, save)
 }
 
-func (d *viewState) syncFileLimitSettings(k desktopkit.Kit, cfg *config.Config, save func()) {
+func (d *viewState) developerTransportSummary(cfg *config.Config) (string, desktopkit.StatusTone) {
+	tp := cfg.Sync.TransportPolicy
+	if !tp.Enabled {
+		return d.tr("默认路由"), desktopkit.StatusNeutral
+	}
+	if tp.Cloud && !cfg.Sync.Relay.Enabled && !tp.P2P && !tp.LanDirect {
+		return d.tr("云中继未启用"), desktopkit.StatusWarning
+	}
+	parts := make([]string, 0, 3)
+	if tp.P2P {
+		parts = append(parts, d.tr("P2P"))
+	}
+	if tp.Cloud {
+		parts = append(parts, d.tr("Cloud"))
+	}
+	if tp.LanDirect {
+		parts = append(parts, d.tr("局域网直连"))
+	}
+	tone := desktopkit.StatusPositive
+	if tp.Cloud && !cfg.Sync.Relay.Enabled {
+		tone = desktopkit.StatusWarning
+	}
+	return strings.Join(parts, " + "), tone
+}
+
+func (d *viewState) developerSettings(k desktopkit.Kit, cfg *config.Config, save func()) {
 	l := d.live
-	liveSettingsGroup(k, "limits", d.tr("文件传输"), func() {
-		label := d.tr("跨网文件同步上限")
-		k.SettingsRow(desktopkit.SettingsRowProps{Label: label, Description: d.tr("超限文件不会自动同步。可在局域网内手动发送。")}, nil, func() {
-			presets := []int64{0, 10 << 20, 25 << 20, 50 << 20, 100 << 20}
-			items := make([]desktopkit.SelectItem, 0, len(presets)+1)
-			for _, size := range presets {
-				text := fmt.Sprintf("%d MiB", size>>20)
-				switch size {
-				case 0:
-					text = d.tr("禁用（0）")
-				case 100 << 20:
-					text = d.tr("100 MiB（默认）")
+	tp := &cfg.Sync.TransportPolicy
+	selectedCount := 0
+	if tp.P2P {
+		selectedCount++
+	}
+	if tp.Cloud {
+		selectedCount++
+	}
+	if tp.LanDirect {
+		selectedCount++
+	}
+	summary, tone := d.developerTransportSummary(cfg)
+
+	k.SettingsGroup(desktopkit.SettingsGroupProps{
+		Title: d.tr("传输策略"),
+		Trailing: func() {
+			settingsPill(k, summary, tone, true, false)
+			k.Button(d.tr("恢复默认"), desktopkit.ButtonProps{
+				Variant:  desktopkit.Subtle,
+				Size:     desktopkit.SizeSmall,
+				Disabled: l.showBusy() || !tp.Enabled,
+			}).Key("transport-policy-reset").OnClick(func() {
+				if l.busy || !tp.Enabled {
+					return
 				}
-				items = append(items, desktopkit.SelectItem{Value: strconv.FormatInt(size, 10), Label: text})
-			}
-			current := int64(cfg.Sync.CrossNetworkFileMaxBytes)
-			value := strconv.FormatInt(current, 10)
-			if !slices.Contains(presets, current) {
-				items = append(items, desktopkit.SelectItem{Value: value, Label: value + " B"})
-			}
-			k.Select(desktopkit.SelectProps{Label: label, Value: settingsValue(value, func(next string) {
+				tp.Enabled = false
+				tp.P2P = true
+				tp.Cloud = true
+				tp.LanDirect = true
+				save()
+			})
+		},
+	}, func() {
+		k.SettingsRow(desktopkit.SettingsRowProps{
+			Label:       d.tr("自定义传输策略"),
+			Description: d.tr("开启后，本机出站发送仅使用下方勾选的传输通道，可自由组合，重启后保持生效。"),
+		}, nil, func() {
+			k.Switch(settingsValue(tp.Enabled, func(next bool) {
 				if l.busy {
 					return
 				}
-				value = next
-				if size, err := strconv.ParseInt(value, 10, 64); err == nil {
-					cfg.Sync.CrossNetworkFileMaxBytes = config.Size(size)
-					save()
+				if next && !tp.P2P && !tp.Cloud && !tp.LanDirect {
+					tp.P2P = true
+					tp.Cloud = true
+					tp.LanDirect = true
 				}
-			}), Items: items, Disabled: l.showBusy()})
-		}).Key("limit")
+				tp.Enabled = next
+				save()
+			}), desktopkit.SwitchProps{Label: d.tr("自定义传输策略"), Disabled: l.showBusy()})
+		}).Key("transport-policy-enabled")
+
+		dim := !tp.Enabled
+		d.liveSettingsToggle(k, save, "transport-policy-p2p", d.tr("P2P"), d.tr("允许通过 Tailcat P2P 通道发送内容（关闭时保留控制信令）。"), &tp.P2P, dim, dim || (tp.P2P && selectedCount <= 1))
+		d.liveSettingsToggle(k, save, "transport-policy-cloud", d.tr("Cloud（云中继）"), d.tr("允许通过云中继发送内容；需在同步设置中启用云中继。"), &tp.Cloud, dim, dim || (tp.Cloud && selectedCount <= 1))
+		d.liveSettingsToggle(k, save, "transport-policy-lan", d.tr("局域网直连"), d.tr("允许通过同局域网直连通道发送内容。"), &tp.LanDirect, dim, dim || (tp.LanDirect && selectedCount <= 1))
+	}).Key("developer-transport-policy")
+}
+
+func (d *viewState) syncFileLimitSettings(k desktopkit.Kit) {
+	l := d.live
+	type limitView struct {
+		limit                  config.Size
+		language               string
+		writePending, disabled bool
+	}
+	// Keep the open list and its keyboard focus across unrelated refreshes.
+	ui.DynamicOn(func() limitView {
+		d.viewRevision().Get()
+		return limitView{limit: l.config.Config.Sync.CrossNetworkFileMaxBytes, language: d.currentLanguage(), writePending: l.busy, disabled: l.showBusy()}
+	}, func(state limitView) {
+		liveSettingsGroup(k, "limits", d.tr("文件传输"), func() {
+			label := d.tr("跨网文件同步上限")
+			k.SettingsRow(desktopkit.SettingsRowProps{Label: label, Description: d.tr("超限文件不会自动同步。可在局域网内手动发送。")}, nil, func() {
+				presets := []int64{0, 10 << 20, 25 << 20, 50 << 20, 100 << 20}
+				items := make([]desktopkit.SelectItem, 0, len(presets)+1)
+				for _, size := range presets {
+					text := fmt.Sprintf("%d MiB", size>>20)
+					switch size {
+					case 0:
+						text = d.tr("禁用（0）")
+					case 100 << 20:
+						text = d.tr("100 MiB（默认）")
+					}
+					items = append(items, desktopkit.SelectItem{Value: strconv.FormatInt(size, 10), Label: text})
+				}
+				current := int64(state.limit)
+				value := strconv.FormatInt(current, 10)
+				if !slices.Contains(presets, current) {
+					items = append(items, desktopkit.SelectItem{Value: value, Label: value + " B"})
+				}
+				k.Select(desktopkit.SelectProps{Label: label, Value: settingsValue(value, func(next string) {
+					if l.busy {
+						return
+					}
+					if size, err := strconv.ParseInt(next, 10, 64); err == nil {
+						cfg := l.config.Config
+						cfg.Sync.CrossNetworkFileMaxBytes = config.Size(size)
+						d.saveLiveConfig(cfg)
+						d.publishView()
+					}
+				}), Items: items, Disabled: state.disabled})
+			}).Key("limit")
+		})
 	})
 }
 
@@ -453,7 +548,7 @@ func (d *viewState) clearHistorySettingsRow(k desktopkit.Kit) {
 	}).Key("clear-history")
 }
 
-func (d *viewState) quickPanelSettings(k desktopkit.Kit) {
+func (d *viewState) groupedSettings(k desktopkit.Kit, page string) {
 	revision := d.viewRevision()
 	ui.DynamicOn(func() bool {
 		revision.Get()
@@ -471,6 +566,12 @@ func (d *viewState) quickPanelSettings(k desktopkit.Kit) {
 					d.publishView()
 				})
 			})
+		}
+		if page == "sync" {
+			render(func(cfg *config.Config, save func()) { d.syncSettings(k, cfg, save) })
+			d.syncFileLimitSettings(k)
+			render(func(cfg *config.Config, save func()) { d.relaySettingsGroup(k, cfg, save) })
+			return
 		}
 		render(func(cfg *config.Config, save func()) { d.quickPanelShortcutSettings(k, cfg, save) })
 		d.quickPanelPositionSettings(k)

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/plugin"
 	"github.com/uniclipboard/unic/plugin/rpc"
 )
@@ -130,7 +131,7 @@ func boundPeer(t *testing.T) (plugin.Plugin, string) {
 	spec := peerExeSpec(t)
 	// Bind is setup for the send and receive tests. Allow for subprocess
 	// scheduling delays on loaded race-test runners.
-	p, _ := start(t, spec, Options{ProcessTimeout: 5 * time.Second}, nil)
+	p, _ := start(t, spec, api.PluginProcessOptions{ProcessTimeout: 5 * time.Second}, nil)
 	if err := p.(plugin.PeerBackend).Bind(context.Background(), testBind()); err != nil {
 		t.Fatal(err)
 	}

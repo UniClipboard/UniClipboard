@@ -1,0 +1,348 @@
+package submission
+
+import (
+	"context"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/engine/internal/content"
+	"github.com/uniclipboard/unic/engine/internal/delivery"
+	"github.com/uniclipboard/unic/engine/internal/fault"
+	"github.com/uniclipboard/unic/engine/internal/observability"
+	"github.com/uniclipboard/unic/engine/internal/operations"
+	"github.com/uniclipboard/unic/engine/internal/plugins"
+	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
+	"github.com/uniclipboard/unic/internal/audit"
+	"github.com/uniclipboard/unic/plugin"
+)
+
+// ActionResult is the commit of the new item (for commit_text) or the validated
+// host intent (for open_url, where HistoryID is empty).
+type ActionResult struct {
+	operations.SubmissionResult
+	Effect *api.ActionEffect `json:"effect,omitempty"`
+}
+
+// ActionTimeout bounds one action execution; tests may shorten it.
+var ActionTimeout = 10 * time.Second
+
+// The declaration stays with the running instance. A submission holds the
+// version it selected, even when another version is published while it runs.
+type pipelineAction struct {
+	*plugins.Action
+	plugin    *plugins.Slot[delivery.Backend]
+	hostOwned bool
+}
+
+func (a pipelineAction) key() string { return string(a.plugin.ID) + "/" + a.ID }
+
+func (a pipelineAction) info() api.ActionInfo {
+	return api.ActionInfo{
+		Key: a.key(), PluginID: a.plugin.ID, ID: a.ID, Title: a.Title, Icon: a.Icon,
+		Accepts: slices.Clone(a.Accepts), Effect: a.Effect, Placements: slices.Clone(a.Placements),
+		PostActions: slices.Clone(a.PostActions), Cue: plugins.CloneCue(a.Cue),
+	}
+}
+
+// actionRun is the part of a submission that produces its content: the work
+// happens inside the idempotent submission record, never before it.
+type actionRun struct {
+	key    string // Fingerprint the request even if the plugin has since stopped.
+	act    *pipelineAction
+	source api.HistoryID
+}
+
+type actionContext struct {
+	*plugins.ActionCall
+	plugins.InvocationSource
+	act *pipelineAction
+	obs func(string, time.Duration)
+}
+
+// Expose only SDK operations. The actor cannot seal a result or release a grant.
+type actionView struct {
+	plugin.ActionContext
+	plugin.ActionSource
+}
+
+func (c *actionContext) Action() string { return c.act.ID }
+
+type actionAudit struct {
+	generation  int64
+	sourceTrace string
+	attemptID   string
+	started     time.Time
+}
+
+func (a *actionAudit) invoke(s *Service, run *actionRun) {
+	if a.sourceTrace == "" {
+		return
+	}
+	a.attemptID = observability.BeginUse(s.obs.Recorder(), a.sourceTrace, audit.StepRecord{
+		Type: audit.StepUseActionInvoked, ActorID: string(run.act.plugin.ID),
+		Meta: &api.AuditStepMeta{ActionKey: run.act.key()},
+	})
+}
+
+func (a *actionAudit) finish(s *Service, run *actionRun, childTrace string, failure *fault.Error) {
+	if a.generation == 0 {
+		return
+	}
+	a.sourceTrace = observability.FinishAction(s.obs.Recorder(), a.generation, a.sourceTrace, audit.StepRecord{
+		ActorID: string(run.act.plugin.ID), AttemptID: a.attemptID, ReasonCode: observability.FailureReason(failure),
+		DurationMs: time.Since(a.started).Milliseconds(),
+		Meta:       &api.AuditStepMeta{ActionKey: run.act.key(), ChildTraceID: childTrace},
+	}, run.act.hostOwned)
+}
+
+func activeActions(list plugins.Slots[delivery.Backend]) func(func(int, pipelineAction) bool) {
+	return func(yield func(int, pipelineAction) bool) {
+		for order, in := range list {
+			for i := range in.Actions {
+				if !yield(order, pipelineAction{Action: &in.Actions[i], plugin: in}) {
+					return
+				}
+			}
+		}
+	}
+}
+
+func (s *Service) pluginOrderSnapshot() plugins.Slots[delivery.Backend] {
+	s.rt.Lock()
+	defer s.rt.Unlock()
+	return s.plugins.Ordered
+}
+
+// ListActions returns the actions that are available, sorted by key.
+func (s *Service) ListActions(ctx context.Context) ([]api.ActionInfo, error) {
+	release, gerr := s.rt.Admit(ctx, lifecycle.AdmitQuery)
+	if gerr != nil {
+		return nil, gerr
+	}
+	defer release()
+	active := s.pluginOrderSnapshot()
+	out := make([]api.ActionInfo, 0)
+	for _, a := range activeActions(active) {
+		out = append(out, a.info())
+	}
+	slices.SortFunc(out, func(a, b api.ActionInfo) int { return strings.Compare(a.Key, b.Key) })
+	return out, nil
+}
+
+// RunAction runs one action on a stored content item and commits the result as a
+// new item (origin "action"). Nothing is written to the system clipboard, the
+// source is unchanged and a failed run leaves nothing behind. The captured
+// processors still annotate the new item.
+func (s *Service) RunAction(ctx context.Context, req api.RunActionRequest) (ActionResult, error) {
+	return s.submitAction(ctx, req, nil)
+}
+
+// PreparePlainTextHistory commits a plain-text result for the host's plain paste
+// command. The host checks for a stored text/plain representation before calling.
+func (s *Service) PreparePlainTextHistory(ctx context.Context, request api.RequestID, source api.HistoryID) (api.HistoryID, error) {
+	builtinText := &plugins.Slot[delivery.Backend]{ID: "builtin.text"}
+	builtinText.Gate = plugins.NewGate()
+	act := &pipelineAction{
+		plugin:    builtinText,
+		hostOwned: true,
+		Action:    &plugins.Action{ID: "plain", Accepts: []string{"text"}, Effect: plugin.ActionEffectCommitText},
+	}
+	result, runErr := s.submitAction(ctx, api.RunActionRequest{RequestID: request, HistoryID: source}, act)
+	return result.HistoryID, runErr
+}
+
+func (s *Service) submitAction(ctx context.Context, req api.RunActionRequest, act *pipelineAction) (ActionResult, error) {
+	release, gerr := s.rt.Admit(ctx, lifecycle.AdmitMutation)
+	if gerr != nil {
+		return ActionResult{}, gerr
+	}
+	defer release()
+	if !ValidExternalID(string(req.RequestID)) || req.HistoryID == "" {
+		return ActionResult{}, fault.New(api.CodeInvalidArgument, "RequestID and HistoryID are required")
+	}
+	if act != nil {
+		req.Key = act.key()
+	}
+	traceCtx := s.obs.InheritTrace(context.Background(), ctx)
+	s.rt.Lock()
+	entry, err := s.admitSubmissionLocked(Lifetime(ctx, req.CancelOnContext), SubmitRequest{
+		RequestID: req.RequestID, action: &actionRun{key: req.Key, act: act, source: req.HistoryID}, traceCtx: traceCtx,
+	})
+	s.rt.Unlock()
+	if err != nil {
+		return ActionResult{}, err
+	}
+	result, waitErr := entry.WaitResult(ctx)
+	out := ActionResult{SubmissionResult: result}
+	if waitErr == nil {
+		out.Effect = operations.CloneEffect(entry.Effect)
+	}
+	return out, waitErr
+}
+
+// Resolve only new work against the current registry under the admission lock.
+func (r *actionRun) resolve(active plugins.Slots[delivery.Backend]) *fault.Error {
+	if r.act != nil {
+		return nil
+	}
+	for _, a := range activeActions(active) {
+		if a.key() == r.key {
+			r.act = &a
+			return nil
+		}
+	}
+	return fault.New(api.CodeNotFound, "no such action")
+}
+
+// produce holds one history reference until the result has been materialized.
+// Only the submission owner can publish it.
+func (r *actionRun) produce(ctx context.Context, s *Service, rec *actionAudit) (*content.Object, *api.ActionEffect, *fault.Error) {
+	src, lerr := s.hist.LoadContent(string(r.source), false)
+	if lerr != nil {
+		return nil, nil, lerr
+	}
+	handle := s.cs.Give(src)
+	defer func() { _ = s.cs.Release(handle.LeaseID) }()
+	rec.sourceTrace = s.obs.HistoryTrace(rec.generation, r.source, src)
+	item := plugins.DescribePipelineItem(s.instance.Next(), src, plugins.PipelineOrigin{Kind: "explicit"})
+	if !slices.Contains(r.act.Accepts, item.Type) {
+		return nil, nil, fault.New(api.CodeUnsupported, "this action does not accept this item")
+	}
+	parts := handle.Content.Parts
+	if !r.act.plugin.OriginalImages {
+		parts = plugins.LegacyParts(parts)
+	}
+	ac := &actionContext{
+		ActionCall: plugins.NewActionCall(r.act.Effect, content.RepresentationLimit(content.MimeText), len(parts)),
+		act:        r.act,
+		obs:        s.obs.RecordPluginExec,
+	}
+	ac.InvocationSource = plugins.InvocationSource{
+		Meta:   plugins.PluginItem(item, r.act.plugin.OriginalImages),
+		Desc:   parts,
+		Lease:  handle.LeaseID,
+		Grants: &ac.Source,
+	}
+	ac.Store.Store(s.cs)
+	defer ac.Store.Store(nil)
+	result, failure := r.execute(ctx, ac, rec, s)
+	if failure != nil {
+		return nil, nil, failure
+	}
+	switch result.Kind {
+	case plugin.ActionEffectOpenURL:
+		return nil, &api.ActionEffect{Kind: result.Kind, URL: result.Value}, nil
+	case plugin.ActionEffectNotify:
+		return nil, &api.ActionEffect{Kind: result.Kind, Notice: result.Value}, nil
+	case plugin.ActionEffectExportFile:
+		id := parts[result.File.PartIndex].ID
+		index := slices.IndexFunc(src.Parts, func(p *content.Part) bool { return p.Desc.ID == id })
+		export := &api.ActionExportFile{HistoryID: r.source, PartIndex: index, SuggestedName: result.File.SuggestedName, MIME: result.File.MIME}
+		return nil, &api.ActionEffect{Kind: result.Kind, Export: export}, nil
+	default:
+		imported, err := s.importActionText(ctx, result.Value)
+		return imported, nil, err
+	}
+}
+
+// The same deadline covers waiting, actor execution and source readers.
+// Leaving the gate revokes outstanding reads before any result is imported.
+func (r *actionRun) execute(ctx context.Context, ac *actionContext, rec *actionAudit, s *Service) (plugins.Result, *fault.Error) {
+	timeout := time.Duration(r.act.TimeoutMS) * time.Millisecond
+	if timeout == 0 {
+		timeout = ActionTimeout
+	}
+	call, release := r.act.plugin.Gate.Enter(ctx, timeout)
+	if release == nil {
+		if ctx.Err() != nil {
+			return plugins.Result{}, fault.Context(ctx.Err())
+		}
+		return plugins.Result{}, fault.New(api.CodeTimeout, "the action's plugin is busy")
+	}
+	defer release()
+	ac.Ctx = call
+	rec.invoke(s, r)
+	runErr := plugins.Invoke(call, runActor, ac)
+	result, failure := ac.Finish(call, runErr)
+	if ctx.Err() != nil {
+		return plugins.Result{}, fault.Context(ctx.Err())
+	}
+	if failure != nil {
+		return plugins.Result{}, fault.As(failure)
+	}
+	return result, nil
+}
+
+func runActor(ctx context.Context, c *actionContext) error {
+	if c.act.hostOwned {
+		return c.SetText(c.Meta.Text)
+	}
+	owner := c.act.plugin
+	started := time.Now()
+	err := owner.Plugin.(plugin.Actor).Run(ctx, actionView{c, c})
+	if c.obs != nil {
+		c.obs(string(owner.ID), time.Since(started))
+	}
+	return err
+}
+
+func (s *Service) importActionText(ctx context.Context, text string) (*content.Object, *fault.Error) {
+	h, err := s.ImportContent(ctx, api.ContentInput{Representations: []api.RepresentationInput{{
+		MIME: content.MimeText, Reader: strings.NewReader(text), Size: int64(len(text)),
+	}}})
+	if err != nil {
+		return nil, fault.As(err)
+	}
+	defer func() { _ = s.cs.Release(h.LeaseID) }()
+	return s.cs.Lookup(h.LeaseID, true)
+}
+
+// ResolveHistoryOpenPath returns the existing absolute local file or directory
+// path backing a stored history item for host-owned Quick Open.
+func (s *Service) ResolveHistoryOpenPath(ctx context.Context, id api.HistoryID) (string, error) {
+	release, gerr := s.rt.Admit(ctx, lifecycle.AdmitQuery)
+	if gerr != nil {
+		return "", gerr
+	}
+	defer release()
+	if id == "" {
+		return "", fault.New(api.CodeInvalidArgument, "HistoryID is required")
+	}
+	src, lerr := s.hist.LoadContent(string(id), false)
+	if lerr != nil {
+		return "", lerr
+	}
+	defer s.cs.Drop(src)
+	p := resolveContentOpenPath(src)
+	if p == "" {
+		return "", fault.New(api.CodeUnavailable, "source file or directory is not available on disk")
+	}
+	return filepath.Clean(p), nil
+}
+
+func resolveContentOpenPath(src *content.Object) string {
+	if src == nil {
+		return ""
+	}
+	treePath := src.FirstDirectoryPath()
+	if treePath != "" && filepath.IsAbs(treePath) {
+		return treePath
+	}
+	for _, p := range src.Parts {
+		if len(p.TreeRoots) > 0 && filepath.IsAbs(p.TreeRoots[0]) {
+			return p.TreeRoots[0]
+		}
+		if p.Path != "" && filepath.IsAbs(p.Path) {
+			return p.Path
+		}
+		if ps, ok := p.Source.(api.PersistentFileSource); ok {
+			if ref := ps.PersistentRef(); ref != "" && filepath.IsAbs(ref) {
+				return ref
+			}
+		}
+	}
+	return ""
+}

@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/clipboardintegration"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -179,7 +179,7 @@ func TestPanelClipboardProtocolAndFileLease(t *testing.T) {
 	nextGrant = api.PanelApplyGrant{
 		ServiceID: "svc-1",
 		Epoch:     "ep-1",
-		Token:     engine.ApplyToken("tok-1"),
+		Token:     engineapi.ApplyToken("tok-1"),
 		Snapshot:  clip.Snapshot{Parts: []clip.Part{{Format: clip.Text, Data: []byte("expected")}}},
 	}
 	mu.Unlock()
@@ -216,7 +216,7 @@ func TestPanelClipboardProtocolAndFileLease(t *testing.T) {
 	nextGrant = api.PanelApplyGrant{
 		ServiceID: "svc-1",
 		Epoch:     "ep-1",
-		Token:     engine.ApplyToken("tok-file"),
+		Token:     engineapi.ApplyToken("tok-file"),
 		Snapshot:  fileSnap,
 		HasFiles:  true,
 	}
@@ -255,7 +255,7 @@ func TestPanelClipboardProtocolAndFileLease(t *testing.T) {
 		time.Sleep(15 * time.Millisecond)
 	}
 	mu.Lock()
-	if len(releases) != 1 || releases[0].Token != engine.ApplyToken("tok-file") {
+	if len(releases) != 1 || releases[0].Token != engineapi.ApplyToken("tok-file") {
 		t.Fatalf("expected 1 release for tok-file, got %+v", releases)
 	}
 	mu.Unlock()
@@ -291,7 +291,7 @@ func TestPanelClipboardReadFailureKeepsHoldAndReleaseRetriesOnClose(t *testing.T
 		_ = json.NewEncoder(w).Encode(api.PanelApplyGrant{
 			ServiceID: "svc-1",
 			Epoch:     "ep-1",
-			Token:     engine.ApplyToken("tok-retry"),
+			Token:     engineapi.ApplyToken("tok-retry"),
 			Snapshot:  fileSnap,
 			HasFiles:  true,
 		})

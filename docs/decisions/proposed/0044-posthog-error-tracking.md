@@ -61,7 +61,7 @@
 
 - **禁止上报原始 `err.Error()` 或任意 `panic(string)` 自由文本**：
   - `ExceptionItem.Type` 仅使用固定错误分类/类型名（如 `runtime.Panic`、`engine.InvariantViolation`、`js.TypeError`、`ios.MetricKitCrash`）。
-  - `ExceptionItem.Value` 仅允许白名单前缀的 Go 运行时错误（如 `runtime error: invalid memory address or nil pointer dereference`、`index out of range`、`slice bounds out of range`、`send on closed channel`、`concurrent map writes` 等）或有限 `engine.Code`；其余未知字符串一律替换为 `"redacted"`，保留调用栈用于定位。
+  - `ExceptionItem.Value` 仅允许白名单前缀的 Go 运行时错误（如 `runtime error: invalid memory address or nil pointer dereference`、`index out of range`、`slice bounds out of range`、`send on closed channel`、`concurrent map writes` 等）或有限 `api.Code`；其余未知字符串一律替换为 `"redacted"`，保留调用栈用于定位。
 - **栈帧路径二次清洗**：尽管发布构建启用 `-trimpath`，`observability` 在导出前仍对每个 `StackFrame.Filename` 做路径清洗，剥离任何本地文件系统绝对路径前缀（`/Users/...`、`/home/...`、`C:\Users\...` 等），仅保留模块相对路径或文件名。
 - **崩溃文件清理**：所有待补报崩溃文件均设单文件体积上限与最大保留数量；在停用遥测时同步清理未上报的 pending 崩溃文件，确保停用后不补发停用前的记录。
 

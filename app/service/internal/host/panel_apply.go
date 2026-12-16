@@ -5,11 +5,13 @@ import (
 	"errors"
 	"io"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/engine/api/directory"
 	"github.com/uniclipboard/unic/internal/clip"
-	"github.com/uniclipboard/unic/internal/directory"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
 	"github.com/uniclipboard/unic/internal/servicelifecycle"
@@ -21,10 +23,10 @@ type panelApplyTx struct {
 	serviceID       string
 	requestID       string
 	historyID       string
-	contentID       engine.ContentID
-	token           engine.ApplyToken
-	lease           engine.LeaseID
-	syncLease       engine.LeaseID
+	contentID       engineapi.ContentID
+	token           engineapi.ApplyToken
+	lease           engineapi.LeaseID
+	syncLease       engineapi.LeaseID
 	epoch           string
 	userRestore     bool
 	hasFiles        bool
@@ -40,7 +42,7 @@ type panelRestoreRecord struct {
 	at        time.Time
 	inFlight  bool
 	done      chan struct{}
-	result    engine.RestoreSyncResult
+	result    engineapi.RestoreSyncResult
 	err       error
 }
 
@@ -66,7 +68,7 @@ func (a *adapterState) retainPanelHeldLocked(tx *panelApplyTx) {
 	}
 }
 
-func (a *adapterState) shouldSuppressPostPanelObserveLocked(lease engine.LeaseID) bool {
+func (a *adapterState) shouldSuppressPostPanelObserveLocked(lease engineapi.LeaseID) bool {
 	if lease == "" {
 		return true
 	}
@@ -100,9 +102,9 @@ func (a *adapterState) abortPanelTxLocked(errorCode string) {
 	}
 	a.panelTx = nil
 	a.cancelPanelRestoreLocked(tx.requestID)
-	_ = a.n.e.ReportApplyResult(context.Background(), engine.ApplyResult{
+	_ = a.n.e.ReportApplyResult(context.Background(), engineapi.ApplyResult{
 		Token:     tx.token,
-		Outcome:   engine.ApplyOutcomeFailed,
+		Outcome:   engineapi.ApplyOutcomeFailed,
 		ErrorCode: errorCode,
 	})
 	if tx.hasFiles && tx.lease != "" {
@@ -117,9 +119,9 @@ func (a *adapterState) abortPanelTxLocked(errorCode string) {
 		_ = a.n.e.ReleaseContent(context.Background(), tx.syncLease)
 	}
 	if a.session == "" {
-		_ = a.n.e.UpdateHostCapabilities(context.Background(), engine.HostCapabilities{
-			Observe: engine.AbilityUnavailable,
-			Apply:   engine.AbilityUnavailable,
+		_ = a.n.e.UpdateHostCapabilities(context.Background(), engineapi.HostCapabilities{
+			Observe: engineapi.AbilityUnavailable,
+			Apply:   engineapi.AbilityUnavailable,
 		})
 	}
 	close(tx.done)
@@ -162,7 +164,7 @@ func (a *adapterState) waitPanelClearLocked(ctx context.Context) error {
 		case <-ctx.Done():
 			timer.Stop()
 			a.mu.Lock()
-			return adapterError(engine.CodeTimeout)
+			return adapterError(engineapi.CodeTimeout)
 		}
 		a.mu.Lock()
 	}
@@ -245,7 +247,7 @@ func canonicalDir(p string) string {
 	return filepath.Clean(abs)
 }
 
-func (n *Node) importPanelSnap(ctx context.Context, s *clip.Snapshot) (engine.LeaseID, engine.ContentID, error) {
+func (n *Node) importPanelSnap(ctx context.Context, s *clip.Snapshot) (engineapi.LeaseID, engineapi.ContentID, error) {
 	if s == nil || s.Empty() {
 		return "", "", nil
 	}
@@ -258,7 +260,7 @@ func (n *Node) importPanelSnap(ctx context.Context, s *clip.Snapshot) (engine.Le
 		var ee *engine.Error
 		if errors.As(err, &ee) {
 			switch ee.Code {
-			case engine.CodeLimitExceeded, engine.CodeUnsupported, engine.CodeInvalidArgument, engine.CodeSourceChanged:
+			case engineapi.CodeLimitExceeded, engineapi.CodeUnsupported, engineapi.CodeInvalidArgument, engineapi.CodeSourceChanged:
 				return "", "", nil
 			}
 		}
@@ -267,7 +269,7 @@ func (n *Node) importPanelSnap(ctx context.Context, s *clip.Snapshot) (engine.Le
 	return h.LeaseID, h.Content.ID, nil
 }
 
-func (n *Node) snapshotOfTicket(ctx context.Context, tk engine.ApplyTicket) (s clip.Snapshot, hasFiles bool, err error) {
+func (n *Node) snapshotOfTicket(ctx context.Context, tk engineapi.ApplyTicket) (s clip.Snapshot, hasFiles bool, err error) {
 	h, err := n.e.RetainContent(ctx, tk.ContentID)
 	if err != nil {
 		return s, false, err
@@ -275,32 +277,12 @@ func (n *Node) snapshotOfTicket(ctx context.Context, tk engine.ApplyTicket) (s c
 	defer func() { _ = n.e.ReleaseContent(context.Background(), h.LeaseID) }()
 	for _, p := range h.Content.Parts {
 		if p.MIME == directory.MIME {
-			var paths []string
-			refs, rerr := n.e.DirectoryReferences(ctx, tk.LeaseID)
-			if rerr != nil {
-				return s, false, rerr
-			}
-			for _, ref := range refs {
-				path, perr := desktopFilePath(ref)
-				if perr != nil {
-					return s, false, perr
-				}
-				paths = append(paths, path)
-			}
-			if len(paths) == 0 {
-				paths, err = n.e.DirectoryPaths(ctx, tk.LeaseID)
-				if err != nil {
-					return s, false, err
-				}
-			}
-			for _, path := range paths {
-				s.Files = append(s.Files, clip.File{Name: filepath.Base(path), Path: path})
-			}
-			return s, true, nil
+			s.Files, err = n.directoryFiles(ctx, tk.LeaseID)
+			return s, err == nil, err
 		}
 	}
 	for _, p := range h.Content.Parts {
-		if p.Kind != engine.PartFile {
+		if p.Kind != engineapi.PartFile {
 			continue
 		}
 		var path string
@@ -334,6 +316,31 @@ func (n *Node) snapshotOfTicket(ctx context.Context, tk engine.ApplyTicket) (s c
 		s.Parts = append(s.Parts, clip.Part{Format: p.MIME, Data: data})
 	}
 	return s, false, nil
+}
+
+func (n *Node) directoryFiles(ctx context.Context, lease engineapi.LeaseID) (files []clip.File, err error) {
+	var filePaths []string
+	refs, rerr := n.e.DirectoryReferences(ctx, lease)
+	if rerr != nil {
+		return nil, rerr
+	}
+	for _, ref := range refs {
+		path, perr := desktopFilePath(ref)
+		if perr != nil {
+			return nil, perr
+		}
+		filePaths = append(filePaths, path)
+	}
+	if len(filePaths) == 0 {
+		filePaths, err = n.e.DirectoryPaths(ctx, lease)
+		if err != nil {
+			return nil, err
+		}
+	}
+	for _, path := range filePaths {
+		files = append(files, clip.File{Name: filepath.Base(path), Path: path})
+	}
+	return files, nil
 }
 
 func (a *adapterState) prunePanelRestoresLocked(now time.Time) {
@@ -405,12 +412,12 @@ func (n *Node) PanelApplyBegin(ctx context.Context, req api.PanelApplyBeginReque
 		return out, &api.Error{Status: 400, Reason: "invalid_argument", Message: "local_only cannot be combined with plain"}
 	}
 
-	targetHistoryID := engine.HistoryID(req.HistoryID)
+	targetHistoryID := engineapi.HistoryID(req.HistoryID)
 	if req.Plain {
 		if err := n.checkPlainTextHistory(ctx, targetHistoryID); err != nil {
 			return out, err
 		}
-		targetHistoryID, err = n.e.PreparePlainTextHistory(ctx, engine.RequestID("panel-plain-"+req.RequestID), targetHistoryID)
+		targetHistoryID, err = n.e.PreparePlainTextHistory(ctx, engineapi.RequestID("panel-plain-"+req.RequestID), targetHistoryID)
 		if err != nil {
 			return out, apiErr(err, false)
 		}
@@ -466,20 +473,20 @@ func (n *Node) PanelApplyBegin(ctx context.Context, req api.PanelApplyBeginReque
 		expectedSeq = a.lastEngineSeq
 		observerSession = a.session
 	} else {
-		if err := n.e.UpdateHostCapabilities(ctx, engine.HostCapabilities{
+		if err := n.e.UpdateHostCapabilities(ctx, engineapi.HostCapabilities{
 			WriteFormats: []string{engine.MimeText, engine.MimeHTML, engine.MimePNG},
 			WriteFiles:   true,
-			Observe:      engine.AbilityUnavailable,
-			Apply:        engine.AbilityAvailable,
+			Observe:      engineapi.AbilityUnavailable,
+			Apply:        engineapi.AbilityAvailable,
 		}); err != nil {
 			releaseRestoreOnErr()
 			return out, apiErr(err, false)
 		}
 		restoreCaps := func() {
 			if a.session == "" {
-				_ = n.e.UpdateHostCapabilities(context.Background(), engine.HostCapabilities{
-					Observe: engine.AbilityUnavailable,
-					Apply:   engine.AbilityUnavailable,
+				_ = n.e.UpdateHostCapabilities(context.Background(), engineapi.HostCapabilities{
+					Observe: engineapi.AbilityUnavailable,
+					Apply:   engineapi.AbilityUnavailable,
 				})
 			}
 		}
@@ -490,10 +497,10 @@ func (n *Node) PanelApplyBegin(ctx context.Context, req api.PanelApplyBeginReque
 			return out, apiErr(ierr, false)
 		}
 		ep = "panel-" + randomID()
-		_, oerr := n.e.ObserveClipboard(ctx, engine.Observation{
+		_, oerr := n.e.ObserveClipboard(ctx, engineapi.Observation{
 			Epoch:    ep,
 			Sequence: 1,
-			Mode:     engine.ObserveBaseline,
+			Mode:     engineapi.ObserveBaseline,
 			LeaseID:  beforeLease,
 		})
 		if beforeLease != "" {
@@ -511,7 +518,7 @@ func (n *Node) PanelApplyBegin(ctx context.Context, req api.PanelApplyBeginReque
 		expectedSeq = 1
 	}
 
-	tk, berr := n.e.BeginApplyHistory(ctx, engine.ApplyHistoryRequest{
+	tk, berr := n.e.BeginApplyHistory(ctx, engineapi.ApplyHistoryRequest{
 		HistoryID:        targetHistoryID,
 		UserRestore:      userRestore,
 		ExpectedEpoch:    ep,
@@ -519,25 +526,25 @@ func (n *Node) PanelApplyBegin(ctx context.Context, req api.PanelApplyBeginReque
 	})
 	if berr != nil {
 		if !withObserver && a.session == "" {
-			_ = n.e.UpdateHostCapabilities(context.Background(), engine.HostCapabilities{
-				Observe: engine.AbilityUnavailable,
-				Apply:   engine.AbilityUnavailable,
+			_ = n.e.UpdateHostCapabilities(context.Background(), engineapi.HostCapabilities{
+				Observe: engineapi.AbilityUnavailable,
+				Apply:   engineapi.AbilityUnavailable,
 			})
 		}
 		releaseRestoreOnErr()
 		return out, apiErr(berr, false)
 	}
 
-	var syncLease engine.LeaseID
+	var syncLease engineapi.LeaseID
 	if userRestore {
 		held, rerr := n.e.RetainContent(ctx, tk.ContentID)
 		if rerr != nil {
-			_ = n.e.ReportApplyResult(context.Background(), engine.ApplyResult{Token: tk.Token, Outcome: engine.ApplyOutcomeFailed, ErrorCode: "unavailable"})
+			_ = n.e.ReportApplyResult(context.Background(), engineapi.ApplyResult{Token: tk.Token, Outcome: engineapi.ApplyOutcomeFailed, ErrorCode: "unavailable"})
 			_ = n.e.ReleaseContent(context.Background(), tk.LeaseID)
 			if !withObserver && a.session == "" {
-				_ = n.e.UpdateHostCapabilities(context.Background(), engine.HostCapabilities{
-					Observe: engine.AbilityUnavailable,
-					Apply:   engine.AbilityUnavailable,
+				_ = n.e.UpdateHostCapabilities(context.Background(), engineapi.HostCapabilities{
+					Observe: engineapi.AbilityUnavailable,
+					Apply:   engineapi.AbilityUnavailable,
 				})
 			}
 			releaseRestoreOnErr()
@@ -548,15 +555,15 @@ func (n *Node) PanelApplyBegin(ctx context.Context, req api.PanelApplyBeginReque
 
 	snap, hasFiles, serr := n.snapshotOfTicket(ctx, tk)
 	if serr != nil {
-		_ = n.e.ReportApplyResult(context.Background(), engine.ApplyResult{Token: tk.Token, Outcome: engine.ApplyOutcomeFailed, ErrorCode: "unavailable"})
+		_ = n.e.ReportApplyResult(context.Background(), engineapi.ApplyResult{Token: tk.Token, Outcome: engineapi.ApplyOutcomeFailed, ErrorCode: "unavailable"})
 		_ = n.e.ReleaseContent(context.Background(), tk.LeaseID)
 		if syncLease != "" {
 			_ = n.e.ReleaseContent(context.Background(), syncLease)
 		}
 		if !withObserver && a.session == "" {
-			_ = n.e.UpdateHostCapabilities(context.Background(), engine.HostCapabilities{
-				Observe: engine.AbilityUnavailable,
-				Apply:   engine.AbilityUnavailable,
+			_ = n.e.UpdateHostCapabilities(context.Background(), engineapi.HostCapabilities{
+				Observe: engineapi.AbilityUnavailable,
+				Apply:   engineapi.AbilityUnavailable,
 			})
 		}
 		releaseRestoreOnErr()
@@ -624,9 +631,9 @@ func (n *Node) PanelApplyComplete(ctx context.Context, req api.PanelApplyComplet
 
 	finishTx := func() {
 		if a.session == "" {
-			_ = n.e.UpdateHostCapabilities(context.Background(), engine.HostCapabilities{
-				Observe: engine.AbilityUnavailable,
-				Apply:   engine.AbilityUnavailable,
+			_ = n.e.UpdateHostCapabilities(context.Background(), engineapi.HostCapabilities{
+				Observe: engineapi.AbilityUnavailable,
+				Apply:   engineapi.AbilityUnavailable,
 			})
 		}
 		close(tx.done)
@@ -639,9 +646,9 @@ func (n *Node) PanelApplyComplete(ctx context.Context, req api.PanelApplyComplet
 			code = "write_failed"
 		}
 		a.cancelPanelRestoreLocked(tx.requestID)
-		_ = n.e.ReportApplyResult(ctx, engine.ApplyResult{
+		_ = n.e.ReportApplyResult(ctx, engineapi.ApplyResult{
 			Token:     tx.token,
-			Outcome:   engine.ApplyOutcomeFailed,
+			Outcome:   engineapi.ApplyOutcomeFailed,
 			ErrorCode: code,
 		})
 		if tx.lease != "" {
@@ -659,9 +666,9 @@ func (n *Node) PanelApplyComplete(ctx context.Context, req api.PanelApplyComplet
 	baseLease, baseContent, ierr := n.importPanelSnap(ctx, req.ReadBack)
 	if ierr != nil {
 		a.cancelPanelRestoreLocked(tx.requestID)
-		_ = n.e.ReportApplyResult(context.Background(), engine.ApplyResult{
+		_ = n.e.ReportApplyResult(context.Background(), engineapi.ApplyResult{
 			Token:     tx.token,
-			Outcome:   engine.ApplyOutcomeFailed,
+			Outcome:   engineapi.ApplyOutcomeFailed,
 			ErrorCode: "unavailable",
 		})
 		if tx.hasFiles && tx.lease != "" {
@@ -682,13 +689,20 @@ func (n *Node) PanelApplyComplete(ctx context.Context, req api.PanelApplyComplet
 		}
 	}()
 
+	// Match the Windows observer's stable sequence so the first poll
+	// after a verified panel write does not submit it as a new copy.
+	var copyID string
+	if runtime.GOOS == "windows" && req.ReadBack != nil {
+		copyID = req.ReadBack.CopyID
+	}
 	nextSeq := a.lastEngineSeq + 1
-	rerr := n.e.ReportApplyResult(ctx, engine.ApplyResult{
+	rerr := n.e.ReportApplyResult(ctx, engineapi.ApplyResult{
 		Token:           tx.token,
-		Outcome:         engine.ApplyOutcomeApplied,
+		Outcome:         engineapi.ApplyOutcomeApplied,
 		BaselineLeaseID: baseLease,
 		Epoch:           tx.epoch,
 		Sequence:        nextSeq,
+		CopyID:          copyID,
 	})
 	if rerr != nil {
 		a.cancelPanelRestoreLocked(tx.requestID)
@@ -746,11 +760,11 @@ func (n *Node) PanelApplyComplete(ctx context.Context, req api.PanelApplyComplet
 				_ = n.e.ReleaseContent(context.Background(), tx.syncLease)
 			}
 		}()
-		res := engine.RestoreSyncResult{LocalApplied: true, SyncDisposition: engine.SyncNotRequested}
+		res := engineapi.RestoreSyncResult{LocalApplied: true, SyncDisposition: engineapi.SyncNotRequested}
 		synced, serr := n.e.SyncRestoredHistory(ctx, tx.token, tx.syncLease)
 		if serr != nil {
-			res.SyncDisposition = engine.SyncFailed
-			res.SyncError = &engine.Error{Code: engine.CodeUnavailable, Message: "local restore succeeded; sync could not start"}
+			res.SyncDisposition = engineapi.SyncFailed
+			res.SyncError = &engineapi.SyncError{Code: engineapi.CodeUnavailable, Message: "local restore succeeded; sync could not start"}
 		} else {
 			res = synced
 		}

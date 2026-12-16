@@ -22,6 +22,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/lifecycle"
 	"github.com/uniclipboard/unic/app/desktop/internal/setupflow"
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/climigration"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -183,14 +184,14 @@ func scenarioFirstInstallSetup(t *testing.T) {
 			if sourceErr != nil {
 				return sourceErr
 			}
-			req := engine.HistoryImportRequest{Source: src.ID(), RecordID: r.ID, CreatedAtMs: r.CreatedAtMs, UpdatedAtMs: r.UpdatedAtMs}
+			req := engineapi.HistoryImportRequest{Source: src.ID(), RecordID: r.ID, CreatedAtMs: r.CreatedAtMs, UpdatedAtMs: r.UpdatedAtMs}
 			for _, part := range r.Parts {
 				reader, err := part.Open()
 				if err != nil {
 					return err
 				}
 				defer func() { must(t, reader.Close()) }()
-				req.Content.Representations = append(req.Content.Representations, engine.RepresentationInput{MIME: part.MIME, Size: part.Size, Reader: reader})
+				req.Content.Representations = append(req.Content.Representations, engineapi.RepresentationInput{MIME: part.MIME, Size: part.Size, Reader: reader})
 			}
 			_, err := e.ImportHistory(ctx, req)
 			return err

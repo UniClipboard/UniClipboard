@@ -18,7 +18,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/cue"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/demoapi"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/plugin"
 )
@@ -318,7 +318,7 @@ func TestLiveProductionParityHelpers(t *testing.T) {
 	//    and generates prospective count queries.
 	d := newFixtureDesktop(t, "history", "light")
 	d.live = &liveState{
-		catalogue: map[string][]engine.HistorySearchCandidate{
+		catalogue: map[string][]engineapi.HistorySearchCandidate{
 			"source": {
 				{Value: "local", Label: "本机"},
 				{Value: "external", Label: "外部来源"},

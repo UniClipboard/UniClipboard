@@ -25,6 +25,7 @@ import (
 	_ "golang.org/x/image/webp"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/sqldb"
 	"github.com/uniclipboard/unic/internal/v1migration"
 	"github.com/uniclipboard/unic/internal/wire"
@@ -465,7 +466,7 @@ func (s *Source) Run(ctx context.Context, opts v1migration.RunOptions) (report v
 				return ctx.Err()
 			}
 			var ee *engine.Error
-			if errors.As(err, &ee) && (ee.Code == engine.CodeUnavailable || ee.Code == engine.CodeResourceExhausted) {
+			if errors.As(err, &ee) && (ee.Code == engineapi.CodeUnavailable || ee.Code == engineapi.CodeResourceExhausted) {
 				return err
 			}
 			report.Failed++
@@ -1088,8 +1089,8 @@ func (p recordPart) open() (io.ReadCloser, error) {
 	return f, nil
 }
 
-func (r *record) importRequest(source string) (engine.HistoryImportRequest, []io.Closer, error) {
-	req := engine.HistoryImportRequest{
+func (r *record) importRequest(source string) (engineapi.HistoryImportRequest, []io.Closer, error) {
+	req := engineapi.HistoryImportRequest{
 		Source:      source,
 		RecordID:    r.ID,
 		CreatedAtMs: r.CreatedAtMs,
@@ -1104,13 +1105,13 @@ func (r *record) importRequest(source string) (engine.HistoryImportRequest, []io
 		}
 		closers = append(closers, reader)
 		if p.Name == "" {
-			req.Content.Representations = append(req.Content.Representations, engine.RepresentationInput{
+			req.Content.Representations = append(req.Content.Representations, engineapi.RepresentationInput{
 				MIME:   p.MIME,
 				Size:   p.Size,
 				Reader: reader,
 			})
 		} else {
-			req.Content.Files = append(req.Content.Files, engine.FileInput{
+			req.Content.Files = append(req.Content.Files, engineapi.FileInput{
 				Name:   p.Name,
 				MIME:   p.MIME,
 				Size:   p.Size,
@@ -1121,13 +1122,13 @@ func (r *record) importRequest(source string) (engine.HistoryImportRequest, []io
 	return req, closers, nil
 }
 
-func repairMissingTags(ctx context.Context, target *engine.Engine, id engine.HistoryID, wantTags []string, report *v1migration.Report) error {
+func repairMissingTags(ctx context.Context, target *engine.Engine, id engineapi.HistoryID, wantTags []string, report *v1migration.Report) error {
 	if len(wantTags) == 0 {
 		return nil
 	}
 	item, err := target.GetItem(ctx, id)
 	var ee *engine.Error
-	if errors.As(err, &ee) && ee.Code == engine.CodeNotFound {
+	if errors.As(err, &ee) && ee.Code == engineapi.CodeNotFound {
 		return nil
 	}
 	if err != nil {
@@ -1150,7 +1151,7 @@ func repairMissingTags(ctx context.Context, target *engine.Engine, id engine.His
 	merged := append(slices.Clone(item.Tags), wantTags...)
 	slices.Sort(merged)
 	merged = slices.Compact(merged)
-	if _, err := target.UpdateItem(ctx, engine.UpdateItemRequest{
+	if _, err := target.UpdateItem(ctx, engineapi.UpdateItemRequest{
 		ID:               id,
 		ExpectedRevision: item.Revision,
 		Tags:             &merged,
@@ -1161,7 +1162,7 @@ func repairMissingTags(ctx context.Context, target *engine.Engine, id engine.His
 	return nil
 }
 
-func verifyRecord(ctx context.Context, e *engine.Engine, id engine.HistoryID, r *record) error {
+func verifyRecord(ctx context.Context, e *engine.Engine, id engineapi.HistoryID, r *record) error {
 	item, err := e.GetItem(ctx, id)
 	if err != nil {
 		return err

@@ -11,6 +11,7 @@ import (
 	"github.com/fsnotify/fsnotify"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/cloudauth"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
@@ -99,7 +100,7 @@ func newCloudRelayController(n *Node, dir string, cfgMgr *config.Manager) *cloud
 	return c
 }
 
-// AccessKey implements engine.RelayAuthProvider.
+// AccessKey implements engineapi.RelayAuthProvider.
 func (c *cloudRelayController) AccessKey(origin string) (string, bool) {
 	if c == nil || c.mgr == nil || c.n == nil || c.n.cfg == nil {
 		return "", false
@@ -146,7 +147,7 @@ func (c *cloudRelayController) AccessKey(origin string) (string, bool) {
 	return "", false
 }
 
-// OnUnauthorized implements engine.RelayAuthProvider.
+// OnUnauthorized implements engineapi.RelayAuthProvider.
 func (c *cloudRelayController) OnUnauthorized(ctx context.Context, origin, rejectedKey string) bool {
 	if c == nil || c.mgr == nil || c.n == nil || c.n.cfg == nil {
 		return false
@@ -754,4 +755,4 @@ func credChanged(a cloudauth.Session, aOK bool, b cloudauth.Session, bOK bool) b
 	return ac != bc || officialRelayOrigin(a) != officialRelayOrigin(b) || a.EffectiveState() != b.EffectiveState()
 }
 
-var _ engine.RelayAuthProvider = (*cloudRelayController)(nil)
+var _ engineapi.RelayAuthProvider = (*cloudRelayController)(nil)

@@ -16,7 +16,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
@@ -29,17 +29,17 @@ func TestAuditRemoteReceiveTimeline(t *testing.T) {
 		name     string
 		theme    string
 		width    int
-		transfer *engine.AuditReceiveTransfer
+		transfer *engineapi.AuditReceiveTransfer
 		want     []string
 	}{
 		{
 			name:  "mixed",
 			theme: "light",
 			width: 1320,
-			transfer: &engine.AuditReceiveTransfer{
-				Route: string(engine.RouteHybrid), DeliveryMode: string(engine.DeliveryLive),
-				P2P:   &engine.AuditReceivePath{Chunks: &p2pChunks, Bytes: 2048, DurationMs: &p2pTime},
-				Relay: &engine.AuditReceivePath{Chunks: &relayChunks, Bytes: 1024, DurationMs: &relayTime},
+			transfer: &engineapi.AuditReceiveTransfer{
+				Route: string(engineapi.RouteHybrid), DeliveryMode: string(engineapi.DeliveryLive),
+				P2P:   &engineapi.AuditReceivePath{Chunks: &p2pChunks, Bytes: 2048, DurationMs: &p2pTime},
+				Relay: &engineapi.AuditReceivePath{Chunks: &relayChunks, Bytes: 1024, DurationMs: &relayTime},
 			},
 			want: []string{
 				"P2P + 中转", "实时接收", "共 3 块 · 3.0 KB", "分块路径归属汇总",
@@ -51,9 +51,9 @@ func TestAuditRemoteReceiveTimeline(t *testing.T) {
 			name:  "p2p_chunked_dark_narrow",
 			theme: "dark",
 			width: 720,
-			transfer: &engine.AuditReceiveTransfer{
-				Route: string(engine.RouteP2P), DeliveryMode: string(engine.DeliveryLive),
-				P2P: &engine.AuditReceivePath{Chunks: &p2pChunks, Bytes: 2048, DurationMs: &p2pTime},
+			transfer: &engineapi.AuditReceiveTransfer{
+				Route: string(engineapi.RouteP2P), DeliveryMode: string(engineapi.DeliveryLive),
+				P2P: &engineapi.AuditReceivePath{Chunks: &p2pChunks, Bytes: 2048, DurationMs: &p2pTime},
 			},
 			want: []string{
 				"仅 P2P", "实时接收", "共 2 块 · 2.0 KB",
@@ -65,9 +65,9 @@ func TestAuditRemoteReceiveTimeline(t *testing.T) {
 			name:  "ordinary_stream",
 			theme: "light",
 			width: 1320,
-			transfer: &engine.AuditReceiveTransfer{
-				Route: string(engine.RouteP2P), DeliveryMode: string(engine.DeliveryLive),
-				P2P: &engine.AuditReceivePath{Bytes: 512, DurationMs: &p2pTime},
+			transfer: &engineapi.AuditReceiveTransfer{
+				Route: string(engineapi.RouteP2P), DeliveryMode: string(engineapi.DeliveryLive),
+				P2P: &engineapi.AuditReceivePath{Bytes: 512, DurationMs: &p2pTime},
 			},
 			want: []string{
 				"仅 P2P", "普通 P2P 流（未启用分块）",
@@ -78,9 +78,9 @@ func TestAuditRemoteReceiveTimeline(t *testing.T) {
 			name:  "ordinary_stream_udp_direct",
 			theme: "light",
 			width: 1320,
-			transfer: &engine.AuditReceiveTransfer{
-				Route: string(engine.RouteP2P), DeliveryMode: string(engine.DeliveryLive),
-				P2P: &engine.AuditReceivePath{Bytes: 512, DurationMs: &p2pTime, TransportPath: "direct"},
+			transfer: &engineapi.AuditReceiveTransfer{
+				Route: string(engineapi.RouteP2P), DeliveryMode: string(engineapi.DeliveryLive),
+				P2P: &engineapi.AuditReceivePath{Bytes: 512, DurationMs: &p2pTime, TransportPath: "direct"},
 			},
 			want: []string{
 				"仅 P2P（UDP 直连）", "P2P 直连流（UDP，未启用分块）",
@@ -91,9 +91,9 @@ func TestAuditRemoteReceiveTimeline(t *testing.T) {
 			name:  "ordinary_stream_derp_relay",
 			theme: "dark",
 			width: 1320,
-			transfer: &engine.AuditReceiveTransfer{
-				Route: string(engine.RouteP2P), DeliveryMode: string(engine.DeliveryLive),
-				P2P: &engine.AuditReceivePath{Bytes: 512, DurationMs: &p2pTime, TransportPath: "derp"},
+			transfer: &engineapi.AuditReceiveTransfer{
+				Route: string(engineapi.RouteP2P), DeliveryMode: string(engineapi.DeliveryLive),
+				P2P: &engineapi.AuditReceivePath{Bytes: 512, DurationMs: &p2pTime, TransportPath: "derp"},
 			},
 			want: []string{
 				"仅 P2P（DERP 中继）", "P2P 中继流（DERP，未启用分块）",
@@ -104,10 +104,10 @@ func TestAuditRemoteReceiveTimeline(t *testing.T) {
 			name:  "hybrid_with_peer_relay",
 			theme: "light",
 			width: 1320,
-			transfer: &engine.AuditReceiveTransfer{
-				Route: string(engine.RouteHybrid), DeliveryMode: string(engine.DeliveryLive),
-				P2P:   &engine.AuditReceivePath{Chunks: &p2pChunks, Bytes: 2048, DurationMs: &p2pTime, TransportPath: "peer_relay"},
-				Relay: &engine.AuditReceivePath{Chunks: &relayChunks, Bytes: 1024, DurationMs: &relayTime},
+			transfer: &engineapi.AuditReceiveTransfer{
+				Route: string(engineapi.RouteHybrid), DeliveryMode: string(engineapi.DeliveryLive),
+				P2P:   &engineapi.AuditReceivePath{Chunks: &p2pChunks, Bytes: 2048, DurationMs: &p2pTime, TransportPath: "peer_relay"},
+				Relay: &engineapi.AuditReceivePath{Chunks: &relayChunks, Bytes: 1024, DurationMs: &relayTime},
 			},
 			want: []string{
 				"P2P（对等中继）+ 中转", "P2P 接收 · 对等中继", "中转接收",
@@ -117,9 +117,9 @@ func TestAuditRemoteReceiveTimeline(t *testing.T) {
 			name:  "relay_catchup",
 			theme: "light",
 			width: 1320,
-			transfer: &engine.AuditReceiveTransfer{
-				Route: string(engine.RouteRelay), DeliveryMode: string(engine.DeliveryCatchup),
-				Relay: &engine.AuditReceivePath{Chunks: &relayChunks, Bytes: 1024},
+			transfer: &engineapi.AuditReceiveTransfer{
+				Route: string(engineapi.RouteRelay), DeliveryMode: string(engineapi.DeliveryCatchup),
+				Relay: &engineapi.AuditReceivePath{Chunks: &relayChunks, Bytes: 1024},
 			},
 			want: []string{
 				"仅中转", "补收", "共 1 块 · 1.0 KB",
@@ -130,10 +130,10 @@ func TestAuditRemoteReceiveTimeline(t *testing.T) {
 			name:  "high_chunk_count",
 			theme: "dark",
 			width: 1320,
-			transfer: &engine.AuditReceiveTransfer{
-				Route: string(engine.RouteHybrid), DeliveryMode: string(engine.DeliveryLive),
-				P2P:   &engine.AuditReceivePath{Chunks: &manyP2P, Bytes: 14336, DurationMs: &p2pTime},
-				Relay: &engine.AuditReceivePath{Chunks: &manyRelay, Bytes: 6144, DurationMs: &relayTime},
+			transfer: &engineapi.AuditReceiveTransfer{
+				Route: string(engineapi.RouteHybrid), DeliveryMode: string(engineapi.DeliveryLive),
+				P2P:   &engineapi.AuditReceivePath{Chunks: &manyP2P, Bytes: 14336, DurationMs: &p2pTime},
+				Relay: &engineapi.AuditReceivePath{Chunks: &manyRelay, Bytes: 6144, DurationMs: &relayTime},
 			},
 			want: []string{
 				"P2P + 中转", "共 20 块 · 20.0 KB",
@@ -144,10 +144,10 @@ func TestAuditRemoteReceiveTimeline(t *testing.T) {
 			name:  "extreme_skew_1000_chunks",
 			theme: "light",
 			width: 1320,
-			transfer: &engine.AuditReceiveTransfer{
-				Route: string(engine.RouteHybrid), DeliveryMode: string(engine.DeliveryLive),
-				P2P:   &engine.AuditReceivePath{Chunks: &skewP2P, Bytes: 998 * 1024, DurationMs: &p2pTime},
-				Relay: &engine.AuditReceivePath{Chunks: &skewRelay, Bytes: 2 * 1024, DurationMs: &relayTime},
+			transfer: &engineapi.AuditReceiveTransfer{
+				Route: string(engineapi.RouteHybrid), DeliveryMode: string(engineapi.DeliveryLive),
+				P2P:   &engineapi.AuditReceivePath{Chunks: &skewP2P, Bytes: 998 * 1024, DurationMs: &p2pTime},
+				Relay: &engineapi.AuditReceivePath{Chunks: &skewRelay, Bytes: 2 * 1024, DurationMs: &relayTime},
 			},
 			want: []string{
 				"P2P + 中转", "共 1000 块 · 1000.0 KB",
@@ -164,22 +164,22 @@ func TestAuditRemoteReceiveTimeline(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			d := newFixtureDesktop(t, "history", tc.theme)
 			d.page = "audit"
-			trace := engine.AuditTraceSummary{
+			trace := engineapi.AuditTraceSummary{
 				TraceID: "trc_receive", Kind: "copy", Origin: "remote", EntryType: "receive",
 				ContentType: "image", SizeBytes: 3072, Impact: "received",
-				Stages: engine.AuditStageSummary{
+				Stages: engineapi.AuditStageSummary{
 					Capture: "ok", Processing: "ok", Commit: "ok", Sync: "skipped", Use: "unavailable", End: "active",
 				},
 			}
 			d.live.cancel()
 			d.audit.loaded = true
-			d.audit.traces = []engine.AuditTraceSummary{trace}
+			d.audit.traces = []engineapi.AuditTraceSummary{trace}
 			d.audit.selectedID = trace.TraceID
 			d.audit.detailLoadedID = trace.TraceID
 			d.audit.detailOpen = true
-			d.audit.detail = &engine.AuditTraceDetail{Trace: trace, Steps: []engine.AuditStep{{
+			d.audit.detail = &engineapi.AuditTraceDetail{Trace: trace, Steps: []engineapi.AuditStep{{
 				Seq: 1, Stage: "capture", Type: "receive.admitted", Status: "ok", DurationMs: 7310,
-				Meta: &engine.AuditStepMeta{ReceiveTransfer: tc.transfer},
+				Meta: &engineapi.AuditStepMeta{ReceiveTransfer: tc.transfer},
 			}}}
 			tt := ui.NewTesterWith(func() { d.view() }, float32(tc.width), 820, ui.TesterOptions{})
 			t.Cleanup(tt.Close)
@@ -227,42 +227,42 @@ func TestAuditSyncTargetTransportPathPills(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			d := newFixtureDesktop(t, "history", "light")
 			d.page = "audit"
-			trace := engine.AuditTraceSummary{
+			trace := engineapi.AuditTraceSummary{
 				TraceID: "trc_sync", Kind: "copy", Origin: "local_system", EntryType: "observe",
 				ContentType: "text", SizeBytes: 128, Impact: "synced",
-				Stages: engine.AuditStageSummary{
+				Stages: engineapi.AuditStageSummary{
 					Capture: "ok", Processing: "ok", Commit: "ok", Sync: "ok", Use: "unavailable", End: "active",
 				},
 			}
 			d.live.cancel()
 			d.audit.loaded = true
-			d.audit.traces = []engine.AuditTraceSummary{trace}
+			d.audit.traces = []engineapi.AuditTraceSummary{trace}
 			d.audit.selectedID = trace.TraceID
 			d.audit.detailLoadedID = trace.TraceID
 			d.audit.detailOpen = true
-			d.audit.detail = &engine.AuditTraceDetail{
+			d.audit.detail = &engineapi.AuditTraceDetail{
 				Trace: trace,
-				Steps: []engine.AuditStep{
+				Steps: []engineapi.AuditStep{
 					{
 						Seq: 1, Stage: "sync", Type: "sync.target_route", Status: "in_flight",
 						AttemptID: "att_1",
-						Meta: &engine.AuditStepMeta{
+						Meta: &engineapi.AuditStepMeta{
 							TargetID: "dev-1", BackendID: "builtin.tailcat", Route: "p2p", TransportPath: "unknown",
 						},
 					},
 					{
 						Seq: 2, Stage: "sync", Type: "sync.target_result", Status: "ok",
 						AttemptID: "att_1",
-						Meta: &engine.AuditStepMeta{
+						Meta: &engineapi.AuditStepMeta{
 							TargetID: "dev-1", BackendID: "builtin.tailcat", Route: "p2p", TransportPath: tc.transportPath,
 						},
 					},
 				},
-				Attempts: []engine.AuditAttempt{{
+				Attempts: []engineapi.AuditAttempt{{
 					AttemptID:   "att_1",
 					Trigger:     "auto",
 					Disposition: "queued",
-					Targets: []engine.AuditTarget{{
+					Targets: []engineapi.AuditTarget{{
 						TargetID:     "dev-1",
 						TargetKind:   "device",
 						BackendID:    "builtin.tailcat",
@@ -277,7 +277,7 @@ func TestAuditSyncTargetTransportPathPills(t *testing.T) {
 			}
 			if tc.lanFailed {
 				for i := range d.audit.detail.Steps {
-					d.audit.detail.Steps[i].Meta.Route = string(engine.RouteLANDirect)
+					d.audit.detail.Steps[i].Meta.Route = string(engineapi.RouteLANDirect)
 				}
 				result := &d.audit.detail.Steps[1]
 				result.Status = "failed"
@@ -324,13 +324,13 @@ func TestAuditWorkspaceReadOnlyView(t *testing.T) {
 			d := newFixtureDesktop(t, "history", theme)
 			d.live.cancel()
 			d.audit.loaded = true
-			d.audit.availability = engine.AuditAvailability{
+			d.audit.availability = engineapi.AuditAvailability{
 				Status:        "degraded",
 				Degraded:      true,
 				DroppedCount:  3,
 				RetentionDays: 30,
 			}
-			d.audit.traces = []engine.AuditTraceSummary{
+			d.audit.traces = []engineapi.AuditTraceSummary{
 				{
 					TraceID:       "trc_blocked_1",
 					Kind:          "copy",
@@ -343,7 +343,7 @@ func TestAuditWorkspaceReadOnlyView(t *testing.T) {
 					PrimaryReason: "api_token",
 					CreatedMs:     nowMs,
 					UpdatedMs:     nowMs,
-					Stages: engine.AuditStageSummary{
+					Stages: engineapi.AuditStageSummary{
 						Capture:    "ok",
 						Processing: "blocked",
 						Commit:     "blocked",
@@ -364,7 +364,7 @@ func TestAuditWorkspaceReadOnlyView(t *testing.T) {
 					IncompleteReason: "service_restart",
 					CreatedMs:        nowMs - 1000,
 					UpdatedMs:        nowMs - 1000,
-					Stages: engine.AuditStageSummary{
+					Stages: engineapi.AuditStageSummary{
 						Capture:    "ok",
 						Processing: "ok",
 						Commit:     "ok",
@@ -378,15 +378,15 @@ func TestAuditWorkspaceReadOnlyView(t *testing.T) {
 			d.audit.detailLoadedID = "trc_restart_2"
 			d.audit.detailHistoryAvailable = false
 			d.auditModeValue().Set("json")
-			d.audit.detail = &engine.AuditTraceDetail{
+			d.audit.detail = &engineapi.AuditTraceDetail{
 				Trace: d.audit.traces[1],
-				Steps: []engine.AuditStep{
+				Steps: []engineapi.AuditStep{
 					{Seq: 1, Stage: "capture", Type: "capture.admitted", Status: "ok", AtMs: nowMs - 1000, DurationMs: 1},
 					{Seq: 2, Stage: "commit", Type: "commit.stored", Status: "ok", AtMs: nowMs - 995, DurationMs: 2},
 					{Seq: 3, Stage: "sync", Type: "sync.attempt_started", Status: "unknown", AtMs: nowMs - 990, DurationMs: 0, ReasonCode: "service_restart"},
 					{Seq: 4, Stage: "end", Type: "end.history_deleted", Status: "ok", AtMs: nowMs - 500, DurationMs: 0},
 				},
-				Attempts: []engine.AuditAttempt{
+				Attempts: []engineapi.AuditAttempt{
 					{
 						AttemptID:   "att_1",
 						OperationID: "op_1",
@@ -395,7 +395,7 @@ func TestAuditWorkspaceReadOnlyView(t *testing.T) {
 						ReasonCode:  "service_restart",
 						StartedMs:   nowMs - 990,
 						InFlight:    false,
-						Targets: []engine.AuditTarget{
+						Targets: []engineapi.AuditTarget{
 							{
 								TargetID:     "peer-alpha",
 								TargetKind:   "device",
@@ -531,7 +531,7 @@ func scenarioAuditManagement(t *testing.T) {
 	stopRestarted := startLiveDaemon(ctx, t, exe, home)
 	defer stopRestarted()
 	waitLiveService(ctx, t, "Audit Log service restart", serviceReady)
-	retainedAudit, err := client.ListAuditTraces(ctx, engine.AuditListQuery{TraceID: auditClearID})
+	retainedAudit, err := client.ListAuditTraces(ctx, engineapi.AuditListQuery{TraceID: auditClearID})
 	if err != nil || retainedAudit.Availability.RetentionDays != 7 || len(retainedAudit.Traces) != 1 || retainedAudit.Traces[0].TraceID != auditClearID {
 		t.Fatalf("clear receipt or retention missing after restart: %v", err)
 	}
@@ -546,7 +546,7 @@ func checkAuditManagement(t *testing.T, ctx context.Context, desktop *Desktop, c
 		err  error
 	}
 	exports := make(chan exportResult, 1)
-	desktop.SetAuditExporter(func(ctx context.Context, format string, q engine.AuditListQuery) (string, error) {
+	desktop.SetAuditExporter(func(ctx context.Context, format string, q engineapi.AuditListQuery) (string, error) {
 		var output bytes.Buffer
 		err := client.ExportAudit(ctx, format, q, &output)
 		exports <- exportResult{output.Bytes(), err}
@@ -593,7 +593,7 @@ func checkAuditManagement(t *testing.T, ctx context.Context, desktop *Desktop, c
 	if err != nil || len(rows) != 2 || len(rows[1]) != 7 || rows[1][0] != selected {
 		t.Fatalf("CSV export did not contain just the selected trace: %v", err)
 	}
-	var exportedDetail engine.AuditTraceDetail
+	var exportedDetail engineapi.AuditTraceDetail
 	if err := json.Unmarshal([]byte(rows[1][6]), &exportedDetail); err != nil || exportedDetail.Trace.TraceID != selected {
 		t.Fatalf("CSV step evidence missing: %v", err)
 	}
@@ -637,7 +637,7 @@ func TestAuditWorkspacePrototypeVisualParity(t *testing.T) {
 			d := newFixtureDesktop(t, "audit", theme)
 			d.live.cancel()
 			d.audit.loaded = true
-			d.audit.availability = engine.AuditAvailability{
+			d.audit.availability = engineapi.AuditAvailability{
 				Status:        "ok",
 				RetentionDays: 30,
 			}
@@ -648,7 +648,7 @@ func TestAuditWorkspacePrototypeVisualParity(t *testing.T) {
 			d.channels = []externalChannel{
 				{id: "external:wetype", name: "微信输入法"},
 			}
-			d.audit.traces = []engine.AuditTraceSummary{
+			d.audit.traces = []engineapi.AuditTraceSummary{
 				{
 					TraceID:           "trc_89214_abcdef01",
 					Kind:              "copy",
@@ -664,7 +664,7 @@ func TestAuditWorkspacePrototypeVisualParity(t *testing.T) {
 					UpdatedMs:         nowMs - 118000,
 					TargetIDs:         []string{"dev-iphone", "dev-win", "external:wetype"},
 					AttemptCount:      1,
-					Stages: engine.AuditStageSummary{
+					Stages: engineapi.AuditStageSummary{
 						Capture:    "ok",
 						Processing: "ok",
 						Commit:     "ok",
@@ -686,7 +686,7 @@ func TestAuditWorkspacePrototypeVisualParity(t *testing.T) {
 					PrimaryReason: "concealed_type",
 					CreatedMs:     nowMs - 300000,
 					UpdatedMs:     nowMs - 300000,
-					Stages: engine.AuditStageSummary{
+					Stages: engineapi.AuditStageSummary{
 						Capture:    "blocked",
 						Processing: "skipped",
 						Commit:     "skipped",
@@ -708,7 +708,7 @@ func TestAuditWorkspacePrototypeVisualParity(t *testing.T) {
 					PrimaryReason: "api_token",
 					CreatedMs:     nowMs - 3600000,
 					UpdatedMs:     nowMs - 3600000,
-					Stages: engine.AuditStageSummary{
+					Stages: engineapi.AuditStageSummary{
 						Capture:    "ok",
 						Processing: "blocked",
 						Commit:     "ok",
@@ -733,7 +733,7 @@ func TestAuditWorkspacePrototypeVisualParity(t *testing.T) {
 					UpdatedMs:        yestMs,
 					TargetIDs:        []string{"dev-iphone", "dev-win"},
 					AttemptCount:     2,
-					Stages: engine.AuditStageSummary{
+					Stages: engineapi.AuditStageSummary{
 						Capture:    "ok",
 						Processing: "failed",
 						Commit:     "ok",
@@ -746,17 +746,17 @@ func TestAuditWorkspacePrototypeVisualParity(t *testing.T) {
 			d.audit.selectedID = d.audit.traces[0].TraceID
 			d.audit.detailLoadedID = d.audit.traces[0].TraceID
 			d.audit.detailHistoryAvailable = true
-			d.audit.detail = &engine.AuditTraceDetail{
+			d.audit.detail = &engineapi.AuditTraceDetail{
 				Trace: d.audit.traces[0],
-				Steps: []engine.AuditStep{
+				Steps: []engineapi.AuditStep{
 					{Seq: 1, Stage: "capture", Type: "capture.admitted", Status: "ok", AtMs: nowMs - 120000, DurationMs: 2},
-					{Seq: 2, Stage: "processing", Type: "processor.guard", Status: "ok", AtMs: nowMs - 119998, DurationMs: 1, ActorID: "builtin.security", Meta: &engine.AuditStepMeta{Persist: &boolTrue, Sync: &boolTrue}},
-					{Seq: 3, Stage: "processing", Type: "processor.annotate", Status: "ok", AtMs: nowMs - 119997, DurationMs: 3, ActorID: "builtin.classify", Meta: &engine.AuditStepMeta{AddedTags: []string{"#截图", "#图片"}}},
+					{Seq: 2, Stage: "processing", Type: "processor.guard", Status: "ok", AtMs: nowMs - 119998, DurationMs: 1, ActorID: "builtin.security", Meta: &engineapi.AuditStepMeta{Persist: &boolTrue, Sync: &boolTrue}},
+					{Seq: 3, Stage: "processing", Type: "processor.annotate", Status: "ok", AtMs: nowMs - 119997, DurationMs: 3, ActorID: "builtin.classify", Meta: &engineapi.AuditStepMeta{AddedTags: []string{"#截图", "#图片"}}},
 					{Seq: 4, Stage: "processing", Type: "enrich.completed", Status: "ok", AtMs: nowMs - 119980, DurationMs: 14, ActorID: "builtin.preview"},
 					{Seq: 5, Stage: "commit", Type: "commit.stored", Status: "ok", AtMs: nowMs - 119990, DurationMs: 5},
-					{Seq: 6, Stage: "use", Type: "use.action_finished", Status: "ok", AtMs: nowMs - 60000, DurationMs: 420, ActorID: "unic.wenshushu", Meta: &engine.AuditStepMeta{ActionKey: "share.temp_link", ExternalEffect: "confirmed"}},
+					{Seq: 6, Stage: "use", Type: "use.action_finished", Status: "ok", AtMs: nowMs - 60000, DurationMs: 420, ActorID: "unic.wenshushu", Meta: &engineapi.AuditStepMeta{ActionKey: "share.temp_link", ExternalEffect: "confirmed"}},
 				},
-				Attempts: []engine.AuditAttempt{
+				Attempts: []engineapi.AuditAttempt{
 					{
 						AttemptID:   "att_89214_1",
 						OperationID: "op_89214_1",
@@ -764,7 +764,7 @@ func TestAuditWorkspacePrototypeVisualParity(t *testing.T) {
 						Disposition: "partial",
 						StartedMs:   nowMs - 119985,
 						FinishedMs:  nowMs - 118565,
-						Targets: []engine.AuditTarget{
+						Targets: []engineapi.AuditTarget{
 							{TargetID: "dev-iphone", TargetKind: "device", BackendID: "builtin.tailcat", Status: "sent", ReceiptStage: "remote_received", P2POutcome: "remote_received", UpdatedMs: nowMs - 119967},
 							{TargetID: "dev-win", TargetKind: "device", BackendID: "builtin.tailcat", Status: "sent", ReceiptStage: "relay_stored", P2POutcome: "timeout", RelayOutcome: "relay_stored", UpdatedMs: nowMs - 118565},
 							{TargetID: "external:wetype", TargetKind: "channel", BackendID: "external.wetype", Status: "skipped", ReasonCode: "policy_filtered", UpdatedMs: nowMs - 119985},
@@ -884,7 +884,7 @@ func TestAuditWorkspacePrototypeVisualParity(t *testing.T) {
 
 func TestAuditDetailSwitchStabilityAndMotion(t *testing.T) {
 	nowMs := time.Now().UnixMilli()
-	traceA := engine.AuditTraceSummary{
+	traceA := engineapi.AuditTraceSummary{
 		TraceID:       "trc_switch_a",
 		Kind:          "copy",
 		Origin:        "local_system",
@@ -894,11 +894,11 @@ func TestAuditDetailSwitchStabilityAndMotion(t *testing.T) {
 		Impact:        "synced",
 		CreatedMs:     nowMs - 2000,
 		UpdatedMs:     nowMs - 2000,
-		Stages: engine.AuditStageSummary{
+		Stages: engineapi.AuditStageSummary{
 			Capture: "ok", Processing: "ok", Commit: "ok", Sync: "ok", Use: "skipped", End: "active",
 		},
 	}
-	traceB := engine.AuditTraceSummary{
+	traceB := engineapi.AuditTraceSummary{
 		TraceID:       "trc_switch_b",
 		Kind:          "copy",
 		Origin:        "local_system",
@@ -909,24 +909,24 @@ func TestAuditDetailSwitchStabilityAndMotion(t *testing.T) {
 		PrimaryReason: "api_token",
 		CreatedMs:     nowMs - 1000,
 		UpdatedMs:     nowMs - 1000,
-		Stages: engine.AuditStageSummary{
+		Stages: engineapi.AuditStageSummary{
 			Capture: "ok", Processing: "blocked", Commit: "skipped", Sync: "blocked", Use: "skipped", End: "terminated",
 		},
 	}
-	detailA := engine.AuditTraceDetail{
+	detailA := engineapi.AuditTraceDetail{
 		Trace: traceA,
-		Steps: []engine.AuditStep{{Seq: 1, Stage: "capture", Type: "capture.admitted", Status: "ok", AtMs: nowMs - 2000}},
+		Steps: []engineapi.AuditStep{{Seq: 1, Stage: "capture", Type: "capture.admitted", Status: "ok", AtMs: nowMs - 2000}},
 	}
-	detailB := engine.AuditTraceDetail{
+	detailB := engineapi.AuditTraceDetail{
 		Trace: traceB,
-		Steps: []engine.AuditStep{{Seq: 1, Stage: "capture", Type: "capture.admitted", Status: "ok", AtMs: nowMs - 1000}},
+		Steps: []engineapi.AuditStep{{Seq: 1, Stage: "capture", Type: "capture.admitted", Status: "ok", AtMs: nowMs - 1000}},
 	}
 
 	t.Run("cached-switch-animates-without-loading-flash", func(t *testing.T) {
 		d := newFixtureDesktop(t, "audit", "dark")
 		d.live.cancel()
 		d.audit.loaded = true
-		d.audit.traces = []engine.AuditTraceSummary{traceA, traceB}
+		d.audit.traces = []engineapi.AuditTraceSummary{traceA, traceB}
 		d.audit.selectedID = traceA.TraceID
 		d.audit.detail = &detailA
 		d.audit.detailLoadedID = traceA.TraceID
@@ -987,7 +987,7 @@ func TestAuditDetailSwitchStabilityAndMotion(t *testing.T) {
 		d := newFixtureDesktop(t, "audit", "dark")
 		d.live.cancel()
 		d.audit.loaded = true
-		d.audit.traces = []engine.AuditTraceSummary{traceA, traceB}
+		d.audit.traces = []engineapi.AuditTraceSummary{traceA, traceB}
 		d.audit.selectedID = traceA.TraceID
 		d.audit.detail = &detailA
 		d.audit.detailLoadedID = traceA.TraceID
@@ -1016,7 +1016,7 @@ func TestAuditDetailSwitchStabilityAndMotion(t *testing.T) {
 		d := newFixtureDesktop(t, "audit", "dark")
 		d.live.cancel()
 		d.audit.loaded = true
-		d.audit.traces = []engine.AuditTraceSummary{traceA, traceB}
+		d.audit.traces = []engineapi.AuditTraceSummary{traceA, traceB}
 		d.audit.selectedID = traceA.TraceID
 		d.audit.detail = &detailA
 		d.audit.detailLoadedID = traceA.TraceID
@@ -1048,13 +1048,13 @@ func TestAuditDetailSwitchStabilityAndMotion(t *testing.T) {
 		longTrace.HistoryID = "99ab12cd34ef56"
 		longTrace.SourceAppName = "com.parallels.desktop.console.very.long.bundle.identifier"
 
-		shortDet := engine.AuditTraceDetail{Trace: shortTrace, Steps: detailA.Steps}
-		longDet := engine.AuditTraceDetail{Trace: longTrace, Steps: detailB.Steps}
+		shortDet := engineapi.AuditTraceDetail{Trace: shortTrace, Steps: detailA.Steps}
+		longDet := engineapi.AuditTraceDetail{Trace: longTrace, Steps: detailB.Steps}
 
 		d := newFixtureDesktop(t, "audit", "dark")
 		d.live.cancel()
 		d.audit.loaded = true
-		d.audit.traces = []engine.AuditTraceSummary{shortTrace, longTrace}
+		d.audit.traces = []engineapi.AuditTraceSummary{shortTrace, longTrace}
 		d.audit.selectedID = shortTrace.TraceID
 		d.audit.detail = &shortDet
 		d.audit.detailLoadedID = shortTrace.TraceID

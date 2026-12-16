@@ -13,6 +13,7 @@ import (
 	"sync"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/climigration"
 	"github.com/uniclipboard/unic/internal/servicelaunch"
 	"github.com/uniclipboard/unic/internal/v1migration"
@@ -387,7 +388,7 @@ func (f *Flow) Run(ctx context.Context, password []byte, secrets v1migration.Sec
 
 func desktopImportError(err error) error {
 	var ee *engine.Error
-	if errors.As(err, &ee) && ee.Code == engine.CodeInUse {
+	if errors.As(err, &ee) && ee.Code == engineapi.CodeInUse {
 		return ErrTargetBusy
 	}
 	return err

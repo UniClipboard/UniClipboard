@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/testboard"
@@ -154,11 +154,11 @@ func (s *desktopScenario) probeAutomaticPolicy(a []string) error {
 		return err
 	}
 	if err = s.wait(func() bool {
-		page, e := s.client.ListAuditTraces(s.ctx, engine.AuditListQuery{HistoryID: historyID})
+		page, e := s.client.ListAuditTraces(s.ctx, engineapi.AuditListQuery{HistoryID: historyID})
 		if e != nil {
 			return false
 		}
-		return slices.ContainsFunc(page.Traces, func(trace engine.AuditTraceSummary) bool {
+		return slices.ContainsFunc(page.Traces, func(trace engineapi.AuditTraceSummary) bool {
 			return trace.PrimaryReason == "large_file_auto_sync_blocked"
 		})
 	}); err != nil {

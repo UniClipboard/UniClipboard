@@ -127,6 +127,14 @@ DESIGNSPEC_PATHS = (
     "internal/testboard/",
 )
 
+# These entry points invoke tools/issuebus Python scripts. Keep the full
+# fallback for standalone entry point changes and mixed-language changes.
+DEVLOOP_ENTRY_POINTS = {
+    "devloop",
+    ".github/workflows/devloop.yml",
+    ".github/workflows/devloop-review.yml",
+}
+
 CODEQL_LANGUAGES = {
     "csharp": {".cs"},
     "go": {".go"},
@@ -263,16 +271,25 @@ def full_designspec(paths: list[str]) -> bool:
 
 def codeql_languages(paths: list[str]) -> list[str]:
     selected = set()
+    devloop_entry = False
+    devloop_source = False
     for path in paths:
         if is_ignored_doc(path) or path.startswith("release/"):
             continue
+        if path in DEVLOOP_ENTRY_POINTS:
+            devloop_entry = True
+            continue
         suffix = PurePosixPath(path).suffix
+        if path.startswith("tools/issuebus/") and suffix in CODEQL_LANGUAGES["python"]:
+            devloop_source = True
         if suffix == ".md" or (suffix == ".mdx" and path.startswith("docs-site/content/docs/")):
             continue
         languages = [language for language, extensions in CODEQL_LANGUAGES.items() if suffix in extensions]
         if not languages:
             return list(CODEQL_LANGUAGES)
         selected.update(languages)
+    if devloop_entry and not (devloop_source and selected == {"python"}):
+        return list(CODEQL_LANGUAGES)
     return sorted(selected)
 
 
@@ -355,9 +372,34 @@ def merge_workflows(paths: list[str]) -> dict[str, bool]:
     return result
 
 
-def git_changed_files(base: str, head: str) -> list[str]:
+def package_platforms(paths: list[str]) -> set[str]:
+    all_platforms = {"darwin", "windows", "linux"}
+    if not paths:
+        return all_platforms
+    selected = set()
+    for path in paths:
+        if path in {".github/workflows/dispatch-package-releases.yml", "docs/architecture/releases.md"}:
+            continue
+        if path.startswith("packaging/windows/"):
+            selected.add("windows")
+        elif path.startswith("packaging/macos/") or path in {
+            "tools/package/macos_dmg.py", "tools/package/macos-dmg-assets.py",
+        }:
+            selected.add("darwin")
+        elif path in {
+            "packaging/linux/AppRun", "packaging/linux/uniclipboard.desktop",
+            "e2e/packaging/linux-lifecycle.sh", "tools/package/install-tools.py",
+        }:
+            selected.add("linux")
+        else:
+            # Channel renderers also read Linux metadata on macOS and Windows.
+            return all_platforms
+    return selected
+
+
+def git_changed_files(*revisions: str) -> list[str]:
     out = subprocess.check_output(
-        ["git", "diff", "--name-only", "--no-renames", "-z", base, head],
+        ["git", "diff", "--name-only", "--no-renames", "-z", *revisions],
         text=True,
     )
     return [entry for entry in out.split("\0") if entry]
@@ -371,6 +413,7 @@ def main() -> int:
     parser.add_argument("--merge-group", action="store_true", help="Select reusable workflows for a queue candidate")
     parser.add_argument("--github-output", help="Path to $GITHUB_OUTPUT")
     parser.add_argument("paths", nargs="*", help="Explicit changed file paths")
+    parser.add_argument("--package-count", help="Number of files reported by the pull request")
     args = parser.parse_args()
 
     extra_cases: list[str] = []
@@ -385,7 +428,17 @@ def main() -> int:
     elif args.base:
         try:
             changed = git_changed_files(args.base, args.head)
-        except subprocess.CalledProcessError as exc:
+            if args.package_count is not None:
+                # A rename contributes two paths but only one PR file. Compare
+                # the original PR with the preview before trusting either list.
+                pr = f"{args.base}...{args.head}^2"
+                count = subprocess.check_output(
+                    ["git", "diff", "--name-only", "--find-renames", "-z", pr]
+                ).count(b"\0")
+                if str(count) != args.package_count or git_changed_files(pr) != changed:
+                    print("Incomplete or divergent package diff; selecting all targets", file=sys.stderr)
+                    changed = []
+        except (subprocess.CalledProcessError, UnicodeDecodeError) as exc:
             print(
                 f"warning: git diff {args.base}..{args.head} failed ({exc}); running all checks",
                 file=sys.stderr,
@@ -401,15 +454,16 @@ def main() -> int:
     else:
         parser.error("provide --all, --base, or explicit paths")
 
-    flags["unicd_memory"] = flags["headless"] or any(
-        path.removeprefix("./").startswith(("tools/bench/", "plugins/examples/lua/"))
+    bench_changed = any(
+        (path.removeprefix("./") == "bench" or path.removeprefix("./").startswith("tools/bench/"))
         and not is_ignored_doc(path)
         for path in changed
     )
-    flags["desktop_idle_memory"] = flags["desktop_e2e"] or any(
-        path.removeprefix("./").startswith("tools/bench/") and not is_ignored_doc(path)
+    flags["unicd_memory"] = flags["headless"] or bench_changed or any(
+        path.removeprefix("./").startswith("plugins/examples/lua/") and not is_ignored_doc(path)
         for path in changed
     )
+    flags["desktop_idle_memory"] = flags["desktop_e2e"] or bench_changed
 
     if args.merge_group:
         flags.update(dict.fromkeys(MERGE_WORKFLOWS, True) if all_checks else merge_workflows(changed))
@@ -423,6 +477,20 @@ def main() -> int:
     languages = list(CODEQL_LANGUAGES) if all_checks else codeql_languages(paths)
     lines.append(f"codeql_languages={json.dumps(languages, separators=(',', ':'))}")
     lines.append(f"desktop_e2e_extra_cases={','.join(extra_cases)}")
+    if args.package_count is not None:
+        platforms = package_platforms([] if all_checks else changed)
+        native = [
+            {"runner": runner, "target": target}
+            for runner, target in (
+                ("macos-15", "darwin-arm64"),
+                ("macos-15-intel", "darwin-amd64"),
+                ("windows-2025", "windows-amd64"),
+                ("windows-11-arm", "windows-arm64"),
+            )
+            if target.split("-")[0] in platforms
+        ]
+        lines.append(f"native_matrix={json.dumps(native, separators=(',', ':'))}")
+        lines.append(f"run_linux={'true' if 'linux' in platforms else 'false'}")
     for line in lines:
         print(line)
     if args.github_output:

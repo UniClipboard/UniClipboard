@@ -24,6 +24,10 @@ type fakeDaemon struct {
 	ran     string
 }
 
+func (*fakeDaemon) Status(context.Context) (api.Status, error) {
+	return api.Status{ID: "local"}, nil
+}
+
 func (f *fakeDaemon) find(id string) (int, error) {
 	for i, it := range f.items {
 		if it.ID == id {
@@ -187,6 +191,9 @@ func TestHistoryDeleteConfirmation(t *testing.T) {
 
 func TestHistoryTagExpireAction(t *testing.T) {
 	f, c := newFake(t)
+	if _, err := c.Status(t.Context()); err != nil {
+		t.Fatalf("history daemon status: %v", err)
+	}
 	if _, _, err := runH(t, c, "", false, "tag", "@1", "--add", "a,b"); err != nil {
 		t.Fatal(err)
 	}

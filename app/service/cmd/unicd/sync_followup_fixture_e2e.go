@@ -11,7 +11,7 @@ import (
 	"sync/atomic"
 
 	"github.com/uniclipboard/unic/app/service/internal/host"
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/plugin"
 	"github.com/uniclipboard/unic/plugin/rpc"
 )
@@ -27,8 +27,8 @@ func configureSyncFollowup(o *host.Options) {
 	}
 	followupChannel = &followupExternalBackend{}
 	followupObserver = &followupPanicObserver{}
-	o.Plugins = append(o.Plugins, engine.PluginInstance{Plugin: followupChannel},
-		engine.PluginInstance{Plugin: followupObserver, Events: []string{plugin.EventCommitted}})
+	o.Plugins = append(o.Plugins, engineapi.PluginInstance{Plugin: followupChannel},
+		engineapi.PluginInstance{Plugin: followupObserver, Events: []string{plugin.EventCommitted}})
 }
 
 type followupExternalBackend struct {
@@ -78,7 +78,7 @@ func syncFollowupRoutes(mux *http.ServeMux, n *host.Node) {
 		b.mu.Lock()
 		defer b.mu.Unlock()
 		if b.channel == "" {
-			channel, err := n.Engine().AddChannel(r.Context(), engine.AddChannelRequest{BackendID: "test.externalfollowup", RemoteContext: []byte("0020-private-group"), ReportedName: "0020-private-channel"})
+			channel, err := n.Engine().AddChannel(r.Context(), engineapi.AddChannelRequest{BackendID: "test.externalfollowup", RemoteContext: []byte("0020-private-group"), ReportedName: "0020-private-channel"})
 			if err != nil {
 				http.Error(w, "external fixture failed", 500)
 				return

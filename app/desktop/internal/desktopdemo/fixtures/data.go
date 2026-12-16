@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	"github.com/uniclipboard/unic/plugin"
@@ -26,7 +27,7 @@ type Data struct {
 	Tags             []string
 	Backends         []api.SyncBackendInfo
 	Candidates       []api.Candidate
-	AuditTraces      []engine.AuditTraceDetail
+	AuditTraces      []engineapi.AuditTraceDetail
 	Layout, Selected string
 }
 
@@ -104,38 +105,38 @@ func Desktop(theme string) Data {
 	policy := engine.DefaultBindingSyncPolicy()
 	d.Status.Peers = []api.PeerStatus{
 		{ID: "windows", Name: "工作电脑", UserName: "工作电脑", ReportedName: "DESKTOP-8K2F1", Connected: true, Revision: 1,
-			DeviceInfo: &engine.DeviceInfo{Kind: engine.DeviceKindComputer, OS: engine.DeviceOSWindows}, LastSeen: now.Add(-2 * time.Minute).Unix(),
+			DeviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindComputer, OS: engineapi.DeviceOSWindows}, LastSeen: now.Add(-2 * time.Minute).Unix(),
 			Fingerprint: "8A42 7C91 2F60 B3D8 41E5 9A0C 7D12 5F3E",
-			Bindings: []engine.DeviceBinding{
+			Bindings: []engineapi.DeviceBinding{
 				{ID: "b1", InstanceID: "builtin.tailcat", State: "authorized", SyncEnabled: true, Policy: policy, Connection: "connected", ConnectionPath: "direct", LatencyMs: 4, LastCheckedMs: now.UnixMilli(), LastActiveMs: now.Add(-2 * time.Minute).UnixMilli(), Revision: 1},
 				{ID: "b2", InstanceID: "e2e.work", State: "pending", SyncEnabled: true, Policy: policy, Connection: "disconnected", Revision: 1},
 			},
 		},
 		{ID: "linux", Name: "Linux 工作站", ReportedName: "Linux 工作站", Connected: true, Revision: 1,
-			DeviceInfo: &engine.DeviceInfo{Kind: engine.DeviceKindComputer, OS: engine.DeviceOSLinux}, LastSeen: now.Add(-18 * time.Minute).Unix(),
+			DeviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindComputer, OS: engineapi.DeviceOSLinux}, LastSeen: now.Add(-18 * time.Minute).Unix(),
 			Fingerprint: "E310 4B6A 92CF 7D05 18A3 CC42 6F9B 20D7",
-			Bindings: []engine.DeviceBinding{
+			Bindings: []engineapi.DeviceBinding{
 				{ID: "b3", InstanceID: "builtin.tailcat", State: "authorized", SyncEnabled: true, Policy: policy, Connection: "connected", ConnectionPath: "derp", LatencyMs: 42, LastCheckedMs: now.UnixMilli(), LastActiveMs: now.Add(-18 * time.Minute).UnixMilli(), Revision: 1},
 				{ID: "b4", InstanceID: "e2e.work", State: "authorized", SyncEnabled: true, Policy: policy, Connection: "disconnected", LastError: "unreachable", Revision: 1},
 			},
 		},
 		{ID: "phone", Name: "我的手机", UserName: "我的手机", ReportedName: "Pixel 9 Pro", Revision: 1,
-			DeviceInfo: &engine.DeviceInfo{Kind: engine.DeviceKindPhone, OS: engine.DeviceOSAndroid}, LastSeen: now.Add(-3 * time.Hour).Unix(),
+			DeviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindPhone, OS: engineapi.DeviceOSAndroid}, LastSeen: now.Add(-3 * time.Hour).Unix(),
 			Fingerprint: "5D08 AA13 7E42 9B6C F1D4 30E7 82A5 C619",
-			Bindings:    []engine.DeviceBinding{{ID: "b5", InstanceID: "builtin.tailcat", State: "authorized", Policy: policy, Connection: "disconnected", LastActiveMs: now.Add(-3 * time.Hour).UnixMilli(), Revision: 1}},
+			Bindings:    []engineapi.DeviceBinding{{ID: "b5", InstanceID: "builtin.tailcat", State: "authorized", Policy: policy, Connection: "disconnected", LastActiveMs: now.Add(-3 * time.Hour).UnixMilli(), Revision: 1}},
 		},
 		{ID: "spare", Name: "备机 Mac mini", UserName: "备机 Mac mini", ReportedName: "Mac-mini.local", Revision: 1,
-			DeviceInfo: &engine.DeviceInfo{Kind: engine.DeviceKindUnknown, OS: engine.DeviceOSUnknown}, LastSeen: now.AddDate(0, 0, -5).Unix(),
+			DeviceInfo: &engineapi.DeviceInfo{Kind: engineapi.DeviceKindUnknown, OS: engineapi.DeviceOSUnknown}, LastSeen: now.AddDate(0, 0, -5).Unix(),
 			Fingerprint: "1C77 90AE 5B24 E6F1 03D9 A78B 4C52 8E10",
 		},
 		{ID: "ch-wx", Name: "微信输入法 · 个人组", Kind: "external", BackendID: "wx.bridge", Enabled: true, AutoApply: true, Revision: 1, LastSeen: now.Unix()},
 	}
 	d.Status.Pending = []api.PendingPeer{
 		{ID: "windows", Name: "工作电脑", Fingerprint: d.Status.Peers[0].Fingerprint, Revision: 1, Time: now.Unix(),
-			Paths:    []engine.DeviceBinding{{ID: "b2", InstanceID: "e2e.work", State: "pending", Revision: 1}},
+			Paths:    []engineapi.DeviceBinding{{ID: "b2", InstanceID: "e2e.work", State: "pending", Revision: 1}},
 			Bindings: []api.BindingApproval{{ID: "b2", Revision: 1}}},
 		{ID: "p1", Name: "新电脑", ByCode: true, Fingerprint: "4A8C 2E91 7B30 D6F5 08B1 E49A 53C2 7F6D", Revision: 1, Time: now.Unix(),
-			Paths:    []engine.DeviceBinding{{ID: "bp1", InstanceID: "builtin.tailcat", State: "pending", Revision: 1}},
+			Paths:    []engineapi.DeviceBinding{{ID: "bp1", InstanceID: "builtin.tailcat", State: "pending", Revision: 1}},
 			Bindings: []api.BindingApproval{{ID: "bp1", Revision: 1}}},
 	}
 	d.Candidates = []api.Candidate{{ID: "c1", Name: "书房 iMac", IntroducedBy: []string{"工作电脑"}, BackendID: "builtin.tailcat", LastSeen: now.Unix()}}

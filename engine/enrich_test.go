@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/plugins/builtinclassify"
 	"github.com/uniclipboard/unic/plugin"
 )
@@ -80,7 +81,7 @@ func testPNG(w, h int, c color.RGBA) []byte {
 	return buf.Bytes()
 }
 
-func waitForAnnotation(t *testing.T, e *engine.Engine, id engine.HistoryID) []engine.HistoryAnnotation {
+func waitForAnnotation(t *testing.T, e *engine.Engine, id engineapi.HistoryID) []engineapi.HistoryAnnotation {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
@@ -148,10 +149,10 @@ func TestEnricherLinkPreviewRealProcessE2E(t *testing.T) {
 	}
 	eng, err := engine.New(ctx, engine.Options{
 		DataDir: dataDir,
-		Plugins: []engine.PluginInstance{
+		Plugins: []engineapi.PluginInstance{
 			{Plugin: cls, Builtin: true},
 			{
-				Process: &engine.PluginProcess{
+				Process: &engineapi.PluginProcess{
 					Path:   binPath,
 					SHA256: digest,
 					Args:   []string{"-allow-loopback-for-test"},
@@ -171,13 +172,13 @@ func TestEnricherLinkPreviewRealProcessE2E(t *testing.T) {
 
 	// 1. Commit a standalone URL and verify async enrichment + OG image + derived search.
 	urlText := srv.URL + "/article/42"
-	h, err := eng.ImportContent(ctx, engine.ContentInput{
-		Representations: []engine.RepresentationInput{{MIME: engine.MimeText, Reader: strings.NewReader(urlText), Size: int64(len(urlText))}},
+	h, err := eng.ImportContent(ctx, engineapi.ContentInput{
+		Representations: []engineapi.RepresentationInput{{MIME: engine.MimeText, Reader: strings.NewReader(urlText), Size: int64(len(urlText))}},
 	})
 	if err != nil {
 		t.Fatalf("ImportContent: %v", err)
 	}
-	res, err := eng.CommitContent(ctx, engine.CommitRequest{RequestID: "req-link-1", LeaseID: h.LeaseID})
+	res, err := eng.CommitContent(ctx, engineapi.CommitRequest{RequestID: "req-link-1", LeaseID: h.LeaseID})
 	_ = eng.ReleaseContent(ctx, h.LeaseID)
 	if err != nil {
 		t.Fatalf("CommitContent: %v", err)
@@ -212,8 +213,8 @@ func TestEnricherLinkPreviewRealProcessE2E(t *testing.T) {
 	}
 
 	// Search by webpage title (absent from raw URL!).
-	page, err := eng.SearchHistory(ctx, engine.HistorySearchRequest{
-		Query: engine.HistorySearchQuery{TextTerms: []string{"星际剪贴板"}},
+	page, err := eng.SearchHistory(ctx, engineapi.HistorySearchRequest{
+		Query: engineapi.HistorySearchQuery{TextTerms: []string{"星际剪贴板"}},
 	})
 	if err != nil {
 		t.Fatalf("SearchHistory(title): %v", err)
@@ -226,8 +227,8 @@ func TestEnricherLinkPreviewRealProcessE2E(t *testing.T) {
 	}
 
 	// Search by webpage description.
-	descPage, err := eng.SearchHistory(ctx, engine.HistorySearchRequest{
-		Query: engine.HistorySearchQuery{TextTerms: []string{"异步富化流水线"}},
+	descPage, err := eng.SearchHistory(ctx, engineapi.HistorySearchRequest{
+		Query: engineapi.HistorySearchQuery{TextTerms: []string{"异步富化流水线"}},
 	})
 	if err != nil || len(descPage.Hits) != 1 || descPage.Hits[0].Preview.MatchKind != "link_desc" {
 		t.Fatalf("expected link_desc hit, err=%v hits=%+v", err, descPage.Hits)
@@ -235,20 +236,20 @@ func TestEnricherLinkPreviewRealProcessE2E(t *testing.T) {
 
 	// 2. Commit a failing URL (HTTP 500) and verify base search NEVER reports ErrSearchIncomplete.
 	boomURL := srv.URL + "/boom"
-	hb, err := eng.ImportContent(ctx, engine.ContentInput{
-		Representations: []engine.RepresentationInput{{MIME: engine.MimeText, Reader: strings.NewReader(boomURL), Size: int64(len(boomURL))}},
+	hb, err := eng.ImportContent(ctx, engineapi.ContentInput{
+		Representations: []engineapi.RepresentationInput{{MIME: engine.MimeText, Reader: strings.NewReader(boomURL), Size: int64(len(boomURL))}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	resBoom, err := eng.CommitContent(ctx, engine.CommitRequest{RequestID: "req-link-boom", LeaseID: hb.LeaseID})
+	resBoom, err := eng.CommitContent(ctx, engineapi.CommitRequest{RequestID: "req-link-boom", LeaseID: hb.LeaseID})
 	_ = eng.ReleaseContent(ctx, hb.LeaseID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(300 * time.Millisecond)
-	boomSearch, err := eng.SearchHistory(ctx, engine.HistorySearchRequest{
-		Query: engine.HistorySearchQuery{TextTerms: []string{"/boom"}},
+	boomSearch, err := eng.SearchHistory(ctx, engineapi.HistorySearchRequest{
+		Query: engineapi.HistorySearchQuery{TextTerms: []string{"/boom"}},
 	})
 	if err != nil || len(boomSearch.Hits) != 1 || boomSearch.Hits[0].Item.ID != resBoom.HistoryID || boomSearch.IndexIncomplete {
 		t.Fatalf("base search must stay complete after failed enrichment: err=%v page=%+v", err, boomSearch)
@@ -259,14 +260,14 @@ func TestEnricherLinkPreviewRealProcessE2E(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := eng.DeleteItem(ctx, engine.DeleteItemRequest{ID: it.ID, ExpectedRevision: it.Revision}); err != nil {
+	if err := eng.DeleteItem(ctx, engineapi.DeleteItemRequest{ID: it.ID, ExpectedRevision: it.Revision}); err != nil {
 		t.Fatalf("DeleteItem: %v", err)
 	}
 	if _, err := eng.GetHistoryAnnotations(ctx, it.ID); err == nil {
 		t.Fatal("expected not_found after delete")
 	}
-	afterDel, err := eng.SearchHistory(ctx, engine.HistorySearchRequest{
-		Query: engine.HistorySearchQuery{TextTerms: []string{"星际剪贴板"}},
+	afterDel, err := eng.SearchHistory(ctx, engineapi.HistorySearchRequest{
+		Query: engineapi.HistorySearchQuery{TextTerms: []string{"星际剪贴板"}},
 	})
 	if err != nil || len(afterDel.Hits) != 0 {
 		t.Fatalf("expected 0 hits after cascade delete, err=%v hits=%d", err, len(afterDel.Hits))
@@ -298,11 +299,11 @@ func TestEnricherAbsentAndDisabledZeroNetworkOverhead(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			plugins := []engine.PluginInstance{{Plugin: cls, Builtin: true}}
+			plugins := []engineapi.PluginInstance{{Plugin: cls, Builtin: true}}
 			if tc.install {
-				plugins = append(plugins, engine.PluginInstance{
+				plugins = append(plugins, engineapi.PluginInstance{
 					Disabled: tc.disabled,
-					Process: &engine.PluginProcess{
+					Process: &engineapi.PluginProcess{
 						Path:   binPath,
 						SHA256: digest,
 						Args:   []string{"-allow-loopback-for-test"},
@@ -320,13 +321,13 @@ func TestEnricherAbsentAndDisabledZeroNetworkOverhead(t *testing.T) {
 				t.Fatalf("engine.Start: %v", err)
 			}
 			u := srv.URL + "/zero"
-			h, err := eng.ImportContent(ctx, engine.ContentInput{
-				Representations: []engine.RepresentationInput{{MIME: engine.MimeText, Reader: strings.NewReader(u), Size: int64(len(u))}},
+			h, err := eng.ImportContent(ctx, engineapi.ContentInput{
+				Representations: []engineapi.RepresentationInput{{MIME: engine.MimeText, Reader: strings.NewReader(u), Size: int64(len(u))}},
 			})
 			if err != nil {
 				t.Fatal(err)
 			}
-			res, err := eng.CommitContent(ctx, engine.CommitRequest{RequestID: "req-zero", LeaseID: h.LeaseID})
+			res, err := eng.CommitContent(ctx, engineapi.CommitRequest{RequestID: "req-zero", LeaseID: h.LeaseID})
 			_ = eng.ReleaseContent(ctx, h.LeaseID)
 			if err != nil {
 				t.Fatal(err)
@@ -359,7 +360,7 @@ func TestEnricherLiveStartAndOnDemand(t *testing.T) {
 	}
 	eng, err := engine.New(ctx, engine.Options{
 		DataDir: dataDir,
-		Plugins: []engine.PluginInstance{{Plugin: cls, Builtin: true}},
+		Plugins: []engineapi.PluginInstance{{Plugin: cls, Builtin: true}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -370,13 +371,13 @@ func TestEnricherLiveStartAndOnDemand(t *testing.T) {
 	}
 
 	u := srv.URL + "/ondemand"
-	h, err := eng.ImportContent(ctx, engine.ContentInput{
-		Representations: []engine.RepresentationInput{{MIME: engine.MimeText, Reader: strings.NewReader(u), Size: int64(len(u))}},
+	h, err := eng.ImportContent(ctx, engineapi.ContentInput{
+		Representations: []engineapi.RepresentationInput{{MIME: engine.MimeText, Reader: strings.NewReader(u), Size: int64(len(u))}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := eng.CommitContent(ctx, engine.CommitRequest{RequestID: "req-live", LeaseID: h.LeaseID})
+	res, err := eng.CommitContent(ctx, engineapi.CommitRequest{RequestID: "req-live", LeaseID: h.LeaseID})
 	_ = eng.ReleaseContent(ctx, h.LeaseID)
 	if err != nil {
 		t.Fatal(err)
@@ -387,28 +388,28 @@ func TestEnricherLiveStartAndOnDemand(t *testing.T) {
 	}
 	pDir := filepath.Join(dataDir, "plugins", "data", "unic.linkpreview")
 	_ = os.MkdirAll(pDir, 0o700)
-	err = eng.StartExternalPlugin(ctx, engine.PluginInstance{
-		Process: &engine.PluginProcess{
+	err = eng.StartExternalPlugin(ctx, engineapi.PluginInstance{
+		Process: &engineapi.PluginProcess{
 			Path:   binPath,
 			SHA256: digest,
 			Args:   []string{"-allow-loopback-for-test"},
 			Dir:    pDir,
 			Spec:   spec,
 		},
-	}, engine.BackendSyncPolicy{}, func() error { return nil })
+	}, engineapi.BackendSyncPolicy{}, func() error { return nil })
 	if err != nil {
 		t.Fatalf("StartExternalPlugin: %v", err)
 	}
 
-	if err := eng.EnrichHistory(ctx, engine.HistoryEnrichRequest{HistoryID: res.HistoryID}); err != nil {
+	if err := eng.EnrichHistory(ctx, engineapi.HistoryEnrichRequest{HistoryID: res.HistoryID}); err != nil {
 		t.Fatalf("EnrichHistory: %v", err)
 	}
 	anns := waitForAnnotation(t, eng, res.HistoryID)
 	if len(anns) != 1 {
 		t.Fatalf("expected 1 annotation after live start + on_demand, got %d", len(anns))
 	}
-	page, err := eng.SearchHistory(ctx, engine.HistorySearchRequest{
-		Query: engine.HistorySearchQuery{TextTerms: []string{"Live Started Enricher"}},
+	page, err := eng.SearchHistory(ctx, engineapi.HistorySearchRequest{
+		Query: engineapi.HistorySearchQuery{TextTerms: []string{"Live Started Enricher"}},
 	})
 	if err != nil || len(page.Hits) != 1 {
 		t.Fatalf("expected search hit after live on-demand enrich, err=%v hits=%d", err, len(page.Hits))

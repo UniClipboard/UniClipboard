@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/uniclipboard/unic/app/service/internal/server"
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/plugin"
 )
@@ -160,7 +160,7 @@ func TestStatusPeerProjectionTrustedDevice(t *testing.T) {
 		t.Fatalf("empty omitempty fields should be omitted: %s", raw)
 	}
 
-	renamed, err := a.n.e.RenameDevice(bg, engine.RenameDeviceRequest{
+	renamed, err := a.n.e.RenameDevice(bg, engineapi.RenameDeviceRequest{
 		ID:               b.id,
 		ExpectedRevision: dev.Revision,
 		Name:             "Work Laptop",
@@ -192,11 +192,11 @@ func TestStatusPeerProjectionTrustedDevice(t *testing.T) {
 
 func TestStatusPeerProjectionExternalChannel(t *testing.T) {
 	fb := &failingLeaveBackend{}
-	h := newHostWith(t, false, []engine.PluginInstance{{Plugin: fb}})
+	h := newHostWith(t, false, []engineapi.PluginInstance{{Plugin: fb}})
 	waitForClipboardBaseline(t, h)
 
 	const remoteCtxSecret = "secret-remote-context-group-999"
-	ch, err := h.n.e.AddChannel(bg, engine.AddChannelRequest{
+	ch, err := h.n.e.AddChannel(bg, engineapi.AddChannelRequest{
 		BackendID:     "test.wx.revoke",
 		RemoteContext: []byte(remoteCtxSecret),
 		ReportedName:  "WeType Group",

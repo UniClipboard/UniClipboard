@@ -6,11 +6,11 @@
 
 ## Context
 
-P2P is available. The existing policy uses an eligible active Tailcat session when a send begins. When a send starts over Relay, establishing a P2P session can interrupt the active HTTP batch. The current gate checks connection state, negotiated capability, remaining bytes and chunks, and the switch budget. It has no evidence that P2P will deliver the remaining chunks sooner. [Current handoff contract](../../contracts/hybrid-relay-contract.md#51-切换触发条件与-p2p-探测验证0040) · [Sender implementation](../../../engine/relay.go#L2060-L2079)
+P2P is available. The existing policy uses an eligible active Tailcat session when a send begins. When a send starts over Relay, establishing a P2P session can interrupt the active HTTP batch. The current gate checks connection state, negotiated capability, remaining bytes and chunks, and the switch budget. It has no evidence that P2P will deliver the remaining chunks sooner. [Current handoff contract](../../contracts/hybrid-relay-contract.md#51-切换触发条件与-p2p-探测验证0040) · [Sender implementation](../../../engine/internal/delivery/relay_send.go)
 
 On 2026-11-29, a 2,343,997-byte PNG took 26.025 seconds from Mac receive-operation creation to completion. The Mac receive and iPhone send completion timestamps were 2.232 seconds apart. Cloudflare recorded 35 mailbox polls with HTTP 200 and a median Worker processing time of 15 ms. The matched mailbox logs contained no HTTP chunk commit or download authorization. That pattern is consistent with P2P handoff. It leaves the exact chunk timings, the direct or DERP route, and the Relay-only completion time unknown.
 
-The Relay cleanup request for the same receive was canceled after 1.997 seconds. The receiver currently waits for this request before queuing the P2P completion receipt. Section 5.3 already calls for asynchronous Relay cleanup after commit. [Receiver implementation](../../../engine/relay.go#L1314-L1345) · [Hybrid relay contract](../../contracts/hybrid-relay-contract.md)
+The Relay cleanup request for the same receive was canceled after 1.997 seconds. The receiver currently waits for this request before queuing the P2P completion receipt. Section 5.3 already calls for asynchronous Relay cleanup after commit. [Receiver implementation](../../../engine/internal/receive/relay_service.go) · [Hybrid relay contract](../../contracts/hybrid-relay-contract.md)
 
 ## Proposed decisions
 

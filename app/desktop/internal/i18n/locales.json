@@ -19927,5 +19927,89 @@
     "pt-BR": "De %s · ",
     "ru": "От %s · ",
     "de": "Von %s · "
+  },
+  "开发者选项": {
+    "en": "Developer Options",
+    "ja": "開発者オプション",
+    "pt-BR": "Opções do desenvolvedor",
+    "ru": "Для разработчиков",
+    "de": "Entwickleroptionen"
+  },
+  "传输策略": {
+    "en": "Transport Policy",
+    "ja": "転送ポリシー",
+    "pt-BR": "Política de transporte",
+    "ru": "Политика передачи",
+    "de": "Übertragungsrichtlinie"
+  },
+  "默认路由": {
+    "en": "Default routing",
+    "ja": "デフォルト経路",
+    "pt-BR": "Roteamento padrão",
+    "ru": "По умолчанию",
+    "de": "Standard-Routing"
+  },
+  "云中继未启用": {
+    "en": "Cloud Relay disabled",
+    "ja": "クラウドリレー無効",
+    "pt-BR": "Retransmissão em nuvem desativada",
+    "ru": "Облачный ретранслятор выкл.",
+    "de": "Cloud-Relay deaktiviert"
+  },
+  "自定义传输策略": {
+    "en": "Custom transport policy",
+    "ja": "カスタム転送ポリシー",
+    "pt-BR": "Política de transporte personalizada",
+    "ru": "Пользовательская политика передачи",
+    "de": "Benutzerdefinierte Übertragungsrichtlinie"
+  },
+  "开启后，本机出站发送仅使用下方勾选的传输通道，可自由组合，重启后保持生效。": {
+    "en": "When enabled, outbound sends only use the selected transports below. Any combination is allowed and persists across restarts.",
+    "ja": "有効にすると、このデバイスからの送信は下で選択した転送経路のみを使用します。複数選択でき、再起動後も維持されます。",
+    "pt-BR": "Quando ativada, os envios deste dispositivo usam apenas os transportes selecionados abaixo. Qualquer combinação é permitida e persiste após reiniciar.",
+    "ru": "При включении исходящая отправка использует только выбранные ниже каналы. Допустимы любые сочетания; настройка сохраняется после перезапуска.",
+    "de": "Wenn aktiviert, verwenden ausgehende Sendungen nur die unten ausgewählten Transportwege. Beliebige Kombinationen sind möglich und bleiben nach einem Neustart erhalten."
+  },
+  "P2P": {
+    "en": "P2P",
+    "ja": "P2P",
+    "pt-BR": "P2P",
+    "ru": "P2P",
+    "de": "P2P"
+  },
+  "允许通过 Tailcat P2P 通道发送内容（关闭时保留控制信令）。": {
+    "en": "Allow sending over Tailcat P2P (control signaling remains active when disabled).",
+    "ja": "Tailcat P2P 経路での送信を許可します（無効時も制御シグナリングは維持されます）。",
+    "pt-BR": "Permitir envio via Tailcat P2P (a sinalização de controle permanece ativa quando desativado).",
+    "ru": "Разрешить отправку через Tailcat P2P (управляющий канал сохраняется при отключении).",
+    "de": "Senden über Tailcat P2P zulassen (Steuerungssignale bleiben bei Deaktivierung aktiv)."
+  },
+  "Cloud（云中继）": {
+    "en": "Cloud Relay",
+    "ja": "Cloud（リレー）",
+    "pt-BR": "Cloud (Retransmissão)",
+    "ru": "Cloud (ретранслятор)",
+    "de": "Cloud-Relay"
+  },
+  "允许通过云中继发送内容；需在同步设置中启用云中继。": {
+    "en": "Allow sending over Cloud Relay. Requires Cloud Relay to be enabled in Sync settings.",
+    "ja": "クラウドリレー経由の送信を許可します。同期設定でクラウドリレーを有効にする必要があります。",
+    "pt-BR": "Permitir envio via retransmissão em nuvem. Requer a retransmissão em nuvem ativada nas configurações de sincronização.",
+    "ru": "Разрешить отправку через облачный ретранслятор. Требует включения ретранслятора в настройках синхронизации.",
+    "de": "Senden über Cloud-Relay zulassen. Erfordert aktiviertes Cloud-Relay in den Synchronisierungseinstellungen."
+  },
+  "允许通过同局域网直连通道发送内容。": {
+    "en": "Allow sending over direct local-network connections.",
+    "ja": "同一ローカルネットワーク上の直接転送を許可します。",
+    "pt-BR": "Permitir envio por conexões diretas na rede local.",
+    "ru": "Разрешить отправку по прямому соединению в локальной сети.",
+    "de": "Senden über direkte Verbindungen im lokalen Netzwerk zulassen."
+  },
+  "Cloud": {
+    "en": "Cloud",
+    "ja": "Cloud",
+    "pt-BR": "Cloud",
+    "ru": "Cloud",
+    "de": "Cloud"
   }
 }

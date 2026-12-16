@@ -7,7 +7,7 @@ import (
 	"github.com/fsnotify/fsnotify"
 
 	"github.com/uniclipboard/unic/app/service/internal/luascripts"
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
 const luaDebounce = 150 * time.Millisecond
@@ -85,7 +85,7 @@ func (n *Node) rescanLua(ctx context.Context) {
 			n.cfg.MarkRestart("plugins.lua")
 			n.logf("lua: %s: manifest changed, restart to apply", id)
 		case old.Source != now.Source:
-			if err := n.e.ReloadLuaPlugin(ctx, engine.PluginID(id), now.Source); err != nil {
+			if err := n.e.ReloadLuaPlugin(ctx, engineapi.PluginID(id), now.Source); err != nil {
 				n.logf("lua: %s: reload failed (%s), keeping the running one", id, asCode(err))
 				continue
 			}

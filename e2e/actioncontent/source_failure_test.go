@@ -11,14 +11,15 @@ import (
 	"testing"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/plugin"
 )
 
 type brokenSource struct{ mode atomic.Int32 }
 
 func (*brokenSource) PersistentRef() string { return "synthetic-action-source" }
-func (s *brokenSource) Open(context.Context) (io.ReadCloser, engine.FileMeta, error) {
-	meta := engine.FileMeta{Size: 4, Version: "synthetic-v1"}
+func (s *brokenSource) Open(context.Context) (io.ReadCloser, engineapi.FileMeta, error) {
+	meta := engineapi.FileMeta{Size: 4, Version: "synthetic-v1"}
 	switch s.mode.Load() {
 	case 1:
 		return nil, meta, os.ErrPermission
@@ -64,7 +65,7 @@ func TestSwallowedSourceFailureE2E(t *testing.T) {
 				t.Fatal(err)
 			}
 			source := &brokenSource{}
-			e, err := engine.New(ctx, engine.Options{DataDir: dir, ResolveFileRef: func(string) engine.FileSource { return source }, Plugins: []engine.PluginInstance{{Plugin: swallowingActor{}}}})
+			e, err := engine.New(ctx, engine.Options{DataDir: dir, ResolveFileRef: func(string) engineapi.FileSource { return source }, Plugins: []engineapi.PluginInstance{{Plugin: swallowingActor{}}}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -76,17 +77,17 @@ func TestSwallowedSourceFailureE2E(t *testing.T) {
 			if err = e.Start(ctx); err != nil {
 				t.Fatal(err)
 			}
-			h, err := e.ImportContent(ctx, engine.ContentInput{Files: []engine.FileInput{{Name: "synthetic.bin", Size: 4, Source: source}}})
+			h, err := e.ImportContent(ctx, engineapi.ContentInput{Files: []engineapi.FileInput{{Name: "synthetic.bin", Size: 4, Source: source}}})
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer func() { _ = e.ReleaseContent(ctx, h.LeaseID) }()
-			src, err := e.CommitContent(ctx, engine.CommitRequest{RequestID: "source", LeaseID: h.LeaseID})
+			src, err := e.CommitContent(ctx, engineapi.CommitRequest{RequestID: "source", LeaseID: h.LeaseID})
 			if err != nil {
 				t.Fatal(err)
 			}
 			source.mode.Store(tc.mode)
-			result, err := e.RunAction(ctx, engine.RunActionRequest{RequestID: "swallowed", Key: "example.swallow/swallow", HistoryID: src.HistoryID})
+			result, err := e.RunAction(ctx, engineapi.RunActionRequest{RequestID: "swallowed", Key: "example.swallow/swallow", HistoryID: src.HistoryID})
 			var failure *engine.Error
 			if !errors.As(err, &failure) || result.HistoryID != "" {
 				t.Fatalf("swallowed %s error committed a success: %v", tc.name, err)

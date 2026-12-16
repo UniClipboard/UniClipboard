@@ -15,7 +15,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/cloudauth"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
@@ -61,11 +61,11 @@ func TestRelaySettingsGroupRenderAndInteractions(t *testing.T) {
 		devices: []device{
 			{
 				id: "dev-1", name: "iPhone",
-				bindings: []deviceBinding{{instanceID: string(engine.BackendTailcat), state: "authorized", relayRouteReady: true}},
+				bindings: []deviceBinding{{instanceID: string(engineapi.BackendTailcat), state: "authorized", relayRouteReady: true}},
 			},
 			{
 				id: "dev-2", name: "iPad",
-				bindings: []deviceBinding{{instanceID: string(engine.BackendTailcat), state: "authorized", relayRouteReady: false}},
+				bindings: []deviceBinding{{instanceID: string(engineapi.BackendTailcat), state: "authorized", relayRouteReady: false}},
 			},
 		},
 		live: &liveState{

@@ -23,7 +23,9 @@ paths:
   - internal/waylandwire
   - internal/webtransfer
   - internal/tcnet/ephemeral.go
-  - engine/transfer.go
+  - engine/api/transfers.go
+  - engine/transfers.go
+  - engine/internal/receive/transfer.go
   - e2e/headless
   - e2e/cli
   - e2e/webinterop
@@ -42,6 +44,13 @@ bytes. The service checks for active sends and receives, pending submissions,
 and performance history reads before reclaiming. It uses a Go GC percentage
 of 15 unless the environment supplies `GOGC`. The service leaves `GOMAXPROCS`
 under Go runtime and environment control.
+
+On macOS, `BENCH_HEAP_TIMING=1` enables [paired benchmark diagnostics](desktop-benchmark.md)
+on standard error. The service samples heap and footprint counters when
+activity resets the timer, the timer fires, reclamation is deferred because
+the service is busy, or trimming finishes. The option is off by default.
+A `tick` can end without a `busy` or `trim` record if the footprint reading
+is unavailable or falls below the threshold for that attempt.
 
 All programs expose `--version --json` before configuration and host initialization. Versioned CLI packaging and npm channels follow the [release architecture](releases.md).
 
@@ -82,6 +91,29 @@ The service also exposes stored history annotations, their assets and explicit e
 Clipboard ability does not filter headless content reception.
 An Action creates a new item and applies it only when explicitly requested.
 History restore continues to respect `sync.on_restore`.
+
+### Native clipboard observation
+
+On Windows, the adapter checks the sequence before and after a read. A new
+stable sequence can represent another copy of the same bytes. Verified writes
+and Quick Panel read-backs establish the corresponding baseline to prevent echo.
+The adapter continues polling every 400 ms if the listener exits and retries
+registration after five seconds. A failed heartbeat gets one retry on transport
+failure. A new session always establishes a fresh baseline without replay.
+
+The Windows daemon starts its own executable with the private
+`--role clipboard-reader` argument on demand. The child reads native data
+only on request over anonymous pipes. It never opens the profile or starts
+Engine. The daemon keeps notifications, writes and the observation baseline.
+It checks the returned sequence again after transfer. A two-second exchange
+timeout or broken pipe retires the child. The next poll retries the current
+sequence after the old process exits. The daemon reuses one child and retires
+it after 30 seconds idle. A kill-on-close Windows job covers daemon exit.
+Shell icon extraction has one separate slot and a 50 ms
+budget. A busy clipboard or an unavailable Windows image handle is
+retryable within the same generation. Invalid image data still ends the
+attempt without partial capture.
+See [local capture diagnostics](observability.md).
 
 ### External clipboard API
 
@@ -146,7 +178,7 @@ contract](../contracts/local-service-config-contract.md#cross-network-file-and-s
 
 `send` without `--to` and `recv CODE|LINK` run a temporary transfer with a peer that has no unic device identity, such as the page at `try.uniclipboard.app`. It speaks the page's pull protocol (`internal/webtransfer`: frames, offer, SHA-256 verification, 20 MiB and 50 items per transfer). The sender listens on a fresh random-key tailcat endpoint (`internal/tcnet/ephemeral.go`) that accepts every virtual port and serves one receiver. When rendezvous accepts the ticket, a 6-digit code aliases it for at most five minutes with ticket kind `uc-web-try`; otherwise the sender prints only a link. Bare tailcat addresses cannot initiate a pull. `recv` accepts links or ticket fragments (`#c=…&k=…`); `recv` refuses a `unic-pair` code and `device add` refuses a transfer code.
 
-The receiver admits the offer through `Engine.AdmitTransfer` before reading data, writes files into a private inbox directory and completes into the ordinary received pipeline. History origin is `external` with plugin ID `unic.transfer`. The transfer never creates a device or trust. The sender keeps its prepared transfer payload in memory. Delivery means that the receiver verified payload hashes and sent a protocol ACK. The ACK precedes receiver file placement and pipeline completion; it does not prove history persistence or system clipboard application. Addresses, tokens, codes and links are never logged.
+The receiver submits an `api.TransferOffer` through `Engine.AdmitTransfer` before reading data, writes files into a private inbox directory and completes into the ordinary received pipeline. The host may reuse representation buffers after `TransferInbox.Complete` returns. History origin is `external` with plugin ID `unic.transfer`. The transfer never creates a device or trust. The sender keeps its prepared transfer payload in memory. Delivery means that the receiver verified payload hashes and sent a protocol ACK. The ACK precedes receiver file placement and pipeline completion; it does not prove history persistence or system clipboard application. Addresses, tokens, codes and links are never logged.
 
 The plugin manager installs public GitHub Go and Lua plugins from a pinned commit. It prefers a verified release asset and permits a source build only with `--build`. Use `unic plugin list` for installed and active versions, and `unic plugin settings` for revision-checked configuration through the local service. See the [installation contract](../contracts/plugin-contract.md#8-从-github-仓库安装).
 

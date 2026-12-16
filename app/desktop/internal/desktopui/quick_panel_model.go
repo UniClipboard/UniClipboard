@@ -11,14 +11,14 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	"github.com/uniclipboard/unic/plugin"
 )
 
 type qpEntry struct {
-	highlights                         []engine.HistorySearchRange
+	highlights                         []engineapi.HistorySearchRange
 	id, title, text, kind, source, age string
 	sourceAppName                      string
 	sourceAppIcon                      ui.ImageSource
@@ -74,6 +74,7 @@ type quickPanelState struct {
 	windowZoom, textZoom int
 
 	blurDue                       time.Time
+	blurObservedDuringConsent     bool
 	nativeFocused                 func() bool
 	imageDragging                 bool
 	imageDragStart, imagePanStart ui.Point
@@ -207,11 +208,60 @@ func (p *quickPanelState) isBlurPending() bool {
 	return !p.blurDue.IsZero() && p.panelNow().Before(p.blurDue)
 }
 
+func (p *quickPanelState) isPortalConsentPending() bool {
+	return p.live != nil && p.live.system != nil && p.live.system.PendingPortalConsent()
+}
+
+func (p *quickPanelState) handleNativeBlur(now, ignoreBlurUntil time.Time) {
+	if p.isPortalConsentPending() {
+		p.blurObservedDuringConsent = true
+		p.blurDue = time.Time{}
+		p.refreshPanelDeadline()
+		return
+	}
+	due := now.Add(100 * time.Millisecond)
+	if due.Before(ignoreBlurUntil) {
+		due = ignoreBlurUntil
+	}
+	p.blurDue = due
+	p.refreshPanelDeadline()
+}
+
+func (p *quickPanelState) handleNativeFocus() {
+	p.blurDue = time.Time{}
+	p.blurObservedDuringConsent = false
+	p.refreshPanelDeadline()
+	p.postPanelUpdate()
+}
+
+func (p *quickPanelState) reconcilePostConsentBlur() {
+	if !p.blurObservedDuringConsent || p.isPortalConsentPending() || !p.visible {
+		return
+	}
+	if p.live != nil && p.live.system != nil && p.live.system.Busy {
+		return
+	}
+	p.blurObservedDuringConsent = false
+	if p.nativeFocused == nil || p.nativeFocused() {
+		return
+	}
+	if p.live != nil && p.live.system != nil && p.live.system.FailureMessage() != "" {
+		p.blurDue = time.Time{}
+		p.telemetry.setOutcome("dismissed_blur")
+		p.live.system.Dismiss(false)
+		p.visible = false
+		p.update()
+		return
+	}
+	p.dismissBlur()
+}
+
 func (p *quickPanelState) dismissBlur() {
 	if !p.visible {
 		return
 	}
 	p.blurDue = time.Time{}
+	p.blurObservedDuringConsent = false
 	p.invalidateMerge()
 	p.telemetry.setOutcome("dismissed_blur")
 	if p.live != nil && p.live.system != nil {
@@ -253,8 +303,8 @@ func (p *quickPanelState) bindPanel(win *mygo.Window) {
 	}
 
 	p.live.d.live.bindWake(func() { p.tickPanel(m) })
-	if win != nil && p.telemetry != nil {
-		ui.OnCleanup(win.OnFocus(p.postPanelUpdate))
+	if win != nil {
+		ui.OnCleanup(win.OnFocus(p.handleNativeFocus))
 	}
 	ui.OnCleanup(func() {
 		if m.cancelTimer != nil {
@@ -330,11 +380,19 @@ func (p *quickPanelState) tickPanel(m *qpPanelMount) {
 	if !p.blurDue.IsZero() && !p.now.Before(p.blurDue) {
 		p.blurDue = time.Time{}
 		if p.nativeFocused != nil && !p.nativeFocused() {
-			p.dismissBlur()
-			if p.live == nil {
-				return
+			if p.isPortalConsentPending() {
+				p.blurObservedDuringConsent = true
+			} else {
+				p.dismissBlur()
+				if p.live == nil {
+					return
+				}
 			}
 		}
+	}
+	p.reconcilePostConsentBlur()
+	if p.live == nil {
+		return
 	}
 
 	// Poll before clearing a due query so only its new service request can
@@ -1035,6 +1093,11 @@ func (p *quickPanelState) toggleImageActualSize() bool {
 }
 
 func (p *quickPanelState) escape() {
+	// Cancel an active portal consent operation (including post-Start teardown)
+	// even when Escape only clears a filter or selection.
+	if p.live != nil && p.live.system != nil {
+		p.live.system.CancelPortalOperation()
+	}
 	switch {
 	case p.menu != "":
 		p.menu = ""
@@ -1049,6 +1112,8 @@ func (p *quickPanelState) escape() {
 	case p.multiMode:
 		p.exitMultiSelect()
 	default:
+		p.blurDue = time.Time{}
+		p.blurObservedDuringConsent = false
 		p.invalidateMerge()
 		if p.live.system != nil {
 			p.live.system.Dismiss(true)
@@ -1112,24 +1177,24 @@ func (p *quickPanelState) setFavoriteFilter(enabled bool) {
 	}
 }
 
-func (p *quickPanelState) currentHistorySort() engine.HistorySearchSort {
+func (p *quickPanelState) currentHistorySort() engineapi.HistorySearchSort {
 	if p.live == nil || p.live.d == nil {
-		return engine.HistorySearchSortRecentUse
+		return engineapi.HistorySearchSortRecentUse
 	}
 	return p.live.d.historySortMode()
 }
 
 func (p *quickPanelState) sortByCreatedAt() bool {
-	return p.currentHistorySort() == engine.HistorySearchSortCreatedAt
+	return p.currentHistorySort() == engineapi.HistorySearchSortCreatedAt
 }
 
 func (p *quickPanelState) toggleHistorySort() {
 	if p.live == nil || p.live.d == nil {
 		return
 	}
-	next := engine.HistorySearchSortCreatedAt
+	next := engineapi.HistorySearchSortCreatedAt
 	if p.sortByCreatedAt() {
-		next = engine.HistorySearchSortRecentUse
+		next = engineapi.HistorySearchSortRecentUse
 	}
 	p.live.d.setHistorySortMode(next)
 	p.queryDue = time.Time{}

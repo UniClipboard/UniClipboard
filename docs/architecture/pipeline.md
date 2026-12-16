@@ -1,14 +1,21 @@
 ---
 paths:
+  - engine/api/clipboard.go
+  - engine/api/content.go
+  - engine/api/history.go
+  - engine/api/operations.go
+  - engine/api/settings.go
+  - engine/api/actions.go
+  - engine/api/plugins.go
   - internal/v1migration/
   - internal/mobilemigration/
   - bindings/mobile/migration.go
-  - engine/directory.go
-  - engine/landirect.go
-  - engine/landirect_clip.go
-  - engine/landirect_control.go
-  - engine/landirect_source.go
-  - internal/directory
+  - engine/api/transfers.go
+  - engine/internal/content/
+  - engine/internal/transport/links.go
+  - engine/internal/transport/lan/
+  - engine/internal/transport/relay/
+  - engine/api/directory
   - internal/landirect
   - internal/localcontent/directory.go
   - sourceapp/
@@ -33,64 +40,37 @@ paths:
   - internal/pluginproc/
   - app/service/internal/host/history.go
   - app/service/internal/host/received_files.go
-  - engine/pipeline.go
   - engine/types.go
-  - engine/peerrecv.go
-  - engine/peersend.go
-  - engine/peersend_log.go
+  - engine/transfers.go
+  - engine/clipboard.go
+  - engine/content.go
+  - engine/history.go
+  - engine/plugins.go
+  - engine/observability.go
+  - engine/internal/runtime/
+  - engine/internal/events/
+  - engine/internal/policy/
+  - engine/internal/operations/
+  - engine/internal/observability/
+  - engine/internal/plugins/
+  - engine/internal/history/
+  - engine/internal/devices/
+  - engine/internal/delivery/
+  - engine/internal/submission/
+  - engine/internal/clipboard/
+  - engine/internal/receive/
   - internal/peerbackend/
-  - engine/hedge_send.go
-  - engine/hedge_receive.go
   - internal/wire/hedge.go
-  - engine/relay.go
-  - engine/relay_shared.go
   - internal/relayclient/shared.go
   - internal/relaycrypto/crypto.go
-  - engine/relay_catchup.go
-  - engine/relay_fleet.go
   - internal/cloudauth/relay_fleet.go
-  - engine/relay_continuation.go
-  - engine/relay_payload.go
-  - engine/pluginbackend.go
-  - engine/product_events.go
-  - engine/transfer.go
-  - engine/submission.go
-  - engine/backend.go
-  - engine/image_file_sync.go
-  - engine/receive.go
-  - engine/catchup_candidate.go
-  - engine/reconnect_catchup.go
-  - engine/reconnect_catchup_state.go
   - internal/store/reconnect_catchup.go
-  - engine/ops.go
-  - engine/clipboard.go
-  - engine/clipboard_echo.go
-  - engine/content.go
-  - engine/original_image.go
-  - engine/action.go
-  - engine/history.go
-  - engine/enrich.go
-  - engine/enrich_types.go
-  - engine/history_search.go
-  - engine/history_search_types.go
-  - engine/history_cleanup.go
-  - engine/file_cache.go
-  - engine/restore.go
-  - engine/history_sync.go
-  - engine/history_types.go
-  - engine/history_import.go
   - bindings/mobile/capture.go
   - bindings/mobile/engine.go
   - app/expo/modules/unic-engine/android/src/main/java/app/uniclipboard/engine/
   - app/expo/modules/unic-engine/ios/
   - app/expo/targets/keyboard/
   - app/expo/ios-intents/
-  - engine/plugins.go
-  - engine/observers.go
-  - engine/audit.go
-  - engine/audit_evidence.go
-  - engine/audit_management.go
-  - engine/plugin_perf.go
   - internal/audit/
   - internal/procmetrics/
   - plugin/plugin.go
@@ -113,9 +93,22 @@ Engine owns processing, commit, synchronization, local history and user-triggere
 
 ## Current behavior
 
+Clipboard, submission and history services consume shared [public data contracts](../contracts/engine-contract.md#public-data-contracts).
+The SDK snapshots the file list in `api.ContentInput` before invoking host readers.
+It wraps file and directory sources to translate errors and preserve optional
+capabilities. LAN Direct uses the same `api.LANDirectDestination` from host
+selection through receipt. The SDK wraps only its adoption callback.
+Offline imports use `api.HistoryImportRequest` directly and reject
+host sources. The content store owns size validation and reservation.
+Submission retains its own routing and history context. It copies selected
+targets before asynchronous work. History normalizes a private query before
+sorting filters. Receive copies the source application and part descriptors
+when building a snapshot. Subscription snapshots copy them again on each read
+because the subscription retains its initial state.
+
 The stage chain is Capture/Receive → Processing → Commit → Sync → Use → End.
 
-- **Entry points**: `ObserveClipboard` uses origin `local_system` and a reserved observation request key. Baseline, echo, unchanged and empty observations do not enter processing. `CommitAutomaticText` uses the same pipeline origin for opt-in host text capture outside the clipboard. It applies automatic sync policy and leaves clipboard observation state independent. Explicit `CommitContent`/`SubmitContent` and `RunAction` use origins `explicit` and `action`. These entries share `startSubmissionLocked` and `runSubmission`. Remote receipt uses `delivered` without a submission record.
+- **Entry points**: `ObserveClipboard` uses origin `local_system` and a reserved observation request key. Baseline, echo, unchanged and empty observations do not enter processing. `CommitAutomaticText` uses the same pipeline origin for opt-in host text capture outside the clipboard. It applies automatic sync policy and leaves clipboard observation state independent. After replay lookup, a new automatic capture requires an active run before import can reclaim history. Direct imports remain available before startup and while suspended. Stopping and stopped instances reject new imports. `CommitContent` is the only SDK entry for explicit leased content. It sets origin `explicit`. `RunAction` sets origin `action`. Clipboard observation has separate admission rules. Accepted submissions share `runSubmission`. Remote receipt uses `delivered` without a submission record.
 - **Clipboard observation**. An adapter can link the read-back baseline to a native copy ID. A distinct native copy ID allows a new observation even if the content matches. A readable snapshot whose origin is uncertain after an application attempt can enter local history without dispatch. A new observation epoch establishes a baseline before it admits changes.
 - **Wayland clipboard observation**. The daemon adapter uses the generation from its Wayland selection tracker as the copy ID. It skips reading an unchanged selection and discards a snapshot if the selection changes during the read. See the [headless adapter invariants](headless.md#invariants).
 - **Clipboard echo comparison**. After an authenticated paired-device receipt commits, the Engine retains a bounded fingerprint window. Automatic clipboard capture on every platform checks the window before dispatch and can wait briefly for an overlapping receive. Text comparison matches exact plain-text/HTML representations as well as plain-text-only projections against rich-text items carrying the same `text/plain` bytes (while distinct HTML on both sides remains unmatched). A matched capture follows local history policy without dispatch. The same path handles receipts whose clipboard application was deferred. See the [clipboard contract](../contracts/engine-contract.md#8-剪贴板观察应用与防回环).
@@ -134,9 +127,11 @@ Other tested Shortcuts offers did not resolve to an `IntentFile`. These results
 do not establish general Keyboard or Shortcuts acceptance; see the
 [extension receipt](../exec/archive/issue-2738/0053-step9-ios-extensions.md).
 - **Processing**: The service passes an explicit processing order for configured IDs across built-in, Go process and Lua processors. Unlisted processors keep their assembly order. Processors may declare an optional `processor_stage` of `guard` or `annotate` (default `annotate`): Engine always runs all `guard` processors before `annotate` processors, and `plugins.order` only orders processors within the same sub-stage. Local entries emit `clipboard.captured`; receipt emits `clipboard.received`. Processors can stage tags, persistence, sync and expiry through `processingContext`. They cannot change content. Each call has a 200 ms budget including its shared per-instance serial gate. Errors, timeout, panic or an invalid mutation discard that call's changes. A failed `on_error=block_sync` processor disables sync for all later processors. Persistence and sync default to true. Exact limits are in the [plugin contract](../contracts/plugin-contract.md).
-- **Commit**. Engine prepares content and blobs before entering the commit barrier. SQLite commits the history row, any required history evictions, and the history revision in one transaction. The same transaction writes successful receive deduplication and advances the peer sequence when applicable. A temporary receipt commits deduplication and its sequence without a history row. Engine selects a free or replaceable Received slot before the transaction and publishes the replacement only after success. History queries, receipt queries, and submission events observe the committed state. [Commit barrier contract](../contracts/pipeline-contract.md#72-提交屏障与取消顺序)
+- **Delivery selection**. Delivery projects part metadata once for the input and again for each converted representation. Policy narrows the selection for each backend and binding. A device override cannot restore a removed part. The trusted built-in peer adapter permits original images subject to peer negotiation. External channels need host opt-in for file-to-image conversion. Receive still checks built-in identity for protocol-specific permissions.
+- **Commit**. History owns staging, retention selection, normalized tags, history event construction and post-commit enrichment and observer notification. Submission and Receive hold the publication locks and decide when to publish the related result or receipt. LAN Direct records its receive audit after eviction accounting and before enrichment. Engine prepares content and blobs before entering the commit barrier. SQLite commits the history row, any required history evictions, and the history revision in one transaction. The same transaction writes successful receive deduplication and advances the peer sequence when applicable. A temporary receipt commits deduplication and its sequence without a history row. Engine selects a free or replaceable Received slot before the transaction and publishes the replacement only after success. History queries, receipt queries, and submission events observe the committed state. [Commit barrier contract](../contracts/pipeline-contract.md#72-提交屏障与取消顺序)
 - **Sync**. Engine checks global and item switches, automatic sync, backend type policy, file thresholds, and transfer limits. Explicit submissions bypass the automatic file threshold. Backends prepare in ID order and reserve targets for one shared operation. A submission publishes its final result and operation reference with the history change. Registered targets start after commit, outside the publication locks. A dispatch failure after commit is recorded on the operation or in the submission's sync result. Restart marks pending history sync summaries interrupted. [Sync decision contract](../contracts/pipeline-contract.md#3-同步决策)
-- **Device selection**: `CommitContent.DeviceIDs=nil` selects all eligible targets. A nonempty selection is sorted before request-key construction. Empty, repeated, unknown or revoked IDs return `invalid_argument`. Peer-session backends filter their live targets by the selection. Non-peer backends skip selected-device submissions. Validation loads device records; actual sending still requires an eligible live peer session.
+- **Explicit clipboard writes**. The host writes once, reads back the clipboard and rebases observation before submitting the readback lease. It either calls `CommitContent` directly or sends the [local adapter command](../contracts/local-service-contract.md#adapter-session) that invokes it. Both paths report commit and dispatch failures and emit `sent` only for queued work. A saved item never triggers an automatic retry with a fresh ID.
+- **Target selection**. Submission owns and sorts each supplied backend and device list before computing [request identity](../contracts/pipeline-contract.md#4-幂等并发与保留). A retained match takes precedence over current target and lease checks. For new work, omitted lists allow all eligible targets. Device selection restricts delivery to peer-session backends. Delivery still checks route availability and authorization.
 
 A live external backend update terminates unfinished targets owned by the old
 process with a failed status. The replacement handles subsequent submissions.
@@ -159,7 +154,7 @@ defines the size and format bounds.
   while the dispatch remains unauthorized. The replacement uses the usual
   send authorization. After authorization, delivery follows the existing
   receipt contract.
-- **Peer send order**. Engine reserves a durable sequence once per dispatch and uses it across LAN Direct, P2P and Relay. Automatic application checks the sequence against newer applicable receipts and successful automatic writes from the same peer. An older receipt stays eligible for manual use under the existing receive and history policies. Unsequenced receipts follow arrival order.
+- **Peer send order**. Engine reserves a durable sequence once per dispatch and uses it across LAN Direct, P2P and Relay. If reserving a catch-up sequence fails, Engine records a sync failure and can still commit local history. That submission creates no candidate or send operation and does not retry allocation. Automatic application checks the sequence against newer applicable receipts and successful automatic writes from the same peer. An older receipt stays eligible for manual use under the existing receive and history policies. Unsequenced receipts follow arrival order.
 - **Half-open session recovery**. A returning device with a [newer authenticated runtime generation](../contracts/identity-protocol.md#authenticated-runtime-generation) can replace its old session immediately. For equal or unavailable generations, if the new connection would lose the session election, the backend probes the preferred session outside the publication lock. It runs at most one election probe at a time for that session. A responsive session or a transfer with recent I/O progress keeps its priority. If the old session closes, the backend waits for its Engine disconnect event and reruns the election.
 - **Send-time liveness and resume**. A queued send probes an idle built-in session before sending the payload. The probe uses one budget for the write slot, ping, and pong. Recent transfer activity protects the session. An idle timeout closes the selected session, wakes the dialer, and lets Engine start an eligible Relay send. Background and manual probes retain separate write and response budgets. An authorized send that encounters a replacement can retry over the surviving session up to two extra times after a recoverable `unavailable`, `timeout`, `not_found`, or `conflict` error. The receiver deduplicates by wire ID. A mobile network-path monitor coalesces bursts of path changes with a 1.5 s quiet period and at least 8 s between notifications. It ignores virtual interfaces. [Liveness contract](../contracts/sync-backend-contract.md#peer-session-liveness-probes-and-link-inspection)
 - **Tailcat reconnect**. Concurrent dials and open connections to the same address share one Tailcat client. The transport derives a distinct node key for each target address from the saved client key. Independent clients can receive packets through the same DERP relay without competing for a node key. When the last user releases a client, the transport closes it. A later dial creates a new client with the same target-specific key, which prevents repeated registrations from adding duplicate peers to the listener. The listener uses its saved identity, and the Engine authenticates the peer through the existing device binding.
@@ -168,7 +163,9 @@ defines the size and format bounds.
   retained automatic plain-text clipboard item and checks the device's
   original and current authorization. A receiver that needs the newer
   source version can request that item. The sender uses its regular target
-  queue and route selection. The receiver deduplicates the item with
+  queue and route selection. Delivery dispatches the retained item directly
+  with its original sequence, candidate and connection. This path creates
+  no new local submission. The receiver deduplicates the item with
   ordinary delivery and requires an unchanged local clipboard checkpoint
   for automatic writing. The catch-up state owns pending requests, receive
   claims, and the order of competing receives. The Engine serializes their
@@ -179,7 +176,7 @@ defines the size and format bounds.
   steps.
   [Catch-up contract](../contracts/pipeline-contract.md#clipboard-catch-up-on-reconnect)
 - **Original clipboard images**. A host may import a selected encoded image from a private staged file when its route declares that MIME. Engine handles JPEG, TIFF, WebP, GIF, HEIC, and HEIF as image representations backed by private blobs. The built-in authenticated peer transport negotiates `original_images` for JPEG/TIFF and `original_images_v2` for the four new formats. Direct and Relay sends may compress TIFF and otherwise preserve original bytes. Receivers restore and verify the original bytes before the history commit. Relay routes remember both capabilities for offline delivery. The native macOS Board selects, stages, writes, and reads back the four v2 formats under their exact MIME values; an isolated named-pasteboard fixture verifies byte equality and copy ID. UI previews live outside the transfer and history content. Other native capture claims remain limited to each host's verified route and declared MIME set. [Original-image framing](../contracts/sync-backend-contract.md#original-image-parts)
-- **Small online Relay recovery**. When both peers negotiate the capability and Relay is enabled, the Engine starts P2P for a bounded single text or PNG representation. Recoverable failure or a bounded wait can start one presigned Relay reservation. A consumed byte offset on the current authenticated session can defer a PNG hedge. Only a receive commit confirms delivery. Verified completion cancels the other route and requests cleanup for its Relay reservation. A storage-only outcome stays distinct. This path applies only to its negotiated small representations. [Small online delivery contract](../contracts/hybrid-relay-contract.md#44-small-online-deliveries-with-releasable-relay-quota)
+- **Small online Relay recovery**. When both peers negotiate the capability and Relay is enabled, the Engine starts P2P for a bounded single text or PNG representation. Recoverable failure or a bounded wait can start one presigned Relay reservation. A consumed byte offset on the current authenticated session can defer a PNG hedge. Both routes of one verified automatic text delivery hold the same peer sequence until the final route and any discard record finish. Other transfers cannot claim that sequence during this interval. Only a receive commit confirms delivery. Verified completion cancels the other route and requests cleanup for its Relay reservation. A storage-only outcome stays distinct. This path applies only to its negotiated small representations. [Small online delivery contract](../contracts/hybrid-relay-contract.md#44-small-online-deliveries-with-releasable-relay-quota)
 - **Online chunk continuation**. Eligible deliveries start in a shared P2P receive assembly. Engine stages one encrypted manifest and keeps up to two unconfirmed P2P chunks in flight. Authenticated in-flight byte progress keeps the path active. A separate deadline still requires verified chunks. A stall can start one Relay attempt while the P2P window continues. Relay starts outside that window and checks the receiver's verified bitmap before uploading. The receiver deduplicates both paths and publishes one result. A Relay failure leaves P2P able to continue on its existing session. A matching pong, authenticated progress, or session replacement clears the cooldown. Verified chunks survive session replacement and the committed receipt remains bound to the signed envelope. [Continuation contract](../contracts/hybrid-relay-contract.md#54-p2p-to-relay-continuation)
 - **Relay reservation cancellation**. The Engine sends explicit sender cancellation for an online reservation even when the create response is lost. The Worker can fence a delayed create or finalize an existing reservation. A confirmed cancellation does not itself report a refund. The Worker retains committed ciphertext charges and retries pending accounting and object cleanup.
 - **Hybrid relay handoff**. Engine keeps the HTTP upload running during a single P2P probe. It prefers a missing chunk that has neither been uploaded nor started over HTTP, then a missing chunk that has yet to complete its HTTP upload. Within each group it prefers the largest chunk so the probe better represents the remaining transfer. The receiver must record the probe chunk before Engine can use its timing to decide whether to switch. An active P2P probe can finish after an HTTP timeout. When a terminal Relay failure falls back to P2P recovery, Engine performs bounded retries on transient unavailable offer errors while waiting for a live handoff session. See the [hybrid relay contract](../contracts/hybrid-relay-contract.md#51-切换触发条件与-p2p-探测验证0040).
@@ -267,6 +264,7 @@ import, and it does not change clean-install or Desktop policy.
 - Processors and observers cannot change content. User-triggered Actions create new content.
 - A request ID commits at most once. Reserved `obs:` and `recv:` prefixes belong to Engine. Cached failures remain idempotent; changed parameters return conflict.
 - Network dispatch follows successful commit. Send failure never rolls back history or reruns processing.
+- Delivery owns target outcomes. History serializes the live target snapshot and its merge with the terminal write. If the operation has already finished, the initial writer skips the update. Retrying one target preserves the other targets.
 - One peer dispatch uses one sequence across its LAN, P2P, Relay, hedge and handoff routes. Only a successful automatic clipboard write advances the receiver's per-peer high-water mark.
 - Disabled sync, no backend or no target does not prevent local persistence when the processor permits it.
 - Stop/suspend and commit are ordered by `commitGate`; a completed lifecycle barrier prevents late commit.
@@ -288,7 +286,11 @@ History preserves processor sync prohibition for later restore sends.
 Received files use the default-cache ledger or a user-managed external reference.
 `storage.max_bytes` governs managed payloads and outstanding reservations across live content, history and private cache.
 Unified age/count cleanup and capacity reclamation delete eligible records and release their managed files, with the same tag exclusions.
-Cleanup scans read only the sequence number, item ID and creation time. Cache reclamation loads item details on demand.
+History scans in creation order and breaks ties by commit sequence. A page of held payloads does not end a search for reclaimable bytes.
+Deleting, evicting or expiring a row transfers its held bytes to Content before History lowers its total. Content counts inline parts once per row and external blobs once per blob, even with several leases. The last lease or reader releases the charge.
+Cleanup scans read the item ID, sequence number, creation time and expiration time in pages of at most 256 candidates. Under storage pressure the scan also computes owned bytes. History loads blob sizes and cache reference counts with tag protection on demand per page. It tracks selected references across pages and checks live holds through Content. A live reservation retries after each deletion. An incoming commit plans all required evictions before writing.
+
+For a persistent submission or receive, acquire the commit barrier for reading, history visibility for writing and the history writer, in that order. Count eligible rows under the writer before taking the runtime lock if an item limit applies. The writer also serializes cleanup settings. Keep final authorization, capacity, live hold checks and the transaction under the runtime lock. Receive releases the writer after the durable step while visibility still protects receipt publication.
 There is no separate file-retention or payload-only eviction path.
 History deletion and expiry preserve user-managed received files.
 See [desktop runtime](desktop-runtime.md) for host storage boundaries.
@@ -304,6 +306,8 @@ Ordinary clipboard sync uses the same target queue, wire format and receive pipe
 File policy applies at both ends. The data plane opens four mutually authenticated HTTP/2 connections on a directly connected LAN subnet. The receiver can ask the sender to initiate those same data connections in the opposite direction. File bodies on this route stay on the LAN.
 
 The data plane pulls a paginated manifest, large-file chunks and small-file batches. The receiver validates file bytes against BLAKE3 before publishing completed roots in the host-owned receive directory. The inbox retains incomplete transfer staging and the Engine data directory retains checkpoints. Later sends can resume from verified checkpoints. The receiver includes the revalidated byte count in its first data request, so the sender's progress starts at the same checkpoint. Later requests carry the cumulative count. Successful local history and deduplication commit produce the sender's remote receipt. If the local control connection fails, the sender can query the retained result by the original transfer ID on a new authenticated connection. See the [wire contract](../contracts/sync-backend-contract.md#lan-direct-control-and-data) and [directory contract](../contracts/directory-contract.md#lan-direct-preparation-and-receive).
+
+Engine checks selected device trust at admission without loading bindings or live link status. Delivery checks binding authorization at send time.
 
 Desktop uses the history item's existing Send To action for an explicit device selection. Mobile uses the existing file picker and Send To sheet. Both display LAN Direct in the same transfer operations as ordinary sync.
 
@@ -327,30 +331,23 @@ See [observability](observability.md) and its [contract](../contracts/observabil
 
 | Path | Responsibility |
 |---|---|
-| `engine/plugins.go`, `pipeline.go` | Processor/Action registration, staged policy, gate, timeout and rollback |
-| `engine/submission.go`, `types.go` | Submission API, device selection, idempotency and results |
-| `engine/content.go`, `engine/original_image.go` | Content leases, import and private original-image storage |
-| `engine/backend.go`, `peersend.go`, `pluginbackend.go` | Backend dispatch, target filtering and Operation aggregation |
-| `engine/receive.go`, `transfer.go` | Receive admission/publication, temporary-transfer adapter and Received ownership |
-| `engine/catchup_candidate.go`, `engine/reconnect_catchup.go`, `engine/reconnect_catchup_state.go`, `internal/store/reconnect_catchup.go`, `internal/session/catchup.go` | Retained clipboard candidate, authenticated metadata exchange, pending requests, receive deduplication and clipboard checkpoint |
-| `engine/clipboard.go`, `product_events.go` | Observation/apply protocol and finite product events |
-| `engine/clipboard_echo.go` | Bounded receipt fingerprints and automatic clipboard echo comparison |
+| `engine/` (`engine.go`, `types.go`, `options.go`, `clipboard.go`, `content.go`, `devices.go`, `history.go`, `observability.go`, `plugins.go`, `transfers.go`) | Public SDK facade, direct domain assembly, type/error conversions, and build-tagged test hooks |
+| `engine/internal/runtime/`, `events/`, `operations/`, `policy/` | Lifecycle transitions & admission, snapshot/revision event stream, passive request/operation index, and unified settings/capabilities policy |
+| `engine/api/plugins.go` | Shared plugin instances, executable descriptors and process options. The plugin manager builds launch state from these values. |
+| `engine/internal/plugins/` | Plugin lifecycle, live start/stop/replace, processor/observer chain, action/enricher contracts and invocation grants |
+| `engine/internal/submission/` | Submission idempotency, directory preparation, processor execution, Actions, Cue matching, and atomic local commit + dispatch publication |
+| `engine/internal/content/` | Single reference & storage reservation ledger, managed file cache, blobs, original-image storage, directory manifests/views |
+| `engine/internal/history/` | Durable history mutations, search, import, retention/eviction, periodic expiry sweep, and background enrichment scheduler |
+| `engine/internal/clipboard/` | Observation epoch/sequence checkpoint, single-slot apply tickets, echo suppression, and history restore sync |
+| `engine/internal/delivery/` | Outbound dispatch host, backend selection, peer/plugin backends, LAN Direct outbound/control, Relay fleet/shared/continuation/hedging, and history sync projection |
+| `engine/internal/receive/` | Unified inbound admission, deduplication, P2P/LAN/Relay/external/temporary-transfer installation, discard arbitration, and Received inbox |
+| `engine/internal/transport/` | Peer path selection and acknowledgements, LAN HTTP/2 and control messages, relay chunk assembly, uploads, downloads, mailbox fleet and probes |
+| `engine/internal/observability/` | Redacted audit recorder/export, diagnostics, product events, tracing hooks, and bounded performance sampling |
 | `internal/imagecapture/`, `internal/nativeboard/`, `internal/clipboardintegration/` | Encoded image choice, native desktop read and failure baseline |
 | `bindings/mobile/capture.go`, `app/expo/modules/unic-engine/`, `app/expo/targets/keyboard/`, `app/expo/ios-intents/` | Shared mobile decision, bounded representation import and native capture routes |
-| `engine/action.go`, `plugins/examples/texttools` | Action execution and the optional text tools example |
-| `engine/history.go`, `history_types.go`, `history_sync.go`, `restore.go` | History API, source classification, sync summaries and restore sending |
-| `engine/history_cleanup.go`, `file_cache.go`, `history_import.go` | Cleanup eligibility, managed-file ownership and import |
 | `internal/v1migration/testdata/`, `internal/v1migration/v1fixture/` | Embed the synthetic v3 data and reference image used to build legacy profiles for migration tests |
-| `engine/observers.go` | Bounded read-only notification dispatch |
-| `engine/hedge_send.go`, `engine/hedge_receive.go` | Small online fallback, route ownership and durable receipt recovery |
-| `engine/relay_continuation.go`, `engine/relay_payload.go`, `engine/relay.go` | Signed Relay payload, missing-chunk continuation, and shared receive assembly |
-| `engine/relay_shared.go`, `internal/relayclient/shared.go` | Group dispatch admission, shared upload, and per-device Relay storage outcomes |
-| `engine/relay_catchup.go` | Mailbox queries, latest-only automatic catch-up, and manual refresh |
-| `engine/landirect_control.go`, `internal/session/landirect.go`, `internal/landirect/control.go` | LAN endpoint exchange, runtime candidates and authenticated control connections |
-| `engine/landirect_clip.go`, `internal/session/lan_clip.go`, `engine/peerrecv.go` | Ordinary clipboard framing, shared receive admission and LAN result lookup |
-| `engine/landirect.go`, `engine/landirect_source.go`, `internal/landirect/`, `internal/wire/landirect.go` | File offer, receipt recovery, transfer progress, verified pull and resume |
-| `engine/relay_fleet.go`, `internal/cloudauth/relay_fleet.go`, `internal/store/relay.go` | Official origin directory, origin-bound client pool, and persistent mailbox routes |
-| `internal/store/history.go` | History and deduplication storage |
+| `internal/store/history.go`, `internal/store/relay.go`, `internal/store/reconnect_catchup.go` | History, deduplication, Relay mailbox routes, and reconnect catch-up persistence |
+| `plugins/examples/texttools` | Optional text tools action plugin example |
 
 Service routes live in `app/service/internal/server/`; CLI handling lives in `app/service/cmd/unic/history.go`. Shared clients and DTOs live in `internal/localapi/`.
 

@@ -25,6 +25,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
@@ -224,7 +225,7 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 
 		spin("real peer device_info received", func() bool {
 			dev := d.deviceByID(pend.id)
-			return dev != nil && dev.deviceInfo != nil && dev.deviceInfo.Kind == engine.DeviceKindComputer && dev.deviceInfo.OS == localDeviceInfo().OS
+			return dev != nil && dev.deviceInfo != nil && dev.deviceInfo.Kind == engineapi.DeviceKindComputer && dev.deviceInfo.OS == localDeviceInfo().OS
 		})
 		tt.Frame()
 		if !tt.HasExactText("peer-host") || !tt.HasExactText("电脑") || !tt.HasExactText(wantOS) {
@@ -245,9 +246,9 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 						Connected:    true,
 						LastSeen:     time.Now().Add(-2 * time.Minute).Unix(),
 						Fingerprint:  "8A42 7C91 2F60 B3D8 41E5 9A0C 7D12 5F3E",
-						DeviceInfo:   &engine.DeviceInfo{Kind: engine.DeviceKindComputer, OS: engine.DeviceOSWindows},
+						DeviceInfo:   &engineapi.DeviceInfo{Kind: engineapi.DeviceKindComputer, OS: engineapi.DeviceOSWindows},
 						Revision:     1,
-						Bindings:     []engine.DeviceBinding{{ID: "b-win", InstanceID: "builtin.tailcat", State: "authorized", SyncEnabled: true, Connection: "connected"}},
+						Bindings:     []engineapi.DeviceBinding{{ID: "b-win", InstanceID: "builtin.tailcat", State: "authorized", SyncEnabled: true, Connection: "connected"}},
 					},
 					{
 						ID:           "peer-phone",
@@ -256,9 +257,9 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 						Connected:    true,
 						LastSeen:     time.Now().Add(-5 * time.Minute).Unix(),
 						Fingerprint:  "5D08 AA13 7E42 9B6C F1D4 30E7 82A5 C619",
-						DeviceInfo:   &engine.DeviceInfo{Kind: engine.DeviceKindPhone, OS: engine.DeviceOSAndroid},
+						DeviceInfo:   &engineapi.DeviceInfo{Kind: engineapi.DeviceKindPhone, OS: engineapi.DeviceOSAndroid},
 						Revision:     1,
-						Bindings:     []engine.DeviceBinding{{ID: "b-phone", InstanceID: "builtin.tailcat", State: "authorized", SyncEnabled: true, Connection: "connected"}},
+						Bindings:     []engineapi.DeviceBinding{{ID: "b-phone", InstanceID: "builtin.tailcat", State: "authorized", SyncEnabled: true, Connection: "connected"}},
 					},
 					{
 						ID:           "peer-tablet",
@@ -267,9 +268,9 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 						Connected:    true,
 						LastSeen:     time.Now().Add(-8 * time.Minute).Unix(),
 						Fingerprint:  "7F21 B8C4 3E90 61A5 D402 9C18 4A6E 0B73",
-						DeviceInfo:   &engine.DeviceInfo{Kind: engine.DeviceKindTablet, OS: engine.DeviceOSiOS},
+						DeviceInfo:   &engineapi.DeviceInfo{Kind: engineapi.DeviceKindTablet, OS: engineapi.DeviceOSiOS},
 						Revision:     1,
-						Bindings:     []engine.DeviceBinding{{ID: "b-tab", InstanceID: "builtin.tailcat", State: "authorized", SyncEnabled: true, Connection: "connected"}},
+						Bindings:     []engineapi.DeviceBinding{{ID: "b-tab", InstanceID: "builtin.tailcat", State: "authorized", SyncEnabled: true, Connection: "connected"}},
 					},
 					{
 						ID:           "peer-linux",
@@ -278,9 +279,9 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 						Connected:    false,
 						LastSeen:     time.Now().Add(-20 * time.Minute).Unix(),
 						Fingerprint:  "1C77 90AE 5B24 E6F1 03D9 A78B 4C52 8E10",
-						DeviceInfo:   &engine.DeviceInfo{Kind: engine.DeviceKindComputer, OS: engine.DeviceOSLinux},
+						DeviceInfo:   &engineapi.DeviceInfo{Kind: engineapi.DeviceKindComputer, OS: engineapi.DeviceOSLinux},
 						Revision:     1,
-						Bindings:     []engine.DeviceBinding{{ID: "b-lin", InstanceID: "builtin.tailcat", State: "authorized", SyncEnabled: true, Connection: "disconnected"}},
+						Bindings:     []engineapi.DeviceBinding{{ID: "b-lin", InstanceID: "builtin.tailcat", State: "authorized", SyncEnabled: true, Connection: "disconnected"}},
 					},
 					{
 						ID:           "peer-legacy",
@@ -291,7 +292,7 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 						Fingerprint:  "E310 4B6A 92CF 7D05 18A3 CC42 6F9B 20D7",
 						DeviceInfo:   nil, // Omitted -> unknown fallback.
 						Revision:     1,
-						Bindings:     []engine.DeviceBinding{{ID: "b-leg", InstanceID: "builtin.tailcat", State: "authorized", SyncEnabled: true, Connection: "disconnected"}},
+						Bindings:     []engineapi.DeviceBinding{{ID: "b-leg", InstanceID: "builtin.tailcat", State: "authorized", SyncEnabled: true, Connection: "disconnected"}},
 					},
 					{
 						ID:        "ch-wetype",
@@ -322,7 +323,7 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 						ByCode:      true,
 						Fingerprint: strings.Repeat("0000 ", 7) + coat.suffix,
 						Revision:    1,
-						Paths:       []engine.DeviceBinding{{ID: "bp1", InstanceID: "builtin.tailcat", State: "pending", Revision: 1}},
+						Paths:       []engineapi.DeviceBinding{{ID: "bp1", InstanceID: "builtin.tailcat", State: "pending", Revision: 1}},
 						Bindings:    []api.BindingApproval{{ID: "bp1", Revision: 1}},
 					})
 				}
@@ -438,13 +439,13 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 					t.Fatalf("unexpected 手机 category text in peer-win view; texts=%v", tt.Texts())
 				}
 				// Verify deliveryTargetMeta uses DeviceInfo (not name) for "My Phone" (computer -> IconDesktop), "Workstation" (phone -> IconPhone), and "Studio Pad" (tablet -> IconTablet).
-				if _, ic, _, _ := d.deliveryTargetMeta(engine.TargetStatus{TargetKind: engine.TargetDevice, TargetID: "peer-win", PeerID: "peer-win"}); ic != desktopkit.IconDesktop {
+				if _, ic, _, _ := d.deliveryTargetMeta(engine.TargetStatus{TargetKind: engineapi.TargetDevice, TargetID: "peer-win", PeerID: "peer-win"}); ic != desktopkit.IconDesktop {
 					t.Fatalf("peer-win delivery icon = %q, want desktop (must not guess from 'My Phone')", ic)
 				}
-				if _, ic, _, _ := d.deliveryTargetMeta(engine.TargetStatus{TargetKind: engine.TargetDevice, TargetID: "peer-phone", PeerID: "peer-phone"}); ic != desktopkit.IconPhone {
+				if _, ic, _, _ := d.deliveryTargetMeta(engine.TargetStatus{TargetKind: engineapi.TargetDevice, TargetID: "peer-phone", PeerID: "peer-phone"}); ic != desktopkit.IconPhone {
 					t.Fatalf("peer-phone delivery icon = %q, want phone (must not guess from 'Workstation')", ic)
 				}
-				if _, ic, _, _ := d.deliveryTargetMeta(engine.TargetStatus{TargetKind: engine.TargetDevice, TargetID: "peer-tablet", PeerID: "peer-tablet"}); ic != desktopkit.IconTablet {
+				if _, ic, _, _ := d.deliveryTargetMeta(engine.TargetStatus{TargetKind: engineapi.TargetDevice, TargetID: "peer-tablet", PeerID: "peer-tablet"}); ic != desktopkit.IconTablet {
 					t.Fatalf("peer-tablet delivery icon = %q, want tablet", ic)
 				}
 
@@ -537,12 +538,12 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 					t.Fatal(err)
 				}
 				mu.Lock()
-				peers[4].DeviceInfo = &engine.DeviceInfo{Kind: engine.DeviceKindTablet, OS: engine.DeviceOSiOS}
+				peers[4].DeviceInfo = &engineapi.DeviceInfo{Kind: engineapi.DeviceKindTablet, OS: engineapi.DeviceOSiOS}
 				mu.Unlock()
 				eventNotify <- api.Event{Kind: "peers", Peer: "peer-legacy", Time: time.Now().UnixMilli()}
 				waitUI("live peer device_info update", func() bool {
 					dev := d.deviceByID("peer-legacy")
-					return dev != nil && dev.deviceInfo != nil && dev.deviceInfo.Kind == engine.DeviceKindTablet && dev.deviceInfo.OS == engine.DeviceOSiOS
+					return dev != nil && dev.deviceInfo != nil && dev.deviceInfo.Kind == engineapi.DeviceKindTablet && dev.deviceInfo.OS == engineapi.DeviceOSiOS
 				})
 				tt.Frame()
 				if !tt.HasText("平板") || !tt.HasText("iOS") {

@@ -21,6 +21,7 @@ import (
 	"tailscale.com/tailcfg"
 	"tailscale.com/types/key"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/relaycrypto"
 	"github.com/uniclipboard/unic/internal/wire"
 )
@@ -214,10 +215,10 @@ func runPhase2WorkerCase(t *testing.T, control *http.Client, readyPath string, d
 		}
 		row.Receiver = b.ask(t, labCommand{Action: "snapshot"})
 		row.HistoryDelta = row.Receiver.History - history
-		return row.Sender.Ready && (row.Sender.Target != TargetSent || row.HistoryDelta != 0)
+		return row.Sender.Ready && (row.Sender.Target != api.TargetSent || row.HistoryDelta != 0)
 	})
 	row.SenderFinal = a.ask(t, labCommand{Action: "snapshot"})
-	if row.Sender.Target != TargetSent || row.Sender.Receipt != ReceiptStageRemoteReceived ||
+	if row.Sender.Target != api.TargetSent || row.Sender.Receipt != api.ReceiptStageRemoteReceived ||
 		row.HistoryDelta != 1 || row.Receiver.Hash != row.ExpectedSHA256 {
 		t.Fatalf("expected one remote commit with the fixture hash, got state=%s route=%s stage=%s code=%s history=%d hash=%s",
 			row.Sender.Target, row.Sender.Route, row.Sender.Receipt, row.Sender.Code, row.HistoryDelta, row.Receiver.Hash)
@@ -248,14 +249,14 @@ func runPhase2WorkerCase(t *testing.T, control *http.Client, readyPath string, d
 	}
 	send, recv := row.SenderFinal.Worker.Continuation, row.Receiver.Worker.Continuation
 	if healthy {
-		if row.Sender.Route != RouteP2P || send.Requests != 0 || recv.Requests != 0 || row.After.Cloud.SettledCount != 0 {
+		if row.Sender.Route != api.RouteP2P || send.Requests != 0 || recv.Requests != 0 || row.After.Cloud.SettledCount != 0 {
 			t.Fatalf("healthy P2P delivery used Relay: sender=%+v receiver=%+v", send, recv)
 		}
 		return
 	}
 	const missing = 0b1110
 	p2p := row.SenderFinal.Continuation
-	if row.Sender.Route != RouteHybrid || send.Envelope != offers[0] ||
+	if row.Sender.Route != api.RouteHybrid || send.Envelope != offers[0] ||
 		send.Creates != 1 || send.Reserved != 0 || send.CreateStatus < 200 || send.CreateStatus >= 300 ||
 		send.PUTs != 3 || send.Commits != 3 || send.PUTIndices != missing || send.CommitIndices != missing ||
 		recv.GETs != 3 || recv.GETIndices != missing || recv.ACKs != 1 || send.Deletes+recv.Deletes != 0 ||

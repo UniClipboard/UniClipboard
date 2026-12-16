@@ -104,14 +104,13 @@ func TimingsForProfile(p Profile) Timings {
 
 // AllScenarioIDs returns the default suite in execution order.
 func AllScenarioIDs() []string {
-	return []string{
-		ScenarioBgIdleNormal,
-		ScenarioBgIdleLightweight,
-		ScenarioFgVisibleIdle,
-		ScenarioFgInteractive,
-		ScenarioFgCloseReclaim,
-		ScenarioQpLifecycle,
+	var ids []string
+	for _, w := range Catalog() {
+		if w.Default && strings.HasPrefix(w.ID, "desktop.") {
+			ids = append(ids, w.Legacy)
+		}
 	}
+	return ids
 }
 
 // ParseScenarios parses "all" or a comma-separated list of canonical scenario IDs.
@@ -120,10 +119,11 @@ func ParseScenarios(raw string) ([]string, error) {
 	if trimmed == "" || strings.EqualFold(trimmed, "all") {
 		return AllScenarioIDs(), nil
 	}
-	scenarios := append(AllScenarioIDs(), ScenarioFgStartup, ScenarioUnicdImage, ScenarioUnicdImagePaired, ScenarioFgAuditInteractive, ScenarioFgSettingsInteractive)
-	valid := map[string]bool{}
-	for _, id := range scenarios {
-		valid[id] = true
+	var scenarios []string
+	for _, w := range Catalog() {
+		if w.Legacy != "" {
+			scenarios = append(scenarios, w.Legacy)
+		}
 	}
 	seen := map[string]bool{}
 	var out []string
@@ -132,7 +132,7 @@ func ParseScenarios(raw string) ([]string, error) {
 		if id == "" {
 			continue
 		}
-		if !valid[id] {
+		if !slices.Contains(scenarios, id) {
 			return nil, fmt.Errorf("unknown scenario %q (valid: %s)", id, strings.Join(scenarios, ", "))
 		}
 		if !seen[id] {

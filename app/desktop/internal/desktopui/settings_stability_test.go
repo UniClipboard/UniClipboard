@@ -15,7 +15,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	"github.com/uniclipboard/unic/plugin"
@@ -101,7 +101,7 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 		<-r.Context().Done()
 	})
 	mux.HandleFunc("POST /v1/history/search/counts", func(w http.ResponseWriter, r *http.Request) {
-		var req engine.HistorySearchCountsRequest
+		var req engineapi.HistorySearchCountsRequest
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		_ = json.NewEncoder(w).Encode(map[string]any{"counts": make([]uint64, len(req.Queries))})
 	})
@@ -216,7 +216,7 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	}
 
 	close(saveGate)
-	waitFor("sync config save completed", func() bool { return !live.busy })
+	waitFor("sync config save completed", func() bool { return !live.busy && !live.loading })
 	if saveCalls.Load() != 1 {
 		t.Fatalf("expected 1 PUT /v1/config call, got %d", saveCalls.Load())
 	}
@@ -237,6 +237,11 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	mu.Unlock()
 	tt.Press(ui.Point{X: limit.Bounds.X + limit.Bounds.W/2, Y: limit.Bounds.Y + limit.Bounds.H/2}, 0)
 	tt.Release(ui.Point{X: limit.Bounds.X + limit.Bounds.W/2, Y: limit.Bounds.Y + limit.Bounds.H/2})
+	// A refresh can dismiss the list, reset keyboard focus, or leave a stale save callback.
+	refreshedRestore := !live.config.Config.Sync.OnRestore
+	live.config.Config.Sync.OnRestore = refreshedRestore
+	d.applyLive()
+	tt.Frame()
 	for range 6 {
 		if option, ok := tt.AccessByRole(ui.RoleListItem, "禁用（0）"); ok && option.Focused {
 			break
@@ -265,7 +270,11 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	waitFor("disabled cross-network files saved", func() bool { return !live.busy })
 	mu.Lock()
 	savedFileLimit := curCfg.Sync.CrossNetworkFileMaxBytes
+	savedRestore := curCfg.Sync.OnRestore
 	mu.Unlock()
+	if savedRestore != refreshedRestore {
+		t.Fatal("file limit save overwrote the refreshed sync-on-restore setting")
+	}
 	if savedFileLimit != 0 || saveCalls.Load() != 2 {
 		t.Fatalf("saved file limit = %d, save calls = %d", savedFileLimit, saveCalls.Load())
 	}

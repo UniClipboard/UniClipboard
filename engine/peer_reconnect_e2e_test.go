@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/plugins/tailcat"
 	"github.com/uniclipboard/unic/internal/syncdiag"
 	"github.com/uniclipboard/unic/plugin"
@@ -272,7 +273,7 @@ func testPairedPeerReopens(t *testing.T, sc reconnectScenario) {
 			t.Fatal(err)
 		}
 		reopened = time.Now()
-		opts := Options{DataDir: old.dir, Plugins: []PluginInstance{{Builtin: true}}}
+		opts := Options{DataDir: old.dir, Plugins: []api.PluginInstance{{Builtin: true}}}
 		returning = openPeer(opts, old.net, old.transport)
 		if sc.badCounter {
 			if err := returning.e.st.SetMeta(reconnectGenerationKey, []byte("unavailable")); err != nil {
@@ -290,7 +291,7 @@ func testPairedPeerReopens(t *testing.T, sc reconnectScenario) {
 			returning.backend.Plugin.SetPeerAuthority(tamperedReconnectAuthority{authority})
 		}
 	default:
-		if err := returning.e.SetRuntimeState(bg, RuntimeSuspended); err != nil {
+		if err := returning.e.SetRuntimeState(bg, api.RuntimeSuspended); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -308,7 +309,7 @@ func testPairedPeerReopens(t *testing.T, sc reconnectScenario) {
 	case sc.reopen:
 		start(t, returning.node)
 	default:
-		if err := returning.e.SetRuntimeState(bg, RuntimeActive); err != nil {
+		if err := returning.e.SetRuntimeState(bg, api.RuntimeActive); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -359,12 +360,9 @@ func testPairedPeerReopens(t *testing.T, sc reconnectScenario) {
 	for i, peers := range [][2]testPeer{{returning, online}, {online, returning}} {
 		from, to := peers[0], peers[1]
 		text := []string{"Clipboard text from the returning device", "Clipboard text from the online device"}[i]
-		id, err := submit(from.e, importText(t, from.e, text))
-		if err != nil {
-			t.Fatal(err)
-		}
+		id := commitQueued(t, from.e, importText(t, from.e, text))
 		op := waitSend(t, from.e, id)
-		if op.Outcome != OutcomeSuccess || len(op.Targets) != 1 || op.Targets[0].State != TargetSent {
+		if op.Outcome != api.OutcomeSuccess || len(op.Targets) != 1 || op.Targets[0].State != api.TargetSent {
 			t.Fatalf("send after reconnect: %+v", op)
 		}
 		eventually(t, "clipboard text after reconnect", func() bool {
@@ -392,7 +390,7 @@ func testRetiredPeerGeneration(t *testing.T, online, returning node, backend *re
 
 	// Lose the new socket normally, then present a correctly signed older
 	// generation. The online device must remember it even with no live session.
-	if err := returning.e.SetRuntimeState(bg, RuntimeSuspended); err != nil {
+	if err := returning.e.SetRuntimeState(bg, api.RuntimeSuspended); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "online device detects the clean disconnect", func() bool {
@@ -401,7 +399,7 @@ func testRetiredPeerGeneration(t *testing.T, online, returning node, backend *re
 	if err := returning.e.st.SetMeta(reconnectGenerationKey, binary.BigEndian.AppendUint64(nil, 1)); err != nil {
 		t.Fatal(err)
 	}
-	if err := returning.e.SetRuntimeState(bg, RuntimeActive); err != nil {
+	if err := returning.e.SetRuntimeState(bg, api.RuntimeActive); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -413,13 +411,13 @@ func testRetiredPeerGeneration(t *testing.T, online, returning node, backend *re
 		t.Fatal("a verified older generation established a session")
 	}
 
-	if err := returning.e.SetRuntimeState(bg, RuntimeSuspended); err != nil {
+	if err := returning.e.SetRuntimeState(bg, api.RuntimeSuspended); err != nil {
 		t.Fatal(err)
 	}
 	if err := returning.e.st.SetMeta(reconnectGenerationKey, current); err != nil {
 		t.Fatal(err)
 	}
-	if err := returning.e.SetRuntimeState(bg, RuntimeActive); err != nil {
+	if err := returning.e.SetRuntimeState(bg, api.RuntimeActive); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "device with a newer generation reconnects", func() bool { return connected(online, returning) })

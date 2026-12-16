@@ -8,7 +8,7 @@ import (
 
 	"github.com/rogpeppe/go-internal/testscript"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -23,7 +23,7 @@ func cmdAuditFileBlocked(ts *testscript.TestScript, _ bool, args []string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	for ctx.Err() == nil {
-		page, err := client.ListAuditTraces(ctx, engine.AuditListQuery{ReasonCode: "large_file_auto_sync_blocked"})
+		page, err := client.ListAuditTraces(ctx, engineapi.AuditListQuery{ReasonCode: "large_file_auto_sync_blocked"})
 		ts.Check(err)
 		if len(page.Traces) >= want {
 			for _, trace := range page.Traces {

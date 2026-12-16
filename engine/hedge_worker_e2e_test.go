@@ -26,6 +26,7 @@ import (
 	"tailscale.com/tailcfg"
 	"tailscale.com/types/key"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/relayclient"
 	"github.com/uniclipboard/unic/internal/relaycrypto"
 )
@@ -542,18 +543,18 @@ func checkWorkerRow(r workerRow) string {
 		(!wantRelay && w.ReservedCreates != 0) {
 		return "unexpected reserved or legacy post count"
 	}
-	if !r.P2PClaim || r.HistoryDelta != 1 || r.Sender.Receipt != ReceiptStageRemoteReceived ||
+	if !r.P2PClaim || r.HistoryDelta != 1 || r.Sender.Receipt != api.ReceiptStageRemoteReceived ||
 		r.Receiver.Hash != r.ExpectedSHA256 {
 		return "delivery was not exactly one verified history entry"
 	}
-	wantRoute := RouteP2P
+	wantRoute := api.RouteP2P
 	if r.Scenario == "relay_first" {
-		wantRoute = RouteRelay
+		wantRoute = api.RouteRelay
 	}
 	if r.Sender.Route != wantRoute {
 		return "unexpected winning route"
 	}
-	if (wantRoute == RouteP2P && w.P2PBodyBytes != int64(r.PlainBytes)) || (wantRoute == RouteRelay && w.P2PBodyBytes != 0) {
+	if (wantRoute == api.RouteP2P && w.P2PBodyBytes != int64(r.PlainBytes)) || (wantRoute == api.RouteRelay && w.P2PBodyBytes != 0) {
 		return "unexpected P2P payload byte count"
 	}
 	if r.After.Generation != r.Before.Generation || r.Before.Used != 0 || r.Before.Held != 0 ||

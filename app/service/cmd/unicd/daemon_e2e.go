@@ -17,7 +17,8 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
-	"github.com/uniclipboard/unic/internal/directory"
+	engineapi "github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/engine/api/directory"
 
 	"github.com/uniclipboard/unic/app/service/internal/host"
 	"github.com/uniclipboard/unic/internal/clip"
@@ -40,7 +41,7 @@ func configureDaemon(o *host.Options) error {
 		if err != nil || bytes <= 0 {
 			return &api.Error{Message: "invalid E2E audit disk capacity", Reason: "invalid_argument"}
 		}
-		o.Audit = &engine.AuditOptions{MaxDiskBytes: bytes}
+		o.Audit = &engineapi.AuditOptions{MaxDiskBytes: bytes}
 	}
 	// A slow startup lets a test kill the launching CLI before readiness.
 	if ms, err := strconv.Atoi(os.Getenv("UNIC_E2E_START_DELAY_MS")); err == nil && ms > 0 {
@@ -155,7 +156,7 @@ func directoryTestRoutes(mux *http.ServeMux, n *host.Node) {
 		if in.Mode == "manifest-limit" {
 			data = append(data, []byte(strings.Repeat(" ", directory.MaxManifest))...)
 		}
-		h, err := n.Engine().ImportContent(r.Context(), engine.ContentInput{Representations: []engine.RepresentationInput{{MIME: directory.MIME, Size: int64(len(data)), Reader: strings.NewReader(string(data))}}, Files: []engine.FileInput{{Name: "member", Size: 1, Reader: strings.NewReader("x")}}})
+		h, err := n.Engine().ImportContent(r.Context(), engineapi.ContentInput{Representations: []engineapi.RepresentationInput{{MIME: directory.MIME, Size: int64(len(data)), Reader: strings.NewReader(string(data))}}, Files: []engineapi.FileInput{{Name: "member", Size: 1, Reader: strings.NewReader("x")}}})
 		if err != nil {
 			w.WriteHeader(500)
 			return
@@ -163,13 +164,13 @@ func directoryTestRoutes(mux *http.ServeMux, n *host.Node) {
 		defer n.Engine().ReleaseContent(context.Background(), h.LeaseID)
 		var out engine.SubmissionResult
 		for attempt := 0; attempt < 30; attempt++ {
-			out, err = n.Engine().CommitContent(r.Context(), engine.CommitRequest{RequestID: engine.RequestID("attack-" + in.Mode + "-" + strconv.Itoa(attempt)), LeaseID: h.LeaseID})
-			if err != nil || out.SyncDisposition == engine.SyncQueued {
+			out, err = n.Engine().CommitContent(r.Context(), engineapi.CommitRequest{RequestID: engineapi.RequestID("attack-" + in.Mode + "-" + strconv.Itoa(attempt)), LeaseID: h.LeaseID})
+			if err != nil || out.SyncDisposition == engineapi.SyncQueued {
 				break
 			}
 			time.Sleep(200 * time.Millisecond)
 		}
-		if out.SyncDisposition != engine.SyncQueued {
+		if out.SyncDisposition != engineapi.SyncQueued {
 			w.WriteHeader(500)
 			return
 		}

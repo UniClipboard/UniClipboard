@@ -19,9 +19,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/engine/api/directory"
 	"github.com/uniclipboard/unic/internal/clip"
-	"github.com/uniclipboard/unic/internal/directory"
 )
 
 const (
@@ -41,7 +41,7 @@ var (
 )
 
 type upload struct {
-	input                engine.ContentInput
+	input                engineapi.ContentInput
 	files                []*os.File
 	fileHashes           [][32]byte
 	representationHashes [][32]byte
@@ -60,11 +60,11 @@ func (u *upload) close() {
 }
 
 type writeResult struct {
-	OK              bool                   `json:"ok"`
-	Mode            string                 `json:"mode"`
-	Seq             uint64                 `json:"seq"`
-	ClientWriteID   string                 `json:"client_write_id"`
-	SyncDisposition engine.SyncDisposition `json:"sync_disposition"`
+	OK              bool                      `json:"ok"`
+	Mode            string                    `json:"mode"`
+	Seq             uint64                    `json:"seq"`
+	ClientWriteID   string                    `json:"client_write_id"`
+	SyncDisposition engineapi.SyncDisposition `json:"sync_disposition"`
 }
 
 type writeOutcome struct {
@@ -186,7 +186,7 @@ func (h *Handler) readUpload(w http.ResponseWriter, r *http.Request, u *upload) 
 }
 
 func (u *upload) addRepresentation(format string, data []byte) {
-	u.input.Representations = append(u.input.Representations, engine.RepresentationInput{MIME: format, Size: int64(len(data)), Reader: bytes.NewReader(data)})
+	u.input.Representations = append(u.input.Representations, engineapi.RepresentationInput{MIME: format, Size: int64(len(data)), Reader: bytes.NewReader(data)})
 	u.representationHashes = append(u.representationHashes, sha256.Sum256(data))
 }
 
@@ -316,7 +316,7 @@ func (u *upload) stageFile(part *multipart.Part, name string) failure {
 		return stagingFailure
 	}
 	format := safeFileMIME(part.Header.Get("Content-Type"))
-	u.input.Files = append(u.input.Files, engine.FileInput{Reader: file, Size: size, Name: name, MIME: format})
+	u.input.Files = append(u.input.Files, engineapi.FileInput{Reader: file, Size: size, Name: name, MIME: format})
 	u.fileHashes = append(u.fileHashes, [32]byte(digest.Sum(nil)))
 	return failure{}
 }
@@ -414,7 +414,7 @@ func (h *Handler) claimWrite(key string, digest [32]byte) (*writeRecord, bool, f
 	return record, true, failure{}
 }
 
-func (h *Handler) performWrite(ctx context.Context, input engine.ContentInput, mode string, syncEnabled bool) writeOutcome {
+func (h *Handler) performWrite(ctx context.Context, input engineapi.ContentInput, mode string, syncEnabled bool) writeOutcome {
 	available := h.backend.ExternalSystemAvailable()
 	if mode == "auto" {
 		mode = "sync"
@@ -427,7 +427,7 @@ func (h *Handler) performWrite(ctx context.Context, input engine.ContentInput, m
 	}
 
 	id := "ext-" + rand.Text()
-	disposition, seq, err := h.backend.ExternalWrite(ctx, input, mode, syncEnabled, engine.RequestID(id))
+	disposition, seq, err := h.backend.ExternalWrite(ctx, input, mode, syncEnabled, engineapi.RequestID(id))
 	if err != nil {
 		failed := backendFailure(err)
 		if mode == "system" && failed.status == http.StatusServiceUnavailable {

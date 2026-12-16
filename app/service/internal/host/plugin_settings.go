@@ -11,7 +11,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/uniclipboard/unic/app/service/internal/luascripts"
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	"github.com/uniclipboard/unic/plugin"
@@ -326,7 +326,7 @@ func (n *Node) pluginSettings(ctx context.Context, id string, edit *api.PluginSe
 			if err := json.Unmarshal(values, &cfg); err != nil {
 				return out, err
 			}
-			if err := n.e.ConfigureLuaPlugin(ctx, engine.PluginID(id), cfg, persist); err != nil {
+			if err := n.e.ConfigureLuaPlugin(ctx, engineapi.PluginID(id), cfg, persist); err != nil {
 				return out, err
 			}
 		} else if canStart {

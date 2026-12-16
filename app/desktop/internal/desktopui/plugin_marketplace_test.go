@@ -20,7 +20,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
@@ -1263,7 +1263,7 @@ func TestCaptureAsyncPluginInstallRecording(t *testing.T) {
 				Tags:       []string{"builtin:text"},
 				Parts:      []api.HistoryPart{{Available: true, Kind: "representation", MIME: "text/plain", Size: 96}},
 			},
-			Preview: engine.HistorySearchPreview{Text: "Unic 异步插件安装方案评审纪要"},
+			Preview: engineapi.HistorySearchPreview{Text: "Unic 异步插件安装方案评审纪要"},
 		},
 		{
 			Item: api.HistoryItem{
@@ -1276,7 +1276,7 @@ func TestCaptureAsyncPluginInstallRecording(t *testing.T) {
 				Tags:       []string{"builtin:text", "builtin:link"},
 				Parts:      []api.HistoryPart{{Available: true, Kind: "representation", MIME: "text/plain", Size: 44}},
 			},
-			Preview: engine.HistorySearchPreview{Text: "https://github.com/UniClipboard/unic-plugins"},
+			Preview: engineapi.HistorySearchPreview{Text: "https://github.com/UniClipboard/unic-plugins"},
 		},
 	}
 

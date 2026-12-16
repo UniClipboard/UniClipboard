@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/plugins/tailcat"
 	"github.com/uniclipboard/unic/internal/relaycrypto"
 	"github.com/uniclipboard/unic/internal/relayserver"
@@ -331,13 +332,13 @@ func seedProfiles(ctx context.Context, senderDir, receiverDir, derpMap, relay st
 	if err := pairProfiles(ctx, sender, receiver, relay != ""); err != nil {
 		return err
 	}
-	handle, err := sender.ImportContent(ctx, engine.ContentInput{Representations: []engine.RepresentationInput{{
+	handle, err := sender.ImportContent(ctx, engineapi.ContentInput{Representations: []engineapi.RepresentationInput{{
 		MIME: engine.MimePNG, Size: int64(len(pngBytes)), Reader: bytes.NewReader(pngBytes),
 	}}})
 	if err != nil {
 		return errors.New("import fixture PNG")
 	}
-	commit, err := sender.CommitContent(ctx, engine.CommitRequest{RequestID: "fixture-png", LeaseID: handle.LeaseID, LocalOnly: true})
+	commit, err := sender.CommitContent(ctx, engineapi.CommitRequest{RequestID: "fixture-png", LeaseID: handle.LeaseID, LocalOnly: true})
 	if err != nil || commit.HistoryID == "" {
 		return errors.New("commit fixture PNG to sender history")
 	}
@@ -353,7 +354,7 @@ func startPeer(ctx context.Context, dir, name, derpMap, relay string) (*engine.E
 	settings.Sync.Automatic = false
 	// Prevent same-host simulators from bypassing the measured Tailcat path.
 	settings.Sync.LanDirect.Enabled = false
-	settings.Sync.Relay = engine.RelaySyncSettings{Enabled: relay != "", URL: relay}
+	settings.Sync.Relay = engineapi.RelaySyncSettings{Enabled: relay != "", URL: relay}
 	if err := writeJSONFile(filepath.Join(dir, "mobile-settings.json"), settings); err != nil {
 		return nil, errors.New("write mobile settings")
 	}
@@ -365,8 +366,8 @@ func startPeer(ctx context.Context, dir, name, derpMap, relay string) (*engine.E
 	}
 	peer, err := engine.New(ctx, engine.Options{
 		DataDir: dir, Settings: settings,
-		LocalDeviceInfo: engine.DeviceInfo{Kind: engine.DeviceKindPhone, OS: engine.DeviceOSiOS},
-		Plugins:         []engine.PluginInstance{{Plugin: tailcat.NewWithOptions(tcnet.Options{DERPMapURL: derpMap}), Builtin: true}},
+		LocalDeviceInfo: engineapi.DeviceInfo{Kind: engineapi.DeviceKindPhone, OS: engineapi.DeviceOSiOS},
+		Plugins:         []engineapi.PluginInstance{{Plugin: tailcat.NewWithOptions(tcnet.Options{DERPMapURL: derpMap}), Builtin: true}},
 	})
 	if err != nil {
 		return nil, errors.New("open Engine")
@@ -403,11 +404,11 @@ func pairProfiles(ctx context.Context, sender, receiver *engine.Engine, relay bo
 	}); err != nil {
 		return err
 	}
-	if _, err := sender.JoinByTicket(ctx, engine.JoinTicketRequest{RequestID: "fixture-pair", Ticket: ticket}); err != nil {
+	if _, err := sender.JoinByTicket(ctx, engineapi.JoinTicketRequest{RequestID: "fixture-pair", Ticket: ticket}); err != nil {
 		return errors.New("join pairing ticket")
 	}
-	var senderView, receiverView engine.Device
-	var senderBinding, receiverBinding engine.DeviceBinding
+	var senderView, receiverView engineapi.Device
+	var senderBinding, receiverBinding engineapi.DeviceBinding
 	if err := waitFor(ctx, "find pending peers on both profiles", func() bool {
 		senderView, senderBinding = findPeer(ctx, sender, string(receiverState.Self.ID), "pending")
 		receiverView, receiverBinding = findPeer(ctx, receiver, string(senderState.Self.ID), "pending")
@@ -427,12 +428,12 @@ func pairProfiles(ctx context.Context, sender, receiver *engine.Engine, relay bo
 	return waitFor(ctx, "connect both approved peers", func() bool {
 		_, a := findPeer(ctx, sender, string(receiverState.Self.ID), "authorized")
 		_, b := findPeer(ctx, receiver, string(senderState.Self.ID), "authorized")
-		return a.Connection == engine.Connected && b.Connection == engine.Connected &&
+		return a.Connection == engineapi.Connected && b.Connection == engineapi.Connected &&
 			(!relay || (a.RelayRouteReady && b.RelayRouteReady))
 	})
 }
 
-func findPeer(ctx context.Context, host *engine.Engine, id, bindingState string) (engine.Device, engine.DeviceBinding) {
+func findPeer(ctx context.Context, host *engine.Engine, id, bindingState string) (engineapi.Device, engineapi.DeviceBinding) {
 	devices, _ := host.ListDevices(ctx)
 	for _, device := range devices {
 		if device.ID == id {
@@ -443,13 +444,13 @@ func findPeer(ctx context.Context, host *engine.Engine, id, bindingState string)
 			}
 		}
 	}
-	return engine.Device{}, engine.DeviceBinding{}
+	return engineapi.Device{}, engineapi.DeviceBinding{}
 }
 
-func approvePeer(ctx context.Context, host *engine.Engine, peer engine.Device, binding engine.DeviceBinding) error {
-	_, err := host.ApproveDevice(ctx, engine.ApproveDeviceRequest{
+func approvePeer(ctx context.Context, host *engine.Engine, peer engineapi.Device, binding engineapi.DeviceBinding) error {
+	_, err := host.ApproveDevice(ctx, engineapi.ApproveDeviceRequest{
 		ID: peer.ID, ExpectedRevision: peer.Revision, ExpectedFingerprint: peer.Fingerprint,
-		Bindings: []engine.BindingRequest{{ID: binding.ID, ExpectedRevision: binding.Revision}},
+		Bindings: []engineapi.BindingRequest{{ID: binding.ID, ExpectedRevision: binding.Revision}},
 	})
 	if err != nil {
 		return errors.New("approve pairing")

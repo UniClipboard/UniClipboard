@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""Exercise the package workflow's classifier against real merge previews."""
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools/ci"))
+from pr_changes import load_yaml
+
+WORKFLOW = ".github/workflows/package-acceptance.yml"
+DISPATCH = ".github/workflows/dispatch-package-releases.yml"
+WINDOWS = "packaging/windows/installer.nsi"
+MAC = "packaging/macos/dmg-background.svg"
+LINUX = "packaging/linux/AppRun"
+ALL = {"darwin", "windows", "linux"}
+
+
+def main():
+    steps = load_yaml(ROOT / WORKFLOW)["jobs"]["changes"]["steps"]
+    script = next(step["run"] for step in steps if step.get("id") == "classify")
+    results = {}
+    with TemporaryDirectory() as tmp:
+        repo = Path(tmp)
+
+        def git(*args):
+            return subprocess.check_output(["git", *args], cwd=repo, text=True).strip()
+
+        git("init", "-q")
+        git("config", "user.name", "Fixture")
+        git("config", "user.email", "fixture@example.invalid")
+        (repo / WINDOWS).parent.mkdir(parents=True)
+        (repo / WINDOWS).write_text("original")
+        git("add", ".")
+        git("commit", "-qm", "base")
+        base = git("rev-parse", "HEAD")
+        (repo / "tools").symlink_to(ROOT / "tools")
+
+        def check(name, paths, expected, already_merged=None, **overrides):
+            git("checkout", "-q", "--detach", base)
+            for path in paths:
+                target = repo / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                if path == MAC and WINDOWS in paths:
+                    (repo / WINDOWS).rename(target)
+                elif path != WINDOWS or MAC not in paths:
+                    target.write_text("changed")
+            git("add", "--", *paths)
+            git("commit", "-qm", "feature")
+            head = git("rev-parse", "HEAD")
+            git("checkout", "-q", "--detach", base)
+            if already_merged:
+                (repo / already_merged).write_text("changed")
+                git("add", already_merged)
+                git("commit", "-qm", "same change on target branch")
+            git("merge", "--no-ff", "-qm", "preview", head)
+            output = repo / "output"
+            output.write_text("")
+            env = dict(
+                os.environ,
+                GITHUB_REPOSITORY="owner/project",
+                WORKFLOW_REF=f"owner/project/{WORKFLOW}@refs/pull/1/merge",
+                EVENT_NAME="pull_request",
+                HEAD_SHA=git("rev-parse", "HEAD"),
+                CHANGED_FILES=str(len(paths)),
+                GITHUB_OUTPUT=str(output),
+            )
+            env.update(overrides)
+            subprocess.run(
+                ["bash", "-eo", "pipefail", "-c", script], cwd=repo, env=env, check=True
+            )
+            flags = dict(line.split("=", 1) for line in output.read_text().splitlines())
+            targets = [row["target"] for row in json.loads(flags["native_matrix"])]
+            if flags["run_linux"] == "true":
+                targets.extend(["linux-arm64", "linux-amd64"])
+            wanted = {
+                f"{platform}-{arch}"
+                for platform in expected
+                for arch in ("arm64", "amd64")
+            }
+            if sorted(targets) != sorted(wanted):
+                raise AssertionError((name, targets, wanted))
+            results[name] = targets
+
+        check("3267", [DISPATCH, "docs/architecture/releases.md"], set())
+        check("mixed", [DISPATCH, WINDOWS, LINUX], {"windows", "linux"})
+        check("rename", [WINDOWS, MAC], {"windows", "darwin"}, CHANGED_FILES="1")
+        check(
+            "rename-with-divergent-base",
+            [WINDOWS, MAC, "packaging/tools.json"],
+            ALL,
+            already_merged="packaging/tools.json",
+            CHANGED_FILES="2",
+        )
+        check("shared", [DISPATCH, "packaging/tools.json"], ALL)
+        check("unknown", [DISPATCH, "unknown"], ALL)
+        check("incomplete", [DISPATCH], ALL, CHANGED_FILES="2")
+        check("manual", [DISPATCH], ALL, EVENT_NAME="workflow_dispatch")
+        check(
+            "reusable",
+            [DISPATCH],
+            ALL,
+            WORKFLOW_REF="owner/project/.github/workflows/caller.yml@main",
+        )
+
+    report = ROOT / ".cache/product-dispatch-e2e/package-scope.json"
+    report.parent.mkdir(parents=True, exist_ok=True)
+    report.write_text(json.dumps(results, indent=2) + "\n")
+    print(report)
+
+
+if __name__ == "__main__":
+    main()

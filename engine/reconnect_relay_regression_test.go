@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/plugins/tailcat"
 	"github.com/uniclipboard/unic/internal/relayserver"
 	"github.com/uniclipboard/unic/plugin"
@@ -41,8 +42,8 @@ func TestCatchupTemporaryReceiptRetainsRelayCopy(t *testing.T) {
 	sender := startRelayTestEngine(t, "Sender", server.URL, true, 10<<20, sendNet)
 	receiver := openTransientCatchupReceiver(t, server.URL, recvNet)
 	const receiverEpoch = "test-catchup-receiver"
-	if _, err := receiver.ObserveClipboard(ctx, engine.Observation{
-		Epoch: receiverEpoch, Mode: engine.ObserveBaseline, Sequence: 1,
+	if _, err := receiver.ObserveClipboard(ctx, engineapi.Observation{
+		Epoch: receiverEpoch, Mode: engineapi.ObserveBaseline, Sequence: 1,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -58,26 +59,26 @@ func TestCatchupTemporaryReceiptRetainsRelayCopy(t *testing.T) {
 	waitCatchupPeer(t, sender, receiverID, false)
 	waitCatchupPeer(t, receiver, senderID, false)
 	const body = "transient-receipt"
-	_, err := sender.ObserveClipboard(ctx, engine.Observation{Epoch: "test-catchup-relay", Mode: engine.ObserveBaseline, Sequence: 1})
+	_, err := sender.ObserveClipboard(ctx, engineapi.Observation{Epoch: "test-catchup-relay", Mode: engineapi.ObserveBaseline, Sequence: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
-	content, err := sender.ImportContent(ctx, engine.ContentInput{Representations: []engine.RepresentationInput{
+	content, err := sender.ImportContent(ctx, engineapi.ContentInput{Representations: []engineapi.RepresentationInput{
 		{MIME: engine.MimeText, Size: int64(len(body)), Reader: strings.NewReader(body)},
 	}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = sender.ReleaseContent(ctx, content.LeaseID) }()
-	observation, err := sender.ObserveClipboard(ctx, engine.Observation{
-		Epoch: "test-catchup-relay", Mode: engine.ObserveChange, Sequence: 2, LeaseID: content.LeaseID,
+	observation, err := sender.ObserveClipboard(ctx, engineapi.Observation{
+		Epoch: "test-catchup-relay", Mode: engineapi.ObserveChange, Sequence: 2, LeaseID: content.LeaseID,
 	})
 	if err != nil || observation.OperationID == "" {
 		t.Fatalf("offline clipboard capture did not queue: %v", err)
 	}
 	waitUntil(t, 5*time.Second, "Relay stored the original clipboard capture", func() bool {
 		op, err := sender.GetOperation(ctx, observation.OperationID)
-		return err == nil && op.Done() && len(op.Targets) == 1 && op.Targets[0].ReceiptStage == engine.ReceiptStageRelayStored
+		return err == nil && op.Done() && len(op.Targets) == 1 && op.Targets[0].ReceiptStage == engineapi.ReceiptStageRelayStored
 	})
 	select {
 	case <-downloadStarted:
@@ -98,7 +99,7 @@ func TestCatchupTemporaryReceiptRetainsRelayCopy(t *testing.T) {
 	})
 	releaseDownload()
 	waitUntil(t, 5*time.Second, "Relay duplicate is processed", func() bool {
-		traces, err := receiver.ListAuditTraces(ctx, engine.AuditListQuery{ReasonCode: "deduplicated"})
+		traces, err := receiver.ListAuditTraces(ctx, engineapi.AuditListQuery{ReasonCode: "deduplicated"})
 		return err == nil && len(traces.Traces) == 1
 	})
 	if err := receiver.Stop(ctx); err != nil {
@@ -114,10 +115,10 @@ func openTransientCatchupReceiver(t *testing.T, relayURL string, network *toggle
 	s := engine.DefaultSettings()
 	s.DeviceName = "Receiver"
 	s.Sync.LanDirect.Enabled = false
-	s.Sync.Relay = engine.RelaySyncSettings{Enabled: true, URL: relayURL, MaxBytes: 10 << 20}
+	s.Sync.Relay = engineapi.RelaySyncSettings{Enabled: true, URL: relayURL, MaxBytes: 10 << 20}
 	eng, err := engine.New(context.Background(), engine.Options{
 		DataDir: t.TempDir(), Settings: s,
-		Plugins: []engine.PluginInstance{
+		Plugins: []engineapi.PluginInstance{
 			{Plugin: tailcat.NewOn(network), Builtin: true},
 			{Plugin: relayTransientProcessor{}},
 		},

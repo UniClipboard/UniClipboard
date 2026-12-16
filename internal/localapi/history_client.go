@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
 func (c *Client) ListHistory(ctx context.Context, cursor, tag string) (page HistoryPage, err error) {
@@ -201,7 +201,7 @@ func (c *Client) RunAction(ctx context.Context, id, key string) (HistoryItem, er
 	return out.Item, err
 }
 
-func (c *Client) RestoreHistory(ctx context.Context, id, request string) (out engine.RestoreSyncResult, err error) {
+func (c *Client) RestoreHistory(ctx context.Context, id, request string) (out engineapi.RestoreSyncResult, err error) {
 	body := struct {
 		RequestID string `json:"request_id"`
 	}{request}

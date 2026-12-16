@@ -16,6 +16,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/plugin"
@@ -34,11 +35,11 @@ func newLiveQuick(ctx context.Context, client *api.Client, theme string, root fu
 	p := &quickPanelState{theme: theme, visible: true, hovered: -1, keyboard: true}
 	desktop := NewDesktop(ctx, client)
 	p.live = &quickLive{d: desktop.d, root: root, mergeDone: make(chan func(), 4)}
-	p.live.d.queryOverride = func() engine.HistorySearchQuery { return p.searchQuery() }
+	p.live.d.queryOverride = func() engineapi.HistorySearchQuery { return p.searchQuery() }
 	return p
 }
-func (p *quickPanelState) searchQuery() engine.HistorySearchQuery {
-	q := engine.HistorySearchQuery{TextTerms: queryLiteral(p.literalQuery()), TagMatch: "all", Sort: p.live.d.historySortMode()}
+func (p *quickPanelState) searchQuery() engineapi.HistorySearchQuery {
+	q := engineapi.HistorySearchQuery{TextTerms: queryLiteral(p.literalQuery()), TagMatch: "all", Sort: p.live.d.historySortMode()}
 	add := func(dim, value string) {
 		switch dim {
 		case "type":
@@ -253,9 +254,9 @@ func (p *quickPanelState) quickHasImagePreview(e qpEntry) bool {
 }
 func (p *quickPanelState) liveRelaxations() []qpRelaxation {
 	q := p.searchQuery()
-	queries := []engine.HistorySearchQuery{}
+	queries := []engineapi.HistorySearchQuery{}
 	dims := []string{}
-	add := func(dim string, on bool, edit func(*engine.HistorySearchQuery)) {
+	add := func(dim string, on bool, edit func(*engineapi.HistorySearchQuery)) {
 		if !on {
 			return
 		}
@@ -264,21 +265,21 @@ func (p *quickPanelState) liveRelaxations() []qpRelaxation {
 		dims = append(dims, dim)
 		queries = append(queries, trial)
 	}
-	add("favorite", p.favoriteOnly, func(q *engine.HistorySearchQuery) {
+	add("favorite", p.favoriteOnly, func(q *engineapi.HistorySearchQuery) {
 		q.Tags = slices.DeleteFunc(q.Tags, func(t string) bool { return t == plugin.TagFavorite })
 	})
-	add("type", len(q.Types) > 0, func(q *engine.HistorySearchQuery) { q.Types = nil })
+	add("type", len(q.Types) > 0, func(q *engineapi.HistorySearchQuery) { q.Types = nil })
 	hasNonFavTag := slices.ContainsFunc(q.Tags, func(t string) bool { return t != plugin.TagFavorite })
-	add("tag", hasNonFavTag, func(q *engine.HistorySearchQuery) {
+	add("tag", hasNonFavTag, func(q *engineapi.HistorySearchQuery) {
 		if p.favoriteOnly {
 			q.Tags = []string{plugin.TagFavorite}
 		} else {
 			q.Tags = nil
 		}
 	})
-	add("time", q.CreatedFromMs > 0 || q.CreatedBeforeMs > 0, func(q *engine.HistorySearchQuery) { q.CreatedFromMs = 0; q.CreatedBeforeMs = 0 })
-	add("source", len(q.Sources) > 0, func(q *engine.HistorySearchQuery) { q.Sources = nil })
-	add("extension", len(q.Extensions) > 0, func(q *engine.HistorySearchQuery) { q.Extensions = nil })
+	add("time", q.CreatedFromMs > 0 || q.CreatedBeforeMs > 0, func(q *engineapi.HistorySearchQuery) { q.CreatedFromMs = 0; q.CreatedBeforeMs = 0 })
+	add("source", len(q.Sources) > 0, func(q *engineapi.HistorySearchQuery) { q.Sources = nil })
+	add("extension", len(q.Extensions) > 0, func(q *engineapi.HistorySearchQuery) { q.Extensions = nil })
 	l := p.live.d.live
 	l.requestCounts(queries)
 	out := []qpRelaxation{}
@@ -391,17 +392,17 @@ func resolveUnconfirmedMerge(ctx context.Context, client *api.Client, reqID stri
 	sub, err := client.Submission(ctx, reqID)
 	if err != nil {
 		var apiErr *api.Error
-		if api.ReasonOf(err) == string(engine.CodeNotFound) || (errors.As(err, &apiErr) && apiErr.Status == 404) {
+		if api.ReasonOf(err) == string(engineapi.CodeNotFound) || (errors.As(err, &apiErr) && apiErr.Status == 404) {
 			return "", reqID, false, nil
 		}
 		return "", reqID, true, err
 	}
 	switch sub.Phase {
-	case engine.SubmissionCommitted:
+	case engineapi.SubmissionCommitted:
 		if sub.HistoryID != "" {
 			return string(sub.HistoryID), reqID, false, nil
 		}
-	case engine.SubmissionFailed:
+	case engineapi.SubmissionFailed:
 		return "", qpMergeRequestID(), false, nil
 	}
 	return "", reqID, false, nil
@@ -411,7 +412,7 @@ func isUnconfirmedSubmitError(err error) bool {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return true
 	}
-	if api.ReasonOf(err) == string(engine.CodeTimeout) {
+	if api.ReasonOf(err) == string(engineapi.CodeTimeout) {
 		return true
 	}
 	var apiErr *api.Error
@@ -502,7 +503,7 @@ func fetchAndSubmitMergedText(ctx context.Context, client *api.Client, reqID str
 	if res.Error != nil {
 		return "", "", false, res.Error
 	}
-	if res.Phase == engine.SubmissionFailed {
+	if res.Phase == engineapi.SubmissionFailed {
 		return "", "", false, errors.New("merged commit failed")
 	}
 	if res.HistoryID == "" {

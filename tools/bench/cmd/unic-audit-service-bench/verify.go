@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -19,7 +19,7 @@ func verifyArm(ctx context.Context, mode string, c *api.Client, r *result, queri
 	if mode == "pre-audit" {
 		return nil
 	}
-	first, err := c.ListAuditTraces(ctx, engine.AuditListQuery{Limit: 50})
+	first, err := c.ListAuditTraces(ctx, engineapi.AuditListQuery{Limit: 50})
 	if err != nil {
 		return err
 	}
@@ -67,7 +67,7 @@ func verifyHistoryEntries(ctx context.Context, c *api.Client, r *result) error {
 	return nil
 }
 
-func verifyAuditTraces(ctx context.Context, c *api.Client, r *result, first engine.AuditListResult) error {
+func verifyAuditTraces(ctx context.Context, c *api.Client, r *result, first engineapi.AuditListResult) error {
 	history := make(map[string]struct{}, len(r.Submissions))
 	for _, s := range r.Submissions {
 		history[s.HistoryID] = struct{}{}
@@ -89,7 +89,7 @@ func verifyAuditTraces(ctx context.Context, c *api.Client, r *result, first engi
 			break
 		}
 		var err error
-		page, err = c.ListAuditTraces(ctx, engine.AuditListQuery{Limit: 50, Cursor: page.NextCursor})
+		page, err = c.ListAuditTraces(ctx, engineapi.AuditListQuery{Limit: 50, Cursor: page.NextCursor})
 		if err != nil {
 			return err
 		}
@@ -103,7 +103,7 @@ func verifyAuditTraces(ctx context.Context, c *api.Client, r *result, first engi
 func measureAuditQueries(ctx context.Context, c *api.Client, r *result, queries int) error {
 	for i := range queries {
 		started := time.Now()
-		page, err := c.ListAuditTraces(ctx, engine.AuditListQuery{Limit: 50})
+		page, err := c.ListAuditTraces(ctx, engineapi.AuditListQuery{Limit: 50})
 		if err != nil {
 			return err
 		}

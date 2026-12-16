@@ -2,166 +2,88 @@ package engine
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/plugin"
 )
 
-func pipelineInput(t *testing.T, e *Engine, text string) *contentObj {
-	t.Helper()
-	h := importText(t, e, text)
-	c, err := e.contentOf(h.LeaseID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	e.cs.mu.Lock()
-	c.refs++
-	e.cs.mu.Unlock()
-	if err := e.ReleaseContent(bg, h.LeaseID); err != nil {
-		t.Fatal(err)
-	}
-	return c
+type pipelineProcessor struct {
+	fakePlugin
+	events  []string
+	process func(context.Context, plugin.ProcessContext) error
 }
 
-func TestPipelineAtomicPatchesAndOwnership(t *testing.T) {
-	n := newContentNode(t, nil)
-	var ended *processingContext
-	n.e.processors = []*pipelineProcessor{
-		newPipelineProcessor("example.first", []pipelineEvent{pipelineCaptured}, false, func(_ context.Context, c *processingContext) error {
-			ended = c
-			if err := c.AddTag("keep"); err != nil {
-				return err
-			}
-			return c.SetExpire(time.Hour)
-		}),
-		newPipelineProcessor("example.broken", []pipelineEvent{pipelineCaptured}, true, func(_ context.Context, c *processingContext) error {
-			if err := c.SetPersist(false); err != nil {
-				return err
-			}
-			if err := c.RemoveTag("keep"); err != nil {
-				return err
-			}
-			return errors.New("private body and path must not escape")
-		}),
-		newPipelineProcessor("example.last", []pipelineEvent{pipelineCaptured}, false, func(_ context.Context, c *processingContext) error {
-			if p := c.Policy(); !p.Persist || p.ExpireAfter != time.Hour || len(p.Tags) != 1 {
-				t.Error("failed patch was not rolled back")
-			}
-			snapshot := c.Policy()
-			snapshot.Tags[0] = "outside"
-			if err := c.SetSync(true); err != nil {
-				return err
-			}
-			return c.SetExpire(time.Minute)
-		}),
+func newPipelineProcessor(id string, events []string, fn func(context.Context, plugin.ProcessContext) error) *pipelineProcessor {
+	if !strings.Contains(id, ".") {
+		id = "test." + id
 	}
-	out, err := n.e.processContent(bg, pipelineCaptured, pipelineInput(t, n.e, "original"), pipelineOrigin{kind: "explicit"})
-	if err != nil {
-		t.Fatal(err)
+	p := &pipelineProcessor{
+		events:  events,
+		process: fn,
 	}
-	if out.item.Text != "original" || out.policy.Sync || !out.policy.Persist || out.policy.Tags[0] != "keep" || out.policy.ExpireAfter != time.Minute {
-		t.Fatalf("unexpected prepared item/policy: %+v %+v", out.item, out.policy)
-	}
-	if out.item.Origin.kind != "explicit" {
-		t.Fatalf("wrong provenance: %+v", out.item)
-	}
-	if code(ended.AddTag("late")) != CodeResourceExpired {
-		t.Fatal("ended context accepted mutation")
-	}
-	if stored(n.e) != int64(len("original")) {
-		t.Fatalf("temporary content leaked: %d", stored(n.e))
-	}
-	n.e.cs.unref(out.c)
-	if stored(n.e) != 0 {
-		t.Fatal("prepared reference leaked")
+	p.spec = plugin.Spec{ID: id, Version: "1", APIVersion: 1, Capabilities: []string{plugin.CapProcessor}}
+	p.closed = new([]string)
+	return p
+}
+
+func (p *pipelineProcessor) Process(ctx context.Context, c plugin.ProcessContext) error {
+	return p.process(ctx, c)
+}
+
+func withTestProcessors(steps ...*pipelineProcessor) func(*Options) {
+	return func(o *Options) {
+		for _, p := range steps {
+			o.Plugins = append(o.Plugins, api.PluginInstance{Plugin: p, Events: p.events})
+		}
 	}
 }
 
-func TestPipelineIgnoredMethodFailureRollsBackPatch(t *testing.T) {
-	n := newContentNode(t, nil)
-	n.e.processors = []*pipelineProcessor{
-		newPipelineProcessor("example.invalid", []pipelineEvent{pipelineCaptured}, false, func(_ context.Context, c *processingContext) error {
-			if err := c.SetPersist(false); err != nil {
-				return err
+func composeOptions(fns ...func(*Options)) func(*Options) {
+	return func(o *Options) {
+		for _, fn := range fns {
+			if fn != nil {
+				fn(o)
 			}
-			_ = c.SetExpire(time.Nanosecond)
-			return nil
-		}),
-	}
-	out, err := n.e.processContent(bg, pipelineCaptured, pipelineInput(t, n.e, "original"), pipelineOrigin{kind: "explicit"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer n.e.cs.unref(out.c)
-	if !out.policy.Persist || out.policy.ExpireAfter != 0 {
-		t.Fatal("ignored method error committed a partial patch")
-	}
-}
-
-func TestPipelineCannotChangeContent(t *testing.T) {
-	n := newContentNode(t, nil)
-	n.e.processors = []*pipelineProcessor{
-		newPipelineProcessor("example.tagger", []pipelineEvent{pipelineCaptured}, false, func(_ context.Context, c *processingContext) error {
-			if !strings.Contains(c.Item().Text, "@") {
-				return nil
-			}
-			return c.AddTag("email")
-		}),
-	}
-	h, importErr := n.e.ImportContent(bg, ContentInput{Representations: []RepresentationInput{rep(MimeText, "me@example.com"), rep(MimeHTML, "<b>me@example.com</b>")}})
-	if importErr != nil {
-		t.Fatal(importErr)
-	}
-	c, _ := n.e.contentOf(h.LeaseID)
-	n.e.cs.mu.Lock()
-	c.refs++
-	n.e.cs.mu.Unlock()
-	if err := n.e.ReleaseContent(bg, h.LeaseID); err != nil {
-		t.Fatal(err)
-	}
-	out, err := n.e.processContent(bg, pipelineCaptured, c, pipelineOrigin{kind: "explicit"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer n.e.cs.unref(out.c)
-	if out.c != c || len(out.c.parts) != 2 || out.item.Origin.kind != "explicit" || len(out.policy.Tags) != 1 || out.policy.Tags[0] != "email" {
-		t.Fatal("annotation changed the content or lost the tag")
+		}
 	}
 }
 
 func TestPipelineIngressesProcessBeforeDispatch(t *testing.T) {
-	a, b := newContentNode(t, withHost), newContentNode(t, nil)
 	var captured, receivedCalls atomic.Int32
-	a.e.processors = []*pipelineProcessor{newPipelineProcessor("example.capture", []pipelineEvent{pipelineCaptured}, false, func(_ context.Context, c *processingContext) error {
-		captured.Add(1)
-		return c.AddTag("captured")
-	})}
-	b.e.processors = []*pipelineProcessor{newPipelineProcessor("example.receive", []pipelineEvent{pipelineReceived}, false, func(_ context.Context, c *processingContext) error {
-		receivedCalls.Add(1)
-		if c.Item().Origin.kind != "remote_device" || c.Item().Origin.deviceID != DeviceID(a.e.ident.DeviceID()) {
-			t.Error("unauthenticated receive origin")
-		}
-		return c.AddTag("received")
-	})}
+	var a, b node
+	a = newContentNode(t, composeOptions(withHost, withTestProcessors(
+		newPipelineProcessor("example.capture", []string{plugin.EventCaptured}, func(_ context.Context, c plugin.ProcessContext) error {
+			captured.Add(1)
+			return c.AddTag("captured")
+		}),
+	)))
+	b = newContentNode(t, withTestProcessors(
+		newPipelineProcessor("example.receive", []string{plugin.EventReceived}, func(_ context.Context, c plugin.ProcessContext) error {
+			receivedCalls.Add(1)
+			if c.Item().Origin.Kind != "remote_device" || c.Item().Origin.DeviceID != a.e.ident.DeviceID() {
+				t.Error("unauthenticated receive origin")
+			}
+			return c.AddTag("received")
+		}),
+	))
 	start(t, a)
 	start(t, b)
 	pairTwo(t, a, b)
 	h := importText(t, a.e, "explicit")
-	id, err := submit(a.e, h)
-	if err != nil {
-		t.Fatal(err)
-	}
+	id := commitQueued(t, a.e, h)
 	waitSend(t, a.e, id)
 	r := waitReceived(t, b.e, 1)
 	if textOf(t, b.e, r[0]) != "explicit" {
 		t.Fatal("explicit ingress bypassed processing")
 	}
 	host := newHost(t, a.e)
-	host.must(ObserveBaseline, "baseline")
-	host.must(ObserveChange, "observed")
+	host.must(api.ObserveBaseline, "baseline")
+	host.must(api.ObserveChange, "observed")
 	r = waitReceived(t, b.e, 2)
 	if textOf(t, b.e, r[0]) != "observed" {
 		t.Fatal("observation ingress bypassed processing")
@@ -175,20 +97,21 @@ func TestPipelineIngressesProcessBeforeDispatch(t *testing.T) {
 }
 
 func TestPipelineProcessesLocalChangesWithSyncDisabled(t *testing.T) {
-	n := newContentNode(t, withHost)
 	var calls atomic.Int32
-	n.e.processors = []*pipelineProcessor{newPipelineProcessor("example.local", []pipelineEvent{pipelineCaptured}, false, func(_ context.Context, c *processingContext) error {
-		calls.Add(1)
-		return c.AddTag("local")
-	})}
+	n := newContentNode(t, composeOptions(withHost, withTestProcessors(
+		newPipelineProcessor("example.local", []string{plugin.EventCaptured}, func(_ context.Context, c plugin.ProcessContext) error {
+			calls.Add(1)
+			return c.AddTag("local")
+		}),
+	)))
 	start(t, n)
 	updateSettings(t, n.e, func(s *Settings) { s.Sync.Enabled = false })
 	h := newHost(t, n.e)
-	h.must(ObserveBaseline, "baseline")
-	if h.must(ObserveChange, "local") != DispDisabled || calls.Load() != 1 {
+	h.must(api.ObserveBaseline, "baseline")
+	if h.must(api.ObserveChange, "local") != api.DispDisabled || calls.Load() != 1 {
 		t.Fatal("sync disabled skipped local processing")
 	}
-	h.must(ObserveChange, "local")
+	h.must(api.ObserveChange, "local")
 	if calls.Load() != 1 {
 		t.Fatal("unchanged observation reran processors")
 	}
@@ -198,36 +121,36 @@ func TestPipelineProcessesLocalChangesWithSyncDisabled(t *testing.T) {
 }
 
 func TestPipelineCoalescesConcurrentSubmissions(t *testing.T) {
-	n := newContentNode(t, nil)
 	entered, proceed := make(chan struct{}), make(chan struct{})
 	var calls atomic.Int32
-	n.e.processors = []*pipelineProcessor{newPipelineProcessor("example.once", []pipelineEvent{pipelineCaptured}, false, func(ctx context.Context, c *processingContext) error {
-		if calls.Add(1) == 1 {
-			close(entered)
-		}
-		select {
-		case <-proceed:
-			return c.AddTag("final")
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	})}
+	n := newContentNode(t, withTestProcessors(
+		newPipelineProcessor("example.once", []string{plugin.EventCaptured}, func(ctx context.Context, c plugin.ProcessContext) error {
+			if calls.Add(1) == 1 {
+				close(entered)
+			}
+			select {
+			case <-proceed:
+				return c.AddTag("final")
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}),
+	))
 	start(t, n)
 	l := newLegacy(t, n)
 	h := importText(t, n.e, "original")
-	req := SubmitRequest{RequestID: "concurrent", LeaseID: h.LeaseID, Origin: OriginExplicit}
-	ids := make(chan OperationID, 8)
+	req := api.CommitRequest{RequestID: "concurrent", LeaseID: h.LeaseID}
+	ids := make(chan api.OperationID, 8)
 	var wg sync.WaitGroup
 	for range 8 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			id, err := n.e.SubmitContent(bg, req)
-			if err != nil {
-				t.Error(err)
+		wg.Go(func() {
+			r, err := n.e.CommitContent(bg, req)
+			if err != nil || r.Phase != api.SubmissionCommitted || r.SyncDisposition != api.SyncQueued || r.OperationID == "" {
+				t.Errorf("concurrent commit: %+v, %v", r, err)
+				return
 			}
-			ids <- id
-		}()
+			ids <- r.OperationID
+		})
 	}
 	<-entered
 	// A callback must not monopolize the engine state lock.
@@ -242,7 +165,7 @@ func TestPipelineCoalescesConcurrentSubmissions(t *testing.T) {
 	close(proceed)
 	wg.Wait()
 	close(ids)
-	var first OperationID
+	var first api.OperationID
 	for id := range ids {
 		if first == "" {
 			first = id
@@ -259,8 +182,10 @@ func TestPipelineCoalescesConcurrentSubmissions(t *testing.T) {
 	if err := n.e.ReleaseContent(bg, h.LeaseID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := n.e.SubmitContent(bg, req); err != nil {
-		t.Fatal(err)
+	replay, err := n.e.CommitContent(bg, req)
+	requireDisposition(t, replay, err, api.SyncQueued)
+	if replay.OperationID != first {
+		t.Fatal("replay changed operation")
 	}
 	if calls.Load() != 1 {
 		t.Fatal("completed retry reran processing")
@@ -268,22 +193,23 @@ func TestPipelineCoalescesConcurrentSubmissions(t *testing.T) {
 }
 
 func TestPipelineSuspendDiscardsLatePatch(t *testing.T) {
-	n := newContentNode(t, nil)
 	entered := make(chan struct{})
-	n.e.processors = []*pipelineProcessor{newPipelineProcessor("example.late", []pipelineEvent{pipelineCaptured}, false, func(ctx context.Context, c *processingContext) error {
-		close(entered)
-		<-ctx.Done()
-		return c.AddTag("late")
-	})}
+	n := newContentNode(t, withTestProcessors(
+		newPipelineProcessor("example.late", []string{plugin.EventCaptured}, func(ctx context.Context, c plugin.ProcessContext) error {
+			close(entered)
+			<-ctx.Done()
+			return c.AddTag("late")
+		}),
+	))
 	start(t, n)
 	h := importText(t, n.e, "original")
 	done := make(chan error, 1)
-	go func() { _, err := submit(n.e, h); done <- err }()
+	go func() { _, err := commitHandle(n.e, h); done <- err }()
 	<-entered
-	if err := n.e.SetRuntimeState(bg, RuntimeSuspended); err != nil {
+	if err := n.e.SetRuntimeState(bg, api.RuntimeSuspended); err != nil {
 		t.Fatal(err)
 	}
-	if err := <-done; code(err) != CodeCancelled {
+	if err := <-done; code(err) != api.CodeCancelled {
 		t.Fatalf("late patch: %v", err)
 	}
 	if err := n.e.ReleaseContent(bg, h.LeaseID); err != nil {
@@ -294,70 +220,34 @@ func TestPipelineSuspendDiscardsLatePatch(t *testing.T) {
 	}
 }
 
-func TestPipelineFaultsDiscardWholePatch(t *testing.T) {
-	for _, mode := range []string{"panic", "timeout", "invalid"} {
-		t.Run(mode, func(t *testing.T) {
-			n := newContentNode(t, func(o *Options) {
-				o.Settings = DefaultSettings()
-				o.Settings.Limits = Limits{MaxFileBytes: 64, MaxTotalBytes: 64}
-				o.Resources.MaxStoredBytes = 64
-			})
-			n.e.processors = []*pipelineProcessor{newPipelineProcessor("example.fault", []pipelineEvent{pipelineCaptured}, true, func(ctx context.Context, c *processingContext) error {
-				if err := c.SetPersist(false); err != nil {
-					return err
-				}
-				switch mode {
-				case "panic":
-					panic("private text")
-				case "timeout":
-					<-ctx.Done()
-				}
-				return c.AddTag(strings.Repeat("x", 65))
-			})}
-			out, err := n.e.processContent(bg, pipelineCaptured, pipelineInput(t, n.e, "base"), pipelineOrigin{kind: "explicit"})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if out.item.Text != "base" || !out.policy.Persist || out.policy.Sync || stored(n.e) != 4 {
-				t.Fatal("failed/timed-out patch changed content, policy or quota")
-			}
-			n.e.cs.unref(out.c)
-			if stored(n.e) != 0 {
-				t.Fatal("failed patch leaked content")
-			}
-		})
-	}
-}
-
 func TestPipelineReceiveRechecksAdmissionAfterProcessing(t *testing.T) {
 	for _, mode := range []string{"policy", "trust"} {
 		t.Run(mode, func(t *testing.T) {
-			a, b := newContentNode(t, nil), newContentNode(t, nil)
 			entered, proceed, finished := make(chan struct{}), make(chan struct{}), make(chan struct{})
-			b.e.processors = []*pipelineProcessor{newPipelineProcessor("example.receive", []pipelineEvent{pipelineReceived}, false, func(ctx context.Context, c *processingContext) error {
-				close(entered)
-				defer close(finished)
-				select {
-				case <-proceed:
-					return c.AddTag("prepared")
-				case <-ctx.Done():
-					return ctx.Err()
-				}
-			})}
+			a := newContentNode(t, nil)
+			b := newContentNode(t, withTestProcessors(
+				newPipelineProcessor("example.receive", []string{plugin.EventReceived}, func(ctx context.Context, c plugin.ProcessContext) error {
+					close(entered)
+					defer close(finished)
+					select {
+					case <-proceed:
+						return c.AddTag("prepared")
+					case <-ctx.Done():
+						return ctx.Err()
+					}
+				}),
+			))
 			start(t, a)
 			start(t, b)
 			pairTwo(t, a, b)
 			h := importText(t, a.e, "original")
-			id, err := submit(a.e, h)
-			if err != nil {
-				t.Fatal(err)
-			}
+			id := commitQueued(t, a.e, h)
 			<-entered
 			if mode == "policy" {
-				updateSettings(t, b.e, policy(BackendTailcat, func(p *BackendSyncPolicy) { p.Text = false }))
+				updateSettings(t, b.e, policy(api.BackendTailcat, func(p *api.BackendSyncPolicy) { p.Text = false }))
 			} else if d, ok := listedDevice(b, a); !ok {
 				t.Fatal("a is not listed")
-			} else if err := b.e.UnpairDevice(bg, UnpairDeviceRequest{ID: d.ID, ExpectedRevision: d.Revision}); err != nil {
+			} else if err := b.e.UnpairDevice(bg, api.UnpairDeviceRequest{ID: d.ID, ExpectedRevision: d.Revision}); err != nil {
 				t.Fatal(err)
 			}
 			close(proceed)
@@ -372,34 +262,4 @@ func TestPipelineReceiveRechecksAdmissionAfterProcessing(t *testing.T) {
 			}
 		})
 	}
-}
-
-// A plain SetSync(false) is a default a later processor may override;
-// block_sync from a failing processor is a lock nothing can lift.
-func TestPipelineSetSyncOverridesButBlockSyncDoesNot(t *testing.T) {
-	n := newContentNode(t, nil)
-	setSync := func(id string, v bool, block bool, fail bool) *pipelineProcessor {
-		return newPipelineProcessor(id, []pipelineEvent{pipelineCaptured}, block, func(_ context.Context, c *processingContext) error {
-			if err := c.SetSync(v); err != nil {
-				return err
-			}
-			if fail {
-				return errors.New("boom")
-			}
-			return nil
-		})
-	}
-	n.e.processors = []*pipelineProcessor{setSync("example.off", false, false, false), setSync("example.on", true, false, false)}
-	out, err := n.e.processContent(bg, pipelineCaptured, pipelineInput(t, n.e, "a"), pipelineOrigin{kind: "explicit"})
-	if err != nil || !out.policy.Sync {
-		t.Fatalf("a later SetSync(true) must win: %+v %v", out, err)
-	}
-	n.e.cs.unref(out.c)
-
-	n.e.processors = []*pipelineProcessor{setSync("example.lock", false, true, true), setSync("example.on", true, false, false)}
-	out, err = n.e.processContent(bg, pipelineCaptured, pipelineInput(t, n.e, "b"), pipelineOrigin{kind: "explicit"})
-	if err != nil || out.policy.Sync {
-		t.Fatalf("block_sync must not be lifted by a later processor: %+v %v", out, err)
-	}
-	n.e.cs.unref(out.c)
 }

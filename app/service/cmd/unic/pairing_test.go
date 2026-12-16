@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -89,9 +89,9 @@ func TestPrintPairingCard(t *testing.T) {
 		ByCode:      true,
 		Fingerprint: "A1B2 C3D4 E5F6 7890 1234 5678 9ABC DEF0",
 		Bindings:    []api.BindingApproval{{ID: "b1", Revision: 1}, {ID: "b2", Revision: 2}},
-		Paths: []engine.DeviceBinding{
-			{ID: "b1", InstanceID: "builtin.tailcat", State: engine.BindingPending},
-			{ID: "b2", InstanceID: "custom.sync", State: engine.BindingPending},
+		Paths: []engineapi.DeviceBinding{
+			{ID: "b1", InstanceID: "builtin.tailcat", State: engineapi.BindingPending},
+			{ID: "b2", InstanceID: "custom.sync", State: engineapi.BindingPending},
 		},
 	})
 	out := buf.String()

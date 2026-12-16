@@ -6,7 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
@@ -17,13 +17,13 @@ func (stubBackend) ExternalSystemAvailable() bool { return false }
 func (stubBackend) ExternalSystemSnapshot(context.Context) (clip.Snapshot, error) {
 	return clip.Snapshot{}, nil
 }
-func (stubBackend) Received(context.Context) ([]engine.ReceivedContent, error) {
+func (stubBackend) Received(context.Context) ([]engineapi.ReceivedContent, error) {
 	return nil, nil
 }
 func (stubBackend) ReceivedContent(context.Context, string, int) (api.HistoryContent, error) {
 	return api.HistoryContent{}, nil
 }
-func (stubBackend) ExternalWrite(context.Context, engine.ContentInput, string, bool, engine.RequestID) (engine.SyncDisposition, uint64, error) {
+func (stubBackend) ExternalWrite(context.Context, engineapi.ContentInput, string, bool, engineapi.RequestID) (engineapi.SyncDisposition, uint64, error) {
 	return "", 0, nil
 }
 

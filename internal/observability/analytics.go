@@ -20,7 +20,7 @@ import (
 
 	"github.com/posthog/posthog-go"
 
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
 var releaseVersionPattern = regexp.MustCompile(`^[A-Za-z0-9._+-]{1,64}$`)
@@ -119,7 +119,7 @@ func (g *analyticsGeneration) Failure(_ posthog.APIMessage, _ error) {
 	}
 	g.c.drop(3, reason, 1)
 }
-func validProductEvent(e engine.ProductEvent) bool {
+func validProductEvent(e engineapi.ProductEvent) bool {
 	switch e.Name {
 	case "app_started", "pairing_completed", "history_applied", "manual_send_completed", "action_completed", "remote_content_applied", "daily_active":
 	default:
@@ -154,7 +154,7 @@ func validProductEvent(e engine.ProductEvent) bool {
 }
 
 // ProductEvent only validates and enqueues bounded values. No file/network I/O.
-func (c *Controller) ProductEvent(_ context.Context, e engine.ProductEvent) {
+func (c *Controller) ProductEvent(_ context.Context, e engineapi.ProductEvent) {
 	c.mu.Lock()
 	g := c.analytics
 	metrics := c.metrics
@@ -174,7 +174,7 @@ func (c *Controller) ProductEvent(_ context.Context, e engine.ProductEvent) {
 		return
 	}
 	if e.Result == "failed" && !validCode(string(e.Code)) {
-		e.Code = engine.CodeInternal
+		e.Code = engineapi.CodeInternal
 	}
 	if !validProductEvent(e) {
 		c.drop(3, 2, 1)
@@ -186,10 +186,10 @@ func (c *Controller) ProductEvent(_ context.Context, e engine.ProductEvent) {
 		g.enqueue(e)
 	}
 	if e.Name != "app_started" {
-		g.notifyDaily(dailySlotActive, engine.ProductEvent{Name: "daily_active"})
+		g.notifyDaily(dailySlotActive, engineapi.ProductEvent{Name: "daily_active"})
 	}
 }
-func (g *analyticsGeneration) enqueue(e engine.ProductEvent) {
+func (g *analyticsGeneration) enqueue(e engineapi.ProductEvent) {
 	c := g.c
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -486,7 +486,7 @@ func (c *Controller) startProduct(product string, emitStart bool) {
 	}
 	c.control.Unlock()
 	if first && emitStart {
-		c.ProductEvent(context.Background(), engine.ProductEvent{Name: "app_started", Product: p})
+		c.ProductEvent(context.Background(), engineapi.ProductEvent{Name: "app_started", Product: p})
 	}
 }
 func (c *Controller) applyAnalytics(cfg Config) {

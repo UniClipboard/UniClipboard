@@ -15,7 +15,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 )
 
 type auditPerfState struct {
@@ -28,13 +28,13 @@ type auditPerfState struct {
 	sinceMs                           int64
 	untilMs                           int64
 	rangeError                        bool
-	background                        engine.AuditBackgroundPerfResult
+	background                        engineapi.AuditBackgroundPerfResult
 	backgroundLoaded                  bool
 	backgroundSelection               string
 	sortCol                           string // "cpu", "cpuPeak", "mem", "memPeak"
 	sortAsc                           bool
 	focusedSeries                     string
-	data                              engine.AuditPluginPerfResult
+	data                              engineapi.AuditPluginPerfResult
 	loaded                            bool
 	loading                           bool
 	loadingSince                      time.Time
@@ -130,7 +130,7 @@ func (l *liveState) loadAuditPerf(d *viewState, force bool) {
 	if !force && key == d.audit.perf.lastQueryKey && time.Since(d.audit.perf.lastLoadedAt) < 5*time.Second {
 		return
 	}
-	q := engine.AuditPluginPerfQuery{
+	q := engineapi.AuditPluginPerfQuery{
 		Window:  d.auditPerfWindow(),
 		Runtime: d.auditPerfRuntime(),
 	}
@@ -138,7 +138,7 @@ func (l *liveState) loadAuditPerf(d *viewState, force bool) {
 		q.SinceMs, q.UntilMs = d.audit.perf.sinceMs, d.audit.perf.untilMs
 		q.Window = ""
 	}
-	bgQuery := engine.AuditBackgroundPerfQuery{SinceMs: q.SinceMs, UntilMs: q.UntilMs, Limit: 100}
+	bgQuery := engineapi.AuditBackgroundPerfQuery{SinceMs: q.SinceMs, UntilMs: q.UntilMs, Limit: 100}
 	if q.Window != "" {
 		var duration time.Duration
 		switch q.Window {
@@ -169,7 +169,7 @@ func (l *liveState) loadAuditPerf(d *viewState, force bool) {
 		reqCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 		res, err := l.client.GetAuditPluginPerf(reqCtx, q)
-		var background engine.AuditBackgroundPerfResult
+		var background engineapi.AuditBackgroundPerfResult
 		if err == nil {
 			background, err = l.client.GetAuditBackgroundPerf(reqCtx, bgQuery)
 		}
@@ -324,7 +324,7 @@ func perfHexColor(hex uint32) style.Color {
 	return style.RGBA(uint8(hex>>16), uint8(hex>>8), uint8(hex), 1)
 }
 
-func (d *viewState) perfPluginDisplayName(p engine.AuditPluginPerfSeries) string {
+func (d *viewState) perfPluginDisplayName(p engineapi.AuditPluginPerfSeries) string {
 	switch p.ID {
 	case "system.unicd":
 		return d.tr("unicd 后台服务")
@@ -368,7 +368,7 @@ func perfPluginShortLabel(name string) string {
 	return string(runes[:1])
 }
 
-func (d *viewState) perfMetaFor(k desktopkit.Kit, p engine.AuditPluginPerfSeries, idx int) perfSeriesMeta {
+func (d *viewState) perfMetaFor(k desktopkit.Kit, p engineapi.AuditPluginPerfSeries, idx int) perfSeriesMeta {
 	name := d.perfPluginDisplayName(p)
 	ci := idx % len(perfSeriesHexColors)
 	if p.ID == "system.stack" {
@@ -425,10 +425,10 @@ func (d *viewState) renderAuditPerfViewResponsive(k desktopkit.Kit, pal auditPal
 				revision.Get()
 				return !d.audit.perf.loaded && len(d.audit.perf.data.Plugins) == 0
 			}, func() { d.renderAuditPerfEmpty(k, pal) }, func() {
-				data := ui.NewMemoFunc(func() engine.AuditPluginPerfResult {
+				data := ui.NewMemoFunc(func() engineapi.AuditPluginPerfResult {
 					revision.Get()
 					return d.audit.perf.data
-				}, func(a, b engine.AuditPluginPerfResult) bool { return reflect.DeepEqual(a, b) })
+				}, func(a, b engineapi.AuditPluginPerfResult) bool { return reflect.DeepEqual(a, b) })
 				type layout struct {
 					width  int
 					window string
@@ -533,12 +533,12 @@ func (d *viewState) renderAuditPerfEmpty(k desktopkit.Kit, pal auditPalette) {
 func (d *viewState) renderAuditPerfKPIRow(
 	k desktopkit.Kit,
 	pal auditPalette,
-	data engine.AuditPluginPerfResult,
+	data engineapi.AuditPluginPerfResult,
 	metas map[string]perfSeriesMeta,
 	bodyW float32,
 ) {
 	historical := d.auditPerfWindow() == "custom" && d.audit.perf.untilMs > 0 && d.audit.perf.untilMs < time.Now().Add(-time.Minute).UnixMilli()
-	var topCPU, topMem *engine.AuditPluginPerfSeries
+	var topCPU, topMem *engineapi.AuditPluginPerfSeries
 	for i := range data.Plugins {
 		p := &data.Plugins[i]
 		if !historical && !p.Running {
@@ -601,7 +601,7 @@ func (d *viewState) renderAuditPerfKPIRow(
 	})
 }
 
-func (d *viewState) selectedAuditBackgroundWindow(fallback *engine.AuditBackgroundPerfWindow) *engine.AuditBackgroundPerfWindow {
+func (d *viewState) selectedAuditBackgroundWindow(fallback *engineapi.AuditBackgroundPerfWindow) *engineapi.AuditBackgroundPerfWindow {
 	if !d.audit.perf.backgroundLoaded {
 		return fallback
 	}
@@ -619,7 +619,7 @@ func (d *viewState) selectedAuditBackgroundWindow(fallback *engine.AuditBackgrou
 	return history.Summary
 }
 
-func perfBackgroundSelectionKey(session engine.AuditBackgroundPerfWindow) string {
+func perfBackgroundSelectionKey(session engineapi.AuditBackgroundPerfWindow) string {
 	return fmt.Sprintf("%d:%d:%s", session.StartedAtMs, session.EndedAtMs, session.Status)
 }
 
@@ -636,7 +636,7 @@ func (d *viewState) backgroundStatusLabel(status string) string {
 	}
 }
 
-func (d *viewState) renderPerfKPICPUCard(k desktopkit.Kit, pal auditPalette, data engine.AuditPluginPerfResult, historical bool) {
+func (d *viewState) renderPerfKPICPUCard(k desktopkit.Kit, pal auditPalette, data engineapi.AuditPluginPerfResult, historical bool) {
 	label := d.tr("总 CPU 占用")
 	if historical {
 		label = d.tr("当前 CPU 占用")
@@ -664,7 +664,7 @@ func (d *viewState) renderPerfKPICPUCard(k desktopkit.Kit, pal auditPalette, dat
 	})
 }
 
-func (d *viewState) renderPerfKPIMemCard(k desktopkit.Kit, pal auditPalette, data engine.AuditPluginPerfResult, historical bool) {
+func (d *viewState) renderPerfKPIMemCard(k desktopkit.Kit, pal auditPalette, data engineapi.AuditPluginPerfResult, historical bool) {
 	hasMemory := false
 	for _, p := range data.Plugins {
 		if !p.Running || (p.Runtime != "core" && p.Runtime != "proc") {
@@ -707,7 +707,7 @@ func (d *viewState) renderPerfKPIMemCard(k desktopkit.Kit, pal auditPalette, dat
 	})
 }
 
-func (d *viewState) renderPerfKPITopCPUCard(k desktopkit.Kit, pal auditPalette, topCPU *engine.AuditPluginPerfSeries, metas map[string]perfSeriesMeta, historical bool) {
+func (d *viewState) renderPerfKPITopCPUCard(k desktopkit.Kit, pal auditPalette, topCPU *engineapi.AuditPluginPerfSeries, metas map[string]perfSeriesMeta, historical bool) {
 	ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Padding(12, 14), style.Gap(6), style.Radius(10), style.Background(pal.insetBg), style.BorderWidth(1), style.BorderColor(pal.sep)).Children(func() {
 		ui.Row().Key("hdr").Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 			ui.Text(d.tr("CPU 消耗最高")).Key("lbl").Style(style.FontSize(11.5), style.TextColor(k.Color("text-secondary")), style.Grow(1), style.SingleLine(true))
@@ -742,7 +742,7 @@ func (d *viewState) renderPerfKPITopCPUCard(k desktopkit.Kit, pal auditPalette, 
 	})
 }
 
-func (d *viewState) renderPerfKPITopMemCard(k desktopkit.Kit, pal auditPalette, topMem *engine.AuditPluginPerfSeries, totalMemBytes uint64, metas map[string]perfSeriesMeta, historical bool) {
+func (d *viewState) renderPerfKPITopMemCard(k desktopkit.Kit, pal auditPalette, topMem *engineapi.AuditPluginPerfSeries, totalMemBytes uint64, metas map[string]perfSeriesMeta, historical bool) {
 	ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Padding(12, 14), style.Gap(6), style.Radius(10), style.Background(pal.insetBg), style.BorderWidth(1), style.BorderColor(pal.sep)).Role(ui.RoleRegion).Label(d.tr("内存占用最高")).Children(func() {
 		ui.Row().Key("hdr").Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 			ui.Text(d.tr("内存占用最高")).Key("lbl").Style(style.FontSize(11.5), style.TextColor(k.Color("text-secondary")), style.Grow(1), style.SingleLine(true))
@@ -789,12 +789,12 @@ type perfChartSeries struct {
 func (d *viewState) renderAuditPerfTrendRow(
 	k desktopkit.Kit,
 	pal auditPalette,
-	data engine.AuditPluginPerfResult,
+	data engineapi.AuditPluginPerfResult,
 	metas map[string]perfSeriesMeta,
 	bodyW float32,
 ) {
 	byCPU := slices.Clone(data.Plugins)
-	slices.SortFunc(byCPU, func(a, b engine.AuditPluginPerfSeries) int {
+	slices.SortFunc(byCPU, func(a, b engineapi.AuditPluginPerfSeries) int {
 		if a.AvgCPUPercent != b.AvgCPUPercent {
 			if a.AvgCPUPercent > b.AvgCPUPercent {
 				return -1
@@ -1299,9 +1299,9 @@ func (d *viewState) renderPerfChartTooltip(
 	})
 }
 
-func sortPerfPlugins(plugins []engine.AuditPluginPerfSeries, sortCol string, asc bool) []engine.AuditPluginPerfSeries {
+func sortPerfPlugins(plugins []engineapi.AuditPluginPerfSeries, sortCol string, asc bool) []engineapi.AuditPluginPerfSeries {
 	sorted := slices.Clone(plugins)
-	metricVal := func(p engine.AuditPluginPerfSeries) float64 {
+	metricVal := func(p engineapi.AuditPluginPerfSeries) float64 {
 		switch sortCol {
 		case "cpuPeak":
 			return p.PeakCPUPercent
@@ -1319,7 +1319,7 @@ func sortPerfPlugins(plugins []engine.AuditPluginPerfSeries, sortCol string, asc
 			return p.CurrentCPUPercent
 		}
 	}
-	slices.SortFunc(sorted, func(a, b engine.AuditPluginPerfSeries) int {
+	slices.SortFunc(sorted, func(a, b engineapi.AuditPluginPerfSeries) int {
 		va, vb := metricVal(a), metricVal(b)
 		if va != vb {
 			if asc {
@@ -1338,7 +1338,7 @@ func sortPerfPlugins(plugins []engine.AuditPluginPerfSeries, sortCol string, asc
 	return sorted
 }
 
-func (d *viewState) renderAuditPerfTable(k desktopkit.Kit, pal auditPalette, data engine.AuditPluginPerfResult, metas map[string]perfSeriesMeta) {
+func (d *viewState) renderAuditPerfTable(k desktopkit.Kit, pal auditPalette, data engineapi.AuditPluginPerfResult, metas map[string]perfSeriesMeta) {
 	maxCPU := 5.0
 	var maxMem uint64 = 40 * 1024 * 1024
 	for _, p := range data.Plugins {
@@ -1428,7 +1428,7 @@ func (d *viewState) renderPerfSortHeader(k desktopkit.Kit, col, accessLabel, dis
 func (d *viewState) renderAuditPerfTableRow(
 	k desktopkit.Kit,
 	pal auditPalette,
-	p engine.AuditPluginPerfSeries,
+	p engineapi.AuditPluginPerfSeries,
 	m perfSeriesMeta,
 	timestampsMs []int64,
 	gaps []bool,
@@ -1634,7 +1634,7 @@ func (d *viewState) perfMemoryBasisLabel() string {
 	}
 }
 
-func perfMemoryChartGaps(data engine.AuditPluginPerfResult) []bool {
+func perfMemoryChartGaps(data engineapi.AuditPluginPerfResult) []bool {
 	if len(data.MemoryChartGaps) == len(data.TimestampsMs) && len(data.MemoryChartGaps) > 0 {
 		return data.MemoryChartGaps
 	}

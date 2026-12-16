@@ -31,12 +31,17 @@ import (
 	"tailscale.com/tailcfg"
 	"tailscale.com/types/key"
 
+	"github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/engine/internal/delivery"
+
 	tcplugin "github.com/uniclipboard/unic/internal/plugins/tailcat"
 	"github.com/uniclipboard/unic/internal/relayclient"
 	"github.com/uniclipboard/unic/internal/relaycrypto"
 	"github.com/uniclipboard/unic/internal/relayserver"
 	"github.com/uniclipboard/unic/internal/tcnet"
 	"github.com/uniclipboard/unic/internal/wire"
+	"github.com/uniclipboard/unic/plugin"
+	"github.com/uniclipboard/unic/plugin/rpc"
 )
 
 var labDialBlocked atomic.Bool
@@ -104,6 +109,7 @@ type labConn struct {
 	closed        chan struct{}
 	once          sync.Once
 	body          int64
+	framed        bool
 	nextBodyWrite time.Time
 	continuation  phase2Body
 }
@@ -236,6 +242,7 @@ type phaseProbe struct {
 	release                       chan struct{}
 	mu                            sync.Mutex
 	conn                          *labConn
+	sendDone                      <-chan struct{}
 	ackDropped, queries, progress int
 	worker                        workerWire
 	lateCreate                    func()
@@ -243,6 +250,52 @@ type phaseProbe struct {
 }
 
 var phaseActive atomic.Pointer[phaseProbe]
+
+type phaseSender struct{ *tcplugin.Plugin }
+
+func (s phaseSender) Send(ctx context.Context, msg rpc.Send, src plugin.SendSource) (rpc.SendResult, error) {
+	if probe := phaseActive.Load(); probe != nil {
+		probe.mu.Lock()
+		probe.sendDone = ctx.Done()
+		probe.mu.Unlock()
+	}
+	return s.Plugin.Send(ctx, msg, src)
+}
+
+// Let the receiver admit the real header. Pause before the first body frame
+// so a cancelled sender can still write ClipFrameCancel on the same session.
+func (c *labConn) writeClipHeader(probe *phaseProbe, m wire.Clip, p []byte) (int, error) {
+	probe.mu.Lock()
+	probe.conn = c
+	done := probe.sendDone
+	probe.mu.Unlock()
+	c.framed = m.Framed
+	c.nextBodyWrite = time.Time{}
+	for _, part := range m.Parts {
+		c.body += part.BodySize()
+	}
+	if probe.scenario == "conflicting_view" {
+		m.TS++
+		if err := wire.NewConn(c.Conn).WriteJSON(m); err != nil {
+			return 0, err
+		}
+	} else if n, err := c.Conn.Write(p); err != nil || n != len(p) {
+		return n, err
+	}
+	switch probe.scenario {
+	case "healthy", "replace_receipt", "restart_receipt":
+	default:
+		if !workerProgressCase(probe.scenario) {
+			select {
+			case <-probe.release:
+			case <-done:
+			case <-c.closed:
+				return len(p), net.ErrClosed
+			}
+		}
+	}
+	return len(p), nil
+}
 
 func (c *labConn) Write(p []byte) (int, error) {
 	probe := phaseActive.Load()
@@ -253,63 +306,38 @@ func (c *labConn) Write(p []byte) (int, error) {
 		return c.writePhase2(probe, p)
 	}
 	if c.body > 0 {
-		switch probe.scenario {
-		case "relay_first", "cancel_reservation", "lost_create", "simultaneous", "duplicate_replay", "conflicting_view", "pause_binding", "reject_403", "reject_429", "unsupported", "discard", "hedge_timeout", "worker_settled", "worker_late_create", "cancel_bare_204", "cancel_503", "cancel_deadline", "cancel_expiry":
-			select {
-			case <-probe.release:
-			case <-c.closed:
-				return 0, net.ErrClosed
-			}
+		if c.framed && len(p) == 4 && binary.BigEndian.Uint32(p) == wire.ClipFrameCancel {
+			c.body = 0
+			return c.Conn.Write(p)
 		}
 		write := c.Conn.Write
 		if workerProgressCase(probe.scenario) {
 			write = c.writePacedPNG
 		}
 		n, err := write(p)
-		c.body -= int64(n)
-		if os.Getenv("UNIC_0042_WORKER_NODE") != "" {
-			probe.mu.Lock()
-			probe.worker.P2PBodyBytes += int64(n)
-			probe.mu.Unlock()
+		payload := n
+		if c.framed {
+			payload = max(0, n-4)
 		}
+		c.body -= int64(payload)
+		probe.mu.Lock()
+		probe.worker.P2PBodyBytes += int64(payload)
+		probe.mu.Unlock()
 		return n, err
 	}
 	if len(p) >= 4 && int(binary.BigEndian.Uint32(p)) == len(p)-4 {
 		var frame struct {
-			T        string
+			wire.Clip
 			State    string
 			Status   string
 			Consumed int64
-			Parts    []wire.PartMeta
 		}
 		if json.Unmarshal(p[4:], &frame) == nil {
+			if frame.T == "clip" {
+				return c.writeClipHeader(probe, frame.Clip, p)
+			}
 			probe.mu.Lock()
 			switch frame.T {
-			case "clip":
-				probe.conn = c
-				c.nextBodyWrite = time.Time{}
-				for _, part := range frame.Parts {
-					c.body += part.Size
-				}
-				if probe.scenario == "conflicting_view" {
-					probe.mu.Unlock()
-					var original wire.Clip
-					if err := json.Unmarshal(p[4:], &original); err != nil {
-						return 0, err
-					}
-					original.TS++
-					raw, err := json.Marshal(original)
-					if err != nil {
-						return 0, err
-					}
-					envelope := make([]byte, 4+len(raw))
-					binary.BigEndian.PutUint32(envelope[:4], uint32(len(raw)))
-					copy(envelope[4:], raw)
-					if _, err = c.Conn.Write(envelope); err != nil {
-						return 0, err
-					}
-					return len(p), nil
-				}
 			case "clip_ack":
 				if (probe.scenario == "replace_receipt" || probe.scenario == "restart_receipt" || probe.scenario == "duplicate_replay") && frame.Status == "received" {
 					probe.ackDropped++
@@ -379,21 +407,21 @@ type labCommand struct {
 
 type labReply struct {
 	ID, Ticket, Connection                         string
-	Operation                                      OperationID
+	Operation                                      api.OperationID
 	Worker                                         workerWire
 	Ready, RelayReady                              bool
-	Target                                         TargetState
-	Receipt                                        ReceiptStage
-	Route                                          TransportRoute
-	Code                                           Code
+	Target                                         api.TargetState
+	Receipt                                        api.ReceiptStage
+	Route                                          api.TransportRoute
+	Code                                           api.Code
 	Start, End                                     int64
 	LatencyMs                                      int64
 	History                                        int
 	Hash                                           string
 	Claims, Assemblies, Pending, SendWorkers, Temp int
 	AckDropped, Queries, Progress                  int
-	Continuation                                   *phase2Wire           `json:",omitempty"`
-	ReceiveAudit                                   *AuditReceiveTransfer `json:",omitempty"`
+	Continuation                                   *phase2Wire               `json:",omitempty"`
+	ReceiveAudit                                   *api.AuditReceiveTransfer `json:",omitempty"`
 }
 
 type legacyTailcat struct{ *tcplugin.Plugin }
@@ -414,7 +442,10 @@ func TestPhase1EngineNode(t *testing.T) {
 		labMust(t, tr.Start())
 	}
 	builtin := tcplugin.NewOn(labNet{Transport: tr, dial: sender, prestarted: prestarted})
-	instance := PluginInstance{Plugin: builtin, Builtin: true}
+	instance := api.PluginInstance{Plugin: builtin, Builtin: true}
+	if sender && os.Getenv("UNIC_0042_PHASE2_NODE") == "" {
+		instance.Plugin = phaseSender{builtin}
+	}
 	if !sender && os.Getenv("UNIC_0042_LEGACY") != "" {
 		instance.Plugin = &legacyTailcat{builtin}
 	}
@@ -438,12 +469,12 @@ func TestPhase1EngineNode(t *testing.T) {
 		}
 		cli, err = relayclient.New(cfg)
 		labMust(t, err)
-		settings.Sync.Relay = RelaySyncSettings{Enabled: true, URL: cli.Origin(), MaxBytes: 1 << 20}
+		settings.Sync.Relay = api.RelaySyncSettings{Enabled: true, URL: cli.Origin(), MaxBytes: 1 << 20}
 		if os.Getenv("UNIC_0042_PHASE2_NODE") != "" {
 			settings.Sync.Relay.MaxBytes = phase2RelayLimit
 		}
 	}
-	e, err := New(ctx, Options{DataDir: dir, Settings: settings, relayClient: cli, Plugins: []PluginInstance{instance}})
+	e, err := New(ctx, Options{DataDir: dir, Settings: settings, HostCapabilities: api.HostCapabilities{Observe: api.AbilityAvailable}, relayClient: cli, Plugins: []api.PluginInstance{instance}})
 	labMust(t, err)
 	defer func() { labMust(t, e.Close(ctx)) }()
 	labMust(t, e.Start(ctx))
@@ -466,7 +497,7 @@ func TestPhase1EngineNode(t *testing.T) {
 				answer.Ticket = ticket.Ticket
 			}
 		case "join":
-			_, err := e.JoinByTicket(ctx, JoinTicketRequest{RequestID: "0042-phase1-pair", Ticket: cmd.Peer})
+			_, err := e.JoinByTicket(ctx, api.JoinTicketRequest{RequestID: "0042-phase1-pair", Ticket: cmd.Peer})
 			labMust(t, err)
 		case "ready":
 			devices, err := e.ListDevices(ctx)
@@ -477,16 +508,16 @@ func TestPhase1EngineNode(t *testing.T) {
 				}
 				bd := d.Bindings[0]
 				if bd.State == "pending" {
-					_, _ = e.ApproveDevice(ctx, ApproveDeviceRequest{ID: d.ID, ExpectedRevision: d.Revision, ExpectedFingerprint: d.Fingerprint,
-						Bindings: []BindingRequest{{ID: bd.ID, ExpectedRevision: bd.Revision}}})
+					_, _ = e.ApproveDevice(ctx, api.ApproveDeviceRequest{ID: d.ID, ExpectedRevision: d.Revision, ExpectedFingerprint: d.Fingerprint,
+						Bindings: []api.BindingRequest{{ID: bd.ID, ExpectedRevision: bd.Revision}}})
 				}
-				answer.Ready = bd.State == "authorized" && bd.Connection == Connected
+				answer.Ready = bd.State == "authorized" && bd.Connection == api.Connected
 				answer.RelayReady = bd.RelayRouteReady
 			}
-			for _, b := range e.peerProcs {
-				for _, s := range b.liveTargets() {
-					if s.peerID == cmd.Peer {
-						answer.Connection = s.conn
+			for _, b := range e.deliv.PeerProcs() {
+				for _, s := range b.LiveTargets() {
+					if s.Peer == cmd.Peer {
+						answer.Connection = s.Connection
 					}
 				}
 			}
@@ -510,7 +541,7 @@ func TestPhase1EngineNode(t *testing.T) {
 			default:
 			}
 		case "send_status":
-			answer.Ready = phaseSendStatus(ctx, e, OperationID(cmd.Peer), &answer)
+			answer.Ready = phaseSendStatus(ctx, e, api.OperationID(cmd.Peer), &answer)
 		case "snapshot":
 			answer = phaseSnapshot(t, e)
 		case "audit_receive":
@@ -544,33 +575,27 @@ func TestPhase1EngineNode(t *testing.T) {
 			for _, device := range devices {
 				if device.ID == cmd.Peer && len(device.Bindings) == 1 {
 					bd := device.Bindings[0]
-					_, err = e.SetBindingSync(ctx, SetBindingSyncRequest{ID: bd.ID, ExpectedRevision: bd.Revision, Enabled: cmd.Action == "resume_binding"})
+					_, err = e.SetBindingSync(ctx, api.SetBindingSyncRequest{ID: bd.ID, ExpectedRevision: bd.Revision, Enabled: cmd.Action == "resume_binding"})
 					labMust(t, err)
 					answer.Ready = true
 				}
 			}
 		case "wake":
-			for _, b := range e.peerProcs {
-				b.wakePeer(cmd.Peer)
+			for _, b := range e.deliv.PeerProcs() {
+				b.WakePeer(cmd.Peer)
 			}
 		case "probe_peer":
-			for _, b := range e.peerProcs {
-				statuses, _, err := b.probePeers(ctx, []string{cmd.Peer})
+			for _, b := range e.deliv.PeerProcs() {
+				statuses, _, err := b.ProbePeers(ctx, []string{cmd.Peer})
 				labMust(t, err)
 				if len(statuses) == 1 {
 					answer.LatencyMs = statuses[0].LatencyMs
 				}
 			}
 		case "discard":
-			e.mu.Lock()
-			var id OperationID
-			for key, op := range e.ops.byID {
-				if op.op.Kind == OperationReceive && op.op.Receive.State == ReceiveReceiving && op.markReceiveDiscard != nil {
-					id = key
-					break
-				}
-			}
-			e.mu.Unlock()
+			e.rt.Lock()
+			id := e.recv.ActiveDiscardableReceiveLocked()
+			e.rt.Unlock()
 			if id != "" {
 				answer.Ready = e.DiscardReceive(ctx, id) == nil
 			}
@@ -581,10 +606,10 @@ func TestPhase1EngineNode(t *testing.T) {
 	}
 }
 
-func phaseReceiveAudit(ctx context.Context, t *testing.T, e *Engine) *AuditReceiveTransfer {
+func phaseReceiveAudit(ctx context.Context, t *testing.T, e *Engine) *api.AuditReceiveTransfer {
 	t.Helper()
 	labMust(t, e.FlushAudit(ctx))
-	query := AuditListQuery{Origin: "remote"}
+	query := api.AuditListQuery{Origin: "remote"}
 	page, err := e.ListAuditTraces(ctx, query)
 	labMust(t, err)
 	if len(page.Traces) != 1 {
@@ -596,7 +621,7 @@ func phaseReceiveAudit(ctx context.Context, t *testing.T, e *Engine) *AuditRecei
 	if !found {
 		t.Fatal("missing receive trace detail")
 	}
-	find := func(detail AuditTraceDetail) *AuditReceiveTransfer {
+	find := func(detail api.AuditTraceDetail) *api.AuditReceiveTransfer {
 		for _, step := range detail.Steps {
 			if step.Type == "receive.admitted" && step.Meta != nil {
 				return step.Meta.ReceiveTransfer
@@ -617,7 +642,7 @@ func phaseReceiveAudit(ctx context.Context, t *testing.T, e *Engine) *AuditRecei
 			}
 			raw = []byte(rows[1][6])
 		}
-		var exported AuditTraceDetail
+		var exported api.AuditTraceDetail
 		labMust(t, json.Unmarshal(raw, &exported))
 		want, err := json.Marshal(transfer)
 		labMust(t, err)
@@ -632,37 +657,48 @@ func phaseReceiveAudit(ctx context.Context, t *testing.T, e *Engine) *AuditRecei
 
 func phaseSend(t *testing.T, e *Engine, cmd labCommand) labReply {
 	ctx := context.Background()
-	var input ContentInput
-	terminalBudget := hedgeDeadline + 5*time.Second
+	var input api.ContentInput
+	terminalBudget := delivery.HedgeDeadline + 5*time.Second
 	switch {
 	case phase2LatencyScenario(cmd.Scenario):
 		data := phase2LatencyPNG()
-		input = ContentInput{Representations: []RepresentationInput{{MIME: MimePNG, Size: int64(len(data)), Reader: bytes.NewReader(data)}}}
+		input = api.ContentInput{Representations: []api.RepresentationInput{{MIME: MimePNG, Size: int64(len(data)), Reader: bytes.NewReader(data)}}}
 		terminalBudget = 45 * time.Second
 	case cmd.FileSize > 0:
 		data := phase2File(cmd.FileSize, cmd.Scenario)
-		input = ContentInput{Files: []FileInput{{Name: "phase2.bin", Size: int64(len(data)), Reader: bytes.NewReader(data)}}}
+		input = api.ContentInput{Files: []api.FileInput{{Name: "phase2.bin", Size: int64(len(data)), Reader: bytes.NewReader(data)}}}
 	default:
 		data := labFixture(cmd.MIME)
-		input = ContentInput{Representations: []RepresentationInput{{MIME: cmd.MIME, Size: int64(len(data)), Reader: bytes.NewReader(data)}}}
+		input = api.ContentInput{Representations: []api.RepresentationInput{{MIME: cmd.MIME, Size: int64(len(data)), Reader: bytes.NewReader(data)}}}
 	}
 	lease, err := e.ImportContent(ctx, input)
 	labMust(t, err)
 	defer func() { _ = e.ReleaseContent(ctx, lease.LeaseID) }()
 	out := labReply{Start: time.Now().UnixNano()}
-	res, err := e.CommitContent(ctx, CommitRequest{RequestID: RequestID(e.newID()), LeaseID: lease.LeaseID})
-	labMust(t, err)
-	if res.SyncDisposition != SyncQueued {
-		t.Fatal("fixture expected a queued target")
+	if cmd.Scenario == "automatic_relay_first" {
+		_, err = e.ObserveClipboard(ctx, api.Observation{Epoch: "automatic", Mode: api.ObserveBaseline, Sequence: 1})
+		labMust(t, err)
+		obs, err := e.ObserveClipboard(ctx, api.Observation{Epoch: "automatic", Mode: api.ObserveChange, Sequence: 2, LeaseID: lease.LeaseID})
+		labMust(t, err)
+		if obs.Disposition != api.DispSubmitted {
+			t.Fatal("expected a submitted observation")
+		}
+		out.Operation = obs.OperationID
+	} else {
+		res, err := e.CommitContent(ctx, api.CommitRequest{RequestID: api.RequestID(e.instanceID.Next()), LeaseID: lease.LeaseID})
+		labMust(t, err)
+		if res.SyncDisposition != api.SyncQueued {
+			t.Fatal("fixture expected a queued target")
+		}
+		out.Operation = res.OperationID
 	}
-	out.Operation = res.OperationID
 	labUntil(t, terminalBudget, "terminal send", func() bool {
-		return phaseSendStatus(ctx, e, res.OperationID, &out)
+		return phaseSendStatus(ctx, e, out.Operation, &out)
 	})
 	return out
 }
 
-func phaseSendStatus(ctx context.Context, e *Engine, id OperationID, out *labReply) bool {
+func phaseSendStatus(ctx context.Context, e *Engine, id api.OperationID, out *labReply) bool {
 	op, err := e.GetOperation(ctx, id)
 	if err != nil || !op.Done() || len(op.Targets) != 1 {
 		return false
@@ -679,18 +715,14 @@ func phaseSendStatus(ctx context.Context, e *Engine, id OperationID, out *labRep
 func phaseSnapshot(t *testing.T, e *Engine) labReply {
 	ctx := context.Background()
 	var out labReply
-	e.mu.Lock()
-	out.Claims, out.SendWorkers = len(e.hedgeReceives), e.onlineRelaySends
-	e.mu.Unlock()
-	e.relay.mu.Lock()
-	out.Assemblies = len(e.relay.assemblies)
-	e.relay.mu.Unlock()
-	for _, b := range e.peerProcs {
-		b.rx.mu.Lock()
-		out.Pending += len(b.rx.m)
-		b.rx.mu.Unlock()
+	e.rt.Lock()
+	out.Claims, out.SendWorkers = e.recv.HedgeReceiveCountLocked(), e.deliv.OnlineRelaySendsLocked()
+	e.rt.Unlock()
+	if e.recv.HasActiveAssembly() {
+		out.Assemblies = 1
 	}
-	nodes, _ := os.ReadDir(e.recvDir())
+	out.Pending += e.recv.PendingCount()
+	nodes, _ := os.ReadDir(e.recv.RecvDir())
 	out.Temp = len(nodes)
 	probe := phaseActive.Load()
 	if probe != nil {
@@ -703,7 +735,7 @@ func phaseSnapshot(t *testing.T, e *Engine) labReply {
 		}
 		probe.mu.Unlock()
 	}
-	list, err := e.ListHistory(ctx, ListHistoryRequest{Limit: 200})
+	list, err := e.ListHistory(ctx, api.ListHistoryRequest{Limit: 200})
 	labMust(t, err)
 	out.History = len(list.Items)
 	if out.History > 0 {
@@ -937,7 +969,7 @@ func TestPhase1EngineE2E(t *testing.T) {
 	labMust(t, err)
 	defer func() { labMust(t, f.Close()) }()
 	enc := json.NewEncoder(f)
-	scenarios := []string{"healthy", "png_progress", "png_progress_missing", "hedge_timeout", "relay_first", "cancel_reservation", "lost_create", "simultaneous", "duplicate_replay", "conflicting_view", "pause_binding", "reject_403", "reject_429", "unsupported", "discard", "replace_receipt", "restart_receipt"}
+	scenarios := []string{"healthy", "png_progress", "png_progress_missing", "hedge_timeout", "automatic_relay_first", "relay_first", "cancel_reservation", "lost_create", "simultaneous", "duplicate_replay", "conflicting_view", "pause_binding", "reject_403", "reject_429", "unsupported", "discard", "replace_receipt", "restart_receipt"}
 	if only := os.Getenv("UNIC_0042_SCENARIO"); only != "" {
 		scenarios = strings.Split(only, ",")
 	}
@@ -946,7 +978,9 @@ func TestPhase1EngineE2E(t *testing.T) {
 	}
 	for _, scenario := range scenarios {
 		formats := []string{MimeText, MimePNG}
-		if workerProgressCase(scenario) {
+		if scenario == "automatic_relay_first" {
+			formats = []string{MimeText}
+		} else if workerProgressCase(scenario) {
 			formats = []string{MimePNG}
 		}
 		for _, mime := range formats {
@@ -987,12 +1021,12 @@ func phaseRun(t *testing.T, a labProcess, receiver *labProcess, ledger *phaseLed
 	unblock := func() { a.ask(t, labCommand{Action: "unblock"}) }
 	switch scenario {
 	case "hedge_timeout":
-		if await("Relay create deadline", hedgeDeadline, func() bool { return ledger.accounting().CreateExpired }) {
+		if await("Relay create deadline", delivery.HedgeDeadline, func() bool { return ledger.accounting().CreateExpired }) {
 			s := a.ask(t, labCommand{Action: "ready", Peer: b.ID})
 			out.SessionContinued = s.Ready && s.Connection == oldA
 		}
 		unblock()
-	case "relay_first", "cancel_reservation", "lost_create", "simultaneous", "duplicate_replay", "conflicting_view", "pause_binding", "discard", "reject_403", "reject_429", "unsupported":
+	case "automatic_relay_first", "relay_first", "cancel_reservation", "lost_create", "simultaneous", "duplicate_replay", "conflicting_view", "pause_binding", "discard", "reject_403", "reject_429", "unsupported":
 		out.HadP2PClaim = await("P2P receive claim", 2*time.Second, func() bool { return b.ask(t, labCommand{Action: "snapshot"}).Claims == 1 })
 		switch scenario {
 		case "cancel_reservation", "simultaneous", "discard", "duplicate_replay", "pause_binding":
@@ -1067,7 +1101,8 @@ func phaseRun(t *testing.T, a labProcess, receiver *labProcess, ledger *phaseLed
 	})
 	out.Ledger = ledger.accounting()
 	out.Receiver = b.ask(t, labCommand{Action: "snapshot"})
-	out.Sender.Queries = a.ask(t, labCommand{Action: "snapshot"}).Queries
+	sender := a.ask(t, labCommand{Action: "snapshot"})
+	out.Sender.Queries, out.Sender.Worker = sender.Queries, sender.Worker
 	out.HistoryDelta = out.Receiver.History - initialHistory
 	if out.Unexpected == "" {
 		out.Unexpected = phaseCheck(out)
@@ -1077,14 +1112,14 @@ func phaseRun(t *testing.T, a labProcess, receiver *labProcess, ledger *phaseLed
 
 func phaseCheck(r phaseRow) string {
 	if r.Scenario == "discard" {
-		if r.Sender.Target != TargetDiscarded || r.HistoryDelta != 0 {
+		if r.Sender.Target != api.TargetDiscarded || r.HistoryDelta != 0 {
 			return "discard did not stop both routes before commit"
 		}
 	} else if r.Scenario == "pause_binding" {
-		if !r.BindingPaused || r.Sender.Target != TargetFailed || r.Sender.Receipt == ReceiptStageRemoteReceived || r.HistoryDelta != 0 {
+		if !r.BindingPaused || r.Sender.Target != api.TargetFailed || r.Sender.Receipt == api.ReceiptStageRemoteReceived || r.HistoryDelta != 0 {
 			return "no authorization-loss cancellation barrier"
 		}
-	} else if r.Sender.Target != TargetSent || r.Sender.Receipt != ReceiptStageRemoteReceived || r.HistoryDelta != 1 ||
+	} else if r.Sender.Target != api.TargetSent || r.Sender.Receipt != api.ReceiptStageRemoteReceived || r.HistoryDelta != 1 ||
 		r.Receiver.Hash != fmt.Sprintf("%x", sha256.Sum256(labFixture(r.MIME))) {
 		return fmt.Sprintf("expected one verified delivery, state=%s stage=%s history delta=%d", r.Sender.Target, r.Sender.Receipt, r.HistoryDelta)
 	}
@@ -1098,19 +1133,19 @@ func phaseCheck(r phaseRow) string {
 			return "ordinary P2P created a Relay reservation or queried"
 		}
 	case "hedge_timeout":
-		if !r.Ledger.CreateExpired || !r.SessionContinued || r.Ledger.ReservedCreates != 1 || r.Sender.Route != RouteP2P {
+		if !r.Ledger.CreateExpired || !r.SessionContinued || r.Ledger.ReservedCreates != 1 || r.Sender.Route != api.RouteP2P {
 			return "Relay deadline interrupted the original P2P send"
 		}
 	case "png_progress":
-		if r.Receiver.Progress < 3 || time.Duration(r.Sender.End-r.Sender.Start) <= hedgeSilence || r.Ledger.ReservedCreates != 0 || r.Sender.Route != RouteP2P {
+		if r.Receiver.Progress < 3 || time.Duration(r.Sender.End-r.Sender.Start) <= delivery.HedgeSilence || r.Ledger.ReservedCreates != 0 || r.Sender.Route != api.RouteP2P {
 			return "advancing PNG receive progress did not defer Relay"
 		}
 	case "png_progress_missing":
-		if r.Ledger.ReservedCreates != 1 || r.Sender.Route != RouteRelay {
+		if r.Ledger.ReservedCreates != 1 || r.Sender.Route != api.RouteRelay {
 			return "missing PNG receive progress did not start Relay"
 		}
-	case "relay_first":
-		if !r.HadP2PClaim || r.Sender.Route != RouteRelay || r.Ledger.Settled <= 0 {
+	case "relay_first", "automatic_relay_first":
+		if !r.HadP2PClaim || r.Sender.Route != api.RouteRelay || r.Ledger.Settled <= 0 {
 			return "Relay failed to commit while P2P held an admission"
 		}
 	case "cancel_reservation", "lost_create", "discard", "pause_binding":
@@ -1118,15 +1153,15 @@ func phaseCheck(r phaseRow) string {
 			return "unused reservation was not released by sender DELETE"
 		}
 	case "reject_403", "reject_429", "unsupported":
-		if r.Ledger.ReservedCreates != 1 || r.Ledger.Reserved != 0 || r.Sender.Route != RouteP2P {
+		if r.Ledger.ReservedCreates != 1 || r.Ledger.Reserved != 0 || r.Sender.Route != api.RouteP2P {
 			return "Relay rejection blocked or charged P2P"
 		}
 	case "duplicate_replay":
-		if r.Receiver.AckDropped != 1 || r.Sender.Route != RouteRelay || r.Ledger.Settled <= 0 {
+		if r.Receiver.AckDropped != 1 || r.Sender.Route != api.RouteRelay || r.Ledger.Settled <= 0 {
 			return "full Relay replay did not recover the existing P2P commit"
 		}
 	case "conflicting_view":
-		if !r.ConflictRejected || r.Sender.Route != RouteP2P || r.Ledger.Settled <= 0 {
+		if !r.ConflictRejected || r.Sender.Route != api.RouteP2P || r.Ledger.Settled <= 0 {
 			return "conflicting authenticated view was not rejected"
 		}
 	case "replace_receipt", "restart_receipt":

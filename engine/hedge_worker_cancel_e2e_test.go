@@ -8,6 +8,9 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/engine/internal/transport/relay"
 )
 
 type workerCancellation struct {
@@ -106,9 +109,9 @@ func (c workerTransport) cancelWithFault(p *phaseProbe, req *http.Request) (resp
 func checkWorkerCancelFault(r workerRow) string {
 	w := r.Sender.Worker
 	cancel := w.Cancellation
-	if r.Sender.Target != TargetSent || r.Sender.Code != "" || !r.AfterCleanupSend.Ready ||
-		r.AfterCleanupSend.Target != TargetSent || r.AfterCleanupSend.Receipt != ReceiptStageRemoteReceived ||
-		r.AfterCleanupSend.Route != RouteP2P || r.AfterCleanupSend.Code != "" {
+	if r.Sender.Target != api.TargetSent || r.Sender.Code != "" || !r.AfterCleanupSend.Ready ||
+		r.AfterCleanupSend.Target != api.TargetSent || r.AfterCleanupSend.Receipt != api.ReceiptStageRemoteReceived ||
+		r.AfterCleanupSend.Route != api.RouteP2P || r.AfterCleanupSend.Code != "" {
 		return "cancel uncertainty changed the successful P2P operation"
 	}
 	if w.CreateStatus != http.StatusOK || w.PUTBytes != w.Ciphertext || r.Barrier.Held != w.Ciphertext ||
@@ -122,7 +125,7 @@ func checkWorkerCancelFault(r workerRow) string {
 		return "cleanup attempt was missing or treated as confirmed"
 	}
 	budget := time.Duration(cancel.DeadlineAt - cancel.StartedAt)
-	if budget < 1900*time.Millisecond || budget > relayCleanupTimeout {
+	if budget < 1900*time.Millisecond || budget > relay.CleanupTimeout {
 		return "unexpected detached DELETE deadline"
 	}
 	elapsed := time.Duration(cancel.FinishedAt - cancel.StartedAt)

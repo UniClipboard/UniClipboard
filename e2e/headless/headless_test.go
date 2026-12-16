@@ -22,11 +22,13 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/clipboardintegration"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/testboard"
 	"github.com/uniclipboard/unic/internal/texttoolsfixture"
+	"github.com/uniclipboard/unic/sourceapp"
 )
 
 func TestAdapterProcess(t *testing.T) {
@@ -239,14 +241,14 @@ on_error = "block_sync"
 	a, b := clients[0], clients[1]
 	caps, e := a.Capabilities(ctx)
 	need(t, e)
-	if caps.Host.Observe != engine.AbilityUnavailable || caps.Host.Apply != engine.AbilityUnavailable || len(caps.Host.WriteFormats) != 0 || caps.Host.WriteFiles {
+	if caps.Host.Observe != engineapi.AbilityUnavailable || caps.Host.Apply != engineapi.AbilityUnavailable || len(caps.Host.WriteFormats) != 0 || caps.Host.WriteFiles {
 		t.Fatalf("headless caps: %+v", caps)
 	}
 	text := "headless first"
 	input := api.SubmitInput{RequestID: "before-pair", Snapshot: snapshot(text)}
 	first, e := a.Submit(ctx, input)
 	need(t, e)
-	if first.HistoryID == "" || first.SyncDisposition != engine.SyncNoTargets {
+	if first.HistoryID == "" || first.SyncDisposition != engineapi.SyncNoTargets {
 		t.Fatalf("commit: %+v", first)
 	}
 	retry, e := a.Submit(ctx, input)
@@ -286,7 +288,7 @@ on_error = "block_sync"
 	var pausedReport submitJSON
 	need(t, json.Unmarshal(cli(0, "send", "--to", "all", "--json", "--request-id", "disabled", "paused"), &pausedReport))
 	paused := pausedReport.Submission
-	if paused.HistoryID == "" || paused.SyncDisposition == engine.SyncQueued {
+	if paused.HistoryID == "" || paused.SyncDisposition == engineapi.SyncQueued {
 		t.Fatalf("disabled commit: %+v", paused)
 	}
 	cli(0, "config", "set", "sync.enabled", "true")
@@ -399,10 +401,10 @@ on_error = "block_sync"
 		return e == nil && f == nil && len(x.Peers) == 1 && len(y.Peers) == 1 && x.Peers[0].Connected && y.Peers[0].Connected
 	})
 	checks = append(checks, "two production daemons pair with mutual explicit approval")
-	expectedSources := map[string]*engine.SourceApplication{}
-	verify := func(id string, want []byte) engine.HistoryID {
+	expectedSources := map[string]*sourceapp.Application{}
+	verify := func(id string, want []byte) engineapi.HistoryID {
 		t.Helper()
-		var receipt engine.ReceivedContent
+		var receipt engineapi.ReceivedContent
 		until(t, "headless receipt "+id, func() bool {
 			rs, e := b.Received(ctx)
 			if e != nil {
@@ -417,7 +419,7 @@ on_error = "block_sync"
 			}
 			return false
 		})
-		if receipt.ApplyState != engine.ApplyAvailable {
+		if receipt.ApplyState != engineapi.ApplyAvailable {
 			t.Fatal("headless receipt was marked applied")
 		}
 		if receipt.HistoryID == "" {
@@ -514,7 +516,7 @@ on_error = "block_sync"
 	verify("file", []byte("network file"))
 	checks = append(checks, "headless text, PNG and file receive, read, export and dismiss")
 	// These are production HTTP/Engine/session/wire/storage flows. No Engine fixture.
-	provenance := &engine.SourceApplication{Platform: "darwin", Identifier: "org.example.Source", Name: "Source Fixture", Attribution: "source_marker", IconPNG: pngbuf.Bytes()}
+	provenance := &sourceapp.Application{Platform: "darwin", Identifier: "org.example.Source", Name: "Source Fixture", Attribution: "source_marker", IconPNG: pngbuf.Bytes()}
 	rich := snapshot("metadata rich text")
 	rich.Parts = append(rich.Parts, clip.Part{Format: clip.HTML, Data: []byte("<b>metadata rich text</b>")})
 	for i, snap := range []clip.Snapshot{rich, clipSnapshotPNG(pngbuf.Bytes()), clipSnapshotFile(src)} {
@@ -532,7 +534,7 @@ on_error = "block_sync"
 	}
 	beforeInvalid, err := a.ListHistory(ctx, "", "")
 	need(t, err)
-	for i, invalid := range []*engine.SourceApplication{
+	for i, invalid := range []*sourceapp.Application{
 		{Platform: "darwin", Identifier: "/private/source.app", Attribution: "source_marker"},
 		{Platform: "darwin", Identifier: "org.example.Source", Attribution: "source_marker", IconPNG: []byte("not a PNG")},
 		{Platform: "darwin", Identifier: "org.example.Source", Attribution: "source_marker", IconPNG: make([]byte, (16<<10)+1)},
@@ -578,7 +580,7 @@ on_error = "block_sync"
 	checks = append(checks, "source mutation and export symlink rejection")
 	_, e = a.Submit(ctx, api.SubmitInput{RequestID: "transient", Snapshot: snapshot("transient receive")})
 	need(t, e)
-	var transient engine.ReceivedContent
+	var transient engineapi.ReceivedContent
 	until(t, "transient Received content", func() bool {
 		rs, e := b.Received(ctx)
 		if e != nil {
@@ -608,11 +610,14 @@ on_error = "block_sync"
 	exe, e := os.Executable()
 	need(t, e)
 	adapter := start(t, exe, []string{"-test.run=^TestAdapterProcess$"}, append(env, "UNIC_ADAPTER_FIXTURE=1", "UNIC_SOCK="+a.Path, "UNIC_BOARD="+board), filepath.Join(artifacts, "adapter.log"))
-	until(t, "adapter ready", func() bool { c, e := a.Capabilities(ctx); return e == nil && c.Host.Apply == engine.AbilityAvailable })
+	until(t, "adapter ready", func() bool {
+		c, e := a.Capabilities(ctx)
+		return e == nil && c.Host.Apply == engineapi.AbilityAvailable
+	})
 	until(t, "adapter commands ready", func() bool { _, e := a.Clipboard(ctx); return e == nil })
 	var other string
 	e = a.AdapterCall(ctx, "", "register", nil, &other)
-	if !isEngineCode(e, engine.CodeInUse) {
+	if !isEngineCode(e, engineapi.CodeInUse) {
 		t.Fatalf("second adapter: %v", e)
 	}
 	need(t, a.UseHistory(ctx, string(first.HistoryID)))
@@ -647,7 +652,10 @@ on_error = "block_sync"
 		return a.CopyHistoryContent(ctx, page.Items[0].ID, 0, &out) == nil && out.String() == "automatic capture"
 	})
 	adapter.stop()
-	until(t, "adapter expires", func() bool { c, e := a.Capabilities(ctx); return e == nil && c.Host.Apply == engine.AbilityUnavailable })
+	until(t, "adapter expires", func() bool {
+		c, e := a.Capabilities(ctx)
+		return e == nil && c.Host.Apply == engineapi.AbilityUnavailable
+	})
 	_, e = a.Clipboard(ctx)
 	if api.ReasonOf(e) != "unavailable" {
 		t.Fatal("expired adapter still usable")
@@ -683,42 +691,45 @@ on_error = "block_sync"
 		return e == nil && string(current) == "new remote item"
 	})
 	reconnected.stop()
-	until(t, "reconnected adapter expires", func() bool { c, e := a.Capabilities(ctx); return e == nil && c.Host.Apply == engine.AbilityUnavailable })
+	until(t, "reconnected adapter expires", func() bool {
+		c, e := a.Capabilities(ctx)
+		return e == nil && c.Host.Apply == engineapi.AbilityUnavailable
+	})
 	checks = append(checks, "automatic capture, no copy echo, no backlog replay and fresh remote application")
 
 	// Exercise generation cleanup, malformed reports and fixed resource limits through IPC.
 	var generation string
 	need(t, a.AdapterCall(ctx, "", "register", nil, &generation))
 	setupGeneration := func(g string) {
-		need(t, a.AdapterCall(ctx, g, "capabilities", engine.HostCapabilities{ReadFormats: []string{engine.MimeText}, WriteFormats: []string{engine.MimeText}, ReadFiles: true, WriteFiles: true, Observe: engine.AbilityAvailable, Apply: engine.AbilityAvailable}, nil))
-		need(t, a.AdapterCall(ctx, g, "observe", engine.Observation{Epoch: "fixture-" + g, Sequence: 1, Mode: engine.ObserveBaseline}, nil))
+		need(t, a.AdapterCall(ctx, g, "capabilities", engineapi.HostCapabilities{ReadFormats: []string{engine.MimeText}, WriteFormats: []string{engine.MimeText}, ReadFiles: true, WriteFiles: true, Observe: engineapi.AbilityAvailable, Apply: engineapi.AbilityAvailable}, nil))
+		need(t, a.AdapterCall(ctx, g, "observe", engineapi.Observation{Epoch: "fixture-" + g, Sequence: 1, Mode: engineapi.ObserveBaseline}, nil))
 		need(t, a.AdapterCall(ctx, g, "ready", nil, nil))
 	}
 	setupGeneration(generation)
-	var tk engine.ApplyTicket
-	need(t, a.AdapterCall(ctx, generation, "apply-history", engine.ApplyHistoryRequest{HistoryID: first.HistoryID, ExpectedEpoch: "fixture-" + generation, ExpectedSequence: 1}, &tk))
-	e = a.AdapterCall(ctx, generation, "report", engine.ApplyResult{Token: tk.Token, Outcome: "invalid"}, nil)
-	if !isEngineCode(e, engine.CodeInvalidArgument) {
+	var tk engineapi.ApplyTicket
+	need(t, a.AdapterCall(ctx, generation, "apply-history", engineapi.ApplyHistoryRequest{HistoryID: first.HistoryID, ExpectedEpoch: "fixture-" + generation, ExpectedSequence: 1}, &tk))
+	e = a.AdapterCall(ctx, generation, "report", engineapi.ApplyResult{Token: tk.Token, Outcome: "invalid"}, nil)
+	if !isEngineCode(e, engineapi.CodeInvalidArgument) {
 		t.Fatalf("invalid report: %v", e)
 	}
 	need(t, a.AdapterCall(ctx, generation, "close", nil, nil))
 	oldGeneration := generation
 	need(t, a.AdapterCall(ctx, "", "register", nil, &generation))
 	setupGeneration(generation)
-	need(t, a.AdapterCall(ctx, generation, "apply-history", engine.ApplyHistoryRequest{HistoryID: first.HistoryID, ExpectedEpoch: "fixture-" + generation, ExpectedSequence: 1}, &tk))
-	need(t, a.AdapterCall(ctx, generation, "report", engine.ApplyResult{Token: tk.Token, Outcome: engine.ApplyOutcomeFailed}, nil))
+	need(t, a.AdapterCall(ctx, generation, "apply-history", engineapi.ApplyHistoryRequest{HistoryID: first.HistoryID, ExpectedEpoch: "fixture-" + generation, ExpectedSequence: 1}, &tk))
+	need(t, a.AdapterCall(ctx, generation, "report", engineapi.ApplyResult{Token: tk.Token, Outcome: engineapi.ApplyOutcomeFailed}, nil))
 	need(t, a.AdapterCall(ctx, generation, "release", tk.LeaseID, nil))
 	for i := 0; i < 128; i++ {
-		var h engine.ContentHandle
+		var h engineapi.ContentHandle
 		need(t, a.AdapterCall(ctx, generation, "import", snapshot("lease"), &h))
 	}
 	e = a.AdapterCall(ctx, generation, "import", snapshot("extra"), nil)
-	if !isEngineCode(e, engine.CodeResourceExhausted) {
+	if !isEngineCode(e, engineapi.CodeResourceExhausted) {
 		t.Fatalf("lease bound: %v", e)
 	}
 	need(t, a.AdapterCall(ctx, generation, "close", nil, nil))
 	e = a.AdapterCall(ctx, oldGeneration, "heartbeat", nil, nil)
-	if !isEngineCode(e, engine.CodeResourceExpired) {
+	if !isEngineCode(e, engineapi.CodeResourceExpired) {
 		t.Fatalf("stale generation: %v", e)
 	}
 	checks = append(checks, "invalid apply report cleanup, stale generations and 128-lease limit")
@@ -728,7 +739,7 @@ on_error = "block_sync"
 	need(t, e)
 	need(t, file.Truncate(8<<20))
 	need(t, file.Close())
-	var largeHandle engine.ContentHandle
+	var largeHandle engineapi.ContentHandle
 	need(t, a.AdapterCall(ctx, generation, "import", clip.Snapshot{Files: []clip.File{{Name: "large.bin", Path: large, Size: 8 << 20}}}, &largeHandle))
 	readers := []io.ReadCloser{}
 	for i := 0; i < 4; i++ {
@@ -741,7 +752,7 @@ on_error = "block_sync"
 		_ = extra.Close()
 		t.Fatal("fifth content stream admitted")
 	}
-	if !isEngineCode(e, engine.CodeResourceExhausted) {
+	if !isEngineCode(e, engineapi.CodeResourceExhausted) {
 		t.Fatalf("stream bound: %v", e)
 	}
 	var blocked bytes.Buffer
@@ -756,7 +767,7 @@ on_error = "block_sync"
 		_ = reader.Close()
 	}
 	checks = append(checks, "shared four-stream bound and session cleanup do not block service status")
-	auditChecks := verifyAuditPhase2(t, ctx, a, homes[0], artifacts, first.HistoryID, sourceItem.ID, action.Item.ID, setupGeneration)
+	auditChecks := verifyAuditPhase2(ctx, t, a, homes[0], artifacts, first.HistoryID, sourceItem.ID, action.Item.ID, setupGeneration)
 	checks = append(checks, auditChecks...)
 	// Service restart keeps identity/history and invalidates old session handles.
 	old, e := a.Status(ctx)
@@ -766,7 +777,7 @@ on_error = "block_sync"
 	until(t, "restart", func() bool { s, e := a.Status(ctx); return e == nil && s.ID == old.ID })
 	_, e = a.GetHistory(ctx, string(first.HistoryID))
 	need(t, e)
-	auditPage, e := a.ListAuditTraces(ctx, engine.AuditListQuery{})
+	auditPage, e := a.ListAuditTraces(ctx, engineapi.AuditListQuery{})
 	need(t, e)
 	if auditPage.Availability.RetentionDays != 7 || len(auditPage.Traces) != 1 || auditPage.Traces[0].EntryType != "audit.cleared" {
 		t.Fatalf("audit retention and clear receipt did not survive restart: %+v", auditPage)
@@ -793,7 +804,7 @@ func clipSnapshotPNG(b []byte) clip.Snapshot {
 func clipSnapshotFile(p string) clip.Snapshot {
 	return clip.Snapshot{Files: []clip.File{{Name: filepath.Base(p), Path: p, Size: 12}}}
 }
-func isEngineCode(err error, code engine.Code) bool {
+func isEngineCode(err error, code engineapi.Code) bool {
 	e, ok := err.(*engine.Error)
 	return ok && e.Code == code
 }

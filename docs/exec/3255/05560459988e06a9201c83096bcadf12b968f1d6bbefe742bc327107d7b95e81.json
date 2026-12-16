@@ -1,0 +1,50 @@
+{
+  "issue": 3255,
+  "pr": 3294,
+  "gate": 2,
+  "base": "b4ced3ea1466aea3897c290fad332625dd9ce2b9",
+  "head": "960d47ed560bcabd201e6be6a1ba6442d5c3a20d",
+  "result": "blocked",
+  "time": "2026-12-16T16:07:13Z",
+  "environment": "Darwin arm64, Go 1.27.4, Node 22.23.4, Bun 1.4.2",
+  "execution": "mobile-3255-960d47ed560b",
+  "harness": "Production Expo send sheets with two local Go Engines and a private Relay, offline React renderer, Expo verification and PR CI",
+  "reason": "The mobile-ios profile requires an idle Darwin host and a running simulator. No simulator was running. DevLoop reported unavailable (exit 75) before the profile started. The maintainer waived native visual evidence and requested a ready PR. The native check remains NOT_RUN. No gate approval is claimed.",
+  "resource_receipt": {
+    "base": "b4ced3ea1466aea3897c290fad332625dd9ce2b9",
+    "gate": "gate2",
+    "head": "960d47ed560bcabd201e6be6a1ba6442d5c3a20d",
+    "profiles": {
+      "mobile-ios": {
+        "result": "unavailable"
+      }
+    },
+    "source_sha256": "d4eabfee8c7b67429dbf6b7527a7d13828dc5dd0ce04af80b417f1ba3411cb28"
+  },
+  "reproduction": {
+    "baseline": "b4ced3ea1466aea3897c290fad332625dd9ce2b9",
+    "fix": "960d47ed560bcabd201e6be6a1ba6442d5c3a20d",
+    "patch_sha256": "6de7318c7c3d11403cc17c45ead080790fe470a8c0486eda2e7703aca9a2ee6f",
+    "local_archive_sha256": "7212dc9bd1b51e63e9a0691c0befbb353395e6207fb7b5f1366b67e26de0fb2c",
+    "method": "Use a JSON adapter to run both production send sheets against two isolated Engines with a private test Relay. Use a Go overlay for the issue sequence in the existing routing fixture. Stop the paired receiver, leave global Relay on, send the same synthetic image with P2P only and then allow Cloud. Test online direct delivery separately.",
+    "observations": [
+      "All four baseline sequences reproduced the issue. All four passed on the PR head.",
+      "Offline P2P only showed zero available devices. One tap returned no_targets. Disabled broadcast made no calls. No new relay object or audited target. The reconnected receiver still had no image after five seconds.",
+      "Cloud enabled produced one upload and exactly one digest-matched image with direct transport blocked. No duplicate three seconds after reconnect. The sender reported storage with receipt unconfirmed.",
+      "Online P2P reported remote_received without another relay upload."
+    ]
+  },
+  "checks": [
+    "The independent offline renderer passed 200 selection observations across five locales and two platforms. The mixed LAN Direct broadcast tried two recipients and reported one known available. P2P only submitted just the connected recipient. Each device refresh sequence passed without resending.",
+    "Six Home and sheet activity cases and seven missing-route cases passed. An existing operation suppresses estimates when a target or route is missing. Both publishers leave the route blank until all target routes resolve.",
+    "npm run type-check, npm run verify, 21 iOS and 74 Android artifact checksums passed. The archive and extracted check.sh were verified.",
+    "Documentation review PASS_SYNCED for 26 pages. Local and PR-mode docs checks passed with two upstream warnings for identity and the pipeline. Pre-push lint passed. No benchmark workload matched.",
+    "GitHub PR checks 49835194081, React Doctor 49835193991 and mobile build and acceptance 49835194043 passed. The hosted Android demo smoke test is separate from this issue."
+  ],
+  "first_failure": "The first PR preview had stale desktop paths in job 153478018895. The branch was synchronized. A disconnected LAN Direct target was omitted at f1e69fbc2 and restored in b97375fba. Delayed route reports at 52fcc8040, 67c6ea2d5 and 1d447f979 exposed partial estimates. Fixes in 67c6ea2d5, 1d447f979 and b0c71cb54 passed the final replay. Earlier Android attempts 153515790310 and 153520286050 failed during Gradle Foojay plugin resolution. The specific cause is unknown. Subsequent jobs 153531570816 and 153553868395 passed. Earlier local requests could not start due to capacity.",
+  "not_run": [
+    "Issue-specific native iOS and Android UI or bridge tests (NOT_RUN).",
+    "Windows receiver, physical LAN Direct, cancellation, production Relay.",
+    "Normal transport matrix and full local Go race suite. The hosted Engine check ran separately."
+  ]
+}

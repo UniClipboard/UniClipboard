@@ -13,35 +13,75 @@ Copying locally, opening Unic, returning to the previous app and copying
 again on Windows restored paste. This sequence does not isolate which step
 was necessary.
 
-Use a paired Android 17 test phone and synthetic text only. The stock
-Android fixture cannot clear the clipboard. In a local test copy of
-[ClipboardFixture.java](../../../app/expo/e2e/fixtures/android-clipboard/ClipboardFixture.java),
-add this tap handler immediately after `setContentView(status);` in `onCreate`.
+Use a paired Android 17 test phone and synthetic text only. A local copy
+can reach all enabled peers. In a disposable checkout, edit
+[ClipboardFixture.java](../../../app/expo/e2e/fixtures/android-clipboard/ClipboardFixture.java)
+next to `build.sh`. The script compiles that file. The stock fixture
+cannot clear the clipboard. Add this handler after `setContentView(status);`
+in `onCreate` to check the displayed test marker before clearing.
 
 ```java
 status.setOnClickListener(v -> {
-    getSystemService(ClipboardManager.class).clearPrimaryClip();
+    ClipboardManager cm = getSystemService(ClipboardManager.class);
+    ClipData clip = cm.getPrimaryClip();
+    if (clip == null || clip.getItemCount() != 1) return;
+    String text = String.valueOf(clip.getItemAt(0).getText());
+    if (!text.startsWith("QC3106_before_") ||
+            !("Clipboard: " + text).contentEquals(status.getText())) return;
+    cm.clearPrimaryClip();
     finish();
 });
 ```
 
-Build and install the fixture from the repository root.
+For a fresh install, run these commands from that checkout's root with
+one test phone connected. Each new output directory gets a new signing
+key. If the fixture is already installed, set `out` to its original
+directory containing `fixture.keystore` instead of running `mktemp`, and
+use `adb install -r "$out/ClipboardFixture.apk"` after rebuilding.
+If that key is unavailable, use a clean test device or remove only the
+disposable fixture with `adb uninstall app.uniclipboard.e2e.clipboard`
+before a fresh install. Uninstalling deletes the fixture's data.
 
 ```sh
-out=$(mktemp -d)
-bash app/expo/e2e/fixtures/android-clipboard/build.sh "$out"
-adb install "$out/ClipboardFixture.apk"
+out=$(mktemp -d) &&
+bash app/expo/e2e/fixtures/android-clipboard/build.sh "$out" &&
+  adb install "$out/ClipboardFixture.apk"
 ```
 
-1. Enable automatic text application and Shizuku background access. With
-   Unic in the background and the phone unlocked, copy a marker on Windows.
-2. Run `adb shell am start -n app.uniclipboard.e2e.clipboard/.ClipboardFixture`.
-   Stop if the fixture does not show the marker. Tap it once to clear the
-   primary clip and close the fixture. Reopen it with the same command.
-   Expect `Clipboard: (empty)`. This alone cannot rule out a denied read.
-3. Copy a different marker on Windows. Check the sender's receipt and paste
-   into an unrelated Android editor before opening Unic to check history.
-   Repeat after reboot and with delivery during lock.
+Stop unless installation prints `Success`. Use a fresh suffix in place of
+`01` each run. For targeted sends on Windows, replace `PHONE_ID` with the
+paired phone's ID from `unic device list`.
+
+1. Enable Auto-copy received, Auto-send copied, background receive and
+   upload. Select Shizuku for background reading. For a separate run,
+   select ADB events. Keep Unic in the background and the phone unlocked
+   for the transfers.
+2. Set a nonempty local baseline on Android with
+   `adb shell am start -n app.uniclipboard.e2e.clipboard/.ClipboardFixture --es clipboardText QC3106_seed_01`.
+   Wait until Unic history on Windows shows that exact text from the
+   phone. If it does not arrive, stop and check the phone-to-Windows path.
+3. Run `unic send --to PHONE_ID --text QC3106_before_01 --json` on Windows.
+   Check for `remote_received` and reopen the fixture without extras using
+   `adb shell am start -n app.uniclipboard.e2e.clipboard/.ClipboardFixture`.
+   Stop unless both the receipt and the new marker appear. A failed
+   control cannot establish the effect of clearing the clipboard.
+4. Tap the displayed marker once. Check that the fixture closes.
+   Reopen it without extras and check for `Clipboard: (empty)`. Stop if
+   either check fails. An empty display alone cannot rule out a denied read.
+5. Run `unic send --to PHONE_ID --text QC3106_after_01 --json` on Windows.
+   Check the receipt, reopen the fixture without extras and try pasting
+   into an unrelated Android text field before opening Unic to check
+   history. Record each outcome separately. Test reboot and delivery
+   during lock in separate runs.
+
+On the same phone with official Android 3.7.0 build 248 and Windows 2.5.1
+build 2, one Shizuku run and one ADB events run passed the control.
+After the clear, both runs returned `remote_received` and showed the new
+marker in Unic history, but the fixture stayed empty and paste inserted
+nothing. Two earlier ADB events runs failed the control and were excluded.
+The passing ADB events control followed a restart of Unic while unlocked.
+Build 248 predates [the unlock fix](https://github.com/UniClipboard/UniClipboard/pull/3278).
+These runs do not establish the behavior of a build containing that fix.
 
 ## Failure path
 

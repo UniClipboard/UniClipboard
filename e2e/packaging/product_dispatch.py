@@ -20,6 +20,85 @@ DESKTOP = "Advance and verify Desktop channel / deliver"
 CLI = "Publish CLI to npm"
 
 
+def dispatch_cases(work):
+    sys.path.insert(0, str(ROOT / "tools/ci"))
+    from pr_changes import load_yaml
+
+    workflow = load_yaml(ROOT / ".github/workflows/dispatch-package-releases.yml")
+    dispatch = workflow["jobs"]["dispatch"]
+    channels = dispatch["strategy"]["matrix"]["channel"]
+    expected = "homebrew-tap homebrew-cask scoop chocolatey winget aur pacman copr snap nix flatpak"
+    if sorted(channels) != sorted(expected.split()):
+        raise ValueError("unexpected dispatch channels")
+    [step] = dispatch["steps"]
+    bindings = {
+        "DEFAULT_BRANCH": "${{ github.event.repository.default_branch }}",
+        "RELEASE_RUN": "${{ inputs.release_run_id }}",
+        "RELEASE_ATTEMPT": "${{ inputs.release_run_attempt }}",
+        "PACKAGE_CHANNEL": "${{ matrix.channel }}",
+        "GH_TOKEN": "${{ github.token }}",
+    }
+    if step["env"] != bindings:
+        raise ValueError("unexpected dispatch input bindings")
+
+    # Only the fixture gh and its interpreter are on PATH. Inherit no credentials.
+    bin_dir = work / "dispatch-bin"
+    bin_dir.mkdir()
+    (bin_dir / "gh").symlink_to(work / "gh")
+    (bin_dir / "python3").symlink_to(sys.executable)
+    log = work / "dispatch.jsonl"
+    for index, channel in enumerate(channels + ["aur"]):
+        log.write_text("")
+        reject = index == len(channels)
+        env = dict(
+            PATH=str(bin_dir),
+            HOME=str(work),
+            GH_TOKEN="fixture-only",
+            GITHUB_REPOSITORY="fixture/project",
+            DEFAULT_BRANCH="fixture-branch",
+            RELEASE_RUN=RUN_ID,
+            RELEASE_ATTEMPT="2",
+            PACKAGE_CHANNEL=channel,
+            PRODUCT_DISPATCH_FIXTURE=str(work),
+            REJECT_DISPATCH=str(int(reject)),
+        )
+        result = subprocess.run(
+            ["/bin/bash", "-eo", "pipefail", "-c", step["run"]],
+            cwd=work,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        if reject:
+            yield dict(case="propagate gh failure", passed=result.returncode == 42)
+            continue
+        args = [
+            "workflow",
+            "run",
+            f"release-{channel}.yml",
+            "--repo",
+            "fixture/project",
+            "--ref",
+            "fixture-branch",
+            "-f",
+            f"release_run_id={RUN_ID}",
+            "-f",
+            "release_run_attempt=2",
+            "-f",
+            "publish=true",
+        ]
+        if channel == "aur":
+            args.extend(["-f", "publish_binary=true"])
+        calls = [json.loads(line) for line in log.read_text().splitlines()]
+        yield dict(
+            case=f"dispatch {channel}",
+            passed=result.returncode == 0 and calls == [args],
+            output=calls,
+            stderr=result.stderr,
+        )
+
+
 def save(path, value):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(value, indent=2) + "\n")
@@ -28,6 +107,12 @@ def save(path, value):
 
 def gh(args):
     work = Path(os.environ["PRODUCT_DISPATCH_FIXTURE"])
+    if args[:2] == ["workflow", "run"]:
+        if os.environ["REJECT_DISPATCH"] == "1":
+            raise SystemExit(42)
+        with (work / "dispatch.jsonl").open("a") as output:
+            print(json.dumps(args), file=output)
+        return
     scenario = json.loads((work / "scenario.json").read_text())
     if args[0] == "api":
         paginated = args[1:3] == ["--paginate", "--slurp"]
@@ -358,6 +443,7 @@ def main():
                     stderr=result.stderr,
                 )
             )
+        results.extend(dispatch_cases(work))
     passed = all(result["passed"] for result in results)
     report = output / "report.json"
     digest = save(

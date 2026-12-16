@@ -34,7 +34,7 @@ jobs:
           permission-statuses: read
       - name: Validate and commit one request
         id: transition
-        uses: UniClipboard/devloop@c022bdd553de0d981117dd061b880877e5eccdbb
+        uses: UniClipboard/devloop@main
         with:
           operation: transition
           token: ${{ steps.writer.outputs.token }}
@@ -43,7 +43,7 @@ jobs:
           REQUEST: ${{ inputs.request }}
       - name: Apply DevLoop merge policy to the confirmed approval
         if: steps.transition.outputs.integrate == 'true'
-        uses: UniClipboard/devloop@c022bdd553de0d981117dd061b880877e5eccdbb
+        uses: UniClipboard/devloop@main
         with:
           operation: integrate
           token: ${{ steps.writer.outputs.token }}

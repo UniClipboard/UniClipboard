@@ -30,7 +30,7 @@ jobs:
           permission-issues: write
           permission-pull-requests: read
       - name: Reconcile unresolved review threads
-        uses: UniClipboard/devloop@c022bdd553de0d981117dd061b880877e5eccdbb
+        uses: UniClipboard/devloop@main
         with:
           operation: review
           token: ${{ steps.writer.outputs.token }}

@@ -118,7 +118,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           repository: UniClipboard/devloop
-          ref: c022bdd553de0d981117dd061b880877e5eccdbb
+          ref: main
           path: .devloop
           persist-credentials: false
       - uses: actions/setup-go@v6

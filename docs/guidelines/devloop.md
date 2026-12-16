@@ -22,6 +22,7 @@ for tool in devloop devloopd; do
 done
 export PATH="$bin:$PATH"
 devloop --help
+devloop resource --help
 devloop doctor
 devloop create --template > "$work/template.json"
 echo '{"title":"Offline preview","context":"Clean install","type":"documentation","expected":"Preview only","acceptance":["No network"]}' > "$work/draft.json"
@@ -32,6 +33,37 @@ For persistent use, copy the verified binaries together into a versioned
 directory on PATH. Configure an existing service to use that directory only
 during authorized cutover. Never start a second scheduler. Run `devloop init`
 only to install the discovery block. Repeat it to confirm unchanged content.
+
+## Execution resources
+
+Use a matching DevLoop CLI and daemon build with `devloop resource verify --help`
+available before switching this checkout. See the [DevLoop resource guide](https://github.com/UniClipboard/devloop/blob/main/docs/resources.md).
+Keep the private `resources.toml` in the DevLoop home next to the dispatcher
+profile. Run `devloop resource init` once to initialize it. Grant each SSH node
+only the authorized absolute Git common directories. Never commit the inventory.
+
+1. Inspect `devloop resource list --json` for readiness and tools. Check source
+   grants and device permissions separately. Use one execution account per host.
+2. Confirm the target before sending any source. Even a tool check with
+   `devloop resource run` transfers the checkout. Use `--node` to pin the same
+   host across calls. Select a device or VM with `--kind`. The source includes
+   tracked edits. Use `--include` for specific non-ignored untracked files.
+   Symlinks and submodules are unsupported.
+3. For a candidate, run `devloop resource verify --base "$BASE" --head "$HEAD_SHA" --gate gate2 --commands "$COMMANDS" --out "$RESULT"`.
+   Use the trusted default-branch base and full candidate SHA. Supply a private JSON
+   map from each matched profile ID to its approved command argument array.
+   For independent verification use `gate3` from the verifier checkout. Use an
+   offline environment for mobile profiles. Device permissions remain mandatory.
+4. Use a new output directory. Write artifacts to `DEVLOOP_RESOURCE_OUT`.
+   Standard output is not archived. Preserve `receipt.json` and failed outputs.
+   Missing resources can leave completed jobs. Inspect failures and locks before
+   resubmitting any command.
+5. For resource-backed Gate 3, return the summary as the JSON string
+   `resource_receipt`. The base, candidate, gate and profile set must match.
+   Include the SHA-256 source digest. Each profile must report `passed` and exit 0.
+
+For Windows visual validation, hold `devloop resource reserve --node NAME` for
+the entire authorized interaction. Release on completion. Stop on lock loss.
 
 ## Cutover and rollback
 

@@ -94,11 +94,42 @@ func checkSDK(old *packages.Package, current, previous, contract *types.Package)
 	checkFormerAliases(old, previous, contract, removed, moved)
 	retireSubmission(old.Types, current, previous, contract, removed)
 	checkContractMove(old.Types, previous, contract, moved, removed)
-	if len(removed) == 0 {
-		checkCompatibility(old.Types, current)
+	baseline := old.Types
+	if len(removed) != 0 {
+		baseline = relocatedSDK(old, contract, moved, removed)
+	}
+	projectAuditControl(baseline, current)
+	checkCompatibility(baseline, current)
+}
+
+// Project only the approved Engine.SetAuditEnabled(context.Context, bool) error
+// addition. Existing signatures, removals and all other additions still go through apidiff.
+func projectAuditControl(old, current *types.Package) {
+	const name = "SetAuditEnabled"
+	before, after := old.Scope().Lookup("Engine"), current.Scope().Lookup("Engine")
+	if before == nil || after == nil {
 		return
 	}
-	checkCompatibility(relocatedSDK(old, contract, moved, removed), current)
+	engine, ok := before.Type().(*types.Named)
+	if !ok {
+		return
+	}
+	if prior, _, _ := types.LookupFieldOrMethod(engine, true, old, name); prior != nil {
+		return
+	}
+	method, _, _ := types.LookupFieldOrMethod(after.Type(), true, current, name)
+	if method == nil {
+		return
+	}
+	ctx := importedPackage(old, "context")
+	if ctx == nil {
+		return
+	}
+	param := func(t types.Type) *types.Var { return types.NewVar(token.NoPos, old, "", t) }
+	sig := types.NewSignatureType(param(types.NewPointer(engine)), nil, nil,
+		types.NewTuple(param(ctx.Scope().Lookup("Context").Type()), param(types.Typ[types.Bool])),
+		types.NewTuple(param(types.Universe.Lookup("error").Type())), false)
+	engine.AddMethod(types.NewFunc(token.NoPos, old, name, sig))
 }
 
 // Decision 0068 retires the method and its request together. Before the

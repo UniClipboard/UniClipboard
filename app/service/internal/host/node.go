@@ -92,6 +92,7 @@ type Node struct {
 	serviceInfo   func() servicelifecycle.Instance
 
 	heapActivity   chan struct{}
+	auditOverride  bool
 	heapAuditReads atomic.Int32
 
 	externalMu      sync.Mutex
@@ -164,6 +165,7 @@ func Open(ctx context.Context, o Options) (*Node, error) {
 			diagnostics.Close(context.Background())
 		}
 	}()
+	n.auditOverride = o.Audit != nil
 	if o.Audit == nil && c.Audit.Enabled {
 		o.Audit = &engineapi.AuditOptions{Enabled: true}
 	}
@@ -952,6 +954,10 @@ var _ api.Backend = (*Node)(nil)
 var _ = strings.TrimSpace
 
 func (n *Node) applyConfiguration() error {
+	var auditErr error
+	if !n.auditOverride {
+		auditErr = n.e.SetAuditEnabled(context.Background(), n.cfg.Current().Audit.Enabled)
+	}
 	externalErr := n.ConfigureExternal(n.cfg.Current().ExternalAPI)
 	n.diagnostics.Apply(n.cfg.Current().Observability())
 	n.diagnostics.Logger().Info("config.reloaded")
@@ -962,7 +968,7 @@ func (n *Node) applyConfiguration() error {
 	if n.cloudRelay != nil {
 		n.cloudRelay.notify()
 	}
-	return errors.Join(externalErr, err)
+	return errors.Join(auditErr, externalErr, err)
 }
 
 func (n *Node) decorateConfigState(st config.State) config.State {

@@ -68,7 +68,7 @@ unic config apply ./my-config.toml    # 用整个文件替换配置
 enabled = false
 ```
 
-本地审计和性能采样**默认关闭**。执行 `unic config set audit.enabled true` 可同时开启两项功能。执行 `unic config set audit.enabled false` 可同时关闭。每次修改后，请重启 `unicd` 和所有桌面端进程。
+本地审计和性能采样**默认关闭**。在桌面端打开**设置 → 诊断与隐私**，开启**本地审计与性能统计**。开关立即生效，无需重启。也可以执行 `unic config set audit.enabled true` 可同时开启两项功能。执行 `unic config set audit.enabled false` 可同时关闭。
 
 ## `[logging]` 与 `[telemetry]`
 

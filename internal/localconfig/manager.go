@@ -110,9 +110,6 @@ func (m *Manager) State() State {
 	if m.err != nil {
 		s.Error = m.err.Error()
 	}
-	if m.cur.Audit.Enabled != m.started.Audit.Enabled {
-		s.RestartRequired = append(s.RestartRequired, "audit.enabled")
-	}
 	if m.cur.Telemetry.Endpoint != m.started.Telemetry.Endpoint {
 		s.RestartRequired = append(s.RestartRequired, "telemetry.endpoint")
 	}

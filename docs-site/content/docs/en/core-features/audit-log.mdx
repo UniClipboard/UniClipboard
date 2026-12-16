@@ -7,7 +7,7 @@ When copying across devices, you may want clear answers to everyday questions: "
 
 **Local Audit Log** shows the steps Desktop recorded for a clipboard item, from capture and security checks to local history and cross-device sync. The log stays on your device and excludes clipboard content.
 
-Local audit and performance sampling are **off by default**. Run `unic config set audit.enabled true` to enable both. Run `unic config set audit.enabled false` to disable both. After either change, restart `unicd` and all Desktop processes.
+Local audit and performance sampling are **off by default**. In Desktop, open **Settings → Diagnostics & Privacy** and turn on **Local audit and performance statistics**. Changes take effect immediately. From the CLI, run `unic config set audit.enabled true` to enable both. Run `unic config set audit.enabled false` to disable both.
 
 While disabled, Desktop hides the shield icon and disables the Audit Log shortcut. Collection stops and performance queries are unavailable. Existing records stay on disk. Enable collection before reproducing an issue.
 

@@ -38,6 +38,7 @@ func (m *auditManagementState) dialogOpen() bool {
 // SetAuditExporter binds the Desktop-owned save dialog and destination writer.
 // The callback runs on a worker. An empty path indicates cancellation.
 func (s *Desktop) SetAuditExporter(export func(context.Context, string, engineapi.AuditListQuery) (string, error)) {
+	s.d.live.auditExporter = export
 	if s.d.audit != nil {
 		s.d.audit.management.export = export
 	}
@@ -183,12 +184,16 @@ func (d *viewState) exportAudit() {
 	l.scheduleWake(d)
 	d.publishView()
 	export, format := m.export, m.format.Peek()
+	session := d.audit.ctx
 	// Native Save can stay open while the user chooses a file.
 	go func() {
-		ctx, cancel := context.WithTimeout(l.ctx, 5*time.Minute)
+		ctx, cancel := context.WithTimeout(session, 5*time.Minute)
 		defer cancel()
 		path, err := export(ctx, format, query)
 		apply := func() {
+			if session.Err() != nil {
+				return
+			}
 			m.exportSince = time.Time{}
 			if err != nil {
 				d.toastError(d.tr("无法导出审计日志。请重试。"), desktopkit.ToastOptions{ID: "audit-export"})
@@ -199,7 +204,7 @@ func (d *viewState) exportAudit() {
 		select {
 		case l.results <- apply:
 			l.wake()
-		case <-l.ctx.Done():
+		case <-session.Done():
 		}
 	}()
 }
@@ -266,7 +271,7 @@ func (d *viewState) runAuditWrite(work func(context.Context) (func(), error), fa
 	}
 	m.writeError = ""
 	m.writeSince = time.Now()
-	if !l.enqueue(func(ctx context.Context) func() {
+	if !d.enqueueAudit(func(ctx context.Context) func() {
 		apply, err := work(ctx)
 		return func() {
 			if err != nil {

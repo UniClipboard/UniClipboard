@@ -522,6 +522,7 @@ func scenarioAuditManagement(t *testing.T) {
 		return desktop.d.live.loaded && desktop.d.currentLanguage() == "zh-CN"
 	})
 	auditClearID, auditCSV := checkAuditManagement(t, ctx, desktop, client, spin)
+	checks = append(checks, "Diagnostics and privacy toggles audit and performance in the running daemon, preserving the original trace")
 	exportHash := sha256.Sum256(auditCSV)
 	receipt["audit_export_sha256"] = hex.EncodeToString(exportHash[:])
 	receipt["audit_clear_trace_id"] = auditClearID
@@ -569,6 +570,24 @@ func checkAuditManagement(t *testing.T, ctx context.Context, desktop *Desktop, c
 		tt.ClickAt(control.Bounds.Center())
 		if err := boarduiChooseMenu(tt, option); err != nil {
 			t.Fatal(err)
+		}
+	}
+	click("设置")
+	click("诊断与隐私")
+	for _, enabled := range []bool{false, true} {
+		sw, ok := tt.AccessByRole(ui.RoleSwitch, "本地审计与性能统计")
+		if !ok || sw.Offscreen {
+			t.Fatal("local audit switch missing")
+		}
+		tt.Advance(500 * time.Millisecond)
+		tt.ClickAt(sw.Bounds.Center())
+		spin("apply audit switch", func() bool {
+			tt.Frame()
+			return !d.live.busy && (d.audit != nil) == enabled && d.live.config.Config.Audit.Enabled == enabled
+		})
+		_, err := client.GetAuditPluginPerf(ctx, engineapi.AuditPluginPerfQuery{Window: "1h"})
+		if (err == nil) != enabled || d.live.config.Config.Telemetry.Enabled || len(d.live.config.RestartRequired) > 0 {
+			t.Fatalf("unexpected performance or config state after toggle to %t: %v", enabled, err)
 		}
 	}
 	click("审计日志")

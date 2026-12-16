@@ -950,7 +950,7 @@ const Template = `# unic configuration. Saving this file applies it at once.
 # duration_ms = 5000     # 2000..15000 ms display duration
 # shortcut = "Space"     # ephemeral shortcut while Cue is visible; "" disables keyboard trigger
 
-# Local audit and performance sampling. Restart the service and Desktop after changes.
+# Local audit and performance sampling. Changes take effect immediately.
 # [audit]
 # enabled = false
 

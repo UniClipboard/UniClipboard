@@ -4,7 +4,6 @@ package resourcereport
 
 import (
 	"context"
-	"os"
 	"sync"
 	"time"
 
@@ -52,7 +51,7 @@ type Options struct {
 // executing OS probes or IPC. Ambiguous multi-switch, queue-overflow, or excess-spill cumulative
 // windows are silently discarded while re-anchoring baseline (Decision C1).
 type Reporter struct {
-	auditEnabled bool
+	registration Registration
 	role         string
 	client       *api.Client
 	interval     time.Duration
@@ -111,29 +110,30 @@ func New(ctx context.Context, opts Options) *Reporter {
 	rctx, cancel := context.WithCancel(ctx)
 	now := nowFn()
 	r := &Reporter{
-		auditEnabled: auditEnabled,
-		role:         opts.Role,
-		client:       api.NewClient(opts.Socket),
-		interval:     interval,
-		rootCtx:      rctx,
-		nowFn:        nowFn,
-		notify:       make(chan struct{}, 1),
-		sendCh:       make(chan sendItem, sendQueueCap),
-		senderStop:   make(chan struct{}),
-		senderDone:   make(chan struct{}),
-		uiState:      initialState,
-		sampler:      procmetrics.NewSampler(),
-		enabled:      enabled,
-		appState:     initialState,
-		baseTime:     now,
-		cancel:       cancel,
-		done:         make(chan struct{}),
+
+		role:       opts.Role,
+		client:     api.NewClient(opts.Socket),
+		interval:   interval,
+		rootCtx:    rctx,
+		nowFn:      nowFn,
+		notify:     make(chan struct{}, 1),
+		sendCh:     make(chan sendItem, sendQueueCap),
+		senderStop: make(chan struct{}),
+		senderDone: make(chan struct{}),
+		uiState:    initialState,
+		sampler:    procmetrics.NewSampler(),
+		enabled:    enabled,
+		appState:   initialState,
+		baseTime:   now,
+		cancel:     cancel,
+		done:       make(chan struct{}),
 	}
 	if enabled {
 		r.epoch = 1
 		r.sendCtx, r.sendCancel = context.WithCancel(rctx)
 		r.sampler.Prime()
 	}
+	r.registration.Set(rctx, r.client, r.role, auditEnabled)
 	go r.senderLoop()
 	go r.run(rctx)
 	return r
@@ -141,6 +141,12 @@ func New(ctx context.Context, opts Options) *Reporter {
 
 func (r *Reporter) now() time.Time {
 	return r.nowFn()
+}
+
+// ApplySettings keeps local PID registration independent from remote metrics.
+func (r *Reporter) ApplySettings(cfg config.Config) {
+	r.registration.Set(r.rootCtx, r.client, r.role, cfg.Audit.Enabled)
+	r.SetEnabled(cfg.Telemetry.Enabled && cfg.Telemetry.Metrics.Enabled)
 }
 
 // SetEnabled updates whether periodic and exit reporting is active.
@@ -397,27 +403,7 @@ func (r *Reporter) Close() {
 		defer cancel()
 		_ = r.client.SendResourceSample(ctx, *exitSample)
 	}
-	if r.auditEnabled {
-		r.unregisterPerfPID()
-	}
-}
-
-func (r *Reporter) unregisterPerfPID() {
-	if r == nil || r.client == nil || r.role == "" {
-		return
-	}
-	reqCtx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
-	defer cancel()
-	_ = r.client.UnregisterAuditPerfProcess(reqCtx, r.role, os.Getpid())
-}
-
-func (r *Reporter) registerPerfPID(parent context.Context, pid int) {
-	if r == nil || r.client == nil || r.role == "" {
-		return
-	}
-	reqCtx, cancel := context.WithTimeout(parent, 500*time.Millisecond)
-	defer cancel()
-	_ = r.client.RegisterAuditPerfProcess(reqCtx, r.role, pid)
+	r.registration.Close()
 }
 
 func (r *Reporter) isEpochActive(epoch uint64) bool {
@@ -474,19 +460,10 @@ func (r *Reporter) run(ctx context.Context) {
 		arm(true)
 	}
 
-	var keepalive <-chan time.Time
-	if r.auditEnabled {
-		r.registerPerfPID(ctx, os.Getpid())
-		ticker := time.NewTicker(30 * time.Second)
-		defer ticker.Stop()
-		keepalive = ticker.C
-	}
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-keepalive:
-			r.registerPerfPID(ctx, os.Getpid())
 		case <-r.notify:
 			events, overflow := r.popStateEvents()
 			r.mu.Lock()

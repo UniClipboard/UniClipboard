@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 	"weak"
@@ -48,15 +49,12 @@ func NewDesktop(ctx context.Context, client *api.Client) *Desktop {
 	return NewDesktopWithAudit(ctx, client, false)
 }
 
-// NewDesktopWithAudit fixes the audit workspace lifetime before starting event delivery.
+// NewDesktopWithAudit applies the initial audit setting before starting event delivery.
 func NewDesktopWithAudit(ctx context.Context, client *api.Client, enabled bool) *Desktop {
 	d := &viewState{page: "history", theme: "system", layout: "list", nav: desktopkit.NavState{Value: "all"}, settings: desktopkit.NavState{Value: "general"}, deviceList: desktopkit.SourceState{Value: "local"}, gridSize: .4}
 	ctx, cancel := context.WithCancel(ctx)
 	d.live = &liveState{ctx: ctx, cancel: cancel, client: client, jobs: make(chan func(context.Context) func(), 16), results: make(chan func(), 32), changed: make(chan struct{}, 1), opsChanged: make(chan struct{}, 1), opsDirty: true, recovery: make(chan struct{}, 1), searchSlots: make(chan struct{}, 1), items: map[string]api.HistoryItem{}, details: map[string]entry{}, pending: map[string]api.PendingPeer{}, opsByHistory: map[string]engine.Operation{}, discardedReceives: map[string]struct{}{}, dismissedTransfers: map[string]struct{}{}, transferSpeeds: map[string]transferSpeedSample{}, pluginInstalls: map[string]*pluginInstallTask{}}
-	if enabled {
-		d.audit = &auditWorkspaceState{}
-		d.live.auditChanged = make(chan struct{}, 1)
-	}
+	d.setAuditEnabled(enabled)
 	context.AfterFunc(ctx, d.live.stopWake)
 	go d.live.work()
 	go d.live.follow()
@@ -256,7 +254,8 @@ type liveState struct {
 	results                                      chan func()
 	changed                                      chan struct{}
 	opsChanged                                   chan struct{}
-	auditChanged                                 chan struct{}
+	auditChanged                                 atomic.Bool
+	auditExporter                                func(context.Context, string, engineapi.AuditListQuery) (string, error)
 	opsLoading, opsDirty                         bool
 	opsNextRefresh                               time.Time
 	activeOps                                    []engine.Operation
@@ -399,10 +398,8 @@ drained:
 		l.opsDirty = true
 	default:
 	}
-	select {
-	case <-l.auditChanged:
+	if l.auditChanged.Swap(false) && d.audit != nil {
 		d.audit.dirty = true
-	default:
 	}
 	select {
 	case <-l.recovery:
@@ -906,6 +903,9 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 				}
 				l.connected = true
 				l.config = saved
+				if saved.ApplyError == "" || !saved.Config.Audit.Enabled {
+					d.setAuditEnabled(saved.Config.Audit.Enabled)
+				}
 				l.actions = actions
 				l.externalPlugins = externalPlugins
 				l.syncBackends = syncBackends
@@ -1573,6 +1573,9 @@ func (d *viewState) saveLiveConfigTOMLThen(cfg config.Config, clearRelayAccessKe
 			select {
 			case d.live.results <- func() {
 				d.live.config = state
+				if state.ApplyError == "" || !state.Config.Audit.Enabled {
+					d.setAuditEnabled(state.Config.Audit.Enabled)
+				}
 				d.projectLiveConfig()
 				if after != nil && state.ApplyError == "" {
 					after()

@@ -680,7 +680,13 @@ Service restart invalidates local sessions and content leases.
 
 Local audit and performance sampling are one opt-in facility. Set
 `Options.Audit` to `&api.AuditOptions{Enabled: true}` before creating the Engine.
-Nil, zero options, an explicit `Disabled` flag, and migration mode disable both.
+Nil and zero options start with both facilities off. Call
+`Engine.SetAuditEnabled(ctx, enabled)` to change the running instance.
+The host owns persistence of this setting. Repeating the same value is a no-op.
+An explicit `Disabled` flag or migration mode prohibits enabling collection.
+A successful disable waits for active queries, stops sampling, drains queued
+writes and closes the recorder. Re-enabling uses a new sample run ID and
+preserves previous records under the configured retention policy.
 An unavailable store also prevents sampling. The disabled Engine opens no audit
 storage, starts no audit writer or sampler, and holds no plugin activity cache.
 It leaves existing records untouched. The following collection guarantees

@@ -5,8 +5,11 @@
 
 ## Local audit log
 
-`audit.enabled` in `config.toml` defaults to false. A change requires a restart
-of the service and Desktop processes. Collection is independent of logging
+`audit.enabled` in `config.toml` defaults to false. The service applies the setting
+during configuration reload or save. Desktop uses the same setting in
+Settings → Diagnostics & Privacy. A successful change needs no restart.
+Disabling stops the sampler, drains the writer and closes audit storage.
+Existing records remain on disk. Re-enabling starts a new sampling interval. Collection is independent of logging
 and remote telemetry. When disabled the trace list is empty with availability
 `unavailable`. No audit files are opened, pruned or deleted. Enable collection
 before managing existing records. The routes below describe enabled operation.

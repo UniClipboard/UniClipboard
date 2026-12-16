@@ -68,7 +68,7 @@ Desktop settings; the CLI service only persists them.
 enabled = false
 ```
 
-Local audit and performance sampling are **off by default**. Run `unic config set audit.enabled true` to enable both. Run `unic config set audit.enabled false` to disable both. After either change, restart `unicd` and all Desktop processes.
+Local audit and performance sampling are **off by default**. In Desktop, open **Settings → Diagnostics & Privacy** and turn on **Local audit and performance statistics**. Changes take effect immediately. From the CLI, run `unic config set audit.enabled true` to enable both. Run `unic config set audit.enabled false` to disable both.
 
 ## `[logging]` and `[telemetry]`
 

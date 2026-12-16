@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
+	"github.com/uniclipboard/unic/app/desktop/internal/resourcereport"
 	"github.com/uniclipboard/unic/app/desktop/internal/stackhelper"
 	"github.com/uniclipboard/unic/app/desktop/internal/stackui"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -75,8 +76,18 @@ func runStackRoleWithPaths(dir, socket string, settings *config.Manager) error {
 	}
 
 	signals := make(chan stackui.Signal, 16)
+	var registration resourcereport.Registration
+	defer registration.Close()
+	refreshAudit := func() {
+		_ = settings.Reload()
+		registration.Set(ctx, api.NewClient(socket), "stack", settings.Current().Audit.Enabled)
+	}
 	owner, err := desktopprocess.Acquire(ctx, dir, desktopprocess.Stack, func(_ context.Context, command string, raw json.RawMessage) (any, error) {
 		switch command {
+		case "audit-refresh":
+			refreshAudit()
+			return nil, nil
+
 		case "sync":
 			var snap stackhelper.Snapshot
 			if len(raw) > 0 {
@@ -110,9 +121,7 @@ func runStackRoleWithPaths(dir, socket string, settings *config.Manager) error {
 		return err
 	}
 	defer func() { _ = owner.Close() }()
-	if settings.Current().Audit.Enabled {
-		defer startOnDemandPerfRegistration(ctx, api.NewClient(socket), "stack")()
-	}
+	refreshAudit()
 
 	callHelper := func(cmd string) {
 		go func() {

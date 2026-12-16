@@ -1,0 +1,12 @@
+{
+  "issue": 3271,
+  "gate": 1,
+  "head": "b88fbbad0c1233f2ecf07f98252745630ab0c85b",
+  "base": "b88fbbad0c1233f2ecf07f98252745630ab0c85b",
+  "result": "passed",
+  "environment": "DevLoop planning at revision 7",
+  "execution": "Explicit human approval of the revised plan including bilingual user documentation. Implementation and native verification remain pending.",
+  "harness": "Gate 1 replan after two independent repair reviews",
+  "time": "2026-12-16T01:40:43Z",
+  "plan": "Retain the approved GNOME Wayland consent and copy-on-explicit-denial fix. Preserve Escape filter clearing without cancelling a paste during clipboard write in an already authorized session. Keep cancellation during consent and denial cleanup. Sync the English and Chinese core-features/quick-panel.mdx pages. Repeat independent verification and isolated Fedora GNOME user-session acceptance. Preserve all preflight, CI and delivery gates."
+}

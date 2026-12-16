@@ -1091,7 +1091,7 @@ func isLegacyInlineFormatReject(status int, body []byte) bool {
 
 // CreateTransferInline announces a single-chunk text/* transfer with an inline
 // ciphertext frame (EncodeSingleFrame). The server may commit inline ("inline")
-// or downgrade to "presigned" in the same RTT. If a legacy server without the
+// or return "direct" or "presigned" in the same RTT. If a legacy server without the
 // inline capability header rejects the binary frame format, this retries once
 // idempotently as plain Envelope JSON.
 func (c *Client) CreateTransferInline(ctx context.Context, mailboxID, deliveryToken string, env relaycrypto.Envelope, ciphertext0 []byte, prepare *CreatePreparation) (_ CreateTransferResponse, err error) {
@@ -1127,6 +1127,8 @@ func (c *Client) CreateTransferInline(ctx context.Context, mailboxID, deliveryTo
 		return CreateTransferResponse{}, &Error{Code: "invalid_argument"}
 	}
 	req.Header.Set("Content-Type", relaycrypto.InlineContentType)
+	// Older senders reject a direct response to an inline frame.
+	req.Header.Set("X-Unic-Relay-Accept-Direct", "1")
 	req.Header.Set("Authorization", "Bearer "+deliveryToken)
 	httpStarted := time.Now()
 	resp, err := c.doControl(req, timing)
@@ -1165,8 +1167,17 @@ func (c *Client) CreateTransferInline(ctx context.Context, mailboxID, deliveryTo
 	if decodeErr != nil {
 		return CreateTransferResponse{}, &Error{Code: "unavailable", diagnosticCode: "invalid_response"}
 	}
-	if out.UploadMode != "inline" && out.UploadMode != "presigned" {
+	switch out.UploadMode {
+	case "inline", "presigned":
+	case "direct":
+		if out.TransferID != env.TransferID {
+			return CreateTransferResponse{}, &Error{Code: "unavailable", diagnosticCode: "invalid_response"}
+		}
+	default:
 		return CreateTransferResponse{}, &Error{Code: "unavailable", diagnosticCode: "invalid_response"}
+	}
+	if timing != nil {
+		timing.attrs = append(timing.attrs, slog.String("inline_result", out.UploadMode))
 	}
 	return out, nil
 }

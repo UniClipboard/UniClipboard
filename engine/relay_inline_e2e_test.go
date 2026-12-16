@@ -118,6 +118,13 @@ func (p *inlineE2EProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				p.lastInlineTransferID = env.TransferID
 				p.mu.Unlock()
 			}
+			if rejectStatus == http.StatusOK {
+				if r.Header.Get("X-Unic-Relay-Accept-Direct") != "1" {
+					http.Error(w, "direct response not negotiated", http.StatusBadRequest)
+					return
+				}
+				w.Header().Set(relaycrypto.InlineCapabilityHeader, "65536")
+			}
 			if rejectStatus > 0 {
 				if strings.HasPrefix(strings.TrimSpace(rejectBody), "{") {
 					w.Header().Set("Content-Type", "application/json")
@@ -724,8 +731,18 @@ func TestRelayShortTextInlineE2E(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = readRelayDiagnosticArchive(t, archivePath, "sync.relay_send",
+	records := readRelayDiagnosticArchive(t, archivePath, "sync.relay_send",
 		privateSecretText, catchUpText, corruptFallbackText, legacySrvText1, legacySrvText2, phoneID, macID, ts.URL)
+
+	modes := map[string]bool{}
+	for _, record := range records {
+		if record["relay_step"] == "transfer_create" {
+			modes[record["inline_result"]] = true
+		}
+	}
+	if !modes["inline"] {
+		t.Fatal("missing inline outcome in exported send diagnostics")
+	}
 
 	// Write machine-readable E2E receipt.
 	receipt := map[string]any{
@@ -897,6 +914,17 @@ func TestRelayLegacyClientAndDisabledServerInlineE2E(t *testing.T) {
 	// The reference server removes stored objects from its in-memory map.
 	if puts, gets, deletes := proxy.s3Puts.Load(), proxy.s3Gets.Load(), proxy.s3Deletes.Load(); puts != 1 || gets != 1 || deletes != 0 {
 		t.Fatalf("legacy receiver object requests: PUT=%d GET=%d DELETE=%d, want 1, 1, 0", puts, gets, deletes)
+	}
+
+	// An upgraded Worker can commit the frame to object storage in the same request.
+	proxy.mu.Lock()
+	proxy.rejectInlineStatus = http.StatusOK
+	proxy.rejectInlineBody = `{"upload_mode":"direct","transfer_id":"` + tid + `"}`
+	proxy.mu.Unlock()
+	proxy.resetCounts()
+	direct, err := newSenderCli.CreateTransferInline(ctx, mb, tok, env, ct0, nil)
+	if err != nil || direct.UploadMode != "direct" || proxy.inlineCreateReqs.Load() != 1 || proxy.s3Puts.Load() != 0 {
+		t.Fatalf("negotiated direct response: mode=%q err=%v", direct.UploadMode, err)
 	}
 
 	// 2. Server with InlineMaxBytes: 0 downgrades Engine short text cleanly to presigned S3.

@@ -34,6 +34,7 @@ type waylandPortalBackend struct {
 	conn       *dbus.Conn
 	session    dbus.ObjectPath
 	closedCh   chan *dbus.Signal
+	closeSeq   uint64
 }
 
 func connectPrivateSessionBus() (*dbus.Conn, error) {
@@ -144,6 +145,7 @@ func (b *waylandPortalBackend) Prepare(ctx context.Context) error {
 		b.mu.Unlock()
 		return nil
 	}
+	closeSeq := b.closeSeq
 	savedToken := b.loadTokenLocked()
 	b.mu.Unlock()
 
@@ -236,9 +238,23 @@ func (b *waylandPortalBackend) Prepare(ctx context.Context) error {
 		dbus.WithMatchMember("Closed"),
 	); err == nil {
 		conn.Signal(closedCh)
+	} else {
+		closedCh = nil
 	}
 
 	b.mu.Lock()
+	if err := ctx.Err(); err != nil || b.closeSeq != closeSeq {
+		b.mu.Unlock()
+		if closedCh != nil {
+			conn.RemoveSignal(closedCh)
+		}
+		NotifyPortalConsentWait(ctx, false)
+		closeSession()
+		if err != nil {
+			return err
+		}
+		return context.Canceled
+	}
 	b.closeLocked()
 	b.conn = conn
 	b.session = sessionPath
@@ -287,6 +303,7 @@ func (b *waylandPortalBackend) PasteCtrlV() error {
 
 func (b *waylandPortalBackend) Close() {
 	b.mu.Lock()
+	b.closeSeq++
 	b.closeLocked()
 	b.mu.Unlock()
 }

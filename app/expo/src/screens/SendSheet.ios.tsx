@@ -30,6 +30,7 @@ import { DETAIL_TOOLBAR_HEIGHT } from '@/components/ios/ClipboardDetailPage';
 import { GlassContainer, IosBottomSheet } from '@/components/ui';
 import { parseEngineError, unicEngineNative } from '@/engine/nativeModule';
 import { useEngineStore } from '@/engine/store';
+import { aggregateSendRoute } from '@/stores/engineOperationsStore';
 import { useTransferProgressStore } from '@/stores/transferProgressStore';
 import type { EngineDevice } from '@/engine/types';
 import { useHistoryImagePreview } from '@/hooks/useHistoryImagePreview';
@@ -42,11 +43,7 @@ import { recordSendDeviceUsage } from './sendDeviceUsage';
 import { useSendSheetStore } from './sendSheetStore';
 import type { SendSession } from './sendSession';
 import { useHistorySend } from './useHistorySend';
-import {
-  isDeviceConnected,
-  isDeviceRelayReady,
-  useSendDevices,
-} from './useSendDevices';
+import { estimatedSendRoute, operationDeviceIds, useSendDevices } from './useSendDevices';
 
 const SHEET_BACKGROUND = iosColors?.systemGroupedBackground ?? '#F2F2F7';
 
@@ -90,7 +87,11 @@ export function SendSheet({
 
   const {
     trustedDevices,
-    availableDevices,
+    availableIds,
+    broadcastIds,
+    broadcastTitle,
+    allowCloud,
+    broadcastHint,
     selectedDeviceIds,
     multiSelect,
     toggleDeviceSelection,
@@ -205,20 +206,9 @@ export function SendSheet({
         ? `${t('home:detail.sendTo')} ${firstName}`
         : t('share:send.sendToCount', { count: tracked.length });
 
-    const routes = new Set(
-      tracked
-        .map(
-          (e) =>
-            e.route ??
-            (isDeviceConnected(e.device)
-              ? 'p2p'
-              : isDeviceRelayReady(e.device)
-                ? 'relay'
-                : ''),
-        )
-        .filter(Boolean),
+    const route = aggregateSendRoute(
+      tracked.map((e) => e.route ?? estimatedSendRoute(e.device, allowCloud)),
     );
-    const route = routes.size === 1 ? Array.from(routes)[0] : routes.size > 1 ? 'hybrid' : '';
 
     const { contentKind, contentTitle } = buildContentSummary();
     const sig = `${overallPhase}|${roundedPercent}|${targetSummary}|${succeeded.length}|${failed.length}|${route}`;
@@ -236,7 +226,7 @@ export function SendSheet({
       failedCount: failed.length,
       route,
     });
-  }, [visible, mode, sendSession, trustedDevices, historySend, buildContentSummary, t]);
+  }, [visible, mode, sendSession, trustedDevices, allowCloud, historySend, buildContentSummary, t]);
 
   const errorMessage = (error: unknown) =>
     t(`errors:engine.${parseEngineError(error).code}`, {
@@ -290,12 +280,7 @@ export function SendSheet({
         ? `${t('home:detail.sendTo')} ${firstName}`
         : t('share:send.sendToCount', { count: targets.length });
 
-    const routes = new Set(
-      targets
-        .map((d) => (isDeviceConnected(d) ? 'p2p' : isDeviceRelayReady(d) ? 'relay' : ''))
-        .filter(Boolean),
-    );
-    const route = routes.size === 1 ? Array.from(routes)[0] : routes.size > 1 ? 'hybrid' : '';
+    const route = aggregateSendRoute(targets.map((d) => estimatedSendRoute(d, allowCloud)));
     const { contentKind, contentTitle } = buildContentSummary();
 
     lastLiveActivitySig.current = `sending|0|${targetSummary}|0|0|${route}`;
@@ -320,7 +305,7 @@ export function SendSheet({
     }
     if (!sendSession || sendSession.closed || composeSubmitting) return;
     setComposeSubmitting(true);
-    const effectiveIds = targetIds.length > 0 ? targetIds : availableDevices.map((d) => d.id);
+    const effectiveIds = targetIds.length > 0 ? targetIds : availableIds;
     if (effectiveIds.length > 0) {
       startLiveActivityImmediately(effectiveIds);
     }
@@ -332,7 +317,8 @@ export function SendSheet({
       setDraftText('');
       if (res.operation_id) {
         recordSendDeviceUsage(targetIds);
-        historySend.trackOperation(res.operation_id, effectiveIds);
+        const trackIds = targetIds.length > 0 ? targetIds : operationDeviceIds(trustedDevices);
+        historySend.trackOperation(res.operation_id, trackIds);
       } else {
         dismiss();
       }
@@ -407,8 +393,8 @@ export function SendSheet({
       if (res.skipped) {
         Alert.alert(t('share:compose.clipboard'), t('share:compose.emptyClipboard'));
       } else if (res.operation_id) {
-        const targets = availableDevices.length > 0 ? availableDevices : trustedDevices;
-        const ids = targets.map((d) => d.id);
+        const tracked = operationDeviceIds(trustedDevices);
+        const ids = tracked.length > 0 ? tracked : trustedDevices.map((d) => d.id);
         startLiveActivityImmediately(ids);
         historySend.trackOperation(res.operation_id, ids);
       } else {
@@ -431,10 +417,7 @@ export function SendSheet({
       if (!res.cancelled) {
         if (res.submission?.operation_id) {
           if (targetIds) recordSendDeviceUsage(targetIds);
-          const trackIds =
-            targetIds && targetIds.length > 0
-              ? targetIds
-              : availableDevices.map((d) => d.id);
+          const trackIds = targetIds ?? operationDeviceIds(trustedDevices);
           startLiveActivityImmediately(trackIds);
           historySend.trackOperation(res.submission.operation_id, trackIds, 'File');
         } else {
@@ -613,7 +596,7 @@ export function SendSheet({
                     <Text style={[styles.sectionLabel, { color: secondaryLabel }]}>
                       {trustedDevices.length > 0
                         ? `${t('share:send.devices')} (${t('share:send.availableSummary', {
-                            available: availableDevices.length,
+                            available: availableIds.length,
                             total: trustedDevices.length,
                           })})`
                         : t('share:send.devices')}
@@ -660,9 +643,9 @@ export function SendSheet({
                   >
                     {trustedDevices.map((dev) => {
                       const selected = selectedDeviceIds.includes(dev.id);
-                      const connected = isDeviceConnected(dev);
-                      const relayReady = isDeviceRelayReady(dev);
-                      const offline = !connected && !relayReady;
+                      const route = estimatedSendRoute(dev, allowCloud);
+                      const connected = route === 'p2p';
+                      const relayReady = route === 'relay';
                       const phase = historySend.phaseFor(dev.id);
                       const progress = historySend.progressFor(dev.id);
                       const pendingCancel = pendingCancelId === dev.id && historySend.isDeviceBusy(dev.id);
@@ -735,7 +718,7 @@ export function SendSheet({
                               width: tileWidth,
                               backgroundColor: cardBg,
                               borderColor,
-                              opacity: offline && phase === 'idle' ? 0.56 : 1,
+                              opacity: !route && phase === 'idle' ? 0.56 : 1,
                               transform: [{ scale: pressed ? 0.96 : 1 }],
                             },
                           ]}
@@ -800,31 +783,29 @@ export function SendSheet({
                         style={[styles.broadcastTitle, { color: labelColor }]}
                         numberOfLines={1}
                       >
-                        {t('share:send.allAvailableTitle', { count: availableDevices.length })}
+                        {t(broadcastTitle, { count: broadcastIds.length })}
                       </Text>
                       <Text
                         style={[styles.broadcastSub, { color: secondaryLabel }]}
                         numberOfLines={1}
                       >
-                        {availableDevices.length > 0
-                          ? t('share:send.allAvailableHint')
-                          : t('share:send.noAvailableHint')}
+                        {t(broadcastHint, { count: availableIds.length })}
                       </Text>
                     </View>
                     <Pressable
                       testID="send-all-available"
                       disabled={
-                        availableDevices.length === 0 ||
+                        broadcastIds.length === 0 ||
                         isSending ||
                         (!targetItem && !draftText.trim())
                       }
-                      onPress={() => handleDirectSend(availableDevices.map((d) => d.id))}
+                      onPress={() => handleDirectSend(broadcastIds)}
                       style={({ pressed }) => [
                         styles.broadcastBtn,
                         {
                           backgroundColor: accentInk,
                           opacity:
-                            availableDevices.length === 0 ||
+                            broadcastIds.length === 0 ||
                             isSending ||
                             (!targetItem && !draftText.trim())
                               ? 0.35

@@ -167,8 +167,10 @@ export function useHistorySend(
     (id: string): string | undefined => {
       const slot = slots[id];
       const op = slot?.opID ? operations[slot.opID] : undefined;
-      const target = op?.targets?.find((entry) => entry.peer_id === id || entry.target_id === id);
-      return target?.transport_route;
+      // Only estimate before the first snapshot. An empty route means unresolved.
+      if (!op) return undefined;
+      const target = op.targets?.find((entry) => entry.peer_id === id || entry.target_id === id);
+      return target?.transport_route ?? "";
     },
     [slots, operations],
   );

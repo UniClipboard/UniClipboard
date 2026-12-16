@@ -268,7 +268,7 @@ def install(artifact, item, work, env):
 
 def uninstall(kind, executable, work):
     if kind == "setup.exe":
-        run(executable.parent / "uninstall.exe", "/S")
+        run("pwsh", "-NoProfile", "-File", TOOLS / "uninstall.ps1", executable.parent)
     elif kind == "deb":
         run("sudo", "apt-get", "remove", "-y", "uniclipboard")
     elif kind == "rpm":

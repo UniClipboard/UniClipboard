@@ -13,8 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {runner: ubuntu-24.04, target: linux-amd64, scope: rpm}
-          - {runner: ubuntu-24.04-arm, target: linux-arm64, scope: rpm}
+          - {runner: windows-11-arm, target: windows-arm64, scope: desktop}
     steps:
       - uses: actions/checkout@v6
         with:

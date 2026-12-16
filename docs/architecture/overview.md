@@ -681,6 +681,14 @@ sends queued from the sheet. Ties use the Engine's device creation order.
 The app saves the counts on this device across restarts. The ranking uses the
 counts from when the sheet opened. Connection and relay availability update
 on the existing cards without changing their order.
+Broadcast includes connected trusted devices and offline trusted devices with
+a ready relay route. An offline route is available only when Relay is enabled
+and the active outbound policy allows Cloud. The sheet uses this rule for
+device status, broadcast counts and hints, and iOS Live Activity route
+estimates. Explicit selections still go to the Engine. The broadcast filter
+does not restrict progress tracking for accepted operations, which may use
+LAN Direct even when Tailcat is disconnected. Reported operation routes
+take precedence over estimates.
 Opening the same history item in a new sheet shows only ongoing transfers
 from earlier sheets. Completed and failed results stay in the sheet where
 the user started the send.

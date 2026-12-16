@@ -36,11 +36,7 @@ import { HANDS_OFF_TRANSFER_ON_CLOSE } from "./sendSheetClosePolicy";
 import { useSendSheetStore } from "./sendSheetStore";
 import type { SendSession } from "./sendSession";
 import { useHistorySend, type HistorySendPhase } from "./useHistorySend";
-import {
-  isDeviceConnected,
-  isDeviceRelayReady,
-  useSendDevices,
-} from "./useSendDevices";
+import { estimatedSendRoute, operationDeviceIds, useSendDevices } from "./useSendDevices";
 
 /**
  * Android / cross-platform Send sheet — Proposal A (Tap-to-Send Pixel-Cat Tile Grid)
@@ -76,6 +72,8 @@ export function SendSheet({
   const {
     trustedDevices,
     availableDevices,
+    allowCloud,
+    broadcastHint,
     selectedDeviceIds,
     multiSelect,
     toggleDeviceSelection,
@@ -134,8 +132,7 @@ export function SendSheet({
       setDraftText("");
       if (res.operation_id) {
         recordSendDeviceUsage(targetIds);
-        const trackIds =
-          targetIds.length > 0 ? targetIds : availableDevices.map((d) => d.id);
+        const trackIds = targetIds.length > 0 ? targetIds : operationDeviceIds(trustedDevices);
         historySend.trackOperation(res.operation_id, trackIds);
       } else {
         onClose();
@@ -194,10 +191,10 @@ export function SendSheet({
       if (res.skipped) {
         Alert.alert(t("share:compose.clipboard"), t("share:compose.emptyClipboard"));
       } else if (res.operation_id) {
-        const targets = availableDevices.length > 0 ? availableDevices : trustedDevices;
+        const tracked = operationDeviceIds(trustedDevices);
         historySend.trackOperation(
           res.operation_id,
-          targets.map((d) => d.id),
+          tracked.length > 0 ? tracked : trustedDevices.map((d) => d.id),
         );
       } else {
         onClose();
@@ -219,10 +216,7 @@ export function SendSheet({
       if (!res.cancelled) {
         if (res.submission?.operation_id) {
           if (targetIds) recordSendDeviceUsage(targetIds);
-          const trackIds =
-            targetIds && targetIds.length > 0
-              ? targetIds
-              : availableDevices.map((d) => d.id);
+          const trackIds = targetIds ?? operationDeviceIds(trustedDevices);
           historySend.trackOperation(res.submission.operation_id, trackIds, "File");
         } else {
           if (res.selectDeviceFor) useSendSheetStore.getState().open({ item: res.selectDeviceFor });
@@ -422,6 +416,7 @@ export function SendSheet({
               <AndroidPixelCatTile
                 key={dev.id}
                 device={dev}
+                allowCloud={allowCloud}
                 multiSelect={multiSelect}
                 selected={selectedDeviceIds.includes(dev.id)}
                 phase={historySend.phaseFor(dev.id)}
@@ -450,9 +445,7 @@ export function SendSheet({
                 {t("share:send.allAvailableTitle", { count: availableDevices.length })}
               </Text>
               <Text style={{ color: colors.textSecondary, fontSize: 11.5 }} numberOfLines={1}>
-                {availableDevices.length > 0
-                  ? t("share:send.allAvailableHint")
-                  : t("share:send.noAvailableHint")}
+                {t(broadcastHint)}
               </Text>
             </View>
             <Pressable
@@ -544,6 +537,7 @@ export function SendSheet({
 
 function AndroidPixelCatTile({
   device,
+  allowCloud,
   multiSelect,
   selected,
   phase,
@@ -554,6 +548,7 @@ function AndroidPixelCatTile({
   onLongPress,
 }: {
   device: EngineDevice;
+  allowCloud: boolean;
   multiSelect: boolean;
   selected: boolean;
   phase: HistorySendPhase;
@@ -566,15 +561,13 @@ function AndroidPixelCatTile({
   const { t } = useTranslation();
   const { theme } = useTheme();
   const colors = theme.colors;
-  const connected = isDeviceConnected(device);
-  const relayReady = isDeviceRelayReady(device);
-  const offline = !connected && !relayReady;
+  const route = estimatedSendRoute(device, allowCloud);
   const displayName = device.name || device.reported_name || device.id.slice(0, 8);
 
   let statusText = t(
-    connected
+    route === "p2p"
       ? "share:compose.connected"
-      : relayReady
+      : route === "relay"
         ? "share:compose.relayReady"
         : "share:compose.offline",
   );
@@ -665,7 +658,7 @@ function AndroidPixelCatTile({
           borderRadius: tileRadius,
           backgroundColor: tileBg,
           borderColor: tileBorder,
-          opacity: offline && phase === "idle" ? 0.56 : 1,
+          opacity: !route && phase === "idle" ? 0.56 : 1,
           transform: [{ scale: pressed ? 0.97 : 1 }],
         },
       ]}

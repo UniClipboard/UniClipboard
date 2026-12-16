@@ -4,7 +4,7 @@ import { useEngineStore } from "@/engine/store";
 import type { EngineDevice, EngineOperation, SubmissionResult } from "@/engine/types";
 import type { ClipboardItem } from "@/types/clipboard";
 import type { SendSession } from "@/screens/sendSession";
-import { isDeviceConnected, isDeviceRelayReady } from "@/screens/useSendDevices";
+import { operationDeviceIds } from "@/screens/useSendDevices";
 
 export type TransferPhase =
   | "idle"
@@ -427,12 +427,7 @@ export const useTransferProgressStore = create<TransferProgressStore>((set, get)
   trackOperation: ({ opID, deviceIds, title, kind, size, item, draftText, sendSession, deviceSession }) => {
     if (!opID) return;
     const effectiveIds =
-      deviceIds.length > 0
-        ? deviceIds
-        : useEngineStore
-            .getState()
-            .devices.filter((d) => d.trust === "trusted" && (isDeviceConnected(d) || isDeviceRelayReady(d)))
-            .map((d) => d.id);
+      deviceIds.length > 0 ? deviceIds : operationDeviceIds(useEngineStore.getState().devices);
     if (effectiveIds.length === 0) return;
 
     set((state) => {
@@ -470,13 +465,10 @@ export const useTransferProgressStore = create<TransferProgressStore>((set, get)
     const matchedItem = submission.history_id
       ? engineState.records.find((r) => r.profileHash === submission.history_id)
       : undefined;
-    const availableIds = engineState.devices
-      .filter((d) => d.trust === "trusted" && (isDeviceConnected(d) || isDeviceRelayReady(d)))
-      .map((d) => d.id);
     const title = matchedItem?.dataName || matchedItem?.text?.trim() || fallbackTitle;
     get().trackOperation({
       opID: submission.operation_id,
-      deviceIds: availableIds,
+      deviceIds: [], // No explicit selection. Let trackOperation infer the initial slots.
       title,
       kind,
       size: matchedItem?.size,

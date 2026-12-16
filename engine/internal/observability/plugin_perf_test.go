@@ -36,7 +36,7 @@ func (f fakeBuiltinPlugin) Start(context.Context) error                         
 func (f fakeBuiltinPlugin) Close(context.Context) error                            { return nil }
 
 func TestPluginPerfSamplingAndFiltering(t *testing.T) {
-	obs, err := Open(Config{Audit: &api.AuditOptions{Disabled: true}})
+	obs, err := Open(Config{DataDir: t.TempDir(), Audit: &api.AuditOptions{Enabled: true}})
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -91,14 +91,14 @@ func TestPluginPerfSamplingAndFiltering(t *testing.T) {
 	})
 
 	t0 := time.Now().Add(-5500 * time.Millisecond)
-	obs.SampleNow(t0, true)
+	obs.active.Load().SampleNow(t0, true)
 
 	// Simulate 5 seconds elapsed: ext.ocr used 0.25s CPU (5% CPU), memory grew to 72 MB;
 	// builtin.preview executed for 50ms (1% CPU).
 	cpuVal = 1.25
 	memVal = 72 * 1024 * 1024
 	obs.RecordPluginExec("builtin.preview", 50*time.Millisecond)
-	obs.SampleNow(t0.Add(5*time.Second), true)
+	obs.active.Load().SampleNow(t0.Add(5*time.Second), true)
 
 	res, _, err := obs.GetAuditPluginPerf(context.Background(), "1h", "all", 0, 0)
 	if err != nil {
@@ -141,16 +141,18 @@ func TestPluginPerfSamplingAndFiltering(t *testing.T) {
 }
 
 func (s *Service) SetPluginSnapshot(fn func() map[string]plugin.Plugin) {
-	s.probeMu.Lock()
-	s.snapshotPlugins = fn
-	s.probeMu.Unlock()
+	local := s.active.Load()
+	local.probeMu.Lock()
+	local.snapshotPlugins = fn
+	local.probeMu.Unlock()
 }
 
 func (s *Service) SetProbePID(fn func(int) procmetrics.Snapshot) {
 	if fn == nil {
 		return
 	}
-	s.probeMu.Lock()
-	s.probePID = fn
-	s.probeMu.Unlock()
+	local := s.active.Load()
+	local.probeMu.Lock()
+	local.probePID = fn
+	local.probeMu.Unlock()
 }

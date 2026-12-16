@@ -232,6 +232,16 @@ func (p *Profile) Env() []string {
 	return append(out, p.ExtraEnv...)
 }
 
+// EnableAudit opts an isolated benchmark profile into local sampling before startup.
+func (p *Profile) EnableAudit() error {
+	f, err := os.OpenFile(p.ConfigPath, os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString("\n[audit]\nenabled = true\n")
+	return errors.Join(err, f.Close())
+}
+
 // StartDaemon launches unicd bound to this isolated profile and waits until /v1/service responds.
 func (p *Profile) StartDaemon(ctx context.Context) (int, error) {
 	if p.daemonCmd != nil && p.daemonPID > 0 {

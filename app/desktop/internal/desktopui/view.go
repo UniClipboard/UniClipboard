@@ -215,7 +215,7 @@ type viewState struct {
 	cli                cliInstallState
 	cloud              cloudAccountState
 	relay              relaySettingsState
-	audit              auditWorkspaceState
+	audit              *auditWorkspaceState
 
 	language                                                            string
 	preferredLanguages                                                  []string
@@ -398,7 +398,7 @@ func (d *viewState) bindWorkspaceKeys(scale float32) {
 	ui.DynamicOn(func() shortcuts {
 		d.viewRevision().Get()
 		if d.quickLook || d.tagsOpen || d.tagEditor.open || d.actionResult.open || d.announcement.detailOpen || d.deviceTask != "" || d.confirm != "" ||
-			d.about.alphaWarningOpen || d.about.manualUpdateOpen || d.backup.confirmOpen || d.audit.management.dialogOpen() || d.lightweightClose.open {
+			d.about.alphaWarningOpen || d.about.manualUpdateOpen || d.backup.confirmOpen || (d.audit != nil && d.audit.management.dialogOpen()) || d.lightweightClose.open {
 			return shortcuts{}
 		}
 		editing := d.page == "settings" && d.shortcutEditor.id != ""

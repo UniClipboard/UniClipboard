@@ -312,6 +312,26 @@ func scenarioAuditPerfCueBackground(t *testing.T) {
 	snapshots["lightweight_gui_closed_reopened"] = lightCompleted
 	assertBackgroundRoles(t, lightCompleted.BackgroundWindow, "completed", []string{"system.unicd"}, nil)
 	checks = append(checks, "lightweight GUI-free interval captures only the independently retained unicd")
+
+	normal.run("unic", "config", "set", "audit.enabled", "false")
+	if _, err := normal.client.GetAuditPluginPerf(t.Context(), engineapi.AuditPluginPerfQuery{Window: "15m"}); err == nil {
+		t.Fatal("performance still available after disabling local audit")
+	}
+	for _, role := range []string{"cue", "stack"} {
+		normal.launch("unic-desktop", "--role", role)
+		normal.waitRole(role)
+	}
+	normal.run("unic", "config", "set", "audit.enabled", "true")
+	normal.waitPerfRoles("system.gui", "system.helper", "system.quick_panel", "system.cue", "system.stack")
+	resumed := normal.snapshot()
+	snapshots["normal_hot_enable"] = resumed
+	if normal.servicePID() != servicePID || findPerfRole(t, resumed, "system.helper").PID != helper.PID ||
+		findPerfRole(t, resumed, "system.quick_panel").PID != panel.PID {
+		t.Fatal("audit toggle replaced a resident process")
+	}
+	checks = append(checks, "hot enable restores all five roles including Cue and Stack started with audit off")
+	normal.command("cue", "quit")
+	normal.command("stack", "quit")
 }
 
 type auditPerfProfile struct {
@@ -358,7 +378,7 @@ func newAuditPerfProfile(t *testing.T, base, private, bin, suffix, mode, desktop
 func (p *auditPerfProfile) initialize() {
 	p.t.Helper()
 	must(p.t, os.WriteFile(filepath.Join(p.home, "e2e-owner"), []byte("desktop-e2e"), 0o600))
-	config := fmt.Sprintf("[desktop]\nmode=%q\nstart_in_background=true\nquick_panel_shortcut=\"\"\n[telemetry]\nenabled=false\n[sync]\nenabled=false\n", p.name)
+	config := fmt.Sprintf("[desktop]\nmode=%q\nstart_in_background=true\nquick_panel_shortcut=\"\"\n[audit]\nenabled=true\n[telemetry]\nenabled=false\n[sync]\nenabled=false\n", p.name)
 	must(p.t, os.WriteFile(filepath.Join(p.home, "config.toml"), []byte(config), 0o600))
 	p.run("unic", "migrate", "--initialize-empty", "--json")
 	must(p.t, os.WriteFile(filepath.Join(p.home, "desktop-setup.json"), []byte(`{"complete":true}`), 0o600))

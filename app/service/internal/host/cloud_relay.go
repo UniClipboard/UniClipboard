@@ -8,13 +8,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/fsnotify/fsnotify"
-
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/cloudauth"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
+	"github.com/uniclipboard/unic/internal/profilewatch"
 	"github.com/uniclipboard/unic/internal/relayclient"
 	"github.com/uniclipboard/unic/internal/relaycrypto"
 )
@@ -682,15 +681,12 @@ func (c *cloudRelayController) watchSessionFile(ctx context.Context) {
 	if c == nil || c.dir == "" {
 		return
 	}
-	w, err := fsnotify.NewWatcher()
+	target := filepath.Clean(cloudauth.SessionPath(c.dir))
+	w, err := profilewatch.WatchFile(target)
 	if err != nil {
 		return
 	}
 	defer func() { _ = w.Close() }()
-	if err := w.Add(c.dir); err != nil {
-		return
-	}
-	target := filepath.Clean(cloudauth.SessionPath(c.dir))
 	var timer *time.Timer
 	var fire <-chan time.Time
 	for {

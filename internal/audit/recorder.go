@@ -3,6 +3,7 @@ package audit
 import (
 	"context"
 	"errors"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -108,6 +109,9 @@ type Config struct {
 
 // Recorder owns the single asynchronous audit writer and read-only query pool.
 type Recorder struct {
+	perfOpaqueIDPattern *regexp.Regexp
+	perfIDPattern       *regexp.Regexp
+
 	st          *segmentedStore
 	ch          chan *writeOp
 	management  chan func()
@@ -162,6 +166,9 @@ func Open(cfg Config) (*Recorder, error) {
 	}
 
 	r := &Recorder{
+		perfOpaqueIDPattern: regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`),
+		perfIDPattern:       regexp.MustCompile(`^[a-z][a-z0-9]*(\.[a-z][a-z0-9_-]*)+$`),
+
 		st:                st,
 		ch:                make(chan *writeOp, cfg.MaxQueueLen),
 		management:        make(chan func()),

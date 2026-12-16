@@ -186,8 +186,8 @@ func startLANFileFaultPeers(t *testing.T, scenario string) (a, b *observabilityR
 	if err := os.Mkdir(inbox, 0o700); err != nil {
 		t.Fatal("create isolated receiver inbox")
 	}
-	a.startConfig(t, "[telemetry]\nenabled=false\n[sync]\ncross_network_file_max_bytes=64\n")
-	b.startConfig(t, fmt.Sprintf("[telemetry]\nenabled=false\n[storage]\ninbox=%q\n", inbox))
+	a.startConfig(t, "[audit]\nenabled=true\n[telemetry]\nenabled=false\n[sync]\ncross_network_file_max_bytes=64\n")
+	b.startConfig(t, fmt.Sprintf("[audit]\nenabled=true\n[telemetry]\nenabled=false\n[storage]\ninbox=%q\n", inbox))
 	t.Cleanup(func() { a.stop(t); b.stop(t) })
 	pairSyncServices(t, a, b)
 	cutTailcat(t, a, b)

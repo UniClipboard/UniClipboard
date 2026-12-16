@@ -72,7 +72,7 @@ type Options struct {
 	// Tracer receives bounded, allowlisted span lifecycle callbacks outside the
 	// state mutex using standard-library and public Engine types only.
 	Tracer api.Tracer
-	// Audit configures the local-only audit log. Nil uses defaults.
+	// Audit configures the local audit log and performance sampling. Nil disables both.
 	Audit *api.AuditOptions
 
 	// Plugins run in this process, in this order, before the engine is

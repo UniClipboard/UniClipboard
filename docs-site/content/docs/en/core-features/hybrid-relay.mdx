@@ -66,6 +66,8 @@ In official mode (**Server URL** / `sync.relay.url` left empty), Desktop and Mob
 
 ![Desktop Settings → Cloud Services / Hybrid Relay in official mode](/images/docs/core-features/hybrid-relay-cloud-settings.png)
 
+The screenshots show local audit enabled. The shield icon is hidden by default.
+
 - **CLI**: Manage your Cloud account with `unic cloud` (pass `--no-browser` to print the URL—note the signing-in browser must still reach the local `127.0.0.1` loopback callback on the host running `unic`, e.g. via SSH port forwarding—or `--no-relay` to skip enabling `sync.relay.enabled` when saved TOML `sync.relay.url` is empty; login checks saved `sync.relay.url`, not `unicd`'s `UNIC_RELAY_URL`, and never turns on global `sync.enabled` if it is off):
 
 ```bash

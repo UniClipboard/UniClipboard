@@ -15,7 +15,7 @@ unic config set sync.files false      # 修改单个键，值按 TOML 语法书�
 unic config apply ./my-config.toml    # 用整个文件替换配置
 ```
 
-也可以直接用编辑器修改文件，**保存即生效**。
+也可以直接编辑配置文件。大部分设置保存后生效。部分设置需要重启。
 
 <Callout type="warn">
 文件有语法错误、未知键或非法值时，整份修改会被忽略，继续沿用上一份有效配置，直到你修正为止。`unic config` 会在输出顶部显示错误，以及哪些键需要重启 `unicd` 才能生效。
@@ -60,6 +60,15 @@ unic config apply ./my-config.toml    # 用整个文件替换配置
 | `quick_open.app` / `reveal_path` / `email` | `false` | 宿主内置「快捷打开」：白名单应用深链、本机绝对路径文本、邮件地址 |
 
 `tag_colors`、`tag_sidebar` 由桌面端自动维护（以标签名的哈希为键，不保存标签名），一般无需手动编辑。
+
+## `[audit]`
+
+```toml
+[audit]
+enabled = false
+```
+
+本地审计和性能采样**默认关闭**。在桌面端打开**设置 → 诊断与隐私**，开启**本地审计与性能统计**。开关立即生效，无需重启。也可以执行 `unic config set audit.enabled true` 可同时开启两项功能。执行 `unic config set audit.enabled false` 可同时关闭。
 
 ## `[logging]` 与 `[telemetry]`
 

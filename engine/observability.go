@@ -56,6 +56,14 @@ func (e *Engine) ClearAudit(ctx context.Context) (api.AuditTraceDetail, error) {
 	})
 }
 
+// SetAuditEnabled changes local collection for this Engine without deleting stored records.
+// An explicit AuditOptions.Disabled prohibition cannot be overridden.
+func (e *Engine) SetAuditEnabled(ctx context.Context, enabled bool) error {
+	return e.admitErr(ctx, lifecycle.AdmitMutation, func() error {
+		return e.obs.SetAuditEnabled(enabled, e.plugs.SnapshotStrings)
+	})
+}
+
 // SetAuditRetention persists the selected audit retention period and prunes old records.
 func (e *Engine) SetAuditRetention(ctx context.Context, days int) error {
 	return e.admitErr(ctx, lifecycle.AdmitMutation, func() error {

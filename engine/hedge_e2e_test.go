@@ -474,7 +474,7 @@ func TestPhase1EngineNode(t *testing.T) {
 			settings.Sync.Relay.MaxBytes = phase2RelayLimit
 		}
 	}
-	e, err := New(ctx, Options{DataDir: dir, Settings: settings, HostCapabilities: api.HostCapabilities{Observe: api.AbilityAvailable}, relayClient: cli, Plugins: []api.PluginInstance{instance}})
+	e, err := New(ctx, Options{Audit: &api.AuditOptions{Enabled: true}, DataDir: dir, Settings: settings, HostCapabilities: api.HostCapabilities{Observe: api.AbilityAvailable}, relayClient: cli, Plugins: []api.PluginInstance{instance}})
 	labMust(t, err)
 	defer func() { labMust(t, e.Close(ctx)) }()
 	labMust(t, e.Start(ctx))

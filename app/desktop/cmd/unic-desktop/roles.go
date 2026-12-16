@@ -42,6 +42,16 @@ func startRoleResourceReporter(ctx context.Context, role, socket string, setting
 	})
 }
 
+// Cue and Stack have no configuration watcher. Ask only running roles to
+// reread their profile when Helper observes an audit change.
+func notifyAuditChange(ctx context.Context, dir string) {
+	for _, role := range []desktopprocess.Role{desktopprocess.Cue, desktopprocess.Stack} {
+		req, cancel := context.WithTimeout(ctx, time.Second)
+		_ = desktopprocess.Call(req, dir, role, "audit-refresh", nil, nil)
+		cancel()
+	}
+}
+
 // The isolated desktop automation fixture can substitute a directory adapter.
 var useDaemonClipboard = true
 var runTrayClipboardFixture func(context.Context, *api.Client)

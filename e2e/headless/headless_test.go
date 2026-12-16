@@ -207,7 +207,7 @@ on_error = "block_sync"
 			settings = "[telemetry]\nenabled=false\n[plugins]\nlua = [\"test.transient\"]\n"
 		}
 		// This scenario verifies the P2P stream audit on production daemons.
-		cfg := fmt.Appendf(nil, "%s\n[sync.lan_direct]\nenabled = false\n[storage]\ninbox = %q\n", settings, inbox)
+		cfg := fmt.Appendf(nil, "%s\n[audit]\nenabled=true\n[sync.lan_direct]\nenabled = false\n[storage]\ninbox = %q\n", settings, inbox)
 		need(t, os.WriteFile(filepath.Join(home, "config.toml"), cfg, 0o600))
 		socket := filepath.Join(home, "unic.sock")
 		c := api.NewClient(socket)

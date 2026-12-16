@@ -150,8 +150,10 @@ func (i *lanInbox) commit(ctx context.Context, d *lan.Download, route *Route, ro
 	}
 	generation := ticket.auditGen
 	s.maint.RecordEvictions(generation, evictions)
-	ticket.auditTransfer = &api.AuditReceiveTransfer{Route: string(api.RouteLANDirect), DeliveryMode: string(api.DeliveryLive)}
-	s.auditRecordReceive(ticket, processed.Content, processed.AuditRecs, processed.Policy, id, nil)
+	if generation != 0 {
+		ticket.auditTransfer = &api.AuditReceiveTransfer{Route: string(api.RouteLANDirect), DeliveryMode: string(api.DeliveryLive)}
+		s.auditRecordReceive(ticket, processed.Content, processed.AuditRecs, processed.Policy, id, nil)
+	}
 	s.maint.NotifyCommitted(generation, prepared)
 	return nil
 }

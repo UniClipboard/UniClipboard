@@ -126,7 +126,7 @@ post_actions = ["none"]`)
 	if err := initializeFixtureProfile(filepath.Join(binDir, "unic"), n.home, n.env()); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(n.home, "config.toml"), []byte("[telemetry]\nenabled=false\n[plugins.instances.\"builtin.tailcat\"]\nenabled=false\n"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(n.home, "config.toml"), []byte("[audit]\nenabled=true\n[telemetry]\nenabled=false\n[plugins.instances.\"builtin.tailcat\"]\nenabled=false\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	cmd := exec.CommandContext(ctx, filepath.Join(binDir, "unicd"))

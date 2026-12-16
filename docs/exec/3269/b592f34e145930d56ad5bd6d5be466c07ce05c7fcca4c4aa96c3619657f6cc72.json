@@ -1,0 +1,21 @@
+{
+  "issue": 3269,
+  "pr": 3274,
+  "base": "42627b795e61e8863afcb0f672ca0e53b8168e3d",
+  "head": "352e4b4c160f07b06f9318d02a83c7d6498de1a0",
+  "time": "2026-12-16T00:15:04Z",
+  "result": "passed",
+  "environment": "macOS, isolated Git merge previews and disposable gh",
+  "hosted_ci": "pending at receipt creation; runs 49681454056 and 49681454564",
+  "gate": 2,
+  "harness": "actionlint, docscheck, make docs-check, pr_changes, product_dispatch, package_scope, bench affected, escalation, Go race, docs-site-reviewer",
+  "execution": "Clean branch preflight and push hooks passed. 9 scope cases, 20 dispatch cases, 36 classifier checks. L3. No matching bench scenario. Go race passed for engine and docscheck before unrelated main fast-forward. docs-site PASS_NO_IMPACT. Local PR preview needs a two-parent merge; checked explicit base and tip with PR body instead.",
+  "files": {
+    ".github/workflows/package-acceptance.yml": "7708f99fd54130ae942910546bc3c49f295bb12096141875a7d61c38a8e7842e",
+    "docs/architecture/releases.md": "de7df373c33801cab0183130a23590ed6198b57bdc0a935d487de67bae5cbed2",
+    "e2e/packaging/CASES.md": "b3731d68c035fdcd81c8f114ee51bc878741ddf11616c02ae9e63df3c2515cbd",
+    "e2e/packaging/package_scope.py": "ad68f1b7b0a9433f59e696c650410344103c50433bb6514b0100fb86f4df3dd7",
+    "e2e/packaging/product_dispatch.py": "197b8dfec6cd41cf3271e074f06e89ab8ba9e9ec9ab66fb775ddaf87605ea32c",
+    "tools/ci/pr_changes.py": "efb17e30b9e33b809c3cd4f0306ab54fff9bbeb3eab413b12acaa605ccafc272"
+  }
+}

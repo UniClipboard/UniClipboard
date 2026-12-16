@@ -1,0 +1,180 @@
+{
+  "issue": 3269,
+  "pr": 3274,
+  "base": "42627b795e61e8863afcb0f672ca0e53b8168e3d",
+  "head": "c9cdbdae44e8f4c0c8c1130eb5ece5668823e76e",
+  "time": "2026-12-16T00:25:50Z",
+  "result": "passed",
+  "environment": "macOS, isolated Git merge previews and disposable gh",
+  "hosted_ci": "Previous head passed runs 49681454056 and 49681454564. Current head pending at receipt creation: 49683191460 and 49683191597.",
+  "gate": 3,
+  "harness": "Independent Verifier isolated replay, source SHA-256 verification and committed-tree E2E rerun",
+  "execution": "Independent recheck of c9cdbdae4 passed. All five other files match previous SHA-256 values. Real preview replays of dispatch alone and dispatch with docs selected zero targets. All 9 scope and 20 dispatch cases passed. Initial rename divergence failure remains fixed. No device or real dispatch.",
+  "files": {
+    ".github/workflows/package-acceptance.yml": "7708f99fd54130ae942910546bc3c49f295bb12096141875a7d61c38a8e7842e",
+    "docs/architecture/releases.md": "7850dbb21ccadd8817154ccedf629e543e77891296e900a4eff055fb471df195",
+    "e2e/packaging/CASES.md": "b3731d68c035fdcd81c8f114ee51bc878741ddf11616c02ae9e63df3c2515cbd",
+    "e2e/packaging/package_scope.py": "ad68f1b7b0a9433f59e696c650410344103c50433bb6514b0100fb86f4df3dd7",
+    "e2e/packaging/product_dispatch.py": "197b8dfec6cd41cf3271e074f06e89ab8ba9e9ec9ab66fb775ddaf87605ea32c",
+    "tools/ci/pr_changes.py": "efb17e30b9e33b809c3cd4f0306ab54fff9bbeb3eab413b12acaa605ccafc272"
+  },
+  "baseline": {
+    "pr": 3267,
+    "head": "1dc2d72f66f60a786301ab3b7c30a2dd21688f07",
+    "run": 49601518291,
+    "runs": [
+      {
+        "attempt": 1,
+        "job": "GitHub Release page process acceptance",
+        "id": 152745839460,
+        "result": "success",
+        "execution_seconds": 90,
+        "queue_seconds": 4
+      },
+      {
+        "attempt": 1,
+        "job": "linux (ubuntu-24.04-arm, linux-arm64)",
+        "id": 152745839979,
+        "result": "success",
+        "execution_seconds": 241,
+        "queue_seconds": 5
+      },
+      {
+        "attempt": 1,
+        "job": "linux (ubuntu-24.04, linux-amd64)",
+        "id": 152745840054,
+        "result": "success",
+        "execution_seconds": 303,
+        "queue_seconds": 3
+      },
+      {
+        "attempt": 1,
+        "job": "native (macos-15-intel, darwin-amd64)",
+        "id": 152745840098,
+        "result": "success",
+        "execution_seconds": 506,
+        "queue_seconds": 47
+      },
+      {
+        "attempt": 1,
+        "job": "native (windows-11-arm, windows-arm64)",
+        "id": 152745840302,
+        "result": "success",
+        "execution_seconds": 424,
+        "queue_seconds": 3
+      },
+      {
+        "attempt": 1,
+        "job": "native (macos-15, darwin-arm64)",
+        "id": 152745840356,
+        "result": "cancelled",
+        "execution_seconds": 902,
+        "queue_seconds": 0
+      },
+      {
+        "attempt": 1,
+        "job": "native (windows-2025, windows-amd64)",
+        "id": 152745842779,
+        "result": "success",
+        "execution_seconds": 338,
+        "queue_seconds": 3
+      },
+      {
+        "attempt": 2,
+        "job": "native (macos-15, darwin-arm64)",
+        "id": 152763093163,
+        "result": "success",
+        "execution_seconds": 426,
+        "queue_seconds": 605
+      }
+    ],
+    "execution_seconds": 3230,
+    "queue_seconds": 670,
+    "first_job_to_retry_end_seconds": 2385,
+    "pr_open_to_merge_seconds": 2824
+  },
+  "replay": {
+    "paths": [
+      ".github/workflows/dispatch-package-releases.yml",
+      "docs/architecture/releases.md"
+    ],
+    "expected_jobs": [
+      "changes",
+      "github-release"
+    ],
+    "selected_platforms": [],
+    "hosted_execution_seconds": null,
+    "hosted_queue_seconds": null,
+    "pr_wait_seconds": null
+  },
+  "classification": {
+    "3267": [],
+    "mixed": [
+      "windows-amd64",
+      "windows-arm64",
+      "linux-arm64",
+      "linux-amd64"
+    ],
+    "rename": [
+      "darwin-arm64",
+      "darwin-amd64",
+      "windows-amd64",
+      "windows-arm64"
+    ],
+    "rename-with-divergent-base": [
+      "darwin-arm64",
+      "darwin-amd64",
+      "windows-amd64",
+      "windows-arm64",
+      "linux-arm64",
+      "linux-amd64"
+    ],
+    "shared": [
+      "darwin-arm64",
+      "darwin-amd64",
+      "windows-amd64",
+      "windows-arm64",
+      "linux-arm64",
+      "linux-amd64"
+    ],
+    "unknown": [
+      "darwin-arm64",
+      "darwin-amd64",
+      "windows-amd64",
+      "windows-arm64",
+      "linux-arm64",
+      "linux-amd64"
+    ],
+    "incomplete": [
+      "darwin-arm64",
+      "darwin-amd64",
+      "windows-amd64",
+      "windows-arm64",
+      "linux-arm64",
+      "linux-amd64"
+    ],
+    "manual": [
+      "darwin-arm64",
+      "darwin-amd64",
+      "windows-amd64",
+      "windows-arm64",
+      "linux-arm64",
+      "linux-amd64"
+    ],
+    "reusable": [
+      "darwin-arm64",
+      "darwin-amd64",
+      "windows-amd64",
+      "windows-arm64",
+      "linux-arm64",
+      "linux-amd64"
+    ]
+  },
+  "mutations": {
+    "release_run_id=99": 11,
+    "release_run_attempt=1": 11,
+    "publish_binary=false": 1,
+    "!= aur": 11,
+    "publish=false": 11
+  }
+}

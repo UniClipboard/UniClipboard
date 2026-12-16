@@ -1,0 +1,97 @@
+{
+  "issue": 3256,
+  "gate": 2,
+  "base": "c745cafeaf713d31f8704552f31728ac378a15af",
+  "head": "c745cafeaf713d31f8704552f31728ac378a15af",
+  "result": "blocked",
+  "time": "2026-12-16T20:35:05Z",
+  "environment": "Uncommitted candidate on head. iPhone 17 Pro iOS 26.5 simulator zh-CN, native Engine Release without probes. Paired Windows 11 ARM64 in Parallels, original report amd64.",
+  "harness": "Monotonic XCTest input deadlines 0/620/1240 ms, nominal 25 ms contacts. Native onset intervals and contact durations in ms. No-send control with 50 ms contacts lost back before sheet dismissal. Earlier clean run stopped at 683/350 ms, no credit.",
+  "execution": "One uninterrupted process, same history image. All, Cloud+LAN, LAN, P2P+LAN, P2P, P2P+Cloud each produced one new receiver receipt (26-31), four hittable tabs, no remaining detail and a successful Settings and Clipboard round trip. Cloud only failed in send UI and receiver stayed at 31. Peer online, both signed out, iOS indicated disabled relay. No fallback, no retry. 6 passed, 1 failed, 14 unrun. Requires authorized relay test environment.",
+  "nativeMs": [
+    {
+      "n": 1,
+      "intervals": [
+        616.62,
+        633.67
+      ],
+      "contact": [
+        32.75,
+        32.8,
+        32.48
+      ]
+    },
+    {
+      "n": 2,
+      "intervals": [
+        642.23,
+        625.88
+      ],
+      "contact": [
+        49.66,
+        40.73,
+        31.53
+      ]
+    },
+    {
+      "n": 3,
+      "intervals": [
+        633.34,
+        634
+      ],
+      "contact": [
+        32.97,
+        32.96,
+        32.37
+      ]
+    },
+    {
+      "n": 4,
+      "intervals": [
+        640.95,
+        609.15
+      ],
+      "contact": [
+        49.63,
+        42.17,
+        32.91
+      ]
+    },
+    {
+      "n": 5,
+      "intervals": [
+        633.45,
+        617.64
+      ],
+      "contact": [
+        33.02,
+        32.82,
+        31.73
+      ]
+    },
+    {
+      "n": 6,
+      "intervals": [
+        633.84,
+        633.53
+      ],
+      "contact": [
+        51.92,
+        49.11,
+        32.31
+      ]
+    }
+  ],
+  "visual": "First visible header moved right then settled left in cases 1-5. Approximate rightward steps 11,62,45,81,79 pt by crop matching. Visual acceptance pending.",
+  "performance": "Original missing report followed runner boot conflict in control. Temporary anchored tab selector and PID launch allowed warmup and first flow to pass. Animation Hitches attached and explicitly rejected the simulator platform. No valid hitch metric.",
+  "bundleSha256": "70273ac4a45b4cd2a1cc3642f86b2e43939acf5ce6b2d1e04d322ee4316cc697",
+  "sha256": {
+    "product.patch": "9ed319a941bc9e5c3349c12fc643d3ad3a049159cbd2dad7ac7f2161a698d13b",
+    "matrix-files.sha": "49684b30ac7318fcad0c2406293e78e47c7790b4429aaf88b9091f752d5a6f4d",
+    "7.mp4": "d98978af13130742cb1074fa65805975f300b6a7c6236d834db45db4660f5549",
+    "events.jsonl": "5408945936ef1388221ccce06a4b44702b022195a60a5131bd48d7fc155e9bfb",
+    "header-offsets.json": "3cccef5b8e3f74eea0fe3da74e8b2df5444126e45bbf288fcb16ef6620dddb94",
+    "control-results.json": "660a50e0e6ca01aa486f374b5d66d2247436b9d616479044801a8a2fe02a313f",
+    "receipt.json": "cf00431778f4c01aca1c1df395a6899a0dcac8c587c8f1a4fef7e62e80f0011d"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "issue": 3256,
+  "gate": 2,
+  "head": "6e5c34d990611fae097aa9786a479589a6601e29",
+  "base": "6e5c34d990611fae097aa9786a479589a6601e29",
+  "result": "blocked",
+  "time": "2026-12-16T13:59:25Z",
+  "environment": "iPhone 17 Pro simulator, iOS 26.5 zh-CN native Engine Release, isolated paired Windows 11 ARM64 headless receiver in Parallels (not original amd64).",
+  "harness": "Instrumented control only. Reanimated 4.5.1, React Native 0.86.3. Bounded RN and UI event log, native window input and layer observation, simulator video, accessibility snapshots and Windows receiver sequence. No clean acceptance credit.",
+  "execution": "Six fresh receiver sequences 14 through 19 in one instrumented process. Case 1 requested back at 601 ms. No native back touch or handler was observed before the settings failure. The detail stayed onscreen. An idle dismissal returned to Home. Remaining cases used the original longer gap. Cases 2 to 5 returned normally. In case 6 the entrance updater on RN captured X=355.204, the UI animation completed at zero, then the attached native layer changed from zero to X=355 with shadow opacity 0.013 at +438 ms. Close touch arrived at +620 ms, dismissal at +704 ms and back touch at +1486 ms. No matching UI offset transition, page remount, missing record, gesture, exit animation or back handler was recorded. The stale mounted style was visible before the close touch. This supports separating the RN fallback from the live UI offset. The native setter stack was not captured for this partial displacement. No fix acceptance or release.",
+  "videoSha256": "bdc016f2cee26beb1a9dbd6b3db79ff101e3386d1692149b0d3d33a61290aab4",
+  "eventSha256": "c6a2bfdc7d76456905db3510b8df70e51635f2d68049ba4957a169728a1b1282",
+  "failureTreeSha256": "4ec61d6d1b77d90bf4d99223b927aa6475ffe34f8af9f3cd039766c58a4923c4",
+  "timelineSha256": "7383de12c65015ec8e5e2cc3d937b8d3ab655af2535d358d6d7e42fa52f8bcb6",
+  "flowSha256": "ade3e3ad858df84d2f891a952756de5f3a79cec6e4ae2dce6c458eddb076746a",
+  "initialVideoSha256": "7d112dfdf3d81a9684da9932ecec74a4e32d7d82d955b02bbda550bf1cf84806",
+  "initialTreeSha256": "71e3caa5aafbeb25a64c0d223133b13ef7c3e60372f7535c7932eb4341f1b553",
+  "initialTimelineSha256": "8605da30a02d90ff4d991e70c7e17a8d90fe0075d7e80331124988315b5ee975",
+  "patchSha256": "80d9b8b95e4e92b65a8b4198b58bb7cf7f8dae5de97898466a0444f7e6adacd2"
+}

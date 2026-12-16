@@ -70,6 +70,7 @@ func (d *Data) SetTags(tags []TagSeed) {
 func Desktop(theme string) Data {
 	cfg := config.Default()
 	cfg.DeviceName = "MacBook Pro"
+	cfg.Audit.Enabled = true
 	cfg.Desktop.Language = "zh-CN"
 	cfg.Desktop.ColorMode = theme
 	cfg.Sync.Relay.Enabled = true

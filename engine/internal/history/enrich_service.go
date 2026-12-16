@@ -180,8 +180,10 @@ func (s *Enricher) run(ctx context.Context, task Enrichment) {
 		Stage: "enrich", Result: outcome, Backend: "none", ContentKind: observability.DiagnosticKind(src),
 		Code: code, Duration: time.Since(started),
 	})
-	s.obs.RecordEnrichment(task.AuditGeneration, task.HistoryID, task.PluginID, time.Since(started).Milliseconds(), callErr)
-	s.obs.RecordPluginExec(task.PluginID, time.Since(started))
+	if task.AuditGeneration != 0 {
+		s.obs.RecordEnrichment(task.AuditGeneration, task.HistoryID, task.PluginID, time.Since(started).Milliseconds(), callErr)
+		s.obs.RecordPluginExec(task.PluginID, time.Since(started))
+	}
 
 	p.Publish(func() {
 		s.hist.SaveEnrichment(store.SaveEnrichmentInput{

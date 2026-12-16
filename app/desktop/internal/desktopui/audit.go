@@ -22,6 +22,8 @@ type cachedAuditDetail struct {
 }
 
 type auditWorkspaceState struct {
+	ctx                    context.Context
+	cancel                 context.CancelFunc
 	management             auditManagementState
 	perf                   auditPerfState
 	nav                    desktopkit.NavState
@@ -166,14 +168,50 @@ func (d *viewState) refreshAudit(force bool) {
 	d.publishView()
 }
 
-func (l *liveState) markAuditDirty() {
-	if l == nil || l.auditChanged == nil {
+func (d *viewState) setAuditEnabled(enabled bool) {
+	if (d.audit != nil) == enabled {
 		return
 	}
-	select {
-	case l.auditChanged <- struct{}{}:
+	if enabled {
+		ctx, cancel := context.WithCancel(d.live.ctx)
+		d.audit = &auditWorkspaceState{ctx: ctx, cancel: cancel}
+		d.audit.management.export = d.live.auditExporter
+		return
+	}
+	if d.page == "audit" {
+		d.returnToHistory()
+	}
+	if d.prevWorkspace == "audit" {
+		d.prevWorkspace = "history"
+	}
+	d.audit.cancel()
+	d.audit = nil
+	d.live.scheduleWake(d)
+}
+
+// A queued read or write belongs to exactly one workspace, even across rapid off/on changes.
+func (d *viewState) enqueueAudit(job func(context.Context) func()) bool {
+	session := d.audit.ctx
+	return d.live.enqueue(func(ctx context.Context) func() {
+		if session.Err() != nil {
+			return func() {}
+		}
+		ctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		detach := context.AfterFunc(session, cancel)
+		defer detach()
+		apply := job(ctx)
+		return func() {
+			if session.Err() == nil {
+				apply()
+			}
+		}
+	})
+}
+
+func (l *liveState) markAuditDirty() {
+	if !l.auditChanged.Swap(true) {
 		l.wake()
-	default:
 	}
 }
 
@@ -192,7 +230,7 @@ func (l *liveState) loadAudit(d *viewState, force bool, cursor string) {
 	d.audit.lastQueryKey = key
 	appendPage := cursor != ""
 	revision := d.audit.readRevision
-	if !l.enqueue(func(ctx context.Context) func() {
+	if !d.enqueueAudit(func(ctx context.Context) func() {
 		reqCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 		res, err := l.client.ListAuditTraces(reqCtx, q)
@@ -266,7 +304,7 @@ func (l *liveState) loadAuditDetail(d *viewState, traceID string, force bool) {
 		d.audit.detailLoadingSince = time.Time{}
 	}
 	revision := d.audit.readRevision
-	if !l.enqueue(func(ctx context.Context) func() {
+	if !d.enqueueAudit(func(ctx context.Context) func() {
 		reqCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 		detail, err := l.client.GetAuditTrace(reqCtx, traceID)
@@ -411,6 +449,9 @@ func (d *viewState) auditWorkspace(k desktopkit.Kit) workspaceView {
 func (d *viewState) watchAuditWorkspace(revision *ui.Signal[uint64]) {
 	if d.live != nil && d.live.ctx.Err() == nil {
 		ui.Watch(revision.Get, func(_, _ uint64) {
+			if d.audit == nil {
+				return
+			}
 			before := [3]bool{d.audit.loading, d.audit.detailLoading, d.audit.perf.loading}
 			if d.auditTabValue() == "perf" {
 				d.live.loadAuditPerf(d, false)

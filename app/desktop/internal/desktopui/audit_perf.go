@@ -165,7 +165,7 @@ func (l *liveState) loadAuditPerf(d *viewState, force bool) {
 	d.audit.perf.lastQueryKey = key
 	l.scheduleWake(d)
 
-	if !l.enqueue(func(ctx context.Context) func() {
+	if !d.enqueueAudit(func(ctx context.Context) func() {
 		reqCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 		res, err := l.client.GetAuditPluginPerf(reqCtx, q)

@@ -86,7 +86,7 @@ func scenarioSettingsShortcuts(t *testing.T) {
 	if err := seed.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte("[telemetry]\nenabled=false\n[sync]\nenabled=false\n"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte("[audit]\nenabled=true\n[telemetry]\nenabled=false\n[sync]\nenabled=false\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	var env []string
@@ -125,7 +125,7 @@ func scenarioSettingsShortcuts(t *testing.T) {
 		t.Fatalf("timeout: %s", label)
 	}
 	wait("service", func() bool { _, err := client.Status(ctx); return err == nil })
-	screen = NewDesktop(ctx, client)
+	screen = NewDesktopWithAudit(ctx, client, true)
 	defer screen.Close()
 	wait("production binding", func() bool { return screen.d.live.loaded && !screen.d.live.loading })
 	d := screen.d
@@ -163,7 +163,7 @@ func scenarioSettingsShortcuts(t *testing.T) {
 	wait("saved shortcut configuration", func() bool {
 		return !d.live.busy && len(d.live.config.Config.Desktop.Shortcuts) == 4
 	})
-	reopened := NewDesktop(ctx, client)
+	reopened := NewDesktopWithAudit(ctx, client, true)
 	defer reopened.Close()
 	wait("reopened shortcut configuration", func() bool {
 		reopened.d.live.poll(reopened.d)

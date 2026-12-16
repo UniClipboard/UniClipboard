@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -20,12 +19,8 @@ const (
 	maxPerfPage      = 2048
 )
 
-var (
-	perfIDPattern       = regexp.MustCompile(`^[a-z][a-z0-9]*(\.[a-z][a-z0-9_-]*)+$`)
-	perfOpaqueIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
-	// ErrPerfCursorExpired means the segment referenced by a page cursor was retired.
-	ErrPerfCursorExpired = errors.New("performance page cursor expired")
-)
+// ErrPerfCursorExpired means the segment referenced by a page cursor was retired.
+var ErrPerfCursorExpired = errors.New("performance page cursor expired")
 
 // PerfEntry is one process or plugin reading. Name is intentionally never
 // persisted: plugin display names are not part of the audit privacy allowlist.
@@ -105,9 +100,9 @@ func applyPerfOpTx(tx *sql.Tx, op writeOp) error {
 	return err
 }
 
-func sanitizePerfID(id string) string {
+func (r *Recorder) sanitizePerfID(id string) string {
 	id = SanitizeToken(id, 128)
-	if !perfIDPattern.MatchString(id) {
+	if !r.perfIDPattern.MatchString(id) {
 		return ""
 	}
 	return id
@@ -131,8 +126,8 @@ func (r *Recorder) RecordPerfSample(sample PerfSample) bool {
 	}
 	sample.RunID = SanitizeToken(sample.RunID, 64)
 	sample.BackgroundSessionID = SanitizeToken(sample.BackgroundSessionID, 64)
-	if !perfOpaqueIDPattern.MatchString(sample.RunID) ||
-		sample.BackgroundSessionID != "" && !perfOpaqueIDPattern.MatchString(sample.BackgroundSessionID) {
+	if !r.perfOpaqueIDPattern.MatchString(sample.RunID) ||
+		sample.BackgroundSessionID != "" && !r.perfOpaqueIDPattern.MatchString(sample.BackgroundSessionID) {
 		return r.rejectPerfMetadata()
 	}
 	sample.Kind = sanitizeEnum(sample.Kind, "tick", "start", "stop", "boundary")
@@ -147,7 +142,7 @@ func (r *Recorder) RecordPerfSample(sample PerfSample) bool {
 	}
 	entries := make([]PerfEntry, 0, len(sample.Entries))
 	for _, entry := range sample.Entries {
-		entry.ID = sanitizePerfID(entry.ID)
+		entry.ID = r.sanitizePerfID(entry.ID)
 		entry.Runtime = sanitizeEnum(entry.Runtime, "core", "proc", "lua", "builtin")
 		if entry.MemoryBasis != "" {
 			entry.MemoryBasis = sanitizeEnum(entry.MemoryBasis, "private_working_set", "phys_footprint", "pss")
@@ -183,7 +178,7 @@ func (r *Recorder) RecordPerfSession(session PerfSession) bool {
 	}
 	session.SessionID = SanitizeToken(session.SessionID, 64)
 	session.RunID = SanitizeToken(session.RunID, 64)
-	if !perfOpaqueIDPattern.MatchString(session.SessionID) || !perfOpaqueIDPattern.MatchString(session.RunID) {
+	if !r.perfOpaqueIDPattern.MatchString(session.SessionID) || !r.perfOpaqueIDPattern.MatchString(session.RunID) {
 		return r.rejectPerfMetadata()
 	}
 	session.Status = sanitizeEnum(session.Status, "active", "completed", "interrupted")

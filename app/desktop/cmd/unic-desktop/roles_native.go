@@ -493,7 +493,10 @@ func runTray(settings *config.Manager) (resultErr error) {
 					previous.Desktop.Stack.InterceptPasteOrDefault() != current.Desktop.Stack.InterceptPasteOrDefault() {
 					stackCoord.RefreshConfig()
 				}
-				reporter.SetEnabled(current.Telemetry.Enabled && current.Telemetry.Metrics.Enabled)
+				reporter.ApplySettings(current)
+				if previous.Audit.Enabled != current.Audit.Enabled {
+					go notifyAuditChange(ctx, r.dir)
+				}
 				mygo.RunOnMain(func() {
 					mygo.Theme.SetSource(mygo.ThemeSource(current.Desktop.ColorMode))
 					trayCtrl.updateConfig(current.Desktop)
@@ -802,7 +805,7 @@ func runPanel(settings *config.Manager) error {
 		settings.OnChange = func(_, current config.Config, err error) {
 			if err == nil {
 				enabled := current.Telemetry.Enabled && current.Telemetry.Metrics.Enabled
-				reporter.SetEnabled(enabled)
+				reporter.ApplySettings(current)
 				qpReporter.SetEnabled(enabled)
 				mygo.Theme.SetSource(mygo.ThemeSource(current.Desktop.ColorMode))
 			}

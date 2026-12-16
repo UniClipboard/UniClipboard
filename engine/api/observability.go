@@ -68,9 +68,11 @@ type TraceSpanFinish struct {
 }
 
 // AuditOptions configures the local audit recorder owned by Engine.
-// Zero values use decision 0047 defaults (enabled, 30-day retention, 512 MiB disk target).
+// Collection is opt-in. Enabled profiles default to 30 days and a 512 MiB disk target.
 type AuditOptions struct {
-	// Disabled bypasses audit collection (used by control runs in benchmarks).
+	// Enabled starts local audit storage and performance sampling.
+	Enabled bool
+	// Disabled overrides Enabled for callers that prohibit collection.
 	Disabled bool
 	// MaxQueueLen overrides the default 1024-event queue bound when > 0.
 	MaxQueueLen int

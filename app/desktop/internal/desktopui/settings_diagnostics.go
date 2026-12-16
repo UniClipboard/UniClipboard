@@ -218,6 +218,20 @@ func (d *viewState) diagnosticsSettings(k desktopkit.Kit, cfg *config.Config, sa
 	exportBusy := d.delayedActionBusy(now, s.busyAt, s.busy && s.busyKind == "export")
 	openLogsBusy := d.delayedActionBusy(now, s.busyAt, s.busy && s.busyKind == "open-logs")
 
+	k.SettingsGroup(desktopkit.SettingsGroupProps{Title: d.tr("本地记录")}, func() {
+		label := d.tr("本地审计与性能统计")
+		k.SettingsRow(desktopkit.SettingsRowProps{
+			Label: label, Description: d.tr("仅在本机记录活动和性能数据。关闭后立即停止采集，保留已有记录。"),
+		}, nil, func() {
+			k.Switch(settingsValue(cfg.Audit.Enabled, func(next bool) {
+				if l.busy {
+					return
+				}
+				cfg.Audit.Enabled = next
+				save()
+			}), desktopkit.SwitchProps{Label: label, Disabled: hostBusy})
+		}).Key("audit-enabled")
+	})
 	d.diagnosticsPrivacyGroup(k, cfg, c, hostBusy, refreshBusy, save)
 	d.diagnosticsLogLevelsGroup(k, cfg, c, now, hostBusy, save)
 	d.diagnosticsFilesGroup(k, c, hostBusy, exportBusy, openLogsBusy)

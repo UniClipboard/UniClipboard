@@ -132,6 +132,12 @@ func (r *runner) runWorkspaceOnce(ctx context.Context, id string, repetition int
 			setFailure(fmt.Errorf("clean up workspace benchmark: %w", err))
 		}
 	}()
+	if id == ScenarioFgAuditInteractive {
+		if err := sess.profile.EnableAudit(); err != nil {
+			setFailure(err)
+			return
+		}
+	}
 	if err := sess.seed(ctx, r.fixtureDirs[dataset], r.manifests[dataset]); err != nil {
 		setFailure(err)
 		return

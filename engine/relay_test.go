@@ -171,6 +171,7 @@ func startRelayTestEngineWithPlugin(t *testing.T, name, relayURL string, relayEn
 	t.Helper()
 	settings := engine.DefaultSettings()
 	settings.DeviceName = name
+	opts.Audit = &engineapi.AuditOptions{Enabled: true}
 	// These nodes exercise the P2P and Relay paths through this fixture.
 	settings.Sync.LanDirect.Enabled = false
 	settings.Sync.Relay = engineapi.RelaySyncSettings{

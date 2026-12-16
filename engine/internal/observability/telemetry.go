@@ -102,20 +102,26 @@ func ReceiveFailureCode(err error) api.Code {
 	return api.CodeUnavailable
 }
 
-var codeToReason = map[api.Code]string{
-	api.CodeSyncDisabled:   audit.ReasonSyncDisabled,
-	api.CodeNoTargets:      audit.ReasonNoTargets,
-	api.CodeLimitExceeded:  audit.ReasonSizeLimit,
-	api.CodeTimeout:        audit.ReasonTimeout,
-	api.CodeCancelled:      audit.ReasonCancelled,
-	api.CodeSourceChanged:  audit.ReasonSourceChanged,
-	api.CodeUnavailable:    audit.ReasonTransportError,
-	api.CodeSuspended:      audit.ReasonTransportError,
-	api.CodeLANUnreachable: audit.ReasonLANUnreachable,
-}
-
 func MapCodeToReason(code api.Code) string {
-	return cmp.Or(codeToReason[code], audit.ReasonUnknown)
+	switch code {
+	case api.CodeSyncDisabled:
+		return audit.ReasonSyncDisabled
+	case api.CodeNoTargets:
+		return audit.ReasonNoTargets
+	case api.CodeLimitExceeded:
+		return audit.ReasonSizeLimit
+	case api.CodeTimeout:
+		return audit.ReasonTimeout
+	case api.CodeCancelled:
+		return audit.ReasonCancelled
+	case api.CodeSourceChanged:
+		return audit.ReasonSourceChanged
+	case api.CodeUnavailable, api.CodeSuspended:
+		return audit.ReasonTransportError
+	case api.CodeLANUnreachable:
+		return audit.ReasonLANUnreachable
+	}
+	return audit.ReasonUnknown
 }
 
 func FailureReason(failure *fault.Error) string {
@@ -125,16 +131,16 @@ func FailureReason(failure *fault.Error) string {
 	return MapCodeToReason(failure.Code)
 }
 
-var applyCodeReasons = map[api.Code]string{
-	api.CodeConflict:         audit.ReasonClipboardConflict,
-	api.CodePermissionDenied: audit.ReasonClipboardPermission,
-}
-
 func ApplyReason(code api.Code) string {
-	if code == "" {
+	switch code {
+	case "":
 		return ""
+	case api.CodeConflict:
+		return audit.ReasonClipboardConflict
+	case api.CodePermissionDenied:
+		return audit.ReasonClipboardPermission
 	}
-	return cmp.Or(applyCodeReasons[code], MapCodeToReason(code))
+	return MapCodeToReason(code)
 }
 
 // PeerSendLog emits bounded structured peer-send stage timings.

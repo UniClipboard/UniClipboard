@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/uniclipboard/unic/engine/api"
@@ -34,12 +35,23 @@ type pluginExecStat struct {
 // Service is the single owner of audit persistence, performance sampling,
 // diagnostics, product events, and tracing hooks.
 type Service struct {
+	// Producers only load the current session. Configuration and database
+	// queries serialize with shutdown so no reader can reopen a closed segment.
+	auditMu       sync.RWMutex
+	active        atomic.Pointer[localAudit]
+	auditConfig   audit.Config
+	prohibited    bool
+	changed       func()
+	log           *slog.Logger
+	diagnostics   func(context.Context, api.DiagnosticRecord)
+	productEvents func(context.Context, api.ProductEvent)
+	tracer        api.Tracer
+}
+
+// localAudit owns all collection state, including the sampling worker.
+type localAudit struct {
 	recorder       *audit.Recorder
 	perf           *PerfTracker
-	log            *slog.Logger
-	diagnostics    func(context.Context, api.DiagnosticRecord)
-	productEvents  func(context.Context, api.ProductEvent)
-	tracer         api.Tracer
 	onAuditChanged func()
 	changeWindow   AuditRefresh
 
@@ -58,49 +70,85 @@ type Service struct {
 // Open constructs the Observability service and opens local audit storage when enabled.
 func Open(cfg Config) (*Service, error) {
 	s := &Service{
-		log:            cfg.Logger,
-		diagnostics:    cfg.Diagnostics,
-		productEvents:  cfg.ProductEvents,
-		tracer:         cfg.Tracer,
-		onAuditChanged: cfg.OnAuditChanged,
-		activity:       make(map[string]pluginExecStat),
-		probePID:       procmetrics.ReadPIDPerformanceSnapshot,
-		stopCh:         make(chan struct{}),
+		log:           cfg.Logger,
+		diagnostics:   cfg.Diagnostics,
+		productEvents: cfg.ProductEvents,
+		tracer:        cfg.Tracer,
 	}
-	if s.onAuditChanged == nil {
-		s.onAuditChanged = func() {}
+	var a api.AuditOptions
+	if cfg.Audit != nil {
+		a = *cfg.Audit
 	}
-	s.perf = NewPerfTracker(s.activitySnapshot)
-	if cfg.Audit == nil || !cfg.Audit.Disabled {
-		acfg := audit.Config{
-			DataDir:  cfg.DataDir,
-			OnChange: s.notifyAuditChanged,
-		}
-		if cfg.Audit != nil {
-			acfg.MaxQueueLen = cfg.Audit.MaxQueueLen
-			acfg.MaxEventMetaBytes = cfg.Audit.MaxEventMetaBytes
-			acfg.MaxStepsPerTrace = cfg.Audit.MaxStepsPerTrace
-			acfg.MaxDiskBytes = cfg.Audit.MaxDiskBytes
-			acfg.Retention = cfg.Audit.Retention
-			acfg.BeforeWrite = cfg.Audit.BeforeWrite
-		}
-		rec, err := audit.Open(acfg)
-		if err != nil {
-			return s, err
-		}
-		s.recorder = rec
+	s.prohibited = a.Disabled
+	s.changed = cfg.OnAuditChanged
+	s.auditConfig = audit.Config{
+		DataDir: cfg.DataDir, MaxQueueLen: a.MaxQueueLen, MaxEventMetaBytes: a.MaxEventMetaBytes,
+		MaxStepsPerTrace: a.MaxStepsPerTrace, MaxDiskBytes: a.MaxDiskBytes,
+		Retention: a.Retention, BeforeWrite: a.BeforeWrite,
 	}
-	return s, nil
+	if !a.Enabled || a.Disabled {
+		return s, nil
+	}
+	local, err := s.openAudit()
+	s.active.Store(local)
+	return s, err
 }
 
-func (s *Service) notifyAuditChanged() {
-	if s.changeWindow.Due(time.Now()) {
+func (s *Service) openAudit() (*localAudit, error) {
+	local := &localAudit{onAuditChanged: s.changed}
+	cfg := s.auditConfig
+	cfg.OnChange = local.notifyAuditChanged
+	rec, err := audit.Open(cfg)
+	if err != nil {
+		return nil, err
+	}
+	local.recorder = rec
+	local.activity = make(map[string]pluginExecStat)
+	local.probePID = procmetrics.ReadPIDPerformanceSnapshot
+	local.stopCh = make(chan struct{})
+	local.perf = NewPerfTracker(local.activitySnapshot)
+	return local, nil
+}
+
+// SetAuditEnabled starts a fresh sample sequence or drains and closes the current session.
+func (s *Service) SetAuditEnabled(enabled bool, snapshot func() map[string]plugin.Plugin) error {
+	s.auditMu.Lock()
+	defer s.auditMu.Unlock()
+	if enabled == (s.active.Load() != nil) {
+		return nil
+	}
+	if !enabled {
+		if err := s.closeAudit(); err != nil {
+			return fault.New(api.CodeUnavailable, "audit shutdown failed")
+		}
+		return nil
+	}
+	if s.prohibited {
+		return fault.New(api.CodeUnavailable, "audit disabled by host")
+	}
+	local, err := s.openAudit()
+	if err != nil {
+		return fault.New(api.CodeUnavailable, "audit storage unavailable")
+	}
+	local.start(audit.NewID("run_"), snapshot)
+	s.active.Store(local)
+	return nil
+}
+
+func (s *localAudit) notifyAuditChanged() {
+	if s.onAuditChanged != nil && s.changeWindow.Due(time.Now()) {
 		s.onAuditChanged()
 	}
 }
 
 // Start begins periodic performance sampling against the live plugin snapshot callback.
 func (s *Service) Start(runID string, snapshot func() map[string]plugin.Plugin) {
+	if local := s.active.Load(); local != nil {
+		local.start(runID, snapshot)
+	}
+}
+
+func (s *localAudit) start(runID string, snapshot func() map[string]plugin.Plugin) {
 	s.probeMu.Lock()
 	s.snapshotPlugins = snapshot
 	s.probeMu.Unlock()
@@ -122,6 +170,12 @@ func (s *Service) Start(runID string, snapshot func() map[string]plugin.Plugin) 
 
 // Stop stops background sampling and seals live performance readings.
 func (s *Service) Stop() {
+	if local := s.active.Load(); local != nil {
+		local.stop()
+	}
+}
+
+func (s *localAudit) stop() {
 	s.stopOnce.Do(func() {
 		close(s.stopCh)
 		s.wg.Wait()
@@ -131,18 +185,26 @@ func (s *Service) Stop() {
 
 // Close stops performance sampling and closes the audit recorder.
 func (s *Service) Close() error {
-	s.Stop()
-	if s.recorder != nil {
-		return s.recorder.Close()
+	s.auditMu.Lock()
+	defer s.auditMu.Unlock()
+	return s.closeAudit()
+}
+
+func (s *Service) closeAudit() error {
+	if local := s.active.Swap(nil); local != nil {
+		local.stop()
+		return local.recorder.Close()
 	}
 	return nil
 }
 
 func (s *Service) Recorder() *audit.Recorder {
-	if s == nil {
-		return nil
+	if s != nil {
+		if local := s.active.Load(); local != nil {
+			return local.recorder
+		}
 	}
-	return s.recorder
+	return nil
 }
 
 func (s *Service) Generation() int64 {
@@ -159,14 +221,14 @@ func (s *Service) Logger() *slog.Logger {
 	return s.log
 }
 
-func (s *Service) probeFunc() func(int) procmetrics.Snapshot {
+func (s *localAudit) probeFunc() func(int) procmetrics.Snapshot {
 	s.probeMu.RLock()
 	fn := s.probePID
 	s.probeMu.RUnlock()
 	return fn
 }
 
-func (s *Service) pluginsSnapshot() map[string]plugin.Plugin {
+func (s *localAudit) pluginsSnapshot() map[string]plugin.Plugin {
 	s.probeMu.RLock()
 	fn := s.snapshotPlugins
 	s.probeMu.RUnlock()
@@ -176,7 +238,7 @@ func (s *Service) pluginsSnapshot() map[string]plugin.Plugin {
 	return fn()
 }
 
-func (s *Service) SampleNow(now time.Time, tick bool) {
+func (s *localAudit) SampleNow(now time.Time, tick bool) {
 	SamplePerf(s.perf, s.pluginsSnapshot(), s.probeFunc(), now, tick)
 }
 
@@ -184,15 +246,19 @@ func (s *Service) RecordPluginExec(id string, elapsed time.Duration) {
 	if s == nil || id == "" {
 		return
 	}
-	s.activityMu.Lock()
-	defer s.activityMu.Unlock()
-	v := s.activity[id]
+	local := s.active.Load()
+	if local == nil {
+		return
+	}
+	local.activityMu.Lock()
+	defer local.activityMu.Unlock()
+	v := local.activity[id]
 	v.calls++
 	v.elapsed += max(0, elapsed)
-	s.activity[id] = v
+	local.activity[id] = v
 }
 
-func (s *Service) activitySnapshot(id string) (uint64, time.Duration) {
+func (s *localAudit) activitySnapshot(id string) (uint64, time.Duration) {
 	s.activityMu.Lock()
 	defer s.activityMu.Unlock()
 	v := s.activity[id]
@@ -201,23 +267,38 @@ func (s *Service) activitySnapshot(id string) (uint64, time.Duration) {
 
 // RegisterHostProcess registers or removes a Desktop role PID.
 func (s *Service) RegisterHostProcess(role string, pid int) bool {
-	return s.perf.SetHost(role, pid, 0, s.probeFunc())
+	s.auditMu.RLock()
+	defer s.auditMu.RUnlock()
+	local := s.active.Load()
+	if local == nil {
+		return perfRole(role) != ""
+	}
+	return local.perf.SetHost(role, pid, 0, local.probeFunc())
 }
 
 // UnregisterHostProcess captures a final sample before removing a Desktop role PID.
 func (s *Service) UnregisterHostProcess(role string, expectedPID int) bool {
-	return s.perf.SetHost(role, 0, expectedPID, s.probeFunc())
+	s.auditMu.RLock()
+	defer s.auditMu.RUnlock()
+	local := s.active.Load()
+	if local == nil {
+		return perfRole(role) != "" && expectedPID >= 0
+	}
+	return local.perf.SetHost(role, 0, expectedPID, local.probeFunc())
 }
 
 // ListAuditTraces queries allowlisted local audit traces and collection availability.
 func (s *Service) ListAuditTraces(ctx context.Context, q audit.ListQuery) (audit.ListResult, error) {
-	if s.recorder == nil {
+	s.auditMu.RLock()
+	defer s.auditMu.RUnlock()
+	local := s.active.Load()
+	if local == nil {
 		return audit.ListResult{
 			Traces:       []audit.TraceSummary{},
 			Availability: api.AuditAvailability{Status: "unavailable"},
 		}, nil
 	}
-	res, err := s.recorder.ListTraces(ctx, q)
+	res, err := local.recorder.ListTraces(ctx, q)
 	if err != nil {
 		return audit.ListResult{
 			Traces:       []audit.TraceSummary{},
@@ -229,10 +310,13 @@ func (s *Service) ListAuditTraces(ctx context.Context, q audit.ListQuery) (audit
 
 // GetAuditTrace returns one allowlisted audit trace detail.
 func (s *Service) GetAuditTrace(ctx context.Context, traceID string) (audit.TraceDetail, bool, error) {
-	if s.recorder == nil {
+	s.auditMu.RLock()
+	defer s.auditMu.RUnlock()
+	local := s.active.Load()
+	if local == nil {
 		return audit.TraceDetail{}, false, nil
 	}
-	detail, ok, err := s.recorder.GetTrace(ctx, traceID)
+	detail, ok, err := local.recorder.GetTrace(ctx, traceID)
 	if err != nil {
 		return audit.TraceDetail{}, false, fault.New(api.CodeUnavailable, "audit detail query failed")
 	}
@@ -241,54 +325,62 @@ func (s *Service) GetAuditTrace(ctx context.Context, traceID string) (audit.Trac
 
 // RecordCaptureBlock records a content-free host pre-read capture block.
 func (s *Service) RecordCaptureBlock(rep api.CaptureBlockReport) string {
-	if s.recorder == nil {
+	local := s.active.Load()
+	if local == nil {
 		return ""
 	}
 	header := audit.TraceSummary{
-		Generation: s.Generation(), Origin: "host_block", EntryType: "capture_block",
+		Generation: local.recorder.Generation(), Origin: "host_block", EntryType: "capture_block",
 		SizeBytes: -1,
 		OSMarker:  rep.OSMarker, PrimaryReason: rep.ReasonCode, CreatedMs: rep.AtMs,
 	}
 	header.SourceAppID, header.SourceAppPlatform = SourceAppIDs(rep.SourceApplication)
-	return Block(s.recorder, &header, audit.StepRecord{Type: audit.StepCaptureBlocked})
+	return Block(local.recorder, &header, audit.StepRecord{Type: audit.StepCaptureBlocked})
 }
 
 // FlushAudit waits until all previously enqueued audit records are processed.
 func (s *Service) FlushAudit(ctx context.Context) error {
-	if s.recorder == nil {
+	s.auditMu.RLock()
+	defer s.auditMu.RUnlock()
+	local := s.active.Load()
+	if local == nil {
 		return nil
 	}
-	return s.recorder.Flush(ctx)
+	return local.recorder.Flush(ctx)
 }
 
 // ClearAudit atomically replaces local audit data with a durable clear receipt.
 func (s *Service) ClearAudit(ctx context.Context) (audit.TraceDetail, error) {
-	if s.recorder == nil {
+	s.auditMu.RLock()
+	defer s.auditMu.RUnlock()
+	local := s.active.Load()
+	if local == nil {
 		return audit.TraceDetail{}, fault.New(api.CodeUnavailable, "audit collection is unavailable")
 	}
-	receipt, err := s.recorder.Clear(ctx)
+	receipt, err := local.recorder.Clear(ctx)
 	if err != nil {
 		return audit.TraceDetail{}, auditManagementError(err)
 	}
-	s.perf.Clear(s.Generation())
-	s.onAuditChanged()
+	local.perf.Clear(local.recorder.Generation())
+	local.notifyAuditChanged()
 	return receipt, nil
 }
 
-var validAuditRetentionDays = map[int]bool{7: true, 30: true, 90: true}
-
 // SetAuditRetention persists the selected retention period and prunes old records.
 func (s *Service) SetAuditRetention(ctx context.Context, days int) error {
-	if !validAuditRetentionDays[days] {
+	s.auditMu.RLock()
+	defer s.auditMu.RUnlock()
+	if days != 7 && days != 30 && days != 90 {
 		return fault.New(api.CodeInvalidArgument, "audit retention must be 7, 30, or 90 days")
 	}
-	if s.recorder == nil {
+	local := s.active.Load()
+	if local == nil {
 		return fault.New(api.CodeUnavailable, "audit collection is unavailable")
 	}
-	if err := s.recorder.SetRetention(ctx, days); err != nil {
+	if err := local.recorder.SetRetention(ctx, days); err != nil {
 		return auditManagementError(err)
 	}
-	s.onAuditChanged()
+	local.notifyAuditChanged()
 	return nil
 }
 
@@ -301,33 +393,41 @@ func perfQueryError(err error, message string) error {
 
 // GetAuditPluginPerf returns per-plugin CPU/memory statistics and optional availability.
 func (s *Service) GetAuditPluginPerf(ctx context.Context, window, runtime string, sinceMs, untilMs int64) (PerfReport, *api.AuditAvailability, error) {
+	s.auditMu.RLock()
+	defer s.auditMu.RUnlock()
 	if !ValidPerfRange(sinceMs, untilMs) {
 		return PerfReport{}, nil, fault.New(api.CodeInvalidArgument, "invalid performance time range")
 	}
-	if s.perf.Due() {
-		s.SampleNow(time.Now(), false)
+	local := s.active.Load()
+	if local == nil {
+		return PerfReport{}, nil, fault.New(api.CodeUnavailable, "performance collection is unavailable")
 	}
-	report, err := s.perf.Report(ctx, window, runtime, sinceMs, untilMs)
+	if local.perf.Due() {
+		local.SampleNow(time.Now(), false)
+	}
+	report, err := local.perf.Report(ctx, window, runtime, sinceMs, untilMs)
 	if err != nil {
 		return PerfReport{}, nil, perfQueryError(err, "performance history is unavailable")
 	}
-	var avail *api.AuditAvailability
-	if s.recorder != nil {
-		a := s.recorder.Availability(ctx)
-		avail = &a
-	}
-	return report, avail, nil
+	a := local.recorder.Availability(ctx)
+	return report, &a, nil
 }
 
 // GetAuditBackgroundPerf returns stored GUI-free performance intervals and summaries.
 func (s *Service) GetAuditBackgroundPerf(ctx context.Context, sinceMs, untilMs int64, limit int) (api.AuditBackgroundPerfResult, error) {
+	s.auditMu.RLock()
+	defer s.auditMu.RUnlock()
 	if limit < 0 || limit > PerfSessionLimit {
 		return api.AuditBackgroundPerfResult{}, fault.New(api.CodeInvalidArgument, "invalid background performance limit")
 	}
 	if !ValidPerfRange(sinceMs, untilMs) {
 		return api.AuditBackgroundPerfResult{}, fault.New(api.CodeInvalidArgument, "invalid performance time range")
 	}
-	bg, err := s.perf.Background(ctx, sinceMs, untilMs, limit)
+	local := s.active.Load()
+	if local == nil {
+		return api.AuditBackgroundPerfResult{}, fault.New(api.CodeUnavailable, "performance collection is unavailable")
+	}
+	bg, err := local.perf.Background(ctx, sinceMs, untilMs, limit)
 	if err != nil {
 		return api.AuditBackgroundPerfResult{}, perfQueryError(err, "background performance history is unavailable")
 	}
@@ -428,52 +528,61 @@ func (s *Service) RecordSystem(generation int64, tp audit.StepType, actor, reaso
 }
 
 func (s *Service) RecordDeviceChange(generation int64, step audit.StepType, deviceID, bindingID, backendID string) {
+	if generation == 0 {
+		return
+	}
 	s.RecordSystem(generation, step, deviceID, "", &api.AuditStepMeta{
 		TargetID: deviceID, TargetKind: "device", BindingID: bindingID, BackendID: backendID,
 	})
 }
 
 func (s *Service) RecordChannelChange(generation int64, step audit.StepType, channelID, backendID string) {
+	if generation == 0 {
+		return
+	}
 	s.RecordSystem(generation, step, channelID, "", &api.AuditStepMeta{
 		TargetID: channelID, TargetKind: "channel", BackendID: backendID,
 	})
 }
 
 func (s *Service) RecordHistoryRemoval(traceID, reason string) {
-	if traceID == "" || s.Recorder() == nil {
+	rec := s.Recorder()
+	if traceID == "" || rec == nil {
 		return
 	}
 	tp, stage := audit.StepEndHistoryDeleted, audit.StageDeleted
 	if reason == audit.ReasonHistoryRetention {
 		tp, stage = audit.StepEndHistoryExpired, audit.StageExpired
 	}
-	s.recorder.AppendStep(traceID, audit.StepRecord{
+	rec.AppendStep(traceID, audit.StepRecord{
 		Stage: audit.StageEnd, Type: tp, Status: audit.StepOK, ReasonCode: reason,
 	})
-	s.recorder.UpdateTrace(traceID, func(u *audit.TraceUpdate) { u.StageEnd = stage })
+	rec.UpdateTrace(traceID, func(u *audit.TraceUpdate) { u.StageEnd = stage })
 }
 
 func (s *Service) RecordHistoryCleanup(generation int64, removed int, reason string) {
-	if removed > 0 {
+	if generation != 0 && removed > 0 {
 		s.RecordSystem(generation, audit.StepHistoryCleanup, "", reason, &api.AuditStepMeta{RemovedCount: &removed})
 	}
 }
 
 func (s *Service) RecordExpiredHistory(generation int64, historyIDs []string) {
-	if generation == 0 || s.Recorder() == nil {
+	rec := s.Recorder()
+	if generation == 0 || rec == nil {
 		return
 	}
 	for _, id := range historyIDs {
-		s.RecordHistoryRemoval(s.recorder.HistoryRef(generation, id), audit.ReasonHistoryRetention)
+		s.RecordHistoryRemoval(rec.HistoryRef(generation, id), audit.ReasonHistoryRetention)
 	}
 	s.RecordHistoryCleanup(generation, len(historyIDs), audit.ReasonHistoryRetention)
 }
 
 func (s *Service) RecordEnrichment(generation int64, historyID, pluginID string, durationMs int64, err error) {
-	if s.Recorder() == nil {
+	rec := s.Recorder()
+	if rec == nil {
 		return
 	}
-	traceID := s.recorder.HistoryRef(generation, historyID)
+	traceID := rec.HistoryRef(generation, historyID)
 	if traceID == "" {
 		return
 	}
@@ -485,7 +594,7 @@ func (s *Service) RecordEnrichment(generation int64, historyID, pluginID string,
 	if err != nil {
 		st.Type, st.Status, st.ReasonCode = audit.StepEnrichFailed, audit.StepFailed, audit.ReasonPluginError
 	}
-	s.recorder.AppendStep(traceID, st)
+	rec.AppendStep(traceID, st)
 }
 
 func (s *Service) RecordCatchupDecision(peerID, result string) string {
@@ -493,10 +602,11 @@ func (s *Service) RecordCatchupDecision(peerID, result string) string {
 }
 
 func (s *Service) RecordCatchupReceiveDedup(traceID string) {
-	if traceID == "" || s.Recorder() == nil {
+	rec := s.Recorder()
+	if traceID == "" || rec == nil {
 		return
 	}
-	s.recorder.AppendStep(traceID, audit.StepRecord{
+	rec.AppendStep(traceID, audit.StepRecord{
 		Stage: audit.StageCapture, Type: audit.StepReceiveDedup, Status: audit.StepSkipped,
 		ReasonCode: audit.ReasonDeduplicated, Meta: &api.AuditStepMeta{Trigger: audit.TriggerReconnectCatchup},
 	})

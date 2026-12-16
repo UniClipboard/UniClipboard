@@ -389,6 +389,18 @@ On iOS and Android, the account page opens with Danger Zone collapsed. Expand
 the row to see the account deletion action and its explanation. Starting
 account deletion requires two confirmations.
 
+Long-pressing a history card opens a three-zone spatial context overlay shared
+through `useCardContextDock` and `useCardContextTransition` with platform
+presentations in `CardContextOverlay.ios.tsx` (Liquid Glass) and
+`CardContextOverlay.android.tsx` (Material 3 Expressive). A top rail shows the
+source device, relative time, tag entry, pin toggle, and close control; the
+centered preview card supports vertical scrolling, a detail shortcut, and
+drag-to-dismiss; the bottom action dock pairs primary Copy/Send actions and an
+inline timed delete confirmation with a horizontally scrollable secondary chip
+rail that expands into a bounded two-column grid so long action lists never
+overflow the viewport. Android's back action steps through cancelling delete
+confirmation, collapsing the grid, and closing the overlay.
+
 On Android, the main navigator owns the new-version dialog and APK download
 state. The daily startup check and the manual check in About open the same
 dialog when a newer version is available. The dialog shows the installed and

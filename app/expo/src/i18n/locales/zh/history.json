@@ -99,7 +99,17 @@
     "saveImage": "保存到相册",
     "saveFile": "保存文件",
     "resend": "重新发送",
-    "closeMenu": "关闭菜单"
+    "closeMenu": "关闭菜单",
+    "confirmDelete": "确认删除这条记录",
+    "moreActions": "全部操作",
+    "collapseActions": "收起操作",
+    "sectionContent": "内容与导出",
+    "sectionOrganize": "整理与分发",
+    "sectionPlugins": "插件扩展",
+    "pluginBadge": "插件",
+    "secureLink": "安全链接",
+    "webLink": "网页链接",
+    "shortText": "短文本"
   },
   "layout": {
     "title": "显示方式",

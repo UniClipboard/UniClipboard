@@ -103,7 +103,17 @@
     "saveImage": "Salvar na galeria",
     "saveFile": "Salvar arquivo",
     "resend": "Enviar novamente",
-    "closeMenu": "Fechar menu"
+    "closeMenu": "Fechar menu",
+    "confirmDelete": "Confirmar exclusão",
+    "moreActions": "Mais ações",
+    "collapseActions": "Recolher ações",
+    "sectionContent": "Conteúdo e exportação",
+    "sectionOrganize": "Organizar e compartilhar",
+    "sectionPlugins": "Extensões",
+    "pluginBadge": "Plugin",
+    "secureLink": "Link seguro",
+    "webLink": "Link da web",
+    "shortText": "Texto curto"
   },
   "layout": {
     "title": "Exibição",

@@ -150,11 +150,11 @@ Rules:
 - **Evidence**: `0813a7c2c` (2026-12-12, `Review-Source: ci`) — the main window appearance key ignored the resolved language; `2d7ef22bd` (2026-12-12, PR #3154 CodeRabbit review) — the Quick Panel position view key still omits the current language.
 - **Seen**: 1× (2026-12-12)
 
-### L-025: Register extracted CI helpers as change-classifier inputs
-- **Rule**: When moving workflow setup into a script, register that script in the PR change classifier for every job that consumes it.
-- **Why**: A later script-only PR can skip the checks that would exercise its changed setup.
-- **Evidence**: `1824548a8` (2026-12-12, PR #3149 CodeRabbit review) — `tools/ci/install-cjk-fonts.sh` was extracted for three CI jobs but remained outside the classifier's global input and DesignSpec selection paths.
-- **Seen**: 1× (2026-12-12)
+### L-025: Classify every changed CI input from complete PR and merge-preview paths
+- **Rule**: Register each extracted workflow helper as an input to every consuming job. When classifying PR changes, compare the original PR paths with the merge preview, include both sides of renames, and run all affected checks if the path sets are missing or divergent.
+- **Why**: An unregistered helper or an incomplete path set can skip checks that need to exercise a changed CI input.
+- **Evidence**: `1824548a8` (2026-12-12, PR #3149 CodeRabbit review) — `tools/ci/install-cjk-fonts.sh` was extracted for three CI jobs but remained outside the classifier's global input and DesignSpec selection paths; `352e4b4c1` (2026-12-16, `Review-Source: verifier`) — counting renamed paths could hide a shared package input missing from the merge preview, so package acceptance could skip affected platforms.
+- **Seen**: 2× (2026-12-12, 2026-12-16)
 
 ### L-027: Ground generated release notes in the selected product's changes
 - **Rule**: Before writing generated release notes, classify the comparison for the selected product and reject feature claims or PR citations that cannot be traced to its source commits.

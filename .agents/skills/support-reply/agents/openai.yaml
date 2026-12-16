@@ -1,4 +1,0 @@
-interface:
-  display_name: "Support Reply"
-  short_description: "Draft plain-language replies to product and support questions"
-  default_prompt: "Use $support-reply to draft a friendly reply to this GitHub issue."

@@ -150,7 +150,7 @@
   - `docs/contracts/pipeline-contract.md`（入口意图优先级与 `DeliveryMode`）
   - `docs/contracts/engine-contract.md`（`ReceivedContent` 新字段与 `BeginApply` 乱序行为）
   - `docs/contracts/hybrid-relay-contract.md` and `docs/contracts/sync-backend-contract.md` (optional `send_seq` and `send_intent` in clip headers).
-- 全部阶段落地并完成端侧回执后，按 `/maintain-docs` 流程将结论并入 `docs/architecture/pipeline.md` 与 `docs/architecture/overview.md`，归档 0046，并运行 `go run ./tools/docscheck`。
+- 全部阶段落地并完成端侧回执后，按 `/unic-maintain-docs` 流程将结论并入 `docs/architecture/pipeline.md` 与 `docs/architecture/overview.md`，归档 0046，并运行 `go run ./tools/docscheck`。
 - 创建 PR 前按仓库规则运行 `docs-site-reviewer` 检查对外文档一致性。
 
 ---

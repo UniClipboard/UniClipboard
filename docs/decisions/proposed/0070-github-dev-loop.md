@@ -55,7 +55,7 @@ Keep L0 and L1 inline, L2 independently verified and L3 coordinated across plann
 
 Keep requirements separate from observations. Track pending, running, passed, failed, blocked, skipped and stale results. A skip needs an applicable policy and reason. An unresolved required check cannot pass through a skip. Bind results to source and harness identity, environment, time, execution identity, artifact location and checksum. Re-evaluate each requirement after new commits. Default to stale unless unchanged relevant inputs can be demonstrated.
 
-Use the [benchmark skill](../../../.agents/skills/bench/SKILL.md) and existing E2E, UI, architecture and documentation tools. A successful benchmark process alone cannot establish a performance improvement. Keep durable summaries on GitHub. Revalidate evidence availability when artifacts expire. Exclude credentials, device addresses, pairing tickets, clipboard content and private diagnostics from shared records.
+Use the [benchmark skill](../../../.agents/skills/unic-bench/SKILL.md) and existing E2E, UI, architecture and documentation tools. A successful benchmark process alone cannot establish a performance improvement. Keep durable summaries on GitHub. Revalidate evidence availability when artifacts expire. Exclude credentials, device addresses, pairing tickets, clipboard content and private diagnostics from shared records.
 
 ## L1 delivery
 

@@ -63,6 +63,11 @@ function normalizeRoute(route?: string): TransferRoute {
   return "";
 }
 
+export function aggregateSendRoute<T extends string>(routes: T[]): T | "hybrid" | "" {
+  if (!routes.length || routes.some((route) => route === "")) return "";
+  return routes.every((route) => route === routes[0]) ? routes[0] : "hybrid";
+}
+
 function updateSpeed(opId: string, bytes: number, nowMs: number, isActive: boolean): number {
   if (!isActive) {
     speedSamples.delete(opId);
@@ -155,13 +160,7 @@ function deriveSendItem(op: EngineOperation, nowMs: number): EngineTransferItem 
             ? 0
             : 1;
 
-  const routeSet = new Set(targets.map((t) => t.route).filter(Boolean));
-  const route: TransferRoute =
-    routeSet.size === 1
-      ? (Array.from(routeSet)[0] as TransferRoute)
-      : routeSet.size > 1
-        ? "hybrid"
-        : "";
+  const route = aggregateSendRoute(targets.map((t) => t.route));
 
   const speedBps = updateSpeed(op.id, bytesTransferred, nowMs, phase === "active");
   const etaSeconds =

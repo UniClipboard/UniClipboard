@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""Check doc-recall-eval suites for stale assertions and scan for oversized living docs.
+"""Check unic-doc-recall-eval suites for stale assertions and scan for oversized living docs.
 
 Usage:
   check_suite_staleness.py [--suite PATH] [--max-lines 800] [--strict]
 
 Checks:
-  1. Parses each suite under .agents/skills/doc-recall-eval/suites/*.md:
+  1. Parses each suite under .agents/skills/unic-doc-recall-eval/suites/*.md:
      - Validates every question's `Source docs` exist in the repository.
      - Diffs `<Verified>..HEAD` (plus uncommitted working-tree edits) on those paths
        to report the exact question IDs whose assertions need re-verification.
   2. Scans living project Markdown docs (`docs/architecture/`, `docs/contracts/`,
      `AGENTS.md`, `LESSONS.md`, `**/CASES.md`) exceeding `--max-lines` (default 800)
-     as split candidates for `maintain-docs` + `doc-recall-eval`.
+     as split candidates for `unic-maintain-docs` + `unic-doc-recall-eval`.
 """
 
 import argparse
@@ -97,7 +97,7 @@ def scan_long_living_docs(root, max_lines):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Check doc-recall-eval suite staleness and oversized living docs.")
+    parser = argparse.ArgumentParser(description="Check unic-doc-recall-eval suite staleness and oversized living docs.")
     parser.add_argument("--suite", help="Specific suite markdown file (default: all suites/*.md)")
     parser.add_argument("--max-lines", type=int, default=800, help="Line threshold for long-doc warnings (default: 800)")
     parser.add_argument("--strict", action="store_true", help="Exit 1 if any stale question, missing source doc, or >max-lines doc is found")
@@ -107,10 +107,10 @@ def main():
     if args.suite:
         suites = [os.path.abspath(args.suite)]
     else:
-        suites = sorted(glob.glob(os.path.join(root, ".agents/skills/doc-recall-eval/suites/*.md")))
+        suites = sorted(glob.glob(os.path.join(root, ".agents/skills/unic-doc-recall-eval/suites/*.md")))
 
     if not suites:
-        print("No suite files found under .agents/skills/doc-recall-eval/suites/", file=sys.stderr)
+        print("No suite files found under .agents/skills/unic-doc-recall-eval/suites/", file=sys.stderr)
         sys.exit(2)
 
     stale_count = 0
@@ -143,7 +143,7 @@ def main():
 
     long_docs = scan_long_living_docs(root, args.max_lines)
     if long_docs:
-        print(f"\nLONG LIVING DOCS (> {args.max_lines} lines — split + doc-recall-eval candidates):")
+        print(f"\nLONG LIVING DOCS (> {args.max_lines} lines — split + unic-doc-recall-eval candidates):")
         for count, rel in long_docs:
             print(f"  {count:>5} lines  {rel}")
     else:

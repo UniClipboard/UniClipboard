@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
-      AUDIT: .agents/skills/pr-checks-audit/scripts/audit.py
+      AUDIT: .agents/skills/unic-pr-checks-audit/scripts/audit.py
     steps:
       - uses: actions/checkout@v6
         with:

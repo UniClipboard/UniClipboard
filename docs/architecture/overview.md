@@ -389,6 +389,18 @@ On iOS and Android, the account page opens with Danger Zone collapsed. Expand
 the row to see the account deletion action and its explanation. Starting
 account deletion requires two confirmations.
 
+Long-pressing a history card opens a three-zone spatial context overlay shared
+through `useCardContextDock` and `useCardContextTransition` with platform
+presentations in `CardContextOverlay.ios.tsx` (Liquid Glass) and
+`CardContextOverlay.android.tsx` (Material 3 Expressive). A top rail shows the
+source device, relative time, tag entry, pin toggle, and close control; the
+centered preview card supports vertical scrolling, a detail shortcut, and
+drag-to-dismiss; the bottom action dock pairs primary Copy/Send actions and an
+inline timed delete confirmation with a horizontally scrollable secondary chip
+rail that expands into a bounded two-column grid so long action lists never
+overflow the viewport. Android's back action steps through cancelling delete
+confirmation, collapsing the grid, and closing the overlay.
+
 On Android, the main navigator owns the new-version dialog and APK download
 state. The daily startup check and the manual check in About open the same
 dialog when a newer version is available. The dialog shows the installed and
@@ -681,6 +693,22 @@ sends queued from the sheet. Ties use the Engine's device creation order.
 The app saves the counts on this device across restarts. The ranking uses the
 counts from when the sheet opened. Connection and relay availability update
 on the existing cards without changing their order.
+The sheet counts connected trusted devices as available. A disconnected
+trusted device also counts when it has a ready relay route, Relay is enabled
+and the outbound policy allows Cloud. Broadcast targets these devices.
+When LAN Direct is allowed but Cloud is unavailable, broadcast preserves
+the previous target set of connected trusted devices and trusted devices
+with a ready relay binding. The binding limits the scope of the attempt.
+It does not establish LAN reachability. Only the Engine knows LAN candidates.
+When the attempt includes additional devices, the sheet shows the number
+of targets separately from the known available count. Device status and
+iOS Live Activity estimates do not infer a LAN route from a relay binding.
+Explicit selections still go to the Engine. Broadcast filtering does not
+restrict progress tracking for accepted operations. Reported operation
+routes take precedence over estimates. The iOS send sheet and Home use the same
+rule for a multi-target send, including after the sheet closes. The Live
+Activity leaves the route blank while any target route is unknown. Once all
+routes are known, it shows the common route or `hybrid` for distinct routes.
 Opening the same history item in a new sheet shows only ongoing transfers
 from earlier sheets. Completed and failed results stay in the sheet where
 the user started the send.

@@ -111,7 +111,17 @@
     "saveImage": "Сохранить в галерею",
     "saveFile": "Сохранить файл",
     "resend": "Отправить снова",
-    "closeMenu": "Закрыть меню"
+    "closeMenu": "Закрыть меню",
+    "confirmDelete": "Подтвердить удаление",
+    "moreActions": "Все действия",
+    "collapseActions": "Свернуть действия",
+    "sectionContent": "Контент и экспорт",
+    "sectionOrganize": "Управление и отправка",
+    "sectionPlugins": "Расширения",
+    "pluginBadge": "Плагин",
+    "secureLink": "Безопасная ссылка",
+    "webLink": "Веб-ссылка",
+    "shortText": "Короткий текст"
   },
   "layout": {
     "title": "Вид",

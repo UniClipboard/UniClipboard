@@ -65,6 +65,8 @@ u beta h list --json
 ! stdout '"kind":"files"|"kind":"directory"'
 
 -- alpha/config.toml --
+[audit]
+enabled = true
 [limits]
 max_file_bytes = "1GiB"
 

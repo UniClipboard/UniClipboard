@@ -56,7 +56,7 @@ type Options struct {
 	// channels, assembled by the program next to the built-in ones.
 	Plugins []engineapi.PluginInstance
 	// Audit overrides local audit bounds for embedded or test hosts. The
-	// production daemon leaves this nil and uses Engine defaults.
+	// production daemon uses the profile setting when nil.
 	Audit *engineapi.AuditOptions
 	// LuaDir holds installed Lua plugins; the ones listed in the
 	// configuration's plugins.lua run, and edits to their scripts are applied
@@ -92,6 +92,7 @@ type Node struct {
 	serviceInfo   func() servicelifecycle.Instance
 
 	heapActivity   chan struct{}
+	auditOverride  bool
 	heapAuditReads atomic.Int32
 
 	externalMu      sync.Mutex
@@ -164,6 +165,10 @@ func Open(ctx context.Context, o Options) (*Node, error) {
 			diagnostics.Close(context.Background())
 		}
 	}()
+	n.auditOverride = o.Audit != nil
+	if o.Audit == nil && c.Audit.Enabled {
+		o.Audit = &engineapi.AuditOptions{Enabled: true}
+	}
 	opts := engine.Options{
 		Logger: diagnostics.Logger(), Diagnostics: diagnostics.Record, ProductEvents: diagnostics.ProductEvent, Tracer: diagnostics,
 		DataDir:                o.Dir,
@@ -949,6 +954,10 @@ var _ api.Backend = (*Node)(nil)
 var _ = strings.TrimSpace
 
 func (n *Node) applyConfiguration() error {
+	var auditErr error
+	if !n.auditOverride {
+		auditErr = n.e.SetAuditEnabled(context.Background(), n.cfg.Current().Audit.Enabled)
+	}
 	externalErr := n.ConfigureExternal(n.cfg.Current().ExternalAPI)
 	n.diagnostics.Apply(n.cfg.Current().Observability())
 	n.diagnostics.Logger().Info("config.reloaded")
@@ -959,7 +968,7 @@ func (n *Node) applyConfiguration() error {
 	if n.cloudRelay != nil {
 		n.cloudRelay.notify()
 	}
-	return errors.Join(externalErr, err)
+	return errors.Join(auditErr, externalErr, err)
 }
 
 func (n *Node) decorateConfigState(st config.State) config.State {

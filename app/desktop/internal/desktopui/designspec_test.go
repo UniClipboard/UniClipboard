@@ -309,7 +309,7 @@ func renderDesignSpecSceneWithDesktop(t *testing.T, sharedDesktop *viewState, sc
 	if sceneID == "audit" {
 		// The hover and geometry baselines include the selected trace's details.
 		waitFixtureView(t, tt, func() bool {
-			a := &d.audit
+			a := d.audit
 			return a.loaded && !a.loading && !a.detailLoading && a.selectedID != "" &&
 				a.detail != nil && a.detailLoadedID == a.selectedID
 		})

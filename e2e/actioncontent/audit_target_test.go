@@ -45,7 +45,7 @@ func TestAuditPrivateProviderTargetE2E(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e, err := engine.New(ctx, engine.Options{
+	e, err := engine.New(ctx, engine.Options{Audit: &engineapi.AuditOptions{Enabled: true},
 		DataDir: dir,
 		Plugins: []engineapi.PluginInstance{{Plugin: auditTargetBackend{}}},
 	})

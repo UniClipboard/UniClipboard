@@ -14,6 +14,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
+	"github.com/uniclipboard/unic/app/desktop/internal/resourcereport"
 	"github.com/uniclipboard/unic/app/desktop/internal/setupflow"
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/clipboardintegration"
@@ -64,9 +65,12 @@ func runProcessFixture(role desktopprocess.Role, settings *config.Manager) error
 		defer r.close()
 		reporter := startRoleResourceReporter(ctx, "tray", socket, settings, "background")
 		defer reporter.Close()
-		settings.OnChange = func(_, current config.Config, err error) {
+		settings.OnChange = func(previous, current config.Config, err error) {
 			if err == nil {
-				reporter.SetEnabled(current.Telemetry.Enabled && current.Telemetry.Metrics.Enabled)
+				reporter.ApplySettings(current)
+				if previous.Audit.Enabled != current.Audit.Enabled {
+					go notifyAuditChange(ctx, r.dir)
+				}
 			}
 		}
 		go func() { _ = settings.Watch(ctx) }()
@@ -99,8 +103,18 @@ func runProcessFixture(role desktopprocess.Role, settings *config.Manager) error
 		return nil
 	}
 	if role == desktopprocess.Cue || role == desktopprocess.Stack {
+		var registration resourcereport.Registration
+		defer registration.Close()
+		refreshAudit := func() {
+			_ = settings.Reload()
+			registration.Set(ctx, api.NewClient(socket), string(role), settings.Current().Audit.Enabled)
+		}
 		handler := func(_ context.Context, command string, _ json.RawMessage) (any, error) {
 			switch command {
+			case "audit-refresh":
+				refreshAudit()
+				return nil, nil
+
 			case "status":
 				return roleStatus{Ready: true, Visible: true}, nil
 			case "burn-cpu":
@@ -124,8 +138,7 @@ func runProcessFixture(role desktopprocess.Role, settings *config.Manager) error
 			return err
 		}
 		defer func() { _ = owner.Close() }()
-		stopPerf := startOnDemandPerfRegistration(ctx, api.NewClient(socket), string(role))
-		defer stopPerf()
+		refreshAudit()
 		<-ctx.Done()
 		return nil
 	}
@@ -145,7 +158,7 @@ func runProcessFixture(role desktopprocess.Role, settings *config.Manager) error
 	reporter := startRoleResourceReporter(ctx, roleName, socket, settings, initialState)
 	settings.OnChange = func(_, current config.Config, err error) {
 		if err == nil {
-			reporter.SetEnabled(current.Telemetry.Enabled && current.Telemetry.Metrics.Enabled)
+			reporter.ApplySettings(current)
 		}
 	}
 	go func() { _ = settings.Watch(ctx) }()

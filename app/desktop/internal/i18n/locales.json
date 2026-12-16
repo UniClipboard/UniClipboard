@@ -363,6 +363,27 @@
     "ru": "Конфиденциальность и диагностика",
     "de": "Datenschutz und Diagnose"
   },
+  "本地记录": {
+    "en": "Local records",
+    "ja": "ローカル記録",
+    "pt-BR": "Registros locais",
+    "ru": "Локальные записи",
+    "de": "Lokale Aufzeichnungen"
+  },
+  "本地审计与性能统计": {
+    "en": "Local audit and performance statistics",
+    "ja": "ローカル監査とパフォーマンス統計",
+    "pt-BR": "Auditoria local e estatísticas de desempenho",
+    "ru": "Локальный аудит и статистика производительности",
+    "de": "Lokale Protokollierung und Leistungsstatistik"
+  },
+  "仅在本机记录活动和性能数据。关闭后立即停止采集，保留已有记录。": {
+    "en": "Record activity and performance on this device only. Turning this off stops collection immediately and keeps existing records.",
+    "ja": "アクティビティとパフォーマンスをこのデバイスにのみ記録します。オフにすると収集はすぐに停止し、既存の記録は残ります。",
+    "pt-BR": "Registra atividades e desempenho apenas neste dispositivo. Ao desativar, a coleta para imediatamente e os registros existentes são mantidos.",
+    "ru": "Данные об активности и производительности хранятся только на этом устройстве. При отключении сбор сразу прекращается, а прежние записи сохраняются.",
+    "de": "Aktivitäts- und Leistungsdaten werden nur auf diesem Gerät erfasst. Beim Ausschalten endet die Erfassung sofort. Vorhandene Daten bleiben erhalten."
+  },
   "发送使用数据与诊断": {
     "en": "Send usage data and diagnostics",
     "ja": "使用状況と診断情報を送信",

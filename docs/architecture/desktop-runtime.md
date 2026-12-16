@@ -236,7 +236,16 @@ The bottom detail ActionDock `...` more menu (`history.actionbar_more` and legac
 
 ## Audit Log
 
-Open Audit Log from the Activity Rail. The view queries the service for local
+Settings → Diagnostics & Privacy exposes Local audit and performance statistics.
+It saves `audit.enabled` through the profile configuration API. The default is off.
+The live view creates the workspace on enable. On disable it cancels outstanding
+requests, drops cached results and removes the workspace and shortcut. A user
+viewing Audit Log returns to History. Late replies cannot update a new workspace.
+Resident roles follow profile changes. Helper notifies running Cue and Stack
+instances to reread the same setting. Disabled roles stop PID lease renewal.
+Remote resource telemetry has its own switches.
+
+When enabled, open Audit Log from the Activity Rail. The view queries the service for local
 trace details, related Action traces and collection availability. Workspace,
 timeline, and management labels follow the selected Desktop interface language.
 The sidebar keeps **Clipboard traces** and **System & diagnostics** visible
@@ -956,7 +965,7 @@ the Desktop view update path. It publishes simulated session, draft and busy
 timestamp changes before rendering. With provisioning held, it checks that the
 relay switch becomes disabled at the 120 ms threshold and keeps its bounds.
 
-The `audit-management` process case runs export, retention, cancel, clear, and restart assertions with a private service profile and its own deadline. The `data-binding` process case covers history, pair approval, send, and reconnect with its own service processes.
+The `audit-management` process case toggles live collection and runs export, retention, cancel, clear, and restart assertions with a private service profile and its own deadline. The `data-binding` process case covers history, pair approval, send, and reconnect with its own service processes.
 
 The `desktop_e2e` build tag imports mygo's opt-in automation plugin, assigns a unique application name and normally supplies the existing directory clipboard through the host Board seam. Untagged builds use the original system board and do not import automation. Ordinary native cases execute real desktop view actions against a production service and check directory-clipboard bytes. Those cases do not establish global key delivery, OS focus policy, system clipboard or cross-application paste.
 

@@ -28,7 +28,7 @@ func newFixtureDesktop(t *testing.T, page, theme string) *viewState {
 func openFixtureDesktop(t *testing.T, page string, data fixtures.Data) *Desktop {
 	t.Helper()
 	client := api.NewClientWithHandler(demoapi.New(data, ""))
-	desktop := NewDesktop(t.Context(), client)
+	desktop := NewDesktopWithAudit(t.Context(), client, true)
 	t.Cleanup(desktop.d.live.cancel)
 	desktop.SetInitialWorkspace(page, data.Layout, data.Selected)
 	desktop.SetPreferredLanguages([]string{"zh-CN"})

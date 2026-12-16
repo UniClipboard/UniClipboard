@@ -129,6 +129,9 @@ func measureAudit(ctx context.Context, binDir string, r *receipt) (err error) {
 		}
 	}
 	p.StripEnvKeys = append(p.StripEnvKeys, "GOGC", "GOMEMLIMIT", "GODEBUG", "GOMAXPROCS")
+	if err := p.EnableAudit(); err != nil {
+		return err
+	}
 	p.ExtraEnv = []string{"UNIC_RENDEZVOUS_URL=http://127.0.0.1:1"}
 	r.FixtureBytes, err = seedAudit(ctx, p.HomeDir)
 	if err != nil {

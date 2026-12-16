@@ -4,7 +4,6 @@ package resourcereport
 
 import (
 	"context"
-	"os"
 	"sync"
 	"time"
 
@@ -52,11 +51,12 @@ type Options struct {
 // executing OS probes or IPC. Ambiguous multi-switch, queue-overflow, or excess-spill cumulative
 // windows are silently discarded while re-anchoring baseline (Decision C1).
 type Reporter struct {
-	role     string
-	client   *api.Client
-	interval time.Duration
-	rootCtx  context.Context
-	nowFn    func() time.Time
+	registration Registration
+	role         string
+	client       *api.Client
+	interval     time.Duration
+	rootCtx      context.Context
+	nowFn        func() time.Time
 
 	notify     chan struct{}
 	sendCh     chan sendItem
@@ -101,14 +101,16 @@ func New(ctx context.Context, opts Options) *Reporter {
 	if nowFn == nil {
 		nowFn = time.Now
 	}
-	enabled := false
+	var enabled, auditEnabled bool
 	if opts.Settings != nil {
 		cfg := opts.Settings.Current()
+		auditEnabled = cfg.Audit.Enabled
 		enabled = cfg.Telemetry.Enabled && cfg.Telemetry.Metrics.Enabled
 	}
 	rctx, cancel := context.WithCancel(ctx)
 	now := nowFn()
 	r := &Reporter{
+
 		role:       opts.Role,
 		client:     api.NewClient(opts.Socket),
 		interval:   interval,
@@ -131,6 +133,7 @@ func New(ctx context.Context, opts Options) *Reporter {
 		r.sendCtx, r.sendCancel = context.WithCancel(rctx)
 		r.sampler.Prime()
 	}
+	r.registration.Set(rctx, r.client, r.role, auditEnabled)
 	go r.senderLoop()
 	go r.run(rctx)
 	return r
@@ -138,6 +141,12 @@ func New(ctx context.Context, opts Options) *Reporter {
 
 func (r *Reporter) now() time.Time {
 	return r.nowFn()
+}
+
+// ApplySettings keeps local PID registration independent from remote metrics.
+func (r *Reporter) ApplySettings(cfg config.Config) {
+	r.registration.Set(r.rootCtx, r.client, r.role, cfg.Audit.Enabled)
+	r.SetEnabled(cfg.Telemetry.Enabled && cfg.Telemetry.Metrics.Enabled)
 }
 
 // SetEnabled updates whether periodic and exit reporting is active.
@@ -394,25 +403,7 @@ func (r *Reporter) Close() {
 		defer cancel()
 		_ = r.client.SendResourceSample(ctx, *exitSample)
 	}
-	r.unregisterPerfPID()
-}
-
-func (r *Reporter) unregisterPerfPID() {
-	if r == nil || r.client == nil || r.role == "" {
-		return
-	}
-	reqCtx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
-	defer cancel()
-	_ = r.client.UnregisterAuditPerfProcess(reqCtx, r.role, os.Getpid())
-}
-
-func (r *Reporter) registerPerfPID(parent context.Context, pid int) {
-	if r == nil || r.client == nil || r.role == "" {
-		return
-	}
-	reqCtx, cancel := context.WithTimeout(parent, 500*time.Millisecond)
-	defer cancel()
-	_ = r.client.RegisterAuditPerfProcess(reqCtx, r.role, pid)
+	r.registration.Close()
 }
 
 func (r *Reporter) isEpochActive(epoch uint64) bool {
@@ -469,16 +460,10 @@ func (r *Reporter) run(ctx context.Context) {
 		arm(true)
 	}
 
-	r.registerPerfPID(ctx, os.Getpid())
-	perfKeepalive := time.NewTicker(30 * time.Second)
-	defer perfKeepalive.Stop()
-
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-perfKeepalive.C:
-			r.registerPerfPID(ctx, os.Getpid())
 		case <-r.notify:
 			events, overflow := r.popStateEvents()
 			r.mu.Lock()

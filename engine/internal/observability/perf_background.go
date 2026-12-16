@@ -53,18 +53,13 @@ func (b *perfBackground) add(e audit.PerfEntry, name string, demand bool) {
 	r.usage.record(e)
 }
 
-var (
-	perfDemandRoles   = map[string]bool{perfCue: true, perfStack: true}
-	perfResidentRoles = map[string]bool{perfService: true, perfHelper: true, perfPanel: true}
-)
-
 func (b *perfBackground) recordEntry(e audit.PerfEntry, frameKind string, summary *perfBackground, live bool, tick *perfUsage, residents *int) {
-	demand := perfDemandRoles[e.ID]
+	demand := e.ID == perfCue || e.ID == perfStack
 	if !e.Running || (demand || live) && !e.Sampled {
 		return
 	}
 	if !demand {
-		if frameKind != "tick" || !perfResidentRoles[e.ID] {
+		if frameKind != "tick" || (e.ID != perfService && e.ID != perfHelper && e.ID != perfPanel) {
 			return
 		}
 		*residents++

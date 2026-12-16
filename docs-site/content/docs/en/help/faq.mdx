@@ -13,7 +13,7 @@ No. v2 manages trust per device: devices are added via pairing codes and each on
 
 ## Where is data stored?
 
-Unic keeps history, configuration, and local logs in the [data directory](../reference/environment#default-data-directory). Desktop and CLI save received files under the system Downloads directory by default. Set `storage.inbox` to use a different directory. History stays on the device. Local audit logs are kept for 30 days by default and can be cleared from Desktop.
+Unic keeps history, configuration, and local logs in the [data directory](../reference/environment#default-data-directory). Desktop and CLI save received files under the system Downloads directory by default. Set `storage.inbox` to use a different directory. History stays on the device. Local audit is off by default. When enabled, records are kept for 30 days by default and can be cleared from Desktop.
 
 ## Does everything copied on one device sync to other devices?
 
@@ -68,4 +68,4 @@ Because Android only allows the active VPN app itself to call `VpnService.protec
 1. **Recommended on Android**: Add **Unic** to the VPN app's **per-app bypass / split-tunnel exclude list**.
 2. **Enable Bypass Private Network (exclude private LAN routes)**: In Clash or similar Android VPN/proxy apps, enable **Bypass Private Network / Bypass LAN** (excluding private LAN routes `192.168.0.0/16`, `10.0.0.0/8`, `172.16.0.0/12`), direct-route `*.ipn.dev`, `*.tailscale.com`, and `relay.uniclipboard.app`, and add them to `fake-ip-filter` if Fake-IP is enabled. Include the regional official Relay hostname if the client uses one.
 
-You can confirm the connection upgraded to **UDP direct** in the desktop [Audit Log](../core-features/audit-log). For full steps (including macOS Local Network privacy), see [Troubleshooting](./troubleshooting#slow-lan-sync-stuck-on-derp-relay-or-offline-with-clash--vpn-enabled).
+[Enable local audit](../core-features/audit-log), then resend an item. You can confirm the connection upgraded to **UDP direct** in the desktop [Audit Log](../core-features/audit-log). For full steps (including macOS Local Network privacy), see [Troubleshooting](./troubleshooting#slow-lan-sync-stuck-on-derp-relay-or-offline-with-clash--vpn-enabled).

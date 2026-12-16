@@ -13,9 +13,11 @@
 #   The normal background interval contains unicd, Helper and hidden Quick Panel, with Cue and Stack listed separately and GUI excluded.
 #   Stack has an independent PID and active OS CPU/memory sample, then zero current usage and retained peaks after exit.
 #   The lightweight background interval contains only unicd. A zero-sample reopen preserves the prior completed interval.
+#   Hot enable restores resident roles and already-running Cue and Stack without restarting unicd.
 # Forbidden:
 #   A missed short Cue or Stack, stale exited-process usage, GUI-contaminated background totals, hidden Quick Panel omission, ghost lightweight roles, or native-window claims.
 # Failure inventory:
+#   Disabled performance API still answers or a role misses the settings notification and cannot register on hot enable.
 #   First-only CPU baseline; expiry before the 5-second tick; delayed old-PID unregister; stale current values after exit; role samples projected outside their lifetime;
 #   GUI exit or reentry crossing a sample window; quick reopen replacing a completed interval; lightweight Helper or Quick Panel lingering; process or cleanup race;
 #   Time-axis reduction dropping Cue or Stack terminal zero samples and visually extending their active state; Stack included in resident totals or losing its on-demand attribution;

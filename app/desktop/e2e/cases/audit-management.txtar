@@ -3,10 +3,12 @@
 # Purpose: Verify Audit Log export, retention, clear confirmation, and receipt persistence through a real service.
 # Steps:
 #   Start an isolated service and submit a synthetic clipboard entry.
+#   Toggle local audit off and on in Diagnostics & Privacy without restarting Desktop or the service.
 #   In the Desktop view, choose Current trace and CSV in the export dialog and save the export.
 #   Set retention, cancel clear, and then confirm clear through the Desktop view.
 #   Restart the service and read the clear receipt and retention from the same profile.
 # Expected:
+#   The workspace and performance queries follow the switch. Telemetry stays off. No restart is requested.
 #   The CSV contains the selected trace and its step details. Cancel preserves the trace.
 #   Confirmed clear replaces the trace with its receipt. The receipt and seven-day retention survive restart.
 # Forbidden:

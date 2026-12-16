@@ -11,7 +11,7 @@ import (
 
 func TestAuditPluginPerfHostRegistrationAndQuery(t *testing.T) {
 	ctx := context.Background()
-	e, err := engine.New(ctx, engine.Options{DataDir: testDataDir(t)})
+	e, err := engine.New(ctx, engine.Options{Audit: &api.AuditOptions{Enabled: true}, DataDir: testDataDir(t)})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}

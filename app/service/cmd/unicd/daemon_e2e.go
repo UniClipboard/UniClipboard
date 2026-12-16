@@ -41,7 +41,7 @@ func configureDaemon(o *host.Options) error {
 		if err != nil || bytes <= 0 {
 			return &api.Error{Message: "invalid E2E audit disk capacity", Reason: "invalid_argument"}
 		}
-		o.Audit = &engineapi.AuditOptions{MaxDiskBytes: bytes}
+		o.Audit = &engineapi.AuditOptions{Enabled: true, MaxDiskBytes: bytes}
 	}
 	// A slow startup lets a test kill the launching CLI before readiness.
 	if ms, err := strconv.Atoi(os.Getenv("UNIC_E2E_START_DELAY_MS")); err == nil && ms > 0 {

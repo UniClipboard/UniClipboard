@@ -43,7 +43,7 @@ func TestLANDirectMixedRoutes(t *testing.T) {
 	a.artifactName, b.artifactName = "lan-route-sender", "lan-route-lan"
 	c.artifactName, d.artifactName = "lan-route-direct", "lan-route-relay"
 	cfg := func(lanEnabled bool) string {
-		return fmt.Sprintf("[telemetry]\nenabled=false\n[sync.lan_direct]\nenabled=%t\n[sync.relay]\nenabled=true\nurl=%q\n", lanEnabled, server.URL)
+		return fmt.Sprintf("[audit]\nenabled=true\n[telemetry]\nenabled=false\n[sync.lan_direct]\nenabled=%t\n[sync.relay]\nenabled=true\nurl=%q\n", lanEnabled, server.URL)
 	}
 	for i, h := range []*observabilityRun{a, b, c, d} {
 		h.startConfig(t, cfg(i < 2))

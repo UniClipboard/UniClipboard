@@ -166,7 +166,7 @@ func TestRunRemoteDoesNotSpinOnTerminalBaselineImageFailure(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_ = RunRemoteReady(ctx, client, board, ready, nil, nil, nil)
+		_ = RunRemoteReady(ctx, client, board, ready, nil, nil, nil, nil)
 	}()
 
 	time.Sleep(120 * time.Millisecond)
@@ -223,7 +223,7 @@ func TestRunRemoteRecoversFromTransientBaselineReadFailureWithoutSpinning(t *tes
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_ = RunRemoteReady(ctx, client, board, ready, nil, nil, nil)
+		_ = RunRemoteReady(ctx, client, board, ready, nil, nil, nil, nil)
 	}()
 
 	time.Sleep(110 * time.Millisecond)

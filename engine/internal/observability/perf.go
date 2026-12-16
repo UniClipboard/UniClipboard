@@ -150,18 +150,20 @@ func (d perfReading) failed() bool {
 	return d.snap.CPUStatus == procmetrics.StatusError && d.snap.MemoryStatus == procmetrics.StatusError
 }
 
-var perfRoleMap = map[string]string{
-	"gui":         perfGUI,
-	"helper":      perfHelper,
-	"tray":        perfHelper,
-	"quick_panel": perfPanel,
-	"quick-panel": perfPanel,
-	"cue":         perfCue,
-	"stack":       perfStack,
-}
-
 func perfRole(role string) string {
-	return perfRoleMap[strings.TrimSpace(role)]
+	switch strings.TrimSpace(role) {
+	case "gui":
+		return perfGUI
+	case "helper", "tray":
+		return perfHelper
+	case "quick_panel", "quick-panel":
+		return perfPanel
+	case "cue":
+		return perfCue
+	case "stack":
+		return perfStack
+	}
+	return ""
 }
 
 // Return the PID whose boundary still needs a reading, or zero on a no-op.

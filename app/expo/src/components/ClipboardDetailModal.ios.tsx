@@ -3,13 +3,15 @@ import { Modal, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   Easing,
+  FadeIn,
+  SlideInRight,
   cancelAnimation,
   interpolate,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
-import { scheduleOnRN } from 'react-native-worklets';
+import { isRNRuntime, scheduleOnRN } from 'react-native-worklets';
 import { ClipboardDetailPane } from './ClipboardDetailPane';
 import { ConnectedMessageToast } from './ConnectedMessageToast';
 import {
@@ -24,6 +26,8 @@ import type { ClipboardDetailModalProps } from './ClipboardDetailModal.types';
 const PUSH_MS = 380;
 const POP_MS = 260;
 const PUSH_EASING = Easing.bezier(0.2, 0.9, 0.1, 1);
+const PUSH_PAGE = SlideInRight.duration(PUSH_MS).easing(PUSH_EASING);
+const PUSH_DIM = FadeIn.duration(PUSH_MS).easing(PUSH_EASING);
 /** 左缘侧滑返回的起始热区宽度 */
 const EDGE_WIDTH = 28;
 
@@ -73,7 +77,7 @@ function DetailPushPage({ visible, onDismiss, c, item }: ClipboardDetailModalPro
     isShownRef.current = isShown;
   }, [isShown]);
 
-  const offset = useSharedValue(isShown ? 0 : width);
+  const offset = useSharedValue(0);
   const didCommitClose = useSharedValue(false);
 
   const clearExitTimer = useCallback(() => {
@@ -90,17 +94,17 @@ function DetailPushPage({ visible, onDismiss, c, item }: ClipboardDetailModalPro
     setRetainedItem(null);
   }, [clearExitTimer]);
 
-  // 1. 先确保视图挂载,再在挂载后的 effect 中启动入场动画,避免视图未挂上时动画已起跑导致卡在半途
+  // 挂载时由 entering 推入。清除上次退出位移，避免叠加两个位移。
   useEffect(() => {
     if (isShown && !mounted) {
       clearExitTimer();
       cancelAnimation(offset);
-      offset.value = width;
+      offset.value = 0;
       setMounted(true);
     }
-  }, [isShown, mounted, width, offset, clearExitTimer]);
+  }, [isShown, mounted, offset, clearExitTimer]);
 
-  // 2. 已挂载后响应打开/关闭转场;退场无论动画回调是否被中断都保证安全卸载
+  // 仅在退场中重新打开时需要回到原位。新挂载的位移已经为零。
   useEffect(() => {
     if (!mounted) return;
     clearExitTimer();
@@ -147,12 +151,16 @@ function DetailPushPage({ visible, onDismiss, c, item }: ClipboardDetailModalPro
       }
     });
 
-  const pageStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: offset.value }],
-    shadowOpacity: interpolate(offset.value, [0, width], [0.12, 0], 'clamp'),
-  }), [width]);
+  // React 会缓存并重放首次挂载样式。只在 UI 线程读取手势和退场中的位移。
+  const pageStyle = useAnimatedStyle(() => {
+    const x = isRNRuntime() ? 0 : offset.value;
+    return {
+      transform: [{ translateX: x }],
+      shadowOpacity: interpolate(x, [0, width], [0.12, 0], 'clamp'),
+    };
+  }, [width]);
   const dimStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(offset.value, [0, width], [0.12, 0], 'clamp'),
+    opacity: interpolate(isRNRuntime() ? 0 : offset.value, [0, width], [0.12, 0], 'clamp'),
   }), [width]);
 
   const page = shown ?? retainedItem;
@@ -160,9 +168,11 @@ function DetailPushPage({ visible, onDismiss, c, item }: ClipboardDetailModalPro
 
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents={isShown ? 'auto' : 'none'}>
-      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.dim, dimStyle]} />
+      <Animated.View entering={PUSH_DIM} pointerEvents="none" style={StyleSheet.absoluteFill}>
+        <Animated.View style={[styles.fill, styles.dim, dimStyle]} />
+      </Animated.View>
       <GestureDetector gesture={edgeSwipe}>
-        <Animated.View style={[styles.fill, styles.pageShadow, pageStyle]}>
+        <Animated.View entering={PUSH_PAGE} style={[styles.fill, styles.pageShadow, pageStyle]}>
           <ClipboardDetailPage c={c} item={page} onClose={onDismiss} />
           <ConnectedMessageToast
             bottomOffset={detailToolbarBottom(c.insets.bottom) + DETAIL_TOOLBAR_HEIGHT + 12}

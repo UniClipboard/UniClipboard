@@ -249,6 +249,33 @@ jobs:
           path: dist/npm/
           overwrite: true
           if-no-files-found: error
+  desktop_lock:
+    name: Lock Desktop to the accepted CLI
+    needs: [plan, resolve, build]
+    if: ${{ !cancelled() && inputs.version != '' && inputs.channel == 'alpha' && needs.plan.result == 'success' && needs.resolve.result == 'success' && (needs.build.result == 'success' || needs.resolve.outputs.staged == 'true') }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.plan.outputs.source_sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: joint-release-plan
+          path: dist/joint-plan
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.resolve.outputs.staged == 'true' && 'cli-npm-resumed' || 'cli-npm-candidate' }}
+          path: dist/desktop-cli
+      - env:
+          VERSION: ${{ inputs.version }}
+        run: python3 tools/release/joint.py "$VERSION" --metadata dist/joint-plan/products.toml --cli-manifest dist/desktop-cli/release-manifest.json --output dist/desktop-cli/products.toml --github-output "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: joint-desktop-cli
+          path: dist/desktop-cli/
+          overwrite: true
+          if-no-files-found: error
   desktop_build:
     name: Build and sign Desktop
     needs: [plan, desktop_lock]

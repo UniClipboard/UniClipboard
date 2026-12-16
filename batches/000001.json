@@ -1,0 +1,150 @@
+{
+  "id": "87e342bcbf05e5c2",
+  "source": "manual",
+  "reviewed_at": "2026-12-16T14:00:40Z",
+  "prs": [
+    {
+      "pr": 3282,
+      "head": "405482ba0f924518a1ca9cf2e4fcc7039a7e3c43",
+      "merged": "2026-12-16T07:57:47Z",
+      "runs": [
+        {
+          "id": 49748246197,
+          "attempt": 1,
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "pr": 3283,
+      "head": "ff76716d640ad183e84168f55a1ad2467d9aad03",
+      "merged": "2026-12-16T07:57:56Z",
+      "runs": [
+        {
+          "id": 49748261475,
+          "attempt": 1,
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "pr": 3284,
+      "head": "1ec4338216fc04747bf6cb06d9ec8060cbe14ff9",
+      "merged": "2026-12-16T07:58:07Z",
+      "runs": [
+        {
+          "id": 49748285935,
+          "attempt": 1,
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "pr": 3286,
+      "head": "cbbadf37139ba2808ccd86877111bac3f9cbf663",
+      "merged": "2026-12-16T09:14:03Z",
+      "runs": [
+        {
+          "id": 49760975126,
+          "attempt": 1,
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "pr": 3287,
+      "head": "e925d5288a4909ff52e32802f4261eacf09c2c0a",
+      "merged": "2026-12-16T09:21:20Z",
+      "runs": [
+        {
+          "id": 49762724995,
+          "attempt": 1,
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "pr": 3288,
+      "head": "3ffee1dd1fa455ea43338fbc623774df0ed3ad7f",
+      "merged": "2026-12-16T11:15:12Z",
+      "runs": [
+        {
+          "id": 49782292420,
+          "attempt": 1,
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "pr": 3285,
+      "head": "b6866e4fa7c688e246cec78b77b17732d97715b3",
+      "merged": "2026-12-16T11:35:28Z",
+      "runs": [
+        {
+          "id": 49756957198,
+          "attempt": 1,
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "pr": 3278,
+      "head": "4a6352e2af504e745297fecddd9288347b9bf8ce",
+      "merged": "2026-12-16T11:36:17Z",
+      "runs": [
+        {
+          "id": 49719066432,
+          "attempt": 1,
+          "result": "failure"
+        }
+      ]
+    },
+    {
+      "pr": 3290,
+      "head": "2c1411be4d0f0092e8b301172116565029aa856c",
+      "merged": "2026-12-16T13:11:30Z",
+      "runs": [
+        {
+          "id": 49789878270,
+          "attempt": 1,
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "pr": 3292,
+      "head": "b2e1d802fbbc45301da523a401765c345aa69c97",
+      "merged": "2026-12-16T13:50:25Z",
+      "runs": [
+        {
+          "id": 49807972550,
+          "attempt": 1,
+          "result": "success"
+        }
+      ]
+    }
+  ],
+  "findings": [
+    {
+      "pr": 3287,
+      "run": 49762724995,
+      "attempt": 1,
+      "job": "codeql / Analyze (go)",
+      "kind": "optimization",
+      "evidence": "PRs 3286 and 3287 changed DevLoop action references and documentation. Both ran all five CodeQL language jobs for 1,437 combined runner seconds. The unknown-extension fallback in codeql_languages selects every language on workflow YAML.",
+      "change": "Evaluate a narrow rule for verified DevLoop reference-only updates. Keep workflow validation, retain full scanning for unknown changes or mixed inputs, and preserve default-branch and scheduled scans. Check the intended security policy before changing coverage.",
+      "verify": "Replay both reference-only diffs and a mixed source plus workflow diff. Compare runner seconds separately from elapsed time and verify the fallback still selects all languages."
+    },
+    {
+      "pr": 3290,
+      "run": 49789878270,
+      "attempt": 1,
+      "job": "Go race tests",
+      "kind": "optimization",
+      "evidence": "Eight Desktop files changed alongside docs/architecture/desktop-runtime.md. The proposed desktop_race_only rule in PR 3293 still selects the whole module for this combination. The original race job took 742 seconds.",
+      "change": "Consider allowing reviewed architecture Markdown alongside Desktop paths when selecting the race scope. Keep documentation checks and Desktop smoke. Retain the full module for any shared source or build input.",
+      "verify": "Replay PR 3290 against the proposed classifier and also add an Engine path. Verify that only the first case scopes race tests and both cases preserve UI and documentation checks."
+    }
+  ],
+  "issue": "https://github.com/UniClipboard/UniClipboard/issues/3295"
+}

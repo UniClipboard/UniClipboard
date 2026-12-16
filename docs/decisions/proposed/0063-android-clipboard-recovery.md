@@ -13,12 +13,35 @@ Copying locally, opening Unic, returning to the previous app and copying
 again on Windows restored paste. This sequence does not isolate which step
 was necessary.
 
-To reproduce, enable automatic text application and Shizuku background
-access on a paired test phone. Verify an ordinary transfer with Unic in
-the background. Clear the primary clip with a fixture while unlocked.
-Copy a unique marker on Windows. Check the sender's receipt and paste into
-an unrelated Android editor before opening Unic to check history. Repeat
-after reboot and with delivery during lock.
+Use a paired Android 17 test phone and synthetic text only. The stock
+Android fixture cannot clear the clipboard. In a local test copy of
+[ClipboardFixture.java](../../../app/expo/e2e/fixtures/android-clipboard/ClipboardFixture.java),
+add this tap handler immediately after `setContentView(status);` in `onCreate`.
+
+```java
+status.setOnClickListener(v -> {
+    getSystemService(ClipboardManager.class).clearPrimaryClip();
+    finish();
+});
+```
+
+Build and install the fixture from the repository root.
+
+```sh
+out=$(mktemp -d)
+bash app/expo/e2e/fixtures/android-clipboard/build.sh "$out"
+adb install "$out/ClipboardFixture.apk"
+```
+
+1. Enable automatic text application and Shizuku background access. With
+   Unic in the background and the phone unlocked, copy a marker on Windows.
+2. Run `adb shell am start -n app.uniclipboard.e2e.clipboard/.ClipboardFixture`.
+   Stop if the fixture does not show the marker. Tap it once to clear the
+   primary clip and close the fixture. Reopen it with the same command.
+   Expect `Clipboard: (empty)`. This alone cannot rule out a denied read.
+3. Copy a different marker on Windows. Check the sender's receipt and paste
+   into an unrelated Android editor before opening Unic to check history.
+   Repeat after reboot and with delivery during lock.
 
 ## Failure path
 

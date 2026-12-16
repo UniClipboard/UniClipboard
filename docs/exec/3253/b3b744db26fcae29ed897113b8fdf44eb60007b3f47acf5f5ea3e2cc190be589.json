@@ -1,0 +1,12 @@
+{
+  "issue": 3253,
+  "gate": 1,
+  "head": "0803268439939d93510303b120b4884c461daa92",
+  "base": "0803268439939d93510303b120b4884c461daa92",
+  "result": "passed",
+  "time": "2026-12-16T00:09:00Z",
+  "environment": "UniClipboard/UniClipboard main, planning revision 2",
+  "harness": "DevLoop L3 human plan review",
+  "execution": "Explicit human approval of the five-step plan only. Stable 11486994 lacks Fedora 45 targets. Alpha 11495114 includes both targets. No installation or upgrade verified.",
+  "plan": "Compare Fedora 45 metadata, builds and release versions for Stable and Alpha. Diagnose the missing Stable targets while preserving Fedora 44 and channel isolation. Design the smallest fix, preferring COPR project configuration. Change protected release code only for a confirmed repository defect. Verify package availability, fresh installation and upgrades on x86_64 and aarch64, retaining build links, installed versions and reproducible evidence. Run applicable documentation checks, independent verification, PR preflight and CI. Preserve first failures. No publication, release, device use, schedule changes or manual merge. Record unauthorized checks as NOT_RUN."
+}

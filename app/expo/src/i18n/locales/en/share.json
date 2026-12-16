@@ -54,6 +54,8 @@
     "selectedCount": "{{count}} selected",
     "tapToSendHint": "Tap to send · Hold to select",
     "availableSummary": "{{available}}/{{total}} ready",
+    "attemptTitle": "Try sending ({{count}})",
+    "knownAvailableHint": "Known available: {{count}}",
     "allAvailableTitle": "All ready devices ({{count}})",
     "allAvailableHint": "Direct first, relay when offline",
     "connectedOnlyHint": "Send to connected devices",

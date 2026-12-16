@@ -54,6 +54,8 @@
     "selectedCount": "{{count}} ausgewählt",
     "tapToSendHint": "Tippen zum Senden · Gedrückt halten zum Auswählen",
     "availableSummary": "{{available}}/{{total}} bereit",
+    "attemptTitle": "Sendeversuch ({{count}})",
+    "knownAvailableHint": "Bestätigt verfügbar: {{count}}",
     "allAvailableTitle": "Alle bereiten Geräte ({{count}})",
     "allAvailableHint": "Direktverbindung bevorzugt, bei Offline-Status über Relay",
     "connectedOnlyHint": "An verbundene Geräte senden",

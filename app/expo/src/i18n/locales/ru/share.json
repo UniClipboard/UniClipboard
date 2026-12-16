@@ -54,6 +54,8 @@
     "selectedCount": "Выбрано: {{count}}",
     "tapToSendHint": "Нажмите — отправить · Удерживайте — выбрать",
     "availableSummary": "Готово {{available}}/{{total}}",
+    "attemptTitle": "Попытка отправки ({{count}})",
+    "knownAvailableHint": "Доступно устройств: {{count}}",
     "allAvailableTitle": "Все доступные ({{count}})",
     "allAvailableHint": "Сначала напрямую, затем через ретранслятор",
     "connectedOnlyHint": "Отправить на подключённые устройства",

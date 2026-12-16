@@ -36,6 +36,11 @@ export function operationDeviceIds(devices: EngineDevice[]) {
 export function useSendDevices(visible: boolean) {
   const devices = useEngineStore((state) => state.devices);
   const allowCloud = useEngineStore((state) => outboundCloud(state.snapshot));
+  const allowLanDirect = useEngineStore(({ snapshot }) => {
+    const sync = snapshot?.settings.value.sync;
+    const policy = sync?.transport_policy;
+    return policy?.enabled ? policy.lan_direct : Boolean(sync?.lan_direct?.enabled);
+  });
   const [selection, setSelection] = useState<string[]>([]);
   const [multiSelect, setMultiSelect] = useState(false);
   const [ranking, setRanking] = useState(() => ({ visible, counts: getSendDeviceUsage() }));
@@ -53,21 +58,40 @@ export function useSendDevices(visible: boolean) {
     [devices, ranking.counts],
   );
 
-  const { availableDevices, broadcastHint } = useMemo(() => {
+  const { availableIds, broadcastIds, broadcastTitle, broadcastHint } = useMemo(() => {
+    const availableIds: string[] = [];
+    const attempts: string[] | undefined = allowLanDirect && !allowCloud ? [] : undefined;
     let hasRelayTarget = false;
-    const availableDevices = trustedDevices.filter((device) => {
+    for (const device of trustedDevices) {
       const route = estimatedSendRoute(device, allowCloud);
+      if (route) availableIds.push(device.id);
       if (route === "relay") hasRelayTarget = true;
-      return Boolean(route);
-    });
+      // Preserve the previous broadcast scope for Engine LAN admission.
+      // A ready relay binding says nothing about LAN reachability.
+      if (attempts && (route || hasRelayRoute(device))) attempts.push(device.id);
+    }
+    const broadcastIds = attempts ?? availableIds;
+    if (broadcastIds.length > availableIds.length) {
+      return {
+        availableIds,
+        broadcastIds,
+        broadcastTitle: "share:send.attemptTitle",
+        broadcastHint: "share:send.knownAvailableHint",
+      } as const;
+    }
     const broadcastHint =
-      availableDevices.length === 0
+      availableIds.length === 0
         ? "share:send.noAvailableHint"
         : hasRelayTarget
           ? "share:send.allAvailableHint"
           : "share:send.connectedOnlyHint";
-    return { availableDevices, broadcastHint } as const;
-  }, [trustedDevices, allowCloud]);
+    return {
+      availableIds,
+      broadcastIds,
+      broadcastTitle: "share:send.allAvailableTitle",
+      broadcastHint,
+    } as const;
+  }, [trustedDevices, allowCloud, allowLanDirect]);
 
   const selectedDeviceIds = useMemo(
     () => selection.filter((id) => trustedDevices.some((device) => device.id === id)),
@@ -112,7 +136,9 @@ export function useSendDevices(visible: boolean) {
 
   return {
     trustedDevices,
-    availableDevices,
+    availableIds,
+    broadcastIds,
+    broadcastTitle,
     allowCloud,
     broadcastHint,
     selectedDeviceIds,

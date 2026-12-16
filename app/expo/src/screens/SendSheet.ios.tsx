@@ -86,7 +86,9 @@ export function SendSheet({
 
   const {
     trustedDevices,
-    availableDevices,
+    availableIds,
+    broadcastIds,
+    broadcastTitle,
     allowCloud,
     broadcastHint,
     selectedDeviceIds,
@@ -280,12 +282,8 @@ export function SendSheet({
         ? `${t('home:detail.sendTo')} ${firstName}`
         : t('share:send.sendToCount', { count: targets.length });
 
-    const routes = new Set(
-      targets
-        .map((d) => estimatedSendRoute(d, allowCloud))
-        .filter(Boolean),
-    );
-    const route = routes.size === 1 ? Array.from(routes)[0] : routes.size > 1 ? 'hybrid' : '';
+    const routes = new Set(targets.map((d) => estimatedSendRoute(d, allowCloud)));
+    const route = routes.has('') ? '' : routes.size === 1 ? Array.from(routes)[0] : 'hybrid';
     const { contentKind, contentTitle } = buildContentSummary();
 
     lastLiveActivitySig.current = `sending|0|${targetSummary}|0|0|${route}`;
@@ -310,7 +308,7 @@ export function SendSheet({
     }
     if (!sendSession || sendSession.closed || composeSubmitting) return;
     setComposeSubmitting(true);
-    const effectiveIds = targetIds.length > 0 ? targetIds : availableDevices.map((d) => d.id);
+    const effectiveIds = targetIds.length > 0 ? targetIds : availableIds;
     if (effectiveIds.length > 0) {
       startLiveActivityImmediately(effectiveIds);
     }
@@ -601,7 +599,7 @@ export function SendSheet({
                     <Text style={[styles.sectionLabel, { color: secondaryLabel }]}>
                       {trustedDevices.length > 0
                         ? `${t('share:send.devices')} (${t('share:send.availableSummary', {
-                            available: availableDevices.length,
+                            available: availableIds.length,
                             total: trustedDevices.length,
                           })})`
                         : t('share:send.devices')}
@@ -788,29 +786,29 @@ export function SendSheet({
                         style={[styles.broadcastTitle, { color: labelColor }]}
                         numberOfLines={1}
                       >
-                        {t('share:send.allAvailableTitle', { count: availableDevices.length })}
+                        {t(broadcastTitle, { count: broadcastIds.length })}
                       </Text>
                       <Text
                         style={[styles.broadcastSub, { color: secondaryLabel }]}
                         numberOfLines={1}
                       >
-                        {t(broadcastHint)}
+                        {t(broadcastHint, { count: availableIds.length })}
                       </Text>
                     </View>
                     <Pressable
                       testID="send-all-available"
                       disabled={
-                        availableDevices.length === 0 ||
+                        broadcastIds.length === 0 ||
                         isSending ||
                         (!targetItem && !draftText.trim())
                       }
-                      onPress={() => handleDirectSend(availableDevices.map((d) => d.id))}
+                      onPress={() => handleDirectSend(broadcastIds)}
                       style={({ pressed }) => [
                         styles.broadcastBtn,
                         {
                           backgroundColor: accentInk,
                           opacity:
-                            availableDevices.length === 0 ||
+                            broadcastIds.length === 0 ||
                             isSending ||
                             (!targetItem && !draftText.trim())
                               ? 0.35

@@ -71,7 +71,9 @@ export function SendSheet({
 
   const {
     trustedDevices,
-    availableDevices,
+    availableIds,
+    broadcastIds,
+    broadcastTitle,
     allowCloud,
     broadcastHint,
     selectedDeviceIds,
@@ -395,7 +397,7 @@ export function SendSheet({
             <Text style={[styles.sectionLabel, { color: colors.accent }]}>
               {t("share:send.devices")} ·{" "}
               {t("share:send.availableSummary", {
-                available: availableDevices.length,
+                available: availableIds.length,
                 total: trustedDevices.length,
               })}
             </Text>
@@ -442,27 +444,27 @@ export function SendSheet({
                 style={{ color: colors.textPrimary, fontWeight: "600", fontSize: 13.5 }}
                 numberOfLines={1}
               >
-                {t("share:send.allAvailableTitle", { count: availableDevices.length })}
+                {t(broadcastTitle, { count: broadcastIds.length })}
               </Text>
               <Text style={{ color: colors.textSecondary, fontSize: 11.5 }} numberOfLines={1}>
-                {t(broadcastHint)}
+                {t(broadcastHint, { count: availableIds.length })}
               </Text>
             </View>
             <Pressable
               testID="send-all-available"
               disabled={
-                availableDevices.length === 0 ||
+                broadcastIds.length === 0 ||
                 isSending ||
                 (!targetItem && !draftText.trim())
               }
-              onPress={() => handleDirectSend(availableDevices.map((d) => d.id))}
+              onPress={() => handleDirectSend(broadcastIds)}
               android_ripple={{ color: colors.fillTertiary as string }}
               style={[
                 styles.broadcastBtn,
                 {
                   backgroundColor: colors.accentContainer,
                   opacity:
-                    availableDevices.length === 0 ||
+                    broadcastIds.length === 0 ||
                     isSending ||
                     (!targetItem && !draftText.trim())
                       ? 0.42

@@ -87,6 +87,7 @@ func (b *PeerBackend) enqueueSharedRelay(ctx context.Context, h DispatchReporter
 }
 
 func (batch *relaySharedBatch) arrive(ctx context.Context, target *peerTarget) relaySharedResult {
+	span := batch.backend.s.Relay.Load().Quality(target.relay.route.RelayOrigin).Start()
 	batch.mu.Lock()
 	batch.members = append(batch.members, relaySharedMember{target: target, ctx: ctx})
 	ready := len(batch.members) == batch.size
@@ -101,7 +102,11 @@ func (batch *relaySharedBatch) arrive(ctx context.Context, target *peerTarget) r
 	}
 	select {
 	case <-batch.done:
-		return batch.results[target.key.ID]
+		res := batch.results[target.key.ID]
+		if res.handled {
+			span.End("store", relayclient.Result(res.err), target.view.Set.Total)
+		}
+		return res
 	case <-ctx.Done():
 		return relaySharedResult{}
 	}

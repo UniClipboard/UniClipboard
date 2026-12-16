@@ -116,6 +116,8 @@ func (g *generation) recordSync(r syncdiag.Record) {
 		g.inst.syncTimes[name].Record(ctx, d.Seconds(), metric.WithAttributes(attrs...))
 	}
 	switch r.Kind {
+	case "relay":
+		g.inst.relay.record(r)
 	case "connection":
 		attrs := []attribute.KeyValue{a("phase", r.Phase), a("direction", r.Direction), a("result", r.Result)}
 		count("connection.attempts", 1, attrs...)

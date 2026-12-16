@@ -26,6 +26,7 @@ import (
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/identity"
 	"github.com/uniclipboard/unic/internal/store"
+	"github.com/uniclipboard/unic/internal/syncdiag"
 	"github.com/uniclipboard/unic/plugin"
 	"github.com/uniclipboard/unic/sourceapp"
 )
@@ -34,6 +35,7 @@ const receiveProgressEventMinInterval = 200 * time.Millisecond
 
 // Receipt is an entry of the received inbox; it holds a reference on its content.
 type Receipt struct {
+	quality syncdiag.RelaySpan
 	api.ReceivedContent
 	ContentObj          *content.Object
 	Backend             api.PluginID
@@ -84,6 +86,7 @@ type ReceivePart struct {
 }
 
 type relayReceiveCommit struct {
+	quality   syncdiag.RelaySpan
 	route     *Route
 	signature string
 	auditGen  int64
@@ -413,7 +416,7 @@ func (s *Service) ReceiptForApplyLocked(req api.ApplyRequest) (*clipboard.Applie
 			return nil, fault.New(api.CodeConflict, "a newer send from this device takes precedence")
 		}
 		rec := rc
-		return &clipboard.AppliedReceipt{
+		receipt := &clipboard.AppliedReceipt{
 			ID:           rec.ReceiptID,
 			Content:      rec.ContentObj,
 			Backend:      rec.Backend,
@@ -426,7 +429,11 @@ func (s *Service) ReceiptForApplyLocked(req api.ApplyRequest) (*clipboard.Applie
 			TraceCtx:     rec.TraceCtx,
 			SetState:     func(st api.ApplyState) { rec.ApplyState = st },
 			Opaque:       rec,
-		}, nil
+		}
+		if req.Automatic {
+			receipt.Relay = rec.quality
+		}
+		return receipt, nil
 	}
 	return nil, fault.New(api.CodeNotFound, "no such received content (it may have expired)")
 }

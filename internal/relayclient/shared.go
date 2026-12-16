@@ -42,7 +42,8 @@ func sharedTransfersPath(mailboxID string) string {
 	return "/v1/relay/mailboxes/" + mailboxID + "/shared-transfers"
 }
 
-func (c *Client) CreateSharedTransfer(ctx context.Context, deliveries []SharedDelivery) (CreateTransferResponse, error) {
+func (c *Client) CreateSharedTransfer(ctx context.Context, deliveries []SharedDelivery) (_ CreateTransferResponse, err error) {
+	defer c.measure("create", 0)(&err)
 	if len(deliveries) < 2 || len(deliveries) > relaycrypto.MaxSharedRecipients {
 		return CreateTransferResponse{}, &Error{Code: "invalid_argument"}
 	}
@@ -65,20 +66,21 @@ func (c *Client) UploadSharedChunk(ctx context.Context, anchor SharedDelivery, i
 	if err := c.putChunk(ctx, base, anchor.DeliveryToken, index, ciphertext, grant); err != nil {
 		return err
 	}
-	return retryShared(ctx, func() error {
+	return c.retryShared(ctx, func() error {
 		return c.commitChunk(ctx, base, anchor.DeliveryToken, index)
 	})
 }
 
 func (c *Client) WithdrawSharedDelivery(ctx context.Context, mailboxID, token, transferID string) error {
-	return retryShared(ctx, func() error {
+	return c.retryShared(ctx, func() error {
 		return c.deleteTransferAsSender(ctx, mailboxID, token, transferID, sharedCancelHeader)
 	})
 }
 
 // PublishSharedTransfer returns the latest confirmed outcomes even if publication
 // is still pending. Replaying the frozen request never creates another upload.
-func (c *Client) PublishSharedTransfer(ctx context.Context, anchor SharedDelivery, exclude []string) (SharedPublishResult, error) {
+func (c *Client) PublishSharedTransfer(ctx context.Context, anchor SharedDelivery, exclude []string) (_ SharedPublishResult, retErr error) {
+	defer c.measure("publish", 0)(&retErr)
 	path := sharedTransfersPath(anchor.MailboxID) + "/" + anchor.Envelope.TransferID + "/publish"
 	body, err := json.Marshal(struct {
 		Exclude []string `json:"exclude"`
@@ -92,6 +94,7 @@ func (c *Client) PublishSharedTransfer(ctx context.Context, anchor SharedDeliver
 			timer := time.NewTimer(delay)
 			select {
 			case <-timer.C:
+				c.quality.Start().End("retry", "succeeded", 0)
 			case <-ctx.Done():
 				timer.Stop()
 				return confirmed, ctx.Err()
@@ -115,12 +118,13 @@ func (c *Client) postShared(ctx context.Context, path, token string, value, out 
 		return &Error{Code: "invalid_argument"}
 	}
 	// Retry the same bytes after an uncertain create response.
-	return retryShared(ctx, func() error { return c.postSharedOnce(ctx, path, token, body, out) })
+	return c.retryShared(ctx, func() error { return c.postSharedOnce(ctx, path, token, body, out) })
 }
 
-func retryShared(ctx context.Context, request func() error) error {
+func (c *Client) retryShared(ctx context.Context, request func() error) error {
 	err := request()
 	if canRetryShared(ctx, err) {
+		c.quality.Start().End("retry", "succeeded", 0)
 		return request()
 	}
 	return err

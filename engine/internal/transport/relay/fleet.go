@@ -12,10 +12,12 @@ import (
 	"github.com/uniclipboard/unic/internal/identity"
 	"github.com/uniclipboard/unic/internal/relayclient"
 	"github.com/uniclipboard/unic/internal/relaycrypto"
+	"github.com/uniclipboard/unic/internal/syncdiag"
 )
 
 // Config describes one connection lifetime. An explicit URL disables discovery.
 type Config struct {
+	Observer       syncdiag.RelayObserver
 	URL, AccessKey string
 	Limit          int64
 	Auth           api.RelayAuthProvider
@@ -25,6 +27,30 @@ type Config struct {
 	Routes         *Routes
 	Receiver       Receiver
 	Log            *slog.Logger
+}
+
+func (c Config) quality(origin string) syncdiag.Relay {
+	return syncdiag.Relay{Observer: c.Observer, Node: relayclient.Node(origin, strings.TrimSpace(c.URL) == "")}
+}
+
+func (f *Fleet) Quality(origin string) syncdiag.Relay {
+	if f == nil {
+		return syncdiag.Relay{}
+	}
+	return f.cfg.quality(origin)
+}
+
+func (f *Fleet) ensure(ctx context.Context, origin string) bool {
+	span := f.Quality(origin).Start()
+	ok := f.official.EnsureRelayOrigin(ctx, origin)
+	result := "auth"
+	if ok {
+		result = "succeeded"
+	} else if ctx.Err() != nil {
+		result = relayclient.Result(ctx.Err())
+	}
+	span.End("credential", result, 0)
+	return ok
 }
 
 func (c Config) dial(origin, key string) (*relayclient.Client, error) {
@@ -37,6 +63,7 @@ func (c Config) dial(origin, key string) (*relayclient.Client, error) {
 	if c.Configure != nil {
 		c.Configure(&cfg)
 	}
+	cfg.Quality = c.quality(origin)
 	return relayclient.New(cfg)
 }
 
@@ -179,7 +206,19 @@ func (f *Fleet) Directory(ctx context.Context, refresh bool) (string, []string, 
 	if f == nil || f.official == nil {
 		return "", nil, false
 	}
-	return f.official.RelayDirectory(ctx, refresh)
+	if !refresh {
+		return f.official.RelayDirectory(ctx, false)
+	}
+	span := f.Quality("").Start()
+	origin, trusted, ok := f.official.RelayDirectory(ctx, true)
+	result := "succeeded"
+	if ctx.Err() != nil {
+		result = relayclient.Result(ctx.Err())
+	} else if !ok || len(trusted) == 0 {
+		result = "failed"
+	}
+	span.End("directory", result, 0)
+	return origin, trusted, ok
 }
 
 func (f *Fleet) preferred(recommended string, trusted []string) string {
@@ -263,7 +302,7 @@ func (f *Fleet) reconcileOrigin(ctx context.Context, origin string, deadline int
 		return
 	}
 	if allowed {
-		f.official.EnsureRelayOrigin(ctx, origin)
+		f.ensure(ctx, origin)
 	} else if deadline != 0 && trusted != nil {
 		f.official.EnsureDrainingRelayOrigin(ctx, origin)
 	}

@@ -1,0 +1,442 @@
+{
+  "uid": "unic-relay",
+  "title": "Cloud Relay quality",
+  "schemaVersion": 39,
+  "timezone": "browser",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "refresh": "1m",
+  "templating": {
+    "list": [
+      {
+        "type": "datasource",
+        "name": "source",
+        "query": "prometheus"
+      },
+      {
+        "name": "node",
+        "label": "Node",
+        "type": "custom",
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "query": "global,cn,unknown,self_hosted",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      },
+      {
+        "name": "platform",
+        "label": "Platform",
+        "type": "custom",
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "query": "darwin,windows,linux,ios,android",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      },
+      {
+        "name": "size_class",
+        "label": "Size Class",
+        "type": "custom",
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "query": "empty,le_64k,le_1m,le_16m,gt_16m",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Storage attempts · 10 min",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$source"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (node, platform) (increase(unic_relay_operations_total{node=~\"$node\",platform=~\"$platform\",size_class=~\"$size_class\",phase=~\"store\",result!~\"cancelled|discarded|deferred\"}[10m]))",
+          "legendFormat": "{{node}} · {{platform}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Storage success and timeout",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$source"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(sum by (node, platform) (increase(unic_relay_operations_total{node=~\"$node\",platform=~\"$platform\",size_class=~\"$size_class\",phase=~\"store\",result=\"succeeded\"}[10m])) or 0 * sum by (node, platform) (increase(unic_relay_operations_total{node=~\"$node\",platform=~\"$platform\",size_class=~\"$size_class\",phase=~\"store\",result!~\"cancelled|discarded|deferred\"}[10m]))) / (sum by (node, platform) (increase(unic_relay_operations_total{node=~\"$node\",platform=~\"$platform\",size_class=~\"$size_class\",phase=~\"store\",result!~\"cancelled|discarded|deferred\"}[10m])) > 0)",
+          "legendFormat": "succeeded · {{node}} · {{platform}}"
+        },
+        {
+          "refId": "B",
+          "expr": "(sum by (node, platform) (increase(unic_relay_operations_total{node=~\"$node\",platform=~\"$platform\",size_class=~\"$size_class\",phase=~\"store\",result=\"timeout\"}[10m])) or 0 * sum by (node, platform) (increase(unic_relay_operations_total{node=~\"$node\",platform=~\"$platform\",size_class=~\"$size_class\",phase=~\"store\",result!~\"cancelled|discarded|deferred\"}[10m]))) / (sum by (node, platform) (increase(unic_relay_operations_total{node=~\"$node\",platform=~\"$platform\",size_class=~\"$size_class\",phase=~\"store\",result!~\"cancelled|discarded|deferred\"}[10m])) > 0)",
+          "legendFormat": "timeout · {{node}} · {{platform}}"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Receiver commits and outcomes · 10 min",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$source"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (node, platform, result) (increase(unic_relay_operations_total{node=~\"$node\",platform=~\"$platform\",size_class=~\"$size_class\",phase=~\"receive\"}[10m]))",
+          "legendFormat": "{{node}} · {{platform}} · {{result}}"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Automatic clipboard writes · all sizes",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$source"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (node, platform, result) (increase(unic_relay_operations_total{node=~\"$node\",platform=~\"$platform\",phase=~\"apply\"}[10m]))",
+          "legendFormat": "{{node}} · {{platform}} · {{result}}"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Storage and receive · successful latency",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$source"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.5, sum by (node, platform, phase, le) (rate(unic_relay_duration_seconds_bucket{node=~\"$node\",platform=~\"$platform\",size_class=~\"$size_class\",phase=~\"store|receive\"}[10m])))",
+          "legendFormat": "P50 · {{node}} · {{platform}} · {{phase}}"
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.95, sum by (node, platform, phase, le) (rate(unic_relay_duration_seconds_bucket{node=~\"$node\",platform=~\"$platform\",size_class=~\"$size_class\",phase=~\"store|receive\"}[10m])))",
+          "legendFormat": "P95 · {{node}} · {{platform}} · {{phase}}"
+        },
+        {
+          "refId": "C",
+          "expr": "histogram_quantile(0.99, sum by (node, platform, phase, le) (rate(unic_relay_duration_seconds_bucket{node=~\"$node\",platform=~\"$platform\",size_class=~\"$size_class\",phase=~\"store|receive\"}[10m])))",
+          "legendFormat": "P99 · {{node}} · {{platform}} · {{phase}}"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Send stages · successful latency",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$source"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.5, sum by (node, platform, phase, le) (rate(unic_relay_duration_seconds_bucket{node=~\"$node\",platform=~\"$platform\",size_class=~\"$size_class\",phase=~\"queue|inline|direct|create|grant|upload|commit|publish\"}[10m])))",
+          "legendFormat": "P50 · {{node}} · {{platform}} · {{phase}}"
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.95, sum by (node, platform, phase, le) (rate(unic_relay_duration_seconds_bucket{node=~\"$node\",platform=~\"$platform\",size_class=~\"$size_class\",phase=~\"queue|inline|direct|create|grant|upload|commit|publish\"}[10m])))",
+          "legendFormat": "P95 · {{node}} · {{platform}} · {{phase}}"
+        },
+        {
+          "refId": "C",
+          "expr": "histogram_quantile(0.99, sum by (node, platform, phase, le) (rate(unic_relay_duration_seconds_bucket{node=~\"$node\",platform=~\"$platform\",size_class=~\"$size_class\",phase=~\"queue|inline|direct|create|grant|upload|commit|publish\"}[10m])))",
+          "legendFormat": "P99 · {{node}} · {{platform}} · {{phase}}"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "Receive and write stages · successful latency",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$source"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.5, sum by (node, platform, phase, le) (rate(unic_relay_duration_seconds_bucket{node=~\"$node\",platform=~\"$platform\",size_class=~\"$size_class\",phase=~\"download|decrypt|apply\"}[10m])))",
+          "legendFormat": "P50 · {{node}} · {{platform}} · {{phase}}"
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.95, sum by (node, platform, phase, le) (rate(unic_relay_duration_seconds_bucket{node=~\"$node\",platform=~\"$platform\",size_class=~\"$size_class\",phase=~\"download|decrypt|apply\"}[10m])))",
+          "legendFormat": "P95 · {{node}} · {{platform}} · {{phase}}"
+        },
+        {
+          "refId": "C",
+          "expr": "histogram_quantile(0.99, sum by (node, platform, phase, le) (rate(unic_relay_duration_seconds_bucket{node=~\"$node\",platform=~\"$platform\",size_class=~\"$size_class\",phase=~\"download|decrypt|apply\"}[10m])))",
+          "legendFormat": "P99 · {{node}} · {{platform}} · {{phase}}"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "Discovery, access and WebSocket · successful latency",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$source"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.5, sum by (node, platform, phase, le) (rate(unic_relay_duration_seconds_bucket{node=~\"$node\",platform=~\"$platform\",size_class=~\"$size_class\",phase=~\"credential|directory|refresh|connect\"}[10m])))",
+          "legendFormat": "P50 · {{node}} · {{platform}} · {{phase}}"
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.95, sum by (node, platform, phase, le) (rate(unic_relay_duration_seconds_bucket{node=~\"$node\",platform=~\"$platform\",size_class=~\"$size_class\",phase=~\"credential|directory|refresh|connect\"}[10m])))",
+          "legendFormat": "P95 · {{node}} · {{platform}} · {{phase}}"
+        },
+        {
+          "refId": "C",
+          "expr": "histogram_quantile(0.99, sum by (node, platform, phase, le) (rate(unic_relay_duration_seconds_bucket{node=~\"$node\",platform=~\"$platform\",size_class=~\"$size_class\",phase=~\"credential|directory|refresh|connect\"}[10m])))",
+          "legendFormat": "P99 · {{node}} · {{platform}} · {{phase}}"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "title": "Transfer speed · median",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 32,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$source"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Bps"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.5, sum by (node, platform, phase, le) (rate(unic_relay_bytes_per_second_bucket{node=~\"$node\",platform=~\"$platform\",size_class=~\"$size_class\"}[10m])))",
+          "legendFormat": "{{node}} · {{platform}} · {{phase}}"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "title": "Retries, fallback and mixed paths · all sizes · 10 min",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 32,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$source"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (node, platform, phase, result) (increase(unic_relay_operations_total{node=~\"$node\",platform=~\"$platform\",phase=~\"retry|fallback|mixed\"}[10m]))",
+          "legendFormat": "{{node}} · {{platform}} · {{phase}} · {{result}}"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "title": "WebSocket health · all sizes · 10 min",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 40,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$source"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (node, platform, phase, result) (increase(unic_relay_operations_total{node=~\"$node\",platform=~\"$platform\",phase=~\"heartbeat|connect|disconnect|reconnect\"}[10m]))",
+          "legendFormat": "{{node}} · {{platform}} · {{phase}} · {{result}}"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "title": "Failures by stage · all sizes · 10 min",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 40,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$source"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (node, platform, phase, result) (increase(unic_relay_operations_total{node=~\"$node\",platform=~\"$platform\",phase=~\".*\",result!=\"succeeded\"}[10m]))",
+          "legendFormat": "{{node}} · {{platform}} · {{phase}} · {{result}}"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,57 @@
+groups:
+  - name: relay-quality
+    interval: 1m
+    rules:
+      - record: relay:store_attempts:10m
+        expr: sum by (node) (increase(unic_relay_operations_total{node=~"cn|global",phase="store",result!~"cancelled|discarded|deferred"}[10m]))
+      - record: relay:store_success:10m
+        expr: sum by (node) (increase(unic_relay_operations_total{node=~"cn|global",phase="store",result="succeeded"}[10m])) or 0 * relay:store_attempts:10m
+      - record: relay:store_ratio:10m
+        expr: relay:store_success:10m / (relay:store_attempts:10m > 0)
+      - record: relay:store_p95:10m
+        expr: histogram_quantile(0.95, sum by (node, size_class, le) (rate(unic_relay_duration_seconds_bucket{node=~"cn|global",phase="store"}[10m])))
+      - record: relay:store_baseline:7d
+        expr: quantile_over_time(0.5, (relay:store_ratio:10m and relay:store_attempts:10m >= 50)[7d:10m] offset 1h)
+      - record: relay:latency_baseline:7d
+        expr: quantile_over_time(0.5, (relay:store_p95:10m and on(node,size_class) sum by(node,size_class) (increase(unic_relay_duration_seconds_count{phase="store"}[10m])) >= 50)[7d:10m] offset 1h)
+      - alert: RelayStoreDegraded
+        expr: (relay:store_ratio:10m < relay:store_baseline:7d - 0.05) and relay:store_attempts:10m >= 50 and relay:store_success:10m > 0
+        for: 10m
+        keep_firing_for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: 'Relay {{ $labels.node }} storage success dropped by over five percentage points'
+          dashboard: '/d/unic-relay/quality?var-node={{ $labels.node }}'
+          runbook: 'tools/monitoring/relay/README.md#triage'
+      - alert: RelayStoreZero
+        expr: relay:store_success:10m == 0 and relay:store_attempts:10m >= 20
+        for: 5m
+        keep_firing_for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: 'Relay {{ $labels.node }} has no confirmed storage successes'
+          dashboard: '/d/unic-relay/quality?var-node={{ $labels.node }}'
+          runbook: 'tools/monitoring/relay/README.md#triage'
+      - alert: RelayStoreSlow
+        expr: |
+          (relay:store_p95:10m > 2 * relay:latency_baseline:7d)
+          and relay:store_p95:10m > 1
+          and on(node,size_class) sum by(node,size_class) (increase(unic_relay_duration_seconds_count{phase="store"}[10m])) >= 50
+        for: 10m
+        keep_firing_for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: 'Relay {{ $labels.node }} storage P95 doubled for {{ $labels.size_class }}'
+          dashboard: '/d/unic-relay/quality?var-node={{ $labels.node }}'
+          runbook: 'tools/monitoring/relay/README.md#triage'
+      - alert: RelaySignalMissing
+        expr: |
+          (label_replace(vector(1),"node","global","","") or label_replace(vector(1),"node","cn","",""))
+          unless on(node) (sum by(node) (increase(unic_relay_operations_total{phase=~"heartbeat|connect|reconnect|store|receive"}[15m])) > 0)
+        for: 10m
+        keep_firing_for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: 'No fresh Relay {{ $labels.node }} signals. Check client presence and telemetry'
+          dashboard: '/d/unic-relay/quality?var-node={{ $labels.node }}'
+          runbook: 'tools/monitoring/relay/README.md#triage'

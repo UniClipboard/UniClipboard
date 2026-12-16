@@ -170,7 +170,25 @@ func deleteRelayTransfer(parent context.Context, cli *relayclient.Client, route 
 	_ = cli.DeleteTransferAsSender(ctx, route.MailboxID, route.DeliveryToken, transferID)
 }
 
-func (b *PeerBackend) sendViaRelay(ctx context.Context, plan relayPlan, h DispatchReporter, queued time.Time) (Fact, error) {
+func (b *PeerBackend) sendViaRelay(ctx context.Context, plan relayPlan, h DispatchReporter, queued time.Time) (fact Fact, err error) {
+	span := b.s.Relay.Load().Quality(plan.route.RelayOrigin).Start()
+	if !queued.IsZero() {
+		span.Record("queue", "succeeded", plan.view.Set.Total, time.Since(queued))
+	}
+	defer func() {
+		phase := "store"
+		if fact.Route == api.RouteHybrid || plan.clip.Hedged || err == nil && fact.Receipt != api.ReceiptStageRelayStored {
+			phase = "mixed"
+		}
+		result := relayclient.Result(err)
+		if err != nil && ctx.Err() != nil {
+			result = relayclient.Result(ctx.Err())
+		}
+		if fact.Receipt == api.ReceiptStageRemoteDiscarded {
+			result = "discarded"
+		}
+		span.End(phase, result, plan.view.Set.Total)
+	}()
 	started := time.Now()
 	s := b.s
 	limit, canUseCompatibility, err := b.checkRelaySend(ctx, plan)

@@ -10,6 +10,7 @@ import (
 	"github.com/uniclipboard/unic/internal/identity"
 	"github.com/uniclipboard/unic/internal/relayclient"
 	"github.com/uniclipboard/unic/internal/store"
+	"github.com/uniclipboard/unic/internal/syncdiag"
 	"github.com/uniclipboard/unic/internal/wire"
 	"github.com/uniclipboard/unic/plugin"
 )
@@ -37,6 +38,7 @@ func (f *Active) Current(origin string, mb *Mailbox) bool {
 
 // Manager owns the active Relay fleet, peer route store, and peer-up wakeups.
 type Manager struct {
+	observer  syncdiag.RelayObserver
 	st        *store.Store
 	ident     *identity.Identity
 	log       *slog.Logger
@@ -53,7 +55,8 @@ type Manager struct {
 
 // ManagerConfig supplies the dependencies for Manager.
 type ManagerConfig struct {
-	Active *Active
+	Observer syncdiag.RelayObserver
+	Active   *Active
 
 	Store     *store.Store
 	Identity  *identity.Identity
@@ -66,7 +69,8 @@ type ManagerConfig struct {
 
 func NewManager(cfg ManagerConfig) *Manager {
 	return &Manager{
-		Active: cfg.Active,
+		observer: cfg.Observer,
+		Active:   cfg.Active,
 
 		st:         cfg.Store,
 		ident:      cfg.Identity,
@@ -108,7 +112,8 @@ func (f *Manager) Reconcile() {
 	}
 	current := f.fleet.Load()
 	next, advertise, err := Connect(ctx, Config{
-		URL: settings.URL, AccessKey: settings.AccessKey, Limit: MaxBytes(settings),
+		Observer: f.observer,
+		URL:      settings.URL, AccessKey: settings.AccessKey, Limit: MaxBytes(settings),
 		Owner: f.ident, Log: f.log, Auth: f.auth, Routes: &f.routes, Receiver: f.hooks.Receiver,
 		Client: f.client, Configure: f.configure,
 	}, current)

@@ -7,17 +7,24 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/internal/clipboardintegration"
 	"github.com/uniclipboard/unic/internal/cloudauth"
+	"github.com/uniclipboard/unic/internal/observability"
 	"github.com/uniclipboard/unic/internal/plugins/tailcat"
 	"github.com/uniclipboard/unic/internal/relayclient"
 	"github.com/uniclipboard/unic/internal/relayserver"
+	"github.com/uniclipboard/unic/internal/syncdiag"
+	"github.com/uniclipboard/unic/internal/testboard"
 )
 
 type fleetFixtureNode struct {
@@ -118,11 +125,35 @@ type legacyRelayFixturePeer struct {
 	SetRelayFleetCallbacks struct{}
 }
 
+type fleetMetrics struct {
+	*observability.Controller
+	mu     sync.Mutex
+	counts map[string]int
+}
+
+func (m *fleetMetrics) RelayEpoch() uint64 { return 1 }
+func (m *fleetMetrics) RecordSync(r syncdiag.Record) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !syncdiag.Valid(r) {
+		m.counts["invalid"]++
+		return
+	}
+	m.counts[r.Node+"/"+r.Phase+"/"+r.Result]++
+}
+
+func newFleetMetrics(t *testing.T) *fleetMetrics {
+	metrics := &fleetMetrics{Controller: observability.New(observability.Options{Dir: t.TempDir()}), counts: make(map[string]int)}
+	t.Cleanup(func() { metrics.Close(context.Background()) })
+	return metrics
+}
+
 func TestOfficialRelayFleetEndToEnd(t *testing.T) {
+	metrics := newFleetMetrics(t)
 	ctx := t.Context()
 	global := newFleetFixtureNode(t, relayclient.DefaultURL, "fixture-global")
 	west := newFleetFixtureNode(t, "https://west.example.test", "fixture-west")
-	east := newFleetFixtureNode(t, "https://east.third-party.test", "fixture-east")
+	east := newFleetFixtureNode(t, "https://relay.unic.z2blog.com", "fixture-east")
 	nodes := map[string]*fleetFixtureNode{global.origin: global, west.origin: west, east.origin: east}
 	client := &http.Client{Transport: fleetFixtureTransport{nodes: nodes}}
 
@@ -189,7 +220,7 @@ func TestOfficialRelayFleetEndToEnd(t *testing.T) {
 		if err != nil || credential.RelayURL != discovery.RecommendedOrigin {
 			t.Fatalf("initial credential does not match the Cloud recommendation: %v", err)
 		}
-		opts := engine.Options{RelayAuth: fleetFixtureAuth{manager}}
+		opts := engine.Options{Tracer: metrics, RelayAuth: fleetFixtureAuth{manager}}
 		engine.ConfigureRelayForTest(&opts, func(cfg *relayclient.Config) {
 			cfg.HTTPClient = client
 			cfg.SSEClient = client
@@ -201,6 +232,9 @@ func TestOfficialRelayFleetEndToEnd(t *testing.T) {
 	westTransport, eastTransport := newToggleTransport(), newToggleTransport()
 	westOpts, westManager := newOptions("west")
 	eastOpts, eastManager := newOptions("east")
+	eastOpts.HostCapabilities = engineapi.HostCapabilities{
+		ReadFormats: []string{engine.MimeText}, WriteFormats: []string{engine.MimeText}, Observe: engineapi.AbilityAvailable, Apply: engineapi.AbilityAvailable,
+	}
 	a := startRelayTestEngineWithPlugin(t, "West", "", true, 8<<20, tailcat.NewOn(westTransport), westOpts)
 	b := startRelayTestEngineWithPlugin(t, "East", "", true, 8<<20, tailcat.NewOn(eastTransport), eastOpts)
 	aID, bID := pairAndConnect(t, a, b)
@@ -211,7 +245,22 @@ func TestOfficialRelayFleetEndToEnd(t *testing.T) {
 	eastTransport.SetBlocked(true)
 	waitFleetRoute(t, a, bID, true, false)
 	waitFleetRoute(t, b, aID, true, false)
+	boardDir := t.TempDir()
+	adapter := clipboardintegration.New(clipboardintegration.Local{Engine: b}, testboard.Dir(boardDir), 25*time.Millisecond, nil)
+	adapter.Initialize(ctx)
+	runCtx, stop := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() { defer close(done); adapter.Run(runCtx) }()
+	t.Cleanup(func() { stop(); <-done })
 	sendFleetText(t, a, b, aID, bID, "west to east")
+	waitUntil(t, 4*time.Second, "automatic Relay clipboard write", func() bool {
+		body, err := os.ReadFile(filepath.Join(boardDir, "text"))
+		metrics.mu.Lock()
+		defer metrics.mu.Unlock()
+		return err == nil && string(body) == "west to east" && metrics.counts["cn/apply/succeeded"] == 1
+	})
+	stop()
+	<-done
 	sendFleetText(t, b, a, bID, aID, "east to west")
 	if west.creates.Load() != 1 || east.creates.Load() != 1 || global.creates.Load() != 0 {
 		t.Fatal("cross-origin sends did not use exactly the two receiver mailboxes")
@@ -295,6 +344,32 @@ func TestOfficialRelayFleetEndToEnd(t *testing.T) {
 		if node.wrongKey.Load() != 0 {
 			t.Fatal("a control request reached an origin with the wrong credential")
 		}
+	}
+	waitUntil(t, 4*time.Second, "final Relay receipt observation", func() bool {
+		metrics.mu.Lock()
+		defer metrics.mu.Unlock()
+		return metrics.counts["global/receive/succeeded"] >= 2
+	})
+	metrics.mu.Lock()
+	defer metrics.mu.Unlock()
+	data, err := json.MarshalIndent(metrics.counts, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(t.ArtifactDir(), "relay-quality.json"), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range map[string]int{
+		"invalid": 0, "cn/apply/succeeded": 1,
+		"cn/store/succeeded": 2, "global/store/succeeded": 1, "unknown/store/succeeded": 1,
+		"cn/receive/succeeded": 2, "global/receive/succeeded": 2, "unknown/receive/succeeded": 1,
+	} {
+		if metrics.counts[key] != want {
+			t.Errorf("%s: got %d, want %d", key, metrics.counts[key], want)
+		}
+	}
+	if metrics.counts["cn/connect/failed"] == 0 {
+		t.Error("regional outage missing")
 	}
 	t.Log("verified receiver origins, draining credential renewal, regional health fallback, legacy global delivery, and zero cross-origin credential use")
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/policy"
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/store"
+	"github.com/uniclipboard/unic/internal/syncdiag"
 	"github.com/uniclipboard/unic/internal/wire"
 	"github.com/uniclipboard/unic/plugin/rpc"
 	"github.com/uniclipboard/unic/sourceapp"
@@ -29,6 +30,7 @@ type Admission struct {
 }
 
 type receiveTicket struct {
+	quality           syncdiag.RelaySpan
 	route             *Route
 	claim             receiveClaim
 	relaySignature    string
@@ -293,6 +295,7 @@ func (s *Service) admitReceiveWithResult(req ReceiveRequest) (_ *Admission, resu
 		return nil, receiveRejected
 	}
 	if req.Relay != nil {
+		t.quality = req.Relay.quality
 		t.route = req.Relay.route
 	} else {
 		t.route = NewRoute()

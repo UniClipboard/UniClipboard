@@ -62,7 +62,7 @@ func (f *Fleet) Outbound(ctx context.Context, route store.RelayRoute, refresh bo
 		return nil, 0, false
 	}
 	if official {
-		if refresh && !f.official.EnsureRelayOrigin(ctx, route.RelayOrigin) {
+		if refresh && !f.ensure(ctx, route.RelayOrigin) {
 			return nil, 0, false
 		}
 		mb := f.endpoint(route.RelayOrigin, false)
@@ -262,7 +262,7 @@ func (f *Fleet) Profile(peerID string, multi bool) (plugin.RelayProfile, bool, e
 		if multi {
 			origin = f.preferred(recommended, trusted)
 		}
-		if relayclient.ValidateOfficialPeerOrigin(origin, trusted) != nil || !f.official.EnsureRelayOrigin(ctx, origin) {
+		if relayclient.ValidateOfficialPeerOrigin(origin, trusted) != nil || !f.ensure(ctx, origin) {
 			return plugin.RelayProfile{}, false, nil
 		}
 		mb = f.endpoint(origin, true)

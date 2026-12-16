@@ -755,6 +755,8 @@ func (s *relayContinuation) sendMissingOverRelay(ctx context.Context) (Fact, err
 }
 
 func (s *relayContinuation) uploadMissing(ctx context.Context, prep *relayclient.CreatePreparation, progress chan []byte) (res relayContinuationUpload) {
+	span := s.client.Quality().Start()
+	defer func() { span.End("mixed", relayclient.Result(res.err), s.env.TotalCiphertextBytes) }()
 	started := time.Now()
 	var batch relay.Batch
 	var chunksStarted time.Time

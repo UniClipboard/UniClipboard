@@ -387,6 +387,10 @@ the daily event while sync and operational volume continue. Persist-before-enque
 can lose an event; it never backfills failed export. Clock rollback suppresses dates
 through the stored high-water date. Disable removes the marker with the identity.
 
+## Cloud Relay quality
+
+The Engine passes the host observer to the Relay fleet. Sender, receiver and automatic clipboard application report independent local outcomes. The controller admits these aggregates only for an explicit loopback collector. The [Relay contract](../contracts/observability-contract.md#12-cloud-relay-quality) defines stage boundaries and the [monitoring kit](../../tools/monitoring/relay/README.md) contains the dashboard, alerts and local drill. Wire messages and receipt semantics stay unchanged.
+
 ## Cloud verification
 
 `e2e/posthogcloud` builds two production services without test tags and drives ten synthetic submissions through the public CLI.

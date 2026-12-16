@@ -693,7 +693,9 @@ of targets separately from the known available count. Device status and
 iOS Live Activity estimates do not infer a LAN route from a relay binding.
 Explicit selections still go to the Engine. Broadcast filtering does not
 restrict progress tracking for accepted operations. Reported operation
-routes take precedence over estimates.
+routes take precedence over estimates. At submission and during tracking,
+the iOS Live Activity leaves the route blank if any target has an unknown
+route. Otherwise it shows the common route or `hybrid` for distinct routes.
 Opening the same history item in a new sheet shows only ongoing transfers
 from earlier sheets. Completed and failed results stay in the sheet where
 the user started the send.

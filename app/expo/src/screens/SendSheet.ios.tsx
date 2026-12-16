@@ -46,6 +46,11 @@ import { estimatedSendRoute, operationDeviceIds, useSendDevices } from './useSen
 
 const SHEET_BACKGROUND = iosColors?.systemGroupedBackground ?? '#F2F2F7';
 
+function liveActivityRoute(routes: string[]) {
+  if (!routes.length || routes.includes('')) return '';
+  return routes.every((route) => route === routes[0]) ? routes[0] : 'hybrid';
+}
+
 /**
  * Native iOS Send sheet — Proposal A (Tap-to-Send Pixel-Cat Tile Grid).
  *
@@ -205,12 +210,9 @@ export function SendSheet({
         ? `${t('home:detail.sendTo')} ${firstName}`
         : t('share:send.sendToCount', { count: tracked.length });
 
-    const routes = new Set(
-      tracked
-        .map((e) => e.route ?? estimatedSendRoute(e.device, allowCloud))
-        .filter(Boolean),
+    const route = liveActivityRoute(
+      tracked.map((e) => e.route ?? estimatedSendRoute(e.device, allowCloud)),
     );
-    const route = routes.size === 1 ? Array.from(routes)[0] : routes.size > 1 ? 'hybrid' : '';
 
     const { contentKind, contentTitle } = buildContentSummary();
     const sig = `${overallPhase}|${roundedPercent}|${targetSummary}|${succeeded.length}|${failed.length}|${route}`;
@@ -282,8 +284,7 @@ export function SendSheet({
         ? `${t('home:detail.sendTo')} ${firstName}`
         : t('share:send.sendToCount', { count: targets.length });
 
-    const routes = new Set(targets.map((d) => estimatedSendRoute(d, allowCloud)));
-    const route = routes.has('') ? '' : routes.size === 1 ? Array.from(routes)[0] : 'hybrid';
+    const route = liveActivityRoute(targets.map((d) => estimatedSendRoute(d, allowCloud)));
     const { contentKind, contentTitle } = buildContentSummary();
 
     lastLiveActivitySig.current = `sending|0|${targetSummary}|0|0|${route}`;

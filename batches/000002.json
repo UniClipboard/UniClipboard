@@ -1,0 +1,42 @@
+{
+  "id": "ba46732731446397",
+  "source": "manual",
+  "reviewed_at": "2026-12-16T14:13:37+00:00",
+  "prs": [
+    {
+      "pr": 3291,
+      "head": "071775afee7d98713aa7064d7b1c41239ab243bf",
+      "merged": "2026-12-16T14:07:12Z",
+      "runs": [
+        {
+          "id": 49811653712,
+          "attempt": 1,
+          "result": "failure"
+        },
+        {
+          "id": 49810967455,
+          "attempt": 1,
+          "result": "cancelled"
+        },
+        {
+          "id": 49810894655,
+          "attempt": 1,
+          "result": "cancelled"
+        }
+      ]
+    }
+  ],
+  "findings": [
+    {
+      "pr": 3291,
+      "run": 49811653712,
+      "attempt": 1,
+      "job": "Go race tests",
+      "kind": "repair",
+      "evidence": "The opt-in audit change in engine/internal/observability/service.go returns early unless audit is enabled. TestAuditTransportPathRecording opens the service with only DataDir. Its direct case fails at audit_transport_path_test.go line 136 because GetTrace returns false. The second Desktop smoke shard also reports a failed audit-perf-cue-background case. Its cause is unconfirmed.",
+      "change": "Enable audit explicitly in the transport recording fixture. Investigate the native cue failure independently using the second shard artifact. Preserve production opt-in behavior and the existing assertions.",
+      "verify": "Run the delivery race tests and the isolated audit-perf-cue-background Desktop case. Verify transport traces when enabled and retain the disabled-by-default checks."
+    }
+  ],
+  "issue": "https://github.com/UniClipboard/UniClipboard/issues/3296"
+}

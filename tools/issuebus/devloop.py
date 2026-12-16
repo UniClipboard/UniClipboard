@@ -188,7 +188,10 @@ def maintainer_dispatch(repo, number):
     return (
         user.get("id") == actor["id"]
         and user.get("type") == "User"
-        and permission.get("permission") in {"admin", "maintain"}
+        and (
+            permission.get("permission") in {"admin", "maintain"}
+            or (permission.get("permission") == "write" and permission.get("role_name") == "maintain")
+        )
     )
 
 

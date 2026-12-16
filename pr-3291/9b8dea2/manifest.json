@@ -1,0 +1,473 @@
+{
+  "generatedAt": "2026-12-16T13:18:57Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "审计工作区改为可按配置启用，关闭时从导航与快捷键中移除；Demo 宿主仍显式启用审计以呈现该页面。",
+  "changedFiles": [
+    "app/desktop/cmd/unic-desktop/cue_entry.go",
+    "app/desktop/cmd/unic-desktop/session_gui.go",
+    "app/desktop/cmd/unic-desktop/stack_entry.go",
+    "app/desktop/e2e/acceptance_audit_perf_test.go",
+    "app/desktop/e2e/builtin_policy_peer_test.go",
+    "app/desktop/internal/desktopdemo/host.go",
+    "app/desktop/internal/desktopui/acceptance_audit_test.go",
+    "app/desktop/internal/desktopui/acceptance_settings_shortcuts_process_test.go",
+    "app/desktop/internal/desktopui/activity_rail.go",
+    "app/desktop/internal/desktopui/audit_management.go",
+    "app/desktop/internal/desktopui/designspec_test.go",
+    "app/desktop/internal/desktopui/keyboard_bindings.go",
+    "app/desktop/internal/desktopui/live.go",
+    "app/desktop/internal/desktopui/view.go",
+    "app/desktop/internal/desktopui/workspace_fixture_test.go",
+    "app/desktop/internal/resourcereport/report.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "history、devices、plugins、settings 工作区",
+      "reason": "审计工作区现在可选初始化，活动导航栏结构随之变化；这些工作区可用于检查审计入口缺席时布局是否正确。"
+    },
+    {
+      "surface": "audit 工作区",
+      "reason": "Demo 宿主显式启用审计工作区，本次变更涉及其初始化和可用性，可在审计页面检查功能仍正常呈现。"
+    },
+    {
+      "surface": "快捷键与工作区导航",
+      "reason": "审计快捷键及导航切换现在会在审计功能未启用时被禁用。"
+    }
+  ],
+  "reviewHints": [
+    "检查审计入口隐藏时活动导航栏的间距、选中状态和设置入口位置是否自然，且无法通过快捷键进入不可用的审计页。",
+    "在审计页面确认记录列表、详情和性能区域仍可正常加载；Demo 会显式启用审计，因此不能代表审计关闭时的生产配置。"
+  ],
+  "scenarios": [
+    {
+      "id": "history-light",
+      "title": "审计关闭时的主工作区与导航（浅色）",
+      "page": "history",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 9.140772647,
+      "mp4": "history-light.mp4",
+      "gif": "history-light.gif",
+      "screenshots": [
+        {
+          "file": "history-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录历史列表、活动导航和设置入口的布局；注意节点清单中仍出现“审计日志”入口。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "查看历史工作区保持显示时侧栏与内容区的布局。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-light-03-step-6.png",
+          "name": "step-6",
+          "caption": "记录设置页面显示状态及其与工作区导航的关系。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "确认当前浅色历史工作区与导航栏实际状态。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录历史列表、活动导航和设置入口的布局；注意节点清单中仍出现“审计日志”入口。",
+          "target": "history-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "选中历史入口，确认历史工作区的活动导航状态。",
+          "target": "历史",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看历史工作区保持显示时侧栏与内容区的布局。",
+          "target": "history-light-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开设置入口，检查设置页面的导航与布局。",
+          "target": "设置",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录设置页面显示状态及其与工作区导航的关系。",
+          "target": "history-light-03-step-6.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "devices-light",
+      "title": "审计关闭时的设备工作区与导航（浅色）",
+      "page": "devices",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 9.53999254,
+      "mp4": "devices-light.mp4",
+      "gif": "devices-light.gif",
+      "screenshots": [
+        {
+          "file": "devices-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录浅色主题下设备工作区与侧边栏结构。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "devices-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "记录待批准请求区域的显示状态。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "devices-light-03-step-6.png",
+          "name": "step-6",
+          "caption": "记录候选设备选中后的工作区布局。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察设备工作区当前布局，确认导航中审计入口的呈现情况。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录浅色主题下设备工作区与侧边栏结构。",
+          "target": "devices-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开待批准请求区域，检查其布局。",
+          "target": "待批准请求",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录待批准请求区域的显示状态。",
+          "target": "devices-light-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到可能认识中的候选设备，检查候选设备区域。",
+          "target": "书房 iMac",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录候选设备选中后的工作区布局。",
+          "target": "devices-light-03-step-6.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "audit-light",
+      "title": "审计工作区初始化与性能详情（浅色）",
+      "page": "audit",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 8.473543388,
+      "mp4": "audit-light.mp4",
+      "gif": "audit-light.gif",
+      "screenshots": [
+        {
+          "file": "audit-light-01-step-1.png",
+          "name": "step-1",
+          "caption": "检查审计追踪列表与当前详情时间线是否正常呈现。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "audit-light-02-step-3.png",
+          "name": "step-3",
+          "caption": "查看所选记录的详情呈现。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "audit-light-03-step-5.png",
+          "name": "step-5",
+          "caption": "检查性能统计区域是否正常呈现。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "screenshot",
+          "caption": "检查审计追踪列表与当前详情时间线是否正常呈现。",
+          "target": "audit-light-01-step-1.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到另一条审计记录，检查详情是否可正常切换。",
+          "target": "收到远端内容 · 418.0 KB",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看所选记录的详情呈现。",
+          "target": "audit-light-02-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开审计工作区的性能统计区域。",
+          "target": "性能统计",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查性能统计区域是否正常呈现。",
+          "target": "audit-light-03-step-5.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "cue-light",
+      "title": "动作提示",
+      "page": "cue",
+      "theme": "light",
+      "width": 1200,
+      "height": 760,
+      "pixelScale": 2,
+      "durationSec": 3.288622485,
+      "mp4": "cue-light.mp4",
+      "gif": "cue-light.gif",
+      "screenshots": [
+        {
+          "file": "cue-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录动作胶囊的初始外观。",
+          "width": 1036,
+          "height": 200
+        },
+        {
+          "file": "cue-light-02-step-6.png",
+          "name": "step-6",
+          "caption": "记录悬停后的动作胶囊与关闭按钮状态。",
+          "width": 1036,
+          "height": 200
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察动作提示浮窗中的快捷操作胶囊。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录动作胶囊的初始外观。",
+          "target": "cue-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停主操作「打开链接」，检查反馈。",
+          "target": "打开链接",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停次操作「生成二维码」，检查反馈。",
+          "target": "生成二维码",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停关闭按钮，检查反馈。",
+          "target": "关闭",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录悬停后的动作胶囊与关闭按钮状态。",
+          "target": "cue-light-02-step-6.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "receive-cue-light",
+      "title": "接收进度提示",
+      "page": "receive-cue",
+      "theme": "light",
+      "width": 1200,
+      "height": 760,
+      "pixelScale": 2,
+      "durationSec": 1.3644630119999999,
+      "mp4": "receive-cue-light.mp4",
+      "gif": "receive-cue-light.gif",
+      "screenshots": [
+        {
+          "file": "receive-cue-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "截图记录当前接收进度和设备信息。",
+          "width": 934,
+          "height": 200
+        },
+        {
+          "file": "receive-cue-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "截图记录进度详情及放弃接收按钮。",
+          "width": 934,
+          "height": 200
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察接收提示中的文件数量与来源设备。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录当前接收进度和设备信息。",
+          "target": "receive-cue-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录进度详情及放弃接收按钮。",
+          "target": "receive-cue-light-02-step-4.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "stack-light",
+      "title": "悬浮 Stack 控制条",
+      "page": "stack",
+      "theme": "light",
+      "width": 1200,
+      "height": 760,
+      "pixelScale": 2,
+      "durationSec": 2.9013854009999998,
+      "mp4": "stack-light.mp4",
+      "gif": "stack-light.gif",
+      "screenshots": [
+        {
+          "file": "stack-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录当前序号和预览内容。",
+          "width": 1208,
+          "height": 248
+        },
+        {
+          "file": "stack-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "检查序号与预览内容是否更新。",
+          "width": 1208,
+          "height": 248
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察悬浮 Stack 控制条当前状态。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录当前序号和预览内容。",
+          "target": "stack-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击“下一张”切换选择。",
+          "target": "下一张",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查序号与预览内容是否更新。",
+          "target": "stack-light-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "确认切换后的控制条状态。",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "stack-cursor-light",
+      "title": "悬浮 Stack 光标卡片",
+      "page": "stack-cursor",
+      "theme": "light",
+      "width": 1200,
+      "height": 760,
+      "pixelScale": 2,
+      "durationSec": 1.341593603,
+      "mp4": "stack-cursor-light.mp4",
+      "gif": "stack-cursor-light.gif",
+      "screenshots": [
+        {
+          "file": "stack-cursor-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "截取卡片初始状态，检查堆叠卡片、当前项和猫咪的位置。",
+          "width": 612,
+          "height": 340
+        },
+        {
+          "file": "stack-cursor-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "截取悬停后的卡片，确认各元素的位置。",
+          "width": 612,
+          "height": 340
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察悬浮 Stack 卡片的整体布局与当前项。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取卡片初始状态，检查堆叠卡片、当前项和猫咪的位置。",
+          "target": "stack-cursor-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取悬停后的卡片，确认各元素的位置。",
+          "target": "stack-cursor-light-02-step-4.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

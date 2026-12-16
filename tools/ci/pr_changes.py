@@ -393,6 +393,7 @@ def main() -> int:
     parser.add_argument("--base", help="Base git ref/SHA for git diff")
     parser.add_argument("--head", default="HEAD", help="Head git ref/SHA for git diff")
     parser.add_argument("--all", action="store_true", help="Force all checks enabled")
+    parser.add_argument("--pull-request", action="store_true", help="Scope checks for a direct PR preview")
     parser.add_argument("--merge-group", action="store_true", help="Select reusable workflows for a queue candidate")
     parser.add_argument("--github-output", help="Path to $GITHUB_OUTPUT")
     parser.add_argument("paths", nargs="*", help="Explicit changed file paths")
@@ -456,6 +457,18 @@ def main() -> int:
     paths = [path.removeprefix("./") for path in changed]
     flags["desktop_ui"] = flags["test"] and flags["desktop_e2e"]
     flags["full_designspec"] = all_checks or full_designspec(paths)
+    # Keep UI, DesignSpec and memory coverage independent of the smoke suite.
+    flags["desktop_race_only"] = (
+        args.pull_request and not args.merge_group and flags["test"] and bool(paths)
+        and all(path.startswith("app/desktop/") for path in paths)
+    )
+    if flags["desktop_race_only"] and all(
+        re.fullmatch(r"app/desktop/internal/desktopkit/[\w-]+\.go", path)
+        and not path.endswith("/acceptance_test.go")
+        for path in paths
+    ):
+        flags["desktop_e2e"] = False
+
     lines = [f"{key}={'true' if value else 'false'}" for key, value in flags.items()]
     languages = list(CODEQL_LANGUAGES) if all_checks else codeql_languages(paths)
     lines.append(f"codeql_languages={json.dumps(languages, separators=(',', ':'))}")

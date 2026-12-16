@@ -131,7 +131,7 @@ Change these in Desktop **Settings → Sync**, Mobile **Settings → Clipboard s
 
 On Desktop, find **LAN Direct** under **Settings → Sync → Sync behavior**.
 
-Use **Settings → Sync → Cross-network file limit** on Desktop or **Settings → Storage → Cross-network file limit** on mobile. The limit can be set to at most 100 MiB. A file batch over the limit stays in local history and records `large_file_auto_sync_blocked` in audit when automatic sync skips it. Hybrid Relay has a separate payload limit.
+Use **Settings → Sync → Cross-network file limit** on Desktop or **Settings → Storage → Cross-network file limit** on mobile. The limit can be set to at most 100 MiB. A file batch over the limit stays in local history when automatic sync skips it. If enabled, the audit log records `large_file_auto_sync_blocked`. Hybrid Relay has a separate payload limit.
 
 ```bash
 unic config set sync.automatic false

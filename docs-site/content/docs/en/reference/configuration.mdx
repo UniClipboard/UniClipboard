@@ -15,7 +15,7 @@ unic config set sync.files false      # Set a single key using TOML syntax for t
 unic config apply ./my-config.toml    # Replace the configuration with a file
 ```
 
-You can also edit the file directly with an editor—**changes take effect on save**.
+You can also edit the file directly. Most settings take effect on save. Some require a restart.
 
 <Callout type="warn">
 If the file contains syntax errors, unknown keys, or invalid values, the entire update is ignored and the previous valid configuration remains active until you fix it. `unic config` displays errors at the top of its output, along with which keys require restarting `unicd`.
@@ -60,6 +60,15 @@ Desktop settings; the CLI service only persists them.
 | `quick_open.app` / `reveal_path` / `email` | `false` | Built-in Quick Open actions: allowlisted app deep links, local absolute path text, email addresses |
 
 `tag_colors` and `tag_sidebar` are managed automatically by the desktop app (keyed by tag name hash without storing tag names) and generally do not need manual editing.
+
+## `[audit]`
+
+```toml
+[audit]
+enabled = false
+```
+
+Local audit and performance sampling are **off by default**. Run `unic config set audit.enabled true` to enable both. Run `unic config set audit.enabled false` to disable both. After either change, restart `unicd` and all Desktop processes.
 
 ## `[logging]` and `[telemetry]`
 

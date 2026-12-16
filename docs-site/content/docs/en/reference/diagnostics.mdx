@@ -44,6 +44,8 @@ The ZIP contains retained log segments and a manifest with SHA-256 checksums. It
 
 ## Local Audit Log
 
+Local audit and performance sampling are off by default. Diagnostic logging and telemetry have separate settings. [Enable collection](../core-features/audit-log) before recording an event.
+
 The Local Audit Log is separate from the local diagnostic logs above:
 
 - Use diagnostic logs (`$UNIC_HOME/logs/`) to troubleshoot and report bugs. Use **Audit Log** to inspect recorded clipboard lifecycle events and system and trust events.

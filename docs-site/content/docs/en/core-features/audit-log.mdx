@@ -7,6 +7,10 @@ When copying across devices, you may want clear answers to everyday questions: "
 
 **Local Audit Log** shows the steps Desktop recorded for a clipboard item, from capture and security checks to local history and cross-device sync. The log stays on your device and excludes clipboard content.
 
+Local audit and performance sampling are **off by default**. Run `unic config set audit.enabled true` to enable both. Run `unic config set audit.enabled false` to disable both. After either change, restart `unicd` and all Desktop processes.
+
+While disabled, Desktop hides the shield icon and disables the Audit Log shortcut. Collection stops and performance queries are unavailable. Existing records stay on disk. Enable collection before reproducing an issue.
+
 ![Desktop Audit Log workspace showing impact filters on the left, date-grouped traces in the middle, and the 6-stage timeline with per-device delivery receipts on the right](/images/docs/core-features/audit-log-overview-en.png)
 
 The illustrations on this page use demo data and predate both the **Performance** sidebar view and underlying P2P transport-path labels (such as **P2P · UDP direct** and **P2P · DERP relay**). The overview shows a **Synced** badge. Desktop shows **Partial** for the mix of receipts in this example. Check each target's receipt to confirm delivery.
@@ -51,7 +55,7 @@ In the example above, **Peer confirmed receipt** confirms delivery to `iPhone 16
 If the workspace reports a collection gap or a trace is incomplete, treat any missing outcome as unknown.
 </Callout>
 
-When an automatic send skips files over the cross-network limit, audit records `large_file_auto_sync_blocked`. The item stays in local history.
+When an automatic send skips files over the cross-network limit, the audit log (if enabled) records `large_file_auto_sync_blocked`. The item stays in local history.
 
 ## Check which path carried a received item
 

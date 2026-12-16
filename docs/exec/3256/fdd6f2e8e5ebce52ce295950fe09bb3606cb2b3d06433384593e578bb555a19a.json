@@ -1,0 +1,12 @@
+{
+  "issue": 3256,
+  "gate": 1,
+  "head": "6e5c34d990611fae097aa9786a479589a6601e29",
+  "base": "6e5c34d990611fae097aa9786a479589a6601e29",
+  "result": "passed",
+  "environment": "macOS, L2 coordination",
+  "execution": "Reviewed the L2 plan against the reported failure and acceptance matrix. Plan review only. Native reproduction and verification remain pending.",
+  "harness": "Issue scope, mobile navigation guidance and plan review",
+  "time": "2026-12-16T09:33:32Z",
+  "plan": "# 3256 L2 plan\nBase 6e5c34d990611fae097aa9786a479589a6601e29, clean. Preserve Android, Engine, sync, transfer policy, dependencies and public contracts.\n1. Verify equipment and Release identity. Replay the same local history image to one paired online Windows peer on zh-CN iPhone 17 Pro iOS 26.5. Record video and accessibility before/after back. Measure return-to-interactive-tab latency without adding delay to taps.\n2. After successful sends close, wait 600 ms, return, wait 600 ms, tap Settings. Fail on missing or inert bar/buttons, stale detail controls, wrong destination or impossible return. Preserve first failure. Distinguish missing receipt from navigation failure. Minimize before changing the owning iOS lifecycle.\n3. Run all, cloud+LAN, LAN, P2P+LAN, P2P, P2P+cloud, cloud three times without relaunch. Check Settings and Clipboard each time. Repeat at normal speed and with swipe dismissal, Devices and search. Keep demo separate.\n4. Check bundle, docs, escalation and performance coverage. Require independent verification and visual evidence before delivery.\n"
+}

@@ -16,7 +16,7 @@ docker run --rm \
   --workdir /work -e TARGET -e SCOPE -e GITHUB_ACTIONS=true -e RUNNER_TEMP=/tmp \
   "$image" bash -euc '
     if [[ "$SCOPE" == rpm ]]; then
-      dnf -y install python3 xorg-x11-server-Xvfb xorg-x11-xauth dbus-daemon openbox xdotool ImageMagick
+      dnf -y install procps-ng python3 xorg-x11-server-Xvfb xorg-x11-xauth dbus-daemon openbox xdotool ImageMagick
     else
       pacman -Syu --noconfirm --needed --disable-sandbox-filesystem python xorg-server-xvfb xorg-xauth dbus openbox xdotool imagemagick
     fi

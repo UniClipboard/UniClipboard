@@ -446,12 +446,16 @@ func (c *Controller) afterPortal(ctx context.Context, generation uint64, err err
 			err = c.options.Platform.Check(c.target)
 		}
 		if err != nil {
-			c.finish(err, false)
+			if !c.options.Platform.OwnsForeground() {
+				c.failHidden(err)
+			} else {
+				c.finish(err, false)
+			}
 			return
 		}
 		if !c.options.Platform.OwnsForeground() {
 			if !time.Now().Before(deadline) {
-				c.finish(ErrFocus, false)
+				c.failHidden(ErrFocus)
 				return
 			}
 			time.AfterFunc(20*time.Millisecond, func() {

@@ -5,5 +5,11 @@
   ],
   "count": 10,
   "batches": 1,
-  "active": null
+  "active": {
+    "numbers": [
+      3291
+    ],
+    "claimed": "2026-12-16T14:12:13+00:00",
+    "source": "manual"
+  }
 }

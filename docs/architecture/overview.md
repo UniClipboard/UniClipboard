@@ -439,6 +439,10 @@ refresh the open page on failure and reconnection without polling.
 While monitoring remains enabled, foreground and background transitions keep
 the Shizuku polling baseline so a copy made during the transition can be
 observed by the next poll.
+The Android host marks the screen non-interactive on screen-off. It checks
+power and keyguard state again on screen-on and user-present. On Android 13
+and later the receiver is exported for these three protected broadcasts
+because SystemUI can send the unlock notification from a separate UID.
 Android release builds use R8 to reduce the code mapped by the background
 process.
 

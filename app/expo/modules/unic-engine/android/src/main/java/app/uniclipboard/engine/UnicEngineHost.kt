@@ -1824,8 +1824,8 @@ internal object UnicEngineHost {
       override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
           Intent.ACTION_SCREEN_OFF -> applyScreenInteractiveState(interactive = false)
-          Intent.ACTION_USER_PRESENT -> applyScreenInteractiveState(interactive = true)
-          else -> engineScope.launch { updateScreenInteractiveState(app) }
+          Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT ->
+            engineScope.launch { updateScreenInteractiveState(app) }
         }
       }
     }
@@ -1836,7 +1836,9 @@ internal object UnicEngineHost {
     }
     try {
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        app.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        // SystemUI can send USER_PRESENT from a different UID than the system server.
+        // Keep this exported filter limited to these three protected broadcasts.
+        app.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
       } else {
         @Suppress("UnspecifiedRegisterReceiverFlag")
         app.registerReceiver(receiver, filter)

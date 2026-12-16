@@ -1,6 +1,6 @@
 # Develop a benchmark
 
-Use the [bench skill](../../.agents/skills/bench/SKILL.md) to decide when to measure. See the [runner architecture](../architecture/desktop-benchmark.md#unified-benchmarks) for profiles, compatibility and verdicts.
+Use the [unic-bench skill](../../.agents/skills/unic-bench/SKILL.md) to decide when to measure. See the [runner architecture](../architecture/desktop-benchmark.md#unified-benchmarks) for profiles, compatibility and verdicts.
 
 ## Decide what is missing
 

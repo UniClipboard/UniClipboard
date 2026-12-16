@@ -1,9 +1,9 @@
 ---
-name: maintain-docs
+name: unic-maintain-docs
 description: Operate the unic documentation loop — propose a decision, land a finished decision into living docs (docs/architecture, docs/contracts, AGENTS.md), archive it, supersede it, or audit stale pages. Use when a decision is implemented, when asked to "落地/归档 decision", to write or refresh an architecture page, or when `go run ./tools/docscheck` reports stale/broken docs.
 ---
 
-# maintain-docs
+# unic-maintain-docs
 
 Rules of the loop (authoritative text: `docs/decisions/README.md`):
 
@@ -17,9 +17,9 @@ Pick the operation from the user's request. If ambiguous, run `go run ./tools/do
 ## Operation: audit
 
 1. `go run ./tools/docscheck` — list errors and `stale` warnings.
-2. `python3 .agents/skills/doc-recall-eval/scripts/check_suite_staleness.py` — check whether any `doc-recall-eval` suite questions became stale due to `Source docs` edits, and identify living docs exceeding 800 lines.
+2. `python3 .agents/skills/unic-doc-recall-eval/scripts/check_suite_staleness.py` — check whether any `unic-doc-recall-eval` suite questions became stale due to `Source docs` edits, and identify living docs exceeding 800 lines.
 3. For each stale page: `git diff <verified>..HEAD -- <paths>` to see what changed; decide whether the page's 现状/不变量/代码地图 are still true. Fix the page if not.
-4. For stale recall-eval questions, re-verify assertions against the updated `Source docs` and refresh `Verified`. For any living doc queued for splitting (> 800 lines), run the Red → Refactor → Green workflow in [doc-recall-eval](../doc-recall-eval/SKILL.md).
+4. For stale recall-eval questions, re-verify assertions against the updated `Source docs` and refresh `Verified`. For any living doc queued for splitting (> 800 lines), run the Red → Refactor → Green workflow in [unic-doc-recall-eval](../unic-doc-recall-eval/SKILL.md).
 5. Record a `Docs-Verified` trailer for the page after review. Follow the verification workflow in `docs/architecture/README.md`.
 6. Re-run `go run ./tools/docscheck`.
 

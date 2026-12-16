@@ -1,0 +1,4 @@
+interface:
+  display_name: "unic-support-reply"
+  short_description: "Draft plain-language replies to product and support questions"
+  default_prompt: "Use $unic-support-reply to draft a friendly reply to this GitHub issue."

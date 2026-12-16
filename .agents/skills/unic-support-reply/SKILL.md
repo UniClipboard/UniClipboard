@@ -1,5 +1,5 @@
 ---
-name: support-reply
+name: unic-support-reply
 description: Draft or revise plain-language pre-sales and support replies for GitHub issues and user chats. Use for product fit questions, troubleshooting follow-ups, and helping reporters describe a problem or share diagnostic logs.
 ---
 

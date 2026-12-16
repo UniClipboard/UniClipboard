@@ -1,9 +1,9 @@
 ---
-name: ui-gate
+name: unic-ui-gate
 description: Convert a Desktop UI visual or motion counterexample (screenshot, screen recording, or description) into a permanent pixel-level UI gate in app/desktop/designspec/ (laws.toml, scenes.toml, cues.toml, interactions.toml, Go pixel/geometry evaluators, anti-tamper bounds, and unit tests), verify the gate catches the counterexample first, fix the underlying UI defect, and prove parity across the full 2x/6-locale matrix. Use when the user shares a UI反例/screenshot/recording and asks to add it to the pixel-level UI gate or create a new visual standard.
 ---
 
-# ui-gate
+# unic-ui-gate
 
 Turn a concrete Desktop UI counterexample (screenshot, screen recording, or description) into a durable, anti-tamper **pixel-level UI gate** under `app/desktop/designspec/` and `app/desktop/internal/desktopui/designspec/`, then fix the counterexample and verify across the full matrix.
 

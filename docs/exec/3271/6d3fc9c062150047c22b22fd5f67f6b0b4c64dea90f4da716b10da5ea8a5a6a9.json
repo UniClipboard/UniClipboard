@@ -1,0 +1,12 @@
+{
+  "issue": 3271,
+  "gate": 1,
+  "head": "0803268439939d93510303b120b4884c461daa92",
+  "base": "0803268439939d93510303b120b4884c461daa92",
+  "result": "passed",
+  "environment": "DevLoop intake on macOS",
+  "execution": "Explicit human approval of the L3 plan and local Fedora UTM validation. Implementation may proceed after claim. Native acceptance and integration remain pending.",
+  "harness": "Gate 1 plan review against desktop-quick-panel-contract.md and current Desktop sources",
+  "time": "2026-12-16T00:10:08Z",
+  "plan": "Reproduce GNOME Wayland portal blur and preserve first failure. Scope blur handling to pending portal consent. Preserve cancellation, shutdown, timeout and generation guards. On approval revalidate focus and clipboard and paste once. On explicit denial copy only per contract. Update Desktop runtime docs and conflicting test expectation. Verify cancellation, external blur, saved consent and platform regressions, performance, independent review, preflight and CI."
+}

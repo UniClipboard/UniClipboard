@@ -1,0 +1,24 @@
+{
+  "issue": 3264,
+  "gate": 1,
+  "head": "6616484ce408c454a205f5a3006b3a0b12945742",
+  "base": "6616484ce408c454a205f5a3006b3a0b12945742",
+  "time": "2026-12-16T06:13:04Z",
+  "result": "passed",
+  "environment": "macOS darwin arm64",
+  "execution": "3264-approved-protocol-preserving-scope",
+  "harness": "Contract review and TestAutomaticClipboardIgnoresStaleReceiptFromAnotherPeerE2E",
+  "plan": "Monitor Cloud Relay quality separately on sender and receiver in shared Engine. Aggregate only bounded, consent-gated metrics by actual official global or China node, platform and size. Separate unknown, self-hosted, mixed and cross-node cases. Track stage latency, throughput, errors, retries, connection health and independent storage, receipt and local apply outcomes. Ship reusable dashboard, per-node alerts and reproducible fault/recovery checks. Preserve sync protocols and behavior. Exclude cross-device write confirmation and sender-to-write latency. Keep billable export disabled.",
+  "approval": "User explicitly chose independent quality monitoring and alerting without protocol changes.",
+  "reproduction": "The local Relay stored content before later P2P writes. The late delivery remained in history without automatic application.",
+  "invariants": [
+    "No identifiers, addresses, payloads, raw errors or billable per-transfer events.",
+    "No new network requests for measurement. No change to receipt, cleanup, quota or retry behavior.",
+    "No inference of clipboard writes from stored or committed outcomes."
+  ],
+  "acceptance": [
+    "Exercise both node groups under normal, slow, authentication failure, timeout, retry, cancellation and mixed-route scenarios.",
+    "Verify disabled and failed export isolation, concurrency, bounded series and performance. Preserve sanitized artifacts and mark unrun native checks.",
+    "Demonstrate isolated failure, deduplication, recovery and low traffic vs missing telemetry. Require real baseline calibration and verified fleet-wide burst and period caps before production enablement."
+  ]
+}

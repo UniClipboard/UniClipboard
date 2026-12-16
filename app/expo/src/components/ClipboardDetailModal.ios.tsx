@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Modal, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
@@ -60,13 +60,18 @@ function DetailPushPage({ visible, onDismiss, c, item }: ClipboardDetailModalPro
   const current = item === undefined ? c.detailItem : item;
   const shown = visible ? current : null;
   const isShown = shown != null;
-  const lastItemRef = useRef<ClipboardItem | null>(null);
-  if (shown) lastItemRef.current = shown;
 
   const [mounted, setMounted] = useState(isShown);
+  const [retainedItem, setRetainedItem] = useState<ClipboardItem | null>(shown);
+  if (shown && shown !== retainedItem) {
+    setRetainedItem(shown);
+  }
   const isShownRef = useRef(isShown);
-  isShownRef.current = isShown;
   const exitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useLayoutEffect(() => {
+    isShownRef.current = isShown;
+  }, [isShown]);
 
   const offset = useSharedValue(isShown ? 0 : width);
   const didCommitClose = useSharedValue(false);
@@ -82,7 +87,7 @@ function DetailPushPage({ visible, onDismiss, c, item }: ClipboardDetailModalPro
     clearExitTimer();
     if (isShownRef.current) return;
     setMounted(false);
-    lastItemRef.current = null;
+    setRetainedItem(null);
   }, [clearExitTimer]);
 
   // 1. 先确保视图挂载,再在挂载后的 effect 中启动入场动画,避免视图未挂上时动画已起跑导致卡在半途
@@ -150,7 +155,7 @@ function DetailPushPage({ visible, onDismiss, c, item }: ClipboardDetailModalPro
     opacity: interpolate(offset.value, [0, width], [0.12, 0], 'clamp'),
   }), [width]);
 
-  const page = shown ?? lastItemRef.current;
+  const page = shown ?? retainedItem;
   if (!mounted || !page) return null;
 
   return (

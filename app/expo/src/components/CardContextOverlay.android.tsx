@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  FlatList,
   Image,
   Modal,
   Pressable,
@@ -10,7 +11,7 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from 'react-native';
-import Animated, { useAnimatedStyle } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Haptics from 'expo-haptics';
 import Svg, { Defs, LinearGradient as SvgLinearGradient, Rect as SvgRect, Stop } from 'react-native-svg';
@@ -19,7 +20,11 @@ import { useTheme } from '@/hooks/useTheme';
 import { useURLMetadata } from '@/hooks/useURLMetadata';
 import { useHistoryImagePreview } from '@/hooks/useHistoryImagePreview';
 import { useCardContextTransition } from '@/hooks/useCardContextTransition';
-import { useCardContextDock, type DockSectionId } from '@/hooks/useCardContextDock';
+import {
+  useCardContextDock,
+  type DockSection,
+  type DockSectionId,
+} from '@/hooks/useCardContextDock';
 import {
   formatRelativeTime,
   getDisplayKindColor,
@@ -36,6 +41,8 @@ import type { ClipboardItem } from '@/types/clipboard';
 import type { CardContextOverlayProps } from './CardContextOverlay.types';
 
 const QUOTE_MAX_CHARS = 26;
+
+type Theme = ReturnType<typeof useTheme>['theme'];
 
 export function CardContextOverlay({
   item,
@@ -73,10 +80,7 @@ function OverlayBody({
   onOpenDetail,
 }: OverlayBodyProps) {
   const { t: tr } = useTranslation('history');
-  const { t: tHome } = useTranslation('home');
-  const { t: tCommon } = useTranslation('common');
   const { theme } = useTheme();
-  const { colors } = theme;
 
   const t = useCardContextTransition(anchor, onDismiss);
   const dock = useCardContextDock(displayKind, actionGroups);
@@ -97,31 +101,17 @@ function OverlayBody({
     [t]
   );
 
+  const handleConfirmDelete = useCallback(() => {
+    if (!dock.dangerAction) return;
+    const act = dock.dangerAction;
+    dock.cancelDeleteConfirm();
+    t.close(act.onPress);
+  }, [dock, t]);
+
   const handleOpenDetail = useCallback(() => {
     if (!onOpenDetail) return;
     t.close(() => onOpenDetail(item));
   }, [item, onOpenDetail, t]);
-
-  const confirmBarStyle = useAnimatedStyle(() => ({
-    width: `${Math.max(0, Math.min(1, dock.confirmProgress.value)) * 100}%`,
-  }));
-
-  const sourceDevice = item.deviceName || item.from || tHome('detail.unknownDevice');
-  const relativeTime = formatRelativeTime(item.timestamp);
-  const firstTag = item.tags?.[0];
-  const rippleColor = colors.fillSecondary as string;
-  const dockBg = colors.surfaceHigh as string;
-
-  const sectionTitle = (id: DockSectionId) => {
-    switch (id) {
-      case 'content':
-        return tr('menu.sectionContent');
-      case 'organize':
-        return tr('menu.sectionOrganize');
-      case 'plugins':
-        return tr('menu.sectionPlugins');
-    }
-  };
 
   return (
     <Modal
@@ -160,86 +150,20 @@ function OverlayBody({
             },
           ]}
         >
-          {/* 1. Top M3 Tonal Context Rail */}
           <Animated.View
             style={[s.topRail, { maxWidth: t.maxContentWidth }, t.topRailStyle]}
             pointerEvents="box-none"
           >
-            <View
-              style={[
-                s.sourcePill,
-                { backgroundColor: colors.surfaceHigh, borderColor: colors.separator },
-              ]}
-            >
-              <Ionicons name="laptop-outline" size={14} color={colors.textPrimary} />
-              <Text style={[s.sourceName, { color: colors.textPrimary }]} numberOfLines={1}>
-                {sourceDevice}
-              </Text>
-              <Text style={[s.sourceTime, { color: colors.textSecondary }]} numberOfLines={1}>
-                · {relativeTime}
-              </Text>
-              {firstTag && dock.editTagsAction ? (
-                <Pressable
-                  testID="history-top-tag"
-                  onPress={() => runAction(dock.editTagsAction!)}
-                  android_ripple={{ color: rippleColor, foreground: true }}
-                  style={[s.topTagChip, { backgroundColor: colors.fillQuaternary }]}
-                >
-                  <Text style={[s.topTagText, { color: colors.textPrimary }]} numberOfLines={1}>
-                    #{firstTag}
-                  </Text>
-                </Pressable>
-              ) : null}
-            </View>
-
-            <View style={s.topRightGroup}>
-              {dock.pinAction ? (
-                <View
-                  style={[
-                    s.topCircleWrap,
-                    {
-                      backgroundColor: item.pinned ? colors.warningContainer : colors.surfaceHigh,
-                      borderColor: item.pinned ? 'transparent' : colors.separator,
-                    },
-                  ]}
-                >
-                  <Pressable
-                    testID="history-top-pin"
-                    onPress={() => runAction(dock.pinAction!)}
-                    accessibilityRole="button"
-                    accessibilityLabel={dock.pinAction.label}
-                    android_ripple={{ color: rippleColor, foreground: true }}
-                    style={s.topCircleBtn}
-                  >
-                    <Ionicons
-                      name={item.pinned ? 'pin' : 'pin-outline'}
-                      size={17}
-                      color={item.pinned ? colors.onWarningContainer : colors.textPrimary}
-                    />
-                  </Pressable>
-                </View>
-              ) : null}
-              <View
-                style={[
-                  s.topCircleWrap,
-                  { backgroundColor: colors.surfaceHigh, borderColor: colors.separator },
-                ]}
-              >
-                <Pressable
-                  testID="history-context-close"
-                  onPress={() => t.close()}
-                  accessibilityRole="button"
-                  accessibilityLabel={tr('menu.closeMenu')}
-                  android_ripple={{ color: rippleColor, foreground: true }}
-                  style={s.topCircleBtn}
-                >
-                  <Ionicons name="close" size={19} color={colors.textPrimary} />
-                </Pressable>
-              </View>
-            </View>
+            <M3TopContextRail
+              item={item}
+              theme={theme}
+              pinAction={dock.pinAction}
+              editTagsAction={dock.editTagsAction}
+              onAction={runAction}
+              onClose={() => t.close()}
+            />
           </Animated.View>
 
-          {/* 2. Center Maximized M3 Hero Preview (with Drag-to-Dismiss) */}
           <View style={[s.heroStage, { maxWidth: t.maxContentWidth }]} pointerEvents="box-none">
             <Animated.View style={[s.heroCardWrap, t.heroStyle]}>
               <HeroPreviewCard
@@ -254,259 +178,581 @@ function OverlayBody({
             </Animated.View>
           </View>
 
-          {/* 3. Bottom Material 3 Expressive Action Dock */}
           <Animated.View style={[s.dockOuter, { maxWidth: t.maxContentWidth }, t.dockStyle]}>
-            <View
-              style={[
-                s.dockCard,
-                { backgroundColor: colors.surfaceHigh, borderColor: colors.separator },
-              ]}
-            >
-              {dock.confirmingDelete && dock.dangerAction ? (
-                <View style={s.confirmRow}>
-                  <View
-                    style={[
-                      s.confirmCancelWrap,
-                      { backgroundColor: colors.surfaceLow, borderColor: colors.separator },
-                    ]}
-                  >
-                    <Pressable
-                      testID="history-action-delete-cancel"
-                      onPress={() => dock.cancelDeleteConfirm()}
-                      accessibilityRole="button"
-                      android_ripple={{ color: rippleColor, foreground: true }}
-                      style={s.confirmCancelBtn}
-                    >
-                      <Text style={[s.confirmCancelText, { color: colors.textPrimary }]}>
-                        {tCommon('action.cancel')}
-                      </Text>
-                    </Pressable>
-                  </View>
-                  <View style={[s.confirmDeleteWrap, { backgroundColor: colors.error }]}>
-                    <Pressable
-                      testID="history-action-delete-confirm"
-                      onPress={() => {
-                        const act = dock.dangerAction!;
-                        dock.cancelDeleteConfirm();
-                        t.close(act.onPress);
-                      }}
-                      accessibilityRole="button"
-                      android_ripple={{ color: colors.fillPrimary as string, foreground: true }}
-                      style={s.confirmDeleteBtn}
-                    >
-                      <Ionicons name="trash-outline" size={18} color={colors.onError} />
-                      <Text style={[s.confirmDeleteText, { color: colors.onError }]} numberOfLines={1}>
-                        {tr('menu.confirmDelete')}
-                      </Text>
-                      <Animated.View
-                        style={[s.confirmTimerBar, { backgroundColor: colors.onError }, confirmBarStyle]}
-                        pointerEvents="none"
-                      />
-                    </Pressable>
-                  </View>
-                </View>
-              ) : (
-                <View style={s.dockPrimaryRow}>
-                  {dock.primaryAction ? (
-                    <View style={[s.stadiumWrap, { backgroundColor: colors.accent }]}>
-                      <Pressable
-                        testID={`history-action-${dock.primaryAction.key}`}
-                        onPress={() => runAction(dock.primaryAction!)}
-                        accessibilityRole="button"
-                        android_ripple={{ color: colors.fillPrimary as string, foreground: true }}
-                        style={s.dockMainBtn}
-                      >
-                        <Ionicons
-                          name={dock.primaryAction.icon as any}
-                          size={18}
-                          color={colors.onAccent}
-                        />
-                        <Text style={[s.dockMainBtnText, { color: colors.onAccent }]} numberOfLines={1}>
-                          {dock.primaryAction.label}
-                        </Text>
-                      </Pressable>
-                    </View>
-                  ) : null}
-
-                  {dock.secondaryAction ? (
-                    <View style={[s.stadiumWrap, { backgroundColor: colors.accentContainer }]}>
-                      <Pressable
-                        testID={`history-action-${dock.secondaryAction.key}`}
-                        onPress={() => runAction(dock.secondaryAction!)}
-                        accessibilityRole="button"
-                        android_ripple={{ color: rippleColor, foreground: true }}
-                        style={s.dockMainBtn}
-                      >
-                        <Ionicons
-                          name={dock.secondaryAction.icon as any}
-                          size={18}
-                          color={colors.onAccentContainer}
-                        />
-                        <Text
-                          style={[s.dockMainBtnText, { color: colors.onAccentContainer }]}
-                          numberOfLines={1}
-                        >
-                          {dock.secondaryAction.label}
-                        </Text>
-                      </Pressable>
-                    </View>
-                  ) : null}
-
-                  {dock.railActions.length > 0 ? (
-                    <View
-                      style={[
-                        s.dockIconWrap,
-                        dock.expanded
-                          ? { backgroundColor: colors.accent, borderColor: 'transparent' }
-                          : { backgroundColor: colors.surfaceLow, borderColor: colors.separator },
-                      ]}
-                    >
-                      <Pressable
-                        testID="history-action-more"
-                        onPress={() => dock.toggleExpanded()}
-                        accessibilityRole="button"
-                        accessibilityLabel={
-                          dock.expanded ? tr('menu.collapseActions') : tr('menu.moreActions')
-                        }
-                        android_ripple={{ color: rippleColor, foreground: true }}
-                        style={s.dockIconBtn}
-                      >
-                        <Ionicons
-                          name={dock.expanded ? 'chevron-down' : 'ellipsis-horizontal'}
-                          size={20}
-                          color={dock.expanded ? colors.onAccent : colors.textPrimary}
-                        />
-                        {!dock.expanded ? (
-                          <View style={[s.moreBadge, { backgroundColor: colors.accent }]}>
-                            <Text style={[s.moreBadgeText, { color: colors.onAccent }]}>
-                              {dock.railActions.length}
-                            </Text>
-                          </View>
-                        ) : null}
-                      </Pressable>
-                    </View>
-                  ) : null}
-
-                  {dock.dangerAction ? (
-                    <View
-                      style={[
-                        s.dockIconWrap,
-                        { backgroundColor: colors.errorContainer, borderColor: 'transparent' },
-                      ]}
-                    >
-                      <Pressable
-                        testID={`history-action-${dock.dangerAction.key}`}
-                        onPress={() => dock.startDeleteConfirm()}
-                        accessibilityRole="button"
-                        accessibilityLabel={dock.dangerAction.label}
-                        android_ripple={{ color: rippleColor, foreground: true }}
-                        style={s.dockIconBtn}
-                      >
-                        <Ionicons name="trash-outline" size={19} color={colors.onErrorContainer} />
-                      </Pressable>
-                    </View>
-                  ) : null}
-                </View>
-              )}
-
-              {dock.railActions.length > 0 ? (
-                dock.expanded ? (
-                  <ScrollView
-                    style={{ maxHeight: t.expandedPanelMaxHeight }}
-                    contentContainerStyle={s.expandedContent}
-                    showsVerticalScrollIndicator={false}
-                  >
-                    {dock.expandedSections.map((section) => (
-                      <View key={section.id} style={s.expandedSection}>
-                        <Text style={[s.sectionTitle, { color: colors.textSecondary }]}>
-                          {sectionTitle(section.id)}
-                        </Text>
-                        <View style={s.gridTwoCol}>
-                          {section.items.map((action) => {
-                            const isPinnedTile = action.key === 'togglePin' && item.pinned;
-                            const isPlugin = dock.isPluginAction(action.key);
-                            return (
-                              <View
-                                key={action.key}
-                                style={[
-                                  s.gridTileWrap,
-                                  {
-                                    backgroundColor: isPinnedTile
-                                      ? colors.warningContainer
-                                      : colors.surfaceLow,
-                                    borderColor: isPinnedTile
-                                      ? 'transparent'
-                                      : isPlugin
-                                        ? colors.accent
-                                        : colors.separator,
-                                  },
-                                ]}
-                              >
-                                <Pressable
-                                  testID={`history-action-${action.key}`}
-                                  onPress={() => runAction(action)}
-                                  accessibilityRole="button"
-                                  android_ripple={{ color: rippleColor, foreground: true }}
-                                  style={s.gridTileBtn}
-                                >
-                                  <Ionicons
-                                    name={action.icon as any}
-                                    size={18}
-                                    color={
-                                      isPinnedTile
-                                        ? colors.onWarningContainer
-                                        : isPlugin
-                                          ? colors.accent
-                                          : colors.textPrimary
-                                    }
-                                  />
-                                  <View style={s.gridTileTextWrap}>
-                                    <Text
-                                      style={[
-                                        s.gridTileLabel,
-                                        {
-                                          color: isPinnedTile
-                                            ? colors.onWarningContainer
-                                            : colors.textPrimary,
-                                        },
-                                      ]}
-                                      numberOfLines={1}
-                                    >
-                                      {action.label}
-                                    </Text>
-                                    {isPlugin ? (
-                                      <Text
-                                        style={[s.gridTileSub, { color: colors.textSecondary }]}
-                                        numberOfLines={1}
-                                      >
-                                        {tr('menu.pluginBadge')}
-                                      </Text>
-                                    ) : null}
-                                  </View>
-                                </Pressable>
-                              </View>
-                            );
-                          })}
-                        </View>
-                      </View>
-                    ))}
-                  </ScrollView>
-                ) : (
-                  <M3EdgeFadedChipRail
-                    actions={dock.railActions}
-                    pinned={item.pinned}
-                    isPluginAction={dock.isPluginAction}
-                    theme={theme}
-                    fadeColor={dockBg}
-                    onPressAction={runAction}
-                  />
-                )
-              ) : null}
-            </View>
+            <M3ActionDock
+              item={item}
+              theme={theme}
+              dock={dock}
+              expandedPanelMaxHeight={t.expandedPanelMaxHeight}
+              onAction={runAction}
+              onConfirmDelete={handleConfirmDelete}
+            />
           </Animated.View>
         </View>
       </View>
     </Modal>
+  );
+}
+
+// ─── 1. Top M3 Tonal Context Rail ─────────────────────────────────
+
+function M3TopContextRail({
+  item,
+  theme,
+  pinAction,
+  editTagsAction,
+  onAction,
+  onClose,
+}: {
+  item: ClipboardItem;
+  theme: Theme;
+  pinAction: ActionMenuItem | null;
+  editTagsAction: ActionMenuItem | null;
+  onAction: (action: ActionMenuItem) => void;
+  onClose: () => void;
+}) {
+  const { t: tr } = useTranslation('history');
+  const { t: tHome } = useTranslation('home');
+  const { colors } = theme;
+  const rippleColor = colors.fillSecondary as string;
+  const sourceDevice = item.deviceName || item.from || tHome('detail.unknownDevice');
+  const relativeTime = formatRelativeTime(item.timestamp);
+  const firstTag = item.tags?.[0];
+
+  return (
+    <>
+      <View
+        style={[
+          s.sourcePill,
+          { backgroundColor: colors.surfaceHigh, borderColor: colors.separator },
+        ]}
+      >
+        <Ionicons name="laptop-outline" size={14} color={colors.textPrimary} />
+        <Text style={[s.sourceName, { color: colors.textPrimary }]} numberOfLines={1}>
+          {sourceDevice}
+        </Text>
+        <Text style={[s.sourceTime, { color: colors.textSecondary }]} numberOfLines={1}>
+          · {relativeTime}
+        </Text>
+        {firstTag && editTagsAction ? (
+          <Pressable
+            testID="history-top-tag"
+            onPress={() => onAction(editTagsAction)}
+            android_ripple={{ color: rippleColor, foreground: true }}
+            style={[s.topTagChip, { backgroundColor: colors.fillQuaternary }]}
+          >
+            <Text style={[s.topTagText, { color: colors.textPrimary }]} numberOfLines={1}>
+              #{firstTag}
+            </Text>
+          </Pressable>
+        ) : null}
+      </View>
+
+      <View style={s.topRightGroup}>
+        {pinAction ? (
+          <View
+            style={[
+              s.topCircleWrap,
+              {
+                backgroundColor: item.pinned ? colors.warningContainer : colors.surfaceHigh,
+                borderColor: item.pinned ? 'transparent' : colors.separator,
+              },
+            ]}
+          >
+            <Pressable
+              testID="history-top-pin"
+              onPress={() => onAction(pinAction)}
+              accessibilityRole="button"
+              accessibilityLabel={pinAction.label}
+              android_ripple={{ color: rippleColor, foreground: true }}
+              style={s.topCircleBtn}
+            >
+              <Ionicons
+                name={item.pinned ? 'pin' : 'pin-outline'}
+                size={17}
+                color={item.pinned ? colors.onWarningContainer : colors.textPrimary}
+              />
+            </Pressable>
+          </View>
+        ) : null}
+        <View
+          style={[
+            s.topCircleWrap,
+            { backgroundColor: colors.surfaceHigh, borderColor: colors.separator },
+          ]}
+        >
+          <Pressable
+            testID="history-context-close"
+            onPress={onClose}
+            accessibilityRole="button"
+            accessibilityLabel={tr('menu.closeMenu')}
+            android_ripple={{ color: rippleColor, foreground: true }}
+            style={s.topCircleBtn}
+          >
+            <Ionicons name="close" size={19} color={colors.textPrimary} />
+          </Pressable>
+        </View>
+      </View>
+    </>
+  );
+}
+
+// ─── 3. Bottom Material 3 Expressive Action Dock ──────────────────
+
+function M3ActionDock({
+  item,
+  theme,
+  dock,
+  expandedPanelMaxHeight,
+  onAction,
+  onConfirmDelete,
+}: {
+  item: ClipboardItem;
+  theme: Theme;
+  dock: ReturnType<typeof useCardContextDock>;
+  expandedPanelMaxHeight: number;
+  onAction: (action: ActionMenuItem) => void;
+  onConfirmDelete: () => void;
+}) {
+  const { colors } = theme;
+  const dockBg = colors.surfaceHigh as string;
+
+  return (
+    <View style={[s.dockCard, { backgroundColor: colors.surfaceHigh, borderColor: colors.separator }]}>
+      {dock.confirmingDelete && dock.dangerAction ? (
+        <M3DeleteConfirmRow
+          theme={theme}
+          confirmProgress={dock.confirmProgress}
+          onCancel={dock.cancelDeleteConfirm}
+          onConfirm={onConfirmDelete}
+        />
+      ) : (
+        <M3DockPrimaryRow
+          theme={theme}
+          primaryAction={dock.primaryAction}
+          secondaryAction={dock.secondaryAction}
+          dangerAction={dock.dangerAction}
+          moreCount={dock.railActions.length}
+          expanded={dock.expanded}
+          onAction={onAction}
+          onToggleExpand={dock.toggleExpanded}
+          onStartDelete={dock.startDeleteConfirm}
+        />
+      )}
+
+      {dock.railActions.length > 0 ? (
+        dock.expanded ? (
+          <M3ExpandedActionGrid
+            sections={dock.expandedSections}
+            pinned={item.pinned}
+            isPluginAction={dock.isPluginAction}
+            theme={theme}
+            maxHeight={expandedPanelMaxHeight}
+            onAction={onAction}
+          />
+        ) : (
+          <M3EdgeFadedChipRail
+            actions={dock.railActions}
+            pinned={item.pinned}
+            isPluginAction={dock.isPluginAction}
+            theme={theme}
+            fadeColor={dockBg}
+            onPressAction={onAction}
+          />
+        )
+      ) : null}
+    </View>
+  );
+}
+
+function M3DeleteConfirmRow({
+  theme,
+  confirmProgress,
+  onCancel,
+  onConfirm,
+}: {
+  theme: Theme;
+  confirmProgress: SharedValue<number>;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const { t: tr } = useTranslation('history');
+  const { t: tCommon } = useTranslation('common');
+  const { colors } = theme;
+  const rippleColor = colors.fillSecondary as string;
+  const confirmBarStyle = useAnimatedStyle(() => ({
+    width: `${Math.max(0, Math.min(1, confirmProgress.value)) * 100}%`,
+  }));
+
+  return (
+    <View style={s.confirmRow}>
+      <View
+        style={[
+          s.confirmCancelWrap,
+          { backgroundColor: colors.surfaceLow, borderColor: colors.separator },
+        ]}
+      >
+        <Pressable
+          testID="history-action-delete-cancel"
+          onPress={onCancel}
+          accessibilityRole="button"
+          android_ripple={{ color: rippleColor, foreground: true }}
+          style={s.confirmCancelBtn}
+        >
+          <Text style={[s.confirmCancelText, { color: colors.textPrimary }]}>
+            {tCommon('action.cancel')}
+          </Text>
+        </Pressable>
+      </View>
+      <View style={[s.confirmDeleteWrap, { backgroundColor: colors.error }]}>
+        <Pressable
+          testID="history-action-delete-confirm"
+          onPress={onConfirm}
+          accessibilityRole="button"
+          android_ripple={{ color: colors.fillPrimary as string, foreground: true }}
+          style={s.confirmDeleteBtn}
+        >
+          <Ionicons name="trash-outline" size={18} color={colors.onError} />
+          <Text style={[s.confirmDeleteText, { color: colors.onError }]} numberOfLines={1}>
+            {tr('menu.confirmDelete')}
+          </Text>
+          <Animated.View
+            style={[s.confirmTimerBar, { backgroundColor: colors.onError }, confirmBarStyle]}
+            pointerEvents="none"
+          />
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+function M3DockPrimaryRow({
+  theme,
+  primaryAction,
+  secondaryAction,
+  dangerAction,
+  moreCount,
+  expanded,
+  onAction,
+  onToggleExpand,
+  onStartDelete,
+}: {
+  theme: Theme;
+  primaryAction: ActionMenuItem | null;
+  secondaryAction: ActionMenuItem | null;
+  dangerAction: ActionMenuItem | null;
+  moreCount: number;
+  expanded: boolean;
+  onAction: (action: ActionMenuItem) => void;
+  onToggleExpand: () => void;
+  onStartDelete: () => void;
+}) {
+  const { t: tr } = useTranslation('history');
+  const { colors } = theme;
+  const rippleColor = colors.fillSecondary as string;
+
+  return (
+    <View style={s.dockPrimaryRow}>
+      {primaryAction ? (
+        <View style={[s.stadiumWrap, { backgroundColor: colors.accent }]}>
+          <Pressable
+            testID={`history-action-${primaryAction.key}`}
+            onPress={() => onAction(primaryAction)}
+            accessibilityRole="button"
+            android_ripple={{ color: colors.fillPrimary as string, foreground: true }}
+            style={s.dockMainBtn}
+          >
+            <Ionicons name={primaryAction.icon as any} size={18} color={colors.onAccent} />
+            <Text style={[s.dockMainBtnText, { color: colors.onAccent }]} numberOfLines={1}>
+              {primaryAction.label}
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
+
+      {secondaryAction ? (
+        <View style={[s.stadiumWrap, { backgroundColor: colors.accentContainer }]}>
+          <Pressable
+            testID={`history-action-${secondaryAction.key}`}
+            onPress={() => onAction(secondaryAction)}
+            accessibilityRole="button"
+            android_ripple={{ color: rippleColor, foreground: true }}
+            style={s.dockMainBtn}
+          >
+            <Ionicons
+              name={secondaryAction.icon as any}
+              size={18}
+              color={colors.onAccentContainer}
+            />
+            <Text
+              style={[s.dockMainBtnText, { color: colors.onAccentContainer }]}
+              numberOfLines={1}
+            >
+              {secondaryAction.label}
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
+
+      {moreCount > 0 ? (
+        <View
+          style={[
+            s.dockIconWrap,
+            expanded
+              ? { backgroundColor: colors.accent, borderColor: 'transparent' }
+              : { backgroundColor: colors.surfaceLow, borderColor: colors.separator },
+          ]}
+        >
+          <Pressable
+            testID="history-action-more"
+            onPress={onToggleExpand}
+            accessibilityRole="button"
+            accessibilityLabel={expanded ? tr('menu.collapseActions') : tr('menu.moreActions')}
+            android_ripple={{ color: rippleColor, foreground: true }}
+            style={s.dockIconBtn}
+          >
+            <Ionicons
+              name={expanded ? 'chevron-down' : 'ellipsis-horizontal'}
+              size={20}
+              color={expanded ? colors.onAccent : colors.textPrimary}
+            />
+            {!expanded ? (
+              <View style={[s.moreBadge, { backgroundColor: colors.accent }]}>
+                <Text style={[s.moreBadgeText, { color: colors.onAccent }]}>{moreCount}</Text>
+              </View>
+            ) : null}
+          </Pressable>
+        </View>
+      ) : null}
+
+      {dangerAction ? (
+        <View
+          style={[
+            s.dockIconWrap,
+            { backgroundColor: colors.errorContainer, borderColor: 'transparent' },
+          ]}
+        >
+          <Pressable
+            testID={`history-action-${dangerAction.key}`}
+            onPress={onStartDelete}
+            accessibilityRole="button"
+            accessibilityLabel={dangerAction.label}
+            android_ripple={{ color: rippleColor, foreground: true }}
+            style={s.dockIconBtn}
+          >
+            <Ionicons name="trash-outline" size={19} color={colors.onErrorContainer} />
+          </Pressable>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+const M3GridTile = React.memo(function M3GridTile({
+  action,
+  pinned,
+  isPlugin,
+  theme,
+  pluginBadge,
+  onAction,
+}: {
+  action: ActionMenuItem;
+  pinned: boolean;
+  isPlugin: boolean;
+  theme: Theme;
+  pluginBadge: string;
+  onAction: (action: ActionMenuItem) => void;
+}) {
+  const { colors } = theme;
+  const isPinnedTile = action.key === 'togglePin' && pinned;
+  const handlePress = useCallback(() => onAction(action), [onAction, action]);
+  const rippleColor = colors.fillSecondary as string;
+  const iconColor = isPinnedTile
+    ? colors.onWarningContainer
+    : isPlugin
+      ? colors.accent
+      : colors.textPrimary;
+  const labelColor = isPinnedTile ? colors.onWarningContainer : colors.textPrimary;
+
+  return (
+    <View
+      style={[
+        s.gridTileWrap,
+        {
+          backgroundColor: isPinnedTile ? colors.warningContainer : colors.surfaceLow,
+          borderColor: isPinnedTile
+            ? 'transparent'
+            : isPlugin
+              ? colors.accent
+              : colors.separator,
+        },
+      ]}
+    >
+      <Pressable
+        testID={`history-action-${action.key}`}
+        onPress={handlePress}
+        accessibilityRole="button"
+        android_ripple={{ color: rippleColor, foreground: true }}
+        style={s.gridTileBtn}
+      >
+        <Ionicons name={action.icon as any} size={18} color={iconColor} />
+        <View style={s.gridTileTextWrap}>
+          <Text style={[s.gridTileLabel, { color: labelColor }]} numberOfLines={1}>
+            {action.label}
+          </Text>
+          {isPlugin ? (
+            <Text style={[s.gridTileSub, { color: colors.textSecondary }]} numberOfLines={1}>
+              {pluginBadge}
+            </Text>
+          ) : null}
+        </View>
+      </Pressable>
+    </View>
+  );
+});
+
+const M3ExpandedSectionRow = React.memo(function M3ExpandedSectionRow({
+  section,
+  title,
+  pinned,
+  isPluginAction,
+  theme,
+  pluginBadge,
+  onAction,
+}: {
+  section: DockSection;
+  title: string;
+  pinned: boolean;
+  isPluginAction: (key: string) => boolean;
+  theme: Theme;
+  pluginBadge: string;
+  onAction: (action: ActionMenuItem) => void;
+}) {
+  const { colors } = theme;
+  return (
+    <View style={s.expandedSection}>
+      <Text style={[s.sectionTitle, { color: colors.textSecondary }]}>{title}</Text>
+      <View style={s.gridTwoCol}>
+        {section.items.map((action) => (
+          <M3GridTile
+            key={action.key}
+            action={action}
+            pinned={pinned}
+            isPlugin={isPluginAction(action.key)}
+            theme={theme}
+            pluginBadge={pluginBadge}
+            onAction={onAction}
+          />
+        ))}
+      </View>
+    </View>
+  );
+});
+
+const M3ChipItem = React.memo(function M3ChipItem({
+  action,
+  pinned,
+  isPlugin,
+  theme,
+  onAction,
+}: {
+  action: ActionMenuItem;
+  pinned: boolean;
+  isPlugin: boolean;
+  theme: Theme;
+  onAction: (action: ActionMenuItem) => void;
+}) {
+  const { colors } = theme;
+  const isPinnedChip = action.key === 'togglePin' && pinned;
+  const handlePress = useCallback(() => onAction(action), [onAction, action]);
+  const rippleColor = colors.fillSecondary as string;
+  const iconColor = isPinnedChip
+    ? colors.onWarningContainer
+    : isPlugin
+      ? colors.accent
+      : colors.textPrimary;
+  const labelColor = isPinnedChip ? colors.onWarningContainer : colors.textPrimary;
+
+  return (
+    <View
+      style={[
+        s.chipWrap,
+        {
+          backgroundColor: isPinnedChip ? colors.warningContainer : colors.surfaceLow,
+          borderColor: isPinnedChip
+            ? 'transparent'
+            : isPlugin
+              ? colors.accent
+              : colors.separator,
+        },
+      ]}
+    >
+      <Pressable
+        testID={`history-action-${action.key}`}
+        onPress={handlePress}
+        accessibilityRole="button"
+        android_ripple={{ color: rippleColor, foreground: true }}
+        style={s.chipBtn}
+      >
+        <Ionicons name={action.icon as any} size={16} color={iconColor} />
+        <Text style={[s.chipLabel, { color: labelColor }]} numberOfLines={1}>
+          {action.label}
+        </Text>
+      </Pressable>
+    </View>
+  );
+});
+
+function M3ExpandedActionGrid({
+  sections,
+  pinned,
+  isPluginAction,
+  theme,
+  maxHeight,
+  onAction,
+}: {
+  sections: DockSection[];
+  pinned: boolean;
+  isPluginAction: (key: string) => boolean;
+  theme: Theme;
+  maxHeight: number;
+  onAction: (action: ActionMenuItem) => void;
+}) {
+  const { t: tr } = useTranslation('history');
+  const pluginBadge = tr('menu.pluginBadge');
+  const sectionTitle = useCallback(
+    (id: DockSectionId) => {
+      if (id === 'content') return tr('menu.sectionContent');
+      if (id === 'organize') return tr('menu.sectionOrganize');
+      return tr('menu.sectionPlugins');
+    },
+    [tr]
+  );
+
+  const renderSection = useCallback(
+    ({ item: section }: { item: DockSection }) => (
+      <M3ExpandedSectionRow
+        section={section}
+        title={sectionTitle(section.id)}
+        pinned={pinned}
+        isPluginAction={isPluginAction}
+        theme={theme}
+        pluginBadge={pluginBadge}
+        onAction={onAction}
+      />
+    ),
+    [sectionTitle, pinned, isPluginAction, theme, pluginBadge, onAction]
+  );
+
+  return (
+    <FlatList
+      data={sections}
+      keyExtractor={extractSectionKey}
+      style={{ maxHeight }}
+      contentContainerStyle={s.expandedContent}
+      showsVerticalScrollIndicator={false}
+      renderItem={renderSection}
+    />
   );
 }
 
@@ -523,12 +769,10 @@ function M3EdgeFadedChipRail({
   actions: ActionMenuItem[];
   pinned: boolean;
   isPluginAction: (key: string) => boolean;
-  theme: ReturnType<typeof useTheme>['theme'];
+  theme: Theme;
   fadeColor: string;
   onPressAction: (action: ActionMenuItem) => void;
 }) {
-  const { colors } = theme;
-  const rippleColor = colors.fillSecondary as string;
   const [scrollState, setScrollState] = useState({ x: 0, contentW: 0, layoutW: 0 });
 
   const onScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -540,6 +784,19 @@ function M3EdgeFadedChipRail({
     });
   }, []);
 
+  const renderChip = useCallback(
+    ({ item: action }: { item: ActionMenuItem }) => (
+      <M3ChipItem
+        action={action}
+        pinned={pinned}
+        isPlugin={isPluginAction(action.key)}
+        theme={theme}
+        onAction={onPressAction}
+      />
+    ),
+    [pinned, isPluginAction, theme, onPressAction]
+  );
+
   const showLeftFade = scrollState.x > 4;
   const showRightFade =
     scrollState.contentW > scrollState.layoutW + 6 &&
@@ -547,74 +804,33 @@ function M3EdgeFadedChipRail({
 
   return (
     <View style={s.railWrap}>
-      <ScrollView
+      <FlatList
         horizontal
+        data={actions}
+        keyExtractor={extractActionKey}
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={s.railContent}
         scrollEventThrottle={16}
         onScroll={onScroll}
-        onContentSizeChange={(contentW) =>
-          setScrollState((prev) => ({ ...prev, contentW }))
-        }
+        onContentSizeChange={(contentW) => setScrollState((prev) => ({ ...prev, contentW }))}
         onLayout={(e) => {
           const layoutW = e.nativeEvent.layout.width;
           setScrollState((prev) => ({ ...prev, layoutW }));
         }}
-      >
-        {actions.map((action) => {
-          const isPinnedChip = action.key === 'togglePin' && pinned;
-          const isPlugin = isPluginAction(action.key);
-          return (
-            <View
-              key={action.key}
-              style={[
-                s.chipWrap,
-                {
-                  backgroundColor: isPinnedChip ? colors.warningContainer : colors.surfaceLow,
-                  borderColor: isPinnedChip
-                    ? 'transparent'
-                    : isPlugin
-                      ? colors.accent
-                      : colors.separator,
-                },
-              ]}
-            >
-              <Pressable
-                testID={`history-action-${action.key}`}
-                onPress={() => onPressAction(action)}
-                accessibilityRole="button"
-                android_ripple={{ color: rippleColor, foreground: true }}
-                style={s.chipBtn}
-              >
-                <Ionicons
-                  name={action.icon as any}
-                  size={16}
-                  color={
-                    isPinnedChip
-                      ? colors.onWarningContainer
-                      : isPlugin
-                        ? colors.accent
-                        : colors.textPrimary
-                  }
-                />
-                <Text
-                  style={[
-                    s.chipLabel,
-                    { color: isPinnedChip ? colors.onWarningContainer : colors.textPrimary },
-                  ]}
-                  numberOfLines={1}
-                >
-                  {action.label}
-                </Text>
-              </Pressable>
-            </View>
-          );
-        })}
-      </ScrollView>
+        renderItem={renderChip}
+      />
       {showLeftFade ? <RailEdgeFade side="left" color={fadeColor} /> : null}
       {showRightFade ? <RailEdgeFade side="right" color={fadeColor} /> : null}
     </View>
   );
+}
+
+function extractSectionKey(section: DockSection): string {
+  return section.id;
+}
+
+function extractActionKey(action: ActionMenuItem): string {
+  return action.key;
 }
 
 function RailEdgeFade({ side, color }: { side: 'left' | 'right'; color: string }) {
@@ -637,12 +853,12 @@ function RailEdgeFade({ side, color }: { side: 'left' | 'right'; color: string }
   );
 }
 
-// ─── M3 Hero Preview Card ─────────────────────────────────────────
+// ─── 2. M3 Hero Preview Card ──────────────────────────────────────
 
 interface HeroPreviewProps {
   item: ClipboardItem;
   displayKind: DisplayKind;
-  theme: ReturnType<typeof useTheme>['theme'];
+  theme: Theme;
   maxWidth: number;
   maxImageHeight: number;
   dragPanHandlers: ReturnType<typeof useCardContextTransition>['dragPanHandlers'];
@@ -683,7 +899,7 @@ function HeroFooter({
   onOpenDetail,
 }: {
   leftText: string;
-  theme: ReturnType<typeof useTheme>['theme'];
+  theme: Theme;
   onOpenDetail?: () => void;
 }) {
   const { t: tHome } = useTranslation('home');
@@ -1014,7 +1230,7 @@ const s = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    elevation: 4,
+    boxShadow: '0 4px 12px rgba(0, 0, 0, 0.16)',
   },
   sourceName: {
     fontSize: 12.5,
@@ -1047,7 +1263,7 @@ const s = StyleSheet.create({
     borderRadius: 999,
     borderWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
-    elevation: 4,
+    boxShadow: '0 4px 12px rgba(0, 0, 0, 0.16)',
   },
   topCircleBtn: {
     flex: 1,
@@ -1076,7 +1292,7 @@ const s = StyleSheet.create({
     borderRadius: 20,
     borderWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
-    elevation: 6,
+    boxShadow: '0 8px 24px rgba(0, 0, 0, 0.24)',
   },
   heroCardCompact: {
     maxWidth: 320,
@@ -1243,7 +1459,7 @@ const s = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     padding: 11,
     gap: 10,
-    elevation: 8,
+    boxShadow: '0 10px 28px rgba(0, 0, 0, 0.26)',
   },
   dockPrimaryRow: {
     flexDirection: 'row',

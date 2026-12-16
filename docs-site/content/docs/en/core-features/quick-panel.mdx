@@ -157,7 +157,13 @@ Auto-paste requires granting unic **Accessibility** permission. On macOS, first-
 No extra permissions required.
 </Tab>
 <Tab value="Linux">
-X11 supports auto-paste. On Wayland, the Quick Panel can also paste automatically if your compositor supports virtual keyboard input, or if your desktop provides keyboard access through the Remote Desktop portal and you grant permission. If neither option is available or you decline permission, choose **Copy** in the panel and paste manually.
+X11 supports auto-paste. On Wayland, the Quick Panel uses virtual keyboard input if available. Otherwise, your desktop may ask for keyboard access through the Remote Desktop portal. The panel stays open while the permission dialog has focus.
+
+- **Allow access.** The panel waits up to 500 ms to regain focus before copying and pasting. If focus stays elsewhere, the operation stops without changing the clipboard.
+- **Decline access.** The panel copies the selected item automatically. Paste it manually in the target app.
+- **Neither input method is available.** Choose **Copy** in the panel, then paste manually.
+
+Canceling the panel action, a timeout, or a portal error does not trigger an automatic copy.
 </Tab>
 </Tabs>
 

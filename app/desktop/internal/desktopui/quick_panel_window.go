@@ -695,11 +695,7 @@ func openQuickWindow(p *quickPanelState, pos *mygo.Point, closed func()) *mygo.W
 	p.nativeFocused = history.IsFocused
 	ignoreBlurUntil := time.Now().Add(300 * time.Millisecond)
 	history.OnBlur(func() {
-		p.blurDue = time.Now().Add(100 * time.Millisecond)
-		if p.blurDue.Before(ignoreBlurUntil) {
-			p.blurDue = ignoreBlurUntil
-		}
-		p.refreshPanelDeadline()
+		p.handleNativeBlur(p.panelNow(), ignoreBlurUntil)
 	})
 	detachBackdrop := windowchrome.AttachWaylandLayerDismissBackdrop(history, func() {
 		p.dismissBlur()

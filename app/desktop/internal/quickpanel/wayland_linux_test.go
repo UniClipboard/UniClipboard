@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/godbus/dbus/v5"
+
 	"github.com/uniclipboard/unic/internal/waylandwire"
 )
 
@@ -280,5 +282,61 @@ func TestWaylandVirtualKeyboardLive(t *testing.T) {
 	b := &waylandVirtualKeyboardBackend{socketPath: sock}
 	if err := b.PasteCtrlV(); err != nil {
 		t.Fatalf("PasteCtrlV failed: %v", err)
+	}
+}
+
+func TestWaylandPortalStartResponseClassification(t *testing.T) {
+	kbd := map[string]dbus.Variant{"devices": dbus.MakeVariant(portalDeviceKeyboard)}
+	noKbd := map[string]dbus.Variant{"devices": dbus.MakeVariant(uint32(0))}
+
+	if err := classifyPortalStartResponse(0, kbd, nil); err != nil {
+		t.Fatalf("code=0 with keyboard = %v, want nil", err)
+	}
+	if err := classifyPortalStartResponse(1, nil, nil); !errors.Is(err, ErrConsentDeclined) || !errors.Is(err, ErrPermission) {
+		t.Fatalf("code=1 = %v, want ErrConsentDeclined wrapping ErrPermission", err)
+	}
+	if err := classifyPortalStartResponse(2, nil, nil); !errors.Is(err, ErrPermission) || errors.Is(err, ErrConsentDeclined) {
+		t.Fatalf("code=2 = %v, want ErrPermission (not ErrConsentDeclined)", err)
+	}
+	if err := classifyPortalStartResponse(0, noKbd, nil); !errors.Is(err, ErrPermission) || errors.Is(err, ErrConsentDeclined) {
+		t.Fatalf("code=0 without keyboard = %v, want ErrPermission (not ErrConsentDeclined)", err)
+	}
+	if err := classifyPortalStartResponse(1, nil, context.Canceled); !errors.Is(err, context.Canceled) || errors.Is(err, ErrConsentDeclined) {
+		t.Fatalf("canceled = %v, want context.Canceled (not ErrConsentDeclined)", err)
+	}
+}
+
+func TestWaylandPlatformMayPromptPortalConsent(t *testing.T) {
+	if p := newWaylandPlatformWithBackend(nil); p.MayPromptPortalConsent() {
+		t.Fatal("nil backend must not report MayPromptPortalConsent")
+	}
+	if p := newWaylandPlatformWithBackend(&waylandVirtualKeyboardBackend{socketPath: "/tmp/unused"}); p.MayPromptPortalConsent() {
+		t.Fatal("virtual keyboard backend must not report MayPromptPortalConsent")
+	}
+
+	portal := &waylandPortalBackend{}
+	p := newWaylandPlatformWithBackend(portal)
+	if !p.MayPromptPortalConsent() {
+		t.Fatal("cold portal backend without active session must report MayPromptPortalConsent")
+	}
+
+	closedCh := make(chan *dbus.Signal, 1)
+	portal.mu.Lock()
+	portal.conn = &dbus.Conn{}
+	portal.session = "/org/freedesktop/portal/desktop/session/test"
+	portal.closedCh = closedCh
+	portal.mu.Unlock()
+	if !p.MayPromptPortalConsent() {
+		t.Fatal("a cached session can close before Prepare runs")
+	}
+
+	closedCh <- &dbus.Signal{Path: "/org/freedesktop/portal/desktop/session/test"}
+	portal.mu.Lock()
+	portal.conn = nil // avoid closing a zero-value dbus.Conn in unit test
+	portal.session = ""
+	portal.closedCh = nil
+	portal.mu.Unlock()
+	if !p.MayPromptPortalConsent() {
+		t.Fatal("portal backend after session reset must report MayPromptPortalConsent=true")
 	}
 }

@@ -620,6 +620,87 @@ func scenarioQuickPanelProcess(t *testing.T) {
 		t.Fatalf("Wayland Copy board mismatch: err=%v", e)
 	}
 	checks = append(checks, "service-coordinated PanelClipboard blocks tampered paste via Matches(mark), reports uncertain completion without paste/replay, and keeps Copy working when Wayland reports auto-paste unavailable")
+
+	// Wayland RemoteDesktop portal consent lifecycle over real unicd + PanelClipboard:
+	// 1) Explicit consent decline (ErrConsentDeclined) falls back to exact Copy with 0 pastes and 0 activations.
+	sentinel := clip.Snapshot{Parts: []clip.Part{{Format: clip.Text, Data: []byte("portal-sentinel")}}}
+	if err := fileBoard.Write(sentinel); err != nil {
+		t.Fatalf("write sentinel: %v", err)
+	}
+	portalNative := &fixturePortalPlatform{
+		mayPrompt:  true,
+		prepareErr: quickpanel.ErrConsentDeclined,
+	}
+	portalNative.active = true
+	portalNative.ready = true
+	portalVisible := true
+	portalCtrl := quickpanel.New(quickpanel.Options{
+		Context:   ctx,
+		Client:    client,
+		Clipboard: panelBoard,
+		Platform:  portalNative,
+		Dispatch:  func(f func()) { queue <- f },
+		Visible:   func(v bool) { portalVisible = v },
+	})
+	portalCtrl.Open()
+	portalVisible = true
+	if err := portalCtrl.Start(id, false, true, false); err != nil {
+		t.Fatalf("portal decline Start: %v", err)
+	}
+	wait("portal decline copy fallback", func() bool { return !portalCtrl.Busy })
+	if portalCtrl.Sent || portalVisible || portalNative.pastes != 0 || portalNative.activations != 0 || portalCtrl.Message != "已复制" {
+		t.Fatalf("portal decline fallback failed: sent=%v visible=%v pastes=%d activations=%d msg=%q",
+			portalCtrl.Sent, portalVisible, portalNative.pastes, portalNative.activations, portalCtrl.Message)
+	}
+	got, e = fileBoard.Read()
+	if e != nil || got.Hash() != rich.Hash() {
+		t.Fatalf("portal decline copy board mismatch: err=%v", e)
+	}
+
+	// 2) Generic ErrPermission (non-decline) performs 0 clipboard writes and 0 pastes.
+	if err := fileBoard.Write(sentinel); err != nil {
+		t.Fatalf("rewrite sentinel: %v", err)
+	}
+	portalNative.prepareErr = quickpanel.ErrPermission
+	portalCtrl.Open()
+	portalVisible = true
+	if err := portalCtrl.Start(id, false, true, false); err != nil {
+		t.Fatalf("portal ErrPermission Start: %v", err)
+	}
+	wait("portal generic permission failure", func() bool { return !portalCtrl.Busy })
+	if portalCtrl.Sent || !portalVisible || portalNative.pastes != 0 {
+		t.Fatalf("portal generic ErrPermission must stay visible with 0 pastes: sent=%v visible=%v pastes=%d", portalCtrl.Sent, portalVisible, portalNative.pastes)
+	}
+	got, e = fileBoard.Read()
+	if e != nil || got.Hash() != sentinel.Hash() {
+		t.Fatalf("portal generic ErrPermission unexpectedly mutated clipboard: err=%v", e)
+	}
+
+	// 3) Approved consent with async focus return waits for real OwnsForeground, writes clipboard, and pastes once.
+	portalNative.prepareErr = nil
+	portalNative.active = false
+	portalNative.prepareFn = func(prepCtx context.Context) error {
+		quickpanel.NotifyPortalConsentWait(prepCtx, true)
+		time.AfterFunc(40*time.Millisecond, func() {
+			queue <- func() { portalNative.active = true }
+		})
+		return nil
+	}
+	portalCtrl.Open()
+	portalVisible = true
+	beforePastes := portalNative.pastes
+	if err := portalCtrl.Start(id, false, true, false); err != nil {
+		t.Fatalf("portal approved Start: %v", err)
+	}
+	wait("portal approved async focus paste", func() bool { return !portalCtrl.Busy })
+	if !portalCtrl.Sent || portalVisible || portalNative.pastes != beforePastes+1 {
+		t.Fatalf("portal approved paste failed: sent=%v visible=%v pastes=%d msg=%q", portalCtrl.Sent, portalVisible, portalNative.pastes, portalCtrl.Message)
+	}
+	got, e = fileBoard.Read()
+	if e != nil || got.Hash() != rich.Hash() {
+		t.Fatalf("portal approved board mismatch: err=%v", e)
+	}
+	checks = append(checks, "Wayland portal consent decline falls back cleanly to real PanelClipboard Copy, generic ErrPermission does not copy, and approved consent awaits real focus return before pasting once")
 	receipt["platform_events"] = native.events
 	succeeded = true
 }
@@ -669,6 +750,21 @@ func (f *fixturePlatform) Paste(quickpanel.Target) error {
 	return nil
 }
 func (f *fixturePlatform) OwnsForeground() bool { return f.active }
+
+type fixturePortalPlatform struct {
+	fixturePlatform
+	mayPrompt  bool
+	prepareErr error
+	prepareFn  func(context.Context) error
+}
+
+func (f *fixturePortalPlatform) MayPromptPortalConsent() bool { return f.mayPrompt }
+func (f *fixturePortalPlatform) PreparePaste(ctx context.Context) error {
+	if f.prepareFn != nil {
+		return f.prepareFn(ctx)
+	}
+	return f.prepareErr
+}
 
 // fixtureBoard delays the initial baseline and one real adapter write.
 // All content still crosses production unicd IPC.

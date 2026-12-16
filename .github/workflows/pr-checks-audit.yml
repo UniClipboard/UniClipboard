@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   pull-requests: read
   actions: read
   issues: write
@@ -29,7 +29,7 @@ jobs:
         with:
           ref: main
           persist-credentials: false
-      - name: Collect the oldest ten unreviewed merges
+      - name: Claim remaining merges at the next ten-merge boundary
         id: batch
         env:
           GH_TOKEN: ${{ github.token }}
@@ -50,6 +50,11 @@ jobs:
           if jq -e . .build/pr-audit/draft.json >/dev/null; then
             echo 'findings=true' >> "$GITHUB_OUTPUT"
           fi
+      - name: Persist the validated review before issue publication
+        if: steps.batch.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 "$AUDIT" record
       - uses: actions/checkout@v6
         if: steps.review.outputs.findings == 'true'
         with:

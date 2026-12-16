@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Collect merge-ordered PR checks evidence, review it and publish one triage report."""
 import argparse
-from datetime import datetime
+from datetime import datetime, timedelta
 from itertools import islice
 import hashlib
 import json
@@ -12,10 +12,10 @@ import subprocess
 import tempfile
 import urllib.request
 
-REPO = "UniClipboard/UniClipboard"
+import ledger
+from ledger import REPO
+
 LABEL = "ci:pr-checks"
-# Last main merge before the automation was introduced (#3292).
-START = ("2026-12-16T13:50:25Z", 3292)
 SIZE = 10
 HERE = Path(__file__).resolve().parents[1]
 
@@ -38,31 +38,17 @@ def pages(path, field=None):
     raise RuntimeError("Incomplete GitHub pagination")
 
 
-def cursor():
-    for label in pages("labels"):
-        if label["name"] == LABEL:
-            match = re.fullmatch(r"PR checks audit through ([0-9T:Z-]+) #([0-9]+)", label["description"] or "")
-            if not match:
-                raise ValueError("Unexpected audit label description. Restore the last confirmed checkpoint.")
-            datetime.strptime(match[1], "%Y-%m-%dT%H:%M:%SZ")
-            return match[1], int(match[2])
-    return None
-
-
-def merged(after):
+def merged(after, limit):
     # Updated order lets us stop only once all unseen merges must be older.
     found = {}
     for pr in pages("pulls?base=main&state=closed&sort=updated&direction=desc"):
-        if after and pr["updated_at"] < after[0]:
+        if pr["updated_at"] < after[0]:
             break
         if pr["merged_at"]:
             key = pr["merged_at"], pr["number"]
-            if not after or key > after:
+            if key > after:
                 found[key] = pr
-        if not after and len(found) >= SIZE and pr["updated_at"] < sorted(found)[-SIZE][0]:
-            break
-    keys = sorted(found)
-    return [found[k] for k in (keys[:SIZE] if after else keys[-SIZE:])]
+    return [found[k] for k in sorted(found)[:limit]]
 
 
 def seconds(start, end):
@@ -123,21 +109,41 @@ def save(path, data):
 
 
 def collect(out, pending):
-    checkpoint = cursor() if pending else None
-    prs = merged((checkpoint or START) if pending else None)
-    if pending and len(prs) < SIZE:
-        print(f"Waiting for a full batch ({len(prs)}/{SIZE})")
-        return
-    if not prs:
-        raise RuntimeError("No merged PRs found")
-    print("Collecting", [pr["number"] for pr in prs], flush=True)
-    batch = dict(pending=pending, checkpoint=checkpoint, prs=[evidence(pr) for pr in prs])
-    batch["open_reports"] = [(i["body"] or "")[:3000] for i in islice(reports("state=open"), 30)]
-    batch["pending_fixes"] = [p["title"] for p in pages("pulls?base=main&state=open")
-                              if re.search(r"\b(ci|workflow|checks|race|codeql)\b", p["title"], re.I)][:30]
+    tip, state = ledger.read()
+    active = state["active"]
+    if active and "review" in active:
+        # Resume publication without collecting diffs or calling the model again.
+        batch = dict(tip=tip, prs=active["checks"])
+        save(out / "review.json", active["review"])
+        print("Resuming reviewed batch", batch_id(batch))
+    else:
+        if active and datetime.fromisoformat(ledger.now()) < datetime.fromisoformat(active["claimed"]) + timedelta(minutes=30):
+            print("Batch already claimed", active["numbers"])
+            return
+        # Early manual scans count toward the next group of ten.
+        limit = SIZE - state["count"] % SIZE
+        prs = merged(tuple(state["through"]), limit)
+        if active:
+            prs = prs[:len(active["numbers"])]
+            if [p["number"] for p in prs] != active["numbers"]:
+                raise RuntimeError("Claimed PRs changed. Inspect the ledger before retrying.")
+        elif not prs or (pending and len(prs) < limit):
+            print(f"Waiting for merges ({len(prs)}/{limit})")
+            return
+        numbers = [p["number"] for p in prs]
+        state["active"] = dict(numbers=numbers, claimed=ledger.now(), source="automatic" if pending else "manual")
+        tip = ledger.commit(tip, state, f"claim PR checks through #{numbers[-1]}")
+        print("Collecting", numbers, flush=True)
+        batch = dict(tip=tip, prs=[evidence(pr) for pr in prs])
+        batch["open_reports"] = [(i["body"] or "")[:3000] for i in islice(reports("state=open"), 30)]
+        batch["pending_fixes"] = [p["title"] for p in pages("pulls?base=main&state=open")
+                                  if re.search(r"\b(ci|workflow|checks|race|codeql)\b", p["title"], re.I)][:30]
     save(out / "batch.json", batch)
-    # Archive run identities and timing evidence without patches or issue bodies.
-    save(out / "checks.json", [{k: pr[k] for k in ("pr", "head", "merged", "runs")} for pr in batch["prs"]])
+    save(out / "checks.json", checks(batch))
+
+
+def checks(batch):
+    return [{k: pr[k] for k in ("pr", "head", "merged", "runs")} for pr in batch["prs"]]
 
 
 def batch_id(batch):
@@ -220,50 +226,59 @@ def draft(batch, result):
                 expected="\n".join(proposals), acceptance=checks)
 
 
-def publish(batch, report):
-    checkpoint = cursor()
-    if batch["pending"] and (list(checkpoint or ()) != (batch["checkpoint"] or []) or len(batch["prs"]) != SIZE):
-        raise RuntimeError("Batch changed or incomplete. Collect again.")
+def record(out, batch, result):
+    tip, state = ledger.read()
+    active = state["active"]
+    if tip != batch["tip"] or not active or active["numbers"] != [p["pr"] for p in batch["prs"]]:
+        raise RuntimeError("Stale batch. Collect again.")
+    if "review" not in active:
+        active.update(review=result, reviewed_at=ledger.now(), checks=checks(batch))
+        batch["tip"] = ledger.commit(tip, state, "save validated audit " + batch_id(batch))
+        save(out / "batch.json", batch)
+    elif active["review"] != result or active["checks"] != checks(batch):
+        raise RuntimeError("Saved review differs. Collect again.")
+    return state
+
+
+def publish(batch, report, state, confirm_missing):
+    active = state["active"]
+    tip = batch["tip"]
+    issue = None
     if report:
-        # Preview via DevLoop, then submit once with triage labels only. The
-        # default devloop label opts into dispatch and is inappropriate here.
-        with tempfile.TemporaryDirectory() as temp:
-            path = Path(temp) / "draft.json"
-            save(path, report)
-            payload = json.loads(subprocess.check_output(["devloop", "create", str(path), "--dry-run"]))
-        payload["labels"] = [LABEL, "status:triage", report["type"]]
-        if not checkpoint:
-            initialize()
         marker = f"<!-- pr-checks-audit:{batch_id(batch)} -->"
         since = batch["prs"][-1]["merged"]
         issue = next((i for i in reports(f"state=all&since={since}") if marker in (i["body"] or "")), None)
         if not issue:
+            if active.get("posting") and not confirm_missing:
+                raise RuntimeError("Uncertain issue submission. Verify the batch marker before --confirm-missing.")
+            # Use DevLoop for offline rendering. Do not opt into dispatch.
+            with tempfile.TemporaryDirectory() as temp:
+                path = Path(temp) / "draft.json"
+                save(path, report)
+                payload = json.loads(subprocess.check_output(["devloop", "create", str(path), "--dry-run"]))
+            payload["labels"] = [LABEL, "status:triage", report["type"]]
+            active["posting"] = ledger.now()
+            tip = ledger.commit(tip, state, "reserve issue submission " + batch_id(batch))
             issue = api("issues", "POST", **payload)
-        if not set(payload["labels"]).issubset({x["name"] for x in issue["labels"]}):
+        if not {LABEL, report["type"]}.issubset({x["name"] for x in issue["labels"]}):
             raise RuntimeError(f'Check labels on issue #{issue["number"]}')
         print(issue["html_url"])
-    if batch["pending"]:
-        if not checkpoint and not report:
-            initialize()
-        last = batch["prs"][-1]
-        updated = api(f"labels/{LABEL}", "PATCH", description=description(last["merged"], last["pr"]))
-        if updated["description"] != description(last["merged"], last["pr"]):
-            raise RuntimeError("Failed to confirm checkpoint")
-        print(updated["description"])
-
-
-def description(stamp, number):
-    return f"PR checks audit through {stamp} #{number}"
-
-
-def initialize():
-    api("labels", "POST", name=LABEL, color="1D76DB", description=description(*START))
+    prs = active["checks"]
+    for pr in prs:
+        pr["runs"] = [{k: run[k] for k in ("id", "attempt", "result")} for run in pr["runs"]]
+    receipt = dict(id=batch_id(batch), source=active["source"], reviewed_at=active["reviewed_at"],
+                   prs=prs, findings=active["review"]["findings"], issue=issue and issue["html_url"])
+    last = prs[-1]
+    state.update(through=[last["merged"], last["pr"]], count=state["count"] + len(prs),
+                 batches=state["batches"] + 1, active=None)
+    ledger.commit(tip, state, f'complete PR checks through #{last["pr"]}', receipt)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["collect", "review", "preview", "publish"])
-    parser.add_argument("--pending", action="store_true", help="Oldest full automated batch")
+    parser.add_argument("action", choices=["collect", "review", "preview", "record", "publish"])
+    parser.add_argument("--confirm-missing", action="store_true", help="Retry a manually confirmed absent issue")
+    parser.add_argument("--pending", action="store_true", help="Wait for the next ten-merge boundary")
     parser.add_argument("--out", type=Path, default=Path(".build/pr-audit"))
     args = parser.parse_args()
     out = args.out
@@ -274,13 +289,16 @@ def main():
         collect(out, args.pending)
         return
     batch = json.loads((out / "batch.json").read_text())
-    if args.action == "review":
+    if args.action == "review" and not (out / "review.json").exists():
         review(out, batch)
-    report = draft(batch, json.loads((out / "review.json").read_text()))
+    result = json.loads((out / "review.json").read_text())
+    report = draft(batch, result)
     save(out / "draft.json", report)
     print("Review", batch_id(batch), "findings" if report else "clean")
-    if args.action == "publish":
-        publish(batch, report)
+    if args.action in ("record", "publish"):
+        state = record(out, batch, result)
+        if args.action == "publish":
+            publish(batch, report, state, args.confirm_missing)
 
 
 if __name__ == "__main__":

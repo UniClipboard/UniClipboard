@@ -511,7 +511,14 @@ Native package smoke keeps version inspection state-free, then explicitly initia
 
 The primary PR Desktop suite uses the same Ubuntu 24.04 and native GTK 4.14 runtime baseline as the native Linux acceptance workflow. It installs display and recording tools. PR checks run the smoke suite and modified isolated cases in two shards. The nightly workflow runs the full suite in six shards. The runner records a separate evidence artifact for each shard.
 
-`package-acceptance.yml` runs six-target nonvisual package and signed-update process acceptance, plus DEB lifecycle checks in pinned Debian 13 (Trixie) containers that provide GTK 4.14 or later. Exact observed results are recorded in the package receipt. These build workflows do not publish.
+The package workflow runs nonvisual packaging and signed-update checks on six targets.
+Linux also checks the DEB lifecycle in pinned Debian 13 (Trixie) containers with GTK 4.14 or later.
+Direct pull requests compare the original PR paths with the merge preview. A mismatch selects all six targets.
+Git counts a rename once and reports both paths for platform selection.
+A change limited to the dispatch workflow and this page keeps the GitHub Release checks
+and skips all platform builds. Platform-specific assets select both architectures of each
+affected platform. Shared or unknown inputs, incomplete diffs, manual runs and reusable
+calls retain all six targets. The package receipts record observed results. These checks do not publish.
 
 ### Native application updates
 
@@ -665,7 +672,7 @@ PR checks classifies the full merge-preview diff and runs the repository documen
 | React Doctor | `.github/workflows/react-doctor.yml` | Advisory scan for PRs that change Expo, the BoardUI React reference, the docs-site application, or the workflow itself. PR path filters skip README and AGENTS files, docs-site content, and public assets. Every push to `main` runs a full scan. |
 | CodeQL | `.github/workflows/codeql.yml` | PR checks on `main` select languages by source extension and skip analysis for documentation or release metadata alone. Unclassified changes select all languages. Matching pushes to `main`, weekly runs, and manual runs use the full matrix. |
 | Build CLI | `.github/workflows/build-cli.yml` | Builds and accepts complete candidates on matching pushes to `main`, manual runs, and release calls. |
-| Package process acceptance | `.github/workflows/package-acceptance.yml` | Runs independently on PRs that change Desktop packaging, installers, updaters, app icons/license assets, the Desktop release-note template, or Desktop packaging/release workflows. It also accepts manual runs. |
+| Package process acceptance | `.github/workflows/package-acceptance.yml` | Runs independently on PRs that change Desktop packaging, installers, updaters, app icons/license assets, the Desktop release-note template, Desktop packaging/release workflows, or `tools/ci/pr_changes.py`. Direct PRs classify the merge-preview diff to run `github-release` alone (zero platforms) for dispatch-only changes with accompanying release architecture documentation, affected platform targets for platform-specific or mixed changes, and all six targets for shared/uncertain/incomplete diffs, `workflow_dispatch`, and `workflow_call`. |
 | Mobile build and acceptance | `.github/workflows/check-expo.yml` | `app/expo/**`, `e2e/mobile/**`, shared mobile flows, `.codex/config.toml`, `bindings/**` and core Go packages transitively imported by `bindings/` (excluding desktop/service-only `internal/*` packages and `release/products.toml`). PRs run binding, Engine boundary, E2E collection, MCP discovery and Expo bundle checks. Expo, mobile runner and workflow changes also run Android demo-shell acceptance. Matching pushes to `main`, scheduled runs and manual dispatches run full simulator and emulator acceptance. |
 | Nix flake check | `.github/workflows/check-nix.yml` | `flake.nix`, `nix/**`, `go.mod`, `go.sum`, `packaging/linux/**`, Desktop icons/assets and workflow changes. Also runs weekly in the upstream repository, because the flake has no `flake.lock` and a nixpkgs change can break the build. |
 | Nix vendorHash check | `.github/workflows/check-nix-vendor.yml` | Any `*.go` file, `go.mod`, `go.sum`, `flake.nix`, `nix/**` and workflow changes. Builds only the vendored Go modules of both Nix packages, so a stale `vendorHash` fails in the pull request that causes it. |
@@ -687,7 +694,7 @@ The Go race, Desktop UI race, and DesignSpec jobs install `fonts-noto-cjk`
 using only the runner's Ubuntu distribution sources. The font setup keeps
 APT signature verification enabled and leaves the runner's source files intact.
 
-Package process acceptance runs the GitHub and R2 transport replay on the Ubuntu runner with GitHub CLI installed. It uploads the transport receipt with the GitHub release checks. The Linux containers run format construction and package lifecycle checks.
+Package process acceptance runs the GitHub, R2 transport, and 11-channel `dispatch-package-releases.yml` step replay (via `e2e/packaging/product_dispatch.py` with an isolated `gh` shim validating run/attempt inputs, AUR-only `publish_binary=true`, and failure propagation) on the Ubuntu runner with GitHub CLI installed. It uploads the transport receipt with the GitHub release checks. The Linux containers run format construction and package lifecycle checks when selected.
 
 The repository CodeQL workflow uses the `code-quality` query suite for C#, Go, Java, JavaScript/TypeScript, and Python. Go uses autobuild. Buildless Java analysis excludes Kotlin. Review its SARIF results in GitHub Code scanning. Keep GitHub-hosted Code Quality disabled while this workflow is active to avoid duplicate analysis.
 

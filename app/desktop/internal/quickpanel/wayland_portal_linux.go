@@ -76,6 +76,23 @@ func probeWaylandRemoteDesktopPortal() bool {
 	return ok && (devices&portalDeviceKeyboard) != 0
 }
 
+func classifyPortalStartResponse(code uint32, results map[string]dbus.Variant, err error) error {
+	if err != nil {
+		return err
+	}
+	if code == 1 {
+		return ErrConsentDeclined
+	}
+	if code != 0 {
+		return ErrPermission
+	}
+	devices, _ := results["devices"].Value().(uint32)
+	if (devices & portalDeviceKeyboard) == 0 {
+		return ErrPermission
+	}
+	return nil
+}
+
 func (b *waylandPortalBackend) SetProfileDir(dir string) {
 	b.mu.Lock()
 	b.profileDir = dir
@@ -193,24 +210,22 @@ func (b *waylandPortalBackend) Prepare(ctx context.Context) error {
 	}
 
 	// 3. Start (may show native GNOME/KDE consent dialog on first launch; silent with valid restore_token)
+	NotifyPortalConsentWait(ctx, true)
 	startTok := randomPortalToken()
 	code, startResults, err := callPortalRequest(pctx, conn, "Start", func(obj dbus.BusObject) *dbus.Call {
 		return obj.CallWithContext(pctx, portalRemoteDesktop+".Start", 0, sessionPath, "", map[string]dbus.Variant{
 			"handle_token": dbus.MakeVariant(startTok),
 		})
 	}, startTok)
-	if err != nil {
+	if err := classifyPortalStartResponse(code, startResults, err); err != nil {
+		NotifyPortalConsentWait(ctx, false)
 		closeSession()
 		return err
 	}
-	if code != 0 {
+	if err := ctx.Err(); err != nil {
+		NotifyPortalConsentWait(ctx, false)
 		closeSession()
-		return ErrPermission
-	}
-	devices, _ := startResults["devices"].Value().(uint32)
-	if (devices & portalDeviceKeyboard) == 0 {
-		closeSession()
-		return ErrPermission
+		return err
 	}
 
 	closedCh := make(chan *dbus.Signal, 4)

@@ -5,6 +5,8 @@ package quickpanel
 import (
 	"context"
 	"errors"
+	"fmt"
+	"sync/atomic"
 	"time"
 
 	"github.com/uniclipboard/unic/internal/clipboardintegration"
@@ -14,16 +16,17 @@ import (
 )
 
 var (
-	ErrTarget      = errors.New("quick panel: target unavailable")
-	ErrPermission  = errors.New("quick panel: permission required")
-	ErrProtected   = errors.New("quick panel: secure input enabled")
-	ErrPlain       = clipboardintegration.ErrPlain
-	ErrFocus       = errors.New("quick panel: target focus changed")
-	ErrInput       = errors.New("quick panel: input unavailable")
-	ErrClipboard   = clipboardintegration.ErrClipboard
-	ErrShortcut    = errors.New("quick panel: shortcut unavailable")
-	ErrBusy        = errors.New("quick panel: operation in progress")
-	ErrUnsupported = errors.New("quick panel: unsupported session")
+	ErrTarget          = errors.New("quick panel: target unavailable")
+	ErrPermission      = errors.New("quick panel: permission required")
+	ErrProtected       = errors.New("quick panel: secure input enabled")
+	ErrPlain           = clipboardintegration.ErrPlain
+	ErrFocus           = errors.New("quick panel: target focus changed")
+	ErrInput           = errors.New("quick panel: input unavailable")
+	ErrClipboard       = clipboardintegration.ErrClipboard
+	ErrShortcut        = errors.New("quick panel: shortcut unavailable")
+	ErrBusy            = errors.New("quick panel: operation in progress")
+	ErrUnsupported     = errors.New("quick panel: unsupported session")
+	ErrConsentDeclined = fmt.Errorf("%w: consent declined", ErrPermission)
 )
 
 // Target is an opaque process/window instance. Never log or persist it.
@@ -51,6 +54,23 @@ type PastePreparer interface {
 	PreparePaste(context.Context) error
 }
 
+// PortalConsentPreparer is optionally implemented by platforms that may present
+// an interactive Wayland portal authorization prompt during PreparePaste.
+type PortalConsentPreparer interface {
+	PastePreparer
+	MayPromptPortalConsent() bool
+}
+
+type portalConsentWaitKey struct{}
+
+// NotifyPortalConsentWait marks whether an interactive portal Start consent
+// request is currently waiting for user action.
+func NotifyPortalConsentWait(ctx context.Context, waiting bool) {
+	if pending, ok := ctx.Value(portalConsentWaitKey{}).(*atomic.Bool); ok {
+		pending.Store(waiting)
+	}
+}
+
 // ForegroundHandoff is used by platforms that must request foreground
 // activation while the panel still holds it.
 type ForegroundHandoff interface {
@@ -65,7 +85,10 @@ type DirectPaster interface {
 	PasteDirect(Target) error
 }
 
-const copiedMessage = "已复制"
+const (
+	copiedMessage           = "已复制"
+	defaultPortalFocusGrace = 500 * time.Millisecond
+)
 
 type Options struct {
 	Context   context.Context
@@ -98,6 +121,15 @@ type Controller struct {
 	hiddenFailure        string
 	Busy, CanPaste, Sent bool
 	TargetName, Message  string
+
+	// Each operation owns a separate flag. A late portal callback cannot
+	// change the blur policy of a newer generation.
+	portalWait *atomic.Bool
+}
+
+// PendingPortalConsent includes the bounded wait for focus after Start.
+func (c *Controller) PendingPortalConsent() bool {
+	return c.portalWait != nil && c.portalWait.Load()
 }
 
 func New(o Options) *Controller { return &Controller{options: o} }
@@ -189,6 +221,7 @@ func (c *Controller) finishActionTelemetry(err error) {
 }
 func (c *Controller) invalidate() {
 	c.generation++
+	c.portalWait = nil
 	if c.cancel != nil {
 		c.cancel()
 		c.cancel = nil
@@ -280,7 +313,7 @@ func (c *Controller) applyClipboard(ctx context.Context, id string, plain, local
 	return c.options.Clipboard.Apply(ctx, c.options.Client, id, plain)
 }
 
-func (c *Controller) handleApplied(ctx context.Context, generation uint64, mark string, err error, paste, keep bool) {
+func (c *Controller) handleApplied(ctx context.Context, generation uint64, mark string, err error, paste, keep, restoreOnCopy bool) {
 	if generation != c.generation || ctx.Err() != nil {
 		if generation == c.generation {
 			c.finish(ctx.Err(), false)
@@ -294,7 +327,7 @@ func (c *Controller) handleApplied(ctx context.Context, generation uint64, mark 
 	if !paste {
 		c.finish(nil, false)
 		if !keep {
-			c.Dismiss(true)
+			c.Dismiss(restoreOnCopy)
 		}
 		return
 	}
@@ -345,33 +378,90 @@ func (c *Controller) start(id string, plain, paste, keep, localOnly bool, onComp
 	}
 	c.generation++
 	generation := c.generation
-	timeout := 10 * time.Second
 	preparer, hasPreparer := c.options.Platform.(PastePreparer)
+	timeout := 10 * time.Second
 	if paste && hasPreparer {
 		timeout = 65 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(c.options.Context, timeout)
+	var pending *atomic.Bool
+	if cp, ok := preparer.(PortalConsentPreparer); paste && ok && cp.MayPromptPortalConsent() {
+		pending = new(atomic.Bool)
+		ctx = context.WithValue(ctx, portalConsentWaitKey{}, pending)
+	}
+	c.portalWait = pending
 	c.cancel = cancel
 	c.activeAction = &actionTelemetry{kind: kind, startedAt: time.Now()}
 	c.onComplete = onComplete
 	c.Busy = true
 	c.changed()
+	apply := func(err error, sendPaste, restore bool, action string) {
+		mark := ""
+		if err == nil {
+			err = ctx.Err()
+		}
+		if err == nil {
+			mark, err = c.runApplyStage(ctx, action, id, plain, localOnly)
+		}
+		c.options.Dispatch(func() {
+			c.handleApplied(ctx, generation, mark, err, sendPaste, keep, restore)
+		})
+	}
 	go func() {
-		var (
-			mark string
-			err  error
-		)
+		var err error
 		if paste && hasPreparer {
 			err = c.runPrepareStage(ctx, kind, preparer)
 		}
-		if err == nil {
-			mark, err = c.runApplyStage(ctx, kind, id, plain, localOnly)
+		if pending != nil && (pending.Load() || errors.Is(err, ErrConsentDeclined)) {
+			c.options.Dispatch(func() {
+				c.afterPortal(ctx, generation, err, time.Now().Add(defaultPortalFocusGrace), func(declined bool) {
+					if declined {
+						c.activeAction.kind = "copy"
+						go apply(nil, false, false, "copy")
+						return
+					}
+					go apply(nil, true, true, kind)
+				})
+			})
+			return
 		}
-		c.options.Dispatch(func() {
-			c.handleApplied(ctx, generation, mark, err, paste, keep)
-		})
+		apply(err, paste, true, kind)
 	}()
 	return nil
+}
+
+// The portal response and keyboard focus arrive on different connections.
+// Never request activation to resolve this race.
+func (c *Controller) afterPortal(ctx context.Context, generation uint64, err error, deadline time.Time, resume func(bool)) {
+	if generation != c.generation {
+		return
+	}
+	if ctx.Err() != nil {
+		c.finish(ctx.Err(), false)
+		return
+	}
+	declined := errors.Is(err, ErrConsentDeclined)
+	if !declined {
+		if err == nil {
+			err = c.options.Platform.Check(c.target)
+		}
+		if err != nil {
+			c.finish(err, false)
+			return
+		}
+		if !c.options.Platform.OwnsForeground() {
+			if !time.Now().Before(deadline) {
+				c.finish(ErrFocus, false)
+				return
+			}
+			time.AfterFunc(20*time.Millisecond, func() {
+				c.options.Dispatch(func() { c.afterPortal(ctx, generation, nil, deadline, resume) })
+			})
+			return
+		}
+	}
+	c.portalWait = nil
+	resume(declined)
 }
 
 func (c *Controller) checkPasteTarget(kind string) error {
@@ -481,6 +571,7 @@ func (c *Controller) finish(err error, sent bool) {
 	c.finishWithVisibility(err, sent, false)
 }
 func (c *Controller) finishWithVisibility(err error, sent, hidden bool) {
+	c.portalWait = nil
 	if c.cancel != nil {
 		c.cancel()
 		c.cancel = nil

@@ -462,32 +462,34 @@ func (c *Controller) afterPortal(ctx context.Context, generation uint64, err err
 		c.finish(ctx.Err(), false)
 		return
 	}
-	declined := errors.Is(err, ErrConsentDeclined)
-	if !declined {
-		if err == nil {
-			err = c.options.Platform.Check(c.target)
-		}
-		if err != nil {
-			if !c.options.Platform.OwnsForeground() {
-				c.failHidden(err)
-			} else {
-				c.finish(err, false)
-			}
-			return
-		}
+	if errors.Is(err, ErrConsentDeclined) {
+		c.portalConsent = nil
+		resume(true)
+		return
+	}
+	if err == nil {
+		err = c.options.Platform.Check(c.target)
+	}
+	if err != nil {
 		if !c.options.Platform.OwnsForeground() {
-			if !time.Now().Before(deadline) {
-				c.failHidden(ErrFocus)
-				return
-			}
-			time.AfterFunc(20*time.Millisecond, func() {
-				c.options.Dispatch(func() { c.afterPortal(ctx, generation, nil, deadline, resume) })
-			})
+			c.failHidden(err)
+		} else {
+			c.finish(err, false)
+		}
+		return
+	}
+	if !c.options.Platform.OwnsForeground() {
+		if !time.Now().Before(deadline) {
+			c.failHidden(ErrFocus)
 			return
 		}
+		time.AfterFunc(20*time.Millisecond, func() {
+			c.options.Dispatch(func() { c.afterPortal(ctx, generation, nil, deadline, resume) })
+		})
+		return
 	}
 	c.portalConsent = nil
-	resume(declined)
+	resume(false)
 }
 
 func (c *Controller) checkPasteTarget(kind string) error {

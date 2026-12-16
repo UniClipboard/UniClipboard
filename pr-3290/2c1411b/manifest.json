@@ -1,0 +1,153 @@
+{
+  "generatedAt": "2026-12-16T11:54:24Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "快捷剪贴板链接预览现在按封面内实际内容计算高度，避免标题、描述和换行 URL 被裁切，并新增卫星预览布局校验场景。",
+  "changedFiles": [
+    "app/desktop/designspec/scenes.toml",
+    "app/desktop/internal/desktopui/designspec/compiler_test.go",
+    "app/desktop/internal/desktopui/designspec/satellite.go",
+    "app/desktop/internal/desktopui/designspec/spec.go",
+    "app/desktop/internal/desktopui/designspec_test.go",
+    "app/desktop/internal/desktopui/quick_panel_model.go",
+    "app/desktop/internal/desktopui/quick_panel_previews.go",
+    "app/desktop/internal/desktopui/quick_panel_view.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "quick-panel",
+      "reason": "链接预览封面高度测量逻辑调整，直接影响快捷剪贴板中的链接卡片与 URL 展示。"
+    }
+  ],
+  "reviewHints": [
+    "检查较长标题、描述和多行 URL 是否完整显示，尤其留意封面内容与窗口高度上限的关系。",
+    "确认链接与文本标签均处于底部标签栏内，卡片下方留白在浅色和深色主题下都清晰且一致。"
+  ],
+  "scenarios": [
+    {
+      "id": "quick-panel-link-light",
+      "title": "快捷剪贴板长链接预览与标签间距（浅色）",
+      "page": "quick-panel",
+      "theme": "light",
+      "width": 680,
+      "height": 520,
+      "pixelScale": 2,
+      "durationSec": 2.274944825,
+      "mp4": "quick-panel-link-light.mp4",
+      "gif": "quick-panel-link-light.gif",
+      "screenshots": [
+        {
+          "file": "quick-panel-link-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录浅色主题下列表和标签栏的初始布局。",
+          "width": 1640,
+          "height": 884
+        },
+        {
+          "file": "quick-panel-link-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "检查预览内容是否完整，以及标签栏上方留白和链接、文本标签的位置。",
+          "width": 1640,
+          "height": 884
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看快捷面板当前条目与底部标签栏。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录浅色主题下列表和标签栏的初始布局。",
+          "target": "quick-panel-link-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停链接记录，查看链接预览封面中的标题、描述和换行 URL。",
+          "target": "复制到剪贴板",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查预览内容是否完整，以及标签栏上方留白和链接、文本标签的位置。",
+          "target": "quick-panel-link-light-02-step-4.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "quick-panel-link-dark",
+      "title": "快捷剪贴板长链接预览与标签间距（深色）",
+      "page": "quick-panel",
+      "theme": "dark",
+      "width": 680,
+      "height": 520,
+      "pixelScale": 2,
+      "durationSec": 3.2490107679999998,
+      "mp4": "quick-panel-link-dark.mp4",
+      "gif": "quick-panel-link-dark.gif",
+      "screenshots": [
+        {
+          "file": "quick-panel-link-dark-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录当前卡片与标签栏的间距和可读性。",
+          "width": 1640,
+          "height": 884
+        },
+        {
+          "file": "quick-panel-link-dark-02-step-4.png",
+          "name": "step-4",
+          "caption": "检查长链接预览的标题、描述、换行与标签间距。",
+          "width": 1640,
+          "height": 796
+        },
+        {
+          "file": "quick-panel-link-dark-03-step-6.png",
+          "name": "step-6",
+          "caption": "截图记录深色主题下长链接预览与标签的显示效果。",
+          "width": 1640,
+          "height": 796
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看深色快捷面板及当前预览布局。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录当前卡片与标签栏的间距和可读性。",
+          "target": "quick-panel-link-dark-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到长链接记录，检查预览内容是否完整显示。",
+          "target": "历史：github.com/UniClipboard/UniClipboard",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查长链接预览的标题、描述、换行与标签间距。",
+          "target": "quick-panel-link-dark-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察卫星预览中的长链接内容、封面高度及标签栏位置。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录深色主题下长链接预览与标签的显示效果。",
+          "target": "quick-panel-link-dark-03-step-6.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 1m
+rule_files: [rules.yml]
+scrape_configs:
+  - job_name: relay-local
+    static_configs:
+      - targets: ['127.0.0.1:9464']
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: 'unic_relay_.*'
+        action: keep
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ['127.0.0.1:9093']

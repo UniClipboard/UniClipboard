@@ -99,7 +99,19 @@ func (mb *Mailbox) subscribe() {
 		start := time.Now()
 		// A listing bridges the subscription gap. Replaying frames as live
 		// messages would bypass catch-up selection.
-		_ = mb.Client.SubscribeEventsWithReady(ctx, f.cfg.Owner, mb.ID, "", f.reconnect, mb.event)
+		span := mb.Client.Quality().Start()
+		var connected bool
+		err := mb.Client.SubscribeEventsWithReady(ctx, f.cfg.Owner, mb.ID, "", func() {
+			connected = true
+			span.End("connect", "succeeded", 0)
+			span = mb.Client.Quality().Start()
+			f.reconnect()
+		}, mb.event)
+		if !connected {
+			span.End("connect", relayclient.Result(err), 0)
+		} else if ctx.Err() == nil {
+			span.End("disconnect", relayclient.Result(err), 0)
+		}
 		if ctx.Err() != nil {
 			return
 		}
@@ -109,6 +121,7 @@ func (mb *Mailbox) subscribe() {
 		}
 		backoff = mb.retry(failures, backoff)
 		if ctx.Err() == nil {
+			mb.Client.Quality().Start().End("reconnect", "succeeded", 0)
 			f.reconnect()
 		}
 	}

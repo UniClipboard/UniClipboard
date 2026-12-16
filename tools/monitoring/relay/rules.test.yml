@@ -1,0 +1,77 @@
+rule_files: [rules.yml]
+evaluation_interval: 1m
+tests:
+  - name: China outage, global healthy, China recovers
+    interval: 1m
+    input_series:
+      - series: 'unic_relay_operations_total{node="cn",phase="store",result="failed"}'
+        values: '0+5x18 90+0x22'
+      - series: 'unic_relay_operations_total{node="cn",phase="store",result="succeeded"}'
+        values: '0+0x18 5+5x22'
+      - series: 'unic_relay_operations_total{node="global",phase="store",result="succeeded"}'
+        values: '0+100x41'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: RelayStoreZero
+        exp_alerts:
+          - exp_labels: {node: cn, severity: critical}
+            exp_annotations:
+              summary: 'Relay cn has no confirmed storage successes'
+              dashboard: '/d/unic-relay/quality?var-node=cn'
+              runbook: 'tools/monitoring/relay/README.md#triage'
+      - eval_time: 32m
+        alertname: RelayStoreZero
+        exp_alerts: []
+  - name: Idle clients have heartbeats while the other region stops reporting
+    interval: 1m
+    input_series:
+      - series: 'unic_relay_operations_total{node="cn",phase="heartbeat",result="succeeded"}'
+        values: '0+1x40'
+      - series: 'unic_relay_operations_total{node="global",phase="heartbeat",result="succeeded"}'
+        values: '0+1x4 4+0x36'
+      - series: 'unic_relay_operations_total{node="cn",phase="store",result="failed"}'
+        values: '0+0x9 1+0x30'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: RelayStoreZero
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: RelaySignalMissing
+        exp_alerts:
+          - exp_labels: {node: global, severity: warning}
+            exp_annotations:
+              summary: 'No fresh Relay global signals. Check client presence and telemetry'
+              dashboard: '/d/unic-relay/quality?var-node=global'
+              runbook: 'tools/monitoring/relay/README.md#triage'
+  - name: Sufficient volume with a historical baseline and sustained degradation
+    interval: 1m
+    input_series:
+      - series: 'unic_relay_operations_total{node="cn",phase="store",result="succeeded"}'
+        values: '0+10x100 1010+10x30'
+      - series: 'unic_relay_operations_total{node="cn",phase="store",result="failed"}'
+        values: '0+0x100 5+5x30'
+      - series: 'unic_relay_duration_seconds_count{node="cn",phase="store",size_class="le_64k"}'
+        values: '0+10x131'
+      - series: 'unic_relay_duration_seconds_bucket{node="cn",phase="store",size_class="le_64k",le="0.5"}'
+        values: '0+10x100 1000+0x30'
+      - series: 'unic_relay_duration_seconds_bucket{node="cn",phase="store",size_class="le_64k",le="5"}'
+        values: '0+10x131'
+      - series: 'unic_relay_duration_seconds_bucket{node="cn",phase="store",size_class="le_64k",le="+Inf"}'
+        values: '0+10x131'
+    alert_rule_test:
+      - eval_time: 125m
+        alertname: RelayStoreDegraded
+        exp_alerts:
+          - exp_labels: {node: cn, severity: warning}
+            exp_annotations:
+              summary: 'Relay cn storage success dropped by over five percentage points'
+              dashboard: '/d/unic-relay/quality?var-node=cn'
+              runbook: 'tools/monitoring/relay/README.md#triage'
+      - eval_time: 125m
+        alertname: RelayStoreSlow
+        exp_alerts:
+          - exp_labels: {node: cn, size_class: le_64k, severity: warning}
+            exp_annotations:
+              summary: 'Relay cn storage P95 doubled for le_64k'
+              dashboard: '/d/unic-relay/quality?var-node=cn'
+              runbook: 'tools/monitoring/relay/README.md#triage'

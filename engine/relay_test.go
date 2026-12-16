@@ -792,7 +792,8 @@ func TestHybridRelayLevel3MidTransferP2PHandoff(t *testing.T) {
 	}()
 
 	trA, trB := newToggleTransport(), newToggleTransport()
-	a := startRelayTestEngine(t, "PhoneHandoff", ts.URL, true, 20<<20, trA)
+	metrics := newFleetMetrics(t)
+	a := startRelayTestEngineWithPlugin(t, "PhoneHandoff", ts.URL, true, 20<<20, tailcat.NewOn(trA), engine.Options{Tracer: metrics})
 	b := startRelayTestEngine(t, "MacHandoff", ts.URL, true, 20<<20, trB)
 	aID, bID := pairAndConnect(t, a, b)
 
@@ -909,6 +910,23 @@ func TestHybridRelayLevel3MidTransferP2PHandoff(t *testing.T) {
 	waitUntil(t, 5*time.Second, "relay server cleaned handoff transfer", func() bool {
 		return srv.ActiveTransferCount() == 0
 	})
+	waitUntil(t, 5*time.Second, "mixed sender outcome", func() bool {
+		metrics.mu.Lock()
+		defer metrics.mu.Unlock()
+		return metrics.counts["self_hosted/mixed/succeeded"] > 0
+	})
+	metrics.mu.Lock()
+	defer metrics.mu.Unlock()
+	if metrics.counts["self_hosted/store/succeeded"] != 0 || metrics.counts["self_hosted/mixed/succeeded"] != 1 {
+		t.Fatal("handoff counted as pure Relay storage or more than once")
+	}
+	data, err := json.MarshalIndent(metrics.counts, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(t.ArtifactDir(), "relay-handoff.json"), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestHybridRelayP2PDropMidHandoffReverseFallbackToHTTP(t *testing.T) {

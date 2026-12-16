@@ -13,6 +13,7 @@ type Observer interface {
 }
 
 type Record struct {
+	Node          string
 	Epoch         uint64
 	Kind          string
 	Phase         string
@@ -141,6 +142,8 @@ func Valid(r Record) bool {
 	direction := r.Direction == "incoming" || r.Direction == "outgoing"
 	result := r.Result == "succeeded" || r.Result == "failed" || r.Result == "cancelled"
 	switch r.Kind {
+	case "relay":
+		return validRelay(r)
 	case "connection":
 		phase := (r.Phase == "network_start" && r.Direction == "none") || (r.Phase == "dial" && r.Direction == "outgoing") || (r.Phase == "identity_handshake" && direction)
 		return phase && (result || ((r.Result == "pending" || r.Result == "rejected") && r.Phase == "identity_handshake")) && Reason(r.Reason)

@@ -60,6 +60,7 @@ func validRecord(r *engineapi.DiagnosticRecord) bool {
 }
 
 type instruments struct {
+	relay              relayInstruments
 	startup            startupInstruments
 	quickPanel         quickPanelInstruments
 	syncCounts         map[string]metric.Int64Counter
@@ -123,6 +124,11 @@ func (g *generation) initMetrics() error {
 	g.inst.failures, err = m.Int64Counter("unic.observability.export_failures", metric.WithUnit("{export}"))
 	if err != nil {
 		return err
+	}
+	if g.c.relayLocal {
+		if err := g.inst.relay.init(m); err != nil {
+			return err
+		}
 	}
 	if err := g.initSyncMetrics(); err != nil {
 		return err

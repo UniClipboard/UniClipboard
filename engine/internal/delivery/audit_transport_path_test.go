@@ -37,7 +37,7 @@ func newPeerBackendForTest(s *Service, id api.PluginID, pb plugin.PeerBackend) *
 }
 
 func TestAuditTransportPathRecording(t *testing.T) {
-	obs, err := observability.Open(observability.Config{DataDir: t.TempDir()})
+	obs, err := observability.Open(observability.Config{DataDir: t.TempDir(), Audit: &api.AuditOptions{Enabled: true}})
 	if err != nil {
 		t.Fatalf("observability.Open: %v", err)
 	}

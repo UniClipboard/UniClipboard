@@ -30,6 +30,8 @@ func safeRelayAttr(a slog.Attr, receive bool) (slog.Attr, bool) {
 	}
 	v := a.Value.String()
 	switch a.Key {
+	case "inline_result":
+		return a, !receive && (v == "inline" || v == "direct" || v == "presigned")
 	case "relay_step":
 		switch v {
 		case "transfer_create", "transfer_create_http", "upload_grant", "storage_url", "object_put", "chunk_commit", "transfer_cleanup",

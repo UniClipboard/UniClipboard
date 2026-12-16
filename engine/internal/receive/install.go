@@ -186,7 +186,7 @@ func (s *Service) commitReceive(t *receiveTicket, pc *plugins.ProcessedContent, 
 	dedup.RelaySignature = t.relaySignature
 	now := time.Now()
 	expires := now.Add(s.pol.Resources.ReceivedTTL)
-	rc := &Receipt{ContentObj: c, Backend: t.backend, TraceCtx: t.traceCtx, Expires: expires, AuditGen: t.auditGen}
+	rc := &Receipt{quality: t.quality, ContentObj: c, Backend: t.backend, TraceCtx: t.traceCtx, Expires: expires, AuditGen: t.auditGen}
 	rc.ReceivedContent = api.ReceivedContent{
 		ReceiptID: api.ReceiptID(s.instance.Next()), Content: desc, PeerID: t.peer(), ChannelID: t.channel, ReceivedAtMs: now.UnixMilli(),
 		ExpiresAtMs: expires.UnixMilli(), ApplyState: api.ApplyAvailable, HistoryID: hid, DeliveryMode: t.deliveryMode,

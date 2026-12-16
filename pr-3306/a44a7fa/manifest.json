@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-16T16:57:18Z",
+  "generatedAt": "2026-12-16T17:10:54Z",
   "source": "fallback (llm-error)",
   "model": "deterministic",
   "coverage": "supported",
@@ -46,60 +46,65 @@
       "width": 1200,
       "height": 760,
       "pixelScale": 2,
-      "durationSec": 3.139502439,
+      "durationSec": 3.966456113,
       "mp4": "cue-light.mp4",
       "gif": "cue-light.gif",
       "screenshots": [
         {
-          "file": "cue-light-01-step-1.png",
-          "name": "step-1",
-          "caption": "观察动作提示浮窗与动作胶囊的初始状态。",
+          "file": "cue-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "截取当前动作胶囊与关闭按钮状态。",
           "width": 1036,
           "height": 200
         },
         {
-          "file": "cue-light-02-step-6.png",
-          "name": "step-6",
-          "caption": "截图记录动作胶囊及关闭按钮的悬停表现。",
+          "file": "cue-light-02-step-7.png",
+          "name": "step-7",
+          "caption": "截取悬停检查后的动作胶囊状态。",
           "width": 1036,
           "height": 200
         }
       ],
       "steps": [
         {
+          "action": "observe",
+          "caption": "观察动作提示浮窗及其动作胶囊布局。",
+          "status": "ok"
+        },
+        {
           "action": "screenshot",
-          "caption": "观察动作提示浮窗与动作胶囊的初始状态。",
-          "target": "cue-light-01-step-1.png",
+          "caption": "截取当前动作胶囊与关闭按钮状态。",
+          "target": "cue-light-01-step-2.png",
           "status": "ok"
         },
         {
           "action": "hover",
-          "caption": "悬停主动作“打开链接”，检查高亮反馈。",
+          "caption": "悬停主动作，检查反馈状态。",
           "target": "打开链接",
           "status": "ok"
         },
         {
           "action": "hover",
-          "caption": "悬停次动作“生成二维码”，检查反馈变化。",
+          "caption": "悬停次动作，检查反馈状态。",
           "target": "生成二维码",
           "status": "ok"
         },
         {
           "action": "hover",
-          "caption": "悬停次动作“转纯文本”，检查反馈变化。",
+          "caption": "悬停另一项次动作，检查反馈状态。",
           "target": "转纯文本",
           "status": "ok"
         },
         {
           "action": "hover",
-          "caption": "悬停关闭按钮，检查其反馈状态。",
+          "caption": "悬停关闭按钮，检查反馈状态。",
           "target": "关闭",
           "status": "ok"
         },
         {
           "action": "screenshot",
-          "caption": "截图记录动作胶囊及关闭按钮的悬停表现。",
-          "target": "cue-light-02-step-6.png",
+          "caption": "截取悬停检查后的动作胶囊状态。",
+          "target": "cue-light-02-step-7.png",
           "status": "ok"
         }
       ]
@@ -112,21 +117,21 @@
       "width": 1200,
       "height": 760,
       "pixelScale": 2,
-      "durationSec": 1.370641147,
+      "durationSec": 2.195653504,
       "mp4": "receive-cue-light.mp4",
       "gif": "receive-cue-light.gif",
       "screenshots": [
         {
           "file": "receive-cue-light-01-step-2.png",
           "name": "step-2",
-          "caption": "截图记录当前接收进度与设备信息。",
+          "caption": "记录当前接收状态和整体浮窗布局。",
           "width": 934,
           "height": 200
         },
         {
-          "file": "receive-cue-light-02-step-5.png",
-          "name": "step-5",
-          "caption": "再次截图，确认进度、传输数据量和放弃接收按钮。",
+          "file": "receive-cue-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "截图留存进度、设备信息和取消入口。",
           "width": 934,
           "height": 200
         }
@@ -134,19 +139,24 @@
       "steps": [
         {
           "action": "observe",
-          "caption": "观察接收提示中的文件数量和来源设备信息。",
+          "caption": "观察接收提示中的设备来源与文件数量。",
           "status": "ok"
         },
         {
           "action": "screenshot",
-          "caption": "截图记录当前接收进度与设备信息。",
+          "caption": "记录当前接收状态和整体浮窗布局。",
           "target": "receive-cue-light-01-step-2.png",
           "status": "ok"
         },
         {
+          "action": "observe",
+          "caption": "查看接收百分比、已传输容量及放弃接收按钮。",
+          "status": "ok"
+        },
+        {
           "action": "screenshot",
-          "caption": "再次截图，确认进度、传输数据量和放弃接收按钮。",
-          "target": "receive-cue-light-02-step-5.png",
+          "caption": "截图留存进度、设备信息和取消入口。",
+          "target": "receive-cue-light-02-step-4.png",
           "status": "ok"
         }
       ]
@@ -159,21 +169,21 @@
       "width": 1200,
       "height": 760,
       "pixelScale": 2,
-      "durationSec": 2.929719268,
+      "durationSec": 2.946761742,
       "mp4": "stack-light.mp4",
       "gif": "stack-light.gif",
       "screenshots": [
         {
           "file": "stack-light-01-step-2.png",
           "name": "step-2",
-          "caption": "记录切换前的序号与预览内容。",
+          "caption": "记录点击前的序号和预览内容。",
           "width": 1208,
           "height": 248
         },
         {
           "file": "stack-light-02-step-5.png",
           "name": "step-5",
-          "caption": "记录切换后的序号与预览内容。",
+          "caption": "截图记录切换后的序号与预览内容。",
           "width": 1208,
           "height": 248
         }
@@ -181,29 +191,29 @@
       "steps": [
         {
           "action": "observe",
-          "caption": "观察悬浮 Stack 控制条当前内容。",
+          "caption": "观察悬浮 Stack 控制条及当前预览。",
           "status": "ok"
         },
         {
           "action": "screenshot",
-          "caption": "记录切换前的序号与预览内容。",
+          "caption": "记录点击前的序号和预览内容。",
           "target": "stack-light-01-step-2.png",
           "status": "ok"
         },
         {
           "action": "click",
-          "caption": "点击“下一张”切换当前卡片。",
+          "caption": "点击“下一张”切换当前记录。",
           "target": "下一张",
           "status": "ok"
         },
         {
           "action": "observe",
-          "caption": "检查序号和预览内容是否随选择更新。",
+          "caption": "检查当前序号和预览内容是否已更新。",
           "status": "ok"
         },
         {
           "action": "screenshot",
-          "caption": "记录切换后的序号与预览内容。",
+          "caption": "截图记录切换后的序号与预览内容。",
           "target": "stack-light-02-step-5.png",
           "status": "ok"
         }
@@ -217,7 +227,7 @@
       "width": 1200,
       "height": 760,
       "pixelScale": 2,
-      "durationSec": 1.3485133839999999,
+      "durationSec": 1.3623157639999999,
       "mp4": "stack-cursor-light.mp4",
       "gif": "stack-cursor-light.gif",
       "screenshots": [
@@ -229,9 +239,9 @@
           "height": 340
         },
         {
-          "file": "stack-cursor-light-02-step-4.png",
-          "name": "step-4",
-          "caption": "截图检查悬停后的卡片与猫咪位置。",
+          "file": "stack-cursor-light-02-step-5.png",
+          "name": "step-5",
+          "caption": "截图记录悬停后的卡片状态。",
           "width": 612,
           "height": 340
         }
@@ -239,7 +249,7 @@
       "steps": [
         {
           "action": "observe",
-          "caption": "观察悬浮 Stack 卡片及当前显示内容。",
+          "caption": "观察悬浮 Stack 卡片的整体布局。",
           "status": "ok"
         },
         {
@@ -250,8 +260,8 @@
         },
         {
           "action": "screenshot",
-          "caption": "截图检查悬停后的卡片与猫咪位置。",
-          "target": "stack-cursor-light-02-step-4.png",
+          "caption": "截图记录悬停后的卡片状态。",
+          "target": "stack-cursor-light-02-step-5.png",
           "status": "ok"
         }
       ]

@@ -28,6 +28,8 @@ paths:
   - .github/workflows/build-desktop-test.yml
   - .github/workflows/package-acceptance.yml
   - .github/workflows/pr-checks.yml
+  - .github/workflows/pr-checks-audit.yml
+  - .agents/skills/pr-checks-audit
   - .github/workflows/react-doctor.yml
   - .github/workflows/desktop-designspec.yml
   - .github/workflows/desktop-e2e-nightly.yml
@@ -691,6 +693,10 @@ The workflow also supports GitHub's `merge_group` event. When a branch ruleset r
 `tools/ci/pr_changes_test.py` verifies the job classifier and the independent PR workflow filters.
 
 `Go race tests` excludes `desktopui`, which has separate shards. Direct PRs confined to `app/desktop/` run this job against `./app/desktop/...`. Other selected runs use `./...`. Direct PRs confined to Go component files in `app/desktop/internal/desktopkit/` also skip Desktop smoke under the [Desktop E2E rules](../contracts/desktop-e2e-contract.md#entry-and-catalogue). PR changes with Desktop impact run two `Desktop UI race tests` shards for the non-DesignSpec UI tests. Desktop-related changes run the existing default DesignSpec matrix. Changes to layout, themes, fonts, shared UI, DesignSpec fixtures, or global build inputs select the full matrix. Nightly Desktop acceptance uses the same full matrix. It runs the light and dark laws in separate processes and runs the remaining cue and interaction tests in a third process. Each DesignSpec shard uploads annotated failure screenshots. The result jobs verify each selected job and accept a skipped result only when the classifier did not select it.
+
+The [PR checks audit](../../.github/workflows/pr-checks-audit.yml) checks for ten unreviewed merges on each push to main, daily and on manual dispatch. It sorts merged PRs by merge time and PR number, starting after #3292. Each invocation handles the oldest complete batch. The `ci:pr-checks` label description stores the last reviewed merge. Preserve this label and its description. If the label is deleted, restore the last confirmed checkpoint before resuming to avoid replaying historical batches.
+
+The [pr-checks-audit skill](../../.agents/skills/pr-checks-audit/SKILL.md) uses the same collector for the latest ten merges without advancing the checkpoint. The workflow sends bounded diff excerpts, final-head job attempts, current CI rules and triage context to the configured Responses endpoint using `CODEX_API_KEY`, optional `CODEX_API_ENDPOINT` and `CODEX_MODEL`. The model has no tools. Validated findings produce one triage issue per batch with `ci:pr-checks`, `enhancement` and `status:triage`. The publisher checks open and closed reports for the batch marker before submission. Clean reviews advance without an issue. Collection, model or publication errors leave the batch pending. Inspect the failed step and dispatch the workflow again after repair. The workflow retains job timing evidence, review and draft for 30 days. Run `python3 .agents/skills/pr-checks-audit/scripts/replay.py` with DevLoop installed to replay batching and publication offline and produce `.build/pr-audit-replay.json`.
 
 The Go race, Desktop UI race, and DesignSpec jobs install `fonts-noto-cjk`
 using only the runner's Ubuntu distribution sources. The font setup keeps

@@ -1,0 +1,128 @@
+{
+  "issue": 3256,
+  "gate": 2,
+  "result": "blocked",
+  "time": "2026-12-16T21:24:20Z",
+  "base": "653ab2218966c86ef66bf96c8bb20d2aa7bd1a35",
+  "head": "de1fbcff996ee5357cae19d14b56b4e0e618570a",
+  "environment": "iPhone 17 Pro simulator iOS 26.5 zh-CN native Engine Release without probes. Same paired Windows 11 ARM64 Parallels receiver (original amd64).",
+  "harness": "Independent non-cloud checks. Same history image, one process per build. Policy bits enabled/P2P/cloud/LAN. Cases 1-6 use XCTest deadlines 0/620/1240 ms with nominal 25 ms contact. UIKit dispatch intervals. Header template matching on 402-point video. Prior 50 ms missed input retained. No official or self-hosted relay configured. No credit toward full 3x7.",
+  "execution": "Six policy checks, normal speed and swipe dismissal passed with new receipts and Settings round trips. Four hittable tabs and no stale detail. Devices, Search and edge cancellation passed. Policy restored. Additional long-press shortcut guard stopped before press because of a full-screen close-menu backdrop. Retained first stop. Verified backdrop in source and used the unique detail selector in a separate no-send control. Context detail and committed edge return passed. Accessible home within 515 ms of issuing Back after edge cancellation including driver overhead. Simulator Animation Hitches unsupported. Docs site audit PASS_SYNCED. Independent and visual approval pending. Cloud-only blocked.",
+  "checks": [
+    {
+      "case": 1,
+      "policy": "1111",
+      "receipt": 47,
+      "intervalsMs": [
+        633.32,
+        634.56
+      ],
+      "matchedFrames": 46,
+      "maxReversePt": 0,
+      "navigation": true
+    },
+    {
+      "case": 2,
+      "policy": "1011",
+      "receipt": 48,
+      "intervalsMs": [
+        633.15,
+        617.28
+      ],
+      "matchedFrames": 50,
+      "maxReversePt": 0,
+      "navigation": true
+    },
+    {
+      "case": 3,
+      "policy": "1001",
+      "receipt": 49,
+      "intervalsMs": [
+        638.93,
+        628.12
+      ],
+      "matchedFrames": 51,
+      "maxReversePt": 0,
+      "navigation": true
+    },
+    {
+      "case": 4,
+      "policy": "1101",
+      "receipt": 50,
+      "intervalsMs": [
+        633.3,
+        617.6
+      ],
+      "matchedFrames": 45,
+      "maxReversePt": 0,
+      "navigation": true
+    },
+    {
+      "case": 5,
+      "policy": "1100",
+      "receipt": 51,
+      "intervalsMs": [
+        633.51,
+        634.76
+      ],
+      "matchedFrames": 51,
+      "maxReversePt": 0,
+      "navigation": true
+    },
+    {
+      "case": 6,
+      "policy": "1110",
+      "receipt": 52,
+      "intervalsMs": [
+        639.19,
+        628.02
+      ],
+      "matchedFrames": 47,
+      "maxReversePt": 0,
+      "navigation": true
+    },
+    {
+      "case": 22,
+      "policy": "1111",
+      "receipt": 53,
+      "intervalsMs": [
+        1199.95,
+        1699.8
+      ],
+      "matchedFrames": 36,
+      "maxReversePt": 0,
+      "navigation": true
+    },
+    {
+      "case": 23,
+      "policy": "1111",
+      "receipt": 54,
+      "intervalsMs": [
+        1600.07,
+        1116.69
+      ],
+      "matchedFrames": 37,
+      "maxReversePt": 0,
+      "navigation": true
+    }
+  ],
+  "hashes": {
+    "matrix.sha": "c8301353f9285fbe95bf01762b1ef27e31dfaae28ddeb05c3a126406f57e7712",
+    "files.sha": "916283ef15cd8cc977003517d73523882732b4a8b1e347bae8db81f40b3ac416",
+    "matrix/events.jsonl": "a2b40898d00346c0c7fb06789cc6c4ca7f34b2419224cecc1fd9d035e2b682b3",
+    "matrix/6.mp4": "c5fd43c6a08f977cd1d7b51fd025f1d7e91aaf1472ad717389546ae392e9438f",
+    "verify.json": "0631d6056db05708ec4beb94fbf3c0002d32bc80377ce7d5bf653e009a9f892c",
+    "frames.txt": "b64b5c97da42ebd6e6159c7dd0ef0d954c880e7476b2dce2af3033e73d0a9b93",
+    "motion.txt": "4840c2a4f17c98f66bf19edc750681f7d9f33f7b8d7639e3f3e4a7415e248472",
+    "gesture.sha": "52c8b6bf3949dae36aa059ded6ff76cb6c13c2476cbc0c28727a5129e6fca758",
+    "context.sha": "47fa74fe2973b3f62cbae03cffe8e3db3dee9b9e568dba77910cbbcbbd009121",
+    "product.patch": "5805cca1b050b1c48465ed0ec3f6560b47395c85240c32b0f319d0ab798822dc",
+    "docs-final.log": "30d69d95cff884e16a77656236ec15c6181936b173c841bb3acf395880215753",
+    "final-gate.json": "de4edfcf0c8f00726f53596a72bafad41e630376231a3cebc60a8a66b806c28c"
+  },
+  "build": [
+    "df2af290250f5929220ddc452d72d769355cc451b432d8bc4fcc97748125b094",
+    "0b1c33b3bf988270a2a5bfbf32e80b39645eee5eca8ddb337b736633e24b0811",
+    "eef9fa578e90db472387d817752793190854ae627e24db42fabbd302c810e999"
+  ]
+}

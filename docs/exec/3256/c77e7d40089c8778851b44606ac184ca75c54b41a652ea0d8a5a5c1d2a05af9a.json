@@ -1,0 +1,101 @@
+{
+  "issue": 3256,
+  "gate": 2,
+  "result": "blocked",
+  "time": "2026-12-16T21:24:20Z",
+  "base": "653ab2218966c86ef66bf96c8bb20d2aa7bd1a35",
+  "head": "653ab2218966c86ef66bf96c8bb20d2aa7bd1a35",
+  "environment": "iPhone 17 Pro simulator iOS 26.5 zh-CN native Engine Release without probes. Same paired Windows 11 ARM64 Parallels receiver (original amd64).",
+  "harness": "Independent non-cloud checks. Same history image, one process per build. Policy bits enabled/P2P/cloud/LAN. Cases 1-6 use XCTest deadlines 0/620/1240 ms with nominal 25 ms contact. UIKit dispatch intervals. Header template matching on 402-point video. Prior 50 ms missed input retained. No official or self-hosted relay configured. No credit toward full 3x7.",
+  "execution": "Unmodified main. Five passes. Case 6 P2P plus cloud produced receipt 46. Home was visible after sheet dismissal. Both failure snapshots retained hittable detail-overflow without a tab bar. No further cases run.",
+  "checks": [
+    {
+      "case": 1,
+      "policy": "1111",
+      "receipt": 41,
+      "intervalsMs": [
+        633.44,
+        617.25
+      ],
+      "matchedFrames": 39,
+      "maxReversePt": 0,
+      "navigation": true
+    },
+    {
+      "case": 2,
+      "policy": "1011",
+      "receipt": 42,
+      "intervalsMs": [
+        621.99,
+        629.19
+      ],
+      "matchedFrames": 42,
+      "maxReversePt": 0,
+      "navigation": true
+    },
+    {
+      "case": 3,
+      "policy": "1001",
+      "receipt": 43,
+      "intervalsMs": [
+        633.42,
+        617.23
+      ],
+      "matchedFrames": 45,
+      "maxReversePt": 0,
+      "navigation": true
+    },
+    {
+      "case": 4,
+      "policy": "1101",
+      "receipt": 44,
+      "intervalsMs": [
+        616.35,
+        634.21
+      ],
+      "matchedFrames": 42,
+      "maxReversePt": 0,
+      "navigation": true
+    },
+    {
+      "case": 5,
+      "policy": "1100",
+      "receipt": 45,
+      "intervalsMs": [
+        649.96,
+        618.02
+      ],
+      "matchedFrames": 53,
+      "maxReversePt": 0,
+      "navigation": true
+    },
+    {
+      "case": 6,
+      "policy": "1110",
+      "receipt": 46,
+      "intervalsMs": [
+        633.22,
+        634.41
+      ],
+      "matchedFrames": 48,
+      "maxReversePt": 0,
+      "navigation": false
+    }
+  ],
+  "hashes": {
+    "matrix.sha": "2c5722ae1e5cca7de9900514b4e0357360b07ae4e7eeaafb9798a3681b5afbac",
+    "files.sha": "fa2ee606e90d02d1b817d3055d259f2ab4b75b545b4fbf5ba7dba494e2b976db",
+    "matrix/events.jsonl": "31d5e1eaf5482e4ae6d6a90521994611c110dff36eae7596621f2f3cd9f17ddd",
+    "matrix/6.mp4": "ee4a684819d291f4ba4444c2b7193c2b8d78251aa1fd93cc517d81976935cfb2",
+    "verify.json": "cc7487ce5b5d6905a5cc84819e748752e8c2df153db75790107dfa5854416cdf",
+    "frames.txt": "2fbd25c442471f69c19e93337ea2b25cd1a5dcb2884422487a56902a1ae0fa25",
+    "motion.txt": "179ef2ea79a9fc95b55f0b91476afc1c466a569d43649daf81e180848c4354fb",
+    "matrix/6-failure.json": "21c03e47b31c166ed441400aa2581290d04312de833ee1e112f36be452f55402",
+    "matrix/6-failure-late.json": "21c03e47b31c166ed441400aa2581290d04312de833ee1e112f36be452f55402"
+  },
+  "build": [
+    "6a57ef99ebbdb306511fe17d1388ddea7362253993df1aaa5482797ffe7451bc",
+    "ea043eda19e70140f6b2471321608b949c89016f27eb99a5d55ebbc933e8b865",
+    "ca7d96eedbc0f18629fb0e5d3f9f31d4b9102d4d214ec58dd824b0cc8e3aeaf2"
+  ]
+}

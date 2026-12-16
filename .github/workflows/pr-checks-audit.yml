@@ -1,0 +1,89 @@
+name: Audit merged PR checks
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '41 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: read
+  actions: read
+  issues: write
+
+concurrency:
+  group: pr-checks-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    if: github.repository == 'UniClipboard/UniClipboard' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      AUDIT: .agents/skills/pr-checks-audit/scripts/audit.py
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Claim remaining merges at the next ten-merge boundary
+        id: batch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 "$AUDIT" collect --pending
+          if test -s .build/pr-audit/batch.json; then
+            echo 'ready=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Review diffs and PR checks without tools
+        if: steps.batch.outputs.ready == 'true'
+        id: review
+        env:
+          CODEX_API_KEY: ${{ secrets.CODEX_API_KEY }}
+          CODEX_API_ENDPOINT: ${{ secrets.CODEX_API_ENDPOINT }}
+          CODEX_MODEL: ${{ vars.CODEX_MODEL }}
+        run: |
+          python3 "$AUDIT" review
+          if jq -e . .build/pr-audit/draft.json >/dev/null; then
+            echo 'findings=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Persist the validated review before issue publication
+        if: steps.batch.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 "$AUDIT" record
+      - uses: actions/checkout@v6
+        if: steps.review.outputs.findings == 'true'
+        with:
+          repository: UniClipboard/devloop
+          ref: 03f7549ff79738997ceb9108b1e054b5921e9585
+          path: .build/devloop-src
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        if: steps.review.outputs.findings == 'true'
+        with:
+          go-version-file: .build/devloop-src/go.mod
+          cache: false
+      - name: Build the offline DevLoop issue renderer
+        if: steps.review.outputs.findings == 'true'
+        run: |
+          GOWORK=off go -C .build/devloop-src build -trimpath -o "$RUNNER_TEMP/devloop" ./cmd/devloop
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Publish findings and checkpoint the batch
+        if: steps.batch.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 "$AUDIT" publish
+      - uses: actions/upload-artifact@v4
+        if: steps.batch.outputs.ready == 'true' && success()
+        with:
+          name: pr-checks-review-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            .build/pr-audit/checks.json
+            .build/pr-audit/review.json
+            .build/pr-audit/draft.json
+          include-hidden-files: true
+          retention-days: 30

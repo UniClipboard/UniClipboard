@@ -1,0 +1,15 @@
+{
+  "issue": 3253,
+  "gate": 2,
+  "base": "42627b795e61e8863afcb0f672ca0e53b8168e3d",
+  "head": "42627b795e61e8863afcb0f672ca0e53b8168e3d",
+  "result": "blocked",
+  "time": "2026-12-16T00:16:51Z",
+  "environment": "Public COPR metadata, Fedora 44 and 45, x86_64 and aarch64",
+  "harness": "Compare Desktop feeds, COPR project chroot_repos and build targets. GET repodata/repomd.xml, verify primary checksums and HEAD the matching RPMs.",
+  "execution": "Stable build 11486994 targets Fedora 44 only. Both Fedora 45 Stable indexes returned HTTP 404. Alpha build 11495114 includes both Fedora 45 targets. External configuration and publication required. DNF install and upgrade NOT_RUN.",
+  "stable": "mkdir700/uniclipboard 2.5.1-2.fc44, workflow 49275084815",
+  "alpha": "mkdir700/uniclipboard-alpha 2.6.0~alpha.1-1.fc44 and fc45, workflow 49571958548",
+  "checks": "Six primary checksums verified, six RPM HEAD responses 200. No binary or device acceptance. No repository changes. docscheck passed with four warnings.",
+  "reproduction": "https://download.copr.fedorainfracloud.org/results/mkdir700/uniclipboard/fedora-45-{x86_64,aarch64}/repodata/repomd.xml"
+}

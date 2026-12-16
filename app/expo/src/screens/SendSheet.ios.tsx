@@ -30,6 +30,7 @@ import { DETAIL_TOOLBAR_HEIGHT } from '@/components/ios/ClipboardDetailPage';
 import { GlassContainer, IosBottomSheet } from '@/components/ui';
 import { parseEngineError, unicEngineNative } from '@/engine/nativeModule';
 import { useEngineStore } from '@/engine/store';
+import { aggregateSendRoute } from '@/stores/engineOperationsStore';
 import { useTransferProgressStore } from '@/stores/transferProgressStore';
 import type { EngineDevice } from '@/engine/types';
 import { useHistoryImagePreview } from '@/hooks/useHistoryImagePreview';
@@ -45,11 +46,6 @@ import { useHistorySend } from './useHistorySend';
 import { estimatedSendRoute, operationDeviceIds, useSendDevices } from './useSendDevices';
 
 const SHEET_BACKGROUND = iosColors?.systemGroupedBackground ?? '#F2F2F7';
-
-function liveActivityRoute(routes: string[]) {
-  if (!routes.length || routes.includes('')) return '';
-  return routes.every((route) => route === routes[0]) ? routes[0] : 'hybrid';
-}
 
 /**
  * Native iOS Send sheet — Proposal A (Tap-to-Send Pixel-Cat Tile Grid).
@@ -210,7 +206,7 @@ export function SendSheet({
         ? `${t('home:detail.sendTo')} ${firstName}`
         : t('share:send.sendToCount', { count: tracked.length });
 
-    const route = liveActivityRoute(
+    const route = aggregateSendRoute(
       tracked.map((e) => e.route ?? estimatedSendRoute(e.device, allowCloud)),
     );
 
@@ -284,7 +280,7 @@ export function SendSheet({
         ? `${t('home:detail.sendTo')} ${firstName}`
         : t('share:send.sendToCount', { count: targets.length });
 
-    const route = liveActivityRoute(targets.map((d) => estimatedSendRoute(d, allowCloud)));
+    const route = aggregateSendRoute(targets.map((d) => estimatedSendRoute(d, allowCloud)));
     const { contentKind, contentTitle } = buildContentSummary();
 
     lastLiveActivitySig.current = `sending|0|${targetSummary}|0|0|${route}`;

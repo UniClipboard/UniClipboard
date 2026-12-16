@@ -1,0 +1,380 @@
+{
+  "generatedAt": "2026-12-16T13:47:49Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "本次改动让本地审计开关可热切换，并调整审计工作区及性能记录的呈现与管理。",
+  "changedFiles": [
+    "app/desktop/cmd/unic-desktop/cue_entry.go",
+    "app/desktop/cmd/unic-desktop/gui.go",
+    "app/desktop/cmd/unic-desktop/roles.go",
+    "app/desktop/cmd/unic-desktop/roles_fixture_e2e.go",
+    "app/desktop/cmd/unic-desktop/roles_native.go",
+    "app/desktop/cmd/unic-desktop/session_gui.go",
+    "app/desktop/cmd/unic-desktop/stack_entry.go",
+    "app/desktop/e2e/acceptance_audit_perf_test.go",
+    "app/desktop/e2e/builtin_policy_peer_test.go",
+    "app/desktop/e2e/cases/audit-management.txtar",
+    "app/desktop/e2e/cases/audit-perf-cue-background.txtar",
+    "app/desktop/internal/desktopdemo/fixtures/data.go",
+    "app/desktop/internal/desktopdemo/host.go",
+    "app/desktop/internal/desktopui/acceptance_audit_test.go",
+    "app/desktop/internal/desktopui/acceptance_settings_shortcuts_process_test.go",
+    "app/desktop/internal/desktopui/activity_rail.go",
+    "app/desktop/internal/desktopui/audit.go",
+    "app/desktop/internal/desktopui/audit_management.go",
+    "app/desktop/internal/desktopui/audit_perf.go",
+    "app/desktop/internal/desktopui/designspec_test.go",
+    "app/desktop/internal/desktopui/keyboard_bindings.go",
+    "app/desktop/internal/desktopui/live.go",
+    "app/desktop/internal/desktopui/settings_diagnostics.go",
+    "app/desktop/internal/desktopui/view.go",
+    "app/desktop/internal/desktopui/workspace_fixture_test.go",
+    "app/desktop/internal/i18n/locales.json",
+    "app/desktop/internal/resourcereport/registration.go",
+    "app/desktop/internal/resourcereport/report.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "audit",
+      "reason": "审计工作区、管理操作与性能数据接入有改动；预览宿主支持合成审计记录及性能视图。"
+    },
+    {
+      "surface": "settings",
+      "reason": "诊断与隐私设置增加或调整本地审计开关相关交互；预览宿主支持设置工作区。"
+    }
+  ],
+  "reviewHints": [
+    "在审计工作区检查记录列表、详情时间线和性能视图是否清晰呈现，尤其留意本地审计关闭时的空态或不可用反馈。",
+    "在诊断与隐私设置中检查审计开关状态反馈，并确认切换不会让界面暗示需要重启。"
+  ],
+  "scenarios": [
+    {
+      "id": "audit-light",
+      "title": "审计日志与性能视图（浅色）",
+      "page": "audit",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 11.884113896,
+      "mp4": "audit-light.mp4",
+      "gif": "audit-light.gif",
+      "screenshots": [
+        {
+          "file": "audit-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录审计工作区当前布局与记录状态。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "audit-light-02-step-5.png",
+          "name": "step-5",
+          "caption": "检查详情视图切换后的状态与布局。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "audit-light-03-step-7.png",
+          "name": "step-7",
+          "caption": "记录性能统计视图的状态与布局。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看审计记录列表、当前选中记录及右侧详情时间线。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录审计工作区当前布局与记录状态。",
+          "target": "audit-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "选中一条审计记录，查看其详情与阶段证据。",
+          "target": "Notion 复制内容 · 328 B",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换详情视图，检查审计记录的结构化呈现。",
+          "target": "白名单 JSON",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查详情视图切换后的状态与布局。",
+          "target": "audit-light-02-step-5.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开性能统计视图，查看性能记录与统计呈现。",
+          "target": "性能统计",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录性能统计视图的状态与布局。",
+          "target": "audit-light-03-step-7.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "settings-light",
+      "title": "诊断与隐私中的本地审计设置（浅色）",
+      "page": "settings",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 6.034363542,
+      "mp4": "settings-light.mp4",
+      "gif": "settings-light.gif",
+      "screenshots": [
+        {
+          "file": "settings-light-01-step-4.png",
+          "name": "step-4",
+          "caption": "记录诊断与隐私页面当前显示内容。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "确认当前位于设置页面，并定位“诊断与隐私”。",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开诊断与隐私设置。",
+          "target": "诊断与隐私",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "查看切换后的设置页面。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录诊断与隐私页面当前显示内容。",
+          "target": "settings-light-01-step-4.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "cue-light",
+      "title": "动作提示",
+      "page": "cue",
+      "theme": "light",
+      "width": 1200,
+      "height": 760,
+      "pixelScale": 2,
+      "durationSec": 3.275315605,
+      "mp4": "cue-light.mp4",
+      "gif": "cue-light.gif",
+      "screenshots": [
+        {
+          "file": "cue-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录动作胶囊的初始呈现。",
+          "width": 1036,
+          "height": 200
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察动作提示浮窗及其动作胶囊。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录动作胶囊的初始呈现。",
+          "target": "cue-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停主动作「打开链接」，检查反馈。",
+          "target": "打开链接",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停次动作「生成二维码」，检查反馈。",
+          "target": "生成二维码",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停关闭按钮，检查反馈。",
+          "target": "关闭",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "receive-cue-light",
+      "title": "接收进度提示",
+      "page": "receive-cue",
+      "theme": "light",
+      "width": 1200,
+      "height": 760,
+      "pixelScale": 2,
+      "durationSec": 1.37616648,
+      "mp4": "receive-cue-light.mp4",
+      "gif": "receive-cue-light.gif",
+      "screenshots": [
+        {
+          "file": "receive-cue-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录当前接收进度与设备信息。",
+          "width": 934,
+          "height": 200
+        },
+        {
+          "file": "receive-cue-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "确认悬停后的提示状态及放弃接收按钮。",
+          "width": 934,
+          "height": 200
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察接收提示中的文件数量、来源设备、进度和取消控件。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录当前接收进度与设备信息。",
+          "target": "receive-cue-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "确认悬停后的提示状态及放弃接收按钮。",
+          "target": "receive-cue-light-02-step-4.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "stack-light",
+      "title": "悬浮 Stack 控制条",
+      "page": "stack",
+      "theme": "light",
+      "width": 1200,
+      "height": 760,
+      "pixelScale": 2,
+      "durationSec": 2.924250198,
+      "mp4": "stack-light.mp4",
+      "gif": "stack-light.gif",
+      "screenshots": [
+        {
+          "file": "stack-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录点击前的控制条与预览状态。",
+          "width": 1208,
+          "height": 248
+        },
+        {
+          "file": "stack-light-02-step-6.png",
+          "name": "step-6",
+          "caption": "记录切换后的 Stack 控制条与预览状态。",
+          "width": 1208,
+          "height": 248
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察当前 Stack 控制条的序号、标题和下一张提示。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录点击前的控制条与预览状态。",
+          "target": "stack-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击“下一张”，切换当前记录。",
+          "target": "下一张",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "检查当前序号和预览内容是否随选择更新。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录切换后的 Stack 控制条与预览状态。",
+          "target": "stack-light-02-step-6.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "stack-cursor-light",
+      "title": "悬浮 Stack 光标卡片",
+      "page": "stack-cursor",
+      "theme": "light",
+      "width": 1200,
+      "height": 760,
+      "pixelScale": 2,
+      "durationSec": 1.353274018,
+      "mp4": "stack-cursor-light.mp4",
+      "gif": "stack-cursor-light.gif",
+      "screenshots": [
+        {
+          "file": "stack-cursor-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录卡片、当前项和猫咪的整体位置。",
+          "width": 612,
+          "height": 340
+        },
+        {
+          "file": "stack-cursor-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "记录悬停后的卡片、当前项和猫咪位置。",
+          "width": 612,
+          "height": 340
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察悬浮 Stack 卡片及其当前显示状态。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录卡片、当前项和猫咪的整体位置。",
+          "target": "stack-cursor-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录悬停后的卡片、当前项和猫咪位置。",
+          "target": "stack-cursor-light-02-step-4.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

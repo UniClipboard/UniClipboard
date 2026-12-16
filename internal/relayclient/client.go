@@ -26,6 +26,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/uniclipboard/unic/internal/syncdiag"
+
 	"github.com/coder/websocket"
 
 	"github.com/uniclipboard/unic/internal/relaycrypto"
@@ -66,6 +68,7 @@ func (e *Error) Error() string {
 
 // Config configures a Direct-to-S3 Relay HTTP client.
 type Config struct {
+	Quality syncdiag.Relay
 	BaseURL string
 	// AccessKey is an optional static X-Unic-Relay-Key fallback (from
 	// config.toml or UNIC_RELAY_ACCESS_KEY).
@@ -105,6 +108,7 @@ const (
 
 // Client speaks the Direct-to-S3 Relay HTTP API to a single configured origin.
 type Client struct {
+	quality           syncdiag.Relay
 	origin            string
 	accessKey         string
 	accessKeyProvider func() (string, bool)
@@ -162,6 +166,7 @@ func New(cfg Config) (*Client, error) {
 	}
 
 	c := &Client{
+		quality:           cfg.Quality,
 		origin:            origin,
 		accessKey:         cfg.AccessKey,
 		accessKeyProvider: cfg.AccessKeyProvider,
@@ -663,7 +668,7 @@ func (c *Client) doControl(req *http.Request, timing *createTiming) (*http.Respo
 	}
 	if resp.StatusCode == http.StatusUnauthorized && c.onAuthFailure != nil && (req.Body == nil || req.GetBody != nil) {
 		refreshStarted := time.Now()
-		rotated := c.onAuthFailure(req.Context(), attempt.presented)
+		rotated := c.refresh(req.Context(), attempt.presented)
 		if timing != nil {
 			timing.attrs = append(timing.attrs, durationAttr("auth_refresh_us", time.Since(refreshStarted)))
 		}
@@ -691,6 +696,7 @@ func (c *Client) doControl(req *http.Request, timing *createTiming) (*http.Respo
 			}
 			return resp, nil
 		}
+		c.quality.Start().End("retry", "succeeded", 0)
 		resp2, err2 := c.doControlAttempt(retryReq, timing, "2")
 		if err2 != nil {
 			if errors.Is(err2, errRetryNotEligible) {
@@ -1004,6 +1010,7 @@ func (c *Client) CreateReservedTransfer(ctx context.Context, mailboxID, delivery
 }
 
 func (c *Client) createPresigned(ctx context.Context, mailboxID, deliveryToken string, env relaycrypto.Envelope, prepare *CreatePreparation, endpoint string) (_ CreateTransferResponse, err error) {
+	defer c.measure("create", env.TotalCiphertextBytes)(&err)
 	var timing *createTiming
 	if c.logger != nil && c.logger.Enabled(ctx, slog.LevelDebug) {
 		timing = newCreateTiming(prepare)
@@ -1091,6 +1098,13 @@ func (c *Client) CreateTransferInline(ctx context.Context, mailboxID, deliveryTo
 	if maxInline, known := c.InlineMaxBytes(); (known && maxInline <= 0) || c.disableInline || int64(len(ciphertext0)) > relaycrypto.MaxInlineMaxBytes {
 		return c.CreateTransfer(ctx, mailboxID, deliveryToken, env, prepare)
 	}
+	span := c.quality.Start()
+	fallback := false
+	defer func() {
+		if !fallback {
+			span.End("inline", Result(err), env.TotalCiphertextBytes)
+		}
+	}()
 	var timing *createTiming
 	if c.logger != nil && c.logger.Enabled(ctx, slog.LevelDebug) {
 		timing = newCreateTiming(prepare)
@@ -1135,6 +1149,8 @@ func (c *Client) CreateTransferInline(ctx context.Context, mailboxID, deliveryTo
 		_ = resp.Body.Close()
 		if !hasCapHeader && isLegacyInlineFormatReject(resp.StatusCode, errBody) {
 			c.setInlineDisabled()
+			fallback = true
+			span.End("fallback", "succeeded", 0)
 			return c.CreateTransfer(ctx, mailboxID, deliveryToken, env, prepare)
 		}
 		return CreateTransferResponse{}, mapHTTPStatus(resp.StatusCode)
@@ -1176,6 +1192,13 @@ func (c *Client) CreateTransferDirect(ctx context.Context, mailboxID, deliveryTo
 	if maxDirect, known := c.DirectMaxBytes(); !known || maxDirect <= 0 || int64(len(ciphertext0)) > maxDirect {
 		return c.CreateTransfer(ctx, mailboxID, deliveryToken, env, prepare)
 	}
+	span := c.quality.Start()
+	fallback := false
+	defer func() {
+		if !fallback {
+			span.End("direct", Result(err), env.TotalCiphertextBytes)
+		}
+	}()
 	var timing *createTiming
 	if c.logger != nil && c.logger.Enabled(ctx, slog.LevelDebug) {
 		timing = newCreateTiming(prepare)
@@ -1220,9 +1243,13 @@ func (c *Client) CreateTransferDirect(ctx context.Context, mailboxID, deliveryTo
 		_ = resp.Body.Close()
 		if !hasCapHeader && isLegacyInlineFormatReject(resp.StatusCode, errBody) {
 			c.setDirectDisabled()
+			fallback = true
+			span.End("fallback", "succeeded", 0)
 			return c.CreateTransfer(ctx, mailboxID, deliveryToken, env, prepare)
 		}
 		if isDirectUploadBusy(resp.StatusCode, errBody) {
+			fallback = true
+			span.End("fallback", "succeeded", 0)
 			return c.CreateTransfer(ctx, mailboxID, deliveryToken, env, prepare)
 		}
 		return CreateTransferResponse{}, mapHTTPStatus(resp.StatusCode)
@@ -1250,6 +1277,7 @@ func (c *Client) RequestChunkUploadURL(ctx context.Context, mailboxID, deliveryT
 }
 
 func (c *Client) requestChunkUploadURL(ctx context.Context, base, deliveryToken string, index int) (_ ChunkUploadGrant, err error) {
+	defer c.measure("grant", 0)(&err)
 	started := time.Now()
 	defer func() {
 		c.logSendStep(ctx, "upload_grant", shouldLogChunkSuccess(ctx, index), err, durationAttr("duration_us", time.Since(started)))
@@ -1287,6 +1315,7 @@ func (c *Client) CommitChunk(ctx context.Context, mailboxID, deliveryToken, tran
 }
 
 func (c *Client) commitChunk(ctx context.Context, base, deliveryToken string, index int) (err error) {
+	defer c.measure("commit", 0)(&err)
 	started := time.Now()
 	defer func() {
 		c.logSendStep(ctx, "chunk_commit", shouldLogChunkSuccess(ctx, index), err, durationAttr("duration_us", time.Since(started)))
@@ -1310,6 +1339,7 @@ func (c *Client) commitChunk(ctx context.Context, base, deliveryToken string, in
 }
 
 func (c *Client) uploadToPresignedURL(ctx context.Context, grant ChunkUploadGrant, ciphertext []byte, logSuccess bool) (err error) {
+	defer c.measure("upload", int64(len(ciphertext)))(&err)
 	step := "storage_url"
 	var putStarted time.Time
 	defer func() {
@@ -1398,6 +1428,7 @@ func (c *Client) putChunk(ctx context.Context, base, deliveryToken string, index
 	if err == nil || !usedCached || !errors.As(err, &failure) || (failure.Status != http.StatusForbidden && failure.Status != http.StatusUnauthorized) {
 		return err
 	}
+	c.quality.Start().End("retry", "succeeded", 0)
 	fresh, err := c.requestChunkUploadURL(ctx, base, deliveryToken, index)
 	if err != nil {
 		return err
@@ -1794,7 +1825,7 @@ func (c *Client) SubscribeEventsWithReady(ctx context.Context, owner relaycrypto
 		return err
 	}
 	if conn == nil && resp != nil && resp.StatusCode == http.StatusUnauthorized && c.onAuthFailure != nil {
-		rotated := c.onAuthFailure(ctx, attempt.presented)
+		rotated := c.refresh(ctx, attempt.presented)
 		if !rotated {
 			if _, allow := c.resolveAccessKey(); !allow {
 				return &Error{Code: "unavailable", diagnosticCode: "auth_unavailable"}
@@ -1805,6 +1836,7 @@ func (c *Client) SubscribeEventsWithReady(ctx context.Context, owner relaycrypto
 			hasRetryReject: true,
 			retryRejectKey: attempt.presented,
 		}
+		c.quality.Start().End("retry", "succeeded", 0)
 		conn, resp, err = openStream(retryAttempt)
 		if err != nil {
 			return err
@@ -1954,6 +1986,7 @@ func (c *Client) SubscribeEventsWithReady(ctx context.Context, owner relaycrypto
 		}
 		if string(payload) == "pong" {
 			lastHeartbeatNano.Store(nowNano)
+			c.quality.Start().End("heartbeat", "succeeded", 0)
 			LogReceiveStep(ctx, c.logger, "sse_heartbeat", "", nil)
 			continue
 		}

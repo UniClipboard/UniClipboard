@@ -13,6 +13,7 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/policy"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 	"github.com/uniclipboard/unic/internal/audit"
+	"github.com/uniclipboard/unic/internal/syncdiag"
 	"github.com/uniclipboard/unic/plugin"
 )
 
@@ -172,6 +173,7 @@ func (s *Service) ReportApplyResult(ctx context.Context, r api.ApplyResult) erro
 }
 
 type applyReport struct {
+	relay      syncdiag.RelaySpan
 	history    api.HistoryID
 	product    api.ProductEvent
 	diagnostic *api.DiagnosticRecord
@@ -186,6 +188,7 @@ func (r applyReport) emit(ctx context.Context, s *Service) {
 	if d == nil {
 		return
 	}
+	r.relay.Record("apply", string(d.Result), 0, d.Duration)
 	if r.endTrace != nil {
 		r.endTrace(api.TraceSpanFinish{Result: d.Result, Code: d.Code, ContentKind: d.ContentKind})
 	}
@@ -229,8 +232,7 @@ func (s *Service) reportApply(r api.ApplyResult) (applyReport, *fault.Error) {
 			t.Host.Receipt.SetState(done.State)
 		}
 	}
-	var report applyReport
-	report.diagnostic, report.endTrace = s.claimApplyDiagnosticLocked(t, api.DiagnosticResult(done.Diagnostic), done.Code)
+	report := s.claimApplyDiagnosticLocked(t, api.DiagnosticResult(done.Diagnostic), done.Code)
 	s.ev.Publish(nil, api.EventApply, api.EventReceived)
 	if s.receipts != nil {
 		s.receipts.ScheduleInbox()
@@ -253,22 +255,26 @@ func (s *Service) reportApply(r api.ApplyResult) (applyReport, *fault.Error) {
 	return report, nil
 }
 
-func (s *Service) claimApplyDiagnosticLocked(write *Write, result api.DiagnosticResult, code api.Code) (*api.DiagnosticRecord, func(api.TraceSpanFinish)) {
+func (s *Service) claimApplyDiagnosticLocked(write *Write, result api.DiagnosticResult, code api.Code) applyReport {
 	t := &write.Host
 	if t.DiagnosticRecorded {
-		return nil, nil
+		return applyReport{}
 	}
 	t.DiagnosticRecorded = true
-	endTrace := t.TraceEnd
+	report := applyReport{endTrace: t.TraceEnd}
+	if t.Receipt != nil {
+		report.relay = t.Receipt.Relay
+	}
 	t.TraceEnd = nil
 	end := write.InvalidatedAt
 	if end.IsZero() {
 		end = time.Now()
 	}
-	return &api.DiagnosticRecord{
+	report.diagnostic = &api.DiagnosticRecord{
 		Stage: "apply", Result: result, Backend: "none",
 		ContentKind: t.Kind, Code: code, Duration: end.Sub(t.Started),
-	}, endTrace
+	}
+	return report
 }
 
 func (s *Service) attachApplyTrace(t *Write, kind api.DiagnosticContentKind, end func(api.TraceSpanFinish)) {
@@ -289,18 +295,12 @@ func (s *Service) attachApplyTrace(t *Write, kind api.DiagnosticContentKind, end
 // EmitCancelledApply emits diagnostics and finishes the span if the current write was invalidated.
 func (s *Service) EmitCancelledApply(ctx context.Context) {
 	s.rt.Lock()
-	var r *api.DiagnosticRecord
-	var endTrace func(api.TraceSpanFinish)
+	var report applyReport
 	if t := s.state.Current(); t != nil && t.Invalidated() {
-		r, endTrace = s.claimApplyDiagnosticLocked(t, "cancelled", api.CodeCancelled)
+		report = s.claimApplyDiagnosticLocked(t, "cancelled", api.CodeCancelled)
 	}
 	s.rt.Unlock()
-	if endTrace != nil && r != nil {
-		endTrace(api.TraceSpanFinish{Result: r.Result, Code: r.Code, ContentKind: r.ContentKind})
-	}
-	if r != nil {
-		s.obs.Diagnostic(ctx, *r)
-	}
+	report.emit(ctx, s)
 }
 
 func (s *Service) auditBeginApply(write *Write, c *content.Object) {

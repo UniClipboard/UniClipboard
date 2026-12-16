@@ -17,11 +17,13 @@ import (
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 	"github.com/uniclipboard/unic/engine/internal/submission"
 	"github.com/uniclipboard/unic/internal/store"
+	"github.com/uniclipboard/unic/internal/syncdiag"
 )
 
 // AppliedReceipt is the narrow handle Receive hands to Clipboard for one
 // received item being applied to the system clipboard.
 type AppliedReceipt struct {
+	Relay        syncdiag.RelaySpan
 	ID           api.ReceiptID
 	Content      *content.Object
 	Backend      api.PluginID

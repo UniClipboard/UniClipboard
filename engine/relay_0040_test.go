@@ -428,9 +428,10 @@ func testHybridRelay0040TerminalRelayFailure(t *testing.T, activeProbe bool) {
 
 	var httpPuts atomic.Int32
 	failGate := make(chan struct{})
-	chunk2Reached := make(chan struct{})
+	timeoutReady := make(chan struct{})
+	siblingReady := make(chan struct{})
 	httpStopped := make(chan struct{})
-	var reachOnce, httpOnce sync.Once
+	var siblingOnce, httpOnce sync.Once
 	fail := sync.OnceFunc(func() { close(failGate) })
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/_s3/") {
@@ -438,8 +439,11 @@ func testHybridRelay0040TerminalRelayFailure(t *testing.T, activeProbe bool) {
 				if activeProbe {
 					_, _ = io.Copy(io.Discard, r.Body)
 				}
-				reachOnce.Do(func() { close(chunk2Reached) })
+				if count == 3 {
+					close(timeoutReady)
+				}
 				if activeProbe && count > 3 {
+					siblingOnce.Do(func() { close(siblingReady) })
 					<-r.Context().Done()
 					httpOnce.Do(func() { close(httpStopped) })
 					return
@@ -507,10 +511,20 @@ func testHybridRelay0040TerminalRelayFailure(t *testing.T, activeProbe bool) {
 
 	opID, wantHash := send8MiBRelayFile(ctx, t, a, bID, "req-0040-relay-fail", "relayfail8m.bin")
 
+	// PUTs can finish reading their bodies out of order. Before reconnecting,
+	// require both the request that will fail and a sibling to cancel.
+	deadline := time.After(10 * time.Second)
 	select {
-	case <-chunk2Reached:
-	case <-time.After(10 * time.Second):
-		t.Fatal("timed out waiting for chunk 3+ PUT")
+	case <-timeoutReady:
+	case <-deadline:
+		t.Fatal("timed out waiting for the third PUT")
+	}
+	if activeProbe {
+		select {
+		case <-siblingReady:
+		case <-deadline:
+			t.Fatal("timed out waiting for an in-flight sibling PUT")
+		}
 	}
 
 	// Restore one P2P session. A simultaneous dial can legitimately replace

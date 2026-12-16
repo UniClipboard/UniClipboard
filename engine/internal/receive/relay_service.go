@@ -19,6 +19,7 @@ import (
 	"github.com/uniclipboard/unic/internal/relayclient"
 	"github.com/uniclipboard/unic/internal/relaycrypto"
 	"github.com/uniclipboard/unic/internal/store"
+	"github.com/uniclipboard/unic/internal/syncdiag"
 	"github.com/uniclipboard/unic/internal/wire"
 	"github.com/uniclipboard/unic/plugin"
 )
@@ -398,7 +399,25 @@ func (s *Service) startAssembly(asmCtx context.Context, asm *relayAssembly) {
 
 	go func() {
 		defer s.relayWG.Done()
+		span := asm.mailbox.Client.Quality().Start()
+		asm.quality = span
 		result := s.runAssembly(asmCtx, asm)
+		if asm.Announced() && result != Yielded {
+			phase := "receive"
+			if asm.UsedPeer() {
+				phase = "mixed"
+			}
+			outcome := "failed"
+			switch {
+			case result.Committed():
+				outcome = "succeeded"
+			case result == Discarded:
+				outcome = "discarded"
+			case asmCtx.Err() != nil:
+				outcome = relayclient.Result(asmCtx.Err())
+			}
+			span.End(phase, outcome, env.TotalCiphertextBytes)
+		}
 		asm.cancel()
 		if s.releaseAssembly(asm, result) {
 			cleanRelayAssembly(asm.mailbox, env.TransferID, result)
@@ -465,6 +484,9 @@ func (s *Service) runAssembly(ctx context.Context, asm *relayAssembly) Outcome {
 func (s *Service) installRelay(ctx context.Context, asm *relayAssembly, plainReader io.Reader) Outcome {
 	env := asm.Envelope
 	p2pUsed := asm.UsedPeer()
+	if p2pUsed || !asm.Announced() {
+		asm.quality = syncdiag.RelaySpan{}
+	}
 	var auditTransfer *api.AuditReceiveTransfer
 	if asm.auditGen != 0 {
 		auditTransfer = asm.auditTransfer()

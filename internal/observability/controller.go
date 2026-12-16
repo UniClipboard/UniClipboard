@@ -32,6 +32,7 @@ type Options struct {
 	CLITemporary       bool
 }
 type Controller struct {
+	relayLocal        bool
 	syncEpoch         uint64
 	syncWake          chan struct{}
 	syncCollector     func(uint64) ([]syncdiag.Record, bool)
@@ -70,7 +71,7 @@ func New(o Options) *Controller {
 }
 
 func newLocalController(o Options) *Controller {
-	c := &Controller{syncWake: make(chan struct{}, 1), cfg: o.Config, endpoint: o.Config.Telemetry.Endpoint, opts: o, local: make(chan []byte, 1024), localFlush: make(chan chan struct{}), localStop: make(chan struct{}), localDone: make(chan struct{})}
+	c := &Controller{relayLocal: localRelayMetrics(o.Config.Telemetry.Endpoint), syncWake: make(chan struct{}, 1), cfg: o.Config, endpoint: o.Config.Telemetry.Endpoint, opts: o, local: make(chan []byte, 1024), localFlush: make(chan chan struct{}), localStop: make(chan struct{}), localDone: make(chan struct{})}
 	for i := range c.states {
 		c.states[i].State = "disabled"
 	}

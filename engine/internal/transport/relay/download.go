@@ -51,7 +51,7 @@ func (a *Assembly) Download(ctx context.Context, mb *Mailbox, progress func(int6
 		case d.count == a.Envelope.TotalChunks:
 			return a.reader(), nil
 		case next.inline != nil:
-			_, err = a.write(0, next.inline, false, -1)
+			err = d.install(0, next.inline, -1)
 			relayclient.LogReceiveStep(ctx, mb.fleet.cfg.Log, "download_inline", "", err)
 			if err != nil && ctx.Err() == nil && !a.discarded() {
 				continue
@@ -110,7 +110,7 @@ func (d *download) fetch(ctx context.Context, n nextChunk) error {
 	if err == nil {
 		d.mu.Unlock()
 		if data != nil {
-			_, err = d.write(n.index, data, false, elapsed)
+			err = d.install(n.index, data, elapsed)
 		}
 		return err
 	}
@@ -130,13 +130,24 @@ func (d *download) fetch(ctx context.Context, n nextChunk) error {
 	return err
 }
 
+func (d *download) install(index int, data []byte, elapsed time.Duration) error {
+	span := d.Client.Quality().Start()
+	written, err := d.write(index, data, false, elapsed)
+	if written || err != nil {
+		span.End("decrypt", relayclient.Result(err), int64(len(data)))
+	}
+	return err
+}
+
 func (d *download) transfer(ctx context.Context, n nextChunk) ([]byte, time.Duration, error) {
 	limit := int64(d.Envelope.ChunkSize) + relaycrypto.GCMTagSize
 	if n.grant != nil {
 		start := time.Now()
+		span := d.Client.Quality().Start()
 		data, err := d.Client.DownloadGrantedChunk(n.ctx, n.grant, limit)
+		span.End("download", relayclient.Result(err), int64(len(data)))
 		if err == nil {
-			_, err = d.write(n.index, data, false, time.Since(start))
+			err = d.install(n.index, data, time.Since(start))
 		}
 		relayclient.LogReceiveStep(ctx, d.fleet.cfg.Log, "download_inline", "", err)
 		if err == nil || n.ctx.Err() != nil || d.discarded() {
@@ -144,7 +155,12 @@ func (d *download) transfer(ctx context.Context, n nextChunk) ([]byte, time.Dura
 		}
 	}
 	start := time.Now()
+	span := d.Client.Quality().Start()
+	if n.grant != nil {
+		span.End("retry", "succeeded", 0)
+	}
 	data, err := d.Client.DownloadChunk(n.ctx, d.fleet.cfg.Owner, d.ID, d.Envelope.TransferID, n.index, limit)
+	span.End("download", relayclient.Result(err), int64(len(data)))
 	return data, time.Since(start), err
 }
 

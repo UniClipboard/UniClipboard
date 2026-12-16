@@ -39,6 +39,7 @@ import (
 	"github.com/uniclipboard/unic/internal/identity"
 	"github.com/uniclipboard/unic/internal/startuptrace"
 	"github.com/uniclipboard/unic/internal/store"
+	"github.com/uniclipboard/unic/internal/syncdiag"
 	"github.com/uniclipboard/unic/plugin/rpc"
 )
 
@@ -278,8 +279,10 @@ func assembleEngine(
 
 		Maintainer: e.maint, Pipeline: pipeline,
 	})
+	relayObserver, _ := opts.Tracer.(syncdiag.RelayObserver)
 	fleet := relay.NewManager(relay.ManagerConfig{
-		Active: active, Store: st, Identity: ident, Logger: opts.Logger,
+		Observer: relayObserver,
+		Active:   active, Store: st, Identity: ident, Logger: opts.Logger,
 		Auth: opts.RelayAuth, Client: opts.relayClient, Configure: opts.configureRelayClient,
 		Hooks: relay.ManagerHooks{
 			Snapshot: func() (context.Context, api.RelaySyncSettings, bool) {

@@ -63,6 +63,8 @@ unic config set telemetry.enabled false   # 关闭所有上传
 
 也可以单独关闭某一类信号，例如 `telemetry.analytics.enabled = false`。开关修改后立即生效。
 
+默认发行版的遥测端点不接收中转质量指标。要在本机采集这些指标，请开启 `telemetry.enabled` 和 `telemetry.metrics.enabled`。将 `telemetry.endpoint` 设为使用回环 IP 地址的 HTTPS 根地址，例如 `https://127.0.0.1:4318`。修改端点后，重启服务。该端点也会接收其他已开启的遥测信号。
+
 ## 命令退出码
 
 | 退出码 | 含义 |

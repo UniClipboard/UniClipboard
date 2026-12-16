@@ -63,6 +63,8 @@ unic config set telemetry.enabled false   # Disable all uploads
 
 You can also disable individual signals, such as `telemetry.analytics.enabled = false`. Changes take effect immediately.
 
+The default release endpoint does not receive Relay quality metrics. To collect them locally, enable both `telemetry.enabled` and `telemetry.metrics.enabled`. Set `telemetry.endpoint` to an HTTPS root URL with a literal loopback IP address, such as `https://127.0.0.1:4318`. Restart the service after changing the endpoint. Other enabled telemetry signals also use this endpoint.
+
 ## Command Exit Codes
 
 | Code | Meaning |

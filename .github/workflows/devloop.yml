@@ -20,9 +20,6 @@ jobs:
       queue: max
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
       - name: Authorize the DevLoop App for this repository
         id: writer
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -37,16 +34,20 @@ jobs:
           permission-statuses: read
       - name: Validate and commit one request
         id: transition
+        uses: UniClipboard/devloop@6fcac0d0c7888f6e8c13f2cc55c26c6b042083e4
+        with:
+          operation: transition
+          token: ${{ steps.writer.outputs.token }}
         env:
-          GH_TOKEN: ${{ steps.writer.outputs.token }}
           ISSUE: ${{ inputs.issue }}
           REQUEST: ${{ inputs.request }}
-        run: python3 -B tools/issuebus/authority.py
       - name: Apply DevLoop merge policy to the confirmed approval
         if: steps.transition.outputs.integrate == 'true'
+        uses: UniClipboard/devloop@6fcac0d0c7888f6e8c13f2cc55c26c6b042083e4
+        with:
+          operation: integrate
+          token: ${{ steps.writer.outputs.token }}
+          merge-token: ${{ secrets.REPO_BOT_TOKEN }}
         env:
-          GH_TOKEN: ${{ steps.writer.outputs.token }}
-          REPO_BOT_TOKEN: ${{ secrets.REPO_BOT_TOKEN }}
           ISSUE: ${{ inputs.issue }}
           REQUEST: ${{ inputs.request }}
-        run: python3 -B tools/issuebus/integration.py

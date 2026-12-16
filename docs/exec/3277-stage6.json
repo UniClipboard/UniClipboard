@@ -1,0 +1,163 @@
+{
+  "stage": 6,
+  "reference": "b88fbbad0c1233f2ecf07f98252745630ab0c85b",
+  "live": "not_run",
+  "passed": true,
+  "binary_sha256": "c3a555d10a0aea97cd102fb9570a781e171e980301d30e3d0042afcce545e1c7",
+  "comparisons": 37,
+  "scenarios": [
+    "go-lifecycle",
+    "create",
+    "go-followup",
+    "go-authority",
+    "intake",
+    "recovery",
+    "automatic-unblock",
+    "metrics",
+    "receipts",
+    "l1",
+    "daily-alpha",
+    "late-review",
+    "handoff",
+    "go-authority-batches",
+    "go-escalation",
+    "go-workflow",
+    "go-integration",
+    "delivery",
+    "multi-repository"
+  ],
+  "lifecycle": {
+    "rejected": [
+      "illegal triage -> verify",
+      "blocked",
+      "illegal triage -> verify",
+      "blocked",
+      "stale evidence",
+      "illegal triage -> verify",
+      "blocked",
+      "stale evidence",
+      "illegal ready -> release",
+      "stale evidence",
+      "missing channel"
+    ],
+    "merge": 11,
+    "release": 20
+  },
+  "followup": {
+    "ignored": 7,
+    "created": 1,
+    "events": 1,
+    "interrupted": [
+      "comment",
+      "label"
+    ],
+    "closed_preserved": true
+  },
+  "authority": [
+    "legacy-marker",
+    "legacy-status",
+    "linked-pr",
+    "reader",
+    "legacy-claim",
+    "hold",
+    "capability",
+    "serialized-claim",
+    "retry",
+    "renew",
+    "active-pr",
+    "warn",
+    "grace",
+    "takeover",
+    "stale-owner",
+    "unblock-retry",
+    "unblock-reconcile",
+    "unblock-restore",
+    "unblock-restore-retry",
+    "unblock-human",
+    "unblock-unknown-actor",
+    "unblock-missing-id",
+    "unblock-removed",
+    "unblock-other-app",
+    "unblock-race-human",
+    "unblock-race-app",
+    "cancel-retry",
+    "cancel-reconcile",
+    "cancel-restore",
+    "cancel-restore-retry",
+    "cancel-human",
+    "cancel-unknown-actor",
+    "cancel-missing-id",
+    "cancel-removed",
+    "cancel-other-app",
+    "cancel-race-human",
+    "cancel-race-app"
+  ],
+  "external": {
+    "daily": [
+      "android-only",
+      "desktop-alpha",
+      "desktop-only",
+      "docs-and-tests",
+      "engine-shared",
+      "expo-shared",
+      "in-flight",
+      "ios-only",
+      "merge-gate"
+    ],
+    "pr_checks": "passed"
+  },
+  "coverage": {
+    "authority": [
+      "go-authority-batches",
+      "go-authority"
+    ],
+    "create": [
+      "create"
+    ],
+    "delivery": [
+      "delivery"
+    ],
+    "devloop": [
+      "go-lifecycle"
+    ],
+    "escalation": [
+      "go-escalation"
+    ],
+    "followup": [
+      "go-followup"
+    ],
+    "handoff": [
+      "handoff"
+    ],
+    "intake": [
+      "intake"
+    ],
+    "integration": [
+      "go-integration"
+    ],
+    "metrics": [
+      "metrics"
+    ],
+    "receipts": [
+      "receipts"
+    ],
+    "recovery": [
+      "recovery"
+    ],
+    "workflow": [
+      "go-workflow"
+    ]
+  },
+  "multi_repository": {
+    "keys": [
+      "600:42:intake",
+      "601:42:intake"
+    ],
+    "starts": 2,
+    "restarts": 2,
+    "partial_blocked": true,
+    "shared_state_rejected": true
+  },
+  "daemon_sha256": "8c9fdc28a5839dc709ff0336a9b84402fd6a38574ee0057223cf168e75707280",
+  "elapsed_ms": 118282
+}

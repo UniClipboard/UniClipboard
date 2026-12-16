@@ -139,23 +139,24 @@ print(json.dumps(result))
     ]
     data["pr"] = {"headRefOid": head, "headRefName": branch, "baseRefName": "main", "state": "OPEN",
                   "isDraft": False, "isCrossRepository": False, "reviewDecision": ""}
-    merge = (sys.executable, str(ROOT / "tools/issuebus/integration.py"), "daily-alpha", "--repo", REPO, "--pr", pr,
-             "--branch", branch, "--head", head, "--base", "main")
+    env.update(GITHUB_REPOSITORY=REPO, DEFAULT_BRANCH="main", PR="42",
+               RELEASE_HEAD=head, RELEASE_BRANCH=branch)
+    merge = ("devloop", "action", "daily-alpha")
 
-    for field, invalid, message in (("conclusion", "failure", "concluded failure"),
-                                    ("headRefOid", base, "cannot be merged at the checked head")):
+    for field, invalid, message in (("conclusion", "failure", "daily Alpha checks failed"),
+                                    ("headRefOid", base, "daily Alpha candidate changed")):
         target = data["checks"][0] if field == "conclusion" else data["pr"]
         original = target[field]
         target[field] = invalid
         response.write_text(json.dumps(data), encoding="utf-8")
         result = command(*merge, check=False)
-        assert result.returncode and message in result.stderr and not merge_log.exists(), result.stderr
+        assert result.returncode and message == json.loads(result.stdout)["error"] and not merge_log.exists(), result.stderr
         target[field] = original
 
     response.write_text(json.dumps(data), encoding="utf-8")
     command(*merge)
     assert json.loads(merge_log.read_text(encoding="utf-8")) == [
-        "pr", "merge", pr, "--repo", REPO, "--auto", "--squash", "--match-head-commit", head,
+        "pr", "merge", "42", "--repo", REPO, "--auto", "--squash", "--match-head-commit", head,
     ]
     evidence["merge-gate"] = "failed checks and changed head blocked merge; passing checks requested merge at the pinned head"
     return evidence

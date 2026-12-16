@@ -6,7 +6,7 @@
 
 ## Context and choice
 
-At `c68eb618a`, the [development skill](../../../.agents/skills/dev-loop/SKILL.md) describes roles and gates. The former Issue Bus already handles discovery, leases, escalation and handoff. Its former PR lifecycle workflow can close an eligible linked issue when a PR merges. A requirement can span several PRs, machines, platforms and publication channels. Closing it on the first merge loses that distinction.
+At `c68eb618a`, the repository described roles and gates. The former Issue Bus already handles discovery, leases, escalation and handoff. Its former PR lifecycle workflow can close an eligible linked issue when a PR merges. A requirement can span several PRs, machines, platforms and publication channels. Closing it on the first merge loses that distinction.
 
 Use GitHub as the durable source of truth. A stateless repository CLI computes eligible actions and submits transition requests. GitHub Actions validates critical transitions. Agents supply technical judgment and execute work through their existing environments. A fresh checkout with authorized GitHub access must recover the task without the previous conversation, local database or agent provider.
 
@@ -18,7 +18,7 @@ Create an issue for each formal development task. Exclude discussion and tempora
 
 Use the issue body for intent and acceptance criteria. Record the accepted plan, scope changes and decisions in versioned events. Keep human assignees separate from agent leases. A parent aggregates required outcomes. Independent children can hold separate leases, including verification tasks for different machines.
 
-The cutover excludes the unconfirmed backlog. Keep confirmed histories and leave all other pre-cutover issues untouched. See the [intake rules](../../../tools/issuebus/DEVLOOP.md#pick-up-one-issue). Each managed issue has one development status. Independent blocking labels preserve the interrupted phase. Reuse existing labels where their meanings match. Use task type, level, area, platform and required capabilities for discovery. Resolve the existing `status:ready-for-test` and `status:needs-decision` semantics before switching their writers.
+The cutover excludes the unconfirmed backlog. Keep confirmed histories and leave all other pre-cutover issues untouched. See the [intake rules](../../guidelines/devloop.md). Each managed issue has one development status. Independent blocking labels preserve the interrupted phase. Reuse existing labels where their meanings match. Use task type, level, area, platform and required capabilities for discovery. Resolve the existing `status:ready-for-test` and `status:needs-decision` semantics before switching their writers.
 
 | Phase | Allowed progress and return paths |
 |---|---|
@@ -73,7 +73,7 @@ Resume the coordinator on completion. Transfer compact state between roles. Batc
 
 Use closing references only for issues whose completion policy permits closure on merge. Keep release-bound parents open through integration. Reconcile actual PR head, merge commit, release source, product, platform, channel and published version. A build, upload or workflow dispatch alone cannot satisfy publication. Requeue a closed unmerged handoff only after confirming that no other active PR carries it. Preserve existing review and release authority.
 
-Provide `./devloop` with structured JSON output. `doctor` discovers local capabilities. `scan` lists eligible work. `status` explains the current state and missing evidence. `next` computes legal actions without mutations. `reconcile` reports drift and requests authorized repairs. Expose task creation, planning, claim, resume, handoff, check, verification, evidence, submission and completion through the same protocol. Separate read-only inspection from mutation. Report pending requests distinctly from confirmed transitions.
+Provide `devloop` with structured JSON output. `doctor` discovers local capabilities. `scan` lists eligible work. `status` explains the current state and missing evidence. `next` computes legal actions without mutations. `reconcile` reports drift and requests authorized repairs. Expose task creation, planning, claim, resume, handoff, check, verification, evidence, submission and completion through the same protocol. Separate read-only inspection from mutation. Report pending requests distinctly from confirmed transitions.
 
 ## Implementation order and acceptance
 

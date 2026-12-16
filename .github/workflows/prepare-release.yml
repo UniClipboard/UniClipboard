@@ -658,17 +658,24 @@ jobs:
           echo "pr_url=$PR_URL" >> "$GITHUB_OUTPUT"
           echo "PR_URL=$PR_URL" >> "$GITHUB_ENV"
 
+      - name: Identify the daily Alpha candidate
+        if: inputs.daily_alpha
+        id: alpha
+        run: |
+          test "$BASE_BRANCH" = main
+          echo "pr=${PR_URL##*/}" >> "$GITHUB_OUTPUT"
+          echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
       - name: Merge the checked daily Alpha PR
         if: inputs.daily_alpha
+        uses: UniClipboard/devloop@6fcac0d0c7888f6e8c13f2cc55c26c6b042083e4
+        with:
+          operation: daily-alpha
+          token: ${{ secrets.REPO_BOT_TOKEN }}
         env:
-          GH_TOKEN: ${{ secrets.REPO_BOT_TOKEN }}
-        run: |
-          python3 -B tools/issuebus/integration.py daily-alpha \
-            --repo "$GITHUB_REPOSITORY" \
-            --pr "$PR_URL" \
-            --branch "$BRANCH" \
-            --head "$(git rev-parse HEAD)" \
-            --base "$BASE_BRANCH"
+          PR: ${{ steps.alpha.outputs.pr }}
+          RELEASE_BRANCH: ${{ env.BRANCH }}
+          RELEASE_HEAD: ${{ steps.alpha.outputs.head }}
 
       - name: Summary
         env:

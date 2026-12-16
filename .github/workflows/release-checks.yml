@@ -115,8 +115,20 @@ jobs:
         run: python3 tools/ci/validate_release.py --head-ref "$HEAD_REF"
       - name: Test prepare-release and merge-dispatch workflows
         run: python3 -m unittest e2e/release/prepare_release_test.py
+      - uses: actions/checkout@v6
+        with:
+          repository: UniClipboard/devloop
+          ref: 6fcac0d0c7888f6e8c13f2cc55c26c6b042083e4
+          path: .devloop
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: .devloop/go.mod
+          cache: false
       - name: Replay daily Alpha release decisions and merge gate
-        run: python3 e2e/release/daily_alpha.py --receipt "$RUNNER_TEMP/daily-alpha-e2e.json"
+        run: |
+          GOWORK=off go -C .devloop build -trimpath -o "$RUNNER_TEMP/devloop" ./cmd/devloop
+          PATH="$RUNNER_TEMP:$PATH" python3 e2e/release/daily_alpha.py --receipt "$RUNNER_TEMP/daily-alpha-e2e.json"
       - name: Test stable promotion changelog generation and verification
         run: python3 -m unittest e2e/release/stable_promotion_changelog_test.py
       - name: Test mobile delivery tooling

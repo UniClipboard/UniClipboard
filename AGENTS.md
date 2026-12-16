@@ -14,15 +14,25 @@
 | **设计决策台账** | [docs/decisions/README.md](docs/decisions/README.md) | `proposed/` 进行中决策索引与文档落地/归档生命周期 |
 | **开发规范与排坑** | [Go 规范](docs/guidelines/go-development.md) · [Expo RN 规范](docs/guidelines/expo-development.md) | 各端最佳实践、常见踩坑、测试说明与第 2 层知识沉淀落点 |
 | **各端应用指令** | `app/<平台>/AGENTS.md` | 桌面、服务、移动端各自专属约定（改对应端时必读） |
-| **Development and documentation** | [dev-loop](.agents/skills/dev-loop/SKILL.md) · [maintain-docs](.agents/skills/maintain-docs/SKILL.md) · [doc-recall-eval](.agents/skills/doc-recall-eval/SKILL.md) · [knowledge-loop](.agents/skills/knowledge-loop/SKILL.md) · [ui-gate](.agents/skills/ui-gate/SKILL.md) | Task levels, verification gates, decision archival, recall evaluation, nightly review and UI evidence |
+| **Development and documentation** | [maintain-docs](.agents/skills/maintain-docs/SKILL.md) · [doc-recall-eval](.agents/skills/doc-recall-eval/SKILL.md) · [knowledge-loop](.agents/skills/knowledge-loop/SKILL.md) · [ui-gate](.agents/skills/ui-gate/SKILL.md) | Task levels, verification gates, decision archival, recall evaluation, nightly review and UI evidence |
 
-## Task intake
+<!-- devloop:begin -->
+## DevLoop
 
-When asked to open a development issue, use the [agent issue template](tools/issuebus/issue-template.json) and [creation procedure](tools/issuebus/DEVLOOP.md#create-an-issue). Use `./devloop create` for automatic labels. Creation alone does not request pickup.
+Use devloop for development issues, ownership, verification and PR delivery.
+Run devloop --help to discover workflows, then devloop COMMAND --help
+before unfamiliar operations.
+Follow the confirmed result. Never bypass ownership checks or approvals.
+<!-- devloop:end -->
 
-Run `./devloop scan` first for manual and scheduled task pickup. DevLoop is the only entry point. Never run the retired Issue Bus patrol or use its transitions. Exit immediately if the result is `[]`. Report scan errors separately. Handle at most one item in this session. For pre-cutover intake require a verified maintainer opt-in from the scanner and App writer.
+### UniClipboard execution rules
 
-Use GPT-6 Luna (`gpt-6-luna`) for scheduled triggers. Confirm the claim in this session before delegating execution to an independent Lody child session with `gpt-6.3-astra` and `medium` reasoning. Request only the final receipt. Follow [dev-loop](.agents/skills/dev-loop/SKILL.md) for routing and gates. See the [DevLoop command guide](tools/issuebus/DEVLOOP.md) for operations and recovery.
+Use the [pinned installation and cutover procedure](docs/guidelines/devloop.md).
+For issue creation, follow `devloop create --help`. Preview the draft offline and submit once. Creation alone does not request pickup.
+
+For manual or scheduled pickup, run `devloop scan` first. Stop on `[]`. Report errors separately. A partial scan cannot establish an idle queue. Handle at most one item in scan order. Require scanner and App verification of maintainer opt-in for older unconfirmed issues. Never backfill or relabel them.
+
+Use GPT-6 Luna (`gpt-6-luna`) for scheduled triggers. Confirm the lease owner, generation and revision before delegating once to a linked independent Lody child with `gpt-6.3-astra` and `medium` reasoning. Request only the final receipt. Workers must never scan or claim again. Follow the [execution and approval rules](docs/guidelines/devloop.md#delegate-execution) at every level. Keep CI repair with the execution session and automatic merging disabled in Lody.
 
 ## Developer resource pool
 

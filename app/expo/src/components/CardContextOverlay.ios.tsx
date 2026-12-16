@@ -1,11 +1,25 @@
-import React, { useEffect, useState } from 'react';
-import { Image, Modal, PlatformColor, Pressable, StyleSheet, Text, View } from 'react-native';
-import Animated from 'react-native-reanimated';
-import { BlurView } from 'expo-blur';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
+  Image,
+  Modal,
+  PlatformColor,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import Animated, { useAnimatedStyle } from 'react-native-reanimated';
+import { BlurView } from 'expo-blur';
+import * as Haptics from 'expo-haptics';
+import Svg, { Defs, LinearGradient as SvgLinearGradient, Rect as SvgRect, Stop } from 'react-native-svg';
+import {
+  ChevronDown,
+  ChevronRight,
   CircleCheck,
   ClipboardType,
   Copy,
+  Ellipsis,
   ExternalLink,
   File,
   FileDown,
@@ -13,24 +27,48 @@ import {
   Globe,
   Image as ImageIcon,
   ImageDown,
+  Laptop,
+  Lock,
+  Pin,
   RotateCcw,
   Send,
   Share2,
+  Sparkles,
+  Tag,
   TextCursor,
   Trash2,
+  X,
   type LucideIcon,
 } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
+import { GlassContainer } from '@/components/ui';
+import { useTheme } from '@/hooks/useTheme';
 import { useURLMetadata } from '@/hooks/useURLMetadata';
+import { useHistoryImagePreview } from '@/hooks/useHistoryImagePreview';
 import { useCardContextTransition } from '@/hooks/useCardContextTransition';
-import { iosColors, iosKindTints, hexToRgba } from '@/theme/iosDesignTokens';
-import { getHistoryPresentationKind, getURLWithoutScheme, type DisplayKind } from '@/utils/displayKind';
+import { useCardContextDock, type DockSectionId } from '@/hooks/useCardContextDock';
+import {
+  iosColors,
+  iosAccentColor,
+  iosOnAccentColor,
+  iosKindTints,
+  hexToRgba,
+} from '@/theme/iosDesignTokens';
+import {
+  formatRelativeTime,
+  getHistoryPresentationKind,
+  getURLDomain,
+  getURLWithoutScheme,
+  type DisplayKind,
+} from '@/utils/displayKind';
+import { getDomainGradient } from '@/utils/domainColor';
+import { getExtensionColor, getFileExtension } from '@/utils/fileTypeColor';
 import { formatFileSize } from '@/utils';
 import type { ActionMenuItem } from '@/utils/actionMenuItems';
 import type { ClipboardItem } from '@/types/clipboard';
 import type { CardContextOverlayProps } from './CardContextOverlay.types';
 
-const MENU_WIDTH = 250;
+const QUOTE_MAX_CHARS = 26;
 
 const ACTION_ICONS: Record<string, LucideIcon> = {
   copy: Copy,
@@ -42,9 +80,16 @@ const ACTION_ICONS: Record<string, LucideIcon> = {
   resend: RotateCcw,
   share: Share2,
   sendTo: Send,
+  togglePin: Pin,
+  editTags: Tag,
   select: CircleCheck,
   delete: Trash2,
 };
+
+function getActionIcon(key: string): LucideIcon {
+  if (key.startsWith('engine-action:')) return Sparkles;
+  return ACTION_ICONS[key] ?? Copy;
+}
 
 export function CardContextOverlay({
   item,
@@ -52,6 +97,7 @@ export function CardContextOverlay({
   anchor,
   actionGroups,
   onDismiss,
+  onOpenDetail,
 }: CardContextOverlayProps) {
   if (!item || !displayKind) return null;
   return (
@@ -62,6 +108,7 @@ export function CardContextOverlay({
       anchor={anchor}
       actionGroups={actionGroups}
       onDismiss={onDismiss}
+      onOpenDetail={onOpenDetail}
     />
   );
 }
@@ -71,17 +118,79 @@ interface OverlayBodyProps extends Omit<CardContextOverlayProps, 'item' | 'displ
   displayKind: DisplayKind;
 }
 
-function OverlayBody({ item, displayKind, anchor, actionGroups, onDismiss }: OverlayBodyProps) {
-  // 命名为 tr:本组件内的 t 是过渡对象(useCardContextTransition)
+function OverlayBody({
+  item,
+  displayKind,
+  anchor,
+  actionGroups,
+  onDismiss,
+  onOpenDetail,
+}: OverlayBodyProps) {
   const { t: tr } = useTranslation('history');
+  const { t: tHome } = useTranslation('home');
+  const { t: tCommon } = useTranslation('common');
+  const { theme } = useTheme();
+  const isDark = theme.isDark;
+
   const t = useCardContextTransition(anchor, onDismiss);
+  const dock = useCardContextDock(displayKind, actionGroups);
+
+  useEffect(() => {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+  }, []);
+
+  const runAction = useCallback(
+    (action: ActionMenuItem) => {
+      if (action.key === 'togglePin') {
+        void Haptics.selectionAsync().catch(() => {});
+        action.onPress();
+        return;
+      }
+      t.close(action.onPress);
+    },
+    [t]
+  );
+
+  const handleOpenDetail = useCallback(() => {
+    if (!onOpenDetail) return;
+    t.close(() => onOpenDetail(item));
+  }, [item, onOpenDetail, t]);
+
+  const confirmBarStyle = useAnimatedStyle(() => ({
+    width: `${Math.max(0, Math.min(1, dock.confirmProgress.value)) * 100}%`,
+  }));
+
+  const sourceDevice = item.deviceName || item.from || tHome('detail.unknownDevice');
+  const relativeTime = formatRelativeTime(item.timestamp);
+  const firstTag = item.tags?.[0];
+  const orange = isDark ? '#FFB340' : '#C26700';
+  const orangeBg = isDark ? 'rgba(255, 159, 10, 0.24)' : '#FFF3DC';
+  const redBg = isDark ? 'rgba(255, 69, 58, 0.24)' : '#FFEBEA';
+  const chipBg = isDark ? 'rgba(52, 52, 56, 0.88)' : 'rgba(255, 255, 255, 0.90)';
+  const railSeparator = isDark ? 'rgba(255,255,255,0.12)' : 'rgba(60,60,67,0.14)';
+
+  const sectionTitle = (id: DockSectionId) => {
+    switch (id) {
+      case 'content':
+        return tr('menu.sectionContent');
+      case 'organize':
+        return tr('menu.sectionOrganize');
+      case 'plugins':
+        return tr('menu.sectionPlugins');
+    }
+  };
 
   return (
-    <Modal visible transparent animationType="none" onRequestClose={() => t.close()}>
-      <View ref={t.rootRef} style={StyleSheet.absoluteFill} collapsable={false}>
+    <Modal visible transparent animationType="none" onRequestClose={() => dock.handleBackRequest(() => t.close())}>
+      <View style={StyleSheet.absoluteFill}>
         <Animated.View style={[StyleSheet.absoluteFill, t.scrimStyle]} pointerEvents="none">
           <BlurView intensity={48} tint="systemMaterial" style={StyleSheet.absoluteFill} />
-          <View style={[StyleSheet.absoluteFill, s.dim]} />
+          <View
+            style={[
+              StyleSheet.absoluteFill,
+              { backgroundColor: isDark ? 'rgba(0,0,0,0.46)' : 'rgba(0,0,0,0.20)' },
+            ]}
+          />
         </Animated.View>
 
         <Pressable
@@ -91,94 +200,577 @@ function OverlayBody({ item, displayKind, anchor, actionGroups, onDismiss }: Ove
           accessibilityLabel={tr('menu.closeMenu')}
         />
 
-        <Animated.View
-          onLayout={t.onStackLayout}
+        <View
           pointerEvents="box-none"
           style={[
-            s.stack,
+            s.spatialRoot,
             {
-              top: t.stackTop,
-              [t.side]: t.margin,
-              alignItems: t.side === 'left' ? 'flex-start' : 'flex-end',
+              paddingTop: t.paddingTop,
+              paddingBottom: t.paddingBottom,
+              paddingHorizontal: t.horizontalPadding,
             },
-            t.stackStyle,
           ]}
         >
-          <CardPreview
-            item={item}
-            displayKind={displayKind}
-            maxWidth={t.previewMaxWidth}
-            maxHeight={t.previewMaxHeight}
-          />
-          <ActionMenu groups={actionGroups} onAction={(action) => t.close(action.onPress)} />
-        </Animated.View>
+          {/* 1. Top Context & Quick Meta Rail */}
+          <Animated.View
+            style={[s.topRail, { maxWidth: t.maxContentWidth }, t.topRailStyle]}
+            pointerEvents="box-none"
+          >
+            <GlassContainer shape="capsule" style={s.sourcePill}>
+              <View style={s.sourcePillInner}>
+                <Laptop size={13} color={iosColors!.label} />
+                <Text style={[s.sourceName, { color: iosColors!.label }]} numberOfLines={1}>
+                  {sourceDevice}
+                </Text>
+                <Text style={[s.sourceTime, { color: iosColors!.secondaryLabel }]} numberOfLines={1}>
+                  · {relativeTime}
+                </Text>
+                {firstTag && dock.editTagsAction ? (
+                  <Pressable
+                    testID="history-top-tag"
+                    onPress={() => runAction(dock.editTagsAction!)}
+                    style={[s.topTagChip, { backgroundColor: iosColors!.tertiarySystemFill }]}
+                  >
+                    <Text style={[s.topTagText, { color: iosColors!.label }]} numberOfLines={1}>
+                      #{firstTag}
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            </GlassContainer>
+
+            <View style={s.topRightGroup}>
+              {dock.pinAction ? (
+                <GlassContainer shape="circle" interactive style={s.topCircleGlass}>
+                  <Pressable
+                    testID="history-top-pin"
+                    onPress={() => runAction(dock.pinAction!)}
+                    accessibilityRole="button"
+                    accessibilityLabel={dock.pinAction.label}
+                    style={({ pressed }) => [
+                      s.topCircleBtn,
+                      item.pinned && { backgroundColor: orangeBg },
+                      pressed && s.pressedScale,
+                    ]}
+                  >
+                    <Pin size={16} color={item.pinned ? orange : iosColors!.label} />
+                  </Pressable>
+                </GlassContainer>
+              ) : null}
+              <GlassContainer shape="circle" interactive style={s.topCircleGlass}>
+                <Pressable
+                  testID="history-context-close"
+                  onPress={() => t.close()}
+                  accessibilityRole="button"
+                  accessibilityLabel={tr('menu.closeMenu')}
+                  style={({ pressed }) => [s.topCircleBtn, pressed && s.pressedScale]}
+                >
+                  <X size={17} color={iosColors!.label} />
+                </Pressable>
+              </GlassContainer>
+            </View>
+          </Animated.View>
+
+          {/* 2. Center Maximized Hero Preview (with Drag-to-Dismiss) */}
+          <View style={[s.heroStage, { maxWidth: t.maxContentWidth }]} pointerEvents="box-none">
+            <Animated.View style={[s.heroCardWrap, t.heroStyle]}>
+              <HeroPreviewCard
+                item={item}
+                displayKind={displayKind}
+                isDark={isDark}
+                maxWidth={t.maxContentWidth}
+                maxImageHeight={t.maxImageHeight}
+                dragPanHandlers={t.dragPanHandlers}
+                onOpenDetail={onOpenDetail ? handleOpenDetail : undefined}
+              />
+            </Animated.View>
+          </View>
+
+          {/* 3. Bottom Liquid Glass Action Dock */}
+          <Animated.View style={[s.dockOuter, { maxWidth: t.maxContentWidth }, t.dockStyle]}>
+            <GlassContainer shape="card" cornerRadius={26} style={s.dockGlass}>
+              <View style={s.dockInner}>
+                {dock.confirmingDelete && dock.dangerAction ? (
+                  <View style={s.confirmRow}>
+                    <Pressable
+                      testID="history-action-delete-cancel"
+                      onPress={() => {
+                        void Haptics.selectionAsync().catch(() => {});
+                        dock.cancelDeleteConfirm();
+                      }}
+                      accessibilityRole="button"
+                      style={({ pressed }) => [
+                        s.confirmCancelBtn,
+                        { backgroundColor: chipBg, borderColor: railSeparator },
+                        pressed && s.pressedScale,
+                      ]}
+                    >
+                      <Text style={[s.confirmCancelText, { color: iosColors!.label }]}>
+                        {tCommon('action.cancel')}
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      testID="history-action-delete-confirm"
+                      onPress={() => {
+                        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
+                        const act = dock.dangerAction!;
+                        dock.cancelDeleteConfirm();
+                        t.close(act.onPress);
+                      }}
+                      accessibilityRole="button"
+                      style={({ pressed }) => [
+                        s.confirmDeleteBtn,
+                        { backgroundColor: PlatformColor('systemRed') },
+                        pressed && { opacity: 0.86 },
+                      ]}
+                    >
+                      <Trash2 size={17} color="#FFFFFF" />
+                      <Text style={s.confirmDeleteText} numberOfLines={1}>
+                        {tr('menu.confirmDelete')}
+                      </Text>
+                      <Animated.View style={[s.confirmTimerBar, confirmBarStyle]} pointerEvents="none" />
+                    </Pressable>
+                  </View>
+                ) : (
+                  <View style={s.dockPrimaryRow}>
+                    {dock.primaryAction ? (
+                      <Pressable
+                        testID={`history-action-${dock.primaryAction.key}`}
+                        onPress={() => runAction(dock.primaryAction!)}
+                        accessibilityRole="button"
+                        style={({ pressed }) => [
+                          s.dockMainBtn,
+                          { backgroundColor: iosAccentColor },
+                          pressed && s.pressedScale,
+                        ]}
+                      >
+                        {React.createElement(getActionIcon(dock.primaryAction.key), {
+                          size: 16,
+                          color: iosOnAccentColor,
+                        })}
+                        <Text style={[s.dockMainBtnText, { color: iosOnAccentColor }]} numberOfLines={1}>
+                          {dock.primaryAction.label}
+                        </Text>
+                      </Pressable>
+                    ) : null}
+
+                    {dock.secondaryAction ? (
+                      <Pressable
+                        testID={`history-action-${dock.secondaryAction.key}`}
+                        onPress={() => runAction(dock.secondaryAction!)}
+                        accessibilityRole="button"
+                        style={({ pressed }) => [
+                          s.dockMainBtn,
+                          {
+                            backgroundColor: chipBg,
+                            borderWidth: StyleSheet.hairlineWidth,
+                            borderColor: railSeparator,
+                          },
+                          pressed && s.pressedScale,
+                        ]}
+                      >
+                        {React.createElement(getActionIcon(dock.secondaryAction.key), {
+                          size: 16,
+                          color: iosColors!.label,
+                        })}
+                        <Text style={[s.dockMainBtnText, { color: iosColors!.label }]} numberOfLines={1}>
+                          {dock.secondaryAction.label}
+                        </Text>
+                      </Pressable>
+                    ) : null}
+
+                    {dock.railActions.length > 0 ? (
+                      <Pressable
+                        testID="history-action-more"
+                        onPress={() => {
+                          void Haptics.selectionAsync().catch(() => {});
+                          dock.toggleExpanded();
+                        }}
+                        accessibilityRole="button"
+                        accessibilityLabel={
+                          dock.expanded ? tr('menu.collapseActions') : tr('menu.moreActions')
+                        }
+                        style={({ pressed }) => [
+                          s.dockSquareBtn,
+                          dock.expanded
+                            ? { backgroundColor: iosAccentColor }
+                            : {
+                                backgroundColor: chipBg,
+                                borderWidth: StyleSheet.hairlineWidth,
+                                borderColor: railSeparator,
+                              },
+                          pressed && s.pressedScale,
+                        ]}
+                      >
+                        {dock.expanded ? (
+                          <ChevronDown size={19} color={iosOnAccentColor} />
+                        ) : (
+                          <>
+                            <Ellipsis size={18} color={iosColors!.label} />
+                            <View style={[s.moreBadge, { backgroundColor: iosAccentColor }]}>
+                              <Text style={[s.moreBadgeText, { color: iosOnAccentColor }]}>
+                                {dock.railActions.length}
+                              </Text>
+                            </View>
+                          </>
+                        )}
+                      </Pressable>
+                    ) : null}
+
+                    {dock.dangerAction ? (
+                      <Pressable
+                        testID={`history-action-${dock.dangerAction.key}`}
+                        onPress={() => {
+                          void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+                          dock.startDeleteConfirm();
+                        }}
+                        accessibilityRole="button"
+                        accessibilityLabel={dock.dangerAction.label}
+                        style={({ pressed }) => [
+                          s.dockSquareBtn,
+                          { backgroundColor: redBg },
+                          pressed && s.pressedScale,
+                        ]}
+                      >
+                        <Trash2 size={17} color={PlatformColor('systemRed')} />
+                      </Pressable>
+                    ) : null}
+                  </View>
+                )}
+
+                {dock.railActions.length > 0 ? (
+                  dock.expanded ? (
+                    <ScrollView
+                      style={{ maxHeight: t.expandedPanelMaxHeight }}
+                      contentContainerStyle={s.expandedContent}
+                      showsVerticalScrollIndicator={false}
+                      bounces
+                    >
+                      {dock.expandedSections.map((section) => (
+                        <View key={section.id} style={s.expandedSection}>
+                          <Text style={[s.sectionTitle, { color: iosColors!.secondaryLabel }]}>
+                            {sectionTitle(section.id)}
+                          </Text>
+                          <View style={s.gridTwoCol}>
+                            {section.items.map((action) => {
+                              const Icon = getActionIcon(action.key);
+                              const isPinnedTile = action.key === 'togglePin' && item.pinned;
+                              const isPlugin = dock.isPluginAction(action.key);
+                              return (
+                                <Pressable
+                                  key={action.key}
+                                  testID={`history-action-${action.key}`}
+                                  onPress={() => runAction(action)}
+                                  accessibilityRole="button"
+                                  style={({ pressed }) => [
+                                    s.gridTile,
+                                    {
+                                      backgroundColor: isPinnedTile ? orangeBg : chipBg,
+                                      borderColor: isPinnedTile
+                                        ? 'transparent'
+                                        : isPlugin
+                                          ? hexToRgba(iosKindTints.group, 0.38)
+                                          : railSeparator,
+                                    },
+                                    pressed && s.pressedScale,
+                                  ]}
+                                >
+                                  <Icon
+                                    size={16}
+                                    color={isPinnedTile ? orange : iosColors!.label}
+                                  />
+                                  <View style={s.gridTileTextWrap}>
+                                    <Text
+                                      style={[
+                                        s.gridTileLabel,
+                                        { color: isPinnedTile ? orange : iosColors!.label },
+                                      ]}
+                                      numberOfLines={1}
+                                    >
+                                      {action.label}
+                                    </Text>
+                                    {isPlugin ? (
+                                      <Text
+                                        style={[s.gridTileSub, { color: iosColors!.secondaryLabel }]}
+                                        numberOfLines={1}
+                                      >
+                                        {tr('menu.pluginBadge')}
+                                      </Text>
+                                    ) : null}
+                                  </View>
+                                </Pressable>
+                              );
+                            })}
+                          </View>
+                        </View>
+                      ))}
+                    </ScrollView>
+                  ) : (
+                    <HorizontalChipRail
+                      actions={dock.railActions}
+                      pinned={item.pinned}
+                      isPluginAction={dock.isPluginAction}
+                      chipBg={chipBg}
+                      borderColor={railSeparator}
+                      orange={orange}
+                      orangeBg={orangeBg}
+                      onPressAction={runAction}
+                    />
+                  )
+                ) : null}
+              </View>
+            </GlassContainer>
+          </Animated.View>
+        </View>
       </View>
     </Modal>
   );
 }
 
-// ─── Preview（按内容类型展开，补上"看全文/大图"） ─────────────────
+// ─── Horizontal Chip Rail ─────────────────────────────────────────
 
-interface PreviewProps {
-  item: ClipboardItem;
-  displayKind: DisplayKind;
-  maxWidth: number;
-  maxHeight: number;
-}
-
-function CardPreview(props: PreviewProps) {
-  switch (getHistoryPresentationKind(props.item)) {
-    case 'image':
-      return <ImagePreview {...props} />;
-    case 'url':
-      return <URLPreview {...props} />;
-    case 'file':
-    case 'group':
-      return <FilePreview {...props} />;
-    default:
-      return <TextPreview {...props} />;
-  }
-}
-
-function TextPreview({ item, maxWidth, maxHeight }: PreviewProps) {
+function HorizontalChipRail({
+  actions,
+  pinned,
+  isPluginAction,
+  chipBg,
+  borderColor,
+  orange,
+  orangeBg,
+  onPressAction,
+}: {
+  actions: ActionMenuItem[];
+  pinned: boolean;
+  isPluginAction: (key: string) => boolean;
+  chipBg: string;
+  borderColor: string;
+  orange: string;
+  orangeBg: string;
+  onPressAction: (action: ActionMenuItem) => void;
+}) {
   return (
-    <View style={[s.previewCard, { maxWidth, maxHeight }]}>
-      <Text testID="history-preview-text" style={[s.previewText, { color: iosColors!.label }]} numberOfLines={24}>
-        {item.text}
-      </Text>
+    <View style={s.railWrap}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={s.railContent}
+      >
+        {actions.map((action) => {
+          const Icon = getActionIcon(action.key);
+          const isPinnedChip = action.key === 'togglePin' && pinned;
+          const isPlugin = isPluginAction(action.key);
+          return (
+            <Pressable
+              key={action.key}
+              testID={`history-action-${action.key}`}
+              onPress={() => onPressAction(action)}
+              accessibilityRole="button"
+              style={({ pressed }) => [
+                s.chip,
+                {
+                  backgroundColor: isPinnedChip ? orangeBg : chipBg,
+                  borderColor: isPinnedChip
+                    ? 'transparent'
+                    : isPlugin
+                      ? hexToRgba(iosKindTints.group, 0.4)
+                      : borderColor,
+                },
+                pressed && s.pressedScale,
+              ]}
+            >
+              <Icon size={15} color={isPinnedChip ? orange : iosColors!.label} />
+              <Text
+                style={[s.chipLabel, { color: isPinnedChip ? orange : iosColors!.label }]}
+                numberOfLines={1}
+              >
+                {action.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
     </View>
   );
 }
 
-function URLPreview({ item, maxWidth }: PreviewProps) {
+// ─── Hero Preview Card ────────────────────────────────────────────
+
+interface HeroPreviewProps {
+  item: ClipboardItem;
+  displayKind: DisplayKind;
+  isDark: boolean;
+  maxWidth: number;
+  maxImageHeight: number;
+  dragPanHandlers: ReturnType<typeof useCardContextTransition>['dragPanHandlers'];
+  onOpenDetail?: () => void;
+}
+
+function HeroPreviewCard(props: HeroPreviewProps) {
+  switch (getHistoryPresentationKind(props.item)) {
+    case 'image':
+      return <ImageHeroPreview {...props} />;
+    case 'url':
+      return <URLHeroPreview {...props} />;
+    case 'file':
+    case 'group':
+      return <FileHeroPreview {...props} />;
+    default:
+      return <TextHeroPreview {...props} />;
+  }
+}
+
+function DragHandle({
+  dragPanHandlers,
+  light,
+}: {
+  dragPanHandlers: HeroPreviewProps['dragPanHandlers'];
+  light?: boolean;
+}) {
+  return (
+    <View {...dragPanHandlers} style={s.dragHandleBar}>
+      <View
+        style={[
+          s.dragHandlePill,
+          { backgroundColor: light ? 'rgba(255,255,255,0.72)' : iosColors!.tertiaryLabel },
+        ]}
+      />
+    </View>
+  );
+}
+
+function HeroFooter({
+  leftText,
+  onOpenDetail,
+}: {
+  leftText: string;
+  onOpenDetail?: () => void;
+}) {
+  const { t: tHome } = useTranslation('home');
+  return (
+    <View style={[s.heroFooter, { borderTopColor: iosColors!.separator }]}>
+      <Text style={[s.heroFooterMeta, { color: iosColors!.secondaryLabel }]} numberOfLines={1}>
+        {leftText}
+      </Text>
+      {onOpenDetail ? (
+        <Pressable
+          testID="history-action-detail"
+          onPress={onOpenDetail}
+          accessibilityRole="button"
+          style={({ pressed }) => [s.detailBtn, pressed && { opacity: 0.65 }]}
+        >
+          <Text style={[s.detailBtnText, { color: PlatformColor('systemBlue') }]}>
+            {tHome('detail.view')}
+          </Text>
+          <ChevronRight size={14} color={PlatformColor('systemBlue')} />
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+function TextHeroPreview({ item, dragPanHandlers, onOpenDetail }: HeroPreviewProps) {
+  const { t: tHome } = useTranslation('home');
+  const { t: tr } = useTranslation('history');
+  const trimmed = item.text.trim();
+  const isQuote = trimmed.length <= QUOTE_MAX_CHARS && !trimmed.includes('\n');
+  const lineCount = Math.max(1, item.text.split('\n').length);
+  const statsText = isQuote
+    ? `${tHome('detail.stats.chars', { count: trimmed.length })} · ${tr('menu.shortText')}`
+    : `${tHome('detail.stats.chars', { count: item.text.length })} · ${tHome('detail.stats.lines', { count: lineCount })}`;
+
+  return (
+    <View style={[s.heroCard, isQuote && s.heroCardCompact]}>
+      <DragHandle dragPanHandlers={dragPanHandlers} />
+      {isQuote ? (
+        <View style={s.quoteWrap}>
+          <Text testID="history-preview-text" style={[s.quoteText, { color: iosColors!.label }]}>
+            {trimmed}
+          </Text>
+        </View>
+      ) : (
+        <ScrollView
+          style={s.textScroll}
+          contentContainerStyle={s.textScrollContent}
+          showsVerticalScrollIndicator
+          bounces
+        >
+          <Text testID="history-preview-text" style={[s.previewText, { color: iosColors!.label }]}>
+            {item.text}
+          </Text>
+        </ScrollView>
+      )}
+      <HeroFooter leftText={statsText} onOpenDetail={onOpenDetail} />
+    </View>
+  );
+}
+
+function URLHeroPreview({ item, dragPanHandlers, onOpenDetail }: HeroPreviewProps) {
+  const { t: tr } = useTranslation('history');
   const url = item.text.trim();
   const metadata = useURLMetadata(url);
-  const width = Math.min(maxWidth, 300);
+  const domain = getURLDomain(url);
+  const isSecure = url.toLowerCase().startsWith('https://');
+  const gradient = getDomainGradient(domain);
+
   return (
-    <View style={[s.previewCard, s.previewNoPadding, { width }]}>
-      {metadata?.ogImageUrl ? (
-        <Image source={{ uri: metadata.ogImageUrl }} style={s.ogImage} resizeMode="cover" />
-      ) : (
-        <View style={[s.urlPlaceholder, { backgroundColor: hexToRgba(iosKindTints.url, 0.12) }]}>
-          <Globe size={36} color={hexToRgba(iosKindTints.url, 0.4)} />
-        </View>
-      )}
+    <View style={s.heroCard}>
+      <DragHandle dragPanHandlers={dragPanHandlers} />
+      <View style={s.urlBannerWrap}>
+        {metadata?.ogImageUrl ? (
+          <Image source={{ uri: metadata.ogImageUrl }} style={s.ogImage} resizeMode="cover" />
+        ) : (
+          <View style={s.ogFallback}>
+            <Svg style={StyleSheet.absoluteFill}>
+              <Defs>
+                <SvgLinearGradient id="urlHeroGrad" x1="0" y1="0" x2="1" y2="1">
+                  <Stop offset="0" stopColor={gradient.start} stopOpacity={1} />
+                  <Stop offset="1" stopColor={gradient.end} stopOpacity={1} />
+                </SvgLinearGradient>
+              </Defs>
+              <SvgRect width="100%" height="100%" fill="url(#urlHeroGrad)" />
+            </Svg>
+            <Globe size={34} color="rgba(255,255,255,0.88)" />
+            <Text style={s.ogFallbackDomain} numberOfLines={1}>
+              {domain}
+            </Text>
+          </View>
+        )}
+      </View>
       <View style={s.urlInfo}>
         {metadata?.title ? (
           <Text style={[s.urlTitle, { color: iosColors!.label }]} numberOfLines={2}>
             {metadata.title}
           </Text>
         ) : null}
-        <Text style={[s.urlText, { color: iosKindTints.url }]} numberOfLines={3}>
-          {getURLWithoutScheme(url)}
-        </Text>
+        <View style={s.urlRow}>
+          {isSecure ? <Lock size={12} color={iosKindTints.url} /> : null}
+          <Text
+            testID="history-preview-text"
+            style={[s.urlText, { color: iosKindTints.url }]}
+            numberOfLines={3}
+          >
+            {getURLWithoutScheme(url)}
+          </Text>
+        </View>
       </View>
+      <HeroFooter
+        leftText={isSecure ? `${tr('menu.secureLink')} · HTTPS` : tr('menu.webLink')}
+        onOpenDetail={onOpenDetail}
+      />
     </View>
   );
 }
 
-function ImagePreview({ item, maxWidth, maxHeight }: PreviewProps) {
-  const uri = item.isLocalFileReady && item.fileUri ? item.fileUri : null;
+function ImageHeroPreview({
+  item,
+  maxWidth,
+  maxImageHeight,
+  dragPanHandlers,
+  onOpenDetail,
+}: HeroPreviewProps) {
+  const { t: tHome } = useTranslation('home');
+  const preview = useHistoryImagePreview(item, true);
+  const uri = preview.uri ?? (item.isLocalFileReady && item.fileUri ? item.fileUri : null);
   const [ratio, setRatio] = useState<number | null>(null);
 
   useEffect(() => {
@@ -198,185 +790,516 @@ function ImagePreview({ item, maxWidth, maxHeight }: PreviewProps) {
     };
   }, [uri]);
 
+  const footerText = item.size
+    ? `${item.isLocalFileReady ? tHome('detail.info.localReady') : tHome('detail.info.localMissing')} · ${formatFileSize(item.size)}`
+    : item.isLocalFileReady
+      ? tHome('detail.info.localReady')
+      : tHome('detail.info.localMissing');
+
   if (!uri) {
     return (
-      <View
-        style={[s.previewCard, s.imagePlaceholder, { width: Math.min(maxWidth, 260), height: 180 }]}
-      >
-        <ImageIcon size={40} color={hexToRgba(iosKindTints.image, 0.5)} />
+      <View style={[s.heroCard, { width: Math.min(maxWidth, 280) }]}>
+        <DragHandle dragPanHandlers={dragPanHandlers} />
+        <View style={[s.imagePlaceholder, { backgroundColor: hexToRgba(iosKindTints.image, 0.12) }]}>
+          <ImageIcon size={40} color={hexToRgba(iosKindTints.image, 0.55)} />
+        </View>
+        <HeroFooter leftText={footerText} onOpenDetail={onOpenDetail} />
       </View>
     );
   }
 
-  // 宽高按原图比例适配安全区，比例未知时先按卡片的正方形占位
   let width = maxWidth;
-  let height = ratio ? width / ratio : width;
-  if (height > maxHeight) {
-    height = maxHeight;
-    width = Math.max(ratio ? height * ratio : height, 140);
+  let height = ratio ? width / ratio : Math.min(maxWidth, maxImageHeight);
+  if (height > maxImageHeight) {
+    height = maxImageHeight;
+    width = Math.max(ratio ? height * ratio : height, 180);
   }
+
   return (
-    <View style={[s.previewCard, s.previewNoPadding, { width, height }]}>
-      <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+    <View style={[s.heroCard, { width: Math.min(maxWidth, width) }]}>
+      <View style={{ width: '100%', height }}>
+        <Image
+          key={preview.retry}
+          source={{ uri }}
+          style={StyleSheet.absoluteFill}
+          resizeMode="cover"
+          onError={preview.onError}
+        />
+        <View style={s.floatingHandleOverlay}>
+          <DragHandle dragPanHandlers={dragPanHandlers} light />
+        </View>
+      </View>
+      <HeroFooter leftText={footerText} onOpenDetail={onOpenDetail} />
     </View>
   );
 }
 
-function FilePreview({ item, displayKind, maxWidth }: PreviewProps) {
-  const tint = iosKindTints[displayKind];
-  return (
-    <View style={[s.previewCard, s.filePreview, { width: Math.min(maxWidth, 240) }]}>
-      {displayKind === 'group' ? (
-        <FolderOpen size={44} color={tint} />
-      ) : (
-        <File size={44} color={tint} />
-      )}
-      <Text style={[s.fileName, { color: iosColors!.label }]} numberOfLines={2}>
-        {item.dataName || item.text}
-      </Text>
-      {item.size ? (
-        <Text style={[s.fileSize, { color: iosColors!.secondaryLabel }]}>
-          {formatFileSize(item.size)}
-        </Text>
-      ) : null}
-    </View>
-  );
-}
+function FileHeroPreview({
+  item,
+  displayKind,
+  isDark,
+  maxWidth,
+  dragPanHandlers,
+  onOpenDetail,
+}: HeroPreviewProps) {
+  const { t: tr } = useTranslation('history');
+  const { t: tHome } = useTranslation('home');
+  const fileName = item.dataName || item.fileName || item.text;
+  const ext = getFileExtension(fileName);
+  const isGroup = displayKind === 'group' || item.isFolder;
+  const badgeColor = isGroup ? iosKindTints.group : getExtensionColor(ext);
+  const badgeLabel = isGroup ? tr('kind.group') : ext || tr('kind.file');
+  const readyText = item.isLocalFileReady
+    ? tHome('detail.info.localReady')
+    : tHome('detail.info.localMissing');
+  const readyColor = isDark ? '#30D158' : '#1F8A3C';
+  const readyBg = isDark ? 'rgba(48, 209, 88, 0.18)' : 'rgba(52, 199, 89, 0.14)';
 
-// ─── Menu（分组 + 材质背景，label 左 / 图标右，贴近原生 UIMenu） ──
-
-function ActionMenu({
-  groups,
-  onAction,
-}: {
-  groups: ActionMenuItem[][];
-  onAction: (action: ActionMenuItem) => void;
-}) {
   return (
-    <View style={s.menu}>
-      <BlurView intensity={90} tint="systemMaterial" style={StyleSheet.absoluteFill} />
-      {groups.map((group, groupIndex) => (
-        <React.Fragment key={group[0]?.key ?? groupIndex}>
-          {groupIndex > 0 && (
-            <View style={[s.groupSeparator, { backgroundColor: iosColors!.tertiarySystemFill }]} />
+    <View style={[s.heroCard, { width: Math.min(maxWidth, 320) }]}>
+      <DragHandle dragPanHandlers={dragPanHandlers} />
+      <View style={s.fileBody}>
+        <View style={[s.fileBadgeBox, { backgroundColor: badgeColor }]}>
+          {isGroup ? (
+            <FolderOpen size={28} color="#FFFFFF" />
+          ) : ext ? (
+            <Text style={s.fileBadgeExt} numberOfLines={1}>
+              {badgeLabel}
+            </Text>
+          ) : (
+            <File size={28} color="#FFFFFF" />
           )}
-          {group.map((action, actionIndex) => {
-            const Icon = ACTION_ICONS[action.key] ?? Copy;
-            const color = action.destructive ? PlatformColor('systemRed') : iosColors!.label;
-            return (
-              <React.Fragment key={action.key}>
-                {actionIndex > 0 && (
-                  <View style={[s.rowSeparator, { backgroundColor: iosColors!.separator }]} />
-                )}
-                <Pressable
-                  testID={`history-action-${action.key}`}
-                  onPress={() => onAction(action)}
-                  accessibilityRole="button"
-                  style={({ pressed }) => [
-                    s.row,
-                    pressed && { backgroundColor: iosColors!.tertiarySystemFill },
-                  ]}
-                >
-                  <Text style={[s.rowLabel, { color }]}>{action.label}</Text>
-                  <Icon size={19} color={color} />
-                </Pressable>
-              </React.Fragment>
-            );
-          })}
-        </React.Fragment>
-      ))}
+        </View>
+        <Text
+          testID="history-preview-text"
+          style={[s.fileName, { color: iosColors!.label }]}
+          numberOfLines={3}
+        >
+          {fileName}
+        </Text>
+        <View style={[s.readyPill, { backgroundColor: readyBg }]}>
+          <Text style={[s.readyPillText, { color: readyColor }]} numberOfLines={1}>
+            {item.size ? `${readyText} · ${formatFileSize(item.size)}` : readyText}
+          </Text>
+        </View>
+      </View>
+      <HeroFooter leftText={badgeLabel} onOpenDetail={onOpenDetail} />
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  dim: {
-    backgroundColor: 'rgba(0,0,0,0.08)',
+  spatialRoot: {
+    flex: 1,
+    justifyContent: 'space-between',
+    alignItems: 'center',
   },
-  stack: {
-    position: 'absolute',
-    gap: 10,
+  pressedScale: {
+    transform: [{ scale: 0.96 }],
+    opacity: 0.85,
   },
-  previewCard: {
-    borderRadius: 20,
-    borderCurve: 'continuous' as any,
-    overflow: 'hidden',
-    padding: 14,
+
+  // 1. Top Context Rail
+  topRail: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  sourcePill: {
+    flexShrink: 1,
+    height: 38,
+  },
+  sourcePillInner: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+  },
+  sourceName: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    flexShrink: 1,
+  },
+  sourceTime: {
+    fontSize: 12,
+    fontWeight: '500',
+  },
+  topTagChip: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 999,
+    maxWidth: 96,
+  },
+  topTagText: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  topRightGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  topCircleGlass: {
+    width: 38,
+    height: 38,
+  },
+  topCircleBtn: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 999,
+  },
+
+  // 2. Center Hero Stage
+  heroStage: {
+    flex: 1,
+    minHeight: 118,
+    width: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 12,
+  },
+  heroCardWrap: {
+    width: '100%',
+    maxHeight: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  heroCard: {
+    width: '100%',
+    maxHeight: '100%',
+    borderRadius: 24,
+    borderCurve: 'continuous' as const,
     backgroundColor: iosColors?.secondarySystemGroupedBackground,
+    overflow: 'hidden',
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.18,
-    shadowRadius: 24,
+    shadowOffset: { width: 0, height: 14 },
+    shadowOpacity: 0.24,
+    shadowRadius: 30,
   },
-  previewNoPadding: {
-    padding: 0,
+  heroCardCompact: {
+    maxWidth: 320,
+  },
+  dragHandleBar: {
+    height: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dragHandlePill: {
+    width: 36,
+    height: 4,
+    borderRadius: 999,
+    opacity: 0.65,
+  },
+  floatingHandleOverlay: {
+    position: 'absolute',
+    top: 2,
+    left: 0,
+    right: 0,
+  },
+  textScroll: {
+    flexGrow: 0,
+    flexShrink: 1,
+  },
+  textScrollContent: {
+    paddingHorizontal: 16,
+    paddingTop: 2,
+    paddingBottom: 14,
   },
   previewText: {
     fontSize: 15,
-    lineHeight: 21,
+    lineHeight: 22.5,
+  },
+  quoteWrap: {
+    paddingHorizontal: 20,
+    paddingTop: 14,
+    paddingBottom: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  quoteText: {
+    fontSize: 20,
+    lineHeight: 28,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  heroFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    gap: 8,
+  },
+  heroFooterMeta: {
+    fontSize: 11.5,
+    flexShrink: 1,
+  },
+  detailBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    paddingVertical: 2,
+    paddingLeft: 4,
+  },
+  detailBtnText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+  },
+  urlBannerWrap: {
+    marginHorizontal: 10,
+    borderRadius: 16,
+    borderCurve: 'continuous' as const,
+    overflow: 'hidden',
   },
   ogImage: {
     width: '100%',
     aspectRatio: 1.91,
   },
-  urlPlaceholder: {
+  ogFallback: {
     width: '100%',
-    height: 110,
+    height: 124,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: 16,
+  },
+  ogFallbackDomain: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  urlInfo: {
+    paddingHorizontal: 15,
+    paddingTop: 12,
+    paddingBottom: 12,
+    gap: 5,
+  },
+  urlTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    lineHeight: 20,
+  },
+  urlRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 5,
+  },
+  urlText: {
+    fontSize: 12.5,
+    lineHeight: 17,
+    flex: 1,
+  },
+  imagePlaceholder: {
+    height: 180,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  urlInfo: {
-    padding: 12,
-    gap: 4,
+  fileBody: {
+    paddingHorizontal: 20,
+    paddingTop: 14,
+    paddingBottom: 20,
+    alignItems: 'center',
+    gap: 10,
   },
-  urlTitle: {
+  fileBadgeBox: {
+    width: 58,
+    height: 70,
+    borderRadius: 12,
+    borderCurve: 'continuous' as const,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 6,
+  },
+  fileBadgeExt: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '800',
+    letterSpacing: 0.4,
+  },
+  fileName: {
+    fontSize: 15.5,
+    fontWeight: '700',
+    textAlign: 'center',
+    lineHeight: 21,
+  },
+  readyPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  readyPillText: {
+    fontSize: 11.5,
+    fontWeight: '600',
+  },
+
+  // 3. Bottom Action Dock
+  dockOuter: {
+    width: '100%',
+  },
+  dockGlass: {},
+  dockInner: {
+    padding: 11,
+    gap: 10,
+  },
+  dockPrimaryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  dockMainBtn: {
+    flex: 1,
+    height: 46,
+    borderRadius: 15,
+    borderCurve: 'continuous' as const,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    paddingHorizontal: 10,
+  },
+  dockMainBtnText: {
+    fontSize: 14.5,
+    fontWeight: '600',
+    flexShrink: 1,
+  },
+  dockSquareBtn: {
+    width: 46,
+    height: 46,
+    borderRadius: 15,
+    borderCurve: 'continuous' as const,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  moreBadge: {
+    position: 'absolute',
+    top: 4,
+    right: 4,
+    minWidth: 15,
+    height: 15,
+    borderRadius: 999,
+    paddingHorizontal: 3,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  moreBadgeText: {
+    fontSize: 9,
+    fontWeight: '800',
+  },
+
+  // Inline Delete Confirm
+  confirmRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  confirmCancelBtn: {
+    height: 46,
+    paddingHorizontal: 16,
+    borderRadius: 15,
+    borderCurve: 'continuous' as const,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  confirmCancelText: {
     fontSize: 14,
     fontWeight: '600',
   },
-  urlText: {
-    fontSize: 12,
-  },
-  imagePlaceholder: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  filePreview: {
-    alignItems: 'center',
-    gap: 8,
-    paddingVertical: 24,
-  },
-  fileName: {
-    fontSize: 14,
-    fontWeight: '500',
-    textAlign: 'center',
-  },
-  fileSize: {
-    fontSize: 12,
-  },
-  menu: {
-    width: MENU_WIDTH,
-    borderRadius: 13,
-    borderCurve: 'continuous' as any,
-    overflow: 'hidden',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.15,
-    shadowRadius: 18,
-  },
-  row: {
+  confirmDeleteBtn: {
+    flex: 1,
+    height: 46,
+    borderRadius: 15,
+    borderCurve: 'continuous' as const,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    height: 44,
-    paddingHorizontal: 16,
+    justifyContent: 'center',
+    gap: 7,
+    paddingHorizontal: 12,
+    overflow: 'hidden',
   },
-  rowLabel: {
-    fontSize: 16,
+  confirmDeleteText: {
+    color: '#FFFFFF',
+    fontSize: 14.5,
+    fontWeight: '700',
+    flexShrink: 1,
   },
-  rowSeparator: {
-    height: StyleSheet.hairlineWidth,
+  confirmTimerBar: {
+    position: 'absolute',
+    left: 0,
+    bottom: 0,
+    height: 3,
+    backgroundColor: 'rgba(255,255,255,0.52)',
   },
-  groupSeparator: {
-    height: 7,
+
+  // Horizontal Chip Rail
+  railWrap: {
+    overflow: 'hidden',
+    borderRadius: 18,
+  },
+  railContent: {
+    gap: 7,
+    paddingVertical: 1,
+  },
+  chip: {
+    height: 36,
+    paddingHorizontal: 12,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  chipLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+
+  // Expanded 2-Column Categorized Grid
+  expandedContent: {
+    gap: 10,
+    paddingBottom: 2,
+  },
+  expandedSection: {
+    gap: 6,
+  },
+  sectionTitle: {
+    fontSize: 11,
+    fontWeight: '700',
+    paddingLeft: 2,
+  },
+  gridTwoCol: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 7,
+  },
+  gridTile: {
+    width: '48.8%',
+    minHeight: 44,
+    borderRadius: 13,
+    borderCurve: 'continuous' as const,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  gridTileTextWrap: {
+    flex: 1,
+    minWidth: 0,
+  },
+  gridTileLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  gridTileSub: {
+    fontSize: 10.5,
+    marginTop: 1,
   },
 });

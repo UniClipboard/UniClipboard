@@ -296,23 +296,32 @@ export function useHomeController(
         onDelete: () => handleItemDelete(item),
       });
       if (engineMode === "live") {
-        baseGroups.push([{
-          key: "togglePin",
-          label: t(item.pinned ? "history:tags.unpin" : "history:tags.pin"),
-          icon: "pin-outline",
-          onPress: () => runHistoryAction(() => useEngineStore.getState().togglePin(item.profileHash)),
-        }, {
-          key: "editTags",
-          label: t("history:tags.edit"),
-          icon: "pricetag-outline",
-          onPress: () => setTagEditID(item.profileHash),
-        }]);
-        baseGroups.push([{
-          key: "sendTo",
-          label: t("detail.sendTo"),
-          icon: "paper-plane-outline",
-          onPress: () => openSendTo(item),
-        }]);
+        const liveOrganizeGroup = [
+          {
+            key: "sendTo",
+            label: t("detail.sendTo"),
+            icon: "paper-plane-outline",
+            onPress: () => openSendTo(item),
+          },
+          {
+            key: "togglePin",
+            label: t(item.pinned ? "history:tags.unpin" : "history:tags.pin"),
+            icon: "pin-outline",
+            onPress: () => runHistoryAction(() => useEngineStore.getState().togglePin(item.profileHash)),
+          },
+          {
+            key: "editTags",
+            label: t("history:tags.edit"),
+            icon: "pricetag-outline",
+            onPress: () => setTagEditID(item.profileHash),
+          },
+        ];
+        const dangerIndex = baseGroups.findIndex((g) => g.some((a) => a.destructive));
+        if (dangerIndex >= 0) {
+          baseGroups.splice(dangerIndex, 0, liveOrganizeGroup);
+        } else {
+          baseGroups.push(liveOrganizeGroup);
+        }
       }
       if (engineMode === "live" && (kind === "text" || kind === "url")) {
         const textActions = engineActions

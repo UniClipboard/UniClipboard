@@ -102,7 +102,17 @@
     "saveImage": "In Fotos sichern",
     "saveFile": "Datei speichern",
     "resend": "Erneut senden",
-    "closeMenu": "Menü schließen"
+    "closeMenu": "Menü schließen",
+    "confirmDelete": "Löschen bestätigen",
+    "moreActions": "Weitere Aktionen",
+    "collapseActions": "Aktionen ausblenden",
+    "sectionContent": "Inhalt & Export",
+    "sectionOrganize": "Verwalten & Teilen",
+    "sectionPlugins": "Erweiterungen",
+    "pluginBadge": "Plugin",
+    "secureLink": "Sicherer Link",
+    "webLink": "Weblink",
+    "shortText": "Kurztext"
   },
   "layout": {
     "title": "Anzeige",

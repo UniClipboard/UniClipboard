@@ -1,0 +1,116 @@
+{
+  "issue": 3256,
+  "gate": 2,
+  "base": "c745cafeaf713d31f8704552f31728ac378a15af",
+  "head": "c745cafeaf713d31f8704552f31728ac378a15af",
+  "result": "blocked",
+  "time": "2026-12-16T20:55:34Z",
+  "environment": "Uncommitted candidate on head. iPhone 17 Pro simulator iOS 26.5 zh-CN native Engine Release. Same isolated Windows 11 ARM64 Parallels receiver. Original report amd64.",
+  "harness": "XCTest monotonic input 0/620/1240 ms, nominal 25 ms contacts for cases 1-6. Cases 22 and 23 use regular taps and swipe dismissal. Measured UIKit dispatch onsets. Previous 50 ms missed back remains separate. Same app process and history image. Policy bits: enabled, P2P, cloud, LAN.",
+  "execution": "Independent checks only. Six usable policy combinations and two gesture controls passed. New Windows receipts, four hittable tabs, no stale detail, Settings and Clipboard round trip each time. Devices, Search, edge cancel and return passed. Original policy restored. No relay configuration changed. No complete 3x7 run. Prior cloud-only failure retained. The reference relay issues same-origin storage grants. Private storage addresses are rejected by the production client. Loopback is local to each system. No shared authorized test relay available.",
+  "visual": "Matched back button in 402-point video header crops. Max right step across original five 0 pt, earlier candidate 81 pt, new candidate 1 pt. No visual approval inferred.",
+  "performance": "Settings accepted on second interval. Separate edge-cancel return to accessible home within 695 ms of issuing back including test driver overhead. Simulator does not support Animation Hitches. Frame sampling is not equivalent.",
+  "checks": [
+    {
+      "case": 1,
+      "policy": "1111",
+      "receipt": 33,
+      "intervalsMs": [
+        633.41,
+        616.78
+      ],
+      "rightStepPt": 0,
+      "matchedFrames": 37
+    },
+    {
+      "case": 2,
+      "policy": "1011",
+      "receipt": 34,
+      "intervalsMs": [
+        641.99,
+        625.46
+      ],
+      "rightStepPt": 0,
+      "matchedFrames": 42
+    },
+    {
+      "case": 3,
+      "policy": "1001",
+      "receipt": 35,
+      "intervalsMs": [
+        633.85,
+        634.16
+      ],
+      "rightStepPt": 1,
+      "matchedFrames": 47
+    },
+    {
+      "case": 4,
+      "policy": "1101",
+      "receipt": 36,
+      "intervalsMs": [
+        633.26,
+        634.83
+      ],
+      "rightStepPt": 0,
+      "matchedFrames": 49
+    },
+    {
+      "case": 5,
+      "policy": "1100",
+      "receipt": 37,
+      "intervalsMs": [
+        636.87,
+        631.33
+      ],
+      "rightStepPt": 1,
+      "matchedFrames": 49
+    },
+    {
+      "case": 6,
+      "policy": "1110",
+      "receipt": 38,
+      "intervalsMs": [
+        616.08,
+        634.01
+      ],
+      "rightStepPt": 0,
+      "matchedFrames": 43
+    },
+    {
+      "case": 22,
+      "policy": "1111",
+      "receipt": 39,
+      "intervalsMs": [
+        1149.95,
+        1700.06
+      ],
+      "rightStepPt": 0,
+      "matchedFrames": 35
+    },
+    {
+      "case": 23,
+      "policy": "1111",
+      "receipt": 40,
+      "intervalsMs": [
+        1466.6,
+        1200.11
+      ],
+      "rightStepPt": 0,
+      "matchedFrames": 41
+    }
+  ],
+  "build": [
+    "af5b215b7239c2e3f1bcf2fa85839cfd95804193e823a6d94b00d5d19b7e25a6",
+    "cb9b98ce8360d53f67ede72f444d41c2aa5aac4a56d3720b291ed18c585118ee",
+    "dc7f21a18dd6b9f9836e59c316718108c8f90e62930127f58c36ca6634d9ea91"
+  ],
+  "hashes": {
+    "product.patch": "02902c3832fce52f1a10c954d877d7524af5f2b2080df3b28e0358ba723fc35e",
+    "files.sha": "c10abc0ae4750777b2d75a77e6ee64310cd271f19f9ebc3098b9e43a538ef9c4",
+    "frames.sha": "e95fa9257cbf930c0e4be7d75884ebe66c9b154f1ff1e290adc8e5588baab929",
+    "matrix.sha": "7138b225c8b8b510cfb29d7422277808bc32994fc30237d2010ee10473c4fb99",
+    "matrix/events.jsonl": "1d2ea0c7debf7c1978d67ddd439d44dc3de5fbb48cbada657ed9f9c25430d25d",
+    "verify.json": "a782974319054b932540a29668697eea0de228e58eaca553eb2548ccfad5939c"
+  }
+}

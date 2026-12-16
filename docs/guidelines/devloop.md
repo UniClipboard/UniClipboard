@@ -9,7 +9,7 @@ commit. Check all four workflows before changing the pin.
 ```sh
 set -eu
 repo=$(git rev-parse --show-toplevel)
-rev=6fcac0d0c7888f6e8c13f2cc55c26c6b042083e4
+rev=c022bdd553de0d981117dd061b880877e5eccdbb
 work=$(mktemp -d)
 bin="$work/bin"
 mkdir "$bin"
@@ -38,7 +38,7 @@ only to install the discovery block. Repeat it to confirm unchanged content.
 
 1. Review the [acceptance record](../exec/3277.md). Rehearse in an explicitly
    authorized test repository first. Use its own App identity and cutoff per
-   the [Action instructions](https://github.com/UniClipboard/devloop/blob/6fcac0d0c7888f6e8c13f2cc55c26c6b042083e4/docs/actions.md).
+   the [Action instructions](https://github.com/UniClipboard/devloop/blob/c022bdd553de0d981117dd061b880877e5eccdbb/docs/actions.md).
    Confirm real App events, one linked worker, no second scan, an actual test
    merge and late review recovery. Keep production unchanged until this passes.
 2. Pause the existing scheduler and new requests. Drain both workflow queues.

@@ -1,0 +1,14 @@
+{
+  "issue": 3256,
+  "gate": 2,
+  "head": "6e5c34d990611fae097aa9786a479589a6601e29",
+  "base": "6e5c34d990611fae097aa9786a479589a6601e29",
+  "result": "blocked",
+  "time": "2026-12-16T10:09:20Z",
+  "environment": "iPhone 17 Pro Simulator, iOS 26.5, zh-CN, Release demo runtime. No paired online Windows receiver available.",
+  "harness": "Expo verify, docscheck, e2e/run.mjs shell and search, mobile 0.26.1 temporary demo navigation flow, tab-and-detail warmup",
+  "execution": "Baseline only. Installed dependencies after missing TypeScript. Bundle, docs and shell navigation passed. First probe could not tap Send To while the control was not hittable. One coordinate sequence at 603/601 ms stayed on detail, not Home. Standalone search failed dismissing the pending demo prompt. Both performance warmups failed waiting for a history card. A separate uninterrupted demo run returned to Home and opened Settings 23/23 times including one slower close and one swipe. Devices and Search opened. In 21 cycles the waits began after tap completion, so actual action starts were farther apart. No missing Home tab bar reproduced. Real policy matrix 0/21. No product change or acceptance.",
+  "demoVideoSha256":"5297916d77e1da485a02ba1d38e7d1c4ce55b5df834861f120562411486a3f57",
+  "demoFlowSha256":"e9b22cb5827efc83d1b245c7e4f69907cbe70d7108d8cf36606ce4ebb4d30c53",
+  "artifactSha256":"f68c4403aaf78f303aa94ae22ab2a882886d99c30fa6e4656b8e72df0cc67d9f"
+}

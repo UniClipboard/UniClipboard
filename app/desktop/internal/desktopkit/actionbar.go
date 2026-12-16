@@ -194,15 +194,16 @@ type actionDockState struct {
 const (
 	actionDockPillHeight  float32 = 44
 	actionDockPillRadius  float32 = 22
+	actionDockTrayGap     float32 = 8
 	actionDockSheetWidth  float32 = 368
 	actionDockSheetRadius float32 = 18
 	actionDockInlineLimit         = 3
 )
 
-// ActionDock renders the BoardUI A2 Accent Glass morphing command pill.
-// With <= 3 remote targets it morphs horizontally (1D); with >= 4 targets it
-// morphs in 2D (width + height + radius via SnappySpring) into a searchable,
-// grouped, keyboard-navigable device sheet.
+// ActionDock renders the BoardUI A2 Accent Glass floating command pill and its
+// upward-unfolding device picker tray. Keeping the bottom 44 DIP dock anchored
+// ensures the expand trigger transforms in-place into the close toggle at the
+// exact same coordinate so rapid double-clicks never accidentally hit "All devices".
 func (k Kit) ActionDock(p ActionDockProps) ui.Element {
 	open := p.PickerOpen
 	if open == nil {
@@ -217,7 +218,7 @@ func (k Kit) ActionDock(p ActionDockProps) ui.Element {
 	if transfer == nil {
 		transfer = func() ActionDockTransfer { return p.Transfer }
 	}
-	phase := func() string {
+	dockPhase := func() string {
 		state := transfer()
 		switch {
 		case state.Active:
@@ -226,32 +227,50 @@ func (k Kit) ActionDock(p ActionDockProps) ui.Element {
 			return "failed"
 		case state.SentLabel != "":
 			return "sent"
-		case open.Get():
-			return "pick"
 		default:
 			return "idle"
 		}
 	}
-	sheet := func() bool { return phase() == "pick" && len(p.Targets) > actionDockInlineLimit }
+	pickerVisible := func() bool { return dockPhase() == "idle" && open.Get() }
 	filtered := func() []ActionDockTarget { return filterDockTargets(p.Targets, p.LastTargetID, st.search.Get()) }
 	send := func(id string) {
 		open.Set(false)
 		action(ActionDockResult{SendTargetID: id})
 	}
-	ui.Watch(phase, func(next, _ string) {
-		if next == "pick" {
-			st.moreOpen.Set(false)
-			st.search.Set("")
-			st.activeIndex.Set(0)
-		} else if next != "idle" {
+	ui.Watch(dockPhase, func(next, _ string) {
+		if next != "idle" {
 			open.Set(false)
 			st.moreOpen.Set(false)
 		}
 	})
+	ui.Watch(open.Get, func(isOpen, _ bool) {
+		if isOpen {
+			st.moreOpen.Set(false)
+			st.search.Set("")
+			st.activeIndex.Set(0)
+		}
+	})
+	ui.Watch(st.moreOpen.Get, func(isOpen, _ bool) {
+		if isOpen {
+			open.Set(false)
+		}
+	})
 
-	wrap := ui.Column().Style(style.Align(style.Center), style.Gap(8), style.NoShrink(true))
+	wrap := ui.Column().Style(style.Align(style.Center), style.Gap(actionDockTrayGap), style.NoShrink(true))
 	if p.Floating {
-		wrap.Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(16), style.Padding(0, 8), style.ZIndex(2)).PassThrough(true)
+		// Pin Top(0)..Bottom(16) so wrap's height and origin never shift when
+		// the picker tray mounts or unmounts; exiting trays stay anchored above
+		// the dock instead of shifting down with a shrinking wrapper.
+		wrap.Style(
+			style.Position(style.Absolute),
+			style.Top(0),
+			style.Left(0),
+			style.Right(0),
+			style.Bottom(16),
+			style.Padding(0, 8),
+			style.Justify(style.End),
+			style.ZIndex(2),
+		).PassThrough(true)
 	}
 	width := wrap.Size()
 	sheetWidth := func() float32 {
@@ -261,49 +280,64 @@ func (k Kit) ActionDock(p ActionDockProps) ui.Element {
 		}
 		return min(actionDockSheetWidth, max(260, w-24))
 	}
-	layerSize := ui.NewSignal(ui.Size{})
+	renderTray := func() {
+		ui.Show(pickerVisible, func() {
+			k.renderDockPickerTray(sheetWidth, p, &st, open, filtered, send)
+		})
+	}
 	wrap.Children(func() {
-		host := ui.Box().Key("dock-host").Role(ui.RoleToolbar).Style(style.MaxWidth(style.Percent(100)), style.MinWidth(0), style.NoShrink(true))
-		host.Style(ui.LivePose(ui.AnimatedPose{X: snappyErrorShake(func() int { return transfer().FailedSeq })}))
+		if p.Floating {
+			// Dedicated full-height anchor above the 44 DIP dock: Top(0) never
+			// moves when the tray enters or exits, keeping exit motion rock-solid.
+			ui.Column().Key("picker-tray-anchor").Style(
+				style.Position(style.Absolute),
+				style.Top(0),
+				style.Left(0),
+				style.Right(0),
+				style.Bottom(actionDockPillHeight+actionDockTrayGap),
+				style.Padding(0, 8),
+				style.Justify(style.End),
+				style.Align(style.Center),
+				style.ZIndex(2),
+			).PassThrough(true).Children(renderTray)
+		} else {
+			renderTray()
+		}
+
+		host := ui.Box().Key("dock-host").Role(ui.RoleToolbar).Style(
+			style.Height(actionDockPillHeight),
+			style.MaxWidth(style.Percent(100)),
+			style.MinWidth(0),
+			style.NoShrink(true),
+			style.Overflow(style.Clip),
+		)
+		k.dockSurface(host, actionDockPillRadius)
+		host.Style(
+			ui.Animate(&ui.Transition{Animation: SnappySpring, Width: true}),
+			style.BorderColor(func() style.Color {
+				switch dockPhase() {
+				case "sent":
+					return k.Color("notification-success-foreground").Alpha(.42)
+				case "failed":
+					return k.Color("border-error-default").Alpha(.55)
+				default:
+					return k.Color("dock-border")
+				}
+			}),
+			ui.LivePose(ui.AnimatedPose{X: snappyErrorShake(func() int { return transfer().FailedSeq })}),
+		)
 		host.Children(func() {
-			bg := ui.Box().Key("glass-bg").Style(style.Position(style.Absolute), style.Bottom(0),
-				style.Left(style.Percent(50)), style.Pose(style.Transform{XPercent: -50}), style.ZIndex(0)).PassThrough(true)
-			k.dockSurface(bg, actionDockPillRadius)
-			bg.Style(style.Width(func() float32 { return layerSize.Get().Width }),
-				style.Height(func() float32 { return layerSize.Get().Height }),
-				snappyMorphGeometry(func() float32 {
-					if sheet() {
-						return actionDockSheetRadius
-					}
-					return actionDockPillRadius
-				}),
-				style.BorderColor(func() style.Color {
-					switch phase() {
-					case "sent":
-						return k.Color("notification-success-foreground").Alpha(.42)
-					case "failed":
-						return k.Color("border-error-default").Alpha(.55)
-					default:
-						return k.Color("dock-border")
-					}
-				}))
-			ui.DynamicOn(phase, func(active string) {
+			ui.DynamicOn(dockPhase, func(active string) {
 				layer := ui.Box().Key("layer-"+active).Style(style.MaxWidth(style.Percent(100)),
 					style.MinWidth(0), style.ZIndex(1), snappyMorphTransition())
-				size := layer.Size()
-				ui.Watch(size.Get, func(now, _ ui.Size) {
-					if now.Width > 0 && now.Height > 0 {
-						layerSize.Set(now)
-					}
-				})
-				layer.Children(func() { k.renderDockPhase(active, transfer, action, open, filtered, p, &st, send, sheetWidth) })
+				layer.Children(func() { k.renderDockPhase(active, transfer, action, open, p, &st) })
 			})
 		})
 	})
 	return wrap
 }
 
-func (k Kit) renderDockPhase(active string, transfer func() ActionDockTransfer, action func(ActionDockResult), open *ui.Signal[bool], filtered func() []ActionDockTarget, p ActionDockProps, st *actionDockState, send func(id string), sheetWidth func() float32) {
+func (k Kit) renderDockPhase(active string, transfer func() ActionDockTransfer, action func(ActionDockResult), open *ui.Signal[bool], p ActionDockProps, st *actionDockState) {
 	switch active {
 	case "sending":
 		ui.Dynamic(func() { k.renderDockSending(transfer(), action) })
@@ -311,23 +345,25 @@ func (k Kit) renderDockPhase(active string, transfer func() ActionDockTransfer, 
 		ui.Dynamic(func() { k.renderDockSent(transfer()) })
 	case "failed":
 		ui.Dynamic(func() { k.renderDockFailed(transfer(), action) })
-	case "pick":
-		ui.Shortcut(0, ui.KeyEscape, func() { open.Set(false) })
-		for i, key := range []ui.Key{ui.Key1, ui.Key2, ui.Key3, ui.Key4, ui.Key5, ui.Key6} {
-			ui.Shortcut(0, key, func() {
-				targets := filtered()
-				if !p.SendDisabled && st.search.Peek() == "" && i < len(targets) && !targets[i].Disabled {
-					send(targets[i].ID)
-				}
-			})
-		}
-		if len(p.Targets) > actionDockInlineLimit {
-			k.renderDockSheetPicker(sheetWidth, p, st, open, filtered, send)
-		} else {
-			k.renderDockInlinePicker(p, open, filtered(), send)
-		}
 	default:
 		k.renderDockIdle(p, st, open, action)
+	}
+}
+
+func (k Kit) renderDockPickerTray(sheetWidth func() float32, p ActionDockProps, st *actionDockState, open *ui.Signal[bool], filtered func() []ActionDockTarget, send func(string)) {
+	ui.Shortcut(0, ui.KeyEscape, func() { open.Set(false) })
+	for i, key := range []ui.Key{ui.Key1, ui.Key2, ui.Key3, ui.Key4, ui.Key5, ui.Key6} {
+		ui.Shortcut(0, key, func() {
+			targets := filtered()
+			if !p.SendDisabled && st.search.Peek() == "" && i < len(targets) && !targets[i].Disabled {
+				send(targets[i].ID)
+			}
+		})
+	}
+	if len(p.Targets) > actionDockInlineLimit {
+		k.renderDockSheetPicker(sheetWidth, p, st, open, filtered, send)
+	} else {
+		k.renderDockInlinePicker(p, filtered(), send)
 	}
 }
 
@@ -366,66 +402,8 @@ func (k Kit) renderDockIdle(p ActionDockProps, st *actionDockState, pickerOpen *
 			action(ActionDockResult{Copied: true})
 		})
 
-		// 2. Secondary Send Well (A2 recessed frosted pill: Quick-Send + Picker Chevron).
-		sendMenuLabel := p.SendMenuLabel
-		if sendMenuLabel == "" {
-			sendMenuLabel = "发送到…"
-		}
-		quickTarget := pickQuickTarget(p.Targets, p.LastTargetID)
-		wellBg := k.Color("background-secondary-default")
-		wellHover := k.Color("background-tertiary-default")
-		if k.Dark {
-			wellBg = k.Color("background-primary-default").Alpha(.72)
-			wellHover = k.navHoverFill()
-		}
-		well := ui.Row().Key("send-well").Style(style.Height(32), style.Padding(2), style.Gap(1), style.Radius(16), style.Align(style.Center), style.Shrink(1), style.MinWidth(0), style.Background(wellBg), style.BorderWidth(1), style.BorderColor(k.Color("separator-border")))
-		well.Children(func() {
-			if quickTarget != nil {
-				qBtn := ui.ButtonBase().Key("quick-send").
-					Label(p.QuickSendPref+quickTarget.Name).
-					Disabled(p.SendDisabled || quickTarget.Disabled).
-					Style(style.Height(28), style.Padding(0, 9), style.Radius(14), style.Gap(6), style.Align(style.Center), style.Shrink(1), style.MinWidth(0)).
-					FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(1)
-				qBtn.Style(style.Hover(style.Background(wellHover)), style.Pressed(style.Background(k.Color("background-tertiary-hover"))))
-				qBtn.Children(func() {
-					k.statusDot(quickTarget.Online)
-					short := truncateDockName(quickTarget.Name, 10)
-					k.native().Text(p.QuickSendPref+short, "body-2-medium").
-						Style(style.TextColor(k.Color("text-primary"))).Style(style.SingleLine(true)).Style(style.Shrink(1)).Style(style.MinWidth(0))
-				})
-				qBtn.OnClick(func() {
-					action(ActionDockResult{SendTargetID: quickTarget.ID})
-				})
-
-				// Picker chevron trigger (carries RoleMenuButton + "发送到…" for full a11y & tests).
-				chev := ui.ButtonBase().Key("send-picker").Role(ui.RoleMenuButton).Label(sendMenuLabel).
-					Style(style.Height(28), style.Padding(0, 7), style.Radius(14), style.Gap(3), style.Justify(style.Center), style.Align(style.Center), style.NoShrink(true)).
-					FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(1)
-				chev.Style(style.Hover(style.Background(wellHover)), style.Pressed(style.Background(k.Color("background-tertiary-hover"))))
-				chev.Children(func() {
-					if len(p.Targets) > actionDockInlineLimit {
-						k.native().Text(strconv.Itoa(len(p.Targets)), "caption-2-medium").
-							Style(style.TextColor(k.Color("text-secondary"))).Style(style.SingleLine(true))
-					}
-					k.Icon(IconChevronDown, 13).Style(style.TextColor(k.Color("text-secondary")), style.NoShrink(true))
-				})
-				chev.OnClick(func() {
-					pickerOpen.Set(true)
-				})
-			} else {
-				// No remote targets yet: single disabled/empty trigger.
-				trig := ui.ButtonBase().Key("send-picker").Role(ui.RoleMenuButton).Label(sendMenuLabel).
-					Disabled(len(p.Targets) == 0).
-					Style(style.Height(28), style.Padding(0, 10), style.Radius(14), style.Gap(6), style.Align(style.Center), style.Shrink(1), style.MinWidth(0)).
-					FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(1)
-				trig.Style(style.Hover(style.Background(k.navHoverFill())))
-				trig.Children(func() {
-					k.Icon(IconSend, 14).Style(style.TextColor(k.Color("text-secondary")), style.NoShrink(true))
-					k.native().Text(sendMenuLabel, "body-2-medium").Style(style.TextColor(k.Color("text-secondary"))).Style(style.SingleLine(true)).Style(style.Shrink(1)).Style(style.MinWidth(0))
-				})
-				trig.OnClick(func() { pickerOpen.Set(true) })
-			}
-		})
+		// 2. Secondary Send Well (A2 recessed frosted pill: Quick-Send + Picker Toggle).
+		k.renderDockSendWell(p, pickerOpen, action)
 
 		// 3. Compact Pin button.
 		k.renderDockPinButton(p, action)
@@ -434,6 +412,120 @@ func (k Kit) renderDockIdle(p ActionDockProps, st *actionDockState, pickerOpen *
 		k.renderDockMoreButton(p, st, action)
 	})
 	return row
+}
+
+func (k Kit) renderDockSendWell(p ActionDockProps, pickerOpen *ui.Signal[bool], action func(ActionDockResult)) {
+	sendMenuLabel := p.SendMenuLabel
+	if sendMenuLabel == "" {
+		sendMenuLabel = "发送到…"
+	}
+	closeLbl := p.CloseLabel
+	if closeLbl == "" {
+		closeLbl = "关闭"
+	}
+	quickTarget := pickQuickTarget(p.Targets, p.LastTargetID)
+	wellBg := k.Color("background-secondary-default")
+	wellHover := k.Color("background-tertiary-default")
+	if k.Dark {
+		wellBg = k.Color("background-primary-default").Alpha(.72)
+		wellHover = k.navHoverFill()
+	}
+	well := ui.Row().Key("send-well").Style(
+		style.Height(32), style.Padding(2), style.Gap(1), style.Radius(16),
+		style.Align(style.Center), style.Shrink(1), style.MinWidth(0),
+		style.Background(wellBg), style.BorderWidth(1),
+		style.BorderColor(func() style.Color {
+			if pickerOpen.Get() {
+				return k.Color("accent-500").Alpha(.35)
+			}
+			return k.Color("separator-border")
+		}),
+	)
+	well.Children(func() {
+		if quickTarget == nil {
+			// No remote targets yet: single disabled/empty trigger.
+			trig := ui.ButtonBase().Key("send-picker").Role(ui.RoleMenuButton).Label(sendMenuLabel).
+				Disabled(len(p.Targets) == 0).
+				Style(style.Height(28), style.Padding(0, 10), style.Radius(14), style.Gap(6), style.Align(style.Center), style.Shrink(1), style.MinWidth(0)).
+				FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(1)
+			trig.Style(style.Hover(style.Background(k.navHoverFill())))
+			trig.Children(func() {
+				k.Icon(IconSend, 14).Style(style.TextColor(k.Color("text-secondary")), style.NoShrink(true))
+				k.native().Text(sendMenuLabel, "body-2-medium").Style(style.TextColor(k.Color("text-secondary"))).Style(style.SingleLine(true)).Style(style.Shrink(1)).Style(style.MinWidth(0))
+			})
+			trig.OnClick(func() { pickerOpen.Set(!pickerOpen.Peek()) })
+			return
+		}
+
+		qBtn := ui.ButtonBase().Key("quick-send").
+			Label(p.QuickSendPref+quickTarget.Name).
+			Disabled(p.SendDisabled || quickTarget.Disabled).
+			Style(style.Height(28), style.Padding(0, 9), style.Radius(14), style.Gap(6), style.Align(style.Center), style.Shrink(1), style.MinWidth(0)).
+			FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(1)
+		qBtn.Style(style.Hover(style.Background(wellHover)), style.Pressed(style.Background(k.Color("background-tertiary-hover"))))
+		qBtn.Children(func() {
+			k.statusDot(quickTarget.Online)
+			short := truncateDockName(quickTarget.Name, 10)
+			k.native().Text(p.QuickSendPref+short, "body-2-medium").
+				Style(style.TextColor(k.Color("text-primary"))).Style(style.SingleLine(true)).Style(style.Shrink(1)).Style(style.MinWidth(0))
+		})
+		qBtn.OnClick(func() {
+			pickerOpen.Set(false)
+			action(ActionDockResult{SendTargetID: quickTarget.ID})
+		})
+
+		k.renderDockPickerToggle(p, pickerOpen, sendMenuLabel, closeLbl, wellHover)
+	})
+}
+
+func (k Kit) renderDockPickerToggle(p ActionDockProps, pickerOpen *ui.Signal[bool], sendMenuLabel, closeLbl string, wellHover style.Color) {
+	// Picker expand/close toggle: stays at the exact same coordinate so
+	// clicking again closes the picker instead of hitting "All devices".
+	chev := ui.ButtonBase().Key("send-picker").Role(ui.RoleMenuButton).
+		Label(func() string {
+			if pickerOpen.Get() {
+				return closeLbl
+			}
+			return sendMenuLabel
+		}).
+		Style(style.Height(28), style.Padding(0, 7), style.Radius(14), style.Gap(3), style.Justify(style.Center), style.Align(style.Center), style.NoShrink(true)).
+		FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(1)
+	chevOpenStyle := style.Of(
+		style.Background(k.Color("status-blue-background")),
+		style.Hover(style.Background(k.Color("accent-500").Alpha(.24))),
+		style.Pressed(style.Background(k.Color("accent-500").Alpha(.30))),
+	)
+	chevIdleStyle := style.Of(
+		style.Background(style.Transparent),
+		style.Hover(style.Background(wellHover)),
+		style.Pressed(style.Background(k.Color("background-tertiary-hover"))),
+	)
+	chev.Style(style.Dynamic(func() style.Attr {
+		if pickerOpen.Get() {
+			return chevOpenStyle
+		}
+		return chevIdleStyle
+	}))
+	chev.Children(func() {
+		ink := func() style.Color {
+			if pickerOpen.Get() {
+				return k.Color("status-blue-text")
+			}
+			return k.Color("text-secondary")
+		}
+		if len(p.Targets) > actionDockInlineLimit {
+			k.native().Text(strconv.Itoa(len(p.Targets)), "caption-2-medium").
+				Style(style.TextColor(ink)).Style(style.SingleLine(true))
+		}
+		ui.Show(pickerOpen.Get, func() {
+			k.Icon(IconDismiss, 13).Style(style.TextColor(ink), style.NoShrink(true))
+		}, func() {
+			k.Icon(IconChevronDown, 13).Style(style.TextColor(ink), style.NoShrink(true))
+		})
+	})
+	chev.OnClick(func() {
+		pickerOpen.Set(!pickerOpen.Peek())
+	})
 }
 
 func (k Kit) renderDockCopyContent(copiedLabel, copyLabel string, p ActionDockProps) {
@@ -531,13 +623,25 @@ func (k Kit) renderDockMoreButton(p ActionDockProps, st *actionDockState, action
 	}
 }
 
-func (k Kit) renderDockInlinePicker(p ActionDockProps, pickerOpen *ui.Signal[bool], targets []ActionDockTarget, send func(string)) ui.Element {
-	row := ui.Row().Key("pick-row").Style(style.Height(actionDockPillHeight), style.Padding(5, 7), style.Gap(4), style.Align(style.Center), style.NoShrink(true))
+func (k Kit) renderDockInlinePicker(p ActionDockProps, targets []ActionDockTarget, send func(string)) ui.Element {
+	row := ui.Row().Key("pick-row").Role(ui.RolePopup).Style(
+		style.Height(actionDockPillHeight),
+		style.MaxWidth(style.Percent(100)),
+		style.MinWidth(0),
+		style.Padding(5, 7),
+		style.Gap(4),
+		style.Align(style.Center),
+		style.NoShrink(true),
+		style.Overflow(style.Clip),
+		snappyPickerTrayTransition(),
+	)
+	k.dockSurface(row, actionDockPillRadius)
+	k.shadowed(row, "dropdown")
 	row.Children(func() {
 		for _, t := range targets {
 			chip := ui.ButtonBase().Key("dev-"+t.ID).Role(ui.RoleOption).Label(t.Name).
 				Disabled(p.SendDisabled || t.Disabled).
-				Style(style.Height(30), style.Padding(0, 10), style.Radius(15), style.Gap(6), style.Align(style.Center), style.NoShrink(true), style.Background(k.Color("background-tertiary-default")), style.BorderWidth(1), style.BorderColor(k.Color("separator-border"))).
+				Style(style.Height(30), style.Padding(0, 10), style.Radius(15), style.Gap(6), style.Align(style.Center), style.Shrink(1), style.MinWidth(0), style.Background(k.Color("background-tertiary-default")), style.BorderWidth(1), style.BorderColor(k.Color("separator-border"))).
 				FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(1)
 			chip.Style(style.Hover(style.Background(k.Color("status-blue-background")), style.BorderWidth(1), style.BorderColor(k.Color("accent-500").Alpha(.45))))
 			if !t.Online {
@@ -545,7 +649,7 @@ func (k Kit) renderDockInlinePicker(p ActionDockProps, pickerOpen *ui.Signal[boo
 			}
 			chip.Children(func() {
 				k.statusDot(t.Online)
-				k.native().Text(t.Name, "body-2-medium").Style(style.TextColor(k.Color("text-primary"))).Style(style.SingleLine(true))
+				k.native().Text(t.Name, "body-2-medium").Style(style.TextColor(k.Color("text-primary")), style.SingleLine(true), style.Shrink(1), style.MinWidth(0))
 			})
 			chip.OnClick(func() {
 				send(t.ID)
@@ -568,36 +672,29 @@ func (k Kit) renderDockInlinePicker(p ActionDockProps, pickerOpen *ui.Signal[boo
 		allBtn.OnClick(func() {
 			send("all")
 		})
-
-		closeLbl := p.CloseLabel
-		if closeLbl == "" {
-			closeLbl = "关闭"
-		}
-		cls := ui.ButtonBase().Key("close-pick").Label(closeLbl).
-			Style(style.Width(28), style.Height(28), style.Radius(14), style.Justify(style.Center), style.Align(style.Center), style.NoShrink(true))
-		cls.Style(style.Hover(style.Background(k.navHoverFill())))
-		cls.Children(func() {
-			k.Icon(IconDismiss, 13).Style(style.TextColor(k.Color("text-secondary")), style.NoShrink(true))
-		})
-		cls.OnClick(func() {
-			pickerOpen.Set(false)
-		})
 	})
 	return row
 }
 
 func (k Kit) renderDockSheetPicker(sheetW func() float32, p ActionDockProps, st *actionDockState, pickerOpen *ui.Signal[bool], filtered func() []ActionDockTarget, send func(string)) {
 	onlineCount, _ := countOnlineOffline(p.Targets)
-	sheet := ui.Column().Key("pick-sheet").Role(ui.RolePopup).Style(style.Width(sheetW), style.NoShrink(true))
+	sheet := ui.Column().Key("pick-sheet").Role(ui.RolePopup).Style(
+		style.Width(sheetW),
+		style.NoShrink(true),
+		style.Overflow(style.Clip),
+		snappyPickerTrayTransition(),
+	)
+	k.dockSurface(sheet, actionDockSheetRadius)
+	k.shadowed(sheet, "dropdown")
 	sheet.Children(func() {
 		// Search header
-		head := ui.Row().Key("head").Style(style.Height(40), style.Padding(0, 8, 0, 12), style.Gap(8), style.Align(style.Center), style.NoShrink(true))
+		head := ui.Row().Key("head").Style(style.Height(40), style.Padding(0, 10, 0, 12), style.Gap(8), style.Align(style.Center), style.NoShrink(true))
 		head.Children(func() { k.renderDockPickerHeader(p, st, filtered, send, pickerOpen, onlineCount) })
 
 		ui.Box().Key("head-sep").Style(style.Height(1), style.Width(style.Fill), style.Background(k.Color("separator-border")), style.NoShrink(true))
 
 		// Scrollable grouped device list
-		list := k.Scroll().Style(style.MaxHeight(220), style.Padding(6), style.Gap(2))
+		list := k.Scroll().Style(style.MaxHeight(210), style.Padding(6), style.Gap(2))
 		list.Children(func() {
 			ui.Dynamic(func() {
 				targets := filtered()
@@ -630,12 +727,12 @@ func (k Kit) renderDockSheetPicker(sheetW func() float32, p ActionDockProps, st 
 
 		ui.Box().Key("foot-sep").Style(style.Height(1), style.Width(style.Fill), style.Background(k.Color("separator-border")), style.NoShrink(true))
 
-		// Sticky footer with "All devices" broadcast button
+		// Sticky footer with "All devices" broadcast button (sits well above the bottom dock)
 		allLabel := p.AllLabel
 		if allLabel == "" {
 			allLabel = "所有设备"
 		}
-		foot := ui.Row().Key("foot").Style(style.Height(44), style.Padding(6), style.Align(style.Center), style.NoShrink(true))
+		foot := ui.Row().Key("foot").Style(style.Height(42), style.Padding(6), style.Align(style.Center), style.NoShrink(true))
 		foot.Children(func() {
 			allBtn := ui.ButtonBase().Key("all").Role(ui.RoleOption).Label(allLabel).
 				Disabled(p.SendDisabled || len(p.Targets) == 0).
@@ -686,19 +783,6 @@ func (k Kit) renderDockPickerHeader(p ActionDockProps, st *actionDockState, filt
 		k.native().Text(fmt.Sprintf("%d/%d", onlineCount, len(p.Targets)), "caption-2-medium").
 			Style(style.TextColor(k.Color("text-secondary"))).Style(style.SingleLine(true))
 	})
-	closeLbl := p.CloseLabel
-	if closeLbl == "" {
-		closeLbl = "关闭"
-	}
-	cls := ui.ButtonBase().Key("close-sheet").Label(closeLbl).
-		Style(style.Width(26), style.Height(26), style.Radius(13), style.Justify(style.Center), style.Align(style.Center), style.NoShrink(true))
-	cls.Style(style.Hover(style.Background(k.navHoverFill())))
-	cls.Children(func() {
-		k.Icon(IconDismiss, 13).Style(style.TextColor(k.Color("text-secondary")), style.NoShrink(true))
-	})
-	cls.OnClick(func() {
-		pickerOpen.Set(false)
-	})
 }
 
 func (k Kit) renderDockTargetGroup(startIndex int, p ActionDockProps, st *actionDockState, send func(string), key, title string, items []ActionDockTarget) {
@@ -719,12 +803,7 @@ func (k Kit) renderDockTargetGroup(startIndex int, p ActionDockProps, st *action
 				return k.Color("status-blue-background")
 			}
 			return style.Transparent
-		}), style.Hover(style.Background(k.navHoverFill()))).
-			OnHover(func(in bool) {
-				if in {
-					st.activeIndex.Set(idx)
-				}
-			})
+		}), style.Hover(style.Background(k.navHoverFill())))
 		if !t.Online {
 			itemBtn.Style(ui.LiveOpacity(.68))
 		}

@@ -148,6 +148,8 @@ func validBaseSpec() (LawsFile, InteractionsFile, ScenesFile) {
 		}, {ID: "devices:local"}, {ID: "plugins:market"}, {ID: "plugins:preview"}, {
 			ID: "audit:timeline", Anchors: []AnchorSpec{{ID: "stage", Role: "region", NameKey: "① Receive · 远端接收"}},
 			Constraints: []ConstraintSpec{{ID: "SPEC-PIX-CORNER-OVERFLOW", Rule: "rounded_corners", Target: "stage"}},
+		}, {
+			ID: "quick-panel:link-satellite", CustomViewport: &Viewport{Name: "panel", Width: 400, Height: 480},
 		}},
 	}
 	return laws, interactions, scenes

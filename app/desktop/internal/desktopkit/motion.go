@@ -65,6 +65,14 @@ var (
 			Precision: 0.1,
 		},
 	}
+	// pickerTraySpring uses SwiftUI-style period/bounce with default 0.001
+	// precision so normalized Opacity/Scale and DIP offsets settle cleanly.
+	pickerTraySpring = ui.Animation{
+		Spring: ui.SpringOptions{
+			Duration: 260 * time.Millisecond,
+			Bounce:   0.08,
+		},
+	}
 )
 
 // snappyMorphTransition crossfades the content inside the morphing background.
@@ -74,6 +82,30 @@ func snappyMorphTransition() s.Attr {
 		Animation: ui.Animation{Duration: SnappyFadeDuration, Ease: snappyFadeEase},
 		Opacity:   true, Pose: true,
 	}))
+}
+
+// snappyPickerTrayTransition unfolds a picker tray upward from the anchored
+// bottom ActionDock pill and tucks it cleanly back down on dismiss.
+func snappyPickerTrayTransition() s.Attr {
+	enterPose := s.Of(
+		s.Opacity(0),
+		s.Pose(s.Transform{Y: 12, Scale: 0.94, OriginX: s.Frac(0.5), OriginY: s.Frac(1.0)}),
+	)
+	exitPose := s.Of(
+		s.Opacity(0),
+		s.Pose(s.Transform{Y: 10, Scale: 0.96, OriginX: s.Frac(0.5), OriginY: s.Frac(1.0)}),
+	)
+	return s.Of(
+		s.Enter(enterPose),
+		s.Exit(exitPose),
+		ui.Animate(&ui.Transition{
+			Animation:    pickerTraySpring,
+			Opacity:      true,
+			Pose:         true,
+			ExitDuration: 140 * time.Millisecond,
+			ExitEase:     easeOverlayOut,
+		}),
+	)
 }
 
 func snappyPressScale(el ui.Element) {

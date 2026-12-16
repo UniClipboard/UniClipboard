@@ -127,7 +127,7 @@ type quickPanelState struct {
 	pointerKnown                                   bool
 	onUpdate                                       func()
 	onStartStack                                   func([]string)
-	measureText                                    func(float32, ...ui.Span) (float32, float32)
+	measureText                                    func(float32, ui.Span) (float32, float32)
 	stableSatellite                                bool
 	satelliteWidth, satelliteHeight                int
 	satelliteAnchor                                mygo.Rectangle

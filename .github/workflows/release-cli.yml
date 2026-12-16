@@ -43,6 +43,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           EXPECTED_SOURCE: ${{ inputs.expected_source }}
+          HOTFIX_VERSION: ${{ inputs.version }}
         run: |
           python3 - <<'PY'
           import json
@@ -56,6 +57,8 @@ jobs:
           expected = os.environ.get("EXPECTED_SOURCE", "").strip()
           repo = os.environ["GITHUB_REPOSITORY"]
 
+          if expected != '6e8d79cabbcc42341d42a7ecab176f19248ab399' or os.environ['HOTFIX_VERSION'] != '2.5.2':
+              sys.exit('This delivery branch only supports the pinned Desktop 2.5.2 hotfix')
           if not expected:
               source_sha = head_sha
           else:
@@ -246,102 +249,6 @@ jobs:
           path: dist/npm/
           overwrite: true
           if-no-files-found: error
-  publish:
-    name: Publish CLI to npm
-    needs: [plan, resolve, stage_cli]
-    if: >-
-      ${{ !cancelled() && needs.plan.result == 'success' &&
-      ((inputs.version != '' && inputs.channel == 'stable') || needs.stage_cli.result == 'success') }}
-    concurrency:
-      group: release-cli
-      cancel-in-progress: false
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '22.23.4'
-          package-manager-cache: false
-      - name: Restore pinned npm downloads
-        uses: actions/cache@v4
-        with:
-          path: ~/.npm/_cacache
-          key: release-npm-v1-${{ runner.os }}-${{ runner.arch }}-11.21.2
-      - run: npm install --global npm@11.21.2
-      - name: Isolate npm configuration for OIDC
-        run: |
-          echo "registry=https://registry.npmjs.org/" > "$RUNNER_TEMP/unic-npmrc"
-          echo "NPM_CONFIG_USERCONFIG=$RUNNER_TEMP/unic-npmrc" >> "$GITHUB_ENV"
-          echo "NODE_AUTH_TOKEN=" >> "$GITHUB_ENV"
-      - uses: actions/download-artifact@v4
-        if: inputs.version != '' && inputs.channel == 'stable'
-        with:
-          name: joint-release-plan
-          path: dist/joint-plan
-      - uses: actions/download-artifact@v4
-        if: inputs.version == '' || inputs.channel == 'alpha'
-        with:
-          name: ${{ inputs.candidate_run_id != '' && 'cli-npm-selected' || needs.resolve.outputs.staged == 'true' && 'cli-npm-resumed' || 'cli-npm-candidate' }}
-          path: dist/npm
-      - name: Verify the recorded CLI manifest
-        env:
-          EXPECTED_DIGEST: ${{ needs.plan.outputs.cli_manifest_sha256 || needs.stage_cli.outputs.manifest_sha256 }}
-        run: |
-          manifest=dist/npm/release-manifest.json
-          if [[ -f dist/joint-plan/cli-manifest.json ]]; then manifest=dist/joint-plan/cli-manifest.json; fi
-          actual=$(sha256sum "$manifest")
-          test "${actual%% *}" = "$EXPECTED_DIGEST"
-      - name: Publish and read back exact npm packages
-        if: inputs.version == '' || inputs.channel == 'alpha'
-        env:
-          CHANNEL: ${{ inputs.channel }}
-        run: python3 tools/release/release.py publish --manifest dist/npm/release-manifest.json --channel "$CHANNEL" --receipt dist/publication.json
-      - name: Promote and read back the exact Alpha packages on npm
-        if: inputs.version != '' && inputs.channel == 'stable'
-        run: python3 tools/release/release.py promote --manifest dist/joint-plan/cli-manifest.json --channel stable --receipt dist/publication.json
-      - name: Finalize build record
-        if: inputs.version == '' || inputs.channel == 'alpha'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python3 tools/release/release.py record --manifest dist/npm/release-manifest.json --finish --receipt dist/publication.json
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: ${{ inputs.version != '' && format('cli-publication-receipt-{0}', github.run_attempt) || 'cli-publication-receipt' }}
-          path: dist/publication.json
-          if-no-files-found: warn
-
-  desktop_lock:
-    name: Lock Desktop to the accepted CLI
-    needs: [plan, resolve, build]
-    if: ${{ !cancelled() && inputs.version != '' && inputs.channel == 'alpha' && needs.plan.result == 'success' && needs.resolve.result == 'success' && (needs.build.result == 'success' || needs.resolve.outputs.staged == 'true') }}
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: ${{ needs.plan.outputs.source_sha }}
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: joint-release-plan
-          path: dist/joint-plan
-      - uses: actions/download-artifact@v4
-        with:
-          name: ${{ needs.resolve.outputs.staged == 'true' && 'cli-npm-resumed' || 'cli-npm-candidate' }}
-          path: dist/desktop-cli
-      - env:
-          VERSION: ${{ inputs.version }}
-        run: python3 tools/release/joint.py "$VERSION" --metadata dist/joint-plan/products.toml --cli-manifest dist/desktop-cli/release-manifest.json --output dist/desktop-cli/products.toml --github-output "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: joint-desktop-cli
-          path: dist/desktop-cli/
-          overwrite: true
-          if-no-files-found: error
   desktop_build:
     name: Build and sign Desktop
     needs: [plan, desktop_lock]
@@ -372,7 +279,7 @@ jobs:
   legacy_alpha:
     name: Verify and stage legacy upgrades
     needs: [plan, desktop_publish]
-    if: ${{ !cancelled() && inputs.version != '' && needs.plan.result == 'success' && ((inputs.channel == 'alpha' && needs.desktop_publish.result == 'success') || inputs.channel == 'stable') }}
+    if: ${{ !cancelled() && inputs.version != '' && needs.plan.result == 'success' && inputs.channel == 'stable' }}
     uses: ./.github/workflows/prepare-legacy-desktop-alpha.yml
     with:
       version: ${{ inputs.version }}
@@ -398,70 +305,20 @@ jobs:
       source_sha: ${{ needs.plan.outputs.source_sha }}
       accepted_cli_sha256: ${{ needs.stage_cli.outputs.manifest_sha256 }}
     secrets: inherit
-  dispatch_desktop:
-    name: Dispatch Desktop packages and mirror
-    needs: desktop_promote
-    if: >-
-      !cancelled() && needs.desktop_promote.result == 'success' &&
-      github.repository == 'UniClipboard/UniClipboard' &&
-      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+  verify_desktop:
+    needs: [desktop_publish, desktop_promote]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
-    permissions:
-      actions: write
-    timeout-minutes: 5
-    steps:
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-        run: |
-          gh workflow run dispatch-package-releases.yml --repo "$GITHUB_REPOSITORY" \
-            --ref "$DEFAULT_BRANCH" -f release_run_id="$GITHUB_RUN_ID" \
-            -f release_run_attempt="$GITHUB_RUN_ATTEMPT"
-
-  dispatch_cli_formula:
-    name: Dispatch CLI Homebrew Formula
-    needs: publish
-    if: >-
-      !cancelled() && needs.publish.result == 'success' &&
-      inputs.version != '' && github.repository == 'UniClipboard/UniClipboard' &&
-      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-    runs-on: ubuntu-24.04
-    permissions:
-      actions: write
-    timeout-minutes: 5
-    steps:
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-        run: |
-          gh workflow run release-homebrew-tap.yml --repo "$GITHUB_REPOSITORY" \
-            --ref "$DEFAULT_BRANCH" -f release_run_id="$GITHUB_RUN_ID" \
-            -f release_run_attempt="$GITHUB_RUN_ATTEMPT" -f product=cli -f publish=true
-
-  verify_joint_release:
-    name: Verify joint release and dispatch
-    needs: [publish, desktop_promote, dispatch_cli_formula, dispatch_desktop]
-    if: ${{ !cancelled() && inputs.version != '' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
     permissions: {}
     steps:
-      - env:
-          CLI_RESULT: ${{ needs.publish.result }}
-          DESKTOP_RESULT: ${{ needs.desktop_promote.result }}
-          CLI_DISPATCH_RESULT: ${{ needs.dispatch_cli_formula.result }}
-          DESKTOP_DISPATCH_RESULT: ${{ needs.dispatch_desktop.result }}
-          DISPATCH_REQUIRED: ${{ github.repository == 'UniClipboard/UniClipboard' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+      - name: Verify independent Desktop delivery
+        env:
+          CHANNEL: ${{ inputs.channel }}
+          PUBLICATION: ${{ needs.desktop_publish.result }}
+          PROMOTION: ${{ needs.desktop_promote.result }}
         run: |
-          printf -- '- CLI publication: %s\n- Desktop promotion: %s\n- CLI Formula dispatch: %s\n- Desktop package and mirror dispatch: %s\n' \
-            "$CLI_RESULT" "$DESKTOP_RESULT" "$CLI_DISPATCH_RESULT" "$DESKTOP_DISPATCH_RESULT" |
-            tee -a "$GITHUB_STEP_SUMMARY"
-          if [[ "$CLI_RESULT" != success || "$DESKTOP_RESULT" != success ]]; then
-            echo 'Joint release incomplete' >&2
-            exit 1
-          fi
-          if [[ "$DISPATCH_REQUIRED" == true &&
-                ( "$CLI_DISPATCH_RESULT" != success || "$DESKTOP_DISPATCH_RESULT" != success ) ]]; then
-            echo 'Joint release package dispatch incomplete' >&2
-            exit 1
+          if [[ "$CHANNEL" == alpha ]]; then
+            [[ "$PUBLICATION" == success && "$PROMOTION" == skipped ]]
+          else
+            [[ "$PROMOTION" == success ]]
           fi

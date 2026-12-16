@@ -49,7 +49,8 @@ only the authorized absolute Git common directories. Never commit the inventory.
    host across calls. Select a device or VM with `--kind`. The source includes
    tracked edits. Use `--include` for specific non-ignored untracked files.
    Symlinks and submodules are unsupported.
-3. For a candidate, run `devloop resource verify --base "$BASE" --head "$HEAD_SHA" --gate gate2 --commands "$COMMANDS" --out "$RESULT"`.
+3. If no verification profile matches the candidate, skip steps 3–5. Continue
+   the normal gate checks without a resource receipt. If profiles match, run `devloop resource verify --base "$BASE" --head "$HEAD_SHA" --gate gate2 --commands "$COMMANDS" --out "$RESULT"`.
    Use the trusted default-branch base and full candidate SHA. Supply a private JSON
    map from each matched profile ID to its approved command argument array.
    For independent verification use `gate3` from the verifier checkout. Use an

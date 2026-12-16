@@ -87,7 +87,7 @@ Select `shell`, `search` or `selection` within the shell suite. The account and
 iOS transfer demo suites each run one feature flow. Omit `--record-video` to keep video only on failure for opted-in flows. The assertions and screenshots run in either mode.
 With recording enabled, each flow also writes `video.mp4` and records its relative
 path and SHA-256 in the flow receipt. Use media from the affected platforms in the
-[PR visual evidence workflow](../../../.agents/rules/pre-pr-mobile-ui-evidence.md).
+[PR visual evidence workflow](../../../.agents/rules/pre-pr-ui-evidence.md).
 
 Use the same demo build on iOS with `--suite transfer-demo`. The flow retries
 the seeded failed send, verifies a new operation, and cancels the two active

@@ -99,12 +99,15 @@ cutoff is 2026-12-15T16:49:25Z. A verified maintainer dispatch label permits
 intake only. Manual, decision and visual holds require explicit resolution.
 
 Use ready same-repository PRs targeting main for automatic integration.
-At Gate 3 for L2, exclude the owner, PR author and Gate 2 submitter. For L3,
-obtain explicit human approval before manual merge. A human administrator
-confirms the approved head in `merge.data.human_approval` and records the
-actual commit. Daily Alpha standing approval covers only prepared Desktop,
-Android or iOS Alpha candidates after PR and release checks. Issue requests
-cannot select this operation.
+At Gate 3 for L2–L4, exclude the owner, PR author and Gate 2 submitter.
+For L3 (and any PR matching the `ui-visual-review` PR guard), a maintainer
+submits explicit Gate 4 approval bound to the exact candidate head, after which
+DevLoop executes the squash merge. For L4, obtain explicit human approval at
+Gate 1 before implementation and at Gate 4 before manual merge: a human
+administrator confirms the approved head in `merge.data.human_approval` and
+records the actual commit. Daily Alpha standing approval covers only prepared
+Desktop, Android or iOS Alpha candidates after PR and release checks. Issue
+requests cannot select this operation.
 
 ## Delegate execution
 
@@ -119,10 +122,13 @@ After acquiring the lease, delegate the selected issue to an independent Lody ch
 
 | Level | Scope | Execution |
 |---|---|---|
-| L0 | Allowlisted documentation or translations | Use the short lane for eligible work. Verify content and applicable checks. |
-| L1 | Local fixes or CI repairs without contract changes or complex UI evidence | One worker writes a 3–5 line plan, implements and verifies inline. Follow the instructions in `devloop l1 --help` for eligible work. Never repeat an already confirmed claim. |
-| L2 | Cross-module fixes or UI interactions with unchanged contracts | The worker plans and implements. Require a different authorized GitHub identity for Gate 3. |
-| L3 | Decisions, public contracts, major cross-platform work or escalation | The worker coordinates Planner, Implementer and Verifier. Obtain user approval at Gate 1. Repeat implementation and verification for each independently testable slice. |
+| L0 | Allowlisted documentation or translations | Use the short lane for eligible work. Verify content and applicable checks. DevLoop merges automatically after Gate 4. |
+| L1 | Local fixes or CI repairs without contract changes or complex UI evidence | One worker writes a 3–5 line plan, implements and verifies inline. Follow the instructions in `devloop l1 --help` for eligible work. Never repeat an already confirmed claim. DevLoop merges automatically after Gate 4. |
+| L2 | Cross-module fixes or UI interactions with unchanged contracts | The daemon drives planning, implementation, and independent Gate 3 verification (different authorized GitHub identity). DevLoop merges automatically unless a `pr_guards` rule (such as `ui-visual-review`) requires human Gate 4 approval. |
+| L3 | High-sensitivity implementation (`relay`/`tailcat`/`metrics`/`otlp`), dependency updates, non-release CI/tooling, `AGENTS.md`, or large refactors (`>= 25` files) | The daemon runs implementation and independent Gate 3 verification to a ready PR without blocking Gate 1. A maintainer reviews and approves Gate 4 for the exact candidate head, then DevLoop squash-merges it. |
+| L4 | Public contracts (`docs/{contracts,decisions}/**`), `engine/**` public SDK, security/crypto/pairing/billing/release boundaries, `release/*`, or DevLoop policy/workflows | Coordinator intake. Coordinate Planner, Implementer and Verifier. Obtain explicit human approval at Gate 1 before implementation and at Gate 4 before manual merge. Repeat implementation and verification for each independently testable slice. |
+
+UI changes matching `pr_guards` (`ui-visual-review` in `.github/devloop.yml`) compose orthogonally onto any tier: they require uploaded screenshots or videos in the PR description (`gh pr create --attach` / `gh pr edit --attach`) and upgrade Gate 4 approval to `human` for manual visual verification without downgrading higher tiers.
 
 Use the standard DevLoop process for dependencies, shared ownership, multiple outcomes, releases, independent approval or expanded scope. Reassess scope before continuing beyond the advisory budget. Keep unrelated defects out of the change.
 
@@ -143,13 +149,13 @@ Before editing, configure `lody_automation` in the execution session. Set `autoD
 1. **Gate 1 — Plan and approval.** The read-only Planner records invariants, failure modes, implementation steps, acceptance criteria and a verification matrix. Stop for unsafe reproduction, material design disagreements or `NEED_USER_DECISION`. Present reproduction evidence, affected clauses and the proposal before any public contract change. Wait for explicit user approval.
 2. **Gate 2 — Implementation and preflight.** The Implementer follows the approved plan and reports the diff, build, applicable tests and evidence. Run affected Go packages with `-race`, run `go run ./tools/docscheck` and check the actual diff with `devloop check-escalation --base origin/main`. Use the higher of the planned and detected levels. Preserve all hooks. Return incomplete checks or unauthorized deviations to the Implementer.
 3. **Gate 3 — Verification.** Give the Verifier the failure modes, acceptance matrix and implementation report. Audit the diff and run the authorized platform E2E checks. Record reproducible evidence. Return failures and the first failure path to the Implementer. Require independent re-verification after each repair when a Verifier is assigned. Stop after two failed repair rounds or immediately on an architectural conflict. Return to the Planner or escalate to the user.
-4. **Gate 4 — Visual approval and delivery.** Show key screenshots inline with `lody_upload` using `kind: "images"`. Require explicit user acceptance for visual approval. Distinguish `PASS`, `FAIL` and `NOT_RUN`. A build cannot establish native or device acceptance. Confirm each gate separately against the candidate revision.
+4. **Gate 4 — Visual approval and delivery.** For any UI change (Desktop or Mobile), attach screenshots or videos directly to the PR description (`gh pr create --attach` or `gh pr edit --attach`) per the [UI visual evidence rule](../../.agents/rules/pre-pr-ui-evidence.md), and show key screenshots inline in Lody with `lody_upload` using `kind: "images"` when reporting to the user. Require explicit human Gate 4 acceptance for visual approval (`ui-visual-review` PR guard). Distinguish `PASS`, `FAIL` and `NOT_RUN`. A build cannot establish native or device acceptance. Confirm each gate separately against the candidate revision.
 
 ### PR and merge rules
 
 - Before any PR, including a draft, complete [documentation preflight](../../CONTRIBUTING.md#submit-a-change). Update live architecture or contracts for behavior changes. Include required `Docs-Verified` trailers. Use [unic-maintain-docs](../../.agents/skills/unic-maintain-docs/SKILL.md) for completed decisions. Run [docs-site-reviewer](../../.agents/agents/docs-site-reviewer.md) under the [site review rule](../../.agents/rules/pre-pr-docs-site-check.md).
-- For [mobile UI changes](../../.agents/rules/pre-pr-mobile-ui-evidence.md), capture local simulator or device evidence before opening the PR. Attach it immediately afterward with `gh pr comment PR --attach FILE`. Keep the PR in draft pending visual approval.
-- Follow the [DevLoop merge policy](../architecture/overview.md). Declare the minimum level at enrollment. Use one ready PR after preflight for eligible short tasks. Reuse an existing PR. Include `Refs #NUMBER` and verification results. Avoid closing keywords. Only submit `approve` when ready for immediate delivery. DevLoop merges L0–L2. Leave L3 for explicit human approval and manual integration. The Daily Alpha workflow has standing approval. Never enable a separate automatic merge or use labels to request one.
+- For [UI changes (Desktop and Mobile)](../../.agents/rules/pre-pr-ui-evidence.md), capture screenshots or videos before opening the PR and attach them directly to the **PR description** with `gh pr create --attach` or `gh pr edit --attach` for human visual verification. Keep the PR in draft if visual capture is blocked (`NOT_RUN`).
+- Follow the [DevLoop merge policy](../architecture/overview.md). Declare the minimum level at enrollment. Use one ready PR after preflight for eligible short tasks. Reuse an existing PR. Include `Refs #NUMBER` and verification results. Avoid closing keywords. Only submit `approve` when ready for immediate delivery. DevLoop merges L0–L2 automatically (unless a `pr_guards` rule such as `ui-visual-review` requires human Gate 4 approval), merges L3 after explicit maintainer Gate 4 approval, and leaves L4 for explicit human approval and manual integration. The Daily Alpha workflow has standing approval. Never enable a separate automatic merge or use labels to request one.
 - Watch the applicable CI run by ID. Preserve first-failure logs and artifacts. Do not wait for confirmed optional CodeRabbit checks. Address actionable feedback. Respect blocking reviews and required or unknown checks. Use the repository review trailers for repair commits.
 - Before recording integration, verify the actual merge commit and refresh the required and optional job inventory. Reject missing, failed, cancelled or skipped required jobs. Record a policy and reason for each eligible optional skip, including newly observed jobs. Preserve approved entries. Never repeat a completed merge or publish automatically.
 - Batch available evidence for the same issue with `devloop receipts`. Return one final receipt to the parent with the issue, confirmed state, source revisions, PR, verification results, evidence links, blockers and next action. Keep public issue replies brief, in the reporter's language, with an AI disclosure on the first line. Exclude internal logs and private data.

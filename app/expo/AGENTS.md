@@ -6,7 +6,7 @@
 - 修改 React Native UI 或 SDK 用法时，查阅 [Expo 开发规范](../../docs/guidelines/expo-development.md)。
 - 修改 Engine 桥接或运行时时，查阅[移动端架构](../../docs/architecture/overview.md#expo-mobile-client-and-in-process-engine)。
 - 验证 UI 或交互变更时，查阅[移动端 E2E 指南](e2e/README.md#builds-and-suites)。选择演示运行时或原生运行时，在同一次测试中验证行为并采集截图或录像。
-- 准备提交含移动端 UI 或交互变更的 PR 时，查阅 [PR 取证规则](../../.agents/rules/pre-pr-mobile-ui-evidence.md)。创建 PR 前在本地模拟器采集证据。创建后把证据附到 PR。
+- 准备提交含移动端 UI 或交互变更的 PR 时，查阅 [PR 视觉证据规则](../../.agents/rules/pre-pr-ui-evidence.md)。创建 PR 前在本地模拟器采集截图或录像，并使用 `gh pr create --attach` / `gh pr edit --attach` 附带在 **PR 描述**中供人工 Gate 4 视觉验收。
 
 ## 开发规则
 

@@ -1,0 +1,12 @@
+{
+  "issue": 3253,
+  "gate": 1,
+  "head": "68c391cbf081ee450b3a5ba87b6274514b3db109",
+  "base": "68c391cbf081ee450b3a5ba87b6274514b3db109",
+  "result": "passed",
+  "time": "2026-12-16T08:29:00Z",
+  "environment": "UniClipboard/UniClipboard main, planning revision 9",
+  "harness": "DevLoop L3 human plan review",
+  "execution": "Maintainer explicitly approved this revised Gate 1 plan after COPR run 49747036823 rejected independent Stable 2.5.2 build 1. Original acceptance 49726288705 had failures. Successful replacement jobs 49726789973 and 49727270546 match the same source and manifest. No delivery approval.",
+  "plan": "Add a controlled COPR path for independent Stable hotfixes. Verify immutable release tag, source, trusted workflow run and attempt, manifest, published asset digests, successful native acceptance evidence and current Stable feed. Preserve default-branch checks and reject arbitrary branches and mismatches. Complete independent verification, PR preflight, CI and gates before publishing 2.5.2. Verify official Fedora 45 packages on both architectures and repeat fresh install and upgrade from COPR on authorized local Fedora 45 UTM. Preserve failures and mark unavailable tests NOT_RUN. No Alpha changes or manual merge."
+}

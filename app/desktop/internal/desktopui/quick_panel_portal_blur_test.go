@@ -381,3 +381,59 @@ func TestCapturedPlatformMayPromptPortalConsent(t *testing.T) {
 	}
 	var _ quickpanel.PortalConsentPreparer = plain
 }
+
+func TestQuickPanelFilteredEscapeDuringPortalPaste(t *testing.T) {
+	for _, phase := range []string{"warm-write", "consent", "decline-cleanup"} {
+		t.Run(phase, func(t *testing.T) {
+			entered := make(chan context.Context, 1)
+			release := make(chan struct{})
+			wait := func(ctx context.Context) error {
+				entered <- ctx
+				select {
+				case <-release:
+					return ctx.Err()
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			}
+			plat := &portalBlurTestPlatform{mayPrompt: true, focused: true, ready: true}
+			if phase != "warm-write" {
+				plat.prepareFn = func(ctx context.Context) error {
+					quickpanel.NotifyPortalConsentWait(ctx, true)
+					if phase == "decline-cleanup" {
+						quickpanel.NotifyPortalConsentWait(ctx, false)
+						_ = wait(ctx)
+						return quickpanel.ErrConsentDeclined
+					}
+					return wait(ctx)
+				}
+			}
+			p, tt, clip := openPortalBlurQuickPanel(t, plat, nil)
+			if phase == "warm-write" {
+				clip.restore = func(ctx context.Context, _ string) error { return wait(ctx) }
+			}
+			p.favoriteOnly = true
+			p.restore(true, false, false)
+			var ctx context.Context
+			select {
+			case ctx = <-entered:
+			case <-time.After(2 * time.Second):
+				t.Fatal("paste did not reach the requested phase")
+			}
+			p.escape()
+			canceled := ctx.Err() != nil
+			close(release)
+			if !p.visible || p.hasActiveFilter() || canceled != (phase != "warm-write") {
+				t.Fatalf("filtered Escape: visible=%v filtered=%v canceled=%v", p.visible, p.hasActiveFilter(), canceled)
+			}
+			if phase == "warm-write" {
+				waitFixtureView(t, tt, func() bool { return !p.live.system.Busy })
+				if !p.live.system.Sent || len(clip.applied) != 1 || plat.pastes != 1 {
+					t.Fatal("warm session must complete exactly one write and paste")
+				}
+			} else if p.live.system.Busy || p.live.system.Sent {
+				t.Fatal("canceled portal operation remained active")
+			}
+		})
+	}
+}

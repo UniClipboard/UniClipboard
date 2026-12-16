@@ -1093,6 +1093,11 @@ func (p *quickPanelState) toggleImageActualSize() bool {
 }
 
 func (p *quickPanelState) escape() {
+	// Cancel an active portal consent operation (including post-Start teardown)
+	// even when Escape only clears a filter or selection.
+	if p.live != nil && p.live.system != nil {
+		p.live.system.CancelPortalOperation()
+	}
 	switch {
 	case p.menu != "":
 		p.menu = ""

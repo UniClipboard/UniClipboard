@@ -63,12 +63,25 @@ type PortalConsentPreparer interface {
 
 type portalConsentWaitKey struct{}
 
+type portalConsentState struct {
+	waitingBlur  atomic.Bool
+	startEntered atomic.Bool
+}
+
 // NotifyPortalConsentWait marks whether an interactive portal Start consent
 // request is currently waiting for user action.
 func NotifyPortalConsentWait(ctx context.Context, waiting bool) {
-	if pending, ok := ctx.Value(portalConsentWaitKey{}).(*atomic.Bool); ok {
-		pending.Store(waiting)
+	state, ok := ctx.Value(portalConsentWaitKey{}).(*portalConsentState)
+	if !ok || state == nil {
+		return
 	}
+	if waiting {
+		// Record cancellation eligibility before enabling blur suppression.
+		state.startEntered.Store(true)
+		state.waitingBlur.Store(true)
+		return
+	}
+	state.waitingBlur.Store(false)
 }
 
 // ForegroundHandoff is used by platforms that must request foreground
@@ -122,14 +135,14 @@ type Controller struct {
 	Busy, CanPaste, Sent bool
 	TargetName, Message  string
 
-	// Each operation owns a separate flag. A late portal callback cannot
-	// change the blur policy of a newer generation.
-	portalWait *atomic.Bool
+	// Each operation owns an independent consent state. A late portal callback
+	// cannot change the blur or cancellation policy of a newer generation.
+	portalConsent *portalConsentState
 }
 
 // PendingPortalConsent includes the bounded wait for focus after Start.
 func (c *Controller) PendingPortalConsent() bool {
-	return c.portalWait != nil && c.portalWait.Load()
+	return c.portalConsent != nil && c.portalConsent.waitingBlur.Load()
 }
 
 func New(o Options) *Controller { return &Controller{options: o} }
@@ -221,7 +234,7 @@ func (c *Controller) finishActionTelemetry(err error) {
 }
 func (c *Controller) invalidate() {
 	c.generation++
-	c.portalWait = nil
+	c.portalConsent = nil
 	if c.cancel != nil {
 		c.cancel()
 		c.cancel = nil
@@ -295,6 +308,15 @@ func (c *Controller) Cancel() {
 	}
 	c.invalidate()
 	c.changed()
+}
+
+// CancelPortalOperation cancels an in-flight Wayland portal consent operation
+// (including post-Start session teardown) while leaving PendingPortalConsent's
+// blur-suppression scope unchanged.
+func (c *Controller) CancelPortalOperation() {
+	if c.portalConsent != nil && c.portalConsent.startEntered.Load() {
+		c.Cancel()
+	}
 }
 
 func (c *Controller) applyClipboard(ctx context.Context, id string, plain, localOnly bool) (string, error) {
@@ -384,12 +406,12 @@ func (c *Controller) start(id string, plain, paste, keep, localOnly bool, onComp
 		timeout = 65 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(c.options.Context, timeout)
-	var pending *atomic.Bool
+	var portalState *portalConsentState
 	if cp, ok := preparer.(PortalConsentPreparer); paste && ok && cp.MayPromptPortalConsent() {
-		pending = new(atomic.Bool)
-		ctx = context.WithValue(ctx, portalConsentWaitKey{}, pending)
+		portalState = new(portalConsentState)
+		ctx = context.WithValue(ctx, portalConsentWaitKey{}, portalState)
 	}
-	c.portalWait = pending
+	c.portalConsent = portalState
 	c.cancel = cancel
 	c.activeAction = &actionTelemetry{kind: kind, startedAt: time.Now()}
 	c.onComplete = onComplete
@@ -412,7 +434,7 @@ func (c *Controller) start(id string, plain, paste, keep, localOnly bool, onComp
 		if paste && hasPreparer {
 			err = c.runPrepareStage(ctx, kind, preparer)
 		}
-		if pending != nil && (pending.Load() || errors.Is(err, ErrConsentDeclined)) {
+		if portalState != nil && (portalState.startEntered.Load() || errors.Is(err, ErrConsentDeclined)) {
 			c.options.Dispatch(func() {
 				c.afterPortal(ctx, generation, err, time.Now().Add(defaultPortalFocusGrace), func(declined bool) {
 					if declined {
@@ -464,7 +486,7 @@ func (c *Controller) afterPortal(ctx context.Context, generation uint64, err err
 			return
 		}
 	}
-	c.portalWait = nil
+	c.portalConsent = nil
 	resume(declined)
 }
 
@@ -575,7 +597,7 @@ func (c *Controller) finish(err error, sent bool) {
 	c.finishWithVisibility(err, sent, false)
 }
 func (c *Controller) finishWithVisibility(err error, sent, hidden bool) {
-	c.portalWait = nil
+	c.portalConsent = nil
 	if c.cancel != nil {
 		c.cancel()
 		c.cancel = nil

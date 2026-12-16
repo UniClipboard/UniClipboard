@@ -436,6 +436,10 @@ func checkDataType(before, after types.Object) {
 		return dataShape(n.Underlying()) + " " + strings.Join(methods, " ")
 	}
 	want := shape(before)
+	// Local audit became opt-in. Preserve the exact shape of every existing field.
+	if before.Name() == "AuditOptions" && before.Pkg().Path() == contractPath && strings.HasPrefix(want, `struct{Disabled bool "";`) {
+		want = strings.Replace(want, "struct{", `struct{Enabled bool "";`, 1)
+	}
 	if before.Name() == "RestoreSyncResult" && before.Pkg().Path() == root {
 		want = strings.Replace(want, ";SyncError *Error ", ";SyncError *SyncError ", 1)
 	}

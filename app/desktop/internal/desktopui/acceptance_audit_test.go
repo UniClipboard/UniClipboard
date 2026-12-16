@@ -490,7 +490,7 @@ func scenarioAuditManagement(t *testing.T) {
 	if err := os.Mkdir(home, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	const config = "[telemetry]\nenabled=false\n[sync]\nenabled=false\n[desktop]\nlanguage=\"zh-CN\"\n"
+	const config = "[audit]\nenabled=true\n[telemetry]\nenabled=false\n[sync]\nenabled=false\n[desktop]\nlanguage=\"zh-CN\"\n"
 	if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte(config), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -509,7 +509,7 @@ func scenarioAuditManagement(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	desktop := NewDesktop(ctx, client)
+	desktop := NewDesktopWithAudit(ctx, client, true)
 	defer desktop.Close()
 	spin := func(label string, ready func() bool) {
 		t.Helper()

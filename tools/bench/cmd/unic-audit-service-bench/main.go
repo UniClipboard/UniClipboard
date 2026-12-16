@@ -254,6 +254,11 @@ func measureArm(ctx context.Context, a arm, w workload, r *result) (err error) {
 		err = errors.Join(err, p.StopDaemon(context.Background()))
 		err = errors.Join(err, p.Cleanup())
 	}()
+	if a.Name == "current-on" {
+		if err := p.EnableAudit(); err != nil {
+			return err
+		}
+	}
 	p.ExtraEnv = []string{"UNIC_RENDEZVOUS_URL=http://127.0.0.1:1"}
 	r.PID, err = p.StartDaemon(ctx)
 	if err != nil {

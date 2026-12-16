@@ -68,6 +68,9 @@ func ParseSize(str string) (int64, error) {
 
 // Config is the effective configuration.
 type Config struct {
+	Audit struct {
+		Enabled bool `toml:"enabled" json:"enabled"`
+	} `toml:"audit" json:"audit"`
 	Desktop       Desktop                 `toml:"desktop" json:"desktop"`
 	Logging       observability.Logging   `toml:"logging" json:"logging"`
 	Telemetry     observability.Telemetry `toml:"telemetry" json:"telemetry"`
@@ -946,6 +949,10 @@ const Template = `# unic configuration. Saving this file applies it at once.
 # enabled = true         # show ephemeral Action Cue pill for matching clipboard items
 # duration_ms = 5000     # 2000..15000 ms display duration
 # shortcut = "Space"     # ephemeral shortcut while Cue is visible; "" disables keyboard trigger
+
+# Local audit and performance sampling. Restart the service and Desktop after changes.
+# [audit]
+# enabled = false
 
 # Logging and PostHog/OTLP upload. All four remote signals default on.
 # Traces use a fixed 1% root sample when enabled.

@@ -56,7 +56,7 @@ type Options struct {
 	// channels, assembled by the program next to the built-in ones.
 	Plugins []engineapi.PluginInstance
 	// Audit overrides local audit bounds for embedded or test hosts. The
-	// production daemon leaves this nil and uses Engine defaults.
+	// production daemon uses the profile setting when nil.
 	Audit *engineapi.AuditOptions
 	// LuaDir holds installed Lua plugins; the ones listed in the
 	// configuration's plugins.lua run, and edits to their scripts are applied
@@ -164,6 +164,9 @@ func Open(ctx context.Context, o Options) (*Node, error) {
 			diagnostics.Close(context.Background())
 		}
 	}()
+	if o.Audit == nil && c.Audit.Enabled {
+		o.Audit = &engineapi.AuditOptions{Enabled: true}
+	}
 	opts := engine.Options{
 		Logger: diagnostics.Logger(), Diagnostics: diagnostics.Record, ProductEvents: diagnostics.ProductEvent, Tracer: diagnostics,
 		DataDir:                o.Dir,

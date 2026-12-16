@@ -171,8 +171,10 @@ func (d *viewState) hasKeyboardAction(actionID string) bool {
 	switch actionID {
 	case desktopkeys.Settings, desktopkeys.ZoomIn, desktopkeys.ZoomOut,
 		desktopkeys.All, desktopkeys.Favorites, desktopkeys.Devices,
-		desktopkeys.Plugins, desktopkeys.Audit:
+		desktopkeys.Plugins:
 		return true
+	case desktopkeys.Audit:
+		return d.audit != nil
 	case desktopkeys.Sidebar, desktopkeys.Search, desktopkeys.Favorite,
 		desktopkeys.Tags, desktopkeys.Layout, desktopkeys.Send, desktopkeys.Actions:
 		return d.page == "history"

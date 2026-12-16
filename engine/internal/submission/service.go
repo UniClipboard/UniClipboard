@@ -307,13 +307,15 @@ func (s *Service) prepareSubmission(ctx context.Context, req *SubmitRequest, ent
 	if req.Origin == api.OriginClipboard && !req.LocalOnly && !req.UserInitiated && s.suppressEcho != nil {
 		req.LocalOnly = s.suppressEcho(ctx, input, trace.action.started)
 	}
-	origin, entryType := auditOriginEntry(*req)
-	trace.traceID, trace.attemptID = s.obs.StartSubmission(trace.action.generation, origin, entryType, req.History, input)
+	if trace.action.generation != 0 {
+		origin, entryType := auditOriginEntry(*req)
+		trace.traceID, trace.attemptID = s.obs.StartSubmission(trace.action.generation, origin, entryType, req.History, input)
+	}
 	p.content, err = s.processSubmission(ctx, *req, entry, input)
 	if err != nil {
 		return err
 	}
-	if req.History == "" {
+	if trace.traceID != "" && req.History == "" {
 		trace.guardReason = s.obs.RecordProcessing(trace.traceID, p.content.AuditRecs, p.content.Policy.Persist, p.content.Policy.Sync)
 	}
 	var sequenceErr *fault.Error
@@ -459,6 +461,9 @@ func recheckDispatch(d *operations.SubmissionResult, before, current policy.Sett
 }
 
 func (s *Service) recordSubmission(req SubmitRequest, entry *operations.SubmissionEntry, pc *ProcessedContent, trace *submissionTrace) {
+	if trace.action.generation == 0 {
+		return
+	}
 	if pc != nil && req.History == "" {
 		s.obs.RecordCommit(trace.traceID, entry.HistoryID, pc.Policy.Persist, entry.Error, trace.guardReason)
 	}

@@ -140,6 +140,8 @@ func TestMacOSDaemonClipboard(t *testing.T) {
 			const config = `[sync]
 enabled = true
 automatic = true
+[audit]
+enabled=true
 [telemetry]
 enabled = false
 [plugins.instances."builtin.security"]

@@ -13,14 +13,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/fsnotify/fsnotify"
-
 	"github.com/uniclipboard/unic/app/service/internal/extapi"
 	"github.com/uniclipboard/unic/app/service/internal/exttoken"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
+	"github.com/uniclipboard/unic/internal/profilewatch"
 	"github.com/uniclipboard/unic/internal/servicelifecycle"
 )
 
@@ -31,7 +30,7 @@ type externalRuntime struct {
 	staging string
 	handler *extapi.Handler
 	dir     string
-	watcher *fsnotify.Watcher
+	watcher *profilewatch.FileWatcher
 	watched chan struct{}
 
 	mu       sync.Mutex
@@ -106,34 +105,24 @@ func (n *Node) startExternalLocked(cfg config.ExternalAPI) error {
 }
 
 func prepareExternal(dir string, cfg config.ExternalAPI) (*externalRuntime, error) {
-	watcher, err := fsnotify.NewWatcher()
+	watcher, err := profilewatch.WatchFile(filepath.Join(dir, exttoken.Filename))
 	if err != nil {
-		return nil, errors.New("cannot watch external API token")
-	}
-	if err := watcher.Add(dir); err != nil {
-		closeTokenWatcher(watcher, dir)
 		return nil, errors.New("cannot watch external API token")
 	}
 	staging := filepath.Join(dir, "external-api-staging")
 	token, err := exttoken.Update(dir, false)
 	if err != nil {
-		closeTokenWatcher(watcher, dir)
+		_ = watcher.Close()
 		return nil, err
 	}
 	if err := exttoken.CreateStaging(staging); err != nil {
-		closeTokenWatcher(watcher, dir)
+		_ = watcher.Close()
 		return nil, errors.New("cannot prepare external API staging")
 	}
 	return &externalRuntime{
 		config: cfg, done: make(chan struct{}), staging: staging, dir: dir,
 		token: token, revoked: make(chan struct{}), watcher: watcher, watched: make(chan struct{}),
 	}, nil
-}
-
-func closeTokenWatcher(watcher *fsnotify.Watcher, dir string) {
-	// The kqueue backend needs to remove directory entries before Close.
-	_ = watcher.Remove(dir)
-	_ = watcher.Close()
 }
 
 func (r *externalRuntime) serve(w http.ResponseWriter, request *http.Request) {
@@ -210,7 +199,7 @@ func (n *Node) stopExternalLocked() {
 	r.closed = true
 	close(r.revoked)
 	r.mu.Unlock()
-	closeTokenWatcher(r.watcher, r.dir)
+	_ = r.watcher.Close()
 	<-r.watched
 	_ = r.server.Close()
 	<-r.done

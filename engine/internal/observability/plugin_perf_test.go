@@ -36,7 +36,7 @@ func (f fakeBuiltinPlugin) Start(context.Context) error                         
 func (f fakeBuiltinPlugin) Close(context.Context) error                            { return nil }
 
 func TestPluginPerfSamplingAndFiltering(t *testing.T) {
-	obs, err := Open(Config{Audit: &api.AuditOptions{Disabled: true}})
+	obs, err := Open(Config{DataDir: t.TempDir(), Audit: &api.AuditOptions{Enabled: true}})
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}

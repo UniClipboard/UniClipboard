@@ -41,9 +41,9 @@ func TestLANDirectCutover(t *testing.T) {
 	if err := os.WriteFile(standalone, chunked, 0o600); err != nil {
 		t.Fatal("write standalone fixture file")
 	}
-	senderConfig := "[telemetry]\nenabled=false\n[sync]\ncross_network_file_max_bytes=64\n"
+	senderConfig := "[audit]\nenabled=true\n[telemetry]\nenabled=false\n[sync]\ncross_network_file_max_bytes=64\n"
 	a.startConfig(t, senderConfig)
-	b.startConfig(t, fmt.Sprintf("[telemetry]\nenabled=false\n[storage]\ninbox=%q\n", inbox))
+	b.startConfig(t, fmt.Sprintf("[audit]\nenabled=true\n[telemetry]\nenabled=false\n[storage]\ninbox=%q\n", inbox))
 	t.Cleanup(func() { a.stop(t); b.stop(t) })
 	pairSyncServices(t, a, b)
 	target := lanFixturePeer(t, a).ID
@@ -163,8 +163,8 @@ func TestLANDirectLegacyPeer(t *testing.T) {
 	if err := os.WriteFile(source, content, 0o600); err != nil {
 		t.Fatal("write isolated legacy fixture")
 	}
-	a.startConfig(t, "[telemetry]\nenabled=false\n[sync]\ncross_network_file_max_bytes=64\n")
-	b.startConfig(t, fmt.Sprintf("[telemetry]\nenabled=false\n[storage]\ninbox=%q\n", inbox))
+	a.startConfig(t, "[audit]\nenabled=true\n[telemetry]\nenabled=false\n[sync]\ncross_network_file_max_bytes=64\n")
+	b.startConfig(t, fmt.Sprintf("[audit]\nenabled=true\n[telemetry]\nenabled=false\n[storage]\ninbox=%q\n", inbox))
 	t.Cleanup(func() { a.stop(t); b.stop(t) })
 	pairSyncServices(t, a, b)
 	id := lanFixturePeer(t, a).ID

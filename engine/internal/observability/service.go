@@ -34,12 +34,17 @@ type pluginExecStat struct {
 // Service is the single owner of audit persistence, performance sampling,
 // diagnostics, product events, and tracing hooks.
 type Service struct {
+	*localAudit
+	log           *slog.Logger
+	diagnostics   func(context.Context, api.DiagnosticRecord)
+	productEvents func(context.Context, api.ProductEvent)
+	tracer        api.Tracer
+}
+
+// localAudit owns all collection state, including the sampling worker.
+type localAudit struct {
 	recorder       *audit.Recorder
 	perf           *PerfTracker
-	log            *slog.Logger
-	diagnostics    func(context.Context, api.DiagnosticRecord)
-	productEvents  func(context.Context, api.ProductEvent)
-	tracer         api.Tracer
 	onAuditChanged func()
 	changeWindow   AuditRefresh
 
@@ -58,49 +63,45 @@ type Service struct {
 // Open constructs the Observability service and opens local audit storage when enabled.
 func Open(cfg Config) (*Service, error) {
 	s := &Service{
-		log:            cfg.Logger,
-		diagnostics:    cfg.Diagnostics,
-		productEvents:  cfg.ProductEvents,
-		tracer:         cfg.Tracer,
-		onAuditChanged: cfg.OnAuditChanged,
-		activity:       make(map[string]pluginExecStat),
-		probePID:       procmetrics.ReadPIDPerformanceSnapshot,
-		stopCh:         make(chan struct{}),
+		log:           cfg.Logger,
+		diagnostics:   cfg.Diagnostics,
+		productEvents: cfg.ProductEvents,
+		tracer:        cfg.Tracer,
 	}
-	if s.onAuditChanged == nil {
-		s.onAuditChanged = func() {}
+	a := cfg.Audit
+	if a == nil || !a.Enabled || a.Disabled {
+		return s, nil
 	}
+	local := &localAudit{onAuditChanged: cfg.OnAuditChanged}
+	rec, err := audit.Open(audit.Config{
+		DataDir: cfg.DataDir, OnChange: local.notifyAuditChanged,
+		MaxQueueLen: a.MaxQueueLen, MaxEventMetaBytes: a.MaxEventMetaBytes,
+		MaxStepsPerTrace: a.MaxStepsPerTrace, MaxDiskBytes: a.MaxDiskBytes,
+		Retention: a.Retention, BeforeWrite: a.BeforeWrite,
+	})
+	if err != nil {
+		return s, err
+	}
+	s.localAudit = local
+	s.recorder = rec
+	s.activity = make(map[string]pluginExecStat)
+	s.probePID = procmetrics.ReadPIDPerformanceSnapshot
+	s.stopCh = make(chan struct{})
 	s.perf = NewPerfTracker(s.activitySnapshot)
-	if cfg.Audit == nil || !cfg.Audit.Disabled {
-		acfg := audit.Config{
-			DataDir:  cfg.DataDir,
-			OnChange: s.notifyAuditChanged,
-		}
-		if cfg.Audit != nil {
-			acfg.MaxQueueLen = cfg.Audit.MaxQueueLen
-			acfg.MaxEventMetaBytes = cfg.Audit.MaxEventMetaBytes
-			acfg.MaxStepsPerTrace = cfg.Audit.MaxStepsPerTrace
-			acfg.MaxDiskBytes = cfg.Audit.MaxDiskBytes
-			acfg.Retention = cfg.Audit.Retention
-			acfg.BeforeWrite = cfg.Audit.BeforeWrite
-		}
-		rec, err := audit.Open(acfg)
-		if err != nil {
-			return s, err
-		}
-		s.recorder = rec
-	}
 	return s, nil
 }
 
-func (s *Service) notifyAuditChanged() {
-	if s.changeWindow.Due(time.Now()) {
+func (s *localAudit) notifyAuditChanged() {
+	if s.onAuditChanged != nil && s.changeWindow.Due(time.Now()) {
 		s.onAuditChanged()
 	}
 }
 
 // Start begins periodic performance sampling against the live plugin snapshot callback.
 func (s *Service) Start(runID string, snapshot func() map[string]plugin.Plugin) {
+	if s.localAudit == nil {
+		return
+	}
 	s.probeMu.Lock()
 	s.snapshotPlugins = snapshot
 	s.probeMu.Unlock()
@@ -122,6 +123,9 @@ func (s *Service) Start(runID string, snapshot func() map[string]plugin.Plugin) 
 
 // Stop stops background sampling and seals live performance readings.
 func (s *Service) Stop() {
+	if s.localAudit == nil {
+		return
+	}
 	s.stopOnce.Do(func() {
 		close(s.stopCh)
 		s.wg.Wait()
@@ -132,14 +136,14 @@ func (s *Service) Stop() {
 // Close stops performance sampling and closes the audit recorder.
 func (s *Service) Close() error {
 	s.Stop()
-	if s.recorder != nil {
+	if s.localAudit != nil {
 		return s.recorder.Close()
 	}
 	return nil
 }
 
 func (s *Service) Recorder() *audit.Recorder {
-	if s == nil {
+	if s == nil || s.localAudit == nil {
 		return nil
 	}
 	return s.recorder
@@ -177,11 +181,14 @@ func (s *Service) pluginsSnapshot() map[string]plugin.Plugin {
 }
 
 func (s *Service) SampleNow(now time.Time, tick bool) {
+	if s.localAudit == nil {
+		return
+	}
 	SamplePerf(s.perf, s.pluginsSnapshot(), s.probeFunc(), now, tick)
 }
 
 func (s *Service) RecordPluginExec(id string, elapsed time.Duration) {
-	if s == nil || id == "" {
+	if s == nil || s.localAudit == nil || id == "" {
 		return
 	}
 	s.activityMu.Lock()
@@ -201,17 +208,23 @@ func (s *Service) activitySnapshot(id string) (uint64, time.Duration) {
 
 // RegisterHostProcess registers or removes a Desktop role PID.
 func (s *Service) RegisterHostProcess(role string, pid int) bool {
+	if s.localAudit == nil {
+		return perfRole(role) != ""
+	}
 	return s.perf.SetHost(role, pid, 0, s.probeFunc())
 }
 
 // UnregisterHostProcess captures a final sample before removing a Desktop role PID.
 func (s *Service) UnregisterHostProcess(role string, expectedPID int) bool {
+	if s.localAudit == nil {
+		return perfRole(role) != "" && expectedPID >= 0
+	}
 	return s.perf.SetHost(role, 0, expectedPID, s.probeFunc())
 }
 
 // ListAuditTraces queries allowlisted local audit traces and collection availability.
 func (s *Service) ListAuditTraces(ctx context.Context, q audit.ListQuery) (audit.ListResult, error) {
-	if s.recorder == nil {
+	if s.localAudit == nil {
 		return audit.ListResult{
 			Traces:       []audit.TraceSummary{},
 			Availability: api.AuditAvailability{Status: "unavailable"},
@@ -229,7 +242,7 @@ func (s *Service) ListAuditTraces(ctx context.Context, q audit.ListQuery) (audit
 
 // GetAuditTrace returns one allowlisted audit trace detail.
 func (s *Service) GetAuditTrace(ctx context.Context, traceID string) (audit.TraceDetail, bool, error) {
-	if s.recorder == nil {
+	if s.localAudit == nil {
 		return audit.TraceDetail{}, false, nil
 	}
 	detail, ok, err := s.recorder.GetTrace(ctx, traceID)
@@ -241,7 +254,7 @@ func (s *Service) GetAuditTrace(ctx context.Context, traceID string) (audit.Trac
 
 // RecordCaptureBlock records a content-free host pre-read capture block.
 func (s *Service) RecordCaptureBlock(rep api.CaptureBlockReport) string {
-	if s.recorder == nil {
+	if s.localAudit == nil {
 		return ""
 	}
 	header := audit.TraceSummary{
@@ -255,7 +268,7 @@ func (s *Service) RecordCaptureBlock(rep api.CaptureBlockReport) string {
 
 // FlushAudit waits until all previously enqueued audit records are processed.
 func (s *Service) FlushAudit(ctx context.Context) error {
-	if s.recorder == nil {
+	if s.localAudit == nil {
 		return nil
 	}
 	return s.recorder.Flush(ctx)
@@ -263,7 +276,7 @@ func (s *Service) FlushAudit(ctx context.Context) error {
 
 // ClearAudit atomically replaces local audit data with a durable clear receipt.
 func (s *Service) ClearAudit(ctx context.Context) (audit.TraceDetail, error) {
-	if s.recorder == nil {
+	if s.localAudit == nil {
 		return audit.TraceDetail{}, fault.New(api.CodeUnavailable, "audit collection is unavailable")
 	}
 	receipt, err := s.recorder.Clear(ctx)
@@ -275,14 +288,12 @@ func (s *Service) ClearAudit(ctx context.Context) (audit.TraceDetail, error) {
 	return receipt, nil
 }
 
-var validAuditRetentionDays = map[int]bool{7: true, 30: true, 90: true}
-
 // SetAuditRetention persists the selected retention period and prunes old records.
 func (s *Service) SetAuditRetention(ctx context.Context, days int) error {
-	if !validAuditRetentionDays[days] {
+	if days != 7 && days != 30 && days != 90 {
 		return fault.New(api.CodeInvalidArgument, "audit retention must be 7, 30, or 90 days")
 	}
-	if s.recorder == nil {
+	if s.localAudit == nil {
 		return fault.New(api.CodeUnavailable, "audit collection is unavailable")
 	}
 	if err := s.recorder.SetRetention(ctx, days); err != nil {
@@ -304,6 +315,9 @@ func (s *Service) GetAuditPluginPerf(ctx context.Context, window, runtime string
 	if !ValidPerfRange(sinceMs, untilMs) {
 		return PerfReport{}, nil, fault.New(api.CodeInvalidArgument, "invalid performance time range")
 	}
+	if s.localAudit == nil {
+		return PerfReport{}, nil, fault.New(api.CodeUnavailable, "performance collection is unavailable")
+	}
 	if s.perf.Due() {
 		s.SampleNow(time.Now(), false)
 	}
@@ -311,12 +325,8 @@ func (s *Service) GetAuditPluginPerf(ctx context.Context, window, runtime string
 	if err != nil {
 		return PerfReport{}, nil, perfQueryError(err, "performance history is unavailable")
 	}
-	var avail *api.AuditAvailability
-	if s.recorder != nil {
-		a := s.recorder.Availability(ctx)
-		avail = &a
-	}
-	return report, avail, nil
+	a := s.recorder.Availability(ctx)
+	return report, &a, nil
 }
 
 // GetAuditBackgroundPerf returns stored GUI-free performance intervals and summaries.
@@ -326,6 +336,9 @@ func (s *Service) GetAuditBackgroundPerf(ctx context.Context, sinceMs, untilMs i
 	}
 	if !ValidPerfRange(sinceMs, untilMs) {
 		return api.AuditBackgroundPerfResult{}, fault.New(api.CodeInvalidArgument, "invalid performance time range")
+	}
+	if s.localAudit == nil {
+		return api.AuditBackgroundPerfResult{}, fault.New(api.CodeUnavailable, "performance collection is unavailable")
 	}
 	bg, err := s.perf.Background(ctx, sinceMs, untilMs, limit)
 	if err != nil {
@@ -428,12 +441,18 @@ func (s *Service) RecordSystem(generation int64, tp audit.StepType, actor, reaso
 }
 
 func (s *Service) RecordDeviceChange(generation int64, step audit.StepType, deviceID, bindingID, backendID string) {
+	if generation == 0 {
+		return
+	}
 	s.RecordSystem(generation, step, deviceID, "", &api.AuditStepMeta{
 		TargetID: deviceID, TargetKind: "device", BindingID: bindingID, BackendID: backendID,
 	})
 }
 
 func (s *Service) RecordChannelChange(generation int64, step audit.StepType, channelID, backendID string) {
+	if generation == 0 {
+		return
+	}
 	s.RecordSystem(generation, step, channelID, "", &api.AuditStepMeta{
 		TargetID: channelID, TargetKind: "channel", BackendID: backendID,
 	})
@@ -454,7 +473,7 @@ func (s *Service) RecordHistoryRemoval(traceID, reason string) {
 }
 
 func (s *Service) RecordHistoryCleanup(generation int64, removed int, reason string) {
-	if removed > 0 {
+	if generation != 0 && removed > 0 {
 		s.RecordSystem(generation, audit.StepHistoryCleanup, "", reason, &api.AuditStepMeta{RemovedCount: &removed})
 	}
 }

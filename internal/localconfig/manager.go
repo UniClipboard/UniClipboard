@@ -18,12 +18,11 @@ import (
 
 	"github.com/BurntSushi/toml"
 
-	"github.com/fsnotify/fsnotify"
-
 	"github.com/uniclipboard/unic/internal/plugins/builtinclassify"
 	"github.com/uniclipboard/unic/internal/plugins/builtinexport"
 	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
 	"github.com/uniclipboard/unic/internal/plugins/builtinsecurity"
+	"github.com/uniclipboard/unic/internal/profilewatch"
 	"github.com/uniclipboard/unic/internal/relaycrypto"
 )
 
@@ -110,6 +109,9 @@ func (m *Manager) State() State {
 	s.DeprecationWarnings = slices.Clone(m.deprecationWarnings)
 	if m.err != nil {
 		s.Error = m.err.Error()
+	}
+	if m.cur.Audit.Enabled != m.started.Audit.Enabled {
+		s.RestartRequired = append(s.RestartRequired, "audit.enabled")
 	}
 	if m.cur.Telemetry.Endpoint != m.started.Telemetry.Endpoint {
 		s.RestartRequired = append(s.RestartRequired, "telemetry.endpoint")
@@ -373,14 +375,11 @@ func Set(c Config, key, value string) ([]byte, error) {
 // the directory because editors often save by renaming a temporary file over
 // the original, which a watch on the file itself would lose.
 func (m *Manager) Watch(ctx context.Context) error {
-	w, err := fsnotify.NewWatcher()
+	w, err := profilewatch.WatchFile(m.path)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = w.Close() }()
-	if err := w.Add(filepath.Dir(m.path)); err != nil {
-		return err
-	}
 	var timer *time.Timer
 	var fire <-chan time.Time
 	for {

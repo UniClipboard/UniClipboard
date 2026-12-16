@@ -236,7 +236,13 @@ The bottom detail ActionDock `...` more menu (`history.actionbar_more` and legac
 
 ## Audit Log
 
-Open Audit Log from the Activity Rail. The view queries the service for local
+Set `audit.enabled = true` in the profile configuration and restart the service
+and all Desktop processes to enable local audit and performance sampling.
+The default is off. When off, Desktop omits the workspace, shortcut action,
+event queue and process registrations, including the periodic keepalive.
+Remote resource telemetry has its own switches.
+
+When enabled, open Audit Log from the Activity Rail. The view queries the service for local
 trace details, related Action traces and collection availability. Workspace,
 timeline, and management labels follow the selected Desktop interface language.
 The sidebar keeps **Clipboard traces** and **System & diagnostics** visible

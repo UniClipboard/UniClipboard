@@ -358,7 +358,7 @@ func newAuditPerfProfile(t *testing.T, base, private, bin, suffix, mode, desktop
 func (p *auditPerfProfile) initialize() {
 	p.t.Helper()
 	must(p.t, os.WriteFile(filepath.Join(p.home, "e2e-owner"), []byte("desktop-e2e"), 0o600))
-	config := fmt.Sprintf("[desktop]\nmode=%q\nstart_in_background=true\nquick_panel_shortcut=\"\"\n[telemetry]\nenabled=false\n[sync]\nenabled=false\n", p.name)
+	config := fmt.Sprintf("[desktop]\nmode=%q\nstart_in_background=true\nquick_panel_shortcut=\"\"\n[audit]\nenabled=true\n[telemetry]\nenabled=false\n[sync]\nenabled=false\n", p.name)
 	must(p.t, os.WriteFile(filepath.Join(p.home, "config.toml"), []byte(config), 0o600))
 	p.run("unic", "migrate", "--initialize-empty", "--json")
 	must(p.t, os.WriteFile(filepath.Join(p.home, "desktop-setup.json"), []byte(`{"complete":true}`), 0o600))

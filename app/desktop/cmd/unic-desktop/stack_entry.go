@@ -110,7 +110,9 @@ func runStackRoleWithPaths(dir, socket string, settings *config.Manager) error {
 		return err
 	}
 	defer func() { _ = owner.Close() }()
-	defer startOnDemandPerfRegistration(ctx, api.NewClient(socket), "stack")()
+	if settings.Current().Audit.Enabled {
+		defer startOnDemandPerfRegistration(ctx, api.NewClient(socket), "stack")()
+	}
 
 	callHelper := func(cmd string) {
 		go func() {

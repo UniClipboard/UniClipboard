@@ -198,7 +198,9 @@ func runCueRoleWithPaths(dir, socket string, settings *config.Manager) error {
 		return err
 	}
 	defer func() { _ = owner.Close() }()
-	defer startCuePerfRegistration(ctx, c)()
+	if settings.Current().Audit.Enabled {
+		defer startCuePerfRegistration(ctx, c)()
+	}
 
 	var notices sync.WaitGroup
 	defer func() {

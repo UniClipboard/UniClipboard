@@ -435,7 +435,7 @@ func auditTarget(k Target) audit.TargetRecord {
 }
 
 func (d *Dispatch) recordRegistration(keys []Target) {
-	if len(keys) == 0 || d.op == nil {
+	if d.traceID == "" || len(keys) == 0 || d.op == nil {
 		return
 	}
 	recs := make([]audit.TargetRecord, len(keys))
@@ -481,23 +481,25 @@ func (d *Dispatch) Report(k Target, u Update) {
 	}
 	s.rt.Unlock()
 
-	rec := auditTarget(k)
-	switch {
-	case u.Route != "":
-		resolved := s.obs.RecordTargetRoute(task.TraceID, task.AttemptID, rec, u.Route, func(effective string) string {
-			return s.auditTransportPath(k, effective, change.Path)
-		})
-		if change.Path == "" && transport.IsKnownTransportPath(resolved) {
-			s.rt.Lock()
-			task.ResolvePath(k, u.Route, resolved)
-			s.rt.Unlock()
+	if task.TraceID != "" {
+		rec := auditTarget(k)
+		switch {
+		case u.Route != "":
+			resolved := s.obs.RecordTargetRoute(task.TraceID, task.AttemptID, rec, u.Route, func(effective string) string {
+				return s.auditTransportPath(k, effective, change.Path)
+			})
+			if change.Path == "" && transport.IsKnownTransportPath(resolved) {
+				s.rt.Lock()
+				task.ResolvePath(k, u.Route, resolved)
+				s.rt.Unlock()
+			}
+		case change.ReceiptChanged:
+			s.obs.RecordTargetProgress(task.TraceID, task.AttemptID, rec, change.Status.TransportRoute, u.Receipt)
+		case operations.Final(change.Status.State):
+			s.obs.RecordTargetFinal(task.TraceID, task.AttemptID, o.Op.ID, rec, change.Status, func(effective string) string {
+				return s.auditTransportPath(k, effective, change.Path)
+			})
 		}
-	case change.ReceiptChanged:
-		s.obs.RecordTargetProgress(task.TraceID, task.AttemptID, rec, change.Status.TransportRoute, u.Receipt)
-	case operations.Final(change.Status.State):
-		s.obs.RecordTargetFinal(task.TraceID, task.AttemptID, o.Op.ID, rec, change.Status, func(effective string) string {
-			return s.auditTransportPath(k, effective, change.Path)
-		})
 	}
 	s.FinishSend(o, done)
 }

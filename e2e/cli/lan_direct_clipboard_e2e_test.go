@@ -24,7 +24,7 @@ func TestLANDirectClipboardCutover(t *testing.T) {
 	a, b := newObservabilityRun(t), newObservabilityRun(t)
 	a.artifactName, b.artifactName = "lan-clipboard-sender", "lan-clipboard-receiver"
 	for _, h := range []*observabilityRun{a, b} {
-		cfg := fmt.Sprintf("[telemetry]\nendpoint=%q\n[telemetry.logs]\nenabled=false\n[telemetry.analytics]\nenabled=false\n", h.server.URL)
+		cfg := fmt.Sprintf("[audit]\nenabled=true\n[telemetry]\nendpoint=%q\n[telemetry.logs]\nenabled=false\n[telemetry.analytics]\nenabled=false\n", h.server.URL)
 		h.startConfig(t, cfg)
 	}
 	t.Cleanup(func() { a.stop(t); b.stop(t) })

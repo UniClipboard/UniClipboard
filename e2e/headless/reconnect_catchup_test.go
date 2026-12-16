@@ -39,6 +39,10 @@ func TestProductionReconnectCatchup(t *testing.T) {
 	})
 	a, b := fixture.node(t), fixture.node(t)
 	for _, node := range []*externalNode{a, b} {
+		path := filepath.Join(node.home, "config.toml")
+		cfg, err := os.ReadFile(path)
+		need(t, err)
+		need(t, os.WriteFile(path, append(cfg, "\n[audit]\nenabled = true\n"...), 0o600))
 		node.start(t)
 		node.config(t, "sync.relay.enabled", "false")
 		node.config(t, "sync.lan_direct.enabled", "false")

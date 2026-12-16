@@ -38,7 +38,9 @@ func (m *auditManagementState) dialogOpen() bool {
 // SetAuditExporter binds the Desktop-owned save dialog and destination writer.
 // The callback runs on a worker. An empty path indicates cancellation.
 func (s *Desktop) SetAuditExporter(export func(context.Context, string, engineapi.AuditListQuery) (string, error)) {
-	s.d.audit.management.export = export
+	if s.d.audit != nil {
+		s.d.audit.management.export = export
+	}
 }
 
 func (d *viewState) auditManagementStatus() (unavailable, writing, exporting bool) {

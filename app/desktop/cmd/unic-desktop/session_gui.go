@@ -330,7 +330,8 @@ func (s *desktopSession) startRuntime(mode runtimeStartMode) {
 			s.startupPhase = "history"
 			ctx, cancel := context.WithCancel(s.ctx)
 			s.startup.send("history", "")
-			screen := desktopui.NewDesktop(ctx, s.g.c)
+			auditEnabled := s.settings.Current().Audit.Enabled
+			screen := desktopui.NewDesktopWithAudit(ctx, s.g.c, auditEnabled)
 			if s.startup != nil {
 				screen.OnFirstHistoryFrame(func() { s.startup.send("", "ready") })
 			}
@@ -338,7 +339,9 @@ func (s *desktopSession) startRuntime(mode runtimeStartMode) {
 			bindStorageActions(screen, s.g.win, s.dir)
 			bindDesktopDiagnostics(screen, s.dir, s.g.c, s.currentLanguage)
 			bindBackupActions(screen, s.currentLanguage)
-			bindAuditActions(screen, s.g.c, s.currentLanguage)
+			if auditEnabled {
+				bindAuditActions(screen, s.g.c, s.currentLanguage)
+			}
 			bindDesktopShortcutPermissions(ctx, screen, s.currentLanguage, func() {
 				if s.g != nil && s.g.win != nil {
 					s.g.win.Show()

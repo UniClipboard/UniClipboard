@@ -52,11 +52,12 @@ type Options struct {
 // executing OS probes or IPC. Ambiguous multi-switch, queue-overflow, or excess-spill cumulative
 // windows are silently discarded while re-anchoring baseline (Decision C1).
 type Reporter struct {
-	role     string
-	client   *api.Client
-	interval time.Duration
-	rootCtx  context.Context
-	nowFn    func() time.Time
+	auditEnabled bool
+	role         string
+	client       *api.Client
+	interval     time.Duration
+	rootCtx      context.Context
+	nowFn        func() time.Time
 
 	notify     chan struct{}
 	sendCh     chan sendItem
@@ -101,30 +102,32 @@ func New(ctx context.Context, opts Options) *Reporter {
 	if nowFn == nil {
 		nowFn = time.Now
 	}
-	enabled := false
+	var enabled, auditEnabled bool
 	if opts.Settings != nil {
 		cfg := opts.Settings.Current()
+		auditEnabled = cfg.Audit.Enabled
 		enabled = cfg.Telemetry.Enabled && cfg.Telemetry.Metrics.Enabled
 	}
 	rctx, cancel := context.WithCancel(ctx)
 	now := nowFn()
 	r := &Reporter{
-		role:       opts.Role,
-		client:     api.NewClient(opts.Socket),
-		interval:   interval,
-		rootCtx:    rctx,
-		nowFn:      nowFn,
-		notify:     make(chan struct{}, 1),
-		sendCh:     make(chan sendItem, sendQueueCap),
-		senderStop: make(chan struct{}),
-		senderDone: make(chan struct{}),
-		uiState:    initialState,
-		sampler:    procmetrics.NewSampler(),
-		enabled:    enabled,
-		appState:   initialState,
-		baseTime:   now,
-		cancel:     cancel,
-		done:       make(chan struct{}),
+		auditEnabled: auditEnabled,
+		role:         opts.Role,
+		client:       api.NewClient(opts.Socket),
+		interval:     interval,
+		rootCtx:      rctx,
+		nowFn:        nowFn,
+		notify:       make(chan struct{}, 1),
+		sendCh:       make(chan sendItem, sendQueueCap),
+		senderStop:   make(chan struct{}),
+		senderDone:   make(chan struct{}),
+		uiState:      initialState,
+		sampler:      procmetrics.NewSampler(),
+		enabled:      enabled,
+		appState:     initialState,
+		baseTime:     now,
+		cancel:       cancel,
+		done:         make(chan struct{}),
 	}
 	if enabled {
 		r.epoch = 1
@@ -394,7 +397,9 @@ func (r *Reporter) Close() {
 		defer cancel()
 		_ = r.client.SendResourceSample(ctx, *exitSample)
 	}
-	r.unregisterPerfPID()
+	if r.auditEnabled {
+		r.unregisterPerfPID()
+	}
 }
 
 func (r *Reporter) unregisterPerfPID() {
@@ -469,15 +474,18 @@ func (r *Reporter) run(ctx context.Context) {
 		arm(true)
 	}
 
-	r.registerPerfPID(ctx, os.Getpid())
-	perfKeepalive := time.NewTicker(30 * time.Second)
-	defer perfKeepalive.Stop()
-
+	var keepalive <-chan time.Time
+	if r.auditEnabled {
+		r.registerPerfPID(ctx, os.Getpid())
+		ticker := time.NewTicker(30 * time.Second)
+		defer ticker.Stop()
+		keepalive = ticker.C
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-perfKeepalive.C:
+		case <-keepalive:
 			r.registerPerfPID(ctx, os.Getpid())
 		case <-r.notify:
 			events, overflow := r.popStateEvents()

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/godbus/dbus/v5"
+
 	"github.com/uniclipboard/unic/internal/waylandwire"
 )
 

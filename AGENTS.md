@@ -34,21 +34,21 @@ For manual or scheduled pickup, run `devloop scan` first. Stop on `[]`. Report e
 
 Use GPT-6 Luna (`gpt-6-luna`) for scheduled triggers. Confirm the lease owner, generation and revision before delegating once to a linked independent Lody child with `gpt-6.3-astra` and `medium` reasoning. Request only the final receipt. Workers must never scan or claim again. Follow the [execution and approval rules](docs/guidelines/devloop.md#delegate-execution) at every level. Keep CI repair with the execution session and automatic merging disabled in Lody.
 
-## Developer resource pool
+## DevLoop execution resources
 
-When `$(git rev-parse --git-common-dir)/pool.toml` exists, use [./pool](tools/dev/pool/README.md)
-for eligible heavy builds and single-host device or VM validation. Check
-`./pool list` and request the required platform and resource. Keep the session
-local. Respect source transfer and device permissions. A declaration alone
-does not authorize an interaction. If no matching host is idle, report the
-blocker or wait. Do not bypass the lock or move a running task.
+Use [DevLoop resources](docs/guidelines/devloop.md#execution-resources) for eligible
+heavy builds and single-host device or VM validation when an inventory is configured.
+Check `devloop resource list --json` and request the required platform and resource.
+Keep the session local. Respect source transfer and device permissions. A capability
+does not authorize an interaction. If no matching host is idle, report the blocker
+or wait. Never bypass the lock or move a running task.
 
-For Windows visual validation, check `computer_use_authorized` in
-`./pool list --json`. When authorized, hold `./pool reserve --node NAME` and
-use Codex Computer Use in the matching interactive Windows session for
-in-scope visual checks and clicks. Verify the target and desktop tool before
-acting. Stop on lock loss and release the reservation after the task.
-SSH availability alone does not establish desktop control.
+For Windows visual validation, check `computer_use_authorized` in the output of
+`devloop resource list --json`. The private inventory uses `computer_use`.
+When authorized, hold `devloop resource reserve --node NAME` and use Codex
+Computer Use in the matching interactive Windows session. Verify the target
+and desktop tool before acting. Stop on lock loss and release the reservation
+after the task. SSH availability alone does not establish desktop control.
 
 ## Performance checks for features and debugging
 

@@ -1,0 +1,209 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/UniClipboard/devloop/main/schemas/devloop.schema.json
+version: 1
+
+repository:
+  dispatch_label: devloop
+  transition_workflow: devloop.yml
+  capabilities:
+    platforms: [darwin, linux, win32]
+    tools: [git, gh, go, bun]
+    environments: [ios-simulator, android-emulator]
+
+levels:
+  default: L1
+  escalations:
+    multi_outcome: L2
+    release_channels: L2
+    independent_flag: L2
+
+  L0:
+    description: "Safe documentation, copy, and localization updates"
+    match:
+      all_paths_match: true
+      max_files: 7
+      paths:
+        - "docs/guidelines/**/*.{md,mdx}"
+        - "docs-site/content/docs/**/*.{md,mdx}"
+        - "docs-site/public/images/docs/**/*.png"
+        - "{README,README_zh,CONTRIBUTING,LESSONS}.md"
+        - "app/desktop/internal/i18n/locales.json"
+        - "app/expo/src/i18n/locales/**/*.json"
+    policy:
+      intake: daemon
+      agent_tier: fast
+      batch: true
+      gates:
+        gate1: on_plan
+        gate2:
+          mode: local_cmd
+        gate3:
+          mode: ci_only
+        gate4:
+          approve: auto
+          merge: auto_squash
+
+  L1:
+    description: "Small single-directory local changes"
+    match:
+      max_files: 4
+      max_dirs: 1
+      ignore_l0_dirs: true
+      exclude_paths:
+        - ".github/**"
+        - "release/**"
+        - "engine/**"
+        - "app/**"
+    policy:
+      intake: daemon
+      agent_tier: fast
+      batch: true
+      gates:
+        gate1: on_plan
+        gate2:
+          mode: local_cmd
+        gate3:
+          mode: ci_only
+        gate4:
+          approve: auto
+          merge: auto_squash
+
+  L2:
+    description: "Cross-module, UI, or larger functional changes"
+    match:
+      min_files: 5
+      min_dirs: 2
+      ignore_l0_dirs: true
+      paths:
+        - "app/**"
+        - "engine/internal/**"
+        # Routine updates to living documentation still require independent review.
+        - "docs/architecture/**"
+        - "**/{ui,desktopui,boardui,views,screens,components}/**"
+        - "**/*.{tsx,jsx,css,vue,svelte}"
+    policy:
+      intake: daemon
+      agent_tier: standard
+      batch: false
+      gates:
+        gate1: on_plan
+        gate2:
+          mode: local_cmd
+        gate3:
+          mode: independent
+          verifier_tier: verifier
+        gate4:
+          approve: auto
+          merge: auto_squash
+
+  L3:
+    description: "Contracts, security, CI/CD, dependencies, or large refactors"
+    match:
+      min_files: 25
+      branches:
+        - "release/*"
+      paths:
+        - ".github/devloop.yml"
+        - ".github/{workflows,actions}/**"
+        - "devloop"
+        - "**/AGENTS.md"
+        - ".agents/skills/dev-loop/**"
+        - ".archify/**"
+        - "docs/{contracts,decisions}/**"
+        - "docs/architecture/{identity-and-trust,observability,releases}.md"
+        - "tools/{issuebus,release,package,enginecheck}/**"
+        - "tools/ci/validate_release.py"
+        - "release/**"
+        - "nix/**"
+        - "**/{go.mod,go.sum,go.work,go.work.sum}"
+        - "**/{package.json,package-lock.json,bun.lock,bun.lockb,yarn.lock,pnpm-lock.yaml}"
+        - "**/{Package.swift,Package.resolved,Podfile,Podfile.lock,Gemfile,Gemfile.lock}"
+        - "**/{libs.versions.toml,*.gradle,*.gradle.kts,*.podspec,*.podspec.json}"
+        - "**/{Cargo.toml,Cargo.lock,requirements.txt,pyproject.toml,uv.lock}"
+        - "**/{flake.nix,flake.lock,skills-lock.json}"
+        - "engine/**"
+        - "internal/localapi/channel_pair.go"
+      # Exclusions only affect globs. Sensitive paths below also cover Engine internals.
+      exclude_paths:
+        - "engine/internal/**"
+      path_regexes:
+        - '(?i)(^|/)(auth|authority|billing|cloudauth|crypto|e2ee|identity|metrics|observability|otlp|pairing|posthog|relay|relayclient|relaycrypto|relayserver|release|releaseinfo|secret|security|tailcat|telemetry|trust)([/_.-]|$)'
+    policy:
+      intake: coordinator
+      agent_tier: reasoning
+      batch: false
+      gates:
+        gate1: required_human
+        gate2:
+          mode: local_cmd
+        gate3:
+          mode: independent
+          verifier_tier: verifier
+        gate4:
+          approve: human
+          merge: manual
+
+# Each profile needs one eligible host. Different profiles can run in parallel.
+# Inventory, source grants and device permissions remain private.
+verification:
+  profiles:
+    - id: desktop-macos
+      match_paths: ["app/desktop/**/*_darwin*.go", "app/desktop/**/*.swift", "app/mac/**/*.swift"]
+      requires: [darwin]
+    - id: desktop-windows
+      match_paths: ["app/desktop/**/*_windows*.go"]
+      requires: [win32]
+    - id: desktop-linux
+      match_paths: ["app/desktop/**/*_linux*.go", "app/desktop/internal/waylandbinds/**"]
+      requires: [linux]
+    - id: mobile-ios
+      match_paths:
+        - "app/expo/modules/*/ios/**"
+        - "app/expo/{ios-intents,ios-shims,targets}/**"
+        - "app/expo/src/**/*.ios.{ts,tsx}"
+      requires: [darwin, ios-simulator]
+      network: offline
+    - id: mobile-android
+      match_paths:
+        - "app/expo/modules/*/android/**"
+        - "app/expo/src/**/*.android.{ts,tsx}"
+      requires: [android-emulator]
+      network: offline
+
+invariants:
+  - id: missing_nix_vendor_hash_update
+    when_changed: [go.mod, go.sum]
+    require_changed: [nix/package.nix, nix/unic.nix]
+    on_violation: escalate
+    escalate_to: L3
+    message: "missing_nix_vendor_hash_update:nix/package.nix,nix/unic.nix"
+
+ci:
+  required_workflows:
+    - name: "PR checks"
+      path: ".github/workflows/pr-checks.yml"
+  advisory_checks:
+    - name: CodeRabbit
+      app_slug: coderabbitai
+      bot_id: 136622811
+  conditional_skips:
+    allow_github_actions_skipped: true
+    codeql_language_map:
+      go: [.go]
+      csharp: [.cs]
+      java-kotlin: [.java, .kt]
+      javascript-typescript: [.cjs, .cts, .js, .jsx, .mjs, .mts, .ts, .tsx]
+      python: [.py, .pyi, .pyw]
+
+lifecycle:
+  lease_minutes: 30
+  warn_grace_minutes: 15
+  max_repairs_per_problem: 2
+  refresh_interval_active: 30s
+  refresh_interval_idle: 5m
+
+reviews:
+  enabled: true
+  bot_id: 136622811
+  marker: "<!-- coderabbit-ai-generated:v1 -->"
+  severities: [Minor, Major, Critical, Trivial]
+  auto_enroll: true

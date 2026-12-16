@@ -43,7 +43,8 @@ Keep the session local. Respect source transfer and device permissions. A capabi
 does not authorize an interaction. If no matching host is idle, report the blocker
 or wait. Never bypass the lock or move a running task.
 
-For Windows visual validation, check `computer_use_authorized` in the inventory.
+For Windows visual validation, check `computer_use_authorized` in the output of
+`devloop resource list --json`. The private inventory uses `computer_use`.
 When authorized, hold `devloop resource reserve --node NAME` and use Codex
 Computer Use in the matching interactive Windows session. Verify the target
 and desktop tool before acting. Stop on lock loss and release the reservation

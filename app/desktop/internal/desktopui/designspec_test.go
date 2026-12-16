@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"image"
+	"image/color"
 	"image/png"
 	"net"
 	"net/http"
@@ -56,7 +57,7 @@ func TestDesignSpecLaws(t *testing.T) {
 		}
 		for _, theme := range matrix.Themes {
 			var sharedDesktop *viewState
-			if sc.ID != "quick-panel" && sc.ID != "quick-panel:multi-satellite" {
+			if sc.ID != "quick-panel" && !strings.HasPrefix(sc.ID, "quick-panel:") {
 				sharedDesktop = newDesignSpecDesktopFixture(t, sc.ID, theme)
 			}
 			for _, locale := range matrix.Locales {
@@ -77,6 +78,9 @@ func TestDesignSpecLaws(t *testing.T) {
 							nodes := tt.AccessAll()
 							geometryNodes := designSpecLayoutBounds(t, tt, nodes)
 							img := tt.Image()
+							if sc.ID == "quick-panel:link-satellite" {
+								ctx.Viewport.Height = img.Bounds().Dy() / int(scale)
+							}
 							vs := designspec.EvaluateGeometry(spec, ctx, geometryNodes, translate)
 							vs = append(vs, designspec.EvaluateTextBleed(spec, ctx, img, geometryNodes)...)
 							vs = append(vs, designspec.EvaluateVerticalTextBleed(spec, ctx, img, geometryNodes)...)
@@ -92,6 +96,9 @@ func TestDesignSpecLaws(t *testing.T) {
 							vs = append(vs, designspec.EvaluateContrast(spec, ctx, img, nodes)...)
 							vs = append(vs, designspec.EvaluateIconSize(spec, ctx, img, nodes)...)
 							vs = append(vs, designspec.EvaluateColorConstraints(spec, ctx, img, nodes, translate)...)
+							if sc.ID == "quick-panel:link-satellite" {
+								vs = append(vs, designspec.EvaluateLinkSatellite(ctx, img, tt.Find, translate, satelliteLinkURL)...)
+							}
 							if shouldSaveDesignSpecShot(shotDir, len(vs) > 0) {
 								safeID := strings.ReplaceAll(sc.ID, ":", "_")
 								outImg := img
@@ -181,6 +188,8 @@ func renderDesignSpecScene(t *testing.T, sceneID, theme, locale string, vp desig
 	return renderDesignSpecSceneWithDesktop(t, nil, sceneID, theme, locale, vp, scale)
 }
 
+const satelliteLinkURL = "https://example.com/projects/clipboard/desktop/pull/3285"
+
 func renderDesignSpecSceneWithDesktop(t *testing.T, sharedDesktop *viewState, sceneID, theme, locale string, vp designspec.Viewport, scale float32) (*ui.Tester, designspec.TranslateFunc) {
 	opts := ui.TesterOptions{
 		Dark:        theme == "dark",
@@ -196,6 +205,35 @@ func renderDesignSpecSceneWithDesktop(t *testing.T, sharedDesktop *viewState, sc
 			tt.SetScale(scale)
 		}
 		tt.Frame()
+		return tt, p.tr
+	}
+	if sceneID == "quick-panel:link-satellite" {
+		const url = satelliteLinkURL
+		cover := syntheticBitmap(t, 640, 360, color.RGBA{R: 70, G: 90, B: 125, A: 255})
+		v := entry{id: "link", kind: desktopkit.KindText, text: url, tags: []string{plugin.TagLink, plugin.TagText}, linkPreview: &linkPreviewInfo{
+			siteName: "Example", title: "Verify independent desktop package delivery across supported Linux distributions and release channels",
+			description: "The original build stopped before preparing the desktop package. Verify the selected release and submit the package for each supported platform after the checks complete.",
+			thumbnail:   &historyImage{bitmap: cover, width: 640, height: 360},
+		}}
+		p, _, _ := newSmartPreviewQuickPanel(t, v, qpEntry{id: v.id, kind: "文本", text: url, sourceAppName: "Google Chrome", age: "19:34", source: "本机", tags: v.tags})
+		p.theme = theme
+		setFixtureLanguage(p.live.d, locale)
+		var width, height int
+		measure := ui.NewTesterWith(func() {
+			desktopkit.Kit{Dark: opts.Dark}.Apply()
+			p.withPanelTextMeasure(ui.Current(), func() { width, height = p.satelliteSize() })
+		}, qpPanelWidth, qpPanelHeight, opts)
+		measure.SetScale(scale)
+		measure.Frame()
+		measure.Close()
+		if width != vp.Width || height > vp.Height {
+			t.Fatalf("satellite size %dx%d outside viewport %+v", width, height, vp)
+		}
+		tt := ui.NewTesterWith(p.satellite, float32(width), float32(height), opts)
+		t.Cleanup(tt.Close)
+		tt.SetScale(scale)
+		tt.Frame()
+
 		return tt, p.tr
 	}
 	if sceneID == "quick-panel:multi-satellite" {

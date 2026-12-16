@@ -313,6 +313,29 @@ func (p *quickPanelState) renderQuickImageQR(k desktopkit.Kit, e qpEntry) {
 	})
 }
 
+// Match renderLinkPreviewCover's intrinsic height before the window height cap.
+// The publisher, editorial stack and URL strip cannot shrink into the artwork gap.
+func (p *quickPanelState) linkCoverHeight(lp *linkPreviewInfo, displayURL string, bodyW, maxHeight float32) float32 {
+	innerW := max(1, bodyW-2-2*14)
+	h := float32(2 + 72 + 10 + 12) // card borders, artwork gap and editorial padding
+	if lp.siteName != "" || lp.favicon != nil || displayURL != "" {
+		h += 12 + 2*(4+1) + max(14, p.measureTextHeight(innerW, "Ag", "", 11.5, 600, maxHeight))
+	}
+	if lp.title != "" {
+		h += p.measureTextHeight(innerW, lp.title, "", 15, 600, maxHeight)
+	}
+	if desc := shortText(lp.description, 180); desc != "" {
+		if lp.title != "" {
+			h += 5
+		}
+		h += p.measureTextHeight(innerW, desc, "", 12, 0, maxHeight)
+	}
+	if displayURL != "" {
+		h += 1 + 2*9 + max(11.5, p.measureTextHeight(max(1, innerW-11.5-7), displayURL, "monospace", 11, 0, maxHeight))
+	}
+	return max(276, h)
+}
+
 func (p *quickPanelState) smartPreviewBodyHeight(v entry, bodyW, maxHeight float32) float32 {
 	switch v.smartPreviewKind() {
 	case "color":
@@ -332,8 +355,12 @@ func (p *quickPanelState) smartPreviewBodyHeight(v entry, bodyW, maxHeight float
 		return 44 + treeH + 42
 	case "link":
 		lp := v.linkPreview
+		displayURL := strings.TrimSpace(v.text)
+		if displayURL == "" {
+			displayURL = lp.canonical
+		}
 		if lp.thumbnail != nil && lp.thumbnail.bitmap != nil {
-			return 276
+			return p.linkCoverHeight(lp, displayURL, bodyW, maxHeight)
 		}
 		innerW := max(1, bodyW-28)
 		h := float32(46) // padding + host row
@@ -342,10 +369,6 @@ func (p *quickPanelState) smartPreviewBodyHeight(v entry, bodyW, maxHeight float
 		}
 		if lp.description != "" {
 			h += p.measureTextHeight(innerW, shortText(lp.description, 180), "", 12, 0, maxHeight) + 6
-		}
-		displayURL := strings.TrimSpace(v.text)
-		if displayURL == "" {
-			displayURL = lp.canonical
 		}
 		if displayURL != "" {
 			h += 22 + p.measureTextHeight(max(1, innerW-18), displayURL, "monospace", 11, 0, maxHeight)

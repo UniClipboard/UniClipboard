@@ -318,7 +318,11 @@ See the [performance API](../contracts/local-audit-contract.md#local-audit-perfo
 `windowchrome` creates application-owned Desktop windows and selects the frame
 for each window. History, Settings, Devices and Setup use the main window.
 Quick Panel uses a frameless window with a parent-owned mygo flyout for preview
-and Actions. The independent Update window uses the system frame. Native
+and Actions. For a content-sized link preview with cover art, the flyout measures
+the wrapped title, description and URL before applying its height cap. The body
+scrolls independently of the tags. The `quick-panel:link-satellite` scene checks
+the 16 DIP gutter above the tag bar and the visibility of both tags.
+The independent Update window uses the system frame. Native
 operating-system dialogs use their platform frame.
 
 `desktop.system_window_frame` is a persisted boolean, defaulting to `false`.

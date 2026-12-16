@@ -839,6 +839,11 @@ func validateScenes(f ScenesFile) error {
 	}) {
 		return errors.New("SPEC_TAMPERED: missing audit timeline corner check")
 	}
+	if !slices.ContainsFunc(f.Scenes, func(sc SceneSpec) bool {
+		return sc.ID == "quick-panel:link-satellite" && sc.CustomViewport != nil && sc.CustomViewport.Width == 400 && sc.CustomViewport.Height == 480
+	}) {
+		return errors.New("SPEC_TAMPERED: missing Quick Panel link satellite at default width")
+	}
 	for id := range workspaceEdges {
 		if !slices.ContainsFunc(f.Scenes, func(sc SceneSpec) bool { return sc.ID == id && sc.CustomViewport == nil }) {
 			return fmt.Errorf("SPEC_TAMPERED: missing full workspace scene %s", id)

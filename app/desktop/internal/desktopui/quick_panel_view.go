@@ -303,8 +303,8 @@ func (p *quickPanelState) syncPanelRows(elements map[string]ui.Element, offset *
 
 func (p *quickPanelState) withPanelTextMeasure(c *ui.Context, fn func()) {
 	prev := p.measureText
-	p.measureText = func(width float32, spans ...ui.Span) (float32, float32) {
-		layout := c.ShapeRichText(spans, s.Of(), width)
+	p.measureText = func(width float32, span ui.Span) (float32, float32) {
+		layout := c.ShapeText(span.Text, span.Style, width)
 		return layout.Width, layout.Height
 	}
 	defer func() { p.measureText = prev }()

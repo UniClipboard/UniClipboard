@@ -146,6 +146,13 @@ levels:
         paths:
           - ".github/devloop.yml"
           - ".github/workflows/devloop*.yml"
+          - ".github/workflows/daily-alpha.yml"
+          - ".github/workflows/dispatch-package-releases.yml"
+          - ".github/workflows/prepare-*.yml"
+          - ".github/workflows/promote*.yml"
+          - ".github/workflows/recover-desktop-alpha.yml"
+          - ".github/workflows/release-*.yml"
+          - ".github/workflows/submit-*.yml"
           - "devloop"
           - "docs/{contracts,decisions}/**"
           - "docs/architecture/{identity-and-trust,observability,releases}.md"
@@ -186,6 +193,8 @@ pr_guards:
       - "app/expo/{ios-keyboard,ios-intents,targets}/**"
       - "app/expo/modules/*/ios/**"
       - "app/expo/modules/*/android/**"
+      - "app/expo/assets/**"
+      - "app/expo/plugins/withAndroidSplashScreen.js"
     exclude_paths:
       - "**/*_test.go"
       - "**/*.test.{ts,tsx,js,jsx}"

@@ -3,6 +3,7 @@ import { Modal, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   Easing,
+  cancelAnimation,
   interpolate,
   useAnimatedStyle,
   useSharedValue,
@@ -58,58 +59,102 @@ function DetailPushPage({ visible, onDismiss, c, item }: ClipboardDetailModalPro
   const { width } = useWindowDimensions();
   const current = item === undefined ? c.detailItem : item;
   const shown = visible ? current : null;
+  const isShown = shown != null;
   const lastItemRef = useRef<ClipboardItem | null>(null);
   if (shown) lastItemRef.current = shown;
-  const [mounted, setMounted] = useState(shown != null);
-  const offset = useSharedValue(width);
 
-  const unmount = useCallback(() => {
-    setMounted(false);
-    lastItemRef.current = null;
+  const [mounted, setMounted] = useState(isShown);
+  const isShownRef = useRef(isShown);
+  isShownRef.current = isShown;
+  const exitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const offset = useSharedValue(isShown ? 0 : width);
+  const didCommitClose = useSharedValue(false);
+
+  const clearExitTimer = useCallback(() => {
+    if (exitTimerRef.current != null) {
+      clearTimeout(exitTimerRef.current);
+      exitTimerRef.current = null;
+    }
   }, []);
 
-  // 打开:挂载后从右侧推入;外部关闭(返回、条目被删除)时滑出后卸载
+  const unmountIfClosed = useCallback(() => {
+    clearExitTimer();
+    if (isShownRef.current) return;
+    setMounted(false);
+    lastItemRef.current = null;
+  }, [clearExitTimer]);
+
+  // 1. 先确保视图挂载,再在挂载后的 effect 中启动入场动画,避免视图未挂上时动画已起跑导致卡在半途
   useEffect(() => {
-    if (shown) {
+    if (isShown && !mounted) {
+      clearExitTimer();
+      cancelAnimation(offset);
+      offset.value = width;
       setMounted(true);
-      offset.value = withTiming(0, { duration: PUSH_MS, easing: PUSH_EASING });
-    } else if (mounted) {
-      offset.value = withTiming(width, { duration: POP_MS, easing: Easing.out(Easing.quad) }, (done) => {
-        if (done) scheduleOnRN(unmount);
-      });
     }
-    // mounted 不入依赖:开→挂载,关→播完退场再卸载
-  }, [shown != null, offset, width, unmount]);
+  }, [isShown, mounted, width, offset, clearExitTimer]);
+
+  // 2. 已挂载后响应打开/关闭转场;退场无论动画回调是否被中断都保证安全卸载
+  useEffect(() => {
+    if (!mounted) return;
+    clearExitTimer();
+    if (isShown) {
+      cancelAnimation(offset);
+      offset.value = withTiming(0, { duration: PUSH_MS, easing: PUSH_EASING });
+      return;
+    }
+    cancelAnimation(offset);
+    offset.value = withTiming(
+      width,
+      { duration: POP_MS, easing: Easing.out(Easing.quad) },
+      () => {
+        scheduleOnRN(unmountIfClosed);
+      }
+    );
+    exitTimerRef.current = setTimeout(unmountIfClosed, POP_MS + 140);
+    return clearExitTimer;
+  }, [mounted, isShown, offset, width, unmountIfClosed, clearExitTimer]);
+
+  useEffect(() => () => clearExitTimer(), [clearExitTimer]);
 
   const edgeSwipe = Gesture.Pan()
     .hitSlop({ left: 0, width: EDGE_WIDTH })
     .activeOffsetX(8)
     .failOffsetY([-20, 20])
+    .onBegin(() => {
+      didCommitClose.value = false;
+    })
     .onUpdate((event) => {
       offset.value = Math.max(0, event.translationX);
     })
     .onEnd((event) => {
       const shouldClose = event.translationX > width * 0.35 || event.velocityX > 800;
       if (shouldClose) {
+        didCommitClose.value = true;
         scheduleOnRN(onDismiss);
-      } else {
+      }
+    })
+    .onFinalize(() => {
+      // 无论是未达阈值松手还是被系统手势/通知中途取消,未提交关闭时都必须弹回原位,绝不卡在右缘
+      if (!didCommitClose.value && offset.value > 0) {
         offset.value = withTiming(0, { duration: 200, easing: PUSH_EASING });
       }
     });
 
   const pageStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: offset.value }],
-    shadowOpacity: interpolate(offset.value, [0, width], [0.12, 0]),
-  }));
+    shadowOpacity: interpolate(offset.value, [0, width], [0.12, 0], 'clamp'),
+  }), [width]);
   const dimStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(offset.value, [0, width], [0.12, 0]),
-  }));
+    opacity: interpolate(offset.value, [0, width], [0.12, 0], 'clamp'),
+  }), [width]);
 
   const page = shown ?? lastItemRef.current;
   if (!mounted || !page) return null;
 
   return (
-    <View style={StyleSheet.absoluteFill} pointerEvents={shown ? 'auto' : 'none'}>
+    <View style={StyleSheet.absoluteFill} pointerEvents={isShown ? 'auto' : 'none'}>
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.dim, dimStyle]} />
       <GestureDetector gesture={edgeSwipe}>
         <Animated.View style={[styles.fill, styles.pageShadow, pageStyle]}>

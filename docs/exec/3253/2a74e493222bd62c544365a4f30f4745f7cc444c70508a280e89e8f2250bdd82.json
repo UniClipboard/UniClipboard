@@ -1,0 +1,13 @@
+{
+  "issue": 3253,
+  "gate": 2,
+  "head": "b6866e4fa7c688e246cec78b77b17732d97715b3",
+  "base": "68c391cbf081ee450b3a5ba87b6274514b3db109",
+  "result": "passed",
+  "time": "2026-12-16T09:07:00Z",
+  "environment": "UniClipboard/UniClipboard PR 3285; local dry run and GitHub Actions",
+  "harness": "Product dispatch E2E, package_channel COPR preview, negative replay, docscheck, PR preflight, hosted packaging checks",
+  "execution": "Only reviewed Stable 49728111263 attempt 1. Verified both RPMs with publish=false; 10 successful jobs cover 22 files. Dispatch 25/25; preview and negative cases 25/25. Default Stable and Alpha previews passed. PR checks 49756957198: 7 passed, 12 skipped. Packaging 49756957057: 8 passed. Docs preflight passed with 3 existing warnings. Docs site unaffected. No Go or runtime changes. L3. Official COPR publication and post-publication tests NOT_RUN.",
+  "first_failure": "49747036823 rejected independent source; 49726288705 missing ps and Windows removal timeout; replacements 49726789973 and 49727270546 verified.",
+  "audit_manifest_sha256": "bec0df81ec29fc4777bc4d8ec9e73e32a5271196e01e149aca8929c21070f451"
+}

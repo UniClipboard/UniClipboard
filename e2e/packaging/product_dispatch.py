@@ -118,7 +118,7 @@ def gh(args):
         paginated = args[1:3] == ["--paginate", "--slurp"]
         route = args[-1] if paginated else args[1]
         route = route.removeprefix("https://api.github.com/").removeprefix("/")
-        attempts = f"{PREFIX}/actions/runs/{RUN_ID}/attempts/"
+        attempts = f"{PREFIX}/actions/runs/{scenario.get('run_id', RUN_ID)}/attempts/"
         if route.startswith(attempts):
             attempt, separator, resource = route.removeprefix(attempts).partition("/")
             if attempt not in {"1", "2"}:
@@ -132,6 +132,9 @@ def gh(args):
                 result = [{"total_count": len(jobs), "jobs": jobs}]
             elif not separator and args[2:] == ["--method", "GET"]:
                 result = {
+                    "id": int(scenario.get("run_id", RUN_ID)),
+                    "run_attempt": int(attempt),
+                    "repository": {"full_name": REPO},
                     "path": ".github/workflows/release-cli.yml@main",
                     "event": "workflow_dispatch",
                     "head_repository": {"full_name": REPO},
@@ -371,6 +374,49 @@ def main():
             )
             results.append(
                 dict(case=name, passed=passed, output=value, stderr=result.stderr)
+            )
+        # A reviewed run ID alone must never grant publication authority.
+        hotfix = "49728111263"
+        for operation, channel, run_id, attempt, error in (
+            ("prepare", "copr", RUN_ID, "1", "default branch"),
+            ("prepare", "copr", hotfix, "2", "unreviewed COPR hotfix attempt"),
+            ("prepare", "copr", hotfix, "1", "untrusted COPR hotfix run"),
+            ("prepare", "snap", hotfix, "1", "default branch"),
+            ("select", "copr", hotfix, "1", "default branch"),
+        ):
+            save(
+                work / "scenario.json",
+                dict(run_id=run_id, branch="topic", jobs=[desktop]),
+            )
+            rejected = work / "rejected.env"
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(ROOT / "tools/release/package_channel.py"),
+                    operation,
+                    "--run-id",
+                    run_id,
+                    "--attempt",
+                    attempt,
+                    "--channel",
+                    channel,
+                    "--github-output",
+                    str(rejected),
+                ],
+                env=env,
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
+            results.append(
+                dict(
+                    case=f"reject {operation} {channel} {run_id}/{attempt} on topic",
+                    passed=result.returncode != 0
+                    and error in result.stderr
+                    and not rejected.exists(),
+                    stderr=result.stderr,
+                )
             )
         # A publish request on a verified Alpha promotion may render a Windows
         # package, but must not authorize a Community Repository push.

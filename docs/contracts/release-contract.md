@@ -38,6 +38,10 @@ Joint Stable pins the highest accepted Desktop Alpha build for the requested ver
 
 After verified Desktop promotion on the repository default branch, dispatch Desktop package channels. Bind each dispatch and manual retry to the canonical release run and attempt. Resolve the successful Desktop job and the attempt in which it produced its receipt. Require the published Desktop tag to match the catalogue source commit. Require GitHub's asset digest and download bytes to match the catalogue for each selected package.
 
+For manual COPR preparation only, accept independent Stable delivery [49728111263, attempt 1](https://github.com/UniClipboard/UniClipboard/actions/runs/49728111263/attempts/1) for `desktop/v2.5.2-build.1` at `6e8d79cabbcc42341d42a7ecab176f19248ab399`. Require the reviewed repository, workflow revision, branch, event, verification and delivery jobs. Pin both the catalogue and the Stable acceptance receipt by SHA-256 in the trusted checkout. Check the published CLI manifest digest and every catalogued asset. Match each file to a successful native job from attempt 1 of run 49726288705, 49726789973 (RPM) or 49727270546 (Windows ARM64). The first run failed overall. Its failed jobs cannot count as acceptance.
+
+Require the current Stable identity and updater hashes even for this preview. Recheck Stable before submission from the default branch. Reject any other independent run or attempt. Keep automatic dispatch, Alpha and all other destinations on the default-branch path. New independent deliveries require separate review of the source, workflow, published bytes and native reports.
+
 The Homebrew Tap Cask follows Desktop promotion. The Homebrew Tap Formula follows the joint run's CLI publication job and its receipt. It verifies the released CLI build tag and the exact manifest and two macOS archive hashes. Before updating the Formula for Stable, verify that npm still selects that build. The Cask and Formula update separate files in the Tap.
 
 Alpha dispatches prepare preview packages. COPR may publish to its separate Alpha project after rechecking the current Alpha feed.

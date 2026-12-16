@@ -232,6 +232,7 @@ internal object UnicEngineHost {
     if (BackgroundSyncPrefs.clipboardAccessMethod(app) == ClipboardAccessMethod.SHIZUKU) {
       shizuku(app)
     }
+    SmsCodeReceiver.registerDynamic(app)
     return app
   }
 

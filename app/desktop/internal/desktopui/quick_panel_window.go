@@ -59,7 +59,6 @@ type qpSatelliteSizeKey struct {
 	multiCount      int
 	multiCanMerge   bool
 	multiReason     string
-	multiPreview    string
 	entryID         string
 	entryKind       string
 	entryAge        string
@@ -93,13 +92,7 @@ func (p *quickPanelState) satelliteSizeKey() qpSatelliteSizeKey {
 		items := p.multiSelectedEntries()
 		key.multiCount = len(items)
 		if len(items) > 0 {
-			canMerge, reason := p.mergeEligibility()
-			key.multiCanMerge = canMerge
-			if canMerge {
-				key.multiPreview = p.mergedPreviewText()
-			} else {
-				key.multiReason = reason
-			}
+			key.multiCanMerge, key.multiReason = p.mergeEligibility()
 		}
 		return key
 	}
@@ -257,19 +250,16 @@ func (p *quickPanelState) multiSatelliteHeight(width int, textScale float32, min
 	rowH := max(float32(32), 20*textScale+12)
 	queueH := float32(20) + float32(len(items))*rowH + float32(max(0, len(items)-1))*4
 
-	bodyW := max(float32(1), float32(width)-2*qpSatelliteBorder-28-22)
 	chipAreaW := max(float32(1), float32(width)-2*qpSatelliteBorder-28)
 	sepRows := p.measureSeparatorChipRows(chipAreaW, textScale)
 	chipRowH := max(float32(24), 24*textScale)
 	chipsH := float32(sepRows)*chipRowH + float32(max(0, sepRows-1))*4
-	var boxContentH float32
-	if canMerge, reason := p.mergeEligibility(); canMerge {
-		maxPreviewH := 4 * max(float32(17), 12*textScale*1.45)
-		boxContentH = min(maxPreviewH, p.measureTextHeight(bodyW, p.mergedPreviewText(), "", 12*textScale, 0, maxPreviewH))
-	} else {
-		boxContentH = p.measureTextHeight(bodyW, p.tr(reason), "", 12*textScale, 0, float32(maxHeight))
+	boxH := mergePreviewHeight(textScale)
+	if canMerge, reason := p.mergeEligibility(); !canMerge {
+		bodyW := max(float32(1), float32(width)-2*qpSatelliteBorder-28-22)
+		boxH = p.measureTextHeight(bodyW, p.tr(reason), "", 12*textScale, 0, float32(maxHeight)) + 18
 	}
-	footerH := float32(23) + max(float32(18), 18*textScale) + 7 + chipsH + 7 + boxContentH + 18 + actionBarH
+	footerH := float32(23) + max(float32(18), 18*textScale) + 7 + chipsH + 7 + boxH + actionBarH
 	total := float32(2*qpSatelliteBorder) + headerH + queueH + footerH
 	return max(minHeight, min(maxHeight, int(math.Ceil(float64(total)))))
 }

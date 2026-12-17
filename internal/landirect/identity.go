@@ -35,6 +35,7 @@ type PeerConn struct {
 	net.Conn
 	Key        []byte
 	Transcript [32]byte
+	Expires    time.Time
 }
 
 func NewPeerEndpoint(local *identity.Identity) (*PeerEndpoint, error) {
@@ -138,7 +139,11 @@ func (e *PeerEndpoint) prove(c net.Conn, access PeerAccess, server bool) (*PeerC
 			return nil, ErrUnreachable
 		}
 		_ = c.SetDeadline(time.Time{})
-		return &PeerConn{c, append([]byte(nil), key...), t}, nil
+		expires := e.ep.expires
+		if state.PeerCertificates[0].NotAfter.Before(expires) {
+			expires = state.PeerCertificates[0].NotAfter
+		}
+		return &PeerConn{c, append([]byte(nil), key...), t, expires}, nil
 	}
 	return nil, ErrUnreachable
 }

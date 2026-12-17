@@ -232,3 +232,7 @@ under the commit and plugin change locks. Engine keeps the
 provider group context private and creates a channel after confirmation. An
 external backend resolves its private group to the local channel before
 transferring clipboard content. See the [sync backend contract](../contracts/sync-backend-contract.md#provider-pairing-and-group-resolution).
+
+### LAN session lifetime
+
+A scoped vote belongs to the active device and binding snapshot. On receipt of both selections, the device service stores only the mutually selected paths. The independent LAN path uses the authorization transcript as its private remote context. A reconnect verifies the peer key and readiness on a new TLS connection. Each approved clip stream rechecks the binding ID and combined trust revision. Pausing, removing or replacing the path invalidates the previous grant. Removing the independent LAN path does not tear down Relay. The isolated transport tests use explicit endpoint hints and the phase 2 SQLite receiver. Automatic discovery and production scheduling are separate work.

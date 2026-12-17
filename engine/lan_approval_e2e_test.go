@@ -58,13 +58,13 @@ func TestLANBilateralApprovalEndToEnd(t *testing.T) {
 				}
 				return landirect.PeerAccess{PairUntil: time.Now().Add(time.Minute)}
 			}
-			right.Serve(func() landirect.PeerAccess { return access(a) }, func(c *landirect.PeerConn) { results <- b.e.dev.NegotiateLAN(ctx, c, false) })
+			right.Serve(func() landirect.PeerAccess { return access(a) }, func(c *landirect.PeerConn) { _, e := b.e.dev.NegotiateLAN(ctx, c, false); results <- e })
 			conn, err := left.Dial(ctx, right.Addrs(), access(b))
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer func() { _ = conn.Close() }()
-			go func() { results <- a.e.dev.NegotiateLAN(ctx, conn, true) }()
+			go func() { _, e := a.e.dev.NegotiateLAN(ctx, conn, true); results <- e }()
 			review := func(n, other node, includeLAN, includeOther bool) api.LANDecision {
 				var d api.Device
 				eventually(t, "live LAN request", func() bool { d, _ = listedDevice(n, other); return d.LANRequestID != "" })

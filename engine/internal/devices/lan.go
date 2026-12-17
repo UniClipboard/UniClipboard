@@ -67,7 +67,7 @@ func (s *Service) DecideLAN(req api.LANDecision) error {
 			return StoreError(err)
 		}
 		bit := store.LANSelectionBit(b.InstanceID)
-		if b.DeviceID != a.ID || b.State != store.BindingPending || b.Revision != v.ExpectedRevision || (b.InstanceID == store.LANInstance && (b.ID != r.binding.ID || b.Revision != r.binding.Revision)) || bit == 0 || mask&bit != 0 {
+		if b.DeviceID != a.ID || (b.State != store.BindingPending && b.InstanceID != store.LANInstance) || b.Revision != v.ExpectedRevision || (b.InstanceID == store.LANInstance && (b.ID != r.binding.ID || b.Revision != r.binding.Revision)) || bit == 0 || mask&bit != 0 {
 			return fault.New(api.CodeConflict, "binding changed")
 		}
 		selected = append(selected, b)
@@ -120,7 +120,7 @@ func (s *Service) beginLAN(ctx context.Context, c *landirect.PeerConn, outgoing 
 // NegotiateLAN runs on an authenticated socket before allowing clip streams.
 // Both votes precede either local write. A lost second commit leaves no
 // matching readiness and therefore no usable session.
-func (s *Service) NegotiateLAN(ctx context.Context, c *landirect.PeerConn, outgoing bool) (err error) {
+func (s *Service) NegotiateLAN(ctx context.Context, c *landirect.PeerConn, outgoing bool) (session *LANSession, err error) {
 	defer func() {
 		if err != nil {
 			_ = c.Close()
@@ -128,7 +128,7 @@ func (s *Service) NegotiateLAN(ctx context.Context, c *landirect.PeerConn, outgo
 	}()
 	r, live, err := s.beginLAN(ctx, c, outgoing)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	id := r.device.ID
 	_ = c.SetDeadline(r.until)
@@ -147,7 +147,7 @@ func (s *Service) NegotiateLAN(ctx context.Context, c *landirect.PeerConn, outgo
 	s.hooks.OnDeviceChanged(id)
 	selected, common, err := r.exchange(live, c)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	s.mu.Lock()
 	s.lanMu.Lock()
@@ -165,11 +165,11 @@ func (s *Service) NegotiateLAN(ctx context.Context, c *landirect.PeerConn, outgo
 	s.lanMu.Unlock()
 	s.mu.Unlock()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	s.hooks.SyncPeerStates()
 	if common&1 == 0 {
-		return landirect.ErrUnreachable
+		return nil, landirect.ErrUnreachable
 	}
 	return s.LANReady(c, outgoing)
 }
@@ -207,13 +207,30 @@ func (r *lanRequest) exchange(ctx context.Context, c *landirect.PeerConn) ([]sto
 	return nil, 0, landirect.ErrUnreachable
 }
 
+// LANSession is issued only after bilateral readiness. Its grant cannot
+// follow a later pause, removal or reauthorization on the same device.
+type LANSession struct {
+	service  *Service
+	binding  store.Binding
+	revision uint64
+	conn     *landirect.PeerConn
+	incoming bool
+}
+
+func (l *LANSession) Socket() (*landirect.PeerConn, bool) { return l.conn, l.incoming }
+func (l *LANSession) Binding() (string, uint64)           { return l.binding.ID, l.revision }
+func (l *LANSession) Current() bool {
+	b, rev, ok := TrustedBinding(l.service.st, l.binding.DeviceID, store.LANInstance)
+	return ok && time.Now().Before(l.conn.Expires) && b.ID == l.binding.ID && rev == l.revision && b.SyncEnabled
+}
+
 // LANReady requires current independent permission on both sides. The stored
 // identifier is never transmitted. Bind each confirmation to role and proof.
-func (s *Service) LANReady(c *landirect.PeerConn, outgoing bool) error {
+func (s *Service) LANReady(c *landirect.PeerConn, outgoing bool) (*LANSession, error) {
 	id := identity.DeviceID(c.Key)
-	b, err := s.st.InstanceBinding(id, store.LANInstance)
-	if err != nil || b.State != store.BindingAuthorized || !b.SyncEnabled || len(b.RemoteContext) != 32 {
-		return landirect.ErrUnreachable
+	b, rev, ok := TrustedBinding(s.st, id, store.LANInstance)
+	if !ok || !b.SyncEnabled || len(b.RemoteContext) != 32 {
+		return nil, landirect.ErrUnreachable
 	}
 	tag := func(initiator bool) []byte {
 		h := hmac.New(sha256.New, b.RemoteContext)
@@ -228,15 +245,18 @@ func (s *Service) LANReady(c *landirect.PeerConn, outgoing bool) error {
 	}
 	_ = c.SetDeadline(time.Now().Add(landirect.DialTimeout))
 	if _, err := c.Write(tag(outgoing)); err != nil {
-		return landirect.ErrUnreachable
+		return nil, landirect.ErrUnreachable
 	}
 	var remote [32]byte
 	if _, err := io.ReadFull(c, remote[:]); err != nil || !hmac.Equal(remote[:], tag(!outgoing)) {
-		return landirect.ErrUnreachable
+		return nil, landirect.ErrUnreachable
 	}
-	current, err := s.st.Binding(b.ID)
-	if err != nil || current.AuthRevision != b.AuthRevision || current.State != store.BindingAuthorized || !current.SyncEnabled {
-		return landirect.ErrUnreachable
+	grant := &LANSession{service: s, binding: b, revision: rev, conn: c, incoming: !outgoing}
+	if !grant.Current() {
+		return nil, landirect.ErrUnreachable
 	}
-	return c.SetDeadline(time.Time{})
+	if err := c.SetDeadline(time.Time{}); err != nil {
+		return nil, landirect.ErrUnreachable
+	}
+	return grant, nil
 }

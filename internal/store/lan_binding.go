@@ -59,7 +59,7 @@ func (s *Store) StageLANBinding(bindingID, id string, key []byte, expected int64
 	if err != nil {
 		return Binding{}, err
 	}
-	if b.State != BindingPending {
+	if b.State != BindingPending && (b.State != BindingAuthorized || d.Trust != TrustTrusted || !b.SyncEnabled) {
 		return Binding{}, ErrBindingConflict
 	}
 	return b, tx.Commit()
@@ -96,7 +96,7 @@ func (s *Store) ApproveLANSelection(peer Device, selected []Binding, common byte
 		if err != nil {
 			return err
 		}
-		if current.DeviceID != d.ID || current.InstanceID != b.InstanceID || current.Revision != b.Revision || current.State != BindingPending {
+		if current.DeviceID != d.ID || current.InstanceID != b.InstanceID || current.Revision != b.Revision || (current.State != BindingPending && (current.InstanceID != LANInstance || current.State != BindingAuthorized || !current.SyncEnabled)) {
 			return ErrBindingConflict
 		}
 		if common&bit == 0 {

@@ -315,7 +315,7 @@ func (s *Service) bindingOp(id string, rev int64, step audit.StepType, reconcile
 	if !b.SyncEnabled || !b.Policy.Normalized().Files.AllowsReceive() {
 		s.hooks.StopLANBinding(b.InstanceID, b.DeviceID, b.SyncEnabled, false)
 	}
-	if reconcile {
+	if reconcile && b.InstanceID != store.LANInstance {
 		s.hooks.SyncPeerStates()
 		if !b.SyncEnabled {
 			s.hooks.RevokeRelayPeer(b.DeviceID, false)
@@ -347,7 +347,9 @@ func (s *Service) RemoveBinding(req api.BindingRequest) *fault.Error {
 	}
 	s.obs.RecordDeviceChange(generation, audit.StepBindingRemoved, b.DeviceID, b.ID, b.InstanceID)
 	s.hooks.StopLANBinding(b.InstanceID, b.DeviceID, false, true)
-	s.hooks.RevokeRelayPeer(b.DeviceID, true)
+	if b.InstanceID != store.LANInstance {
+		s.hooks.RevokeRelayPeer(b.DeviceID, true)
+	}
 	s.hooks.SyncPeerStates()
 	s.hooks.OnDeviceChanged(b.DeviceID)
 	return nil

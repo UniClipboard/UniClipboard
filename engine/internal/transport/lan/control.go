@@ -66,7 +66,11 @@ func (t *connections) attach(rt *Listener, peer string, credential candidate, ra
 	}
 	ctx, cancel := context.WithDeadline(rt.ctx, time.UnixMilli(credential.ExpiresAtMS))
 	c := &Conn{owner: t, peer: peer, candidate: credential, ctx: ctx, cancel: cancel, write: make(chan struct{}, 1), incoming: incoming}
-	c.stream = clipstream.NewLANWireStream(raw, rt.endpoint.Protocol())
+	protocol := wire.LANClipProtocol
+	if rt.endpoint != nil {
+		protocol = rt.endpoint.Protocol()
+	}
+	c.stream = clipstream.NewLANWireStream(raw, protocol)
 	if c.stream == nil {
 		cancel()
 		_ = raw.Close()

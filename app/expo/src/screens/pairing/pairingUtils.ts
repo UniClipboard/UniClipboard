@@ -1,4 +1,4 @@
-import { TAILCAT_INSTANCE, type DeviceKind, type DeviceOS, type EngineDevice } from '@/engine/types';
+import { TAILCAT_INSTANCE, type ApprovalScope, type DeviceKind, type DeviceOS, type EngineDevice } from '@/engine/types';
 
 export type DeviceStatusKind = 'connected' | 'paused' | 'connecting' | 'offline' | 'noBinding';
 
@@ -85,22 +85,51 @@ export function deviceApprovalKey(device: EngineDevice): string {
   return `${device.id}@${device.revision}:${pendingBindings}` + (device.lan_request_id ? `:${device.lan_request_id}` : '');
 }
 
-function hasCrossNetworkRequest(device: EngineDevice) {
-  return device.bindings?.some(b => b.instance_id === TAILCAT_INSTANCE && b.state === 'pending');
+export function hasCrossNetworkRequest(device: EngineDevice | null) {
+  return Boolean(device?.bindings?.some((b) => b.instance_id === TAILCAT_INSTANCE && b.state === 'pending'));
 }
 
-export function approvalActions(device: EngineDevice | null) {
+export interface ApprovalScopeOption {
+  scope: ApprovalScope;
+  label: string;
+  hint: string;
+}
+
+export function approvalDefaultScope(device: EngineDevice | null): ApprovalScope | undefined {
+  if (!device || device.lan_request_sent || !device.lan_request_id) return undefined;
+  return hasCrossNetworkRequest(device) ? 'both' : 'lan';
+}
+
+export function approvalScopeOptions(device: EngineDevice | null): readonly ApprovalScopeOption[] | null {
+  if (!device || device.lan_request_sent || !device.lan_request_id || !hasCrossNetworkRequest(device)) {
+    return null;
+  }
+  return [
+    { scope: 'both', label: 'scopeBoth', hint: 'scopeBothHint' },
+    { scope: 'lan', label: 'scopeLanOnly', hint: 'scopeLanOnlyHint' },
+    { scope: 'tailcat', label: 'scopeCrossOnly', hint: 'scopeCrossOnlyHint' },
+  ];
+}
+
+export function approvalScopeSummary(scope: ApprovalScope): { label: string; hint: string } {
+  switch (scope) {
+    case 'lan':
+      return { label: 'scopeLanOnly', hint: 'scopeLanOnlyHint' };
+    case 'tailcat':
+      return { label: 'scopeCrossOnly', hint: 'scopeCrossOnlyHint' };
+    default:
+      return { label: 'scopeBoth', hint: 'scopeBothHint' };
+  }
+}
+
+export function approvalPrimaryAction(device: EngineDevice | null, selectedScope?: ApprovalScope) {
   if (!device || device.lan_request_sent) return null;
   if (!device.lan_request_id) return { scope: undefined, label: 'approve' };
-  if (!hasCrossNetworkRequest(device)) return { scope: 'lan', label: 'allowLan' } as const;
-  return {
-    scope: 'both',
-    label: 'allowBoth',
-    alternatives: [
-      { scope: 'lan', label: 'allowLanOnly' },
-      { scope: 'tailcat', label: 'allowTailcat' },
-    ],
-  } as const;
+  if (!hasCrossNetworkRequest(device)) return { scope: 'lan' as const, label: 'allowLan' };
+  const scope: ApprovalScope = selectedScope ?? 'both';
+  const label =
+    scope === 'lan' ? 'allowLanOnly' : scope === 'tailcat' ? 'allowTailcat' : 'confirmAndConnect';
+  return { scope, label };
 }
 
 export function approvalTitle(device: EngineDevice | null) {

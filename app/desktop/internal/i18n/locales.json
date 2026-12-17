@@ -1,10 +1,66 @@
 {
-  "只允许一种方式": {
-    "en": "Allow only one method",
-    "ja": "どちらか一方だけ許可",
-    "pt-BR": "Permitir apenas uma opção",
-    "ru": "Разрешить только один способ",
-    "de": "Nur eine Methode erlauben"
+  "同步方式：": {
+    "en": "Sync method:",
+    "ja": "同期方法：",
+    "pt-BR": "Método de sincronização:",
+    "ru": "Способ синхронизации:",
+    "de": "Synchronisierungsmethode:"
+  },
+  "更改": {
+    "en": "Change",
+    "ja": "変更",
+    "pt-BR": "Alterar",
+    "ru": "Изменить",
+    "de": "Ändern"
+  },
+  "确认并连接": {
+    "en": "Confirm & Connect",
+    "ja": "確認して接続",
+    "pt-BR": "Confirmar e conectar",
+    "ru": "Подтвердить и подключить",
+    "de": "Bestätigen und verbinden"
+  },
+  "局域网直连 + 跨网络同步": {
+    "en": "LAN Direct + Cross-network",
+    "ja": "LAN 直接接続 + ネットワーク間同期",
+    "pt-BR": "LAN Direct + Entre redes",
+    "ru": "LAN Direct + Между сетями",
+    "de": "LAN-Direkt + Netzwerkübergreifend"
+  },
+  "仅局域网直连": {
+    "en": "LAN Direct only",
+    "ja": "LAN 直接接続のみ",
+    "pt-BR": "Apenas LAN Direct",
+    "ru": "Только LAN Direct",
+    "de": "Nur LAN-Direktverbindung"
+  },
+  "仅跨网络同步": {
+    "en": "Cross-network sync only",
+    "ja": "ネットワーク間同期のみ",
+    "pt-BR": "Apenas sincronização entre redes",
+    "ru": "Только синхронизация между сетями",
+    "de": "Nur netzwerkübergreifend"
+  },
+  "同网络高速直连，换网络也能继续同步": {
+    "en": "Fast direct sync on the same Wi-Fi, plus cross-network sync",
+    "ja": "同じネットワークでは高速に直接同期し、別ネットワークでも同期を継続",
+    "pt-BR": "Sincronização direta rápida na mesma rede e contínua em redes diferentes",
+    "ru": "Быстрая прямая синхронизация в одной сети и работа в разных сетях",
+    "de": "Direkte Synchronisierung im selben WLAN und über Netzwerke hinweg"
+  },
+  "仅在同一局域网内直接同步": {
+    "en": "Sync directly on the same local network only",
+    "ja": "同じローカルネットワーク内でのみ直接同期",
+    "pt-BR": "Sincronizar diretamente apenas na mesma rede local",
+    "ru": "Прямая синхронизация только в одной локальной сети",
+    "de": "Nur direkt im selben lokalen Netzwerk synchronisieren"
+  },
+  "不使用局域网直连": {
+    "en": "Do not enable LAN Direct",
+    "ja": "LAN 直接接続を使用しない",
+    "pt-BR": "Não ativar a conexão direta pela rede local",
+    "ru": "Не использовать LAN Direct",
+    "de": "Keine LAN-Direktverbindung verwenden"
   },
   "允许这台设备在同一局域网内直接同步吗？": {
     "en": "Allow this device to sync directly on the same local network?",
@@ -26,13 +82,6 @@
     "pt-BR": "Permitir apenas a sincronização entre redes",
     "ru": "Разрешить только синхронизацию между сетями",
     "de": "Nur netzwerkübergreifende Synchronisierung erlauben"
-  },
-  "两种方式都允许": {
-    "en": "Allow both",
-    "ja": "両方を許可",
-    "pt-BR": "Permitir ambas",
-    "ru": "Разрешить оба способа",
-    "de": "Beides erlauben"
   },
   "跨网络同步": {
     "en": "Cross-network sync",

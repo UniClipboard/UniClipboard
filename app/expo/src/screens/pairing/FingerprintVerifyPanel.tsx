@@ -12,6 +12,7 @@ export interface FingerprintVerifyPanelProps {
   fingerprint: string;
   snapshotKey?: string;
   mode?: 'verify' | 'trusted';
+  compactFixedHeight?: boolean;
   surfaceColor?: ColorValue;
   fingerprintTestID?: string;
 }
@@ -24,6 +25,7 @@ export function FingerprintVerifyPanel({
   fingerprint,
   snapshotKey,
   mode = 'verify',
+  compactFixedHeight = false,
   surfaceColor,
   fingerprintTestID = 'devices-approve-fingerprint',
 }: FingerprintVerifyPanelProps) {
@@ -56,6 +58,84 @@ export function FingerprintVerifyPanel({
   const toggleGroup = (idx: number) => {
     setCheckedGroups((prev) => ({ ...prev, [idx]: !prev[idx] }));
   };
+
+  if (compactFixedHeight && mode === 'verify') {
+    return (
+      <View style={[s.fixedContainer, { backgroundColor: boxBg }]}>
+        <View style={[s.segmentedTrack, { backgroundColor: c.surfaceMid }]}>
+          <Pressable
+            onPress={() => setShowHex(false)}
+            style={[s.segmentedBtn, !showHex ? { backgroundColor: c.surfaceLowest } : null]}
+          >
+            <Text style={[s.segmentedText, { color: !showHex ? c.textPrimary : c.textSecondary }]}>
+              {pair('cat.pixelCatTab')}
+            </Text>
+          </Pressable>
+          <Pressable
+            testID="fingerprint-toggle-hex"
+            onPress={() => setShowHex(true)}
+            style={[s.segmentedBtn, showHex ? { backgroundColor: c.surfaceLowest } : null]}
+          >
+            <Text style={[s.segmentedText, { color: showHex ? c.textPrimary : c.textSecondary }]}>
+              {pair('cat.fullFingerprint')}
+            </Text>
+          </Pressable>
+        </View>
+
+        <View style={s.fixedStage}>
+          {!showHex ? (
+            <View style={s.fixedCatWrap}>
+              <FingerprintCatSvg
+                testID="fingerprint-cat-svg"
+                fingerprint={fingerprint}
+                size={88}
+              />
+              <Text style={[s.fixedCaption, { color: c.textSecondary }]} numberOfLines={1}>
+                {pair('cat.verifyPrompt')}
+              </Text>
+            </View>
+          ) : (
+            <View style={s.fixedHexWrap}>
+              <View testID={fingerprintTestID} style={s.hexGrid}>
+                {groups.map((grp, idx) => {
+                  const checked = Boolean(checkedGroups[idx]);
+                  return (
+                    <Pressable
+                      key={`${idx}-${grp}`}
+                      onPress={() => toggleGroup(idx)}
+                      style={[
+                        s.hexCell,
+                        s.fixedHexCell,
+                        {
+                          backgroundColor: checked ? c.successContainer : c.surfaceMid,
+                          borderColor: checked ? c.success : c.separator,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          s.hexCellText,
+                          { color: checked ? c.success : c.textPrimary },
+                        ]}
+                      >
+                        {grp}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              <Pressable onPress={handleCopy} style={s.fixedCopyBtn}>
+                <Copy size={13} color={c.accent as string} />
+                <Text style={[s.toolChipText, { color: c.accent }]}>
+                  {copied ? t('common:action.copied') : t('common:action.copy')}
+                </Text>
+              </Pressable>
+            </View>
+          )}
+        </View>
+      </View>
+    );
+  }
 
   return (
     <View style={[s.container, { backgroundColor: boxBg }]}>
@@ -205,5 +285,58 @@ const s = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     fontVariant: ['tabular-nums'],
+  },
+  fixedContainer: {
+    borderRadius: 16,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    height: 174,
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  segmentedTrack: {
+    flexDirection: 'row',
+    borderRadius: 99,
+    padding: 2,
+    gap: 2,
+  },
+  segmentedBtn: {
+    borderRadius: 99,
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+  },
+  segmentedText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  fixedStage: {
+    flex: 1,
+    width: '100%',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  fixedCatWrap: {
+    alignItems: 'center',
+    gap: 6,
+  },
+  fixedCaption: {
+    fontSize: 12,
+    fontWeight: '500',
+    textAlign: 'center',
+  },
+  fixedHexWrap: {
+    width: '100%',
+    alignItems: 'center',
+    gap: 6,
+  },
+  fixedHexCell: {
+    paddingVertical: 6,
+  },
+  fixedCopyBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingVertical: 2,
+    paddingHorizontal: 8,
   },
 });

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   Button as SwiftUIButton,
   HStack,
@@ -11,6 +12,7 @@ import {
 } from '@expo/ui/swift-ui';
 import {
   background,
+  buttonStyle,
   controlSize,
   cornerRadius,
   disabled,
@@ -20,19 +22,27 @@ import {
   multilineTextAlignment,
   padding,
 } from '@expo/ui/swift-ui/modifiers';
-import { PlatformColor } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { IosBottomSheet, IosSheetForm, IosSheetPage, SheetCircleButton } from '@/components/ui';
 import {
-  iosDestructiveButtonModifiers,
   iosProminentButtonModifiers,
   iosSecondaryButtonModifiers,
 } from '@/components/ui/iosButtonStyles.ios';
+import type { ApprovalScope } from '@/engine/types';
 import { settingsTileColors, statusGreen } from '@/screens/settings/ios/common';
 import { IosFingerprintSection } from '@/screens/ios/devices/IosFingerprintSection';
 import type { PairingApprovalSheetProps } from './PairingApprovalSheet.types';
-import { approvalDescription, approvalActions, approvalTitle, deviceApprovalKey, deviceDisplayName } from './pairingUtils';
+import {
+  approvalDefaultScope,
+  approvalDescription,
+  approvalPrimaryAction,
+  approvalScopeOptions,
+  approvalScopeSummary,
+  approvalTitle,
+  deviceApprovalKey,
+  deviceDisplayName,
+} from './pairingUtils';
 
 /**
  * Global native iOS sheet that pops up automatically whenever a device needs
@@ -53,12 +63,22 @@ export function PairingApprovalSheet({
   const pair = (key: string, values?: Record<string, string>) =>
     t(`settingsSync:pairing.${key}`, values);
 
-  const action = approvalActions(device);
+  const approvalKey = device ? deviceApprovalKey(device) : '';
+  const [scopeOverride, setScopeOverride] = useState<{
+    key: string;
+    scope: ApprovalScope;
+  } | null>(null);
+  const defaultScope = approvalDefaultScope(device);
+  const selectedScope =
+    scopeOverride && scopeOverride.key === approvalKey ? scopeOverride.scope : defaultScope;
+  const scopeOptions = approvalScopeOptions(device);
+  const action = approvalPrimaryAction(device, selectedScope);
   const canReject = Boolean(device && (device.trust === 'pending' || device.lan_request_id));
   const displayName = device ? deviceDisplayName(device) : peerName;
 
-  const showFingerprint = device && !device.lan_request_sent &&
-    (!device.lan_request_id || device.trust !== 'trusted');
+  const showFingerprint = Boolean(
+    device && !device.lan_request_sent && (!device.lan_request_id || device.trust !== 'trusted'),
+  );
   const sheetTitle =
     phase === 'connected'
       ? pair('connectedSheetTitle')
@@ -71,7 +91,7 @@ export function PairingApprovalSheet({
       standalone
       visible={visible}
       onDismiss={onDismiss}
-      detents={device?.lan_request_id && showFingerprint ? ['large'] : [{ fraction: 0.68 }, 'large']}
+      detents={showFingerprint ? [{ fraction: 0.72 }] : [{ fraction: 0.54 }]}
       interactiveDismissDisabled={busy}
     >
       {visible ? (
@@ -125,9 +145,50 @@ export function PairingApprovalSheet({
                   <IosFingerprintSection
                     fingerprint={device.fingerprint}
                     deviceID={device.id}
-                    snapshotKey={deviceApprovalKey(device)}
+                    snapshotKey={approvalKey}
+                    fixedStage
                     footerText={pair('approveHint')}
                   />
+                ) : null}
+
+                {scopeOptions && selectedScope ? (
+                  <Section>
+                    <HStack
+                      spacing={12}
+                      alignment="center"
+                      modifiers={[frame({ maxWidth: Infinity })]}
+                    >
+                      <VStack alignment="leading" spacing={2}>
+                        <SwiftUIText modifiers={[font({ size: 14, weight: 'semibold' })]}>
+                          {pair(approvalScopeSummary(selectedScope).label)}
+                        </SwiftUIText>
+                        <SwiftUIText
+                          modifiers={[font({ size: 12 }), foregroundStyle('secondary')]}
+                        >
+                          {pair(approvalScopeSummary(selectedScope).hint)}
+                        </SwiftUIText>
+                      </VStack>
+                      <Spacer />
+                      <Menu
+                        key={approvalKey}
+                        testID="devices-approve-options"
+                        label={pair('changeMethod')}
+                        systemImage="chevron.down"
+                        modifiers={[disabled(busy)]}
+                      >
+                        {scopeOptions.map(({ scope, label }) => (
+                          <SwiftUIButton
+                            key={scope}
+                            testID={'devices-approve-option-' + scope}
+                            systemImage={selectedScope === scope ? 'checkmark' : undefined}
+                            onPress={() => setScopeOverride({ key: approvalKey, scope })}
+                          >
+                            <SwiftUIText>{pair(label)}</SwiftUIText>
+                          </SwiftUIButton>
+                        ))}
+                      </Menu>
+                    </HStack>
+                  </Section>
                 ) : null}
 
                 {errorMessage ? (
@@ -141,10 +202,12 @@ export function PairingApprovalSheet({
                 ) : null}
               </IosSheetForm>
 
-              <VStack spacing={10} modifiers={[padding({ horizontal: 20, top: 8, bottom: 20 })]}>
+              <VStack spacing={8} modifiers={[padding({ horizontal: 20, top: 8, bottom: 20 })]}>
                 {action ? (
                   <SwiftUIButton
-                    testID={action.scope ? 'devices-approve-' + action.scope : 'devices-approve-confirm'}
+                    testID={
+                      action.scope ? 'devices-approve-' + action.scope : 'devices-approve-confirm'
+                    }
                     onPress={() => onApprove(action.scope)}
                     modifiers={[
                       ...iosProminentButtonModifiers(undefined, { fullWidth: true }),
@@ -162,64 +225,37 @@ export function PairingApprovalSheet({
                     </HStack>
                   </SwiftUIButton>
                 ) : null}
-                {action?.scope === 'both' ? (
-                  <Menu
-                    key={deviceApprovalKey(device)}
-                    testID="devices-approve-options"
-                    label={pair('allowOne')}
-                    systemImage="chevron.down"
-                    modifiers={[
-                      ...iosSecondaryButtonModifiers({ fullWidth: true }),
-                      controlSize('large'),
-                      disabled(busy),
-                    ]}
-                  >
-                    {action.alternatives.map(({ scope, label }) => (
-                      <SwiftUIButton
-                        key={scope}
-                        testID={'devices-approve-' + scope}
-                        onPress={() => onApprove(scope)}
-                      >
-                        <SwiftUIText>{pair(label)}</SwiftUIText>
-                      </SwiftUIButton>
-                    ))}
-                  </Menu>
-                ) : null}
                 {canReject ? (
                   <SwiftUIButton
                     testID="devices-approve-reject"
                     onPress={onReject}
                     modifiers={[
-                      ...iosDestructiveButtonModifiers({ fullWidth: true }),
-                      controlSize('large'),
+                      buttonStyle('plain'),
+                      foregroundStyle(settingsTileColors.red),
+                      frame({ maxWidth: Infinity }),
+                      padding({ vertical: 8 }),
                       disabled(busy),
                     ]}
                   >
-                    <HStack modifiers={[frame({ maxWidth: Infinity })]}>
-                      <Spacer />
-                      <SwiftUIText modifiers={[font({ weight: 'semibold' })]}>
-                        {device.lan_request_sent ? t('common:action.cancel') : pair('reject')}
-                      </SwiftUIText>
-                      <Spacer />
-                    </HStack>
+                    <SwiftUIText modifiers={[font({ size: 15, weight: 'medium' })]}>
+                      {device.lan_request_sent ? t('common:action.cancel') : pair('reject')}
+                    </SwiftUIText>
                   </SwiftUIButton>
                 ) : (
                   <SwiftUIButton
                     testID="devices-approve-cancel"
                     onPress={onDismiss}
                     modifiers={[
-                      ...iosSecondaryButtonModifiers({ fullWidth: true }),
-                      controlSize('large'),
+                      buttonStyle('plain'),
+                      foregroundStyle('secondary'),
+                      frame({ maxWidth: Infinity }),
+                      padding({ vertical: 8 }),
                       disabled(busy),
                     ]}
                   >
-                    <HStack modifiers={[frame({ maxWidth: Infinity })]}>
-                      <Spacer />
-                      <SwiftUIText modifiers={[font({ weight: 'semibold' })]}>
-                        {pair('later')}
-                      </SwiftUIText>
-                      <Spacer />
-                    </HStack>
+                    <SwiftUIText modifiers={[font({ size: 15, weight: 'medium' })]}>
+                      {pair('later')}
+                    </SwiftUIText>
                   </SwiftUIButton>
                 )}
               </VStack>

@@ -163,6 +163,23 @@ func deviceOutlineDangerButton(k desktopkit.Kit, label string, disabled bool) ui
 	return btn
 }
 
+func deviceQuietDangerButton(k desktopkit.Kit, label string, disabled bool) ui.Element {
+	bg, fg, _ := statusPillColors(k, desktopkit.StatusCritical)
+
+	btn := ui.ButtonBase().Label(label).Disabled(disabled).Group().
+		Style(style.Height(32), style.Padding(0, 12), style.Radius(8), style.Gap(6), style.Justify(style.Center), style.Align(style.Center), style.NoShrink(true)).
+		FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(1)
+
+	if !disabled {
+		btn.Style(style.Hover(style.Background(bg)))
+	}
+	btn.Children(func() {
+		k.Text(label, desktopkit.TextProps{Role: desktopkit.RoleCallout, Tone: desktopkit.ToneSecondary}).
+			Key("lbl").Style(style.SingleLine(true), style.GroupHover(style.TextColor(fg)))
+	})
+	return btn
+}
+
 func deviceApproveButton(k desktopkit.Kit, label string, disabled bool) ui.Element {
 	bg := style.RGB(0x3e, 0x8e, 0x22)
 	if k.Dark {
@@ -2492,6 +2509,198 @@ func deviceCountdown(expiry time.Time) *ui.Signal[int] {
 	return remaining
 }
 
+const (
+	lanScopeBoth    = "both"
+	lanScopeLAN     = "lan"
+	lanScopeTailcat = "tailcat"
+)
+
+func (d *viewState) lanSelectedScope(reqID string, both bool) string {
+	if !both {
+		return lanScopeLAN
+	}
+	if d.lanScopeReqID == reqID {
+		switch d.lanScope {
+		case lanScopeLAN, lanScopeTailcat:
+			return d.lanScope
+		}
+	}
+	return lanScopeBoth
+}
+
+func (d *viewState) lanScopeSummary(scope string) string {
+	switch scope {
+	case lanScopeLAN:
+		return d.tr("仅局域网直连")
+	case lanScopeTailcat:
+		return d.tr("仅跨网络同步")
+	default:
+		return d.tr("局域网直连 + 跨网络同步")
+	}
+}
+
+func (d *viewState) lanApproveLabel(scope string, both bool) string {
+	if !both {
+		return d.tr("允许局域网直连")
+	}
+	switch scope {
+	case lanScopeLAN:
+		return d.tr("仅允许局域网直连")
+	case lanScopeTailcat:
+		return d.tr("仅允许跨网络同步")
+	default:
+		return d.tr("确认并连接")
+	}
+}
+
+func (d *viewState) lanScopeMenu(k desktopkit.Kit, reqID, scope string, busy bool) {
+	k.Menu(desktopkit.MenuProps{
+		Label:   d.tr("更改"),
+		Variant: desktopkit.Link,
+		Size:    desktopkit.SizeSmall,
+		Icon:    desktopkit.IconChevronDown,
+		Items: []desktopkit.MenuEntry{
+			{
+				ID:       lanScopeBoth,
+				Label:    d.tr("局域网直连 + 跨网络同步"),
+				Subtitle: d.tr("同网络高速直连，换网络也能继续同步"),
+				Checked:  scope == lanScopeBoth,
+				Disabled: busy,
+			},
+			{
+				ID:       lanScopeLAN,
+				Label:    d.tr("仅局域网直连"),
+				Subtitle: d.tr("仅在同一局域网内直接同步"),
+				Checked:  scope == lanScopeLAN,
+				Disabled: busy,
+			},
+			{
+				ID:       lanScopeTailcat,
+				Label:    d.tr("仅跨网络同步"),
+				Subtitle: d.tr("不使用局域网直连"),
+				Checked:  scope == lanScopeTailcat,
+				Disabled: busy,
+			},
+		},
+		OnChoose: func(id string) {
+			if id != lanScopeBoth && id != lanScopeLAN && id != lanScopeTailcat {
+				return
+			}
+			defer d.publishView()
+			d.lanScopeReqID = reqID
+			d.lanScope = id
+		},
+	}).Key("lan-scope-menu:" + reqID + ":" + d.language).Disabled(busy)
+}
+
+func (d *viewState) lanApprovalWaiting(k desktopkit.Kit, p pendingDevice, snapshot api.PendingPeer, busy bool, submit func(api.Approval, string)) {
+	ui.Row().Key("lan-waiting").Style(style.Wrap(true), style.Gap(12), style.Align(style.Center)).Children(func() {
+		ui.Column().Key("meta").Style(style.Gap(4), style.Grow(1), style.MinWidth(200)).Children(func() {
+			ui.Row().Key("title-row").Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
+				k.Text(p.name, desktopkit.TextProps{Emphasized: true})
+				if snapshot.Trusted {
+					d.statusPill(k, d.tr("已信任设备"), desktopkit.StatusPositive)
+				}
+				d.statusPill(k, d.tr("等待对方批准"), desktopkit.StatusInfo)
+			})
+			k.Text(d.tr("已提交授权选择，等待对方批准。"), desktopkit.TextProps{Role: desktopkit.RoleCallout})
+			if snapshot.Trusted && snapshot.HasTailcatPath(engineapi.BindingAuthorized) {
+				k.Text(d.tr("已允许跨网络同步。现有权限保持不变。"), footnote)
+			}
+		})
+		ui.Row().Key("lan-actions").Style(style.Gap(8), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+			deviceQuietDangerButton(k, d.tr("取消"), busy).OnClick(func() {
+				submit(snapshot.LANDecision("cancel", false, false), d.tr("已取消授权请求"))
+			})
+		})
+	})
+}
+
+func (d *viewState) lanApprovalTrustedInline(k desktopkit.Kit, p pendingDevice, snapshot api.PendingPeer, busy bool, submit func(api.Approval, string)) {
+	ui.Row().Key("lan-trusted-inline").Style(style.Wrap(true), style.Gap(12), style.Align(style.Center)).Children(func() {
+		ui.Column().Key("meta").Style(style.Gap(4), style.Grow(1), style.MinWidth(200)).Children(func() {
+			ui.Row().Key("title-row").Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
+				k.Text(d.tr("允许这台设备在同一局域网内直接同步吗？"), desktopkit.TextProps{Emphasized: true})
+				d.statusPill(k, d.tr("已信任设备"), desktopkit.StatusPositive)
+			})
+			sub := p.name
+			if snapshot.HasTailcatPath(engineapi.BindingAuthorized) {
+				sub += " · " + d.tr("已允许跨网络同步。现有权限保持不变。")
+			}
+			k.Text(sub, footnote)
+		})
+		ui.Row().Key("lan-actions").Style(style.Gap(8), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+			deviceQuietDangerButton(k, d.tr("拒绝"), busy).OnClick(func() {
+				submit(snapshot.LANDecision("reject", false, false), d.tr("已拒绝授权请求"))
+			})
+			deviceApproveButton(k, d.tr("允许局域网直连"), busy).OnClick(func() {
+				submit(snapshot.LANDecision("allow", true, false), d.tr("已提交授权选择"))
+			})
+		})
+	})
+}
+
+func (d *viewState) lanApprovalReview(k desktopkit.Kit, p pendingDevice, snapshot api.PendingPeer, both, busy bool, submit func(api.Approval, string)) {
+	scope := d.lanSelectedScope(snapshot.LANRequestID, both)
+	fpState := newFingerprintPanelState()
+
+	ui.Row().Key("lan-head").Style(style.Wrap(true), style.Gap(12), style.Align(style.Center)).Children(func() {
+		ui.Row().Key("left").Style(style.Gap(12), style.Align(style.Center), style.Grow(1), style.MinWidth(200)).Children(func() {
+			d.renderPendingAvatar(k, p, 44)
+			ui.Column().Key("meta").Style(style.Gap(4), style.Grow(1), style.MinWidth(0)).Children(func() {
+				ui.Row().Key("lan-peer").Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
+					ui.Text(p.name).Key("name").Style(style.FontSize(16), style.FontWeight(650), style.TextColor(k.Color("text-primary")), style.SingleLine(true))
+					if snapshot.Trusted {
+						d.statusPill(k, d.tr("已信任设备"), desktopkit.StatusPositive)
+					} else {
+						d.statusPill(k, d.tr("新设备请求加入"), desktopkit.StatusWarning)
+					}
+				})
+				if snapshot.Trusted {
+					k.Text(d.tr("在同一局域网内，设备可以直接同步。允许跨网络同步后，设备在不同网络下也能同步。"), footnote)
+				} else {
+					k.Text(d.tr("批准前，请扫描猫码或核对完整指纹，确认两端完全一致。"), footnote)
+				}
+			})
+		})
+		if !snapshot.Trusted {
+			if _, err := identity.CatFeaturesFromFingerprint(p.fingerprint); err == nil {
+				d.fingerprintModeSwitcher(k, fpState)
+			}
+		}
+	})
+
+	if !snapshot.Trusted {
+		d.fingerprintVisualBody(k, p.fingerprint, true, fpVisualApproval, fpState)
+	}
+
+	ui.Box().Key("lan-sep").Style(style.Height(1), style.Background(k.Color("separator-border")))
+	ui.Row().Key("lan-foot").Style(style.Wrap(true), style.Gap(10), style.Align(style.Center)).Children(func() {
+		ui.Row().Key("lan-scope").Style(style.Wrap(true), style.Gap(6), style.Align(style.Center), style.Grow(1), style.MinWidth(180)).Children(func() {
+			if both {
+				k.Text(d.tr("同步方式："), footnote)
+				k.Text(d.lanScopeSummary(scope), desktopkit.TextProps{Role: desktopkit.RoleCaption, Emphasized: true})
+				d.lanScopeMenu(k, snapshot.LANRequestID, scope, busy)
+			} else {
+				k.Text(d.tr("允许这台设备在同一局域网内直接同步吗？"), footnote)
+			}
+			if snapshot.Trusted && snapshot.HasTailcatPath(engineapi.BindingAuthorized) {
+				k.Text(d.tr("已允许跨网络同步。现有权限保持不变。"), footnote)
+			}
+		})
+		ui.Row().Key("lan-actions").Style(style.Gap(8), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+			deviceQuietDangerButton(k, d.tr("拒绝"), busy).OnClick(func() {
+				submit(snapshot.LANDecision("reject", false, false), d.tr("已拒绝授权请求"))
+			})
+			deviceApproveButton(k, d.lanApproveLabel(scope, both), busy).OnClick(func() {
+				allowLAN := scope == lanScopeBoth || scope == lanScopeLAN
+				allowTC := both && (scope == lanScopeBoth || scope == lanScopeTailcat)
+				submit(snapshot.LANDecision("allow", allowLAN, allowTC), d.tr("已提交授权选择"))
+			})
+		})
+	})
+}
+
 // Capture the displayed request in every callback. A refreshed row must
 // never substitute a newer request or a new binding revision on click.
 func (d *viewState) lanApproval(k desktopkit.Kit, p pendingDevice) bool {
@@ -2503,27 +2712,7 @@ func (d *viewState) lanApproval(k desktopkit.Kit, p pendingDevice) bool {
 		return false
 	}
 	busy := d.live.showBusy()
-	ui.Row().Key("lan-peer").Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
-		k.Text(p.name, desktopkit.TextProps{Emphasized: true})
-		if snapshot.Trusted {
-			d.statusPill(k, d.tr("已信任设备"), desktopkit.StatusPositive)
-		}
-	})
 	both := snapshot.HasTailcatPath(engineapi.BindingPending)
-	if snapshot.LANRequestSent {
-		k.Text(d.tr("已提交授权选择，等待对方批准。"), desktopkit.TextProps{})
-	} else if both {
-		k.Text(d.tr("在同一局域网内，设备可以直接同步。允许跨网络同步后，设备在不同网络下也能同步。"), desktopkit.TextProps{})
-	} else {
-		k.Text(d.tr("允许这台设备在同一局域网内直接同步吗？"), desktopkit.TextProps{})
-	}
-	if snapshot.Trusted && snapshot.HasTailcatPath(engineapi.BindingAuthorized) {
-		k.Text(d.tr("已允许跨网络同步。现有权限保持不变。"), footnote)
-	}
-	if !snapshot.LANRequestSent && !snapshot.Trusted {
-		k.Text(d.tr("批准前，请扫描猫码或核对完整指纹，确认两端完全一致。"), desktopkit.TextProps{})
-		d.fingerprintVisualPanel(k, "lan-"+snapshot.LANRequestID, p.fingerprint, true, fpVisualApproval)
-	}
 	submit := func(a api.Approval, notice string) {
 		defer d.publishView()
 		client := d.live.client
@@ -2534,40 +2723,14 @@ func (d *viewState) lanApproval(k desktopkit.Kit, p pendingDevice) bool {
 			d.toastSuccess(notice, desktopkit.ToastOptions{ID: toastIDLiveMessage})
 		})
 	}
-	ui.Row().Key("lan-actions").Style(style.Wrap(true), style.Gap(8)).Children(func() {
-		action, label, notice := "reject", d.tr("拒绝"), d.tr("已拒绝授权请求")
-		if snapshot.LANRequestSent {
-			action, label, notice = "cancel", d.tr("取消"), d.tr("已取消授权请求")
-		}
-		deviceOutlineDangerButton(k, label, busy).OnClick(func() { submit(snapshot.LANDecision(action, false, false), notice) })
-		if snapshot.LANRequestSent {
-			return
-		}
-		allow := func(lan, tc bool) {
-			submit(snapshot.LANDecision("allow", lan, tc), d.tr("已提交授权选择"))
-		}
-		if !both {
-			deviceApproveButton(k, d.tr("允许局域网直连"), busy).OnClick(func() { allow(true, false) })
-			return
-		}
-		k.Menu(desktopkit.MenuProps{
-			Label:   d.tr("只允许一种方式"),
-			Variant: desktopkit.Subtle,
-			Icon:    desktopkit.IconChevronDown,
-			Items: []desktopkit.MenuEntry{
-				{ID: "lan", Label: d.tr("仅允许局域网直连"), Disabled: busy},
-				{ID: "tailcat", Label: d.tr("仅允许跨网络同步"), Disabled: busy},
-			},
-			OnChoose: func(id string) {
-				switch id {
-				case "lan":
-					allow(true, false)
-				case "tailcat":
-					allow(false, true)
-				}
-			},
-		}).Disabled(busy)
-		deviceApproveButton(k, d.tr("两种方式都允许"), busy).OnClick(func() { allow(true, true) })
-	})
+	if snapshot.LANRequestSent {
+		d.lanApprovalWaiting(k, p, snapshot, busy, submit)
+		return true
+	}
+	if snapshot.Trusted && !both {
+		d.lanApprovalTrustedInline(k, p, snapshot, busy, submit)
+		return true
+	}
+	d.lanApprovalReview(k, p, snapshot, both, busy, submit)
 	return true
 }

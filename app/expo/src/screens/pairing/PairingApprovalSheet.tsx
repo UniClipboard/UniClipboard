@@ -6,10 +6,20 @@ import { Check, Laptop } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
 
 import { AppBottomSheet, AppButton, AppHost } from '@/components/ui';
+import type { ApprovalScope } from '@/engine/types';
 import { useTheme } from '@/hooks/useTheme';
 import { FingerprintVerifyPanel } from './FingerprintVerifyPanel';
 import type { PairingApprovalSheetProps } from './PairingApprovalSheet.types';
-import { approvalDescription, approvalActions, approvalTitle, deviceApprovalKey, deviceDisplayName } from './pairingUtils';
+import {
+  approvalDefaultScope,
+  approvalDescription,
+  approvalPrimaryAction,
+  approvalScopeOptions,
+  approvalScopeSummary,
+  approvalTitle,
+  deviceApprovalKey,
+  deviceDisplayName,
+} from './pairingUtils';
 
 /**
  * Global M3 bottom sheet that pops up automatically whenever a device needs
@@ -32,10 +42,22 @@ export function PairingApprovalSheet({
   const pair = (key: string, values?: Record<string, string>) =>
     t(`settingsSync:pairing.${key}`, values);
 
+  const approvalKey = device ? deviceApprovalKey(device) : '';
   const [optionsFor, setOptionsFor] = useState<string | null>(null);
-  const action = approvalActions(device);
+  const [scopeOverride, setScopeOverride] = useState<{
+    key: string;
+    scope: ApprovalScope;
+  } | null>(null);
+  const defaultScope = approvalDefaultScope(device);
+  const selectedScope =
+    scopeOverride && scopeOverride.key === approvalKey ? scopeOverride.scope : defaultScope;
+  const scopeOptions = approvalScopeOptions(device);
+  const action = approvalPrimaryAction(device, selectedScope);
   const canReject = Boolean(device && (device.trust === 'pending' || device.lan_request_id));
   const displayName = device ? deviceDisplayName(device) : peerName;
+  const showFingerprint = Boolean(
+    device && !device.lan_request_sent && (!device.lan_request_id || device.trust !== 'trusted'),
+  );
 
   return (
     <AppBottomSheet visible={visible} onDismiss={busy ? () => {} : onDismiss}>
@@ -64,15 +86,64 @@ export function PairingApprovalSheet({
                 </Text>
               </View>
 
-              {!device.lan_request_sent &&
-              (!device.lan_request_id || device.trust !== 'trusted') ? (
+              {showFingerprint ? (
                 <FingerprintVerifyPanel
                   fingerprint={device.fingerprint}
-                  snapshotKey={deviceApprovalKey(device)}
+                  snapshotKey={approvalKey}
+                  compactFixedHeight
                   surfaceColor={c.surfaceLow}
                 />
               ) : null}
             </View>
+
+            {scopeOptions && selectedScope ? (
+              <View style={[s.scopeRow, { backgroundColor: c.surfaceMid }]}>
+                <View style={s.scopeText}>
+                  <Text style={[s.scopeTitle, { color: c.textPrimary }]} numberOfLines={1}>
+                    {pair(approvalScopeSummary(selectedScope).label)}
+                  </Text>
+                  <Text style={[s.scopeHint, { color: c.textSecondary }]} numberOfLines={1}>
+                    {pair(approvalScopeSummary(selectedScope).hint)}
+                  </Text>
+                </View>
+                <AppHost matchContents>
+                  <Box>
+                    <AppButton
+                      testID="devices-approve-options"
+                      title={pair('changeMethod')}
+                      variant="text"
+                      size="regular"
+                      disabled={busy}
+                      onPress={() => setOptionsFor(approvalKey)}
+                    />
+                    <DropdownMenu
+                      expanded={!busy && optionsFor === approvalKey}
+                      onDismissRequest={() => setOptionsFor(null)}
+                    >
+                      <DropdownMenu.Items>
+                        {scopeOptions.map(({ scope, label }) => (
+                          <DropdownMenuItem
+                            key={scope}
+                            enabled={!busy}
+                            modifiers={[testID('devices-approve-option-' + scope)]}
+                            onClick={() => {
+                              setOptionsFor(null);
+                              setScopeOverride({ key: approvalKey, scope });
+                            }}
+                          >
+                            <DropdownMenuItem.Text>
+                              <ComposeText>
+                                {(selectedScope === scope ? '✓ ' : '') + pair(label)}
+                              </ComposeText>
+                            </DropdownMenuItem.Text>
+                          </DropdownMenuItem>
+                        ))}
+                      </DropdownMenu.Items>
+                    </DropdownMenu>
+                  </Box>
+                </AppHost>
+              </View>
+            ) : null}
 
             {errorMessage ? (
               <View style={[s.errorBox, { backgroundColor: c.errorContainer }]}>
@@ -84,7 +155,9 @@ export function PairingApprovalSheet({
               {action ? (
                 <AppHost matchContents={{ vertical: true }}>
                   <AppButton
-                    testID={action.scope ? 'devices-approve-' + action.scope : 'devices-approve-confirm'}
+                    testID={
+                      action.scope ? 'devices-approve-' + action.scope : 'devices-approve-confirm'
+                    }
                     title={pair(action.label)}
                     variant="filled"
                     size="large"
@@ -94,67 +167,35 @@ export function PairingApprovalSheet({
                   />
                 </AppHost>
               ) : null}
-              {action?.scope === 'both' ? (
-                <AppHost matchContents={{ vertical: true }}>
-                  <Box>
+              <View style={s.escapeRow}>
+                {canReject ? (
+                  <View style={s.escapeCell}>
+                    <AppHost matchContents={{ vertical: true }}>
+                      <AppButton
+                        testID="devices-approve-reject"
+                        title={device.lan_request_sent ? t('common:action.cancel') : pair('reject')}
+                        variant="text"
+                        fullWidth
+                        colors={{ contentColor: c.error }}
+                        disabled={busy}
+                        onPress={onReject}
+                      />
+                    </AppHost>
+                  </View>
+                ) : null}
+                <View style={s.escapeCell}>
+                  <AppHost matchContents={{ vertical: true }}>
                     <AppButton
-                      testID="devices-approve-options"
-                      title={pair('allowOne')}
-                      variant="outlined"
-                      size="large"
+                      testID="devices-approve-cancel"
+                      title={pair('later')}
+                      variant="text"
                       fullWidth
                       disabled={busy}
-                      onPress={() => setOptionsFor(deviceApprovalKey(device))}
+                      onPress={onDismiss}
                     />
-                    <DropdownMenu
-                      expanded={!busy && optionsFor === deviceApprovalKey(device)}
-                      onDismissRequest={() => setOptionsFor(null)}
-                    >
-                      <DropdownMenu.Items>
-                        {action.alternatives.map(({ scope, label }) => (
-                          <DropdownMenuItem
-                            key={scope}
-                            enabled={!busy}
-                            modifiers={[testID('devices-approve-' + scope)]}
-                            onClick={() => {
-                              setOptionsFor(null);
-                              onApprove(scope);
-                            }}
-                          >
-                            <DropdownMenuItem.Text>
-                              <ComposeText>{pair(label)}</ComposeText>
-                            </DropdownMenuItem.Text>
-                          </DropdownMenuItem>
-                        ))}
-                      </DropdownMenu.Items>
-                    </DropdownMenu>
-                  </Box>
-                </AppHost>
-              ) : null}
-              {canReject ? (
-                <AppHost matchContents={{ vertical: true }}>
-                  <AppButton
-                    testID="devices-approve-reject"
-                    title={device.lan_request_sent ? t('common:action.cancel') : pair('reject')}
-                    variant="tonal"
-                    size="large"
-                    fullWidth
-                    colors={{ containerColor: c.errorContainer, contentColor: c.error }}
-                    disabled={busy}
-                    onPress={onReject}
-                  />
-                </AppHost>
-              ) : null}
-              <AppHost matchContents={{ vertical: true }}>
-                <AppButton
-                  testID="devices-approve-cancel"
-                  title={pair('later')}
-                  variant="text"
-                  fullWidth
-                  disabled={busy}
-                  onPress={onDismiss}
-                />
-              </AppHost>
+                  </AppHost>
+                </View>
+              </View>
             </View>
           </>
         ) : phase === 'waiting-remote' ? (
@@ -210,8 +251,8 @@ export function PairingApprovalSheet({
 const s = StyleSheet.create({
   body: {
     paddingHorizontal: 20,
-    paddingBottom: 16,
-    gap: 16,
+    paddingBottom: 14,
+    gap: 12,
   },
   headerRow: {
     flexDirection: 'row',
@@ -219,8 +260,8 @@ const s = StyleSheet.create({
     gap: 14,
   },
   badge: {
-    width: 46,
-    height: 46,
+    width: 44,
+    height: 44,
     borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
@@ -230,17 +271,17 @@ const s = StyleSheet.create({
     gap: 2,
   },
   title: {
-    fontSize: 20,
+    fontSize: 19,
     fontWeight: '700',
   },
   subtitle: {
-    fontSize: 14,
-    lineHeight: 20,
+    fontSize: 13.5,
+    lineHeight: 19,
   },
   card: {
-    borderRadius: 20,
-    padding: 16,
-    gap: 12,
+    borderRadius: 18,
+    padding: 14,
+    gap: 10,
   },
   peerRow: {
     flexDirection: 'row',
@@ -257,34 +298,26 @@ const s = StyleSheet.create({
     fontSize: 12,
     fontVariant: ['tabular-nums'],
   },
-  fpContainer: {
-    borderRadius: 14,
-    paddingVertical: 14,
-    paddingHorizontal: 12,
-    alignItems: 'center',
-    gap: 6,
-  },
-  fpLabelRow: {
+  scopeRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    justifyContent: 'space-between',
+    borderRadius: 14,
+    paddingLeft: 14,
+    paddingRight: 6,
+    paddingVertical: 8,
+    gap: 8,
   },
-  fpLabel: {
-    fontSize: 12,
+  scopeText: {
+    flex: 1,
+    gap: 2,
+  },
+  scopeTitle: {
+    fontSize: 13.5,
     fontWeight: '600',
   },
-  fpValue: {
-    fontSize: 18,
-    lineHeight: 28,
-    fontWeight: '700',
-    letterSpacing: 1.4,
-    textAlign: 'center',
-    fontVariant: ['tabular-nums'],
-  },
-  hint: {
-    fontSize: 13,
-    lineHeight: 19,
-    textAlign: 'center',
+  scopeHint: {
+    fontSize: 11.5,
   },
   errorBox: {
     borderRadius: 12,
@@ -296,7 +329,15 @@ const s = StyleSheet.create({
     textAlign: 'center',
   },
   actions: {
+    gap: 4,
+  },
+  escapeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 8,
+  },
+  escapeCell: {
+    flex: 1,
   },
   centerStage: {
     alignItems: 'center',

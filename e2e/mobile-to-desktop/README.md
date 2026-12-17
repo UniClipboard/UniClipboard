@@ -57,7 +57,7 @@ The controller never saves the UI snapshot.
 ## iOS clipboard to Windows Paint
 
 This opt-in case runs alone with a fresh history. It uses the iOS clipboard
-fixture, the real mobile upload and Send To controls, Desktop automatic
+fixture, the mobile Read and Send To controls, Desktop automatic
 receive and a real Paint window. It does not use the history export as Paint
 input. The baseline text and PNG suites are unchanged.
 
@@ -70,7 +70,9 @@ before the test. Leave the desktop unlocked and idle. Do not copy anything
 during the test. Use a new output directory under the macOS home directory.
 
 Build the [iOS Simulator release shell](../../app/expo/e2e/README.md#builds-and-suites)
-from the candidate source. Prepare the mobile runner as above. From the
+from the candidate source with `EXPO_PUBLIC_UNIC_RUNTIME=native` and a clean
+Metro cache. The demo shell has the same bundle identifier but cannot pair
+with Windows. Prepare the mobile runner as above. From the
 repository root, build the existing clipboard fixture and run the case with
 the same VM, bridge and simulator variables as the baseline suite.
 
@@ -94,8 +96,10 @@ python3 e2e/mobile-to-desktop/run.py --pairs ios \
 (cd "$work/results" && shasum -a 256 -c SHA256SUMS)
 ```
 
-The controller creates a synthetic opaque TIFF with randomized dimensions
-and pixels. The Swift fixture checks the bytes on the iOS pasteboard.
+The suite grants the disposable shell Paste from Other Apps through iOS
+Settings before pairing. It checks that the permission sample stays out of
+history. The controller creates a synthetic opaque TIFF with randomized dimensions
+and pixels. The Swift fixture publishes `public.tiff` and checks the bytes on the iOS pasteboard.
 Desktop must retain exactly one original from the paired sender with MIME
 `image/tiff` and a matching SHA-256. The Windows probe requires a new
 clipboard sequence and CF_DIBV5. It opens a white PNG of the expected size,

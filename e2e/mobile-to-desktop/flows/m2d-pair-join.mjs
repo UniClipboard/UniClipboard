@@ -5,16 +5,24 @@ import { createInterface } from "node:readline";
 
 export const title = "Mobile-to-Desktop join, verify full fingerprint and approve";
 
+const fullFingerprint = /^(?:[0-9a-f]{4}\s+){7}[0-9a-f]{4}$/i;
 const fingerprintId = /^(?:.+:id\/)?devices-approve-fingerprint$/;
 
 async function fingerprintDigest(device) {
   // Keep the native snapshot in this session and out of the test report.
   const { nodes } = await device.unstable_raw.client.capture.snapshot({ interactiveOnly: false });
+  if (device.unstable_raw.platform === "ios") {
+    const labels = nodes.filter(node => node.visibleToUser !== false)
+      .map(node => (node.label || node.text || node.value || "").trim())
+      .filter(label => fullFingerprint.test(label));
+    if (labels.length !== 1) throw new Error("Expected one complete iOS fingerprint");
+    return createHash("sha256").update(labels[0].replace(/\s/g, "").toUpperCase()).digest("hex");
+  }
   const roots = nodes.filter(node => fingerprintId.test(node.identifier));
   if (roots.length !== 1) throw new Error("Expected one expanded fingerprint");
   const [root] = roots;
 
-  // iOS uses a multiline label. Android has eight ordered cells, possibly
+  // Android has eight ordered cells, possibly
   // repeating the same group. Prefer child text over its parent's merged label.
   const subtree = new Map([[root.index, root]]);
   const parents = new Set();
@@ -81,13 +89,32 @@ export default async function run(ctx) {
   try {
     const input = id("devices-join-input");
     await input.tap();
-    await input.fill(secrets.get("TICKET"));
-    if (platform === "android") await device.dismissKeyboard();
+    if (platform === "ios") {
+      // The SwiftUI field starts empty. Append to the focused field without
+      // asking XCTest to clear and replace a long ticket in one operation.
+      const ticket = param("TICKET");
+      const client = device.unstable_raw.client;
+      for (let offset = 0; offset < ticket.length; offset += 64) {
+        await client.interactions.type({ text: ticket.slice(offset, offset + 64) });
+      }
+      const { nodes } = await client.capture.snapshot({ interactiveOnly: false });
+      const fields = nodes.filter(node => node.identifier === "devices-join-input");
+      if (fields.length !== 1 || fields[0].value !== ticket) throw new Error("Incomplete pairing input");
+    } else {
+      await input.fill(secrets.get("TICKET"));
+      await device.dismissKeyboard();
+    }
     await id("devices-join-submit").tap();
     await expect(id("devices-approve-confirm")).toBeVisible({ timeout: 45000 });
-    const expand = platform === "ios" ? text(/完整指纹|Full [Ff]ingerprint/) : id("fingerprint-toggle-hex");
-    await expand.tap();
-    await expect(id(fingerprintId)).toBeVisible({ timeout: 10000 });
+    if (platform === "ios") {
+      // The fixed approval bar can cover the bottom row of the SwiftUI form.
+      await ctx.screen.swipe({ from: { x: "50%", y: "67%" }, to: { x: "50%", y: "36%" }, duration: 350 });
+      await text(/^(完整指纹|Full fingerprint)$/i).tap();
+      await expect(text(fullFingerprint)).toBeVisible({ timeout: 10000 });
+    } else {
+      await id("fingerprint-toggle-hex").tap();
+      await expect(id(fingerprintId)).toBeVisible({ timeout: 10000 });
+    }
     await approve(ctx, path);
   } catch {
     // Hide the ticket and pairing UI before the runner captures failure diagnostics.

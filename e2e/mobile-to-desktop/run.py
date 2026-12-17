@@ -471,7 +471,7 @@ def publish_tiff(device, source, case_dir):
     target = docs / "source.tiff"
     shutil.copyfile(source, target)
     capture(["xcrun", "simctl", "launch", "--terminate-running-process", device,
-             CLIPBOARD_APP, "-clipboardImageFile", str(target), "-clipboardImageType", "image/tiff"])
+             CLIPBOARD_APP, "-clipboardImageFile", str(target), "-clipboardImageType", "public.tiff"])
     deadline = time.monotonic() + 20
     while not receipt.exists():
         if time.monotonic() >= deadline:
@@ -480,7 +480,7 @@ def publish_tiff(device, source, case_dir):
     fields = json.loads(receipt.read_text())
     result = {k: fields.get(k) for k in ("requested_type", "source_sha256", "readback_sha256", "change_count")}
     (case_dir / "ios-clipboard.json").write_text(json.dumps(result, indent=2) + "\n")
-    if result["requested_type"] != "image/tiff" or not (
+    if result["requested_type"] != "public.tiff" or not (
         result["source_sha256"] == result["readback_sha256"] == sha256_file(source)
     ):
         raise RuntimeError("iOS clipboard did not preserve TIFF bytes")
@@ -745,6 +745,12 @@ def main():
 
             launch_shell()
             run_flow(pair, device_id, HERE / "flows/m2d-setup.mjs", {}, pair_out / "setup")
+            if fixture:
+                capture(["xcrun", "simctl", "install", device_id, str(fixture.resolve())])
+                fixture_installed = True
+                manifest["artifacts"]["ios_fixture_sha256"] = sha256_tree(fixture)
+                run_flow(pair, device_id, REPO / "app/expo/e2e/flows/live-paste-access.mjs",
+                         {}, pair_out / "paste-access")
             # The setup CLI closes its app session. Restore the launch overrides for pairing.
             launch_shell()
             guest_params = {
@@ -771,10 +777,6 @@ def main():
             mobile_peer_id = approved_peer["id"]
             launch_shell()
 
-            if fixture:
-                capture(["xcrun", "simctl", "install", device_id, str(fixture.resolve())])
-                fixture_installed = True
-                manifest["artifacts"]["ios_fixture_sha256"] = sha256_tree(fixture)
             for case_kind in (("tiff",) if fixture else ("text", "png")):
                 case_id = f"{pair}-{case_kind}"
                 case_dir = pair_out / case_kind

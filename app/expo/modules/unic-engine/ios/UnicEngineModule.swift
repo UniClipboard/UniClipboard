@@ -1299,6 +1299,7 @@ public final class UnicEngineModule: Module {
     for attempt in 0..<maxAttempts {
       try checkForegroundAdmission(generation)
       var newErr: NSError?
+      MobileRegisterLANBrowser(LANBrowserHost())
       if let eng = MobileNewEngine(cfgJSON, &newErr) {
         created = eng
         break

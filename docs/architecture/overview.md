@@ -843,3 +843,12 @@ The fixed visual source is official MIT BoardUI export `ec5c5eb3e29c2441be63b942
 The public package exposes the implemented native controls and caller-owned state described by the [component contract](../contracts/boardui-native-contract.md). Product lists, navigation, search, tags, schema settings and sheets remain explicit application compositions; they do not imply that every free BoardUI item or a Pro template has been ported. The old skin solution and generator are not a fallback.
 
 Canonical Desktop cases exercise the shared renderer with isolated profiles and synthetic data. The separate actual-React replay compares specific component scenes. Their reports distinguish source/build checks, software geometry/color results, production service behavior and native-platform evidence. Native OS keyboard/IME, platform accessibility, compositor/material output, multi-monitor focus/paste and Windows resource behavior require their own executed evidence. User visual approval remains separate. See the [package guide](../../app/desktop/boardui/README.md), [component receipt](../exec/boardui-mygo-implementation.md) and [production migration receipt](../exec/boardui-production-migration.md).
+
+### Isolated mobile LAN discovery
+
+The mobile hosts register passive Android NSD and iOS Bonjour factories through
+`bindings/mobile`. The [browser contract](../contracts/identity-protocol.md#isolated-mobile-browser)
+routes transient observations through `internal/landirect` to the Engine discovery
+link. Registration does not start a browser, advertise a service or prompt for
+permission. Only the Expo test variant with `UNIC_MDNS_E2E=1` declares the
+test Bonjour service. Production does not start this source.

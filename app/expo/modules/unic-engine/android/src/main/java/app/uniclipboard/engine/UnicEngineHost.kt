@@ -604,6 +604,7 @@ internal object UnicEngineHost {
           .put("apply", computeApplyCapability(app)),
       )
     Mobile.registerAndroidNetworkInterfaces(androidNetworkInterfaces)
+    Mobile.registerLANBrowser(LANBrowserHost(app))
     syncAndroidDefaultRoute(app)
     val eng = Mobile.newEngineWithFileResolver(cfg.toString(), AndroidFileDescriptorResolver(app))
     resourceCollector?.onEngineStarted()

@@ -171,3 +171,21 @@ Derive a relationship secret using HMAC-SHA256 keyed by that context over ASCII 
 The initiator sends 64 fixed 32-byte slots with one I tag per relationship at randomized distinct positions and fresh random padding elsewhere. The responder compares against at most 64 relationships and returns one R tag for the unique match. The initiator verifies that response. This bounds the responder to 4096 tag comparisons and hides list length in the offer size. Timing and the fact of a successful match remain observable to an active participant. Then perform both v1 role signatures over the actual v2 hellos and matching keys. Recheck the recognized context against the current binding before bilateral readiness. Recognition alone never authorizes a body.
 
 In the isolated Tailcat scenario, the existing negotiated endpoint callback supplies addresses for one expected peer. Accept only current, authorized announcements. The frame's runtime certificate digest cannot grant permission. Require the expected device proof even when the same address is also observed through mDNS. Stop the source when disabled or unbound. Ordinary session loss can retain a hint until its bounded expiry. Do not replace the deployed endpoint handler outside the isolated fixture.
+
+#### Isolated mobile browser
+
+The host installs an inert factory with `RegisterLANBrowser`. A permitted
+`discovery.Native` run passes one interface name and a fresh sink to
+`Browse`. The sink identifies the network generation. An unavailable browser
+returns no operation or reports `Unavailable`. Neither case requests permission,
+starts an automatic retry, nor changes stored authorizations.
+
+`Found` carries a random 32-hex instance, a literal address, a port, a pairing
+flag and a positive lifetime in seconds. The link limits lifetime to 120 seconds
+and validates the address against the interface prefix. Android NSD does not
+provide record TTL in this adapter and supplies 120 seconds. Bonjour supplies the
+address record TTL. A service loss withdraws that instance within this run only.
+Cancellation invalidates the sink before `Stop` releases the native browse and
+resolution callbacks. A retired callback cannot populate a new generation.
+The host owns permission decisions and must cancel the network generation on
+loss of local unicast permission. Discovery loss alone has no such authority.

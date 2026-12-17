@@ -8,7 +8,21 @@ module.exports = ({ config }) => {
   if (fdroid && (variant !== "production" || platform !== "android")) {
     throw new Error("F-Droid requires production Android configuration");
   }
-  if (variant === "test") return config;
+  if (variant === "test") {
+    if (process.env.UNIC_MDNS_E2E !== "1") return config;
+    const infoPlist = config.ios?.infoPlist ?? {};
+    return {
+      ...config,
+      ios: {
+        ...config.ios,
+        infoPlist: {
+          ...infoPlist,
+          NSLocalNetworkUsageDescription: "Discover nearby devices during a local network test.",
+          NSBonjourServices: [...new Set([...(infoPlist.NSBonjourServices ?? []), "_uniclip._tcp"])],
+        },
+      },
+    };
+  }
   if (variant !== "production") throw new Error("Invalid UNIC_MOBILE_VARIANT");
 
   const python =

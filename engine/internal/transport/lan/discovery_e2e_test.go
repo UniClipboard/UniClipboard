@@ -72,22 +72,58 @@ func discoverFixture(ctx context.Context, t *testing.T, a, b *approvalPeer, acce
 	if len(link.Hints()) != 1 {
 		t.Fatal("withdrawal removed sibling")
 	}
-	c, err := link.Hints()[0].Dial(ctx, a.endpoint, access)
-	if err != nil {
-		t.Fatal(err)
-	}
 	event.Expires = time.Now().Add(-time.Second)
 	second(event)
 	if len(link.Hints()) != 0 {
 		t.Fatal("expired hint survived")
 	}
+	// Supply the only remaining endpoint through a controlled native browser.
+	// Retire the generation before using the authenticated connection.
+	callback := make(chan func(landirect.NativeService), 1)
+	landirect.RegisterNativeBrowser(func(run context.Context, iface string, emit func(landirect.NativeService)) error {
+		if iface != "fixture" {
+			return landirect.ErrEndpointUnavailable
+		}
+		callback <- emit
+		<-run.Done()
+		return run.Err()
+	})
+	defer landirect.RegisterNativeBrowser(nil)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = link.Run(network, discovery.Native{Interface: "fixture"})
+	}()
+	var emit func(landirect.NativeService)
+	select {
+	case emit = <-callback:
+	case <-done:
+		t.Fatal("native browser unavailable")
+	case <-ctx.Done():
+		t.Fatal("native browser timeout")
+	}
+	service := landirect.NativeService{Instance: event.Instance, Address: addr, Lifetime: time.Minute, Pairing: true}
+	emit(service)
+	if len(link.Hints()) != 1 {
+		t.Fatal("native discovery missing")
+	}
+	c, err := link.Hints()[0].Dial(ctx, a.endpoint, access)
+	if err != nil {
+		t.Fatal(err)
+	}
+	emit(landirect.NativeService{Instance: event.Instance, Lost: true})
+	if len(link.Hints()) != 0 {
+		t.Fatal("native withdrawal ignored")
+	}
 	stop()
+	<-done
+	emit(service)
 	event.Expires = time.Now().Add(time.Minute)
 	first(event)
 	if len(link.Hints()) != 0 {
 		t.Fatal("retired network accepted callback")
 	}
-	t.Log("sources=2 stale_selection=blocked conflicting_identity=blocked live_hints_after_setup=0")
+	t.Log("sources=3 native=controlled stale_selection=blocked conflicting_identity=blocked live_hints_after_setup=0")
 	return c
 }
 

@@ -129,11 +129,8 @@ func (e *PeerEndpoint) prove(c net.Conn, access PeerAccess, server bool) (*PeerC
 			}
 		} else {
 			t = peerTranscript(own, other, local, key, a, b, exporter)
-			if _, err := c.Write(e.local.Prove(identity.RoleInitiator, t)); err != nil {
-				return nil, ErrUnreachable
-			}
-			if _, err := io.ReadFull(c, sig[:]); err != nil || identity.VerifyProof(key, identity.RoleResponder, t, sig[:]) != nil {
-				return nil, ErrUnreachable
+			if err := e.proveAsInitiator(c, key, t); err != nil {
+				return nil, err
 			}
 		}
 		if own[2] == 1 && !time.Now().Before(access.PairUntil) {
@@ -147,6 +144,17 @@ func (e *PeerEndpoint) prove(c net.Conn, access PeerAccess, server bool) (*PeerC
 		return &PeerConn{c, append([]byte(nil), key...), t, expires, own[2] == 1}, nil
 	}
 	return nil, ErrUnreachable
+}
+
+func (e *PeerEndpoint) proveAsInitiator(c net.Conn, key []byte, transcript [32]byte) error {
+	if _, err := c.Write(e.local.Prove(identity.RoleInitiator, transcript)); err != nil {
+		return ErrUnreachable
+	}
+	var sig [ed25519.SignatureSize]byte
+	if _, err := io.ReadFull(c, sig[:]); err != nil || identity.VerifyProof(key, identity.RoleResponder, transcript, sig[:]) != nil {
+		return ErrUnreachable
+	}
+	return nil
 }
 
 func isZeroKey(key []byte) bool {

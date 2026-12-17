@@ -240,3 +240,5 @@ A scoped vote belongs to the active device and binding snapshot. On receipt of b
 ### LAN review in hosts
 
 The service, CLI, Desktop and Mobile binding forward a displayed request ID and path revisions to the same Engine decision. The host shows one peer with independent transport choices. An existing connection on another path cannot complete a LAN review. During approval the reader observes cancellation even after a vote. Both sides echo the intersection before committing. If either local write fails, matching readiness still prevents a usable session. Restart requires fresh proof. The explicit endpoint fixture exercises the service without automatic discovery.
+
+A fresh bilateral pairing window can expose a volatile proposal for a revoked key. Until mutual approval the database keeps the tombstone and no LAN path. Removing the device during review cancels the socket. The unchanged plugin handshake may independently reintroduce a pending path when a verified peer reconnects.

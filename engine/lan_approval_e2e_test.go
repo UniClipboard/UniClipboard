@@ -3,6 +3,7 @@ package engine
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"testing"
 	"time"
@@ -16,16 +17,45 @@ func TestLANBilateralApprovalEndToEnd(t *testing.T) {
 	if os.Getenv("UNIC_LAN_E2E") != "1" {
 		t.Skip("needs a LAN interface")
 	}
-	for _, mode := range []string{"fresh", "trusted", "cancel", "stale", "partial", "disjoint", "both"} {
+	for _, mode := range []string{"fresh", "trusted", "crossed", "repair", "unpair", "cancel", "stale", "partial", "disjoint", "both"} {
 		t.Run(mode, func(t *testing.T) {
 			var a, b node
-			if mode == "trusted" {
+			if mode == "trusted" || mode == "repair" {
 				a, b = pairedPair(t, nil)
 			} else {
 				bare := func(o *Options) { o.Plugins = nil }
 				a, b = newContentNode(t, bare), newContentNode(t, bare)
 				start(t, a)
 				start(t, b)
+			}
+			if mode == "repair" {
+				offline := func(n node) node {
+					if err := n.e.Close(bg); err != nil {
+						t.Fatal(err)
+					}
+					e, err := New(bg, Options{DataDir: n.dir})
+					if err != nil {
+						t.Fatal(err)
+					}
+					t.Cleanup(func() { _ = e.Close(bg) })
+					n.e = e
+					start(t, n)
+					return n
+				}
+				a, b = offline(a), offline(b)
+				for _, n := range [][2]node{{a, b}, {b, a}} {
+					peer, ok := listedDevice(n[0], n[1])
+					if !ok || n[0].e.UnpairDevice(bg, api.UnpairDeviceRequest{ID: peer.ID, ExpectedRevision: peer.Revision}) != nil {
+						t.Fatal("unpair failed")
+					}
+				}
+				a, b = offline(a), offline(b)
+				for _, n := range [][2]node{{a, b}, {b, a}} {
+					d, err := n[0].e.st.Device(n[1].e.ident.DeviceID())
+					if err != nil || d.Trust != store.TrustRevoked {
+						t.Fatal("lost tombstone before LAN")
+					}
+				}
 			}
 			if mode == "both" || mode == "partial" || mode == "disjoint" {
 				for _, pair := range [][2]node{{a, b}, {b, a}} {
@@ -65,6 +95,27 @@ func TestLANBilateralApprovalEndToEnd(t *testing.T) {
 			}
 			defer func() { _ = conn.Close() }()
 			go func() { _, e := a.e.dev.NegotiateLAN(ctx, conn, true); results <- e }()
+			if mode == "crossed" {
+				left.Serve(func() landirect.PeerAccess { return access(b) }, func(c *landirect.PeerConn) { _, e := a.e.dev.NegotiateLAN(ctx, c, false); results <- e })
+				reverse, err := right.Dial(ctx, left.Addrs(), access(a))
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() { _ = reverse.Close() }()
+				go func() { _, e := b.e.dev.NegotiateLAN(ctx, reverse, true); results <- e }()
+				// Both ends of the nonpreferred socket finish before the surviving
+				// review. Its callbacks cannot discard the surviving request.
+				for range 2 {
+					select {
+					case err := <-results:
+						if err == nil {
+							t.Fatal("duplicate accepted")
+						}
+					case <-ctx.Done():
+						t.Fatal("crossed requests did not converge")
+					}
+				}
+			}
 			review := func(n, other node, includeLAN, includeOther bool) api.LANDecision {
 				var d api.Device
 				eventually(t, "live LAN request", func() bool { d, _ = listedDevice(n, other); return d.LANRequestID != "" })
@@ -81,6 +132,12 @@ func TestLANBilateralApprovalEndToEnd(t *testing.T) {
 			}
 			ar := review(a, b, true, mode == "partial" || mode == "both")
 			br := review(b, a, mode != "disjoint", mode == "both" || mode == "disjoint")
+			if mode == "repair" {
+				d, e := a.e.st.Device(ar.Approval.ID)
+				if e != nil || d.Trust != store.TrustRevoked {
+					t.Fatal("revived before consent")
+				}
+			}
 			if mode != "trusted" {
 				bad := ar
 				bad.Approval.ExpectedFingerprint = ""
@@ -94,11 +151,28 @@ func TestLANBilateralApprovalEndToEnd(t *testing.T) {
 			if a.e.DecideLAN(ctx, ar) == nil {
 				t.Fatal("duplicate consent")
 			}
-			if p, e := a.e.st.InstanceBinding(ar.Approval.ID, store.LANInstance); e != nil || p.State != store.BindingPending {
+			if p, e := a.e.st.InstanceBinding(ar.Approval.ID, store.LANInstance); (mode == "repair" && !errors.Is(e, store.ErrBindingNotFound)) || (mode != "repair" && (e != nil || p.State != store.BindingPending)) {
 				t.Fatal("unilateral authorization")
 			}
 			if mode == "cancel" {
 				br.Action = "reject"
+			}
+			if mode == "unpair" {
+				if err = a.e.UnpairDevice(ctx, api.UnpairDeviceRequest{ID: ar.Approval.ID, ExpectedRevision: ar.Approval.ExpectedRevision}); err != nil {
+					t.Fatal(err)
+				}
+				select {
+				case e := <-results:
+					if e == nil {
+						t.Fatal("revoked request authorized")
+					}
+				case <-time.After(2 * time.Second):
+					t.Fatal("revoked request still active")
+				}
+				if a.e.DecideLAN(ctx, ar) == nil {
+					t.Fatal("late vote")
+				}
+				return
 			}
 			if mode == "stale" {
 				if _, err = a.e.st.SetDeviceName(ar.Approval.ID, ar.Approval.ExpectedRevision, "changed"); err != nil {

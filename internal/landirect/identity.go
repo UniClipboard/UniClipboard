@@ -33,9 +33,10 @@ type PeerAccess struct {
 // PeerConn proves identity only. No body is permitted before bilateral readiness.
 type PeerConn struct {
 	net.Conn
-	Key        []byte
-	Transcript [32]byte
-	Expires    time.Time
+	Key          []byte
+	Transcript   [32]byte
+	Expires      time.Time
+	FirstContact bool
 }
 
 func NewPeerEndpoint(local *identity.Identity) (*PeerEndpoint, error) {
@@ -143,7 +144,7 @@ func (e *PeerEndpoint) prove(c net.Conn, access PeerAccess, server bool) (*PeerC
 		if state.PeerCertificates[0].NotAfter.Before(expires) {
 			expires = state.PeerCertificates[0].NotAfter
 		}
-		return &PeerConn{c, append([]byte(nil), key...), t, expires}, nil
+		return &PeerConn{c, append([]byte(nil), key...), t, expires, own[2] == 1}, nil
 	}
 	return nil, ErrUnreachable
 }

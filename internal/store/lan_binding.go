@@ -81,10 +81,18 @@ func (s *Store) ApproveLANSelection(peer Device, selected []Binding, common byte
 	if err != nil {
 		return err
 	}
-	if d.Revision != peer.Revision || d.Trust != peer.Trust || d.Trust == TrustRevoked || !bytes.Equal(d.PublicKey, peer.PublicKey) {
+	if d.Revision != peer.Revision || d.Trust != peer.Trust || !bytes.Equal(d.PublicKey, peer.PublicKey) {
 		return ErrDeviceConflict
 	}
 	now := time.Now().UnixMilli()
+	if d.Trust == TrustRevoked {
+		if len(selected) != 1 || common != 1 || selected[0].InstanceID != LANInstance || selected[0].DeviceID != d.ID || selected[0].Revision != 1 {
+			return ErrDeviceConflict
+		}
+		if _, err = insertBinding(tx, selected[0].ID, d.ID, LANInstance, []byte{}, now); err != nil {
+			return err
+		}
+	}
 	var seen byte
 	for _, b := range selected {
 		bit := LANSelectionBit(b.InstanceID)
@@ -113,7 +121,7 @@ func (s *Store) ApproveLANSelection(peer Device, selected []Binding, common byte
 	if seen&common != common {
 		return ErrBindingConflict
 	}
-	if d.Trust == TrustPending {
+	if d.Trust == TrustPending || d.Trust == TrustRevoked {
 		if _, err := tx.Exec(`UPDATE devices SET trust='trusted', revision=revision+1,updated_ms=? WHERE id=?`, now, d.ID); err != nil {
 			return err
 		}

@@ -146,7 +146,7 @@ func (s *Service) projectDevice(d store.Device, bs []store.Binding, links map[ap
 		Fingerprint: identity.Fingerprint(s.ident.Public(), d.PublicKey),
 	}
 	s.lanMu.Lock()
-	if req := s.lanPending[d.ID]; req != nil && d.Revision == req.device.Revision && time.Now().Before(req.until) {
+	if req := s.lanPending[d.ID]; req != nil && !req.cancelled && d.Revision == req.device.Revision && time.Now().Before(req.until) {
 		for _, b := range bs {
 			if b.ID == req.binding.ID && b.Revision == req.binding.Revision {
 				out.LANRequestID = req.id
@@ -180,6 +180,22 @@ func (s *Service) ListDevices() ([]api.Device, *fault.Error) {
 	for _, d := range ds {
 		out = append(out, s.projectDevice(d, bindings[d.ID], links))
 	}
+	s.lanMu.Lock()
+	var revoked []string
+	for id, r := range s.lanPending {
+		if r.device.Trust == store.TrustRevoked {
+			revoked = append(revoked, id)
+		}
+	}
+	s.lanMu.Unlock()
+	for _, id := range revoked {
+		if _, exists := bindings[id]; exists {
+			continue
+		}
+		if proposed, e := s.GetDevice(id); e == nil && proposed.LANRequestID != "" {
+			out = append(out, proposed)
+		}
+	}
 	return out, nil
 }
 
@@ -200,11 +216,17 @@ func (s *Service) ValidateTargets(targets []api.DeviceID) *fault.Error {
 
 func (s *Service) GetDevice(id string) (api.Device, *fault.Error) {
 	d, err := s.st.Device(id)
-	if err != nil || d.Trust == store.TrustRevoked {
-		if err == nil {
-			err = store.ErrDeviceNotFound
-		}
+	if err != nil {
 		return api.Device{}, StoreError(err)
+	}
+	if d.Trust == store.TrustRevoked {
+		if peer, b, ok := s.repairProposal(id); ok && peer.Revision == d.Revision {
+			proposed := s.projectDevice(peer, []store.Binding{b}, s.peerLinks())
+			if proposed.LANRequestID != "" {
+				return proposed, nil
+			}
+		}
+		return api.Device{}, StoreError(store.ErrDeviceNotFound)
 	}
 	bs, err := s.st.Bindings(id)
 	if err != nil {
@@ -339,6 +361,9 @@ func (s *Service) RemoveBinding(req api.BindingRequest) *fault.Error {
 	s.mu.Lock()
 	err = s.st.RemoveBinding(req.ID, req.ExpectedRevision)
 	if err == nil {
+		if b.InstanceID == store.LANInstance {
+			s.cancelLAN(b.DeviceID)
+		}
 		s.hooks.OnBindingRemovedLocked(b)
 	}
 	s.mu.Unlock()
@@ -363,6 +388,7 @@ func (s *Service) UnpairDevice(id string, expectedRevision int64) *fault.Error {
 	s.mu.Lock()
 	err := s.st.RevokeDevice(id, expectedRevision)
 	if err == nil {
+		s.cancelLAN(id)
 		s.hooks.OnDeviceRevokedLocked(id)
 	}
 	s.mu.Unlock()

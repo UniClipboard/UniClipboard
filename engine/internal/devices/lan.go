@@ -62,9 +62,15 @@ func (s *Service) DecideLAN(req api.LANDecision) error {
 	var mask byte
 	var selected []store.Binding
 	for _, v := range a.Bindings {
-		b, err := s.st.Binding(v.ID)
-		if err != nil {
-			return StoreError(err)
+		b := r.binding
+		if r.device.Trust != store.TrustRevoked {
+			var err error
+			b, err = s.st.Binding(v.ID)
+			if err != nil {
+				return StoreError(err)
+			}
+		} else if b.ID != v.ID {
+			return fault.New(api.CodeConflict, "binding changed")
 		}
 		bit := store.LANSelectionBit(b.InstanceID)
 		if b.DeviceID != a.ID || (b.State != store.BindingPending && b.InstanceID != store.LANInstance) || b.Revision != v.ExpectedRevision || (b.InstanceID == store.LANInstance && (b.ID != r.binding.ID || b.Revision != r.binding.Revision)) || bit == 0 || mask&bit != 0 {
@@ -94,9 +100,22 @@ func (s *Service) beginLAN(ctx context.Context, c *landirect.PeerConn, outgoing 
 	if err != nil && !errors.Is(err, store.ErrDeviceNotFound) {
 		return nil, nil, err
 	}
-	binding, err := s.st.StageLANBinding(identifier(16), id, c.Key, d.Revision, maxPendingDevices)
-	if err != nil {
-		return nil, nil, err
+	var binding store.Binding
+	if d.Trust == store.TrustRevoked {
+		// Keep the tombstone durable. Only a fresh pairing window may expose
+		// an in-memory proposal, which is inserted on bilateral consent.
+		if !c.FirstContact || !hmac.Equal(c.Key, d.PublicKey) || len(s.lanPending) >= maxPendingDevices {
+			return nil, nil, store.ErrDeviceConflict
+		}
+		binding = store.Binding{ID: identifier(16), DeviceID: id, InstanceID: store.LANInstance, State: store.BindingPending, Revision: 1, SyncEnabled: true, Policy: (api.BindingSyncPolicy{}).Normalized()}
+	} else {
+		if !c.FirstContact && d.Trust != store.TrustTrusted {
+			return nil, nil, store.ErrDeviceConflict
+		}
+		binding, err = s.st.StageLANBinding(identifier(16), id, c.Key, d.Revision, maxPendingDevices)
+		if err != nil {
+			return nil, nil, err
+		}
 	}
 	if d.Revision == 0 {
 		d, err = s.st.Device(id)
@@ -282,4 +301,27 @@ func (s *Service) lanReady(c *landirect.PeerConn, outgoing bool, expected []byte
 		return nil, landirect.ErrUnreachable
 	}
 	return grant, nil
+}
+
+// Show a revoked peer only for the lifetime of a new, authenticated
+// first-contact proposal. Never publish the tombstone as a trusted device.
+func (s *Service) repairProposal(id string) (store.Device, store.Binding, bool) {
+	s.lanMu.Lock()
+	defer s.lanMu.Unlock()
+	r := s.lanPending[id]
+	if r == nil || r.cancelled || r.device.Trust != store.TrustRevoked || !time.Now().Before(r.until) {
+		return store.Device{}, store.Binding{}, false
+	}
+	d := r.device
+	d.Trust = store.TrustPending
+	return d, r.binding, true
+}
+
+func (s *Service) cancelLAN(id string) {
+	s.lanMu.Lock()
+	defer s.lanMu.Unlock()
+	if r := s.lanPending[id]; r != nil {
+		r.cancelled = true
+		r.cancel()
+	}
 }

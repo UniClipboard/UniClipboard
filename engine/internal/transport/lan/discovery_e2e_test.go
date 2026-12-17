@@ -62,6 +62,12 @@ func discoverFixture(ctx context.Context, t *testing.T, a, b *approvalPeer, acce
 	if len(link.Hints()) != 1 {
 		t.Fatal("duplicate target")
 	}
+	conflict := event
+	conflict.ExpectedID = a.key.DeviceID()
+	first(conflict)
+	if _, err := link.Hints()[0].Dial(ctx, a.endpoint, access); err == nil {
+		t.Fatal("conflicting expected identities bypassed")
+	}
 	first(discovery.Event{Handle: "same", Withdraw: true})
 	if len(link.Hints()) != 1 {
 		t.Fatal("withdrawal removed sibling")
@@ -81,7 +87,7 @@ func discoverFixture(ctx context.Context, t *testing.T, a, b *approvalPeer, acce
 	if len(link.Hints()) != 0 {
 		t.Fatal("retired network accepted callback")
 	}
-	t.Log("sources=2 stale_dials=0 live_hints_after_setup=0")
+	t.Log("sources=2 stale_selection=blocked conflicting_identity=blocked live_hints_after_setup=0")
 	return c
 }
 
@@ -116,12 +122,19 @@ func browseFixture(ctx context.Context, t *testing.T, a, b *approvalPeer, access
 		})
 		return l, m
 	}
+	begin := time.Now()
 	left, lm := start(a)
+	if os.Getenv("UNIC_MDNS_STAGGER") == "1" {
+		// Deliberately miss the first multicast announcement.
+		time.Sleep(100 * time.Millisecond)
+	}
+	secondStart := time.Now()
 	right, rm := start(b)
 	deadline := time.After(5 * time.Second)
 	for {
 		x, y := left.Hints(), right.Hints()
 		if len(x) == 1 && len(y) == 1 {
+			t.Logf("discovery_us=%d second_start_us=%d", time.Since(begin).Microseconds(), secondStart.Sub(begin).Microseconds())
 			if x[0].Handle != rm.Instance() || y[0].Handle != lm.Instance() {
 				t.Fatal("wrong anonymous instance")
 			}

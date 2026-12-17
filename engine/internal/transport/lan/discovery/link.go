@@ -212,7 +212,7 @@ func (h Hint) Dial(ctx context.Context, ep *landirect.PeerEndpoint, access landi
 	}
 	l.mu.Lock()
 	first := len(access.Trusted) == 0 && access.Recognize == nil
-	if !h.valid(first) || l.busy[h.Address] || len(l.busy) >= 2 {
+	if !h.valid(first) || !h.accepts("") || l.busy[h.Address] || len(l.busy) >= 2 {
 		l.mu.Unlock()
 		return nil, landirect.ErrUnreachable
 	}
@@ -230,7 +230,7 @@ func (h Hint) Dial(ctx context.Context, ep *landirect.PeerEndpoint, access landi
 	if err != nil {
 		return nil, err
 	}
-	if !h.valid(first) || !h.matches(c) {
+	if !h.valid(first) || !h.accepts(identity.DeviceID(c.Key)) {
 		_ = c.Close()
 		return nil, landirect.ErrUnreachable
 	}
@@ -239,12 +239,17 @@ func (h Hint) Dial(ctx context.Context, ep *landirect.PeerEndpoint, access landi
 	return c, nil
 }
 
-func (h Hint) matches(c *landirect.PeerConn) bool {
-	id := identity.DeviceID(c.Key)
+// Check conflicting constraints before dialing and recheck all live sources
+// against the proven identity before releasing the socket.
+func (h Hint) accepts(id string) bool {
 	for _, o := range h.link.hints {
-		if o.Address == h.Address && o.ExpectedID != "" && o.ExpectedID != id {
+		if o.Address != h.Address || o.ExpectedID == "" {
+			continue
+		}
+		if id != "" && o.ExpectedID != id {
 			return false
 		}
+		id = o.ExpectedID
 	}
 	return true
 }

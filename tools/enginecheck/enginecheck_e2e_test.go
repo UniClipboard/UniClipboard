@@ -160,6 +160,21 @@ func (*Engine) CommitContent() {}
 		writeFixture(t, dir, "engine/submit.go", "package engine\n"+methods)
 		return dir
 	}
+	// A scoped approval must not hide extra fields, tag drift or signature changes.
+	const priorDevice = "type ApproveDeviceRequest struct{ID string}\ntype Device struct{ID string}\n"
+	const lanFields = "LANRequestID string `json:\"lan_request_id,omitempty\"`;LANRequestExpiresMS int64 `json:\"lan_request_expires_ms,omitempty\"`;LANRequestSent bool `json:\"lan_request_sent,omitempty\"`;"
+	const lanDecision = "type LANDecision struct{RequestID string;Action string;Approval ApproveDeviceRequest}\n"
+	const lanImports = `import "context"
+import "github.com/uniclipboard/unic/engine/api"
+func use(context.Context,api.Device){}
+`
+	const lanMethod = "func (*Engine) DecideLAN(context.Context,api.LANDecision)error{return nil}\n"
+	lanBase := submitTree(priorDevice, lanImports+retained)
+	lanNext := lanDecision + strings.Replace(priorDevice, "Device struct{", "Device struct{"+lanFields, 1)
+	check("scoped LAN approval", lanBase, submitTree(lanNext, lanImports+retained+lanMethod), false)
+	check("LAN tag drift", lanBase, submitTree(strings.Replace(lanNext, "lan_request_id", "other", 1), lanImports+retained+lanMethod), true, "Device")
+	check("LAN extra decision field", lanBase, submitTree(strings.Replace(lanNext, "Action string", "Action string;Extra bool", 1), lanImports+retained+lanMethod), true, "LANDecision")
+	check("LAN wrong parameter", lanBase, submitTree(lanNext, lanImports+retained+strings.Replace(lanMethod, "api.LANDecision", "bool", 1)), true, "DecideLAN")
 	before := submitTree(request, submission+retained)
 	after := submitTree("", retained)
 	check("retire submission", before, after, false, `passed (tags="unic_e2e")`)

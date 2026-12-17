@@ -98,14 +98,16 @@ func checkSDK(old *packages.Package, current, previous, contract *types.Package)
 	if len(removed) != 0 {
 		baseline = relocatedSDK(old, contract, moved, removed)
 	}
-	projectAuditControl(baseline, current)
+	projectControl(baseline, current, "SetAuditEnabled", types.Typ[types.Bool])
+	if decision := contract.Scope().Lookup("LANDecision"); decision != nil {
+		projectControl(baseline, current, "DecideLAN", decision.Type())
+	}
 	checkCompatibility(baseline, current)
 }
 
-// Project only the approved Engine.SetAuditEnabled(context.Context, bool) error
+// Project the exact approved Engine control signature on its first
 // addition. Existing signatures, removals and all other additions still go through apidiff.
-func projectAuditControl(old, current *types.Package) {
-	const name = "SetAuditEnabled"
+func projectControl(old, current *types.Package, name string, argument types.Type) {
 	before, after := old.Scope().Lookup("Engine"), current.Scope().Lookup("Engine")
 	if before == nil || after == nil {
 		return
@@ -127,7 +129,7 @@ func projectAuditControl(old, current *types.Package) {
 	}
 	param := func(t types.Type) *types.Var { return types.NewVar(token.NoPos, old, "", t) }
 	sig := types.NewSignatureType(param(types.NewPointer(engine)), nil, nil,
-		types.NewTuple(param(ctx.Scope().Lookup("Context").Type()), param(types.Typ[types.Bool])),
+		types.NewTuple(param(ctx.Scope().Lookup("Context").Type()), param(argument)),
 		types.NewTuple(param(types.Universe.Lookup("error").Type())), false)
 	engine.AddMethod(types.NewFunc(token.NoPos, old, name, sig))
 }
@@ -358,6 +360,17 @@ func checkAddedContract(sdk *types.Package, after types.Object, moved map[types.
 	if moved[before] {
 		return nil
 	}
+	if name == "LANDecision" && before == nil {
+		t, ok := after.(*types.TypeName)
+		if !ok || t.IsAlias() {
+			log.Fatal("invalid LANDecision")
+		}
+		n, ok := t.Type().(*types.Named)
+		if !ok || n.NumMethods() != 0 || n.TypeParams().Len() != 0 || dataShape(n.Underlying()) != `struct{RequestID string "";Action string "";Approval ApproveDeviceRequest ""}` {
+			log.Fatal("unexpected public contract: LANDecision")
+		}
+		return nil
+	}
 	if name == "PluginProcessOptions" && moved[sdk.Scope().Lookup("PluginProcess")] {
 		proc := importedPackage(sdk, oldProcessPath)
 		if proc == nil || proc.Scope().Lookup("Options") == nil {
@@ -473,6 +486,11 @@ func checkDataType(before, after types.Object) {
 	}
 	if before.Name() == "RestoreSyncResult" && before.Pkg().Path() == root {
 		want = strings.Replace(want, ";SyncError *Error ", ";SyncError *SyncError ", 1)
+	}
+	// 0058 adds only these three optional request fields to Device. Once
+	// present in the baseline, they receive the ordinary exact comparison.
+	if before.Name() == "Device" && before.Pkg().Path() == contractPath && strings.HasPrefix(want, "struct{ID ") && strings.HasPrefix(shape(after), "struct{LANRequestID ") {
+		want = strings.Replace(want, "struct{", `struct{LANRequestID string "json:\"lan_request_id,omitempty\"";LANRequestExpiresMS int64 "json:\"lan_request_expires_ms,omitempty\"";LANRequestSent bool "json:\"lan_request_sent,omitempty\"";`, 1)
 	}
 	if want == "" || want != shape(after) {
 		log.Fatalf("public contract changed: %s", before.Name())

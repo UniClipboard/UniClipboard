@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet("preflight", "stage", "start", "pending", "approve", "recv-list", "export-and-ui", "stop")]
+    [ValidateSet("preflight", "stage", "start", "pending", "approve", "recv-list", "export-and-ui", "paint-baseline", "paint-paste", "stop")]
     [string]$Action,
 
     [string]$WorkDir = "",
@@ -14,6 +14,10 @@ param(
     [string]$ExpectedText = "",
     [string]$ScreenshotOut = "",
     [string]$ExportOutDir = "",
+    [uint32]$BeforeSequence = 0,
+    [int]$CanvasWidth = 0,
+    [int]$CanvasHeight = 0,
+    [string]$PaintOut = "",
     [int]$TimeoutSec = 60
 )
 
@@ -167,7 +171,142 @@ function Get-OwnedProcesses([string]$BinDir) {
     return $result.ToArray()
 }
 
+function Initialize-PaintProbe {
+    Add-Type -AssemblyName System.Windows.Forms
+    Add-Type -AssemblyName System.Drawing
+    Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class PaintProbe {
+    [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
+    [DllImport("user32.dll")] public static extern bool IsClipboardFormatAvailable(uint format);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
+}
+"@
+    if ((Get-Process -Id $PID).SessionId -le 0 -or
+        [int](Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').CurrentBuildNumber -lt 22000 -or
+        (Get-Process -Name mspaint -ErrorAction SilentlyContinue)) {
+        throw "Expected an isolated Windows 11 session with Paint closed"
+    }
+}
+
+function Invoke-PaintPaste {
+    $result = @{ ok = $false; stage = "preflight" }
+    $paint = $null
+    $file = $null
+    try {
+        Initialize-PaintProbe
+        $result.stage = "clipboard"
+        $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSec)
+        do {
+            $seq = [PaintProbe]::GetClipboardSequenceNumber()
+            # CF_DIBV5 is the native bitmap published by the Windows adapter.
+            if ($seq -ne $BeforeSequence -and [PaintProbe]::IsClipboardFormatAvailable(17)) { break }
+            Start-Sleep -Milliseconds 150
+        } while ([DateTime]::UtcNow -lt $deadline)
+        if ($seq -eq $BeforeSequence -or -not [PaintProbe]::IsClipboardFormatAvailable(17)) {
+            throw "No new bitmap"
+        }
+        $result.sequence = $seq
+        $result.format = "CF_DIBV5"
+
+        # Open a uniquely named, opaque white canvas. Save in place so that
+        # the only way source pixels reach the file is through Ctrl+V.
+        $result.stage = "canvas"
+        $name = "unic-" + [guid]::NewGuid().ToString("N")
+        $file = Join-Path $WorkDir "$name.png"
+        $canvas = [Drawing.Bitmap]::new($CanvasWidth, $CanvasHeight)
+        $graphics = [Drawing.Graphics]::FromImage($canvas)
+        try {
+            $graphics.Clear([Drawing.Color]::White)
+            $canvas.Save($file, [Drawing.Imaging.ImageFormat]::Png)
+        } finally {
+            $graphics.Dispose()
+            $canvas.Dispose()
+        }
+        $blank = Get-FileSha256 $file
+        $result.stage = "launch"
+        Start-Process -FilePath "mspaint.exe" -ArgumentList "`"$file`""
+        $deadline = [DateTime]::UtcNow.AddSeconds(20)
+        do {
+            # Windows 11 may hand off to a different process on activation.
+            $windows = @(Get-Process -Name mspaint -ErrorAction SilentlyContinue |
+                Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle.Contains($name) })
+            if ($windows.Count -eq 1) {
+                $paint = $windows[0]
+                break
+            }
+            Start-Sleep -Milliseconds 200
+        } while ([DateTime]::UtcNow -lt $deadline)
+        if (-not $paint) { throw "No matching Paint window" }
+        $window = $paint.MainWindowHandle
+        [void][PaintProbe]::SetForegroundWindow($window)
+        foreach ($key in @("^v", "^d", "^s")) {
+            # Deselect the pasted layer before saving.
+            Start-Sleep -Milliseconds 500
+            $result.stage = "focus"
+            $paint.Refresh()
+            if ($paint.HasExited -or $paint.MainWindowHandle -ne $window -or
+                -not $paint.MainWindowTitle.Contains($name) -or
+                [PaintProbe]::GetForegroundWindow() -ne $window -or
+                [PaintProbe]::GetClipboardSequenceNumber() -ne $seq) {
+                throw "Paint lost focus or clipboard changed"
+            }
+            $result.stage = "keys"
+            [Windows.Forms.SendKeys]::SendWait($key)
+        }
+        $result.stage = "save"
+        $deadline = [DateTime]::UtcNow.AddSeconds(15)
+        do {
+            Start-Sleep -Milliseconds 200
+            try {
+                $hash = Get-FileSha256 $file
+                if ($hash -eq $blank) { continue }
+                $saved = [Drawing.Image]::FromFile($file)
+                $saved.Dispose()
+                Copy-Item -LiteralPath $file -Destination $PaintOut
+                if ((Get-FileSha256 $PaintOut) -eq $hash) {
+                    $result.saved_sha256 = $hash
+                    break
+                }
+            } catch [System.IO.IOException] { continue }
+        } while ([DateTime]::UtcNow -lt $deadline)
+        if (-not $result.saved_sha256) { throw "Paint did not save" }
+        $result.stage = "complete"
+        $result.ok = $true
+    } catch {
+        $result.ok = $false
+    } finally {
+        if ($paint -and -not $paint.HasExited -and $paint.MainWindowTitle.Contains($name)) {
+            [void]$paint.CloseMainWindow()
+            if (-not $paint.WaitForExit(5000)) {
+                if ($result.ok) { $result.stage = "cleanup" }
+                $result.closed = $false
+                $result.ok = $false
+            }
+        }
+        if ($file -and (Test-Path -LiteralPath $file) -and (!$paint -or $paint.HasExited)) {
+            Remove-Item -LiteralPath $file
+        }
+    }
+    Emit-Json $result
+}
+
 switch ($Action) {
+    "paint-baseline" {
+        try {
+            Initialize-PaintProbe
+            Emit-Json @{ ok = $true; sequence = [PaintProbe]::GetClipboardSequenceNumber() }
+        } catch {
+            Emit-Json @{ ok = $false }
+        }
+    }
+
+    "paint-paste" {
+        Invoke-PaintPaste
+    }
+
     "stage" {
         if (-not $StageShare -or -not $WorkDir) {
             throw "StageShare and WorkDir are required"
@@ -247,7 +386,7 @@ switch ($Action) {
         }
 
         # Write isolated production config: device sync enabled, explicit local DERP map URL,
-        # auto sync / auto apply / relay / telemetry disabled.
+        # automatic outbound sync / relay / telemetry disabled. Keep incoming writes enabled.
         $cfgPath = Join-Path $ProfileDir "config.toml"
         $derpLine = if ($DerpMapUrl) { "derp_map_url = `"$DerpMapUrl`"" } else { "" }
         $cfgBody = @"

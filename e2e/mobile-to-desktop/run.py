@@ -435,6 +435,57 @@ def extract_history_count(hist_payload):
     return len(extract_history_items(hist_payload))
 
 
+CLIPBOARD_APP = "app.uniclipboard.e2e.clipboard"
+
+
+def verify_clipboard_isolation(vm):
+    try:
+        machines = json.loads(capture(["prlctl", "list", "-i", "-j", vm]))
+        sync = capture(["defaults", "read", "com.apple.iphonesimulator", "PasteboardAutomaticSync"])
+    except (ValueError, subprocess.SubprocessError):
+        raise RuntimeError("cannot verify host clipboard isolation") from None
+    if len(machines) != 1 or machines[0]["Miscellaneous Sharing"].get("Shared clipboard mode") != "off":
+        raise RuntimeError("disable Parallels clipboard sharing before testing")
+    if sync != "0":
+        raise RuntimeError("disable Simulator automatic pasteboard sync before testing")
+
+
+def prepare_tiff(case_dir: Path):
+    # Randomize the pixels, not just metadata. A stale paste must never match.
+    width, height = 96 + secrets.randbelow(64), 160 + secrets.randbelow(64)
+    png, _, rgba_sha = make_deterministic_png(width, height, secrets.randbelow(256))
+    reference = case_dir / "reference.png"
+    reference.write_bytes(png)
+    source = case_dir / "source.tiff"
+    capture(["sips", "-s", "format", "tiff", str(reference), "--out", str(source)])
+    return source, [width, height], rgba_sha
+
+
+def publish_tiff(device, source, case_dir):
+    # Use the existing Swift fixture and its read-back receipt. Keep image
+    # bytes out of argv and use a fresh file in its own simulator sandbox.
+    container = capture(["xcrun", "simctl", "get_app_container", device, CLIPBOARD_APP, "data"])
+    docs = Path(container) / "Documents"
+    receipt = docs / "clipboard-image-receipt.json"
+    receipt.unlink(missing_ok=True)
+    target = docs / "source.tiff"
+    shutil.copyfile(source, target)
+    capture(["xcrun", "simctl", "launch", "--terminate-running-process", device,
+             CLIPBOARD_APP, "-clipboardImageFile", str(target), "-clipboardImageType", "image/tiff"])
+    deadline = time.monotonic() + 20
+    while not receipt.exists():
+        if time.monotonic() >= deadline:
+            raise RuntimeError("iOS clipboard fixture did not confirm the write")
+        time.sleep(0.2)
+    fields = json.loads(receipt.read_text())
+    result = {k: fields.get(k) for k in ("requested_type", "source_sha256", "readback_sha256", "change_count")}
+    (case_dir / "ios-clipboard.json").write_text(json.dumps(result, indent=2) + "\n")
+    if result["requested_type"] != "image/tiff" or not (
+        result["source_sha256"] == result["readback_sha256"] == sha256_file(source)
+    ):
+        raise RuntimeError("iOS clipboard did not preserve TIFF bytes")
+
+
 def main():
     ap = argparse.ArgumentParser(description="Mobile-to-Desktop simulator and Parallels Windows VM E2E")
     ap.add_argument("--vm", required=True, help="Parallels Windows 11 ARM64 VM UUID or name")
@@ -449,10 +500,20 @@ def main():
     ap.add_argument("--pairing-timeout", type=int, default=60)
     ap.add_argument("--delivery-timeout", type=int, default=45)
     ap.add_argument("--dup-window", type=int, default=5)
+    ap.add_argument("--paint-ios-fixture", type=Path, metavar="ClipboardFixture.app",
+                    help="Run only the TIFF paste case on an isolated iOS simulator and disposable Windows desktop")
     ap.add_argument("--keep-private", action="store_true")
     args = ap.parse_args()
 
     selected_pairs = [p.strip() for p in args.pairs.split(",")]
+    fixture = args.paint_ios_fixture
+    if fixture:
+        if selected_pairs != ["ios"]:
+            ap.error("--paint-ios-fixture requires --pairs ios")
+        if not (fixture / "Info.plist").is_file() or not (fixture / "ClipboardFixture").is_file():
+            ap.error("missing iOS clipboard fixture bundle")
+        if plistlib.loads((fixture / "Info.plist").read_bytes()).get("CFBundleIdentifier") != CLIPBOARD_APP:
+            ap.error("unexpected iOS clipboard fixture bundle ID")
     if any(p not in ("ios", "android") for p in selected_pairs):
         ap.error("--pairs requires a nonempty list of ios or android without empty entries")
     if len(set(selected_pairs)) != len(selected_pairs):
@@ -515,6 +576,7 @@ def main():
         "cleanup": {},
     }
 
+    fixture_installed = False
     derp_proc = None
     guest_work_dir = f"C:\\Users\\Public\\unic-{run_id}"
     guest_script_host = stage_dir / "desktop_guest.ps1"
@@ -523,6 +585,12 @@ def main():
     active_profile_dir = ""
 
     try:
+        if fixture:
+            verify_clipboard_isolation(args.vm)
+            manifest["preflight"]["clipboard_sharing_disabled"] = True
+            baseline = prl_exec_json(args.vm, guest_script_unc, "paint-baseline", {})
+            if not baseline.get("ok"):
+                raise RuntimeError("Paint requires an idle interactive Windows 11 desktop")
         # 1. Snapshot source and build unmodified production Windows ARM64 binaries + local DERP server.
         commit, diff_hash = snapshot_repo(snap_dir)
         manifest["source"] = {
@@ -703,8 +771,11 @@ def main():
             mobile_peer_id = approved_peer["id"]
             launch_shell()
 
-            # Run the 2 required cases for this pair: short text + small PNG.
-            for case_kind in ("text", "png"):
+            if fixture:
+                capture(["xcrun", "simctl", "install", device_id, str(fixture.resolve())])
+                fixture_installed = True
+                manifest["artifacts"]["ios_fixture_sha256"] = sha256_tree(fixture)
+            for case_kind in (("tiff",) if fixture else ("text", "png")):
                 case_id = f"{pair}-{case_kind}"
                 case_dir = pair_out / case_kind
                 case_dir.mkdir(parents=True, exist_ok=True)
@@ -730,7 +801,26 @@ def main():
                     expected_rgba_sha = ""
                     expected_dims = None
 
-                    if case_kind == "text":
+                    if case_kind == "tiff":
+                        row["stage"] = "ios-clipboard"
+                        source, expected_dims, expected_rgba_sha = prepare_tiff(case_dir)
+                        expected_bytes_sha = sha256_file(source)
+                        row.update(fixture_bytes=source.stat().st_size, fixture_sha256=expected_bytes_sha,
+                                   fixture_dims=expected_dims, fixture_rgba_sha256=expected_rgba_sha)
+                        verify_clipboard_isolation(args.vm)
+                        publish_tiff(device_id, source, case_dir)
+                        launch_shell()
+                        row["stage"] = "windows-baseline"
+                        baseline = prl_exec_json(args.vm, guest_script_unc, "paint-baseline", {})
+                        if not baseline.get("ok"):
+                            raise RuntimeError("Paint requires an idle interactive Windows 11 desktop")
+                        row["sequence_before"] = baseline["sequence"]
+                        row["stage"] = "ios-send"
+                        t0 = time.monotonic()
+                        run_flow(pair, device_id, HERE / "flows/m2d-send-tiff-ios.mjs",
+                                 {"TARGET_DEVICE_ID": desktop_id}, case_dir / "mobile")
+                        row["stage"] = "delivery"
+                    elif case_kind == "text":
                         token = f"UNIC-M2D-{pair.upper()}-{secrets.token_hex(6)}"
                         text_payload = f"Hello from {pair} {token} 中文校验"
                         raw_bytes = text_payload.encode("utf-8")
@@ -953,6 +1043,30 @@ def main():
                     if case_kind == "text":
                         if exp_sha != expected_bytes_sha:
                             raise RuntimeError(f"text SHA-256 mismatch: got {exp_sha}, want {expected_bytes_sha}")
+                    elif case_kind == "tiff":
+                        row["stage"] = "original"
+                        if exp_sha != expected_bytes_sha:
+                            raise RuntimeError("Windows history did not preserve TIFF bytes")
+                        row["stage"] = "paint"
+                        painted = case_dir / "paint-saved.png"
+                        paint = prl_exec_json(args.vm, guest_script_unc, "paint-paste", {
+                            "WorkDir": guest_work_dir, "BeforeSequence": row["sequence_before"],
+                            "CanvasWidth": expected_dims[0], "CanvasHeight": expected_dims[1],
+                            "PaintOut": to_mac_unc(painted), "TimeoutSec": args.delivery_timeout,
+                        }, timeout=args.delivery_timeout + 60)
+                        row["paint"] = paint
+                        if not paint.get("ok"):
+                            raise RuntimeError("Paint failed at " + paint.get("stage", "unknown"))
+                        row["stage"] = "paint-pixels"
+                        saved = painted.read_bytes()
+                        if sha256_bytes(saved) != paint["saved_sha256"]:
+                            raise RuntimeError("Paint file changed after save")
+                        w, h, _, pixels = decode_png_rgba(saved)
+                        row.update(paint_dims=[w, h], paint_rgba_sha256=pixels)
+                        if [w, h] != expected_dims or pixels != expected_rgba_sha:
+                            raise RuntimeError("Paint saved different dimensions or pixels")
+                        row["observed_e2e_ms"] = int((time.monotonic() - t0) * 1000)
+                        row["stage"] = "history"
                     else:
                         w, h, _, got_rgba_sha = decode_png_rgba(exp_bytes)
                         row["exported_dims"] = [w, h]
@@ -983,7 +1097,7 @@ def main():
                     if (row["history_delta"] != 1 or len(stored) != 1
                             or collect_remote_ids({"history": stored}, mobile_peer_id) != [hist_id]):
                         raise RuntimeError("expected exactly one new Desktop history item from the paired sender")
-                    expected_mime = "text/plain" if case_kind == "text" else "image/png"
+                    expected_mime = "text/plain" if case_kind == "text" else f"image/{case_kind}"
                     if not any(
                         part.get("mime", "").partition(";")[0].strip().lower() == expected_mime
                         for part in stored[0].get("parts", [])
@@ -991,9 +1105,11 @@ def main():
                         raise RuntimeError(f"received history item is missing {expected_mime}")
                     row["received_mime"] = expected_mime
 
+                    if case_kind == "tiff":
+                        row["stage"] = "complete"
                     row["status"] = "passed"
                 except Exception as exc:
-                    row["error"] = str(exc)
+                    row["error"] = "external command failed" if isinstance(exc, subprocess.SubprocessError) else str(exc)
                     manifest["cases"].append(row)
                     raise
                 manifest["cases"].append(row)
@@ -1014,9 +1130,16 @@ def main():
 
         manifest["status"] = "passed"
     except Exception as exc:
-        manifest["error"] = str(exc)
-        print(f"ERROR: {exc}", file=sys.stderr)
+        manifest["error"] = "external command failed" if isinstance(exc, subprocess.SubprocessError) else str(exc)
+        print("ERROR:", manifest["error"], file=sys.stderr)
     finally:
+        if fixture_installed:
+            try:
+                capture(["xcrun", "simctl", "uninstall", args.ios_device, CLIPBOARD_APP])
+                manifest["cleanup"]["ios_fixture_uninstalled"] = True
+            except (OSError, subprocess.SubprocessError):
+                manifest["cleanup"]["ios_fixture_uninstalled"] = False
+                manifest["status"] = "failed"
         if active_profile_dir:
             try:
                 manifest["cleanup"]["windows_final_stop"] = prl_exec_json(

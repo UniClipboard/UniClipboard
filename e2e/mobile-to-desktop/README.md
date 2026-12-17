@@ -53,3 +53,60 @@ open in one session. It expands the full fingerprint and compares the digest
 of all eight groups with the controller over a private Unix socket. It
 rechecks the fingerprint before approval and waits for mutual connection.
 The controller never saves the UI snapshot.
+
+## iOS clipboard to Windows Paint
+
+This opt-in case runs alone with a fresh history. It uses the iOS clipboard
+fixture, the real mobile upload and Send To controls, Desktop automatic
+receive and a real Paint window. It does not use the history export as Paint
+input. The baseline text and PNG suites are unchanged.
+
+**Warning** — Use only a disposable simulator and Windows 11 ARM64 VM. This
+test replaces clipboard data, reinstalls test apps and sends keyboard input.
+Hold the required DevLoop reservation for the authorized interactive desktop.
+Disable automatic pasteboard sync in Simulator and shared clipboard in
+Parallels. Close Paint and unrelated apps. Dismiss any first-run Paint dialogs
+before the test. Leave the desktop unlocked and idle. Do not copy anything
+during the test. Use a new output directory under the macOS home directory.
+
+Build the [iOS Simulator release shell](../../app/expo/e2e/README.md#builds-and-suites)
+from the candidate source. Prepare the mobile runner as above. From the
+repository root, build the existing clipboard fixture and run the case with
+the same VM, bridge and simulator variables as the baseline suite.
+
+```sh
+set -eu
+work=$(mktemp -d "$HOME/.unic-paint.XXXXXX")
+fixture="$work/ClipboardFixture.app"
+mkdir "$fixture"
+src=app/expo/e2e/fixtures/ios-clipboard
+cp "$src/Info.plist" "$fixture/Info.plist"
+xcrun --sdk iphonesimulator swiftc -parse-as-library \
+  -target "$(uname -m)-apple-ios17.0-simulator" \
+  -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" \
+  "$src/ClipboardFixture.swift" -o "$fixture/ClipboardFixture"
+codesign --force --sign - "$fixture"
+
+python3 e2e/mobile-to-desktop/run.py --pairs ios \
+  --vm "$vm_id" --host-ip "$host_ip" --guest-ip "$guest_ip" \
+  --ios-device "$ios_device" --ios-app "$ios_app" \
+  --paint-ios-fixture "$fixture" --output "$work/results"
+(cd "$work/results" && shasum -a 256 -c SHA256SUMS)
+```
+
+The controller creates a synthetic opaque TIFF with randomized dimensions
+and pixels. The Swift fixture checks the bytes on the iOS pasteboard.
+Desktop must retain exactly one original from the paired sender with MIME
+`image/tiff` and a matching SHA-256. The Windows probe requires a new
+clipboard sequence and CF_DIBV5. It opens a white PNG of the expected size,
+checks the foreground window and sequence before each shortcut, pastes once,
+deselects and saves. The controller compares the saved dimensions and the
+SHA-256 of every decoded RGBA pixel with the reference.
+
+Review `manifest.json` and `ios-to-windows/tiff/`. The latter contains
+`source.tiff`, `reference.png`, `ios-clipboard.json`, mobile flow evidence,
+the Desktop capture and, after a successful save, `paint-saved.png`.
+An export or a successful key dispatch alone cannot pass the case.
+Retain the first failed run. Inspect the case stage and guest Paint stage
+before running again in a new directory. Inspect all screenshots for private
+data before sharing them.

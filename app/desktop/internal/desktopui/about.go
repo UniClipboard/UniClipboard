@@ -294,7 +294,7 @@ func (d *viewState) aboutHeroCard(k desktopkit.Kit, badgeChannel string) {
 	ui.Column().Style(style.Grow(2), style.Basis(380), style.MinWidth(260), style.Padding(18), style.Radius(14), style.Background(k.CardSurface()), style.BorderWidth(1), style.BorderColor(k.Color("separator-border")), style.Justify(style.SpaceBetween), style.Gap(14)).Children(func() {
 		ui.Row().Key("about-header").Style(style.Gap(14), style.Align(style.Center), style.MinWidth(0)).Children(func() {
 			ui.Box().Key("icon-wrap").Style(style.Width(52), style.Height(52), style.Radius(12), style.Overflow(style.Clip), style.NoShrink(true)).Children(func() {
-				ui.Image(appIcon).Fit(ui.Cover).Key("app-icon").Style(style.Width(52), style.Height(52))
+				ui.Image(desktopkit.AppIcon).Fit(ui.Cover).Key("app-icon").Style(style.Width(52), style.Height(52))
 			})
 			ui.Column().Key("identity").Style(style.Grow(1), style.MinWidth(0), style.Gap(4)).Children(func() {
 				ui.Row().Key("title-row").Style(style.Wrap(true), style.Gap(8), style.Align(style.Center), style.MinWidth(0)).Children(func() {

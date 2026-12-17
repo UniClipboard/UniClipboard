@@ -333,7 +333,11 @@ and Actions. For a content-sized link preview with cover art, the flyout measure
 the wrapped title, description and URL before applying its height cap. The body
 scrolls independently of the tags. The `quick-panel:link-satellite` scene checks
 the 16 DIP gutter above the tag bar and the visibility of both tags.
-The independent Update window uses the system frame. Native
+The independent Update window uses the system frame and includes the application
+name in its title. The content pairs the application icon and name with the
+current status. The window expands for an update offer, reserves a scrollable
+area only when release notes exist, and returns to a compact size for download
+and restart confirmation. Native
 operating-system dialogs use their platform frame.
 
 `desktop.system_window_frame` is a persisted boolean, defaulting to `false`.

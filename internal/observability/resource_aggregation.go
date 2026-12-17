@@ -2,6 +2,7 @@ package observability
 
 import (
 	"context"
+	"math"
 	"slices"
 	"sync"
 	"time"
@@ -18,6 +19,16 @@ import (
 type resourceSeries struct {
 	name   string
 	labels attribute.Distinct
+}
+
+func (inst *resourceInstruments) addPower(ctx context.Context, counter metric.Int64Counter, name string, value uint64, attrs ...attribute.KeyValue) {
+	if inst.powerTotals != nil {
+		set := attribute.NewSet(attrs...)
+		key := resourceSeries{name, set.Equivalent()}
+		value = min(value, math.MaxInt64-inst.powerTotals[key])
+		inst.powerTotals[key] += value
+	}
+	counter.Add(ctx, int64(value), inst.labels(name, attrs...))
 }
 
 func (inst *resourceInstruments) labels(name string, attrs ...attribute.KeyValue) metric.MeasurementOption {
@@ -58,6 +69,7 @@ func (windows *desktopWindows) init(temporality metricdata.Temporality, host *re
 	windows.start = time.Now()
 	windows.temporality = temporality
 	windows.probes = make(map[probeKey]*probeRun)
+	windows.inst.powerTotals = make(map[resourceSeries]uint64)
 	if temporality == metricdata.CumulativeTemporality {
 		windows.inst.dirty = make(map[resourceSeries]bool)
 	}
@@ -141,6 +153,9 @@ func (windows *desktopWindows) collect(ctx context.Context, data *metricdata.Res
 			}
 		}
 		clear(windows.inst.dirty)
+		if windows.temporality == metricdata.DeltaTemporality {
+			clear(windows.inst.powerTotals)
+		}
 	}
 	status := windows.statuses(flush)
 	if len(status.DataPoints) > 0 {

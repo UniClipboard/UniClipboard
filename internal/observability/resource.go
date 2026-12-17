@@ -370,6 +370,7 @@ func (g *generation) recordCollectedResources(res []ResourceSample, pwr []PowerS
 }
 
 type resourceInstruments struct {
+	powerTotals        map[resourceSeries]uint64
 	dirty              map[resourceSeries]bool
 	resCPU             metric.Float64Counter
 	resWindow          metric.Float64Counter
@@ -524,11 +525,11 @@ func (g *generation) recordResource(r ResourceSample) {
 	}
 
 	if r.WakeupsProbeStatus == "ok" && !r.SleepJumped {
-		inst.pwrWakeups.Add(ctx, int64(r.Wakeups), inst.labels("unic.power.wakeups", roleAttr, stateAttr))
+		inst.addPower(ctx, inst.pwrWakeups, "unic.power.wakeups", r.Wakeups, roleAttr, stateAttr)
 	}
 
 	if r.ContextSwitchesStatus == "ok" && !r.SleepJumped {
-		inst.pwrContextSwitches.Add(ctx, int64(r.ContextSwitches), inst.labels("unic.power.context_switches", roleAttr, stateAttr))
+		inst.addPower(ctx, inst.pwrContextSwitches, "unic.power.context_switches", r.ContextSwitches, roleAttr, stateAttr)
 	}
 }
 

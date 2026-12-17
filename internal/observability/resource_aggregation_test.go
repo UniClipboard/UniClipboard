@@ -3,10 +3,48 @@ package observability
 import (
 	"context"
 	"maps"
+	"math"
 	"testing"
 
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 )
+
+func TestDesktopPowerSaturation(testingT *testing.T) {
+	for _, mode := range []metricdata.Temporality{metricdata.DeltaTemporality, metricdata.CumulativeTemporality} {
+		worker := &generation{}
+		if err := worker.desktop.init(mode, nil); err != nil {
+			testingT.Fatal(err)
+		}
+		testingT.Cleanup(worker.cleanup)
+		for minute := 1; minute <= 15; minute++ {
+			value, present := map[int]uint64{1: math.MaxInt64, 2: 1, 6: 2, 11: math.MaxUint64}[minute]
+			if present {
+				worker.recordResource(ResourceSample{ProcessRole: "tray", AppState: "background",
+					WakeupsProbeStatus: "ok", ContextSwitchesStatus: "ok", Wakeups: value, ContextSwitches: value})
+			}
+			var data metricdata.ResourceMetrics
+			if err := worker.desktop.collect(context.Background(), &data, false); err != nil {
+				testingT.Fatal(err)
+			}
+			if minute%5 != 0 {
+				continue
+			}
+			want := int64(math.MaxInt64)
+			if minute == 10 && mode == metricdata.DeltaTemporality {
+				want = 2
+			}
+			got := map[string]int64{}
+			for _, scope := range data.ScopeMetrics {
+				for _, instrument := range scope.Metrics {
+					got[instrument.Name] = instrument.Data.(metricdata.Sum[int64]).DataPoints[0].Value
+				}
+			}
+			if got["unic.power.wakeups"] != want || got["unic.power.context_switches"] != want {
+				testingT.Fatalf("%s minute %d got %v, want %d", mode, minute, got, want)
+			}
+		}
+	}
+}
 
 func TestDesktopProbeTransitions(testingT *testing.T) {
 	for _, temporality := range []metricdata.Temporality{metricdata.DeltaTemporality, metricdata.CumulativeTemporality} {

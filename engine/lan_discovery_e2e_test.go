@@ -3,20 +3,30 @@
 package engine_test
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io"
 	"net/netip"
 	"os"
+	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
 	"github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/engine/internal/devices"
+	"github.com/uniclipboard/unic/engine/internal/transport/lan"
 	"github.com/uniclipboard/unic/engine/internal/transport/lan/discovery"
 	"github.com/uniclipboard/unic/internal/landirect"
 	"github.com/uniclipboard/unic/internal/plugins/tailcat"
+	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/internal/wire"
+	"github.com/uniclipboard/unic/plugin"
+	"github.com/uniclipboard/unic/plugin/rpc"
 )
 
 func approveDiscovery(t *testing.T, host *engine.Engine, id string) {
@@ -49,6 +59,12 @@ func TestLANSessionDiscoveryEndToEnd(t *testing.T) {
 	if os.Getenv("UNIC_LAN_E2E") != "1" {
 		t.Skip("needs private LAN")
 	}
+	for _, mode := range []string{"withdraw", "expire", "during-approval"} {
+		t.Run(mode, func(t *testing.T) { runDisconnectedLAN(t, mode) })
+	}
+}
+
+func runDisconnectedLAN(t *testing.T, mode string) {
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	trA, trB := newToggleTransport(), newToggleTransport()
@@ -97,16 +113,23 @@ func TestLANSessionDiscoveryEndToEnd(t *testing.T) {
 	if !ok {
 		t.Fatal("session absent")
 	}
-	frame := wire.LANEndpoint{Addrs: right.Addrs(), CertFP: right.Fingerprint(), ExpiresAtMS: time.Now().Add(time.Minute).UnixMilli()}
+	lifetime := time.Minute
+	if mode == "expire" {
+		lifetime = 4 * time.Second
+	}
+	frame := wire.LANEndpoint{Addrs: right.Addrs(), CertFP: right.Fingerprint(), ExpiresAtMS: time.Now().Add(lifetime).UnixMilli()}
 	if err := pb.SendLANEndpoint(ctx, aid, session, frame); err != nil {
 		t.Fatal(err)
 	}
 	waitUntil(t, 3*time.Second, "authorized source", func() bool { return len(link.Hints()) == 1 })
-	results := make(chan error, 2)
-	inbound := make(chan *landirect.PeerConn, 1)
+	type negotiated struct {
+		session *devices.LANSession
+		err     error
+	}
+	incoming, outgoing := make(chan negotiated, 1), make(chan negotiated, 1)
 	right.Serve(func() landirect.PeerAccess { return ra }, func(c *landirect.PeerConn) {
-		inbound <- c
-		results <- b.AcceptLANForE2E(ctx, c, false)
+		session, err := b.AcceptLANForE2E(ctx, c, false)
+		incoming <- negotiated{session, err}
 		<-ctx.Done()
 	})
 	x, err := link.Hints()[0].Dial(ctx, left, la)
@@ -114,45 +137,145 @@ func TestLANSessionDiscoveryEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = x.Close() }()
-	go func() { results <- a.AcceptLANForE2E(ctx, x, true) }()
-	approveDiscovery(t, a, bid)
-	approveDiscovery(t, b, aid)
-	for range 2 {
+	go func() {
+		session, err := a.AcceptLANForE2E(ctx, x, true)
+		outgoing <- negotiated{session, err}
+	}()
+	retire := func() {
+		withdraw()
 		select {
-		case e := <-results:
-			if e != nil {
-				t.Fatal(e)
+		case <-done:
+		case <-ctx.Done():
+			t.Fatal("source did not stop")
+		}
+		if len(link.Hints()) != 0 {
+			t.Fatal("disabled source retained addresses")
+		}
+	}
+	approveDiscovery(t, a, bid)
+	if mode == "during-approval" {
+		retire()
+	}
+	approveDiscovery(t, b, aid)
+	ready := func(ch <-chan negotiated) *devices.LANSession {
+		select {
+		case r := <-ch:
+			if r.err != nil {
+				t.Fatal(r.err)
 			}
+			return r.session
 		case <-ctx.Done():
 			t.Fatal("readiness timeout")
+			return nil
 		}
 	}
-	y := <-inbound
+	leftSession, rightSession := ready(outgoing), ready(incoming)
 	trA.SetBlocked(true)
 	trB.SetBlocked(true)
-	waitUntil(t, 3*time.Second, "disconnect", func() bool { _, ok := pa.LANDirectSession(bid); return !ok })
-	withdraw()
-	<-done
-	if len(link.Hints()) != 0 {
-		t.Fatal("disabled source retained addresses")
+	waitUntil(t, 3*time.Second, "disconnect", func() bool {
+		_, leftUp := pa.LANDirectSession(bid)
+		_, rightUp := pb.LANDirectSession(aid)
+		return !leftUp && !rightUp
+	})
+	if mode != "during-approval" && len(link.Hints()) != 1 {
+		t.Fatal("source expired before disconnect")
 	}
-	for _, pair := range [][2]*landirect.PeerConn{{x, y}, {y, x}} {
-		_ = pair[0].SetDeadline(time.Now().Add(time.Second))
-		_ = pair[1].SetDeadline(time.Now().Add(time.Second))
-		var got [1]byte
-		if _, err := pair[0].Write([]byte{1}); err != nil {
-			t.Fatal("write after disconnect")
+	if mode == "expire" {
+		waitUntil(t, 5*time.Second, "source expiry", func() bool { return len(link.Hints()) == 0 })
+		if time.Now().UnixMilli() < frame.ExpiresAtMS {
+			t.Fatal("source disappeared before expiry")
 		}
-		if _, err := io.ReadFull(pair[1], got[:]); err != nil || got[0] != 1 {
-			t.Fatal("read after disconnect")
+	}
+	if mode != "during-approval" {
+		retire()
+	}
+	leftClip, rightClip := newDisconnectedClip(t, bid, "left"), newDisconnectedClip(t, aid, "right")
+	out, err := lan.StartApprovedForE2E(ctx, leftSession, leftClip)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Stop()
+	in, err := lan.StartApprovedForE2E(ctx, rightSession, rightClip)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Stop()
+	for _, pair := range []struct {
+		src, dst *disconnectedClip
+		session  lan.ApprovedE2E
+	}{{leftClip, rightClip, out}, {rightClip, leftClip, in}} {
+		id := pair.src.id
+		msg := rpc.Send{DispatchID: id, Clip: rpc.Clip{WireID: id, Origin: "fixture", Hash: fmt.Sprintf("%x", sha256.Sum256(pair.src.payload)), Parts: []rpc.ClipPart{{Kind: "representation", MIME: "text/plain", Size: rpc.U64(len(pair.src.payload))}}}}
+		result, err := pair.session.Send(ctx, msg, pair.src)
+		if err != nil || result.ReceiptStage != rpc.ReceiptRemoteReceived {
+			t.Fatal("missing disconnected LAN receipt")
+		}
+		row, err := pair.dst.db.GetHistory(id, 0, true)
+		if err != nil || len(row.Parts) != 1 || !bytes.Equal(row.Parts[0].Inline, pair.src.payload) || pair.dst.commits.Load() != 1 {
+			t.Fatal("disconnected LAN history mismatch")
 		}
 	}
 	revoke()
-	_ = y.SetReadDeadline(time.Now().Add(time.Second))
-	var sentinel [1]byte
-	if _, err := y.Read(sentinel[:]); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
-		t.Fatal("permission revocation left LAN open")
+	for _, end := range []lan.ApprovedE2E{out, in} {
+		select {
+		case <-end.Closed:
+		case <-time.After(2 * time.Second):
+			t.Fatal("network revocation left multiplexed session open")
+		}
 	}
 	t.Log("network_revoked=true session_closed=true")
-	t.Log("tailcat_session=disconnected multicast=off source_hints=0 bidirectional_socket_probes=2")
+	t.Log("tailcat_session=disconnected multicast=off source_hints=0 directions=2 commits=2 receipts=2")
+}
+
+// The two stores contain only synthetic clips. Neither touches the OS clipboard.
+type disconnectedClip struct {
+	peer, id string
+	payload  []byte
+	db       *store.Store
+	commits  atomic.Int32
+}
+
+func newDisconnectedClip(t *testing.T, peer, label string) *disconnectedClip {
+	t.Helper()
+	db, err := store.Open(filepath.Join(t.TempDir(), "history.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	id := fmt.Sprintf("%x", sha256.Sum256([]byte(label)))
+	return &disconnectedClip{peer: peer, id: id, payload: bytes.Repeat([]byte(id), 16), db: db}
+}
+
+func (d *disconnectedClip) Authorize(context.Context, rpc.Authorize) (rpc.SendGrant, error) {
+	return rpc.SendGrant{GrantID: d.id, StateRevision: 1}, nil
+}
+func (d *disconnectedClip) OpenPart(context.Context, string, int) (io.ReadCloser, error) {
+	return io.NopCloser(bytes.NewReader(d.payload)), nil
+}
+func (*disconnectedClip) ReportProgress(context.Context, rpc.SendProgress) error { return nil }
+func (d *disconnectedClip) OpenClip(_ context.Context, c *lan.Conn, m rpc.Clip) (rpc.ReceiveGrant, error) {
+	if !c.Authorized() || c.Peer() != d.peer {
+		return rpc.ReceiveGrant{Decision: rpc.DecisionDiscard}, nil
+	}
+	return rpc.ReceiveGrant{Decision: rpc.DecisionAccept, ReceiveID: &m.WireID}, nil
+}
+func (d *disconnectedClip) Receive(ctx context.Context, id string, parts plugin.ReceiveParts) (string, error) {
+	_, r, err := parts.Next(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = r.Close() }()
+	b, err := io.ReadAll(io.LimitReader(r, 1025))
+	if err != nil {
+		return "", err
+	}
+	if _, _, err = parts.Next(ctx); !errors.Is(err, io.EOF) || len(b) != 1024 {
+		return "", io.ErrUnexpectedEOF
+	}
+	_, _, _, err = d.db.CommitHistory(ctx, store.HistoryItem{ID: id, Kind: "text", OriginKind: "remote", CreatedMs: time.Now().UnixMilli(), TotalBytes: int64(len(b)), Parts: []store.HistoryPart{{Kind: "rep", MIME: "text/plain", Size: int64(len(b)), Inline: b}}}, nil, nil)
+	if err != nil {
+		return "", err
+	}
+	d.commits.Add(1)
+	return rpc.OutcomeCommit, nil
 }

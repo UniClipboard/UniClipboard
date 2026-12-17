@@ -53,6 +53,49 @@ ran. The local device validation resource was busy.
 The first push stopped on an import grouping difference in the test-only
 Engine hooks. Applied goimports before retrying the repository checks.
 
+## Follow-up verification
+
+Run the following commands separately. The multicast observer uses a
+loopback-only group and a documentation address. The session test uses two
+temporary Engine profiles, a controlled Tailcat transport and two temporary
+history databases. Neither test accesses the system clipboard.
+
+```sh
+UNIC_MDNS_E2E=1 go test -race -count=1 -timeout 20s -v \
+  ./engine/internal/transport/lan/discovery -run '^TestLANAdvertisementEndToEnd$'
+UNIC_LAN_E2E=1 go test -race -tags unic_e2e -count=1 -timeout 55s -v \
+  ./engine -run '^TestLANSessionDiscoveryEndToEnd$'
+```
+
+The first multicast check failed at 1.00 s with `incorrect withdrawal`.
+The observer incorrectly expected a goodbye immediately after the first
+announcement. The adapter receives looped-back PTR questions and schedules
+a response no earlier than one second after its previous response. The
+corrected observer verified an unchanged endpoint, host, instance and TXT
+on refresh at 1003 ms. It observed two announcements, one refresh and two
+goodbyes (1025 DNS response payload bytes in two seconds, excluding questions
+and network headers). The host and instance changed at pairing expiry. The
+new announcement had pairing disabled. Shutdown withdrew it. The test does
+not measure the fifteen-minute periodic rotation or idle power.
+
+With multicast off, both peers confirmed Tailcat session loss. The three
+cases withdraw the source after disconnect, let a four-second hint expire,
+or withdraw between the two user approvals. Each case sent one synthetic
+1 KiB clip per direction over the original authenticated socket with no
+other dial available. Each receiver checked the bytes and one history
+commit. Each sender checked the remote receipt. Canceling the network
+generation closed both multiplexers. This verifies the LAN transport with
+fixture send and receive handlers, not production route scheduling.
+
+On macOS, a standalone Swift harness used the unchanged iOS browser source
+with an instrumented sink and the system Bonjour resolver. An isolated
+Go advertiser on the same host announced a temporary private listener for
+16 seconds. The sink matched the intended endpoint, pairing flag and
+positive TTL, then observed removal. This does not cover iOS permissions or
+the installed app. Android 16 refused installation of the isolated test APK
+with `INSTALL_FAILED_USER_RESTRICTED`. No NSD result was collected. No
+permission settings were changed and installation was not retried.
+
 ## Results and limits
 
 | Step | Observed | Open |
@@ -61,8 +104,8 @@ Engine hooks. Applied goimports before retrying the repository checks.
 | 4.2 | Both profiles found the peer over IPv4 multicast. The adapter publishes random instance and host labels, version and pairing flag. Linux and Windows discovery package cross-builds succeeded. | Separate hosts, external packet privacy audit, split DNS records, native adapter comparison, IPv6, rotation and WAN isolation. |
 | 4.3 | Matching four-digit labels, duplicate selection rejection and scoped bilateral decisions passed. Each stage (first, restart, regrant) verified one committed history row and receipt per direction. The Engine suite also passed the existing ten approval cases. | Approval was programmatic. UI, invitation and scanner regressions remain unverified. |
 | 4.4 | Reopened profiles and fresh listeners in reverse order. No preselected public key or seeded address in multicast-only discovery. Wrong relationship and replay on a fresh TLS connection were rejected. | Both physical addresses changing, both cold-start initiators, adversarial load and full privacy review. |
-| 4.5 | Negotiated session delivered an independent listener address without multicast. After scoped approval, blocking the session and withdrawing the source left zero hints. Two one-byte socket probes passed, one each way. Separately, a multicast observation and synthetic authorized frame for one address gave one target and two directional clipboard commits with receipts. | Full clip transfer after the actual session disconnect, distinct addresses, source order and in-flight revocation matrix. The isolated session test substitutes the endpoint callback. No deployed protocol switch. |
-| 4.6 | Canceling the network generation closed the outgoing socket. Source cancellation alone preserved it. | Native permission denial and recovery, suspension, Android NSD, Apple Bonjour, platform power checks and physical device matrix. No UI changes. |
+| 4.5 | Negotiated session delivered an independent listener address without multicast. After scoped approval, blocking the session and withdrawing the source left zero hints. Three lifecycle cases each verified two history commits and two receipts. Separately, a multicast observation and synthetic authorized frame for one address gave one target and two directional clipboard commits with receipts. | Distinct addresses, both source orders, removal of an actual binding and in-flight handshake revocation. The isolated session test substitutes the endpoint callback. No deployed protocol switch. |
+| 4.6 | Canceling the network generation closed the outgoing socket. Source cancellation alone preserved it. The Swift adapter discovered and withdrew the test service on macOS. | Native permission denial and recovery, suspension, Android NSD, Apple Bonjour, platform power checks and physical device matrix. No UI changes. |
 | 4.7 | Race checks, architecture checks for both tag sets, strict incremental lint and docs checks passed. | Hardware, power, idle wakeups, peak work, sustained load, multicast volume and native shutdown measurements. |
 
 First architecture failure: two fixture methods changed the tagged SDK. Moving them into a test-only file restored the original SDK surface. No failed transfer run was discarded. The original dual-source restart fixture could not establish multicast-only rediscovery. The final runs separate those modes.

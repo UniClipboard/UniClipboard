@@ -5,6 +5,7 @@ package engine
 import (
 	"context"
 
+	"github.com/uniclipboard/unic/engine/internal/devices"
 	"github.com/uniclipboard/unic/internal/landirect"
 )
 
@@ -18,7 +19,6 @@ func (e *Engine) LANInviteForE2E(peer string) (*landirect.PeerEndpoint, landirec
 	return ep, landirect.PeerAccess{Trusted: [][]byte{d.PublicKey}}, err
 }
 
-func (e *Engine) AcceptLANForE2E(ctx context.Context, c *landirect.PeerConn, outgoing bool) error {
-	_, err := e.dev.NegotiateLAN(ctx, c, outgoing)
-	return err
+func (e *Engine) AcceptLANForE2E(ctx context.Context, c *landirect.PeerConn, outgoing bool) (*devices.LANSession, error) {
+	return e.dev.NegotiateLAN(ctx, c, outgoing)
 }

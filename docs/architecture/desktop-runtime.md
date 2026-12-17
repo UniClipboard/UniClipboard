@@ -166,7 +166,8 @@ requesting retirement. It waits for the shared lock before opening its endpoint.
 Existing resource metrics and crash reports keep the `tray` role label.
 
 Helper attaches its notification and copy event stream after service acquisition.
-The adapter context cancels this subscription when the service stops or changes.
+The adapter cancels this subscription when the owned service exits or a
+health check on a borrowed service fails.
 The stream remains best effort. The normal-mode panel can prewarm on a copy
 and retires on its own idle timer. A warm panel renews that timer with one
 authenticated request. If the panel is absent or stale, Helper checks launch
@@ -186,8 +187,8 @@ slot and a smaller heap growth target. Only macOS applies allocator hints.
 The launcher remains the login target. On Linux and Windows the native API
 registers the calling executable, so the Helper asks the verified launcher to
 apply the saved login preference. macOS uses the containing app bundle.
-Window processes, global shortcut commands and update actions use the public
-launcher. The legacy `--role tray` and explicit `--role helper` entries hand
+Helper handles native global shortcuts directly. Wayland compositor bindings,
+window processes and update actions use the public launcher. The legacy `--role tray` and explicit `--role helper` entries hand
 off to the private binary. A direct untagged Go build remains a development
 build that runs all roles from one executable.
 
@@ -202,7 +203,8 @@ Helper owns the Helper lock. The launcher image owns GUI, Quick Panel, Cue,
 Stack and Update. A matching installation suffices for standalone Quick Panel
 with an existing service, without a running Helper. See the
 [macOS sampling procedure](../../app/desktop/prototype/helper/README.md).
-The service protocol and the normal release packaging stay unchanged.
+The service protocol stays unchanged. [Release packages](releases.md) install
+both executables and the receipt together.
 
 On Unix, Desktop binds each role at
 `<canonical profile>/desktop-runtime/<role>.sock`. Each address must leave
@@ -338,10 +340,9 @@ and `1h` charts keep the newest 1,024 raw positions; custom and longer ranges
 can aggregate older positions while retaining interval statistics. If a malformed response contains
 decreasing timestamps, the Desktop view uses sample order for positions,
 hover, and axis labels instead of drawing a line backward.
-GUI, Helper, and Quick Panel attempt to register their PIDs at startup and
-refresh the registration every 30 seconds. The on-demand Cue and Stack roles
-register only after acquiring their process roles and while those processes
-run. Each role attempts to unregister its own PID before releasing role
+When `audit.enabled` is true, GUI, Helper and Quick Panel register their
+PIDs and renew the registration every 30 seconds. Cue and Stack register
+only after acquiring their process roles. Disabling collection stops renewal. Each role attempts to unregister its own PID before releasing role
 ownership on normal exit. Cue and Stack use the local performance API without
 enabling remote resource telemetry. Process registration runs independently of
 telemetry settings.

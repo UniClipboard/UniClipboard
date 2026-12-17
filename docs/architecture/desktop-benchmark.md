@@ -40,12 +40,13 @@ Each completed run includes `candidate.json`, per-round evidence, `report.md`, `
 ## 现状
 
 - **Desktop roles and lightweight comparison**:
-  - The normal Desktop runtime can run four independent roles: `unicd`, the tray-form Helper, the main GUI, and Quick Panel. Closing the GUI exits its role. Quick Panel starts after a new local copy or an explicit opening and exits after its idle window.
+  - The normal Desktop benchmark tracks four roles: `unicd`, the tray-form Helper, the main GUI, and Quick Panel. Closing the GUI exits its role. Quick Panel starts after a new local copy or an explicit opening and exits after its idle window.
   - The standard benchmark records the installed Helper and launcher separately. The [macOS Helper fixture](../../app/desktop/prototype/helper/README.md) compares signed bundles on a named pasteboard. Report the Helper footprint, the service footprint and their simultaneous total after window retirement. Report a prewarmed panel separately. The existing `desktop.idle-memory` gate still measures a visible History window.
   - Lightweight headless mode (`unic daemon start`) keeps only `unicd`. Compare `bg-idle-normal (standard)` with `bg-idle-lightweight (standard)` to measure the idle cost of Desktop integration.
-- **双轨构建边界（Track A vs Track B）**：
-  - **Track A（`production`）**：无任何额外构建 tag、无 `-race`、使用 `-trimpath -ldflags="-s -w"`（Windows 桌面端附加 `-H windowsgui`），绑定真实 OS `nativeboard` 剪贴板实现；零 `automation.sock`、零 `bench_probe` 代码、零额外 goroutine 与端口，用于真实交付体量评估。
-  - **Track B（`interactive`）**：仅用于交互与深度缓存归因。`unicd` 使用 `-tags bench_probe`，`unic-desktop` 使用 `-tags desktop_e2e,bench_probe`；启用 `UNIC_DESKTOP_E2E_STATE_DIR` 隔离剪贴板状态、`UNIC_DESKTOP_E2E_AUTOMATION_SOCKET`（`automation.sock` UI 自动化驱动）以及仅在 `UNIC_BENCH_METRICS_DIR` 非空时激活的 5s JSONL 诊断探针。
+- **Benchmark build modes**
+  - The shared builder passes `unic_split` to both Desktop executables. Only Helper adds `unic_helper,unic_client,mygo_nowebview,mygo_noinspector`.
+  - **Track A (`production`)** uses the native clipboard and stripped release binaries with `-trimpath` and `-ldflags="-s -w"`. Windows adds `-H windowsgui`. This build excludes race detection, automation sockets and benchmark probes.
+  - **Track B (`interactive`)** adds `bench_probe` to `unicd` and `desktop_e2e,bench_probe` to the Desktop pair. `UNIC_DESKTOP_E2E_STATE_DIR` isolates clipboard state. `UNIC_DESKTOP_E2E_AUTOMATION_SOCKET` selects the UI automation socket. The five-second JSONL probe requires a nonempty `UNIC_BENCH_METRICS_DIR`.
   - Track B `bench_probe` 采集 `runtime/metrics`（`heap_alloc`、`heap_inuse`、`heap_sys`、`heap_released`、`stack_inuse`、`num_gc`、`goroutines`）以及桌面 UI 缓存与 `weak.Pointer` 对象存活归因（条目数、detail 缓存、image owner、原图、GPU 纹理存活）。探针严禁监听端口、记录剪贴板/历史正文或调用 `runtime.GC()` / 覆盖 `GOGC` / `GOMEMLIMIT`。
   - The original-preview probe emits readiness once per selection within a view. Each warm Quick Panel reopen creates a new view, so selecting the same image emits a fresh event with process-wide monotonic sequence numbers.
 - **双平台指标物理口径与事后归因（不可混算）**：

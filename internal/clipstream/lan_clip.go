@@ -1,4 +1,4 @@
-package session
+package clipstream
 
 import (
 	"context"
@@ -15,7 +15,7 @@ import (
 // NewLANWireStream preserves one buffered reader from the first control frame
 // through the clip body. Only the body applies a per-I/O idle timeout.
 func NewLANWireStream(conn net.Conn) (net.Conn, *wire.Conn) {
-	stream := &bodyDeadlineConn{Conn: conn}
+	stream := &DeadlineConn{Conn: conn}
 	return stream, wire.NewConn(stream)
 }
 
@@ -32,7 +32,7 @@ func readLANClipAck(w *wire.Conn, id string) lanClipAck {
 	if typ != "clip_ack" || len(raw) > wire.MaxLANControl {
 		return lanClipAck{err: ErrProtocol}
 	}
-	ack, ok := parseClipAck(raw)
+	ack, ok := ParseClipAck(raw)
 	if !ok || ack.ID != id {
 		return lanClipAck{err: ErrProtocol}
 	}
@@ -41,8 +41,8 @@ func readLANClipAck(w *wire.Conn, id string) lanClipAck {
 
 // SendLANClip sends one clip over an already authorized local stream. Neither
 // the offer nor its body is repeated on this stream or another transport.
-func (b *Backend) SendLANClip(ctx context.Context, conn net.Conn, w *wire.Conn, msg rpc.Send, src plugin.SendSource) (rpc.SendResult, error) {
-	stream, ok := conn.(*bodyDeadlineConn)
+func SendLANClip(ctx context.Context, conn net.Conn, w *wire.Conn, msg rpc.Send, src plugin.SendSource, waitGrant bool) (rpc.SendResult, error) {
+	stream, ok := conn.(*DeadlineConn)
 	if !ok {
 		return rpc.SendResult{}, rpc.NewError(rpc.CodeInvalidArgument)
 	}
@@ -51,25 +51,62 @@ func (b *Backend) SendLANClip(ctx context.Context, conn net.Conn, w *wire.Conn, 
 	if err := msg.Clip.Validate(); err != nil {
 		return rpc.SendResult{}, err
 	}
-	grant, err := authorizeClip(ctx, msg, src)
+	grant, err := Authorize(ctx, msg, src)
 	if err != nil {
 		return rpc.SendResult{}, err
 	}
-	parts, err := openWireParts(ctx, msg.Clip, src, grant.GrantID)
-	defer parts.close()
+	parts, err := OpenParts(ctx, msg.Clip, src, grant.GrantID)
 	if err != nil {
 		return rpc.SendResult{}, err
 	}
+	defer parts.Close()
 	if ctx.Err() != nil {
-		return rpc.SendResult{}, lanControlWriteError(ctx)
+		return rpc.SendResult{}, ControlWriteError(ctx)
 	}
-	return sendLANClipBody(ctx, stream, w, msg.Clip, parts, src, grant.GrantID, b.ackBudget())
+	return sendLANClipBody(ctx, stream, w, msg.Clip, parts, src, grant.GrantID, waitGrant)
 }
 
-func sendLANClipBody(ctx context.Context, stream *bodyDeadlineConn, w *wire.Conn, c rpc.Clip, parts *wireSendParts, src plugin.SendSource, grantID string, ackTimeout time.Duration) (rpc.SendResult, error) {
+// Only the experimental ALPN exchanges clip_ready. Reject a stale grant,
+// an unsolicited success receipt or any response for a different transfer.
+func requestGrant(ctx context.Context, stream net.Conn, w *wire.Conn, c rpc.Clip, parts []wire.OutPart) (rpc.SendResult, error) {
+	_ = stream.SetDeadline(time.Now().Add(EventTimeout))
+	defer func() { _ = stream.SetDeadline(time.Time{}) }()
+	if err := w.WriteFramedHeader(Header(c), parts); err != nil {
+		return rpc.SendResult{}, lanClipIOError(ctx, err)
+	}
+	typ, raw, err := w.ReadRaw()
+	if err != nil {
+		return rpc.SendResult{}, lanClipIOError(ctx, err)
+	}
+	if len(raw) > wire.MaxLANControl {
+		return rpc.SendResult{}, ErrProtocol
+	}
+	switch typ {
+	case "clip_ack":
+		ack, ok := ParseClipAck(raw)
+		if ok && ack.ID == c.WireID && ack.Status == wire.ClipAckDiscarded {
+			return rpc.SendResult{State: rpc.SendSent, ReceiptStage: rpc.ReceiptRemoteDiscarded, Reason: ack.Reason}, nil
+		}
+	case "clip_ready":
+		var ready wire.ClipAck
+		if json.Unmarshal(raw, &ready) == nil && ready.ID == c.WireID && ready.Status == "" && ready.Reason == "" {
+			return rpc.SendResult{}, nil
+		}
+	}
+	return rpc.SendResult{}, ErrProtocol
+}
+
+func sendLANClipBody(ctx context.Context, stream *DeadlineConn, w *wire.Conn, c rpc.Clip, parts *wireSendParts, src plugin.SendSource, grantID string, waitGrant bool) (rpc.SendResult, error) {
 	interrupt := func() { _ = stream.Close() }
 	stop := context.AfterFunc(ctx, interrupt)
 	defer stop()
+	ackTimeout := DefaultAckTimeout
+	if waitGrant {
+		result, err := requestGrant(ctx, stream, w, c, parts.Parts)
+		if err != nil || result.ReceiptStage != "" {
+			return result, err
+		}
+	}
 	writeCtx, cancelWrite := context.WithCancel(ctx)
 	defer cancelWrite()
 	ackDone := make(chan struct{})
@@ -83,12 +120,17 @@ func sendLANClipBody(ctx context.Context, stream *bodyDeadlineConn, w *wire.Conn
 	}()
 	defer func() { interrupt(); <-ackDone }()
 
-	size, _ := clipMeasurement(c.Parts)
-	progress := wire.BodyObservation{OnProgress: clipSendProgress(ctx, src, grantID, size)}
-	stream.writingBody = true
-	writeErr := w.SendClipFramed(writeCtx, wireClipHeader(c), parts.parts, &progress)
-	stream.writingBody = false
-	parts.close()
+	size, _ := Measure(c.Parts)
+	progress := wire.BodyObservation{OnProgress: SendProgress(ctx, src, grantID, size)}
+	stream.WritingBody = true
+	var writeErr error
+	if waitGrant {
+		writeErr = w.WriteFramedBody(writeCtx, parts.Parts, &progress)
+	} else {
+		writeErr = w.SendClipFramed(writeCtx, Header(c), parts.Parts, &progress)
+	}
+	stream.WritingBody = false
+	parts.Close()
 	var result rpc.SendResult
 	if writeErr == nil {
 		result = rpc.SendResult{State: rpc.SendSent, ReceiptStage: rpc.ReceiptLocalWritten}
@@ -96,7 +138,7 @@ func sendLANClipBody(ctx context.Context, stream *bodyDeadlineConn, w *wire.Conn
 			GrantID: grantID, Stage: rpc.SendStageAwaitingReceipt, BytesSent: rpc.U64(size), TotalBytes: rpc.U64(size),
 		})
 	} else {
-		ackTimeout = min(ackTimeout, eventTimeout)
+		ackTimeout = min(ackTimeout, EventTimeout)
 	}
 	if err := stream.SetReadDeadline(time.Now().Add(ackTimeout)); err != nil {
 		interrupt()
@@ -108,16 +150,16 @@ func sendLANClipBody(ctx context.Context, stream *bodyDeadlineConn, w *wire.Conn
 	case wire.ClipAckDiscarded:
 		return rpc.SendResult{State: rpc.SendSent, ReceiptStage: rpc.ReceiptRemoteDiscarded, Reason: reply.frame.Reason}, nil
 	}
-	if parts.err != nil {
-		return result, parts.err
+	if parts.Err != nil {
+		return result, parts.Err
 	}
 	return result, lanClipIOError(ctx, errors.Join(writeErr, reply.err))
 }
 
 // ReceiveLANClip admits and receives one framed clip on a verified local
 // stream. The Engine owns the peer binding, policy, commit and deduplication.
-func ReceiveLANClip(ctx context.Context, conn net.Conn, w *wire.Conn, raw []byte, open func(context.Context, rpc.Clip) (rpc.ReceiveGrant, error), receive func(context.Context, string, plugin.ReceiveParts) (string, error)) error {
-	stream, ok := conn.(*bodyDeadlineConn)
+func ReceiveLANClip(ctx context.Context, conn net.Conn, w *wire.Conn, raw []byte, requireGrant bool, open func(context.Context, rpc.Clip) (rpc.ReceiveGrant, error), receive func(context.Context, string, plugin.ReceiveParts) (string, error)) error {
+	stream, ok := conn.(*DeadlineConn)
 	if !ok {
 		return rpc.NewError(rpc.CodeInvalidArgument)
 	}
@@ -125,15 +167,15 @@ func ReceiveLANClip(ctx context.Context, conn net.Conn, w *wire.Conn, raw []byte
 	if json.Unmarshal(raw, &m) != nil || m.T != "clip" || !m.Framed || m.Hedged || m.Validate() != nil {
 		return ErrProtocol
 	}
-	clip := rpcClip(&m)
+	clip := RPCClip(&m)
 	if clip.Validate() != nil {
 		return ErrProtocol
 	}
 	stop := context.AfterFunc(ctx, func() { _ = stream.Close() })
 	defer stop()
-	stream.body = true
-	defer func() { stream.body = false }()
-	parts := wireRecvParts(w, &m, nil)
+	stream.ReadingBody = true
+	defer func() { stream.ReadingBody = false }()
+	parts := NewReceiveParts(w, &m, nil)
 	ack := wire.ClipAck{T: "clip_ack", ID: m.ID, Status: wire.ClipAckDiscarded}
 	grant, err := open(ctx, clip)
 	if err != nil || grant.Decision != rpc.DecisionAccept || grant.ReceiveID == nil {
@@ -142,12 +184,17 @@ func ReceiveLANClip(ctx context.Context, conn net.Conn, w *wire.Conn, raw []byte
 		}
 		return discardLANClip(ctx, stream, w, parts, ack)
 	}
+	if requireGrant {
+		if err := writeLANClipAck(ctx, stream, w, wire.ClipAck{T: "clip_ready", ID: m.ID}); err != nil {
+			return err
+		}
+	}
 	result, err := receive(ctx, *grant.ReceiveID, parts)
 	switch {
 	case err != nil:
 		ack.Status = wire.ClipAckFailed
 	case result == rpc.OutcomeCommit:
-		if err = parts.drain(); err == nil {
+		if err = parts.Drain(); err == nil {
 			ack.Status = wire.ClipAckReceived
 		} else {
 			ack.Status = wire.ClipAckFailed
@@ -166,9 +213,9 @@ func discardLANClip(ctx context.Context, conn net.Conn, w *wire.Conn, parts *rec
 	}
 	// Give the sender a chance to consume the receipt and terminate the body.
 	// An authenticated peer cannot keep a rejected stream alive by writing.
-	timer := time.AfterFunc(eventTimeout, func() { _ = conn.Close() })
+	timer := time.AfterFunc(EventTimeout, func() { _ = conn.Close() })
 	defer timer.Stop()
-	if err := parts.drain(); err != nil {
+	if err := parts.Drain(); err != nil {
 		return lanClipIOError(ctx, err)
 	}
 	return nil
@@ -176,9 +223,9 @@ func discardLANClip(ctx context.Context, conn net.Conn, w *wire.Conn, parts *rec
 
 func writeLANClipAck(ctx context.Context, conn net.Conn, w *wire.Conn, ack wire.ClipAck) error {
 	if ctx.Err() != nil {
-		return lanControlWriteError(ctx)
+		return ControlWriteError(ctx)
 	}
-	_ = conn.SetWriteDeadline(time.Now().Add(eventTimeout))
+	_ = conn.SetWriteDeadline(time.Now().Add(EventTimeout))
 	err := w.WriteJSON(ack)
 	_ = conn.SetWriteDeadline(time.Time{})
 	if err != nil {
@@ -192,5 +239,18 @@ func lanClipIOError(ctx context.Context, err error) error {
 	if ctx.Err() == nil && errors.As(err, &ne) && ne.Timeout() {
 		return rpc.NewError(rpc.CodeTimeout)
 	}
-	return lanControlWriteError(ctx)
+	return ControlWriteError(ctx)
 }
+
+func ControlWriteError(ctx context.Context) error {
+	switch err := ctx.Err(); {
+	case errors.Is(err, context.Canceled):
+		return rpc.NewError(rpc.CodeCancelled)
+	case errors.Is(err, context.DeadlineExceeded):
+		return rpc.NewError(rpc.CodeTimeout)
+	default:
+		return rpc.NewError(rpc.CodeUnavailable)
+	}
+}
+
+var ErrProtocol = errors.New("peer speaks another protocol version")

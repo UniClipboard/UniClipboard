@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/uniclipboard/unic/internal/clipstream"
 	"github.com/uniclipboard/unic/internal/landirect"
 	"github.com/uniclipboard/unic/internal/wire"
 )
@@ -35,7 +36,7 @@ func (c *Conn) Authorized() bool {
 }
 
 func (t *Transport) DialClip(ctx context.Context, peer string) (*Conn, string) {
-	if t.clips == nil {
+	if t.endpoints == nil {
 		return nil, "unsupported"
 	}
 	return t.Dial(ctx, peer)
@@ -66,11 +67,7 @@ func (t *Transport) attach(rt *Listener, peer string, credential candidate, raw 
 	}
 	ctx, cancel := context.WithDeadline(rt.ctx, time.UnixMilli(credential.ExpiresAtMS))
 	c := &Conn{owner: t, peer: peer, candidate: credential, ctx: ctx, cancel: cancel, raw: raw, write: make(chan struct{}, 1), incoming: incoming}
-	if t.clips != nil {
-		c.raw, c.wire = t.clips.NewLANWireStream(raw)
-	} else {
-		c.wire = wire.NewConn(raw)
-	}
+	c.raw, c.wire = clipstream.NewLANWireStream(raw)
 	t.conns[c] = struct{}{}
 	context.AfterFunc(ctx, c.close)
 	return c
@@ -187,7 +184,7 @@ func (t *Transport) read(c *Conn) {
 			_ = c.raw.SetReadDeadline(time.Time{})
 			switch kind {
 			case "clip":
-				t.receiveClip(c, raw)
+				t.receiveClip(c, raw, false)
 				return
 			case wire.LANClipResultQueryType:
 				t.replyClip(c, raw)

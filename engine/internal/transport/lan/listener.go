@@ -255,7 +255,7 @@ func (t *Transport) Candidates() []string {
 func (t *Transport) CanSendClip() bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return t.clips != nil && t.listener != nil
+	return t.listener != nil
 }
 
 func (t *Transport) route(peer string) (*Listener, candidate, string) {

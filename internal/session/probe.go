@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/uniclipboard/unic/internal/clipstream"
 	"github.com/uniclipboard/unic/internal/syncdiag"
 	"github.com/uniclipboard/unic/internal/wire"
 	"github.com/uniclipboard/unic/plugin/rpc"
@@ -20,7 +21,7 @@ const (
 	sendProbeBudget     = time.Second
 	// recentActivityWindow matches the bulk body idle timeout: a probe must not
 	// kill a transfer before the body deadline itself would.
-	recentActivityWindow  = bodyIdleTimeout
+	recentActivityWindow  = clipstream.BodyIdleTimeout
 	connectingGraceWindow = 35 * time.Second
 	maxConnectingAttempts = 2
 	maxProbeConcurrency   = 8
@@ -253,7 +254,7 @@ func (s *session) handlePing(raw []byte) {
 	go func(id string) {
 		defer s.pongWG.Done()
 		defer func() { <-s.pongSem }()
-		ctx, cancel := context.WithTimeout(s.r.ctx, eventTimeout)
+		ctx, cancel := context.WithTimeout(s.r.ctx, clipstream.EventTimeout)
 		defer cancel()
 		if !s.acquireWrite(ctx) {
 			err := ctx.Err()
@@ -263,7 +264,7 @@ func (s *session) handlePing(raw []byte) {
 			s.logProbeOutcome("probe_pong_send", "outgoing", start, err)
 			return
 		}
-		_ = s.conn.SetWriteDeadline(time.Now().Add(eventTimeout))
+		_ = s.conn.SetWriteDeadline(time.Now().Add(clipstream.EventTimeout))
 		err := s.w.WriteJSON(wire.Pong{T: "pong", ID: id})
 		_ = s.conn.SetWriteDeadline(time.Time{})
 		if err != nil {

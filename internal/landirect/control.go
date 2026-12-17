@@ -22,6 +22,7 @@ const (
 // ControlEndpoint owns one runtime credential and the associated LAN sockets.
 // Closing it interrupts both incoming and outgoing connections.
 type ControlEndpoint struct {
+	protocol string
 	socket   *Endpoint
 	addrs    map[lanAddress]struct{}
 	expires  time.Time
@@ -34,6 +35,16 @@ type ControlEndpoint struct {
 
 // NewControlEndpoint binds eligible private addresses for local control.
 func NewControlEndpoint() (*ControlEndpoint, error) {
+	return newControlEndpoint(controlProtocol)
+}
+
+// NewClipEndpoint isolates experimental bidirectional sessions from released
+// control peers. Certificate verification requires an exact ALPN match.
+func NewClipEndpoint() (*ControlEndpoint, error) {
+	return newControlEndpoint("unic-lan-clip-experimental/1")
+}
+
+func newControlEndpoint(protocol string) (*ControlEndpoint, error) {
 	addrs := localLANAddresses()
 	now := time.Now().Truncate(time.Second)
 	socket, err := newEndpoint(addrs, now)
@@ -41,7 +52,7 @@ func NewControlEndpoint() (*ControlEndpoint, error) {
 		return nil, err
 	}
 	e := &ControlEndpoint{
-		socket:   socket,
+		protocol: protocol, socket: socket,
 		addrs:    lanAddressSet(addrs),
 		expires:  now.Add(lanCertLifetime),
 		incoming: make(chan struct{}, controlAcceptLimit),
@@ -88,7 +99,7 @@ func lanAddressSet(addrs []lanAddress) map[lanAddress]struct{} {
 // socket until it returns. The endpoint closes the socket on return.
 func (e *ControlEndpoint) Serve(authorized func(pin string) bool, accept func(conn net.Conn, pin string)) {
 	e.serving.Do(func() {
-		config := e.socket.tlsConfig(controlProtocol, true, func(sum [sha256.Size]byte) bool {
+		config := e.socket.tlsConfig(e.protocol, true, func(sum [sha256.Size]byte) bool {
 			return authorized(base64.RawURLEncoding.EncodeToString(sum[:]))
 		})
 		for _, listener := range e.socket.listeners {
@@ -127,7 +138,7 @@ func (e *ControlEndpoint) accept(conn *controlConn, authorized func(string) bool
 // Dial returns a control connection after the expected peer certifies its key
 // and accepts the local certificate. The caller closes the connection.
 func (e *ControlEndpoint) Dial(ctx context.Context, addrs []string, pin string) (net.Conn, string) {
-	config := e.socket.pinnedTLSConfig(pin, controlProtocol, false)
+	config := e.socket.pinnedTLSConfig(pin, e.protocol, false)
 	if config == nil || e.socket.ctx.Err() != nil || !time.Now().Before(e.expires) {
 		return nil, "endpoint_invalid"
 	}

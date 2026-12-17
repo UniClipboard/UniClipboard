@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/uniclipboard/unic/engine/api/directory"
+	"github.com/uniclipboard/unic/internal/clipstream"
 	"github.com/uniclipboard/unic/internal/wire"
 	"github.com/uniclipboard/unic/plugin"
 	"github.com/uniclipboard/unic/plugin/rpc"
@@ -20,11 +21,8 @@ func (c *Conn) markClip(clip rpc.Clip) {
 	c.owner.mu.Unlock()
 }
 
-func (t *Transport) receiveClip(c *Conn, header []byte) {
-	if t.clips == nil {
-		return
-	}
-	_ = t.clips.ReceiveLANClip(c.ctx, c.raw, c.wire, header, func(ctx context.Context, clip rpc.Clip) (rpc.ReceiveGrant, error) {
+func (t *Transport) receiveClip(c *Conn, header []byte, requireGrant bool) {
+	_ = clipstream.ReceiveLANClip(c.ctx, c.raw, c.wire, header, requireGrant, func(ctx context.Context, clip rpc.Clip) (rpc.ReceiveGrant, error) {
 		c.markClip(clip)
 		if !c.Authorized() {
 			return rpc.ReceiveGrant{Decision: rpc.DecisionDiscard}, nil
@@ -39,7 +37,7 @@ func (c *Conn) SendClip(ctx context.Context, msg rpc.Send, src plugin.SendSource
 	c.markClip(msg.Clip)
 	stop := context.AfterFunc(ctx, c.close)
 	defer stop()
-	res, err := c.owner.clips.SendLANClip(ctx, c.raw, c.wire, msg, src)
+	res, err := clipstream.SendLANClip(ctx, c.raw, c.wire, msg, src, false)
 	c.release()
 	if err != nil && authorized() && ctx.Err() == nil {
 		if c.owner.confirm(ctx, c.peer, msg.Clip.WireID, &msg.Clip.Hash) {

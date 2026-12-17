@@ -4,7 +4,6 @@ package lan
 
 import (
 	"context"
-	"net"
 	"sync"
 	"time"
 
@@ -56,12 +55,6 @@ type endpointBridge interface {
 	SendLANEndpoint(context.Context, string, string, wire.LANEndpoint) error
 }
 
-type clipBridge interface {
-	NewLANWireStream(net.Conn) (net.Conn, *wire.Conn)
-	SendLANClip(context.Context, net.Conn, *wire.Conn, rpc.Send, plugin.SendSource) (rpc.SendResult, error)
-	ReceiveLANClip(context.Context, net.Conn, *wire.Conn, []byte, func(context.Context, rpc.Clip) (rpc.ReceiveGrant, error), func(context.Context, string, plugin.ReceiveParts) (string, error)) error
-}
-
 // Binding identifies the authorization in effect at introduction.
 type Binding struct {
 	ID       string
@@ -93,7 +86,6 @@ type Admit func(context.Context) (context.Context, context.CancelFunc)
 type Transport struct {
 	Bridge
 	endpoints endpointBridge
-	clips     clipBridge
 	peers     Peers
 	receiver  Receiver
 	admit     Admit
@@ -114,7 +106,6 @@ func New(bridge Bridge, peers Peers, receiver Receiver, admit Admit, workers *sy
 	})
 	if endpoints, ok := bridge.(endpointBridge); ok {
 		t.endpoints = endpoints
-		t.clips, _ = bridge.(clipBridge)
 		t.candidates = make(map[string]candidate)
 		t.conns = make(map[*Conn]struct{})
 		endpoints.SetLANEndpointHandler(t.introduce, func(peer, session string) { t.Announce(nil, peer, session) })

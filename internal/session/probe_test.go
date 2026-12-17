@@ -10,6 +10,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/uniclipboard/unic/internal/clipstream"
 	"github.com/uniclipboard/unic/internal/wire"
 	"github.com/uniclipboard/unic/plugin"
 	"github.com/uniclipboard/unic/plugin/rpc"
@@ -82,7 +83,7 @@ func attachTestSession(t *testing.T, b *Backend, peerID string, c net.Conn, outg
 	if r == nil {
 		t.Fatal("backend not running")
 	}
-	bc := &bodyDeadlineConn{Conn: c}
+	bc := &clipstream.DeadlineConn{Conn: c}
 	s := &session{
 		b:        b,
 		r:        r,
@@ -99,8 +100,8 @@ func attachTestSession(t *testing.T, b *Backend, peerID string, c net.Conn, outg
 		done:     make(chan struct{}),
 		exited:   make(chan struct{}),
 	}
-	bc.lastRxNs = &s.lastRxUnixNs
-	bc.lastTxNs = &s.lastTxUnixNs
+	bc.LastRxNs = &s.lastRxUnixNs
+	bc.LastTxNs = &s.lastTxUnixNs
 	s.markRx()
 	s.markTx()
 	if !b.establish(r, s) {
@@ -266,7 +267,7 @@ func TestProbeDoesNotKillActiveBodyTransfer(t *testing.T) {
 	}
 }
 
-// A bulk body may legitimately stall up to bodyIdleTimeout; the probe must
+// A bulk body may legitimately stall up to clipstream.BodyIdleTimeout; the probe must
 // leave that decision to the body deadline instead of killing the session after
 // a shorter silence.
 func TestProbeKeepsStalledBodyTransferWithinBodyIdleTimeout(t *testing.T) {
@@ -284,8 +285,8 @@ func TestProbeKeepsStalledBodyTransferWithinBodyIdleTimeout(t *testing.T) {
 	s.bodyActive.Store(true)
 	defer s.bodyActive.Store(false)
 	// Last body byte moved well past the old 5s window but inside the idle timeout.
-	s.lastTxUnixNs.Store(time.Now().Add(-bodyIdleTimeout / 2).UnixNano())
-	s.lastRxUnixNs.Store(time.Now().Add(-bodyIdleTimeout / 2).UnixNano())
+	s.lastTxUnixNs.Store(time.Now().Add(-clipstream.BodyIdleTimeout / 2).UnixNano())
+	s.lastRxUnixNs.Store(time.Now().Add(-clipstream.BodyIdleTimeout / 2).UnixNano())
 
 	if _, err := s.ping(context.Background()); err != nil {
 		t.Fatalf("ping = %v, want graceful supersede", err)

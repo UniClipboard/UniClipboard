@@ -2,7 +2,7 @@
 
 [Accepted architecture](../decisions/proposed/0058-independent-lan-direct.md) · [Deployed baseline](0058-tailcat-assisted-lan-direct.md)
 
-Deliver in order. Each phase depends on the preceding gate. Keep the working path available until its replacement passes the same end-to-end checks. Use isolated fixtures for unfinished paths. Do not ship a parallel trust store, migration for unreleased data or a temporary public switch. Phase 1 has baseline evidence. Phases 2–6 are planned.
+Deliver in order. Each phase depends on the preceding gate. Keep the working path available until its replacement passes the same end-to-end checks. Use isolated fixtures for unfinished paths. Do not ship a parallel trust store, migration for unreleased data or a temporary public switch. Phase 1 has baseline evidence. Phase 2 has an isolated transport prototype. Phases 3–6 are planned.
 
 ## Evidence and change control
 
@@ -25,7 +25,7 @@ Compare cold and warm setup, verified delivery latency, fallback counts, idle wa
 
 ## Phase 2 — Run the transport without Tailcat
 
-**Work.** Separate LAN startup and shutdown from `peer_backend.go`. Move clip framing dependencies out of the Tailcat backend using `internal/session/lan_clip.go`. Reuse `internal/landirect` sockets, deadlines and the receive pipeline. Use fixture-provided endpoints and explicitly authorized test identities. Validate a two-way stream prototype before choosing a maintained multiplexer or existing framing. Review protocol limits and compatibility first.
+**Work.** Separate LAN startup and shutdown from `peer_backend.go`. Move clip framing dependencies out of the Tailcat backend using `internal/clipstream/lan_clip.go`. Reuse `internal/landirect` sockets, deadlines and the receive pipeline. Use fixture-provided endpoints and explicitly authorized test identities. Validate a two-way stream prototype before choosing a maintained multiplexer or existing framing. Review protocol limits and compatibility first.
 
 **Acceptance**
 
@@ -33,6 +33,25 @@ Compare cold and warm setup, verified delivery latency, fallback counts, idle wa
 - [ ] With fixed local hints, send distinct text in each direction through one authenticated connection. Require one committed item and one matching receipt per send. Verify both choices of initiator.
 - [ ] Reject wrong identity, off-subnet hints and unauthorized requests before body admission. Verify zero commits. Cancel mid-stream and repeat start/stop. Return listeners, streams and workers to baseline.
 - [ ] Compare setup cost and concurrent text delivery during a large body. Record the framing decision, cancellation behavior and resource limits. Keep fixture-only provisioning out of public APIs.
+
+**Protocol review and replay.** The released control path consumes one socket per clip. The sender owns its receipt reader and closes the stream on cancellation. Reusing that reader for two simultaneous offers would race receipt and body reads. HTTP/2 request streams in the current file client originate on the client side. The isolated prototype uses smux v1.5.63 protocol 2 to give each side independent streams over a single pinned TLS 1.3 connection. Each stream carries the existing validated header and 64 KiB body frames. An ID-matched readiness response precedes body transmission. The ordinary final acknowledgement still follows commit. The separate experimental ALPN prevents negotiation with released control peers. This experiment grants no rollout approval.
+
+Keepalives are off. The existing endpoint limits are 32 accepted and 16 dialed sockets. The transport admits 16 active exchanges. Each multiplexed session has a 4 MiB receive budget and a 256 KiB stream window. The receiver pauses an 8 MiB transfer after consuming 1 MiB. The fixture verifies two concurrent 1 KiB text receipts, cancels the paused transfer, then checks another commit over the same session. Each test direction uses a fresh pair of SQLite databases. The fixture supplies the receive policy and calls the shared framing and history commit paths. Native application, discovery, durable identity proofs and the production scheduler remain outside this check.
+
+On macOS with an active private interface, run the following from the repository root. The sandbox permits TCP to this host only. The first build excludes the Tailcat plugin. The second loads it as disabled through the Engine plugin manager. Keep the logs with the source revision and binary hashes.
+
+```sh
+set -eu
+out=$(mktemp -d)
+export UNIC_LAN_E2E=1
+policy='(version 1)(allow default)(deny network-outbound)(allow network-outbound (remote tcp "localhost:*"))'
+go test -race -c -tags sqlite_fts5 -o "$out/absent" ./engine/internal/transport/lan
+go test -race -c -tags sqlite_fts5,unic_e2e -o "$out/disabled" ./engine/internal/transport/lan
+sandbox-exec -p "$policy" "$out/absent" -test.run '^TestIndependentLAN$' -test.v -test.count=3 -test.timeout=60s > "$out/absent.log"
+sandbox-exec -p "$policy" "$out/disabled" -test.run '^TestIndependentLANDisabled$' -test.v -test.count=3 -test.timeout=60s > "$out/disabled.log"
+git rev-parse HEAD > "$out/base"
+(cd "$out" && shasum -a 256 absent disabled *.log base > SHA256SUMS && shasum -a 256 -c SHA256SUMS)
+```
 
 ## Phase 3 — Separate identity trust and transport permissions
 

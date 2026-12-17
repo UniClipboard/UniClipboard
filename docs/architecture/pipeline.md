@@ -17,6 +17,7 @@ paths:
   - engine/internal/transport/relay/
   - engine/api/directory
   - internal/landirect
+  - internal/clipstream/
   - internal/localcontent/directory.go
   - sourceapp/
   - app/desktop/internal/board/
@@ -296,6 +297,10 @@ History deletion and expiry preserve user-managed received files.
 See [desktop runtime](desktop-runtime.md) for host storage boundaries.
 
 ## LAN Direct
+
+The Engine LAN transport and the peer session backend share [clipboard framing](../../internal/clipstream/clip_stream.go), part decoding, body deadlines and receipt validation. The built-in plugin supplies introductions and legacy file control. It no longer processes LAN clipboard frames.
+
+An [isolated runtime](../../engine/internal/transport/lan/runtime.go) can start and stop its own listener without a peer backend. Only the end-to-end fixture provisions its peer pins. Its experimental TLS protocol uses one bidirectional multiplexed session and waits for receiver admission on each stream. The production scheduler cannot select this protocol.
 
 An explicit send to selected devices can route oversized files and directories through LAN Direct. The built-in Tailcat session introduces control endpoints after device authorization. The Engine keeps the candidates in memory with their certificate pins, expiry times and trust revisions. A device with a valid candidate can authenticate a LAN control connection and start a new transfer after the Tailcat session ends. Peers that negotiated only the legacy capability still carry file controls on the current authorized Tailcat session.
 

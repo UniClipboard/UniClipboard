@@ -30,7 +30,7 @@ Adding mDNS to that cache would leave the parent process, trust and stream depen
 | Owner | Proposed responsibility |
 | --- | --- |
 | Engine device service | Own the device key, pending requests, fingerprints, trust, binding revisions and revocation. Represent LAN as one stable host-owned binding per device across interfaces and discovery sources. |
-| Engine LAN transport | Start independently of peer plugins. Own listeners, local authentication, control, clip streams, file data, queries and shutdown. Extract shared framing from the [session clip implementation](../../../internal/session/lan_clip.go). Remove the mandatory bridge and legacy session control from this path. |
+| Engine LAN transport | Start independently of peer plugins. Own listeners, local authentication, control, clip streams, file data, queries and shutdown. Use the [shared clip implementation](../../../internal/clipstream/lan_clip.go). Remove the mandatory bridge and legacy session control from this path. |
 | Discovery sources | Publish and withdraw expiring endpoint hints. A source cannot create a device, grant access, dispatch content or supply a trusted pin. |
 | Engine delivery and receive services | Evaluate policy, schedule one target per device, issue short-lived grants and commit results. Hosts own OS permissions, approval UI, clipboard access and receive destinations. |
 

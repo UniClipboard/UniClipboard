@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/internal/clipstream"
 	"github.com/uniclipboard/unic/internal/syncdiag"
 	"github.com/uniclipboard/unic/internal/wire"
 	"github.com/uniclipboard/unic/plugin/rpc"
@@ -37,7 +38,7 @@ func TestSendEmitsLocalTransferLog(t *testing.T) {
 	obs := &transferLogObserver{}
 	b := New(Config{Observer: obs})
 	tok := strings.Repeat("a", 64)
-	bc := &bodyDeadlineConn{Conn: left}
+	bc := &clipstream.DeadlineConn{Conn: left}
 	s := &session{
 		b: b, r: &runState{ctx: context.Background()},
 		conn: left, w: wire.NewConn(bc), bodyConn: bc,

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/uniclipboard/unic/internal/clipstream"
 	"github.com/uniclipboard/unic/internal/wire"
 	"github.com/uniclipboard/unic/plugin"
 )
@@ -43,7 +44,7 @@ func (s *session) startCatchup() func() {
 	if s.catchup == nil {
 		return func() {}
 	}
-	ctx, cancel := context.WithTimeout(s.r.ctx, eventTimeout)
+	ctx, cancel := context.WithTimeout(s.r.ctx, clipstream.EventTimeout)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)

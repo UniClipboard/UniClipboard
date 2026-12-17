@@ -90,6 +90,14 @@ func (c *Conn) sendFramedPart(ctx context.Context, r io.Reader, remaining int64,
 // bodies. If ctx is cancelled mid-transfer, it writes ClipFrameCancel and
 // returns ErrClipCancelled while keeping the wire stream synchronized.
 func (c *Conn) SendClipFramed(ctx context.Context, m Clip, parts []OutPart, obs *BodyObservation) error {
+	if err := c.WriteFramedHeader(m, parts); err != nil {
+		return err
+	}
+	return c.WriteFramedBody(ctx, parts, obs)
+}
+
+// WriteFramedHeader permits a per-stream admission round trip before any body.
+func (c *Conn) WriteFramedHeader(m Clip, parts []OutPart) error {
 	m.Framed = true
 	for _, p := range parts {
 		m.Parts = append(m.Parts, PartMeta{Kind: p.Kind, Name: p.Name, Size: p.Size, PackedSize: p.PackedSize})
@@ -97,15 +105,17 @@ func (c *Conn) SendClipFramed(ctx context.Context, m Clip, parts []OutPart, obs 
 	if err := m.Validate(); err != nil {
 		return err
 	}
-	if err := c.WriteJSON(m); err != nil {
-		return err
-	}
+	return c.WriteJSON(m)
+}
+
+// WriteFramedBody uses the same parts previously passed to WriteFramedHeader.
+func (c *Conn) WriteFramedBody(ctx context.Context, parts []OutPart, obs *BodyObservation) error {
 	buf := make([]byte, 4+ClipFrameChunkSize)
 	for i, p := range parts {
 		if obs != nil {
 			obs.PartIndex = i
 		}
-		if err := c.sendFramedPart(ctx, p.R, m.Parts[i].BodySize(), buf, obs); err != nil {
+		if err := c.sendFramedPart(ctx, p.R, (PartMeta{Size: p.Size, PackedSize: p.PackedSize}).BodySize(), buf, obs); err != nil {
 			return err
 		}
 	}

@@ -276,3 +276,8 @@ func (e *Engine) ListOperations(ctx context.Context) ([]Operation, error) {
 	slices.Reverse(ops)
 	return convertList(ops, outOperation), nil
 }
+
+// DecideLAN records a user's selection or closes the current request.
+func (e *Engine) DecideLAN(ctx context.Context, req api.LANDecision) error {
+	return e.admitErr(ctx, lifecycle.AdmitHistoryMutate, func() error { return e.dev.DecideLAN(req) })
+}

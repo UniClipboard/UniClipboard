@@ -322,6 +322,8 @@ export interface UnicEngineRuntime {
   endSendLiveActivity(): Promise<boolean>;
   listDevices(): Promise<EngineDevice[]>;
   approveDevice(req: {
+    lan_request_id?: string;
+    lan_action?: "allow" | "reject" | "cancel";
     id: string;
     expected_revision: number;
     expected_fingerprint: string;

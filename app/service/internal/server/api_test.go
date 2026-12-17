@@ -260,3 +260,28 @@ func TestStatusSerializesPeerProjectionFields(t *testing.T) {
 		t.Fatalf("pair result round-trip = %+v (%s)", decodedPair, rawPair)
 	}
 }
+
+func TestLANApprovalHTTP(t *testing.T) {
+	f := &fake{}
+	h := Handler(f, config.Static(config.Default()))
+	const path = "/v1/pending/abc/approve"
+	for _, body := range []string{
+		`{"revision":3,"lan_request_id":"r","lan_action":"allow","bindings":[{"id":"path","revision":2}]}`,
+		`{"revision":3,"lan_request_id":"r","lan_action":"cancel"}`,
+		`{"revision":3,"lan_request_id":"r","lan_action":"reject"}`,
+	} {
+		if rec := do(t, h, "POST", path, body); rec.Code != 200 || f.approval.LANRequestID != "r" || f.approval.LANAction == "" || f.approval.Revision != 3 {
+			t.Fatal("lost LAN decision")
+		}
+	}
+	for _, body := range []string{
+		`{"revision":3,"lan_request_id":"r","lan_action":"allow"}`,
+		`{"revision":3,"lan_action":"reject"}`,
+		`{"revision":3,"lan_request_id":"r","lan_action":"unknown"}`,
+		`{"revision":3,"lan_request_id":"r","fingerprint":"x","bindings":[{"id":"path","revision":2}]}`,
+	} {
+		if rec := do(t, h, "POST", path, body); rec.Code != 400 {
+			t.Fatal("incomplete LAN decision accepted")
+		}
+	}
+}

@@ -51,6 +51,8 @@ P2P 证明须绑定双端身份、双方的新鲜挑战、本次协议和会话�
 4. 新设备核对身份并审批；用户主动确认的操作可以授权本机所选设备及路径。通过配对码进入的一方始终需要出码方用户批准；票据只负责发现和关联本次尝试，不授信。
 5. 已验证的已有设备添加新路径时，复用设备身份记录，但新关联仍默认等待用户确认。无需重复建立同一设备身份，不自动启用所有发现的路径；双方各自授权，不以一侧确认推定另一侧已批准。
 6. 桌面聚合审批使用 `Engine.ApproveDevice`，请求包含设备 ID/修订、必须核对的指纹与完整待批准关联 ID/修订；SQLite 单事务检查设备和全部待批准关联后一起授信及授权，缺少/新增/改变关联或任何写入失败都不部分生效。已信任设备新增关联同样核对指纹。`TrustDevice` 与 `AuthorizeBinding` 仍可供宿主分别审批设备与单条路径。审批须绑定请求修订、期望身份核对值、实例、关联和远端上下文；任一变化使旧审批失效。取消、超时、拒绝、进程重启或操作完成后的迟到材料不能授予新关联权限。
+   A pending Engine-owned LAN binding is excluded from legacy authorization. `ApproveDevice` rejects the entire request with a conflict when that binding is pending. `AuthorizeBinding` cannot grant the LAN path individually. These restrictions do not change approval of a device with only plugin paths.
+
 7. Engine 持久化本机批准后推进状态，再向插件发布授权；P2P 双方都接受才形成内容会话。对象存储按其成员与内容协议判断，不伪造双向在线状态或远端应用确认。
 
 发现入口不是每个插件必备能力。插件可以提供主动发现、显式地址接入或仓库成员发现等能力，Engine 按实际声明提供 UI；所有能传输设备内容的后端必须提供可验证来源和执行授权/撤销的能力。
@@ -127,3 +129,13 @@ Use `update_peer` and `update_local` to show a reminder to check for updates on 
 先补齐统一身份/配对网络协议、实例标识与配置、SDK DTO、RPC 方法/Schema/向量及对象存储的适用约束，再接入后端。现有 P2P 业务草案中依赖自报 hello、wire v2、全量 peers/rejected 的部分必须按设备关联收敛，不能直接作为本目标的安全实现。
 
 验收覆盖设备归并、多实例隔离、无 tailcat 配对、默认关联审批、全路径撤销与身份攻击用例，并覆盖两个后端并发发现/批准、过期审批、实例上下文切换、插件重启、对象存储离线状态和秘密脱敏。文档定义不代表上述运行测试通过。
+
+## Scoped LAN approval
+
+A verified connection can supply a live `lan_request_id`, `lan_request_expires_ms` and `lan_request_sent` on the current device snapshot. Show the request only with its matching device and binding revisions. The request is local to one connection. The decision deadline is at most two minutes.
+
+`Engine.DecideLAN` takes an `api.LANDecision` with the live request ID, an action and the displayed approval snapshot. `allow` selects one or both pending paths by binding ID and revision. Require the pair fingerprint for pending trust. A trusted key verified on this connection needs no additional manual comparison. `reject` and `cancel` close this request only. A successful call acknowledges local input. Reload device state to observe durable approval. It does not indicate delivery.
+
+Exchange one selection byte over the authenticated socket. Both peers then echo the nonempty intersection as a second byte before committing. A disconnect during review invalidates the outstanding vote. Bit 0 denotes LAN and bit 1 denotes the built-in peer path. Reject empty or unknown flags. Validate every selected revision in the local transaction. Authorize only the intersection. A selected plugin path must already exist locally. Approval never creates a plugin binding. A failed or cancelled request cannot be resumed with its previous ID.
+
+An unpaired device remains revoked during a new LAN review. A known-peer hint cannot reopen the review. Only a new first-contact proof inside both pairing windows can create a volatile proposal. Require the fingerprint again. Check the tombstone revision, create the new binding and restore trust in the same approval transaction. An independent legacy backend may still record a new verified contact as pending under the original rules. That contact cannot approve LAN.

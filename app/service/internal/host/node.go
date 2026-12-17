@@ -516,7 +516,7 @@ func deviceConnected(d engineapi.Device) bool {
 func devicePeer(d engineapi.Device) bool { return d.Trust == engineapi.DeviceTrustTrusted }
 
 func devicePending(d engineapi.Device) bool {
-	if d.Trust == engineapi.DeviceTrustPending {
+	if d.Trust == engineapi.DeviceTrustPending || d.LANRequestID != "" {
 		return true
 	}
 	for _, b := range d.Bindings {
@@ -647,9 +647,9 @@ func apiPending(d engineapi.Device) api.PendingPeer {
 	for _, b := range d.Bindings {
 		byTicket = byTicket || b.Ticket
 	}
-	out := api.PendingPeer{Paths: slices.Clone(d.Bindings), ID: d.ID, Name: d.DisplayName(), ByCode: byTicket, Fingerprint: d.Fingerprint, Time: d.UpdatedMs / 1000, Revision: d.Revision, Bindings: []api.BindingApproval{}}
+	out := api.PendingPeer{LANRequestID: d.LANRequestID, LANRequestSent: d.LANRequestSent, LANRequestExpiresMS: d.LANRequestExpiresMS, Trusted: d.Trust == engineapi.DeviceTrustTrusted, Paths: slices.Clone(d.Bindings), ID: d.ID, Name: d.DisplayName(), ByCode: byTicket, Fingerprint: d.Fingerprint, Time: d.UpdatedMs / 1000, Revision: d.Revision, Bindings: []api.BindingApproval{}}
 	for _, b := range d.Bindings {
-		if b.State == engineapi.BindingPending {
+		if b.State == engineapi.BindingPending || (d.LANRequestID != "" && b.InstanceID == engineapi.LANInstance) {
 			out.Bindings = append(out.Bindings, api.BindingApproval{ID: b.ID, Revision: b.Revision})
 		}
 	}
@@ -846,6 +846,15 @@ func (n *Node) Approve(ctx context.Context, id string, approval api.Approval) (a
 	for _, b := range approval.Bindings {
 		req.Bindings = append(req.Bindings, engineapi.BindingRequest{ID: b.ID, ExpectedRevision: b.Revision})
 	}
+	if approval.LANRequestID != "" || approval.LANAction != "" {
+		if !approval.Valid() {
+			return api.PeerStatus{}, &api.Error{Status: 400, Message: "invalid LAN decision"}
+		}
+		if err := n.e.DecideLAN(ctx, engineapi.LANDecision{RequestID: approval.LANRequestID, Action: approval.LANAction, Approval: req}); err != nil {
+			return api.PeerStatus{}, apiErr(err, false)
+		}
+		return api.PeerStatus{ID: id, Revision: req.ExpectedRevision}, nil
+	}
 	d, err := n.e.ApproveDevice(ctx, req)
 	if err != nil {
 		return api.PeerStatus{}, apiErr(err, false)
@@ -853,7 +862,6 @@ func (n *Node) Approve(ctx context.Context, id string, approval api.Approval) (a
 	return apiPeer(d), nil
 }
 
-// Reject and Unpair both end the device: nothing is trusted and no path stays.
 func (n *Node) Candidates(ctx context.Context) ([]api.Candidate, error) {
 	cs, err := n.e.ListCandidates(ctx)
 	if err != nil {
@@ -883,7 +891,16 @@ func (n *Node) IgnoreCandidate(ctx context.Context, id string, ignored bool) err
 	return apiErr0(n.e.IgnoreCandidate(ctx, id, ignored))
 }
 
-func (n *Node) Reject(ctx context.Context, id string) error { return n.Unpair(ctx, id) }
+func (n *Node) Reject(ctx context.Context, id string) error {
+	d, err := n.e.GetDevice(ctx, id)
+	if err != nil {
+		return apiErr(err, false)
+	}
+	if d.LANRequestID != "" || d.Trust == engineapi.DeviceTrustTrusted {
+		return &api.Error{Status: 409, Message: "reject the displayed request by revision"}
+	}
+	return n.UnpairAt(ctx, id, d.Revision)
+}
 
 func (n *Node) RenamePeer(ctx context.Context, id string, in api.PeerRename) (api.PeerStatus, error) {
 	d, err := n.e.RenameDevice(ctx, engineapi.RenameDeviceRequest{ID: id, ExpectedRevision: in.Revision, Name: in.Name})

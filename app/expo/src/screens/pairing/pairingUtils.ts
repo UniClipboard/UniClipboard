@@ -1,4 +1,4 @@
-import type { DeviceKind, DeviceOS, EngineDevice } from '@/engine/types';
+import { TAILCAT_INSTANCE, type ApprovalScope, type DeviceKind, type DeviceOS, type EngineDevice } from '@/engine/types';
 
 export type DeviceStatusKind = 'connected' | 'paused' | 'connecting' | 'offline' | 'noBinding';
 
@@ -66,6 +66,7 @@ export function deviceDisplayName(device: EngineDevice | null | undefined): stri
  * either the device itself is pending trust, or a trusted device has a new pending binding.
  */
 export function needsDeviceApproval(device: EngineDevice): boolean {
+  if (device.lan_request_id) return true;
   if (device.trust === 'pending') return true;
   return Boolean(device.bindings?.some((b) => b.state === 'pending'));
 }
@@ -81,7 +82,73 @@ export function deviceApprovalKey(device: EngineDevice): string {
     .map((b) => `${b.id}@${b.revision}`)
     .sort()
     .join(',');
-  return `${device.id}@${device.revision}:${pendingBindings}`;
+  return `${device.id}@${device.revision}:${pendingBindings}` + (device.lan_request_id ? `:${device.lan_request_id}` : '');
+}
+
+export function hasCrossNetworkRequest(device: EngineDevice | null) {
+  return Boolean(device?.bindings?.some((b) => b.instance_id === TAILCAT_INSTANCE && b.state === 'pending'));
+}
+
+export interface ApprovalScopeOption {
+  scope: ApprovalScope;
+  label: string;
+  hint: string;
+}
+
+export function approvalDefaultScope(device: EngineDevice | null): ApprovalScope | undefined {
+  if (!device || device.lan_request_sent || !device.lan_request_id) return undefined;
+  return hasCrossNetworkRequest(device) ? 'both' : 'lan';
+}
+
+export function approvalScopeOptions(device: EngineDevice | null): readonly ApprovalScopeOption[] | null {
+  if (!device || device.lan_request_sent || !device.lan_request_id || !hasCrossNetworkRequest(device)) {
+    return null;
+  }
+  return [
+    { scope: 'both', label: 'scopeBoth', hint: 'scopeBothHint' },
+    { scope: 'lan', label: 'scopeLanOnly', hint: 'scopeLanOnlyHint' },
+    { scope: 'tailcat', label: 'scopeCrossOnly', hint: 'scopeCrossOnlyHint' },
+  ];
+}
+
+export function approvalScopeSummary(scope: ApprovalScope): { label: string; hint: string } {
+  switch (scope) {
+    case 'lan':
+      return { label: 'scopeLanOnly', hint: 'scopeLanOnlyHint' };
+    case 'tailcat':
+      return { label: 'scopeCrossOnly', hint: 'scopeCrossOnlyHint' };
+    default:
+      return { label: 'scopeBoth', hint: 'scopeBothHint' };
+  }
+}
+
+export function approvalPrimaryAction(device: EngineDevice | null, selectedScope?: ApprovalScope) {
+  if (!device || device.lan_request_sent) return null;
+  if (!device.lan_request_id) return { scope: undefined, label: 'approve' };
+  if (!hasCrossNetworkRequest(device)) return { scope: 'lan' as const, label: 'allowLan' };
+  const scope: ApprovalScope = selectedScope ?? 'both';
+  const label =
+    scope === 'lan' ? 'allowLanOnly' : scope === 'tailcat' ? 'allowTailcat' : 'confirmAndConnect';
+  return { scope, label };
+}
+
+export function approvalTitle(device: EngineDevice | null) {
+  if (device?.lan_request_sent) return 'waitingRemoteTitle';
+  return device?.lan_request_id && device.trust === 'trusted' ? 'trustedDevice' : 'approveSheetTitle';
+}
+
+export function approvalDescription(device: EngineDevice, pair: (key: string) => string) {
+  if (!device.lan_request_id) return pair('incomingSubtitle');
+  if (!device.lan_request_sent && hasCrossNetworkRequest(device) && device.trust !== 'trusted') {
+    return pair('incomingSubtitle');
+  }
+  if (!device.lan_request_sent && hasCrossNetworkRequest(device)) return pair('bothRequest');
+  const message = pair(device.lan_request_sent ? 'lanWaiting' : 'lanRequest');
+  if (device.trust !== 'trusted') return message;
+  const authorized = device.bindings?.some(
+    b => b.instance_id === TAILCAT_INSTANCE && b.state === 'authorized',
+  );
+  return authorized ? message + '\n' + pair('tailcatKept') : message;
 }
 
 export function isDeviceConnected(device: EngineDevice | null | undefined): boolean {

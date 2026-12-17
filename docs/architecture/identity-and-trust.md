@@ -25,6 +25,7 @@ paths:
   - internal/identity
   - internal/rendezvous
   - internal/store/devices.go
+  - internal/store/lan_binding.go
   - internal/store/history.go
   - internal/store/store.go
   - internal/store/candidates.go
@@ -80,6 +81,10 @@ private addresses and authorization revisions out of public projections.
 - **Ticket kinds in rendezvous**: the same code service holds `unic-pair` tickets (device pairing) and `uc-web-try` tickets (temporary transfer with the browser page, 0022). `unic recv` refuses a `unic-pair` code with `pairing_code`; `unic device add` refuses a `uc-web-try` code as not a unic pairing code. A temporary transfer peer has no device identity: it is never written to `devices`, has no fingerprint and gains no trust. Its address, token, code and link are secrets and follow the pairing ticket rules.
 - **完整票据**：`ExportPairingTicket` / `JoinByTicket`，文本形式 `unic-pair:…`，不经 rendezvous。桌面入口：`unic device add|addr|list|remove|approve|reject|suggestions|suggest-*`；HTTP `/v1/code`、`/v1/join`、`/v1/pairing-ticket`、`/v1/peers`（含 `PATCH /v1/peers/{id}` 改名与 `DELETE /v1/peers/{id}[?revision=N]` 解绑）、`/v1/pending[/{id}/approve|reject]`、`/v1/candidates[/{id}/pair|ignore]`。
 - **介绍**：全局 `sync.introductions`（默认开）经同步状态下发给后端；Engine 只把设备 `trusted`、关联 `authorized` 且有地址（≤8192 字节）的设备作为 peers 交给后端；`builtin.tailcat` 的 `internal/session` 读取 `SyncState.Introduce`，在认证会话建立、状态变化及每 24 小时把当前担保列表分批发送（每批 ≤64）；接收方使用本机会话 ID/token 调用 `PeerAuthority.Introduce`（外部后端对应 `sync_host.introduce`）。消息与内容共用串行写锁，发送失败关闭会话；关闭介绍开关后停止发送与接收。收到的 `Introduce` 须来自已连接、令牌与信任修订都匹配的会话；ID 须合法、非自身、非介绍方、有地址，名称非法则丢弃名称（仅格式校验）；每次 `introduce` 调用最多 64 个候选；已有设备记录的 ID 跳过。候选保留 7 天（未被重复担保即过期），每介绍方最多 128、总计最多 256。`PairCandidate` 发起一次普通拨号（无 token），之后对方不在线则在 24 小时内按 1→15 分钟退避重试；`IgnoreCandidate` 可忽略/恢复。介绍方被 Unpair 时丢它的担保（`RemoveBinding` 不丢），已建立的设备不受影响。
+
+### Independent LAN binding storage
+
+Engine reserves `engine:lan` outside the plugin ID grammar. After identity verification, `StageLANBinding` stages the device and pending path in one SQLite transaction. No schema migration or startup grant is required. Pending LAN rows contain no endpoint, ticket or certificate. The released Tailcat-assisted route is unchanged. The independent route is not scheduled by this storage operation.
 
 ## 不变量
 
@@ -227,3 +232,15 @@ under the commit and plugin change locks. Engine keeps the
 provider group context private and creates a channel after confirmation. An
 external backend resolves its private group to the local channel before
 transferring clipboard content. See the [sync backend contract](../contracts/sync-backend-contract.md#provider-pairing-and-group-resolution).
+
+### LAN session lifetime
+
+A scoped vote belongs to the active device and binding snapshot. On receipt of both selections, the device service stores only the mutually selected paths. The independent LAN path uses the authorization transcript as its private remote context. A reconnect verifies the peer key and readiness on a new TLS connection. Each approved clip stream rechecks the binding ID and combined trust revision. Pausing, removing or replacing the path invalidates the previous grant. Removing the independent LAN path does not tear down Relay. The isolated transport tests use explicit endpoint hints and the phase 2 SQLite receiver. Automatic discovery and production scheduling are separate work.
+
+### LAN review in hosts
+
+The service, CLI, Desktop and Mobile binding forward a displayed request ID and path revisions to the same Engine decision. The host shows one peer with independent transport choices. An existing connection on another path cannot complete a LAN review. During approval the reader observes cancellation even after a vote. Both sides echo the intersection before committing. If either local write fails, matching readiness still prevents a usable session. Restart requires fresh proof. The explicit endpoint fixture exercises the service without automatic discovery.
+
+A fresh bilateral pairing window can expose a volatile proposal for a revoked key. Until mutual approval the database keeps the tombstone and no LAN path. Removing the device during review cancels the socket. The unchanged plugin handshake may independently reintroduce a pending path when a verified peer reconnects.
+
+A live LAN grant checks the device, binding, enabled state and authorization revisions in one SQLite snapshot at each trust boundary. On a query error the session cannot transfer. No authorization cache outlives a pause or removal.

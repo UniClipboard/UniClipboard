@@ -318,19 +318,19 @@ func (s *Store) ApproveDevice(id string, expected int64, bindings map[string]int
 	if d.Revision != expected {
 		return ErrDeviceConflict
 	}
-	rows, err := tx.Query(`SELECT id, revision FROM device_bindings WHERE device_id=? AND state='pending'`, id)
+	rows, err := tx.Query(`SELECT id, revision, instance_id FROM device_bindings WHERE device_id=? AND state='pending'`, id)
 	if err != nil {
 		return err
 	}
 	count := 0
 	for rows.Next() {
-		var bid string
+		var bid, instance string
 		var rev int64
-		if err := rows.Scan(&bid, &rev); err != nil {
+		if err := rows.Scan(&bid, &rev, &instance); err != nil {
 			_ = rows.Close()
 			return err
 		}
-		if bindings[bid] != rev {
+		if instance == LANInstance || bindings[bid] != rev {
 			_ = rows.Close()
 			return ErrBindingConflict
 		}
@@ -423,6 +423,9 @@ func scanBinding(r interface{ Scan(...any) error }) (Binding, error) {
 // a different context means the instance was redirected, so the old
 // authorization is dropped and the binding restarts as pending.
 func (s *Store) AddBinding(id, deviceID, instanceID string, remoteContext []byte) (Binding, error) {
+	if instanceID == LANInstance {
+		return Binding{}, ErrBindingConflict
+	}
 	tx, err := s.db.Begin()
 	if err != nil {
 		return Binding{}, err
@@ -437,12 +440,8 @@ func (s *Store) AddBinding(id, deviceID, instanceID string, remoteContext []byte
 	defPol := (api.BindingSyncPolicy{}).Normalized()
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
-		b = Binding{ID: id, DeviceID: deviceID, InstanceID: instanceID, RemoteContext: remoteContext, State: BindingPending,
-			SyncEnabled: true, Policy: defPol, AuthRevision: 1, Revision: 1, CreatedMs: now, UpdatedMs: now}
-		if _, err := tx.Exec(`INSERT INTO device_bindings (`+bindingBase+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-			b.ID, b.DeviceID, b.InstanceID, b.RemoteContext, b.State, 1,
-			defPol.Text, defPol.Images, defPol.Files, b.AuthRevision,
-			b.Revision, b.CreatedMs, b.UpdatedMs, 0, ""); err != nil {
+		b, err = insertBinding(tx, id, deviceID, instanceID, remoteContext, now)
+		if err != nil {
 			return Binding{}, err
 		}
 	case err != nil:
@@ -456,6 +455,19 @@ func (s *Store) AddBinding(id, deviceID, instanceID string, remoteContext []byte
 		}
 	}
 	return b, tx.Commit()
+}
+
+func insertBinding(tx *sql.Tx, id, deviceID, instanceID string, remoteContext []byte, now int64) (Binding, error) {
+	defPol := (api.BindingSyncPolicy{}).Normalized()
+	b := Binding{ID: id, DeviceID: deviceID, InstanceID: instanceID, RemoteContext: remoteContext, State: BindingPending,
+		SyncEnabled: true, Policy: defPol, AuthRevision: 1, Revision: 1, CreatedMs: now, UpdatedMs: now}
+	if _, err := tx.Exec(`INSERT INTO device_bindings (`+bindingBase+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		b.ID, b.DeviceID, b.InstanceID, b.RemoteContext, b.State, 1,
+		defPol.Text, defPol.Images, defPol.Files, b.AuthRevision,
+		b.Revision, b.CreatedMs, b.UpdatedMs, 0, ""); err != nil {
+		return Binding{}, err
+	}
+	return b, nil
 }
 
 func (s *Store) Binding(id string) (Binding, error) {
@@ -504,6 +516,9 @@ func (s *Store) AuthorizeBinding(id string, expected int64) (Binding, error) {
 	b, err := s.Binding(id)
 	if err != nil {
 		return Binding{}, err
+	}
+	if b.InstanceID == LANInstance {
+		return Binding{}, ErrBindingConflict
 	}
 	d, err := s.Device(b.DeviceID)
 	if err != nil || d.Trust != TrustTrusted {
@@ -591,7 +606,7 @@ func (s *Store) SetBindingEndpoint(id string, endpoint []byte, ticket bool) erro
 	if ticket {
 		t = 1
 	}
-	res, err := s.db.Exec(`UPDATE device_bindings SET endpoint=?, ticket = MAX(ticket, ?) WHERE id=?`, endpoint, t, id)
+	res, err := s.db.Exec(`UPDATE device_bindings SET endpoint=?, ticket = MAX(ticket, ?) WHERE id=? AND instance_id<>?`, endpoint, t, id, LANInstance)
 	if err != nil {
 		return err
 	}

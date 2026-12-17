@@ -302,6 +302,8 @@ See [desktop runtime](desktop-runtime.md) for host storage boundaries.
 
 ## LAN Direct
 
+The independent [LAN identity endpoint](../contracts/identity-protocol.md#independent-lan-identity-v1) reuses the bounded control sockets. It exchanges Engine proofs on a separate ALPN before handing a connection to approval logic. Changing a selection in the approval UI grants no access. The [scoped LAN decision](../contracts/device-contract.md#scoped-lan-approval) must be confirmed locally and match the peer’s grant before the LAN path can carry data. This endpoint does not start automatically or change the released route.
+
 The Engine LAN transport and the peer session backend share [clipboard framing](../../internal/clipstream/clip_stream.go), part decoding, body deadlines and receipt validation. The built-in plugin supplies introductions and legacy file control. It no longer processes LAN clipboard frames.
 
 An [isolated runtime](../../engine/internal/transport/lan/runtime.go) can start and stop its own listener without a peer backend. Only the end-to-end fixture provisions its peer pins. It shares listener, credential and active exchange state management with the released transport. Its host dependencies are limited to trust lookup, clip admission and receipt of parts. Expiry and explicit stop detach the listener before waiting for workers. Setup failures preserve the route, dial or bind stage and a bounded reason code without exporting network details.

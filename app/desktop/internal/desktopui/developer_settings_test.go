@@ -145,7 +145,7 @@ func TestDeveloperTransportPolicySettings(t *testing.T) {
 		tt.ClickAt(ui.Point{X: n.Bounds.X + n.Bounds.W/2, Y: n.Bounds.Y + n.Bounds.H/2})
 	}
 
-	p2pBefore, ok := tt.AccessByRole(ui.RoleSwitch, d.tr("P2P"))
+	p2pBefore, ok := tt.AccessByRole(ui.RoleSwitch, d.tr("跨网络同步"))
 	if !ok || !p2pBefore.Disabled {
 		t.Fatalf("P2P switch should be disabled while custom transport policy is off: %+v", p2pBefore)
 	}
@@ -157,13 +157,13 @@ func TestDeveloperTransportPolicySettings(t *testing.T) {
 	})
 	tt.Frame()
 
-	p2pAfter, ok := tt.AccessByRole(ui.RoleSwitch, d.tr("P2P"))
+	p2pAfter, ok := tt.AccessByRole(ui.RoleSwitch, d.tr("跨网络同步"))
 	if !ok || p2pAfter.Disabled || p2pAfter.Bounds != p2pBefore.Bounds {
 		t.Fatalf("P2P switch moved or stayed disabled after enabling override: before=%+v after=%+v", p2pBefore, p2pAfter)
 	}
 
 	// Disable P2P and LAN Direct to leave Cloud only.
-	clickRole(ui.RoleSwitch, d.tr("P2P"))
+	clickRole(ui.RoleSwitch, d.tr("跨网络同步"))
 	waitFor("disable P2P saved", func() bool {
 		return !live.busy && saveCalls.Load() == 2
 	})

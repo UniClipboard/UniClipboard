@@ -328,6 +328,28 @@ func reviewPendingInteractive(ctx context.Context, c *api.Client, targetID, expe
 				break
 			}
 		}
+		if request.LANRequestID != "" {
+			if backend != "" || expectedFingerprint != "" {
+				return &incompleteError{"review LAN Direct separately with device approve"}
+			}
+			printPairingCard(os.Stderr, request)
+			if request.LANRequestSent {
+				return &incompleteError{"waiting for the other device"}
+			}
+			decision, err := confirmPairingDecision(ctx, !request.Trusted)
+			if err != nil {
+				return err
+			}
+			if decision == decisionLater {
+				return nil
+			}
+			action := "allow"
+			if decision == decisionReject {
+				action = "reject"
+			}
+			_, err = c.Approve(ctx, request.ID, request.LANDecision(action, true, false))
+			return err
+		}
 		reviewed := pairingPaths(request.Paths, backend, engineapi.BindingPending)
 		if len(reviewed) == 0 {
 			for _, peer := range st.Peers {
@@ -355,7 +377,7 @@ func reviewPendingInteractive(ctx context.Context, c *api.Client, targetID, expe
 		}
 
 		printPairingCard(os.Stderr, request)
-		decision, err := confirmPairingDecision(ctx)
+		decision, err := confirmPairingDecision(ctx, true)
 		if err != nil {
 			return err
 		}
@@ -393,8 +415,14 @@ func reviewPendingInteractive(ctx context.Context, c *api.Client, targetID, expe
 
 func printPairingCard(w io.Writer, req api.PendingPeer) {
 	_, _ = fmt.Fprintf(w, "\n%s Pairing request from %q (%s)\n", style(errTTY, sOK, "✓"), req.Name, pendingProvenance(req))
+	if req.LANRequestID != "" {
+		_, _ = fmt.Fprintln(w, "  Selected path: LAN Direct")
+		if req.Trusted {
+			return
+		}
+	}
 	_, _ = fmt.Fprintf(w, "\n  Fingerprint:\n%s\n", formatFingerprintDisplay(req.Fingerprint, errTTY))
-	if len(req.Bindings) > 1 {
+	if req.LANRequestID == "" && len(req.Bindings) > 1 {
 		_, _ = fmt.Fprintln(w, "\n  Paths to approve:")
 		for _, path := range req.Paths {
 			if path.State == engineapi.BindingPending {
@@ -436,8 +464,10 @@ func pairingPaths(paths []engineapi.DeviceBinding, backend, state string) []stri
 	return ids
 }
 
-func confirmPairingDecision(ctx context.Context) (pairingDecision, error) {
-	fmt.Fprintln(os.Stderr, "Compare all 8 groups on both devices.")
+func confirmPairingDecision(ctx context.Context, compare bool) (pairingDecision, error) {
+	if compare {
+		fmt.Fprintln(os.Stderr, "Compare all 8 groups on both devices.")
+	}
 	for {
 		fmt.Fprint(os.Stderr, "[y] Approve   [r] Reject   [n] Later (default: n): ")
 		line, err := readLineContext(ctx, os.Stdin)
@@ -552,4 +582,51 @@ func renderTerminalQR(payload string, maxWidth int, colorTTY bool) (string, bool
 		b.WriteByte('\n')
 	}
 	return b.String(), true
+}
+
+func decideLAN(ctx context.Context, c *api.Client, approve bool, args []string) error {
+	pending, err := c.Pending(ctx)
+	if err != nil {
+		return err
+	}
+	for _, p := range pending {
+		if p.LANRequestID == "" || args[0] != "lan:"+p.LANRequestID {
+			continue
+		}
+		decision, err := reviewLANChoice(p, approve, args)
+		if err != nil {
+			return err
+		}
+		_, err = c.Approve(ctx, p.ID, decision)
+		return err
+	}
+	return errors.New("LAN request expired or replaced")
+}
+
+func reviewLANChoice(p api.PendingPeer, approve bool, args []string) (api.Approval, error) {
+	if !approve && len(args) == 1 {
+		action := "reject"
+		if p.LANRequestSent {
+			action = "cancel"
+		}
+		return p.LANDecision(action, false, false), nil
+	}
+	if !approve || len(args) < 2 || len(args) > 3 {
+		return api.Approval{}, errors.New("select lan, tailcat or both and include the verified fingerprint for a new device")
+	}
+	scope := args[1]
+	if scope != "lan" && scope != "tailcat" && scope != "both" {
+		return api.Approval{}, errors.New("unknown scope")
+	}
+	a := p.LANDecision("allow", scope != "tailcat", scope != "lan")
+	if len(a.Bindings) == 0 || scope == "both" && len(a.Bindings) != 2 {
+		return api.Approval{}, errors.New("selected paths unavailable")
+	}
+	if !p.Trusted && len(args) != 3 {
+		return api.Approval{}, errors.New("compare the fingerprints on both devices first")
+	}
+	if len(args) == 3 {
+		a.Fingerprint = args[2]
+	}
+	return a, nil
 }

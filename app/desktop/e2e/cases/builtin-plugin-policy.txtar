@@ -8,11 +8,11 @@
 start
 ui-wait button 插件
 ui-click button 插件
-ui-enabled listItem 'Tailcat 同步'
-ui-click listItem 'Tailcat 同步'
+ui-enabled listItem '跨网络同步'
+ui-click listItem '跨网络同步'
 ui-wait switch '同步文本'
-ui-wait toolbar 'Tailcat 同步'
-ui-absent switch '启用Tailcat 同步'
+ui-wait toolbar '跨网络同步'
+ui-absent switch '启用跨网络同步'
 screenshot tailcat-defaults
 ui-enabled switch '同步文本'
 ui-click switch '同步文本'
@@ -24,7 +24,7 @@ ui-enabled switch '启用同步'
 ui-click switch 启用同步
 config-equals sync.enabled true
 ui-click button 插件
-ui-click listItem 'Tailcat 同步'
+ui-click listItem '跨网络同步'
 plugin-probe text policy_filtered
 ui-enabled switch '同步文本'
 ui-click switch '同步文本'
@@ -70,10 +70,10 @@ stop-policy-peer
 restart-desktop
 ui-wait button 插件
 ui-click button 插件
-ui-enabled listItem 'Tailcat 同步'
-ui-click listItem 'Tailcat 同步'
+ui-enabled listItem '跨网络同步'
+ui-click listItem '跨网络同步'
 ui-wait switch '同步文本'
-ui-absent switch '启用Tailcat 同步'
+ui-absent switch '启用跨网络同步'
 ui-absent textField '自动文件传输阈值（MB）'
 config-equals sync.cross_network_file_max_bytes 104857600
 config-equals sync.lan_direct.enabled false

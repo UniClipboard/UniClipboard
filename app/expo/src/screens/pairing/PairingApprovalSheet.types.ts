@@ -9,7 +9,7 @@ export interface PairingApprovalSheetProps {
   peerName: string;
   busy: boolean;
   errorMessage: string | null;
-  onApprove: () => void;
+  onApprove: (scope?: import('@/engine/types').ApprovalScope) => void;
   onReject: () => void;
   onDismiss: () => void;
 }

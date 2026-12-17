@@ -251,6 +251,7 @@ type viewState struct {
 	syncChannels                                                                        []syncChannel
 	devices                                                                             []device
 	expandedBindings                                                                    map[string]bool
+	lanScopeReqID, lanScope                                                             string
 	refreshingDevices                                                                   bool
 	refreshingDeviceID                                                                  string
 	channels                                                                            []externalChannel

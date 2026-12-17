@@ -340,8 +340,8 @@ func Handler(b api.Backend, cfg *config.Manager) http.Handler {
 		var body api.Approval
 		dec := json.NewDecoder(io.LimitReader(r.Body, 64<<10))
 		dec.DisallowUnknownFields()
-		if err := dec.Decode(&body); err != nil || strings.TrimSpace(body.Fingerprint) == "" || body.Revision <= 0 || len(body.Bindings) == 0 {
-			fail(w, 400, &api.Error{Status: 400, Message: "fingerprint, revision and pending bindings are required"})
+		if err := dec.Decode(&body); err != nil || !body.Valid() {
+			fail(w, 400, &api.Error{Status: 400, Message: "invalid approval scope or revision"})
 			return
 		}
 		var extra any

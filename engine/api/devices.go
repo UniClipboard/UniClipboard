@@ -1,5 +1,8 @@
 package api
 
+// LANInstance identifies the built-in LAN Direct path, outside the plugin ID grammar.
+const LANInstance = "engine:lan"
+
 const (
 	DeviceTrustPending = "pending"
 	DeviceTrustTrusted = "trusted"
@@ -138,10 +141,21 @@ type SyncCompatibility struct {
 	Status                SyncCompatibilityStatus `json:"status"`
 }
 
+// LANDecision applies only to the live request shown for this device.
+type LANDecision struct {
+	RequestID string
+	Action    string
+	Approval  ApproveDeviceRequest
+}
+
 // Device is one entry of the unified device list. The ID is derived from the
 // device's public key and is not the legacy DeviceID of the tailcat session
 // layer.
 type Device struct {
+	LANRequestID        string `json:"lan_request_id,omitempty"`
+	LANRequestExpiresMS int64  `json:"lan_request_expires_ms,omitempty"`
+	LANRequestSent      bool   `json:"lan_request_sent,omitempty"`
+
 	ID                string             `json:"id"`
 	Name              string             `json:"name,omitempty"`          // set by the user
 	ReportedName      string             `json:"reported_name,omitempty"` // what the device calls itself; untrusted text

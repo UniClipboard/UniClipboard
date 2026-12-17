@@ -1,0 +1,326 @@
+package devices
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"errors"
+	"io"
+	"time"
+
+	"github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/engine/internal/fault"
+	"github.com/uniclipboard/unic/internal/identity"
+	"github.com/uniclipboard/unic/internal/landirect"
+	"github.com/uniclipboard/unic/internal/store"
+)
+
+// A request belongs to one proof and expires with the connection. Never
+// recover a decision from a pending binding after restart.
+type lanRequest struct {
+	binding                     store.Binding
+	id                          string
+	device                      store.Device
+	until                       time.Time
+	preferred, voted, cancelled bool
+	cancel                      context.CancelFunc
+	vote                        chan []store.Binding
+}
+
+func (s *Service) DecideLAN(req api.LANDecision) error {
+	s.lanMu.Lock()
+	changed := false
+	defer func() {
+		s.lanMu.Unlock()
+		if changed {
+			s.hooks.OnDeviceChanged(req.Approval.ID)
+		}
+	}()
+	a := req.Approval
+	r := s.lanPending[a.ID]
+	if r == nil || r.cancelled || r.id != req.RequestID || r.device.Revision != a.ExpectedRevision || !time.Now().Before(r.until) {
+		return fault.New(api.CodeConflict, "LAN request changed")
+	}
+	switch req.Action {
+	case "cancel", "reject":
+		r.cancel()
+		r.cancelled = true
+		return nil
+	case "allow":
+	default:
+		return fault.New(api.CodeInvalidArgument, "unknown LAN action")
+	}
+	if r.voted {
+		return fault.New(api.CodeConflict, "already approved")
+	}
+	if r.device.Trust != store.TrustTrusted && NormFingerprint(a.ExpectedFingerprint) != NormFingerprint(identity.Fingerprint(s.ident.Public(), r.device.PublicKey)) {
+		return fault.New(api.CodeIdentityMismatch, "compare the device fingerprints")
+	}
+	if len(a.Bindings) == 0 || len(a.Bindings) > 2 {
+		return fault.New(api.CodeInvalidArgument, "select pending paths")
+	}
+	var mask byte
+	var selected []store.Binding
+	for _, v := range a.Bindings {
+		b := r.binding
+		if r.device.Trust != store.TrustRevoked {
+			var err error
+			b, err = s.st.Binding(v.ID)
+			if err != nil {
+				return StoreError(err)
+			}
+		} else if b.ID != v.ID {
+			return fault.New(api.CodeConflict, "binding changed")
+		}
+		bit := store.LANSelectionBit(b.InstanceID)
+		if b.DeviceID != a.ID || (b.State != store.BindingPending && b.InstanceID != store.LANInstance) || b.Revision != v.ExpectedRevision || (b.InstanceID == store.LANInstance && (b.ID != r.binding.ID || b.Revision != r.binding.Revision)) || bit == 0 || mask&bit != 0 {
+			return fault.New(api.CodeConflict, "binding changed")
+		}
+		selected = append(selected, b)
+		mask |= bit
+	}
+	changed = true
+	r.voted = true
+	r.vote <- selected
+	return nil
+}
+
+func (s *Service) beginLAN(ctx context.Context, c *landirect.PeerConn, outgoing bool) (*lanRequest, context.Context, error) {
+	id := identity.DeviceID(c.Key)
+	s.lanMu.Lock()
+	defer s.lanMu.Unlock()
+	preferred := outgoing == (s.ident.DeviceID() < id)
+	if old := s.lanPending[id]; old != nil {
+		if old.preferred || !preferred || old.voted {
+			return nil, nil, store.ErrDeviceConflict
+		}
+		old.cancel()
+	}
+	d, err := s.st.Device(id)
+	if err != nil && !errors.Is(err, store.ErrDeviceNotFound) {
+		return nil, nil, err
+	}
+	var binding store.Binding
+	if d.Trust == store.TrustRevoked {
+		// Keep the tombstone durable. Only a fresh pairing window may expose
+		// an in-memory proposal, which is inserted on bilateral consent.
+		if !c.FirstContact || !hmac.Equal(c.Key, d.PublicKey) || len(s.lanPending) >= maxPendingDevices {
+			return nil, nil, store.ErrDeviceConflict
+		}
+		binding = store.Binding{ID: identifier(16), DeviceID: id, InstanceID: store.LANInstance, State: store.BindingPending, Revision: 1, SyncEnabled: true, Policy: (api.BindingSyncPolicy{}).Normalized()}
+	} else {
+		if !c.FirstContact && d.Trust != store.TrustTrusted {
+			return nil, nil, store.ErrDeviceConflict
+		}
+		binding, err = s.st.StageLANBinding(identifier(16), id, c.Key, d.Revision, maxPendingDevices)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	if d.Revision == 0 {
+		d, err = s.st.Device(id)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	until := time.Now().Add(2 * time.Minute)
+	if deadline, ok := ctx.Deadline(); ok && deadline.Before(until) {
+		until = deadline
+	}
+	live, cancel := context.WithDeadline(ctx, until)
+	r := &lanRequest{binding: binding, id: identifier(16), device: d, until: until, preferred: preferred, cancel: cancel, vote: make(chan []store.Binding, 1)}
+	if s.lanPending == nil {
+		s.lanPending = make(map[string]*lanRequest)
+	}
+	s.lanPending[id] = r
+	return r, live, nil
+}
+
+// NegotiateLAN runs on an authenticated socket before allowing clip streams.
+// Both votes precede either local write. A lost second commit leaves no
+// matching readiness and therefore no usable session.
+func (s *Service) NegotiateLAN(ctx context.Context, c *landirect.PeerConn, outgoing bool) (session *LANSession, err error) {
+	defer func() {
+		if err != nil {
+			_ = c.Close()
+		}
+	}()
+	r, live, err := s.beginLAN(ctx, c, outgoing)
+	if err != nil {
+		return nil, err
+	}
+	id := r.device.ID
+	_ = c.SetDeadline(r.until)
+	stop := context.AfterFunc(live, func() { _ = c.Close() })
+	defer func() {
+		stop()
+		r.cancel()
+		s.lanMu.Lock()
+		if s.lanPending[id] == r {
+			delete(s.lanPending, id)
+			_ = s.st.DiscardPendingLAN(r.binding.ID)
+		}
+		s.lanMu.Unlock()
+		s.hooks.OnDeviceChanged(id)
+	}()
+	s.hooks.OnDeviceChanged(id)
+	selected, common, err := r.exchange(live, c)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	s.lanMu.Lock()
+	if s.lanPending[id] != r || live.Err() != nil || !time.Now().Before(r.until) {
+		err = store.ErrDeviceConflict
+	} else {
+		err = s.st.ApproveLANSelection(r.device, selected, common, c.Transcript)
+		if err == nil {
+			if common&1 == 0 {
+				_ = s.st.DiscardPendingLAN(r.binding.ID)
+			}
+			delete(s.lanPending, id)
+		}
+	}
+	s.lanMu.Unlock()
+	s.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	s.hooks.SyncPeerStates()
+	if common&1 == 0 {
+		return nil, landirect.ErrUnreachable
+	}
+	return s.lanReady(c, outgoing, c.Transcript[:])
+}
+
+func (r *lanRequest) exchange(ctx context.Context, c *landirect.PeerConn) ([]store.Binding, byte, error) {
+	peer := make(chan byte, 1)
+	confirmed := make(chan byte, 1)
+	go func() {
+		var buf [1]byte
+		if _, err := io.ReadFull(c, buf[:]); err != nil || buf[0] == 0 || buf[0] > 3 {
+			r.cancel()
+			return
+		}
+		peer <- buf[0]
+		// Keep reading while waiting for local review. A disconnect after
+		// the first vote must invalidate that vote immediately.
+		if _, err := io.ReadFull(c, buf[:]); err != nil {
+			r.cancel()
+			return
+		}
+		confirmed <- buf[0]
+	}()
+	var selected []store.Binding
+	select {
+	case <-ctx.Done():
+		return nil, 0, landirect.ErrUnreachable
+	case selected = <-r.vote:
+	}
+	var mask byte
+	for _, b := range selected {
+		mask |= store.LANSelectionBit(b.InstanceID)
+	}
+	if _, err := c.Write([]byte{mask}); err != nil {
+		return nil, 0, landirect.ErrUnreachable
+	}
+	select {
+	case remote := <-peer:
+		common := mask & remote
+		if common == 0 {
+			return nil, 0, landirect.ErrUnreachable
+		}
+		if _, err := c.Write([]byte{common}); err != nil {
+			return nil, 0, landirect.ErrUnreachable
+		}
+		select {
+		case ack := <-confirmed:
+			if ack == common {
+				return selected, common, nil
+			}
+		case <-ctx.Done():
+		}
+	case <-ctx.Done():
+	}
+	return nil, 0, landirect.ErrUnreachable
+}
+
+// LANSession is issued only after bilateral readiness. Its grant cannot
+// follow a later pause, removal or reauthorization on the same device.
+type LANSession struct {
+	service  *Service
+	binding  store.Binding
+	revision uint64
+	conn     *landirect.PeerConn
+	incoming bool
+}
+
+func (l *LANSession) Socket() (*landirect.PeerConn, bool) { return l.conn, l.incoming }
+func (l *LANSession) Binding() (string, uint64)           { return l.binding.ID, l.revision }
+func (l *LANSession) Current() bool {
+	return time.Now().Before(l.conn.Expires) && l.service.st.LANGrantCurrent(l.binding, l.revision)
+}
+
+// LANReady requires current independent permission on both sides. The stored
+// identifier is never transmitted. Bind each confirmation to role and proof.
+func (s *Service) LANReady(c *landirect.PeerConn, outgoing bool) (*LANSession, error) {
+	return s.lanReady(c, outgoing, nil)
+}
+
+func (s *Service) lanReady(c *landirect.PeerConn, outgoing bool, expected []byte) (*LANSession, error) {
+	id := identity.DeviceID(c.Key)
+	b, rev, ok := TrustedBinding(s.st, id, store.LANInstance)
+	if !ok || !b.SyncEnabled || len(b.RemoteContext) != 32 || (expected != nil && !hmac.Equal(expected, b.RemoteContext)) {
+		return nil, landirect.ErrUnreachable
+	}
+	tag := func(initiator bool) []byte {
+		h := hmac.New(sha256.New, b.RemoteContext)
+		h.Write([]byte("unic/lan/ready/v1\x00"))
+		if initiator {
+			h.Write([]byte{'I'})
+		} else {
+			h.Write([]byte{'R'})
+		}
+		h.Write(c.Transcript[:])
+		return h.Sum(nil)
+	}
+	_ = c.SetDeadline(time.Now().Add(landirect.DialTimeout))
+	if _, err := c.Write(tag(outgoing)); err != nil {
+		return nil, landirect.ErrUnreachable
+	}
+	var remote [32]byte
+	if _, err := io.ReadFull(c, remote[:]); err != nil || !hmac.Equal(remote[:], tag(!outgoing)) {
+		return nil, landirect.ErrUnreachable
+	}
+	grant := &LANSession{service: s, binding: b, revision: rev, conn: c, incoming: !outgoing}
+	if !grant.Current() {
+		return nil, landirect.ErrUnreachable
+	}
+	if err := c.SetDeadline(time.Time{}); err != nil {
+		return nil, landirect.ErrUnreachable
+	}
+	return grant, nil
+}
+
+// Show a revoked peer only for the lifetime of a new, authenticated
+// first-contact proposal. Never publish the tombstone as a trusted device.
+func (s *Service) repairProposal(id string) (store.Device, store.Binding, bool) {
+	s.lanMu.Lock()
+	defer s.lanMu.Unlock()
+	r := s.lanPending[id]
+	if r == nil || r.cancelled || r.device.Trust != store.TrustRevoked || !time.Now().Before(r.until) {
+		return store.Device{}, store.Binding{}, false
+	}
+	d := r.device
+	d.Trust = store.TrustPending
+	return d, r.binding, true
+}
+
+func (s *Service) cancelLAN(id string) {
+	s.lanMu.Lock()
+	defer s.lanMu.Unlock()
+	if r := s.lanPending[id]; r != nil {
+		r.cancelled = true
+		r.cancel()
+	}
+}

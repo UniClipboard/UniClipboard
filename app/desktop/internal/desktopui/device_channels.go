@@ -93,7 +93,10 @@ func (d *viewState) syncChannelCard(k desktopkit.Kit, ch syncChannel, local bool
 
 					k.Text(d.channelDisplayName(ch.id), desktopkit.TextProps{Emphasized: true, Truncate: true}).Key("name").Style(s.MinWidth(0))
 				})
-				meta := ch.implementationID + " · " + strings.Join(kinds, " · ")
+				meta := strings.Join(kinds, " · ")
+				if showImplementationID(ch.implementationID) {
+					meta = ch.implementationID + " · " + meta
+				}
 				k.Text(meta, desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary, Truncate: true}).Key("meta-line")
 			})
 

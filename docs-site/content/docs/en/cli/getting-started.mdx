@@ -55,7 +55,7 @@ Both terminals transition **inline** to a fingerprint verification card showing 
 unic device approve
 ```
 
-In non-interactive scripts or `--json` mode, use `unic device list` and `unic device approve <id> '<fingerprint-shown-on-peer>'`.
+In non-interactive scripts or `--json` mode, use `unic device list` and `unic device approve <id> '<fingerprint-shown-on-peer>'`. For a `lan:<request>` entry, use the request identifier. On first pairing, compare the full fingerprint on both devices before running `unic device approve lan:<request> lan FINGERPRINT`. Success acknowledges only the local decision.
 
 </Step>
 </Steps>

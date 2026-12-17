@@ -294,6 +294,9 @@ func runCLI(ctx context.Context, c *api.Client, l leaf, args []string) error {
 
 	case "device approve", "device reject":
 		approve := l.Name == "device approve"
+		if len(args) > 0 && strings.HasPrefix(args[0], "lan:") {
+			return decideLAN(ctx, c, approve, args)
+		}
 		if approve && !globalJSON && isTerminalFile(os.Stdin) && len(args) <= 1 {
 			return runInteractiveApprove(ctx, c, args)
 		}
@@ -593,6 +596,18 @@ func printPending(ps []api.PendingPeer) {
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 	_, _ = fmt.Fprintln(w, "ID\tNAME\tFROM\tFINGERPRINT")
 	for _, p := range ps {
+		if p.LANRequestID != "" {
+			state := "LAN"
+			if p.LANRequestSent {
+				state = "LAN (waiting for peer)"
+			}
+			fp := p.Fingerprint
+			if p.Trusted {
+				fp = "verified"
+			}
+			_, _ = fmt.Fprintf(w, "lan:%s\t%s\t%s\t%s\n", p.LANRequestID, p.Name, state, fp)
+			continue
+		}
 		from := "connected directly"
 		switch {
 		case p.ByCode:
@@ -603,6 +618,12 @@ func printPending(ps []api.PendingPeer) {
 		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", p.ID, p.Name, from, p.Fingerprint)
 	}
 	_ = w.Flush()
+	for _, p := range ps {
+		if p.LANRequestID != "" {
+			fmt.Printf("LAN Direct: %s device approve lan:<request> lan|tailcat|both [verified fingerprint]\n", pairingCLI())
+			break
+		}
+	}
 	fmt.Printf("Compare the fingerprints on both devices. Approve here with `%s device approve <id> '<verified fingerprint>'`.\n", pairingCLI())
 	fmt.Printf("Dismiss a request with `%s device reject <id>`.\n", pairingCLI())
 }

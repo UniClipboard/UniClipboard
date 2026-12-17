@@ -26,6 +26,8 @@ import (
 // Only the fixture provisions pins. Calls to introduction or file services
 // must fail the test even if the ordinary backend would have been available.
 type fixturePeer struct {
+	beforeCommit func() bool
+
 	revokeAfterRoute atomic.Bool
 	trustChecks      atomic.Int32
 	db               *store.Store
@@ -83,6 +85,9 @@ func (p *fixturePeer) Receive(ctx context.Context, id string, parts plugin.Recei
 	}
 	if _, _, err = parts.Next(ctx); !errors.Is(err, io.EOF) {
 		return "", io.ErrUnexpectedEOF
+	}
+	if p.beforeCommit != nil && !p.beforeCommit() {
+		return "", landirect.ErrUnreachable
 	}
 	size := int64(len(b))
 	_, _, _, err = p.db.CommitHistory(ctx, store.HistoryItem{

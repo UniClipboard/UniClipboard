@@ -2,7 +2,7 @@
 
 - Status: Architecture accepted on 2026-12-17. Independent transport implementation pending. See the [six-phase plan and acceptance gates](../../exec/0058-independent-lan-direct.md).
 - Date: 2026-12-17
-- Baseline: [Accepted design of 2026-12-10](0058-tailcat-assisted-lan-direct.md). Its physical WAN and native clipboard checks remain open. The baseline describes the deployed path until replacement. Approval covers the four decisions below. Wire formats, public APIs, defaults and cutover still require contract review.
+- Baseline: [Accepted design of 2026-12-10](0058-tailcat-assisted-lan-direct.md). Its physical WAN and native clipboard checks remain open. The baseline describes the deployed path until replacement. Approval covers the architecture and phase 3 user decisions below. Wire formats, public APIs, defaults and cutover still require contract review.
 
 ## Accepted decisions
 
@@ -10,6 +10,17 @@
 2. Trust the verified device identity once. Users explicitly authorize each selected transport. Adding LAN to an already trusted key requires permission on both sides without another full device pairing. Never grant LAN implicitly.
 3. Reuse an authenticated bidirectional LAN session. Either side may initiate it or send over it. Bound idle retention and release resources on suspension.
 4. Keep discovery extensible through a private Engine interface. Start with mDNS/DNS-SD and optional Tailcat hints. Do not introduce a public discovery plugin protocol.
+
+## Phase 3 approval decisions
+
+Accepted on 2026-12-17 for [#3317](https://github.com/UniClipboard/UniClipboard/issues/3317). See the [five implementation steps and acceptance checks](../../exec/0058-independent-lan-direct.md#phase-3--separate-identity-trust-and-transport-permissions).
+
+1. **Reuse verified trust.** For an existing trusted device, prove possession of the stored Engine key on the new LAN connection. Skip the manual fingerprint comparison only when that proof matches the trusted record. A conflicting key fails closed. A revoked device requires a fresh pairing.
+2. **Allow an optional Tailcat invitation.** An already authorized session may carry an invitation and expiring endpoint hints for the expected peer. Neither grants access or supplies a trusted certificate. Verify identity and confirm permission over LAN. The same flow must work with Tailcat off or absent. Never start it to add LAN.
+3. **Require explicit LAN permission.** Upgrading, enabling LAN globally, receiving an invitation or observing an existing Tailcat binding cannot authorize independent LAN. Preserve the released path until cutover. Show an add action on the existing device. Do not create a duplicate device.
+4. **Count one deliberate action on each side.** For a verified existing device, sending an explicit request showing the peer and LAN scope counts as the initiator's approval. The other user must allow that request. Opening settings or discovering a peer grants nothing. No final click is required on the initiator. Both approvals must match the same live request and bilateral authorization. On first pairing both users still compare the fingerprint and explicitly approve the selected paths.
+
+A trusted device can have multiple independently authorized transports. Only the intersection of both users' selections is eligible, subject to each transport's setup and policy. No common selection leaves no usable path. A pause retains approval. Removing a binding requires fresh bilateral authorization to restore it. Removing the entire device revokes all paths.
 
 ## Target behavior
 
@@ -37,7 +48,7 @@ Adding mDNS to that cache would leave the parent process, trust and stream depen
 Use a private discovery interface with start, stop and a stream of upserts and withdrawals. Each observation carries a source-local handle, interface and network generation, literal endpoint, expiry and optional expected peer ID and protocol hint. Engine bounds lifetimes, candidate counts, pending handshakes and retries. Ignore stale callbacks. Collapse identical endpoints within an interface generation while retaining each source's expiry. Removing one source leaves other observations intact.
 
 - **mDNS/DNS-SD** browses and advertises a versioned service on eligible interfaces. Use a rotating opaque instance name and minimal protocol metadata. Omit stable device identifiers, device names, tickets, fingerprints and content. Resolve locally. Show unknown instances only in a user-initiated pairing view. A user selection starts identity verification.
-- **Tailcat** may contribute hints from an already authorized, negotiated session. Bind its hint to the expected device. Do not start Tailcat for LAN. A WAN disconnect may leave a hint until expiry. Disabling the source or removing its binding withdraws its hints. Neither event invalidates an independently authenticated LAN connection.
+- **Tailcat** may carry scoped invitations and contribute hints from an already authorized, negotiated session. Bind its hint to the expected device. Do not start Tailcat for LAN. A WAN disconnect may leave a hint until expiry. Disabling the source or removing its binding withdraws its hints. Neither event invalidates an independently authenticated LAN connection.
 - Further sources use the same private interface. No public plugin RPC extension is required for these two sources. With no source or reachable hint, report LAN unavailable for new connections. Never infer reachability from a device record.
 
 ## Pairing and endpoint authentication

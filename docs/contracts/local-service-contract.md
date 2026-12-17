@@ -405,3 +405,11 @@ membership, size limits, checksums and live-snapshot semantics follow section 12
 
 Desktop diagnostic export and the CLI command call the same internal Go implementation. Both can export retained logs before CLI initialization and while a migration receipt is pending.
 
+
+## Scoped LAN requests
+
+A pending peer may carry `lan_request_id`, `lan_request_expires_ms`, `lan_request_sent` and `trusted`. Keep the request attached to the existing device. A trusted key on this proven connection needs no new fingerprint comparison. A pending identity still requires the full matching fingerprint.
+
+Use `POST /v1/pending/{id}/approve` with the displayed device revision, request ID in `lan_request_id` and `lan_action`. For `allow`, include the selected binding IDs and revisions. For `reject` or `cancel`, omit bindings. Never use the device rejection or unpair endpoint to decline a LAN request. A successful response acknowledges the decision with the device ID and reviewed revision. Refresh pending and peer state to observe bilateral approval. Discard expired snapshots and require another user decision on a new request.
+
+The CLI prints `lan:<request>` for this scope. Use `device approve lan:<request> lan|tailcat|both [fingerprint]` or `device reject lan:<request>`. A scripted approval acknowledges local input only. Interactive LAN review selects LAN Direct alone. Other hosts pass the same reviewed selection. No host can select an unavailable path or authorize one from an endpoint observation.

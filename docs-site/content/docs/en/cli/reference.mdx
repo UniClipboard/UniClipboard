@@ -103,8 +103,8 @@ Requirement: `service`.
 | `add` | `add [CODE\|ADDRESS] [--backend INSTANCE]` | Without arguments, displays a pairing code and keeps the service running for a limited window; with an argument, initiates pairing and waits for approval |
 | `addr` | `addr [--backend INSTANCE]` | Print this device's address. **Addresses are secret**; do not share publicly |
 | `list` | `list [--refresh] [--json]` | List paired and pending devices. Use `--refresh` to check connections first. JSON includes binding IDs, revisions, and connection state. Text and JSON output use the same sync compatibility fields as [status](#status). |
-| `approve` | `approve ID FINGERPRINT` | Approve after verifying the fingerprint shown on the peer device |
-| `reject` | `reject ID` | Reject a pending device |
+| `approve` | `approve ID FINGERPRINT` / `approve lan:<request> SCOPE [FINGERPRINT]` | Supply the verified full fingerprint for a new device. For a LAN request choose an available scope, `lan` (LAN Direct), `tailcat` (cross-network sync) or `both`. |
+| `reject` | `reject ID` / `reject lan:<request>` | Use the device ID to reject a pending device. The request ID declines only that request or cancels it while waiting for the peer. |
 | `remove` | `remove ID` | Forget a device and revoke all its paths |
 | `backends` | `backends` | List sync backend instances and their status |
 | `path` | `path pause\|resume\|remove BINDING_ID REVISION` | Manage an individual device–backend path |

@@ -1136,3 +1136,9 @@ their declared Actions, usage steps and privacy boundary. Execution Order
 edits `plugins.order`. Advanced Settings contains the global `plugins.on_error`
 policy, plugin mirror and manual URL install. The overflow menu also opens
 these pages and the manual install dialog.
+
+### Scoped LAN review
+
+Label the built-in paths “Local network direct sync” and “Cross-network sync” by capability. Keep backend identifiers out of user-facing labels. Cross-network sync can also work on the same network.
+
+In device details and the pairing task, render the scoped request from the same pending snapshot as the action callbacks. Show the selected device, path choices, and a fingerprint for a new identity. Keep verification guidance on the individual request. For trusted peers, explain the LAN request and show that existing Tailcat access is preserved only when its binding is authorized. When both paths are pending, default the selection to both with one primary confirmation action, show the active selection alongside a compact change menu for choosing both or either single path, and keep rejection visible at lower visual weight. Opening, changing, or dismissing the menu submits no decision; only clicking the confirmation action submits the selected scope. Distinguish submission, rejection and cancellation. After a vote, show waiting and allow cancellation. Refresh from the service after a decision. Never infer LAN readiness from a pre-existing Tailcat connection or turn cancellation into device removal.

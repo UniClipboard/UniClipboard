@@ -1,4 +1,151 @@
 {
+  "同步方式：": {
+    "en": "Sync method:",
+    "ja": "同期方法：",
+    "pt-BR": "Método de sincronização:",
+    "ru": "Способ синхронизации:",
+    "de": "Synchronisierungsmethode:"
+  },
+  "更改": {
+    "en": "Change",
+    "ja": "変更",
+    "pt-BR": "Alterar",
+    "ru": "Изменить",
+    "de": "Ändern"
+  },
+  "确认并连接": {
+    "en": "Confirm & Connect",
+    "ja": "確認して接続",
+    "pt-BR": "Confirmar e conectar",
+    "ru": "Подтвердить и подключить",
+    "de": "Bestätigen und verbinden"
+  },
+  "局域网直连 + 跨网络同步": {
+    "en": "LAN Direct + Cross-network",
+    "ja": "LAN 直接接続 + ネットワーク間同期",
+    "pt-BR": "LAN Direct + Entre redes",
+    "ru": "LAN Direct + Между сетями",
+    "de": "LAN-Direkt + Netzwerkübergreifend"
+  },
+  "仅局域网直连": {
+    "en": "LAN Direct only",
+    "ja": "LAN 直接接続のみ",
+    "pt-BR": "Apenas LAN Direct",
+    "ru": "Только LAN Direct",
+    "de": "Nur LAN-Direktverbindung"
+  },
+  "仅跨网络同步": {
+    "en": "Cross-network sync only",
+    "ja": "ネットワーク間同期のみ",
+    "pt-BR": "Apenas sincronização entre redes",
+    "ru": "Только синхронизация между сетями",
+    "de": "Nur netzwerkübergreifend"
+  },
+  "同网络高速直连，换网络也能继续同步": {
+    "en": "Fast direct sync on the same Wi-Fi, plus cross-network sync",
+    "ja": "同じネットワークでは高速に直接同期し、別ネットワークでも同期を継続",
+    "pt-BR": "Sincronização direta rápida na mesma rede e contínua em redes diferentes",
+    "ru": "Быстрая прямая синхронизация в одной сети и работа в разных сетях",
+    "de": "Direkte Synchronisierung im selben WLAN und über Netzwerke hinweg"
+  },
+  "仅在同一局域网内直接同步": {
+    "en": "Sync directly on the same local network only",
+    "ja": "同じローカルネットワーク内でのみ直接同期",
+    "pt-BR": "Sincronizar diretamente apenas na mesma rede local",
+    "ru": "Прямая синхронизация только в одной локальной сети",
+    "de": "Nur direkt im selben lokalen Netzwerk synchronisieren"
+  },
+  "不使用局域网直连": {
+    "en": "Do not enable LAN Direct",
+    "ja": "LAN 直接接続を使用しない",
+    "pt-BR": "Não ativar a conexão direta pela rede local",
+    "ru": "Не использовать LAN Direct",
+    "de": "Keine LAN-Direktverbindung verwenden"
+  },
+  "允许这台设备在同一局域网内直接同步吗？": {
+    "en": "Allow this device to sync directly on the same local network?",
+    "ja": "同じローカルネットワークにあるとき、このデバイスとの直接同期を許可しますか？",
+    "pt-BR": "Permitir a sincronização direta com este dispositivo na mesma rede local?",
+    "ru": "Разрешить прямую синхронизацию с этим устройством в одной локальной сети?",
+    "de": "Direkte Synchronisierung mit diesem Gerät im selben lokalen Netzwerk erlauben?"
+  },
+  "已允许跨网络同步。现有权限保持不变。": {
+    "en": "Sync across networks is already allowed. This won’t change that permission.",
+    "ja": "別のネットワーク間での同期は許可済みです。この権限は変わりません。",
+    "pt-BR": "A sincronização entre redes já está permitida. Essa permissão não mudará.",
+    "ru": "Синхронизация между сетями уже разрешена. Это разрешение не изменится.",
+    "de": "Die Synchronisierung über Netzwerkgrenzen hinweg ist bereits erlaubt. Diese Berechtigung bleibt bestehen."
+  },
+  "仅允许跨网络同步": {
+    "en": "Allow cross-network sync only",
+    "ja": "ネットワーク間の同期のみ許可",
+    "pt-BR": "Permitir apenas a sincronização entre redes",
+    "ru": "Разрешить только синхронизацию между сетями",
+    "de": "Nur netzwerkübergreifende Synchronisierung erlauben"
+  },
+  "跨网络同步": {
+    "en": "Cross-network sync",
+    "ja": "ネットワーク間の同期",
+    "pt-BR": "Sincronização entre redes",
+    "ru": "Синхронизация между сетями",
+    "de": "Netzwerkübergreifende Synchronisierung"
+  },
+  "允许跨网络发送内容。关闭后仍可交换连接信息。": {
+    "en": "Allow sending across networks. Devices can still exchange connection details when this is off.",
+    "ja": "ネットワークをまたいだ送信を許可します。オフでも接続情報は交換できます。",
+    "pt-BR": "Permitir envios entre redes. Mesmo desativada, esta opção permite trocar informações de conexão.",
+    "ru": "Разрешить отправку между сетями. При отключении устройства по-прежнему обмениваются данными о соединении.",
+    "de": "Senden über Netzwerkgrenzen hinweg erlauben. Verbindungsdaten können auch bei deaktivierter Option ausgetauscht werden."
+  },
+  "在同一局域网内，设备可以直接同步。允许跨网络同步后，设备在不同网络下也能同步。": {
+    "en": "Devices can sync directly on the same local network. Cross-network sync also works when they’re on different networks.",
+    "ja": "同じローカルネットワーク内では直接同期できます。ネットワーク間の同期を許可すると、別のネットワークでも同期できます。",
+    "pt-BR": "Na mesma rede local, os dispositivos podem sincronizar diretamente. A sincronização entre redes também funciona em redes diferentes.",
+    "ru": "В одной локальной сети устройства могут синхронизироваться напрямую. Синхронизация между сетями работает и в разных сетях.",
+    "de": "Im selben lokalen Netzwerk können Geräte direkt synchronisieren. Netzwerkübergreifende Synchronisierung funktioniert auch in verschiedenen Netzwerken."
+  },
+  "仅允许局域网直连": {
+    "en": "Allow LAN Direct only",
+    "ja": "LAN 直接接続のみ許可",
+    "pt-BR": "Permitir apenas LAN Direct",
+    "ru": "Разрешить только LAN Direct",
+    "de": "Nur LAN-Direktverbindung erlauben"
+  },
+  "已提交授权选择，等待对方批准。": {
+    "en": "Choice submitted. Waiting for the other device to approve.",
+    "ja": "選択を送信しました。相手の承認を待っています。",
+    "pt-BR": "Escolha enviada. Aguardando aprovação no outro dispositivo.",
+    "ru": "Выбор отправлен. Ожидание подтверждения на другом устройстве.",
+    "de": "Auswahl gesendet. Warte auf die Zustimmung des anderen Geräts."
+  },
+  "允许局域网直连": {
+    "en": "Allow LAN Direct",
+    "ja": "LAN 直接接続を許可",
+    "pt-BR": "Permitir conexão direta pela rede local",
+    "ru": "Разрешить прямое подключение по ЛВС",
+    "de": "LAN-Direktverbindung erlauben"
+  },
+  "已提交授权选择": {
+    "en": "Authorization choice submitted",
+    "ja": "選択を送信しました",
+    "pt-BR": "Escolha de autorização enviada",
+    "ru": "Выбор разрешений отправлен",
+    "de": "Auswahl gesendet"
+  },
+  "已拒绝授权请求": {
+    "en": "Access request declined",
+    "ja": "アクセス要求を拒否しました",
+    "pt-BR": "Solicitação de acesso recusada",
+    "ru": "Запрос доступа отклонён",
+    "de": "Zugriffsanfrage abgelehnt"
+  },
+  "已取消授权请求": {
+    "en": "Access request canceled",
+    "ja": "アクセス要求をキャンセルしました",
+    "pt-BR": "Solicitação de acesso cancelada",
+    "ru": "Запрос доступа отменён",
+    "de": "Zugriffsanfrage abgebrochen"
+  },
   "工作区": {
     "en": "Workspace",
     "ja": "ワークスペース",
@@ -4528,13 +4675,6 @@
     "ru": "Встроенные плагины",
     "de": "Integrierte Plugins"
   },
-  "Tailcat 同步": {
-    "en": "Tailcat sync",
-    "ja": "Tailcat 同期",
-    "pt-BR": "Sincronização Tailcat",
-    "ru": "Синхронизация Tailcat",
-    "de": "Tailcat-Synchronisierung"
-  },
   "内容分类": {
     "en": "Content classification",
     "ja": "コンテンツ分類",
@@ -5689,13 +5829,6 @@
     "pt-BR": "Nenhum canal pareável ativado",
     "ru": "Нет активных каналов с поддержкой сопряжения",
     "de": "Kein kopplungsfähiger Synchronisierungskanal aktiviert"
-  },
-  "请在「设置 → 插件」中启用 Tailcat 或外部同步渠道并重启后，再添加设备。": {
-    "en": "Enable Tailcat or an external sync channel in Settings › Plugins and restart before adding devices.",
-    "ja": "「設定 → プラグイン」で Tailcat または外部同期チャネルを有効にし、再起動してからデバイスを追加してください。",
-    "pt-BR": "Ative o Tailcat ou um canal externo em Configurações > Plugins e reinicie antes de adicionar dispositivos.",
-    "ru": "Включите Tailcat или внешний канал в «Настройки → Плагины» и перезапустите приложение перед добавлением устройств.",
-    "de": "Aktiviere Tailcat oder einen externen Synchronisierungskanal unter Einstellungen › Plugins und starte die App neu, bevor du Geräte hinzufügst."
   },
   "外部渠道 (%d)": {
     "en": "External channels (%d)",
@@ -9358,13 +9491,6 @@
     "ru": "Прямое",
     "de": "Direkt"
   },
-  "Tailcat 端到端加密 · 免云账号": {
-    "en": "Tailcat E2E encrypted · No cloud account",
-    "ja": "Tailcat E2E暗号化 · クラウドアカウント不要",
-    "pt-BR": "Tailcat E2E criptografado · Sem conta na nuvem",
-    "ru": "Tailcat: сквозное шифрование · Без облачного аккаунта",
-    "de": "Ende-zu-Ende-verschlüsselt mit Tailcat · Kein Cloud-Konto erforderlich"
-  },
   "Windows 台式机": {
     "en": "Windows Desktop",
     "ja": "Windows デスクトップ",
@@ -9987,13 +10113,6 @@
     "pt-BR": "Transforme cada cópia em fluxo de trabalho com Ações e plugins Go / Lua",
     "ru": "Превращайте каждое копирование в рабочий процесс с помощью действий и плагинов Go / Lua",
     "de": "Mach mit integrierten Aktionen und Go-/Lua-Plugins aus jedem Kopiervorgang einen Workflow"
-  },
-  "Tailcat 点对点端到端加密同步，无需云账号即可跨设备流转": {
-    "en": "Tailcat peer-to-peer E2E encrypted sync across devices with no cloud account",
-    "ja": "Tailcat P2P エンドツーエンド暗号化でクラウドアカウント不要のデバイス間同期",
-    "pt-BR": "Sincronização P2P criptografada via Tailcat entre dispositivos, sem conta na nuvem",
-    "ru": "Сквозная P2P-синхронизация Tailcat между устройствами без облачного аккаунта",
-    "de": "Mit Tailcat per Peer-to-Peer Ende-zu-Ende-verschlüsselt zwischen Geräten synchronisieren – ohne Cloud-Konto"
   },
   "导入完成后即可在 v2 历史中直接使用旧记录。": {
     "en": "Once imported, your old records are immediately available in v2 history.",
@@ -11688,13 +11807,6 @@
     "pt-BR": "Ativar relay híbrido",
     "ru": "Включить гибридную ретрансляцию",
     "de": "Hybrid-Relay aktivieren"
-  },
-  "P2P 在线直连优先；对端离线时 0 等待走零知识端到端加密临时 HTTP 中转。与 Tailcat P2P/DERP 节点相互独立。": {
-    "en": "Prefers direct P2P when online; falls back immediately to zero-knowledge end-to-end encrypted temporary HTTP relay when a device is offline. Separate from Tailcat P2P/DERP relays.",
-    "ja": "オンライン時はP2P直接接続を優先し、オフライン時は待機なしでゼロ知識エンドツーエンド暗号化の一時HTTPリレーを使用します。TailcatのP2P/DERPノードとは独立しています。",
-    "pt-BR": "Prioriza P2P direto quando online; usa imediatamente o relay HTTP temporário com criptografia de ponta a ponta de conhecimento zero quando o dispositivo está offline. Independente dos nós P2P/DERP do Tailcat.",
-    "ru": "Предпочитает прямое P2P-соединение онлайн; при офлайне устройства мгновенно использует временный HTTP-ретранслятор со сквозным шифрованием с нулевым разглашением. Независимо от узлов Tailcat P2P/DERP.",
-    "de": "Direkte P2P-Verbindung hat Vorrang, wenn das Gerät online ist. Ist es offline, erfolgt ohne Wartezeit eine temporäre HTTP-Weiterleitung mit Ende-zu-Ende-Verschlüsselung ohne Kenntnis der Inhalte. Unabhängig von Tailcat-P2P-/DERP-Relays."
   },
   "中转服务地址": {
     "en": "Relay server URL",
@@ -19997,13 +20109,6 @@
     "pt-BR": "P2P",
     "ru": "P2P",
     "de": "P2P"
-  },
-  "允许通过 Tailcat P2P 通道发送内容（关闭时保留控制信令）。": {
-    "en": "Allow sending over Tailcat P2P (control signaling remains active when disabled).",
-    "ja": "Tailcat P2P 経路での送信を許可します（無効時も制御シグナリングは維持されます）。",
-    "pt-BR": "Permitir envio via Tailcat P2P (a sinalização de controle permanece ativa quando desativado).",
-    "ru": "Разрешить отправку через Tailcat P2P (управляющий канал сохраняется при отключении).",
-    "de": "Senden über Tailcat P2P zulassen (Steuerungssignale bleiben bei Deaktivierung aktiv)."
   },
   "Cloud（云中继）": {
     "en": "Cloud Relay",

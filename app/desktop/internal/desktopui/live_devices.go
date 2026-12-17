@@ -17,7 +17,7 @@ func (d *viewState) approveLive(id string, accept bool) {
 		return
 	}
 	p, ok := d.live.pending[id]
-	if !ok {
+	if !ok || p.LANRequestID != "" {
 		return
 	}
 	l := d.live
@@ -77,6 +77,9 @@ func (d *viewState) removeLivePending(id string) {
 // rejectLivePendingPaths removes only pending bindings on an already-trusted device,
 // preserving the trusted device record and all existing authorized paths.
 func (d *viewState) rejectLivePendingPaths(id string) {
+	if d.live.pending[id].LANRequestID != "" {
+		return
+	}
 	type target struct {
 		id  string
 		rev int64

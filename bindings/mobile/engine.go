@@ -1771,6 +1771,9 @@ type bindingReqDTO struct {
 }
 
 type approveDeviceReqDTO struct {
+	LANRequestID string `json:"lan_request_id"`
+	LANAction    string `json:"lan_action"`
+
 	ID                  string          `json:"id"`
 	ExpectedRevision    int64           `json:"expected_revision"`
 	ExpectedFingerprint string          `json:"expected_fingerprint"`
@@ -1787,12 +1790,19 @@ func (m *Engine) ApproveDevice(reqJSON string) (string, error) {
 	for i, b := range dto.Bindings {
 		bindings[i] = engineapi.BindingRequest{ID: b.ID, ExpectedRevision: b.ExpectedRevision}
 	}
-	d, err := m.e.ApproveDevice(context.Background(), engineapi.ApproveDeviceRequest{
+	req := engineapi.ApproveDeviceRequest{
 		ID:                  dto.ID,
 		ExpectedRevision:    dto.ExpectedRevision,
 		ExpectedFingerprint: dto.ExpectedFingerprint,
 		Bindings:            bindings,
-	})
+	}
+	if dto.LANRequestID != "" || dto.LANAction != "" {
+		if err := m.e.DecideLAN(context.Background(), engineapi.LANDecision{RequestID: dto.LANRequestID, Action: dto.LANAction, Approval: req}); err != nil {
+			return "", wrapErr(err)
+		}
+		return marshalJSON(engineapi.Device{ID: dto.ID, Revision: dto.ExpectedRevision})
+	}
+	d, err := m.e.ApproveDevice(context.Background(), req)
 	if err != nil {
 		return "", wrapErr(err)
 	}

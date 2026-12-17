@@ -161,7 +161,7 @@ export function useOnboardingFlow(onComplete: OnboardingScreenProps['onComplete'
     if (peerId) {
       const peer = devices.find((d) => d.id === peerId);
       if (peer) {
-        if (peer.trust === 'pending' && step === 'pair-handshake') {
+        if (!peer.lan_request_id && peer.trust === 'pending' && step === 'pair-handshake') {
           setPendingDevice(peer);
           setStep('pair-approve');
           return;
@@ -179,7 +179,7 @@ export function useOnboardingFlow(onComplete: OnboardingScreenProps['onComplete'
     // If user generated a pairing code on this phone and a remote peer joined, surface approval.
     if (showMyCode && step === 'pair') {
       const incoming = devices.find(
-        (d) => d.trust === 'pending' && !knownPendingIds.current.has(d.id),
+        (d) => !d.lan_request_id && d.trust === 'pending' && !knownPendingIds.current.has(d.id),
       );
       if (incoming) {
         setPendingDevice(incoming);

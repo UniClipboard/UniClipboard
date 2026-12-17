@@ -649,7 +649,7 @@ func apiPending(d engineapi.Device) api.PendingPeer {
 	}
 	out := api.PendingPeer{LANRequestID: d.LANRequestID, LANRequestSent: d.LANRequestSent, LANRequestExpiresMS: d.LANRequestExpiresMS, Trusted: d.Trust == engineapi.DeviceTrustTrusted, Paths: slices.Clone(d.Bindings), ID: d.ID, Name: d.DisplayName(), ByCode: byTicket, Fingerprint: d.Fingerprint, Time: d.UpdatedMs / 1000, Revision: d.Revision, Bindings: []api.BindingApproval{}}
 	for _, b := range d.Bindings {
-		if b.State == engineapi.BindingPending || (d.LANRequestID != "" && b.InstanceID == "engine:lan") {
+		if b.State == engineapi.BindingPending || (d.LANRequestID != "" && b.InstanceID == engineapi.LANInstance) {
 			out.Bindings = append(out.Bindings, api.BindingApproval{ID: b.ID, Revision: b.Revision})
 		}
 	}

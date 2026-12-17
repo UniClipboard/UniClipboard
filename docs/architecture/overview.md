@@ -654,7 +654,12 @@ See the [mobile settings and media receipt](../exec/0031-mobile-m2-receipt.md).
 
 The device screen reads pairing operations on Engine operation events,
 resync, and foreground reconciliation. Both peers compare the shared
-fingerprint before approval. The local device row displays the Engine
+fingerprint for a new identity. The Android and iOS approval sheets use the
+same choices as Desktop. For an existing trusted peer they explain the LAN
+request without another fingerprint check. An authorized Tailcat path stays
+authorized. Only a pending Tailcat path adds separate Tailcat and combined
+choices. Submission, rejection and cancellation have distinct feedback.
+The local device row displays the Engine
 device ID. The ticket view clears on close, expiry and backgrounding.
 On Android, the pairing sheet opens full screen and gives the code and ticket
 entry form a scrollable viewport with the keyboard open or dismissed.

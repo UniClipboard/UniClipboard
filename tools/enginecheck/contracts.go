@@ -364,6 +364,13 @@ func checkAddedContract(sdk *types.Package, after types.Object, moved map[types.
 	if moved[before] {
 		return nil
 	}
+	if name == "LANInstance" && before == nil {
+		c, ok := after.(*types.Const)
+		if !ok || c.Type() != types.Typ[types.UntypedString] || constant.StringVal(c.Val()) != "engine:lan" {
+			log.Fatal("unexpected public contract: LANInstance")
+		}
+		return nil
+	}
 	if name == "LANDecision" && before == nil {
 		t, ok := after.(*types.TypeName)
 		if !ok || t.IsAlias() {

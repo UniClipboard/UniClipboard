@@ -1,4 +1,4 @@
-import type { DeviceKind, DeviceOS, EngineDevice } from '@/engine/types';
+import { TAILCAT_INSTANCE, type DeviceKind, type DeviceOS, type EngineDevice } from '@/engine/types';
 
 export type DeviceStatusKind = 'connected' | 'paused' | 'connecting' | 'offline' | 'noBinding';
 
@@ -86,14 +86,30 @@ export function deviceApprovalKey(device: EngineDevice): string {
 }
 
 export function approvalScopes(device: EngineDevice) {
-  if (!device.lan_request_id) return [{ scope: undefined, label: '' }];
-  const choices: Array<{ scope: import('@/engine/types').ApprovalScope; label: string }> = [
-    { scope: 'lan', label: 'LAN Direct' },
-  ];
-  if (device.bindings?.some(b => b.instance_id === 'builtin.tailcat' && b.state === 'pending')) {
-    choices.push({ scope: 'tailcat', label: 'Tailcat' }, { scope: 'both', label: 'LAN Direct + Tailcat' });
+  if (!device.lan_request_id) return [{ scope: undefined, label: 'approve' }];
+  if (!device.bindings?.some(b => b.instance_id === TAILCAT_INSTANCE && b.state === 'pending')) {
+    return [{ scope: 'lan', label: 'allowLan' }] as const;
   }
-  return choices;
+  return [
+    { scope: 'lan', label: 'allowLanOnly' },
+    { scope: 'tailcat', label: 'allowTailcat' },
+    { scope: 'both', label: 'allowBoth' },
+  ] as const;
+}
+
+export function approvalTitle(device: EngineDevice | null) {
+  if (device?.lan_request_sent) return 'waitingRemoteTitle';
+  return device?.lan_request_id && device.trust === 'trusted' ? 'trustedDevice' : 'approveSheetTitle';
+}
+
+export function approvalDescription(device: EngineDevice, pair: (key: string) => string) {
+  if (!device.lan_request_id) return pair('incomingSubtitle');
+  const message = pair(device.lan_request_sent ? 'lanWaiting' : 'lanRequest');
+  if (device.trust !== 'trusted') return message;
+  const authorized = device.bindings?.some(
+    b => b.instance_id === TAILCAT_INSTANCE && b.state === 'authorized',
+  );
+  return authorized ? message + '\n' + pair('tailcatKept') : message;
 }
 
 export function isDeviceConnected(device: EngineDevice | null | undefined): boolean {

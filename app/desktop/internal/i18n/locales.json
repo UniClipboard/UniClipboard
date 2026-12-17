@@ -1,4 +1,74 @@
 {
+  "仅允许局域网直连": {
+    "en": "Allow LAN Direct only",
+    "ja": "LAN 直接接続のみ許可",
+    "pt-BR": "Permitir apenas LAN Direct",
+    "ru": "Разрешить только LAN Direct",
+    "de": "Nur LAN-Direktverbindung erlauben"
+  },
+  "此设备请求通过局域网直接同步。": {
+    "en": "This device wants to sync directly over your local network.",
+    "ja": "このデバイスはローカルネットワーク経由での直接同期を要求しています。",
+    "pt-BR": "Este dispositivo quer sincronizar diretamente pela rede local.",
+    "ru": "Устройство запрашивает прямую синхронизацию по локальной сети.",
+    "de": "Dieses Gerät möchte direkt über das lokale Netzwerk synchronisieren."
+  },
+  "已授权 Tailcat。现有授权保持不变。": {
+    "en": "Tailcat is already authorized. Its access will stay the same.",
+    "ja": "Tailcat はすでに許可されています。現在の権限は変わりません。",
+    "pt-BR": "O Tailcat já está autorizado. As permissões atuais serão mantidas.",
+    "ru": "Доступ через Tailcat уже разрешён и не изменится.",
+    "de": "Tailcat ist bereits autorisiert. Die Berechtigung bleibt bestehen."
+  },
+  "已提交授权选择，等待对方批准。": {
+    "en": "Choice submitted. Waiting for the other device to approve.",
+    "ja": "選択を送信しました。相手の承認を待っています。",
+    "pt-BR": "Escolha enviada. Aguardando aprovação no outro dispositivo.",
+    "ru": "Выбор отправлен. Ожидание подтверждения на другом устройстве.",
+    "de": "Auswahl gesendet. Warte auf die Zustimmung des anderen Geräts."
+  },
+  "允许局域网直连": {
+    "en": "Allow LAN Direct",
+    "ja": "LAN 直接接続を許可",
+    "pt-BR": "Permitir conexão direta pela rede local",
+    "ru": "Разрешить прямое подключение по ЛВС",
+    "de": "LAN-Direktverbindung erlauben"
+  },
+  "仅允许 Tailcat": {
+    "en": "Allow Tailcat only",
+    "ja": "Tailcat のみ許可",
+    "pt-BR": "Permitir apenas o Tailcat",
+    "ru": "Разрешить только Tailcat",
+    "de": "Nur Tailcat erlauben"
+  },
+  "允许局域网直连和 Tailcat": {
+    "en": "Allow LAN Direct and Tailcat",
+    "ja": "LAN 直接接続と Tailcat を許可",
+    "pt-BR": "Permitir LAN Direct e Tailcat",
+    "ru": "Разрешить LAN Direct и Tailcat",
+    "de": "LAN Direct und Tailcat erlauben"
+  },
+  "已提交授权选择": {
+    "en": "Authorization choice submitted",
+    "ja": "選択を送信しました",
+    "pt-BR": "Escolha de autorização enviada",
+    "ru": "Выбор разрешений отправлен",
+    "de": "Auswahl gesendet"
+  },
+  "已拒绝授权请求": {
+    "en": "Access request declined",
+    "ja": "アクセス要求を拒否しました",
+    "pt-BR": "Solicitação de acesso recusada",
+    "ru": "Запрос доступа отклонён",
+    "de": "Zugriffsanfrage abgelehnt"
+  },
+  "已取消授权请求": {
+    "en": "Access request canceled",
+    "ja": "アクセス要求をキャンセルしました",
+    "pt-BR": "Solicitação de acesso cancelada",
+    "ru": "Запрос доступа отменён",
+    "de": "Zugriffsanfrage abgebrochen"
+  },
   "工作区": {
     "en": "Workspace",
     "ja": "ワークスペース",

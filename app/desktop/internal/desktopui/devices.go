@@ -183,10 +183,10 @@ func deviceApproveButton(k desktopkit.Kit, label string, disabled bool) ui.Eleme
 // ---- Derived device data ----
 
 func (d *viewState) channelDisplayName(id string) string {
-	if id == "engine:lan" {
+	if id == engineapi.LANInstance {
 		return "LAN Direct"
 	}
-	if id == "builtin.tailcat" {
+	if id == string(engineapi.BackendTailcat) {
 		return d.tr("Tailcat 同步")
 	}
 	return id
@@ -1900,7 +1900,6 @@ func (d *viewState) pendingWorkspace(k desktopkit.Kit, selection string) {
 						d.sideCountPill(k, strconv.Itoa(len(d.pending)), desktopkit.StatusWarning)
 					}
 				})
-				k.Text(d.tr("批准前，请扫描猫码或核对完整指纹，确认两端完全一致。"), footnote).Key("hint")
 			})
 			if selection != pendingQueue {
 				k.Button(d.tr("查看所有请求"), desktopkit.ButtonProps{
@@ -1974,6 +1973,7 @@ func (d *viewState) pendingDetail(k desktopkit.Kit, p pendingDevice) {
 
 		// Middle: pixel-cat / QR / hex fingerprint directly in one clean sub-card
 
+		k.Text(d.tr("批准前，请扫描猫码或核对完整指纹，确认两端完全一致。"), footnote).Key("hint")
 		d.fingerprintVisualBody(k, p.fingerprint, true, fpVisualApproval, fpState)
 
 		// Bottom bar: divider + warning text on left + outline-red deny & solid green accept on right
@@ -2497,37 +2497,52 @@ func (d *viewState) lanApproval(k desktopkit.Kit, p pendingDevice) bool {
 		return false
 	}
 	busy := d.live.showBusy()
-	k.Text(p.name+" · LAN Direct", desktopkit.TextProps{Emphasized: true})
+	ui.Row().Key("lan-peer").Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
+		k.Text(p.name, desktopkit.TextProps{Emphasized: true})
+		if snapshot.Trusted {
+			d.statusPill(k, d.tr("已信任设备"), desktopkit.StatusPositive)
+		}
+	})
 	if snapshot.LANRequestSent {
-		k.Text(d.tr("等待对方批准"), desktopkit.TextProps{})
-	} else if !snapshot.Trusted {
+		k.Text(d.tr("已提交授权选择，等待对方批准。"), desktopkit.TextProps{})
+	} else {
+		k.Text(d.tr("此设备请求通过局域网直接同步。"), desktopkit.TextProps{})
+	}
+	if snapshot.Trusted && snapshot.HasTailcatPath(engineapi.BindingAuthorized) {
+		k.Text(d.tr("已授权 Tailcat。现有授权保持不变。"), footnote)
+	}
+	if !snapshot.LANRequestSent && !snapshot.Trusted {
 		k.Text(d.tr("批准前，请扫描猫码或核对完整指纹，确认两端完全一致。"), desktopkit.TextProps{})
 		d.fingerprintVisualPanel(k, "lan-"+snapshot.LANRequestID, p.fingerprint, true, fpVisualApproval)
 	}
-	submit := func(a api.Approval) {
+	submit := func(a api.Approval, notice string) {
 		defer d.publishView()
 		client := d.live.client
 		d.mutateWithinOnSuccess(func(ctx context.Context) error {
 			_, err := client.Approve(ctx, p.id, a)
 			return err
-		}, "请求已处理", 15*time.Second, func() {})
+		}, notice, 15*time.Second, func() {
+			d.toastSuccess(notice, desktopkit.ToastOptions{ID: toastIDLiveMessage})
+		})
 	}
 	ui.Row().Key("lan-actions").Style(style.Wrap(true), style.Gap(8)).Children(func() {
-		action, label := "reject", d.tr("拒绝")
+		action, label, notice := "reject", d.tr("拒绝"), d.tr("已拒绝授权请求")
 		if snapshot.LANRequestSent {
-			action, label = "cancel", d.tr("取消")
+			action, label, notice = "cancel", d.tr("取消"), d.tr("已取消授权请求")
 		}
-		deviceOutlineDangerButton(k, label, busy).OnClick(func() { submit(snapshot.LANDecision(action, false, false)) })
+		deviceOutlineDangerButton(k, label, busy).OnClick(func() { submit(snapshot.LANDecision(action, false, false), notice) })
 		if snapshot.LANRequestSent {
 			return
 		}
 		allow := func(name string, lan, tc bool) {
-			deviceApproveButton(k, d.tr("接受")+" · "+name, busy).OnClick(func() { submit(snapshot.LANDecision("allow", lan, tc)) })
+			deviceApproveButton(k, name, busy).OnClick(func() { submit(snapshot.LANDecision("allow", lan, tc), d.tr("已提交授权选择")) })
 		}
-		allow("LAN Direct", true, false)
-		if len(snapshot.LANDecision("allow", true, true).Bindings) == 2 {
-			allow("Tailcat", false, true)
-			allow("LAN Direct + Tailcat", true, true)
+		if snapshot.HasTailcatPath(engineapi.BindingPending) {
+			allow(d.tr("仅允许局域网直连"), true, false)
+			allow(d.tr("仅允许 Tailcat"), false, true)
+			allow(d.tr("允许局域网直连和 Tailcat"), true, true)
+		} else {
+			allow(d.tr("允许局域网直连"), true, false)
 		}
 	})
 	return true

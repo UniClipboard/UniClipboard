@@ -67,7 +67,7 @@ export function PairingApprovalHost() {
   // Reset inline error when switching target device.
   useEffect(() => {
     setErrorMessage(null);
-  }, [verifyDevice?.id, verifyDevice?.revision]);
+  }, [verifyDevice?.id, verifyDevice?.revision, verifyDevice?.lan_request_id]);
 
   // Watch post-approval peer: transition from waiting-remote -> connected live.
   useEffect(() => {
@@ -105,7 +105,10 @@ export function PairingApprovalHost() {
     const targetName = deviceDisplayName(verifyDevice);
     try {
       await useEngineStore.getState().approveDevice(verifyDevice, verifyDevice.fingerprint, scope);
-      if (verifyDevice.lan_request_id) return;
+      if (verifyDevice.lan_request_id) {
+        useMessageStore.getState().showMessage(t('settingsSync:pairing.lanSubmitted'), 'info');
+        return;
+      }
       usePairingUIStore.getState().closeManualApproval();
       const updated = useEngineStore.getState().devices.find((d) => d.id === targetId);
       setPostApproval({
@@ -118,7 +121,7 @@ export function PairingApprovalHost() {
     } finally {
       setBusy(false);
     }
-  }, [verifyDevice, busy, errorText]);
+  }, [verifyDevice, busy, errorText, t]);
 
   const handleReject = useCallback(async () => {
     if (!verifyDevice || busy || (!verifyDevice.lan_request_id && verifyDevice.trust !== 'pending')) return;
@@ -131,7 +134,12 @@ export function PairingApprovalHost() {
         await useEngineStore.getState().unpairDevice(verifyDevice.id, verifyDevice.revision);
       }
       usePairingUIStore.getState().closeManualApproval();
-      useMessageStore.getState().showMessage(t('settingsSync:pairing.rejectedNotice'), 'info');
+      const notice = !verifyDevice.lan_request_id
+        ? t('settingsSync:pairing.rejectedNotice')
+        : verifyDevice.lan_request_sent
+          ? t('settingsSync:pairing.lanCancelled')
+          : t('settingsSync:pairing.lanRejected');
+      useMessageStore.getState().showMessage(notice, 'info');
     } catch (err) {
       setErrorMessage(errorText(err));
     } finally {

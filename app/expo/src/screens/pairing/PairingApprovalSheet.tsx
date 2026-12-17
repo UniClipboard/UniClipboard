@@ -1,4 +1,4 @@
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Check, Laptop } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
 
@@ -6,7 +6,7 @@ import { AppBottomSheet, AppButton, AppHost } from '@/components/ui';
 import { useTheme } from '@/hooks/useTheme';
 import { FingerprintVerifyPanel } from './FingerprintVerifyPanel';
 import type { PairingApprovalSheetProps } from './PairingApprovalSheet.types';
-import { approvalScopes, deviceApprovalKey, deviceDisplayName } from './pairingUtils';
+import { approvalDescription, approvalScopes, approvalTitle, deviceApprovalKey, deviceDisplayName } from './pairingUtils';
 
 /**
  * Global M3 bottom sheet that pops up automatically whenever a device needs
@@ -34,7 +34,7 @@ export function PairingApprovalSheet({
 
   return (
     <AppBottomSheet visible={visible} onDismiss={busy ? () => {} : onDismiss}>
-      <View style={s.body}>
+      <ScrollView contentContainerStyle={s.body} bounces={false}>
         {phase === 'verify' && device ? (
           <>
             <View style={s.headerRow}>
@@ -42,13 +42,9 @@ export function PairingApprovalSheet({
                 <Laptop size={22} color={c.warning as string} />
               </View>
               <View style={s.headerText}>
-                <Text style={[s.title, { color: c.textPrimary }]}>{pair('approveSheetTitle')}</Text>
-                <Text style={[s.subtitle, { color: c.textSecondary }]} numberOfLines={2}>
-                  {device.lan_request_sent
-                    ? pair('waitingRemoteTitle')
-                    : device.lan_request_id
-                      ? 'LAN Direct'
-                      : pair('incomingSubtitle')}
+                <Text style={[s.title, { color: c.textPrimary }]}>{pair(approvalTitle(device))}</Text>
+                <Text style={[s.subtitle, { color: c.textSecondary }]}>
+                  {approvalDescription(device, pair)}
                 </Text>
               </View>
             </View>
@@ -85,7 +81,7 @@ export function PairingApprovalSheet({
                   <AppHost key={label} matchContents={{ vertical: true }}>
                     <AppButton
                       testID={scope ? 'devices-approve-' + scope : 'devices-approve-confirm'}
-                      title={label || pair('approve')}
+                      title={pair(label)}
                       variant="filled"
                       size="large"
                       fullWidth
@@ -165,7 +161,7 @@ export function PairingApprovalSheet({
             </View>
           </View>
         )}
-      </View>
+      </ScrollView>
     </AppBottomSheet>
   );
 }

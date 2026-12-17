@@ -11,7 +11,7 @@ import (
 )
 
 // LANInstance is reserved for Engine. The colon is outside the plugin ID grammar.
-const LANInstance = "engine:lan"
+const LANInstance = api.LANInstance
 
 var ErrPendingLimit = errors.New("store: too many pending devices")
 

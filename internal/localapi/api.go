@@ -613,6 +613,16 @@ func (c *Client) FileCache(ctx context.Context) (state FileCacheState, err error
 
 type errBody = ErrorBody
 
+// HasTailcatPath checks the displayed snapshot without building an approval.
+func (p PendingPeer) HasTailcatPath(state string) bool {
+	for _, b := range p.Paths {
+		if b.InstanceID == string(engapi.BackendTailcat) && b.State == state {
+			return true
+		}
+	}
+	return false
+}
+
 // LANDecision scopes an action to the displayed paths. Never include a
 // different plugin instance or an unrelated pending path automatically.
 func (p PendingPeer) LANDecision(action string, lan, tailcat bool) Approval {
@@ -624,7 +634,7 @@ func (p PendingPeer) LANDecision(action string, lan, tailcat bool) Approval {
 		a.Fingerprint = p.Fingerprint
 	}
 	for _, b := range p.Paths {
-		if (lan && b.InstanceID == "engine:lan") || (tailcat && b.InstanceID == string(engapi.BackendTailcat) && b.State == engapi.BindingPending) {
+		if (lan && b.InstanceID == engapi.LANInstance) || (tailcat && b.InstanceID == string(engapi.BackendTailcat) && b.State == engapi.BindingPending) {
 			a.Bindings = append(a.Bindings, BindingApproval{ID: b.ID, Revision: b.Revision})
 		}
 	}

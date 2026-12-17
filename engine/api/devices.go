@@ -1,5 +1,8 @@
 package api
 
+// LANInstance identifies the built-in LAN Direct path, outside the plugin ID grammar.
+const LANInstance = "engine:lan"
+
 const (
 	DeviceTrustPending = "pending"
 	DeviceTrustTrusted = "trusted"

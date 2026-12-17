@@ -1123,4 +1123,4 @@ these pages and the manual install dialog.
 
 ### Scoped LAN review
 
-In device details and the pairing task, render the scoped request from the same pending snapshot as the action callbacks. Show the selected device, path choices, and a fingerprint for a new identity. After a vote, show waiting and allow cancellation. Refresh from the service after a decision. Never infer LAN readiness from a pre-existing Tailcat connection or turn cancellation into device removal.
+In device details and the pairing task, render the scoped request from the same pending snapshot as the action callbacks. Show the selected device, path choices, and a fingerprint for a new identity. Keep verification guidance on the individual request. For trusted peers, explain the LAN request and show that existing Tailcat access is preserved only when its binding is authorized. Offer additional choices only for a pending Tailcat binding. Distinguish submission, rejection and cancellation. After a vote, show waiting and allow cancellation. Refresh from the service after a decision. Never infer LAN readiness from a pre-existing Tailcat connection or turn cancellation into device removal.

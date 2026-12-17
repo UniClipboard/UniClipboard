@@ -1,3 +1,4 @@
+import { LAN_INSTANCE, TAILCAT_INSTANCE } from "./types";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AppState } from "react-native";
 import { create } from "zustand";
@@ -1362,8 +1363,8 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
         if (!device.lan_request_id || !scope) throw new Error("Review the LAN request again");
         const action = scope === "cancel" || scope === "reject" ? scope : "allow";
         const selected = (device.bindings ?? []).filter((b) =>
-          (scope === "lan" || scope === "both") && b.instance_id === "engine:lan" ||
-          (scope === "tailcat" || scope === "both") && b.instance_id === "builtin.tailcat" && b.state === "pending",
+          (scope === "lan" || scope === "both") && b.instance_id === LAN_INSTANCE ||
+          (scope === "tailcat" || scope === "both") && b.instance_id === TAILCAT_INSTANCE && b.state === "pending",
         );
         if (action === "allow" && selected.length !== (scope === "both" ? 2 : 1)) {
           throw new Error("Review the selected paths again");

@@ -946,4 +946,6 @@ A host can implement `OfficialRelayAuthProvider` on the same object to supply th
 
 ## Scoped LAN decisions
 
+`api.LANInstance` identifies the built-in `engine:lan` binding. It is not a plugin ID.
+
 `Engine.DecideLAN(ctx, api.LANDecision) error` applies only to an authenticated live request. See the [device contract](device-contract.md#scoped-lan-approval) for selection, conflict and cancellation rules. A successful call records local input. Only a fresh proof and matching readiness unlock the independent transfer session. The explicit-hint service fixture is built with `unic_e2e`. The production scheduler and discovery sources do not initiate this exchange yet.

@@ -16,11 +16,8 @@ import {
   font,
   foregroundStyle,
   frame,
-  lineLimit,
   multilineTextAlignment,
   padding,
-  shapes,
-  truncationMode,
 } from '@expo/ui/swift-ui/modifiers';
 import { PlatformColor } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -34,7 +31,7 @@ import {
 import { settingsTileColors, statusGreen } from '@/screens/settings/ios/common';
 import { IosFingerprintSection } from '@/screens/ios/devices/IosFingerprintSection';
 import type { PairingApprovalSheetProps } from './PairingApprovalSheet.types';
-import { approvalScopes, deviceApprovalKey, deviceDisplayName } from './pairingUtils';
+import { approvalDescription, approvalScopes, approvalTitle, deviceApprovalKey, deviceDisplayName } from './pairingUtils';
 
 /**
  * Global native iOS sheet that pops up automatically whenever a device needs
@@ -58,19 +55,21 @@ export function PairingApprovalSheet({
   const canReject = Boolean(device && (device.trust === 'pending' || device.lan_request_id));
   const displayName = device ? deviceDisplayName(device) : peerName;
 
+  const showFingerprint = device && !device.lan_request_sent &&
+    (!device.lan_request_id || device.trust !== 'trusted');
   const sheetTitle =
     phase === 'connected'
       ? pair('connectedSheetTitle')
       : phase === 'waiting-remote'
         ? pair('waitingRemoteTitle')
-        : pair('approveSheetTitle');
+        : pair(approvalTitle(device));
 
   return (
     <IosBottomSheet
       standalone
       visible={visible}
       onDismiss={onDismiss}
-      detents={[{ fraction: 0.68 }, 'large']}
+      detents={device?.lan_request_id && showFingerprint ? ['large'] : [{ fraction: 0.68 }, 'large']}
       interactiveDismissDisabled={busy}
     >
       {visible ? (
@@ -111,21 +110,16 @@ export function PairingApprovalSheet({
                         {displayName}
                       </SwiftUIText>
                       <SwiftUIText
-                        modifiers={[font({ size: 13 }), foregroundStyle('secondary'), lineLimit(2)]}
+                        modifiers={[font({ size: 13 }), foregroundStyle('secondary')]}
                       >
-                        {device.lan_request_sent
-                          ? pair('waitingRemoteTitle')
-                          : device.lan_request_id
-                            ? 'LAN Direct'
-                            : pair('incomingSubtitle')}
+                        {approvalDescription(device, pair)}
                       </SwiftUIText>
                     </VStack>
                     <Spacer />
                   </HStack>
                 </Section>
 
-                {!device.lan_request_sent &&
-                (!device.lan_request_id || device.trust !== 'trusted') ? (
+                {showFingerprint ? (
                   <IosFingerprintSection
                     fingerprint={device.fingerprint}
                     deviceID={device.id}
@@ -162,7 +156,7 @@ export function PairingApprovalSheet({
                         <Spacer />
                         {busy ? <ProgressView /> : null}
                         <SwiftUIText modifiers={[font({ weight: 'semibold' })]}>
-                          {label || pair('approve')}
+                          {pair(label)}
                         </SwiftUIText>
                         <Spacer />
                       </HStack>

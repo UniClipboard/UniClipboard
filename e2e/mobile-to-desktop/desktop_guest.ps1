@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet("preflight", "stage", "start", "pending", "approve", "recv-list", "export-and-ui", "stop")]
+    [ValidateSet("preflight", "stage", "start", "pending", "approve", "recv-list", "export-and-ui", "paint-baseline", "paint-paste", "copy-image", "stop")]
     [string]$Action,
 
     [string]$WorkDir = "",
@@ -14,6 +14,12 @@ param(
     [string]$ExpectedText = "",
     [string]$ScreenshotOut = "",
     [string]$ExportOutDir = "",
+    [uint32]$BeforeSequence = 0,
+    [int]$CanvasWidth = 0,
+    [int]$CanvasHeight = 0,
+    [string]$ImageSource = "",
+    [ValidateSet("true", "false")][string]$AutoSend = "false",
+    [string]$PaintOut = "",
     [int]$TimeoutSec = 60
 )
 
@@ -80,9 +86,8 @@ function Capture-DesktopWindowAndUIA {
     Add-Type -AssemblyName UIAutomationTypes
 
     $uiaMatched = $false
-    $uiaTexts = New-Object System.Collections.Generic.List[string]
+    $textCount = 0
     $windowFound = $false
-    $windowTitle = ""
 
     try {
         $root = [System.Windows.Automation.AutomationElement]::RootElement
@@ -101,16 +106,15 @@ function Capture-DesktopWindowAndUIA {
         }
         if ($null -ne $win) {
             $windowFound = $true
-            $windowTitle = [string]$win.Current.Name
             $all = $win.FindAll(
                 [System.Windows.Automation.TreeScope]::Descendants,
                 [System.Windows.Automation.Condition]::TrueCondition
             )
-            for ($i = 0; $i -lt $all.Count -and $uiaTexts.Count -lt 200; $i++) {
+            for ($i = 0; $i -lt $all.Count -and $textCount -lt 200; $i++) {
                 $el = $all.Item($i)
                 $name = [string]$el.Current.Name
                 if (-not [string]::IsNullOrWhiteSpace($name)) {
-                    $uiaTexts.Add($name)
+                    $textCount++
                     if ($ExpectedText -and $name.Contains($ExpectedText)) {
                         $uiaMatched = $true
                     }
@@ -143,10 +147,8 @@ function Capture-DesktopWindowAndUIA {
 
     return @{
         window_found = $windowFound
-        window_title = $windowTitle
-        uia_text_count = $uiaTexts.Count
+        uia_text_count = $textCount
         uia_matched_expected = $uiaMatched
-        uia_sample = @($uiaTexts | Select-Object -First 25)
         screenshot_saved = $screenshotSaved
     }
 }
@@ -167,7 +169,178 @@ function Get-OwnedProcesses([string]$BinDir) {
     return $result.ToArray()
 }
 
+function Initialize-PaintProbe {
+    Add-Type -AssemblyName System.Windows.Forms
+    Add-Type -AssemblyName System.Drawing
+    Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class PaintProbe {
+    [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
+    [DllImport("user32.dll")] public static extern bool IsClipboardFormatAvailable(uint format);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
+}
+"@
+    if ((Get-Process -Id $PID).SessionId -le 0 -or
+        [int](Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').CurrentBuildNumber -lt 22000 -or
+        (Get-Process -Name mspaint -ErrorAction SilentlyContinue)) {
+        throw "Expected an isolated Windows 11 session with Paint closed"
+    }
+}
+
+function Invoke-PaintPaste {
+    $result = @{ ok = $false; stage = "preflight" }
+    $paint = $null
+    $file = $null
+    try {
+        Initialize-PaintProbe
+        $result.stage = "clipboard"
+        $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSec)
+        do {
+            $seq = [PaintProbe]::GetClipboardSequenceNumber()
+            # CF_DIBV5 is the native bitmap published by the Windows adapter.
+            if ($seq -ne $BeforeSequence -and [PaintProbe]::IsClipboardFormatAvailable(17)) { break }
+            Start-Sleep -Milliseconds 150
+        } while ([DateTime]::UtcNow -lt $deadline)
+        if ($seq -eq $BeforeSequence -or -not [PaintProbe]::IsClipboardFormatAvailable(17)) {
+            throw "No new bitmap"
+        }
+        $result.sequence = $seq
+        $result.format = "CF_DIBV5"
+
+        # Open a uniquely named, opaque white canvas. Save in place so that
+        # the only way source pixels reach the file is through Ctrl+V.
+        $result.stage = "canvas"
+        $name = "unic-" + [guid]::NewGuid().ToString("N")
+        $file = Join-Path $WorkDir "$name.png"
+        $canvas = [Drawing.Bitmap]::new($CanvasWidth, $CanvasHeight)
+        $graphics = [Drawing.Graphics]::FromImage($canvas)
+        try {
+            $graphics.Clear([Drawing.Color]::White)
+            $canvas.Save($file, [Drawing.Imaging.ImageFormat]::Png)
+        } finally {
+            $graphics.Dispose()
+            $canvas.Dispose()
+        }
+        $blank = Get-FileSha256 $file
+        $created = [IO.File]::GetLastWriteTimeUtc($file)
+        $result.stage = "launch"
+        Start-Process -FilePath "mspaint.exe" -ArgumentList "`"$file`""
+        $deadline = [DateTime]::UtcNow.AddSeconds(20)
+        do {
+            # Windows 11 may hand off to a different process on activation.
+            $windows = @(Get-Process -Name mspaint -ErrorAction SilentlyContinue |
+                Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle.Contains($name) })
+            if ($windows.Count -eq 1) {
+                $paint = $windows[0]
+                break
+            }
+            Start-Sleep -Milliseconds 200
+        } while ([DateTime]::UtcNow -lt $deadline)
+        if (-not $paint) { throw "No matching Paint window" }
+        $window = $paint.MainWindowHandle
+        [void][PaintProbe]::SetForegroundWindow($window)
+        foreach ($key in @("^v", "^d", "^s")) {
+            # Deselect the pasted layer before saving.
+            Start-Sleep -Milliseconds 500
+            $result.stage = "focus"
+            $paint.Refresh()
+            if ($paint.HasExited -or $paint.MainWindowHandle -ne $window -or
+                -not $paint.MainWindowTitle.Contains($name) -or
+                [PaintProbe]::GetForegroundWindow() -ne $window -or
+                [PaintProbe]::GetClipboardSequenceNumber() -ne $seq) {
+                throw "Paint lost focus or clipboard changed"
+            }
+            $result.stage = "keys"
+            [Windows.Forms.SendKeys]::SendWait($key)
+        }
+        # Paint can replace the canvas while saving. Wait for two matching
+        # nonblank reads before exporting, without holding a GDI+ file lock.
+        $result.stage = "save"
+        $deadline = [DateTime]::UtcNow.AddSeconds(30)
+        $previous = $null
+        $stable = $false
+        do {
+            Start-Sleep -Milliseconds 300
+            # OpenRead denies writes and replacement. A reader racing Ctrl+S
+            # can make Paint display a sharing violation instead of saving.
+            try {
+                if ([IO.File]::GetLastWriteTimeUtc($file) -eq $created) { continue }
+                $stream = [IO.File]::Open($file, [IO.FileMode]::Open, [IO.FileAccess]::Read,
+                    [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
+            } catch {
+                if ($_.Exception.GetBaseException() -isnot [System.IO.IOException]) { throw }
+                $previous = $null
+                continue
+            }
+            try {
+                $hash = (Get-FileHash -Algorithm SHA256 -InputStream $stream).Hash.ToLowerInvariant()
+            } finally {
+                $stream.Dispose()
+            }
+            if ($hash -and $hash -ne $blank -and $hash -eq $previous) {
+                $stable = $true
+                break
+            }
+            $previous = $hash
+        } while ([DateTime]::UtcNow -lt $deadline)
+        if (-not $stable) { throw "Paint did not save" }
+        $result.stage = "export"
+        Copy-Item -LiteralPath $file -Destination $PaintOut
+        if ((Get-FileSha256 $PaintOut) -ne $hash) { throw "Paint export changed" }
+        $result.saved_sha256 = $hash
+        $result.stage = "complete"
+        $result.ok = $true
+    } catch {
+        $result.ok = $false
+        $result.failure_type = $_.Exception.GetBaseException().GetType().Name
+        $result.failure_line = $_.InvocationInfo.ScriptLineNumber
+    } finally {
+        if ($paint -and -not $paint.HasExited -and $paint.MainWindowTitle.Contains($name)) {
+            [void]$paint.CloseMainWindow()
+            # The packaged app may remain resident after its window closes.
+            $deadline = [DateTime]::UtcNow.AddSeconds(15)
+            do {
+                Start-Sleep -Milliseconds 250
+                $paint.Refresh()
+                $result.closed = $paint.HasExited -or $paint.MainWindowHandle -eq 0
+            } while (-not $result.closed -and [DateTime]::UtcNow -lt $deadline)
+            if (-not $result.closed) {
+                if ($result.ok) { $result.stage = "cleanup" }
+                $result.closed = $false
+                $result.ok = $false
+            }
+        }
+        if ($file -and $result.ok -and $result.closed -and (Test-Path -LiteralPath $file)) {
+            Remove-Item -LiteralPath $file
+        }
+    }
+    Emit-Json $result
+}
+
 switch ($Action) {
+    "paint-baseline" {
+        try {
+            Initialize-PaintProbe
+            Emit-Json @{ ok = $true; sequence = [PaintProbe]::GetClipboardSequenceNumber() }
+        } catch {
+            Emit-Json @{ ok = $false }
+        }
+    }
+
+    "copy-image" {
+        $exe = Join-Path $WorkDir "windowsimage.exe"
+        Copy-Item -LiteralPath (Join-Path $StageShare "windowsimage.exe") -Destination $exe -Force
+        $hash = & $exe -copy-image $ImageSource
+        if ($LASTEXITCODE -ne 0 -or $hash -notmatch '^[a-f0-9]{64}$') { throw "Windows clipboard verification failed" }
+        Emit-Json @{ ok = $true; source_sha256 = $hash; binary_sha256 = Get-FileSha256 $exe }
+    }
+
+    "paint-paste" {
+        Invoke-PaintPaste
+    }
+
     "stage" {
         if (-not $StageShare -or -not $WorkDir) {
             throw "StageShare and WorkDir are required"
@@ -247,7 +420,7 @@ switch ($Action) {
         }
 
         # Write isolated production config: device sync enabled, explicit local DERP map URL,
-        # auto sync / auto apply / relay / telemetry disabled.
+        # automatic outbound sync / relay / telemetry disabled. Keep incoming writes enabled.
         $cfgPath = Join-Path $ProfileDir "config.toml"
         $derpLine = if ($DerpMapUrl) { "derp_map_url = `"$DerpMapUrl`"" } else { "" }
         $cfgBody = @"
@@ -255,7 +428,7 @@ device_name = "$DeviceName"
 
 [sync]
 enabled = true
-automatic = false
+automatic = $AutoSend
 on_restore = false
 files = true
 $derpLine
@@ -410,24 +583,15 @@ start_in_background = false
         New-Item -ItemType Directory -Force -Path $ExportOutDir | Out-Null
         $expRes = Invoke-Unic -BinDir $binDir -UnicHome $ProfileDir -DerpUrl $DerpMapUrl -CliArgs @("history", "export", $HistoryId, "--output", $ExportOutDir)
         if ($expRes.code -ne 0) {
-            throw "unic history export failed ($($expRes.code)): $($expRes.stderr) $($expRes.stdout)"
+            throw "unic history export failed ($($expRes.code))"
         }
         $files = @(Get-ChildItem -Path $ExportOutDir -File -Recurse | Sort-Object FullName)
-        $exported = @()
-        foreach ($f in $files) {
-            $exported += @{
-                name = $f.Name
-                rel = $f.FullName.Substring($ExportOutDir.Length).TrimStart('\')
-                size = $f.Length
-                sha256 = Get-FileSha256 $f.FullName
-            }
-        }
+        # The host verifies the exported bytes directly. Return only the
+        # receipt fields it consumes, without paths or UI text over prlctl.
         $desktopPids = @((Get-OwnedProcesses $binDir) | Where-Object { $_.ProcessName -eq "unic-desktop" } | ForEach-Object { $_.Id })
         $ui = Capture-DesktopWindowAndUIA -DesktopPids $desktopPids -ExpectedText $ExpectedText -OutPng $ScreenshotOut
         Emit-Json @{
-            ok = ($exported.Count -gt 0)
-            export_stdout = $expRes.stdout
-            files = $exported
+            ok = ($files.Count -gt 0)
             ui = $ui
         }
     }

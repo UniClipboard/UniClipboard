@@ -10,6 +10,7 @@ import (
 	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
+	"github.com/uniclipboard/unic/internal/clip"
 )
 
 // NormalizePolicies checks backend policies against the assembled backends and
@@ -134,6 +135,9 @@ func (s *Store) CapsLocked(phase api.Lifecycle, mode api.RuntimeState, backendID
 		if eff.Apply == api.AbilityAvailable {
 			eff.Apply = api.AbilityUnavailable
 		}
+	}
+	if len(h.DerivePNGFrom) > 0 && eff.Apply == api.AbilityAvailable && slices.Contains(eff.WriteFormats, clip.PNG) {
+		eff.DerivePNGFrom = withoutStrings(intersectStrings(h.DerivePNGFrom, imageFormats), eff.WriteFormats...)
 	}
 	return api.Capabilities{
 		Host:         h,

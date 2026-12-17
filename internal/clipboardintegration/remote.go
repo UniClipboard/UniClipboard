@@ -10,6 +10,7 @@ import (
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
+	"github.com/uniclipboard/unic/internal/imagecodec"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -256,20 +257,27 @@ func runRemoteSession(ctx context.Context, c *api.Client, b Board, session strin
 	return readyOK && time.Since(startedAt) >= time.Second
 }
 
-func remoteHostCapabilities(b Board, hasLocalImport bool) engineapi.HostCapabilities {
+// DesktopWriteCapabilities is the common write contract for an adapter
+// session and an explicit panel transaction without a background observer.
+func DesktopWriteCapabilities() engineapi.HostCapabilities {
 	caps := engineapi.HostCapabilities{
-		ReadFormats:  []string{engine.MimeText, engine.MimeHTML, engine.MimePNG},
 		WriteFormats: []string{engine.MimeText, engine.MimeHTML, engine.MimePNG},
-		ReadFiles:    true,
-		WriteFiles:   true,
-		Observe:      engineapi.AbilityAvailable,
-		Apply:        engineapi.AbilityAvailable,
+		WriteFiles:   true, Observe: engineapi.AbilityUnavailable, Apply: engineapi.AbilityAvailable,
 	}
+	caps.DerivePNGFrom = imagecodec.PNGSources()
+	return caps
+}
+
+func remoteHostCapabilities(b Board, hasLocalImport bool) engineapi.HostCapabilities {
+	caps := DesktopWriteCapabilities()
+	caps.ReadFormats = []string{engine.MimeText, engine.MimeHTML, engine.MimePNG}
+	caps.ReadFiles = true
+	caps.Observe = engineapi.AbilityAvailable
 	if hasLocalImport && supportsOriginalImageRead(b) {
-		caps.ReadFormats = append(caps.ReadFormats, clip.TIFF, clip.JPEG, clip.WebP, clip.GIF, clip.HEIC, clip.HEIF)
+		caps.ReadFormats = append(caps.ReadFormats, imagecodec.PNGSources()...)
 	}
 	if hasLocalImport && supportsOriginalImages(b) {
-		caps.WriteFormats = append(caps.WriteFormats, clip.TIFF, clip.JPEG, clip.WebP, clip.GIF, clip.HEIC, clip.HEIF)
+		caps.WriteFormats = append(caps.WriteFormats, imagecodec.PNGSources()...)
 	}
 	return caps
 }

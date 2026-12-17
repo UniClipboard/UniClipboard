@@ -597,7 +597,7 @@ internal object UnicEngineHost {
         "host_capabilities",
         JSONObject()
           .put("read_formats", JSONArray(listOf("text/plain", "text/html", "image/png", "image/jpeg", "image/tiff")))
-          .put("write_formats", JSONArray(listOf("text/plain", "text/html", "image/png", "image/jpeg")))
+          .put("write_formats", JSONArray(listOf("text/plain", "text/html", "image/png")))
           .put("read_files", true)
           .put("write_files", true)
           .put("observe", computeObserveCapability(app))
@@ -987,7 +987,7 @@ internal object UnicEngineHost {
     val eng = engine ?: return
     val caps = JSONObject()
       .put("read_formats", JSONArray(listOf("text/plain", "text/html", "image/png", "image/jpeg", "image/tiff")))
-      .put("write_formats", JSONArray(listOf("text/plain", "text/html", "image/png", "image/jpeg")))
+      .put("write_formats", JSONArray(listOf("text/plain", "text/html", "image/png")))
       .put("read_files", true)
       .put("write_files", true)
       .put("observe", computeObserveCapability(app))
@@ -1386,7 +1386,8 @@ internal object UnicEngineHost {
       .put("expected_epoch", expectedEpoch)
       .put("expected_sequence", expectedSeq)
       .put("automatic", automatic)
-    val ticket = JSONObject(eng.beginApply(beginReq.toString()))
+    val ticketJSON = eng.beginApply(beginReq.toString())
+    val ticket = JSONObject(ticketJSON)
     val token = ticket.getString("token")
     val leaseID = ticket.getString("lease_id")
 
@@ -1421,16 +1422,19 @@ internal object UnicEngineHost {
       if (imgPart != null) {
         val partID = imgPart.optString("id", "")
         val mime = imgPart.optString("mime", "")
-        if (!mime.equals("image/png", ignoreCase = true)) {
+        if (!ticket.optBoolean("derive_png") && !mime.equals("image/png", ignoreCase = true)) {
           reportApplyFailure(eng, token, "unsupported")
           reported = true
           throw UnsupportedOperationException("received image MIME cannot be applied to clipboard")
         }
-        val ext = imageExtensionForMime(mime)
         val cacheRoot = resolvedCacheDir ?: File(app.cacheDir, "unic-cache").apply { mkdirs() }.canonicalPath
         val clipDir = File(cacheRoot, "clipboard").apply { mkdirs() }
-        val destFile = File(clipDir, "clip-recv-${UUID.randomUUID()}.$ext")
-        eng.exportPartToFile(leaseID, partID, destFile.canonicalPath)
+        val destFile = File(clipDir, "clip-recv-${UUID.randomUUID()}.png")
+        if (ticket.optBoolean("derive_png")) {
+          eng.deriveClipboardPNG(ticketJSON, destFile.canonicalPath)
+        } else {
+          eng.exportPartToFile(leaseID, partID, destFile.canonicalPath)
+        }
         val appliedFp = fileImageFingerprint(destFile)
         applied = writeImageToClipboardAware(app, destFile, allowWrite)
         if (applied && observedClipboardVersion != null) {
@@ -1519,30 +1523,19 @@ internal object UnicEngineHost {
       val itemObj = JSONObject(eng.getHistoryItem(historyID))
       val kind = itemObj.optString("kind", "")
       if (kind == "image") {
-        val parts = itemObj.optJSONArray("parts") ?: JSONArray()
-        var imageMime = ""
-        for (i in 0 until parts.length()) {
-          val mime = parts.optJSONObject(i)?.optString("mime", "") ?: ""
-          if (mime.startsWith("image/", ignoreCase = true)) {
-            imageMime = mime
-            break
-          }
-        }
-        if (!imageMime.equals("image/png", ignoreCase = true)) {
-          reportApplyFailure(eng, token, "unsupported")
-          reported = true
-          throw UnsupportedOperationException("history image MIME cannot be applied to clipboard")
-        }
         val cacheRoot = resolvedCacheDir ?: File(app.cacheDir, "unic-cache").apply { mkdirs() }.canonicalPath
         val clipDir = File(cacheRoot, "clipboard").apply { mkdirs() }
         val tmpFile = File(clipDir, "clip-${UUID.randomUUID()}.png")
-        val expObj = JSONObject(eng.exportHistoryPartToFile(historyID, "image/png", tmpFile.canonicalPath))
-        val exportedMime = expObj.optJSONObject("part")?.optString("mime", "") ?: ""
-        if (!exportedMime.equals("image/png", ignoreCase = true)) {
-          tmpFile.delete()
-          reportApplyFailure(eng, token, "unsupported")
-          reported = true
-          throw UnsupportedOperationException("history image MIME cannot be applied to clipboard")
+        if (ticket.optBoolean("derive_png")) {
+          eng.deriveClipboardPNG(ticketJSON, tmpFile.canonicalPath)
+        } else {
+          val expObj = JSONObject(eng.exportHistoryPartToFile(historyID, "image/png", tmpFile.canonicalPath))
+          if (expObj.optJSONObject("part")?.optString("mime") != "image/png") {
+            tmpFile.delete()
+            reportApplyFailure(eng, token, "unsupported")
+            reported = true
+            throw UnsupportedOperationException("history image MIME cannot be applied to clipboard")
+          }
         }
         appliedFingerprint = fileImageFingerprint(tmpFile)
         applied = writeImageToClipboardAware(app, tmpFile)

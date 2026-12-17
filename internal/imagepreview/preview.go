@@ -29,13 +29,13 @@ func Decode(ctx context.Context, source *os.File, mediaType string, edge int) (*
 	case clip.JPEG:
 		return DecodeWith(ctx, source, edge, jpeg.DecodeConfig, jpeg.Decode)
 	case clip.TIFF:
-		return DecodeWith(ctx, source, edge, tiffPreviewConfig, tiff.Decode)
+		return DecodeWith(ctx, source, edge, TIFFConfig, tiff.Decode)
 	default:
 		return nil, image.Point{}, errors.New("unsupported image preview format")
 	}
 }
 
-func tiffPreviewConfig(r io.Reader) (image.Config, error) {
+func TIFFConfig(r io.Reader) (image.Config, error) {
 	cfg, err := tiff.DecodeConfig(r)
 	if err != nil {
 		return image.Config{}, err
@@ -54,38 +54,11 @@ func DecodeWith(ctx context.Context, source *os.File, edge int, decodeConfig fun
 	if edge <= 0 || edge > MaxEdge {
 		return nil, image.Point{}, errors.New("invalid image preview edge")
 	}
-	info, err := source.Stat()
+	img, err := DecodeBounded(ctx, source, decodeConfig, decode)
 	if err != nil {
-		return nil, image.Point{}, err
-	}
-	if !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > MaxSourceBytes {
-		return nil, image.Point{}, errors.New("invalid image preview source")
-	}
-	// Container decoders can revisit encoded offsets. Keep the staged source
-	// seekable and cap the total number of bytes read across both passes.
-	reader := &sourceReader{ctx: ctx, reader: source, remaining: 2*info.Size() + 1<<20}
-	section := io.NewSectionReader(reader, 0, info.Size())
-	cfg, err := decodeConfig(section)
-	if err != nil {
-		return nil, image.Point{}, err
-	}
-	if !validDimensions(cfg.Width, cfg.Height) {
-		return nil, image.Point{}, errors.New("image dimensions exceed preview limits")
-	}
-	if _, err := section.Seek(0, io.SeekStart); err != nil {
-		return nil, image.Point{}, err
-	}
-	img, err := decode(section)
-	if err != nil {
-		return nil, image.Point{}, err
-	}
-	if err := ctx.Err(); err != nil {
 		return nil, image.Point{}, err
 	}
 	dimensions := img.Bounds().Size()
-	if !validDimensions(dimensions.X, dimensions.Y) {
-		return nil, image.Point{}, errors.New("decoded image dimensions exceed preview limits")
-	}
 	size := dimensions
 	if longest := max(size.X, size.Y); longest > edge {
 		size.X = max(1, size.X*edge/longest)
@@ -94,6 +67,43 @@ func DecodeWith(ctx context.Context, source *os.File, edge int, decodeConfig fun
 	preview := image.NewRGBA(image.Rectangle{Max: size})
 	draw.ApproxBiLinear.Scale(preview, preview.Bounds(), img, img.Bounds(), draw.Src, nil)
 	return preview, dimensions, nil
+}
+
+// DecodeBounded checks byte and raster limits before decoding at full resolution.
+func DecodeBounded(ctx context.Context, source *os.File, decodeConfig func(io.Reader) (image.Config, error), decode func(io.Reader) (image.Image, error)) (image.Image, error) {
+	info, err := source.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > MaxSourceBytes {
+		return nil, errors.New("invalid image preview source")
+	}
+	// Container decoders can revisit encoded offsets. Keep the staged source
+	// seekable and cap the total number of bytes read across both passes.
+	reader := &sourceReader{ctx: ctx, reader: source, remaining: 2*info.Size() + 1<<20}
+	section := io.NewSectionReader(reader, 0, info.Size())
+	cfg, err := decodeConfig(section)
+	if err != nil {
+		return nil, err
+	}
+	if !validDimensions(cfg.Width, cfg.Height) {
+		return nil, errors.New("image dimensions exceed preview limits")
+	}
+	if _, err := section.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
+	img, err := decode(section)
+	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	dimensions := img.Bounds().Size()
+	if !validDimensions(dimensions.X, dimensions.Y) {
+		return nil, errors.New("decoded image dimensions exceed preview limits")
+	}
+	return img, nil
 }
 
 func validDimensions(width, height int) bool {

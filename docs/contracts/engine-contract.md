@@ -295,7 +295,7 @@ DataDir、InboxDir 和 ResourcePolicy 只在 New 设置；历史扩展另有 `Op
 
 `Capabilities` returns the host declarations, the core formats, their effective intersection, and reasons why configuration or suspension makes a capability unavailable. The core supports `text/plain`, `text/html`, `image/png`, `image/tiff`, `image/jpeg`, `image/webp`, `image/gif`, `image/heic`, `image/heif`, and regular files. Unknown formats return `unsupported`. Capability changes preserve trust and received content. They do not trigger system clipboard reads or writes.
 
-The [original clipboard image contract](original-image-contract.md) defines the WebP/GIF/HEIC/HEIF format set and per-route read/write capability rules. These formats are in `CoreFormats`; the native macOS Board declares both read and write support after its named-pasteboard byte-equality check. Windows and Linux declare read support after their isolated native clipboard checks; their write declarations remain PNG-only. Mobile declarations await route-specific native acceptance.
+The [original clipboard image contract](original-image-contract.md) defines the WebP/GIF/HEIC/HEIF format set and per-route read/write capability rules. These formats are in `CoreFormats`; the native macOS Board declares both read and write support after its named-pasteboard byte-equality check. Windows and Linux declare read support after their isolated native clipboard checks; their write declarations remain PNG-only. The desktop and mobile hosts can independently declare local PNG derivation under section 8. Mobile uses native PNG for images when the host can apply.
 
 Host format and file declarations describe system clipboard integration. They do not restrict `ImportContent`,
 explicit commit, received-content admission, history reads or export. `CoreFormats` describes supported representations;
@@ -472,6 +472,16 @@ ReleaseContent 按 LeaseID 幂等，释放已知且已释放的租约成功；�
 3. 宿主在平台线程写入内容；若平台支持变更计数/来源标记，须检查写入和回读之间是否出现其他复制。无法确认来源的回读不得标记为本次远端应用。
 4. `ApplyResult{Token, Outcome, BaselineLeaseID, Epoch, Sequence, CopyID, ErrorCode}` closes the ticket. For `applied`, the host supplies the actual read-back baseline and new observation sequence. It can also supply the verified `CopyID` of that snapshot. Engine installs the baseline and ends the ticket atomically. Release the read-back lease after the call. A host can only report a verified write as `applied`.
 5. failed/deferred 不推进成功基线；错误只传稳定 code，不传平台原始错误。所有结果结束 ticket 并解锁条目；再次应用必须重新 BeginApply。ticket 租约仍由宿主显式释放，文件继续在剪贴板时必须保留。
+
+`HostCapabilities.DerivePNGFrom` is an optional list of source MIME types
+for local clipboard rendering. The effective set excludes native writes and
+requires available application, enabled images and a writable PNG format.
+Both received and history tickets prefer native writes. For one eligible
+image representation without a native write, `ApplyTicket.DerivePNG`
+authorizes a local PNG snapshot. Its lease and content ID refer to the
+original. Restore sync uses this original lease. Receipt supersession uses
+the same eligibility decision. Omitted capability and ticket fields disable
+derivation.
 
 The approved image write-back target requires matching MIME and original bytes in a native clipboard read-back before a host declares byte-preserving `WriteFormats` support. The native macOS Board passed this check for WebP, GIF, HEIC, and HEIF on an isolated named pasteboard. Other native routes have not completed this acceptance. Unsupported formats preserve received/history content and original export; see the [original clipboard image contract](original-image-contract.md).
 

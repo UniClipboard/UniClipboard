@@ -479,7 +479,7 @@ func newEngineWithHostFiles(configJSON string, peer *tailcat.Plugin, cloudHTTP *
 		Apply:   engineapi.AbilityUnavailable,
 	}
 	if cfg.HostCapabilities != nil {
-		caps = *cfg.HostCapabilities
+		caps = clipboardCapabilities(*cfg.HostCapabilities)
 	}
 
 	if peer == nil {
@@ -642,7 +642,7 @@ func (m *Engine) UpdateHostCapabilities(capsJSON string) error {
 	if err := json.Unmarshal([]byte(capsJSON), &caps); err != nil {
 		return wrapErr(errors.New("invalid capabilities json"))
 	}
-	return wrapErr(m.e.UpdateHostCapabilities(context.Background(), caps))
+	return wrapErr(m.e.UpdateHostCapabilities(context.Background(), clipboardCapabilities(caps)))
 }
 
 func (m *Engine) effectiveManualKeyForLocked(relayURL string) (string, bool) {
@@ -1525,7 +1525,8 @@ type applyReqDTO struct {
 }
 
 func marshalApplyTicket(t engineapi.ApplyTicket) (string, error) {
-	return marshalJSON(map[string]string{
+	return marshalJSON(map[string]any{
+		"derive_png": t.DerivePNG,
 		"token":      string(t.Token),
 		"content_id": string(t.ContentID),
 		"lease_id":   string(t.LeaseID),

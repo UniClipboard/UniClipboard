@@ -21,13 +21,16 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"golang.design/x/clipboard"
+	"golang.org/x/image/tiff"
 
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
+	"github.com/uniclipboard/unic/internal/clipboardintegration"
 	"github.com/uniclipboard/unic/internal/imagecapture"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/nativeboard"
@@ -46,19 +49,27 @@ type result struct {
 }
 
 type receipt struct {
-	Fixture      string   `json:"fixture"`
-	BinarySHA256 string   `json:"binary_sha256"`
-	DaemonSHA256 string   `json:"daemon_sha256,omitempty"`
-	ReadFormats  []string `json:"read_formats,omitempty"`
-	WriteFormats []string `json:"write_formats,omitempty"`
-	Cases        []result `json:"cases"`
-	Failure      string   `json:"failure,omitempty"`
+	Fixture       string   `json:"fixture"`
+	BinarySHA256  string   `json:"binary_sha256"`
+	DaemonSHA256  string   `json:"daemon_sha256,omitempty"`
+	ReadFormats   []string `json:"read_formats,omitempty"`
+	DerivePNGFrom []string `json:"derive_png_from,omitempty"`
+	WriteFormats  []string `json:"write_formats,omitempty"`
+	Cases         []result `json:"cases"`
+	Failure       string   `json:"failure,omitempty"`
 }
 
 func main() {
 	fixtureDir := flag.String("fixtures", "", "directory with original-image-v2 fixtures")
 	daemon := flag.String("daemon", "", "isolated unicd executable for native host capability acceptance")
+	copyOnly := flag.String("copy-image", "", "publish one fixture under its registered image MIME for a paired mobile receiver")
 	flag.Parse()
+	if *copyOnly != "" {
+		if err := copyFixture(*copyOnly); err != nil {
+			os.Exit(1)
+		}
+		return
+	}
 	out := receipt{Fixture: "windows_native_registered_mime"}
 	self, err := os.Executable()
 	if err == nil {
@@ -140,18 +151,35 @@ func run(fixtures, daemon string, out *receipt) error {
 	if err != nil {
 		return err
 	}
-	tiff := []byte{'I', 'I', 42, 0, 8, 0, 0, 0, 0, 0}
+	var tif bytes.Buffer
+	if err := tiff.Encode(&tif, image.NewRGBA(image.Rect(0, 0, 2, 2)), nil); err != nil {
+		return err
+	}
+	if err := eng.Start(ctx); err != nil {
+		return err
+	}
+	if err := eng.UpdateHostCapabilities(ctx, engineapi.HostCapabilities{Apply: engineapi.AbilityAvailable, Observe: engineapi.AbilityAvailable, ReadFormats: out.ReadFormats, WriteFormats: out.WriteFormats, DerivePNGFrom: out.DerivePNGFrom}); err != nil {
+		return err
+	}
+	host := clipboardintegration.New(clipboardintegration.Local{Engine: eng}, board, 0, nil)
 	for _, test := range []struct {
 		name, mime string
 		data       []byte
 	}{
 		{"png", clip.PNG, pngBytes}, {"jpeg", clip.JPEG, jpegData.Bytes()},
-		{"tiff", clip.TIFF, tiff}, {"webp", clip.WebP, webp},
+		{"tiff", clip.TIFF, tif.Bytes()}, {"webp", clip.WebP, webp},
 		{"gif", clip.GIF, gif}, {"heic", clip.HEIC, heic}, {"heif", clip.HEIF, heif},
 	} {
 		if err := checkImage(ctx, board, eng, test.name, test.mime, test.data, out); err != nil {
 			return err
 		}
+		if daemon != "" {
+			host.Initialize(ctx)
+			if err := checkPaste(ctx, host, eng, test.mime, test.data, out); err != nil {
+				return fmt.Errorf("%s paste: %w", test.name, err)
+			}
+		}
+
 	}
 	if err := checkSelected(ctx, board, eng, "multi_gif_png", []clipboard.Item{
 		{Format: clipboard.Register(clip.PNG), Bytes: pngBytes},
@@ -234,6 +262,7 @@ func checkCapabilities(ctx context.Context, daemon string, out *receipt) error {
 	if err != nil {
 		return fmt.Errorf("read native capabilities: %w", err)
 	}
+	out.DerivePNGFrom = caps.Host.DerivePNGFrom
 	out.ReadFormats, out.WriteFormats = caps.Host.ReadFormats, caps.Host.WriteFormats
 	for _, mime := range []string{clip.PNG, clip.JPEG, clip.TIFF, clip.WebP, clip.GIF, clip.HEIC, clip.HEIF} {
 		if !slices.Contains(out.ReadFormats, mime) {
@@ -360,4 +389,61 @@ func hasCode(err error, code imagecapture.Code) bool {
 func digest(data []byte) string {
 	hash := sha256.Sum256(data)
 	return hex.EncodeToString(hash[:])
+}
+
+// checkPaste requires both a verified native PNG and a consumable Win32 bitmap.
+func checkPaste(ctx context.Context, host *clipboardintegration.Clipboard, eng *engine.Engine, mime string, data []byte, out *receipt) error {
+	h, err := eng.ImportContent(ctx, engineapi.ContentInput{Representations: []engineapi.RepresentationInput{{MIME: mime, Size: int64(len(data)), Reader: bytes.NewReader(data)}}})
+	if err != nil {
+		return err
+	}
+	defer func() { _ = eng.ReleaseContent(ctx, h.LeaseID) }()
+	commit, err := eng.CommitContent(ctx, engineapi.CommitRequest{RequestID: engineapi.RequestID("paste-" + filepath.Base(mime)), LeaseID: h.LeaseID, LocalOnly: true})
+	if err != nil {
+		return err
+	}
+	if err = host.UseHistory(ctx, commit.HistoryID); err != nil {
+		return err
+	}
+	bitmap, err := clipboard.Read(ctx, clipboard.FmtImage)
+	if err != nil {
+		return err
+	}
+	if _, err = png.Decode(bytes.NewReader(bitmap)); err != nil {
+		return err
+	}
+	out.Cases = append(out.Cases, result{Name: "paste_" + filepath.Base(mime), MIME: mime, Derived: mime != clip.PNG, SourceSHA256: digest(data), BoardSHA256: digest(bitmap), Status: "PASS"})
+	return nil
+}
+
+// copyFixture is an independent clipboard producer. Never submit content to
+// Engine here: the running Windows adapter must observe the OS clipboard.
+func copyFixture(path string) error {
+	mime := "image/" + strings.TrimPrefix(filepath.Ext(path), ".")
+	if !clip.IsOriginalImage(mime) && mime != clip.PNG {
+		return errors.New("unsupported fixture")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	board, err := nativeboard.New()
+	if err != nil {
+		return err
+	}
+	before := board.ClipboardGeneration()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if _, err = clipboard.WriteAll(ctx, clipboard.Item{Format: clipboard.Register(mime), Bytes: data}); err != nil {
+		return err
+	}
+	snapshot, err := board.Read()
+	if err != nil {
+		return err
+	}
+	if before == board.ClipboardGeneration() || len(snapshot.Files) != 0 || len(snapshot.Parts) != 1 || snapshot.Parts[0].Format != mime || !bytes.Equal(data, snapshot.Parts[0].Data) {
+		return errors.New("native clipboard mismatch")
+	}
+	fmt.Println(digest(data))
+	return nil
 }

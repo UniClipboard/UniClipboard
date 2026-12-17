@@ -34,12 +34,13 @@ const (
 
 // HostCapabilities is what the host can do right now. By default nothing.
 type HostCapabilities struct {
-	ReadFormats  []string `json:"read_formats"`  // MIME types the host can read from the clipboard
-	WriteFormats []string `json:"write_formats"` // MIME types the host can write
-	ReadFiles    bool     `json:"read_files"`
-	WriteFiles   bool     `json:"write_files"`
-	Observe      Ability  `json:"observe"` // watching the clipboard for changes
-	Apply        Ability  `json:"apply"`   // writing received content
+	ReadFormats   []string `json:"read_formats"`  // MIME types the host can read from the clipboard
+	WriteFormats  []string `json:"write_formats"` // MIME types the host can write
+	ReadFiles     bool     `json:"read_files"`
+	WriteFiles    bool     `json:"write_files"`
+	Observe       Ability  `json:"observe"`                   // watching the clipboard for changes
+	Apply         Ability  `json:"apply"`                     // writing received content
+	DerivePNGFrom []string `json:"derive_png_from,omitempty"` // Source image MIME types eligible for a local PNG copy only.
 }
 
 // Capabilities is what the engine will actually do: the host's declaration,

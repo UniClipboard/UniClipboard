@@ -19,6 +19,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/image/tiff"
+
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
@@ -354,6 +356,45 @@ mode = "block"
 				t.Fatal("applying history over a concealed copy changed history")
 			}
 			checks = append(checks, tc.name+": explicit history application replaces a concealed copy without adding history")
+			if tc.name == "standalone" {
+				var tif bytes.Buffer
+				need(t, tiff.Encode(&tif, image.NewNRGBA(image.Rect(0, 0, 4, 4)), nil))
+				read := func(path string) []byte {
+					b, err := os.ReadFile(filepath.Join(root, path))
+					need(t, err)
+					return b
+				}
+				const samples = "engine/testdata/original-image-v2/"
+				images := []clip.Part{
+					{Format: clip.PNG, Data: read(samples + "source.png")},
+					{Format: clip.TIFF, Data: tif.Bytes()},
+					{Format: clip.JPEG, Data: read("app/expo/e2e/fixtures/android-clipboard/images/source.jpg")},
+					{Format: clip.WebP, Data: read(samples + "animation.webp")},
+					{Format: clip.GIF, Data: read(samples + "animation.gif")},
+					{Format: clip.HEIC, Data: read(samples + "still.heic")},
+					{Format: clip.HEIF, Data: read(samples + "still.heif")},
+				}
+				// Restore in capture order, so stale pasteboard bytes cannot pass.
+				ids := make([]string, len(images))
+				baseline := len(page.Items)
+				for i, part := range images {
+					need(t, board.Write(clip.Snapshot{Parts: []clip.Part{part}}))
+					until(t, "native capture "+part.Format, func() bool {
+						page, err = client.ListHistory(ctx, "", "")
+						return err == nil && len(page.Items) == baseline+i+1
+					})
+					ids[i] = page.Items[0].ID
+				}
+				for i, part := range images {
+					need(t, client.UseHistory(ctx, ids[i]))
+					got, err := board.Read()
+					need(t, err)
+					if len(got.Parts) != 1 || got.Parts[0].Format != part.Format || !bytes.Equal(got.Parts[0].Data, part.Data) {
+						t.Fatalf("native representation changed for %s", part.Format)
+					}
+					checks = append(checks, "private pasteboard round trip preserved "+part.Format)
+				}
+			}
 		})
 	}
 }

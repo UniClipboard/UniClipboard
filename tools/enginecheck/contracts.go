@@ -467,6 +467,16 @@ func checkDataType(before, after types.Object) {
 		return dataShape(n.Underlying()) + " " + strings.Join(methods, " ")
 	}
 	want := shape(before)
+	// Project only the two opt-in clipboard additions onto older SDKs.
+	// All previous fields, methods and tags must match exactly.
+	if want != "" && want != shape(after) && (before.Pkg().Path() == contractPath || before.Pkg().Path() == root) {
+		switch before.Name() {
+		case "ApplyTicket":
+			want = strings.Replace(want, "}", `;DerivePNG bool "json:\"derive_png,omitempty\""}`, 1)
+		case "HostCapabilities":
+			want = strings.Replace(want, "}", `;DerivePNGFrom []string "json:\"derive_png_from,omitempty\""}`, 1)
+		}
+	}
 	// Local audit became opt-in. Preserve the exact shape of every existing field.
 	if before.Name() == "AuditOptions" && before.Pkg().Path() == contractPath && strings.HasPrefix(want, `struct{Disabled bool "";`) {
 		want = strings.Replace(want, "struct{", `struct{Enabled bool "";`, 1)

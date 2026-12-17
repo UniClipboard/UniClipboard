@@ -117,12 +117,13 @@ func (s *Service) reserveApplyLocked(req api.ApplyRequest, c *content.Object, t 
 			peer, sequence = string(rc.PeerID), rc.SendSeq
 		}
 	}
-	if !s.AppliableLocked(c, bp) {
+	canApply, derivePNG := s.planApply(c, bp)
+	if !canApply {
 		return api.ApplyTicket{}, fault.New(api.CodeUnsupported, "nothing in this content can be applied here")
 	}
 
 	t.Host.ContentID, t.Host.Kind, t.Host.Started = c.ID, observability.DiagnosticKind(c), time.Now()
-	ticket := api.ApplyTicket{Token: api.ApplyToken(s.instance.Next()), ContentID: c.ID, LeaseID: s.cs.Share(c)}
+	ticket := api.ApplyTicket{DerivePNG: derivePNG, Token: api.ApplyToken(s.instance.Next()), ContentID: c.ID, LeaseID: s.cs.Share(c)}
 	s.auditBeginApply(t, c)
 	s.state.Begin(t, ticket.Token, peer, sequence)
 	if t.Host.Receipt != nil {
@@ -138,13 +139,35 @@ func (s *Service) reserveApplyLocked(req api.ApplyRequest, c *content.Object, t 
 
 // AppliableLocked reports whether some part can be written by this host under sy.
 func (s *PeerState) AppliableLocked(c *content.Object, sy api.BackendSyncPolicy) bool {
-	return slices.ContainsFunc(c.Parts, func(p *content.Part) bool {
-		mime := p.Desc.MIME
-		if p.Desc.Kind == api.PartFile || mime == directory.MIME {
-			return sy.Files && s.pol.Host.WriteFiles
+	ok, _ := s.planApply(c, sy)
+	return ok
+}
+
+// Use the same decision for receipt supersession and ticket issuance. Only a
+// single image may become a PNG, never a file or part of a mixed snapshot.
+func (s *PeerState) planApply(c *content.Object, sy api.BackendSyncPolicy) (allowed, derivePNG bool) {
+	host := s.pol.Host
+	rules := policy.Rules(sy)
+	for _, part := range c.Parts {
+		p := part.Desc
+		if p.Kind == api.PartFile || p.MIME == directory.MIME {
+			if sy.Files && host.WriteFiles {
+				return true, false
+			}
+			continue
 		}
-		return slices.Contains(s.pol.Host.WriteFormats, mime) && policy.Rules(sy).Allows(policy.Send, false, mime)
-	})
+		if !rules.Allows(policy.Send, false, p.MIME) {
+			continue
+		}
+		if slices.Contains(host.WriteFormats, p.MIME) {
+			return true, false
+		}
+		if len(c.Parts) == 1 && p.Kind == api.PartRepresentation && content.IsImageRepresentation(p.MIME) &&
+			slices.Contains(host.DerivePNGFrom, p.MIME) && slices.Contains(host.WriteFormats, content.MimePNG) {
+			return true, true
+		}
+	}
+	return false, false
 }
 
 // ReportApplyResult closes an application.

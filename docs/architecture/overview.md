@@ -358,6 +358,13 @@ Desktop and CLI share the Engine-owned [directory content model](../contracts/di
 
 ## Expo mobile client and in-process Engine
 
+Clipboard application and history copy use the same Engine decision as Desktop.
+The binding carries `derive_png` in the apply ticket. On authorized writes it
+reads the original through the ticket lease and publishes a complete PNG file
+for UIKit or the Android content provider. Clipboard generation checks, write
+confirmation and original-byte sync remain independent of conversion. See the
+[image contract](../contracts/original-image-contract.md).
+
 `app/expo` is a single Expo 57 application for Android and iOS. It retains the
 imported UniClip presentation at `ac90f94805a9f2003f6e319aa84484cf0bd615c9` with
 MIT attribution and platform-resolved iOS SwiftUI/Liquid Glass and Android

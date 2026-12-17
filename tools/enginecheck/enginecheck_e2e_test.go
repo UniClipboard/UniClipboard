@@ -124,6 +124,15 @@ func Send(b Batch) { _ = make(map[string]bool, len(b.IDs)) }
 		}
 		return dir
 	}
+	// Derived clipboard fields are append-only. Changes to type, tag or
+	// an existing field must still fail the complete shape comparison.
+	const oldClipboard = "type ApplyTicket struct { Token string }; type HostCapabilities struct { Apply string }"
+	const newClipboard = "type ApplyTicket struct { Token string; DerivePNG bool `json:\"derive_png,omitempty\"` }; type HostCapabilities struct { Apply string; DerivePNGFrom []string `json:\"derive_png_from,omitempty\"` }"
+	clipboard := contract("", oldClipboard)
+	check("derived clipboard", clipboard, contract("", newClipboard), false)
+	check("clipboard tag drift", clipboard, contract("", strings.Replace(newClipboard, "derive_png,", "derived,", 1)), true, "ApplyTicket")
+	check("clipboard source type drift", clipboard, contract("", strings.Replace(newClipboard, "[]string", "string", 1)), true, "HostCapabilities")
+	check("clipboard existing field drift", clipboard, contract("", strings.Replace(newClipboard, "Token string", "Token int", 1)), true, "ApplyTicket")
 	moved := contract("", "type PluginID string")
 	check("public contract", original, moved, false)
 	legacy := contract("PluginID", "type PluginID string")

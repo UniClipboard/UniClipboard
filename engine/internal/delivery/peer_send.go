@@ -376,8 +376,17 @@ func (d *peerTarget) preferLocal(ctx context.Context) (Fact, bool, error) {
 	allowCloud := syncpolicy.OutboundCloud(syncSettings)
 	allowLAN := syncpolicy.OutboundLanDirect(syncSettings)
 
-	if allowLAN && b.lan != nil && b.lan.Bridge.CanSendClip() {
-		if c := b.lan.Bridge.Dial(ctx, k.ID); c != nil {
+	switch {
+	case !allowLAN:
+		d.log.LANResult = "disabled"
+	case b.lan == nil:
+		d.log.LANResult = "unsupported"
+	default:
+		started := time.Now()
+		c, reason := b.lan.Bridge.DialClip(ctx, k.ID)
+		d.log.LANResult = reason
+		d.log.LANTime = time.Since(started)
+		if c != nil {
 			d.h.Report(k, Update{Route: api.RouteLANDirect})
 			d.log.Route(ctx, string(api.RouteLANDirect), "local")
 			d.attempt = time.Now()
@@ -390,8 +399,15 @@ func (d *peerTarget) preferLocal(ctx context.Context) (Fact, bool, error) {
 		return Fact{}, true, context.Cause(ctx)
 	}
 	d.s = b.currentSendSession(s)
-	if allowP2P && d.s.Connection != "" && (b.lan == nil || b.SendSessionPath(k.ID, d.s.Connection) == rpc.LinkPathDirect) {
-		return Fact{}, false, nil
+	if allowP2P && d.s.Connection != "" {
+		if b.lan == nil {
+			return Fact{}, false, nil
+		}
+		path, detail := b.sendSessionEvidence(k.ID, d.s.Connection)
+		d.log.P2PPath, d.log.P2PDetail = path, detail
+		if path == rpc.LinkPathDirect {
+			return Fact{}, false, nil
+		}
 	}
 	var relayErr *fault.Error
 	if allowCloud {

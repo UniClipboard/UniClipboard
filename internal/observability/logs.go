@@ -126,7 +126,18 @@ func safePeerSendAttr(a slog.Attr) (slog.Attr, bool) {
 		return safeAttr(a)
 	case "stage":
 		return a, v == "queue" || v == "route" || v == "first_progress"
-	case "duration_ms":
+	case "lan_result":
+		switch v {
+		case "disabled", "unsupported", "no_listener", "no_candidate", "candidate_expired", "not_authorized",
+			"endpoint_invalid", "dial_busy", "endpoint_closed", "no_subnet", "tcp_refused", "tcp_timeout", "tcp_failed",
+			"tls_identity", "tls_failed", "confirmation_failed", "mixed_failure", "attach_failed", "connected":
+			return a, true
+		}
+	case "initial_p2p_detail":
+		return a, syncdiag.PathDetail(v)
+	case "initial_p2p_path":
+		return a, syncdiag.Path(v)
+	case "duration_ms", "lan_ms":
 		_, err := strconv.ParseUint(v, 10, 63)
 		return a, len(v) <= 19 && err == nil
 	case "result":

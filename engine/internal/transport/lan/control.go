@@ -34,16 +34,27 @@ func (c *Conn) Authorized() bool {
 	return c.ctx.Err() == nil && c.owner.authorized(c.peer, c.candidate)
 }
 
-func (t *Transport) Dial(ctx context.Context, peer string) *Conn {
-	rt, c := t.route(peer)
+func (t *Transport) DialClip(ctx context.Context, peer string) (*Conn, string) {
+	if t.clips == nil {
+		return nil, "unsupported"
+	}
+	return t.Dial(ctx, peer)
+}
+
+func (t *Transport) Dial(ctx context.Context, peer string) (*Conn, string) {
+	rt, c, reason := t.route(peer)
 	if rt == nil {
-		return nil
+		return nil, reason
 	}
-	raw, err := rt.endpoint.Dial(ctx, c.Addrs, c.CertFP)
-	if err != nil {
-		return nil
+	raw, reason := rt.endpoint.Dial(ctx, c.Addrs, c.CertFP)
+	if raw == nil {
+		return nil, reason
 	}
-	return t.attach(rt, peer, c, raw, false)
+	conn := t.attach(rt, peer, c, raw, false)
+	if conn == nil {
+		return nil, "attach_failed"
+	}
+	return conn, reason
 }
 
 func (t *Transport) attach(rt *Listener, peer string, credential candidate, raw net.Conn, incoming bool) *Conn {
@@ -208,7 +219,7 @@ func (t *Transport) confirm(ctx context.Context, peer, id string, view *string) 
 	}
 	ctx, cancel := context.WithTimeout(ctx, controlTimeout)
 	defer cancel()
-	c := t.Dial(ctx, peer)
+	c, _ := t.Dial(ctx, peer)
 	if c == nil {
 		return false
 	}

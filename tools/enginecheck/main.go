@@ -37,6 +37,11 @@ func main() {
 	for _, tag := range []string{"", "unic_e2e"} {
 		old, oldAPI, baseline := sdk(before, tag, true)
 		current, api, findings := sdk(after, tag, false)
+		if tag == "unic_e2e" {
+			if engine := old.Types.Scope().Lookup("Engine"); engine != nil {
+				projectControl(old.Types, current.Types, "PairLANForE2E", types.NewPointer(engine.Type()), types.Typ[types.Bool])
+			}
+		}
 		checkSDK(old, current.Types, oldAPI, api)
 		for key, detail := range findings {
 			if _, found := baseline[key]; found {

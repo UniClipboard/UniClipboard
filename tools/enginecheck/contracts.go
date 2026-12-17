@@ -107,7 +107,7 @@ func checkSDK(old *packages.Package, current, previous, contract *types.Package)
 
 // Project the exact approved Engine control signature on its first
 // addition. Existing signatures, removals and all other additions still go through apidiff.
-func projectControl(old, current *types.Package, name string, argument types.Type) {
+func projectControl(old, current *types.Package, name string, arguments ...types.Type) {
 	before, after := old.Scope().Lookup("Engine"), current.Scope().Lookup("Engine")
 	if before == nil || after == nil {
 		return
@@ -128,8 +128,12 @@ func projectControl(old, current *types.Package, name string, argument types.Typ
 		return
 	}
 	param := func(t types.Type) *types.Var { return types.NewVar(token.NoPos, old, "", t) }
+	params := []*types.Var{param(ctx.Scope().Lookup("Context").Type())}
+	for _, arg := range arguments {
+		params = append(params, param(arg))
+	}
 	sig := types.NewSignatureType(param(types.NewPointer(engine)), nil, nil,
-		types.NewTuple(param(ctx.Scope().Lookup("Context").Type()), param(argument)),
+		types.NewTuple(params...),
 		types.NewTuple(param(types.Universe.Lookup("error").Type())), false)
 	engine.AddMethod(types.NewFunc(token.NoPos, old, name, sig))
 }

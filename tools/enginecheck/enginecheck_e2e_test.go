@@ -172,6 +172,11 @@ func use(context.Context,api.Device){}
 	lanBase := submitTree(priorDevice, lanImports+retained)
 	lanNext := lanDecision + strings.Replace(priorDevice, "Device struct{", "Device struct{"+lanFields, 1)
 	check("scoped LAN approval", lanBase, submitTree(lanNext, lanImports+retained+lanMethod), false)
+	const hook = "func (*Engine) PairLANForE2E(context.Context,*Engine,bool)error{return nil}\n"
+	check("no LAN test hook in production", lanBase, submitTree(lanNext, lanImports+retained+lanMethod+hook), true, "PairLANForE2E")
+	lanTagged := submitTree(lanNext, lanImports+retained+lanMethod)
+	writeFixture(t, lanTagged, "engine/lan_hooks_e2e.go", "//go:build unic_e2e\n\npackage engine\nimport \"context\"\n"+hook)
+	check("scoped LAN test hook", lanBase, lanTagged, false)
 	check("LAN tag drift", lanBase, submitTree(strings.Replace(lanNext, "lan_request_id", "other", 1), lanImports+retained+lanMethod), true, "Device")
 	check("LAN extra decision field", lanBase, submitTree(strings.Replace(lanNext, "Action string", "Action string;Extra bool", 1), lanImports+retained+lanMethod), true, "LANDecision")
 	check("LAN wrong parameter", lanBase, submitTree(lanNext, lanImports+retained+strings.Replace(lanMethod, "api.LANDecision", "bool", 1)), true, "DecideLAN")

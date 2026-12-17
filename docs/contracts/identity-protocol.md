@@ -139,3 +139,13 @@ sig = Ed25519(sk_author, "unic/object/v1\0" || field(repo_binding) || field(auth
 - 密钥轮换/备份恢复：另行立项，本版本没有隐式路径。
 - 如需更短的核对码（例如 6 位 SAS），须引入提交-揭示流程并另出版本，不在 v1 中降低指纹长度。
 - RPC 侧方法已定义：`sync_host.identity_hello`/`identity_prove`/`check_peer`（[同步后端业务契约](sync-backend-contract.md) §3；Go DTO 在 `plugin/rpc/identity.go`，Schema 与向量见 `protocol/`）；Engine 一侧的实现尚未落地。对象存储路径的方法（作者签名、水位）另定。
+
+## Independent LAN identity v1
+
+The independent endpoint requires TLS 1.3, one current ephemeral certificate per side and ALPN `unic-lan-identity/1`. It does not accept the released control protocol. TLS alone does not authorize the peer. Reuse the control setup confirmation, socket bounds and subnet checks. Limit the proof exchange to the LAN setup timeout.
+
+The initiator sends a 67-byte hello. The responder replies in the same mode. Encode version 1, capability 1 (scoped authorization), and first-contact flag (0 or 1) as single bytes, followed by a fresh 32-byte random challenge and a 32-byte public key field. Reject any other values. First contact requires an open pairing window at both ends. Known mode sends all-zero key fields. The initiator knows the expected key. The responder checks at most 64 locally trusted keys and signs only after verifying the initiator.
+
+Compute SHA-256 over the concatenation of `unic/lan/identity/v1` followed by NUL, then for each role in initiator/responder order its ASCII role byte, exact hello, actual Ed25519 public key and SHA-256 of the DER leaf. Append 32 TLS exporter bytes with label `EXPORTER-unic-lan-identity-v1` and empty context before finalizing the hash. Exchange the §4.3 role proofs over this digest, initiator first. Reject self, expiry, altered proof or wrong key. Identity alone permits no body.
+
+Canonical encoding vector (synthetic bytes, independent of key validity). In known mode use 32 repetitions of each byte 01 and 02 for the challenges, 03 and 04 for the keys, 05 and 06 for the certificate digests and 07 for the exporter. The transcript digest is `3aac7e630b8305d91962dcb1e344a1856511f436f986a3cb3478aa07b6113644`.

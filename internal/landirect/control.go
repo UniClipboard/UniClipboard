@@ -142,7 +142,10 @@ func (e *ControlEndpoint) accept(conn *controlConn, authorized func(string) bool
 // Dial returns a control connection after the expected peer certifies its key
 // and accepts the local certificate. The caller closes the connection.
 func (e *ControlEndpoint) Dial(ctx context.Context, addrs []string, pin string) (net.Conn, string) {
-	config := e.socket.pinnedTLSConfig(pin, string(e.protocol), false)
+	return e.dial(ctx, addrs, e.socket.pinnedTLSConfig(pin, string(e.protocol), false))
+}
+
+func (e *ControlEndpoint) dial(ctx context.Context, addrs []string, config *tls.Config) (net.Conn, string) {
 	if config == nil || e.socket.ctx.Err() != nil || !time.Now().Before(e.expires) {
 		return nil, "endpoint_invalid"
 	}

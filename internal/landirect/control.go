@@ -126,30 +126,30 @@ func (e *ControlEndpoint) accept(conn *controlConn, authorized func(string) bool
 
 // Dial returns a control connection after the expected peer certifies its key
 // and accepts the local certificate. The caller closes the connection.
-func (e *ControlEndpoint) Dial(ctx context.Context, addrs []string, pin string) (net.Conn, error) {
+func (e *ControlEndpoint) Dial(ctx context.Context, addrs []string, pin string) (net.Conn, string) {
 	config := e.socket.pinnedTLSConfig(pin, controlProtocol, false)
 	if config == nil || e.socket.ctx.Err() != nil || !time.Now().Before(e.expires) {
-		return nil, ErrUnreachable
+		return nil, "endpoint_invalid"
 	}
 	select {
 	case e.outgoing <- struct{}{}:
 	default:
-		return nil, ErrUnreachable
+		return nil, "dial_busy"
 	}
 	ctx, cancel := e.socket.transferContext(ctx)
 	defer cancel()
 	setup, stop := context.WithTimeout(ctx, DialTimeout)
 	defer stop()
-	_, raw := firstLANDial(setup, e.socket.routes(addrs), config, controlConfirmation)
+	_, raw, reason := firstLANDial(setup, e.socket.routes(addrs), config, controlConfirmation)
 	if raw == nil {
 		<-e.outgoing
-		return nil, ErrUnreachable
+		return nil, reason
 	}
 	conn := e.track(raw, e.outgoing)
 	if conn == nil {
-		return nil, ErrUnreachable
+		return nil, "endpoint_closed"
 	}
-	return conn, nil
+	return conn, reason
 }
 
 // TLS 1.3 clients can return from the handshake before the server verifies

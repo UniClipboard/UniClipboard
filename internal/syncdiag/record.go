@@ -126,7 +126,10 @@ func SizeClass(n int64) string {
 		return "gt_16m"
 	}
 }
-func Path(v string) bool      { return v == "direct" || v == "derp" || v == "peer_relay" || v == "unknown" }
+func Path(v string) bool { return v == "direct" || v == "derp" || v == "peer_relay" || v == "unknown" }
+func PathDetail(v string) bool {
+	return v == "stale" || v == "inactive" || v == "no_write" || v == "session_changed"
+}
 func KnownPath(v string) bool { return Path(v) && v != "unknown" }
 func Reason(v string) bool {
 	switch v {

@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -65,9 +66,10 @@ func scenarioStartupProcesses(t *testing.T) {
 		must(t, os.WriteFile(filepath.Join(artifacts, "manifest.json"), raw, 0600))
 	}()
 	bin := filepath.Join(artifacts, "bin")
+	maps.Copy(binaries, buildDesktopPair(t, root, bin, "", "unic_e2e", true))
 	for _, target := range []struct{ name, source string }{
 		{"unicd", "./app/service/cmd/unicd"}, {"unic", "./app/service/cmd/unic"},
-		{"unic-desktop", "./app/desktop/cmd/unic-desktop"}, {"owner", "./app/desktop/internal/lifecycle/testdata/owner.go"},
+		{"owner", "./app/desktop/internal/lifecycle/testdata/owner.go"},
 	} {
 		path := filepath.Join(bin, target.name)
 		cmd := exec.Command("go", "build", "-race", "-tags", "unic_e2e", "-o", path, target.source)

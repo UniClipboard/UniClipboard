@@ -95,31 +95,7 @@ func scenarioDesktopProcesses(t *testing.T) {
 	binary := filepath.Join(bin, "unic-desktop"+suffix)
 	race := runtime.GOOS != "windows" || runtime.GOARCH != "arm64"
 	receipt["race_detector"] = race
-	binaries := map[string]string{}
-	for _, name := range []string{"unic", "unicd", "unic-desktop"} {
-		args := []string{"build"}
-		if race {
-			args = append(args, "-race")
-		}
-		switch name {
-		case "unic-desktop":
-			args = append(args, "-tags", "desktop_e2e")
-		case "unicd":
-			args = append(args, "-tags", "unic_e2e")
-		}
-		args = append(args, "-o", filepath.Join(bin, name+suffix))
-		pkg := "./app/service/cmd/" + name
-		if name == "unic-desktop" {
-			pkg = "./app/desktop/cmd/unic-desktop"
-		}
-		args = append(args, pkg)
-		cmd := exec.Command("go", args...)
-		cmd.Dir = root
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("build %s: %v\n%s", name, err, out)
-		}
-		binaries[name] = hash(t, filepath.Join(bin, name+suffix))
-	}
+	binaries := buildProcessFixtures(t, root, bin, suffix, race, true)
 	receipt["binary_sha256"] = binaries
 	startupLogsHome := filepath.Join(base, "startup-logs")
 	homes := []string{filepath.Join(base, "external"), filepath.Join(base, "owned"), filepath.Join(base, "foreign"), filepath.Join(base, "fresh"), startupLogsHome}
@@ -214,7 +190,7 @@ func scenarioDesktopProcesses(t *testing.T) {
 		if last != nil {
 			t.Fatalf("%s role did not start: %v", role, last)
 		}
-		if info.PID <= 0 || info.Role != role || info.Profile != home || info.StartedAt.IsZero() || info.BinarySHA256 != binaries["unic-desktop"] {
+		if info.PID <= 0 || info.Role != role || info.Profile != home || info.StartedAt.IsZero() || info.BinarySHA256 != roleImageHash(binaries, role) {
 			t.Fatalf("unverified role identity: %+v", info)
 		}
 		identities = append(identities, info)
@@ -254,7 +230,7 @@ func scenarioDesktopProcesses(t *testing.T) {
 			for _, role := range []string{"gui", "quick-panel", "helper"} {
 				_, _ = run(home, "unic-desktop", "--role", role, "--command", "quit")
 				var live desktopRoleIdentity
-				if out, err := run(home, "unic-desktop", "--role", role, "--command", "probe"); err == nil && json.Unmarshal(out, &live) == nil && live.Profile == home && live.BinarySHA256 == binaries["unic-desktop"] {
+				if out, err := run(home, "unic-desktop", "--role", role, "--command", "probe"); err == nil && json.Unmarshal(out, &live) == nil && live.Profile == home && live.BinarySHA256 == roleImageHash(binaries, role) {
 					p, err := os.FindProcess(live.PID)
 					if err == nil {
 						_ = p.Kill()
@@ -828,25 +804,7 @@ func scenarioLightweightClose(t *testing.T) {
 	roles := []desktopRoleIdentity{}
 	timeline := []map[string]any{}
 	receipt := map[string]any{"status": "FAIL", "source_head": os.Getenv("UNIC_DESKTOP_E2E_SOURCE_HEAD"), "race_detector": race, "os": runtime.GOOS, "arch": runtime.GOARCH, "fixture": "nonvisual host with production role IPC, service and OS processes", "native_window_focus": "NOT_RUN", "close_command_semantics": "gui close represents user window close; quit represents explicit whole-application Quit", "manual_intent": "no arguments; saved background preference does not hide the GUI", "background_argument": "--background is explicit login/background intent; manual launch has no arguments"}
-	binaries := map[string]string{}
-	for _, name := range []string{"unic", "unicd", "unic-desktop"} {
-		args := []string{"build"}
-		if race {
-			args = append(args, "-race")
-		}
-		pkg := "./app/service/cmd/" + name
-		if name == "unic-desktop" {
-			args = append(args, "-tags", "desktop_e2e")
-			pkg = "./app/desktop/cmd/unic-desktop"
-		}
-		args = append(args, "-o", filepath.Join(bin, name+suffix), pkg)
-		build := exec.Command("go", args...)
-		build.Dir = root
-		if out, err := build.CombinedOutput(); err != nil {
-			t.Fatalf("build %s: %v\n%s", name, err, out)
-		}
-		binaries[name] = hash(t, filepath.Join(bin, name+suffix))
-	}
+	binaries := buildProcessFixtures(t, root, bin, suffix, race, false)
 	receipt["binary_sha256"] = binaries
 	env := []string{}
 	for _, entry := range os.Environ() {
@@ -1015,7 +973,7 @@ func scenarioLightweightClose(t *testing.T) {
 		if last != nil {
 			t.Fatalf("manual lightweight launch did not create required %s OS process: %v", role, last)
 		}
-		if identity.Role != role || identity.Profile != profile || identity.PID <= 0 || identity.BinarySHA256 != binaries["unic-desktop"] {
+		if identity.Role != role || identity.Profile != profile || identity.PID <= 0 || identity.BinarySHA256 != roleImageHash(binaries, role) {
 			t.Fatalf("unverified role identity: %+v", identity)
 		}
 		wait, release, err := observeProcessExit(identity.PID)
@@ -1453,4 +1411,53 @@ func scenarioLightweightClose(t *testing.T) {
 	}
 	receipt["cold_background_manual_race"] = "NOT_REPRODUCED"
 	checks = append(checks, "four real cold-service background/manual races completed without reproduction; both launchers succeeded, manual GUI stayed visible and lightweight close retained the same standalone core")
+}
+
+func roleImageHash(binaries map[string]string, role string) string {
+	if role == "helper" || role == "tray" {
+		return binaries["unic-helper"]
+	}
+	return binaries["unic-desktop"]
+}
+
+// Build the same installed images that the package and development launchers
+// use. Keep the test-only daemon controls opt-in for each existing workload.
+func buildProcessFixtures(t *testing.T, root, bin, suffix string, race, daemonFixture bool) map[string]string {
+	t.Helper()
+	binaries := buildDesktopPair(t, root, bin, suffix, "desktop_e2e", race)
+	for _, name := range []string{"unic", "unicd"} {
+		args := []string{"build"}
+		if race {
+			args = append(args, "-race")
+		}
+		if daemonFixture && name == "unicd" {
+			args = append(args, "-tags", "unic_e2e")
+		}
+		path := filepath.Join(bin, name+suffix)
+		cmd := exec.Command("go", append(args, "-o", path, "./app/service/cmd/"+name)...)
+		cmd.Dir = root
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("build %s: %v\n%s", name, err, out)
+		}
+		binaries[name] = hash(t, path)
+	}
+	return binaries
+}
+
+func buildDesktopPair(t *testing.T, root, bin, suffix, tags string, race bool) map[string]string {
+	t.Helper()
+	args := []string{"run", "./app/desktop/build", "-out", bin, "-tags", tags, "-ldflags="}
+	if race {
+		args = append(args, "-race")
+	}
+	cmd := exec.Command("go", args...)
+	cmd.Dir = root
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build Desktop pair: %v\n%s", err, out)
+	}
+	return map[string]string{
+		"unic-desktop":       hash(t, filepath.Join(bin, "unic-desktop"+suffix)),
+		"unic-helper":        hash(t, filepath.Join(bin, "unic-helper"+suffix)),
+		"unic-desktop.roles": hash(t, filepath.Join(bin, "unic-desktop.roles")),
+	}
 }

@@ -41,6 +41,7 @@ Each completed run includes `candidate.json`, per-round evidence, `report.md`, `
 
 - **Desktop roles and lightweight comparison**:
   - The normal Desktop runtime can run four independent roles: `unicd`, the tray-form Helper, the main GUI, and Quick Panel. Closing the GUI exits its role. Quick Panel starts after a new local copy or an explicit opening and exits after its idle window.
+  - The standard benchmark records the installed Helper and launcher separately. The [macOS Helper fixture](../../app/desktop/prototype/helper/README.md) compares signed bundles on a named pasteboard. Report the Helper footprint, the service footprint and their simultaneous total after window retirement. Report a prewarmed panel separately. The existing `desktop.idle-memory` gate still measures a visible History window.
   - Lightweight headless mode (`unic daemon start`) keeps only `unicd`. Compare `bg-idle-normal (standard)` with `bg-idle-lightweight (standard)` to measure the idle cost of Desktop integration.
 - **双轨构建边界（Track A vs Track B）**：
   - **Track A（`production`）**：无任何额外构建 tag、无 `-race`、使用 `-trimpath -ldflags="-s -w"`（Windows 桌面端附加 `-H windowsgui`），绑定真实 OS `nativeboard` 剪贴板实现；零 `automation.sock`、零 `bench_probe` 代码、零额外 goroutine 与端口，用于真实交付体量评估。

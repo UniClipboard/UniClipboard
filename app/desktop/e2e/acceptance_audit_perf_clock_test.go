@@ -3,7 +3,6 @@ package e2e
 import (
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -67,35 +66,13 @@ func scenarioAuditPerfClockRollback(t *testing.T) {
 		must(t, os.WriteFile(filepath.Join(private, "manifest.json"), append(raw, '\n'), 0o600))
 	}()
 
-	builds := map[string]string{}
-	for _, spec := range []struct{ name, tags, pkg string }{
-		{"unic", "", "./app/service/cmd/unic"},
-		{"unicd", "unic_e2e", "./app/service/cmd/unicd"},
-		{"unic-desktop", "desktop_e2e", "./app/desktop/cmd/unic-desktop"},
-	} {
-		args := []string{"build"}
-		if race {
-			args = append(args, "-race")
-		}
-		if spec.tags != "" {
-			args = append(args, "-tags", spec.tags)
-		}
-		path := filepath.Join(bin, spec.name+suffix)
-		args = append(args, "-o", path, spec.pkg)
-		cmd := exec.Command("go", args...)
-		cmd.Dir = root
-		out, buildErr := cmd.CombinedOutput()
-		if buildErr != nil {
-			t.Fatalf("build %s: %v\n%s", spec.name, buildErr, out)
-		}
-		builds[spec.name] = hash(t, path)
-	}
-	receipt["binary_sha256"] = builds
+	binaries := buildProcessFixtures(t, root, bin, suffix, race, true)
+	receipt["binary_sha256"] = binaries
 	offsetFile := filepath.Join(base, "private-perf-wall-offset-ms")
 	must(t, os.WriteFile(offsetFile, []byte("0\n"), 0o600))
 	bootFile := filepath.Join(base, "private-perf-boot-unavailable")
 	must(t, os.WriteFile(bootFile, []byte("0\n"), 0o600))
-	profile = newAuditPerfProfile(t, base, private, bin, suffix, "normal", builds["unic-desktop"])
+	profile = newAuditPerfProfile(t, base, private, bin, suffix, "normal", binaries)
 	profile.env = append(profile.env, "UNIC_E2E_PERF_WALL_OFFSET_FILE="+offsetFile, "UNIC_E2E_PERF_BOOT_UNAVAILABLE_FILE="+bootFile)
 	profile.initialize()
 	profile.startService()

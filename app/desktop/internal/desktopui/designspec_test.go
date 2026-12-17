@@ -218,14 +218,7 @@ func renderDesignSpecSceneWithDesktop(t *testing.T, sharedDesktop *viewState, sc
 		p, _, _ := newSmartPreviewQuickPanel(t, v, qpEntry{id: v.id, kind: "文本", text: url, sourceAppName: "Google Chrome", age: "19:34", source: "本机", tags: v.tags})
 		p.theme = theme
 		setFixtureLanguage(p.live.d, locale)
-		var width, height int
-		measure := ui.NewTesterWith(func() {
-			desktopkit.Kit{Dark: opts.Dark}.Apply()
-			p.withPanelTextMeasure(ui.Current(), func() { width, height = p.satelliteSize() })
-		}, qpPanelWidth, qpPanelHeight, opts)
-		measure.SetScale(scale)
-		measure.Frame()
-		measure.Close()
+		width, height := measureDesignSpecSatellite(p, opts, scale)
 		if width != vp.Width || height > vp.Height {
 			t.Fatalf("satellite size %dx%d outside viewport %+v", width, height, vp)
 		}
@@ -1090,6 +1083,12 @@ func TestDesignSpecStateStability(t *testing.T) {
 					name := contract.ID + "/" + theme + "/" + locale + "/" + vp.Name
 					t.Run(name, func(t *testing.T) {
 						switch contract.Action {
+						case "quick_panel_merge_separator":
+							for _, scale := range matrix.Scales {
+								t.Run(fmt.Sprintf("%gx", scale), func(t *testing.T) {
+									runMergeSeparatorStability(t, spec, contract, designspec.EvalContext{Scene: contract.Scene, Theme: theme, Locale: locale, Viewport: vp, Scale: scale}, shotDir)
+								})
+							}
 						case "devices_peer_update_notice":
 							runDevicesPeerUpdateStateStability(t, spec, contract, theme, locale, vp, shotDir)
 						default:
@@ -1098,6 +1097,67 @@ func TestDesignSpecStateStability(t *testing.T) {
 					})
 				}
 			}
+		}
+	}
+}
+
+func measureDesignSpecSatellite(p *quickPanelState, opts ui.TesterOptions, scale float32) (width, height int) {
+
+	measure := ui.NewTesterWith(func() {
+		desktopkit.Kit{Dark: opts.Dark}.Apply()
+		p.withPanelTextMeasure(ui.Current(), func() { width, height = p.satelliteSize() })
+	}, qpPanelWidth, qpPanelHeight, opts)
+	measure.SetScale(scale)
+	measure.Frame()
+	measure.Close()
+	return width, height
+}
+
+func runMergeSeparatorStability(t *testing.T, spec *designspec.CompiledSpec, contract designspec.StateInteractionSpec, ctx designspec.EvalContext, shotDir string) {
+	p := newFixtureQuick(t, ctx.Theme, "history")
+	setFixtureLanguage(p.live.d, ctx.Locale)
+	p.live.d.live.cancel()
+	// Exercise both a growing satellite and a capped, scrolling queue.
+	count := 3
+	if ctx.Viewport.Name == "narrow" {
+		count = 10
+	}
+	for i := range count {
+		id := fmt.Sprintf("Row %d", i+1)
+		p.toggleMultiSelect(qpEntry{id: id, title: id, text: id, kind: "文本"})
+	}
+	opts := ui.TesterOptions{Dark: ctx.Theme == "dark", Preferences: ui.Preferences{ReduceMotion: true}}
+	w, h := measureDesignSpecSatellite(p, opts, ctx.Scale)
+	tt := ui.NewTesterWith(p.satellite, float32(w), float32(h), opts)
+	defer tt.Close()
+	tt.SetScale(ctx.Scale)
+	tt.Frame()
+	before := designSpecLayoutBounds(t, tt, tt.AccessAll())
+	for i := range qpMergeSeparators {
+		sep := qpMergeSeparators[(i+1)%len(qpMergeSeparators)]
+		if err := tt.Click(p.tr(sep.label)); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if p.mergeSeparator().id != sep.id || !tt.HasExactText(p.mergedPreviewText()) {
+			t.Fatalf("missing preview for %s", sep.id)
+		}
+		// Check the callback path before refreshing the host's text measurement.
+		if sw, sh := p.satelliteSize(); sw != w || sh != h {
+			t.Errorf("%s %s: cached satellite %dx%d -> %dx%d", contract.ID, sep.id, w, h, sw, sh)
+		}
+		if sw, sh := measureDesignSpecSatellite(p, opts, ctx.Scale); sw != w || sh != h {
+			t.Errorf("%s %s: satellite %dx%d -> %dx%d", contract.ID, sep.id, w, h, sw, sh)
+		}
+		vs := designspec.EvaluateStateHeightStability(designspec.StateStabilityInput{
+			SpecID: contract.ID, StateLaws: spec.Laws.StateStability, Context: ctx, Transition: sep.id,
+			BaselineNodes: before, StatefulNodes: designSpecLayoutBounds(t, tt, tt.AccessAll()),
+		})
+		if shouldSaveDesignSpecShot(shotDir, len(vs) > 0) {
+			saveDesignSpecShot(t, shotDir, strings.ReplaceAll(t.Name(), "/", "-")+"-"+sep.id+".png", tt.Image())
+		}
+		if len(vs) > 0 {
+			t.Errorf("%s", designspec.FormatViolations(vs))
 		}
 	}
 }

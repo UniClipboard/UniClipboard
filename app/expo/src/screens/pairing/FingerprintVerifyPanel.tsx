@@ -88,11 +88,8 @@ export function FingerprintVerifyPanel({
               <FingerprintCatSvg
                 testID="fingerprint-cat-svg"
                 fingerprint={fingerprint}
-                size={88}
+                size={90}
               />
-              <Text style={[s.fixedCaption, { color: c.textSecondary }]} numberOfLines={1}>
-                {pair('cat.verifyPrompt')}
-              </Text>
             </View>
           ) : (
             <View style={s.fixedHexWrap}>
@@ -317,12 +314,7 @@ const s = StyleSheet.create({
   },
   fixedCatWrap: {
     alignItems: 'center',
-    gap: 6,
-  },
-  fixedCaption: {
-    fontSize: 12,
-    fontWeight: '500',
-    textAlign: 'center',
+    justifyContent: 'center',
   },
   fixedHexWrap: {
     width: '100%',

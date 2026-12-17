@@ -76,78 +76,65 @@ export function IosFingerprintSection({
   if (fixedStage && mode === 'verify') {
     const viewMode = showHex ? 'hex' : 'cat';
     return (
-      <Section footer={footerText ? <SwiftUIText>{footerText}</SwiftUIText> : undefined}>
+      <VStack
+        alignment="center"
+        spacing={12}
+        modifiers={[
+          frame({ maxWidth: Infinity }),
+          padding({ horizontal: 14, vertical: 14 }),
+          background(
+            PlatformColor('secondarySystemGroupedBackground'),
+            shapes.roundedRectangle({ cornerRadius: 18 }),
+          ),
+        ]}
+      >
+        <Picker
+          testID="fingerprint-toggle-hex"
+          selection={viewMode}
+          onSelectionChange={(value) => setShowHex(String(value) === 'hex')}
+          modifiers={[pickerStyle('segmented')]}
+          label={<SwiftUIText>{pair('fingerprintLabel')}</SwiftUIText>}
+        >
+          <SwiftUIText modifiers={[tag('cat')]}>{pair('cat.pixelCatTab')}</SwiftUIText>
+          <SwiftUIText modifiers={[tag('hex')]}>{pair('cat.fullFingerprint')}</SwiftUIText>
+        </Picker>
+
         <VStack
           alignment="center"
-          spacing={10}
-          modifiers={[frame({ maxWidth: Infinity }), padding({ vertical: 4 })]}
+          spacing={8}
+          modifiers={[frame({ maxWidth: Infinity, height: 120 })]}
         >
-          <Picker
-            testID="fingerprint-toggle-hex"
-            selection={viewMode}
-            onSelectionChange={(value) => setShowHex(String(value) === 'hex')}
-            modifiers={[pickerStyle('segmented')]}
-            label={<SwiftUIText>{pair('fingerprintLabel')}</SwiftUIText>}
-          >
-            <SwiftUIText modifiers={[tag('cat')]}>{pair('cat.pixelCatTab')}</SwiftUIText>
-            <SwiftUIText modifiers={[tag('hex')]}>{pair('cat.fullFingerprint')}</SwiftUIText>
-          </Picker>
-
-          <VStack
-            alignment="center"
-            spacing={8}
-            modifiers={[
-              frame({ maxWidth: Infinity, height: 132 }),
-              padding({ horizontal: 12, vertical: 8 }),
-              background(
-                PlatformColor('tertiarySystemFill'),
-                shapes.roundedRectangle({ cornerRadius: 14 }),
-              ),
-            ]}
-          >
-            {!showHex ? (
-              <>
-                <RNHostView matchContents>
-                  <FingerprintCatSvg
-                    testID="fingerprint-cat-svg"
-                    fingerprint={fingerprint}
-                    size={84}
-                  />
-                </RNHostView>
-                <SwiftUIText
-                  modifiers={[
-                    font({ size: 12 }),
-                    foregroundStyle('secondary'),
-                    multilineTextAlignment('center'),
-                  ]}
-                >
-                  {pair('cat.verifyPrompt')}
-                </SwiftUIText>
-              </>
-            ) : (
-              <>
-                <SwiftUIText
-                  testID={fingerprintTestID}
-                  modifiers={[
-                    font({ size: 16, weight: 'semibold', design: 'monospaced' }),
-                    multilineTextAlignment('center'),
-                  ]}
-                >
-                  {formatFingerprintLines(fingerprint)}
-                </SwiftUIText>
-                <SwiftUIButton onPress={handleCopy}>
-                  <HStack spacing={4}>
-                    <Image systemName="doc.on.doc" size={13} />
-                    <SwiftUIText modifiers={[font({ size: 13, weight: 'medium' })]}>
-                      {copied ? t('common:action.copied') : t('common:action.copy')}
-                    </SwiftUIText>
-                  </HStack>
-                </SwiftUIButton>
-              </>
-            )}
-          </VStack>
+          {!showHex ? (
+            <RNHostView matchContents>
+              <FingerprintCatSvg
+                testID="fingerprint-cat-svg"
+                fingerprint={fingerprint}
+                size={88}
+              />
+            </RNHostView>
+          ) : (
+            <>
+              <SwiftUIText
+                testID={fingerprintTestID}
+                modifiers={[
+                  font({ size: 17, weight: 'semibold', design: 'monospaced' }),
+                  multilineTextAlignment('center'),
+                ]}
+              >
+                {formatFingerprintLines(fingerprint)}
+              </SwiftUIText>
+              <SwiftUIButton onPress={handleCopy}>
+                <HStack spacing={4}>
+                  <Image systemName="doc.on.doc" size={13} />
+                  <SwiftUIText modifiers={[font({ size: 13, weight: 'medium' })]}>
+                    {copied ? t('common:action.copied') : t('common:action.copy')}
+                  </SwiftUIText>
+                </HStack>
+              </SwiftUIButton>
+            </>
+          )}
         </VStack>
-      </Section>
+      </VStack>
     );
   }
 

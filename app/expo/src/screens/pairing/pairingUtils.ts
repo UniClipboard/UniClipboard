@@ -139,6 +139,9 @@ export function approvalTitle(device: EngineDevice | null) {
 
 export function approvalDescription(device: EngineDevice, pair: (key: string) => string) {
   if (!device.lan_request_id) return pair('incomingSubtitle');
+  if (!device.lan_request_sent && hasCrossNetworkRequest(device) && device.trust !== 'trusted') {
+    return pair('incomingSubtitle');
+  }
   if (!device.lan_request_sent && hasCrossNetworkRequest(device)) return pair('bothRequest');
   const message = pair(device.lan_request_sent ? 'lanWaiting' : 'lanRequest');
   if (device.trust !== 'trusted') return message;

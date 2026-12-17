@@ -30,6 +30,29 @@ c9856a387c6421b2ddf88f6c120ebca2a71f94eef48a36ff26654306641b442c  engine/interna
 bd6ddd3a906f3fb3856c3469a66c41afdbd6d1a978c3e3401c7b9ccf4e270e8b  internal/landirect/identity_e2e_test.go
 ```
 
+## Mobile browser checkpoint
+
+At `e1d671bec8cb3afbce40137cb8c9ed6f38b17e43`, repeat the race command
+above. The first two sources exercise conflict and expiry. A controlled native
+browser then supplies the only dialable endpoint. The first, restart and
+regrant runs each completed two commits and two receipts after withdrawal
+and cancellation. A late callback produced no hints. This exercises the Go
+source boundary. It does not exercise an OS resolver.
+
+Regenerate Java and Objective-C headers with `bindings/.bin/gobind` from the
+bindings module (`-lang=java,objc -outdir="$OUT" ./mobile`). The Android
+adapter compiled with the generated Java sources and Android 36 android.jar.
+The iOS adapter passed Swift type checking for arm64 iOS 16 simulator with
+a Clang module named UnicCore exporting the generated Mobile.objc.h. The
+generated header produced an NSObject initializer nullability warning.
+`go -C bindings test ./mobile` passed. The Expo configuration check confirmed
+the default test configuration is unchanged and the opt-in adds the service
+without dropping existing services. No installed-app or OS permission test
+ran. The local device validation resource was busy.
+
+The first push stopped on an import grouping difference in the test-only
+Engine hooks. Applied goimports before retrying the repository checks.
+
 ## Results and limits
 
 | Step | Observed | Open |

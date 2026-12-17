@@ -6,7 +6,7 @@ import { AppBottomSheet, AppButton, AppHost } from '@/components/ui';
 import { useTheme } from '@/hooks/useTheme';
 import { FingerprintVerifyPanel } from './FingerprintVerifyPanel';
 import type { PairingApprovalSheetProps } from './PairingApprovalSheet.types';
-import { deviceApprovalKey, deviceDisplayName } from './pairingUtils';
+import { approvalScopes, deviceApprovalKey, deviceDisplayName } from './pairingUtils';
 
 /**
  * Global M3 bottom sheet that pops up automatically whenever a device needs
@@ -29,7 +29,7 @@ export function PairingApprovalSheet({
   const pair = (key: string, values?: Record<string, string>) =>
     t(`settingsSync:pairing.${key}`, values);
 
-  const canReject = Boolean(device && device.trust === 'pending');
+  const canReject = Boolean(device && (device.trust === 'pending' || device.lan_request_id));
   const displayName = device ? deviceDisplayName(device) : peerName;
 
   return (
@@ -42,11 +42,13 @@ export function PairingApprovalSheet({
                 <Laptop size={22} color={c.warning as string} />
               </View>
               <View style={s.headerText}>
-                <Text style={[s.title, { color: c.textPrimary }]}>
-                  {pair('approveSheetTitle')}
-                </Text>
+                <Text style={[s.title, { color: c.textPrimary }]}>{pair('approveSheetTitle')}</Text>
                 <Text style={[s.subtitle, { color: c.textSecondary }]} numberOfLines={2}>
-                  {pair('incomingSubtitle')}
+                  {device.lan_request_sent
+                    ? pair('waitingRemoteTitle')
+                    : device.lan_request_id
+                      ? 'LAN Direct'
+                      : pair('incomingSubtitle')}
                 </Text>
               </View>
             </View>
@@ -61,11 +63,14 @@ export function PairingApprovalSheet({
                 </Text>
               </View>
 
-              <FingerprintVerifyPanel
-                fingerprint={device.fingerprint}
-                snapshotKey={deviceApprovalKey(device)}
-                surfaceColor={c.surfaceLow}
-              />
+              {!device.lan_request_sent &&
+              (!device.lan_request_id || device.trust !== 'trusted') ? (
+                <FingerprintVerifyPanel
+                  fingerprint={device.fingerprint}
+                  snapshotKey={deviceApprovalKey(device)}
+                  surfaceColor={c.surfaceLow}
+                />
+              ) : null}
             </View>
 
             {errorMessage ? (
@@ -75,22 +80,25 @@ export function PairingApprovalSheet({
             ) : null}
 
             <View style={s.actions}>
-              <AppHost matchContents={{ vertical: true }}>
-                <AppButton
-                  testID="devices-approve-confirm"
-                  title={pair('approve')}
-                  variant="filled"
-                  size="large"
-                  fullWidth
-                  disabled={busy}
-                  onPress={onApprove}
-                />
-              </AppHost>
+              {!device.lan_request_sent &&
+                approvalScopes(device).map(({ scope, label }) => (
+                  <AppHost key={label} matchContents={{ vertical: true }}>
+                    <AppButton
+                      testID={scope ? 'devices-approve-' + scope : 'devices-approve-confirm'}
+                      title={label || pair('approve')}
+                      variant="filled"
+                      size="large"
+                      fullWidth
+                      disabled={busy}
+                      onPress={() => onApprove(scope)}
+                    />
+                  </AppHost>
+                ))}
               {canReject ? (
                 <AppHost matchContents={{ vertical: true }}>
                   <AppButton
                     testID="devices-approve-reject"
-                    title={pair('reject')}
+                    title={device.lan_request_sent ? t('common:action.cancel') : pair('reject')}
                     variant="tonal"
                     size="large"
                     fullWidth
@@ -142,9 +150,7 @@ export function PairingApprovalSheet({
             <Text style={[s.centerTitle, { color: c.textPrimary }]}>
               {pair('connectedHeadline', { name: displayName })}
             </Text>
-            <Text style={[s.centerBody, { color: c.textSecondary }]}>
-              {pair('connectedBody')}
-            </Text>
+            <Text style={[s.centerBody, { color: c.textSecondary }]}>{pair('connectedBody')}</Text>
             <View style={s.centerAction}>
               <AppHost matchContents={{ vertical: true }}>
                 <AppButton

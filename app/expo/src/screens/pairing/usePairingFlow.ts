@@ -425,8 +425,16 @@ export function usePairingFlow(focused: boolean) {
     ? (devices.find((d) => d.id === verifyDeviceId) ?? null)
     : null;
 
+  // Use the scoped sheet even if a LAN request arrives during code pairing.
+  useEffect(() => {
+    if (open && verifyDevice?.lan_request_id) {
+      setOpen(false);
+      resetTransient();
+    }
+  }, [open, verifyDevice?.lan_request_id, resetTransient]);
+
   const approveVerifyDevice = useCallback(async () => {
-    if (!verifyDevice || busy) return;
+    if (!verifyDevice || verifyDevice.lan_request_id || busy) return;
     setBusy(true);
     setErrorMessage(null);
     const targetName = deviceDisplayName(verifyDevice);
@@ -450,7 +458,7 @@ export function usePairingFlow(focused: boolean) {
   }, [verifyDevice, busy, errorText]);
 
   const rejectVerifyDevice = useCallback(async () => {
-    if (!verifyDevice || busy || verifyDevice.trust !== 'pending') return;
+    if (!verifyDevice || verifyDevice.lan_request_id || busy || verifyDevice.trust !== 'pending') return;
     setBusy(true);
     setErrorMessage(null);
     try {

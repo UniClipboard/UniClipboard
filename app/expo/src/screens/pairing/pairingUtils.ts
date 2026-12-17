@@ -66,6 +66,7 @@ export function deviceDisplayName(device: EngineDevice | null | undefined): stri
  * either the device itself is pending trust, or a trusted device has a new pending binding.
  */
 export function needsDeviceApproval(device: EngineDevice): boolean {
+  if (device.lan_request_id) return true;
   if (device.trust === 'pending') return true;
   return Boolean(device.bindings?.some((b) => b.state === 'pending'));
 }
@@ -81,7 +82,18 @@ export function deviceApprovalKey(device: EngineDevice): string {
     .map((b) => `${b.id}@${b.revision}`)
     .sort()
     .join(',');
-  return `${device.id}@${device.revision}:${pendingBindings}`;
+  return `${device.id}@${device.revision}:${pendingBindings}` + (device.lan_request_id ? `:${device.lan_request_id}` : '');
+}
+
+export function approvalScopes(device: EngineDevice) {
+  if (!device.lan_request_id) return [{ scope: undefined, label: '' }];
+  const choices: Array<{ scope: import('@/engine/types').ApprovalScope; label: string }> = [
+    { scope: 'lan', label: 'LAN Direct' },
+  ];
+  if (device.bindings?.some(b => b.instance_id === 'builtin.tailcat' && b.state === 'pending')) {
+    choices.push({ scope: 'tailcat', label: 'Tailcat' }, { scope: 'both', label: 'LAN Direct + Tailcat' });
+  }
+  return choices;
 }
 
 export function isDeviceConnected(device: EngineDevice | null | undefined): boolean {

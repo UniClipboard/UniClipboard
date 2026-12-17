@@ -183,6 +183,9 @@ func deviceApproveButton(k desktopkit.Kit, label string, disabled bool) ui.Eleme
 // ---- Derived device data ----
 
 func (d *viewState) channelDisplayName(id string) string {
+	if id == "engine:lan" {
+		return "LAN Direct"
+	}
 	if id == "builtin.tailcat" {
 		return d.tr("Tailcat 同步")
 	}
@@ -1147,6 +1150,9 @@ func (d *viewState) trustedDeviceDetail(k desktopkit.Kit, v *device) {
 			bg, edge := deviceAccentSurface(k)
 
 			ui.Column().Key("inline-approve").Style(style.Padding(16, 18), style.Radius(14), style.Gap(12), style.Background(bg), style.BorderWidth(1.5), style.BorderColor(edge)).Children(func() {
+				if d.lanApproval(k, *pendEntry) {
+					return
+				}
 				ui.Row().Key("head").Style(style.Gap(8), style.Align(style.Start)).Children(func() {
 					k.Icon(desktopkit.IconShield, 16).Key("ic").Style(style.TextColor(k.Color("accent-500"))).Style(style.Shrink(0))
 					ui.Column().Key("txt").Style(style.Gap(2), style.Grow(1), style.MinWidth(0)).Children(func() {
@@ -1931,6 +1937,9 @@ func (d *viewState) pendingDetail(k desktopkit.Kit, p pendingDevice) {
 	fpState := newFingerprintPanelState()
 
 	card.Children(func() {
+		if d.lanApproval(k, p) {
+			return
+		}
 		// Top row: device identity + chips on left, fingerprint mode switcher on right
 		ui.Row().Key("p-head").Style(style.Wrap(true), style.Gap(12), style.Align(style.Center)).Children(func() {
 			ui.Row().Key("left").Style(style.Gap(12), style.Align(style.Center), style.Grow(1), style.MinWidth(220)).Children(func() {
@@ -2399,6 +2408,9 @@ func (d *viewState) approvalTask(k desktopkit.Kit, p pendingDevice) {
 	busy := d.live.showBusy()
 	existing := d.isExistingPendingDevice(p.id)
 	ui.Column().Key("live-approval").Style(style.Gap(14)).Children(func() {
+		if d.lanApproval(k, p) {
+			return
+		}
 		bg, edge := deviceAccentSurface(k)
 
 		ui.Row().Key("banner").Style(style.Padding(12, 14), style.Radius(12), style.Gap(10), style.Align(style.Center), style.Background(bg), style.BorderWidth(1), style.BorderColor(edge)).Children(func() {
@@ -2472,4 +2484,51 @@ func deviceCountdown(expiry time.Time) *ui.Signal[int] {
 		}
 	})
 	return remaining
+}
+
+// Capture the displayed request in every callback. A refreshed row must
+// never substitute a newer request or a new binding revision on click.
+func (d *viewState) lanApproval(k desktopkit.Kit, p pendingDevice) bool {
+	if d.live == nil {
+		return false
+	}
+	snapshot := d.live.pending[p.id]
+	if snapshot.LANRequestID == "" {
+		return false
+	}
+	busy := d.live.showBusy()
+	k.Text(p.name+" · LAN Direct", desktopkit.TextProps{Emphasized: true})
+	if snapshot.LANRequestSent {
+		k.Text(d.tr("等待对方批准"), desktopkit.TextProps{})
+	} else if !snapshot.Trusted {
+		k.Text(d.tr("批准前，请扫描猫码或核对完整指纹，确认两端完全一致。"), desktopkit.TextProps{})
+		d.fingerprintVisualPanel(k, "lan-"+snapshot.LANRequestID, p.fingerprint, true, fpVisualApproval)
+	}
+	submit := func(a api.Approval) {
+		defer d.publishView()
+		client := d.live.client
+		d.mutateWithinOnSuccess(func(ctx context.Context) error {
+			_, err := client.Approve(ctx, p.id, a)
+			return err
+		}, "请求已处理", 15*time.Second, func() {})
+	}
+	ui.Row().Key("lan-actions").Style(style.Wrap(true), style.Gap(8)).Children(func() {
+		action, label := "reject", d.tr("拒绝")
+		if snapshot.LANRequestSent {
+			action, label = "cancel", d.tr("取消")
+		}
+		deviceOutlineDangerButton(k, label, busy).OnClick(func() { submit(snapshot.LANDecision(action, false, false)) })
+		if snapshot.LANRequestSent {
+			return
+		}
+		allow := func(name string, lan, tc bool) {
+			deviceApproveButton(k, d.tr("接受")+" · "+name, busy).OnClick(func() { submit(snapshot.LANDecision("allow", lan, tc)) })
+		}
+		allow("LAN Direct", true, false)
+		if len(snapshot.LANDecision("allow", true, true).Bindings) == 2 {
+			allow("Tailcat", false, true)
+			allow("LAN Direct + Tailcat", true, true)
+		}
+	})
+	return true
 }

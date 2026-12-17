@@ -97,14 +97,15 @@ export function PairingApprovalHost() {
     [t],
   );
 
-  const handleApprove = useCallback(async () => {
+  const handleApprove = useCallback(async (scope?: import('@/engine/types').ApprovalScope) => {
     if (!verifyDevice || busy) return;
     setBusy(true);
     setErrorMessage(null);
     const targetId = verifyDevice.id;
     const targetName = deviceDisplayName(verifyDevice);
     try {
-      await useEngineStore.getState().approveDevice(verifyDevice, verifyDevice.fingerprint);
+      await useEngineStore.getState().approveDevice(verifyDevice, verifyDevice.fingerprint, scope);
+      if (verifyDevice.lan_request_id) return;
       usePairingUIStore.getState().closeManualApproval();
       const updated = useEngineStore.getState().devices.find((d) => d.id === targetId);
       setPostApproval({
@@ -120,11 +121,15 @@ export function PairingApprovalHost() {
   }, [verifyDevice, busy, errorText]);
 
   const handleReject = useCallback(async () => {
-    if (!verifyDevice || busy || verifyDevice.trust !== 'pending') return;
+    if (!verifyDevice || busy || (!verifyDevice.lan_request_id && verifyDevice.trust !== 'pending')) return;
     setBusy(true);
     setErrorMessage(null);
     try {
-      await useEngineStore.getState().unpairDevice(verifyDevice.id, verifyDevice.revision);
+      if (verifyDevice.lan_request_id) {
+        await useEngineStore.getState().approveDevice(verifyDevice, '', verifyDevice.lan_request_sent ? 'cancel' : 'reject');
+      } else {
+        await useEngineStore.getState().unpairDevice(verifyDevice.id, verifyDevice.revision);
+      }
       usePairingUIStore.getState().closeManualApproval();
       useMessageStore.getState().showMessage(t('settingsSync:pairing.rejectedNotice'), 'info');
     } catch (err) {
@@ -161,7 +166,7 @@ export function PairingApprovalHost() {
       peerName={peerName}
       busy={busy}
       errorMessage={errorMessage}
-      onApprove={() => void handleApprove()}
+      onApprove={(scope) => void handleApprove(scope)}
       onReject={() => void handleReject()}
       onDismiss={handleDismiss}
     />

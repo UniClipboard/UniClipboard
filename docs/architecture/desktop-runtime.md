@@ -1120,3 +1120,7 @@ their declared Actions, usage steps and privacy boundary. Execution Order
 edits `plugins.order`. Advanced Settings contains the global `plugins.on_error`
 policy, plugin mirror and manual URL install. The overflow menu also opens
 these pages and the manual install dialog.
+
+### Scoped LAN review
+
+In device details and the pairing task, render the scoped request from the same pending snapshot as the action callbacks. Show the selected device, path choices, and a fingerprint for a new identity. After a vote, show waiting and allow cancellation. Refresh from the service after a decision. Never infer LAN readiness from a pre-existing Tailcat connection or turn cancellation into device removal.

@@ -34,7 +34,7 @@ import {
 import { settingsTileColors, statusGreen } from '@/screens/settings/ios/common';
 import { IosFingerprintSection } from '@/screens/ios/devices/IosFingerprintSection';
 import type { PairingApprovalSheetProps } from './PairingApprovalSheet.types';
-import { deviceApprovalKey, deviceDisplayName } from './pairingUtils';
+import { approvalScopes, deviceApprovalKey, deviceDisplayName } from './pairingUtils';
 
 /**
  * Global native iOS sheet that pops up automatically whenever a device needs
@@ -55,7 +55,7 @@ export function PairingApprovalSheet({
   const pair = (key: string, values?: Record<string, string>) =>
     t(`settingsSync:pairing.${key}`, values);
 
-  const canReject = Boolean(device && device.trust === 'pending');
+  const canReject = Boolean(device && (device.trust === 'pending' || device.lan_request_id));
   const displayName = device ? deviceDisplayName(device) : peerName;
 
   const sheetTitle =
@@ -91,7 +91,11 @@ export function PairingApprovalSheet({
             <>
               <IosSheetForm>
                 <Section>
-                  <HStack spacing={14} alignment="center" modifiers={[frame({ maxWidth: Infinity })]}>
+                  <HStack
+                    spacing={14}
+                    alignment="center"
+                    modifiers={[frame({ maxWidth: Infinity })]}
+                  >
                     <Image
                       systemName="laptopcomputer"
                       size={22}
@@ -107,29 +111,34 @@ export function PairingApprovalSheet({
                         {displayName}
                       </SwiftUIText>
                       <SwiftUIText
-                        modifiers={[
-                          font({ size: 13 }),
-                          foregroundStyle('secondary'),
-                          lineLimit(2),
-                        ]}
+                        modifiers={[font({ size: 13 }), foregroundStyle('secondary'), lineLimit(2)]}
                       >
-                        {pair('incomingSubtitle')}
+                        {device.lan_request_sent
+                          ? pair('waitingRemoteTitle')
+                          : device.lan_request_id
+                            ? 'LAN Direct'
+                            : pair('incomingSubtitle')}
                       </SwiftUIText>
                     </VStack>
                     <Spacer />
                   </HStack>
                 </Section>
 
-                <IosFingerprintSection
-                  fingerprint={device.fingerprint}
-                  deviceID={device.id}
-                  snapshotKey={deviceApprovalKey(device)}
-                  footerText={pair('approveHint')}
-                />
+                {!device.lan_request_sent &&
+                (!device.lan_request_id || device.trust !== 'trusted') ? (
+                  <IosFingerprintSection
+                    fingerprint={device.fingerprint}
+                    deviceID={device.id}
+                    snapshotKey={deviceApprovalKey(device)}
+                    footerText={pair('approveHint')}
+                  />
+                ) : null}
 
                 {errorMessage ? (
                   <Section>
-                    <SwiftUIText modifiers={[font({ size: 14 }), foregroundStyle(settingsTileColors.red)]}>
+                    <SwiftUIText
+                      modifiers={[font({ size: 14 }), foregroundStyle(settingsTileColors.red)]}
+                    >
                       {errorMessage}
                     </SwiftUIText>
                   </Section>
@@ -137,25 +146,28 @@ export function PairingApprovalSheet({
               </IosSheetForm>
 
               <VStack spacing={10} modifiers={[padding({ horizontal: 20, top: 8, bottom: 20 })]}>
-                <SwiftUIButton
-                  testID="devices-approve-confirm"
-                  onPress={onApprove}
-                  modifiers={[
-                    ...iosProminentButtonModifiers(undefined, { fullWidth: true }),
-                    controlSize('large'),
-                    disabled(busy),
-                  ]}
-                >
-                  <HStack spacing={8} modifiers={[frame({ maxWidth: Infinity })]}>
-                    <Spacer />
-                    {busy ? <ProgressView /> : null}
-                    <SwiftUIText modifiers={[font({ weight: 'semibold' })]}>
-                      {pair('approve')}
-                    </SwiftUIText>
-                    <Spacer />
-                  </HStack>
-                </SwiftUIButton>
-
+                {!device.lan_request_sent &&
+                  approvalScopes(device).map(({ scope, label }) => (
+                    <SwiftUIButton
+                      key={label}
+                      testID={scope ? 'devices-approve-' + scope : 'devices-approve-confirm'}
+                      onPress={() => onApprove(scope)}
+                      modifiers={[
+                        ...iosProminentButtonModifiers(undefined, { fullWidth: true }),
+                        controlSize('large'),
+                        disabled(busy),
+                      ]}
+                    >
+                      <HStack spacing={8} modifiers={[frame({ maxWidth: Infinity })]}>
+                        <Spacer />
+                        {busy ? <ProgressView /> : null}
+                        <SwiftUIText modifiers={[font({ weight: 'semibold' })]}>
+                          {label || pair('approve')}
+                        </SwiftUIText>
+                        <Spacer />
+                      </HStack>
+                    </SwiftUIButton>
+                  ))}
                 {canReject ? (
                   <SwiftUIButton
                     testID="devices-approve-reject"
@@ -169,7 +181,7 @@ export function PairingApprovalSheet({
                     <HStack modifiers={[frame({ maxWidth: Infinity })]}>
                       <Spacer />
                       <SwiftUIText modifiers={[font({ weight: 'semibold' })]}>
-                        {pair('reject')}
+                        {device.lan_request_sent ? t('common:action.cancel') : pair('reject')}
                       </SwiftUIText>
                       <Spacer />
                     </HStack>

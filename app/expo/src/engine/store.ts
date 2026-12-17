@@ -156,7 +156,7 @@ interface EngineStoreState {
   exportPairingTicket: () => Promise<SensitiveTicket>;
   joinByCode: (code: string) => Promise<string>;
   joinByTicket: (ticket: string) => Promise<string>;
-  approveDevice: (device: EngineDevice, verifiedFingerprint: string) => Promise<void>;
+  approveDevice: (device: EngineDevice, verifiedFingerprint: string, scope?: import("./types").ApprovalScope | "reject" | "cancel") => Promise<void>;
   renameDevice: (id: string, expectedRevision: number, name: string) => Promise<void>;
   setBindingSync: (bindingId: string, expectedRevision: number, syncEnabled: boolean) => Promise<void>;
   unpairDevice: (id: string, expectedRevision: number) => Promise<void>;
@@ -1356,7 +1356,29 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
     ticket: ticket.trim(),
   }),
 
-  approveDevice: async (device, verifiedFingerprint) => {
+  approveDevice: async (device, verifiedFingerprint, scope) => {
+    if (device.lan_request_id || scope) {
+      try {
+        if (!device.lan_request_id || !scope) throw new Error("Review the LAN request again");
+        const action = scope === "cancel" || scope === "reject" ? scope : "allow";
+        const selected = (device.bindings ?? []).filter((b) =>
+          (scope === "lan" || scope === "both") && b.instance_id === "engine:lan" ||
+          (scope === "tailcat" || scope === "both") && b.instance_id === "builtin.tailcat" && b.state === "pending",
+        );
+        if (action === "allow" && selected.length !== (scope === "both" ? 2 : 1)) {
+          throw new Error("Review the selected paths again");
+        }
+        await unicEngineNative.approveDevice({
+          id: device.id, expected_revision: device.revision,
+          expected_fingerprint: device.trust === "trusted" ? "" : verifiedFingerprint,
+          lan_request_id: device.lan_request_id, lan_action: action,
+          bindings: selected.map((b) => ({ id: b.id, expected_revision: b.revision })),
+        });
+      } finally {
+        await get().refreshDevicesAndCandidates();
+      }
+      return;
+    }
     const allBindings = device.bindings ?? [];
     const pendingBindings = allBindings.filter((b) => b.state === "pending");
     const targetBindings = pendingBindings.length > 0 ? pendingBindings : allBindings;

@@ -1368,6 +1368,9 @@ export function createDemoEngineRuntime(initialSeed?: DemoRuntimeSeed): UnicEngi
     endSendLiveActivity: async () => false,
     listDevices: async () => clone(state.devices),
     approveDevice: async (req): Promise<EngineDevice> => {
+      if (req.lan_request_id || req.lan_action) {
+        throw new EngineError({ code: "conflict", message: "LAN approval requires a live session" });
+      }
       const device = state.devices.find((d) => d.id === req.id);
       if (!device) {
         throw new EngineError({ code: "not_found", message: `Device ${req.id} not found` });

@@ -152,7 +152,11 @@ export interface SyncCompatibility {
   status: 'unknown' | 'match' | 'update_peer' | 'update_local';
 }
 
+export type ApprovalScope = "lan" | "tailcat" | "both";
 export interface EngineDevice {
+  lan_request_id?: string;
+  lan_request_expires_ms?: number;
+  lan_request_sent?: boolean;
   id: string;
   name?: string;
   reported_name?: string;

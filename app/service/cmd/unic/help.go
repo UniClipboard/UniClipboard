@@ -197,6 +197,8 @@ Examples:
   unic device add                       Show a 6-digit pairing code and approve inline
   unic device add 123456                Pair using a code from another device
   unic device approve                   Review pending requests interactively
+  unic device approve lan:<request> lan|tailcat|both [fingerprint]
+  unic device reject lan:<request>      Reject or cancel only this LAN request
   unic device list --refresh            Refresh peer connectivity and list devices
   unic device rename <id> "Work Mac"    Rename a paired device
 

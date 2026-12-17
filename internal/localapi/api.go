@@ -79,6 +79,11 @@ type Candidate struct {
 
 // PendingPeer is a device waiting for the user's approval.
 type PendingPeer struct {
+	LANRequestID        string `json:"lan_request_id,omitempty"`
+	LANRequestExpiresMS int64  `json:"lan_request_expires_ms,omitempty"`
+	LANRequestSent      bool   `json:"lan_request_sent,omitempty"`
+	Trusted             bool   `json:"trusted,omitempty"`
+
 	Paths []engapi.DeviceBinding `json:"paths"`
 	ID    string                 `json:"id"`
 	Name  string                 `json:"name"`
@@ -95,6 +100,9 @@ type PendingPeer struct {
 
 // Approval carries the fingerprint and revisions displayed to the user.
 type Approval struct {
+	LANRequestID string `json:"lan_request_id,omitempty"`
+	LANAction    string `json:"lan_action,omitempty"`
+
 	Fingerprint string            `json:"fingerprint"`
 	Revision    int64             `json:"revision"`
 	Bindings    []BindingApproval `json:"bindings"`
@@ -604,3 +612,37 @@ func (c *Client) FileCache(ctx context.Context) (state FileCacheState, err error
 }
 
 type errBody = ErrorBody
+
+// LANDecision scopes an action to the displayed paths. Never include a
+// different plugin instance or an unrelated pending path automatically.
+func (p PendingPeer) LANDecision(action string, lan, tailcat bool) Approval {
+	a := Approval{LANRequestID: p.LANRequestID, LANAction: action, Revision: p.Revision}
+	if action != "allow" {
+		return a
+	}
+	if !p.Trusted {
+		a.Fingerprint = p.Fingerprint
+	}
+	for _, b := range p.Paths {
+		if (lan && b.InstanceID == "engine:lan") || (tailcat && b.InstanceID == string(engapi.BackendTailcat) && b.State == engapi.BindingPending) {
+			a.Bindings = append(a.Bindings, BindingApproval{ID: b.ID, Revision: b.Revision})
+		}
+	}
+	return a
+}
+
+func (a Approval) Valid() bool {
+	if a.Revision <= 0 {
+		return false
+	}
+	if a.LANRequestID == "" {
+		return a.LANAction == "" && strings.TrimSpace(a.Fingerprint) != "" && len(a.Bindings) > 0
+	}
+	switch a.LANAction {
+	case "allow":
+		return len(a.Bindings) > 0 && len(a.Bindings) <= 2
+	case "cancel", "reject":
+		return len(a.Bindings) == 0
+	}
+	return false
+}

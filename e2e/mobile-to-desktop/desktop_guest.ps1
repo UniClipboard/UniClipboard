@@ -226,6 +226,7 @@ function Invoke-PaintPaste {
             $canvas.Dispose()
         }
         $blank = Get-FileSha256 $file
+        $created = [IO.File]::GetLastWriteTimeUtc($file)
         $result.stage = "launch"
         Start-Process -FilePath "mspaint.exe" -ArgumentList "`"$file`""
         $deadline = [DateTime]::UtcNow.AddSeconds(20)
@@ -264,10 +265,12 @@ function Invoke-PaintPaste {
         $stable = $false
         do {
             Start-Sleep -Milliseconds 300
-            # Get-FileHash -Path wraps sharing violations in WriteErrorException.
-            # Open explicitly so only transient I/O errors enter the wait loop.
+            # OpenRead denies writes and replacement. A reader racing Ctrl+S
+            # can make Paint display a sharing violation instead of saving.
             try {
-                $stream = [System.IO.File]::OpenRead($file)
+                if ([IO.File]::GetLastWriteTimeUtc($file) -eq $created) { continue }
+                $stream = [IO.File]::Open($file, [IO.FileMode]::Open, [IO.FileAccess]::Read,
+                    [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
             } catch {
                 if ($_.Exception.GetBaseException() -isnot [System.IO.IOException]) { throw }
                 $previous = $null

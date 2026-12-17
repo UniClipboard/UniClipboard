@@ -1,0 +1,301 @@
+{
+  "generatedAt": "2026-12-17T10:01:12Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "设备工作区新增局域网授权范围选择与等待状态展示，并统一跨网络同步、局域网直连等通道名称，相关名称也更新到插件、审计和设置界面。",
+  "changedFiles": [
+    "app/desktop/e2e/cases/builtin-plugin-policy.txtar",
+    "app/desktop/internal/desktopui/acceptance_plugin_workspace_test.go",
+    "app/desktop/internal/desktopui/audit_view.go",
+    "app/desktop/internal/desktopui/developer_settings_test.go",
+    "app/desktop/internal/desktopui/device_channels.go",
+    "app/desktop/internal/desktopui/devices.go",
+    "app/desktop/internal/desktopui/devices_stability_test.go",
+    "app/desktop/internal/desktopui/devices_status_test.go",
+    "app/desktop/internal/desktopui/lan_approval_test.go",
+    "app/desktop/internal/desktopui/live_devices.go",
+    "app/desktop/internal/desktopui/live_settings.go",
+    "app/desktop/internal/desktopui/plugin_marketplace_test.go",
+    "app/desktop/internal/desktopui/plugin_settings.go",
+    "app/desktop/internal/desktopui/view.go",
+    "app/desktop/internal/i18n/locales.json"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "devices",
+      "reason": "新增局域网授权范围选择、等待对方批准及取消授权等界面，并调整设备通道名称和实现 ID 的显示规则。"
+    },
+    {
+      "surface": "plugins",
+      "reason": "内置同步插件在工作区中的名称改为“跨网络同步”。"
+    },
+    {
+      "surface": "audit",
+      "reason": "审计目标路由与阶段标签改用通道的本地化显示名称。"
+    },
+    {
+      "surface": "settings",
+      "reason": "设置相关界面中的跨网络同步名称随本次本地化调整更新。"
+    }
+  ],
+  "reviewHints": [
+    "在 devices 检查待审批设备的授权范围菜单、不同选择对应的确认文案，以及已提交授权后等待对方批准的状态。",
+    "确认 devices、plugins、audit 和 settings 中的通道名称一致且易懂；同时检查实现 ID 隐藏后通道卡片元信息的间距与信息层级。"
+  ],
+  "scenarios": [
+    {
+      "id": "devices-approval",
+      "title": "设备管理中的局域网授权与通道展示",
+      "page": "devices",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 10.601360294,
+      "mp4": "devices-approval.mp4",
+      "gif": "devices-approval.gif",
+      "screenshots": [
+        {
+          "file": "devices-approval-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录设备管理页与同步渠道运行概览。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "devices-approval-02-step-4.png",
+          "name": "step-4",
+          "caption": "查看待审批请求中的授权信息、设备指纹与当前等待状态。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "devices-approval-03-step-7.png",
+          "name": "step-7",
+          "caption": "截取设备详情，记录通道名称和元信息展示。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看设备管理页当前状态及通道信息布局。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录设备管理页与同步渠道运行概览。",
+          "target": "devices-approval-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开待批准请求，检查设备授权信息与等待状态。",
+          "target": "待批准请求",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看待审批请求中的授权信息、设备指纹与当前等待状态。",
+          "target": "devices-approval-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开工作电脑详情，检查设备通道名称及元信息布局。",
+          "target": "工作电脑",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察设备详情中的通道信息与授权状态。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取设备详情，记录通道名称和元信息展示。",
+          "target": "devices-approval-03-step-7.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "plugins-cross-network",
+      "title": "插件工作区中的跨网络同步名称",
+      "page": "plugins",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 6.918603647,
+      "mp4": "plugins-cross-network.mp4",
+      "gif": "plugins-cross-network.gif",
+      "screenshots": [
+        {
+          "file": "plugins-cross-network-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录插件市场中展示的名称与布局。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "plugins-cross-network-02-step-5.png",
+          "name": "step-5",
+          "caption": "记录跨网络同步插件配置视图。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看插件市场当前页面与插件列表。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录插件市场中展示的名称与布局。",
+          "target": "plugins-cross-network-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开侧栏中的跨网络同步插件配置视图。",
+          "target": "跨网络同步",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "检查配置视图中的插件名称和配置项布局。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录跨网络同步插件配置视图。",
+          "target": "plugins-cross-network-02-step-5.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "audit-channel-labels",
+      "title": "审计记录中的通道显示名称",
+      "page": "audit",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 9.440476081,
+      "mp4": "audit-channel-labels.mp4",
+      "gif": "audit-channel-labels.gif",
+      "screenshots": [
+        {
+          "file": "audit-channel-labels-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录同步目标、通道名称与传输路径的当前显示。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "audit-channel-labels-02-step-4.png",
+          "name": "step-4",
+          "caption": "记录 JSON 视图，确认后返回阶段时间线。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "audit-channel-labels-03-step-6.png",
+          "name": "step-6",
+          "caption": "核对“跨网络同步”、目标设备及 P2P、中转等传输路径信息。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看当前审计追踪详情及同步阶段。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录同步目标、通道名称与传输路径的当前显示。",
+          "target": "audit-channel-labels-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到白名单 JSON 视图检查详情模式。",
+          "target": "白名单 JSON",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录 JSON 视图，确认后返回阶段时间线。",
+          "target": "audit-channel-labels-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "返回阶段时间线查看同步目标路由与阶段标签。",
+          "target": "时间线",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "核对“跨网络同步”、目标设备及 P2P、中转等传输路径信息。",
+          "target": "audit-channel-labels-03-step-6.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "settings-sync-labels",
+      "title": "设置中的同步选项名称",
+      "page": "settings",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 5.554747581,
+      "mp4": "settings-sync-labels.mp4",
+      "gif": "settings-sync-labels.gif",
+      "screenshots": [
+        {
+          "file": "settings-sync-labels-01-step-4.png",
+          "name": "step-4",
+          "caption": "截取同步设置页面，核对本地化名称和控件布局。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看当前设置页与侧边栏中的同步入口。",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "定位设置侧栏中的“同步”选项。",
+          "target": "同步",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开同步设置，检查跨网络同步相关名称与布局。",
+          "target": "同步",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取同步设置页面，核对本地化名称和控件布局。",
+          "target": "settings-sync-labels-01-step-4.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

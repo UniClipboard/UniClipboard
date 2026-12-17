@@ -1,9 +1,10 @@
+//go:build !unic_helper
+
 // Package windowchrome owns window decoration, Linux session capabilities, and caption actions.
 package windowchrome
 
 import (
 	"math"
-	"os"
 	"runtime"
 	"slices"
 	"strings"
@@ -14,17 +15,6 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
-)
-
-// DisplayServer identifies the host windowing backend.
-type DisplayServer string
-
-const (
-	DisplayUnknown DisplayServer = "unknown"
-	DisplayX11     DisplayServer = "x11"
-	DisplayWayland DisplayServer = "wayland"
-	DisplayWindows DisplayServer = "windows"
-	DisplayDarwin  DisplayServer = "darwin"
 )
 
 // DecorationMode describes how the window border and caption controls are provided.
@@ -38,21 +28,6 @@ const (
 	DecorationMacTraffic    DecorationMode = "macos-traffic-lights"
 	DecorationWindowsCustom DecorationMode = "windows-custom"
 )
-
-// EdgeFlags identifies which edges of a window are tiled/snapped against a screen or workarea edge.
-type EdgeFlags struct {
-	Top, Right, Bottom, Left bool
-}
-
-// All returns true when all four edges are anchored.
-func (e EdgeFlags) All() bool {
-	return e.Top && e.Right && e.Bottom && e.Left
-}
-
-// Any returns true when any edge is tiled.
-func (e EdgeFlags) Any() bool {
-	return e.Top || e.Right || e.Bottom || e.Left
-}
 
 // SessionCaps describes the resolved caption, corner, drag, and resize capabilities
 // for the current desktop session.
@@ -71,8 +46,6 @@ type SessionCaps struct {
 	CompositorPrefersSSD   bool
 }
 
-const defaultCornerRadius = 12
-
 // FilterCaptionButtons retains supported caption action identifiers in order.
 func FilterCaptionButtons(buttons []string) []string {
 	var out []string
@@ -85,54 +58,6 @@ func FilterCaptionButtons(buttons []string) []string {
 		}
 	}
 	return out
-}
-
-// DetectDisplay inspects the live GTK/GDK backend first when available, then falls back
-// to environment metadata cleanly so conflicting session variables never override the actual display.
-func DetectDisplay(platform string) DisplayServer {
-	switch platform {
-	case "windows":
-		return DisplayWindows
-	case "darwin":
-		return DisplayDarwin
-	case "linux":
-		if d := detectLinuxDisplayRuntime(); d != DisplayUnknown {
-			return d
-		}
-		return detectLinuxDisplayFromEnv(os.Getenv)
-	default:
-		return DisplayUnknown
-	}
-}
-
-func detectLinuxDisplayFromEnv(getenv func(string) string) DisplayServer {
-	if backend := strings.TrimSpace(getenv("GDK_BACKEND")); backend != "" {
-		for part := range strings.SplitSeq(backend, ",") {
-			switch strings.ToLower(strings.TrimSpace(part)) {
-			case "wayland":
-				if getenv("WAYLAND_DISPLAY") != "" {
-					return DisplayWayland
-				}
-			case "x11":
-				if getenv("DISPLAY") != "" {
-					return DisplayX11
-				}
-			}
-		}
-	}
-	if getenv("WAYLAND_DISPLAY") != "" {
-		return DisplayWayland
-	}
-	if getenv("DISPLAY") != "" {
-		return DisplayX11
-	}
-	if strings.EqualFold(getenv("XDG_SESSION_TYPE"), "wayland") {
-		return DisplayWayland
-	}
-	if strings.EqualFold(getenv("XDG_SESSION_TYPE"), "x11") {
-		return DisplayX11
-	}
-	return DisplayUnknown
 }
 
 // ResolveSessionCaps computes deterministic host capabilities from platform, frame preference, and button layout.

@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"github.com/ebitengine/purego"
+
+	"github.com/uniclipboard/unic/app/desktop/internal/windowchrome"
 )
 
 const linuxDesktopAppID = "app.uniclipboard.Unic"
@@ -97,3 +99,5 @@ func prepareShortcutPortal() (bool, func()) {
 	available := callPortal("org.freedesktop.DBus.Properties", "Get", `('org.freedesktop.portal.GlobalShortcuts', 'version')`)
 	return available, release
 }
+
+func waylandDisplay() bool { return windowchrome.DetectDisplay("linux") == windowchrome.DisplayWayland }

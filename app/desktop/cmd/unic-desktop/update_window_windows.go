@@ -1,3 +1,5 @@
+//go:build !unic_helper
+
 package main
 
 import (

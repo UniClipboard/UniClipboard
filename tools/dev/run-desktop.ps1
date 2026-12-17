@@ -138,9 +138,11 @@ try {
         Stop-DesktopHelper $previous
     }
 
-    $packages = @('./app/service/cmd/unic', './app/service/cmd/unicd', './app/desktop/cmd/unic-desktop')
+    $packages = @('./app/service/cmd/unic', './app/service/cmd/unicd')
     Write-Host "go build -o dist/ $($packages -join ' ')"
     & go build -o dist/ @packages
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    & go run ./app/desktop/build -out dist
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
     if ([DevConsoleInterrupt]::Requested) { return }

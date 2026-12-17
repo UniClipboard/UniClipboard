@@ -1,13 +1,13 @@
 # Desktop application
 
-`unic-desktop` supplies independent Helper, GUI, Quick Panel, Cue, Stack, and Update OS processes from one executable. Helper owns global shortcuts, notifications, login registration, and the optional system tray. Cue and Stack run on demand and register their PIDs only with the local Audit Performance service while active. The Update role owns the independent update window. Desktop enables the native clipboard adapter in unicd on supported macOS, Windows and Linux sessions.
+`unic-desktop` launches the independent `unic-helper` executable on macOS, Linux and Windows. GUI, Quick Panel, Cue, Stack and Update use separate on-demand `unic-desktop` processes. Helper owns global shortcuts, notifications, login registration, and the optional system tray. Cue and Stack run on demand and register their PIDs only with the local Audit Performance service while active. The Update role owns the independent update window. Desktop enables the native clipboard adapter in unicd on supported macOS, Windows and Linux sessions.
 `unicd` runs separately and owns Engine, history, configuration, networking, and Desktop update checks.
 The UI-free `unic` CLI and `unicd` live in [the service application](../service/README.md).
 See [headless architecture](../../docs/architecture/headless.md) and the [local service contract](../../docs/contracts/local-service-contract.md).
 
 ```text
 unic -----------+-- local socket -- unicd -- Engine / network / history
-unic-desktop --role helper -- adapter IPC --+
+unic-helper --role helper --- adapter IPC --+
      +-- clipboard observer / shortcut / notifications
 unic-desktop --role gui -------- local IPC -- unicd
 unic-desktop --quick-panel / --role quick-panel --+
@@ -16,7 +16,8 @@ unic-desktop --quick-panel / --role quick-panel --+
 
 | Path | Responsibility |
 |---|---|
-| `cmd/unic-desktop` | Launcher and independent tray, GUI and quick-panel processes |
+| `build` | Build the launcher, private Helper and pairing receipt together |
+| `cmd/unic-desktop` | Shared coordinator and role-specific entries for the two images |
 | `internal/desktopprocess` | Profile role locks, private activation IPC and OS peer executable verification |
 | `internal/board` | Native clipboard access |
 | `boardui` | Public native BoardUI controls and source-bound resources |
@@ -36,7 +37,7 @@ Run the development desktop from the repository root:
 make run-desktop
 ```
 
-The command rebuilds `unic`, `unicd` and `unic-desktop` in `dist/` and starts normal desktop mode.
+The command rebuilds `unic`, `unicd`, `unic-desktop`, `unic-helper` and `unic-desktop.roles` in `dist/` and starts normal desktop mode.
 Run it in a Windows desktop session to open the native Windows UI. Windows uses
 `tools/dev/run-desktop.ps1` and uses a short socket path in the Windows temporary directory.
 On macOS and Linux, `tools/dev/run-desktop.sh` uses a short socket path in `$TMPDIR`.
@@ -61,7 +62,7 @@ See the [live-data execution receipt](../../docs/exec/desktop-live-data.md) for 
 See [UI-DEMO.md](UI-DEMO.md) for the reference commit, scope, and repeatable acceptance steps.
 
 ```sh
-go build -o unic-desktop ./app/desktop/cmd/unic-desktop
+go run ./app/desktop/build -out .
 go build -o unic ./app/service/cmd/unic
 go build -o unicd ./app/service/cmd/unicd
 go test -race ./...

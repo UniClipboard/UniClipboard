@@ -56,11 +56,11 @@ All programs expose `--version --json` before configuration and host initializat
 
 ## Current implementation
 
-The product has three runtime programs and two development distributions.
+The product has four runtime programs and two development distributions.
 `unic` is a command-line client. `unicd` is the Engine owner and local service.
-`unic-desktop` runs separate Helper, GUI, Quick Panel, Cue, and Update roles from one executable. On Linux each role sets its process/thread name via `PR_SET_NAME` (`unic-helper`, `unic-gui`, `unic-panel`, `unic-cue`, or `unic-update`) without changing `/proc/<pid>/exe`. Helper owns the optional tray, shortcuts, and notification integration. The GUI, Quick Panel, Cue, and Update roles own their views. `unicd` runs independently and contains no UI toolkit.
+Desktop uses `unic-helper` for the resident role and `unic-desktop` for the launcher and on-demand GUI, Quick Panel, Cue, Stack and Update roles. On Linux each role sets its process/thread name via `PR_SET_NAME` (`unic-helper`, `unic-gui`, `unic-panel`, `unic-cue`, or `unic-update`) without changing `/proc/<pid>/exe`. Helper owns the optional tray, shortcuts, and notification integration. The GUI, Quick Panel, Cue, and Update roles own their views. `unicd` runs independently and contains no UI toolkit.
 The headless distribution includes `unic` and `unicd`.
-The desktop distribution includes those same binary files plus `unic-desktop`.
+The desktop distribution includes those same binary files plus `unic-desktop`, `unic-helper` and the signed pairing receipt.
 Both archives expose `uniclip` as an alias of `unic`.
 Production Desktop staging copies an accepted exact CLI pair into an application-private directory. Its format constructors and remaining release gates are described in [releases](releases.md#desktop-staging-and-package-definitions).
 On macOS/Linux, `uniclip` is a relative symbolic link to the sibling `unic` file; tar preserves the link.
@@ -76,7 +76,7 @@ for paired devices and shows the observation time for cached reminders.
 unic ------------------- local IPC -- unicd -- Engine / history / plugins / network
                                           +-- opt-in native clipboard adapter
                                           +-- Desktop update checks and selection
-unic-desktop --role helper -- local IPC --+
+unic-helper --role helper --- local IPC --+
       +-- shortcut / menu / notifications
 unic-desktop --role gui --- local IPC --+
 unic-desktop --role update -- local IPC -+

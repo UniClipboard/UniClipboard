@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"golang.design/x/clipboard"
+	"golang.org/x/image/tiff"
 
 	"github.com/uniclipboard/unic/internal/imagecapture"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -44,6 +45,7 @@ type check struct {
 	StoredMIME  string `json:"history_mime,omitempty"`
 	HistoryHash string `json:"history_sha256,omitempty"`
 	ExportHash  string `json:"export_sha256,omitempty"`
+	PasteHash   string `json:"clipboard_png_sha256,omitempty"`
 	Error       string `json:"error,omitempty"`
 }
 
@@ -110,13 +112,14 @@ func fixtures(root string) []fixture {
 		must(err)
 		return body
 	}
-	var pngBody, jpegBody bytes.Buffer
+	var pngBody, jpegBody, tiffBody bytes.Buffer
+	must(tiff.Encode(&tiffBody, image.NewNRGBA(image.Rect(0, 0, 2, 2)), nil))
 	must(png.Encode(&pngBody, image.NewNRGBA(image.Rect(0, 0, 2, 2))))
 	must(jpeg.Encode(&jpegBody, image.NewNRGBA(image.Rect(0, 0, 2, 2)), nil))
 	return []fixture{
 		{"png", "image/png", pngBody.Bytes(), false},
 		{"jpeg", "image/jpeg", jpegBody.Bytes(), false},
-		{"tiff", "image/tiff", []byte{'I', 'I', 42, 0, 8, 0, 0, 0, 0, 0}, false},
+		{"tiff", "image/tiff", tiffBody.Bytes(), false},
 		{"gif", "image/gif", read("animation.gif"), false},
 		{"webp", "image/webp", read("animation.webp"), false},
 		{"heic", "image/heic", read("still.heic"), false},
@@ -246,8 +249,8 @@ func waitOffer(mode, mime string) {
 
 func offerReady(mode, mime string) bool {
 	if mode == "x11" {
-		_, err := exec.Command("xclip", "-selection", "clipboard", "-out", "-target", "TARGETS").Output()
-		return err == nil
+		targets, err := exec.Command("xclip", "-selection", "clipboard", "-out", "-target", "TARGETS").Output()
+		return err == nil && slices.Contains(strings.Fields(string(targets)), mime)
 	}
 	formats, err := clipboard.Formats(context.Background())
 	if err != nil {
@@ -276,6 +279,14 @@ func verifyHistory(client *api.Client, root string, entry fixture, item check, c
 	item.Kind, item.StoredMIME = history.Kind, history.Parts[0].MIME
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	// Use the daemon's real adapter. Read PNG independently of the Engine
+	// and then verify that the original history representation is unchanged.
+	must(client.UseHistory(ctx, history.ID))
+	pasted, err := clipboard.Read(ctx, clipboard.FmtImage)
+	must(err)
+	_, err = png.Decode(bytes.NewReader(pasted))
+	must(err)
+	item.PasteHash = hash(pasted)
 	part, err := client.HistoryContent(ctx, history.ID, 0)
 	must(err)
 	stored, err := io.ReadAll(part.ReadCloser)

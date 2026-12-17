@@ -99,7 +99,7 @@ Individual signal switches support hot reload. See [Diagnostics and Logs](./diag
 
 ### `[sync.lan_direct]`
 
-`enabled` defaults to `true`. Both peers must support [LAN Direct](../core-features/sync). A custom outbound policy can select LAN Direct even when this switch is off.
+`enabled` defaults to `true`. Both peers must support [LAN Direct](../core-features/sync). A custom outbound policy can select LAN Direct even when this switch is off. Both peers must grant LAN Direct access. Enabling the feature alone grants no permission.
 
 ### `[sync.transport_policy]`
 

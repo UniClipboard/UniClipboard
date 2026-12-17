@@ -55,7 +55,7 @@ unic pair 123456
 unic device approve
 ```
 
-非交互环境（脚本或 `--json`）仍支持 `unic device list` 配合 `unic device approve <id> '<对方设备上显示的指纹>'`。
+非交互环境（脚本或 `--json`）仍支持 `unic device list` 配合 `unic device approve <id> '<对方设备上显示的指纹>'`。 若列表显示 `lan:<request>`，请使用该请求编号。首次配对时，在两端核对完整指纹，再运行 `unic device approve lan:<request> lan FINGERPRINT`。成功仅表示本机已提交。
 
 </Step>
 </Steps>

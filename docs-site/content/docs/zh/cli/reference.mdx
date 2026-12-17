@@ -103,8 +103,8 @@ unic recv dismiss ID
 | `add` | `add [CODE\|ADDRESS] [--backend INSTANCE]` | 不带参数时显示配对码并保持服务一段有限时间；带参数时向对方发起配对并等待批准 |
 | `addr` | `addr [--backend INSTANCE]` | 打印本机地址。**地址是秘密**，不要公开 |
 | `list` | `list [--refresh] [--json]` | 列出已配对与待批准的设备。`--refresh` 先检测连接。`--json` 包含路径绑定 ID、修订号和连接状态。 文本和 JSON 输出中的同步兼容性信息与 [status](#status) 一致。 |
-| `approve` | `approve ID FINGERPRINT` | 核对对方设备显示的指纹后批准 |
-| `reject` | `reject ID` | 拒绝等待中的设备 |
+| `approve` | `approve ID FINGERPRINT` / `approve lan:<request> SCOPE [FINGERPRINT]` | 首次配对必须提供已核对的完整指纹。局域网请求可按可用范围选择 `lan`（局域网直连）、`tailcat`（跨网络同步）或 `both`（两者）。 |
+| `reject` | `reject ID` / `reject lan:<request>` | 设备编号用于拒绝待批准设备。请求编号仅拒绝本次请求，或在等待对方时取消请求。 |
 | `remove` | `remove ID` | 忘记设备并撤销其全部路径 |
 | `backends` | `backends` | 列出同步后端实例及其状态 |
 | `path` | `path pause\|resume\|remove BINDING_ID REVISION` | 操作单条设备—后端路径 |

@@ -256,37 +256,55 @@ function Invoke-PaintPaste {
             $result.stage = "keys"
             [Windows.Forms.SendKeys]::SendWait($key)
         }
+        # Paint can replace the canvas while saving. Wait for two matching
+        # nonblank reads before exporting, without holding a GDI+ file lock.
         $result.stage = "save"
-        $deadline = [DateTime]::UtcNow.AddSeconds(15)
+        $deadline = [DateTime]::UtcNow.AddSeconds(30)
+        $previous = $null
+        $stable = $false
         do {
-            Start-Sleep -Milliseconds 200
+            Start-Sleep -Milliseconds 300
             try {
                 $hash = Get-FileSha256 $file
-                if ($hash -eq $blank) { continue }
-                $saved = [Drawing.Image]::FromFile($file)
-                $saved.Dispose()
-                Copy-Item -LiteralPath $file -Destination $PaintOut
-                if ((Get-FileSha256 $PaintOut) -eq $hash) {
-                    $result.saved_sha256 = $hash
+                if ($hash -and $hash -ne $blank -and $hash -eq $previous) {
+                    $stable = $true
                     break
                 }
-            } catch [System.IO.IOException] { continue }
+                $previous = $hash
+            } catch {
+                if ($_.Exception.GetBaseException() -isnot [System.IO.IOException] -and
+                    $_.CategoryInfo.Category -ne "ObjectNotFound") { throw }
+                $previous = $null
+            }
         } while ([DateTime]::UtcNow -lt $deadline)
-        if (-not $result.saved_sha256) { throw "Paint did not save" }
+        if (-not $stable) { throw "Paint did not save" }
+        $result.stage = "export"
+        Copy-Item -LiteralPath $file -Destination $PaintOut
+        if ((Get-FileSha256 $PaintOut) -ne $hash) { throw "Paint export changed" }
+        $result.saved_sha256 = $hash
         $result.stage = "complete"
         $result.ok = $true
     } catch {
         $result.ok = $false
+        $result.failure_type = $_.Exception.GetBaseException().GetType().Name
+        $result.failure_line = $_.InvocationInfo.ScriptLineNumber
     } finally {
         if ($paint -and -not $paint.HasExited -and $paint.MainWindowTitle.Contains($name)) {
             [void]$paint.CloseMainWindow()
-            if (-not $paint.WaitForExit(5000)) {
+            # The packaged app may remain resident after its window closes.
+            $deadline = [DateTime]::UtcNow.AddSeconds(15)
+            do {
+                Start-Sleep -Milliseconds 250
+                $paint.Refresh()
+                $result.closed = $paint.HasExited -or $paint.MainWindowHandle -eq 0
+            } while (-not $result.closed -and [DateTime]::UtcNow -lt $deadline)
+            if (-not $result.closed) {
                 if ($result.ok) { $result.stage = "cleanup" }
                 $result.closed = $false
                 $result.ok = $false
             }
         }
-        if ($file -and (Test-Path -LiteralPath $file) -and (!$paint -or $paint.HasExited)) {
+        if ($file -and $result.ok -and $result.closed -and (Test-Path -LiteralPath $file)) {
             Remove-Item -LiteralPath $file
         }
     }

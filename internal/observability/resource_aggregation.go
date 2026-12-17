@@ -54,6 +54,7 @@ type probeCounts struct {
 type probeRun struct {
 	last                string
 	prompt              int64
+	promptOutstanding   bool
 	unsupported, errors probeCounts
 }
 
@@ -131,10 +132,13 @@ func (windows *desktopWindows) statuses(flush bool) metricdata.Sum[int64] {
 				counts.start = now
 			}
 		}
+		if run.prompt > 0 && windows.temporality == metricdata.CumulativeTemporality {
+			run.promptOutstanding = true
+		}
 		if flush || windows.minute == 0 {
 			run.prompt = run.unsupported.pending
 		}
-		if flush || windows.minute == 0 || run.prompt > 0 {
+		if flush || windows.minute == 0 || run.prompt > 0 || run.promptOutstanding {
 			emit("unsupported", &run.unsupported, run.prompt)
 		}
 		emit("error", &run.errors, run.errors.pending)
@@ -186,6 +190,9 @@ func (windows *desktopWindows) finishExport(success bool) {
 	}
 	clear(windows.collected)
 	for _, run := range windows.probes {
+		if success {
+			run.promptOutstanding = false
+		}
 		for _, counts := range []*probeCounts{&run.unsupported, &run.errors} {
 			if counts.collected {
 				counts.undelivered = !success

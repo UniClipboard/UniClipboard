@@ -290,6 +290,39 @@ func TestResourceReplayShutdown(testingT *testing.T) {
 	}
 }
 
+func TestResourceReplayFailedNotification(testingT *testing.T) {
+	server, bodies := replayReceiver(testingT, 1)
+	defer server.Close()
+	worker := replayWorker(testingT, server, false)
+	defer worker.stop(false, context.Background())
+	for range 60 {
+		worker.recordResource(ResourceSample{ProcessRole: "gui", WakeupsProbeStatus: "unsupported"})
+		worker.record(metricRecord{remoteApplication: true})
+		worker.exportMetrics(worker.ctx, false)
+	}
+	if len(bodies) != 60 || worker.c.states[2].Failures != 1 {
+		testingT.Fatalf("requests=%d failures=%d", len(bodies), worker.c.states[2].Failures)
+	}
+	for minute := 1; minute <= 60; minute++ {
+		var batch collector.ExportMetricsServiceRequest
+		if err := proto.Unmarshal(<-bodies, &batch); err != nil {
+			testingT.Fatal(err)
+		}
+		var got []int64
+		for _, instrument := range batch.ResourceMetrics[0].ScopeMetrics[0].Metrics {
+			if instrument.Name == "unic.resource.probe_status" {
+				for _, point := range instrument.GetSum().DataPoints {
+					got = append(got, point.GetAsInt())
+				}
+			}
+		}
+		want := map[int][]int64{1: {1}, 2: {1}, 60: {60}}[minute]
+		if !slices.Equal(got, want) {
+			testingT.Errorf("minute %d got %v, want %v", minute, got, want)
+		}
+	}
+}
+
 func TestResourceReplayFailedInactiveSeries(testingT *testing.T) {
 	for _, mode := range []string{"delta", "cumulative"} {
 		testingT.Run(mode, func(testingT *testing.T) {

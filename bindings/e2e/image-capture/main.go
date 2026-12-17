@@ -15,6 +15,8 @@ import (
 	"os"
 	"path/filepath"
 
+	"golang.org/x/image/tiff"
+
 	"github.com/uniclipboard/unic/bindings/mobile"
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
@@ -79,7 +81,9 @@ func imageBytes(mime string) []byte {
 			panic(err)
 		}
 	case "image/tiff":
-		return []byte{'I', 'I', 42, 0, 8, 0, 0, 0, 0, 0}
+		if err := tiff.Encode(&out, imageData, nil); err != nil {
+			panic(err)
+		}
 	case "image/gif", "image/webp", "image/heic", "image/heif":
 		files := map[string]string{
 			"image/gif":  "animation.gif",
@@ -103,6 +107,46 @@ func errorCode(err error) string {
 		panic(parseErr)
 	}
 	return code.Code
+}
+
+// Exercise the same history ticket and file boundary as the two mobile hosts.
+// No system clipboard is involved, so close the ticket without claiming a write.
+func render(m *mobile.Engine, id, mime, root string) string {
+	raw := must(m.BeginApplyHistory(id, "fixture", "1", true))
+	ticket := decode[struct {
+		Token  string `json:"token"`
+		Lease  string `json:"lease_id"`
+		Derive bool   `json:"derive_png"`
+	}](raw)
+	require(ticket.Derive == (mime != "image/png"), "unexpected PNG derivation decision")
+	dest := filepath.Join(root, filepath.Base(mime)+".png")
+	status := "native"
+	if ticket.Derive {
+		err := m.DeriveClipboardPNG(raw, dest)
+		if mime == "broken-tiff" {
+			// The capture fixture has a TIFF signature but no decodable image.
+			require(errorCode(err) == "unsupported", "broken TIFF must not produce a PNG")
+			_, statErr := os.Stat(dest)
+			require(os.IsNotExist(statErr), "failed render published a file")
+			status = "unsupported"
+		} else {
+			if err != nil {
+				panic(err)
+			}
+			data := must(os.ReadFile(dest))
+			_ = must(png.Decode(bytes.NewReader(data)))
+			sum := sha256.Sum256(data)
+			status = hex.EncodeToString(sum[:])
+		}
+	}
+	if err := m.ReportApplyResult(encode(map[string]string{"token": ticket.Token, "outcome": "failed", "error_code": "unavailable"})); err != nil {
+		panic(err)
+	}
+	if err := m.ReleaseContent(ticket.Lease); err != nil {
+		panic(err)
+	}
+	require(m.DeriveClipboardPNG(raw, dest+".expired") != nil, "released ticket allowed export")
+	return status
 }
 
 func main() {
@@ -141,18 +185,33 @@ func main() {
 	}))))
 	require(unsupported.Action == "reject" && unsupported.Code == "unsupported", "HEIC-only offer must not become PNG")
 
+	if err := m.UpdateHostCapabilities(encode(engineapi.HostCapabilities{
+		Apply: engineapi.AbilityAvailable, Observe: engineapi.AbilityAvailable,
+		WriteFormats: []string{"image/png"}, ReadFormats: []string{"image/png"},
+	})); err != nil {
+		panic(err)
+	}
+	_ = must(m.ObserveClipboard(`{"epoch":"fixture","sequence":"1","mode":"baseline"}`))
+	renders := map[string]string{}
 	hashes := map[string]string{}
-	for _, mime := range []string{"image/png", "image/jpeg", "image/tiff", "image/gif", "image/webp", "image/heic", "image/heif"} {
-		original := imageBytes(mime)
+	for _, key := range []string{"image/png", "image/jpeg", "image/tiff", "image/gif", "image/webp", "image/heic", "image/heif", "broken-tiff"} {
+		mime := key
+		var original []byte
+		if key == "broken-tiff" {
+			mime = "image/tiff"
+			original = []byte{'I', 'I', 42, 0, 8, 0, 0, 0, 0, 0}
+		} else {
+			original = imageBytes(mime)
+		}
 		length := int64(len(original))
 		if mime == "image/jpeg" {
 			length = -1 // unknown provider length
 		}
-		handle := decode[engineapi.ContentHandle](must(m.ImportRepresentationSource(mime, "fixture-"+mime, 0, source{original, length})))
+		handle := decode[engineapi.ContentHandle](must(m.ImportRepresentationSource(mime, "fixture-"+key, 0, source{original, length})))
 		require(len(handle.Content.Parts) == 1 && handle.Content.Parts[0].Kind == engineapi.PartRepresentation &&
 			handle.Content.Parts[0].MIME == mime, "source must remain an image representation")
 		result := decode[engine.SubmissionResult](must(m.CommitContent(nil, encode(map[string]any{
-			"request_id": "image-" + mime, "lease_id": handle.LeaseID, "local_only": true,
+			"request_id": "image-" + key, "lease_id": handle.LeaseID, "local_only": true,
 		}))))
 		require(result.HistoryID != "", "image must enter history")
 		if err := m.ReleaseContent(string(handle.LeaseID)); err != nil {
@@ -160,7 +219,8 @@ func main() {
 		}
 		item := decode[engineapi.HistoryItem](must(m.GetHistoryItem(string(result.HistoryID))))
 		require(item.Kind == engineapi.HistoryImage, "image history kind changed")
-		path := filepath.Join(root, "export-"+filepath.Base(mime))
+		renders[key] = render(m, string(result.HistoryID), key, root)
+		path := filepath.Join(root, "export-"+filepath.Base(key))
 		_, err := m.ExportHistoryPartToFile(string(result.HistoryID), "image/", path)
 		if err != nil {
 			panic(err)
@@ -168,7 +228,7 @@ func main() {
 		exported := must(os.ReadFile(path))
 		require(bytes.Equal(original, exported), "encoded image bytes changed")
 		hash := sha256.Sum256(exported)
-		hashes[mime] = hex.EncodeToString(hash[:])
+		hashes[key] = hex.EncodeToString(hash[:])
 	}
 	bad := imageBytes("image/png")
 	_, err := m.ImportRepresentationSource("image/jpeg", "bad", 0, source{bad, int64(len(bad))})
@@ -179,7 +239,7 @@ func main() {
 	require(errorCode(err) == "invalid_argument", "invalid HEIC container must be rejected")
 
 	output := struct {
-		SourceCommit string            `json:"source_commit"`
+		Rendering    map[string]string `json:"clipboard_png_sha256_or_status"`
 		Selection    string            `json:"selection"`
 		Kind         string            `json:"kind"`
 		Hashes       map[string]string `json:"sha256"`
@@ -187,7 +247,7 @@ func main() {
 		UnknownLimit string            `json:"unknown_length_limit"`
 		HEICDecision string            `json:"heic_only_with_legacy_host_formats"`
 		InvalidHEIC  string            `json:"invalid_heic"`
-	}{"75fc4f0559fad4aacc8bb1bf176651f81ed68db9", "image/jpeg@1", "image", hashes,
+	}{renders, "image/jpeg@1", "image", hashes,
 		"invalid_argument", "limit_exceeded", "unsupported", "invalid_argument"}
 	fmt.Println(encode(output))
 }

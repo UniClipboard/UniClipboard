@@ -2,7 +2,10 @@ package lan
 
 import (
 	"context"
+	"errors"
+	"net"
 	"net/netip"
+	"os"
 	"testing"
 	"time"
 
@@ -20,6 +23,9 @@ func (f hintFeed) Run(ctx context.Context, publish func(discovery.Event)) error 
 
 // Exercise independent source lifetimes around the same bilateral transfer.
 func discoverFixture(ctx context.Context, t *testing.T, a, b *approvalPeer, access landirect.PeerAccess) *landirect.PeerConn {
+	if os.Getenv("UNIC_MDNS_E2E") == "1" {
+		return browseFixture(ctx, t, a, b, access)
+	}
 	t.Helper()
 	addr := netip.MustParseAddrPort(b.endpoint.Addrs()[0])
 	network, stop := context.WithCancel(ctx)
@@ -76,4 +82,60 @@ func discoverFixture(ctx context.Context, t *testing.T, a, b *approvalPeer, acce
 	}
 	t.Log("sources=2 stale_dials=0 live_hints_after_setup=0")
 	return c
+}
+
+func browseFixture(ctx context.Context, t *testing.T, a, b *approvalPeer, access landirect.PeerAccess) *landirect.PeerConn {
+	t.Helper()
+	interfaces, err := net.Interfaces()
+	if err != nil {
+		t.Fatal("missing interfaces")
+	}
+	var loop *net.Interface
+	for i := range interfaces {
+		if interfaces[i].Flags&net.FlagLoopback != 0 {
+			loop = &interfaces[i]
+			break
+		}
+	}
+	if loop == nil {
+		t.Fatal("no isolated loopback")
+	}
+	run, stop := context.WithCancel(ctx)
+	defer stop()
+	start := func(p *approvalPeer) (*discovery.Link, *discovery.MDNS) {
+		addr := netip.MustParseAddrPort(p.endpoint.Addrs()[0])
+		l := discovery.New(run, netip.PrefixFrom(addr.Addr(), addr.Addr().BitLen()))
+		m := &discovery.MDNS{Interface: loop, Endpoint: addr, PairUntil: access.PairUntil, Authorized: len(access.Trusted) > 0}
+		done := make(chan error, 1)
+		go func() { done <- l.Run(run, m) }()
+		t.Cleanup(func() {
+			if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
+				t.Error("source stopped unexpectedly")
+			}
+		})
+		return l, m
+	}
+	left, lm := start(a)
+	right, rm := start(b)
+	deadline := time.After(5 * time.Second)
+	for {
+		x, y := left.Hints(), right.Hints()
+		if len(x) == 1 && len(y) == 1 {
+			if x[0].Handle != rm.Instance() || y[0].Handle != lm.Instance() {
+				t.Fatal("wrong anonymous instance")
+			}
+			c, e := x[0].Dial(ctx, a.endpoint, access)
+			if e != nil {
+				t.Fatal(e)
+			}
+			t.Log("mdns_loopback=true discovered=2")
+			return c
+		}
+		select {
+		case <-left.Changed():
+		case <-right.Changed():
+		case <-deadline:
+			t.Fatalf("discovery timeout left=%d right=%d", len(x), len(y))
+		}
+	}
 }

@@ -153,3 +153,9 @@ Canonical encoding vector (synthetic bytes, independent of key validity). In kno
 ### LAN readiness
 
 On mutual LAN selection, store the 32-byte authorization transcript digest in the LAN binding's private remote context. On each connection compute HMAC-SHA256 keyed by that identifier over `unic/lan/ready/v1` followed by NUL, the local ASCII role and the current transcript digest. Exchange the tags inside TLS. Verify the other role and recheck the local authorization generation and pause state before admitting a transfer. A single durable approval cannot complete readiness alone.
+
+### Isolated LAN discovery v1
+
+For the phase 4 isolated desktop path, browse PTR for `_uniclip._tcp.local.` on the selected IPv4 interface. Publish a complete PTR response with SRV, TXT and address records. Use separate random 128-bit hex labels for instance and host. Include only `v=1` and `p=1` (open pairing window) or `p=0` (paired-only). The endpoint and IP metadata remain visible. Never include a device name, stable identity, ticket or credential. Refresh within 120 seconds and withdraw with zero TTL. Replace both random labels on rotation or window close. Without an authorized binding or pairing window, stop discovery.
+
+A response is an untrusted local hint. Accept complete matching bundles only. Never resolve through external DNS. Never grant trust from a record, instance label or matching IP address. The deployed pairing and routing defaults remain unchanged.

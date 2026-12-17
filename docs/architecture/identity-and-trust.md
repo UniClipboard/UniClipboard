@@ -233,6 +233,10 @@ provider group context private and creates a channel after confirmation. An
 external backend resolves its private group to the local channel before
 transferring clipboard content. See the [sync backend contract](../contracts/sync-backend-contract.md#provider-pairing-and-group-resolution).
 
+### Private LAN recognition
+
+The isolated [recognition exchange](../../internal/landirect/recognition.go) accepts a bounded snapshot of trusted, enabled LAN relationships. The sender pads one offer to 64 tags. The matching tag selects an expected key for the signed proof. [Bilateral readiness](../contracts/identity-protocol.md#paired-only-recognition-v2) checks that the stored authorization context still matches. A failed match cannot initiate pairing. The existing deployed route remains separate.
+
 ### LAN session lifetime
 
 A scoped vote belongs to the active device and binding snapshot. On receipt of both selections, the device service stores only the mutually selected paths. The independent LAN path uses the authorization transcript as its private remote context. A reconnect verifies the peer key and readiness on a new TLS connection. Each approved clip stream rechecks the binding ID and combined trust revision. Pausing, removing or replacing the path invalidates the previous grant. Removing the independent LAN path does not tear down Relay. The isolated transport tests use explicit endpoint hints and the phase 2 SQLite receiver. Automatic discovery and production scheduling are separate work.

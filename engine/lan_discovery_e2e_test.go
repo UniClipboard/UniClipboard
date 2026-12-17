@@ -4,6 +4,7 @@ package engine_test
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/netip"
 	"os"
@@ -73,7 +74,9 @@ func TestLANSessionDiscoveryEndToEnd(t *testing.T) {
 	}
 	defer func() { _ = right.Close() }()
 	local := netip.MustParseAddrPort(left.Addrs()[0]).Addr()
-	link := discovery.New(ctx, netip.PrefixFrom(local, local.BitLen()))
+	network, revoke := context.WithCancel(ctx)
+	defer revoke()
+	link := discovery.New(network, netip.PrefixFrom(local, local.BitLen()))
 	frames := make(chan wire.LANEndpoint, 1)
 	source, withdraw := context.WithCancel(ctx)
 	defer withdraw()
@@ -144,5 +147,12 @@ func TestLANSessionDiscoveryEndToEnd(t *testing.T) {
 			t.Fatal("read after disconnect")
 		}
 	}
+	revoke()
+	_ = y.SetReadDeadline(time.Now().Add(time.Second))
+	var sentinel [1]byte
+	if _, err := y.Read(sentinel[:]); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatal("permission revocation left LAN open")
+	}
+	t.Log("network_revoked=true session_closed=true")
 	t.Log("tailcat_session=disconnected multicast=off source_hints=0 bidirectional_socket_probes=2")
 }

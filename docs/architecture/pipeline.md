@@ -302,7 +302,7 @@ See [desktop runtime](desktop-runtime.md) for host storage boundaries.
 
 ## LAN Direct
 
-The isolated LAN transport exercises [source-scoped observations](../../engine/internal/transport/lan/discovery/link.go) on one link generation at a time. A hint permits a bounded dial from that local address only. Withdrawal and expiry prevent new selection without closing an authenticated session. Proof must satisfy every active expected identity for the endpoint. The deployed route selection below remains unchanged.
+The isolated LAN transport exercises [source-scoped observations](../../engine/internal/transport/lan/discovery/link.go) on one link generation at a time. A hint permits a bounded dial from that local address only. Withdrawal and expiry prevent new selection without closing an authenticated session. Proof must satisfy every active expected identity for the endpoint. The link bounds background reconnect work to one scan and two attempts per second with a two-attempt burst. Retiring the link closes its dialed sockets. The deployed route selection below remains unchanged.
 
 The independent [LAN identity endpoint](../contracts/identity-protocol.md#independent-lan-identity-v1) reuses the bounded control sockets. It exchanges Engine proofs on a separate ALPN before handing a connection to approval logic. Changing a selection in the approval UI grants no access. The [scoped LAN decision](../contracts/device-contract.md#scoped-lan-approval) must be confirmed locally and match the peer’s grant before the LAN path can carry data. This endpoint does not start automatically or change the released route.
 

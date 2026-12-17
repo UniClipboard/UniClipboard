@@ -31,7 +31,7 @@ func discoverFixture(ctx context.Context, t *testing.T, a, b *approvalPeer, acce
 	addr := netip.MustParseAddrPort(b.endpoint.Addrs()[0])
 	network, stop := context.WithCancel(ctx)
 	defer stop()
-	link := discovery.New(network, netip.PrefixFrom(addr.Addr(), addr.Addr().BitLen()))
+	link := discovery.New(ctx, netip.PrefixFrom(addr.Addr(), addr.Addr().BitLen()))
 	start := func() func(discovery.Event) {
 		f := make(hintFeed, 1)
 		done := make(chan struct{})
@@ -105,7 +105,7 @@ func browseFixture(ctx context.Context, t *testing.T, a, b *approvalPeer, access
 	defer stop()
 	start := func(p *approvalPeer) (*discovery.Link, *discovery.MDNS) {
 		addr := netip.MustParseAddrPort(p.endpoint.Addrs()[0])
-		l := discovery.New(run, netip.PrefixFrom(addr.Addr(), addr.Addr().BitLen()))
+		l := discovery.New(ctx, netip.PrefixFrom(addr.Addr(), addr.Addr().BitLen()))
 		m := &discovery.MDNS{Interface: loop, Endpoint: addr, PairUntil: access.PairUntil, Authorized: len(access.Trusted)+len(access.Recognize) > 0}
 		done := make(chan error, 1)
 		go func() { done <- l.Run(run, m) }()
@@ -138,6 +138,11 @@ func browseFixture(ctx context.Context, t *testing.T, a, b *approvalPeer, access
 					t.Fatal("unrelated grant recognized")
 				}
 				t.Log("cold_start=true wrong_grant=blocked preselected_keys=0")
+				c, e := left.Reconnect(ctx, a.endpoint, access)
+				if e != nil {
+					t.Fatal(e)
+				}
+				return c
 			}
 			c, e := x[0].Dial(ctx, a.endpoint, access)
 			if e != nil {

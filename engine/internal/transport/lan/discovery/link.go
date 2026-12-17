@@ -5,10 +5,13 @@ package discovery
 import (
 	"context"
 	"fmt"
+	"net"
 	"net/netip"
 	"strconv"
 	"sync"
 	"time"
+
+	"golang.org/x/time/rate"
 
 	"github.com/uniclipboard/unic/internal/identity"
 	"github.com/uniclipboard/unic/internal/landirect"
@@ -48,17 +51,19 @@ type observation struct {
 // Link uses a bounded observation table. Expiry is checked on every read and
 // write, without a goroutine or timer per observation.
 type Link struct {
-	ctx     context.Context
-	prefix  netip.Prefix
-	mu      sync.Mutex
-	next    uint64
-	hints   map[key]observation
-	busy    map[netip.AddrPort]bool
-	changed chan struct{}
+	attempts *rate.Limiter
+	scanning bool
+	ctx      context.Context
+	prefix   netip.Prefix
+	mu       sync.Mutex
+	next     uint64
+	hints    map[key]observation
+	busy     map[netip.AddrPort]bool
+	changed  chan struct{}
 }
 
 func New(ctx context.Context, prefix netip.Prefix) *Link {
-	return &Link{ctx: ctx, prefix: prefix, hints: make(map[key]observation), busy: make(map[netip.AddrPort]bool), changed: make(chan struct{}, 1)}
+	return &Link{attempts: rate.NewLimiter(2, 2), ctx: ctx, prefix: prefix, hints: make(map[key]observation), busy: make(map[netip.AddrPort]bool), changed: make(chan struct{}, 1)}
 }
 
 func (l *Link) Changed() <-chan struct{} { return l.changed }
@@ -229,6 +234,8 @@ func (h Hint) Dial(ctx context.Context, ep *landirect.PeerEndpoint, access landi
 		_ = c.Close()
 		return nil, landirect.ErrUnreachable
 	}
+	raw := c.Conn
+	c.Conn = &scopedConn{raw, context.AfterFunc(l.ctx, func() { _ = raw.Close() })}
 	return c, nil
 }
 
@@ -240,4 +247,68 @@ func (h Hint) matches(c *landirect.PeerConn) bool {
 		}
 	}
 	return true
+}
+
+// Source cancellation only retracts addresses. Canceling the link itself
+// (permission revoked, suspend or interface replacement) also closes sockets.
+type scopedConn struct {
+	net.Conn
+	detach func() bool
+}
+
+func (c *scopedConn) Close() error {
+	c.detach()
+	return c.Conn.Close()
+}
+
+// Reconnect scans only the current authorized generation. One worker consumes
+// coalesced source updates. A failed anonymous observation is not retried on
+// every refresh. A new handle, address or generation can trigger a fresh proof.
+func (l *Link) Reconnect(ctx context.Context, ep *landirect.PeerEndpoint, access landirect.PeerAccess) (*landirect.PeerConn, error) {
+	if len(access.Recognize) == 0 || len(access.Trusted) != 0 || !access.PairUntil.IsZero() {
+		return nil, landirect.ErrUnreachable
+	}
+	l.mu.Lock()
+	if l.scanning {
+		l.mu.Unlock()
+		return nil, landirect.ErrUnreachable
+	}
+	l.scanning = true
+	l.mu.Unlock()
+	defer func() { l.mu.Lock(); l.scanning = false; l.mu.Unlock() }()
+	run, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stop := context.AfterFunc(l.ctx, cancel)
+	defer stop()
+	failed := make(map[uint64]time.Time)
+	for run.Err() == nil {
+		now := time.Now()
+		for k, until := range failed {
+			if !until.After(now) {
+				delete(failed, k)
+			}
+		}
+		for _, h := range l.Hints() {
+			if failed[h.serial].After(now) {
+				continue
+			}
+			if l.attempts.Wait(run) != nil {
+				return nil, landirect.ErrUnreachable
+			}
+			c, err := h.Dial(run, ep, access)
+			if err == nil {
+				return c, nil
+			}
+			if len(failed) >= maxObservations {
+				return nil, landirect.ErrUnreachable
+			}
+			failed[h.serial] = h.Expires
+		}
+		select {
+		case <-run.Done():
+			return nil, run.Err()
+		case <-l.changed:
+		}
+	}
+	return nil, run.Err()
 }

@@ -64,19 +64,27 @@ type Binding struct {
 // Peers supplies current device and policy decisions. Trusted must not take
 // the host publication lock: it also runs during candidate replacement.
 type Peers interface {
+	trustSource
 	Sessions() map[string]string
 	Introduction(peer, session string, revision uint64) string
-	Trusted(peer string) (Binding, bool)
 	FilePolicy(peer string, inbound bool) Failure
 }
 
 // Receiver keeps clipboard admission, durable proofs and file publication
 // in the host. Only the transport sees addresses, keys or tokens.
 type Receiver interface {
-	OpenClip(context.Context, *Conn, rpc.Clip) (rpc.ReceiveGrant, error)
-	Receive(context.Context, string, plugin.ReceiveParts) (string, error)
+	clipReceiver
 	ClipReceived(peer, transfer, view string) bool
 	File(peer, transfer string) Inbox
+}
+
+type trustSource interface {
+	Trusted(peer string) (Binding, bool)
+}
+
+type clipReceiver interface {
+	OpenClip(context.Context, *Conn, rpc.Clip) (rpc.ReceiveGrant, error)
+	Receive(context.Context, string, plugin.ReceiveParts) (string, error)
 }
 
 // Admit takes one slot in the runtime worker group. Its cancellation
@@ -84,22 +92,29 @@ type Receiver interface {
 type Admit func(context.Context) (context.Context, context.CancelFunc)
 
 type Transport struct {
+	connections
 	Bridge
 	endpoints endpointBridge
 	peers     Peers
 	receiver  Receiver
 	admit     Admit
 	workers   *sync.WaitGroup
+	files     transfers
+}
 
+// connections owns one listener generation and the authenticated exchanges
+// attached to it. File transfers and backend introductions belong to Transport.
+type connections struct {
+	trust      trustSource
 	mu         sync.Mutex
 	listener   *Listener
 	candidates map[string]candidate
 	conns      map[*Conn]struct{}
-	files      transfers
 }
 
 func New(bridge Bridge, peers Peers, receiver Receiver, admit Admit, workers *sync.WaitGroup) *Transport {
 	t := &Transport{Bridge: bridge, peers: peers, receiver: receiver, admit: admit, workers: workers}
+	t.trust = peers
 	t.files.outgoing = make(map[string]*upload)
 	bridge.SetLANDirectHandler(func(peer, session string, frame wire.LANControl) {
 		t.handle(link{peer: peer, session: session}, frame)

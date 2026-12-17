@@ -14,9 +14,21 @@ import (
 
 // NewLANWireStream preserves one buffered reader from the first control frame
 // through the clip body. Only the body applies a per-I/O idle timeout.
-func NewLANWireStream(conn net.Conn) (net.Conn, *wire.Conn) {
-	stream := &DeadlineConn{Conn: conn}
-	return stream, wire.NewConn(stream)
+func NewLANWireStream(conn net.Conn, protocol wire.LANProtocol) *LANStream {
+	if protocol != wire.LANClipProtocol && protocol != wire.LANControlProtocol {
+		return nil
+	}
+	stream := &LANStream{protocol: protocol}
+	stream.Conn = conn
+	stream.Wire = wire.NewConn(stream)
+	return stream
+}
+
+// LANStream keeps the endpoint protocol fixed for both directions.
+type LANStream struct {
+	Wire *wire.Conn
+	DeadlineConn
+	protocol wire.LANProtocol
 }
 
 type lanClipAck struct {
@@ -41,11 +53,7 @@ func readLANClipAck(w *wire.Conn, id string) lanClipAck {
 
 // SendLANClip sends one clip over an already authorized local stream. Neither
 // the offer nor its body is repeated on this stream or another transport.
-func SendLANClip(ctx context.Context, conn net.Conn, w *wire.Conn, msg rpc.Send, src plugin.SendSource, waitGrant bool) (rpc.SendResult, error) {
-	stream, ok := conn.(*DeadlineConn)
-	if !ok {
-		return rpc.SendResult{}, rpc.NewError(rpc.CodeInvalidArgument)
-	}
+func (stream *LANStream) SendLANClip(ctx context.Context, msg rpc.Send, src plugin.SendSource) (rpc.SendResult, error) {
 	// This stream has already been authenticated by the LAN coordinator.
 	// Its authorization does not use a Tailcat session token.
 	if err := msg.Clip.Validate(); err != nil {
@@ -63,7 +71,7 @@ func SendLANClip(ctx context.Context, conn net.Conn, w *wire.Conn, msg rpc.Send,
 	if ctx.Err() != nil {
 		return rpc.SendResult{}, ControlWriteError(ctx)
 	}
-	return sendLANClipBody(ctx, stream, w, msg.Clip, parts, src, grant.GrantID, waitGrant)
+	return stream.sendLANClipBody(ctx, msg.Clip, parts, src, grant.GrantID)
 }
 
 // Only the experimental ALPN exchanges clip_ready. Reject a stale grant,
@@ -96,12 +104,13 @@ func requestGrant(ctx context.Context, stream net.Conn, w *wire.Conn, c rpc.Clip
 	return rpc.SendResult{}, ErrProtocol
 }
 
-func sendLANClipBody(ctx context.Context, stream *DeadlineConn, w *wire.Conn, c rpc.Clip, parts *wireSendParts, src plugin.SendSource, grantID string, waitGrant bool) (rpc.SendResult, error) {
+func (stream *LANStream) sendLANClipBody(ctx context.Context, c rpc.Clip, parts *wireSendParts, src plugin.SendSource, grantID string) (rpc.SendResult, error) {
+	w := stream.Wire
 	interrupt := func() { _ = stream.Close() }
 	stop := context.AfterFunc(ctx, interrupt)
 	defer stop()
 	ackTimeout := DefaultAckTimeout
-	if waitGrant {
+	if stream.protocol == wire.LANClipProtocol {
 		result, err := requestGrant(ctx, stream, w, c, parts.Parts)
 		if err != nil || result.ReceiptStage != "" {
 			return result, err
@@ -124,7 +133,7 @@ func sendLANClipBody(ctx context.Context, stream *DeadlineConn, w *wire.Conn, c 
 	progress := wire.BodyObservation{OnProgress: SendProgress(ctx, src, grantID, size)}
 	stream.WritingBody = true
 	var writeErr error
-	if waitGrant {
+	if stream.protocol == wire.LANClipProtocol {
 		writeErr = w.WriteFramedBody(writeCtx, parts.Parts, &progress)
 	} else {
 		writeErr = w.SendClipFramed(writeCtx, Header(c), parts.Parts, &progress)
@@ -158,11 +167,8 @@ func sendLANClipBody(ctx context.Context, stream *DeadlineConn, w *wire.Conn, c 
 
 // ReceiveLANClip admits and receives one framed clip on a verified local
 // stream. The Engine owns the peer binding, policy, commit and deduplication.
-func ReceiveLANClip(ctx context.Context, conn net.Conn, w *wire.Conn, raw []byte, requireGrant bool, open func(context.Context, rpc.Clip) (rpc.ReceiveGrant, error), receive func(context.Context, string, plugin.ReceiveParts) (string, error)) error {
-	stream, ok := conn.(*DeadlineConn)
-	if !ok {
-		return rpc.NewError(rpc.CodeInvalidArgument)
-	}
+func (stream *LANStream) ReceiveLANClip(ctx context.Context, raw []byte, open func(context.Context, rpc.Clip) (rpc.ReceiveGrant, error), receive func(context.Context, string, plugin.ReceiveParts) (string, error)) error {
+	w := stream.Wire
 	var m wire.Clip
 	if json.Unmarshal(raw, &m) != nil || m.T != "clip" || !m.Framed || m.Hedged || m.Validate() != nil {
 		return ErrProtocol
@@ -184,7 +190,7 @@ func ReceiveLANClip(ctx context.Context, conn net.Conn, w *wire.Conn, raw []byte
 		}
 		return discardLANClip(ctx, stream, w, parts, ack)
 	}
-	if requireGrant {
+	if stream.protocol == wire.LANClipProtocol {
 		if err := writeLANClipAck(ctx, stream, w, wire.ClipAck{T: "clip_ready", ID: m.ID}); err != nil {
 			return err
 		}

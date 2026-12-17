@@ -19,15 +19,15 @@ func (c candidate) sameCredential(other candidate) bool {
 	return c.CertFP == other.CertFP && c.Binding == other.Binding
 }
 
-func (t *Transport) authorized(peer string, c candidate) bool {
+func (t *connections) authorized(peer string, c candidate) bool {
 	return t.authorizationFailure(peer, c) == ""
 }
 
-func (t *Transport) authorizationFailure(peer string, c candidate) string {
+func (t *connections) authorizationFailure(peer string, c candidate) string {
 	if c.ExpiresAtMS <= time.Now().UnixMilli() {
 		return "candidate_expired"
 	}
-	current, ok := t.peers.Trusted(peer)
+	current, ok := t.trust.Trusted(peer)
 	if !ok || current != c.Binding {
 		return "not_authorized"
 	}
@@ -102,7 +102,7 @@ func (t *Transport) startListener() {
 	t.workers.Go(func() { t.serveIntroductions(rt) })
 }
 
-func (t *Transport) stopListener() {
+func (t *connections) stopListener() {
 	if rt := t.listener; rt != nil {
 		t.listener = nil
 		rt.cancel()
@@ -217,7 +217,7 @@ func (t *Transport) install(rt *Listener, peer string, x exchange) bool {
 	return true
 }
 
-func (t *Transport) resolvePin(rt *Listener, pin string) (string, candidate, bool) {
+func (t *connections) resolvePin(rt *Listener, pin string) (string, candidate, bool) {
 	t.mu.Lock()
 	if t.listener != rt {
 		t.mu.Unlock()
@@ -258,7 +258,7 @@ func (t *Transport) CanSendClip() bool {
 	return t.listener != nil
 }
 
-func (t *Transport) route(peer string) (*Listener, candidate, string) {
+func (t *connections) route(peer string) (*Listener, candidate, string) {
 	t.mu.Lock()
 	rt, c := t.listener, t.candidates[peer]
 	t.mu.Unlock()

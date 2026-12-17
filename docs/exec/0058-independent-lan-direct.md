@@ -29,10 +29,15 @@ Compare cold and warm setup, verified delivery latency, fallback counts, idle wa
 
 **Acceptance**
 
-- [ ] Block WAN and Relay. Run with Tailcat absent and again with it disabled. Confirm zero Tailcat startup, introduction or external service requests.
-- [ ] With fixed local hints, send distinct text in each direction through one authenticated connection. Require one committed item and one matching receipt per send. Verify both choices of initiator.
-- [ ] Reject wrong identity, off-subnet hints and unauthorized requests before body admission. Verify zero commits. Cancel mid-stream and repeat start/stop. Return listeners, streams and workers to baseline.
-- [ ] Compare setup cost and concurrent text delivery during a large body. Record the framing decision, cancellation behavior and resource limits. Keep fixture-only provisioning out of public APIs.
+- [x] Block WAN and Relay. Run with Tailcat absent and again with it disabled. Confirm zero Tailcat startup, introduction or external service requests.
+- [x] With fixed local hints, send distinct text in each direction through one authenticated connection. Require one committed item and one matching receipt per send. Verify both choices of initiator.
+- [x] Reject wrong identity, off-subnet hints and unauthorized requests before body admission. Verify zero commits. Cancel mid-stream and repeat start/stop. Return listeners, streams and workers to baseline.
+- [x] Compare setup cost and concurrent text delivery during a large body. Record the framing decision, cancellation behavior and resource limits. Keep fixture-only provisioning out of public APIs.
+- [x] Limit the independent runtime to listener, trust, clip exchange and worker state. Exercise generation cancellation and explicit stop without a backend or file host.
+- [x] Bind framing once from the authenticated endpoint protocol. Reject mixed ALPN and verify the released clipboard path separately.
+- [x] Preserve bounded route, dial and bind reasons. Verify negative paths without logging peer details or issuing diagnostic dials.
+
+**Acceptance evidence.** [Issue #3316](https://github.com/UniClipboard/UniClipboard/issues/3316) tracks the replay kit and measurements for [PR #3322](https://github.com/UniClipboard/UniClipboard/pull/3322). On macOS arm64, the race builds without Tailcat and with Tailcat disabled each completed 30 sessions across both initiators. Every session produced five matching text receipts and SQLite commits, one denial before a body read and one cancellation. Active streams, sockets and workers returned to baseline. The process observer counted exactly the four expected local connection attempts per session and no denied attempts or datagram sends. A separate blocked-network control detected one denied attempt. These results cover the isolated transport and the released CLI regression. Native application and automatic pairing are outside this phase.
 
 **Protocol review and replay.** The released control path consumes one socket per clip. The sender owns its receipt reader and closes the stream on cancellation. Reusing that reader for two simultaneous offers would race receipt and body reads. HTTP/2 request streams in the current file client originate on the client side. The isolated prototype uses smux v1.5.63 protocol 2 to give each side independent streams over a single pinned TLS 1.3 connection. Each stream carries the existing validated header and 64 KiB body frames. An ID-matched readiness response precedes body transmission. The ordinary final acknowledgement still follows commit. The separate experimental ALPN prevents negotiation with released control peers. This experiment grants no rollout approval.
 
@@ -49,9 +54,12 @@ go test -race -c -tags sqlite_fts5 -o "$out/absent" ./engine/internal/transport/
 go test -race -c -tags sqlite_fts5,unic_e2e -o "$out/disabled" ./engine/internal/transport/lan
 sandbox-exec -p "$policy" "$out/absent" -test.run '^TestIndependentLAN$' -test.v -test.count=3 -test.timeout=60s > "$out/absent.log"
 sandbox-exec -p "$policy" "$out/disabled" -test.run '^TestIndependentLANDisabled$' -test.v -test.count=3 -test.timeout=60s > "$out/disabled.log"
+sandbox-exec -p "$policy" "$out/absent" -test.run '^TestIndependentLANRevocation$' -test.v -test.count=3 -test.timeout=60s > "$out/revocation.log"
 git rev-parse HEAD > "$out/base"
 (cd "$out" && shasum -a 256 absent disabled *.log base > SHA256SUMS && shasum -a 256 -c SHA256SUMS)
 ```
+
+For the legacy protocol control, run `UNIC_E2E=1 UNIC_LAN_E2E=1 go test -count=1 -timeout 240s ./e2e/cli -run '^TestLANDirectClipboardCutover$' -v` outside the fixture sandbox. The independent test makes four local TCP attempts per initiator (wrong pin, mixed ALPN, released control and multiplexed session). The revocation test makes one separate attempt per repetition. It withdraws trust between route selection and binding. Cancellation of the listener context exercises the same cleanup path as certificate expiry without waiting for the certificate lifetime.
 
 ## Phase 3 — Separate identity trust and transport permissions
 

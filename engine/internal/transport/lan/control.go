@@ -15,17 +15,16 @@ import (
 // Conn binds a single local exchange to one introduction. The host sees only
 // its authenticated peer, binding and lifetime. It cannot replace the stream.
 type Conn struct {
-	owner     *Transport
+	owner     *connections
 	peer      string
 	candidate candidate
-	raw       net.Conn
-	wire      *wire.Conn
+	stream    *clipstream.LANStream
 	ctx       context.Context
 	cancel    context.CancelFunc
 	write     chan struct{}
 	closeOnce sync.Once
 	incoming  bool
-	clipFiles bool // protected by Transport.mu
+	clipFiles bool // protected by connections.mu
 }
 
 func (c *Conn) Peer() string             { return c.peer }
@@ -42,7 +41,7 @@ func (t *Transport) DialClip(ctx context.Context, peer string) (*Conn, string) {
 	return t.Dial(ctx, peer)
 }
 
-func (t *Transport) Dial(ctx context.Context, peer string) (*Conn, string) {
+func (t *connections) Dial(ctx context.Context, peer string) (*Conn, string) {
 	rt, c, reason := t.route(peer)
 	if rt == nil {
 		return nil, reason
@@ -58,7 +57,7 @@ func (t *Transport) Dial(ctx context.Context, peer string) (*Conn, string) {
 	return conn, reason
 }
 
-func (t *Transport) attach(rt *Listener, peer string, credential candidate, raw net.Conn, incoming bool) *Conn {
+func (t *connections) attach(rt *Listener, peer string, credential candidate, raw net.Conn, incoming bool) *Conn {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.listener != rt || !t.candidates[peer].sameCredential(credential) || len(t.conns) >= controlLimit {
@@ -66,8 +65,13 @@ func (t *Transport) attach(rt *Listener, peer string, credential candidate, raw 
 		return nil
 	}
 	ctx, cancel := context.WithDeadline(rt.ctx, time.UnixMilli(credential.ExpiresAtMS))
-	c := &Conn{owner: t, peer: peer, candidate: credential, ctx: ctx, cancel: cancel, raw: raw, write: make(chan struct{}, 1), incoming: incoming}
-	c.raw, c.wire = clipstream.NewLANWireStream(raw)
+	c := &Conn{owner: t, peer: peer, candidate: credential, ctx: ctx, cancel: cancel, write: make(chan struct{}, 1), incoming: incoming}
+	c.stream = clipstream.NewLANWireStream(raw, rt.endpoint.Protocol())
+	if c.stream == nil {
+		cancel()
+		_ = raw.Close()
+		return nil
+	}
 	t.conns[c] = struct{}{}
 	context.AfterFunc(ctx, c.close)
 	return c
@@ -76,7 +80,7 @@ func (t *Transport) attach(rt *Listener, peer string, credential candidate, raw 
 func (c *Conn) close() {
 	c.closeOnce.Do(func() {
 		c.cancel()
-		_ = c.raw.Close()
+		_ = c.stream.Close()
 	})
 }
 
@@ -100,14 +104,14 @@ func (c *Conn) writeFrame(ctx context.Context, frame any) error {
 		return landirect.ErrUnreachable
 	}
 	deadline, _ := ctx.Deadline()
-	_ = c.raw.SetWriteDeadline(deadline)
+	_ = c.stream.SetWriteDeadline(deadline)
 	stop := context.AfterFunc(ctx, c.close)
 	defer stop()
-	if err := c.wire.WriteJSON(frame); err != nil {
+	if err := c.stream.Wire.WriteJSON(frame); err != nil {
 		c.close()
 		return landirect.ErrUnreachable
 	}
-	_ = c.raw.SetWriteDeadline(time.Time{})
+	_ = c.stream.SetWriteDeadline(time.Time{})
 	return nil
 }
 
@@ -172,19 +176,19 @@ func (t *Transport) read(c *Conn) {
 	defer c.release()
 	first := c.incoming
 	if first {
-		_ = c.raw.SetReadDeadline(time.Now().Add(offerTimeout))
+		_ = c.stream.SetReadDeadline(time.Now().Add(offerTimeout))
 	}
 	p := link{peer: c.peer, local: c}
 	for {
-		kind, raw, err := c.wire.ReadRaw()
+		kind, raw, err := c.stream.Wire.ReadRaw()
 		if err != nil || !c.Authorized() {
 			return
 		}
 		if first {
-			_ = c.raw.SetReadDeadline(time.Time{})
+			_ = c.stream.SetReadDeadline(time.Time{})
 			switch kind {
 			case "clip":
-				t.receiveClip(c, raw, false)
+				c.receiveClip(raw, t.receiver)
 				return
 			case wire.LANClipResultQueryType:
 				t.replyClip(c, raw)
@@ -206,7 +210,7 @@ func (t *Transport) read(c *Conn) {
 
 // Recover a lost receipt over a fresh authenticated stream. File queries
 // carry only the original ID. A clip must also match the original view.
-func (t *Transport) confirm(ctx context.Context, peer, id string, view *string) bool {
+func (t *connections) confirm(ctx context.Context, peer, id string, view *string) bool {
 	var query interface{ Valid() bool } = wire.LANControl{T: wire.LANResultQuery, V: wire.Version, TransferID: id}
 	if view != nil {
 		query = wire.LANClipResultQuery{T: wire.LANClipResultQueryType, V: wire.Version, ID: id, Hash: *view}
@@ -227,8 +231,8 @@ func (t *Transport) confirm(ctx context.Context, peer, id string, view *string) 
 		return false
 	}
 	deadline, _ := ctx.Deadline()
-	_ = c.raw.SetReadDeadline(deadline)
-	kind, raw, err := c.wire.ReadRaw()
+	_ = c.stream.SetReadDeadline(deadline)
+	kind, raw, err := c.stream.Wire.ReadRaw()
 	if err != nil || len(raw) > wire.MaxLANControl || !c.Authorized() {
 		return false
 	}

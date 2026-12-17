@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/internal/landirect"
-
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/internal/wire"
 	"github.com/uniclipboard/unic/plugin"
@@ -27,13 +26,13 @@ import (
 // Only the fixture provisions pins. Calls to introduction or file services
 // must fail the test even if the ordinary backend would have been available.
 type fixturePeer struct {
-	Peers
-	Receiver
-	db             *store.Store
-	remote         string
-	reject         atomic.Bool
-	commits        atomic.Int32
-	paused, resume chan struct{}
+	revokeAfterRoute atomic.Bool
+	trustChecks      atomic.Int32
+	db               *store.Store
+	remote           string
+	reject           atomic.Bool
+	commits          atomic.Int32
+	paused, resume   chan struct{}
 }
 
 func fixtureID(label string) string {
@@ -41,6 +40,9 @@ func fixtureID(label string) string {
 }
 
 func (p *fixturePeer) Trusted(peer string) (Binding, bool) {
+	if p.revokeAfterRoute.Load() && p.trustChecks.Add(1) > 1 {
+		return Binding{}, false
+	}
 	return Binding{ID: peer, Revision: 1}, peer == p.remote
 }
 
@@ -146,14 +148,18 @@ func (p *fixturePeer) start(t *testing.T) *clipRuntime {
 	return rt
 }
 
-func (r *clipRuntime) approve(peer string, other *clipRuntime) {
-	ep := other.listener.endpoint
+func (r *clipRuntime) installHint(peer string, hint candidate) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.candidates[peer] = candidate{
+	r.candidates[peer] = hint
+}
+
+func (r *clipRuntime) approve(peer string, other *clipRuntime) {
+	ep := other.listener.endpoint
+	r.installHint(peer, candidate{
 		wire.LANEndpoint{Addrs: ep.Addrs()[:1], CertFP: ep.Fingerprint(), ExpiresAtMS: ep.Expires().UnixMilli()},
 		Binding{ID: peer, Revision: 1},
-	}
+	})
 }
 
 // Use an otherwise eligible private address outside every connected subnet.
@@ -208,6 +214,33 @@ func controlSetup(ctx context.Context, t *testing.T, experimental *landirect.Con
 	return elapsed
 }
 
+func expectSetupFailure(ctx context.Context, t *testing.T, r *clipRuntime, peer, stage, reason string) {
+	t.Helper()
+	start := time.Now()
+	d, err := r.connect(ctx, peer)
+	var failure *setupFailure
+	if d != nil || !errors.Is(err, landirect.ErrUnreachable) || !errors.As(err, &failure) || failure.stage != stage || failure.reason != reason || err.Error() != stage+": "+reason {
+		t.Fatalf("unexpected LAN setup result for %s/%s", stage, reason)
+	}
+	t.Logf("stage=%s reason=%s elapsed_us=%d", stage, reason, time.Since(start).Microseconds())
+}
+
+// Withdraw trust after route selection while the authenticated socket is opening.
+func TestIndependentLANRevocation(t *testing.T) {
+	if os.Getenv("UNIC_LAN_E2E") != "1" {
+		t.Skip("requires a private LAN interface")
+	}
+	a, b := &fixturePeer{remote: "b"}, &fixturePeer{remote: "a"}
+	x, y := a.start(t), b.start(t)
+	x.approve("b", y)
+	y.approve("a", x)
+	a.revokeAfterRoute.Store(true)
+	expectSetupFailure(t.Context(), t, x, "b", "bind", "not_authorized")
+	if a.commits.Load()+b.commits.Load() != 0 {
+		t.Fatal("revoked binding committed")
+	}
+}
+
 func TestIndependentLAN(t *testing.T) {
 	runIndependentLAN(t)
 }
@@ -232,18 +265,26 @@ func runIndependentLAN(t *testing.T) {
 				a, b = b, a
 			}
 			ep := x.listener.endpoint
-			target := y.listener.endpoint
-			if c, why := ep.Dial(ctx, []string{offLinkHint(t)}, target.Fingerprint()); c != nil || why != "no_subnet" {
-				t.Fatal("nonlocal hint accepted")
-			}
-			if c, _ := ep.Dial(ctx, target.Addrs()[:1], ep.Fingerprint()); c != nil {
-				t.Fatal("wrong pin accepted")
-			}
+			expectSetupFailure(ctx, t, x, "unknown", "route", "no_candidate")
+			_, good, _ := x.route(a.remote)
+			hint := good
+			hint.Addrs = []string{offLinkHint(t)}
+			x.installHint(a.remote, hint)
+			expectSetupFailure(ctx, t, x, a.remote, "dial", "no_subnet")
+			hint = good
+			hint.CertFP = ep.Fingerprint()
+			x.installHint(a.remote, hint)
+			expectSetupFailure(ctx, t, x, a.remote, "dial", "tls_identity")
+			hint = good
+			hint.ExpiresAtMS = time.Now().Add(-time.Second).UnixMilli()
+			x.installHint(a.remote, hint)
+			expectSetupFailure(ctx, t, x, a.remote, "route", "candidate_expired")
+			x.installHint(a.remote, good)
 			control := controlSetup(ctx, t, ep)
 			before := time.Now()
 			out, err := x.connect(ctx, a.remote)
 			if err != nil {
-				t.Fatal("setup failed")
+				t.Fatal("setup failed", err)
 			}
 			var in *duplex
 			select {
@@ -304,8 +345,18 @@ func runIndependentLAN(t *testing.T) {
 			}
 			t.Logf("cancel_us=%d source_bytes=%d", time.Since(then).Microseconds(), large.reads.Load())
 			send(out, b, "after-cancel")
+			// Exercise both expiry and explicit shutdown on a live duplex.
+			x.mu.Lock()
+			x.listener.cancel()
+			x.mu.Unlock()
+			select {
+			case <-x.stopped:
+			case <-ctx.Done():
+				t.Fatal("generation shutdown stalled")
+			}
 			x.stop()
 			y.stop()
+			expectSetupFailure(ctx, t, x, a.remote, "route", "no_listener")
 			if x.listener != nil || y.listener != nil || !out.mux.IsClosed() || !in.mux.IsClosed() {
 				t.Fatal("listener or session retained")
 			}

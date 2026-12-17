@@ -135,9 +135,10 @@ Prototype DNS-SD publication, browsing, resolution and withdrawal on a private s
 
 ### 4.3 — Pair from the nearby view
 
-Replace the test-only preselected address and key with actual discovery and user selection. Use the phase 3 proof, request, scoped decisions and readiness checks. Keep the temporary instance label separate from the verified identity.
+Replace the test-only preselected address and key with actual discovery and user selection. Use the phase 3 proof, request, scoped decisions and readiness checks. Show the same temporary numeric label on the advertising device and its nearby row on the other device. Select by live instance, never by digits. Keep the six-digit invitation flow separate.
 
 - [ ] With two empty profiles and both windows open, select the matching nearby label without entering or scanning anything. Verify the full fingerprint and approve on both sides. Send in both directions with exactly one commit and receipt per transfer.
+- [ ] Force two distinct instances to display identical digits. Block ambiguous selection without creating a request. Reopen pairing with a fresh instance and reject stale selections after withdrawal, rotation or expiry. Verify that the nearby flow never submits digits to the pairing service or exposes a real device name in DNS-SD.
 - [ ] Exercise closed and expired windows, cancellation, rejection, one-sided consent and wrong keys. Require zero unauthorized body reads and commits, zero unsolicited pending requests outside pairing and no automatic downgrade.
 - [ ] Add LAN to an existing trusted cross-network device with and without an active invitation channel. Require key continuity and both approvals, one device record and no change to prior access on rejection. Recheck six-digit code and full-ticket entry and their QR paths separately.
 
@@ -163,7 +164,7 @@ Use host-owned adapters and permission prompts. Test Bonjour on Apple platforms,
 
 - [ ] On each supported host, deny, restore and revoke permission. No repeated prompts or retry loops. Multicast loss alone preserves permitted unicast. Local network denial stops LAN sockets, grants, transfers and discovery while retaining durable approvals.
 - [ ] Exercise foreground, background service where supported, actual suspension, resume, Wi-Fi changes and WAN-only changes. Require fresh discovery after suspension, no stale callback acceptance and no reset for WAN-only changes.
-- [ ] Verify matching Desktop and Mobile nearby selection, approval and cancellation. Check ambiguous instances, empty results and permission recovery. Attach sanitized native captures. Record emulator and physical-device results separately.
+- [ ] Verify matching Desktop and Mobile nearby selection, approval and cancellation. Show the local digits and matching remote row on both platforms. Check duplicate labels, empty results and permission recovery. Attach sanitized native captures. Record emulator and physical-device results separately.
 
 ### 4.7 — Publish reproducible acceptance evidence
 

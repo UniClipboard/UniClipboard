@@ -35,7 +35,11 @@ Accepted for [#3318](https://github.com/UniClipboard/UniClipboard/issues/3318). 
 
 Keep both existing invitation inputs. The six-digit code resolves an invitation through the pairing service. A full ticket carries the invitation directly. QR scanning conveys either input. Neither grants permission. Adding a QR or manual address discovery source is outside phase 4.
 
-For local pairing, both users open a time-limited nearby pairing view. Only show instances accepting first contact. The proposed UI uses a temporary, locally distinguishable label visible on both screens to help users select the intended instance. The label carries no authority. Do not advertise a human device name or require a code, ticket, camera, WAN or Tailcat. After selection, prove identity, compare the full fingerprint for a new key, and obtain both users' approval for the selected methods. Cancel or expiry ends first contact. No unsolicited prompt may appear outside the window.
+For local pairing, both users open a time-limited nearby pairing view. Only show instances accepting first contact. Desktop and Mobile show a temporary numeric label for the local instance and the same digits in the other device's nearby list. Users compare the digits and tap the matching row. Derive the label from the opaque, window-specific instance without adding a stable identifier to the advertisement. Keep real device names private even during pairing. No code entry, ticket, camera, WAN or Tailcat is required.
+
+The label is a display hint only. Never accept it as a six-digit invitation, a lookup key, an identity proof or permission. Bind selection to the live instance. If different instances share a label, prevent ambiguous selection and offer a fresh label by reopening pairing. Retire the old selection on withdrawal, rotation, cancellation or expiry. Generate a fresh instance for each new window.
+
+After selection, prove identity, compare the full fingerprint for a new key, and obtain both users' approval for the selected methods. Cancel or expiry ends first contact. No unsolicited prompt may appear outside the window.
 
 For a known device with cross-network permission only, offer LAN from its device details. Use an authorized invitation when available or select it through nearby pairing. Prove the stored key and ask both sides to add LAN to the same record. A refusal leaves other permissions intact. With LAN already authorized, rediscover automatically without a pairing prompt. Keep provider names out of the user interface.
 

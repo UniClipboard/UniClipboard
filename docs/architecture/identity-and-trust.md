@@ -25,6 +25,7 @@ paths:
   - internal/identity
   - internal/rendezvous
   - internal/store/devices.go
+  - internal/store/lan_binding.go
   - internal/store/history.go
   - internal/store/store.go
   - internal/store/candidates.go
@@ -80,6 +81,10 @@ private addresses and authorization revisions out of public projections.
 - **Ticket kinds in rendezvous**: the same code service holds `unic-pair` tickets (device pairing) and `uc-web-try` tickets (temporary transfer with the browser page, 0022). `unic recv` refuses a `unic-pair` code with `pairing_code`; `unic device add` refuses a `uc-web-try` code as not a unic pairing code. A temporary transfer peer has no device identity: it is never written to `devices`, has no fingerprint and gains no trust. Its address, token, code and link are secrets and follow the pairing ticket rules.
 - **完整票据**：`ExportPairingTicket` / `JoinByTicket`，文本形式 `unic-pair:…`，不经 rendezvous。桌面入口：`unic device add|addr|list|remove|approve|reject|suggestions|suggest-*`；HTTP `/v1/code`、`/v1/join`、`/v1/pairing-ticket`、`/v1/peers`（含 `PATCH /v1/peers/{id}` 改名与 `DELETE /v1/peers/{id}[?revision=N]` 解绑）、`/v1/pending[/{id}/approve|reject]`、`/v1/candidates[/{id}/pair|ignore]`。
 - **介绍**：全局 `sync.introductions`（默认开）经同步状态下发给后端；Engine 只把设备 `trusted`、关联 `authorized` 且有地址（≤8192 字节）的设备作为 peers 交给后端；`builtin.tailcat` 的 `internal/session` 读取 `SyncState.Introduce`，在认证会话建立、状态变化及每 24 小时把当前担保列表分批发送（每批 ≤64）；接收方使用本机会话 ID/token 调用 `PeerAuthority.Introduce`（外部后端对应 `sync_host.introduce`）。消息与内容共用串行写锁，发送失败关闭会话；关闭介绍开关后停止发送与接收。收到的 `Introduce` 须来自已连接、令牌与信任修订都匹配的会话；ID 须合法、非自身、非介绍方、有地址，名称非法则丢弃名称（仅格式校验）；每次 `introduce` 调用最多 64 个候选；已有设备记录的 ID 跳过。候选保留 7 天（未被重复担保即过期），每介绍方最多 128、总计最多 256。`PairCandidate` 发起一次普通拨号（无 token），之后对方不在线则在 24 小时内按 1→15 分钟退避重试；`IgnoreCandidate` 可忽略/恢复。介绍方被 Unpair 时丢它的担保（`RemoveBinding` 不丢），已建立的设备不受影响。
+
+### Independent LAN binding storage
+
+Engine reserves `engine:lan` outside the plugin ID grammar. After identity verification, `StageLANBinding` stages the device and pending path in one SQLite transaction. No schema migration or startup grant is required. Pending LAN rows contain no endpoint, ticket or certificate. The released Tailcat-assisted route is unchanged. The independent route is not scheduled by this storage operation.
 
 ## 不变量
 

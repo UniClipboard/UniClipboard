@@ -51,6 +51,8 @@ P2P 证明须绑定双端身份、双方的新鲜挑战、本次协议和会话�
 4. 新设备核对身份并审批；用户主动确认的操作可以授权本机所选设备及路径。通过配对码进入的一方始终需要出码方用户批准；票据只负责发现和关联本次尝试，不授信。
 5. 已验证的已有设备添加新路径时，复用设备身份记录，但新关联仍默认等待用户确认。无需重复建立同一设备身份，不自动启用所有发现的路径；双方各自授权，不以一侧确认推定另一侧已批准。
 6. 桌面聚合审批使用 `Engine.ApproveDevice`，请求包含设备 ID/修订、必须核对的指纹与完整待批准关联 ID/修订；SQLite 单事务检查设备和全部待批准关联后一起授信及授权，缺少/新增/改变关联或任何写入失败都不部分生效。已信任设备新增关联同样核对指纹。`TrustDevice` 与 `AuthorizeBinding` 仍可供宿主分别审批设备与单条路径。审批须绑定请求修订、期望身份核对值、实例、关联和远端上下文；任一变化使旧审批失效。取消、超时、拒绝、进程重启或操作完成后的迟到材料不能授予新关联权限。
+   A pending Engine-owned LAN binding is excluded from legacy authorization. `ApproveDevice` rejects the entire request with a conflict when that binding is pending. `AuthorizeBinding` cannot grant the LAN path individually. These restrictions do not change approval of a device with only plugin paths.
+
 7. Engine 持久化本机批准后推进状态，再向插件发布授权；P2P 双方都接受才形成内容会话。对象存储按其成员与内容协议判断，不伪造双向在线状态或远端应用确认。
 
 发现入口不是每个插件必备能力。插件可以提供主动发现、显式地址接入或仓库成员发现等能力，Engine 按实际声明提供 UI；所有能传输设备内容的后端必须提供可验证来源和执行授权/撤销的能力。

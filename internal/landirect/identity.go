@@ -244,3 +244,7 @@ func (a PeerAccess) canDial() bool {
 	}
 	return len(a.Trusted) == 1 || len(a.Trusted) == 0 && time.Now().Before(a.PairUntil)
 }
+
+// Fingerprint binds the optional negotiated introduction to this listener.
+// It cannot replace the signed device proof.
+func (e *PeerEndpoint) Fingerprint() string { return e.ep.Fingerprint() }

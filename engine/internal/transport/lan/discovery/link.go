@@ -144,13 +144,24 @@ type Hint struct {
 	serial uint64
 }
 
+// Hints exposes one selectable observation per endpoint. Prefer a visible
+// pairing instance. Keep all other source constraints for proof validation.
 func (l *Link) Hints() []Hint {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.prune(time.Now())
 	out := make([]Hint, 0, len(l.hints))
+	index := make(map[netip.AddrPort]int, len(l.hints))
 	for k, o := range l.hints {
-		out = append(out, Hint{o.Event, l, k, o.serial})
+		next := Hint{o.Event, l, k, o.serial}
+		if i, ok := index[o.Address]; ok {
+			if out[i].Instance == "" && o.Instance != "" || (out[i].Instance == o.Instance && o.serial < out[i].serial) {
+				out[i] = next
+			}
+			continue
+		}
+		index[o.Address] = len(out)
+		out = append(out, next)
 	}
 	return out
 }

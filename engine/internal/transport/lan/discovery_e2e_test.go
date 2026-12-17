@@ -11,6 +11,7 @@ import (
 
 	"github.com/uniclipboard/unic/engine/internal/transport/lan/discovery"
 	"github.com/uniclipboard/unic/internal/landirect"
+	"github.com/uniclipboard/unic/internal/wire"
 )
 
 type hintFeed chan func(discovery.Event)
@@ -58,8 +59,8 @@ func discoverFixture(ctx context.Context, t *testing.T, a, b *approvalPeer, acce
 	}
 	event.ExpectedID = b.key.DeviceID()
 	second(event)
-	if len(link.Hints()) != 2 {
-		t.Fatal("lost independent source")
+	if len(link.Hints()) != 1 {
+		t.Fatal("duplicate target")
 	}
 	first(discovery.Event{Handle: "same", Withdraw: true})
 	if len(link.Hints()) != 1 {
@@ -124,6 +125,9 @@ func browseFixture(ctx context.Context, t *testing.T, a, b *approvalPeer, access
 			if x[0].Handle != rm.Instance() || y[0].Handle != lm.Instance() {
 				t.Fatal("wrong anonymous instance")
 			}
+			if len(access.Recognize) > 0 {
+				withTailcatHint(ctx, t, left, b, x[0])
+			}
 			if !access.PairUntil.IsZero() {
 				verifyNearby(ctx, t, left, x[0], rm.Instance(), a, access)
 			}
@@ -170,4 +174,32 @@ func verifyNearby(ctx context.Context, t *testing.T, l *discovery.Link, h discov
 	}
 	send(discovery.Event{Handle: "duplicate", Withdraw: true})
 	t.Log("matching_label=true ambiguous_selection=blocked")
+}
+
+func withTailcatHint(ctx context.Context, t *testing.T, l *discovery.Link, b *approvalPeer, h discovery.Hint) {
+	t.Helper()
+	frames := make(chan wire.LANEndpoint)
+	source, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = l.Run(source, discovery.Tailcat{Peer: b.key.DeviceID(), Frames: frames})
+	}()
+	t.Cleanup(func() { cancel(); <-done })
+	frame := wire.LANEndpoint{T: wire.LANEndpointAnnouncement, V: wire.Version, Addrs: []string{h.Address.String()}, CertFP: b.endpoint.Fingerprint(), ExpiresAtMS: time.Now().Add(time.Minute).UnixMilli()}
+	if !frame.Valid() {
+		t.Fatal("invalid introduction")
+	}
+	// A second synchronous send confirms processing of the first frame.
+	for range 2 {
+		select {
+		case frames <- frame:
+		case <-ctx.Done():
+			t.Fatal("missing source")
+		}
+	}
+	if len(l.Hints()) != 1 {
+		t.Fatal("double target")
+	}
+	t.Log("sources=2 targets=1")
 }

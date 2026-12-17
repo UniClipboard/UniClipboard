@@ -50,3 +50,18 @@ func (e *Engine) PairLANForE2E(ctx context.Context, peer *Engine, trusted bool) 
 		return ctx.Err()
 	}
 }
+
+// LANInviteForE2E uses the host's stored key for an existing trusted peer.
+func (e *Engine) LANInviteForE2E(peer string) (*landirect.PeerEndpoint, landirect.PeerAccess, error) {
+	d, err := e.st.Device(peer)
+	if err != nil || d.Trust != "trusted" {
+		return nil, landirect.PeerAccess{}, landirect.ErrUnreachable
+	}
+	ep, err := landirect.NewPeerEndpoint(e.ident)
+	return ep, landirect.PeerAccess{Trusted: [][]byte{d.PublicKey}}, err
+}
+
+func (e *Engine) AcceptLANForE2E(ctx context.Context, c *landirect.PeerConn, outgoing bool) error {
+	_, err := e.dev.NegotiateLAN(ctx, c, outgoing)
+	return err
+}

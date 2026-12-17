@@ -273,10 +273,11 @@ func (u *desktopUpdateWindow) show(user bool) {
 	if u.win == nil {
 		language := resolvedDesktopLanguage(u.settings.Current().Desktop.Language)
 		u.modelUI = ui.NewSignal(u.model)
+		width, height := u.model.ContentSize()
 		u.win = windowchrome.NewWindow(mygo.WindowOptions{
-			Title: updatewindow.Title(language), Width: 600, Height: 430, UseContentSize: true,
+			Title: updatewindow.Title(language, desktopAppName), Width: width, Height: height, UseContentSize: true,
 			Hidden: true, DisableMaximize: true, DisableFullScreen: true,
-			Content: updatewindow.View(language, u.modelUI.Get, u.action),
+			Content: updatewindow.View(language, desktopAppName, u.modelUI.Get, u.action),
 		}, true)
 		u.win.SetMenu(mygo.NewMenu(nil))
 		u.win.Center()
@@ -298,7 +299,12 @@ func (u *desktopUpdateWindow) show(user bool) {
 
 func (u *desktopUpdateWindow) invalidate() {
 	if u.modelUI != nil {
+		oldWidth, oldHeight := u.modelUI.Peek().ContentSize()
+		width, height := u.model.ContentSize()
 		u.modelUI.Set(u.model)
+		if width != oldWidth || height != oldHeight {
+			resizeContentCentered(u.win, width, height)
+		}
 	}
 }
 

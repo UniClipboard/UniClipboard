@@ -59,7 +59,9 @@ export default async function allowPaste(ctx) {
       await expect(appSearch).toBeVisible({ timeout: 20000 });
       await appSearch.fill("Unic");
     } else {
-      await screen.scrollUntilVisible(unic, { direction: "down" });
+      // The pinned search bar can obscure the last visible row during a scroll.
+      await screen.scrollTo("bottom");
+      await screen.scrollUntilVisible(unic, { direction: "up" });
     }
     await expect(unic).toBeVisible({ timeout: 20000 });
     await unic.tap();

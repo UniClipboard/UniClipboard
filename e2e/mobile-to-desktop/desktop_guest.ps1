@@ -264,18 +264,25 @@ function Invoke-PaintPaste {
         $stable = $false
         do {
             Start-Sleep -Milliseconds 300
+            # Get-FileHash -Path wraps sharing violations in WriteErrorException.
+            # Open explicitly so only transient I/O errors enter the wait loop.
             try {
-                $hash = Get-FileSha256 $file
-                if ($hash -and $hash -ne $blank -and $hash -eq $previous) {
-                    $stable = $true
-                    break
-                }
-                $previous = $hash
+                $stream = [System.IO.File]::OpenRead($file)
             } catch {
-                if ($_.Exception.GetBaseException() -isnot [System.IO.IOException] -and
-                    $_.CategoryInfo.Category -ne "ObjectNotFound") { throw }
+                if ($_.Exception.GetBaseException() -isnot [System.IO.IOException]) { throw }
                 $previous = $null
+                continue
             }
+            try {
+                $hash = (Get-FileHash -Algorithm SHA256 -InputStream $stream).Hash.ToLowerInvariant()
+            } finally {
+                $stream.Dispose()
+            }
+            if ($hash -and $hash -ne $blank -and $hash -eq $previous) {
+                $stable = $true
+                break
+            }
+            $previous = $hash
         } while ([DateTime]::UtcNow -lt $deadline)
         if (-not $stable) { throw "Paint did not save" }
         $result.stage = "export"

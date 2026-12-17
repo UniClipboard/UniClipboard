@@ -1,4 +1,4 @@
-import { sendFromDetail } from "./m2d-send-png-ios.mjs";
+import { sendToDesktop } from "./m2d-send-android.mjs";
 
 export const only = "ios";
 export const title = "Read the detected iOS clipboard image and send it to Desktop";
@@ -15,6 +15,8 @@ export default async function run(ctx) {
   // The dedicated Paint case starts with an empty history.
   const card = id(/^history-card-[a-f0-9]+$/i).first();
   await expect(card).toBeVisible({ timeout: 25000 });
-  await card.tap();
-  await sendFromDetail(ctx, "ios-send-tiff");
+  const send = id("home-transfer-feedback-send");
+  await expect(send).toBeVisible({ timeout: 10000 });
+  await send.tap();
+  await sendToDesktop(ctx, "ios-send-tiff");
 }

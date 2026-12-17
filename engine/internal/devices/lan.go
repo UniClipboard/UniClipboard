@@ -258,8 +258,7 @@ type LANSession struct {
 func (l *LANSession) Socket() (*landirect.PeerConn, bool) { return l.conn, l.incoming }
 func (l *LANSession) Binding() (string, uint64)           { return l.binding.ID, l.revision }
 func (l *LANSession) Current() bool {
-	b, rev, ok := TrustedBinding(l.service.st, l.binding.DeviceID, store.LANInstance)
-	return ok && time.Now().Before(l.conn.Expires) && b.ID == l.binding.ID && rev == l.revision && b.SyncEnabled
+	return time.Now().Before(l.conn.Expires) && l.service.st.LANGrantCurrent(l.binding, l.revision)
 }
 
 // LANReady requires current independent permission on both sides. The stored

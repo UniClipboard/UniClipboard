@@ -1,5 +1,7 @@
 # 0058 · 复用 `tailcat` 发现与配对的局域网直传
 
+> Accepted design of 2026-12-10. The [independent LAN Direct revision](0058-independent-lan-direct.md) defines the accepted replacement architecture. This page describes the deployed baseline until cutover.
+
 - Status: Accepted. Physical WAN and native clipboard acceptance remain open.
 - 日期：2026-12-10
 - 相关决策：[0057 内容分级与局域网大文件直传](0057-tiered-transfer-and-lan-direct.md)、[0036 混合同步传输](0036-hybrid-e2ee-relay-and-p2p-handoff.md)

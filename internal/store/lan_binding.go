@@ -100,12 +100,9 @@ func (s *Store) ApproveLANSelection(peer Device, selected []Binding, common byte
 			return ErrBindingConflict
 		}
 		seen |= bit
-		current, err := scanBinding(tx.QueryRow(`SELECT `+bindingCols+` FROM device_bindings WHERE id=?`, b.ID))
+		current, err := loadLANSelection(tx, d.ID, &b)
 		if err != nil {
 			return err
-		}
-		if current.DeviceID != d.ID || current.InstanceID != b.InstanceID || current.Revision != b.Revision || (current.State != BindingPending && (current.InstanceID != LANInstance || current.State != BindingAuthorized || !current.SyncEnabled)) {
-			return ErrBindingConflict
 		}
 		if common&bit == 0 {
 			continue
@@ -127,6 +124,21 @@ func (s *Store) ApproveLANSelection(peer Device, selected []Binding, common byte
 		}
 	}
 	return tx.Commit()
+}
+
+func loadLANSelection(tx *sql.Tx, deviceID string, selected *Binding) (Binding, error) {
+	current, err := scanBinding(tx.QueryRow(`SELECT `+bindingCols+` FROM device_bindings WHERE id=?`, selected.ID))
+	if err != nil {
+		return Binding{}, err
+	}
+	if current.DeviceID != deviceID || current.InstanceID != selected.InstanceID || current.Revision != selected.Revision {
+		return Binding{}, ErrBindingConflict
+	}
+	// Only an enabled LAN path may renew an existing authorization.
+	if current.State == BindingPending || (current.InstanceID == LANInstance && current.State == BindingAuthorized && current.SyncEnabled) {
+		return current, nil
+	}
+	return Binding{}, ErrBindingConflict
 }
 
 // LANSelectionBit includes only paths with a shared meaning on both peers.

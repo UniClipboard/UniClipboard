@@ -1,0 +1,208 @@
+{
+  "generatedAt": "2026-12-17T11:17:15Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "设备工作区新增局域网配对授权范围选择与等待状态，并统一设备、插件及审计界面中的传输通道名称。",
+  "changedFiles": [
+    "app/desktop/e2e/cases/builtin-plugin-policy.txtar",
+    "app/desktop/e2e/scenario_test.go",
+    "app/desktop/internal/desktopui/acceptance_plugin_workspace_test.go",
+    "app/desktop/internal/desktopui/audit_view.go",
+    "app/desktop/internal/desktopui/developer_settings_test.go",
+    "app/desktop/internal/desktopui/device_channels.go",
+    "app/desktop/internal/desktopui/devices.go",
+    "app/desktop/internal/desktopui/devices_stability_test.go",
+    "app/desktop/internal/desktopui/devices_status_test.go",
+    "app/desktop/internal/desktopui/lan_approval_test.go",
+    "app/desktop/internal/desktopui/live_devices.go",
+    "app/desktop/internal/desktopui/live_settings.go",
+    "app/desktop/internal/desktopui/plugin_marketplace_test.go",
+    "app/desktop/internal/desktopui/plugin_settings.go",
+    "app/desktop/internal/desktopui/view.go",
+    "app/desktop/internal/i18n/locales.json"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "devices",
+      "reason": "新增局域网配对授权界面及授权范围选择，调整待审批设备详情、等待状态和危险操作按钮，并隐藏部分内部通道标识。"
+    },
+    {
+      "surface": "plugins",
+      "reason": "内置跨网络同步插件的用户可见名称改为“跨网络同步”。"
+    },
+    {
+      "surface": "audit",
+      "reason": "审计传输目标路由展示面向用户的通道名称，而非内部后端标识。"
+    },
+    {
+      "surface": "settings",
+      "reason": "开发者传输策略设置中的相关开关名称同步调整为“跨网络同步”。"
+    }
+  ],
+  "reviewHints": [
+    "在设备工作区检查待审批设备的授权范围菜单、默认选项、提交后的等待状态，以及忙碌时控件禁用反馈。",
+    "确认设备通道、审计路由和插件列表均使用一致的本地化名称，且内部实现 ID 不会作为重复或冗余信息显示。"
+  ],
+  "scenarios": [
+    {
+      "id": "devices-light",
+      "title": "设备配对授权与通道信息（浅色）",
+      "page": "devices",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 6.50866378,
+      "mp4": "devices-light.mp4",
+      "gif": "devices-light.gif",
+      "screenshots": [
+        {
+          "file": "devices-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录当前设备的通道信息展示。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "devices-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "记录待审批请求页面的授权与等待信息。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "先查看设备详情中的通道名称、内部标识与运行状态。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录当前设备的通道信息展示。",
+          "target": "devices-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开待批准请求，查看待审批设备的授权范围与等待状态。",
+          "target": "待批准请求",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录待审批请求页面的授权与等待信息。",
+          "target": "devices-light-02-step-4.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "plugins-light",
+      "title": "插件工作区中的跨网络同步名称（浅色）",
+      "page": "plugins",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 6.063752962,
+      "mp4": "plugins-light.mp4",
+      "gif": "plugins-light.gif",
+      "screenshots": [
+        {
+          "file": "plugins-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "查看插件配置视图中的插件名称与配置项。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "plugins-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "记录浅色主题下插件配置的实际显示效果。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "click",
+          "caption": "打开内置跨网络同步插件配置。",
+          "target": "跨网络同步",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看插件配置视图中的插件名称与配置项。",
+          "target": "plugins-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "检查配置页面是否显示更新后的同步名称及相关设置。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录浅色主题下插件配置的实际显示效果。",
+          "target": "plugins-light-02-step-4.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "audit-light",
+      "title": "审计记录中的传输通道名称（浅色）",
+      "page": "audit",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 5.9964835579999995,
+      "mp4": "audit-light.mp4",
+      "gif": "audit-light.gif",
+      "screenshots": [
+        {
+          "file": "audit-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录详情中显示的传输目标与通道名称。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "audit-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "确认路由详情将通道显示为面向用户的“跨网络同步”，并查看传输方式标签。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看当前审计追踪详情，定位多端分发阶段。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录详情中显示的传输目标与通道名称。",
+          "target": "audit-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "展开或收起多端分发阶段，核对目标路由信息。",
+          "target": "④ Sync · 多端分发 1 次尝试 · 2 个目标 350 ms",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "确认路由详情将通道显示为面向用户的“跨网络同步”，并查看传输方式标签。",
+          "target": "audit-light-02-step-4.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

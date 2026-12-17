@@ -23,10 +23,31 @@ import (
 // It shares the preview admission limits but never scales the clipboard.
 func DecodeFull(ctx context.Context, source *os.File, mime string) (image.Image, error) {
 	switch mime {
-	case clip.JPEG:
-		return imagepreview.DecodeBounded(ctx, source, jpeg.DecodeConfig, jpeg.Decode)
-	case clip.TIFF:
-		return imagepreview.DecodeBounded(ctx, source, imagepreview.TIFFConfig, tiff.Decode)
+	case clip.JPEG, clip.TIFF:
+		config, decode, readOrientation := jpeg.DecodeConfig, jpeg.Decode, jpegOrientation
+		if mime == clip.TIFF {
+			config, decode, readOrientation = imagepreview.TIFFConfig, tiff.Decode, tiffOrientation
+		}
+		var orientation int
+		return imagepreview.DecodeBounded(ctx, source, func(r io.Reader) (image.Config, error) {
+			// ReadAt shares the bounded reader without moving the decoder cursor.
+			reader, ok := r.(io.ReaderAt)
+			if !ok {
+				return image.Config{}, errOrientation
+			}
+			var err error
+			orientation, err = readOrientation(reader)
+			if err != nil {
+				return image.Config{}, err
+			}
+			return config(r)
+		}, func(r io.Reader) (image.Image, error) {
+			img, err := decode(r)
+			if err != nil || orientation == 1 {
+				return img, err
+			}
+			return orientedImage{img, orientation}, nil
+		})
 	case clip.GIF:
 		var cfg image.Config
 		return imagepreview.DecodeBounded(ctx, source, func(r io.Reader) (image.Config, error) {

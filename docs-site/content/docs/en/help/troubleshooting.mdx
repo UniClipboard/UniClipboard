@@ -37,6 +37,7 @@ Dry runs (`--dry-run`), partial completions, or failures do not unlock the direc
 - If the send details ask you to update the receiving device, update Unic on that device and send the original again from history.
 - A TIFF or JPEG clipboard image can be up to 128 MiB before transport compression. An offline transfer also has to fit the relay limit.
 - If the image arrives but the preview is unavailable, export the original from its history entry.
+- If a received image appears in history but you cannot paste it on Windows, export the original from history. Unic keeps the previous clipboard contents if it cannot decode the image or if conversion exceeds a limit. Each side must be at most 8,192 pixels, the image must contain at most 20 million pixels, and the resulting PNG must fit within 64 MiB.
 
 ## Slow LAN sync, stuck on DERP relay, or offline with Clash / VPN enabled
 

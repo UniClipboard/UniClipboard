@@ -79,6 +79,7 @@ type ApplyTicket struct {
 	Token     ApplyToken
 	ContentID ContentID
 	LeaseID   LeaseID
+	DerivePNG bool `json:"derive_png,omitempty"` // Render a local PNG. The lease still identifies the original.
 }
 
 // ActiveApply names the received content a host is writing to the system.

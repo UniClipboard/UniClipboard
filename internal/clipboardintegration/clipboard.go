@@ -656,6 +656,10 @@ func (c *Clipboard) snapshotOf(ctx context.Context, tk engineapi.ApplyTicket) (s
 		return s, false, err
 	}
 	defer c.release(h.LeaseID)
+	if tk.DerivePNG {
+		s, err = DerivePNGSnapshot(ctx, c.e, h)
+		return s, false, err
+	}
 	for _, p := range h.Content.Parts {
 		if p.MIME == directory.MIME {
 			s.Files, err = c.directoryFiles(ctx, tk.LeaseID)

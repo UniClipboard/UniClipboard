@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"strings"
 
@@ -11,6 +12,7 @@ import (
 
 // CloneHost returns a deep copy of h.
 func CloneHost(h api.HostCapabilities) api.HostCapabilities {
+	h.DerivePNGFrom = slices.Clone(h.DerivePNGFrom)
 	h.ReadFormats = append([]string{}, h.ReadFormats...)
 	h.WriteFormats = append([]string{}, h.WriteFormats...)
 	return h
@@ -55,6 +57,11 @@ func NormalizeHost(h api.HostCapabilities) (api.HostCapabilities, *fault.Error) 
 	}
 	if h.WriteFormats, ok = norm(h.WriteFormats); !ok {
 		return h, fault.New(api.CodeInvalidArgument, "invalid MIME type in WriteFormats")
+	}
+	if len(h.DerivePNGFrom) > 0 {
+		if h.DerivePNGFrom, ok = norm(h.DerivePNGFrom); !ok {
+			return h, fault.New(api.CodeInvalidArgument, "invalid MIME type in DerivePNGFrom")
+		}
 	}
 	return h, nil
 }

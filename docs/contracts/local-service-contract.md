@@ -164,6 +164,13 @@ The native macOS adapter enumerates explicitly advertised image types in owner o
 
 Automatic application and explicit history restore of TIFF or JPEG use the original macOS pasteboard type. The adapter reads the bytes under an Engine lease, stages them for native write, and verifies the read-back by size and SHA-256. The adapter removes the staging files after the operation and uses the verified read-back as the observation baseline.
 
+The Windows adapter declares `derive_png_from` separately from
+`write_formats`. The optional `derive_png` flag in an apply or apply-history
+ticket authorizes local conversion of the leased original. The adapter and
+standalone panel service use the same bounded renderer. Panel grants carry
+the resulting PNG snapshot. The normal generation and read-back checks still
+apply. See the [original image contract](original-image-contract.md).
+
 Quick Panel uses the owner-only service socket for tracked write and match. Before applying on a standalone service whose daemon adapter is not yet enabled, Quick Panel calls the idempotent `POST /v1/desktop/clipboard/enable` and waits for readiness. The panel then calls `POST /v1/desktop/clipboard/apply` with a history ID and a plain-text flag. The response carries a write mark or a stable failure category. `POST /v1/desktop/clipboard/match` checks the mark immediately before the Desktop sends native paste input. On macOS and Windows, marks bind to the native clipboard generation. On Windows, clipboard change notifications do not open the clipboard themselves, and the observer skips a generation that already matches its verified baseline. Before native paste input, the match endpoint allows a short bounded wait for an external lock to clear and verifies the generation again. Neither operation records clipboard contents or paste targets.
 
 ### Explicit application without a native daemon adapter

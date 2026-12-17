@@ -37,6 +37,8 @@ paths:
   - internal/localapi
   - internal/localcontent/content.go
   - internal/clipboardintegration
+  - internal/desktopimage
+  - internal/imagepreview
   - internal/nativeboard/board_darwin.go
   - app/service/internal/server
   - app/service/internal/host
@@ -488,7 +490,7 @@ checks dimensions before decoding. The source limit is 20 million pixels and
 8,192 pixels on either edge. Selected previews have a longest edge of 1,024
 pixels. macOS Image I/O handles staged JPEG and TIFF. The Go decoders handle
 HEVC primary images, still WebP, and the first composited frame of animated
-WebP. The desktop preview owns the HEVC and animated WebP codecs. Mobile
+WebP. Desktop previews and Windows clipboard rendering share HEVC, animated WebP and first-frame GIF decoding in `internal/desktopimage`. Mobile
 bindings reuse the shared bounded TIFF decoder. PNG, GIF, BMP and
 single-file JPEG, TIFF and still WebP use the
 streaming limits above. The GIF preview places the first frame at its
@@ -708,6 +710,14 @@ The final usage release retires a CLI-temporary service. CLI commands do not sto
 `unic config path` and `unic dev logs export` run without a service.
 `unic history use` requires an available desktop clipboard adapter; starting a temporary service does not supply that adapter.
 See [headless architecture](headless.md) for acquisition, ownership and adapter requirements.
+
+## Windows clipboard images
+
+The desktop adapter and standalone Quick Panel declare the same local write
+capabilities. Windows accepts a ticket for a derived PNG when a single image
+has no native write path. The host verifies the full-resolution PNG after
+writing it. Preview scaling never applies. See the [clipboard pipeline](pipeline.md)
+and [image contract](../contracts/original-image-contract.md).
 
 ## macOS clipboard images
 

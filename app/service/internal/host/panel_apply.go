@@ -12,6 +12,7 @@ import (
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/api/directory"
 	"github.com/uniclipboard/unic/internal/clip"
+	"github.com/uniclipboard/unic/internal/clipboardintegration"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
 	"github.com/uniclipboard/unic/internal/servicelifecycle"
@@ -275,6 +276,10 @@ func (n *Node) snapshotOfTicket(ctx context.Context, tk engineapi.ApplyTicket) (
 		return s, false, err
 	}
 	defer func() { _ = n.e.ReleaseContent(context.Background(), h.LeaseID) }()
+	if tk.DerivePNG {
+		s, err = clipboardintegration.DerivePNGSnapshot(ctx, clipboardintegration.Local{Engine: n.e}, h)
+		return s, false, err
+	}
 	for _, p := range h.Content.Parts {
 		if p.MIME == directory.MIME {
 			s.Files, err = n.directoryFiles(ctx, tk.LeaseID)
@@ -473,12 +478,7 @@ func (n *Node) PanelApplyBegin(ctx context.Context, req api.PanelApplyBeginReque
 		expectedSeq = a.lastEngineSeq
 		observerSession = a.session
 	} else {
-		if err := n.e.UpdateHostCapabilities(ctx, engineapi.HostCapabilities{
-			WriteFormats: []string{engine.MimeText, engine.MimeHTML, engine.MimePNG},
-			WriteFiles:   true,
-			Observe:      engineapi.AbilityUnavailable,
-			Apply:        engineapi.AbilityAvailable,
-		}); err != nil {
+		if err := n.e.UpdateHostCapabilities(ctx, clipboardintegration.DesktopWriteCapabilities()); err != nil {
 			releaseRestoreOnErr()
 			return out, apiErr(err, false)
 		}

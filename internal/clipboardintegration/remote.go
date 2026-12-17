@@ -5,12 +5,12 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"runtime"
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/clip"
+	"github.com/uniclipboard/unic/internal/imagecodec"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -264,14 +264,8 @@ func DesktopWriteCapabilities() engineapi.HostCapabilities {
 		WriteFormats: []string{engine.MimeText, engine.MimeHTML, engine.MimePNG},
 		WriteFiles:   true, Observe: engineapi.AbilityUnavailable, Apply: engineapi.AbilityAvailable,
 	}
-	if runtime.GOOS == "windows" {
-		caps.DerivePNGFrom = originalImageFormats()
-	}
+	caps.DerivePNGFrom = imagecodec.PNGSources()
 	return caps
-}
-
-func originalImageFormats() []string {
-	return []string{clip.TIFF, clip.JPEG, clip.WebP, clip.GIF, clip.HEIC, clip.HEIF}
 }
 
 func remoteHostCapabilities(b Board, hasLocalImport bool) engineapi.HostCapabilities {
@@ -280,10 +274,10 @@ func remoteHostCapabilities(b Board, hasLocalImport bool) engineapi.HostCapabili
 	caps.ReadFiles = true
 	caps.Observe = engineapi.AbilityAvailable
 	if hasLocalImport && supportsOriginalImageRead(b) {
-		caps.ReadFormats = append(caps.ReadFormats, originalImageFormats()...)
+		caps.ReadFormats = append(caps.ReadFormats, imagecodec.PNGSources()...)
 	}
 	if hasLocalImport && supportsOriginalImages(b) {
-		caps.WriteFormats = append(caps.WriteFormats, originalImageFormats()...)
+		caps.WriteFormats = append(caps.WriteFormats, imagecodec.PNGSources()...)
 	}
 	return caps
 }

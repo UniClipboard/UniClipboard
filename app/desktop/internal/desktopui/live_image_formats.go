@@ -12,7 +12,7 @@ import (
 	"golang.org/x/image/webp"
 
 	"github.com/uniclipboard/unic/internal/clip"
-	"github.com/uniclipboard/unic/internal/desktopimage"
+	"github.com/uniclipboard/unic/internal/imagecodec"
 )
 
 type previewReadMode uint8
@@ -40,11 +40,11 @@ func formatFor(mime string, file bool, prefix []byte) previewFormat {
 	case clip.JPEG, clip.TIFF:
 		return previewFormat{mode: fileMode}
 	case clip.HEIC, clip.HEIF:
-		return previewFormat{previewStage, heic.DecodeConfig, desktopimage.DecodeHEIC}
+		return previewFormat{previewStage, heic.DecodeConfig, imagecodec.DecodeHEIC}
 	case clip.WebP:
 		// The animation flag is bit 1 of the VP8X feature byte.
 		if len(prefix) >= 21 && string(prefix[12:16]) == "VP8X" && prefix[20]&0x02 != 0 {
-			return previewFormat{previewStage, animatedwebp.DecodeConfig, desktopimage.DecodeWebP}
+			return previewFormat{previewStage, animatedwebp.DecodeConfig, imagecodec.DecodeWebP}
 		}
 		return previewFormat{fileMode, webp.DecodeConfig, webp.Decode}
 	default:

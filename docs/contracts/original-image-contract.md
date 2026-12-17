@@ -2,7 +2,7 @@
 
 - Status: approved target for issue #2738. Engine admission, history, export, and built-in peer transfer support all seven representations. The native macOS Board supports WebP, GIF, HEIC, and HEIF capture and byte-preserving write-back in an isolated named-pasteboard fixture. Isolated native Linux X11 and Wayland services captured, committed, and exported all seven MIME values with equal hashes. A Windows VM captured all seven registered MIME values through its native Board. Android API 36 foreground capture passed all seven formats, Overlay polling and event capture each passed one HEIF fixture, and Shizuku captured a synthetic HEIF URI with byte equality and typed failure terminal cases; see the [Android foreground receipt](../exec/archive/issue-2738/0053-step7-android-native.md) and [Shizuku receipt](../exec/archive/issue-2738/0053-step8-shizuku-provider.md). An iOS 26.3 Simulator passed foreground capture of all seven formats and explicit PNG/HEIC upload; see the [iOS native receipt](../exec/archive/issue-2738/0053-step7-ios-native.md). Remaining mobile routes and platform cases still require acceptance.
 - Scope: clipboard capture and explicit upload, imported image files, Engine content, built-in peer transfer, history/export, native write-back, and optional external channels.
-- Current implementation: the seven MIME values below are Engine image representations. WebP, GIF, HEIC, and HEIF use disk-backed import and `original_images_v2` peer negotiation. macOS declares read and write support for its accepted native Board. Windows and Linux declare read support for their accepted native paths; their native image write declarations remain PNG-only. Windows separately declares local PNG derivation for single original images. Android and iOS keep conservative declarations pending route-specific acceptance. See the [Engine contract](engine-contract.md#61-输入与描述) and [built-in peer rules](sync-backend-contract.md#original-image-parts).
+- Current implementation: the seven MIME values below are Engine image representations. WebP, GIF, HEIC, and HEIF use disk-backed import and `original_images_v2` peer negotiation. macOS declares read and write support for its accepted native Board. Windows and Linux declare read support for their accepted native paths; their native image write declarations remain PNG-only. Desktop adapters, Quick Panel and the mobile app use the same local PNG renderer for eligible single images. Mobile advertises native PNG writes only. Extensions without apply capability do not gain clipboard access. See the [Engine contract](engine-contract.md#61-输入与描述) and [built-in peer rules](sync-backend-contract.md#original-image-parts).
 
 The Android application requires Android 11 (API 30) or newer. The support
 cutoff uses the Android OS version's initial public release year, starting in
@@ -71,7 +71,7 @@ or OS write call alone does not establish that guarantee. If no native format ma
 only when the Engine issues a ticket for that purpose. Without either route,
 application returns `unsupported`. History and export retain the original.
 
-Windows advertises JPEG, TIFF, GIF, WebP, HEIC and HEIF as sources for this
+Hosts with a PNG writer can offer JPEG, TIFF, GIF, WebP, HEIC and HEIF for this
 local operation. Only one image representation under the Images policy is
 eligible. Files, mixed content and peer negotiation are unchanged. Use the
 first display image at full resolution. Animation, additional pages and
@@ -160,10 +160,8 @@ host paths remain governed by their implemented format declarations.
 | Android/iOS photo, document, or camera file | Verified file MIME or octet-stream | File / Files | File MIME | — | Configured file/protocol limits; no implicit image conversion |
 | Desktop copied image file | Verified file MIME or octet-stream | File / Files | File MIME | — | Configured file/protocol limits; preserve known MIME |
 | Built-in peer send/receive | Committed representation or file MIME | Unchanged kind / policy | Original representation MIME or file MIME | — | Unsupported peer capability fails that target |
-| Windows received apply or history restore | Committed image MIME | Representation / Images | Already received MIME | Native first, then ticket-authorized PNG | Preserve original history and export |
-| macOS/Linux received apply or history restore | Committed image MIME | Representation / Images | Already received MIME | Native only | Otherwise `unsupported`; history/export remain |
-| Android foreground/background received apply or history restore | Committed image MIME | Representation / Images | Already received MIME | Native only, for the actual route | Otherwise `unsupported`; preserve MIME and extension mapping |
-| iOS foreground/extension received apply or history restore | Committed image MIME | Representation / Images | Already received MIME | Native only | Otherwise `unsupported`; conversion is derived |
+| Desktop received apply or history restore | Committed image MIME | Representation / Images | Already received MIME | Native first, then ticket-authorized PNG | Preserve original history and export |
+| Android or iOS app received apply or history restore | Committed image MIME | Representation / Images | Already received MIME | Native PNG or ticket-authorized PNG | Requires an available write route. Existing foreground, overlay, focus and permission checks still apply. |
 | External channel disabled or absent | Original MIME | Original kind / policy | None | — | No projection work or plugin I/O |
 | External channel enabled without opt-in | Existing plugin-supported MIME set | Original kind / policy | Existing RPC MIME set | — | Filter unsupported original-image representations |
 | External channel with `image_files_as_images` | Eligible PNG/JPEG/still WebP file | File / Files locally; projected PNG / Images for this channel | `image/png` to plugin | — | 16 MiB input/output and 16 MP; source file intact |

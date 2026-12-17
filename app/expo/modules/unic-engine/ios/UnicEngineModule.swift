@@ -880,6 +880,14 @@ public final class UnicEngineModule: Module {
     }
   }
 
+  private func derivedClipboardImage(_ eng: MobileEngine, ticketJSON: String) throws -> IOSClipboard.Content? {
+    let cache = URL(fileURLWithPath: try cacheDirectoryPath(), isDirectory: true)
+    let dest = cache.appendingPathComponent("apply-\(UUID().uuidString).png")
+    defer { try? FileManager.default.removeItem(at: dest) }
+    try eng.deriveClipboardPNG(ticketJSON, destPath: dest.path)
+    return IOSClipboard.Content.receivedImage(try Data(contentsOf: dest), mime: "image/png")
+  }
+
   private func applyReceivedToClipboard(_ receiptID: String, automatic: Bool?) throws -> String {
     do {
       let eng = try self.requireEngine()
@@ -923,7 +931,9 @@ public final class UnicEngineModule: Module {
       }
 
       let payload: IOSClipboard.Content?
-      if let image = parts.first(where: { ($0["kind"] as? String) == "representation" && (($0["mime"] as? String)?.hasPrefix("image/") == true) }) {
+      if ticket["derive_png"] as? Bool == true {
+        payload = try derivedClipboardImage(eng, ticketJSON: ticketJSON)
+      } else if let image = parts.first(where: { ($0["kind"] as? String) == "representation" && (($0["mime"] as? String)?.hasPrefix("image/") == true) }) {
         if (image["mime"] as? String) == "image/png", let partID = image["id"] as? String {
           let cacheDir = URL(fileURLWithPath: try self.cacheDirectoryPath(), isDirectory: true)
           let dest = cacheDir.appendingPathComponent("apply-recv-\(UUID().uuidString).img")
@@ -995,7 +1005,9 @@ public final class UnicEngineModule: Module {
       let itemJSON = try callGoString { eng.getHistoryItem(historyID, error: $0) }
       let item = try JSONSerialization.jsonObject(with: Data(itemJSON.utf8)) as? [String: Any]
       let payload: IOSClipboard.Content?
-      if item?["kind"] as? String == "image" {
+      if ticket["derive_png"] as? Bool == true {
+        payload = try derivedClipboardImage(eng, ticketJSON: ticketJSON)
+      } else if item?["kind"] as? String == "image" {
         let parts = item?["parts"] as? [[String: Any]]
         let firstImageMIME = parts?.first(where: { (($0["mime"] as? String)?.hasPrefix("image/") == true) })?["mime"] as? String
         if firstImageMIME == "image/png" {

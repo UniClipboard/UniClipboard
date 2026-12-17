@@ -1,5 +1,5 @@
-// Package desktopimage shares bounded desktop codecs between previews and clipboard writes.
-package desktopimage
+// Package imagecodec shares bounded image codecs between previews and clipboard writes.
+package imagecodec
 
 import (
 	"context"

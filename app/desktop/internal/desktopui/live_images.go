@@ -17,7 +17,7 @@ import (
 	"golang.org/x/image/webp"
 
 	"github.com/uniclipboard/unic/internal/clip"
-	"github.com/uniclipboard/unic/internal/desktopimage"
+	"github.com/uniclipboard/unic/internal/imagecodec"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -210,7 +210,7 @@ func readPreviewImage(ctx context.Context, r io.Reader, edge int) (*historyImage
 		switch format {
 		case "gif":
 			var composed bool
-			raster, composed, err = desktopimage.FirstGIFFrame(bytes.NewReader(raw), cfg)
+			raster, composed, err = imagecodec.FirstGIFFrame(bytes.NewReader(raw), cfg)
 			if err != nil {
 				return nil, "图片无法预览。"
 			}
@@ -288,7 +288,7 @@ func readOriginalPreviewInput(r io.Reader, sizeHint int64, mapOriginal bool) ([]
 func decodeStreamingRaster(r io.Reader, cfg image.Config, format string) (image.Image, error) {
 	switch format {
 	case "gif":
-		first, _, err := desktopimage.FirstGIFFrame(r, cfg)
+		first, _, err := imagecodec.FirstGIFFrame(r, cfg)
 		return first, err
 	case "webp":
 		return webp.Decode(r)

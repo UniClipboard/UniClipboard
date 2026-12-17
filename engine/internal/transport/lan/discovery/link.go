@@ -4,7 +4,9 @@ package discovery
 
 import (
 	"context"
+	"fmt"
 	"net/netip"
+	"strconv"
 	"sync"
 	"time"
 
@@ -153,11 +155,36 @@ func (l *Link) Hints() []Hint {
 	return out
 }
 
-func (h Hint) valid() bool {
+// Label is display-only. Selection always uses the original revocable Hint.
+func Label(instance string) string {
+	if len(instance) != 32 {
+		return ""
+	}
+	n, err := strconv.ParseUint(instance[:8], 16, 32)
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%04d", n%10000)
+}
+
+func (h Hint) unambiguous() bool {
+	label := Label(h.Instance)
+	if label == "" {
+		return false
+	}
+	for _, o := range h.link.hints {
+		if Label(o.Instance) == label && (o.Instance != h.Instance || o.Address != h.Address) {
+			return false
+		}
+	}
+	return true
+}
+
+func (h Hint) valid(first bool) bool {
 	l := h.link
 	l.prune(time.Now())
 	o, ok := l.hints[h.key]
-	return ok && o.serial == h.serial && o.Address == h.Address && o.ExpectedID == h.ExpectedID && o.Instance == h.Instance
+	return ok && (!first || h.unambiguous()) && o.serial == h.serial && o.Address == h.Address && o.ExpectedID == h.ExpectedID && o.Instance == h.Instance
 }
 
 // Dial serializes attempts for an endpoint. A source disappearing during proof
@@ -168,7 +195,8 @@ func (h Hint) Dial(ctx context.Context, ep *landirect.PeerEndpoint, access landi
 		return nil, landirect.ErrUnreachable
 	}
 	l.mu.Lock()
-	if !h.valid() || l.busy[h.Address] || len(l.busy) >= 2 {
+	first := len(access.Trusted) == 0
+	if !h.valid(first) || l.busy[h.Address] || len(l.busy) >= 2 {
 		l.mu.Unlock()
 		return nil, landirect.ErrUnreachable
 	}
@@ -186,7 +214,7 @@ func (h Hint) Dial(ctx context.Context, ep *landirect.PeerEndpoint, access landi
 	if err != nil {
 		return nil, err
 	}
-	if !h.valid() || !h.matches(c) {
+	if !h.valid(first) || !h.matches(c) {
 		_ = c.Close()
 		return nil, landirect.ErrUnreachable
 	}

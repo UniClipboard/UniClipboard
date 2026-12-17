@@ -39,7 +39,7 @@ func discoverFixture(ctx context.Context, t *testing.T, a, b *approvalPeer, acce
 		return <-f
 	}
 	first, second := start(), start()
-	event := discovery.Event{Handle: "same", Address: addr, Expires: time.Now().Add(time.Minute)}
+	event := discovery.Event{Handle: "same", Instance: "11111111111111111111111111111111", Address: addr, Expires: time.Now().Add(time.Minute)}
 	first(event)
 	first(event)
 	if len(link.Hints()) != 1 {
@@ -124,6 +124,9 @@ func browseFixture(ctx context.Context, t *testing.T, a, b *approvalPeer, access
 			if x[0].Handle != rm.Instance() || y[0].Handle != lm.Instance() {
 				t.Fatal("wrong anonymous instance")
 			}
+			if !access.PairUntil.IsZero() {
+				verifyNearby(ctx, t, left, x[0], rm.Instance(), a, access)
+			}
 			c, e := x[0].Dial(ctx, a.endpoint, access)
 			if e != nil {
 				t.Fatal(e)
@@ -138,4 +141,25 @@ func browseFixture(ctx context.Context, t *testing.T, a, b *approvalPeer, access
 			t.Fatalf("discovery timeout left=%d right=%d", len(x), len(y))
 		}
 	}
+}
+
+func verifyNearby(ctx context.Context, t *testing.T, l *discovery.Link, h discovery.Hint, instance string, a *approvalPeer, access landirect.PeerAccess) {
+	t.Helper()
+	if got := discovery.Label(h.Instance); len(got) != 4 || got != discovery.Label(instance) {
+		t.Fatal("label mismatch")
+	}
+	feed := make(hintFeed, 1)
+	done := make(chan struct{})
+	go func() { defer close(done); _ = l.Run(ctx, feed) }()
+	t.Cleanup(func() { <-done })
+	send := <-feed
+	duplicate := h.Event
+	duplicate.Handle = "duplicate"
+	duplicate.Instance = instance[:8] + "111111111111111111111111"
+	send(duplicate)
+	if _, err := h.Dial(ctx, a.endpoint, access); err == nil {
+		t.Fatal("ambiguous selection dialed")
+	}
+	send(discovery.Event{Handle: "duplicate", Withdraw: true})
+	t.Log("matching_label=true ambiguous_selection=blocked")
 }

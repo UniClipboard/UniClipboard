@@ -2,6 +2,7 @@ package observability
 
 import (
 	"context"
+	"maps"
 	"math"
 	"slices"
 	"sync"
@@ -45,6 +46,8 @@ type probeKey struct {
 
 type probeCounts struct {
 	pending, total int64
+	undelivered    bool
+	collected      bool
 	start          time.Time
 }
 
@@ -59,6 +62,7 @@ type desktopWindows struct {
 	meter       *sdkmetric.MeterProvider
 	reader      *sdkmetric.ManualReader
 	inst        resourceInstruments
+	collected   map[resourceSeries]bool
 	temporality metricdata.Temporality
 	minute      int
 	start       time.Time
@@ -72,6 +76,7 @@ func (windows *desktopWindows) init(temporality metricdata.Temporality, host *re
 	windows.inst.powerTotals = make(map[resourceSeries]uint64)
 	if temporality == metricdata.CumulativeTemporality {
 		windows.inst.dirty = make(map[resourceSeries]bool)
+		windows.collected = make(map[resourceSeries]bool)
 	}
 	windows.reader = sdkmetric.NewManualReader(sdkmetric.WithTemporalitySelector(func(sdkmetric.InstrumentKind) metricdata.Temporality { return temporality }))
 	windows.meter = sdkmetric.NewMeterProvider(sdkmetric.WithResource(host), sdkmetric.WithReader(windows.reader), sdkmetric.WithCardinalityLimit(1024), sdkmetric.WithExemplarFilter(exemplar.AlwaysOffFilter))
@@ -109,13 +114,14 @@ func (windows *desktopWindows) statuses(flush bool) metricdata.Sum[int64] {
 	sum := metricdata.Sum[int64]{Temporality: windows.temporality, IsMonotonic: true}
 	for key, run := range windows.probes {
 		emit := func(status string, counts *probeCounts, value int64) {
-			if value == 0 {
+			if value == 0 && !counts.undelivered {
 				return
 			}
 			counts.pending -= value
 			if windows.temporality == metricdata.CumulativeTemporality {
 				counts.total += value
 				value = counts.total
+				counts.collected = true
 			}
 			sum.DataPoints = append(sum.DataPoints, metricdata.DataPoint[int64]{
 				Attributes: attribute.NewSet(attribute.String("process_role", key.role), attribute.String("probe", key.probe), attribute.String("status", status)),
@@ -128,7 +134,9 @@ func (windows *desktopWindows) statuses(flush bool) metricdata.Sum[int64] {
 		if flush || windows.minute == 0 {
 			run.prompt = run.unsupported.pending
 		}
-		emit("unsupported", &run.unsupported, run.prompt)
+		if flush || windows.minute == 0 || run.prompt > 0 {
+			emit("unsupported", &run.unsupported, run.prompt)
+		}
 		emit("error", &run.errors, run.errors.pending)
 		run.prompt = 0
 	}
@@ -154,6 +162,7 @@ func (windows *desktopWindows) collect(ctx context.Context, data *metricdata.Res
 				windows.appendMetric(data, instrument)
 			}
 		}
+		windows.collected, windows.inst.dirty = windows.inst.dirty, windows.collected
 		clear(windows.inst.dirty)
 		if windows.temporality == metricdata.DeltaTemporality {
 			clear(windows.inst.powerTotals)
@@ -164,6 +173,26 @@ func (windows *desktopWindows) collect(ctx context.Context, data *metricdata.Res
 		windows.appendMetric(data, metricdata.Metrics{Name: "unic.resource.probe_status", Unit: "{sample}", Data: status})
 	}
 	return nil
+}
+
+func (windows *desktopWindows) finishExport(success bool) {
+	if windows.temporality != metricdata.CumulativeTemporality {
+		return
+	}
+	windows.mu.Lock()
+	defer windows.mu.Unlock()
+	if !success {
+		maps.Copy(windows.inst.dirty, windows.collected)
+	}
+	clear(windows.collected)
+	for _, run := range windows.probes {
+		for _, counts := range []*probeCounts{&run.unsupported, &run.errors} {
+			if counts.collected {
+				counts.undelivered = !success
+				counts.collected = false
+			}
+		}
+	}
 }
 
 func (windows *desktopWindows) appendMetric(data *metricdata.ResourceMetrics, instrument metricdata.Metrics) {

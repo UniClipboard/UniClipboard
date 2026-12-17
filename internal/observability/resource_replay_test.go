@@ -290,6 +290,57 @@ func TestResourceReplayShutdown(testingT *testing.T) {
 	}
 }
 
+func TestResourceReplayFailedInactiveSeries(testingT *testing.T) {
+	for _, mode := range []string{"delta", "cumulative"} {
+		testingT.Run(mode, func(testingT *testing.T) {
+			server, bodies := replayReceiver(testingT, 5)
+			defer server.Close()
+			worker := replayWorker(testingT, server, mode == "delta")
+			defer worker.stop(false, context.Background())
+			for minute := 1; minute <= 15; minute++ {
+				if minute == 5 {
+					worker.recordResource(ResourceSample{ProcessRole: "tray", AppState: "foreground",
+						WindowSeconds: 60, CPUSeconds: 7, WakeupsProbeStatus: "error"})
+				}
+				if minute == 6 {
+					worker.recordResource(ResourceSample{ProcessRole: "tray", AppState: "background", WakeupsProbeStatus: "ok"})
+				}
+				worker.record(metricRecord{remoteApplication: true})
+				worker.exportMetrics(worker.ctx, false)
+			}
+			if len(bodies) != 15 || worker.c.states[2].Failures != 1 {
+				testingT.Fatalf("requests=%d failures=%d", len(bodies), worker.c.states[2].Failures)
+			}
+			for minute := 1; minute <= 15; minute++ {
+				var batch collector.ExportMetricsServiceRequest
+				if err := proto.Unmarshal(<-bodies, &batch); err != nil {
+					testingT.Fatal(err)
+				}
+				var cpu float64
+				var errors int64
+				for _, instrument := range batch.ResourceMetrics[0].ScopeMetrics[0].Metrics {
+					switch instrument.Name {
+					case "unic.resource.cpu.time":
+						cpu = instrument.GetSum().DataPoints[0].GetAsDouble()
+					case "unic.resource.probe_status":
+						errors = instrument.GetSum().DataPoints[0].GetAsInt()
+					}
+				}
+				wantCPU, wantErrors := 0.0, int64(0)
+				if minute == 5 || mode == "cumulative" && minute == 10 {
+					wantCPU = 7
+				}
+				if minute == 5 || mode == "cumulative" && minute == 6 {
+					wantErrors = 1
+				}
+				if cpu != wantCPU || errors != wantErrors {
+					testingT.Errorf("minute %d CPU=%v errors=%d, want %v and %d", minute, cpu, errors, wantCPU, wantErrors)
+				}
+			}
+		})
+	}
+}
+
 func TestResourceReplayFailedWindow(testingT *testing.T) {
 	for _, mode := range []string{"delta", "cumulative"} {
 		testingT.Run(mode, func(testingT *testing.T) {

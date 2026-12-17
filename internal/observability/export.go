@@ -255,6 +255,7 @@ func (g *generation) exportMetrics(ctx context.Context, flush bool) {
 	if err == nil && len(data.ScopeMetrics) != 0 {
 		data.Resource = g.resource
 		err = g.metricExporter.Export(ctx, &data)
+		g.desktop.finishExport(err == nil)
 	}
 	g.c.exported(2, err, g.ctx, int(g.wire.status.Load()))
 }

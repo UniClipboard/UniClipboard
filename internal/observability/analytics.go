@@ -1,3 +1,5 @@
+//go:build !unic_client
+
 package observability
 
 import (
@@ -11,7 +13,6 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -22,15 +23,6 @@ import (
 
 	engineapi "github.com/uniclipboard/unic/engine/api"
 )
-
-var releaseVersionPattern = regexp.MustCompile(`^[A-Za-z0-9._+-]{1,64}$`)
-
-func safeVersion(v string) string {
-	if !releaseVersionPattern.MatchString(v) {
-		return "dev"
-	}
-	return v
-}
 
 // analyticsGeneration retains no business object or caller context. A single
 // admission counter bounds all SDK queues, its batch and in-flight events.
@@ -51,15 +43,6 @@ type analyticsGeneration struct {
 	dailyDone      chan struct{}
 	daily          [2]dailySlot
 	excLimiter     *exceptionLimiter
-}
-
-func normalizeProduct(product string) string {
-	switch product {
-	case "cli", "desktop", "mobile":
-		return product
-	default:
-		return "cli"
-	}
 }
 
 func (c *Controller) newAnalytics(defaultProduct string) (*analyticsGeneration, error) {

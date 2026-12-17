@@ -26,7 +26,7 @@ const (
 
 type startupLog struct {
 	role StartupRole
-	c    *Controller
+	c    *localLog
 }
 
 type startupLogKey struct{}
@@ -42,12 +42,10 @@ func WithStartupLog(ctx context.Context, dir string, role StartupRole) (context.
 	default:
 		return ctx, func() {}
 	}
-	c := newLocalController(Options{Dir: dir})
+	c := openLocalLog(Options{Dir: dir})
 	ctx = context.WithValue(ctx, startupLogKey{}, &startupLog{role: role, c: c})
 	ctx = startuptrace.With(ctx, StartupPhase)
-	return ctx, func() {
-		c.Close(context.Background())
-	}
+	return ctx, c.stopStartupLog
 }
 
 // StartupPhase records a phase before work begins so that a live export can

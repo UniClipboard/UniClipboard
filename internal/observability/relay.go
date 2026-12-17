@@ -1,3 +1,5 @@
+//go:build !unic_client
+
 package observability
 
 import (

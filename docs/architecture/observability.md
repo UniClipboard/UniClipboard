@@ -237,7 +237,11 @@ It retains the active file and one `.1` backup, each at most `2 MiB`.
 Both files stay outside exported diagnostic archives. Fatal Go runtime output
 uses the separate crash capture.
 Desktop writes categorical startup milestones to the same bounded local log
-segments before contacting unicd. The preparation and startup error screen
+segments before contacting unicd. Startup uses the local writer in
+`internal/observability/local_log.go` directly. The independent Helper
+retains startup and crash capture. It forwards resource samples and recovered
+exceptions to the service. The telemetry controller owns export workers.
+The preparation and startup error screen
 offers the same diagnostic export as Settings. A still-running phase has a
 start record and may have a wait record before its result is available.
 Windows tray and Quick Panel records in the same archive distinguish Win+V hook
@@ -295,7 +299,7 @@ The service is the sole exporter; Desktop does not receive the analytics identif
 `analytics.go` uses the official PostHog Go SDK with one aggregate 1024-event admission bound, 64-event batches, five-second batching, no retries and a three-second HTTP timeout.
 A final transport filter removes SDK-added system properties. The transport bounds response reads and rejects destinations other than the selected origin and `/batch/`.
 Person processing and GeoIP are disabled. A separate random profile identifier supports installation retention without using device identity.
-The same PostHog channel also exports sanitized `$exception` error-tracking events (`internal/observability/exceptions.go` and `crash_output.go`), gated by `telemetry.enabled && telemetry.analytics.enabled` on CLI/Desktop and `mobile-telemetry.json` on Mobile. `unicd`, `unic-desktop` roles, and `unic-mobile` bind `runtime/debug.SetCrashOutput` to private files under `<profile>/logs/` so unrecovered panics and fatal crashes are parsed, sanitized, uploaded on next startup, and deleted; `unic-desktop` forwards recovered panics over `POST /v1/diagnostics/exception` (falling back to a sanitized pending file if `unicd` is unreachable), and Expo JS forwards unhandled exceptions over `UnicEngineModule` (`app/expo/src/lib/errorTracking.tsx` → `bindings/mobile`). Raw panic/error text outside allowlisted runtime prefixes is replaced with `"redacted"`, local filesystem prefixes are stripped from stack frames, and per-fingerprint cooldown plus hourly caps bound volume. See [section 17 of the observability contract](../contracts/observability-contract.md#17-error-tracking-and-crash-reporting-exception).
+The same PostHog channel also exports sanitized `$exception` error-tracking events (`internal/observability/exception_export.go` and `crash_collection.go`), gated by `telemetry.enabled && telemetry.analytics.enabled` on CLI/Desktop and `mobile-telemetry.json` on Mobile. `unicd`, `unic-desktop` roles, and `unic-mobile` bind `runtime/debug.SetCrashOutput` to private files under `<profile>/logs/` so unrecovered panics and fatal crashes are parsed, sanitized, uploaded on next startup, and deleted; `unic-desktop` forwards recovered panics over `POST /v1/diagnostics/exception` (falling back to a sanitized pending file if `unicd` is unreachable), and Expo JS forwards unhandled exceptions over `UnicEngineModule` (`app/expo/src/lib/errorTracking.tsx` → `bindings/mobile`). Raw panic/error text outside allowlisted runtime prefixes is replaced with `"redacted"`, local filesystem prefixes are stripped from stack frames, and per-fingerprint cooldown plus hourly caps bound volume. See [section 17 of the observability contract](../contracts/observability-contract.md#17-error-tracking-and-crash-reporting-exception).
 The identifier persists while enabled, rotates after disable, and is never attached to logs or metrics. A CLI-temporary service start counts as a process start (`app_started`), not an installation; the identifier persists across temporary restarts. Disabling the telemetry master or analytics switch suppresses product events and analytics-identifier creation.
 An invalidation marker prevents reuse after an interrupted identity cleanup where it can be persisted.
 

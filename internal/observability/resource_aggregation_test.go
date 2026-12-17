@@ -46,6 +46,36 @@ func TestDesktopPowerSaturation(testingT *testing.T) {
 	}
 }
 
+func TestDesktopProbeBurst(testingT *testing.T) {
+	for _, mode := range []metricdata.Temporality{metricdata.DeltaTemporality, metricdata.CumulativeTemporality} {
+		windows := desktopWindows{temporality: mode, probes: make(map[probeKey]*probeRun)}
+		for range 3 {
+			windows.observe("gui", "wakeups", "unsupported")
+		}
+		for minute := 1; minute <= 60; minute++ {
+			windows.minute = minute % 60
+			points := windows.statuses(false).DataPoints
+			want := int64(1)
+			switch minute {
+			case 1:
+			case 60:
+				want = 2
+				if mode == metricdata.CumulativeTemporality {
+					want = 3
+				}
+			default:
+				if len(points) != 0 {
+					testingT.Fatalf("unexpected points at minute %d", minute)
+				}
+				continue
+			}
+			if len(points) != 1 || points[0].Value != want {
+				testingT.Fatalf("%s minute %d got %v, want %d", mode, minute, points, want)
+			}
+		}
+	}
+}
+
 func TestDesktopProbeTransitions(testingT *testing.T) {
 	for _, temporality := range []metricdata.Temporality{metricdata.DeltaTemporality, metricdata.CumulativeTemporality} {
 		testingT.Run(temporality.String(), func(testingT *testing.T) {

@@ -50,7 +50,7 @@ type probeCounts struct {
 
 type probeRun struct {
 	last                string
-	prompt              bool
+	prompt              int64
 	unsupported, errors probeCounts
 }
 
@@ -92,13 +92,15 @@ func (windows *desktopWindows) observe(role, probe, status string) {
 	if status == "" && (probe == "wakeups" || probe == "context_switches") {
 		return
 	}
-	run.prompt = run.prompt || status != run.last
-	run.last = status
 	switch status {
 	case "unsupported":
 		run.unsupported.pending++
 	case "error":
 		run.errors.pending++
+	}
+	if status != run.last {
+		run.prompt = run.unsupported.pending
+		run.last = status
 	}
 }
 
@@ -106,11 +108,11 @@ func (windows *desktopWindows) statuses(flush bool) metricdata.Sum[int64] {
 	now := time.Now()
 	sum := metricdata.Sum[int64]{Temporality: windows.temporality, IsMonotonic: true}
 	for key, run := range windows.probes {
-		emit := func(status string, counts *probeCounts) {
-			if counts.pending == 0 {
+		emit := func(status string, counts *probeCounts, value int64) {
+			if value == 0 {
 				return
 			}
-			value := counts.pending
+			counts.pending -= value
 			if windows.temporality == metricdata.CumulativeTemporality {
 				counts.total += value
 				value = counts.total
@@ -122,13 +124,13 @@ func (windows *desktopWindows) statuses(flush bool) metricdata.Sum[int64] {
 			if windows.temporality == metricdata.DeltaTemporality {
 				counts.start = now
 			}
-			counts.pending = 0
 		}
-		if flush || run.prompt || windows.minute == 0 {
-			emit("unsupported", &run.unsupported)
+		if flush || windows.minute == 0 {
+			run.prompt = run.unsupported.pending
 		}
-		emit("error", &run.errors)
-		run.prompt = false
+		emit("unsupported", &run.unsupported, run.prompt)
+		emit("error", &run.errors, run.errors.pending)
+		run.prompt = 0
 	}
 	return sum
 }

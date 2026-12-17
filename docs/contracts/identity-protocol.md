@@ -149,3 +149,7 @@ The initiator sends a 67-byte hello. The responder replies in the same mode. Enc
 Compute SHA-256 over the concatenation of `unic/lan/identity/v1` followed by NUL, then for each role in initiator/responder order its ASCII role byte, exact hello, actual Ed25519 public key and SHA-256 of the DER leaf. Append 32 TLS exporter bytes with label `EXPORTER-unic-lan-identity-v1` and empty context before finalizing the hash. Exchange the §4.3 role proofs over this digest, initiator first. Reject self, expiry, altered proof or wrong key. Identity alone permits no body.
 
 Canonical encoding vector (synthetic bytes, independent of key validity). In known mode use 32 repetitions of each byte 01 and 02 for the challenges, 03 and 04 for the keys, 05 and 06 for the certificate digests and 07 for the exporter. The transcript digest is `3aac7e630b8305d91962dcb1e344a1856511f436f986a3cb3478aa07b6113644`.
+
+### LAN readiness
+
+On mutual LAN selection, store the 32-byte authorization transcript digest in the LAN binding's private remote context. On each connection compute HMAC-SHA256 keyed by that identifier over `unic/lan/ready/v1` followed by NUL, the local ASCII role and the current transcript digest. Exchange the tags inside TLS. Verify the other role and recheck the local authorization generation and pause state before admitting a transfer. A single durable approval cannot complete readiness alone.

@@ -45,6 +45,8 @@ type Hooks struct {
 // Service owns persisted device trust, bindings, channels, pairing offers,
 // and candidate projections/retries.
 type Service struct {
+	lanMu       sync.Mutex
+	lanPending  map[string]*lanRequest
 	st          *store.Store
 	ident       *identity.Identity
 	instance    ids.Instance
@@ -128,7 +130,7 @@ func (s *Service) projectBinding(b store.Binding, links map[api.PluginID]map[str
 		}
 		checkedMs = st.LastCheckedMs
 	}
-	relayReady := b.State == store.BindingAuthorized && b.SyncEnabled && s.hooks.RelayRouteReady(b.DeviceID)
+	relayReady := b.InstanceID != store.LANInstance && b.State == store.BindingAuthorized && b.SyncEnabled && s.hooks.RelayRouteReady(b.DeviceID)
 	return api.DeviceBinding{
 		ID: b.ID, InstanceID: b.InstanceID, State: b.State, SyncEnabled: b.SyncEnabled,
 		Policy: b.Policy, Revision: b.Revision, LastActiveMs: b.LastActiveMs,
@@ -143,6 +145,18 @@ func (s *Service) projectDevice(d store.Device, bs []store.Binding, links map[ap
 		Revision: d.Revision, UpdatedMs: d.UpdatedMs,
 		Fingerprint: identity.Fingerprint(s.ident.Public(), d.PublicKey),
 	}
+	s.lanMu.Lock()
+	if req := s.lanPending[d.ID]; req != nil && d.Revision == req.device.Revision && time.Now().Before(req.until) {
+		for _, b := range bs {
+			if b.ID == req.binding.ID && b.Revision == req.binding.Revision {
+				out.LANRequestID = req.id
+				out.LANRequestExpiresMS = req.until.UnixMilli()
+				out.LANRequestSent = req.voted
+				break
+			}
+		}
+	}
+	s.lanMu.Unlock()
 	if d.Trust == store.TrustTrusted {
 		if d.DeviceKind != "" || d.DeviceOS != "" {
 			info := NormalizeDeviceInfo(api.DeviceInfo{Kind: api.DeviceKind(d.DeviceKind), OS: api.DeviceOS(d.DeviceOS)})

@@ -129,3 +129,11 @@ Use `update_peer` and `update_local` to show a reminder to check for updates on 
 先补齐统一身份/配对网络协议、实例标识与配置、SDK DTO、RPC 方法/Schema/向量及对象存储的适用约束，再接入后端。现有 P2P 业务草案中依赖自报 hello、wire v2、全量 peers/rejected 的部分必须按设备关联收敛，不能直接作为本目标的安全实现。
 
 验收覆盖设备归并、多实例隔离、无 tailcat 配对、默认关联审批、全路径撤销与身份攻击用例，并覆盖两个后端并发发现/批准、过期审批、实例上下文切换、插件重启、对象存储离线状态和秘密脱敏。文档定义不代表上述运行测试通过。
+
+## Scoped LAN approval
+
+A verified connection can supply a live `lan_request_id`, `lan_request_expires_ms` and `lan_request_sent` on the current device snapshot. Show the request only with its matching device and binding revisions. The request is local to one connection. The decision deadline is at most two minutes.
+
+`Engine.DecideLAN` takes an `api.LANDecision` with the live request ID, an action and the displayed approval snapshot. `allow` selects one or both pending paths by binding ID and revision. Require the pair fingerprint for pending trust. A trusted key verified on this connection needs no additional manual comparison. `reject` and `cancel` close this request only. A successful call acknowledges local input. Reload device state to observe durable approval. It does not indicate delivery.
+
+Exchange a single selection byte over the authenticated socket. Bit 0 denotes LAN and bit 1 denotes the built-in peer path. Reject empty or unknown flags. Validate every selected revision in the local transaction. Authorize only the intersection. A selected plugin path must already exist locally. Approval never creates a plugin binding. A failed or cancelled request cannot be resumed with its previous ID.

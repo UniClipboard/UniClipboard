@@ -6,6 +6,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/identity"
 )
 
@@ -62,4 +63,94 @@ func (s *Store) StageLANBinding(bindingID, id string, key []byte, expected int64
 		return Binding{}, ErrBindingConflict
 	}
 	return b, tx.Commit()
+}
+
+// ApproveLANSelection validates every selected revision, including selections
+// absent from the peer's vote. Only the intersection is written. Pairing is
+// the transcript of this authorization, never an endpoint or a bearer token.
+func (s *Store) ApproveLANSelection(peer Device, selected []Binding, common byte, pairing [32]byte) error {
+	if common == 0 || common > 3 || pairing == [32]byte{} {
+		return ErrBindingConflict
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	d, err := scanDevice(tx.QueryRow(`SELECT `+deviceCols+` FROM devices WHERE id=?`, peer.ID))
+	if err != nil {
+		return err
+	}
+	if d.Revision != peer.Revision || d.Trust != peer.Trust || d.Trust == TrustRevoked || !bytes.Equal(d.PublicKey, peer.PublicKey) {
+		return ErrDeviceConflict
+	}
+	now := time.Now().UnixMilli()
+	var seen byte
+	for _, b := range selected {
+		bit := LANSelectionBit(b.InstanceID)
+		if bit == 0 || seen&bit != 0 {
+			return ErrBindingConflict
+		}
+		seen |= bit
+		current, err := scanBinding(tx.QueryRow(`SELECT `+bindingCols+` FROM device_bindings WHERE id=?`, b.ID))
+		if err != nil {
+			return err
+		}
+		if current.DeviceID != d.ID || current.InstanceID != b.InstanceID || current.Revision != b.Revision || current.State != BindingPending {
+			return ErrBindingConflict
+		}
+		if common&bit == 0 {
+			continue
+		}
+		remote := current.RemoteContext
+		if current.InstanceID == LANInstance {
+			remote = pairing[:]
+		}
+		if _, err := tx.Exec(`UPDATE device_bindings SET state='authorized', remote_context=?, auth_revision=auth_revision+1, revision=revision+1, updated_ms=? WHERE id=?`, remote, now, b.ID); err != nil {
+			return err
+		}
+	}
+	if seen&common != common {
+		return ErrBindingConflict
+	}
+	if d.Trust == TrustPending {
+		if _, err := tx.Exec(`UPDATE devices SET trust='trusted', revision=revision+1,updated_ms=? WHERE id=?`, now, d.ID); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// LANSelectionBit includes only paths with a shared meaning on both peers.
+// A local third-party instance ID cannot be compared across devices.
+func LANSelectionBit(instance string) byte {
+	switch instance {
+	case LANInstance:
+		return 1
+	case string(api.BackendTailcat):
+		return 2
+	}
+	return 0
+}
+
+// DiscardPendingLAN retires only the staged path. A failed first contact
+// without other bindings must not consume a pending device slot forever.
+func (s *Store) DiscardPendingLAN(bindingID string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var device string
+	err = tx.QueryRow(`DELETE FROM device_bindings WHERE id=? AND instance_id=? AND state='pending' RETURNING device_id`, bindingID, LANInstance).Scan(&device)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM devices WHERE id=? AND trust='pending' AND NOT EXISTS (SELECT 1 FROM device_bindings WHERE device_id=?)`, device, device); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

@@ -74,7 +74,7 @@ jobs:
           test -L ./result-desktop/lib/uniclipboard/uniclip
           test -f ./result-desktop/lib/uniclipboard/LICENSE
           test -f ./result-desktop/lib/uniclipboard/installation.json
-          test -f ./result-desktop/share/applications/app.uniclipboard.desktop.desktop
+          test -f ./result-desktop/share/applications/app.uniclipboard.Unic.desktop
           test -f ./result-desktop/share/icons/hicolor/scalable/apps/uniclipboard.svg
           test -f ./result-desktop/share/icons/hicolor/48x48/apps/uniclipboard.png
           test -f ./result-desktop/share/icons/hicolor/512x512/apps/uniclipboard.png

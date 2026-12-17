@@ -575,3 +575,23 @@ func TestDelayedStackShortcutRegistration(t *testing.T) {
 		})
 	}
 }
+
+func TestSetRegistrarSwapsShortcutBackendForPortalFallback(t *testing.T) {
+	initial := newFakeRegistrar()
+	failing := newFakeRegistrar()
+	failing.failKey = "v"
+
+	c := New(Options{
+		Registrar: initial,
+		Shortcuts: &SessionShortcuts{Paste: []string{"v"}, Exit: []string{"e"}},
+		RunOnMain: func(fn func()) { fn() },
+	})
+	c.SetRegistrar(failing)
+	snap := c.ToggleEmpty(t.Context())
+	if initial.count() != 0 {
+		t.Fatalf("initial registrar should not be called after SetRegistrar, got count=%d", initial.count())
+	}
+	if snap.ShortcutsPending || snap.ShortcutsActive {
+		t.Fatalf("expected control-bar fallback (ShortcutsPending=false, ShortcutsActive=false), got %+v", snap)
+	}
+}

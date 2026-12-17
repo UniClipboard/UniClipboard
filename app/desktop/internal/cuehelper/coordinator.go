@@ -38,12 +38,13 @@ type Coordinator struct {
 	config      func() config.DesktopCue
 	wake        chan struct{}
 
-	mu         sync.Mutex
-	candidate  string
-	hidden     bool
-	desired    binding
-	stopped    bool
-	suppressed map[string]bool
+	mu                sync.Mutex
+	candidate         string
+	hidden            bool
+	desired           binding
+	stopped           bool
+	shortcutsDisabled bool
+	suppressed        map[string]bool
 
 	queued     atomic.Bool
 	registered binding // mygo main thread only
@@ -272,10 +273,24 @@ func (c *Coordinator) clearWindow(ctx context.Context, shown *string) {
 	*shown = ""
 }
 
+// SetGlobalShortcutsDisabled disables dynamic global shortcut registration for
+// Action Cue (for example under the Wayland GlobalShortcuts portal, where
+// temporary shortcut churn would reopen system authorization dialogs). Pointer
+// and command triggers remain available.
+func (c *Coordinator) SetGlobalShortcutsDisabled(disabled bool) {
+	c.mu.Lock()
+	changed := c.shortcutsDisabled != disabled
+	c.shortcutsDisabled = disabled
+	c.mu.Unlock()
+	if changed {
+		c.queueShortcut()
+	}
+}
+
 func (c *Coordinator) currentBinding() binding {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.stopped || len(c.suppressed) > 0 || !time.Now().Before(c.desired.expires) {
+	if c.stopped || c.shortcutsDisabled || len(c.suppressed) > 0 || !time.Now().Before(c.desired.expires) {
 		return binding{}
 	}
 	return c.desired

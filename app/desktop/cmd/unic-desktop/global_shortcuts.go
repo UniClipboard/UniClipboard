@@ -2,12 +2,15 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"runtime"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 	config "github.com/uniclipboard/unic/internal/localconfig"
@@ -24,19 +27,37 @@ type globalShortcutsResult struct {
 	Conflicts           []shortcutConflict
 }
 
+var errPortalDynamicShortcutsDisabled = errors.New("dynamic global shortcuts disabled under Wayland portal")
+
+type disabledShortcutRegistrar struct{}
+
+func (disabledShortcutRegistrar) Register(string, func()) error {
+	return errPortalDynamicShortcutsDisabled
+}
+
+func (disabledShortcutRegistrar) Unregister(string) {}
+
+type portalShortcutSpec struct {
+	id          string
+	description string
+}
+
 // The tray owns the OS registrations. All methods run on the main thread.
 type globalShortcuts struct {
-	ctx      context.Context
-	register func(context.Context, string, func()) (func(), error)
-	commands []globalCommand
-	keys     map[string]func()
-	portal   bool
-	bound    map[string]string
-	plan     []plannedGlobalBinding
-	failed   map[string]bool
-	onBound  func(globalShortcutsResult)
-	leader   string
-	deadline time.Time
+	ctx                context.Context
+	register           func(context.Context, string, func()) (func(), error)
+	registerPortal     func(context.Context, string, portalShortcutSpec, func()) (func(), error)
+	preferredLanguages func() []string
+	commands           []globalCommand
+	keys               map[string]func()
+	specs              map[string]portalShortcutSpec
+	portal             bool
+	bound              map[string]string
+	plan               []plannedGlobalBinding
+	failed             map[string]bool
+	onBound            func(globalShortcutsResult)
+	leader             string
+	deadline           time.Time
 }
 
 type plannedGlobalBinding struct {
@@ -47,16 +68,18 @@ type plannedGlobalBinding struct {
 	parseErr error
 }
 
-func planGlobalBindings(desktop config.Desktop) ([]plannedGlobalBinding, []string) {
+func planGlobalBindings(desktop config.Desktop, translate func(string) string) ([]plannedGlobalBinding, []string, map[string]portalShortcutSpec) {
 	var planned []plannedGlobalBinding
 	var wantedOrder []string
 	wantedSet := map[string]bool{}
-	addKey := func(k string) {
+	wantedSpecs := map[string]portalShortcutSpec{}
+	addKey := func(k, id, description string) {
 		if k == "" || wantedSet[k] {
 			return
 		}
 		wantedSet[k] = true
 		wantedOrder = append(wantedOrder, k)
+		wantedSpecs[k] = portalShortcutSpec{id: id, description: description}
 	}
 
 	panelPreset := desktop.QuickPanelShortcutForPlatform()
@@ -68,6 +91,11 @@ func planGlobalBindings(desktop config.Desktop) ([]plannedGlobalBinding, []strin
 		if _, ok := desktop.Shortcuts[action.ID]; !ok && action.ID == desktopkeys.TogglePanel && panelPreset != "" {
 			values = []string{panelPreset}
 		}
+		description := action.Label
+		if translate != nil {
+			description = translate(action.Label)
+		}
+		validIndex := 0
 		for _, value := range values {
 			normalized, err := desktopkeys.Normalize(value)
 			if err != nil {
@@ -81,54 +109,97 @@ func planGlobalBindings(desktop config.Desktop) ([]plannedGlobalBinding, []strin
 				first:    first,
 				second:   second,
 			})
-			addKey(first)
-			addKey(second)
+			baseID := action.ID
+			if validIndex > 0 {
+				baseID = fmt.Sprintf("%s.%d", action.ID, validIndex+1)
+			}
+			validIndex++
+			addKey(first, baseID, description)
+			if second != "" {
+				addKey(second, baseID+".chord", description)
+			}
 		}
 	}
-	return planned, wantedOrder
+	return planned, wantedOrder, wantedSpecs
 }
 
 func (g *globalShortcuts) apply(desktop config.Desktop, paused bool, handlers map[string]func()) globalShortcutsResult {
 	var planned []plannedGlobalBinding
 	var wantedOrder []string
+	var wantedSpecs map[string]portalShortcutSpec
 	if !paused {
-		planned, wantedOrder = planGlobalBindings(desktop)
+		var preferred []string
+		if g.preferredLanguages != nil {
+			preferred = g.preferredLanguages()
+		}
+		lang := i18n.ResolveLanguage(desktop.Language, preferred)
+		planned, wantedOrder, wantedSpecs = planGlobalBindings(desktop, func(source string) string {
+			return i18n.Translate(lang, source)
+		})
 	}
 
-	regFn := g.register
-	if regFn == nil {
-		regFn = registerGlobalKey
-		if g.portal {
-			regFn = g.registerPortalKey
-			if g.bound == nil {
-				g.bound = make(map[string]string)
-			}
+	var registerKey func(context.Context, string, portalShortcutSpec, func()) (func(), error)
+	switch {
+	case g.registerPortal != nil:
+		registerKey = g.registerPortal
+		if g.portal && g.bound == nil {
+			g.bound = make(map[string]string)
 		}
+	case g.register != nil:
+		registerKey = func(ctx context.Context, key string, _ portalShortcutSpec, press func()) (func(), error) {
+			return g.register(ctx, key, press)
+		}
+	case g.portal:
+		registerKey = g.registerPortalKey
+		if g.bound == nil {
+			g.bound = make(map[string]string)
+		}
+	default:
+		registerKey = func(ctx context.Context, key string, _ portalShortcutSpec, press func()) (func(), error) {
+			return registerGlobalKey(ctx, key, press)
+		}
+	}
+
+	wantedSet := make(map[string]bool, len(wantedOrder))
+	for _, key := range wantedOrder {
+		wantedSet[key] = true
+	}
+
+	// Keep untouched registrations in place, and unregister removed or re-ID'd
+	// keys first so rebinding an action to a new key releases its stable portal
+	// ID before the new key claims it.
+	keptKeys := make(map[string]func(), len(wantedOrder))
+	keptSpecs := make(map[string]portalShortcutSpec, len(wantedOrder))
+	for key, unregister := range g.keys {
+		keep := wantedSet[key] && (!g.portal || g.specs[key].id == wantedSpecs[key].id)
+		if keep {
+			keptKeys[key] = unregister
+			keptSpecs[key] = g.specs[key]
+			continue
+		}
+		delete(g.bound, key)
+		unregister()
 	}
 
 	// Register each key independently so a single conflicting global shortcut
 	// (e.g. another app holding Floating Stack's shortcut) does not roll back
 	// or break unrelated global shortcuts such as Open Quick Panel.
-	nextKeys := make(map[string]func(), len(wantedOrder))
+	nextKeys := keptKeys
+	nextSpecs := keptSpecs
 	failedKeys := map[string]bool{}
 	for _, key := range wantedOrder {
-		if unregister := g.keys[key]; unregister != nil {
-			nextKeys[key] = unregister
+		if nextKeys[key] != nil {
 			continue
 		}
 		k := key
-		unregister, err := regFn(g.ctx, k, func() { g.press(k) })
+		spec := wantedSpecs[k]
+		unregister, err := registerKey(g.ctx, k, spec, func() { g.press(k) })
 		if err != nil {
 			failedKeys[k] = true
 			continue
 		}
 		nextKeys[k] = unregister
-	}
-	for key, unregister := range g.keys {
-		if _, keep := nextKeys[key]; !keep {
-			delete(g.bound, key)
-			unregister()
-		}
+		nextSpecs[k] = spec
 	}
 
 	var commands []globalCommand
@@ -139,7 +210,7 @@ func (g *globalShortcuts) apply(desktop config.Desktop, paused bool, handlers ma
 		commands = append(commands, globalCommand{b.first, b.second, handlers[b.actionID]})
 	}
 
-	g.keys, g.commands, g.leader = nextKeys, commands, ""
+	g.keys, g.specs, g.commands, g.leader = nextKeys, nextSpecs, commands, ""
 	g.plan, g.failed = planned, failedKeys
 	return g.result()
 }
@@ -173,14 +244,18 @@ func (g *globalShortcuts) result() globalShortcutsResult {
 	return result
 }
 
-func (g *globalShortcuts) registerPortalKey(_ context.Context, key string, press func()) (func(), error) {
+func (g *globalShortcuts) registerPortalKey(_ context.Context, key string, spec portalShortcutSpec, press func()) (func(), error) {
 	accelerator := desktopkeys.Accelerator(key)
-	options := mygo.GlobalShortcutOptions{OnKeys: func(keys string) {
-		g.bound[key] = keys
-		if g.onBound != nil {
-			g.onBound(g.result())
-		}
-	}}
+	options := mygo.GlobalShortcutOptions{
+		ID:          spec.id,
+		Description: spec.description,
+		OnKeys: func(keys string) {
+			g.bound[key] = keys
+			if g.onBound != nil {
+				g.onBound(g.result())
+			}
+		},
+	}
 	if err := mygo.GlobalShortcut.RegisterWith(accelerator, options, press); err != nil {
 		delete(g.bound, key)
 		return nil, err
@@ -193,6 +268,7 @@ func (g *globalShortcuts) retryUnbound() {
 		if bound == "" && g.keys[key] != nil {
 			g.keys[key]()
 			delete(g.keys, key)
+			delete(g.specs, key)
 			delete(g.bound, key)
 		}
 	}

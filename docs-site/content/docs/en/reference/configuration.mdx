@@ -54,7 +54,7 @@ Desktop settings; the CLI service only persists them.
 | `stack.intercept_paste` | `true` | On macOS and Windows, temporarily use `⌘V` / `Ctrl+V` for sequential paste while the Floating Stack queue is non-empty; restores automatically when empty or exited; takes effect immediately |
 | `cue.enabled` | `true` | Enable the desktop [Action Cue](../core-features/action-cue) floating pill |
 | `cue.duration_ms` | `5000` | Auto-dismiss duration in milliseconds when not hovered (`2000`–`15000`) |
-| `cue.shortcut` | `"Space"` | Ephemeral trigger shortcut active only while an Action Cue is visible (inactive during receive progress); `""` disables keyboard trigger |
+| `cue.shortcut` | `"Space"` | Ephemeral trigger shortcut active only while an Action Cue is visible (not registered during receive progress or on Linux Wayland sessions, where clicking the pill and command triggers remain available); `""` disables keyboard trigger |
 | `cue.allow_local_copy` | `false` | Allow eligible plugins to trigger Action Cue on local copies |
 | `quick_open.url` / `reveal` / `file` | `true` | Built-in Quick Open actions: web links, reveal received files/folders, open safe files |
 | `quick_open.app` / `reveal_path` / `email` | `false` | Built-in Quick Open actions: allowlisted app deep links, local absolute path text, email addresses |

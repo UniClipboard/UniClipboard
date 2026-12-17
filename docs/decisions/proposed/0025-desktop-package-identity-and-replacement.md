@@ -16,7 +16,7 @@ Desktop and standalone CLI packages also need separate file ownership.
 ## Decision
 
 Keep the product name `Unic` and existing channel package identifiers, including the `uniclipboard` base name and existing channel-specific names.
-Retain the Desktop application identifier `app.uniclipboard.desktop`.
+Retain the Desktop application identifier `app.uniclipboard.desktop` on macOS and Windows (and for v1 data directory discovery), and use `app.uniclipboard.Unic` for Linux desktop entries, AppStream metadata, and Flatpak (declaring `<replaces><id>app.uniclipboard.desktop</id></replaces>`) to avoid KDE `kglobalacceld`'s `.desktop`-suffix component conflict.
 Within the same distribution channel, v2 replaces the installed v1 program rather than creating a parallel official installation.
 Alpha and stable share the same installation identity. Switching channels replaces the program while preserving v2 data and does not imply an automatic downgrade.
 Development builds use a separate installation identity and data directory.

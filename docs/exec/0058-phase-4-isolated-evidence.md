@@ -1,0 +1,59 @@
+# 0058 phase 4 isolated discovery evidence
+
+Checkpoint for [#3318](https://github.com/UniClipboard/UniClipboard/issues/3318) on 2026-12-17. [Acceptance plan](0058-independent-lan-direct.md#phase-4--add-private-discovery-sources). Phase 3 acceptance is still open. The maintainer requested local development without UI. These results do not enable production discovery or close either gate.
+
+## Environment and reproduction
+
+Source `f281894d9ac6d0f24b70ce33a85e2506570654a1`, base `674624c431517eb38fc3a5af2f26905291270415`. macOS 27.0 arm64, Go 1.27.4, GOMAXPROCS=4. Two temporary profiles on one host. The multicast fixture joins the loopback interface with multicast TTL zero. The identity sockets use an eligible private local address. No system clipboard, native permission prompts or user profiles. No WAN firewall or external-call trace was installed. The multicast-only case instantiates no Tailcat provider. The negotiated-session case uses the Tailcat plugin and a controlled local test transport.
+
+Run from a clean checkout with a private IPv4 interface and multicast-capable loopback. Preserve failures separately. Do not export packet contents or addresses.
+
+```sh
+export UNIC_LAN_E2E=1 GOMAXPROCS=4
+unset UNIC_MDNS_E2E UNIC_DUAL_SOURCE_E2E UNIC_MDNS_STAGGER
+go test -p 1 -count=1 -race -tags unic_e2e -timeout 120s -v \
+  ./internal/landirect ./engine/internal/transport/lan ./engine \
+  -run 'TestLAN(RecognitionReplay|PeerProof|ApprovedSession|BilateralApproval|SessionDiscovery)EndToEnd$'
+export UNIC_MDNS_E2E=1
+go test -race -count=2 -v ./engine/internal/transport/lan -run '^TestLANApprovedSessionEndToEnd$'
+UNIC_DUAL_SOURCE_E2E=1 go test -race -count=1 -v ./engine/internal/transport/lan -run '^TestLANApprovedSessionEndToEnd$'
+UNIC_MDNS_STAGGER=1 go test -count=2 -v ./engine/internal/transport/lan -run '^TestLANApprovedSessionEndToEnd$'
+```
+
+The synthetic fixture transfers 16 repetitions of the hex SHA-256 of the stage and direction label. Local non-race test binary and fixture SHA-256 values follow. Build paths can affect the binary digest.
+
+```text
+85ee490c2d11a8db39a9eab535a49e3f3141dce1dd2b079f683821d00d50b308  lan.test
+c9856a387c6421b2ddf88f6c120ebca2a71f94eef48a36ff26654306641b442c  engine/internal/transport/lan/approval_e2e_test.go
+000b9c7324a818018f4ab488a7be943e4d6e7231dd5af66de73bf50abeb84289  engine/internal/transport/lan/discovery_e2e_test.go
+3b92d55723ecacb3a8cab2b0c3fc02b1c71a0843b8c381a1fbb997873ad5baf2  engine/lan_discovery_e2e_test.go
+bd6ddd3a906f3fb3856c3469a66c41afdbd6d1a978c3e3401c7b9ccf4e270e8b  internal/landirect/identity_e2e_test.go
+```
+
+## Results and limits
+
+| Step | Observed | Open |
+|---|---|---|
+| 4.1 | Two injected sources, refresh, replacement outside the subnet, withdrawal, expiry, conflicting expected identities, stale selection and late callbacks passed. Both directions transferred after withdrawal. | Multi-interface churn and saturation under concurrent traffic. |
+| 4.2 | Both profiles found the peer over IPv4 multicast. The adapter publishes random instance and host labels, version and pairing flag. Linux and Windows discovery package cross-builds succeeded. | Separate hosts, external packet privacy audit, split DNS records, native adapter comparison, IPv6, rotation and WAN isolation. |
+| 4.3 | Matching four-digit labels, duplicate selection rejection and scoped bilateral decisions passed. Each stage (first, restart, regrant) verified one committed history row and receipt per direction. The Engine suite also passed the existing ten approval cases. | Approval was programmatic. UI, invitation and scanner regressions remain unverified. |
+| 4.4 | Reopened profiles and fresh listeners in reverse order. No preselected public key or seeded address in multicast-only discovery. Wrong relationship and replay on a fresh TLS connection were rejected. | Both physical addresses changing, both cold-start initiators, adversarial load and full privacy review. |
+| 4.5 | Negotiated session delivered an independent listener address without multicast. After scoped approval, blocking the session and withdrawing the source left zero hints. Two one-byte socket probes passed, one each way. Separately, a multicast observation and synthetic authorized frame for one address gave one target and two directional clipboard commits with receipts. | Full clip transfer after the actual session disconnect, distinct addresses, source order and in-flight revocation matrix. The isolated session test substitutes the endpoint callback. No deployed protocol switch. |
+| 4.6 | Canceling the network generation closed the outgoing socket. Source cancellation alone preserved it. | Native permission denial and recovery, suspension, Android NSD, Apple Bonjour, platform power checks and physical device matrix. No UI changes. |
+| 4.7 | Race checks, architecture checks for both tag sets, strict incremental lint and docs checks passed. | Hardware, power, idle wakeups, peak work, sustained load, multicast volume and native shutdown measurements. |
+
+First architecture failure: two fixture methods changed the tagged SDK. Moving them into a test-only file restored the original SDK surface. No failed transfer run was discarded. The original dual-source restart fixture could not establish multicast-only rediscovery. The final runs separate those modes.
+
+## Timing observations
+
+At `e35ac65bc79858fe15b255a1e8b7845ea48d575e`, run the approved-session test five times without race instrumentation and with multicast enabled. Compare with five runs at the base using explicit hints. Both runs produced 30 commits and 30 receipts. The candidate includes an intentional invalid relationship attempt and a second observation on restart. These end-to-end readiness times are not isolated protocol benchmarks.
+
+| Stage | Base median (µs) | Candidate median (µs) | Candidate range (µs) |
+|---|---:|---:|---:|
+| First | 4559 | 3297 | 2885–4038 |
+| Restart | 1979 | 2502 | 2200–1002833 |
+| Regrant | 2900 | 3057 | 1889–5495 |
+
+Preserve the 1002833 µs restart outlier. On the final multicast-only fixture, delaying the second browser by 100 ms produced six discovery times of 1000502–1004175 µs from the first start. This reproduces the one-second response floor when the second browser misses the initial announcement. It does not prove the exact packet sequence in the earlier outlier.
+
+The independent production smoke measurement `./bench run sync.local --quick --json` at the candidate above completed one round, with 1 KiB verification times of 284.014 and 253.401 ms. Verdict `insufficient_evidence`. This does not exercise the isolated discovery path. No performance pass is claimed.

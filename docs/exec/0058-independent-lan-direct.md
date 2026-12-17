@@ -2,7 +2,7 @@
 
 [Accepted architecture](../decisions/proposed/0058-independent-lan-direct.md) · [Deployed baseline](0058-tailcat-assisted-lan-direct.md)
 
-Deliver in order. Each phase depends on the preceding gate. Keep the working path available until its replacement passes the same end-to-end checks. Use isolated fixtures for unfinished paths. Do not ship a parallel trust store, migration for unreleased data or a temporary public switch. Phase 1 has baseline evidence. Phase 2 has an isolated transport prototype. Phase 3 implementation merged in [#3324](https://github.com/UniClipboard/UniClipboard/pull/3324) with acceptance still open. Phases 4–6 are planned.
+Deliver in order. Each phase depends on the preceding gate. Keep the working path available until its replacement passes the same end-to-end checks. Use isolated fixtures for unfinished paths. Do not ship a parallel trust store, migration for unreleased data or a temporary public switch. Phase 1 has baseline evidence. Phase 2 has an isolated transport prototype. Phase 3 implementation merged in [#3324](https://github.com/UniClipboard/UniClipboard/pull/3324) with acceptance still open. Phase 4 has an [isolated implementation checkpoint](0058-phase-4-isolated-evidence.md). Native acceptance and phases 5–6 remain open.
 
 ## Evidence and change control
 
@@ -115,7 +115,7 @@ Project the Engine approval state through the SDK, local service, CLI, Desktop a
 
 ## Phase 4 — Add private discovery sources
 
-Track [#3318](https://github.com/UniClipboard/UniClipboard/issues/3318) against the [four discovery decisions](../decisions/proposed/0058-independent-lan-direct.md#phase-4-discovery-decisions). Start implementation after [#3317](https://github.com/UniClipboard/UniClipboard/issues/3317) passes its acceptance gate. Merging the implementation alone does not satisfy it. Use isolated profiles until cutover. Preserve all existing invitation paths. Exclude new QR and manual address sources, public plugin RPC, production route scheduling and fallback changes.
+Track [#3318](https://github.com/UniClipboard/UniClipboard/issues/3318) against the [four discovery decisions](../decisions/proposed/0058-independent-lan-direct.md#phase-4-discovery-decisions). The maintainer authorized isolated non-UI implementation while [#3317](https://github.com/UniClipboard/UniClipboard/issues/3317) remains open. Its acceptance gate still applies before advancing. Merging the implementation alone does not satisfy it. Use isolated profiles until cutover. Preserve all existing invitation paths. Exclude new QR and manual address sources, public plugin RPC, production route scheduling and fallback changes.
 
 ### 4.1 — Own observations in the LAN runtime
 

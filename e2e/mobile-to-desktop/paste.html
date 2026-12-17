@@ -1,0 +1,28 @@
+<!doctype html>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Clipboard paste check</title>
+<style>
+body { font: 18px system-ui; margin: 30px }
+#editor { min-height: 220px; padding: 12px; border: 2px solid #357; }
+</style>
+<p id="status">Paste an image</p>
+<div id="editor" role="textbox" aria-label="Image paste area" contenteditable="true"></div>
+<script>
+const editor = document.querySelector("#editor");
+const statusLine = document.querySelector("#status");
+editor.addEventListener("input", async event => {
+  if (!event.isTrusted || event.inputType !== "insertFromPaste") return;
+  const image = editor.querySelector("img");
+  if (!image) return;
+  await image.decode();
+  const canvas = document.createElement("canvas");
+  canvas.width = image.naturalWidth;
+  canvas.height = image.naturalHeight;
+  if (canvas.width > 1024 || canvas.height > 1024) return;
+  canvas.getContext("2d").drawImage(image, 0, 0);
+  canvas.toBlob(async body => {
+    const response = await fetch(location.href, { method: "POST", body });
+    if (response.ok) statusLine.textContent = "Image pasted";
+  }, "image/png");
+});
+</script>

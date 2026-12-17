@@ -120,7 +120,7 @@ TIFF and PNG use fresh randomized opaque pixels. The other cases use the
 [mobile JPEG](../../app/expo/e2e/fixtures/android-clipboard/images/source.jpg)
 and [Engine originals](../../engine/testdata/original-image-v2/README.md).
 Their fixed 64 × 64 RGBA8 hashes were computed from the source with
-`desktopimage.DecodeFull` and an unpremultiplied NRGBA raster. GIF and WebP
+`imagecodec.DecodeFull` and an unpremultiplied NRGBA raster. GIF and WebP
 use frame one. HEIC and HEIF share the same image payload, so the example
 separates them with WebP. Review changes to these digests as codec changes.
 Never regenerate them from the Paint output.
@@ -131,3 +131,33 @@ TIFF also includes `reference.png`. Export or key dispatch alone cannot pass.
 Retain the first failed run. Inspect the case stage and guest Paint stage
 before running again in a new directory. Inspect all screenshots for private
 data before sharing them.
+
+## Windows clipboard to iOS Safari
+
+Use the same isolated Parallels VM and a fresh disposable English iOS Simulator
+with Safari and no accounts. Disable both clipboard bridges as
+for Paint. This run replaces the guest clipboard, opens a loopback-only rich text
+editor in Safari and inspects the actual pasted image. Never run it on a personal simulator.
+Use a new output directory for every attempt.
+
+```sh
+python3 e2e/mobile-to-desktop/run.py --pairs ios \
+  --vm "$vm_id" --host-ip "$host_ip" --guest-ip "$guest_ip" \
+  --ios-device "$ios_device" --ios-app "$ios_app" \
+  --safari-formats webp --output "$work/safari"
+(cd "$work/safari" && shasum -a 256 -c SHA256SUMS)
+```
+
+The Windows fixture offers the original bytes under the registered MIME type.
+It verifies the clipboard generation and reads the bytes back. Only the
+running desktop adapter can forward this observation. The isolated Windows
+profile enables automatic send for this direction. The mobile app keeps
+automatic application off so that the explicit history copy is exercised.
+
+The runner requires one new iOS image representation with matching MIME,
+length and SHA-256. It opens the detail page, uses Copy, opens Safari and selects
+Paste in the editor. Only a trusted paste input event triggers canvas export.
+The page receives no source pixels or expected hashes. The result must match the
+expected dimensions and RGBA8 digest. Check `windows-to-ios/webp/` for the
+original, mobile receipt, screenshots and `safari-pasted.png`. Destroy the
+disposable simulator after collecting results.

@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet("preflight", "stage", "start", "pending", "approve", "recv-list", "export-and-ui", "paint-baseline", "paint-paste", "stop")]
+    [ValidateSet("preflight", "stage", "start", "pending", "approve", "recv-list", "export-and-ui", "paint-baseline", "paint-paste", "copy-image", "stop")]
     [string]$Action,
 
     [string]$WorkDir = "",
@@ -17,6 +17,8 @@ param(
     [uint32]$BeforeSequence = 0,
     [int]$CanvasWidth = 0,
     [int]$CanvasHeight = 0,
+    [string]$ImageSource = "",
+    [ValidateSet("true", "false")][string]$AutoSend = "false",
     [string]$PaintOut = "",
     [int]$TimeoutSec = 60
 )
@@ -327,6 +329,14 @@ switch ($Action) {
         }
     }
 
+    "copy-image" {
+        $exe = Join-Path $WorkDir "windowsimage.exe"
+        Copy-Item -LiteralPath (Join-Path $StageShare "windowsimage.exe") -Destination $exe -Force
+        $hash = & $exe -copy-image $ImageSource
+        if ($LASTEXITCODE -ne 0 -or $hash -notmatch '^[a-f0-9]{64}$') { throw "Windows clipboard verification failed" }
+        Emit-Json @{ ok = $true; source_sha256 = $hash; binary_sha256 = Get-FileSha256 $exe }
+    }
+
     "paint-paste" {
         Invoke-PaintPaste
     }
@@ -418,7 +428,7 @@ device_name = "$DeviceName"
 
 [sync]
 enabled = true
-automatic = false
+automatic = $AutoSend
 on_restore = false
 files = true
 $derpLine

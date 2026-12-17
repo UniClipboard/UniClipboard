@@ -21,6 +21,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"golang.design/x/clipboard"
@@ -61,7 +62,14 @@ type receipt struct {
 func main() {
 	fixtureDir := flag.String("fixtures", "", "directory with original-image-v2 fixtures")
 	daemon := flag.String("daemon", "", "isolated unicd executable for native host capability acceptance")
+	copyOnly := flag.String("copy-image", "", "publish one fixture under its registered image MIME for a paired mobile receiver")
 	flag.Parse()
+	if *copyOnly != "" {
+		if err := copyFixture(*copyOnly); err != nil {
+			os.Exit(1)
+		}
+		return
+	}
 	out := receipt{Fixture: "windows_native_registered_mime"}
 	self, err := os.Executable()
 	if err == nil {
@@ -405,5 +413,37 @@ func checkPaste(ctx context.Context, host *clipboardintegration.Clipboard, eng *
 		return err
 	}
 	out.Cases = append(out.Cases, result{Name: "paste_" + filepath.Base(mime), MIME: mime, Derived: mime != clip.PNG, SourceSHA256: digest(data), BoardSHA256: digest(bitmap), Status: "PASS"})
+	return nil
+}
+
+// copyFixture is an independent clipboard producer. Never submit content to
+// Engine here: the running Windows adapter must observe the OS clipboard.
+func copyFixture(path string) error {
+	mime := "image/" + strings.TrimPrefix(filepath.Ext(path), ".")
+	if !clip.IsOriginalImage(mime) && mime != clip.PNG {
+		return errors.New("unsupported fixture")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	board, err := nativeboard.New()
+	if err != nil {
+		return err
+	}
+	before := board.ClipboardGeneration()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if _, err = clipboard.WriteAll(ctx, clipboard.Item{Format: clipboard.Register(mime), Bytes: data}); err != nil {
+		return err
+	}
+	snapshot, err := board.Read()
+	if err != nil {
+		return err
+	}
+	if before == board.ClipboardGeneration() || len(snapshot.Files) != 0 || len(snapshot.Parts) != 1 || snapshot.Parts[0].Format != mime || !bytes.Equal(data, snapshot.Parts[0].Data) {
+		return errors.New("native clipboard mismatch")
+	}
+	fmt.Println(digest(data))
 	return nil
 }

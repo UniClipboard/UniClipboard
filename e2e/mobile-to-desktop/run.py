@@ -3,8 +3,11 @@
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 import csv
 import hashlib
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
 import json
 import os
 from pathlib import Path
@@ -14,6 +17,7 @@ import secrets
 import shlex
 import shutil
 import socket
+import sqlite3
 import struct
 import subprocess
 import sys
@@ -510,6 +514,106 @@ def publish_paint_image(device, source, case_dir):
         raise RuntimeError("iOS clipboard did not preserve original image bytes")
 
 
+def paste_in_safari(device, case_dir):
+    # Only the browser can supply this result. Never serve a source image.
+    route = "/" + secrets.token_hex(16)
+    page = (HERE / "paste.html").read_bytes()
+    result = case_dir / "safari-pasted.png"
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            if self.path != route:
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(page)
+
+        def do_POST(self):
+            size = int(self.headers.get("Content-Length", "0"))
+            if (self.path != route or self.headers.get("Content-Type") != "image/png"
+                    or not 0 < size <= 1 << 20 or result.exists()):
+                self.send_error(400)
+                return
+            data = self.rfile.read(size)
+            if len(data) != size:
+                self.send_error(400)
+                return
+            result.write_bytes(data)
+            self.send_response(204)
+            self.end_headers()
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        url = f"http://127.0.0.1:{server.server_port}{route}"
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            run_flow("ios", device, HERE / "flows/windows-to-safari.mjs", {"PASTE_URL": url}, case_dir / "mobile")
+        finally:
+            server.shutdown()
+            thread.join()
+    if not result.is_file():
+        raise RuntimeError("Safari did not paste an image")
+    return decode_png_rgba(result.read_bytes())
+
+
+def windows_to_safari(args, guest, work_dir, stage, case_dir, row):
+    device = args.ios_device
+    row["stage"] = "preflight"
+    containers = Path.home() / "Library/Developer/CoreSimulator/Devices" / device / "data/Containers"
+    databases = list(containers.rglob("unic.db"))
+    if len(databases) != 1:
+        raise RuntimeError("expected one disposable iOS Engine database")
+    database = databases[0]
+    source, dims, pixels = prepare_paint_image(case_dir, row["kind"])
+    row.update(fixture_bytes=source.stat().st_size, fixture_sha256=sha256_file(source),
+               fixture_dims=dims, fixture_rgba_sha256=pixels)
+    with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
+        baseline = db.execute("SELECT coalesce(max(seq),0) FROM clip_items").fetchone()[0]
+        row["stage"] = "windows-copy"
+        started = time.monotonic()
+        proof = prl_exec_json(args.vm, guest, "copy-image", {
+            "WorkDir": work_dir, "StageShare": to_mac_unc(stage), "ImageSource": to_mac_unc(source),
+        })
+        if (not proof.get("ok") or proof.get("source_sha256") != row["fixture_sha256"]
+                or proof.get("binary_sha256") != sha256_file(stage / "windowsimage.exe")):
+            raise RuntimeError("Windows clipboard or producer mismatch")
+        row["windows"] = proof
+        row["stage"] = "ios-history"
+        deadline = time.monotonic() + args.delivery_timeout
+        while time.monotonic() < deadline:
+            rows = db.execute(
+                "SELECT i.kind,p.kind,p.mime,p.size,p.inline,p.blob FROM clip_items i "
+                "JOIN clip_item_parts p ON p.item_seq=i.seq WHERE i.seq>?", (baseline,)
+            ).fetchall()
+            if rows:
+                break
+            time.sleep(0.3)
+        if len(rows) != 1:
+            raise RuntimeError("expected exactly one new image in iOS history")
+        kind, part, mime, size, inline, blob = rows[0]
+        if (kind, part, mime, size) != ("image", "rep", "image/" + row["kind"], row["fixture_bytes"]):
+            raise RuntimeError("iOS did not retain the original image representation")
+        digest = sha256_bytes(inline) if inline is not None else sha256_file(database.parent / "history" / blob / "data")
+        if digest != row["fixture_sha256"]:
+            raise RuntimeError("iOS history changed the original bytes")
+        row.update(received_mime=mime, exported_sha256=digest, exported_bytes=size)
+        row["stage"] = "safari-paste"
+        w, h, _, actual = paste_in_safari(device, case_dir)
+        if [w, h] != dims or actual != pixels:
+            raise RuntimeError("Safari pasted different dimensions or pixels")
+        count = db.execute("SELECT count(*) FROM clip_items WHERE seq>?", (baseline,)).fetchone()[0]
+        if count != 1:
+            raise RuntimeError("pasting changed the mobile history count")
+        row.update(safari_rgba_sha256=actual, safari_dims=[w, h], history_delta=count,
+                   observed_e2e_ms=int((time.monotonic() - started) * 1000), stage="complete", status="passed")
+
+
 def main():
     ap = argparse.ArgumentParser(description="Mobile-to-Desktop simulator and Parallels Windows VM E2E")
     ap.add_argument("--vm", required=True, help="Parallels Windows 11 ARM64 VM UUID or name")
@@ -526,6 +630,8 @@ def main():
     ap.add_argument("--dup-window", type=int, default=5)
     ap.add_argument("--paint-ios-fixture", type=Path, metavar="ClipboardFixture.app",
                     help="Validate native iOS image delivery by pasting in Windows Paint")
+    ap.add_argument("--safari-formats", nargs="+", choices=["tiff", "png", *PAINT_SAMPLES],
+                    help="Copy registered images on Windows and paste into Safari on a disposable Simulator")
     ap.add_argument("--paint-formats", nargs="+", choices=["tiff", "png", *PAINT_SAMPLES],
                     help="Ordered Paint cases in a single pairing session (default: tiff)")
     ap.add_argument("--keep-private", action="store_true")
@@ -535,9 +641,11 @@ def main():
     fixture = args.paint_ios_fixture
     if args.paint_formats and not fixture:
         ap.error("--paint-formats requires --paint-ios-fixture")
-    formats = args.paint_formats or ["tiff"]
+    if args.safari_formats and (selected_pairs != ["ios"] or fixture):
+        ap.error("--safari-formats requires only --pairs ios and no Paint fixture")
+    formats = args.safari_formats or args.paint_formats or ["tiff"]
     if len(formats) != len(set(formats)):
-        ap.error("duplicate Paint format")
+        ap.error("duplicate image format")
     if fixture:
         if selected_pairs != ["ios"]:
             ap.error("--paint-ios-fixture requires --pairs ios")
@@ -616,9 +724,10 @@ def main():
     active_profile_dir = ""
 
     try:
-        if fixture:
+        if fixture or args.safari_formats:
             verify_clipboard_isolation(args.vm)
             manifest["preflight"]["clipboard_sharing_disabled"] = True
+        if fixture:
             baseline = prl_exec_json(args.vm, guest_script_unc, "paint-baseline", {})
             if not baseline.get("ok"):
                 raise RuntimeError("Paint requires an idle interactive Windows 11 desktop")
@@ -633,11 +742,14 @@ def main():
 
         build_log = private_root / "build.log"
         win_env = dict(os.environ, GOOS="windows", GOARCH="arm64", CGO_ENABLED="0", GOWORK="off")
-        for out_name, pkg in (
+        binaries = [
             ("unic-desktop.exe", "./app/desktop/cmd/unic-desktop"),
             ("unicd.exe", "./app/service/cmd/unicd"),
             ("unic.exe", "./app/service/cmd/unic"),
-        ):
+        ]
+        if args.safari_formats:
+            binaries.append(("windowsimage.exe", "./e2e/windowsimage"))
+        for out_name, pkg in binaries:
             proc = run_cmd(
                 ["go", "build", "-trimpath", "-buildvcs=false", "-o", str(stage_dir / out_name), pkg],
                 cwd=snap_dir,
@@ -722,7 +834,7 @@ def main():
 
         # 4. Run each selected pair sequentially with a fresh Desktop profile.
         for pair in selected_pairs:
-            pair_out = out_dir / f"{pair}-to-windows"
+            pair_out = out_dir / ("windows-to-ios" if args.safari_formats else f"{pair}-to-windows")
             pair_out.mkdir(parents=True, exist_ok=True)
             active_profile_dir = f"{guest_work_dir}\\profile-{pair}"
             desktop_name = f"Win11-{pair.upper()}-{run_id[-6:]}"
@@ -736,6 +848,7 @@ def main():
                     "ProfileDir": active_profile_dir,
                     "DerpMapUrl": derp_info["map_url"],
                     "DeviceName": desktop_name,
+                    "AutoSend": "true" if args.safari_formats else "false",
                     "TimeoutSec": args.pairing_timeout,
                 },
                 timeout=args.pairing_timeout + 30,
@@ -808,7 +921,7 @@ def main():
             mobile_peer_id = approved_peer["id"]
             launch_shell()
 
-            for case_kind in (formats if fixture else ("text", "png")):
+            for case_kind in (formats if fixture or args.safari_formats else ("text", "png")):
                 case_id = f"{pair}-{case_kind}"
                 case_dir = pair_out / case_kind
                 case_dir.mkdir(parents=True, exist_ok=True)
@@ -820,6 +933,11 @@ def main():
                     "route": approved_peer.get("connection_path", "unknown"),
                 }
                 try:
+                    if args.safari_formats:
+                        row.update(case_id=f"windows-ios-{case_kind}", pair="windows-to-ios")
+                        windows_to_safari(args, guest_script_unc, guest_work_dir, stage_dir, case_dir, row)
+                        manifest["cases"].append(row)
+                        continue
                     before = prl_exec_json(
                         args.vm,
                         guest_script_unc,

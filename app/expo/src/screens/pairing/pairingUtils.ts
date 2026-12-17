@@ -89,16 +89,18 @@ function hasCrossNetworkRequest(device: EngineDevice) {
   return device.bindings?.some(b => b.instance_id === TAILCAT_INSTANCE && b.state === 'pending');
 }
 
-export function approvalScopes(device: EngineDevice) {
-  if (!device.lan_request_id) return [{ scope: undefined, label: 'approve' }];
-  if (!hasCrossNetworkRequest(device)) {
-    return [{ scope: 'lan', label: 'allowLan' }] as const;
-  }
-  return [
-    { scope: 'lan', label: 'allowLanOnly' },
-    { scope: 'tailcat', label: 'allowTailcat' },
-    { scope: 'both', label: 'allowBoth' },
-  ] as const;
+export function approvalActions(device: EngineDevice | null) {
+  if (!device || device.lan_request_sent) return null;
+  if (!device.lan_request_id) return { scope: undefined, label: 'approve' };
+  if (!hasCrossNetworkRequest(device)) return { scope: 'lan', label: 'allowLan' } as const;
+  return {
+    scope: 'both',
+    label: 'allowBoth',
+    alternatives: [
+      { scope: 'lan', label: 'allowLanOnly' },
+      { scope: 'tailcat', label: 'allowTailcat' },
+    ],
+  } as const;
 }
 
 export function approvalTitle(device: EngineDevice | null) {

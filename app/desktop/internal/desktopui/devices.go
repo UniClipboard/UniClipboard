@@ -2543,16 +2543,31 @@ func (d *viewState) lanApproval(k desktopkit.Kit, p pendingDevice) bool {
 		if snapshot.LANRequestSent {
 			return
 		}
-		allow := func(name string, lan, tc bool) {
-			deviceApproveButton(k, name, busy).OnClick(func() { submit(snapshot.LANDecision("allow", lan, tc), d.tr("已提交授权选择")) })
+		allow := func(lan, tc bool) {
+			submit(snapshot.LANDecision("allow", lan, tc), d.tr("已提交授权选择"))
 		}
-		if both {
-			allow(d.tr("仅允许局域网直连"), true, false)
-			allow(d.tr("仅允许跨网络同步"), false, true)
-			allow(d.tr("两种方式都允许"), true, true)
-		} else {
-			allow(d.tr("允许局域网直连"), true, false)
+		if !both {
+			deviceApproveButton(k, d.tr("允许局域网直连"), busy).OnClick(func() { allow(true, false) })
+			return
 		}
+		k.Menu(desktopkit.MenuProps{
+			Label:   d.tr("只允许一种方式"),
+			Variant: desktopkit.Subtle,
+			Icon:    desktopkit.IconChevronDown,
+			Items: []desktopkit.MenuEntry{
+				{ID: "lan", Label: d.tr("仅允许局域网直连"), Disabled: busy},
+				{ID: "tailcat", Label: d.tr("仅允许跨网络同步"), Disabled: busy},
+			},
+			OnChoose: func(id string) {
+				switch id {
+				case "lan":
+					allow(true, false)
+				case "tailcat":
+					allow(false, true)
+				}
+			},
+		}).Disabled(busy)
+		deviceApproveButton(k, d.tr("两种方式都允许"), busy).OnClick(func() { allow(true, true) })
 	})
 	return true
 }

@@ -2,6 +2,7 @@ import {
   Button as SwiftUIButton,
   HStack,
   Image,
+  Menu,
   ProgressView,
   Section,
   Spacer,
@@ -31,7 +32,7 @@ import {
 import { settingsTileColors, statusGreen } from '@/screens/settings/ios/common';
 import { IosFingerprintSection } from '@/screens/ios/devices/IosFingerprintSection';
 import type { PairingApprovalSheetProps } from './PairingApprovalSheet.types';
-import { approvalDescription, approvalScopes, approvalTitle, deviceApprovalKey, deviceDisplayName } from './pairingUtils';
+import { approvalDescription, approvalActions, approvalTitle, deviceApprovalKey, deviceDisplayName } from './pairingUtils';
 
 /**
  * Global native iOS sheet that pops up automatically whenever a device needs
@@ -52,6 +53,7 @@ export function PairingApprovalSheet({
   const pair = (key: string, values?: Record<string, string>) =>
     t(`settingsSync:pairing.${key}`, values);
 
+  const action = approvalActions(device);
   const canReject = Boolean(device && (device.trust === 'pending' || device.lan_request_id));
   const displayName = device ? deviceDisplayName(device) : peerName;
 
@@ -140,28 +142,49 @@ export function PairingApprovalSheet({
               </IosSheetForm>
 
               <VStack spacing={10} modifiers={[padding({ horizontal: 20, top: 8, bottom: 20 })]}>
-                {!device.lan_request_sent &&
-                  approvalScopes(device).map(({ scope, label }) => (
-                    <SwiftUIButton
-                      key={label}
-                      testID={scope ? 'devices-approve-' + scope : 'devices-approve-confirm'}
-                      onPress={() => onApprove(scope)}
-                      modifiers={[
-                        ...iosProminentButtonModifiers(undefined, { fullWidth: true }),
-                        controlSize('large'),
-                        disabled(busy),
-                      ]}
-                    >
-                      <HStack spacing={8} modifiers={[frame({ maxWidth: Infinity })]}>
-                        <Spacer />
-                        {busy ? <ProgressView /> : null}
-                        <SwiftUIText modifiers={[font({ weight: 'semibold' })]}>
-                          {pair(label)}
-                        </SwiftUIText>
-                        <Spacer />
-                      </HStack>
-                    </SwiftUIButton>
-                  ))}
+                {action ? (
+                  <SwiftUIButton
+                    testID={action.scope ? 'devices-approve-' + action.scope : 'devices-approve-confirm'}
+                    onPress={() => onApprove(action.scope)}
+                    modifiers={[
+                      ...iosProminentButtonModifiers(undefined, { fullWidth: true }),
+                      controlSize('large'),
+                      disabled(busy),
+                    ]}
+                  >
+                    <HStack spacing={8} modifiers={[frame({ maxWidth: Infinity })]}>
+                      <Spacer />
+                      {busy ? <ProgressView /> : null}
+                      <SwiftUIText modifiers={[font({ weight: 'semibold' })]}>
+                        {pair(action.label)}
+                      </SwiftUIText>
+                      <Spacer />
+                    </HStack>
+                  </SwiftUIButton>
+                ) : null}
+                {action?.scope === 'both' ? (
+                  <Menu
+                    key={deviceApprovalKey(device)}
+                    testID="devices-approve-options"
+                    label={pair('allowOne')}
+                    systemImage="chevron.down"
+                    modifiers={[
+                      ...iosSecondaryButtonModifiers({ fullWidth: true }),
+                      controlSize('large'),
+                      disabled(busy),
+                    ]}
+                  >
+                    {action.alternatives.map(({ scope, label }) => (
+                      <SwiftUIButton
+                        key={scope}
+                        testID={'devices-approve-' + scope}
+                        onPress={() => onApprove(scope)}
+                      >
+                        <SwiftUIText>{pair(label)}</SwiftUIText>
+                      </SwiftUIButton>
+                    ))}
+                  </Menu>
+                ) : null}
                 {canReject ? (
                   <SwiftUIButton
                     testID="devices-approve-reject"

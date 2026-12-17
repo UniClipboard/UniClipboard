@@ -1,3 +1,6 @@
+import { useState } from 'react';
+import { testID } from '@expo/ui/jetpack-compose/modifiers';
+import { Box, DropdownMenu, DropdownMenuItem, Text as ComposeText } from '@expo/ui/jetpack-compose';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Check, Laptop } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
@@ -6,7 +9,7 @@ import { AppBottomSheet, AppButton, AppHost } from '@/components/ui';
 import { useTheme } from '@/hooks/useTheme';
 import { FingerprintVerifyPanel } from './FingerprintVerifyPanel';
 import type { PairingApprovalSheetProps } from './PairingApprovalSheet.types';
-import { approvalDescription, approvalScopes, approvalTitle, deviceApprovalKey, deviceDisplayName } from './pairingUtils';
+import { approvalDescription, approvalActions, approvalTitle, deviceApprovalKey, deviceDisplayName } from './pairingUtils';
 
 /**
  * Global M3 bottom sheet that pops up automatically whenever a device needs
@@ -29,6 +32,8 @@ export function PairingApprovalSheet({
   const pair = (key: string, values?: Record<string, string>) =>
     t(`settingsSync:pairing.${key}`, values);
 
+  const [optionsFor, setOptionsFor] = useState<string | null>(null);
+  const action = approvalActions(device);
   const canReject = Boolean(device && (device.trust === 'pending' || device.lan_request_id));
   const displayName = device ? deviceDisplayName(device) : peerName;
 
@@ -76,20 +81,56 @@ export function PairingApprovalSheet({
             ) : null}
 
             <View style={s.actions}>
-              {!device.lan_request_sent &&
-                approvalScopes(device).map(({ scope, label }) => (
-                  <AppHost key={label} matchContents={{ vertical: true }}>
+              {action ? (
+                <AppHost matchContents={{ vertical: true }}>
+                  <AppButton
+                    testID={action.scope ? 'devices-approve-' + action.scope : 'devices-approve-confirm'}
+                    title={pair(action.label)}
+                    variant="filled"
+                    size="large"
+                    fullWidth
+                    disabled={busy}
+                    onPress={() => onApprove(action.scope)}
+                  />
+                </AppHost>
+              ) : null}
+              {action?.scope === 'both' ? (
+                <AppHost matchContents={{ vertical: true }}>
+                  <Box>
                     <AppButton
-                      testID={scope ? 'devices-approve-' + scope : 'devices-approve-confirm'}
-                      title={pair(label)}
-                      variant="filled"
+                      testID="devices-approve-options"
+                      title={pair('allowOne')}
+                      variant="outlined"
                       size="large"
                       fullWidth
                       disabled={busy}
-                      onPress={() => onApprove(scope)}
+                      onPress={() => setOptionsFor(deviceApprovalKey(device))}
                     />
-                  </AppHost>
-                ))}
+                    <DropdownMenu
+                      expanded={!busy && optionsFor === deviceApprovalKey(device)}
+                      onDismissRequest={() => setOptionsFor(null)}
+                    >
+                      <DropdownMenu.Items>
+                        {action.alternatives.map(({ scope, label }) => (
+                          <DropdownMenuItem
+                            key={scope}
+                            enabled={!busy}
+                            modifiers={[testID('devices-approve-' + scope)]}
+                            onClick={() => {
+                              setOptionsFor(null);
+                              onApprove(scope);
+                            }}
+                          >
+                            <DropdownMenuItem.Text>
+                              <ComposeText>{pair(label)}</ComposeText>
+                            </DropdownMenuItem.Text>
+                          </DropdownMenuItem>
+                        ))}
+                      </DropdownMenu.Items>
+                    </DropdownMenu>
+                  </Box>
+                </AppHost>
+              ) : null}
               {canReject ? (
                 <AppHost matchContents={{ vertical: true }}>
                   <AppButton

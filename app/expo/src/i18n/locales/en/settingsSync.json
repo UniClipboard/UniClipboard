@@ -655,6 +655,7 @@
     "allowLanOnly": "Allow LAN Direct only",
     "allowLan": "Allow LAN Direct",
     "allowTailcat": "Allow cross-network sync only",
+    "allowOne": "Allow only one method",
     "allowBoth": "Allow both",
     "lanSubmitted": "Authorization choice submitted",
     "lanRejected": "Access request declined",

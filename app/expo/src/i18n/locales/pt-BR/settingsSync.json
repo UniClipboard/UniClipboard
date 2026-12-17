@@ -655,6 +655,7 @@
     "allowLanOnly": "Permitir apenas LAN Direct",
     "allowLan": "Permitir conexão direta pela rede local",
     "allowTailcat": "Permitir apenas a sincronização entre redes",
+    "allowOne": "Permitir apenas uma opção",
     "allowBoth": "Permitir ambas",
     "lanSubmitted": "Escolha de autorização enviada",
     "lanRejected": "Solicitação de acesso recusada",

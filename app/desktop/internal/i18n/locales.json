@@ -1,4 +1,11 @@
 {
+  "只允许一种方式": {
+    "en": "Allow only one method",
+    "ja": "どちらか一方だけ許可",
+    "pt-BR": "Permitir apenas uma opção",
+    "ru": "Разрешить только один способ",
+    "de": "Nur eine Methode erlauben"
+  },
   "允许这台设备在同一局域网内直接同步吗？": {
     "en": "Allow this device to sync directly on the same local network?",
     "ja": "同じローカルネットワークにあるとき、このデバイスとの直接同期を許可しますか？",

@@ -689,6 +689,7 @@
     "allowLanOnly": "Nur LAN-Direktverbindung erlauben",
     "allowLan": "LAN-Direktverbindung erlauben",
     "allowTailcat": "Nur netzwerkübergreifende Synchronisierung erlauben",
+    "allowOne": "Nur eine Methode erlauben",
     "allowBoth": "Beides erlauben",
     "lanSubmitted": "Auswahl gesendet",
     "lanRejected": "Zugriffsanfrage abgelehnt",

@@ -655,6 +655,7 @@
     "allowLanOnly": "仅允许局域网直连",
     "allowLan": "允许局域网直连",
     "allowTailcat": "仅允许跨网络同步",
+    "allowOne": "只允许一种方式",
     "allowBoth": "两种方式都允许",
     "lanSubmitted": "已提交授权选择",
     "lanRejected": "已拒绝授权请求",

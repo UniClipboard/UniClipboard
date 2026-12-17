@@ -659,8 +659,9 @@ same choices as Desktop. Describe the built-in paths by capability (direct
 sync on the local network and cross-network sync), without backend names.
 For an existing trusted peer they explain the LAN
 request without another fingerprint check. An authorized Tailcat path stays
-authorized. Only a pending Tailcat path adds separate Tailcat and combined
-choices. Submission, rejection and cancellation have distinct feedback.
+authorized. When both paths are pending, make approval of both the primary
+action. Keep rejection visible. Offer the two single-path actions in a
+secondary menu that submits only on selection. Submission, rejection and cancellation have distinct feedback.
 The local device row displays the Engine
 device ID. The ticket view clears on close, expiry and backgrounding.
 On Android, the pairing sheet opens full screen and gives the code and ticket

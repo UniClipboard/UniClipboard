@@ -63,14 +63,55 @@ For the legacy protocol control, run `UNIC_E2E=1 UNIC_LAN_E2E=1 go test -count=1
 
 ## Phase 3 — Separate identity trust and transport permissions
 
-**Work.** Extend the existing device service and durable binding revisions. Specify signed connection proofs, readiness, scoped approval and revocation with the identity, device and SDK contracts. Expose the same selection through host and service flows. Use explicit hints until discovery lands.
+[Issue #3317](https://github.com/UniClipboard/UniClipboard/issues/3317) · [Approved decisions](../decisions/proposed/0058-independent-lan-direct.md#phase-3-approval-decisions) · [Phase 2 evidence](https://github.com/UniClipboard/UniClipboard/issues/3316/artifacts/1)
 
-**Acceptance**
+Use two isolated Engine profiles on a private subnet. Block WAN, Relay and rendezvous. Start with explicit local endpoint hints and the phase 2 transport. Test both initiators. Keep production routing and released peer behavior intact. Phase 4 supplies automatic discovery and optional Tailcat hints. Phase 5 schedules delivery. Phase 6 covers native cutover. A later phase cannot substitute for a missing approval check.
 
-- [ ] Pair two fresh offline profiles. Require bilateral fingerprint approval and grant only selected transports. A code, one-sided approval, expired request or stale revision delivers zero bodies.
-- [ ] Add LAN to an existing trusted device without repeating identity pairing. Require both permissions, one device row and unchanged unrelated authorizations. Reject substituted keys, replay and silent grants.
-- [ ] Restart both peers and rotate runtime certificates. Verify fresh proof under the durable key without reapproval. Remove either binding independently and exercise the surviving path.
-- [ ] Revoke before commit and reject late results even after reapproval. Unpair offline and verify that discovery cannot restore trust. Retain sanitized approval and commit transitions.
+Before changing each public boundary, document the current failure, affected contract clauses, proposed behavior, compatibility and rejection cases. Obtain review under [contract change control](../decisions/proposed/0058-independent-lan-direct.md#contract-changes-requiring-approval). The decisions settle the user actions. They leave the encoding, storage representation, SDK signatures, defaults and rollout subject to review.
+
+### 3.1 — Device identity and LAN binding
+
+Extend the device service and SQLite transaction path in `engine/internal/devices` and `internal/store/devices.go`. Use the existing Engine key, device record and binding uniqueness constraint. Define a stable Engine-owned LAN instance independent of plugin registration. Distinguish the device revision, binding edit revision (`revision`), local authorization generation (`auth_revision`) and shared pairing identifier. Specify how the last value survives restart. Keep transient requests, addresses, pins and transfer grants out of durable identity.
+
+- [ ] Open a profile with one trusted Tailcat peer. Upgrade, restart, enable LAN and supply an address. Observe one device, unchanged trust and Tailcat policy, zero new authorized LAN bindings and zero LAN bodies.
+- [ ] Stage two concurrent requests for the same verified peer. Observe one device and at most one pending LAN binding. Reject a mismatched key or ID without overwriting any record. Roll back the whole change on a stale revision or failed write.
+- [ ] Start with no plugin registered. A LAN-only profile can represent a pending binding and its policy without creating a Tailcat instance or loading a backend.
+
+### 3.2 — Authenticate the LAN connection
+
+Replace fixture-provided trust in runtime pins with proof under the Engine key. Extend the existing identity checks and LAN handshake. Publish canonical test vectors for the versioned transcript, ordered roles, capabilities, fresh challenges, both certificate digests and TLS channel binding. Limit unknown peers to bounded pairing windows. Until proof and approval finish, permit only the required control exchange. Keep the proof distinct from transfer readiness and the per-clip admission response.
+
+- [ ] With Tailcat absent and then disabled, two new offline profiles can verify each other from explicit hints. Both display the same fingerprint. Before approval there are zero body reads, commits and successful receipts.
+- [ ] Reject self, off-subnet endpoints, wrong expected peers, key substitution, expired or repeated proofs, changed capabilities, a different connection and incompatible protocol versions. A valid proof alone never authorizes transfer.
+- [ ] Outside a pairing window, an unknown endpoint cannot create a pending request or obtain stable identity. Verify the reviewed pending limits and timeout cleanup. Record bounded reasons and counts only.
+
+### 3.3 — Approve selected paths on both devices
+
+Add a scoped operation alongside the current complete-set approval. Check the displayed selection, fingerprint, live request, device revision and selected binding revisions in one local transaction. Preserve the existing bulk semantics for eligible legacy requests. Reject bulk approval while LAN is pending and prevent individual binding operations from bypassing the checks. Bind readiness to the same bilateral authorization on both peers. No cross-device database transaction is assumed.
+
+- [ ] First pairing requires a fingerprint comparison and explicit selection on each device. Test LAN only, both paths, partial overlap and no overlap. Only mutually approved, independently configured paths can transfer. A pairing code, ticket or valid proof alone delivers nothing.
+- [ ] On a trusted device, A explicitly sends the scoped request and B allows it. Verify one action per side, no second fingerprint ceremony and no final confirmation on A. Prove the stored keys on LAN. Observe one device per side, one LAN binding each, unchanged Tailcat permissions and one commit with a matching receipt per test send in both directions.
+- [ ] Exercise explicit hints with no Tailcat service. Separately inject an invitation for an expected peer through the same request flow. An invitation alone, a wrong peer or an unreachable LAN yields zero authorized transfers. Do not start Tailcat for this operation.
+- [ ] Exercise one-sided approval, crossed requests, rejection, cancellation, expiry, stale selection, legacy bulk approval and direct binding authorization. No unrelated path changes. Crossed requests for the same verified key converge on one request without expanding its scope. A disconnect between local writes cannot enable data until fresh proof and matching readiness. Expired or cancelled requests cannot be completed by late responses.
+
+### 3.4 — Restart, rotation and revocation
+
+Reauthenticate on each new connection. Use the existing authorization generation and receive publication lock to invalidate in-flight work before publication. Separate pause, removal of a transport and device unpairing. Discard volatile state on shutdown and invalidate callbacks from old generations.
+
+- [ ] Restart both peers, replace runtime certificates and clear hints. Supply fresh explicit addresses. Require fresh identity proofs and the existing bilateral authorization. Transfer both ways without new prompts. Old pins or captured readiness alone must fail.
+- [ ] Pause and resume LAN. Require fresh connection authentication. Remove LAN while offline, then restore it with the same trusted keys. An old approval on the other device cannot satisfy the new request. Require both users to approve the replacement without repeating identity pairing.
+- [ ] Remove LAN and verify the authorized Tailcat path still works. In a separate run remove Tailcat, stop its plugin and verify LAN with a fresh explicit hint. Neither action changes the surviving policy.
+- [ ] Revoke during approval, during body transfer and immediately before commit. If revocation wins, require zero publication and no successful receipt. Reauthorize and replay the old callback. Verify zero additional commits. Unpair offline, restart and supply the same hint. The tombstone remains until a fresh bilateral pairing.
+
+### 3.5 — Expose the same actions through hosts
+
+Project the Engine approval state through the SDK, local service, CLI, Desktop and Mobile bindings. Keep one device entry with separate transport controls. Show the selected peer and scope before sending. Distinguish waiting for a reachable endpoint, waiting for peer approval, permission denial, unsupported peers, authorized but offline, paused and ready. Keep OS permission requests under host control.
+
+- [ ] Drive the first-pair and add-LAN flows through the service and host entry points. Verify the same selected binding IDs and revisions reach Engine. A stale screen refreshes without silently approving new paths. No host writes trust directly.
+- [ ] Demonstrate sending, allowing, rejecting, cancelling and retrying an expired request. Show pause, resume, path removal and unpairing. Verify one device entry and independent controls across restart. With an unsupported peer or denied OS permission, show an actionable state and preserve existing access.
+- [ ] Exercise Desktop and Mobile approval views with isolated profiles. Attach reviewed visual evidence for UI changes and exercise CLI/service error states. Keep sensitive material out of captures, logs and exported evidence. Record missing platforms as open.
+
+**Exit evidence.** Attach a sanitized artifact to #3317. Include the revision, build and fixture hashes, host and permission matrix, isolation proof, replay commands and per-step results. Record approval transitions, body reads, commits and receipts by direction, stale callbacks, cleanup counts, first failures and unresolved gaps. Compare startup, authentication, warm transfer, idle wakeups, bytes and resource use against the phase 2 workload. Run the relevant benchmark, architecture and documentation checks. Require all five steps before advancing.
 
 ## Phase 4 — Add private discovery sources
 

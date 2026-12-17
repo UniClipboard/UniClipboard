@@ -12,7 +12,13 @@ import (
 	"github.com/uniclipboard/unic/engine/api/directory"
 )
 
+// LANProtocol identifies the framing agreed during the pinned TLS handshake.
+type LANProtocol string
+
 const (
+	LANControlProtocol LANProtocol = "unic-lan-control/1"
+	LANClipProtocol    LANProtocol = "unic-lan-clip-experimental/1"
+
 	LANOffer                = "lan_offer"
 	LANAccept               = "lan_accept"
 	LANDialFallback         = "lan_dial_fallback"

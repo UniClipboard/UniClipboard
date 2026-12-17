@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/internal/clipstream"
 	"github.com/uniclipboard/unic/internal/syncdiag"
 	"github.com/uniclipboard/unic/internal/wire"
 	"github.com/uniclipboard/unic/plugin"
@@ -195,7 +196,7 @@ func TestSendTimeoutReturnsTimeoutCodeAndSessionReason(t *testing.T) {
 	b := New(Config{Observer: obs})
 	tok := strings.Repeat("a", 64)
 	fc := &writeFailConn{Conn: left, err: fakeTimeoutErr{}}
-	bc := &bodyDeadlineConn{Conn: fc}
+	bc := &clipstream.DeadlineConn{Conn: fc}
 	s := &session{
 		b: b, r: &runState{ctx: context.Background()},
 		conn: fc, w: wire.NewConn(bc), bodyConn: bc,
@@ -248,7 +249,7 @@ func TestReceivePreservesTimeoutErrorForSessionReason(t *testing.T) {
 	b := New(Config{})
 	recv := &stubPeerReceiver{recvErr: fakeTimeoutErr{}}
 	b.SetPeerReceiver(recv)
-	bc := &bodyDeadlineConn{Conn: left}
+	bc := &clipstream.DeadlineConn{Conn: left}
 	s := &session{
 		b: b, r: &runState{ctx: context.Background()},
 		conn: left, w: wire.NewConn(bc), bodyConn: bc,

@@ -3,9 +3,9 @@ package session
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"time"
 
+	"github.com/uniclipboard/unic/internal/clipstream"
 	"github.com/uniclipboard/unic/internal/wire"
 	"github.com/uniclipboard/unic/plugin/rpc"
 )
@@ -106,17 +106,17 @@ func (b *Backend) writeLANFrame(ctx context.Context, peerID, sessionID string, f
 	if !allowed {
 		return rpc.NewError(rpc.CodeUnsupported)
 	}
-	writeCtx, cancel := context.WithTimeout(ctx, eventTimeout)
+	writeCtx, cancel := context.WithTimeout(ctx, clipstream.EventTimeout)
 	defer cancel()
 	if !s.acquireWrite(writeCtx) {
-		return lanControlWriteError(writeCtx)
+		return clipstream.ControlWriteError(writeCtx)
 	}
 	defer s.releaseWrite()
 	b.mu.Lock()
 	current := b.authorizedSessionLocked(peerID) == s && b.allowsLANFrameLocked(s, frame)
 	b.mu.Unlock()
 	if !current || writeCtx.Err() != nil {
-		return lanControlWriteError(writeCtx)
+		return clipstream.ControlWriteError(writeCtx)
 	}
 	deadline, _ := writeCtx.Deadline()
 	_ = s.conn.SetWriteDeadline(deadline)
@@ -124,7 +124,7 @@ func (b *Backend) writeLANFrame(ctx context.Context, peerID, sessionID string, f
 	_ = s.conn.SetWriteDeadline(time.Time{})
 	if err != nil {
 		s.closeWith(reason(err))
-		return lanControlWriteError(writeCtx)
+		return clipstream.ControlWriteError(writeCtx)
 	}
 	s.markTx()
 	return nil
@@ -159,17 +159,6 @@ func (s *session) handleLANEndpoint(raw []byte) {
 	b.mu.Unlock()
 	if current && handle != nil {
 		handle(s.peerID, s.connID, s.trustRev, frame)
-	}
-}
-
-func lanControlWriteError(ctx context.Context) error {
-	switch err := ctx.Err(); {
-	case errors.Is(err, context.Canceled):
-		return rpc.NewError(rpc.CodeCancelled)
-	case errors.Is(err, context.DeadlineExceeded):
-		return rpc.NewError(rpc.CodeTimeout)
-	default:
-		return rpc.NewError(rpc.CodeUnavailable)
 	}
 }
 

@@ -20,17 +20,14 @@ func (c *Conn) markClip(clip rpc.Clip) {
 	c.owner.mu.Unlock()
 }
 
-func (t *Transport) receiveClip(c *Conn, header []byte) {
-	if t.clips == nil {
-		return
-	}
-	_ = t.clips.ReceiveLANClip(c.ctx, c.raw, c.wire, header, func(ctx context.Context, clip rpc.Clip) (rpc.ReceiveGrant, error) {
+func (c *Conn) receiveClip(header []byte, receiver clipReceiver) {
+	_ = c.stream.ReceiveLANClip(c.ctx, header, func(ctx context.Context, clip rpc.Clip) (rpc.ReceiveGrant, error) {
 		c.markClip(clip)
 		if !c.Authorized() {
 			return rpc.ReceiveGrant{Decision: rpc.DecisionDiscard}, nil
 		}
-		return t.receiver.OpenClip(ctx, c, clip)
-	}, t.receiver.Receive)
+		return receiver.OpenClip(ctx, c, clip)
+	}, receiver.Receive)
 }
 
 // SendClip consumes the connection. Authorization permits a result query,
@@ -39,7 +36,7 @@ func (c *Conn) SendClip(ctx context.Context, msg rpc.Send, src plugin.SendSource
 	c.markClip(msg.Clip)
 	stop := context.AfterFunc(ctx, c.close)
 	defer stop()
-	res, err := c.owner.clips.SendLANClip(ctx, c.raw, c.wire, msg, src)
+	res, err := c.stream.SendLANClip(ctx, msg, src)
 	c.release()
 	if err != nil && authorized() && ctx.Err() == nil {
 		if c.owner.confirm(ctx, c.peer, msg.Clip.WireID, &msg.Clip.Hash) {

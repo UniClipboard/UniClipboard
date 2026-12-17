@@ -593,6 +593,10 @@ func (s *desktopScenario) startNative(migration string) error {
 	}
 	// Native scripts select localized accessibility labels.
 	config := "[history]\nauto_cleanup=false\n[telemetry]\nenabled=false\n[sync]\nenabled=false\n[desktop]\nlanguage='zh-CN'\nmode='normal'\nlaunch_at_login=false\nstart_in_background=false\nquick_panel_shortcut=''\n"
+	// Oversized automatic copies are blocked and audited on the sender.
+	if s.name == "builtin-plugin-policy" {
+		config += "[audit]\nenabled=true\n"
+	}
 	if s.externalBackend {
 		config += "[plugins.instances.\"builtin.tailcat\"]\nenabled=false\n"
 		if err := s.seedExternalPlugin(s.home); err != nil {

@@ -305,7 +305,10 @@ func runTray(settings *config.Manager) (resultErr error) {
 		var stopModifier context.CancelFunc
 		shortcutHandlers := map[string]func(){
 			desktopkeys.TogglePanel: toggleQuickPanel,
-			desktopkeys.ShowMain:    showDesktop,
+			desktopkeys.TogglePanelKeepFocus: func() {
+				nativeAsync(func(ctx context.Context) error { return r.openPanelActionTrigger(ctx, panelActionKeepFocus, "hotkey") })
+			},
+			desktopkeys.ShowMain: showDesktop,
 			desktopkeys.ShowFavorites: func() {
 				nativeAsync(func(ctx context.Context) error { return r.openPanelFiltered(ctx, true) })
 			},
@@ -685,7 +688,7 @@ func runPanel(settings *config.Manager) error {
 				idle.touch()
 				if panel.Visible() {
 					switch activation.Action {
-					case panelActionToggle:
+					case panelActionToggle, panelActionKeepFocus:
 						panel.Hide()
 					case panelActionFavorites:
 						panel.FilterFavorites()
@@ -694,6 +697,11 @@ func runPanel(settings *config.Manager) error {
 						panel.Focus()
 					}
 					return
+				}
+				keepFocus := activation.Action == panelActionKeepFocus
+				panel.SetKeepFocus(keepFocus)
+				if keepFocus {
+					activation.Action = panelActionToggle // Telemetry counts both shortcuts as toggles.
 				}
 				panel.OpenWithTelemetry(activation.Target, activation.Error, activation.Favorites, desktopui.OpenTelemetryMeta{
 					Trigger:         activation.Trigger,

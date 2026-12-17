@@ -10618,6 +10618,13 @@
     "ru": "Открыть избранное",
     "de": "Favoriten öffnen"
   },
+  "打开快捷面板并保持原窗口焦点": {
+    "en": "Toggle Quick Panel without taking focus",
+    "ja": "フォーカスを移さずにクイックパネルを表示／非表示",
+    "pt-BR": "Alternar o Painel rápido sem mudar o foco",
+    "ru": "Показать или скрыть быструю панель без смены фокуса",
+    "de": "Schnellzugriff ohne Fokuswechsel ein- oder ausblenden"
+  },
   "打开快捷面板并筛选已收藏": {
     "en": "Open Quick Panel with Favorites",
     "ja": "クイックパネルでお気に入りを開く",

@@ -17,6 +17,7 @@ var (
 )
 
 type ctrlVHook struct {
+	onKey    func(message uintptr, ev *keyboardHookEvent) bool
 	pressed  chan struct{}
 	done     chan struct{}
 	stop     windows.Handle
@@ -30,11 +31,18 @@ type ctrlVHook struct {
 // WH_KEYBOARD_LL while a Floating Stack session has queued items. Self-injected
 // Ctrl+V events (LLKHF_INJECTED) pass through untouched.
 func RegisterPasteIntercept(onPaste func()) (func(), error) {
+	return registerKeyHook(onPaste, nil)
+}
+
+// registerKeyHook passes every physical key to onKey when set, and consumes
+// those it accepts. Otherwise it reports Ctrl+V to onPaste.
+func registerKeyHook(onPaste func(), onKey func(uintptr, *keyboardHookEvent) bool) (func(), error) {
 	stop, err := windows.CreateEvent(nil, 1, 0, nil)
 	if err != nil {
 		return nil, err
 	}
 	hook := &ctrlVHook{
+		onKey:   onKey,
 		pressed: make(chan struct{}, 1),
 		done:    make(chan struct{}),
 		stop:    stop,
@@ -137,6 +145,12 @@ func ctrlVKeyboardProc(code int32, wParam, lParam uintptr) uintptr {
 	ev := (*keyboardHookEvent)(unsafe.Pointer(lParam))
 	// Always pass through injected events (including our own SendInput Ctrl+V).
 	if ev.flags&injectedHookKey != 0 {
+		return callNextHookResult(code, wParam, lParam)
+	}
+	if h.onKey != nil {
+		if h.onKey(wParam, ev) {
+			return 1
+		}
 		return callNextHookResult(code, wParam, lParam)
 	}
 	if ev.key != 'V' {

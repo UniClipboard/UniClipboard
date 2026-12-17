@@ -63,6 +63,7 @@ const (
 	panelActionOpen      panelAction = "open"
 	panelActionToggle    panelAction = "toggle"
 	panelActionFavorites panelAction = "favorites"
+	panelActionKeepFocus panelAction = "toggle-keep-focus"
 )
 
 // panelActivation is ephemeral. Never write it to a file or a log.
@@ -625,7 +626,7 @@ func activateQuickPanelOnce(ctx context.Context, dir string, action panelAction,
 		switch action {
 		case panelActionFavorites:
 			return desktopprocess.Call(ctx, dir, desktopprocess.QuickPanel, "favorites", nil, nil)
-		case panelActionToggle:
+		case panelActionToggle, panelActionKeepFocus:
 			return desktopprocess.Call(ctx, dir, desktopprocess.QuickPanel, "close", nil, nil)
 		default:
 			if info, perr := desktopprocess.Probe(ctx, dir, desktopprocess.QuickPanel); perr == nil {

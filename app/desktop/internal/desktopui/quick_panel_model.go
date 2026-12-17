@@ -69,6 +69,9 @@ type quickPanelState struct {
 	live      *quickLive
 	telemetry *qpTelemetry
 
+	keepFocus bool   // The target app keeps keyboard focus.
+	stopKeys  func() // Non-nil while the platform routes keys here.
+
 	revealSelection      bool
 	keySequence          shortcutSequence
 	windowZoom, textZoom int

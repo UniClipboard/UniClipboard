@@ -719,6 +719,12 @@ has no native write path. The host verifies the full-resolution PNG after
 writing it. Preview scaling never applies. See the [clipboard pipeline](pipeline.md)
 and [image contract](../contracts/original-image-contract.md).
 
+For example, when applying a single TIFF, the service stages the leased TIFF,
+decodes the first frame at its original dimensions within the
+[image limits](../contracts/original-image-contract.md), and verifies the
+clipboard against the generated PNG. History, export and later sync continue
+to use the TIFF.
+
 ## macOS clipboard images
 
 The native adapter in `unicd` reads the pasteboard's advertised PNG, TIFF or JPEG representation. TIFF and JPEG stay in their original encoding. The capture path stages their bytes in a private temporary file for the in-process Engine import. History restore and automatic application write the original representation under an Engine application ticket. The adapter verifies the native generation and the bytes it reads back before it advances the observation baseline. The Quick Panel reuses this path for history application. See the [local service contract](../contracts/local-service-contract.md#adapter-session).

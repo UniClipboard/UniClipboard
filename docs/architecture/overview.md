@@ -392,6 +392,12 @@ Reduce Motion preference. On phones, opening the add menu hides the floating
 navigation bar. Choosing an add action closes the menu and clears the bar's
 hidden state before a native picker opens.
 
+On iPhone, the history detail page hides the tab bar while open. Dismissing
+the send sheet leaves the detail page visible. The native entry animation
+slides the page into place and fades in the backdrop. React keeps the resting
+transform so a later render cannot replay a partial entrance. Edge swipes,
+returns and interrupted exits use the live horizontal transform.
+
 On iOS and Android, the account page opens with Danger Zone collapsed. Expand
 the row to see the account deletion action and its explanation. Starting
 account deletion requires two confirmations.

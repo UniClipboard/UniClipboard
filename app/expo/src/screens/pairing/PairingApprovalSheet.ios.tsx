@@ -91,7 +91,7 @@ export function PairingApprovalSheet({
       standalone
       visible={visible}
       onDismiss={onDismiss}
-      detents={showFingerprint ? [{ fraction: 0.72 }] : [{ fraction: 0.54 }]}
+      detents={showFingerprint ? ['large'] : [{ fraction: 0.54 }]}
       interactiveDismissDisabled={busy}
     >
       {visible ? (
@@ -151,46 +151,6 @@ export function PairingApprovalSheet({
                   />
                 ) : null}
 
-                {scopeOptions && selectedScope ? (
-                  <Section>
-                    <HStack
-                      spacing={12}
-                      alignment="center"
-                      modifiers={[frame({ maxWidth: Infinity })]}
-                    >
-                      <VStack alignment="leading" spacing={2}>
-                        <SwiftUIText modifiers={[font({ size: 14, weight: 'semibold' })]}>
-                          {pair(approvalScopeSummary(selectedScope).label)}
-                        </SwiftUIText>
-                        <SwiftUIText
-                          modifiers={[font({ size: 12 }), foregroundStyle('secondary')]}
-                        >
-                          {pair(approvalScopeSummary(selectedScope).hint)}
-                        </SwiftUIText>
-                      </VStack>
-                      <Spacer />
-                      <Menu
-                        key={approvalKey}
-                        testID="devices-approve-options"
-                        label={pair('changeMethod')}
-                        systemImage="chevron.down"
-                        modifiers={[disabled(busy)]}
-                      >
-                        {scopeOptions.map(({ scope, label }) => (
-                          <SwiftUIButton
-                            key={scope}
-                            testID={'devices-approve-option-' + scope}
-                            systemImage={selectedScope === scope ? 'checkmark' : undefined}
-                            onPress={() => setScopeOverride({ key: approvalKey, scope })}
-                          >
-                            <SwiftUIText>{pair(label)}</SwiftUIText>
-                          </SwiftUIButton>
-                        ))}
-                      </Menu>
-                    </HStack>
-                  </Section>
-                ) : null}
-
                 {errorMessage ? (
                   <Section>
                     <SwiftUIText
@@ -203,6 +163,44 @@ export function PairingApprovalSheet({
               </IosSheetForm>
 
               <VStack spacing={8} modifiers={[padding({ horizontal: 20, top: 8, bottom: 20 })]}>
+                {scopeOptions && selectedScope ? (
+                  <HStack
+                    spacing={12}
+                    alignment="center"
+                    modifiers={[frame({ maxWidth: Infinity })]}
+                  >
+                    <VStack alignment="leading" spacing={2}>
+                      <SwiftUIText modifiers={[font({ size: 14, weight: 'semibold' })]}>
+                        {pair(approvalScopeSummary(selectedScope).label)}
+                      </SwiftUIText>
+                      <SwiftUIText
+                        modifiers={[font({ size: 12 }), foregroundStyle('secondary')]}
+                      >
+                        {pair(approvalScopeSummary(selectedScope).hint)}
+                      </SwiftUIText>
+                    </VStack>
+                    <Spacer />
+                    <Menu
+                      key={approvalKey}
+                      testID="devices-approve-options"
+                      label={pair('changeMethod')}
+                      systemImage="chevron.down"
+                      modifiers={[disabled(busy)]}
+                    >
+                      {scopeOptions.map(({ scope, label }) => (
+                        <SwiftUIButton
+                          key={scope}
+                          testID={'devices-approve-option-' + scope}
+                          systemImage={selectedScope === scope ? 'checkmark' : undefined}
+                          onPress={() => setScopeOverride({ key: approvalKey, scope })}
+                        >
+                          <SwiftUIText>{pair(label)}</SwiftUIText>
+                        </SwiftUIButton>
+                      ))}
+                    </Menu>
+                  </HStack>
+                ) : null}
+
                 {action ? (
                   <SwiftUIButton
                     testID={

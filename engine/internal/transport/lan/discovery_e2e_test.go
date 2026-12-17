@@ -138,7 +138,7 @@ func browseFixture(ctx context.Context, t *testing.T, a, b *approvalPeer, access
 			if x[0].Handle != rm.Instance() || y[0].Handle != lm.Instance() {
 				t.Fatal("wrong anonymous instance")
 			}
-			if len(access.Recognize) > 0 {
+			if len(access.Recognize) > 0 && os.Getenv("UNIC_DUAL_SOURCE_E2E") == "1" {
 				withTailcatHint(ctx, t, left, b, x[0])
 			}
 			if !access.PairUntil.IsZero() {

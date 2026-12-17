@@ -1,0 +1,293 @@
+{
+  "generatedAt": "2026-12-17T09:40:50Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "统一将 Tailcat/P2P 等传输名称呈现为“跨网络同步”等用户可理解的名称，并调整设备工作区的授权请求界面。",
+  "changedFiles": [
+    "app/desktop/e2e/cases/builtin-plugin-policy.txtar",
+    "app/desktop/internal/desktopui/acceptance_plugin_workspace_test.go",
+    "app/desktop/internal/desktopui/audit_view.go",
+    "app/desktop/internal/desktopui/developer_settings_test.go",
+    "app/desktop/internal/desktopui/device_channels.go",
+    "app/desktop/internal/desktopui/devices.go",
+    "app/desktop/internal/desktopui/devices_stability_test.go",
+    "app/desktop/internal/desktopui/devices_status_test.go",
+    "app/desktop/internal/desktopui/live_devices.go",
+    "app/desktop/internal/desktopui/live_settings.go",
+    "app/desktop/internal/desktopui/plugin_marketplace_test.go",
+    "app/desktop/internal/desktopui/plugin_settings.go",
+    "app/desktop/internal/i18n/locales.json"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "devices",
+      "reason": "设备通道名称与实现 ID 的展示规则发生变化；待审批详情还新增了局域网授权请求的专用内容与操作。"
+    },
+    {
+      "surface": "audit",
+      "reason": "审计目标路由中的通道名称改为显示本地化名称。"
+    },
+    {
+      "surface": "plugins",
+      "reason": "内置同步插件在工作区中的名称改为“跨网络同步”。"
+    },
+    {
+      "surface": "settings",
+      "reason": "开发者传输策略设置中的 P2P 开关名称改为“跨网络同步”。"
+    }
+  ],
+  "reviewHints": [
+    "核对设备通道卡片、选择项与绑定信息是否避免重复显示实现 ID，同时保留自定义实现 ID 的可辨识性。",
+    "Demo 的离线合成设备数据未必包含 LANRequestID；因此无法真实呈现新增的局域网授权请求分支及其审批交互，录屏重点应放在宿主可展示的名称与布局变化。"
+  ],
+  "scenarios": [
+    {
+      "id": "devices-light",
+      "title": "设备通道与同步名称（浅色）",
+      "page": "devices",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 9.655195704,
+      "mp4": "devices-light.mp4",
+      "gif": "devices-light.gif",
+      "screenshots": [
+        {
+          "file": "devices-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录当前显示的跨网络同步名称、渠道信息与本机设备信息。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "devices-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "查看工作电脑详情中的通道名称及绑定信息。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "devices-light-03-step-6.png",
+          "name": "step-6",
+          "caption": "记录 Linux 工作站详情中显示的同步名称和设备绑定信息。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看设备工作区及本机同步渠道概览。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录当前显示的跨网络同步名称、渠道信息与本机设备信息。",
+          "target": "devices-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开工作电脑详情，检查设备绑定信息。",
+          "target": "工作电脑",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看工作电脑详情中的通道名称及绑定信息。",
+          "target": "devices-light-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到 Linux 工作站，核对另一台设备的通道与绑定展示。",
+          "target": "Linux 工作站",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录 Linux 工作站详情中显示的同步名称和设备绑定信息。",
+          "target": "devices-light-03-step-6.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "audit-light",
+      "title": "审计目标路由通道名称（浅色）",
+      "page": "audit",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 5.70949995,
+      "mp4": "audit-light.mp4",
+      "gif": "audit-light.gif",
+      "screenshots": [
+        {
+          "file": "audit-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录详情中目标路由通道名称的当前呈现。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "audit-light-02-step-5.png",
+          "name": "step-5",
+          "caption": "确认两个目标均显示为“跨网络同步”，而非传输协议名称。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看当前审计追踪详情及同步目标。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录详情中目标路由通道名称的当前呈现。",
+          "target": "audit-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "核对 Linux 工作站对应的易读通道名称。",
+          "target": "跨网络同步",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "核对工作电脑对应的易读通道名称。",
+          "target": "跨网络同步",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "确认两个目标均显示为“跨网络同步”，而非传输协议名称。",
+          "target": "audit-light-02-step-5.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "plugins-light",
+      "title": "跨网络同步插件工作区（浅色）",
+      "page": "plugins",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 7.093229954,
+      "mp4": "plugins-light.mp4",
+      "gif": "plugins-light.gif",
+      "screenshots": [
+        {
+          "file": "plugins-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录插件市场当前页面。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "plugins-light-02-step-5.png",
+          "name": "step-5",
+          "caption": "记录跨网络同步插件工作区与配置内容。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看当前插件市场与侧边栏中的插件名称。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录插件市场当前页面。",
+          "target": "plugins-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开内置的跨网络同步插件工作区。",
+          "target": "跨网络同步",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "检查插件配置视图是否显示新名称及相关配置内容。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录跨网络同步插件工作区与配置内容。",
+          "target": "plugins-light-02-step-5.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "settings-light",
+      "title": "开发者传输策略名称（浅色）",
+      "page": "settings",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 7.096715795,
+      "mp4": "settings-light.mp4",
+      "gif": "settings-light.gif",
+      "screenshots": [
+        {
+          "file": "settings-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录当前浅色主题下的设置布局。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "settings-light-02-step-5.png",
+          "name": "step-5",
+          "caption": "记录传输策略开关的新名称和所在布局。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "当前位于常规设置，先确认设置导航位置。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录当前浅色主题下的设置布局。",
+          "target": "settings-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "进入开发者选项，检查传输策略名称及周边布局。",
+          "target": "开发者选项",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "查看开发者选项页面中的传输策略相关控件。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录传输策略开关的新名称和所在布局。",
+          "target": "settings-light-02-step-5.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

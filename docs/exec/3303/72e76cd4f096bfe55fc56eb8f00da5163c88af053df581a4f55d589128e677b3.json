@@ -1,0 +1,13 @@
+{
+  "issue":3303,"gate":2,"pr":3321,"head":"80d9bd8b3eb41e239c6723a965020cccb9e8a59c","base":"0bcd77026fe8e2d238f73fa6ce01526abec908d8",
+  "time":"2026-12-17T03:05:30Z","result":"passed","environment":"darwin/arm64 Apple M1 Pro Go 1.27.4","execution":"local","harness":"Go race, CLI resource E2E, SDK loopback TLS OTLP replay and benchmark",
+  "level":"L4","checks":["TMPDIR=/private/tmp go test -race -count=1 ./internal/observability","TMPDIR=/private/tmp UNIC_E2E=1 go test -count=1 -run ^TestResourceObservability$ ./e2e/cli","make docs-check","pre-push lint and docscheck","docs-site PASS_SYNCED","bench affected origin/main no mapped scenario"],
+  "modes":["delta","cumulative"],"reference":"base plus resource_replay_test.go from e39af75f428db1df1720ee962a07c4d22c5ad80a","minutes":60,
+  "points_before_after":{"unic.resource.cpu.time":[300,108],"unic.resource.window.time":[300,108],"unic.resource.cpu.utilization":[300,108],"unic.resource.memory.footprint":[300,108],"unic.resource.memory.go_heap":[300,108],"unic.power.context_switches":[300,108],"unic.power.wakeups":[240,96],"unic.resource.probe_status":[60,2],"unic.sync.remote_applications":[60,60]},
+  "totals_before_after":{"points":[2160,806],"protobuf_bytes":[436740,175204],"requests":[60,60],"desktop_only":[1620,324],"unsupported_only":[60,2],"mobile":[420,420]},
+  "coverage":["zero and spike, CPU 264s over 3600s, histogram buckets, count and sum","transition and sleep exclusions","unsupported burst, error, recovery, recurrence","saturating power integer counters","shutdown, disable and re-enable","503 without retry"],
+  "benchmark":"BenchmarkResourceReplay, five alternating 30x runs with receiver. Median process CPU ms per replay, allocated bytes per replay, peak process RSS bytes. Synthetic only.",
+  "delta":{"before":[21,7635032,34144256],"after":[17,4898182,33357824]},
+  "cumulative":{"before":[18.333,6551640,33898496],"after":[15,4133225,33226752]},
+  "limits":"No production, remote rollout, release or fleet billing validation. CI and independent approval tracked separately."
+}

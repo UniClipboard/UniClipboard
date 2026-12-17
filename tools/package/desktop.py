@@ -324,18 +324,8 @@ def sign(args):
                 raise ValueError(
                     "locked CLI needs a distribution signature before acceptance"
                 )
-        run(
-            [
-                "codesign",
-                "--force",
-                "--options",
-                "runtime",
-                "--timestamp",
-                "--sign",
-                args.identity,
-                root / "UniClipboard.app",
-            ]
-        )
+        for image in (payload / "unic-helper", root / "UniClipboard.app"):
+            run(["codesign", "--force", "--options", "runtime", "--timestamp", "--sign", args.identity, image])
         run(["codesign", "--verify", "--deep", "--strict", root / "UniClipboard.app"])
     elif os_name == "windows" and platform.system() == "Windows":
         if not re.fullmatch(r"[a-fA-F0-9]{40}", args.identity):
@@ -344,22 +334,12 @@ def sign(args):
             )
         for name in ["unic.exe", "unicd.exe"]:
             run(["signtool", "verify", "/pa", payload / name])
-        run(
-            [
-                "signtool",
-                "sign",
-                "/fd",
-                "SHA256",
-                "/td",
-                "SHA256",
-                "/tr",
-                "http://timestamp.digicert.com",
-                "/sha1",
-                args.identity,
-                payload / "unic-desktop.exe",
-            ]
-        )
-        run(["signtool", "verify", "/pa", payload / "unic-desktop.exe"])
+        for name in ("unic-helper.exe", "unic-desktop.exe"):
+            run([
+                "signtool", "sign", "/fd", "SHA256", "/td", "SHA256", "/tr",
+                "http://timestamp.digicert.com", "/sha1", args.identity, payload / name,
+            ])
+            run(["signtool", "verify", "/pa", payload / name])
     else:
         raise ValueError("signing requires matching native macOS/Windows tools")
     if any(
@@ -482,22 +462,12 @@ def stage(args):
             linker += f" -X github.com/egoist/mygo.packageUpdateFeed=https://release.uniclipboard.app/v1/desktop/stable.json -X github.com/egoist/mygo.packageUpdateKey={update_key} -X github.com/uniclipboard/unic/app/desktop/internal/appupdates.PublicKey={update_key}"
         if os_name == "windows":
             linker += " -H windowsgui"
-        env = dict(os.environ, GOOS=os_name, GOARCH=arch)
-        if os_name != "darwin":
-            env["CGO_ENABLED"] = "0"
         run(
             [
-                "go",
-                "build",
-                "-trimpath",
-                "-buildvcs=false",
-                "-ldflags",
-                linker,
-                "-o",
-                payload / ("unic-desktop" + suffix),
-                "./app/desktop/cmd/unic-desktop",
-            ],
-            env=env,
+                "go", "run", "./app/desktop/build",
+                "-os", os_name, "-arch", arch,
+                "-ldflags", linker, "-out", payload,
+            ]
         )
         resources = payload.parent / "Resources" if os_name == "darwin" else payload
         resources.mkdir(exist_ok=True)
@@ -668,6 +638,11 @@ def validated_stage(path):
         or m["cli"]["manifest_sha256"] == "0" * 64
     ):
         raise ValueError("production stage lacks clean source or a real CLI lock")
+    suffix = ".exe" if m["target"].startswith("windows-") else ""
+    resources = payload.parent / "Resources" if m["target"].startswith("darwin-") else payload
+    for image in [payload / ("unic-desktop" + suffix), payload / ("unic-helper" + suffix), resources / "unic-desktop.roles"]:
+        if str(image.relative_to(root)) not in m["files"]:
+            raise ValueError("incomplete Desktop role installation")
     return root, m, payload
 
 
@@ -689,11 +664,11 @@ def smoke(args):
     suffix = ".exe" if native.startswith("windows") else ""
     with tempfile.TemporaryDirectory(prefix="unic-identity-") as home:
         env = dict(os.environ, UNIC_HOME=home, UNIC_TELEMETRY_ENABLED="false")
-        for name in ["unic-desktop", "unic", "unicd"]:
+        for name in ["unic-desktop", "unic-helper", "unic", "unicd"]:
             value = json.loads(
                 run([payload / (name + suffix), "--version", "--json"], env=env)
             )
-            version = m if name == "unic-desktop" else m["cli"]
+            version = m if name in ("unic-desktop", "unic-helper") else m["cli"]
             expected = (
                 version["version"],
                 str(version["build_number"]),

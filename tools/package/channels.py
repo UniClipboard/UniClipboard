@@ -387,16 +387,22 @@ if (Test-Path $exe) {
             put("nix/sources.nix", "{\n" + "\n".join(entries) + "\n}\n")
             put(
                 "nix/package.nix",
-                f'''{{ lib, stdenv, fetchurl, dpkg, patchelf, wrapGAppsHook4, gtk4, gtk4-layer-shell, libxext, glib, cairo, gdk-pixbuf, libxkbcommon, libpulseaudio, alsa-lib }}:
+                f'''{{ lib, stdenv, fetchurl, dpkg, buildFHSEnv, wrapGAppsHook4, gtk4, gtk4-layer-shell, libxext, glib, cairo, gdk-pixbuf, libxkbcommon, libpulseaudio, alsa-lib }}:
 let
   sources = import ./sources.nix;
   runtimeLibs = [ gtk4 gtk4-layer-shell libxext glib cairo gdk-pixbuf libxkbcommon libpulseaudio alsa-lib ];
+  # The signed Desktop images must retain their original interpreter and bytes.
+  desktopRuntime = buildFHSEnv {{
+    name = "uniclipboard-runtime";
+    targetPkgs = _: runtimeLibs;
+    runScript = "env";
+  }};
 in
 stdenv.mkDerivation {{
   pname = "uniclipboard";
   version = "{version}-build.{build}";
   src = fetchurl sources.${{stdenv.hostPlatform.system}};
-  nativeBuildInputs = [ dpkg patchelf wrapGAppsHook4 ];
+  nativeBuildInputs = [ dpkg wrapGAppsHook4 ];
   buildInputs = runtimeLibs;
   dontUnpack = true;
   dontPatchELF = true;
@@ -407,12 +413,10 @@ stdenv.mkDerivation {{
     dpkg-deb -x $src unpacked
     cp -r unpacked/usr/. $out/
     rm $out/bin/uniclipboard
-    ln -s $out/lib/uniclipboard/unic-desktop $out/bin/uniclipboard
+    makeWrapper "${{desktopRuntime}}/bin/uniclipboard-runtime" "$out/bin/uniclipboard" \\
+      --add-flags "$out/lib/uniclipboard/unic-desktop"
   '';
   postFixup = ''
-    # Adding RUNPATH relocates Go's writable .dynamic into its executable segment.
-    # Change only the interpreter; the GTK wrapper supplies runtime library paths.
-    patchelf --set-interpreter "${{stdenv.cc.bintools.dynamicLinker}}" $out/lib/uniclipboard/unic-desktop
     wrapGApp $out/bin/uniclipboard --prefix LD_LIBRARY_PATH : "${{lib.makeLibraryPath runtimeLibs}}"
   '';
   meta = {{ description = "Cross-device clipboard synchronization"; homepage = "https://uniclipboard.app"; license = lib.licenses.agpl3Only; platforms = [ "x86_64-linux" "aarch64-linux" ]; mainProgram = "uniclipboard"; }};

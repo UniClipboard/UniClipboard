@@ -171,11 +171,12 @@ func (s *Service) NegotiateLAN(ctx context.Context, c *landirect.PeerConn, outgo
 	if common&1 == 0 {
 		return nil, landirect.ErrUnreachable
 	}
-	return s.LANReady(c, outgoing)
+	return s.lanReady(c, outgoing, c.Transcript[:])
 }
 
 func (r *lanRequest) exchange(ctx context.Context, c *landirect.PeerConn) ([]store.Binding, byte, error) {
 	peer := make(chan byte, 1)
+	confirmed := make(chan byte, 1)
 	go func() {
 		var buf [1]byte
 		if _, err := io.ReadFull(c, buf[:]); err != nil || buf[0] == 0 || buf[0] > 3 {
@@ -183,6 +184,13 @@ func (r *lanRequest) exchange(ctx context.Context, c *landirect.PeerConn) ([]sto
 			return
 		}
 		peer <- buf[0]
+		// Keep reading while waiting for local review. A disconnect after
+		// the first vote must invalidate that vote immediately.
+		if _, err := io.ReadFull(c, buf[:]); err != nil {
+			r.cancel()
+			return
+		}
+		confirmed <- buf[0]
 	}()
 	var selected []store.Binding
 	select {
@@ -199,8 +207,19 @@ func (r *lanRequest) exchange(ctx context.Context, c *landirect.PeerConn) ([]sto
 	}
 	select {
 	case remote := <-peer:
-		if mask&remote != 0 {
-			return selected, mask & remote, nil
+		common := mask & remote
+		if common == 0 {
+			return nil, 0, landirect.ErrUnreachable
+		}
+		if _, err := c.Write([]byte{common}); err != nil {
+			return nil, 0, landirect.ErrUnreachable
+		}
+		select {
+		case ack := <-confirmed:
+			if ack == common {
+				return selected, common, nil
+			}
+		case <-ctx.Done():
 		}
 	case <-ctx.Done():
 	}
@@ -227,9 +246,13 @@ func (l *LANSession) Current() bool {
 // LANReady requires current independent permission on both sides. The stored
 // identifier is never transmitted. Bind each confirmation to role and proof.
 func (s *Service) LANReady(c *landirect.PeerConn, outgoing bool) (*LANSession, error) {
+	return s.lanReady(c, outgoing, nil)
+}
+
+func (s *Service) lanReady(c *landirect.PeerConn, outgoing bool, expected []byte) (*LANSession, error) {
 	id := identity.DeviceID(c.Key)
 	b, rev, ok := TrustedBinding(s.st, id, store.LANInstance)
-	if !ok || !b.SyncEnabled || len(b.RemoteContext) != 32 {
+	if !ok || !b.SyncEnabled || len(b.RemoteContext) != 32 || (expected != nil && !hmac.Equal(expected, b.RemoteContext)) {
 		return nil, landirect.ErrUnreachable
 	}
 	tag := func(initiator bool) []byte {

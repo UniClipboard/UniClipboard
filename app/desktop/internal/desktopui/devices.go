@@ -184,10 +184,10 @@ func deviceApproveButton(k desktopkit.Kit, label string, disabled bool) ui.Eleme
 
 func (d *viewState) channelDisplayName(id string) string {
 	if id == engineapi.LANInstance {
-		return "LAN Direct"
+		return d.tr("局域网直连")
 	}
 	if id == string(engineapi.BackendTailcat) {
-		return d.tr("Tailcat 同步")
+		return d.tr("跨网络同步")
 	}
 	return id
 }
@@ -209,9 +209,13 @@ func (d *viewState) channelStateLabel(state string) string {
 	}
 }
 
+func showImplementationID(id string) bool {
+	return id != "" && id != string(engineapi.BackendTailcat) && id != engineapi.LANInstance
+}
+
 func (d *viewState) channelSelectLabel(ch syncChannel) string {
 	name := d.channelDisplayName(ch.id)
-	if ch.implementationID != "" && ch.implementationID != ch.id {
+	if showImplementationID(ch.implementationID) && ch.implementationID != ch.id {
 		return fmt.Sprintf("%s (%s)", name, ch.implementationID)
 	}
 	return name
@@ -1221,7 +1225,9 @@ func (d *viewState) trustedDeviceBinding(b deviceBinding, auth []deviceBinding, 
 		connText = d.tr("正在重连…")
 	}
 	var metaParts []string
-	metaParts = append(metaParts, b.implementationID)
+	if showImplementationID(b.implementationID) {
+		metaParts = append(metaParts, b.implementationID)
+	}
 	if checked := d.displayRelativeTime(b.lastChecked); checked != "" {
 		metaParts = append(metaParts, d.tr("上次检测 ")+checked)
 	}
@@ -2503,13 +2509,16 @@ func (d *viewState) lanApproval(k desktopkit.Kit, p pendingDevice) bool {
 			d.statusPill(k, d.tr("已信任设备"), desktopkit.StatusPositive)
 		}
 	})
+	both := snapshot.HasTailcatPath(engineapi.BindingPending)
 	if snapshot.LANRequestSent {
 		k.Text(d.tr("已提交授权选择，等待对方批准。"), desktopkit.TextProps{})
+	} else if both {
+		k.Text(d.tr("在同一局域网内，设备可以直接同步。允许跨网络同步后，设备在不同网络下也能同步。"), desktopkit.TextProps{})
 	} else {
-		k.Text(d.tr("此设备请求通过局域网直接同步。"), desktopkit.TextProps{})
+		k.Text(d.tr("允许这台设备在同一局域网内直接同步吗？"), desktopkit.TextProps{})
 	}
 	if snapshot.Trusted && snapshot.HasTailcatPath(engineapi.BindingAuthorized) {
-		k.Text(d.tr("已授权 Tailcat。现有授权保持不变。"), footnote)
+		k.Text(d.tr("已允许跨网络同步。现有权限保持不变。"), footnote)
 	}
 	if !snapshot.LANRequestSent && !snapshot.Trusted {
 		k.Text(d.tr("批准前，请扫描猫码或核对完整指纹，确认两端完全一致。"), desktopkit.TextProps{})
@@ -2537,10 +2546,10 @@ func (d *viewState) lanApproval(k desktopkit.Kit, p pendingDevice) bool {
 		allow := func(name string, lan, tc bool) {
 			deviceApproveButton(k, name, busy).OnClick(func() { submit(snapshot.LANDecision("allow", lan, tc), d.tr("已提交授权选择")) })
 		}
-		if snapshot.HasTailcatPath(engineapi.BindingPending) {
+		if both {
 			allow(d.tr("仅允许局域网直连"), true, false)
-			allow(d.tr("仅允许 Tailcat"), false, true)
-			allow(d.tr("允许局域网直连和 Tailcat"), true, true)
+			allow(d.tr("仅允许跨网络同步"), false, true)
+			allow(d.tr("两种方式都允许"), true, true)
 		} else {
 			allow(d.tr("允许局域网直连"), true, false)
 		}

@@ -81,7 +81,7 @@ func TestTrustedDeviceShowsConnectionAndCrossNetworkLimit(t *testing.T) {
 	if !tt.HasText("中继 · 42 ms · 检测于 刚刚") {
 		t.Fatalf("trusted hero is missing the connection path, latency or check time: %v", tt.Texts())
 	}
-	if err := tt.Click("展开或收起同步策略 Tailcat 同步"); err != nil {
+	if err := tt.Click("展开或收起同步策略 跨网络同步"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()

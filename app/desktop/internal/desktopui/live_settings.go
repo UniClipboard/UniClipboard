@@ -324,7 +324,7 @@ func (d *viewState) developerTransportSummary(cfg *config.Config) (string, deskt
 	}
 	parts := make([]string, 0, 3)
 	if tp.P2P {
-		parts = append(parts, d.tr("P2P"))
+		parts = append(parts, d.tr("跨网络同步"))
 	}
 	if tp.Cloud {
 		parts = append(parts, d.tr("Cloud"))
@@ -393,7 +393,7 @@ func (d *viewState) developerSettings(k desktopkit.Kit, cfg *config.Config, save
 		}).Key("transport-policy-enabled")
 
 		dim := !tp.Enabled
-		d.liveSettingsToggle(k, save, "transport-policy-p2p", d.tr("P2P"), d.tr("允许通过 Tailcat P2P 通道发送内容（关闭时保留控制信令）。"), &tp.P2P, dim, dim || (tp.P2P && selectedCount <= 1))
+		d.liveSettingsToggle(k, save, "transport-policy-p2p", d.tr("跨网络同步"), d.tr("允许跨网络发送内容。关闭后仍可交换连接信息。"), &tp.P2P, dim, dim || (tp.P2P && selectedCount <= 1))
 		d.liveSettingsToggle(k, save, "transport-policy-cloud", d.tr("Cloud（云中继）"), d.tr("允许通过云中继发送内容；需在同步设置中启用云中继。"), &tp.Cloud, dim, dim || (tp.Cloud && selectedCount <= 1))
 		d.liveSettingsToggle(k, save, "transport-policy-lan", d.tr("局域网直连"), d.tr("允许通过同局域网直连通道发送内容。"), &tp.LanDirect, dim, dim || (tp.LanDirect && selectedCount <= 1))
 	}).Key("developer-transport-policy")

@@ -860,7 +860,7 @@ func (d *viewState) renderAuditTargetRouteRow(k desktopkit.Kit, pal auditPalette
 			ui.Row().Key("name-row").Style(style.Gap(6), style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(func() {
 				ui.Text(targetName).Key("name").Style(style.FontSize(12.5), style.FontWeight(600), style.TextColor(k.Color("text-primary")), style.SingleLine(true))
 				if tg.BackendID != "" {
-					d.renderAuditNeutralChip(k, pal, tg.BackendID)
+					d.renderAuditNeutralChip(k, pal, d.channelDisplayName(tg.BackendID))
 				}
 			})
 			d.renderAuditStatusPill(k, d.auditReceiptLabel(tg.ReceiptStage, tg.Status), receiptTone(tg.ReceiptStage, tg.Status))
@@ -889,7 +889,7 @@ func (d *viewState) renderAuditTargetRouteRow(k desktopkit.Kit, pal auditPalette
 				d.renderAuditRoutePill(k, pal, d.tr("原因"), d.auditReasonLabel(tg.ReasonCode), desktopkit.StatusWarning)
 			}
 			if !lanDirect && tg.P2POutcome == "" && tg.RelayOutcome == "" && tg.ReasonCode == "" {
-				d.renderAuditRoutePill(k, pal, auditTargetPhaseTag(tg), d.auditReceiptLabel(tg.ReceiptStage, tg.Status), receiptTone(tg.ReceiptStage, tg.Status))
+				d.renderAuditRoutePill(k, pal, d.auditTargetPhaseTag(tg), d.auditReceiptLabel(tg.ReceiptStage, tg.Status), receiptTone(tg.ReceiptStage, tg.Status))
 			}
 		})
 	})
@@ -1157,18 +1157,15 @@ func receiptTone(stage, status string) desktopkit.StatusTone {
 	}
 }
 
-func auditTargetPhaseTag(tg engineapi.AuditTarget) string {
+func (d *viewState) auditTargetPhaseTag(tg engineapi.AuditTarget) string {
 	if tg.TargetKind == "channel" {
 		return "channel"
 	}
 	if tg.RelayOutcome != "" && tg.P2POutcome != "remote_received" {
 		return "relay"
 	}
-	if strings.Contains(tg.BackendID, "tailcat") {
-		return "tailcat"
-	}
 	if tg.BackendID != "" {
-		return tg.BackendID
+		return d.channelDisplayName(tg.BackendID)
 	}
 	return "sync"
 }

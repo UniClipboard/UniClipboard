@@ -655,7 +655,9 @@ See the [mobile settings and media receipt](../exec/0031-mobile-m2-receipt.md).
 The device screen reads pairing operations on Engine operation events,
 resync, and foreground reconciliation. Both peers compare the shared
 fingerprint for a new identity. The Android and iOS approval sheets use the
-same choices as Desktop. For an existing trusted peer they explain the LAN
+same choices as Desktop. Describe the built-in paths by capability (direct
+sync on the local network and cross-network sync), without backend names.
+For an existing trusted peer they explain the LAN
 request without another fingerprint check. An authorized Tailcat path stays
 authorized. Only a pending Tailcat path adds separate Tailcat and combined
 choices. Submission, rejection and cancellation have distinct feedback.

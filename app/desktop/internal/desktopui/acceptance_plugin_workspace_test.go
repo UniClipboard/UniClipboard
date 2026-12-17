@@ -185,12 +185,12 @@ func scenarioPluginWorkspace(t *testing.T) {
 		waitPluginWorkspace(t, view, "installed instance in sidebar", func() bool {
 			return view.HasText(syncName + " · " + aliasID)
 		})
-		pluginWorkspaceClick(t, view, "Tailcat 同步")
+		pluginWorkspaceClick(t, view, "跨网络同步")
 		waitPluginWorkspace(t, view, "Tailcat policy", func() bool {
 			_, ok := view.AccessByRole(ui.RoleSwitch, "同步文本")
 			return ok
 		})
-		if _, ok := view.AccessByRole(ui.RoleSwitch, "启用Tailcat 同步"); ok {
+		if _, ok := view.AccessByRole(ui.RoleSwitch, "启用跨网络同步"); ok {
 			t.Error("Tailcat exposes an independent enable switch")
 		}
 

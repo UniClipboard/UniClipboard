@@ -204,7 +204,7 @@ func TestDeviceSyncPolicySwitchAvoidsWholePageFlickerAndStaleGap(t *testing.T) {
 	}{
 		{ui.RoleButton, "刷新状态"},
 		{ui.RoleButton, "检测连接"},
-		{ui.RoleSwitch, "同步 Tailcat 同步"},
+		{ui.RoleSwitch, "同步 跨网络同步"},
 		{ui.RoleButton, "移除设备"},
 	}
 
@@ -311,26 +311,26 @@ func TestDeviceSyncPolicySwitchAvoidsWholePageFlickerAndStaleGap(t *testing.T) {
 	statusGate = make(chan struct{})
 	mu.Unlock()
 
-	if err := tt.Click("同步 Tailcat 同步"); err != nil {
+	if err := tt.Click("同步 跨网络同步"); err != nil {
 		t.Fatal(err)
 	}
 	live.busySince = time.Now().Add(5 * time.Second)
 	tt.Frame()
-	swInflight, ok := tt.AccessByRole(ui.RoleSwitch, "同步 Tailcat 同步")
+	swInflight, ok := tt.AccessByRole(ui.RoleSwitch, "同步 跨网络同步")
 	if !ok || swInflight.Checked || swInflight.Disabled {
 		t.Fatalf("Switch in-flight frame = (ok=%v checked=%v disabled=%v), want checked=false disabled=false", ok, swInflight.Checked, swInflight.Disabled)
 	}
 	close(patchGate)
 	waitFor("Switch PATCH completed", func() bool { return !live.busy })
 	tt.Frame()
-	swPostPatch, _ := tt.AccessByRole(ui.RoleSwitch, "同步 Tailcat 同步")
+	swPostPatch, _ := tt.AccessByRole(ui.RoleSwitch, "同步 跨网络同步")
 	if swPostPatch.Checked || swPostPatch.Disabled || d.deviceByID("peer-1").bindings[0].revision != 3 {
 		t.Fatalf("Switch post-PATCH frame bounced: checked=%v disabled=%v rev=%d", swPostPatch.Checked, swPostPatch.Disabled, d.deviceByID("peer-1").bindings[0].revision)
 	}
 	close(statusGate)
 	waitFor("Switch Status settled", func() bool { return !live.loading })
 	tt.Frame()
-	swSettled, _ := tt.AccessByRole(ui.RoleSwitch, "同步 Tailcat 同步")
+	swSettled, _ := tt.AccessByRole(ui.RoleSwitch, "同步 跨网络同步")
 	if swSettled.Checked {
 		t.Fatal("Switch checked unexpectedly returned to true after Status refresh")
 	}

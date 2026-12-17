@@ -830,7 +830,7 @@ func TestPluginMarketplaceToolbarAndCardListLayout(t *testing.T) {
 			// Third-party plugins, and split Execution Order / Advanced Settings.
 			for _, label := range []string{
 				"插件市场, 3",
-				"Tailcat 同步",
+				"跨网络同步",
 				"敏感内容拦截",
 				"智能预览",
 				"内容分类",
@@ -848,7 +848,7 @@ func TestPluginMarketplaceToolbarAndCardListLayout(t *testing.T) {
 
 			// Verify sidebar ordering: 插件市场 is above 内置插件, which is above 第三方插件, which is above 执行顺序 / 高级设置.
 			marketItem, _ := tt.AccessByRole(ui.RoleListItem, "插件市场, 3")
-			tailcatItem, _ := tt.AccessByRole(ui.RoleListItem, "Tailcat 同步")
+			tailcatItem, _ := tt.AccessByRole(ui.RoleListItem, "跨网络同步")
 			wenshuItem, _ := tt.AccessByRole(ui.RoleListItem, "文叔叔临时分享")
 			orderItem, _ := tt.AccessByRole(ui.RoleListItem, "执行顺序")
 			advItem, _ := tt.AccessByRole(ui.RoleListItem, "高级设置")
@@ -861,15 +861,15 @@ func TestPluginMarketplaceToolbarAndCardListLayout(t *testing.T) {
 			}
 
 			// Clicking a built-in plugin opens its unified detail header card directly.
-			if err := tt.Click("Tailcat 同步"); err != nil {
-				t.Fatalf("click Tailcat 同步: %v", err)
+			if err := tt.Click("跨网络同步"); err != nil {
+				t.Fatalf("click 跨网络同步: %v", err)
 			}
 			tt.Advance(20 * time.Millisecond)
 			saveShot(tt, "tailcat-"+theme+".png")
 			if d.pluginSettings.id != "builtin.tailcat" || !tt.HasText("同步策略") || !tt.HasText("流水线阶段") {
 				t.Fatalf("expected Tailcat detail after sidebar click; id=%q texts=%v", d.pluginSettings.id, tt.Texts())
 			}
-			if _, ok := tt.AccessByRole(ui.RoleToolbar, "Tailcat 同步"); !ok {
+			if _, ok := tt.AccessByRole(ui.RoleToolbar, "跨网络同步"); !ok {
 				t.Fatal("toolbar title did not follow the selected plugin")
 			}
 

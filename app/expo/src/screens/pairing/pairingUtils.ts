@@ -85,9 +85,13 @@ export function deviceApprovalKey(device: EngineDevice): string {
   return `${device.id}@${device.revision}:${pendingBindings}` + (device.lan_request_id ? `:${device.lan_request_id}` : '');
 }
 
+function hasCrossNetworkRequest(device: EngineDevice) {
+  return device.bindings?.some(b => b.instance_id === TAILCAT_INSTANCE && b.state === 'pending');
+}
+
 export function approvalScopes(device: EngineDevice) {
   if (!device.lan_request_id) return [{ scope: undefined, label: 'approve' }];
-  if (!device.bindings?.some(b => b.instance_id === TAILCAT_INSTANCE && b.state === 'pending')) {
+  if (!hasCrossNetworkRequest(device)) {
     return [{ scope: 'lan', label: 'allowLan' }] as const;
   }
   return [
@@ -104,6 +108,7 @@ export function approvalTitle(device: EngineDevice | null) {
 
 export function approvalDescription(device: EngineDevice, pair: (key: string) => string) {
   if (!device.lan_request_id) return pair('incomingSubtitle');
+  if (!device.lan_request_sent && hasCrossNetworkRequest(device)) return pair('bothRequest');
   const message = pair(device.lan_request_sent ? 'lanWaiting' : 'lanRequest');
   if (device.trust !== 'trusted') return message;
   const authorized = device.bindings?.some(

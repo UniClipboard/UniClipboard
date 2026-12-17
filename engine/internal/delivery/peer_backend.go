@@ -115,10 +115,20 @@ func (b *PeerBackend) PeerTransportPath(peerID string) string {
 }
 
 func (b *PeerBackend) SendSessionPath(peerID, connID string) string {
-	if paths, ok := b.pb.(interface{ SendSessionPath(string, string) string }); ok {
-		return paths.SendSessionPath(peerID, connID)
+	path, _ := b.sendSessionEvidence(peerID, connID)
+	return path
+}
+
+func (b *PeerBackend) sendSessionEvidence(peerID, connID string) (string, string) {
+	if paths, ok := b.pb.(interface {
+		SendSessionEvidence(string, string) (string, string)
+	}); ok {
+		return paths.SendSessionEvidence(peerID, connID)
 	}
-	return b.PeerTransportPath(peerID)
+	if paths, ok := b.pb.(interface{ SendSessionPath(string, string) string }); ok {
+		return paths.SendSessionPath(peerID, connID), ""
+	}
+	return b.PeerTransportPath(peerID), ""
 }
 
 func (b *PeerBackend) ProbePeers(ctx context.Context, peerIDs []string) ([]rpc.PeerLinkStatus, bool, error) {

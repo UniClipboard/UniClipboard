@@ -20,11 +20,18 @@ func (c candidate) sameCredential(other candidate) bool {
 }
 
 func (t *Transport) authorized(peer string, c candidate) bool {
+	return t.authorizationFailure(peer, c) == ""
+}
+
+func (t *Transport) authorizationFailure(peer string, c candidate) string {
 	if c.ExpiresAtMS <= time.Now().UnixMilli() {
-		return false
+		return "candidate_expired"
 	}
 	current, ok := t.peers.Trusted(peer)
-	return ok && current == c.Binding
+	if !ok || current != c.Binding {
+		return "not_authorized"
+	}
+	return ""
 }
 
 // Coalesce both directions of an exchange without blocking a session reader.
@@ -251,17 +258,23 @@ func (t *Transport) CanSendClip() bool {
 	return t.clips != nil && t.listener != nil
 }
 
-func (t *Transport) route(peer string) (*Listener, candidate) {
+func (t *Transport) route(peer string) (*Listener, candidate, string) {
 	t.mu.Lock()
 	rt, c := t.listener, t.candidates[peer]
 	t.mu.Unlock()
-	if rt == nil || c.CertFP == "" || !t.authorized(peer, c) {
-		return nil, candidate{}
+	switch {
+	case rt == nil:
+		return nil, candidate{}, "no_listener"
+	case c.CertFP == "":
+		return nil, candidate{}, "no_candidate"
 	}
-	return rt, c
+	if failure := t.authorizationFailure(peer, c); failure != "" {
+		return nil, candidate{}, failure
+	}
+	return rt, c, ""
 }
 
 func (t *Transport) Available(peer string) bool {
-	rt, _ := t.route(peer)
+	rt, _, _ := t.route(peer)
 	return rt != nil
 }

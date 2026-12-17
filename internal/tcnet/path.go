@@ -68,6 +68,19 @@ func (t *Transport) advertiseServerEndpoints() {
 // and raw endpoints never leave this function or enter the observer. Prefix
 // collisions remain unknown.
 func (t *Transport) PathSnapshot() func(net.Conn, bool) string {
+	return t.pathSnapshot(classifyPeerStatus)
+}
+
+// SendPathEvidence keeps the reason for an unknown path on the same passive
+// snapshot used for routing. Only finite categories leave the transport.
+func (t *Transport) SendPathEvidence(conn net.Conn, outgoing bool) string {
+	if outgoing {
+		return clientEvidence(conn, peerEvidence)
+	}
+	return t.pathSnapshot(peerEvidence)(conn, false)
+}
+
+func (t *Transport) pathSnapshot(classify func(*ipnstate.PeerStatus, time.Time) string) func(net.Conn, bool) string {
 	fallback := func(conn net.Conn, outgoing bool) string {
 		if outgoing {
 			return clientPath(conn)
@@ -91,7 +104,7 @@ func (t *Transport) PathSnapshot() func(net.Conn, bool) string {
 			paths[ip] = "unknown"
 			continue
 		}
-		paths[ip] = classifyPeerStatus(p, now)
+		paths[ip] = classify(p, now)
 	}
 	return func(conn net.Conn, outgoing bool) string {
 		if outgoing {
@@ -113,6 +126,10 @@ func (t *Transport) PathSnapshot() func(net.Conn, bool) string {
 }
 
 func clientPath(conn net.Conn) string {
+	return clientEvidence(conn, classifyPeerStatus)
+}
+
+func clientEvidence(conn net.Conn, classify func(*ipnstate.PeerStatus, time.Time) string) string {
 	cc, ok := conn.(*clientConn)
 	if !ok || cc == nil || cc.client == nil {
 		return "unknown"
@@ -123,18 +140,32 @@ func clientPath(conn net.Conn) string {
 	}
 	now := time.Now()
 	for _, p := range status.Peer {
-		return classifyPeerStatus(p, now)
+		return classify(p, now)
 	}
 	return "unknown"
 }
 
 func classifyPeerStatus(p *ipnstate.PeerStatus, now time.Time) string {
-	if p == nil || !p.Active || p.LastWrite.IsZero() {
+	switch evidence := peerEvidence(p, now); evidence {
+	case "inactive", "no_write", "stale":
 		return "unknown"
+	default:
+		return evidence
 	}
-	age := now.Sub(p.LastWrite)
-	if age < 0 || age > 30*time.Second {
+}
+
+func peerEvidence(p *ipnstate.PeerStatus, now time.Time) string {
+	switch {
+	case p == nil:
 		return "unknown"
+	case p.LastWrite.IsZero():
+		return "no_write"
+	case now.Before(p.LastWrite):
+		return "unknown"
+	case now.Sub(p.LastWrite) > 30*time.Second:
+		return "stale"
+	case !p.Active:
+		return "inactive"
 	}
 	if addr, err := netip.ParseAddrPort(p.CurAddr); err == nil && addr.IsValid() {
 		return "direct"

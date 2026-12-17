@@ -12,6 +12,7 @@ import (
 	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/internal/audit"
+	"github.com/uniclipboard/unic/internal/syncdiag"
 	"github.com/uniclipboard/unic/plugin/rpc"
 )
 
@@ -145,6 +146,11 @@ func ApplyReason(code api.Code) string {
 
 // PeerSendLog emits bounded structured peer-send stage timings.
 type PeerSendLog struct {
+	// Local-only evidence captured before fallback. Never include peer identifiers.
+	LANResult    string
+	LANTime      time.Duration
+	P2PPath      string
+	P2PDetail    string
 	logger       *slog.Logger
 	backend      api.DiagnosticBackend
 	kind         api.DiagnosticContentKind
@@ -181,12 +187,27 @@ func (l *PeerSendLog) record(ctx context.Context, stage string, elapsed time.Dur
 	if l == nil || l.logger == nil || !l.logger.Enabled(ctx, slog.LevelInfo) {
 		return
 	}
-	attrs := make([]slog.Attr, 0, 6)
+	size := 4 + len(fields)
+	if stage == "route" {
+		size += 4
+	}
+	attrs := make([]slog.Attr, 0, size)
 	attrs = append(attrs,
 		slog.String("stage", stage),
 		slog.String("backend", string(l.backend)),
 		slog.String("content_kind", string(l.kind)),
 		slog.String("duration_ms", strconv.FormatInt(elapsed.Milliseconds(), 10)),
 	)
+	if stage == "route" {
+		if l.LANResult != "" {
+			attrs = append(attrs, slog.String("lan_result", l.LANResult), slog.String("lan_ms", strconv.FormatInt(l.LANTime.Milliseconds(), 10)))
+		}
+		if syncdiag.Path(l.P2PPath) {
+			attrs = append(attrs, slog.String("initial_p2p_path", l.P2PPath))
+		}
+		if l.P2PPath == rpc.LinkPathUnknown && syncdiag.PathDetail(l.P2PDetail) {
+			attrs = append(attrs, slog.String("initial_p2p_detail", l.P2PDetail))
+		}
+	}
 	l.logger.LogAttrs(ctx, slog.LevelInfo, "sync.peer_send", append(attrs, fields...)...)
 }

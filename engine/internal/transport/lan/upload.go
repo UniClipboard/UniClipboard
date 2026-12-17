@@ -73,7 +73,8 @@ func (u *upload) run(ctx context.Context, catalog *Catalog) Failure {
 		return Interrupted
 	}
 	t := u.transport
-	p := link{peer: u.peer, local: t.Dial(ctx, u.peer)}
+	local, _ := t.Dial(ctx, u.peer)
+	p := link{peer: u.peer, local: local}
 	if p.local == nil {
 		p.session, _ = t.LANDirectSession(p.peer)
 	}

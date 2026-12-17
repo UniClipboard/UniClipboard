@@ -21,6 +21,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"golang.org/x/net/http2"
@@ -302,49 +303,76 @@ func (e *Endpoint) routes(addrs []string) []lanRoute {
 	return routes
 }
 
-func (route lanRoute) dial(ctx context.Context, config *tls.Config, confirmation string) *tls.Conn {
+func (route lanRoute) dial(ctx context.Context, config *tls.Config, confirmation string) (*tls.Conn, string) {
 	dialer := tls.Dialer{NetDialer: &net.Dialer{LocalAddr: net.TCPAddrFromAddrPort(route.local)}, Config: config}
 	raw, err := dialer.DialContext(ctx, "tcp", route.remote.String())
 	if err != nil {
-		return nil
+		if errors.Is(err, ErrUnreachable) {
+			return nil, "tls_identity"
+		}
+		var op *net.OpError
+		if !errors.As(err, &op) || op.Op != "dial" {
+			return nil, "tls_failed"
+		}
+		switch {
+		case errors.Is(err, syscall.ECONNREFUSED):
+			return nil, "tcp_refused"
+		case op.Timeout():
+			return nil, "tcp_timeout"
+		default:
+			return nil, "tcp_failed"
+		}
 	}
 	conn, ok := raw.(*tls.Conn)
 	if !ok {
 		_ = raw.Close()
-		return nil
+		return nil, "tls_failed"
 	}
 	if confirmation != "" && !readLANDialConfirmation(ctx, conn, confirmation) {
 		_ = conn.NetConn().Close()
-		return nil
+		return nil, "confirmation_failed"
 	}
-	return conn
+	return conn, "connected"
 }
 
-func firstLANDial(ctx context.Context, routes []lanRoute, config *tls.Config, confirmation string) (lanRoute, *tls.Conn) {
+func firstLANDial(ctx context.Context, routes []lanRoute, config *tls.Config, confirmation string) (lanRoute, *tls.Conn, string) {
 	type attempt struct {
-		route lanRoute
-		conn  *tls.Conn
+		route  lanRoute
+		conn   *tls.Conn
+		reason string
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	results := make(chan attempt, len(routes))
 	for _, route := range routes {
-		go func() { results <- attempt{route, route.dial(ctx, config, confirmation)} }()
+		go func() {
+			conn, reason := route.dial(ctx, config, confirmation)
+			results <- attempt{route, conn, reason}
+		}()
 	}
 	var winner attempt
+	// Report mixed failures independently of completion order.
 	for range routes {
 		result := <-results
-		if result.conn == nil {
-			continue
-		}
 		if winner.conn != nil {
-			_ = result.conn.NetConn().Close()
+			if result.conn != nil {
+				_ = result.conn.NetConn().Close()
+			}
 			continue
 		}
-		winner = result
-		cancel()
+		if result.conn != nil {
+			winner = result
+			cancel()
+		} else if winner.reason == "" {
+			winner.reason = result.reason
+		} else if winner.reason != result.reason {
+			winner.reason = "mixed_failure"
+		}
 	}
-	return winner.route, winner.conn
+	if len(routes) == 0 {
+		return lanRoute{}, nil, "no_subnet"
+	}
+	return winner.route, winner.conn, winner.reason
 }
 
 func (e *Endpoint) dialFour(ctx context.Context, addrs []string, peerFP string) ([]*tls.Conn, error) {
@@ -352,14 +380,17 @@ func (e *Endpoint) dialFour(ctx context.Context, addrs []string, peerFP string) 
 	if config == nil {
 		return nil, ErrUnreachable
 	}
-	route, first := firstLANDial(ctx, e.routes(addrs), config, "")
+	route, first, _ := firstLANDial(ctx, e.routes(addrs), config, "")
 	if first == nil {
 		return nil, ErrUnreachable
 	}
 	conns := []*tls.Conn{first}
 	results := make(chan *tls.Conn, lanConnectionCount-1)
 	for range lanConnectionCount - 1 {
-		go func() { results <- route.dial(ctx, config, "") }()
+		go func() {
+			conn, _ := route.dial(ctx, config, "")
+			results <- conn
+		}()
 	}
 	for range lanConnectionCount - 1 {
 		if conn := <-results; conn != nil {

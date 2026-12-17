@@ -1,8 +1,8 @@
 # 0058 · Independent LAN Direct and pluggable discovery
 
-- Status: Architecture accepted on 2026-12-17. Independent transport implementation pending. See the [six-phase plan and acceptance gates](../../exec/0058-independent-lan-direct.md).
+- Status: Architecture accepted on 2026-12-17. Independent transport prototyped. Phase 3 acceptance remains open. See the [six-phase plan and acceptance gates](../../exec/0058-independent-lan-direct.md).
 - Date: 2026-12-17
-- Baseline: [Accepted design of 2026-12-10](0058-tailcat-assisted-lan-direct.md). Its physical WAN and native clipboard checks remain open. The baseline describes the deployed path until replacement. Approval covers the architecture and phase 3 user decisions below. Wire formats, public APIs, defaults and cutover still require contract review.
+- Baseline: [Accepted design of 2026-12-10](0058-tailcat-assisted-lan-direct.md). Its physical WAN and native clipboard checks remain open. The baseline describes the deployed path until replacement. Approval covers the architecture and phase 3 and 4 decisions below. Wire formats, public APIs, defaults and cutover still require contract review.
 
 ## Accepted decisions
 
@@ -21,6 +21,23 @@ Accepted on 2026-12-17 for [#3317](https://github.com/UniClipboard/UniClipboard/
 4. **Count one deliberate action on each side.** For a verified existing device, sending an explicit request showing the peer and LAN scope counts as the initiator's approval. The other user must allow that request. Opening settings or discovering a peer grants nothing. No final click is required on the initiator. Both approvals must match the same live request and bilateral authorization. On first pairing both users still compare the fingerprint and explicitly approve the selected paths.
 
 A trusted device can have multiple independently authorized transports. Only the intersection of both users' selections is eligible, subject to each transport's setup and policy. No common selection leaves no usable path. A pause retains approval. Removing a binding requires fresh bilateral authorization to restore it. Removing the entire device revokes all paths.
+
+## Phase 4 discovery decisions
+
+Accepted for [#3318](https://github.com/UniClipboard/UniClipboard/issues/3318). See the [implementation and acceptance plan](../../exec/0058-independent-lan-direct.md#phase-4--add-private-discovery-sources). These choices cover ownership and behavior. They do not approve a wire format, platform permission default, public API or production cutover.
+
+1. **Keep discovery private to LAN.** Put the source interface and observation store under `engine/internal/transport/lan/discovery`. Their output is a short-lived, interface-scoped dial hint. Only LAN transport consumes it. The LAN runtime starts each source, assigns its identity, consumes updates and withdrawals, and cancels it on stop. Sources cannot write device records, authorize bindings, install trusted pins or dispatch content. Keep OS adapters in hosts, identity and consent in the device service, and connection reuse and route selection in phase 5. An optional Tailcat adapter consumes an authorized session without making the discovery core depend on a peer plugin.
+2. **Use one model with platform adapters.** Prefer Bonjour on Apple platforms and NsdManager on Android. Evaluate Windows DNS-SD and maintained Go implementations for desktop reuse, including Linux. Select implementations after comparing interface scoping, withdrawals, permission recovery, complete on-wire privacy and idle cost. Use rotating opaque names and minimal version and pairing-window metadata. Review SRV targets and system-generated host names as well as TXT fields. Do not enable an unsafe publisher.
+3. **Recognize prior authorization privately.** Advertise anonymously. In a fresh TLS connection, prove a prior LAN relationship before disclosing stable identity outside pairing mode. Evaluate a purpose-separated proof derived from the shared LAN authorization context, bound to fresh challenges, roles and the TLS connection. Review secrecy, linkability, relationship-count leakage, replay, revocation and work limits before selecting the wire format. Recognition only selects a possible trusted key. Require the existing signed identity proof and current bilateral LAN readiness. Never downgrade a failed recognition to first contact.
+4. **Merge observations before authentication and identities afterwards.** Coalesce identical interface, generation, IP and port tuples. Keep independent source handles, expiry and expected identity constraints. A conflicting hint cannot relax an identity check. Link verified endpoints to one Engine device. Source loss removes dial eligibility only when the last valid observation disappears. Network change retires affected generations and sockets. Revocation stops the affected authorization immediately. See [lifecycle rules](#permission-and-revocation-lifecycle).
+
+### Pairing with nearby devices
+
+Keep both existing invitation inputs. The six-digit code resolves an invitation through the pairing service. A full ticket carries the invitation directly. QR scanning conveys either input. Neither grants permission. Adding a QR or manual address discovery source is outside phase 4.
+
+For local pairing, both users open a time-limited nearby pairing view. Only show instances accepting first contact. The proposed UI uses a temporary, locally distinguishable label visible on both screens to help users select the intended instance. The label carries no authority. Do not advertise a human device name or require a code, ticket, camera, WAN or Tailcat. After selection, prove identity, compare the full fingerprint for a new key, and obtain both users' approval for the selected methods. Cancel or expiry ends first contact. No unsolicited prompt may appear outside the window.
+
+For a known device with cross-network permission only, offer LAN from its device details. Use an authorized invitation when available or select it through nearby pairing. Prove the stored key and ask both sides to add LAN to the same record. A refusal leaves other permissions intact. With LAN already authorized, rediscover automatically without a pairing prompt. Keep provider names out of the user interface.
 
 ## Target behavior
 

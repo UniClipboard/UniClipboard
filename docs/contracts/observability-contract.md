@@ -174,7 +174,7 @@ Histogram 边界固定为 `0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2
 如 SDK 使用 overflow，只允许额外属性 `otel.metric.overflow=true`。必须在接入固定 SDK 版本时验证该行为。
 不接入自动 Resource 探测或其他自动 instrumentation。
 
-PostHog `/i` endpoints use delta counters and histograms, collected every 60 seconds. Failed exports lose that interval; there are no exporter retries. Pathless Collector endpoints retain cumulative temporality and must compute per-stream differences instead of summing repeated totals.
+The metrics worker ticks every 60 seconds. Section 14.1 specifies the longer reporting windows for selected desktop and service series. PostHog `/i` endpoints use delta counters and histograms. A failed delta export loses that interval. The exporter does not retry. Pathless Collector endpoints retain cumulative temporality and must compute per-stream differences instead of summing repeated totals.
 进程重启或 metrics 重新开启时使用新的聚合起始时间，不继承旧累计值。
 本机状态中的丢弃数和导出失败数始终按进程累计，停用或重开不能清零。
 
@@ -871,6 +871,9 @@ Host process resource and mobile power metrics share instrumentation scope `unic
 ### 14.1 Control, aggregation and disable semantics
 
 - Desktop and service processes (`unicd`, `tray`, `gui`, `quick_panel`) reuse `telemetry.enabled && telemetry.metrics.enabled`. `unicd` remains the sole OTLP exporter (`service.name=unicd`). Desktop roles submit bounded (<= 1 KiB) samples over the owner-only local socket route `POST /v1/diagnostics/resource-sample` and stop all timers when metrics are disabled. `unicd --cli-temporary` skips resource sampling.
+- Keep one-minute sampling for `service`, `tray`, `gui` and `quick_panel`. Every five minutes, report `unic.resource.cpu.time`, `unic.resource.window.time`, `unic.resource.cpu.utilization`, `unic.resource.memory.footprint`, `unic.resource.memory.go_heap`, `unic.power.wakeups` and `unic.power.context_switches` by their existing label sets. Sum counter increments and preserve every eligible histogram observation, including zero CPU utilization and brief spikes, with the boundaries in §14.3. Apply sleep and state exclusions before aggregation.
+- For those roles, report the first `unsupported` observation and every `error` on the next regular tick. Count repeated `unsupported` observations separately per role and probe and report them hourly. A change ends the previous run. Recovery resumes valid measurements and a subsequent `unsupported` starts a new run. Never synthesize a measurement or an `ok` status point.
+- Omit intermediate points in both temporalities. Normal shutdown exports pending partial windows once within the existing shutdown budget. Disablement discards pending observations and status history. Re-enabling starts a fresh generation. Mobile and other metric families retain their existing cadence and admission rules. Remote enablement and release remain subject to §1.1.
 - Mobile (`unic-mobile`) reuses `<DataDir>/mobile-telemetry.json`.
 - Metrics disable/re-enable resets sampling epoch baselines so disabled-period CPU, context switches, wakeups, network bytes, or battery intervals are never replayed.
 - Invalid enum values or out-of-range numbers increment `unic.observability.dropped` (`signal=metrics`, `reason=invalid_record`) and create no new label series.

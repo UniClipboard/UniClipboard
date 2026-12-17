@@ -60,6 +60,7 @@ func validRecord(r *engineapi.DiagnosticRecord) bool {
 }
 
 type instruments struct {
+	resources          resourceInstruments
 	relay              relayInstruments
 	startup            startupInstruments
 	quickPanel         quickPanelInstruments
@@ -71,15 +72,8 @@ type instruments struct {
 	errors             metric.Int64Counter
 	dropped            metric.Int64Counter
 	failures           metric.Int64Counter
-	resCPU             metric.Float64Counter
-	resWindow          metric.Float64Counter
-	resCPUUtil         metric.Float64Histogram
-	resMemory          metric.Float64Histogram
-	resGoHeap          metric.Float64Histogram
 	resProbeStatus     metric.Int64Counter
 	pwrNetwork         metric.Int64Counter
-	pwrWakeups         metric.Int64Counter
-	pwrContextSwitches metric.Int64Counter
 	pwrBgMode          metric.Float64Counter
 	pwrThermal         metric.Float64Counter
 	pwrDrainRate       metric.Float64Histogram

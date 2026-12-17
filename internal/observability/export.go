@@ -96,6 +96,7 @@ type generation struct {
 	transport      *http.Transport
 	resMu          sync.Mutex
 	resPrimedSeq   uint64
+	desktop        desktopWindows
 }
 
 func (c *Controller) newGeneration(i int) (*generation, error) {
@@ -242,6 +243,23 @@ func (g *generation) stop(flush bool, ctx context.Context) {
 	g.cancel()
 	<-g.done
 }
+func (g *generation) exportMetrics(ctx context.Context, flush bool) {
+	g.collectStartup()
+	g.collectHealth()
+	g.collectResources()
+	var data metricdata.ResourceMetrics
+	err := g.reader.Collect(ctx, &data)
+	if err == nil {
+		err = g.desktop.collect(ctx, &data, flush)
+	}
+	if err == nil && len(data.ScopeMetrics) != 0 {
+		data.Resource = g.resource
+		err = g.metricExporter.Export(ctx, &data)
+		g.desktop.finishExport(err == nil)
+	}
+	g.c.exported(2, err, g.ctx, int(g.wire.status.Load()))
+}
+
 func (g *generation) run() {
 	if g.index == 4 {
 		g.runTraces()
@@ -279,7 +297,7 @@ func (g *generation) run() {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	var batch []sdklog.Record
-	export := func(ctx context.Context) {
+	export := func(ctx context.Context, flush bool) {
 		if ctx.Err() != nil {
 			return
 		}
@@ -300,16 +318,7 @@ func (g *generation) run() {
 			batch = batch[:0]
 			g.c.exported(1, err, g.ctx, int(g.wire.status.Load()))
 		} else {
-			g.collectStartup()
-			g.collectHealth()
-			g.collectResources()
-			var data metricdata.ResourceMetrics
-			err := g.reader.Collect(ctx, &data)
-			if err == nil {
-				data.Resource = g.resource
-				err = g.metricExporter.Export(ctx, &data)
-			}
-			g.c.exported(2, err, g.ctx, int(g.wire.status.Load()))
+			g.exportMetrics(ctx, flush)
 		}
 	}
 	drain := func() {
@@ -318,7 +327,7 @@ func (g *generation) run() {
 			case r := <-g.records:
 				batch = append(batch, *r)
 				if len(batch) == 128 {
-					export(g.ctx)
+					export(g.ctx, false)
 				}
 			case r := <-g.diagnostics:
 				g.record(r)
@@ -344,7 +353,7 @@ func (g *generation) run() {
 		case r := <-g.records:
 			batch = append(batch, *r)
 			if len(batch) == 128 {
-				export(g.ctx)
+				export(g.ctx, false)
 			}
 		case r := <-g.diagnostics:
 			g.record(r)
@@ -357,10 +366,10 @@ func (g *generation) run() {
 			sample()
 		case <-ticker.C:
 			drain()
-			export(g.ctx)
+			export(g.ctx, false)
 		case req := <-g.flush:
 			drain()
-			export(req.ctx)
+			export(req.ctx, true)
 			close(req.done)
 		}
 	}
@@ -376,6 +385,9 @@ func (g *generation) cleanup() {
 	}
 	if g.meter != nil {
 		_ = g.meter.Shutdown(ctx)
+	}
+	if g.desktop.meter != nil {
+		_ = g.desktop.meter.Shutdown(ctx)
 	}
 	if g.metricExporter != nil {
 		_ = g.metricExporter.Shutdown(ctx)

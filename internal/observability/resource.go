@@ -369,44 +369,70 @@ func (g *generation) recordCollectedResources(res []ResourceSample, pwr []PowerS
 	}
 }
 
-func (g *generation) initResourceMetrics() error {
-	m := g.meter.Meter("unic.observability", metric.WithInstrumentationVersion("1"))
-	var err error
-	if g.inst.resCPU, err = m.Float64Counter("unic.resource.cpu.time", metric.WithUnit("s")); err != nil {
-		return err
-	}
-	if g.inst.resWindow, err = m.Float64Counter("unic.resource.window.time", metric.WithUnit("s")); err != nil {
-		return err
-	}
-	if g.inst.resCPUUtil, err = m.Float64Histogram("unic.resource.cpu.utilization", metric.WithUnit("1"),
-		metric.WithExplicitBucketBoundaries(0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 4)); err != nil {
-		return err
-	}
-	memBounds := []float64{
+type resourceInstruments struct {
+	powerTotals        map[resourceSeries]uint64
+	dirty              map[resourceSeries]bool
+	resCPU             metric.Float64Counter
+	resWindow          metric.Float64Counter
+	resCPUUtil         metric.Float64Histogram
+	resMemory          metric.Float64Histogram
+	resGoHeap          metric.Float64Histogram
+	pwrWakeups         metric.Int64Counter
+	pwrContextSwitches metric.Int64Counter
+}
+
+func memoryBounds() []float64 {
+	return []float64{
 		4 << 20, 8 << 20, 16 << 20, 24 << 20, 32 << 20, 48 << 20, 64 << 20,
 		96 << 20, 128 << 20, 192 << 20, 256 << 20, 384 << 20, 512 << 20, 1024 << 20,
 	}
-	if g.inst.resMemory, err = m.Float64Histogram("unic.resource.memory.footprint", metric.WithUnit("By"),
-		metric.WithExplicitBucketBoundaries(memBounds...)); err != nil {
+}
+
+func (inst *resourceInstruments) init(m metric.Meter) error {
+	var err error
+	if inst.resCPU, err = m.Float64Counter("unic.resource.cpu.time", metric.WithUnit("s")); err != nil {
+		return err
+	}
+	if inst.resWindow, err = m.Float64Counter("unic.resource.window.time", metric.WithUnit("s")); err != nil {
+		return err
+	}
+	if inst.resCPUUtil, err = m.Float64Histogram("unic.resource.cpu.utilization", metric.WithUnit("1"),
+		metric.WithExplicitBucketBoundaries(0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 4)); err != nil {
+		return err
+	}
+	if inst.resMemory, err = m.Float64Histogram("unic.resource.memory.footprint", metric.WithUnit("By"),
+		metric.WithExplicitBucketBoundaries(memoryBounds()...)); err != nil {
 		return err
 	}
 	goHeapBounds := []float64{
 		1 << 20, 2 << 20, 4 << 20, 8 << 20, 16 << 20, 32 << 20, 64 << 20, 128 << 20, 256 << 20, 512 << 20,
 	}
-	if g.inst.resGoHeap, err = m.Float64Histogram("unic.resource.memory.go_heap", metric.WithUnit("By"),
+	if inst.resGoHeap, err = m.Float64Histogram("unic.resource.memory.go_heap", metric.WithUnit("By"),
 		metric.WithExplicitBucketBoundaries(goHeapBounds...)); err != nil {
 		return err
 	}
+	if inst.pwrWakeups, err = m.Int64Counter("unic.power.wakeups", metric.WithUnit("{wakeup}")); err != nil {
+		return err
+	}
+	inst.pwrContextSwitches, err = m.Int64Counter("unic.power.context_switches", metric.WithUnit("{switch}"))
+	return err
+}
+
+func (g *generation) initResourceMetrics() error {
+	m := g.meter.Meter("unic.observability", metric.WithInstrumentationVersion("1"))
+	if err := g.inst.resources.init(m); err != nil {
+		return err
+	}
+	if g.c.opts.ServiceName != "unic-mobile" {
+		if err := g.desktop.init(g.temporality(), g.resource); err != nil {
+			return err
+		}
+	}
+	var err error
 	if g.inst.resProbeStatus, err = m.Int64Counter("unic.resource.probe_status", metric.WithUnit("{sample}")); err != nil {
 		return err
 	}
 	if g.inst.pwrNetwork, err = m.Int64Counter("unic.power.network.bytes", metric.WithUnit("By")); err != nil {
-		return err
-	}
-	if g.inst.pwrWakeups, err = m.Int64Counter("unic.power.wakeups", metric.WithUnit("{wakeup}")); err != nil {
-		return err
-	}
-	if g.inst.pwrContextSwitches, err = m.Int64Counter("unic.power.context_switches", metric.WithUnit("{switch}")); err != nil {
 		return err
 	}
 	if g.inst.pwrBgMode, err = m.Float64Counter("unic.power.bg_mode.time", metric.WithUnit("s")); err != nil {
@@ -426,7 +452,7 @@ func (g *generation) initResourceMetrics() error {
 		return err
 	}
 	if g.inst.mkMemoryPeak, err = m.Float64Histogram("unic.power.ios_metrickit.memory.peak", metric.WithUnit("By"),
-		metric.WithExplicitBucketBoundaries(memBounds...)); err != nil {
+		metric.WithExplicitBucketBoundaries(memoryBounds()...)); err != nil {
 		return err
 	}
 	if g.inst.mkAppTime, err = m.Float64Counter("unic.power.ios_metrickit.app_time", metric.WithUnit("s")); err != nil {
@@ -458,44 +484,52 @@ func (g *generation) recordProbeStatus(role, probe, status string) {
 
 func (g *generation) recordResource(r ResourceSample) {
 	ctx := context.Background()
+	inst := &g.inst.resources
+	status := g.recordProbeStatus
+	if g.desktop.reader != nil && (r.ProcessRole == "service" || validDesktopProcessRole(r.ProcessRole)) {
+		g.desktop.mu.Lock()
+		defer g.desktop.mu.Unlock()
+		inst = &g.desktop.inst
+		status = g.desktop.observe
+	}
 	roleAttr := attribute.String("process_role", r.ProcessRole)
 	stateAttr := attribute.String("app_state", r.AppState)
 	powerAttr := attribute.String("power_source", r.PowerSource)
 
-	if r.CPUProbeStatus == "unsupported" || r.CPUProbeStatus == "error" {
-		g.recordProbeStatus(r.ProcessRole, "cpu", r.CPUProbeStatus)
-	} else if !r.SleepJumped && r.WindowSeconds > 0 {
-		g.inst.resWindow.Add(ctx, r.WindowSeconds, metric.WithAttributes(roleAttr, stateAttr, powerAttr))
-		g.inst.resCPU.Add(ctx, r.CPUSeconds, metric.WithAttributes(roleAttr, stateAttr, powerAttr))
+	if r.CPUProbeStatus != "" || r.WindowSeconds > 0 && !r.SleepJumped {
+		status(r.ProcessRole, "cpu", r.CPUProbeStatus)
+	}
+	if r.MemoryProbeStatus != "" || r.MemoryFootprintBytes > 0 {
+		status(r.ProcessRole, "memory", r.MemoryProbeStatus)
+	}
+	status(r.ProcessRole, "wakeups", r.WakeupsProbeStatus)
+	status(r.ProcessRole, "context_switches", r.ContextSwitchesStatus)
+	if r.CPUProbeStatus != "unsupported" && r.CPUProbeStatus != "error" && !r.SleepJumped && r.WindowSeconds > 0 {
+		inst.resWindow.Add(ctx, r.WindowSeconds, inst.labels("unic.resource.window.time", roleAttr, stateAttr, powerAttr))
+		inst.resCPU.Add(ctx, r.CPUSeconds, inst.labels("unic.resource.cpu.time", roleAttr, stateAttr, powerAttr))
 		minWin := minCPUUtilWindowSeconds
 		if r.ProcessRole == "ios_keyboard" {
 			minWin = minKeyboardCPUUtilWindowSeconds
 		}
 		if r.WindowSeconds >= minWin {
-			g.inst.resCPUUtil.Record(ctx, r.CPUSeconds/r.WindowSeconds, metric.WithAttributes(roleAttr, stateAttr, powerAttr))
+			inst.resCPUUtil.Record(ctx, r.CPUSeconds/r.WindowSeconds, inst.labels("unic.resource.cpu.utilization", roleAttr, stateAttr, powerAttr))
 		}
 	}
 
-	if r.MemoryProbeStatus == "unsupported" || r.MemoryProbeStatus == "error" {
-		g.recordProbeStatus(r.ProcessRole, "memory", r.MemoryProbeStatus)
-	} else if r.MemoryFootprintBytes > 0 {
-		g.inst.resMemory.Record(ctx, float64(r.MemoryFootprintBytes), metric.WithAttributes(roleAttr, stateAttr))
+	if r.MemoryProbeStatus != "unsupported" && r.MemoryProbeStatus != "error" && r.MemoryFootprintBytes > 0 {
+		inst.resMemory.Record(ctx, float64(r.MemoryFootprintBytes), inst.labels("unic.resource.memory.footprint", roleAttr, stateAttr))
 	}
 
 	if r.GoHeapBytes > 0 {
-		g.inst.resGoHeap.Record(ctx, float64(r.GoHeapBytes), metric.WithAttributes(roleAttr, stateAttr))
+		inst.resGoHeap.Record(ctx, float64(r.GoHeapBytes), inst.labels("unic.resource.memory.go_heap", roleAttr, stateAttr))
 	}
 
-	if r.WakeupsProbeStatus == "unsupported" || r.WakeupsProbeStatus == "error" {
-		g.recordProbeStatus(r.ProcessRole, "wakeups", r.WakeupsProbeStatus)
-	} else if r.WakeupsProbeStatus == "ok" && !r.SleepJumped {
-		g.inst.pwrWakeups.Add(ctx, int64(r.Wakeups), metric.WithAttributes(roleAttr, stateAttr))
+	if r.WakeupsProbeStatus == "ok" && !r.SleepJumped {
+		inst.addPower(ctx, inst.pwrWakeups, "unic.power.wakeups", r.Wakeups, roleAttr, stateAttr)
 	}
 
-	if r.ContextSwitchesStatus == "unsupported" || r.ContextSwitchesStatus == "error" {
-		g.recordProbeStatus(r.ProcessRole, "context_switches", r.ContextSwitchesStatus)
-	} else if r.ContextSwitchesStatus == "ok" && !r.SleepJumped {
-		g.inst.pwrContextSwitches.Add(ctx, int64(r.ContextSwitches), metric.WithAttributes(roleAttr, stateAttr))
+	if r.ContextSwitchesStatus == "ok" && !r.SleepJumped {
+		inst.addPower(ctx, inst.pwrContextSwitches, "unic.power.context_switches", r.ContextSwitches, roleAttr, stateAttr)
 	}
 }
 

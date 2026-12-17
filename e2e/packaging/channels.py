@@ -318,10 +318,12 @@ try:
             command_path = recipe["apps"]["uniclipboard"]["command"]
             if command_path != "usr/lib/uniclipboard/unic-desktop":
                 problems.append(f"Snap {arch} desktop command changed")
-        metainfo_xml = (output / "flatpak" / "app.uniclipboard.desktop.metainfo.xml").read_text(
+        metainfo_xml = (output / "flatpak" / "app.uniclipboard.Unic.metainfo.xml").read_text(
             encoding="utf-8"
         )
         for required_snippet in (
+            "<id>app.uniclipboard.Unic</id>",
+            '<launchable type="desktop-id">app.uniclipboard.Unic.desktop</launchable>',
             "<id>app.uniclipboard.desktop</id>",
             '<developer id="app.uniclipboard">',
             '<content_rating type="oars-1.1" />',

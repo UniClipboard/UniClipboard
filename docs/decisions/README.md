@@ -18,7 +18,7 @@
 4. **归档**：决策移到 `archive/`，状态改为“已归档”，补一行 `- 落地：` 链到上一步的活文档；被推翻或取消的部分在开头标明。归档后只读。
 5. **推翻**：行为变了就直接改活文档；只有取舍被推翻时才新开决策，新决策落地时把旧决策标为 superseded。
 
-没有落地到活文档的决策不得归档。由 agent 操作这套流程的方法见 `.claude/skills/maintain-docs/`（`/maintain-docs`）。
+没有落地到活文档的决策不得归档。由 agent 操作这套流程的方法见 `.claude/skills/unic-maintain-docs/`（`/unic-maintain-docs`）。
 
 ## 台账
 
@@ -93,3 +93,4 @@
 | 0068 | [Engine submission, delivery and publication](archive/0068-engine-execution.md) | archive | [Overview](../architecture/overview.md#engine-state-ownership), [Pipeline](../architecture/pipeline.md), [Engine contract](../contracts/engine-contract.md), [Local service contract](../contracts/local-service-contract.md) |
 | 0069 | [Unified performance benchmarks for developers and agents](proposed/0069-unified-bench.md) | accepted (implemented, pending platform and device acceptance) | [Desktop benchmarks](../architecture/desktop-benchmark.md), [Real-machine testing](../architecture/real-machine-testing.md) |
 | 0070 | [GitHub-backed development lifecycle and agent coordination](proposed/0070-github-dev-loop.md) | accepted (pending implementation) | [Overview](../architecture/overview.md), [Product builds and releases](../architecture/releases.md) |
+| 0071 | [Policy-driven DevLoop risk tiers (L0–L4) and orthogonal UI visual PR guards](proposed/0071-devloop-policy-tiers-and-visual-guards.md) | accepted (pending upstream `UniClipboard/devloop` cutover) | [Overview](../architecture/overview.md), [DevLoop operations](../guidelines/devloop.md) |

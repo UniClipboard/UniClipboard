@@ -32,6 +32,7 @@ export function HomeOverlays({ c }: { c: HomeController }) {
         anchor={c.contextTarget?.anchor ?? null}
         actionGroups={c.actionMenuGroups}
         onDismiss={c.handleContextDismiss}
+        onOpenDetail={c.openDetailPage}
       />
     </>
   );

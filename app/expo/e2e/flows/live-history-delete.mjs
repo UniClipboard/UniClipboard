@@ -9,6 +9,7 @@ export default async function run(ctx) {
   await expect(id(/history-card-[a-f0-9]+/).filter({ hasText: /.*\[Image\].*/ }).first()).toBeVisible({ timeout: 20000 });
   await id(/history-card-[a-f0-9]+/).filter({ hasText: /.*\[Image\].*/ }).first().longPress();
   await id("history-action-delete").tap();
+  await id("history-action-delete-confirm").tap();
   await app.screenshot("live-image-after-delete");
   await expect(text(/.*\[Image\].*/)).toBeHidden({ timeout: 5000 });
   await expect(text(/.*Unic Mobile E2E.*/)).toBeVisible({ timeout: 10000 });

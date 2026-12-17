@@ -134,3 +134,97 @@ func TestGlobalShortcutsPartialMultiBindingConflict(t *testing.T) {
 		t.Fatalf("Conflicts = %+v, want %+v", res.Conflicts, wantConflicts)
 	}
 }
+
+func TestGlobalShortcutsPortalStableIDsDescriptionsAndRebindOrder(t *testing.T) {
+	t.Parallel()
+
+	activeByID := map[string]string{}
+	registeredSpecs := map[string]portalShortcutSpec{}
+	var ops []string
+
+	gs := globalShortcuts{
+		ctx:    context.Background(),
+		portal: true,
+		preferredLanguages: func() []string {
+			return []string{"en-US"}
+		},
+		registerPortal: func(_ context.Context, key string, spec portalShortcutSpec, _ func()) (func(), error) {
+			if prev, exists := activeByID[spec.id]; exists {
+				return nil, errors.New("duplicate portal shortcut id " + spec.id + " already held by " + prev)
+			}
+			activeByID[spec.id] = key
+			registeredSpecs[key] = spec
+			ops = append(ops, "reg:"+spec.id+"="+key)
+			return func() {
+				delete(activeByID, spec.id)
+				delete(registeredSpecs, key)
+				ops = append(ops, "unreg:"+spec.id+"="+key)
+			}, nil
+		},
+	}
+
+	desktop := config.Default().Desktop
+	desktop.Language = "en"
+	desktop.Shortcuts = map[string][]string{
+		desktopkeys.TogglePanel: {"ctrl+alt+v", "ctrl+alt+k"},
+		desktopkeys.ToggleStack: {"ctrl+alt+c"},
+	}
+	handlers := map[string]func(){
+		desktopkeys.TogglePanel: func() {},
+		desktopkeys.ToggleStack: func() {},
+	}
+
+	gs.apply(desktop, false, handlers)
+
+	if got := registeredSpecs["ctrl+alt+v"]; got.id != desktopkeys.TogglePanel || got.description != "Open quick panel" {
+		t.Fatalf("TogglePanel primary spec = %+v, want id=%q desc=%q", got, desktopkeys.TogglePanel, "Open quick panel")
+	}
+	if got := registeredSpecs["ctrl+alt+k"]; got.id != desktopkeys.TogglePanel+".2" || got.description != "Open quick panel" {
+		t.Fatalf("TogglePanel secondary spec = %+v, want id=%q desc=%q", got, desktopkeys.TogglePanel+".2", "Open quick panel")
+	}
+	if got := registeredSpecs["ctrl+alt+c"]; got.id != desktopkeys.ToggleStack || got.description != "Floating Collect / Paste in Order" {
+		t.Fatalf("ToggleStack spec = %+v, want id=%q desc=%q", got, desktopkeys.ToggleStack, "Floating Collect / Paste in Order")
+	}
+
+	// Rebinding TogglePanel from ctrl+alt+v to ctrl+alt+q must unregister the
+	// old key before registering the new key so the stable portal ID does not
+	// collide inside mygo.
+	ops = nil
+	desktop.Shortcuts = map[string][]string{
+		desktopkeys.TogglePanel: {"ctrl+alt+q"},
+		desktopkeys.ToggleStack: {"ctrl+alt+c"},
+	}
+	res := gs.apply(desktop, false, handlers)
+	if len(res.Conflicts) != 0 {
+		t.Fatalf("Conflicts after rebind = %+v, want none", res.Conflicts)
+	}
+	if activeByID[desktopkeys.TogglePanel] != "ctrl+alt+q" {
+		t.Fatalf("TogglePanel active key = %q, want %q", activeByID[desktopkeys.TogglePanel], "ctrl+alt+q")
+	}
+	if activeByID[desktopkeys.ToggleStack] != "ctrl+alt+c" {
+		t.Fatalf("ToggleStack active key = %q, want %q", activeByID[desktopkeys.ToggleStack], "ctrl+alt+c")
+	}
+	unregIdx := slices.Index(ops, "unreg:"+desktopkeys.TogglePanel+"=ctrl+alt+v")
+	regIdx := slices.Index(ops, "reg:"+desktopkeys.TogglePanel+"=ctrl+alt+q")
+	if unregIdx < 0 || regIdx < 0 || unregIdx >= regIdx {
+		t.Fatalf("expected unregister before re-register for same stable ID, ops=%v", ops)
+	}
+
+	// Changing language alone must not churn existing portal registrations.
+	ops = nil
+	desktop.Language = "zh-CN"
+	gs.apply(desktop, false, handlers)
+	if len(ops) != 0 {
+		t.Fatalf("expected zero portal re-registrations on language change, got ops=%v", ops)
+	}
+}
+
+func TestDisabledShortcutRegistrarRejectsDynamicRegistration(t *testing.T) {
+	t.Parallel()
+
+	var reg disabledShortcutRegistrar
+	if err := reg.Register("Ctrl+Alt+Shift+V", func() {}); !errors.Is(err, errPortalDynamicShortcutsDisabled) {
+		t.Fatalf("Register error = %v, want %v", err, errPortalDynamicShortcutsDisabled)
+	}
+	reg.Unregister("Ctrl+Alt+Shift+V")
+}

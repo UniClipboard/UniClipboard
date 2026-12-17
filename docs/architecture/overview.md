@@ -54,7 +54,7 @@ unic 使用 monorepo：平台无关的 Go 核心位于根目录，各端宿主�
 - The L1 CLI uses a compact plan and a single ready PR. The App confirms each transition in order within a serialized batch. A failure preserves the confirmed prefix. Local token budgets report usage without publishing session logs. See `devloop l1 --help`.
 - Receipt publication batches immutable blobs in an isolated worktree. Local measurements derive per-attempt durations from confirmed events and token counts from local usage counters. Gate evidence names the source, execution, environment, harness, time and receipt checksum. The writer verifies the Git blob digest. Gate 2 binds the receipt to both the PR head and base. Repairs invalidate prior results and retain the first failure. Two unsuccessful repair rounds require replanning.
 - Managed PR verification compares the current base and head with the recorded candidate. Approval requires acceptable review and CI results. Eligible states are clean, pending merge hooks and the limited unstable case below. An unstable rollup is eligible only when a verified optional CodeRabbit check explains it and all other checks qualify. Required reviews and checks remain mandatory. The [late review collector](../../.github/workflows/devloop-review.yml) reads GitHub threads from the default branch workflow and creates one managed triage issue per eligible root comment. It reconciles interrupted enrollment and never runs PR code. Only the serialized collector can enroll issues created by this App. Outside the verified optional CodeRabbit exception, a neutral or skipped job needs a named policy and reason. The writer rechecks the head and GitHub branch requirements before allowing an exception. Required checks must succeed. Merge requires the actual integration commit. A merge event can explain additional optional jobs triggered by closure. It cannot replace prior skip policies. Recheck every result and required flag. Unmerged closure checks open replacements through both text and GitHub Development links.
-- DevLoop owns automatic integration. Its [serialized workflow](../../.github/workflows/devloop.yml) rechecks the signed approval, actual PR files, live holds, reviews and CI before submitting an exact-head squash with the repository bot. The classifier can raise the declared level. L0 and L1 integrate after Gate 4. L2 also requires an independent GitHub verifier at Gate 3. L3 requires human approval and manual integration. The [Daily Alpha workflow](releases.md#prepare-release-and-automatic-merge-dispatch) uses the same entry with its own checked release candidate and standing authorization. CI completion or labels alone cannot trigger integration.
+- DevLoop owns automatic integration. Its [serialized workflow](../../.github/workflows/devloop.yml) evaluates repository-defined ordered policy tiers and orthogonal `pr_guards` from `.github/devloop.yml` (`version: 2`), rechecks the signed approval, actual PR files, PR-description media attachments when required, live holds, reviews and CI before submitting an exact-head squash with the repository bot. The classifier can raise the declared level. L0 and L1 integrate after Gate 4. L2 also requires an independent GitHub verifier at Gate 3. L3 runs autonomously through independent Gate 3 verification to a ready PR and integrates automatically once a maintainer submits exact-head Gate 4 approval. L4 requires human Gate 1 plan approval, human Gate 4 approval and manual integration. UI changes matching `ui-visual-review` in `pr_guards` always require uploaded screenshots or videos in the PR description and explicit human Gate 4 visual approval on top of their resolved tier. The [Daily Alpha workflow](releases.md#prepare-release-and-automatic-merge-dispatch) uses the same entry with its own checked release candidate and standing authorization. CI completion or labels alone cannot trigger integration.
 - When selected by the [PR classifier](releases.md#pr-check-trigger-boundaries), Desktop integration CI runs the curated smoke suite (`SUITE=smoke`) plus any isolated `cases/*.txtar` modified in the PR across two duration-balanced shards (twenty-minute limit per job). Full six-shard isolated Desktop E2E (thirty-minute limit per job), full Desktop DesignSpec, and six-target Win/macOS/Linux native acceptance run nightly in `desktop-e2e-nightly.yml`. Both Ubuntu workflows share a five-minute package bootstrap step that restricts APT to Ubuntu sources. It tries the Azure Ubuntu archive first, falls back to the official Ubuntu archive if the download fails, and installs from the downloaded packages without further network requests. See the [Desktop E2E contract](../contracts/desktop-e2e-contract.md).
   The `settings-cloud-relay` case starts its short credential expiry window after the first authenticated relay request, so daemon startup cannot consume that window.
   The case publishes simulated fixture changes to the retained view before sampling rendered controls. It checks the switch's disabled state and fixed bounds while provisioning is held.
@@ -389,6 +389,18 @@ On iOS and Android, the account page opens with Danger Zone collapsed. Expand
 the row to see the account deletion action and its explanation. Starting
 account deletion requires two confirmations.
 
+Long-pressing a history card opens a three-zone spatial context overlay shared
+through `useCardContextDock` and `useCardContextTransition` with platform
+presentations in `CardContextOverlay.ios.tsx` (Liquid Glass) and
+`CardContextOverlay.android.tsx` (Material 3 Expressive). A top rail shows the
+source device, relative time, tag entry, pin toggle, and close control; the
+centered preview card supports vertical scrolling, a detail shortcut, and
+drag-to-dismiss; the bottom action dock pairs primary Copy/Send actions and an
+inline timed delete confirmation with a horizontally scrollable secondary chip
+rail that expands into a bounded two-column grid so long action lists never
+overflow the viewport. Android's back action steps through cancelling delete
+confirmation, collapsing the grid, and closing the overlay.
+
 On Android, the main navigator owns the new-version dialog and APK download
 state. The daily startup check and the manual check in About open the same
 dialog when a newer version is available. The dialog shows the installed and
@@ -681,6 +693,22 @@ sends queued from the sheet. Ties use the Engine's device creation order.
 The app saves the counts on this device across restarts. The ranking uses the
 counts from when the sheet opened. Connection and relay availability update
 on the existing cards without changing their order.
+The sheet counts connected trusted devices as available. A disconnected
+trusted device also counts when it has a ready relay route, Relay is enabled
+and the outbound policy allows Cloud. Broadcast targets these devices.
+When LAN Direct is allowed but Cloud is unavailable, broadcast preserves
+the previous target set of connected trusted devices and trusted devices
+with a ready relay binding. The binding limits the scope of the attempt.
+It does not establish LAN reachability. Only the Engine knows LAN candidates.
+When the attempt includes additional devices, the sheet shows the number
+of targets separately from the known available count. Device status and
+iOS Live Activity estimates do not infer a LAN route from a relay binding.
+Explicit selections still go to the Engine. Broadcast filtering does not
+restrict progress tracking for accepted operations. Reported operation
+routes take precedence over estimates. The iOS send sheet and Home use the same
+rule for a multi-target send, including after the sheet closes. The Live
+Activity leaves the route blank while any target route is unknown. Once all
+routes are known, it shows the common route or `hybrid` for distinct routes.
 Opening the same history item in a new sheet shows only ongoing transfers
 from earlier sheets. Completed and failed results stay in the sheet where
 the user started the send.

@@ -18,4 +18,6 @@ export interface CardContextOverlayProps {
   anchor: CardAnchorRect | null;
   actionGroups: ActionMenuItem[][];
   onDismiss: () => void;
+  /** 点击预览卡底部「查看详情」时触发，先退出浮层再打开详情页 */
+  onOpenDetail?: (item: ClipboardItem) => void;
 }

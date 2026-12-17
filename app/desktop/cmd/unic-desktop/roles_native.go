@@ -287,7 +287,19 @@ func runTray(settings *config.Manager) (resultErr error) {
 		stackCoord.SetRuntime(nativePlatform, stackClipboard)
 		wayland := windowchrome.DetectDisplay(runtime.GOOS) == windowchrome.DisplayWayland
 		portal := wayland || (portalAvailable && os.Getenv("WAYLAND_DISPLAY") != "")
-		shortcuts := globalShortcuts{ctx: ctx, portal: portal}
+		if portal {
+			// Under the Wayland GlobalShortcuts portal, dynamic register/unregister
+			// cycles recreate the portal session and reopen desktop confirmation
+			// dialogs. Keep Cue pointer/command triggers and fall Floating Stack
+			// back to its clickable control bar instead.
+			cueCoord.SetGlobalShortcutsDisabled(true)
+			stackCoord.SetRegistrar(disabledShortcutRegistrar{})
+		}
+		shortcuts := globalShortcuts{
+			ctx:                ctx,
+			portal:             portal,
+			preferredLanguages: mygo.App.PreferredLanguages,
+		}
 		var listeningModifier string
 		var winVRuntimeReady bool
 		var stopModifier context.CancelFunc

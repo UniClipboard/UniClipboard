@@ -1,5 +1,5 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/UniClipboard/devloop/main/schemas/devloop.schema.json
-version: 1
+version: 2
 
 repository:
   dispatch_label: devloop
@@ -16,131 +16,194 @@ levels:
     release_channels: L2
     independent_flag: L2
 
-  L0:
-    description: "Safe documentation, copy, and localization updates"
-    match:
-      all_paths_match: true
-      max_files: 7
-      paths:
-        - "docs/guidelines/**/*.{md,mdx}"
-        - "docs-site/content/docs/**/*.{md,mdx}"
-        - "docs-site/public/images/docs/**/*.png"
-        - "{README,README_zh,CONTRIBUTING,LESSONS}.md"
-        - "app/desktop/internal/i18n/locales.json"
-        - "app/expo/src/i18n/locales/**/*.json"
-    policy:
-      intake: daemon
-      agent_tier: fast
-      batch: true
-      gates:
-        gate1: on_plan
-        gate2:
-          mode: local_cmd
-        gate3:
-          mode: ci_only
-        gate4:
-          approve: auto
-          merge: auto_squash
+  tiers:
+    - id: L0
+      kind: allowlist
+      description: "Safe documentation, copy, and localization updates"
+      match:
+        all_paths_match: true
+        max_files: 7
+        paths:
+          - "docs/guidelines/**/*.{md,mdx}"
+          - "docs-site/content/docs/**/*.{md,mdx}"
+          - "docs-site/public/images/docs/**/*.png"
+          - "{README,README_zh,CONTRIBUTING,LESSONS}.md"
+          - "app/desktop/internal/i18n/locales.json"
+          - "app/expo/src/i18n/locales/**/*.json"
+      policy:
+        intake: daemon
+        agent_tier: fast
+        batch: true
+        gates:
+          gate1: on_plan
+          gate2:
+            mode: local_cmd
+          gate3:
+            mode: ci_only
+          gate4:
+            approve: auto
+            merge: auto_squash
 
-  L1:
-    description: "Small single-directory local changes"
-    match:
-      max_files: 4
-      max_dirs: 1
-      ignore_l0_dirs: true
-      exclude_paths:
-        - ".github/**"
-        - "release/**"
-        - "engine/**"
-        - "app/**"
-    policy:
-      intake: daemon
-      agent_tier: fast
-      batch: true
-      gates:
-        gate1: on_plan
-        gate2:
-          mode: local_cmd
-        gate3:
-          mode: ci_only
-        gate4:
-          approve: auto
-          merge: auto_squash
+    - id: L1
+      kind: allowlist
+      description: "Small single-directory local changes"
+      match:
+        max_files: 4
+        max_dirs: 1
+        ignore_lower_allowlists: true
+        exclude_paths:
+          - ".github/**"
+          - "release/**"
+          - "engine/**"
+          - "app/**"
+      policy:
+        intake: daemon
+        agent_tier: fast
+        batch: true
+        gates:
+          gate1: on_plan
+          gate2:
+            mode: local_cmd
+          gate3:
+            mode: ci_only
+          gate4:
+            approve: auto
+            merge: auto_squash
 
-  L2:
-    description: "Cross-module, UI, or larger functional changes"
-    match:
-      min_files: 5
-      min_dirs: 2
-      ignore_l0_dirs: true
-      paths:
-        - "app/**"
-        - "engine/internal/**"
-        # Routine updates to living documentation still require independent review.
-        - "docs/architecture/**"
-        - "**/{ui,desktopui,boardui,views,screens,components}/**"
-        - "**/*.{tsx,jsx,css,vue,svelte}"
-    policy:
-      intake: daemon
-      agent_tier: standard
-      batch: false
-      gates:
-        gate1: on_plan
-        gate2:
-          mode: local_cmd
-        gate3:
-          mode: independent
-          verifier_tier: verifier
-        gate4:
-          approve: auto
-          merge: auto_squash
+    - id: L2
+      kind: escalate
+      description: "Cross-module, UI, or larger functional changes (UI changes compose with pr_guards)"
+      match:
+        min_files: 5
+        min_dirs: 2
+        ignore_lower_allowlists: true
+        allow_lower_allowlist: true
+        paths:
+          - "app/**"
+          - "engine/internal/**"
+          # Routine updates to living documentation still require independent review.
+          - "docs/architecture/**"
+          - "**/{ui,desktopui,boardui,views,screens,components}/**"
+          - "**/*.{tsx,jsx,css,vue,svelte}"
+      policy:
+        intake: daemon
+        agent_tier: standard
+        batch: false
+        gates:
+          gate1: on_plan
+          gate2:
+            mode: local_cmd
+          gate3:
+            mode: independent
+            verifier_tier: verifier
+          gate4:
+            approve: auto
+            merge: auto_squash
 
-  L3:
-    description: "Contracts, security, CI/CD, dependencies, or large refactors"
-    match:
-      min_files: 25
-      branches:
-        - "release/*"
-      paths:
-        - ".github/devloop.yml"
-        - ".github/{workflows,actions}/**"
-        - "devloop"
-        - "**/AGENTS.md"
-        - ".agents/skills/dev-loop/**"
-        - ".archify/**"
-        - "docs/{contracts,decisions}/**"
-        - "docs/architecture/{identity-and-trust,observability,releases}.md"
-        - "tools/{issuebus,release,package,enginecheck}/**"
-        - "tools/ci/validate_release.py"
-        - "release/**"
-        - "nix/**"
-        - "**/{go.mod,go.sum,go.work,go.work.sum}"
-        - "**/{package.json,package-lock.json,bun.lock,bun.lockb,yarn.lock,pnpm-lock.yaml}"
-        - "**/{Package.swift,Package.resolved,Podfile,Podfile.lock,Gemfile,Gemfile.lock}"
-        - "**/{libs.versions.toml,*.gradle,*.gradle.kts,*.podspec,*.podspec.json}"
-        - "**/{Cargo.toml,Cargo.lock,requirements.txt,pyproject.toml,uv.lock}"
-        - "**/{flake.nix,flake.lock,skills-lock.json}"
-        - "engine/**"
-        - "internal/localapi/channel_pair.go"
-      # Exclusions only affect globs. Sensitive paths below also cover Engine internals.
-      exclude_paths:
-        - "engine/internal/**"
-      path_regexes:
-        - '(?i)(^|/)(auth|authority|billing|cloudauth|crypto|e2ee|identity|metrics|observability|otlp|pairing|posthog|relay|relayclient|relaycrypto|relayserver|release|releaseinfo|secret|security|tailcat|telemetry|trust)([/_.-]|$)'
-    policy:
-      intake: coordinator
-      agent_tier: reasoning
-      batch: false
-      gates:
-        gate1: required_human
-        gate2:
-          mode: local_cmd
-        gate3:
-          mode: independent
-          verifier_tier: verifier
-        gate4:
-          approve: human
-          merge: manual
+    - id: L3
+      kind: escalate
+      description: "High-sensitivity implementation, dependencies, non-release CI/tooling, or large refactors (autonomous to verified PR, human Gate 4 approval)"
+      match:
+        min_files: 25
+        paths:
+          - ".github/{workflows,actions}/**"
+          - "**/AGENTS.md"
+          - ".agents/skills/dev-loop/**"
+          - ".archify/**"
+          - "tools/{issuebus,enginecheck}/**"
+          - "nix/**"
+          - "**/{go.mod,go.sum,go.work,go.work.sum}"
+          - "**/{package.json,package-lock.json,bun.lock,bun.lockb,yarn.lock,pnpm-lock.yaml}"
+          - "**/{Package.swift,Package.resolved,Podfile,Podfile.lock,Gemfile,Gemfile.lock}"
+          - "**/{libs.versions.toml,*.gradle,*.gradle.kts,*.podspec,*.podspec.json}"
+          - "**/{Cargo.toml,Cargo.lock,requirements.txt,pyproject.toml,uv.lock}"
+          - "**/{flake.nix,flake.lock,skills-lock.json}"
+        exclude_paths:
+          - ".github/workflows/devloop*.yml"
+        path_regexes:
+          - '(?i)(^|/)(metrics|observability|otlp|relay|relayclient|relayserver|tailcat)([/_.-]|$)'
+      policy:
+        intake: daemon
+        agent_tier: reasoning
+        batch: false
+        gates:
+          gate1: on_plan
+          gate2:
+            mode: local_cmd
+          gate3:
+            mode: independent
+            verifier_tier: verifier
+          gate4:
+            approve: human
+            merge: auto_squash
+
+    - id: L4
+      kind: escalate
+      description: "Public contracts, architectural decisions, security/crypto/billing/release boundaries, or DevLoop policy (human Gate 1 plan approval + manual merge)"
+      match:
+        branches:
+          - "release/*"
+        paths:
+          - ".github/devloop.yml"
+          - ".github/workflows/devloop*.yml"
+          - ".github/workflows/daily-alpha.yml"
+          - ".github/workflows/dispatch-package-releases.yml"
+          - ".github/workflows/prepare-*.yml"
+          - ".github/workflows/promote*.yml"
+          - ".github/workflows/recover-desktop-alpha.yml"
+          - ".github/workflows/release-*.yml"
+          - ".github/workflows/submit-*.yml"
+          - "devloop"
+          - "docs/{contracts,decisions}/**"
+          - "docs/architecture/{identity-and-trust,observability,releases}.md"
+          - "tools/{release,package}/**"
+          - "tools/ci/validate_release.py"
+          - "release/**"
+          - "engine/**"
+          - "internal/localapi/channel_pair.go"
+        # Exclusions only affect globs. Sensitive paths below also cover Engine internals.
+        exclude_paths:
+          - "engine/internal/**"
+        path_regexes:
+          - '(?i)(^|/)(auth|authority|billing|cloudauth|crypto|e2ee|identity|pairing|posthog|relaycrypto|release|releaseinfo|secret|security|telemetry|trust)([/_.-]|$)'
+      policy:
+        intake: coordinator
+        agent_tier: reasoning
+        batch: false
+        gates:
+          gate1: required_human
+          gate2:
+            mode: local_cmd
+          gate3:
+            mode: independent
+            verifier_tier: verifier
+          gate4:
+            approve: human
+            merge: manual
+
+pr_guards:
+  - id: ui-visual-review
+    description: "UI changes must attach screenshots or videos in the PR description for human visual verification"
+    match_paths:
+      - "**/{ui,desktopui,desktopkit,windowchrome,boardui,views,screens,components}/**"
+      - "**/*.{tsx,jsx,css,vue,svelte}"
+      - "app/desktop/**/*.swift"
+      - "app/mac/**/*.swift"
+      - "app/expo/src/**"
+      - "app/expo/{ios-keyboard,ios-intents,targets}/**"
+      - "app/expo/modules/*/ios/**"
+      - "app/expo/modules/*/android/**"
+      - "app/expo/assets/**"
+      - "app/expo/plugins/withAndroidSplashScreen.js"
+    exclude_paths:
+      - "**/*_test.go"
+      - "**/*.test.{ts,tsx,js,jsx}"
+      - "**/*.spec.{ts,tsx,js,jsx}"
+      - "**/testdata/**"
+      - "app/expo/src/engine/**"
+      - "app/expo/src/i18n/locales/**"
+    require_pr_media: true
+    require_human_gate4: true
 
 # Each profile needs one eligible host. Different profiles can run in parallel.
 # Inventory, source grants and device permissions remain private.

@@ -102,7 +102,17 @@
     "saveImage": "Save to gallery",
     "saveFile": "Save file",
     "resend": "Send again",
-    "closeMenu": "Close menu"
+    "closeMenu": "Close menu",
+    "confirmDelete": "Confirm delete",
+    "moreActions": "More actions",
+    "collapseActions": "Collapse actions",
+    "sectionContent": "Content & export",
+    "sectionOrganize": "Organize & share",
+    "sectionPlugins": "Extensions",
+    "pluginBadge": "Plugin",
+    "secureLink": "Secure link",
+    "webLink": "Web link",
+    "shortText": "Short text"
   },
   "layout": {
     "title": "Display",

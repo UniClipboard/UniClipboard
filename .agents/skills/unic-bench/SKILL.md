@@ -1,5 +1,5 @@
 ---
-name: bench
+name: unic-bench
 description: Use proactively when implementing features, debugging slow operations or resource growth, changing hot paths, startup, storage, rendering, caches, concurrency or sync, and when creating or reviewing benchmark coverage.
 ---
 

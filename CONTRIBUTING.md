@@ -118,7 +118,7 @@ When committing a fix triggered by CodeRabbit, human review, Verifier bounce-bac
 
 - Keep the commit single-topic (do not mix unrelated refactors or new features).
 - Write the concrete engineering fix in the subject — generic subjects such as `fix(shared): address coderabbit comments` are rejected by `commit-msg`.
-- Append structured trailers after a blank line so the nightly knowledge loop ([.agents/skills/knowledge-loop/SKILL.md](.agents/skills/knowledge-loop/SKILL.md)) can index the mistake cleanly even after squash merges:
+- Append structured trailers after a blank line so the nightly knowledge loop ([.agents/skills/unic-knowledge-loop/SKILL.md](.agents/skills/unic-knowledge-loop/SKILL.md)) can index the mistake cleanly even after squash merges:
 
 ```text
 Review-Source: coderabbit

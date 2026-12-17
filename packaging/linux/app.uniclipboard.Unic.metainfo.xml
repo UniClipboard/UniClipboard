@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>app.uniclipboard.desktop</id>
+  <id>app.uniclipboard.Unic</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>AGPL-3.0-only</project_license>
   <name>Unic</name>
@@ -17,7 +17,10 @@
       <li>Extend workflows with built-in and Lua plugins without requiring cloud storage or sign-in</li>
     </ul>
   </description>
-  <launchable type="desktop-id">app.uniclipboard.desktop.desktop</launchable>
+  <launchable type="desktop-id">app.uniclipboard.Unic.desktop</launchable>
+  <replaces>
+    <id>app.uniclipboard.desktop</id>
+  </replaces>
   <url type="homepage">https://uniclipboard.app</url>
   <url type="bugtracker">https://github.com/UniClipboard/UniClipboard/issues</url>
   <url type="vcs-browser">https://github.com/UniClipboard/UniClipboard</url>

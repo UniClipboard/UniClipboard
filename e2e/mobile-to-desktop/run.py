@@ -450,28 +450,52 @@ def verify_clipboard_isolation(vm):
         raise RuntimeError("disable Simulator automatic pasteboard sync before testing")
 
 
-def prepare_tiff(case_dir: Path):
+# Pinned first-frame RGBA8 digests for the repository's opaque 64x64 fixtures.
+# Do not derive expected pixels from the received or pasted image.
+ORIGINALS = REPO / "engine/testdata/original-image-v2"
+HEVC_PIXELS = "91890868f5e1eecfa72229ecdc64ed3f3ccf7425173bbee749962aad6f6d67d0"
+PAINT_SAMPLES = {
+    "jpeg": (REPO / "app/expo/e2e/fixtures/android-clipboard/images/source.jpg",
+             "e972a1a0ce49fbb01ef10210f182499eb3eb132e4ca724e85b45f432fd3d26d4"),
+    "gif": (ORIGINALS / "animation.gif", "0bcc07de1631aa0395013f35790f719bd754f61e4bb2847a86fdc2365d3d8d63"),
+    "webp": (ORIGINALS / "animation.webp", "ec2f568506199cfde2c2c9088c25ee899e5dd56f941d94aa8b4b0900eedb80e9"),
+    "heic": (ORIGINALS / "still.heic", HEVC_PIXELS),
+    "heif": (ORIGINALS / "still.heif", HEVC_PIXELS),
+}
+
+
+def prepare_paint_image(case_dir: Path, kind: str):
+    source = case_dir / f"source.{kind}"
+    if kind in PAINT_SAMPLES:
+        original, pixels = PAINT_SAMPLES[kind]
+        shutil.copyfile(original, source)
+        return source, [64, 64], pixels
+
     # Randomize the pixels, not just metadata. A stale paste must never match.
     width, height = 96 + secrets.randbelow(64), 160 + secrets.randbelow(64)
     png, _, rgba_sha = make_deterministic_png(width, height, secrets.randbelow(256))
+    if kind == "png":
+        source.write_bytes(png)
+        return source, [width, height], rgba_sha
     reference = case_dir / "reference.png"
     reference.write_bytes(png)
-    source = case_dir / "source.tiff"
     capture(["sips", "-s", "format", "tiff", str(reference), "--out", str(source)])
     return source, [width, height], rgba_sha
 
 
-def publish_tiff(device, source, case_dir):
+def publish_paint_image(device, source, case_dir):
+    kind = source.suffix[1:]
+    uti = {"gif": "com.compuserve.gif", "webp": "org.webmproject.webp"}.get(kind, f"public.{kind}")
     # Use the existing Swift fixture and its read-back receipt. Keep image
     # bytes out of argv and use a fresh file in its own simulator sandbox.
     container = capture(["xcrun", "simctl", "get_app_container", device, CLIPBOARD_APP, "data"])
     docs = Path(container) / "Documents"
     receipt = docs / "clipboard-image-receipt.json"
     receipt.unlink(missing_ok=True)
-    target = docs / "source.tiff"
+    target = docs / source.name
     shutil.copyfile(source, target)
     capture(["xcrun", "simctl", "launch", "--terminate-running-process", device,
-             CLIPBOARD_APP, "-clipboardImageFile", str(target), "-clipboardImageType", "public.tiff"])
+             CLIPBOARD_APP, "-clipboardImageFile", str(target), "-clipboardImageType", uti])
     deadline = time.monotonic() + 20
     while not receipt.exists():
         if time.monotonic() >= deadline:
@@ -480,10 +504,10 @@ def publish_tiff(device, source, case_dir):
     fields = json.loads(receipt.read_text())
     result = {k: fields.get(k) for k in ("requested_type", "source_sha256", "readback_sha256", "change_count")}
     (case_dir / "ios-clipboard.json").write_text(json.dumps(result, indent=2) + "\n")
-    if result["requested_type"] != "public.tiff" or not (
+    if result["requested_type"] != uti or not (
         result["source_sha256"] == result["readback_sha256"] == sha256_file(source)
     ):
-        raise RuntimeError("iOS clipboard did not preserve TIFF bytes")
+        raise RuntimeError("iOS clipboard did not preserve original image bytes")
 
 
 def main():
@@ -501,12 +525,19 @@ def main():
     ap.add_argument("--delivery-timeout", type=int, default=45)
     ap.add_argument("--dup-window", type=int, default=5)
     ap.add_argument("--paint-ios-fixture", type=Path, metavar="ClipboardFixture.app",
-                    help="Run only the TIFF paste case on an isolated iOS simulator and disposable Windows desktop")
+                    help="Validate native iOS image delivery by pasting in Windows Paint")
+    ap.add_argument("--paint-formats", nargs="+", choices=["tiff", "png", *PAINT_SAMPLES],
+                    help="Ordered Paint cases in a single pairing session (default: tiff)")
     ap.add_argument("--keep-private", action="store_true")
     args = ap.parse_args()
 
     selected_pairs = [p.strip() for p in args.pairs.split(",")]
     fixture = args.paint_ios_fixture
+    if args.paint_formats and not fixture:
+        ap.error("--paint-formats requires --paint-ios-fixture")
+    formats = args.paint_formats or ["tiff"]
+    if len(formats) != len(set(formats)):
+        ap.error("duplicate Paint format")
     if fixture:
         if selected_pairs != ["ios"]:
             ap.error("--paint-ios-fixture requires --pairs ios")
@@ -777,7 +808,7 @@ def main():
             mobile_peer_id = approved_peer["id"]
             launch_shell()
 
-            for case_kind in (("tiff",) if fixture else ("text", "png")):
+            for case_kind in (formats if fixture else ("text", "png")):
                 case_id = f"{pair}-{case_kind}"
                 case_dir = pair_out / case_kind
                 case_dir.mkdir(parents=True, exist_ok=True)
@@ -803,14 +834,14 @@ def main():
                     expected_rgba_sha = ""
                     expected_dims = None
 
-                    if case_kind == "tiff":
+                    if fixture:
                         row["stage"] = "ios-clipboard"
-                        source, expected_dims, expected_rgba_sha = prepare_tiff(case_dir)
+                        source, expected_dims, expected_rgba_sha = prepare_paint_image(case_dir, case_kind)
                         expected_bytes_sha = sha256_file(source)
                         row.update(fixture_bytes=source.stat().st_size, fixture_sha256=expected_bytes_sha,
                                    fixture_dims=expected_dims, fixture_rgba_sha256=expected_rgba_sha)
                         verify_clipboard_isolation(args.vm)
-                        publish_tiff(device_id, source, case_dir)
+                        publish_paint_image(device_id, source, case_dir)
                         launch_shell()
                         row["stage"] = "windows-baseline"
                         baseline = prl_exec_json(args.vm, guest_script_unc, "paint-baseline", {})
@@ -819,7 +850,7 @@ def main():
                         row["sequence_before"] = baseline["sequence"]
                         row["stage"] = "ios-send"
                         t0 = time.monotonic()
-                        run_flow(pair, device_id, HERE / "flows/m2d-send-tiff-ios.mjs",
+                        run_flow(pair, device_id, HERE / "flows/m2d-send-image-ios.mjs",
                                  {"TARGET_DEVICE_ID": desktop_id}, case_dir / "mobile")
                         row["stage"] = "delivery"
                     elif case_kind == "text":
@@ -1045,10 +1076,10 @@ def main():
                     if case_kind == "text":
                         if exp_sha != expected_bytes_sha:
                             raise RuntimeError(f"text SHA-256 mismatch: got {exp_sha}, want {expected_bytes_sha}")
-                    elif case_kind == "tiff":
+                    elif fixture:
                         row["stage"] = "original"
                         if exp_sha != expected_bytes_sha:
-                            raise RuntimeError("Windows history did not preserve TIFF bytes")
+                            raise RuntimeError("Windows history did not preserve original image bytes")
                         row["stage"] = "paint"
                         painted = case_dir / "paint-saved.png"
                         paint = prl_exec_json(args.vm, guest_script_unc, "paint-paste", {
@@ -1107,7 +1138,7 @@ def main():
                         raise RuntimeError(f"received history item is missing {expected_mime}")
                     row["received_mime"] = expected_mime
 
-                    if case_kind == "tiff":
+                    if fixture:
                         row["stage"] = "complete"
                     row["status"] = "passed"
                 except Exception as exc:

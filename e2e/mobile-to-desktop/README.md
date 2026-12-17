@@ -56,7 +56,7 @@ The controller never saves the UI snapshot.
 
 ## iOS clipboard to Windows Paint
 
-This opt-in case runs alone with a fresh history. It uses the iOS clipboard
+This opt-in suite starts with a fresh history. It uses the iOS clipboard
 fixture, the mobile Read and Send To controls, Desktop automatic
 receive and a real Paint window. It does not use the history export as Paint
 input. The baseline text and PNG suites are unchanged.
@@ -96,21 +96,38 @@ python3 e2e/mobile-to-desktop/run.py --pairs ios \
 (cd "$work/results" && shasum -a 256 -c SHA256SUMS)
 ```
 
-The suite grants the disposable shell Paste from Other Apps through iOS
-Settings before pairing. It checks that the permission sample stays out of
-history. The controller creates a synthetic opaque TIFF with randomized dimensions
-and pixels. The Swift fixture publishes `public.tiff` and checks the bytes on the iOS pasteboard.
-Desktop must retain exactly one original from the paired sender with MIME
-`image/tiff` and a matching SHA-256. The Windows probe requires a new
-clipboard sequence and CF_DIBV5. It opens a white PNG of the expected size,
-checks the foreground window and sequence before each shortcut, pastes once,
-deselects and saves. The controller compares the saved dimensions and the
-SHA-256 of every decoded RGBA pixel with the reference.
+The default case is TIFF. To run the complete matrix, add this argument to
+the command above. Choose a subset to isolate a failed case.
 
-Review `manifest.json` and `ios-to-windows/tiff/`. The latter contains
-`source.tiff`, `reference.png`, `ios-clipboard.json`, mobile flow evidence,
-the Desktop capture and, after a successful save, `paint-saved.png`.
-An export or a successful key dispatch alone cannot pass the case.
+```sh
+--paint-formats tiff jpeg gif heic webp heif png
+```
+
+The suite grants the disposable shell Paste from Other Apps through iOS
+Settings before pairing. The permission sample must stay out of history.
+The shell reads each new image and sends it from its quick action. The
+Swift fixture checks the advertised type and source bytes on the pasteboard.
+Windows must retain exactly one original from the paired sender with the
+expected MIME and SHA-256 for each case.
+
+The Windows probe requires a new clipboard sequence and CF_DIBV5. It opens
+a white PNG of the expected size, checks foreground focus and sequence before
+each shortcut, pastes once, deselects and saves. After two stable nonblank
+file hashes, it exports the result. The controller compares dimensions and
+the SHA-256 of all decoded RGBA pixels.
+
+TIFF and PNG use fresh randomized opaque pixels. The other cases use the
+[mobile JPEG](../../app/expo/e2e/fixtures/android-clipboard/images/source.jpg)
+and [Engine originals](../../engine/testdata/original-image-v2/README.md).
+Their fixed 64 × 64 RGBA8 hashes were computed from the source with
+`desktopimage.DecodeFull` and an unpremultiplied NRGBA raster. GIF and WebP
+use frame one. HEIC and HEIF share the same image payload, so the example
+separates them with WebP. Review changes to these digests as codec changes.
+Never regenerate them from the Paint output.
+
+Review `manifest.json` and `ios-to-windows/<format>/` for the source,
+`ios-clipboard.json`, mobile evidence, Desktop capture and `paint-saved.png`.
+TIFF also includes `reference.png`. Export or key dispatch alone cannot pass.
 Retain the first failed run. Inspect the case stage and guest Paint stage
 before running again in a new directory. Inspect all screenshots for private
 data before sharing them.

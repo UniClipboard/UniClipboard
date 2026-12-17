@@ -595,7 +595,7 @@ def windows_to_safari(args, guest, work_dir, stage, case_dir, row):
                 break
             time.sleep(0.3)
         if len(rows) != 1:
-            raise RuntimeError("expected exactly one new image in iOS history")
+            raise RuntimeError(f"expected one new iOS history part, found {len(rows)}")
         kind, part, mime, size, inline, blob = rows[0]
         if (kind, part, mime, size) != ("image", "rep", "image/" + row["kind"], row["fixture_bytes"]):
             raise RuntimeError("iOS did not retain the original image representation")
@@ -935,6 +935,9 @@ def main():
                 try:
                     if args.safari_formats:
                         row.update(case_id=f"windows-ios-{case_kind}", pair="windows-to-ios")
+                        # Safari took the foreground in the preceding case.
+                        # iOS can suspend the receiver while the browser is active.
+                        launch_shell()
                         windows_to_safari(args, guest_script_unc, guest_work_dir, stage_dir, case_dir, row)
                         manifest["cases"].append(row)
                         continue

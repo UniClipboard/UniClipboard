@@ -131,6 +131,13 @@ type orientedImage struct {
 	orientation int
 }
 
+// Orientation preserves alpha. Let the PNG encoder use the source's
+// opacity check instead of a second traversal through At.
+func (m orientedImage) Opaque() bool {
+	source, ok := m.Image.(interface{ Opaque() bool })
+	return ok && source.Opaque()
+}
+
 func (m orientedImage) Bounds() image.Rectangle {
 	s := m.Image.Bounds().Size()
 	if m.orientation >= 5 {

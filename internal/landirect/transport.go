@@ -139,7 +139,7 @@ func localLANAddresses() []lanAddress {
 
 func parseLANAddress(name, address string) (lanAddress, bool) {
 	prefix, err := netip.ParsePrefix(address)
-	if err != nil || !directLANPeer(prefix, netip.AddrPortFrom(prefix.Addr(), 1)) {
+	if err != nil || !DirectLANPeer(prefix, netip.AddrPortFrom(prefix.Addr(), 1)) {
 		return lanAddress{}, false
 	}
 	return lanAddress{name: name, prefix: prefix}, true
@@ -277,7 +277,8 @@ type lanRoute struct {
 	local, remote netip.AddrPort
 }
 
-func directLANPeer(prefix netip.Prefix, addr netip.AddrPort) bool {
+// DirectLANPeer checks the same subnet restrictions for discovery and transport.
+func DirectLANPeer(prefix netip.Prefix, addr netip.AddrPort) bool {
 	return wire.ValidLANAddress(addr) && !tailnetULA.Contains(addr.Addr()) && prefix.Contains(addr.Addr())
 }
 
@@ -293,7 +294,7 @@ func (e *Endpoint) routes(addrs []string) []lanRoute {
 			continue
 		}
 		for _, listener := range e.listeners {
-			if directLANPeer(listener.prefix, remote) {
+			if DirectLANPeer(listener.prefix, remote) {
 				routes = append(routes, lanRoute{local: netip.AddrPortFrom(listener.prefix.Addr(), 0), remote: remote})
 				seen[remote] = true
 				break
@@ -437,7 +438,7 @@ func acceptLANLoop(ctx context.Context, listener lanListener, handshake func(*ne
 			return
 		}
 		remote, ok := raw.RemoteAddr().(*net.TCPAddr)
-		if !ok || !directLANPeer(listener.prefix, remote.AddrPort()) {
+		if !ok || !DirectLANPeer(listener.prefix, remote.AddrPort()) {
 			_ = raw.Close()
 			continue
 		}

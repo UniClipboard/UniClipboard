@@ -8,6 +8,7 @@ import (
 	"crypto/subtle"
 	"io"
 	"net"
+	"net/netip"
 	"time"
 
 	"github.com/uniclipboard/unic/internal/identity"
@@ -26,6 +27,7 @@ type PeerEndpoint struct {
 // PeerAccess is a snapshot for one handshake. A dial specifies exactly one
 // expected trusted key or a bounded first-contact window. Never fall back.
 type PeerAccess struct {
+	Local     netip.Addr // optional address of the discovery interface
 	PairUntil time.Time
 	Trusted   [][]byte
 }
@@ -66,7 +68,15 @@ func (e *PeerEndpoint) Dial(ctx context.Context, hints []string, access PeerAcce
 		return nil, ErrUnreachable
 	}
 	cfg := e.ep.socket.tlsConfig(peerProtocol, false, func([32]byte) bool { return true })
-	c, _ := e.ep.dial(ctx, hints, cfg)
+	routes := e.ep.socket.routes(hints)
+	if access.Local.IsValid() {
+		for _, route := range routes {
+			if route.local.Addr() != access.Local {
+				return nil, ErrUnreachable
+			}
+		}
+	}
+	c, _ := e.ep.dialRoutes(ctx, routes, cfg)
 	if c == nil {
 		return nil, ErrUnreachable
 	}

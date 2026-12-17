@@ -1,0 +1,204 @@
+// Package discovery tracks untrusted LAN endpoint hints. Each Link belongs to
+// exactly one interface generation. Replacing the link retires all callbacks.
+package discovery
+
+import (
+	"context"
+	"net/netip"
+	"sync"
+	"time"
+
+	"github.com/uniclipboard/unic/internal/identity"
+	"github.com/uniclipboard/unic/internal/landirect"
+)
+
+const (
+	maxObservations = 64
+	maxLifetime     = 2 * time.Minute
+)
+
+// Source stops publishing when its context ends. Handles are local to one run.
+type Source interface {
+	Run(context.Context, func(Event)) error
+}
+
+// Event replaces the previous observation for Handle. A withdrawal needs only Handle.
+type Event struct {
+	Handle     string
+	Address    netip.AddrPort
+	Expires    time.Time
+	ExpectedID string
+	Instance   string
+	Withdraw   bool
+}
+
+type key struct {
+	source uint64
+	handle string
+}
+
+type observation struct {
+	Event
+	serial uint64
+	ctx    context.Context
+}
+
+// Link uses a bounded observation table. Expiry is checked on every read and
+// write, without a goroutine or timer per observation.
+type Link struct {
+	ctx     context.Context
+	prefix  netip.Prefix
+	mu      sync.Mutex
+	next    uint64
+	hints   map[key]observation
+	busy    map[netip.AddrPort]bool
+	changed chan struct{}
+}
+
+func New(ctx context.Context, prefix netip.Prefix) *Link {
+	return &Link{ctx: ctx, prefix: prefix, hints: make(map[key]observation), busy: make(map[netip.AddrPort]bool), changed: make(chan struct{}, 1)}
+}
+
+func (l *Link) Changed() <-chan struct{} { return l.changed }
+
+func (l *Link) notify() {
+	select {
+	case l.changed <- struct{}{}:
+	default:
+	}
+}
+
+// Run ties callbacks to both the source and the network lifetime.
+func (l *Link) Run(parent context.Context, source Source) error {
+	ctx, cancel := context.WithCancel(l.ctx)
+	stop := context.AfterFunc(parent, cancel)
+	defer stop()
+	l.mu.Lock()
+	l.next++
+	id := l.next
+	l.mu.Unlock()
+	defer func() {
+		cancel()
+		l.mu.Lock()
+		l.prune(time.Now())
+		l.mu.Unlock()
+		l.notify()
+	}()
+	if parent.Err() != nil {
+		return parent.Err()
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return source.Run(ctx, func(e Event) {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		if ctx.Err() != nil || parent.Err() != nil || e.Handle == "" || len(e.Handle) > 255 {
+			return
+		}
+		l.update(ctx, key{id, e.Handle}, e)
+	})
+}
+
+func (l *Link) prune(now time.Time) {
+	for k, o := range l.hints {
+		if o.ctx.Err() != nil || !o.Expires.After(now) {
+			delete(l.hints, k)
+		}
+	}
+}
+
+func (l *Link) update(ctx context.Context, k key, e Event) {
+	now := time.Now()
+	l.prune(now)
+	old, exists := l.hints[k]
+	if exists {
+		delete(l.hints, k)
+		defer l.notify()
+	}
+	if e.Withdraw || len(l.hints) >= maxObservations || !e.Expires.After(now) ||
+		!landirect.DirectLANPeer(l.prefix, e.Address) || len(e.Instance) > 63 || len(e.ExpectedID) > 26 {
+		return
+	}
+	if e.Expires.Sub(now) > maxLifetime {
+		e.Expires = now.Add(maxLifetime)
+	}
+	if !exists || old.Address != e.Address || old.ExpectedID != e.ExpectedID || old.Instance != e.Instance {
+		l.next++
+		old.serial = l.next
+	}
+	l.hints[k] = observation{e, old.serial, ctx}
+	if !exists {
+		l.notify()
+	}
+}
+
+// Hint is a revocable selection, not a credential. Its serial cannot survive
+// withdrawal and reuse of the same source handle.
+type Hint struct {
+	Event
+	link   *Link
+	key    key
+	serial uint64
+}
+
+func (l *Link) Hints() []Hint {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.prune(time.Now())
+	out := make([]Hint, 0, len(l.hints))
+	for k, o := range l.hints {
+		out = append(out, Hint{o.Event, l, k, o.serial})
+	}
+	return out
+}
+
+func (h Hint) valid() bool {
+	l := h.link
+	l.prune(time.Now())
+	o, ok := l.hints[h.key]
+	return ok && o.serial == h.serial && o.Address == h.Address && o.ExpectedID == h.ExpectedID && o.Instance == h.Instance
+}
+
+// Dial serializes attempts for an endpoint. A source disappearing during proof
+// invalidates that attempt, never a session already handed to the caller.
+func (h Hint) Dial(ctx context.Context, ep *landirect.PeerEndpoint, access landirect.PeerAccess) (*landirect.PeerConn, error) {
+	l := h.link
+	if l == nil {
+		return nil, landirect.ErrUnreachable
+	}
+	l.mu.Lock()
+	if !h.valid() || l.busy[h.Address] || len(l.busy) >= 2 {
+		l.mu.Unlock()
+		return nil, landirect.ErrUnreachable
+	}
+	l.busy[h.Address] = true
+	l.mu.Unlock()
+	dial, cancel := context.WithTimeout(ctx, landirect.DialTimeout)
+	defer cancel()
+	stop := context.AfterFunc(l.ctx, cancel)
+	defer stop()
+	access.Local = l.prefix.Addr()
+	c, err := ep.Dial(dial, []string{h.Address.String()}, access)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.busy, h.Address)
+	if err != nil {
+		return nil, err
+	}
+	if !h.valid() || !h.matches(c) {
+		_ = c.Close()
+		return nil, landirect.ErrUnreachable
+	}
+	return c, nil
+}
+
+func (h Hint) matches(c *landirect.PeerConn) bool {
+	id := identity.DeviceID(c.Key)
+	for _, o := range h.link.hints {
+		if o.Address == h.Address && o.ExpectedID != "" && o.ExpectedID != id {
+			return false
+		}
+	}
+	return true
+}

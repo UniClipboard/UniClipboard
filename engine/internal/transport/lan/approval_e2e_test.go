@@ -127,10 +127,7 @@ func TestLANApprovedSessionEndToEnd(t *testing.T) {
 				<-ctx.Done()
 			})
 			then := time.Now()
-			c, err := a.endpoint.Dial(ctx, b.endpoint.Addrs(), access(b))
-			if err != nil {
-				t.Fatal(err)
-			}
+			c := discoverFixture(ctx, t, a, b, access(b))
 			go func() { outbound <- ready(a, c, true) }()
 			if stage != "restart" {
 				a.approveLAN(ctx, t)

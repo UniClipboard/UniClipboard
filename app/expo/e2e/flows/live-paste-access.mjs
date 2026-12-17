@@ -45,15 +45,22 @@ export default async function allowPaste(ctx) {
     .toBeVisible({ timeout: 25000 });
   await app.screenshot("ios-paste-settings-entry");
   const settingsSidebar = id("com.apple.settings.sidebar.collectionView");
-  if (await settingsSidebar.isVisible()) {
-    await settingsSidebar.scrollTo("bottom");
-    const apps = id("com.apple.settings.apps");
+  // On a new iPhone the system settings link can open the root list.
+  const sidebar = await settingsSidebar.isVisible();
+  if (sidebar || await text(/^(General|通用)$/).isVisible()) {
+    const list = sidebar ? settingsSidebar : screen;
+    await list.scrollTo("bottom");
+    const apps = sidebar ? id("com.apple.settings.apps") : text(/^(Apps|应用|App)$/);
     await expect(apps).toBeVisible({ timeout: 20000 });
     await apps.tap();
     const appSearch = screen.getByRole("textbox", { name: /^(Search Apps?|搜索\s*App)$/ });
-    await expect(appSearch).toBeVisible({ timeout: 20000 });
-    await appSearch.fill("Unic");
     const unic = id(bundleId);
+    if (sidebar) {
+      await expect(appSearch).toBeVisible({ timeout: 20000 });
+      await appSearch.fill("Unic");
+    } else {
+      await screen.scrollUntilVisible(unic, { direction: "down" });
+    }
     await expect(unic).toBeVisible({ timeout: 20000 });
     await unic.tap();
   }

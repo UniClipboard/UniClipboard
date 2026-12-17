@@ -30,6 +30,7 @@ type PeerAccess struct {
 	Local     netip.Addr // optional address of the discovery interface
 	PairUntil time.Time
 	Trusted   [][]byte
+	Recognize []Relationship
 }
 
 // PeerConn proves identity only. No body is permitted before bilateral readiness.
@@ -39,6 +40,7 @@ type PeerConn struct {
 	Transcript   [32]byte
 	Expires      time.Time
 	FirstContact bool
+	recognized   *[32]byte
 }
 
 func NewPeerEndpoint(local *identity.Identity) (*PeerEndpoint, error) {
@@ -64,7 +66,7 @@ func (e *PeerEndpoint) Serve(access func() PeerAccess, accept func(*PeerConn)) {
 }
 
 func (e *PeerEndpoint) Dial(ctx context.Context, hints []string, access PeerAccess) (*PeerConn, error) {
-	if len(access.Trusted) > 1 || (len(access.Trusted) == 0 && !time.Now().Before(access.PairUntil)) {
+	if !access.canDial() {
 		return nil, ErrUnreachable
 	}
 	cfg := e.ep.socket.tlsConfig(peerProtocol, false, func([32]byte) bool { return true })
@@ -109,7 +111,16 @@ func (e *PeerEndpoint) prove(c net.Conn, access PeerAccess, server bool) (*PeerC
 	if err != nil {
 		return nil, err
 	}
+	var recognized *[32]byte
 	keys := access.Trusted
+	if own[0] == 2 {
+		peer, err := recognize(c, server, access.Recognize, own, other, exporter)
+		if err != nil {
+			return nil, err
+		}
+		keys = [][]byte{peer.Public}
+		recognized = &peer.Secret
+	}
 	if own[2] == 1 {
 		keys = [][]byte{other[35:]}
 	}
@@ -151,7 +162,7 @@ func (e *PeerEndpoint) prove(c net.Conn, access PeerAccess, server bool) (*PeerC
 		if state.PeerCertificates[0].NotAfter.Before(expires) {
 			expires = state.PeerCertificates[0].NotAfter
 		}
-		return &PeerConn{c, append([]byte(nil), key...), t, expires, own[2] == 1}, nil
+		return &PeerConn{c, append([]byte(nil), key...), t, expires, own[2] == 1, recognized}, nil
 	}
 	return nil, ErrUnreachable
 }
@@ -185,10 +196,12 @@ func exchangeHello(c net.Conn, local []byte, access PeerAccess, server bool) (ow
 	own[0], own[1] = 1, 1
 	_, _ = rand.Read(own[3:35])
 	if server {
-		if _, err := io.ReadFull(c, other[:]); err != nil || other[0] != 1 || other[1] != 1 || other[2] > 1 {
+		if _, err := io.ReadFull(c, other[:]); err != nil || !validHello(other) {
 			return own, other, ErrUnreachable
 		}
-		own[2] = other[2]
+		own[0], own[2] = other[0], other[2]
+	} else if access.Recognize != nil {
+		own[0] = 2
 	} else if len(access.Trusted) == 0 {
 		own[2] = 1
 	}
@@ -197,14 +210,14 @@ func exchangeHello(c net.Conn, local []byte, access PeerAccess, server bool) (ow
 			return own, other, ErrUnreachable
 		}
 		copy(own[35:], local)
-	} else if len(access.Trusted) == 0 || len(access.Trusted) > 64 {
+	} else if !access.supports(own[0]) {
 		return own, other, ErrUnreachable
 	}
 	if _, err := c.Write(own[:]); err != nil {
 		return own, other, ErrUnreachable
 	}
 	if !server {
-		if _, err := io.ReadFull(c, other[:]); err != nil || other[0] != 1 || other[1] != 1 || other[2] != own[2] {
+		if _, err := io.ReadFull(c, other[:]); err != nil || other[0] != own[0] || other[1] != 1 || other[2] != own[2] {
 			return own, other, ErrUnreachable
 		}
 	}
@@ -212,4 +225,22 @@ func exchangeHello(c net.Conn, local []byte, access PeerAccess, server bool) (ow
 		return own, other, ErrUnreachable
 	}
 	return own, other, nil
+}
+
+func validHello(h peerHello) bool {
+	return h[1] == 1 && ((h[0] == 1 && h[2] <= 1) || (h[0] == 2 && h[2] == 0))
+}
+
+func (a PeerAccess) supports(version byte) bool {
+	if version == 2 {
+		return len(a.Recognize) > 0 && len(a.Recognize) <= MaxRelationships
+	}
+	return len(a.Trusted) > 0 && len(a.Trusted) <= MaxRelationships
+}
+
+func (a PeerAccess) canDial() bool {
+	if a.Recognize != nil {
+		return a.supports(2) && len(a.Trusted) == 0 && a.PairUntil.IsZero()
+	}
+	return len(a.Trusted) == 1 || len(a.Trusted) == 0 && time.Now().Before(a.PairUntil)
 }

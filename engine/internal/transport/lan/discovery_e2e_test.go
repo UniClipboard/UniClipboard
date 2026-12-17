@@ -105,7 +105,7 @@ func browseFixture(ctx context.Context, t *testing.T, a, b *approvalPeer, access
 	start := func(p *approvalPeer) (*discovery.Link, *discovery.MDNS) {
 		addr := netip.MustParseAddrPort(p.endpoint.Addrs()[0])
 		l := discovery.New(run, netip.PrefixFrom(addr.Addr(), addr.Addr().BitLen()))
-		m := &discovery.MDNS{Interface: loop, Endpoint: addr, PairUntil: access.PairUntil, Authorized: len(access.Trusted) > 0}
+		m := &discovery.MDNS{Interface: loop, Endpoint: addr, PairUntil: access.PairUntil, Authorized: len(access.Trusted)+len(access.Recognize) > 0}
 		done := make(chan error, 1)
 		go func() { done <- l.Run(run, m) }()
 		t.Cleanup(func() {
@@ -126,6 +126,14 @@ func browseFixture(ctx context.Context, t *testing.T, a, b *approvalPeer, access
 			}
 			if !access.PairUntil.IsZero() {
 				verifyNearby(ctx, t, left, x[0], rm.Instance(), a, access)
+			}
+			if len(access.Recognize) > 0 {
+				bad := a.service.RecognitionAccess()
+				bad.Recognize[0].Secret[0] ^= 1
+				if _, err := x[0].Dial(ctx, a.endpoint, bad); err == nil {
+					t.Fatal("unrelated grant recognized")
+				}
+				t.Log("cold_start=true wrong_grant=blocked preselected_keys=0")
 			}
 			c, e := x[0].Dial(ctx, a.endpoint, access)
 			if e != nil {

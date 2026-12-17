@@ -195,7 +195,7 @@ func (h Hint) Dial(ctx context.Context, ep *landirect.PeerEndpoint, access landi
 		return nil, landirect.ErrUnreachable
 	}
 	l.mu.Lock()
-	first := len(access.Trusted) == 0
+	first := len(access.Trusted) == 0 && access.Recognize == nil
 	if !h.valid(first) || l.busy[h.Address] || len(l.busy) >= 2 {
 		l.mu.Unlock()
 		return nil, landirect.ErrUnreachable

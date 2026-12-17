@@ -106,6 +106,13 @@ func TestLANApprovedSessionEndToEnd(t *testing.T) {
 				if stage == "first" {
 					return landirect.PeerAccess{PairUntil: time.Now().Add(time.Minute)}
 				}
+				if stage == "restart" {
+					local := a
+					if p == a {
+						local = b
+					}
+					return local.service.RecognitionAccess()
+				}
 				return landirect.PeerAccess{Trusted: [][]byte{p.key.Public()}}
 			}
 			type setup struct {

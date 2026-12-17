@@ -270,7 +270,7 @@ func (s *Service) LANReady(c *landirect.PeerConn, outgoing bool) (*LANSession, e
 func (s *Service) lanReady(c *landirect.PeerConn, outgoing bool, expected []byte) (*LANSession, error) {
 	id := identity.DeviceID(c.Key)
 	b, rev, ok := TrustedBinding(s.st, id, store.LANInstance)
-	if !ok || !b.SyncEnabled || len(b.RemoteContext) != 32 || (expected != nil && !hmac.Equal(expected, b.RemoteContext)) {
+	if !ok || !b.SyncEnabled || len(b.RemoteContext) != 32 || !c.MatchesGrant(b.RemoteContext) || (expected != nil && !hmac.Equal(expected, b.RemoteContext)) {
 		return nil, landirect.ErrUnreachable
 	}
 	tag := func(initiator bool) []byte {
@@ -323,4 +323,27 @@ func (s *Service) cancelLAN(id string) {
 		r.cancelled = true
 		r.cancel()
 	}
+}
+
+// RecognitionAccess snapshots enabled LAN relationships once per authorization
+// generation. An empty recognition set never falls back to first contact.
+func (s *Service) RecognitionAccess() landirect.PeerAccess {
+	var access landirect.PeerAccess
+	access.Recognize = []landirect.Relationship{}
+	devices, bindings, err := s.st.DevicesWithBindings()
+	if err != nil {
+		return access
+	}
+	for _, d := range devices {
+		for _, b := range bindings[d.ID] {
+			if b.InstanceID != store.LANInstance || !Authorized(d, b) || !b.SyncEnabled || len(b.RemoteContext) != 32 {
+				continue
+			}
+			if len(access.Recognize) >= landirect.MaxRelationships {
+				return landirect.PeerAccess{Recognize: []landirect.Relationship{}}
+			}
+			access.Recognize = append(access.Recognize, landirect.Relationship{Public: d.PublicKey, Secret: landirect.RecognitionSecret(b.RemoteContext)})
+		}
+	}
+	return access
 }

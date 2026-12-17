@@ -84,9 +84,8 @@ function Capture-DesktopWindowAndUIA {
     Add-Type -AssemblyName UIAutomationTypes
 
     $uiaMatched = $false
-    $uiaTexts = New-Object System.Collections.Generic.List[string]
+    $textCount = 0
     $windowFound = $false
-    $windowTitle = ""
 
     try {
         $root = [System.Windows.Automation.AutomationElement]::RootElement
@@ -105,16 +104,15 @@ function Capture-DesktopWindowAndUIA {
         }
         if ($null -ne $win) {
             $windowFound = $true
-            $windowTitle = [string]$win.Current.Name
             $all = $win.FindAll(
                 [System.Windows.Automation.TreeScope]::Descendants,
                 [System.Windows.Automation.Condition]::TrueCondition
             )
-            for ($i = 0; $i -lt $all.Count -and $uiaTexts.Count -lt 200; $i++) {
+            for ($i = 0; $i -lt $all.Count -and $textCount -lt 200; $i++) {
                 $el = $all.Item($i)
                 $name = [string]$el.Current.Name
                 if (-not [string]::IsNullOrWhiteSpace($name)) {
-                    $uiaTexts.Add($name)
+                    $textCount++
                     if ($ExpectedText -and $name.Contains($ExpectedText)) {
                         $uiaMatched = $true
                     }
@@ -147,10 +145,8 @@ function Capture-DesktopWindowAndUIA {
 
     return @{
         window_found = $windowFound
-        window_title = $windowTitle
-        uia_text_count = $uiaTexts.Count
+        uia_text_count = $textCount
         uia_matched_expected = $uiaMatched
-        uia_sample = @($uiaTexts | Select-Object -First 25)
         screenshot_saved = $screenshotSaved
     }
 }
@@ -577,24 +573,15 @@ start_in_background = false
         New-Item -ItemType Directory -Force -Path $ExportOutDir | Out-Null
         $expRes = Invoke-Unic -BinDir $binDir -UnicHome $ProfileDir -DerpUrl $DerpMapUrl -CliArgs @("history", "export", $HistoryId, "--output", $ExportOutDir)
         if ($expRes.code -ne 0) {
-            throw "unic history export failed ($($expRes.code)): $($expRes.stderr) $($expRes.stdout)"
+            throw "unic history export failed ($($expRes.code))"
         }
         $files = @(Get-ChildItem -Path $ExportOutDir -File -Recurse | Sort-Object FullName)
-        $exported = @()
-        foreach ($f in $files) {
-            $exported += @{
-                name = $f.Name
-                rel = $f.FullName.Substring($ExportOutDir.Length).TrimStart('\')
-                size = $f.Length
-                sha256 = Get-FileSha256 $f.FullName
-            }
-        }
+        # The host verifies the exported bytes directly. Return only the
+        # receipt fields it consumes, without paths or UI text over prlctl.
         $desktopPids = @((Get-OwnedProcesses $binDir) | Where-Object { $_.ProcessName -eq "unic-desktop" } | ForEach-Object { $_.Id })
         $ui = Capture-DesktopWindowAndUIA -DesktopPids $desktopPids -ExpectedText $ExpectedText -OutPng $ScreenshotOut
         Emit-Json @{
-            ok = ($exported.Count -gt 0)
-            export_stdout = $expRes.stdout
-            files = $exported
+            ok = ($files.Count -gt 0)
             ui = $ui
         }
     }

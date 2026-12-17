@@ -96,6 +96,47 @@ the installed app. Android 16 refused installation of the isolated test APK
 with `INSTALL_FAILED_USER_RESTRICTED`. No NSD result was collected. No
 permission settings were changed and installation was not retried.
 
+## Simulator evidence, 2026-12-18
+
+Revision `08102a557f6b87f8f3d3f32cf30c68930b769ecb`. The macbook host
+ran the two simulators serially with isolated test sinks. Neither test used
+the installed application, a system clipboard, a stored pairing, a relay
+or a production service. The temporary advertiser used an ephemeral TCP
+listener on a private IPv4 interface, pairing enabled and a 16-second
+lifetime. Each sink checked the expected endpoint digest, positive TTL and
+pairing flag before sending a random 16-byte challenge. Success requires
+an identical response and a removal callback after the advertiser exits.
+
+| Platform and path | Observation | Scope |
+|---|---|---|
+| iPhone 17 Pro, iOS 26.5 simulator, SDK 27.2 | Matched, echoed and withdrew the host advertisement. | Swift adapter via a simulator executable and system Bonjour. No bundled-app permission prompt. |
+| Pixel 8, Android 14 API 34, Emulator 36.5.11, host advertiser | NSD started on Wi-Fi and produced zero observations. The earlier run on the original Mac also found no match. | Host-to-emulator discovery failed. No NSD-selected TCP or withdrawal result on this path. |
+| Same Android emulator, independent Go advertiser process inside the guest | One matched observation, identical echo and withdrawal. No failure before stop. | Exercises the Java adapter and Android NSD inside one guest only. |
+
+The first Android guest run reported `failed=true` together with successful
+match, echo and removal. The original sink counted any unavailable notification
+as a failure. A diagnostic sink recorded the state before cancellation and
+identified the subsequent notification from `onDiscoveryStopped`. Both
+paths reported normal stop and no unexpected loss. The browser source did
+not change. The Go binding retires its sink before calling native stop.
+
+A separate unicast control initially passed, then failed during dialing on
+a fresh emulator boot. Keep both results. On a third boot the first probe
+reported network or host unreachable. The same listener echoed the challenge
+at offsets 4 and 9 seconds. Concurrent seven-second multicast observers
+filtered for the fixture service, address and port. The host observed two
+responses and the guest observed zero. This locates the visibility gap
+before the Android browser callback in this environment. It does not
+establish which virtual network component dropped the packets, a general
+four-second startup delay or a cause for a physical device failure.
+
+Reproduce with the simulator evidence bundle. Run the Apple probe with
+`simctl spawn`, then the Android instrumentation with both host and guest
+advertisers. Perform the independent multicast and TCP controls on a fresh
+emulator boot. The probes substitute callback sinks. They do not verify
+gomobile runtime wiring, bilateral approval, encrypted clip delivery,
+suspension, Wi-Fi transitions or physical devices.
+
 ## Results and limits
 
 | Step | Observed | Open |
@@ -105,7 +146,7 @@ permission settings were changed and installation was not retried.
 | 4.3 | Matching four-digit labels, duplicate selection rejection and scoped bilateral decisions passed. Each stage (first, restart, regrant) verified one committed history row and receipt per direction. The Engine suite also passed the existing ten approval cases. | Approval was programmatic. UI, invitation and scanner regressions remain unverified. |
 | 4.4 | Reopened profiles and fresh listeners in reverse order. No preselected public key or seeded address in multicast-only discovery. Wrong relationship and replay on a fresh TLS connection were rejected. | Both physical addresses changing, both cold-start initiators, adversarial load and full privacy review. |
 | 4.5 | Negotiated session delivered an independent listener address without multicast. After scoped approval, blocking the session and withdrawing the source left zero hints. Three lifecycle cases each verified two history commits and two receipts. Separately, a multicast observation and synthetic authorized frame for one address gave one target and two directional clipboard commits with receipts. | Distinct addresses, both source orders, removal of an actual binding and in-flight handshake revocation. The isolated session test substitutes the endpoint callback. No deployed protocol switch. |
-| 4.6 | Canceling the network generation closed the outgoing socket. Source cancellation alone preserved it. The Swift adapter discovered and withdrew the test service on macOS. | Native permission denial and recovery, suspension, Android NSD, Apple Bonjour, platform power checks and physical device matrix. No UI changes. |
+| 4.6 | Canceling the network generation closed the outgoing socket. Source cancellation alone preserved it. The Swift adapter discovered and withdrew the test service on macOS and iOS Simulator. Android NSD passed within one emulator and missed the host advertisement. | Native permission denial and recovery, suspension, Android NSD, Apple Bonjour, platform power checks and physical device matrix. No UI changes. |
 | 4.7 | Race checks, architecture checks for both tag sets, strict incremental lint and docs checks passed. | Hardware, power, idle wakeups, peak work, sustained load, multicast volume and native shutdown measurements. |
 
 First architecture failure: two fixture methods changed the tagged SDK. Moving them into a test-only file restored the original SDK surface. No failed transfer run was discarded. The original dual-source restart fixture could not establish multicast-only rediscovery. The final runs separate those modes.

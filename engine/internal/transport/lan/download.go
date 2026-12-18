@@ -63,7 +63,7 @@ func (d *Download) receive(ctx context.Context) {
 	inbox := d.transport.inbox(d.link, d.id)
 	if committed, err := inbox.Committed(); err != nil || committed {
 		reply := declined(Rejected)
-		if committed && d.Allowed() {
+		if committed && d.transport.canReportFile(d.link) {
 			reply = complete()
 		}
 		_ = d.send(ctx, reply)

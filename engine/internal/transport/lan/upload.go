@@ -47,6 +47,9 @@ func (t *Transport) SendFiles(lifetime context.Context, peer string, grant Bindi
 		t.slots.outgoing.Add(-1)
 		t.mu.Unlock()
 	}()
+	if ctx.Err() != nil {
+		return Interrupted
+	}
 	if t.sessions != nil {
 		return u.independent(ctx, catalog, lookup)
 	}

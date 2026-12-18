@@ -149,7 +149,7 @@ func (t *Transport) offer(p link, msg wire.LANControl) {
 func (t *Transport) rejectBusy(f transfer) {
 	defer f.finish()
 	defer f.close()
-	if t.sessions == nil || t.allowed(f.link, true) == "" {
+	if t.canReportFile(f.link) {
 		_ = f.send(context.Background(), t.fileResult(f.link, f.id, Busy))
 	}
 	t.mu.Lock()
@@ -178,6 +178,12 @@ func (t *Transport) inbox(p link, id string) Inbox {
 		grant = p.local.Binding()
 	}
 	return t.File(p.peer, id, grant)
+}
+
+// The bridge requires the original live session. Independent results
+// additionally require the current receive policy for that grant.
+func (t *Transport) canReportFile(p link) bool {
+	return t.check(p) == "" && (t.sessions == nil || t.peers.FilePolicy(p.peer, true) == "")
 }
 
 func (t *Transport) fileResult(p link, id string, missing Failure) wire.LANControl {
@@ -209,7 +215,7 @@ func (t *Transport) replyFile(ctx context.Context, p link, id string) bool {
 		if t.check(p) == "" {
 			frame = t.fileResult(p, id, Rejected)
 		}
-	} else if t.allowed(p, true) == "" {
+	} else if t.canReportFile(p) {
 		inbox := t.inbox(p, id)
 		committed, err := inbox.Committed()
 		switch {

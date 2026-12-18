@@ -1,5 +1,3 @@
-//go:build !unic_helper
-
 package cue
 
 import (
@@ -15,6 +13,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
 	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
 	"github.com/uniclipboard/unic/app/desktop/internal/windowchrome"
 	"github.com/uniclipboard/unic/engine"
@@ -278,7 +277,7 @@ func (w *cueWindow) trigger(cueID, actionKey string) {
 			RequestID: "cue-" + hex.EncodeToString(b[:]),
 		})
 		if err == nil && res.Triggered && res.Result != nil {
-			_ = ExecuteActionOutput(res.Result)
+			_ = cuehelper.ExecuteActionOutput(res.Result)
 		}
 	})
 }
@@ -505,7 +504,7 @@ func selectReceiveOperation(ops []engine.Operation, tracked string) *engine.Oper
 		if tracked != "" && string(op.ID) == tracked {
 			foundTracked = op
 		}
-		if activeOp == nil && ShouldShowReceiveCue(op.Receive) {
+		if activeOp == nil && cuehelper.ShouldShowReceiveCue(op.Receive) {
 			activeOp = op
 		}
 	}

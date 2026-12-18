@@ -13,8 +13,8 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/display"
 	"github.com/uniclipboard/unic/app/desktop/internal/waylandbinds"
-	"github.com/uniclipboard/unic/app/desktop/internal/windowchrome"
 	localconfig "github.com/uniclipboard/unic/internal/localconfig"
 )
 
@@ -220,15 +220,15 @@ func (d *viewState) shortcutPermissionSettings(k desktopkit.Kit) {
 	}).Key("shortcut-permissions")
 }
 
-func shouldShowWaylandShortcutExport(goos string, display windowchrome.DisplayServer, getenv func(string) string) bool {
-	return waylandbinds.IsWaylandSession(goos, display == windowchrome.DisplayWayland, getenv)
+func shouldShowWaylandShortcutExport(goos string, server display.Server, getenv func(string) string) bool {
+	return waylandbinds.IsWaylandSession(goos, server == display.Wayland, getenv)
 }
 
 func (d *viewState) showWaylandShortcutExport() bool {
 	if d.shortcuts.wayland.forceShow {
 		return true
 	}
-	return shouldShowWaylandShortcutExport(runtime.GOOS, windowchrome.DetectDisplay(runtime.GOOS), os.Getenv)
+	return shouldShowWaylandShortcutExport(runtime.GOOS, display.Detect(runtime.GOOS), os.Getenv)
 }
 
 func (d *viewState) copyShortcutSnippet(text, toastMsg string) {

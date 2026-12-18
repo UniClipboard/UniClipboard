@@ -1,5 +1,3 @@
-//go:build !unic_helper
-
 package main
 
 import (
@@ -12,6 +10,7 @@ import (
 	"github.com/egoist/mygo"
 	"golang.org/x/sys/windows"
 
+	host "github.com/uniclipboard/unic/app/desktop/internal/desktophost"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 )
@@ -30,7 +29,7 @@ func (u *desktopUpdateWindow) raise() {
 		defer cancel()
 		err := desktopprocess.Call(ctx, u.dir, desktopprocess.GUI, "raise-update-window", hwnd, nil)
 		if err != nil && !errors.Is(err, desktopprocess.ErrUnavailable) && ctx.Err() == nil {
-			logHostFailure()
+			host.LogFailure()
 		}
 	}()
 }

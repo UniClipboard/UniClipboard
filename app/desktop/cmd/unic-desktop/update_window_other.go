@@ -1,4 +1,4 @@
-//go:build !windows && !unic_helper
+//go:build !windows
 
 package main
 

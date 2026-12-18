@@ -169,7 +169,7 @@ func PrepareBinaries(ctx context.Context, opts *Options) (map[string]report.Bina
 		if err := record("unic-desktop"+suffix, launcher, tags); err != nil {
 			return err
 		}
-		return record("unic-helper"+suffix, helperPath(launcher), append(tags, "unic_helper", "unic_client", "mygo_nowebview", "mygo_noinspector"))
+		return record("unic-helper"+suffix, helperPath(launcher), append(tags, "unic_client", "mygo_nowebview", "mygo_noinspector"))
 	}
 	if err := recordPair("", opts.Binaries.Desktop, nil); err != nil {
 		return nil, err

@@ -1,4 +1,4 @@
-//go:build unic_split && !unic_helper && !windows
+//go:build unic_split && !windows
 
 package main
 

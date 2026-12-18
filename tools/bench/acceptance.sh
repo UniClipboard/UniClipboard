@@ -50,10 +50,10 @@ jq -e '[.scenarios[].id] | index("engine.retention") != null and index("sync.dev
       all(.scenarios[]; ([.purpose,.metrics,.dataset,.track] | all(type=="string" and length>0))) and
       any(.scenarios[]; .id=="engine.retention" and .reasons==["engine/internal/history/retention.go"])
     ' "$out/automatic.json" >/dev/null
-    mkdir -p app/desktop/cmd/unic-desktop
-    touch app/desktop/cmd/unic-desktop/helper.go
+    mkdir -p app/desktop/cmd/unic-helper
+    touch app/desktop/cmd/unic-helper/main.go
     check helper-affected 0 affected --base HEAD
-    jq -e 'any(.scenarios[]; .id=="desktop.helper-memory" and .reasons==["app/desktop/cmd/unic-desktop/helper.go"])' "$out/helper-affected.json" >/dev/null
+    jq -e 'any(.scenarios[]; .id=="desktop.helper-memory" and .reasons==["app/desktop/cmd/unic-helper/main.go"])' "$out/helper-affected.json" >/dev/null
 )
 check revision 2 run engine.selection --candidate invalid~benchmark~revision --output "$out"
 check invalid 2 run --suite invalid

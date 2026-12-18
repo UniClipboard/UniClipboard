@@ -18,6 +18,9 @@ paths:
   - app/desktop/build
   - app/desktop/internal/desktopimage
   - app/desktop/cmd/unic-desktop
+  - app/desktop/cmd/unic-helper
+  - app/desktop/internal/desktophost
+  - app/desktop/internal/helper
   - tools/release
   - .github/release-notes
   - internal/releaseinfo

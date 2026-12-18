@@ -1,5 +1,3 @@
-//go:build !unic_helper
-
 package cue
 
 import (

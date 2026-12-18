@@ -1,5 +1,3 @@
-//go:build !unic_helper
-
 package main
 
 import (
@@ -12,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	host "github.com/uniclipboard/unic/app/desktop/internal/desktophost"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
 	"github.com/uniclipboard/unic/app/desktop/internal/resourcereport"
 	"github.com/uniclipboard/unic/app/desktop/internal/stackhelper"
@@ -41,7 +40,7 @@ func runStackEntry() error {
 	if err != nil {
 		return err
 	}
-	setRoleProcessName(desktopprocess.Stack)
+	host.SetRoleProcessName(desktopprocess.Stack)
 	return runStackRoleWithPaths(dir, socket, settings)
 }
 

@@ -106,7 +106,7 @@ func assemble(out string, fixture, reference bool, existing string) error {
 			return err
 		}
 	}
-	const linker = "-s -w -X 'main.desktopAppName=Unic Helper Study'"
+	const linker = "-s -w -X 'github.com/uniclipboard/unic/app/desktop/internal/desktophost.AppName=Unic Helper Study'"
 	switch {
 	case reference:
 		if err := run("go", "build", "-trimpath", "-buildvcs=false", "-ldflags", linker, "-o", filepath.Join(bin, "unic-desktop"), "./app/desktop/cmd/unic-desktop"); err != nil {

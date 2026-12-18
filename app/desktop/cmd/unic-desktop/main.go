@@ -1,6 +1,4 @@
-//go:build !unic_helper
-
-// Command unic-desktop runs the GUI and the system clipboard adapter.
+// Command unic-desktop launches the resident Helper and owns the on-demand windows.
 package main
 
 import (
@@ -19,6 +17,7 @@ import (
 	"github.com/egoist/mygo"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/appupdates"
+	host "github.com/uniclipboard/unic/app/desktop/internal/desktophost"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
 	"github.com/uniclipboard/unic/app/desktop/internal/lifecycle"
 	"github.com/uniclipboard/unic/app/desktop/internal/setupflow"
@@ -30,7 +29,8 @@ import (
 	"github.com/uniclipboard/unic/internal/servicelifecycle"
 )
 
-var enterDedicatedHelper func(bool, string) error
+var desktopLaunchBackground bool
+var runRole = runNativeRole
 
 const backgroundUpdateCommand = "--register-background-update"
 
@@ -76,7 +76,7 @@ func runDesktop(args []string, started time.Time) error {
 			return err
 		}
 	}
-	if len(args) == 2 && args[0] == loginCommand && runtime.GOOS != "darwin" {
+	if len(args) == 2 && args[0] == host.LoginCommand && runtime.GOOS != "darwin" {
 		return applyLauncherLogin(args[1])
 	}
 	flags := flag.NewFlagSet("unic-desktop", flag.ContinueOnError)
@@ -118,9 +118,9 @@ func runDesktop(args []string, started time.Time) error {
 		if flags.NArg() != 0 || setFlags["role"] || setFlags["command"] || setFlags["payload"] || setFlags["background"] || setFlags["mode"] {
 			return errors.New("--quick-panel and --quick-panel-favorites cannot be combined with --role, --command, --payload, --background, --mode, or positional arguments")
 		}
-		action := panelActionOpen
+		action := host.PanelOpen
 		if *quickPanelFavorites {
-			action = panelActionFavorites
+			action = host.PanelFavorites
 		}
 		return runQuickPanelEntry(action)
 	}
@@ -149,15 +149,11 @@ func runDesktop(args []string, started time.Time) error {
 		return json.NewEncoder(os.Stdout).Encode(result)
 	}
 
-	if *role == string(desktopprocess.Helper) && enterDedicatedHelper != nil {
+	if *role == string(desktopprocess.Helper) {
 		// Resolve tray aliases before handing the role to the installed companion.
-		return enterDedicatedHelper(*background, *mode)
+		return enterHelper(*background, *mode)
 	}
-	path, err := paths.Config()
-	if err != nil {
-		return err
-	}
-	settings, err := config.Open(path, func(string, ...any) {})
+	settings, err := host.OpenSettings()
 	if err != nil {
 		return err
 	}
@@ -171,7 +167,7 @@ func runDesktop(args []string, started time.Time) error {
 	desktopLaunchBackground = *background
 	if *role != "" {
 		selectedRole := desktopprocess.Role(*role)
-		return startDesktopRole(selectedRole, settings)
+		return host.RunRole(selectedRole, func() error { return runRole(selectedRole, settings) })
 	}
 	dir, err := paths.Dir()
 	if err != nil {
@@ -210,9 +206,9 @@ func runDesktop(args []string, started time.Time) error {
 	if backgroundLaunch {
 		trayArgs = append(trayArgs, "--background")
 	}
-	measure := !backgroundLaunch && desktopStartupEnabled(settings)
+	measure := !backgroundLaunch && host.StartupEnabled(settings)
 	for {
-		if _, err = launchDesktopRoleWithEnv(ctx, dir, socket, desktopprocess.Helper, []string{"UNIC_DESKTOP_LAUNCHER_STARTUP=1"}, trayArgs...); err != nil {
+		if _, err = host.LaunchWithEnv(ctx, dir, socket, desktopprocess.Helper, []string{"UNIC_DESKTOP_LAUNCHER_STARTUP=1"}, trayArgs...); err != nil {
 			if measure {
 				recordTrayLaunchFailure(dir, flow, time.Since(started), err)
 			}
@@ -220,7 +216,7 @@ func runDesktop(args []string, started time.Time) error {
 		}
 		var startup any
 		if measure {
-			startup = desktopStartupRequest{Elapsed: time.Since(started)}
+			startup = host.StartupRequest{Elapsed: time.Since(started)}
 		}
 		err = desktopprocess.Call(ctx, dir, desktopprocess.Helper, startupCommand, startup, nil)
 		if !errors.Is(err, desktopprocess.ErrUnavailable) {
@@ -231,6 +227,23 @@ func runDesktop(args []string, started time.Time) error {
 			return ctx.Err()
 		case <-time.After(50 * time.Millisecond):
 		}
+	}
+}
+
+func runNativeRole(role desktopprocess.Role, settings *config.Manager) error {
+	switch role {
+	case desktopprocess.GUI:
+		return runGUI(settings)
+	case desktopprocess.QuickPanel:
+		return runPanel(settings)
+	case desktopprocess.Cue:
+		return runCueRole(settings)
+	case desktopprocess.Stack:
+		return runStackRole(settings)
+	case desktopprocess.Update:
+		return runUpdate(settings)
+	default:
+		return errors.New("unknown desktop role")
 	}
 }
 
@@ -257,15 +270,15 @@ func startLightweightBackground(ctx context.Context, dir, socket string) (bool, 
 	if err != nil {
 		return false, err
 	}
-	if useDaemonClipboard {
-		if err := enableDesktopClipboard(ctx, api.NewClient(socket)); err != nil {
+	if host.UseDaemonClipboard {
+		if err := host.EnableClipboard(ctx, api.NewClient(socket)); err != nil {
 			if owned != nil {
 				_ = owned.Stop()
 			}
 			return false, err
 		}
 	}
-	if useDaemonNotifications {
+	if host.UseDaemonNotifications {
 		_, _ = api.NewClient(socket).EnableDesktopNotifications(ctx)
 	}
 	if err := owned.Detach(ctx); err != nil {
@@ -283,7 +296,7 @@ func launchBackgroundUpdate(ctx context.Context, dir, socket string) {
 	}
 	program, err := os.Executable()
 	if err != nil {
-		logHostFailure()
+		host.LogFailure()
 		return
 	}
 	// The lightweight launcher exits as soon as unicd is detached. Give
@@ -293,7 +306,7 @@ func launchBackgroundUpdate(ctx context.Context, dir, socket string) {
 	cmd.Env = append(os.Environ(), "UNIC_HOME="+dir, "UNIC_SOCK="+socket)
 	servicelaunch.ConfigureProcess(cmd)
 	if err := cmd.Start(); err != nil {
-		logHostFailure()
+		host.LogFailure()
 		return
 	}
 	_ = cmd.Process.Release()
@@ -318,7 +331,7 @@ func registerBackgroundUpdate(generation string) {
 	if err != nil || generation == "" || before.ID != generation || before.Directory != dir || before.Mode != servicelifecycle.ModeStandalone || before.Retiring {
 		return
 	}
-	_, identity := installedDesktopUpdate(ctx)
+	_, identity := host.InstalledUpdate(ctx)
 	if identity == nil {
 		return
 	}
@@ -326,11 +339,11 @@ func registerBackgroundUpdate(generation string) {
 	// while installation ownership was being resolved.
 	after, err := client.Service(ctx)
 	if err == nil && after.ID == before.ID && after.Directory == dir && after.Mode == servicelifecycle.ModeStandalone && !after.Retiring {
-		registerDesktopUpdate(ctx, socket, *identity)
+		host.RegisterUpdate(ctx, socket, *identity)
 	}
 }
 
-func runQuickPanelEntry(action panelAction) error {
+func runQuickPanelEntry(action host.PanelAction) error {
 	rawDir, err := paths.ResolveDir()
 	if err != nil {
 		return err
@@ -379,7 +392,7 @@ func runQuickPanelEntry(action panelAction) error {
 		return err
 	}
 	trayProbeCtx, cancelTray := context.WithTimeout(context.Background(), 2*time.Second)
-	var trayState roleStatus
+	var trayState host.RoleStatus
 	trayErr := desktopprocess.Call(trayProbeCtx, dir, desktopprocess.Helper, "status", nil, &trayState)
 	cancelTray()
 	if trayErr == nil {
@@ -392,7 +405,9 @@ func runQuickPanelEntry(action panelAction) error {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	return activateQuickPanel(ctx, dir, socket, action, capturePublicTarget)
+	return host.ActivateQuickPanel(ctx, dir, action, "cli", time.Now(), capturePublicTarget, func(launchCtx context.Context) (desktopprocess.Info, error) {
+		return host.Launch(launchCtx, dir, socket, desktopprocess.QuickPanel)
+	})
 }
 
 func trunc(s string, n int) string {
@@ -416,16 +431,12 @@ func applyLauncherLogin(action string) error {
 	if err != nil {
 		return err
 	}
-	cfg, err := paths.Config()
+	settings, err := host.OpenSettings()
 	if err != nil {
 		return err
 	}
-	settings, err := config.Open(cfg, func(string, ...any) {})
-	if err != nil {
-		return err
-	}
-	mygo.App.SetName(desktopAppName)
-	enabled, err := desktopLoginRegistration(dir).Apply(settings.Current().Desktop.LaunchAtLogin, action == "retry")
+	mygo.App.SetName(host.AppName)
+	enabled, err := host.LoginRegistration(dir).Apply(settings.Current().Desktop.LaunchAtLogin, action == "retry")
 	if encodeErr := json.NewEncoder(os.Stdout).Encode(enabled); encodeErr != nil {
 		return encodeErr
 	}

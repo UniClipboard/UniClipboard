@@ -1,0 +1,99 @@
+//go:build desktop_e2e
+
+package helper
+
+import (
+	"context"
+	"errors"
+	"os"
+	"time"
+
+	host "github.com/uniclipboard/unic/app/desktop/internal/desktophost"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
+	"github.com/uniclipboard/unic/app/desktop/internal/setupflow"
+	"github.com/uniclipboard/unic/internal/clipboardintegration"
+	api "github.com/uniclipboard/unic/internal/localapi"
+	config "github.com/uniclipboard/unic/internal/localconfig"
+	paths "github.com/uniclipboard/unic/internal/localpaths"
+)
+
+// Only the isolated E2E build can replace the native loop. Role IPC, service
+// ownership, adapter protocol and persistence stay real.
+func init() {
+	if os.Getenv("UNIC_DESKTOP_E2E_PROCESS_FIXTURE") == "1" {
+		run = runProcessFixture
+	}
+	if !host.UseDaemonClipboard {
+		runTrayClipboardFixture = func(ctx context.Context, client *api.Client) {
+			_ = clipboardintegration.RunRemote(ctx, client, clipboardintegration.NewTrackedBoard(host.NewBoard()), nil)
+		}
+	}
+}
+
+func runProcessFixture(settings *config.Manager, _ bool) error {
+	const role = desktopprocess.Helper
+	ctx, cancel := host.RoleContext()
+	defer cancel()
+	dir, err := paths.Dir()
+	if err != nil {
+		return err
+	}
+	socket, err := paths.Socket()
+	if err != nil {
+		return err
+	}
+
+	r, err := newTrayRuntime(ctx, cancel, settings)
+	if err != nil {
+		return err
+	}
+	close(r.nativeReady)
+	owner, err := desktopprocess.Acquire(ctx, dir, role, r.handler)
+	if errors.Is(err, desktopprocess.ErrRunning) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer func() { _ = owner.Close() }()
+	defer r.close()
+	reporter := host.StartResourceReporter(ctx, "tray", socket, settings, "background")
+	defer reporter.Close()
+	settings.OnChange = func(previous, current config.Config, err error) {
+		if err == nil {
+			reporter.ApplySettings(current)
+			if previous.Audit.Enabled != current.Audit.Enabled {
+				go notifyAuditChange(ctx, r.dir)
+			}
+		}
+	}
+	go func() { _ = settings.Watch(ctx) }()
+	r.mu.Lock()
+	r.state.Shortcut = host.ShortcutStatus{Requested: settings.Current().Desktop.QuickPanelShortcutForPlatform()}
+	r.mu.Unlock()
+	flow, err := setupflow.Open(dir)
+	if err != nil {
+		return err
+	}
+	go r.watchPanelCopies()
+	go func() {
+		client := api.NewClient(socket)
+		for ctx.Err() == nil {
+			_ = client.Events(ctx, r.observePanelCopy)
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(100 * time.Millisecond):
+			}
+		}
+	}()
+	if !flow.Required() {
+		if err = r.start(ctx, host.StartNormally); err != nil {
+			return err
+		}
+	}
+	go r.supervise()
+	<-ctx.Done()
+	return nil
+
+}

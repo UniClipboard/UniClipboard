@@ -47,7 +47,7 @@ let
     "-X github.com/uniclipboard/unic/internal/releaseinfo.BuildNumber=${buildNumber}"
     "-X github.com/uniclipboard/unic/internal/releaseinfo.Source=${sourceRev}"
     "-X github.com/uniclipboard/unic/internal/observability.ProductVersion=${version}"
-    "-X main.desktopAppName=Unic"
+    "-X github.com/uniclipboard/unic/app/desktop/internal/desktophost.AppName=Unic"
     "-X github.com/egoist/mygo.packageIdentifier=UniClipboard"
     "-X github.com/egoist/mygo.production=1"
   ];

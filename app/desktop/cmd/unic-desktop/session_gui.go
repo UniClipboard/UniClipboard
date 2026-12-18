@@ -1,5 +1,3 @@
-//go:build !unic_helper
-
 package main
 
 import (
@@ -14,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
+	host "github.com/uniclipboard/unic/app/desktop/internal/desktophost"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui"
@@ -108,9 +107,9 @@ var setupAccessibilityCheck = setupui.CheckAccessibilityGranted
 func (s *desktopSession) showSetup(migrationOnly bool) {
 	s.setupMigrationOnly = migrationOnly
 	s.setup = setupui.New(s.flow, s.currentLanguage(), migrationOnly, func(discardPending bool) {
-		mode := finishSetup
+		mode := host.FinishSetup
 		if discardPending {
-			mode = skipMigration
+			mode = host.SkipMigration
 		}
 		s.startRuntime(mode)
 	})
@@ -256,9 +255,10 @@ func (s *desktopSession) preparingView() {
 		})
 	})
 }
-func (s *desktopSession) start() { s.startRuntime(startNormally) }
 
-func (s *desktopSession) startRuntime(mode runtimeStartMode) {
+func (s *desktopSession) start() { s.startRuntime(host.StartNormally) }
+
+func (s *desktopSession) startRuntime(mode host.StartMode) {
 	if s.starting || s.runtime != nil {
 		return
 	}
@@ -271,7 +271,7 @@ func (s *desktopSession) startRuntime(mode runtimeStartMode) {
 	s.invalidate()
 	var request any = mode
 	if s.startup != nil {
-		request = desktopRuntimeStartup{Mode: mode, Token: s.startup.token, Kind: desktopStartupKind(s.flow)}
+		request = host.RuntimeStartup{Mode: mode, Token: s.startup.token, Kind: host.StartupKind(s.flow)}
 	}
 	s.workers.Add(1)
 	go func() {
@@ -293,203 +293,214 @@ func (s *desktopSession) startRuntime(mode runtimeStartMode) {
 		waiting.Stop()
 		finish(err)
 		finishGUI := observability.StartupPhase(s.ctx, "gui_prepare")
-		mygo.RunOnMain(func() {
-			s.starting = false
-			s.startupSlow = false
-			if s.closing || s.ctx.Err() != nil {
-				finishGUI(context.Canceled)
-				mygo.App.Quit()
-				return
-			}
-			if err != nil {
-				finishGUI(err)
-				if mode == finishSetup {
-					if flow, flowErr := setupflow.Open(s.dir); flowErr == nil && flow.Required() && flow.MigrationPending() {
-						s.flow = flow
-						s.showSetup(false)
-						return
-					}
-				}
-				s.startup.failed(err)
-				s.startFailed()
-				return
-			}
-			s.startupPhase = "gui_profile"
-			finishProfile := observability.StartupPhase(s.ctx, "gui_profile")
-			flow, flowErr := setupflow.Open(s.dir)
-			finishProfile(flowErr)
-			if flowErr != nil {
-				finishGUI(flowErr)
-				s.startup.failed(flowErr)
-				s.startFailed()
-				return
-			}
-			wasSetup := s.setup != nil
-			s.skipPreparingHold = wasSetup && !s.setupMigrationOnly
-			s.setupMigrationOnly = false
-			s.flow = flow
-			s.setup = nil
-			s.startupPhase = "history"
-			ctx, cancel := context.WithCancel(s.ctx)
-			s.startup.send("history", "")
-			auditEnabled := s.settings.Current().Audit.Enabled
-			screen := desktopui.NewDesktopWithAudit(ctx, s.g.c, auditEnabled)
-			if s.startup != nil {
-				screen.OnFirstHistoryFrame(func() { s.startup.send("", "ready") })
-			}
-			screen.SetPreferredLanguages(mygo.App.PreferredLanguages())
-			bindStorageActions(screen, s.g.win, s.dir)
-			bindDesktopDiagnostics(screen, s.dir, s.g.c, s.currentLanguage)
-			bindBackupActions(screen, s.currentLanguage)
-			bindAuditActions(screen, s.g.c, s.currentLanguage)
-			bindDesktopShortcutPermissions(ctx, screen, s.currentLanguage, func() {
-				if s.g != nil && s.g.win != nil {
-					s.g.win.Show()
-					s.g.win.Focus()
-					s.invalidate()
-				}
-			})
-			bindDesktopNotifications(screen, s.dir)
-			bindCLIInstallActions(screen)
-			screen.SetPendingCountChanged(func(n int) { mygo.App.SetBadgeCount(n) })
-			screen.SetWindowToolbar(s.windowFrame, s.windowControls)
-			screen.SetWindowChrome(s.leadingWindowControls, s.hostLeadingW, s.hostTrailingW, s.decorateRoot)
-			screen.SetWindowCornerRadius(s.windowCornerRadius)
-			r := &desktopRuntime{screen: screen, cancel: cancel}
-			s.runtime = r
-			if s.preparingShownAt.IsZero() && !s.skipPreparingHold {
-				s.preparingShownAt = time.Now()
-			}
-			screen.Prewarm()
-			s.navigate(s.pendingAction)
-			screen.SetMigrationOpener(s.migrate)
-			screen.SetRestarter(s.restart)
-			screen.SetServiceStopper(s.stopServiceAndQuit)
-			screen.SetDismissedAnnouncements(flow.State().DismissedAnnouncements, s.dismissRemoteAnnouncement)
-			screen.SetLightweightCloseHandler(flow.State().DismissedLightweightClosePrompt, s.confirmLightweightClose)
-			screen.SetQuickPanelOpener(func(string) {
-				nativeAsync(func(ctx context.Context) error {
-					return desktopprocess.Call(ctx, s.dir, desktopprocess.Helper, "open-quick-panel", nil, nil)
-				})
-			})
-			screen.SetLoginStatus(func() (bool, string) { s.g.mu.Lock(); defer s.g.mu.Unlock(); return s.g.loginEnabled, s.g.loginError }, func() { s.g.applyLoginSettings(s.settings.Current().Desktop.LaunchAtLogin, true) })
-			if runtime.GOOS == "linux" && useDaemonClipboard {
-				fallback := clipboardintegration.NewPanelClipboard(s.dir, newDesktopBoard())
-				screen.SetClipboardFallback(func() bool {
-					s.g.mu.Lock()
-					defer s.g.mu.Unlock()
-					return s.g.clipboardUnavailable
-				}, func(ctx context.Context, id string) error {
-					_, err := fallback.Apply(ctx, s.g.c, id, false)
-					return err
-				}, fallback.Close)
-			}
-			screen.SetUpdater(
-				func() desktopui.UpdateStatus {
-					s.g.mu.Lock()
-					defer s.g.mu.Unlock()
-					return s.g.updates
-				},
-				func() {
-					nativeAsync(func(context.Context) error {
-						checkCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
-						defer cancel()
-						var status updateStatus
-						err := desktopprocess.Call(checkCtx, s.dir, desktopprocess.Helper, "resolve-update-owner", nil, &status)
-						if err == nil && status.Supported {
-							socket, pathErr := paths.Socket()
-							if pathErr != nil {
-								err = pathErr
-							} else {
-								err = openDesktopUpdate(checkCtx, s.dir, socket)
-							}
-						}
-						mygo.RunOnMain(func() {
-							if ctx.Err() == nil {
-								if status.Owner != "" {
-									s.g.mu.Lock()
-									// Source discovery does not replace preferences reported by unicd.
-									s.g.updates.Owner = status.Owner
-									s.g.updates.Supported = status.Supported
-									s.g.mu.Unlock()
-								}
-								screen.CompleteUpdateCheck(status.Owner, status.Supported, err)
-								if s.g.win != nil {
-									s.invalidate()
-								}
-							}
-						})
-						return err
-					})
-				},
-				func(autoCheck, autoDownload *bool) {
-					// Apply optimistically so the UI responds immediately, then reconcile with tray reply.
-					s.g.mu.Lock()
-					if autoCheck != nil {
-						s.g.updates.AutoCheckUpdate = *autoCheck
-					}
-					if autoDownload != nil {
-						s.g.updates.AutoDownloadUpdate = *autoDownload
-					}
-					s.g.mu.Unlock()
-					req := updatePrefsRequest{AutoCheckUpdate: autoCheck, AutoDownloadUpdate: autoDownload}
-					nativeAsync(func(ctx context.Context) error {
-						var st updateStatus
-						err := desktopprocess.Call(ctx, s.dir, desktopprocess.Helper, "set-update-prefs", req, &st)
-						if err == nil {
-							s.g.mu.Lock()
-							s.g.updates = desktopui.UpdateStatus{
-								Supported:          st.Supported,
-								Owner:              st.Owner,
-								AutoCheckUpdate:    st.AutoCheckUpdate,
-								AutoDownloadUpdate: st.AutoDownloadUpdate,
-								AvailableVersion:   st.AvailableVersion,
-							}
-							s.g.mu.Unlock()
-							if s.g.win != nil {
-								s.invalidate()
-							}
-						}
-						return err
-					})
-				},
-			)
-			screen.SetExternalShortcut(func() []desktopui.GlobalShortcutConflict {
-				s.g.mu.Lock()
-				defer s.g.mu.Unlock()
-				if len(s.g.shortcut.Conflicts) == 0 {
-					return nil
-				}
-				out := make([]desktopui.GlobalShortcutConflict, len(s.g.shortcut.Conflicts))
-				for i, c := range s.g.shortcut.Conflicts {
-					out[i] = desktopui.GlobalShortcutConflict{ActionID: c.ActionID, Binding: c.Binding}
-				}
-				return out
-			}, func() {
-				nativeAsync(func(ctx context.Context) error {
-					var st shortcutStatus
-					if err := desktopprocess.Call(ctx, s.dir, desktopprocess.Helper, "retry-shortcut", nil, &st); err != nil {
-						return err
-					}
-					s.g.mu.Lock()
-					changed := !shortcutStatusEqual(s.g.shortcut, st)
-					s.g.shortcut = st
-					s.g.mu.Unlock()
-					if changed && s.g.win != nil {
-						s.invalidate()
-					}
-					return nil
-				})
-			})
-			go s.followHost(ctx)
-			if wasSetup {
-				s.g.win.SetMinimumSize(600, 480)
-				resizeContentCentered(s.g.win, desktopWindowWidth, desktopWindowHeight)
-			}
-			s.invalidate()
-			finishGUI(nil)
-		})
+		mygo.RunOnMain(func() { s.prepareRuntime(mode, err, finishGUI) })
 	}()
+}
+
+// prepareRuntime runs on the UI thread after the Helper replies.
+func (s *desktopSession) prepareRuntime(mode host.StartMode, err error, finishGUI func(error)) {
+	s.starting = false
+	s.startupSlow = false
+	if s.closing || s.ctx.Err() != nil {
+		finishGUI(context.Canceled)
+		mygo.App.Quit()
+		return
+	}
+	if err != nil {
+		finishGUI(err)
+		if mode == host.FinishSetup {
+			if flow, flowErr := setupflow.Open(s.dir); flowErr == nil && flow.Required() && flow.MigrationPending() {
+				s.flow = flow
+				s.showSetup(false)
+				return
+			}
+		}
+		s.startup.failed(err)
+		s.startFailed()
+		return
+	}
+	s.startupPhase = "gui_profile"
+	finishProfile := observability.StartupPhase(s.ctx, "gui_profile")
+	flow, flowErr := setupflow.Open(s.dir)
+	finishProfile(flowErr)
+	if flowErr != nil {
+		finishGUI(flowErr)
+		s.startup.failed(flowErr)
+		s.startFailed()
+		return
+	}
+	s.openHistory(flow)
+	finishGUI(nil)
+}
+
+func (s *desktopSession) openHistory(flow *setupflow.Flow) {
+	wasSetup := s.setup != nil
+	s.skipPreparingHold = wasSetup && !s.setupMigrationOnly
+	s.setupMigrationOnly = false
+	s.flow = flow
+	s.setup = nil
+	s.startupPhase = "history"
+	ctx, cancel := context.WithCancel(s.ctx)
+	s.startup.send("history", "")
+	auditEnabled := s.settings.Current().Audit.Enabled
+	screen := desktopui.NewDesktopWithAudit(ctx, s.g.c, auditEnabled)
+	if s.startup != nil {
+		screen.OnFirstHistoryFrame(func() { s.startup.send("", "ready") })
+	}
+	screen.SetPreferredLanguages(mygo.App.PreferredLanguages())
+	bindStorageActions(screen, s.g.win, s.dir)
+	bindDesktopDiagnostics(screen, s.dir, s.g.c, s.currentLanguage)
+	bindBackupActions(screen, s.currentLanguage)
+	bindAuditActions(screen, s.g.c, s.currentLanguage)
+	bindDesktopShortcutPermissions(ctx, screen, s.currentLanguage, func() {
+		if s.g != nil && s.g.win != nil {
+			s.g.win.Show()
+			s.g.win.Focus()
+			s.invalidate()
+		}
+	})
+	bindDesktopNotifications(screen, s.dir)
+	bindCLIInstallActions(screen)
+	screen.SetPendingCountChanged(func(n int) { mygo.App.SetBadgeCount(n) })
+	screen.SetWindowToolbar(s.windowFrame, s.windowControls)
+	screen.SetWindowChrome(s.leadingWindowControls, s.hostLeadingW, s.hostTrailingW, s.decorateRoot)
+	screen.SetWindowCornerRadius(s.windowCornerRadius)
+	r := &desktopRuntime{screen: screen, cancel: cancel}
+	s.runtime = r
+	if s.preparingShownAt.IsZero() && !s.skipPreparingHold {
+		s.preparingShownAt = time.Now()
+	}
+	screen.Prewarm()
+	s.navigate(s.pendingAction)
+	screen.SetMigrationOpener(s.migrate)
+	screen.SetRestarter(s.restart)
+	screen.SetServiceStopper(s.stopServiceAndQuit)
+	screen.SetDismissedAnnouncements(flow.State().DismissedAnnouncements, s.dismissRemoteAnnouncement)
+	screen.SetLightweightCloseHandler(flow.State().DismissedLightweightClosePrompt, s.confirmLightweightClose)
+	screen.SetQuickPanelOpener(func(string) {
+		host.NativeAsync(func(ctx context.Context) error {
+			return desktopprocess.Call(ctx, s.dir, desktopprocess.Helper, "open-quick-panel", nil, nil)
+		})
+	})
+	screen.SetLoginStatus(func() (bool, string) { s.g.mu.Lock(); defer s.g.mu.Unlock(); return s.g.loginEnabled, s.g.loginError }, func() { s.g.applyLoginSettings(s.settings.Current().Desktop.LaunchAtLogin, true) })
+	if runtime.GOOS == "linux" && host.UseDaemonClipboard {
+		fallback := clipboardintegration.NewPanelClipboard(s.dir, host.NewBoard())
+		screen.SetClipboardFallback(func() bool {
+			s.g.mu.Lock()
+			defer s.g.mu.Unlock()
+			return s.g.clipboardUnavailable
+		}, func(ctx context.Context, id string) error {
+			_, err := fallback.Apply(ctx, s.g.c, id, false)
+			return err
+		}, fallback.Close)
+	}
+	screen.SetUpdater(
+		func() desktopui.UpdateStatus {
+			s.g.mu.Lock()
+			defer s.g.mu.Unlock()
+			return s.g.updates
+		},
+		func() {
+			host.NativeAsync(func(context.Context) error {
+				return s.checkUpdateOwner(ctx, screen)
+			})
+		}, s.saveUpdatePreferences)
+	screen.SetExternalShortcut(func() []desktopui.GlobalShortcutConflict {
+		s.g.mu.Lock()
+		defer s.g.mu.Unlock()
+		if len(s.g.shortcut.Conflicts) == 0 {
+			return nil
+		}
+		out := make([]desktopui.GlobalShortcutConflict, len(s.g.shortcut.Conflicts))
+		for i, c := range s.g.shortcut.Conflicts {
+			out[i] = desktopui.GlobalShortcutConflict{ActionID: c.ActionID, Binding: c.Binding}
+		}
+		return out
+	}, func() {
+		host.NativeAsync(func(ctx context.Context) error {
+			var st host.ShortcutStatus
+			if err := desktopprocess.Call(ctx, s.dir, desktopprocess.Helper, "retry-shortcut", nil, &st); err != nil {
+				return err
+			}
+			s.g.mu.Lock()
+			changed := !shortcutStatusEqual(s.g.shortcut, st)
+			s.g.shortcut = st
+			s.g.mu.Unlock()
+			if changed && s.g.win != nil {
+				s.invalidate()
+			}
+			return nil
+		})
+	})
+	go s.followHost(ctx)
+	if wasSetup {
+		s.g.win.SetMinimumSize(600, 480)
+		resizeContentCentered(s.g.win, desktopWindowWidth, desktopWindowHeight)
+	}
+	s.invalidate()
+}
+
+func (s *desktopSession) checkUpdateOwner(ctx context.Context, screen *desktopui.Desktop) error {
+	checkCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
+	var status host.UpdateStatus
+	err := desktopprocess.Call(checkCtx, s.dir, desktopprocess.Helper, "resolve-update-owner", nil, &status)
+	if err == nil && status.Supported {
+		socket, pathErr := paths.Socket()
+		if pathErr != nil {
+			err = pathErr
+		} else {
+			err = host.OpenUpdate(checkCtx, s.dir, socket)
+		}
+	}
+	mygo.RunOnMain(func() {
+		if ctx.Err() == nil {
+			if status.Owner != "" {
+				s.g.mu.Lock()
+				// Source discovery does not replace preferences reported by unicd.
+				s.g.updates.Owner = status.Owner
+				s.g.updates.Supported = status.Supported
+				s.g.mu.Unlock()
+			}
+			screen.CompleteUpdateCheck(status.Owner, status.Supported, err)
+			if s.g.win != nil {
+				s.invalidate()
+			}
+		}
+	})
+	return err
+}
+
+func (s *desktopSession) saveUpdatePreferences(autoCheck, autoDownload *bool) {
+	// Apply optimistically so the UI responds immediately, then reconcile with tray reply.
+	s.g.mu.Lock()
+	if autoCheck != nil {
+		s.g.updates.AutoCheckUpdate = *autoCheck
+	}
+	if autoDownload != nil {
+		s.g.updates.AutoDownloadUpdate = *autoDownload
+	}
+	s.g.mu.Unlock()
+	req := host.UpdatePrefsRequest{AutoCheckUpdate: autoCheck, AutoDownloadUpdate: autoDownload}
+	host.NativeAsync(func(ctx context.Context) error {
+		var st host.UpdateStatus
+		err := desktopprocess.Call(ctx, s.dir, desktopprocess.Helper, "set-update-prefs", req, &st)
+		if err == nil {
+			s.g.mu.Lock()
+			s.g.updates = desktopui.UpdateStatus{
+				Supported:          st.Supported,
+				Owner:              st.Owner,
+				AutoCheckUpdate:    st.AutoCheckUpdate,
+				AutoDownloadUpdate: st.AutoDownloadUpdate,
+				AvailableVersion:   st.AvailableVersion,
+			}
+			s.g.mu.Unlock()
+			if s.g.win != nil {
+				s.invalidate()
+			}
+		}
+		return err
+	})
 }
 
 func (s *desktopSession) exportStartupDiagnostics(language string) {
@@ -522,7 +533,7 @@ func (s *desktopSession) exportStartupDiagnostics(language string) {
 		})
 	}()
 }
-func shortcutStatusEqual(a, b shortcutStatus) bool {
+func shortcutStatusEqual(a, b host.ShortcutStatus) bool {
 	return a.Requested == b.Requested &&
 		a.Effective == b.Effective &&
 		a.Error == b.Error &&
@@ -533,7 +544,7 @@ func (s *desktopSession) followHost(ctx context.Context) {
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
 	for {
-		var state roleStatus
+		var state host.RoleStatus
 		probe, cancel := context.WithTimeout(ctx, time.Second)
 		err := desktopprocess.Call(probe, s.dir, desktopprocess.Helper, "status", nil, &state)
 		cancel()

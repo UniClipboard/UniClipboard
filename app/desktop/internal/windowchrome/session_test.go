@@ -8,6 +8,8 @@ import (
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"github.com/uniclipboard/unic/app/desktop/internal/display"
 )
 
 func TestClampCornerRadii(t *testing.T) {
@@ -175,7 +177,7 @@ func TestResolveWorkspaceCornerRadius(t *testing.T) {
 }
 
 func TestApplyFloatingLinuxCaps(t *testing.T) {
-	waylandSSD := ResolveSessionCapsWithProbe("linux", DisplayWayland, false, mygo.WindowButtons{}, true, false, false)
+	waylandSSD := ResolveSessionCapsWithProbe("linux", display.Wayland, false, mygo.WindowButtons{}, true, false, false)
 	if waylandSSD.WindowBorder {
 		t.Fatalf("expected non-floating Wayland SSD WindowBorder=false")
 	}
@@ -194,7 +196,7 @@ func TestApplyFloatingLinuxCaps(t *testing.T) {
 			defaultCornerRadius, floating.SupportsRoundedSurface, floating.CornerRadius)
 	}
 
-	waylandCSD := ResolveSessionCapsWithProbe("linux", DisplayWayland, false, mygo.WindowButtons{End: []string{"close"}}, false, false, false)
+	waylandCSD := ResolveSessionCapsWithProbe("linux", display.Wayland, false, mygo.WindowButtons{End: []string{"close"}}, false, false, false)
 	floatingCSD := applyFloatingLinuxCaps(waylandCSD, true)
 	if !floatingCSD.WindowBorder {
 		t.Fatalf("expected floating Wayland CSD WindowBorder=true")

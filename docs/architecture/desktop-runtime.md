@@ -11,6 +11,7 @@ paths:
   - app/desktop/internal/setupflow
   - app/desktop/internal/setupui
   - app/desktop/internal/windowchrome
+  - app/desktop/internal/display
   - app/desktop/e2e
   - app/desktop/internal/desktopui
   - app/desktop/internal/desktopdemo
@@ -21,11 +22,15 @@ paths:
   - app/desktop/internal/i18n
   - app/desktop/internal/notifications
   - app/desktop/internal/cue
+  - app/desktop/internal/cuehelper
   - app/desktop/internal/quickpanel
   - app/desktop/internal/stackhelper
   - app/desktop/internal/stackui
   - app/desktop/internal/resourcereport
   - app/desktop/cmd/unic-desktop
+  - app/desktop/cmd/unic-helper
+  - app/desktop/internal/desktophost
+  - app/desktop/internal/helper
   - app/desktop/build
   - app/desktop/internal/desktopimage
   - app/desktop/prototype/helper
@@ -176,8 +181,17 @@ macOS reuses the scratch space for executable paths. Each connection still
 resolves and verifies the live peer.
 
 Use `go run ./app/desktop/build -out dist` to produce both executables and
-`unic-desktop.roles` together. The build keeps the same Go entry package and
-session coordinator on all three platforms. The resident image excludes
+`unic-desktop.roles` together. On all three platforms the builder compiles
+`cmd/unic-desktop` for the launcher and window roles and `cmd/unic-helper`
+for the private resident entry. Both use `internal/desktophost` for role
+startup, IPC payloads, clipboard adapters and resource reporting.
+`internal/helper` owns the tray, shortcuts, notifications and service
+lifetime. The packaged launcher delegates the resident role to its verified
+companion. An unpaired Helper command cannot start a session.
+
+The shortcut host and window decoration share display detection in
+`internal/display`. Cue admission and host actions live in `internal/cuehelper`.
+Only the window process imports the Cue renderer. The resident image excludes
 BoardUI, window composition, search, SQL driver registration, plugin execution
 and telemetry exporters. It retains the full translation catalogue, native
 tray, notifications, shortcut handling, service supervision and local logs.
@@ -415,7 +429,7 @@ Linux custom mode (`desktop.system_window_frame = false`) removes the separate
 `NativeView` white strip and shares the same unified 52-DIP Unic application
 toolbar across History, Settings, Devices, and full-bleed Setup (`Settings >
 Appearance` labels this switch `"使用系统原生边框"`). `windowchrome` probes runtime
-`SessionCaps` (`DisplayServer`, `DecorationMode`, `StartButtons`, `EndButtons`,
+`SessionCaps` (`Display` of type `display.Server`, `Decoration` of type `DecorationMode`, `StartButtons`, `EndButtons`,
 rounded-corner / tiled-edge support) via GTK/GDK and `mygo.Theme`:
 - Ordinary floating main windows clip root content (`ScaledUiRoot`, Setup, and
   startup/fallback views) to 12-DIP rounded corners through the MyGo renderer.
@@ -438,7 +452,7 @@ rounded-corner / tiled-edge support) via GTK/GDK and `mygo.Theme`:
   - Tiling / buttonless compositors (Sway, Hyprland, Niri, i3, or GNOME with empty `gtk-decoration-layout`): when `WindowButtons` is empty without compositor SSD preference, `ResolveSessionCapsWithProbe` resolves `DecorationTilingMinimal` rather than assuming a compositor-drawn title bar, omits caption buttons, and straightens screen-contact edges.
   - Non-composited X11 (`!gdk_screen_is_composited`) or non-RGBA X11 visual fallback: `windowchrome.Configure` keeps `Transparent = false` (opaque visual, no transparent root clear), retains a 1-DIP hairline border, and applies direct X11 XShape (`XShapeCombineRectangles`/`XShapeCombineMask`) rounded corners when available or crisp `0`-radius corners when `XShape` is absent.
 - **DE / Compositor extension checklist** for adding new Linux environments:
-  1. Verify display server & decoration mode detection in `app/desktop/internal/windowchrome/session.go` (`SessionCaps`).
+  1. Verify display server detection in `app/desktop/internal/display/display.go` and decoration policy in `app/desktop/internal/windowchrome/session.go` (`SessionCaps`).
   2. Verify `gtk-decoration-layout` / `mygo.Theme.WindowButtons()` mapping for Start/End button slots and RTL/LTR sidebar placement.
   3. Verify `GDK_TOPLEVEL_STATE_*_TILED` / workarea snapping flags for edge-straightening in `ResolveCornerRadii` / `LinuxWindowEdges`.
 

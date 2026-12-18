@@ -1,4 +1,4 @@
-//go:build unic_split && !unic_helper
+//go:build unic_split
 
 package main
 

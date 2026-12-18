@@ -1,4 +1,4 @@
-//go:build bench_probe && !unic_helper
+//go:build bench_probe
 
 package main
 
@@ -8,8 +8,11 @@ import (
 
 	"github.com/egoist/mygo"
 
+	host "github.com/uniclipboard/unic/app/desktop/internal/desktophost"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui"
 )
+
+func init() { host.StartBenchProbe(benchCacheSampler) }
 
 func benchCacheSampler(role string) func() any {
 	desktopui.SetBenchRole(role)

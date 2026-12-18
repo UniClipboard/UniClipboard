@@ -1,4 +1,4 @@
-//go:build desktop_e2e && !unic_helper
+//go:build desktop_e2e
 
 package main
 

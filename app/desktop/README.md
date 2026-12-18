@@ -17,7 +17,11 @@ unic-desktop --quick-panel / --role quick-panel --+
 | Path | Responsibility |
 |---|---|
 | `build` | Build the launcher, private Helper and pairing receipt together |
-| `cmd/unic-desktop` | Shared coordinator and role-specific entries for the two images |
+| `cmd/unic-desktop` | Public launcher, GUI, Quick Panel, Cue, Stack and Update roles |
+| `cmd/unic-helper` | Private entry point for the installed resident process |
+| `internal/helper` | Tray, global shortcuts, notifications, service supervision and session lifecycle |
+| `internal/desktophost` | Shared role startup, activation payloads, clipboard adapters and resource reporting |
+| `internal/display` | Live display backend detection for the shortcut host and window decoration |
 | `internal/desktopprocess` | Profile role locks, private activation IPC and OS peer executable verification |
 | `internal/board` | Native clipboard access |
 | `boardui` | Public native BoardUI controls and source-bound resources |

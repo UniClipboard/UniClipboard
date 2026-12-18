@@ -17,7 +17,6 @@ import (
 	"reflect"
 	"regexp"
 	"runtime"
-	"slices"
 	"strings"
 	"time"
 
@@ -391,7 +390,7 @@ func sourceHashes(names []string) (map[string]string, error) {
 	for _, name := range names {
 		app := "service"
 		if name == "unic-helper" {
-			args = append(args, "./app/desktop/build")
+			args = append(args, "./app/desktop/build", "./app/desktop/cmd/unic-helper")
 			continue
 		}
 		if name == "unic-desktop" {
@@ -406,23 +405,11 @@ func sourceHashes(names []string) (map[string]string, error) {
 	}
 	decoder := json.NewDecoder(strings.NewReader(string(data)))
 	paths := []string{"go.mod", "go.sum", "tools/package/main.go"}
-	if slices.Contains(names, "unic-helper") {
-		// The default package graph omits the Helper entry point and target adapters.
-		extra, err := filepath.Glob("app/desktop/cmd/unic-desktop/*.go")
-		if err != nil {
-			return nil, err
-		}
-		paths = append(paths, extra...)
-		extra, err = filepath.Glob("app/desktop/internal/desktopprocess/*.go")
-		if err != nil {
-			return nil, err
-		}
-		paths = append(paths, extra...)
-	}
 	for {
 		var pkg struct {
 			Dir                                                                        string
 			GoFiles, CgoFiles, CFiles, CXXFiles, HFiles, SFiles, SysoFiles, EmbedFiles []string
+			IgnoredGoFiles, IgnoredOtherFiles                                          []string
 		}
 		err = decoder.Decode(&pkg)
 		if err == io.EOF {
@@ -435,7 +422,12 @@ func sourceHashes(names []string) (map[string]string, error) {
 		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
 			continue
 		}
-		for _, group := range [][]string{pkg.GoFiles, pkg.CgoFiles, pkg.CFiles, pkg.CXXFiles, pkg.HFiles, pkg.SFiles, pkg.SysoFiles, pkg.EmbedFiles} {
+		groups := [][]string{pkg.GoFiles, pkg.CgoFiles, pkg.CFiles, pkg.CXXFiles, pkg.HFiles, pkg.SFiles, pkg.SysoFiles, pkg.EmbedFiles}
+		if strings.HasPrefix(filepath.ToSlash(rel), "app/desktop/") {
+			// The default graph omits paired builds, platform adapters and Windows resources.
+			groups = append(groups, pkg.IgnoredGoFiles, pkg.IgnoredOtherFiles)
+		}
+		for _, group := range groups {
 			for _, name := range group {
 				paths = append(paths, filepath.Join(rel, name))
 			}

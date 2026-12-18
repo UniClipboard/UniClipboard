@@ -1,0 +1,166 @@
+{
+  "generatedAt": "2026-12-18T06:00:05Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "移除了传输中心及其演示数据入口，历史工作区的传输状态展示与相关活动栏也随之调整。",
+  "changedFiles": [
+    "app/desktop/designspec/scenes.toml",
+    "app/desktop/e2e/CASES.md",
+    "app/desktop/e2e/cases/history-delivery-status.txtar",
+    "app/desktop/internal/desktopdemo/demo.go",
+    "app/desktop/internal/desktopdemo/demoapi/operations.go",
+    "app/desktop/internal/desktopdemo/host.go",
+    "app/desktop/internal/desktopdemo/live_test.go",
+    "app/desktop/internal/desktopkit/acceptance_test.go",
+    "app/desktop/internal/desktopkit/activity_rail.go",
+    "app/desktop/internal/desktopkit/transfer.go",
+    "app/desktop/internal/desktopkit/transfer_test.go",
+    "app/desktop/internal/desktopui/acceptance_delivery_test.go",
+    "app/desktop/internal/desktopui/acceptance_live_test.go",
+    "app/desktop/internal/desktopui/activity_rail.go",
+    "app/desktop/internal/desktopui/designspec_test.go",
+    "app/desktop/internal/desktopui/history.go",
+    "app/desktop/internal/desktopui/live.go",
+    "app/desktop/internal/desktopui/live_operations.go",
+    "app/desktop/internal/desktopui/live_operations_test.go",
+    "app/desktop/internal/desktopui/view.go",
+    "app/desktop/internal/i18n/locales.json"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "history",
+      "reason": "历史工作区及活动栏的传输状态展示发生调整；演示宿主可以直接呈现历史页面布局的变化，但不具备真实后台传输联动。"
+    }
+  ],
+  "reviewHints": [
+    "检查历史列表与详情区域在移除传输中心相关入口后，布局是否仍然完整、层级是否清晰。",
+    "本次演示宿主不再注入合成传输操作；不要将缺少实时传输状态误判为本次 UI 呈现效果。"
+  ],
+  "scenarios": [
+    {
+      "id": "history-light",
+      "title": "历史工作区与传输入口调整（浅色）",
+      "page": "history",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 5.146166095,
+      "mp4": "history-light.mp4",
+      "gif": "history-light.gif",
+      "screenshots": [
+        {
+          "file": "history-light-01-step-3.png",
+          "name": "step-3",
+          "caption": "查看选中记录后的列表与详情布局是否完整清晰。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-light-02-step-5.png",
+          "name": "step-5",
+          "caption": "查看网格视图下历史列表及详情区域的布局。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察历史工作区的列表、侧栏与详情区域布局。",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "选中一条历史记录，检查详情区域呈现。",
+          "target": "Q4 桌面端发布检查清单",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看选中记录后的列表与详情布局是否完整清晰。",
+          "target": "history-light-01-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换为网格视图，检查历史记录展示布局。",
+          "target": "网格",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看网格视图下历史列表及详情区域的布局。",
+          "target": "history-light-02-step-5.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切回列表视图，确认常用历史浏览布局。",
+          "target": "列表",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "history-dark",
+      "title": "历史工作区与传输入口调整（深色）",
+      "page": "history",
+      "theme": "dark",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 3.971026882,
+      "mp4": "history-dark.mp4",
+      "gif": "history-dark.gif",
+      "screenshots": [
+        {
+          "file": "history-dark-01-step-3.png",
+          "name": "step-3",
+          "caption": "记录选中状态下列表与详情区域的深色布局。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-dark-02-step-5.png",
+          "name": "step-5",
+          "caption": "检查网格视图下历史内容及详情区的视觉完整性。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察深色主题下历史列表、侧栏与详情区的整体布局。",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "选中一条历史记录，检查详情区的内容与边界。",
+          "target": "Q4 桌面端发布检查清单",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录选中状态下列表与详情区域的深色布局。",
+          "target": "history-dark-01-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到网格视图，检查列表区域布局变化。",
+          "target": "网格",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查网格视图下历史内容及详情区的视觉完整性。",
+          "target": "history-dark-02-step-5.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

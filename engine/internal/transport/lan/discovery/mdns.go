@@ -10,9 +10,10 @@ import (
 
 	"golang.org/x/net/dns/dnsmessage"
 	"golang.org/x/net/ipv4"
+	"golang.org/x/net/ipv6"
 )
 
-// MDNS is the isolated desktop IPv4 multicast adapter. The host chooses the
+// MDNS is the isolated desktop multicast adapter. The host chooses the
 // permitted interface and cancels the source on loss of permission.
 type MDNS struct {
 	Interface   *net.Interface
@@ -43,7 +44,7 @@ func (l *Link) Advertise(parent context.Context, m *MDNS) error {
 	if parent.Err() != nil {
 		return parent.Err()
 	}
-	if m.Endpoint.Addr() != l.prefix.Addr() || !m.Endpoint.Addr().Is4() || m.Endpoint.Port() == 0 {
+	if m.Endpoint.Addr() != l.prefix.Addr() || !m.Endpoint.IsValid() || m.Endpoint.Port() == 0 {
 		return net.ErrClosed
 	}
 	m.mu.Lock()
@@ -81,26 +82,19 @@ func (m *MDNS) run(ctx context.Context, publish func(Event)) error {
 		return net.ErrClosed
 	}
 	group := &net.UDPAddr{IP: net.IPv4(224, 0, 0, 251), Port: 5353}
-	socket, err := net.ListenMulticastUDP("udp4", m.Interface, group)
+	network := "udp4"
+	if m.Endpoint.Addr().Is6() {
+		network = "udp6"
+		group.IP = net.ParseIP("ff02::fb")
+		group.Zone = m.Interface.Name
+	}
+	socket, err := net.ListenMulticastUDP(network, m.Interface, group)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = socket.Close() }()
-	pc := ipv4.NewPacketConn(socket)
-	if err := pc.SetMulticastInterface(m.Interface); err != nil {
-		return err
-	}
-	if err := pc.SetMulticastLoopback(true); err != nil {
-		return err
-	}
-	if err := pc.SetControlMessage(ipv4.FlagInterface, true); err != nil {
-		return err
-	}
-	ttl := 255
-	if m.Interface.Flags&net.FlagLoopback != 0 {
-		ttl = 0
-	}
-	if err := pc.SetMulticastTTL(ttl); err != nil {
+	pc, err := multicast(socket, m.Interface, network == "udp6")
+	if err != nil {
 		return err
 	}
 	stop := context.AfterFunc(ctx, func() { _ = socket.SetReadDeadline(time.Now()) })
@@ -116,7 +110,7 @@ func (m *MDNS) run(ctx context.Context, publish func(Event)) error {
 	return m.browse(ctx, pc, send, publish)
 }
 
-func (m *MDNS) browse(ctx context.Context, pc *ipv4.PacketConn, send func([]byte) error, publish func(Event)) error {
+func (m *MDNS) browse(ctx context.Context, pc *multicastSocket, send func([]byte) error, publish func(Event)) error {
 	query := dnsmessage.Message{Questions: []dnsmessage.Question{{Name: dnsmessage.MustNewName(service), Type: dnsmessage.TypePTR, Class: dnsmessage.ClassINET}}}
 	buf, err := query.Pack()
 	if err != nil {
@@ -153,7 +147,7 @@ func (m *MDNS) browse(ctx context.Context, pc *ipv4.PacketConn, send func([]byte
 	return ctx.Err()
 }
 
-func (m *MDNS) respond(ctx context.Context, pc *ipv4.PacketConn, send func([]byte) error) error {
+func (m *MDNS) respond(ctx context.Context, pc *multicastSocket, send func([]byte) error) error {
 	a := m.rotate(time.Now().Before(m.PairUntil))
 	announce := func(ttl uint32) error {
 		buf, err := a.packet(ttl)
@@ -218,8 +212,8 @@ func asksForService(msg *dnsmessage.Message) bool {
 	return false
 }
 
-func (m *MDNS) receive(pc *ipv4.PacketConn, packet []byte, publish func(Event)) (bool, error) {
-	n, info, src, err := pc.ReadFrom(packet)
+func (m *MDNS) receive(pc *multicastSocket, packet []byte, publish func(Event)) (bool, error) {
+	n, index, src, err := pc.read(packet)
 	if err != nil {
 		var timeout net.Error
 		if errors.As(err, &timeout) && timeout.Timeout() {
@@ -227,7 +221,7 @@ func (m *MDNS) receive(pc *ipv4.PacketConn, packet []byte, publish func(Event)) 
 		}
 		return false, err
 	}
-	if info == nil || info.IfIndex != m.Interface.Index || src.(*net.UDPAddr).Port != 5353 {
+	if index != m.Interface.Index || src.Port() != 5353 {
 		return false, nil
 	}
 	var msg dnsmessage.Message
@@ -235,9 +229,11 @@ func (m *MDNS) receive(pc *ipv4.PacketConn, packet []byte, publish func(Event)) 
 		if publish == nil {
 			return asksForService(&msg), nil
 		}
-		if e, ok := readBundle(&msg, m.Instance()); ok && (e.Withdraw || e.Address != m.Endpoint) {
-			publish(e)
-		}
+		pc.cache.accept(&msg, src.Addr(), m.Instance(), func(e Event) {
+			if e.Withdraw || e.Address != m.Endpoint {
+				publish(e)
+			}
+		})
 	}
 	return false, nil
 }
@@ -251,4 +247,63 @@ func (m *MDNS) refresh(now, rotate time.Time, pair bool) time.Time {
 		return rotate
 	}
 	return next
+}
+
+// One socket owns its interface, family and resolver for the entire run.
+type multicastSocket struct {
+	*net.UDPConn
+	read  func([]byte) (int, int, netip.AddrPort, error)
+	cache resolver
+}
+
+func multicast(s *net.UDPConn, iface *net.Interface, v6 bool) (*multicastSocket, error) {
+	ttl := 255
+	if iface.Flags&net.FlagLoopback != 0 {
+		ttl = 0
+	}
+	pc := &multicastSocket{UDPConn: s}
+	if v6 {
+		conn := ipv6.NewPacketConn(s)
+		if err := conn.SetMulticastInterface(iface); err != nil {
+			return nil, err
+		}
+		if err := conn.SetMulticastLoopback(true); err != nil {
+			return nil, err
+		}
+		if err := conn.SetControlMessage(ipv6.FlagInterface, true); err != nil {
+			return nil, err
+		}
+		if err := conn.SetMulticastHopLimit(ttl); err != nil {
+			return nil, err
+		}
+		pc.read = func(b []byte) (int, int, netip.AddrPort, error) {
+			n, cm, src, err := conn.ReadFrom(b)
+			if err != nil || cm == nil {
+				return 0, 0, netip.AddrPort{}, err
+			}
+			return n, cm.IfIndex, src.(*net.UDPAddr).AddrPort(), nil
+		}
+		return pc, nil
+	}
+	conn := ipv4.NewPacketConn(s)
+	if err := conn.SetMulticastInterface(iface); err != nil {
+		return nil, err
+	}
+	if err := conn.SetMulticastLoopback(true); err != nil {
+		return nil, err
+	}
+	if err := conn.SetControlMessage(ipv4.FlagInterface, true); err != nil {
+		return nil, err
+	}
+	if err := conn.SetMulticastTTL(ttl); err != nil {
+		return nil, err
+	}
+	pc.read = func(b []byte) (int, int, netip.AddrPort, error) {
+		n, cm, src, err := conn.ReadFrom(b)
+		if err != nil || cm == nil {
+			return 0, 0, netip.AddrPort{}, err
+		}
+		return n, cm.IfIndex, src.(*net.UDPAddr).AddrPort(), nil
+	}
+	return pc, nil
 }

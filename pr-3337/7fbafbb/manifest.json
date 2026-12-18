@@ -1,0 +1,119 @@
+{
+  "generatedAt": "2026-12-18T02:41:41Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "快捷面板结果在元数据刷新时保持按压状态，并调整为单击仅选择、双击复制并关闭面板。",
+  "changedFiles": [
+    "app/desktop/e2e/cases/quick-panel.txtar",
+    "app/desktop/internal/desktopui/acceptance_quick_panel_test.go",
+    "app/desktop/internal/desktopui/quick_panel_view.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "quick-panel",
+      "reason": "列表与图片网格结果改用可更新的存储项维持交互状态，并新增双击复制行为。"
+    }
+  ],
+  "reviewHints": [
+    "确认列表和图片网格中单击只改变选中项，不触发复制或关闭面板；双击只复制一次并关闭面板，不触发粘贴。",
+    "检查按压期间来源应用元数据刷新后，结果仍正确响应点击，且选中状态和键盘导航不受影响。"
+  ],
+  "scenarios": [
+    {
+      "id": "quick-panel-light",
+      "title": "快捷面板结果选择与双击复制",
+      "page": "quick-panel",
+      "theme": "light",
+      "width": 900,
+      "height": 620,
+      "pixelScale": 2,
+      "durationSec": 4.982008889,
+      "mp4": "quick-panel-light.mp4",
+      "gif": "quick-panel-light.gif",
+      "screenshots": [
+        {
+          "file": "quick-panel-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录搜索框、结果列表及底部操作提示的初始状态。",
+          "width": 1640,
+          "height": 884
+        },
+        {
+          "file": "quick-panel-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "查看结果被选中后的视觉状态。",
+          "width": 1640,
+          "height": 884
+        },
+        {
+          "file": "quick-panel-light-03-step-6.png",
+          "name": "step-6",
+          "caption": "记录双击复制后的面板状态。",
+          "width": 1640,
+          "height": 884
+        },
+        {
+          "file": "quick-panel-light-04-step-8.png",
+          "name": "step-8",
+          "caption": "截图记录快捷面板与结果预览的当前交互效果。",
+          "width": 1640,
+          "height": 884
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看快捷面板的紧凑搜索框与历史结果列表。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录搜索框、结果列表及底部操作提示的初始状态。",
+          "target": "quick-panel-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "单击一条历史结果，检查选择状态。",
+          "target": "历史：Q4 桌面端发布检查清单",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看结果被选中后的视觉状态。",
+          "target": "quick-panel-light-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "再次快速点击同一结果，检查双击复制并关闭面板的效果。",
+          "target": "历史：Q4 桌面端发布检查清单",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录双击复制后的面板状态。",
+          "target": "quick-panel-light-03-step-6.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "检查快捷面板结果的当前选择状态及卫星预览窗口。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录快捷面板与结果预览的当前交互效果。",
+          "target": "quick-panel-light-04-step-8.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "确认双击后的窗口状态，查看快捷面板是否仍保持打开。",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

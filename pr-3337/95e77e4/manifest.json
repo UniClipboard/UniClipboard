@@ -1,0 +1,110 @@
+{
+  "generatedAt": "2026-12-18T02:35:26Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "快捷剪贴板浮窗的结果行现支持单击选择、双击复制并关闭浮窗，且避免触发粘贴。",
+  "changedFiles": [
+    "app/desktop/e2e/cases/quick-panel.txtar",
+    "app/desktop/internal/desktopui/acceptance_quick_panel_test.go",
+    "app/desktop/internal/desktopui/quick_panel_model.go",
+    "app/desktop/internal/desktopui/quick_panel_view.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "quick-panel",
+      "reason": "改动结果行的指针释放与点击处理，双击同一条目时恢复为复制并关闭面板；单击仍只选择条目。"
+    }
+  ],
+  "reviewHints": [
+    "观察列表与网格视图中单击是否仅改变选中项，双击是否只复制一次并关闭浮窗、不触发粘贴。",
+    "检查快速连续点击导致行节点重建时，是否仍能将同一条目的第二次点击识别为双击，且切换到其他条目或移动指针后不会误判。"
+  ],
+  "scenarios": [
+    {
+      "id": "quick-panel-light",
+      "title": "快捷剪贴板浮窗单击与双击行为（浅色）",
+      "page": "quick-panel",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 5.213682114,
+      "mp4": "quick-panel-light.mp4",
+      "gif": "quick-panel-light.gif",
+      "screenshots": [
+        {
+          "file": "quick-panel-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "查看列表视图中单击后的选中状态。",
+          "width": 1640,
+          "height": 884
+        },
+        {
+          "file": "quick-panel-light-02-step-5.png",
+          "name": "step-5",
+          "caption": "截图确认单击后的列表状态与浮窗是否仍打开",
+          "width": 760,
+          "height": 732
+        },
+        {
+          "file": "quick-panel-light-03-step-8.png",
+          "name": "step-8",
+          "caption": "截图记录网格视图状态",
+          "width": 760,
+          "height": 732
+        }
+      ],
+      "steps": [
+        {
+          "action": "click",
+          "caption": "单击列表结果，检查条目仅被选中。",
+          "target": "历史：Q4 桌面端发布检查清单",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看列表视图中单击后的选中状态。",
+          "target": "quick-panel-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开视图切换选项，以继续检查网格视图。",
+          "target": "切换类型",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "单击列表结果行，检查是否仅选择条目",
+          "target": "历史：Q4 桌面端发布检查清单",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图确认单击后的列表状态与浮窗是否仍打开",
+          "target": "quick-panel-light-02-step-5.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "双击列表结果行，检查复制并关闭浮窗且不触发粘贴",
+          "target": "历史：Q4 桌面端发布检查清单",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换结果展示类型，检查网格视图",
+          "target": "切换类型",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录网格视图状态",
+          "target": "quick-panel-light-03-step-8.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

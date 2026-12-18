@@ -27,6 +27,8 @@ import (
 // must fail the test even if the ordinary backend would have been available.
 type fixturePeer struct {
 	beforeCommit func() bool
+	afterCommit  func()
+	lookup       func(string, string, string) bool
 
 	revokeAfterRoute atomic.Bool
 	trustChecks      atomic.Int32
@@ -98,6 +100,9 @@ func (p *fixturePeer) Receive(ctx context.Context, id string, parts plugin.Recei
 		return "", err
 	}
 	p.commits.Add(1)
+	if p.afterCommit != nil {
+		p.afterCommit()
+	}
 	return rpc.OutcomeCommit, nil
 }
 
@@ -380,4 +385,8 @@ func runIndependentLAN(t *testing.T) {
 			t.Logf("commits=5 receipts=5 cancelled=1 denied=1 streams_after_stop=0 workers_before=%d workers_after=%d", baseline, runtime.NumGoroutine())
 		})
 	}
+}
+
+func (p *fixturePeer) ClipReceived(peer, id, view string) bool {
+	return p.lookup != nil && p.lookup(peer, id, view)
 }

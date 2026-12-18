@@ -198,7 +198,7 @@ func (t *Transport) read(c *Conn) {
 				c.receiveClip(raw, t.receiver)
 				return
 			case wire.LANClipResultQueryType:
-				t.replyClip(c, raw)
+				c.replyClip(t.receiver, raw)
 				return
 			}
 		}
@@ -218,13 +218,6 @@ func (t *Transport) read(c *Conn) {
 // Recover a lost receipt over a fresh authenticated stream. File queries
 // carry only the original ID. A clip must also match the original view.
 func (t *connections) confirm(ctx context.Context, peer, id string, view *string) bool {
-	var query interface{ Valid() bool } = wire.LANControl{T: wire.LANResultQuery, V: wire.Version, TransferID: id}
-	if view != nil {
-		query = wire.LANClipResultQuery{T: wire.LANClipResultQueryType, V: wire.Version, ID: id, Hash: *view}
-	}
-	if !query.Valid() {
-		return false
-	}
 	ctx, cancel := context.WithTimeout(ctx, controlTimeout)
 	defer cancel()
 	c, _ := t.Dial(ctx, peer)
@@ -232,6 +225,17 @@ func (t *connections) confirm(ctx context.Context, peer, id string, view *string
 		return false
 	}
 	defer c.release()
+	return c.confirm(ctx, id, view)
+}
+
+func (c *Conn) confirm(ctx context.Context, id string, view *string) bool {
+	var query interface{ Valid() bool } = wire.LANControl{T: wire.LANResultQuery, V: wire.Version, TransferID: id}
+	if view != nil {
+		query = wire.LANClipResultQuery{T: wire.LANClipResultQueryType, V: wire.Version, ID: id, Hash: *view}
+	}
+	if !query.Valid() || !c.Authorized() {
+		return false
+	}
 	stop := context.AfterFunc(ctx, c.close)
 	defer stop()
 	if c.writeFrame(ctx, query) != nil {

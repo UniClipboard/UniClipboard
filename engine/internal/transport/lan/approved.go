@@ -70,6 +70,7 @@ func (d *duplex) stopApproved() {
 // Approved carries ordinary clipboard streams on a single proven socket.
 type Approved struct {
 	*duplex
+	sessions   *Sessions
 	preferred  bool
 	transcript [32]byte
 }
@@ -89,6 +90,54 @@ func (a *Approved) Authorized() bool {
 	return a.generation.ctx.Err() == nil && !a.mux.IsClosed() && a.rt.authorized(a.peer, a.credential)
 }
 
-func (a *Approved) SendClip(ctx context.Context, msg rpc.Send, src plugin.SendSource, _ func() bool) (rpc.SendResult, error) {
-	return a.send(ctx, msg, src)
+func (a *Approved) SendClip(ctx context.Context, msg rpc.Send, src plugin.SendSource, authorized func() bool) (rpc.SendResult, error) {
+	result, err := a.send(ctx, msg, src)
+	if err == nil || ctx.Err() != nil || !authorized() || a.sessions == nil {
+		return result, err
+	}
+	query, cancel := context.WithTimeout(ctx, controlTimeout)
+	defer cancel()
+	if next := a.replacement(query); next != nil && next.confirmClip(query, msg.Clip) {
+		result.ReceiptStage = rpc.ReceiptRemoteReceived
+		return result, nil
+	}
+	return result, err
+}
+
+// Only a distinct, freshly authenticated session under the same grant can
+// recover a receipt. The original payload is never passed to the new stream.
+func (a *Approved) replacement(ctx context.Context) *Approved {
+	s := a.sessions
+	for ctx.Err() == nil {
+		s.mu.Lock()
+		next := s.active[a.peer]
+		if next != nil && next != a {
+			s.mu.Unlock()
+			if next.Binding() != a.Binding() || !next.Authorized() {
+				return nil
+			}
+			return next
+		}
+		if s.changed == nil {
+			s.changed = make(chan struct{})
+		}
+		changed := s.changed
+		s.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-changed:
+		}
+	}
+	return nil
+}
+
+func (a *Approved) confirmClip(ctx context.Context, clip rpc.Clip) bool {
+	c := a.open(ctx)
+	if c == nil {
+		return false
+	}
+	defer a.rt.running.Done()
+	defer c.release()
+	return c.confirm(ctx, clip.WireID, &clip.Hash)
 }

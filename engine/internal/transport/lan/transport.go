@@ -74,7 +74,6 @@ type Peers interface {
 // in the host. Only the transport sees addresses, keys or tokens.
 type Receiver interface {
 	clipReceiver
-	ClipReceived(peer, transfer, view string) bool
 	File(peer, transfer string) Inbox
 }
 
@@ -83,6 +82,7 @@ type trustSource interface {
 }
 
 type clipReceiver interface {
+	ClipReceived(peer, transfer, view string) bool
 	OpenClip(context.Context, *Conn, rpc.Clip) (rpc.ReceiveGrant, error)
 	Receive(context.Context, string, plugin.ReceiveParts) (string, error)
 }

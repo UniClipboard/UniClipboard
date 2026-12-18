@@ -12,6 +12,7 @@ import (
 // hold the runtime lock. Never wait for workers or call Delivery under mu.
 type Sessions struct {
 	mu       sync.Mutex
+	changed  chan struct{}
 	active   map[string]*Approved
 	retiring map[*Approved]struct{}
 	pending  map[string]*setup
@@ -92,7 +93,7 @@ func (s *Sessions) Start(ctx context.Context, session approvedSession, receiver 
 		return nil, err
 	}
 	raw, incoming := session.Socket()
-	link := &Approved{duplex: d, preferred: (self < d.peer) != incoming, transcript: raw.Transcript}
+	link := &Approved{sessions: s, duplex: d, preferred: (self < d.peer) != incoming, transcript: raw.Transcript}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.active == nil {
@@ -110,6 +111,10 @@ func (s *Sessions) Start(ctx context.Context, session approvedSession, receiver 
 		}
 	}
 	s.active[link.Peer()] = link
+	if s.changed != nil {
+		close(s.changed)
+		s.changed = nil
+	}
 	return link, nil
 }
 

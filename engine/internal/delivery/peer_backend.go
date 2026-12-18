@@ -720,8 +720,8 @@ func (b *PeerBackend) OpenClip(ctx context.Context, c *lan.Conn, msg rpc.Clip) (
 	return b.s.inbound.OpenLANClip(ctx, b, c, msg)
 }
 
-func (l *LANCoordinator) ClipReceived(peer, transfer, view string) bool {
-	return l.s.inbound.LANClipReceived(peer, transfer, view)
+func (b *PeerBackend) ClipReceived(peer, transfer, view string) bool {
+	return b.s.inbound.LANClipReceived(peer, transfer, view)
 }
 
 func (l *LANCoordinator) File(peer, transfer string) lan.Inbox {
@@ -745,6 +745,10 @@ func (d *peerTarget) sendClip(ctx context.Context, c localClip) (Fact, error) {
 	msg := peerSendMessage(v, d.key.ID, "", "", d.clip, d.b.id)
 	result, err := c.SendClip(ctx, msg, src, src.authorized)
 	fact := Fact{Route: api.RouteLANDirect, Receipt: api.ReceiptStage(result.ReceiptStage)}
+	if _, uncertain := src.evidence(); err != nil && uncertain && ctx.Err() == nil {
+		fact.PossibleCommit = true
+		return fact, fault.New(api.CodeTimeout, "peer delivery receipt is unconfirmed")
+	}
 	if err == nil {
 		fact.Receipt, fact.Reason = api.ReceiptStage(PeerReceipt(result, true)), result.Reason
 	}

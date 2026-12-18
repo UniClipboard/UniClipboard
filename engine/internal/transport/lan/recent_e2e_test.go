@@ -24,7 +24,7 @@ func TestLANRecentEndToEnd(t *testing.T) {
 	if os.Getenv("UNIC_LAN_E2E") != "1" {
 		t.Skip("requires private LAN")
 	}
-	for _, mode := range []string{"both", "race", "same", "drain", "interrupt", "tamper", "revoked", "network", "permission", "long"} {
+	for _, mode := range []string{"both", "race", "same", "drain", "interrupt", "lost", "unknown", "tamper", "revoked", "network", "permission", "long"} {
 		if mode == "long" && os.Getenv("UNIC_RECENT_LONG_E2E") != "1" {
 			continue
 		}
@@ -238,7 +238,7 @@ func recentScenario(t *testing.T, mode string) {
 		}
 		t.Log("idle_s=121 both_listeners=true accepts=1")
 	}
-	if mode == "race" || mode == "same" || mode == "drain" || mode == "interrupt" {
+	if mode == "lost" || mode == "unknown" || mode == "race" || mode == "same" || mode == "drain" || mode == "interrupt" {
 		raceSessions(ctx, t, a, b, link, other, func() *devices.LANSession { return get(incoming) }, mode)
 		return
 	}
@@ -402,6 +402,43 @@ func raceSessions(ctx context.Context, t *testing.T, a, b *approvalPeer, left, r
 			t.Fatal(err)
 		}
 		t.Cleanup(link.Stop)
+	}
+	if mode == "lost" || mode == "unknown" {
+		id, view := fixtureID("receipt")[:32], fixtureID("content")
+		src := &fixtureSource{data: []byte("content")}
+		committed := make(chan struct{})
+		var queries atomic.Int32
+		b.lookup = func(peer, transfer, hash string) bool {
+			queries.Add(1)
+			return mode == "lost" && peer == b.remote && transfer == id && hash == view && b.commits.Load() == 1
+		}
+		b.afterCommit = func() {
+			two.current(b.remote).Cancel()
+			close(committed)
+		}
+		start(&one, a, sockets[0].local)
+		start(&two, b, sockets[0].remote)
+		old := one.current(a.remote)
+		result := make(chan bool, 1)
+		go func() {
+			msg := rpc.Send{DispatchID: id, Clip: rpc.Clip{WireID: id, Origin: "fixture", Hash: view, Parts: []rpc.ClipPart{{Kind: "representation", MIME: "text/plain", Size: 7}}}}
+			res, e := old.SendClip(ctx, msg, src, func() bool { return true })
+			result <- e == nil && res.ReceiptStage == rpc.ReceiptRemoteReceived
+		}()
+		select {
+		case <-committed:
+		case <-time.After(3 * time.Second):
+			t.Fatal("commit missing")
+		}
+		<-old.Done()
+		start(&two, b, sockets[1].remote)
+		start(&one, a, sockets[1].local)
+		ok := <-result
+		if ok != (mode == "lost") || queries.Load() != 1 || b.commits.Load() != 1 || src.reads.Load() != 7 {
+			t.Fatalf("confirmed=%t queries=%d commits=%d bytes=%d", ok, queries.Load(), b.commits.Load(), src.reads.Load())
+		}
+		t.Logf("confirmed=%t queries=1 commits=1 bodies=1", ok)
+		return
 	}
 	if mode == "drain" || mode == "interrupt" {
 		// Admit work on the direction that loses the tie, then hold its commit.

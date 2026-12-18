@@ -1173,3 +1173,118 @@ unchanged. The [physical driver](../../e2e/mobile-to-desktop/lan_paste.py)
 now counts expired completed operations separately during restart and
 quiet observation. New or changed operations, early removal, missing
 in-flight work, changed history and additional writes still fail the run.
+
+#### MacBook replay on the fixed revision
+
+MacBookPro18,3 ran `33523c636` on darwin/arm64 with Go 1.27.4.
+The race-enabled recovery run passed all six cold and four warm cases.
+The late Android and initially suspended cases connected 879 and 1,086 ms
+after observation respectively. Both produced exactly two local rows,
+two successful targets, two remote rows and two received records.
+Cold-start acceptance used the same identity and no Tailcat backend.
+
+The clipboard echo, bilateral approval, LAN binding upgrade, six-peer
+and selection cases passed with the race detector. The revocation
+scenario also passed. Production compatibility ran without the E2E
+build tag and passed in 72.53 seconds. The package-level race checks
+covered Runtime, LAN sessions and Delivery.
+
+`make arch-check BASE=7945f452b8d4f81566dc2f0ac00dd382cb154429`
+passed on the final implementation with default and `unic_e2e` tags.
+The SDK root stayed at 192 functions and 91 single-call functions.
+The two internal additions capture existing authorization revisions
+and transfer their ownership to the session registry. They add no
+public request type, protocol or new SDK delegation.
+
+The affected workload report mapped the implementation to the Engine
+and local sync suites. The three unmatched paths were two documentation
+pages and the E2E catalog. Run the standard workloads serially.
+
+```sh
+./bench affected --base 7945f452b8d4f81566dc2f0ac00dd382cb154429 --json
+for id in sync.local engine.lifecycle
+do
+  ./bench plan "$id" --json
+  ./bench doctor "$id" --json
+  ./bench run "$id" --candidate HEAD --json
+done
+```
+
+Both standard runs completed with no skips or findings. The three
+measured rounds for 1,024-byte text had median verification times of
+309.987 and 304.331 ms in the two directions. Reopening identity used
+four goroutines in every measured round and a median heap of 553,424
+bytes. Neither workload measures physical Android power or startup
+latency. No comparison across different network environments is implied.
+
+The separate tagged discovery run at `408524d17` passed all eight
+subcases under the race detector. The file lifecycle scenario passed
+all four cycles. Each closure returned to eight file descriptors
+and two workers, with both deltas zero. The runner commit changed
+no production code relative to `33523c636`.
+
+```sh
+UNIC_LAN_E2E=1 go test -tags unic_e2e -race -count=1 -timeout=180s -v \
+  -artifacts ./engine -run '^TestLANSessionDiscoveryEndToEnd$'
+UNIC_LAN_E2E=1 UNIC_NEARBY_LOAD=1 go test -count=1 -timeout=180s -v \
+  -artifacts ./engine -run '^TestNearbyFileLifecycleEndToEnd$'
+```
+
+#### Physical replay with startup recovery
+
+The Mac and Android device retained one independent approval. The
+upgraded private Android application had SHA-256
+`8e582a41273010cae312e8339ffddcab66c38823704cfbe5fad82457b7cea2ff`.
+The lab verified the previous signer and installed digest. The Engine
+sources came from the staged production changes committed at `33523c636`.
+The upgrade preserved the peer identity, fingerprint, grant and Mac
+history. The Mac used the same regular service binary as the preceding
+physical run. The WAN remained available.
+
+The [updated runner](../../e2e/mobile-to-desktop/README.md#android-cold-start)
+at `408524d17` used two fresh markers in separate complete runs. Both
+runs used the same APK as the preceding failed snapshot comparison.
+Each run delivered two identical Android text copies and one reverse
+Mac text. The second Android copy was made while both processes were
+stopped. All six pastes passed on `lan_direct`. Each delivery added one
+operation, one history row and one visible Android card.
+
+All six subsequent restarts with an unchanged clipboard reconnected
+to the same peer. They produced zero new cards, operations, history
+rows or Mac writes. Both final 60-second windows had zero additional
+writes. Three old completed operations expired in the first window,
+and none in the second. No newer operation disappeared. The physical
+runner does not measure the instant of route selection inside the
+Android Engine. The delayed-authentication timing comes from the
+paired Engine scenario above.
+
+The lab then repeated the full ordinary paste sequence in both service
+states. It verified the installed foreground service separately from
+the user preference. Both runs used the same dedicated editor and
+AppKit driver. The per-case counts exclude the earlier failed probes.
+
+| Android state | Mac to Android | Android to Mac | Extra writes during 60 seconds |
+| --- | --- | --- | ---: |
+| Foreground service off | Text and PNG pasted, one allowed app write per item | Text and PNG pasted, one Mac generation per item | 0 |
+| Foreground service on | Text and PNG pasted, one allowed app write per item | Text and PNG pasted, one Mac generation per item | 0 |
+
+A separate repeated denial sequence recorded three remote receipts
+and one, zero and one app writes. The denied paste retained the first
+marker. The final paste used the new marker. The service-on replay
+restored the foreground UID rule before enabling the service. It did
+not establish the cause of the earlier service-enabled veto.
+
+These checks extend #3317, #3318 and #3319 for one previously paired
+online Android and Mac combination. The earlier coverage limits still
+apply. Physical WAN disconnection and restoration were NOT_RUN. No
+additional release, host platform or transport combination is inferred.
+
+#### Lab cleanup
+
+Both test grants were removed. The private Mac service had no remaining
+peer or pending request. The Android test application kept its updated
+private build. The lab stopped the application and foreground service,
+restored its UID rules and original automatic settings, then uninstalled
+the temporary editor after checking its digest. The Android daily
+application remained stopped. The Mac daily application and original
+pasteboard were restored. The original Android clipboard was unavailable.

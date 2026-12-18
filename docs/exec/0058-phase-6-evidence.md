@@ -766,3 +766,75 @@ bidirectional echo test. Remove both grants, stop the test clients and
 restore UID modes. The daily Mac app and original Mac clipboard were
 restored. Android's original clipboard was unavailable. Physical WAN
 disconnection remained outside scope.
+
+### Bidirectional system paste after the foreground fix
+
+The supervised [physical paste suite](../../e2e/mobile-to-desktop/README.md#physical-mac-and-android)
+ran on 2026-12-19 at `f8cc956be`. Only documentation differs from the
+installed tree `ca35a14d462fc7921bd3e0dc66ad4166c8170865`. The phone and
+Mac binaries matched the preceding focused check. The user confirmed
+installation of the separate Android editor. The installer reported a
+restriction before successful completion. The installed APK digest matched
+the newly built fixture. Both private peers verified all eight fingerprint
+groups before approving only LAN. Both systems kept WAN access.
+
+#### First failures and setup
+
+The first two runs stopped on the first Mac text. Android acknowledged the
+LAN receive and displayed one new card. Paste in the independent editor
+failed. Retesting the first paste against the original digest also failed.
+The editor passed a local copy and paste control. Restarting Android with
+clipboard access restored did not fix the second run.
+
+The previous cleanup had restored the isolated Android setting for
+automatic application to off. The first setup missed this check.
+Automatic sending was on. Enable both settings before starting the
+controller. Verify them independently of Android UID permissions and
+the foreground service. A remote receipt alone does not prove a paste.
+
+#### Cold start outside the measurement
+
+After the editor control, two separate starts of the isolated Android
+process led to two Mac receives of the same control text. The second
+receive added another history row and pasteboard generation. The Mac
+preflight detected the change before starting the next case. The two
+private history bodies compared equal. No new copy was requested between
+these starts.
+
+The [Android host](../../app/expo/modules/unic-engine/android/src/main/java/app/uniclipboard/engine/UnicEngineHost.kt)
+initializes the observation version and fingerprints in process memory.
+A nonempty initial clipboard can qualify as a change against an empty
+baseline. The observation is consistent with this path. It does not
+establish a transport retry. Keep cold-start duplication open separately
+from foreground resume. Exclude all four setup operations from the
+following measurements.
+
+#### Measured results
+
+Replay `lan-paste` with separate output directories for the two service
+states. Keep the same approved pair. Check the service state, all four
+rows and the final observation in each manifest. Run
+`shasum -a 256 -c SHA256SUMS` in each output directory.
+
+| Android foreground service | LAN during both Android copies | Mac to Android | Android to Mac | Stable interval |
+| --- | --- | --- | --- | ---: |
+| Off | Disconnected | Text and PNG pasted | Text and PNG pasted after return | 60 s |
+| On | Connected | Text and PNG pasted | Text and PNG pasted | 60 s |
+
+All eight automatic deliveries selected `lan_direct`. Each added one Mac
+operation, one Mac history row and one newly visible Android card. All
+four Mac sends reported `remote_received`. The separate Android editor
+used platform Paste and checked the text digest or decoded pixels.
+Each Mac receive had one `commit.stored`, one `use.applied`, one
+pasteboard generation and a matching AppKit paste. Both final observations
+had stable Mac operations, history, pasteboard generation and LAN
+connection. The Android card sets matched at their endpoints. This
+exercise cannot count identical repeated Android OS writes.
+Physical WAN disconnection was NOT_RUN at the owner's request.
+
+Both grants were removed. The isolated Android app stopped with
+automatic application off, automatic sending on, background service
+off and both clipboard UID modes restored to foreground. The separate
+editor was uninstalled. The private Mac socket closed. The normal Mac
+profile and prior clipboard were restored. Android clipboard restoration
+was unavailable.

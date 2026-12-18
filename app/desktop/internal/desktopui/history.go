@@ -1915,21 +1915,10 @@ func (d *viewState) startHistorySend(id, target, retryItem string, previous engi
 		if previous.ID != "" {
 			sources = append(sources, previous.ID)
 		}
-		retry := historyRetry{
+		l.retryTargets[l.sendRequest] = historyRetry{
 			targets: slices.Clone(previous.Targets),
 			sources: sources,
 		}
-		for _, op := range l.transferOps {
-			if op.ID == previous.ID {
-				retry.cardID = l.transferCardID(op)
-				retry.cardCreatedAtMs = op.CreatedAtMs
-				if retry.cardCreatedAtMs == 0 {
-					retry.cardCreatedAtMs = op.UpdatedAtMs
-				}
-				break
-			}
-		}
-		l.retryTargets[l.sendRequest] = retry
 	}
 	go func() {
 		defer cancel()
@@ -1994,7 +1983,7 @@ func (d *viewState) startHistorySend(id, target, retryItem string, previous engi
 					(out.Phase == engineapi.SubmissionFailed || out.Phase == engineapi.SubmissionCommitted) {
 					delete(l.retryTargets, engineapi.RequestID(request))
 				} else {
-					retry.expiresAt = time.Now().Add(transferRecentBannerWindow)
+					retry.expiresAt = time.Now().Add(historyDeliveryRecentWindow)
 					l.retryTargets[engineapi.RequestID(request)] = retry
 				}
 			}

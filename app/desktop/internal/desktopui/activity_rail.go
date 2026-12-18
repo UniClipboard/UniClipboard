@@ -160,9 +160,6 @@ func (d *viewState) workspaceSidebarBadge() *desktopkit.StatusTone {
 	if tone := d.devicesUpdateIndicatorTone(); tone != nil {
 		return tone
 	}
-	if tone := d.transferSidebarBadgeTone(); tone != nil {
-		return tone
-	}
 	if tone := d.settingsIndicatorTone(); tone != nil {
 		return tone
 	}
@@ -237,21 +234,13 @@ func (d *viewState) activityRailItems() ([]desktopkit.ActivityRailItem, []deskto
 }
 
 func (d *viewState) renderActivityRail(k desktopkit.Kit, compactStrip bool) {
-	transferVisible := func() bool {
-		d.viewRevision().Get()
-		return d.sidebarTransferVisible()
-	}
 	k.ActivityRail(desktopkit.ActivityRailProps{
 		Label: d.tr("工作区"),
 		ReadItems: func() ([]desktopkit.ActivityRailItem, []desktopkit.ActivityRailItem) {
 			d.viewRevision().Get()
 			return d.activityRailItems()
 		},
-		BottomSlot: func() {
-			ui.Show(transferVisible, func() { d.sidebarTransferCenter(k, compactStrip) })
-		},
-		BottomSlotVisible: transferVisible,
-		CompactStrip:      compactStrip,
+		CompactStrip: compactStrip,
 		OnSelect: func(clicked string) {
 			defer d.publishView()
 			if clicked == "settings" && d.page == "settings" {

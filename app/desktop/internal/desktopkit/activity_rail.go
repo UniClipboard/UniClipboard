@@ -43,10 +43,6 @@ type ActivityRailProps struct {
 	ReadItems func() (top, bottom []ActivityRailItem)
 	OnSelect  func(string)
 
-	// BottomSlot renders an optional dynamic widget before the bottom group.
-	BottomSlot        func()
-	BottomSlotVisible func() bool
-
 	// CompactStrip puts the workspace buttons in a single row.
 	CompactStrip bool
 }
@@ -92,11 +88,7 @@ func (k Kit) ActivityRail(p ActivityRailProps) {
 					if total == 0 {
 						return 0
 					}
-					slot := float32(0)
-					if p.BottomSlotVisible != nil && p.BottomSlotVisible() {
-						slot = 44
-					}
-					inner := max(0, size.Get().Width-16-slot-float32(total-1)*4)
+					inner := max(0, size.Get().Width-16-float32(total-1)*4)
 					return inner / float32(total)
 				})
 				x := activityRailSlide(func() float32 {
@@ -105,9 +97,6 @@ func (k Kit) ActivityRail(p ActivityRailProps) {
 				k.activitySelection(8, s.Left(0), s.Top(6), s.Width(buttonWidth.Get), s.Height(40), s.X(x))
 			})
 			buttons(top, func() bool { return size.Get().Width <= 0 })
-			if p.BottomSlot != nil {
-				p.BottomSlot()
-			}
 			buttons(bottom, func() bool { return true })
 		})
 		return
@@ -124,9 +113,6 @@ func (k Kit) ActivityRail(p ActivityRailProps) {
 		})
 		ui.Box().Key("rail-spacer").Style(s.Grow(1), s.MinHeight(8))
 		ui.Column().Key("rail-bottom").Style(s.Align(s.Center), s.Gap(6), s.NoShrink(true), s.ZIndex(1)).Children(func() {
-			if p.BottomSlot != nil {
-				p.BottomSlot()
-			}
 			buttons(bottom, func() bool { return true })
 		})
 	})

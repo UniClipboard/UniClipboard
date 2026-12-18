@@ -3940,13 +3940,6 @@
     "ru": "Встроенный",
     "de": "Integriert"
   },
-  "取消发送": {
-    "en": "Cancel send",
-    "ja": "送信をキャンセル",
-    "pt-BR": "Cancelar envio",
-    "ru": "Отменить отправку",
-    "de": "Senden abbrechen"
-  },
   "正在扫描目录…": {
     "en": "Scanning folder…",
     "ja": "フォルダーをスキャン中…",
@@ -18892,55 +18885,6 @@
     "pt-BR": "%d arquivos de %s",
     "ru": "%d файл. от %s"
   },
-  "%d 项传输未送达，点击查看": {
-    "de": "%d Übertragungen fehlgeschlagen, zum Ansehen klicken",
-    "en": "%d transfers failed, click to view",
-    "ja": "%d 件の転送に失敗しました（クリックして確認）",
-    "pt-BR": "%d transferências não entregues, clique para ver",
-    "ru": "Не доставлено передач: %d — нажмите для просмотра"
-  },
-  "%d 项存在未送达目标": {
-    "de": "%d Übertragungen mit nicht zugestellten Zielen",
-    "en": "%d transfers have undelivered targets",
-    "ja": "%d 件に未配信の送信先があります",
-    "pt-BR": "%d itens com destinos não entregues",
-    "ru": "Недоставленные получатели: %d"
-  },
-  "%ds 后收起": {
-    "de": "Ausblenden in %d s",
-    "en": "Hiding in %ds",
-    "ja": "%d 秒後に非表示",
-    "pt-BR": "Ocultando em %ds",
-    "ru": "Скроется через %d с"
-  },
-  "传输任务": {
-    "de": "Übertragungen",
-    "en": "Transfers",
-    "ja": "転送タスク",
-    "pt-BR": "Transferências",
-    "ru": "Передачи"
-  },
-  "传输已完成": {
-    "de": "Übertragungen abgeschlossen",
-    "en": "Transfers complete",
-    "ja": "転送が完了しました",
-    "pt-BR": "Transferências concluídas",
-    "ru": "Передачи завершены"
-  },
-  "传输已完成（%ds 后自动收起）": {
-    "de": "Übertragungen abgeschlossen (blendet in %d s aus)",
-    "en": "Transfers complete (auto-hides in %ds)",
-    "ja": "転送完了（%d 秒後に自動で非表示）",
-    "pt-BR": "Transferências concluídas (oculta em %ds)",
-    "ru": "Передачи завершены (скроется через %d с)"
-  },
-  "全部传输已完成": {
-    "de": "Alle Übertragungen abgeschlossen",
-    "en": "All transfers complete",
-    "ja": "すべての転送が完了しました",
-    "pt-BR": "Todas as transferências concluídas",
-    "ru": "Все передачи завершены"
-  },
   "剪贴板内容": {
     "de": "Zwischenablage-Eintrag",
     "en": "Clipboard item",
@@ -18983,20 +18927,6 @@
     "pt-BR": "Itens com falha não são ocultados automaticamente",
     "ru": "Задачи с ошибками не скрываются автоматически"
   },
-  "当前无进行中的传输任务": {
-    "de": "Keine aktiven Übertragungen",
-    "en": "No active transfers",
-    "ja": "進行中の転送はありません",
-    "pt-BR": "Nenhuma transferência em andamento",
-    "ru": "Нет активных передач"
-  },
-  "接收中…": {
-    "de": "Empfängt…",
-    "en": "Receiving…",
-    "ja": "受信中…",
-    "pt-BR": "Recebendo…",
-    "ru": "Получение…"
-  },
   "接收中断": {
     "de": "Empfang unterbrochen",
     "en": "Receive interrupted",
@@ -19010,27 +18940,6 @@
     "ja": "受信に失敗しました",
     "pt-BR": "Falha ao receber",
     "ru": "Ошибка получения"
-  },
-  "收发进行中 · %d 项": {
-    "de": "Übertragung läuft · %d aktiv",
-    "en": "Transferring · %d active",
-    "ja": "送受信中 · %d 件",
-    "pt-BR": "Transferindo · %d ativos",
-    "ru": "Передача · активных: %d"
-  },
-  "收发进行中 · %d 项 (%d%%)": {
-    "de": "Übertragung läuft · %d aktiv (%d%%)",
-    "en": "Transferring · %d active (%d%%)",
-    "ja": "送受信中 · %d 件 (%d%%)",
-    "pt-BR": "Transferindo · %d ativos (%d%%)",
-    "ru": "Передача · активных: %d (%d%%)"
-  },
-  "暂无传输任务": {
-    "de": "Keine Übertragungen",
-    "en": "No transfers",
-    "ja": "転送タスクはありません",
-    "pt-BR": "Nenhuma transferência",
-    "ru": "Нет передач"
   },
   "暂无已结束的传输记录": {
     "de": "Keine beendeten Übertragungen",
@@ -19074,40 +18983,12 @@
     "pt-BR": "Pasta de %s",
     "ru": "Папка от %s"
   },
-  "正在发送 · %d 项": {
-    "de": "Sendet · %d aktiv",
-    "en": "Sending · %d active",
-    "ja": "送信中 · %d 件",
-    "pt-BR": "Enviando · %d ativos",
-    "ru": "Отправка · %d"
-  },
-  "正在发送 · %d 项 (%d%%)": {
-    "de": "Sendet · %d aktiv (%d%%)",
-    "en": "Sending · %d active (%d%%)",
-    "ja": "送信中 · %d 件 (%d%%)",
-    "pt-BR": "Enviando · %d ativos (%d%%)",
-    "ru": "Отправка · %d (%d%%)"
-  },
   "正在发送到 %d 台设备": {
     "de": "Sendet an %d Geräte",
     "en": "Sending to %d devices",
     "ja": "%d 台のデバイスに送信中",
     "pt-BR": "Enviando para %d dispositivos",
     "ru": "Отправка на %d устр."
-  },
-  "正在接收 · %d 项": {
-    "de": "Empfängt · %d aktiv",
-    "en": "Receiving · %d active",
-    "ja": "受信中 · %d 件",
-    "pt-BR": "Recebendo · %d ativos",
-    "ru": "Получение · %d"
-  },
-  "正在接收 · %d 项 (%d%%)": {
-    "de": "Empfängt · %d aktiv (%d%%)",
-    "en": "Receiving · %d active (%d%%)",
-    "ja": "受信中 · %d 件 (%d%%)",
-    "pt-BR": "Recebendo · %d ativos (%d%%)",
-    "ru": "Получение · %d (%d%%)"
   },
   "浮层打开中 · 暂停自动收起": {
     "de": "Pausiert solange geöffnet",
@@ -19122,20 +19003,6 @@
     "ja": "完了済みを消去",
     "pt-BR": "Limpar concluídas",
     "ru": "Очистить завершённые"
-  },
-  "移除记录": {
-    "de": "Eintrag entfernen",
-    "en": "Remove item",
-    "ja": "記録を削除",
-    "pt-BR": "Remover registro",
-    "ru": "Удалить запись"
-  },
-  "进行中 %d": {
-    "de": "Aktiv %d",
-    "en": "Active %d",
-    "ja": "進行中 %d",
-    "pt-BR": "Ativas %d",
-    "ru": "Активно: %d"
   },
   "部分送达": {
     "de": "Teilweise zugestellt",
@@ -19935,69 +19802,6 @@
     "ru": "Завершено с ошибками",
     "de": "Teilweise abgeschlossen"
   },
-  "传输动态": {
-    "en": "Transfers",
-    "ja": "転送アクティビティ",
-    "pt-BR": "Transferências",
-    "ru": "Передачи",
-    "de": "Übertragungen"
-  },
-  "最近没有传输动态": {
-    "en": "No recent transfers",
-    "ja": "最近の転送はありません",
-    "pt-BR": "Nenhuma transferência recente",
-    "ru": "Недавних передач нет",
-    "de": "Keine aktuellen Übertragungen"
-  },
-  "重发": {
-    "en": "Resend",
-    "ja": "再送信",
-    "pt-BR": "Reenviar",
-    "ru": "Повторить",
-    "de": "Erneut senden"
-  },
-  "展开设备详情": {
-    "en": "Toggle device details",
-    "ja": "デバイス詳細を表示/非表示",
-    "pt-BR": "Mostrar/ocultar detalhes dos dispositivos",
-    "ru": "Показать/скрыть подробности устройств",
-    "de": "Gerätedetails ein-/ausblenden"
-  },
-  "等待确认…": {
-    "en": "Awaiting confirmation…",
-    "ja": "確認を待っています…",
-    "pt-BR": "Aguardando confirmação…",
-    "ru": "Ожидание подтверждения…",
-    "de": "Warte auf Bestätigung…"
-  },
-  "传输中": {
-    "en": "Transferring",
-    "ja": "転送中",
-    "pt-BR": "Transferindo",
-    "ru": "Передача",
-    "de": "Wird übertragen"
-  },
-  "传输中断": {
-    "en": "Interrupted",
-    "ja": "中断されました",
-    "pt-BR": "Interrompida",
-    "ru": "Прервано",
-    "de": "Unterbrochen"
-  },
-  "已暂停同步": {
-    "en": "Sync paused",
-    "ja": "同期を一時停止中",
-    "pt-BR": "Sincronização pausada",
-    "ru": "Синхронизация на паузе",
-    "de": "Synchronisierung pausiert"
-  },
-  "暂未响应": {
-    "en": "No response",
-    "ja": "応答なし",
-    "pt-BR": "Sem resposta",
-    "ru": "Нет ответа",
-    "de": "Keine Antwort"
-  },
   "%d 分钟前": {
     "en": "%dm ago",
     "ja": "%d分前",
@@ -20011,62 +19815,6 @@
     "pt-BR": "há %d h",
     "ru": "%d ч назад",
     "de": "vor %d Std."
-  },
-  "发送到 %d 台设备": {
-    "en": "Sending to %d devices",
-    "ja": "%d台のデバイスに送信中",
-    "pt-BR": "Enviando para %d dispositivos",
-    "ru": "Отправка на %d устр.",
-    "de": "Senden an %d Geräte"
-  },
-  "%d/%d 台已送达 · ": {
-    "en": "%d/%d delivered · ",
-    "ja": "%d/%d台に送信済み · ",
-    "pt-BR": "%d/%d entregues · ",
-    "ru": "Доставлено %d/%d · ",
-    "de": "%d/%d zugestellt · "
-  },
-  " 等 %d 台": {
-    "en": " +%d more",
-    "ja": " 他%d台",
-    "pt-BR": " e mais %d",
-    "ru": " и ещё %d",
-    "de": " +%d weitere"
-  },
-  "已送达 %d 台 · ": {
-    "en": "Delivered to %d · ",
-    "ja": "%d台に送信済み · ",
-    "pt-BR": "Entregue a %d · ",
-    "ru": "Доставлено на %d · ",
-    "de": "An %d zugestellt · "
-  },
-  "%d 项正在传输": {
-    "en": "%d active transfers",
-    "ja": "%d件を転送中",
-    "pt-BR": "%d transferências ativas",
-    "ru": "Активных передач: %d",
-    "de": "%d aktive Übertragungen"
-  },
-  "全部取消": {
-    "en": "Cancel all",
-    "ja": "すべてキャンセル",
-    "pt-BR": "Cancelar tudo",
-    "ru": "Отменить все",
-    "de": "Alle abbrechen"
-  },
-  "未送达的传输仍会保留，可在此移除。": {
-    "en": "Undelivered transfers stay in the list. You can remove them here.",
-    "ja": "失敗した転送は一覧に残ります。ここから削除できます。",
-    "pt-BR": "As transferências não entregues ficam na lista. Você pode removê-las aqui.",
-    "ru": "Недоставленные передачи остаются в списке. Здесь их можно удалить.",
-    "de": "Fehlgeschlagene Übertragungen bleiben in der Liste. Du kannst sie hier entfernen."
-  },
-  "来自 %s · ": {
-    "en": "From %s · ",
-    "ja": "%s から · ",
-    "pt-BR": "De %s · ",
-    "ru": "От %s · ",
-    "de": "Von %s · "
   },
   "开发者选项": {
     "en": "Developer Options",

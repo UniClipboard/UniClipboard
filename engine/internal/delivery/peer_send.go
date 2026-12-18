@@ -292,7 +292,7 @@ func (d *peerTarget) measure(ctx context.Context, state api.TargetState, err err
 func (d *peerTarget) send(ctx context.Context) (Fact, error) {
 	b := d.b
 	if d.nearby.ID != "" {
-		link := b.s.nearby.Current(d.key.ID, d.nearby)
+		link := b.s.Nearby.Current(d.key.ID, d.nearby)
 		if link == nil {
 			return Fact{}, lan.Reason("lan_unreachable")
 		}

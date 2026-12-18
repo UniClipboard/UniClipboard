@@ -12,7 +12,7 @@ import (
 )
 
 func (s *Service) NearbyConnected(peer string) bool {
-	return s.nearby.Connected(peer)
+	return s.Nearby.Connected(peer)
 }
 
 // ServeNearby owns the authenticated socket until all its streams have exited.
@@ -32,12 +32,12 @@ func (s *Service) ServeNearby(ctx context.Context, session *devices.LANSession, 
 			scheduler:            NewScheduler[relaySharedBatch](s.rt.AdmitWorkers, &s.rt.Workers),
 		}
 	}
-	link, err := s.nearby.Start(ctx, session, s.lanBackend, s.ident.DeviceID())
+	link, err := s.Nearby.Start(ctx, session, s.lanBackend, s.ident.DeviceID())
 	s.rt.Unlock()
 	if err != nil {
 		return err
 	}
-	return s.nearby.Serve(ctx, link, ready)
+	return s.Nearby.Serve(ctx, link, ready)
 }
 
 // Queue the approved binding, never a socket or a body grant.
@@ -47,7 +47,7 @@ type nearbyOffer struct {
 }
 
 func (s *Service) nearbySnapshot() *nearbyOffer {
-	links := s.nearby.Snapshot()
+	links := s.Nearby.Snapshot()
 	if len(links) == 0 {
 		return nil
 	}
@@ -64,7 +64,7 @@ func (o *nearbyOffer) Submit(ctx context.Context, v BackendView, h DispatchRepor
 	var targets []*peerTarget
 	for peer, link := range o.links {
 		pv := v
-		if !v.AllowsDevice(peer) || o.s.nearby.Current(peer, link) == nil || !v.Manual && !pv.FilterBinding(o.BindingPolicy(peer)) {
+		if !v.AllowsDevice(peer) || o.s.Nearby.Current(peer, link) == nil || !v.Manual && !pv.FilterBinding(o.BindingPolicy(peer)) {
 			continue
 		}
 		targets = append(targets, &peerTarget{b: o.PeerBackend, nearby: link, key: Target{Backend: o.id, Kind: api.TargetDevice, ID: peer}, view: pv, clip: o.clipOf(pv)})

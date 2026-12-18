@@ -25,6 +25,7 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/transport/relay"
 	"github.com/uniclipboard/unic/internal/audit"
 	"github.com/uniclipboard/unic/internal/identity"
+	"github.com/uniclipboard/unic/internal/landirect"
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/internal/wire"
 	"github.com/uniclipboard/unic/plugin/rpc"
@@ -97,7 +98,7 @@ type Service struct {
 	Relay             *relay.Manager
 	plugins           *plugins.Registry[Backend]
 
-	nearby       lan.Sessions
+	Nearby       lan.Sessions
 	lanBackend   *PeerBackend // Initialized once before publishing the first session.
 	syncBackends []Backend    // guarded by rt.Lock
 	*PeerSet
@@ -373,6 +374,7 @@ type Dispatch struct {
 	Settings         policy.Settings
 	op               *SendOp
 	pendingAudit     []Target
+	denied           map[string]bool
 	publishedTargets []Target
 	staged           bool
 	published        chan struct{}
@@ -708,13 +710,18 @@ func (s *Service) PrepareDispatch(ctx context.Context, req DispatchRequest, proc
 		return PreparedDispatch{Disposition: api.SyncNotRequested}, nil
 	}
 	backends := s.SelectBackends(req.BackendIDs)
+	var denied map[string]bool
 	if !req.ReconnectCatchup && len(req.BackendIDs) == 0 && policy.OutboundLanDirect(syncSettings) {
+		if syncSettings.Enabled && processed.Sync && (syncSettings.Automatic || req.Origin == api.OriginExplicit) {
+			denied = s.Nearby.Join(ctx, req.DeviceIDs, req.ExcludeOriginDevice, landirect.DialTimeout)
+		}
 		if offer := s.nearbySnapshot(); offer != nil {
 			backends = append([]Backend{offer}, backends...)
 		}
 	}
 	d := NewDispatch(s, req, processed.Content, traceID, attemptID, nil)
 	d.Settings = settings
+	d.denied = denied
 	if staged {
 		d.staged = true
 		d.published = make(chan struct{})
@@ -796,8 +803,8 @@ func (s *Service) offerProcessed(ctx, workContext context.Context, d *Dispatch, 
 	}
 
 	d.holdContent()
-	var claimed map[string]bool
-	if len(backends) > 1 {
+	claimed := d.denied
+	if claimed == nil && len(backends) > 1 {
 		claimed = make(map[string]bool)
 	}
 	view := BackendView{

@@ -628,7 +628,7 @@ func (s *Service) ReconcileLAN(networkChanged bool) {
 
 func (s *Service) StopLANBinding(backend, peer string, inboundOnly, revoked bool) {
 	if backend == api.LANInstance {
-		s.nearby.Stop(peer)
+		s.Nearby.Stop(peer)
 		return
 	}
 	s.eachLAN(s.PeerProcs(), func(b *PeerBackend) {
@@ -639,20 +639,20 @@ func (s *Service) StopLANBinding(backend, peer string, inboundOnly, revoked bool
 }
 
 func (s *Service) StopLANPeer(deviceID string) {
-	s.nearby.Stop(deviceID)
+	s.Nearby.Stop(deviceID)
 	s.eachLAN(s.PeerProcs(), func(b *PeerBackend) { b.lan.Bridge.StopPeer(deviceID, false, true) })
 }
 
 func (s *Service) StopAllLANLocked() {
-	s.nearby.Stop("")
+	s.Nearby.Stop("")
 	s.eachLAN(s.PeerProcs(), func(b *PeerBackend) { b.lan.Bridge.Stop(false) })
 }
 
 func (s *Service) StopLANOnPolicyChangeLocked(lanDisabled bool) {
 	if lanDisabled {
-		s.nearby.Stop("")
+		s.Nearby.Stop("")
 	} else if !s.pol.BackendPolicyLocked(api.LANInstance).Files {
-		s.nearby.StopFiles()
+		s.Nearby.StopFiles()
 	}
 	s.eachLAN(s.PeerProcs(), func(b *PeerBackend) {
 		if lanDisabled || !s.pol.BackendPolicyLocked(b.id).Files {

@@ -235,7 +235,7 @@ func runNearbySide(t *testing.T, dir, role, initiator string) {
 	_, err = e.ObserveClipboard(ctx, api.Observation{Epoch: role, Sequence: 1, Mode: api.ObserveBaseline})
 	check("baseline", err)
 	exchange("closed", "1")
-	// Both pairing listeners stopped before readiness. Exercise the surviving
+	// Both pairing windows are closed. Exercise the authorized
 	// socket after an independently chosen idle interval in each fresh run.
 	if interval := os.Getenv("UNIC_NEARBY_IDLE"); interval != "" {
 		idle, err := time.ParseDuration(interval)

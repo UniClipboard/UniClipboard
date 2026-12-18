@@ -14,6 +14,7 @@ type Sessions struct {
 	mu       sync.Mutex
 	active   map[string]*Approved
 	retiring map[*Approved]struct{}
+	pending  map[string]*setup
 }
 
 func (s *Sessions) current(peer string) *Approved {
@@ -52,6 +53,13 @@ func (s *Sessions) Snapshot() map[string]Binding {
 func (s *Sessions) Stop(peer string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	for id, attempt := range s.pending {
+		if peer == "" || peer == id {
+			delete(s.pending, id)
+			attempt.denied = true
+			close(attempt.done)
+		}
+	}
 	for link := range s.retiring {
 		if peer == "" || link.Peer() == peer {
 			link.Cancel()

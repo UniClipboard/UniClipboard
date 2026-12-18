@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 
 	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/devices"
@@ -269,11 +270,22 @@ func (e *Engine) reconnectNearby(network, ctx context.Context, p *discovery.Pres
 		if _, ok := p.Recent(peer); !ok {
 			continue
 		}
-		session, err := e.dev.ReconnectRecent(ctx, p.Link, p.Endpoint, peer)
+		finish := e.deliv.Nearby.BeginSetup(peer)
+		if finish == nil {
+			continue
+		}
+		setup, cancel := context.WithTimeout(ctx, landirect.DialTimeout)
+		session, err := e.dev.ReconnectRecent(setup, p.Link, p.Endpoint, peer)
+		cancel()
 		if err == nil {
-			e.rt.Workers.Go(func() { e.serveNearby(network, session, nil) })
+			e.rt.Workers.Go(func() {
+				defer finish(true)
+				e.serveNearby(network, session, func() { finish(false) })
+			})
 			return
 		}
+		_, valid := p.Recent(peer)
+		finish(!valid || errors.Is(err, landirect.ErrPeerProof) || network.Err() != nil)
 	}
 	stop := runSource(ctx, p.Browse)
 	defer stop()

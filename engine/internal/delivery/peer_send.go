@@ -178,7 +178,10 @@ func (b *PeerBackend) queueTargets(v BackendView, h DispatchReporter, disp plugi
 		t.h, t.dispatcher, t.queued = h, disp, now
 		t.log = observability.NewPeerSendLog(e.log, backendDiag, observability.DiagnosticKind(t.view.Set.Content), time.Time{})
 		t.job = Job[relaySharedBatch]{
-			Peer: t.key.ID, Submission: ctxSubmission, Manual: t.view.Manual, Catchup: t.view.ReconnectCatchup.ID != "", Sequence: t.view.SendSeq,
+			// Bound the extra lane to a quarter of the LAN stream buffer.
+			// SendSeq still orders native application across both streams.
+			shortText: t.nearby.ID != "" && t.view.SendSeq != 0 && t.view.Set.Total <= 64<<10 && isTextOnlySendSet(t.view.Set),
+			Peer:      t.key.ID, Submission: ctxSubmission, Manual: t.view.Manual, Catchup: t.view.ReconnectCatchup.ID != "", Sequence: t.view.SendSeq,
 			Run: t.run, Drop: t.drop,
 		}
 	}

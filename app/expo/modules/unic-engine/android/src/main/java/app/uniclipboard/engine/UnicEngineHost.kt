@@ -1176,7 +1176,7 @@ internal object UnicEngineHost {
       ?: return "{\"skipped\":true,\"reason\":\"empty_or_unsupported\"}"
     val (fp, leaseID) = staged
     try {
-      val copyID = if (originalImage != null) {
+      if (originalImage != null) {
         val version = originalImage.version
         val currentVersion = runCatching {
           onMainSync {
@@ -1187,18 +1187,20 @@ internal object UnicEngineHost {
         if (version == null || currentVersion != version) {
           return "{\"skipped\":true,\"reason\":\"stale\"}"
         }
-        "android-image:${sha256Hex("$version\u0000$fp".toByteArray(Charsets.UTF_8))}"
-      } else null
+      }
+      val image = snap is AndroidClipSnapshot.ImageUri || snap is AndroidClipSnapshot.StagedImageFile
+      val copyID = if (image) snap.version?.let(::imageCopyId) else null
+      val freshImage = image && (explicit || (copyID != null && snap.version != observedClipboardVersion))
       if (!explicit && shareSessionActive) return "{\"skipped\":true,\"reason\":\"share_session\"}"
       if (baselineOnly) {
         setObservationBaseline(eng, leaseID)
         lastObservedFingerprint = fp
         return "{\"skipped\":true,\"reason\":\"baseline\"}"
       }
-      if (fp == lastAppliedFingerprint) {
+      if (!freshImage && fp == lastAppliedFingerprint) {
         return "{\"skipped\":true,\"reason\":\"self_applied\"}"
       }
-      if (!explicit && (fp == lastObservedFingerprint || fp == previousManualImageFingerprint)) {
+      if (!explicit && !freshImage && (fp == lastObservedFingerprint || fp == previousManualImageFingerprint)) {
         return "{\"skipped\":true,\"reason\":\"unchanged\"}"
       }
       ensureEmptyObservationBaseline(eng)
@@ -1297,8 +1299,9 @@ internal object UnicEngineHost {
     val (fp, leaseID) = staged
     try {
       if (shareSessionActive) return
+      val imageId = if (snap is AndroidClipSnapshot.ImageUri) version?.let(::imageCopyId) else null
       val changedWhileAway = (version == null || version != previous) &&
-        fp != lastObservedFingerprint && fp != lastAppliedFingerprint
+        (imageId != null || (fp != lastObservedFingerprint && fp != lastAppliedFingerprint))
       val predatesShareExit = baselineAfterShare && snap.copiedAtMs <= shareEndedAtMs
       if (changedWhileAway && !predatesShareExit) {
         ensureEmptyObservationBaseline(eng)
@@ -1308,6 +1311,7 @@ internal object UnicEngineHost {
           .put("sequence", nextSeq.toString())
           .put("mode", "change")
           .put("lease_id", leaseID)
+        if (imageId != null) obsReq.put("copy_id", imageId)
         eng.observeClipboard(obsReq.toString())
         observationSequence = nextSeq
       } else if (observationEpoch.isEmpty() || baselineAfterShare) {
@@ -1494,6 +1498,9 @@ internal object UnicEngineHost {
           .put("epoch", expectedEpoch)
           .put("sequence", nextSeq.toString())
       }
+      if (imgPart != null && expectedEpoch.isNotEmpty()) {
+        observedClipboardVersion?.let { reportPayload.put("copy_id", imageCopyId(it)) }
+      }
       eng.reportApplyResult(reportPayload.toString())
       reported = true
       return "{\"applied\":true}"
@@ -1578,6 +1585,9 @@ internal object UnicEngineHost {
           .put("baseline_lease_id", leaseID)
           .put("epoch", expectedEpoch)
           .put("sequence", nextSeq.toString())
+      }
+      if (kind == "image" && expectedEpoch.isNotEmpty()) {
+        observedClipboardVersion?.let { reportPayload.put("copy_id", imageCopyId(it)) }
       }
       eng.reportApplyResult(reportPayload.toString())
       reported = true

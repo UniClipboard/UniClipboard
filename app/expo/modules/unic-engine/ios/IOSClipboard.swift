@@ -14,7 +14,10 @@ enum IOSClipboard {
     let changeCount: Int
     let writeID: String?
 
-    var copyID: String { "\(changeCount):\(writeID ?? "")" }
+    var copyID: String {
+      guard let writeID else { return "\(changeCount):" }
+      return "unic-image-write:\(writeID):\(changeCount)"
+    }
   }
 
   struct Metadata: Equatable {

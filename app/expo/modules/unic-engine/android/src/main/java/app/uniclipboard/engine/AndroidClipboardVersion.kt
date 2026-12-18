@@ -33,7 +33,17 @@ internal fun androidClipboardVersion(clip: ClipData?): String? {
       field(item.intent?.toUri(0))
     }
   }
-  return "$timestamp:${clip.itemCount}:${sha256Hex(fields.toByteArray(Charsets.UTF_8))}"
+  val version = "$timestamp:${clip.itemCount}:${sha256Hex(fields.toByteArray(Charsets.UTF_8))}"
+  val marker = clip.description.extras?.getString(CLIPBOARD_WRITE_ID)
+  return if (marker != null && marker.length == 36 && runCatching { UUID.fromString(marker) }.isSuccess) {
+    "$version:$marker"
+  } else version
+}
+
+internal fun imageCopyId(version: String): String {
+  val generation = sha256Hex(version.toByteArray(Charsets.UTF_8))
+  val marker = version.substringAfterLast(':')
+  return if (marker.length == 36) "unic-image-write:$marker:$generation" else "android-image:$generation"
 }
 
 internal fun ClipData.markClipboardWrite(): String {

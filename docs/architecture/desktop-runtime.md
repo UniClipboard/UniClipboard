@@ -334,6 +334,7 @@ before clearing.
 Desktop owns the save dialog and publishes the destination file after the
 service confirms a complete stream. Clearing invalidates the current view and
 reloads the service snapshot. See the [local audit API](../contracts/local-audit-contract.md#local-audit-log).
+The audit view distinguishes a verified clipboard echo from a host block before content access. A blocked echo has no history item or delivery operation.
 
 The **Performance** view reads live and retained samples from `unicd`.
 Its summary, background, trend, and ranking sections share an 18-unit horizontal

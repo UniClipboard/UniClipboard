@@ -26,10 +26,11 @@ type State struct {
 // The admitted position includes pending and failed captures. A read-back
 // advances it without creating an observation to replay.
 type observations struct {
-	epoch    string
-	sequence uint64
-	baseline snapshot
-	latest   *Record
+	epoch      string
+	sequence   uint64
+	baseline   snapshot
+	imageWrite *imageWrite
+	latest     *Record
 }
 
 func (s *observations) Checkpoint() (string, uint64) { return s.epoch, s.sequence }
@@ -151,7 +152,7 @@ func unchanged(o api.Observation, next, baseline snapshot) bool {
 // Supersession cancels directory work even if replacement admission fails.
 // A join changes only the sequence and replay identity, never cancellation
 // ownership. All other changes publish after submission admission succeeds.
-func (s *State) Admit(o api.Observation, key string, start func(*Record) *fault.Error) (Admission, *fault.Error) {
+func (s *State) Admit(o api.Observation, key string, imageEcho, explicitImage bool, start func(*Record) *fault.Error) (Admission, *fault.Error) {
 	next := snapshot{key: key, copyID: o.CopyID}
 	prev := s.pending()
 	supersedes := prev != nil && !next.matches(prev.pending)
@@ -176,8 +177,11 @@ func (s *State) Admit(o api.Observation, key string, start func(*Record) *fault.
 		s.sequence, prev.params = o.Sequence, observationIdentity(o)
 		a.Record = prev
 		return a, nil
-	case !supersedes && unchanged(o, next, s.baseline):
+	case !explicitImage && !supersedes && unchanged(o, next, s.baseline):
 		disposition, next = api.DispUnchanged, s.baseline
+	case imageEcho:
+		disposition, a.Diagnostic = api.DispEcho, "loop_prevented"
+		next.peerEcho = true
 	case o.LeaseID == "":
 		disposition = api.DispEmpty
 	}
@@ -191,6 +195,9 @@ func (s *State) Admit(o api.Observation, key string, start func(*Record) *fault.
 	} else {
 		s.baseline, r.result.Disposition = next, disposition
 		close(r.done)
+	}
+	if !imageEcho && disposition != api.DispUnchanged {
+		s.imageWrite = nil
 	}
 	if s.active != nil && (disposition == api.DispEmpty || disposition == "") {
 		s.active.changed = true

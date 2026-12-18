@@ -422,6 +422,37 @@ func scenarioQuickPanel(t *testing.T) {
 		}
 		record("delete-selection")
 	})
+	// Browsing must not invoke either clipboard apply path, including after
+	// delayed preview work completes or the panel reopens.
+	t.Run("image-echo-browse-only", func(t *testing.T) {
+		p, tt, clipboard := create(t)
+		defer tt.Close()
+		for cycle := range 3 {
+			if cycle > 0 {
+				click(tt, "重新唤起")
+				waitFixtureView(t, tt, func() bool { return p.visible && len(p.rows) > 0 })
+			}
+			tt.Type("/图片")
+			tt.Key(0, ui.KeyTab)
+			tt.Advance(310 * time.Millisecond)
+			waitFixtureView(t, tt, func() bool { return p.kind == "图片" && len(p.rows) >= 10 })
+			top := p.gridTop
+			tt.Scroll(ui.Point{X: 180, Y: 150}, 0, 30)
+			tt.Advance(550 * time.Millisecond)
+			if p.gridTop == top {
+				t.Fatal("image grid did not scroll")
+			}
+			proof.Capture(t, tt)
+			tt.Key(0, ui.KeyEscape)
+			tt.Advance(310 * time.Millisecond)
+			tt.Key(0, ui.KeyEscape)
+			tt.Advance(600 * time.Millisecond)
+			if id, _ := fixtureClipboardResult(clipboard); id != "" || p.visible || p.live.system.Busy {
+				t.Fatalf("browse cycle %d applied a row or did not close", cycle+1)
+			}
+		}
+		record("image-echo-browse-only")
+	})
 	t.Run("grid-scroll-and-satellite-image", func(t *testing.T) {
 		p, tt, clipboard := create(t)
 		tt.Key(0, ui.KeyTab)

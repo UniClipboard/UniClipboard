@@ -36,7 +36,18 @@ When you paste ordinary synced files in Finder or File Explorer, they keep their
 
 On macOS and iOS, Unic writes received or restored history content to the system clipboard for pasting on the current device. The iOS keyboard extension follows the same rule. Apple Universal Clipboard excludes these writes. Ordinary copies in other apps can still use Handoff.
 
-On all platforms, Unic compares automatic clipboard captures with content recently received from paired devices. A match follows the local history rules and skips automatic sending. If you copy the same content again just after receiving it, it may stay on this device. To send it again, use **Send to** from history.
+For content such as text, Unic checks for a match with content recently received from paired devices. A match follows the local history rules and skips automatic sending.
+
+### Copying the same image again
+
+On supported systems, Unic adds a local marker when it writes an image to the clipboard. If the clipboard reports the same image with the current marker, Unic can recognize its own write and skip both a new history entry and a return send. This can also work when an app presents the image as a single image file.
+
+When another app rewrites the clipboard, two things can happen.
+
+- **The image appears twice.** If the app removes the marker, Unic may treat the rewrite as a new copy, add another history entry and send the image again.
+- **Copying the image again does not trigger sync.** If the app preserves the current marker and the image is unchanged, Unic may skip your copy unless the system tells Unic that you initiated it.
+
+To resend the image, select the original image in history, choose **Send to** and select the destination device.
 
 ## Catch up after reconnecting
 

@@ -183,6 +183,13 @@ func readX11Clipboard() (clip.Snapshot, error) {
 			out.Parts = append(out.Parts, *image)
 		}
 	}
+	if out.ImageCandidate() {
+		if target := c.atom(writeMarkerFormat); offered[target] {
+			if data, err := c.readLimited(target, 8, clip.WriteMarkerSize); err == nil && len(data) == clip.WriteMarkerSize {
+				out.WriteMarker = string(data)
+			}
+		}
+	}
 	if owner != selectionOwner(c.conn) {
 		return clip.Snapshot{}, errors.New("X11 clipboard changed during read")
 	}
@@ -319,6 +326,9 @@ func writeX11Clipboard(s clip.Snapshot) error {
 				return &imagecapture.Error{Code: imagecapture.Unsupported}
 			}
 		}
+	}
+	if s.WriteMarker != "" {
+		add(c.atom(writeMarkerFormat), []byte(s.WriteMarker))
 	}
 	data[targets] = offered
 	err = xproto.SetSelectionOwnerChecked(c.conn, c.window, c.selection, xproto.TimeCurrentTime).Check()

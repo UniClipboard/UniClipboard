@@ -3,6 +3,7 @@ package clipboardintegration
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"errors"
 	"log/slog"
 	"path/filepath"
@@ -130,7 +131,7 @@ func (c *Clipboard) rebase(ctx context.Context, snap clip.Snapshot, lease engine
 func (c *Clipboard) rebaseWith(ctx context.Context, snap clip.Snapshot, lease engineapi.LeaseID, observe func(context.Context, engineapi.Observation) (engineapi.ObservationResult, error)) error {
 	c.diag.start("baseline")
 	epoch := "e-" + randID()
-	_, err := observe(ctx, engineapi.Observation{Epoch: epoch, Sequence: 1, Mode: engineapi.ObserveBaseline, LeaseID: lease, CopyID: c.copyID(snap)})
+	_, err := observe(ctx, engineapi.Observation{Epoch: epoch, Sequence: 1, Mode: engineapi.ObserveBaseline, LeaseID: lease, CopyID: c.observationID(snap)})
 	if err != nil {
 		c.diag.result("baseline", "failed", err)
 		c.epoch = ""
@@ -171,6 +172,19 @@ func (c *Clipboard) observeCaptureBlock(ctx context.Context, copyID, marker stri
 	}); ok {
 		_, _ = recorder.RecordCaptureBlock(ctx, engineapi.CaptureBlockReport{OSMarker: marker})
 	}
+}
+
+// Keep the native generation unmodified for conditional writes.
+func (c *Clipboard) observationID(s clip.Snapshot) string {
+	if !s.ImageCandidate() {
+		return c.copyID(s)
+	}
+	// A Wayland selection generation also distinguishes a fresh image copy,
+	// even though it does not support conditional clipboard writes.
+	if len(s.WriteMarker) == clip.WriteMarkerSize {
+		return clip.ImageWritePrefix + s.WriteMarker + ":" + s.CopyID
+	}
+	return s.CopyID
 }
 
 func (c *Clipboard) copyID(s clip.Snapshot) string {
@@ -267,7 +281,7 @@ func (c *Clipboard) observeSnapshotLocked(ctx context.Context, s clip.Snapshot) 
 			}
 		}
 	}
-	if !changed && copyID == "" && len(s.FileImagePNG) == 0 && !localOnly {
+	if !changed && c.observationID(s) == "" && len(s.FileImagePNG) == 0 && !localOnly {
 		c.diag.result("observe", "unchanged", nil)
 		c.seenCopyID = s.CopyID
 		return
@@ -284,7 +298,7 @@ func (c *Clipboard) observeSnapshotLocked(ctx context.Context, s clip.Snapshot) 
 	c.diag.start("observe")
 	res, err := c.e.ObserveClipboard(ctx, engineapi.Observation{
 		Epoch: c.epoch, Sequence: c.seq, Mode: engineapi.ObserveChange, LeaseID: lease,
-		CopyID: copyID, LocalOnly: localOnly,
+		CopyID: c.observationID(s), LocalOnly: localOnly,
 	})
 	if err == nil {
 		c.diag.result("observe", string(res.Disposition), nil)
@@ -463,6 +477,9 @@ func (c *Clipboard) writeTicket(ctx context.Context, tk engineapi.ApplyTicket, t
 		}
 		return "", false
 	}
+	if snap.ImageCandidate() {
+		snap.WriteMarker = rand.Text()[:clip.WriteMarkerSize]
+	}
 	written, writeErr := writeBoard(c.board, snap, expected)
 	if writeErr != nil && written == "" {
 		c.diag.result("apply", "failed", writeErr)
@@ -500,6 +517,9 @@ func (c *Clipboard) writeTicket(ctx context.Context, tk engineapi.ApplyTicket, t
 		defer c.release(tk.LeaseID)
 	}
 	c.release(old)
+	if snap.WriteMarker != back.WriteMarker {
+		back.WriteMarker = ""
+	}
 	base, err := c.importSnap(ctx, back)
 	if err != nil {
 		reason = "baseline_import_failed"
@@ -510,7 +530,7 @@ func (c *Clipboard) writeTicket(ctx context.Context, tk engineapi.ApplyTicket, t
 	c.seq++
 	err = c.e.ReportApplyResult(ctx, engineapi.ApplyResult{
 		Token: tk.Token, Outcome: engineapi.ApplyOutcomeApplied, BaselineLeaseID: base,
-		Epoch: c.epoch, Sequence: c.seq, CopyID: c.copyID(back),
+		Epoch: c.epoch, Sequence: c.seq, CopyID: c.observationID(back),
 	})
 	c.release(base)
 	if err != nil {

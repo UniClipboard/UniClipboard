@@ -137,9 +137,11 @@ Prototype DNS-SD publication, browsing, resolution and withdrawal on a private s
 
 Give each link separate cancellable discovery and advertisement operations. An open pairing window permits both. With authorized peers keep a low-frequency paired-only announcement and answer PTR queries even when browsing is paused. Run a browser on demand at startup, after network replacement or after bounded recent-listener recovery fails. Stop browsing when all required peers are connected. Back off unanswered queries. Keep ordinary source TTLs and learned listeners separate. Retire both operations when the link loses permission. Do not enable production discovery or change UI.
 
-- [ ] Verify no traffic without eligibility, pairing deadline, independent cancellation in both directions, query response while browse is stopped, source withdrawal, restart and generation cleanup.
-- [ ] Keep a Mac peer advertising while its browser is off. Shut down and boot the paired iOS simulator. Restore identity and grants only. With an empty link and no Tailcat or endpoint injection, rediscover via mDNS, verify fresh paired readiness and exchange one byte-verified clip and receipt per direction.
-- [ ] Publish runner, build checksums, timings, initial failures and limits. Separate isolated multicast from native app permissions and physical network reachability.
+- [x] Verify no traffic without eligibility, pairing deadline, independent cancellation in both directions, query response while browse is stopped, source withdrawal, restart and generation cleanup.
+- [x] Keep a Mac peer advertising while its browser is off. Shut down and boot the paired iOS simulator. Restore identity and grants only. With an empty link and no Tailcat or endpoint injection, rediscover via mDNS, verify fresh paired readiness and exchange one byte-verified clip and receipt per direction.
+- [x] Publish runner, build checksums, timings, initial failures and limits. Separate isolated multicast from native app permissions and physical network reachability.
+
+[Simulator evidence and reproduction](0058-phase-4-isolated-evidence.md#independent-mdns-lifetimes-and-simulator-reboot)
 
 ### 4.3 — Pair from the nearby view
 

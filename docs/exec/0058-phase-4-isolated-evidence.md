@@ -258,3 +258,67 @@ procedure above with `SIMCTL_CHILD_UNIC_RECENT_LONG_E2E=1`.
 UNIC_LAN_E2E=1 UNIC_RECENT_LONG_E2E=1 go test -race -count=1 -v -timeout 200s \
   ./engine/internal/transport/lan -run '^TestLANRecentEndToEnd$'
 ```
+
+## Independent mDNS lifetimes and simulator reboot
+
+Phase 4.2a ran on macbook with an iPhone 17 Pro simulator (iOS 26.5,
+arm64) and a separate macOS process. The [runner](../../engine/internal/transport/lan/testdata/mdns-restart-ios.sh)
+builds both binaries from the same checkout. The [fixture](../../engine/internal/transport/lan/mdns_restart_e2e_test.go)
+uses two temporary profiles and real UDP multicast on the isolated loopback
+interface (TTL zero). Identity and clip data use TCP on a private local
+interface. No user clipboard, UI, external resolver or Tailcat plugin is
+involved. The simulator shares the Mac network stack. This does not prove
+physical Wi-Fi multicast, Android NSD, native app permissions, automatic
+launch after reboot or production send scheduling.
+
+1. Keep the Mac listener running with advertising only. Start a browse-only
+   client in the simulator. Use mDNS to select the pairing instance. Check
+   the fixture public keys, approve both grants and send in both directions.
+2. Close the session, switch the Mac to paired-only advertising and remove
+   both test public-key comparison files. Confirm simulator shutdown with
+   `simctl`. Boot it again with the host process still running.
+3. Launch a fresh client with the same profile. Verify one saved grant, no
+   recent endpoint and an empty discovery table. Resolve the anonymous
+   listener by mDNS, require paired recognition and bilateral readiness.
+   Stop browsing before sending. Check that the host retained its announcement
+   instance and never populated a browse table.
+4. Require one remote receipt and one byte-verified 1 KiB history commit on
+   each side in each round. Do not pass an address or an instance to the client.
+
+Source `2fa7fe7d0e19df642d2a1910468f5bd274d6d8c8`.
+
+| Client process | Discovery through readiness | Commits | Remote receipts |
+|---|---:|---:|---:|
+| First contact and approvals | 45.871 ms | 2 | 2 |
+| Paired after simulator reboot | 26.454 ms | 2 | 2 |
+
+Each duration is one client observation and excludes simulator boot and binary
+startup. Counts cover both peers. The simulator binary SHA-256 was
+`02e2b221d5846780a8de5ed3f2b479cddc9ffed0c8b296b604f400325bad29ad`.
+The macOS binary SHA-256 was
+`8340bb8972e401019eaa5cc58a05e38763f20ff2148a5b341490470e0492d2df`.
+
+The baseline at `31cfe3d35` lacked independent advertising. The first remote
+attempt selected the first listener without checking its address family.
+Advertising stopped before pairing and the client timed out after 35 seconds.
+The instrumented run confirmed IPv6 first on both sides. Selecting the
+first eligible IPv4 listener for this IPv4 adapter restored discovery.
+The corrected simulator run reached paired readiness in 21.606 ms after
+reboot. The final run additionally required the paired advertisement to
+start before shutdown and remain the same through reconnection.
+
+The local multicast lifecycle check covered no eligible operation, pairing
+expiry, browse cancellation with continued query responses, advertiser
+withdrawal and replacement while browsing, and network generation retirement.
+The race-enabled local suite also covered staggered discovery, identity
+proofs, replay rejection, source coexistence and independent recent listeners.
+
+Use a reserved Mac with a shutdown simulator and an isolated checkout.
+The script leaves the simulator shut down. Keep only its result and build
+digests. It removes the temporary identities and databases.
+
+```sh
+UC_MDNS_SIMULATOR_ID="$SIMULATOR_UDID" bash engine/internal/transport/lan/testdata/mdns-restart-ios.sh
+UNIC_MDNS_E2E=1 go test -race -count=1 -v ./engine/internal/transport/lan/discovery \
+  -run '^TestLAN(Advertisement|MDNSLifecycle)EndToEnd$'
+```

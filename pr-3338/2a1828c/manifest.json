@@ -1,0 +1,521 @@
+{
+  "generatedAt": "2026-12-18T03:23:43Z",
+  "source": "fallback (llm-error)",
+  "model": "deterministic",
+  "coverage": "supported",
+  "summary": "检测到 100 个桌面端 UI 文件变更，已编排 6 组定向预览场景。",
+  "changedFiles": [
+    "app/desktop/README.md",
+    "app/desktop/build/main.go",
+    "app/desktop/cmd/unic-desktop/audit_actions.go",
+    "app/desktop/cmd/unic-desktop/automation_views_e2e.go",
+    "app/desktop/cmd/unic-desktop/backup_actions.go",
+    "app/desktop/cmd/unic-desktop/bench_probe_helper.go",
+    "app/desktop/cmd/unic-desktop/bench_probe_views.go",
+    "app/desktop/cmd/unic-desktop/cleanup_gui.go",
+    "app/desktop/cmd/unic-desktop/cli_install_actions.go",
+    "app/desktop/cmd/unic-desktop/cli_install_actions_e2e.go",
+    "app/desktop/cmd/unic-desktop/cue_entry.go",
+    "app/desktop/cmd/unic-desktop/diagnostics_actions.go",
+    "app/desktop/cmd/unic-desktop/gui.go",
+    "app/desktop/cmd/unic-desktop/helper.go",
+    "app/desktop/cmd/unic-desktop/helper_exec.go",
+    "app/desktop/cmd/unic-desktop/helper_exec_unix.go",
+    "app/desktop/cmd/unic-desktop/helper_exec_windows.go",
+    "app/desktop/cmd/unic-desktop/helper_local.go",
+    "app/desktop/cmd/unic-desktop/history_gui.go",
+    "app/desktop/cmd/unic-desktop/launch_intent_darwin.go",
+    "app/desktop/cmd/unic-desktop/main.go",
+    "app/desktop/cmd/unic-desktop/notification_actions.go",
+    "app/desktop/cmd/unic-desktop/panel_lifetime.go",
+    "app/desktop/cmd/unic-desktop/preparing_view.go",
+    "app/desktop/cmd/unic-desktop/roles_fixture_e2e.go",
+    "app/desktop/cmd/unic-desktop/roles_native.go",
+    "app/desktop/cmd/unic-desktop/roles_panel.go",
+    "app/desktop/cmd/unic-desktop/roles_views_e2e.go",
+    "app/desktop/cmd/unic-desktop/session_gui.go",
+    "app/desktop/cmd/unic-desktop/shortcut_permissions.go",
+    "app/desktop/cmd/unic-desktop/stack_entry.go",
+    "app/desktop/cmd/unic-desktop/startup_gui.go",
+    "app/desktop/cmd/unic-desktop/startup_telemetry.go",
+    "app/desktop/cmd/unic-desktop/storage_actions.go",
+    "app/desktop/cmd/unic-desktop/update_owner.go",
+    "app/desktop/cmd/unic-desktop/update_window.go",
+    "app/desktop/cmd/unic-desktop/update_window_other.go",
+    "app/desktop/cmd/unic-desktop/update_window_windows.go",
+    "app/desktop/cmd/unic-desktop/updates_ipc_test.go",
+    "app/desktop/cmd/unic-helper/bench_probe.go",
+    "app/desktop/cmd/unic-helper/main.go",
+    "app/desktop/e2e/CASES.md",
+    "app/desktop/e2e/acceptance_boundary_test.go",
+    "app/desktop/e2e/cases/production-boundary.txtar",
+    "app/desktop/e2e/run.py",
+    "app/desktop/internal/cue/controller_test.go",
+    "app/desktop/internal/cue/icons.go",
+    "app/desktop/internal/cue/receive.go",
+    "app/desktop/internal/cue/view.go",
+    "app/desktop/internal/cue/window.go",
+    "app/desktop/internal/cuehelper/actions_test.go",
+    "app/desktop/internal/cuehelper/coordinator.go",
+    "app/desktop/internal/cuehelper/opener.go",
+    "app/desktop/internal/cuehelper/opener_reveal_unix.go",
+    "app/desktop/internal/cuehelper/opener_reveal_unix_test.go",
+    "app/desktop/internal/cuehelper/opener_reveal_windows.go",
+    "app/desktop/internal/cuehelper/receive.go",
+    "app/desktop/internal/desktophost/automation_e2e.go",
+    "app/desktop/internal/desktophost/bench_probe.go",
+    "app/desktop/internal/desktophost/clipboard.go",
+    "app/desktop/internal/desktophost/helper_env.go",
+    "app/desktop/internal/desktophost/icon_windows_amd64.syso",
+    "app/desktop/internal/desktophost/icon_windows_arm64.syso",
+    "app/desktop/internal/desktophost/login.go",
+    "app/desktop/internal/desktophost/native.go",
+    "app/desktop/internal/desktophost/panel.go",
+    "app/desktop/internal/desktophost/process_name.go",
+    "app/desktop/internal/desktophost/process_name_linux.go",
+    "app/desktop/internal/desktophost/process_name_linux_test.go",
+    "app/desktop/internal/desktophost/process_name_other.go",
+    "app/desktop/internal/desktophost/process_name_test.go",
+    "app/desktop/internal/desktophost/roles.go",
+    "app/desktop/internal/desktophost/startup.go",
+    "app/desktop/internal/desktophost/status.go",
+    "app/desktop/internal/desktophost/updates.go",
+    "app/desktop/internal/desktopprocess/images.go",
+    "app/desktop/internal/desktopprocess/images_split.go",
+    "app/desktop/internal/desktopprocess/process.go",
+    "app/desktop/internal/desktopui/export_action.go",
+    "app/desktop/internal/desktopui/grid_drawer_test.go",
+    "app/desktop/internal/desktopui/history.go",
+    "app/desktop/internal/desktopui/live.go",
+    "app/desktop/internal/desktopui/quick_panel_window.go",
+    "app/desktop/internal/desktopui/settings_shortcuts.go",
+    "app/desktop/internal/desktopui/settings_wayland_shortcuts_test.go",
+    "app/desktop/internal/display/display.go",
+    "app/desktop/internal/display/runtime_linux.go",
+    "app/desktop/internal/display/runtime_other.go",
+    "app/desktop/internal/helper/global_shortcuts.go",
+    "app/desktop/internal/helper/global_shortcuts_test.go",
+    "app/desktop/internal/helper/helper_login.go",
+    "app/desktop/internal/helper/restart_ipc_test.go",
+    "app/desktop/internal/helper/roles.go",
+    "app/desktop/internal/helper/roles_fixture_e2e.go",
+    "app/desktop/internal/helper/roles_native.go",
+    "app/desktop/internal/helper/run.go",
+    "app/desktop/internal/helper/shortcut_portal_linux.go",
+    "app/desktop/internal/helper/shortcut_portal_linux_test.go",
+    "app/desktop/internal/helper/shortcut_portal_other.go",
+    "app/desktop/internal/helper/shortcuts_native.go",
+    "app/desktop/internal/helper/startup_telemetry.go",
+    "app/desktop/internal/helper/supervise_test.go",
+    "app/desktop/internal/helper/system.go",
+    "app/desktop/internal/helper/system_test.go",
+    "app/desktop/internal/helper/update_owner.go",
+    "app/desktop/internal/helper/updates_ipc_test.go",
+    "app/desktop/internal/helper/updates_roles.go",
+    "app/desktop/internal/helper/wake_darwin.go",
+    "app/desktop/internal/helper/wake_other.go",
+    "app/desktop/internal/windowchrome/chrome.go",
+    "app/desktop/internal/windowchrome/display.go",
+    "app/desktop/internal/windowchrome/linux_native_linux.go",
+    "app/desktop/internal/windowchrome/linux_native_other.go",
+    "app/desktop/internal/windowchrome/session.go",
+    "app/desktop/internal/windowchrome/session_test.go",
+    "app/desktop/internal/windowchrome/wayland_backdrop_linux.go",
+    "app/desktop/prototype/helper/FAILURES.md",
+    "app/desktop/prototype/helper/README.md",
+    "app/desktop/prototype/helper/build_darwin.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "动作提示",
+      "reason": "检测到对应浮窗实现变更"
+    },
+    {
+      "surface": "接收进度提示",
+      "reason": "检测到对应浮窗实现变更"
+    },
+    {
+      "surface": "悬浮 Stack 控制条",
+      "reason": "检测到对应浮窗实现变更"
+    },
+    {
+      "surface": "悬浮 Stack 光标卡片",
+      "reason": "检测到对应浮窗实现变更"
+    },
+    {
+      "surface": "审计日志工作区",
+      "reason": "检测到 audit 视图或详情组件变更"
+    },
+    {
+      "surface": "Quick Panel",
+      "reason": "检测到快捷面板视图或交互变更"
+    },
+    {
+      "surface": "设置页",
+      "reason": "检测到设置页面变更"
+    },
+    {
+      "surface": "剪贴板历史主窗口",
+      "reason": "检测到桌面端主界面或通用组件变更"
+    }
+  ],
+  "reviewHints": [
+    "检查受影响页面的布局间距、文字截断与信息层级",
+    "观察点击交互后的选中态与局部刷新是否顺滑无闪烁"
+  ],
+  "scenarios": [
+    {
+      "id": "history-light",
+      "title": "剪贴板历史浏览与详情预览（浅色）",
+      "page": "history",
+      "theme": "light",
+      "width": 1180,
+      "height": 740,
+      "pixelScale": 2,
+      "durationSec": 12.499408629,
+      "mp4": "history-light.mp4",
+      "gif": "history-light.gif",
+      "screenshots": [
+        {
+          "file": "history-light-01-step-1.png",
+          "name": "step-1",
+          "caption": "记录当前浅色历史列表与详情预览的初始排版。",
+          "width": 2360,
+          "height": 1480
+        },
+        {
+          "file": "history-light-02-step-5.png",
+          "name": "step-5",
+          "caption": "检查文本筛选后的列表排版和详情区域状态。",
+          "width": 2360,
+          "height": 1480
+        }
+      ],
+      "steps": [
+        {
+          "action": "screenshot",
+          "caption": "记录当前浅色历史列表与详情预览的初始排版。",
+          "target": "history-light-01-step-1.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到另一条历史记录，观察选中状态与右侧详情变化。",
+          "target": "HTTP 超时与链路追踪中间件",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "再切换一条链接记录，检查不同内容类型的预览排版。",
+          "target": "UniClipboard 设计系统文档",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "筛选文本标签，观察列表内容与筛选反馈。",
+          "target": "文本, 25",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查文本筛选后的列表排版和详情区域状态。",
+          "target": "history-light-02-step-5.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到图片标签，检查筛选结果及空闲或选中状态反馈。",
+          "target": "图片, 1",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "cue-light",
+      "title": "动作提示",
+      "page": "cue",
+      "theme": "light",
+      "width": 1200,
+      "height": 760,
+      "pixelScale": 2,
+      "durationSec": 3.324472967,
+      "mp4": "cue-light.mp4",
+      "gif": "cue-light.gif",
+      "screenshots": [
+        {
+          "file": "cue-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录动作胶囊的初始外观。",
+          "width": 1036,
+          "height": 200
+        },
+        {
+          "file": "cue-light-02-step-6.png",
+          "name": "step-6",
+          "caption": "记录悬停检查后的动作胶囊状态。",
+          "width": 1036,
+          "height": 200
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看动作提示浮窗及其当前布局。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录动作胶囊的初始外观。",
+          "target": "cue-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停主动作，检查反馈效果。",
+          "target": "打开链接",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停次动作，检查反馈效果。",
+          "target": "生成二维码",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停关闭按钮，检查反馈效果。",
+          "target": "关闭",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录悬停检查后的动作胶囊状态。",
+          "target": "cue-light-02-step-6.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "receive-cue-light",
+      "title": "接收进度提示",
+      "page": "receive-cue",
+      "theme": "light",
+      "width": 1200,
+      "height": 760,
+      "pixelScale": 2,
+      "durationSec": 1.383921553,
+      "mp4": "receive-cue-light.mp4",
+      "gif": "receive-cue-light.gif",
+      "screenshots": [
+        {
+          "file": "receive-cue-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "截图记录当前接收进度与设备信息。",
+          "width": 934,
+          "height": 200
+        },
+        {
+          "file": "receive-cue-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "截图记录取消按钮及其提示状态。",
+          "width": 934,
+          "height": 200
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察接收提示中的文件数量、来源设备和当前进度。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录当前接收进度与设备信息。",
+          "target": "receive-cue-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录取消按钮及其提示状态。",
+          "target": "receive-cue-light-02-step-4.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "stack-light",
+      "title": "悬浮 Stack 控制条",
+      "page": "stack",
+      "theme": "light",
+      "width": 1200,
+      "height": 760,
+      "pixelScale": 2,
+      "durationSec": 2.943853551,
+      "mp4": "stack-light.mp4",
+      "gif": "stack-light.gif",
+      "screenshots": [
+        {
+          "file": "stack-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "截图记录切换前的序号与预览信息。",
+          "width": 1208,
+          "height": 248
+        },
+        {
+          "file": "stack-light-02-step-5.png",
+          "name": "step-5",
+          "caption": "截图记录切换后的显示结果。",
+          "width": 1208,
+          "height": 248
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察当前 Stack 控制条及显示的序号和内容提示。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录切换前的序号与预览信息。",
+          "target": "stack-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击“下一张”切换当前条目。",
+          "target": "下一张",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察切换后的序号和预览内容是否更新。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录切换后的显示结果。",
+          "target": "stack-light-02-step-5.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "stack-cursor-light",
+      "title": "悬浮 Stack 光标卡片",
+      "page": "stack-cursor",
+      "theme": "light",
+      "width": 1200,
+      "height": 760,
+      "pixelScale": 2,
+      "durationSec": 2.161621195,
+      "mp4": "stack-cursor-light.mp4",
+      "gif": "stack-cursor-light.gif",
+      "screenshots": [
+        {
+          "file": "stack-cursor-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "截图记录卡片、当前项和猫咪的位置。",
+          "width": 612,
+          "height": 340
+        },
+        {
+          "file": "stack-cursor-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "再次截图留存当前卡片状态。",
+          "width": 612,
+          "height": 340
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察悬浮 Stack 卡片的整体布局与堆叠状态。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录卡片、当前项和猫咪的位置。",
+          "target": "stack-cursor-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "核对当前项与下一张提示文字的显示。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "再次截图留存当前卡片状态。",
+          "target": "stack-cursor-light-02-step-4.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "audit-light",
+      "title": "审计日志与传输路径详情（浅色）",
+      "page": "audit",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 11.053323871,
+      "mp4": "audit-light.mp4",
+      "gif": "audit-light.gif",
+      "screenshots": [
+        {
+          "file": "audit-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录当前审计详情与传输路径的初始画面。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "audit-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "检查该记录的时间线与传输目标状态。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看当前选中记录及其阶段证据时间线。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录当前审计详情与传输路径的初始画面。",
+          "target": "audit-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到 418 KB 的远端接收记录，查看其传输路径详情。",
+          "target": "收到远端内容 · 418.0 KB",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查该记录的时间线与传输目标状态。",
+          "target": "audit-light-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到 264 B 的远端接收记录，比较其传输路径。",
+          "target": "收到远端内容 · 264 B",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "查看 18.6 MB 记录的阶段时间线与传输状态。",
+          "target": "收到远端内容 · 18.6 MB",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

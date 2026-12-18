@@ -3,6 +3,7 @@ package lan
 import (
 	"bytes"
 	"context"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"sync"
@@ -20,10 +21,11 @@ import (
 
 type approvalPeer struct {
 	fixturePeer
-	service  *devices.Service
-	key      *identity.Identity
-	endpoint *landirect.PeerEndpoint
-	guard    sync.Mutex
+	service    *devices.Service
+	key        *identity.Identity
+	endpoint   *landirect.PeerEndpoint
+	guard      sync.Mutex
+	advertised netip.AddrPort
 }
 
 func startApprovalPeer(t *testing.T, path string) *approvalPeer {
@@ -76,11 +78,34 @@ func TestLANApprovedSessionEndToEnd(t *testing.T) {
 		t.Skip("requires a private LAN interface")
 	}
 	homeA, homeB := t.TempDir(), t.TempDir()
-	for _, stage := range []string{"first", "restart", "regrant"} {
+	stages := []string{"first", "restart", "regrant"}
+	change := os.Getenv("UNIC_MDNS_CHANGE_IP") == "1"
+	if change {
+		stages = []string{"first", "forward", "restart", "regrant"}
+	}
+	var previous [2]netip.AddrPort
+	var certs [2]string
+	for _, stage := range stages {
+		cold := stage == "restart" || stage == "forward"
 		if !t.Run(stage, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
 			a, b := startApprovalPeer(t, homeA), startApprovalPeer(t, homeB)
+			if change {
+				for i, p := range []*approvalPeer{a, b} {
+					for _, raw := range p.endpoint.Addrs() {
+						addr := netip.MustParseAddrPort(raw)
+						if addr.Addr().Is4() && addr.Addr() != previous[i].Addr() {
+							p.advertised = addr
+							break
+						}
+					}
+					if !p.advertised.IsValid() || certs[i] == p.endpoint.Fingerprint() {
+						t.Fatal("requires two distinct local IPv4 listeners and fresh certificates")
+					}
+					previous[i], certs[i] = p.advertised, p.endpoint.Fingerprint()
+				}
+			}
 			if stage == "restart" {
 				a, b = b, a
 			}
@@ -106,7 +131,7 @@ func TestLANApprovedSessionEndToEnd(t *testing.T) {
 				if stage == "first" {
 					return landirect.PeerAccess{PairUntil: time.Now().Add(time.Minute)}
 				}
-				if stage == "restart" {
+				if cold {
 					local := a
 					if p == a {
 						local = b
@@ -121,7 +146,7 @@ func TestLANApprovedSessionEndToEnd(t *testing.T) {
 			}
 			ready := func(p *approvalPeer, c *landirect.PeerConn, dial bool) setup {
 				var r setup
-				if stage == "restart" {
+				if cold {
 					r.session, r.err = p.service.LANReady(c, dial)
 				} else {
 					r.session, r.err = p.service.NegotiateLAN(ctx, c, dial)
@@ -136,7 +161,7 @@ func TestLANApprovedSessionEndToEnd(t *testing.T) {
 			then := time.Now()
 			c := discoverFixture(ctx, t, a, b, access(b))
 			go func() { outbound <- ready(a, c, true) }()
-			if stage != "restart" {
+			if !cold {
 				a.approveLAN(ctx, t)
 				b.approveLAN(ctx, t)
 			}
@@ -177,6 +202,9 @@ func TestLANApprovedSessionEndToEnd(t *testing.T) {
 				if e != nil || len(row.Parts) != 1 || !bytes.Equal(row.Parts[0].Inline, src.data) || receiver.commits.Load() != 1 {
 					t.Fatal("wrong payload or duplicate")
 				}
+			}
+			if change && cold {
+				t.Log("cold=true ip_changes=2 new_certs=2 approvals=0 commits=2 receipts=2")
 			}
 			if stage == "restart" {
 				old, err := a.db.InstanceBinding(a.remote, store.LANInstance)

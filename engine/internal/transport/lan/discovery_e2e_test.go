@@ -129,6 +129,9 @@ func discoverFixture(ctx context.Context, t *testing.T, a, b *approvalPeer, acce
 
 func mdnsFixtureEndpoint(t *testing.T, p *approvalPeer) netip.AddrPort {
 	t.Helper()
+	if p.advertised.IsValid() {
+		return p.advertised
+	}
 	// The isolated multicast adapter requires IPv4. Listener enumeration
 	// follows the OS and may start with an IPv6 ULA.
 	listeners := p.endpoint.Addrs()

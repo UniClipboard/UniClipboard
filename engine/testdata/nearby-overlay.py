@@ -69,7 +69,15 @@ if "package" not in sys.argv:
 else:
     instrument("engine/internal/delivery/peer_send.go", [
         ('"io"', '"io"\n "os"'),
-        ('link := b.s.Nearby.Current(peer, d.nearby)', '''if os.Getenv("UNIC_NEARBY_FAULT")=="queued" {
+        ('link := b.s.Nearby.Current(peer, d.nearby)', '''if mode:=os.Getenv("UNIC_NEARBY_FAULT"); mode=="revoked" || mode=="replaced" {
+            dir:=os.Getenv("UNIC_NEARBY_GATE")
+            if dir=="" || os.Mkdir(dir+"/queued",0700)!=nil {panic("missing private gate")}
+            for ctx.Err()==nil {
+                if _,err:=os.Stat(dir+"/resume");err==nil{break}
+                time.Sleep(10*time.Millisecond)
+            }
+        }
+        if os.Getenv("UNIC_NEARBY_FAULT")=="queued" {
             println("fixture_preoffer_loss")
             b.s.Nearby.Stop(peer)
         }

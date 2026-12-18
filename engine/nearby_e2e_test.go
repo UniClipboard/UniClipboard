@@ -349,7 +349,9 @@ func runNearbySide(t *testing.T, dir, role, initiator string, routes *nearbyRout
 		}
 		exchange("idle", "1")
 	}
-	unconfirmed := os.Getenv("UNIC_NEARBY_FAULT") == "unconfirmed"
+	mode := os.Getenv("UNIC_NEARBY_FAULT")
+	unconfirmed := mode == "unconfirmed"
+	revoked := routes != nil && mode == "revoked"
 	sendText := func(text string, sequence uint64) {
 		h, err := e.ImportContent(ctx, api.ContentInput{Representations: []api.RepresentationInput{{
 			MIME: engine.MimeText, Size: int64(len(text)), Reader: strings.NewReader(text),
@@ -360,6 +362,41 @@ func runNearbySide(t *testing.T, dir, role, initiator string, routes *nearbyRout
 		check("copy", err)
 		if send.Disposition != api.DispSubmitted || send.HistoryID == "" {
 			t.Fatalf("copy disposition=%s", send.Disposition)
+		}
+		if routes != nil && (revoked || mode == "replaced") {
+			dir := os.Getenv("UNIC_NEARBY_GATE")
+			if !filepath.IsAbs(dir) {
+				t.Fatal("missing private gate directory")
+			}
+			wait("queued before offer", func() bool { _, err := os.Stat(filepath.Join(dir, "queued")); return err == nil })
+			if revoked {
+				current, err := e.GetDevice(ctx, id)
+				check("read grant", err)
+				removed := false
+				for _, binding := range current.Bindings {
+					if binding.InstanceID == api.LANInstance {
+						check("revoke", e.RemoveBinding(ctx, api.BindingRequest{ID: binding.ID, ExpectedRevision: binding.Revision}))
+						removed = true
+					}
+				}
+				if !removed {
+					t.Fatal("missing LAN grant")
+				}
+			} else {
+				fixture := any(e).(interface {
+					DropNearbyForTest(string, bool) func() bool
+				})
+				fresh := fixture.DropNearbyForTest(id, true)
+				if fresh == nil {
+					t.Fatal("no session before replacement")
+				}
+				wait("replacement before offer", fresh)
+			}
+			check("resume dispatch", os.Mkdir(filepath.Join(dir, "resume"), 0o700))
+			defer func() {
+				check("clear queued", os.Remove(filepath.Join(dir, "queued")))
+				check("clear resume", os.Remove(filepath.Join(dir, "resume")))
+			}()
 		}
 		wait("LAN history receipt", func() bool {
 			op, err := e.GetOperation(ctx, send.OperationID)
@@ -374,6 +411,12 @@ func runNearbySide(t *testing.T, dir, role, initiator string, routes *nearbyRout
 				return false
 			}
 			target := item.SyncTargets[0]
+			if revoked {
+				if target.State == api.TargetSent || target.TransportRoute == api.RouteP2P || target.TransportRoute == api.RouteRelay {
+					t.Fatal("escaped revoked grant")
+				}
+				return op.Outcome == api.OutcomeFailed && target.TargetID == id && target.State == api.TargetFailed
+			}
 			if !unconfirmed && op.Outcome != api.OutcomeSuccess {
 				t.Fatalf("send outcome=%s route=%s code=%s", op.Outcome, target.TransportRoute, target.ErrorCode)
 			}
@@ -418,7 +461,19 @@ func runNearbySide(t *testing.T, dir, role, initiator string, routes *nearbyRout
 		}
 		check("report apply", e.ReportApplyResult(ctx, api.ApplyResult{Token: ticket.Token, Outcome: api.ApplyOutcomeApplied, BaselineLeaseID: ticket.LeaseID, Epoch: role, Sequence: sequence}))
 	}
-	mode := os.Getenv("UNIC_NEARBY_FAULT")
+	if revoked {
+		if role == initiator {
+			sendText("revoked fixture", 2)
+		}
+		exchange("revoked", "1")
+		rows, err := e.ListReceived(ctx)
+		check("revoked receipts", err)
+		if len(rows) != 0 {
+			t.Fatal("receipt after revocation")
+		}
+		t.Log("queued_revocation=true deliveries=0")
+		return
+	}
 	if os.Getenv("UNIC_NEARBY_CONCURRENT") == "1" || mode == "image" || mode == "midbody" {
 		const text = "nearby concurrent text"
 		if role == initiator {

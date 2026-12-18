@@ -213,9 +213,16 @@ async function runFlow() {
   let failure = "SOURCE_CHECK_FAILED";
   receipt.status = "FAIL";
   try {
-    const { commit, worktreeSha256 } = sourceIdentity();
-    receipt.source = commit;
-    receipt.worktreeSha256 = worktreeSha256;
+    const frozenHead = process.env.UNIC_E2E_SOURCE_HEAD;
+    if (name === "e2e/ios-sync-latency/send.mjs" && frozenHead !== undefined && !existsSync(join(repo, ".git"))) {
+      // The real controller hashes and rechecks the snapshot. Never probe a parent checkout.
+      if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(frozenHead)) throw new Error("Invalid frozen revision");
+      receipt.source = frozenHead;
+    } else {
+      const { commit, worktreeSha256 } = sourceIdentity();
+      receipt.source = commit;
+      receipt.worktreeSha256 = worktreeSha256;
+    }
     receipt.sha256 = hash(file);
     receipt.lockSha256 = hash(join(root, "bun.lock"));
 

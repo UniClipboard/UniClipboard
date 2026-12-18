@@ -32,7 +32,9 @@ in the snapshot's `e2e/mobile` directory before simulator preflight. Bun needs
 access to the locked packages through its cache or the registry. The controller
 passes the frozen revision to the Python driver and its Node subprocesses
 through `UNIC_E2E_SOURCE_HEAD`. The Python manifest uses the same revision
-via `--source-head`.
+via `--source-head`. The iOS send flow uses the supplied revision inside the
+Git-free snapshot. Its receipt omits the Git worktree digest. The controller
+records and rechecks the frozen file hashes instead.
 
 `doctor` checks the tools, bundled Shell, and booted devices without installing
 or launching the App. `run` installs the configured App and verifies the installed

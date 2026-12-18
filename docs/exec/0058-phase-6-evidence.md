@@ -65,3 +65,23 @@ After negotiation, the two pairing initiators each ran text, image, ordinary fil
 | Engine-wide permits, race detector | `fe038f943ea301a9d7b08918a8c78b39697ffa219f625127027fa8188ee937ec` | 9.41 s | Same 20 exchanges |
 
 The first policy run took 95.58 s and passed 26 cases per sender, including explicit history sends, receiver restrictions, automatic directory policy and 0 B, 64 B and 100 MiB limits. Its binary SHA-256 was `69590acc557d04adeaed93809ef8a0a2771b3dbdfb5f4daaddc3830ef5365a94`. Set `UNIC_NEARBY_POLICY_E2E=1 UNIC_NEARBY_POLICY_LARGE=1`, add `engine/nearby_policy_e2e_test.go` to the build above and select `^TestNearbyFilePolicyEndToEnd$` with `-test.timeout=45m`. To check listener withdrawal, generate the existing overlay with `python3 engine/testdata/nearby-overlay.py "$out"`, build the two original files with `-overlay="$out/overlay.json"` and set `UNIC_NEARBY_STOP_LISTENERS=1`. Use `UNIC_NEARBY_RESTART=1` for the cold reopen run.
+
+## 6.4 and 6.5.1 — Size, data path and interruption controls
+
+For the two standalone Engines, add `engine/nearby_sizes_e2e_test.go` to the initial build. Use `UNIC_NEARBY_SIZES=all`, `-test.run '^TestNearbySizesEndToEnd$'`, `-test.artifacts` and `-test.timeout=45m`. Use fresh directories for artifacts. The initial run with binary `868f51f329fc0b6c93340758e57d88cc9ed3a96f526ea8d2069597c1bab5c81a` passed in 241.16 s. It included two pairing initiators and both directions. The mixed batch included zero bytes, 1 KiB and the three sizes around 4 MiB. The other groups covered 100 MiB plus one byte, 1 GiB, 4 GiB plus one byte and two colliding trees with 2,050 files. Each largest file used 1,025 chunk requests. The post-receipt duplicate window was one second. Peak concurrency instrumentation was added after this first build.
+
+Build the [data fault overlay](../../engine/testdata/nearby-data-faults.py) in a fresh empty directory. It instruments the test HTTP endpoints only. Use the same sandbox and the following extra inputs.
+
+```sh
+python3 -B engine/testdata/nearby-data-faults.py "$out"
+go test -c -overlay="$out/overlay.json" -o "$out/peers" ./engine/nearby_e2e_test.go ./engine/nearby_files_e2e_test.go ./engine/nearby_data_e2e_test.go
+sandbox-exec -p "$policy" "$out/peers" -test.v -test.count=1 -test.timeout=6m -test.parallel=2 -test.artifacts -test.outputdir="$out" -test.run '^TestNearbyDataFaultsEndToEnd$'
+```
+
+The first instrumented run (`159fd46c0782e80d3d8b4c5e3517b09ac5164ba61411e2bdcf7e8e12766bb246`, 60.76 s) exercised 16 cases in each direction with the Mac role initiating pairing. It covered receiver dial, forced reverse, both unavailable, mutual pin failures, expiry, wrong token and wrong transfer ID in forward and reverse. The 45,000,000-byte interruption cases reused the same control and credentials on the first reconnect. A second interruption returned failure without publication or commit.
+
+| Data interruption | Bytes revalidated and reused | Bytes retransmitted after one interruption |
+| --- | ---: | ---: |
+| 10% | 4,194,304 | 305,696 |
+| 50% | 20,971,520 | 1,528,480 |
+| 99% | 41,943,040 | 2,606,960 |

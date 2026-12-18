@@ -224,7 +224,11 @@ func TestTailcatReconnectListenerProcess(t *testing.T) {
 				}
 			}()
 		}
-		_, _ = io.Copy(c, c)
-		_ = c.Close()
+		// Closing the dialer's stack can leave an old stream waiting for
+		// EOF. Keep accepting redials until the fixture process exits.
+		go func() {
+			_, _ = io.Copy(c, c)
+			_ = c.Close()
+		}()
 	}
 }

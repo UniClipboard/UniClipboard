@@ -474,3 +474,65 @@ First failures and corrections are retained below.
   the interface index and SQLite FTS5. Read the index from the authorized
   interface snapshot and use the repository mobile build tag. Standalone
   transport passed. The app installation failure remains open.
+
+## Desktop and Mobile checkpoint
+
+At `8da25981ffcef53042432abefaae6fe375b70358`, **19 of 28** phase 4
+criteria have evidence in their stated environments. Nine remain open.
+The [phase 3 prerequisite](https://github.com/UniClipboard/UniClipboard/issues/3317)
+remains open too. Keep [phase 4](https://github.com/UniClipboard/UniClipboard/issues/3318)
+open until the remaining checks pass.
+
+### Simulator rerun
+
+The [reboot runner](../../engine/internal/transport/lan/testdata/mdns-restart-ios.sh)
+ran on MacBook with an iPhone 17 Pro simulator running iOS 26.5. The resource
+selector initially required a booted simulator. The runner needs a shutdown
+device, so the rerun reserved the host and checked the simulator state before
+boot. The runner returned the simulator to shutdown.
+
+| Simulator action | Client readiness | Mac commits / receipts | Simulator commits / receipts |
+|---|---:|---:|---:|
+| Initiate first contact via mDNS | 13.052 ms | 1 / 1 | 1 / 1 |
+| Initiate recognition after shutdown and boot | 24.567 ms | 1 / 1 | 1 / 1 |
+
+Both sessions verified the received bytes. The Mac remained the advertiser
+throughout. The fixture supplies consent. Neither the opposite initiation
+direction nor approval in either application was exercised in this run.
+
+SHA-256 from the isolated runner
+
+```text
+2a9aa55968667a6866084b49dbf887373776e0a47b267f18183c8653de4e9e93  client.test
+e66247843b5425edc9a594d3bc369e6b22661f52054220ee51464a44a97552ce  host.test
+f4c9e18dc65d960ebb31b2cc9db15ca1f9082875c59aba21c0e64714b882b0b1  result.log
+```
+
+### Product coverage
+
+Run from the repository root on macOS.
+
+```sh
+UNIC_MDNS_E2E=1 UNIC_LAN_E2E=1 go test -race -count=1 -v ./engine/internal/transport/lan/discovery \
+  -run '^TestLAN(Advertisement|MDNSLifecycle|MDNSFamilies|ObservationMatrix|ListenerRecovery)EndToEnd$'
+go test -count=1 -v ./app/desktop/internal/desktopui -run 'Test(PairingNearby|LanApproval)'
+(cd app/expo && npm run verify)
+```
+
+All five discovery tests passed with race detection. All three Desktop tests
+passed with synthetic UI state. The Expo verifier passed all ten checks,
+including both bundles. Its report marks native UI as **NOT RUN**.
+
+Desktop has no live source for the nearby rows. Expo populates peers only in
+demo mode. The normal selection handler enters the connecting state without
+dialing. The authenticated duplex sender has only test callers. To verify
+both initiation directions, repeat with fresh profiles for each initiator.
+Open both windows, select the live row, compare fingerprints, approve on
+both devices, then send once each way and check one commit and one receipt
+per send. Preserve the existing approval and route boundaries.
+
+| Remaining criteria | Evidence required |
+|---|---|
+| 4.3.1–4 | Real application pairing in both directions, ambiguous and retired selections, denial and expiry, existing-device upgrades and invitation regressions. |
+| 4.6.1–3 | OS permission changes, suspension and network transitions, matching Desktop and Mobile approval and cancellation captures. Android app installation remains blocked as recorded above. |
+| 4.7.1–2 | Per-host native receipts and matched resource measurements including mobile power. |

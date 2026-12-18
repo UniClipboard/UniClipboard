@@ -167,6 +167,8 @@ The independent production smoke measurement `./bench run sync.local --quick --j
 
 ## 4.4a — Reconnect after losing the last socket
 
+Historical run at `288584d27`. See [bidirectional listener learning](#44a--bidirectional-listener-learning) for the current behavior.
+
 On 2026-12-18, the macbook runner built an arm64 iOS Simulator executable
 with Go 1.27.4 and the iPhoneSimulator 27.2 SDK. An iPhone 17 Pro running
 iOS 26.5 hosted two isolated Engine profiles in one process. Each had its
@@ -212,3 +214,47 @@ Only the previous dialer learned a listener. Each reversed run established
 its own prior outbound connection. This does not prove cross-host reachability,
 Android multicast support, cold-start recovery or production send scheduling.
 The last item belongs to #3319.
+
+## 4.4a — Bidirectional listener learning
+
+This run supersedes the outbound-only 120-second policy above. The new
+[scenario](../../engine/internal/transport/lan/recent_e2e_test.go) uses two
+isolated Engine profiles with distinct keys, databases and live TCP listeners
+in one arm64 iOS Simulator process on macbook (iPhone 17 Pro, iOS 26.5,
+iPhoneSimulator SDK 27.2, Go 1.27.4). No app clipboard, network firewall,
+mDNS source, Tailcat plugin, relay or real account was used. The first
+check on `976c326fb` failed to compile because the acceptor had no link
+attachment operation. The first simulator build passed in 121.82 seconds.
+Strict lint then required extracting a composite literal into a local variable.
+
+For source `f070937f249d7bf4dd43a0ad702ad49d93000574`, supply one temporary
+listener to A, pair A to B once, withdraw the only external source and close
+both multiplexers. After 121 seconds, verify both private entries and exactly
+one accepted connection. Reconnect B to A first. Close that connection.
+Reconnect A to B. Require distinct paired transcripts throughout. On each
+replacement session, exchange 1 KiB per direction, check every byte in the
+destination history and count one commit and remote receipt per direction.
+
+| Idle interval | B initiates | A initiates | Commits / receipts |
+|---|---:|---:|---:|
+| Immediate | 30.631 ms | 8.499 ms | 4 / 4 |
+| 121 seconds | 9.450 ms | 4.126 ms | 4 / 4 |
+
+Readiness includes lookup, connect, identity verification and grant confirmation.
+Each duration is one observation. The simulator binary SHA-256 was
+`6a228035364e45af3d7a120973196f7cd73b50546c3418b5a3702febe99c5a1e`.
+
+Separate scenarios rejected a changed authorization revision, revoked binding,
+retired link, missing entry and modified port. Closing the destination
+listener caused one failed request and retained the private entry. The
+ordinary mDNS advertisement test still observed withdrawal and label rotation.
+These checks cover the isolated transport. Reachability across hosts, Android
+network behavior, process restart and production scheduling remain separate.
+
+Run in a private test environment. For iOS Simulator use the same build
+procedure above with `SIMCTL_CHILD_UNIC_RECENT_LONG_E2E=1`.
+
+```sh
+UNIC_LAN_E2E=1 UNIC_RECENT_LONG_E2E=1 go test -race -count=1 -v -timeout 200s \
+  ./engine/internal/transport/lan -run '^TestLANRecentEndToEnd$'
+```

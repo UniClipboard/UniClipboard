@@ -68,11 +68,12 @@ Adding mDNS to that cache would leave the parent process, trust and stream depen
 | Discovery sources | Publish and withdraw expiring endpoint hints. A source cannot create a device, grant access, dispatch content or supply a trusted pin. |
 | Engine delivery and receive services | Evaluate policy, schedule one target per device, issue short-lived grants and commit results. Hosts own OS permissions, approval UI, clipboard access and receive destinations. |
 
-Use a private discovery interface with start, stop and a stream of upserts and withdrawals. Each observation carries a source-local handle, interface and network generation, literal endpoint, expiry and optional expected peer ID and protocol hint. Engine bounds lifetimes, candidate counts, pending handshakes and retries. Ignore stale callbacks. Collapse identical endpoints within an interface generation while retaining each source's expiry. Removing one source leaves other observations intact.
+Use a private discovery interface with start, stop and a stream of upserts and withdrawals. Each external observation carries a source-local handle, interface and network generation, literal endpoint, expiry and optional expected peer ID and protocol hint. Engine bounds lifetimes, candidate counts, pending handshakes and retries. Ignore stale callbacks. Collapse identical endpoints within an interface generation while retaining each source's expiry. Removing one source leaves other observations intact.
 
 - **mDNS/DNS-SD** browses and advertises a versioned service on eligible interfaces. Use a rotating opaque instance name and minimal protocol metadata. Omit stable device identifiers, device names, tickets, fingerprints and content. Resolve locally. Show unknown instances only in a user-initiated pairing view. A user selection starts identity verification.
 - **Tailcat** may carry scoped invitations and contribute hints from an already authorized, negotiated session. Bind its hint to the expected device. Do not start Tailcat for LAN. A WAN disconnect may leave a hint until expiry. Disabling the source or removing its binding withdraws its hints. Neither event invalidates an independently authenticated LAN connection.
-- Further sources use the same private interface. No public plugin RPC extension is required for these two sources. With no source or reachable hint, report LAN unavailable for new connections. Never infer reachability from a device record.
+- **Recent listeners** are internal to the selected link. They do not require an active browser or an external TTL. A learned port gives the opposite direction a candidate to try. Only a successful authenticated connection establishes reachability.
+- Further external sources use the same private interface. No public plugin RPC extension is required. With no source or reachable hint, report LAN unavailable for new connections. Never infer reachability from a device record.
 
 ## Pairing and endpoint authentication
 

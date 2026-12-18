@@ -154,9 +154,11 @@ Review the paired-only protocol before implementing it. Document key provenance,
 
 Exchange only the active local listener port inside authenticated bilateral readiness. Bind the port to the role, grant and fresh transcript. Combine it only with the observed socket IP on that interface. Never copy an incoming ephemeral port or accept an advertised IP. Keep one private, volatile listener per authorized peer per link generation. Replace on new admission. Normal traffic needs no periodic refresh. External source expiry and withdrawal do not retire this entry. Keep temporary connection failures eligible for a later bounded attempt. Discard failed peer proofs or invalid grants. No background retry loop, persistence or pairing fallback. Phase 5 owns production scheduling.
 
-- [ ] Establish A → B once. Withdraw the only bootstrap hint and close both sockets. With mDNS and Tailcat absent, wait over 120 seconds. Let B reconnect first, close that socket and let A reconnect. Require fresh proofs, two byte-verified commits and two receipts on each connection without re-pairing or address injection.
-- [ ] Reject a missing hint, changed grant, invalid listener proof and retired network. Keep a temporarily unreachable listener without retrying in a loop. Keep ordinary discovery TTLs unchanged.
-- [ ] Record simulator build, revision, timings, first failures and limits. Distinguish same-generation recovery from cold start.
+- [x] Establish A → B once. Withdraw the only bootstrap hint and close both sockets. With mDNS and Tailcat absent, wait over 120 seconds. Let B reconnect first, close that socket and let A reconnect. Require fresh proofs, two byte-verified commits and two receipts on each connection without re-pairing or address injection.
+- [x] Reject a missing hint, changed grant, invalid listener proof and retired network. Keep a temporarily unreachable listener without retrying in a loop. Keep ordinary discovery TTLs unchanged.
+- [x] Record simulator build, revision, timings, first failures and limits. Distinguish same-generation recovery from cold start.
+
+[Simulator evidence and reproduction](0058-phase-4-isolated-evidence.md#44a--bidirectional-listener-learning)
 
 ### 4.5 — Add optional Tailcat hints
 

@@ -32,7 +32,7 @@ func (s *Service) ServeNearby(ctx context.Context, session *devices.LANSession, 
 			scheduler:            NewScheduler[relaySharedBatch](s.rt.AdmitWorkers, &s.rt.Workers),
 		}
 	}
-	link, err := s.nearby.Start(ctx, session, s.lanBackend)
+	link, err := s.nearby.Start(ctx, session, s.lanBackend, s.ident.DeviceID())
 	s.rt.Unlock()
 	if err != nil {
 		return err

@@ -1,6 +1,7 @@
 package lan
 
 import (
+	"bytes"
 	"context"
 	"maps"
 	"sync"
@@ -11,8 +12,9 @@ import (
 // Sessions owns authenticated sockets for one Engine. Device projections can
 // hold the runtime lock. Never wait for workers or call Delivery under mu.
 type Sessions struct {
-	mu     sync.Mutex
-	active map[string]*Approved
+	mu       sync.Mutex
+	active   map[string]*Approved
+	retiring map[*Approved]struct{}
 }
 
 func (s *Sessions) Connected(peer string) bool {
@@ -31,6 +33,11 @@ func (s *Sessions) Snapshot() map[string]*Approved {
 func (s *Sessions) Stop(peer string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	for link := range s.retiring {
+		if peer == "" || link.Peer() == peer {
+			link.Cancel()
+		}
+	}
 	for id, link := range s.active {
 		if peer == "" || peer == id {
 			delete(s.active, id)
@@ -42,6 +49,9 @@ func (s *Sessions) Stop(peer string) {
 func (s *Sessions) StopFiles() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	for link := range s.retiring {
+		link.StopFiles()
+	}
 	for _, link := range s.active {
 		link.StopFiles()
 	}
@@ -49,19 +59,28 @@ func (s *Sessions) StopFiles() {
 
 // Start registers the connection under the caller's runtime admission lock.
 // Serve must run after the caller releases that lock.
-func (s *Sessions) Start(ctx context.Context, session approvedSession, receiver clipReceiver) (*Approved, error) {
+func (s *Sessions) Start(ctx context.Context, session approvedSession, receiver clipReceiver, self string) (*Approved, error) {
 	d, err := startApproved(ctx, session, receiver)
 	if err != nil {
 		return nil, err
 	}
-	link := &Approved{d}
+	raw, incoming := session.Socket()
+	link := &Approved{duplex: d, preferred: (self < d.peer) != incoming, transcript: raw.Transcript}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.active == nil {
 		s.active = make(map[string]*Approved)
 	}
 	if old := s.active[link.Peer()]; old != nil {
-		old.Cancel()
+		switch {
+		case old.Binding() != link.Binding() || old.generation.ctx.Err() != nil || old.mux.IsClosed():
+			old.Cancel()
+		case old.precedes(link):
+			s.retire(link)
+			return link, nil
+		default:
+			s.retire(old)
+		}
 	}
 	s.active[link.Peer()] = link
 	return link, nil
@@ -71,6 +90,7 @@ func (s *Sessions) Serve(ctx context.Context, link *Approved, ready func()) erro
 	defer link.Stop()
 	defer func() {
 		s.mu.Lock()
+		delete(s.retiring, link)
 		if s.active[link.Peer()] == link {
 			delete(s.active, link.Peer())
 		}
@@ -84,4 +104,31 @@ func (s *Sessions) Serve(ctx context.Context, link *Approved, ready func()) erro
 	}
 	<-link.Done()
 	return ctx.Err()
+}
+
+// The signed transcript includes both challenges and the TLS exporter. It is
+// identical at both ends, even when two dials have the same initiator.
+func (a *Approved) precedes(b *Approved) bool {
+	if a.preferred != b.preferred {
+		return a.preferred
+	}
+	return bytes.Compare(a.transcript[:], b.transcript[:]) < 0
+}
+
+// Fence new streams under the same lock used by attach. Already admitted
+// streams keep their credentials and remain subject to immediate revocation.
+func (s *Sessions) retire(link *Approved) {
+	r := link.rt
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.listener = nil
+	if len(r.conns) == 0 {
+		link.Cancel()
+		return
+	}
+	if s.retiring == nil {
+		s.retiring = make(map[*Approved]struct{})
+	}
+	s.retiring[link] = struct{}{}
+	r.drained = link.Cancel
 }

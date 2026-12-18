@@ -68,7 +68,11 @@ func (d *duplex) stopApproved() {
 }
 
 // Approved carries ordinary clipboard streams on a single proven socket.
-type Approved struct{ *duplex }
+type Approved struct {
+	*duplex
+	preferred  bool
+	transcript [32]byte
+}
 
 func (a *Approved) Peer() string          { return a.peer }
 func (a *Approved) Binding() Binding      { return a.credential.Binding }

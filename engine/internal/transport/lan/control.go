@@ -92,6 +92,9 @@ func (c *Conn) release() {
 	c.close()
 	c.owner.mu.Lock()
 	delete(c.owner.conns, c)
+	if len(c.owner.conns) == 0 && c.owner.drained != nil {
+		c.owner.drained()
+	}
 	c.owner.mu.Unlock()
 }
 

@@ -111,6 +111,7 @@ type connections struct {
 	listener   *Listener
 	candidates map[string]candidate
 	conns      map[*Conn]struct{}
+	drained    context.CancelFunc // Finish retiring a duplicate session after its last stream.
 }
 
 func New(bridge Bridge, peers Peers, receiver Receiver, admit Admit, workers *sync.WaitGroup) *Transport {

@@ -127,6 +127,26 @@ func discoverFixture(ctx context.Context, t *testing.T, a, b *approvalPeer, acce
 	return c
 }
 
+func mdnsFixtureEndpoint(t *testing.T, p *approvalPeer) netip.AddrPort {
+	t.Helper()
+	// The isolated multicast adapter requires IPv4. Listener enumeration
+	// follows the OS and may start with an IPv6 ULA.
+	listeners := p.endpoint.Addrs()
+	var addr netip.AddrPort
+	for _, raw := range listeners {
+		a := netip.MustParseAddrPort(raw)
+		if a.Addr().Is4() {
+			addr = a
+			break
+		}
+	}
+	t.Logf("first_ipv4=%t selected_ipv4=%t", netip.MustParseAddrPort(listeners[0]).Addr().Is4(), addr.IsValid())
+	if !addr.IsValid() {
+		t.Fatal("no eligible IPv4 listener")
+	}
+	return addr
+}
+
 func browseFixture(ctx context.Context, t *testing.T, a, b *approvalPeer, access landirect.PeerAccess) *landirect.PeerConn {
 	t.Helper()
 	interfaces, err := net.Interfaces()
@@ -146,14 +166,17 @@ func browseFixture(ctx context.Context, t *testing.T, a, b *approvalPeer, access
 	run, stop := context.WithCancel(ctx)
 	defer stop()
 	start := func(p *approvalPeer) (*discovery.Link, *discovery.MDNS) {
-		addr := netip.MustParseAddrPort(p.endpoint.Addrs()[0])
+		addr := mdnsFixtureEndpoint(t, p)
 		l := discovery.New(ctx, netip.PrefixFrom(addr.Addr(), addr.Addr().BitLen()))
 		m := &discovery.MDNS{Interface: loop, Endpoint: addr, PairUntil: access.PairUntil, Authorized: len(access.Trusted)+len(access.Recognize) > 0}
-		done := make(chan error, 1)
+		done := make(chan error, 2)
+		go func() { done <- l.Advertise(run, m) }()
 		go func() { done <- l.Run(run, m) }()
 		t.Cleanup(func() {
-			if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
-				t.Error("source stopped unexpectedly")
+			for range 2 {
+				if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
+					t.Error("source stopped unexpectedly")
+				}
 			}
 		})
 		return l, m

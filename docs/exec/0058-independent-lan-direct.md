@@ -133,6 +133,14 @@ Prototype DNS-SD publication, browsing, resolution and withdrawal on a private s
 - [ ] Capture registration, refresh, rotation and withdrawal. Inspect PTR, SRV, TXT, A and AAAA, including synthesized host names. No stable application identity, human device name, ticket, fingerprint or content appears. Document unavoidable network metadata. Reject implementations that expose stable identity.
 - [ ] Closing the pairing window with no authorized peers stops browsing and advertising. Restarting or rotating an instance leaves no stale dial or duplicate target. Record the adapter choice and measured idle cost.
 
+### 4.2a — Independent browsing and advertising
+
+Give each link separate cancellable discovery and advertisement operations. An open pairing window permits both. With authorized peers keep a low-frequency paired-only announcement and answer PTR queries even when browsing is paused. Run a browser on demand at startup, after network replacement or after bounded recent-listener recovery fails. Stop browsing when all required peers are connected. Back off unanswered queries. Keep ordinary source TTLs and learned listeners separate. Retire both operations when the link loses permission. Do not enable production discovery or change UI.
+
+- [ ] Verify no traffic without eligibility, pairing deadline, independent cancellation in both directions, query response while browse is stopped, source withdrawal, restart and generation cleanup.
+- [ ] Keep a Mac peer advertising while its browser is off. Shut down and boot the paired iOS simulator. Restore identity and grants only. With an empty link and no Tailcat or endpoint injection, rediscover via mDNS, verify fresh paired readiness and exchange one byte-verified clip and receipt per direction.
+- [ ] Publish runner, build checksums, timings, initial failures and limits. Separate isolated multicast from native app permissions and physical network reachability.
+
 ### 4.3 — Pair from the nearby view
 
 Replace the test-only preselected address and key with actual discovery and user selection. Use the phase 3 proof, request, scoped decisions and readiness checks. Show the same temporary numeric label on the advertising device and its nearby row on the other device. Select by live instance, never by digits. Keep the six-digit invitation flow separate.
@@ -204,6 +212,13 @@ Use the phase 4 reconnect operation for the selected authorized device after the
 - [ ] Prefer an existing healthy session. Otherwise include one bounded recent-listener attempt in the LAN setup budget even with mDNS and Tailcat unavailable. Coalesce concurrent work by device and endpoint.
 - [ ] Verify a real scheduled send in each direction, one commit and receipt, no duplicate route and no relay on success. Test no eligible hint, failed listener, changed network and revoked permission. Continue with fresh discovery or independently permitted fallback only where policy allows.
 - [ ] Verify cancellation, retry identity and telemetry. Never disclose an endpoint or treat a recent address as proof of ownership.
+
+### Integration with #3318 — Discovery demand
+
+Drive the independent discovery operations from link, session, permission and pairing state. No eligible peer and no pairing window means no work. Keep low-frequency advertising for authorized peers while local browsing is paused. Browse at startup and after a network change for unresolved peers. Prefer a healthy session, then a bounded recent-listener attempt, before resuming discovery on disconnect. Pairing keeps browsing active. Coalesce demand across devices and stop it when all required peers are reachable. Respect foreground restrictions and cancel both operations on permission loss or link retirement.
+
+- [ ] Verify scheduled sends after a real cold restart without Tailcat or injected endpoints. Require one commit and receipt per direction. Check no duplicate schedules or fallback on success.
+- [ ] Measure idle traffic, query backoff, cancellation and restart on supported hosts. Confirm native browser stop, announcement continuity and fresh network generations.
 
 ## Phase 6 — Complete files, native acceptance and cutover
 

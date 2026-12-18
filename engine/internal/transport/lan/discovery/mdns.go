@@ -15,12 +15,13 @@ import (
 // MDNS is the isolated desktop IPv4 multicast adapter. The host chooses the
 // permitted interface and cancels the source on loss of permission.
 type MDNS struct {
-	Interface  *net.Interface
-	Endpoint   netip.AddrPort
-	PairUntil  time.Time
-	Authorized bool
-	mu         sync.Mutex
-	current    announcement
+	Interface   *net.Interface
+	Endpoint    netip.AddrPort
+	PairUntil   time.Time
+	Authorized  bool
+	mu          sync.Mutex
+	current     announcement
+	advertising bool
 }
 
 func (m *MDNS) Instance() string {
@@ -36,12 +37,48 @@ func (m *MDNS) rotate(pair bool) announcement {
 	return m.current
 }
 
-func (m *MDNS) Run(ctx context.Context, publish func(Event)) error {
-	if m.Interface == nil || !m.Endpoint.Addr().Is4() || m.Endpoint.Port() == 0 {
+// Advertise owns a responder independently of the optional browser.
+// Keep answering queries when the last local browse request is canceled.
+func (l *Link) Advertise(parent context.Context, m *MDNS) error {
+	if parent.Err() != nil {
+		return parent.Err()
+	}
+	if m.Endpoint.Addr() != l.prefix.Addr() || !m.Endpoint.Addr().Is4() || m.Endpoint.Port() == 0 {
 		return net.ErrClosed
+	}
+	m.mu.Lock()
+	if m.advertising {
+		m.mu.Unlock()
+		return net.ErrClosed
+	}
+	m.advertising = true
+	m.mu.Unlock()
+	defer func() { m.mu.Lock(); m.advertising = false; m.mu.Unlock() }()
+	ctx, cancel := context.WithCancel(l.ctx)
+	stop := context.AfterFunc(parent, cancel)
+	defer stop()
+	defer cancel()
+	return m.run(ctx, nil)
+}
+
+// Run is a browse-only Source. A host requests it via Link.Run for the
+// lifetime of pairing or unresolved peers. It needs no local listener.
+func (m *MDNS) Run(ctx context.Context, publish func(Event)) error {
+	if publish == nil {
+		return net.ErrClosed
+	}
+	return m.run(ctx, publish)
+}
+
+func (m *MDNS) run(ctx context.Context, publish func(Event)) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
 	}
 	if !m.Authorized && !time.Now().Before(m.PairUntil) {
 		return nil
+	}
+	if m.Interface == nil {
+		return net.ErrClosed
 	}
 	group := &net.UDPAddr{IP: net.IPv4(224, 0, 0, 251), Port: 5353}
 	socket, err := net.ListenMulticastUDP("udp4", m.Interface, group)
@@ -73,18 +110,50 @@ func (m *MDNS) Run(ctx context.Context, publish func(Event)) error {
 		_, err := socket.WriteToUDP(buf, group)
 		return err
 	}
-	query := dnsmessage.Message{Questions: []dnsmessage.Question{{Name: dnsmessage.MustNewName(service), Type: dnsmessage.TypePTR, Class: dnsmessage.ClassINET}}}
-	buf, err := query.Pack()
-	if err != nil {
-		return err
-	}
-	if err := send(buf); err != nil {
-		return err
+	if publish == nil {
+		return m.respond(ctx, pc, send)
 	}
 	return m.browse(ctx, pc, send, publish)
 }
 
 func (m *MDNS) browse(ctx context.Context, pc *ipv4.PacketConn, send func([]byte) error, publish func(Event)) error {
+	query := dnsmessage.Message{Questions: []dnsmessage.Question{{Name: dnsmessage.MustNewName(service), Type: dnsmessage.TypePTR, Class: dnsmessage.ClassINET}}}
+	buf, err := query.Pack()
+	if err != nil {
+		return err
+	}
+	var packet [1500]byte
+	var next time.Time
+	delay := time.Second
+	for ctx.Err() == nil {
+		now := time.Now()
+		if !m.Authorized && !now.Before(m.PairUntil) {
+			return nil
+		}
+		if !now.Before(next) {
+			if err := send(buf); err != nil {
+				return err
+			}
+			next = now.Add(delay)
+			delay = min(2*delay, time.Minute)
+			if !m.Authorized && m.PairUntil.Before(next) {
+				next = m.PairUntil
+			}
+		}
+		if err := pc.SetReadDeadline(next); err != nil {
+			return err
+		}
+		if ctx.Err() != nil {
+			break
+		}
+		if _, err := m.receive(pc, packet[:], publish); err != nil {
+			return err
+		}
+	}
+	return ctx.Err()
+}
+
+func (m *MDNS) respond(ctx context.Context, pc *ipv4.PacketConn, send func([]byte) error) error {
 	a := m.rotate(time.Now().Before(m.PairUntil))
 	announce := func(ttl uint32) error {
 		buf, err := a.packet(ttl)
@@ -126,7 +195,7 @@ func (m *MDNS) browse(ctx context.Context, pc *ipv4.PacketConn, send func([]byte
 		if ctx.Err() != nil {
 			break
 		}
-		query, err := m.receive(pc, packet[:], a.instance, publish)
+		query, err := m.receive(pc, packet[:], nil)
 		if err != nil {
 			return err
 		}
@@ -149,7 +218,7 @@ func asksForService(msg *dnsmessage.Message) bool {
 	return false
 }
 
-func (m *MDNS) receive(pc *ipv4.PacketConn, packet []byte, own string, publish func(Event)) (bool, error) {
+func (m *MDNS) receive(pc *ipv4.PacketConn, packet []byte, publish func(Event)) (bool, error) {
 	n, info, src, err := pc.ReadFrom(packet)
 	if err != nil {
 		var timeout net.Error
@@ -163,10 +232,12 @@ func (m *MDNS) receive(pc *ipv4.PacketConn, packet []byte, own string, publish f
 	}
 	var msg dnsmessage.Message
 	if msg.Unpack(packet[:n]) == nil {
-		if e, ok := readBundle(&msg, own); ok {
+		if publish == nil {
+			return asksForService(&msg), nil
+		}
+		if e, ok := readBundle(&msg, m.Instance()); ok && (e.Withdraw || e.Address != m.Endpoint) {
 			publish(e)
 		}
-		return asksForService(&msg), nil
 	}
 	return false, nil
 }

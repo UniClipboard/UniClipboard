@@ -43,7 +43,7 @@ func TestLANAdvertisementEndToEnd(t *testing.T) {
 	endpoint := netip.MustParseAddrPort("192.0.2.1:42318")
 	source := &MDNS{Interface: loop, Endpoint: endpoint, Authorized: true, PairUntil: time.Now().Add(2 * time.Second)}
 	done := make(chan error, 1)
-	go func() { done <- source.Run(ctx, func(Event) {}) }()
+	go func() { done <- New(ctx, netip.PrefixFrom(endpoint.Addr(), 32)).Advertise(ctx, source) }()
 	if socket.SetReadDeadline(time.Now().Add(5*time.Second)) != nil {
 		t.Fatal("cannot bound observation")
 	}
@@ -124,4 +124,108 @@ func TestLANAdvertisementEndToEnd(t *testing.T) {
 		t.Fatal("retained instance")
 	}
 	t.Logf("loopback=true announcements=2 withdrawals=2 refreshes=%d response_bytes=%d host_rotated=true instance_rotated=true pairing_closed=true", refreshes, size)
+}
+
+// Exercise both ownership directions using real multicast. Retire a link
+// while both sockets are blocked in a read.
+func TestLANMDNSLifecycleEndToEnd(t *testing.T) {
+	if os.Getenv("UNIC_MDNS_E2E") != "1" {
+		t.Skip("requires multicast loopback")
+	}
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		t.Fatal("missing interfaces")
+	}
+	i := slices.IndexFunc(ifaces, func(n net.Interface) bool { return n.Flags&net.FlagLoopback != 0 && n.Flags&net.FlagUp != 0 })
+	if i < 0 {
+		t.Fatal("no loopback")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
+	defer cancel()
+	gen, retire := context.WithCancel(ctx)
+	defer retire()
+	endpoint := netip.MustParseAddrPort("192.168.23.53:42318")
+	link := New(gen, netip.PrefixFrom(endpoint.Addr(), 32))
+	m := &MDNS{Interface: &ifaces[i], Endpoint: endpoint}
+	if link.Advertise(ctx, m) != nil || link.Run(ctx, m) != nil || m.Instance() != "" {
+		t.Fatal("ineligible discovery")
+	}
+	m.PairUntil = time.Now().Add(500 * time.Millisecond)
+	start := func(parent context.Context, advertise bool, source *MDNS) <-chan error {
+		ch := make(chan error, 1)
+		go func() {
+			if advertise {
+				ch <- link.Advertise(parent, source)
+			} else {
+				ch <- link.Run(parent, source)
+			}
+		}()
+		return ch
+	}
+	join := func(ch <-chan error) {
+		t.Helper()
+		select {
+		case e := <-ch:
+			if e != nil && !errors.Is(e, context.Canceled) {
+				t.Fatal("unexpected discovery failure")
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("operation did not stop")
+		}
+	}
+	pairAd, pairBrowse := start(ctx, true, m), start(ctx, false, m)
+	join(pairAd)
+	join(pairBrowse)
+	if m.Instance() != "" || len(link.Hints()) > 0 {
+		t.Fatal("pair window leaked")
+	}
+	m.Authorized = true
+	ad, stopAd := context.WithCancel(ctx)
+	defer stopAd()
+	advertising := start(ad, true, m)
+	for m.Instance() == "" && ctx.Err() == nil {
+		time.Sleep(time.Millisecond)
+	}
+	id := m.Instance()
+	if id == "" {
+		t.Fatal("advertisement missing")
+	}
+	observer := &MDNS{Interface: &ifaces[i], Authorized: true}
+	wait := func(count int) {
+		t.Helper()
+		for len(link.Hints()) != count {
+			select {
+			case <-link.Changed():
+			case <-ctx.Done():
+				t.Fatal("unexpected observation count")
+			}
+		}
+	}
+	run, pause := context.WithCancel(ctx)
+	defer pause()
+	browsing := start(run, false, observer)
+	wait(1)
+	pause()
+	join(browsing)
+	wait(0)
+	if m.Instance() != id {
+		t.Fatal("browse cancellation rotated advertiser")
+	}
+	browsing = start(ctx, false, observer)
+	wait(1)
+	stopAd()
+	join(advertising)
+	wait(0)
+	advertising = start(ctx, true, m)
+	wait(1)
+	if m.Instance() == id {
+		t.Fatal("reused instance")
+	}
+	retire()
+	join(advertising)
+	join(browsing)
+	if len(link.Hints()) != 0 || m.Instance() != "" {
+		t.Fatal("generation leaked")
+	}
+	t.Log("pair_expired=true browse_pause=true query_response=true advertise_restart=true retired=true")
 }

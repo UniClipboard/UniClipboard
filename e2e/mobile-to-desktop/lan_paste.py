@@ -78,6 +78,31 @@ class Lab:
         self.launch(self.app + "/" + APP)
         wait_for(self.foreground, "Android foreground")
 
+    def android_generation(self):
+        self.launch(FIXTURE + "/.ClipboardFixture", "--ez", "readGeneration", "true")
+        screen = self.screen()
+        stamp = re.search(r'text="Generation ([1-9][0-9]+)"', screen)
+        require('package="' + FIXTURE + '"' in screen and stamp, "unavailable Android generation")
+        self.activate()
+        require(wait_for(self.ready, "generation reconnect") == self.peer, "peer changed")
+        return stamp[1]
+
+    def restart_android(self, recopy=None):
+        def processes():
+            return {name: pid for pid, name in (line.split(maxsplit=1) for line in
+                    self.shell("ps", "-A", "-o", "PID,NAME").splitlines() if len(line.split()) == 2)
+                    if name in (self.app, self.app + ":sync")}
+
+        before = processes()
+        require(self.foreground() and len(before) == 2, "Android processes missing")
+        self.shell("am", "force-stop", self.app)
+        wait_for(lambda: not processes() and not self.ready(), "Android still running")
+        if recopy is not None:
+            self.copy_android("text", recopy)
+        self.activate()
+        after = wait_for(lambda: p if len(p := processes()) == 2 else None, "Android not running")
+        require(all(after[name] != pid for name, pid in before.items()), "warm Android process")
+
     def paste_android(self, kind, expected):
         self.launch(FIXTURE + "/.PasteFixture", "--es", "kind", kind, "--es", "digest", expected)
         # Keep the UI hierarchy in memory. Never emit its contents.
@@ -144,6 +169,39 @@ class Lab:
         report["platform"] = ["macOS " + command("sw_vers", "-productVersion"),
                               "Android " + self.shell("getprop", "ro.build.version.release")]
 
+    def write_counts(self, package):
+        # AppOps snapshots can include other UIDs even with --package. Never export the dump.
+        raw = self.shell("dumpsys", "appops", "--package", package, "--op", "WRITE_CLIPBOARD", "--history")
+        require("History:" in raw and "snapshot:" in raw, "missing AppOps history")
+        matched = writing = False
+        total = 0
+        for line in raw.splitlines():
+            label = line.strip()
+            if label.startswith("Package "):
+                matched = label == "Package " + package + ":"
+                writing = False
+            elif label == "snapshot:" or label.startswith("Uid "):
+                matched = writing = False
+            elif label.endswith(":"):
+                writing = matched and label == "WRITE_CLIPBOARD:"
+            elif writing and (count := re.search(r"\baccess=(\d+)", label)):
+                total += int(count[1])
+        return total
+
+    def count_writes(self, row=None):
+        if not self.args.write_counts:
+            return
+        current = self.write_counts(self.app), self.write_counts(FIXTURE)
+        if row is None:
+            self.writes = current
+            return
+        app, editor = (value - last for value, last in zip(current, self.writes))
+        self.writes = current
+        row.update(android_app_writes=app, android_editor_writes=editor)
+        received = row.get("to") == "android" and row.get("step") != "denied"
+        copied = row.get("to") == "mac"
+        require((app, editor) == (int(received), int(copied)), "unexpected clipboard write count")
+
     def write_state(self):
         return self.shell("cmd", "appops", "get", "--uid", self.app, "WRITE_CLIPBOARD")
 
@@ -176,7 +234,7 @@ class Lab:
         return op, history[new_rows.pop()]
 
 
-def exercise(lab, row, data, expected):
+def exercise(lab, row, data, expected, *, cold_copy=False):
     kind = row["kind"]
     forward = row["to"] == "android"
     require(lab.foreground() and wait_for(lab.ready, "reconnect") == lab.peer, "pair changed")
@@ -186,6 +244,8 @@ def exercise(lab, row, data, expected):
     row["input_sha256"] = sha(data)
     if forward:
         generation = lab.board("copy", kind, data)
+    elif cold_copy:
+        lab.restart_android(recopy=data)
     else:
         lab.copy_android(kind, data)
         row["link_during_copy"] = lab.ready() == lab.peer
@@ -225,6 +285,39 @@ def exercise(lab, row, data, expected):
     require(wait_for(lab.ready, "post-paste reconnect") == lab.peer, "peer changed")
     require(lab.board("generation") == generation and lab.completed(before), "echo after paste")
     row["paste"] = True
+    lab.count_writes(row)
+
+
+def cold_start(lab, report):
+    data = secrets.token_hex(12).encode()
+    previous = None
+    for step in ("initial", "recopy"):
+        row = {"to": "mac", "kind": "text", "step": step, "paste": False}
+        report["cases"].append(row)
+        exercise(lab, row, data, sha(data), cold_copy=step == "recopy")
+        baseline = lab.snapshot()
+        generation = lab.board("generation")
+        stamp = lab.android_generation()
+        require(stamp != previous, "missing new copy")
+        previous = stamp
+        cards = lab.cards()
+        require(lab.snapshot() == baseline and lab.board("generation") == generation, "warm replay")
+        lab.restart_android()
+        require(wait_for(lab.ready, "cold reconnect") == lab.peer, "changed peer")
+        wait_for(lab.cards, "missing Android history")
+        time.sleep(3)
+        after = lab.snapshot()
+        current = lab.cards()
+        row.update(reconnected=True, new_cards_after_restart=len(current - cards),
+                   operations_after_restart=len(after[0].keys() - baseline[0].keys()),
+                   rows_after_restart=len(after[1].keys() - baseline[1].keys()),
+                   writes_after_restart=lab.board("generation") - generation)
+        row["unchanged_generation"] = lab.android_generation() == stamp
+        require(row["unchanged_generation"], "Android clipboard changed during restart")
+        if row["writes_after_restart"]:
+            row["same_payload"] = lab.board("paste", "text", data) == generation + 1
+        require(baseline == after == lab.snapshot() and current == cards and lab.board("generation") == generation,
+                "clipboard replay on Android restart")
 
 
 def write_control(lab, report):
@@ -260,7 +353,12 @@ def run(argv, png, checksums):
     parser.add_argument("--device", required=True)
     parser.add_argument("--package", required=True)
     parser.add_argument("--authorized", action="store_true")
-    parser.add_argument("--write-control", action="store_true",
+    parser.add_argument("--write-counts", action="store_true",
+                        help="Require calibrated Android AppOps write counts for the two packages")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--cold-start", action="store_true",
+                      help="Restart the isolated Android sender without changing its clipboard")
+    mode.add_argument("--write-control", action="store_true",
                         help="Temporarily deny writes for the dedicated test UID and verify recovery")
     args = parser.parse_args(argv)
     args.output.mkdir(mode=0o700, parents=True, exist_ok=False)
@@ -272,11 +370,18 @@ def run(argv, png, checksums):
         report["runner"] = sha((HERE / "run.py").read_bytes())
         report["native_source"] = sha((HERE / "MacPaste.swift").read_bytes())
         lab.preflight(report)
+        if args.cold_start:
+            require(not report["android_foreground_service"], "disable the Android foreground service")
+        if args.write_counts:
+            lab.count_writes()
+            report["write_source"] = "AppOps WRITE_CLIPBOARD access deltas"
         if args.write_control:
             lab.check_write_control()
         report["status"] = "FAIL"
         if args.write_control:
             write_control(lab, report)
+        elif args.cold_start:
+            cold_start(lab, report)
         else:
             image, _, pixels = png(48, 32, secrets.randbelow(256))
             source = (ROOT / "engine/testdata/original-image-v2/source.png").read_bytes()
@@ -298,6 +403,9 @@ def run(argv, png, checksums):
                 break
             time.sleep(1)
         require(lab.cards() == cards and cards, "late Android history change")
+        if args.write_counts:
+            report["late_writes"] = {}
+            lab.count_writes(report["late_writes"])
         report["status"] = "PASS"
     except Exception as err:
         report["failure"] = str(err) if isinstance(err, Failure) else type(err).__name__

@@ -362,6 +362,13 @@ Desktop and CLI share the Engine-owned [directory content model](../contracts/di
 
 Mobile hosts include the native clipboard generation and available write marker in the local copy identity. Android allows explicit image reads and new image generations through its fingerprint filter. Engine checks the current verified write before admitting a capture.
 
+Android keeps one private digest of the most recent timestamped clipboard
+version it observed or verified after a write. When the sync process restarts,
+a matching readable snapshot establishes a baseline without automatic capture.
+The digest cannot authorize a write or replace a live read. A new copy made
+while the process was stopped has its own generation. Explicit reads and
+snapshots without an Android timestamp retain the usual capture rules.
+
 Clipboard application and history copy use the same Engine decision as Desktop.
 The binding carries `derive_png` in the apply ticket. On authorized writes it
 reads the original through the ticket lease and publishes a complete PNG file

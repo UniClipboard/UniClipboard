@@ -191,6 +191,11 @@ internal object UnicEngineHost {
   private var lastManualImageRead: ManualImageRead? = null
   private var lastAppliedFingerprint: String? = null
   @Volatile private var observedClipboardVersion: String? = null
+    set(value) {
+      if (value == field) return
+      field = value
+      if (value != null) appContext?.let { BackgroundSyncPrefs.rememberGeneration(it, value) }
+    }
   private var localClipboardChanged = false
   private val shareLock = Any()
   @Volatile private var shareSessionActive = false
@@ -1197,7 +1202,7 @@ internal object UnicEngineHost {
       val copyID = if (image) snap.version?.let(::imageCopyId) else null
       val freshImage = image && (explicit || (copyID != null && snap.version != observedClipboardVersion))
       if (!explicit && shareSessionActive) return "{\"skipped\":true,\"reason\":\"share_session\"}"
-      if (baselineOnly) {
+      if (baselineOnly || (!explicit && alreadyObservedBeforeRestart(ctx, snap.version))) {
         setObservationBaseline(eng, leaseID)
         lastObservedFingerprint = fp
         return "{\"skipped\":true,\"reason\":\"baseline\"}"
@@ -1233,6 +1238,10 @@ internal object UnicEngineHost {
       try { eng.releaseContent(leaseID) } catch (_: Exception) {}
     }
   }
+
+  // A persisted generation can suppress recapture. Only a live read may authorize a write.
+  private fun alreadyObservedBeforeRestart(ctx: Context, version: String?): Boolean =
+    observedClipboardVersion == null && version != null && BackgroundSyncPrefs.observedGeneration(ctx, version)
 
   private fun syncForegroundClipboard(
     ctx: Context,
@@ -1308,7 +1317,7 @@ internal object UnicEngineHost {
       val changedWhileAway = (version == null || version != previous) &&
         (imageId != null || (fp != lastObservedFingerprint && fp != lastAppliedFingerprint))
       val predatesShareExit = baselineAfterShare && snap.copiedAtMs <= shareEndedAtMs
-      if (changedWhileAway && !predatesShareExit) {
+      if (changedWhileAway && !predatesShareExit && !alreadyObservedBeforeRestart(ctx, version)) {
         ensureEmptyObservationBaseline(eng)
         val nextSeq = observationSequence + 1L
         val obsReq = JSONObject()

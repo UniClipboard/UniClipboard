@@ -58,7 +58,7 @@ screenshots and SHA256SUMS. Baseline delivery and third-party paste have separat
 | Direction | Selection and observation |
 |---|---|
 | iOS → Windows | `--pairs ios`, `ios-text` [send](mobile-to-desktop/flows/m2d-send-text-ios.mjs), `ios-png` [import](mobile-to-desktop/flows/m2d-import-png-ios.mjs) and [send](mobile-to-desktop/flows/m2d-send-png-ios.mjs) |
-| Mac ↔ Android | [Physical LAN paste](mobile-to-desktop/README.md#physical-mac-and-android), `run.py lan-paste` or [write denial](mobile-to-desktop/README.md#android-write-denial) with `--write-control`, [two-way scenario](mobile-to-desktop/lan_paste.py), [AppKit](mobile-to-desktop/MacPaste.swift) and [Android editor](../app/expo/e2e/fixtures/android-clipboard/PasteFixture.java) |
+| Mac ↔ Android | [Physical LAN paste](mobile-to-desktop/README.md#physical-mac-and-android), `run.py lan-paste`, [cold start](mobile-to-desktop/README.md#android-cold-start) `--cold-start` or [write denial](mobile-to-desktop/README.md#android-write-denial) with `--write-control`, [two-way scenario](mobile-to-desktop/lan_paste.py), [AppKit](mobile-to-desktop/MacPaste.swift) and [Android editor](../app/expo/e2e/fixtures/android-clipboard/PasteFixture.java) |
 | Android → Windows | `--pairs android`, `android-text` and `android-png` [send](mobile-to-desktop/flows/m2d-send-android.mjs) |
 | iOS → Windows Paint | [Paint prerequisites](mobile-to-desktop/README.md#ios-clipboard-to-windows-paint), `--paint-formats`, verified clipboard reset before onboarding and [image send](mobile-to-desktop/flows/m2d-send-image-ios.mjs) |
 | Windows → iOS Safari | [Safari prerequisites](mobile-to-desktop/README.md#windows-clipboard-to-ios-safari), `--safari-formats webp` and [paste](mobile-to-desktop/flows/windows-to-safari.mjs) |

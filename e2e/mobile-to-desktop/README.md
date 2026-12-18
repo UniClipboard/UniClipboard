@@ -174,8 +174,7 @@ disposable simulator after collecting results.
 Run the supervised `lan-paste` case with a private Mac desktop profile and
 a separately installed native Android application on a physical USB device.
 This E4 case exercises the general Mac pasteboard and the phone clipboard.
-WAN stays available. It does not measure physical isolation or Android OS
-write counts. No emulator, named pasteboard or directory board can stand in.
+WAN stays available. This case does not measure physical isolation. No emulator, named pasteboard or directory board can stand in.
 
 **Warning** — Get permission for both system clipboards and the exact devices
 first. Save anything needed from the clipboards. The Android clipboard can be
@@ -228,6 +227,33 @@ one successful apply. The final observation lasts at least 60 seconds.
 Check all four rows, LAN routes and the final verdict in `manifest.json`.
 Keep the first failure. A successful manual Send To cannot clear a failed
 automatic send.
+
+Add `--write-counts` on Android builds with aggregate AppOps history.
+Calibrate with two independent copies using the editor first. Each must
+add one allowed `WRITE_CLIPBOARD` access for the editor and none for the
+isolated app. The runner checks the two package deltas per delivery and
+through the final observation. Require one access by the writer and zero
+by its peer. A denied write adds no allowed access. These are Android
+authorization counts. Confirm the actual content using Paste separately.
+Do not export AppOps dumps. Omit the flag on incompatible systems and
+record the missing counts.
+
+### Android cold start
+
+Run the physical command above with `--cold-start` and the current Android
+fixture. Disable the foreground service. Use a private profile and keep
+automatic capture, send and apply on. Expect two Android text copies of
+identical bytes. The first is a normal copy. The second occurs while the
+Android application is stopped. Each must reach AppKit Paste once. After
+each successful paste the driver stops the private package, checks that
+the UI and sync processes disappeared, waits for a disconnect, then starts
+both processes from the same profile without copying. The independent
+editor checks the Android copy timestamp before and after this restart.
+Only equality goes into the receipt. Require the same LAN peer, no extra
+Android cards and no additional Mac operations, rows or pasteboard writes.
+Keep the 60-second final observation. Repeat with a fresh output directory
+and a new synthetic marker. This case leaves the test app in the foreground
+for the lab to restore settings and remove the grant.
 
 ### Android write denial
 

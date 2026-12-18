@@ -140,13 +140,17 @@ func (t *Transport) Stop(filesOnly bool) {
 			t.retireObserver(peer)
 		}
 	} else {
-		for c := range t.conns {
-			if c.clipFiles {
-				c.close()
-			}
-		}
+		t.stopFileClips()
 	}
 	t.files.cancel("", false)
+}
+
+func (t *connections) stopFileClips() {
+	for c := range t.conns {
+		if c.clipFiles {
+			c.close()
+		}
+	}
 }
 
 // A direction change can withdraw incoming file permission alone. Only

@@ -26,6 +26,8 @@ func TestPairingNearbyModalAndOutcomes(t *testing.T) {
 		t.Run(theme, func(t *testing.T) {
 			d := newFixtureDesktop(t, "devices", theme)
 			d.language = "zh-CN"
+			// Freeze service refreshes while stepping through the rendered snapshots.
+			d.live.cancel()
 			d.nearby = nearbyPairingState{
 				status:     "ready",
 				localLabel: "4821",
@@ -99,6 +101,7 @@ func TestPairingNearbyModalAndOutcomes(t *testing.T) {
 
 			// 4. Inline spacious 3-beat LAN approval modal.
 			d.setDeviceTask("nearby")
+			d.nearby.status, d.nearby.peerID = "review", "iphone-nearby"
 			d.live.pending["iphone-nearby"] = api.PendingPeer{
 				ID:           "iphone-nearby",
 				Name:         "Mark 的 iPhone",

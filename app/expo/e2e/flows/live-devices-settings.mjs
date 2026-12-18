@@ -17,6 +17,8 @@ export default async function run(ctx) {
   await expect(id("devices-join")).toBeVisible();
   await app.screenshot("live-devices");
   await id("devices-join").tap();
+  await expect(id("devices-other-enter")).toBeVisible({ timeout: 15000 });
+  await id("devices-other-enter").tap();
   const input = id("devices-join-input");
   await expect(input).toBeVisible();
   await input.tap();

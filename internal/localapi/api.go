@@ -327,6 +327,7 @@ type Backend interface {
 	NewCode(ctx context.Context) (Code, error)
 	CancelCode(ctx context.Context) error
 	Join(ctx context.Context, code string) (PairResult, error)
+	Nearby(ctx context.Context, req engapi.NearbyRequest) (engapi.NearbyState, error)
 	Pending(ctx context.Context) ([]PendingPeer, error)
 	// Approve requires the fingerprint and the complete pending request snapshot.
 	Approve(ctx context.Context, id string, approval Approval) (PeerStatus, error)
@@ -513,6 +514,11 @@ func (c *Client) PairCandidate(ctx context.Context, id, backendID string) (p Pai
 // IgnoreCandidate hides a candidate, or restores it with ignored=false.
 func (c *Client) IgnoreCandidate(ctx context.Context, id string, ignored bool) error {
 	return c.do(ctx, "POST", "/v1/candidates/"+id+"/ignore", map[string]bool{"ignored": ignored}, nil)
+}
+
+func (c *Client) Nearby(ctx context.Context, req engapi.NearbyRequest) (state engapi.NearbyState, err error) {
+	err = c.do(ctx, "POST", "/v1/nearby", req, &state)
+	return
 }
 
 func (c *Client) Pending(ctx context.Context) (ps []PendingPeer, err error) {

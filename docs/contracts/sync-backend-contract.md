@@ -275,6 +275,10 @@ The listener and candidate cache are runtime state. A usable candidate survives 
 
 ### Ordinary clipboard on LAN
 
+An approved nearby connection carries one multiplexed session for the independent `engine:lan` binding. Either endpoint can open an ordinary clipboard stream on that socket without a Tailcat session. Closing discovery leaves the connection active. Session expiry, network retirement, sync or LAN shutdown, and revocation invalidate the affected streams.
+
+For ordinary submissions without an explicit backend selection, the Engine registers eligible nearby devices first. It excludes those devices from other peer routes, including offline relay, for the same submission. A queued transfer stays on its original session. A lost receipt does not authorize another body. The existing automatic binding filters, manual send rules, size limits, receive policy, deduplication and history publication apply. The sender records the target under `engine:lan` with route `lan_direct`. Only a positive receive acknowledgement establishes `remote_received`.
+
 The authenticated local stream carries one ordinary framed `clip` and its parts. It preserves the wire ID, content view hash, send intent and send sequence. It applies the existing body I/O inactivity bounds. The Engine uses shared send authorization, receive admission and commit rules for clipboard content, including ordinary file policy and destination. The receiver reports the result with `clip_ack` on the same stream. `remote_received` confirms the receive result and does not assert a native clipboard write.
 
 If the sender loses the receipt after send authorization, it can open another authenticated local stream and use `lan_clip_result_query` with the original `id` and `hash`. The receiver checks the retained ordinary deduplication result for that sender, ID and view. It returns `clip_ack` with `received` for a processed receive or `failed` when it cannot establish the result. The lookup cannot trigger another body or clipboard application. An unavailable result leaves delivery unconfirmed.

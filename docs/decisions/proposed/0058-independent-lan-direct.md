@@ -39,6 +39,8 @@ Accepted for [#3318](https://github.com/UniClipboard/UniClipboard/issues/3318). 
 
 ### Pairing with nearby devices
 
+The maintainer approved the foreground Engine, local service and Mobile binding interfaces and the active-session portion of phase 5 in phase 4. Reuse the authenticated socket for bidirectional clipboard transfers after both votes and readiness. Preserve explicit backend selection and existing fallback policy for other devices. Background reconnect and general session arbitration remain in phase 5.
+
 Keep both existing invitation inputs. The six-digit code resolves an invitation through the pairing service. A full ticket carries the invitation directly. QR scanning conveys either input. Neither grants permission. Adding a QR or manual address discovery source is outside phase 4.
 
 For local pairing, both users open a time-limited nearby pairing view. Only show instances accepting first contact. Desktop and Mobile show a temporary numeric label for the local instance and the same digits in the other device's nearby list. Users compare the digits and tap the matching row. Derive the label from the opaque, window-specific instance without adding a stable identifier to the advertisement. Keep real device names private even during pairing. No code entry, ticket, camera, WAN or Tailcat is required.

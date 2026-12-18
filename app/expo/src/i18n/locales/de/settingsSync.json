@@ -727,6 +727,8 @@
       "completed": "Kopplung abgeschlossen"
     },
     "addDeviceTitle": "Gerät hinzufügen",
+    "nearbyUnavailable": "Gerätesuche nicht verfügbar",
+    "nearbyUnavailableHint": "Prüfe die Synchronisierung im lokalen Netzwerk und aktualisiere die Liste oder verwende eine andere Kopplungsmethode.",
     "nearbyTitle": "Geräte in der Nähe",
     "nearbyFooter": "Öffne diese Ansicht auch auf dem anderen Gerät. Echte Gerätenamen werden nicht gesendet.",
     "nearbySameLan": "Selbes lokales Netzwerk",

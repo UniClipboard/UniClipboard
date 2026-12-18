@@ -958,4 +958,17 @@ A host can implement `OfficialRelayAuthProvider` on the same object to supply th
 
 `api.LANInstance` identifies the built-in `engine:lan` binding. It is not a plugin ID.
 
-`Engine.DecideLAN(ctx, api.LANDecision) error` applies only to an authenticated live request. See the [device contract](device-contract.md#scoped-lan-approval) for selection, conflict and cancellation rules. A successful call records local input. Only a fresh proof and matching readiness unlock the independent transfer session. The explicit-hint service fixture is built with `unic_e2e`. The production scheduler and discovery sources do not initiate this exchange yet.
+`Engine.DecideLAN(ctx, api.LANDecision) error` applies only to an authenticated live request. See the [device contract](device-contract.md#scoped-lan-approval) for selection, conflict and cancellation rules. A successful call records local input. Only a fresh proof and matching readiness unlock the independent transfer session. The explicit-hint service fixture is built with `unic_e2e`. An explicit foreground selection or a proven inbound contact in an open window starts review.
+
+### Nearby pairing
+
+`Engine.Nearby(ctx, api.NearbyRequest) (api.NearbyState, error)` controls one window per Engine. It requires an active network run, global sync and an eligible LAN listener. Outbound selection also requires outbound LAN policy. The host owns platform permission and closes the window on dismissal. No call uses the six-digit pairing service.
+
+| Action | Input | Effect |
+|---|---|---|
+| `open` | No window or handle | Replace the previous review, start a two-minute window and return its opaque ID and absolute Unix millisecond expiry. The label can be empty during startup. |
+| `status` | Window | Read the current state and eligible rows. A row carries a temporary instance, a display label and an opaque selection handle. |
+| `select` | Window and handle | Recheck ambiguity and freshness and start one asynchronous proof. A retired selection fails with conflict. |
+| `close` | Window | Stop discovery and incomplete approval. An established connection keeps its network lifetime. |
+
+A stale window cannot affect its replacement. Status values are `scanning`, `ready`, `duplicate`, `connecting`, `review`, `connected`, `denied`, `expired`, `failed` and `closed`. In `review`, use the proven peer ID to read the pending device and its LAN request. Wait for publication if necessary. Only `connected` confirms active bilateral readiness. A missing usable link or failed discovery startup can also produce `denied`. The endpoint never exports a socket address. Suspension, network replacement or disabling sync or LAN retires the network generation.

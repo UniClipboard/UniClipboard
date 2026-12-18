@@ -276,12 +276,12 @@ export function PairingFlowModal({
                       </View>
                     ) : nearbyPeers.length === 0 ? (
                       <View style={s.nearbyEmpty}>
-                        <ActivityIndicator size="small" color={c.accent} />
+                        {nearbyStatus !== 'failed' ? <ActivityIndicator size="small" color={c.accent} /> : null}
                         <Text style={[s.nearbyEmptyTitle, { color: c.textPrimary }]}>
-                          {pair('nearbyScanning')}
+                          {pair(nearbyStatus === 'failed' ? 'nearbyUnavailable' : 'nearbyScanning')}
                         </Text>
                         <Text style={[s.nearbyEmptyBody, { color: c.textSecondary }]}>
-                          {pair('nearbyScanningHint')}
+                          {pair(nearbyStatus === 'failed' ? 'nearbyUnavailableHint' : 'nearbyScanningHint')}
                         </Text>
                       </View>
                     ) : (
@@ -660,7 +660,7 @@ export function PairingFlowModal({
               <AppHost matchContents={{ vertical: true }}>
                 <AppButton
                   testID="devices-approve-done"
-                  title={pair('waitInBackground')}
+                  title={tab === 'nearby' ? t('common:action.close') : pair('waitInBackground')}
                   variant="tonal"
                   size="large"
                   fullWidth

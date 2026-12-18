@@ -599,3 +599,26 @@ export interface KeyboardExtensionStatus {
 export interface ShortcutPreferences {
   default_target_device_id: string | null;
 }
+
+export interface NearbyPairingPeer {
+  handle: string;
+  instance: string;
+  label: string;
+}
+
+export type NearbyPairingStatus = 'ready' | 'scanning' | 'duplicate' | 'denied' | 'expired'
+  | 'connecting' | 'review' | 'connected' | 'failed' | 'closed';
+
+export type NearbyRequest =
+  | { action: 'open' }
+  | { action: 'status' | 'close'; window: string }
+  | { action: 'select'; window: string; handle: string };
+
+export interface NearbyState {
+  window: string;
+  label: string;
+  expires_at_ms: number;
+  status: NearbyPairingStatus;
+  peers: NearbyPairingPeer[];
+  peer_id?: string;
+}

@@ -51,6 +51,7 @@ type Engine struct {
 	st                            *store.Store
 	localSyncCompatibilityVersion uint32
 
+	nearby nearbyRuntime
 	rt     *lifecycle.Lifetime
 	ctrl   *lifecycle.Controller
 	ev     *events.Stream
@@ -373,8 +374,9 @@ func assembleEngine(
 	})
 	e.ctrl = lifecycle.NewController(rt, lifecycle.ControllerHooks{
 		Store: st, Logger: opts.Logger, Lock: lock, MigrationMode: opts.MigrationMode,
-		SyncEnabledLocked: func() bool { return pol.Settings.Sync.Enabled },
-		Peers:             e.deliv, Relay: fleet, History: e.maint, Enrichment: e.enrich, Pairing: e.dev,
+		SyncEnabledLocked:  func() bool { return pol.Settings.Sync.Enabled },
+		RetireNearbyLocked: e.nearby.reset,
+		Peers:              e.deliv, Relay: fleet, History: e.maint, Enrichment: e.enrich, Pairing: e.dev,
 		Clipboard: e.clip, Receive: e.recv, Events: ev, Plugins: e.plugs, PluginChanges: &reg.Changes,
 		Observation: obs, CloseContent: cs.Close,
 	})
@@ -577,12 +579,17 @@ func (e *Engine) UpdateHostCapabilities(ctx context.Context, caps api.HostCapabi
 // afterwards.
 func (e *Engine) UpdateSettings(ctx context.Context, req UpdateSettingsRequest) (SettingsState, error) {
 	value, revision, err := e.pol.UpdateSettings(ctx, e.rt, req.ExpectedRevision, syncpolicy.Settings(req.Value), syncpolicy.UpdateSettingsHooks{
-		EmitCancelledApply:    e.clip.EmitCancelledApply,
-		LockHistoryWriter:     e.hist.Writer.Lock,
-		UnlockHistoryWriter:   e.hist.Writer.Unlock,
-		BackendIDsLocked:      e.deliv.BackendIDsLocked,
-		SetStorageLimit:       e.cs.SetLimit,
-		StopLANOnPolicyLocked: e.deliv.StopLANOnPolicyChangeLocked,
+		EmitCancelledApply:  e.clip.EmitCancelledApply,
+		LockHistoryWriter:   e.hist.Writer.Lock,
+		UnlockHistoryWriter: e.hist.Writer.Unlock,
+		BackendIDsLocked:    e.deliv.BackendIDsLocked,
+		SetStorageLimit:     e.cs.SetLimit,
+		StopLANOnPolicyLocked: func(disabled bool) {
+			if disabled {
+				e.nearby.reset()
+			}
+			e.deliv.StopLANOnPolicyChangeLocked(disabled)
+		},
 		InvalidateApplyLocked: e.clip.InvalidateApplyLocked,
 		CommitSettingsLocked:  func() { e.ev.Publish(nil, api.EventSettings, api.EventCapabilities) },
 		AfterStorageChanged: func(storageChanged bool) {

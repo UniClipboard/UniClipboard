@@ -17,6 +17,7 @@ func TestDesktopAcceptance(t *testing.T) {
 	t.Run("boardui-surfaces", scenarioBoardUISurfaces)
 	t.Run("interaction-motion", scenarioInteractionMotion)
 	t.Run("data-binding", scenarioDesktopLiveData)
+	t.Run("nearby-pairing", scenarioNearbyPairing)
 	t.Run("boardui-menus", scenarioBoardUIMenus)
 	t.Run("quick-panel", scenarioQuickPanel)
 	t.Run("quick-panel-screenshots", scenarioQuickPanelScreenshots)

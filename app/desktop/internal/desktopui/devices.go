@@ -556,6 +556,9 @@ func (d *viewState) setDeviceTask(task string) {
 		d.clearPairingQR()
 	}
 
+	if task != "nearby" {
+		d.stopNearby()
+	}
 	if d.deviceTask == "invite" && task != "invite" {
 		d.cancelLiveInvitation()
 	}
@@ -564,11 +567,10 @@ func (d *viewState) setDeviceTask(task string) {
 		d.live.taskKnownPending = nil
 		d.live.join = nil
 		d.nearby.outcome = ""
-		d.nearby.notice = ""
 	}
 	d.deviceTask, d.fieldError, d.deviceNote = task, "", ""
 	if task == "nearby" {
-		d.ensureNearbySession(false)
+		d.startNearby()
 	}
 	if task == "invite" {
 		d.inviteMode = "code"
@@ -583,7 +585,18 @@ func (d *viewState) setDeviceTask(task string) {
 // matchingInlinePending returns a pending request that belongs to the active pairing
 // sheet session, ignoring unrelated pre-existing pending requests captured before opening.
 func (d *viewState) matchingInlinePending() *pendingDevice {
-	if d.deviceTask != "nearby" && d.deviceTask != "invite" && d.deviceTask != "wait" {
+	if d.deviceTask == "nearby" {
+		id := d.nearby.peerID
+		if d.nearby.status == "review" && id != "" && d.live.pending[id].LANRequestID != "" {
+			for i := range d.pending {
+				if d.pending[i].id == id {
+					return &d.pending[i]
+				}
+			}
+		}
+		return nil
+	}
+	if d.deviceTask != "invite" && d.deviceTask != "wait" {
 		return nil
 	}
 	l := d.live
@@ -620,8 +633,7 @@ func (d *viewState) matchingInlinePending() *pendingDevice {
 func (d *viewState) openPendingDevice(id string) {
 	d.setWorkspace("devices")
 	d.nav.Value = "all"
-	d.deviceTask = ""
-	d.deviceTaskForID = ""
+	d.setDeviceTask("")
 	if slices.ContainsFunc(d.pending, func(p pendingDevice) bool { return p.id == id }) {
 		d.selectDeviceDetail("pending:" + id)
 		return
@@ -2171,6 +2183,10 @@ func (d *viewState) pairingSheetBody(k desktopkit.Kit) {
 	// Case 2: Primary Nearby LAN Discovery view (works without any peer plugin).
 	if d.deviceTask == "nearby" {
 		d.clearPairingQR()
+		if d.nearby.status == "review" {
+			k.Text(d.tr("正在建立安全连接…"), footnote)
+			return
+		}
 		d.pairingNearbyView(k)
 		return
 	}
@@ -2744,13 +2760,30 @@ func (d *viewState) lanApprovalWith(k desktopkit.Kit, p pendingDevice, inModal b
 	}
 	busy := d.live.showBusy()
 	both := snapshot.HasTailcatPath(engineapi.BindingPending)
+	session := d.nearby.session
+	if inModal && session != nil && p.name == "" {
+		p.name = d.nearby.outcomePeer
+		if p.name == "" {
+			p.name = d.tr("对方设备")
+		}
+	}
 	submit := func(a api.Approval, notice string) {
+		if d.live.busy || (inModal && session != d.nearby.session) || d.live.pending[p.id].LANRequestID != snapshot.LANRequestID {
+			return
+		}
 		defer d.publishView()
 		client := d.live.client
+		route := d.lanScopeSummary(d.lanSelectedScope(snapshot.LANRequestID, both))
 		d.mutateWithinOnSuccess(func(ctx context.Context) error {
 			_, err := client.Approve(ctx, p.id, a)
 			return err
 		}, notice, 15*time.Second, func() {
+			if inModal && session != nil {
+				if d.nearby.session == session {
+					d.applyNearbyDecision(p, a, route)
+				}
+				return
+			}
 			d.toastSuccess(notice, desktopkit.ToastOptions{ID: toastIDLiveMessage})
 		})
 	}

@@ -1794,6 +1794,16 @@ class UnicEngineModule : Module() {
       }
     }.runOnQueue(engineScope)
 
+    AsyncFunction("nearby") { reqJSON: String ->
+      try {
+        requireEngine().nearby(reqJSON)
+      } catch (ce: CodedException) {
+        throw ce
+      } catch (t: Throwable) {
+        throw moduleException(t)
+      }
+    }.runOnQueue(engineScope)
+
     AsyncFunction("approveDevice") { reqJSON: String ->
       try {
         requireEngine().approveDevice(reqJSON)

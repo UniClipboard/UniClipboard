@@ -8,21 +8,23 @@ module.exports = ({ config }) => {
   if (fdroid && (variant !== "production" || platform !== "android")) {
     throw new Error("F-Droid requires production Android configuration");
   }
-  if (variant === "test") {
-    if (process.env.UNIC_MDNS_E2E !== "1") return config;
-    const infoPlist = config.ios?.infoPlist ?? {};
-    return {
-      ...config,
-      ios: {
-        ...config.ios,
-        infoPlist: {
-          ...infoPlist,
-          NSLocalNetworkUsageDescription: "Discover nearby devices during a local network test.",
-          NSBonjourServices: [...new Set([...(infoPlist.NSBonjourServices ?? []), "_uniclip._tcp"])],
-        },
+  const infoPlist = config.ios?.infoPlist ?? {};
+  config = {
+    ...config,
+    ios: {
+      ...config.ios,
+      entitlements: {
+        ...config.ios?.entitlements,
+        "com.apple.developer.networking.multicast": true,
       },
-    };
-  }
+      infoPlist: {
+        ...infoPlist,
+        NSLocalNetworkUsageDescription: "Discover your devices and sync clipboard content over your local network.",
+        NSBonjourServices: [...new Set([...(infoPlist.NSBonjourServices ?? []), "_uniclip._tcp"])],
+      },
+    },
+  };
+  if (variant === "test") return config;
   if (variant !== "production") throw new Error("Invalid UNIC_MOBILE_VARIANT");
 
   const python =
@@ -61,7 +63,6 @@ module.exports = ({ config }) => {
       },
       infoPlist: {
         ...config.ios.infoPlist,
-        NSLocalNetworkUsageDescription: "Discover your devices and sync clipboard content over your local network.",
         NSPhotoLibraryUsageDescription: "Choose an image to add to clipboard history.",
         NSFaceIDUsageDescription: "Unlock an existing backup when a compatible credential is available.",
       },

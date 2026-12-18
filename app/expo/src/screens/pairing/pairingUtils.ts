@@ -1,3 +1,4 @@
+import type { NearbyPairingPeer } from '@/engine/types';
 import { TAILCAT_INSTANCE, type ApprovalScope, type DeviceKind, type DeviceOS, type EngineDevice } from '@/engine/types';
 
 export type DeviceStatusKind = 'connected' | 'paused' | 'connecting' | 'offline' | 'noBinding';
@@ -213,13 +214,7 @@ export function formatCountdown(expiresAtMs: number, nowMs = Date.now()): string
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
-export interface NearbyPairingPeer {
-  handle: string;
-  instance: string;
-  label: string;
-}
-
-export type NearbyPairingStatus = 'ready' | 'scanning' | 'duplicate' | 'denied' | 'expired';
+export type { NearbyPairingPeer, NearbyPairingStatus } from '@/engine/types';
 
 export function hasDuplicateNearbyLabels(peers: readonly NearbyPairingPeer[]): boolean {
   const seen = new Map<string, string>();
@@ -231,10 +226,6 @@ export function hasDuplicateNearbyLabels(peers: readonly NearbyPairingPeer[]): b
     seen.set(peer.label, peer.instance);
   }
   return false;
-}
-
-export function generateTempNumericLabel(): string {
-  return String(1000 + Math.floor(Math.random() * 9000));
 }
 
 export type PairingInputClassification =

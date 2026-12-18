@@ -41,7 +41,7 @@ func RegisterAndroidNetworkInterfaces(source AndroidNetworkInterfaces) {
 			var interfaces []landirect.AndroidLANInterface
 			for _, item := range links() {
 				if len(item.LANAddresses) > 0 {
-					interfaces = append(interfaces, landirect.AndroidLANInterface{Name: item.Name, Addresses: item.LANAddresses})
+					interfaces = append(interfaces, landirect.AndroidLANInterface{Name: item.Name, Index: item.Index, Addresses: item.LANAddresses})
 				}
 			}
 			return interfaces

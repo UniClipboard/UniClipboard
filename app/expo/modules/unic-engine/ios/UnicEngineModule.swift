@@ -2842,6 +2842,11 @@ public final class UnicEngineModule: Module {
       return try callGoString { eng.listDevices($0) }
     }.runOnQueue(engineQueue)
 
+    AsyncFunction("nearby") { (reqJSON: String) -> String in
+      let eng = try self.requireEngine()
+      return try callGoString { eng.nearby(reqJSON, error: $0) }
+    }.runOnQueue(engineQueue)
+
     AsyncFunction("approveDevice") { (reqJSON: String) -> String in
       let eng = try self.requireEngine()
       return try callGoString { eng.approveDevice(reqJSON, error: $0) }

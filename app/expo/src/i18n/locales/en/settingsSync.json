@@ -727,6 +727,8 @@
       "completed": "Pairing handshake completed"
     },
     "addDeviceTitle": "Add Device",
+    "nearbyUnavailable": "Nearby discovery unavailable",
+    "nearbyUnavailableHint": "Check local network sync and refresh, or use another pairing method.",
     "nearbyTitle": "Nearby Devices",
     "nearbyFooter": "Open this screen on your other device as well. Real device names are never broadcast.",
     "nearbySameLan": "Same local network",

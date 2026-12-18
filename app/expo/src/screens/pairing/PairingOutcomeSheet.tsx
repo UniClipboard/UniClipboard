@@ -48,7 +48,7 @@ export function PairingOutcomeSheet({
   const pair = (key: string, opts?: Record<string, string>) =>
     t(`settingsSync:pairing.${key}`, opts);
 
-  const canReject = Boolean(verifyDevice && verifyDevice.trust === 'pending');
+  const canReject = Boolean(verifyDevice?.lan_request_id || verifyDevice?.trust === 'pending');
   const isOutcomeStage =
     stage === 'connecting' ||
     stage === 'connected' ||
@@ -154,7 +154,7 @@ export function PairingOutcomeSheet({
                   <AppHost matchContents={{ vertical: true }}>
                     <AppButton
                       testID="devices-approve-cancel"
-                      title={pair('later')}
+                      title={verifyDevice.lan_request_id ? t('common:action.close') : pair('later')}
                       variant="text"
                       fullWidth
                       disabled={busy}

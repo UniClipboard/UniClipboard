@@ -183,7 +183,7 @@ export function PairingFlowSheet({
               ? pair('showMyCodeRow')
               : pair('addDeviceTitle');
 
-  const canReject = Boolean(verifyDevice && verifyDevice.trust === 'pending');
+  const canReject = Boolean(verifyDevice?.lan_request_id || verifyDevice?.trust === 'pending');
 
   const inputSheetVisible = visible && !isOutcomeStage && stage !== 'verify';
   const compactSheetVisible = visible && (isOutcomeStage || stage === 'verify');
@@ -297,9 +297,9 @@ export function PairingFlowSheet({
                           spacing={8}
                           modifiers={[frame({ maxWidth: Infinity }), padding({ vertical: 16 })]}
                         >
-                          <ProgressView />
+                          {nearbyStatus !== 'failed' ? <ProgressView /> : null}
                           <SwiftUIText modifiers={[font({ size: 14, weight: 'semibold' })]}>
-                            {pair('nearbyScanning')}
+                            {pair(nearbyStatus === 'failed' ? 'nearbyUnavailable' : 'nearbyScanning')}
                           </SwiftUIText>
                           <SwiftUIText
                             modifiers={[
@@ -308,7 +308,7 @@ export function PairingFlowSheet({
                               multilineTextAlignment('center'),
                             ]}
                           >
-                            {pair('nearbyScanningHint')}
+                            {pair(nearbyStatus === 'failed' ? 'nearbyUnavailableHint' : 'nearbyScanningHint')}
                           </SwiftUIText>
                         </VStack>
                       ) : (
@@ -669,7 +669,7 @@ export function PairingFlowSheet({
                   <HStack modifiers={[frame({ maxWidth: Infinity })]}>
                     <Spacer />
                     <SwiftUIText modifiers={[font({ weight: 'semibold' })]}>
-                      {pair('waitInBackground')}
+                      {tab === 'nearby' ? t('common:action.close') : pair('waitInBackground')}
                     </SwiftUIText>
                     <Spacer />
                   </HStack>

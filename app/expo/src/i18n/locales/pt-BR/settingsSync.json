@@ -727,6 +727,8 @@
       "completed": "Verificação do pareamento concluída"
     },
     "addDeviceTitle": "Adicionar dispositivo",
+    "nearbyUnavailable": "Busca de dispositivos indisponível",
+    "nearbyUnavailableHint": "Verifique a sincronização na rede local e atualize a lista ou use outro método de pareamento.",
     "nearbyTitle": "Dispositivos por perto",
     "nearbyFooter": "Abra esta tela também no outro aparelho. Nomes reais nunca são transmitidos.",
     "nearbySameLan": "Mesma rede local",

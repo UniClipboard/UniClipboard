@@ -20159,6 +20159,20 @@
     "ru": "Ввести код другого устройства",
     "de": "Kopplungscode eingeben"
   },
+  "附近配对不可用": {
+    "en": "Nearby pairing unavailable",
+    "ja": "近くのデバイスとペアリングできません",
+    "pt-BR": "Pareamento por proximidade indisponível",
+    "ru": "Сопряжение поблизости недоступно",
+    "de": "Kopplung in der Nähe nicht verfügbar"
+  },
+  "请检查局域网连接和本地网络权限。": {
+    "en": "Check your network connection and local network permissions.",
+    "ja": "ネットワーク接続とローカルネットワークのアクセス権を確認してください。",
+    "pt-BR": "Verifique a conexão e as permissões de rede local.",
+    "ru": "Проверьте подключение и разрешение на доступ к локальной сети.",
+    "de": "Prüfe die Verbindung und die Zugriffsrechte für das lokale Netzwerk."
+  },
   "附近设备": {
     "en": "Nearby",
     "ja": "近くのデバイス",

@@ -1,8 +1,6 @@
 package desktopui
 
 import (
-	"crypto/rand"
-	"encoding/binary"
 	"fmt"
 	"regexp"
 	"strings"
@@ -19,7 +17,6 @@ import (
 const (
 	pairingModalWideWidth    float32 = 640
 	pairingModalCompactWidth float32 = 432
-	nearbyPairingWindowTTL           = 2 * time.Minute
 )
 
 var tempLabelPattern = regexp.MustCompile(`^\d{4}$`)
@@ -31,47 +28,20 @@ type nearbyPeer struct {
 }
 
 type nearbyPairingState struct {
-	status       string // "ready" | "scanning" | "duplicate" | "denied" | "expired"
+	session      *nearbySession
+	previous     <-chan struct{}
+	peerID       string
+	status       string
 	localLabel   string
 	expiresAt    time.Time
 	peers        []nearbyPeer
 	outcome      string // "" | "connecting" | "ok" | "deny" | "expired"
 	outcomePeer  string
 	outcomeRoute string
-	notice       string
-	onConnect    func(nearbyPeer)
-	onRefresh    func()
-	onGrantPerm  func()
 }
 
 func isTempLabelInput(raw string) bool {
 	return tempLabelPattern.MatchString(strings.TrimSpace(raw))
-}
-
-func generateTempNumericLabel() string {
-	var b [4]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		return fmt.Sprintf("%04d", time.Now().UnixNano()%10000)
-	}
-	return fmt.Sprintf("%04d", binary.BigEndian.Uint32(b[:])%10000)
-}
-
-func (d *viewState) ensureNearbySession(rotate bool) {
-	if rotate || d.nearby.localLabel == "" {
-		d.nearby.localLabel = generateTempNumericLabel()
-		d.nearby.expiresAt = time.Now().Add(nearbyPairingWindowTTL)
-	} else if d.nearby.expiresAt.IsZero() {
-		d.nearby.expiresAt = time.Now().Add(nearbyPairingWindowTTL)
-	}
-	if d.nearby.status == "" || (rotate && (d.nearby.status == "duplicate" || d.nearby.status == "expired")) {
-		if len(d.nearby.peers) > 0 {
-			d.nearby.status = "ready"
-		} else {
-			d.nearby.status = "scanning"
-		}
-	}
-	d.nearby.outcome = ""
-	d.nearby.notice = ""
 }
 
 func (d *viewState) nearbyHasDuplicateLabels() bool {
@@ -154,7 +124,7 @@ func (d *viewState) deviceTaskSheetHeader(k desktopkit.Kit, open *ui.Signal[bool
 }
 
 func (d *viewState) pairingNearbyView(k desktopkit.Kit) {
-	denied := d.nearby.status == "denied"
+	denied := d.nearby.status == "denied" || d.nearby.status == "failed"
 	dup := d.nearbyHasDuplicateLabels()
 	hasPeers := !denied && len(d.nearby.peers) > 0
 
@@ -167,13 +137,9 @@ func (d *viewState) pairingNearbyView(k desktopkit.Kit) {
 			})
 		})
 
-		if dup && hasPeers {
+		if dup {
 			d.pairingDuplicateBanner(k)
 		}
-		if d.nearby.notice != "" {
-			k.Text(d.tr(d.nearby.notice), footnote).Key("nearby-notice")
-		}
-
 		d.pairingAltDivider(k)
 		d.pairingAltMethodsGrid(k)
 	})
@@ -227,14 +193,12 @@ func (d *viewState) pairingNearbyListCard(k desktopkit.Kit, denied, dup, hasPeer
 func (d *viewState) pairingNearbyDeniedBody(k desktopkit.Kit) {
 	ui.Column().Key("denied").Style(style.Padding(22, 18), style.Align(style.Center), style.Gap(8)).Children(func() {
 		d.pairingNearbyIconTile(k, desktopkit.IconLock, true)
-		ui.Text(d.tr("未开启本地网络权限")).Key("title").Style(style.FontSize(13.5), style.FontWeight(600), style.TextColor(k.Color("text-primary")))
-		k.Text(d.tr("开启后可直接发现同一局域网中的设备，也可以改用下方配对码连接。"), footnote).Key("desc").Style(style.TextAlign(style.Center))
-		if d.nearby.onGrantPerm != nil {
-			k.Button(d.tr("开启本地网络权限"), desktopkit.ButtonProps{Variant: desktopkit.Primary, Size: desktopkit.SizeSmall}).Key("grant-perm").OnClick(func() {
-				defer d.publishView()
-				d.nearby.onGrantPerm()
-			})
-		}
+		ui.Text(d.tr("附近配对不可用")).Key("title").Style(style.FontSize(13.5), style.FontWeight(600), style.TextColor(k.Color("text-primary")))
+		k.Text(d.tr("请在另一台设备上也打开「添加设备」，并保持同一局域网。"), footnote).Style(style.TextAlign(style.Center))
+		k.Button(d.tr("重试"), desktopkit.ButtonProps{Variant: desktopkit.Primary, Size: desktopkit.SizeSmall}).Key("retry-nearby").OnClick(func() {
+			defer d.publishView()
+			d.startNearby()
+		})
 	})
 }
 
@@ -295,16 +259,20 @@ func (d *viewState) pairingLocalLabelCard(k desktopkit.Kit, denied bool) {
 					Children(func() { k.Icon(desktopkit.IconRetry, 13).AccessHidden(true) }).
 					OnClick(func() {
 						defer d.publishView()
-						d.refreshNearbySession()
+						d.startNearby()
 					})
 			}
 		})
 
 		if denied {
-			k.Text(d.tr("开启本地网络权限后将自动生成临时标识。"), footnote).Key("denied-hint")
+			k.Text(d.tr("请检查局域网连接和本地网络权限。"), footnote).Key("denied-hint")
 			return
 		}
 
+		if d.nearby.localLabel == "" {
+			k.Text(d.tr("正在生成…"), footnote)
+			return
+		}
 		ui.Column().Key("digits-wrap").Style(style.Gap(6)).Children(func() {
 			spaced := strings.Join(strings.Split(d.nearby.localLabel, ""), " ")
 			ui.Text(spaced).Key("digits").Style(
@@ -338,7 +306,7 @@ func (d *viewState) pairingDuplicateBanner(k desktopkit.Kit) {
 			Style(style.Grow(1), style.MinWidth(0), style.FontSize(12), style.FontWeight(500), style.TextColor(k.Color("status-yellow-text")))
 		k.Button(d.tr("刷新标识"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall, Icon: desktopkit.IconRetry}).Key("dup-refresh").OnClick(func() {
 			defer d.publishView()
-			d.refreshNearbySession()
+			d.startNearby()
 		})
 	})
 }
@@ -386,21 +354,17 @@ func (d *viewState) selectNearbyPeer(peer nearbyPeer) {
 	if d.nearbyHasDuplicateLabels() {
 		return
 	}
-	if d.nearby.onConnect != nil {
-		d.nearby.onConnect(peer)
+	n := &d.nearby
+	if n.session == nil || n.status != "ready" || peer.handle == "" || d.live.busy {
 		return
 	}
-	d.nearby.outcome = "connecting"
-	d.nearby.outcomePeer = fmt.Sprintf("%s · %s", d.tr("附近的设备"), peer.label)
-	d.nearby.outcomeRoute = d.tr("仅局域网直连")
-}
-
-func (d *viewState) refreshNearbySession() {
-	if d.nearby.onRefresh != nil {
-		d.nearby.onRefresh()
-		return
+	select {
+	case n.session.selectPeer <- peer.handle:
+		n.status = "connecting"
+		n.outcome = "connecting"
+		n.outcomePeer = fmt.Sprintf("%s · %s", d.tr("附近的设备"), peer.label)
+	default:
 	}
-	d.ensureNearbySession(true)
 }
 
 func (d *viewState) pairingOutcomeView(k desktopkit.Kit) {
@@ -476,7 +440,6 @@ func (d *viewState) pairingOutcomeView(k desktopkit.Kit) {
 			ui.Row().Key("foot").Style(style.Justify(style.End), style.Gap(8), style.Align(style.Center)).Children(func() {
 				k.Button(secondaryLabel, desktopkit.ButtonProps{Variant: desktopkit.Subtle}).Key("outcome-secondary").OnClick(func() {
 					if outcome == "ok" {
-						d.ensureNearbySession(true)
 						d.setDeviceTask("nearby")
 					} else {
 						d.setDeviceTask("")
@@ -486,7 +449,6 @@ func (d *viewState) pairingOutcomeView(k desktopkit.Kit) {
 					if outcome == "ok" {
 						d.setDeviceTask("")
 					} else {
-						d.ensureNearbySession(true)
 						d.setDeviceTask("nearby")
 					}
 				})
@@ -560,16 +522,11 @@ func (d *viewState) lanApprovalModalReview(k desktopkit.Kit, p pendingDevice, sn
 		k.Text(d.tr("确认后，两台设备后续将自动重连"), footnote).Key("reassure").Style(style.Grow(1))
 		ui.Row().Key("acts").Style(style.Gap(8), style.Align(style.Center), style.NoShrink(true)).Children(func() {
 			deviceQuietDangerButton(k, d.tr("拒绝"), busy).OnClick(func() {
-				d.nearby.outcome = "deny"
-				d.nearby.outcomePeer = p.name
-				d.nearby.outcomeRoute = d.lanScopeSummary(scope)
 				submit(snapshot.LANDecision("reject", false, false), d.tr("已拒绝授权请求"))
 			})
 			deviceApproveButton(k, d.lanApproveLabel(scope, both), busy).OnClick(func() {
 				allowLAN := scope == lanScopeBoth || scope == lanScopeLAN
 				allowTC := both && (scope == lanScopeBoth || scope == lanScopeTailcat)
-				d.nearby.outcomePeer = p.name
-				d.nearby.outcomeRoute = d.lanScopeSummary(scope)
 				submit(snapshot.LANDecision("allow", allowLAN, allowTC), d.tr("已提交授权选择"))
 			})
 		})

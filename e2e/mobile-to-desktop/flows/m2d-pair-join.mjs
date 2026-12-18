@@ -84,6 +84,8 @@ export default async function run(ctx) {
   }
   await expect(join).toBeVisible({ timeout: 20000 });
   await join.tap();
+  await expect(id("devices-other-enter")).toBeVisible({ timeout: 15000 });
+  await id("devices-other-enter").tap();
   if (platform === "android") await id("devices-join-ticket-mode").tap();
 
   try {

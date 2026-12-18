@@ -65,7 +65,7 @@ def cases(base=HERE):
             raise ValueError(f'{path.name}: all catalogue fields are required')
         spec = {name.lower(): ' '.join(fields[name]) for name in FIELDS}
         spec['environment'] = ' '.join(fields.get('Environment', ['isolated']))
-        if spec['environment'] not in ('isolated', 'disposable-guest', 'owned-window-guest'):
+        if spec['environment'] not in ('isolated', 'disposable-guest', 'owned-window-guest', 'local-lan'):
             raise ValueError(f'{path.name}: invalid Environment')
         if spec['mode'] not in ('native', 'process', 'view'):
             raise ValueError(f'{path.name}: invalid Mode')
@@ -121,7 +121,7 @@ def filter_eligible(specs, suite='all', include_cases=(), include_guests=False):
     if suite == 'all':
         if include_cases:
             raise ValueError('--include-cases requires --suite smoke')
-        return [s for s in specs if include_guests or s['environment'] == 'isolated']
+        return [s for s in specs if s['environment'] == 'isolated' or (include_guests and s['environment'].endswith('-guest'))]
     if include_guests:
         raise ValueError('--guest cannot be combined with --suite smoke')
     unknown = [cid for cid in include_cases if cid not in by_id]
@@ -278,7 +278,7 @@ def run(specs, selected, output, guest=None, control=None, shard=None, suite='al
     for s in specs:
         reason = 'not selected' if s['id'] not in selected else 'not executed'
         if s['id'] not in selected and s['environment'] != 'isolated':
-            reason = 'requires explicit disposable-guest authorization'
+            reason = 'requires explicit case selection' if s['environment'] == 'local-lan' else 'requires explicit disposable-guest authorization'
         manifest['cases'][s['id']] = {'status': 'NOT_RUN', 'reason': reason}
     private = None
     process = None

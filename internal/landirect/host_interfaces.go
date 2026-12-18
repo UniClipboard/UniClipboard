@@ -6,6 +6,7 @@ import "sync/atomic"
 // by Android's ConnectivityManager. Apps cannot inspect link hardware via netlink.
 type AndroidLANInterface struct {
 	Name      string
+	Index     int
 	Addresses []string
 }
 
@@ -24,6 +25,7 @@ func androidLANAddresses(interfaces []AndroidLANInterface) []lanAddress {
 		}
 		for _, address := range iface.Addresses {
 			if candidate, ok := parseLANAddress(iface.Name, address); ok {
+				candidate.index = iface.Index
 				candidates = append(candidates, candidate)
 			}
 		}

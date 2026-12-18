@@ -22,6 +22,8 @@ make desktop-e2e SHARD=1/6
 
 [CASES.md](CASES.md) is generated from `cases/*.txtar`. Each case states its purpose, actions, expected result, forbidden result and evidence mode. Developers do not set individual `UNIC_*` switches or assemble receipt paths. All 25 prior Desktop acceptance entries are migrated. Original test files, switches and standalone entries are removed. See the [migration map](MIGRATION.md). UI Kit component checks remain outside the Desktop E2E catalogue.
 
+Run `make desktop-e2e CASE=nearby-pairing` on a multicast-capable LAN with no other pairing windows open. This explicit case advertises two temporary local profiles. It uses software-rendered Desktop windows and production services. It is excluded from automatic isolated and guest suites.
+
 ## What the evidence proves
 
 The native case starts the real mygo desktop composition and production service, with a test-only automation plugin and directory clipboard. It submits history through the service, interacts with the running window, checks search results and verifies the full copied text at the directory clipboard. It records continuously sampled window-content frames with actual capture timestamps. It does not assemble a movie from selected checkpoint screenshots. When the window changes size, the recorder centers original-scale frames on a fixed canvas sized to the largest captured window; it does not discard the later history frames.

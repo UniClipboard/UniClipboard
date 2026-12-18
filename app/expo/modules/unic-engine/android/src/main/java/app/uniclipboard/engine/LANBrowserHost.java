@@ -6,6 +6,8 @@ import android.content.pm.PackageManager;
 import android.net.ConnectivityManager;
 import android.net.LinkProperties;
 import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.wifi.WifiManager;
 import android.net.nsd.NsdManager;
 import android.net.nsd.NsdServiceInfo;
 import android.os.Build;
@@ -34,12 +36,20 @@ final class LANBrowserHost implements LANBrowser {
     }
     try {
       ConnectivityManager cm = app.getSystemService(ConnectivityManager.class);
-      Network network = cm.getActiveNetwork();
-      LinkProperties link = cm.getLinkProperties(network);
-      if (network == null || link == null || !iface.equals(link.getInterfaceName())) return null;
-      Run run = new Run(app, network, sink);
-      run.start();
-      return run;
+      // The default network can be a VPN or cellular. Match the exact LAN
+      // link selected from the Engine host's LinkProperties snapshot.
+      for (Network network : cm.getAllNetworks()) {
+        LinkProperties link = cm.getLinkProperties(network);
+        if (link == null || !iface.equals(link.getInterfaceName())) continue;
+        NetworkCapabilities caps = cm.getNetworkCapabilities(network);
+        if (caps == null || caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue;
+        boolean wifi = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI);
+        if (!wifi && !caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) continue;
+        Run run = new Run(app, network, sink, wifi);
+        run.start();
+        return run;
+      }
+      return null;
     } catch (RuntimeException unavailable) {
       return null;
     }
@@ -49,12 +59,14 @@ final class LANBrowserHost implements LANBrowser {
   private static final class Run implements NsdManager.DiscoveryListener, LANBrowseOperation {
     final NsdManager nsd;
     final Executor queue;
+    final WifiManager.MulticastLock multicast;
     final Network network;
     final LANBrowseSink sink;
     final HashMap<String, Info> services = new HashMap<>();
     boolean stopped;
 
-    Run(Context app, Network network, LANBrowseSink sink) {
+    Run(Context app, Network network, LANBrowseSink sink, boolean wifi) {
+      multicast = wifi ? app.getSystemService(WifiManager.class).createMulticastLock("uniclipboard-nearby") : null;
       nsd = app.getSystemService(NsdManager.class);
       queue = app.getMainExecutor();
       this.network = network;
@@ -62,13 +74,21 @@ final class LANBrowserHost implements LANBrowser {
     }
 
     void start() {
-      nsd.discoverServices("_uniclip._tcp", NsdManager.PROTOCOL_DNS_SD, network, queue, this);
+      // The Go responder also needs multicast while background sync is off.
+      if (multicast != null) multicast.acquire();
+      try {
+        nsd.discoverServices("_uniclip._tcp", NsdManager.PROTOCOL_DNS_SD, network, queue, this);
+      } catch (RuntimeException error) {
+        if (multicast != null) multicast.release();
+        throw error;
+      }
     }
 
     @Override public void stop() {
       queue.execute(() -> {
         if (stopped) return;
         stopped = true;
+        if (multicast != null) multicast.release();
         for (Info info : services.values()) info.close();
         services.clear();
         try { nsd.stopServiceDiscovery(this); } catch (RuntimeException ignored) { }

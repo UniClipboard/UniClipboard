@@ -96,6 +96,7 @@ type Service struct {
 	Relay             *relay.Manager
 	plugins           *plugins.Registry[Backend]
 
+	nearby       nearbySessions
 	syncBackends []Backend // guarded by rt.Lock
 	*PeerSet
 	introduce           func(*PeerBackend, rpc.Introduce) error
@@ -705,6 +706,11 @@ func (s *Service) PrepareDispatch(ctx context.Context, req DispatchRequest, proc
 		return PreparedDispatch{Disposition: api.SyncNotRequested}, nil
 	}
 	backends := s.SelectBackends(req.BackendIDs)
+	if !req.ReconnectCatchup && len(req.BackendIDs) == 0 && policy.OutboundLanDirect(syncSettings) {
+		if offer := s.nearby.snapshot(); offer != nil {
+			backends = append([]Backend{offer}, backends...)
+		}
+	}
 	d := NewDispatch(s, req, processed.Content, traceID, attemptID, nil)
 	d.Settings = settings
 	if staged {
@@ -806,7 +812,11 @@ func (s *Service) offerProcessed(ctx, workContext context.Context, d *Dispatch, 
 		if !d.staged {
 			view.BackendPolicy = s.policyOf(b.ID())
 		}
-		results = append(results, s.offerBackend(ctx, d, b, view, settings))
+		result := s.offerBackend(ctx, d, b, view, settings)
+		results = append(results, result)
+		if offer, ok := b.(*nearbyOffer); ok && result.Disposition == api.BackendQueued {
+			view.nearby = offer.links
+		}
 	}
 	return s.finishPrepared(d, results)
 }

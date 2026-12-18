@@ -1,0 +1,302 @@
+package engine_test
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/uniclipboard/unic/engine"
+	"github.com/uniclipboard/unic/engine/api"
+)
+
+// Run with TMPDIR=/private/tmp UNIC_LAN_E2E=1 go test -count=1 -parallel=2 -artifacts -v ./engine -run '^TestNearbyEndToEnd$'.
+// The simulator script runs one role per process. Each round starts from empty profiles.
+func TestNearbyEndToEnd(t *testing.T) {
+	if os.Getenv("UNIC_LAN_E2E") != "1" {
+		t.Skip("requires a private LAN with multicast")
+	}
+	role := os.Getenv("UNIC_NEARBY_ROLE")
+	for _, initiator := range []string{"mac", "ios"} {
+		t.Run(initiator, func(t *testing.T) {
+			if role == "" {
+				dir := t.TempDir()
+				for _, side := range []string{"mac", "ios"} {
+					t.Run(side, func(t *testing.T) {
+						t.Parallel()
+						runNearbySide(t, dir, side, initiator)
+					})
+				}
+				return
+			}
+			root := os.Getenv("UNIC_NEARBY_FIXTURE")
+			if !filepath.IsAbs(root) || (role != "mac" && role != "ios") {
+				t.Fatal("invalid nearby fixture")
+			}
+			runNearbySide(t, filepath.Join(root, initiator), role, initiator)
+		})
+		if t.Failed() {
+			return
+		}
+	}
+}
+
+func runNearbySide(t *testing.T, dir, role, initiator string) {
+	ctx, cancel := context.WithTimeout(t.Context(), 115*time.Second)
+	defer cancel()
+	other := "ios"
+	if role == "ios" {
+		other = "mac"
+	}
+	check := func(stage string, err error) {
+		t.Helper()
+		if err != nil {
+			if sdk, ok := errors.AsType[*engine.Error](err); ok {
+				t.Fatalf("%s failed: %s", stage, sdk)
+			}
+			t.Fatalf("%s failed (%T)", stage, err)
+		}
+	}
+	write := func(stage, value string) {
+		path := filepath.Join(dir, role+"."+stage)
+		check(stage, os.WriteFile(path+".tmp", []byte(value), 0o600))
+		check(stage, os.Rename(path+".tmp", path))
+	}
+	defer func() {
+		if t.Failed() {
+			write("failed", "1")
+		}
+	}()
+	wait := func(stage string, ready func() bool) {
+		t.Helper()
+		for !ready() {
+			if _, err := os.Stat(filepath.Join(dir, other+".failed")); err == nil {
+				t.Fatalf("peer failed during %s", stage)
+			}
+			select {
+			case <-ctx.Done():
+				t.Fatalf("timeout waiting for %s", stage)
+			case <-time.After(150 * time.Millisecond):
+			}
+		}
+	}
+	// Only exchange public identity checks and synchronization markers.
+	exchange := func(stage, value string) string {
+		write(stage, value)
+		var data []byte
+		wait(stage, func() bool {
+			var err error
+			data, err = os.ReadFile(filepath.Join(dir, other+"."+stage))
+			if os.IsNotExist(err) {
+				return false
+			}
+			check(stage, err)
+			return true
+		})
+		return string(data)
+	}
+	e, err := engine.New(ctx, engine.Options{
+		DataDir: t.TempDir(),
+		HostCapabilities: api.HostCapabilities{
+			ReadFormats: []string{engine.MimeText}, WriteFormats: []string{engine.MimeText},
+			Observe: api.AbilityAvailable, Apply: api.AbilityAvailable,
+		},
+	})
+	check("new", err)
+	defer func() {
+		if err := e.Close(context.Background()); err != nil {
+			t.Error("engine close failed")
+		}
+	}()
+	check("start", e.Start(ctx))
+	self, err := e.GetState(ctx)
+	check("state", err)
+	id := exchange("id", string(self.Self.ID))
+	if id == "" || id == string(self.Self.ID) {
+		t.Fatal("expected distinct fresh identities")
+	}
+
+	var window, last string
+	nearby := func(action, handle string) api.NearbyState {
+		s, err := e.Nearby(ctx, api.NearbyRequest{Action: action, Window: window, Handle: handle})
+		check(action, err)
+		if s.Status != last {
+			t.Logf("role=%s status=%s", role, s.Status)
+			last = s.Status
+		}
+		switch s.Status {
+		case "failed", "expired", "denied", "duplicate":
+			t.Fatal("nearby stopped before connection")
+		}
+		return s
+	}
+	s := nearby("open", "")
+	window = s.Window
+	if window == "" {
+		t.Fatal("missing window")
+	}
+	defer func() {
+		if window != "" {
+			_, _ = e.Nearby(context.Background(), api.NearbyRequest{Action: "close", Window: window})
+		}
+	}()
+	wait("local label", func() bool {
+		if s.Label == "" {
+			s = nearby("status", "")
+		}
+		return s.Label != ""
+	})
+	label := exchange("label", s.Label)
+	if label == s.Label || label == "" {
+		t.Fatal("ambiguous fixture label")
+	}
+	if role == initiator {
+		var handle string
+		wait("discovered peer", func() bool {
+			for _, p := range nearby("status", "").Peers {
+				if p.Label == label && p.Handle != "" {
+					if handle != "" {
+						t.Fatal("ambiguous peer")
+					}
+					handle = p.Handle
+				}
+			}
+			return handle != ""
+		})
+		s = nearby("select", handle)
+	}
+	wait("review", func() bool {
+		if s.Status != "review" {
+			s = nearby("status", "")
+		}
+		if s.Status == "connected" {
+			t.Fatal("connected before approval")
+		}
+		return s.Status == "review"
+	})
+	if s.PeerID != id {
+		t.Fatal("unexpected review identity")
+	}
+	var d api.Device
+	wait("pending LAN request", func() bool {
+		devices, err := e.ListDevices(ctx)
+		check("devices", err)
+		for _, device := range devices {
+			if device.ID == id && device.LANRequestID != "" {
+				d = device
+				return true
+			}
+		}
+		return false
+	})
+	if d.Trust != api.DeviceTrustPending || len(d.Bindings) != 1 || d.Bindings[0].InstanceID != api.LANInstance || d.Fingerprint == "" {
+		t.Fatal("expected a fresh LAN-only review")
+	}
+	digest := fmt.Sprintf("%x", sha256.Sum256([]byte(d.Fingerprint)))
+	if exchange("fingerprint", digest) != digest {
+		t.Fatal("fingerprint mismatch")
+	}
+	b := d.Bindings[0]
+	check("approve", e.DecideLAN(ctx, api.LANDecision{
+		Action: "allow", RequestID: d.LANRequestID,
+		Approval: api.ApproveDeviceRequest{ID: id, ExpectedFingerprint: d.Fingerprint, ExpectedRevision: d.Revision,
+			Bindings: []api.BindingRequest{{ID: b.ID, ExpectedRevision: b.Revision}}},
+	}))
+	wait("connected", func() bool { return nearby("status", "").Status == "connected" })
+	exchange("connected", "1")
+	nearby("close", "")
+	window = ""
+	_, err = e.ObserveClipboard(ctx, api.Observation{Epoch: role, Sequence: 1, Mode: api.ObserveBaseline})
+	check("baseline", err)
+	exchange("closed", "1")
+	sendText := func(text string, sequence uint64) {
+		h, err := e.ImportContent(ctx, api.ContentInput{Representations: []api.RepresentationInput{{
+			MIME: engine.MimeText, Size: int64(len(text)), Reader: strings.NewReader(text),
+		}}})
+		check("import", err)
+		defer func() { _ = e.ReleaseContent(context.Background(), h.LeaseID) }()
+		send, err := e.ObserveClipboard(ctx, api.Observation{Epoch: role, Sequence: sequence, Mode: api.ObserveChange, CopyID: "copy", LeaseID: h.LeaseID})
+		check("copy", err)
+		if send.Disposition != api.DispSubmitted || send.HistoryID == "" {
+			t.Fatalf("copy disposition=%s", send.Disposition)
+		}
+		wait("LAN history receipt", func() bool {
+			op, err := e.GetOperation(ctx, send.OperationID)
+			check("send", err)
+			if !op.Done() {
+				return false
+			}
+			if op.Outcome != api.OutcomeSuccess {
+				t.Fatalf("send outcome=%s", op.Outcome)
+			}
+			item, err := e.GetItem(ctx, send.HistoryID)
+			check("send history", err)
+			if len(item.SyncTargets) != 1 {
+				return false
+			}
+			target := item.SyncTargets[0]
+			return target.TargetID == id && target.State == api.TargetSent && target.TransportRoute == api.RouteLANDirect && target.ReceiptStage == api.ReceiptStageRemoteReceived
+		})
+	}
+	receiveText := func(text string, sequence uint64) {
+		var r api.ReceivedContent
+		wait("text receipt", func() bool {
+			items, err := e.ListReceived(ctx)
+			check("receipts", err)
+			if len(items) == 0 {
+				return false
+			}
+			if len(items) != 1 {
+				t.Fatal("duplicate delivery")
+			}
+			r = items[0]
+			return true
+		})
+		item, err := e.GetItem(ctx, r.HistoryID)
+		check("receive history", err)
+		if string(r.PeerID) != id || item.Kind != api.HistoryText || item.Origin.Kind != api.OriginKindRemoteDevice || item.Origin.DeviceID != r.PeerID || len(r.Content.Parts) != 1 {
+			t.Fatal("wrong text origin or history")
+		}
+		ticket, err := e.BeginApply(ctx, api.ApplyRequest{ReceiptID: r.ReceiptID, ExpectedEpoch: role, ExpectedSequence: sequence - 1})
+		check("apply", err)
+		defer func() { _ = e.ReleaseContent(context.Background(), ticket.LeaseID) }()
+		reader, err := e.ReadContent(ctx, ticket.LeaseID, r.Content.Parts[0].ID)
+		check("read", err)
+		clipboard, err := io.ReadAll(io.LimitReader(reader, int64(len(text)+1)))
+		check("close reader", reader.Close())
+		check("read text", err)
+		if string(clipboard) != text {
+			t.Fatal("clipboard mismatch")
+		}
+		check("report apply", e.ReportApplyResult(ctx, api.ApplyResult{Token: ticket.Token, Outcome: api.ApplyOutcomeApplied, BaselineLeaseID: ticket.LeaseID, Epoch: role, Sequence: sequence}))
+	}
+	// Both hosts advance their clipboard sequence once per transfer, either
+	// by observing a copy or by reporting a successful clipboard write.
+	sender, receiver := role, other
+	if sender != initiator {
+		sender, receiver = receiver, sender
+	}
+	var evidence strings.Builder
+	for sequence := uint64(2); sequence <= 3; sequence++ {
+		text := "nearby clipboard fixture " + initiator + " " + sender
+		if role == sender {
+			sendText(text, sequence)
+		} else {
+			receiveText(text, sequence)
+		}
+		exchange("verified-"+sender, "1")
+		result := fmt.Sprintf("role=%s initiator=%s from=%s to=%s connected=true closed=true text=true history_receipt=true", role, initiator, sender, receiver)
+		t.Log(result)
+		evidence.WriteString(result + "\n")
+		sender, receiver = receiver, sender
+	}
+	if os.Getenv("UNIC_NEARBY_ROLE") == "" {
+		check("artifact", os.WriteFile(filepath.Join(t.ArtifactDir(), "nearby.log"), []byte(evidence.String()), 0o600))
+	}
+}

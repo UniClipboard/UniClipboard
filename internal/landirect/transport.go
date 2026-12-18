@@ -58,6 +58,7 @@ type lanListener struct {
 }
 
 type lanAddress struct {
+	index  int
 	name   string
 	prefix netip.Prefix
 }
@@ -130,6 +131,7 @@ func localLANAddresses() []lanAddress {
 		}
 		for _, addr := range addrs {
 			if candidate, ok := parseLANAddress(iface.Name, addr.String()); ok {
+				candidate.index = iface.Index
 				candidates = append(candidates, candidate)
 			}
 		}

@@ -38,6 +38,7 @@ import {
   type KeyboardExtensionStatus,
   type MigrationProgress,
   type MigrationRunResult,
+  type NearbyState,
   type PairingCode,
   type PairingCodeResponse,
   type PartDescriptor,
@@ -168,6 +169,7 @@ declare class NativeUnicEngineModule extends NativeModule<NativeEvents> {
   listActions(): Promise<string>;
   runAction(reqJSON: string): Promise<string>;
 
+  nearby(reqJSON: string): Promise<string>;
   createPairingCode(): Promise<string>;
   getPairingCode(): Promise<string>;
   cancelPairingCode(): Promise<void>;
@@ -652,6 +654,7 @@ export function createNativeEngineRuntime(): UnicEngineRuntime {
     listActions: () => callJSON<ActionInfo[]>(() => requireMod(mod).listActions()),
     runAction: (req) => callJSON<ActionResult>(() => requireMod(mod).runAction(JSON.stringify(req))),
 
+    nearby: (req) => callJSON<NearbyState>(() => requireMod(mod).nearby(JSON.stringify(req))),
     createPairingCode: () => callJSON<PairingCode>(() => requireMod(mod).createPairingCode()),
     getPairingCode: async () => {
       const raw = await callJSON<PairingCodeResponse>(() => requireMod(mod).getPairingCode());

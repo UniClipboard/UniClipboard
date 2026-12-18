@@ -342,7 +342,12 @@ func runGUI(settings *config.Manager) error {
 			reporter.SetAppState("foreground")
 			requestLocalNetworkAccess()
 		})
-		g.win.OnHide(func() { reporter.SetAppState("background") })
+		g.win.OnHide(func() {
+			reporter.SetAppState("background")
+			if session.runtime != nil {
+				session.runtime.screen.DismissNearby()
+			}
+		})
 		switch runtime.GOOS {
 		case "windows":
 			_ = g.win.SetIcon(appicons.WindowsPNG)

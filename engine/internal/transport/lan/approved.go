@@ -3,6 +3,7 @@ package lan
 import (
 	"context"
 
+	"github.com/uniclipboard/unic/engine/internal/transport/lan/discovery"
 	"github.com/uniclipboard/unic/internal/identity"
 	"github.com/uniclipboard/unic/internal/landirect"
 	"github.com/uniclipboard/unic/internal/wire"
@@ -52,6 +53,9 @@ func startApproved(ctx context.Context, session approvedSession, receiver clipRe
 		defer cancel()
 		d.serve()
 	}()
+	if !incoming {
+		discovery.Remember(raw, id, rev)
+	}
 	return d, nil
 }
 

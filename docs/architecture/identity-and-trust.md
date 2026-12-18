@@ -233,6 +233,10 @@ provider group context private and creates a channel after confirmation. An
 external backend resolves its private group to the local channel before
 transferring clipboard content. See the [sync backend contract](../contracts/sync-backend-contract.md#provider-pairing-and-group-resolution).
 
+### Reconnecting a selected LAN peer
+
+The [device service](../../engine/internal/devices/lan.go) checks local trust, sync permission, binding ID and authorization revision before dialing a recent listener. It derives one recognition secret from the current grant. Only the transport retains the address. The service checks the session against the original grant after bilateral readiness. Expiry, network retirement and authorization changes prevent reuse. No pairing prompt or persistent endpoint is created.
+
 ### Private LAN recognition
 
 The isolated [recognition exchange](../../internal/landirect/recognition.go) accepts a bounded snapshot of trusted, enabled LAN relationships. The sender pads one offer to 64 tags. The matching tag selects an expected key for the signed proof. [Bilateral readiness](../contracts/identity-protocol.md#paired-only-recognition-v2) checks that the stored authorization context still matches. A failed match cannot initiate pairing. The existing deployed route remains separate.

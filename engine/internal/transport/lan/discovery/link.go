@@ -44,8 +44,10 @@ type key struct {
 
 type observation struct {
 	Event
-	serial uint64
-	ctx    context.Context
+	serial   uint64
+	binding  string
+	revision uint64
+	ctx      context.Context
 }
 
 // Link uses a bounded observation table. Expiry is checked on every read and
@@ -134,7 +136,7 @@ func (l *Link) update(ctx context.Context, k key, e Event) {
 		l.next++
 		old.serial = l.next
 	}
-	l.hints[k] = observation{e, old.serial, ctx}
+	l.hints[k] = observation{Event: e, serial: old.serial, ctx: ctx}
 	if !exists {
 		l.notify()
 	}
@@ -158,6 +160,9 @@ func (l *Link) Hints() []Hint {
 	out := make([]Hint, 0, len(l.hints))
 	index := make(map[netip.AddrPort]int, len(l.hints))
 	for k, o := range l.hints {
+		if k.source == 0 {
+			continue
+		}
 		next := Hint{o.Event, l, k, o.serial}
 		if i, ok := index[o.Address]; ok {
 			if out[i].Instance == "" && o.Instance != "" || (out[i].Instance == o.Instance && o.serial < out[i].serial) {
@@ -227,15 +232,18 @@ func (h Hint) Dial(ctx context.Context, ep *landirect.PeerEndpoint, access landi
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	delete(l.busy, h.Address)
+	if err == nil && (!h.valid(first) || !h.accepts(identity.DeviceID(c.Key))) {
+		_ = c.Close()
+		err = landirect.ErrUnreachable
+	}
 	if err != nil {
+		if h.key.source == 0 && ctx.Err() == nil && l.hints[h.key].serial == h.serial {
+			delete(l.hints, h.key)
+		}
 		return nil, err
 	}
-	if !h.valid(first) || !h.accepts(identity.DeviceID(c.Key)) {
-		_ = c.Close()
-		return nil, landirect.ErrUnreachable
-	}
 	raw := c.Conn
-	c.Conn = &scopedConn{raw, context.AfterFunc(l.ctx, func() { _ = raw.Close() })}
+	c.Conn = &scopedConn{raw, l, context.AfterFunc(l.ctx, func() { _ = raw.Close() })}
 	return c, nil
 }
 
@@ -258,6 +266,7 @@ func (h Hint) accepts(id string) bool {
 // (permission revoked, suspend or interface replacement) also closes sockets.
 type scopedConn struct {
 	net.Conn
+	link   *Link
 	detach func() bool
 }
 

@@ -150,6 +150,15 @@ Review the paired-only protocol before implementing it. Document key provenance,
 - [ ] Replay an old proof on another connection. Try unrelated keys, mismatched or revoked grants and a peer with cross-network permission only. Require zero unauthorized disclosures of stable identity, approvals, body reads and commits.
 - [ ] Flood the isolated fixture with unknown instances and repeat failed observations. Measure peak work, retry intervals and negative-cache expiry. Stay inside the reviewed limits and recover on a fresh legitimate observation.
 
+### 4.4a — Reconnect from the last successful listener
+
+Keep one volatile, unlisted listener hint per authorized peer and network generation. Learn only the actual outbound destination after bilateral LAN readiness. Never learn an inbound source port, a failed handshake or a raw advertisement. Cap validity at 120 seconds. Never persist or log endpoints. Check the current binding and revision before dialing. Invalidate on revocation, pause, network replacement or a failed attempt. Reverify the expected peer with paired-only recognition and bilateral readiness. No pairing fallback. Phase 5 owns production scheduling.
+
+- [ ] Close the original socket and withdraw all external hints. Disable mDNS and Tailcat. With no address reinjection, prove a distinct authenticated connection and exactly one committed clip and receipt per direction. Repeat with roles reversed.
+- [ ] Reject a missing or expired hint, an obsolete generation, changed authorization, an inbound ephemeral port and an unreachable listener. Do not create an approval, send payloads or retry a failed endpoint in a loop.
+- [ ] Record simulator identity, source revision, disabled sources, connection replacement, checksums, first failures and limitations. Separate same-generation reconnect from cold-start rediscovery.
+
+
 ### 4.5 — Add optional Tailcat hints
 
 Adapt an already authorized, negotiated session. Constrain its hint to the expected device and use the independent LAN listener. Do not start Tailcat for discovery. Keep ordinary route selection unchanged.
@@ -186,6 +195,14 @@ Repeat the end-to-end matrix on native hosts, including a desktop and physical A
 - [ ] Race simultaneous dials and sends. Retain the sole usable direction or converge on one preferred session, drain active work and avoid duplicate targets. Check text progress during image transfer.
 - [ ] Close the last session. Verify bounded re-establishment or eligible fallback. Reject rerouting around identity failure, explicit rejection or revocation. Never route oversized content over WAN.
 - [ ] Drop the final receipt after commit. Recover the original result or report unconfirmed delivery. Verify one publication, no blind resend and no echo. Release idle and suspended sessions within approved limits.
+
+### Integration with #3318 — Last successful listener
+
+Use the phase 4 reconnect operation for the selected authorized device after the last usable session closes. Keep the recent hint private to the LAN runtime. Do not implement a second cache or bypass identity and grant checks in delivery.
+
+- [ ] Prefer an existing healthy session. Otherwise include one bounded recent-listener attempt in the LAN setup budget even with mDNS and Tailcat unavailable. Coalesce concurrent work by device and endpoint.
+- [ ] Verify a real scheduled send in each direction, one commit and receipt, no duplicate route and no relay on success. Test no eligible hint, failed listener, changed network and revoked permission. Continue with fresh discovery or independently permitted fallback only where policy allows.
+- [ ] Verify cancellation, retry identity and telemetry. Never disclose an endpoint or treat a recent address as proof of ownership.
 
 ## Phase 6 — Complete files, native acceptance and cutover
 

@@ -10,6 +10,7 @@ import (
 
 	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/fault"
+	"github.com/uniclipboard/unic/engine/internal/transport/lan/discovery"
 	"github.com/uniclipboard/unic/internal/identity"
 	"github.com/uniclipboard/unic/internal/landirect"
 	"github.com/uniclipboard/unic/internal/store"
@@ -346,4 +347,35 @@ func (s *Service) RecognitionAccess() landirect.PeerAccess {
 		}
 	}
 	return access
+}
+
+// ReconnectRecent uses only the selected peer's current LAN authorization.
+// Reject a replaced binding even if a new grant names the same device.
+func (s *Service) ReconnectRecent(ctx context.Context, link *discovery.Link, ep *landirect.PeerEndpoint, peer string) (*LANSession, error) {
+	h, ok := link.Recent(peer)
+	if !ok || ctx.Err() != nil {
+		return nil, landirect.ErrUnreachable
+	}
+	d, err := s.st.Device(peer)
+	if err != nil {
+		h.Discard()
+		return nil, landirect.ErrUnreachable
+	}
+	b, err := s.st.InstanceBinding(peer, store.LANInstance)
+	if err != nil || !Authorized(d, b) || !b.SyncEnabled || len(b.RemoteContext) != 32 || b.ID != h.Binding || Revision(d, b) != h.Revision || !s.st.LANGrantCurrent(b, h.Revision) {
+		h.Discard()
+		return nil, landirect.ErrUnreachable
+	}
+	c, err := h.Dial(ctx, ep, landirect.Relationship{Public: d.PublicKey, Secret: landirect.RecognitionSecret(b.RemoteContext)})
+	if err != nil {
+		return nil, err
+	}
+	stop := context.AfterFunc(ctx, func() { _ = c.Close() })
+	session, err := s.LANReady(c, true)
+	if stop() && ctx.Err() == nil && err == nil && session.binding.ID == h.Binding && session.revision == h.Revision {
+		return session, nil
+	}
+	_ = c.Close()
+	h.Discard()
+	return nil, landirect.ErrUnreachable
 }

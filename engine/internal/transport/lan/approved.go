@@ -50,6 +50,7 @@ func startApproved(ctx context.Context, session approvedSession, receiver clipRe
 		cancel()
 		return nil, err
 	}
+	d.proof = raw
 	go func() {
 		defer r.running.Done()
 		defer cancel()

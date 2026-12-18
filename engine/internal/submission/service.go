@@ -350,7 +350,7 @@ func (s *Service) processSubmission(ctx context.Context, req SubmitRequest, entr
 		s.rt.Unlock()
 		automatic := AutomaticDirectory(req.LocalOnly, sy)
 		if req.Origin == api.OriginExplicit || automatic {
-			snapshot, err := s.prepareDirectory(ctx, c, entry)
+			snapshot, err := s.prepareDirectory(ctx, c, entry, &req)
 			switch {
 			case err == nil:
 				s.cs.Drop(c)

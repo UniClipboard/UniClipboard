@@ -47,7 +47,7 @@ func (d *Download) StillTrusted() bool { return d.local == nil || d.local.Author
 func (d *Download) Allowed() bool      { return d.transport.allowed(d.link, true) == "" }
 
 func (d *Download) receive(ctx context.Context) {
-	inbox := d.transport.receiver.File(d.peer, d.id)
+	inbox := d.transport.File(d.peer, d.id)
 	if committed, err := inbox.Committed(); err != nil || committed {
 		reply := declined(Rejected)
 		if committed && d.Current() {

@@ -169,7 +169,7 @@ func (s *directoryScan) input(source *sourceapp.Application) (api.ContentInput, 
 
 // prepareDirectory consumes no input reference and returns one new content
 // reference. All payload bytes are reserved and copied by ImportContent.
-func (s *Service) prepareDirectory(ctx context.Context, c *content.Object, entry *operations.SubmissionEntry) (*content.Object, *fault.Error) {
+func (s *Service) prepareDirectory(ctx context.Context, c *content.Object, entry *operations.SubmissionEntry, req *SubmitRequest) (*content.Object, *fault.Error) {
 	s.rt.Lock()
 	sy := s.pol.Settings.Sync
 	scan := directoryScan{
@@ -182,6 +182,9 @@ func (s *Service) prepareDirectory(ctx context.Context, c *content.Object, entry
 		backendIDs[i] = b.ID()
 	}
 	allowed := len(backends) != 0 && s.pol.CapturePolicyLocked(backendIDs).Files
+	if !allowed && req.BackendIDs == nil && sy.Enabled && sy.Files && policy.OutboundLanDirect(sy) && s.pol.BackendPolicyLocked(api.LANInstance).Files {
+		allowed = s.deliv.HasLANRecipient(req.DeviceIDs)
+	}
 	s.rt.Unlock()
 	switch {
 	case !sy.Enabled || !sy.Files:

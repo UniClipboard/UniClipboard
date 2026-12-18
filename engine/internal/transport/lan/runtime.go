@@ -25,6 +25,7 @@ type clipRuntime struct {
 }
 
 type duplex struct {
+	proof      *landirect.PeerConn
 	rt         *clipRuntime
 	generation *Listener
 	peer       string
@@ -168,6 +169,10 @@ func (d *duplex) serve() {
 			}
 			_ = c.stream.SetReadDeadline(time.Time{})
 			switch typ {
+			case fileHello:
+				if t, ok := d.rt.receiver.(*Transport); ok && d.proof != nil && t.verifyFile(d, c, header) {
+					t.readFrames(c, "")
+				}
 			case "clip":
 				c.receiveClip(header, d.rt.receiver)
 			case wire.LANClipResultQueryType:

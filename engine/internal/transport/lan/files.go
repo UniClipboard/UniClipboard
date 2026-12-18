@@ -2,14 +2,30 @@ package lan
 
 import (
 	"context"
+	"sync/atomic"
 	"time"
 
 	"github.com/uniclipboard/unic/internal/landirect"
 	"github.com/uniclipboard/unic/internal/wire"
 )
 
-// Under Transport.mu, one incoming offer and up to maxOutgoing uploads
-// include the dialing phase. There is no second pool of send permits.
+// FileSlots bounds transfers across all LAN coordinators of one Engine.
+// A permit includes dialing, recovery and teardown. The zero value is ready.
+type FileSlots struct {
+	incoming atomic.Bool
+	outgoing atomic.Int32
+}
+
+func (s *FileSlots) acquireUpload() bool {
+	for n := s.outgoing.Load(); n < maxOutgoing; n = s.outgoing.Load() {
+		if s.outgoing.CompareAndSwap(n, n+1) {
+			return true
+		}
+	}
+	return false
+}
+
+// Transport.mu protects these per-authority control links.
 type transfers struct {
 	outgoing  map[string]*upload
 	incoming  *Download
@@ -101,7 +117,7 @@ func (t *Transport) offer(p link, msg wire.LANControl) {
 		return
 	}
 	t.mu.Lock()
-	if out := t.files.outgoing[task.id]; t.files.incoming != nil || out != nil && out.link == p {
+	if out := t.files.outgoing[task.id]; out != nil && out.link == p || !t.slots.incoming.CompareAndSwap(false, true) {
 		busy := t.files.rejecting
 		t.files.rejecting = true
 		t.mu.Unlock()
@@ -123,6 +139,7 @@ func (t *Transport) offer(p link, msg wire.LANControl) {
 		in.receive(ctx)
 		t.mu.Lock()
 		t.files.incoming = nil
+		t.slots.incoming.Store(false)
 		close(in.done)
 		t.mu.Unlock()
 	}()
@@ -159,7 +176,7 @@ func (t *Transport) fileResult(peer, id string, missing Failure) wire.LANControl
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.files.pending(peer, id) == nil {
-		if committed, err := t.receiver.File(peer, id).Committed(); err == nil && committed {
+		if committed, err := t.File(peer, id).Committed(); err == nil && committed {
 			return complete()
 		}
 	}

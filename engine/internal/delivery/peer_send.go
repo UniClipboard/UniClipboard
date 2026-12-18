@@ -67,6 +67,7 @@ func (b *PeerBackend) clipOf(v BackendView) rpc.Clip {
 // peerTarget owns one peer destination from planning through queue scheduling,
 // route attempts, and final target settlement.
 type peerTarget struct {
+	files           *lan.Catalog
 	nearby          lan.Binding
 	alternatives    []peerChoice
 	b               *PeerBackend
@@ -95,9 +96,9 @@ func (b *PeerBackend) destinations(v BackendView) ([]*peerTarget, *fault.Error) 
 	for _, s := range sessions {
 		live[s.Peer] = true
 	}
-	if allowLAN && b.lan != nil && b.lan.Bridge.CanSendClip() {
-		for _, peer := range b.lan.Bridge.Candidates() {
-			if live[peer] || !v.AllowsDevice(peer) || !b.lan.Bridge.Available(peer) {
+	if allowLAN && b.lan != nil && b.lan.Transport.CanSendClip() {
+		for _, peer := range b.lan.Transport.Candidates() {
+			if live[peer] || !v.AllowsDevice(peer) || !b.lan.Transport.Available(peer) {
 				continue
 			}
 			binding, err := b.s.st.InstanceBinding(peer, string(b.id))
@@ -182,7 +183,7 @@ func (b *PeerBackend) queueTargets(v BackendView, h DispatchReporter, disp plugi
 		t.job = Job[relaySharedBatch]{
 			// Bound the extra lane to a quarter of the LAN stream buffer.
 			// SendSeq still orders native application across both streams.
-			shortText: t.nearby.ID != "" && t.view.SendSeq != 0 && t.view.Set.Total <= 64<<10 && isTextOnlySendSet(t.view.Set),
+			shortText: t.files == nil && t.nearby.ID != "" && t.view.SendSeq != 0 && t.view.Set.Total <= 64<<10 && isTextOnlySendSet(t.view.Set),
 			Peer:      t.key.ID, Submission: ctxSubmission, Manual: t.view.Manual, Catchup: t.view.ReconnectCatchup.ID != "", Sequence: t.view.SendSeq,
 			Run: t.run, Drop: t.drop,
 		}
@@ -226,7 +227,11 @@ func (d *peerTarget) run(parent context.Context) {
 	d.log.SetStarted(time.Now())
 	d.queueEvent("started", "")
 	d.h.Report(d.key, Update{State: api.TargetSending})
-	d.h.Report(d.key, Update{Progress: &api.TransferProgress{TotalBytes: d.view.Set.Total, PartCount: len(d.view.Set.Parts)}})
+	parts := len(d.view.Set.Parts)
+	if d.files != nil {
+		parts = d.files.Files
+	}
+	d.h.Report(d.key, Update{Progress: &api.TransferProgress{TotalBytes: d.view.Set.Total, PartCount: parts}})
 	span, end := e.obs.StartSpan(e.obs.InheritTrace(ctx, d.view.TraceCtx), api.TraceSpanSpec{Name: "unic.sync.send", Kind: api.TraceSpanClient, Backend: d.log.Backend(), ContentKind: d.log.Kind()})
 	d.clip.TraceParent = e.obs.TraceParent(span)
 	fact, err := d.send(ctx)
@@ -295,6 +300,9 @@ func (d *peerTarget) measure(ctx context.Context, state api.TargetState, err err
 }
 
 func (d *peerTarget) send(ctx context.Context) (Fact, error) {
+	if d.files != nil {
+		return d.sendFiles(ctx)
+	}
 	b := d.b
 	if d.nearby.ID != "" {
 		peer := d.key.ID
@@ -428,7 +436,7 @@ func (d *peerTarget) preferLocal(ctx context.Context) (Fact, bool, error) {
 			dial, cancel = context.WithDeadline(ctx, until)
 			defer cancel()
 		}
-		c, reason := b.lan.Bridge.DialClip(dial, k.ID)
+		c, reason := b.lan.Transport.DialClip(dial, k.ID)
 		d.log.LANResult = reason
 		d.log.LANTime = time.Since(started)
 		if c != nil {

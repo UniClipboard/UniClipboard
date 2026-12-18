@@ -534,12 +534,12 @@ func (s *Service) connectPluginRelay(raw plugin.Plugin, builtin bool, pp *PeerBa
 
 type LANCoordinator struct {
 	*PeerBackend
-	Bridge *lan.Transport
+	Transport *lan.Transport
 }
 
 func newLANCoordinator(b *PeerBackend, bridge lan.Bridge) *LANCoordinator {
 	l := &LANCoordinator{PeerBackend: b}
-	l.Bridge = lan.New(bridge, l, l, l.admitWork, &b.s.rt.Workers)
+	l.Transport = lan.New(bridge, l, l, &b.s.fileSlots, l.admitWork, &b.s.rt.Workers)
 	return l
 }
 
@@ -623,7 +623,7 @@ func (s *Service) ReconcileLAN(networkChanged bool) {
 	s.rt.Lock()
 	defer s.rt.Unlock()
 	enabled := s.lanEnabledLocked()
-	s.eachLAN(s.PeerProcs(), func(b *PeerBackend) { b.lan.Bridge.Reconcile(enabled, networkChanged) })
+	s.eachLAN(s.PeerProcs(), func(b *PeerBackend) { b.lan.Transport.Reconcile(enabled, networkChanged) })
 }
 
 func (s *Service) StopLANBinding(backend, peer string, inboundOnly, revoked bool) {
@@ -633,19 +633,19 @@ func (s *Service) StopLANBinding(backend, peer string, inboundOnly, revoked bool
 	}
 	s.eachLAN(s.PeerProcs(), func(b *PeerBackend) {
 		if string(b.id) == backend {
-			b.lan.Bridge.StopPeer(peer, inboundOnly, revoked)
+			b.lan.Transport.StopPeer(peer, inboundOnly, revoked)
 		}
 	})
 }
 
 func (s *Service) StopLANPeer(deviceID string) {
 	s.Nearby.Stop(deviceID)
-	s.eachLAN(s.PeerProcs(), func(b *PeerBackend) { b.lan.Bridge.StopPeer(deviceID, false, true) })
+	s.eachLAN(s.PeerProcs(), func(b *PeerBackend) { b.lan.Transport.StopPeer(deviceID, false, true) })
 }
 
 func (s *Service) StopAllLANLocked() {
 	s.Nearby.Stop("")
-	s.eachLAN(s.PeerProcs(), func(b *PeerBackend) { b.lan.Bridge.Stop(false) })
+	s.eachLAN(s.PeerProcs(), func(b *PeerBackend) { b.lan.Transport.Stop(false) })
 }
 
 func (s *Service) StopLANOnPolicyChangeLocked(lanDisabled bool) {
@@ -656,7 +656,7 @@ func (s *Service) StopLANOnPolicyChangeLocked(lanDisabled bool) {
 	}
 	s.eachLAN(s.PeerProcs(), func(b *PeerBackend) {
 		if lanDisabled || !s.pol.BackendPolicyLocked(b.id).Files {
-			b.lan.Bridge.Stop(!lanDisabled)
+			b.lan.Transport.Stop(!lanDisabled)
 		}
 	})
 }
@@ -666,8 +666,8 @@ func (s *Service) RefreshLANDirect(b store.Binding) {
 		if backend.lan == nil || string(backend.id) != b.InstanceID {
 			continue
 		}
-		if conn, ok := backend.lan.Bridge.LANDirectSession(b.DeviceID); ok {
-			backend.lan.Bridge.Announce(nil, b.DeviceID, conn)
+		if conn, ok := backend.lan.Transport.LANDirectSession(b.DeviceID); ok {
+			backend.lan.Transport.Announce(nil, b.DeviceID, conn)
 		}
 	}
 }
@@ -699,11 +699,11 @@ func (l *LANCoordinator) FilePolicy(peer string, inbound bool) lan.Failure {
 }
 
 func (l *LANCoordinator) FilePolicyLocked(peer string, inbound bool) lan.Failure {
-	if !l.s.lanEnabledLocked() {
+	if !l.s.lanEnabledLocked() || !inbound && !policy.OutboundLanDirect(l.s.pol.Settings.Sync) {
 		return lan.SyncDisabled
 	}
-	b, err := l.s.st.InstanceBinding(peer, string(l.id))
-	if err != nil || !b.SyncEnabled {
+	b, _, trusted := l.TrustedBinding(peer)
+	if !trusted || !b.SyncEnabled {
 		return lan.SyncDisabled
 	}
 	rules := policy.Rules(l.s.pol.BackendPolicyLocked(l.id))
@@ -753,63 +753,6 @@ func (d *peerTarget) sendClip(ctx context.Context, c localClip) (Fact, error) {
 		fact.Receipt, fact.Reason = api.ReceiptStage(PeerReceipt(result, true)), result.Reason
 	}
 	return fact, err
-}
-
-func (s *Service) dispatchLAN(ctx context.Context, d *Dispatch, backends []Backend, view BackendView) PreparedDispatch {
-	for _, backend := range backends {
-		b, ok := backend.(*PeerBackend)
-		if !ok || b.lan == nil {
-			continue
-		}
-		res := operations.BackendSubmissionResult{BackendID: b.id, Disposition: api.BackendFailed}
-		catalog, err := PlanLANFiles(ctx, d.content)
-		if err != nil {
-			res.Error = err
-			return PreparedDispatch{Disposition: api.SyncFailed, Results: []operations.BackendSubmissionResult{res}, SyncError: err}
-		}
-		d.holdContent()
-		queued, err := d.offer(func(host DispatchReporter) (bool, *fault.Error) {
-			err := b.lan.submit(view.WorkContext, d.req.DeviceIDs, catalog, host)
-			return err == nil, err
-		})
-		if queued {
-			res.Disposition = api.BackendQueued
-		} else {
-			res.Error = err
-		}
-		return s.finishPrepared(d, []operations.BackendSubmissionResult{res})
-	}
-	return PreparedDispatch{Disposition: api.SyncFailed, SyncError: fault.New(api.CodeUnsupported, "no LAN Direct backend is available")}
-}
-
-func (l *LANCoordinator) submit(lifetime context.Context, devs []api.DeviceID, catalog *lan.Catalog, h DispatchReporter) *fault.Error {
-	if catalog.Empty() || len(devs) == 0 {
-		return fault.New(api.CodeInvalidArgument, "LAN Direct requires files and selected devices")
-	}
-	selection := make([]Target, 0, len(devs))
-	for _, peer := range devs {
-		selection = append(selection, Target{Backend: l.id, Kind: api.TargetDevice, ID: string(peer)})
-	}
-	if err := h.Register(selection); err != nil {
-		return err
-	}
-	for _, target := range selection {
-		h.Report(target, Update{Route: api.RouteLANDirect})
-		l.Bridge.SendFiles(lifetime, target.ID, catalog, func(p lan.Progress) {
-			switch p.Phase {
-			case lan.Failed:
-				h.Report(target, Update{State: api.TargetFailed, Cause: lan.Reason(p.Failure)})
-			case lan.Sending:
-				h.Report(target, Update{State: api.TargetSending})
-			case lan.Verified, lan.Received:
-				h.Report(target, Update{Progress: &api.TransferProgress{BytesSent: p.Bytes, TotalBytes: catalog.Total, PartCount: catalog.Files}})
-				if p.Phase == lan.Received {
-					h.Report(target, Update{State: api.TargetSent, Receipt: api.ReceiptStageRemoteReceived})
-				}
-			}
-		})
-	}
-	return nil
 }
 
 // ---- Catch-up candidate reservation ----

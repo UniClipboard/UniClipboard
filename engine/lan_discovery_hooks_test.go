@@ -28,7 +28,7 @@ func (e *Engine) AcceptLANForE2E(ctx context.Context, c *landirect.PeerConn, out
 func (e *Engine) WatchLANForE2E(ctx context.Context, peer string, l *discovery.Link) <-chan error {
 	for _, b := range e.deliv.PeerProcs() {
 		if coordinator := b.LAN(); coordinator != nil {
-			return coordinator.Bridge.ObservePeer(ctx, peer, l)
+			return coordinator.Transport.ObservePeer(ctx, peer, l)
 		}
 	}
 	return nil

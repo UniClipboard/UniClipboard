@@ -22,19 +22,28 @@ func (s *Service) ServeNearby(ctx context.Context, session *devices.LANSession, 
 		return landirect.ErrUnreachable
 	}
 
+	backend := s.nearbyBackendLocked()
+	link, err := s.Nearby.Start(ctx, session, backend.lan.Transport, s.ident.DeviceID())
+	s.rt.Unlock()
+	if err != nil {
+		return err
+	}
+	return s.Nearby.Serve(ctx, link, ready)
+}
+
+// An authorized but disconnected file target still has a queue and a result.
+func (s *Service) nearbyBackendLocked() *PeerBackend {
 	if s.lanBackend == nil {
 		s.lanBackend = &PeerBackend{
 			s: s, id: api.LANInstance, Authority: s.authority(api.LANInstance),
 			supportsSendSequence: true,
 			scheduler:            NewScheduler[relaySharedBatch](s.rt.AdmitWorkers, &s.rt.Workers),
 		}
+		l := &LANCoordinator{PeerBackend: s.lanBackend}
+		l.Transport = lan.NewIndependent(&s.Nearby, s.ident, l, l, &s.fileSlots, l.admitWork, &s.rt.Workers)
+		s.lanBackend.lan = l
 	}
-	link, err := s.Nearby.Start(ctx, session, s.lanBackend, s.ident.DeviceID())
-	s.rt.Unlock()
-	if err != nil {
-		return err
-	}
-	return s.Nearby.Serve(ctx, link, ready)
+	return s.lanBackend
 }
 
 // Queue the approved binding, never a socket or a body grant.

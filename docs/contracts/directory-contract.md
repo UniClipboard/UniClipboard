@@ -30,6 +30,9 @@ The private cache retains payloads in its ledger. Materialized trees are lease-o
 
 ## LAN Direct preparation and receive
 
+An independently authorized peer permits directory preparation without an installed peer plugin. An explicit backend selection restricts preparation and delivery to the requested backend paths. Global sync, file access, ordinary batch limits and the automatic directory preference still apply. A directory reference alone cannot authorize a transfer.
+
+
 An explicit send to named peers can use LAN Direct when the selected files or directory exceed the limits of ordinary preparation. A host can implement `LANDirectorySource.ReadLANDirectory` to enumerate the tree without the ordinary clipboard manifest entry limit. The Engine keeps the top-level references, validates a separate LAN listing, and opens each regular file through a random-access source. Directory entries use the portable path and type rules above. Parallel file reads check the source version. Directory traversal remains separate from clipboard polling.
 
 The [LAN Direct offer](sync-backend-contract.md#lan-direct-control-and-data) declares the file count, total entry count and file bytes. The receiver checks the manifest against those values before downloading file bodies. It keeps the listing and its path/ID index in memory. The offer bounds the manifest by its entry count, which fits `uint32`. Top-level selections still use the Engine's content and history reference APIs.

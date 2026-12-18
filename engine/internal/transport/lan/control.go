@@ -142,6 +142,9 @@ func (t *Transport) check(p link) Failure {
 		}
 		return ""
 	}
+	if t.Bridge == nil {
+		return Unreachable
+	}
 	session, supported := t.LANDirectSession(p.peer)
 	if session == "" || session != p.session {
 		return Unreachable
@@ -181,24 +184,34 @@ func decodeControl(kind string, raw []byte) (wire.LANControl, bool) {
 
 func (t *Transport) read(c *Conn) {
 	defer c.release()
+	t.readFrames(c, "")
+}
+
+// One authenticated stream owns one file ID. A second offer, a role
+// change or an unrelated cancellation cannot select another transfer.
+func (t *Transport) readFrames(c *Conn, id string) {
 	first := c.incoming
 	if first {
 		_ = c.stream.SetReadDeadline(time.Now().Add(offerTimeout))
 	}
 	p := link{peer: c.peer, local: c}
 	for {
-		kind, raw, err := c.stream.Wire.ReadRaw()
+		read := c.stream.Wire.ReadLANControl
+		if first && t.sessions == nil {
+			read = c.stream.Wire.ReadRaw
+		}
+		kind, raw, err := read()
 		if err != nil || !c.Authorized() {
 			return
 		}
 		if first {
 			_ = c.stream.SetReadDeadline(time.Time{})
-			switch kind {
-			case "clip":
-				c.receiveClip(raw, t.receiver)
+			switch {
+			case t.sessions == nil && kind == "clip":
+				c.receiveClip(raw, t.Receiver)
 				return
-			case wire.LANClipResultQueryType:
-				c.replyClip(t.receiver, raw)
+			case t.sessions == nil && kind == wire.LANClipResultQueryType:
+				c.replyClip(t.Receiver, raw)
 				return
 			}
 		}
@@ -206,6 +219,10 @@ func (t *Transport) read(c *Conn) {
 		if !ok || first != (msg.T == wire.LANOffer || msg.T == wire.LANResultQuery) {
 			return
 		}
+		if id != "" && id != msg.TransferID || !first && c.incoming && msg.T != wire.LANCancel {
+			return
+		}
+		id = msg.TransferID
 		if msg.T == wire.LANResultQuery {
 			t.replyFile(c.ctx, p, msg.TransferID)
 			return
@@ -243,7 +260,7 @@ func (c *Conn) confirm(ctx context.Context, id string, view *string) bool {
 	}
 	deadline, _ := ctx.Deadline()
 	_ = c.stream.SetReadDeadline(deadline)
-	kind, raw, err := c.stream.Wire.ReadRaw()
+	kind, raw, err := c.stream.Wire.ReadLANControl()
 	if err != nil || len(raw) > wire.MaxLANControl || !c.Authorized() {
 		return false
 	}

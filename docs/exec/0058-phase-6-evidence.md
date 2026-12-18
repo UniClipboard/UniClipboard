@@ -50,3 +50,18 @@ Use the [assisted commands](0058-independent-lan-direct.md#61--capture-the-gap-a
 - The old receiver rejected the opt-in audit setting. A second wait on its already consumed exit caused the original five-minute timeout. With the audit key removed, the old daemon still rejected the newer database created by the current CLI. Keep the isolated empty-profile receipt and let the old daemon initialize its own database. The wrapper now consumes each process exit once.
 - A mismatched pin correctly prevented receive admission and publication. The audit assertion expected the obsolete generic transport error. The current mapping emits `lan_unreachable`. Check the exact operation, failed status, route, reason and empty receipt.
 - Two fresh runs on the fixed baseline passed the legacy and file-fault suites (23.438 s and 23.991 s including harness build). The legacy direction was current sender to old receiver. The independent scenario and native gates remain separate.
+
+## 6.2–6.3 — Device queue and independent control
+
+The first queue-only build (`a336b9d9bff203452023a96a688b535eb2cfe6840170566f1d85ddb0d661fdd6`) reached a single independent LAN target in both directions for both content groups. With no signed file exchange yet, the four targets reported unsupported and committed nothing.
+
+After negotiation, the two pairing initiators each ran text, image, ordinary file, batch and tree in both directions. The sender required one LAN target and a remote receipt. The receiver checked local history, the host inbox and the payload. There were 20 receipts with matching receives, including eight on the separate file path.
+
+| Execution | Binary SHA-256 | Elapsed | Observation |
+| --- | --- | --- | --- |
+| First working exchange | `f130ef9994c7c65c78d0d65f052cbd79491804f6838ddef66564b003d50cc077` | 7.40 s | Both roles, pairing closed |
+| Restart before submission, race detector | `3fc8dbdea9273ed49fa3682f7d48c1bac700a5bb533f801c45233301d672b111` | 9.67 s | Fresh authentication after reopening both profiles |
+| Listeners stopped after pairing | `9317b597ed2906b329195f6ede554bfcde1aa18d2839d721a7953ab57eb3e289` | 7.05 s | Existing primary, no new control dials |
+| Engine-wide permits, race detector | `fe038f943ea301a9d7b08918a8c78b39697ffa219f625127027fa8188ee937ec` | 9.41 s | Same 20 exchanges |
+
+The first policy run took 95.58 s and passed 26 cases per sender, including explicit history sends, receiver restrictions, automatic directory policy and 0 B, 64 B and 100 MiB limits. Its binary SHA-256 was `69590acc557d04adeaed93809ef8a0a2771b3dbdfb5f4daaddc3830ef5365a94`. Set `UNIC_NEARBY_POLICY_E2E=1 UNIC_NEARBY_POLICY_LARGE=1`, add `engine/nearby_policy_e2e_test.go` to the build above and select `^TestNearbyFilePolicyEndToEnd$` with `-test.timeout=45m`. To check listener withdrawal, generate the existing overlay with `python3 engine/testdata/nearby-overlay.py "$out"`, build the two original files with `-overlay="$out/overlay.json"` and set `UNIC_NEARBY_STOP_LISTENERS=1`. Use `UNIC_NEARBY_RESTART=1` for the cold reopen run.

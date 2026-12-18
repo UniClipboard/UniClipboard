@@ -289,7 +289,10 @@ If the sender loses the receipt after send authorization, it can open another au
 
 ### File control
 
-The sender selects an authenticated LAN control connection or the legacy authorized Tailcat session before sending a file offer. The sender and receiver use the same 32-character lowercase hexadecimal transfer ID for all frames. File control frames use the common wire envelope and a 4 KiB LAN control limit.
+The sender pins one device and its grant before queueing. An independent target must negotiate [file control v1](identity-protocol.md#independent-file-control-v1) on a new smux stream of the current approved session. Each side can initiate a stream. The Engine permits four concurrent outgoing transfers and one incoming offer across all file coordinators. A second incoming offer can receive a busy rejection. Small text retains its separate queue. A file-control failure closes the affected stream without authorizing another route.
+
+The released compatibility path uses an authenticated introduced LAN connection or the exact legacy authorized session. Both paths use the same offer, answer, data service and receive publication rules. Use one 32-character lowercase hexadecimal transfer ID for all frames of an exchange. File frames use the common wire envelope and a 4 KiB limit. Only a sender can open with an offer or query. After the first frame, the same sender can only cancel that transfer. Reject cross-stream, mismatched and out-of-order controls.
+
 
 | Frame | Fields and transition |
 |---|---|

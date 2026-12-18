@@ -8,7 +8,7 @@ func (s *Service) LANDirectCandidatesForE2E() int {
 	var count int
 	for _, b := range s.PeerProcs() {
 		if b.lan != nil {
-			count += len(b.lan.Bridge.Candidates())
+			count += len(b.lan.Transport.Candidates())
 		}
 	}
 	return count
@@ -18,7 +18,7 @@ func (s *Service) LANDirectCandidatesForE2E() int {
 // its expected TLS pin with a different, well-formed pin.
 func (s *Service) LANDirectCorruptPinForE2E() bool {
 	for _, b := range s.PeerProcs() {
-		if b.lan != nil && b.lan.Bridge.CorruptPinForE2E() {
+		if b.lan != nil && b.lan.Transport.CorruptPinForE2E() {
 			return true
 		}
 	}
@@ -31,7 +31,7 @@ func (s *Service) LANDirectCorruptPinForE2E() bool {
 func (s *Service) LANDirectHoldFileReceiptForE2E() func() {
 	for _, b := range s.PeerProcs() {
 		if b.lan != nil {
-			if drop := b.lan.Bridge.HoldFileReceiptForE2E(); drop != nil {
+			if drop := b.lan.Transport.HoldFileReceiptForE2E(); drop != nil {
 				return drop
 			}
 		}

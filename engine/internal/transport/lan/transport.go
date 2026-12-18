@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/uniclipboard/unic/internal/identity"
 	"github.com/uniclipboard/unic/internal/wire"
 	"github.com/uniclipboard/unic/plugin"
 	"github.com/uniclipboard/unic/plugin/rpc"
@@ -97,10 +98,13 @@ type Transport struct {
 	endpoints endpointBridge
 	observers map[string]chan wire.LANEndpoint
 	peers     Peers
-	receiver  Receiver
-	admit     Admit
-	workers   *sync.WaitGroup
-	files     transfers
+	Receiver
+	sessions *Sessions
+	local    *identity.Identity
+	admit    Admit
+	workers  *sync.WaitGroup
+	slots    *FileSlots
+	files    transfers
 }
 
 // connections owns one listener generation and the authenticated exchanges
@@ -114,8 +118,14 @@ type connections struct {
 	drained    context.CancelFunc // Finish retiring a duplicate session after its last stream.
 }
 
-func New(bridge Bridge, peers Peers, receiver Receiver, admit Admit, workers *sync.WaitGroup) *Transport {
-	t := &Transport{Bridge: bridge, peers: peers, receiver: receiver, admit: admit, workers: workers}
+// NewIndependent shares the Engine file permits with the compatibility path.
+// This transport cannot introduce endpoints or open a plugin control session.
+func NewIndependent(sessions *Sessions, local *identity.Identity, peers Peers, receiver Receiver, slots *FileSlots, admit Admit, workers *sync.WaitGroup) *Transport {
+	return &Transport{sessions: sessions, local: local, peers: peers, Receiver: receiver, slots: slots, admit: admit, workers: workers, files: transfers{outgoing: make(map[string]*upload)}}
+}
+
+func New(bridge Bridge, peers Peers, receiver Receiver, slots *FileSlots, admit Admit, workers *sync.WaitGroup) *Transport {
+	t := &Transport{Bridge: bridge, peers: peers, Receiver: receiver, slots: slots, admit: admit, workers: workers}
 	t.trust = peers
 	t.files.outgoing = make(map[string]*upload)
 	bridge.SetLANDirectHandler(func(peer, session string, frame wire.LANControl) {

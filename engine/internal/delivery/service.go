@@ -99,7 +99,8 @@ type Service struct {
 	plugins           *plugins.Registry[Backend]
 
 	Nearby       lan.Sessions
-	lanBackend   *PeerBackend // Initialized once before publishing the first session.
+	fileSlots    lan.FileSlots
+	lanBackend   *PeerBackend // Initialized under the runtime lock before file admission or session publication.
 	syncBackends []Backend    // guarded by rt.Lock
 	*PeerSet
 	introduce           func(*PeerBackend, rpc.Introduce) error
@@ -711,7 +712,7 @@ func (s *Service) PrepareDispatch(ctx context.Context, req DispatchRequest, proc
 	}
 	backends := s.SelectBackends(req.BackendIDs)
 	var setup map[string]lan.SetupResult
-	if !req.ReconnectCatchup && len(req.BackendIDs) == 0 && policy.OutboundLanDirect(syncSettings) {
+	if !req.ReconnectCatchup && req.BackendIDs == nil && policy.OutboundLanDirect(syncSettings) {
 		if syncSettings.Enabled && processed.Sync && (syncSettings.Automatic || req.Origin == api.OriginExplicit) {
 			setup = s.Nearby.Join(ctx, req.DeviceIDs, req.ExcludeOriginDevice, landirect.DialTimeout)
 		}
@@ -739,7 +740,7 @@ func (s *Service) PrepareDispatch(ctx context.Context, req DispatchRequest, proc
 	// LAN Direct can send the original files when packaging for the network fails.
 	needsDirect := processed.DirectoryPreparationErr != nil || len(processed.Content.Parts) > wire.MaxParts
 	if wantsLAN && needsDirect {
-		return s.dispatchLAN(ctx, d, backends, BackendView{WorkContext: workContext}), nil
+		return s.dispatchLAN(ctx, d, backends), nil
 	}
 	var source SendSet
 	var oversize bool
@@ -749,7 +750,7 @@ func (s *Service) PrepareDispatch(ctx context.Context, req DispatchRequest, proc
 	}
 	switch {
 	case wantsLAN && oversize:
-		return s.dispatchLAN(ctx, d, backends, BackendView{WorkContext: workContext}), nil
+		return s.dispatchLAN(ctx, d, backends), nil
 	case content.DirectoryReference(processed.Content) && !processed.CrossNetworkFileBlocked && processed.DirectoryPreparationErr == nil:
 		return PreparedDispatch{Disposition: api.SyncNotRequested, Results: initialBackendResults(backends, api.BackendNotRequested)}, nil
 	case req.Origin != api.OriginExplicit && (processed.CrossNetworkFileBlocked || oversize):

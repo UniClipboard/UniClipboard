@@ -11,11 +11,11 @@
 | [1 · Diagnostics](https://github.com/UniClipboard/UniClipboard/issues/3315) | Local setup results and P2P observations. The listener fault reproduced asymmetric routing. The installed incident remains unattributed. |
 | [2 · Transport](https://github.com/UniClipboard/UniClipboard/issues/3316) | Bidirectional delivery using explicit endpoints with Tailcat absent or disabled, including rejection before body reads. |
 | [3 · Authorization](https://github.com/UniClipboard/UniClipboard/issues/3317) | Engine identity and separate bilateral LAN approval. [Shared checks](0058-phase-6-evidence.md#shared-evidence-for-3317-3318-and-3319) distinguish host approval from isolated Engine cases. |
-| [4 · Discovery](https://github.com/UniClipboard/UniClipboard/issues/3318) | [Source lifetimes, mDNS and optional Tailcat hints](0058-phase-4-isolated-evidence.md). |
+| [4 · Discovery](https://github.com/UniClipboard/UniClipboard/issues/3318) | [Source lifetimes and mDNS](0058-phase-4-isolated-evidence.md). The [Tailcat hint tests](0058-phase-4-isolated-evidence.md#follow-up-verification) used a controlled source. No production plugin registers that discovery channel. |
 | [5 · Scheduling](https://github.com/UniClipboard/UniClipboard/issues/3319) | [Session reuse, listener failures and receipt recovery](0058-phase-5-evidence.md). |
 | [6 · Cutover](https://github.com/UniClipboard/UniClipboard/issues/3320) | [File and directory transfer, bounded recovery, compatibility and physical paste](0058-phase-6-evidence.md). The Mac and Android pair kept its WAN connection. |
 
-[Follow-up #3347](https://github.com/UniClipboard/UniClipboard/issues/3347) retains the first failures, physical WAN isolation and restoration, physical iOS, remaining platform and provider combinations, installed-version rollback and comparable energy measurements. Closing [#3314](https://github.com/UniClipboard/UniClipboard/issues/3314) records implementation scope only. Release acceptance still requires the missing evidence.
+[Follow-up #3347](https://github.com/UniClipboard/UniClipboard/issues/3347) tracks the outstanding Tailcat discovery integration, first failures, physical WAN isolation and restoration, physical iOS, remaining platform and provider combinations, installed-version rollback and comparable energy measurements. Closing [#3314](https://github.com/UniClipboard/UniClipboard/issues/3314) records implementation scope only. Release acceptance still requires the missing evidence.
 
 ## Original delivery sequence
 

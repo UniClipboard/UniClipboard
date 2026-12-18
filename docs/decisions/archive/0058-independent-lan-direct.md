@@ -5,7 +5,7 @@
 - Date: 2026-12-17. The maintainer accepted the phase 6 decisions and development dependencies on 2026-12-18.
 - Baseline: [Tailcat-assisted design of 2026-12-10](0058-tailcat-assisted-lan-direct.md).
 
-[PR #3346](https://github.com/UniClipboard/UniClipboard/pull/3346) replaced the mandatory Tailcat introduction with independent LAN approval and sessions. Tailcat remains an optional discovery source. The original requirements below record the design before cutover. The [delivery closeout](../../exec/0058-independent-lan-direct.md#delivery-closeout-2026-12-19) separates the approved source change from the remaining release checks.
+[PR #3346](https://github.com/UniClipboard/UniClipboard/pull/3346) replaced the mandatory Tailcat introduction with independent LAN approval and sessions. Production discovery uses mDNS. The [Tailcat hint adapter](../../../engine/internal/transport/lan/discovery/tailcat.go) ran only in controlled tests. No production plugin supplies those hints. The original requirements below record the design before cutover. The [delivery closeout](../../exec/0058-independent-lan-direct.md#delivery-closeout-2026-12-19) separates the approved source change from the remaining release checks.
 
 ## Accepted decisions
 

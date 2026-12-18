@@ -177,7 +177,7 @@ func nearbyDataSnapshot(ctx context.Context, t *testing.T, e *engine.Engine, inb
 	}
 	for _, entry := range entries {
 		// A failed pull may retain a private resume directory.
-		if entry.IsDir() && strings.HasPrefix(entry.Name(), ".unic-lan-") && strings.HasSuffix(entry.Name(), ".unicpart") {
+		if nearbyOwnedStage(inbox, entry) {
 			continue
 		}
 		s.roots++

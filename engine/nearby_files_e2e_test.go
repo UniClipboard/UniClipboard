@@ -10,6 +10,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -209,4 +210,15 @@ func checkNearbyFixture(t *testing.T, inbox, step, kind string) {
 			t.Error("ordinary receipt used the LAN inbox")
 		}
 	}
+}
+
+// Exclude only a private, owner-marked resume directory. An unexpected
+// directory or a similarly named user file is a publication.
+func nearbyOwnedStage(dir string, entry os.DirEntry) bool {
+	name := entry.Name()
+	if !entry.IsDir() || !strings.HasPrefix(name, ".unic-lan-") || !strings.HasSuffix(name, ".unicpart") {
+		return false
+	}
+	b, err := os.ReadFile(filepath.Join(dir, name, ".owner"))
+	return err == nil && string(b) == name
 }

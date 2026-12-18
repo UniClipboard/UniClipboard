@@ -85,3 +85,17 @@ The first instrumented run (`159fd46c0782e80d3d8b4c5e3517b09ac5164ba61411e2bdcf7
 | 10% | 4,194,304 | 305,696 |
 | 50% | 20,971,520 | 1,528,480 |
 | 99% | 41,943,040 | 2,606,960 |
+
+### Six peers and simultaneous transfers
+
+Run `UNIC_LAN_E2E=1 UNIC_NEARBY_MULTI_E2E=1 go test -count=1 -timeout=6m -artifacts -v ./engine -run '^TestNearbyMultiEndToEnd$'` on a private LAN. Here the same loopback-only TCP sandbox applied. The first execution reached the final counts but counted the discarded download's private directory as a published root. It had zero adoptions. The corrected check reads the ownership marker, counts the staging directory separately and still rejects any other extra entry.
+
+Both fresh executions passed, one with the race detector (6.68 s, `2de1fb8acd84f31b8de267e112c298ce562622488af6b9402f9267ad585d58ef`) and one without (2.04 s, `d9a35721beaa624ad948f50ff2e4460bcab38fdec6da3924c49143f1e7c37545`). Each held four outgoing transfers and one reverse transfer. The two overflow checks read no bodies. Both short texts were applied without echo while the five pulls waited. The test discarded one receive, reused both released slots and required the other three pulls to finish. A history send to two devices reported one receipt and one unreachable device. The one-second observation window ended with 13 queue starts, seven file commits and two ordinary receipts.
+
+### First full data and compatibility controls
+
+The full data overlay at `d1fa9cdc2` ran in 119.91 s. Binary `31dd3220202af671b39e5e1a4471150dabfd41e1ce21a40aac0ce75c119dd727` passed 64 transfers with both pairing initiators. The fixed `4a0bf17a7` checkout passed all six assisted groups in 117.649 s, including the directory script, clipboard, cutover, legacy, file fault and mixed route cases.
+
+### First macOS and iOS Simulator run
+
+Use `UNIC_NEARBY_FILES=1 UC_MDNS_SIMULATOR_ID="$reserved_id" bash engine/testdata/nearby-ios.sh`. Require a dedicated, shutdown simulator. The first device selection found no idle booted target. The host reservation then created one disposable simulator and removed it on exit. The local-only toolchain selection failed before boot because the installed Go was 1.27.3. Automatic toolchain selection used the required 1.27.4 on macOS 27.2.1, Xcode 27.2, iOS 26.5 simulator. A fresh simulator ran `d1fa9cdc2`. The two independent Engine processes used a real LAN session with four approvals and 20 remote receipts matching 20 commits, including eight separate file transfers. macOS SHA-256 `5fb574b7f000adf5ef382d4f2dbbe09911dd9956c5bbba9cdf7734622ac408f1`. Simulator SHA-256 `add9af23d3a6be838a665607c6724581716defdf6e8278c7e3c63ed18e4156be`. Verified shutdown and deletion. This is same-host Engine evidence. There is no physical WAN isolation or OS application evidence here.

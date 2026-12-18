@@ -985,6 +985,8 @@ from the selected source profile. Existing v2 overrides take priority. An
 imported v1 binding takes priority over an overlapping newly added default.
 Migration reports unsupported bindings. See the [quick-panel contract](../contracts/desktop-quick-panel-contract.md).
 
+In single-select mode, a primary click selects a history row or image tile. A double-click copies that result and hides the panel after the clipboard write succeeds. A failed write leaves the panel open. Shift-click still pastes plain text.
+
 Enter applies history through the service-coordinated clipboard path, returns keyboard focus to the captured target, and sends one paste chord after both panel windows are hidden. Command+1–9 on macOS and Ctrl+1–9 on Windows select the visible row and use the same paste path. Shift+Enter applies the plain-text representation from a new history item prepared by the service. Command/Ctrl+Enter waits 150 ms after input dispatch and reopens the panel only if the target still owns focus. Copy does not inject keyboard input. The panel opts in to the native adapter in `unicd` on demand. It calls `/v1/desktop/clipboard/apply` and `/v1/desktop/clipboard/match`. Linux sessions that cannot enable a daemon adapter can use the local clipboard under the bounded explicit `/v1/desktop/panel-apply/*` protocol. Local writes that hold managed files use event-driven ownership monitoring and release their leases when the clipboard changes or the local process exits.
 
 The Quick Panel footer shortens the paste target label with an ellipsis when space is limited so the control row stays inside the panel.

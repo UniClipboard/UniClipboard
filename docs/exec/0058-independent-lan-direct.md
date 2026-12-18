@@ -65,6 +65,8 @@ For the legacy protocol control, run `UNIC_E2E=1 UNIC_LAN_E2E=1 go test -count=1
 
 ## Phase 3 — Separate identity trust and transport permissions
 
+See the [online approval, restart and revocation checks](0058-phase-6-evidence.md#shared-evidence-for-3317-3318-and-3319) for the current #3317 scope and remaining native cases.
+
 [Issue #3317](https://github.com/UniClipboard/UniClipboard/issues/3317) · [Approved decisions](../decisions/proposed/0058-independent-lan-direct.md#phase-3-approval-decisions) · [Phase 2 evidence](https://github.com/UniClipboard/UniClipboard/issues/3316/artifacts/1)
 
 Use two isolated Engine profiles on a private subnet. Block WAN, Relay and rendezvous. Start with explicit local endpoint hints and the phase 2 transport. Test both initiators. Keep production routing and released peer behavior intact. Phase 4 supplies automatic discovery and optional Tailcat hints. Phase 5 schedules delivery. Phase 6 covers native cutover. A later phase cannot substitute for a missing approval check.
@@ -332,6 +334,8 @@ Use the original history record, target and logical transfer identity. Inspect [
 - [ ] **6.5.4** Inject cancellation, revocation, pause, disk exhaustion, a changed source and destination replacement. Stop affected work and reject late completions. Never claim success for a failed commit or automatically resume cancelled or revoked work. Verify journal ownership, retention and expiry, clean up only owned staging and preserve completed user files.
 
 ### 6.6 — Run native and compatibility acceptance
+
+The [Android cold-start replay](0058-phase-6-evidence.md#android-cold-start-with-an-unchanged-system-clipboard) separates a retained copy from a new copy with identical bytes. Keep the missed cold delivery and first service-enabled paste failure open. The [MacBook controls](0058-phase-6-evidence.md#macbook-compatibility-and-resource-checks-after-the-android-fix) used local test processes.
 
 Run both sending directions and both pairing initiators. Use the same synthetic fixtures across hosts. Track the original installed Mac → Android first-send failure and the [unexplained first dual-plugin failure](0058-phase-5-evidence.md#failures-and-remaining-scope) separately. A later successful retry or injected refusal cannot establish either cause.
 

@@ -1,5 +1,7 @@
 # 0058 phase 4 isolated discovery evidence
 
+See the [shared online checks and remaining gaps](0058-phase-6-evidence.md#shared-evidence-for-3317-3318-and-3319) for 4.3.3–4.3.4, 4.6.1–4.6.3 and 4.7.1–4.7.2. The physical Mac and Android pair kept the WAN available.
+
 Checkpoint for [#3318](https://github.com/UniClipboard/UniClipboard/issues/3318) on 2026-12-17. [Acceptance plan](0058-independent-lan-direct.md#phase-4--add-private-discovery-sources). Phase 3 acceptance is still open. The maintainer requested local development without UI. These results do not enable production discovery or close either gate.
 
 See the [latest non-UI acceptance matrix](#non-ui-acceptance-matrix) for subsequent runs and remaining gaps.

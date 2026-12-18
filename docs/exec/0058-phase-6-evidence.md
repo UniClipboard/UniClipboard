@@ -838,3 +838,270 @@ off and both clipboard UID modes restored to foreground. The separate
 editor was uninstalled. The private Mac socket closed. The normal Mac
 profile and prior clipboard were restored. Android clipboard restoration
 was unavailable.
+
+### Android cold start with an unchanged system clipboard
+
+On 2026-12-19 the [cold start case](../../e2e/mobile-to-desktop/README.md#android-cold-start)
+reproduced the earlier duplicate on a physical Android 16 phone and a
+Mac mini running macOS 27.0. The WAN remained available. Android initiated
+pairing with the isolated Mac profile. Both sides checked all eight
+fingerprint groups and approved LAN only. The Mac had one approved peer,
+no pending request and no initial history. The daily Mac app was closed
+during the exercise. All markers were synthetic.
+
+#### Failure and isolation
+
+The starting revision was `4a41e19b0`. The original installed APK was
+`af3ec64f25c32eb4164f4a60dcd2dd6edd6b8290bf23ef17ce27c22dd89d6042`.
+The Mac retained the regular build from tree
+`ca35a14d462fc7921bd3e0dc66ad4166c8170865`.
+Use the manifest digests for the exact controller, paste drivers, editor
+and binaries. The first probes used worktree changes to the controller.
+
+- All three initial probes reproduced one extra Android card, one extra
+  Mac receive, one extra history row and one extra pasteboard generation
+  after an Android restart. AppKit pasted the original bytes. The third
+  probe also compared the actual Android copy timestamps. They matched.
+- Denying clipboard access across a restart still re-established LAN.
+  There was no new card, receive or pasteboard change. Restoring access
+  and returning to the same running sync process produced all three.
+  A second return to that process produced none.
+- The sync host kept its observation version and fingerprints in process
+  memory. Losing both made the first readable retained copy look like a
+  new local change. Android submitted another send. A transport retry alone does not explain the
+  new local history card.
+
+The Android host at `1c8a704eb` keeps the digest of one timestamped
+clipboard generation in private preferences. A live read of the same
+generation after process restart sets the observation baseline. A new
+copy with the same bytes has a new generation. Explicit sends still work.
+The digest grants no write permission. This evidence covers completed
+preference writes and Android versions with usable copy timestamps.
+It does not cover a process kill during an asynchronous preference write.
+
+#### Physical replay and counters
+
+Use the [supervised command](../../e2e/mobile-to-desktop/README.md#physical-mac-and-android)
+and a new directory per run. Check the SHA-256 manifests. The updated
+APK used the original signer and had SHA-256
+`76f920fbbc512ab5ac723ff956dfa6bb858f85f9c45701814f22f2a3424e60cc`.
+The independent editor with the timestamp reader had SHA-256
+`0ef7cce10db825e8c9f78e942cefbf47b1f9668d0169580d8dc03c3b990d9b00`.
+
+The first fixed run stopped after a successful paste. Android's
+package-filtered AppOps history retained unrelated attribution rows
+without their package headings. It falsely charged the editor copy to
+both packages. The app's last write time had not changed. The driver at
+`577580fca` selects intact package headings on the phone and exports
+only two totals. Two editor-only calibration copies each added one
+editor access and zero app accesses. An allowed `WRITE_CLIPBOARD`
+access measures OS authorization. Verify contents separately with
+platform Paste.
+
+Run `--cold-start --write-counts` twice with the Android foreground
+service off. In both runs the first Android copy and a second identical
+copy made while the app was stopped each reached AppKit Paste once.
+All four deliveries used `lan_direct`. Each had one Mac receive, one
+history row, one `commit.stored`, one `use.applied` and one pasteboard
+generation. After each delivery both Android processes were stopped
+and the connection dropped. All four restarts with unchanged timestamps
+reconnected to the original peer. They added zero Android cards and
+zero Mac operations, history rows or pasteboard writes. Each final
+60-second window had stable endpoint snapshots and zero allowed writes
+by either Android package.
+
+#### Cold copy before a new session
+
+The extended case at `3256895d7` adds the reverse direction and checks
+for Mac pasteboard changes between cases. One run failed on the fresh
+copy made while the Android app was stopped. The first unchanged
+restart produced no duplicate. The Android UI then showed **two**
+separate cards with the expected synthetic digest. Only the first
+copy had reached the Mac after the second delivery deadline. This
+was a missing delivery after successful local capture.
+
+A separate MacBook diagnostic closed the source Engine, reopened the
+same profile and copied the same text in a new observation epoch.
+The receiver retained the original grant. For the delayed case it
+resumed 800 ms after observation began. No plugin was present.
+
+| Reopened sender | New observation | Local rows | Total targets | Remote rows / received records |
+| --- | --- | ---: | ---: | ---: |
+| Authenticated before the copy | Submitted in 515 ms | 2 | 2 | 2 / 2 |
+| Authenticated after 842 ms | Disabled at 514 ms | 2 | 1 | 1 / 1 |
+
+The [current selection rule](../contracts/sync-backend-contract.md)
+does not wait for discovery on a new process with no candidate.
+A suspended process can wait only for grants that had an active
+primary. The experiment demonstrates a mechanism for the missed
+delivery. The failing phone did not report the exact point of target
+selection. A later instrumented phone run passed all three pastes,
+including the reverse paste and restart. It measured the Mac peer
+connection only. Retain the first miss. No cold-start waiting policy
+changed during this investigation.
+
+#### Other physical controls
+
+The first regular run stopped before the Mac PNG delivery. Between
+the two intended copies the Mac advanced an extra generation. It
+recorded a local file and a LAN receipt from the isolated Android
+instance. The foreground application attribution does not establish
+the source of this file. The Mac pasteboard still matched the synthetic
+PNG. File contents and names are excluded from the evidence. Automatic
+sending was paused. The subsequent text and image runs kept Mac file
+sync off and enabled automatic sending only inside the test window.
+
+Three Mac text sends in the UID denial case all received
+`remote_received`. The Android app had one allowed write, then zero,
+then one. During the middle interval Android reported a fresh refusal.
+The editor still pasted the first marker. After recovery it pasted
+the third marker. The final 60 seconds added no writes or deliveries.
+
+The first service-enabled run received the text and added one visible
+card. Paste failed. There was no new allowed Android write. The service
+had been enabled while the private UID still denied reads and writes.
+Automatic capture, automatic application and both background directions
+were enabled when inspected. The lab restored the foreground UID rules
+and returned to the app before the next run. This first failure lacks
+a host trace that could distinguish an unreadable baseline from another
+application veto. It remains unresolved.
+
+Both online service states passed the full four-paste sequence after
+setup. Each Mac send had one remote receipt, one newly visible Android
+card and one allowed app write. The editor pasted the text or decoded
+PNG pixels and had zero writes on receipt. Each Android send had one
+allowed editor write, zero app writes, one Mac commit, one application
+and one pasteboard change. Each completed run ended with at least 60
+seconds of stable endpoint observations and zero additional Android
+writes. This measures real cross-application paste and allowed AppOps
+accesses. It cannot count low-level OS writes independently.
+
+### MacBook compatibility and resource checks after the Android fix
+
+The MacBookPro18,3 ran Darwin arm64 with Go 1.27.4 and
+`GOMAXPROCS=4`. The initial source was `577580fca`. The tagged discovery, timed
+comparison and isolated cold diagnostic used `3256895d7`. Only the
+physical controller and its instructions changed between these revisions.
+The E2E drivers used private profiles. The discovery and file tests
+used test processes on one host. None of these tests disconnected
+the physical WAN.
+
+| Replay | Result |
+| --- | --- |
+| `TestLANDirectLegacyPeer` and `TestLANDirectLegacySender` | Source builds of 2.4.0 and 2.5.2 each passed both directions. A new sender received `permission_denied` for the over-limit file. An old sender received `unsupported`. Both had zero publications and zero receiver commits before the subsequent ordinary delivery with `remote_received`. |
+| `TestLANDirectMixedRoutes` | Direct and DERP controls passed. Both 65-byte refusals had zero measured peer bytes, offers, offer bytes and relay write requests over one second. These are fixture counters. |
+| `TestLANDirectCutover`, `TestCLI/directory-lan-direct` | The directory and standalone file produced two publications, two matching receipts and two commits. The receiver-disabled control and sender restart passed. Rolling the same private receiver profile back to `05c21d1aa` preserved its identity, two grants, history and file checksums. |
+| `TestLANDirectClipboardCutover` | Automatic text and image, binding direction, automatic pause, explicit send, reconnect, catch-up and newer local clipboard protection passed on synthetic clipboards. |
+| `TestLANDirectFileFaults` | The mismatched data pin, audit cleanup, discard, lost first receipt and revocation checks passed. |
+| `TestProductionSyncCompatibility` | Production services built without the test tag passed in 72.86 seconds. Pair submission took 8,541 ms with the local DERP fixture. The older unexplained production and benchmark pairing failures remain separate observations. |
+
+The first six discovery tests, six focused Engine tests, revocation,
+file lifecycle and untagged production compatibility reported 15
+top-level passes. There were no skipped subtests in those runs.
+The untagged Engine run omitted `TestLANSessionDiscoveryEndToEnd`
+at compile time. Its result requires a separate `unic_e2e` build.
+
+#### File transfer and cleanup
+
+Run `TestNearbyFileLifecycleEndToEnd` with `UNIC_LAN_E2E=1` and
+`UNIC_NEARBY_LOAD=1`. Four cycles each sent three 32 MiB + 1 byte
+files. Every send opened its source once. All 12 publications matched
+their original bytes. The first transfer on an established pairing
+took 141.204–167.331 ms. Warm transfers took 105.635–107.810 ms.
+Socket replacement took 27.255–27.358 ms. Transfers after replacement
+took 105.157–107.166 ms. These are same-process workflow times.
+The first send excludes initial discovery and approval.
+
+Each close returned to 8 descriptors and 2 goroutines after collection.
+Memory remained elevated between cycles. The later recovered windows
+reached about 248 MB of process footprint. These short observations
+cannot establish long-term memory stability or energy use on a phone.
+
+#### Standard runs and discovery
+
+Both `./bench run sync.local --candidate HEAD --json` and
+`./bench run engine.lifecycle --candidate HEAD --json` completed.
+Both reported an empty skip set and no findings. The MacBook verified
+48 and 18 checksum entries respectively. These are standard standalone
+runs. There is no comparison verdict. The workload selector at base
+`4a41e19b0` did not match the Android host changes. The Android checks
+are the supervised runs above.
+
+For 1,024-byte text, the three measured rounds had median verification
+times of 317.030 ms and 299.511 ms by direction. Their ranges were
+306.993–318.100 ms and 282.782–303.856 ms. The local sync benchmark
+uses the existing local DERP fixture. It does not measure a physical
+LAN path. Each Engine reopen workload reported four goroutines in
+all three rounds.
+
+Run the isolated `TestLANDiscoveryLoadEndToEnd` loopback observer
+with `UNIC_MDNS_LOAD` set to one mode per process. The observer
+remained open for every mode.
+
+| Mode | Time or cycles | Packets | Queries | Bytes | Peak extra descriptors / goroutines |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Off | 65 s | 0 | 0 | 0 | 0 / 0 |
+| Pairing | 65 s | 16 | 7 | 2,104 | 2 / 2 |
+| Authorized idle | 65 s | 3 | 0 | 615 | 1 / 1 |
+| Churn | 100 cycles | 300 | 100 | 44,700 | 2 / 2 |
+
+All four processes returned to their original descriptor and goroutine
+counts. The tagged `TestLANSessionDiscoveryEndToEnd` also passed with
+the race detector in 14.21 seconds.
+
+#### Matched file timings
+
+Keep the first 2.5.2 warm-up failure. The daemon exited during sender
+startup. The path supplied to the Go test overlay differed from the
+canonical temporary directory. A separate Go CLI probe selected the
+original imports with the literal key and the replacement imports with
+the resolved key. That distinction matters because 2.5.2 rejects the
+newer audit key. The corrected harness resolved the source path and
+checked that the timed sender did not receive the opt-in. No production
+configuration or binary changed to accommodate the timing fixture.
+
+Build matching CLI and daemon pairs with `unic_e2e`. Use the last
+assisted test at `05c21d1aa` for the two older pairs and the independent
+runner for the current pair. Omit the two unsupported audit settings
+from the timed case on both runners. Close Tailcat before sending.
+The fixture contains a 5 MiB + 3 byte body, a short text file and an
+empty subdirectory. Send the directory first and the standalone large
+body second. Check both receipts, both commits, the complete tree and
+file hashes. Discard one warm-up per version. Rotate A-B-C, B-C-A,
+C-A-B for three measured rounds.
+
+| Source | Directory median and range (ms) | File median and range (ms) |
+| --- | ---: | ---: |
+| A · 2.5.2 `6e8d79cab` | 146.509 (146.268–150.190) | 229.253 (227.293–229.516) |
+| B · phase 5 `d92d5d489` | 145.125 (143.935–147.855) | 231.973 (230.979–231.982) |
+| C · independent LAN | 148.214 (142.339–151.707) | 227.273 (222.527–228.769) |
+
+These times include CLI invocation through the receipt. Negotiation and
+approval differ between runners. The small samples and different paths
+do not establish a performance improvement or an acceptable regression.
+
+### Shared evidence for #3317, #3318 and #3319
+
+Use the [physical cold starts](#android-cold-start-with-an-unchanged-system-clipboard)
+and [MacBook checks](#macbook-compatibility-and-resource-checks-after-the-android-fix)
+with their stated boundaries. These local results supplement the
+[phase 4 evidence](0058-phase-4-isolated-evidence.md) and
+[phase 5 evidence](0058-phase-5-evidence.md). They do not close a
+multi-platform item on the strength of one tested pair.
+
+| Issue and item | Evidence available | Still open |
+| --- | --- | --- |
+| #3317 3.3–3.5 | Mac and Android selected and approved a single LAN binding after a complete fingerprint comparison. Separate MacBook Engine cases covered fresh and existing trust, crossing, repair, cancellation, expired votes, stale selection, disjoint and overlapping grants. The revocation suite covered both ends during transfers. | Native existing-trust append, certificate rotation and revoke-at-commit with counters on each platform. Additional native UI evidence and unsupported-version states. |
+| #3318 4.3.3–4.3.4 | One isolated online pair started with no Mac peers or pending requests. The MacBook SDK exercised selection, bilateral consent, binding upgrade and unpairing. | Native negative-consent and wrong-key matrix with zero body reads, invitation channel variants and every code, ticket and QR path. |
+| #3318 4.6.1–4.6.3 | Physical Android foreground return, service on and off, clipboard write denial and recovery. Isolated discovery covered advertisement lifetime, address families, pressure, observation replacement and listener recovery. | Local-network permission denial and recovery, real LAN changes, WAN-only changes, iOS runtime windows and the native ambiguity and cancellation capture set. A clipboard denial does not test local-network denial. |
+| #3318 4.7.1–4.7.2 | Per-case manifests, pairing and restart controls, loopback multicast and process counters. | Full source, dial, handshake and body-read counts at the physical boundary. Mobile power and attributable per-platform idle costs. |
+| #3319 5.1–5.3 | Reconnection to the same approved peer after both Android processes stopped. Independent Engine selection, foreground return, primary replacement, multiple devices and cleanup. | Dual physical cold boot with address changes, concurrent socket convergence and listener failures on each installed platform. |
+| #3319 5.4–5.5 | One visible target and one remote receipt per successful Mac send. No extra Mac operations on unchanged Android restarts. Direct and DERP fallback controls and zero measured over-limit traffic. | Physical multi-provider routing, per-device queue and sequence counts, fallback budget review with comparable baselines. |
+| #3319 5.6–5.7 | Synthetic clipboard ordering and catch-up, observed physical paste and denial, receipt loss after commit, discard and revocation. | Physical bidirectional slow-image ordering, saturation and the complete real-link receipt loss and identity change matrix. |
+| #3319 5.8 | Same-host replays and a real online Mac and Android pair. The earlier file and directory observations used different revisions and remain separate. | Cross-platform initiator and provider matrix, energy, full per-direction counters and WAN isolation. |
+
+Physical WAN disconnection and restoration were NOT_RUN by request.
+There was no new physical iOS run, installed-release matrix, full-disk
+experiment or physical P2P, DERP or Relay byte accounting. No timing
+above establishes a rollout threshold. Decision archival, issue updates
+on GitHub and final release acceptance remain open.

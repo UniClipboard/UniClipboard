@@ -1,5 +1,7 @@
 # Phase 5 local evidence for #3319
 
+See the [shared online checks and remaining gaps](0058-phase-6-evidence.md#shared-evidence-for-3317-3318-and-3319) for 5.1–5.8. The physical Mac and Android pair kept the WAN available.
+
 The [execution plan](0058-independent-lan-direct.md) remains open. The initial run used two isolated Engine profiles on one Darwin arm64 host with Go 1.27.4. The follow-up below also ran separate Engine executables on an iOS simulator and a physical Android device. The mac and ios labels identify fixture roles. Neither label establishes native host acceptance. No test accessed the user's clipboard. The original installed Mac-to-Android failure has no attributed cause here.
 
 ## Revisions and replay

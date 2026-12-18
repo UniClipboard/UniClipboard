@@ -18,7 +18,7 @@ its existing suite before changing that suite.
 | Window interactions, clipboard, processes and software views | Check mode and guest requirements before claiming E3 | [Desktop cases](../app/desktop/e2e/CASES.md), [runner](../app/desktop/e2e/README.md), `make desktop-e2e CASE=<id>` |
 | History, selection, permissions, settings, image intake | E3, disposable iOS simulator or Android emulator | [Mobile driver](mobile/README.md), [Expo execution](../app/expo/e2e/README.md), flow groups below |
 | Multiple production services | E2, macOS, Linux, Windows | [Real sync](real/README.md), private lab selectors below |
-| Cross-app delivery and actual paste | E4, simulated mobile endpoints and Windows VM | [Cross-app runner](mobile-to-desktop/README.md), directions below |
+| Cross-app delivery and actual paste | E4, simulated mobile endpoints and Windows VM or supervised physical Mac and Android | [Cross-app runner](mobile-to-desktop/README.md), directions below |
 | Foreground history image, receipt and latency | E4, two iOS simulators | [iOS latency](ios-sync-latency/README.md), `--suite ios-sync-latency` with [private lab template](real/lab.ios.example.toml) |
 | Passive routes, same-listener redial, listener restart and relay isolation | Check fixture and opt-in environment in source | [Passive and cloud](syncpath/syncpath_test.go), [reconnect](syncpath/reconnect_test.go) |
 | Content provider, audit target, failure and descriptor registration | E1, process and stream boundaries | `go test -count=1 ./e2e/actioncontent ./e2e/rpcstreams`, [actions](actioncontent/), [streams](rpcstreams/) |
@@ -57,6 +57,7 @@ screenshots and SHA256SUMS. Baseline delivery and third-party paste have separat
 | Direction | Selection and observation |
 |---|---|
 | iOS → Windows | `--pairs ios`, `ios-text` [send](mobile-to-desktop/flows/m2d-send-text-ios.mjs), `ios-png` [import](mobile-to-desktop/flows/m2d-import-png-ios.mjs) and [send](mobile-to-desktop/flows/m2d-send-png-ios.mjs) |
+| Mac ↔ Android | [Physical LAN paste](mobile-to-desktop/README.md#physical-mac-and-android), `run.py lan-paste` or [write denial](mobile-to-desktop/README.md#android-write-denial) with `--write-control`, [two-way scenario](mobile-to-desktop/lan_paste.py), [AppKit](mobile-to-desktop/MacPaste.swift) and [Android editor](../app/expo/e2e/fixtures/android-clipboard/PasteFixture.java) |
 | Android → Windows | `--pairs android`, `android-text` and `android-png` [send](mobile-to-desktop/flows/m2d-send-android.mjs) |
 | iOS → Windows Paint | [Paint prerequisites](mobile-to-desktop/README.md#ios-clipboard-to-windows-paint), `--paint-formats`, verified clipboard reset before onboarding and [image send](mobile-to-desktop/flows/m2d-send-image-ios.mjs) |
 | Windows → iOS Safari | [Safari prerequisites](mobile-to-desktop/README.md#windows-clipboard-to-ios-safari), `--safari-formats webp` and [paste](mobile-to-desktop/flows/windows-to-safari.mjs) |

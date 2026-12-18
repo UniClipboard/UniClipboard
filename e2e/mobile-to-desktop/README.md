@@ -168,3 +168,82 @@ The page receives no source pixels or expected hashes. The result must match the
 expected dimensions and RGBA8 digest. Check `windows-to-ios/webp/` for the
 original, mobile receipt, screenshots and `safari-pasted.png`. Destroy the
 disposable simulator after collecting results.
+
+## Physical Mac and Android
+
+Run the supervised `lan-paste` case with a private Mac desktop profile and
+a separately installed native Android application on a physical USB device.
+This E4 case exercises the general Mac pasteboard and the phone clipboard.
+WAN stays available. It does not measure physical isolation or Android OS
+write counts. No emulator, named pasteboard or directory board can stand in.
+
+**Warning** — Get permission for both system clipboards and the exact devices
+first. Save anything needed from the clipboards. The Android clipboard can be
+lost. Pause unrelated clipboard clients and use only synthetic inputs. Keep
+the devices unlocked and the native app on unfiltered History. Hold the
+resource reservation through cleanup. Only the owner handles OS prompts.
+
+1. Use an empty, private Mac home with an `e2e-owner` file containing exactly
+   `desktop-e2e`. Set `UNIC_HOME` and `UNIC_SOCK="$UNIC_HOME/unic.sock"`.
+   Disable Tailcat, Relay, telemetry and login launch. Enable audit, automatic
+   send and automatic apply. Build the desktop pair and daemon without test
+   tags. Do not use the application in the daily profile.
+2. Follow the [native build guide](../../app/expo/e2e/README.md) in a private
+   checkout. Use the native release runtime and a dedicated
+   `app.uniclipboard.shell.<suffix>` application ID. Use a fresh test identity.
+   Enable automatic capture, send and apply. Record whether the user enabled
+   the Android foreground service. Keep the service enabled for the stable
+   link control. Repeat with it disabled as a separate lifecycle case.
+3. Pair only these two instances using LAN discovery. Compare all eight
+   fingerprint groups on both devices before approving LAN only on each.
+   Verify one connected peer and no pending request. An isolated pairing UI
+   may be stopped before relaunching the same test home with the regular
+   desktop binaries. Confirm the real daemon owns the private socket.
+4. Select Android 12 or newer with no existing clipboard fixture package.
+   The fixture install below must be a new install. Bind the private paths
+   and device only in the lab. Use a different output directory per attempt.
+
+```sh
+go build -o "$BIN/unicd" ./app/service/cmd/unicd
+go run ./app/desktop/build -out "$BIN"
+swiftc e2e/mobile-to-desktop/MacPaste.swift -o "$LAB/MacPaste"
+bash app/expo/e2e/fixtures/android-clipboard/build.sh "$LAB/fixture"
+adb -s "$ANDROID_DEVICE" install "$LAB/fixture/ClipboardFixture.apk"
+# Start the private pair as above, then run from the repository root.
+python3 -B e2e/mobile-to-desktop/run.py lan-paste --authorized \
+  --device "$ANDROID_DEVICE" --package "$TEST_PACKAGE" --home "$UNIC_HOME" \
+  --bin "$BIN" --driver "$LAB/MacPaste" --output "$OUT"
+(cd "$OUT" && shasum -a 256 -c SHA256SUMS)
+```
+
+The controller checks a fresh text marker in each direction, a generated PNG
+on Android and the original-image fixture on Mac. It checks new visible Android
+cards and Mac history and operation deltas for each transfer. Android uses
+the editor's platform Paste command and checks the received content. AppKit
+pastes into a rich text view. The receiver compares text or decoded image
+pixels. A Mac receive also requires one new generation, one stored commit and
+one successful apply. The final observation lasts at least 60 seconds.
+Check all four rows, LAN routes and the final verdict in `manifest.json`.
+Keep the first failure. A successful manual Send To cannot clear a failed
+automatic send.
+
+### Android write denial
+
+Run the same command with a fresh output path and `--write-control` only when
+the owner authorizes changing the isolated test UID's clipboard write mode.
+The runner requires a non-shared test UID with an initial foreground write
+rule. A package-level ignore alone left writes enabled on the physical phone.
+The driver sends three distinct text markers. It pastes the first marker
+again during denial, checks a fresh OS rejection, restores the UID rule in
+a finally block and pastes the third marker after recovery. Check all three
+rows, `rejection_observed`, `uid_restored` and the 60-second observation.
+After any external interruption, inspect `adb -s "$ANDROID_DEVICE" shell cmd
+appops get --uid "$TEST_PACKAGE" WRITE_CLIPBOARD` and restore the recorded
+foreground mode if necessary. Never use a daily package for this test.
+
+### Cleanup
+
+On every exit the operator owns the lab. Restore app settings, remove both
+test grants, quit the private clients, uninstall only the newly installed
+fixture and restore the prior clipboard and client state where possible.
+Record that cleanup separately. Keep only the sanitized report and digests.

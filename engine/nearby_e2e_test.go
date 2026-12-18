@@ -234,6 +234,17 @@ func runNearbySide(t *testing.T, dir, role, initiator string) {
 	}
 	_, err = e.ObserveClipboard(ctx, api.Observation{Epoch: role, Sequence: 1, Mode: api.ObserveBaseline})
 	check("baseline", err)
+	var unchanged func() bool
+	if os.Getenv("UNIC_NEARBY_STOP_LISTENERS") == "1" {
+		fixture, ok := any(e).(interface{ StopNearbyListenerForTest(string) func() bool })
+		if !ok {
+			t.Fatal("listener fault requires the package test binary")
+		}
+		unchanged = fixture.StopNearbyListenerForTest(id)
+		if unchanged == nil {
+			t.Fatal("missing live session")
+		}
+	}
 	exchange("closed", "1")
 	// Both pairing windows are closed. Exercise the authorized
 	// socket after an independently chosen idle interval in each fresh run.
@@ -324,9 +335,16 @@ func runNearbySide(t *testing.T, dir, role, initiator string) {
 		} else {
 			receiveText(text, sequence)
 		}
-		exchange("verified-"+sender, "1")
 		result := fmt.Sprintf("role=%s initiator=%s from=%s to=%s connected=true closed=true text=true history_receipt=true", role, initiator, sender, receiver)
 		result += " idle=" + os.Getenv("UNIC_NEARBY_IDLE")
+		if unchanged != nil {
+			if !unchanged() {
+				t.Fatal("unexpected session replacement")
+			}
+			result += " listeners_stopped=true same_session=true"
+		}
+		// Check both sessions before the faster endpoint can tear down.
+		exchange("verified-"+sender, "1")
 		t.Log(result)
 		evidence.WriteString(result + "\n")
 		sender, receiver = receiver, sender

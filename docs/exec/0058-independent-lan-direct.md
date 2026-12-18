@@ -117,21 +117,23 @@ Project the Engine approval state through the SDK, local service, CLI, Desktop a
 
 Track [#3318](https://github.com/UniClipboard/UniClipboard/issues/3318) against the [four discovery decisions](../decisions/proposed/0058-independent-lan-direct.md#phase-4-discovery-decisions). The maintainer authorized isolated non-UI implementation while [#3317](https://github.com/UniClipboard/UniClipboard/issues/3317) remains open. Its acceptance gate still applies before advancing. Merging the implementation alone does not satisfy it. Use isolated profiles until cutover. Preserve all existing invitation paths. Exclude new QR and manual address sources, public plugin RPC, production route scheduling and fallback changes.
 
+[Non-UI results and open environments](0058-phase-4-isolated-evidence.md#non-ui-acceptance-matrix) cover isolated transport, standalone Android and simulator runs. Production UI, native app permission transitions and the complete resource matrix remain open.
+
 ### 4.1 — Own observations in the LAN runtime
 
 Define one cancellable source loop with update and withdrawal events. Assign source identity at registration. Track source-local handles, interface, generation, literal address and port, expiry and optional expected identity. Validate subnet and scope before dialing. Bound observations, timers, concurrency and retries. In an isolated Engine scenario, drive two sources against real local endpoints and record connection attempts.
 
-- [ ] Repeated updates refresh a single observation. Two sources for one endpoint share one concurrent dial. Moving a handle retires its old address. Conflicting expected identities cannot override a pin or create trust.
-- [ ] Withdraw and expire each source in both orders. The other observation remains eligible. After the final expiry, zero stale dials occur and a healthy session still carries traffic.
-- [ ] Change one interface, inject late callbacks and stop both sources. Reject stale generations and out-of-scope addresses. Preserve unrelated interfaces. Release workers and timers without creating device or approval records.
+- [x] Repeated updates refresh a single observation. Two sources for one endpoint share one concurrent dial. Moving a handle retires its old address. Conflicting expected identities cannot override a pin or create trust.
+- [x] Withdraw and expire each source in both orders. The other observation remains eligible. After the final expiry, zero stale dials occur and a healthy session still carries traffic.
+- [x] Change one interface, inject late callbacks and stop both sources. Reject stale generations and out-of-scope addresses. Preserve unrelated interfaces. Release workers and timers without creating device or approval records.
 
 ### 4.2 — Prove anonymous desktop discovery
 
 Prototype DNS-SD publication, browsing, resolution and withdrawal on a private subnet. Compare native and maintained Go options. Use opaque rotating instances and minimal protocol metadata. Use test-only publication until the privacy review passes. Browse only during pairing or with an enabled LAN authorization.
 
-- [ ] With WAN blocked, no Tailcat process and no seeded hints, two fresh desktop profiles each discover the other's live listener. Observe zero rendezvous, Relay and external DNS requests from this workflow.
-- [ ] Capture registration, refresh, rotation and withdrawal. Inspect PTR, SRV, TXT, A and AAAA, including synthesized host names. No stable application identity, human device name, ticket, fingerprint or content appears. Document unavoidable network metadata. Reject implementations that expose stable identity.
-- [ ] Closing the pairing window with no authorized peers stops browsing and advertising. Restarting or rotating an instance leaves no stale dial or duplicate target. Record the adapter choice and measured idle cost.
+- [x] With WAN blocked, no Tailcat process and no seeded hints, two fresh desktop profiles each discover the other's live listener. Observe zero rendezvous, Relay and external DNS requests from this workflow.
+- [x] Capture registration, refresh, rotation and withdrawal. Inspect PTR, SRV, TXT, A and AAAA, including synthesized host names. No stable application identity, human device name, ticket, fingerprint or content appears. Document unavoidable network metadata. Reject implementations that expose stable identity.
+- [x] Closing the pairing window with no authorized peers stops browsing and advertising. Restarting or rotating an instance leaves no stale dial or duplicate target. Record the adapter choice and measured idle cost.
 
 ### 4.2a — Independent browsing and advertising
 
@@ -156,9 +158,9 @@ Replace the test-only preselected address and key with actual discovery and user
 
 Review the paired-only protocol before implementing it. Document key provenance, separation from readiness, fresh channel binding, role separation, message lengths, replay rejection and per-peer and aggregate work limits. Obtain protocol approval before changing the wire format. Feed the recognized key into normal identity verification and recheck both authorizations.
 
-- [ ] Restart both peers, change both addresses, clear all volatile hints and rotate certificates. With WAN and Tailcat absent, reconnect via mDNS alone in each initiating direction. Exchange content both ways without another prompt.
-- [ ] Replay an old proof on another connection. Try unrelated keys, mismatched or revoked grants and a peer with cross-network permission only. Require zero unauthorized disclosures of stable identity, approvals, body reads and commits.
-- [ ] Flood the isolated fixture with unknown instances and repeat failed observations. Measure peak work, retry intervals and negative-cache expiry. Stay inside the reviewed limits and recover on a fresh legitimate observation.
+- [x] Restart both peers, change both addresses, clear all volatile hints and rotate certificates. With WAN and Tailcat absent, reconnect via mDNS alone in each initiating direction. Exchange content both ways without another prompt.
+- [x] Replay an old proof on another connection. Try unrelated keys, mismatched or revoked grants and a peer with cross-network permission only. Require zero unauthorized disclosures of stable identity, approvals, body reads and commits.
+- [x] Flood the isolated fixture with unknown instances and repeat failed observations. Measure peak work, retry intervals and negative-cache expiry. Stay inside the reviewed limits and recover on a fresh legitimate observation.
 
 ### 4.4a — Learn both listeners for the current network generation
 
@@ -174,9 +176,9 @@ Exchange only the active local listener port inside authenticated bilateral read
 
 Adapt an already authorized, negotiated session. Constrain its hint to the expected device and use the independent LAN listener. Do not start Tailcat for discovery. Keep ordinary route selection unchanged.
 
-- [ ] Disable multicast. Discover through the authorized session, prove LAN identity and readiness, disconnect Tailcat and send both ways over LAN. An unexpected identity or missing LAN permission cannot transfer.
-- [ ] Inject both sources in both orders, with identical and distinct addresses. Require one verified device, one target and one commit per send. Repeat with one source removed during authentication.
-- [ ] Distinguish WAN loss from explicit source disable or binding removal. Enforce bounded expiry on WAN loss and immediate withdrawal on disable or removal. A separately authorized healthy LAN session survives all three.
+- [x] Disable multicast. Discover through the authorized session, prove LAN identity and readiness, disconnect Tailcat and send both ways over LAN. An unexpected identity or missing LAN permission cannot transfer.
+- [x] Inject both sources in both orders, with identical and distinct addresses. Require one verified device, one target and one commit per send. Repeat with one source removed during authentication.
+- [x] Distinguish WAN loss from explicit source disable or binding removal. Enforce bounded expiry on WAN loss and immediate withdrawal on disable or removal. A separately authorized healthy LAN session survives all three.
 
 ### 4.6 — Integrate native lifecycle and permissions
 
@@ -192,7 +194,7 @@ Repeat the end-to-end matrix on native hosts, including a desktop and physical A
 
 - [ ] Publish revision, build and fixture checksums, OS and device types, network isolation, permissions, commands and sanitized results per step. Include source counts, dial attempts, handshakes, approvals, body reads, commits, receipts and cleanup.
 - [ ] Compare discovery and reconnect latency, idle CPU and wakeups, memory, multicast bytes, sockets, workers, timers and mobile power impact with discovery off, pairing open and authorized idle. Repeat rotation, churn and suspend cycles. Explain regressions and verify resource return after stop.
-- [ ] Attach a pass, fail or not-run result for each environment and criterion to #3318. Record first failures, fixes, unresolved gaps and rerun results. Skips cannot pass. Leave phase 5 session reuse and delivery scheduling to their own gate.
+- [x] Attach a pass, fail or not-run result for each environment and criterion to #3318. Record first failures, fixes, unresolved gaps and rerun results. Skips cannot pass. Leave phase 5 session reuse and delivery scheduling to their own gate.
 
 **Budget experiments.** Start isolated measurements with 64 candidates, two concurrent background recognitions, the existing 1.5-second dial budget, a 120-second pairing window and 15-minute rotation. Measure jittered retries capped at 30 seconds for transient failures. Suppress negative recognition until observation expiry. Bound aggregate dial rate under churn. These are experiments, not approved production defaults. Record limits before testing and results before adoption.
 

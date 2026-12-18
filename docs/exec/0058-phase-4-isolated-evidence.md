@@ -2,6 +2,8 @@
 
 Checkpoint for [#3318](https://github.com/UniClipboard/UniClipboard/issues/3318) on 2026-12-17. [Acceptance plan](0058-independent-lan-direct.md#phase-4--add-private-discovery-sources). Phase 3 acceptance is still open. The maintainer requested local development without UI. These results do not enable production discovery or close either gate.
 
+See the [latest non-UI acceptance matrix](#non-ui-acceptance-matrix) for subsequent runs and remaining gaps.
+
 ## Environment and reproduction
 
 Source `f281894d9ac6d0f24b70ce33a85e2506570654a1`, base `674624c431517eb38fc3a5af2f26905291270415`. macOS 27.0 arm64, Go 1.27.4, GOMAXPROCS=4. Two temporary profiles on one host. The multicast fixture joins the loopback interface with multicast TTL zero. The identity sockets use an eligible private local address. No system clipboard, native permission prompts or user profiles. No WAN firewall or external-call trace was installed. The multicast-only case instantiates no Tailcat provider. The negotiated-session case uses the Tailcat plugin and a controlled local test transport.
@@ -322,3 +324,153 @@ UC_MDNS_SIMULATOR_ID="$SIMULATOR_UDID" bash engine/internal/transport/lan/testda
 UNIC_MDNS_E2E=1 go test -race -count=1 -v ./engine/internal/transport/lan/discovery \
   -run '^TestLAN(Advertisement|MDNSLifecycle)EndToEnd$'
 ```
+
+## Non-UI acceptance matrix
+
+Checkpoint on 2026-12-18 for [#3318](https://github.com/UniClipboard/UniClipboard/issues/3318).
+The numbers below follow checklist order within each step. Earlier sections
+describe earlier builds. A pass applies only to the stated environment.
+Every environment outside a row's scope is **NOT RUN** for that criterion.
+The phase remains open. The preceding [phase 3 gate](https://github.com/UniClipboard/UniClipboard/issues/3317)
+also remains open. Production hosts do not start isolated discovery.
+
+| Criteria | Result and environment | Evidence and remaining scope |
+|---|---|---|
+| 4.1.1–3 | PASS, macOS real TCP endpoints with controlled sources | Two concurrent local addresses, refreshed and moved handles, off-link replacement, conflicting pins, two withdrawal orders and two expiry orders. Zero stale dials. One proof across concurrent callers. Retiring one generation preserved the other. All source workers joined. No approval service ran in the observation fixture. |
+| 4.2.1 | PASS, Linux arm64 offline namespace | Two fresh profiles, two dummy interfaces, no default route, no Tailcat plugin, no resolver fallback. Both discovered the other over multicast loopback. Zero transmitted packets on either external-facing test interface. No route to external DNS, rendezvous or Relay. |
+| 4.2.2–3 | PASS, isolated macOS publisher | Inspected PTR, SRV, TXT and A or AAAA through two announcements, one query refresh, window closure, rotation and two withdrawals per family. IPv4 response bytes 1,025 and IPv6 1,085. Refresh at 1,000 and 1,001 ms respectively. Both random labels changed. Only version and window flag in TXT. A four-packet service resolved only after replacing the expired component. No stale selection after withdrawal. |
+| 4.2a.1–3 | PASS, macOS and MacBook with iOS Simulator | Independent cancellation, eligibility and deadline checks passed. Repeated the simulator shutdown and boot run. Mac stayed advertising. Paired simulator readiness took 26.445 ms from client start. Two commits and receipts per session. |
+| 4.3.1–4 | NOT RUN for full product flows | Isolated consent, label collision, cancellation, rejection, stale votes, unauthorized keys, cross-network upgrade and one-sided consent checks passed. No Desktop or Mobile interaction, QR capture or legacy entry regression run in this checkpoint. |
+| 4.4.1 | PASS, macOS and isolated Linux | Reopened both stores twice. Changed both selected listener IPs and certificates each time. Started with empty links. A initiated once, B initiated once. Four byte-verified commits and four receipts without further approval. This restarts both peer runtimes within the fixture. |
+| 4.4.2 | PASS, macOS TLS and Engine | Both anonymous hello key fields were zero. A repeated padded offer obtained no reply on the second TLS connection. Unrelated keys, mismatched grants, removed grants and cross-network-only permission failed. No session or pending request from the cross-network or wrong-key attempts. A single vote did not enable recognition. Pre-admission failures never reached the content sender. |
+| 4.4.3 | PASS, isolated macOS | 1,024 distinct instance updates pointing to one endpoint. Peak 64 observations, one target, one negative proof across 20 refreshes and one successful proof on a fresh observation after expiry. Transient listener recovery took 2,449 ms without a source refresh. The test did not contact external hosts. |
+| 4.4a.1–3 | PASS, macOS and prior simulator run | Repeated 121 seconds with no discovery or unsolicited dial. B then A reconnected in 32.088 and 11.937 ms under the race detector. Four commits and four receipts. See the simulator build and fault cases above. |
+| 4.5.1–3 | PASS, macOS negotiated Engine sessions over controlled transport | Eight runs covered explicit cancellation, WAN loss with expiry, cancellation during approval, actual Engine binding removal and both arrival orders for identical and distinct endpoints. A controlled second source withdrew during proof. One verified device per run, two commits and two receipts each. The isolated observer uses the negotiated handler. No handler substitution or production scheduling. |
+| 4.6.1 | NOT RUN for OS permission transitions | Controlled host denial, four unavailable events, four cancellations, eight clean stops, zero stale deliveries and eight permitted unicast proofs passed. Canceling multicast preserved a transfer. Canceling LAN closed both streams and the listener. Zero body reads after cancellation. The stored approval survived. A new listener used a fresh certificate. |
+| 4.6.2 | NOT RUN for full platform lifecycle | PASS for standalone Mac and physical Android 16 in both roles over Wi-Fi, simulator reboot and controlled generation retirement. FAIL for Android application installation. The device rejected the isolated APK with INSTALL_FAILED_USER_RESTRICTED, including replacement mode. App NSD on hardware, actual app suspension, background service, OS permission prompts, live Wi-Fi transitions and WAN-only lifecycle checks remain open. Prior emulator-to-host NSD failure remains separate. |
+| 4.6.3 | NOT RUN | Product UI and visual acceptance deferred. |
+| 4.7.1 | NOT RUN for full native matrix | Sanitized source, commands, hashes, outcomes and limits below. Missing native runs cannot supply full per-host counters. |
+| 4.7.2 | NOT RUN for full resource matrix | Desktop measurements below. No physical power measurement, direct timer census, sustained native suspension series or per-platform publication audit. |
+| 4.7.3 | PASS for reporting | This table records pass, failure and unexecuted scope. Session reuse and routing remain in #3319. |
+
+Use the existing Go DNS codec and multicast sockets for the isolated publisher
+to control both labels and the interface. Use OS discovery callbacks for
+native browsing. A native publisher still needs a separate wire audit. The
+network can observe IP addresses, port, service type, packet timing,
+interface-level metadata and the pairing flag. No raw packet capture,
+device address, credential or clipboard payload is included here.
+
+### Reproduction and build identity
+
+Use Go 1.27.4 on macOS 27.0 arm64. Start from a clean checkout. Reserve each
+device and obtain permission before using its runner. Run multicast fixtures
+serially. The address-change cases need two eligible private IPv4 addresses.
+The Linux runner creates the two links inside a disposable container.
+The host tests use private profiles and synthetic content.
+
+```sh
+export GOMAXPROCS=4 TMPDIR=/private/tmp UNIC_LAN_E2E=1
+lan=engine/internal/transport/lan
+sh "$lan/testdata/mdns-offline-linux.sh"
+UNIC_MDNS_E2E=1 UNIC_MDNS_CHANGE_IP=1 UNIC_MDNS_STAGGER=1 UNIC_RECENT_LONG_E2E=1 \
+  go test -race -p 1 -count=1 -tags unic_e2e -v -timeout 280s \
+  "./$lan/..." ./engine ./internal/landirect \
+  -run '^TestLAN(Recent|Advertisement|MDNSLifecycle|MDNSFamilies|ObservationMatrix|RecognitionPressure|ListenerRecovery|ApprovedSession|SessionDiscovery|RecognitionReplay|PeerProof|BilateralApproval|BindingUpgrade)EndToEnd$'
+for ip in 0 1; do
+  UNIC_MDNS_E2E=1 UNIC_MDNS_IPV6=$ip UNIC_MDNS_CHANGE_IP=1 \
+    go test -race -count=1 -v "./$lan/discovery" -run '^TestLAN(Advertisement|ObservationMatrix)EndToEnd$'
+done
+go test -race -count=1 -p 1 -tags unic_e2e -v ./engine ./internal/landirect "./$lan" \
+  -run '^Test(LANBilateralApprovalEndToEnd|LANRecognitionReplayEndToEnd|IndependentLAN|IndependentLANRevocation|LANApprovedSessionEndToEnd)$'
+go -C bindings test -race -count=1 -v ./mobile -run '^TestLANMobileLifecycleEndToEnd$'
+# Set UC_ANDROID_MODEL and ANDROID_NDK_HOME for the authorized phone.
+bash "$lan/testdata/mdns-android.sh"
+# Set UC_MDNS_SIMULATOR_ID for a shutdown simulator on the reserved Mac.
+bash "$lan/testdata/mdns-restart-ios.sh"
+go test -c -o "$TMPDIR/load.test" "./$lan/discovery"
+python3 "$lan/testdata/mdns-cost-macos.py" "$TMPDIR/load.test"
+```
+
+The main race run used `9a39e03e9` with 13 top-level passes and 30 subtest
+passes. Mobile callbacks used `eeca8b475`, negative cases `427b8da85` and
+dual-family capture `2b0a214d6`. Subsequent test-only changes did not change
+the transport. Windows amd64 and Linux amd64 discovery builds passed.
+Neither cross-build exercises OS permissions.
+
+| Physical advertiser | Initiator | Pair readiness | Initiator process restart | Commits / receipts |
+|---|---|---:|---:|---:|
+| Mac | Android 16 arm64 | 472.547 ms | 247.335 ms | 4 / 4 |
+| Android 16 arm64 | Mac | 420.489 ms | 312.524 ms | 4 / 4 |
+
+The physical runner exchanged fixture public keys for verification only.
+Each peer supplied only its own interface to the listener. The address came
+from multicast. Both directions verified synthetic history bytes and remote
+receipts after pairing and again after initiator restart. The physical Wi-Fi
+run used standalone test binaries with no Tailcat plugin. WAN was not
+firewalled on the phone. The separate Linux run enforced isolation.
+
+| Build | SHA-256 |
+|---|---|
+| Android, NDK 27.1.12297006, sqlite_fts5, scoped listener | `28018e531b7ac103d8ef02ef6e0e30e40231d6e1b85c9f83aafffcb1a230ed7a` |
+| Mac physical peer | `5d34cc89c35c05758d89a846e406613d5d5331924ee9b9d4fcfdb51d8dccb2a8` |
+| MacBook host, d9891c641 | `1505a01a7f2a12f0d604f2e0caf9833bbcbc83be7475bd091113886f775f1fe1` |
+| iPhone 17 Pro simulator, iOS 26.5 | `86f15c5066d194d0cf0ed561c4e70941178305b489776aa1f735b0197119597a` |
+| Discovery measurement | `4dcc3fb790691163043e963a430c01d2fee8e6d717fcafa31d15f1b1555154cb` |
+| Phase 3 comparison | `9962772cd2e9bea79debb72adb9da6d382759f1d80b7ecdf0df6b931eeeeef2b` |
+| Phase 4 comparison | `c0dfcfafe6ab6be63341406128d8f0b9cc2f603178fd00308fbe36336e809cc7` |
+
+### Cost and first failures
+
+Each row uses a separate process. The packet observer ran in every window.
+CPU uses Darwin process ticks converted with the machine timebase of 125/3
+ns per tick. The initial script treated ticks as nanoseconds. The table
+applies the measured conversion to the original counters. Sample interval
+was 100 ms. Descriptor and goroutine deltas are midpoint observations.
+Packet bytes exclude lower-layer headers and include shutdown traffic.
+
+| Mode | Seconds | Packets / queries | Bytes | CPU ms | Package / interrupt wakeups | Peak sampled RSS bytes | Extra descriptors / workers |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Off | 65 | 0 / 0 | 0 | 17.76 | 1 / 87 | 12468224 | 0 / 0 |
+| Pairing | 65 | 16 / 7 | 2104 | 15.99 | 4 / 216 | 12926976 | 2 / 2 |
+| Authorized idle | 65 | 3 / 0 | 615 | 11.30 | 1 / 158 | 12664832 | 1 / 1 |
+| 100 start/stop cycles | 2.967 | 300 / 100 | 44700 | 157.91 | 228 / 3356 | 17612800 | 2 / 2 |
+
+All four runs returned to their starting descriptor and worker counts.
+One sample per mode cannot establish an energy or CPU improvement.
+The authorized responder opens one socket and emits no browse query.
+Pairing adds one browser, seven queries and the corresponding replies.
+
+Alternate five fresh runs of `TestLANApprovedSessionEndToEnd` per revision.
+Use `go test -c` for the LAN package and `/usr/bin/time -l` on each test
+binary with `-test.v -test.run '^TestLANApprovedSessionEndToEnd$'`.
+Use `UNIC_LAN_E2E=1` for both and enable `UNIC_MDNS_E2E=1` only on phase 4.
+Each run checks the same three two-way exchanges with fresh profiles.
+
+| Source | Median initial readiness | Median restart readiness (range) | Median peak RSS |
+|---|---:|---:|---:|
+| 674624c43, explicit hint | 3.497 ms | 1.630 ms (1.357–2.250) | 27688960 bytes |
+| 9a39e03e9, mDNS | 3.642 ms | 3.228 ms (2.193–1004.557) | 26951680 bytes |
+
+Three of fifteen mDNS stages spent about one second in discovery.
+A deliberate stagger reproduced the one-second interval on all four stages.
+The query retry and responder rate limit use that interval. The generic
+`engine.selection` quick run reported insufficient evidence for this path.
+
+First failures and corrections are retained below.
+
+- Withdrawing a source broke a concurrent paired proof. Preserve another
+  live source present at dial start and recheck the original expected key.
+- A delayed listener timed out without a new event. Retry transient failures
+  with jitter. Stabilize the selected observation across unordered duplicate
+  updates to suppress repeated negative proofs.
+- IPv6 exited immediately and split responses timed out. Both passed after
+  adding family-specific sockets and a sender-scoped component cache.
+- Revoking the generation left the TCP listener open. Binding a listener to
+  one permitted IP and canceling its endpoint fixed the failure.
+- Linux initially counted inactive tunnel devices, then misread BusyBox
+  route output and counted automatic traffic. Check active global addresses,
+  reject a default route and disable automatic IPv6 on these IPv4 dummy links.
+- Android rejected APK installation. The standalone probe initially lacked
+  the interface index and SQLite FTS5. Read the index from the authorized
+  interface snapshot and use the repository mobile build tag. Standalone
+  transport passed. The app installation failure remains open.

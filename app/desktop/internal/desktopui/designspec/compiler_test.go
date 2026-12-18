@@ -128,6 +128,9 @@ func validBaseSpec() (LawsFile, InteractionsFile, ScenesFile) {
 			ZeroHeightShift:            true,
 			ZeroDownstreamShift:        true,
 			ForbidConditionalHeightRow: true,
+		}, {
+			ID: "SPEC-STAB-QP-MERGE-SEPARATOR", Scene: "quick-panel:multi-satellite", Action: "quick_panel_merge_separator",
+			ZeroHeightShift: true, ZeroDownstreamShift: true, ForbidConditionalHeightRow: true,
 		}},
 		PopupInteractions: []PopupInteractionSpec{{
 			ID:                   "SPEC-STAB-POPUP-DEMO",
@@ -1143,6 +1146,9 @@ func TestStateStabilityAntiTamper(t *testing.T) {
 			},
 		},
 		{
+			name:   "remove_merge_separator_contract",
+			mutate: func(_ *LawsFile, it *InteractionsFile) { it.StateInteractions = it.StateInteractions[:1] },
+		}, {
 			name: "clear_state_interactions",
 			mutate: func(_ *LawsFile, it *InteractionsFile) {
 				it.StateInteractions = nil

@@ -102,11 +102,11 @@ Rules:
 - **Evidence**: `5fe2ccb8d` (2026-12-08, PR #2824) — raised the default preview limit from two to six and changed fallback planning to collect every matching affected page after the multi-page demo refactor exposed missing recordings
 - **Seen**: 1× (2026-12-08)
 
-### L-014: Keep platform-only codecs out of shared mobile imports
-- **Rule**: Before adding a dependency to a shared Go package imported by the nested mobile module, check that the module resolves that dependency; keep Desktop-only format dispatch and codec imports in Desktop code.
-- **Why**: A shared package can pull Desktop-only codecs into the mobile module and fail its dependency checksum check.
-- **Evidence**: `ade05bbd02` (2026-12-09, `Review-Source: ci`) — moving HEIC and animated WebP codecs into `internal/imagepreview` broke the nested mobile module until Desktop format dispatch was moved back to `desktopui`.
-- **Seen**: 1× (2026-12-09)
+### L-014: Validate nested mobile module dependencies after shared Go imports change
+- **Rule**: Before adding a dependency to a shared Go package imported by the nested mobile module, check that `bindings/go.mod` and `bindings/go.sum` resolve it and run the affected nested-module check; keep Desktop-only format dispatch and codec imports in Desktop code.
+- **Why**: Shared imports can introduce missing dependencies or checksums in the nested module and block its builds or tests.
+- **Evidence**: `ade05bbd02` (2026-12-09, `Review-Source: ci`) — moving HEIC and animated WebP codecs into `internal/imagepreview` broke the nested mobile module until Desktop format dispatch was moved back to `desktopui`; `5776da78c` (2026-12-17, `Review-Source: ci`) — the new LAN multiplexer lacked `bindings` module dependencies and transitive checksums, blocking Engine test setup.
+- **Seen**: 2× (2026-12-09, 2026-12-17)
 
 ### L-015: Provision file receive destinations in isolated E2E fixtures
 - **Rule**: In headless file-receive E2E fixtures, create an existing receive directory outside the application profile and configure it explicitly for each daemon.

@@ -105,8 +105,9 @@ the command above. Choose a subset to isolate a failed case.
 ```
 
 Use a fresh driver state directory per run when the checkout is temporary.
-The suite checks clipboard isolation, then clears the disposable simulator's
-clipboard with the fixture and verifies the empty readback before onboarding.
+After verifying isolation, the suite writes and verifies the permission text
+on the disposable simulator, then clears it and verifies the empty readback
+before onboarding. A PNG alone can also produce an empty text readback.
 Look for `preflight.ios_clipboard_cleared` in the manifest. The permission flow
 handles Settings opening at the root, the Apps list or the shell's detail page.
 It grants Paste from Other Apps before pairing. The permission sample must stay

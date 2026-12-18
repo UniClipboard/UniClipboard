@@ -891,10 +891,12 @@ def main():
                 capture(["xcrun", "simctl", "install", device_id, str(fixture.resolve())])
                 fixture_installed = True
                 manifest["artifacts"]["ios_fixture_sha256"] = sha256_tree(fixture)
-                # A previous pasteboard item can trigger a system prompt during onboarding.
+                # pbpaste also returns empty for a PNG. Observe a text-to-empty
+                # transition before launching the shell or iOS may prompt during setup.
                 capture([
                     "node", "--input-type=module", "--eval",
                     'import { seedIOSClipboard } from "./app/expo/e2e/flows/ios-clipboard-fixture.mjs";'
+                    'await seedIOSClipboard(process.argv[1], "clipboard-fixture-permission");'
                     'await seedIOSClipboard(process.argv[1], "clipboard-fixture-clear");',
                     "--", device_id,
                 ], cwd=REPO)

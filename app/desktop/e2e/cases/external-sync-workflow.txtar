@@ -45,6 +45,10 @@ ui-wait button 设备
 ui-click button 设备
 ui-wait button 添加设备
 ui-click button 添加设备
+ui-wait heading 添加设备
+ui-wait button 显示本机配对码
+ui-click button 显示本机配对码
+ui-wait heading 显示本机配对码
 ui-wait button '跨网或命令行配对？改用完整票据 →'
 ui-click button '跨网或命令行配对？改用完整票据 →'
 ui-wait button 复制票据

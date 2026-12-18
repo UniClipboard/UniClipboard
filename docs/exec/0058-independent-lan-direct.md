@@ -204,6 +204,8 @@ Track [#3319](https://github.com/UniClipboard/UniClipboard/issues/3319) under [#
 
 **Baseline and scope.** Reproduce with two isolated, mutually authorized profiles before changing ownership. Capture the current nearby session path, ordinary routing and a forced one-way listener failure. Record the revision, workload and first result. Implement 5.1–5.8 in order. Exercise a real scheduled send after each step and attach a replayable artifact. Keep old invitation and supported cross-network behavior available. Phase 6 owns full file and directory control migration, compatibility cutover and final native parity.
 
+See the [phase 5 local evidence](0058-phase-5-evidence.md) for replay commands, first failures and outstanding checks.
+
 ### 5.1 — Move session ownership into LAN transport
 
 Move the active session registry out of Delivery. Reuse the approved connection and its authorization checks. Delivery acquires a usable session at execution time. Tie readiness to verified device, binding revision, network generation and host state. Discovery supplies hints only.

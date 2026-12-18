@@ -3,6 +3,9 @@
 Use [replay instructions](README.md) and [evidence levels](../docs/guidelines/e2e-development.md#select-the-least-costly-environment-that-proves-the-claim).
 Names below are scoped to their runner. A linked helper or fixture alone has no verdict.
 
+Use the [architecture samples](samples/README.md) to trace a single case through
+its existing suite before changing that suite.
+
 ## Find the owning suite
 
 | Behavior | Evidence and environment | Selector or replay entry |

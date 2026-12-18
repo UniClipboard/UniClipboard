@@ -57,7 +57,8 @@ any E2E case or supporting tool, read and follow
 [unic-e2e](.agents/skills/unic-e2e/SKILL.md). This includes test-only changes
 in any directory. Before the first E2E edit, read the
 [mandatory design rules](docs/guidelines/e2e-development.md#before-editing-e2e-tests)
-and identify the owning suite in the [catalog](e2e/CASES.md).
+and the [four responsibilities](docs/architecture/e2e.md). Identify the owning
+suite in the [catalog](e2e/CASES.md) and inspect its closest runnable sample.
 Multi-device integration requires a replayable scenario by default. Explain
 exceptions and residual risk. Record blocked execution as NOT_RUN. Preserve
 the first failure and deliver replay instructions and revision-bound evidence.

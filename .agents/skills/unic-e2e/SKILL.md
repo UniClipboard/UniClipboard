@@ -6,7 +6,10 @@ description: Use before planning, writing, changing, consolidating or deleting U
 # Reusable E2E delivery
 
 Before any E2E edit, read all ten [design rules](../../../docs/guidelines/e2e-development.md#before-editing-e2e-tests).
-Apply them even when production code is unchanged. In the existing plan, name
+Then read the [four responsibilities](../../../docs/architecture/e2e.md).
+Before designing a case, open the matching row in the [samples](../../../e2e/samples/README.md)
+and its linked implementation. Identify the Runner, Scenario, Driver and Lab.
+Apply these rules even when production code is unchanged. In the existing plan, name
 the owner, what to reuse or remove and how to prove any replacement equivalent.
 
 1. Search the [suite index](../../../e2e/CASES.md) by behavior and both endpoint roles.

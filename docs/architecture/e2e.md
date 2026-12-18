@@ -1,0 +1,62 @@
+---
+paths:
+  - e2e/samples
+  - .agents/skills/unic-e2e
+  - docs/guidelines/e2e-development.md
+---
+# E2E responsibilities
+
+Read the [ten rules](../guidelines/e2e-development.md#before-editing-e2e-tests)
+and the [sample for the owning suite](../../e2e/samples/README.md) before editing.
+These four responsibilities apply even when a native suite implements several
+in one file. Use the smallest change that preserves the existing boundary.
+
+| Owner | What belongs here | What stays elsewhere |
+|---|---|---|
+| Runner | Select exact cases, prepare the build, acquire resources, execute with deadlines, clean up on every exit and publish evidence | Product expectations and platform gestures |
+| Scenario | Name the action, input, endpoint roles, expected outcome and forbidden effects with a bounded observation | Machine names, installation and transport commands |
+| Driver | Perform platform or application operations and return observations, including native failure details safe for evidence | Business verdict and resource allocation |
+| Lab | Bind roles to eligible devices, profiles, topology and fixtures at execution | Assertions and scheduling policy |
+
+## Current implementation
+
+The [sample launcher](../../e2e/samples/run.py) selects one existing case or
+the smallest self-contained suite. The owning runner retains build, operation,
+timeout and teardown control. The launcher checks selection or native receipts
+and emits a per-attempt summary. The [catalog](../../e2e/CASES.md) remains the
+discovery entry for the full corpus.
+
+For example, the [CLI scenario](../../e2e/cli/testdata/content-formats.txtar)
+uses alpha and beta. The [CLI runner and commands](../../e2e/cli/e2e_test.go)
+bind those roles to isolated service profiles and directory clipboards.
+A missing HTML representation must fail even if text arrives.
+
+For the Paint sample, the lab supplies a disposable simulator and VM. The
+[cross-app runner](../../e2e/mobile-to-desktop/run.py) coordinates the mobile
+flow and [Windows operations](../../e2e/mobile-to-desktop/desktop_guest.ps1).
+The scenario compares the original bytes and the pixels saved by Paint and
+checks the receiver history delta. Preserve the consumer endpoint whenever
+drivers change. A database receipt alone cannot establish a successful paste.
+
+## Invariants
+
+- Share the core scenario between individual and batch execution. Keep distinct
+  acceptance boundaries for Engine, service, native UI and external consumers.
+- Reuse existing capabilities. Introduce no universal device interface, second
+  scheduler, mirrored case registry or permanent parallel controller.
+- Let [DevLoop](../guidelines/devloop.md#execution-resources) own resource
+  allocation. A lab describes requirements. A matching device grants no permission.
+- Require explicit pairing approval. Never publish device addresses, tickets,
+  credentials or clipboard bodies. Keep private reports local.
+- Follow the [evidence standard](../guidelines/e2e-development.md#review-and-retain).
+  Require actual execution, expected positive and negative observations, required
+  artifacts and cleanup. Preserve first failures and identify unexecuted claims.
+  Keep the native receipt alongside the summary.
+
+## Code map and gaps
+
+Use the [sample map](../../e2e/samples/README.md) for selectors, drivers, labs
+and replay. [Real testing](real-machine-testing.md) owns coordinated host runs.
+Legacy scripts still mix responsibilities. The samples do not replace CI, infer
+hardware coverage or certify all legacy cleanup paths. Follow the
+[implementation plan](../exec/e2e-consolidation.md) before any wider conversion.

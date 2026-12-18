@@ -8,6 +8,9 @@ Before editing tests or their infrastructure, follow
 [unic-e2e](../.agents/skills/unic-e2e/SKILL.md) and read the
 [mandatory design rules](../docs/guidelines/e2e-development.md#before-editing-e2e-tests).
 
+Read the [architecture](../docs/architecture/e2e.md) and follow the
+[closest runnable sample](samples/README.md) before designing a case.
+
 ## Find a replay
 
 Run from the repository root unless the suite specifies another working directory.

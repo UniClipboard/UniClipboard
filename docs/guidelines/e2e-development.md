@@ -31,6 +31,11 @@ runners or orchestration, including test-only work in platform or Engine package
 10. Consolidate the affected workflow before expanding its coverage. Reuse the
     verified path for new platform combinations.
 
+Before choosing an implementation, map the change to the
+[Runner, Scenario, Driver and Lab](../architecture/e2e.md). Inspect the
+[nearest sample](../../e2e/samples/README.md) and its owning suite. Use the
+[sample acceptance gate](../exec/e2e-consolidation.md) before migrating cases.
+
 ## Plan against the user action
 
 Search [the catalog](../../e2e/CASES.md), the owning suite and the relevant contract

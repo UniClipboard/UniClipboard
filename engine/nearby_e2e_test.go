@@ -215,6 +215,20 @@ func runNearbySide(t *testing.T, dir, role, initiator string) {
 	_, err = e.ObserveClipboard(ctx, api.Observation{Epoch: role, Sequence: 1, Mode: api.ObserveBaseline})
 	check("baseline", err)
 	exchange("closed", "1")
+	// Both pairing listeners stopped before readiness. Exercise the surviving
+	// socket after an independently chosen idle interval in each fresh run.
+	if interval := os.Getenv("UNIC_NEARBY_IDLE"); interval != "" {
+		idle, err := time.ParseDuration(interval)
+		if err != nil || idle < 0 || idle > time.Minute {
+			t.Fatal("invalid idle interval")
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal("idle interrupted")
+		case <-time.After(idle):
+		}
+		exchange("idle", "1")
+	}
 	sendText := func(text string, sequence uint64) {
 		h, err := e.ImportContent(ctx, api.ContentInput{Representations: []api.RepresentationInput{{
 			MIME: engine.MimeText, Size: int64(len(text)), Reader: strings.NewReader(text),
@@ -292,6 +306,7 @@ func runNearbySide(t *testing.T, dir, role, initiator string) {
 		}
 		exchange("verified-"+sender, "1")
 		result := fmt.Sprintf("role=%s initiator=%s from=%s to=%s connected=true closed=true text=true history_receipt=true", role, initiator, sender, receiver)
+		result += " idle=" + os.Getenv("UNIC_NEARBY_IDLE")
 		t.Log(result)
 		evidence.WriteString(result + "\n")
 		sender, receiver = receiver, sender

@@ -70,14 +70,6 @@ func (d *duplex) stopApproved() {
 // Approved carries ordinary clipboard streams on a single proven socket.
 type Approved struct{ *duplex }
 
-func StartApproved(ctx context.Context, session approvedSession, receiver clipReceiver) (*Approved, error) {
-	d, err := startApproved(ctx, session, receiver)
-	if err != nil {
-		return nil, err
-	}
-	return &Approved{d}, nil
-}
-
 func (a *Approved) Peer() string          { return a.peer }
 func (a *Approved) Binding() Binding      { return a.credential.Binding }
 func (a *Approved) Done() <-chan struct{} { return a.generation.ctx.Done() }

@@ -2,8 +2,6 @@ package delivery
 
 import (
 	"context"
-	"maps"
-	"sync"
 
 	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/devices"
@@ -13,36 +11,12 @@ import (
 	"github.com/uniclipboard/unic/internal/landirect"
 )
 
-// Device projections can run under the runtime lock. Never acquire that
-// lock from inside the session registry or wait for a worker under either.
-type nearbySessions struct {
-	mu      sync.Mutex
-	backend *PeerBackend
-	active  map[string]*lan.Approved
-}
-
 func (s *Service) NearbyConnected(peer string) bool {
-	n := &s.nearby
-	n.mu.Lock()
-	link := n.active[peer]
-	n.mu.Unlock()
-	return link != nil && link.Authorized()
-}
-
-func (n *nearbySessions) stop(peer string) {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	for id, link := range n.active {
-		if peer == "" || peer == id {
-			delete(n.active, id)
-			link.Cancel()
-		}
-	}
+	return s.nearby.Connected(peer)
 }
 
 // ServeNearby owns the authenticated socket until all its streams have exited.
 func (s *Service) ServeNearby(ctx context.Context, session *devices.LANSession, ready func()) error {
-	n := &s.nearby
 	raw, _ := session.Socket()
 	defer func() { _ = raw.Close() }()
 	s.rt.Lock()
@@ -50,44 +24,20 @@ func (s *Service) ServeNearby(ctx context.Context, session *devices.LANSession, 
 		s.rt.Unlock()
 		return landirect.ErrUnreachable
 	}
-	n.mu.Lock()
-	if n.backend == nil {
-		n.backend = &PeerBackend{
+
+	if s.lanBackend == nil {
+		s.lanBackend = &PeerBackend{
 			s: s, id: api.LANInstance, Authority: s.authority(api.LANInstance),
 			supportsSendSequence: true,
 			scheduler:            NewScheduler[relaySharedBatch](s.rt.AdmitWorkers, &s.rt.Workers),
 		}
-		n.active = make(map[string]*lan.Approved)
 	}
-	link, err := lan.StartApproved(ctx, session, n.backend)
-	if err == nil {
-		if old := n.active[link.Peer()]; old != nil {
-			old.Cancel()
-		}
-		n.active[link.Peer()] = link
-	}
-	n.mu.Unlock()
+	link, err := s.nearby.Start(ctx, session, s.lanBackend)
 	s.rt.Unlock()
 	if err != nil {
 		return err
 	}
-	defer link.Stop()
-	peer := link.Peer()
-	defer func() {
-		n.mu.Lock()
-		if n.active[peer] == link {
-			delete(n.active, peer)
-		}
-		n.mu.Unlock()
-	}()
-	if !link.Authorized() {
-		return landirect.ErrUnreachable
-	}
-	if ready != nil {
-		ready()
-	}
-	<-link.Done()
-	return ctx.Err()
+	return s.nearby.Serve(ctx, link, ready)
 }
 
 // Freeze the route once per submission. A replacement connection cannot
@@ -97,13 +47,12 @@ type nearbyOffer struct {
 	links map[string]*lan.Approved
 }
 
-func (n *nearbySessions) snapshot() *nearbyOffer {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	if len(n.active) == 0 {
+func (s *Service) nearbySnapshot() *nearbyOffer {
+	links := s.nearby.Snapshot()
+	if len(links) == 0 {
 		return nil
 	}
-	return &nearbyOffer{n.backend, maps.Clone(n.active)}
+	return &nearbyOffer{s.lanBackend, links}
 }
 
 func (o *nearbyOffer) Submit(ctx context.Context, v BackendView, h DispatchReporter) (bool, *fault.Error) {

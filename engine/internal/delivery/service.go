@@ -21,6 +21,7 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/policy"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 	"github.com/uniclipboard/unic/engine/internal/transport"
+	"github.com/uniclipboard/unic/engine/internal/transport/lan"
 	"github.com/uniclipboard/unic/engine/internal/transport/relay"
 	"github.com/uniclipboard/unic/internal/audit"
 	"github.com/uniclipboard/unic/internal/identity"
@@ -96,8 +97,9 @@ type Service struct {
 	Relay             *relay.Manager
 	plugins           *plugins.Registry[Backend]
 
-	nearby       nearbySessions
-	syncBackends []Backend // guarded by rt.Lock
+	nearby       lan.Sessions
+	lanBackend   *PeerBackend // Initialized once before publishing the first session.
+	syncBackends []Backend    // guarded by rt.Lock
 	*PeerSet
 	introduce           func(*PeerBackend, rpc.Introduce) error
 	pairUsedBy          func(api.PluginID, [32]byte, []byte) bool
@@ -707,7 +709,7 @@ func (s *Service) PrepareDispatch(ctx context.Context, req DispatchRequest, proc
 	}
 	backends := s.SelectBackends(req.BackendIDs)
 	if !req.ReconnectCatchup && len(req.BackendIDs) == 0 && policy.OutboundLanDirect(syncSettings) {
-		if offer := s.nearby.snapshot(); offer != nil {
+		if offer := s.nearbySnapshot(); offer != nil {
 			backends = append([]Backend{offer}, backends...)
 		}
 	}

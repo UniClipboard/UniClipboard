@@ -12,8 +12,8 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/display"
 	"github.com/uniclipboard/unic/app/desktop/internal/waylandbinds"
-	"github.com/uniclipboard/unic/app/desktop/internal/windowchrome"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 	localconfig "github.com/uniclipboard/unic/internal/localconfig"
 )
@@ -37,19 +37,19 @@ func TestWaylandShortcutExportOnlyVisibleOnLinuxWayland(t *testing.T) {
 		return ""
 	}
 
-	if shouldShowWaylandShortcutExport("darwin", windowchrome.DisplayWayland, waylandEnv) {
+	if shouldShowWaylandShortcutExport("darwin", display.Wayland, waylandEnv) {
 		t.Fatal("Wayland shortcut export must never be visible on macOS")
 	}
-	if shouldShowWaylandShortcutExport("windows", windowchrome.DisplayWayland, waylandEnv) {
+	if shouldShowWaylandShortcutExport("windows", display.Wayland, waylandEnv) {
 		t.Fatal("Wayland shortcut export must never be visible on Windows")
 	}
-	if shouldShowWaylandShortcutExport("linux", windowchrome.DisplayX11, x11Env) {
+	if shouldShowWaylandShortcutExport("linux", display.X11, x11Env) {
 		t.Fatal("Wayland shortcut export must be hidden on pure Linux X11")
 	}
-	if !shouldShowWaylandShortcutExport("linux", windowchrome.DisplayWayland, x11Env) {
+	if !shouldShowWaylandShortcutExport("linux", display.Wayland, x11Env) {
 		t.Fatal("Wayland shortcut export must be visible on Linux Wayland")
 	}
-	if !shouldShowWaylandShortcutExport("linux", windowchrome.DisplayX11, waylandEnv) {
+	if !shouldShowWaylandShortcutExport("linux", display.X11, waylandEnv) {
 		t.Fatal("Wayland shortcut export must be visible on Linux Wayland session under XWayland")
 	}
 }

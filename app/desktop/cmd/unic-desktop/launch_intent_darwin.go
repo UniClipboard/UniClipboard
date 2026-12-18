@@ -1,4 +1,4 @@
-//go:build darwin && !unic_helper
+//go:build darwin
 
 package main
 
@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 
 	"github.com/egoist/mygo"
+
+	host "github.com/uniclipboard/unic/app/desktop/internal/desktophost"
 )
 
 func detectLoginLaunch() (bool, error) {
@@ -20,7 +22,7 @@ func detectLoginLaunch() (bool, error) {
 	}
 	// SMAppService login events belong to the app launched by LaunchServices,
 	// not to an exec child. Read the receipt after AppKit has processed them.
-	mygo.App.SetName(desktopAppName)
+	mygo.App.SetName(host.AppName)
 	mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
 	login := false
 	mygo.App.WhenReady(func() {

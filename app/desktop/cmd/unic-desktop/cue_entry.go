@@ -1,5 +1,3 @@
-//go:build !unic_helper
-
 package main
 
 import (
@@ -18,6 +16,8 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/cue"
+	"github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
+	host "github.com/uniclipboard/unic/app/desktop/internal/desktophost"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
 	"github.com/uniclipboard/unic/app/desktop/internal/resourcereport"
 	engineapi "github.com/uniclipboard/unic/engine/api"
@@ -92,7 +92,7 @@ func runCueEntry() error {
 	if err != nil {
 		return err
 	}
-	setRoleProcessName(desktopprocess.Cue)
+	host.SetRoleProcessName(desktopprocess.Cue)
 	return runCueRoleWithPaths(dir, socket, settings)
 }
 
@@ -119,7 +119,7 @@ func runCueTriggerEntry() error {
 		return nil
 	}
 	if res.Result != nil {
-		return cue.ExecuteActionOutput(res.Result)
+		return cuehelper.ExecuteActionOutput(res.Result)
 	}
 	return nil
 }
@@ -246,7 +246,7 @@ func fetchInitialCueState(ctx context.Context, c *api.Client) cue.InitialState {
 		return initial
 	}
 	for _, op := range ops {
-		if op.Kind != engineapi.OperationReceive || !cue.ShouldShowReceiveCue(op.Receive) {
+		if op.Kind != engineapi.OperationReceive || !cuehelper.ShouldShowReceiveCue(op.Receive) {
 			continue
 		}
 		peerName := resolvePeerDisplayName(ctx, c, op.Receive.PeerID)

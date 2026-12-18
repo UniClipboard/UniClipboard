@@ -169,7 +169,7 @@ func hashFileWithStamp(path string) (imageDigests, fileStamp, bool, error) {
 	}
 	stamp, ok := fdFileStamp(f)
 	target := ""
-	if splitImages {
+	if Paired {
 		target = runtime.GOOS
 	}
 	hash, build, copyErr := desktopimage.Digests(f, target)
@@ -225,13 +225,13 @@ func verifyPeer(conn net.Conn, server bool, expected *Info) (int, error) {
 		return 0, errPeerExecutableUnavailable
 	}
 	path, err := paths.EvalSymlinks(rawPath)
-	if err != nil || ((!server || !splitImages) && !samePath(path, expected.BinaryPath)) {
+	if err != nil || ((!server || !Paired) && !samePath(path, expected.BinaryPath)) {
 		if !server && isReplacedExecutable(rawPath, expected.BinaryPath) {
 			return 0, fmt.Errorf("%w: desktop IPC peer executable replaced", ErrStaleBuild)
 		}
 		return 0, errors.New("desktop IPC peer executable mismatch")
 	}
-	if splitImages {
+	if Paired {
 		if err := verifyInstalledPeer(expected, path, server); err != nil {
 			return 0, err
 		}
@@ -367,7 +367,7 @@ func Acquire(ctx context.Context, dir string, role Role, handler Handler) (*Owne
 	if err != nil {
 		return nil, err
 	}
-	if splitImages {
+	if Paired {
 		owner, err := roleOwner(info)
 		if err != nil {
 			return nil, err
@@ -511,7 +511,7 @@ func acquireHelperAfterUpgrade(ctx context.Context, root, lockPath string, info 
 	defer cancel()
 	legacy := info
 	legacy.Role = legacyTray
-	if splitImages {
+	if Paired {
 		var e error
 		if legacy, e = roleOwner(legacy); e != nil {
 			return nil, e
@@ -861,7 +861,7 @@ func Executable(role Role) (string, error) {
 	if !validRole(role) {
 		return "", errors.New("invalid desktop role")
 	}
-	if !splitImages {
+	if !Paired {
 		return os.Executable()
 	}
 	target, err := roleOwner(Info{Role: role})

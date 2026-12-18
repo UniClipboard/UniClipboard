@@ -4,8 +4,6 @@ package windowchrome
 
 import "github.com/egoist/mygo"
 
-func detectLinuxDisplayRuntime() DisplayServer { return DisplayUnknown }
-
 func configureLinuxWindow(*mygo.Window, bool) {}
 
 // SyncLinuxWindowShape is a no-op outside Linux GTK hosts.

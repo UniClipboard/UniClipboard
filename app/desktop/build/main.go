@@ -109,6 +109,7 @@ func buildHash(path, target string) (string, error) {
 }
 
 func (b build) compile(path, overlay string, helper bool) error {
+	entry := "./app/desktop/cmd/unic-desktop"
 	tags := "unic_split"
 	if b.tags != "" {
 		tags += "," + b.tags
@@ -118,10 +119,11 @@ func (b build) compile(path, overlay string, helper bool) error {
 		args = append(args, "-race")
 	}
 	if helper {
-		tags += ",unic_helper,unic_client,mygo_nowebview,mygo_noinspector"
+		entry = "./app/desktop/cmd/unic-helper"
+		tags += ",unic_client,mygo_nowebview,mygo_noinspector"
 		args = append(args, "-overlay", overlay)
 	}
-	args = append(args, "-tags", tags, "-o", path, "./app/desktop/cmd/unic-desktop")
+	args = append(args, "-tags", tags, "-o", path, entry)
 	cmd := exec.Command("go", args...)
 	cmd.Env = append(os.Environ(), "GOOS="+b.target, "GOARCH="+b.arch)
 	if b.target == "darwin" || b.race {

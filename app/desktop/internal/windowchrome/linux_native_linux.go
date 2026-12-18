@@ -9,6 +9,8 @@ import (
 
 	"github.com/ebitengine/purego"
 	"github.com/egoist/mygo"
+
+	"github.com/uniclipboard/unic/app/desktop/internal/display"
 )
 
 type xRectangle struct {
@@ -56,10 +58,8 @@ var (
 	gdkSurfaceGetWidth       func(surface uintptr) int32
 	gdkSurfaceGetHeight      func(surface uintptr) int32
 	gdkSurfaceGetScaleFactor func(surface uintptr) int32
-	gdkX11DisplayGetType     func() uintptr
 	gdkX11DisplayGetXDisplay func(display uintptr) uintptr
 	gdkX11SurfaceGetXID      func(surface uintptr) uint64
-	gdkWaylandDisplayGetType func() uintptr
 	gTypeCheckInstanceIsA    func(inst, ifaceType uintptr) bool
 	gSignalConnectData       func(inst uintptr, signal *byte, handler, data, destroy uintptr, flags int32) uint64
 	xFlush                   func(dpy uintptr) int32
@@ -118,9 +118,7 @@ func loadGTK() bool {
 			{libGObj, &gSignalConnectData, "g_signal_connect_data"},
 		})
 		// GTK can be built with only one of the two display backends.
-		_ = bindGTKSymbols([]gtkSymbol{{libGTK, &gdkWaylandDisplayGetType, "gdk_wayland_display_get_type"}})
 		_ = bindGTKSymbols([]gtkSymbol{
-			{libGTK, &gdkX11DisplayGetType, "gdk_x11_display_get_type"},
 			{libGTK, &gdkX11DisplayGetXDisplay, "gdk_x11_display_get_xdisplay"},
 			{libGTK, &gdkX11SurfaceGetXID, "gdk_x11_surface_get_xid"},
 		})
@@ -138,31 +136,21 @@ func loadGTK() bool {
 	return gtkOK
 }
 
-func detectLinuxDisplayRuntime() DisplayServer {
-	if !loadGTK() || gdkDisplayGetDefault == nil {
-		return DisplayUnknown
+func detectLinuxDisplayRuntime() display.Server {
+	if !loadGTK() {
+		return display.Unknown
 	}
-	disp := gdkDisplayGetDefault()
-	if disp == 0 {
-		return DisplayUnknown
-	}
-	if gdkWaylandDisplayGetType != nil && gTypeCheckInstanceIsA(disp, gdkWaylandDisplayGetType()) {
-		return DisplayWayland
-	}
-	if gdkX11DisplayGetType != nil && gTypeCheckInstanceIsA(disp, gdkX11DisplayGetType()) {
-		return DisplayX11
-	}
-	return DisplayUnknown
+	return display.LinuxRuntime()
 }
 
 // LinuxX11Composited reports whether the active X11 display has a compositor.
 func LinuxX11Composited() bool {
-	return detectLinuxDisplayRuntime() == DisplayX11 && gdkDisplayIsComposited(gdkDisplayGetDefault())
+	return detectLinuxDisplayRuntime() == display.X11 && gdkDisplayIsComposited(gdkDisplayGetDefault())
 }
 
 // LinuxXShapeSupported reports whether X11 bounding-region clipping is available.
 func LinuxXShapeSupported() bool {
-	if detectLinuxDisplayRuntime() != DisplayX11 || gdkX11DisplayGetXDisplay == nil || gdkX11SurfaceGetXID == nil ||
+	if detectLinuxDisplayRuntime() != display.X11 || gdkX11DisplayGetXDisplay == nil || gdkX11SurfaceGetXID == nil ||
 		xShapeQueryExtension == nil || xShapeCombineRectangles == nil || xShapeCombineMask == nil || xFlush == nil {
 		return false
 	}
@@ -173,7 +161,7 @@ func LinuxXShapeSupported() bool {
 
 // LinuxCompositorPrefersSSD reports whether GTK delegates the frame to the Wayland compositor.
 func LinuxCompositorPrefersSSD() bool {
-	if detectLinuxDisplayRuntime() != DisplayWayland {
+	if detectLinuxDisplayRuntime() != display.Wayland {
 		return false
 	}
 	// GTK4 decides whether a decorated window needs CSD when it realizes the window.
@@ -192,9 +180,9 @@ func LinuxTransparentSurface(systemFrame bool) bool {
 		return false
 	}
 	switch detectLinuxDisplayRuntime() {
-	case DisplayWayland:
+	case display.Wayland:
 		return true
-	case DisplayX11:
+	case display.X11:
 		return LinuxX11Composited()
 	default:
 		return false

@@ -1,4 +1,4 @@
-//go:build desktop_e2e && !unic_helper
+//go:build desktop_e2e
 
 package main
 
@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	host "github.com/uniclipboard/unic/app/desktop/internal/desktophost"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 	"github.com/uniclipboard/unic/app/desktop/internal/resourcereport"
@@ -20,19 +21,31 @@ import (
 	"github.com/uniclipboard/unic/internal/clipboardintegration"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
+	paths "github.com/uniclipboard/unic/internal/localpaths"
 )
 
 func init() {
-	runViewFixture = runWindowFixture
 	if os.Getenv("UNIC_DESKTOP_E2E_PROCESS_FIXTURE") == "1" {
-		capturePublicTarget = func() panelActivation { return panelActivation{Error: "target"} }
+		runRole = runWindowFixture
+		capturePublicTarget = func() host.PanelActivation { return host.PanelActivation{Error: "target"} }
 		if d, err := time.ParseDuration(os.Getenv("UNIC_DESKTOP_E2E_PANEL_IDLE_TIMEOUT")); err == nil && d > 0 {
 			panelIdleTimeout = d
 		}
 	}
 }
 
-func runWindowFixture(ctx context.Context, cancel context.CancelFunc, dir, socket string, role desktopprocess.Role, settings *config.Manager) error {
+func runWindowFixture(role desktopprocess.Role, settings *config.Manager) error {
+	ctx, cancel := host.RoleContext()
+	defer cancel()
+	dir, err := paths.Dir()
+	if err != nil {
+		return err
+	}
+	socket, err := paths.Socket()
+	if err != nil {
+		return err
+	}
+
 	if role == desktopprocess.Cue || role == desktopprocess.Stack {
 		var registration resourcereport.Registration
 		defer registration.Close()
@@ -47,7 +60,7 @@ func runWindowFixture(ctx context.Context, cancel context.CancelFunc, dir, socke
 				return nil, nil
 
 			case "status":
-				return roleStatus{Ready: true, Visible: true}, nil
+				return host.RoleStatus{Ready: true, Visible: true}, nil
 			case "burn-cpu":
 				deadline := time.Now().Add(300 * time.Millisecond)
 				var count uint64
@@ -86,7 +99,7 @@ func runWindowFixture(ctx context.Context, cancel context.CancelFunc, dir, socke
 	if role == desktopprocess.QuickPanel {
 		roleName = "quick_panel"
 	}
-	reporter := startRoleResourceReporter(ctx, roleName, socket, settings, initialState)
+	reporter := host.StartResourceReporter(ctx, roleName, socket, settings, initialState)
 	settings.OnChange = func(_, current config.Config, err error) {
 		if err == nil {
 			reporter.ApplySettings(current)
@@ -97,7 +110,7 @@ func runWindowFixture(ctx context.Context, cancel context.CancelFunc, dir, socke
 	var panelBoard *clipboardintegration.PanelClipboard
 	var panelWrites atomic.Int64
 	if role == desktopprocess.QuickPanel {
-		panelBoard = clipboardintegration.NewPanelClipboard(dir, &countingFixtureBoard{base: newDesktopBoard(), writes: &panelWrites})
+		panelBoard = clipboardintegration.NewPanelClipboard(dir, &countingFixtureBoard{base: host.NewBoard(), writes: &panelWrites})
 		defer panelBoard.Close()
 	}
 	idle := panelIdleLifetime{
@@ -164,7 +177,7 @@ func runWindowFixture(ctx context.Context, cancel context.CancelFunc, dir, socke
 		}
 		switch command {
 		case "status":
-			status := roleStatus{Ready: !flow.Required(), SetupRequired: flow.Required(), Visible: visible}
+			status := host.RoleStatus{Ready: !flow.Required(), SetupRequired: flow.Required(), Visible: visible}
 			if role == desktopprocess.QuickPanel {
 				status.PanelPID = os.Getpid()
 			}
@@ -174,9 +187,9 @@ func runWindowFixture(ctx context.Context, cancel context.CancelFunc, dir, socke
 			return nil, nil
 		case "activate":
 			touch()
-			var act panelActivation
+			var act host.PanelActivation
 			_ = json.Unmarshal(raw, &act)
-			if role == desktopprocess.QuickPanel && visible && act.Action == panelActionToggle {
+			if role == desktopprocess.QuickPanel && visible && act.Action == host.PanelToggle {
 				visible = false
 				reporter.SetAppState("background")
 				return nil, nil
@@ -204,7 +217,7 @@ func runWindowFixture(ctx context.Context, cancel context.CancelFunc, dir, socke
 			}
 			return desktopprocess.ReplyAfter(nil, cancel), nil
 		case "complete-setup":
-			return nil, desktopprocess.Call(ctx, dir, desktopprocess.Helper, "start-runtime", finishSetup, nil)
+			return nil, desktopprocess.Call(ctx, dir, desktopprocess.Helper, "start-runtime", host.FinishSetup, nil)
 		default:
 			return nil, errors.New("unknown fixture role command")
 		}

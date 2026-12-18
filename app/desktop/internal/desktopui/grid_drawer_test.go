@@ -15,7 +15,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/cue"
+	"github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/demoapi"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
 	engineapi "github.com/uniclipboard/unic/engine/api"
@@ -508,7 +508,7 @@ func TestHistoryItemContextMenuRevealsReceivedFile(t *testing.T) {
 			desktop.SetPreferredLanguages([]string{"zh-CN"})
 			desktop.SetRemoteAnnouncements(nil)
 			var opened api.HostOpenEffect
-			t.Cleanup(cue.SetOpenEffectForTest(func(target, value string) error {
+			t.Cleanup(cuehelper.SetOpenEffectForTest(func(target, value string) error {
 				opened = api.HostOpenEffect{Target: target, Value: value}
 				return nil
 			}))

@@ -15,7 +15,8 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopimage"
 )
 
-const splitImages = true
+// Paired requires verified role ownership by the installed launcher and companion.
+const Paired = true
 
 // The Desktop builder embeds a new public key in both images before signing
 // them. A detached signature authenticates their build digests in fixed

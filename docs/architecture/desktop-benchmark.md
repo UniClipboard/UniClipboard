@@ -4,14 +4,16 @@ paths:
   - tools/bench
   - internal/benchstartup
   - app/desktop/prototype/helper
-  - app/desktop/cmd/unic-desktop/roles.go
-  - app/desktop/cmd/unic-desktop/roles_native.go
+  - app/desktop/internal/desktophost/roles.go
+  - app/desktop/internal/helper/roles.go
+  - app/desktop/internal/helper/roles_native.go
   - app/desktop/internal/desktopui/live.go
   - Makefile
   - app/service/cmd/unicd/bench_probe.go
-  - app/desktop/cmd/unic-desktop/bench_probe.go
+  - app/desktop/internal/desktophost/bench_probe.go
   - app/desktop/cmd/unic-desktop/bench_probe_views.go
-  - app/desktop/cmd/unic-desktop/bench_probe_helper.go
+  - app/desktop/cmd/unic-helper/bench_probe.go
+  - app/desktop/cmd/unic-helper/main.go
   - app/desktop/internal/desktopui/bench_probe.go
   - app/desktop/internal/desktopui/bench_probe_noop.go
   - .github/workflows/desktop-benchmark.yml
@@ -47,7 +49,7 @@ Each completed run includes `candidate.json`, per-round evidence, `report.md`, `
   - The standard benchmark records the installed Helper and launcher separately. The [macOS Helper fixture](../../app/desktop/prototype/helper/README.md) compares signed bundles on a named pasteboard. Report the Helper footprint, the service footprint and their simultaneous total after window retirement. Report a prewarmed panel separately. The `desktop.helper-memory` gate measures the resident Helper. The separate `desktop.idle-memory` gate measures a visible History window.
   - Lightweight headless mode (`unic daemon start`) keeps only `unicd`. Compare `bg-idle-normal (standard)` with `bg-idle-lightweight (standard)` to measure the idle cost of Desktop integration.
 - **Benchmark build modes**
-  - The shared builder passes `unic_split` to both Desktop executables. Only Helper adds `unic_helper,unic_client,mygo_nowebview,mygo_noinspector`.
+  - The shared builder compiles `cmd/unic-desktop` and `cmd/unic-helper` with `unic_split` for installed role verification. Only Helper adds `unic_client,mygo_nowebview,mygo_noinspector`. Each command selects its own probe. Only the launcher samples window caches.
   - **Track A (`production`)** uses the native clipboard and stripped release binaries with `-trimpath` and `-ldflags="-s -w"`. Windows adds `-H windowsgui`. This build excludes race detection, automation sockets and benchmark probes.
   - **Track B (`interactive`)** adds `bench_probe` to `unicd` and `desktop_e2e,bench_probe` to the Desktop pair. `UNIC_DESKTOP_E2E_STATE_DIR` isolates clipboard state. `UNIC_DESKTOP_E2E_AUTOMATION_SOCKET` selects the UI automation socket. The five-second JSONL probe requires a nonempty `UNIC_BENCH_METRICS_DIR`. Helper reports runtime counters. Only the GUI and Quick Panel sample window caches on the main thread.
   - Track B `bench_probe` 采集 `runtime/metrics`（`heap_alloc`、`heap_inuse`、`heap_sys`、`heap_released`、`stack_inuse`、`num_gc`、`goroutines`）以及桌面 UI 缓存与 `weak.Pointer` 对象存活归因（条目数、detail 缓存、image owner、原图、GPU 纹理存活）。探针严禁监听端口、记录剪贴板/历史正文或调用 `runtime.GC()` / 覆盖 `GOGC` / `GOMEMLIMIT`。
@@ -307,7 +309,7 @@ as well as success.
 | `tools/bench/vm/run_parallels.py`、`test_run_parallels.py` | 宿主机交叉编译（`windows/arm64` 或 `amd64`）、Parallels VM 生命周期管理、Guest 隔离执行、产物回收（含 `report.html`）与单测 |
 | `tools/bench/ci/publish_pages.py`、`test_publish_pages.py` | GitHub Pages `/bench/` 目录纯标准库发布工具（`index.html`、`history.html`、`manifest.json`、30 轮归档裁剪与严格路径/XSS/CSP/git 隔离单测） |
 | `app/service/cmd/unicd/bench_probe.go` | `//go:build bench_probe` 纯标准库 `runtime/metrics` JSONL 探针（零 UI 依赖） |
-| `app/desktop/cmd/unic-desktop/bench_probe.go`、`app/desktop/internal/desktopui/bench_probe*.go` | `//go:build bench_probe` 桌面 UI `runtime/metrics` + `weak.Pointer` 缓存归因与无探针 noop 桩 |
+| `app/desktop/internal/desktophost/bench_probe.go`, `app/desktop/cmd/unic-helper/bench_probe.go`, `app/desktop/cmd/unic-desktop/bench_probe_views.go`, `app/desktop/internal/desktopui/bench_probe*.go` | Shared runtime counters under `bench_probe` and launcher-only window cache sampling |
 | `Makefile`, `.github/workflows/desktop-benchmark.yml` | Local CLI shortcut, CI memory checks, Parallels, lifecycle comparison and scheduled or manual cross-platform runs |
 
 ## 规格与背景

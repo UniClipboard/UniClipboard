@@ -1,15 +1,13 @@
-//go:build !unic_helper
-
 package main
 
 import (
 	"context"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
-	paths "github.com/uniclipboard/unic/internal/localpaths"
-
+	host "github.com/uniclipboard/unic/app/desktop/internal/desktophost"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
 	config "github.com/uniclipboard/unic/internal/localconfig"
+	paths "github.com/uniclipboard/unic/internal/localpaths"
 )
 
 func (g *gui) applyLoginSettings(requested, retry bool) {
@@ -17,13 +15,13 @@ func (g *gui) applyLoginSettings(requested, retry bool) {
 	if err != nil {
 		return
 	}
-	nativeAsync(func(ctx context.Context) error {
+	host.NativeAsync(func(ctx context.Context) error {
 		if retry {
 			if err := desktopprocess.Call(ctx, dir, desktopprocess.Helper, "retry-login", nil, nil); err != nil {
 				return err
 			}
 		}
-		var state roleStatus
+		var state host.RoleStatus
 		if err := desktopprocess.Call(ctx, dir, desktopprocess.Helper, "status", nil, &state); err != nil {
 			return err
 		}

@@ -1,5 +1,3 @@
-//go:build !unic_helper
-
 // Package windowchrome owns window decoration, Linux session capabilities, and caption actions.
 package windowchrome
 
@@ -14,8 +12,26 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/display"
 	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
 )
+
+const defaultCornerRadius = 12
+
+// EdgeFlags identifies which edges of a window are tiled/snapped against a screen or workarea edge.
+type EdgeFlags struct {
+	Top, Right, Bottom, Left bool
+}
+
+// All returns true when all four edges are anchored.
+func (e EdgeFlags) All() bool {
+	return e.Top && e.Right && e.Bottom && e.Left
+}
+
+// Any returns true when any edge is tiled.
+func (e EdgeFlags) Any() bool {
+	return e.Top || e.Right || e.Bottom || e.Left
+}
 
 // DecorationMode describes how the window border and caption controls are provided.
 type DecorationMode string
@@ -33,7 +49,7 @@ const (
 // for the current desktop session.
 type SessionCaps struct {
 	Platform               string
-	Display                DisplayServer
+	Display                display.Server
 	SystemFrame            bool
 	Decoration             DecorationMode
 	StartButtons           []string
@@ -61,16 +77,16 @@ func FilterCaptionButtons(buttons []string) []string {
 }
 
 // ResolveSessionCaps computes deterministic host capabilities from platform, frame preference, and button layout.
-func ResolveSessionCaps(platform string, display DisplayServer, systemFrame bool, buttons mygo.WindowButtons) SessionCaps {
-	return ResolveSessionCapsWithProbe(platform, display, systemFrame, buttons, false, true, true)
+func ResolveSessionCaps(platform string, server display.Server, systemFrame bool, buttons mygo.WindowButtons) SessionCaps {
+	return ResolveSessionCapsWithProbe(platform, server, systemFrame, buttons, false, true, true)
 }
 
 // ResolveSessionCapsWithProbe computes host capabilities using explicit Linux compositor,
 // X11 compositing, and XShape capability probes so empty button layouts alone never imply SSD.
-func ResolveSessionCapsWithProbe(platform string, display DisplayServer, systemFrame bool, buttons mygo.WindowButtons, compositorPrefersSSD, x11Composited, xShapeSupported bool) SessionCaps {
+func ResolveSessionCapsWithProbe(platform string, server display.Server, systemFrame bool, buttons mygo.WindowButtons, compositorPrefersSSD, x11Composited, xShapeSupported bool) SessionCaps {
 	caps := SessionCaps{
 		Platform:    platform,
-		Display:     display,
+		Display:     server,
 		SystemFrame: systemFrame,
 	}
 	switch platform {
@@ -96,7 +112,7 @@ func ResolveSessionCapsWithProbe(platform string, display DisplayServer, systemF
 		}
 		caps.StartButtons = FilterCaptionButtons(buttons.Start)
 		caps.EndButtons = FilterCaptionButtons(buttons.End)
-		caps.CompositorPrefersSSD = display == DisplayWayland && compositorPrefersSSD
+		caps.CompositorPrefersSSD = server == display.Wayland && compositorPrefersSSD
 		caps.SupportsTiledEdges = true
 		switch {
 		case len(caps.StartButtons) == 0 && len(caps.EndButtons) == 0 && caps.CompositorPrefersSSD:
@@ -104,17 +120,17 @@ func ResolveSessionCapsWithProbe(platform string, display DisplayServer, systemF
 			caps.SupportsTransparent = true
 		case len(caps.StartButtons) == 0 && len(caps.EndButtons) == 0:
 			caps.Decoration = DecorationTilingMinimal
-			caps.SupportsTransparent = display == DisplayWayland || (display == DisplayX11 && x11Composited)
-			caps.SupportsRoundedSurface = display == DisplayWayland || (display == DisplayX11 && (x11Composited || xShapeSupported))
+			caps.SupportsTransparent = server == display.Wayland || (server == display.X11 && x11Composited)
+			caps.SupportsRoundedSurface = server == display.Wayland || (server == display.X11 && (x11Composited || xShapeSupported))
 		default:
 			caps.Decoration = DecorationUnicCSD
-			caps.SupportsTransparent = display == DisplayWayland || (display == DisplayX11 && x11Composited)
-			caps.SupportsRoundedSurface = display == DisplayWayland || (display == DisplayX11 && (x11Composited || xShapeSupported))
+			caps.SupportsTransparent = server == display.Wayland || (server == display.X11 && x11Composited)
+			caps.SupportsRoundedSurface = server == display.Wayland || (server == display.X11 && (x11Composited || xShapeSupported))
 		}
 		if caps.SupportsRoundedSurface {
 			caps.CornerRadius = defaultCornerRadius
 		}
-		if display == DisplayX11 {
+		if server == display.X11 {
 			caps.WindowBorder = true
 		}
 		return caps
@@ -131,7 +147,7 @@ func DetectCurrentSessionCaps(systemFrame bool) SessionCaps {
 	}
 	return ResolveSessionCapsWithProbe(
 		runtime.GOOS,
-		DetectDisplay(runtime.GOOS),
+		display.Detect(runtime.GOOS),
 		systemFrame,
 		buttons,
 		LinuxCompositorPrefersSSD(),
@@ -250,7 +266,7 @@ func decorateLinuxWindowRoot(win *mygo.Window, root ui.Element, scale float32, d
 func syncLinuxRootFrame(win *mygo.Window, scale float32, dark, floating bool) rootFrame {
 	caps := linuxWindowSurfaceCaps(floating)
 	transparent := caps.SupportsTransparent
-	if caps.Display == DisplayX11 && transparent && !LinuxWindowHasRGBA(win) {
+	if caps.Display == display.X11 && transparent && !LinuxWindowHasRGBA(win) {
 		transparent = false
 		caps.SupportsRoundedSurface = LinuxXShapeSupported()
 	}

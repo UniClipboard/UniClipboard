@@ -53,5 +53,5 @@ EOF
 for arch in amd64 arm64; do
   machine=ARM64
   if [ "$arch" = amd64 ]; then machine=X64; fi
-  "${LLVM_CVTRES:-llvm-cvtres}" /machine:"$machine" /timestamp:0 /out:"app/desktop/cmd/unic-desktop/icon_windows_$arch.syso" "$work/icon.res"
+  "${LLVM_CVTRES:-llvm-cvtres}" /machine:"$machine" /timestamp:0 /out:"app/desktop/internal/desktophost/icon_windows_$arch.syso" "$work/icon.res"
 done

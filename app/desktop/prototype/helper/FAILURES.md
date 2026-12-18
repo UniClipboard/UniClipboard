@@ -29,8 +29,8 @@ this run. Do not publish a user profile or live credentials.
   A permission prompt, real clipboard event or production service interferes.
 - Removing dependencies changes defaults, validation, plugin capabilities,
   authentication, telemetry opt-in, limits or crash and startup reporting.
-  A client attempts direct database access. A build without the private
-  Helper tag loses the SQLite driver needed by migration or service startup.
+  A client attempts direct database access. A build without
+  `unic_client` loses the SQLite driver needed by migration or service startup.
   Startup reads depend on an unavailable service. Optional providers wake.
 - Measurements include a stale process, early sampling, a debug build, system
   pressure, different workload or a transfer of memory to another process.

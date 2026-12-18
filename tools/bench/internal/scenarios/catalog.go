@@ -50,7 +50,7 @@ func Catalog() []Workload {
 			if id == "desktop.helper-memory" {
 				w.Requires = append(w.Requires, "codesign", "python3")
 				w.Effects = append(w.Effects, "temporary global shortcut", "named pasteboard")
-				w.Tags = []string{"unic_split", "unic_helper", "unic_client", "mygo_nowebview", "mygo_noinspector", "unic_e2e"}
+				w.Tags = []string{"unic_split", "unic_client", "mygo_nowebview", "mygo_noinspector", "unic_e2e"}
 			} else if runtime.GOOS == "darwin" {
 				w.Requires = append(w.Requires, "top", "footprint")
 			}

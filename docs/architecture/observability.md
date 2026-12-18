@@ -35,8 +35,9 @@ paths:
   - app/desktop/internal/resourcereport
   - app/desktop/internal/quickpanelreport
   - app/desktop/internal/desktopui/quick_panel_telemetry.go
-  - app/desktop/cmd/unic-desktop/roles.go
-  - app/desktop/cmd/unic-desktop/roles_native.go
+  - app/desktop/internal/desktophost/roles.go
+  - app/desktop/internal/helper/roles.go
+  - app/desktop/internal/helper/roles_native.go
   - app/desktop/cmd/unic-desktop/gui.go
   - app/desktop/cmd/unic-desktop/session_gui.go
   - app/desktop/internal/lifecycle/service.go
@@ -44,6 +45,9 @@ paths:
   - app/service/cmd/unic/cli.go
   - app/service/cmd/unic/main.go
   - app/service/cmd/unic/logs_export.go
+  - app/desktop/cmd/unic-desktop/startup_telemetry.go
+  - app/desktop/internal/desktophost/startup.go
+  - app/desktop/internal/helper/startup_telemetry.go
   - app/desktop/cmd/unic-desktop/diagnostics_actions.go
   - internal/logarchive
   - e2e/cli/logs_export_e2e_test.go

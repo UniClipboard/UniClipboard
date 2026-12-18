@@ -1,5 +1,3 @@
-//go:build !unic_helper
-
 package main
 
 import (
@@ -13,8 +11,10 @@ import (
 
 	"github.com/egoist/mygo"
 
+	host "github.com/uniclipboard/unic/app/desktop/internal/desktophost"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui"
+	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanelreport"
 	"github.com/uniclipboard/unic/app/desktop/internal/stackhelper"
 	"github.com/uniclipboard/unic/internal/clipboardintegration"
@@ -22,25 +22,6 @@ import (
 	paths "github.com/uniclipboard/unic/internal/localpaths"
 	"github.com/uniclipboard/unic/internal/observability"
 )
-
-func runNativeRole(role desktopprocess.Role, settings *config.Manager) error {
-	switch role {
-	case desktopprocess.Helper:
-		return runTray(settings)
-	case desktopprocess.GUI:
-		return runGUI(settings)
-	case desktopprocess.QuickPanel:
-		return runPanel(settings)
-	case desktopprocess.Cue:
-		return runCueRole(settings)
-	case desktopprocess.Stack:
-		return runStackRole(settings)
-	case desktopprocess.Update:
-		return runUpdate(settings)
-	default:
-		return errors.New("unknown desktop role")
-	}
-}
 
 // The owner starts accepting requests before AppKit can create the panel.
 // Wait for ready before reading panel, then serialize commands with retirement.
@@ -56,7 +37,7 @@ func (p *panelCommands) handle(requestCtx context.Context, command string, raw j
 		select {
 		case <-p.ready:
 		default:
-			return roleStatus{}, nil
+			return host.RoleStatus{}, nil
 		}
 	}
 	select {
@@ -68,7 +49,7 @@ func (p *panelCommands) handle(requestCtx context.Context, command string, raw j
 		return desktopprocess.ReplyAfter(nil, mygo.App.Quit), nil
 	}
 	ipcRecvAt := time.Now()
-	var activation panelActivation
+	var activation host.PanelActivation
 	if command == "activate" {
 		if err := json.Unmarshal(raw, &activation); err != nil {
 			return nil, err
@@ -83,7 +64,7 @@ func (p *panelCommands) handle(requestCtx context.Context, command string, raw j
 		commandErr = nil
 		switch command {
 		case "status":
-			result = roleStatus{PanelPID: os.Getpid(), Ready: true, Visible: p.panel.Visible(), Focused: p.panel.Focused()}
+			result = host.RoleStatus{PanelPID: os.Getpid(), Ready: true, Visible: p.panel.Visible(), Focused: p.panel.Focused()}
 		case "prewarm":
 			p.idle.touch()
 		case "activate":
@@ -104,12 +85,12 @@ func (p *panelCommands) handle(requestCtx context.Context, command string, raw j
 	return result, commandErr
 }
 
-func (p *panelCommands) activate(activation panelActivation, ipcRecvAt time.Time) {
+func (p *panelCommands) activate(activation host.PanelActivation, ipcRecvAt time.Time) {
 	if p.panel.Visible() {
 		switch activation.Action {
-		case panelActionToggle:
+		case host.PanelToggle:
 			p.panel.Hide()
-		case panelActionFavorites:
+		case host.PanelFavorites:
 			p.panel.FilterFavorites()
 			p.panel.Focus()
 		default:
@@ -142,7 +123,7 @@ func runPanel(settings *config.Manager) error {
 	if err != nil {
 		return err
 	}
-	ctx, cancel := roleContext()
+	ctx, cancel := host.RoleContext()
 	defer cancel()
 	if runtime.GOOS == "windows" {
 		var closeLog func()
@@ -172,12 +153,12 @@ func runPanel(settings *config.Manager) error {
 			mygo.App.Quit()
 		}()
 	}
-	reporter := startRoleResourceReporter(ctx, "quick_panel", socket, settings, "background")
+	reporter := host.StartResourceReporter(ctx, "quick_panel", socket, settings, "background")
 	defer reporter.Close()
 	qpReporter := quickpanelreport.New(ctx, quickpanelreport.Options{Socket: socket, Settings: settings})
 	defer qpReporter.Close()
-	configureNativeRole(dir, settings.Current().Desktop.ColorMode)
-	c, err := client()
+	host.ConfigureNativeRole(dir, settings.Current().Desktop.ColorMode)
+	c, err := host.Client()
 	if err != nil {
 		return err
 	}
@@ -196,19 +177,19 @@ func runPanel(settings *config.Manager) error {
 	})
 	mygo.App.WhenReady(func() {
 		var clipboard desktopui.PanelClipboard
-		if useDaemonClipboard {
-			adapter := daemonClipboard{daemon: c}
+		if host.UseDaemonClipboard {
+			adapter := host.DaemonClipboard{Daemon: c}
 			if runtime.GOOS == "linux" {
-				localClipboard = clipboardintegration.NewPanelClipboard(dir, newDesktopBoard())
-				adapter.fallback = localClipboard
+				localClipboard = clipboardintegration.NewPanelClipboard(dir, host.NewBoard())
+				adapter.Fallback = localClipboard
 			}
 			clipboard = adapter
 		} else {
-			localClipboard = clipboardintegration.NewPanelClipboard(dir, newDesktopBoard())
+			localClipboard = clipboardintegration.NewPanelClipboard(dir, host.NewBoard())
 			clipboard = localClipboard
 		}
 		p.panel = desktopui.NewProcessPanel(ctx, c, clipboard, settings.Current, func(action string) {
-			nativeAsync(func(ctx context.Context) error {
+			host.NativeAsync(func(ctx context.Context) error {
 				return openMainFromPanel(ctx, dir, socket, action)
 			})
 		})
@@ -261,4 +242,47 @@ func runPanel(settings *config.Manager) error {
 		go func() { <-ctx.Done(); mygo.App.Quit() }()
 	})
 	return mygo.App.Run()
+}
+
+var capturePublicTarget = func() host.PanelActivation {
+	p := quickpanel.NewNative()
+	if closer, ok := p.(interface{ Close() }); ok {
+		defer closer.Close()
+	}
+	target, err := p.Capture()
+	a := host.PanelActivation{Target: target}
+	if err != nil {
+		a.Error = quickpanel.FailureCode(err)
+	}
+	return a
+}
+
+// openMainFromPanel activates the main GUI via an online tray, or starts the
+// standard Desktop launcher flow (tray + GUI) when Quick Panel runs standalone.
+func openMainFromPanel(ctx context.Context, dir, socket, action string) error {
+	err := desktopprocess.Call(ctx, dir, desktopprocess.Helper, "open-gui", action, nil)
+	if !errors.Is(err, desktopprocess.ErrUnavailable) {
+		return err
+	}
+	for {
+		if _, err = host.Launch(ctx, dir, socket, desktopprocess.Helper); err != nil {
+			return err
+		}
+		err = desktopprocess.Call(ctx, dir, desktopprocess.Helper, "startup", nil, nil)
+		if errors.Is(err, desktopprocess.ErrUnavailable) {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(50 * time.Millisecond):
+				continue
+			}
+		}
+		if err != nil {
+			return err
+		}
+		if action != "" {
+			return desktopprocess.Call(ctx, dir, desktopprocess.Helper, "open-gui", action, nil)
+		}
+		return nil
+	}
 }

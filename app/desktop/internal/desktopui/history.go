@@ -11,18 +11,17 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/richtext"
+
+	"github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/quickopen"
 	"github.com/uniclipboard/unic/plugin"
-
-	"github.com/egoist/mygo/style"
-	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/richtext"
-
-	"github.com/uniclipboard/unic/app/desktop/internal/cue"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 )
 
 var (
@@ -1130,7 +1129,7 @@ func (d *viewState) revealHistoryItem(id string) {
 				return
 			}
 			if effect := result.HostOpen; err == nil && effect != nil && effect.Target == quickopen.TargetReveal {
-				if cue.ExecuteOpenEffect(effect.Target, effect.Value) == nil {
+				if cuehelper.ExecuteOpenEffect(effect.Target, effect.Value) == nil {
 					return
 				}
 			}

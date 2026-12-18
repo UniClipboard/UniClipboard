@@ -1,16 +1,17 @@
-//go:build unic_split && !unic_helper
+//go:build unic_split
 
 package main
 
-import "os"
+import (
+	"os"
 
-func init() {
-	prepareHelperEnvironment = helperEnvironment
-	enterDedicatedHelper = func(background bool, mode string) error {
-		args := []string{"--mode", mode}
-		if background {
-			args = append(args, "--background")
-		}
-		return execHelper(args, helperEnvironment(os.Environ()))
+	host "github.com/uniclipboard/unic/app/desktop/internal/desktophost"
+)
+
+func enterHelper(background bool, mode string) error {
+	args := []string{"--mode", mode}
+	if background {
+		args = append(args, "--background")
 	}
+	return execHelper(args, host.HelperEnvironment(os.Environ()))
 }

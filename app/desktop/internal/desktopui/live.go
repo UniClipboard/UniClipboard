@@ -25,7 +25,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/cue"
+	"github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
@@ -1992,7 +1992,7 @@ func (d *viewState) runHistoryAction(id, key string) {
 				if result.HostOpen.Target == "uri" {
 					openErr = d.openExternalURL(result.HostOpen.Value)
 				} else {
-					openErr = cue.ExecuteOpenEffect(result.HostOpen.Target, result.HostOpen.Value)
+					openErr = cuehelper.ExecuteOpenEffect(result.HostOpen.Target, result.HostOpen.Value)
 				}
 				if openErr != nil {
 					l.message = liveErrorMessage(openErr)

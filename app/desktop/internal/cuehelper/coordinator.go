@@ -12,7 +12,6 @@ import (
 
 	"github.com/egoist/mygo"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/cue"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -218,7 +217,7 @@ func (c *Coordinator) reconcileReceive(ctx context.Context, shown *string) bool 
 	}
 	hasReceive := false
 	for _, op := range ops {
-		if op.Kind == engineapi.OperationReceive && cue.ShouldShowReceiveCue(op.Receive) {
+		if op.Kind == engineapi.OperationReceive && ShouldShowReceiveCue(op.Receive) {
 			hasReceive = true
 			break
 		}
@@ -351,7 +350,7 @@ func (c *Coordinator) trigger(cueID string) {
 			CueID: cueID, RequestID: "helper-cue-" + hex.EncodeToString(nonce[:]),
 		})
 		if err == nil && resp.Triggered && resp.Result != nil {
-			_ = cue.ExecuteActionOutput(resp.Result)
+			_ = ExecuteActionOutput(resp.Result)
 		}
 	}()
 }

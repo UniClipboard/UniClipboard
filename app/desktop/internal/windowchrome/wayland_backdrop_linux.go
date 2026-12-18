@@ -7,6 +7,8 @@ import (
 
 	"github.com/ebitengine/purego"
 	"github.com/egoist/mygo"
+
+	"github.com/uniclipboard/unic/app/desktop/internal/display"
 )
 
 const (
@@ -148,7 +150,7 @@ func AttachWaylandLayerDismissBackdrop(win *mygo.Window, onOutsideClick func()) 
 	if win == nil || onOutsideClick == nil {
 		return func() {}
 	}
-	if detectLinuxDisplayRuntime() != DisplayWayland || !loadWaylandBackdrop() {
+	if detectLinuxDisplayRuntime() != display.Wayland || !loadWaylandBackdrop() {
 		return func() {}
 	}
 	handle := win.NativeHandle()

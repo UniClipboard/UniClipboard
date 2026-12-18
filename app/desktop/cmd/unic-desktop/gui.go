@@ -1,5 +1,3 @@
-//go:build !unic_helper
-
 package main
 
 import (
@@ -21,6 +19,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/appicons"
+	host "github.com/uniclipboard/unic/app/desktop/internal/desktophost"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui"
@@ -95,7 +94,7 @@ type gui struct {
 	loginEnabled                bool
 	loginError                  string
 	clipboardUnavailable        bool
-	shortcut                    shortcutStatus
+	shortcut                    host.ShortcutStatus
 	updates                     desktopui.UpdateStatus
 }
 
@@ -103,7 +102,7 @@ type gui struct {
 var desktopWindowWidth, desktopWindowHeight = 1100, 720
 
 func runGUI(settings *config.Manager) error {
-	c, err := client()
+	c, err := host.Client()
 	if err != nil {
 		return err
 	}
@@ -120,12 +119,12 @@ func runGUI(settings *config.Manager) error {
 	if err != nil {
 		return err
 	}
-	ctx, cancel := roleContext()
+	ctx, cancel := host.RoleContext()
 	defer cancel()
 	ctx, closeStartupLog := observability.WithStartupLog(ctx, dir, observability.StartupGUI)
 	defer closeStartupLog()
 	g := &gui{c: c}
-	startup := startDesktopStartupClient(ctx, dir, desktopStartupKind(flow))
+	startup := startDesktopStartupClient(ctx, dir, host.StartupKind(flow))
 	session := &desktopSession{g: g, ctx: ctx, settings: settings, flow: flow, dir: dir, startup: startup}
 	closeOnly := false
 	forcedQuit := false
@@ -157,16 +156,16 @@ func runGUI(settings *config.Manager) error {
 			case <-ctx.Done():
 				return nil, ctx.Err()
 			}
-			return roleStatus{Ready: !current.Required(), SetupRequired: current.Required(), Visible: true, Focused: focused}, nil
+			return host.RoleStatus{Ready: !current.Required(), SetupRequired: current.Required(), Visible: true, Focused: focused}, nil
 		case "activate":
 			var action string
-			var request desktopStartupActivation
+			var request host.StartupActivation
 			if json.Unmarshal(raw, &request) == nil {
 				action = request.Action
 			} else {
 				_ = json.Unmarshal(raw, &action)
 			}
-			reply := desktopStartupActivationReply{Claimed: startup != nil && startup.token == request.Token}
+			reply := host.StartupActivationReply{Claimed: startup != nil && startup.token == request.Token}
 			mygo.RunOnMain(func() {
 				session.navigate(action)
 				if g.win != nil {
@@ -202,12 +201,12 @@ func runGUI(settings *config.Manager) error {
 			notifyGUIClosed(dir)
 		}
 	}()
-	if _, err = launchDesktopRole(context.Background(), dir, socket, desktopprocess.Helper, "--background"); err != nil {
+	if _, err = host.Launch(context.Background(), dir, socket, desktopprocess.Helper, "--background"); err != nil {
 		return err
 	}
-	reporter := startRoleResourceReporter(ctx, "gui", socket, settings, "foreground")
+	reporter := host.StartResourceReporter(ctx, "gui", socket, settings, "foreground")
 	defer reporter.Close()
-	configureNativeRole(dir, settings.Current().Desktop.ColorMode)
+	host.ConfigureNativeRole(dir, settings.Current().Desktop.ColorMode)
 	defer session.close()
 	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
 		session.requestQuit(e)
@@ -320,7 +319,7 @@ func runGUI(settings *config.Manager) error {
 			session.startupChrome = windowchrome.NativeView
 		}
 
-		opts := mygo.WindowOptions{Title: desktopProductName, Width: desktopWindowWidth, Height: desktopWindowHeight, UseContentSize: true, MinWidth: 600, MinHeight: 480, Content: ui.View(session.view)}
+		opts := mygo.WindowOptions{Title: host.ProductName, Width: desktopWindowWidth, Height: desktopWindowHeight, UseContentSize: true, MinWidth: 600, MinHeight: 480, Content: ui.View(session.view)}
 		if runtime.GOOS == "darwin" {
 			mygo.App.Dock.Show()
 		}
@@ -1115,5 +1114,16 @@ func ago(t time.Time) string {
 		return fmt.Sprintf("%d 小时前", int(d.Hours()))
 	default:
 		return fmt.Sprintf("%d 天前", int(d.Hours()/24))
+	}
+}
+
+// A user close reaches this barrier only after GUI resources and role ownership
+// have been released. A concurrent reopen is admitted by the tray before it
+// decides whether the lightweight session can retire.
+func notifyGUIClosed(dir string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
+	defer cancel()
+	if err := desktopprocess.Call(ctx, dir, desktopprocess.Helper, "gui-closed", nil, nil); err != nil && !errors.Is(err, desktopprocess.ErrUnavailable) {
+		host.LogFailure()
 	}
 }

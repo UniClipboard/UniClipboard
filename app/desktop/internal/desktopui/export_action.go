@@ -11,7 +11,7 @@ import (
 
 	"github.com/egoist/mygo"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/cue"
+	"github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/quickopen"
 )
@@ -109,7 +109,7 @@ func (d *viewState) revealExportedFile(path string) error {
 	if d.revealFile != nil {
 		return d.revealFile(path)
 	}
-	return cue.ExecuteOpenEffect(quickopen.TargetReveal, path)
+	return cuehelper.ExecuteOpenEffect(quickopen.TargetReveal, path)
 }
 
 func (d *viewState) revealInFolderLabel() string {

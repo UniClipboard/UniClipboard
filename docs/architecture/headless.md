@@ -2,6 +2,9 @@
 paths:
   - app/service
   - app/desktop/cmd/unic-desktop
+  - app/desktop/cmd/unic-helper
+  - app/desktop/internal/desktophost
+  - app/desktop/internal/helper
   - internal/localapi
   - internal/localconfig
   - internal/cloudauth
@@ -281,7 +284,8 @@ configuration, credentials, databases or history. See section 12 of the
 | `app/service/cmd/unic` | CLI, streams and explicit export |
 | `app/service/cmd/unicd` | Service lifecycle, socket server and opt-in native clipboard adapter |
 | `app/service/internal/host` | Engine assembly, session ownership, local request handling |
-| `app/desktop/cmd/unic-desktop` | Launcher and independent tray, GUI and quick-panel roles |
+| `app/desktop/cmd/unic-desktop` | Public launcher and on-demand window roles |
+| `app/desktop/cmd/unic-helper`, `app/desktop/internal/helper` | Private resident entry, tray, shortcuts and service lifetime |
 | `app/desktop/internal/desktopprocess` | Profile-scoped role locks, private activation IPC and OS peer executable verification |
 | `app/desktop/internal/board` | Local Linux explicit-copy fallback and desktop fixture board |
 | `internal/nativeboard` | Native desktop clipboard access without the desktop UI toolkit |

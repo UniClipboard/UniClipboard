@@ -1,17 +1,17 @@
-//go:build !unic_helper
-
 package main
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"runtime"
 	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	host "github.com/uniclipboard/unic/app/desktop/internal/desktophost"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/updatewindow"
 	"github.com/uniclipboard/unic/app/desktop/internal/setupflow"
@@ -64,7 +64,7 @@ func runUpdate(settings *config.Manager) error {
 	if flow.Required() {
 		return errors.New("desktop setup is required")
 	}
-	ctx, cancel := roleContext()
+	ctx, cancel := host.RoleContext()
 	defer cancel()
 	// The manual entry point already resolved ownership in the tray.
 	// A service-owned offer can also start while only unicd is running.
@@ -73,9 +73,9 @@ func runUpdate(settings *config.Manager) error {
 	err = desktopprocess.Call(probe, dir, desktopprocess.Helper, "update-owner", nil, &installOwner)
 	var identity *api.DesktopUpdateRequest
 	if desktopLaunchBackground && (errors.Is(err, desktopprocess.ErrUnavailable) || err == nil && installOwner == "") {
-		_, identity = installedDesktopUpdate(probe)
+		_, identity = host.InstalledUpdate(probe)
 	} else if err == nil {
-		identity = desktopUpdateIdentity(installOwner)
+		identity = host.UpdateIdentity(installOwner)
 	}
 	done()
 	if identity == nil {
@@ -121,7 +121,7 @@ func runUpdate(settings *config.Manager) error {
 		}
 		_ = owner.Close()
 	}()
-	configureNativeRole(dir, settings.Current().Desktop.ColorMode)
+	host.ConfigureNativeRole(dir, settings.Current().Desktop.ColorMode)
 	mygo.App.OnWindowAllClosed(mygo.App.Quit)
 	stop := context.AfterFunc(ctx, mygo.App.Quit)
 	defer stop()
@@ -210,9 +210,9 @@ func (u *desktopUpdateWindow) show(user bool) {
 		u.modelUI = ui.NewSignal(u.model)
 		width, height := u.model.ContentSize()
 		u.win = windowchrome.NewWindow(mygo.WindowOptions{
-			Title: updatewindow.Title(language, desktopAppName), Width: width, Height: height, UseContentSize: true,
+			Title: updatewindow.Title(language, host.AppName), Width: width, Height: height, UseContentSize: true,
 			Hidden: true, DisableMaximize: true, DisableFullScreen: true,
-			Content: updatewindow.View(language, desktopAppName, u.modelUI.Get, u.action),
+			Content: updatewindow.View(language, host.AppName, u.modelUI.Get, u.action),
 		}, true)
 		u.win.SetMenu(mygo.NewMenu(nil))
 		u.win.Center()
@@ -255,7 +255,7 @@ func (u *desktopUpdateWindow) action(action updatewindow.Action) {
 		u.download()
 	case updatewindow.ActionSkip:
 		version := u.model.Version
-		nativeAsync(func(ctx context.Context) error {
+		host.NativeAsync(func(ctx context.Context) error {
 			_, err := u.client.SetDesktopUpdatePreferences(ctx, api.DesktopUpdatePreferences{SkipVersion: version})
 			if err == nil {
 				mygo.App.Quit()
@@ -271,7 +271,7 @@ func (u *desktopUpdateWindow) action(action updatewindow.Action) {
 		on := !before
 		u.model.AutomaticDownloads = on
 		u.invalidate()
-		nativeAsync(func(ctx context.Context) error {
+		host.NativeAsync(func(ctx context.Context) error {
 			status, err := u.client.SetDesktopUpdatePreferences(ctx, api.DesktopUpdatePreferences{AutoDownloadUpdate: &on})
 			mygo.RunOnMain(func() {
 				u.savingPref = false
@@ -399,8 +399,7 @@ func (u *desktopUpdateWindow) prepareInstall(ctx context.Context) error {
 	err = desktopprocess.Call(ctx, u.dir, desktopprocess.Helper, "prepare-update", nil, nil)
 	if errors.Is(err, desktopprocess.ErrUnavailable) {
 		// In lightweight mode the updater and unicd can run without a tray.
-		r := trayRuntime{dir: u.dir}
-		return r.closeViews(ctx, desktopprocess.QuickPanel, desktopprocess.GUI)
+		return host.CloseViews(ctx, u.dir, desktopprocess.QuickPanel, desktopprocess.GUI)
 	}
 	if err != nil {
 		return err
@@ -418,11 +417,29 @@ func (u *desktopUpdateWindow) prepareInstall(ctx context.Context) error {
 func (u *desktopUpdateWindow) resumeTray() {
 	ctx, cancel := context.WithTimeout(u.ctx, 25*time.Second)
 	defer cancel()
-	_, err := launchDesktopRole(ctx, u.dir, u.socket, desktopprocess.Helper, "--background")
+	_, err := host.Launch(ctx, u.dir, u.socket, desktopprocess.Helper, "--background")
 	if err == nil {
 		err = desktopprocess.Call(ctx, u.dir, desktopprocess.Helper, "background", nil, nil)
 	}
 	if err != nil {
-		logHostFailure()
+		host.LogFailure()
 	}
+}
+
+type desktopUpdateSource struct {
+	mygo.UpdateSource
+	prepare func(context.Context) error
+}
+
+// Complete signature verification before the installer may retire any roles.
+func (s *desktopUpdateSource) Open(ctx context.Context, url string) (io.ReadCloser, error) {
+	archive, err := s.UpdateSource.Open(ctx, url)
+	if err != nil {
+		return nil, err
+	}
+	if err = s.prepare(ctx); err != nil {
+		_ = archive.Close()
+		return nil, err
+	}
+	return archive, nil
 }

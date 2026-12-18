@@ -23,8 +23,9 @@ environment. See the
 The Helper uses the mygo build options for a process without a web view or
 inspector. It skips the default AppKit window menu. The status item keeps
 its own menu. Each window process retains its normal application menu.
-Build constraints keep the view packages out of the Helper and
-select the client side of shared packages. The shared Engine types still
+The builder compiles `cmd/unic-helper` separately from `cmd/unic-desktop`.
+Only the launcher imports the window roles. The Helper uses `unic_client`
+to select the client side of shared packages. The shared Engine types still
 reach storage declarations. Only database hosts register the SQLite driver.
 The Helper accesses history through the existing service API.
 A temporary Go overlay compiles

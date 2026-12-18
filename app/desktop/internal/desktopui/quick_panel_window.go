@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/display"
 	"github.com/uniclipboard/unic/app/desktop/internal/windowchrome"
 )
 
@@ -553,7 +554,7 @@ func (h *qpSatelliteHost) sync(
 
 func openQuickWindow(p *quickPanelState, pos *mygo.Point, closed func()) *mygo.Window {
 	p.quit = mygo.App.Quit
-	p.stableSatellite = windowchrome.DetectDisplay(runtime.GOOS) == windowchrome.DisplayWayland
+	p.stableSatellite = display.Detect(runtime.GOOS) == display.Wayland
 	p.satelliteMeasuredOK = false
 
 	title := "unic · 快捷面板"

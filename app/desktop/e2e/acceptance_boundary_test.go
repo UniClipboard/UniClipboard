@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"debug/buildinfo"
 	"encoding/json"
 	"go/ast"
 	"go/parser"
@@ -9,12 +10,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
 )
 
-// Failure inventory: demo linked into production, shared renderer imports fixtures,
+// Failure inventory: launcher built twice, Helper links windows, launcher embeds the tray,
+// demo linked into production, shared renderer imports fixtures,
 // i18n depends on UI, missing embedded catalogue, broken demo entry, GUI on help,
 // an application window or flyout bypasses the shared chrome package.
 func scenarioProductionBoundary(t *testing.T) {
@@ -32,7 +35,45 @@ func scenarioProductionBoundary(t *testing.T) {
 		return string(out)
 	}
 	prefix := "github.com/uniclipboard/unic/app/desktop/"
-	deps := run("list", "-deps", "./app/desktop/cmd/unic-desktop")
+	private := os.Getenv("UNIC_DESKTOP_E2E_CASE_PRIVATE")
+	must(t, os.MkdirAll(private, 0o700))
+	suffix := ""
+	if runtime.GOOS == "windows" {
+		suffix = ".exe"
+	}
+	race := runtime.GOOS != "windows" || runtime.GOARCH != "arm64"
+	binaries := buildDesktopPair(t, root, private, suffix, "", race)
+	// Inspect the installed programs and reuse their actual tags, including
+	// the builder's client-only options. An untagged launcher includes the tray.
+	dependencies := func(name string) string {
+		t.Helper()
+		info, err := buildinfo.ReadFile(filepath.Join(private, name+suffix))
+		must(t, err)
+		if info.Path != prefix+"cmd/"+name {
+			t.Fatalf("%s built from %s", name, info.Path)
+		}
+		for _, setting := range info.Settings {
+			if setting.Key == "-tags" {
+				return run("list", "-deps", "-tags", setting.Value, info.Path)
+			}
+		}
+		t.Fatalf("missing build tags for %s", name)
+		return ""
+	}
+	deps := dependencies("unic-desktop")
+	if strings.Contains(deps, prefix+"internal/helper\n") {
+		t.Fatal("installed launcher imports the resident runtime")
+	}
+	resident := dependencies("unic-helper")
+	if !strings.Contains(resident, prefix+"internal/helper\n") {
+		t.Fatal("missing resident runtime")
+	}
+	for _, forbidden := range []string{"boardui", "internal/desktopui", "internal/desktopkit", "internal/windowchrome", "internal/cue", "internal/stackui", "internal/desktopdemo"} {
+		if strings.Contains(resident, prefix+forbidden+"\n") {
+			t.Fatalf("resident Helper imports %s", forbidden)
+		}
+	}
+	checks = append(checks, "separate installed commands keep the resident runtime and window packages apart")
 	for _, required := range []string{"internal/desktopui", "internal/i18n"} {
 		if !strings.Contains(deps, prefix+required+"\n") {
 			t.Fatalf("missing production dependency: %s", required)
@@ -66,14 +107,15 @@ func scenarioProductionBoundary(t *testing.T) {
 		return
 	}
 	checks = append(checks, "application windows and flyouts use windowchrome")
-	private := os.Getenv("UNIC_DESKTOP_E2E_CASE_PRIVATE")
-	must(t, os.MkdirAll(private, 0700))
-	binaries := buildDesktopPair(t, root, private, "", "", true)
-	path := filepath.Join(private, "unic-desktop-demo")
-	run("build", "-race", "-o", path, "./app/desktop/cmd/unic-desktop-demo")
+	path := filepath.Join(private, "unic-desktop-demo"+suffix)
+	build := []string{"build"}
+	if race {
+		build = append(build, "-race")
+	}
+	run(append(build, "-o", path, "./app/desktop/cmd/unic-desktop-demo")...)
 	binaries["unic-desktop-demo"] = hash(t, path)
 	checks = append(checks, "production and demo commands build independently")
-	cmd := exec.Command(filepath.Join(private, "unic-desktop-demo"), "--help")
+	cmd := exec.Command(path, "--help")
 	out, err := cmd.CombinedOutput()
 	must(t, err)
 	if !strings.Contains(string(out), "-page") || !strings.Contains(string(out), "-theme") {
@@ -81,7 +123,7 @@ func scenarioProductionBoundary(t *testing.T) {
 	}
 	checks = append(checks, "demo help exits without opening a native window")
 	for _, page := range []string{"setup", "unlock", "startup", "recovery"} {
-		cmd := exec.Command(filepath.Join(private, "unic-desktop-demo"), "--page", page)
+		cmd := exec.Command(path, "--page", page)
 		out, err := cmd.CombinedOutput()
 		if err == nil || !strings.Contains(string(out), "unknown demo page") {
 			t.Fatalf("removed page %s accepted: %v %s", page, err, out)

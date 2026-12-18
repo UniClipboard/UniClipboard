@@ -1,5 +1,3 @@
-//go:build !unic_helper
-
 // Package windowchrome owns native window decoration and caption actions.
 package windowchrome
 
@@ -11,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/display"
 )
 
 // NewWindow applies the desktop frame policy before the window is mapped.
@@ -74,7 +73,7 @@ func Configure(opts *mygo.WindowOptions, platform string, system bool) {
 		opts.TitleBarStyle = mygo.TitleBarDefault
 	} else if platform == "darwin" {
 		opts.TrafficLightPosition = &mygo.Point{X: 14, Y: 18}
-	} else if platform == "linux" && DetectDisplay(platform) == DisplayX11 && LinuxX11Composited() {
+	} else if platform == "linux" && display.Detect(platform) == display.X11 && LinuxX11Composited() {
 		// On composited X11 with GTK CSD (enabled in configureLinuxWindow), an ARGB
 		// transparent surface lets GTK draw rounded corners and drop shadows cleanly
 		// over the compositor/wallpaper. Non-composited X11 keeps an opaque visual

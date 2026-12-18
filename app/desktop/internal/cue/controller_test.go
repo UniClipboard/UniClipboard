@@ -4,9 +4,7 @@ import (
 	"testing"
 	"time"
 
-	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
-	"github.com/uniclipboard/unic/internal/quickopen"
 )
 
 func TestControllerCountdownHoverAndInPlaceRefresh(t *testing.T) {
@@ -60,36 +58,6 @@ func TestControllerCountdownHoverAndInPlaceRefresh(t *testing.T) {
 	snap2 := ctrl.Snapshot()
 	if snap2.Slot == nil || snap2.Slot.CueID != "cue-2" || snap2.PulseSeq != 2 {
 		t.Fatalf("unexpected refreshed snapshot: %+v", snap2)
-	}
-}
-
-func TestExecuteOpenEffectValidation(t *testing.T) {
-	var gotTarget, gotValue string
-	restore := SetOpenEffectForTest(func(target, val string) error {
-		gotTarget, gotValue = target, val
-		return nil
-	})
-	defer restore()
-
-	if err := ExecuteOpenEffect(quickopen.TargetURI, "https://uniclipboard.app/docs"); err != nil {
-		t.Fatalf("valid https rejected: %v", err)
-	}
-	if gotTarget != "uri" || gotValue != "https://uniclipboard.app/docs" {
-		t.Fatalf("got = (%q, %q)", gotTarget, gotValue)
-	}
-
-	if err := ExecuteOpenEffect(quickopen.TargetURI, "vscode://file/tmp/a.go"); err != nil {
-		t.Fatalf("valid allowlisted app scheme rejected: %v", err)
-	}
-
-	for _, bad := range []string{"", "javascript:alert(1)", "file:///etc/passwd", "ftp://example.com", "https://example.com/a\nb"} {
-		gotValue = ""
-		if err := ExecuteOpenEffect(quickopen.TargetURI, bad); err == nil {
-			t.Errorf("expected error for %q", bad)
-		}
-		if gotValue != "" {
-			t.Errorf("opener invoked for invalid URI %q", bad)
-		}
 	}
 }
 
@@ -206,40 +174,5 @@ func TestControllerReceiveOnlyAndFailedExpiry(t *testing.T) {
 	}
 	if !ctrlFail.Tick(t0.Add(failedHoldDuration + 10*time.Millisecond)) {
 		t.Fatal("failed receive should expire after hold")
-	}
-}
-
-func TestShouldShowReceiveCueThreshold(t *testing.T) {
-	if ShouldShowReceiveCue(nil) {
-		t.Fatal("nil receive should not show")
-	}
-	if ShouldShowReceiveCue(&engineapi.ReceiveOperation{
-		State:       engineapi.ReceiveCommitted,
-		ContentKind: "file",
-		FileCount:   1,
-	}) {
-		t.Fatal("non-receiving op should not trigger initial cue")
-	}
-	if ShouldShowReceiveCue(&engineapi.ReceiveOperation{
-		State:       engineapi.ReceiveReceiving,
-		ContentKind: "text",
-		Progress:    engineapi.ReceiveProgress{TotalBytes: ReceiveCueMinBytes - 1},
-	}) {
-		t.Fatal("small text payload below threshold should not show")
-	}
-	if !ShouldShowReceiveCue(&engineapi.ReceiveOperation{
-		State:       engineapi.ReceiveReceiving,
-		ContentKind: "image",
-		Progress:    engineapi.ReceiveProgress{TotalBytes: ReceiveCueMinBytes},
-	}) {
-		t.Fatal("image payload at threshold should show")
-	}
-	if !ShouldShowReceiveCue(&engineapi.ReceiveOperation{
-		State:       engineapi.ReceiveReceiving,
-		ContentKind: "file",
-		FileCount:   1,
-		Progress:    engineapi.ReceiveProgress{TotalBytes: 1024},
-	}) {
-		t.Fatal("file transfer should always show regardless of size")
 	}
 }

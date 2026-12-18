@@ -3,22 +3,22 @@ package discovery
 import (
 	"context"
 	"net"
+	"net/netip"
 	"time"
 
 	"github.com/uniclipboard/unic/internal/identity"
 	"github.com/uniclipboard/unic/internal/landirect"
 )
 
-// Source zero belongs to the link itself. Only a dial made through this
-// generation can contribute a listener. Never copy the remote ephemeral
-// port of an accepted connection or keep a live socket in the table.
+// Source zero is private to the current link. Both roles learn the same
+// authenticated listener field, never an accepted socket's source port.
 func Remember(c *landirect.PeerConn, binding string, revision uint64) {
 	scoped, ok := c.Conn.(*scopedConn)
 	if !ok || binding == "" || revision == 0 {
 		return
 	}
 	remote, ok := scoped.RemoteAddr().(*net.TCPAddr)
-	if !ok {
+	if !ok || c.RemoteListener == 0 {
 		return
 	}
 	l := scoped.link
@@ -29,15 +29,18 @@ func Remember(c *landirect.PeerConn, binding string, revision uint64) {
 	if l.ctx.Err() != nil {
 		return
 	}
-	// Always replace the serial, even for an identical destination. An
-	// older attempt must not invalidate a more recent successful admission.
-	delete(l.hints, k)
-	l.update(l.ctx, k, Event{Handle: peer, Address: remote.AddrPort(), ExpectedID: peer, Expires: time.Now().Add(maxLifetime)})
-	if o, ok := l.hints[k]; ok {
-		o.binding = binding
-		o.revision = revision
-		l.hints[k] = o
+	l.prune(time.Now())
+	address := netip.AddrPortFrom(remote.AddrPort().Addr(), c.RemoteListener)
+	if !landirect.DirectLANPeer(l.prefix, address) {
+		return
 	}
+	if _, ok := l.hints[k]; !ok && len(l.hints) >= maxObservations {
+		return
+	}
+	// A replacement must survive a failed older attempt to the same address.
+	l.next++
+	event := Event{Address: address, ExpectedID: peer}
+	l.hints[k] = observation{Event: event, serial: l.next, ctx: l.ctx, binding: binding, revision: revision}
 }
 
 // RecentHint can only use paired recognition. Keep the raw address and the

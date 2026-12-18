@@ -150,14 +150,13 @@ Review the paired-only protocol before implementing it. Document key provenance,
 - [ ] Replay an old proof on another connection. Try unrelated keys, mismatched or revoked grants and a peer with cross-network permission only. Require zero unauthorized disclosures of stable identity, approvals, body reads and commits.
 - [ ] Flood the isolated fixture with unknown instances and repeat failed observations. Measure peak work, retry intervals and negative-cache expiry. Stay inside the reviewed limits and recover on a fresh legitimate observation.
 
-### 4.4a — Reconnect from the last successful listener
+### 4.4a — Learn both listeners for the current network generation
 
-Keep one volatile, unlisted listener hint per authorized peer and network generation. Learn only the actual outbound destination after bilateral LAN readiness. Never learn an inbound source port, a failed handshake or a raw advertisement. Cap validity at 120 seconds. Never persist or log endpoints. Check the current binding and revision before dialing. Invalidate on revocation, pause, network replacement or a failed attempt. Reverify the expected peer with paired-only recognition and bilateral readiness. No pairing fallback. Phase 5 owns production scheduling.
+Exchange only the active local listener port inside authenticated bilateral readiness. Bind the port to the role, grant and fresh transcript. Combine it only with the observed socket IP on that interface. Never copy an incoming ephemeral port or accept an advertised IP. Keep one private, volatile listener per authorized peer per link generation. Replace on new admission. Normal traffic needs no periodic refresh. External source expiry and withdrawal do not retire this entry. Keep temporary connection failures eligible for a later bounded attempt. Discard failed peer proofs or invalid grants. No background retry loop, persistence or pairing fallback. Phase 5 owns production scheduling.
 
-- [ ] Close the original socket and withdraw all external hints. Disable mDNS and Tailcat. With no address reinjection, prove a distinct authenticated connection and exactly one committed clip and receipt per direction. Repeat with roles reversed.
-- [ ] Reject a missing or expired hint, an obsolete generation, changed authorization, an inbound ephemeral port and an unreachable listener. Do not create an approval, send payloads or retry a failed endpoint in a loop.
-- [ ] Record simulator identity, source revision, disabled sources, connection replacement, checksums, first failures and limitations. Separate same-generation reconnect from cold-start rediscovery.
-
+- [ ] Establish A → B once. Withdraw the only bootstrap hint and close both sockets. With mDNS and Tailcat absent, wait over 120 seconds. Let B reconnect first, close that socket and let A reconnect. Require fresh proofs, two byte-verified commits and two receipts on each connection without re-pairing or address injection.
+- [ ] Reject a missing hint, changed grant, invalid listener proof and retired network. Keep a temporarily unreachable listener without retrying in a loop. Keep ordinary discovery TTLs unchanged.
+- [ ] Record simulator build, revision, timings, first failures and limits. Distinguish same-generation recovery from cold start.
 
 ### 4.5 — Add optional Tailcat hints
 

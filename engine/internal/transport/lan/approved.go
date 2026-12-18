@@ -53,9 +53,7 @@ func startApproved(ctx context.Context, session approvedSession, receiver clipRe
 		defer cancel()
 		d.serve()
 	}()
-	if !incoming {
-		discovery.Remember(raw, id, rev)
-	}
+	discovery.Remember(raw, id, rev)
 	return d, nil
 }
 

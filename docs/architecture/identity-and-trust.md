@@ -235,7 +235,7 @@ transferring clipboard content. See the [sync backend contract](../contracts/syn
 
 ### Reconnecting a selected LAN peer
 
-The [device service](../../engine/internal/devices/lan.go) checks local trust, sync permission, binding ID and authorization revision before dialing a recent listener. It derives one recognition secret from the current grant. Only the transport retains the address. The service checks the session against the original grant after bilateral readiness. Expiry, network retirement and authorization changes prevent reuse. No pairing prompt or persistent endpoint is created.
+The [device service](../../engine/internal/devices/lan.go) authenticates each listener port with the current grant, role and signed connection transcript. The transport uses only the IP observed on that socket. Both roles can later initiate a reconnect. Each attempt checks local trust, sync permission, binding ID and authorization revision, performs paired recognition, then checks the same grant after bilateral readiness. A revoked grant cannot authorize a dial. No pairing prompt or persistent endpoint is created.
 
 ### Private LAN recognition
 

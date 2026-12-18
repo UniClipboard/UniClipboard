@@ -4,6 +4,7 @@ package discovery
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/netip"
@@ -111,7 +112,7 @@ func (l *Link) Run(parent context.Context, source Source) error {
 
 func (l *Link) prune(now time.Time) {
 	for k, o := range l.hints {
-		if o.ctx.Err() != nil || !o.Expires.After(now) {
+		if o.ctx.Err() != nil || k.source != 0 && !o.Expires.After(now) {
 			delete(l.hints, k)
 		}
 	}
@@ -234,23 +235,41 @@ func (h Hint) Dial(ctx context.Context, ep *landirect.PeerEndpoint, access landi
 	delete(l.busy, h.Address)
 	if err == nil && (!h.valid(first) || !h.accepts(identity.DeviceID(c.Key))) {
 		_ = c.Close()
-		err = landirect.ErrUnreachable
+		err = landirect.ErrPeerProof
 	}
 	if err != nil {
-		if h.key.source == 0 && ctx.Err() == nil && l.hints[h.key].serial == h.serial {
+		if h.key.source == 0 && ctx.Err() == nil && errors.Is(err, landirect.ErrPeerProof) && l.hints[h.key].serial == h.serial {
 			delete(l.hints, h.key)
 		}
 		return nil, err
 	}
+	if !l.Attach(c) {
+		_ = c.Close()
+		return nil, landirect.ErrUnreachable
+	}
+	return c, nil
+}
+
+// Attach scopes a proven socket to the link that accepted or dialed it.
+// The acceptor must supply its generation before bilateral readiness.
+func (l *Link) Attach(c *landirect.PeerConn) bool {
+	local, ok := c.LocalAddr().(*net.TCPAddr)
+	if !ok || local.AddrPort().Addr() != l.prefix.Addr() || l.ctx.Err() != nil {
+		return false
+	}
 	raw := c.Conn
 	c.Conn = &scopedConn{raw, l, context.AfterFunc(l.ctx, func() { _ = raw.Close() })}
-	return c, nil
+	return true
 }
 
 // Check conflicting constraints before dialing and recheck all live sources
 // against the proven identity before releasing the socket.
 func (h Hint) accepts(id string) bool {
-	for _, o := range h.link.hints {
+	for k, o := range h.link.hints {
+		// A private listener cannot constrain a different peer after DHCP reuse.
+		if k.source == 0 && k != h.key {
+			continue
+		}
 		if o.Address != h.Address || o.ExpectedID == "" {
 			continue
 		}

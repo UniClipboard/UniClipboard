@@ -4,8 +4,10 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"encoding/binary"
 	"errors"
 	"io"
+	"net"
 	"time"
 
 	"github.com/uniclipboard/unic/engine/api"
@@ -274,23 +276,31 @@ func (s *Service) lanReady(c *landirect.PeerConn, outgoing bool, expected []byte
 	if !ok || !b.SyncEnabled || len(b.RemoteContext) != 32 || !c.MatchesGrant(b.RemoteContext) || (expected != nil && !hmac.Equal(expected, b.RemoteContext)) {
 		return nil, landirect.ErrUnreachable
 	}
-	tag := func(initiator bool) []byte {
+	// Only a port crosses the wire. The authenticated socket fixes the IP.
+	tag := func(initiator bool, port []byte) []byte {
 		h := hmac.New(sha256.New, b.RemoteContext)
-		h.Write([]byte("unic/lan/ready/v1\x00"))
+		h.Write([]byte("unic/lan/ready/v2\x00"))
 		if initiator {
 			h.Write([]byte{'I'})
 		} else {
 			h.Write([]byte{'R'})
 		}
 		h.Write(c.Transcript[:])
+		h.Write(port)
 		return h.Sum(nil)
 	}
 	_ = c.SetDeadline(time.Now().Add(landirect.DialTimeout))
-	if _, err := c.Write(tag(outgoing)); err != nil {
+	var frame [2 + sha256.Size]byte
+	binary.BigEndian.PutUint16(frame[:2], c.LocalListener)
+	copy(frame[2:], tag(outgoing, frame[:2]))
+	if _, err := c.Write(frame[:]); err != nil {
 		return nil, landirect.ErrUnreachable
 	}
-	var remote [32]byte
-	if _, err := io.ReadFull(c, remote[:]); err != nil || !hmac.Equal(remote[:], tag(!outgoing)) {
+	if _, err := io.ReadFull(c, frame[:]); err != nil || !hmac.Equal(frame[2:], tag(!outgoing, frame[:2])) {
+		return nil, landirect.ErrUnreachable
+	}
+	port := binary.BigEndian.Uint16(frame[:2])
+	if port == 0 || outgoing && int(port) != c.RemoteAddr().(*net.TCPAddr).Port {
 		return nil, landirect.ErrUnreachable
 	}
 	grant := &LANSession{service: s, binding: b, revision: rev, conn: c, incoming: !outgoing}
@@ -300,6 +310,7 @@ func (s *Service) lanReady(c *landirect.PeerConn, outgoing bool, expected []byte
 	if err := c.SetDeadline(time.Time{}); err != nil {
 		return nil, landirect.ErrUnreachable
 	}
+	c.RemoteListener = port
 	return grant, nil
 }
 

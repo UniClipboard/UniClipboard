@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
+	"errors"
 	"io"
 	"net"
 	"net/netip"
@@ -13,6 +14,10 @@ import (
 
 	"github.com/uniclipboard/unic/internal/identity"
 )
+
+// ErrPeerProof distinguishes a failed identity exchange from an unavailable
+// listener. Neither failure authorizes pairing or content.
+var ErrPeerProof = errors.New("LAN peer proof failed")
 
 const peerProtocol = "unic-lan-identity/1"
 
@@ -36,11 +41,13 @@ type PeerAccess struct {
 // PeerConn proves identity only. No body is permitted before bilateral readiness.
 type PeerConn struct {
 	net.Conn
-	Key          []byte
-	Transcript   [32]byte
-	Expires      time.Time
-	FirstContact bool
-	recognized   *[32]byte
+	Key            []byte
+	Transcript     [32]byte
+	Expires        time.Time
+	FirstContact   bool
+	recognized     *[32]byte
+	LocalListener  uint16
+	RemoteListener uint16
 }
 
 func NewPeerEndpoint(local *identity.Identity) (*PeerEndpoint, error) {
@@ -86,6 +93,9 @@ func (e *PeerEndpoint) Dial(ctx context.Context, hints []string, access PeerAcce
 	p, err := e.prove(c, access, false)
 	if !stop() || err != nil || ctx.Err() != nil {
 		_ = c.Close()
+		if err != nil && ctx.Err() == nil {
+			return nil, ErrPeerProof
+		}
 		return nil, ErrUnreachable
 	}
 	return p, nil
@@ -162,7 +172,14 @@ func (e *PeerEndpoint) prove(c net.Conn, access PeerAccess, server bool) (*PeerC
 		if state.PeerCertificates[0].NotAfter.Before(expires) {
 			expires = state.PeerCertificates[0].NotAfter
 		}
-		return &PeerConn{c, append([]byte(nil), key...), t, expires, own[2] == 1, recognized}, nil
+		addr := c.LocalAddr().(*net.TCPAddr).AddrPort().Addr()
+		for _, listener := range e.ep.socket.listeners {
+			localAddr := listener.tcp.Addr().(*net.TCPAddr).AddrPort()
+			if localAddr.Addr() == addr {
+				return &PeerConn{Conn: c, Key: append([]byte(nil), key...), Transcript: t, Expires: expires, FirstContact: own[2] == 1, recognized: recognized, LocalListener: localAddr.Port()}, nil
+			}
+		}
+		return nil, ErrUnreachable
 	}
 	return nil, ErrUnreachable
 }

@@ -49,7 +49,7 @@ In the **Sync** stage, unic shows results for each target device by route, inclu
 | **Stored by Relay (unconfirmed)** (`relay_stored`) | The relay temporarily stored the encrypted payload. Receipt by the peer remains unconfirmed. |
 | **Peer confirmed receipt** (`remote_received`) | unic on the peer device acknowledged receipt. This confirms delivery to the app, not that the peer wrote it to its system clipboard or pasted it. |
 
-In the example above, **Peer confirmed receipt** confirms delivery to `iPhone 16 Pro` over P2P. For `Windows Desktop`, P2P timed out and **Stored by Relay (unconfirmed)** confirms only relay storage.
+In the example above, **Peer confirmed receipt** confirms delivery to `iPhone 16 Pro` over P2P. For `Windows Desktop`, P2P timed out and **Stored by Relay (unconfirmed)** confirms only relay storage. If a LAN Direct receipt is lost, the app can query the original result over a newly authenticated connection without resending the content. Delivery remains unconfirmed until the peer confirms receipt.
 
 <Callout>
 If the workspace reports a collection gap or a trace is incomplete, treat any missing outcome as unknown.

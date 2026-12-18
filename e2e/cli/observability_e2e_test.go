@@ -493,6 +493,8 @@ func (h *observabilityRun) eventually(t *testing.T, fn func() bool) {
 		}
 		select {
 		case err := <-h.done:
+			// Wait already reaped this generation. Cleanup must not wait for a second exit.
+			h.cmd = nil
 			t.Fatalf("daemon stopped: %v", err)
 		default:
 		}

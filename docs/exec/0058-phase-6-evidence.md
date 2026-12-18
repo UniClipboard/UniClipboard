@@ -30,3 +30,23 @@ The maintainer approved the following protocol scope on 2026-12-18 after reviewi
 
 - Negotiate the optional file capability on a new stream of a mutually authorized primary. Bind fresh challenges, version and roles to the signed session transcript. Send no file details before negotiation succeeds. Retain the deployed hello, compatibility version, clipboard path and production timeouts. Never retry through another provider after independent selection.
 - Keep one data reconnect under live control. Permit at most one control replacement before an offer or after affirmative, authorized proof of retryable non-publication. Retain the logical transfer ID, renew data credentials and query uncertain results first. Keep only minimal private retry state for an explicit retry of the same history and grant. Never automatically resend at startup. This approval does not authorize cutover.
+
+### 6.1.2 — Released control and assisted regression
+
+Inspect the accepted Desktop and CLI sources behind the local joint release tags. Numeric compatibility, pairing, control capabilities and the host inbox callback are distinct requirements. The table describes negotiation in either direction with the candidate. Only rows explicitly exercised below have process evidence.
+
+| Peer source | Known capability | Expected file path |
+| --- | --- | --- |
+| Stable 2.0.0–2.3.0 | No LAN file capability | No oversized transfer. Ordinary traffic follows negotiated permissions. |
+| Stable 2.4.0, `179a81f579`, Mobile 3.5.0 builds 237–238 | `lan_direct_v1` | Exact authorized compatibility session, no introductions or result lookup. |
+| Stable 2.5.0–2.5.2, accepted sources `5c47b99677`, `65c5e4080b`, `6e8d79cabb`, Mobile 3.6.0 builds from 239 | Adds `lan_endpoint_v1` | Introduced control and lookup or exact compatibility session. |
+| Published Desktop 2.6.0 build 4, Mobile 3.7.0 build 251 | Adds independent identity and isolated clip code | No negotiated independent file stream. A numeric compatibility report does not supply one. |
+| Phase 5, `d92d5d4896` | Independently approved ordinary clipboard stream | Ordinary traffic remains eligible. An independent file probe cannot reveal metadata to the older responder. |
+| Two phase 6 peers | File control v1 on an approved primary | One authorized stream per exchange. No secondary backend after a failed probe. |
+
+Use the [assisted commands](0058-independent-lan-direct.md#61--capture-the-gap-and-review-protocol-boundaries). The pre-introduction test daemon was built with `-tags unic_e2e` at `4c5b57b602a0c09f6a237b0f8fd93dbcd7a51617`, SHA-256 `dd52f1d6c0cb95004811e8585685f6907d11f93d5a708fb80e10d5046e491560`. It is a source proxy. It does not prove an installed released pair.
+
+- The assisted directory and file runs passed on the baseline. The clipboard behavior passed, but editing the new Engine fixture during the run invalidated its source manifest. A fixed checkout passed that case and the mixed direct and relay controls.
+- The old receiver rejected the opt-in audit setting. A second wait on its already consumed exit caused the original five-minute timeout. With the audit key removed, the old daemon still rejected the newer database created by the current CLI. Keep the isolated empty-profile receipt and let the old daemon initialize its own database. The wrapper now consumes each process exit once.
+- A mismatched pin correctly prevented receive admission and publication. The audit assertion expected the obsolete generic transport error. The current mapping emits `lan_unreachable`. Check the exact operation, failed status, route, reason and empty receipt.
+- Two fresh runs on the fixed baseline passed the legacy and file-fault suites (23.438 s and 23.991 s including harness build). The legacy direction was current sender to old receiver. The independent scenario and native gates remain separate.

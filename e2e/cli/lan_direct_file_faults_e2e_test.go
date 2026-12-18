@@ -51,7 +51,8 @@ func TestLANDirectFileFaults(t *testing.T) {
 		}
 		requireLANFixtureAuditStep(t, a, "history_id="+string(op.HistoryID), func(s engineapi.AuditStep) bool {
 			return s.Type == "sync.target_result" && s.OperationID == string(op.ID) &&
-				s.ReasonCode == "transport_error" && s.Meta != nil && s.Meta.Route == string(engineapi.RouteLANDirect)
+				s.Status == "failed" && s.ReasonCode == "lan_unreachable" && s.Meta != nil &&
+				s.Meta.Route == string(engineapi.RouteLANDirect) && s.Meta.ReceiptStage == ""
 		})
 		t.Log("a mismatched TLS pin refused the candidate before receive admission, file publication or a delivery receipt")
 	})

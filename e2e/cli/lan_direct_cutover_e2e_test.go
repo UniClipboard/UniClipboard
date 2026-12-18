@@ -154,6 +154,17 @@ func TestLANDirectLegacyPeer(t *testing.T) {
 	a, b := newObservabilityRun(t), newObservabilityRun(t)
 	a.artifactName, b.artifactName = "lan-legacy-sender", "lan-legacy-receiver"
 	b.executable = legacy
+	// Keep the CLI's no-source receipt, but let the legacy daemon create its
+	// own database. The current initializer creates a newer schema.
+	legacyHome, err := os.MkdirTemp(b.dir, "legacy-home-")
+	if err != nil {
+		t.Fatal("create isolated legacy home")
+	}
+	const receipt = "cli-migration.json"
+	if err := os.Rename(filepath.Join(b.home, receipt), filepath.Join(legacyHome, receipt)); err != nil {
+		t.Fatal("move the isolated CLI initialization receipt")
+	}
+	b.home = legacyHome
 	inbox := filepath.Join(b.dir, "inbox")
 	if err := os.Mkdir(inbox, 0o700); err != nil {
 		t.Fatal("create isolated legacy receiver inbox")
@@ -164,7 +175,8 @@ func TestLANDirectLegacyPeer(t *testing.T) {
 		t.Fatal("write isolated legacy fixture")
 	}
 	a.startConfig(t, "[audit]\nenabled=true\n[telemetry]\nenabled=false\n[sync]\ncross_network_file_max_bytes=64\n")
-	b.startConfig(t, fmt.Sprintf("[audit]\nenabled=true\n[telemetry]\nenabled=false\n[storage]\ninbox=%q\n", inbox))
+	// The pre-introduction daemon predates the audit opt-in setting.
+	b.startConfig(t, fmt.Sprintf("[telemetry]\nenabled=false\n[storage]\ninbox=%q\n", inbox))
 	t.Cleanup(func() { a.stop(t); b.stop(t) })
 	pairSyncServices(t, a, b)
 	id := lanFixturePeer(t, a).ID

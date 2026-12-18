@@ -472,9 +472,21 @@ func pairExternalNodes(t *testing.T, a, b *externalNode) {
 	if err != nil {
 		t.Fatal("could not export the synthetic pairing ticket")
 	}
-	if _, err = b.local.Pair(ctx, ticket); err != nil {
-		t.Fatal("could not pair the isolated daemons")
+	started := time.Now()
+	_, err = b.local.Pair(ctx, ticket)
+	elapsed := time.Since(started).Milliseconds()
+	if err != nil {
+		status, reason := 0, "transport"
+		if response, ok := errors.AsType[*api.Error](err); ok {
+			status, reason = response.Status, "other"
+			switch response.Reason {
+			case "timeout", "unavailable", "identity_mismatch", "invalid_argument", "permission_denied", "unsupported":
+				reason = response.Reason
+			}
+		}
+		t.Fatalf("pair submission failed elapsed_ms=%d http=%d reason=%s", elapsed, status, reason)
 	}
+	t.Logf("pair submission accepted elapsed_ms=%d", elapsed)
 	var pendingA, pendingB api.PendingPeer
 	until(t, "isolated mutual pending approvals", func() bool {
 		x, e := a.local.Pending(ctx)

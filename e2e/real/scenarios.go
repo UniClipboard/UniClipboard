@@ -116,10 +116,10 @@ func ensurePair(ctx context.Context, a, b *node, beforeApproval func() error) er
 	}
 	ticket, err := a.cli(ctx, "device", "addr")
 	if err != nil {
-		return err
+		return fmt.Errorf("pair_export: %w", err)
 	}
 	if _, err = b.cli(ctx, "device", "add", string(bytes.TrimSpace(ticket.Out))); err != nil {
-		return err
+		return fmt.Errorf("pair_submit: %w", err)
 	}
 	var fa, fb string
 	if err = poll(ctx, "pairing_requests", func() (bool, error) {
@@ -145,10 +145,10 @@ func ensurePair(ctx context.Context, a, b *node, beforeApproval func() error) er
 		}
 	}
 	if _, err = a.cli(ctx, "device", "approve", b.deviceID, fb); err != nil {
-		return err
+		return fmt.Errorf("pair_approve_issuer: %w", err)
 	}
 	if _, err = b.cli(ctx, "device", "approve", a.deviceID, fa); err != nil {
-		return err
+		return fmt.Errorf("pair_approve_joiner: %w", err)
 	}
 	return waitEdge(ctx, a, b, true)
 }

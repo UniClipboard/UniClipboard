@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 
 	"github.com/uniclipboard/unic/e2e/realconfig"
 	"github.com/uniclipboard/unic/tools/bench/internal/sample"
@@ -63,10 +64,21 @@ func (r run) sync(ctx context.Context, id, inventory string) (metrics []sample.M
 	// Publish only public evidence, even after interruption or cleanup failure.
 	dest := filepath.Join(r.out, "sync", "public")
 	copyErr := os.CopyFS(dest, os.DirFS(filepath.Join(dir, "public")))
+	manifest := filepath.Join(dest, "manifest.json")
+	if runErr != nil && copyErr == nil {
+		var receipt struct{ Failure string }
+		if read(manifest, &receipt) == nil {
+			stage, _, _ := strings.Cut(receipt.Failure, ":")
+			switch stage {
+			case "pair_export", "pair_submit", "pair_approve_issuer", "pair_approve_joiner":
+				return nil, fmt.Errorf("%w (%s)", runErr, stage)
+			}
+		}
+	}
 	if runErr != nil || copyErr != nil {
 		return nil, errors.Join(runErr, copyErr)
 	}
-	return syncMetrics(filepath.Join(dest, "manifest.json"), local)
+	return syncMetrics(manifest, local)
 }
 
 func syncMetrics(path string, local bool) ([]sample.Metric, error) {

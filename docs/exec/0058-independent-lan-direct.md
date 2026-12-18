@@ -2,7 +2,7 @@
 
 [Accepted architecture](../decisions/proposed/0058-independent-lan-direct.md) · [Deployed baseline](0058-tailcat-assisted-lan-direct.md)
 
-Deliver in order. Each phase depends on the preceding gate. Keep the working path available until its replacement passes the same end-to-end checks. Use isolated fixtures for unfinished paths. Do not ship a parallel trust store, migration for unreleased data or a temporary public switch. Phase 1 has baseline evidence. Phase 2 has an isolated transport prototype. Phase 3 implementation merged in [#3324](https://github.com/UniClipboard/UniClipboard/pull/3324) with acceptance still open. Phase 4 has an [isolated implementation checkpoint](0058-phase-4-isolated-evidence.md). Native acceptance and phases 5–6 remain open.
+Keep delivery gates in order. Phase 5 development and joint tests may proceed while phases 3 and 4 finish native acceptance. All three gates must pass before final cutover. Keep the working path available until its replacement passes the same end-to-end checks. Use isolated fixtures for unfinished paths. Do not ship a parallel trust store, migration for unreleased data or a temporary public switch. Phase 1 has baseline evidence. Phase 2 has an isolated transport prototype. Phase 3 implementation merged in [#3324](https://github.com/UniClipboard/UniClipboard/pull/3324) with acceptance still open. Phase 4 merged in [#3341](https://github.com/UniClipboard/UniClipboard/pull/3341). See the [isolated checkpoint](0058-phase-4-isolated-evidence.md) and [current checklist](https://github.com/UniClipboard/UniClipboard/issues/3318). Native acceptance and phases 5–6 remain open.
 
 ## Evidence and change control
 
@@ -115,9 +115,9 @@ Project the Engine approval state through the SDK, local service, CLI, Desktop a
 
 ## Phase 4 — Add private discovery sources
 
-Track [#3318](https://github.com/UniClipboard/UniClipboard/issues/3318) against the [four discovery decisions](../decisions/proposed/0058-independent-lan-direct.md#phase-4-discovery-decisions). The maintainer authorized isolated non-UI implementation while [#3317](https://github.com/UniClipboard/UniClipboard/issues/3317) remains open. Its acceptance gate still applies before advancing. Merging the implementation alone does not satisfy it. Use isolated profiles until cutover. Preserve all existing invitation paths. The maintainer subsequently approved real foreground pairing and bidirectional delivery on admitted LAN sessions. Exclude new QR and manual address sources, public plugin RPC, general production scheduling and fallback changes.
+Track [#3318](https://github.com/UniClipboard/UniClipboard/issues/3318) against the [four discovery decisions](../decisions/proposed/0058-independent-lan-direct.md#phase-4-discovery-decisions). The maintainer authorized isolated non-UI implementation while [#3317](https://github.com/UniClipboard/UniClipboard/issues/3317) remains open. Its acceptance gate still applies to phase 4 closure. Merging the implementation alone does not satisfy it. Use isolated profiles until cutover. Preserve all existing invitation paths. The maintainer subsequently approved real foreground pairing and bidirectional delivery on admitted LAN sessions. Exclude new QR and manual address sources, public plugin RPC, general production scheduling and fallback changes.
 
-[Non-UI results and open environments](0058-phase-4-isolated-evidence.md#non-ui-acceptance-matrix) cover isolated transport, standalone Android and simulator runs. The [Desktop and Mobile checkpoint](0058-phase-4-isolated-evidence.md#desktop-and-mobile-checkpoint) records 19 of 28 criteria passed. Live nearby pairing, native app permission transitions and the complete resource matrix remain open.
+[Non-UI results and open environments](0058-phase-4-isolated-evidence.md#non-ui-acceptance-matrix) cover isolated transport, standalone Android and simulator runs. The [Desktop and Mobile checkpoint](0058-phase-4-isolated-evidence.md#desktop-and-mobile-checkpoint) recorded 19 of 28 criteria passed at that checkpoint. As of 2026-12-18, #3318 records 21 of 28. Track the seven remaining checks there.
 
 ### 4.1 — Own observations in the LAN runtime
 
@@ -200,29 +200,69 @@ Repeat the end-to-end matrix on native hosts, including a desktop and physical A
 
 ## Phase 5 — Reuse sessions and schedule once per device
 
-**Work.** Manage authenticated sessions in the LAN transport. Route once per verified device in delivery. Prefer a healthy session, then bounded LAN setup, then independently eligible ordinary routes. Retain current fallback policy unless separately approved. Preserve wire identity, sequence, grants and result lookup across retries.
+Track [#3319](https://github.com/UniClipboard/UniClipboard/issues/3319) under [#3314](https://github.com/UniClipboard/UniClipboard/issues/3314). Follow the [four scheduling decisions](../decisions/proposed/0058-independent-lan-direct.md#phase-5-scheduling-decisions). Development can start from #3341. Keep #3317 and the seven remaining #3318 checks open for joint validation. No phase 5 result automatically satisfies those checks.
 
-**Acceptance**
+**Baseline and scope.** Reproduce with two isolated, mutually authorized profiles before changing ownership. Capture the current nearby session path, ordinary routing and a forced one-way listener failure. Record the revision, workload and first result. Implement 5.1–5.8 in order. Exercise a real scheduled send after each step and attach a replayable artifact. Keep old invitation and supported cross-network behavior available. Phase 6 owns full file and directory control migration, compatibility cutover and final native parity.
 
-- [ ] Establish B → A. Stop B's listener and send A → B over the surviving connection with a new grant. Require one LAN commit, no new dial and no Relay for a live session. Reverse roles. Repeat after 5, 29, 31 and 60 seconds. Record intentional idle eviction separately.
-- [ ] Race simultaneous dials and sends. Retain the sole usable direction or converge on one preferred session, drain active work and avoid duplicate targets. Check text progress during image transfer.
-- [ ] Close the last session. Verify bounded re-establishment or eligible fallback. Reject rerouting around identity failure, explicit rejection or revocation. Never route oversized content over WAN.
-- [ ] Drop the final receipt after commit. Recover the original result or report unconfirmed delivery. Verify one publication, no blind resend and no echo. Release idle and suspended sessions within approved limits.
+### 5.1 — Move session ownership into LAN transport
 
-### Integration with #3318 — Last successful listener
+Move the active session registry out of Delivery. Reuse the approved connection and its authorization checks. Delivery acquires a usable session at execution time. Tie readiness to verified device, binding revision, network generation and host state. Discovery supplies hints only.
 
-Use the phase 4 reconnect operation for the selected authorized device after the last usable session closes. Keep the recent hint private to the LAN runtime. Do not implement a second cache or bypass identity and grant checks in delivery.
+- [ ] Establish B → A, stop B's listener and send A → B. Reverse roles. At 5, 29, 31 and 60 seconds of idle time in separate trials, require a fresh grant, zero new dials, zero Relay attempts, one commit and one receipt while the stream survives. Record intentional eviction separately.
+- [ ] Close the pairing window and withdraw discovery hints. The authorized session still carries traffic in both directions. Revoke or unpair during queued work and verify no stale grant, body read or new commit after revocation.
 
-- [ ] Prefer an existing healthy session. Otherwise include one bounded recent-listener attempt in the LAN setup budget even with mDNS and Tailcat unavailable. Coalesce concurrent work by device and endpoint.
-- [ ] Verify a real scheduled send in each direction, one commit and receipt, no duplicate route and no relay on success. Test no eligible hint, failed listener, changed network and revoked permission. Continue with fresh discovery or independently permitted fallback only where policy allows.
-- [ ] Verify cancellation, retry identity and telemetry. Never disclose an endpoint or treat a recent address as proof of ownership.
+### 5.2 — Converge simultaneous connections
 
-### Integration with #3318 — Discovery demand
+Retain the sole authenticated direction. Resolve concurrent successes using the same device order and shared connection identifier at both ends. Route new work to the winner. Drain existing streams on the loser without inheriting grants.
 
-Drive the independent discovery operations from link, session, permission and pairing state. No eligible peer and no pairing window means no work. Keep low-frequency advertising for authorized peers while local browsing is paused. Browse at startup and after a network change for unresolved peers. Prefer a healthy session, then a bounded recent-listener attempt, before resuming discovery on disconnect. Pairing keeps browsing active. Coalesce demand across devices and stop it when all required peers are reachable. Respect foreground restrictions and cancel both operations on permission loss or link retirement.
+- [ ] Race opposite-direction and same-direction dials with simultaneous sends. Both peers select the same connection, exactly one primary remains after drain, and each logical send commits once.
+- [ ] Fail the preferred direction, inject new candidate addresses and delay an image transfer. Keep the usable direction, complete admitted work without churn and release retired sockets and workers. Verify revocation interrupts draining.
 
-- [ ] Verify scheduled sends after a real cold restart without Tailcat or injected endpoints. Require one commit and receipt per direction. Check no duplicate schedules or fallback on success.
-- [ ] Measure idle traffic, query backoff, cancellation and restart on supported hosts. Confirm native browser stop, announcement continuity and fresh network generations.
+### 5.3 — Drive discovery and reconnect from demand
+
+Aggregate pairing, unresolved peers, permission and link state. Reuse the phase 4 generation-scoped last listener and reconnect operation. Keep one shared attempt per device and endpoint. Use exponential backoff with jitter after repeated failures and cancel obsolete work. Never persist hints or use a hint as authorization.
+
+- [ ] With no eligible peer or pairing window, run neither browser nor advertiser. Pairing runs both. With all required peers reachable, stop browsing and retain low-frequency anonymous announcements where permitted. One unresolved peer resumes shared browsing.
+- [ ] Drop the last session with mDNS and Tailcat disabled. Use one bounded attempt before fresh discovery, without a second cache. Each host independently reconnects using its learned listener, reauthenticates and sends both ways. Verify one commit and receipt per send and no Relay. Cover missing hints, refused listeners, expired grants and cancellation.
+- [ ] Cold restart both hosts with empty caches, changed addresses and no Tailcat or injected hints. Discover through mDNS and verify scheduled sends in both directions. No duplicate jobs or successful-path fallback.
+- [ ] Check Desktop service operation, Android foreground and user-enabled service, and iOS permitted runtime. On suspension release work without extra wakeups. On resume or LAN change use fresh generations and reject old callbacks. WAN-only change preserves LAN. Multicast loss permits authorized unicast. Local network denial stops LAN activity.
+
+### 5.4 — Queue once per verified device
+
+In Delivery, merge eligible targets by DeviceID before enqueueing. Reuse the current device queue and dispatch sequence. Keep multiple endpoints and bindings as alternatives. Select a live session when the job runs. Recheck sender policy, receiver admission and grant generation.
+
+- [ ] Combine LAN, P2P and Relay eligibility, duplicate observations and concurrent reconnects. Observe one target and queue entry per selected device, one dispatch sequence, one publication and one result per send.
+- [ ] Exercise automatic copies, explicit devices and backend filters, nil versus empty selections, independent non-device plugin targets, local-only exclusions, disabled paths and LAN-only peers. Replace the session while queued. No stale socket use, policy bypass, extra history row or lost target.
+
+### 5.5 — Bound LAN setup and fallback
+
+Use the healthy session immediately. Otherwise try the recent listener first and then viable current candidates. Include discovery wait, dialing and verification in one experimental 1.5-second setup budget per device per send. The caller's earlier deadline wins. Prepare other eligible routes without publishing an offer, staging a body or starting a provider for discovery. Limit parallel work to readiness checks. Preserve existing ordinary route order and timeouts.
+
+- [ ] Measure healthy, no-candidate, refused, slow and multiple-candidate cases. A warm session adds no setup. No candidate incurs no full browse wait. Additional addresses never restart the budget. Successful LAN sends produce zero WAN payload bytes.
+- [ ] On pre-offer unavailability use only independently authorized alternatives. Verify LAN-only and explicitly restricted targets cannot escape their scope. Failed identity proof, rejection, cancellation and revocation end the attempt. Oversized files and directories transfer zero WAN bytes.
+- [ ] Compare latency and route outcomes against baseline, including P2P freshness boundaries. Record the measured budget and proposed production value for review. Do not silently change the shipping fallback policy.
+
+### 5.6 — Preserve progress and clipboard ordering
+
+Use bounded streams on the existing authenticated session. Allow control messages and small text to progress during large transfers. Preserve logical order independently of completion order. Serialize when capacity is exhausted.
+
+- [ ] Throttle image A, then submit text B. B progresses before A completes. Both remain in history. Late A cannot replace B on the clipboard or cause an echo. Repeat in reverse and with concurrent traffic.
+- [ ] Saturate available streams. Verify bounded workers and memory, cancellation and receipt progress, no starvation of the large transfer and resource return after completion.
+
+### 5.7 — Recover the original result
+
+Preserve operation, target, wire or transfer ID, view hash, sequence and history identity across attempts. Deduplicate by authenticated sender and original identity. After possible commit, query with fresh authentication and current authorization. Missing evidence stays unconfirmed. Retain the existing in-place retry interaction.
+
+- [ ] Disconnect before offer, during body transfer and after commit but before the final receipt. Automatically retry only confirmed, eligible non-commits within the remaining limits. A committed result recovers without another body, publication, clipboard application or echo.
+- [ ] Lose the query response or use a different identity or revoked grant. Never expose another sender's result, infer success or blindly resend. Manual retry uses the original record. Distinguish remote receipt from native clipboard application.
+
+### 5.8 — Publish joint native and performance evidence
+
+Repeat the full scheduled path against the baseline. Share runs with #3318 where the fixture matches. Record phase 4 results separately for 4.3.3–4.3.4, 4.6.1–4.6.3 and 4.7.1–4.7.2. Keep the original installed Mac → Android incident distinct from injected faults.
+
+- [ ] Run MacBook with an isolated iOS simulator and Desktop with physical Android, swapping initiators. Test WAN blocked and available, Tailcat absent, disabled and enabled, mDNS loss, real restart, one-way listener failure and lost receipt. Report physical, simulated and software-rendered results separately.
+- [ ] Compare cold and warm latency, fallback counts, multicast traffic, browser backoff, idle CPU, wakeups, memory, sockets, workers, timers and mobile power with discovery off, pairing open and authorized idle. Repeat rotation, churn and suspend cycles. Document limits, regressions and cleanup.
+- [ ] Attach revisions, binary and fixture hashes, environment, permission states, commands, first failures and sanitized timelines with source, dial, proof, grant, body, commit and receipt counts per direction. Record pass, fail or not run for each criterion. Skipped checks stay open. Review contracts and resource limits before adoption.
 
 ## Phase 6 — Complete files, native acceptance and cutover
 

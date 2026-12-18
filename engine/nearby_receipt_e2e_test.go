@@ -71,11 +71,7 @@ func TestNearbyReceiptScopeEndToEnd(t *testing.T) {
 	}
 	send(original, "owner", true)
 	send(other, "different-peer", false)
-	for _, ends := range [][2]*nearbyMultiPeer{{original, receiver}, {receiver, original}} {
-		dev, err := ends[0].GetDevice(ctx, string(ends[1].id))
-		m.check("read old authorization", err)
-		m.check("remove authorization", ends[0].UnpairDevice(ctx, api.UnpairDeviceRequest{ID: dev.ID, ExpectedRevision: dev.Revision}))
-	}
+	m.unpair(receiver, original)
 	m.pair(receiver, original)
 	send(original, "new-approval", false)
 	mu.Lock()
@@ -83,5 +79,13 @@ func TestNearbyReceiptScopeEndToEnd(t *testing.T) {
 	m.record("offers=%d queries=%d recovered=%d refused=%d adoptions=%d", offers, queries, recovered, refused, receiver.adopted.Load())
 	if offers != 3 || queries != 3 || recovered != 1 || refused != 2 || receiver.adopted.Load() != 3 {
 		t.Fatal("receipt escaped the original approval or a body repeated")
+	}
+}
+
+func (m *nearbyMultiRun) unpair(receiver, original *nearbyMultiPeer) {
+	for _, ends := range [][2]*nearbyMultiPeer{{original, receiver}, {receiver, original}} {
+		dev, err := ends[0].GetDevice(m.ctx, string(ends[1].id))
+		m.check("read old authorization", err)
+		m.check("remove authorization", ends[0].UnpairDevice(m.ctx, api.UnpairDeviceRequest{ID: dev.ID, ExpectedRevision: dev.Revision}))
 	}
 }

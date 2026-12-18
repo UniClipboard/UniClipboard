@@ -575,7 +575,9 @@ func (m *nearbyMultiRun) text(from, first, second *nearbyMultiPeer) {
 	input := api.ContentInput{Representations: []api.RepresentationInput{{
 		MIME: engine.MimeText, Size: int64(len(body)), Reader: strings.NewReader(body),
 	}}}
+	started := time.Now()
 	m.finish(m.send(from, "text", input, "", first, second), nil, "")
+	m.record("text_targets=2 receipt_and_history_us=%d poll_ms=25", time.Since(started).Microseconds())
 	seq := m.applyText(from, first, body)
 	if m.applyText(from, second, body) != seq {
 		m.t.Fatal("one text submission used different send sequences")

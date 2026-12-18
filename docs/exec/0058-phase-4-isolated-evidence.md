@@ -164,3 +164,51 @@ At `e35ac65bc79858fe15b255a1e8b7845ea48d575e`, run the approved-session test fiv
 Preserve the 1002833 µs restart outlier. On the final multicast-only fixture, delaying the second browser by 100 ms produced six discovery times of 1000502–1004175 µs from the first start. This reproduces the one-second response floor when the second browser misses the initial announcement. It does not prove the exact packet sequence in the earlier outlier.
 
 The independent production smoke measurement `./bench run sync.local --quick --json` at the candidate above completed one round, with 1 KiB verification times of 284.014 and 253.401 ms. Verdict `insufficient_evidence`. This does not exercise the isolated discovery path. No performance pass is claimed.
+
+## 4.4a — Reconnect after losing the last socket
+
+On 2026-12-18, the macbook runner built an arm64 iOS Simulator executable
+with Go 1.27.4 and the iPhoneSimulator 27.2 SDK. An iPhone 17 Pro running
+iOS 26.5 hosted two isolated Engine profiles in one process. Each had its
+own identity, database and TCP endpoint. No mDNS browser, advertiser,
+Tailcat plugin, relay or OS clipboard participated.
+
+[The scenario](../../engine/internal/transport/lan/recent_e2e_test.go) first
+failed to compile on base `2ca7f92aa` because the recent lookup and reconnect
+operation did not exist. The first architecture check rejected the transport
+import of the device service. Moving authorization and orchestration into
+the device service restored the dependency boundary. The first simulator
+run passed with the real expiry timer. The final test also checks the
+bootstrap cancellation error to satisfy strict lint.
+
+1. Supply the listener once through an isolated source. Approve both peers,
+   withdraw the source, admit the session, then close both multiplexers.
+2. Select only the peer ID on the original link. Check a second accept,
+   a distinct signed transcript and paired recognition. Reject first contact.
+3. Send 1 KiB in each direction. Compare stored bytes and require exactly
+   one commit and one remote receipt per direction. Repeat with roles swapped.
+
+| Build | Readiness in each role | Checks |
+|---|---|---|
+| Before the cancellation assertion | 9.022 ms, 24.500 ms | Both transfers per run passed. After 121 seconds the hint could no longer initiate a connection. Total 122.00 s. |
+| `288584d27967a97d26f7cfba431e03d6b9d78487` | 4.663 ms, 9.078 ms | Four commits and four receipts. Both runs rejected missing hints, incoming source ports and replacement links. Separate checks rejected retired links, revoked grants, changed revisions and failed listeners. Total 0.49 s without the expiry wait. |
+
+These are individual observations from lookup through initiator readiness.
+The simulator binary SHA-256 digests in table order were
+`5edd7bcb9288a7220dfb2494cdd051876a4cdd768308ac8e9e96de4e030dc0f8`
+and `9158a88e2d49ceb9205805d63f95a1b2ba7e547200436c9b28960e53f8902772`.
+
+Run on a private interface in an isolated checkout. For the simulator,
+cross-compile the same package with `go test -c`, an arm64 iOS simulator
+clang target and CGO. Run the test binary via `xcrun simctl spawn` with
+the same variables prefixed by `SIMCTL_CHILD_`.
+
+```sh
+UNIC_LAN_E2E=1 UNIC_RECENT_TTL_E2E=1 go test -count=1 -v -timeout 200s \
+  ./engine/internal/transport/lan -run '^TestLANRecentEndToEnd$'
+```
+
+Only the previous dialer learned a listener. Each reversed run established
+its own prior outbound connection. This does not prove cross-host reachability,
+Android multicast support, cold-start recovery or production send scheduling.
+The last item belongs to #3319.

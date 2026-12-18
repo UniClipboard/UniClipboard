@@ -194,8 +194,12 @@ type nearbyMultiPeer struct {
 }
 
 func (m *nearbyMultiRun) start(role string) *nearbyMultiPeer {
+	return m.startIn(role, m.t.TempDir())
+}
+
+func (m *nearbyMultiRun) startIn(role, dir string) *nearbyMultiPeer {
 	p := &nearbyMultiPeer{role: role}
-	opts := nearbyProfile(m.t.TempDir())
+	opts := nearbyProfile(dir)
 	opts.HostCapabilities.ReadFiles, opts.HostCapabilities.WriteFiles = true, true
 	p.inbox = configureNearbyInbox(m.t, &opts)
 	resolve, destination := opts.ResolveFileRef, opts.LANDirectDestination
@@ -223,7 +227,7 @@ func (m *nearbyMultiRun) start(role string) *nearbyMultiPeer {
 	m.check("create isolated engine", err)
 	p.Engine = e
 	m.t.Cleanup(func() {
-		if e.Close(context.Background()) != nil {
+		if p.Engine != nil && p.Close(context.Background()) != nil {
 			m.t.Errorf("close engine %s", role)
 		}
 	})

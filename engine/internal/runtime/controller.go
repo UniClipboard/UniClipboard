@@ -29,6 +29,7 @@ type ControllerHooks struct {
 	Peers interface {
 		HasPeerProcsLocked() bool
 		SupportsRuntimeGenerationLocked() bool
+		BeginLANStartupLocked()
 		SetLANActiveLocked(bool)
 		SyncPeerStates()
 		ScheduleLANSweepLocked()
@@ -127,6 +128,7 @@ func (c *Controller) Start(ctx context.Context) error {
 		c.rt.Release()
 		return fault.New(api.CodeInvalidState, "the engine was already started")
 	}
+	c.hooks.Peers.BeginLANStartupLocked()
 	c.hooks.Events.Publish(nil, api.EventLifecycle)
 	active := c.rt.Mode() == api.RuntimeActive
 	c.rt.Unlock()

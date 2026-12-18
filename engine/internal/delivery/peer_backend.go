@@ -605,6 +605,35 @@ func (s *Service) lanEnabledLocked() bool {
 	return s.rt.Phase() == api.LifecycleRunning && s.rt.NetworkUp() && settings.Enabled && policy.LanListenerEnabled(settings)
 }
 
+// BeginLANStartupLocked runs once, including when Android starts suspended.
+// Capture the grant identities before any new pairing or runtime activation.
+func (s *Service) BeginLANStartupLocked() {
+	settings := s.pol.Settings.Sync
+	if s.localDeviceInfo.OS != api.DeviceOSAndroid || !settings.Enabled || !settings.Automatic || !policy.OutboundLanDirect(settings) {
+		return
+	}
+	until := time.Now().Add(landirect.DialTimeout)
+	peers, bindings, err := s.st.DevicesWithBindings()
+	if err != nil {
+		return
+	}
+	var grants map[string]lan.Binding
+	for _, peer := range peers {
+		for _, b := range bindings[peer.ID] {
+			if b.InstanceID != api.LANInstance || !b.SyncEnabled || !devices.Authorized(peer, b) {
+				continue
+			}
+			if grants == nil {
+				grants = make(map[string]lan.Binding)
+			}
+			grants[peer.ID] = lan.Binding{ID: b.ID, Revision: devices.Revision(peer, b)}
+		}
+	}
+	if len(grants) > 0 {
+		s.Nearby.BeginStartup(grants, until)
+	}
+}
+
 func (s *Service) SetLANActiveLocked(active bool) {
 	switch {
 	case active:

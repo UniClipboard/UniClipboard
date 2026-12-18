@@ -333,6 +333,8 @@ The Engine closes local listeners and connections when the runtime stops or susp
 
 On suspension, [LAN sessions](../../engine/internal/transport/lan/setup.go) remember only the peer and binding revisions of live primaries. Runtime activation starts one shared foreground deadline. [Delivery](../../engine/internal/delivery/service.go) can join reauthentication for a fresh automatic clipboard change with no available route. The original observation still owns the send. No socket, discovery hint or pending send survives suspension.
 
+On Android cold start, [Delivery](../../engine/internal/delivery/peer_backend.go) snapshots existing independent LAN grant identities under the lifecycle lock. The first new automatic clipboard change can join normal authentication for those same grants if no other route is available. The deadline starts at Engine start, including a start in suspended mode. The host still treats the retained generation as a baseline. No clipboard payload or network hint is persisted for this wait.
+
 Ordinary clipboard sync uses the device queue and shared receive pipeline. An approved LAN session works while Tailcat is disconnected. Before transmission, eligible alternatives use their own permissions and the same content view. Prefer confirmed direct P2P, then eligible Relay, then the remaining cross-network session. Reconnect catch-up stays on its authorized peer backend. See the [route contract](../contracts/hybrid-relay-contract.md#41-逐目标路由判定).
 
 File policy applies at both ends. The data plane opens four mutually authenticated HTTP/2 connections on a directly connected LAN subnet. The receiver can ask the sender to initiate those same data connections in the opposite direction. File bodies on this route stay on the LAN.

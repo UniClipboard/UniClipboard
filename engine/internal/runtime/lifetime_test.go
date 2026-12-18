@@ -102,6 +102,7 @@ func (*startupOwners) Stop()                                     {}
 func (*startupOwners) Reconcile()                                {}
 func (*startupOwners) HasPeerProcsLocked() bool                  { return false }
 func (*startupOwners) SupportsRuntimeGenerationLocked() bool     { return false }
+func (*startupOwners) BeginLANStartupLocked()                    {}
 func (*startupOwners) SetLANActiveLocked(bool)                   {}
 func (*startupOwners) SyncPeerStates()                           {}
 func (*startupOwners) ScheduleLANSweepLocked()                   {}

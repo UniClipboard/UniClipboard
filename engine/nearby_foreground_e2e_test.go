@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/engine"
 	"github.com/uniclipboard/unic/engine/api"
 )
 
@@ -147,5 +148,159 @@ func (m *nearbyMultiRun) verifyForeground(src, dst *nearbyMultiPeer, image []byt
 	m.check("read bytes", err)
 	if !bytes.Equal(data, image) {
 		m.t.Fatal("received image changed")
+	}
+}
+
+// Recreate the sender with the previous identity but no live sessions. A real
+// recopy of identical bytes must survive late authentication exactly once.
+func TestNearbyColdClipboardEndToEnd(t *testing.T) {
+	if os.Getenv("UNIC_LAN_E2E") != "1" || os.Getenv("UNIC_NEARBY_ROLE") != "" {
+		t.Skip("requires two isolated local profiles")
+	}
+	for _, mode := range []string{"late", "initially-suspended", "other-host", "expired", "revoked", "second"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+			defer cancel()
+			m := &nearbyMultiRun{t: t, ctx: ctx}
+			t.Cleanup(m.save)
+			m.coldCopy(mode)
+		})
+	}
+}
+
+func (m *nearbyMultiRun) coldCopy(mode string) {
+	ctx, dir := m.ctx, m.t.TempDir()
+	src, dst := m.startIn("sender", dir), m.start("receiver")
+	m.pair(src, dst)
+	recopy := func(epoch string, seq uint64) api.Observation {
+		body := []byte("same synthetic text")
+		if seq == 3 {
+			// A change in the same epoch needs a different clipboard value.
+			body = []byte("second synthetic change")
+		}
+		h, err := src.ImportContent(ctx, api.ContentInput{Representations: []api.RepresentationInput{{
+			MIME: engine.MimeText, Size: int64(len(body)), Reader: bytes.NewReader(body),
+		}}})
+		m.check("stage new copy", err)
+		return api.Observation{Epoch: epoch, Sequence: seq, Mode: api.ObserveChange, LeaseID: h.LeaseID}
+	}
+	settle := func(o api.Observation, res api.ObservationResult, err error) {
+		m.check("observe copy", err)
+		m.check("release copy", src.ReleaseContent(ctx, o.LeaseID))
+		if res.HistoryID == "" {
+			m.t.Fatal("missing local copy")
+		}
+		if res.OperationID != "" {
+			m.wait("send finished", func() bool {
+				op, err := src.GetOperation(ctx, res.OperationID)
+				m.check("send result", err)
+				return op.Done()
+			})
+		}
+	}
+	send := func(o api.Observation) {
+		res, err := src.ObserveClipboard(ctx, o)
+		settle(o, res, err)
+	}
+	send(recopy("sender", 2))
+	m.check("close sender", src.Close(ctx))
+	src.Engine = nil
+	m.wait("sender disconnected", func() bool { return m.binding(dst, src) == api.Disconnected })
+	m.check("hold receiver offline", dst.SetRuntimeState(ctx, api.RuntimeSuspended))
+	opts := nearbyProfile(dir)
+	if mode != "other-host" {
+		opts.LocalDeviceInfo = api.DeviceInfo{OS: api.DeviceOSAndroid, Kind: api.DeviceKindPhone}
+	}
+	e, err := engine.New(ctx, opts)
+	m.check("reopen previous profile", err)
+	src.Engine = e
+	if mode == "initially-suspended" {
+		m.check("start offline", src.SetRuntimeState(ctx, api.RuntimeSuspended))
+	}
+	start := time.Now()
+	m.check("start sender", src.Start(ctx))
+	state, err := src.GetState(ctx)
+	m.check("read identity", err)
+	if state.Self.ID != src.id {
+		m.t.Fatal("changed identity")
+	}
+	_, err = src.ObserveClipboard(ctx, api.Observation{Epoch: "cold", Sequence: 1, Mode: api.ObserveBaseline})
+	m.check("restart baseline", err)
+	if mode == "initially-suspended" {
+		time.Sleep(200 * time.Millisecond)
+		m.check("activate sender", src.SetRuntimeState(ctx, api.RuntimeActive))
+	}
+	connected := func() bool { return m.binding(src, dst) == api.Connected && m.binding(dst, src) == api.Connected }
+	local, remote := 2, 1
+	if mode == "second" {
+		m.check("early receiver", dst.SetRuntimeState(ctx, api.RuntimeActive))
+		m.wait("first authentication", connected)
+		send(recopy("cold", 2))
+		m.check("receiver leaves", dst.SetRuntimeState(ctx, api.RuntimeSuspended))
+		m.wait("receiver disconnected", func() bool { return m.binding(src, dst) == api.Disconnected })
+		local, remote = 3, 2
+	}
+	if mode == "expired" {
+		time.Sleep(1650 * time.Millisecond)
+	}
+	o := recopy("cold", uint64(local))
+	before := time.Now()
+	done := make(chan struct{})
+	var res api.ObservationResult
+	var obsErr error
+	go func() {
+		defer close(done)
+		res, obsErr = src.ObserveClipboard(ctx, o)
+	}()
+	time.Sleep(800 * time.Millisecond)
+	if mode == "second" {
+		// Prove the second change settled before the original deadline,
+		// independently of how long rediscovery takes after activation.
+		select {
+		case <-done:
+			if time.Since(start) >= 1500*time.Millisecond {
+				m.t.Error("second copy missed the observation window")
+			}
+		default:
+			m.t.Error("second copy waited for discovery")
+		}
+	}
+	if mode == "revoked" {
+		m.unpair(src, dst)
+	}
+	m.check("receiver returns", dst.SetRuntimeState(ctx, api.RuntimeActive))
+	if mode == "revoked" {
+		m.pair(src, dst)
+	}
+	m.wait("authentication after restart", connected)
+	m.record("mode=%s startup_ms=%d connected_after_copy_ms=%d", mode, before.Sub(start).Milliseconds(), time.Since(before).Milliseconds())
+	select {
+	case <-done:
+		settle(o, res, obsErr)
+	case <-time.After(3 * time.Second):
+		m.t.Fatal("copy did not settle")
+	}
+	if mode == "late" || mode == "initially-suspended" {
+		remote = 2
+	}
+	time.Sleep(2 * time.Second)
+	sh, err := src.ListHistory(ctx, api.ListHistoryRequest{})
+	m.check("sender history", err)
+	rh, err := dst.ListHistory(ctx, api.ListHistoryRequest{})
+	m.check("receiver history", err)
+	rows, err := dst.ListReceived(ctx)
+	m.check("receiver commits", err)
+	sent := 0
+	for _, r := range sh.Items {
+		for _, target := range r.SyncTargets {
+			if target.TargetID != string(dst.id) || target.TransportRoute != api.RouteLANDirect || target.ReceiptStage != api.ReceiptStageRemoteReceived || target.State != api.TargetSent {
+				m.t.Fatal("unexpected target")
+			}
+			sent++
+		}
+	}
+	m.record("local=%d targets=%d remote=%d receipts=%d", len(sh.Items), sent, len(rh.Items), len(rows))
+	if len(sh.Items) != local || sent != remote || len(rh.Items) != remote || len(rows) != remote {
+		m.t.Fatal("unexpected cold copy counts")
 	}
 }

@@ -89,11 +89,21 @@ func (s *Sessions) Join(ctx context.Context, devices []api.DeviceID, exclude api
 	return results
 }
 
-// Only a live primary can contribute a grant to the next foreground run.
+// Suspension retains only live primaries. Android startup takes a one-shot
+// snapshot of existing grant identities before the first run.
 // This window owns no network hints, sessions, clipboard data or timers.
 type resumeWindow struct {
-	grants map[string]Binding
-	until  time.Time
+	grants  map[string]Binding
+	until   time.Time
+	startup bool
+	claimed bool
+}
+
+// BeginStartup takes ownership of grants. Activation cannot reset its deadline.
+func (s *Sessions) BeginStartup(grants map[string]Binding, until time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.returning = &resumeWindow{grants: grants, until: until, startup: true}
 }
 
 func (s *Sessions) Suspend() {
@@ -123,16 +133,19 @@ func (s *Sessions) Resume() {
 	}
 }
 
-// ResumeDeadline belongs to one run, never to an individual copy.
+// ClaimResumeDeadline consumes the startup exception even if the first
+// automatic copy already has a route. Warm returns share the same deadline.
 // Expire it lazily so an idle host does not schedule background work.
-func (s *Sessions) ResumeDeadline() time.Time {
+func (s *Sessions) ClaimResumeDeadline() time.Time {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if w := s.returning; w != nil && !w.until.IsZero() {
-		if time.Now().Before(w.until) {
+		if !time.Now().Before(w.until) {
+			s.returning = nil
+		} else if !w.claimed {
+			w.claimed = w.startup
 			return w.until
 		}
-		s.returning = nil
 	}
 	return time.Time{}
 }

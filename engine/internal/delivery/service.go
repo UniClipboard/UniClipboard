@@ -716,7 +716,7 @@ func (s *Service) PrepareDispatch(ctx context.Context, req DispatchRequest, proc
 		eligible := syncSettings.Enabled && processed.Sync && (syncSettings.Automatic || req.Origin == api.OriginExplicit)
 		var until time.Time
 		if eligible && req.Origin == api.OriginClipboard && !req.UserInitiated {
-			until = s.Nearby.ResumeDeadline()
+			until = s.Nearby.ClaimResumeDeadline()
 		}
 		if eligible {
 			budget := landirect.DialTimeout

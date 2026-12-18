@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/e2e/testderp"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
@@ -62,6 +63,10 @@ func TestProductionSyncCompatibility(t *testing.T) {
 	newer := filepath.Join(fixture.bin, "newer-compat-unicd")
 	buildSyncDaemon(ctx, t, root, fixture.bin, newer, overlay, "0.0.102", 3, nextVersion, builds, identities)
 
+	relay, err := testderp.Start()
+	need(t, err)
+	t.Cleanup(relay.Close)
+	fixture.derpMapURL = relay.URL()
 	a, b := fixture.node(t), fixture.node(t)
 	a.start(t)
 	b.startBinary(t, same)

@@ -14,6 +14,7 @@ its existing suite before changing that suite.
 | Pairing, automatic send, history, payloads, offline recovery | E1, isolated directory clipboards | [CLI cases](cli/CASES.md), [matrix](cli/MATRIX.md), [runner](cli/README.md). Use TestCLI and the script stem |
 | Independent LAN file policy, data, recovery and compatibility, including [CLI cutover and same-profile rollback](../docs/exec/0058-phase-6-evidence.md#local-cutover) | Isolated Engine profiles with LAN opt-in. Process roles do not establish native coverage | [Phase 6 replay](../docs/exec/0058-phase-6-evidence.md#local-replay), [MacBook follow-up](../docs/exec/0058-phase-6-evidence.md#macbook-follow-up), [control faults](../engine/nearby_control_e2e_test.go), [session replacement](../engine/nearby_session_e2e_test.go), [manifest and disk faults](../engine/nearby_data_e2e_test.go), [resource lifecycle](../engine/nearby_lifecycle_darwin_test.go), [alternate routes](cli/lan_direct_routing_e2e_test.go), [process exits](../engine/nearby_process_e2e_test.go), [mixed peers](../engine/nearby_compat_e2e_test.go) |
 | Production startup, daemon restart, reconnect and compatibility | E1, platform-specific opt-ins require their own evidence | [Headless](headless/README.md), `make headless-e2e`, `make service-lifecycle-e2e` |
+| Pairing across daemon upgrades and shared-host pairwise transfers | E1, two private profiles with loopback DERP, both approvals required | [Compatibility and sync.local replay](../docs/exec/0058-phase-6-evidence.md#shared-host-pairing) |
 | Window interactions, clipboard, processes and software views | Check mode and guest requirements before claiming E3 | [Desktop cases](../app/desktop/e2e/CASES.md), [runner](../app/desktop/e2e/README.md), `make desktop-e2e CASE=<id>` |
 | History, selection, permissions, settings, image intake | E3, disposable iOS simulator or Android emulator | [Mobile driver](mobile/README.md), [Expo execution](../app/expo/e2e/README.md), flow groups below |
 | Multiple production services | E2, macOS, Linux, Windows | [Real sync](real/README.md), private lab selectors below |
@@ -134,7 +135,7 @@ Use the controller for multi-step suites. Individual modules include setup and f
   may use external services. Check authorization and billing limits before any live run.
 - [Conflict relay probe](mobile-sync-conflict/relayprobe/main.go),
   [image database helper](original-image-v2-db/main.go), [source snapshot](sourcecapture/source.go)
-  and [lab config](realconfig/config.go) support other suites.
+  [loopback DERP](testderp/server.go) and [lab config](realconfig/config.go) support other suites.
 - [Two-host scripts](twohost/README.md) preserve earlier fixed-host experiments.
   Use Real sync for new host configurations.
 

@@ -479,3 +479,25 @@ Read the local bundle's `headless` directory for the commit-bound status of the 
 - NOT_RUN on installed Desktop with physical Android and iOS. Exercise both initiators and both transfer directions. Start with the WAN disconnected, restore it and repeat. Check approval, denied permissions, actual paste and write counts, no echo, a later local copy, suspension, foreground service and network changes.
 - NOT_RUN on physical direct, DERP and Relay paths. Capture control, manifest and body totals at the physical boundary. Include failure, interruption, multicast loss and single-direction connectivity. Check installed mixed versions and mobile storage and energy costs.
 - Preserve the earlier Mac-to-Android first-send and dual-plugin incidents, the benchmark controller failure and the production pair timeout. No public issue attachment, release rollout, decision archival or closure of the dependency issues is part of this local change.
+
+### Shared-host pairing
+
+At `5b9995ae5` the untagged compatibility case passed in 82.83 s and the standard shared-host benchmark completed. Both fixtures used the default Tailcat map. Even on one machine, the first client dial needs a DERP acknowledgment before opening the peer connection. Disabling the application Relay does not remove this dependency.
+
+On macOS with build inputs cached, run the following from the diagnostic commit `01cb2b888` and then from the fixed checkout. Use a fresh output directory each time. This policy restricts outbound TCP to localhost. It does not simulate physical WAN loss.
+
+```sh
+export TMPDIR=/private/tmp
+out=$(mktemp -d)
+policy='(version 1)(allow default)(deny network-outbound (remote tcp "*:*"))(allow network-outbound (remote tcp "localhost:*"))'
+UNIC_HEADLESS_E2E=1 UNIC_HEADLESS_ARTIFACTS="$out/headless" sandbox-exec -p "$policy" \
+  go test -race ./e2e/headless -run '^TestProductionSyncCompatibility$' -count=1 -v
+sandbox-exec -p "$policy" ./bench run sync.local --quick --json --output "$out/bench"
+```
+
+| E1 action and owner | Original network dependency under restriction | EXTEND with a shared loopback DERP fixture |
+| --- | --- | --- |
+| Headless runner, local API, issuer and joiner across upgrades | Pair submission returned HTTP 503 `unavailable` in 10,196 ms. No completed compatibility check | Keep both approvals, offline cached version, both update directions and final receipt within the four-minute case |
+| Real controller, worker CLI, two local profiles | Controller exit 1. The public receipt recorded `cli_device_failed` on the second node. The diagnostic run narrowed this to `pair_submit` before any measurement | Require one hash-verified receipt per direction within the configured receive window, no duplicate and successful cleanup |
+
+These controls establish a reproducible cause for the injected failures. The original 63.19 s test retained no pair status or duration. The original benchmark round 3 retained no public controller manifest in the handoff. Neither historical cause can be assigned from the generic symptoms alone. For acceptance repeat the untagged test without the sandbox and run `./bench run sync.local --json` with one warm-up and three measured rounds. Keep the two network setups separate for performance analysis.

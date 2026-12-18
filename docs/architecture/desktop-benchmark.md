@@ -2,6 +2,7 @@
 paths:
   - bench
   - tools/bench
+  - e2e/testderp
   - internal/benchstartup
   - app/desktop/prototype/helper
   - app/desktop/internal/desktophost/roles.go

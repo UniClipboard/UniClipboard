@@ -40,13 +40,14 @@ const (
 )
 
 type externalFixture struct {
-	ctx   context.Context
-	root  string
-	bin   string
-	env   []string
-	http  *http.Client
-	logs  []string
-	nodes int
+	derpMapURL string
+	ctx        context.Context
+	root       string
+	bin        string
+	env        []string
+	http       *http.Client
+	logs       []string
+	nodes      int
 }
 
 type externalNode struct {
@@ -232,6 +233,9 @@ func (r *externalFixture) node(t *testing.T) *externalNode {
 		"LOCALAPPDATA="+filepath.Join(discovery, "local"), "UC_PROFILE=")
 	n := &externalNode{fixture: r, home: home, listen: listen, env: env, local: api.NewClient(socket)}
 	cfg := fmt.Appendf(nil, "[telemetry]\nenabled = false\n[external_api]\nlisten = %q\n[storage]\ninbox = %q\n", listen, inbox)
+	if r.derpMapURL != "" {
+		cfg = fmt.Appendf(cfg, "[sync]\nderp_map_url = %q\n", r.derpMapURL)
+	}
 	need(t, os.WriteFile(filepath.Join(home, "config.toml"), cfg, 0o600))
 	if _, err = n.command(t, "migrate", "--initialize-empty", "--target", home, "--json"); err != nil {
 		var exited *exec.ExitError

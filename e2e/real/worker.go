@@ -419,6 +419,9 @@ func (w *worker) configure(ctx context.Context, v installConfig) error {
 		}
 	}
 	config := fmt.Sprintf("device_name = %q\n[telemetry]\nenabled = false\n[plugins]\nlua = [\"example.lua-sensitive\", \"example.lua-emailtag\"]\n[plugins.instances.\"builtin.security\"]\nenabled = false\n[plugins.instances.\"example.lua-emailtag\".config]\ntag = %q\n", "lab-"+w.name, "local-"+w.name)
+	if v.DERPMapURL != "" {
+		config += fmt.Sprintf("[sync]\nderp_map_url = %q\n", v.DERPMapURL)
+	}
 	if err := os.WriteFile(filepath.Join(w.root, "state", "config.toml"), []byte(config), 0600); err != nil {
 		return fmt.Errorf("configuration_write_failed")
 	}

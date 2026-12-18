@@ -27,7 +27,7 @@ func command(ctx context.Context, dir string, env []string, name string, args ..
 }
 
 func freezeSource(ctx context.Context, root, dest string, extraPaths ...string) (sourceIdentity, error) {
-	inputs := []string{"engine", "internal", "plugin", "plugins", "app/service", "e2e/real", "e2e/realconfig", "e2e/sourcecapture"}
+	inputs := []string{"engine", "internal", "plugin", "plugins", "app/service", "e2e/real", "e2e/realconfig", "e2e/sourcecapture", "e2e/testderp"}
 	return sourcecapture.Capture(ctx, root, dest, nil, append(inputs, extraPaths...))
 }
 

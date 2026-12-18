@@ -34,6 +34,8 @@ Verify the directory with `shasum -a 256 -c SHA256SUMS`. Keep it local. Build in
 
 The first command runs a shared-host control with two isolated service profiles and three measured 1 KiB sends per direction after warm-up. The second uses the [real-machine harness](../../../e2e/real/README.md) with distinct machine identities. Prepare an authorized inventory with the same suite settings as [local.toml](local.toml). This command builds from the working tree. Use one paired comparison to verify device continuity across revisions. The outer runner controls repetitions. Keep the same machines, directions and payloads.
 
+`sync.local` supplies a private loopback DERP map and relay for each round. Keep measurements separate from earlier runs using the default relay map. On failure inspect `candidate/sync.local/<round>/sync/public/manifest.json` for the pairing stage and cleanup result.
+
 Check the public report, machine count, shared-host flag, planned sample count, hashes, cleanup and SHA256SUMS. Compare receive estimates with clock uncertainty separately from verified times, which include export and verification. Do not attribute either to transport alone. Shared-host runs cannot establish physical-device performance.
 
 ## Failure inventory

@@ -31,9 +31,10 @@ type hello struct {
 	FreeBytes uint64 `json:"free_bytes"`
 }
 type installConfig struct {
-	Name    string            `json:"name"`
-	Hashes  map[string]string `json:"hashes"`
-	Plugins map[string][]byte `json:"plugins"`
+	DERPMapURL string            `json:"derp_map_url,omitempty"`
+	Name       string            `json:"name"`
+	Hashes     map[string]string `json:"hashes"`
+	Plugins    map[string][]byte `json:"plugins"`
 }
 type expectedPart struct {
 	Kind string `json:"kind"`

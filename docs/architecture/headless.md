@@ -30,6 +30,7 @@ paths:
   - engine/transfers.go
   - engine/internal/receive/transfer.go
   - e2e/headless
+  - e2e/testderp
   - e2e/cli
   - e2e/webinterop
   - tools/package
@@ -317,6 +318,8 @@ See the [local service contract](../contracts/local-service-contract.md),
 [Engine contract](../contracts/engine-contract.md), and [history contract](../contracts/history-contract.md).
 
 ## Gaps
+
+`TestProductionSyncCompatibility` keeps a private [loopback DERP](../../e2e/testderp/server.go) alive across daemon upgrades. Both temporary profiles use its map from the first start. The untagged CLI and daemons still perform ticket pairing, mutual approval, reconnect and delivery. Public relay availability is outside this check.
 
 Native macOS, Windows and Linux clipboard acceptance remains separate from process fixtures.
 The development archive builder does not supply signed platform installers, standalone service-manager registration or store publication. Separate Desktop format construction does not establish those release gates.

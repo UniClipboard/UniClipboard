@@ -532,6 +532,7 @@ func dispatchRequest(req SubmitRequest) delivery.DispatchRequest {
 		RequestID:           req.RequestID,
 		HistoryID:           req.History,
 		Origin:              req.Origin,
+		UserInitiated:       req.UserInitiated,
 		Restored:            req.Restored,
 		LocalOnly:           req.LocalOnly,
 		IsAction:            req.action != nil,

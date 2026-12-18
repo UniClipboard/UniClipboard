@@ -195,10 +195,8 @@ type nearbyMultiPeer struct {
 
 func (m *nearbyMultiRun) start(role string) *nearbyMultiPeer {
 	p := &nearbyMultiPeer{role: role}
-	opts := engine.Options{DataDir: m.t.TempDir(), HostCapabilities: api.HostCapabilities{
-		ReadFormats: []string{engine.MimeText}, WriteFormats: []string{engine.MimeText},
-		ReadFiles: true, WriteFiles: true, Observe: api.AbilityAvailable, Apply: api.AbilityAvailable,
-	}}
+	opts := nearbyProfile(m.t.TempDir())
+	opts.HostCapabilities.ReadFiles, opts.HostCapabilities.WriteFiles = true, true
 	p.inbox = configureNearbyInbox(m.t, &opts)
 	resolve, destination := opts.ResolveFileRef, opts.LANDirectDestination
 	opts.ResolveFileRef = func(ref string) api.FileSource {

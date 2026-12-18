@@ -330,6 +330,8 @@ Removing a cross-network binding leaves a separately approved LAN session intact
 
 The Engine closes local listeners and connections when the runtime stops or suspends, global sync pauses, or the LAN Direct preference turns off. It evicts the relevant candidates when a network notification reports a change to the eligible local LAN interfaces or addresses, or when a device binding loses authorization. WAN connectivity changes alone preserve the candidates. Control addresses and credentials stay within the transport.
 
+On suspension, [LAN sessions](../../engine/internal/transport/lan/setup.go) remember only the peer and binding revisions of live primaries. Runtime activation starts one shared foreground deadline. [Delivery](../../engine/internal/delivery/service.go) can join reauthentication for a fresh automatic clipboard change with no available route. The original observation still owns the send. No socket, discovery hint or pending send survives suspension.
+
 Ordinary clipboard sync uses the device queue and shared receive pipeline. An approved LAN session works while Tailcat is disconnected. Before transmission, eligible alternatives use their own permissions and the same content view. Prefer confirmed direct P2P, then eligible Relay, then the remaining cross-network session. Reconnect catch-up stays on its authorized peer backend. See the [route contract](../contracts/hybrid-relay-contract.md#41-逐目标路由判定).
 
 File policy applies at both ends. The data plane opens four mutually authenticated HTTP/2 connections on a directly connected LAN subnet. The receiver can ask the sender to initiate those same data connections in the opposite direction. File bodies on this route stay on the LAN.

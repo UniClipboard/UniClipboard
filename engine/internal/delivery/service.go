@@ -54,6 +54,7 @@ type DispatchRequest struct {
 	RequestID           api.RequestID
 	HistoryID           api.HistoryID
 	Origin              api.Origin
+	UserInitiated       bool
 	Restored            bool
 	ReconnectCatchup    bool
 	LocalOnly           bool
@@ -712,10 +713,26 @@ func (s *Service) PrepareDispatch(ctx context.Context, req DispatchRequest, proc
 	backends := s.SelectBackends(req.BackendIDs)
 	var setup map[string]lan.SetupResult
 	if !req.ReconnectCatchup && req.BackendIDs == nil && policy.OutboundLanDirect(syncSettings) {
-		if syncSettings.Enabled && processed.Sync && (syncSettings.Automatic || req.Origin == api.OriginExplicit) {
-			setup = s.Nearby.Join(ctx, req.DeviceIDs, req.ExcludeOriginDevice, landirect.DialTimeout)
+		eligible := syncSettings.Enabled && processed.Sync && (syncSettings.Automatic || req.Origin == api.OriginExplicit)
+		var until time.Time
+		if eligible && req.Origin == api.OriginClipboard && !req.UserInitiated {
+			until = s.Nearby.ResumeDeadline()
 		}
-		if offer := s.nearbySnapshot(backends, req, syncSettings); offer != nil {
+		if eligible {
+			budget := landirect.DialTimeout
+			if !until.IsZero() {
+				budget = min(budget, time.Until(until))
+			}
+			setup = s.Nearby.Join(ctx, req.DeviceIDs, req.ExcludeOriginDevice, budget)
+		}
+		links := s.Nearby.Snapshot()
+		if !until.IsZero() && len(links) == 0 && len(setup) == 0 && !s.otherPathReady(backends, syncSettings) {
+			links = s.Nearby.ResumeSnapshot(ctx, until)
+			if err := ctx.Err(); err != nil {
+				return PreparedDispatch{}, fault.Context(err)
+			}
+		}
+		if offer := s.nearbySnapshot(links, backends, req, syncSettings); offer != nil {
 			backends = append([]Backend{offer}, backends...)
 		}
 	}

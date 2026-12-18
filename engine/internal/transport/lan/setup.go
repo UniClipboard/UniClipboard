@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/internal/landirect"
 )
 
 // A setup is shared by scheduled sends and the network worker. No content,
@@ -86,4 +87,90 @@ func (s *Sessions) Join(ctx context.Context, devices []api.DeviceID, exclude api
 		results[id] = outcome
 	}
 	return results
+}
+
+// Only a live primary can contribute a grant to the next foreground run.
+// This window owns no network hints, sessions, clipboard data or timers.
+type resumeWindow struct {
+	grants map[string]Binding
+	until  time.Time
+}
+
+func (s *Sessions) Suspend() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var grants map[string]Binding
+	for id, link := range s.active {
+		if link.ctx.Err() != nil || link.mux.IsClosed() {
+			continue
+		}
+		if grants == nil {
+			grants = make(map[string]Binding, len(s.active))
+		}
+		grants[id] = link.Binding()
+	}
+	s.stopLocked("")
+	if len(grants) > 0 {
+		s.returning = &resumeWindow{grants: grants}
+	}
+}
+
+func (s *Sessions) Resume() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if w := s.returning; w != nil && w.until.IsZero() {
+		w.until = time.Now().Add(landirect.DialTimeout)
+	}
+}
+
+// ResumeDeadline belongs to one run, never to an individual copy.
+// Expire it lazily so an idle host does not schedule background work.
+func (s *Sessions) ResumeDeadline() time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if w := s.returning; w != nil && !w.until.IsZero() {
+		if time.Now().Before(w.until) {
+			return w.until
+		}
+		s.returning = nil
+	}
+	return time.Time{}
+}
+
+// ResumeSnapshot joins normal authentication without starting discovery.
+// Never accept a new grant or cross into the next foreground run.
+func (s *Sessions) ResumeSnapshot(ctx context.Context, until time.Time) map[string]Binding {
+	wait, cancel := context.WithDeadline(ctx, until)
+	defer cancel()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for wait.Err() == nil && time.Now().Before(until) {
+		w := s.returning
+		if w == nil || w.until != until {
+			return nil
+		}
+		var links map[string]Binding
+		for peer, link := range s.active {
+			if grant, ok := w.grants[peer]; ok && grant == link.Binding() {
+				if links == nil {
+					links = make(map[string]Binding)
+				}
+				links[peer] = grant
+			}
+		}
+		if len(links) > 0 {
+			return links
+		}
+		if s.changed == nil {
+			s.changed = make(chan struct{})
+		}
+		changed := s.changed
+		s.mu.Unlock()
+		select {
+		case <-changed:
+		case <-wait.Done():
+		}
+		s.mu.Lock()
+	}
+	return nil
 }

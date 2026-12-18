@@ -605,7 +605,16 @@ func (s *Service) lanEnabledLocked() bool {
 	return s.rt.Phase() == api.LifecycleRunning && s.rt.NetworkUp() && settings.Enabled && policy.LanListenerEnabled(settings)
 }
 
-func (s *Service) StopAllLANLocked() { s.Nearby.Stop("") }
+func (s *Service) SetLANActiveLocked(active bool) {
+	switch {
+	case active:
+		s.Nearby.Resume()
+	case s.rt.Mode() == api.RuntimeSuspended && !s.rt.Stopping() && policy.OutboundLanDirect(s.pol.Settings.Sync):
+		s.Nearby.Suspend()
+	default:
+		s.Nearby.Stop("")
+	}
+}
 
 func (s *Service) StopLANOnPolicyChangeLocked(lanDisabled bool) {
 	if lanDisabled {

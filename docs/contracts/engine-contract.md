@@ -281,7 +281,7 @@ func (s *Subscription) Close() error
 
 DataDir、InboxDir 和 ResourcePolicy 只在 New 设置；历史扩展另有 `Options.History`，见历史契约。桌面配置中的 `storage.inbox` 修改继续显示需重启。文件加载失败信息由桌面配置层持有，不能作为 SDK 配置状态的底层错误直接转发。
 
-`RuntimeState` defaults to `active`. Switching to `suspended` blocks new network operations and closes listeners and sessions. Returning to `active` restarts listening and reconnection. `Sync.Enabled=false` keeps sessions open. Local commits can still succeed with `SyncDisposition=disabled`. Engine discards new incoming content after reading it and rechecks sync before application. Pausing sync cannot undo a completed transfer.
+`RuntimeState` defaults to `active`. Switching to `suspended` blocks new network operations and closes listeners and sessions. Returning to `active` restarts listening and reconnection. A fresh automatic clipboard change with no available route can wait for a previously connected independent LAN peer to authenticate under its original grant. The [foreground deadline](sync-backend-contract.md#ordinary-clipboard-on-lan) is shared across copies and ends 1.5 seconds after activation at the latest. No suspended send resumes. `Sync.Enabled=false` keeps sessions open. Local commits can still succeed with `SyncDisposition=disabled`. Engine discards new incoming content after reading it and rechecks sync before application. Pausing sync cannot undo a completed transfer.
 
 `NotifyNetworkChanged` requests network re-evaluation. It resets reconnect backoff for offline devices and schedules a bounded application-layer liveness probe for connected sessions. A failed probe can close a half-open session. The existing identity remains in use. A subsequent authenticated session can independently start the negotiated catch-up exchange.
 

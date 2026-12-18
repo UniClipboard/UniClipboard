@@ -53,8 +53,24 @@ type nearbyOffer struct {
 	alternatives []Backend
 }
 
-func (s *Service) nearbySnapshot(backends []Backend, req DispatchRequest, settings api.SyncSettings) *nearbyOffer {
-	links := s.Nearby.Snapshot()
+// Never delay an available provider for discovery. A registered peer
+// backend alone says nothing about live sessions or Relay availability.
+func (s *Service) otherPathReady(backends []Backend, settings api.SyncSettings) bool {
+	for _, b := range backends {
+		peer, ok := b.(*PeerBackend)
+		if !ok || policy.OutboundP2P(settings) && len(peer.LiveTargets()) > 0 {
+			return true
+		}
+		if policy.OutboundCloud(settings) && s.Relay != nil {
+			if _, _, _, ready := s.Relay.SnapshotClient(); ready {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (s *Service) nearbySnapshot(links map[string]lan.Binding, backends []Backend, req DispatchRequest, settings api.SyncSettings) *nearbyOffer {
 	// A named request without offline Relay must report an unreachable device
 	// even when both transports are disconnected. Never infer a LAN grant.
 	if req.Origin == api.OriginExplicit && !policy.OutboundCloud(settings) {

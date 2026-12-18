@@ -19,7 +19,7 @@ type Store struct {
 	sendSeqMu  sync.Mutex
 }
 
-const schema = lanFileSchema + `
+const schema = `
 CREATE TABLE IF NOT EXISTS file_cache (
  id TEXT PRIMARY KEY, name TEXT NOT NULL, size INTEGER NOT NULL,
  completed_ms INTEGER NOT NULL, available INTEGER NOT NULL DEFAULT 1
@@ -62,6 +62,12 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	if err := migrate(db); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	// LAN recovery is additive, like the search index. Install it after the
+	// frozen history steps so the previous daemon can still open the profile.
+	if _, err := db.Exec(lanFileSchema); err != nil {
 		_ = db.Close()
 		return nil, err
 	}

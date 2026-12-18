@@ -66,7 +66,7 @@ func (b *PeerBackend) clipOf(v BackendView) rpc.Clip {
 // peerTarget owns one peer destination from planning through queue scheduling,
 // route attempts, and final target settlement.
 type peerTarget struct {
-	nearby          *lan.Approved
+	nearby          lan.Binding
 	b               *PeerBackend
 	h               DispatchReporter
 	dispatcher      plugin.PeerDispatcher
@@ -156,6 +156,14 @@ func (b *PeerBackend) queueTargets(v BackendView, h DispatchReporter, disp plugi
 	keys := make([]Target, 0, len(targets))
 	ctxSubmission := v.WorkContext
 	for _, t := range targets {
+		// Device offers are ordered by registration, including staged sends.
+		// Only a peer backend may claim a verified device. Channels and
+		// provider-owned IDs are independent even when their strings match.
+		if v.claimed != nil {
+			v.claimed[t.key.ID] = true
+		}
+		t.view.claimed = nil
+		t.relay.view.claimed = nil
 		keys = append(keys, t.key)
 	}
 	if rerr := h.Register(keys); rerr != nil {
@@ -283,8 +291,12 @@ func (d *peerTarget) measure(ctx context.Context, state api.TargetState, err err
 
 func (d *peerTarget) send(ctx context.Context) (Fact, error) {
 	b := d.b
-	if d.nearby != nil {
-		return d.sendClip(ctx, d.nearby)
+	if d.nearby.ID != "" {
+		link := b.s.nearby.Current(d.key.ID, d.nearby)
+		if link == nil {
+			return Fact{}, lan.Reason("lan_unreachable")
+		}
+		return d.sendClip(ctx, link)
 	}
 	if shared := d.job.Shared; shared != nil {
 		result := shared.arrive(ctx, d)

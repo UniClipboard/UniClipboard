@@ -410,7 +410,7 @@ func raceSessions(ctx context.Context, t *testing.T, a, b *approvalPeer, left, r
 		}
 		start(&one, a, sockets[0].local)
 		start(&two, b, sockets[0].remote)
-		old := one.Snapshot()[a.remote]
+		old := one.current(a.remote)
 		admitted, resume, receipt := make(chan struct{}), make(chan struct{}), make(chan bool, 1)
 		b.beforeCommit = func() bool {
 			close(admitted)
@@ -434,7 +434,7 @@ func raceSessions(ctx context.Context, t *testing.T, a, b *approvalPeer, left, r
 		start(&one, a, sockets[1].local)
 		start(&two, b, sockets[1].remote)
 		if mode == "interrupt" {
-			queued := two.Snapshot()[b.remote]
+			queued := two.current(b.remote)
 			bind, err := b.db.InstanceBinding(b.remote, store.LANInstance)
 			if err != nil || b.db.RemoveBinding(bind.ID, bind.Revision) != nil {
 				t.Fatal("cannot revoke during drain")
@@ -450,7 +450,7 @@ func raceSessions(ctx context.Context, t *testing.T, a, b *approvalPeer, left, r
 			return
 		}
 		close(resume)
-		if !<-receipt || b.commits.Load() != 1 || old == one.Snapshot()[a.remote] {
+		if !<-receipt || b.commits.Load() != 1 || old == one.current(a.remote) {
 			t.Fatal("lost admitted transfer")
 		}
 		select {
@@ -465,7 +465,7 @@ func raceSessions(ctx context.Context, t *testing.T, a, b *approvalPeer, left, r
 	start(&two, b, sockets[1].remote)
 	start(&one, a, sockets[1].local)
 	start(&two, b, sockets[0].remote)
-	x, y := one.Snapshot()[a.remote], two.Snapshot()[b.remote]
+	x, y := one.current(a.remote), two.current(b.remote)
 	if x == nil || y == nil || x.transcript != y.transcript || !x.Authorized() || !y.Authorized() {
 		t.Fatal("different primary sessions")
 	}

@@ -3,7 +3,6 @@ package lan
 import (
 	"bytes"
 	"context"
-	"maps"
 	"sync"
 
 	"github.com/uniclipboard/unic/internal/landirect"
@@ -17,17 +16,37 @@ type Sessions struct {
 	retiring map[*Approved]struct{}
 }
 
-func (s *Sessions) Connected(peer string) bool {
+func (s *Sessions) current(peer string) *Approved {
 	s.mu.Lock()
-	link := s.active[peer]
-	s.mu.Unlock()
+	defer s.mu.Unlock()
+	return s.active[peer]
+}
+
+func (s *Sessions) Connected(peer string) bool {
+	link := s.current(peer)
 	return link != nil && link.Authorized()
 }
 
-func (s *Sessions) Snapshot() map[string]*Approved {
+// Current permits a different connection only within the same authorization.
+func (s *Sessions) Current(peer string, expected Binding) *Approved {
+	link := s.current(peer)
+	if link == nil || link.Binding() != expected || !link.Authorized() {
+		return nil
+	}
+	return link
+}
+
+func (s *Sessions) Snapshot() map[string]Binding {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return maps.Clone(s.active)
+	if len(s.active) == 0 {
+		return nil
+	}
+	bindings := make(map[string]Binding, len(s.active))
+	for id, link := range s.active {
+		bindings[id] = link.Binding()
+	}
+	return bindings
 }
 
 func (s *Sessions) Stop(peer string) {

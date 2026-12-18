@@ -796,7 +796,12 @@ func (s *Service) offerProcessed(ctx, workContext context.Context, d *Dispatch, 
 	}
 
 	d.holdContent()
+	var claimed map[string]bool
+	if len(backends) > 1 {
+		claimed = make(map[string]bool)
+	}
 	view := BackendView{
+		claimed:          claimed,
 		Set:              source,
 		WorkContext:      workContext,
 		TraceCtx:         s.obs.InheritTrace(context.Background(), ctx),
@@ -816,9 +821,6 @@ func (s *Service) offerProcessed(ctx, workContext context.Context, d *Dispatch, 
 		}
 		result := s.offerBackend(ctx, d, b, view, settings)
 		results = append(results, result)
-		if offer, ok := b.(*nearbyOffer); ok && result.Disposition == api.BackendQueued {
-			view.nearby = offer.links
-		}
 	}
 	return s.finishPrepared(d, results)
 }

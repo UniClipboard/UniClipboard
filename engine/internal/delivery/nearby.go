@@ -40,11 +40,10 @@ func (s *Service) ServeNearby(ctx context.Context, session *devices.LANSession, 
 	return s.nearby.Serve(ctx, link, ready)
 }
 
-// Freeze the route once per submission. A replacement connection cannot
-// inherit queued work or cause the same body to be offered on another path.
+// Queue the approved binding, never a socket or a body grant.
 type nearbyOffer struct {
 	*PeerBackend
-	links map[string]*lan.Approved
+	links map[string]lan.Binding
 }
 
 func (s *Service) nearbySnapshot() *nearbyOffer {
@@ -65,8 +64,7 @@ func (o *nearbyOffer) Submit(ctx context.Context, v BackendView, h DispatchRepor
 	var targets []*peerTarget
 	for peer, link := range o.links {
 		pv := v
-		if !v.AllowsDevice(peer) || !link.Authorized() || !v.Manual && !pv.FilterBinding(o.BindingPolicy(peer)) {
-			delete(o.links, peer)
+		if !v.AllowsDevice(peer) || o.s.nearby.Current(peer, link) == nil || !v.Manual && !pv.FilterBinding(o.BindingPolicy(peer)) {
 			continue
 		}
 		targets = append(targets, &peerTarget{b: o.PeerBackend, nearby: link, key: Target{Backend: o.id, Kind: api.TargetDevice, ID: peer}, view: pv, clip: o.clipOf(pv)})

@@ -536,3 +536,59 @@ per send. Preserve the existing approval and route boundaries.
 | 4.3.1–4 | Real application pairing in both directions, ambiguous and retired selections, denial and expiry, existing-device upgrades and invitation regressions. |
 | 4.6.1–3 | OS permission changes, suspension and network transitions, matching Desktop and Mobile approval and cancellation captures. Android app installation remains blocked as recorded above. |
 | 4.7.1–2 | Per-host native receipts and matched resource measurements including mobile power. |
+
+## Live pairing and delivery checkpoint
+
+The implementation at `f624ad6d8` supersedes the disconnected UI paths
+described in the preceding checkpoint. The MacBook binaries below were
+built from the working tree before the final sorting, request validation,
+runtime cleanup and test lint edits. Their hashes identify the actual run.
+
+- Run `UNIC_LAN_E2E=1 go test -parallel=2 -race -count=1 -timeout=5m -artifacts -v ./engine -run 'Test(Nearby|LANBindingUpgrade|LANBilateralApproval)EndToEnd$'`
+  on a multicast-capable test LAN. Both initiators and all ten bilateral
+  approval cases passed. Repeat with `-tags unic_e2e` and
+  `-run '^TestLANSessionDiscoveryEndToEnd$'` for the eight withdrawal,
+  expiry and source ordering cases. All eight passed.
+- Run `make desktop-e2e CASE=nearby-pairing` without other pairing windows.
+  Two isolated services and software-rendered Desktop windows passed in
+  both roles. The test checks matching fingerprints, the one-sided wait,
+  bilateral readiness, polling shutdown and session survival on dismissal.
+  The report included 13 verified checksums. Native OS window interaction
+  and cross-host delivery are separate checks.
+- On Apple Silicon with an isolated, powered-off iPhone 17 Pro simulator
+  (iOS 26.5), run `UC_MDNS_SIMULATOR_ID=<UDID> bash engine/testdata/nearby-ios.sh`.
+  Mac and simulator each initiated one round using fresh profiles and
+  real discovery. Four approvals, four synthetic text deliveries and four
+  history receipts passed. This exercises the public Engine on each OS.
+  It does not drive either app or use the user's clipboard. The runner
+  shut down the simulator after testing.
+
+| Binary | SHA-256 |
+|---|---|
+| mac.test | `24d8026d8debbe719d91ba97bc25b1cd4c8251e810a252ecd6606f41e144e0bd` |
+| ios.test | `28a3833f06bf42faaa8cac4d35e31bed8800faaa2920d2c7929e46bac736f772` |
+| Simulator app executable | `4a83ba4a7bc332ab338e01cefdb8db0f334c9e0960e577811d4721c308525903` |
+
+An intermittent first contact failed when the responder withdrew its
+advertisement before the initiator checked the selected observation
+after identity proof. An 80 ms delay at that check reproduced the failure.
+Keeping the responder advertisement through review passed the same delayed
+run and the normal race-enabled run. The observation check remains mandatory.
+The active socket stops accepting additional contacts during review.
+
+### Selection and privacy
+
+Run `UNIC_LAN_E2E=1 UNIC_NEARBY_WAIT_EXPIRY=1 go test -race -count=1 -artifacts -timeout=4m -v ./engine -run '^TestNearbySelectionEndToEnd$'`.
+The host discovery fixture delivered two distinct instances with identical
+digits and separate TCP listeners on the local interface. Neither listener
+received a dial. Withdrawal, reappearance, observation expiry, window close,
+rotation and a late callback from the retired browser created zero devices.
+The new window expired at its actual two-minute deadline (120.73 s total).
+The SDK accepted no retired selection. The test writes `selection.log`.
+
+Run `UNIC_MDNS_E2E=1 go test -race -count=1 -v ./engine/internal/transport/lan/discovery -run '^TestLANAdvertisementEndToEnd$'`.
+Loopback packet inspection verified two announcements, one refresh and
+two withdrawals (1,025 response bytes). The opaque instance and host both
+rotated. TXT contained only version and pairing flag. The live Desktop and
+Mobile paths send the selected observation handle and window to Nearby.
+Neither invokes code redemption or passes the four display digits to it.

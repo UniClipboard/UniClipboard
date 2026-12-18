@@ -811,6 +811,14 @@ func apiErr0(err error) error {
 	return apiErr(err, false)
 }
 
+func (n *Node) Nearby(ctx context.Context, req engineapi.NearbyRequest) (engineapi.NearbyState, error) {
+	state, err := n.e.Nearby(ctx, req)
+	if err != nil {
+		return engineapi.NearbyState{}, apiErr(err, false)
+	}
+	return state, nil
+}
+
 func (n *Node) Pending(ctx context.Context) ([]api.PendingPeer, error) {
 	ds, err := n.e.ListDevices(ctx)
 	if err != nil {

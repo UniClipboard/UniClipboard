@@ -3,9 +3,12 @@ package lan
 import (
 	"context"
 
+	"github.com/uniclipboard/unic/engine/internal/transport/lan/discovery"
 	"github.com/uniclipboard/unic/internal/identity"
 	"github.com/uniclipboard/unic/internal/landirect"
 	"github.com/uniclipboard/unic/internal/wire"
+	"github.com/uniclipboard/unic/plugin"
+	"github.com/uniclipboard/unic/plugin/rpc"
 )
 
 type approvedSession interface {
@@ -52,6 +55,7 @@ func startApproved(ctx context.Context, session approvedSession, receiver clipRe
 		defer cancel()
 		d.serve()
 	}()
+	discovery.Remember(raw, id, rev)
 	return d, nil
 }
 
@@ -61,4 +65,34 @@ func (d *duplex) stopApproved() {
 	d.generation.cancel()
 	d.rt.mu.Unlock()
 	d.rt.running.Wait()
+}
+
+// Approved carries ordinary clipboard streams on a single proven socket.
+type Approved struct{ *duplex }
+
+func StartApproved(ctx context.Context, session approvedSession, receiver clipReceiver) (*Approved, error) {
+	d, err := startApproved(ctx, session, receiver)
+	if err != nil {
+		return nil, err
+	}
+	return &Approved{d}, nil
+}
+
+func (a *Approved) Peer() string          { return a.peer }
+func (a *Approved) Binding() Binding      { return a.credential.Binding }
+func (a *Approved) Done() <-chan struct{} { return a.generation.ctx.Done() }
+func (a *Approved) Cancel()               { a.generation.cancel() }
+func (a *Approved) Stop()                 { a.stopApproved() }
+func (a *Approved) StopFiles() {
+	a.rt.mu.Lock()
+	defer a.rt.mu.Unlock()
+	a.rt.stopFileClips()
+}
+
+func (a *Approved) Authorized() bool {
+	return a.generation.ctx.Err() == nil && !a.mux.IsClosed() && a.rt.authorized(a.peer, a.credential)
+}
+
+func (a *Approved) SendClip(ctx context.Context, msg rpc.Send, src plugin.SendSource, _ func() bool) (rpc.SendResult, error) {
+	return a.send(ctx, msg, src)
 }

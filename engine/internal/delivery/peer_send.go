@@ -66,6 +66,7 @@ func (b *PeerBackend) clipOf(v BackendView) rpc.Clip {
 // peerTarget owns one peer destination from planning through queue scheduling,
 // route attempts, and final target settlement.
 type peerTarget struct {
+	nearby          *lan.Approved
 	b               *PeerBackend
 	h               DispatchReporter
 	dispatcher      plugin.PeerDispatcher
@@ -147,6 +148,11 @@ func (b *PeerBackend) Submit(ctx context.Context, v BackendView, h DispatchRepor
 	if len(targets) == 0 {
 		return false, relayErr
 	}
+	return b.queueTargets(v, h, disp, targets)
+}
+
+func (b *PeerBackend) queueTargets(v BackendView, h DispatchReporter, disp plugin.PeerDispatcher, targets []*peerTarget) (bool, *fault.Error) {
+	e := b.s
 	keys := make([]Target, 0, len(targets))
 	ctxSubmission := v.WorkContext
 	for _, t := range targets {
@@ -277,6 +283,9 @@ func (d *peerTarget) measure(ctx context.Context, state api.TargetState, err err
 
 func (d *peerTarget) send(ctx context.Context) (Fact, error) {
 	b := d.b
+	if d.nearby != nil {
+		return d.sendClip(ctx, d.nearby)
+	}
 	if shared := d.job.Shared; shared != nil {
 		result := shared.arrive(ctx, d)
 		if result.handled {
@@ -387,11 +396,7 @@ func (d *peerTarget) preferLocal(ctx context.Context) (Fact, bool, error) {
 		d.log.LANResult = reason
 		d.log.LANTime = time.Since(started)
 		if c != nil {
-			d.h.Report(k, Update{Route: api.RouteLANDirect})
-			d.log.Route(ctx, string(api.RouteLANDirect), "local")
-			d.attempt = time.Now()
-			fact, err := b.lan.sendClip(ctx, c, d.view, k, d.clip, d.h)
-			fact.Route = api.RouteLANDirect
+			fact, err := d.sendClip(ctx, c)
 			return fact, true, err
 		}
 	}
@@ -616,7 +621,7 @@ func (b *PeerBackend) awaitSurvivor(ctx context.Context, old devices.Session[ope
 // peerSendSource answers the backend's authorize/open/progress requests for one send.
 type peerSendSource struct {
 	b          *PeerBackend
-	local      *lan.Conn
+	local      localClip
 	v          BackendView
 	conn       string
 	token      string

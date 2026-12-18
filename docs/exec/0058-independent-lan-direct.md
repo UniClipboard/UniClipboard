@@ -2,7 +2,7 @@
 
 [Accepted architecture](../decisions/proposed/0058-independent-lan-direct.md) · [Deployed baseline](0058-tailcat-assisted-lan-direct.md)
 
-Deliver in order. Each phase depends on the preceding gate. Keep the working path available until its replacement passes the same end-to-end checks. Use isolated fixtures for unfinished paths. Do not ship a parallel trust store, migration for unreleased data or a temporary public switch. Phase 1 has baseline evidence. Phase 2 has an isolated transport prototype. Phases 3–6 are planned.
+Deliver in order. Each phase depends on the preceding gate. Keep the working path available until its replacement passes the same end-to-end checks. Use isolated fixtures for unfinished paths. Do not ship a parallel trust store, migration for unreleased data or a temporary public switch. Phase 1 has baseline evidence. Phase 2 has an isolated transport prototype. Phase 3 implementation merged in [#3324](https://github.com/UniClipboard/UniClipboard/pull/3324) with acceptance still open. Phase 4 has an [isolated implementation checkpoint](0058-phase-4-isolated-evidence.md). Native acceptance and phases 5–6 remain open.
 
 ## Evidence and change control
 
@@ -115,14 +115,88 @@ Project the Engine approval state through the SDK, local service, CLI, Desktop a
 
 ## Phase 4 — Add private discovery sources
 
-**Work.** Implement expiring upserts and withdrawals for mDNS/DNS-SD and optional Tailcat hints. Keep OS network permissions in hosts. Merge observations per interface generation and link devices only after proof. Review paired-only rediscovery privacy and bounded work before enabling advertisement. Manual entry and QR are optional future sources.
+Track [#3318](https://github.com/UniClipboard/UniClipboard/issues/3318) against the [four discovery decisions](../decisions/proposed/0058-independent-lan-direct.md#phase-4-discovery-decisions). The maintainer authorized isolated non-UI implementation while [#3317](https://github.com/UniClipboard/UniClipboard/issues/3317) remains open. Its acceptance gate still applies before advancing. Merging the implementation alone does not satisfy it. Use isolated profiles until cutover. Preserve all existing invitation paths. The maintainer subsequently approved real foreground pairing and bidirectional delivery on admitted LAN sessions. Exclude new QR and manual address sources, public plugin RPC, general production scheduling and fallback changes.
 
-**Acceptance**
+[Non-UI results and open environments](0058-phase-4-isolated-evidence.md#non-ui-acceptance-matrix) cover isolated transport, standalone Android and simulator runs. The [Desktop and Mobile checkpoint](0058-phase-4-isolated-evidence.md#desktop-and-mobile-checkpoint) records 19 of 28 criteria passed. Live nearby pairing, native app permission transitions and the complete resource matrix remain open.
 
-- [ ] With WAN blocked and no Tailcat, discover, pair and send both ways using only mDNS. Restart both peers, change both addresses and clear volatile caches. Reconnect without user pairing.
-- [ ] Disable multicast and use an authorized Tailcat hint. Disconnect Tailcat after LAN authentication. Verify LAN delivery. With both sources present require one target and one commit.
-- [ ] Withdraw sources independently. Retire expired hints and old interface callbacks. Preserve a healthy session after hint expiry. With no session or hints, attempt no stale dial.
-- [ ] Deny and restore permissions, suspend and switch networks. Verify bounded retries, no repeated prompts and no stable identity in advertisements. Unknown peers outside pairing windows create zero pending requests. Publish source counts and resource deltas.
+### 4.1 — Own observations in the LAN runtime
+
+Define one cancellable source loop with update and withdrawal events. Assign source identity at registration. Track source-local handles, interface, generation, literal address and port, expiry and optional expected identity. Validate subnet and scope before dialing. Bound observations, timers, concurrency and retries. In an isolated Engine scenario, drive two sources against real local endpoints and record connection attempts.
+
+- [x] Repeated updates refresh a single observation. Two sources for one endpoint share one concurrent dial. Moving a handle retires its old address. Conflicting expected identities cannot override a pin or create trust.
+- [x] Withdraw and expire each source in both orders. The other observation remains eligible. After the final expiry, zero stale dials occur and a healthy session still carries traffic.
+- [x] Change one interface, inject late callbacks and stop both sources. Reject stale generations and out-of-scope addresses. Preserve unrelated interfaces. Release workers and timers without creating device or approval records.
+
+### 4.2 — Prove anonymous desktop discovery
+
+Prototype DNS-SD publication, browsing, resolution and withdrawal on a private subnet. Compare native and maintained Go options. Use opaque rotating instances and minimal protocol metadata. Use test-only publication until the privacy review passes. Browse only during pairing or with an enabled LAN authorization.
+
+- [x] With WAN blocked, no Tailcat process and no seeded hints, two fresh desktop profiles each discover the other's live listener. Observe zero rendezvous, Relay and external DNS requests from this workflow.
+- [x] Capture registration, refresh, rotation and withdrawal. Inspect PTR, SRV, TXT, A and AAAA, including synthesized host names. No stable application identity, human device name, ticket, fingerprint or content appears. Document unavoidable network metadata. Reject implementations that expose stable identity.
+- [x] Closing the pairing window with no authorized peers stops browsing and advertising. Restarting or rotating an instance leaves no stale dial or duplicate target. Record the adapter choice and measured idle cost.
+
+### 4.2a — Independent browsing and advertising
+
+Give each link separate cancellable discovery and advertisement operations. An open pairing window permits both. With authorized peers keep a low-frequency paired-only announcement and answer PTR queries even when browsing is paused. Run a browser on demand at startup, after network replacement or after bounded recent-listener recovery fails. Stop browsing when all required peers are connected. Back off unanswered queries. Keep ordinary source TTLs and learned listeners separate. Retire both operations when the link loses permission. Do not enable production discovery or change UI.
+
+- [x] Verify no traffic without eligibility, pairing deadline, independent cancellation in both directions, query response while browse is stopped, source withdrawal, restart and generation cleanup.
+- [x] Keep a Mac peer advertising while its browser is off. Shut down and boot the paired iOS simulator. Restore identity and grants only. With an empty link and no Tailcat or endpoint injection, rediscover via mDNS, verify fresh paired readiness and exchange one byte-verified clip and receipt per direction.
+- [x] Publish runner, build checksums, timings, initial failures and limits. Separate isolated multicast from native app permissions and physical network reachability.
+
+[Simulator evidence and reproduction](0058-phase-4-isolated-evidence.md#independent-mdns-lifetimes-and-simulator-reboot)
+
+### 4.3 — Pair from the nearby view
+
+Replace the test-only preselected address and key with actual discovery and user selection. Use the phase 3 proof, request, scoped decisions and readiness checks. Show the same temporary numeric label on the advertising device and its nearby row on the other device. Select by live instance, never by digits. Keep the six-digit invitation flow separate.
+
+- [ ] With two empty profiles and both windows open, select the matching nearby label without entering or scanning anything. Verify the full fingerprint and approve on both sides. Send in both directions with exactly one commit and receipt per transfer.
+- [ ] Force two distinct instances to display identical digits. Block ambiguous selection without creating a request. Reopen pairing with a fresh instance and reject stale selections after withdrawal, rotation or expiry. Verify that the nearby flow never submits digits to the pairing service or exposes a real device name in DNS-SD.
+- [ ] Exercise closed and expired windows, cancellation, rejection, one-sided consent and wrong keys. Require zero unauthorized body reads and commits, zero unsolicited pending requests outside pairing and no automatic downgrade.
+- [ ] Add LAN to an existing trusted cross-network device with and without an active invitation channel. Require key continuity and both approvals, one device record and no change to prior access on rejection. Recheck six-digit code and full-ticket entry and their QR paths separately.
+
+### 4.4 — Recognize authorized peers after a cold start
+
+Review the paired-only protocol before implementing it. Document key provenance, separation from readiness, fresh channel binding, role separation, message lengths, replay rejection and per-peer and aggregate work limits. Obtain protocol approval before changing the wire format. Feed the recognized key into normal identity verification and recheck both authorizations.
+
+- [x] Restart both peers, change both addresses, clear all volatile hints and rotate certificates. With WAN and Tailcat absent, reconnect via mDNS alone in each initiating direction. Exchange content both ways without another prompt.
+- [x] Replay an old proof on another connection. Try unrelated keys, mismatched or revoked grants and a peer with cross-network permission only. Require zero unauthorized disclosures of stable identity, approvals, body reads and commits.
+- [x] Flood the isolated fixture with unknown instances and repeat failed observations. Measure peak work, retry intervals and negative-cache expiry. Stay inside the reviewed limits and recover on a fresh legitimate observation.
+
+### 4.4a — Learn both listeners for the current network generation
+
+Exchange only the active local listener port inside authenticated bilateral readiness. Bind the port to the role, grant and fresh transcript. Combine it only with the observed socket IP on that interface. Never copy an incoming ephemeral port or accept an advertised IP. Keep one private, volatile listener per authorized peer per link generation. Replace on new admission. Normal traffic needs no periodic refresh. External source expiry and withdrawal do not retire this entry. Keep temporary connection failures eligible for a later bounded attempt. Discard failed peer proofs or invalid grants. No background retry loop, persistence or pairing fallback. Phase 5 owns production scheduling.
+
+- [x] Establish A → B once. Withdraw the only bootstrap hint and close both sockets. With mDNS and Tailcat absent, wait over 120 seconds. Let B reconnect first, close that socket and let A reconnect. Require fresh proofs, two byte-verified commits and two receipts on each connection without re-pairing or address injection.
+- [x] Reject a missing hint, changed grant, invalid listener proof and retired network. Keep a temporarily unreachable listener without retrying in a loop. Keep ordinary discovery TTLs unchanged.
+- [x] Record simulator build, revision, timings, first failures and limits. Distinguish same-generation recovery from cold start.
+
+[Simulator evidence and reproduction](0058-phase-4-isolated-evidence.md#44a--bidirectional-listener-learning)
+
+### 4.5 — Add optional Tailcat hints
+
+Adapt an already authorized, negotiated session. Constrain its hint to the expected device and use the independent LAN listener. Do not start Tailcat for discovery. Keep ordinary route selection unchanged.
+
+- [x] Disable multicast. Discover through the authorized session, prove LAN identity and readiness, disconnect Tailcat and send both ways over LAN. An unexpected identity or missing LAN permission cannot transfer.
+- [x] Inject both sources in both orders, with identical and distinct addresses. Require one verified device, one target and one commit per send. Repeat with one source removed during authentication.
+- [x] Distinguish WAN loss from explicit source disable or binding removal. Enforce bounded expiry on WAN loss and immediate withdrawal on disable or removal. A separately authorized healthy LAN session survives all three.
+
+### 4.6 — Integrate native lifecycle and permissions
+
+Use host-owned adapters and permission prompts. Test Bonjour on Apple platforms, Android NSD and selected desktop adapters. Separate multicast availability from local unicast permission. Tie Android resources to active work and release them on stop. Recheck permissions and interfaces on resume.
+
+- [ ] On each supported host, deny, restore and revoke permission. No repeated prompts or retry loops. Multicast loss alone preserves permitted unicast. Local network denial stops LAN sockets, grants, transfers and discovery while retaining durable approvals.
+- [ ] Exercise foreground, background service where supported, actual suspension, resume, Wi-Fi changes and WAN-only changes. Require fresh discovery after suspension, no stale callback acceptance and no reset for WAN-only changes.
+- [ ] Verify matching Desktop and Mobile nearby selection, approval and cancellation. Show the local digits and matching remote row on both platforms. Check duplicate labels, empty results and permission recovery. Attach sanitized native captures. Record emulator and physical-device results separately.
+
+### 4.7 — Publish reproducible acceptance evidence
+
+Repeat the end-to-end matrix on native hosts, including a desktop and physical Android device in both roles. Compare against phase 3 under matched load. Preserve the first failure before retrying. Keep raw network captures private.
+
+- [ ] Publish revision, build and fixture checksums, OS and device types, network isolation, permissions, commands and sanitized results per step. Include source counts, dial attempts, handshakes, approvals, body reads, commits, receipts and cleanup.
+- [ ] Compare discovery and reconnect latency, idle CPU and wakeups, memory, multicast bytes, sockets, workers, timers and mobile power impact with discovery off, pairing open and authorized idle. Repeat rotation, churn and suspend cycles. Explain regressions and verify resource return after stop.
+- [x] Attach a pass, fail or not-run result for each environment and criterion to #3318. Record first failures, fixes, unresolved gaps and rerun results. Skips cannot pass. Leave phase 5 session reuse and delivery scheduling to their own gate.
+
+**Budget experiments.** Start isolated measurements with 64 candidates, two concurrent background recognitions, the existing 1.5-second dial budget, a 120-second pairing window and 15-minute rotation. Measure jittered retries capped at 30 seconds for transient failures. Suppress negative recognition until observation expiry. Bound aggregate dial rate under churn. These are experiments, not approved production defaults. Record limits before testing and results before adoption.
 
 ## Phase 5 — Reuse sessions and schedule once per device
 
@@ -134,6 +208,21 @@ Project the Engine approval state through the SDK, local service, CLI, Desktop a
 - [ ] Race simultaneous dials and sends. Retain the sole usable direction or converge on one preferred session, drain active work and avoid duplicate targets. Check text progress during image transfer.
 - [ ] Close the last session. Verify bounded re-establishment or eligible fallback. Reject rerouting around identity failure, explicit rejection or revocation. Never route oversized content over WAN.
 - [ ] Drop the final receipt after commit. Recover the original result or report unconfirmed delivery. Verify one publication, no blind resend and no echo. Release idle and suspended sessions within approved limits.
+
+### Integration with #3318 — Last successful listener
+
+Use the phase 4 reconnect operation for the selected authorized device after the last usable session closes. Keep the recent hint private to the LAN runtime. Do not implement a second cache or bypass identity and grant checks in delivery.
+
+- [ ] Prefer an existing healthy session. Otherwise include one bounded recent-listener attempt in the LAN setup budget even with mDNS and Tailcat unavailable. Coalesce concurrent work by device and endpoint.
+- [ ] Verify a real scheduled send in each direction, one commit and receipt, no duplicate route and no relay on success. Test no eligible hint, failed listener, changed network and revoked permission. Continue with fresh discovery or independently permitted fallback only where policy allows.
+- [ ] Verify cancellation, retry identity and telemetry. Never disclose an endpoint or treat a recent address as proof of ownership.
+
+### Integration with #3318 — Discovery demand
+
+Drive the independent discovery operations from link, session, permission and pairing state. No eligible peer and no pairing window means no work. Keep low-frequency advertising for authorized peers while local browsing is paused. Browse at startup and after a network change for unresolved peers. Prefer a healthy session, then a bounded recent-listener attempt, before resuming discovery on disconnect. Pairing keeps browsing active. Coalesce demand across devices and stop it when all required peers are reachable. Respect foreground restrictions and cancel both operations on permission loss or link retirement.
+
+- [ ] Verify scheduled sends after a real cold restart without Tailcat or injected endpoints. Require one commit and receipt per direction. Check no duplicate schedules or fallback on success.
+- [ ] Measure idle traffic, query backoff, cancellation and restart on supported hosts. Confirm native browser stop, announcement continuity and fresh network generations.
 
 ## Phase 6 — Complete files, native acceptance and cutover
 

@@ -1,0 +1,186 @@
+package desktopui
+
+import (
+	"context"
+	"crypto/sha256"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	api "github.com/uniclipboard/unic/internal/localapi"
+)
+
+// This scenario advertises live LAN windows. Run it explicitly on a link
+// without other pairing windows. Both endpoints are private local processes.
+func scenarioNearbyPairing(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
+	defer cancel()
+	root, err := os.MkdirTemp("", "unp-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := os.RemoveAll(root); err != nil {
+			t.Error(err)
+		}
+	}()
+	exe := filepath.Join(root, "unicd")
+	buildLiveDaemon(ctx, t, exe)
+	binary, err := os.ReadFile(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt := map[string]any{"native_ui": false, "renderer": "software", "system_clipboard": false, "unicd_sha256": fmt.Sprintf("%x", sha256.Sum256(binary))}
+	var checks []string
+	defer func() { writeLiveServiceReceipt(t, receipt, checks) }()
+	for initiator := range 2 {
+		runNearbyPair(ctx, t, exe, initiator, &checks)
+	}
+}
+
+type nearbyTestNode struct {
+	screen *Desktop
+	window *ui.Tester
+	client *api.Client
+	id     string
+	calls  atomic.Int32
+}
+
+func startNearbyNode(ctx context.Context, t *testing.T, exe, home string) (*nearbyTestNode, func()) {
+	t.Helper()
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	inbox := home + "-inbox"
+	if err := os.MkdirAll(inbox, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cfg := fmt.Sprintf("device_name=%q\n[telemetry]\nenabled=false\n[desktop]\nlanguage='zh-CN'\n[sync.lan_direct]\nenabled=true\n[storage]\ninbox=%q\n", filepath.Base(home), inbox)
+	if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stop := startLiveDaemon(ctx, t, exe, home)
+	t.Cleanup(stop)
+	n := &nearbyTestNode{client: api.NewClient(filepath.Join(home, "unic.sock"))}
+	n.client.WrapTransport(func(next http.RoundTripper) http.RoundTripper {
+		return historySendTransport(func(r *http.Request) (*http.Response, error) {
+			if r.URL.Path == "/v1/nearby" {
+				n.calls.Add(1)
+			}
+			return next.RoundTrip(r)
+		})
+	})
+	waitLiveService(ctx, t, "local service", func() bool {
+		status, err := n.client.Status(ctx)
+		n.id = status.ID
+		return err == nil && n.id != ""
+	})
+	n.screen = NewDesktop(ctx, n.client)
+	n.screen.SetInitialWorkspace("devices", "list", "")
+	waitLiveService(ctx, t, "desktop ready", func() bool { n.screen.Prewarm(); return n.screen.HistoryReady() })
+	n.window = ui.NewTesterWith(n.screen.View, 1120, 760, ui.TesterOptions{})
+	return n, func() { n.screen.Close(); stop() }
+}
+
+// The dialog animates between the compact and review widths. Text alone
+// becomes available before the footer is visible and accepts a click.
+func captureNearbySheet(t *testing.T, w *ui.Tester, action, name string) {
+	t.Helper()
+	w.Advance(400 * time.Millisecond)
+	captureLiveFrame(t, w, name)
+	dialog, shown := w.AccessByRole(ui.RoleDialog, "")
+	button, ok := w.AccessByRole(ui.RoleButton, action)
+	if !shown || !ok || button.Offscreen || !dialog.Bounds.Contains(button.Bounds.Center()) {
+		t.Fatalf("%s: missing visible action %s", name, action)
+	}
+}
+
+func runNearbyPair(ctx context.Context, t *testing.T, exe string, initiator int, checks *[]string) {
+	t.Helper()
+	prefix := filepath.Join(filepath.Dir(exe), fmt.Sprintf("pair%d-", initiator))
+	left, closeLeft := startNearbyNode(ctx, t, exe, prefix+"0")
+	defer closeLeft()
+	right, closeRight := startNearbyNode(ctx, t, exe, prefix+"1")
+	defer closeRight()
+	nodes := [2]*nearbyTestNode{left, right}
+	step := func(label string, ready func() bool) {
+		t.Helper()
+		waitLiveService(ctx, t, label, func() bool {
+			for _, n := range nodes {
+				n.window.Advance(60 * time.Millisecond)
+			}
+			return ready()
+		})
+		*checks = append(*checks, fmt.Sprintf("initiator %d: %s", initiator, label))
+	}
+	click := func(i int, label string) {
+		t.Helper()
+		w := nodes[i].window
+		w.Advance(400 * time.Millisecond)
+		if err := w.Click(label); err != nil {
+			captureLiveFrame(t, w, fmt.Sprintf("failure-%d-%d", initiator, i))
+			t.Fatalf("cannot click %s on node %d (visible=%t, state=%s)", label, i, w.HasExactText(label), nodes[i].screen.d.nearby.status)
+		}
+	}
+	click(0, "添加设备")
+	click(1, "添加设备")
+	click(initiator, "刷新临时标识")
+	step("mutual discovery", func() bool {
+		for i, n := range nodes {
+			state := n.screen.d.nearby
+			if state.status != "ready" || len(state.peers) != 1 || state.peers[0].label == "" || state.peers[0].label != nodes[1-i].screen.d.nearby.localLabel {
+				return false
+			}
+		}
+		return true
+	})
+	click(initiator, "连接")
+	step("both review the other local identity", func() bool {
+		for i, n := range nodes {
+			if !n.window.HasExactText("两台设备上的小猫一致吗？") || n.screen.d.nearby.peerID != nodes[1-i].id {
+				return false
+			}
+		}
+		return true
+	})
+	a, b := nodes[0].screen.d.matchingInlinePending(), nodes[1].screen.d.matchingInlinePending()
+	if a == nil || b == nil || a.fingerprint == "" || a.fingerprint != b.fingerprint {
+		t.Fatal("fingerprints do not match")
+	}
+	for i, n := range nodes {
+		captureNearbySheet(t, n.window, "允许局域网直连", fmt.Sprintf("review-%d-%d", initiator, i))
+	}
+	click(0, "允许局域网直连")
+	step("one approval waits", func() bool {
+		return nodes[0].window.HasExactText("等待对方批准") && nodes[0].screen.d.nearby.status == "review" && nodes[1].window.HasExactText("允许局域网直连")
+	})
+	click(1, "允许局域网直连")
+	step("bilateral connection", func() bool {
+		for _, n := range nodes {
+			if n.screen.d.nearby.status != "connected" || !n.window.HasExactText("完成") {
+				return false
+			}
+		}
+		return true
+	})
+	for i, n := range nodes {
+		captureNearbySheet(t, n.window, "完成", fmt.Sprintf("connected-%d-%d", initiator, i))
+		click(i, "完成")
+	}
+	step("sheets closed", func() bool { return nodes[0].screen.d.deviceTask == "" && nodes[1].screen.d.deviceTask == "" })
+	before := [2]int32{nodes[0].calls.Load(), nodes[1].calls.Load()}
+	time.Sleep(time.Second)
+	for i, n := range nodes {
+		status, err := n.client.Status(ctx)
+		if err != nil || len(status.Peers) != 1 || status.Peers[0].ID != nodes[1-i].id || !status.Peers[0].Connected || n.calls.Load() != before[i] {
+			t.Fatal("connection lost or polling continued after dismissal")
+		}
+	}
+	*checks = append(*checks, fmt.Sprintf("initiator %d: connected after dismissal, no further polls, RPC counts %v", initiator, before))
+}

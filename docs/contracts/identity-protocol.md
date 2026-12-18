@@ -152,4 +152,46 @@ Canonical encoding vector (synthetic bytes, independent of key validity). In kno
 
 ### LAN readiness
 
-On mutual LAN selection, store the 32-byte authorization transcript digest in the LAN binding's private remote context. On each connection compute HMAC-SHA256 keyed by that identifier over `unic/lan/ready/v1` followed by NUL, the local ASCII role and the current transcript digest. Exchange the tags inside TLS. Verify the other role and recheck the local authorization generation and pause state before admitting a transfer. A single durable approval cannot complete readiness alone.
+On mutual LAN selection, store the 32-byte authorization transcript digest in the LAN binding's private remote context. After signed identity verification, each side sends a 34-byte readiness frame inside TLS. Encode the active TCP listener port on the socket's local IP as two unsigned big-endian bytes. Append HMAC-SHA256 keyed by the grant identifier over `unic/lan/ready/v2`, NUL, the sender's ASCII role (`I` or `R`), the current transcript digest and those two port bytes. Reject a missing listener, zero port, invalid tag or responder port different from the dialed destination. Recheck the local grant and pause state before admission. No legacy readiness fallback. A single durable approval cannot complete readiness alone.
+
+### Isolated LAN discovery v1
+
+For a foreground window and the isolated desktop path, browse PTR for `_uniclip._tcp.local.` on the selected interface using IPv4 or IPv6 link-local multicast. Use the listener family for advertisement and the selected local family for browsing. Publish a complete PTR response with SRV, TXT and address records. Use separate random 128-bit hex labels for instance and host. Include only `v=1` and `p=1` (open pairing window) or `p=0` (paired-only). The endpoint and IP metadata remain visible. Never include a device name, stable identity, ticket or credential. Refresh within 120 seconds and withdraw with zero TTL. Replace both random labels on rotation or window close. Without an authorized binding or pairing window, stop discovery.
+
+Browsing and advertising use independent lifetimes. In the desktop adapter, a requested browser sends an immediate PTR query and repeats at intervals of 1, 2, 4, 8, 16 and 32 seconds, then every 60 seconds while requested. A browser needs no advertised endpoint. It neither answers queries nor sends goodbyes. A responder sends no browse query and creates no peer observations. It announces immediately, refreshes every 60 seconds with a 120-second TTL, rate-limits query responses to one per second and rotates labels after 15 minutes. Stopping the responder sends a best-effort zero-TTL goodbye. Cancel both on permission loss or interface retirement. Pairing without authorization ends at its deadline. Replace the authorization snapshot when grants change. OS-managed Bonjour and NSD browsing retain their native schedules.
+
+A response is an untrusted local hint. Accept complete matching bundles only. A browser can assemble split records from a single multicast sender on the same interface and family within a single run. Match the PTR instance, SRV and TXT owner, SRV target and address owner. Bound the cache to 256 components. Honor the earliest component expiry, cap each at 120 seconds and withdraw on a zero TTL. Discard the cache on stop. Never resolve through external DNS. Never grant trust from a record, instance label or matching IP address. The deployed pairing and routing defaults remain unchanged.
+
+Opening Nearby explicitly permits first contact on one eligible interface for up to 120 seconds. A registered host browser replaces raw browsing. The responder holds its announcement through review because sending a signature does not prove the initiator has finished its post-proof observation check. Stop taking new contacts once a socket has been selected. Cancellation, rejection, expiry and successful admission withdraw the announcement. Discovery shutdown never authorizes traffic or cancels an admitted session.
+
+During first contact, display the first eight hexadecimal instance characters interpreted as an unsigned integer modulo 10000, padded to four digits. Select the live scoped observation, never the digits. Reject duplicate labels across distinct instances or endpoints and recheck after proof. Window closure, rotation and withdrawal invalidate old selections. Do not pass these digits to the six-digit pairing service.
+
+### Paired-only recognition v2
+
+The isolated endpoint uses a distinct hello version inside the existing identity TLS channel. Set version 2, capability 1, first-contact flag 0 and an all-zero key field. Both parties must support recognition. Reject an empty or overflowing snapshot, mismatched version, missing match or multiple matches. Never retry as first contact. Use only trusted devices with enabled authorized LAN bindings and 32-byte shared authorization contexts.
+
+Derive a relationship secret using HMAC-SHA256 keyed by that context over ASCII `unic/lan/recognition/key/v2` and NUL. With that secret as the HMAC-SHA256 key, authenticate ASCII `unic/lan/recognition/v2`, NUL, the ASCII role byte, the two exact hellos (initiator first), then the same 32 TLS exporter bytes as identity v1. The context is private because its original signed transcript includes the pairing session's TLS exporter. Do not broadcast or log the context, derived key, tags or device keys.
+
+The initiator sends 64 fixed 32-byte slots with one I tag per relationship at randomized distinct positions and fresh random padding elsewhere. The responder compares against at most 64 relationships and returns one R tag for the unique match. The initiator verifies that response. This bounds the responder to 4096 tag comparisons and hides list length in the offer size. Timing and the fact of a successful match remain observable to an active participant. Then perform both v1 role signatures over the actual v2 hellos and matching keys. Recheck the recognized context against the current binding before bilateral readiness. Recognition alone never authorizes a body.
+
+After session admission, each side may remember the authenticated port with only the remote IP observed on that socket. Never accept an advertised IP or infer a listener from an incoming source port. Use one private entry per peer on the accepting or dialing interface generation. External TTLs do not apply. Select only that peer using paired recognition v2 with one relationship and normal padding. Require a fresh proof and the same binding ID and authorization revision before dialing and after readiness. A disabled or changed grant invalidates the entry on use. Remove a failed identity or readiness proof without deleting a newer admission. An unavailable TCP listener may be tried again on a later request. No timer, pairing fallback or disk persistence. Retiring the network generation invalidates all entries.
+
+In the isolated Tailcat scenario, the existing negotiated endpoint callback supplies addresses for one expected peer. Accept only current, authorized announcements. The frame's runtime certificate digest cannot grant permission. Require the expected device proof even when the same address is also observed through mDNS. Stop the source when disabled or unbound. Ordinary session loss can retain a hint until its bounded expiry. Do not replace the deployed endpoint handler outside the isolated fixture.
+
+#### Isolated mobile browser
+
+The host installs an inert factory with `RegisterLANBrowser`. A permitted
+`discovery.Native` run passes one interface name and a fresh sink to
+`Browse`. The sink identifies the network generation. An unavailable browser
+returns no operation or reports `Unavailable`. Neither case requests permission,
+starts an automatic retry, nor changes stored authorizations.
+
+`Found` carries a random 32-hex instance, a literal address, a port, a pairing
+flag and a positive lifetime in seconds. The link limits lifetime to 120 seconds
+and validates the address against the interface prefix. Android NSD does not
+provide record TTL in this adapter and supplies 120 seconds. Bonjour supplies the
+address record TTL. A service loss withdraws that instance within this run only.
+Cancellation invalidates the sink before `Stop` releases the native browse and
+resolution callbacks. A retired callback cannot populate a new generation.
+The host owns permission decisions and must cancel the network generation on
+loss of local unicast permission. Discovery loss alone has no such authority.

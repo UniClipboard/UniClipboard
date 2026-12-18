@@ -46,6 +46,8 @@ import {
   type KeyboardExtensionStatus,
   type MigrationProgress,
   type MigrationRunResult,
+  type NearbyState,
+  type NearbyPairingPeer,
   type PairingCode,
   type PartDescriptor,
   type PickAndCommitFileResult,
@@ -232,8 +234,36 @@ function buildDemoState(seed?: DemoRuntimeSeed): DemoInternalState {
   };
 }
 
+const DEMO_NEARBY_PEERS: readonly NearbyPairingPeer[] = [
+  { handle: 'demo-nearby-1', instance: '0123456789abcdef0123456789abcdef', label: '4821' },
+  { handle: 'demo-nearby-2', instance: 'fedcba9876543210fedcba9876543210', label: '7352' },
+];
+
+const DEMO_VERIFY_DEVICE: EngineDevice = {
+  id: 'demo-macbook-pro',
+  name: 'Mark 的 MacBook Pro',
+  reported_name: 'Mark 的 MacBook Pro',
+  trust: 'pending',
+  fingerprint: 'A72C 09BF 83D1 E564 72A8 F9C0 16BE 4D35',
+  revision: 1,
+  lan_request_id: 'demo-lan-req-1',
+  updated_ms: 0,
+  device_info: { kind: 'computer', os: 'macos' },
+  bindings: [
+    {
+      id: 'demo-lan-binding-1',
+      instance_id: 'engine:lan',
+      state: 'pending',
+      sync_enabled: true,
+      revision: 1,
+      connection: 'connecting',
+    },
+  ],
+};
+
 export function createDemoEngineRuntime(initialSeed?: DemoRuntimeSeed): UnicEngineRuntime {
   let state = buildDemoState(initialSeed);
+  let nearby: NearbyState | undefined;
 
   const eventListeners = new Set<(eventJSON: string) => void>();
   const resyncListeners = new Set<(reason: string) => void>();
@@ -1241,6 +1271,30 @@ export function createDemoEngineRuntime(initialSeed?: DemoRuntimeSeed): UnicEngi
       history_id: req.history_id,
     }),
 
+    nearby: async (req) => {
+      if (req.action === "open") {
+        nearby = {
+          window: nextId("nearby"), label: nearby ? String(1000 + Math.floor(Math.random() * 9000)) : "9263",
+          expires_at_ms: Date.now() + 120_000, status: "ready", peers: [...DEMO_NEARBY_PEERS],
+        };
+      } else if (!nearby || nearby.window !== req.window) {
+        throw new EngineError({ code: "conflict", message: "Window changed" });
+      } else if (req.action === "close" || Date.now() >= nearby.expires_at_ms) {
+        state.devices = state.devices.filter(d => d.lan_request_id !== req.window);
+        nearby.status = req.action === "close" ? "closed" : "expired";
+        emitEvent("devices");
+      } else if (req.action === "select") {
+        const device = clone(DEMO_VERIFY_DEVICE);
+        device.id = nextId("nearby-peer");
+        device.lan_request_id = req.window;
+        if (req.handle === "demo-nearby-2") device.name = device.reported_name = "Mark 的 iPad";
+        state.devices.unshift(device);
+        nearby.peer_id = device.id;
+        nearby.status = "review";
+        nearby.peers = [];
+      }
+      return clone(nearby);
+    },
     createPairingCode: async (): Promise<PairingCode> => {
       state.pairingCode = {
         code: "482913",
@@ -1369,7 +1423,22 @@ export function createDemoEngineRuntime(initialSeed?: DemoRuntimeSeed): UnicEngi
     listDevices: async () => clone(state.devices),
     approveDevice: async (req): Promise<EngineDevice> => {
       if (req.lan_request_id || req.lan_action) {
-        throw new EngineError({ code: "conflict", message: "LAN approval requires a live session" });
+        if (nearby?.status === "review" && nearby.window === req.lan_request_id && nearby.peer_id === req.id) {
+          const peer = state.devices.find(d => d.id === req.id);
+          if (peer && req.lan_action === "reject") {
+            state.devices = state.devices.filter(d => d !== peer);
+            nearby.status = "failed";
+            return clone(peer);
+          }
+          if (peer && req.lan_action === "allow" && peer.fingerprint === req.expected_fingerprint) {
+            delete peer.lan_request_id;
+            nearby.status = "connected";
+          } else {
+            throw new EngineError({ code: "conflict", message: "Request changed" });
+          }
+        } else {
+          throw new EngineError({ code: "conflict", message: "LAN approval requires a live session" });
+        }
       }
       const device = state.devices.find((d) => d.id === req.id);
       if (!device) {

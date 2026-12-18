@@ -960,7 +960,7 @@ func checkHistorySendCancellation(t *testing.T, ctx context.Context, socket, his
 		t.Fatal("send cancellation: submission did not start")
 	}
 	tt.Frame()
-	captureHistoryRetryFrame(t, tt, "retry-01-waiting")
+	captureLiveFrame(t, tt, "retry-01-waiting")
 	busy, ok := tt.AccessByRole(ui.RoleButton, retryLabel)
 	if !ok || !busy.Busy || !busy.Disabled || busy.Bounds != retry.Bounds {
 		t.Fatalf("Retry did not spin in place: before=%+v after=%+v", retry, busy)
@@ -994,7 +994,7 @@ func checkHistorySendCancellation(t *testing.T, ctx context.Context, socket, his
 	finishedOriginal.Targets[1].Progress = &engineapi.TransferProgress{BytesSent: 100, TotalBytes: 100}
 	progress := []engine.Operation{retryOp, finishedOriginal}
 	showOperations(progress)
-	captureHistoryRetryFrame(t, tt, "retry-02-delivery-progress")
+	captureLiveFrame(t, tt, "retry-02-delivery-progress")
 	if _, ok := tt.Find("42%"); !ok {
 		t.Fatal("Retry did not hand off to the existing progress row")
 	}
@@ -1126,7 +1126,7 @@ func checkHistoryResend(ctx context.Context, t *testing.T, desktop *Desktop, cli
 	if after, ok := tt.AccessByRole(ui.RoleMenuButton, "发送到…"); !ok || after.Bounds != dock.Bounds || after.Disabled {
 		t.Fatalf("Successful Retry changed Send To: before=%+v after=%+v", dock, after)
 	}
-	captureHistoryRetryFrame(t, tt, "retry-03-delivered")
+	captureLiveFrame(t, tt, "retry-03-delivered")
 	if err := tt.Click("发送到…"); err != nil {
 		t.Fatal(err)
 	}
@@ -1136,7 +1136,7 @@ func checkHistoryResend(ctx context.Context, t *testing.T, desktop *Desktop, cli
 	}
 }
 
-func captureHistoryRetryFrame(t *testing.T, tt *ui.Tester, name string) {
+func captureLiveFrame(t *testing.T, tt *ui.Tester, name string) {
 	t.Helper()
 	out := os.Getenv("UNIC_DESKTOP_E2E_CASE_ARTIFACTS")
 	if out == "" {

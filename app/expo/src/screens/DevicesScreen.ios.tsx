@@ -114,6 +114,7 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
                 });
               }}
               onOpenScanJoin={() => void handleScanJoin()}
+              onOpenAddDevice={flow.openAddDevice}
               onOpenCodeSheet={(initialTab) => flow.openCodeSheet(initialTab)}
               onReviewPending={(device) =>
                 usePairingUIStore.getState().openManualApproval(device.id)
@@ -152,12 +153,21 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
           codeError={flow.codeError}
           pairingCode={flow.pairingCode}
           countdown={flow.countdown}
+          localTempLabel={flow.localTempLabel}
+          nearbyCountdown={flow.nearbyCountdown}
+          nearbyPeers={flow.nearbyPeers}
+          nearbyStatus={flow.nearbyStatus}
+          cancelledPeerName={flow.cancelledPeerName}
           ticket={flow.ticket}
           exportingTicket={flow.exportingTicket}
           verifyDevice={flow.verifyDevice}
           approvedPeerName={flow.approvedPeer?.name ?? ''}
           handshakeStageIndex={flow.handshakeStageIndex}
           onSelectTab={flow.selectTab}
+          onConnectNearby={flow.connectNearbyPeer}
+          onRefreshNearby={flow.refreshNearby}
+          onGrantNearbyPermission={flow.grantNearbyPermission}
+          onBackToNearby={flow.backToNearby}
           onSubmitInput={flow.submitInput}
           onSwitchToScan={() => {
             flow.close();

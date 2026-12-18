@@ -114,3 +114,59 @@ func TestLANPeerProofEndToEnd(t *testing.T) {
 		t.Fatal("unexpected accept or timeout")
 	}
 }
+
+// TestLANRecognitionReplayEndToEnd replays the same padded offer inside a
+// second real TLS connection. Only the first exchange may obtain a reply.
+func TestLANRecognitionReplayEndToEnd(t *testing.T) {
+	if os.Getenv("UNIC_LAN_E2E") != "1" {
+		t.Skip("requires private LAN")
+	}
+	newPeer := func(seed byte) *PeerEndpoint {
+		id, err := identity.FromSeed(bytes.Repeat([]byte{seed}, 32))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ep, err := NewPeerEndpoint(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = ep.Close() })
+		return ep
+	}
+	a, b := newPeer(5), newPeer(6)
+	grant := Relationship{Public: a.local.Public(), Secret: RecognitionSecret(bytes.Repeat([]byte{7}, 32))}
+	access := PeerAccess{Recognize: []Relationship{grant}}
+	b.Serve(func() PeerAccess { return access }, func(*PeerConn) { t.Error("offer alone authenticated") })
+	offer := make([]byte, MaxRelationships*32)
+	for pass := range 2 {
+		conn, _ := a.ep.dial(t.Context(), b.Addrs(), a.ep.socket.tlsConfig(peerProtocol, false, func([32]byte) bool { return true }))
+		if conn == nil {
+			t.Fatal("missing TLS connection")
+		}
+		_ = conn.SetDeadline(time.Now().Add(2 * DialTimeout))
+		i, r, err := exchangeHello(conn, a.local.Public(), access, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !isZeroKey(i[35:]) || !isZeroKey(r[35:]) {
+			t.Fatal("stable identity in anonymous recognition")
+		}
+		if pass == 0 {
+			state := conn.(*controlConn).ConnectionState()
+			exporter, e := state.ExportKeyingMaterial("EXPORTER-unic-lan-identity-v1", nil, 32)
+			if e != nil {
+				t.Fatal(e)
+			}
+			copy(offer, grant.tag('I', i, r, exporter))
+		}
+		if _, err = conn.Write(offer); err != nil {
+			t.Fatal("offer write")
+		}
+		var response [32]byte
+		n, err := io.ReadFull(conn, response[:])
+		_ = conn.Close()
+		if pass == 0 && err != nil || pass == 1 && n != 0 {
+			t.Fatal("unexpected recognition response")
+		}
+	}
+}

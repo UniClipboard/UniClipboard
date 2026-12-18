@@ -277,6 +277,7 @@ type viewState struct {
 	inviteCode, inviteMode, connectInput, renameValue, deviceNote                       string
 	compatPopoverDeviceID                                                               string
 	pairingQR                                                                           pairingQRCache
+	nearby                                                                              nearbyPairingState
 	renaming, deviceDetailOpen, restartPending                                          bool
 }
 
@@ -294,6 +295,10 @@ type workspaceLayout struct {
 }
 
 func (d *viewState) publishViewState() {
+	if d.page != "devices" && d.deviceTask == "nearby" {
+		d.stopNearby()
+		d.deviceTask = ""
+	}
 	if d.workspaceLayout != nil {
 		d.workspaceLayout.Set(workspaceLayout{d.page, d.compact, d.ultraNarrow})
 	}

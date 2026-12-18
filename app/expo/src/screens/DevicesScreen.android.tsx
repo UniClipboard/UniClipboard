@@ -219,6 +219,7 @@ function DevicesOverviewHero({
   pairingCodeCountdown,
   onReviewPending,
   onOpenScan,
+  onOpenAddDevice,
   onOpenCodeSheet,
 }: {
   pendingCount: number;
@@ -228,7 +229,8 @@ function DevicesOverviewHero({
   pairingCodeCountdown: string;
   onReviewPending: () => void;
   onOpenScan?: () => void;
-  onOpenCodeSheet: (tab: 'enter' | 'show') => void;
+  onOpenAddDevice: () => void;
+  onOpenCodeSheet: (tab: 'nearby' | 'enter' | 'show') => void;
 }) {
   const { t } = useTranslation();
   const pair = (key: string, values?: Record<string, string | number>) =>
@@ -360,31 +362,31 @@ function DevicesOverviewHero({
 
         <Spacer modifiers={[heightModifier(16)]} />
         <Row verticalAlignment="center" modifiers={[fillMaxWidth()]}>
+          <Box modifiers={[weight(1)]}>
+            <Button
+              modifiers={[fillMaxWidth(), testID('devices-join')]}
+              onClick={onOpenAddDevice}
+            >
+              <Icon source={ICONS.add} size={18} tint={colors.onPrimary} />
+              <Spacer modifiers={[widthModifier(6)]} />
+              <ComposeText maxLines={1}>{pair('addDeviceTitle')}</ComposeText>
+            </Button>
+          </Box>
           {onOpenScan && (
             <>
+              <Spacer modifiers={[widthModifier(10)]} />
               <Box modifiers={[weight(1)]}>
-                <Button
+                <FilledTonalButton
                   modifiers={[fillMaxWidth(), testID('devices-scan')]}
                   onClick={onOpenScan}
                 >
-                  <Icon source={ICONS.qr} size={18} tint={colors.onPrimary} />
+                  <Icon source={ICONS.qr} size={18} tint={colors.onSecondaryContainer} />
                   <Spacer modifiers={[widthModifier(6)]} />
                   <ComposeText maxLines={1}>{pair('scanShort')}</ComposeText>
-                </Button>
+                </FilledTonalButton>
               </Box>
-              <Spacer modifiers={[widthModifier(10)]} />
             </>
           )}
-          <Box modifiers={[weight(1)]}>
-            <FilledTonalButton
-              modifiers={[fillMaxWidth(), testID('devices-join')]}
-              onClick={() => onOpenCodeSheet('enter')}
-            >
-              <Icon source={ICONS.join} size={18} tint={colors.onSecondaryContainer} />
-              <Spacer modifiers={[widthModifier(6)]} />
-              <ComposeText maxLines={1}>{pair('codeShort')}</ComposeText>
-            </FilledTonalButton>
-          </Box>
         </Row>
       </Column>
     </Surface>
@@ -510,6 +512,7 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
               }
             }}
             onOpenScan={isFdroidBuild ? undefined : () => setScanOpen(true)}
+            onOpenAddDevice={flow.openAddDevice}
             onOpenCodeSheet={(tab) => flow.openCodeSheet(tab)}
           />
 
@@ -608,12 +611,21 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
         codeError={flow.codeError}
         pairingCode={flow.pairingCode}
         countdown={flow.countdown}
+        localTempLabel={flow.localTempLabel}
+        nearbyCountdown={flow.nearbyCountdown}
+        nearbyPeers={flow.nearbyPeers}
+        nearbyStatus={flow.nearbyStatus}
+        cancelledPeerName={flow.cancelledPeerName}
         ticket={flow.ticket}
         exportingTicket={flow.exportingTicket}
         verifyDevice={flow.verifyDevice}
         approvedPeerName={flow.approvedPeer?.name ?? ''}
         handshakeStageIndex={flow.handshakeStageIndex}
         onSelectTab={flow.selectTab}
+        onConnectNearby={flow.connectNearbyPeer}
+        onRefreshNearby={flow.refreshNearby}
+        onGrantNearbyPermission={flow.grantNearbyPermission}
+        onBackToNearby={flow.backToNearby}
         onSubmitInput={flow.submitInput}
         onSwitchToScan={isFdroidBuild ? undefined : () => {
           flow.close();

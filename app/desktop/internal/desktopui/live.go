@@ -165,6 +165,13 @@ func (d *viewState) trailingToolbar() func() {
 
 func (s *Desktop) Close() {
 	s.d.live.cancel()
+	s.d.stopNearby()
+	if done := s.d.nearby.previous; done != nil {
+		select {
+		case <-done:
+		case <-time.After(4 * time.Second):
+		}
+	}
 	if closeClipboard := s.d.live.closeClipboardFallback; closeClipboard != nil {
 		closeClipboard()
 	}

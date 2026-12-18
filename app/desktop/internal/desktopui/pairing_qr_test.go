@@ -112,6 +112,12 @@ func TestPairingSheetQRCodeAndTicketModes(t *testing.T) {
 			}
 			tt.Advance(350 * time.Millisecond)
 
+			// Navigate from primary Nearby Devices view to Show Pairing Code sub-view.
+			if err := tt.Click("显示本机配对码"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Advance(350 * time.Millisecond)
+
 			// 1. Default 6-digit code mode displays a scannable QR code for the active pairing code.
 			waitFixtureView(t, tt, func() bool { return d.pairingQR.bitmap != nil })
 			qrNode, ok := tt.AccessByRole(ui.RoleImage, "配对二维码")
@@ -179,17 +185,28 @@ func TestPairingSheetQRCodeAndTicketModes(t *testing.T) {
 				t.Fatalf("returning to code mode retained stale payload %q, want %q", d.pairingQR.payload, d.inviteCode)
 			}
 
-			// 5. Switching to the connect tab clears the cached QR bitmap and payload.
-			if err := tt.Click("输入配对码"); err != nil {
+			// 5. Returning to nearby and opening Connect clears the cached QR bitmap and payload.
+			if err := tt.Click("附近设备"); err != nil {
 				t.Fatal(err)
 			}
 			tt.Advance(350 * time.Millisecond)
 			if d.pairingQR.bitmap != nil || d.pairingQR.payload != "" {
-				t.Fatalf("switching to connect tab retained QR cache: %+v", d.pairingQR)
+				t.Fatalf("returning to nearby retained QR cache: %+v", d.pairingQR)
+			}
+			if err := tt.Click("输入对方配对码"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Advance(350 * time.Millisecond)
+			if d.pairingQR.bitmap != nil || d.pairingQR.payload != "" {
+				t.Fatalf("switching to connect retained QR cache: %+v", d.pairingQR)
 			}
 
 			// 6. Re-entering invite and closing via Escape clears the cached QR bitmap and payload.
-			if err := tt.Click("出示配对码"); err != nil {
+			if err := tt.Click("附近设备"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Advance(350 * time.Millisecond)
+			if err := tt.Click("显示本机配对码"); err != nil {
 				t.Fatal(err)
 			}
 			tt.Advance(350 * time.Millisecond)

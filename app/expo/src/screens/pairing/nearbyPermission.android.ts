@@ -1,0 +1,10 @@
+import { PermissionsAndroid, Platform, type Permission } from 'react-native';
+
+export async function allowNearby() {
+  if (Number(Platform.Version) < 34) return null;
+  if (Number(Platform.Version) < 37) return true;
+  // RN 0.86 does not yet include this API 37 permission in its string union.
+  const permission = 'android.permission.ACCESS_LOCAL_NETWORK' as Permission;
+  if (await PermissionsAndroid.check(permission)) return true;
+  return (await PermissionsAndroid.request(permission)) === PermissionsAndroid.RESULTS.GRANTED;
+}

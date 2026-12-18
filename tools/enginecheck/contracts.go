@@ -102,12 +102,20 @@ func checkSDK(old *packages.Package, current, previous, contract *types.Package)
 	if decision := contract.Scope().Lookup("LANDecision"); decision != nil {
 		projectControl(baseline, current, "DecideLAN", decision.Type())
 	}
+	request, state := contract.Scope().Lookup("NearbyRequest"), contract.Scope().Lookup("NearbyState")
+	if request != nil && state != nil {
+		projectResult(baseline, current, "Nearby", state.Type(), request.Type())
+	}
 	checkCompatibility(baseline, current)
 }
 
 // Project the exact approved Engine control signature on its first
 // addition. Existing signatures, removals and all other additions still go through apidiff.
 func projectControl(old, current *types.Package, name string, arguments ...types.Type) {
+	projectResult(old, current, name, nil, arguments...)
+}
+
+func projectResult(old, current *types.Package, name string, result types.Type, arguments ...types.Type) {
 	before, after := old.Scope().Lookup("Engine"), current.Scope().Lookup("Engine")
 	if before == nil || after == nil {
 		return
@@ -132,9 +140,14 @@ func projectControl(old, current *types.Package, name string, arguments ...types
 	for _, arg := range arguments {
 		params = append(params, param(arg))
 	}
+	var results []*types.Var
+	if result != nil {
+		results = append(results, param(result))
+	}
+	results = append(results, param(types.Universe.Lookup("error").Type()))
 	sig := types.NewSignatureType(param(types.NewPointer(engine)), nil, nil,
 		types.NewTuple(params...),
-		types.NewTuple(param(types.Universe.Lookup("error").Type())), false)
+		types.NewTuple(results...), false)
 	engine.AddMethod(types.NewFunc(token.NoPos, old, name, sig))
 }
 
@@ -371,14 +384,22 @@ func checkAddedContract(sdk *types.Package, after types.Object, moved map[types.
 		}
 		return nil
 	}
-	if name == "LANDecision" && before == nil {
+	// Only the approved declarations may be added. Existing declarations
+	// continue to use the baseline compatibility checks.
+	shapes := map[string]string{
+		"LANDecision":   `struct{RequestID string "";Action string "";Approval ApproveDeviceRequest ""}`,
+		"NearbyRequest": `struct{Action string "json:\"action\"";Window string "json:\"window,omitempty\"";Handle string "json:\"handle,omitempty\""}`,
+		"NearbyPeer":    `struct{Handle string "json:\"handle\"";Instance string "json:\"instance\"";Label string "json:\"label\""}`,
+		"NearbyState":   `struct{Window string "json:\"window\"";Label string "json:\"label\"";ExpiresAtMS int64 "json:\"expires_at_ms\"";Status string "json:\"status\"";Peers []NearbyPeer "json:\"peers\"";PeerID string "json:\"peer_id,omitempty\""}`,
+	}
+	if shape, known := shapes[name]; known && before == nil {
 		t, ok := after.(*types.TypeName)
 		if !ok || t.IsAlias() {
-			log.Fatal("invalid LANDecision")
+			log.Fatalf("invalid %s", name)
 		}
 		n, ok := t.Type().(*types.Named)
-		if !ok || n.NumMethods() != 0 || n.TypeParams().Len() != 0 || dataShape(n.Underlying()) != `struct{RequestID string "";Action string "";Approval ApproveDeviceRequest ""}` {
-			log.Fatal("unexpected public contract: LANDecision")
+		if !ok || n.NumMethods() != 0 || n.TypeParams().Len() != 0 || dataShape(n.Underlying()) != shape {
+			log.Fatalf("unexpected public contract: %s", name)
 		}
 		return nil
 	}

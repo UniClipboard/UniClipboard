@@ -408,6 +408,23 @@ membership, size limits, checksums and live-snapshot semantics follow section 12
 Desktop diagnostic export and the CLI command call the same internal Go implementation. Both can export retained logs before CLI initialization and while a migration receipt is pending.
 
 
+## Nearby pairing
+
+`POST /v1/nearby` accepts one JSON object (up to 4 KiB). The service forwards the Engine `NearbyRequest` and returns `NearbyState` on success. Unknown fields, unsupported actions and invalid field combinations return HTTP 400.
+
+| Action | Required fields besides `action` | Effect |
+|---|---|---|
+| `open` | None | Replace the current foreground window. Return its opaque `window` immediately. The initial `label` may be empty. |
+| `status` | `window` | Read the current snapshot without extending the 120-second lifetime. |
+| `select` | `window`, `handle` | Start identity verification for one live observation from this window. |
+| `close` | `window` | Stop discovery and unfinished pairing. Established connections survive. |
+
+The snapshot contains `window`, `label`, `expires_at_ms` (Unix milliseconds), `status`, `peers` and optional `peer_id`. Each observation contains `handle`, `instance` and `label`. Only the handle selects an observation. Never treat a temporary label as a pairing code, an identity or an authorization.
+
+Poll only while the sheet is active in `scanning`, `ready`, `duplicate`, `connecting` or `review`. Enable selection only in `ready`. Either device can initiate. In `review`, match `peer_id` to the pending device ID carrying a nonempty `lan_request_id`. Follow the scoped LAN approval flow below on each device. Wait for the matching snapshot if it has not arrived yet. Only `connected` confirms success. Stop polling on `connected`, `failed`, `denied`, `expired` or `closed`.
+
+Close the window on exit or before an explicit refresh. Discard late responses from previous windows. Never reopen automatically on expiry.
+
 ## Scoped LAN requests
 
 A pending peer may carry `lan_request_id`, `lan_request_expires_ms`, `lan_request_sent` and `trusted`. Keep the request attached to the existing device. A trusted key on this proven connection needs no new fingerprint comparison. A pending identity still requires the full matching fingerprint.

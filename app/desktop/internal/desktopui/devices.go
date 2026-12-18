@@ -540,7 +540,11 @@ func (d *viewState) openPairingSheet(forDeviceID, preferredChannel string) {
 	}
 
 	d.deviceTaskForID = forDeviceID
-	d.setDeviceTask("invite")
+	if forDeviceID != "" {
+		d.setDeviceTask("invite")
+		return
+	}
+	d.setDeviceTask("nearby")
 }
 
 func (d *viewState) setDeviceTask(task string) {
@@ -552,6 +556,9 @@ func (d *viewState) setDeviceTask(task string) {
 		d.clearPairingQR()
 	}
 
+	if task != "nearby" {
+		d.stopNearby()
+	}
 	if d.deviceTask == "invite" && task != "invite" {
 		d.cancelLiveInvitation()
 	}
@@ -559,8 +566,12 @@ func (d *viewState) setDeviceTask(task string) {
 		d.deviceTaskForID = ""
 		d.live.taskKnownPending = nil
 		d.live.join = nil
+		d.nearby.outcome = ""
 	}
 	d.deviceTask, d.fieldError, d.deviceNote = task, "", ""
+	if task == "nearby" {
+		d.startNearby()
+	}
 	if task == "invite" {
 		d.inviteMode = "code"
 		d.live.codeAttempted, d.live.ticketAttempted = false, false
@@ -574,6 +585,17 @@ func (d *viewState) setDeviceTask(task string) {
 // matchingInlinePending returns a pending request that belongs to the active pairing
 // sheet session, ignoring unrelated pre-existing pending requests captured before opening.
 func (d *viewState) matchingInlinePending() *pendingDevice {
+	if d.deviceTask == "nearby" {
+		id := d.nearby.peerID
+		if d.nearby.status == "review" && id != "" && d.live.pending[id].LANRequestID != "" {
+			for i := range d.pending {
+				if d.pending[i].id == id {
+					return &d.pending[i]
+				}
+			}
+		}
+		return nil
+	}
 	if d.deviceTask != "invite" && d.deviceTask != "wait" {
 		return nil
 	}
@@ -611,8 +633,7 @@ func (d *viewState) matchingInlinePending() *pendingDevice {
 func (d *viewState) openPendingDevice(id string) {
 	d.setWorkspace("devices")
 	d.nav.Value = "all"
-	d.deviceTask = ""
-	d.deviceTaskForID = ""
+	d.setDeviceTask("")
 	if slices.ContainsFunc(d.pending, func(p pendingDevice) bool { return p.id == id }) {
 		d.selectDeviceDetail("pending:" + id)
 		return
@@ -2122,18 +2143,14 @@ func (d *viewState) deviceTaskSheet(k desktopkit.Kit) {
 		return d.deviceTask != ""
 	}, func(show, _ bool) { open.Set(show) })
 
-	header := func() {
-		ui.Spacer()
-		ui.ButtonBase().Key("close-modal").Label(d.tr("关闭")).Tooltip(d.tr("关闭")).
-			Style(style.Width(28), style.Height(28), style.Radius(8), style.Justify(style.Center), style.Align(style.Center),
-				style.TextColor(k.Color("foreground-icon-secondary")),
-				style.Hover(style.Background(k.Color("background-secondary-hover")), style.TextColor(k.Color("foreground-icon-primary")))).
-			FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(2).
-			Children(func() { k.Icon(desktopkit.IconDismiss, 15).AccessHidden(true) }).
-			OnClick(func() { open.Set(false) })
-	}
 	k.Sheet(desktopkit.SheetProps{
-		Variant: desktopkit.SheetCompact, Open: open, Title: d.tr("添加设备"), Header: header,
+		Variant: desktopkit.SheetCompact,
+		Width: func() float32 {
+			d.viewRevision().Get()
+			return d.pairingModalWidth()
+		},
+		Open:   open,
+		Header: func() { d.deviceTaskSheetHeader(k, open) },
 		OnClosed: func() {
 			if d.deviceTask != "" {
 				d.setDeviceTask("")
@@ -2149,6 +2166,31 @@ func (d *viewState) deviceTaskSheet(k desktopkit.Kit) {
 }
 
 func (d *viewState) pairingSheetBody(k desktopkit.Kit) {
+	// Case 0: Compact outcome dialog (connecting / ok / deny / expired).
+	if d.pairingModalIsCompactOutcome() {
+		d.clearPairingQR()
+		d.pairingOutcomeView(k)
+		return
+	}
+
+	// Case 1: Precise inline approval (Live or Nearby LAN approval).
+	if inline := d.matchingInlinePending(); inline != nil {
+		d.clearPairingQR()
+		d.approvalTask(k, *inline)
+		return
+	}
+
+	// Case 2: Primary Nearby LAN Discovery view (works without any peer plugin).
+	if d.deviceTask == "nearby" {
+		d.clearPairingQR()
+		if d.nearby.status == "review" {
+			k.Text(d.tr("正在建立安全连接…"), footnote)
+			return
+		}
+		d.pairingNearbyView(k)
+		return
+	}
+
 	avail := d.runningPairingChannels()
 	busy := d.live.showBusy()
 	var targetDev *device
@@ -2156,7 +2198,7 @@ func (d *viewState) pairingSheetBody(k desktopkit.Kit) {
 		targetDev = d.deviceByID(d.deviceTaskForID)
 	}
 
-	// Case 0: Zero running pairing channels
+	// Case 3: Cross-network invite/connect requires a running pairing channel.
 	if len(avail) == 0 {
 		desc := d.tr("请先在「设置 → 插件」中启用支持设备配对的同步渠道并重启桌面端。")
 		if d.restartPending {
@@ -2176,13 +2218,6 @@ func (d *viewState) pairingSheetBody(k desktopkit.Kit) {
 		return
 	}
 
-	// Case 1: Precise inline approval (Live)
-	if inline := d.matchingInlinePending(); inline != nil {
-		d.clearPairingQR()
-		d.approvalTask(k, *inline)
-		return
-	}
-
 	activeCh := d.activePairingChannel()
 	showSelector := len(avail) >= 2 || targetDev != nil
 
@@ -2196,7 +2231,7 @@ func (d *viewState) pairingSheetBody(k desktopkit.Kit) {
 			})
 		}
 
-		if d.deviceTask == "invite" || d.deviceTask == "connect" {
+		if d.deviceTaskForID != "" && (d.deviceTask == "invite" || d.deviceTask == "connect") {
 			initial := d.deviceTask
 			tab := ui.NewSignal(initial)
 			k.SegmentedControl(desktopkit.SegmentedControlProps{
@@ -2406,13 +2441,21 @@ func (d *viewState) pairingConnectForm(k desktopkit.Kit, busy, showSelector bool
 		},
 		OnSubmit: submit,
 	})
-	field.Input.Invalid(func() bool { return fieldError.Get() != "" })
+	field.Input.Invalid(func() bool { return fieldError.Get() != "" || isTempLabelInput(input.Get()) })
 	ui.Text(func() string {
+		if isTempLabelInput(input.Get()) {
+			return d.tr("这是 4 位临时标识，不能作为配对码输入。请返回「附近的设备」直接点击连接。")
+		}
 		if kind := connectKind(input.Get()); kind != "" {
 			return d.tr("识别为：") + d.tr(kind)
 		}
 		return d.tr("支持 6 位配对码（NNN-NNN）或以 unic-pair: 开头的完整票据。")
-	}).Style(style.FontSize(11), style.TextColor(k.Color("text-secondary")))
+	}).Style(style.FontSize(11), style.TextColor(func() style.Color {
+		if isTempLabelInput(input.Get()) {
+			return k.Color("text-error-primary")
+		}
+		return k.Color("text-secondary")
+	}))
 	ui.Show(func() bool { return fieldError.Get() != "" }, func() {
 		errorText := ui.Text(func() string { return d.tr(fieldError.Get()) }).Role(ui.RoleAlert).
 			Style(style.FontSize(11), style.TextColor(k.Color("text-error-primary")))
@@ -2431,7 +2474,7 @@ func (d *viewState) approvalTask(k desktopkit.Kit, p pendingDevice) {
 	busy := d.live.showBusy()
 	existing := d.isExistingPendingDevice(p.id)
 	ui.Column().Key("live-approval").Style(style.Gap(14)).Children(func() {
-		if d.lanApproval(k, p) {
+		if d.lanApprovalWith(k, p, true) {
 			return
 		}
 		bg, edge := deviceAccentSurface(k)
@@ -2704,6 +2747,10 @@ func (d *viewState) lanApprovalReview(k desktopkit.Kit, p pendingDevice, snapsho
 // Capture the displayed request in every callback. A refreshed row must
 // never substitute a newer request or a new binding revision on click.
 func (d *viewState) lanApproval(k desktopkit.Kit, p pendingDevice) bool {
+	return d.lanApprovalWith(k, p, false)
+}
+
+func (d *viewState) lanApprovalWith(k desktopkit.Kit, p pendingDevice, inModal bool) bool {
 	if d.live == nil {
 		return false
 	}
@@ -2713,13 +2760,30 @@ func (d *viewState) lanApproval(k desktopkit.Kit, p pendingDevice) bool {
 	}
 	busy := d.live.showBusy()
 	both := snapshot.HasTailcatPath(engineapi.BindingPending)
+	session := d.nearby.session
+	if inModal && session != nil && p.name == "" {
+		p.name = d.nearby.outcomePeer
+		if p.name == "" {
+			p.name = d.tr("对方设备")
+		}
+	}
 	submit := func(a api.Approval, notice string) {
+		if d.live.busy || (inModal && session != d.nearby.session) || d.live.pending[p.id].LANRequestID != snapshot.LANRequestID {
+			return
+		}
 		defer d.publishView()
 		client := d.live.client
+		route := d.lanScopeSummary(d.lanSelectedScope(snapshot.LANRequestID, both))
 		d.mutateWithinOnSuccess(func(ctx context.Context) error {
 			_, err := client.Approve(ctx, p.id, a)
 			return err
 		}, notice, 15*time.Second, func() {
+			if inModal && session != nil {
+				if d.nearby.session == session {
+					d.applyNearbyDecision(p, a, route)
+				}
+				return
+			}
 			d.toastSuccess(notice, desktopkit.ToastOptions{ID: toastIDLiveMessage})
 		})
 	}
@@ -2729,6 +2793,10 @@ func (d *viewState) lanApproval(k desktopkit.Kit, p pendingDevice) bool {
 	}
 	if snapshot.Trusted && !both {
 		d.lanApprovalTrustedInline(k, p, snapshot, busy, submit)
+		return true
+	}
+	if inModal {
+		d.lanApprovalModalReview(k, p, snapshot, both, busy, submit)
 		return true
 	}
 	d.lanApprovalReview(k, p, snapshot, both, busy, submit)

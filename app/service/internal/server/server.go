@@ -324,6 +324,22 @@ func Handler(b api.Backend, cfg *config.Manager) http.Handler {
 		reply(w, 200, out)
 	})
 
+	mux.HandleFunc("POST /v1/nearby", func(w http.ResponseWriter, r *http.Request) {
+		var req engineapi.NearbyRequest
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10))
+		dec.DisallowUnknownFields()
+		if dec.Decode(&req) != nil || dec.Decode(new(any)) != io.EOF || !validNearbyRequest(req) {
+			fail(w, 400, &api.Error{Status: 400, Reason: "invalid_argument", Message: "invalid nearby request"})
+			return
+		}
+		state, err := b.Nearby(r.Context(), req)
+		if err != nil {
+			fail(w, 400, err)
+			return
+		}
+		reply(w, 200, state)
+	})
+
 	mux.HandleFunc("GET /v1/pending", func(w http.ResponseWriter, r *http.Request) {
 		ps, err := b.Pending(r.Context())
 		if err != nil {
@@ -850,4 +866,17 @@ func pairingBackendID(r *http.Request) (string, error) {
 		return "", &api.Error{Reason: "invalid_argument", Message: "invalid backend selection"}
 	}
 	return body.Backend, nil
+}
+
+func validNearbyRequest(req engineapi.NearbyRequest) bool {
+	switch req.Action {
+	case "open":
+		return req.Window == "" && req.Handle == ""
+	case "status", "close":
+		return req.Window != "" && req.Handle == ""
+	case "select":
+		return req.Window != "" && req.Handle != ""
+	default:
+		return false
+	}
 }

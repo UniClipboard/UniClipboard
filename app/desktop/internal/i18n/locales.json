@@ -19892,5 +19892,313 @@
     "pt-BR": "Cloud",
     "ru": "Cloud",
     "de": "Cloud"
+  },
+  "核对身份": {
+    "en": "Verify Identity",
+    "ja": "本人確認",
+    "pt-BR": "Verificar identidade",
+    "ru": "Проверка устройства",
+    "de": "Identität bestätigen"
+  },
+  "显示本机配对码": {
+    "en": "Show Pairing Code",
+    "ja": "このデバイスのペアリングコードを表示",
+    "pt-BR": "Mostrar código deste dispositivo",
+    "ru": "Показать код этого устройства",
+    "de": "Kopplungscode anzeigen"
+  },
+  "输入对方配对码": {
+    "en": "Enter Pairing Code",
+    "ja": "相手のペアリングコードを入力",
+    "pt-BR": "Inserir código do outro dispositivo",
+    "ru": "Ввести код другого устройства",
+    "de": "Kopplungscode eingeben"
+  },
+  "附近配对不可用": {
+    "en": "Nearby pairing unavailable",
+    "ja": "近くのデバイスとペアリングできません",
+    "pt-BR": "Pareamento por proximidade indisponível",
+    "ru": "Сопряжение поблизости недоступно",
+    "de": "Kopplung in der Nähe nicht verfügbar"
+  },
+  "请检查局域网连接和本地网络权限。": {
+    "en": "Check your network connection and local network permissions.",
+    "ja": "ネットワーク接続とローカルネットワークのアクセス権を確認してください。",
+    "pt-BR": "Verifique a conexão e as permissões de rede local.",
+    "ru": "Проверьте подключение и разрешение на доступ к локальной сети.",
+    "de": "Prüfe die Verbindung und die Zugriffsrechte für das lokale Netzwerk."
+  },
+  "附近设备": {
+    "en": "Nearby",
+    "ja": "近くのデバイス",
+    "pt-BR": "Por perto",
+    "ru": "Рядом",
+    "de": "In der Nähe"
+  },
+  "附近的设备": {
+    "en": "Nearby Devices",
+    "ja": "近くのデバイス",
+    "pt-BR": "Dispositivos por perto",
+    "ru": "Устройства рядом",
+    "de": "Geräte in der Nähe"
+  },
+  "搜索中": {
+    "en": "Searching",
+    "ja": "検索中",
+    "pt-BR": "Procurando",
+    "ru": "Поиск",
+    "de": "Suche läuft"
+  },
+  "同一局域网": {
+    "en": "Same local network",
+    "ja": "同じローカルネットワーク",
+    "pt-BR": "Mesma rede local",
+    "ru": "Та же локальная сеть",
+    "de": "Selbes lokales Netzwerk"
+  },
+  "在另一台设备上也打开「添加设备」": {
+    "en": "Open “Add Device” on your other device as well",
+    "ja": "もう一方のデバイスでも「デバイスを追加」を開いてください",
+    "pt-BR": "Abra “Adicionar dispositivo” no outro aparelho também",
+    "ru": "Откройте «Добавить устройство» и на другом устройстве",
+    "de": "Öffne „Gerät hinzufügen“ auch auf dem anderen Gerät"
+  },
+  "正在查找附近的设备…": {
+    "en": "Looking for nearby devices…",
+    "ja": "近くのデバイスを検索中…",
+    "pt-BR": "Procurando dispositivos por perto…",
+    "ru": "Поиск устройств рядом…",
+    "de": "Suche nach Geräten in der Nähe…"
+  },
+  "请在另一台设备上也打开「添加设备」，并保持同一局域网。": {
+    "en": "Open “Add Device” on the other device on the same local network.",
+    "ja": "同じローカルネットワーク上のもう一方のデバイスでも「デバイスを追加」を開いてください。",
+    "pt-BR": "Abra “Adicionar dispositivo” no outro aparelho na mesma rede local.",
+    "ru": "Откройте «Добавить устройство» на другом устройстве в той же локальной сети.",
+    "de": "Öffne „Gerät hinzufügen“ auf dem anderen Gerät im selben lokalen Netzwerk."
+  },
+  "未开启本地网络权限": {
+    "en": "Local Network Access Off",
+    "ja": "ローカルネットワークへのアクセスが無効です",
+    "pt-BR": "Acesso à rede local desativado",
+    "ru": "Нет доступа к локальной сети",
+    "de": "Lokaler Netzwerkzugriff deaktiviert"
+  },
+  "开启后可直接发现同一局域网中的设备，也可以改用下方配对码连接。": {
+    "en": "Allow Local Network access to discover nearby devices automatically, or use a pairing code below.",
+    "ja": "ローカルネットワークへのアクセスを許可すると近くのデバイスを自動検出できます。下のペアリングコードも使えます。",
+    "pt-BR": "Permita acesso à rede local para encontrar dispositivos automaticamente ou use o código abaixo.",
+    "ru": "Разрешите доступ к локальной сети для автоматического поиска или используйте код ниже.",
+    "de": "Erlaube den Zugriff auf das lokale Netzwerk zur automatischen Suche oder nutze unten einen Kopplungscode."
+  },
+  "开启本地网络权限": {
+    "en": "Allow Local Network",
+    "ja": "ローカルネットワークを許可",
+    "pt-BR": "Permitir rede local",
+    "ru": "Разрешить локальную сеть",
+    "de": "Lokales Netzwerk erlauben"
+  },
+  "标识重复 · 请刷新后重试": {
+    "en": "Duplicate label · Refresh and try again",
+    "ja": "一時番号が重複しています・更新してください",
+    "pt-BR": "Identificador duplicado · Atualize e tente novamente",
+    "ru": "Совпадение метки · Обновите и повторите",
+    "de": "Doppelte Kennung · Aktualisieren und erneut versuchen"
+  },
+  "本机临时标识": {
+    "en": "This Device’s Label",
+    "ja": "このデバイスの一時番号",
+    "pt-BR": "Identificador temporário",
+    "ru": "Временная метка",
+    "de": "Temporäre Kennung"
+  },
+  "刷新临时标识": {
+    "en": "Refresh Temporary Label",
+    "ja": "一時番号を更新",
+    "pt-BR": "Atualizar identificador temporário",
+    "ru": "Обновить временную метку",
+    "de": "Temporäre Kennung erneuern"
+  },
+  "开启本地网络权限后将自动生成临时标识。": {
+    "en": "A temporary label is generated automatically once Local Network access is enabled.",
+    "ja": "ローカルネットワークを許可すると一時番号が自動生成されます。",
+    "pt-BR": "Um identificador temporário será gerado automaticamente ao permitir a rede local.",
+    "ru": "Временная метка появится автоматически после включения доступа к локальной сети.",
+    "de": "Nach Freigabe des lokalen Netzwerks wird automatisch eine temporäre Kennung erstellt."
+  },
+  "在另一台设备上点选 %s 也可连接到本机": {
+    "en": "You can also select %s on the other device to connect here",
+    "ja": "もう一方のデバイスで %s を選んでも接続できます",
+    "pt-BR": "Você também pode tocar em %s no outro aparelho",
+    "ru": "Также можно выбрать %s на другом устройстве",
+    "de": "Du kannst auch %s auf dem anderen Gerät wählen"
+  },
+  "退出窗口失效": {
+    "en": "Expires on close",
+    "ja": "画面を閉じると無効",
+    "pt-BR": "Expira ao fechar",
+    "ru": "Сбросится при закрытии",
+    "de": "Gilt bis zum Schließen"
+  },
+  "附近出现重复临时标识，为防误连已暂停直接连接。": {
+    "en": "Duplicate nearby labels detected. Direct selection is paused to prevent connecting to the wrong device.",
+    "ja": "同じ一時番号が複数見つかりました。誤接続を防ぐため直接接続を一時停止しています。",
+    "pt-BR": "Identificadores duplicados detectados. A seleção direta foi pausada para evitar conexões incorretas.",
+    "ru": "Обнаружены одинаковые временные метки. Прямое подключение приостановлено во избежание ошибки.",
+    "de": "Doppelte temporäre Kennungen erkannt. Die Direktauswahl wurde pausiert, um Fehlverbindungen zu vermeiden."
+  },
+  "刷新标识": {
+    "en": "Refresh",
+    "ja": "番号を更新",
+    "pt-BR": "Atualizar",
+    "ru": "Обновить",
+    "de": "Erneuern"
+  },
+  "不在同一局域网？使用其他连接方式": {
+    "en": "Not on the same network? Other ways to connect",
+    "ja": "別のネットワークですか？その他の接続方法",
+    "pt-BR": "Em redes diferentes? Outras formas de conectar",
+    "ru": "В разных сетях? Другие способы подключения",
+    "de": "Nicht im selben Netzwerk? Weitere Verbindungsarten"
+  },
+  "手机扫码、6 位码或完整票据": {
+    "en": "QR code, 6-digit code, or full ticket",
+    "ja": "QR コード、6 桁コード、または完全チケット",
+    "pt-BR": "QR code, código de 6 dígitos ou tíquete completo",
+    "ru": "QR-код, 6-значный код или полный билет",
+    "de": "QR-Code, 6-stelliger Code oder vollständiges Ticket"
+  },
+  "输入 6 位码或粘贴完整票据": {
+    "en": "Enter a 6-digit code or paste a full ticket",
+    "ja": "6 桁コードを入力または完全チケットを貼り付け",
+    "pt-BR": "Digite o código de 6 dígitos ou cole o tíquete completo",
+    "ru": "Введите 6-значный код или вставьте полный билет",
+    "de": "6-stelligen Code eingeben oder vollständiges Ticket einfügen"
+  },
+  "这是 4 位临时标识，不能作为配对码输入。请返回「附近的设备」直接点击连接。": {
+    "en": "That’s a 4-digit temporary label, not a 6-digit pairing code. Go back to Nearby Devices and click Connect.",
+    "ja": "4 桁の一時番号はペアリングコードではありません。「近くのデバイス」に戻って接続してください。",
+    "pt-BR": "Este é um identificador temporário de 4 dígitos, não um código de 6 dígitos. Volte para Dispositivos por perto.",
+    "ru": "Это 4-значная временная метка, а не 6-значный код. Вернитесь к «Устройствам рядом» и нажмите «Подключить».",
+    "de": "Das ist eine 4-stellige temporäre Kennung, kein 6-stelliger Kopplungscode. Gehe zurück zu „Geräte in der Nähe“."
+  },
+  "对方设备": {
+    "en": "the other device",
+    "ja": "相手デバイス",
+    "pt-BR": "o outro dispositivo",
+    "ru": "другое устройство",
+    "de": "dem anderen Gerät"
+  },
+  "已连接 %s": {
+    "en": "Connected to %s",
+    "ja": "%s と接続しました",
+    "pt-BR": "Conectado a %s",
+    "ru": "Подключено к %s",
+    "de": "Mit %s verbunden"
+  },
+  "双方已确认身份。现在可以通过局域网互相发送内容。": {
+    "en": "Both devices verified each other. You can now send content both ways over the local network.",
+    "ja": "双方のデバイスで本人確認が完了しました。ローカルネットワーク経由でコンテンツを送受信できます。",
+    "pt-BR": "Os dois dispositivos confirmaram a identidade um do outro. Agora você pode enviar e receber conteúdo pela rede local.",
+    "ru": "Оба устройства подтвердили друг друга. Теперь можно обмениваться данными по локальной сети.",
+    "de": "Beide Geräte haben die Identität des jeweils anderen bestätigt. Sie können jetzt Inhalte über das lokale Netzwerk austauschen."
+  },
+  "继续添加设备": {
+    "en": "Add Another Device",
+    "ja": "別のデバイスを追加",
+    "pt-BR": "Adicionar outro dispositivo",
+    "ru": "Добавить ещё устройство",
+    "de": "Weiteres Gerät hinzufügen"
+  },
+  "配对窗口已超时": {
+    "en": "Pairing Window Expired",
+    "ja": "ペアリングの有効期限が切れました",
+    "pt-BR": "Tempo de pareamento esgotado",
+    "ru": "Время окна сопряжения истекло",
+    "de": "Kopplungsfenster abgelaufen"
+  },
+  "原临时标识已自动失效并停止被附近设备发现，刷新后将生成全新标识。": {
+    "en": "The previous temporary label has expired and is no longer visible nearby. Refresh to generate a new one.",
+    "ja": "以前の一時番号は無効になり、周囲から見えなくなりました。更新すると新しい番号が発行されます。",
+    "pt-BR": "O identificador anterior expirou e não está mais visível por perto. Atualize para gerar um novo.",
+    "ru": "Прежняя временная метка истекла и скрыта от устройств рядом. Обновите, чтобы создать новую.",
+    "de": "Die bisherige temporäre Kennung ist abgelaufen und nicht mehr sichtbar. Erneuere sie für eine neue Kennung."
+  },
+  "刷新并继续": {
+    "en": "Refresh & Continue",
+    "ja": "更新して続行",
+    "pt-BR": "Atualizar e continuar",
+    "ru": "Обновить и продолжить",
+    "de": "Erneuern und fortfahren"
+  },
+  "正在建立安全连接…": {
+    "en": "Establishing Secure Connection…",
+    "ja": "安全な接続を確立中…",
+    "pt-BR": "Estabelecendo conexão segura…",
+    "ru": "Установка защищённого соединения…",
+    "de": "Sichere Verbindung wird hergestellt…"
+  },
+  "正在交换加密身份凭证，稍后将提示核对指纹。": {
+    "en": "Exchanging encrypted identity proofs. Fingerprint verification will appear shortly.",
+    "ja": "暗号化された本人確認情報を交換しています。まもなくフィンガープリント確認が表示されます。",
+    "pt-BR": "Trocando provas criptografadas de identidade. A verificação de impressão digital aparecerá em breve.",
+    "ru": "Обмен зашифрованными данными проверки личности. Скоро появится сверка отпечатка.",
+    "de": "Verschlüsselte Identitätsnachweise werden ausgetauscht. Die Fingerabdruckprüfung folgt gleich."
+  },
+  "连接已取消": {
+    "en": "Connection Cancelled",
+    "ja": "接続をキャンセルしました",
+    "pt-BR": "Conexão cancelada",
+    "ru": "Подключение отменено",
+    "de": "Verbindung abgebrochen"
+  },
+  "未与 %s 建立关联，你的剪贴板与现有设备均不受影响。": {
+    "en": "No link was created with %s. Your clipboard and existing devices remain unchanged.",
+    "ja": "%s とは関連付けられていません。クリップボードや既存のデバイスに影響はありません。",
+    "pt-BR": "Nenhum vínculo foi criado com %s. Sua área de transferência e dispositivos existentes permanecem intactos.",
+    "ru": "Связь с %s не установлена. Буфер обмена и текущие устройства не затронуты.",
+    "de": "Es wurde keine Verbindung zu %s hergestellt. Zwischenablage und vorhandene Geräte bleiben unverändert."
+  },
+  "返回附近设备": {
+    "en": "Back to Nearby",
+    "ja": "近くのデバイスに戻る",
+    "pt-BR": "Voltar para Por perto",
+    "ru": "К устройствам рядом",
+    "de": "Zurück zu „In der Nähe“"
+  },
+  "请求与本机建立连接": {
+    "en": "Wants to connect with this device",
+    "ja": "このデバイスへの接続をリクエストしています",
+    "pt-BR": "Quer se conectar a este dispositivo",
+    "ru": "Запрашивает подключение к этому устройству",
+    "de": "Möchte sich mit diesem Gerät verbinden"
+  },
+  "扫码核验完整指纹": {
+    "en": "Scan QR to Verify Full Fingerprint",
+    "ja": "QR コードで完全なフィンガープリントを照合",
+    "pt-BR": "Escaneie para verificar a impressão completa",
+    "ru": "Отсканируйте для полной проверки отпечатка",
+    "de": "QR-Code für vollständigen Fingerabdruck scannen"
+  },
+  "核对完整身份指纹": {
+    "en": "Verify Full Identity Fingerprint",
+    "ja": "完全なフィンガープリントを確認",
+    "pt-BR": "Verificar impressão digital completa",
+    "ru": "Проверьте полный отпечаток",
+    "de": "Vollständigen Fingerabdruck prüfen"
+  },
+  "两台设备上的小猫一致吗？": {
+    "en": "Do both devices show the same cat?",
+    "ja": "両方の画面のネコは同じですか？",
+    "pt-BR": "Os dois aparelhos mostram o mesmo gato?",
+    "ru": "На обоих устройствах одинаковый кот?",
+    "de": "Zeigen beide Geräte dieselbe Katze?"
+  },
+  "请先核对两台设备上的指纹": {
+    "en": "Compare the fingerprints on both devices first.",
+    "ja": "両方のデバイスでフィンガープリントを照合してください。",
+    "pt-BR": "Primeiro, compare as impressões digitais nos dois dispositivos.",
+    "ru": "Сначала сравните отпечатки на обоих устройствах.",
+    "de": "Vergleichen Sie zuerst die Fingerabdrücke auf beiden Geräten."
   }
 }

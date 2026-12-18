@@ -95,6 +95,7 @@ type Transport struct {
 	connections
 	Bridge
 	endpoints endpointBridge
+	observers map[string]chan wire.LANEndpoint
 	peers     Peers
 	receiver  Receiver
 	admit     Admit
@@ -135,14 +136,21 @@ func (t *Transport) Stop(filesOnly bool) {
 	if !filesOnly {
 		t.stopListener()
 		clear(t.candidates)
-	} else {
-		for c := range t.conns {
-			if c.clipFiles {
-				c.close()
-			}
+		for peer := range t.observers {
+			t.retireObserver(peer)
 		}
+	} else {
+		t.stopFileClips()
 	}
 	t.files.cancel("", false)
+}
+
+func (t *connections) stopFileClips() {
+	for c := range t.conns {
+		if c.clipFiles {
+			c.close()
+		}
+	}
 }
 
 // A direction change can withdraw incoming file permission alone. Only
@@ -152,6 +160,7 @@ func (t *Transport) StopPeer(peer string, inboundOnly, revoked bool) {
 	defer t.mu.Unlock()
 	if revoked {
 		delete(t.candidates, peer)
+		t.retireObserver(peer)
 		if t.listener != nil {
 			delete(t.listener.pending, peer)
 		}

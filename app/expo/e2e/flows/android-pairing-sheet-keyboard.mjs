@@ -11,6 +11,8 @@ export default async function run(ctx) {
   await id("main-tab-Devices").tap();
   await expect(id("devices-join")).toBeVisible({ timeout: 15000 });
   await id("devices-join").tap();
+  await expect(id("devices-other-enter")).toBeVisible({ timeout: 15000 });
+  await id("devices-other-enter").tap();
   await expect(id("devices-join-input")).toBeVisible({ timeout: 10000 });
   await id("devices-join-input").tap();
   await id("devices-join-input").fill("12");

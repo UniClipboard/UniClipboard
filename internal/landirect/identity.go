@@ -6,12 +6,18 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
+	"errors"
 	"io"
 	"net"
+	"net/netip"
 	"time"
 
 	"github.com/uniclipboard/unic/internal/identity"
 )
+
+// ErrPeerProof distinguishes a failed identity exchange from an unavailable
+// listener. Neither failure authorizes pairing or content.
+var ErrPeerProof = errors.New("LAN peer proof failed")
 
 const peerProtocol = "unic-lan-identity/1"
 
@@ -19,24 +25,30 @@ const peerProtocol = "unic-lan-identity/1"
 // TLS authenticates the ephemeral keys. Neither caller receives a socket
 // before the Engine proof covers this exact TLS session and its certificates.
 type PeerEndpoint struct {
-	ep    *ControlEndpoint
-	local *identity.Identity
+	ep      *ControlEndpoint
+	local   *identity.Identity
+	release func() bool
 }
 
 // PeerAccess is a snapshot for one handshake. A dial specifies exactly one
 // expected trusted key or a bounded first-contact window. Never fall back.
 type PeerAccess struct {
+	Local     netip.Addr // optional address of the discovery interface
 	PairUntil time.Time
 	Trusted   [][]byte
+	Recognize []Relationship
 }
 
 // PeerConn proves identity only. No body is permitted before bilateral readiness.
 type PeerConn struct {
 	net.Conn
-	Key          []byte
-	Transcript   [32]byte
-	Expires      time.Time
-	FirstContact bool
+	Key            []byte
+	Transcript     [32]byte
+	Expires        time.Time
+	FirstContact   bool
+	recognized     *[32]byte
+	LocalListener  uint16
+	RemoteListener uint16
 }
 
 func NewPeerEndpoint(local *identity.Identity) (*PeerEndpoint, error) {
@@ -47,9 +59,40 @@ func NewPeerEndpoint(local *identity.Identity) (*PeerEndpoint, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &PeerEndpoint{ep, local}, nil
+	return &PeerEndpoint{ep: ep, local: local}, nil
 }
-func (e *PeerEndpoint) Close() error    { return e.ep.Close() }
+
+// NewPeerEndpointOn binds one eligible local IP. Retiring its permission or
+// interface generation closes even idle listeners and incomplete handshakes.
+func NewPeerEndpointOn(ctx context.Context, local *identity.Identity, ip netip.Addr) (*PeerEndpoint, error) {
+	if local == nil || ctx.Err() != nil || !ip.IsValid() {
+		return nil, ErrEndpointUnavailable
+	}
+	for _, a := range localLANAddresses() {
+		if a.prefix.Addr() != ip {
+			continue
+		}
+		ep, err := controlOn(peerProtocol, []lanAddress{a})
+		if err != nil {
+			return nil, err
+		}
+		p := &PeerEndpoint{ep: ep, local: local}
+		p.release = context.AfterFunc(ctx, func() { _ = ep.Close() })
+		if ctx.Err() != nil {
+			_ = p.Close()
+			return nil, ErrEndpointUnavailable
+		}
+		return p, nil
+	}
+	return nil, ErrEndpointUnavailable
+}
+
+func (e *PeerEndpoint) Close() error {
+	if e.release != nil {
+		e.release()
+	}
+	return e.ep.Close()
+}
 func (e *PeerEndpoint) Addrs() []string { return e.ep.Addrs() }
 
 func (e *PeerEndpoint) Serve(access func() PeerAccess, accept func(*PeerConn)) {
@@ -62,11 +105,19 @@ func (e *PeerEndpoint) Serve(access func() PeerAccess, accept func(*PeerConn)) {
 }
 
 func (e *PeerEndpoint) Dial(ctx context.Context, hints []string, access PeerAccess) (*PeerConn, error) {
-	if len(access.Trusted) > 1 || (len(access.Trusted) == 0 && !time.Now().Before(access.PairUntil)) {
+	if !access.canDial() {
 		return nil, ErrUnreachable
 	}
 	cfg := e.ep.socket.tlsConfig(peerProtocol, false, func([32]byte) bool { return true })
-	c, _ := e.ep.dial(ctx, hints, cfg)
+	routes := e.ep.socket.routes(hints)
+	if access.Local.IsValid() {
+		for _, route := range routes {
+			if route.local.Addr() != access.Local {
+				return nil, ErrUnreachable
+			}
+		}
+	}
+	c, _ := e.ep.dialRoutes(ctx, routes, cfg)
 	if c == nil {
 		return nil, ErrUnreachable
 	}
@@ -74,6 +125,9 @@ func (e *PeerEndpoint) Dial(ctx context.Context, hints []string, access PeerAcce
 	p, err := e.prove(c, access, false)
 	if !stop() || err != nil || ctx.Err() != nil {
 		_ = c.Close()
+		if err != nil && ctx.Err() == nil {
+			return nil, ErrPeerProof
+		}
 		return nil, ErrUnreachable
 	}
 	return p, nil
@@ -99,7 +153,16 @@ func (e *PeerEndpoint) prove(c net.Conn, access PeerAccess, server bool) (*PeerC
 	if err != nil {
 		return nil, err
 	}
+	var recognized *[32]byte
 	keys := access.Trusted
+	if own[0] == 2 {
+		peer, err := recognize(c, server, access.Recognize, own, other, exporter)
+		if err != nil {
+			return nil, err
+		}
+		keys = [][]byte{peer.Public}
+		recognized = &peer.Secret
+	}
 	if own[2] == 1 {
 		keys = [][]byte{other[35:]}
 	}
@@ -141,7 +204,14 @@ func (e *PeerEndpoint) prove(c net.Conn, access PeerAccess, server bool) (*PeerC
 		if state.PeerCertificates[0].NotAfter.Before(expires) {
 			expires = state.PeerCertificates[0].NotAfter
 		}
-		return &PeerConn{c, append([]byte(nil), key...), t, expires, own[2] == 1}, nil
+		addr := c.LocalAddr().(*net.TCPAddr).AddrPort().Addr()
+		for _, listener := range e.ep.socket.listeners {
+			localAddr := listener.tcp.Addr().(*net.TCPAddr).AddrPort()
+			if localAddr.Addr() == addr {
+				return &PeerConn{Conn: c, Key: append([]byte(nil), key...), Transcript: t, Expires: expires, FirstContact: own[2] == 1, recognized: recognized, LocalListener: localAddr.Port()}, nil
+			}
+		}
+		return nil, ErrUnreachable
 	}
 	return nil, ErrUnreachable
 }
@@ -175,10 +245,12 @@ func exchangeHello(c net.Conn, local []byte, access PeerAccess, server bool) (ow
 	own[0], own[1] = 1, 1
 	_, _ = rand.Read(own[3:35])
 	if server {
-		if _, err := io.ReadFull(c, other[:]); err != nil || other[0] != 1 || other[1] != 1 || other[2] > 1 {
+		if _, err := io.ReadFull(c, other[:]); err != nil || !validHello(other) {
 			return own, other, ErrUnreachable
 		}
-		own[2] = other[2]
+		own[0], own[2] = other[0], other[2]
+	} else if access.Recognize != nil {
+		own[0] = 2
 	} else if len(access.Trusted) == 0 {
 		own[2] = 1
 	}
@@ -187,14 +259,14 @@ func exchangeHello(c net.Conn, local []byte, access PeerAccess, server bool) (ow
 			return own, other, ErrUnreachable
 		}
 		copy(own[35:], local)
-	} else if len(access.Trusted) == 0 || len(access.Trusted) > 64 {
+	} else if !access.supports(own[0]) {
 		return own, other, ErrUnreachable
 	}
 	if _, err := c.Write(own[:]); err != nil {
 		return own, other, ErrUnreachable
 	}
 	if !server {
-		if _, err := io.ReadFull(c, other[:]); err != nil || other[0] != 1 || other[1] != 1 || other[2] != own[2] {
+		if _, err := io.ReadFull(c, other[:]); err != nil || other[0] != own[0] || other[1] != 1 || other[2] != own[2] {
 			return own, other, ErrUnreachable
 		}
 	}
@@ -203,3 +275,25 @@ func exchangeHello(c net.Conn, local []byte, access PeerAccess, server bool) (ow
 	}
 	return own, other, nil
 }
+
+func validHello(h peerHello) bool {
+	return h[1] == 1 && ((h[0] == 1 && h[2] <= 1) || (h[0] == 2 && h[2] == 0))
+}
+
+func (a PeerAccess) supports(version byte) bool {
+	if version == 2 {
+		return len(a.Recognize) > 0 && len(a.Recognize) <= MaxRelationships
+	}
+	return len(a.Trusted) > 0 && len(a.Trusted) <= MaxRelationships
+}
+
+func (a PeerAccess) canDial() bool {
+	if a.Recognize != nil {
+		return a.supports(2) && len(a.Trusted) == 0 && a.PairUntil.IsZero()
+	}
+	return len(a.Trusted) == 1 || len(a.Trusted) == 0 && time.Now().Before(a.PairUntil)
+}
+
+// Fingerprint binds the optional negotiated introduction to this listener.
+// It cannot replace the signed device proof.
+func (e *PeerEndpoint) Fingerprint() string { return e.ep.Fingerprint() }

@@ -1,0 +1,3063 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light" data-mobile-os="ios">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>UniClipboard · 配对体验原型（对齐桌面端 BoardUI · iOS SwiftUI · Android M3）</title>
+<style>
+/* ==========================================================================
+   UniClipboard Nearby Pairing Prototype — Aligned with Shipped UI
+   - Desktop: devicesWorkspace SplitView + 440px SheetCompact modal
+              (app/desktop/internal/desktopui/devices.go, fingerprint_cat.go,
+               app/desktop/internal/desktopkit/sheet.go, boardui/COLOR-TOKENS.md)
+   - iOS:     DevicesRootPage + UIKit IosBottomSheet + IosSheetForm +
+              SettingsIconTile + PairingApprovalSheet.ios.tsx + IosFingerprintSection
+   - Android: DevicesScreen.android.tsx + M3 Expressive AppBottomSheet +
+              PairingApprovalSheet.tsx + FingerprintVerifyPanel (colors.android.ts)
+   Zero external dependencies. Open directly in any modern browser.
+   ========================================================================== */
+
+:root {
+  /* Workbench Chrome */
+  --wb-bg: #e8eaef;
+  --wb-dot: rgba(15, 23, 42, 0.045);
+  --wb-bar: rgba(255, 255, 255, 0.88);
+  --wb-border: rgba(15, 23, 42, 0.08);
+  --wb-text: #111318;
+  --wb-muted: #5f6675;
+  --wb-pill: #f0f2f6;
+  --wb-active: #ffffff;
+  --wb-shadow: 0 1px 4px rgba(15, 23, 42, 0.08);
+
+  /* Desktop BoardUI Light Tokens (app/desktop/boardui/COLOR-TOKENS.md) */
+  --dt-full: #ffffff;
+  --dt-rail: #f7f7f7;
+  --dt-side: #f7f7f7;
+  --dt-canvas: #ffffff;
+  --dt-card: #ffffff;
+  --dt-sub: #f7f7f7;
+  --dt-hover: #ebebeb;
+  --dt-seg-bg: #f7f7f7;
+  --dt-seg-active: #ffffff;
+  --dt-sep: #ebebeb;
+  --dt-border: #ebebeb;
+  --dt-border-hover: #d4d4d4;
+  --dt-t1: #0a0a0a;
+  --dt-t2: #737373;
+  --dt-t3: #a1a1a1;
+  --dt-accent: #155dfc;
+  --dt-accent-500: #2b7fff;
+  --dt-accent-soft: #eff6ff;
+  --dt-accent-badge-bg: #dbeafe;
+  --dt-accent-badge-fg: #155dfc;
+  --dt-accent-border: #bedbff;
+  --dt-green-bg: #ecfccb;
+  --dt-green-fg: #3c6300;
+  --dt-green-dot: #5ea500;
+  --dt-yellow-bg: #fff085;
+  --dt-yellow-fg: #894b00;
+  --dt-red-bg: #ffe4e6;
+  --dt-red-fg: #ab0416;
+  --dt-red-border: #fecdd3;
+  --dt-scrim: rgba(0, 0, 0, 0.34);
+  --dt-win-shadow: 0 24px 64px -16px rgba(15, 23, 42, 0.2), 0 0 0 1px rgba(15, 23, 42, 0.08);
+  --dt-sheet-shadow: 0 20px 56px -12px rgba(15, 23, 42, 0.28), 0 0 0 1px rgba(15, 23, 42, 0.08);
+
+  /* 0039 Pixel Cat Stage */
+  --cat-stage: #fff3e2;
+  --cat-edge: rgba(176, 134, 88, 0.24);
+
+  /* iOS Native Semantic Tokens (iosDesignTokens.ts + settings/ios/common.tsx) */
+  --ios-grouped: #f2f2f7;
+  --ios-card: #ffffff;
+  --ios-sep: rgba(60, 60, 67, 0.22);
+  --ios-fill-3: rgba(118, 118, 128, 0.12);
+  --ios-fill-2: rgba(120, 120, 128, 0.18);
+  --ios-label: #000000;
+  --ios-label-2: rgba(60, 60, 67, 0.6);
+  --ios-label-3: rgba(60, 60, 67, 0.36);
+  --ios-accent: #15171c;
+  --ios-on-accent: #ffffff;
+  --ios-blue: #007aff;
+  --ios-indigo: #5856d6;
+  --ios-purple: #af52de;
+  --ios-orange: #ff9500;
+  --ios-green: #34c759;
+  --ios-red: #ff3b30;
+  --ios-chevron: #8e8e93;
+
+  /* Android M3 Expressive Baseline Light (app/expo/src/theme/colors.android.ts) */
+  --m3-primary: #6750a4;
+  --m3-on-primary: #ffffff;
+  --m3-primary-cont: #eaddff;
+  --m3-on-primary-cont: #21005d;
+  --m3-bg: #fef7ff;
+  --m3-surf-lowest: #ffffff;
+  --m3-surf-low: #f7f2fa;
+  --m3-surf-mid: #f3edf7;
+  --m3-surf-high: #ece6f0;
+  --m3-on-surf: #1d1b20;
+  --m3-on-surf-2: #49454f;
+  --m3-outline: #79747e;
+  --m3-sep: #cac4d0;
+  --m3-warn: #8b5000;
+  --m3-warn-cont: #ffdcbe;
+  --m3-on-warn-cont: #2c1600;
+  --m3-ok: #146c2e;
+  --m3-ok-cont: #c4efc6;
+  --m3-err: #b3261e;
+  --m3-err-cont: #f9dedc;
+  --m3-on-err-cont: #410e0b;
+
+  --phone-bezel: #16181e;
+  --phone-shadow: 0 28px 66px -16px rgba(15, 23, 42, 0.28), 0 0 0 1px rgba(15, 23, 42, 0.1);
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+[data-theme="dark"] {
+  --wb-bg: #0b0c0f;
+  --wb-dot: rgba(255, 255, 255, 0.035);
+  --wb-bar: rgba(22, 23, 28, 0.9);
+  --wb-border: rgba(255, 255, 255, 0.09);
+  --wb-text: #f3f4f6;
+  --wb-muted: #98a0ae;
+  --wb-pill: #1e2028;
+  --wb-active: #2c303a;
+  --wb-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+
+  /* Desktop BoardUI Dark Tokens */
+  --dt-full: #121212;
+  --dt-rail: #171717;
+  --dt-side: #171717;
+  --dt-canvas: #121212;
+  --dt-card: #262626;
+  --dt-sub: #1c1c1e;
+  --dt-hover: #2f2f32;
+  --dt-seg-bg: #1c1c1e;
+  --dt-seg-active: #2e2e32;
+  --dt-sep: #262626;
+  --dt-border: #2e2e32;
+  --dt-border-hover: #45454a;
+  --dt-t1: #fafafa;
+  --dt-t2: #a1a1aa;
+  --dt-t3: #71717a;
+  --dt-accent: #2b7fff;
+  --dt-accent-500: #3392ff;
+  --dt-accent-soft: rgba(43, 127, 255, 0.16);
+  --dt-accent-badge-bg: #162556;
+  --dt-accent-badge-fg: #8ec5ff;
+  --dt-accent-border: rgba(51, 146, 255, 0.36);
+  --dt-green-bg: rgba(60, 98, 0, 0.45);
+  --dt-green-fg: #bbf451;
+  --dt-green-dot: #7ccf00;
+  --dt-yellow-bg: rgba(67, 32, 3, 0.65);
+  --dt-yellow-fg: #f0b100;
+  --dt-red-bg: rgba(163, 0, 54, 0.42);
+  --dt-red-fg: #ffa1ad;
+  --dt-red-border: rgba(255, 100, 103, 0.32);
+  --dt-scrim: rgba(0, 0, 0, 0.6);
+  --dt-win-shadow: 0 30px 84px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.09);
+  --dt-sheet-shadow: 0 28px 72px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(255, 255, 255, 0.12);
+
+  --cat-stage: #34281b;
+  --cat-edge: rgba(232, 164, 92, 0.24);
+
+  /* iOS Dark Tokens */
+  --ios-grouped: #000000;
+  --ios-card: #1c1c1e;
+  --ios-sep: rgba(255, 255, 255, 0.14);
+  --ios-fill-3: rgba(118, 118, 128, 0.24);
+  --ios-fill-2: rgba(120, 120, 128, 0.34);
+  --ios-label: #ffffff;
+  --ios-label-2: rgba(235, 235, 245, 0.6);
+  --ios-label-3: rgba(235, 235, 245, 0.36);
+  --ios-accent: #f4f2ee;
+  --ios-on-accent: #15171c;
+  --ios-blue: #0a84ff;
+  --ios-indigo: #5e5ce6;
+  --ios-purple: #bf5af2;
+  --ios-orange: #ff9f0a;
+  --ios-green: #30d158;
+  --ios-red: #ff453a;
+
+  /* Android M3 Expressive Baseline Dark */
+  --m3-primary: #d0bcff;
+  --m3-on-primary: #381e72;
+  --m3-primary-cont: #4f378b;
+  --m3-on-primary-cont: #eaddff;
+  --m3-bg: #141218;
+  --m3-surf-lowest: #0f0d13;
+  --m3-surf-low: #1d1b20;
+  --m3-surf-mid: #211f26;
+  --m3-surf-high: #2b2930;
+  --m3-on-surf: #e6e0e9;
+  --m3-on-surf-2: #cac4d0;
+  --m3-outline: #938f99;
+  --m3-sep: #49454f;
+  --m3-warn: #ffb870;
+  --m3-warn-cont: #693c00;
+  --m3-on-warn-cont: #ffdcbe;
+  --m3-ok: #88d98e;
+  --m3-ok-cont: #00531d;
+  --m3-err: #f2b8b5;
+  --m3-err-cont: #8c1d18;
+  --m3-on-err-cont: #f9dedc;
+
+  --phone-bezel: #090a0e;
+  --phone-shadow: 0 32px 84px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", "Microsoft YaHei", sans-serif;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--wb-text);
+  background-color: var(--wb-bg);
+  background-image: radial-gradient(var(--wb-dot) 1px, transparent 1px);
+  background-size: 20px 20px;
+  -webkit-font-smoothing: antialiased;
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+button, input, textarea, select { font: inherit; color: inherit; }
+button { border: 0; background: none; padding: 0; cursor: pointer; }
+button:disabled { opacity: 0.42; cursor: not-allowed; }
+button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible {
+  outline: 2px solid var(--dt-accent-500);
+  outline-offset: 2px;
+}
+svg { display: block; flex: none; }
+[hidden] { display: none !important; }
+
+/* ==========================================================================
+   Workbench Top Bar
+   ========================================================================== */
+.wb-header {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  background: var(--wb-bar);
+  backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--wb-border);
+}
+.wb-inner {
+  max-width: 1340px;
+  margin: 0 auto;
+  padding: 9px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.wb-brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-weight: 650;
+  font-size: 14px;
+}
+.wb-mark {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: #14171f;
+  display: grid;
+  place-items: center;
+}
+.wb-tag {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--wb-muted);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--wb-pill);
+}
+.wb-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.wb-seg {
+  display: inline-flex;
+  padding: 3px;
+  gap: 2px;
+  border-radius: 9px;
+  background: var(--wb-pill);
+}
+.wb-seg button {
+  padding: 4px 10px;
+  border-radius: 6.5px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--wb-muted);
+}
+.wb-seg button[aria-pressed="true"] {
+  background: var(--wb-active);
+  color: var(--wb-text);
+  font-weight: 600;
+  box-shadow: var(--wb-shadow);
+}
+.wb-select, .wb-btn {
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid var(--wb-border);
+  background: var(--wb-active);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.wb-select {
+  padding-right: 26px;
+  appearance: none;
+  cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%236b7280' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+}
+.wb-btn svg { width: 13px; height: 13px; color: var(--wb-muted); }
+
+/* ==========================================================================
+   Main Stage
+   ========================================================================== */
+.stage {
+  flex: 1;
+  width: 100%;
+  max-width: 1340px;
+  margin: 0 auto;
+  padding: 20px 18px 18px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 28px;
+}
+.device-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.col-cap {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 4px;
+  font-size: 12px;
+  color: var(--wb-muted);
+  white-space: nowrap;
+}
+.col-cap strong { color: var(--wb-text); font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
+.col-cap strong svg { width: 14px; height: 14px; }
+
+/* ==========================================================================
+   DESKTOP: Authentic UniClipboard SplitView + 440px BoardUI SheetCompact
+   ========================================================================== */
+.dt-app {
+  width: 820px;
+  height: 700px;
+  border-radius: 14px;
+  background: var(--dt-full);
+  color: var(--dt-t1);
+  box-shadow: var(--dt-win-shadow);
+  overflow: hidden;
+  display: flex;
+  position: relative;
+}
+.stage[data-view="desktop"] .dt-app { width: 920px; }
+
+/* Activity Rail (leftmost 50px) */
+.dt-rail {
+  width: 50px;
+  background: var(--dt-rail);
+  border-right: 1px solid var(--dt-sep);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 14px 0;
+  gap: 6px;
+  flex: none;
+}
+.dt-traffic {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+.dt-traffic span { width: 10px; height: 10px; border-radius: 50%; background: #ff5f57; }
+.dt-traffic span:nth-child(2) { background: #febc2e; }
+.dt-traffic span:nth-child(3) { background: #28c840; }
+.rail-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  color: var(--dt-t2);
+}
+.rail-btn.active {
+  background: var(--dt-card);
+  color: var(--dt-accent);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08), inset 0 0 0 1px var(--dt-border);
+}
+.rail-btn svg { width: 17px; height: 17px; }
+
+/* Devices Sidebar (204px, matches devices_sidebar.go) */
+.dt-sidebar {
+  width: 204px;
+  background: var(--dt-side);
+  border-right: 1px solid var(--dt-sep);
+  display: flex;
+  flex-direction: column;
+  padding: 12px 10px;
+  flex: none;
+}
+.dt-side-scroll {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow: hidden;
+}
+.side-pending {
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--dt-t1);
+}
+.side-pending svg { width: 15px; height: 15px; color: var(--dt-t2); }
+.side-pending .cnt { margin-left: auto; font-size: 11px; color: var(--dt-t2); }
+.side-pending .cnt.warn {
+  background: var(--dt-yellow-fg);
+  color: #fff;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-weight: 600;
+}
+.side-sec-h {
+  padding: 0 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--dt-t3);
+  margin-bottom: 4px;
+}
+.side-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+}
+.side-row.sel {
+  background: var(--dt-card);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05), inset 0 0 0 1px var(--dt-border);
+}
+.side-av {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: var(--dt-hover);
+  color: var(--dt-t1);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.side-av svg { width: 14px; height: 14px; }
+.side-meta { flex: 1; min-width: 0; }
+.side-nm { font-size: 12.5px; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.side-sub { font-size: 11px; color: var(--dt-t2); }
+.side-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--dt-green-dot); flex: none; }
+.side-footer-card {
+  margin-top: auto;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--dt-card);
+  border: 1px solid var(--dt-border);
+  font-size: 11px;
+}
+.side-footer-card .t { font-weight: 600; color: var(--dt-t2); display: flex; justify-content: space-between; }
+.side-footer-card .s { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-weight: 500; color: var(--dt-t1); }
+
+/* Right Main Workspace */
+.dt-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--dt-canvas);
+}
+.dt-toolbar {
+  height: 48px;
+  padding: 0 18px;
+  border-bottom: 1px solid var(--dt-sep);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+}
+.dt-tb-title { font-size: 14px; font-weight: 650; }
+.dt-tb-sub { font-size: 11px; color: var(--dt-t2); }
+.dt-tb-acts { display: flex; align-items: center; gap: 8px; }
+.dt-detail-bg {
+  flex: 1;
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.dt-bg-card {
+  border: 1px solid var(--dt-border);
+  border-radius: 12px;
+  padding: 16px;
+  background: var(--dt-card);
+}
+.dt-bg-head { display: flex; align-items: center; gap: 12px; }
+.dt-bg-av {
+  width: 42px;
+  height: 42px;
+  border-radius: 11px;
+  background: var(--dt-sub);
+  border: 1px solid var(--dt-border);
+  display: grid;
+  place-items: center;
+}
+.dt-bg-av svg { width: 20px; height: 20px; color: var(--dt-t1); }
+
+/* BoardUI Buttons */
+.b-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 550;
+  white-space: nowrap;
+  transition: filter 120ms, background 120ms;
+}
+.b-btn svg { width: 14px; height: 14px; }
+.b-btn.sm { height: 28px; padding: 0 10px; font-size: 12px; border-radius: 7px; }
+.b-btn.full { width: 100%; height: 34px; font-size: 13px; }
+.b-btn.primary {
+  background: linear-gradient(180deg, var(--dt-accent-500), var(--dt-accent));
+  color: #fff;
+  box-shadow: 0 1px 2px rgba(21, 93, 252, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+.b-btn.primary:hover:not(:disabled) { filter: brightness(1.06); }
+.b-btn.subtle {
+  background: var(--dt-sub);
+  border: 1px solid var(--dt-border);
+  color: var(--dt-t1);
+}
+.b-btn.subtle:hover:not(:disabled) { background: var(--dt-hover); }
+.b-btn.link { color: var(--dt-accent); height: auto; padding: 3px 6px; }
+.b-btn.link:hover:not(:disabled) { background: var(--dt-accent-soft); }
+.b-btn.danger-quiet {
+  color: var(--dt-red-fg);
+  border: 1px solid var(--dt-red-border);
+  background: transparent;
+}
+.b-btn.danger-quiet:hover:not(:disabled) { background: var(--dt-red-bg); }
+
+/* Desktop SheetCompact Modal Overlay (440px default, 520px for lanApprovalReview) */
+.dt-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 15;
+  background: var(--dt-scrim);
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  animation: fade-in 140ms ease-out;
+}
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+
+.dt-sheet {
+  width: 640px;
+  max-width: calc(100% - 24px);
+  max-height: 648px;
+  background: var(--dt-full);
+  color: var(--dt-t1);
+  border-radius: 16px;
+  padding: 22px 24px 20px;
+  box-shadow: var(--dt-sheet-shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  overflow-y: auto;
+  position: relative;
+}
+.dt-sheet.compact {
+  width: 432px;
+  padding: 20px 22px 18px;
+  gap: 16px;
+}
+
+/* Desktop Outcome Hero (deny / expired / ok / connecting) */
+.dt-outcome {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 8px 10px 6px;
+  gap: 10px;
+}
+.outcome-emblem {
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  margin-bottom: 2px;
+}
+.outcome-emblem.danger {
+  background: var(--dt-red-bg);
+  color: var(--dt-red-fg);
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--dt-red-bg) 48%, transparent);
+}
+.outcome-emblem.warn {
+  background: var(--dt-yellow-bg);
+  color: var(--dt-yellow-fg);
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--dt-yellow-bg) 42%, transparent);
+}
+.outcome-emblem.ok {
+  background: var(--dt-green-bg);
+  color: var(--dt-green-fg);
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--dt-green-bg) 48%, transparent);
+}
+.outcome-emblem.info {
+  background: var(--dt-accent-soft);
+  color: var(--dt-accent);
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--dt-accent-soft) 55%, transparent);
+}
+.outcome-title {
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  margin: 0;
+}
+.outcome-desc {
+  font-size: 13px;
+  color: var(--dt-t2);
+  line-height: 1.5;
+  max-width: 330px;
+  margin: 0;
+}
+.outcome-meta {
+  width: 100%;
+  margin-top: 4px;
+  padding: 10px 13px;
+  border-radius: 11px;
+  background: var(--dt-sub);
+  border: 1px solid var(--dt-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12.5px;
+}
+.dt-outcome-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--dt-sep);
+}
+
+/* Mobile Compact Outcome Sheet (iOS & Android) */
+.mb-outcome-wrap {
+  position: relative;
+  padding: 6px 20px 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+}
+.mb-outcome-close {
+  position: absolute;
+  top: 0;
+  right: 16px;
+}
+.mb-emblem {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  margin-top: 10px;
+  margin-bottom: 2px;
+}
+[data-mobile-os="android"] .mb-emblem {
+  border-radius: 18px;
+}
+.mb-emblem.ios-danger { background: rgba(255, 59, 48, 0.13); color: var(--ios-red); }
+.mb-emblem.ios-warn { background: rgba(255, 149, 0, 0.15); color: var(--ios-orange); }
+.mb-emblem.ios-ok { background: var(--ios-green); color: #ffffff; }
+.mb-emblem.ios-info { background: var(--ios-fill-3); color: var(--ios-label); }
+.mb-emblem.m3-danger { background: var(--m3-err-cont); color: var(--m3-err); }
+.mb-emblem.m3-warn { background: var(--m3-warn-cont); color: var(--m3-warn); }
+.mb-emblem.m3-ok { background: var(--m3-ok-cont); color: var(--m3-ok); }
+.mb-emblem.m3-info { background: var(--m3-primary-cont); color: var(--m3-on-primary-cont); }
+.mb-outcome-h {
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  margin: 0;
+}
+.mb-outcome-p {
+  font-size: 13.5px;
+  line-height: 1.48;
+  margin: 0;
+  max-width: 280px;
+}
+.mb-outcome-acts {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 10px;
+}
+
+/* Redesigned Spacious Desktop Nearby Two-Column Panel */
+.dt-nearby-grid {
+  display: grid;
+  grid-template-columns: 1fr 196px;
+  gap: 12px;
+  align-items: stretch;
+}
+.dt-self-panel {
+  background: var(--dt-sub);
+  border: 1px solid var(--dt-border);
+  border-radius: 13px;
+  padding: 14px 14px 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+}
+.dt-self-num {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  line-height: 1.15;
+  color: var(--dt-t1);
+  user-select: none;
+}
+.dt-alt-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 11.5px;
+  color: var(--dt-t3);
+  margin: 2px 0 -4px;
+}
+.dt-alt-divider::before,
+.dt-alt-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--dt-sep);
+}
+.dt-alt-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.dt-alt-btn {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 11px 13px;
+  border-radius: 12px;
+  background: var(--dt-sub);
+  border: 1px solid var(--dt-border);
+  text-align: left;
+  transition: background 120ms, border-color 120ms;
+}
+.dt-alt-btn:hover {
+  background: var(--dt-hover);
+  border-color: var(--dt-border-hover);
+}
+.dt-alt-ico {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: var(--dt-card);
+  border: 1px solid var(--dt-border);
+  color: var(--dt-t1);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.dt-alt-ico svg { width: 16px; height: 16px; }
+.dt-sub-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px 4px 4px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--dt-t2);
+}
+.dt-sub-back:hover { background: var(--dt-hover); color: var(--dt-t1); }
+.dt-sub-back svg { width: 15px; height: 15px; }
+
+/* Spacious Desktop Approval Layout */
+.dt-ap-peer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.dt-ap-peer-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.dt-ap-fp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.dt-clean-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 6px;
+}
+.dt-clean-chip {
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 7px;
+  background: var(--dt-card);
+  border: 1px solid var(--dt-border);
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--dt-t1);
+  display: inline-flex;
+  align-items: center;
+}
+
+.dt-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.dt-sheet-title { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
+.dt-sheet-close {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  color: var(--dt-t2);
+}
+.dt-sheet-close:hover { background: var(--dt-hover); color: var(--dt-t1); }
+.dt-sheet-close svg { width: 15px; height: 15px; }
+
+/* BoardUI SegmentedControl */
+.b-seg {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  padding: 3px;
+  gap: 2px;
+  border-radius: 9px;
+  background: var(--dt-seg-bg);
+  border: 1px solid var(--dt-border);
+}
+.b-seg button {
+  height: 28px;
+  border-radius: 6.5px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--dt-t2);
+}
+.b-seg button.on {
+  background: var(--dt-seg-active);
+  color: var(--dt-t1);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+/* Desktop Sub-cards inside SheetCompact */
+.b-subcard {
+  background: var(--dt-sub);
+  border: 1px solid var(--dt-border);
+  border-radius: 13px;
+  overflow: hidden;
+}
+.b-subcard.padded { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+
+.dt-nearby-row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 11px 13px;
+}
+.dt-nearby-row + .dt-nearby-row { border-top: 1px solid var(--dt-sep); }
+.dt-nearby-ico {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: var(--dt-card);
+  border: 1px solid var(--dt-border);
+  color: var(--dt-accent);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.dt-nearby-ico.warn { background: var(--dt-yellow-bg); color: var(--dt-yellow-fg); border-color: transparent; }
+.dt-nearby-ico svg { width: 17px; height: 17px; }
+.dt-nearby-info { flex: 1; min-width: 0; }
+.dt-nearby-title { font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 5px; }
+.dt-nearby-sub { font-size: 11.5px; color: var(--dt-t2); }
+
+/* Desktop Local Temp Label Bar (uses authentic pairCodeBoxes aesthetic!) */
+.dt-self-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 13px;
+  background: var(--dt-card);
+  border-top: 1px solid var(--dt-sep);
+}
+.dt-code-boxes {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.dt-code-box {
+  width: 28px;
+  height: 34px;
+  border-radius: 7px;
+  background: var(--dt-card);
+  border: 1px solid var(--dt-border-hover);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  display: grid;
+  place-items: center;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 16px;
+  font-weight: 650;
+  color: var(--dt-t1);
+}
+.dt-code-box.sm { width: 24px; height: 30px; font-size: 14px; }
+
+/* Desktop Inline Status Pill & Badge */
+.b-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+}
+.b-pill.warn { background: var(--dt-yellow-bg); color: var(--dt-yellow-fg); }
+.b-pill.ok { background: var(--dt-green-bg); color: var(--dt-green-fg); }
+.b-pill.info { background: var(--dt-accent-badge-bg); color: var(--dt-accent-badge-fg); }
+
+.b-sep { height: 1px; background: var(--dt-sep); width: 100%; }
+.b-foot-note { font-size: 11.5px; color: var(--dt-t2); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.b-input {
+  width: 100%;
+  height: 36px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid var(--dt-border-hover);
+  background: var(--dt-card);
+  color: var(--dt-t1);
+  font-size: 13px;
+}
+.b-input.mono { font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+.b-input:focus { border-color: var(--dt-accent-500); outline: none; box-shadow: 0 0 0 3px var(--dt-accent-soft); }
+
+/* Desktop lanApprovalReview (exact match to devices.go:2643-2702 + fingerprint_cat.go) */
+.lan-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.lan-peer-left { display: flex; align-items: center; gap: 11px; flex: 1; min-width: 200px; }
+.lan-av {
+  width: 42px;
+  height: 42px;
+  border-radius: 11px;
+  background: var(--dt-sub);
+  border: 1px solid var(--dt-border);
+  display: grid;
+  place-items: center;
+  color: var(--dt-t1);
+  flex: none;
+}
+.lan-av svg { width: 20px; height: 20px; }
+.fp-sw {
+  display: inline-flex;
+  padding: 2.5px;
+  gap: 2px;
+  border-radius: 8px;
+  background: var(--dt-hover);
+  flex: none;
+}
+.fp-sw button {
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  color: var(--dt-t2);
+}
+.fp-sw button.on {
+  background: var(--dt-card);
+  color: var(--dt-t1);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.dt-cat-row { display: flex; align-items: center; gap: 16px; }
+.dt-cat-stage {
+  width: 98px;
+  height: 98px;
+  border-radius: 50%;
+  background: var(--cat-stage);
+  border: 1px solid var(--cat-edge);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.dt-trait-chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 7px 0; }
+.dt-trait-chip {
+  height: 25px;
+  padding: 0 8px;
+  border-radius: 7px;
+  background: var(--dt-card);
+  border: 1px solid var(--dt-border);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+}
+.dt-trait-chip span:first-child { color: var(--dt-t2); }
+.dt-trait-chip span:last-child { color: var(--dt-t1); font-weight: 600; }
+
+.dt-hex-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.dt-hex-cell {
+  height: 34px;
+  border-radius: 8px;
+  background: var(--dt-card);
+  border: 1px solid var(--dt-border);
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--dt-t1);
+  display: grid;
+  place-items: center;
+}
+.dt-hex-cell.checked {
+  background: var(--dt-green-bg);
+  border-color: var(--dt-green-dot);
+  color: var(--dt-green-fg);
+}
+
+.lan-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.dt-banner-warn {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--dt-yellow-bg);
+  color: var(--dt-yellow-fg);
+  font-size: 12px;
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.dt-banner-warn svg { width: 15px; height: 15px; margin-top: 2px; }
+
+/* ==========================================================================
+   MOBILE: Authentic iOS SwiftUI IosBottomSheet & Android M3 AppBottomSheet
+   ========================================================================== */
+.phone-frame {
+  width: 374px;
+  height: 760px;
+  border-radius: 50px;
+  background: var(--phone-bezel);
+  padding: 10px;
+  box-shadow: var(--phone-shadow), inset 0 0 0 1.5px rgba(255, 255, 255, 0.16);
+  position: relative;
+  flex: none;
+}
+.phone-screen {
+  width: 100%;
+  height: 100%;
+  border-radius: 40px;
+  overflow: hidden;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  background: var(--ios-grouped);
+  color: var(--ios-label);
+}
+[data-mobile-os="android"] .phone-screen {
+  background: var(--m3-bg);
+  color: var(--m3-on-surf);
+}
+
+/* Status bar */
+.mb-status {
+  height: 44px;
+  padding: 13px 24px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 650;
+  position: relative;
+  z-index: 25;
+  flex: none;
+}
+.mb-island {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 100px;
+  height: 26px;
+  border-radius: 999px;
+  background: #090a0e;
+}
+[data-mobile-os="android"] .mb-island { width: 13px; height: 13px; top: 14px; }
+.mb-stat-ic { display: flex; align-items: center; gap: 5px; }
+.mb-stat-ic svg { width: 14px; height: 14px; }
+
+/* Underlying DevicesRootPage / DevicesScreen.android.tsx (visible when sheet closed or dimmed behind sheet) */
+.mb-root-bg {
+  flex: 1;
+  padding: 6px 16px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  transition: transform 200ms var(--ease), opacity 200ms;
+}
+.mb-root-bg.dimmed {
+  transform: scale(0.95);
+  opacity: 0.45;
+  pointer-events: none;
+}
+.mb-root-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 2px;
+}
+.mb-root-hdr h2 { margin: 0; font-size: 24px; font-weight: 700; letter-spacing: -0.02em; }
+.ios-hero-card {
+  background: var(--ios-card);
+  border-radius: 16px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.m3-hero-card {
+  background: var(--m3-primary-cont);
+  color: var(--m3-on-primary-cont);
+  border-radius: 28px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Native Bottom Sheet Presentation */
+.mb-sheet-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 15;
+  background: rgba(0, 0, 0, 0.36);
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+.ios-sheet {
+  background: var(--ios-grouped);
+  color: var(--ios-label);
+  border-radius: 26px 26px 0 0;
+  height: 91%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 -10px 34px rgba(0, 0, 0, 0.22);
+}
+.ios-sheet.medium { height: auto; max-height: 82%; }
+.m3-sheet {
+  background: var(--m3-bg);
+  color: var(--m3-on-surf);
+  border-radius: 28px 28px 0 0;
+  height: 91%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 -10px 34px rgba(0, 0, 0, 0.24);
+}
+.m3-sheet.medium { height: auto; max-height: 84%; }
+
+.sheet-grab {
+  width: 36px;
+  height: 4.5px;
+  border-radius: 999px;
+  background: var(--ios-label-3);
+  margin: 8px auto 2px;
+  flex: none;
+}
+[data-mobile-os="android"] .sheet-grab { background: var(--m3-outline); opacity: 0.45; width: 32px; height: 4px; }
+
+/* iOS Sheet Header (IosSheetPage + SheetCircleButton) */
+.ios-sheet-nav {
+  height: 46px;
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: relative;
+  flex: none;
+}
+.ios-sheet-title {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 16.5px;
+  font-weight: 650;
+}
+.ios-circle-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--ios-fill-3);
+  color: var(--ios-label-2);
+  display: grid;
+  place-items: center;
+  z-index: 1;
+}
+.ios-circle-btn:hover { background: var(--ios-fill-2); color: var(--ios-label); }
+.ios-circle-btn svg { width: 15px; height: 15px; }
+.ios-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--ios-accent);
+  font-size: 14.5px;
+  font-weight: 500;
+  z-index: 1;
+}
+.ios-back-btn svg { width: 18px; height: 18px; }
+
+/* Android Sheet Header */
+.m3-sheet-nav {
+  height: 48px;
+  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: relative;
+  flex: none;
+}
+.m3-sheet-title {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 16.5px;
+  font-weight: 600;
+}
+.m3-ic-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--m3-on-surf-2);
+  z-index: 1;
+}
+.m3-ic-btn:hover { background: var(--m3-surf-high); }
+.m3-ic-btn svg { width: 19px; height: 19px; }
+
+.sheet-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 6px 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* iOS insetGrouped Form Sections */
+.ios-sec-h {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ios-label-2);
+  padding: 0 14px 5px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.ios-sec-f {
+  font-size: 11.5px;
+  color: var(--ios-label-2);
+  padding: 5px 14px 0;
+  line-height: 1.4;
+}
+.ios-card {
+  background: var(--ios-card);
+  border-radius: 16px;
+  overflow: hidden;
+}
+.ios-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 14px;
+  text-align: left;
+}
+.ios-row + .ios-row { position: relative; }
+.ios-row + .ios-row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 54px;
+  right: 0;
+  height: 0.5px;
+  background: var(--ios-sep);
+}
+button.ios-row:hover { background: var(--ios-fill-3); }
+
+/* Authentic iOS SettingsIconTile (28x28 cornerRadius 6, white icon on solid iOS color) */
+.ios-tile {
+  width: 28px;
+  height: 28px;
+  border-radius: 6.5px;
+  color: #fff;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.ios-tile svg { width: 15px; height: 15px; }
+.ios-tile.lg { width: 40px; height: 40px; border-radius: 11px; }
+.ios-tile.lg svg { width: 20px; height: 20px; }
+.ios-tile.neutral { background: var(--ios-fill-3); color: var(--ios-label); }
+
+/* iOS Capsule Buttons (iosProminentButtonModifiers: #15171C light / #F4F2EE dark) */
+.ios-btn {
+  width: 100%;
+  height: 46px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.ios-btn.primary { background: var(--ios-accent); color: var(--ios-on-accent); }
+.ios-btn.secondary { background: var(--ios-fill-3); color: var(--ios-label); }
+.ios-btn.plain-red { height: 38px; color: var(--ios-red); font-weight: 500; }
+.ios-btn.plain-sec { height: 36px; color: var(--ios-label-2); font-size: 14px; font-weight: 500; }
+.ios-btn.sm-cap {
+  width: auto;
+  height: 30px;
+  padding: 0 13px;
+  font-size: 13px;
+  background: var(--ios-accent);
+  color: var(--ios-on-accent);
+}
+.ios-btn.sm-bordered {
+  width: auto;
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+  background: var(--ios-fill-3);
+  color: var(--ios-label);
+}
+
+/* iOS Segmented Picker */
+.ios-picker {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--ios-fill-3);
+  width: 100%;
+}
+.ios-picker button {
+  height: 28px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ios-label-2);
+}
+.ios-picker button.on {
+  background: var(--ios-card);
+  color: var(--ios-label);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
+}
+
+/* Android M3 Expressive Cards & Buttons */
+.m3-sec-h {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--m3-primary);
+  padding: 0 6px 5px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.m3-card {
+  background: var(--m3-surf-low);
+  border-radius: 22px;
+  overflow: hidden;
+}
+.m3-card.mid { background: var(--m3-surf-mid); }
+.m3-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  text-align: left;
+}
+.m3-row + .m3-row { border-top: 1px solid var(--m3-sep); }
+button.m3-row:hover { background: var(--m3-surf-high); }
+.m3-ico {
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background: var(--m3-primary-cont);
+  color: var(--m3-on-primary-cont);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.m3-ico.warn { background: var(--m3-warn-cont); color: var(--m3-warn); }
+.m3-ico.surf { background: var(--m3-surf-high); color: var(--m3-on-surf-2); }
+.m3-ico svg { width: 18px; height: 18px; }
+
+.m3-btn {
+  width: 100%;
+  height: 46px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  font-size: 14.5px;
+  font-weight: 600;
+}
+.m3-btn.filled { background: var(--m3-primary); color: var(--m3-on-primary); }
+.m3-btn.tonal { background: var(--m3-primary-cont); color: var(--m3-on-primary-cont); }
+.m3-btn.sm-tonal { width: auto; height: 32px; padding: 0 14px; font-size: 12.5px; background: var(--m3-primary-cont); color: var(--m3-on-primary-cont); }
+.m3-btn.text { height: 38px; color: var(--m3-primary); font-weight: 550; }
+.m3-btn.text-err { height: 38px; color: var(--m3-err); font-weight: 550; }
+
+.m3-seg {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--m3-surf-high);
+  width: 100%;
+}
+.m3-seg button {
+  height: 30px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 550;
+  color: var(--m3-on-surf-2);
+}
+.m3-seg button.on {
+  background: var(--m3-surf-lowest);
+  color: var(--m3-on-surf);
+  font-weight: 650;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+}
+
+.m3-hex-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; width: 100%; }
+.m3-hex-cell {
+  height: 32px;
+  border-radius: 8px;
+  background: var(--m3-surf-mid);
+  border: 1px solid var(--m3-sep);
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--m3-on-surf);
+  display: grid;
+  place-items: center;
+}
+.m3-hex-cell.checked {
+  background: var(--m3-ok-cont);
+  border-color: var(--m3-ok);
+  color: var(--m3-ok);
+}
+
+/* Shared Small Helpers */
+.mono-digits {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+.pulse-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--dt-green-dot);
+  animation: pulse 2s ease-out infinite;
+}
+@keyframes pulse {
+  0% { box-shadow: 0 0 0 0 rgba(52, 199, 89, 0.45); }
+  70% { box-shadow: 0 0 0 6px transparent; }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+.spinner {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2.5px solid rgba(128, 128, 128, 0.25);
+  border-top-color: currentColor;
+  animation: spin 720ms linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.qr-wrap {
+  background: #ffffff;
+  padding: 9px;
+  border-radius: 12px;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  display: inline-block;
+  flex: none;
+}
+.viewfinder {
+  width: 100%;
+  max-width: 220px;
+  aspect-ratio: 1;
+  border-radius: 20px;
+  background: radial-gradient(circle at 50% 45%, #2a3140, #11141b);
+  position: relative;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 12px;
+  margin: 0 auto;
+}
+.vf-c { position: absolute; width: 24px; height: 24px; border: 3px solid #fff; }
+.vf-1 { left: 16px; top: 16px; border-right: 0; border-bottom: 0; border-radius: 7px 0 0 0; }
+.vf-2 { right: 16px; top: 16px; border-left: 0; border-bottom: 0; border-radius: 0 7px 0 0; }
+.vf-3 { left: 16px; bottom: 16px; border-right: 0; border-top: 0; border-radius: 0 0 0 7px; }
+.vf-4 { right: 16px; bottom: 16px; border-left: 0; border-top: 0; border-radius: 0 0 7px 0; }
+.vf-line { position: absolute; left: 20px; right: 20px; height: 2px; background: #2b7fff; box-shadow: 0 0 10px #2b7fff; animation: beam 2.1s ease-in-out infinite; }
+@keyframes beam { 0%, 100% { top: 24px; } 50% { top: calc(100% - 26px); } }
+
+.mb-home {
+  height: 20px;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.mb-home span { width: 122px; height: 4.5px; border-radius: 999px; background: currentColor; opacity: 0.3; }
+
+.toast {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 22px;
+  z-index: 30;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: rgba(18, 20, 26, 0.92);
+  color: #fff;
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.25);
+}
+[data-theme="dark"] .toast { background: rgba(244, 244, 248, 0.94); color: #111; }
+.toast svg { width: 15px; height: 15px; flex: none; }
+
+.wb-footer {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 2px 18px 22px;
+  display: flex;
+  justify-content: center;
+  gap: 18px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: var(--wb-muted);
+}
+
+@media (max-width: 1250px) { .stage { flex-wrap: wrap; } }
+@media (max-width: 860px) {
+  .dt-app, .stage[data-view="desktop"] .dt-app { width: 100%; height: 640px; }
+  .dt-rail, .dt-sidebar { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .pulse-dot, .spinner, .vf-line { animation: none !important; } }
+</style>
+</head>
+<body>
+
+<header class="wb-header">
+  <div class="wb-inner">
+    <div class="wb-brand">
+      <div class="wb-mark" aria-hidden="true">
+        <svg viewBox="0 0 1254 1254" width="20" height="20">
+          <path fill="#fff" fill-rule="evenodd" d="M313 274H425V336H482V397H537V460H717V397H772V336H829V274H941V590H1006V663H941V725H1067V785H941V843H1006V909H941V874H878V952H376V874H313V909H247V843H313V785H186V725H313V663H247V590H313ZM392 460H457V523H392ZM797 460H862V523H797ZM454 634H521V742H454ZM733 634H801V742H733ZM565 779H689V829H653V875H601V829H565Z"/>
+        </svg>
+      </div>
+      <span>UniClipboard</span>
+      <span class="wb-tag">配对原型 · 对齐现网 UI</span>
+    </div>
+
+    <div class="wb-controls">
+      <div class="wb-seg" role="group" aria-label="视图模式" id="wb-view">
+        <button data-wb="view:both" aria-pressed="true">双端联动</button>
+        <button data-wb="view:desktop" aria-pressed="false">电脑端</button>
+        <button data-wb="view:mobile" aria-pressed="false">手机端</button>
+      </div>
+      <div class="wb-seg" role="group" aria-label="手机平台" id="wb-os">
+        <button data-wb="os:ios" aria-pressed="true">iOS</button>
+        <button data-wb="os:android" aria-pressed="false">Android</button>
+      </div>
+      <select class="wb-select" id="scenario-select" aria-label="演示场景">
+        <option value="nearby">场景：附近发现（默认）</option>
+        <option value="empty">场景：未发现设备</option>
+        <option value="duplicate">场景：临时标识重复</option>
+        <option value="denied">场景：本地网络权限受限</option>
+        <option value="verify">场景：核对身份（仅局域网直连）</option>
+        <option value="verify-both">场景：核对身份（局域网 + 跨网可选）</option>
+        <option value="addlan">场景：已有设备开启局域网</option>
+        <option value="expired">场景：配对窗口超时</option>
+      </select>
+      <button class="wb-btn" id="wb-theme" data-wb="theme">浅色</button>
+      <button class="wb-btn" data-wb="reset">重置</button>
+    </div>
+  </div>
+</header>
+
+<main class="stage" id="stage" data-view="both">
+  <div class="device-col" id="col-desktop">
+    <div class="col-cap">
+      <strong id="cap-dt"></strong>
+      <span>BoardUI · SplitView + 640px Modal</span>
+    </div>
+    <section class="dt-app" id="screen-desktop" aria-label="电脑端界面"></section>
+  </div>
+
+  <div class="device-col" id="col-mobile">
+    <div class="col-cap">
+      <strong id="cap-mb"></strong>
+      <span id="cap-mb-os">SwiftUI · IosBottomSheet + insetGrouped</span>
+    </div>
+    <section class="phone-frame" id="screen-mobile" aria-label="手机端界面"></section>
+  </div>
+</main>
+
+<footer class="wb-footer">
+  <span>电脑端采用 640px 宽屏 BoardUI 弹窗（取消顶部三段切换，附近设备与本机临时标识并排一眼看懂）</span>
+  <span>·</span>
+  <span>手机端复用 iOS IosBottomSheet / SettingsIconTile / #15171C 墨色胶囊 &amp; Android M3 Expressive 色板</span>
+</footer>
+
+<script>
+(() => {
+  const PATHS = {
+    clipboard: "M9 4h6a2 2 0 0 1 2 2v14H7V6a2 2 0 0 1 2-2Zm1 0V3h4v1",
+    devices: "M3 5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v9H3V5Zm13 4h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1ZM2 17h11",
+    puzzle: "M10 3a2 2 0 1 1 4 0h4v4a2 2 0 1 1 0 4v4h-4a2 2 0 1 1-4 0H6v-4a2 2 0 1 1 0-4V3h4Z",
+    gear: "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Zm9 4-2-.7a7 7 0 0 0-.6-1.5l1-1.9-1.4-1.4-1.9 1a7 7 0 0 0-1.5-.6L12 3l-2 .7a7 7 0 0 0-1.5.6l-1.9-1-1.4 1.4 1 1.9a7 7 0 0 0-.6 1.5L3 12l.7 2a7 7 0 0 0 .6 1.5l-1 1.9 1.4 1.4 1.9-1a7 7 0 0 0 1.5.6L12 21l2-.7a7 7 0 0 0 1.5-.6l1.9 1 1.4-1.4-1-1.9a7 7 0 0 0 .6-1.5L21 12Z",
+    laptop: "M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v11H3V5Zm-1 14h20",
+    phone: "M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Zm5 16h.01",
+    radar: "M12 12h.01M8.8 8.8a4.5 4.5 0 0 0 0 6.4M15.2 8.8a4.5 4.5 0 0 1 0 6.4M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8",
+    scan: "M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M4 12h16",
+    hash: "M4 9h16M4 15h16M10 3 8 21M16 3l-2 18",
+    qr: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 14h2v3h-2zM14 18h3v2h-3zM19 19h1v1h-1z",
+    plus: "M12 5v14M5 12h14",
+    close: "M6 6l12 12M18 6L6 18",
+    back: "M15 6l-6 6 6 6",
+    next: "M9 6l6 6-6 6",
+    refresh: "M3 12a9 9 0 0 1 15.3-6.4L21 8M21 3v5h-5M21 12a9 9 0 0 1-15.3 6.4L3 16M3 21v-5h5",
+    shield: "M12 3l8 3.5V12c0 4.6-3.3 8.1-8 9.5-4.7-1.4-8-4.9-8-9.5V6.5L12 3Z",
+    check: "M5 12.5l4.5 4.5L19 7.5",
+    alert: "M12 9v4m0 4h.01M10.3 3.8 1.8 18.2A2 2 0 0 0 3.5 21h17a2 2 0 0 0 1.7-2.8L13.7 3.8a2 2 0 0 0-3.4 0Z",
+    clock: "M12 6v6l4 2M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Z",
+    lock: "M6 11h12a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2Zm2 0V7a4 4 0 0 1 8 0v4",
+    copy: "M9 9h10v11H9zM5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1",
+    sun: "M12 4v2m0 12v2M4 12h2m12 0h2M6.3 6.3l1.4 1.4m8.6 8.6 1.4 1.4M17.7 6.3l-1.4 1.4M7.7 16.3l-1.4 1.4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z",
+    moon: "M20 14.5A8 8 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z",
+    chevUD: "M8 9l4-4 4 4M16 15l-4 4-4-4",
+  };
+  const ic = (k, sz = 16) =>
+    `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${PATHS[k] || ""}"/></svg>`;
+
+  /* 0039 Pixel Cat SVG (exact 20x18 algorithm from FingerprintCatSvg.tsx) */
+  const CAT_PAL = { c:"#e8a45c", d:"#c9803a", i:"#2a2330", p:"#f4a6b7", w:"#ffffff", y:"#f5c518", r:"#e5484d", b:"#3e7bfa", v:"#8e4ec6", k:"#4f4a56", l:"#39343f", q:"#d9d6d2", s:"#b9bdc8", t:"#777e8b", a:"#eed6ae", h:"#b08b63", n:"#6b4a3c" };
+  const COAT_BASE = [["k","l"],["c","d"],["k","l"],["w","q"],["s","t"],["a","h"],["k","l"],["a","h"]];
+  const CAT_TRAIT_NAMES = {
+    coat: ["纯黑猫","橘纹猫","奶牛猫","三花猫","银纹猫","奶油猫","玳瑁猫","重点色猫"],
+    ears: ["尖耳","圆耳","折耳","缺口耳"],
+    eyes: ["睁眼","眯眼","闭眼","眨眼"],
+    mouth: ["微笑","张嘴","吐舌","平嘴"],
+    tail: ["翘尾","直尾","卷尾","短尾"],
+    accessory: ["无配饰","铃铛","围巾","领结"],
+  };
+  const catFeatures = (seed) => ({ ears: seed & 3, eyes: (seed >> 2) & 3, mouth: (seed >> 4) & 3, tail: (seed >> 6) & 3, accessory: (seed >> 8) & 3, coat: (seed >> 10) & 7 });
+
+  function renderCatSvg(f, size = 78) {
+    const W = 20, H = 18;
+    const g = Array.from({ length: H }, () => Array(W).fill(null));
+    const px = (x, y, c) => { if (x >= 0 && x < W && y >= 0 && y < H) g[y][x] = c; };
+    const rect = (x, y, w, h, c) => { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) px(x + i, y + j, c); };
+    const mirror = (x, y, w, h, c) => { rect(x, y, w, h, c); rect(W - x - w, y, w, h, c); };
+    if (f.tail === 0) { rect(16, 5, 2, 12, "c"); rect(15, 15, 1, 2, "c"); }
+    else if (f.tail === 1) rect(15, 14, 5, 2, "c");
+    else if (f.tail === 2) { rect(15, 15, 4, 2, "c"); rect(18, 11, 2, 5, "c"); rect(16, 11, 3, 2, "c"); }
+    else rect(15, 15, 2, 2, "c");
+    rect(5, 12, 10, 6, "c"); rect(5, 17, 10, 1, "d"); rect(4, 4, 12, 8, "c");
+    if (f.ears === 0) { mirror(4,3,4,1,"c"); mirror(4,2,3,1,"c"); mirror(4,1,2,1,"c"); mirror(4,0,1,1,"c"); mirror(5,2,1,2,"p"); }
+    else if (f.ears === 1) { mirror(5,0,2,1,"c"); mirror(4,1,4,3,"c"); mirror(5,2,2,1,"p"); }
+    else if (f.ears === 2) { mirror(4,3,4,1,"c"); mirror(3,2,5,1,"c"); mirror(2,1,3,1,"c"); mirror(2,2,1,1,"c"); mirror(5,2,1,1,"p"); }
+    else { mirror(4,0,1,1,"c"); mirror(6,0,1,1,"c"); mirror(4,1,4,3,"c"); mirror(5,2,2,1,"p"); }
+    const [base, shadow] = COAT_BASE[f.coat];
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const v = g[y][x]; if (v !== "c" && v !== "d") continue;
+      const pt = f.coat === 7 && (y < 4 || x >= 16 || (x === 15 && y >= 12) || y >= 16);
+      g[y][x] = pt ? "n" : v === "c" ? base : shadow;
+    }
+    if (f.coat === 1) { rect(6,4,8,2,"d"); rect(5,14,10,1,"d"); rect(5,16,10,1,"d"); }
+    else if (f.coat === 2) { rect(4,9,12,3,"w"); rect(6,14,8,3,"w"); }
+    else if (f.coat === 3) { rect(4,4,5,5,"k"); rect(11,14,4,4,"k"); rect(11,4,5,5,"c"); rect(5,12,4,6,"c"); }
+    else if (f.coat === 4) { rect(4,4,3,2,"t"); rect(13,4,3,2,"t"); mirror(5,14,3,2,"t"); }
+    else if (f.coat === 6) { rect(4,4,5,2,"c"); rect(13,9,3,3,"c"); rect(5,12,4,6,"c"); rect(12,15,3,3,"c"); }
+    else if (f.coat === 7) rect(5,5,10,7,"n");
+    const dm = f.coat === 0 || f.coat === 6 || f.coat === 7;
+    const de = dm || f.coat === 2;
+    const le = de || f.coat === 3 ? "w" : "i", re = de ? "w" : "i", mo = dm ? "w" : "i";
+    const eo = (x, ink) => { rect(x,6,2,3,ink); px(x,6,ink === "w" ? "i" : "w"); };
+    const ec = (x, ink) => { px(x-1,6,ink); px(x,7,ink); px(x+1,7,ink); px(x+2,6,ink); };
+    if (f.eyes === 0) { eo(6,le); eo(12,re); }
+    else if (f.eyes === 1) { rect(5,7,4,1,le); rect(11,7,4,1,re); }
+    else if (f.eyes === 2) { ec(6,le); ec(12,re); }
+    else { eo(6,le); ec(12,re); }
+    rect(9,8,2,1,"p");
+    if (f.mouth === 0) { px(7,9,mo); px(12,9,mo); rect(8,10,4,1,mo); }
+    else if (f.mouth === 1) { rect(8,9,4,3,mo); rect(9,11,2,1,"p"); }
+    else if (f.mouth === 2) { px(7,9,mo); px(12,9,mo); rect(8,10,4,1,mo); rect(9,11,2,1,"p"); }
+    else rect(8,10,4,1,mo);
+    if (f.accessory === 1) { rect(6,12,8,1,"r"); rect(9,13,2,2,"y"); px(9,13,"w"); }
+    else if (f.accessory === 2) { rect(5,12,10,2,"b"); rect(12,14,2,3,"b"); }
+    else if (f.accessory === 3) { rect(7,12,2,2,"v"); rect(11,12,2,2,"v"); rect(9,12,2,2,"r"); }
+    let out = "";
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (g[y][x]) out += `<rect x="${x}" y="${y}" width="1.02" height="1.02" fill="${CAT_PAL[g[y][x]]}"/>`;
+    return `<svg viewBox="0 0 ${W} ${H}" width="${size}" height="${Math.round(size * H / W)}" shape-rendering="crispEdges" role="img" aria-label="像素猫指纹">${out}</svg>`;
+  }
+
+  function renderQrSvg(seedStr, size = 112) {
+    const N = 21;
+    let h = 2166136261;
+    for (let i = 0; i < seedStr.length; i++) { h ^= seedStr.charCodeAt(i); h = Math.imul(h, 16777619); }
+    const bit = () => { h ^= h << 13; h ^= h >>> 17; h ^= h << 5; return (h >>> 0) & 1; };
+    const isF = (x, y) => (x < 7 && y < 7) || (x >= N - 7 && y < 7) || (x < 7 && y >= N - 7);
+    let c = "";
+    const fdr = (ox, oy) => {
+      c += `<rect x="${ox}" y="${oy}" width="7" height="7" rx="1" fill="#0a0a0a"/>`;
+      c += `<rect x="${ox + 1}" y="${oy + 1}" width="5" height="5" rx="0.5" fill="#fff"/>`;
+      c += `<rect x="${ox + 2}" y="${oy + 2}" width="3" height="3" rx="0.3" fill="#0a0a0a"/>`;
+    };
+    fdr(0, 0); fdr(N - 7, 0); fdr(0, N - 7);
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      if (isF(x, y)) continue;
+      if ((x === 7 && y < 8) || (y === 7 && x < 8) || (x === N - 8 && y < 8) || (y === 7 && x >= N - 8) || (x === 7 && y >= N - 8) || (y === N - 8 && x < 8)) continue;
+      if (bit()) c += `<rect x="${x}" y="${y}" width="0.96" height="0.96" rx="0.18" fill="#0a0a0a"/>`;
+    }
+    return `<svg viewBox="0 0 ${N} ${N}" width="${size}" height="${size}" role="img" aria-label="二维码">${c}</svg>`;
+  }
+
+  /* ========================================================================
+     State
+     ======================================================================== */
+  const FP_GROUPS = ["A72C", "09BF", "83D1", "E564", "72A8", "F9C0", "16BE", "4D35"];
+  const INVITES = [
+    { code: "352-804", ticket: "unic-pair:v1:demo-desktop-9f4e2a81c0b3d7e6" },
+    { code: "618-297", ticket: "unic-pair:v1:demo-mobile-4c7b1e90a8d5f2c3" },
+  ];
+
+  const state = {
+    view: window.innerWidth < 1040 ? "mobile" : "both",
+    theme: "light",
+    mobileOs: "ios",
+    scenario: "nearby",
+    labels: ["4821", "9263"],
+    bystander: "7352",
+    // Desktop sheet: closed | nearby | invite | connect | connecting | verify | addlan | ok | expired | deny
+    dtPage: "nearby",
+    dtInviteMode: "code", // code | ticket
+    dtInput: "",
+    dtErr: "",
+    dtFpTab: 0, // 0=像素猫, 1=核对猫码, 2=完整指纹
+    dtChecked: {},
+    dtScope: "lan", // lan | both | wan
+    // Mobile sheet: closed | nearby | scan | enter | show | connecting | verify | addlan | ok | expired | deny
+    mbPage: "nearby",
+    mbShowTicket: false,
+    mbInput: "",
+    mbErr: "",
+    mbFpTab: 0, // 0=像素猫, 1=完整指纹
+    mbChecked: {},
+    mbScope: "lan",
+    bothPending: false,
+    route: "仅局域网直连",
+    approved: [false, false],
+    connectedPeer: false,
+    ttl: 120,
+    catSeed: 0x521,
+    copied: [false, false],
+    toasts: ["", ""],
+    bystanderBusy: [false, false],
+  };
+
+  let ttlTimer = null, connTimer = null;
+  const toastTimers = [null, null];
+
+  const dtPeerName = () => (state.mobileOs === "android" ? "Mark 的 Pixel 9 Pro" : "Mark 的 iPhone");
+  const mbPeerName = () => "Mark 的 MacBook Pro";
+  const fmtTTL = (s) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+
+  function freshLabels() {
+    state.labels = [
+      String(1000 + Math.floor(Math.random() * 4000)),
+      String(5500 + Math.floor(Math.random() * 4000)),
+    ];
+    state.bystander = String(4000 + Math.floor(Math.random() * 1400));
+  }
+
+  function startTTL() {
+    clearInterval(ttlTimer);
+    state.ttl = 120;
+    ttlTimer = setInterval(() => {
+      if (state.dtPage === "nearby" || state.mbPage === "nearby") {
+        state.ttl = Math.max(0, state.ttl - 1);
+        document.querySelectorAll("[data-ttl]").forEach((el) => { el.textContent = fmtTTL(state.ttl); });
+        if (state.ttl === 0) {
+          clearInterval(ttlTimer);
+          state.dtPage = "expired";
+          state.mbPage = "expired";
+          state.scenario = "expired";
+          document.getElementById("scenario-select").value = "expired";
+          render();
+        }
+      }
+    }, 1000);
+  }
+
+  function toast(i, msg) {
+    clearTimeout(toastTimers[i]);
+    state.toasts[i] = msg;
+    render();
+    toastTimers[i] = setTimeout(() => { state.toasts[i] = ""; render(); }, 3200);
+  }
+
+  function applyScenario(mode, regen = false) {
+    clearTimeout(connTimer);
+    state.scenario = mode;
+    document.getElementById("scenario-select").value = mode;
+    if (regen) freshLabels();
+    state.approved = [false, false];
+    state.dtFpTab = 0; state.mbFpTab = 0;
+    state.dtChecked = {}; state.mbChecked = {};
+    state.dtErr = ""; state.mbErr = "";
+    state.dtInput = ""; state.mbInput = "";
+    state.dtInviteMode = "code"; state.mbShowTicket = false;
+    state.toasts = ["", ""];
+    state.bystanderBusy = [false, false];
+    state.bothPending = mode === "verify-both";
+
+    if (mode === "expired") {
+      clearInterval(ttlTimer);
+      state.ttl = 0;
+      state.dtPage = "expired"; state.mbPage = "expired";
+    } else if (mode === "verify" || mode === "verify-both") {
+      state.route = mode === "verify-both" ? "局域网直连 + 跨网络同步" : "仅局域网直连";
+      state.dtScope = mode === "verify-both" ? "both" : "lan";
+      state.mbScope = mode === "verify-both" ? "both" : "lan";
+      state.dtPage = "verify"; state.mbPage = "verify";
+      startTTL();
+    } else if (mode === "addlan") {
+      state.route = "仅局域网直连";
+      state.approved = [true, false];
+      state.dtPage = "addlan"; state.mbPage = "addlan";
+      startTTL();
+    } else {
+      state.dtPage = "nearby"; state.mbPage = "nearby";
+      startTTL();
+    }
+    render();
+  }
+
+  function startConnect(isLan) {
+    clearTimeout(connTimer);
+    state.bothPending = false;
+    state.route = isLan ? "仅局域网直连" : "仅跨网络同步";
+    state.dtScope = isLan ? "lan" : "wan";
+    state.mbScope = isLan ? "lan" : "wan";
+    state.approved = [false, false];
+    state.dtPage = "connecting"; state.mbPage = "connecting";
+    render();
+    connTimer = setTimeout(() => {
+      state.dtPage = "verify"; state.mbPage = "verify";
+      render();
+    }, 450);
+  }
+
+  function scopeText(scope) {
+    if (scope === "both") return { label: "局域网直连 + 跨网络同步", hint: "同网络高速直连，换网络也能继续同步", cta: "确认并连接" };
+    if (scope === "wan") return { label: "仅跨网络同步", hint: "不使用局域网直连", cta: "仅允许跨网络同步" };
+    return { label: "仅局域网直连", hint: "仅在同一局域网内直接同步", cta: "允许局域网直连" };
+  }
+
+  function classifyConnectInput(raw) {
+    const t = raw.trim();
+    if (!t) return "";
+    if (t.startsWith("unic-pair:")) return "完整票据";
+    const digits = t.replace(/[\s-]/g, "");
+    if (/^\d{6}$/.test(digits)) return "6 位配对码";
+    if (/^\d{4}$/.test(digits)) return "temp";
+    return "";
+  }
+
+  /* ========================================================================
+     DESKTOP RENDERER (SplitView + 440px SheetCompact + lanApprovalReview)
+     ======================================================================== */
+  function renderDesktop() {
+    const p = state.dtPage;
+    const sheetOpen = p !== "closed";
+    const mbActive = state.mbPage !== "closed" && state.mbPage !== "expired";
+    const showNearby = state.scenario !== "empty" && state.scenario !== "denied" && mbActive;
+    const isDup = state.scenario === "duplicate";
+    const isDenied = state.scenario === "denied";
+    const pendingCount = (p === "verify" || p === "addlan") ? 1 : 0;
+
+    // 1. Real Desktop SplitView Background
+    const bgHtml = `
+      <aside class="dt-rail" aria-hidden="true">
+        <div class="dt-traffic"><span></span><span></span><span></span></div>
+        <div class="rail-btn">${ic("clipboard", 17)}</div>
+        <div class="rail-btn active">${ic("devices", 17)}</div>
+        <div class="rail-btn">${ic("puzzle", 17)}</div>
+        <div class="rail-btn" style="margin-top:auto">${ic("gear", 17)}</div>
+      </aside>
+      <aside class="dt-sidebar" aria-hidden="true">
+        <div class="dt-side-scroll">
+          <div class="side-pending">
+            ${ic("shield", 15)}
+            <span>待批准请求</span>
+            <span class="cnt ${pendingCount ? "warn" : ""}">${pendingCount}</span>
+          </div>
+          <div>
+            <div class="side-sec-h">我的设备 · ${state.connectedPeer ? 2 : 1}</div>
+            <div class="side-row sel">
+              <div class="side-av">${ic("laptop", 14)}</div>
+              <div class="side-meta">
+                <div class="side-nm">Mark 的 MacBook Pro</div>
+                <div class="side-sub">macOS · 本机</div>
+              </div>
+              <span class="side-dot"></span>
+            </div>
+            ${
+              state.connectedPeer
+                ? `<div class="side-row" style="margin-top:2px">
+                     <div class="side-av">${ic("phone", 14)}</div>
+                     <div class="side-meta">
+                       <div class="side-nm">${dtPeerName()}</div>
+                       <div class="side-sub">${state.mobileOs === "android" ? "Android" : "iOS"} · 在线</div>
+                     </div>
+                     <span class="side-dot"></span>
+                   </div>`
+                : ""
+            }
+          </div>
+        </div>
+        <div class="side-footer-card">
+          <div class="t"><span>同步渠道运行状态</span><span>· 1</span></div>
+          <div class="s"><span class="side-dot"></span><span>局域网直连</span></div>
+        </div>
+      </aside>
+      <div class="dt-main">
+        <div class="dt-toolbar">
+          <div>
+            <div class="dt-tb-title">设备管理</div>
+            <div class="dt-tb-sub">${state.connectedPeer ? "1 台设备在线" : "已就绪 · 等待添加其他设备"}</div>
+          </div>
+          <div class="dt-tb-acts">
+            <button class="b-btn subtle sm" data-dt="noop">${ic("refresh", 13)} 刷新状态</button>
+            <button class="b-btn primary sm" data-dt="open-sheet">${ic("plus", 13)} 添加设备</button>
+          </div>
+        </div>
+        <div class="dt-detail-bg">
+          <div class="dt-bg-card">
+            <div class="dt-bg-head">
+              <div class="dt-bg-av">${ic("laptop", 20)}</div>
+              <div>
+                <div style="font-size:15px;font-weight:650">Mark 的 MacBook Pro</div>
+                <div style="font-size:12px;color:var(--dt-t2)">macOS · 本机 · 剪贴板同步已开启</div>
+              </div>
+            </div>
+          </div>
+          ${
+            state.connectedPeer
+              ? `<div class="dt-bg-card">
+                   <div class="dt-bg-head">
+                     <div class="dt-bg-av">${ic("phone", 20)}</div>
+                     <div style="flex:1">
+                       <div style="font-size:14.5px;font-weight:650;display:flex;align-items:center;gap:8px">${dtPeerName()} <span class="b-pill ok">在线 · ${state.route}</span></div>
+                       <div style="font-size:12px;color:var(--dt-t2);margin-top:2px">已完成双向身份验证，后续将在同一局域网自动重连。</div>
+                     </div>
+                   </div>
+                 </div>`
+              : `<div class="dt-bg-card" style="text-align:center;padding:36px 20px;color:var(--dt-t2)">
+                   <div style="font-size:13.5px;font-weight:600;color:var(--dt-t1);margin-bottom:4px">还没有关联设备</div>
+                   <div style="font-size:12px;margin-bottom:14px">点击右上角「添加设备」，通过附近发现或配对码连接另一台设备。</div>
+                   <button class="b-btn primary sm" data-dt="open-sheet">${ic("plus", 13)} 添加设备</button>
+                 </div>`
+          }
+        </div>
+      </div>`;
+
+    // 2. Spacious 640px BoardUI Modal Overlay
+    let sheetHtml = "";
+    if (sheetOpen) {
+      let body = "";
+      const isSubPage = p === "invite" || p === "connect";
+
+      if (p === "nearby") {
+        let listInner = "";
+        if (isDenied) {
+          listInner = `
+            <div style="padding:26px 18px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:8px;justify-content:center;height:100%">
+              <div class="dt-nearby-ico warn">${ic("lock", 17)}</div>
+              <div style="font-size:13.5px;font-weight:600">未开启本地网络权限</div>
+              <div style="font-size:12px;color:var(--dt-t2);max-width:290px">开启后可直接发现同一局域网中的设备，也可以改用下方配对码连接。</div>
+              <button class="b-btn primary sm" style="margin-top:4px" data-dt="grant-perm">模拟开启权限</button>
+            </div>`;
+        } else if (!showNearby) {
+          listInner = `
+            <div style="padding:28px 18px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:8px;justify-content:center;height:100%">
+              <div class="spinner" style="color:var(--dt-accent)"></div>
+              <div style="font-size:13.5px;font-weight:600">正在查找附近的设备…</div>
+              <div style="font-size:12px;color:var(--dt-t2);max-width:280px">请在另一台设备上也打开「添加设备」，并保持同一局域网。</div>
+            </div>`;
+        } else {
+          const row = (label, isPeer, dis) => `
+            <div class="dt-nearby-row" style="padding:13px 14px">
+              <div class="dt-nearby-ico ${dis ? "warn" : ""}">${ic("radar", 16)}</div>
+              <div class="dt-nearby-info">
+                <div class="dt-nearby-title">附近的设备 · <span class="mono-digits">${label}</span></div>
+                <div class="dt-nearby-sub">${dis ? "标识重复 · 请刷新后重试" : "同一局域网"}</div>
+              </div>
+              <button class="b-btn primary sm" ${dis ? "disabled" : ""} data-dt="${isPeer ? "connect-lan" : "connect-bystander"}">
+                ${!isPeer && state.bystanderBusy[0] ? "呼叫中…" : "连接"}
+              </button>
+            </div>`;
+          listInner = isDup
+            ? row(state.labels[1], true, true) + row(state.labels[1], false, true)
+            : row(state.labels[1], true, false) + row(state.bystander, false, false);
+        }
+
+        body = `
+          <div>
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
+              <div style="display:flex;align-items:center;gap:8px">
+                <strong style="font-size:13.5px">附近的设备</strong>
+                ${!isDenied ? `<span style="font-size:11.5px;color:var(--dt-t2);display:inline-flex;align-items:center;gap:5px"><span class="pulse-dot"></span>${showNearby ? "同一局域网" : "搜索中"}</span>` : ""}
+              </div>
+              <span style="font-size:12px;color:var(--dt-t2)">在另一台设备上也打开「添加设备」</span>
+            </div>
+
+            <div class="dt-nearby-grid">
+              <div class="b-subcard" style="display:flex;flex-direction:column;justify-content:center">${listInner}</div>
+
+              <div class="dt-self-panel">
+                <div style="display:flex;align-items:center;justify-content:space-between">
+                  <span style="font-size:12px;font-weight:600;color:var(--dt-t2)">本机临时标识</span>
+                  ${!isDenied ? `<button class="dt-sheet-close" style="width:24px;height:24px" title="更换临时标识" aria-label="更换临时标识" data-dt="refresh-labels">${ic("refresh", 13)}</button>` : ""}
+                </div>
+                ${
+                  isDenied
+                    ? `<div style="font-size:12px;color:var(--dt-t2);line-height:1.5">开启本地网络权限后将自动生成临时标识。</div>`
+                    : `<div>
+                         <div class="dt-self-num">${state.labels[0]}</div>
+                         <div style="font-size:11.5px;color:var(--dt-t2);margin-top:6px;line-height:1.45">在另一台设备上点选 <strong>${state.labels[0]}</strong> 也可连接到本机</div>
+                       </div>
+                       <div style="font-size:11px;color:var(--dt-t3);display:flex;align-items:center;justify-content:space-between;padding-top:6px;border-top:1px solid var(--dt-sep)">
+                         <span>退出窗口失效</span>
+                         <span data-ttl style="font-variant-numeric:tabular-nums">${fmtTTL(state.ttl)}</span>
+                       </div>`
+                }
+              </div>
+            </div>
+          </div>
+
+          ${
+            isDup
+              ? `<div class="dt-banner-warn">
+                   ${ic("alert", 15)}
+                   <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex:1">
+                     <span><strong>附近出现重复临时标识（${state.labels[1]}）</strong>，为防误连已暂停直接连接。</span>
+                     <button class="b-btn subtle sm" data-dt="refresh-labels">${ic("refresh", 12)} 刷新标识</button>
+                   </div>
+                 </div>`
+              : ""
+          }
+
+          <div class="dt-alt-divider">不在同一局域网？使用其他连接方式</div>
+
+          <div class="dt-alt-grid">
+            <button class="dt-alt-btn" data-dt="tab:invite">
+              <span class="dt-alt-ico">${ic("qr", 16)}</span>
+              <span style="flex:1;min-width:0">
+                <div style="font-size:13px;font-weight:600">显示本机配对码</div>
+                <div style="font-size:11.5px;color:var(--dt-t2)">手机扫码、6 位码或完整票据</div>
+              </span>
+              <span style="color:var(--dt-t3)">${ic("next", 14)}</span>
+            </button>
+
+            <button class="dt-alt-btn" data-dt="tab:connect">
+              <span class="dt-alt-ico">${ic("hash", 16)}</span>
+              <span style="flex:1;min-width:0">
+                <div style="font-size:13px;font-weight:600">输入对方配对码</div>
+                <div style="font-size:11.5px;color:var(--dt-t2)">输入 6 位码或粘贴完整票据</div>
+              </span>
+              <span style="color:var(--dt-t3)">${ic("next", 14)}</span>
+            </button>
+          </div>`;
+      } else if (p === "invite") {
+        // Clean spacious pairing invitation sub-view
+        const isTicket = state.dtInviteMode === "ticket";
+        const codeDigits = INVITES[0].code.replace("-", "").split("");
+        body = !isTicket
+          ? `<div style="font-size:12.5px;color:var(--dt-t2)">使用手机扫码，或在另一台电脑输入下方 6 位配对码即可跨网络配对。</div>
+             <div class="b-subcard" style="padding:18px 20px;display:flex;align-items:center;gap:22px">
+               <div class="qr-wrap">${renderQrSvg(INVITES[0].code, 124)}</div>
+               <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:10px">
+                 <div style="font-size:12px;font-weight:600;color:var(--dt-t2)">本机 6 位配对码</div>
+                 <div class="dt-code-boxes">
+                   ${codeDigits.slice(0, 3).map((d) => `<span class="dt-code-box">${d}</span>`).join("")}
+                   <span style="color:var(--dt-t3);font-weight:700;padding:0 2px">-</span>
+                   ${codeDigits.slice(3).map((d) => `<span class="dt-code-box">${d}</span>`).join("")}
+                 </div>
+                 <div style="display:flex;align-items:center;gap:8px;margin-top:2px">
+                   <button class="b-btn subtle sm" data-dt="copy-invite">${ic("copy", 12)} ${state.copied[0] ? "已复制" : "复制配对码"}</button>
+                   <button class="b-btn subtle sm" data-dt="refresh-labels">${ic("refresh", 12)} 重新生成</button>
+                 </div>
+                 <div style="font-size:11.5px;color:var(--dt-t2)"><span data-ttl>${fmtTTL(state.ttl)}</span> 内有效，仅可使用一次</div>
+               </div>
+             </div>
+             <div style="display:flex;align-items:center;justify-content:space-between">
+               <span style="font-size:11.5px;color:var(--dt-t3)">配对码服务不可用时，可改用完整票据</span>
+               <button class="b-btn link" data-dt="toggle-invite-mode">改用完整票据 →</button>
+             </div>`
+          : `<div style="font-size:12.5px;color:var(--dt-t2)">完整票据携带全部连接信息，无需配对码解析服务。</div>
+             <div class="b-subcard" style="padding:18px 20px;display:flex;align-items:center;gap:20px">
+               <div class="qr-wrap">${renderQrSvg(INVITES[0].ticket, 124)}</div>
+               <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:10px">
+                 <div style="font-size:12px;font-weight:600;color:var(--dt-t2)">本机完整票据</div>
+                 <div style="padding:9px 10px;border-radius:9px;background:var(--dt-card);border:1px solid var(--dt-border);font-family:monospace;font-size:11.5px;word-break:break-all;color:var(--dt-t1)">${INVITES[0].ticket}</div>
+                 <div>
+                   <button class="b-btn subtle sm" data-dt="copy-invite">${ic("copy", 12)} ${state.copied[0] ? "已复制" : "复制完整票据"}</button>
+                 </div>
+               </div>
+             </div>
+             <div style="text-align:right">
+               <button class="b-btn link" data-dt="toggle-invite-mode">← 返回 6 位配对码</button>
+             </div>`;
+      } else if (p === "connect") {
+        // Clean spacious connect form sub-view
+        const kind = classifyConnectInput(state.dtInput);
+        const canSubmit = kind === "6 位配对码" || kind === "完整票据";
+        const hint = kind === "temp"
+          ? "这是 4 位临时标识，不能作为配对码输入。请返回「附近的设备」直接点击连接。"
+          : kind
+            ? `已识别为：${kind}`
+            : "支持 6 位配对码（如 618-297）或以 unic-pair: 开头的完整票据。";
+        body = `
+          <div style="font-size:12.5px;color:var(--dt-t2)">输入另一台设备显示的 6 位配对码，或粘贴完整票据。</div>
+          <div class="b-subcard padded" style="gap:10px">
+            <label style="font-size:12px;font-weight:600;color:var(--dt-t2)">配对码或完整票据</label>
+            <input class="b-input mono" style="height:40px;font-size:14px" data-dt-input placeholder="例如 618-297 或 unic-pair:…" value="${state.dtInput}" />
+            <div style="font-size:11.5px;color:${kind === "temp" || state.dtErr ? "var(--dt-red-fg)" : "var(--dt-t2)"}">${state.dtErr || hint}</div>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px">
+              <div style="display:flex;gap:6px">
+                <button class="b-btn link" data-dt="fill-code">填入手机演示码 (${INVITES[1].code})</button>
+                <button class="b-btn link" data-dt="fill-ticket">填入演示票据</button>
+              </div>
+              <button class="b-btn primary" style="padding:0 20px" ${canSubmit ? "" : "disabled"} data-dt="submit-connect">连接设备</button>
+            </div>
+          </div>`;
+      } else if (p === "connecting") {
+        body = `
+          <div class="dt-outcome" style="padding:20px 10px 14px">
+            <div class="outcome-emblem info"><div class="spinner" style="width:22px;height:22px"></div></div>
+            <h3 class="outcome-title">正在建立安全连接…</h3>
+            <p class="outcome-desc">正在通过${state.route}交换加密身份凭证，稍后将提示核对指纹。</p>
+          </div>`;
+      } else if (p === "verify") {
+        // Spacious 3-beat Desktop Approval Modal (peer -> verify cat/hex -> decision)
+        const f = catFeatures(state.catSeed);
+        const traitVals = [
+          CAT_TRAIT_NAMES.ears[f.ears],
+          CAT_TRAIT_NAMES.eyes[f.eyes],
+          CAT_TRAIT_NAMES.mouth[f.mouth],
+          CAT_TRAIT_NAMES.tail[f.tail],
+          CAT_TRAIT_NAMES.accessory[f.accessory],
+        ];
+        const checkedCnt = Object.values(state.dtChecked).filter(Boolean).length;
+        const sc = scopeText(state.dtScope);
+
+        let fpBody = "";
+        if (state.dtFpTab === 0) {
+          fpBody = `
+            <div class="dt-cat-row">
+              <div class="dt-cat-stage" style="width:104px;height:104px">${renderCatSvg(f, 80)}</div>
+              <div style="flex:1;min-width:0">
+                <div style="font-size:15px;font-weight:650">${CAT_TRAIT_NAMES.coat[f.coat]}</div>
+                <div class="dt-clean-chips">
+                  ${traitVals.map((v) => `<span class="dt-clean-chip">${v}</span>`).join("")}
+                </div>
+                <div style="font-size:12px;color:var(--dt-t2)">确认两台设备显示的小猫完全一致；若有差异请立即拒绝。</div>
+              </div>
+            </div>`;
+        } else if (state.dtFpTab === 1) {
+          fpBody = `
+            <div style="display:flex;align-items:center;gap:20px">
+              <div class="qr-wrap">${renderQrSvg("fp:" + FP_GROUPS.join(""), 112)}</div>
+              <div style="flex:1;display:flex;flex-direction:column;gap:7px">
+                <div style="font-size:14px;font-weight:650">扫码核对完整指纹</div>
+                <div style="font-size:12px;color:var(--dt-t2)">用另一台设备扫描此二维码，自动校验完整 128 位身份指纹。</div>
+                <div style="display:flex;gap:8px;margin-top:4px">
+                  <button class="b-btn subtle sm" data-dt="copy-fp">${ic("copy", 12)} ${state.copied[0] ? "已复制" : "复制指纹"}</button>
+                  <button class="b-btn subtle sm" data-dt="fptab:0">返回像素猫</button>
+                </div>
+              </div>
+            </div>`;
+        } else {
+          fpBody = `
+            <div style="display:flex;align-items:center;justify-content:space-between">
+              <span style="font-size:12px;color:var(--dt-t2)">逐组核对两台设备的 8 组字符（已标记 ${checkedCnt}/8）</span>
+              <button class="b-btn subtle sm" data-dt="copy-fp">${ic("copy", 12)} ${state.copied[0] ? "已复制" : "复制指纹"}</button>
+            </div>
+            <div class="dt-hex-grid">
+              ${FP_GROUPS.map((g, idx) => `<button class="dt-hex-cell ${state.dtChecked[idx] ? "checked" : ""}" data-dt="chk:${idx}">${g}</button>`).join("")}
+            </div>`;
+        }
+
+        body = `
+          <div class="dt-ap-peer">
+            <div class="dt-ap-peer-left">
+              <div class="lan-av" style="width:44px;height:44px">${ic("phone", 21)}</div>
+              <div>
+                <div style="font-size:16.5px;font-weight:650">${dtPeerName()}</div>
+                <div style="font-size:12.5px;color:var(--dt-t2)">请求与本机建立连接</div>
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px">
+              <span class="b-pill ${state.dtScope === "wan" ? "info" : "ok"}">${sc.label}</span>
+              ${state.bothPending ? `<button class="b-btn link" style="font-size:12px" data-dt="cycle-scope">更改 ▾</button>` : ""}
+            </div>
+          </div>
+
+          <div class="b-subcard padded" style="padding:16px 18px;gap:14px">
+            <div class="dt-ap-fp-head">
+              <span style="font-size:13px;font-weight:600">${state.dtFpTab === 0 ? "两台设备上的小猫一致吗？" : state.dtFpTab === 1 ? "扫码核验完整指纹" : "核对完整身份指纹"}</span>
+              <div class="fp-sw" role="tablist">
+                <button class="${state.dtFpTab === 0 ? "on" : ""}" data-dt="fptab:0">像素猫</button>
+                <button class="${state.dtFpTab === 1 ? "on" : ""}" data-dt="fptab:1">扫码核验</button>
+                <button class="${state.dtFpTab === 2 ? "on" : ""}" data-dt="fptab:2">完整指纹</button>
+              </div>
+            </div>
+            ${fpBody}
+          </div>
+
+          <div class="b-sep"></div>
+
+          ${
+            state.approved[0]
+              ? `<div class="lan-foot">
+                   <div style="display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--dt-accent)">
+                     <span class="spinner" style="width:14px;height:14px;border-width:2px"></span>
+                     <span>已确认，等待对方在手机端确认…</span>
+                   </div>
+                   <div style="display:flex;gap:8px">
+                     ${state.view !== "both" ? `<button class="b-btn subtle sm" data-dt="switch-mb">切换到手机端</button>` : ""}
+                     <button class="b-btn danger-quiet sm" data-dt="deny">取消请求</button>
+                   </div>
+                 </div>`
+              : `<div class="lan-foot">
+                   <span style="font-size:12px;color:var(--dt-t2)">确认后，两台设备后续将自动重连</span>
+                   <div style="display:flex;gap:10px">
+                     <button class="b-btn danger-quiet" style="height:34px;padding:0 16px" data-dt="deny">拒绝</button>
+                     <button class="b-btn primary" style="height:34px;padding:0 20px" data-dt="approve">${ic("check", 14)} ${sc.cta}</button>
+                   </div>
+                 </div>`
+          }`;
+      } else if (p === "addlan") {
+        body = `
+          <div class="b-subcard padded" style="padding:18px 20px;gap:12px">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+              <div style="display:flex;align-items:center;gap:12px">
+                <div class="lan-av">${ic("phone", 20)}</div>
+                <div>
+                  <div style="font-size:15.5px;font-weight:650;display:flex;align-items:center;gap:8px">${dtPeerName()} <span class="b-pill ok">已信任设备</span></div>
+                  <div style="font-size:12px;color:var(--dt-t2);margin-top:2px">已验证原有设备身份，无需二次核对指纹</div>
+                </div>
+              </div>
+              <span class="b-pill info">等待对方允许</span>
+            </div>
+            <div style="font-size:12.5px;color:var(--dt-t2)">已请求为该设备开启「局域网直连」，现有跨网络同步权限保持不变。</div>
+            <div style="display:flex;justify-content:flex-end;gap:8px">
+              ${state.view !== "both" ? `<button class="b-btn subtle sm" data-dt="switch-mb">去手机端允许</button>` : ""}
+              <button class="b-btn danger-quiet sm" data-dt="deny">取消请求</button>
+            </div>
+          </div>`;
+      } else if (p === "ok") {
+        body = `
+          <div class="dt-outcome">
+            <div class="outcome-emblem ok">${ic("check", 26)}</div>
+            <h3 class="outcome-title">已连接 ${dtPeerName()}</h3>
+            <p class="outcome-desc">双方已完成身份验证与授权，后续在同一网络下将自动安全重连。</p>
+            <div class="outcome-meta">
+              <span style="display:inline-flex;align-items:center;gap:8px;font-weight:600">${ic("phone", 15)} ${dtPeerName()}</span>
+              <span class="b-pill ok">${state.route}</span>
+            </div>
+          </div>
+          <div class="dt-outcome-foot">
+            <button class="b-btn subtle" data-dt="reopen">继续添加设备</button>
+            <button class="b-btn primary" style="padding:0 20px" data-dt="close">完成</button>
+          </div>`;
+      } else if (p === "expired" || p === "deny") {
+        const exp = p === "expired";
+        body = `
+          <div class="dt-outcome">
+            <div class="outcome-emblem ${exp ? "warn" : "danger"}">${ic(exp ? "clock" : "close", 24)}</div>
+            <h3 class="outcome-title">${exp ? "配对窗口已超时" : "连接已取消"}</h3>
+            <p class="outcome-desc">${exp ? "原临时标识已自动失效并停止被附近设备发现，刷新后将生成全新标识。" : `未与 ${dtPeerName()} 建立关联，你的剪贴板与现有设备均不受影响。`}</p>
+          </div>
+          <div class="dt-outcome-foot">
+            <button class="b-btn subtle" data-dt="close">关闭</button>
+            <button class="b-btn primary" style="padding:0 18px" data-dt="reopen">${exp ? "刷新并继续" : "返回附近设备"}</button>
+          </div>`;
+      }
+
+      const isCompactOutcome = p === "connecting" || p === "ok" || p === "expired" || p === "deny";
+      const sheetTitle = {
+        nearby: "添加设备",
+        invite: "显示本机配对码",
+        connect: "输入对方配对码",
+        connecting: "",
+        verify: "核对身份",
+        addlan: "开启局域网直连",
+        ok: "",
+        expired: "",
+        deny: "",
+      }[p] ?? "添加设备";
+
+      sheetHtml = `
+        <div class="dt-backdrop">
+          <div class="dt-sheet ${isCompactOutcome ? "compact" : ""}" role="dialog" aria-label="${sheetTitle || "添加设备"}">
+            ${
+              isCompactOutcome
+                ? `<div style="display:flex;justify-content:flex-end;margin:-6px -6px -14px 0"><button class="dt-sheet-close" data-dt="close" aria-label="关闭">${ic("close", 15)}</button></div>`
+                : `<div class="dt-sheet-head">
+                     <div style="display:flex;align-items:center;gap:8px">
+                       ${isSubPage ? `<button class="dt-sub-back" data-dt="tab:nearby">${ic("back", 15)} 附近设备</button>` : ""}
+                       <div class="dt-sheet-title">${sheetTitle}</div>
+                     </div>
+                     <button class="dt-sheet-close" data-dt="close" aria-label="关闭">${ic("close", 15)}</button>
+                   </div>`
+            }
+            ${body}
+          </div>
+        </div>`;
+    }
+
+    const toastHtml = state.toasts[0] ? `<div class="toast">${ic("alert", 15)}<span>${state.toasts[0]}</span></div>` : "";
+    document.getElementById("screen-desktop").innerHTML = bgHtml + sheetHtml + toastHtml;
+  }
+
+  /* ========================================================================
+     MOBILE RENDERER (iOS SwiftUI IosBottomSheet & Android M3 AppBottomSheet)
+     ======================================================================== */
+  function renderMobile() {
+    const isAnd = state.mobileOs === "android";
+    const p = state.mbPage;
+    const sheetOpen = p !== "closed";
+    const dtActive = state.dtPage !== "closed" && state.dtPage !== "expired";
+    const showNearby = state.scenario !== "empty" && state.scenario !== "denied" && dtActive;
+    const isDup = state.scenario === "duplicate";
+    const isDenied = state.scenario === "denied";
+
+    // Underlying DevicesRootPage / DevicesScreen.android.tsx
+    const rootBg = isAnd
+      ? `<div class="mb-root-bg ${sheetOpen ? "dimmed" : ""}">
+           <div class="mb-root-hdr">
+             <h2>设备</h2>
+             <button class="m3-ic-btn" data-mb="noop" aria-label="刷新">${ic("refresh", 18)}</button>
+           </div>
+           <div class="m3-hero-card">
+             <div style="display:flex;align-items:center;gap:12px">
+               <div style="width:42px;height:42px;border-radius:14px;background:var(--m3-on-primary-cont);color:var(--m3-primary-cont);display:grid;place-items:center">${ic(state.connectedPeer ? "check" : "devices", 20)}</div>
+               <div>
+                 <div style="font-size:17px;font-weight:600">${state.connectedPeer ? "同步就绪" : "连接你的设备"}</div>
+                 <div style="font-size:12.5px;opacity:0.8">${state.connectedPeer ? "1 台设备在线" : "添加电脑或其他手机，即时同步剪贴板"}</div>
+               </div>
+             </div>
+             <div style="display:flex;gap:8px">
+               <button class="m3-btn filled" style="height:38px;font-size:13px" data-mb="open-sheet">${ic("plus", 15)} 添加设备</button>
+             </div>
+           </div>
+           ${
+             state.connectedPeer
+               ? `<div><div class="m3-sec-h">已关联设备 · 1</div><div class="m3-card"><div class="m3-row"><div class="m3-ico">${ic("laptop", 17)}</div><div style="flex:1"><div style="font-weight:600">${mbPeerName()}</div><div style="font-size:12px;color:var(--m3-ok)">在线 · ${state.route}</div></div></div></div></div>`
+               : ""
+           }
+         </div>`
+      : `<div class="mb-root-bg ${sheetOpen ? "dimmed" : ""}">
+           <div class="mb-root-hdr">
+             <h2>设备</h2>
+             <button class="ios-circle-btn" data-mb="noop" aria-label="刷新">${ic("refresh", 14)}</button>
+           </div>
+           <div class="ios-hero-card">
+             <div style="display:flex;align-items:flex-start;gap:12px">
+               <div style="width:42px;height:42px;border-radius:50%;background:${state.connectedPeer ? "var(--ios-green)" : "var(--ios-blue)"};color:#fff;display:grid;place-items:center;flex:none">${ic(state.connectedPeer ? "check" : "devices", 19)}</div>
+               <div>
+                 <div style="font-size:16px;font-weight:650">${state.connectedPeer ? "同步就绪" : "连接你的设备"}</div>
+                 <div style="font-size:13px;color:var(--ios-label-2);margin-top:2px">${state.connectedPeer ? "1 台设备在线" : "在同一局域网发现附近设备，或使用配对码连接。"}</div>
+               </div>
+             </div>
+             <div style="display:flex;gap:8px;padding-left:54px">
+               <button class="ios-btn sm-cap" data-mb="open-sheet">添加设备</button>
+               <button class="ios-btn sm-bordered" data-mb="open-scan">扫一扫</button>
+             </div>
+           </div>
+           ${
+             state.connectedPeer
+               ? `<div><div class="ios-sec-h">已关联设备 · 1</div><div class="ios-card"><div class="ios-row"><div class="ios-tile" style="background:var(--ios-blue)">${ic("laptop", 15)}</div><div style="flex:1"><div style="font-size:14.5px;font-weight:550">${mbPeerName()}</div><div style="font-size:12px;color:var(--ios-label-2)">在线 · ${state.route}</div></div></div></div></div>`
+               : ""
+           }
+         </div>`;
+
+    // Sheet Body
+    let sheetHtml = "";
+    if (sheetOpen) {
+      const titleMap = {
+        nearby: "添加设备",
+        scan: "扫描二维码",
+        enter: "输入配对码",
+        show: "本机配对码",
+        connecting: "正在连接",
+        verify: "批准设备",
+        addlan: "允许局域网直连",
+        ok: "已连接",
+        expired: "配对已超时",
+        deny: "配对已取消",
+      };
+      const isOutcome = p === "connecting" || p === "ok" || p === "expired" || p === "deny";
+      const isMedium = p === "verify" || p === "addlan" || isOutcome;
+      const showBack = p === "scan" || p === "enter" || p === "show";
+      let content = "";
+
+      if (p === "nearby") {
+        if (!isAnd) {
+          // iOS insetGrouped (exact wireframe + SwiftUI SettingsIconTile & IosSheetForm)
+          let nearbyRows = "";
+          if (isDenied) {
+            nearbyRows = `<div style="padding:18px 14px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:8px">
+              <div class="ios-tile lg" style="background:var(--ios-orange)">${ic("lock", 19)}</div>
+              <div style="font-size:15px;font-weight:600">本地网络权限未开启</div>
+              <div style="font-size:12.5px;color:var(--ios-label-2)">开启后可直接发现同一局域网中的设备。</div>
+              <button class="ios-btn primary" style="height:40px;font-size:14px;margin-top:2px" data-mb="grant-perm">模拟开启权限</button>
+            </div>`;
+          } else if (!showNearby) {
+            nearbyRows = `<div style="padding:20px 14px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:7px">
+              <div class="spinner" style="color:var(--ios-label-2)"></div>
+              <div style="font-size:14px;font-weight:600">正在查找附近的设备…</div>
+              <div style="font-size:12px;color:var(--ios-label-2)">请确保另一台设备也在同一局域网打开此页面</div>
+            </div>`;
+          } else {
+            const r = (lbl, isPeer, dis) => `
+              <div class="ios-row">
+                <div class="ios-tile ${dis ? "" : "neutral"}" style="${dis ? "background:var(--ios-orange)" : ""}">${ic("radar", 15)}</div>
+                <div style="flex:1;min-width:0">
+                  <div style="font-size:14.5px;font-weight:550">附近的设备 · <span class="mono-digits">${lbl}</span></div>
+                  <div style="font-size:11.5px;color:var(--ios-label-2)">${dis ? "标识重复 · 请刷新" : "同一局域网"}</div>
+                </div>
+                <button class="ios-btn sm-cap" ${dis ? "disabled" : ""} data-mb="${isPeer ? "connect-lan" : "connect-bystander"}">
+                  ${!isPeer && state.bystanderBusy[1] ? "呼叫中" : "连接"}
+                </button>
+              </div>`;
+            nearbyRows = isDup
+              ? r(state.labels[0], true, true) + r(state.labels[0], false, true)
+              : r(state.labels[0], true, false) + r(state.bystander, false, false);
+          }
+
+          content = `
+            <div>
+              <div class="ios-sec-h"><span>附近的设备 ${!isDenied ? `<span class="pulse-dot" style="margin-left:5px"></span>` : ""}</span>${!isDenied ? `<span data-ttl>${fmtTTL(state.ttl)}</span>` : ""}</div>
+              <div class="ios-card">${nearbyRows}</div>
+              <div class="ios-sec-f">${isDup ? "检测到多个设备使用相同临时标识，为防误连已暂停选择，请点击下方刷新标识。" : "请在另一台设备上也打开此页面。附近发现不广播真实设备名称。"}</div>
+            </div>
+            ${
+              !isDenied
+                ? `<div class="ios-card">
+                     <div class="ios-row">
+                       <div style="flex:1">
+                         <div style="font-size:14.5px;font-weight:550">本机临时标识</div>
+                         <div style="font-size:11.5px;color:var(--ios-label-2)">仅用于区分设备，退出后失效</div>
+                       </div>
+                       <span class="mono-digits" style="font-size:20px;color:var(--ios-label)">${state.labels[1]}</span>
+                       <button class="ios-circle-btn" style="width:26px;height:26px" data-mb="refresh-labels" aria-label="刷新标识">${ic("refresh", 13)}</button>
+                     </div>
+                   </div>`
+                : ""
+            }
+            <div>
+              <div class="ios-sec-h"><span>其他连接方式</span></div>
+              <div class="ios-card">
+                <button class="ios-row" data-mb="go:scan">
+                  <div class="ios-tile" style="background:var(--ios-blue)">${ic("scan", 15)}</div>
+                  <span style="flex:1;font-size:14.5px">扫描二维码</span>
+                  <span style="color:var(--ios-chevron)">${ic("next", 15)}</span>
+                </button>
+                <button class="ios-row" data-mb="go:enter">
+                  <div class="ios-tile" style="background:var(--ios-indigo)">${ic("hash", 15)}</div>
+                  <span style="flex:1;font-size:14.5px">输入配对码</span>
+                  <span style="color:var(--ios-chevron)">${ic("next", 15)}</span>
+                </button>
+                <button class="ios-row" data-mb="go:show">
+                  <div class="ios-tile" style="background:var(--ios-purple)">${ic("qr", 15)}</div>
+                  <span style="flex:1;font-size:14.5px">显示本机配对码</span>
+                  <span style="color:var(--ios-chevron)">${ic("next", 15)}</span>
+                </button>
+              </div>
+            </div>`;
+        } else {
+          // Android Material 3 Expressive (exact colors.android.ts baseline)
+          let nearbyRows = "";
+          if (isDenied) {
+            nearbyRows = `<div style="padding:18px 14px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:8px">
+              <div class="m3-ico warn" style="width:42px;height:42px">${ic("lock", 19)}</div>
+              <div style="font-size:14.5px;font-weight:600">本地网络权限未开启</div>
+              <div style="font-size:12px;color:var(--m3-on-surf-2)">开启后可直接发现同一局域网中的设备。</div>
+              <button class="m3-btn filled" style="height:40px;font-size:13.5px" data-mb="grant-perm">模拟开启权限</button>
+            </div>`;
+          } else if (!showNearby) {
+            nearbyRows = `<div style="padding:20px 14px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:7px">
+              <div class="spinner" style="color:var(--m3-primary)"></div>
+              <div style="font-size:14px;font-weight:600">正在查找附近的设备…</div>
+              <div style="font-size:12px;color:var(--m3-on-surf-2)">请在另一台设备上也打开此页面</div>
+            </div>`;
+          } else {
+            const r = (lbl, isPeer, dis) => `
+              <div class="m3-row">
+                <div class="m3-ico ${dis ? "warn" : ""}">${ic("radar", 17)}</div>
+                <div style="flex:1;min-width:0">
+                  <div style="font-size:14.5px;font-weight:600">附近的设备 · <span class="mono-digits">${lbl}</span></div>
+                  <div style="font-size:11.5px;color:var(--m3-on-surf-2)">${dis ? "标识重复 · 请刷新" : "同一局域网"}</div>
+                </div>
+                <button class="m3-btn sm-tonal" ${dis ? "disabled" : ""} data-mb="${isPeer ? "connect-lan" : "connect-bystander"}">
+                  ${!isPeer && state.bystanderBusy[1] ? "呼叫中" : "连接"}
+                </button>
+              </div>`;
+            nearbyRows = isDup
+              ? r(state.labels[0], true, true) + r(state.labels[0], false, true)
+              : r(state.labels[0], true, false) + r(state.bystander, false, false);
+          }
+
+          content = `
+            <div>
+              <div class="m3-sec-h"><span>附近的设备 ${!isDenied ? `<span class="pulse-dot" style="margin-left:5px"></span>` : ""}</span>${!isDenied ? `<span style="color:var(--m3-on-surf-2)" data-ttl>${fmtTTL(state.ttl)}</span>` : ""}</div>
+              <div class="m3-card">${nearbyRows}</div>
+              <div style="font-size:11.5px;color:var(--m3-on-surf-2);padding:5px 8px 0">${isDup ? "检测到重复临时标识，已禁止选择，请刷新标识。" : "请在另一台设备上也打开此页面。"}</div>
+            </div>
+            ${
+              !isDenied
+                ? `<div class="m3-card mid">
+                     <div class="m3-row">
+                       <div style="flex:1">
+                         <div style="font-size:14px;font-weight:600">本机临时标识</div>
+                         <div style="font-size:11.5px;color:var(--m3-on-surf-2)">退出页面后失效</div>
+                       </div>
+                       <span class="mono-digits" style="font-size:20px;color:var(--m3-primary)">${state.labels[1]}</span>
+                       <button class="m3-ic-btn" style="width:30px;height:30px" data-mb="refresh-labels" aria-label="刷新标识">${ic("refresh", 15)}</button>
+                     </div>
+                   </div>`
+                : ""
+            }
+            <div>
+              <div class="m3-sec-h">其他连接方式</div>
+              <div class="m3-card">
+                <button class="m3-row" data-mb="go:scan">
+                  <div class="m3-ico surf">${ic("scan", 16)}</div>
+                  <span style="flex:1;font-size:14.5px;font-weight:500">扫描二维码</span>
+                  <span style="color:var(--m3-outline)">${ic("next", 16)}</span>
+                </button>
+                <button class="m3-row" data-mb="go:enter">
+                  <div class="m3-ico surf">${ic("hash", 16)}</div>
+                  <span style="flex:1;font-size:14.5px;font-weight:500">输入配对码</span>
+                  <span style="color:var(--m3-outline)">${ic("next", 16)}</span>
+                </button>
+                <button class="m3-row" data-mb="go:show">
+                  <div class="m3-ico surf">${ic("qr", 16)}</div>
+                  <span style="flex:1;font-size:14.5px;font-weight:500">显示本机配对码</span>
+                  <span style="color:var(--m3-outline)">${ic("next", 16)}</span>
+                </button>
+              </div>
+            </div>`;
+        }
+      } else if (p === "verify") {
+        const f = catFeatures(state.catSeed);
+        const sc = scopeText(state.mbScope);
+        if (!isAnd) {
+          // Exact match to PairingApprovalSheet.ios.tsx + IosFingerprintSection.tsx
+          content = `
+            <div class="ios-card">
+              <div class="ios-row" style="padding:12px 14px">
+                <div class="ios-tile lg" style="background:var(--ios-orange)">${ic("laptop", 20)}</div>
+                <div style="flex:1;min-width:0">
+                  <div style="font-size:15.5px;font-weight:650">${mbPeerName()}</div>
+                  <div style="font-size:12.5px;color:var(--ios-label-2)">请求建立连接 · 请核对身份指纹</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="ios-card" style="padding:13px 14px;display:flex;flex-direction:column;align-items:center;gap:12px">
+              <div class="ios-picker" role="tablist">
+                <button class="${state.mbFpTab === 0 ? "on" : ""}" data-mb="fptab:0">像素猫</button>
+                <button class="${state.mbFpTab === 1 ? "on" : ""}" data-mb="fptab:1">完整指纹</button>
+              </div>
+              <div style="height:112px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;width:100%">
+                ${
+                  state.mbFpTab === 0
+                    ? `${renderCatSvg(f, 84)}<div style="font-size:11.5px;color:var(--ios-label-2)">${CAT_TRAIT_NAMES.coat[f.coat]} · ${CAT_TRAIT_NAMES.ears[f.ears]} · ${CAT_TRAIT_NAMES.accessory[f.accessory]}</div>`
+                    : `<div class="mono-digits" style="font-size:16px;text-align:center;line-height:1.5">${FP_GROUPS.slice(0, 4).join(" ")}<br>${FP_GROUPS.slice(4).join(" ")}</div>
+                       <button style="color:var(--ios-blue);font-size:12.5px;font-weight:500;display:inline-flex;align-items:center;gap:4px" data-mb="copy-fp">${ic("copy", 12)} ${state.copied[1] ? "已复制" : "复制"}</button>`
+                }
+              </div>
+            </div>
+
+            <div class="ios-card">
+              <div class="ios-row" style="padding:11px 14px">
+                <div style="flex:1;min-width:0">
+                  <div style="font-size:14px;font-weight:600">${sc.label}</div>
+                  <div style="font-size:11.5px;color:var(--ios-label-2)">${sc.hint}</div>
+                </div>
+                ${state.bothPending ? `<button class="ios-btn sm-bordered" data-mb="cycle-scope">更改 ${ic("chevUD", 12)}</button>` : ""}
+              </div>
+            </div>
+
+            ${
+              state.approved[1]
+                ? `<div class="ios-card" style="padding:14px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:6px">
+                     <div class="spinner" style="color:var(--ios-label-2)"></div>
+                     <div style="font-size:14px;font-weight:600">等待 ${mbPeerName()} 确认</div>
+                     <div style="font-size:12px;color:var(--ios-label-2)">请在电脑端确认连接请求</div>
+                   </div>
+                   ${state.view !== "both" ? `<button class="ios-btn secondary" data-mb="switch-dt">切换到电脑端确认</button>` : ""}
+                   <button class="ios-btn plain-red" data-mb="deny">取消</button>`
+                : `<div style="display:flex;flex-direction:column;gap:4px;margin-top:2px">
+                     <button class="ios-btn primary" data-mb="approve">${sc.cta}</button>
+                     <button class="ios-btn plain-red" data-mb="deny">拒绝</button>
+                   </div>`
+            }`;
+        } else {
+          // Exact match to Android PairingApprovalSheet.tsx + FingerprintVerifyPanel.tsx
+          content = `
+            <div style="display:flex;align-items:center;gap:12px;padding:2px 2px 0">
+              <div class="m3-ico warn" style="width:42px;height:42px;border-radius:14px">${ic("laptop", 20)}</div>
+              <div>
+                <div style="font-size:16px;font-weight:650">批准设备</div>
+                <div style="font-size:12px;color:var(--m3-on-surf-2)">请核对两端身份指纹后再确认连接</div>
+              </div>
+            </div>
+
+            <div class="m3-card mid" style="padding:12px;display:flex;flex-direction:column;gap:10px">
+              <div style="display:flex;align-items:center;justify-content:space-between">
+                <strong style="font-size:14.5px">${mbPeerName()}</strong>
+                <span style="font-family:monospace;font-size:11.5px;color:var(--m3-on-surf-2)">a72c09bf83d1</span>
+              </div>
+              <div style="background:var(--m3-surf-low);border-radius:16px;padding:10px;display:flex;flex-direction:column;align-items:center;gap:10px">
+                <div class="m3-seg" role="tablist">
+                  <button class="${state.mbFpTab === 0 ? "on" : ""}" data-mb="fptab:0">像素猫</button>
+                  <button class="${state.mbFpTab === 1 ? "on" : ""}" data-mb="fptab:1">完整指纹</button>
+                </div>
+                <div style="min-height:98px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;width:100%">
+                  ${
+                    state.mbFpTab === 0
+                      ? renderCatSvg(f, 82)
+                      : `<div class="m3-hex-grid">${FP_GROUPS.map((g, idx) => `<button class="m3-hex-cell ${state.mbChecked[idx] ? "checked" : ""}" data-mb="chk:${idx}">${g}</button>`).join("")}</div>
+                         <button style="color:var(--m3-primary);font-size:12px;font-weight:600;display:inline-flex;align-items:center;gap:4px" data-mb="copy-fp">${ic("copy", 12)} ${state.copied[1] ? "已复制" : "复制"}</button>`
+                  }
+                </div>
+              </div>
+            </div>
+
+            <div class="m3-card mid" style="padding:11px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px">
+              <div>
+                <div style="font-size:13.5px;font-weight:600">${sc.label}</div>
+                <div style="font-size:11.5px;color:var(--m3-on-surf-2)">${sc.hint}</div>
+              </div>
+              ${state.bothPending ? `<button class="m3-btn text" style="width:auto;height:30px;font-size:12.5px" data-mb="cycle-scope">更改</button>` : ""}
+            </div>
+
+            ${
+              state.approved[1]
+                ? `<div class="m3-card mid" style="padding:14px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:6px">
+                     <div class="spinner" style="color:var(--m3-primary)"></div>
+                     <div style="font-size:14px;font-weight:600">等待 ${mbPeerName()} 确认</div>
+                   </div>
+                   ${state.view !== "both" ? `<button class="m3-btn tonal" data-mb="switch-dt">切换到电脑端确认</button>` : ""}
+                   <button class="m3-btn text-err" data-mb="deny">取消</button>`
+                : `<div style="display:flex;flex-direction:column;gap:4px">
+                     <button class="m3-btn filled" data-mb="approve">${sc.cta}</button>
+                     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+                       <button class="m3-btn text-err" data-mb="deny">拒绝</button>
+                       <button class="m3-btn text" style="color:var(--m3-on-surf-2)" data-mb="close">稍后</button>
+                     </div>
+                   </div>`
+            }`;
+        }
+      } else if (p === "addlan") {
+        content = isAnd
+          ? `<div class="m3-card mid" style="padding:14px;display:flex;flex-direction:column;gap:8px">
+               <div style="display:flex;align-items:center;gap:10px">
+                 <div class="m3-ico">${ic("laptop", 18)}</div>
+                 <div><div style="font-weight:650">${mbPeerName()}</div><div style="font-size:12px;color:var(--m3-ok)">已信任设备 · 无需二次核对指纹</div></div>
+               </div>
+               <div style="font-size:12.5px;color:var(--m3-on-surf-2)">允许这台设备在同一局域网内直接同步吗？现有跨网络权限保持不变。</div>
+             </div>
+             <button class="m3-btn filled" data-mb="approve">允许局域网直连</button>
+             <button class="m3-btn text-err" data-mb="deny">拒绝</button>`
+          : `<div class="ios-card">
+               <div class="ios-row" style="padding:12px 14px">
+                 <div class="ios-tile lg" style="background:var(--ios-green)">${ic("laptop", 20)}</div>
+                 <div>
+                   <div style="font-size:15.5px;font-weight:650">${mbPeerName()}</div>
+                   <div style="font-size:12px;color:var(--ios-label-2)">已信任设备 · 已验证原有身份密钥</div>
+                 </div>
+               </div>
+             </div>
+             <div class="ios-card" style="padding:12px 14px;font-size:13px;color:var(--ios-label-2)">允许这台设备在同一局域网内直接同步吗？无需再次核对身份指纹，现有跨网络权限保持不变。</div>
+             <button class="ios-btn primary" data-mb="approve">允许局域网直连</button>
+             <button class="ios-btn plain-red" data-mb="deny">拒绝</button>`;
+      } else if (p === "scan") {
+        content = `
+          <div style="padding:10px 0;text-align:center;display:flex;flex-direction:column;gap:12px">
+            <div class="viewfinder">
+              <span class="vf-c vf-1"></span><span class="vf-c vf-2"></span><span class="vf-c vf-3"></span><span class="vf-c vf-4"></span>
+              <span class="vf-line"></span>
+              <span>将二维码放入框内</span>
+            </div>
+            <div style="font-size:12.5px;color:${isAnd ? "var(--m3-on-surf-2)" : "var(--ios-label-2)"}">支持扫描电脑端的 6 位配对码或完整票据二维码</div>
+            <button class="${isAnd ? "m3-btn filled" : "ios-btn primary"}" data-mb="sim-scan">模拟扫描电脑端二维码</button>
+          </div>`;
+      } else if (p === "enter") {
+        // Exact match to PairingSheets.tsx / PairingFlowModal.tsx
+        const kind = classifyConnectInput(state.mbInput);
+        const ready = kind === "6 位配对码" || kind === "完整票据";
+        const err = state.mbErr || (kind === "temp" ? `${state.mbInput.trim()} 是 4 位临时标识，不能用作配对码，请返回「附近设备」直接点击连接。` : "");
+        content = `
+          <div class="${isAnd ? "m3-card" : "ios-card"}" style="padding:12px 14px">
+            <input class="b-input mono" style="border:0;background:transparent;padding:0;height:32px;font-size:16px" data-mb-input placeholder="输入 6 位配对码或粘贴完整票据" value="${state.mbInput}" />
+          </div>
+          ${err ? `<div style="font-size:12px;color:${isAnd ? "var(--m3-err)" : "var(--ios-red)"};padding:0 6px">${err}</div>` : `<div style="font-size:12px;color:${isAnd ? "var(--m3-on-surf-2)" : "var(--ios-label-2)"};padding:0 6px">${kind ? `已识别为：${kind}` : "请输入电脑端出示的 6 位配对码，或直接粘贴 unic-pair: 完整票据。"}</div>`}
+          <button class="${isAnd ? "m3-btn filled" : "ios-btn primary"}" ${ready ? "" : "disabled"} data-mb="submit-enter">连接</button>
+          <button class="${isAnd ? "m3-btn tonal" : "ios-btn secondary"}" data-mb="fill-code">填入电脑演示码 (${INVITES[0].code})</button>
+          <button class="${isAnd ? "m3-btn text" : "ios-btn plain-sec"}" data-mb="fill-ticket">填入电脑演示完整票据</button>`;
+      } else if (p === "show") {
+        // Exact match to PairingSheets.tsx lines 225-356
+        content = `
+          <div class="${isAnd ? "m3-card" : "ios-card"}" style="padding:18px 14px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:8px">
+            <div class="mono-digits" style="font-size:32px">${INVITES[1].code}</div>
+            <div style="font-size:12px;color:${isAnd ? "var(--m3-on-surf-2)" : "var(--ios-label-2)"}"><span data-ttl>${fmtTTL(state.ttl)}</span> 内有效 · 电脑端输入后将自动弹出确认</div>
+          </div>
+          <div class="${isAnd ? "m3-card" : "ios-card"}">
+            <button class="${isAnd ? "m3-row" : "ios-row"}" data-mb="copy-invite">
+              ${isAnd ? `<div class="m3-ico surf">${ic("copy", 15)}</div>` : `<div class="ios-tile" style="background:var(--ios-blue)">${ic("copy", 15)}</div>`}
+              <span style="flex:1;font-size:14.5px">${state.copied[1] ? "已复制配对码" : "复制配对码"}</span>
+            </button>
+            <button class="${isAnd ? "m3-row" : "ios-row"}" data-mb="toggle-ticket">
+              ${isAnd ? `<div class="m3-ico surf">${ic("qr", 15)}</div>` : `<div class="ios-tile" style="background:var(--ios-purple)">${ic("qr", 15)}</div>`}
+              <span style="flex:1;font-size:14.5px">${state.mbShowTicket ? "收起离线完整票据二维码" : "显示离线完整票据二维码"}</span>
+            </button>
+          </div>
+          ${
+            state.mbShowTicket
+              ? `<div class="${isAnd ? "m3-card" : "ios-card"}" style="padding:14px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:8px">
+                   <div class="qr-wrap">${renderQrSvg(INVITES[1].ticket, 132)}</div>
+                   <div style="font-family:monospace;font-size:11px;word-break:break-all;color:${isAnd ? "var(--m3-on-surf-2)" : "var(--ios-label-2)"}">${INVITES[1].ticket}</div>
+                 </div>`
+              : ""
+          }`;
+      } else if (p === "connecting") {
+        content = `
+          <div class="mb-outcome-wrap" style="padding-bottom:26px">
+            <div class="mb-emblem ${isAnd ? "m3-info" : "ios-info"}"><div class="spinner" style="width:22px;height:22px"></div></div>
+            <h3 class="mb-outcome-h">正在建立安全连接…</h3>
+            <p class="mb-outcome-p" style="color:${isAnd ? "var(--m3-on-surf-2)" : "var(--ios-label-2)"}">正在校验双方设备身份凭证</p>
+          </div>`;
+      } else if (p === "ok") {
+        content = `
+          <div class="mb-outcome-wrap">
+            ${!isAnd ? `<button class="ios-circle-btn mb-outcome-close" data-mb="close" aria-label="关闭">${ic("close", 14)}</button>` : ""}
+            <div class="mb-emblem ${isAnd ? "m3-ok" : "ios-ok"}">${ic("check", 26)}</div>
+            <h3 class="mb-outcome-h">已连接</h3>
+            <p class="mb-outcome-p" style="color:${isAnd ? "var(--m3-on-surf-2)" : "var(--ios-label-2)"}">${mbPeerName()} 已启用「${state.route}」，后续将在同一网络下自动重连。</p>
+            <div class="mb-outcome-acts">
+              <button class="${isAnd ? "m3-btn filled" : "ios-btn primary"}" data-mb="close">完成</button>
+              <button class="${isAnd ? "m3-btn text" : "ios-btn plain-sec"}" data-mb="reopen">继续添加设备</button>
+            </div>
+          </div>`;
+      } else {
+        const exp = p === "expired";
+        content = `
+          <div class="mb-outcome-wrap">
+            ${!isAnd ? `<button class="ios-circle-btn mb-outcome-close" data-mb="close" aria-label="关闭">${ic("close", 14)}</button>` : ""}
+            <div class="mb-emblem ${isAnd ? (exp ? "m3-warn" : "m3-danger") : (exp ? "ios-warn" : "ios-danger")}">${ic(exp ? "clock" : "close", 25)}</div>
+            <h3 class="mb-outcome-h">${exp ? "配对窗口已超时" : "连接已取消"}</h3>
+            <p class="mb-outcome-p" style="color:${isAnd ? "var(--m3-on-surf-2)" : "var(--ios-label-2)"}">${exp ? "原临时标识已失效并停止广播，刷新后将生成新标识。" : `未与 ${mbPeerName()} 建立关联，你的剪贴板与现有设备均不受影响。`}</p>
+            <div class="mb-outcome-acts">
+              <button class="${isAnd ? "m3-btn filled" : "ios-btn primary"}" data-mb="reopen">${exp ? "刷新临时标识" : "返回附近设备"}</button>
+              <button class="${isAnd ? "m3-btn text" : "ios-btn plain-sec"}" data-mb="close">关闭</button>
+            </div>
+          </div>`;
+      }
+
+      const hideNav = isOutcome || (isAnd && (p === "verify" || p === "addlan"));
+      const navHtml = hideNav
+        ? ""
+        : isAnd
+          ? `<div class="m3-sheet-nav">
+               <button class="m3-ic-btn" data-mb="${showBack ? "back" : "close"}" aria-label="${showBack ? "返回" : "关闭"}">${ic(showBack ? "back" : "close", 19)}</button>
+               <span class="m3-sheet-title">${titleMap[p] || "添加设备"}</span>
+               <span style="width:36px"></span>
+             </div>`
+          : `<div class="ios-sheet-nav">
+               ${showBack ? `<button class="ios-back-btn" data-mb="back">${ic("back", 18)} 返回</button>` : `<span style="width:30px"></span>`}
+               <span class="ios-sheet-title">${titleMap[p] || "添加设备"}</span>
+               <button class="ios-circle-btn" data-mb="close" aria-label="关闭">${ic("close", 14)}</button>
+             </div>`;
+
+      sheetHtml = `
+        <div class="mb-sheet-scrim">
+          <div class="${isAnd ? "m3-sheet" : "ios-sheet"} ${isMedium ? "medium" : ""}">
+            <div class="sheet-grab" aria-hidden="true"></div>
+            ${navHtml}
+            <div class="sheet-scroll" style="${isOutcome ? "padding:4px 0 8px" : ""}">${content}</div>
+            <div class="mb-home" aria-hidden="true"><span></span></div>
+          </div>
+        </div>`;
+    }
+
+    const toastHtml = state.toasts[1] ? `<div class="toast">${ic("alert", 15)}<span>${state.toasts[1]}</span></div>` : "";
+    document.getElementById("screen-mobile").innerHTML = `
+      <div class="phone-screen">
+        <div class="mb-status">
+          <span>9:41</span>
+          <span class="mb-island" aria-hidden="true"></span>
+          <span class="mb-stat-ic" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="currentColor"><rect x="2" y="14" width="3" height="6" rx="1"/><rect x="7" y="11" width="3" height="9" rx="1"/><rect x="12" y="7" width="3" height="13" rx="1"/><rect x="17" y="4" width="3" height="16" rx="1"/></svg>
+            <svg viewBox="0 0 28 16" width="21" height="12"><rect x="1" y="2" width="22" height="12" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="3.2" y="4.2" width="16" height="7.6" rx="1.5" fill="currentColor"/><rect x="24.5" y="5.5" width="2" height="5" rx="1" fill="currentColor"/></svg>
+          </span>
+        </div>
+        ${rootBg}
+        ${sheetHtml}
+        ${toastHtml}
+        ${!sheetOpen ? `<div class="mb-home" aria-hidden="true"><span></span></div>` : ""}
+      </div>`;
+  }
+
+  function renderChrome() {
+    const stage = document.getElementById("stage");
+    stage.dataset.view = state.view;
+    document.getElementById("col-desktop").hidden = state.view === "mobile";
+    document.getElementById("col-mobile").hidden = state.view === "desktop";
+    document.getElementById("wb-os").hidden = state.view === "desktop";
+    document.documentElement.dataset.theme = state.theme;
+    document.documentElement.dataset.mobileOs = state.mobileOs;
+    document.querySelectorAll("#wb-view button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.wb === `view:${state.view}`)));
+    document.querySelectorAll("#wb-os button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.wb === `os:${state.mobileOs}`)));
+    document.getElementById("wb-theme").innerHTML = `${ic(state.theme === "dark" ? "moon" : "sun", 13)} ${state.theme === "dark" ? "深色" : "浅色"}`;
+    document.getElementById("cap-dt").innerHTML = `${ic("laptop", 14)} 电脑端 · Mark 的 MacBook Pro`;
+    document.getElementById("cap-mb").innerHTML = `${ic("phone", 14)} 手机端 · ${dtPeerName()}`;
+    document.getElementById("cap-mb-os").textContent =
+      state.mobileOs === "android" ? "Compose · M3" : "SwiftUI · iOS";
+  }
+
+  function render() { renderChrome(); renderDesktop(); renderMobile(); }
+
+  /* ========================================================================
+     Events
+     ======================================================================== */
+  document.addEventListener("click", (e) => {
+    const wb = e.target.closest("[data-wb]");
+    if (wb) {
+      const cmd = wb.dataset.wb;
+      if (cmd.startsWith("view:")) { state.view = cmd.slice(5); renderChrome(); return; }
+      if (cmd.startsWith("os:")) { state.mobileOs = cmd.slice(3); render(); return; }
+      if (cmd === "theme") { state.theme = state.theme === "light" ? "dark" : "light"; renderChrome(); return; }
+      if (cmd === "reset") { state.connectedPeer = false; applyScenario("nearby", true); return; }
+    }
+
+    const dt = e.target.closest("[data-dt]");
+    if (dt) {
+      const a = dt.dataset.dt;
+      if (a === "open-sheet") { state.dtPage = "nearby"; startTTL(); render(); return; }
+      if (a === "close") {
+        if (state.dtPage === "verify" || state.dtPage === "addlan") { state.dtPage = "deny"; state.mbPage = "deny"; }
+        else state.dtPage = "closed";
+        render(); return;
+      }
+      if (a.startsWith("tab:")) { state.dtPage = a.slice(4); state.dtErr = ""; render(); return; }
+      if (a === "toggle-invite-mode") { state.dtInviteMode = state.dtInviteMode === "code" ? "ticket" : "code"; render(); return; }
+      if (a === "connect-lan") { startConnect(true); return; }
+      if (a === "connect-bystander") {
+        state.bystanderBusy[0] = true; render();
+        setTimeout(() => { state.bystanderBusy[0] = false; toast(0, `设备 ${state.bystander} 无响应。请核对手机端显示的本机临时标识（${state.labels[1]}）。`); }, 600);
+        return;
+      }
+      if (a === "refresh-labels") { freshLabels(); if (state.scenario === "duplicate") { state.scenario = "nearby"; document.getElementById("scenario-select").value = "nearby"; } startTTL(); toast(0, `已刷新临时标识：${state.labels[0]}`); return; }
+      if (a === "grant-perm") { state.scenario = "nearby"; document.getElementById("scenario-select").value = "nearby"; startTTL(); render(); return; }
+      if (a === "fill-code") { state.dtInput = INVITES[1].code; state.dtErr = ""; render(); return; }
+      if (a === "fill-ticket") { state.dtInput = INVITES[1].ticket; state.dtErr = ""; render(); return; }
+      if (a === "submit-connect") {
+        const val = state.dtInput.trim();
+        const ok = val.replace(/[\s-]/g, "") === INVITES[1].code.replace("-", "") || val === INVITES[1].ticket;
+        if (!ok) { state.dtErr = `请输入手机端演示配对码（${INVITES[1].code}）或演示完整票据。`; render(); return; }
+        startConnect(false); return;
+      }
+      if (a.startsWith("fptab:")) { state.dtFpTab = Number(a.slice(6)); render(); return; }
+      if (a.startsWith("chk:")) { const k = a.slice(4); state.dtChecked[k] = !state.dtChecked[k]; render(); return; }
+      if (a === "cycle-scope") { const ord = ["both", "lan", "wan"]; state.dtScope = ord[(ord.indexOf(state.dtScope) + 1) % 3]; render(); return; }
+      if (a === "copy-fp" || a === "copy-invite") {
+        navigator.clipboard?.writeText(a === "copy-fp" ? FP_GROUPS.join(" ") : (state.dtInviteMode === "ticket" ? INVITES[0].ticket : INVITES[0].code)).catch(() => {});
+        state.copied[0] = true; render(); setTimeout(() => { state.copied[0] = false; render(); }, 1500); return;
+      }
+      if (a === "approve") {
+        state.approved[0] = true;
+        if (state.approved[0] && state.approved[1]) { state.connectedPeer = true; state.dtPage = "ok"; state.mbPage = "ok"; }
+        render(); return;
+      }
+      if (a === "deny") { state.approved = [false, false]; state.dtPage = "deny"; state.mbPage = "deny"; render(); return; }
+      if (a === "reopen") { applyScenario("nearby", true); return; }
+      if (a === "switch-mb") { state.view = "mobile"; renderChrome(); return; }
+      return;
+    }
+
+    const mb = e.target.closest("[data-mb]");
+    if (mb) {
+      const a = mb.dataset.mb;
+      if (a === "open-sheet") { state.mbPage = "nearby"; startTTL(); render(); return; }
+      if (a === "open-scan") { state.mbPage = "scan"; render(); return; }
+      if (a === "close") {
+        if (state.mbPage === "verify" || state.mbPage === "addlan") { state.dtPage = "deny"; state.mbPage = "deny"; }
+        else state.mbPage = "closed";
+        render(); return;
+      }
+      if (a === "back") { state.mbPage = "nearby"; state.mbErr = ""; render(); return; }
+      if (a.startsWith("go:")) { state.mbPage = a.slice(3); state.mbErr = ""; render(); return; }
+      if (a === "connect-lan") { startConnect(true); return; }
+      if (a === "connect-bystander") {
+        state.bystanderBusy[1] = true; render();
+        setTimeout(() => { state.bystanderBusy[1] = false; toast(1, `设备 ${state.bystander} 无响应。请核对电脑端显示的本机临时标识（${state.labels[0]}）。`); }, 600);
+        return;
+      }
+      if (a === "refresh-labels") { freshLabels(); if (state.scenario === "duplicate") { state.scenario = "nearby"; document.getElementById("scenario-select").value = "nearby"; } startTTL(); toast(1, `已刷新临时标识：${state.labels[1]}`); return; }
+      if (a === "grant-perm") { state.scenario = "nearby"; document.getElementById("scenario-select").value = "nearby"; startTTL(); render(); return; }
+      if (a === "sim-scan") { startConnect(false); return; }
+      if (a === "fill-code") { state.mbInput = INVITES[0].code; state.mbErr = ""; render(); return; }
+      if (a === "fill-ticket") { state.mbInput = INVITES[0].ticket; state.mbErr = ""; render(); return; }
+      if (a === "submit-enter") {
+        const val = state.mbInput.trim();
+        const ok = val.replace(/[\s-]/g, "") === INVITES[0].code.replace("-", "") || val === INVITES[0].ticket;
+        if (!ok) { state.mbErr = `请输入电脑端演示配对码（${INVITES[0].code}）或演示完整票据。`; render(); return; }
+        startConnect(false); return;
+      }
+      if (a === "toggle-ticket") { state.mbShowTicket = !state.mbShowTicket; render(); return; }
+      if (a.startsWith("fptab:")) { state.mbFpTab = Number(a.slice(6)); render(); return; }
+      if (a.startsWith("chk:")) { const k = a.slice(4); state.mbChecked[k] = !state.mbChecked[k]; render(); return; }
+      if (a === "cycle-scope") { const ord = ["both", "lan", "wan"]; state.mbScope = ord[(ord.indexOf(state.mbScope) + 1) % 3]; render(); return; }
+      if (a === "copy-fp" || a === "copy-invite") {
+        navigator.clipboard?.writeText(a === "copy-fp" ? FP_GROUPS.join(" ") : INVITES[1].code).catch(() => {});
+        state.copied[1] = true; render(); setTimeout(() => { state.copied[1] = false; render(); }, 1500); return;
+      }
+      if (a === "approve") {
+        state.approved[1] = true;
+        if (state.approved[0] && state.approved[1]) { state.connectedPeer = true; state.dtPage = "ok"; state.mbPage = "ok"; }
+        render(); return;
+      }
+      if (a === "deny") { state.approved = [false, false]; state.dtPage = "deny"; state.mbPage = "deny"; render(); return; }
+      if (a === "reopen") { applyScenario("nearby", true); return; }
+      if (a === "switch-dt") { state.view = "desktop"; renderChrome(); return; }
+    }
+  });
+
+  document.addEventListener("input", (e) => {
+    if (e.target.matches("[data-dt-input]")) {
+      state.dtInput = e.target.value; state.dtErr = "";
+      const pos = e.target.selectionStart;
+      renderDesktop();
+      const el = document.querySelector("[data-dt-input]");
+      if (el) { el.focus(); el.setSelectionRange(pos, pos); }
+    } else if (e.target.matches("[data-mb-input]")) {
+      state.mbInput = e.target.value; state.mbErr = "";
+      const pos = e.target.selectionStart;
+      renderMobile();
+      const el = document.querySelector("[data-mb-input]");
+      if (el) { el.focus(); el.setSelectionRange(pos, pos); }
+    }
+  });
+
+  document.getElementById("scenario-select").addEventListener("change", (e) => applyScenario(e.target.value, false));
+  applyScenario("nearby", false);
+})();
+</script>
+</body>
+</html>

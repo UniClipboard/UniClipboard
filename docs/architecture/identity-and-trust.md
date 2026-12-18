@@ -127,6 +127,8 @@ The desktop process owns no second Engine or identity store.
 The normal desktop uses the approved mygo composition and opens history directly.
 `desktopui/live_devices.go` submits the displayed fingerprint, device revision and complete binding revision set through the shared client.
 While an invitation or a join-wait task is open and a request is pending, the desktop shows the approval (name, fingerprint, Accept and Reject) inside that task panel. The user does not return to the device sheet. A successful `Approve` closes the task and selects the new device. Reject closes the task. The device sheet still lists pending requests as a fallback.
+The Desktop and Expo add-device screens open on Nearby. A four-digit label identifies a choice within a two-minute display window. It grants no trust and cannot replace a pairing code or ticket. Desktop uses the local service and Expo uses the in-process binding to open the same [Engine window](../contracts/engine-contract.md#nearby-pairing). Both hosts can initiate first contact or review a proven incoming peer. Approval uses the live request, fingerprint and revisions. Only mutual readiness admits the selected socket. Code and ticket entry remain independent.
+
 Inside the desktop invitation panel (`desktopui/devices.go`, `desktopui/pairing_qr.go`), desktop renders a local, integer-scaled QR code for mobile scanning alongside both the 6-digit pairing code (`NNN-NNN`) and the explicit full pairing ticket (`unic-pair:…`). Generating the QR code never performs network I/O or logs the secret, and closing, cancelling, switching channels, or entering inline approval clears the cached QR bitmap and secret payload immediately.
 The host applies the global file-sync switch when projecting backend policy; this restriction does not grant or revoke device trust.
 A newly trusted device emits the categorical `pairing_completed` product event after the trust transaction succeeds.
@@ -233,9 +235,17 @@ provider group context private and creates a channel after confirmation. An
 external backend resolves its private group to the local channel before
 transferring clipboard content. See the [sync backend contract](../contracts/sync-backend-contract.md#provider-pairing-and-group-resolution).
 
+### Reconnecting a selected LAN peer
+
+The [device service](../../engine/internal/devices/lan.go) authenticates each listener port with the current grant, role and signed connection transcript. The transport uses only the IP observed on that socket. Both roles can later initiate a reconnect. Each attempt checks local trust, sync permission, binding ID and authorization revision, performs paired recognition, then checks the same grant after bilateral readiness. A revoked grant cannot authorize a dial. No pairing prompt or persistent endpoint is created.
+
+### Private LAN recognition
+
+The isolated [recognition exchange](../../internal/landirect/recognition.go) accepts a bounded snapshot of trusted, enabled LAN relationships. The sender pads one offer to 64 tags. The matching tag selects an expected key for the signed proof. [Bilateral readiness](../contracts/identity-protocol.md#paired-only-recognition-v2) checks that the stored authorization context still matches. A failed match cannot initiate pairing. The existing deployed route remains separate.
+
 ### LAN session lifetime
 
-A scoped vote belongs to the active device and binding snapshot. On receipt of both selections, the device service stores only the mutually selected paths. The independent LAN path uses the authorization transcript as its private remote context. A reconnect verifies the peer key and readiness on a new TLS connection. Each approved clip stream rechecks the binding ID and combined trust revision. Pausing, removing or replacing the path invalidates the previous grant. Removing the independent LAN path does not tear down Relay. The isolated transport tests use explicit endpoint hints and the phase 2 SQLite receiver. Automatic discovery and production scheduling are separate work.
+A scoped vote belongs to the active device and binding snapshot. On receipt of both selections, the device service stores only the mutually selected paths. The independent LAN path uses the authorization transcript as its private remote context. A reconnect verifies the peer key and readiness on a new TLS connection. Each approved clip stream rechecks the binding ID and combined trust revision. Pausing, removing or replacing the path invalidates the previous grant. Removing the independent LAN path does not tear down Relay. The isolated transport tests use explicit endpoint hints and the phase 2 SQLite receiver. Foreground discovery can now hand the admitted socket to clipboard delivery. Automatic reconnect remains separate.
 
 ### LAN review in hosts
 

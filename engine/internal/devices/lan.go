@@ -4,12 +4,15 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"encoding/binary"
 	"errors"
 	"io"
+	"net"
 	"time"
 
 	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/fault"
+	"github.com/uniclipboard/unic/engine/internal/transport/lan/discovery"
 	"github.com/uniclipboard/unic/internal/identity"
 	"github.com/uniclipboard/unic/internal/landirect"
 	"github.com/uniclipboard/unic/internal/store"
@@ -270,26 +273,34 @@ func (s *Service) LANReady(c *landirect.PeerConn, outgoing bool) (*LANSession, e
 func (s *Service) lanReady(c *landirect.PeerConn, outgoing bool, expected []byte) (*LANSession, error) {
 	id := identity.DeviceID(c.Key)
 	b, rev, ok := TrustedBinding(s.st, id, store.LANInstance)
-	if !ok || !b.SyncEnabled || len(b.RemoteContext) != 32 || (expected != nil && !hmac.Equal(expected, b.RemoteContext)) {
+	if !ok || !b.SyncEnabled || len(b.RemoteContext) != 32 || !c.MatchesGrant(b.RemoteContext) || (expected != nil && !hmac.Equal(expected, b.RemoteContext)) {
 		return nil, landirect.ErrUnreachable
 	}
-	tag := func(initiator bool) []byte {
+	// Only a port crosses the wire. The authenticated socket fixes the IP.
+	tag := func(initiator bool, port []byte) []byte {
 		h := hmac.New(sha256.New, b.RemoteContext)
-		h.Write([]byte("unic/lan/ready/v1\x00"))
+		h.Write([]byte("unic/lan/ready/v2\x00"))
 		if initiator {
 			h.Write([]byte{'I'})
 		} else {
 			h.Write([]byte{'R'})
 		}
 		h.Write(c.Transcript[:])
+		h.Write(port)
 		return h.Sum(nil)
 	}
 	_ = c.SetDeadline(time.Now().Add(landirect.DialTimeout))
-	if _, err := c.Write(tag(outgoing)); err != nil {
+	var frame [2 + sha256.Size]byte
+	binary.BigEndian.PutUint16(frame[:2], c.LocalListener)
+	copy(frame[2:], tag(outgoing, frame[:2]))
+	if _, err := c.Write(frame[:]); err != nil {
 		return nil, landirect.ErrUnreachable
 	}
-	var remote [32]byte
-	if _, err := io.ReadFull(c, remote[:]); err != nil || !hmac.Equal(remote[:], tag(!outgoing)) {
+	if _, err := io.ReadFull(c, frame[:]); err != nil || !hmac.Equal(frame[2:], tag(!outgoing, frame[:2])) {
+		return nil, landirect.ErrUnreachable
+	}
+	port := binary.BigEndian.Uint16(frame[:2])
+	if port == 0 || outgoing && int(port) != c.RemoteAddr().(*net.TCPAddr).Port {
 		return nil, landirect.ErrUnreachable
 	}
 	grant := &LANSession{service: s, binding: b, revision: rev, conn: c, incoming: !outgoing}
@@ -299,6 +310,7 @@ func (s *Service) lanReady(c *landirect.PeerConn, outgoing bool, expected []byte
 	if err := c.SetDeadline(time.Time{}); err != nil {
 		return nil, landirect.ErrUnreachable
 	}
+	c.RemoteListener = port
 	return grant, nil
 }
 
@@ -323,4 +335,58 @@ func (s *Service) cancelLAN(id string) {
 		r.cancelled = true
 		r.cancel()
 	}
+}
+
+// RecognitionAccess snapshots enabled LAN relationships once per authorization
+// generation. An empty recognition set never falls back to first contact.
+func (s *Service) RecognitionAccess() landirect.PeerAccess {
+	var access landirect.PeerAccess
+	access.Recognize = []landirect.Relationship{}
+	devices, bindings, err := s.st.DevicesWithBindings()
+	if err != nil {
+		return access
+	}
+	for _, d := range devices {
+		for _, b := range bindings[d.ID] {
+			if b.InstanceID != store.LANInstance || !Authorized(d, b) || !b.SyncEnabled || len(b.RemoteContext) != 32 {
+				continue
+			}
+			if len(access.Recognize) >= landirect.MaxRelationships {
+				return landirect.PeerAccess{Recognize: []landirect.Relationship{}}
+			}
+			access.Recognize = append(access.Recognize, landirect.Relationship{Public: d.PublicKey, Secret: landirect.RecognitionSecret(b.RemoteContext)})
+		}
+	}
+	return access
+}
+
+// ReconnectRecent uses only the selected peer's current LAN authorization.
+// Reject a replaced binding even if a new grant names the same device.
+func (s *Service) ReconnectRecent(ctx context.Context, link *discovery.Link, ep *landirect.PeerEndpoint, peer string) (*LANSession, error) {
+	h, ok := link.Recent(peer)
+	if !ok || ctx.Err() != nil {
+		return nil, landirect.ErrUnreachable
+	}
+	d, err := s.st.Device(peer)
+	if err != nil {
+		h.Discard()
+		return nil, landirect.ErrUnreachable
+	}
+	b, err := s.st.InstanceBinding(peer, store.LANInstance)
+	if err != nil || !Authorized(d, b) || !b.SyncEnabled || len(b.RemoteContext) != 32 || b.ID != h.Binding || Revision(d, b) != h.Revision || !s.st.LANGrantCurrent(b, h.Revision) {
+		h.Discard()
+		return nil, landirect.ErrUnreachable
+	}
+	c, err := h.Dial(ctx, ep, landirect.Relationship{Public: d.PublicKey, Secret: landirect.RecognitionSecret(b.RemoteContext)})
+	if err != nil {
+		return nil, err
+	}
+	stop := context.AfterFunc(ctx, func() { _ = c.Close() })
+	session, err := s.LANReady(c, true)
+	if stop() && ctx.Err() == nil && err == nil && session.binding.ID == h.Binding && session.revision == h.Revision {
+		return session, nil
+	}
+	_ = c.Close()
+	h.Discard()
+	return nil, landirect.ErrUnreachable
 }

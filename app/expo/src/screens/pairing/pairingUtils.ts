@@ -1,3 +1,4 @@
+import type { NearbyPairingPeer } from '@/engine/types';
 import { TAILCAT_INSTANCE, type ApprovalScope, type DeviceKind, type DeviceOS, type EngineDevice } from '@/engine/types';
 
 export type DeviceStatusKind = 'connected' | 'paused' | 'connecting' | 'offline' | 'noBinding';
@@ -213,9 +214,24 @@ export function formatCountdown(expiresAtMs: number, nowMs = Date.now()): string
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
+export type { NearbyPairingPeer, NearbyPairingStatus } from '@/engine/types';
+
+export function hasDuplicateNearbyLabels(peers: readonly NearbyPairingPeer[]): boolean {
+  const seen = new Map<string, string>();
+  for (const peer of peers) {
+    const prev = seen.get(peer.label);
+    if (prev && prev !== peer.instance) {
+      return true;
+    }
+    seen.set(peer.label, peer.instance);
+  }
+  return false;
+}
+
 export type PairingInputClassification =
   | { kind: 'code'; normalized: string }
   | { kind: 'ticket'; normalized: string }
+  | { kind: 'temp_label'; normalized: string }
   | { kind: 'invalid'; normalized: string };
 
 export function classifyPairingInput(rawInput: string): PairingInputClassification {
@@ -223,6 +239,9 @@ export function classifyPairingInput(rawInput: string): PairingInputClassificati
   const compact = raw.replace(/[\s-]+/g, '');
   if (/^\d{6}$/.test(compact)) {
     return { kind: 'code', normalized: `${compact.slice(0, 3)}-${compact.slice(3)}` };
+  }
+  if (/^\d{4}$/.test(compact)) {
+    return { kind: 'temp_label', normalized: compact };
   }
   if (raw.startsWith('unic-pair:') && raw.length > 'unic-pair:'.length) {
     return { kind: 'ticket', normalized: raw };

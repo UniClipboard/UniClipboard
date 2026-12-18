@@ -139,3 +139,35 @@ A verified connection can supply a live `lan_request_id`, `lan_request_expires_m
 Exchange one selection byte over the authenticated socket. Both peers then echo the nonempty intersection as a second byte before committing. A disconnect during review invalidates the outstanding vote. Bit 0 denotes LAN and bit 1 denotes the built-in peer path. Reject empty or unknown flags. Validate every selected revision in the local transaction. Authorize only the intersection. A selected plugin path must already exist locally. Approval never creates a plugin binding. A failed or cancelled request cannot be resumed with its previous ID.
 
 An unpaired device remains revoked during a new LAN review. A known-peer hint cannot reopen the review. Only a new first-contact proof inside both pairing windows can create a volatile proposal. Require the fingerprint again. Check the tombstone revision, create the new binding and restore trust in the same approval transaction. An independent legacy backend may still record a new verified contact as pending under the original rules. That contact cannot approve LAN.
+
+## Mobile nearby pairing
+
+The Expo runtime passes JSON through `mobile.Engine.Nearby`. The iOS module
+uses its Engine queue. The Android module forwards requests to the Engine
+in the private `:sync` process. Each host registers its native browser before
+startup. Go advertises the service on the same interface.
+
+- Open a 120-second window only while the nearby sheet is in the foreground.
+  An empty initial label is valid. Use the Engine deadline and label.
+  Poll at most once per second while idle, connecting or reviewing.
+- Send the returned `window` with `status`, `select` and `close`. Only a
+  `ready` result allows selection. Send the selected observation's `handle`.
+  Duplicate labels block selection. Refresh closes the old window before
+  opening a new one. Ignore late results from retired windows.
+- Either device can initiate. For `review`, match `peer_id` to the device
+  ID and wait for its LAN request. Show the fingerprint on both devices.
+  Pass the reviewed request ID and revisions through `ApproveDevice` to
+  `DecideLAN`. An approval selects only the LAN binding. A local vote, an
+  existing connection on another path or a successful RPC cannot establish
+  success. Only `connected` completes pairing.
+- Stop polling on denial, expiration, failure, closure or connection.
+  Close on dismissal, tab change, focus loss or backgrounding. Closing
+  leaves an established connection intact. Keep other pairing methods
+  available when discovery cannot start.
+
+Both iOS build variants declare local network usage and `_uniclip._tcp`.
+Raw multicast requires the multicast entitlement in the signing profile.
+Android uses network-scoped NSD callbacks on API 34 or newer. It requests
+local network permission on API 37 or newer. The host supplies the interface
+index and LAN prefixes from Wi-Fi or Ethernet and holds a Wi-Fi multicast
+lock for the browse lifetime.

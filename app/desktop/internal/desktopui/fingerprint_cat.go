@@ -406,42 +406,46 @@ func (d *viewState) fingerprintVisualBody(k desktopkit.Kit, fp string, _ bool, m
 		return
 	}
 	deviceSubCard(k).Style(s.Padding(16, 18), s.Gap(12)).Children(func() {
-		ui.DynamicOn(state.tab.Get, func(tab int) {
-			switch tab {
-			case 0:
-				d.fingerprintCatStage(k, features, mode, state)
-			case 1:
-				if state.qr == nil {
-					state.qr = ui.NewBitmap(fingerprintQRImage(fp, features)).Pixelated()
-				}
-				ui.Row().Key("verification-code").Style(s.Wrap(true), s.Gap(20), s.Align(s.Center)).Children(func() {
-					qrBox := ui.Box().Key("qr-frame").Style(s.Padding(10), s.Radius(14), s.NoShrink(true), s.Background(s.RGB(255, 255, 255)))
-					if !k.Dark {
-						qrBox.Style(s.Shadow(s.BoxShadow{Y: 2, Blur: 10, Color: s.RGBA(0, 0, 0, 0.06)}))
-					}
-					qrBox.Children(func() {
-						ui.Image(state.qr).Fit(ui.Contain).Key("qr").Style(s.Width(128), s.Height(128)).
-							Role(ui.RoleImage).Label(d.tr("指纹核验二维码"))
-					})
-					ui.Column().Key("instructions").Style(s.Grow(1), s.MinWidth(180), s.Gap(8)).Children(func() {
-						ui.Text(d.tr("使用另一台设备扫描此核对猫码")).Key("title").Style(s.FontSize(14), s.FontWeight(650), s.TextColor(k.Color("text-primary")))
-						k.Text(d.tr("用另一台设备扫描猫码以核对完整指纹。"), footnote).Key("desc")
-						ui.Row().Key("acts").Style(s.Wrap(true), s.Gap(8), s.Padding(2, 0, 0, 0), s.Align(s.Center)).Children(func() {
-							d.fingerprintCopyButton(k, fp)
-							k.Button(d.tr("返回像素猫"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall}).
-								Key("back-cat").OnClick(func() { state.tab.Set(0) })
-						})
-					})
-				})
-			case 2:
-				ui.Row().Key("hex-tools").Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
-					ui.Text(func() string { return fmt.Sprintf(d.tr("已核对 %d/8 组"), bits.OnesCount8(state.checked.Get())) }).
-						Style(s.Grow(1), s.FontSize(11), s.TextColor(k.Color("text-secondary")))
-					d.fingerprintCopyButton(k, fp)
-				})
-				d.fingerprintGrid(k, fp, state.checked)
+		d.fingerprintVisualInner(k, fp, features, mode, state)
+	})
+}
+
+func (d *viewState) fingerprintVisualInner(k desktopkit.Kit, fp string, features identity.CatFeatures, mode fpVisualMode, state *fingerprintPanelState) {
+	ui.DynamicOn(state.tab.Get, func(tab int) {
+		switch tab {
+		case 0:
+			d.fingerprintCatStage(k, features, mode, state)
+		case 1:
+			if state.qr == nil {
+				state.qr = ui.NewBitmap(fingerprintQRImage(fp, features)).Pixelated()
 			}
-		})
+			ui.Row().Key("verification-code").Style(s.Wrap(true), s.Gap(20), s.Align(s.Center)).Children(func() {
+				qrBox := ui.Box().Key("qr-frame").Style(s.Padding(10), s.Radius(14), s.NoShrink(true), s.Background(s.RGB(255, 255, 255)))
+				if !k.Dark {
+					qrBox.Style(s.Shadow(s.BoxShadow{Y: 2, Blur: 10, Color: s.RGBA(0, 0, 0, 0.06)}))
+				}
+				qrBox.Children(func() {
+					ui.Image(state.qr).Fit(ui.Contain).Key("qr").Style(s.Width(128), s.Height(128)).
+						Role(ui.RoleImage).Label(d.tr("指纹核验二维码"))
+				})
+				ui.Column().Key("instructions").Style(s.Grow(1), s.MinWidth(180), s.Gap(8)).Children(func() {
+					ui.Text(d.tr("使用另一台设备扫描此核对猫码")).Key("title").Style(s.FontSize(14), s.FontWeight(650), s.TextColor(k.Color("text-primary")))
+					k.Text(d.tr("用另一台设备扫描猫码以核对完整指纹。"), footnote).Key("desc")
+					ui.Row().Key("acts").Style(s.Wrap(true), s.Gap(8), s.Padding(2, 0, 0, 0), s.Align(s.Center)).Children(func() {
+						d.fingerprintCopyButton(k, fp)
+						k.Button(d.tr("返回像素猫"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall}).
+							Key("back-cat").OnClick(func() { state.tab.Set(0) })
+					})
+				})
+			})
+		case 2:
+			ui.Row().Key("hex-tools").Style(s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Text(func() string { return fmt.Sprintf(d.tr("已核对 %d/8 组"), bits.OnesCount8(state.checked.Get())) }).
+					Style(s.Grow(1), s.FontSize(11), s.TextColor(k.Color("text-secondary")))
+				d.fingerprintCopyButton(k, fp)
+			})
+			d.fingerprintGrid(k, fp, state.checked)
+		}
 	})
 }
 

@@ -46,7 +46,10 @@ func NewClipEndpoint() (*ControlEndpoint, error) {
 }
 
 func newControlEndpoint(protocol wire.LANProtocol) (*ControlEndpoint, error) {
-	addrs := localLANAddresses()
+	return controlOn(protocol, localLANAddresses())
+}
+
+func controlOn(protocol wire.LANProtocol, addrs []lanAddress) (*ControlEndpoint, error) {
 	now := time.Now().Truncate(time.Second)
 	socket, err := newEndpoint(addrs, now)
 	if err != nil {
@@ -146,6 +149,10 @@ func (e *ControlEndpoint) Dial(ctx context.Context, addrs []string, pin string) 
 }
 
 func (e *ControlEndpoint) dial(ctx context.Context, addrs []string, config *tls.Config) (net.Conn, string) {
+	return e.dialRoutes(ctx, e.socket.routes(addrs), config)
+}
+
+func (e *ControlEndpoint) dialRoutes(ctx context.Context, routes []lanRoute, config *tls.Config) (net.Conn, string) {
 	if config == nil || e.socket.ctx.Err() != nil || !time.Now().Before(e.expires) {
 		return nil, "endpoint_invalid"
 	}
@@ -158,7 +165,7 @@ func (e *ControlEndpoint) dial(ctx context.Context, addrs []string, config *tls.
 	defer cancel()
 	setup, stop := context.WithTimeout(ctx, DialTimeout)
 	defer stop()
-	_, raw, reason := firstLANDial(setup, e.socket.routes(addrs), config, controlConfirmation)
+	_, raw, reason := firstLANDial(setup, routes, config, controlConfirmation)
 	if raw == nil {
 		<-e.outgoing
 		return nil, reason

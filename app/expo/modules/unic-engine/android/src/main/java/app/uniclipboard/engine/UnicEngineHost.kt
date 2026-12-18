@@ -145,7 +145,11 @@ internal object UnicEngineHost {
         if (caps != null && !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
           (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
         ) {
-          byName.getValue(name).put("lan_addresses", JSONArray(lpAddrs))
+          val link = byName.getValue(name)
+          if (link.optInt("index") <= 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            link.put("index", runCatching { Os.if_nametoindex(name) }.getOrDefault(0))
+          }
+          link.put("lan_addresses", JSONArray(lpAddrs))
         }
       }
     }
@@ -604,6 +608,7 @@ internal object UnicEngineHost {
           .put("apply", computeApplyCapability(app)),
       )
     Mobile.registerAndroidNetworkInterfaces(androidNetworkInterfaces)
+    Mobile.registerLANBrowser(LANBrowserHost(app))
     syncAndroidDefaultRoute(app)
     val eng = Mobile.newEngineWithFileResolver(cfg.toString(), AndroidFileDescriptorResolver(app))
     resourceCollector?.onEngineStarted()

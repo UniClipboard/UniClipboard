@@ -11,6 +11,7 @@ import type {
   SensitiveTicket,
 } from '@/engine/types';
 import { useMessageStore } from '@/stores/messageStore';
+import { useNearby } from './useNearby';
 import { usePairingUIStore } from './pairingStore';
 import {
   classifyPairingInput,
@@ -21,13 +22,15 @@ import {
   needsDeviceApproval,
 } from './pairingUtils';
 
-export type PairingFlowTab = 'enter' | 'show';
+export type PairingFlowTab = 'nearby' | 'enter' | 'show';
 export type PairingFlowStage =
   | 'idle'
   | 'connecting'
   | 'verify'
   | 'waiting-remote'
   | 'connected'
+  | 'cancelled'
+  | 'expired'
   | 'error';
 
 export function usePairingFlow(focused: boolean) {
@@ -37,11 +40,12 @@ export function usePairingFlow(focused: boolean) {
   const pairingCode = useEngineStore((s) => s.pairingCode);
 
   const [open, setOpen] = useState(false);
-  const [tab, setTab] = useState<PairingFlowTab>('enter');
+  const [tab, setTab] = useState<PairingFlowTab>('nearby');
   const [stage, setStage] = useState<PairingFlowStage>('idle');
   const [busy, setBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  const [cancelledPeerName, setCancelledPeerName] = useState('');
   const [creatingCode, setCreatingCode] = useState(false);
   const [codeError, setCodeError] = useState<string | null>(null);
   const [countdown, setCountdown] = useState('');
@@ -134,6 +138,9 @@ export function usePairingFlow(focused: boolean) {
     const timer = setInterval(update, 1000);
     return () => clearInterval(timer);
   }, [pairingCode]);
+
+  const nearbyTab = open && tab === 'nearby' && stage === 'idle';
+  const nearby = useNearby(nearbyTab && focused && foreground && mode === 'live');
 
   const generateCode = useCallback(async () => {
     if (creatingCodeRef.current || mode !== 'live') return;
@@ -271,14 +278,22 @@ export function usePairingFlow(focused: boolean) {
     setOperation(null);
     setVerifyDeviceId(null);
     setApprovedPeer(null);
+    setCancelledPeerName('');
     setErrorMessage(null);
     setCodeError(null);
     setBusy(false);
     setStage('idle');
   }, [clearTicket]);
 
+  const openAddDevice = useCallback(() => {
+    captureBaselinePending();
+    resetTransient();
+    setTab('nearby');
+    setOpen(true);
+  }, [captureBaselinePending, resetTransient]);
+
   const openCodeSheet = useCallback(
-    (initialTab: PairingFlowTab = 'enter') => {
+    (initialTab: PairingFlowTab = 'nearby') => {
       captureBaselinePending();
       resetTransient();
       setTab(initialTab);
@@ -301,7 +316,9 @@ export function usePairingFlow(focused: boolean) {
   );
 
   const close = useCallback(() => {
-    if (stage === 'verify' && verifyDeviceId) {
+    if (nearby.verifyDevice) {
+      usePairingUIStore.getState().dismissApprovalKey(deviceApprovalKey(nearby.verifyDevice));
+    } else if (stage === 'verify' && verifyDeviceId) {
       const device = useEngineStore.getState().devices.find((d) => d.id === verifyDeviceId);
       if (device && needsDeviceApproval(device)) {
         usePairingUIStore.getState().dismissApprovalKey(deviceApprovalKey(device));
@@ -309,7 +326,7 @@ export function usePairingFlow(focused: boolean) {
     }
     setOpen(false);
     resetTransient();
-  }, [stage, verifyDeviceId, resetTransient]);
+  }, [nearby.verifyDevice, stage, verifyDeviceId, resetTransient]);
 
   const startOperation = useCallback(
     async (action: () => Promise<string>) => {
@@ -350,6 +367,11 @@ export function usePairingFlow(focused: boolean) {
         void startOperation(() => store.joinByCode(classified.normalized));
       } else if (classified.kind === 'ticket') {
         void startOperation(() => store.joinByTicket(classified.normalized));
+      } else if (classified.kind === 'temp_label') {
+        setErrorMessage(t('settingsSync:pairing.tempLabelNotCode'));
+        if (stage !== 'idle') {
+          setStage('error');
+        }
       } else {
         setErrorMessage(t('settingsSync:pairing.invalidInput'));
         if (stage !== 'idle') {
@@ -421,11 +443,10 @@ export function usePairingFlow(focused: boolean) {
     }
   }, [errorText]);
 
-  const verifyDevice: EngineDevice | null = verifyDeviceId
-    ? (devices.find((d) => d.id === verifyDeviceId) ?? null)
-    : null;
+  const verifyDevice: EngineDevice | null =
+    (verifyDeviceId ? (devices.find((d) => d.id === verifyDeviceId) ?? null) : null);
 
-  // Use the scoped sheet even if a LAN request arrives during code pairing.
+  // Use the scoped sheet even if a LAN request arrives during live code pairing.
   useEffect(() => {
     if (open && verifyDevice?.lan_request_id) {
       setOpen(false);
@@ -434,7 +455,8 @@ export function usePairingFlow(focused: boolean) {
   }, [open, verifyDevice?.lan_request_id, resetTransient]);
 
   const approveVerifyDevice = useCallback(async () => {
-    if (!verifyDevice || verifyDevice.lan_request_id || busy) return;
+    if (!verifyDevice || busy) return;
+    if (verifyDevice.lan_request_id) return;
     setBusy(true);
     setErrorMessage(null);
     const targetName = deviceDisplayName(verifyDevice);
@@ -458,19 +480,22 @@ export function usePairingFlow(focused: boolean) {
   }, [verifyDevice, busy, errorText]);
 
   const rejectVerifyDevice = useCallback(async () => {
-    if (!verifyDevice || verifyDevice.lan_request_id || busy || verifyDevice.trust !== 'pending') return;
+    if (!verifyDevice || busy) return;
+    const peerLabel = deviceDisplayName(verifyDevice);
+    if (verifyDevice.lan_request_id || verifyDevice.trust !== 'pending') return;
     setBusy(true);
     setErrorMessage(null);
     try {
       await useEngineStore.getState().unpairDevice(verifyDevice.id, verifyDevice.revision);
-      useMessageStore.getState().showMessage(t('settingsSync:pairing.rejectedNotice'), 'info');
-      setOpen(false);
-      resetTransient();
+      setVerifyDeviceId(null);
+      setCancelledPeerName(peerLabel);
+      setStage('cancelled');
     } catch (err) {
       setErrorMessage(errorText(err));
+    } finally {
       setBusy(false);
     }
-  }, [verifyDevice, busy, errorText, resetTransient, t]);
+  }, [verifyDevice, busy, errorText]);
 
   const retryEntry = useCallback(() => {
     opGeneration.current++;
@@ -491,8 +516,7 @@ export function usePairingFlow(focused: boolean) {
   return {
     open,
     tab,
-    stage,
-    busy,
+    ...nearby,
     errorMessage,
     creatingCode,
     codeError,
@@ -500,10 +524,9 @@ export function usePairingFlow(focused: boolean) {
     countdown,
     ticket: focused && foreground ? ticket : null,
     exportingTicket,
-    verifyDevice,
-    approvedPeer,
     handshakeStageIndex,
 
+    openAddDevice,
     openCodeSheet,
     selectTab,
     close,
@@ -515,8 +538,10 @@ export function usePairingFlow(focused: boolean) {
     exportOfflineTicket,
     clearTicket,
     copyOfflineTicket,
-    approveVerifyDevice,
-    rejectVerifyDevice,
-    retryEntry,
+    ...(!nearbyTab && {
+      stage, busy, verifyDevice, approvedPeer, cancelledPeerName,
+      approveVerifyDevice, rejectVerifyDevice, retryEntry,
+      backToNearby: openAddDevice,
+    }),
   };
 }

@@ -83,11 +83,6 @@ Unic 将图片写入系统剪贴板时，会在支持的系统上添加本机写
 
     <div className="my-4 flex flex-wrap justify-center gap-6">
       <img
-        src="/images/docs/getting-started/ios-fingerprint-approval.png"
-        alt="iOS 端核对像素猫指纹并批准与 Mac 同步"
-        className="w-[220px] rounded-2xl border shadow-sm"
-      />
-      <img
         src="/images/docs/core-features/ios-approved-sync.png"
         alt="iOS 端已批准 Work Mac 等待对端确认后自动开始同步"
         className="w-[220px] rounded-2xl border shadow-sm"
@@ -165,6 +160,8 @@ unic history send @1 --to laptop         # 重新发送最新一条历史
 ```
 
 `unic send` 会等待本次发送完成：内容已保存但部分目标未送达时退出码为 `4`。不带 `--to` 时会自动切换为[临时传输](./quick-transfer)并打印 6 位取件码。
+
+通过[附近设备配对](./devices)建立的局域网连接可以双向发送内容，无需配对码服务或跨网连接。
 
 发送超过跨网上限的文件批次时，先在桌面端复制文件，再右键单击历史条目并选择 **发送到**。在移动端使用文件选择器和现有的 **发送到** 面板。选择同一局域网上的已配对设备。两台设备都需要支持并开启局域网直传，且双方都已授权。支持端点交换的设备通过已授权的 Tailcat 会话交换本地连接信息。会话断开后，只要这些信息仍有效且局域网仍可达，设备就能发起新的传输。若局域网直传无法连接，发送失败，文件数据不会经 DERP 或混合中转发送。
 

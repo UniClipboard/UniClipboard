@@ -24,6 +24,8 @@ import type {
   KeyboardExtensionStatus,
   MigrationProgress,
   MigrationRunResult,
+  NearbyRequest,
+  NearbyState,
   PairingCode,
   PartDescriptor,
   PickAndCommitFileResult,
@@ -309,6 +311,7 @@ export interface UnicEngineRuntime {
   listActions(): Promise<ActionInfo[]>;
   runAction(req: { request_id: string; key: string; history_id: string }): Promise<ActionResult>;
 
+  nearby(req: NearbyRequest): Promise<NearbyState>;
   createPairingCode(): Promise<PairingCode>;
   getPairingCode(): Promise<PairingCode | null>;
   cancelPairingCode(): Promise<void>;

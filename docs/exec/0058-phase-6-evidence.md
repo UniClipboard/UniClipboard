@@ -218,4 +218,73 @@ The first build referenced an absent history field. No executable ran. Using `Hi
 | Receiver | Each role | Same counts | Same counts |
 | Both | Each role | Same counts | Same counts |
 
-The observation window was one second after both peers reported the original binding connected. The sender checked the original transfer digest on both queries. Each side retained one unchanged history ID. Each inbox had one matching 65-byte file on the receiving side. The partial-file corruption case above still uses Engine restarts inside a process.
+The observation window was one second after both peers reported the original binding connected. The sender checked the original transfer digest on both queries. Each side retained one unchanged history ID. The receiver had one matching 65-byte file.
+
+The extended suite also interrupts a 32 MiB plus one byte transfer after 16 MiB of verified data. It drops the initial query, waits for both processes to exit and damages the first staged chunk. The receiver starts with no history row. After the one-second idle check, a manual retry using the original history ID issues a fresh query and one matching offer. Three valid chunks pass digest checks. Six GETs retrieve the damaged first chunk and the five remaining chunks. Each direction ends with one byte-identical file, one commit and one remote receipt. The extended process fixture has SHA-256 `4dbc79cb78b025820d067ab2097f4d2b36d08267700148fb97062892eaf382b3`. All eight cases passed with the race detector in 34.92 s and on fresh profiles without it in 23.39 s.
+
+## Local acceptance record, 2026-12-18
+
+The recovery work continued from `244cf40c31f2281f3d3a6aa3639a70d12627fbdd` with in-progress recovery and test edits. The file recovery and compatibility suite is recorded at `889347945a7d7f2bb3359a07f907704cd77bda28`. The snapshot lock fix is at `34079993739d6209a6978f3a29d29d42f3aa7ee7`. The initial process harness and final control suite are at `c5b8d478a972634ef11e2390ea38f8992af14da7`. The process harness changed only tests and documentation. The local bundle separates these source sets and records executable hashes. Runs with overlapping jobs provide functional evidence only.
+
+- Two fresh control runs before the snapshot fix passed 17 interventions per sender. The final race build repeated all 34 cases in 78.04 s. It also passed receipt isolation, the six-peer case, the ordinary and separate file exchanges and the TCP isolation case. Use `UNIC_NEARBY_MULTI_E2E=1` and the control overlay with `-test.run '^TestNearby(Control|ReceiptScope|Multi|Files|FilesAlternate)EndToEnd$'`.
+- The size suite passed in 249.16 s. Four transfers of 4 GiB plus one byte each made 1,025 chunk requests with a peak of four concurrent pulls. Every tree fixture verified two roots containing 2,050 files in total. The separate data suite passed 64 exchanges in 120.47 s. The revocation suite passed nine interventions per direction in 45.16 s. These three runs preceded the event lock change.
+- Both mixed phase 5 and phase 6 runs and both assisted CLI runs passed. Each CLI run produced 19 build manifests. Both legacy sending directions returned an authenticated receipt with zero introduced candidates.
+- Two fresh macOS and iOS 26.5 Simulator runs on the corrected runtime each recorded four approvals, 12 ordinary sends, eight separate sends, 20 remote receipts and 20 commits. The first used the corrected working tree. The second used the committed runtime. Both produced identical binaries. SHA-256 was `e1cb27bdaaa8ca73b2e4156c2914c6b5a22ca6ed4a4cd13eb9bef4dc16c3cdbf` on macOS and `9383c39f241a64310af3e3c7245208d9e29c2f8f5e8600dd543cbabfdeaccf39` on the simulator. Both disposable simulators were removed. These runs used the two Engine executables with synthetic inputs.
+
+### Check coverage
+
+PASS below applies only to the stated local scope. PARTIAL retains the named gaps. NOT_RUN denotes absent evidence. The project checklist stays open until its full criteria are met.
+
+| Check | Local status | Evidence and limits |
+| --- | --- | --- |
+| 6.1.1 | PASS | Two-way baseline, sandboxed TCP and multicast DNS, six ordinary commits, zero separate offers. |
+| 6.1.2 | PARTIAL | Released-source inventory and both legacy directions. The full installed release matrix remains open. |
+| 6.1.3 | PASS | Maintainer approval for optional file negotiation and bounded recovery, including the resume reply. |
+| 6.2.1 | PARTIAL | New and retained items, invalid selections, replay, two targets and mixed permissions. Full duplicate discovery and filter permutations remain open. |
+| 6.2.2 | PASS | All 28 policy cases per sender, both directory settings, zero, lowered and default limits. |
+| 6.2.3 | PARTIAL | Both sides checked policy, revocation, pause, cancellation and unpairing. A queued same-grant socket replacement still needs its own run. |
+| 6.3.1 | PARTIAL | Authenticated control, mismatched IDs, expired offer, challenge failure and grant-scoped results. Exhaustive frame boundary and replay cases remain open. |
+| 6.3.2 | PARTIAL | Swapped initiators, closed pairing and listeners, retained primary. Full discovery withdrawal and dial accounting still need a matched run. |
+| 6.3.3 | PASS | Four outgoing slots, one reverse slot, two overflows, text progress and slot reuse. Echo checks used simulated host callbacks. |
+| 6.4.1 | PARTIAL | Forward and reverse dials, both unavailable, pins, token, ID and expiry. A real network generation change remains open. |
+| 6.4.2 | PASS | Size boundaries through 4 GiB plus one byte, hashes, chunk concurrency, progress and matching remote outcomes. |
+| 6.4.3 | PARTIAL | Paged trees, nested and empty directories, collisions, changed source and destination, reserve check and history cleanup. Malformed manifests and unsafe paths need further coverage. |
+| 6.4.4 | PARTIAL | A live TCP alternative stayed unused for oversized traffic. No measured DERP, P2P or Relay byte totals. |
+| 6.5.1 | PASS | Interruptions at 10%, 50% and 99%, one reconnect and exhaustion after the second loss. |
+| 6.5.2 | PASS | Pre-offer, partial body, missing result, missing query reply, unavailable lookup and unauthorized queries. |
+| 6.5.3 | PASS | Both directions passed all three post-commit process termination combinations and the dual-exit corruption case with a partial body. |
+| 6.5.4 | PARTIAL | Nine live interventions, synthetic reserve refusal and owned journal expiry. No physical disk exhaustion or real application suspension. |
+| 6.6.1–6.6.2 | NOT_RUN | Neither physical device was ready in the local resource inventory. No installed Desktop and mobile pair, physical WAN isolation, native paste, OS writes, real background lifecycle or permission interaction. |
+| 6.6.3 | PARTIAL | Mixed Engine and legacy CLI cases only. Native provider, Relay and link permutations remain open. |
+| 6.6.4 | NOT_RUN | No new matched native evidence for #3317–#3319. The installed first-send incident and the earlier dual-plugin failure remain unresolved. |
+| 6.7.1–6.7.2 | PARTIAL | Local measurements and checkpoint counters below. The three-source file comparison, physical power and full resource lifecycle remain open. |
+| 6.7.3 | PARTIAL | Local checksummed bundle only. No issue attachment or external publication. |
+| 6.8.1–6.8.3 | NOT_RUN | No cutover approval, bridge removal, rollback rehearsal, shipped-path review, archival or closure. |
+
+### 6.7 — Local measurements and checks
+
+Run the following on an idle host. The comparison uses the same benchmark harness and committed sources. The two local nodes exchange 1 KiB of text. The subscription scenario counts allocations at four device counts. Neither workload establishes independent file throughput or energy consumption.
+
+```sh
+base=244cf40c31f2281f3d3a6aa3639a70d12627fbdd
+candidate=34079993739d6209a6978f3a29d29d42f3aa7ee7
+./bench affected --base "$base" --json
+./bench plan sync.local,engine.subscription --json
+./bench doctor sync.local,engine.subscription --json
+./bench compare sync.local,engine.subscription --base "$base" --candidate "$candidate" --json
+make arch-check BASE="$base"
+make arch-check BASE=d92d5d48962a52083f137449ac904becf652b301
+go -C bindings build ./mobile
+go run ./tools/docscheck
+```
+
+The standard profile alternated the two revisions on macOS arm64 with Go 1.27.4. It ran one warm-up and three measured rounds per revision and scenario. No scenario was skipped. All 12 metrics were `unassessed`. The comparison provides no parity verdict.
+
+| Verified time in ms | Starting revision, median (range) | Corrected runtime, median (range) |
+| --- | ---: | ---: |
+| Node 1 to 2 | 287.02 (286.65–293.99) | 293.29 (288.18–293.48) |
+| Node 2 to 1 | 268.77 (245.95–273.59) | 273.79 (265.01–274.04) |
+
+Median subscription allocations stayed at 88, 157, 553 and 4,426 for 0, 1, 10 and 100 devices. The measured timing increases were 6.27 ms and 5.02 ms. Three observations and no workload-specific assessment cannot establish the cause. The inventory also suggested commit, contention, lifecycle, retention, selection and service memory workloads. These were not run. Unmatched runtime files in `internal/landirect` are covered by the data and checkpoint cases. The remaining unmatched files are the CLI fixture, catalog and documentation.
+
+Both architecture baselines passed in default and `unic_e2e` builds with no new A03–A06 findings. Strict incremental lint and the mobile binding build passed. Documentation validation passed with eight existing warnings. The bundle stores redacted counts, input hashes and benchmark results. Run `shasum -a 256 -c SHA256SUMS` and `python3 -B verify.py` at the extracted root to check the files and counters. Use the repository at the recorded revision for replay.

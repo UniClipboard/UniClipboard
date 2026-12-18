@@ -18,9 +18,9 @@ import (
 	"github.com/uniclipboard/unic/internal/wire"
 )
 
-// Exit without Close after both acknowledgments are lost. A successful retry
-// must use only the original profile, retained receipt and persistent source.
-// Neither endpoint may issue or accept a second body, including during boot.
+// Exit without Close after a partial pull or two lost acknowledgments.
+// A committed result permits only a receipt lookup. Partial data must
+// survive process death and pass fresh digest checks before reuse.
 const nearbyCrashExit = 77
 
 func TestNearbyProcessRecoveryEndToEnd(t *testing.T) {
@@ -31,7 +31,7 @@ func TestNearbyProcessRecoveryEndToEnd(t *testing.T) {
 		t.Skip("requires nearby-control.py and isolated profiles")
 	}
 	if side := os.Getenv("UNIC_NEARBY_CHILD"); side != "" {
-		c := &processRecovery{dir: os.Getenv("UNIC_NEARBY_FIXTURE"), role: side, sender: os.Getenv("UNIC_NEARBY_SENDER"), phase: os.Getenv("UNIC_NEARBY_PHASE")}
+		c := &processRecovery{dir: os.Getenv("UNIC_NEARBY_FIXTURE"), role: side, sender: os.Getenv("UNIC_NEARBY_SENDER"), phase: os.Getenv("UNIC_NEARBY_PHASE"), checkpoint: os.Getenv("UNIC_NEARBY_SCENARIO") == "checkpoint"}
 		if !filepath.IsAbs(c.dir) || (side != "mac" && side != "ios") {
 			t.Fatal("invalid child fixture")
 		}
@@ -40,31 +40,14 @@ func TestNearbyProcessRecoveryEndToEnd(t *testing.T) {
 		c.run(t)
 		return
 	}
-	for _, mode := range []string{"sender", "receiver", "both"} {
+	for _, mode := range []string{"sender", "receiver", "both", "checkpoint"} {
 		for _, sender := range []string{"mac", "ios"} {
 			t.Run(mode+"/"+sender, func(t *testing.T) {
 				dir := t.TempDir()
 				for _, role := range []string{"mac", "ios"} {
 					t.Run(role, func(t *testing.T) {
 						t.Parallel()
-						crash := mode == "both" || (mode == "sender") == (role == sender)
-						run := func(phase string) int { return runRecoveryChild(t, dir, role, sender, phase) }
-						if crash {
-							if run("crash") != nearbyCrashExit {
-								t.Fatal("did not reach interruption")
-							}
-							if mode == "both" {
-								ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
-								defer cancel()
-								_, _, exchange := nearbyRendezvous(ctx, t, dir, role)
-								exchange("exited", "1")
-							}
-							if run("restore") != 0 {
-								t.Fatal("restarted process failed")
-							}
-						} else if run("live") != 0 {
-							t.Fatal("live process failed")
-						}
+						runRecoverySide(t, dir, role, sender, mode)
 					})
 				}
 			})
@@ -75,9 +58,38 @@ func TestNearbyProcessRecoveryEndToEnd(t *testing.T) {
 	}
 }
 
-func runRecoveryChild(t *testing.T, dir, role, sender, phase string) int {
+func runRecoverySide(t *testing.T, dir, role, sender, mode string) {
+	run := func(phase string) int { return runRecoveryChild(t, dir, role, sender, mode, phase) }
+	both := mode == "both" || mode == "checkpoint"
+	if !both && (mode == "sender") != (role == sender) {
+		if run("live") != 0 {
+			t.Fatal("live process failed")
+		}
+		return
+	}
+	if run("crash") != nearbyCrashExit {
+		t.Fatal("did not reach interruption")
+	}
+	if both {
+		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+		defer cancel()
+		_, _, exchange := nearbyRendezvous(ctx, t, dir, role)
+		exchange("exited", "1")
+		if mode == "checkpoint" {
+			if role != sender {
+				corruptNearbyCheckpoint(t, filepath.Join(dir, role+"-inbox"))
+			}
+			exchange("damaged", "1")
+		}
+	}
+	if run("restore") != 0 {
+		t.Fatal("restarted process failed")
+	}
+}
+
+func runRecoveryChild(t *testing.T, dir, role, sender, mode, phase string) int {
 	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestNearbyProcessRecoveryEndToEnd$", "-test.v", "-test.timeout=2m")
-	cmd.Env = append(os.Environ(), "TMPDIR="+dir, "UNIC_NEARBY_FIXTURE="+dir, "UNIC_NEARBY_CHILD="+role, "UNIC_NEARBY_SENDER="+sender, "UNIC_NEARBY_PHASE="+phase)
+	cmd.Env = append(os.Environ(), "TMPDIR="+dir, "UNIC_NEARBY_FIXTURE="+dir, "UNIC_NEARBY_CHILD="+role, "UNIC_NEARBY_SENDER="+sender, "UNIC_NEARBY_PHASE="+phase, "UNIC_NEARBY_SCENARIO="+mode)
 	output, err := cmd.CombinedOutput()
 	t.Logf("role=%s phase=%s\n%s", role, phase, output)
 	var exit *exec.ExitError
@@ -88,29 +100,50 @@ func runRecoveryChild(t *testing.T, dir, role, sender, phase string) int {
 }
 
 type processRecovery struct {
+	checkpoint                            bool
+	heads, gets, firstChunk, resumes      atomic.Int32
 	dir, role, sender, phase              string
 	offers, batches, queries, completions atomic.Int32
 	wrongID                               atomic.Bool
 }
 
+func (c *processRecovery) size() int64 {
+	if c.checkpoint {
+		return 32<<20 + 1
+	}
+	return 65
+}
+
 func (c *processRecovery) observe(stage string, f *wire.LANControl) bool {
 	switch stage {
-	case wire.LANOffer:
-		if c.offers.Add(1) == 1 && c.phase != "restore" {
-			digest := sha256.Sum256([]byte(f.TransferID))
+	case "pull":
+		return c.checkpoint && c.phase == "crash"
+	case "resume":
+		c.resumes.Add(1)
+	case "HEAD":
+		c.heads.Add(1)
+	case "GET":
+		c.gets.Add(1)
+	case "first-chunk":
+		c.firstChunk.Add(1)
+	case wire.LANOffer, wire.LANResultQuery:
+		digest := sha256.Sum256([]byte(f.TransferID))
+		if stage == wire.LANOffer && c.offers.Add(1) == 1 && c.phase != "restore" {
 			if f.TransferID == "" || os.WriteFile(filepath.Join(c.dir, "original.digest"), digest[:], 0o600) != nil {
 				c.wrongID.Store(true)
 			}
+			return false
 		}
-	case "batch":
-		c.batches.Add(1)
-	case wire.LANResultQuery:
-		c.queries.Add(1)
-		digest := sha256.Sum256([]byte(f.TransferID))
 		original, err := os.ReadFile(filepath.Join(c.dir, "original.digest"))
 		if err != nil || !bytes.Equal(original, digest[:]) {
 			c.wrongID.Store(true)
 		}
+		if stage == wire.LANResultQuery {
+			c.queries.Add(1)
+			return c.checkpoint && c.phase == "crash"
+		}
+	case "batch":
+		c.batches.Add(1)
 	case wire.LANComplete:
 		return c.completions.Add(1) <= 2 && c.phase != "restore"
 	}
@@ -129,7 +162,7 @@ func (c *processRecovery) run(t *testing.T) {
 			configureNearbyInboxAt(opts, inbox)
 			return func(ctx context.Context, e *engine.Engine, peer, _, _ string, exchange func(string, string) string) {
 				if c.role == c.sender {
-					sub := commitControlFixture(ctx, t, e, peer, "process", c.dir, 65)
+					sub := commitControlFixture(ctx, t, e, peer, "process", c.dir, c.size())
 					checkControlOutcome(ctx, t, e, sub.OperationID, peer, api.CodeTimeout)
 				}
 				exchange("loss", "1")
@@ -170,6 +203,26 @@ func (c *processRecovery) counts(t *testing.T, retry int32) {
 	}
 	offers, batches, queries, completions := c.offers.Load(), c.batches.Load(), c.queries.Load(), c.completions.Load()
 	t.Logf("role=%s phase=%s retry=%d offers=%d batches=%d queries=%d completions=%d", c.role, c.phase, retry, offers, batches, queries, completions)
+	if c.checkpoint {
+		if c.role != c.sender {
+			if c.resumes.Load() != retry || completions != retry || offers != 0 || batches != 0 || queries != 0 {
+				t.Fatal("unexpected checkpoint response")
+			}
+			return
+		}
+		if c.wrongID.Load() || offers != first+retry || queries != first+retry || batches != 0 {
+			t.Fatal("unexpected checkpoint identity or attempt")
+		}
+		if first == 0 {
+			heads, gets, damaged := c.heads.Load(), c.gets.Load(), c.firstChunk.Load()
+			t.Logf("role=%s retry=%d digest_checks=%d chunk_gets=%d damaged_chunk_gets=%d", c.role, retry, heads, gets, damaged)
+			if heads != 3*retry || gets != 6*retry || damaged != retry {
+				t.Fatal("invalid cross-process checkpoint reuse")
+			}
+		}
+
+		return
+	}
 	if c.role == c.sender {
 		if c.wrongID.Load() || offers != first || batches != first || queries != first+retry {
 			t.Fatal("unexpected transfer or query")
@@ -181,6 +234,12 @@ func (c *processRecovery) counts(t *testing.T, retry int32) {
 
 func (c *processRecovery) history(ctx context.Context, t *testing.T, e *engine.Engine, save bool) api.HistoryID {
 	page, err := e.ListHistory(ctx, api.ListHistoryRequest{Limit: 10})
+	if c.checkpoint && c.role != c.sender {
+		if err != nil || len(page.Items) != 0 {
+			t.Fatal("partial receive entered history")
+		}
+		return ""
+	}
 	if err != nil || len(page.Items) != 1 {
 		t.Fatal("expected one history item")
 	}
@@ -213,8 +272,10 @@ func (c *processRecovery) retry(ctx context.Context, t *testing.T, e *engine.Eng
 	}
 	exchange("receipt", "1")
 	c.counts(t, 1)
-	c.history(ctx, t, e, false)
+	if !c.checkpoint || c.role == c.sender {
+		c.history(ctx, t, e, false)
+	}
 	if c.role != c.sender {
-		checkControlReceive(ctx, t, e, inbox, "process", 65)
+		checkControlReceive(ctx, t, e, inbox, "process", c.size())
 	}
 }

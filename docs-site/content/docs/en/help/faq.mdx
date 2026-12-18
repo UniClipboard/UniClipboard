@@ -22,7 +22,7 @@ Text, images, and files sync automatically by default. They will not sync when:
 - `sync.enabled` or `sync.automatic` is disabled;
 - The combined file bytes exceed `sync.cross_network_file_max_bytes` (100 MiB by default). To send such files, select a paired device on the same LAN.
 - A folder is copied (not auto-synced by default; must be sent manually);
-- An automatic clipboard capture matches content recently received from a paired device. Use **Send to** from history to send it again.
+- You copied text recently received from a paired device, or Unic recognized an image as its own clipboard write. To resend the item, choose **Send to** in history. See [Clipboard Sync](../core-features/sync).
 - A plugin with `block_sync` fails.
 
 See [Configuration File](../reference/configuration#sync).

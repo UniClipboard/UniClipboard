@@ -8,6 +8,8 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -41,19 +43,61 @@ func TestLANMDNSRestartEndToEnd(t *testing.T) {
 	if err := os.MkdirAll(home, 0o700); err != nil {
 		t.Fatal("profile unavailable")
 	}
+	name := os.Getenv("UNIC_MDNS_LOCAL_INTERFACE")
+	var prefix netip.Prefix
+	var loop *net.Interface
+	var err error
+	if name == "" {
+		loop, err = net.InterfaceByName("lo0")
+	} else {
+		prefix, err = netip.ParsePrefix(os.Getenv("UNIC_MDNS_LOCAL_PREFIX"))
+		if err != nil || !prefix.Addr().Is4() || !prefix.Addr().IsPrivate() {
+			t.Fatal("missing private local link")
+		}
+		if runtime.GOOS == "android" {
+			index, e := strconv.Atoi(os.Getenv("UNIC_MDNS_LOCAL_INDEX"))
+			if e != nil || index <= 0 {
+				t.Fatal("missing Android link")
+			}
+			loop = &net.Interface{Name: name, Index: index, Flags: net.FlagUp | net.FlagMulticast}
+			landirect.RegisterAndroidLANInterfaces(func() []landirect.AndroidLANInterface {
+				return []landirect.AndroidLANInterface{{Name: name, Addresses: []string{prefix.String()}}}
+			})
+		} else {
+			loop, err = net.InterfaceByName(name)
+		}
+	}
+	if err != nil {
+		t.Fatal("isolated interface unavailable")
+	}
 	p := startApprovalPeer(t, home)
+	if name != "" {
+		for _, s := range p.endpoint.Addrs() {
+			if a := netip.MustParseAddrPort(s); a.Addr() == prefix.Addr() {
+				p.advertised = a
+			}
+		}
+		if !p.advertised.IsValid() {
+			t.Fatal("local listener unavailable")
+		}
+		if os.Getenv("UNIC_MDNS_PREPARE") == "1" {
+			if os.WriteFile(filepath.Join(root, local+".public"), p.key.Public(), 0o600) != nil {
+				t.Fatal("fixture identity")
+			}
+			return
+		}
+	}
 	limit := 160 * time.Second
 	if !host {
 		limit = 25 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), limit)
 	defer cancel()
-	loop, err := net.InterfaceByName("lo0")
-	if err != nil {
-		t.Fatal("isolated interface unavailable")
-	}
 	addr := mdnsFixtureEndpoint(t, p)
-	link := discovery.New(ctx, netip.PrefixFrom(addr.Addr(), addr.Addr().BitLen()))
+	if name == "" {
+		prefix = netip.PrefixFrom(addr.Addr(), addr.Addr().BitLen())
+	}
+	link := discovery.New(ctx, prefix)
 	if len(link.Hints()) != 0 {
 		t.Fatal("non-empty startup")
 	}

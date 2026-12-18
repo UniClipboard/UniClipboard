@@ -20,26 +20,28 @@ Follow [Installation](./install) to run Unic on your computer or phone:
 <Step>
 ### Pair a second device (Desktop ↔ Desktop / Desktop ↔ Mobile)
 
-On the first computer, open **Devices → Add Device** to display a one-time **6-digit pairing code** (valid for 5 minutes) and a **QR code**. Join from the second device:
+On the same local network, open **Devices → Add Device** on both devices. Select the row matching the four digits on the other device. Compare the full fingerprints, then approve LAN Direct on both devices. See [Devices & Pairing](../core-features/devices).
+
+<div className="my-4 flex justify-center">
+  <img
+    src="/images/docs/getting-started/ios-nearby.png"
+    alt="Add Device on iOS showing a nearby device, the local temporary label and other ways to connect"
+    className="w-[240px] rounded-2xl border shadow-sm"
+  />
+</div>
+
+To use a code instead, on the first computer open **Devices → Add Device → Show Pairing Code** to display a one-time **6-digit pairing code** (valid for 5 minutes) and a **QR code**. Join from the second device:
 
 <Tabs items={['Desktop ↔ Desktop (Windows / Linux / macOS)', 'Desktop ↔ Mobile (iOS / Android)', 'CLI']}>
   <Tab value="Desktop ↔ Desktop (Windows / Linux / macOS)">
-    On the second computer, open **Devices → Add Device → Enter Code** and type the 6-digit pairing code.
+    On the second computer, open **Devices → Add Device → Enter Pairing Code** and type the 6-digit pairing code.
 
     On each computer, open **Pending requests** in the device sidebar if the approval screen is closed. Select **Full fingerprint** and compare all eight groups on the two computers. If they match, select **Accept** on each computer. If both methods are pending, both are selected initially. Choose **Change** to select just one. Review the selection, then press **Confirm & Connect** or the button for the selected method.
   </Tab>
   <Tab value="Desktop ↔ Mobile (iOS / Android)">
-    On iPhone or Android, open **Devices → Pairing code** and enter the 6-digit code. You can also tap **Scan QR** on the **Devices** screen to scan the QR code on the computer. In the Android F-Droid build, use **Pairing code**. If both methods are pending, both are selected initially. Choose **Change** to select just one. Review the selection, then press **Confirm & Connect** or the button for the selected method.
+    On iPhone or Android, open **Devices → Add Device → Enter Pairing Code** and enter the 6-digit code. You can also tap **Scan QR Code** under **Add Device** to scan the QR code on the computer. In the Android F-Droid build, use **Pairing code**. If both methods are pending, both are selected initially. Choose **Change** to select just one. Review the selection, then press **Confirm & Connect** or the button for the selected method.
 
-    When the phone finds the other device, it opens **Verify Pairing Fingerprint** and shows the pixel cat:
-
-    <div className="my-4 flex justify-center">
-      <img
-        src="/images/docs/getting-started/ios-fingerprint-approval.png"
-        alt="iOS fingerprint verification sheet displaying the pixel-cat avatar before approving sync"
-        className="w-[240px] rounded-2xl border shadow-sm"
-      />
-    </div>
+    When the verification screen appears, view the full fingerprint. Compare all eight groups before approving on both devices.
   </Tab>
   <Tab value="CLI">
     For headless Linux machines or SSH sessions, pair interactively from the terminal:

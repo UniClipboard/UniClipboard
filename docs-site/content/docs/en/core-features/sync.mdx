@@ -72,11 +72,6 @@ Here is how clipboard sync looks in practice across **Windows 11 VM**, **Arch Li
 
     <div className="my-4 flex flex-wrap justify-center gap-6">
       <img
-        src="/images/docs/getting-started/ios-fingerprint-approval.png"
-        alt="iOS fingerprint verification sheet displaying the pixel-cat avatar before approving sync"
-        className="w-[220px] rounded-2xl border shadow-sm"
-      />
-      <img
         src="/images/docs/core-features/ios-approved-sync.png"
         alt="iOS waiting for peer confirmation after approving Work Mac"
         className="w-[220px] rounded-2xl border shadow-sm"
@@ -154,6 +149,8 @@ unic history send @1 --to laptop         # Resend the latest history item
 ```
 
 `unic send` waits for the send to finish: if the content is saved but sending did not complete for all targets, it exits with code `4`. Omitting `--to` starts a [Quick Transfer](./quick-transfer) instead and prints a 6-digit pickup code.
+
+An active LAN connection established through [nearby pairing](./devices) supports sending in both directions without a pairing code service or a cross-network connection.
 
 To send a file batch over the cross-network limit, copy the files on Desktop, then right-click the history item and choose **Send to**. On mobile, use the file picker and the existing **Send to** sheet. Select a paired device on the same LAN. Both devices must support, enable and authorize LAN Direct. Devices that support endpoint exchange share local connection details over an authorized Tailcat session. They can start new transfers after that session disconnects while those details remain valid and the local network is reachable. If LAN Direct cannot connect, the send fails without transferring file data over DERP or Hybrid Relay.
 

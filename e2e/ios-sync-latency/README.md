@@ -39,7 +39,8 @@ printf '%s\n' "$latency_receiver" > "$latency_build_dir/receiver.uuid"
 
 Prepare a copy of the simulator app with a receiver body pacer. The script
 rebuilds its Engine library with a Go overlay and signs the simulator app
-copy. The fixture affects only the receiver's P2P payload reads when the
+copy. The overlay paces ordinary parts in `internal/clipstream` and hybrid chunks in
+`internal/session` before progress observation. It affects only the receiver's P2P payload reads when the
 runner supplies a rate. Rebuild both apps when testing new source.
 
 ```sh

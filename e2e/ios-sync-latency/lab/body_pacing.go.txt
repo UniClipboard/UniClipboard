@@ -1,5 +1,5 @@
-// This session package fixture is injected only by prepare-paced-app.sh.
-package session
+// This clipstream package fixture is injected only by prepare-paced-app.sh.
+package clipstream
 
 import (
 	"fmt"
@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-func fixturePaceBody(reader io.Reader, size int64) io.Reader {
+func FixturePaceBody(reader io.Reader, size int64) io.Reader {
 	rate, _ := strconv.ParseInt(os.Getenv("UNIC_IOS_LATENCY_BODY_KIB_S"), 10, 64)
 	if rate <= 0 || size < 64<<10 {
 		return reader

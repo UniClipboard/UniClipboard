@@ -61,11 +61,11 @@ Not yet. `Get Clipboard → Sync to Unic` currently does not support HEIF clipbo
 
 ## Why is LAN file transfer very slow (especially from Android)?
 
-For ordinary file sync, the most common cause is a **TUN-mode VPN or proxy (such as Clash, Mihomo, or v2rayNG)** intercepting LAN UDP packets, which prevents direct P2P upgrade and forces traffic over a distant DERP relay (typically 300+ ms RTT and ~100 KB/s throughput).
+[Enable local audit](../core-features/audit-log) and resend an item. Check the route in the desktop audit log. **LAN Direct** uses the local network without DERP. Check the local connection and network permissions on both devices. If the route is **P2P** over **DERP**, a VPN or proxy in TUN mode may be blocking direct UDP traffic. The following steps apply to that P2P route.
 
 Because Android only allows the active VPN app itself to call `VpnService.protect()`, Unic cannot bypass a third-party VPN from inside the app. Fix it with either option:
 
 1. **Recommended on Android**: Add **Unic** to the VPN app's **per-app bypass / split-tunnel exclude list**.
 2. **Enable Bypass Private Network (exclude private LAN routes)**: In Clash or similar Android VPN/proxy apps, enable **Bypass Private Network / Bypass LAN** (excluding private LAN routes `192.168.0.0/16`, `10.0.0.0/8`, `172.16.0.0/12`), direct-route `*.ipn.dev`, `*.tailscale.com`, and `relay.uniclipboard.app`, and add them to `fake-ip-filter` if Fake-IP is enabled. Include the regional official Relay hostname if the client uses one.
 
-[Enable local audit](../core-features/audit-log), then resend an item. You can confirm the connection upgraded to **UDP direct** in the desktop [Audit Log](../core-features/audit-log). For full steps (including macOS Local Network privacy), see [Troubleshooting](./troubleshooting#slow-lan-sync-stuck-on-derp-relay-or-offline-with-clash--vpn-enabled).
+Resend the item. Look for a confirmed receipt over **LAN Direct** or **P2P · UDP direct** in the desktop [Audit Log](../core-features/audit-log). For full steps (including macOS Local Network privacy), see [Troubleshooting](./troubleshooting#slow-lan-sync-stuck-on-derp-relay-or-offline-with-clash--vpn-enabled).

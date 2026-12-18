@@ -89,7 +89,7 @@ To specify a backend instance when pairing, use `unic device add … --backend <
 
 The name you assign to a peer device is stored separately from the name it advertises. To change the name this device advertises to others, set `device_name` in config (defaults to hostname; takes effect on next connection).
 
-Select a device under **My devices** to open its details. If the device has multiple sync paths, expand the path you want to change. Set the sync direction for text, images, and files in that path. The built-in sync path follows the cross-network file limit. Change it under **Settings → Sync**. For other channels, see `auto_file_max_bytes` in the [configuration reference](../reference/configuration#plugins). Select **Sync channel status** at the bottom of the sidebar to see channel health and linked devices.
+Select a device under **My devices** to open its details. If the device has multiple sync paths, expand the path you want to change. Set the sync direction for text, images, and files in that path. The file limit under **Settings → Sync** applies to automatic sending and cross-network reception. LAN Direct reception still requires permission to receive files, even though the receiver’s cross-network limit does not apply. For other channels, see `auto_file_max_bytes` in the [configuration reference](../reference/configuration#plugins). Select **Sync channel status** at the bottom of the sidebar to see channel health and linked devices.
 
 ## Sync compatibility reminders
 

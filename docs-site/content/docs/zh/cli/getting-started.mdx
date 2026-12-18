@@ -70,7 +70,7 @@ unic send --to laptop -f report.pdf      # 文件或目录
 unic send --to all --png shot.png     # PNG 图片
 ```
 
-发送超过跨网上限的文件时，请指定同一局域网上的设备。
+发送超过跨网上限的文件前，请先[在两台设备上批准局域网直连](../core-features/devices)。仅有跨网配对无法发送超限文件。请指定同一局域网内的设备。
 
 `send --to` 会等待本次发送结束；内容已写入历史但发送未完全完成时退出码为 `4`。
 

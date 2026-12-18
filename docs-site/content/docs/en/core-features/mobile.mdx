@@ -17,7 +17,7 @@ The Unic mobile app (iOS and Android) embeds the full sync engine with a local S
 
 Photos selected from the photo library keep the file format supplied by the system. The history list can show a thumbnail for a single HEIC or HEIF file if the device can decode it. Sending and exporting use the original file.
 
-To send files over the cross-network limit, select a paired device on the same LAN in **Send to**. The limit for ordinary file sync can be set under **Settings → Storage → Cross-network file limit**. Both devices apply their own limit to ordinary file sync. Clipboard images have separate protocol limits. See [Clipboard Sync](./sync).
+Set **Settings → Storage → Cross-network file limit** to control automatic file sending and cross-network reception. A batch over the sender’s limit stays in local history. To send it manually, [approve LAN Direct on both devices](./devices), then select the nearby device in **Send to**. The receiver’s cross-network limit does not apply to authenticated LAN Direct transfers, even when set to zero. Ordinary file batches still have a 100 MiB protocol limit. Clipboard images have separate limits. See [Clipboard Sync](./sync).
 
 On Android, history displays received TIFF clipboard images as image cards. Unic generates a preview when needed. If it cannot preview the image, you can still export the original TIFF.
 

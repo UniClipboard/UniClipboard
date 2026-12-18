@@ -26,7 +26,7 @@ Dry runs (`--dry-run`), partial completions, or failures do not unlock the direc
 - Confirm both devices appear in `unic status` and are connected.
 - Check `sync.enabled`, `sync.automatic`, and `sync.files`.
 - Check the built-in sync type switches under `[plugins.instances."builtin.tailcat".sync]`.
-- Check both devices' `sync.cross_network_file_max_bytes` setting. On mobile, find it under **Settings → Storage → Cross-network file limit**. The default is 100 MiB per batch.
+- For automatic file sending, check `sync.cross_network_file_max_bytes` on the sender. For cross-network transfers, also check the receiver’s limit. On mobile, find it under **Settings → Storage → Cross-network file limit**. The default is 100 MiB per batch.
 - To send a larger batch, select a paired device on the same LAN. Check that both devices support LAN Direct and can reach each other. See [Clipboard Sync](../core-features/sync). Both peers must grant LAN Direct access. Enabling the feature alone grants no permission.
 - Folders are not auto-synced by default; send them manually.
 - If you just received the same text, Unic may skip automatic sending. Use **Send to** from history.
@@ -92,7 +92,7 @@ Devices added via pairing code must be approved locally before joining. Run `uni
 
 ## Received files are rejected
 
-For ordinary sync, check `sync.cross_network_file_max_bytes` on the receiving device. For Desktop and CLI, check free disk space and write access to the system Downloads directory or your configured `storage.inbox`. Files already saved there remain under your control. Mobile keeps received files in its private inbox.
+For cross-network reception, check `sync.cross_network_file_max_bytes` on the receiving device. For LAN Direct, confirm that both devices approved the connection and that the receiver allows incoming files. Check free space on the receiver. On Desktop and CLI, verify write access to the system Downloads directory or your configured `storage.inbox`. Files already saved there remain under your control. Mobile keeps received files in its private inbox.
 
 If app-managed data reaches the storage budget, check `storage.max_bytes` and your history cleanup settings.
 

@@ -252,9 +252,8 @@ func (c nearbyPolicyCase) waitBinding(ctx context.Context, t *testing.T, e *engi
 	if c.disable == "receiver-lan" {
 		want = api.Disconnected
 	}
-	if _, err := e.RefreshConnections(ctx, peer); err != nil {
-		t.Fatal("refresh independent peer")
-	}
+	// The independent session publishes its own binding transitions.
+	// RefreshConnections probes installed peer plugins, absent in this fixture.
 	for {
 		device, err := e.GetDevice(ctx, peer)
 		if err != nil || device.Trust != api.DeviceTrustTrusted || len(device.Bindings) != 1 {

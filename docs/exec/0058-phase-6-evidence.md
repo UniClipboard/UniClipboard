@@ -135,3 +135,59 @@ sandbox-exec -p "$policy" "$out/control" -test.v -test.count=1 -test.parallel=2 
   -test.timeout=9m -test.artifacts -test.outputdir="$out" \
   -test.run '^TestNearbyControlEndToEnd$' > "$out/control.log" 2>&1
 ```
+
+### Authorization, policy and alternate paths
+
+Include `TestNearbyReceiptScopeEndToEnd` in the control selector. The three-profile fixture pairs each sender separately with one receiver. It suppresses the first completion of each transfer and queries one retained ID under three authenticated grants. Only the original sender received that result. Another authorized peer and the original peer after bilateral unpairing and new approval both received a refusal. Counts in each fresh run were three offers, three adoptions, three queries, one recovered result and two refusals. The test checks one body per source and the persisted target summary. Neither transfer IDs nor pairing material enter the report.
+
+The initial queued cancellation case stalled at 524,288 bytes. The manifest sorts names by path. The blocked body sorted before the member that had to finish to release the test barrier. Prefixes now order those two fixture names. Both sending directions passed cancellation, revocation, unpairing, pause, receiver revocation, receiver pause, receiver file policy, replacement of the inbox and source change. The fixture retains a previously delivered file through these interventions.
+
+The later full policy run with binary `4e472181ba8db44317f6364a3a68eec8b3f0d3e447b244c862b8b9305c6c2742` stopped the direction and offline groups before submission. The diagnostic build reported `unsupported` at all four refresh calls. [RefreshConnections](../../engine/internal/devices/pairing.go) requires a peer plugin. The independent fixture installs none. The corrected case waits for the actual trusted binding and its expected connection state without that plugin probe. It still verifies queue starts, target state, source reads, history, receipt and publication. The updated policy suite exercised 28 cases in each direction. See the separate race finding below.
+
+The alternate-route fixture paired an actual TCP plugin alongside LAN. It sent ordinary files in both directions before and after removing the LAN primary. Each sender's over-limit batch and tree both failed with `lan_unreachable`. During those failures the TCP send authorization, receive open and receive completion counts stayed at one per side. After the last positive control each count reached two. No additional receive or root appeared. This control cannot establish DERP or Relay byte totals.
+
+```sh
+out=$(mktemp -d)
+go test -c -o "$out/peers" ./engine
+export UNIC_NEARBY_POLICY_E2E=1 UNIC_NEARBY_POLICY_LARGE=1
+export UNIC_NEARBY_MULTI_E2E=1 UNIC_NEARBY_REVOCATION=1
+sandbox-exec -p "$policy" "$out/peers" -test.v -test.count=1 -test.parallel=2 \
+  -test.timeout=15m -test.artifacts -test.outputdir="$out" \
+  -test.run '^TestNearby(Files|FilesAlternate|Multi|FilePolicy|Revocation)EndToEnd$' > "$out/peers.log" 2>&1
+```
+
+### 6.6 — Mixed source and assisted compatibility
+
+Both pairing initiators ran in two macOS processes. The phase 5 build uses only test file replacements. The phase 6 sender queued one over-limit target and received `unsupported`. The phase 5 sender rejected the over-limit selection before queueing. Each kept its local history item. Neither read the body, requested an inbox or opened a receive. Both sent and verified text and an ordinary file before and after refusal with the listeners stopped. Repeat the following with a fresh directory for each run.
+
+```sh
+set -eu
+out=$(mktemp -d)
+mkdir -p "$out/old" "$out/fixture/mac" "$out/fixture/ios"
+git archive d92d5d48962a52083f137449ac904becf652b301 go.mod go.sum engine internal plugin plugins sourceapp |
+  tar -xf - -C "$out/old"
+for name in e2e files_e2e compat_e2e policy_e2e; do
+  cp "engine/nearby_${name}_test.go" "$out/old/engine/"
+done
+git show 244cf40c3:engine/nearby_routes_test.go > "$out/old/engine/nearby_routes_test.go"
+go -C "$out/old" test -c -o "$out/phase5" ./engine
+go test -c -o "$out/phase6" ./engine
+export UNIC_NEARBY_FIXTURE="$out/fixture"
+set -- -test.v -test.count=1 -test.timeout=250s -test.run '^TestNearbyFileCompatibilityEndToEnd$'
+UNIC_NEARBY_ROLE=mac sandbox-exec -p "$policy" "$out/phase6" "$@" > "$out/candidate.log" 2>&1 &
+candidate=$!
+UNIC_NEARBY_ROLE=ios sandbox-exec -p "$policy" "$out/phase5" "$@" > "$out/phase5.log" 2>&1 &
+old=$!
+status=0
+wait "$candidate" || status=1
+wait "$old" || status=1
+test "$status" = 0
+```
+
+For the [assisted CLI run](../../e2e/cli/lan_direct_cutover_e2e_test.go), set `UNIC_LAN_LEGACY_UNICD` to the isolated pre-introduction binary in 6.1.2. Check its SHA-256 before each run. The reverse case swaps both ticket issuer and sender. Both directions require one committed identical file, zero introduced candidates and an authenticated receipt. The CLI tests use private directory clipboards. They do not use the Engine process sandbox.
+
+```sh
+export UNIC_E2E=1 UNIC_LAN_E2E=1 UNIC_E2E_ARTIFACTS=$(mktemp -d)
+go test -count=1 -timeout=400s -v ./e2e/cli \
+  -run '^TestCLI$/^directory-lan-direct$|^TestLANDirect(Cutover|ClipboardCutover|FileFaults|LegacyPeer|LegacySender|MixedRoutes)$'
+```

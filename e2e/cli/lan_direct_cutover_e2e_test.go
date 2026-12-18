@@ -146,57 +146,80 @@ func requireLANFixtureAuditStep(t *testing.T, h *observabilityRun, query string,
 // TestLANDirectLegacyPeer accepts a unic_e2e daemon built before the endpoint
 // introduction capability. This keeps the released adapter in the process run.
 func TestLANDirectLegacyPeer(t *testing.T) {
+	testLANDirectLegacy(t, false)
+}
+
+// TestLANDirectLegacySender reverses both the content sender and ticket issuer.
+func TestLANDirectLegacySender(t *testing.T) {
+	testLANDirectLegacy(t, true)
+}
+
+func testLANDirectLegacy(t *testing.T, legacySends bool) {
+	t.Helper()
 	requireLANProcessFixture(t)
 	legacy := os.Getenv("UNIC_LAN_LEGACY_UNICD")
 	if legacy == "" {
 		t.Skip("set UNIC_LAN_LEGACY_UNICD to a pre-introduction unic_e2e daemon")
 	}
-	a, b := newObservabilityRun(t), newObservabilityRun(t)
-	a.artifactName, b.artifactName = "lan-legacy-sender", "lan-legacy-receiver"
-	b.executable = legacy
+	sender, receiver := newObservabilityRun(t), newObservabilityRun(t)
+	current, old := sender, receiver
+	sender.artifactName, receiver.artifactName = "lan-legacy-sender", "lan-legacy-receiver"
+	if legacySends {
+		current, old = receiver, sender
+		sender.artifactName, receiver.artifactName = "lan-reverse-sender", "lan-reverse-receiver"
+	}
+	old.executable = legacy
 	// Keep the CLI's no-source receipt, but let the legacy daemon create its
 	// own database. The current initializer creates a newer schema.
-	legacyHome, err := os.MkdirTemp(b.dir, "legacy-home-")
+	legacyHome, err := os.MkdirTemp(old.dir, "legacy-home-")
 	if err != nil {
 		t.Fatal("create isolated legacy home")
 	}
 	const receipt = "cli-migration.json"
-	if err := os.Rename(filepath.Join(b.home, receipt), filepath.Join(legacyHome, receipt)); err != nil {
+	if err := os.Rename(filepath.Join(old.home, receipt), filepath.Join(legacyHome, receipt)); err != nil {
 		t.Fatal("move the isolated CLI initialization receipt")
 	}
-	b.home = legacyHome
-	inbox := filepath.Join(b.dir, "inbox")
+	old.home = legacyHome
+	inbox := filepath.Join(receiver.dir, "inbox")
 	if err := os.Mkdir(inbox, 0o700); err != nil {
 		t.Fatal("create isolated legacy receiver inbox")
 	}
 	content := bytes.Repeat([]byte{0x52}, 1024)
-	source := filepath.Join(a.dir, "legacy.bin")
+	source := filepath.Join(sender.dir, "legacy.bin")
 	if err := os.WriteFile(source, content, 0o600); err != nil {
 		t.Fatal("write isolated legacy fixture")
 	}
-	a.startConfig(t, "[audit]\nenabled=true\n[telemetry]\nenabled=false\n[sync]\ncross_network_file_max_bytes=64\n")
-	// The pre-introduction daemon predates the audit opt-in setting.
-	b.startConfig(t, fmt.Sprintf("[telemetry]\nenabled=false\n[storage]\ninbox=%q\n", inbox))
-	t.Cleanup(func() { a.stop(t); b.stop(t) })
-	pairSyncServices(t, a, b)
-	id := lanFixturePeer(t, a).ID
-	if lanCandidateCount(t, a) != 0 || !bindingConnection(t, a, engineapi.Connected) {
-		t.Fatal("expected a connected peer without an introduced LAN candidate")
+	// Only the current daemon understands the audit opt-in setting.
+	start := func(h *observabilityRun, config string) {
+		t.Helper()
+		if h == current {
+			config = "[audit]\nenabled=true\n" + config
+		}
+		h.startConfig(t, "[telemetry]\nenabled=false\n"+config)
 	}
-	status, exit := lanFixtureSend(t, a, id, "-f", source)
+	start(sender, "[sync]\ncross_network_file_max_bytes=64\n")
+	start(receiver, fmt.Sprintf("[storage]\ninbox=%q\n", inbox))
+	t.Cleanup(func() { sender.stop(t); receiver.stop(t) })
+	pairSyncServices(t, sender, receiver)
+	id := lanFixturePeer(t, sender).ID
+	if lanCandidateCount(t, current) != 0 || !bindingConnection(t, current, engineapi.Connected) ||
+		!bindingConnection(t, old, engineapi.Connected) {
+		t.Fatal("expected connected peers without an introduced LAN candidate")
+	}
+	status, exit := lanFixtureSend(t, sender, id, "-f", source)
 	if exit != 0 || status.State != engineapi.TargetSent || status.TransportRoute != engineapi.RouteLANDirect || status.ReceiptStage != engineapi.ReceiptStageRemoteReceived {
 		t.Fatal("expected LAN Direct receipt over the legacy control session")
 	}
 	got, err := os.ReadFile(filepath.Join(inbox, "legacy.bin"))
 	if err != nil || !bytes.Equal(got, content) {
-		t.Fatal("legacy receiver file differs from the fixture")
+		t.Fatal("received file differs from the fixture")
 	}
-	assertLANFileCommitCount(t, b, 1)
-	if lanCandidateCount(t, a) != 0 {
+	assertLANFileCommitCount(t, receiver, 1)
+	if lanCandidateCount(t, current) != 0 {
 		t.Fatal("legacy transfer unexpectedly acquired a LAN candidate")
 	}
 	t.Logf("fixture SHA-256: %x", sha256.Sum256(content))
-	t.Log("legacy Tailcat control delivered one LAN file with remote_received and no introduced candidate")
+	t.Logf("legacy_sender=%t exact_tailcat_control=true candidates=0 commits=1 receipt=remote_received", legacySends)
 }
 
 func requireLANProcessFixture(t *testing.T) {

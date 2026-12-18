@@ -12,6 +12,7 @@ its existing suite before changing that suite.
 |---|---|---|
 | Image echo, native write markers and physical incident replay | Engine, isolated native board and E5 controls have separate verdicts | [Image echo matrix](image-echo/README.md), physical case 03 |
 | Pairing, automatic send, history, payloads, offline recovery | E1, isolated directory clipboards | [CLI cases](cli/CASES.md), [matrix](cli/MATRIX.md), [runner](cli/README.md). Use TestCLI and the script stem |
+| Independent LAN file policy, data, recovery and compatibility | Isolated Engine profiles with LAN opt-in. Process roles do not establish native coverage | [Phase 6 replay](../docs/exec/0058-phase-6-evidence.md#local-replay), [control faults](../engine/nearby_control_e2e_test.go), [mixed peers](../engine/nearby_compat_e2e_test.go) |
 | Production startup, daemon restart, reconnect and compatibility | E1, platform-specific opt-ins require their own evidence | [Headless](headless/README.md), `make headless-e2e`, `make service-lifecycle-e2e` |
 | Window interactions, clipboard, processes and software views | Check mode and guest requirements before claiming E3 | [Desktop cases](../app/desktop/e2e/CASES.md), [runner](../app/desktop/e2e/README.md), `make desktop-e2e CASE=<id>` |
 | History, selection, permissions, settings, image intake | E3, disposable iOS simulator or Android emulator | [Mobile driver](mobile/README.md), [Expo execution](../app/expo/e2e/README.md), flow groups below |

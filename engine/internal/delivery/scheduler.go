@@ -14,6 +14,7 @@ var ErrSuperseded = errors.New("peer send superseded by an explicit send")
 // upload must reach its batch even if cancellation wins before its first byte.
 type Job[B any] struct {
 	Peer            string
+	shortText       bool
 	Manual, Catchup bool
 	Sequence        uint64
 	Submission      context.Context
@@ -30,17 +31,25 @@ type queue[B any] struct {
 	cancel          context.CancelCauseFunc
 }
 
-// Scheduler holds one active and at most one pending send per peer. Its lock
+type lane struct {
+	peer      string
+	shortText bool
+}
+
+func (j *Job[B]) lane() lane { return lane{j.Peer, j.shortText} }
+
+// Scheduler holds one active and at most one pending send per peer lane.
+// Independent LAN alone reserves a second lane for small text. Its lock
 // is independent of session state. Admission never takes the session lock.
 type Scheduler[B any] struct {
 	mu      sync.Mutex
-	peers   map[string]*queue[B]
+	peers   map[lane]*queue[B]
 	admit   func(int) bool
 	workers *sync.WaitGroup
 }
 
 func NewScheduler[B any](admit func(int) bool, workers *sync.WaitGroup) *Scheduler[B] {
-	return &Scheduler[B]{admit: admit, workers: workers, peers: make(map[string]*queue[B])}
+	return &Scheduler[B]{admit: admit, workers: workers, peers: make(map[lane]*queue[B])}
 }
 
 func (j *Job[B]) err() error {
@@ -55,7 +64,7 @@ func (j *Job[B]) err() error {
 func (s *Scheduler[B]) StartTogether(ctx context.Context, jobs []*Job[B], batch func(int) *B) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	ready := slices.DeleteFunc(jobs, func(j *Job[B]) bool { return s.peers[j.Peer] != nil || j.err() != nil })
+	ready := slices.DeleteFunc(jobs, func(j *Job[B]) bool { return s.peers[j.lane()] != nil || j.err() != nil })
 	n := len(ready)
 	if n < 2 || !s.admit(n+1) {
 		return
@@ -70,7 +79,7 @@ func (s *Scheduler[B]) StartTogether(ctx context.Context, jobs []*Job[B], batch 
 func (s *Scheduler[B]) start(ctx context.Context, j *Job[B]) {
 	active, cancel := context.WithCancelCause(ctx)
 	q := &queue[B]{active: j, cancel: cancel}
-	s.peers[j.Peer] = q
+	s.peers[j.lane()] = q
 	go s.run(active, q)
 }
 
@@ -84,7 +93,7 @@ func (s *Scheduler[B]) Enqueue(ctx context.Context, j *Job[B]) bool {
 		j.Drop(err)
 		return true
 	}
-	q := s.peers[j.Peer]
+	q := s.peers[j.lane()]
 	if q == nil {
 		admitted := s.admit(1)
 		if admitted {
@@ -127,7 +136,7 @@ func (s *Scheduler[B]) run(ctx context.Context, q *queue[B]) {
 		s.mu.Lock()
 		next := q.pending
 		if next == nil {
-			delete(s.peers, q.active.Peer)
+			delete(s.peers, q.active.lane())
 			s.mu.Unlock()
 			return
 		}

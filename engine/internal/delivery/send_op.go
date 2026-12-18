@@ -20,7 +20,8 @@ type CatchupSend struct {
 // BackendView is what one backend is asked to send: the final content
 // filtered by that backend's policy.
 type BackendView struct {
-	nearby           map[string]*lan.Approved
+	claimed          map[string]bool
+	setup            map[string]lan.SetupResult
 	WorkContext      context.Context
 	TraceCtx         context.Context
 	Set              SendSet
@@ -36,7 +37,7 @@ type BackendView struct {
 }
 
 func (v BackendView) AllowsDevice(peerID string) bool {
-	if v.nearby[peerID] != nil {
+	if v.claimed[peerID] || v.setup[peerID].Denied {
 		return false
 	}
 	id := api.DeviceID(peerID)

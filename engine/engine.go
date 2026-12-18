@@ -249,6 +249,9 @@ func assembleEngine(
 	}
 	commitObj := func(typ, id string, kind api.EventKind) {
 		rt.Lock()
+		if typ == "device" {
+			e.startNearbyLocked()
+		}
 		ev.Publish([]api.ObjectRef{{Type: typ, ID: id}}, kind)
 		rt.Unlock()
 	}
@@ -374,9 +377,10 @@ func assembleEngine(
 	})
 	e.ctrl = lifecycle.NewController(rt, lifecycle.ControllerHooks{
 		Store: st, Logger: opts.Logger, Lock: lock, MigrationMode: opts.MigrationMode,
-		SyncEnabledLocked:  func() bool { return pol.Settings.Sync.Enabled },
-		RetireNearbyLocked: e.nearby.reset,
-		Peers:              e.deliv, Relay: fleet, History: e.maint, Enrichment: e.enrich, Pairing: e.dev,
+		SyncEnabledLocked:    func() bool { return pol.Settings.Sync.Enabled },
+		RetireNearbyLocked:   e.nearby.reset,
+		NetworkChangedLocked: e.networkChangedLocked,
+		Peers:                e.deliv, Relay: fleet, History: e.maint, Enrichment: e.enrich, Pairing: e.dev,
 		Clipboard: e.clip, Receive: e.recv, Events: ev, Plugins: e.plugs, PluginChanges: &reg.Changes,
 		Observation: obs, CloseContent: cs.Close,
 	})
@@ -406,7 +410,11 @@ func (e *Engine) admitErr(ctx context.Context, class lifecycle.AdmissionClass, f
 // Start brings the engine up. Success means the local services are running,
 // not that any other device is reachable.
 func (e *Engine) Start(ctx context.Context) error {
-	return publicError(e.ctrl.Start(ctx))
+	if err := e.ctrl.Start(ctx); err != nil {
+		return publicError(err)
+	}
+	e.reconcileNearby()
+	return nil
 }
 
 // Stop shuts the network down and waits until nothing is running. Once Stop
@@ -430,7 +438,11 @@ func (e *Engine) Close(ctx context.Context) error {
 // and reconnects again. It does not grant OS permissions and is unrelated to
 // the sync.enabled setting, which keeps connections up.
 func (e *Engine) SetRuntimeState(ctx context.Context, state api.RuntimeState) error {
-	return publicError(e.ctrl.SetRuntimeState(ctx, state))
+	if err := e.ctrl.SetRuntimeState(ctx, state); err != nil {
+		return publicError(err)
+	}
+	e.reconcileNearby()
+	return nil
 }
 
 // NotifyNetworkChanged tells the engine the host's network changed. It
@@ -604,6 +616,7 @@ func (e *Engine) UpdateSettings(ctx context.Context, req UpdateSettingsRequest) 
 		AfterPublish: func() {
 			e.deliv.SyncPeerStates()
 			e.deliv.ReconcileLAN(false)
+			e.reconcileNearby()
 			e.deliv.Relay.Reconcile()
 		},
 	})

@@ -46,6 +46,7 @@ type PeerConn struct {
 	Transcript     [32]byte
 	Expires        time.Time
 	FirstContact   bool
+	PairUntil      time.Time // Local access snapshot, never transmitted.
 	recognized     *[32]byte
 	LocalListener  uint16
 	RemoteListener uint16
@@ -208,7 +209,7 @@ func (e *PeerEndpoint) prove(c net.Conn, access PeerAccess, server bool) (*PeerC
 		for _, listener := range e.ep.socket.listeners {
 			localAddr := listener.tcp.Addr().(*net.TCPAddr).AddrPort()
 			if localAddr.Addr() == addr {
-				return &PeerConn{Conn: c, Key: append([]byte(nil), key...), Transcript: t, Expires: expires, FirstContact: own[2] == 1, recognized: recognized, LocalListener: localAddr.Port()}, nil
+				return &PeerConn{Conn: c, Key: append([]byte(nil), key...), Transcript: t, Expires: expires, FirstContact: own[2] == 1, PairUntil: access.PairUntil, recognized: recognized, LocalListener: localAddr.Port()}, nil
 			}
 		}
 		return nil, ErrUnreachable

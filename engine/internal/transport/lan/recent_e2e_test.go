@@ -24,7 +24,7 @@ func TestLANRecentEndToEnd(t *testing.T) {
 	if os.Getenv("UNIC_LAN_E2E") != "1" {
 		t.Skip("requires private LAN")
 	}
-	for _, mode := range []string{"both", "tamper", "revoked", "network", "permission", "long"} {
+	for _, mode := range []string{"both", "race", "same", "drain", "interrupt", "lost", "unknown", "tamper", "revoked", "network", "permission", "long"} {
 		if mode == "long" && os.Getenv("UNIC_RECENT_LONG_E2E") != "1" {
 			continue
 		}
@@ -238,6 +238,10 @@ func recentScenario(t *testing.T, mode string) {
 		}
 		t.Log("idle_s=121 both_listeners=true accepts=1")
 	}
+	if mode == "lost" || mode == "unknown" || mode == "race" || mode == "same" || mode == "drain" || mode == "interrupt" {
+		raceSessions(ctx, t, a, b, link, other, func() *devices.LANSession { return get(incoming) }, mode)
+		return
+	}
 	previous := first.Transcript
 	// The original acceptor must reconnect first without any introduction.
 	for i, dialer := range []*approvalPeer{b, a} {
@@ -315,4 +319,204 @@ func (c corruptPort) Write(p []byte) (int, error) {
 		p[1] ^= 1
 	}
 	return c.Conn.Write(p)
+}
+
+// Exercise real paired TLS connections with opposite registration order. Both
+// hosts must choose the same socket even if each sees its own dial last.
+func raceSessions(ctx context.Context, t *testing.T, a, b *approvalPeer, left, right *discovery.Link, accept func() *devices.LANSession, mode string) {
+	t.Helper()
+	type pair struct{ local, remote *devices.LANSession }
+	var sockets [2]pair
+	dial := func(i int, p *approvalPeer, l *discovery.Link, reverse bool, done chan<- int) {
+		// One discovery link intentionally coalesces same-endpoint dials.
+		// For the second same-direction connection exercise a separate source
+		// directly against the real listener, still requiring paired recognition.
+		var x *devices.LANSession
+		var e error
+		if mode == "same" && i == 1 {
+			var c *landirect.PeerConn
+			// The receiving fixture attaches only its first interface.
+			hints := b.endpoint.Addrs()
+			if len(hints) > 1 {
+				t.Log("listener_scope=multiple accepted_interfaces=1")
+			}
+			c, e = p.endpoint.Dial(ctx, hints[:1], p.service.RecognitionAccess())
+			if e != nil {
+				t.Log("independent dial failed before readiness")
+			}
+			if e == nil {
+				x, e = p.service.LANReady(c, true)
+			}
+		} else {
+			x, e = p.service.ReconnectRecent(ctx, l, p.endpoint, p.remote)
+		}
+		if e != nil {
+			done <- -1 - i
+			return
+		}
+		if reverse {
+			sockets[i].remote = x
+		} else {
+			sockets[i].local = x
+		}
+		done <- i
+	}
+	done := make(chan int, 2)
+	go dial(0, a, left, false, done)
+	if mode == "same" {
+		go dial(1, a, left, false, done)
+	} else {
+		go dial(1, b, right, true, done)
+	}
+	firstDial, secondDial := <-done, <-done
+	if firstDial < 0 || secondDial < 0 {
+		t.Fatalf("paired dial failed source=%d", -1-min(firstDial, secondDial))
+	}
+	for range 2 {
+		in := accept()
+		raw, _ := in.Socket()
+		for i, p := range sockets {
+			x := p.local
+			if x == nil {
+				x = p.remote
+			}
+			sock, _ := x.Socket()
+			if sock.Transcript != raw.Transcript {
+				continue
+			}
+			if p.local == nil {
+				sockets[i].local = in
+			} else {
+				sockets[i].remote = in
+			}
+		}
+	}
+	var one, two Sessions
+	start := func(pool *Sessions, host *approvalPeer, s *devices.LANSession) {
+		t.Helper()
+		if s == nil {
+			t.Fatal("unmatched transcript")
+		}
+		link, err := pool.Start(ctx, s, host, host.key.DeviceID())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(link.Stop)
+	}
+	if mode == "lost" || mode == "unknown" {
+		id, view := fixtureID("receipt")[:32], fixtureID("content")
+		src := &fixtureSource{data: []byte("content")}
+		committed := make(chan struct{})
+		var queries atomic.Int32
+		b.lookup = func(peer, transfer, hash string) bool {
+			queries.Add(1)
+			return mode == "lost" && peer == b.remote && transfer == id && hash == view && b.commits.Load() == 1
+		}
+		b.afterCommit = func() {
+			two.current(b.remote).Cancel()
+			close(committed)
+		}
+		start(&one, a, sockets[0].local)
+		start(&two, b, sockets[0].remote)
+		old := one.current(a.remote)
+		result := make(chan bool, 1)
+		go func() {
+			msg := rpc.Send{DispatchID: id, Clip: rpc.Clip{WireID: id, Origin: "fixture", Hash: view, Parts: []rpc.ClipPart{{Kind: "representation", MIME: "text/plain", Size: 7}}}}
+			res, e := old.SendClip(ctx, msg, src, func() bool { return true })
+			result <- e == nil && res.ReceiptStage == rpc.ReceiptRemoteReceived
+		}()
+		select {
+		case <-committed:
+		case <-time.After(3 * time.Second):
+			t.Fatal("commit missing")
+		}
+		<-old.Done()
+		start(&two, b, sockets[1].remote)
+		start(&one, a, sockets[1].local)
+		ok := <-result
+		if ok != (mode == "lost") || queries.Load() != 1 || b.commits.Load() != 1 || src.reads.Load() != 7 {
+			t.Fatalf("confirmed=%t queries=%d commits=%d bytes=%d", ok, queries.Load(), b.commits.Load(), src.reads.Load())
+		}
+		t.Logf("confirmed=%t queries=1 commits=1 bodies=1", ok)
+		return
+	}
+	if mode == "drain" || mode == "interrupt" {
+		// Admit work on the direction that loses the tie, then hold its commit.
+		if a.key.DeviceID() < b.key.DeviceID() {
+			sockets[0], sockets[1] = sockets[1], sockets[0]
+		}
+		start(&one, a, sockets[0].local)
+		start(&two, b, sockets[0].remote)
+		old := one.current(a.remote)
+		admitted, resume, receipt := make(chan struct{}), make(chan struct{}), make(chan bool, 1)
+		b.beforeCommit = func() bool {
+			close(admitted)
+			select {
+			case <-resume:
+				return sockets[0].remote.Current()
+			case <-ctx.Done():
+				return false
+			}
+		}
+		go func() {
+			src := &fixtureSource{data: bytes.Repeat([]byte{7}, 512)}
+			res, e := src.send(ctx, old.duplex, "draining")
+			receipt <- e == nil && res.ReceiptStage == rpc.ReceiptRemoteReceived
+		}()
+		select {
+		case <-admitted:
+		case <-time.After(3 * time.Second):
+			t.Fatal("no admission")
+		}
+		start(&one, a, sockets[1].local)
+		start(&two, b, sockets[1].remote)
+		if mode == "interrupt" {
+			queued := two.current(b.remote)
+			bind, err := b.db.InstanceBinding(b.remote, store.LANInstance)
+			if err != nil || b.db.RemoveBinding(bind.ID, bind.Revision) != nil {
+				t.Fatal("cannot revoke during drain")
+			}
+			two.Stop(b.remote)
+			close(resume)
+			src := &fixtureSource{data: []byte("late")}
+			_, sendErr := src.send(ctx, queued.duplex, "queued")
+			if <-receipt || sendErr == nil || src.reads.Load() != 0 || two.Connected(b.remote) {
+				t.Fatal("revoked stream was admitted")
+			}
+			t.Log("drain_revoked=true queued_reads=0 receipt=false")
+			return
+		}
+		close(resume)
+		if !<-receipt || b.commits.Load() != 1 || old == one.current(a.remote) {
+			t.Fatal("lost admitted transfer")
+		}
+		select {
+		case <-old.Done():
+		case <-time.After(time.Second):
+			t.Fatal("retired socket retained")
+		}
+		t.Log("admitted=1 commits=1 receipts=1 retired=1")
+		return
+	}
+	start(&one, a, sockets[0].local)
+	start(&two, b, sockets[1].remote)
+	start(&one, a, sockets[1].local)
+	start(&two, b, sockets[0].remote)
+	x, y := one.current(a.remote), two.current(b.remote)
+	if x == nil || y == nil || x.transcript != y.transcript || !x.Authorized() || !y.Authorized() {
+		t.Fatal("different primary sessions")
+	}
+	receipts := make(chan bool, 2)
+	for i, link := range []*Approved{x, y} {
+		go func() {
+			src := &fixtureSource{data: bytes.Repeat([]byte{4}, 512)}
+			res, e := src.send(ctx, link.duplex, []string{"forward", "reverse"}[i])
+			receipts <- e == nil && res.ReceiptStage == rpc.ReceiptRemoteReceived
+		}()
+	}
+	first, second := <-receipts, <-receipts
+	if !first || !second || a.commits.Load() != 1 || b.commits.Load() != 1 {
+		t.Fatal("missing or duplicate commit")
+	}
+	t.Log("simultaneous_dials=2 primary=1 commits=2 receipts=2")
 }

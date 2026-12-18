@@ -1,8 +1,8 @@
 # 0058 · Independent LAN Direct and pluggable discovery
 
-- Status: Architecture accepted on 2026-12-17. Independent transport prototyped. Phase 3 acceptance remains open. See the [six-phase plan and acceptance gates](../../exec/0058-independent-lan-direct.md).
+- Status: Architecture accepted on 2026-12-17. Independent transport prototyped. Phases 3 and 4 have merged implementations with acceptance still open. Phase 5 development may proceed. See the [six-phase plan and acceptance gates](../../exec/0058-independent-lan-direct.md).
 - Date: 2026-12-17
-- Baseline: [Accepted design of 2026-12-10](0058-tailcat-assisted-lan-direct.md). Its physical WAN and native clipboard checks remain open. The baseline describes the deployed path until replacement. Approval covers the architecture and phase 3 and 4 decisions below. Wire formats, public APIs, defaults and cutover still require contract review.
+- Baseline: [Accepted design of 2026-12-10](0058-tailcat-assisted-lan-direct.md). Its physical WAN and native clipboard checks remain open. The baseline describes the deployed path until replacement. Approval covers the architecture and phase 3, 4 and 5 decisions below. Wire formats, public APIs, defaults and cutover still require contract review.
 
 ## Accepted decisions
 
@@ -50,6 +50,17 @@ The label is a display hint only. Never accept it as a six-digit invitation, a l
 After selection, prove identity, compare the full fingerprint for a new key, and obtain both users' approval for the selected methods. Cancel or expiry ends first contact. No unsolicited prompt may appear outside the window.
 
 For a known device with cross-network permission only, offer LAN from its device details. Use an authorized invitation when available or select it through nearby pairing. Prove the stored key and ask both sides to add LAN to the same record. A refusal leaves other permissions intact. With LAN already authorized, rediscover automatically without a pairing prompt. Keep provider names out of the user interface.
+
+## Phase 5 scheduling decisions
+
+The maintainer approved these choices on 2026-12-18 for [#3319](https://github.com/UniClipboard/UniClipboard/issues/3319). The [eight-step plan](../../exec/0058-independent-lan-direct.md#phase-5--reuse-sessions-and-schedule-once-per-device) defines the acceptance tests.
+
+**Dependency change.** Phase 5 development may start on the merged [phase 4 implementation](https://github.com/UniClipboard/UniClipboard/pull/3341). The remaining seven #3318 criteria and native #3317 checks still gate final delivery. Joint runs can supply evidence to each issue. Each criterion needs its own result before closure. The exception changes the development start only.
+
+1. **Maintain sessions while the host can run.** Dialing only on send adds latency and loses a working inbound path. Keeping mobile hosts awake wastes power. Maintain authorized reachability while Desktop or unicd runs, while Android is in the foreground or running a user-enabled service, and while iOS permits execution. Release resources on actual suspension and recover on resume. Back off unreachable peers. Measure idle eviction and resource limits before fixing defaults.
+2. **Give LAN a bounded first attempt.** Serial preparation delays fallback. Racing payloads risks duplicate disclosure. Allow passive eligibility and readiness checks for independently permitted alternatives in parallel. Only one route may offer content at a time. Experiment with **1.5 seconds total per device per send** for LAN setup, including recent listener, candidate attempts and authentication. This differs from the existing per-dial timeout. Do not wait for a full discovery cycle with no candidate. Keep P2P freshness, fallback deadlines, oversized-content limits and existing route eligibility unchanged. The experiment does not set a shipping timeout.
+3. **Keep one primary bidirectional session per verified device.** Separate permanent inbound and outbound pools increase maintenance and can discard the only usable direction. Keep a healthy primary on new hints. Resolve simultaneous successes consistently on both peers using ordered device identities and a shared connection identifier. Drain admitted work on the other session before closing it. Revocation takes precedence over draining. Require a fresh transfer grant for every body.
+4. **Recover according to commit certainty.** Blind retries can duplicate a committed receive. Treating all interruptions as failures loses recoverable sends. Retry automatically within bounds only when non-commit is certain and policy permits. After a possible commit, query the original result on a freshly authenticated control path. Report unconfirmed delivery when proof is missing. Manual retry follows the same rule and preserves the original history and transfer identity. New public status values, UI changes and wire formats require separate review.
 
 ## Target behavior
 

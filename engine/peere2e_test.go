@@ -191,3 +191,6 @@ func TestRealProcessesIntroduceDevice(t *testing.T) {
 		return false
 	})
 }
+
+// NearbyTCPForTest uses the same real plugin process as the ticket fixture.
+func NearbyTCPForTest() api.PluginInstance { return e2eInstance() }

@@ -2,8 +2,6 @@ package delivery
 
 import (
 	"context"
-	"maps"
-	"sync"
 
 	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/devices"
@@ -11,38 +9,11 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/policy"
 	"github.com/uniclipboard/unic/engine/internal/transport/lan"
 	"github.com/uniclipboard/unic/internal/landirect"
+	"github.com/uniclipboard/unic/plugin"
 )
-
-// Device projections can run under the runtime lock. Never acquire that
-// lock from inside the session registry or wait for a worker under either.
-type nearbySessions struct {
-	mu      sync.Mutex
-	backend *PeerBackend
-	active  map[string]*lan.Approved
-}
-
-func (s *Service) NearbyConnected(peer string) bool {
-	n := &s.nearby
-	n.mu.Lock()
-	link := n.active[peer]
-	n.mu.Unlock()
-	return link != nil && link.Authorized()
-}
-
-func (n *nearbySessions) stop(peer string) {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	for id, link := range n.active {
-		if peer == "" || peer == id {
-			delete(n.active, id)
-			link.Cancel()
-		}
-	}
-}
 
 // ServeNearby owns the authenticated socket until all its streams have exited.
 func (s *Service) ServeNearby(ctx context.Context, session *devices.LANSession, ready func()) error {
-	n := &s.nearby
 	raw, _ := session.Socket()
 	defer func() { _ = raw.Close() }()
 	s.rt.Lock()
@@ -50,60 +21,35 @@ func (s *Service) ServeNearby(ctx context.Context, session *devices.LANSession, 
 		s.rt.Unlock()
 		return landirect.ErrUnreachable
 	}
-	n.mu.Lock()
-	if n.backend == nil {
-		n.backend = &PeerBackend{
+
+	if s.lanBackend == nil {
+		s.lanBackend = &PeerBackend{
 			s: s, id: api.LANInstance, Authority: s.authority(api.LANInstance),
 			supportsSendSequence: true,
 			scheduler:            NewScheduler[relaySharedBatch](s.rt.AdmitWorkers, &s.rt.Workers),
 		}
-		n.active = make(map[string]*lan.Approved)
 	}
-	link, err := lan.StartApproved(ctx, session, n.backend)
-	if err == nil {
-		if old := n.active[link.Peer()]; old != nil {
-			old.Cancel()
-		}
-		n.active[link.Peer()] = link
-	}
-	n.mu.Unlock()
+	link, err := s.Nearby.Start(ctx, session, s.lanBackend, s.ident.DeviceID())
 	s.rt.Unlock()
 	if err != nil {
 		return err
 	}
-	defer link.Stop()
-	peer := link.Peer()
-	defer func() {
-		n.mu.Lock()
-		if n.active[peer] == link {
-			delete(n.active, peer)
-		}
-		n.mu.Unlock()
-	}()
-	if !link.Authorized() {
-		return landirect.ErrUnreachable
-	}
-	if ready != nil {
-		ready()
-	}
-	<-link.Done()
-	return ctx.Err()
+	return s.Nearby.Serve(ctx, link, ready)
 }
 
-// Freeze the route once per submission. A replacement connection cannot
-// inherit queued work or cause the same body to be offered on another path.
+// Queue the approved binding, never a socket or a body grant.
 type nearbyOffer struct {
 	*PeerBackend
-	links map[string]*lan.Approved
+	links        map[string]lan.Binding
+	alternatives []Backend
 }
 
-func (n *nearbySessions) snapshot() *nearbyOffer {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	if len(n.active) == 0 {
+func (s *Service) nearbySnapshot(backends []Backend) *nearbyOffer {
+	links := s.Nearby.Snapshot()
+	if len(links) == 0 {
 		return nil
 	}
-	return &nearbyOffer{n.backend, maps.Clone(n.active)}
+	return &nearbyOffer{s.lanBackend, links, backends}
 }
 
 func (o *nearbyOffer) Submit(ctx context.Context, v BackendView, h DispatchReporter) (bool, *fault.Error) {
@@ -116,14 +62,106 @@ func (o *nearbyOffer) Submit(ctx context.Context, v BackendView, h DispatchRepor
 	var targets []*peerTarget
 	for peer, link := range o.links {
 		pv := v
-		if !v.AllowsDevice(peer) || !link.Authorized() || !v.Manual && !pv.FilterBinding(o.BindingPolicy(peer)) {
-			delete(o.links, peer)
+		if !v.AllowsDevice(peer) || !v.Manual && !pv.FilterBinding(o.BindingPolicy(peer)) {
 			continue
 		}
-		targets = append(targets, &peerTarget{b: o.PeerBackend, nearby: link, key: Target{Backend: o.id, Kind: api.TargetDevice, ID: peer}, view: pv, clip: o.clipOf(pv)})
+		targets = append(targets, &peerTarget{b: o.PeerBackend, nearby: link, alternatives: o.choices(ctx, peer, pv), key: Target{Backend: o.id, Kind: api.TargetDevice, ID: peer}, view: pv, clip: o.clipOf(pv)})
 	}
 	if len(targets) == 0 {
 		return false, nil
 	}
 	return o.queueTargets(v, h, nil, targets)
+}
+
+// A queued alternative retains only a grant, never a session or an open body.
+type peerChoice struct {
+	backend      *PeerBackend
+	grant        lan.Binding
+	authRevision int64
+}
+
+func (o *nearbyOffer) choices(ctx context.Context, peer string, v BackendView) []peerChoice {
+	var choices []peerChoice
+	for _, candidate := range o.alternatives {
+		b, ok := candidate.(*PeerBackend)
+		if !ok {
+			continue
+		}
+		if _, ok := b.pb.(plugin.PeerDispatcher); !ok {
+			continue
+		}
+		if _, choice, ok := b.alternative(ctx, peer, v); ok {
+			choices = append(choices, choice)
+		}
+	}
+	return choices
+}
+
+// Both policies must permit the exact same view at admission and execution.
+func (b *PeerBackend) alternative(ctx context.Context, peer string, v BackendView) (BackendView, peerChoice, bool) {
+	binding, revision, ok := b.TrustedBinding(peer)
+	if !ok || !binding.SyncEnabled {
+		return BackendView{}, peerChoice{}, false
+	}
+	b.s.rt.Lock()
+	settings := b.s.pol.Settings
+	v.BackendPolicy = b.s.pol.BackendPolicyLocked(b.id)
+	b.s.rt.Unlock()
+	hash := v.Set.Hash
+	v.Filtered = nil
+	set, skip, err := planBackend(ctx, b, v, settings)
+	if err != nil || skip != "" {
+		return BackendView{}, peerChoice{}, false
+	}
+	v.Set = set
+	if !v.Manual && !v.FilterBinding(binding.Policy) {
+		return BackendView{}, peerChoice{}, false
+	}
+	return v, peerChoice{b, lan.Binding{ID: binding.ID, Revision: revision}, binding.AuthRevision}, v.Set.Hash == hash
+}
+
+// The independently authorized backend reports to the existing device target.
+type deviceReporter struct {
+	DispatchReporter
+	target Target
+}
+
+func (r deviceReporter) Report(_ Target, update Update) { r.DispatchReporter.Report(r.target, update) }
+
+func (d *peerTarget) fallback(ctx context.Context) (Fact, error) {
+	peer := d.key.ID
+	binding, rev, ok := d.b.TrustedBinding(peer)
+	if ctx.Err() != nil {
+		return Fact{}, context.Cause(ctx)
+	}
+	if !ok || !binding.SyncEnabled || binding.ID != d.nearby.ID || rev != d.nearby.Revision || !policy.OutboundLanDirect(d.b.syncSettings()) {
+		return Fact{}, fault.New(api.CodePermissionDenied, "LAN grant changed before dispatch")
+	}
+	for _, choice := range d.alternatives {
+		b := choice.backend
+		view, current, allowed := b.alternative(ctx, peer, d.view)
+		if !allowed || choice != current {
+			continue
+		}
+		view.Devices = []api.DeviceID{api.DeviceID(peer)}
+		candidates, err := b.destinations(view)
+		if err != nil {
+			return Fact{}, err
+		}
+		if len(candidates) == 0 {
+			continue
+		}
+		next := candidates[0]
+		if len(candidates) != 1 || next.key.ID != peer || next.s.Binding != choice.grant.ID || next.s.BindingRevision != choice.authRevision || next.clip.Hash != d.clip.Hash {
+			return Fact{}, fault.New(api.CodePermissionDenied, "alternative grant changed before dispatch")
+		}
+		next.dispatcher, _ = b.pb.(plugin.PeerDispatcher)
+		next.h = deviceReporter{d.h, d.key}
+		next.queued, next.log = d.queued, d.log
+		next.clip.TraceParent = d.clip.TraceParent
+		fact, sendErr := next.send(ctx)
+		d.attempt, d.afterReceipt = next.attempt, next.afterReceipt
+		return fact, sendErr
+	}
+	return Fact{}, lan.Reason("lan_unreachable")
 }

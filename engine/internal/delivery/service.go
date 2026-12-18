@@ -21,9 +21,11 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/policy"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 	"github.com/uniclipboard/unic/engine/internal/transport"
+	"github.com/uniclipboard/unic/engine/internal/transport/lan"
 	"github.com/uniclipboard/unic/engine/internal/transport/relay"
 	"github.com/uniclipboard/unic/internal/audit"
 	"github.com/uniclipboard/unic/internal/identity"
+	"github.com/uniclipboard/unic/internal/landirect"
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/internal/wire"
 	"github.com/uniclipboard/unic/plugin/rpc"
@@ -96,8 +98,9 @@ type Service struct {
 	Relay             *relay.Manager
 	plugins           *plugins.Registry[Backend]
 
-	nearby       nearbySessions
-	syncBackends []Backend // guarded by rt.Lock
+	Nearby       lan.Sessions
+	lanBackend   *PeerBackend // Initialized once before publishing the first session.
+	syncBackends []Backend    // guarded by rt.Lock
 	*PeerSet
 	introduce           func(*PeerBackend, rpc.Introduce) error
 	pairUsedBy          func(api.PluginID, [32]byte, []byte) bool
@@ -371,6 +374,7 @@ type Dispatch struct {
 	Settings         policy.Settings
 	op               *SendOp
 	pendingAudit     []Target
+	setup            map[string]lan.SetupResult
 	publishedTargets []Target
 	staged           bool
 	published        chan struct{}
@@ -706,13 +710,18 @@ func (s *Service) PrepareDispatch(ctx context.Context, req DispatchRequest, proc
 		return PreparedDispatch{Disposition: api.SyncNotRequested}, nil
 	}
 	backends := s.SelectBackends(req.BackendIDs)
+	var setup map[string]lan.SetupResult
 	if !req.ReconnectCatchup && len(req.BackendIDs) == 0 && policy.OutboundLanDirect(syncSettings) {
-		if offer := s.nearby.snapshot(); offer != nil {
+		if syncSettings.Enabled && processed.Sync && (syncSettings.Automatic || req.Origin == api.OriginExplicit) {
+			setup = s.Nearby.Join(ctx, req.DeviceIDs, req.ExcludeOriginDevice, landirect.DialTimeout)
+		}
+		if offer := s.nearbySnapshot(backends); offer != nil {
 			backends = append([]Backend{offer}, backends...)
 		}
 	}
 	d := NewDispatch(s, req, processed.Content, traceID, attemptID, nil)
 	d.Settings = settings
+	d.setup = setup
 	if staged {
 		d.staged = true
 		d.published = make(chan struct{})
@@ -794,7 +803,13 @@ func (s *Service) offerProcessed(ctx, workContext context.Context, d *Dispatch, 
 	}
 
 	d.holdContent()
+	var claimed map[string]bool
+	if len(backends) > 1 {
+		claimed = make(map[string]bool)
+	}
 	view := BackendView{
+		claimed:          claimed,
+		setup:            d.setup,
 		Set:              source,
 		WorkContext:      workContext,
 		TraceCtx:         s.obs.InheritTrace(context.Background(), ctx),
@@ -814,9 +829,6 @@ func (s *Service) offerProcessed(ctx, workContext context.Context, d *Dispatch, 
 		}
 		result := s.offerBackend(ctx, d, b, view, settings)
 		results = append(results, result)
-		if offer, ok := b.(*nearbyOffer); ok && result.Disposition == api.BackendQueued {
-			view.nearby = offer.links
-		}
 	}
 	return s.finishPrepared(d, results)
 }

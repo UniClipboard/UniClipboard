@@ -19,6 +19,7 @@ import (
 	syncpolicy "github.com/uniclipboard/unic/engine/internal/policy"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 	"github.com/uniclipboard/unic/engine/internal/transport/lan"
+	"github.com/uniclipboard/unic/internal/landirect"
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/plugin"
 	"github.com/uniclipboard/unic/plugin/rpc"
@@ -66,7 +67,8 @@ func (b *PeerBackend) clipOf(v BackendView) rpc.Clip {
 // peerTarget owns one peer destination from planning through queue scheduling,
 // route attempts, and final target settlement.
 type peerTarget struct {
-	nearby          *lan.Approved
+	nearby          lan.Binding
+	alternatives    []peerChoice
 	b               *PeerBackend
 	h               DispatchReporter
 	dispatcher      plugin.PeerDispatcher
@@ -156,6 +158,14 @@ func (b *PeerBackend) queueTargets(v BackendView, h DispatchReporter, disp plugi
 	keys := make([]Target, 0, len(targets))
 	ctxSubmission := v.WorkContext
 	for _, t := range targets {
+		// Device offers are ordered by registration, including staged sends.
+		// Only a peer backend may claim a verified device. Channels and
+		// provider-owned IDs are independent even when their strings match.
+		if v.claimed != nil {
+			v.claimed[t.key.ID] = true
+		}
+		t.view.claimed = nil
+		t.relay.view.claimed = nil
 		keys = append(keys, t.key)
 	}
 	if rerr := h.Register(keys); rerr != nil {
@@ -170,7 +180,10 @@ func (b *PeerBackend) queueTargets(v BackendView, h DispatchReporter, disp plugi
 		t.h, t.dispatcher, t.queued = h, disp, now
 		t.log = observability.NewPeerSendLog(e.log, backendDiag, observability.DiagnosticKind(t.view.Set.Content), time.Time{})
 		t.job = Job[relaySharedBatch]{
-			Peer: t.key.ID, Submission: ctxSubmission, Manual: t.view.Manual, Catchup: t.view.ReconnectCatchup.ID != "", Sequence: t.view.SendSeq,
+			// Bound the extra lane to a quarter of the LAN stream buffer.
+			// SendSeq still orders native application across both streams.
+			shortText: t.nearby.ID != "" && t.view.SendSeq != 0 && t.view.Set.Total <= 64<<10 && isTextOnlySendSet(t.view.Set),
+			Peer:      t.key.ID, Submission: ctxSubmission, Manual: t.view.Manual, Catchup: t.view.ReconnectCatchup.ID != "", Sequence: t.view.SendSeq,
 			Run: t.run, Drop: t.drop,
 		}
 	}
@@ -283,8 +296,25 @@ func (d *peerTarget) measure(ctx context.Context, state api.TargetState, err err
 
 func (d *peerTarget) send(ctx context.Context) (Fact, error) {
 	b := d.b
-	if d.nearby != nil {
-		return d.sendClip(ctx, d.nearby)
+	if d.nearby.ID != "" {
+		peer := d.key.ID
+		link := b.s.Nearby.Current(peer, d.nearby)
+		if link == nil && d.view.setup[peer].Deadline.IsZero() {
+			// The queued socket may have ended before any offer. Join only an
+			// already-running dial and never replace the originally pinned grant.
+			result := b.s.Nearby.Join(ctx, []api.DeviceID{api.DeviceID(peer)}, "", landirect.DialTimeout)
+			if result[peer].Denied {
+				return Fact{}, fault.New(api.CodePermissionDenied, "LAN setup denied")
+			}
+			d.view.setup = result
+			if ctx.Err() == nil {
+				link = b.s.Nearby.Current(peer, d.nearby)
+			}
+		}
+		if link == nil {
+			return d.fallback(ctx)
+		}
+		return d.sendClip(ctx, link)
 	}
 	if shared := d.job.Shared; shared != nil {
 		result := shared.arrive(ctx, d)
@@ -392,7 +422,13 @@ func (d *peerTarget) preferLocal(ctx context.Context) (Fact, bool, error) {
 		d.log.LANResult = "unsupported"
 	default:
 		started := time.Now()
-		c, reason := b.lan.Bridge.DialClip(ctx, k.ID)
+		dial := ctx
+		if until := d.view.setup[k.ID].Deadline; !until.IsZero() {
+			var cancel context.CancelFunc
+			dial, cancel = context.WithDeadline(ctx, until)
+			defer cancel()
+		}
+		c, reason := b.lan.Bridge.DialClip(dial, k.ID)
 		d.log.LANResult = reason
 		d.log.LANTime = time.Since(started)
 		if c != nil {

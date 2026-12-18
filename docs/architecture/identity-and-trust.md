@@ -86,6 +86,8 @@ private addresses and authorization revisions out of public projections.
 
 Engine reserves `engine:lan` outside the plugin ID grammar. After identity verification, `StageLANBinding` stages the device and pending path in one SQLite transaction. No schema migration or startup grant is required. Pending LAN rows contain no endpoint, ticket or certificate. The released Tailcat-assisted route is unchanged. The independent route is not scheduled by this storage operation.
 
+After approval, the [network worker](../../engine/nearby.go) can recognize an authorized peer outside the pairing window. Each first-contact socket retains the local window deadline used in its proof so a replacement window cannot accept an earlier review. A learned address never supplies trust. Queued transfers and receipt recovery require the original LAN binding ID and revision on the replacement session.
+
 ## 不变量
 
 - Devices matches a retained `PairCandidate` request before looking up the current candidate. A matching replay returns the original operation even after pairing removes the candidate. Changed parameters return `conflict`.

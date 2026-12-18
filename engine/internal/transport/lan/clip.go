@@ -46,7 +46,7 @@ func (c *Conn) SendClip(ctx context.Context, msg rpc.Send, src plugin.SendSource
 	return res, err
 }
 
-func (t *Transport) replyClip(c *Conn, raw []byte) {
+func (c *Conn) replyClip(receiver clipReceiver, raw []byte) {
 	var query wire.LANClipResultQuery
 	if len(raw) > wire.MaxLANControl || json.Unmarshal(raw, &query) != nil || !query.Valid() || !c.Authorized() {
 		return
@@ -54,7 +54,7 @@ func (t *Transport) replyClip(c *Conn, raw []byte) {
 	ctx, cancel := context.WithTimeout(c.ctx, controlTimeout)
 	defer cancel()
 	status := wire.ClipAckFailed
-	if t.receiver.ClipReceived(c.peer, query.ID, query.Hash) {
+	if receiver.ClipReceived(c.peer, query.ID, query.Hash) {
 		status = wire.ClipAckReceived
 	}
 	_ = c.writeFrame(ctx, wire.ClipAck{T: "clip_ack", ID: query.ID, Status: status})

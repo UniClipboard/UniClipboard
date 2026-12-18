@@ -9,6 +9,7 @@ import (
 	"github.com/xtaci/smux"
 
 	"github.com/uniclipboard/unic/internal/landirect"
+	"github.com/uniclipboard/unic/internal/wire"
 	"github.com/uniclipboard/unic/plugin"
 	"github.com/uniclipboard/unic/plugin/rpc"
 )
@@ -162,37 +163,26 @@ func (d *duplex) serve() {
 			defer c.release()
 			_ = c.stream.SetReadDeadline(time.Now().Add(offerTimeout))
 			typ, header, err := c.stream.Wire.ReadRaw()
-			if err != nil || typ != "clip" || !c.Authorized() {
+			if err != nil || !c.Authorized() {
 				return
 			}
 			_ = c.stream.SetReadDeadline(time.Time{})
-			c.receiveClip(header, d.rt.receiver)
+			switch typ {
+			case "clip":
+				c.receiveClip(header, d.rt.receiver)
+			case wire.LANClipResultQueryType:
+				c.replyClip(d.rt.receiver, header)
+			}
 		})
 	}
 }
 
 func (d *duplex) send(ctx context.Context, msg rpc.Send, src plugin.SendSource) (rpc.SendResult, error) {
-	if ctx.Err() != nil || !d.rt.authorized(d.peer, d.credential) {
-		return rpc.SendResult{}, landirect.ErrUnreachable
-	}
-	// Register the sender before opening a stream. Stop detaches the
-	// generation under the same lock before waiting for all workers.
-	d.rt.mu.Lock()
-	if d.rt.listener != d.generation {
-		d.rt.mu.Unlock()
-		return rpc.SendResult{}, landirect.ErrUnreachable
-	}
-	d.rt.running.Add(1)
-	d.rt.mu.Unlock()
-	defer d.rt.running.Done()
-	stream, err := d.mux.OpenStream()
-	if err != nil {
-		return rpc.SendResult{}, landirect.ErrUnreachable
-	}
-	c := d.rt.attach(d.generation, d.peer, d.credential, stream, false)
+	c := d.open(ctx)
 	if c == nil {
 		return rpc.SendResult{}, landirect.ErrUnreachable
 	}
+	defer d.rt.running.Done()
 	defer c.release()
 	c.markClip(msg.Clip)
 	sendCtx, cancel := context.WithCancel(ctx)
@@ -200,4 +190,30 @@ func (d *duplex) send(ctx context.Context, msg rpc.Send, src plugin.SendSource) 
 	stop := context.AfterFunc(c.ctx, cancel)
 	defer stop()
 	return c.stream.SendLANClip(sendCtx, msg, src)
+}
+
+func (d *duplex) open(ctx context.Context) *Conn {
+	if ctx.Err() != nil || !d.rt.authorized(d.peer, d.credential) {
+		return nil
+	}
+	// Register the sender before opening a stream. Stop detaches the
+	// generation under the same lock before waiting for all workers.
+	d.rt.mu.Lock()
+	if d.rt.listener != d.generation {
+		d.rt.mu.Unlock()
+		return nil
+	}
+	d.rt.running.Add(1)
+	d.rt.mu.Unlock()
+
+	stream, err := d.mux.OpenStream()
+	if err != nil {
+		d.rt.running.Done()
+		return nil
+	}
+	c := d.rt.attach(d.generation, d.peer, d.credential, stream, false)
+	if c == nil {
+		d.rt.running.Done()
+	}
+	return c
 }

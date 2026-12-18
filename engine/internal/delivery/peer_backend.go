@@ -405,7 +405,7 @@ func (s *Service) PeerLinkSnapshots() map[api.PluginID]map[string]rpc.PeerLinkSt
 
 func (s *Service) PeerConnected(instanceID, deviceID string) bool {
 	if instanceID == api.LANInstance {
-		return s.NearbyConnected(deviceID)
+		return s.Nearby.Connected(deviceID)
 	}
 	for _, pb := range s.PeerProcs() {
 		if (instanceID == "" || string(pb.id) == instanceID) && pb.Connected(deviceID) {
@@ -628,7 +628,7 @@ func (s *Service) ReconcileLAN(networkChanged bool) {
 
 func (s *Service) StopLANBinding(backend, peer string, inboundOnly, revoked bool) {
 	if backend == api.LANInstance {
-		s.nearby.stop(peer)
+		s.Nearby.Stop(peer)
 		return
 	}
 	s.eachLAN(s.PeerProcs(), func(b *PeerBackend) {
@@ -639,24 +639,20 @@ func (s *Service) StopLANBinding(backend, peer string, inboundOnly, revoked bool
 }
 
 func (s *Service) StopLANPeer(deviceID string) {
-	s.nearby.stop(deviceID)
+	s.Nearby.Stop(deviceID)
 	s.eachLAN(s.PeerProcs(), func(b *PeerBackend) { b.lan.Bridge.StopPeer(deviceID, false, true) })
 }
 
 func (s *Service) StopAllLANLocked() {
-	s.nearby.stop("")
+	s.Nearby.Stop("")
 	s.eachLAN(s.PeerProcs(), func(b *PeerBackend) { b.lan.Bridge.Stop(false) })
 }
 
 func (s *Service) StopLANOnPolicyChangeLocked(lanDisabled bool) {
 	if lanDisabled {
-		s.nearby.stop("")
+		s.Nearby.Stop("")
 	} else if !s.pol.BackendPolicyLocked(api.LANInstance).Files {
-		s.nearby.mu.Lock()
-		for _, link := range s.nearby.active {
-			link.StopFiles()
-		}
-		s.nearby.mu.Unlock()
+		s.Nearby.StopFiles()
 	}
 	s.eachLAN(s.PeerProcs(), func(b *PeerBackend) {
 		if lanDisabled || !s.pol.BackendPolicyLocked(b.id).Files {
@@ -724,8 +720,8 @@ func (b *PeerBackend) OpenClip(ctx context.Context, c *lan.Conn, msg rpc.Clip) (
 	return b.s.inbound.OpenLANClip(ctx, b, c, msg)
 }
 
-func (l *LANCoordinator) ClipReceived(peer, transfer, view string) bool {
-	return l.s.inbound.LANClipReceived(peer, transfer, view)
+func (b *PeerBackend) ClipReceived(peer, transfer, view string) bool {
+	return b.s.inbound.LANClipReceived(peer, transfer, view)
 }
 
 func (l *LANCoordinator) File(peer, transfer string) lan.Inbox {
@@ -749,6 +745,10 @@ func (d *peerTarget) sendClip(ctx context.Context, c localClip) (Fact, error) {
 	msg := peerSendMessage(v, d.key.ID, "", "", d.clip, d.b.id)
 	result, err := c.SendClip(ctx, msg, src, src.authorized)
 	fact := Fact{Route: api.RouteLANDirect, Receipt: api.ReceiptStage(result.ReceiptStage)}
+	if _, uncertain := src.evidence(); err != nil && uncertain && ctx.Err() == nil {
+		fact.PossibleCommit = true
+		return fact, fault.New(api.CodeTimeout, "peer delivery receipt is unconfirmed")
+	}
 	if err == nil {
 		fact.Receipt, fact.Reason = api.ReceiptStage(PeerReceipt(result, true)), result.Reason
 	}

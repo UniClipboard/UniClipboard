@@ -1,6 +1,23 @@
 # 0058 · Independent LAN Direct delivery plan
 
-[Accepted architecture](../decisions/proposed/0058-independent-lan-direct.md) · [Deployed baseline](0058-tailcat-assisted-lan-direct.md)
+[Identity and trust](../architecture/identity-and-trust.md) · [Delivery pipeline](../architecture/pipeline.md#lan-direct) · [Earlier assisted design](0058-tailcat-assisted-lan-direct.md)
+
+## Delivery closeout, 2026-12-19
+
+[PR #3346](https://github.com/UniClipboard/UniClipboard/pull/3346) merged the independent LAN path in `3f21cecb8`. The maintainer approved the source cutover before the full release matrix was complete. The original gates and checkboxes below preserve the plan at the time. Use the dated evidence and the issue records for final coverage.
+
+| Phase | Delivered and verified within the recorded scope |
+| --- | --- |
+| [1 · Diagnostics](https://github.com/UniClipboard/UniClipboard/issues/3315) | Local setup results and P2P observations. The listener fault reproduced asymmetric routing. The installed incident remains unattributed. |
+| [2 · Transport](https://github.com/UniClipboard/UniClipboard/issues/3316) | Bidirectional delivery using explicit endpoints with Tailcat absent or disabled, including rejection before body reads. |
+| [3 · Authorization](https://github.com/UniClipboard/UniClipboard/issues/3317) | Engine identity and separate bilateral LAN approval. [Shared checks](0058-phase-6-evidence.md#shared-evidence-for-3317-3318-and-3319) distinguish host approval from isolated Engine cases. |
+| [4 · Discovery](https://github.com/UniClipboard/UniClipboard/issues/3318) | [Source lifetimes, mDNS and optional Tailcat hints](0058-phase-4-isolated-evidence.md). |
+| [5 · Scheduling](https://github.com/UniClipboard/UniClipboard/issues/3319) | [Session reuse, listener failures and receipt recovery](0058-phase-5-evidence.md). |
+| [6 · Cutover](https://github.com/UniClipboard/UniClipboard/issues/3320) | [File and directory transfer, bounded recovery, compatibility and physical paste](0058-phase-6-evidence.md). The Mac and Android pair kept its WAN connection. |
+
+[Follow-up #3347](https://github.com/UniClipboard/UniClipboard/issues/3347) retains the first failures, physical WAN isolation and restoration, physical iOS, remaining platform and provider combinations, installed-version rollback and comparable energy measurements. Closing [#3314](https://github.com/UniClipboard/UniClipboard/issues/3314) records implementation scope only. Release acceptance still requires the missing evidence.
+
+## Original delivery sequence
 
 Keep delivery gates in order. Keep the working path available until its replacement passes the same end-to-end checks. Use isolated fixtures for unfinished paths. Do not ship a parallel trust store, migration for unreleased data or a temporary public switch.
 
@@ -10,7 +27,7 @@ Phases 1 and 2 established the route evidence and isolated transport. The implem
 
 Before each change, list failure cases and record the source revision, build identities, workload, platform, permission state and network isolation. For each gate, publish a replay command, sanitized route timeline, per-direction receipt and commit counts, fixture checksums and first failures with their resolution. Never export addresses, credentials, tickets or clipboard contents. Mark skipped cases open. Keep simulated faults distinct from native failures.
 
-Compare cold and warm setup, verified delivery latency, fallback counts, idle wakeups, network bytes and open resources against the same workload before the change. Run the affected benchmarks, Engine architecture checks and documentation checks. Explain regressions before advancing. Obtain approval for the affected [contract changes](../decisions/proposed/0058-independent-lan-direct.md#contract-changes-requiring-approval) before changing public behavior. Update live docs with each implementation. The architecture decisions do not approve a new wire format, permission default or route timeout.
+Compare cold and warm setup, verified delivery latency, fallback counts, idle wakeups, network bytes and open resources against the same workload before the change. Run the affected benchmarks, Engine architecture checks and documentation checks. Explain regressions before advancing. Obtain approval for the affected [contract changes](../contracts/README.md) before changing public behavior. Update live docs with each implementation. The architecture decisions do not approve a new wire format, permission default or route timeout.
 
 ## Phase 1 — Establish route evidence
 
@@ -67,11 +84,11 @@ For the legacy protocol control, run `UNIC_E2E=1 UNIC_LAN_E2E=1 go test -count=1
 
 See the [online approval, restart and revocation checks](0058-phase-6-evidence.md#shared-evidence-for-3317-3318-and-3319) for the current #3317 scope and remaining native cases.
 
-[Issue #3317](https://github.com/UniClipboard/UniClipboard/issues/3317) · [Approved decisions](../decisions/proposed/0058-independent-lan-direct.md#phase-3-approval-decisions) · [Phase 2 evidence](https://github.com/UniClipboard/UniClipboard/issues/3316/artifacts/1)
+[Issue #3317](https://github.com/UniClipboard/UniClipboard/issues/3317) · [Scoped LAN approval](../contracts/device-contract.md#scoped-lan-approval) · [Phase 2 evidence](https://github.com/UniClipboard/UniClipboard/issues/3316/artifacts/1)
 
 Use two isolated Engine profiles on a private subnet. Block WAN, Relay and rendezvous. Start with explicit local endpoint hints and the phase 2 transport. Test both initiators. Keep production routing and released peer behavior intact. Phase 4 supplies automatic discovery and optional Tailcat hints. Phase 5 schedules delivery. Phase 6 covers native cutover. A later phase cannot substitute for a missing approval check.
 
-Before changing each public boundary, document the current failure, affected contract clauses, proposed behavior, compatibility and rejection cases. Obtain review under [contract change control](../decisions/proposed/0058-independent-lan-direct.md#contract-changes-requiring-approval). The decisions settle the user actions. They leave the encoding, storage representation, SDK signatures, defaults and rollout subject to review.
+Before changing each public boundary, document the current failure, affected contract clauses, proposed behavior, compatibility and rejection cases. Obtain review under [contract change control](../contracts/README.md). The decisions settle the user actions. They leave the encoding, storage representation, SDK signatures, defaults and rollout subject to review.
 
 ### 3.1 — Device identity and LAN binding
 
@@ -119,7 +136,7 @@ Project the Engine approval state through the SDK, local service, CLI, Desktop a
 
 ## Phase 4 — Add private discovery sources
 
-Track [#3318](https://github.com/UniClipboard/UniClipboard/issues/3318) against the [four discovery decisions](../decisions/proposed/0058-independent-lan-direct.md#phase-4-discovery-decisions). The maintainer authorized isolated non-UI implementation while [#3317](https://github.com/UniClipboard/UniClipboard/issues/3317) remains open. Its acceptance gate still applies to phase 4 closure. Merging the implementation alone does not satisfy it. Use isolated profiles until cutover. Preserve all existing invitation paths. The maintainer subsequently approved real foreground pairing and bidirectional delivery on admitted LAN sessions. Exclude new QR and manual address sources, public plugin RPC, general production scheduling and fallback changes.
+Track [#3318](https://github.com/UniClipboard/UniClipboard/issues/3318) against the [discovery and recognition rules](../architecture/identity-and-trust.md#private-lan-recognition). The maintainer authorized isolated non-UI implementation while [#3317](https://github.com/UniClipboard/UniClipboard/issues/3317) remains open. Its acceptance gate still applies to phase 4 closure. Merging the implementation alone does not satisfy it. Use isolated profiles until cutover. Preserve all existing invitation paths. The maintainer subsequently approved real foreground pairing and bidirectional delivery on admitted LAN sessions. Exclude new QR and manual address sources, public plugin RPC, general production scheduling and fallback changes.
 
 [Non-UI results and open environments](0058-phase-4-isolated-evidence.md#non-ui-acceptance-matrix) cover isolated transport, standalone Android and simulator runs. The [Desktop and Mobile checkpoint](0058-phase-4-isolated-evidence.md#desktop-and-mobile-checkpoint) recorded 19 of 28 criteria passed at that checkpoint. As of 2026-12-18, #3318 records 21 of 28. Track the seven remaining checks there.
 
@@ -204,7 +221,7 @@ Repeat the end-to-end matrix on native hosts, including a desktop and physical A
 
 ## Phase 5 — Reuse sessions and schedule once per device
 
-Track [#3319](https://github.com/UniClipboard/UniClipboard/issues/3319) under [#3314](https://github.com/UniClipboard/UniClipboard/issues/3314). Follow the [four scheduling decisions](../decisions/proposed/0058-independent-lan-direct.md#phase-5-scheduling-decisions). Development can start from #3341. Keep #3317 and the seven remaining #3318 checks open for joint validation. No phase 5 result automatically satisfies those checks.
+Track [#3319](https://github.com/UniClipboard/UniClipboard/issues/3319) under [#3314](https://github.com/UniClipboard/UniClipboard/issues/3314). Follow the [LAN scheduling rules](../architecture/pipeline.md#lan-direct). Development can start from #3341. Keep #3317 and the seven remaining #3318 checks open for joint validation. No phase 5 result automatically satisfies those checks.
 
 **Baseline and scope.** Reproduce with two isolated, mutually authorized profiles before changing ownership. Capture the current nearby session path, ordinary routing and a forced one-way listener failure. Record the revision, workload and first result. Implement 5.1–5.8 in order. Exercise a real scheduled send after each step and attach a replayable artifact. Keep old invitation and supported cross-network behavior available. Phase 6 owns full file and directory control migration, compatibility cutover and final native parity.
 
@@ -272,7 +289,7 @@ Repeat the full scheduled path against the baseline. Share runs with #3318 where
 
 ## Phase 6 — Complete files, native acceptance and cutover
 
-Track [#3320](https://github.com/UniClipboard/UniClipboard/issues/3320) under [#3314](https://github.com/UniClipboard/UniClipboard/issues/3314). Follow the [four file transfer decisions](../decisions/proposed/0058-independent-lan-direct.md#phase-6-file-transfer-decisions). Start from the [phase 5 merge](https://github.com/UniClipboard/UniClipboard/commit/d92d5d48962a52083f137449ac904becf652b301). Record the actual starting revision if it is newer. Implement 6.1–6.5 in order. Run a real two-peer send after each change. Keep each first failure, the cause if known, the fix and the rerun. For each numbered check, report pass, fail or not run by platform and direction. Partial coverage stays open.
+Track [#3320](https://github.com/UniClipboard/UniClipboard/issues/3320) under [#3314](https://github.com/UniClipboard/UniClipboard/issues/3314). Follow the [file control and recovery rules](../contracts/sync-backend-contract.md#lan-direct-control-and-data). Start from the [phase 5 merge](https://github.com/UniClipboard/UniClipboard/commit/d92d5d48962a52083f137449ac904becf652b301). Record the actual starting revision if it is newer. Implement 6.1–6.5 in order. Run a real two-peer send after each change. Keep each first failure, the cause if known, the fix and the rerun. For each numbered check, report pass, fail or not run by platform and direction. Partial coverage stays open.
 
 Use the [existing runners and drivers](../../e2e/CASES.md) and [evidence levels](../guidelines/e2e-development.md#handoff-template). Run from the repository root. Bind sender and receiver to approved isolated profiles at execution. Record the installed builds and explicit pairing approvals. Measure forbidden effects from before submission through the terminal result, the applicable retry or duplicate observation window and cleanup. Record those deadlines before each run. Use two independent clean executions for new or materially changed multi-device cases. Retain both receipts.
 

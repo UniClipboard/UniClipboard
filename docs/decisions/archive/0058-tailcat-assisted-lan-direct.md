@@ -1,10 +1,11 @@
 # 0058 · 复用 `tailcat` 发现与配对的局域网直传
 
-> Accepted design of 2026-12-10. The [independent LAN Direct revision](0058-independent-lan-direct.md) defines the accepted replacement architecture. This page describes the deployed baseline until cutover.
-
-- Status: Accepted. Physical WAN and native clipboard acceptance remain open.
+- 状态：已归档（2026-12-19）
+- 落地：[Identity and trust](../../architecture/identity-and-trust.md), [Pipeline](../../architecture/pipeline.md#lan-direct), [LAN control and data](../../contracts/sync-backend-contract.md#lan-direct-control-and-data)
 - 日期：2026-12-10
-- 相关决策：[0057 内容分级与局域网大文件直传](0057-tiered-transfer-and-lan-direct.md)、[0036 混合同步传输](0036-hybrid-e2ee-relay-and-p2p-handoff.md)
+- 相关决策：[0057 内容分级与局域网大文件直传](../proposed/0057-tiered-transfer-and-lan-direct.md)、[0036 混合同步传输](../proposed/0036-hybrid-e2ee-relay-and-p2p-handoff.md)
+
+The [independent LAN Direct revision](0058-independent-lan-direct.md) superseded this design in [PR #3346](https://github.com/UniClipboard/UniClipboard/pull/3346). The introduction and pairing requirements below describe the earlier implementation. Cross-network trust alone cannot grant LAN access. See the [cutover evidence](../../exec/0058-phase-6-evidence.md#merge-scope-for-3320).
 
 ## 背景
 

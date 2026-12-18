@@ -1,6 +1,6 @@
 # Execution plan for Tailcat-assisted LAN Direct
 
-- Decision: [0058](../decisions/proposed/0058-tailcat-assisted-lan-direct.md)
+- Historical baseline for [the independent LAN Direct plan](0058-independent-lan-direct.md). [PR #3346](https://github.com/UniClipboard/UniClipboard/pull/3346) replaced the mandatory Tailcat introduction. See the [current LAN Direct path](../architecture/pipeline.md#lan-direct).
 - Source reviewed: `4c5b57b602a0c09f6a237b0f8fd93dbcd7a51617`
 - Delivery tier: L3. The baseline passed and the user approved the contract changes before implementation.
 

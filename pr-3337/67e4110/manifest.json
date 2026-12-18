@@ -1,0 +1,128 @@
+{
+  "generatedAt": "2026-12-18T02:29:09Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "快捷剪贴板结果行现在支持单击仅选中、双击复制并关闭面板，列表与网格视图均覆盖。",
+  "changedFiles": [
+    "app/desktop/e2e/cases/quick-panel.txtar",
+    "app/desktop/internal/desktopui/acceptance_quick_panel_test.go",
+    "app/desktop/internal/desktopui/quick_panel_model.go",
+    "app/desktop/internal/desktopui/quick_panel_view.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "quick-panel",
+      "reason": "结果行点击处理新增双击识别与跨行节点刷新匹配逻辑，影响选中、复制及关闭面板的交互。"
+    }
+  ],
+  "reviewHints": [
+    "确认单击结果只更新选中项，不触发复制、粘贴或关闭面板。",
+    "确认列表与网格视图双击同一条目仅复制一次并关闭面板，且不会误判快速点击不同条目。"
+  ],
+  "scenarios": [
+    {
+      "id": "quick-panel-double-click",
+      "title": "快捷剪贴板单击选中与双击复制",
+      "page": "quick-panel",
+      "theme": "dark",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 5.355023219,
+      "mp4": "quick-panel-double-click.mp4",
+      "gif": "quick-panel-double-click.gif",
+      "screenshots": [
+        {
+          "file": "quick-panel-double-click-01-step-3.png",
+          "name": "step-3",
+          "caption": "查看单击后的选中状态与面板是否仍打开。",
+          "width": 1640,
+          "height": 884
+        },
+        {
+          "file": "quick-panel-double-click-02-step-5.png",
+          "name": "step-5",
+          "caption": "检查双击后的面板关闭状态；当前节点清单未提供列表与网格视图切换控件，无法验证网格视图。",
+          "width": 1640,
+          "height": 884
+        },
+        {
+          "file": "quick-panel-double-click-03-step-7.png",
+          "name": "step-7",
+          "caption": "查看单击后的快捷面板与预览状态。",
+          "width": 1640,
+          "height": 876
+        },
+        {
+          "file": "quick-panel-double-click-04-step-10.png",
+          "name": "step-10",
+          "caption": "检查面板是否关闭及双击后的界面状态。",
+          "width": 1640,
+          "height": 876
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "确认快捷面板当前显示历史结果列表。",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "单击一条结果，检查是否仅选中且面板保持打开。",
+          "target": "历史：Q4 桌面端发布检查清单",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看单击后的选中状态与面板是否仍打开。",
+          "target": "quick-panel-double-click-01-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "再次快速点击同一结果，检查是否复制并关闭面板。",
+          "target": "历史：Q4 桌面端发布检查清单",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查双击后的面板关闭状态；当前节点清单未提供列表与网格视图切换控件，无法验证网格视图。",
+          "target": "quick-panel-double-click-02-step-5.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "单击另一条历史结果，检查是否仅选中并更新预览。",
+          "target": "历史：HTTP 超时与链路追踪中间件",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看单击后的快捷面板与预览状态。",
+          "target": "quick-panel-double-click-03-step-7.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "再次单击同一结果，检查双击复制行为。",
+          "target": "历史：HTTP 超时与链路追踪中间件",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "继续快速单击同一结果，验证是否执行复制并关闭面板。",
+          "target": "历史：HTTP 超时与链路追踪中间件",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查面板是否关闭及双击后的界面状态。",
+          "target": "quick-panel-double-click-04-step-10.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

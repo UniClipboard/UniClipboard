@@ -1,4 +1,4 @@
-"""Publish numeric service and Helper memory results from a successful PR checks run."""
+"""Publish one memory table for the processes measured by a successful PR checks run."""
 
 import hashlib
 import io
@@ -12,8 +12,8 @@ from urllib.parse import urlencode
 import zipfile
 
 MARKER = "<!-- unicd-memory-gate -->"
-BUDGET = 32_000_000
-HELPER_BUDGET = 15_000_000
+MB = 1_000_000
+SERVICE_BUDGET = 32 * MB
 
 
 def api(path, *options):
@@ -40,7 +40,7 @@ def read_report(archive, prefix, filename="report.json"):
 def service_summary(archive):
     audit, pair, hub = [read_report(archive, prefix) for prefix in ("", "paired/", "reconnect/")]
     for report in (audit, hub):
-        if report["status"] != "pass" or report["budget_bytes"] != BUDGET:
+        if report["status"] != "pass" or report["budget_bytes"] != SERVICE_BUDGET:
             raise ValueError("Unexpected gate result")
     scenario, = pair["scenarios"]
     if (scenario["id"] != "unicd-image-paired" or scenario["status"] != "PASS"
@@ -58,25 +58,26 @@ def service_summary(archive):
         if windows[phase]["connected"] != peers:
             raise ValueError("Unexpected peer count")
         rows.append((name, windows[phase]["footprint_bytes"]["max"]))
-    if not all(type(n) is int and 0 < n < BUDGET for _, n in rows):
+    if not all(type(n) is int and 0 < n < SERVICE_BUDGET for _, n in rows):
         raise ValueError("Missing or over-budget footprint")
-    title, peak = max(rows, key=lambda row: row[1])
+    peak = max(n for _, n in rows)
     p95, recovery = hub["search_latency_us"]["p95"], hub["recovery_ms"]
     if not all(type(n) in (int, float) and math.isfinite(n) and n >= 0 for n in (p95, recovery)):
         raise ValueError("Invalid timing")
-    return "\n".join([
-        "### unicd memory · macOS ARM64 · 9/9 passed",
-        "",
-        f"**Peak {peak:,} bytes** ({title}) · {BUDGET - peak:,} bytes below the 32 MB limit.",
+    return peak, "\n".join([
+        "<details>",
+        "<summary>Engine · 9/9 memory windows passed</summary>",
         "",
         "| Window | Peak footprint (MB) |", "| --- | ---: |",
-        *(f"| {label} | {n / 1e6:.2f} |" for label, n in rows),
+        *(f"| {label} | {n / MB:.2f} |" for label, n in rows),
         "",
-        f"Search P95 {p95 / 1000:.2f} ms · Reconnect {recovery / 1000:.2f} s · 1 MB = 1,000,000 bytes",
+        f"Search P95 {p95 / 1000:.2f} ms · Reconnect {recovery / 1000:.2f} s",
+        "",
+        "</details>",
     ])
 
 
-def helper_summary(archive):
+def desktop_peak(archive, profile, budget):
     # Use the same validated window maximum as the fixed CLI gate.
     name, = (path for path in archive.namelist() if re.fullmatch(r"run-[0-9]+/candidate[.]json", path))
     report = read_report(archive, name.removesuffix("candidate.json"), "candidate.json")
@@ -84,42 +85,65 @@ def helper_summary(archive):
     scenario, = report["scenarios"]
     if (report["schema_version"] != 1 or report["preset"] != "standard"
             or env["os"] != "darwin" or env["host_arch"] != "arm64"
-            or scenario["id"] != "desktop.helper-memory" or scenario["status"] != "PASS"
-            or scenario["track"] != "production" or scenario["dataset"] != "empty"):
-        raise ValueError("Unexpected Helper run")
+            or scenario["status"] != "PASS"
+            or (scenario["id"], scenario["track"], scenario["dataset"]) != profile):
+        raise ValueError("Unexpected Desktop memory run")
     metric = scenario["metrics"]["idle_peak_bytes"]
     peak = metric["max"]
     if (metric["unit"] != "bytes" or metric["higher_better"] is not False
             or not all(type(n) is int and n == 1 for n in (scenario["rounds"], metric["rounds"], metric["n"]))
-            or not all(type(n) is int and n == peak and 0 < n < HELPER_BUDGET
+            or not all(type(n) is int and n == peak and 0 < n < budget
                        for n in (metric["min"], metric["median"], peak))):
-        raise ValueError("Invalid or over-budget Helper footprint")
-    return "\n".join([
-        "### Helper memory · macOS ARM64 · idle",
+        raise ValueError("Invalid or over-budget Desktop footprint")
+    return peak
+
+
+def memory_report(run_id, url):
+    rows, details = [], ""
+    measured = False
+    for name, process, budget, profile in (
+        ("unicd-memory-gate", "Engine (`unicd`)", SERVICE_BUDGET, None),
+        ("desktop-helper-memory", "Helper", 15 * MB, ("desktop.helper-memory", "production", "empty")),
+        ("desktop-idle-memory", "GUI", 100 * MB, ("desktop.idle-memory", "interactive", "standard")),
+    ):
+        artifacts = json.loads(api(f"actions/runs/{run_id}/artifacts?name={name}"))["artifacts"]
+        if not artifacts:
+            rows.append(f"| {process} | Not measured | {budget // MB} | — | — |")
+            continue
+        artifact, = artifacts
+        if artifact["expired"] or artifact["size_in_bytes"] > 10_000_000:
+            raise ValueError("Unavailable or oversized memory artifact")
+        with zipfile.ZipFile(io.BytesIO(api(f"actions/artifacts/{artifact['id']}/zip"))) as archive:
+            if profile is None:
+                peak, details = service_summary(archive)
+            else:
+                peak = desktop_peak(archive, profile, budget)
+        measured = True
+        headroom = budget - peak
+        # A passing peak must not round up to the limit or show zero headroom.
+        precision = 6 if headroom < MB // 100 else 2
+        rows.append(f"| {process} | {peak / MB:.{precision}f} | {budget // MB} | "
+                    f"{headroom / MB:.{precision}f} | [Download]({url}/artifacts/{artifact['id']}) |")
+    if not measured:
+        return None
+    table = "\n".join([
+        "### Memory · macOS ARM64",
         "",
-        f"**Peak {peak:,} bytes** · {HELPER_BUDGET - peak:,} bytes below the 15 MB limit.",
+        "| Process | Peak (MB) | Limit (MB) | Headroom (MB) | Report |",
+        "| --- | ---: | ---: | ---: | --- |",
+        *rows,
+        "",
+        "Each peak must stay below its limit. 1 MB = 1,000,000 bytes.",
     ])
+    return f"{table}\n\n{details}" if details else table
 
 
 def main():
     run = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())["workflow_run"]
     run_id = run["id"]
     url = f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{run_id}"
-    reports, links = [], []
-    for name, title, render in (
-        ("unicd-memory-gate", "unicd", service_summary),
-        ("desktop-helper-memory", "Helper", helper_summary),
-    ):
-        artifacts = json.loads(api(f"actions/runs/{run_id}/artifacts?name={name}"))["artifacts"]
-        if not artifacts:
-            continue
-        artifact, = artifacts
-        if artifact["expired"] or artifact["size_in_bytes"] > 10_000_000:
-            raise ValueError("Unavailable or oversized memory artifact")
-        with zipfile.ZipFile(io.BytesIO(api(f"actions/artifacts/{artifact['id']}/zip"))) as archive:
-            reports.append(render(archive))
-        links.append(f"[{title} reports]({url}/artifacts/{artifact['id']})")
-    if not reports:
+    report = memory_report(run_id, url)
+    if not report:
         print("No memory gate artifact for this run.")
         return
 
@@ -138,11 +162,9 @@ def main():
     pages = json.loads(api(path + "?per_page=100", "--paginate", "--slurp"))
     previous = next((c for page in pages for c in page
                      if c["user"]["login"] == "github-actions[bot]" and c["body"].startswith(MARKER)), None)
-    report = "\n\n".join(reports)
     version = (run["run_number"], run["run_attempt"])
     body = (f"{MARKER}\n<!-- run {version[0]}.{version[1]} -->\n{report}\n\n"
-            f"Head `{run['head_sha'][:12]}` · [PR checks]({url}/attempts/{version[1]}) · "
-            + " · ".join(links))
+            f"Head `{run['head_sha'][:12]}` · [PR checks]({url}/attempts/{version[1]})")
     if previous:
         old = re.search(r"<!-- run (\d+)\.(\d+) -->", previous["body"])
         if old and tuple(map(int, old.groups())) >= version:

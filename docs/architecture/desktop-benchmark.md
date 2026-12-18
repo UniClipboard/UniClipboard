@@ -156,12 +156,18 @@ Helper once, on PRs and merge groups. A failed check fails the shared job.
 Later selected checks still run after a measurement failure. Each check
 uploads its own evidence.
 
-After a successful PR checks run, the default-branch memory reporter updates
-one bot comment on the open PR at the tested head. It reads checksummed JSON
-from the service and Helper artifacts that are present. The comment shows
-each measured peak, remaining budget and report link. The service section
-also includes search P95 and recovery time. Failed runs and skipped memory
-jobs leave the previous comment and its tested commit unchanged.
+After a successful PR checks run, the default-branch reporter updates the
+same bot comment on the open PR at the tested head. It reads checksummed
+JSON from the current run. One table shows the peak physical footprint,
+limit, remaining headroom and report link for Engine (`unicd`), Helper and
+GUI. Values use decimal MB. Engine uses the highest of nine windows. Helper
+and GUI use their respective idle peaks. The expandable Engine section
+retains all nine windows, search P95 and recovery time.
+
+The reporter marks unmeasured processes as “Not measured”. If no memory
+artifacts exist, the previous comment stays unchanged. The workflow
+serializes updates by source repository and branch. Failed runs, stale
+heads and older or duplicate run attempts cannot replace newer results.
 
 ### macOS unicd memory gate
 

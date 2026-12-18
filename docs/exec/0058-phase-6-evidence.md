@@ -682,3 +682,87 @@ verification retained the existing release-page warning.
 This is partial 6.6.2 evidence. Physical WAN isolation was excluded. Physical
 iOS, network transitions, mixed installed builds, independent Android write
 counts and the physical cost matrix remain open. There is no release sign-off.
+
+### First automatic copy after LAN suspension
+
+On 2026-12-19 the follow-up to the [foreground-only failure](#android-without-the-foreground-service)
+used base `fb2c80ae6` and fix `66b82b211`. Keep the original phone failures.
+Mac samples do not give the exact selection time inside that Android process.
+
+#### Reproduction and regression
+
+Two ten-copy probes ran on a MacBook Pro with two local Engine profiles.
+On the base tree, all four immediate PNGs finished with zero targets in
+6–8 ms. The first connected samples came at 18–21 ms. The same PNG after
+150 ms or after connection succeeded. A diagnostic overlay removed the
+500 ms text echo wait. Immediate text then failed in the same way. The
+production echo guard did not change.
+
+[Dispatch](../../engine/internal/delivery/service.go) could join an existing
+connection attempt but found neither an attempt nor a primary immediately
+after activation. The new [session window](../../engine/internal/transport/lan/setup.go)
+allows only the original grant to reauthenticate within the
+[shared deadline](../contracts/sync-backend-contract.md#ordinary-clipboard-on-lan).
+The fixed probe delivered all ten copies once. Immediate PNGs finished in
+39 ms and 21 ms.
+
+Replay the [two-profile regression](../../engine/nearby_foreground_e2e_test.go)
+on an isolated multicast link. No system clipboard is required.
+
+```sh
+out=$(mktemp -d)
+UNIC_LAN_E2E=1 go test -race -count=1 -artifacts -outputdir="$out" -v \
+  ./engine -run '^TestNearbyForegroundEndToEnd$'
+find "$out" -name multi.log -print
+```
+
+The first controller also required a submitted disposition for a local-only
+observation. Correct the expectation to require one local row and zero
+transfers when no grant returns. The corrected case still failed on the
+base tree. With the fix and race detection, a receiver returning after
+300 ms produced one start, LAN target, receipt and matching PNG at the
+receiver. Delaying a copy for 850 ms and repeating activation still ended
+selection 1,527 ms after the first activation. No prior primary, expiry
+and removal followed by new approval produced zero starts and receipts.
+Echo, bilateral approval, ordinary LAN and six-profile tests passed.
+Quick runs of `engine.lifecycle` and `sync.local` passed. These runs do
+not measure physical WAN cost or prove a performance improvement.
+
+#### Physical Android to Mac
+
+The installed code came from tree `ca35a14d462fc7921bd3e0dc66ad4166c8170865`.
+Only three documentation files differ from the fix. The private native
+Android 16 release package ran without its foreground service. Both peers
+verified all eight fingerprint groups and approved only LAN. The normal
+Mac desktop and daemon used the private home after pairing. Disable
+automatic sending on the Mac for this inbound-only check.
+
+The phone rejected installation of the independent Android editor twice
+with `INSTALL_FAILED_USER_RESTRICTED`. The full bidirectional
+[physical paste suite](../../e2e/mobile-to-desktop/README.md#physical-mac-and-android)
+was NOT_RUN on this fix. For a focused check, serve a local page to Android
+Chrome through USB loopback. Use a button to call `navigator.clipboard.writeText`
+with fresh synthetic text or `navigator.clipboard.write` with one
+`image/png` ClipboardItem from the [same PNG](../../engine/testdata/original-image-v2/source.png).
+The page writes only. Check that the Mac observes disconnection before
+returning to Android History. Sample the binding every 100 ms from launch.
+Use the [paste assertions](../../e2e/mobile-to-desktop/lan_paste.py) with
+AppKit Paste. Compare text bytes and decoded RGBA pixels because a browser
+can re-encode PNG data.
+
+| Android copy | First connected sample after launch | Mac result |
+| --- | ---: | --- |
+| Text 1 | 532 ms | Matched |
+| PNG 1 | 459 ms | Matched |
+| Text 2 | 421 ms | Matched |
+| Same PNG again | 432 ms | Matched |
+
+All four copies occurred while disconnected. Each added one visible
+Android card, one Mac LAN receive operation, one history row, one
+`commit.stored`, one `use.applied` and one pasteboard generation.
+The next 61 seconds showed four total receives, four rows, no additional
+write and no Mac send. Outbound Mac sync was disabled, so this is not a
+bidirectional echo test. Remove both grants, stop the test clients and
+restore UID modes. The daily Mac app and original Mac clipboard were
+restored. Android's original clipboard was unavailable. Physical WAN
+disconnection remained outside scope.

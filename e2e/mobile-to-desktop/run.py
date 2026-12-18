@@ -887,12 +887,21 @@ def main():
                 if subprocess.run(launch, env=sim_env, capture_output=True).returncode:
                     raise RuntimeError(f"{pair}: failed to launch the isolated shell")
 
-            launch_shell()
-            run_flow(pair, device_id, HERE / "flows/m2d-setup.mjs", {}, pair_out / "setup")
             if fixture:
                 capture(["xcrun", "simctl", "install", device_id, str(fixture.resolve())])
                 fixture_installed = True
                 manifest["artifacts"]["ios_fixture_sha256"] = sha256_tree(fixture)
+                # A previous pasteboard item can trigger a system prompt during onboarding.
+                capture([
+                    "node", "--input-type=module", "--eval",
+                    'import { seedIOSClipboard } from "./app/expo/e2e/flows/ios-clipboard-fixture.mjs";'
+                    'await seedIOSClipboard(process.argv[1], "clipboard-fixture-clear");',
+                    "--", device_id,
+                ], cwd=REPO)
+                manifest["preflight"]["ios_clipboard_cleared"] = True
+            launch_shell()
+            run_flow(pair, device_id, HERE / "flows/m2d-setup.mjs", {}, pair_out / "setup")
+            if fixture:
                 run_flow(pair, device_id, REPO / "app/expo/e2e/flows/live-paste-access.mjs",
                          {}, pair_out / "paste-access")
             # The setup CLI closes its app session. Restore the launch overrides for pairing.
@@ -1288,6 +1297,11 @@ def main():
         print("ERROR:", manifest["error"], file=sys.stderr)
     finally:
         if fixture_installed:
+            if "ios_app_uninstalled" not in manifest["cleanup"]:
+                try:
+                    manifest["cleanup"]["ios_app_uninstalled"] = uninstall_shell("ios", args.ios_device)
+                except (OSError, RuntimeError, subprocess.SubprocessError):
+                    manifest["cleanup"]["ios_app_uninstalled"] = False
             try:
                 capture(["xcrun", "simctl", "uninstall", args.ios_device, CLIPBOARD_APP])
                 manifest["cleanup"]["ios_fixture_uninstalled"] = True

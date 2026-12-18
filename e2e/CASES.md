@@ -56,7 +56,7 @@ screenshots and SHA256SUMS. Baseline delivery and third-party paste have separat
 |---|---|
 | iOS → Windows | `--pairs ios`, `ios-text` [send](mobile-to-desktop/flows/m2d-send-text-ios.mjs), `ios-png` [import](mobile-to-desktop/flows/m2d-import-png-ios.mjs) and [send](mobile-to-desktop/flows/m2d-send-png-ios.mjs) |
 | Android → Windows | `--pairs android`, `android-text` and `android-png` [send](mobile-to-desktop/flows/m2d-send-android.mjs) |
-| iOS → Windows Paint | [Paint prerequisites](mobile-to-desktop/README.md#ios-clipboard-to-windows-paint), `--paint-formats` and [image send](mobile-to-desktop/flows/m2d-send-image-ios.mjs) |
+| iOS → Windows Paint | [Paint prerequisites](mobile-to-desktop/README.md#ios-clipboard-to-windows-paint), `--paint-formats`, verified clipboard reset before onboarding and [image send](mobile-to-desktop/flows/m2d-send-image-ios.mjs) |
 | Windows → iOS Safari | [Safari prerequisites](mobile-to-desktop/README.md#windows-clipboard-to-ios-safari), `--safari-formats webp` and [paste](mobile-to-desktop/flows/windows-to-safari.mjs) |
 
 ## Mobile flow groups

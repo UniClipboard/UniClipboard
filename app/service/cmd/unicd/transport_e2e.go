@@ -9,6 +9,9 @@ import (
 	"io"
 	"net"
 	"sync"
+	"sync/atomic"
+
+	"github.com/uniclipboard/unic/internal/wire"
 )
 
 // e2eTransport reuses the host's existing transport seam. The real session,
@@ -22,6 +25,9 @@ type e2eTransport struct {
 	conns       []net.Conn
 	dialTimeout bool
 	partial     int64
+	written     atomic.Int64
+	offers      atomic.Int64
+	offerBytes  atomic.Int64
 }
 
 func newE2ETransport() (*e2eTransport, error) {
@@ -114,9 +120,11 @@ type faultConn struct {
 	failAfter int64
 }
 
-func (c *faultConn) Write(p []byte) (int, error) {
+func (c *faultConn) Write(p []byte) (n int, err error) {
+	// Include all writes on accepted and dialed sockets, even partial writes.
+	defer func() { c.t.written.Add(int64(n)) }()
 	if c.failAfter > 0 {
-		n, err := c.Conn.Write(p[:min(int64(len(p)), c.failAfter)])
+		n, err = c.Conn.Write(p[:min(int64(len(p)), c.failAfter)])
 		c.failAfter = 0
 		_ = c.Conn.Close()
 		if err == nil {
@@ -128,11 +136,19 @@ func (c *faultConn) Write(p []byte) (int, error) {
 		var header struct {
 			T string `json:"t"`
 		}
-		if json.Unmarshal(p[4:], &header) == nil && header.T == "clip" {
-			c.t.mu.Lock()
-			c.failAfter = c.t.partial
-			c.t.partial = 0
-			c.t.mu.Unlock()
+		if json.Unmarshal(p[4:], &header) == nil {
+			switch header.T {
+			case wire.LANOffer:
+				n, err = c.Conn.Write(p)
+				c.t.offers.Add(1)
+				c.t.offerBytes.Add(int64(n))
+				return n, err
+			case "clip":
+				c.t.mu.Lock()
+				c.failAfter = c.t.partial
+				c.t.partial = 0
+				c.t.mu.Unlock()
+			}
 		}
 	}
 	return c.Conn.Write(p)

@@ -50,11 +50,13 @@ func TestLANDirectCutover(t *testing.T) {
 	cutTailcat(t, a, b)
 
 	a.run(t, "new-file-and-directory-send-after-cutover", func(t *testing.T) {
-		for _, path := range []string{source, standalone} {
+		for i, path := range []string{source, standalone} {
+			started := time.Now()
 			status, exit := lanFixtureSend(t, a, target, "-f", path)
 			if exit != 0 || status.State != engineapi.TargetSent || status.TransportRoute != engineapi.RouteLANDirect || status.ReceiptStage != engineapi.ReceiptStageRemoteReceived {
 				t.Fatalf("send exit=%d state=%s route=%s receipt=%s", exit, status.State, status.TransportRoute, status.ReceiptStage)
 			}
+			t.Logf("assisted_index=%d receipt_us=%d", i, time.Since(started).Microseconds())
 			assertTailcatDisconnected(t, a, b)
 		}
 		gotEntries, err := os.ReadDir(filepath.Join(inbox, "project"))

@@ -24,6 +24,15 @@ import (
 // Run with TMPDIR=/private/tmp UNIC_LAN_E2E=1 go test -count=1 -parallel=2 -artifacts -v ./engine -run '^TestNearbyEndToEnd$'.
 // The simulator script runs one role per process. Each round starts from empty profiles.
 func TestNearbyEndToEnd(t *testing.T) {
+	testNearbyPair(t, nil)
+}
+
+// A scenario shares the two-sided pairing, approval and cleanup path. Each
+// endpoint supplies its own host configuration before the Engine starts.
+type nearbyExercise func(ctx context.Context, e *engine.Engine, peer, role, initiator string, exchange func(string, string) string)
+type nearbySetup func(*testing.T, *engine.Options) nearbyExercise
+
+func testNearbyPair(t *testing.T, setup nearbySetup) {
 	if os.Getenv("UNIC_LAN_E2E") != "1" {
 		t.Skip("requires a private LAN with multicast")
 	}
@@ -35,7 +44,7 @@ func TestNearbyEndToEnd(t *testing.T) {
 				for _, side := range []string{"mac", "ios"} {
 					t.Run(side, func(t *testing.T) {
 						t.Parallel()
-						runNearbySide(t, dir, side, initiator, nil)
+						runNearbySide(t, dir, side, initiator, nil, setup)
 					})
 				}
 				return
@@ -44,7 +53,7 @@ func TestNearbyEndToEnd(t *testing.T) {
 			if !filepath.IsAbs(root) || (role != "mac" && role != "ios") {
 				t.Fatal("invalid nearby fixture")
 			}
-			runNearbySide(t, filepath.Join(root, initiator), role, initiator, nil)
+			runNearbySide(t, filepath.Join(root, initiator), role, initiator, nil, setup)
 		})
 		if t.Failed() {
 			return
@@ -57,7 +66,7 @@ type nearbyRoutes struct {
 	ticket chan string
 }
 
-func runNearbySide(t *testing.T, dir, role, initiator string, routes *nearbyRoutes) {
+func runNearbySide(t *testing.T, dir, role, initiator string, routes *nearbyRoutes, setup nearbySetup) {
 	ctx, cancel := context.WithTimeout(t.Context(), 115*time.Second)
 	defer cancel()
 	other := "ios"
@@ -120,6 +129,10 @@ func runNearbySide(t *testing.T, dir, role, initiator string, routes *nearbyRout
 	}
 	if routes != nil {
 		opts.Plugins = []api.PluginInstance{routes.plugin}
+	}
+	var exercise nearbyExercise
+	if setup != nil {
+		exercise = setup(t, &opts)
 	}
 	e, err := engine.New(ctx, opts)
 	check("new", err)
@@ -335,6 +348,14 @@ func runNearbySide(t *testing.T, dir, role, initiator string, routes *nearbyRout
 		}
 	}
 	exchange("closed", "1")
+	if exercise != nil {
+		exercise(ctx, e, id, role, initiator, exchange)
+		if unchanged != nil && !unchanged() {
+			t.Fatal("unexpected file session replacement")
+		}
+		exchange("verified", "1")
+		return
+	}
 	// Both pairing windows are closed. Exercise the authorized
 	// socket after an independently chosen idle interval in each fresh run.
 	if interval := os.Getenv("UNIC_NEARBY_IDLE"); interval != "" {

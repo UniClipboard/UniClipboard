@@ -15,6 +15,6 @@ func TestNearbyAlternateEndToEnd(t *testing.T) {
 	dir := t.TempDir()
 	routes := &nearbyRoutes{plugin: engine.NearbyTCPForTest(), ticket: make(chan string, 1)}
 	for _, role := range []string{"mac", "ios"} {
-		t.Run(role, func(t *testing.T) { t.Parallel(); runNearbySide(t, dir, role, "mac", routes) })
+		t.Run(role, func(t *testing.T) { t.Parallel(); runNearbySide(t, dir, role, "mac", routes, nil) })
 	}
 }

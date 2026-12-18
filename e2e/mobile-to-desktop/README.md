@@ -79,6 +79,7 @@ the same VM, bridge and simulator variables as the baseline suite.
 ```sh
 set -eu
 work=$(mktemp -d "$HOME/.unic-paint.XXXXXX")
+export AGENT_DEVICE_STATE_DIR="$(mktemp -d)"
 fixture="$work/ClipboardFixture.app"
 mkdir "$fixture"
 src=app/expo/e2e/fixtures/ios-clipboard
@@ -103,8 +104,14 @@ the command above. Choose a subset to isolate a failed case.
 --paint-formats tiff jpeg gif heic webp heif png
 ```
 
-The suite grants the disposable shell Paste from Other Apps through iOS
-Settings before pairing. The permission sample must stay out of history.
+Use a fresh driver state directory per run when the checkout is temporary.
+After verifying isolation, the suite writes and verifies the permission text
+on the disposable simulator, then clears it and verifies the empty readback
+before onboarding. A PNG alone can also produce an empty text readback.
+Look for `preflight.ios_clipboard_cleared` in the manifest. The permission flow
+handles Settings opening at the root, the Apps list or the shell's detail page.
+It grants Paste from Other Apps before pairing. The permission sample must stay
+out of history.
 The shell reads each new image and sends it from its quick action. The
 Swift fixture checks the advertised type and source bytes on the pasteboard.
 Windows must retain exactly one original from the paired sender with the

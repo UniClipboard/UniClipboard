@@ -36,10 +36,15 @@ func TestBrowserInterop(t *testing.T) {
 	if err := os.MkdirAll(home, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte("\n[telemetry]\nenabled=false\n"), 0o600); err != nil {
+	env := append(os.Environ(),
+		"HOME="+root, "USERPROFILE="+root, "XDG_DATA_HOME="+root, "LOCALAPPDATA="+root, "UC_PROFILE=",
+		"UNIC_HOME="+home, "UNIC_SOCK="+sock, "UNIC_RENDEZVOUS_URL=http://127.0.0.1:1", "UC_WEBSITE="+site)
+	run(t, "", env, filepath.Join(bin, "unic"), "migrate", "--initialize-empty", "--target", home, "--json")
+	inbox := t.TempDir()
+	cfg := fmt.Appendf(nil, "[telemetry]\nenabled=false\n[storage]\ninbox = %q\n", inbox)
+	if err := os.WriteFile(filepath.Join(home, "config.toml"), cfg, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	env := append(os.Environ(), "UNIC_HOME="+home, "UNIC_SOCK="+sock, "UNIC_RENDEZVOUS_URL=http://127.0.0.1:1", "UC_WEBSITE="+site)
 	harness, err := filepath.Abs("harness.ts")
 	if err != nil {
 		t.Fatal(err)
@@ -62,8 +67,8 @@ func TestBrowserInterop(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = page.Process.Kill() })
-		link := waitFile(t, linkFile, 60*time.Second, &pageOut)
-		out := run(t, "", env, filepath.Join(bin, "unic"), "recv", "--json", link)
+		link := waitFile(t, linkFile, 60*time.Second)
+		out := run(t, "", env, filepath.Join(bin, "unic"), "recv", link, "--json")
 		var got struct {
 			Items []struct {
 				Kind, Name string
@@ -72,29 +77,48 @@ func TestBrowserInterop(t *testing.T) {
 			}
 		}
 		if err := json.Unmarshal([]byte(out), &got); err != nil {
-			t.Fatalf("recv output: %v\n%s", err, out)
+			t.Fatal("invalid receive JSON")
 		}
 		if len(got.Items) != 2 || got.Items[0].Kind != "text" || got.Items[0].Text != "text from the page" ||
 			got.Items[1].Kind != "file" || got.Items[1].Name != "report.bin" || got.Items[1].Size != int64(len(payload)) {
-			t.Fatalf("unexpected items: %s", out)
+			t.Fatal("unexpected items")
 		}
 		waitExit(t, page, 30*time.Second)
 		if !strings.Contains(pageOut.String(), "DELIVERED") {
-			t.Fatalf("the page did not report delivery:\n%s", pageOut.String())
+			t.Fatal("the page did not report delivery")
 		}
-		hist := run(t, "", env, filepath.Join(bin, "unic"), "history", "list")
-		if !strings.Contains(hist, "external:unic.transfer") {
-			t.Fatalf("history does not show the external origin:\n%s", hist)
+		saved, err := os.ReadFile(filepath.Join(inbox, "report.bin"))
+		if err != nil || !bytes.Equal(saved, payload) {
+			t.Fatal("missing or altered received file")
+		}
+		hist := run(t, "", env, filepath.Join(bin, "unic"), "history", "list", "--json")
+		var entries []struct {
+			Origin   string
+			PluginID string `json:"plugin_id"`
+			DeviceID string `json:"device_id"`
+		}
+		if err := json.Unmarshal([]byte(hist), &entries); err != nil || len(entries) != 1 {
+			t.Fatalf("expected one history entry, got %d", len(entries))
+		}
+		item := entries[0]
+		if item.Origin != "external" || item.PluginID != "unic.transfer" || item.DeviceID != "" {
+			t.Fatal("history does not show the external origin")
 		}
 		receipt["page_to_unic_ms"] = time.Since(began).Milliseconds()
 	})
 
 	t.Run("unic-to-page", func(t *testing.T) {
 		began := time.Now()
-		var stdout, stderr bytes.Buffer
+		var stderr bytes.Buffer
+		// Read a complete line without racing os/exec's stdout writer.
+		stdout, err := os.CreateTemp(root, "offer-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = stdout.Close() }()
 		send := exec.Command(filepath.Join(bin, "unic"), "send", "text from unic")
 		send.Env = env
-		send.Stdout, send.Stderr = &stdout, &stderr
+		send.Stdout, send.Stderr = stdout, &stderr
 		if err := send.Start(); err != nil {
 			t.Fatal(err)
 		}
@@ -102,15 +126,20 @@ func TestBrowserInterop(t *testing.T) {
 		link := ""
 		deadline := time.Now().Add(60 * time.Second)
 		for time.Now().Before(deadline) && link == "" {
-			for _, ln := range strings.Split(stdout.String(), "\n") {
-				if v, ok := strings.CutPrefix(ln, "Link: "); ok && strings.HasSuffix(stdout.String(), "\n") {
+			data, err := os.ReadFile(stdout.Name())
+			if err != nil {
+				t.Fatal(err)
+			}
+			lines := strings.Split(string(data), "\n")
+			for _, ln := range lines[:len(lines)-1] {
+				if v, ok := strings.CutPrefix(ln, "Link: "); ok {
 					link = v
 				}
 			}
 			time.Sleep(200 * time.Millisecond)
 		}
 		if link == "" {
-			t.Fatalf("unic printed no link:\n%s\n%s", stdout.String(), stderr.String())
+			t.Fatal("unic printed no link")
 		}
 		out := run(t, "", env, "bun", harness, "recv", link)
 		var items []struct {
@@ -119,14 +148,14 @@ func TestBrowserInterop(t *testing.T) {
 		}
 		last := out[strings.LastIndex(strings.TrimSpace(out), "\n")+1:]
 		if err := json.Unmarshal([]byte(last), &items); err != nil {
-			t.Fatalf("page output: %v\n%s", err, out)
+			t.Fatal("invalid page JSON")
 		}
 		if len(items) != 1 || items[0].Kind != "text" || items[0].Text != "text from unic" {
-			t.Fatalf("unexpected items: %s", last)
+			t.Fatal("unexpected items")
 		}
 		waitExit(t, send, 30*time.Second)
 		if !strings.Contains(stderr.String(), "delivered") {
-			t.Fatalf("unic did not report delivery:\n%s", stderr.String())
+			t.Fatal("unic did not report delivery")
 		}
 		receipt["unic_to_page_ms"] = time.Since(began).Milliseconds()
 	})
@@ -144,22 +173,22 @@ func run(t *testing.T, dir string, env []string, name string, args ...string) st
 	t.Helper()
 	cmd := exec.Command(name, args...)
 	cmd.Dir, cmd.Env = dir, env
-	var o, e bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &o, &e
-	if err := cmd.Run(); err != nil {
-		t.Fatalf("%s %s: %v\n%s\n%s", name, strings.Join(args[:min(len(args), 2)], " "), err, o.String(), e.String())
+	out, err := cmd.Output()
+	if err != nil {
+		// Child output may contain transfer links or content.
+		t.Fatalf("%s exited: %v", filepath.Base(name), err)
 	}
-	return o.String()
+	return string(out)
 }
 
-func waitFile(t *testing.T, path string, d time.Duration, log fmt.Stringer) string {
+func waitFile(t *testing.T, path string, d time.Duration) string {
 	t.Helper()
 	for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(200 * time.Millisecond) {
 		if b, err := os.ReadFile(path); err == nil && len(b) > 0 {
 			return strings.TrimSpace(string(b))
 		}
 	}
-	t.Fatalf("no link within %s\n%s", d, log.String())
+	t.Fatalf("no link within %s", d)
 	return ""
 }
 

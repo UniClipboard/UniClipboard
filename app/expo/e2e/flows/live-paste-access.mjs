@@ -41,33 +41,32 @@ export default async function allowPaste(ctx) {
     if (error?.code !== "ACTION_FAILED") throw error;
     await device.openApp("com.apple.Preferences");
   }
-  await expect(text(/^(Settings|设置|Unic|UniClipboard|UniClipboard UI Shell|Paste from Other Apps|从其他\s*App\s*粘贴)(?:$|[\s,，、].*)/))
+  const pasteAccess = text(/^(Paste from Other Apps|从其他\s*App\s*粘贴)(?:$|[\s,，、].*)/);
+  const appSearch = screen.getByRole("textbox", { name: /^(Search Apps?|搜索\s*App)$/ });
+  const settingsSidebar = id("com.apple.settings.sidebar.collectionView");
+  const unic = id(bundleId);
+  // Settings can resume at the root, the Apps list or the app's own page.
+  await expect(text(/^(General|通用|Search Apps?|搜索\s*App|Unic|UniClipboard|UniClipboard UI Shell|Paste from Other Apps|从其他\s*App\s*粘贴)(?:$|[\s,，、].*)/))
     .toBeVisible({ timeout: 25000 });
   await app.screenshot("ios-paste-settings-entry");
-  const settingsSidebar = id("com.apple.settings.sidebar.collectionView");
-  // On a new iPhone the system settings link can open the root list.
-  const sidebar = await settingsSidebar.isVisible();
-  if (sidebar || await text(/^(General|通用)$/).isVisible()) {
-    const list = sidebar ? settingsSidebar : screen;
-    await list.scrollTo("bottom");
-    const apps = sidebar ? id("com.apple.settings.apps") : text(/^(Apps|应用|App)$/);
-    await expect(apps).toBeVisible({ timeout: 20000 });
-    await apps.tap();
-    const appSearch = screen.getByRole("textbox", { name: /^(Search Apps?|搜索\s*App)$/ });
-    const unic = id(bundleId);
-    if (sidebar) {
+  if (!(await pasteAccess.isVisible())) {
+    const sidebar = await settingsSidebar.isVisible();
+    if (!(await appSearch.isVisible()) && !(await unic.isVisible()) &&
+        (sidebar || await text(/^(General|通用)$/).isVisible())) {
+      const list = sidebar ? settingsSidebar : screen;
+      await list.scrollTo("bottom");
+      const apps = sidebar ? id("com.apple.settings.apps") : text(/^(Apps|应用|App)$/);
+      await expect(apps).toBeVisible({ timeout: 20000 });
+      await apps.tap();
       await expect(appSearch).toBeVisible({ timeout: 20000 });
-      await appSearch.fill("Unic");
-    } else {
-      // The pinned search bar can obscure the last visible row during a scroll.
-      await screen.scrollTo("bottom");
-      await screen.scrollUntilVisible(unic, { direction: "up" });
     }
-    await expect(unic).toBeVisible({ timeout: 20000 });
-    await unic.tap();
+    if (await appSearch.isVisible() || await unic.isVisible()) {
+      if (!(await unic.isVisible())) await appSearch.fill("Unic");
+      await expect(unic).toBeVisible({ timeout: 20000 });
+      await unic.tap();
+    }
   }
   await app.screenshot("ios-paste-settings-app");
-  const pasteAccess = text(/^(Paste from Other Apps|从其他\s*App\s*粘贴)(?:$|[\s,，、].*)/);
   await screen.scrollUntilVisible(pasteAccess, { direction: "down" });
   await pasteAccess.tap();
   await app.screenshot("ios-paste-settings-options");

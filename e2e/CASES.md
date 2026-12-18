@@ -1,0 +1,152 @@
+# E2E case index
+
+Use [replay instructions](README.md) and [evidence levels](../docs/guidelines/e2e-development.md#select-the-least-costly-environment-that-proves-the-claim).
+Names below are scoped to their runner. A linked helper or fixture alone has no verdict.
+
+Use the [architecture samples](samples/README.md) to trace a single case through
+its existing suite before changing that suite.
+
+## Find the owning suite
+
+| Behavior | Evidence and environment | Selector or replay entry |
+|---|---|---|
+| Image echo, native write markers and physical incident replay | Engine, isolated native board and E5 controls have separate verdicts | [Image echo matrix](image-echo/README.md), physical case 03 |
+| Pairing, automatic send, history, payloads, offline recovery | E1, isolated directory clipboards | [CLI cases](cli/CASES.md), [matrix](cli/MATRIX.md), [runner](cli/README.md). Use TestCLI and the script stem |
+| Production startup, daemon restart, reconnect and compatibility | E1, platform-specific opt-ins require their own evidence | [Headless](headless/README.md), `make headless-e2e`, `make service-lifecycle-e2e` |
+| Window interactions, clipboard, processes and software views | Check mode and guest requirements before claiming E3 | [Desktop cases](../app/desktop/e2e/CASES.md), [runner](../app/desktop/e2e/README.md), `make desktop-e2e CASE=<id>` |
+| History, selection, permissions, settings, image intake | E3, disposable iOS simulator or Android emulator | [Mobile driver](mobile/README.md), [Expo execution](../app/expo/e2e/README.md), flow groups below |
+| Multiple production services | E2, macOS, Linux, Windows | [Real sync](real/README.md), private lab selectors below |
+| Cross-app delivery and actual paste | E4, simulated mobile endpoints and Windows VM | [Cross-app runner](mobile-to-desktop/README.md), directions below |
+| Foreground history image, receipt and latency | E4, two iOS simulators | [iOS latency](ios-sync-latency/README.md), `--suite ios-sync-latency` with [private lab template](real/lab.ios.example.toml) |
+| Passive routes, same-listener redial, listener restart and relay isolation | Check fixture and opt-in environment in source | [Passive and cloud](syncpath/syncpath_test.go), [reconnect](syncpath/reconnect_test.go) |
+| Content provider, audit target, failure and descriptor registration | E1, process and stream boundaries | `go test -count=1 ./e2e/actioncontent ./e2e/rpcstreams`, [actions](actioncontent/), [streams](rpcstreams/) |
+| Browser interoperability | Requires website checkout, Bun and public transfer permission. Verify saved bytes and external history in a private profile | [Browser case](webinterop/webinterop_test.go), `make web-interop-e2e` |
+
+## Real sync scenarios
+
+Set `[suite].scenarios` in a private copy of the [lab example](real/lab.example.toml).
+Use [plan, doctor and run](real/README.md). Confirm distinct host count and payload sizes.
+See the [dispatch logic](real/scenarios.go) and [accepted names](realconfig/config.go).
+
+| Selector | Observation |
+|---|---|
+| `contract` | Service contract checks |
+| `pairwise` | Active pairs in isolation. Two-node mesh can supply the same baseline |
+| `mesh` | All nodes paired, configured payload matrix |
+| `isolation` | Revocation blocks the target while surviving nodes and local commits continue |
+| `directory` | [Directory faults](real/README.md#directory-cli-catalog), limits, cancellation and recovery |
+| `directory-revoke` | Focused revocation during directory transfer |
+| `directory-crash` | Sender crash during directory transfer |
+| `wake-refresh` | [Refresh and recovery](real/wake_scenarios.go) after network-change notification. Physical sleep remains untested |
+| `binding-policy` | [Binding policy matrix](real/binding_policy_scenarios.go) and [example](real/lab.parallels-policy.example.toml) |
+| `transfer-progress` | [Progress](real/transfer_progress_scenarios.go), bidirectional concurrency, receipt and discard |
+
+For dual iOS use `[ios].cases` with `p2p_healthy`, `hybrid_healthy`, `p2p_paced`,
+`hybrid_paced` or `hybrid_commit_tail`. Obtain the live list with
+`python3 -B e2e/ios-sync-latency/run.py --list-cases`.
+
+## Cross-app directions
+
+Follow the [controller instructions](mobile-to-desktop/README.md) for disposable
+devices, local DERP, [setup](mobile-to-desktop/flows/m2d-setup.mjs) and
+[pairing](mobile-to-desktop/flows/m2d-pair-join.mjs). Check the manifest, cases CSV,
+screenshots and SHA256SUMS. Baseline delivery and third-party paste have separate assertions.
+
+| Direction | Selection and observation |
+|---|---|
+| iOS → Windows | `--pairs ios`, `ios-text` [send](mobile-to-desktop/flows/m2d-send-text-ios.mjs), `ios-png` [import](mobile-to-desktop/flows/m2d-import-png-ios.mjs) and [send](mobile-to-desktop/flows/m2d-send-png-ios.mjs) |
+| Android → Windows | `--pairs android`, `android-text` and `android-png` [send](mobile-to-desktop/flows/m2d-send-android.mjs) |
+| iOS → Windows Paint | [Paint prerequisites](mobile-to-desktop/README.md#ios-clipboard-to-windows-paint), `--paint-formats`, verified clipboard reset before onboarding and [image send](mobile-to-desktop/flows/m2d-send-image-ios.mjs) |
+| Windows → iOS Safari | [Safari prerequisites](mobile-to-desktop/README.md#windows-clipboard-to-ios-safari), `--safari-formats webp` and [paste](mobile-to-desktop/flows/windows-to-safari.mjs) |
+
+## Mobile flow groups
+
+Use the [Expo guide](../app/expo/e2e/README.md) and [mobile runner](mobile/README.md).
+Use the controller for multi-step suites. Individual modules include setup and fixture steps.
+
+### Live history, device settings and paste access
+
+[devices-settings](../app/expo/e2e/flows/live-devices-settings.mjs),
+[history-batch-delete](../app/expo/e2e/flows/live-history-batch-delete.mjs),
+[history-delete](../app/expo/e2e/flows/live-history-delete.mjs),
+[history](../app/expo/e2e/flows/live-history.mjs),
+[paste-access](../app/expo/e2e/flows/live-paste-access.mjs),
+[setup](../app/expo/e2e/flows/live-setup.mjs).
+
+### Migration, partial repair and restart
+
+[clear-clipboard](../app/expo/e2e/flows/migration-clear-clipboard.mjs),
+[done-enter](../app/expo/e2e/flows/migration-done-enter.mjs),
+[partial-repair](../app/expo/e2e/flows/migration-partial-repair.mjs),
+[restart-bypass](../app/expo/e2e/flows/migration-restart-bypass.mjs),
+[wait-partial](../app/expo/e2e/flows/migration-wait-partial.mjs).
+
+### [Conflict with local daemon](../app/expo/e2e/conflict/README.md). Use a fresh disposable device for replay because fixtures persist
+
+[android-clipboard](../app/expo/e2e/flows/conflict-android-clipboard.mjs),
+[history](../app/expo/e2e/flows/conflict-history.mjs),
+[setup](../app/expo/e2e/flows/conflict-setup.mjs),
+[sheet](../app/expo/e2e/flows/conflict-sheet.mjs).
+
+### [iOS transfer UX](../app/expo/e2e/transfer-ux/README.md), settings, cancellation, progress and retry
+
+[demo-e2e](../app/expo/e2e/flows/ios-transfer-demo-e2e.mjs),
+[set-prefs](../app/expo/e2e/flows/ios-transfer-set-prefs.mjs),
+[setup-and-pair](../app/expo/e2e/flows/ios-transfer-setup-and-pair.mjs),
+[setup](../app/expo/e2e/flows/ios-transfer-setup.mjs),
+[tx01-auto-copy-on](../app/expo/e2e/flows/ios-transfer-tx01-auto-copy-on.mjs),
+[tx02-auto-copy-off](../app/expo/e2e/flows/ios-transfer-tx02-auto-copy-off.mjs),
+[tx03-placeholder-progress](../app/expo/e2e/flows/ios-transfer-tx03-placeholder-progress.mjs),
+[tx04-sheet-minimal](../app/expo/e2e/flows/ios-transfer-tx04-sheet-minimal.mjs),
+[tx05-auto-send-on](../app/expo/e2e/flows/ios-transfer-tx05-auto-send-on.mjs),
+[tx06-auto-send-off](../app/expo/e2e/flows/ios-transfer-tx06-auto-send-off.mjs),
+[tx07-concurrent-cancel](../app/expo/e2e/flows/ios-transfer-tx07-concurrent-cancel.mjs),
+[tx08-failed-retry](../app/expo/e2e/flows/ios-transfer-tx08-failed-retry.mjs),
+[tx09-list-layout](../app/expo/e2e/flows/ios-transfer-tx09-list-layout.mjs).
+
+### [Image intake](../app/expo/e2e/README.md#original-image-clipboard-intake)
+
+[android-invalid-image](../app/expo/e2e/flows/issue2738-android-invalid-image.mjs),
+[ios-explicit-open](../app/expo/e2e/flows/issue2738-ios-explicit-open.mjs),
+[ios-explicit-upload](../app/expo/e2e/flows/issue2738-ios-explicit-upload.mjs),
+[ios-image](../app/expo/e2e/flows/issue2738-ios-image.mjs),
+[ios-invalid-image](../app/expo/e2e/flows/issue2738-ios-invalid-image.mjs),
+[ios-limit](../app/expo/e2e/flows/issue2738-ios-limit.mjs).
+
+### Shell, account, selection, pairing and clipboard fixtures
+
+[account-deletion-disclosure](../app/expo/e2e/flows/account-deletion-disclosure.mjs),
+[android-pairing-sheet-keyboard](../app/expo/e2e/flows/android-pairing-sheet-keyboard.mjs),
+[ios-clipboard-fixture](../app/expo/e2e/flows/ios-clipboard-fixture.mjs),
+[search](../app/expo/e2e/flows/search.mjs),
+[selection](../app/expo/e2e/flows/selection.mjs),
+[shell](../app/expo/e2e/flows/shell.mjs).
+
+## Specialist checks and support code
+
+- Platform-specific acceptance includes the [Linux credential store](credentials/README.md),
+  [Linux display](linuximage/main.go), [Wayland](waylandimage/main.go) and
+  [Windows image](windowsimage/main_windows.go) probes. Confirm display isolation first.
+- [Packaging](packaging/README.md) and [release acceptance](release/README.md)
+  have separate build prerequisites. A passing check grants no release authorization.
+- [PostHog](posthogcloud/main.go) and [trace acceptance](tracecloud/README.md)
+  may use external services. Check authorization and billing limits before any live run.
+- [Conflict relay probe](mobile-sync-conflict/relayprobe/main.go),
+  [image database helper](original-image-v2-db/main.go), [source snapshot](sourcecapture/source.go)
+  and [lab config](realconfig/config.go) support other suites.
+- [Two-host scripts](twohost/README.md) preserve earlier fixed-host experiments.
+  Use Real sync for new host configurations.
+
+## Open coverage
+
+The indexed Windows combinations do not establish bidirectional automatic text and image
+sync for every platform. For macOS → Android automatic copy, require the native receiver
+clipboard, history delta and no reverse send over a bounded interval. The directory clipboard
+and explicit send cases cannot close that gap. Physical lock, wake, background restrictions
+and Wi-Fi to cellular transitions require dedicated E5 evidence.
+
+## Catalog maintenance
+
+[Catalog checker replay](../tools/docscheck/e2e-catalog.sh) exercises discovery,
+missing and repeated entries, broken links and recovery in an isolated checkout.
+See [maintenance instructions](README.md#maintain-the-index).

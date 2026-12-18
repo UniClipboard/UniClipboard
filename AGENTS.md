@@ -50,6 +50,19 @@ Computer Use in the matching interactive Windows session. Verify the target
 and desktop tool before acting. Stop on lock loss and release the reservation
 after the task. SSH availability alone does not establish desktop control.
 
+## Reusable end-to-end acceptance
+
+Before changing runtime behavior or planning, writing, modifying or removing
+any E2E case or supporting tool, read and follow
+[unic-e2e](.agents/skills/unic-e2e/SKILL.md). This includes test-only changes
+in any directory. Before the first E2E edit, read the
+[mandatory design rules](docs/guidelines/e2e-development.md#before-editing-e2e-tests)
+and the [four responsibilities](docs/architecture/e2e.md). Identify the owning
+suite in the [catalog](e2e/CASES.md) and inspect its closest runnable sample.
+Multi-device integration requires a replayable scenario by default. Explain
+exceptions and residual risk. Record blocked execution as NOT_RUN. Preserve
+the first failure and deliver replay instructions and revision-bound evidence.
+
 ## Performance checks for features and debugging
 
 Assess performance before editing and again before delivery, even when the user did not mention benchmarks. For unexplained slowness, resource growth, hot paths, I/O, caches, concurrency, background work, startup, rendering or sync changes, load the [unic-bench skill](.agents/skills/unic-bench/SKILL.md) immediately. Record the starting commit and existing edits. Reconcile the task with `./bench affected --base <starting-commit> --json` after code changes. Inspect unmatched paths. Skip prose-only edits and changes with no plausible runtime impact.

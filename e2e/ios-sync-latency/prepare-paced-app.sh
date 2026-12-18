@@ -20,30 +20,40 @@ export PATH="$bindings_dir/.bin:$go_tools:$PATH"
 export GOWORK=off GOTOOLCHAIN=local
 export TMPDIR=/private/tmp
 
-# Add the receiver body pacer only to this simulator library.
+# Instrument only the simulator library.
 python3 - "$repo_dir" "$lab_build_dir" <<'PY'
 import json
 from pathlib import Path
 import sys
 
 repo, build_dir = map(Path, sys.argv[1:])
-session = repo / "internal/session"
-original = session / "engine.go"
-patched = build_dir / original.name
-before = "\tif p.observation != nil {\n"
-after = "\treader = fixturePaceBody(reader, meta.BodySize())\n" + before
-source = original.read_text()
-# A hybrid send streams encrypted chunks over the peer connection. This
-# reader is distinct from ordinary clipboard parts and still feeds progress.
-chunk = "\tbody := s.w.Body(msg.Size)\n"
-if source.count(before) != 1 or source.count(chunk) != 1:
-    raise SystemExit("The session body reader changed. Update the simulator fixture seam.")
-source = source.replace(chunk, "\tbody := fixturePaceBody(s.w.Body(msg.Size), msg.Size)\n")
-patched.write_text(source.replace(before, after))
+stream = repo / "internal/clipstream"
 replace = {
-    str(original): str(patched),
-    str(session / "fixture_body_pacing.go"): str(repo / "e2e/ios-sync-latency/lab/body_pacing.go.txt"),
+    str(stream / "fixture_body_pacing.go"): str(repo / "e2e/ios-sync-latency/lab/body_pacing.go.txt"),
 }
+
+
+def patch(original, before, after):
+    source = original.read_text()
+    if source.count(before) != 1:
+        raise SystemExit(f"The body reader in {original.name} changed. Update the simulator fixture seam.")
+    patched = build_dir / f"{original.parent.name}_{original.name}"
+    patched.write_text(source.replace(before, after))
+    replace[str(original)] = str(patched)
+
+
+# Pace both ordinary parts (framed or raw) and encrypted hybrid chunks
+# before their progress observers see bytes.
+observe = "\tif p.observation != nil {\n"
+patch(stream / "receive.go", observe,
+      "\treader = FixturePaceBody(reader, meta.BodySize())\n" + observe)
+patch(repo / "internal/session/engine.go", "\tbody := s.w.Body(msg.Size)\n",
+      "\tbody := clipstream.FixturePaceBody(s.w.Body(msg.Size), msg.Size)\n")
+# The latency measurement needs the authenticated receipt and its attempt
+# start time. Mobile leaves the local audit recorder off by default.
+options = "\topts := engine.Options{\n"
+patch(repo / "bindings/mobile/engine.go", options,
+      options + "\t\tAudit: &engineapi.AuditOptions{Enabled: true},\n")
 (build_dir / "overlay.json").write_text(json.dumps({"Replace": replace}) + "\n")
 PY
 

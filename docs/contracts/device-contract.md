@@ -138,6 +138,8 @@ A verified connection can supply a live `lan_request_id`, `lan_request_expires_m
 
 Exchange one selection byte over the authenticated socket. Both peers then echo the nonempty intersection as a second byte before committing. A disconnect during review invalidates the outstanding vote. Bit 0 denotes LAN and bit 1 denotes the built-in peer path. Reject empty or unknown flags. Validate every selected revision in the local transaction. Authorize only the intersection. A selected plugin path must already exist locally. Approval never creates a plugin binding. A failed or cancelled request cannot be resumed with its previous ID.
 
+If a local decision expires during this exchange, send the terminal byte `0x80` on that authenticated socket before closing it. Allow up to 250 ms for this best-effort write only. Do not extend the decision deadline. In either byte position this value ends review with `expired`. It cannot select a binding, confirm a vote or authorize a session. Reject combined or unknown values. Send no expiry byte for rejection, cancellation or transport failure. A peer that receives only a disconnect has no evidence of remote expiry.
+
 An unpaired device remains revoked during a new LAN review. A known-peer hint cannot reopen the review. Only a new first-contact proof inside both pairing windows can create a volatile proposal. Require the fingerprint again. Check the tombstone revision, create the new binding and restore trust in the same approval transaction. An independent legacy backend may still record a new verified contact as pending under the original rules. That contact cannot approve LAN.
 
 ## Mobile nearby pairing

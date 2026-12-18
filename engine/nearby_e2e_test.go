@@ -136,7 +136,12 @@ func nearbyRendezvous(ctx context.Context, t *testing.T, dir, role string) (func
 }
 
 func runNearbySide(t *testing.T, dir, role, initiator string, routes *nearbyRoutes, setup nearbySetup) {
-	ctx, cancel := context.WithTimeout(t.Context(), 115*time.Second)
+	waitExpiry := setup == nil && routes == nil && os.Getenv("UNIC_NEARBY_WAIT_REVIEW_EXPIRY") == "1"
+	budget := 115 * time.Second
+	if waitExpiry {
+		budget = 150 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), budget)
 	defer cancel()
 	check, wait, exchange := nearbyRendezvous(ctx, t, dir, role)
 	opts := nearbyProfile(t.TempDir())
@@ -175,6 +180,9 @@ func runNearbySide(t *testing.T, dir, role, initiator string, routes *nearbyRout
 			t.Fatal("nearby stopped before connection")
 		}
 		return s
+	}
+	if waitExpiry && role == initiator {
+		time.Sleep(5 * time.Second)
 	}
 	s := nearby("open", "")
 	window = s.Window
@@ -241,6 +249,28 @@ func runNearbySide(t *testing.T, dir, role, initiator string, routes *nearbyRout
 	digest := fmt.Sprintf("%x", sha256.Sum256([]byte(d.Fingerprint)))
 	if exchange("fingerprint", digest) != digest {
 		t.Fatal("fingerprint mismatch")
+	}
+	if waitExpiry {
+		// Observe the first terminal result, before the later window can mask a failure.
+		wait("review end", func() bool {
+			s, err = e.Nearby(ctx, api.NearbyRequest{Action: "status", Window: window})
+			check("review status", err)
+			return s.Status != "review"
+		})
+		remaining := time.Until(time.UnixMilli(s.ExpiresAtMS)).Milliseconds()
+		t.Logf("role=%s review_end=%s remaining_ms=%d", role, s.Status, remaining)
+		devices, err := e.ListDevices(ctx)
+		check("review cleanup", err)
+		for _, device := range devices {
+			if device.Trust == api.DeviceTrustTrusted || device.LANRequestID != "" {
+				t.Fatal("unapproved grant or live request after expiry")
+			}
+		}
+		exchange("review-end", s.Status)
+		if s.Status != "expired" || (role == initiator && remaining <= 0) {
+			t.Fatal("expected expiry at the earlier review deadline")
+		}
+		return
 	}
 	b := d.Bindings[0]
 	check("approve", e.DecideLAN(ctx, api.LANDecision{

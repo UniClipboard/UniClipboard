@@ -3,6 +3,7 @@ package discovery
 import (
 	"cmp"
 	"context"
+	"errors"
 	"slices"
 	"strconv"
 	"sync"
@@ -124,7 +125,8 @@ func (w *Window) Deny() {
 
 // Run withdraws first contact at readiness but keeps the accepted socket
 // alive until the transport has finished serving it.
-func (w *Window) Run(p *Presence, serve func(context.Context, *landirect.PeerConn, bool, func())) {
+func (w *Window) Run(p *Presence, serve func(context.Context, *landirect.PeerConn, bool, func()) error) {
+	terminal := "failed"
 	defer close(w.finished)
 	defer w.cancel()
 	defer func() {
@@ -133,7 +135,7 @@ func (w *Window) Run(p *Presence, serve func(context.Context, *landirect.PeerCon
 		if w.status == "scanning" {
 			w.status = "denied"
 		} else if w.status != "closed" && w.status != "connected" {
-			w.status = "failed"
+			w.status = terminal
 		}
 	}()
 	if w.review.Err() != nil {
@@ -170,7 +172,7 @@ func (w *Window) Run(p *Presence, serve func(context.Context, *landirect.PeerCon
 	w.peer = identity.DeviceID(c.Key)
 	w.status = "review"
 	w.mu.Unlock()
-	serve(w.review, c, outgoing, func() {
+	err := serve(w.review, c, outgoing, func() {
 		w.mu.Lock()
 		defer w.mu.Unlock()
 		if w.review.Err() != nil {
@@ -180,6 +182,9 @@ func (w *Window) Run(p *Presence, serve func(context.Context, *landirect.PeerCon
 		w.status = "connected"
 		w.cancel()
 	})
+	if errors.Is(err, context.DeadlineExceeded) {
+		terminal = "expired"
+	}
 }
 
 func (w *Window) contact(link *Link, m *MDNS, ep *landirect.PeerEndpoint, accept <-chan *landirect.PeerConn, advertised <-chan struct{}) (*landirect.PeerConn, bool) {

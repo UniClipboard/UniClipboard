@@ -17,7 +17,7 @@ func TestLANBilateralApprovalEndToEnd(t *testing.T) {
 	if os.Getenv("UNIC_LAN_E2E") != "1" {
 		t.Skip("needs a LAN interface")
 	}
-	for _, mode := range []string{"fresh", "trusted", "crossed", "repair", "unpair", "cancel", "stale", "partial", "disjoint", "both"} {
+	for _, mode := range []string{"fresh", "trusted", "crossed", "repair", "unpair", "cancel", "voted-expiry", "stale", "partial", "disjoint", "both"} {
 		t.Run(mode, func(t *testing.T) {
 			var a, b node
 			if mode == "trusted" || mode == "repair" {
@@ -118,7 +118,13 @@ func TestLANBilateralApprovalEndToEnd(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer func() { _ = conn.Close() }()
-			go func() { _, e := a.e.dev.NegotiateLAN(ctx, conn, true); results <- e }()
+			reviewCtx := ctx
+			if mode == "voted-expiry" {
+				var stop context.CancelFunc
+				reviewCtx, stop = context.WithTimeout(ctx, 2*time.Second)
+				defer stop()
+			}
+			go func() { _, e := a.e.dev.NegotiateLAN(reviewCtx, conn, true); results <- e }()
 			if mode == "crossed" {
 				left.Serve(func() landirect.PeerAccess { return access(b) }, func(c *landirect.PeerConn) { _, e := a.e.dev.NegotiateLAN(ctx, c, false); results <- e })
 				reverse, err := right.Dial(ctx, left.Addrs(), access(a))
@@ -181,6 +187,23 @@ func TestLANBilateralApprovalEndToEnd(t *testing.T) {
 			if len(a.e.dev.RecognitionAccess().Recognize) != 0 || len(b.e.dev.RecognitionAccess().Recognize) != 0 {
 				t.Fatal("one vote enabled recognition")
 			}
+			if mode == "voted-expiry" {
+				for range 2 {
+					select {
+					case err := <-results:
+						if !errors.Is(err, context.DeadlineExceeded) {
+							t.Fatal("missing expiry after one vote")
+						}
+					case <-ctx.Done():
+						t.Fatal("expiry did not end both reviews")
+					}
+				}
+				if a.e.DecideLAN(ctx, ar) == nil || b.e.DecideLAN(ctx, br) == nil ||
+					len(a.e.dev.RecognitionAccess().Recognize)+len(b.e.dev.RecognitionAccess().Recognize) != 0 {
+					t.Fatal("expired vote reused")
+				}
+				return
+			}
 			if mode == "cancel" {
 				br.Action = "reject"
 			}
@@ -213,6 +236,9 @@ func TestLANBilateralApprovalEndToEnd(t *testing.T) {
 			for range 2 {
 				select {
 				case e := <-results:
+					if mode == "cancel" && errors.Is(e, context.DeadlineExceeded) {
+						t.Fatal("rejection classified as expiry")
+					}
 					if e != nil {
 						failures++
 					}

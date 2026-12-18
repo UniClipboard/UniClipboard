@@ -2,6 +2,30 @@
 
 This record follows the [phase 6 checks](0058-independent-lan-direct.md#phase-6--complete-files-native-acceptance-and-cutover) for [#3320](https://github.com/UniClipboard/UniClipboard/issues/3320). A passing process run does not establish device or rollout readiness.
 
+## Merge scope for #3320
+
+On 2026-12-19 the maintainer ended the remaining acceptance work for this
+merge. The branch includes the [independent LAN cutover](#local-cutover),
+file and directory recovery, and [Android clipboard recovery](#first-new-android-copy-after-process-restart).
+The earlier tables record the state at each checkpoint. Keep their
+original first failures and NOT_RUN entries.
+
+- The final online Mac and Android pair passed 17 paste checks, including
+  denial and recovery. Six unchanged-clipboard restarts produced no
+  duplicate. The [MacBook replay](#macbook-replay-on-the-fixed-revision)
+  records the separate Engine, discovery and benchmark results.
+- Physical WAN isolation, physical iOS and the rest of the installed
+  platform and release matrix remain unverified. The first service-on
+  Android paste veto remains unexplained. Later passes do not establish
+  its cause.
+- Old cross-network approvals do not authorize independent LAN transfers.
+  Older peers may still exchange eligible ordinary content. See the
+  [mixed-version and rollback observations](#macbook-observations) before
+  reverting to the pre-cutover implementation.
+
+This closes the agreed work scope for the merge. It does not certify full
+release coverage or close the parent decision.
+
 ## 6.1 — Baseline and approval
 
 The starting revision was `21d5948b65e885f4fafab79d4b52317619824185`, with a clean tree on 2026-12-18. The previous phase merged at `d92d5d48962a52083f137449ac904becf652b301`. The first probe added only the [two-Engine file scenario](../../engine/nearby_files_e2e_test.go) and fixture setup. Both roles ran locally on macOS arm64 with Go 1.27.4. The role names identify the simulated peers, not operating systems. No host clipboard, plugin, cached introduction, preloaded binding or development relay participated.

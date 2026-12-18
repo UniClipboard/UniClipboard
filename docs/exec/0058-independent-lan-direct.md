@@ -365,4 +365,6 @@ Keep the working path until parity is demonstrated. A merge, an isolated Engine 
 
 ## Completion
 
+The [phase 6 merge scope](0058-phase-6-evidence.md#merge-scope-for-3320) records the maintainer’s decision to stop further acceptance for this merge. Unchecked items across the six phases retain their original evidence requirements for a full release review.
+
 Close each child only with its gate evidence and reviewed implementation. Close the parent when all six children pass, unresolved incident work has an explicit owner or follow-up, and the live documentation describes the shipped behavior. Preserve the original evidence through review. Roll back a failed rollout to the last compatible build without widening trust or silently translating bindings.

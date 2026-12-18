@@ -239,7 +239,7 @@ func (e *Engine) awaitDemand(ctx context.Context, changed <-chan struct{}, p *di
 	pending := landirect.PeerAccess{}
 	if outbound {
 		for _, rel := range access.Recognize {
-			if !e.deliv.NearbyConnected(identity.DeviceID(rel.Public)) {
+			if !e.deliv.Nearby.Connected(identity.DeviceID(rel.Public)) {
 				pending.Recognize = append(pending.Recognize, rel)
 			}
 		}

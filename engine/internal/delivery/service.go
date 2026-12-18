@@ -374,7 +374,7 @@ type Dispatch struct {
 	Settings         policy.Settings
 	op               *SendOp
 	pendingAudit     []Target
-	denied           map[string]bool
+	setup            map[string]lan.SetupResult
 	publishedTargets []Target
 	staged           bool
 	published        chan struct{}
@@ -710,10 +710,10 @@ func (s *Service) PrepareDispatch(ctx context.Context, req DispatchRequest, proc
 		return PreparedDispatch{Disposition: api.SyncNotRequested}, nil
 	}
 	backends := s.SelectBackends(req.BackendIDs)
-	var denied map[string]bool
+	var setup map[string]lan.SetupResult
 	if !req.ReconnectCatchup && len(req.BackendIDs) == 0 && policy.OutboundLanDirect(syncSettings) {
 		if syncSettings.Enabled && processed.Sync && (syncSettings.Automatic || req.Origin == api.OriginExplicit) {
-			denied = s.Nearby.Join(ctx, req.DeviceIDs, req.ExcludeOriginDevice, landirect.DialTimeout)
+			setup = s.Nearby.Join(ctx, req.DeviceIDs, req.ExcludeOriginDevice, landirect.DialTimeout)
 		}
 		if offer := s.nearbySnapshot(); offer != nil {
 			backends = append([]Backend{offer}, backends...)
@@ -721,7 +721,7 @@ func (s *Service) PrepareDispatch(ctx context.Context, req DispatchRequest, proc
 	}
 	d := NewDispatch(s, req, processed.Content, traceID, attemptID, nil)
 	d.Settings = settings
-	d.denied = denied
+	d.setup = setup
 	if staged {
 		d.staged = true
 		d.published = make(chan struct{})
@@ -803,12 +803,13 @@ func (s *Service) offerProcessed(ctx, workContext context.Context, d *Dispatch, 
 	}
 
 	d.holdContent()
-	claimed := d.denied
-	if claimed == nil && len(backends) > 1 {
+	var claimed map[string]bool
+	if len(backends) > 1 {
 		claimed = make(map[string]bool)
 	}
 	view := BackendView{
 		claimed:          claimed,
+		setup:            d.setup,
 		Set:              source,
 		WorkContext:      workContext,
 		TraceCtx:         s.obs.InheritTrace(context.Background(), ctx),

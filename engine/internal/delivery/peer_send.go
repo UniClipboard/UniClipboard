@@ -19,6 +19,7 @@ import (
 	syncpolicy "github.com/uniclipboard/unic/engine/internal/policy"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 	"github.com/uniclipboard/unic/engine/internal/transport/lan"
+	"github.com/uniclipboard/unic/internal/landirect"
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/plugin"
 	"github.com/uniclipboard/unic/plugin/rpc"
@@ -295,7 +296,16 @@ func (d *peerTarget) measure(ctx context.Context, state api.TargetState, err err
 func (d *peerTarget) send(ctx context.Context) (Fact, error) {
 	b := d.b
 	if d.nearby.ID != "" {
-		link := b.s.Nearby.Current(d.key.ID, d.nearby)
+		peer := d.key.ID
+		link := b.s.Nearby.Current(peer, d.nearby)
+		if link == nil && d.view.setup[peer].Deadline.IsZero() {
+			// The queued socket may have ended before any offer. Join only an
+			// already-running dial and never replace the originally pinned grant.
+			result := b.s.Nearby.Join(ctx, []api.DeviceID{api.DeviceID(peer)}, "", landirect.DialTimeout)
+			if !result[peer].Denied && ctx.Err() == nil {
+				link = b.s.Nearby.Current(peer, d.nearby)
+			}
+		}
 		if link == nil {
 			return Fact{}, lan.Reason("lan_unreachable")
 		}
@@ -407,7 +417,13 @@ func (d *peerTarget) preferLocal(ctx context.Context) (Fact, bool, error) {
 		d.log.LANResult = "unsupported"
 	default:
 		started := time.Now()
-		c, reason := b.lan.Bridge.DialClip(ctx, k.ID)
+		dial := ctx
+		if until := d.view.setup[k.ID].Deadline; !until.IsZero() {
+			var cancel context.CancelFunc
+			dial, cancel = context.WithDeadline(ctx, until)
+			defer cancel()
+		}
+		c, reason := b.lan.Bridge.DialClip(dial, k.ID)
 		d.log.LANResult = reason
 		d.log.LANTime = time.Since(started)
 		if c != nil {

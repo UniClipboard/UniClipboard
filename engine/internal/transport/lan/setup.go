@@ -39,10 +39,17 @@ func (s *Sessions) BeginSetup(peer string) func(bool) {
 	}
 }
 
+// SetupResult retains the absolute deadline across independent LAN and
+// ordinary LAN candidates for the same device. Other peers remain unaffected.
+type SetupResult struct {
+	Deadline time.Time
+	Denied   bool
+}
+
 // Join only concrete attempts. All candidates share one deadline. An
 // unavailable listener may fall through to ordinary routing. Failed proof
 // must exclude that device from every other backend in this submission.
-func (s *Sessions) Join(ctx context.Context, devices []api.DeviceID, exclude api.DeviceID, budget time.Duration) map[string]bool {
+func (s *Sessions) Join(ctx context.Context, devices []api.DeviceID, exclude api.DeviceID, budget time.Duration) map[string]SetupResult {
 	s.mu.Lock()
 	var waiting map[string]*setup
 	for id, attempt := range s.pending {
@@ -67,18 +74,16 @@ func (s *Sessions) Join(ctx context.Context, devices []api.DeviceID, exclude api
 		}
 	}
 	// Collect every completed proof failure even when another peer timed out.
-	var denied map[string]bool
+	until, _ := deadline.Deadline()
+	results := make(map[string]SetupResult, len(waiting))
 	for id, attempt := range waiting {
+		outcome := SetupResult{Deadline: until}
 		select {
 		case <-attempt.done:
-			if attempt.denied {
-				if denied == nil {
-					denied = make(map[string]bool)
-				}
-				denied[id] = true
-			}
+			outcome.Denied = attempt.denied
 		default:
 		}
+		results[id] = outcome
 	}
-	return denied
+	return results
 }

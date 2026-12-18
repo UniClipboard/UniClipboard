@@ -7,6 +7,7 @@ import (
 	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/operations"
 	"github.com/uniclipboard/unic/engine/internal/policy"
+	"github.com/uniclipboard/unic/engine/internal/transport/lan"
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/internal/wire"
 )
@@ -20,6 +21,7 @@ type CatchupSend struct {
 // filtered by that backend's policy.
 type BackendView struct {
 	claimed          map[string]bool
+	setup            map[string]lan.SetupResult
 	WorkContext      context.Context
 	TraceCtx         context.Context
 	Set              SendSet
@@ -35,7 +37,7 @@ type BackendView struct {
 }
 
 func (v BackendView) AllowsDevice(peerID string) bool {
-	if v.claimed[peerID] {
+	if v.claimed[peerID] || v.setup[peerID].Denied {
 		return false
 	}
 	id := api.DeviceID(peerID)

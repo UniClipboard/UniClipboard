@@ -405,7 +405,7 @@ func (s *Service) PeerLinkSnapshots() map[api.PluginID]map[string]rpc.PeerLinkSt
 
 func (s *Service) PeerConnected(instanceID, deviceID string) bool {
 	if instanceID == api.LANInstance {
-		return s.NearbyConnected(deviceID)
+		return s.Nearby.Connected(deviceID)
 	}
 	for _, pb := range s.PeerProcs() {
 		if (instanceID == "" || string(pb.id) == instanceID) && pb.Connected(deviceID) {

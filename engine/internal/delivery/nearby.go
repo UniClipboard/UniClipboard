@@ -11,10 +11,6 @@ import (
 	"github.com/uniclipboard/unic/internal/landirect"
 )
 
-func (s *Service) NearbyConnected(peer string) bool {
-	return s.Nearby.Connected(peer)
-}
-
 // ServeNearby owns the authenticated socket until all its streams have exited.
 func (s *Service) ServeNearby(ctx context.Context, session *devices.LANSession, ready func()) error {
 	raw, _ := session.Socket()

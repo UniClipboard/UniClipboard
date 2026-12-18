@@ -27,7 +27,7 @@ import (
 	"github.com/uniclipboard/unic/internal/plugins/builtinexport"
 	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
 	"github.com/uniclipboard/unic/internal/plugins/builtinsecurity"
-	"github.com/uniclipboard/unic/internal/tcnet"
+	"github.com/uniclipboard/unic/internal/tcnet/derpurl"
 )
 
 // Size is a byte count written as an integer or as a string like "512MB".
@@ -825,7 +825,7 @@ func (c Config) Validate() error {
 	if !validPluginMirrorURL(c.Plugins.MirrorURL) {
 		return errors.New("plugins.mirror_url: must be an https URL without credentials, query or fragment")
 	}
-	if _, err := tcnet.ValidateDERPMapURL(c.Sync.DERPMapURL); err != nil {
+	if _, err := derpurl.ValidateDERPMapURL(c.Sync.DERPMapURL); err != nil {
 		return fmt.Errorf("sync.derp_map_url: %w", err)
 	}
 	lua := map[string]bool{}
@@ -846,7 +846,7 @@ func (c Config) Validate() error {
 			if id != builtinclassify.ID {
 				return fmt.Errorf("plugins.instances.%q: this plugin takes no classification rules", id)
 			}
-			if _, err := builtinclassify.New(in.Rules, in.DisabledDefaultTags, in.EnabledOptionalTags...); err != nil {
+			if err := builtinclassify.Validate(in.Rules, in.DisabledDefaultTags, in.EnabledOptionalTags...); err != nil {
 				return fmt.Errorf("plugins.instances.%q: %w", id, err)
 			}
 		}

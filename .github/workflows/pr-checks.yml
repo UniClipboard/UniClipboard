@@ -308,7 +308,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.unicd_memory == 'true' || needs.changes.outputs.desktop_idle_memory == 'true'
     runs-on: macos-15
-    timeout-minutes: 36
+    timeout-minutes: 42
     env:
       TMPDIR: /private/tmp
     steps:
@@ -343,6 +343,24 @@ jobs:
           name: unicd-memory-gate
           overwrite: true
           path: .build/bench/unicd-memory-gate
+          retention-days: 14
+      # Either the service or Desktop selection exercises the resident Helper.
+      - uses: actions/setup-python@v6
+        if: "!cancelled() && steps.setup.outcome == 'success'"
+        id: helper_python
+        with:
+          python-version: '3.13'
+      - name: Measure desktop.helper-memory
+        if: "!cancelled() && steps.helper_python.outcome == 'success'"
+        timeout-minutes: 6
+        run: ./bench run desktop.helper-memory --output .build/bench/desktop-helper-memory --json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-helper-memory
+          overwrite: true
+          path: .build/bench/desktop-helper-memory
+          if-no-files-found: error
           retention-days: 14
       - name: Measure desktop.idle-memory
         if: "!cancelled() && steps.setup.outcome == 'success' && needs.changes.outputs.desktop_idle_memory == 'true'"

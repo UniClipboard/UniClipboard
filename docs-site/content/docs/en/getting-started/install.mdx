@@ -9,7 +9,7 @@ Download the installer for your platform from [uniclipboard.app/download](https:
 
 <Tabs items={['macOS', 'Windows', 'Linux']}>
   <Tab value="macOS">
-    Download the `.dmg` image (supports Apple Silicon and Intel), open it, and drag **Unic** into the Applications folder.
+    Download the `.dmg` image (supports Apple Silicon and Intel), open it, and drag **Unic** into the Applications folder. Keep the app bundle intact. Unic starts its background Helper automatically.
 
     Or install with Homebrew:
 
@@ -21,10 +21,10 @@ Download the installer for your platform from [uniclipboard.app/download](https:
     Two options are available (x64 and ARM64):
 
     - **Installer (`.exe`)**: Double-click to run the setup wizard; supports automatic updates.
-    - **Portable (`.zip`)**: Extract and run without writing system installation entries. Open **Settings > About** to check for updates or enable background downloads. Confirm the restart to update in place and keep your `data/` folder. For Scoop installs, use `scoop update uniclipboard`.
+    - **Portable (`.zip`)**: Extract the entire archive and run `unic-desktop.exe`. Keep `unic-helper.exe` and `unic-desktop.roles` from the same build in that folder. The portable app creates no system installation entries. Open **Settings > About** to check for updates or enable background downloads. Confirm the restart to update in place and keep your `data/` folder. For Scoop installs, use `scoop update uniclipboard`.
   </Tab>
   <Tab value="Linux">
-    Choose the package for your distribution (x64 and ARM64):
+    Install the complete package for your distribution (x64 or ARM64). Start Unic from the application menu. The launcher starts the matching Helper automatically.
 
     - **Debian / Ubuntu**: On Ubuntu 24.04 LTS or later, install the `.deb` with `apt`. On Debian, use a release that provides GTK 4.14 or later.
     - **Fedora / RHEL**: On a release that provides GTK 4.14 or later and `gtk4-layer-shell`, install the `.rpm` with `dnf install`.
@@ -102,7 +102,7 @@ Reads the product version, build number, and source commit without starting the 
 
 ## Run from source (developers)
 
-If you want to build from source or contribute, you only need [Go](https://go.dev/dl/):
+Install [Go](https://go.dev/dl/), Git and Make. For a macOS build, use a Mac with the Xcode Command Line Tools. The build uses cgo and `codesign`.
 
 <Steps>
 <Step>
@@ -120,7 +120,7 @@ cd UniClipboard
 make run-desktop
 ```
 
-This builds `unic`, `unicd`, and `unic-desktop` into `dist/` and launches the desktop app using `.cache/desktop-dev` inside the repository as an isolated data directory.
+This command builds `unic`, `unicd`, `unic-desktop` and `unic-helper` in `dist/`. Windows executables have the `.exe` suffix. Keep `unic-desktop`, `unic-helper` and their signature file `unic-desktop.roles` from the same build together. The command starts the desktop app with an isolated data directory at `.cache/desktop-dev` in the repository.
 </Step>
 </Steps>
 

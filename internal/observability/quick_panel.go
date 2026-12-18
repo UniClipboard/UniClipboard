@@ -1,3 +1,5 @@
+//go:build !unic_client
+
 package observability
 
 import (
@@ -19,29 +21,6 @@ var (
 		0.25, 0.5, 1, 2, 5, 10, 20, 30, 60, 120, 300,
 	)
 )
-
-// QuickPanelSample holds a bounded, anonymous Quick Panel telemetry sample
-// submitted over the local socket to unicd.
-type QuickPanelSample struct {
-	Event             string   `json:"event"`
-	Trigger           string   `json:"trigger,omitempty"`
-	Warmth            string   `json:"warmth,omitempty"`
-	Action            string   `json:"action,omitempty"`
-	Milestone         string   `json:"milestone,omitempty"`
-	Stage             string   `json:"stage,omitempty"`
-	Kind              string   `json:"kind,omitempty"`
-	Result            string   `json:"result,omitempty"`
-	Code              string   `json:"code,omitempty"`
-	Reason            string   `json:"reason,omitempty"`
-	Outcome           string   `json:"outcome,omitempty"`
-	Mode              string   `json:"mode,omitempty"`
-	ContentKind       string   `json:"content_kind,omitempty"`
-	UsedSearch        *bool    `json:"used_search,omitempty"`
-	UsedFilter        *bool    `json:"used_filter,omitempty"`
-	DurationSeconds   *float64 `json:"duration_seconds,omitempty"`
-	PlacementMode     string   `json:"placement_mode,omitempty"`
-	PlacementFallback string   `json:"placement_fallback,omitempty"`
-}
 
 type quickPanelInstruments struct {
 	openAttempts      metric.Int64Counter

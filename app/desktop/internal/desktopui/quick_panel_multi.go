@@ -683,6 +683,13 @@ func (p *quickPanelState) renderMultiQueueOp(a qpPalette, key, label, glyph stri
 	})
 }
 
+const mergePreviewLines = 4
+
+// Reserve the full preview plus padding and borders even for single-line joins.
+func mergePreviewHeight(textScale float32) float32 {
+	return mergePreviewLines*max(float32(17), 12*textScale*1.45) + 2*(8+1)
+}
+
 func (p *quickPanelState) renderMultiMergeBox(a qpPalette) {
 	warnBg := p.colors.Color(ui.Current().Theme().Dark, "status-yellow-background")
 	warnFg := p.colors.Color(ui.Current().Theme().Dark, "status-yellow-text")
@@ -705,7 +712,7 @@ func (p *quickPanelState) renderMultiMergeBox(a qpPalette) {
 				chip.Children(func() {
 					ui.Text(p.tr(sep.label)).Style(style.FontSize(p.scaledPanelText(11)), style.Dynamic(func() style.Attr {
 						if on() {
-							return style.Of(style.TextColor(a.primary), style.FontWeight(600))
+							return style.TextColor(a.primary)
 						}
 						return style.TextColor(a.foreground)
 					}))
@@ -723,9 +730,12 @@ func (p *quickPanelState) renderMultiMergeBox(a qpPalette) {
 			return eligibility{allowed, reason}
 		})
 		ui.Show(func() bool { return state.Get().allowed }, func() {
-			ui.Column().Key("merge-preview").Style(style.Width(style.Fill), style.Padding(8, 10), style.Radius(8), style.Background(a.muted.Alpha(.55)), style.BorderWidth(1), style.BorderColor(a.border)).Children(func() {
+			ui.Column().Key("merge-preview").Style(style.Width(style.Fill), style.Height(func() float32 {
+				p.observePanel()
+				return mergePreviewHeight(zoomScale(p.textZoom))
+			}), style.Padding(8, 10), style.Radius(8), style.Background(a.muted.Alpha(.55)), style.BorderWidth(1), style.BorderColor(a.border)).Children(func() {
 				ui.Text(func() string { p.observePanel(); return p.mergedPreviewText() }).
-					Style(style.FontSize(p.scaledPanelText(12)), style.TextColor(a.foreground), style.Width(style.Fill), style.MaxLines(4)).Selectable()
+					Style(style.FontSize(p.scaledPanelText(12)), style.TextColor(a.foreground), style.Width(style.Fill), style.MaxLines(mergePreviewLines)).Selectable()
 			})
 		}, func() {
 			ui.Column().Key("merge-warn").Style(style.Width(style.Fill), style.Padding(8, 10), style.Radius(8), style.Background(warnBg)).Children(func() {

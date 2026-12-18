@@ -58,7 +58,7 @@ func PrepareBinaries(ctx context.Context, opts *Options) (map[string]report.Bina
 		exeExt = ".exe"
 	}
 
-	buildOne := func(dst string, pkg string, tags []string, isWindowsGUI bool) error {
+	buildOne := func(dst string, pkg string, tags []string, desktopPair bool) error {
 		if opts.UsePrebuilt {
 			return nil // collectBinaryInfo below checks the expected file and records its digest.
 		}
@@ -69,14 +69,18 @@ func PrepareBinaries(ctx context.Context, opts *Options) (map[string]report.Bina
 			return err
 		}
 		ldflags := "-s -w"
-		if runtime.GOOS == "windows" && isWindowsGUI {
+		if runtime.GOOS == "windows" && desktopPair {
 			ldflags += " -H windowsgui"
 		}
 		args := []string{"build", "-trimpath", "-buildvcs=false", "-ldflags=" + ldflags}
 		if len(tags) > 0 {
 			args = append(args, "-tags", strings.Join(tags, ","))
 		}
-		args = append(args, "-o", dst, pkg)
+		if desktopPair {
+			args = []string{"run", "./app/desktop/build", "-out", filepath.Dir(dst), "-ldflags", ldflags, "-tags", strings.Join(tags, ",")}
+		} else {
+			args = append(args, "-o", dst, pkg)
+		}
 		cmd := exec.CommandContext(ctx, "go", args...)
 		cmd.Dir = opts.RepoRoot
 		if out, err := cmd.CombinedOutput(); err != nil {
@@ -157,16 +161,37 @@ func PrepareBinaries(ctx context.Context, opts *Options) (map[string]report.Bina
 	if err := record("unicd", opts.Binaries.Unicd, nil); err != nil {
 		return nil, err
 	}
-	if err := record("unic-desktop", opts.Binaries.Desktop, nil); err != nil {
+	recordPair := func(suffix, launcher string, tags []string) error {
+		if launcher == "" {
+			return nil
+		}
+		tags = append(tags, "unic_split")
+		if err := record("unic-desktop"+suffix, launcher, tags); err != nil {
+			return err
+		}
+		return record("unic-helper"+suffix, helperPath(launcher), append(tags, "unic_helper", "unic_client", "mygo_nowebview", "mygo_noinspector"))
+	}
+	if err := recordPair("", opts.Binaries.Desktop, nil); err != nil {
 		return nil, err
 	}
 	if err := record("unicd-bench-probe", opts.Binaries.UnicdProbe, []string{"bench_probe"}); err != nil {
 		return nil, err
 	}
-	if err := record("unic-desktop-e2e-probe", opts.Binaries.DesktopE2EProbe, []string{"desktop_e2e", "bench_probe"}); err != nil {
+	if err := recordPair("-e2e-probe", opts.Binaries.DesktopE2EProbe, []string{"desktop_e2e", "bench_probe"}); err != nil {
 		return nil, err
 	}
 	return info, nil
+}
+
+func helperPath(launcher string) string {
+	if launcher == "" {
+		return ""
+	}
+	suffix := ""
+	if runtime.GOOS == "windows" {
+		suffix = ".exe"
+	}
+	return filepath.Join(filepath.Dir(launcher), "unic-helper"+suffix)
 }
 
 func ensureSiblingPair(desktopBin, daemonBin, daemonName string) error {

@@ -175,7 +175,7 @@ func (d *viewState) classificationRuleEditor(k desktopkit.Kit, form *classificat
 				} else {
 					rules[form.index] = rule
 				}
-				_, err := builtinclassify.New(rules, instance.DisabledDefaultTags, instance.EnabledOptionalTags...)
+				err := builtinclassify.Validate(rules, instance.DisabledDefaultTags, instance.EnabledOptionalTags...)
 				form.invalid = err != nil
 				if form.invalid {
 					d.toastError(d.tr("请输入有效的 Go 正则表达式和标签。表达式最多 1024 字节，标签最多 64 字节。"), desktopkit.ToastOptions{ID: "classify-invalid"})

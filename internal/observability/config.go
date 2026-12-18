@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -117,4 +118,22 @@ type override struct {
 	level    string
 	deadline time.Time
 	timer    *time.Timer
+}
+
+var releaseVersionPattern = regexp.MustCompile(`^[A-Za-z0-9._+-]+$`)
+
+func safeVersion(v string) string {
+	if len(v) > 64 || !releaseVersionPattern.MatchString(v) {
+		return "dev"
+	}
+	return v
+}
+
+func normalizeProduct(product string) string {
+	switch product {
+	case "cli", "desktop", "mobile":
+		return product
+	default:
+		return "cli"
+	}
 }

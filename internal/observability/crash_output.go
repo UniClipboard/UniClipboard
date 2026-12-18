@@ -4,11 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"runtime/debug"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -318,93 +316,4 @@ func ParseGoCrashReport(raw []byte, defaultProduct, role string, ts time.Time) (
 		Frames:      topDown,
 		Timestamp:   ts,
 	}), true
-}
-
-func (g *analyticsGeneration) scanPendingCrashes() {
-	dir := g.c.opts.Dir
-	if dir == "" {
-		return
-	}
-	logsDir := filepath.Join(dir, "logs")
-	entries, err := os.ReadDir(logsDir)
-	if err != nil {
-		return
-	}
-	root, err := os.OpenRoot(logsDir)
-	if err != nil {
-		return
-	}
-	defer func() { _ = root.Close() }()
-
-	names := make([]string, 0, len(entries))
-	for _, entry := range entries {
-		if isCrashArtifactName(entry.Name()) {
-			names = append(names, entry.Name())
-		}
-	}
-	sort.Strings(names)
-	selfPID := os.Getpid()
-	processed := 0
-	for _, name := range names {
-		if g.ctx.Err() != nil {
-			return
-		}
-		if strings.HasSuffix(name, ".txt") && crashFilePID(name) == selfPID {
-			continue
-		}
-		info, err := root.Lstat(name)
-		if err != nil || !info.Mode().IsRegular() {
-			continue
-		}
-		if info.Size() == 0 {
-			// Empty leftover file from a previous non-crashing process.
-			_ = root.Remove(name)
-			continue
-		}
-		if processed >= maxCrashFilesRetained {
-			_ = root.Remove(name)
-			continue
-		}
-		f, err := root.Open(name)
-		if err != nil {
-			continue
-		}
-		raw, rerr := io.ReadAll(io.LimitReader(f, maxCrashFileReadBytes))
-		_ = f.Close()
-		_ = root.Remove(name)
-		if rerr != nil || len(raw) == 0 {
-			continue
-		}
-		processed++
-		now := time.Now().UTC()
-		if g.c.opts.Now != nil {
-			now = g.c.opts.Now().UTC()
-		}
-		var report ExceptionReport
-		var ok bool
-		if strings.HasSuffix(name, ".json") {
-			if json.Unmarshal(raw, &report) == nil {
-				report = SanitizeExceptionReport(report)
-				if report.ProcessRole == "" {
-					report.ProcessRole = crashFileRole(name)
-				}
-				if report.Product == "" {
-					report.Product = productForRole(report.ProcessRole, g.defaultProduct)
-				}
-				ok = true
-			}
-		} else {
-			role := crashFileRole(name)
-			report, ok = ParseGoCrashReport(raw, g.defaultProduct, role, info.ModTime().UTC())
-		}
-		if !ok {
-			continue
-		}
-		fp := computeExceptionFingerprint(report)
-		if !g.excLimiter.allow(fp, now) {
-			g.c.drop(3, 0, 1)
-			continue
-		}
-		g.enqueueException(report, now)
-	}
 }

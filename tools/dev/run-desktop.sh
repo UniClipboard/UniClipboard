@@ -22,6 +22,7 @@ umask 077
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 desktop="$repo/dist/unic-desktop"
+helper="$repo/dist/unic-helper"
 unic="$repo/dist/unic"
 home="$repo/.cache/desktop-dev"
 runtime="$home/desktop-runtime"
@@ -71,7 +72,7 @@ fi
 # `--mode`, so this never matches the `--role tray --command ...` helpers that
 # this script starts.
 tray_pids() {
-	pgrep -f "$desktop --role (helper|tray) --mode" 2>/dev/null || true
+	pgrep -f "$helper --role helper --mode" 2>/dev/null || true
 }
 tray_running() { [ -n "$(tray_pids)" ]; }
 

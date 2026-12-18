@@ -71,32 +71,10 @@ func scenarioAuditPerfCueBackground(t *testing.T) {
 		raw, _ := json.MarshalIndent(receipt, "", "  ")
 		must(t, os.WriteFile(filepath.Join(private, "manifest.json"), append(raw, '\n'), 0o600))
 	}()
-	binaries := map[string]string{}
-	for _, spec := range []struct{ name, tags, pkg string }{
-		{"unic", "", "./app/service/cmd/unic"},
-		{"unicd", "", "./app/service/cmd/unicd"},
-		{"unic-desktop", "desktop_e2e", "./app/desktop/cmd/unic-desktop"},
-	} {
-		args := []string{"build"}
-		if race {
-			args = append(args, "-race")
-		}
-		if spec.tags != "" {
-			args = append(args, "-tags", spec.tags)
-		}
-		path := filepath.Join(bin, spec.name+suffix)
-		args = append(args, "-o", path, spec.pkg)
-		cmd := exec.Command("go", args...)
-		cmd.Dir = root
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("build %s: %v\n%s", spec.name, err, out)
-		}
-		binaries[spec.name] = hash(t, path)
-	}
+	binaries := buildProcessFixtures(t, root, bin, suffix, race, false)
 	receipt["binary_sha256"] = binaries
 
-	normal := newAuditPerfProfile(t, base, private, bin, suffix, "normal", binaries["unic-desktop"])
+	normal := newAuditPerfProfile(t, base, private, bin, suffix, "normal", binaries)
 	profiles = append(profiles, normal)
 	normal.initialize()
 	normal.startService()
@@ -289,7 +267,7 @@ func scenarioAuditPerfCueBackground(t *testing.T) {
 	}
 	checks = append(checks, "quick GUI close and reopen preserves the previous complete background period")
 
-	light := newAuditPerfProfile(t, base, private, bin, suffix, "lightweight", binaries["unic-desktop"])
+	light := newAuditPerfProfile(t, base, private, bin, suffix, "lightweight", binaries)
 	profiles = append(profiles, light)
 	light.initialize()
 	light.startService()
@@ -342,13 +320,13 @@ type auditPerfProfile struct {
 	private string
 	bin     string
 	suffix  string
-	hash    string
+	hashes  map[string]string
 	env     []string
 	client  *api.Client
 	owned   []*child
 }
 
-func newAuditPerfProfile(t *testing.T, base, private, bin, suffix, mode, desktopHash string) *auditPerfProfile {
+func newAuditPerfProfile(t *testing.T, base, private, bin, suffix, mode string, hashes map[string]string) *auditPerfProfile {
 	home := filepath.Join(base, mode)
 	must(t, os.MkdirAll(home, 0o700))
 	discovery := filepath.Join(base, "discovery")
@@ -372,7 +350,7 @@ func newAuditPerfProfile(t *testing.T, base, private, bin, suffix, mode, desktop
 		"APPDATA="+filepath.Join(discovery, "roaming"), "LOCALAPPDATA="+filepath.Join(discovery, "local"),
 		"XDG_CONFIG_HOME="+filepath.Join(discovery, "config"), "XDG_DATA_HOME="+filepath.Join(discovery, "data"),
 	)
-	return &auditPerfProfile{t: t, base: base, name: mode, home: home, private: private, bin: bin, suffix: suffix, hash: desktopHash, env: env, client: api.NewClient(filepath.Join(home, "unic.sock"))}
+	return &auditPerfProfile{t: t, base: base, name: mode, home: home, private: private, bin: bin, suffix: suffix, hashes: hashes, env: env, client: api.NewClient(filepath.Join(home, "unic.sock"))}
 }
 
 func (p *auditPerfProfile) initialize() {
@@ -476,7 +454,7 @@ func (p *auditPerfProfile) waitRole(role string) desktopRoleIdentity {
 		}
 		time.Sleep(80 * time.Millisecond)
 	}
-	if err != nil || info.PID <= 0 || info.Role != role || info.Profile != p.home || info.BinarySHA256 != p.hash {
+	if err != nil || info.PID <= 0 || info.Role != role || info.Profile != p.home || info.BinarySHA256 != roleImageHash(p.hashes, role) {
 		p.t.Fatalf("unverified %s role: %+v, err=%v", role, info, err)
 	}
 	return info
@@ -578,7 +556,7 @@ func (p *auditPerfProfile) close() error {
 		if err != nil {
 			continue
 		}
-		if info.Profile != p.home || info.BinarySHA256 != p.hash {
+		if info.Profile != p.home || info.BinarySHA256 != roleImageHash(p.hashes, role) {
 			failures = append(failures, "foreign role remained during cleanup")
 			continue
 		}

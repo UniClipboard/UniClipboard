@@ -1,8 +1,12 @@
+//go:build !unic_helper
+
 // Command unic-desktop runs the GUI and the system clipboard adapter.
 package main
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -12,33 +16,24 @@ import (
 	"slices"
 	"time"
 
-	"github.com/uniclipboard/unic/internal/releaseinfo"
-
-	"encoding/json"
-	"errors"
+	"github.com/egoist/mygo"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/appupdates"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
 	"github.com/uniclipboard/unic/app/desktop/internal/lifecycle"
 	"github.com/uniclipboard/unic/app/desktop/internal/setupflow"
+	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
-	"github.com/uniclipboard/unic/internal/observability"
+	paths "github.com/uniclipboard/unic/internal/localpaths"
+	"github.com/uniclipboard/unic/internal/releaseinfo"
 	"github.com/uniclipboard/unic/internal/servicelaunch"
 	"github.com/uniclipboard/unic/internal/servicelifecycle"
-
-	api "github.com/uniclipboard/unic/internal/localapi"
-	paths "github.com/uniclipboard/unic/internal/localpaths"
 )
+
+var enterDedicatedHelper func(bool, string) error
 
 const backgroundUpdateCommand = "--register-background-update"
 
-func client() (*api.Client, error) {
-	s, e := paths.Socket()
-	if e != nil {
-		return nil, e
-	}
-	return api.NewClient(s), nil
-}
 func main() {
 	started := time.Now()
 	args := os.Args[1:]
@@ -80,6 +75,9 @@ func runDesktop(args []string, started time.Time) error {
 		if err := os.Setenv("UNIC_DESKTOP_PROFILE_KIND", kind); err != nil {
 			return err
 		}
+	}
+	if len(args) == 2 && args[0] == loginCommand && runtime.GOOS != "darwin" {
+		return applyLauncherLogin(args[1])
 	}
 	flags := flag.NewFlagSet("unic-desktop", flag.ContinueOnError)
 	cueFlag := flags.Bool("cue", false, "show the current Action Cue")
@@ -151,6 +149,10 @@ func runDesktop(args []string, started time.Time) error {
 		return json.NewEncoder(os.Stdout).Encode(result)
 	}
 
+	if *role == string(desktopprocess.Helper) && enterDedicatedHelper != nil {
+		// Resolve tray aliases before handing the role to the installed companion.
+		return enterDedicatedHelper(*background, *mode)
+	}
 	path, err := paths.Config()
 	if err != nil {
 		return err
@@ -169,20 +171,7 @@ func runDesktop(args []string, started time.Time) error {
 	desktopLaunchBackground = *background
 	if *role != "" {
 		selectedRole := desktopprocess.Role(*role)
-		setRoleProcessName(selectedRole)
-		crashRole := desktopCrashRole(selectedRole)
-		if dir, derr := paths.Dir(); derr == nil {
-			if closeCrash, cerr := observability.InstallCrashOutput(dir, crashRole); cerr == nil {
-				defer closeCrash()
-			}
-			defer func() {
-				if rec := recover(); rec != nil {
-					reportDesktopPanic(dir, crashRole, rec)
-					panic(rec)
-				}
-			}()
-		}
-		return runRole(selectedRole, settings)
+		return startDesktopRole(selectedRole, settings)
 	}
 	dir, err := paths.Dir()
 	if err != nil {
@@ -413,32 +402,32 @@ func trunc(s string, n int) string {
 	return s[:n]
 }
 
-func desktopCrashRole(role desktopprocess.Role) string {
-	switch role {
-	case desktopprocess.Helper:
-		return "tray"
-	case desktopprocess.GUI:
-		return "gui"
-	case desktopprocess.QuickPanel:
-		return "quick_panel"
-	case desktopprocess.Stack:
-		return "stack"
-	case desktopprocess.Update:
-		return "update"
-	default:
-		return "gui"
+// Windows and Linux register the current executable for login. Apply the
+// saved preference from the public launcher, so future logins still evaluate
+// setup, lightweight mode and the background preference.
+func applyLauncherLogin(action string) error {
+	if (action != "sync" && action != "retry") || os.Getenv("UNIC_DESKTOP_PROFILE_KIND") != "default" {
+		return errors.New("invalid login registration request")
 	}
-}
-
-func reportDesktopPanic(dir, role string, recovered any) {
-	report := observability.BuildPanicReport("desktop", role, recovered, 2)
-	if cli, err := client(); err == nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
-		err = cli.SendException(ctx, report)
-		cancel()
-		if err == nil {
-			return
-		}
+	if _, err := desktopprocess.Executable(desktopprocess.GUI); err != nil {
+		return err
 	}
-	_ = observability.WritePendingException(dir, report)
+	dir, err := paths.Dir()
+	if err != nil {
+		return err
+	}
+	cfg, err := paths.Config()
+	if err != nil {
+		return err
+	}
+	settings, err := config.Open(cfg, func(string, ...any) {})
+	if err != nil {
+		return err
+	}
+	mygo.App.SetName(desktopAppName)
+	enabled, err := desktopLoginRegistration(dir).Apply(settings.Current().Desktop.LaunchAtLogin, action == "retry")
+	if encodeErr := json.NewEncoder(os.Stdout).Encode(enabled); encodeErr != nil {
+		return encodeErr
+	}
+	return err
 }

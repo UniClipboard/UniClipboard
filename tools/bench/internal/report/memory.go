@@ -10,6 +10,7 @@ import (
 // Fixed native checks use strict decimal byte ceilings on window maxima.
 const (
 	ServiceLimit = 32_000_000
+	HelperLimit  = 15_000_000
 	DesktopLimit = 100_000_000
 )
 
@@ -17,6 +18,8 @@ func MemoryLimit(id string) uint64 {
 	switch id {
 	case "service.memory-gate", "service.audit-memory", "service.reconnect":
 		return ServiceLimit
+	case "desktop.helper-memory":
+		return HelperLimit
 	case "desktop.idle-memory":
 		return DesktopLimit
 	default:
@@ -34,7 +37,7 @@ func memoryWindows(id string) []string {
 		return hub
 	case "service.memory-gate":
 		return slices.Concat(audit, []string{"connected_idle_sender_peak_bytes", "connected_idle_receiver_peak_bytes", "settle_30_50_sender_peak_bytes", "settle_30_50_receiver_peak_bytes"}, hub)
-	case "desktop.idle-memory":
+	case "desktop.helper-memory", "desktop.idle-memory":
 		return []string{"idle_peak_bytes"}
 	default:
 		return nil

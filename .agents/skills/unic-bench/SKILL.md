@@ -20,7 +20,7 @@ description: Use proactively when implementing features, debugging slow operatio
 
 | Situation | Action |
 |---|---|
-| Native memory limits on macOS ARM64 | Run `./bench run service.memory-gate --json` for the nine daemon windows or `./bench run desktop.idle-memory --json` for authorized visible History checks. Use one fixed pass without profile flags. |
+| Native memory limits on macOS ARM64 | Run `./bench run service.memory-gate --json` for the nine daemon windows, [`desktop.helper-memory`](../../../app/desktop/prototype/helper/README.md#pr-memory-check) for the resident Helper or `./bench run desktop.idle-memory --json` for authorized visible History checks. Use one fixed pass without profile flags. |
 | Focused daemon diagnosis | Select `service.audit-memory` or `service.reconnect` for fixed windows. Use `service.image-paired` for both image tracks. |
 | Low risk or initial diagnosis | `./bench run ID --quick --json` for a smoke check |
 | Hot path, repeated work, regression or optimization | `./bench compare ID --base "$BASE" --json` with standard repetitions |

@@ -146,10 +146,7 @@ func setupTrayWith(ctx context.Context, cfg config.Desktop, goos string, createT
 			tray.PopUpMenu()
 		})
 	}
-	icon := trayicon.New(tray.SetIcon)
-	if err := icon.SetStyle(cfg.TrayIcon); err != nil {
-		logHostFailure()
-	}
+	icon := trayicon.NewDisplayed(cfg.TrayIcon, tray.SetIcon)
 	themeCtx, cancelTheme := context.WithCancel(ctx)
 	refresh := func() {
 		hooks.runOnMain(func() {

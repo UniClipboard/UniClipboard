@@ -9,7 +9,7 @@ description: 下载并安装 Unic 桌面端、移动端（iOS / Android）与命
 
 <Tabs items={['macOS', 'Windows', 'Linux']}>
   <Tab value="macOS">
-    下载 `.dmg` 镜像（支持 Apple Silicon 与 Intel），打开后将 **Unic** 拖入「应用程序」文件夹即可。
+    下载 `.dmg` 镜像（支持 Apple Silicon 与 Intel），打开后将 **Unic** 拖入「应用程序」文件夹即可。请保留完整的应用包。Unic 会自动启动后台辅助程序。
 
     如果使用 Homebrew：
 
@@ -21,10 +21,10 @@ description: 下载并安装 Unic 桌面端、移动端（iOS / Android）与命
     提供两种选择（支持 x64 与 ARM64）：
 
     - **安装程序（`.exe`）**：双击运行安装向导，支持自动更新。
-    - **便携版（`.zip`）**：解压即用。在**设置 → 关于**中检查更新或开启后台下载，确认重启后原地更新并保留 `data/` 目录。通过 Scoop 安装时，请使用 `scoop update uniclipboard` 更新。
+    - **便携版（`.zip`）**：完整解压后，运行 `unic-desktop.exe`。请在同一目录中保留本次构建的 `unic-helper.exe` 和 `unic-desktop.roles`。便携版不会写入系统安装记录。在**设置 → 关于**中检查更新或开启后台下载，确认重启后原地更新并保留 `data/` 目录。通过 Scoop 安装时，请使用 `scoop update uniclipboard` 更新。
   </Tab>
   <Tab value="Linux">
-    按发行版选择对应包格式（支持 x64 与 ARM64）：
+    请按发行版安装完整的软件包（支持 x64 和 ARM64）。从应用程序菜单启动 Unic。启动器会自动启动配套的后台辅助程序。
 
     - **Debian / Ubuntu**：在 Ubuntu 24.04 LTS 或更高版本上，使用 `apt` 安装 `.deb`。在 Debian 上，使用提供 GTK 4.14 或更高版本的发行版。
     - **Fedora / RHEL**：在提供 GTK 4.14 或更高版本及 `gtk4-layer-shell` 的发行版上，使用 `dnf install` 安装 `.rpm`。
@@ -102,7 +102,7 @@ unicd --version --json
 
 ## 从源码运行（开发者）
 
-如果你希望从源码构建或参与开发，只需安装 [Go](https://go.dev/dl/)：
+请安装 [Go](https://go.dev/dl/)、Git 和 Make。要构建 macOS 版，请使用已安装 Xcode 命令行工具的 Mac。构建过程需要 cgo 和 `codesign`。
 
 <Steps>
 <Step>
@@ -120,7 +120,7 @@ cd UniClipboard
 make run-desktop
 ```
 
-该命令会构建 `unic`、`unicd`、`unic-desktop` 到 `dist/`，并以仓库内 `.cache/desktop-dev` 作为独立数据目录启动桌面端。
+该命令在 `dist/` 中生成 `unic`、`unicd`、`unic-desktop` 和 `unic-helper`。Windows 可执行文件使用 `.exe` 后缀。请在同一目录中保留同一次构建的 `unic-desktop`、`unic-helper` 和签名文件 `unic-desktop.roles`。该命令还会启动桌面端，并使用仓库内的 `.cache/desktop-dev` 作为独立数据目录。
 </Step>
 </Steps>
 

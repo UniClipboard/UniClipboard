@@ -61,7 +61,7 @@ Run the smallest relevant authorized measurement autonomously. Extend or add a r
 | 任务 | 命令 |
 |---|---|
 | 测试（核心 + 桌面） | `TMPDIR=/private/tmp go test -race ./...`（macOS 避免长路径与 `/tmp` 符号链接） |
-| 构建桌面端 / 无头版 | `go build -o unic-desktop ./app/desktop/cmd/unic-desktop` / `make build-headless` |
+| 构建桌面端 / 无头版 | `go run ./app/desktop/build -out dist` / `make build-headless` |
 | 文档校验 | `go run ./tools/docscheck`（`make docs-check`） |
 | CLI 端到端 / 服务生命周期 | `UNIC_E2E=1 go test ./e2e/cli -v` / `make service-lifecycle-e2e` |
 | 用户文档站（`docs-site/`） | `cd docs-site && bun install && bun run check:docs && bun run build` |

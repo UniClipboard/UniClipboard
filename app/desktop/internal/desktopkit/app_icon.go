@@ -1,4 +1,4 @@
-package desktopui
+package desktopkit
 
 import (
 	"sync"
@@ -8,7 +8,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/appicons"
 )
 
-var appIcon = sync.OnceValue(func() ui.ImageSource {
+var AppIcon = sync.OnceValue(func() ui.ImageSource {
 	src, err := ui.DecodeImage(appicons.PNG)
 	if err != nil {
 		panic(err)

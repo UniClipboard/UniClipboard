@@ -756,8 +756,10 @@ func validatePopupInteractions(items []PopupInteractionSpec) error {
 }
 
 func validateStateInteractions(items []StateInteractionSpec) error {
-	if len(items) == 0 {
-		return errors.New("SPEC_TAMPERED: interactions.toml must define at least one state_interactions stability contract")
+	if !slices.ContainsFunc(items, func(st StateInteractionSpec) bool {
+		return st.Action == "quick_panel_merge_separator" && st.Scene == "quick-panel:multi-satellite" && st.ID == "SPEC-STAB-QP-MERGE-SEPARATOR"
+	}) {
+		return errors.New("SPEC_TAMPERED: missing Quick Panel merge separator stability contract")
 	}
 	for _, st := range items {
 		if st.ID == "" || st.Scene == "" || st.Action == "" {

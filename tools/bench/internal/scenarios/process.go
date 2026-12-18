@@ -232,10 +232,14 @@ func (s *benchSession) roleProbe(ctx context.Context, role string) (roleProbeInf
 	if err := json.Unmarshal(bytes.TrimSpace(raw), &info); err != nil {
 		return roleProbeInfo{}, fmt.Errorf("decode probe %s: %w", role, err)
 	}
-	if err := verifyRoleOwnership(info, s.profile.HomeDir, s.desktopBin); err != nil {
+	image := s.desktopBin
+	if role == "helper" || role == "tray" {
+		image = helperPath(s.desktopBin)
+	}
+	if err := verifyRoleOwnership(info, s.profile.HomeDir, image); err != nil {
 		return roleProbeInfo{}, err
 	}
-	s.trackPID(info.PID, s.desktopBin)
+	s.trackPID(info.PID, image)
 	return info, nil
 }
 

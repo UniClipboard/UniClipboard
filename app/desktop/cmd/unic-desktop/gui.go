@@ -1,3 +1,5 @@
+//go:build !unic_helper
+
 package main
 
 import (
@@ -7,35 +9,28 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
-
-	"runtime"
-
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/appicons"
-
-	"github.com/uniclipboard/unic/app/desktop/internal/board"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopui"
+	"github.com/uniclipboard/unic/app/desktop/internal/notifications"
 	"github.com/uniclipboard/unic/app/desktop/internal/setupflow"
-	"github.com/uniclipboard/unic/internal/clipboardintegration"
+	"github.com/uniclipboard/unic/app/desktop/internal/windowchrome"
+	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
 	"github.com/uniclipboard/unic/internal/observability"
-
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopui"
-	"github.com/uniclipboard/unic/app/desktop/internal/notifications"
-	"github.com/uniclipboard/unic/app/desktop/internal/windowchrome"
-
-	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
 // Tabs and panes; the layout follows prototype/gui.html.
@@ -106,13 +101,6 @@ type gui struct {
 
 // The E2E build overrides both initial and post-startup window dimensions.
 var desktopWindowWidth, desktopWindowHeight = 1100, 720
-
-const desktopProductName = "Unic"
-
-// Packaging sets this to the product display name. The default preserves the
-// development login registration and stays distinct from packaged applications.
-var desktopAppName = "UniClipboard Development"
-var newDesktopBoard = func() clipboardintegration.Board { return board.MyGo{} }
 
 func runGUI(settings *config.Manager) error {
 	c, err := client()

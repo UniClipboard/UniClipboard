@@ -43,7 +43,10 @@ func replayReceiver(testingTB testing.TB, failAt int) (*httptest.Server, chan []
 
 func replayWorker(testingTB testing.TB, server *httptest.Server, delta bool) *generation {
 	testingTB.Helper()
-	controller := &Controller{endpoint: server.URL, opts: Options{MetricsInterval: time.Hour}}
+	controller := &Controller{
+		endpoint: server.URL,
+		localLog: &localLog{opts: Options{MetricsInterval: time.Hour}},
+	}
 	if delta {
 		controller.endpoint += "/i"
 		controller.opts.Token = func(context.Context) (string, error) { return "phc_local_fixture", nil }

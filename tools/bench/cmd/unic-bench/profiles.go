@@ -68,6 +68,8 @@ func configure(w *workload, profile string, rounds int) {
 
 func window(w *workload, profile string, t *scenarios.Timings) string {
 	switch w.ID {
+	case "desktop.helper-memory":
+		return fmt.Sprintf("%ds warm-up, %d one-second Helper samples", scenarios.HelperWarmup, scenarios.HelperSamples)
 	case "desktop.idle-memory":
 		return "108s observation, 24s warm-up, 12s after paint, 42 consecutive quiet samples"
 	case "service.memory-gate":

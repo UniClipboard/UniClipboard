@@ -15,6 +15,12 @@ var procPath struct {
 	err  error
 }
 
+// Only the syscall buffer is reusable. Resolve the live peer on every
+// connection and copy its path before returning the buffer.
+type executableBuffer [4096]byte
+
+var executableBuffers = sync.Pool{New: func() any { return new(executableBuffer) }}
+
 func processExecutable(pid int) (string, error) {
 	procPath.once.Do(func() {
 		handle, err := purego.Dlopen("/usr/lib/libproc.dylib", purego.RTLD_NOW|purego.RTLD_LOCAL)
@@ -32,11 +38,15 @@ func processExecutable(pid int) (string, error) {
 	if procPath.err != nil {
 		return "", procPath.err
 	}
-	path := make([]byte, 4096)
+	path := executableBuffers.Get().(*executableBuffer)
+	defer func() {
+		clear(path[:])
+		executableBuffers.Put(path)
+	}()
 	if n := procPath.call(int32(pid), unsafe.Pointer(&path[0]), uint32(len(path))); n <= 0 {
 		return "", errors.New("desktop IPC peer executable unavailable")
 	}
-	for i, b := range path {
+	for i, b := range path[:] {
 		if b == 0 {
 			return string(path[:i]), nil
 		}

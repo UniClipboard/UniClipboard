@@ -68,12 +68,10 @@ func scenarioProductionBoundary(t *testing.T) {
 	checks = append(checks, "application windows and flyouts use windowchrome")
 	private := os.Getenv("UNIC_DESKTOP_E2E_CASE_PRIVATE")
 	must(t, os.MkdirAll(private, 0700))
-	binaries := map[string]string{}
-	for _, name := range []string{"unic-desktop", "unic-desktop-demo"} {
-		path := filepath.Join(private, name)
-		run("build", "-race", "-o", path, "./app/desktop/cmd/"+name)
-		binaries[name] = hash(t, path)
-	}
+	binaries := buildDesktopPair(t, root, private, "", "", true)
+	path := filepath.Join(private, "unic-desktop-demo")
+	run("build", "-race", "-o", path, "./app/desktop/cmd/unic-desktop-demo")
+	binaries["unic-desktop-demo"] = hash(t, path)
 	checks = append(checks, "production and demo commands build independently")
 	cmd := exec.Command(filepath.Join(private, "unic-desktop-demo"), "--help")
 	out, err := cmd.CombinedOutput()

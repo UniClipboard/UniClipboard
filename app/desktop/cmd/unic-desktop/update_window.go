@@ -1,92 +1,27 @@
+//go:build !unic_helper
+
 package main
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
 	"runtime"
 	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/appupdates"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/updatewindow"
-	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 	"github.com/uniclipboard/unic/app/desktop/internal/setupflow"
 	"github.com/uniclipboard/unic/app/desktop/internal/windowchrome"
 	"github.com/uniclipboard/unic/internal/desktopupdate"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
-	"github.com/uniclipboard/unic/internal/releaseinfo"
 	"github.com/uniclipboard/unic/internal/servicelaunch"
 )
-
-func installedDesktopUpdate(ctx context.Context) (string, *api.DesktopUpdateRequest) {
-	program, err := os.Executable()
-	if err != nil {
-		return "", nil
-	}
-	owner := appupdates.Owner(ctx, program)
-	return owner, desktopUpdateIdentity(owner)
-}
-
-func desktopUpdateIdentity(owner string) *api.DesktopUpdateRequest {
-	if appupdates.PublicKey == "" || !appupdates.SelfManaged(owner) {
-		return nil
-	}
-	return &api.DesktopUpdateRequest{
-		CurrentVersion: releaseinfo.Version + "-build." + releaseinfo.BuildNumber,
-		PublicKey:      appupdates.PublicKey,
-	}
-}
-
-func registerDesktopUpdate(ctx context.Context, socket string, identity api.DesktopUpdateRequest) {
-	if !mygo.Updater.Enabled() {
-		return
-	}
-	ctx, cancel := context.WithTimeout(ctx, time.Second)
-	defer cancel()
-	if _, err := api.NewClient(socket).RegisterDesktopUpdate(ctx, identity); err != nil {
-		logHostFailure()
-	}
-}
-
-func desktopUpdateStatus(ctx context.Context, socket string, status updateStatus) updateStatus {
-	if current, err := api.NewClient(socket).DesktopUpdateStatus(ctx); err == nil {
-		return withDesktopUpdateStatus(status, current)
-	}
-	return status
-}
-
-func withDesktopUpdateStatus(status updateStatus, current api.DesktopUpdateStatus) updateStatus {
-	status.AutoCheckUpdate = current.AutoCheckUpdate
-	status.AutoDownloadUpdate = current.AutoDownloadUpdate
-	status.AvailableVersion = current.AvailableVersion
-	return status
-}
-
-func openDesktopUpdate(ctx context.Context, dir, socket string) error {
-	for {
-		info, err := launchDesktopRole(ctx, dir, socket, desktopprocess.Update)
-		if err != nil {
-			return err
-		}
-		quickpanel.AllowForeground(info.PID)
-		err = desktopprocess.Call(ctx, dir, desktopprocess.Update, "check", nil, nil)
-		if !errors.Is(err, desktopprocess.ErrUnavailable) {
-			return err
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(50 * time.Millisecond):
-		}
-	}
-}
 
 // A profile has one Update role. Its window and model belong to the mygo
 // thread and are independent of the lifetimes of the GUI and tray.
@@ -273,10 +208,11 @@ func (u *desktopUpdateWindow) show(user bool) {
 	if u.win == nil {
 		language := resolvedDesktopLanguage(u.settings.Current().Desktop.Language)
 		u.modelUI = ui.NewSignal(u.model)
+		width, height := u.model.ContentSize()
 		u.win = windowchrome.NewWindow(mygo.WindowOptions{
-			Title: updatewindow.Title(language), Width: 600, Height: 430, UseContentSize: true,
+			Title: updatewindow.Title(language, desktopAppName), Width: width, Height: height, UseContentSize: true,
 			Hidden: true, DisableMaximize: true, DisableFullScreen: true,
-			Content: updatewindow.View(language, u.modelUI.Get, u.action),
+			Content: updatewindow.View(language, desktopAppName, u.modelUI.Get, u.action),
 		}, true)
 		u.win.SetMenu(mygo.NewMenu(nil))
 		u.win.Center()
@@ -298,7 +234,12 @@ func (u *desktopUpdateWindow) show(user bool) {
 
 func (u *desktopUpdateWindow) invalidate() {
 	if u.modelUI != nil {
+		oldWidth, oldHeight := u.modelUI.Peek().ContentSize()
+		width, height := u.model.ContentSize()
 		u.modelUI.Set(u.model)
+		if width != oldWidth || height != oldHeight {
+			resizeContentCentered(u.win, width, height)
+		}
 	}
 }
 

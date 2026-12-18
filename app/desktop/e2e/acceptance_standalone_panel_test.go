@@ -84,28 +84,7 @@ func scenarioStandaloneQuickPanelLifecycle(t *testing.T) {
 	}
 	race := runtime.GOOS != "windows" || runtime.GOARCH != "arm64"
 	receipt["race_detector"] = race
-	binaries := map[string]string{}
-	for _, name := range []string{"unic", "unicd", "unic-desktop"} {
-		args := []string{"build"}
-		if race {
-			args = append(args, "-race")
-		}
-		if name == "unic-desktop" {
-			args = append(args, "-tags", "desktop_e2e")
-		}
-		args = append(args, "-o", filepath.Join(bin, name+suffix))
-		pkg := "./app/service/cmd/" + name
-		if name == "unic-desktop" {
-			pkg = "./app/desktop/cmd/unic-desktop"
-		}
-		args = append(args, pkg)
-		cmd := exec.Command("go", args...)
-		cmd.Dir = root
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("build %s: %v\n%s", name, err, out)
-		}
-		binaries[name] = hash(t, filepath.Join(bin, name+suffix))
-	}
+	binaries := buildProcessFixtures(t, root, bin, suffix, race, false)
 	receipt["binary_sha256"] = binaries
 
 	envFor := func(home, sock string) []string {
@@ -217,7 +196,7 @@ func scenarioStandaloneQuickPanelLifecycle(t *testing.T) {
 		for _, h := range homes {
 			for _, role := range []string{"gui", "quick-panel", "helper"} {
 				_, _ = run(h, "unic-desktop", "--role", role, "--command", "quit")
-				if live, err := probe(h, role); err == nil && live.Profile == h && live.BinarySHA256 == binaries["unic-desktop"] {
+				if live, err := probe(h, role); err == nil && live.Profile == h && live.BinarySHA256 == roleImageHash(binaries, role) {
 					if p, err := os.FindProcess(live.PID); err == nil {
 						_ = p.Kill()
 					}

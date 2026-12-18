@@ -3,8 +3,6 @@
 // Package sqldb selects the platform's SQLite driver and connection options.
 package sqldb
 
-import _ "modernc.org/sqlite"
-
 const (
 	Driver           = "sqlite"
 	WriteOptions     = "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)"

@@ -17,6 +17,7 @@ import (
 	"reflect"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -151,7 +152,7 @@ func run() error {
 	defer func() { _ = os.RemoveAll(work) }()
 	names := []string{"unic", "unicd"}
 	if *desktop {
-		names = append(names, "unic-desktop")
+		names = append(names, "unic-desktop", "unic-helper")
 	}
 	source, err := sourceHashes(names)
 	if err != nil {
@@ -166,15 +167,22 @@ func run() error {
 	}
 	hashes := map[string]string{}
 	for _, name := range names {
-		app := "service"
-		if name == "unic-desktop" {
-			app = "desktop"
-		}
 		path := filepath.Join(work, name+suffix)
-		cmd := exec.Command("go", "build", "-trimpath", "-buildvcs=false", "-ldflags", linker, "-o", path, "./app/"+app+"/cmd/"+name)
-		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-		if e = cmd.Run(); e != nil {
-			return e
+		var cmd *exec.Cmd
+		switch name {
+		case "unic-desktop":
+			cmd = exec.Command("go", "run", "./app/desktop/build", "-os", targetOS, "-arch", arch, "-out", work, "-ldflags", linker)
+			cmd.Env = append(os.Environ(), "GOOS="+runtime.GOOS, "GOARCH="+runtime.GOARCH)
+		case "unic-helper":
+			// The desktop builder emitted both role images and one receipt.
+		default:
+			cmd = exec.Command("go", "build", "-trimpath", "-buildvcs=false", "-ldflags", linker, "-o", path, "./app/service/cmd/"+name)
+		}
+		if cmd != nil {
+			cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+			if e := cmd.Run(); e != nil {
+				return e
+			}
 		}
 		var signCommands [][]string
 		if targetOS == "darwin" && signingIdentity != "" {
@@ -217,7 +225,7 @@ func run() error {
 		}
 		files := []string{"unic" + suffix, "unicd" + suffix, alias}
 		if kind == "desktop" {
-			files = append(files, "unic-desktop"+suffix)
+			files = append(files, "unic-desktop"+suffix, "unic-helper"+suffix, "unic-desktop.roles")
 		}
 		base := "unic-" + kind + "-" + targetOS + "-" + arch
 		if *product != "" {
@@ -249,6 +257,14 @@ func run() error {
 	}
 	if string(head) != string(finalHead) {
 		return fmt.Errorf("source revision changed during packaging")
+	}
+	if *desktop {
+		receipt, err := os.ReadFile(filepath.Join(work, "unic-desktop.roles"))
+		if err != nil {
+			return err
+		}
+		digest := sha256.Sum256(receipt)
+		hashes["unic-desktop.roles"] = hex.EncodeToString(digest[:])
 	}
 	after, e := sourceHashes(names)
 	if e != nil {
@@ -374,6 +390,10 @@ func sourceHashes(names []string) (map[string]string, error) {
 	args := []string{"list", "-deps", "-json"}
 	for _, name := range names {
 		app := "service"
+		if name == "unic-helper" {
+			args = append(args, "./app/desktop/build")
+			continue
+		}
 		if name == "unic-desktop" {
 			app = "desktop"
 		}
@@ -386,6 +406,19 @@ func sourceHashes(names []string) (map[string]string, error) {
 	}
 	decoder := json.NewDecoder(strings.NewReader(string(data)))
 	paths := []string{"go.mod", "go.sum", "tools/package/main.go"}
+	if slices.Contains(names, "unic-helper") {
+		// The default package graph omits the Helper entry point and target adapters.
+		extra, err := filepath.Glob("app/desktop/cmd/unic-desktop/*.go")
+		if err != nil {
+			return nil, err
+		}
+		paths = append(paths, extra...)
+		extra, err = filepath.Glob("app/desktop/internal/desktopprocess/*.go")
+		if err != nil {
+			return nil, err
+		}
+		paths = append(paths, extra...)
+	}
 	for {
 		var pkg struct {
 			Dir                                                                        string

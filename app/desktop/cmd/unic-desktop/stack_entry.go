@@ -1,3 +1,5 @@
+//go:build !unic_helper
+
 package main
 
 import (
@@ -165,26 +167,5 @@ func watchStackHelper(ctx context.Context, cancel context.CancelFunc, dir string
 				return
 			}
 		}
-	}
-}
-
-func syncStackOverlay(ctx context.Context, dir, socket string, snap stackhelper.Snapshot) {
-	callCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	if !snap.Active {
-		_ = desktopprocess.Call(callCtx, dir, desktopprocess.Stack, "close", snap, nil)
-		return
-	}
-	err := desktopprocess.Call(callCtx, dir, desktopprocess.Stack, "sync", snap, nil)
-	if errors.Is(err, desktopprocess.ErrStaleBuild) {
-		if retired, retireErr := desktopprocess.RetireStale(callCtx, dir, desktopprocess.Stack); retireErr == nil && retired {
-			err = desktopprocess.ErrUnavailable
-		}
-	}
-	if errors.Is(err, desktopprocess.ErrUnavailable) {
-		if _, launchErr := desktopprocess.Launch(callCtx, dir, socket, desktopprocess.Stack); launchErr != nil {
-			return
-		}
-		_ = desktopprocess.Call(callCtx, dir, desktopprocess.Stack, "sync", snap, nil)
 	}
 }

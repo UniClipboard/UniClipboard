@@ -45,27 +45,47 @@ type Model struct {
 	AutomaticDownloads bool
 }
 
-func Title(language string) string {
-	return i18n.Translate(language, "软件更新")
+func (m Model) ContentSize() (width, height int) {
+	switch m.Stage {
+	case StageDownloading, StageInstalling:
+		return 420, 108
+	case StageAvailable:
+		if strings.TrimSpace(m.Notes) != "" {
+			return 540, 410
+		}
+		return 540, 192
+	default:
+		return 420, 156
+	}
+}
+
+func Title(language, appName string) string {
+	return appName + " — " + i18n.Translate(language, "软件更新")
 }
 
 // View follows current, which reads the host's model signal. handle receives user actions.
-func View(language string, current func() Model, handle func(Action)) mygo.Content {
-	return ui.View(func() { render(language, current, handle) })
+func View(language, appName string, current func() Model, handle func(Action)) mygo.Content {
+	return ui.View(func() { render(language, appName, current, handle) })
 }
 
-func render(language string, current func() Model, handle func(Action)) {
+func render(language, appName string, current func() Model, handle func(Action)) {
 	translate := func(text string) string { return i18n.Translate(language, text) }
 	kit := desktopkit.For(ui.Current().Theme().Dark)
 	kit.Apply()
 	stage := ui.NewMemo(func() Stage { return current().Stage })
-	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Gap(16),
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Gap(12),
 		s.Background(kit.Color("background-primary-default"))).Children(func() {
 		message := ui.NewMemo(func() string {
 			message, _ := presentation(current(), translate)
 			return message
 		})
-		ui.Text(message).Key("message").Style(updateTextStyle("title-2-medium", kit.Color("text-primary")))
+		ui.Row().Style(s.Align(s.Center), s.Gap(12)).Children(func() {
+			ui.Image(desktopkit.AppIcon).Fit(ui.Contain).Style(s.Width(48), s.Height(48)).AccessHidden(true)
+			ui.Column().Style(s.Grow(1), s.Basis(0), s.Gap(4)).Children(func() {
+				kit.Text(appName, desktopkit.TextProps{Role: desktopkit.RoleHeadline, Emphasized: true})
+				ui.Text(message).Key("message").Style(updateTextStyle("body-regular", kit.Color("text-primary")))
+			})
+		})
 		ui.DynamicOn(stage.Get, func(stage Stage) {
 			if stage != StageInstalling {
 				ui.Shortcut(0, ui.KeyEscape, func() {
@@ -79,12 +99,12 @@ func render(language string, current func() Model, handle func(Action)) {
 			if stage == StageChecking || stage == StageDownloading || stage == StageInstalling {
 				kit.ProgressBar(desktopkit.ProgressBarProps{Label: message.Peek()}).Key("progress")
 			}
+			_, buttons := presentation(Model{Stage: stage}, translate)
 			if stage == StageAvailable {
 				renderOffer(kit, current, translate, handle)
-			} else {
+			} else if len(buttons) > 0 {
 				ui.Spacer()
 			}
-			_, buttons := presentation(Model{Stage: stage}, translate)
 			if len(buttons) > 0 {
 				ui.Row().Key("actions").Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 					ui.Spacer()

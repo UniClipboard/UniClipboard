@@ -180,7 +180,9 @@ write counts. No emulator, named pasteboard or directory board can stand in.
 **Warning** — Get permission for both system clipboards and the exact devices
 first. Save anything needed from the clipboards. The Android clipboard can be
 lost. Pause unrelated clipboard clients and use only synthetic inputs. Keep
-the devices unlocked and the native app on unfiltered History. Hold the
+the devices unlocked and the native app on unfiltered History. Keep all
+other clipboard activity idle until both private clients have stopped. A
+new copy can be sent to the paired device even after the runner exits. Hold the
 resource reservation through cleanup. Only the owner handles OS prompts.
 
 1. Use an empty, private Mac home with an `e2e-owner` file containing exactly
@@ -243,7 +245,10 @@ foreground mode if necessary. Never use a daily package for this test.
 
 ### Cleanup
 
-On every exit the operator owns the lab. Restore app settings, remove both
-test grants, quit the private clients, uninstall only the newly installed
-fixture and restore the prior clipboard and client state where possible.
-Record that cleanup separately. Keep only the sanitized report and digests.
+On every exit, restore the test settings and remove both test grants.
+Quit the private clients and uninstall only the newly installed fixture.
+Restore the original clipboard where possible. Keep newer content if the
+last test generation or digest no longer matches. Relaunch any previously
+running daily apps from a clean environment. Verify that the private socket
+stays closed. Record cleanup separately. Keep only sanitized reports and
+digests.

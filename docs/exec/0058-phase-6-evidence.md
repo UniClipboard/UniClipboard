@@ -550,9 +550,11 @@ The quick `sync.local` control verified 1 KiB of text once per direction in
 
 Use an isolated Mac desktop profile with the directory test board, private
 inbox, audit on, Tailcat and Relay off. Use the native arm64 Android build
-with a separate package, clipboard reads and writes ignored, and owner
-approval. Keep both apps in the foreground on a private LAN. Avoid parallel
-discovery runs. Never approve a peer by its temporary label alone.
+with a separate package, package-level clipboard AppOps set to ignore and
+owner approval. The [later control](#physical-mac-and-android-system-paste)
+shows why these flags alone cannot prove that the OS blocked all writes.
+Keep both apps in the foreground on a private LAN. Avoid parallel discovery
+runs. Never approve a peer by its temporary label alone.
 
 1. Open Add Device on Mac first. Open the phone window at least five seconds
    later. Match both labels, initiate from Android and let the request expire
@@ -583,3 +585,100 @@ discovery runs. Never approve a peer by its temporary label alone.
    four operations remained stable. Remove both test grants and stop only
    the isolated instances. OS clipboard integration and a physical WAN cut
    are outside this replay.
+
+### Physical Mac and Android system paste
+
+On 2026-12-18 a Mac mini with macOS 27.0 and a physical Android 16 phone
+used the same private LAN with the WAN available. The product tree was
+`5e6c852ba`. The [supervised case](../../e2e/mobile-to-desktop/README.md#physical-mac-and-android)
+landed locally at `feb32e8c1`. Use that revision to replay the controller.
+The Android app initiated the fresh pairing. Both sides compared the full
+fingerprint and approved only LAN. The Mac started with no history, one
+peer and no pending request. The data runs used regular Desktop binaries,
+a dedicated Android package and independent platform paste consumers.
+
+Run `lan-paste` and its [write control](../../e2e/mobile-to-desktop/README.md#android-write-denial)
+with distinct output directories. Restart both private applications between
+the two ordinary runs. Keep their profiles. Use new text markers for every
+send. The Android image source is the same repository fixture across runs.
+Check each manifest and its checksums. Never include the clipboard or peer
+details in the export.
+
+| Online check | Observed result |
+| --- | --- |
+| Android foreground service enabled | Two development runs and two runs at the committed revision passed all four automatic transfers per run. Text and PNG passed platform Paste in both directions. Each transfer added one Mac operation, one Mac history item and one visible Android card. All used `lan_direct`. |
+| Mac receiving | Each delivery produced one `commit.stored`, one `use.applied` and one pasteboard generation. AppKit pasted the expected text or decoded pixels. |
+| Android receiving | Each Mac send reported `remote_received`. A separate Android editor invoked platform Paste and verified the text digest or decoded pixels from a content URI. An additional send with Android in the background had a LAN receipt while the service was active. |
+| Both processes restarted | The two restarts preserved the 10 and 29 Mac history IDs respectively. Both reconnected with zero replay operations before the next test. |
+| Write denial and recovery | One development control and two committed controls passed. All three inputs in each control received LAN receipts. During denial the editor still pasted the first marker. Both committed runs required a fresh OS rejection within the denial interval. After restoring the UID rule the editor pasted the third marker. |
+| Observation after each run | Each of the seven runs ended with at least 60 seconds of stable Mac operations, history, connection and pasteboard generation. The visible Android cards at both ends of the window matched. |
+
+#### Android without the foreground service
+
+In the initial online probe one Android image produced a local card but
+no Mac operation in 30 seconds. Sending the same card manually produced
+a LAN receive and a matching AppKit paste. The initial probe did not sample
+the connection during copy. Manual delivery does not clear the automatic
+failure.
+
+Repeat with the Android service off. Observe the approved Mac binding
+every 200 ms while the Android fixture copies and the test app resumes.
+Use the same controller exercises for Android text then PNG. Check the
+new Android cards and the Mac operation and history deltas on timeout.
+
+| Copy on Android | Connection at copy | First connected sample after starting the app | Result |
+| --- | --- | ---: | --- |
+| Text | Disconnected | 463 ms | One new card, Mac receive, commit, pasteboard change and matching paste. |
+| PNG | Disconnected | 577 ms | One new card. Zero Mac operations and zero new Mac history items within the 30-second delivery wait. |
+
+This reproduces the missing automatic image delivery. Suspension closes
+the LAN session. The [Android host](../../app/expo/modules/unic-engine/android/src/main/java/app/uniclipboard/engine/UnicEngineHost.kt)
+can observe the clipboard before reconciling the active runtime. The
+[delivery service](../../engine/internal/delivery/service.go) can join a
+known connection attempt before selecting its active targets. Mac samples
+alone cannot establish when Android admitted the image or selected a target.
+Keep the cause open. The service-enabled controls do not clear this failure.
+
+After that probe, outside the measured windows, the Mac pasteboard changed
+again. It no longer matched the checked synthetic inputs. A new Mac send
+received a LAN receipt without a new Mac history row. Neither the origin
+nor an Android paste was established. Exclude this event from the controlled
+counts. Both grants were removed and the test processes stopped. The phone
+settings and UID modes were restored. The new fixture was uninstalled.
+The Mac restoration guard kept the newer clipboard. Android's original
+clipboard was unavailable. The first daily launch inherited the empty
+pair list of the isolated home. A clean relaunch restored the normal app
+environment. The private service socket was closed.
+
+#### First attempts and boundaries
+
+The first Android fixture build used the wrong package for `ContentInfo`.
+The phone reported focus through Activity Manager. The first preflight
+therefore stopped before copying. The first delivery had a receipt, but
+the hierarchy reader lost the XML. Reading the existing paste through the
+separate editor succeeded. The runner now uses ADB `exec-out`. A previous
+activity could also return instead of copying. The driver now checks the
+copy marker after a clear-top launch. Earlier results remain separate.
+
+The initial package-only `ignore` setting did not prevent a foreground write
+on this phone. The editor pasted the new marker. Earlier package settings
+alone cannot establish zero writes. The control now checks an unshared UID,
+blocks only that test UID and restores its foreground rule in a finally
+block. Receipt, content and rejection time are independent observations.
+The Android checks cannot count identical repeated OS writes. A visible
+card delta also cannot establish a complete Android database write count.
+File and directory checks above remain export and hash comparisons.
+
+MacBook Pro verification used the same Git tree as `feb32e8c1`. The initial
+shallow source transport omitted historical documentation baselines. A
+history pack with the required baselines corrected the check. The receive,
+LAN and discovery packages passed under the race detector. The 11 bilateral
+approval cases, ordinary size rejection, unavailable host storage, CLI
+cutover and the three loopback mDNS cases passed. The separate multicast
+load and device restart runners were outside this regression. The affected
+benchmark scan found only test and documentation paths. Documentation
+verification retained the existing release-page warning.
+
+This is partial 6.6.2 evidence. Physical WAN isolation was excluded. Physical
+iOS, network transitions, mixed installed builds, independent Android write
+counts and the physical cost matrix remain open. There is no release sign-off.

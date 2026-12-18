@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -308,7 +310,7 @@ func runNearbySide(t *testing.T, dir, role, initiator string) {
 		if string(r.PeerID) != id || item.Kind != api.HistoryText || item.Origin.Kind != api.OriginKindRemoteDevice || item.Origin.DeviceID != r.PeerID || len(r.Content.Parts) != 1 {
 			t.Fatal("wrong text origin or history")
 		}
-		ticket, err := e.BeginApply(ctx, api.ApplyRequest{ReceiptID: r.ReceiptID, ExpectedEpoch: role, ExpectedSequence: sequence - 1})
+		ticket, err := e.BeginApply(ctx, api.ApplyRequest{ReceiptID: r.ReceiptID, ExpectedEpoch: role, ExpectedSequence: sequence - 1, Automatic: true})
 		check("apply", err)
 		defer func() { _ = e.ReleaseContent(context.Background(), ticket.LeaseID) }()
 		reader, err := e.ReadContent(ctx, ticket.LeaseID, r.Content.Parts[0].ID)
@@ -320,6 +322,66 @@ func runNearbySide(t *testing.T, dir, role, initiator string) {
 			t.Fatal("clipboard mismatch")
 		}
 		check("report apply", e.ReportApplyResult(ctx, api.ApplyResult{Token: ticket.Token, Outcome: api.ApplyOutcomeApplied, BaselineLeaseID: ticket.LeaseID, Epoch: role, Sequence: sequence}))
+	}
+	if os.Getenv("UNIC_NEARBY_CONCURRENT") == "1" {
+		const text = "nearby concurrent text"
+		if role == initiator {
+			gate := &nearbyFile{paused: make(chan struct{}), resume: make(chan struct{}), ctx: ctx}
+			h, err := e.ImportContent(ctx, api.ContentInput{Files: []api.FileInput{{Name: "payload.bin", Size: 2 << 20, Source: gate}}})
+			check("file import", err)
+			defer func() { _ = e.ReleaseContent(context.Background(), h.LeaseID) }()
+			file, err := e.ObserveClipboard(ctx, api.Observation{Epoch: role, Sequence: 2, Mode: api.ObserveChange, CopyID: "file", LeaseID: h.LeaseID})
+			check("file copy", err)
+			if file.Disposition != api.DispSubmitted {
+				t.Fatalf("file disposition=%s", file.Disposition)
+			}
+			select {
+			case <-gate.paused:
+			case <-time.After(5 * time.Second):
+				t.Fatal("large transfer did not pause")
+			}
+			sendText(text, 3)
+			exchange("text-applied", "1")
+			close(gate.resume)
+			wait("file receipt", func() bool {
+				op, err := e.GetOperation(ctx, file.OperationID)
+				check("file operation", err)
+				if !op.Done() {
+					return false
+				}
+				if op.Outcome != api.OutcomeSuccess {
+					t.Fatalf("file outcome=%s", op.Outcome)
+				}
+				return true
+			})
+		} else {
+			receiveText(text, 2)
+			exchange("text-applied", "1")
+			wait("late history", func() bool {
+				rows, err := e.ListReceived(ctx)
+				check("late receipt", err)
+				for _, r := range rows {
+					if len(r.Content.Parts) != 1 || r.Content.Parts[0].Kind != api.PartFile {
+						continue
+					}
+					_, err = e.GetItem(ctx, r.HistoryID)
+					check("file history", err)
+					_, err = e.BeginApply(ctx, api.ApplyRequest{ReceiptID: r.ReceiptID, ExpectedEpoch: role, ExpectedSequence: 2, Automatic: true})
+					if sdk, ok := errors.AsType[*engine.Error](err); !ok || sdk.Code != api.CodeConflict {
+						t.Fatalf("late transfer not fenced seq=%d error=%T", r.SendSeq, err)
+					}
+					return true
+				}
+				return false
+			})
+		}
+		exchange("complete", "1")
+		result := "role=" + role + " initiator=" + initiator + " paused_at_mib=1 text_first=true late_apply=blocked"
+		t.Log(result)
+		if os.Getenv("UNIC_NEARBY_ROLE") == "" {
+			check("artifact", os.WriteFile(filepath.Join(t.ArtifactDir(), "concurrent.log"), []byte(result+"\n"), 0o600))
+		}
+		return
 	}
 	// Both hosts advance their clipboard sequence once per transfer, either
 	// by observing a copy or by reporting a successful clipboard write.
@@ -351,5 +413,30 @@ func runNearbySide(t *testing.T, dir, role, initiator string) {
 	}
 	if os.Getenv("UNIC_NEARBY_ROLE") == "" {
 		check("artifact", os.WriteFile(filepath.Join(t.ArtifactDir(), "nearby.log"), []byte(evidence.String()), 0o600))
+	}
+}
+
+// Use a persistent host source so history does not pre-read the test body.
+type nearbyFile struct {
+	ctx            context.Context
+	paused, resume chan struct{}
+	once           sync.Once
+}
+
+func (*nearbyFile) PersistentRef() string { return "nearby-file" }
+func (f *nearbyFile) Open(context.Context) (io.ReadCloser, api.FileMeta, error) {
+	block := make([]byte, 1<<20)
+	return io.NopCloser(io.MultiReader(bytes.NewReader(block), nearbyPause{f}, bytes.NewReader(block))), api.FileMeta{Size: 2 << 20, Version: "1"}, nil
+}
+
+type nearbyPause struct{ *nearbyFile }
+
+func (f nearbyPause) Read([]byte) (int, error) {
+	f.once.Do(func() { close(f.paused) })
+	select {
+	case <-f.resume:
+		return 0, io.EOF
+	case <-f.ctx.Done():
+		return 0, f.ctx.Err()
 	}
 }

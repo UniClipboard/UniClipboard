@@ -81,7 +81,6 @@ func scenarioDesktopKitComposition(t *testing.T) {
 	t.Run("ToggleDisabled", scenarioCompositionToggleDisabled)
 	t.Run("ToolbarButtons", scenarioCompositionToolbarButtons)
 	t.Run("WithTooltip", scenarioCompositionWithTooltip)
-	t.Run("Transfer", scenarioCompositionTransfer)
 	t.Run("ContentUnavailable", scenarioCompositionContentUnavailable)
 }
 

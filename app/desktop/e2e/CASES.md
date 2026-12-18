@@ -36,7 +36,7 @@ Open any linked `cases/<id>.txtar` file for full steps, expected/forbidden asser
 | [gui-empty-layout](cases/gui-empty-layout.txtar) | view | isolated | Legacy GUI empty-history layout and narrow-window bounds. |
 | [gui-navigation](cases/gui-navigation.txtar) | view | isolated | Legacy GUI navigation, pairing input and destructive-confirmation barriers. |
 | [history-delete-selection](cases/history-delete-selection.txtar) | view | isolated | Keep keyboard selection and detail aligned after confirmed removal in the main History list and grid. |
-| [history-delivery-status](cases/history-delivery-status.txtar) | process | isolated | Exercise Desktop delivery disclosure, LAN Direct failure presentation, and transfer-center retry with deterministic local API data. |
+| [history-delivery-status](cases/history-delivery-status.txtar) | process | isolated | Exercise Desktop delivery disclosure and LAN Direct failure presentation with deterministic local API data. |
 | [history-favorites](cases/history-favorites.txtar) | native | isolated | Verify persistent favorites, chronological history and the hidden reserved tag using production history. |
 | [history-link-preview](cases/history-link-preview.txtar) | process | isolated | Verify that Desktop renders link previews from production history and refreshes them after asynchronous enrichment. |
 | [history-search-copy](cases/history-search-copy.txtar) | native | isolated | Connect visible user actions to production history and clipboard application. |

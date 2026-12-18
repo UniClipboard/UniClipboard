@@ -227,7 +227,6 @@ type viewState struct {
 	actionResult                                                        actionResultState
 	toasts                                                              desktopkit.ToastStore
 	dismissedRestart, dismissedCfgErr, dismissedApply, dismissedPending string
-	transferPopoverOpen                                                 bool
 	pendingCountChanged                                                 func(int)
 	lastPendingCount                                                    int
 	openURL                                                             func(string) error

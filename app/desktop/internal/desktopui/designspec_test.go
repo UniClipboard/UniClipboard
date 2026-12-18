@@ -23,7 +23,6 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/boardui"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/designspec"
-	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -166,8 +165,6 @@ func newDesignSpecDesktopFixture(t *testing.T, sceneID, theme string) *viewState
 			d.openTagEditor()
 		case page == "history" && subTab == "send-picker":
 			d.dockPickerOpen = true
-		case page == "history" && subTab == "transfer-done":
-			attachFixtureTransferDone(t, d)
 		case page == "audit" && subTab == "perf":
 			base := time.Date(2026, 12, 8, 17, 0, 0, 0, time.Local)
 			perf, bg := sampleAuditPerfSeededData(base)
@@ -310,39 +307,6 @@ func renderDesignSpecSceneWithDesktop(t *testing.T, sharedDesktop *viewState, sc
 		tt.Advance(200 * time.Millisecond)
 	}
 	return tt, d.tr
-}
-
-func attachFixtureTransferDone(t *testing.T, d *viewState) {
-	t.Helper()
-	if d.live != nil {
-		d.live.cancel()
-		d.live.stopWake()
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-	live := newMockLiveState(ctx, cancel, d)
-	t.Cleanup(live.stopWake)
-	nowMs := time.Now().UnixMilli()
-	live.applyOperations([]engine.Operation{{
-		ID:          "op-designspec-transfer-done",
-		Kind:        engineapi.OperationReceive,
-		Phase:       engineapi.PhaseCompleted,
-		CreatedAtMs: nowMs,
-		UpdatedAtMs: nowMs,
-		Receive: &engineapi.ReceiveOperation{
-			BackendID:   engineapi.BackendTailcat,
-			PeerID:      "dev-mac",
-			State:       engineapi.ReceiveCommitted,
-			ContentKind: "file",
-			FileCount:   1,
-			Progress:    engineapi.ReceiveProgress{BytesReceived: 100 << 20, TotalBytes: 100 << 20, PartCount: 1},
-		},
-	}})
-	// Pin the auto-hide deadline far in the future so reusing this fixture
-	// across all 24 locale/viewport/scale cells under -race never expires the
-	// 8s transferRecentBannerWindow mid-matrix.
-	live.transferAutoHideAt = time.Now().Add(time.Hour)
-	d.live = live
 }
 
 type textMeasureKey struct {

@@ -1,9 +1,9 @@
 {
-  "generatedAt": "2026-12-17T21:46:09Z",
+  "generatedAt": "2026-12-18T00:27:49Z",
   "source": "fallback (llm-error)",
   "model": "deterministic",
   "coverage": "supported",
-  "summary": "检测到 66 个桌面端 UI 文件变更，已编排 6 组定向预览场景。",
+  "summary": "检测到 69 个桌面端 UI 文件变更，已编排 6 组定向预览场景。",
   "changedFiles": [
     "app/desktop/AGENTS.md",
     "app/desktop/README.md",
@@ -13,6 +13,9 @@
     "app/desktop/cmd/unic-desktop/automation_e2e.go",
     "app/desktop/cmd/unic-desktop/automation_views_e2e.go",
     "app/desktop/cmd/unic-desktop/backup_actions.go",
+    "app/desktop/cmd/unic-desktop/bench_probe.go",
+    "app/desktop/cmd/unic-desktop/bench_probe_helper.go",
+    "app/desktop/cmd/unic-desktop/bench_probe_views.go",
     "app/desktop/cmd/unic-desktop/cleanup_gui.go",
     "app/desktop/cmd/unic-desktop/cli_install_actions.go",
     "app/desktop/cmd/unic-desktop/cli_install_actions_e2e.go",
@@ -126,28 +129,28 @@
       "width": 1180,
       "height": 740,
       "pixelScale": 2,
-      "durationSec": 9.026517583,
+      "durationSec": 11.064304795,
       "mp4": "history-light.mp4",
       "gif": "history-light.gif",
       "screenshots": [
         {
           "file": "history-light-01-step-2.png",
           "name": "step-2",
-          "caption": "记录浅色主题下当前选中条目的排版与状态。",
+          "caption": "记录当前条目选中状态和详情排版。",
           "width": 2360,
           "height": 1480
         },
         {
           "file": "history-light-02-step-4.png",
           "name": "step-4",
-          "caption": "查看新条目的列表状态与详情内容布局。",
+          "caption": "查看标签筛选后的列表与详情反馈。",
           "width": 2360,
           "height": 1480
         },
         {
           "file": "history-light-03-step-6.png",
           "name": "step-6",
-          "caption": "记录标签筛选后的列表排版与详情状态。",
+          "caption": "检查切换条目后的详情排版与选中状态。",
           "width": 2360,
           "height": 1480
         }
@@ -155,36 +158,36 @@
       "steps": [
         {
           "action": "observe",
-          "caption": "先查看当前历史列表、标签栏与详情预览的初始状态。",
+          "caption": "先观察浅色历史页的列表、标签栏与详情预览布局。",
           "status": "ok"
         },
         {
           "action": "screenshot",
-          "caption": "记录浅色主题下当前选中条目的排版与状态。",
+          "caption": "记录当前条目选中状态和详情排版。",
           "target": "history-light-01-step-2.png",
           "status": "ok"
         },
         {
           "action": "click",
-          "caption": "切换到另一条历史记录，检查选中状态和详情预览更新。",
-          "target": "HTTP 超时与链路追踪中间件",
-          "status": "ok"
-        },
-        {
-          "action": "screenshot",
-          "caption": "查看新条目的列表状态与详情内容布局。",
-          "target": "history-light-02-step-4.png",
-          "status": "ok"
-        },
-        {
-          "action": "click",
-          "caption": "筛选文本标签，检查标签反馈与历史列表变化。",
+          "caption": "切换到“文本”标签，检查筛选后的列表状态。",
           "target": "文本, 25",
           "status": "ok"
         },
         {
           "action": "screenshot",
-          "caption": "记录标签筛选后的列表排版与详情状态。",
+          "caption": "查看标签筛选后的列表与详情反馈。",
+          "target": "history-light-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换历史条目，检查详情预览内容更新。",
+          "target": "HTTP 超时与链路追踪中间件",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查切换条目后的详情排版与选中状态。",
           "target": "history-light-03-step-6.png",
           "status": "ok"
         }
@@ -198,14 +201,21 @@
       "width": 1200,
       "height": 760,
       "pixelScale": 2,
-      "durationSec": 3.916839492,
+      "durationSec": 3.969397841,
       "mp4": "cue-light.mp4",
       "gif": "cue-light.gif",
       "screenshots": [
         {
           "file": "cue-light-01-step-2.png",
           "name": "step-2",
-          "caption": "记录动作胶囊的初始外观。",
+          "caption": "记录动作提示栏初始状态",
+          "width": 1036,
+          "height": 200
+        },
+        {
+          "file": "cue-light-02-step-7.png",
+          "name": "step-7",
+          "caption": "记录各动作胶囊与关闭按钮的悬停效果",
           "width": 1036,
           "height": 200
         }
@@ -213,37 +223,43 @@
       "steps": [
         {
           "action": "observe",
-          "caption": "观察动作提示页中的快捷操作胶囊。",
+          "caption": "观察快捷操作栏及动作胶囊布局",
           "status": "ok"
         },
         {
           "action": "screenshot",
-          "caption": "记录动作胶囊的初始外观。",
+          "caption": "记录动作提示栏初始状态",
           "target": "cue-light-01-step-2.png",
           "status": "ok"
         },
         {
           "action": "hover",
-          "caption": "悬停主动作“打开链接”，检查反馈。",
+          "caption": "悬停主动作「打开链接」，检查反馈",
           "target": "打开链接",
           "status": "ok"
         },
         {
           "action": "hover",
-          "caption": "悬停次动作“生成二维码”，检查反馈。",
+          "caption": "悬停次动作「生成二维码」，检查反馈",
           "target": "生成二维码",
           "status": "ok"
         },
         {
           "action": "hover",
-          "caption": "悬停次动作“转纯文本”，检查反馈。",
+          "caption": "悬停次动作「转纯文本」，检查反馈",
           "target": "转纯文本",
           "status": "ok"
         },
         {
           "action": "hover",
-          "caption": "悬停关闭按钮，检查反馈。",
+          "caption": "悬停关闭按钮，检查反馈",
           "target": "关闭",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录各动作胶囊与关闭按钮的悬停效果",
+          "target": "cue-light-02-step-7.png",
           "status": "ok"
         }
       ]
@@ -256,21 +272,14 @@
       "width": 1200,
       "height": 760,
       "pixelScale": 2,
-      "durationSec": 2.1580755050000002,
+      "durationSec": 2.961710354,
       "mp4": "receive-cue-light.mp4",
       "gif": "receive-cue-light.gif",
       "screenshots": [
         {
-          "file": "receive-cue-light-01-step-2.png",
-          "name": "step-2",
-          "caption": "截图记录接收进度和设备信息。",
-          "width": 934,
-          "height": 200
-        },
-        {
-          "file": "receive-cue-light-02-step-4.png",
-          "name": "step-4",
-          "caption": "截图留存完整的接收提示状态。",
+          "file": "receive-cue-light-01-step-5.png",
+          "name": "step-5",
+          "caption": "截取接收进度、设备信息和取消按钮。",
           "width": 934,
           "height": 200
         }
@@ -278,24 +287,23 @@
       "steps": [
         {
           "action": "observe",
-          "caption": "观察接收提示，确认发送设备和文件数量。",
-          "status": "ok"
-        },
-        {
-          "action": "screenshot",
-          "caption": "截图记录接收进度和设备信息。",
-          "target": "receive-cue-light-01-step-2.png",
+          "caption": "查看接收状态与发送设备信息。",
           "status": "ok"
         },
         {
           "action": "observe",
-          "caption": "查看已接收与总文件大小，以及取消按钮。",
+          "caption": "确认当前接收进度为 60%。",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "核对已接收与总文件大小。",
           "status": "ok"
         },
         {
           "action": "screenshot",
-          "caption": "截图留存完整的接收提示状态。",
-          "target": "receive-cue-light-02-step-4.png",
+          "caption": "截取接收进度、设备信息和取消按钮。",
+          "target": "receive-cue-light-01-step-5.png",
           "status": "ok"
         }
       ]
@@ -308,47 +316,52 @@
       "width": 1200,
       "height": 760,
       "pixelScale": 2,
-      "durationSec": 2.0904001660000002,
+      "durationSec": 2.961451041,
       "mp4": "stack-light.mp4",
       "gif": "stack-light.gif",
       "screenshots": [
         {
-          "file": "stack-light-01-step-1.png",
-          "name": "step-1",
-          "caption": "记录悬浮 Stack 控制条的初始序号与预览内容。",
+          "file": "stack-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录切换前的序号与预览内容。",
           "width": 1208,
           "height": 248
         },
         {
-          "file": "stack-light-02-step-4.png",
-          "name": "step-4",
-          "caption": "截取切换后的悬浮控制条状态。",
+          "file": "stack-light-02-step-5.png",
+          "name": "step-5",
+          "caption": "记录切换后的序号与预览内容。",
           "width": 1208,
           "height": 248
         }
       ],
       "steps": [
         {
+          "action": "observe",
+          "caption": "观察悬浮 Stack 控制条及当前预览状态。",
+          "status": "ok"
+        },
+        {
           "action": "screenshot",
-          "caption": "记录悬浮 Stack 控制条的初始序号与预览内容。",
-          "target": "stack-light-01-step-1.png",
+          "caption": "记录切换前的序号与预览内容。",
+          "target": "stack-light-01-step-2.png",
           "status": "ok"
         },
         {
           "action": "click",
-          "caption": "点击「下一张」，切换到下一条记录。",
+          "caption": "点击“下一张”，切换到下一条记录。",
           "target": "下一张",
           "status": "ok"
         },
         {
           "action": "observe",
-          "caption": "检查当前序号和预览内容是否随选择更新。",
+          "caption": "检查序号和预览内容是否随选择更新。",
           "status": "ok"
         },
         {
           "action": "screenshot",
-          "caption": "截取切换后的悬浮控制条状态。",
-          "target": "stack-light-02-step-4.png",
+          "caption": "记录切换后的序号与预览内容。",
+          "target": "stack-light-02-step-5.png",
           "status": "ok"
         }
       ]
@@ -361,21 +374,21 @@
       "width": 1200,
       "height": 760,
       "pixelScale": 2,
-      "durationSec": 1.3420478679999999,
+      "durationSec": 1.3683573070000001,
       "mp4": "stack-cursor-light.mp4",
       "gif": "stack-cursor-light.gif",
       "screenshots": [
         {
           "file": "stack-cursor-light-01-step-2.png",
           "name": "step-2",
-          "caption": "截图记录卡片、当前项和猫咪的位置。",
+          "caption": "截图记录堆叠卡片、当前项和猫咪的位置。",
           "width": 612,
           "height": 340
         },
         {
-          "file": "stack-cursor-light-02-step-5.png",
-          "name": "step-5",
-          "caption": "截图记录悬停后的卡片布局。",
+          "file": "stack-cursor-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "截图记录悬停后的卡片与猫咪位置。",
           "width": 612,
           "height": 340
         }
@@ -383,19 +396,19 @@
       "steps": [
         {
           "action": "observe",
-          "caption": "观察悬浮 Stack 卡片的整体布局。",
+          "caption": "观察悬浮 Stack 卡片的整体布局与当前项位置。",
           "status": "ok"
         },
         {
           "action": "screenshot",
-          "caption": "截图记录卡片、当前项和猫咪的位置。",
+          "caption": "截图记录堆叠卡片、当前项和猫咪的位置。",
           "target": "stack-cursor-light-01-step-2.png",
           "status": "ok"
         },
         {
           "action": "screenshot",
-          "caption": "截图记录悬停后的卡片布局。",
-          "target": "stack-cursor-light-02-step-5.png",
+          "caption": "截图记录悬停后的卡片与猫咪位置。",
+          "target": "stack-cursor-light-02-step-4.png",
           "status": "ok"
         }
       ]
@@ -408,28 +421,28 @@
       "width": 1280,
       "height": 780,
       "pixelScale": 2,
-      "durationSec": 11.53889005,
+      "durationSec": 12.26807831,
       "mp4": "audit-light.mp4",
       "gif": "audit-light.gif",
       "screenshots": [
         {
-          "file": "audit-light-01-step-2.png",
-          "name": "step-2",
-          "caption": "记录初始选中项与阶段证据。",
+          "file": "audit-light-01-step-3.png",
+          "name": "step-3",
+          "caption": "查看该记录对应的传输路径与时间线。",
           "width": 2560,
           "height": 1560
         },
         {
-          "file": "audit-light-02-step-4.png",
-          "name": "step-4",
-          "caption": "查看该记录的传输路径和时间线详情。",
+          "file": "audit-light-02-step-5.png",
+          "name": "step-5",
+          "caption": "检查这条记录的详情与阶段证据。",
           "width": 2560,
           "height": 1560
         },
         {
-          "file": "audit-light-03-step-6.png",
-          "name": "step-6",
-          "caption": "对比另一条记录的路径与阶段证据。",
+          "file": "audit-light-03-step-7.png",
+          "name": "step-7",
+          "caption": "对照查看不同记录的传输路径与时间线。",
           "width": 2560,
           "height": 1560
         }
@@ -437,25 +450,19 @@
       "steps": [
         {
           "action": "observe",
-          "caption": "查看当前审计记录及其传输时间线。",
-          "status": "ok"
-        },
-        {
-          "action": "screenshot",
-          "caption": "记录初始选中项与阶段证据。",
-          "target": "audit-light-01-step-2.png",
+          "caption": "查看当前审计追踪详情与阶段时间线。",
           "status": "ok"
         },
         {
           "action": "click",
-          "caption": "选择 418.0 KB 的远端接收记录。",
+          "caption": "切换到一条远端接收记录。",
           "target": "收到远端内容 · 418.0 KB",
           "status": "ok"
         },
         {
           "action": "screenshot",
-          "caption": "查看该记录的传输路径和时间线详情。",
-          "target": "audit-light-02-step-4.png",
+          "caption": "查看该记录对应的传输路径与时间线。",
+          "target": "audit-light-01-step-3.png",
           "status": "ok"
         },
         {
@@ -466,14 +473,20 @@
         },
         {
           "action": "screenshot",
-          "caption": "对比另一条记录的路径与阶段证据。",
-          "target": "audit-light-03-step-6.png",
+          "caption": "检查这条记录的详情与阶段证据。",
+          "target": "audit-light-02-step-5.png",
           "status": "ok"
         },
         {
           "action": "click",
-          "caption": "查看 18.6 MB 记录的传输详情。",
+          "caption": "再查看昨天的传输记录。",
           "target": "收到远端内容 · 18.6 MB",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "对照查看不同记录的传输路径与时间线。",
+          "target": "audit-light-03-step-7.png",
           "status": "ok"
         }
       ]

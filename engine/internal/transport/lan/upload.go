@@ -14,14 +14,17 @@ import (
 
 type upload struct {
 	transfer
-	frames chan wire.LANControl
-	report func(int64)
-	grant  Binding
+	frames   chan wire.LANControl
+	report   func(int64)
+	grant    Binding
+	offered  bool
+	accepted bool
+	answered bool
 }
 
 // SendFiles runs synchronously in the device queue. Keep the slot through
 // control teardown so a later job cannot race the previous transfer.
-func (t *Transport) SendFiles(lifetime context.Context, peer string, grant Binding, id string, catalog *Catalog, report func(int64)) Failure {
+func (t *Transport) SendFiles(lifetime context.Context, peer string, grant Binding, id string, catalog *Catalog, lookup bool, report func(int64)) Failure {
 	if reason := t.peers.FilePolicy(peer, false); reason != "" {
 		return reason
 	}
@@ -35,7 +38,7 @@ func (t *Transport) SendFiles(lifetime context.Context, peer string, grant Bindi
 		t.mu.Unlock()
 		return Busy
 	}
-	u := &upload{transfer: task, frames: make(chan wire.LANControl, 5), report: report, grant: grant}
+	u := &upload{transfer: task, report: report, grant: grant}
 	t.files.outgoing[id] = u
 	t.mu.Unlock()
 	defer func() {
@@ -44,35 +47,110 @@ func (t *Transport) SendFiles(lifetime context.Context, peer string, grant Bindi
 		t.slots.outgoing.Add(-1)
 		t.mu.Unlock()
 	}()
-	return u.run(ctx, catalog)
+	if t.sessions != nil {
+		return u.independent(ctx, catalog, lookup)
+	}
+	return u.assisted(ctx, catalog)
 }
 
-func (u *upload) run(ctx context.Context, catalog *Catalog) Failure {
-	if ctx.Err() != nil {
-		return Interrupted
-	}
+// Keep the released bridge's session selection and receipt lookup isolated.
+func (u *upload) assisted(ctx context.Context, catalog *Catalog) Failure {
 	t := u.transport
 	p := link{peer: u.peer}
-	if t.sessions != nil {
-		c, release, reason := t.openFile(ctx, u.peer, u.grant)
-		if reason != "" {
+	p.local, _ = t.Dial(ctx, u.peer)
+	if p.local == nil {
+		p.session, _ = t.LANDirectSession(p.peer)
+	} else {
+		defer p.local.release()
+	}
+	reason := u.exchange(ctx, p, catalog)
+	if p.local != nil && ctx.Err() == nil && (reason == Unreachable || reason == Interrupted && p.local.ctx.Err() != nil) {
+		if t.confirm(ctx, u.peer, u.id, nil) {
+			return ""
+		}
+		return Unreachable
+	}
+	return reason
+}
+
+// A failed stream before transmission cannot have published anything.
+// Once a write was attempted, only the receiver can resolve its outcome.
+func (u *upload) independent(ctx context.Context, catalog *Catalog, lookup bool) Failure {
+	if lookup {
+		return u.lookup(ctx, catalog, true)
+	}
+	for attempt := range 2 {
+		if ctx.Err() != nil {
+			return Interrupted
+		}
+		c, release, reason := u.transport.openFile(ctx, u.peer, u.grant)
+		if reason == "" {
+			reason = u.exchange(ctx, link{peer: u.peer, local: c}, catalog)
+			release()
+		}
+		if ctx.Err() != nil && u.offered && !u.answered {
+			return Interrupted
+		}
+		if u.answered || ctx.Err() != nil {
 			return reason
 		}
-		defer release()
-		p.local = c
-	} else {
-		p.local, _ = t.Dial(ctx, u.peer)
-		if p.local == nil {
-			p.session, _ = t.LANDirectSession(p.peer)
-		} else {
-			defer p.local.release()
+		if u.offered {
+			// Never repeat a malformed or mismatched admission.
+			return u.lookup(ctx, catalog, attempt == 0 && u.accepted)
+		}
+		if reason != Unreachable {
+			return reason
 		}
 	}
+	return Unreachable
+}
+
+// A second control loss can still recover a receipt, never a third offer.
+// Bound lookup separately so its deadline cannot interrupt the resumed body.
+func (u *upload) lookup(ctx context.Context, catalog *Catalog, allowResume bool) Failure {
+	t := u.transport
+	query, cancel := context.WithTimeout(ctx, controlTimeout)
+	defer cancel()
+	c, release, reason := t.openFile(query, u.peer, u.grant)
+	if reason != "" {
+		return Unconfirmed
+	}
+	defer release()
+	p := link{peer: u.peer, local: c}
+	if t.allowed(p, false) != "" {
+		return Unconfirmed
+	}
+	committed, resumable := c.query(query, u.id, nil)
+	cancel()
+	if t.allowed(p, false) != "" || ctx.Err() != nil {
+		return Unconfirmed
+	}
+	if committed {
+		return ""
+	}
+	if !allowResume || !resumable {
+		return Unconfirmed
+	}
+	u.offered = false
+	reason = u.exchange(ctx, p, catalog)
+	if u.answered {
+		return reason
+	}
+	if !u.offered || ctx.Err() != nil {
+		return Unconfirmed
+	}
+	return u.lookup(ctx, catalog, false)
+}
+
+func (u *upload) exchange(ctx context.Context, p link, catalog *Catalog) Failure {
+	t := u.transport
 	if reason := t.allowed(p, false); reason != "" {
 		return reason
 	}
 	t.mu.Lock()
+	// Retire all replies from the preceding stream with its link.
 	u.link = p
+	u.frames = make(chan wire.LANControl, 5)
 	t.mu.Unlock()
 	// The parent remains usable for a receipt query after loss of this link.
 	transferCtx, cancel := context.WithCancel(ctx)
@@ -88,33 +166,7 @@ func (u *upload) run(ctx context.Context, catalog *Catalog) Failure {
 		defer func() { p.local.close(); <-readDone }()
 	}
 
-	reason := u.offer(transferCtx, catalog)
-	if p.local == nil || ctx.Err() != nil {
-		return reason
-	}
-	if reason == Unreachable || reason == Interrupted && p.local.ctx.Err() != nil {
-		p.local.close()
-		if u.confirm(ctx) {
-			return ""
-		}
-		return Unreachable
-	}
-	return reason
-}
-
-func (u *upload) confirm(ctx context.Context) bool {
-	t := u.transport
-	if t.sessions == nil {
-		return t.confirm(ctx, u.peer, u.id, nil)
-	}
-	ctx, cancel := context.WithTimeout(ctx, controlTimeout)
-	defer cancel()
-	c, release, failure := t.openFile(ctx, u.peer, u.grant)
-	if failure != "" {
-		return false
-	}
-	defer release()
-	return c.confirm(ctx, u.id, nil)
+	return u.offer(transferCtx, catalog)
 }
 
 func (u *upload) handler(token string, c *Catalog, wake chan<- struct{}) (http.Handler, error) {
@@ -180,6 +232,10 @@ func (u *upload) offer(ctx context.Context, c *Catalog) Failure {
 	frame := wire.LANControl{T: wire.LANOffer, RootName: c.root, IsDir: c.isDir, FileCount: c.Files, EntryCount: len(c.entries), TotalBytes: c.Total,
 		ChunkSize: wire.LANChunkSize, SmallFileThreshold: wire.LANChunkSize, SenderAddrs: ep.Addrs(),
 		SenderCertFP: ep.Fingerprint(), SessionToken: token, ExpiresAtMS: time.Now().Add(offerTimeout).UnixMilli()}
+	if ctx.Err() != nil || u.local != nil && !u.local.Authorized() {
+		return Unreachable
+	}
+	u.offered = true
 	if u.send(ctx, frame) != nil {
 		return Unreachable
 	}
@@ -203,10 +259,12 @@ func (u *upload) await(ctx context.Context, server *dataServer, activity <-chan 
 			timer.Reset(idleTimeout)
 		case frame := <-u.frames:
 			if server.terminal(frame) {
+				u.answered = true
 				return Failure(frame.Reason)
 			}
 			switch {
 			case frame.T == wire.LANAccept && !server.answer.Accept:
+				u.accepted = true
 				timer.Reset(idleTimeout)
 				server.start(ctx, frame, false)
 			case frame.T == wire.LANDialFallback && server.answer.Accept && server.reverseAttempts < dataAttempts:
@@ -224,6 +282,7 @@ func (u *upload) interrupt(ctx context.Context, s *dataServer, reason Failure) F
 		// immediately before the peer closed its control stream.
 		for range len(u.frames) {
 			if msg := <-u.frames; s.terminal(msg) {
+				u.answered = true
 				return Failure(msg.Reason)
 			}
 		}

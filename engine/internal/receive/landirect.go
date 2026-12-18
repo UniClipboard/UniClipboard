@@ -30,11 +30,15 @@ func (s *Service) LANClipReceived(peer, transfer, view string) bool {
 }
 
 // LANFile implements delivery.PeerInbound.
-func (s *Service) LANFile(id api.PluginID, policyLocked func(string, bool) lan.Failure, peer, transfer string) lan.Inbox {
+func (s *Service) LANFile(id api.PluginID, policyLocked func(string, bool) lan.Failure, peer, transfer string, grant lan.Binding) lan.Inbox {
+	view := string(api.RouteLANDirect)
+	if id == api.LANInstance {
+		view += "/" + grant.Scope()
+	}
 	return &lanInbox{
 		s: s, id: id, policyLocked: policyLocked,
 		ticket: receiveTicket{auditGen: s.obs.Generation(), started: time.Now(), source: api.DeviceID(peer), backend: id},
-		dedup:  s.dedupRecord(store.DedupKey{Source: peer, Transfer: transfer, View: string(api.RouteLANDirect)}),
+		dedup:  s.dedupRecord(store.DedupKey{Source: peer, Transfer: transfer, View: view}),
 	}
 }
 
@@ -50,6 +54,20 @@ type lanInbox struct {
 func (i *lanInbox) Committed() (bool, error) {
 	_, committed, err := i.s.st.LookupDedup(i.dedup.Key, i.dedup.NowMs, i.dedup.TTLMs)
 	return committed, err
+}
+
+func (i *lanInbox) Start(descriptor string, resume bool) bool {
+	ok, err := i.s.st.StartLANReceive(i.dedup, descriptor, resume)
+	return err == nil && ok
+}
+
+func (i *lanInbox) Resumable() bool {
+	return i.s.st.ResumableLANFile(i.dedup)
+}
+
+func (i *lanInbox) Fence() bool {
+	ok, err := i.s.st.FenceLANFile(i.dedup.Key)
+	return err == nil && ok
 }
 
 func (i *lanInbox) Destination() (landirect.Destination, lan.Failure) {

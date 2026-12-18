@@ -36,6 +36,11 @@ type Catalog struct {
 	isDir   bool
 }
 
+// ManifestKey uses the same manifest identity as receiver checkpoints.
+func (c *Catalog) ManifestKey() (string, error) {
+	return landirect.ManifestKey("", c.entries)
+}
+
 func (c *Catalog) Empty() bool { return len(c.entries) == 0 }
 
 func (c *Catalog) Root(name string) string {

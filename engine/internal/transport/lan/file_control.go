@@ -19,7 +19,15 @@ const (
 	fileChallenge = "lan_file_challenge"
 	fileProof     = "lan_file_proof"
 	fileVersion   = 1
+	fileResume    = "lan_file_resume"
 )
+
+// A positive reply permits one new offer on this authenticated stream only.
+type resumeReply struct {
+	T  string `json:"t"`
+	V  int    `json:"v"`
+	ID string `json:"transfer_id"`
+}
 
 type capability struct {
 	T     string `json:"t"`

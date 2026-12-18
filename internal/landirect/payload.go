@@ -73,6 +73,7 @@ type Destination struct {
 	StateDir      string
 	Identity      os.FileInfo // optional expected inbox identity
 	BeforePublish func() error
+	Revalidate    bool // A fresh control grant can reuse the same logical transfer ID.
 	TotalBytes    int64
 	FileCount     int // regular files only
 	EntryCount    int // directories and regular files; zero when unspecified

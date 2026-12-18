@@ -28,6 +28,7 @@ type pullClient struct {
 	stage         *receiverStage
 	notify        func(int64)
 	beforePublish func() error
+	revalidate    bool
 }
 
 // Pull verifies and publishes a transfer into the host-managed inbox.
@@ -53,13 +54,13 @@ func Pull(ctx context.Context, client HTTPClient, transferID, token string, dest
 	}
 	p := pullClient{
 		client: client, url: "https://unic.local" + endpointPrefix(transferID), token: token,
-		notify: progress, beforePublish: dest.BeforePublish,
+		notify: progress, beforePublish: dest.BeforePublish, revalidate: dest.Revalidate,
 	}
 	entries, err := p.manifest(ctx, dest)
 	if err != nil {
 		return nil, err
 	}
-	key, err := resumeKey(dest, entries)
+	key, err := ManifestKey(dest.PeerID, entries)
 	if err != nil {
 		return nil, err
 	}
@@ -224,7 +225,7 @@ func (p pullClient) verifyCheckpoint(ctx context.Context, entry Entry) error {
 			delete(blocks, index)
 			continue
 		}
-		if checkpoint.TransferID != p.stage.state.ID {
+		if p.revalidate || checkpoint.TransferID != p.stage.state.ID {
 			got, err := p.remoteDigest(ctx, entry.ID, index)
 			if err != nil {
 				return err

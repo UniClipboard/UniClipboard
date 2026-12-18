@@ -42,7 +42,7 @@ type PeerInbound interface {
 	HedgeResult(peer, id, view string) string
 	OpenLANClip(ctx context.Context, b devices.ReceiveSource, c *lan.Conn, clip rpc.Clip) (rpc.ReceiveGrant, error)
 	LANClipReceived(peer, transfer, view string) bool
-	LANFile(id api.PluginID, policyLocked func(string, bool) lan.Failure, peer, transfer string) lan.Inbox
+	LANFile(id api.PluginID, policyLocked func(string, bool) lan.Failure, peer, transfer string, grant lan.Binding) lan.Inbox
 	OnRelayHandoffOffer(peerID string, offer plugin.RelayHandoffOffer) plugin.RelayHandoffAck
 	OnRelayHandoffChunk(peerID, transferID string, index int, ciphertext []byte, duration time.Duration) plugin.RelayChunkAck
 	CatchupBaseline() operations.CatchupClipboard
@@ -724,8 +724,8 @@ func (b *PeerBackend) ClipReceived(peer, transfer, view string) bool {
 	return b.s.inbound.LANClipReceived(peer, transfer, view)
 }
 
-func (l *LANCoordinator) File(peer, transfer string) lan.Inbox {
-	return l.s.inbound.LANFile(l.id, l.FilePolicyLocked, peer, transfer)
+func (l *LANCoordinator) File(peer, transfer string, grant lan.Binding) lan.Inbox {
+	return l.s.inbound.LANFile(l.id, l.FilePolicyLocked, peer, transfer, grant)
 }
 
 type localClip interface {

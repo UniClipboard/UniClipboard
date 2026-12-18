@@ -99,3 +99,39 @@ The full data overlay at `d1fa9cdc2` ran in 119.91 s. Binary `31dd3220202af671b3
 ### First macOS and iOS Simulator run
 
 Use `UNIC_NEARBY_FILES=1 UC_MDNS_SIMULATOR_ID="$reserved_id" bash engine/testdata/nearby-ios.sh`. Require a dedicated, shutdown simulator. The first device selection found no idle booted target. The host reservation then created one disposable simulator and removed it on exit. The local-only toolchain selection failed before boot because the installed Go was 1.27.3. Automatic toolchain selection used the required 1.27.4 on macOS 27.2.1, Xcode 27.2, iOS 26.5 simulator. A fresh simulator ran `d1fa9cdc2`. The two independent Engine processes used a real LAN session with four approvals and 20 remote receipts matching 20 commits, including eight separate file transfers. macOS SHA-256 `5fb574b7f000adf5ef382d4f2dbbe09911dd9956c5bbba9cdf7734622ac408f1`. Simulator SHA-256 `add9af23d3a6be838a665607c6724581716defdf6e8278c7e3c63ed18e4156be`. Verified shutdown and deletion. This is same-host Engine evidence. There is no physical WAN isolation or OS application evidence here.
+
+## 6.5 — Recovery on independent file streams
+
+The first control run on 2026-12-18 used binary `60c5b0832d61199e390a93c93fd4ff8757172054067f4a66c3d9497e78866e97`. Suppressing both the post-commit receipt and its query reply left a timeout. Retrying the original history item allocated another ID. The receiver published the 65-byte file twice and committed twice. A pre-offer interruption and an interrupted pull also failed to recover. Adoption failure left one publication, zero commits and no receipt.
+
+The maintainer approved the independent v1 `lan_file_resume` reply on 2026-12-18. The receiver needs retained proof of the same live grant and transfer before publication starts. Only one matching offer may follow on that stream. This does not change the bridge, identity handshake, compatibility version or rollout status. See [file control](../contracts/sync-backend-contract.md#file-control).
+
+An intermediate binary (`f97b92590b12ed439d4d29819eb0e806d8cfbf43c852d592830d8274d5bc9e75`) issued two offers and two queries after a mismatched acceptance. No body reached publication. The sender had treated stream loss as sufficient after a positive query. Automatic recovery now also requires the first matching acceptance. The corrected runs made one offer and one query.
+
+Both sending directions passed on fresh profiles. Each sender also initiated pairing in its run. The first sixteen cases ran with the race detector in 93.30 s and without it in 75.00 s. The disk-space case and the extended two-interruption cleanup check passed separately in 9.42 s and 9.85 s with the latter under the race detector. These are functional run durations. Other isolated work overlapped.
+
+| Intervention | Observed per sender |
+| --- | --- |
+| One or two losses before offer | Two authenticated opens at most. One offer after the first loss. No offer after two losses. |
+| Invalid challenge, expired offer, wrong acceptance or continuation ID | No publication or commit. Wrong continuation caused no second body. |
+| Unavailable disk space | A synthetic 1 EiB offer reached the real reserve check. No acceptance or batch request. Sender received `resource_exhausted`. |
+| Lost control after 16 MiB of 32 MiB plus one byte | Same ID, fresh token and certificate. Four digest checks, five chunk downloads, one publication and commit. |
+| Two pull interruptions | Two offers, two queries, zero publications. One retained journal with seven-day expiry. After aging only its timestamp on the stopped receiver, startup removed that journal and owned stage. An unrelated lookalike directory survived. |
+| Corrupt first checkpoint, reopen both profiles | Three fresh digest checks, six downloads including the damaged chunk, verified final bytes and one commit. |
+| Lost completion | One query recovered the receipt. Only one batch POST. |
+| Lost completion and query response, including reopening sender, receiver or both | One second idle before explicit retry. One offer, one POST, two queries, unchanged ID, one publication and one commit. The two Engines reopened their profiles inside a test process. |
+| No query handler | First attempt and explicit retry remained unconfirmed. One POST, publication and commit. |
+| Host adoption failure after rename | Initial attempt and explicit retry remained unconfirmed. One POST, one publication, zero commits and zero success receipts. |
+
+## Local replay
+
+Use the environment and sandbox from 6.1. Run each build in a fresh output directory. Repeat with `-race` on the Go build for the race check. The test-only overlay intercepts the real control writes, query handling and verified pull progress. It counts HTTP requests without recording their credentials.
+
+```sh
+out=$(mktemp -d)
+python3 -B engine/testdata/nearby-control.py "$out"
+go test -c -overlay="$out/overlay.json" -o "$out/control" ./engine
+sandbox-exec -p "$policy" "$out/control" -test.v -test.count=1 -test.parallel=2 \
+  -test.timeout=9m -test.artifacts -test.outputdir="$out" \
+  -test.run '^TestNearbyControlEndToEnd$' > "$out/control.log" 2>&1
+```

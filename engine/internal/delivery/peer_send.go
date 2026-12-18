@@ -68,6 +68,7 @@ func (b *PeerBackend) clipOf(v BackendView) rpc.Clip {
 // route attempts, and final target settlement.
 type peerTarget struct {
 	files           *lan.Catalog
+	fileHistory     api.HistoryID
 	nearby          lan.Binding
 	alternatives    []peerChoice
 	b               *PeerBackend

@@ -126,6 +126,7 @@ func (c *Conn) writeFrame(ctx context.Context, frame any) error {
 // one authenticated local stream. Replies cannot migrate between them.
 type link struct {
 	peer, session string
+	resume        bool
 	local         *Conn
 }
 
@@ -224,8 +225,12 @@ func (t *Transport) readFrames(c *Conn, id string) {
 		}
 		id = msg.TransferID
 		if msg.T == wire.LANResultQuery {
-			t.replyFile(c.ctx, p, msg.TransferID)
-			return
+			if p.resume || !t.replyFile(c.ctx, p, id) {
+				return
+			}
+			p.resume = true
+			_ = c.stream.SetReadDeadline(time.Now().Add(offerTimeout))
+			continue
 		}
 		first = false
 		t.handle(p, msg)
@@ -246,28 +251,40 @@ func (t *connections) confirm(ctx context.Context, peer, id string, view *string
 }
 
 func (c *Conn) confirm(ctx context.Context, id string, view *string) bool {
+	committed, _ := c.query(ctx, id, view)
+	return committed
+}
+
+// Only independent file control may act on the second result. A rejected
+// query, broken stream or unknown reply cannot prove non-publication.
+func (c *Conn) query(ctx context.Context, id string, view *string) (committed, resumable bool) {
 	var query interface{ Valid() bool } = wire.LANControl{T: wire.LANResultQuery, V: wire.Version, TransferID: id}
 	if view != nil {
 		query = wire.LANClipResultQuery{T: wire.LANClipResultQueryType, V: wire.Version, ID: id, Hash: *view}
 	}
 	if !query.Valid() || !c.Authorized() {
-		return false
+		return false, false
 	}
 	stop := context.AfterFunc(ctx, c.close)
 	defer stop()
 	if c.writeFrame(ctx, query) != nil {
-		return false
+		return false, false
 	}
 	deadline, _ := ctx.Deadline()
 	_ = c.stream.SetReadDeadline(deadline)
+	defer func() { _ = c.stream.SetReadDeadline(time.Time{}) }()
 	kind, raw, err := c.stream.Wire.ReadLANControl()
 	if err != nil || len(raw) > wire.MaxLANControl || !c.Authorized() {
-		return false
+		return false, false
 	}
 	if view != nil {
 		var ack wire.ClipAck
-		return kind == "clip_ack" && json.Unmarshal(raw, &ack) == nil && ack.ID == id && ack.Status == wire.ClipAckReceived
+		return kind == "clip_ack" && json.Unmarshal(raw, &ack) == nil && ack.ID == id && ack.Status == wire.ClipAckReceived, false
+	}
+	if kind == fileResume {
+		var reply resumeReply
+		return false, json.Unmarshal(raw, &reply) == nil && reply.T == fileResume && reply.V == fileVersion && reply.ID == id
 	}
 	msg, ok := decodeControl(kind, raw)
-	return ok && msg.T == wire.LANComplete && msg.TransferID == id
+	return ok && msg.T == wire.LANComplete && msg.TransferID == id, false
 }

@@ -4,6 +4,7 @@ package lan
 
 import (
 	"context"
+	"strconv"
 	"sync"
 	"time"
 
@@ -24,7 +25,7 @@ const (
 )
 
 // Failure is the file transfer outcome reported to the host. The first
-// group uses the negotiated wire vocabulary. The last three are local only.
+// group uses the negotiated wire vocabulary. The last four are local only.
 type Failure string
 
 const (
@@ -38,6 +39,7 @@ const (
 	SourceChanged Failure = "source_changed"
 	Unreachable   Failure = "lan_unreachable"
 
+	Unconfirmed      Failure = "unconfirmed"
 	Interrupted      Failure = "cancelled"
 	TokenUnavailable Failure = "token_unavailable"
 	InvalidManifest  Failure = "invalid_manifest"
@@ -62,6 +64,11 @@ type Binding struct {
 	Revision uint64
 }
 
+// Scope separates private receipts and checkpoints across re-approval.
+func (b Binding) Scope() string {
+	return b.ID + "/" + strconv.FormatUint(b.Revision, 10)
+}
+
 // Peers supplies current device and policy decisions. Trusted must not take
 // the host publication lock: it also runs during candidate replacement.
 type Peers interface {
@@ -75,7 +82,7 @@ type Peers interface {
 // in the host. Only the transport sees addresses, keys or tokens.
 type Receiver interface {
 	clipReceiver
-	File(peer, transfer string) Inbox
+	File(peer, transfer string, grant Binding) Inbox
 }
 
 type trustSource interface {

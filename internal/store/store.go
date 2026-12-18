@@ -19,7 +19,7 @@ type Store struct {
 	sendSeqMu  sync.Mutex
 }
 
-const schema = `
+const schema = lanFileSchema + `
 CREATE TABLE IF NOT EXISTS file_cache (
  id TEXT PRIMARY KEY, name TEXT NOT NULL, size INTEGER NOT NULL,
  completed_ms INTEGER NOT NULL, available INTEGER NOT NULL DEFAULT 1

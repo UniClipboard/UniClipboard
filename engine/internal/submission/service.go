@@ -335,7 +335,10 @@ func (s *Service) prepareSubmission(ctx context.Context, req *SubmitRequest, ent
 	if sequenceErr != nil {
 		prepared = delivery.FailedDispatch(s.deliv.SelectBackends(req.BackendIDs), sequenceErr)
 	} else {
-		prepared, err = s.PrepareDispatch(ctx, *req, p.content, trace.traceID, trace.attemptID, true)
+		// The staged queue starts only after this history row commits.
+		dispatch := *req
+		dispatch.History = d.HistoryID
+		prepared, err = s.PrepareDispatch(ctx, dispatch, p.content, trace.traceID, trace.attemptID, true)
 	}
 	p.dispatch = prepared.Dispatch
 	d.OperationID, d.SyncDisposition, d.BackendResults, d.SyncError = prepared.OperationID, prepared.Disposition, prepared.Results, prepared.SyncError

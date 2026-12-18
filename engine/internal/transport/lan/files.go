@@ -41,7 +41,7 @@ type transfer struct {
 
 func (f *transfers) cancel(peer string, inboundOnly bool) {
 	if in := f.incoming; in != nil && (peer == "" || in.peer == peer) {
-		in.cancel()
+		in.Cancel()
 	}
 	if inboundOnly {
 		return
@@ -93,7 +93,7 @@ func (t *Transport) handle(p link, msg wire.LANControl) {
 	defer t.mu.Unlock()
 	if in := t.files.incoming; in != nil && in.id == msg.TransferID && in.link == p {
 		if msg.T == wire.LANCancel {
-			in.cancel()
+			in.Cancel()
 		}
 		return
 	}
@@ -149,8 +149,8 @@ func (t *Transport) offer(p link, msg wire.LANControl) {
 func (t *Transport) rejectBusy(f transfer) {
 	defer f.finish()
 	defer f.close()
-	if t.check(f.link) == "" {
-		_ = f.send(context.Background(), t.fileResult(f.peer, f.id, Busy))
+	if t.sessions == nil || t.allowed(f.link, true) == "" {
+		_ = f.send(context.Background(), t.fileResult(f.link, f.id, Busy))
 	}
 	t.mu.Lock()
 	t.files.rejecting = false
@@ -172,18 +172,26 @@ func declined(reason Failure) wire.LANControl {
 	return wire.LANControl{T: wire.LANAccept, Reason: string(reason)}
 }
 
-func (t *Transport) fileResult(peer, id string, missing Failure) wire.LANControl {
+func (t *Transport) inbox(p link, id string) Inbox {
+	var grant Binding
+	if t.sessions != nil {
+		grant = p.local.Binding()
+	}
+	return t.File(p.peer, id, grant)
+}
+
+func (t *Transport) fileResult(p link, id string, missing Failure) wire.LANControl {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.files.pending(peer, id) == nil {
-		if committed, err := t.File(peer, id).Committed(); err == nil && committed {
+	if t.files.pending(p.peer, id) == nil {
+		if committed, err := t.inbox(p, id).Committed(); err == nil && committed {
 			return complete()
 		}
 	}
 	return declined(missing)
 }
 
-func (t *Transport) replyFile(ctx context.Context, p link, id string) {
+func (t *Transport) replyFile(ctx context.Context, p link, id string) bool {
 	ctx, cancel := context.WithTimeout(ctx, landirect.DialTimeout)
 	defer cancel()
 	t.mu.Lock()
@@ -193,12 +201,26 @@ func (t *Transport) replyFile(ctx context.Context, p link, id string) {
 		select {
 		case <-active:
 		case <-ctx.Done():
-			return
+			return false
 		}
 	}
 	frame := declined(Rejected)
-	if t.check(p) == "" {
-		frame = t.fileResult(p.peer, id, Rejected)
+	if t.sessions == nil {
+		if t.check(p) == "" {
+			frame = t.fileResult(p, id, Rejected)
+		}
+	} else if t.allowed(p, true) == "" {
+		inbox := t.inbox(p, id)
+		committed, err := inbox.Committed()
+		switch {
+		case err != nil:
+			return false
+		case committed:
+			frame = complete()
+		case inbox.Resumable():
+			return p.local.writeFrame(ctx, resumeReply{T: fileResume, V: fileVersion, ID: id}) == nil
+		}
 	}
 	_ = t.send(ctx, p, id, frame)
+	return false
 }

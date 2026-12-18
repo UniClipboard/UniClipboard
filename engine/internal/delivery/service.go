@@ -25,7 +25,6 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/transport/relay"
 	"github.com/uniclipboard/unic/internal/audit"
 	"github.com/uniclipboard/unic/internal/identity"
-	"github.com/uniclipboard/unic/internal/landirect"
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/internal/wire"
 	"github.com/uniclipboard/unic/plugin/rpc"
@@ -715,15 +714,8 @@ func (s *Service) PrepareDispatch(ctx context.Context, req DispatchRequest, proc
 	if !req.ReconnectCatchup && req.BackendIDs == nil && policy.OutboundLanDirect(syncSettings) {
 		eligible := syncSettings.Enabled && processed.Sync && (syncSettings.Automatic || req.Origin == api.OriginExplicit)
 		var until time.Time
-		if eligible && req.Origin == api.OriginClipboard && !req.UserInitiated {
-			until = s.Nearby.ClaimResumeDeadline()
-		}
 		if eligible {
-			budget := landirect.DialTimeout
-			if !until.IsZero() {
-				budget = min(budget, time.Until(until))
-			}
-			setup = s.Nearby.Join(ctx, req.DeviceIDs, req.ExcludeOriginDevice, budget)
+			setup, until = s.joinNearby(ctx, req)
 		}
 		links := s.Nearby.Snapshot()
 		if !until.IsZero() && len(links) == 0 && len(setup) == 0 && !s.otherPathReady(backends, syncSettings) {

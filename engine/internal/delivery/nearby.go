@@ -2,6 +2,7 @@ package delivery
 
 import (
 	"context"
+	"time"
 
 	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/devices"
@@ -51,6 +52,19 @@ type nearbyOffer struct {
 	*PeerBackend
 	links        map[string]lan.Binding
 	alternatives []Backend
+}
+
+// Joining an in-flight setup and waiting for reauthentication share one deadline.
+func (s *Service) joinNearby(ctx context.Context, req DispatchRequest) (map[string]lan.SetupResult, time.Time) {
+	var until time.Time
+	budget := landirect.DialTimeout
+	if req.Origin == api.OriginClipboard && !req.UserInitiated {
+		until = s.Nearby.ClaimResumeDeadline()
+		if !until.IsZero() {
+			budget = min(budget, time.Until(until))
+		}
+	}
+	return s.Nearby.Join(ctx, req.DeviceIDs, req.ExcludeOriginDevice, budget), until
 }
 
 // Never delay an available provider for discovery. A registered peer

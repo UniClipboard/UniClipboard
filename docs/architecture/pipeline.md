@@ -288,7 +288,7 @@ import, and it does not change clean-install or Desktop policy.
 
 `sync.automatic=false` suppresses clipboard-origin dispatch after local commit.
 `sync.files` restricts file policy in both directions.
-`sync.cross_network_file_max_bytes` bounds combined file bytes for peer-session and Relay paths. It defaults to 100 MiB, which is also the hard limit. Zero disables file batches on those paths. Automatic copies above the limit retain local history and record `large_file_auto_sync_blocked` before dispatch to any backend when the applicable sync policy permits an attempt.
+`sync.cross_network_file_max_bytes` bounds combined file bytes for cross-network peer sessions and Relay. It defaults to 100 MiB, which is also the hard limit. Zero disables file batches on those paths. Independent LAN receive uses the authenticated stream to select the fixed ordinary batch ceiling and retains permission, protocol and storage checks. Automatic copies above the limit retain local history and record `large_file_auto_sync_blocked` before dispatch to any backend when the applicable sync policy permits an attempt.
 History preserves processor sync prohibition for later restore sends.
 Received files use the default-cache ledger or a user-managed external reference.
 `storage.max_bytes` governs managed payloads and outstanding reservations across live content, history and private cache.

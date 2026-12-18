@@ -174,8 +174,9 @@ The CLI is organized by user intent with grouped top-level help, uniform per-com
 
 `send --to all|DEVICE` goes through the normal sync path. `CommitRequest.DeviceIDs` limits the send to named paired devices; unknown, repeated or empty selections are `invalid_argument`. Only peer-session backends honor it.
 
-The service applies the cross-network file limit to paired-device sends and
-receives. The service saves received files in the active `storage.inbox`, which
+The service applies the cross-network file limit to ordinary sends and
+cross-network receives. Independent LAN receive keeps the ordinary batch
+ceiling regardless of that setting. The service saves received files in the active `storage.inbox`, which
 defaults to the system Downloads directory. History holds an
 external reference to the completed file. See the [storage configuration
 contract](../contracts/local-service-config-contract.md#cross-network-file-and-storage-configuration).

@@ -21,6 +21,7 @@ import (
 type nearbyPolicyCase struct {
 	name, action                string
 	limit, size                 int64
+	receiverLimit               *int64
 	want                        string
 	tree, autoTrees, manualOnly bool
 	disable                     string
@@ -62,6 +63,12 @@ func TestNearbyFilePolicyEndToEnd(t *testing.T) {
 		nearbyPolicyCase{name: "unnamed-over", action: "unnamed", limit: 64, size: 65, want: "limit"},
 		nearbyPolicyCase{name: "manual-equal", action: "send", limit: 64, size: 64, manualOnly: true, want: "ordinary"},
 		nearbyPolicyCase{name: "invalid-targets", action: "invalid", limit: 64, size: 65, want: "local"},
+	)
+	run("asymmetric",
+		nearbyPolicyCase{name: "history-above-receiver", action: "history", limit: 100 << 20, receiverLimit: new(int64(1 << 20)), size: 5<<20 + 3, manualOnly: true, want: "ordinary"},
+		nearbyPolicyCase{name: "zero-receiver", action: "send", limit: 64, receiverLimit: new(int64), size: 64, want: "ordinary"},
+		nearbyPolicyCase{name: "zero-receiver-directory", action: "copy", limit: 64, receiverLimit: new(int64), size: 64, tree: true, autoTrees: true, want: "ordinary"},
+		nearbyPolicyCase{name: "zero-receiver-empty-directory", action: "copy", limit: 64, receiverLimit: new(int64), tree: true, autoTrees: true, want: "ordinary"},
 	)
 	run("history",
 		nearbyPolicyCase{name: "history-equal", action: "history", limit: 64, size: 64, manualOnly: true, want: "ordinary"},
@@ -143,6 +150,9 @@ func setupNearbyFilePolicy(t *testing.T, opts *engine.Options, cases []nearbyPol
 		var want nearbyPolicyCounts
 		var sequence uint64 = 1
 		for _, c := range cases {
+			if !sender && c.receiverLimit != nil {
+				c.limit = *c.receiverLimit
+			}
 			header := fmt.Sprintf("case=%s role=%s initiator=%s limit=%d bytes=%d window_ms=1000", c.name, role, initiator, c.limit, c.size)
 			t.Log(header)
 			fmt.Fprintln(&evidence, header)

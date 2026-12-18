@@ -176,11 +176,16 @@ func checkReceiveManifest(parts []ReceivePart, fileMax int64) error {
 	return nil
 }
 
-func (s *Service) checkClipLimits(parts []ReceivePart) error {
+func (s *Service) checkClipLimits(parts []ReceivePart, route api.TransportRoute) error {
 	s.rt.Lock()
 	lim := s.pol.Settings.Limits
 	fileMax := s.pol.Settings.Sync.CrossNetworkFileMaxBytes
 	s.rt.Unlock()
+	// Only the authenticated LAN stream sets this route. Retain the ordinary
+	// batch ceiling even when the receiver disables cross-network files.
+	if route == api.RouteLANDirect {
+		fileMax = wire.HardCrossNetworkFileMaxBytes
+	}
 	if err := checkReceiveManifest(parts, fileMax); err != nil {
 		return err
 	}

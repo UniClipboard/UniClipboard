@@ -1,5 +1,6 @@
 {
   lib,
+  stdenv,
   buildGoModule,
   wrapGAppsHook4,
   gtk4,
@@ -37,24 +38,6 @@ let
     alsa-lib
   ];
   runtimeLibPath = lib.makeLibraryPath runtimeLibs;
-in
-buildGoModule {
-  pname = "uniclipboard";
-  inherit version src vendorHash;
-  # Vendor whole modules from go.sum instead of only the packages the code
-  # imports, so vendorHash changes only when go.mod/go.sum change. With the
-  # default, a Go-only change that adds or drops an import (e.g. #2489) changes
-  # the vendored set and silently invalidates vendorHash.
-  proxyVendor = true;
-
-  env.CGO_ENABLED = 0;
-
-  subPackages = [
-    "app/desktop/cmd/unic-desktop"
-    "app/service/cmd/unic"
-    "app/service/cmd/unicd"
-  ];
-
   # Keep update_public_key unset so Nix / NixOS owns application upgrades.
   ldflags = [
     "-s"
@@ -68,6 +51,22 @@ buildGoModule {
     "-X github.com/egoist/mygo.packageIdentifier=UniClipboard"
     "-X github.com/egoist/mygo.production=1"
   ];
+in
+buildGoModule {
+  pname = "uniclipboard";
+  inherit version src vendorHash ldflags;
+  # Vendor whole modules from go.sum instead of only the packages the code
+  # imports, so vendorHash changes only when go.mod/go.sum change. With the
+  # default, a Go-only change that adds or drops an import (e.g. #2489) changes
+  # the vendored set and silently invalidates vendorHash.
+  proxyVendor = true;
+
+  env.CGO_ENABLED = 0;
+
+  subPackages = [
+    "app/service/cmd/unic"
+    "app/service/cmd/unicd"
+  ];
 
   # Integration tests require local sockets, display servers, or network fixtures.
   doCheck = false;
@@ -80,12 +79,15 @@ buildGoModule {
 
   # Preserve Go's link-time -r RUNPATH entries (patchelf --shrink-rpath drops
   # dlopen-only paths) and wrap the $out/bin/uniclipboard symlink explicitly.
+  # Both images are stripped by Go before the builder seals them.
+  dontStrip = true;
   dontPatchELF = true;
   dontWrapGApps = true;
 
   postInstall = ''
     mkdir -p $out/lib/uniclipboard/licenses
-    mv $out/bin/unic-desktop $out/bin/unic $out/bin/unicd $out/lib/uniclipboard/
+    mv $out/bin/unic $out/bin/unicd $out/lib/uniclipboard/
+    go run ./app/desktop/build -out "$out/lib/uniclipboard" -ldflags "${lib.concatStringsSep " " ldflags} -I ${stdenv.cc.bintools.dynamicLinker}"
     ln -s unic $out/lib/uniclipboard/uniclip
     ln -s $out/lib/uniclipboard/unic-desktop $out/bin/uniclipboard
 

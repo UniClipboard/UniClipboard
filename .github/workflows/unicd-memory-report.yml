@@ -18,7 +18,8 @@ jobs:
       github.event.workflow_run.path == '.github/workflows/pr-checks.yml'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    concurrency: unicd-report-${{ github.event.workflow_run.head_sha }}
+    # Serialize updates to the same comment across pushes and reruns.
+    concurrency: unicd-report-${{ github.event.workflow_run.head_repository.id }}-${{ github.event.workflow_run.head_branch }}
     steps:
       - uses: actions/checkout@v6
         with:

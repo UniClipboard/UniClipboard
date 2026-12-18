@@ -1,3 +1,5 @@
+//go:build !unic_helper
+
 // Package windowchrome owns native window decoration and caption actions.
 package windowchrome
 

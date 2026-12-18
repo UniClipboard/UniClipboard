@@ -55,7 +55,11 @@ func recommend(path string) string {
 	case strings.HasPrefix(path, "app/desktop/internal/quickpanel"), strings.HasPrefix(path, "internal/quickopen/"):
 		return "desktop.quick-panel"
 	case strings.HasPrefix(path, "app/desktop/"):
-		return "desktop,desktop.startup,desktop.idle-memory"
+		return "desktop,desktop.startup,desktop.idle-memory,desktop.helper-memory"
+	case strings.HasPrefix(path, "internal/localconfig/"), strings.HasPrefix(path, "internal/observability/"), strings.HasPrefix(path, "internal/pairnotice/"), strings.HasPrefix(path, "internal/plugins/builtin"):
+		return "desktop.helper-memory,service.memory-gate"
+	case path == ".github/workflows/pr-checks.yml", path == ".github/workflows/unicd-memory-report.yml", path == "tools/ci/unicd_memory_report.py", path == "tools/ci/pr_changes.py":
+		return "service.memory-gate,desktop.helper-memory,desktop.idle-memory"
 	case strings.HasPrefix(path, "internal/benchstartup/"):
 		return "desktop.startup"
 	case strings.HasPrefix(path, "internal/audit/"):
@@ -69,7 +73,7 @@ func recommend(path string) string {
 	case strings.HasPrefix(path, "internal/tcnet/"):
 		return "sync.local,service.memory-gate,service.reconnect"
 	case path == "bench", path == "go.mod", path == "go.sum", strings.HasPrefix(path, "tools/bench/"):
-		return "engine,service,desktop,sync,service.memory-gate,desktop.idle-memory"
+		return "engine,service,desktop,sync,service.memory-gate,desktop.idle-memory,desktop.helper-memory"
 	case strings.HasPrefix(path, "e2e/real"):
 		return "sync.local"
 	default:

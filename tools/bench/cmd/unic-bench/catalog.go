@@ -49,10 +49,13 @@ func checkWork(w *workload, inventory string) {
 	if w.Arch != "" && w.Arch != runtime.GOARCH {
 		w.Missing = append(w.Missing, "requires "+w.Arch)
 	}
-	if w.ID == "desktop.idle-memory" && runtime.GOOS == "darwin" {
+	if (w.ID == "desktop.idle-memory" || w.ID == "desktop.helper-memory") && runtime.GOOS == "darwin" {
 		if err := exec.Command("launchctl", "print", fmt.Sprintf("gui/%d", os.Getuid())).Run(); err != nil {
 			w.Missing = append(w.Missing, "requires a signed-in macOS desktop")
 		}
+	}
+	if w.ID == "desktop.helper-memory" && os.Getenv("DEVLOOP_RESOURCE_NODE") != "here" && os.Getenv("GITHUB_ACTIONS") != "true" {
+		w.Missing = append(w.Missing, "requires a local DevLoop GUI reservation or a GitHub Actions macOS ARM64 runner")
 	}
 	for _, tool := range w.Requires {
 		if _, err := exec.LookPath(tool); err != nil {

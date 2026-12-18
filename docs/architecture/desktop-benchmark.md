@@ -3,12 +3,15 @@ paths:
   - bench
   - tools/bench
   - internal/benchstartup
+  - app/desktop/prototype/helper
   - app/desktop/cmd/unic-desktop/roles.go
   - app/desktop/cmd/unic-desktop/roles_native.go
   - app/desktop/internal/desktopui/live.go
   - Makefile
   - app/service/cmd/unicd/bench_probe.go
   - app/desktop/cmd/unic-desktop/bench_probe.go
+  - app/desktop/cmd/unic-desktop/bench_probe_views.go
+  - app/desktop/cmd/unic-desktop/bench_probe_helper.go
   - app/desktop/internal/desktopui/bench_probe.go
   - app/desktop/internal/desktopui/bench_probe_noop.go
   - .github/workflows/desktop-benchmark.yml
@@ -31,7 +34,7 @@ Run `./bench list --json` for stable IDs and default membership. `./bench plan d
 
 `./bench run GROUP_OR_ID` executes the planned workloads. Standard runs discard one warm-up and measure three rounds by default. Set `--repetitions N` for at least three measured rounds. `--quick` runs once without an outer warm-up and returns `insufficient_evidence`. Required inner stabilization still applies. `--soak` measures six rounds after warm-up. It extends idle and image observation, panel cycles, audit load and lifecycle trials. Use `plan` to inspect each window and dataset before launch. Inspect `manifest.json` and the per-round `samples.json` under the returned directory. The first error stops the run. Desktop requires a native clipboard sequence check. Engine uses isolated overlays and test processes. Service uses private profiles. Sync defaults to the local control. Only `sync.devices --inventory FILE` selects remote machines.
 
-`./bench compare engine --base origin/main` freezes the base commit and the working tree before measuring. Use `--candidate REV` for committed inputs. Both sides include the same current benchmark and E2E harness. The manifest records full commits, tree and harness hashes, toolchain and execution order. Round zero warms up both sides. The next round reverses their order. After all workloads succeed, the runner verifies both trees again before removing them.
+`./bench compare engine --base origin/main` freezes the base commit and the working tree before measuring. Use `--candidate REV` for committed inputs. Both sides include the same current benchmark and E2E harness, including the signed Helper fixture. The manifest records full commits, tree and harness hashes, toolchain and execution order. Round zero warms up both sides. The next round reverses their order. After all workloads succeed, the runner verifies both trees again before removing them.
 
 Each completed run includes `candidate.json`, per-round evidence, `report.md`, `report.html` and recursive `SHA256SUMS`. Paired runs add `base.json` and `comparison.json`. Compare existing reports with `./bench compare BASE.json CANDIDATE.json --json`. Use `render --in FILE --out FILE.html` offline. Counts exclude warm-up. Pooled percentiles use nearest rank with at least 100 samples and three rounds. Relative thresholds apply to CPU medians above a 0.05% baseline and to footprint or private working set medians with a positive baseline. Unified scenarios accept the existing primary memory, peak memory, CPU, leak slope and latency P95 budgets for applicable metrics. Key a latency budget by its full metric name. Set an explicit per-metric median ceiling with `--budget` and `{"scenarios":{"engine.selection":{"max_median":{"select_1_allocs":40}}}}`. Metrics without an applicable decision rule remain unassessed. The command never treats cumulative mutex delay or clock uncertainty as operation latency.
 
@@ -40,11 +43,13 @@ Each completed run includes `candidate.json`, per-round evidence, `report.md`, `
 ## 现状
 
 - **Desktop roles and lightweight comparison**:
-  - The normal Desktop runtime can run four independent roles: `unicd`, the tray-form Helper, the main GUI, and Quick Panel. Closing the GUI exits its role. Quick Panel starts after a new local copy or an explicit opening and exits after its idle window.
+  - The normal Desktop benchmark tracks four roles: `unicd`, the tray-form Helper, the main GUI, and Quick Panel. Closing the GUI exits its role. Quick Panel starts after a new local copy or an explicit opening and exits after its idle window.
+  - The standard benchmark records the installed Helper and launcher separately. The [macOS Helper fixture](../../app/desktop/prototype/helper/README.md) compares signed bundles on a named pasteboard. Report the Helper footprint, the service footprint and their simultaneous total after window retirement. Report a prewarmed panel separately. The `desktop.helper-memory` gate measures the resident Helper. The separate `desktop.idle-memory` gate measures a visible History window.
   - Lightweight headless mode (`unic daemon start`) keeps only `unicd`. Compare `bg-idle-normal (standard)` with `bg-idle-lightweight (standard)` to measure the idle cost of Desktop integration.
-- **双轨构建边界（Track A vs Track B）**：
-  - **Track A（`production`）**：无任何额外构建 tag、无 `-race`、使用 `-trimpath -ldflags="-s -w"`（Windows 桌面端附加 `-H windowsgui`），绑定真实 OS `nativeboard` 剪贴板实现；零 `automation.sock`、零 `bench_probe` 代码、零额外 goroutine 与端口，用于真实交付体量评估。
-  - **Track B（`interactive`）**：仅用于交互与深度缓存归因。`unicd` 使用 `-tags bench_probe`，`unic-desktop` 使用 `-tags desktop_e2e,bench_probe`；启用 `UNIC_DESKTOP_E2E_STATE_DIR` 隔离剪贴板状态、`UNIC_DESKTOP_E2E_AUTOMATION_SOCKET`（`automation.sock` UI 自动化驱动）以及仅在 `UNIC_BENCH_METRICS_DIR` 非空时激活的 5s JSONL 诊断探针。
+- **Benchmark build modes**
+  - The shared builder passes `unic_split` to both Desktop executables. Only Helper adds `unic_helper,unic_client,mygo_nowebview,mygo_noinspector`.
+  - **Track A (`production`)** uses the native clipboard and stripped release binaries with `-trimpath` and `-ldflags="-s -w"`. Windows adds `-H windowsgui`. This build excludes race detection, automation sockets and benchmark probes.
+  - **Track B (`interactive`)** adds `bench_probe` to `unicd` and `desktop_e2e,bench_probe` to the Desktop pair. `UNIC_DESKTOP_E2E_STATE_DIR` isolates clipboard state. `UNIC_DESKTOP_E2E_AUTOMATION_SOCKET` selects the UI automation socket. The five-second JSONL probe requires a nonempty `UNIC_BENCH_METRICS_DIR`. Helper reports runtime counters. Only the GUI and Quick Panel sample window caches on the main thread.
   - Track B `bench_probe` 采集 `runtime/metrics`（`heap_alloc`、`heap_inuse`、`heap_sys`、`heap_released`、`stack_inuse`、`num_gc`、`goroutines`）以及桌面 UI 缓存与 `weak.Pointer` 对象存活归因（条目数、detail 缓存、image owner、原图、GPU 纹理存活）。探针严禁监听端口、记录剪贴板/历史正文或调用 `runtime.GC()` / 覆盖 `GOGC` / `GOMEMLIMIT`。
   - The original-preview probe emits readiness once per selection within a view. Each warm Quick Panel reopen creates a new view, so selecting the same image emits a fresh event with process-wide monotonic sequence numbers.
 - **双平台指标物理口径与事后归因（不可混算）**：
@@ -133,6 +138,7 @@ per source, including the internal warm-up and settling windows. They reject
 | `service.memory-gate` | Audit, paired image transfer and reconnect, nine windows | 32,000,000 bytes |
 | `service.audit-memory` | Startup and post-query, two windows | 32,000,000 bytes |
 | `service.reconnect` | Offline, post-search and online, three windows | 32,000,000 bytes |
+| `desktop.helper-memory` | Resident Helper with a configured shortcut and notifications, no windows | 15,000,000 bytes |
 | `desktop.idle-memory` | Visible History GUI, quiet samples | 100,000,000 bytes |
 
 Use `service.image-paired` for separate production and probe diagnostics.
@@ -144,9 +150,24 @@ verdict and findings. Incomplete measurements fail and retain partial evidence.
 Inspect `candidate/<id>/1/report.json` for native details. Keep the system
 clipboard unchanged throughout a measurement.
 
-PR checks run the two selected workloads sequentially through `./bench`.
-A service failure still allows the selected Desktop step to run.
-Both steps retain their own artifacts and fail the shared job on error.
+The `Bench memory (macOS ARM64)` job runs the selected workloads in order
+through `./bench`. Either a service or Desktop memory selection includes
+Helper once, on PRs and merge groups. A failed check fails the shared job.
+Later selected checks still run after a measurement failure. Each check
+uploads its own evidence.
+
+After a successful PR checks run, the default-branch reporter updates the
+same bot comment on the open PR at the tested head. It reads checksummed
+JSON from the current run. One table shows the peak physical footprint,
+limit, remaining headroom and report link for Engine (`unicd`), Helper and
+GUI. Values use decimal MB. Engine uses the highest of nine windows. Helper
+and GUI use their respective idle peaks. The expandable Engine section
+retains all nine windows, search P95 and recovery time.
+
+The reporter marks unmeasured processes as “Not measured”. If no memory
+artifacts exist, the previous comment stays unchanged. The workflow
+serializes updates by source repository and branch. Failed runs, stale
+heads and older or duplicate run attempts cannot replace newer results.
 
 ### macOS unicd memory gate
 
@@ -218,12 +239,25 @@ It also runs for affected merge groups. GitHub uploads the
 `reconnect/` reports have their own checksum manifests. The `unified/run-*/` directory contains the full benchmark and source hashes.
 The service scenario runs without the Desktop UI.
 
-After a successful PR checks run with this artifact, the unicd memory report
-workflow updates one bot comment on the open PR at the tested head. It lists
-all nine peak footprints, remaining budget, search P95, recovery time and links
-to the run and artifact. The workflow runs from the default branch and reads
-only checksummed JSON data from the artifact. Failed runs and skipped memory
-jobs leave the previous comment and its tested commit unchanged.
+### macOS Helper memory gate
+
+Run `./bench run desktop.helper-memory --json` on a signed-in macOS ARM64
+desktop under a [local DevLoop reservation](../../app/desktop/prototype/helper/README.md#pr-memory-check).
+The runner builds a signed pair with the production Desktop builder. Only
+the service uses `unic_e2e` for a named pasteboard. The fixture starts
+`unic-helper` in an empty private profile with notifications on and a test
+shortcut registered. It verifies the executable, PID, service ownership and
+absence of view processes at the boundaries of the workload.
+
+Starting after readiness, the sampler reads `proc_pid_rusage` at 1 Hz.
+The first five observations warm up the process. The maximum of the next
+20 current Helper physical footprints must stay below 15,000,000 bytes.
+The service, RSS and lifetime peak are diagnostic. An incomplete series,
+a sample more than half a second off schedule, a process change or a system
+clipboard counter change invalidates the measurement. The
+`desktop-helper-memory` artifact contains the raw series and checksummed
+benchmark report. This window covers idle residency with no UI activity.
+It does not measure post-use reclamation or long-term growth.
 
 ### macOS Desktop idle memory gate
 

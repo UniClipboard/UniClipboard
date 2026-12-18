@@ -14,10 +14,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopimage"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
 	"github.com/uniclipboard/unic/internal/servicelaunch"
 )
@@ -135,12 +137,15 @@ type fileStamp struct {
 	ctimeNsec int64
 }
 
+type imageDigests struct{ hash, build string }
+
 var self struct {
-	once       sync.Once
-	path, hash string
-	stamp      fileStamp
-	hasStamp   bool
-	err        error
+	once sync.Once
+	path string
+	imageDigests
+	stamp    fileStamp
+	hasStamp bool
+	err      error
 }
 
 func fileHash(path string) (string, error) {
@@ -157,24 +162,27 @@ func fileHash(path string) (string, error) {
 	return hex.EncodeToString(sum.Sum(nil)), nil
 }
 
-func hashFileWithStamp(path string) (string, fileStamp, bool, error) {
+func hashFileWithStamp(path string) (imageDigests, fileStamp, bool, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return "", fileStamp{}, false, err
+		return imageDigests{}, fileStamp{}, false, err
 	}
 	stamp, ok := fdFileStamp(f)
-	sum := sha256.New()
-	_, copyErr := io.Copy(sum, f)
+	target := ""
+	if splitImages {
+		target = runtime.GOOS
+	}
+	hash, build, copyErr := desktopimage.Digests(f, target)
 	closeErr := f.Close()
 	if err := errors.Join(copyErr, closeErr); err != nil {
-		return "", fileStamp{}, false, err
+		return imageDigests{}, fileStamp{}, false, err
 	}
 	if ok {
 		if cur, curOK := statFileStamp(path); !curOK || cur != stamp {
 			ok = false
 		}
 	}
-	return hex.EncodeToString(sum.Sum(nil)), stamp, ok, nil
+	return imageDigests{hash, build}, stamp, ok, nil
 }
 
 func selfExecutable() (string, string, error) {
@@ -187,7 +195,7 @@ func selfExecutable() (string, string, error) {
 		if self.err != nil {
 			return
 		}
-		self.hash, self.stamp, self.hasStamp, self.err = hashFileWithStamp(self.path)
+		self.imageDigests, self.stamp, self.hasStamp, self.err = hashFileWithStamp(self.path)
 	})
 	if self.err != nil {
 		return "", "", self.err
@@ -209,17 +217,25 @@ func selfExecutable() (string, string, error) {
 
 var errPeerExecutableUnavailable = errors.New("desktop IPC peer executable unavailable")
 
-func verifyPeer(conn net.Conn, server bool, expected Info) (int, error) {
+// The server obtains sender identity from the OS before decoding a request.
+// The client already knows which image is allowed to own the requested role.
+func verifyPeer(conn net.Conn, server bool, expected *Info) (int, error) {
 	rawPath, pid, err := peerExecutable(conn, server)
 	if err != nil {
 		return 0, errPeerExecutableUnavailable
 	}
 	path, err := paths.EvalSymlinks(rawPath)
-	if err != nil || !samePath(path, expected.BinaryPath) {
+	if err != nil || ((!server || !splitImages) && !samePath(path, expected.BinaryPath)) {
 		if !server && isReplacedExecutable(rawPath, expected.BinaryPath) {
 			return 0, fmt.Errorf("%w: desktop IPC peer executable replaced", ErrStaleBuild)
 		}
 		return 0, errors.New("desktop IPC peer executable mismatch")
+	}
+	if splitImages {
+		if err := verifyInstalledPeer(expected, path, server); err != nil {
+			return 0, err
+		}
+		return pid, nil
 	}
 	if self.hasStamp && expected.BinarySHA256 == self.hash && samePath(path, self.path) {
 		if cur, ok := statFileStamp(path); ok && cur == self.stamp {
@@ -351,6 +367,15 @@ func Acquire(ctx context.Context, dir string, role Role, handler Handler) (*Owne
 	if err != nil {
 		return nil, err
 	}
+	if splitImages {
+		owner, err := roleOwner(info)
+		if err != nil {
+			return nil, err
+		}
+		if !sameIdentity(owner, info) {
+			return nil, errors.New("wrong executable for desktop role")
+		}
+	}
 	root, err := runtimeDir(info.Profile)
 	if err != nil {
 		return nil, err
@@ -434,7 +459,8 @@ func Acquire(ctx context.Context, dir string, role Role, handler Handler) (*Owne
 				stop := context.AfterFunc(ownerCtx, func() { _ = conn.Close() })
 				defer stop()
 				_ = conn.SetDeadline(time.Now().Add(30 * time.Second))
-				peerPID, peerErr := verifyPeer(conn, true, info)
+				sender := info
+				peerPID, peerErr := verifyPeer(conn, true, &sender)
 				if peerErr != nil {
 					return
 				}
@@ -445,13 +471,14 @@ func Acquire(ctx context.Context, dir string, role Role, handler Handler) (*Owne
 				}
 				reply := response{Identity: info}
 				var after func(bool)
-				if !sameIdentity(req.Identity, info) || req.Identity.PID != peerPID {
+				switch {
+				case !sameIdentity(req.Identity, sender) || req.Identity.PID != peerPID:
 					reply.Error = "desktop IPC identity mismatch"
-				} else if req.Command == "__probe" {
+				case req.Command == "__probe":
 					reply.Result, _ = json.Marshal(info)
-				} else if handler == nil {
+				case handler == nil:
 					reply.Error = "desktop role command unavailable"
-				} else {
+				default:
 					value, err := handler(ownerCtx, req.Command, req.Payload)
 					if err != nil {
 						reply.Error = err.Error()
@@ -484,6 +511,12 @@ func acquireHelperAfterUpgrade(ctx context.Context, root, lockPath string, info 
 	defer cancel()
 	legacy := info
 	legacy.Role = legacyTray
+	if splitImages {
+		var e error
+		if legacy, e = roleOwner(legacy); e != nil {
+			return nil, e
+		}
+	}
 	var held *roleLock
 	err := servicelaunch.Wait(ready, func() (bool, error) {
 		candidate, err := lock(lockPath)
@@ -556,14 +589,18 @@ func (o *Owner) Close() error {
 }
 
 // Call sends one bounded command. The receiver and sender must belong to the same
-// profile and exact executable build. The private endpoint is the access boundary.
+// profile and verified build. The private endpoint is the access boundary.
 func Call(ctx context.Context, dir string, role Role, command string, payload, result any) error {
 	_, err := callOnce(ctx, dir, role, command, payload, result)
 	return err
 }
 
 func callOnce(ctx context.Context, dir string, role Role, command string, payload, result any) (bool, error) {
-	info, err := identity(dir, role)
+	sender, err := identity(dir, role)
+	if err != nil {
+		return false, err
+	}
+	info, err := roleOwner(sender)
 	if err != nil {
 		return false, err
 	}
@@ -583,7 +620,7 @@ func callOnce(ctx context.Context, dir string, role Role, command string, payloa
 	_ = conn.SetDeadline(deadline)
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
-	peerPID, err := verifyPeer(conn, false, info)
+	peerPID, err := verifyPeer(conn, false, &info)
 	if err != nil {
 		return false, classifyPanelDisconnect(ctx, dir, role, command, 0, err)
 	}
@@ -594,7 +631,7 @@ func callOnce(ctx context.Context, dir string, role Role, command string, payloa
 	if len(raw) > 1<<19 {
 		return true, errors.New("desktop IPC payload too large")
 	}
-	if err := json.NewEncoder(conn).Encode(request{Identity: info, Command: command, Payload: raw}); err != nil {
+	if err := json.NewEncoder(conn).Encode(request{Identity: sender, Command: command, Payload: raw}); err != nil {
 		return true, classifyPanelDisconnect(ctx, dir, role, command, peerPID, err)
 	}
 	var reply response
@@ -679,7 +716,11 @@ func RetireStale(ctx context.Context, dir string, role Role) (bool, error) {
 	if role != GUI && role != QuickPanel && role != Cue && role != Stack && role != Update {
 		return false, errors.New("stale retirement is limited to view roles")
 	}
-	info, err := identity(dir, role)
+	sender, err := identity(dir, role)
+	if err != nil {
+		return false, err
+	}
+	info, err := roleOwner(sender)
 	if err != nil {
 		return false, err
 	}
@@ -708,7 +749,7 @@ func RetireStale(ctx context.Context, dir string, role Role) (bool, error) {
 	return err == nil, err
 }
 
-// Launch starts the same installed executable in a detached role. Concurrent
+// Launch starts the installed executable for a detached role. Concurrent
 // launches converge on the role lock. It never activates or toggles an existing role.
 func Launch(ctx context.Context, dir, socket string, role Role, args ...string) (Info, error) {
 	return LaunchEnv(ctx, dir, socket, role, os.Environ(), args...)
@@ -745,7 +786,7 @@ func LaunchEnvWithExit(ctx context.Context, dir, socket string, role Role, envir
 			return Info{}, nil, err
 		}
 	}
-	program, err := os.Executable()
+	program, err := Executable(role)
 	if err != nil {
 		return Info{}, nil, err
 	}
@@ -812,4 +853,17 @@ func LaunchEnvWithExit(ctx context.Context, dir, socket string, role Role, envir
 		return info, nil, nil
 	}
 	return info, done, nil
+}
+
+// Executable resolves an installed role without searching PATH or accepting a path
+// from the environment, profile or IPC payload.
+func Executable(role Role) (string, error) {
+	if !validRole(role) {
+		return "", errors.New("invalid desktop role")
+	}
+	if !splitImages {
+		return os.Executable()
+	}
+	target, err := roleOwner(Info{Role: role})
+	return target.BinaryPath, err
 }

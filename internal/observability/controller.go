@@ -1,3 +1,5 @@
+//go:build !unic_client
+
 package observability
 
 import (
@@ -11,27 +13,8 @@ import (
 	"github.com/uniclipboard/unic/internal/syncdiag"
 )
 
-// Options is host-only. Test hosts can shorten intervals without adding
-// production TOML switches. The production zero values enforce the contract.
-type Options struct {
-	Now func() time.Time
-	// LocalOutput mirrors already-sanitized JSON on the local worker only.
-	LocalOutput        func([]byte)
-	Dir                string
-	Config             Config
-	ServiceName        string
-	Version            string
-	Changed            func()
-	Token              func(context.Context) (string, error)
-	MetricsInterval    time.Duration
-	LogInterval        time.Duration
-	AnalyticsInterval  time.Duration
-	TraceInterval      time.Duration
-	ExceptionCooldown  time.Duration
-	ExceptionHourlyCap int
-	CLITemporary       bool
-}
 type Controller struct {
+	*localLog
 	relayLocal        bool
 	syncEpoch         uint64
 	syncWake          chan struct{}
@@ -42,21 +25,12 @@ type Controller struct {
 	effective         bool
 	lastLocalError    time.Time
 	control           sync.Mutex
-	mu                sync.Mutex
 	cfg               Config
 	endpoint          string
-	opts              Options
 	overrides         [2]override
-	closed            bool
-	local             chan []byte
-	localFlush        chan chan struct{}
-	localStop         chan struct{}
-	localDone         chan struct{}
 	logs              *generation
 	metrics           *generation
 	traces            *generation
-	states            [5]SignalState
-	drops             [5][5]uint64
 	logger            *slog.Logger
 	analytics         *analyticsGeneration
 	analyticsReady    bool
@@ -65,18 +39,15 @@ type Controller struct {
 }
 
 func New(o Options) *Controller {
-	c := newLocalController(o)
-	c.Apply(o.Config)
-	return c
-}
-
-func newLocalController(o Options) *Controller {
-	c := &Controller{relayLocal: localRelayMetrics(o.Config.Telemetry.Endpoint), syncWake: make(chan struct{}, 1), cfg: o.Config, endpoint: o.Config.Telemetry.Endpoint, opts: o, local: make(chan []byte, 1024), localFlush: make(chan chan struct{}), localStop: make(chan struct{}), localDone: make(chan struct{})}
-	for i := range c.states {
-		c.states[i].State = "disabled"
+	c := &Controller{
+		localLog:   openLocalLog(o),
+		relayLocal: localRelayMetrics(o.Config.Telemetry.Endpoint),
+		syncWake:   make(chan struct{}, 1),
+		cfg:        o.Config,
+		endpoint:   o.Config.Telemetry.Endpoint,
 	}
 	c.logger = slog.New(&handler{c: c})
-	go c.localWorker()
+	c.Apply(o.Config)
 	return c
 }
 func (c *Controller) Logger() *slog.Logger { return c.logger }
@@ -297,12 +268,7 @@ func (c *Controller) Apply(cfg Config) {
 	c.mu.Unlock()
 	c.changed()
 }
-func (c *Controller) drop(i, reason int, n uint64) {
-	c.mu.Lock()
-	c.states[i].Dropped += n
-	c.drops[i][reason] += n
-	c.mu.Unlock()
-}
+
 func (c *Controller) exported(i int, err error, ctx context.Context, status int) {
 	if ctx.Err() != nil {
 		return

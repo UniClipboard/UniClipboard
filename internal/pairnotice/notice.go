@@ -4,22 +4,25 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"sync"
 )
 
 //go:embed locales.json
 var catalogue []byte
 
-var messages = func() map[string]map[string]string {
+// Pairing notices are uncommon during a long-running desktop session.
+var messages = sync.OnceValue(func() map[string]map[string]string {
 	var result map[string]map[string]string
 	if err := json.Unmarshal(catalogue, &result); err != nil {
 		panic(err)
 	}
 	return result
-}()
+})
 
 func Text(language, peer, info string) (title, body string) {
+	translations := messages()
 	translate := func(source string) string {
-		if text := messages[source][language]; text != "" {
+		if text := translations[source][language]; text != "" {
 			return text
 		}
 		return source

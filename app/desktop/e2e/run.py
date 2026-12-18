@@ -318,16 +318,24 @@ def run(specs, selected, output, guest=None, control=None, shard=None, suite='al
         binaries.mkdir()
         manifest['binary_sha256'] = {}
         if native:
-            programs = [('unicd', ['-tags', 'unic_e2e']), ('unic-desktop', ['-tags', 'desktop_e2e'])]
+            programs = [('unicd', ['-tags', 'unic_e2e'])]
             if guest:
                 programs.append(('unic', []))
             for name, tags in programs:
                 print('BUILD ' + name, flush=True)
                 target = binaries / (name + ('.exe' if os.name == 'nt' else ''))
                 subprocess.run(['go', 'build', *race_flags, '-buildvcs=false', *tags, '-o', str(target),
-                                './app/' + ('desktop' if name == 'unic-desktop' else 'service') + '/cmd/' + name], cwd=snapshot, check=True)
+                                './app/service/cmd/' + name], cwd=snapshot, check=True)
                 manifest['binary_sha256'][name] = digest(target)
-        manifest['desktop_build_tags'] = ['desktop_e2e'] if native else []
+            print('BUILD unic-desktop and unic-helper', flush=True)
+            subprocess.run(['go', 'run', './app/desktop/build', '-out', str(binaries), *race_flags,
+                            '-tags', 'desktop_e2e', '-ldflags='], cwd=snapshot, check=True)
+            for name in ('unic-desktop', 'unic-helper'):
+                manifest['binary_sha256'][name] = digest(binaries / (name + ('.exe' if os.name == 'nt' else '')))
+            manifest['binary_sha256']['unic-desktop.roles'] = digest(binaries / 'unic-desktop.roles')
+        manifest['desktop_build_tags'] = ['desktop_e2e', 'unic_split'] if native else []
+        manifest['helper_build_tags'] = ['desktop_e2e', 'unic_split', 'unic_helper', 'unic_client',
+                                         'mygo_nowebview', 'mygo_noinspector'] if native else []
         manifest['service_build_tags'] = ['unic_e2e'] if native else []
         environment = {k: v for k, v in os.environ.items() if not k.startswith(('UNIC_', 'MYGO_AUTOMATION'))}
         environment.update(TMPDIR=str(private), UNIC_DESKTOP_E2E='1', UNIC_DESKTOP_E2E_BIN=str(binaries),

@@ -114,6 +114,7 @@ Function ${UN}HasLockedFiles
   System::Store "S"
   StrCpy $R1 0
   !insertmacro CheckFileLocked "unic-desktop.exe"
+  !insertmacro CheckFileLocked "unic-helper.exe"
   !insertmacro CheckFileLocked "unicd.exe"
   !insertmacro CheckFileLocked "unic.exe"
   !if ${INCLUDE_LEGACY} == 1
@@ -164,6 +165,7 @@ Function ${UN}StopRunningProcesses
               ${If} $6 != 0
                 StrCpy $7 0
                 ${If} $4 == "$R5\unic-desktop.exe"
+                ${OrIf} $4 == "$R5\unic-helper.exe"
                 ${OrIf} $4 == "$R5\unicd.exe"
                 ${OrIf} $4 == "$R5\unic.exe"
                   StrCpy $7 1
@@ -172,6 +174,13 @@ Function ${UN}StopRunningProcesses
                   StrLen $0 "$R5\.unic-desktop.exe.old-"
                   StrCpy $1 $4 $0
                   ${If} $1 == "$R5\.unic-desktop.exe.old-"
+                    StrCpy $7 1
+                  ${EndIf}
+                ${EndIf}
+                ${If} $7 == 0
+                  StrLen $0 "$R5\.unic-helper.exe.old-"
+                  StrCpy $1 $4 $0
+                  ${If} $1 == "$R5\.unic-helper.exe.old-"
                     StrCpy $7 1
                   ${EndIf}
                 ${EndIf}
@@ -341,6 +350,7 @@ FunctionEnd
 Section
   ${If} ${Silent}
     !insertmacro CheckClosed "unic-desktop.exe" 0
+    !insertmacro CheckClosed "unic-helper.exe" 0
     !insertmacro CheckClosed "unicd.exe" 0
     !insertmacro CheckClosed "unic.exe" 0
     !insertmacro CheckClosed "UniClipboard.exe" $LegacyUpdate
@@ -356,6 +366,8 @@ Section
   ${EndIf}
   SetOutPath "$INSTDIR"
   File "@PAYLOAD@/unic-desktop.exe"
+  File "@PAYLOAD@/unic-helper.exe"
+  File "@PAYLOAD@/unic-desktop.roles"
   File "@PAYLOAD@/unic.exe"
   File "@PAYLOAD@/unicd.exe"
   File "@PAYLOAD@/uniclip.cmd"
@@ -405,6 +417,7 @@ FunctionEnd
 Section "Uninstall"
   ${If} ${Silent}
     !insertmacro CheckClosed "unic-desktop.exe" 0
+    !insertmacro CheckClosed "unic-helper.exe" 0
     !insertmacro CheckClosed "unicd.exe" 0
     !insertmacro CheckClosed "unic.exe" 0
   ${Else}
@@ -416,6 +429,8 @@ Section "Uninstall"
     ${EndIf}
   ${EndIf}
   Delete "$INSTDIR\unic-desktop.exe"
+  Delete "$INSTDIR\unic-helper.exe"
+  Delete "$INSTDIR\unic-desktop.roles"
   Delete "$INSTDIR\unic.exe"
   Delete "$INSTDIR\unicd.exe"
   Delete "$INSTDIR\uniclip.cmd"

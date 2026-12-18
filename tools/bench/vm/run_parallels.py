@@ -161,13 +161,17 @@ def binary_specs() -> list[dict]:
 
 def build_go_command(repo_root: Path, stage_dir: Path, arch: str, spec: dict) -> tuple[list[str], dict[str, str], Path]:
     out_path = stage_dir / spec["relpath"]
-    ldflags = "-s -w"
     if spec["gui"]:
-        ldflags += " -H windowsgui"
-    cmd = ["go", "build", "-trimpath", "-buildvcs=false", f"-ldflags={ldflags}"]
+        # The host-side builder emits the whole Windows installation. Only
+        # bin/ is copied to the VM, so the native build tool stays on the Mac.
+        cmd = [str(stage_dir / "desktop-builder"), "-os", "windows", "-arch", arch,
+               "-out", str(out_path.parent), "-ldflags=-s -w -H windowsgui"]
+    else:
+        cmd = ["go", "build", "-trimpath", "-buildvcs=false", "-ldflags=-s -w"]
     if spec["tags"]:
         cmd.extend(["-tags", ",".join(spec["tags"])])
-    cmd.extend(["-o", str(out_path), spec["pkg"]])
+    if not spec["gui"]:
+        cmd.extend(["-o", str(out_path), spec["pkg"]])
 
     env = os.environ.copy()
     env["CGO_ENABLED"] = "0"
@@ -328,6 +332,7 @@ def wait_guest_exec_ready(vm: str, timeout_sec: float = 120.0) -> None:
 
 
 def cross_compile_all(repo_root: Path, stage_dir: Path, arch: str) -> dict[str, dict]:
+    run_cmd(["go", "build", "-o", str(stage_dir / "desktop-builder"), "./app/desktop/build"], cwd=repo_root)
     for spec in binary_specs():
         cmd, env, out_path = build_go_command(repo_root, stage_dir, arch, spec)
         out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -335,7 +340,22 @@ def cross_compile_all(repo_root: Path, stage_dir: Path, arch: str) -> dict[str, 
         res = run_cmd(cmd, cwd=repo_root, env=env, check=False)
         if res.returncode != 0:
             raise BenchmarkError(f"go build failed for {spec['relpath']}:\n{res.stdout}\n{res.stderr}")
-    return verify_staged_binaries(stage_dir, arch)
+    manifest = verify_staged_binaries(stage_dir, arch)
+    for spec in binary_specs():
+        if not spec["gui"]:
+            continue
+        directory = (stage_dir / spec["relpath"]).parent
+        helper = directory / "unic-helper.exe"
+        receipt = directory / "unic-desktop.roles"
+        if inspect_pe_arch(helper) != arch or receipt.stat().st_size != 64:
+            raise BenchmarkError(f"invalid Desktop pair: {directory}")
+        for path in (helper, receipt):
+            manifest[spec["key"].replace("unic-desktop", path.stem if path == helper else path.name)] = {
+                "relpath": str(path.relative_to(stage_dir)),
+                "sha256": sha256_file(path),
+                "size_bytes": path.stat().st_size,
+            }
+    return manifest
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:

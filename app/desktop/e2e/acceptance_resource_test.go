@@ -91,27 +91,7 @@ func scenarioResourceTelemetry(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		suffix = ".exe"
 	}
-	for _, spec := range []struct {
-		name string
-		tags string
-		pkg  string
-	}{
-		{"unic", "", "./app/service/cmd/unic"},
-		{"unicd", "unic_e2e", "./app/service/cmd/unicd"},
-		{"unic-desktop", "desktop_e2e", "./app/desktop/cmd/unic-desktop"},
-	} {
-		args := []string{"build", "-race"}
-		if spec.tags != "" {
-			args = append(args, "-tags", spec.tags)
-		}
-		args = append(args, "-o", filepath.Join(bin, spec.name+suffix), spec.pkg)
-		cmd := exec.Command("go", args...)
-		cmd.Dir = root
-		out, berr := cmd.CombinedOutput()
-		if berr != nil {
-			t.Fatalf("build %s: %v\n%s", spec.name, berr, out)
-		}
-	}
+	buildProcessFixtures(t, root, bin, suffix, true, true)
 
 	home := filepath.Join(base, "home")
 	sock := filepath.Join(home, "unic.sock")

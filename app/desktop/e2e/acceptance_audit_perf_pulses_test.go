@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"math"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -84,31 +83,9 @@ func scenarioAuditPerfPulsesFIFO(t *testing.T) {
 		raw, _ := json.MarshalIndent(receipt, "", "  ")
 		must(t, os.WriteFile(filepath.Join(private, "manifest.json"), append(raw, '\n'), 0o600))
 	}()
-	binaries := map[string]string{}
-	for _, spec := range []struct{ name, tags, pkg string }{
-		{"unic", "", "./app/service/cmd/unic"},
-		{"unicd", "unic_e2e", "./app/service/cmd/unicd"},
-		{"unic-desktop", "desktop_e2e", "./app/desktop/cmd/unic-desktop"},
-	} {
-		args := []string{"build"}
-		if race {
-			args = append(args, "-race")
-		}
-		if spec.tags != "" {
-			args = append(args, "-tags", spec.tags)
-		}
-		path := filepath.Join(bin, spec.name+suffix)
-		args = append(args, "-o", path, spec.pkg)
-		cmd := exec.Command("go", args...)
-		cmd.Dir = root
-		out, buildErr := cmd.CombinedOutput()
-		if buildErr != nil {
-			t.Fatalf("build %s: %v\n%s", spec.name, buildErr, out)
-		}
-		binaries[spec.name] = hash(t, path)
-	}
+	binaries := buildProcessFixtures(t, root, bin, suffix, race, true)
 	receipt["binary_sha256"] = binaries
-	profile = newAuditPerfProfile(t, base, private, bin, suffix, "lightweight", binaries["unic-desktop"])
+	profile = newAuditPerfProfile(t, base, private, bin, suffix, "lightweight", binaries)
 	freezeFile := filepath.Join(base, "private-perf-boot-freeze")
 	profile.env = append(profile.env, "UNIC_E2E_PERF_BOOT_FREEZE_FILE="+freezeFile)
 	profile.initialize()

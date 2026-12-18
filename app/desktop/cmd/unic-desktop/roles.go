@@ -140,8 +140,10 @@ type trayRuntime struct {
 	cancel                  context.CancelFunc
 	dir, socket, executable string
 	settings                *config.Manager
+	serviceClient           *api.Client
 	runtimeMu               sync.Mutex
 	service                 *lifecycle.Process
+	watchEvents             func(context.Context)
 	adapterCancel           context.CancelFunc
 	adapterDone             chan struct{}
 	mu                      sync.Mutex
@@ -187,9 +189,18 @@ func newTrayRuntime(ctx context.Context, cancel context.CancelFunc, settings *co
 	if err != nil {
 		return nil, err
 	}
-	r := &trayRuntime{paused: flow.Required(), ctx: ctx, cancel: cancel, dir: dir, socket: socket, executable: executable, settings: settings, nativeReady: make(chan struct{}), panelCopies: make(chan struct{}, 1)}
+	r := &trayRuntime{paused: flow.Required(), ctx: ctx, cancel: cancel, dir: dir, socket: socket, serviceClient: api.NewClient(socket), executable: executable, settings: settings, nativeReady: make(chan struct{}), panelCopies: make(chan struct{}, 1)}
 	return r, nil
 }
+
+// Keep one HTTP transport across status polling, supervision and IPC.
+func (r *trayRuntime) client() *api.Client {
+	if r.serviceClient != nil {
+		return r.serviceClient
+	}
+	return api.NewClient(r.socket)
+}
+
 func (r *trayRuntime) status() roleStatus {
 	r.mu.Lock()
 	state := r.state
@@ -200,7 +211,7 @@ func (r *trayRuntime) status() roleStatus {
 	}
 	ctx, cancel := context.WithTimeout(r.ctx, time.Second)
 	defer cancel()
-	if v, err := api.NewClient(r.socket).Service(ctx); err == nil && v.Directory == r.dir {
+	if v, err := r.client().Service(ctx); err == nil && v.Directory == r.dir {
 		state.ServicePID = v.PID
 		if state.Updates.Supported {
 			state.Updates = desktopUpdateStatus(ctx, r.socket, state.Updates)
@@ -347,26 +358,32 @@ func (r *trayRuntime) startMeasured(ctx context.Context, mode runtimeStartMode, 
 		return err
 	}
 	benchstartup.Mark(benchstartup.ServiceReady)
+	// Attach the existing SSE stream to this service generation. Starting it
+	// before acquisition can put the first copy inside the reconnect delay.
+	adapterCtx, cancel := context.WithCancel(r.ctx)
+	if r.watchEvents != nil {
+		go r.watchEvents(adapterCtx)
+	}
 	var clipboardUnavailable bool
 	if useDaemonClipboard {
 		endClipboard := observability.StartupPhase(ctx, "clipboard_enable")
-		err := api.NewClient(r.socket).EnableDesktopClipboard(ctx)
+		err := r.client().EnableDesktopClipboard(ctx)
 		endClipboard(err)
 		clipboardUnavailable = api.ReasonOf(err) == api.ReasonClipboardUnsupported
 		if err != nil && !clipboardUnavailable {
+			cancel()
 			if service != nil {
 				_ = service.Stop()
 			}
 			return err
 		}
 	}
-	adapterCtx, cancel := context.WithCancel(r.ctx)
 	r.service = service
 	r.adapterCancel = cancel
 	r.adapterDone = make(chan struct{})
 	if useDaemonNotifications {
 		// The running tray owns macOS notifications and click-to-navigate.
-		_ = api.NewClient(r.socket).DisableDesktopNotifications(ctx)
+		_ = r.client().DisableDesktopNotifications(ctx)
 	}
 	if runTrayClipboardFixture == nil {
 		close(r.adapterDone)
@@ -374,7 +391,7 @@ func (r *trayRuntime) startMeasured(ctx context.Context, mode runtimeStartMode, 
 		done := r.adapterDone
 		go func() {
 			defer close(done)
-			runTrayClipboardFixture(adapterCtx, api.NewClient(r.socket))
+			runTrayClipboardFixture(adapterCtx, r.client())
 		}()
 	}
 	r.mu.Lock()
@@ -413,15 +430,31 @@ func (r *trayRuntime) watchPanelCopies() {
 	}
 }
 
+func (r *trayRuntime) canPrewarmPanel() bool {
+	r.mu.Lock()
+	ready := r.state.Ready && !r.paused && !r.retiring
+	r.mu.Unlock()
+	return ready && r.settings.Current().Desktop.Mode == "normal"
+}
+
 func (r *trayRuntime) prewarmPanel() {
 	ctx, cancel := context.WithTimeout(r.ctx, 5*time.Second)
 	defer cancel()
+	send := func() error {
+		return desktopprocess.Call(ctx, r.dir, desktopprocess.QuickPanel, "prewarm", nil, nil)
+	}
 	err := withPanelRetirementRetry(ctx, func() error {
+		if !r.canPrewarmPanel() {
+			return nil
+		}
+		// A warm panel can renew its idle deadline in one authenticated call.
+		if err := send(); !errors.Is(err, desktopprocess.ErrUnavailable) && !errors.Is(err, desktopprocess.ErrStaleBuild) {
+			return err
+		}
+		// Recheck admission inside the shutdown barrier. Never keep the
+		// launch lock while waiting for the panel's main thread.
 		r.panelLaunch.Lock()
-		r.mu.Lock()
-		ready := r.state.Ready && !r.paused && !r.retiring
-		r.mu.Unlock()
-		if !ready || r.settings.Current().Desktop.Mode != "normal" {
+		if !r.canPrewarmPanel() {
 			r.panelLaunch.Unlock()
 			return nil
 		}
@@ -430,7 +463,7 @@ func (r *trayRuntime) prewarmPanel() {
 		if err != nil {
 			return err
 		}
-		return desktopprocess.Call(ctx, r.dir, desktopprocess.QuickPanel, "prewarm", nil, nil)
+		return send()
 	})
 	if err != nil && r.ctx.Err() == nil {
 		logHostFailure()
@@ -459,7 +492,7 @@ func (r *trayRuntime) stopRuntime(migration bool, stopService func(*lifecycle.Pr
 	if migration && r.service == nil {
 		ctx, cancel := context.WithTimeout(r.ctx, time.Second)
 		defer cancel()
-		if _, err := api.NewClient(r.socket).Service(ctx); err == nil {
+		if _, err := r.client().Service(ctx); err == nil {
 			return errors.New("independent service blocks offline migration")
 		}
 	}
@@ -777,7 +810,7 @@ func (r *trayRuntime) handler(ctx context.Context, command string, raw json.RawM
 		if useDaemonNotifications {
 			// Lightweight GUI close retires the tray and leaves unicd running
 			// alone; hand macOS pairing notification delivery back to unicd.
-			_, _ = api.NewClient(r.socket).EnableDesktopNotifications(ctx)
+			_, _ = r.client().EnableDesktopNotifications(ctx)
 		}
 		if r.service != nil {
 			if err := r.service.Detach(ctx); err != nil {
@@ -1203,6 +1236,8 @@ func (r *trayRuntime) closeViews(ctx context.Context, roles ...desktopprocess.Ro
 	return nil
 }
 
+var prepareHelperEnvironment = func(env []string) []string { return env }
+
 var roleEnvironment = func(_ desktopprocess.Role, env []string) []string { return env }
 
 func launchDesktopRole(ctx context.Context, dir, socket string, role desktopprocess.Role, args ...string) (desktopprocess.Info, error) {
@@ -1216,6 +1251,9 @@ func launchDesktopRoleWithEnv(ctx context.Context, dir, socket string, role desk
 
 func launchDesktopRoleWithExit(ctx context.Context, dir, socket string, role desktopprocess.Role, extraEnv []string, args ...string) (desktopprocess.Info, <-chan struct{}, error) {
 	env := roleEnvironment(role, append(os.Environ(), extraEnv...))
+	if role == desktopprocess.Helper {
+		env = prepareHelperEnvironment(env)
+	}
 	info, exited, err := desktopprocess.LaunchEnvWithExit(ctx, dir, socket, role, env, args...)
 	if errors.Is(err, desktopprocess.ErrStaleBuild) && (role == desktopprocess.QuickPanel || role == desktopprocess.GUI || role == desktopprocess.Update) {
 		if retired, rerr := desktopprocess.RetireStale(ctx, dir, role); rerr == nil && retired {
@@ -1234,4 +1272,58 @@ func notifyGUIClosed(dir string) {
 	if err := desktopprocess.Call(ctx, dir, desktopprocess.Helper, "gui-closed", nil, nil); err != nil && !errors.Is(err, desktopprocess.ErrUnavailable) {
 		logHostFailure()
 	}
+}
+
+func client() (*api.Client, error) {
+	s, e := paths.Socket()
+	if e != nil {
+		return nil, e
+	}
+	return api.NewClient(s), nil
+}
+func startDesktopRole(selectedRole desktopprocess.Role, settings *config.Manager) error {
+	setRoleProcessName(selectedRole)
+	crashRole := desktopCrashRole(selectedRole)
+	if dir, derr := paths.Dir(); derr == nil {
+		if closeCrash, cerr := observability.InstallCrashOutput(dir, crashRole); cerr == nil {
+			defer closeCrash()
+		}
+		defer func() {
+			if rec := recover(); rec != nil {
+				reportDesktopPanic(dir, crashRole, rec)
+				panic(rec)
+			}
+		}()
+	}
+	return runRole(selectedRole, settings)
+}
+
+func desktopCrashRole(role desktopprocess.Role) string {
+	switch role {
+	case desktopprocess.Helper:
+		return "tray"
+	case desktopprocess.GUI:
+		return "gui"
+	case desktopprocess.QuickPanel:
+		return "quick_panel"
+	case desktopprocess.Stack:
+		return "stack"
+	case desktopprocess.Update:
+		return "update"
+	default:
+		return "gui"
+	}
+}
+
+func reportDesktopPanic(dir, role string, recovered any) {
+	report := observability.BuildPanicReport("desktop", role, recovered, 2)
+	if cli, err := client(); err == nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+		err = cli.SendException(ctx, report)
+		cancel()
+		if err == nil {
+			return
+		}
+	}
+	_ = observability.WritePendingException(dir, report)
 }

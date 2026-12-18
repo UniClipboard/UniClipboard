@@ -14,9 +14,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/egoist/mygo"
-	_ "github.com/egoist/mygo/plugins/automation"
-
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
 	"github.com/uniclipboard/unic/internal/clipboardintegration"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -24,9 +21,6 @@ import (
 )
 
 func init() {
-	if os.Getenv("UNIC_DESKTOP_E2E_ACCESSIBILITY_DENIED") != "1" {
-		setupAccessibilityCheck = func() bool { return true }
-	}
 	profile := os.Getenv("UNIC_DESKTOP_E2E_PROFILE")
 	canonical, err := filepath.EvalSymlinks(profile)
 	role := ""
@@ -76,14 +70,6 @@ func init() {
 	}
 	if marker, err := os.ReadFile(filepath.Join(profile, "e2e-owner")); err != nil || string(marker) != "desktop-e2e" {
 		panic("desktop_e2e profile has no ownership marker")
-	}
-	if size := os.Getenv("UNIC_DESKTOP_E2E_WINDOW"); size != "" {
-		var width, height int
-		if _, err := fmt.Sscanf(size, "%dx%d", &width, &height); err != nil || width < 600 || height < 480 {
-			panic("invalid E2E window geometry")
-		}
-		mygo.Theme.SetSource(mygo.ThemeSource(os.Getenv("UNIC_DESKTOP_E2E_THEME")))
-		desktopWindowWidth, desktopWindowHeight = width, height
 	}
 	sum := sha256.Sum256([]byte(profile))
 	desktopAppName = fmt.Sprintf("unic E2E %x", sum[:6])

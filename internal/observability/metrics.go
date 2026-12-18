@@ -1,8 +1,9 @@
+//go:build !unic_client
+
 package observability
 
 import (
 	"context"
-	"strings"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
@@ -25,9 +26,6 @@ var stages = map[string]map[string]bool{
 	"apply":      {"succeeded": true, "failed": true, "cancelled": true, "deferred": true},
 }
 
-const codes = " invalid_argument invalid_state closed in_use conflict not_found resource_expired unsupported permission_denied sync_disabled suspended no_targets limit_exceeded resource_exhausted unavailable timeout cancelled identity_mismatch protocol_mismatch source_changed incomplete invalid expired rate_limited resync_required internal "
-
-func validCode(v string) bool { return v != "" && strings.Contains(codes, " "+v+" ") }
 func validRecord(r *engineapi.DiagnosticRecord) bool {
 	if !stages[string(r.Stage)][string(r.Result)] || r.Duration < 0 {
 		return false

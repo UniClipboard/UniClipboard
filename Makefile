@@ -1,7 +1,8 @@
 # Go has no default output directory for `go build`; this puts binaries in dist/.
 .PHONY: build test clean docs-check
 build:
-	go build -o dist/ ./app/service/cmd/... ./app/desktop/cmd/... ./plugins/examples/...
+	go build -o dist/ ./app/service/cmd/... ./app/desktop/cmd/boardui-demo ./app/desktop/cmd/unic-desktop-demo ./plugins/examples/...
+	go run ./app/desktop/build -out dist
 
 # Build and run Desktop with a persistent, isolated development profile.
 # Logs stay in the terminal and Ctrl-C stops the whole session (tray, GUI,
@@ -11,7 +12,8 @@ run-desktop:
 ifeq ($(OS),Windows_NT)
 	@powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/dev/run-desktop.ps1
 else
-	go build -o dist/ ./app/service/cmd/unic ./app/service/cmd/unicd ./app/desktop/cmd/unic-desktop
+	go build -o dist/ ./app/service/cmd/unic ./app/service/cmd/unicd
+	go run ./app/desktop/build -out dist
 	@bash tools/dev/run-desktop.sh
 endif
 

@@ -26,6 +26,9 @@ paths:
   - app/desktop/internal/stackui
   - app/desktop/internal/resourcereport
   - app/desktop/cmd/unic-desktop
+  - app/desktop/build
+  - app/desktop/internal/desktopimage
+  - app/desktop/prototype/helper
   - internal/localconfig
   - internal/localpaths/receive.go
   - internal/cloudauth
@@ -156,11 +159,53 @@ Settings > Quick Panel exposes `desktop.cue.*` (including
 toggles (`desktop.quick_open.*`), while the Plugins workspace excludes host Quick
 Open from the built-in plugin list.
 
-The single Desktop executable runs Helper as `--role helper`. Helper and the
+On macOS, Windows and Linux, Desktop starts `unic-helper --role helper`. Helper and the
 previous `tray` role share the profile's kernel lock. On upgrade the new build
 verifies a live legacy endpoint against the installed executable identity before
 requesting retirement. It waits for the shared lock before opening its endpoint.
 Existing resource metrics and crash reports keep the `tray` role label.
+
+Helper attaches its notification and copy event stream after service acquisition.
+The adapter cancels this subscription when the owned service exits or a
+health check on a borrowed service fails.
+The stream remains best effort. The normal-mode panel can prewarm on a copy
+and retires on its own idle timer. A warm panel renews that timer with one
+authenticated request. If the panel is absent or stale, Helper checks launch
+admission again under the shutdown lock and uses the normal role launcher.
+macOS reuses the scratch space for executable paths. Each connection still
+resolves and verifies the live peer.
+
+Use `go run ./app/desktop/build -out dist` to produce both executables and
+`unic-desktop.roles` together. The build keeps the same Go entry package and
+session coordinator on all three platforms. The resident image excludes
+BoardUI, window composition, search, SQL driver registration, plugin execution
+and telemetry exporters. It retains the full translation catalogue, native
+tray, notifications, shortcut handling, service supervision and local logs.
+It honors explicit runtime settings. The default Helper uses one Go execution
+slot and a smaller heap growth target. Only macOS applies allocator hints.
+
+The launcher remains the login target. On Linux and Windows the native API
+registers the calling executable, so the Helper asks the verified launcher to
+apply the saved login preference. macOS uses the containing app bundle.
+Helper handles native global shortcuts directly. Wayland compositor bindings,
+window processes and update actions use the public launcher. The legacy `--role tray` and explicit `--role helper` entries hand
+off to the private binary. A direct untagged Go build remains a development
+build that runs all roles from one executable.
+
+The [builder](../../app/desktop/build/main.go) generates a fresh Ed25519 key
+per pair. Each image embeds the public key. A detached receipt binds their
+ordered build digests. The [digest implementation](../../app/desktop/internal/desktopimage/pair.go)
+covers the entire Linux ELF file. It accounts for the native code signing
+fields on macOS and Windows. A missing, replaced or inconsistent member fails
+verification. The live IPC checks still use the complete file digest, OS peer
+PID, expected executable path, role and canonical profile. Only the installed
+Helper owns the Helper lock. The launcher image owns GUI, Quick Panel, Cue,
+Stack and Update. A matching installation suffices for standalone Quick Panel
+with an existing service, without a running Helper. See the
+[macOS sampling procedure](../../app/desktop/prototype/helper/README.md)
+and [Helper memory check](desktop-benchmark.md#macos-helper-memory-gate).
+The service protocol stays unchanged. [Release packages](releases.md) install
+both executables and the receipt together.
 
 On Unix, Desktop binds each role at
 `<canonical profile>/desktop-runtime/<role>.sock`. Each address must leave
@@ -296,10 +341,9 @@ and `1h` charts keep the newest 1,024 raw positions; custom and longer ranges
 can aggregate older positions while retaining interval statistics. If a malformed response contains
 decreasing timestamps, the Desktop view uses sample order for positions,
 hover, and axis labels instead of drawing a line backward.
-GUI, Helper, and Quick Panel attempt to register their PIDs at startup and
-refresh the registration every 30 seconds. The on-demand Cue and Stack roles
-register only after acquiring their process roles and while those processes
-run. Each role attempts to unregister its own PID before releasing role
+When `audit.enabled` is true, GUI, Helper and Quick Panel register their
+PIDs and renew the registration every 30 seconds. Cue and Stack register
+only after acquiring their process roles. Disabling collection stops renewal. Each role attempts to unregister its own PID before releasing role
 ownership on normal exit. Cue and Stack use the local performance API without
 enabling remote resource telemetry. Process registration runs independently of
 telemetry settings.
@@ -869,6 +913,9 @@ CLI E2E uses real paired daemons and directory clipboards.
 See the [execution receipt](../exec/0016-sync-and-file-settings.md) for exact verification and remaining limits.
 
 ## Gaps
+
+Release signing, installation, update and rollback require native acceptance
+with both executables and the receipt in the installed application.
 
 The Settings tab does not expose every configuration key. For example, set `rendezvous_url` through the CLI or TOML. When it is empty, the service uses `UNIC_RENDEZVOUS_URL`.
 Native clipboard and folder-picker interaction acceptance remains with the user.

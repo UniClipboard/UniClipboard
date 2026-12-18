@@ -15,6 +15,8 @@ paths:
   - app/service/cmd/unicd/update.go
   - app/desktop/e2e/updateprobe
   - internal/localconfig
+  - app/desktop/build
+  - app/desktop/internal/desktopimage
   - app/desktop/cmd/unic-desktop
   - tools/release
   - .github/release-notes
@@ -456,7 +458,7 @@ It copies accepted CLI/service files unchanged. It rejects moving source, change
 `--development` permits a dirty construction candidate and records that state; it does not establish a release or a separate installation identity.
 Use isolated homes for all construction candidates. Version-`dev` executables use the separate development identity and default data directory.
 
-Versioned CLI candidates and Desktop stages link `unic`, `unicd`, and `unic-desktop` with `-s -w` on Linux, macOS, and Windows.
+Versioned CLI candidates and Desktop stages link `unic`, `unicd`, `unic-helper` and `unic-desktop` with `-s -w` on Linux, macOS, and Windows.
 The linker omits symbol and DWARF debug data before packaging hashes or signs the executables.
 Desktop copies the CLI and service executables byte for byte from its locked CLI candidate, so their size follows that candidate.
 
@@ -490,13 +492,24 @@ passes its inherited home and XDG environment to system helpers. With only
 `.unic` active, helpers use the host environment. The upstream `.home` and
 `.config` modes apply their overrides before the launcher runs.
 
-Desktop packages keep `unic-desktop`, `unic` and `unicd` together in a private directory. Linux exposes only `uniclipboard` as the graphical launcher, preserving independently installed CLI commands.
+Desktop packages keep `unic-desktop`, `unic-helper`, `unic` and `unicd` together in a private directory. Linux exposes only `uniclipboard` as the graphical launcher, preserving independently installed CLI commands.
 
 Settings > General can expose the bundled `unic` and `uniclip` commands for the current user. macOS and Linux create symlinks in `~/.local/bin`. Add this directory to `PATH` if the shell cannot find the commands. Windows creates a directory junction and `.cmd` launchers in `%LOCALAPPDATA%\Programs\UnicCLI\bin` and adds that directory to the current user's `PATH`.
 
 Installation stops on existing command conflicts or a missing CLI pair. AppImage, Flatpak, Snap, and Nix offer the independent CLI installation command. On macOS, move the application to Applications before installing from a disk image or an App Translocation path. Use the remove action before moving or uninstalling Desktop. The installation receipt identifies managed commands. Removal preserves unregistered and replaced commands. On Windows, it also preserves the user `PATH` entry if unrelated commands still use the bin directory. `desktop_e2e` builds leave the host's bin and `PATH` untouched.
 
-`unic-desktop` supplies the launcher, tray, GUI, Quick Panel, and Update roles from one executable. Each running role has its own OS process. Internal `--role` arguments do not add a distributable executable. The macOS `CFBundleExecutable`, Windows Start-menu and Scoop shortcuts, and Linux desktop entry keep using the launcher without a role argument. Login startup also enters this launcher and reads the saved desktop mode.
+The Desktop builder emits `unic-desktop`, `unic-helper` and the signed
+`unic-desktop.roles` receipt together. Windows uses the `.exe` suffix.
+The receipt lives beside the binaries on Linux and Windows and in
+`Contents/Resources` in a macOS app. Install, update and roll back these
+files as a set. The builder seals the Linux payload after linking. Linux
+packagers must preserve its bytes. The Nix source build sets the interpreter
+at link time. The prebuilt Nix channel uses an FHS environment to run the
+original ELF files. Sign the nested macOS binaries before signing the bundle.
+Sign both Windows executables before the installer. The receipt identifies
+members of one build. Publisher identity still comes from platform signing.
+
+`unic-helper` owns the tray. `unic-desktop` supplies the launcher, GUI, Quick Panel, Cue, Stack and Update roles. Each role runs in its own process. The macOS `CFBundleExecutable`, Windows Start-menu and Scoop shortcuts, and Linux desktop entry keep using the launcher without a role argument. Login startup also enters this launcher and reads the saved desktop mode.
 The tray owns login registration and exposes the update menu command. Its application name and installation identity remain stable across roles and profiles. Profile-scoped activation uses Desktop IPC. The macOS bundle declares `LSUIElement` so the launcher, tray, Quick Panel, Update role, and bundled service start without a Dock icon. The GUI switches to regular activation as it opens its window and returns to accessory activation during graceful quit. Explicit application quit and updater relaunch retire owned Desktop processes. A previous build may leave a moved-aside view process holding its profile endpoint. The launcher can retire that process after verifying its OS executable identity. The Windows NSIS installer (`packaging/windows/installer.nsi`) uses MUI2 with automatic English, Simplified Chinese and Traditional Chinese language selection. Before installing or uninstalling interactively, it checks managed executables in the target install directory and prompts the user to stop those path-scoped running processes (including leftover `.old-<pid>` updater executables) and continue (retrying or canceling if locks remain), while silent (`/S`) and legacy v1 update paths remain non-interactive. Interactive installation finishes with a checked-by-default option to launch `unic-desktop.exe`; silent installs skip GUI pages and legacy v1 updates retain their explicit restart path. Native process and login acceptance remain separate from package construction.
 macOS bundles retain `app.uniclipboard.desktop`, while Linux desktop entries, AppStream metadata, Nix, Snap metadata, and Flatpak use `app.uniclipboard.Unic` so the XDG portal app ID does not end in `.desktop`. The Windows installer retains the v1 per-user uninstall registration, checks or stops running owned executables in `$INSTDIR` before replacement or removal, and preserves user data.
 Actual v1 installer replacement and GUI behavior of a formally installed package remain unverified. Source-built Windows ARM64 native role/lifecycle acceptance is recorded separately in the [process receipt](../exec/desktop-process-lifecycle.md).
@@ -592,7 +605,7 @@ The CLI and Desktop controllers search the paginated GitHub release list by exac
 
 `e2e/packaging/github_release.py` drives the real GitHub CLI and release subprocess against disposable loopback HTTP endpoints. Its report and checksums establish process/transport behavior only. It does not create a real draft or public GitHub Release.
 
-`sandbox-acceptance.yml` runs actual Nix, Flatpak and strict Snap construction/execution on both Linux architectures. The harness overrides source acquisition with the exact verified pre-publication DEB; generated runtime/build steps remain unchanged. Missing runtimes, namespace failures or confinement failures fail the job. The prebuilt Nix package sets only the Desktop ELF interpreter and supplies GTK libraries, including `gtk4-layer-shell` for the Wayland Quick Panel, through the launcher wrapper; it does not add RUNPATH to the prebuilt Go binary. The source-built flake puts these libraries in both the launcher environment and the private Desktop binary's RUNPATH, so direct autostart launches can resolve them. The Nix build checks guard both supported launcher paths; these checks do not exercise a live compositor. The locked private CLI pair remains unchanged. The process harness verifies real private CLI/service IPC and bounded shutdown inside each environment. These nonvisual process checks do not establish clipboard, file/network, refresh or sandbox GUI acceptance.
+`sandbox-acceptance.yml` runs actual Nix, Flatpak and strict Snap construction/execution on both Linux architectures. The harness overrides source acquisition with the exact verified pre-publication DEB; generated runtime/build steps remain unchanged. Missing runtimes, namespace failures or confinement failures fail the job. The prebuilt Nix launcher runs the original Desktop ELF files in an FHS environment. It supplies GTK libraries, including `gtk4-layer-shell` for the Wayland Quick Panel, without modifying either sealed executable. The source-built flake puts these libraries in both the launcher environment and the private Desktop binary's RUNPATH, so direct autostart launches can resolve them. The Nix build checks guard both supported launcher paths; these checks do not exercise a live compositor. The locked private CLI pair remains unchanged. The process harness verifies real private CLI/service IPC and bounded shutdown inside each environment. These nonvisual process checks do not establish clipboard, file/network, refresh or sandbox GUI acceptance.
 
 ## Desktop alpha and stable upgrade from 1.6.2 and 1.6.2-alpha.2
 

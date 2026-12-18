@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"net"
 	"net/netip"
 	"strconv"
@@ -166,7 +167,7 @@ func (l *Link) Hints() []Hint {
 		}
 		next := Hint{o.Event, l, k, o.serial}
 		if i, ok := index[o.Address]; ok {
-			if out[i].Instance == "" && o.Instance != "" || (out[i].Instance == o.Instance && o.serial < out[i].serial) {
+			if out[i].Instance == "" && o.Instance != "" || ((out[i].Instance == "") == (o.Instance == "") && o.serial < out[i].serial) {
 				out[i] = next
 			}
 			continue
@@ -209,8 +210,25 @@ func (h Hint) valid(first bool) bool {
 	return ok && (!first || h.unambiguous()) && o.serial == h.serial && o.Address == h.Address && o.ExpectedID == h.ExpectedID && o.Instance == h.Instance
 }
 
-// Dial serializes attempts for an endpoint. A source disappearing during proof
-// invalidates that attempt, never a session already handed to the caller.
+// Keep first contact tied to the exact selection. A paired peer can also
+// finish through another observation already present when proof began.
+func (h Hint) covered(first bool, started uint64) bool {
+	if h.valid(first) {
+		return true
+	}
+	if first || h.key.source == 0 {
+		return false
+	}
+	for k, o := range h.link.hints {
+		if k.source != 0 && o.Address == h.Address && o.serial <= started {
+			return true
+		}
+	}
+	return false
+}
+
+// Dial serializes attempts for an endpoint. Check the original pin even
+// if its source disappears while another source covers the same endpoint.
 func (h Hint) Dial(ctx context.Context, ep *landirect.PeerEndpoint, access landirect.PeerAccess) (*landirect.PeerConn, error) {
 	l := h.link
 	if l == nil {
@@ -222,6 +240,7 @@ func (h Hint) Dial(ctx context.Context, ep *landirect.PeerEndpoint, access landi
 		l.mu.Unlock()
 		return nil, landirect.ErrUnreachable
 	}
+	started := l.next
 	l.busy[h.Address] = true
 	l.mu.Unlock()
 	dial, cancel := context.WithTimeout(ctx, landirect.DialTimeout)
@@ -233,9 +252,12 @@ func (h Hint) Dial(ctx context.Context, ep *landirect.PeerEndpoint, access landi
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	delete(l.busy, h.Address)
-	if err == nil && (!h.valid(first) || !h.accepts(identity.DeviceID(c.Key))) {
-		_ = c.Close()
-		err = landirect.ErrPeerProof
+	if err == nil {
+		id := identity.DeviceID(c.Key)
+		if !h.covered(first, started) || (h.ExpectedID != "" && id != h.ExpectedID) || !h.accepts(id) {
+			_ = c.Close()
+			err = landirect.ErrPeerProof
+		}
 	}
 	if err != nil {
 		if h.key.source == 0 && ctx.Err() == nil && errors.Is(err, landirect.ErrPeerProof) && l.hints[h.key].serial == h.serial {
@@ -313,33 +335,47 @@ func (l *Link) Reconnect(ctx context.Context, ep *landirect.PeerEndpoint, access
 	defer cancel()
 	stop := context.AfterFunc(l.ctx, cancel)
 	defer stop()
-	failed := make(map[uint64]time.Time)
+	type failure struct {
+		next  time.Time
+		delay time.Duration
+	}
+	failed := make(map[uint64]failure)
 	for run.Err() == nil {
-		now := time.Now()
-		for k, until := range failed {
-			if !until.After(now) {
-				delete(failed, k)
+		hints := l.Hints()
+		current := make(map[uint64]failure, len(hints))
+		var wake time.Time
+		for _, h := range hints {
+			f, seen := failed[h.serial]
+			if !seen || f.delay > 0 && !time.Now().Before(f.next) {
+				if l.attempts.Wait(run) != nil {
+					return nil, landirect.ErrUnreachable
+				}
+				c, err := h.Dial(run, ep, access)
+				if err == nil {
+					return c, nil
+				}
+				if errors.Is(err, landirect.ErrPeerProof) {
+					// A refresh cannot turn a negative proof into a new observation.
+					f = failure{}
+				} else {
+					f.delay = min(30*time.Second, max(time.Second, 2*f.delay))
+					f.next = time.Now().Add(f.delay/2 + time.Duration(rand.Int64N(int64(f.delay/2))))
+				}
+			}
+			current[h.serial] = f
+			if f.delay > 0 && f.next.Before(h.Expires) && (wake.IsZero() || f.next.Before(wake)) {
+				wake = f.next
 			}
 		}
-		for _, h := range l.Hints() {
-			if failed[h.serial].After(now) {
-				continue
-			}
-			if l.attempts.Wait(run) != nil {
-				return nil, landirect.ErrUnreachable
-			}
-			c, err := h.Dial(run, ep, access)
-			if err == nil {
-				return c, nil
-			}
-			if len(failed) >= maxObservations {
-				return nil, landirect.ErrUnreachable
-			}
-			failed[h.serial] = h.Expires
+		failed = current
+		var retry <-chan time.Time
+		if !wake.IsZero() {
+			retry = time.After(time.Until(wake))
 		}
 		select {
 		case <-run.Done():
 			return nil, run.Err()
+		case <-retry:
 		case <-l.changed:
 		}
 	}

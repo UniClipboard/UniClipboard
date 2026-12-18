@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { parseEngineError, unicEngineNative } from '@/engine/nativeModule';
+import { isDemoRuntime, parseEngineError, unicEngineNative } from '@/engine/nativeModule';
 import { useEngineStore } from '@/engine/store';
 import type {
   EngineCandidate,
@@ -17,18 +17,53 @@ import {
   deviceApprovalKey,
   deviceDisplayName,
   formatCountdown,
+  generateTempNumericLabel,
+  hasDuplicateNearbyLabels,
   isDeviceConnected,
   needsDeviceApproval,
+  type NearbyPairingPeer,
+  type NearbyPairingStatus,
 } from './pairingUtils';
 
-export type PairingFlowTab = 'enter' | 'show';
+export type PairingFlowTab = 'nearby' | 'enter' | 'show';
 export type PairingFlowStage =
   | 'idle'
   | 'connecting'
   | 'verify'
   | 'waiting-remote'
   | 'connected'
+  | 'cancelled'
+  | 'expired'
   | 'error';
+
+const NEARBY_WINDOW_MS = 120_000;
+
+const DEMO_NEARBY_PEERS: readonly NearbyPairingPeer[] = [
+  { handle: 'demo-nearby-1', instance: '0123456789abcdef0123456789abcdef', label: '4821' },
+  { handle: 'demo-nearby-2', instance: 'fedcba9876543210fedcba9876543210', label: '7352' },
+];
+
+const DEMO_VERIFY_DEVICE: EngineDevice = {
+  id: 'demo-macbook-pro',
+  name: 'Mark 的 MacBook Pro',
+  reported_name: 'Mark 的 MacBook Pro',
+  trust: 'pending',
+  fingerprint: 'A72C 09BF 83D1 E564 72A8 F9C0 16BE 4D35',
+  revision: 1,
+  lan_request_id: 'demo-lan-req-1',
+  updated_ms: 0,
+  device_info: { kind: 'computer', os: 'macos' },
+  bindings: [
+    {
+      id: 'demo-lan-binding-1',
+      instance_id: 'engine:lan',
+      state: 'pending',
+      sync_enabled: true,
+      revision: 1,
+      connection: 'connecting',
+    },
+  ],
+};
 
 export function usePairingFlow(focused: boolean) {
   const { t } = useTranslation();
@@ -37,10 +72,18 @@ export function usePairingFlow(focused: boolean) {
   const pairingCode = useEngineStore((s) => s.pairingCode);
 
   const [open, setOpen] = useState(false);
-  const [tab, setTab] = useState<PairingFlowTab>('enter');
+  const [tab, setTab] = useState<PairingFlowTab>('nearby');
   const [stage, setStage] = useState<PairingFlowStage>('idle');
   const [busy, setBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const [localTempLabel, setLocalTempLabel] = useState('9263');
+  const [nearbyExpiresAt, setNearbyExpiresAt] = useState(0);
+  const [nearbyCountdown, setNearbyCountdown] = useState('02:00');
+  const [nearbyPeers, setNearbyPeers] = useState<NearbyPairingPeer[]>([]);
+  const [nearbyStatus, setNearbyStatus] = useState<NearbyPairingStatus>('scanning');
+  const [demoVerifyDevice, setDemoVerifyDevice] = useState<EngineDevice | null>(null);
+  const [cancelledPeerName, setCancelledPeerName] = useState('');
 
   const [creatingCode, setCreatingCode] = useState(false);
   const [codeError, setCodeError] = useState<string | null>(null);
@@ -134,6 +177,26 @@ export function usePairingFlow(focused: boolean) {
     const timer = setInterval(update, 1000);
     return () => clearInterval(timer);
   }, [pairingCode]);
+
+  // Live countdown for bounded nearby pairing window (2 minutes).
+  useEffect(() => {
+    if (!open || stage !== 'idle' || tab !== 'nearby' || !nearbyExpiresAt || nearbyStatus === 'denied') {
+      return;
+    }
+    const update = () => {
+      const now = Date.now();
+      if (nearbyExpiresAt <= now) {
+        setNearbyCountdown('00:00');
+        setNearbyStatus('expired');
+        setStage('expired');
+        return;
+      }
+      setNearbyCountdown(formatCountdown(nearbyExpiresAt, now));
+    };
+    update();
+    const timer = setInterval(update, 1000);
+    return () => clearInterval(timer);
+  }, [open, stage, tab, nearbyExpiresAt, nearbyStatus]);
 
   const generateCode = useCallback(async () => {
     if (creatingCodeRef.current || mode !== 'live') return;
@@ -264,28 +327,99 @@ export function usePairingFlow(focused: boolean) {
     }
   }, [open, mode, stage, tab, devices, operation, approvedPeer, clearTicket]);
 
+  const demoMode = isDemoRuntime();
+  const initNearbyWindow = useCallback(
+    (rotate: boolean) => {
+      const nextLabel =
+        demoMode && !rotate ? '9263' : generateTempNumericLabel();
+      setLocalTempLabel(nextLabel);
+      setNearbyExpiresAt(Date.now() + NEARBY_WINDOW_MS);
+      setNearbyCountdown('02:00');
+      if (demoMode) {
+        setNearbyPeers([...DEMO_NEARBY_PEERS]);
+        setNearbyStatus('ready');
+      } else {
+        setNearbyPeers([]);
+        setNearbyStatus('scanning');
+      }
+    },
+    [demoMode],
+  );
+
   const resetTransient = useCallback(() => {
     opGeneration.current++;
     clearTicket();
     setOperationID(null);
     setOperation(null);
     setVerifyDeviceId(null);
+    setDemoVerifyDevice(null);
     setApprovedPeer(null);
+    setCancelledPeerName('');
     setErrorMessage(null);
     setCodeError(null);
     setBusy(false);
     setStage('idle');
   }, [clearTicket]);
 
+  const openAddDevice = useCallback(() => {
+    captureBaselinePending();
+    resetTransient();
+    initNearbyWindow(false);
+    setTab('nearby');
+    setOpen(true);
+  }, [captureBaselinePending, resetTransient, initNearbyWindow]);
+
   const openCodeSheet = useCallback(
-    (initialTab: PairingFlowTab = 'enter') => {
+    (initialTab: PairingFlowTab = 'nearby') => {
       captureBaselinePending();
       resetTransient();
+      if (initialTab === 'nearby') {
+        initNearbyWindow(false);
+      }
       setTab(initialTab);
       setOpen(true);
     },
-    [captureBaselinePending, resetTransient],
+    [captureBaselinePending, resetTransient, initNearbyWindow],
   );
+
+  const refreshNearby = useCallback(() => {
+    initNearbyWindow(true);
+    setStage('idle');
+    setTab('nearby');
+  }, [initNearbyWindow]);
+
+  const grantNearbyPermission = useCallback(() => {
+    initNearbyWindow(false);
+    setStage('idle');
+  }, [initNearbyWindow]);
+
+  const connectNearbyPeer = useCallback(
+    (peer: NearbyPairingPeer) => {
+      if (hasDuplicateNearbyLabels(nearbyPeers) || nearbyStatus === 'duplicate') return;
+      if (demoMode) {
+        setStage('connecting');
+        const generation = ++opGeneration.current;
+        setTimeout(() => {
+          if (generation !== opGeneration.current) return;
+          setDemoVerifyDevice({
+            ...DEMO_VERIFY_DEVICE,
+            name: peer.label === '7352' ? 'Mark 的 iPad' : 'Mark 的 MacBook Pro',
+            reported_name: peer.label === '7352' ? 'Mark 的 iPad' : 'Mark 的 MacBook Pro',
+          });
+          setStage('verify');
+        }, 320);
+        return;
+      }
+      setStage('connecting');
+    },
+    [nearbyPeers, nearbyStatus, demoMode],
+  );
+
+  const backToNearby = useCallback(() => {
+    resetTransient();
+    initNearbyWindow(true);
+    setTab('nearby');
+  }, [resetTransient, initNearbyWindow]);
 
   const selectTab = useCallback(
     (nextTab: PairingFlowTab) => {
@@ -350,6 +484,11 @@ export function usePairingFlow(focused: boolean) {
         void startOperation(() => store.joinByCode(classified.normalized));
       } else if (classified.kind === 'ticket') {
         void startOperation(() => store.joinByTicket(classified.normalized));
+      } else if (classified.kind === 'temp_label') {
+        setErrorMessage(t('settingsSync:pairing.tempLabelNotCode'));
+        if (stage !== 'idle') {
+          setStage('error');
+        }
       } else {
         setErrorMessage(t('settingsSync:pairing.invalidInput'));
         if (stage !== 'idle') {
@@ -421,20 +560,27 @@ export function usePairingFlow(focused: boolean) {
     }
   }, [errorText]);
 
-  const verifyDevice: EngineDevice | null = verifyDeviceId
-    ? (devices.find((d) => d.id === verifyDeviceId) ?? null)
-    : null;
+  const verifyDevice: EngineDevice | null =
+    demoVerifyDevice ??
+    (verifyDeviceId ? (devices.find((d) => d.id === verifyDeviceId) ?? null) : null);
 
-  // Use the scoped sheet even if a LAN request arrives during code pairing.
+  // Use the scoped sheet even if a LAN request arrives during live code pairing.
   useEffect(() => {
-    if (open && verifyDevice?.lan_request_id) {
+    if (open && !demoVerifyDevice && verifyDevice?.lan_request_id) {
       setOpen(false);
       resetTransient();
     }
-  }, [open, verifyDevice?.lan_request_id, resetTransient]);
+  }, [open, demoVerifyDevice, verifyDevice?.lan_request_id, resetTransient]);
 
   const approveVerifyDevice = useCallback(async () => {
-    if (!verifyDevice || verifyDevice.lan_request_id || busy) return;
+    if (!verifyDevice || busy) return;
+    if (demoVerifyDevice) {
+      setApprovedPeer({ id: demoVerifyDevice.id, name: deviceDisplayName(demoVerifyDevice) });
+      setDemoVerifyDevice(null);
+      setStage('connected');
+      return;
+    }
+    if (verifyDevice.lan_request_id) return;
     setBusy(true);
     setErrorMessage(null);
     const targetName = deviceDisplayName(verifyDevice);
@@ -455,22 +601,31 @@ export function usePairingFlow(focused: boolean) {
     } finally {
       setBusy(false);
     }
-  }, [verifyDevice, busy, errorText]);
+  }, [verifyDevice, demoVerifyDevice, busy, errorText]);
 
   const rejectVerifyDevice = useCallback(async () => {
-    if (!verifyDevice || verifyDevice.lan_request_id || busy || verifyDevice.trust !== 'pending') return;
+    if (!verifyDevice || busy) return;
+    const peerLabel = deviceDisplayName(verifyDevice);
+    if (demoVerifyDevice) {
+      setDemoVerifyDevice(null);
+      setCancelledPeerName(peerLabel);
+      setStage('cancelled');
+      return;
+    }
+    if (verifyDevice.lan_request_id || verifyDevice.trust !== 'pending') return;
     setBusy(true);
     setErrorMessage(null);
     try {
       await useEngineStore.getState().unpairDevice(verifyDevice.id, verifyDevice.revision);
-      useMessageStore.getState().showMessage(t('settingsSync:pairing.rejectedNotice'), 'info');
-      setOpen(false);
-      resetTransient();
+      setVerifyDeviceId(null);
+      setCancelledPeerName(peerLabel);
+      setStage('cancelled');
     } catch (err) {
       setErrorMessage(errorText(err));
+    } finally {
       setBusy(false);
     }
-  }, [verifyDevice, busy, errorText, resetTransient, t]);
+  }, [verifyDevice, demoVerifyDevice, busy, errorText]);
 
   const retryEntry = useCallback(() => {
     opGeneration.current++;
@@ -498,17 +653,27 @@ export function usePairingFlow(focused: boolean) {
     codeError,
     pairingCode,
     countdown,
+    localTempLabel,
+    nearbyCountdown,
+    nearbyPeers,
+    nearbyStatus,
+    cancelledPeerName,
     ticket: focused && foreground ? ticket : null,
     exportingTicket,
     verifyDevice,
     approvedPeer,
     handshakeStageIndex,
 
+    openAddDevice,
     openCodeSheet,
     selectTab,
     close,
     submitInput,
     pairCandidate,
+    refreshNearby,
+    connectNearbyPeer,
+    grantNearbyPermission,
+    backToNearby,
     generateCode,
     cancelCode,
     copyPairingCode,

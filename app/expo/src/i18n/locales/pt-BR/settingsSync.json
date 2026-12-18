@@ -582,12 +582,46 @@
       "qrInvalid": "QR de verificação inválido — compare a impressão completa",
       "qrLabel": "Código QR de verificação da impressão digital",
       "ariaLabel": "Gato de pareamento: {{traits}}",
-      "ears": { "0": "Orelhas pontudas", "1": "Orelhas redondas", "2": "Orelhas dobradas", "3": "Orelhas chanfradas" },
-      "eyes": { "0": "Olhos abertos", "1": "Olhos semicerrados", "2": "Olhos fechados", "3": "Piscadela" },
-      "mouth": { "0": "Sorriso", "1": "Boca aberta", "2": "Língua de fora", "3": "Boca reta" },
-      "tail": { "0": "Cauda erguida", "1": "Cauda reta", "2": "Cauda enrolada", "3": "Cauda curta" },
-      "accessory": { "0": "Sem acessório", "1": "Sino", "2": "Cachecol", "3": "Gravata borboleta" },
-      "coat": { "0": "Preto sólido", "1": "Laranja tigrado", "2": "Preto e branco", "3": "Tricolor", "4": "Prateado tigrado", "5": "Creme", "6": "Escama de tartaruga", "7": "Colorpoint" }
+      "ears": {
+        "0": "Orelhas pontudas",
+        "1": "Orelhas redondas",
+        "2": "Orelhas dobradas",
+        "3": "Orelhas chanfradas"
+      },
+      "eyes": {
+        "0": "Olhos abertos",
+        "1": "Olhos semicerrados",
+        "2": "Olhos fechados",
+        "3": "Piscadela"
+      },
+      "mouth": {
+        "0": "Sorriso",
+        "1": "Boca aberta",
+        "2": "Língua de fora",
+        "3": "Boca reta"
+      },
+      "tail": {
+        "0": "Cauda erguida",
+        "1": "Cauda reta",
+        "2": "Cauda enrolada",
+        "3": "Cauda curta"
+      },
+      "accessory": {
+        "0": "Sem acessório",
+        "1": "Sino",
+        "2": "Cachecol",
+        "3": "Gravata borboleta"
+      },
+      "coat": {
+        "0": "Preto sólido",
+        "1": "Laranja tigrado",
+        "2": "Preto e branco",
+        "3": "Tricolor",
+        "4": "Prateado tigrado",
+        "5": "Creme",
+        "6": "Escama de tartaruga",
+        "7": "Colorpoint"
+      }
     },
     "review": "Verificar",
     "trusted": "Dispositivos pareados",
@@ -691,6 +725,34 @@
       "succeeded": "Verificação do pareamento concluída",
       "failed": "Falha no pareamento",
       "completed": "Verificação do pareamento concluída"
-    }
+    },
+    "addDeviceTitle": "Adicionar dispositivo",
+    "nearbyTitle": "Dispositivos por perto",
+    "nearbyFooter": "Abra esta tela também no outro aparelho. Nomes reais nunca são transmitidos.",
+    "nearbySameLan": "Mesma rede local",
+    "nearbyScanning": "Procurando dispositivos por perto…",
+    "nearbyScanningHint": "Mantenha ambos os aparelhos na mesma rede local com esta tela aberta.",
+    "nearbyDuplicateRow": "Identificador duplicado · Atualizar",
+    "nearbyDuplicateFooter": "Mais de um dispositivo usa o mesmo identificador temporário. Atualize antes de conectar.",
+    "nearbyDeniedTitle": "Acesso à rede local desativado",
+    "nearbyDeniedHint": "Permita acesso à rede local para encontrar dispositivos automaticamente.",
+    "nearbyDeniedAction": "Permitir rede local",
+    "localLabelTitle": "Identificador temporário",
+    "localLabelHint": "Apenas para identificar aparelhos; expira ao fechar",
+    "otherMethodsTitle": "Outras formas de conectar",
+    "scanQrRow": "Escanear QR code",
+    "enterCodeRow": "Inserir código de pareamento",
+    "showMyCodeRow": "Mostrar código deste dispositivo",
+    "tempLabelNotCode": "Este é um identificador temporário de 4 dígitos, não um código de pareamento. Volte para Dispositivos por perto.",
+    "cancelledTitle": "Conexão cancelada",
+    "cancelledBody": "Nenhum vínculo foi criado com {{name}}. Sua área de transferência e dispositivos permanecem intactos.",
+    "expiredTitle": "Tempo de pareamento esgotado",
+    "expiredBody": "O identificador anterior expirou. Atualize para gerar um novo.",
+    "backToNearby": "Voltar para Por perto",
+    "refreshTempLabel": "Atualizar identificador",
+    "addAnotherDevice": "Adicionar outro dispositivo",
+    "connectingSimple": "Estabelecendo conexão segura…",
+    "connectingSimpleBody": "Verificando credenciais de identidade",
+    "connectedLanBody": "{{name}} conectado via LAN Direct. A reconexão será automática na mesma rede."
   }
 }

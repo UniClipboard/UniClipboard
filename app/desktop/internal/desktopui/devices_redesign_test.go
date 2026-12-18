@@ -403,6 +403,13 @@ func TestDevicesPageInteractionsLightAndDark(t *testing.T) {
 			}
 			d.openPairingSheet("", "")
 			tt.Frame()
+			if !tt.HasText("附近的设备") {
+				t.Fatal("nearby pairing sheet should remain available without peer plugins")
+			}
+			if err := tt.Click("显示本机配对码"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
 			if !tt.HasText("没有正在运行的可配对同步渠道") || !tt.HasText("前往插件设置") {
 				t.Fatal("zero-channel pairing sheet did not show ContentUnavailable guidance")
 			}

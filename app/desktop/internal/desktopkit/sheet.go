@@ -19,6 +19,7 @@ const (
 
 type SheetProps struct {
 	Variant SheetVariant
+	Width   func() float32
 	Open    *ui.Signal[bool]
 	Title   string
 	Header  func()
@@ -78,10 +79,14 @@ func (k Kit) Sheet(p SheetProps, body func()) {
 	case SheetCompact:
 		width = 440
 	}
+	widthAttr := s.Width(width)
+	if p.Width != nil {
+		widthAttr = s.Width(p.Width)
+	}
 	ui.DialogBase(present, func(backdrop, panel ui.Element) {
 		backdrop.Style(s.Background(k.scrim()), s.Opacity(scrim.Get))
 		panel.Label(p.Title).TabStop(false).FocusRing(false).Style(s.Direction(s.Vertical), s.TextColor(k.Color("text-primary")),
-			s.Width(width), s.MaxWidth(func() float32 { return max(0, ctx.Size().Get().Width-32) }),
+			widthAttr, s.MaxWidth(func() float32 { return max(0, ctx.Size().Get().Width-32) }),
 			s.MaxHeight(func() float32 { return max(0, ctx.Size().Get().Height-32) }),
 			s.Padding(boardui.Number("dialog-padding")), s.Gap(boardui.Number("dialog-header-body-gap")),
 			s.Radius(boardui.Number("dialog-radius")), s.Background(k.Color("background-full")),

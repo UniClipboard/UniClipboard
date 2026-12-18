@@ -11,12 +11,16 @@ import {
 } from 'react-native';
 import {
   AlertTriangle,
+  ArrowLeft,
   Check,
+  ChevronRight,
   Copy,
-  Laptop,
+  Hash,
+  Lock,
   QrCode,
+  Radio,
   RefreshCw,
-  ShieldCheck,
+  ScanLine,
   X,
 } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
@@ -25,11 +29,12 @@ import { AppBottomSheet, AppButton, AppHost } from '@/components/ui';
 import type { EngineDevice, PairingCode, SensitiveTicket } from '@/engine/types';
 import { useTheme } from '@/hooks/useTheme';
 import type { PairingFlowStage, PairingFlowTab } from './usePairingFlow';
-import { FingerprintVerifyPanel } from './FingerprintVerifyPanel';
+import { PairingOutcomeSheet } from './PairingOutcomeSheet';
 import {
-  deviceApprovalKey,
-  deviceDisplayName,
   formatPairingCodeDisplay,
+  hasDuplicateNearbyLabels,
+  type NearbyPairingPeer,
+  type NearbyPairingStatus,
 } from './pairingUtils';
 
 export interface PairingFlowModalProps {
@@ -42,12 +47,21 @@ export interface PairingFlowModalProps {
   codeError: string | null;
   pairingCode: PairingCode | null;
   countdown: string;
+  localTempLabel: string;
+  nearbyCountdown: string;
+  nearbyPeers: readonly NearbyPairingPeer[];
+  nearbyStatus: NearbyPairingStatus;
+  cancelledPeerName: string;
   ticket: SensitiveTicket | null;
   exportingTicket: boolean;
   verifyDevice: EngineDevice | null;
   approvedPeerName: string;
   handshakeStageIndex: number;
   onSelectTab: (tab: PairingFlowTab) => void;
+  onConnectNearby: (peer: NearbyPairingPeer) => void;
+  onRefreshNearby: () => void;
+  onGrantNearbyPermission: () => void;
+  onBackToNearby: () => void;
   onSubmitInput: (input: string) => void;
   onSwitchToScan?: () => void;
   onRegenerateCode: () => void;
@@ -78,12 +92,21 @@ export function PairingFlowModal({
   codeError,
   pairingCode,
   countdown,
+  localTempLabel,
+  nearbyCountdown,
+  nearbyPeers,
+  nearbyStatus,
+  cancelledPeerName,
   ticket,
   exportingTicket,
   verifyDevice,
   approvedPeerName,
   handshakeStageIndex,
   onSelectTab,
+  onConnectNearby,
+  onRefreshNearby,
+  onGrantNearbyPermission,
+  onBackToNearby,
   onSubmitInput,
   onSwitchToScan,
   onRegenerateCode,
@@ -161,29 +184,51 @@ export function PairingFlowModal({
     onSubmitInput(ticketMode ? ticketInput : digits.join(''));
   };
 
-  const canReject = Boolean(verifyDevice && verifyDevice.trust === 'pending');
-  const handshakeSteps = [
-    pair('phase.resolving'),
-    pair('phase.connecting'),
-    pair('phase.handshaking'),
-  ];
+  const isCompactSheet =
+    stage === 'connecting' ||
+    stage === 'verify' ||
+    stage === 'connected' ||
+    stage === 'cancelled' ||
+    stage === 'expired';
+  const isSubTab = stage === 'idle' && (tab === 'enter' || tab === 'show');
+  const isDuplicateNearby =
+    nearbyStatus === 'duplicate' || hasDuplicateNearbyLabels(nearbyPeers);
+  const isDeniedNearby = nearbyStatus === 'denied';
+  const topTitle =
+    tab === 'enter'
+      ? pair('enterCodeRow')
+      : tab === 'show'
+        ? pair('showMyCodeRow')
+        : pair('addDeviceTitle');
+
+  const inputSheetVisible = visible && !isCompactSheet;
+  const compactSheetVisible = visible && isCompactSheet;
 
   return (
-    <AppBottomSheet visible={visible} fullScreen onDismiss={busy ? () => {} : onClose}>
+    <>
+    <AppBottomSheet
+      visible={inputSheetVisible}
+      fullScreen
+      onDismiss={busy ? () => {} : onClose}
+    >
       <View style={s.topBar}>
         <Pressable
-          testID="pairing-flow-close"
+          testID={isSubTab ? 'devices-pairing-back' : 'pairing-flow-close'}
           accessibilityRole="button"
-          accessibilityLabel={t('common:action.close')}
+          accessibilityLabel={isSubTab ? t('common:action.back') : t('common:action.close')}
           disabled={busy}
-          onPress={onClose}
+          onPress={isSubTab ? () => onSelectTab('nearby') : onClose}
           hitSlop={8}
           style={[s.closeBtn, busy && s.closeBtnDisabled]}
         >
-          <X size={22} color={c.textPrimary as string} />
+          {isSubTab ? (
+            <ArrowLeft size={22} color={c.textPrimary as string} />
+          ) : (
+            <X size={22} color={c.textPrimary as string} />
+          )}
         </Pressable>
         <Text style={[s.title, s.flex1, { color: c.textPrimary }]} numberOfLines={1}>
-          {pair('codeSheetTitle')}
+          {topTitle}
         </Text>
       </View>
       <ScrollView
@@ -193,35 +238,200 @@ export function PairingFlowModal({
       >
         {stage === 'idle' ? (
           <>
-            {/* 2-tab segmented switcher */}
-            <View style={[s.segmentBar, { backgroundColor: c.surfaceMid }]}>
-              {(['enter', 'show'] as const).map((item) => {
-                const selected = tab === item;
-                return (
-                  <Pressable
-                    key={item}
-                    testID={`devices-pairing-tab-${item}`}
-                    onPress={() => onSelectTab(item)}
-                    style={[
-                      s.segmentBtn,
-                      selected && { backgroundColor: c.accentContainer },
-                    ]}
-                  >
+            {tab === 'nearby' ? (
+              <>
+                <View style={s.sectionBlock}>
+                  <View style={s.sectionHeaderRow}>
+                    <Text style={[s.sectionLabel, { color: c.accent }]}>{pair('nearbyTitle')}</Text>
+                    {!isDeniedNearby ? (
+                      <Text style={[s.sectionTimer, { color: c.textSecondary }]}>
+                        {nearbyCountdown}
+                      </Text>
+                    ) : null}
+                  </View>
+
+                  <View style={[s.tonalCard, { backgroundColor: c.surfaceLow }]}>
+                    {isDeniedNearby ? (
+                      <View style={s.nearbyEmpty}>
+                        <View style={[s.nearbyIconBox, { backgroundColor: c.warningContainer }]}>
+                          <Lock size={20} color={c.warning as string} />
+                        </View>
+                        <Text style={[s.nearbyEmptyTitle, { color: c.textPrimary }]}>
+                          {pair('nearbyDeniedTitle')}
+                        </Text>
+                        <Text style={[s.nearbyEmptyBody, { color: c.textSecondary }]}>
+                          {pair('nearbyDeniedHint')}
+                        </Text>
+                        <View style={s.fullWidth}>
+                          <AppHost matchContents={{ vertical: true }}>
+                            <AppButton
+                              testID="devices-nearby-grant"
+                              title={pair('nearbyDeniedAction')}
+                              variant="filled"
+                              fullWidth
+                              onPress={onGrantNearbyPermission}
+                            />
+                          </AppHost>
+                        </View>
+                      </View>
+                    ) : nearbyPeers.length === 0 ? (
+                      <View style={s.nearbyEmpty}>
+                        <ActivityIndicator size="small" color={c.accent} />
+                        <Text style={[s.nearbyEmptyTitle, { color: c.textPrimary }]}>
+                          {pair('nearbyScanning')}
+                        </Text>
+                        <Text style={[s.nearbyEmptyBody, { color: c.textSecondary }]}>
+                          {pair('nearbyScanningHint')}
+                        </Text>
+                      </View>
+                    ) : (
+                      nearbyPeers.map((peer, idx) => (
+                        <View
+                          key={peer.handle}
+                          style={[
+                            s.nearbyRow,
+                            idx > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.separator },
+                          ]}
+                        >
+                          <View
+                            style={[
+                              s.nearbyIconBox,
+                              {
+                                backgroundColor: isDuplicateNearby
+                                  ? c.warningContainer
+                                  : c.accentContainer,
+                              },
+                            ]}
+                          >
+                            <Radio
+                              size={18}
+                              color={
+                                (isDuplicateNearby ? c.warning : c.onAccentContainer) as string
+                              }
+                            />
+                          </View>
+                          <View style={s.flex1}>
+                            <Text style={[s.nearbyRowTitle, { color: c.textPrimary }]}>
+                              {`${pair('nearbyTitle')} · ${peer.label}`}
+                            </Text>
+                            <Text style={[s.nearbyRowSub, { color: c.textSecondary }]}>
+                              {isDuplicateNearby
+                                ? pair('nearbyDuplicateRow')
+                                : pair('nearbySameLan')}
+                            </Text>
+                          </View>
+                          <Pressable
+                            testID={`devices-nearby-connect-${peer.label}`}
+                            disabled={isDuplicateNearby}
+                            onPress={() => onConnectNearby(peer)}
+                            style={[
+                              s.tonalConnectBtn,
+                              { backgroundColor: c.accentContainer },
+                              isDuplicateNearby && s.closeBtnDisabled,
+                            ]}
+                          >
+                            <Text style={[s.tonalConnectText, { color: c.onAccentContainer }]}>
+                              {pair('connect')}
+                            </Text>
+                          </Pressable>
+                        </View>
+                      ))
+                    )}
+                  </View>
+
+                  <Text style={[s.sectionFooter, { color: c.textSecondary }]}>
+                    {isDuplicateNearby ? pair('nearbyDuplicateFooter') : pair('nearbyFooter')}
+                  </Text>
+                </View>
+
+                {!isDeniedNearby ? (
+                  <View style={[s.localLabelCard, { backgroundColor: c.surfaceMid }]}>
+                    <View style={s.flex1}>
+                      <Text style={[s.nearbyRowTitle, { color: c.textPrimary }]}>
+                        {pair('localLabelTitle')}
+                      </Text>
+                      <Text style={[s.nearbyRowSub, { color: c.textSecondary }]}>
+                        {pair('localLabelHint')}
+                      </Text>
+                    </View>
                     <Text
+                      testID="devices-local-temp-label"
+                      style={[s.localLabelDigits, { color: c.accent }]}
+                    >
+                      {localTempLabel}
+                    </Text>
+                    <Pressable
+                      testID="devices-nearby-refresh"
+                      accessibilityRole="button"
+                      accessibilityLabel={pair('refreshTempLabel')}
+                      onPress={onRefreshNearby}
+                      hitSlop={8}
+                      style={s.miniRefreshBtn}
+                    >
+                      <RefreshCw size={16} color={c.textSecondary as string} />
+                    </Pressable>
+                  </View>
+                ) : null}
+
+                <View style={s.sectionBlock}>
+                  <Text style={[s.sectionLabel, { color: c.accent }]}>
+                    {pair('otherMethodsTitle')}
+                  </Text>
+                  <View style={[s.tonalCard, { backgroundColor: c.surfaceLow }]}>
+                    {onSwitchToScan ? (
+                      <Pressable
+                        testID="devices-other-scan"
+                        onPress={onSwitchToScan}
+                        style={s.methodRow}
+                      >
+                        <View style={[s.methodIconBox, { backgroundColor: c.surfaceHigh }]}>
+                          <ScanLine size={17} color={c.textSecondary as string} />
+                        </View>
+                        <Text style={[s.methodRowText, s.flex1, { color: c.textPrimary }]}>
+                          {pair('scanQrRow')}
+                        </Text>
+                        <ChevronRight size={17} color={c.textSecondary as string} />
+                      </Pressable>
+                    ) : null}
+                    <Pressable
+                      testID="devices-other-enter"
+                      onPress={() => onSelectTab('enter')}
                       style={[
-                        s.segmentText,
-                        { color: selected ? c.onAccentContainer : c.textSecondary },
-                        selected && s.segmentTextSelected,
+                        s.methodRow,
+                        onSwitchToScan && {
+                          borderTopWidth: StyleSheet.hairlineWidth,
+                          borderTopColor: c.separator,
+                        },
                       ]}
                     >
-                      {pair(item === 'enter' ? 'enterCodeTab' : 'myCodeTab')}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-
-            {tab === 'enter' ? (
+                      <View style={[s.methodIconBox, { backgroundColor: c.surfaceHigh }]}>
+                        <Hash size={17} color={c.textSecondary as string} />
+                      </View>
+                      <Text style={[s.methodRowText, s.flex1, { color: c.textPrimary }]}>
+                        {pair('enterCodeRow')}
+                      </Text>
+                      <ChevronRight size={17} color={c.textSecondary as string} />
+                    </Pressable>
+                    <Pressable
+                      testID="devices-other-show"
+                      onPress={() => onSelectTab('show')}
+                      style={[
+                        s.methodRow,
+                        { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.separator },
+                      ]}
+                    >
+                      <View style={[s.methodIconBox, { backgroundColor: c.surfaceHigh }]}>
+                        <QrCode size={17} color={c.textSecondary as string} />
+                      </View>
+                      <Text style={[s.methodRowText, s.flex1, { color: c.textPrimary }]}>
+                        {pair('showMyCodeRow')}
+                      </Text>
+                      <ChevronRight size={17} color={c.textSecondary as string} />
+                    </Pressable>
+                  </View>
+                </View>
+              </>
+            ) : tab === 'enter' ? (
               <>
                 <Text style={[s.subtitle, { color: c.textSecondary }]}>
                   {pair('enterCodeHelp')}
@@ -437,170 +647,21 @@ export function PairingFlowModal({
               </>
             )}
           </>
-        ) : stage === 'connecting' ? (
-          <View style={s.centerStage}>
-            <ActivityIndicator size="large" color={c.accent} />
-            <Text testID="devices-pairing-status" style={[s.centerTitle, { color: c.textPrimary }]}>
-              {pair('connectingTitle')}
-            </Text>
-            <View style={s.stepsList}>
-              {handshakeSteps.map((label, idx) => {
-                const done = idx < handshakeStageIndex;
-                const active = idx === handshakeStageIndex;
-                return (
-                  <View key={label} style={s.stepRow}>
-                    <View style={s.stepIconSlot}>
-                      {done ? (
-                        <Check size={16} color={c.success as string} />
-                      ) : active ? (
-                        <ActivityIndicator size="small" color={c.accent} />
-                      ) : (
-                        <View style={[s.stepDot, { backgroundColor: c.separator }]} />
-                      )}
-                    </View>
-                    <Text
-                      style={[
-                        s.stepText,
-                        {
-                          color: done ? c.success : active ? c.textPrimary : c.textSecondary,
-                          fontWeight: active ? '600' : '400',
-                        },
-                      ]}
-                    >
-                      {label}
-                    </Text>
-                  </View>
-                );
-              })}
-            </View>
-            <View style={s.centerAction}>
-              <AppHost matchContents={{ vertical: true }}>
-                <AppButton
-                  testID="devices-stop-waiting"
-                  title={t('common:action.cancel')}
-                  variant="tonal"
-                  size="large"
-                  fullWidth
-                  onPress={onClose}
-                />
-              </AppHost>
-            </View>
-          </View>
-        ) : stage === 'verify' && verifyDevice ? (
-          <>
-            <View style={s.verifyHeader}>
-              <View style={[s.verifyBadge, { backgroundColor: c.warningContainer }]}>
-                <Laptop size={22} color={c.warning as string} />
-              </View>
-              <View style={s.flex1}>
-                <Text style={[s.title, { color: c.textPrimary }]}>
-                  {pair('approveSheetTitle')}
-                </Text>
-                <Text style={[s.subtitle, { color: c.textSecondary }]}>
-                  {pair('incomingSubtitle')}
-                </Text>
-              </View>
-            </View>
-
-            <View style={[s.fpCard, { backgroundColor: c.surfaceMid }]}>
-              <View style={s.peerRow}>
-                <Text style={[s.peerName, { color: c.textPrimary }]} numberOfLines={1}>
-                  {deviceDisplayName(verifyDevice)}
-                </Text>
-                <Text style={[s.peerId, { color: c.textSecondary }]} numberOfLines={1}>
-                  {verifyDevice.id.slice(0, 12)}
-                </Text>
-              </View>
-              <FingerprintVerifyPanel
-                fingerprint={verifyDevice.fingerprint}
-                snapshotKey={deviceApprovalKey(verifyDevice)}
-                surfaceColor={c.surfaceLow}
-              />
-            </View>
-
-            {errorMessage ? (
-              <View style={[s.errorBox, { backgroundColor: c.errorContainer }]}>
-                <Text style={[s.errorText, { color: c.onErrorContainer }]}>{errorMessage}</Text>
-              </View>
-            ) : null}
-
-            <View style={s.actions}>
-              <AppHost matchContents={{ vertical: true }}>
-                <AppButton
-                  testID="devices-approve-confirm"
-                  title={pair('approve')}
-                  variant="filled"
-                  size="large"
-                  fullWidth
-                  disabled={busy}
-                  onPress={onApprove}
-                />
-              </AppHost>
-              {canReject ? (
-                <AppHost matchContents={{ vertical: true }}>
-                  <AppButton
-                    testID="devices-approve-reject"
-                    title={pair('reject')}
-                    variant="tonal"
-                    size="large"
-                    fullWidth
-                    colors={{ containerColor: c.errorContainer, contentColor: c.error }}
-                    disabled={busy}
-                    onPress={onReject}
-                  />
-                </AppHost>
-              ) : null}
-              <AppHost matchContents={{ vertical: true }}>
-                <AppButton
-                  testID="devices-approve-cancel"
-                  title={pair('later')}
-                  variant="text"
-                  fullWidth
-                  disabled={busy}
-                  onPress={onClose}
-                />
-              </AppHost>
-            </View>
-          </>
         ) : stage === 'waiting-remote' ? (
-          <View style={s.centerStage}>
+          <View style={s.outcomeWrap}>
             <ActivityIndicator size="large" color={c.accent} />
-            <Text style={[s.centerTitle, { color: c.textPrimary }]}>
+            <Text style={[s.outcomeTitle, { color: c.textPrimary }]}>
               {pair('waitingRemoteHeadline', { name: approvedPeerName })}
             </Text>
-            <Text style={[s.subtitleCenter, { color: c.textSecondary }]}>
+            <Text style={[s.outcomeBody, { color: c.textSecondary }]}>
               {pair('waitingRemoteBody')}
             </Text>
-            <View style={s.centerAction}>
+            <View style={s.outcomeActions}>
               <AppHost matchContents={{ vertical: true }}>
                 <AppButton
                   testID="devices-approve-done"
                   title={pair('waitInBackground')}
                   variant="tonal"
-                  size="large"
-                  fullWidth
-                  onPress={onClose}
-                />
-              </AppHost>
-            </View>
-          </View>
-        ) : stage === 'connected' ? (
-          <View style={s.centerStage}>
-            <View style={[s.statusCircle, { backgroundColor: c.successContainer }]}>
-              <Check size={30} color={c.success as string} />
-            </View>
-            <Text style={[s.centerTitle, { color: c.textPrimary }]}>
-              {pair('connectedHeadline', { name: approvedPeerName })}
-            </Text>
-            <Text style={[s.subtitleCenter, { color: c.textSecondary }]}>
-              {pair('connectedBody')}
-            </Text>
-            <View style={s.centerAction}>
-              <AppHost matchContents={{ vertical: true }}>
-                <AppButton
-                  testID="devices-approve-done"
-                  title={t('common:action.done')}
-                  variant="filled"
                   size="large"
                   fullWidth
                   onPress={onClose}
@@ -640,10 +701,120 @@ export function PairingFlowModal({
         )}
       </ScrollView>
     </AppBottomSheet>
+
+    <PairingOutcomeSheet
+      visible={compactSheetVisible}
+      stage={stage}
+      busy={busy}
+      errorMessage={errorMessage}
+      verifyDevice={verifyDevice}
+      approvedPeerName={approvedPeerName}
+      cancelledPeerName={cancelledPeerName}
+      onApprove={onApprove}
+      onReject={onReject}
+      onBackToNearby={onBackToNearby}
+      onClose={onClose}
+    />
+    </>
   );
 }
 
 const s = StyleSheet.create({
+  fullWidth: { width: '100%' },
+  sectionBlock: { gap: 8 },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 4,
+  },
+  sectionLabel: { fontSize: 12.5, fontWeight: '600' },
+  sectionTimer: { fontSize: 12, fontVariant: ['tabular-nums'] },
+  sectionFooter: { fontSize: 12, lineHeight: 17, paddingHorizontal: 6 },
+  tonalCard: { borderRadius: 22, overflow: 'hidden' },
+  nearbyEmpty: {
+    paddingVertical: 22,
+    paddingHorizontal: 18,
+    alignItems: 'center',
+    gap: 8,
+  },
+  nearbyEmptyTitle: { fontSize: 14.5, fontWeight: '600', textAlign: 'center' },
+  nearbyEmptyBody: { fontSize: 12.5, lineHeight: 18, textAlign: 'center' },
+  nearbyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  nearbyIconBox: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  nearbyRowTitle: { fontSize: 14.5, fontWeight: '600' },
+  nearbyRowSub: { fontSize: 12, marginTop: 1 },
+  tonalConnectBtn: {
+    height: 34,
+    paddingHorizontal: 14,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tonalConnectText: { fontSize: 13, fontWeight: '600' },
+  localLabelCard: {
+    borderRadius: 22,
+    paddingHorizontal: 15,
+    paddingVertical: 13,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  localLabelDigits: {
+    fontSize: 21,
+    fontWeight: '700',
+    letterSpacing: 2,
+    fontVariant: ['tabular-nums'],
+  },
+  miniRefreshBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  methodRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+  },
+  methodIconBox: {
+    width: 34,
+    height: 34,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  methodRowText: { fontSize: 14.5, fontWeight: '500' },
+  scopeRowCard: { borderRadius: 18, paddingHorizontal: 15, paddingVertical: 12 },
+  escapeRow: { flexDirection: 'row', gap: 8 },
+  outcomeScroll: { paddingTop: 6, paddingBottom: 18 },
+  outcomeWrap: { alignItems: 'center', paddingHorizontal: 6, gap: 10 },
+  outcomeEmblem: {
+    width: 56,
+    height: 56,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 2,
+  },
+  outcomeTitle: { fontSize: 19, fontWeight: '700', textAlign: 'center' },
+  outcomeBody: { fontSize: 13.5, lineHeight: 20, textAlign: 'center', maxWidth: 290 },
+  outcomeActions: { width: '100%', gap: 4, marginTop: 10 },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',

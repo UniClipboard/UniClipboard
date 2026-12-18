@@ -66,7 +66,8 @@ export interface DevicesRootPageProps {
   onRefresh: () => void;
   onCopyLocalID: () => void;
   onOpenScanJoin: () => void;
-  onOpenCodeSheet: (initialTab?: 'enter' | 'show') => void;
+  onOpenAddDevice: () => void;
+  onOpenCodeSheet: (initialTab?: 'nearby' | 'enter' | 'show') => void;
   onReviewPending: (device: EngineDevice) => void;
   onSelectDevice: (device: EngineDevice) => void;
   onSelectCandidate: (candidate: EngineCandidate) => void;
@@ -89,6 +90,7 @@ export function DevicesRootPage({
   onRefresh,
   onCopyLocalID,
   onOpenScanJoin,
+  onOpenAddDevice,
   onOpenCodeSheet,
   onReviewPending,
   onSelectDevice,
@@ -199,26 +201,26 @@ export function DevicesRootPage({
 
             <HStack spacing={10} modifiers={[padding({ leading: 58 })]}>
               <SwiftUIButton
+                testID="devices-join"
+                onPress={onOpenAddDevice}
+                modifiers={capsuleButton(!hasPending)}
+              >
+                <HStack spacing={6}>
+                  <Image systemName="plus" size={14} />
+                  <SwiftUIText modifiers={[font({ weight: 'semibold' })]}>
+                    {pair('addDeviceTitle')}
+                  </SwiftUIText>
+                </HStack>
+              </SwiftUIButton>
+              <SwiftUIButton
                 testID="devices-scan"
                 onPress={onOpenScanJoin}
-                modifiers={capsuleButton(!hasPending)}
+                modifiers={capsuleButton(false)}
               >
                 <HStack spacing={6}>
                   <Image systemName="qrcode.viewfinder" size={14} />
                   <SwiftUIText modifiers={[font({ weight: 'semibold' })]}>
                     {pair('scanShort')}
-                  </SwiftUIText>
-                </HStack>
-              </SwiftUIButton>
-              <SwiftUIButton
-                testID="devices-join"
-                onPress={() => onOpenCodeSheet('enter')}
-                modifiers={capsuleButton(false)}
-              >
-                <HStack spacing={6}>
-                  <Image systemName="number" size={14} />
-                  <SwiftUIText modifiers={[font({ weight: 'semibold' })]}>
-                    {pair('codeShort')}
                   </SwiftUIText>
                 </HStack>
               </SwiftUIButton>

@@ -278,6 +278,7 @@ type viewState struct {
 	inviteCode, inviteMode, connectInput, renameValue, deviceNote                       string
 	compatPopoverDeviceID                                                               string
 	pairingQR                                                                           pairingQRCache
+	nearby                                                                              nearbyPairingState
 	renaming, deviceDetailOpen, restartPending                                          bool
 }
 

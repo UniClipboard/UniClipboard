@@ -582,7 +582,8 @@ withdrawal from a temporary credential hold. See the
 
 The existing mobile Send To sheet selects paired devices for explicit file
 sends. The Engine selects LAN Direct for an eligible file batch over the
-cross-network limit. On Android, a seekable Storage Access Framework file with
+cross-network limit. Both devices must approve LAN independently. A cross-network
+connection cannot carry this file transfer. On Android, a seekable Storage Access Framework file with
 a persisted read grant can remain an external history reference. The Engine
 reopens its descriptor and reads chunks by offset. Both mobile hosts publish
 received LAN files in their private inbox and keep references in history.

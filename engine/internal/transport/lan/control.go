@@ -12,71 +12,37 @@ import (
 	"github.com/uniclipboard/unic/internal/wire"
 )
 
-// Conn binds a single local exchange to one introduction. The host sees only
+// Conn binds a single local exchange to one authorized session. The host sees only
 // its authenticated peer, binding and lifetime. It cannot replace the stream.
 type Conn struct {
-	owner     *connections
-	peer      string
-	candidate candidate
+	owner     *duplex
 	stream    *clipstream.LANStream
 	ctx       context.Context
 	cancel    context.CancelFunc
 	write     chan struct{}
 	closeOnce sync.Once
 	incoming  bool
-	clipFiles bool // protected by connections.mu
+	clipFiles bool // protected by owner.mu
 }
 
-func (c *Conn) Peer() string             { return c.peer }
-func (c *Conn) Binding() Binding         { return c.candidate.Binding }
+func (c *Conn) Peer() string             { return c.owner.peer }
+func (c *Conn) Binding() Binding         { return c.owner.binding }
 func (c *Conn) Context() context.Context { return c.ctx }
 func (c *Conn) Authorized() bool {
-	return c.ctx.Err() == nil && c.owner.authorized(c.peer, c.candidate)
+	return c.ctx.Err() == nil && c.owner.current()
 }
 
-func (t *Transport) DialClip(ctx context.Context, peer string) (*Conn, string) {
-	if t.endpoints == nil {
-		return nil, "unsupported"
-	}
-	return t.Dial(ctx, peer)
-}
-
-func (t *connections) Dial(ctx context.Context, peer string) (*Conn, string) {
-	rt, c, reason := t.route(peer)
-	if rt == nil {
-		return nil, reason
-	}
-	raw, reason := rt.endpoint.Dial(ctx, c.Addrs, c.CertFP)
-	if raw == nil {
-		return nil, reason
-	}
-	conn := t.attach(rt, peer, c, raw, false)
-	if conn == nil {
-		return nil, "attach_failed"
-	}
-	return conn, reason
-}
-
-func (t *connections) attach(rt *Listener, peer string, credential candidate, raw net.Conn, incoming bool) *Conn {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.listener != rt || !t.candidates[peer].sameCredential(credential) || len(t.conns) >= controlLimit {
+func (d *duplex) attach(raw net.Conn, incoming bool) *Conn {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.retired || d.ctx.Err() != nil || len(d.conns) >= controlLimit {
 		_ = raw.Close()
 		return nil
 	}
-	ctx, cancel := context.WithDeadline(rt.ctx, time.UnixMilli(credential.ExpiresAtMS))
-	c := &Conn{owner: t, peer: peer, candidate: credential, ctx: ctx, cancel: cancel, write: make(chan struct{}, 1), incoming: incoming}
-	protocol := wire.LANClipProtocol
-	if rt.endpoint != nil {
-		protocol = rt.endpoint.Protocol()
-	}
-	c.stream = clipstream.NewLANWireStream(raw, protocol)
-	if c.stream == nil {
-		cancel()
-		_ = raw.Close()
-		return nil
-	}
-	t.conns[c] = struct{}{}
+	ctx, cancel := context.WithCancel(d.ctx)
+	c := &Conn{owner: d, ctx: ctx, cancel: cancel, write: make(chan struct{}, 1), incoming: incoming}
+	c.stream = clipstream.NewLANWireStream(raw)
+	d.conns[c] = struct{}{}
 	context.AfterFunc(ctx, c.close)
 	return c
 }
@@ -122,54 +88,24 @@ func (c *Conn) writeFrame(ctx context.Context, frame any) error {
 	return nil
 }
 
-// A file control link is either the exact negotiated Tailcat session or
-// one authenticated local stream. Replies cannot migrate between them.
+// A file exchange and its replies belong to exactly one stream.
 type link struct {
-	peer, session string
-	resume        bool
-	local         *Conn
-}
-
-func (p link) close() {
-	if p.local != nil {
-		p.local.close()
-	}
-}
-
-func (t *Transport) check(p link) Failure {
-	if p.local != nil {
-		if !p.local.Authorized() {
-			return Unreachable
-		}
-		return ""
-	}
-	if t.Bridge == nil {
-		return Unreachable
-	}
-	session, supported := t.LANDirectSession(p.peer)
-	if session == "" || session != p.session {
-		return Unreachable
-	}
-	if !supported {
-		return Unsupported
-	}
-	return ""
+	peer   string
+	resume bool
+	local  *Conn
 }
 
 func (t *Transport) allowed(p link, inbound bool) Failure {
-	if reason := t.check(p); reason != "" {
-		return reason
+	if !p.local.Authorized() {
+		return Unreachable
 	}
-	return t.peers.FilePolicy(p.peer, inbound)
+	return t.FilePolicy(p.peer, inbound)
 }
 
 func (t *Transport) send(ctx context.Context, p link, id string, frame wire.LANControl) error {
 	ctx, cancel := context.WithTimeout(ctx, controlTimeout)
 	defer cancel()
 	frame.TransferID = id
-	if p.local == nil {
-		return t.SendLANDirectControl(ctx, p.peer, p.session, frame)
-	}
 	frame.V = wire.Version
 	if !frame.Valid() {
 		return landirect.ErrUnreachable
@@ -183,11 +119,6 @@ func decodeControl(kind string, raw []byte) (wire.LANControl, bool) {
 	return msg, ok
 }
 
-func (t *Transport) read(c *Conn) {
-	defer c.release()
-	t.readFrames(c, "")
-}
-
 // One authenticated stream owns one file ID. A second offer, a role
 // change or an unrelated cancellation cannot select another transfer.
 func (t *Transport) readFrames(c *Conn, id string) {
@@ -195,26 +126,14 @@ func (t *Transport) readFrames(c *Conn, id string) {
 	if first {
 		_ = c.stream.SetReadDeadline(time.Now().Add(offerTimeout))
 	}
-	p := link{peer: c.peer, local: c}
+	p := link{peer: c.owner.peer, local: c}
 	for {
-		read := c.stream.Wire.ReadLANControl
-		if first && t.sessions == nil {
-			read = c.stream.Wire.ReadRaw
-		}
-		kind, raw, err := read()
+		kind, raw, err := c.stream.Wire.ReadLANControl()
 		if err != nil || !c.Authorized() {
 			return
 		}
 		if first {
 			_ = c.stream.SetReadDeadline(time.Time{})
-			switch {
-			case t.sessions == nil && kind == "clip":
-				c.receiveClip(raw, t.Receiver)
-				return
-			case t.sessions == nil && kind == wire.LANClipResultQueryType:
-				c.replyClip(t.Receiver, raw)
-				return
-			}
 		}
 		msg, ok := decodeControl(kind, raw)
 		if !ok || first != (msg.T == wire.LANOffer || msg.T == wire.LANResultQuery) {
@@ -235,19 +154,6 @@ func (t *Transport) readFrames(c *Conn, id string) {
 		first = false
 		t.handle(p, msg)
 	}
-}
-
-// Recover a lost receipt over a fresh authenticated stream. File queries
-// carry only the original ID. A clip must also match the original view.
-func (t *connections) confirm(ctx context.Context, peer, id string, view *string) bool {
-	ctx, cancel := context.WithTimeout(ctx, controlTimeout)
-	defer cancel()
-	c, _ := t.Dial(ctx, peer)
-	if c == nil {
-		return false
-	}
-	defer c.release()
-	return c.confirm(ctx, id, view)
 }
 
 func (c *Conn) confirm(ctx context.Context, id string, view *string) bool {

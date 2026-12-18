@@ -253,7 +253,14 @@ func commands() map[string]func(*testscript.TestScript, bool, []string) {
 		"u":          cmdU,
 		"until":      cmdWait,
 		"pair":       cmdPair,
-		"genfile":    cmdGenfile,
+		"pair-lan": func(ts *testscript.TestScript, _ bool, args []string) {
+			if len(args) != 2 {
+				ts.Fatalf("usage: pair-lan a b")
+			}
+			st := stateOf(ts)
+			pairLANServices(ts, st.node(ts, args[0]).sock, st.node(ts, args[1]).sock)
+		},
+		"genfile": cmdGenfile,
 		"sleep": func(ts *testscript.TestScript, _ bool, a []string) {
 			d, err := time.ParseDuration(a[0])
 			ts.Check(err)

@@ -124,8 +124,14 @@ func (s *catchupState) releaseReceive(key catchupReceiveKey) {
 	delete(s.inFlight, key)
 }
 
+// Both authenticated transports carry the same device sequence. A LAN
+// commit must retire a cross-network catch-up for that copy, and vice versa.
+func sequencedPeer(backend api.PluginID) bool {
+	return backend == api.LANInstance || backend == api.BackendTailcat
+}
+
 func (req ReceiveRequest) catchupVersionedText() bool {
-	return req.Backend == api.BackendTailcat && req.Channel == "" && !req.Ephemeral && req.SendSeq != 0 &&
+	return sequencedPeer(req.Backend) && req.Channel == "" && !req.Ephemeral && req.SendSeq != 0 &&
 		req.SendIntent == wire.SendIntentAutomatic && len(req.Parts) == 1 && !req.Parts[0].File && req.Parts[0].MIME == clip.Text
 }
 

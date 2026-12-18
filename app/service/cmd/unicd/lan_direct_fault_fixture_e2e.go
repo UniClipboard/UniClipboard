@@ -106,7 +106,7 @@ func (f *lanFileFaultFixture) apply(e *engine.Engine, fault string) bool {
 	defer f.mu.Unlock()
 	switch fault {
 	case "bad-pin":
-		return e.LANDirectCorruptPinForE2E()
+		return e.LANDirectCandidatesForE2E() == 1 && e.LANDirectCorruptPinForE2E()
 	case "release-body":
 		if file := f.file.Load(); file != nil {
 			file.once.Do(func() { close(file.release) })

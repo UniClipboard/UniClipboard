@@ -82,14 +82,12 @@ const (
 // Backend is the session layer. The Engine binds it, then drives it with
 // state snapshots: the network is up exactly while the latest state is active.
 type Backend struct {
-	hedgeHandler       func(peer, conn string, msg wire.HedgeControl)                      // guarded by mu
-	lanHandler         func(peer, conn string, msg wire.LANControl)                        // guarded by mu
-	lanEndpointHandler func(peer, conn string, trustRevision uint64, msg wire.LANEndpoint) // guarded by mu
-	lanEndpointReady   func(peer, conn string)                                             // guarded by mu
-	closing            bool
-	cfg                Config
-	auth               plugin.PeerAuthority
-	recv               plugin.PeerReceiver
+	hedgeHandler func(peer, conn string, msg wire.HedgeControl) // guarded by mu
+
+	closing bool
+	cfg     Config
+	auth    plugin.PeerAuthority
+	recv    plugin.PeerReceiver
 
 	life sync.Mutex // serializes bringing the network up and down
 	// A connected callback publishes the send target before it returns.
@@ -840,8 +838,6 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 	hasHandoff := b.onHandoffOffer != nil || b.onHandoffChunk != nil
 	hasDeviceInfo := b.deviceInfoProvide != nil && b.onPeerDeviceInfo != nil
 	catchup := b.peerCatchup
-	hasLAN := b.lanHandler != nil
-	hasLANEndpoint := hasLAN && b.lanEndpointHandler != nil && b.lanEndpointReady != nil
 	b.mu.Unlock()
 	if hasRelay {
 		localCaps = append(localCaps, wire.CapRelayProfile, wire.CapRelayShared)
@@ -866,12 +862,6 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 	}
 	if hasHedge {
 		localCaps = append(localCaps, wire.CapRelayHedge)
-	}
-	if hasLAN {
-		localCaps = append(localCaps, wire.CapLanDirect)
-	}
-	if hasLANEndpoint {
-		localCaps = append(localCaps, wire.CapLANEndpoint)
 	}
 	werr := make(chan error, 1)
 	go func() {
@@ -967,9 +957,8 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 			originalImagesV2Cap: slices.Contains(h.Caps, wire.CapOriginalImages) && slices.Contains(h.Caps, wire.CapOriginalImagesV2),
 			largeFilesCap:       slices.Contains(h.Caps, wire.CapLargeFiles),
 			clipFramedCap:       slices.Contains(h.Caps, wire.CapClipFramed),
-			lanDirectCap:        hasLAN && slices.Contains(h.Caps, wire.CapLanDirect),
-			lanEndpointCap:      hasLANEndpoint && slices.Contains(h.Caps, wire.CapLANEndpoint) && slices.Contains(h.Caps, wire.CapLanDirect),
-			done:                make(chan struct{}), exited: make(chan struct{}),
+
+			done: make(chan struct{}), exited: make(chan struct{}),
 		}
 		bodyConn.LastRxNs = &s.lastRxUnixNs
 		bodyConn.LastTxNs = &s.lastTxUnixNs
@@ -1116,15 +1105,14 @@ type session struct {
 	originalImagesV2Cap bool
 	largeFilesCap       bool
 	clipFramedCap       bool
-	lanDirectCap        bool
-	lanEndpointCap      bool
-	deviceInfoWake      chan struct{}
-	deviceInfoAccepted  bool
-	link                peerLinkCache // guarded by b.mu
-	done                chan struct{}
-	exited              chan struct{} // closed when serving ended and the Engine was told
-	once                sync.Once
-	seq                 uint64 // last event sequence sent
+
+	deviceInfoWake     chan struct{}
+	deviceInfoAccepted bool
+	link               peerLinkCache // guarded by b.mu
+	done               chan struct{}
+	exited             chan struct{} // closed when serving ended and the Engine was told
+	once               sync.Once
+	seq                uint64 // last event sequence sent
 }
 
 func (s *session) isDone() bool {
@@ -1285,7 +1273,6 @@ func (b *Backend) serve(s *session) {
 	introDone := make(chan struct{})
 	go func() {
 		defer close(introDone)
-		s.notifyLANEndpointReady()
 		s.introduceLoop()
 	}()
 	ackDone := make(chan struct{})
@@ -2336,14 +2323,6 @@ func (b *Backend) recvLoop(s *session) error {
 			s.handleCatchup(raw)
 			continue
 		}
-		if wire.IsLANControlType(typ) {
-			s.handleLANDirectControl(raw)
-			continue
-		}
-		if typ == wire.LANEndpointAnnouncement {
-			s.handleLANEndpoint(raw)
-			continue
-		}
 		if typ == "clip_ack" {
 			s.handleClipAck(raw)
 			continue
@@ -2869,4 +2848,17 @@ func wait(ctx context.Context, wake <-chan struct{}, d time.Duration) bool {
 	case <-t.C:
 		return true
 	}
+}
+
+func (b *Backend) authorizedSessionLocked(peerID string) *session {
+	s := b.sessions[peerID]
+	if s == nil || s.isDone() || b.run != s.r || b.st.Runtime != "active" {
+		return nil
+	}
+	for _, peer := range b.st.Peers {
+		if peer.ID == peerID && uint64(peer.TrustRevision) == s.trustRev {
+			return s
+		}
+	}
+	return nil
 }

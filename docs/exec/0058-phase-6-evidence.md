@@ -407,7 +407,7 @@ The candidate's subsequent file median was 2.879 ms above A and 1.889 ms above B
 
 The two mixed directions with the 2.4.0 source `179a81f5792c52e0f6e12743a8c731e7f5880965` passed in 2.26 s and 1.28 s. The old daemon used an isolated database and the released session. Each direction delivered one file and one receiver commit without a negotiated LAN endpoint. The test used the current CLI for the legacy service. Only source combinations were exercised.
 
-### Remaining acceptance
+### Remaining acceptance before the local cutover
 
 | Step | MacBook disposition | Outstanding evidence |
 | --- | --- | --- |
@@ -422,3 +422,60 @@ The two mixed directions with the 2.4.0 source `179a81f5792c52e0f6e12743a8c731e7
 The MacBook resource had no attached physical phone available for these checks. A process role or simulator cannot establish the physical results. No device approval, clipboard content or production data was used.
 
 Extract `phase6-macbook.zip` and run `shasum -a 256 -c SHA256SUMS` and `python3 -B verify.py` from its root. The verifier checks the measured failures as well as successful outcomes. Use `HEAD` for replay. Each observation group carries its own inputs and build hashes where collected. Earlier groups precede lint cleanup or later test instrumentation. The current bundle supplements the earlier size and recovery record.
+
+## Local cutover
+
+The maintainer explicitly requested local cutover and removal of the assisted implementation after the MacBook follow-up. Baseline 05c21d1aa recorded one legacy offer on each simulated path. This review accepts the loss of the optional assisted LAN capability on older peers. It does not convert any trust or change the mandatory sync version. The remaining native gates still block release sign-off.
+
+| Action and forbidden effects | Level and owner | Reuse and observation |
+| --- | --- | --- |
+| Approve LAN separately on the same device, then send with Tailcat disconnected | E1 CLI testscript and service runner, local API driver, two isolated profiles | EXTEND directory, clipboard, file faults and restart. Check both approvals, one target and one commit. Reject missing authorization and inject an incorrect data certificate pin on a real approved session. Require zero body reads and no publication |
+| Send over limit with only cross-network approval. No control, manifest or body may escape | E1 CLI mixed services and local Relay | EXTEND calibrated counters through one second after failure. Reject both directions with released daemons. Check ordinary eligible delivery |
+| Keep an approved primary across a provider disconnect and refuse stale work | E1 Engine with controlled discovery and real sessions | REUSE discovery, selection, alternate, queue, receipt, manifest and recovery cases. Check source withdrawal and no duplicate commits |
+| Reopen the isolated receiver profile with the last pre-cutover daemon | E1 CLI service runner | EXTEND the cutover case. Keep the same grants, disabled LAN setting, published tree, contents and history IDs. Reject new receive operations |
+
+### Local source decision
+
+The branch now uses one independent Engine session for ordinary LAN clipboard streams and file control. The former plugin endpoint announcements, file control channel, connection-to-binding adapter and negotiated capabilities have been removed. The signed identity handshake, mandatory cross-network compatibility version and independent file protocol retain their versions. An in-memory discovery adapter is exercised with injected hints. The production plugin sends no such hints. Test-only ALPN fixtures compare the earlier one-shot and experimental handshakes and check that they cannot negotiate with each other.
+
+Only an explicit LAN approval creates a LAN grant. An existing cross-network pairing can still send eligible ordinary content. For an oversized transfer it cannot substitute for a LAN grant. Refusing that transfer on mixed versions is an intentional compatibility change. The local rollback target is the pre-cutover source `05c21d1aa4f8662e20fdcdc9b0bcdda122ef6c04`. A store build with an older database schema is outside this rollback test.
+
+### MacBook observations
+
+Use a clean checkout at the commit recorded in the local evidence bundle. Extract the bundle outside the checkout, verify its SHA-256 list and run `bash /path/to/replay.sh` from the checkout root. Use a Mac with a private LAN, Go 1.27.4, Python 3, Git and the three source revisions below. The service cases use test-only daemon builds, temporary homes, isolated inboxes and fixture clipboards. The Engine control and data runners limit outbound connections to the host and multicast DNS. All process roles use the same MacBook. They cannot establish phone behavior or physical WAN isolation.
+
+| Check | Observed local result |
+| --- | --- |
+| Two granted peers with Tailcat disconnected | Send a directory and a standalone 5 MiB plus 3 byte file. Two receipts and two receive commits. Empty directory and file hashes matched. Disabling receiver files returned `sync_disabled`. Disabling receiver LAN after a sender restart returned `lan_unreachable` without adding a file. |
+| Cross-network approval only | Reject a 65-byte input with a 64-byte cross-network limit. Both direct and simulated DERP reported zero peer bytes, zero LAN offers, zero offer bytes and zero Relay writes through one second after refusal. Ordinary P2P, Relay and the DERP fallback still delivered eligible content. The earlier 489 and 487 byte failures remain in the pre-cutover record. |
+| Released peers | Build daemons from 2.4.0 `179a81f5792c52e0f6e12743a8c731e7f5880965` and 2.5.2 `6e8d79cabbcc42341d42a7ecab176f19248ab399`. In both pairings the new sender returned `permission_denied` and the old sender returned `unsupported`. No file appeared. An ordinary message then received `remote_received` in all four directions. |
+| Receiver rollback | Stop the candidate, start the prior daemon on the same private profile without rewriting the configuration, then read status and history. Both grant IDs, states, revisions and sync flags survived. LAN stayed disconnected. The two remote history IDs and three file hashes matched. No receive operation committed in the new process. |
+| Faults and routing | A wrong certificate pin on the actual file connection prevented source reads, publication and receipt. The approved session remained connected. Discard, revocation, audit clearing, a lost first receipt, automatic text and image, direction and pause behavior passed. All seven nonempty transport policies passed in each of three availability states. |
+
+### First attempts
+
+- The initial resource snapshot lacked Git metadata. The CLI evidence collector exited with status 128. Subsequent checks used a disposable Git checkout with verified base and candidate trees. An earlier benchmark setup also tried to apply an empty patch. The restored checkout accepts empty diffs.
+- With Relay alone available, selecting a named, approved offline device yielded `no_targets` when the policy excluded cloud delivery. The first correction handled LAN alone and missed P2P plus LAN. Keep the named device in the result when both enabled paths are down. Selection still requires a current LAN grant.
+- After restoring the cross-network session the receiver had three remote rows instead of two. A scoped diagnostic found the same text twice before the next LAN send. LAN commits omitted the shared source sequence. The fix records that sequence and applies the existing logical receive claim. Only the cross-network backend can initiate a catch-up. The fixed runs kept one row per copy and protected newer local clipboard contents.
+- The first rollback assertion expected the previous process's two committed operations after restart. Operations belong to a process generation. The persistent history already had both rows. The corrected check compares exact history IDs, grants, published contents and zero new committed operations.
+- Initial checks found two dead source links, two removed test-build SDK methods, route complexity above the limit and no Node executable on the worker path. Pin the historical references to their source, keep the test-build method signatures, separate route preference and run the bilingual check with Bun and the locked slugger dependency. After the endpoint table removal, restore the older listener blob to the temporary Git object store for the documentation comparison.
+- The first strict checks on the isolated endpoint fixture reported declaration order and inconsistent receiver names. Keep fixture types before their methods and use one receiver name. The architecture review identified an A05 forwarding method on the old link. Close the owning stream directly.
+- The initial `sync.local` benchmark against pre-cutover runtime code ended with controller exit 1 on round 3. The failed receipt did not retain a more specific cause. Keep this failure open. The two later standard candidate runs completed one warm-up and three measured rounds each. Treat these as shared-host checks without a valid matched speed comparison.
+
+### Code and release checks
+
+The MacBook Pro ran Go 1.27.4 on darwin/arm64. The production `unicd` build contained `unic-lan-identity/1` and `lan_file_resume`. It contained none of `lan_direct_v1`, `lan_endpoint_v1`, `unic-lan-control/1` or `unic-lan-clip-experimental/1`. The binary scan supplements the service traffic checks.
+
+The SDK and dependency comparison used the pre-cutover commit as its base with default and `unic_e2e` builds. Format, strict lint, service and Engine builds, mobile Go binding compilation, boundary checks, the documentation checker and the English and Chinese site link checks passed. The affected receive, delivery, LAN, session, local data and wire packages passed under the race detector. The clipstream package compiled and has no separate tests. Four additional reconnect cases covered lookup timeout, sequence failure, offline clipboard protection and overlapping Relay delivery.
+
+The benchmark selector also listed general Engine and service workloads. The relevant unmatched runtime paths cover clip framing, LAN sockets, the retired Tailcat adapter and peer session code. The independent stream, session, mixed-route, file and released-peer exercises cover these directly. Unmatched documentation and test inputs have no production cost. No native memory or power result follows from the local workload.
+
+The final file suite used the nearby control and data overlays with the race detector. All 22 control cases, both directions of the five session transitions, the six-Engine case, receipt scope, selection and alternate-route checks passed. Independent process exits covered the sender, receiver, both and the damaged checkpoint with each sender role. Data faults included forward and reverse paths, wrong pins, tokens and IDs, and one or two cuts at 10, 50 and 99 percent. Invalid manifests and short writes did not publish or commit. The following valid transfers worked on the same grants.
+
+Read the local bundle's `headless` directory for the commit-bound status of the untagged service compatibility and reconnect checks. These checks use temporary profiles and a synthetic clipboard. The unexplained earlier production pairing timeout remains in the pre-cutover record. The update, migration and native UI suites are outside this change.
+
+### Remaining release work
+
+- NOT_RUN on installed Desktop with physical Android and iOS. Exercise both initiators and both transfer directions. Start with the WAN disconnected, restore it and repeat. Check approval, denied permissions, actual paste and write counts, no echo, a later local copy, suspension, foreground service and network changes.
+- NOT_RUN on physical direct, DERP and Relay paths. Capture control, manifest and body totals at the physical boundary. Include failure, interruption, multicast loss and single-direction connectivity. Check installed mixed versions and mobile storage and energy costs.
+- Preserve the earlier Mac-to-Android first-send and dual-plugin incidents, the benchmark controller failure and the production pair timeout. No public issue attachment, release rollout, decision archival or closure of the dependency issues is part of this local change.

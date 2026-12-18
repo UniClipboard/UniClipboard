@@ -52,12 +52,8 @@ func (d *Download) Cancel() {
 }
 
 // Current is checked again inside the host's commit barrier.
-func (d *Download) Current() bool { return d.transport.check(d.link) == "" }
-
-// StillTrusted rechecks the introduced binding under the publication lock.
-// A legacy transfer remains pinned to the session checked at the commit gate.
-func (d *Download) StillTrusted() bool { return d.local == nil || d.local.Authorized() }
-func (d *Download) Allowed() bool      { return d.transport.allowed(d.link, true) == "" }
+func (d *Download) Current() bool { return d.local.Authorized() }
+func (d *Download) Allowed() bool { return d.transport.allowed(d.link, true) == "" }
 
 func (d *Download) receive(ctx context.Context) {
 	inbox := d.transport.inbox(d.link, d.id)
@@ -83,13 +79,12 @@ func (d *Download) receive(ctx context.Context) {
 	}
 	defer func() { _ = ep.Close() }()
 	d.endpoint = ep
-	if d.transport.sessions != nil {
-		if !inbox.Start(d.descriptor(), d.resume) {
-			_ = d.send(ctx, declined(Rejected))
-			return
-		}
-		d.inbox = inbox
+
+	if !inbox.Start(d.descriptor(), d.resume) {
+		_ = d.send(ctx, declined(Rejected))
+		return
 	}
+	d.inbox = inbox
 	if d.send(ctx, wire.LANControl{T: wire.LANAccept, Accept: true, ReceiverAddrs: ep.Addrs(), ReceiverCertFP: ep.Fingerprint()}) != nil {
 		return
 	}
@@ -115,9 +110,6 @@ func (d *Download) descriptor() string {
 // A cancellation after publication could incorrectly license a new send.
 // Only an interrupted control stream leaves a pre-publication record open.
 func (d *Download) canReject(reason Failure) bool {
-	if d.inbox == nil {
-		return true
-	}
 	if d.publishing {
 		return false
 	}
@@ -142,10 +134,9 @@ func (d *Download) prepare(inbox Inbox) Failure {
 		return Rejected
 	}
 	dest.PeerID, dest.TotalBytes, dest.FileCount, dest.EntryCount = d.peer, d.offer.TotalBytes, d.offer.FileCount, d.offer.EntryCount
-	if d.transport.sessions != nil {
-		dest.PeerID += "/" + d.local.Binding().Scope()
-		dest.Revalidate = d.resume
-	}
+
+	dest.PeerID += "/" + d.local.Binding().Scope()
+	dest.Revalidate = d.resume
 	dest.BeforePublish = d.beforePublish
 	if err := landirect.CheckDestination(dest); err != nil {
 		if errors.Is(err, landirect.ErrDiskFull) {
@@ -168,7 +159,7 @@ func (d *Download) beforePublish() error {
 		}
 	}
 	if !d.publishing {
-		if d.inbox != nil && !d.inbox.Fence() {
+		if !d.inbox.Fence() {
 			return landirect.ErrUnreachable
 		}
 		d.publishing = true

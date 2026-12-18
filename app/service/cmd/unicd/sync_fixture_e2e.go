@@ -27,9 +27,6 @@ func syncFixtureRoutes(mux *http.ServeMux, n *host.Node) {
 			"offer_bytes": syncFixtureTransport.offerBytes.Load(),
 		})
 	})
-	mux.HandleFunc("GET /test/sync/lan-candidates", func(w http.ResponseWriter, _ *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]int{"count": n.Engine().LANDirectCandidatesForE2E()})
-	})
 	mux.HandleFunc("POST /test/sync/{operation}", func(w http.ResponseWriter, r *http.Request) {
 		if syncFixtureTransport == nil {
 			http.Error(w, "missing transport", 500)

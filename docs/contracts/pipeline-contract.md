@@ -257,7 +257,11 @@ rules. Received, local-only, and explicit content remains outside candidate
 selection.
 
 The receiver compares the offered sequence with the newest successful
-sequence from the authenticated sender. A catch-up body must match the
+sequence from the authenticated sender. A successful independent LAN receive
+records the same source sequence and view as the built-in cross-network
+route. A reconnect cannot replay text already committed through LAN.
+Only the built-in cross-network backend can supply a catch-up request ID.
+A catch-up body must match the
 requested candidate and sequence. Ordinary delivery attempts use their wire
 transfer ID and authenticated content-view identity. The logical receive
 claim also serializes eligible automatic text by source and sequence across

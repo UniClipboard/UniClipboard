@@ -23,7 +23,7 @@ func (s *Service) ServeNearby(ctx context.Context, session *devices.LANSession, 
 	}
 
 	backend := s.nearbyBackendLocked()
-	link, err := s.Nearby.Start(ctx, session, backend.lan.Transport, s.ident.DeviceID())
+	link, err := s.Nearby.Start(ctx, session, backend.Transport, s.ident.DeviceID())
 	s.rt.Unlock()
 	if err != nil {
 		return err
@@ -32,16 +32,16 @@ func (s *Service) ServeNearby(ctx context.Context, session *devices.LANSession, 
 }
 
 // An authorized but disconnected file target still has a queue and a result.
-func (s *Service) nearbyBackendLocked() *PeerBackend {
+func (s *Service) nearbyBackendLocked() *LANCoordinator {
 	if s.lanBackend == nil {
-		s.lanBackend = &PeerBackend{
+		peer := &PeerBackend{
 			s: s, id: api.LANInstance, Authority: s.authority(api.LANInstance),
 			supportsSendSequence: true,
 			scheduler:            NewScheduler[relaySharedBatch](s.rt.AdmitWorkers, &s.rt.Workers),
 		}
-		l := &LANCoordinator{PeerBackend: s.lanBackend}
-		l.Transport = lan.NewIndependent(&s.Nearby, s.ident, l, l, &s.fileSlots, l.admitWork, &s.rt.Workers)
-		s.lanBackend.lan = l
+		l := &LANCoordinator{PeerBackend: peer}
+		l.Transport = lan.New(&s.Nearby, s.ident, l, l.admitWork, &s.rt.Workers)
+		s.lanBackend = l
 	}
 	return s.lanBackend
 }
@@ -53,12 +53,31 @@ type nearbyOffer struct {
 	alternatives []Backend
 }
 
-func (s *Service) nearbySnapshot(backends []Backend) *nearbyOffer {
+func (s *Service) nearbySnapshot(backends []Backend, req DispatchRequest, settings api.SyncSettings) *nearbyOffer {
 	links := s.Nearby.Snapshot()
+	// A named request without offline Relay must report an unreachable device
+	// even when both transports are disconnected. Never infer a LAN grant.
+	if req.Origin == api.OriginExplicit && !policy.OutboundCloud(settings) {
+		for _, id := range req.DeviceIDs {
+			peer := string(id)
+			if _, ok := links[peer]; ok || policy.OutboundP2P(settings) && s.PeerConnected("", peer) {
+				continue
+			}
+			if b, rev, ok := devices.TrustedBinding(s.st, peer, api.LANInstance); ok && b.SyncEnabled {
+				if links == nil {
+					links = make(map[string]lan.Binding)
+				}
+				links[peer] = lan.Binding{ID: b.ID, Revision: rev}
+			}
+		}
+	}
 	if len(links) == 0 {
 		return nil
 	}
-	return &nearbyOffer{s.lanBackend, links, backends}
+	s.rt.Lock()
+	b := s.nearbyBackendLocked()
+	s.rt.Unlock()
+	return &nearbyOffer{b.PeerBackend, links, backends}
 }
 
 func (o *nearbyOffer) Submit(ctx context.Context, v BackendView, h DispatchReporter) (bool, *fault.Error) {

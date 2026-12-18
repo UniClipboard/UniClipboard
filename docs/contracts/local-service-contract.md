@@ -331,7 +331,7 @@ Under a persistent service it names `unic dev submission REQUEST_ID`.
 
 By default, the client gives selected paired devices a connection opportunity before a send. It polls status every 200 ms while a selected device is offline and fewer than 10 s have passed since the service generation started. For broadcast, it considers all paired devices. The same rule applies to every service generation.
 
-An explicit `--connect-timeout` uses the peer connection status before dispatch. For named targets it waits for every selected device. For broadcast it waits for at least one connected paired device when paired devices exist. A positive timeout can end the command before submission. Use `--connect-timeout 0` to submit immediately and let Engine evaluate available routes, including a cached LAN Direct candidate after Tailcat disconnects.
+An explicit `--connect-timeout` uses the peer connection status before dispatch. For named targets it waits for every selected device. For broadcast it waits for at least one connected paired device when paired devices exist. A positive timeout can end the command before submission. Use `--connect-timeout 0` to submit immediately and let Engine evaluate available routes, including an independently approved LAN session while Tailcat is disconnected.
 
 ### Session commands
 

@@ -129,7 +129,7 @@ func (t *Transport) openFile(ctx context.Context, peer string, grant Binding) (*
 	}
 	release := func() {
 		c.release()
-		primary.rt.running.Done()
+		primary.running.Done()
 	}
 	if failure := t.negotiate(ctx, primary.duplex, c); failure != "" {
 		release()

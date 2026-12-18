@@ -29,7 +29,6 @@ type ControllerHooks struct {
 	Peers interface {
 		HasPeerProcsLocked() bool
 		SupportsRuntimeGenerationLocked() bool
-		ReconcileLAN(networkChanged bool)
 		StopAllLANLocked()
 		SyncPeerStates()
 		ScheduleLANSweepLocked()
@@ -162,7 +161,6 @@ func (c *Controller) Start(ctx context.Context) error {
 		}
 		return failure
 	}
-	c.hooks.Peers.ReconcileLAN(false)
 	c.hooks.Plugins.NotifyObservers(plugin.EventAppStarted, "")
 	c.Logf(slog.LevelInfo, "engine started")
 	return nil
@@ -185,7 +183,6 @@ func (c *Controller) startRun(ctx context.Context) error {
 		c.Logf(slog.LevelWarn, "peer runtime generation unavailable")
 	}
 	c.hooks.Enrichment.Start(runCtx)
-	c.hooks.Peers.ReconcileLAN(false)
 	c.hooks.Peers.SyncPeerStates()
 	c.hooks.Relay.Reconcile()
 	return nil
@@ -372,7 +369,6 @@ func (c *Controller) NotifyNetworkChanged(ctx context.Context) error {
 	}
 	c.rt.BumpNetworkGeneration()
 	c.rt.Unlock()
-	c.hooks.Peers.ReconcileLAN(true)
 	c.hooks.Peers.SyncPeerStates()
 	return nil
 }

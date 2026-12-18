@@ -2,30 +2,13 @@ package lan
 
 import (
 	"context"
-	"sync/atomic"
 	"time"
 
 	"github.com/uniclipboard/unic/internal/landirect"
 	"github.com/uniclipboard/unic/internal/wire"
 )
 
-// FileSlots bounds transfers across all LAN coordinators of one Engine.
-// A permit includes dialing, recovery and teardown. The zero value is ready.
-type FileSlots struct {
-	incoming atomic.Bool
-	outgoing atomic.Int32
-}
-
-func (s *FileSlots) acquireUpload() bool {
-	for n := s.outgoing.Load(); n < maxOutgoing; n = s.outgoing.Load() {
-		if s.outgoing.CompareAndSwap(n, n+1) {
-			return true
-		}
-	}
-	return false
-}
-
-// Transport.mu protects these per-authority control links.
+// Transport.mu bounds one incoming and four outgoing transfers, including recovery.
 type transfers struct {
 	outgoing  map[string]*upload
 	incoming  *Download
@@ -37,20 +20,6 @@ type transfer struct {
 	transport *Transport
 	id        string
 	cancel    context.CancelFunc
-}
-
-func (f *transfers) cancel(peer string, inboundOnly bool) {
-	if in := f.incoming; in != nil && (peer == "" || in.peer == peer) {
-		in.Cancel()
-	}
-	if inboundOnly {
-		return
-	}
-	for _, out := range f.outgoing {
-		if peer == "" || out.peer == peer {
-			out.cancel()
-		}
-	}
 }
 
 func (t *Transport) newTransfer(lifetime context.Context, p link, id string) (context.Context, transfer) {
@@ -65,22 +34,6 @@ func (f *transfer) finish() {
 
 func (f *transfer) send(ctx context.Context, msg wire.LANControl) error {
 	return f.transport.send(ctx, f.link, f.id, msg)
-}
-
-// A replacement Tailcat session or LAN connection cannot resume the work.
-func (f *transfer) watch(ctx context.Context, cancel context.CancelFunc) {
-	if f.local != nil {
-		context.AfterFunc(f.local.ctx, cancel)
-		return
-	}
-	done := f.transport.LANDirectSessionDone(f.peer, f.session)
-	go func() {
-		select {
-		case <-done:
-			cancel()
-		case <-ctx.Done():
-		}
-	}()
 }
 
 // Session readers must not wait for a file operation or an answer write.
@@ -108,22 +61,22 @@ func (t *Transport) handle(p link, msg wire.LANControl) {
 func (t *Transport) offer(p link, msg wire.LANControl) {
 	now := time.Now()
 	if msg.ExpiresAtMS < now.Add(-clockSkew).UnixMilli() || msg.ExpiresAtMS > now.Add(offerTimeout+clockSkew).UnixMilli() {
-		p.close()
+		p.local.close()
 		return
 	}
 	ctx, task := t.newTransfer(context.Background(), p, msg.TransferID)
 	if ctx == nil {
-		p.close()
+		p.local.close()
 		return
 	}
 	t.mu.Lock()
-	if out := t.files.outgoing[task.id]; out != nil && out.link == p || !t.slots.incoming.CompareAndSwap(false, true) {
+	if out := t.files.outgoing[task.id]; out != nil && out.link == p || t.files.incoming != nil {
 		busy := t.files.rejecting
 		t.files.rejecting = true
 		t.mu.Unlock()
 		if busy {
 			task.finish()
-			p.close()
+			p.local.close()
 		} else {
 			go t.rejectBusy(task)
 		}
@@ -134,12 +87,11 @@ func (t *Transport) offer(p link, msg wire.LANControl) {
 	t.mu.Unlock()
 	go func() {
 		defer in.finish()
-		defer p.close()
-		in.watch(ctx, in.cancel)
+		defer p.local.close()
+		context.AfterFunc(in.local.ctx, in.cancel)
 		in.receive(ctx)
 		t.mu.Lock()
 		t.files.incoming = nil
-		t.slots.incoming.Store(false)
 		close(in.done)
 		t.mu.Unlock()
 	}()
@@ -148,7 +100,7 @@ func (t *Transport) offer(p link, msg wire.LANControl) {
 // Reject at most one concurrent offer. Keep the reader free for cancellation.
 func (t *Transport) rejectBusy(f transfer) {
 	defer f.finish()
-	defer f.close()
+	defer f.local.close()
 	if t.canReportFile(f.link) {
 		_ = f.send(context.Background(), t.fileResult(f.link, f.id, Busy))
 	}
@@ -173,17 +125,11 @@ func declined(reason Failure) wire.LANControl {
 }
 
 func (t *Transport) inbox(p link, id string) Inbox {
-	var grant Binding
-	if t.sessions != nil {
-		grant = p.local.Binding()
-	}
-	return t.File(p.peer, id, grant)
+	return t.File(p.peer, id, p.local.Binding())
 }
 
-// The bridge requires the original live session. Independent results
-// additionally require the current receive policy for that grant.
 func (t *Transport) canReportFile(p link) bool {
-	return t.check(p) == "" && (t.sessions == nil || t.peers.FilePolicy(p.peer, true) == "")
+	return t.allowed(p, true) == ""
 }
 
 func (t *Transport) fileResult(p link, id string, missing Failure) wire.LANControl {
@@ -211,11 +157,7 @@ func (t *Transport) replyFile(ctx context.Context, p link, id string) bool {
 		}
 	}
 	frame := declined(Rejected)
-	if t.sessions == nil {
-		if t.check(p) == "" {
-			frame = t.fileResult(p, id, Rejected)
-		}
-	} else if t.canReportFile(p) {
+	if t.canReportFile(p) {
 		inbox := t.inbox(p, id)
 		committed, err := inbox.Committed()
 		switch {

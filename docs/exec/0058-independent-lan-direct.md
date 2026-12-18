@@ -347,6 +347,8 @@ Compare the assisted baseline, merged phase 5 and the phase 6 candidate on the s
 
 ### 6.8 — Review and switch the deployed path
 
+The maintainer authorized the [local source cutover and rollback rehearsal](0058-phase-6-evidence.md#local-cutover). The checklist below covers installed builds and release review. Keep it open until the remaining device and network evidence is available.
+
 Keep the working path until parity is demonstrated. A merge, an isolated Engine pass or an unavailable device cannot clear a native gate. Separate the cutover decision from development approval.
 
 - [ ] **6.8.1** Link the passing phase 3–5 records and all 6.1–6.7 results. Review the supported release matrix, [0061 compatibility rules](../decisions/proposed/0061-peer-sync-compatibility-version.md), performance evidence and rollback procedure. Record explicit cutover approval. An optional negotiated feature keeps the current `sync_compat_version`. Review any mandatory baseline change separately.

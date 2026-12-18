@@ -4,6 +4,8 @@
 - Date: 2026-12-17
 - Baseline: [Accepted design of 2026-12-10](0058-tailcat-assisted-lan-direct.md). Its physical WAN and native clipboard checks remain open. The baseline describes the deployed path until replacement. Approval covers the architecture and phase 3–6 decisions below. Wire formats, public APIs, recovery limits, defaults and cutover still require contract review.
 
+The maintainer requested a local source cutover on 2026-12-18. The [cutover receipt](../../exec/0058-phase-6-evidence.md#local-cutover) records compatibility and remaining release gates. The assisted implementation below describes the baseline.
+
 ## Accepted decisions
 
 1. Engine owns LAN Direct independently of Tailcat. It must work from an empty profile without loading a peer plugin.
@@ -84,7 +86,7 @@ Make LAN Direct an Engine-owned peer transport with its own binding. Two fresh i
 At `caa295c47747`, follow a selected directory send with no built-in peer process. This is a source trace, not a runtime result.
 
 1. [Peer backend construction and dispatch](../../../engine/internal/delivery/peer_backend.go) attach `LANCoordinator` only to a built-in peer backend implementing `lan.Bridge`. Without one, `dispatchLAN` returns `CodeUnsupported`. The coordinator also reads the parent instance binding for file policy.
-2. [LAN transport construction](../../../engine/internal/transport/lan/transport.go) installs bridge callbacks and allocates candidate state under endpoint exchange. [Tailcat](../../../internal/plugins/tailcat/landirect.go) supplies ordinary clip streams as well as introductions and legacy control.
+2. [LAN transport construction](../../../engine/internal/transport/lan/transport.go) installs bridge callbacks and allocates candidate state under endpoint exchange. At that baseline Tailcat supplied ordinary clip streams, introductions and legacy control. The local cutover removed the latter two.
 3. The [current pipeline](../../architecture/pipeline.md#lan-direct) can dial after Tailcat disconnects. Restart loses the introduced pins. A fresh installation has no authenticated source for them.
 
 Adding mDNS to that cache would leave the parent process, trust and stream dependencies intact. Persisting pins would retain the bootstrap dependency and stale runtime credentials. A separate LAN identity would split device approval, ordering and receipts. Instead, reuse the Engine identity and separate discovery, authorization and transport.

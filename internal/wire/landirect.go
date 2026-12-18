@@ -12,13 +12,7 @@ import (
 	"github.com/uniclipboard/unic/engine/api/directory"
 )
 
-// LANProtocol identifies the framing agreed during the pinned TLS handshake.
-type LANProtocol string
-
 const (
-	LANControlProtocol LANProtocol = "unic-lan-control/1"
-	LANClipProtocol    LANProtocol = "unic-lan-clip-experimental/1"
-
 	LANOffer                = "lan_offer"
 	LANAccept               = "lan_accept"
 	LANDialFallback         = "lan_dial_fallback"
@@ -33,8 +27,7 @@ const (
 	MaxLANAddresses = 16
 )
 
-// LANEndpoint advertises a runtime-local LAN control listener and its TLS pin
-// on a session with CapLANEndpoint. These fields are transport secrets.
+// LANEndpoint is an optional discovery hint. Keep it private. It never grants access.
 type LANEndpoint struct {
 	T           string   `json:"t"`
 	V           int      `json:"v"`

@@ -14,17 +14,11 @@ func (e *Engine) HoldDirectoryStage(hold bool, stage string) {
 	e.sub.HoldDirectoryStage(hold, stage)
 }
 
-// LANDirectCandidatesForE2E exposes only the count of introduced devices to
-// the daemon fault fixture.
-func (e *Engine) LANDirectCandidatesForE2E() int {
-	return e.deliv.LANDirectCandidatesForE2E()
-}
+// LANDirectCandidatesForE2E counts approved LAN primaries, excluding discovery hints.
+func (e *Engine) LANDirectCandidatesForE2E() int { return len(e.deliv.Nearby.Snapshot()) }
 
-// LANDirectCorruptPinForE2E leaves an introduced address intact and replaces
-// its expected TLS pin with a different, well-formed pin.
-func (e *Engine) LANDirectCorruptPinForE2E() bool {
-	return e.deliv.LANDirectCorruptPinForE2E()
-}
+// LANDirectCorruptPinForE2E changes only the next file offer's data certificate pin.
+func (e *Engine) LANDirectCorruptPinForE2E() bool { return e.deliv.LANDirectCorruptPinForE2E() }
 
 // LANDirectHoldFileReceiptForE2E occupies the active inbound file control
 // writer after offer admission. The returned action closes that connection

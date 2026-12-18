@@ -10,8 +10,6 @@ import (
 	"net"
 	"sync"
 	"time"
-
-	"github.com/uniclipboard/unic/internal/wire"
 )
 
 const (
@@ -23,7 +21,7 @@ const (
 // ControlEndpoint owns one runtime credential and the associated LAN sockets.
 // Closing it interrupts both incoming and outgoing connections.
 type ControlEndpoint struct {
-	protocol wire.LANProtocol
+	protocol string
 	socket   *Endpoint
 	addrs    map[lanAddress]struct{}
 	expires  time.Time
@@ -34,22 +32,12 @@ type ControlEndpoint struct {
 	conns    map[*controlConn]struct{}
 }
 
-// NewControlEndpoint binds eligible private addresses for local control.
-func NewControlEndpoint() (*ControlEndpoint, error) {
-	return newControlEndpoint(wire.LANControlProtocol)
-}
-
-// NewClipEndpoint isolates experimental bidirectional sessions from released
-// control peers. Certificate verification requires an exact ALPN match.
-func NewClipEndpoint() (*ControlEndpoint, error) {
-	return newControlEndpoint(wire.LANClipProtocol)
-}
-
-func newControlEndpoint(protocol wire.LANProtocol) (*ControlEndpoint, error) {
+// NewControlEndpoint binds eligible private addresses for exactly one ALPN.
+func NewControlEndpoint(protocol string) (*ControlEndpoint, error) {
 	return controlOn(protocol, localLANAddresses())
 }
 
-func controlOn(protocol wire.LANProtocol, addrs []lanAddress) (*ControlEndpoint, error) {
+func controlOn(protocol string, addrs []lanAddress) (*ControlEndpoint, error) {
 	now := time.Now().Truncate(time.Second)
 	socket, err := newEndpoint(addrs, now)
 	if err != nil {
@@ -77,9 +65,6 @@ func (e *ControlEndpoint) expire() {
 	}
 }
 
-// Protocol returns the ALPN required on every socket of this endpoint.
-func (e *ControlEndpoint) Protocol() wire.LANProtocol { return e.protocol }
-
 // Addrs returns the literal control listener addresses for the authorized exchange.
 func (e *ControlEndpoint) Addrs() []string { return e.socket.Addrs() }
 
@@ -106,7 +91,7 @@ func lanAddressSet(addrs []lanAddress) map[lanAddress]struct{} {
 // socket until it returns. The endpoint closes the socket on return.
 func (e *ControlEndpoint) Serve(authorized func(pin string) bool, accept func(conn net.Conn, pin string)) {
 	e.serving.Do(func() {
-		config := e.socket.tlsConfig(string(e.protocol), true, func(sum [sha256.Size]byte) bool {
+		config := e.socket.tlsConfig(e.protocol, true, func(sum [sha256.Size]byte) bool {
 			return authorized(base64.RawURLEncoding.EncodeToString(sum[:]))
 		})
 		for _, listener := range e.socket.listeners {
@@ -145,7 +130,7 @@ func (e *ControlEndpoint) accept(conn *controlConn, authorized func(string) bool
 // Dial returns a control connection after the expected peer certifies its key
 // and accepts the local certificate. The caller closes the connection.
 func (e *ControlEndpoint) Dial(ctx context.Context, addrs []string, pin string) (net.Conn, string) {
-	return e.dial(ctx, addrs, e.socket.pinnedTLSConfig(pin, string(e.protocol), false))
+	return e.dial(ctx, addrs, e.socket.pinnedTLSConfig(pin, e.protocol, false))
 }
 
 func (e *ControlEndpoint) dial(ctx context.Context, addrs []string, config *tls.Config) (net.Conn, string) {

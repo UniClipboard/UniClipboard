@@ -377,7 +377,8 @@ func (s *Service) claimReceive(t *receiveTicket, req ReceiveRequest) (receiveRes
 	}
 	t.claim.key = store.DedupKey{Source: source, Transfer: req.Transfer, View: req.View}
 	t.catchupText = req.catchupVersionedText()
-	if !t.catchupText && req.CatchupID != "" {
+	// Receipt deduplication spans peer paths. Only the requesting backend owns a catch-up.
+	if req.CatchupID != "" && (!t.catchupText || req.Backend != api.BackendTailcat) {
 		return receiveRejected, "rejected", api.CodeInvalidArgument
 	}
 

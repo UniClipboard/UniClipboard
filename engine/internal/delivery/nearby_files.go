@@ -2,7 +2,6 @@ package delivery
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"github.com/uniclipboard/unic/engine/api"
@@ -39,49 +38,10 @@ func (s *Service) HasLANRecipient(selected []api.DeviceID) bool {
 	return false
 }
 
-// A file target belongs to one authority. A failed proof or an offline
-// independent grant cannot make a second provider eligible.
-func (s *Service) fileTargets(d *Dispatch, backends []Backend) (direct, assisted []*peerTarget) {
-	var legacy *PeerBackend
-	for _, backend := range backends {
-		if b, ok := backend.(*PeerBackend); ok && b.lan != nil {
-			legacy = b
-			break
-		}
-	}
-	for _, device := range d.req.DeviceIDs {
-		peer := string(device)
-		b := legacy
-		if d.req.BackendIDs == nil {
-			_, err := s.st.InstanceBinding(peer, api.LANInstance)
-			if !errors.Is(err, store.ErrBindingNotFound) || legacy == nil || d.setup[peer].Denied {
-				s.rt.Lock()
-				b = s.nearbyBackendLocked()
-				s.rt.Unlock()
-			}
-		}
-		if b == nil {
-			continue
-		}
-		binding, revision, ok := b.TrustedBinding(peer)
-		var grant lan.Binding
-		if ok && !d.setup[peer].Denied {
-			grant = lan.Binding{ID: binding.ID, Revision: revision}
-		}
-		target := &peerTarget{b: b, nearby: grant, key: Target{Backend: b.id, Kind: api.TargetDevice, ID: peer}}
-		if b == legacy {
-			assisted = append(assisted, target)
-		} else {
-			direct = append(direct, target)
-		}
-	}
-	return direct, assisted
-}
-
-func (s *Service) dispatchLAN(ctx context.Context, d *Dispatch, backends []Backend) PreparedDispatch {
-	direct, assisted := s.fileTargets(d, backends)
-	if len(direct)+len(assisted) == 0 {
-		return PreparedDispatch{Disposition: api.SyncFailed, SyncError: fault.New(api.CodeUnsupported, "no LAN Direct backend is available")}
+// A plugin filter never grants access to the host-owned LAN transport.
+func (s *Service) dispatchLAN(ctx context.Context, d *Dispatch) PreparedDispatch {
+	if d.req.BackendIDs != nil || len(d.req.DeviceIDs) == 0 {
+		return PreparedDispatch{Disposition: api.SyncFailed, SyncError: fault.New(api.CodeUnsupported, "LAN Direct requires an independent device selection")}
 	}
 	catalog, err := PlanLANFiles(ctx, d.content)
 	if err != nil {
@@ -99,27 +59,30 @@ func (s *Service) dispatchLAN(ctx context.Context, d *Dispatch, backends []Backe
 	if d.staged {
 		view.WorkContext = ctx
 	}
-	var results []operations.BackendSubmissionResult
-	// Register the entire selection before the submission can be published.
-	for _, group := range [][]*peerTarget{direct, assisted} {
-		if len(group) == 0 {
-			continue
+	s.rt.Lock()
+	b := s.nearbyBackendLocked()
+	s.rt.Unlock()
+	targets := make([]*peerTarget, 0, len(d.req.DeviceIDs))
+	for _, device := range d.req.DeviceIDs {
+		peer := string(device)
+		// Keep a denied target visible without letting a later approval revive it.
+		var grant lan.Binding
+		if !d.setup[peer].Denied {
+			grant, _ = b.Trusted(peer)
 		}
-		b := group[0].b
-		for _, target := range group {
-			target.view, target.files, target.fileHistory = view, catalog, d.req.HistoryID
-			target.view.ID = wire.NewID()
+		target := &peerTarget{
+			b: b.PeerBackend, nearby: grant, key: Target{Backend: api.LANInstance, Kind: api.TargetDevice, ID: peer},
+			view: view, files: catalog, fileHistory: d.req.HistoryID,
 		}
-		queued, failure := d.offer(func(h DispatchReporter) (bool, *fault.Error) {
-			return b.queueTargets(view, h, nil, group)
-		})
-		res := operations.BackendSubmissionResult{BackendID: b.id, Disposition: api.BackendFailed, Error: failure}
-		if queued {
-			res.Disposition = api.BackendQueued
-		}
-		results = append(results, res)
+		target.view.ID = wire.NewID()
+		targets = append(targets, target)
 	}
-	return s.finishPrepared(d, results)
+	queued, failure := d.offer(func(h DispatchReporter) (bool, *fault.Error) { return b.queueTargets(view, h, nil, targets) })
+	result := operations.BackendSubmissionResult{BackendID: api.LANInstance, Disposition: api.BackendFailed, Error: failure}
+	if queued {
+		result.Disposition = api.BackendQueued
+	}
+	return s.finishPrepared(d, []operations.BackendSubmissionResult{result})
 }
 
 func (d *peerTarget) sendFiles(ctx context.Context) (Fact, error) {
@@ -127,12 +90,12 @@ func (d *peerTarget) sendFiles(ctx context.Context) (Fact, error) {
 	d.h.Report(d.key, Update{Route: fact.Route})
 	d.log.Route(ctx, string(fact.Route), "local")
 	d.attempt = time.Now()
-	b, peer := d.b, d.key.ID
-	grant, ok := b.lan.Trusted(peer)
+	b, peer := d.b.s.lanBackend, d.key.ID
+	grant, ok := b.Trusted(peer)
 	if !ok || grant != d.nearby {
 		return fact, lan.Reason(lan.Rejected)
 	}
-	if b.id == api.LANInstance && b.s.Nearby.Current(peer, grant) == nil && d.view.setup[peer].Deadline.IsZero() {
+	if b.s.Nearby.Current(peer, grant) == nil && d.view.setup[peer].Deadline.IsZero() {
 		setup := b.s.Nearby.Join(ctx, []api.DeviceID{api.DeviceID(peer)}, "", landirect.DialTimeout)
 		if setup[peer].Denied {
 			return fact, fault.New(api.CodePermissionDenied, "LAN setup denied")
@@ -150,7 +113,7 @@ func (d *peerTarget) sendFiles(ctx context.Context) (Fact, error) {
 func (d *peerTarget) transferFiles(ctx context.Context) *fault.Error {
 	st := d.b.s.st
 	peer, row := d.key.ID, string(d.fileHistory)
-	remember := d.b.id == api.LANInstance && row != ""
+	remember := row != ""
 	id := d.view.ID
 	var lookup bool
 	if remember {
@@ -160,7 +123,7 @@ func (d *peerTarget) transferFiles(ctx context.Context) *fault.Error {
 			return err
 		}
 	}
-	reason := d.b.lan.Transport.SendFiles(ctx, peer, d.nearby, id, d.files, lookup, func(n int64) {
+	reason := d.b.s.lanBackend.Transport.SendFiles(ctx, peer, d.nearby, id, d.files, lookup, func(n int64) {
 		d.h.Report(d.key, Update{Progress: &api.TransferProgress{BytesSent: n, TotalBytes: d.files.Total, PartCount: d.files.Files}})
 	})
 	if remember && (reason == "" || !lookup && reason != lan.Unconfirmed && reason != lan.Interrupted) {

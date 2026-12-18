@@ -101,7 +101,7 @@ func (s *Sessions) Start(ctx context.Context, session approvedSession, receiver 
 	}
 	if old := s.active[link.Peer()]; old != nil {
 		switch {
-		case old.Binding() != link.Binding() || old.generation.ctx.Err() != nil || old.mux.IsClosed():
+		case old.Binding() != link.Binding() || old.ctx.Err() != nil || old.mux.IsClosed():
 			old.Cancel()
 		case old.precedes(link):
 			s.retire(link)
@@ -150,10 +150,10 @@ func (a *Approved) precedes(b *Approved) bool {
 // Fence new streams under the same lock used by attach. Already admitted
 // streams keep their credentials and remain subject to immediate revocation.
 func (s *Sessions) retire(link *Approved) {
-	r := link.rt
+	r := link.duplex
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.listener = nil
+	r.retired = true
 	if len(r.conns) == 0 {
 		link.Cancel()
 		return

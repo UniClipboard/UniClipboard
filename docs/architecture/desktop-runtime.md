@@ -818,7 +818,7 @@ Desktop expands All Devices to its paired device list, including offline devices
 The service uses Engine `SendHistory` for submissions with both a history ID and a device selection.
 The transfer updates delivery status on the original item and does not create a new history item or rerun its processors.
 Directory references are prepared for the transfer. Stored snapshots are sent from their retained content.
-When a user copies a file that exceeds the cross-network file limit, the file stays in history. The user can choose Send To from the history entry's context menu and select a paired device. Engine selects LAN Direct when available.
+When a user copies a file that exceeds the cross-network file limit, the file stays in history. The user can choose Send To from the history entry's context menu and select a paired device. Engine requires a separate LAN Direct approval for that device. A cross-network pairing alone cannot send this file.
 
 Retry shows activity in the button the user presses. It preserves the position of the button and the other delivery rows.
 When the service reports the retry operation, the existing delivery card shows progress on the matching target row and preserves delivered receipts of other targets.

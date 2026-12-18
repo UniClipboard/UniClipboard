@@ -25,7 +25,7 @@ type upload struct {
 // SendFiles runs synchronously in the device queue. Keep the slot through
 // control teardown so a later job cannot race the previous transfer.
 func (t *Transport) SendFiles(lifetime context.Context, peer string, grant Binding, id string, catalog *Catalog, lookup bool, report func(int64)) Failure {
-	if reason := t.peers.FilePolicy(peer, false); reason != "" {
+	if reason := t.FilePolicy(peer, false); reason != "" {
 		return reason
 	}
 	ctx, task := t.newTransfer(lifetime, link{peer: peer}, id)
@@ -34,7 +34,7 @@ func (t *Transport) SendFiles(lifetime context.Context, peer string, grant Bindi
 	}
 	defer task.finish()
 	t.mu.Lock()
-	if t.files.outgoing[id] != nil || !t.slots.acquireUpload() {
+	if t.files.outgoing[id] != nil || len(t.files.outgoing) >= maxOutgoing {
 		t.mu.Unlock()
 		return Busy
 	}
@@ -44,41 +44,17 @@ func (t *Transport) SendFiles(lifetime context.Context, peer string, grant Bindi
 	defer func() {
 		t.mu.Lock()
 		delete(t.files.outgoing, id)
-		t.slots.outgoing.Add(-1)
 		t.mu.Unlock()
 	}()
 	if ctx.Err() != nil {
 		return Interrupted
 	}
-	if t.sessions != nil {
-		return u.independent(ctx, catalog, lookup)
-	}
-	return u.assisted(ctx, catalog)
-}
-
-// Keep the released bridge's session selection and receipt lookup isolated.
-func (u *upload) assisted(ctx context.Context, catalog *Catalog) Failure {
-	t := u.transport
-	p := link{peer: u.peer}
-	p.local, _ = t.Dial(ctx, u.peer)
-	if p.local == nil {
-		p.session, _ = t.LANDirectSession(p.peer)
-	} else {
-		defer p.local.release()
-	}
-	reason := u.exchange(ctx, p, catalog)
-	if p.local != nil && ctx.Err() == nil && (reason == Unreachable || reason == Interrupted && p.local.ctx.Err() != nil) {
-		if t.confirm(ctx, u.peer, u.id, nil) {
-			return ""
-		}
-		return Unreachable
-	}
-	return reason
+	return u.transferFile(ctx, catalog, lookup)
 }
 
 // A failed stream before transmission cannot have published anything.
 // Once a write was attempted, only the receiver can resolve its outcome.
-func (u *upload) independent(ctx context.Context, catalog *Catalog, lookup bool) Failure {
+func (u *upload) transferFile(ctx context.Context, catalog *Catalog, lookup bool) Failure {
 	if lookup {
 		return u.lookup(ctx, catalog, true)
 	}
@@ -158,17 +134,14 @@ func (u *upload) exchange(ctx context.Context, p link, catalog *Catalog) Failure
 	// The parent remains usable for a receipt query after loss of this link.
 	transferCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	u.watch(transferCtx, cancel)
-	if p.local != nil {
-		readDone := make(chan struct{})
-		go func() {
-			defer close(readDone)
-			defer p.local.close()
-			t.readFrames(p.local, u.id)
-		}()
-		defer func() { p.local.close(); <-readDone }()
-	}
-
+	context.AfterFunc(p.local.ctx, cancel)
+	readDone := make(chan struct{})
+	go func() {
+		defer close(readDone)
+		defer p.local.close()
+		t.readFrames(p.local, u.id)
+	}()
+	defer func() { p.local.close(); <-readDone }()
 	return u.offer(transferCtx, catalog)
 }
 
@@ -234,8 +207,8 @@ func (u *upload) offer(ctx context.Context, c *Catalog) Failure {
 	}
 	frame := wire.LANControl{T: wire.LANOffer, RootName: c.root, IsDir: c.isDir, FileCount: c.Files, EntryCount: len(c.entries), TotalBytes: c.Total,
 		ChunkSize: wire.LANChunkSize, SmallFileThreshold: wire.LANChunkSize, SenderAddrs: ep.Addrs(),
-		SenderCertFP: ep.Fingerprint(), SessionToken: token, ExpiresAtMS: time.Now().Add(offerTimeout).UnixMilli()}
-	if ctx.Err() != nil || u.local != nil && !u.local.Authorized() {
+		SenderCertFP: u.transport.pin.fingerprint(ep), SessionToken: token, ExpiresAtMS: time.Now().Add(offerTimeout).UnixMilli()}
+	if ctx.Err() != nil || !u.local.Authorized() {
 		return Unreachable
 	}
 	u.offered = true

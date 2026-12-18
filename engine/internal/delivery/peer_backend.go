@@ -42,14 +42,15 @@ type PeerInbound interface {
 	HedgeResult(peer, id, view string) string
 	OpenLANClip(ctx context.Context, b devices.ReceiveSource, c *lan.Conn, clip rpc.Clip) (rpc.ReceiveGrant, error)
 	LANClipReceived(peer, transfer, view string) bool
-	LANFile(id api.PluginID, policyLocked func(string, bool) lan.Failure, peer, transfer string, grant lan.Binding) lan.Inbox
+	LANFile(policyLocked func(string, bool) lan.Failure, peer, transfer string, grant lan.Binding) lan.Inbox
 	OnRelayHandoffOffer(peerID string, offer plugin.RelayHandoffOffer) plugin.RelayHandoffAck
 	OnRelayHandoffChunk(peerID, transferID string, index int, ciphertext []byte, duration time.Duration) plugin.RelayChunkAck
 	CatchupBaseline() operations.CatchupClipboard
 	RememberCatchup(peer api.DeviceID, candidateID string, sourceSeq uint64, baseline operations.CatchupClipboard, traceID string, expiresAt time.Time)
 }
 
-// PeerBackend is an out-of-process peer_sessions sync backend driven by Delivery.
+// PeerBackend shares device scheduling and authority between peer delivery paths.
+// Only plugin-backed paths have a plugin connection.
 type PeerBackend struct {
 	controls       Controls
 	s              *Service
@@ -57,8 +58,8 @@ type PeerBackend struct {
 	id             api.PluginID
 	pb             plugin.PeerBackend
 	bindingID      string
-	lan            *LANCoordinator
 
+	sessionEvidence           func(string, string) (string, string)
 	originalImages            bool // Only the trusted built-in transport can negotiate these formats.
 	supportsRuntimeGeneration bool
 	supportsSendSequence      bool
@@ -81,7 +82,6 @@ func (b *PeerBackend) ID() api.PluginID                { return b.id }
 func (b *PeerBackend) ImplementationID() string        { return b.implementation }
 func (b *PeerBackend) Kind() api.TransportKind         { return api.TransportPeerSessions }
 func (b *PeerBackend) PeerPlugin() plugin.PeerBackend  { return b.pb }
-func (b *PeerBackend) LAN() *LANCoordinator            { return b.lan }
 func (b *PeerBackend) SupportsRuntimeGeneration() bool { return b.supportsRuntimeGeneration }
 func (b *PeerBackend) SupportsSendSequence() bool      { return b.supportsSendSequence }
 
@@ -120,10 +120,8 @@ func (b *PeerBackend) SendSessionPath(peerID, connID string) string {
 }
 
 func (b *PeerBackend) sendSessionEvidence(peerID, connID string) (string, string) {
-	if paths, ok := b.pb.(interface {
-		SendSessionEvidence(string, string) (string, string)
-	}); ok {
-		return paths.SendSessionEvidence(peerID, connID)
+	if b.sessionEvidence != nil {
+		return b.sessionEvidence(peerID, connID)
 	}
 	if paths, ok := b.pb.(interface{ SendSessionPath(string, string) string }); ok {
 		return paths.SendSessionPath(peerID, connID), ""
@@ -442,13 +440,18 @@ func (s *Service) ChannelBackendInfo(id api.PluginID) (bool, bool, plugin.Channe
 }
 
 // ConnectPeerPlugin wraps an initialized PeerBackend plugin with Delivery's
-// authority, scheduler, Relay callbacks, device info, catch-up, and LAN Direct.
+// authority, scheduler, Relay callbacks, device info, and catch-up.
 func (s *Service) ConnectPeerPlugin(id api.PluginID, implID string, builtin bool, raw plugin.Plugin, peerAware plugin.PeerBackend) *PeerBackend {
 	pp := &PeerBackend{
 		s: s, id: id, implementation: implID, pb: peerAware, bindingID: ids.Hex(32),
 		originalImages: builtin && id == api.BackendTailcat,
 		Authority:      s.authority(id),
 		scheduler:      NewScheduler[relaySharedBatch](s.rt.AdmitWorkers, &s.rt.Workers),
+	}
+	if p, ok := peerAware.(interface {
+		SendSessionEvidence(string, string) (string, string)
+	}); ok {
+		pp.sessionEvidence = p.SendSessionEvidence
 	}
 	if generations, ok := raw.(interface{ SupportsPeerRuntimeGeneration() bool }); ok && builtin {
 		pp.supportsRuntimeGeneration = generations.SupportsPeerRuntimeGeneration()
@@ -487,9 +490,6 @@ func (s *Service) ConnectPeerPlugin(id api.PluginID, implID string, builtin bool
 			CanQuery: pp.canQueryCatchup, Offer: pp.offerCatchup, Request: pp.requestCatchup,
 			Resend: pp.resendCatchup, Report: s.reportCatchupLookup,
 		})
-	}
-	if bridge, ok := raw.(lan.Bridge); ok && builtin {
-		pp.lan = newLANCoordinator(pp, bridge)
 	}
 	return pp
 }
@@ -530,17 +530,11 @@ func (s *Service) connectPluginRelay(raw plugin.Plugin, builtin bool, pp *PeerBa
 	}
 }
 
-// ---- LAN Direct coordinator & Service controls ----
+// LANCoordinator belongs to the Engine. Plugin backends never own LAN sessions.
 
 type LANCoordinator struct {
 	*PeerBackend
 	Transport *lan.Transport
-}
-
-func newLANCoordinator(b *PeerBackend, bridge lan.Bridge) *LANCoordinator {
-	l := &LANCoordinator{PeerBackend: b}
-	l.Transport = lan.New(bridge, l, l, &b.s.fileSlots, l.admitWork, &b.s.rt.Workers)
-	return l
 }
 
 func (l *LANCoordinator) admitWork(lifetime context.Context) (context.Context, context.CancelFunc) {
@@ -611,42 +605,7 @@ func (s *Service) lanEnabledLocked() bool {
 	return s.rt.Phase() == api.LifecycleRunning && s.rt.NetworkUp() && settings.Enabled && policy.LanListenerEnabled(settings)
 }
 
-func (s *Service) eachLAN(procs []*PeerBackend, fn func(*PeerBackend)) {
-	for _, b := range procs {
-		if b.lan != nil {
-			fn(b)
-		}
-	}
-}
-
-func (s *Service) ReconcileLAN(networkChanged bool) {
-	s.rt.Lock()
-	defer s.rt.Unlock()
-	enabled := s.lanEnabledLocked()
-	s.eachLAN(s.PeerProcs(), func(b *PeerBackend) { b.lan.Transport.Reconcile(enabled, networkChanged) })
-}
-
-func (s *Service) StopLANBinding(backend, peer string, inboundOnly, revoked bool) {
-	if backend == api.LANInstance {
-		s.Nearby.Stop(peer)
-		return
-	}
-	s.eachLAN(s.PeerProcs(), func(b *PeerBackend) {
-		if string(b.id) == backend {
-			b.lan.Transport.StopPeer(peer, inboundOnly, revoked)
-		}
-	})
-}
-
-func (s *Service) StopLANPeer(deviceID string) {
-	s.Nearby.Stop(deviceID)
-	s.eachLAN(s.PeerProcs(), func(b *PeerBackend) { b.lan.Transport.StopPeer(deviceID, false, true) })
-}
-
-func (s *Service) StopAllLANLocked() {
-	s.Nearby.Stop("")
-	s.eachLAN(s.PeerProcs(), func(b *PeerBackend) { b.lan.Transport.Stop(false) })
-}
+func (s *Service) StopAllLANLocked() { s.Nearby.Stop("") }
 
 func (s *Service) StopLANOnPolicyChangeLocked(lanDisabled bool) {
 	if lanDisabled {
@@ -654,37 +613,6 @@ func (s *Service) StopLANOnPolicyChangeLocked(lanDisabled bool) {
 	} else if !s.pol.BackendPolicyLocked(api.LANInstance).Files {
 		s.Nearby.StopFiles()
 	}
-	s.eachLAN(s.PeerProcs(), func(b *PeerBackend) {
-		if lanDisabled || !s.pol.BackendPolicyLocked(b.id).Files {
-			b.lan.Transport.Stop(!lanDisabled)
-		}
-	})
-}
-
-func (s *Service) RefreshLANDirect(b store.Binding) {
-	for _, backend := range s.PeerProcs() {
-		if backend.lan == nil || string(backend.id) != b.InstanceID {
-			continue
-		}
-		if conn, ok := backend.lan.Transport.LANDirectSession(b.DeviceID); ok {
-			backend.lan.Transport.Announce(nil, b.DeviceID, conn)
-		}
-	}
-}
-
-func (l *LANCoordinator) Sessions() map[string]string {
-	sessions := make(map[string]string)
-	for _, s := range l.LiveTargets() {
-		sessions[s.Peer] = s.Connection
-	}
-	return sessions
-}
-
-func (l *LANCoordinator) Introduction(peer, session string, revision uint64) string {
-	if s, _ := l.Snapshot(session); s.Connection != "" && s.Peer == peer && s.Trust == revision {
-		return s.Binding
-	}
-	return ""
 }
 
 func (l *LANCoordinator) Trusted(peer string) (lan.Binding, bool) {
@@ -725,17 +653,10 @@ func (b *PeerBackend) ClipReceived(peer, transfer, view string) bool {
 }
 
 func (l *LANCoordinator) File(peer, transfer string, grant lan.Binding) lan.Inbox {
-	return l.s.inbound.LANFile(l.id, l.FilePolicyLocked, peer, transfer, grant)
+	return l.s.inbound.LANFile(l.FilePolicyLocked, peer, transfer, grant)
 }
 
-type localClip interface {
-	Peer() string
-	Binding() lan.Binding
-	Authorized() bool
-	SendClip(context.Context, rpc.Send, plugin.SendSource, func() bool) (rpc.SendResult, error)
-}
-
-func (d *peerTarget) sendClip(ctx context.Context, c localClip) (Fact, error) {
+func (d *peerTarget) sendClip(ctx context.Context, c *lan.Approved) (Fact, error) {
 	d.h.Report(d.key, Update{Route: api.RouteLANDirect})
 	d.log.Route(ctx, string(api.RouteLANDirect), "local")
 	d.attempt = time.Now()

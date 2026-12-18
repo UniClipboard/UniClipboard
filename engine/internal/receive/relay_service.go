@@ -509,7 +509,7 @@ func (s *Service) installRelay(ctx context.Context, asm *relayAssembly, plainRea
 			recvParts[i].MIME = p.Name
 		}
 	}
-	if err := s.checkClipLimits(recvParts); err != nil {
+	if err := s.checkClipLimits(recvParts, api.RouteRelay); err != nil {
 		return s.discardRelayAssembly(asm)
 	}
 	if _, ok := s.authorizedPeerBackend(env.SenderID); !ok {

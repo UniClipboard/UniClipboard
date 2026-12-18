@@ -88,7 +88,7 @@ func (s *Service) openReceive(ctx context.Context, b devices.ReceiveSource, peer
 		}
 		parts[i] = ReceivePart{File: p.Kind == "file", MIME: p.MIME, Size: int64(p.Size)}
 	}
-	if err := s.checkClipLimits(parts); err != nil {
+	if err := s.checkClipLimits(parts, route); err != nil {
 		kind := receivePartsKind(parts)
 		outcome, code := observability.ReceiveFailureOutcome(err)
 		if outcome == "failed" {

@@ -2,9 +2,13 @@ package lan
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 
 	"github.com/uniclipboard/unic/internal/landirect"
 	"github.com/uniclipboard/unic/internal/wire"
@@ -14,6 +18,9 @@ import (
 // verified roots may return an empty failure from Receive.
 type Inbox interface {
 	Committed() (bool, error)
+	Start(descriptor string, resume bool) bool
+	Resumable() bool
+	Fence() bool
 	Destination() (landirect.Destination, Failure)
 	Rejected(*Download, Failure)
 	Receive(context.Context, *Download) Failure
@@ -22,10 +29,13 @@ type Inbox interface {
 // Download owns a single accepted file offer and its data endpoint.
 type Download struct {
 	transfer
-	offer    wire.LANControl
-	done     chan struct{}
-	endpoint *landirect.Endpoint
-	dest     landirect.Destination
+	offer      wire.LANControl
+	done       chan struct{}
+	endpoint   *landirect.Endpoint
+	dest       landirect.Destination
+	inbox      Inbox
+	publishing bool
+	discarded  atomic.Bool
 }
 
 func (d *Download) Kind() string {
@@ -36,21 +46,20 @@ func (d *Download) Kind() string {
 }
 func (d *Download) TotalBytes() int64 { return d.offer.TotalBytes }
 func (d *Download) FileCount() int    { return d.offer.FileCount }
-func (d *Download) Cancel()           { d.cancel() }
+func (d *Download) Cancel() {
+	d.discarded.Store(true)
+	d.cancel()
+}
 
 // Current is checked again inside the host's commit barrier.
-func (d *Download) Current() bool { return d.transport.check(d.link) == "" }
-
-// StillTrusted rechecks the introduced binding under the publication lock.
-// A legacy transfer remains pinned to the session checked at the commit gate.
-func (d *Download) StillTrusted() bool { return d.local == nil || d.local.Authorized() }
-func (d *Download) Allowed() bool      { return d.transport.allowed(d.link, true) == "" }
+func (d *Download) Current() bool { return d.local.Authorized() }
+func (d *Download) Allowed() bool { return d.transport.allowed(d.link, true) == "" }
 
 func (d *Download) receive(ctx context.Context) {
-	inbox := d.transport.receiver.File(d.peer, d.id)
+	inbox := d.transport.inbox(d.link, d.id)
 	if committed, err := inbox.Committed(); err != nil || committed {
 		reply := declined(Rejected)
-		if committed && d.Current() {
+		if committed && d.transport.canReportFile(d.link) {
 			reply = complete()
 		}
 		_ = d.send(ctx, reply)
@@ -70,14 +79,44 @@ func (d *Download) receive(ctx context.Context) {
 	}
 	defer func() { _ = ep.Close() }()
 	d.endpoint = ep
+
+	if !inbox.Start(d.descriptor(), d.resume) {
+		_ = d.send(ctx, declined(Rejected))
+		return
+	}
+	d.inbox = inbox
 	if d.send(ctx, wire.LANControl{T: wire.LANAccept, Accept: true, ReceiverAddrs: ep.Addrs(), ReceiverCertFP: ep.Fingerprint()}) != nil {
 		return
 	}
 	if reason := inbox.Receive(ctx, d); reason != "" {
+		if !d.canReject(reason) {
+			return
+		}
 		_ = d.send(context.WithoutCancel(ctx), wire.LANControl{T: wire.LANCancel, Reason: string(reason)})
 		return
 	}
 	_ = d.send(ctx, complete())
+}
+
+// Bind restart admission to the selected inbox and public offer fields.
+// No private path or filename is kept in the recovery table.
+func (d *Download) descriptor() string {
+	f := d.offer
+	hash := sha256.New()
+	_, _ = fmt.Fprintf(hash, "%s\x00%s\x00%t/%d/%d/%d", d.dest.Dir, f.RootName, f.IsDir, f.FileCount, f.EntryCount, f.TotalBytes)
+	return hex.EncodeToString(hash.Sum(nil))
+}
+
+// A cancellation after publication could incorrectly license a new send.
+// Only an interrupted control stream leaves a pre-publication record open.
+func (d *Download) canReject(reason Failure) bool {
+	if d.publishing {
+		return false
+	}
+	if d.discarded.Load() || d.local.ctx.Err() == nil || reason == SourceChanged || reason == DiskFull {
+		return d.inbox.Fence()
+	}
+	return false
 }
 
 func (d *Download) prepare(inbox Inbox) Failure {
@@ -95,6 +134,9 @@ func (d *Download) prepare(inbox Inbox) Failure {
 		return Rejected
 	}
 	dest.PeerID, dest.TotalBytes, dest.FileCount, dest.EntryCount = d.peer, d.offer.TotalBytes, d.offer.FileCount, d.offer.EntryCount
+
+	dest.PeerID += "/" + d.local.Binding().Scope()
+	dest.Revalidate = d.resume
 	dest.BeforePublish = d.beforePublish
 	if err := landirect.CheckDestination(dest); err != nil {
 		if errors.Is(err, landirect.ErrDiskFull) {
@@ -107,7 +149,7 @@ func (d *Download) prepare(inbox Inbox) Failure {
 }
 
 func (d *Download) beforePublish() error {
-	if !d.Allowed() {
+	if d.discarded.Load() || !d.Allowed() {
 		return landirect.ErrUnreachable
 	}
 	if d.dest.Identity != nil {
@@ -115,6 +157,12 @@ func (d *Download) beforePublish() error {
 		if err != nil || !os.SameFile(d.dest.Identity, current) {
 			return landirect.ErrUnavailable
 		}
+	}
+	if !d.publishing {
+		if !d.inbox.Fence() {
+			return landirect.ErrUnreachable
+		}
+		d.publishing = true
 	}
 	return nil
 }
@@ -147,7 +195,7 @@ func (d *Download) Pull(ctx context.Context, progress func(int64)) ([]landirect.
 		}
 		roots, err = landirect.Pull(ctx, client, d.id, d.offer.SessionToken, d.dest, progress)
 		_ = client.Close()
-		if ctx.Err() != nil || !errors.Is(err, landirect.ErrUnavailable) {
+		if ctx.Err() != nil || d.publishing || !errors.Is(err, landirect.ErrUnavailable) {
 			break
 		}
 	}

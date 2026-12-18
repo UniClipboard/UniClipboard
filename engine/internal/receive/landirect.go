@@ -30,18 +30,18 @@ func (s *Service) LANClipReceived(peer, transfer, view string) bool {
 }
 
 // LANFile implements delivery.PeerInbound.
-func (s *Service) LANFile(id api.PluginID, policyLocked func(string, bool) lan.Failure, peer, transfer string) lan.Inbox {
+func (s *Service) LANFile(policyLocked func(string, bool) lan.Failure, peer, transfer string, grant lan.Binding) lan.Inbox {
+	view := string(api.RouteLANDirect) + "/" + grant.Scope()
 	return &lanInbox{
-		s: s, id: id, policyLocked: policyLocked,
-		ticket: receiveTicket{auditGen: s.obs.Generation(), started: time.Now(), source: api.DeviceID(peer), backend: id},
-		dedup:  s.dedupRecord(store.DedupKey{Source: peer, Transfer: transfer, View: string(api.RouteLANDirect)}),
+		s: s, policyLocked: policyLocked,
+		ticket: receiveTicket{auditGen: s.obs.Generation(), started: time.Now(), source: api.DeviceID(peer), backend: api.LANInstance},
+		dedup:  s.dedupRecord(store.DedupKey{Source: peer, Transfer: transfer, View: view}),
 	}
 }
 
 type lanInbox struct {
 	policyLocked func(string, bool) lan.Failure
 	s            *Service
-	id           api.PluginID
 	ticket       receiveTicket
 	dedup        store.Dedup
 	host         api.LANDirectDestination
@@ -50,6 +50,20 @@ type lanInbox struct {
 func (i *lanInbox) Committed() (bool, error) {
 	_, committed, err := i.s.st.LookupDedup(i.dedup.Key, i.dedup.NowMs, i.dedup.TTLMs)
 	return committed, err
+}
+
+func (i *lanInbox) Start(descriptor string, resume bool) bool {
+	ok, err := i.s.st.StartLANReceive(i.dedup, descriptor, resume)
+	return err == nil && ok
+}
+
+func (i *lanInbox) Resumable() bool {
+	return i.s.st.ResumableLANFile(i.dedup)
+}
+
+func (i *lanInbox) Fence() bool {
+	ok, err := i.s.st.FenceLANFile(i.dedup.Key)
+	return err == nil && ok
 }
 
 func (i *lanInbox) Destination() (landirect.Destination, lan.Failure) {
@@ -69,14 +83,14 @@ func (i *lanInbox) Rejected(d *lan.Download, reason lan.Failure) {
 	if reason == lan.FilesDisabled {
 		category = audit.ReasonFilePolicy
 	}
-	i.s.obs.RecordReceiveRejected(string(i.ticket.source), string(i.id), string(api.RouteLANDirect), api.DiagnosticContentKind(d.Kind()), d.TotalBytes(), d.FileCount(), category)
+	i.s.obs.RecordReceiveRejected(string(i.ticket.source), string(i.ticket.backend), string(api.RouteLANDirect), api.DiagnosticContentKind(d.Kind()), d.TotalBytes(), d.FileCount(), category)
 }
 
 func (i *lanInbox) Receive(ctx context.Context, d *lan.Download) lan.Failure {
 	s := i.s
 	route := NewRoute()
 	op := s.startReceiveRoute(api.ReceiveOperation{
-		BackendID: i.id, PeerID: i.ticket.source, State: api.ReceiveReceiving,
+		BackendID: i.ticket.backend, PeerID: i.ticket.source, State: api.ReceiveReceiving,
 		ContentKind: d.Kind(), FileCount: d.FileCount(), TransportRoute: api.RouteLANDirect,
 		Progress: api.ReceiveProgress{TotalBytes: d.TotalBytes(), PartCount: d.FileCount()},
 	}, route, d.Cancel)
@@ -171,7 +185,7 @@ func (i *lanInbox) publish(ctx context.Context, d *lan.Download, route *Route, p
 	if route.Discarded() {
 		return nil, fault.New(api.CodeCancelled, "LAN Direct receive was discarded")
 	}
-	if i.policyLocked(string(i.ticket.source), true) != "" || !d.StillTrusted() {
+	if i.policyLocked(string(i.ticket.source), true) != "" || !d.Current() {
 		return nil, fault.New(api.CodePermissionDenied, "LAN Direct receive is no longer authorized")
 	}
 	evictions, failure := s.maint.CommitLocked(ctx, processed, prepared, &i.dedup, false)

@@ -50,8 +50,6 @@ const (
 	CapOriginalImages     = "original_images"
 	CapOriginalImagesV2   = "original_images_v2"
 	CapLargeFiles         = "large_files"
-	CapLanDirect          = "lan_direct_v1"
-	CapLANEndpoint        = "lan_endpoint_v1"
 
 	ClipAckReceived  = "received"
 	ClipAckDiscarded = "discarded"
@@ -286,12 +284,21 @@ func (c *Conn) WriteJSON(v any) error {
 // ReadRaw returns the next control message and its type. If only the type
 // cannot be decoded, it returns the fully read payload with the decoding error.
 func (c *Conn) ReadRaw() (typ string, raw []byte, err error) {
+	return c.readRaw(MaxControl)
+}
+
+// ReadLANControl applies the smaller file control bound before allocating.
+func (c *Conn) ReadLANControl() (typ string, raw []byte, err error) {
+	return c.readRaw(MaxLANControl)
+}
+
+func (c *Conn) readRaw(limit uint32) (typ string, raw []byte, err error) {
 	var hdr [4]byte
 	if _, err = io.ReadFull(c.r, hdr[:]); err != nil {
 		return "", nil, err
 	}
 	n := binary.BigEndian.Uint32(hdr[:])
-	if n > MaxControl {
+	if n > limit {
 		return "", nil, fmt.Errorf("wire: control message of %d bytes", n)
 	}
 	raw = make([]byte, n)

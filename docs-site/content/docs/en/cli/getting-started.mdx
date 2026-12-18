@@ -70,7 +70,7 @@ unic send --to laptop -f report.pdf      # file or directory
 unic send --to all --png shot.png     # PNG image
 ```
 
-Use a named device on the same LAN for files over the cross-network limit.
+For files over the cross-network limit, [approve LAN Direct on both devices](../core-features/devices). Cross-network pairing alone is insufficient. Select the device on the same LAN.
 
 `send --to` waits for the send operation to finish; if the content is committed to history but sending did not fully complete, the exit code is `4`.
 

@@ -31,6 +31,7 @@ func TestLANDirectClipboardCutover(t *testing.T) {
 	pairSyncServices(t, a, b)
 	target := lanFixturePeer(t, a).ID
 	cutTailcat(t, a, b)
+	pairLANServices(t, a.sock, b.sock)
 
 	a.run(t, "automatic-text-and-image", func(t *testing.T) {
 		text := []byte("new text after Tailcat cutover")
@@ -49,6 +50,7 @@ func TestLANDirectClipboardCutover(t *testing.T) {
 		return
 	}
 
+	const reverse = "send-only binding permits reverse text"
 	const explicit = "explicit text while automatic sync is paused"
 	a.run(t, "receive-direction-and-automatic-pause", func(t *testing.T) {
 		setLANFixtureTextDirection(t, b, engineapi.SyncDirectionSendOnly)
@@ -56,7 +58,7 @@ func TestLANDirectClipboardCutover(t *testing.T) {
 		setLANBoard(t, a, engine.MimeText, denied)
 		waitLANLocalHistory(t, a, "text", len(denied))
 		assertLANClipboardAbsent(t, b, engine.MimeText, denied, 2)
-		allowed := []byte("send-only binding permits reverse text")
+		allowed := []byte(reverse)
 		setLANBoard(t, b, engine.MimeText, allowed)
 		waitLANClipboard(t, b, a, engine.MimeText, "text", allowed, 2, 1, 1)
 		setLANFixtureTextDirection(t, b, engineapi.SyncDirectionBidirectional)
@@ -80,9 +82,9 @@ func TestLANDirectClipboardCutover(t *testing.T) {
 		return
 	}
 
-	a.run(t, "disable-and-reintroduce", func(t *testing.T) {
+	a.run(t, "disable-and-reconnect", func(t *testing.T) {
 		a.cli(t, "config", "set", "sync.lan_direct.enabled", "false")
-		a.eventually(t, func() bool { return lanCandidateCount(t, a) == 0 })
+		a.eventually(t, func() bool { return !lanConnected(t, a, target) })
 		disabled := []byte("new clipboard content while LAN Direct is disabled")
 		setLANBoard(t, a, engine.MimeText, disabled)
 		waitLANLocalHistory(t, a, "text", len(disabled))
@@ -90,14 +92,16 @@ func TestLANDirectClipboardCutover(t *testing.T) {
 		assertTailcatDisconnected(t, a, b)
 		original := lanTextHistoryID(t, a, "local_system", disabled)
 
-		// Re-enabling the listener alone must not restore an introduction or send.
+		// A fresh authenticated LAN session must not replay clipboard history.
 		a.cli(t, "config", "set", "sync.lan_direct.enabled", "true")
 		assertLANClipboardAbsent(t, b, engine.MimeText, disabled, 3)
 		assertTailcatDisconnected(t, a, b)
-		if lanCandidateCount(t, a) != 0 {
-			t.Fatal("LAN re-enable restored a stale candidate")
-		}
+		a.eventually(t, func() bool { return lanConnected(t, a, target) })
 
+		prior := lanTextHistoryID(t, a, "remote_device", []byte(reverse))
+		if countLANRemoteHistory(t, a) != 1 {
+			t.Fatal("unexpected reverse receive before cross-network reconnect")
+		}
 		// Restore one dialer at a time. A second interrupted session would
 		// establish a new clipboard checkpoint before the catch-up request.
 		for _, h := range []*observabilityRun{a, b} {
@@ -121,7 +125,12 @@ func TestLANDirectClipboardCutover(t *testing.T) {
 		}) != 2 {
 			t.Fatal("catch-up changed the intervening clipboard or applied text again")
 		}
-		restored := []byte("fresh reverse copy uses reintroduced LAN Direct")
+		// The opposite sender also advertises its last automatic copy on
+		// reconnect. Its original LAN commit must suppress a second receive.
+		if lanTextHistoryID(t, a, "remote_device", []byte(reverse)) != prior || countLANRemoteHistory(t, a) != 1 {
+			t.Fatal("reverse history changed during cross-network reconnect")
+		}
+		restored := []byte("fresh reverse copy uses reconnected LAN Direct")
 		setLANBoard(t, b, engine.MimeText, restored)
 		waitLANClipboard(t, b, a, engine.MimeText, "text", restored, 4, 2, 2)
 		assertTailcatDisconnected(t, a, b)
@@ -203,7 +212,15 @@ func requireLANCatchup(t *testing.T, sender, receiver *observabilityRun, origina
 
 func setLANFixtureTextDirection(t *testing.T, node *observabilityRun, direction engineapi.SyncDirection) {
 	t.Helper()
-	binding := lanFixturePeer(t, node).Bindings[0]
+	var binding engineapi.DeviceBinding
+	for _, b := range lanFixturePeer(t, node).Bindings {
+		if b.InstanceID == engineapi.LANInstance {
+			binding = b
+		}
+	}
+	if binding.ID == "" {
+		t.Fatal("missing LAN binding")
+	}
 	policy := binding.Policy
 	policy.Text = direction
 	input, err := json.Marshal(api.BindingEdit{Revision: binding.Revision, Policy: &policy})

@@ -4,6 +4,7 @@ paths:
   - e2e/realconfig
   - e2e/sourcecapture
   - e2e/real
+  - e2e/testderp
   - e2e/ios-sync-latency
   - e2e/mobile-to-desktop/derp
   - e2e/twohost/README.md
@@ -27,6 +28,8 @@ The controller snapshots tracked repository files and untracked production/harne
 The worker owns a temporary profile, private local socket and child service. It exposes a closed JSON-over-stdio control interface over the local process pipes or persistent SSH. The measured content path stays inside production unic/tailcat. Fixtures are prepared before submission timing begins. The production CLI submits text/PNG/files with `unic send --to all`, lists receives with `unic recv list`, and exports received history with `unic history export`. HTML plus its plain-text representation uses a test-only production-local-API injector. Every expected receiver must export matching part counts, MIME types, sizes and SHA256 values; dispatch admission alone is insufficient.
 
 `doctor` checks connectivity, platform, run-salted machine identity, temporary storage and worker hashes. Aliases pointing at the same machine fail unless the operator explicitly selects the shared-host control mode, which is marked in the manifest. OS machine identities do not attest physical hardware or exclude virtualization.
+
+Only a shared-host benchmark run (`sync.local`) starts a [loopback DERP](../../e2e/testderp/server.go) and passes its map to both local profiles. The manifest records this constraint. Device benchmarks and ordinary lab runs keep their existing network configuration. Pairing failures identify export, submission or the approving role without exposing CLI arguments.
 
 `pairwise` runs each selected pair with other services stopped. `mesh` pairs all nodes and measures each sender against every other receiver. A two-node mesh also supplies its isolated pair baseline. `contract` covers commit/idempotency, explicit mutual approval, processor annotations and sync policy. `isolation` seeds history, restarts services, checks existing identity/trust/history without reapproving missing trust, checks offline recovery without backlog replay and checks revocation while surviving nodes continue syncing.
 

@@ -2,31 +2,32 @@
 
 package lan
 
-func (l *Transport) CorruptPinForE2E() bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if len(l.candidates) != 1 {
-		return false
+import (
+	"sync/atomic"
+
+	"github.com/uniclipboard/unic/internal/landirect"
+)
+
+// Keep fault state out of production and scoped to one Engine.
+type offerPin struct{ corrupt atomic.Bool }
+
+func (p *offerPin) fingerprint(ep *landirect.Endpoint) string {
+	pin := ep.Fingerprint()
+	if !p.corrupt.Swap(false) {
+		return pin
 	}
-	for peer, c := range l.candidates {
-		if c.CertFP == "" {
-			return false
-		}
-		first := "A"
-		if c.CertFP[0] == 'A' {
-			first = "B"
-		}
-		c.CertFP = first + c.CertFP[1:]
-		l.candidates[peer] = c
-		return true
+	if pin[0] == 'A' {
+		return "B" + pin[1:]
 	}
-	return false
+	return "A" + pin[1:]
 }
 
-func (l *Transport) HoldFileReceiptForE2E() func() {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	in := l.files.incoming
+func (t *Transport) CorruptPinForE2E() bool { return t.pin.corrupt.CompareAndSwap(false, true) }
+
+func (t *Transport) HoldFileReceiptForE2E() func() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	in := t.files.incoming
 	if in == nil || in.local == nil || in.local.ctx.Err() != nil {
 		return nil
 	}

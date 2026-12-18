@@ -14,6 +14,7 @@ type lanFaultSpec struct {
 }
 
 var lanFailureSpecs = map[Failure]lanFaultSpec{
+	Unconfirmed:      {api.CodeTimeout, "peer delivery receipt is unconfirmed", false},
 	SyncDisabled:     {api.CodeSyncDisabled, "LAN Direct file sync is disabled", false},
 	FilesDisabled:    {api.CodeSyncDisabled, "LAN Direct file sync is disabled", false},
 	Unsupported:      {api.CodeUnsupported, "the device does not support LAN Direct reception", false},

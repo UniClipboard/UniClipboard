@@ -40,13 +40,14 @@ const (
 )
 
 type externalFixture struct {
-	ctx   context.Context
-	root  string
-	bin   string
-	env   []string
-	http  *http.Client
-	logs  []string
-	nodes int
+	derpMapURL string
+	ctx        context.Context
+	root       string
+	bin        string
+	env        []string
+	http       *http.Client
+	logs       []string
+	nodes      int
 }
 
 type externalNode struct {
@@ -232,6 +233,9 @@ func (r *externalFixture) node(t *testing.T) *externalNode {
 		"LOCALAPPDATA="+filepath.Join(discovery, "local"), "UC_PROFILE=")
 	n := &externalNode{fixture: r, home: home, listen: listen, env: env, local: api.NewClient(socket)}
 	cfg := fmt.Appendf(nil, "[telemetry]\nenabled = false\n[external_api]\nlisten = %q\n[storage]\ninbox = %q\n", listen, inbox)
+	if r.derpMapURL != "" {
+		cfg = fmt.Appendf(cfg, "[sync]\nderp_map_url = %q\n", r.derpMapURL)
+	}
 	need(t, os.WriteFile(filepath.Join(home, "config.toml"), cfg, 0o600))
 	if _, err = n.command(t, "migrate", "--initialize-empty", "--target", home, "--json"); err != nil {
 		var exited *exec.ExitError
@@ -472,9 +476,21 @@ func pairExternalNodes(t *testing.T, a, b *externalNode) {
 	if err != nil {
 		t.Fatal("could not export the synthetic pairing ticket")
 	}
-	if _, err = b.local.Pair(ctx, ticket); err != nil {
-		t.Fatal("could not pair the isolated daemons")
+	started := time.Now()
+	_, err = b.local.Pair(ctx, ticket)
+	elapsed := time.Since(started).Milliseconds()
+	if err != nil {
+		status, reason := 0, "transport"
+		if response, ok := errors.AsType[*api.Error](err); ok {
+			status, reason = response.Status, "other"
+			switch response.Reason {
+			case "timeout", "unavailable", "identity_mismatch", "invalid_argument", "permission_denied", "unsupported":
+				reason = response.Reason
+			}
+		}
+		t.Fatalf("pair submission failed elapsed_ms=%d http=%d reason=%s", elapsed, status, reason)
 	}
+	t.Logf("pair submission accepted elapsed_ms=%d", elapsed)
 	var pendingA, pendingB api.PendingPeer
 	until(t, "isolated mutual pending approvals", func() bool {
 		x, e := a.local.Pending(ctx)

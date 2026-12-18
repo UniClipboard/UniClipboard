@@ -824,7 +824,7 @@ func sourceHashes(root string) (map[string]string, error) {
 		hashes[filepath.ToSlash(rel)] = hex.EncodeToString(sum[:])
 		return nil
 	}
-	for _, dir := range []string{"app/service", "engine", "internal", "plugin", "e2e/headless", "sourceapp", "plugins/examples/texttools"} {
+	for _, dir := range []string{"app/service", "engine", "internal", "plugin", "e2e/headless", "e2e/testderp", "sourceapp", "plugins/examples/texttools"} {
 		if e := filepath.WalkDir(filepath.Join(root, dir), func(path string, d os.DirEntry, e error) error {
 			if e != nil {
 				return e

@@ -154,7 +154,20 @@ Canonical encoding vector (synthetic bytes, independent of key validity). In kno
 
 On mutual LAN selection, store the 32-byte authorization transcript digest in the LAN binding's private remote context. After signed identity verification, each side sends a 34-byte readiness frame inside TLS. Encode the active TCP listener port on the socket's local IP as two unsigned big-endian bytes. Append HMAC-SHA256 keyed by the grant identifier over `unic/lan/ready/v2`, NUL, the sender's ASCII role (`I` or `R`), the current transcript digest and those two port bytes. Reject a missing listener, zero port, invalid tag or responder port different from the dialed destination. Recheck the local grant and pause state before admission. No legacy readiness fallback. A single durable approval cannot complete readiness alone.
 
+### Independent file control v1
+
+After bilateral readiness either peer can open a new smux stream for one file exchange. Stream initiator and responder refer to the sender and receiver of the offer or query. The TLS connection initiator can take either role. The existing identity hello, recognition version, compatibility version and clipboard framing do not change.
+
+1. The initiator sends `lan_file_hello` with `v` equal to 1 and a fresh 32-byte `nonce`.
+2. The responder sends `lan_file_challenge` with `v` equal to 1, a fresh 32-byte `nonce` and its 64-byte `proof`.
+3. The initiator verifies the responder proof against the public key authenticated on this session. It sends `lan_file_proof` with `v` equal to 1 and its own 64-byte `proof`. The responder must verify that proof before accepting any file frame.
+
+These length-prefixed JSON messages use `t` for the type and padded standard base64 for binary fields. Hash the concatenation of ASCII `unic/lan/file-control/1`, a NUL byte, the 32-byte signed identity transcript digest, the initiator nonce and the responder nonce with SHA-256. Use the Engine identity proof operation with the corresponding stream role and this digest. The existing transcript covers the particular TLS connection and both identities. Each exchange requires new challenges. No file name, address, transfer ID, token or content is part of the probe.
+
+Reject an unsupported version, incorrect length, stale grant, invalid proof, wrong role or failed exchange. Use the three-second control deadline. Close only that stream on failure. An older peer may close the unknown stream and keep ordinary synchronization. A successful exchange enables the [file frames](sync-backend-contract.md#file-control) for one transfer and grants no body access by itself.
+
 ### Isolated LAN discovery v1
+
 
 For a foreground window and the isolated desktop path, browse PTR for `_uniclip._tcp.local.` on the selected interface using IPv4 or IPv6 link-local multicast. Use the listener family for advertisement and the selected local family for browsing. Publish a complete PTR response with SRV, TXT and address records. Use separate random 128-bit hex labels for instance and host. Include only `v=1` and `p=1` (open pairing window) or `p=0` (paired-only). The endpoint and IP metadata remain visible. Never include a device name, stable identity, ticket or credential. Refresh within 120 seconds and withdraw with zero TTL. Replace both random labels on rotation or window close. Without an authorized binding or pairing window, stop discovery.
 

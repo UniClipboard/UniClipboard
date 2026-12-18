@@ -25,7 +25,6 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/transport/relay"
 	"github.com/uniclipboard/unic/internal/audit"
 	"github.com/uniclipboard/unic/internal/identity"
-	"github.com/uniclipboard/unic/internal/landirect"
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/internal/wire"
 	"github.com/uniclipboard/unic/plugin/rpc"
@@ -54,6 +53,7 @@ type DispatchRequest struct {
 	RequestID           api.RequestID
 	HistoryID           api.HistoryID
 	Origin              api.Origin
+	UserInitiated       bool
 	Restored            bool
 	ReconnectCatchup    bool
 	LocalOnly           bool
@@ -99,8 +99,8 @@ type Service struct {
 	plugins           *plugins.Registry[Backend]
 
 	Nearby       lan.Sessions
-	lanBackend   *PeerBackend // Initialized once before publishing the first session.
-	syncBackends []Backend    // guarded by rt.Lock
+	lanBackend   *LANCoordinator // Initialized under the runtime lock before file admission or session publication.
+	syncBackends []Backend       // guarded by rt.Lock
 	*PeerSet
 	introduce           func(*PeerBackend, rpc.Introduce) error
 	pairUsedBy          func(api.PluginID, [32]byte, []byte) bool
@@ -711,11 +711,20 @@ func (s *Service) PrepareDispatch(ctx context.Context, req DispatchRequest, proc
 	}
 	backends := s.SelectBackends(req.BackendIDs)
 	var setup map[string]lan.SetupResult
-	if !req.ReconnectCatchup && len(req.BackendIDs) == 0 && policy.OutboundLanDirect(syncSettings) {
-		if syncSettings.Enabled && processed.Sync && (syncSettings.Automatic || req.Origin == api.OriginExplicit) {
-			setup = s.Nearby.Join(ctx, req.DeviceIDs, req.ExcludeOriginDevice, landirect.DialTimeout)
+	if !req.ReconnectCatchup && req.BackendIDs == nil && policy.OutboundLanDirect(syncSettings) {
+		eligible := syncSettings.Enabled && processed.Sync && (syncSettings.Automatic || req.Origin == api.OriginExplicit)
+		var until time.Time
+		if eligible {
+			setup, until = s.joinNearby(ctx, req)
 		}
-		if offer := s.nearbySnapshot(backends); offer != nil {
+		links := s.Nearby.Snapshot()
+		if !until.IsZero() && len(links) == 0 && len(setup) == 0 && !s.otherPathReady(backends, syncSettings) {
+			links = s.Nearby.ResumeSnapshot(ctx, until)
+			if err := ctx.Err(); err != nil {
+				return PreparedDispatch{}, fault.Context(err)
+			}
+		}
+		if offer := s.nearbySnapshot(links, backends, req, syncSettings); offer != nil {
 			backends = append([]Backend{offer}, backends...)
 		}
 	}
@@ -739,7 +748,7 @@ func (s *Service) PrepareDispatch(ctx context.Context, req DispatchRequest, proc
 	// LAN Direct can send the original files when packaging for the network fails.
 	needsDirect := processed.DirectoryPreparationErr != nil || len(processed.Content.Parts) > wire.MaxParts
 	if wantsLAN && needsDirect {
-		return s.dispatchLAN(ctx, d, backends, BackendView{WorkContext: workContext}), nil
+		return s.dispatchLAN(ctx, d), nil
 	}
 	var source SendSet
 	var oversize bool
@@ -749,7 +758,7 @@ func (s *Service) PrepareDispatch(ctx context.Context, req DispatchRequest, proc
 	}
 	switch {
 	case wantsLAN && oversize:
-		return s.dispatchLAN(ctx, d, backends, BackendView{WorkContext: workContext}), nil
+		return s.dispatchLAN(ctx, d), nil
 	case content.DirectoryReference(processed.Content) && !processed.CrossNetworkFileBlocked && processed.DirectoryPreparationErr == nil:
 		return PreparedDispatch{Disposition: api.SyncNotRequested, Results: initialBackendResults(backends, api.BackendNotRequested)}, nil
 	case req.Origin != api.OriginExplicit && (processed.CrossNetworkFileBlocked || oversize):

@@ -398,6 +398,11 @@ func (h *observabilityRun) startConfigCommand(t *testing.T, cfg string, cmd *exe
 	if err := os.WriteFile(filepath.Join(h.home, "config.toml"), []byte(cfg), 0600); err != nil {
 		t.Fatal(err)
 	}
+	h.startWithExistingConfig(t, cmd)
+}
+
+func (h *observabilityRun) startWithExistingConfig(t *testing.T, cmd *exec.Cmd) {
+	t.Helper()
 	cmd.Env = h.env()
 	f, err := os.Create(filepath.Join(h.dir, "daemon.log"))
 	if err != nil {
@@ -493,6 +498,8 @@ func (h *observabilityRun) eventually(t *testing.T, fn func() bool) {
 		}
 		select {
 		case err := <-h.done:
+			// Wait already reaped this generation. Cleanup must not wait for a second exit.
+			h.cmd = nil
 			t.Fatalf("daemon stopped: %v", err)
 		default:
 		}

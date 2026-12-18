@@ -14,11 +14,8 @@ import (
 
 // NewLANWireStream preserves one buffered reader from the first control frame
 // through the clip body. Only the body applies a per-I/O idle timeout.
-func NewLANWireStream(conn net.Conn, protocol wire.LANProtocol) *LANStream {
-	if protocol != wire.LANClipProtocol && protocol != wire.LANControlProtocol {
-		return nil
-	}
-	stream := &LANStream{protocol: protocol}
+func NewLANWireStream(conn net.Conn) *LANStream {
+	stream := &LANStream{}
 	stream.Conn = conn
 	stream.Wire = wire.NewConn(stream)
 	return stream
@@ -28,7 +25,6 @@ func NewLANWireStream(conn net.Conn, protocol wire.LANProtocol) *LANStream {
 type LANStream struct {
 	Wire *wire.Conn
 	DeadlineConn
-	protocol wire.LANProtocol
 }
 
 type lanClipAck struct {
@@ -74,7 +70,7 @@ func (stream *LANStream) SendLANClip(ctx context.Context, msg rpc.Send, src plug
 	return stream.sendLANClipBody(ctx, msg.Clip, parts, src, grant.GrantID)
 }
 
-// Only the experimental ALPN exchanges clip_ready. Reject a stale grant,
+// Require clip_ready before reading the body. Reject a stale grant,
 // an unsolicited success receipt or any response for a different transfer.
 func requestGrant(ctx context.Context, stream net.Conn, w *wire.Conn, c rpc.Clip, parts []wire.OutPart) (rpc.SendResult, error) {
 	_ = stream.SetDeadline(time.Now().Add(EventTimeout))
@@ -110,11 +106,8 @@ func (stream *LANStream) sendLANClipBody(ctx context.Context, c rpc.Clip, parts 
 	stop := context.AfterFunc(ctx, interrupt)
 	defer stop()
 	ackTimeout := DefaultAckTimeout
-	if stream.protocol == wire.LANClipProtocol {
-		result, err := requestGrant(ctx, stream, w, c, parts.Parts)
-		if err != nil || result.ReceiptStage != "" {
-			return result, err
-		}
+	if grant, err := requestGrant(ctx, stream, w, c, parts.Parts); err != nil || grant.ReceiptStage != "" {
+		return grant, err
 	}
 	writeCtx, cancelWrite := context.WithCancel(ctx)
 	defer cancelWrite()
@@ -132,12 +125,7 @@ func (stream *LANStream) sendLANClipBody(ctx context.Context, c rpc.Clip, parts 
 	size, _ := Measure(c.Parts)
 	progress := wire.BodyObservation{OnProgress: SendProgress(ctx, src, grantID, size)}
 	stream.WritingBody = true
-	var writeErr error
-	if stream.protocol == wire.LANClipProtocol {
-		writeErr = w.WriteFramedBody(writeCtx, parts.Parts, &progress)
-	} else {
-		writeErr = w.SendClipFramed(writeCtx, Header(c), parts.Parts, &progress)
-	}
+	writeErr := w.WriteFramedBody(writeCtx, parts.Parts, &progress)
 	stream.WritingBody = false
 	parts.Close()
 	var result rpc.SendResult
@@ -190,10 +178,8 @@ func (stream *LANStream) ReceiveLANClip(ctx context.Context, raw []byte, open fu
 		}
 		return discardLANClip(ctx, stream, w, parts, ack)
 	}
-	if stream.protocol == wire.LANClipProtocol {
-		if err := writeLANClipAck(ctx, stream, w, wire.ClipAck{T: "clip_ready", ID: m.ID}); err != nil {
-			return err
-		}
+	if err := writeLANClipAck(ctx, stream, w, wire.ClipAck{T: "clip_ready", ID: m.ID}); err != nil {
+		return err
 	}
 	result, err := receive(ctx, *grant.ReceiveID, parts)
 	switch {

@@ -12,13 +12,13 @@ import (
 
 // Keep the disabled plugin out of the absent-mode test binary.
 func TestIndependentLANDisabled(t *testing.T) {
-	list, ids, err := plugins.Configure[Bridge]([]api.PluginInstance{{Plugin: tailcat.New(), Builtin: true, Disabled: true}}, nil, nil, nil)
+	list, ids, err := plugins.Configure[*tailcat.Plugin]([]api.PluginInstance{{Plugin: tailcat.New(), Builtin: true, Disabled: true}}, nil, nil, nil)
 	if err != nil || len(list) != 1 || len(ids) != 0 {
 		t.Fatal("unexpected enabled backend")
 	}
-	reg := &plugins.Registry[Bridge]{}
-	manager := plugins.NewManager(plugins.ManagerConfig[Bridge, struct{}]{
-		Registry: reg, Host: plugins.BackendHost[Bridge, struct{}]{SetBackendsLocked: func(active []Bridge) {
+	reg := &plugins.Registry[*tailcat.Plugin]{}
+	manager := plugins.NewManager(plugins.ManagerConfig[*tailcat.Plugin, struct{}]{
+		Registry: reg, Host: plugins.BackendHost[*tailcat.Plugin, struct{}]{SetBackendsLocked: func(active []*tailcat.Plugin) {
 			if len(active) != 0 {
 				t.Fatal("disabled backend activated")
 			}

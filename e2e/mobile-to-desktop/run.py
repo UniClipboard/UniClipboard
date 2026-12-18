@@ -614,7 +614,19 @@ def windows_to_safari(args, guest, work_dir, stage, case_dir, row):
                    observed_e2e_ms=int((time.monotonic() - started) * 1000), stage="complete", status="passed")
 
 
+def write_checksums(out_dir):
+    sums = []
+    for p in sorted(out_dir.rglob("*")):
+        if p.is_file() and p.name != "SHA256SUMS":
+            rel = p.relative_to(out_dir).as_posix()
+            sums.append(f"{sha256_file(p)}  {rel}")
+    (out_dir / "SHA256SUMS").write_text("\n".join(sums) + "\n", encoding="utf-8")
+
 def main():
+    if sys.argv[1:2] == ["lan-paste"]:
+        import lan_paste
+        sys.exit(lan_paste.run(sys.argv[2:], make_deterministic_png, write_checksums))
+
     ap = argparse.ArgumentParser(description="Mobile-to-Desktop simulator and Parallels Windows VM E2E")
     ap.add_argument("--vm", required=True, help="Parallels Windows 11 ARM64 VM UUID or name")
     ap.add_argument("--host-ip", required=True, help="macOS host bridge IPv4 reachable by VM and simulators")
@@ -1357,12 +1369,7 @@ def main():
             for r in manifest["cases"]:
                 writer.writerow(r)
 
-        sums = []
-        for p in sorted(out_dir.rglob("*")):
-            if p.is_file() and p.name != "SHA256SUMS":
-                rel = p.relative_to(out_dir).as_posix()
-                sums.append(f"{sha256_file(p)}  {rel}")
-        (out_dir / "SHA256SUMS").write_text("\n".join(sums) + "\n", encoding="utf-8")
+        write_checksums(out_dir)
 
     print(f"Manifest: {out_dir / 'manifest.json'} (status={manifest['status']})")
     sys.exit(0 if manifest["status"] == "passed" else 1)

@@ -14,119 +14,28 @@ import (
 	"github.com/uniclipboard/unic/plugin/rpc"
 )
 
-// clipRuntime owns one independent listener generation. Until identity
-// provisioning lands only the end-to-end fixture can install candidates.
-type clipRuntime struct {
-	connections
-	receiver clipReceiver
-	stopped  chan struct{}
-	accepted chan *duplex
-	running  sync.WaitGroup
-}
-
+// A duplex owns one authenticated socket and all streams opened on it.
+// Revocation checks the same approval that admitted the session.
 type duplex struct {
-	rt         *clipRuntime
-	generation *Listener
-	peer       string
-	credential candidate
-	mux        *smux.Session
+	proof    *landirect.PeerConn
+	receiver clipReceiver
+	peer     string
+	binding  Binding
+	current  func() bool
+	ctx      context.Context
+	cancel   context.CancelFunc
+	mux      *smux.Session
+
+	mu      sync.Mutex
+	retired bool
+	conns   map[*Conn]struct{}
+	drained context.CancelFunc
+	running sync.WaitGroup
 }
 
-func startClips(peers trustSource, receiver clipReceiver) (*clipRuntime, error) {
-	ep, err := landirect.NewClipEndpoint()
-	if err != nil {
-		return nil, err
-	}
-	ctx, cancel := context.WithDeadline(context.Background(), ep.Expires())
-	gen := &Listener{endpoint: ep, ctx: ctx, cancel: cancel}
-	r := &clipRuntime{
-		receiver: receiver, stopped: make(chan struct{}),
-		accepted: make(chan *duplex),
-	}
-	r.listener, r.trust = gen, peers
-	r.candidates = make(map[string]candidate)
-	r.conns = make(map[*Conn]struct{})
-	// Expiry and explicit stop share one shutdown path. Detach before
-	// waiting so no new session or sender can register after shutdown.
-	context.AfterFunc(ctx, func() {
-		r.mu.Lock()
-		r.stopListener()
-		clear(r.candidates)
-		r.mu.Unlock()
-		r.running.Wait()
-		close(r.stopped)
-	})
-	ep.Serve(func(pin string) bool {
-		_, _, ok := r.resolvePin(gen, pin)
-		return ok
-	}, func(raw net.Conn, pin string) {
-		peer, c, ok := r.resolvePin(gen, pin)
-		if !ok {
-			return
-		}
-		d, err := r.bind(gen, raw, peer, c, true)
-		if err != nil {
-			return
-		}
-		defer r.running.Done()
-		timer := time.NewTimer(controlTimeout)
-		defer timer.Stop()
-		select {
-		case r.accepted <- d:
-			d.serve()
-		case <-timer.C:
-			_ = d.mux.Close()
-		case <-ctx.Done():
-			_ = d.mux.Close()
-		}
-	})
-	return r, nil
-}
-
-func (r *clipRuntime) stop() {
-	r.mu.Lock()
-	if r.listener != nil {
-		r.listener.cancel()
-	}
-	r.mu.Unlock()
-	<-r.stopped
-}
-
-// Only local stage names and bounded reason codes cross the setup boundary.
-type setupFailure struct{ stage, reason string }
-
-func (f *setupFailure) Error() string { return f.stage + ": " + f.reason }
-func (f *setupFailure) Unwrap() error { return landirect.ErrUnreachable }
-
-func (r *clipRuntime) connect(ctx context.Context, peer string) (*duplex, error) {
-	gen, c, reason := r.route(peer)
-	if gen == nil {
-		return nil, &setupFailure{"route", reason}
-	}
-	raw, reason := gen.endpoint.Dial(ctx, c.Addrs, c.CertFP)
-	if raw == nil {
-		return nil, &setupFailure{"dial", reason}
-	}
-	d, err := r.bind(gen, raw, peer, c, false)
-	if err != nil {
-		_ = raw.Close()
-		return nil, err
-	}
-	go func() { defer r.running.Done(); d.serve() }()
-	return d, nil
-}
-
-func (r *clipRuntime) bind(gen *Listener, raw net.Conn, peer string, c candidate, incoming bool) (*duplex, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.listener != gen || gen.ctx.Err() != nil {
-		return nil, &setupFailure{"bind", "no_listener"}
-	}
-	if !r.candidates[peer].sameCredential(c) {
-		return nil, &setupFailure{"bind", "credential_changed"}
-	}
-	if reason := r.authorizationFailure(peer, c); reason != "" {
-		return nil, &setupFailure{"bind", reason}
+func (d *duplex) bind(raw net.Conn, incoming bool) error {
+	if d.ctx.Err() != nil || !d.current() {
+		return landirect.ErrUnreachable
 	}
 	cfg := smux.DefaultConfig()
 	cfg.Version = 2
@@ -139,15 +48,17 @@ func (r *clipRuntime) bind(gen *Listener, raw net.Conn, peer string, c candidate
 	}
 	mux, err := open(raw, cfg)
 	if err != nil {
-		return nil, &setupFailure{"bind", "mux_failed"}
+		return landirect.ErrUnreachable
 	}
-	r.running.Add(1)
-	return &duplex{rt: r, generation: gen, peer: peer, credential: c, mux: mux}, nil
+	d.mux = mux
+	d.conns = make(map[*Conn]struct{})
+	d.running.Add(1)
+	return nil
 }
 
 func (d *duplex) serve() {
 	closeMux := func() { _ = d.mux.Close() }
-	stop := context.AfterFunc(d.generation.ctx, closeMux)
+	stop := context.AfterFunc(d.ctx, closeMux)
 	defer stop()
 	defer closeMux()
 	for {
@@ -155,11 +66,11 @@ func (d *duplex) serve() {
 		if err != nil {
 			return
 		}
-		c := d.rt.attach(d.generation, d.peer, d.credential, stream, true)
+		c := d.attach(stream, true)
 		if c == nil {
 			continue
 		}
-		d.rt.running.Go(func() {
+		d.running.Go(func() {
 			defer c.release()
 			_ = c.stream.SetReadDeadline(time.Now().Add(offerTimeout))
 			typ, header, err := c.stream.Wire.ReadRaw()
@@ -168,10 +79,14 @@ func (d *duplex) serve() {
 			}
 			_ = c.stream.SetReadDeadline(time.Time{})
 			switch typ {
+			case fileHello:
+				if t, ok := d.receiver.(*Transport); ok && d.proof != nil && t.verifyFile(d, c, header) {
+					t.readFrames(c, "")
+				}
 			case "clip":
-				c.receiveClip(header, d.rt.receiver)
+				c.receiveClip(header, d.receiver)
 			case wire.LANClipResultQueryType:
-				c.replyClip(d.rt.receiver, header)
+				c.replyClip(d.receiver, header)
 			}
 		})
 	}
@@ -182,7 +97,7 @@ func (d *duplex) send(ctx context.Context, msg rpc.Send, src plugin.SendSource) 
 	if c == nil {
 		return rpc.SendResult{}, landirect.ErrUnreachable
 	}
-	defer d.rt.running.Done()
+	defer d.running.Done()
 	defer c.release()
 	c.markClip(msg.Clip)
 	sendCtx, cancel := context.WithCancel(ctx)
@@ -193,27 +108,27 @@ func (d *duplex) send(ctx context.Context, msg rpc.Send, src plugin.SendSource) 
 }
 
 func (d *duplex) open(ctx context.Context) *Conn {
-	if ctx.Err() != nil || !d.rt.authorized(d.peer, d.credential) {
+	if ctx.Err() != nil || d.ctx.Err() != nil || !d.current() {
 		return nil
 	}
 	// Register the sender before opening a stream. Stop detaches the
 	// generation under the same lock before waiting for all workers.
-	d.rt.mu.Lock()
-	if d.rt.listener != d.generation {
-		d.rt.mu.Unlock()
+	d.mu.Lock()
+	if d.retired || d.ctx.Err() != nil {
+		d.mu.Unlock()
 		return nil
 	}
-	d.rt.running.Add(1)
-	d.rt.mu.Unlock()
+	d.running.Add(1)
+	d.mu.Unlock()
 
 	stream, err := d.mux.OpenStream()
 	if err != nil {
-		d.rt.running.Done()
+		d.running.Done()
 		return nil
 	}
-	c := d.rt.attach(d.generation, d.peer, d.credential, stream, false)
+	c := d.attach(stream, false)
 	if c == nil {
-		d.rt.running.Done()
+		d.running.Done()
 	}
 	return c
 }

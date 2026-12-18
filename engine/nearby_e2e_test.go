@@ -24,6 +24,15 @@ import (
 // Run with TMPDIR=/private/tmp UNIC_LAN_E2E=1 go test -count=1 -parallel=2 -artifacts -v ./engine -run '^TestNearbyEndToEnd$'.
 // The simulator script runs one role per process. Each round starts from empty profiles.
 func TestNearbyEndToEnd(t *testing.T) {
+	testNearbyPair(t, nil)
+}
+
+// A scenario shares the two-sided pairing, approval and cleanup path. Each
+// endpoint supplies its own host configuration before the Engine starts.
+type nearbyExercise func(ctx context.Context, e *engine.Engine, peer, role, initiator string, exchange func(string, string) string)
+type nearbySetup func(*testing.T, *engine.Options) nearbyExercise
+
+func testNearbyPair(t *testing.T, setup nearbySetup) {
 	if os.Getenv("UNIC_LAN_E2E") != "1" {
 		t.Skip("requires a private LAN with multicast")
 	}
@@ -35,7 +44,7 @@ func TestNearbyEndToEnd(t *testing.T) {
 				for _, side := range []string{"mac", "ios"} {
 					t.Run(side, func(t *testing.T) {
 						t.Parallel()
-						runNearbySide(t, dir, side, initiator, nil)
+						runNearbySide(t, dir, side, initiator, nil, setup)
 					})
 				}
 				return
@@ -44,7 +53,7 @@ func TestNearbyEndToEnd(t *testing.T) {
 			if !filepath.IsAbs(root) || (role != "mac" && role != "ios") {
 				t.Fatal("invalid nearby fixture")
 			}
-			runNearbySide(t, filepath.Join(root, initiator), role, initiator, nil)
+			runNearbySide(t, filepath.Join(root, initiator), role, initiator, nil, setup)
 		})
 		if t.Failed() {
 			return
@@ -57,13 +66,25 @@ type nearbyRoutes struct {
 	ticket chan string
 }
 
-func runNearbySide(t *testing.T, dir, role, initiator string, routes *nearbyRoutes) {
-	ctx, cancel := context.WithTimeout(t.Context(), 115*time.Second)
-	defer cancel()
-	other := "ios"
-	if role == "ios" {
-		other = "mac"
+func nearbyProfile(dir string) engine.Options {
+	return engine.Options{
+		DataDir: dir,
+		HostCapabilities: api.HostCapabilities{
+			ReadFormats: []string{engine.MimeText, engine.MimePNG}, WriteFormats: []string{engine.MimeText, engine.MimePNG},
+			Observe: api.AbilityAvailable, Apply: api.AbilityAvailable,
+		},
 	}
+}
+
+func otherNearbyRole(role string) string {
+	if role == "ios" {
+		return "mac"
+	}
+	return "ios"
+}
+
+func nearbyRendezvous(ctx context.Context, t *testing.T, dir, role string) (func(string, error), func(string, func() bool), func(string, string) string) {
+	other := otherNearbyRole(role)
 	check := func(stage string, err error) {
 		t.Helper()
 		if err != nil {
@@ -78,11 +99,11 @@ func runNearbySide(t *testing.T, dir, role, initiator string, routes *nearbyRout
 		check(stage, os.WriteFile(path+".tmp", []byte(value), 0o600))
 		check(stage, os.Rename(path+".tmp", path))
 	}
-	defer func() {
+	t.Cleanup(func() {
 		if t.Failed() {
 			write("failed", "1")
 		}
-	}()
+	})
 	wait := func(stage string, ready func() bool) {
 		t.Helper()
 		for !ready() {
@@ -111,15 +132,25 @@ func runNearbySide(t *testing.T, dir, role, initiator string, routes *nearbyRout
 		})
 		return string(data)
 	}
-	opts := engine.Options{
-		DataDir: t.TempDir(),
-		HostCapabilities: api.HostCapabilities{
-			ReadFormats: []string{engine.MimeText, engine.MimePNG}, WriteFormats: []string{engine.MimeText, engine.MimePNG},
-			Observe: api.AbilityAvailable, Apply: api.AbilityAvailable,
-		},
+	return check, wait, exchange
+}
+
+func runNearbySide(t *testing.T, dir, role, initiator string, routes *nearbyRoutes, setup nearbySetup) {
+	waitExpiry := setup == nil && routes == nil && os.Getenv("UNIC_NEARBY_WAIT_REVIEW_EXPIRY") == "1"
+	budget := 115 * time.Second
+	if waitExpiry {
+		budget = 150 * time.Second
 	}
+	ctx, cancel := context.WithTimeout(t.Context(), budget)
+	defer cancel()
+	check, wait, exchange := nearbyRendezvous(ctx, t, dir, role)
+	opts := nearbyProfile(t.TempDir())
 	if routes != nil {
 		opts.Plugins = []api.PluginInstance{routes.plugin}
+	}
+	var exercise nearbyExercise
+	if setup != nil {
+		exercise = setup(t, &opts)
 	}
 	e, err := engine.New(ctx, opts)
 	check("new", err)
@@ -149,6 +180,9 @@ func runNearbySide(t *testing.T, dir, role, initiator string, routes *nearbyRout
 			t.Fatal("nearby stopped before connection")
 		}
 		return s
+	}
+	if waitExpiry && role == initiator {
+		time.Sleep(5 * time.Second)
 	}
 	s := nearby("open", "")
 	window = s.Window
@@ -215,6 +249,28 @@ func runNearbySide(t *testing.T, dir, role, initiator string, routes *nearbyRout
 	digest := fmt.Sprintf("%x", sha256.Sum256([]byte(d.Fingerprint)))
 	if exchange("fingerprint", digest) != digest {
 		t.Fatal("fingerprint mismatch")
+	}
+	if waitExpiry {
+		// Observe the first terminal result, before the later window can mask a failure.
+		wait("review end", func() bool {
+			s, err = e.Nearby(ctx, api.NearbyRequest{Action: "status", Window: window})
+			check("review status", err)
+			return s.Status != "review"
+		})
+		remaining := time.Until(time.UnixMilli(s.ExpiresAtMS)).Milliseconds()
+		t.Logf("role=%s review_end=%s remaining_ms=%d", role, s.Status, remaining)
+		devices, err := e.ListDevices(ctx)
+		check("review cleanup", err)
+		for _, device := range devices {
+			if device.Trust == api.DeviceTrustTrusted || device.LANRequestID != "" {
+				t.Fatal("unapproved grant or live request after expiry")
+			}
+		}
+		exchange("review-end", s.Status)
+		if s.Status != "expired" || (role == initiator && remaining <= 0) {
+			t.Fatal("expected expiry at the earlier review deadline")
+		}
+		return
 	}
 	b := d.Bindings[0]
 	check("approve", e.DecideLAN(ctx, api.LANDecision{
@@ -335,6 +391,14 @@ func runNearbySide(t *testing.T, dir, role, initiator string, routes *nearbyRout
 		}
 	}
 	exchange("closed", "1")
+	if exercise != nil {
+		exercise(ctx, e, id, role, initiator, exchange)
+		if unchanged != nil && !unchanged() {
+			t.Fatal("unexpected file session replacement")
+		}
+		exchange("verified", "1")
+		return
+	}
 	// Both pairing windows are closed. Exercise the authorized
 	// socket after an independently chosen idle interval in each fresh run.
 	if interval := os.Getenv("UNIC_NEARBY_IDLE"); interval != "" {
@@ -588,7 +652,7 @@ func runNearbySide(t *testing.T, dir, role, initiator string, routes *nearbyRout
 	}
 	// Both hosts advance their clipboard sequence once per transfer, either
 	// by observing a copy or by reporting a successful clipboard write.
-	sender, receiver := role, other
+	sender, receiver := role, otherNearbyRole(role)
 	if sender != initiator {
 		sender, receiver = receiver, sender
 	}

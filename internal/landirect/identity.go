@@ -56,7 +56,7 @@ func NewPeerEndpoint(local *identity.Identity) (*PeerEndpoint, error) {
 	if local == nil {
 		return nil, ErrEndpointUnavailable
 	}
-	ep, err := newControlEndpoint(peerProtocol)
+	ep, err := NewControlEndpoint(peerProtocol)
 	if err != nil {
 		return nil, err
 	}

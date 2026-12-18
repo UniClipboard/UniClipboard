@@ -247,12 +247,20 @@ The isolated [recognition exchange](../../internal/landirect/recognition.go) acc
 
 ### LAN session lifetime
 
+Only the approved LAN binding owns the local session. A plugin binding update or disconnect cannot retire it. Removing the LAN binding cancels pending setup and active and retiring sessions for that peer. Removing the entire device invalidates both paths. The independent transports share a committed device sequence to prevent a reconnect from publishing an already received automatic copy again.
+
 A scoped vote belongs to the active device and binding snapshot. On receipt of both selections, the device service stores only the mutually selected paths. The independent LAN path uses the authorization transcript as its private remote context. A reconnect verifies the peer key and readiness on a new TLS connection. Each approved clip stream rechecks the binding ID and combined trust revision. Pausing, removing or replacing the path invalidates the previous grant. Removing the independent LAN path does not tear down Relay. The isolated transport tests use explicit endpoint hints and the phase 2 SQLite receiver. Foreground discovery can now hand the admitted socket to clipboard delivery. Automatic reconnect remains separate.
 
 ### LAN review in hosts
 
-The service, CLI, Desktop and Mobile binding forward a displayed request ID and path revisions to the same Engine decision. The host shows one peer with independent transport choices. An existing connection on another path cannot complete a LAN review. During approval the reader observes cancellation even after a vote. Both sides echo the intersection before committing. If either local write fails, matching readiness still prevents a usable session. Restart requires fresh proof. The explicit endpoint fixture exercises the service without automatic discovery.
+The service, CLI, Desktop and Mobile binding forward a displayed request ID and path revisions to the same Engine decision. The host shows one peer with independent transport choices. An existing connection on another path cannot complete a LAN review. During approval the reader observes cancellation even after a vote. An authenticated expiry notice ends review on the other device without waiting for its local deadline. Neither the notice nor a disconnect can authorize a binding. Both sides echo the intersection before committing. If either local write fails, matching readiness still prevents a usable session. Restart requires fresh proof. The explicit endpoint fixture exercises the service without automatic discovery.
 
 A fresh bilateral pairing window can expose a volatile proposal for a revoked key. Until mutual approval the database keeps the tombstone and no LAN path. Removing the device during review cancels the socket. The unchanged plugin handshake may independently reintroduce a pending path when a verified peer reconnects.
 
 A live LAN grant checks the device, binding, enabled state and authorization revisions in one SQLite snapshot at each trust boundary. On a query error the session cannot transfer. No authorization cache outlives a pause or removal.
+
+At Android startup, [Delivery](../../engine/internal/delivery/peer_backend.go)
+retains device IDs and binding revisions only to restrict which authenticated
+primaries can wake the first automatic copy. The snapshot cannot authorize
+a connection or a send. Replacing the binding invalidates the wait even if
+the device ID stays the same.

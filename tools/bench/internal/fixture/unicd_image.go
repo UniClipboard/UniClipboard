@@ -4,25 +4,19 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
 	"image/png"
-	"io"
-	"log"
 	"math/rand/v2"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
 	"time"
 
-	"tailscale.com/derp/derpserver"
-	"tailscale.com/tailcfg"
-	"tailscale.com/types/key"
+	"github.com/uniclipboard/unic/e2e/testderp"
 )
 
 const (
@@ -34,77 +28,9 @@ const (
 	UnicdImageHeight = 1536
 )
 
-// LoopbackDERP hosts an isolated in-process DERP server and DERPMap HTTP
-// endpoint on 127.0.0.1 so paired unicd benchmarks never touch external relays.
-type LoopbackDERP struct {
-	derpSrv *derpserver.Server
-	tlsSrv  *httptest.Server
-	mapSrv  *httptest.Server
-}
-
 // StartLoopbackDERP starts a local loopback DERP server and DERPMap endpoint.
-func StartLoopbackDERP() (*LoopbackDERP, error) {
-	d := derpserver.New(key.NewNode(), func(string, ...any) {})
-	tlsSrv := httptest.NewUnstartedServer(derpserver.Handler(d))
-	// net/http includes peer addresses in handshake diagnostics.
-	tlsSrv.Config.ErrorLog = log.New(io.Discard, "", 0)
-	tlsSrv.StartTLS()
-	tcpAddr, ok := tlsSrv.Listener.Addr().(*net.TCPAddr)
-	if !ok {
-		tlsSrv.Close()
-		_ = d.Close()
-		return nil, errors.New("unexpected DERP listener address type")
-	}
-	regions := map[tailcfg.DERPRegionID]*tailcfg.DERPRegion{
-		1: {
-			RegionID:   1,
-			RegionCode: "lab",
-			RegionName: "Local",
-			Nodes: []*tailcfg.DERPNode{{
-				Name:             "1a",
-				RegionID:         1,
-				HostName:         "127.0.0.1",
-				IPv4:             "127.0.0.1",
-				IPv6:             "none",
-				DERPPort:         tcpAddr.Port,
-				STUNPort:         -1,
-				InsecureForTests: true,
-			}},
-		},
-	}
-	mapSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(tailcfg.DERPMap{Regions: regions})
-	}))
-	return &LoopbackDERP{
-		derpSrv: d,
-		tlsSrv:  tlsSrv,
-		mapSrv:  mapSrv,
-	}, nil
-}
-
-// URL returns the local HTTP URL serving the DERPMap JSON.
-func (d *LoopbackDERP) URL() string {
-	if d == nil || d.mapSrv == nil {
-		return ""
-	}
-	return d.mapSrv.URL
-}
-
-// Close shuts down the DERPMap HTTP server and DERP TLS server.
-func (d *LoopbackDERP) Close() {
-	if d == nil {
-		return
-	}
-	if d.mapSrv != nil {
-		d.mapSrv.Close()
-	}
-	if d.tlsSrv != nil {
-		d.tlsSrv.Close()
-	}
-	if d.derpSrv != nil {
-		_ = d.derpSrv.Close()
-	}
+func StartLoopbackDERP() (*testderp.Server, error) {
+	return testderp.Start()
 }
 
 // DeterministicImagePNG generates a reproducible incompressible RGB PNG image

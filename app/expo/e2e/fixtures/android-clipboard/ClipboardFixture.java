@@ -35,6 +35,13 @@ public final class ClipboardFixture extends Activity {
         super.onWindowFocusChanged(focused);
         if (!focused) return;
         ClipboardManager clipboard = getSystemService(ClipboardManager.class);
+        if (getIntent().getBooleanExtra("readGeneration", false)) {
+            ClipDescription description = clipboard.getPrimaryClipDescription();
+            long timestamp = android.os.Build.VERSION.SDK_INT >= 26 && description != null
+                    ? description.getTimestamp() : 0;
+            status.setText("Generation " + timestamp);
+            return;
+        }
         String input = getIntent().getStringExtra("clipboardText");
         String image = getIntent().getStringExtra("clipboardImage");
         if (image != null && !written) {

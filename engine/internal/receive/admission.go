@@ -176,11 +176,16 @@ func checkReceiveManifest(parts []ReceivePart, fileMax int64) error {
 	return nil
 }
 
-func (s *Service) checkClipLimits(parts []ReceivePart) error {
+func (s *Service) checkClipLimits(parts []ReceivePart, route api.TransportRoute) error {
 	s.rt.Lock()
 	lim := s.pol.Settings.Limits
 	fileMax := s.pol.Settings.Sync.CrossNetworkFileMaxBytes
 	s.rt.Unlock()
+	// Only the authenticated LAN stream sets this route. Retain the ordinary
+	// batch ceiling even when the receiver disables cross-network files.
+	if route == api.RouteLANDirect {
+		fileMax = wire.HardCrossNetworkFileMaxBytes
+	}
 	if err := checkReceiveManifest(parts, fileMax); err != nil {
 		return err
 	}
@@ -377,7 +382,8 @@ func (s *Service) claimReceive(t *receiveTicket, req ReceiveRequest) (receiveRes
 	}
 	t.claim.key = store.DedupKey{Source: source, Transfer: req.Transfer, View: req.View}
 	t.catchupText = req.catchupVersionedText()
-	if !t.catchupText && req.CatchupID != "" {
+	// Receipt deduplication spans peer paths. Only the requesting backend owns a catch-up.
+	if req.CatchupID != "" && (!t.catchupText || req.Backend != api.BackendTailcat) {
 		return receiveRejected, "rejected", api.CodeInvalidArgument
 	}
 

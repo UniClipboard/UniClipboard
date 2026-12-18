@@ -17,6 +17,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/uniclipboard/unic/e2e/testderp"
 )
 
 func main() {
@@ -122,6 +124,15 @@ func mainCommand(ctx context.Context, args []string) error {
 	c.manifest.Suite = cfg.Suite
 	c.manifest.SharedHostControl = *allowShared
 	c.manifest.Limits = limits
+	if *benchmark && *allowShared && args[0] == "run" {
+		relay, err := testderp.Start()
+		if err != nil {
+			return err
+		}
+		defer relay.Close()
+		c.derpMapURL = relay.URL()
+		c.manifest.Limits = append(c.manifest.Limits, "Shared-host control uses a loopback DERP map and relay.")
+	}
 	if args[0] != "doctor" {
 		c.manifest.PlannedMeasurements = plannedMeasurements(cfg)
 		c.manifest.PayloadBound = plannedPayloadBound(cfg)
@@ -174,6 +185,7 @@ func newController(mode, source, output string, keepPrivate bool) (*controller, 
 }
 
 type controller struct {
+	derpMapURL                                string
 	benchmarkLab                              string
 	config                                    lab
 	output, public, private, source, snapshot string
@@ -316,7 +328,7 @@ func (c *controller) execute(ctx context.Context, mode string, allowShared bool)
 			if err != nil {
 				return err
 			}
-			if err = n.action(ctx, "configure", installConfig{Name: n.name, Hashes: hashes, Plugins: plugins}); err != nil {
+			if err := n.action(ctx, "configure", installConfig{Name: n.name, Hashes: hashes, Plugins: plugins, DERPMapURL: c.derpMapURL}); err != nil {
 				return err
 			}
 		}

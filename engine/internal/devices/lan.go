@@ -18,6 +18,9 @@ import (
 	"github.com/uniclipboard/unic/internal/store"
 )
 
+// This terminal byte is outside both approval masks. It can only abort review.
+const lanReviewExpired byte = 0x80
+
 // A request belongs to one proof and expires with the connection. Never
 // recover a decision from a pending binding after restart.
 type lanRequest struct {
@@ -153,8 +156,14 @@ func (s *Service) NegotiateLAN(ctx context.Context, c *landirect.PeerConn, outgo
 		return nil, err
 	}
 	id := r.device.ID
-	_ = c.SetDeadline(r.until)
-	stop := context.AfterFunc(live, func() { _ = c.Close() })
+	// The exchange owns writes. On expiry it can send a final notice before
+	// closing the socket. Explicit cancellation still interrupts all I/O.
+	_ = c.SetWriteDeadline(r.until)
+	stop := context.AfterFunc(live, func() {
+		if errors.Is(live.Err(), context.Canceled) {
+			_ = c.Close()
+		}
+	})
 	defer func() {
 		stop()
 		r.cancel()
@@ -169,6 +178,13 @@ func (s *Service) NegotiateLAN(ctx context.Context, c *landirect.PeerConn, outgo
 	s.hooks.OnDeviceChanged(id)
 	selected, common, err := r.exchange(live, c)
 	if err != nil {
+		if errors.Is(live.Err(), context.DeadlineExceeded) {
+			// This best-effort write never extends the decision deadline.
+			if c.SetWriteDeadline(time.Now().Add(250*time.Millisecond)) == nil {
+				_, _ = c.Write([]byte{lanReviewExpired})
+			}
+			return nil, context.DeadlineExceeded
+		}
 		return nil, err
 	}
 	s.mu.Lock()
@@ -199,23 +215,32 @@ func (s *Service) NegotiateLAN(ctx context.Context, c *landirect.PeerConn, outgo
 func (r *lanRequest) exchange(ctx context.Context, c *landirect.PeerConn) ([]store.Binding, byte, error) {
 	peer := make(chan byte, 1)
 	confirmed := make(chan byte, 1)
+	// Keep reading while waiting for local input. A disconnect or expiry
+	// after the first vote must invalidate that vote immediately.
+	failed := make(chan error, 1)
 	go func() {
 		var buf [1]byte
-		if _, err := io.ReadFull(c, buf[:]); err != nil || buf[0] == 0 || buf[0] > 3 {
-			r.cancel()
-			return
+		for _, dst := range []chan byte{peer, confirmed} {
+			if _, err := io.ReadFull(c, buf[:]); err != nil {
+				failed <- landirect.ErrUnreachable
+				return
+			}
+			switch buf[0] {
+			case 1, 2, 3:
+				dst <- buf[0]
+			case lanReviewExpired:
+				failed <- context.DeadlineExceeded
+				return
+			default:
+				failed <- landirect.ErrUnreachable
+				return
+			}
 		}
-		peer <- buf[0]
-		// Keep reading while waiting for local review. A disconnect after
-		// the first vote must invalidate that vote immediately.
-		if _, err := io.ReadFull(c, buf[:]); err != nil {
-			r.cancel()
-			return
-		}
-		confirmed <- buf[0]
 	}()
 	var selected []store.Binding
 	select {
+	case err := <-failed:
+		return nil, 0, err
 	case <-ctx.Done():
 		return nil, 0, landirect.ErrUnreachable
 	case selected = <-r.vote:
@@ -241,8 +266,12 @@ func (r *lanRequest) exchange(ctx context.Context, c *landirect.PeerConn) ([]sto
 			if ack == common {
 				return selected, common, nil
 			}
+		case err := <-failed:
+			return nil, 0, err
 		case <-ctx.Done():
 		}
+	case err := <-failed:
+		return nil, 0, err
 	case <-ctx.Done():
 	}
 	return nil, 0, landirect.ErrUnreachable

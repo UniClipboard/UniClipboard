@@ -4,6 +4,8 @@
     <application android:label="Clipboard Fixture" android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity android:name=".ClipboardFixture" android:exported="true"
             android:launchMode="singleTop" />
+        <activity android:name=".PasteFixture" android:exported="true"
+            android:permission="android.permission.DUMP" android:excludeFromRecents="true" />
         <provider android:name=".ImageProvider"
             android:authorities="app.uniclipboard.e2e.clipboard.images"
             android:exported="true" android:grantUriPermissions="true" />

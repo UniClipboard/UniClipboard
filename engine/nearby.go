@@ -79,12 +79,13 @@ func (e *Engine) Nearby(ctx context.Context, req api.NearbyRequest) (api.NearbyS
 }
 
 func (e *Engine) runNearby(network context.Context, p *discovery.Presence, w *discovery.Window) {
-	w.Run(p, func(review context.Context, c *landirect.PeerConn, outgoing bool, ready func()) {
+	w.Run(p, func(review context.Context, c *landirect.PeerConn, outgoing bool, ready func()) error {
 		session, err := e.dev.NegotiateLAN(review, c, outgoing)
 		if err != nil || review.Err() != nil {
-			return
+			return err
 		}
 		e.serveNearby(network, session, ready)
+		return nil
 	})
 }
 
@@ -316,8 +317,8 @@ func (e *Engine) nearbyChanged(ctx context.Context) {
 	if ctx.Err() == nil {
 		e.nearby.wake()
 	}
-	e.rt.Unlock()
 	e.ev.Publish(nil, api.EventDevices)
+	e.rt.Unlock()
 }
 
 func (e *Engine) serveNearby(ctx context.Context, session *devices.LANSession, ready func()) {

@@ -16,8 +16,16 @@ var syncFixtureDay atomic.Int64
 
 func syncFixtureRoutes(mux *http.ServeMux, n *host.Node) {
 	lanDirectFaultFixtureRoutes(mux, n)
-	mux.HandleFunc("GET /test/sync/lan-candidates", func(w http.ResponseWriter, _ *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]int{"count": n.Engine().LANDirectCandidatesForE2E()})
+	mux.HandleFunc("GET /test/sync/written", func(w http.ResponseWriter, _ *http.Request) {
+		if syncFixtureTransport == nil {
+			http.Error(w, "missing transport", 500)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]int64{
+			"written":     syncFixtureTransport.written.Load(),
+			"offers":      syncFixtureTransport.offers.Load(),
+			"offer_bytes": syncFixtureTransport.offerBytes.Load(),
+		})
 	})
 	mux.HandleFunc("POST /test/sync/{operation}", func(w http.ResponseWriter, r *http.Request) {
 		if syncFixtureTransport == nil {

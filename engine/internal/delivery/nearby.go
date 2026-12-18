@@ -2,6 +2,7 @@ package delivery
 
 import (
 	"context"
+	"time"
 
 	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/devices"
@@ -22,19 +23,28 @@ func (s *Service) ServeNearby(ctx context.Context, session *devices.LANSession, 
 		return landirect.ErrUnreachable
 	}
 
-	if s.lanBackend == nil {
-		s.lanBackend = &PeerBackend{
-			s: s, id: api.LANInstance, Authority: s.authority(api.LANInstance),
-			supportsSendSequence: true,
-			scheduler:            NewScheduler[relaySharedBatch](s.rt.AdmitWorkers, &s.rt.Workers),
-		}
-	}
-	link, err := s.Nearby.Start(ctx, session, s.lanBackend, s.ident.DeviceID())
+	backend := s.nearbyBackendLocked()
+	link, err := s.Nearby.Start(ctx, session, backend.Transport, s.ident.DeviceID())
 	s.rt.Unlock()
 	if err != nil {
 		return err
 	}
 	return s.Nearby.Serve(ctx, link, ready)
+}
+
+// An authorized but disconnected file target still has a queue and a result.
+func (s *Service) nearbyBackendLocked() *LANCoordinator {
+	if s.lanBackend == nil {
+		peer := &PeerBackend{
+			s: s, id: api.LANInstance, Authority: s.authority(api.LANInstance),
+			supportsSendSequence: true,
+			scheduler:            NewScheduler[relaySharedBatch](s.rt.AdmitWorkers, &s.rt.Workers),
+		}
+		l := &LANCoordinator{PeerBackend: peer}
+		l.Transport = lan.New(&s.Nearby, s.ident, l, l.admitWork, &s.rt.Workers)
+		s.lanBackend = l
+	}
+	return s.lanBackend
 }
 
 // Queue the approved binding, never a socket or a body grant.
@@ -44,12 +54,60 @@ type nearbyOffer struct {
 	alternatives []Backend
 }
 
-func (s *Service) nearbySnapshot(backends []Backend) *nearbyOffer {
-	links := s.Nearby.Snapshot()
+// Joining an in-flight setup and waiting for reauthentication share one deadline.
+func (s *Service) joinNearby(ctx context.Context, req DispatchRequest) (map[string]lan.SetupResult, time.Time) {
+	var until time.Time
+	budget := landirect.DialTimeout
+	if req.Origin == api.OriginClipboard && !req.UserInitiated {
+		until = s.Nearby.ClaimResumeDeadline()
+		if !until.IsZero() {
+			budget = min(budget, time.Until(until))
+		}
+	}
+	return s.Nearby.Join(ctx, req.DeviceIDs, req.ExcludeOriginDevice, budget), until
+}
+
+// Never delay an available provider for discovery. A registered peer
+// backend alone says nothing about live sessions or Relay availability.
+func (s *Service) otherPathReady(backends []Backend, settings api.SyncSettings) bool {
+	for _, b := range backends {
+		peer, ok := b.(*PeerBackend)
+		if !ok || policy.OutboundP2P(settings) && len(peer.LiveTargets()) > 0 {
+			return true
+		}
+		if policy.OutboundCloud(settings) && s.Relay != nil {
+			if _, _, _, ready := s.Relay.SnapshotClient(); ready {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (s *Service) nearbySnapshot(links map[string]lan.Binding, backends []Backend, req DispatchRequest, settings api.SyncSettings) *nearbyOffer {
+	// A named request without offline Relay must report an unreachable device
+	// even when both transports are disconnected. Never infer a LAN grant.
+	if req.Origin == api.OriginExplicit && !policy.OutboundCloud(settings) {
+		for _, id := range req.DeviceIDs {
+			peer := string(id)
+			if _, ok := links[peer]; ok || policy.OutboundP2P(settings) && s.PeerConnected("", peer) {
+				continue
+			}
+			if b, rev, ok := devices.TrustedBinding(s.st, peer, api.LANInstance); ok && b.SyncEnabled {
+				if links == nil {
+					links = make(map[string]lan.Binding)
+				}
+				links[peer] = lan.Binding{ID: b.ID, Revision: rev}
+			}
+		}
+	}
 	if len(links) == 0 {
 		return nil
 	}
-	return &nearbyOffer{s.lanBackend, links, backends}
+	s.rt.Lock()
+	b := s.nearbyBackendLocked()
+	s.rt.Unlock()
+	return &nearbyOffer{b.PeerBackend, links, backends}
 }
 
 func (o *nearbyOffer) Submit(ctx context.Context, v BackendView, h DispatchReporter) (bool, *fault.Error) {

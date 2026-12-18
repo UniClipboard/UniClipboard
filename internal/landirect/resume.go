@@ -129,10 +129,11 @@ func CheckDestination(dest Destination) error {
 	return checkSpace(root, bytes)
 }
 
-func resumeKey(dest Destination, entries []Entry) (string, error) {
+// ManifestKey binds a checkpoint to the ordered manifest and its owner.
+func ManifestKey(owner string, entries []Entry) (string, error) {
 	hash := sha256.New()
 	enc := json.NewEncoder(hash)
-	if err := enc.Encode(dest.PeerID); err != nil {
+	if err := enc.Encode(owner); err != nil {
 		return "", ErrUnavailable
 	}
 	for _, entry := range entries {

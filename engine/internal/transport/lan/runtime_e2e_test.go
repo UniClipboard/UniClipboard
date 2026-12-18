@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -140,7 +141,79 @@ func (s *fixtureSource) send(ctx context.Context, link *duplex, id string) (rpc.
 	return link.send(ctx, rpc.Send{DispatchID: id, Clip: m}, s)
 }
 
-func (p *fixturePeer) start(t *testing.T) *clipRuntime {
+type candidate struct {
+	wire.LANEndpoint
+	Binding
+}
+
+func (c candidate) sameCredential(other candidate) bool {
+	return c.CertFP == other.CertFP && c.Binding == other.Binding
+}
+
+// A fixture listener scopes streams to the active connection generation.
+type fixtureListener struct {
+	endpoint *landirect.ControlEndpoint
+	ctx      context.Context
+	cancel   context.CancelFunc
+}
+
+// Only local stage names and bounded reason codes cross the setup boundary.
+type setupFailure struct{ stage, reason string }
+
+func (f *setupFailure) Error() string { return f.stage + ": " + f.reason }
+func (f *setupFailure) Unwrap() error { return landirect.ErrUnreachable }
+
+// The isolated clip fixture dials pinned endpoints without starting discovery.
+// Production accepts streams only from the socket that proved the binding.
+type fixtureRuntime struct {
+	mu       sync.Mutex
+	receiver *fixturePeer
+
+	listener   *fixtureListener
+	candidates map[string]candidate
+	links      []*duplex
+	stopped    chan struct{}
+	accepted   chan *duplex
+}
+
+func (r *fixtureRuntime) authorized(peer string, c candidate) bool {
+	return r.authorizationFailure(peer, c) == ""
+}
+
+func (r *fixtureRuntime) authorizationFailure(peer string, c candidate) string {
+	if c.ExpiresAtMS <= time.Now().UnixMilli() {
+		return "candidate_expired"
+	}
+	current, ok := r.receiver.Trusted(peer)
+	if !ok || current != c.Binding {
+		return "not_authorized"
+	}
+	return ""
+}
+
+func (r *fixtureRuntime) bind(gen *fixtureListener, raw net.Conn, peer string, c candidate, incoming bool) (*duplex, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.listener != gen || gen.ctx.Err() != nil {
+		return nil, &setupFailure{"bind", "no_listener"}
+	}
+	if !r.candidates[peer].sameCredential(c) {
+		return nil, &setupFailure{"bind", "credential_changed"}
+	}
+	if reason := r.authorizationFailure(peer, c); reason != "" {
+		return nil, &setupFailure{"bind", reason}
+	}
+	lifetime, cancel := context.WithDeadline(gen.ctx, time.UnixMilli(c.ExpiresAtMS))
+	d := &duplex{ctx: lifetime, cancel: cancel, peer: peer, binding: c.Binding, current: func() bool { return r.authorized(peer, c) }, receiver: r.receiver}
+	if err := d.bind(raw, incoming); err != nil {
+		cancel()
+		return nil, &setupFailure{"bind", "mux_failed"}
+	}
+	r.links = append(r.links, d)
+	return d, nil
+}
+
+func (p *fixturePeer) start(t *testing.T) *fixtureRuntime {
 	t.Helper()
 	db, err := store.Open(filepath.Join(t.TempDir(), "history.db"))
 	if err != nil {
@@ -150,7 +223,7 @@ func (p *fixturePeer) start(t *testing.T) *clipRuntime {
 	p.paused = make(chan struct{})
 	p.resume = make(chan struct{})
 	t.Cleanup(func() { _ = db.Close() })
-	rt, err := startClips(p, p)
+	rt, err := startClips(p)
 	if err != nil {
 		t.Fatal("LAN endpoint unavailable")
 	}
@@ -158,13 +231,13 @@ func (p *fixturePeer) start(t *testing.T) *clipRuntime {
 	return rt
 }
 
-func (r *clipRuntime) installHint(peer string, hint candidate) {
+func (r *fixtureRuntime) installHint(peer string, hint candidate) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.candidates[peer] = hint
 }
 
-func (r *clipRuntime) approve(peer string, other *clipRuntime) {
+func (r *fixtureRuntime) approve(peer string, other *fixtureRuntime) {
 	ep := other.listener.endpoint
 	r.installHint(peer, candidate{
 		wire.LANEndpoint{Addrs: ep.Addrs()[:1], CertFP: ep.Fingerprint(), ExpiresAtMS: ep.Expires().UnixMilli()},
@@ -197,15 +270,21 @@ func offLinkHint(t *testing.T) string {
 	return ""
 }
 
-// Measure the existing one-shot handshake without plugin startup or discovery.
+// Compare against the one-shot handshake. Only the isolated fixture speaks
+// the retired protocols, so incompatible ALPNs must still fail here.
+const (
+	oneShotALPN      = "unic-lan-control/1"
+	experimentalALPN = "unic-lan-clip-experimental/1"
+)
+
 func controlSetup(ctx context.Context, t *testing.T, experimental *landirect.ControlEndpoint) time.Duration {
 	t.Helper()
-	left, err := landirect.NewControlEndpoint()
+	left, err := landirect.NewControlEndpoint(oneShotALPN)
 	if err != nil {
 		t.Fatal("control sender unavailable")
 	}
 	defer func() { _ = left.Close() }()
-	right, err := landirect.NewControlEndpoint()
+	right, err := landirect.NewControlEndpoint(oneShotALPN)
 	if err != nil {
 		t.Fatal("control receiver unavailable")
 	}
@@ -224,7 +303,7 @@ func controlSetup(ctx context.Context, t *testing.T, experimental *landirect.Con
 	return elapsed
 }
 
-func expectSetupFailure(ctx context.Context, t *testing.T, r *clipRuntime, peer, stage, reason string) {
+func expectSetupFailure(ctx context.Context, t *testing.T, r *fixtureRuntime, peer, stage, reason string) {
 	t.Helper()
 	start := time.Now()
 	d, err := r.connect(ctx, peer)
@@ -370,7 +449,7 @@ func runIndependentLAN(t *testing.T) {
 			if x.listener != nil || y.listener != nil || !out.mux.IsClosed() || !in.mux.IsClosed() {
 				t.Fatal("listener or session retained")
 			}
-			if a.commits.Load() != 2 || b.commits.Load() != 3 || len(x.conns)+len(y.conns) != 0 {
+			if a.commits.Load() != 2 || b.commits.Load() != 3 || len(out.conns)+len(in.conns) != 0 {
 				t.Fatal("unexpected commits or active streams")
 			}
 			_ = a.db.Close()
@@ -389,4 +468,132 @@ func runIndependentLAN(t *testing.T) {
 
 func (p *fixturePeer) ClipReceived(peer, id, view string) bool {
 	return p.lookup != nil && p.lookup(peer, id, view)
+}
+
+// The original isolated stream fixture supplies its own endpoint and pin.
+func (r *fixtureRuntime) stopListener() {
+	if rt := r.listener; rt != nil {
+		r.listener = nil
+		rt.cancel()
+		_ = rt.endpoint.Close()
+	}
+
+}
+
+func (r *fixtureRuntime) resolvePin(rt *fixtureListener, pin string) (string, candidate, bool) {
+	r.mu.Lock()
+	if r.listener != rt {
+		r.mu.Unlock()
+		return "", candidate{}, false
+	}
+	var peer string
+	var c candidate
+	for id, entry := range r.candidates {
+		if entry.CertFP != pin {
+			continue
+		}
+		if peer != "" {
+			r.mu.Unlock()
+			return "", candidate{}, false
+		}
+		peer, c = id, entry
+	}
+	r.mu.Unlock()
+	return peer, c, peer != "" && r.authorized(peer, c)
+}
+
+func (r *fixtureRuntime) route(peer string) (*fixtureListener, candidate, string) {
+	r.mu.Lock()
+	rt, c := r.listener, r.candidates[peer]
+	r.mu.Unlock()
+	switch {
+	case rt == nil:
+		return nil, candidate{}, "no_listener"
+	case c.CertFP == "":
+		return nil, candidate{}, "no_candidate"
+	}
+	if failure := r.authorizationFailure(peer, c); failure != "" {
+		return nil, candidate{}, failure
+	}
+	return rt, c, ""
+}
+
+func startClips(receiver *fixturePeer) (*fixtureRuntime, error) {
+	ep, err := landirect.NewControlEndpoint(experimentalALPN)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithDeadline(context.Background(), ep.Expires())
+	gen := &fixtureListener{endpoint: ep, ctx: ctx, cancel: cancel}
+	r := &fixtureRuntime{
+		receiver: receiver, stopped: make(chan struct{}),
+		accepted: make(chan *duplex),
+	}
+	r.listener = gen
+	r.candidates = make(map[string]candidate)
+
+	// Expiry and explicit stop share one shutdown path. Detach before
+	// waiting so no new session or sender can register after shutdown.
+	context.AfterFunc(ctx, func() {
+		r.mu.Lock()
+		r.stopListener()
+		clear(r.candidates)
+		r.mu.Unlock()
+		for _, d := range r.links {
+			d.stopApproved()
+		}
+		close(r.stopped)
+	})
+	ep.Serve(func(pin string) bool {
+		_, _, ok := r.resolvePin(gen, pin)
+		return ok
+	}, func(raw net.Conn, pin string) {
+		peer, c, ok := r.resolvePin(gen, pin)
+		if !ok {
+			return
+		}
+		d, err := r.bind(gen, raw, peer, c, true)
+		if err != nil {
+			return
+		}
+		defer d.running.Done()
+		timer := time.NewTimer(controlTimeout)
+		defer timer.Stop()
+		select {
+		case r.accepted <- d:
+			d.serve()
+		case <-timer.C:
+			_ = d.mux.Close()
+		case <-ctx.Done():
+			_ = d.mux.Close()
+		}
+	})
+	return r, nil
+}
+
+func (r *fixtureRuntime) stop() {
+	r.mu.Lock()
+	if r.listener != nil {
+		r.listener.cancel()
+	}
+	r.mu.Unlock()
+	<-r.stopped
+}
+
+func (r *fixtureRuntime) connect(ctx context.Context, peer string) (*duplex, error) {
+	gen, c, reason := r.route(peer)
+	if gen == nil {
+		return nil, &setupFailure{"route", reason}
+	}
+	raw, reason := gen.endpoint.Dial(ctx, c.Addrs, c.CertFP)
+	if raw == nil {
+		return nil, &setupFailure{"dial", reason}
+	}
+	d, err := r.bind(gen, raw, peer, c, false)
+	if err != nil {
+		_ = raw.Close()
+		return nil, err
+	}
+	go func() { defer d.running.Done(); d.serve() }()
+	return d, nil
 }

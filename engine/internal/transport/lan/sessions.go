@@ -11,11 +11,12 @@ import (
 // Sessions owns authenticated sockets for one Engine. Device projections can
 // hold the runtime lock. Never wait for workers or call Delivery under mu.
 type Sessions struct {
-	mu       sync.Mutex
-	changed  chan struct{}
-	active   map[string]*Approved
-	retiring map[*Approved]struct{}
-	pending  map[string]*setup
+	mu        sync.Mutex
+	changed   chan struct{}
+	active    map[string]*Approved
+	retiring  map[*Approved]struct{}
+	pending   map[string]*setup
+	returning *resumeWindow
 }
 
 func (s *Sessions) current(peer string) *Approved {
@@ -54,6 +55,17 @@ func (s *Sessions) Snapshot() map[string]Binding {
 func (s *Sessions) Stop(peer string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.stopLocked(peer)
+}
+
+func (s *Sessions) stopLocked(peer string) {
+	if w := s.returning; w != nil {
+		delete(w.grants, peer)
+		if peer == "" || len(w.grants) == 0 {
+			s.returning = nil
+		}
+		s.notifyLocked()
+	}
 	for id, attempt := range s.pending {
 		if peer == "" || peer == id {
 			delete(s.pending, id)
@@ -101,7 +113,7 @@ func (s *Sessions) Start(ctx context.Context, session approvedSession, receiver 
 	}
 	if old := s.active[link.Peer()]; old != nil {
 		switch {
-		case old.Binding() != link.Binding() || old.generation.ctx.Err() != nil || old.mux.IsClosed():
+		case old.Binding() != link.Binding() || old.ctx.Err() != nil || old.mux.IsClosed():
 			old.Cancel()
 		case old.precedes(link):
 			s.retire(link)
@@ -111,11 +123,15 @@ func (s *Sessions) Start(ctx context.Context, session approvedSession, receiver 
 		}
 	}
 	s.active[link.Peer()] = link
+	s.notifyLocked()
+	return link, nil
+}
+
+func (s *Sessions) notifyLocked() {
 	if s.changed != nil {
 		close(s.changed)
 		s.changed = nil
 	}
-	return link, nil
 }
 
 func (s *Sessions) Serve(ctx context.Context, link *Approved, ready func()) error {
@@ -150,10 +166,10 @@ func (a *Approved) precedes(b *Approved) bool {
 // Fence new streams under the same lock used by attach. Already admitted
 // streams keep their credentials and remain subject to immediate revocation.
 func (s *Sessions) retire(link *Approved) {
-	r := link.rt
+	r := link.duplex
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.listener = nil
+	r.retired = true
 	if len(r.conns) == 0 {
 		link.Cancel()
 		return

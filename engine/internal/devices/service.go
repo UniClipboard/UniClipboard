@@ -30,10 +30,8 @@ type Hooks struct {
 	HasLivePeerVersion     func(binding store.Binding, d store.Device) bool
 	RelayRouteReady        func(deviceID string) bool
 	SyncPeerStates         func()
-	StopLANBinding         func(instanceID, deviceID string, syncEnabled, unpair bool)
 	StopLANPeer            func(deviceID string)
 	RevokeRelayPeer        func(deviceID string, remove bool)
-	RefreshLANDirect       func(b store.Binding)
 	OnBindingRemovedLocked func(b store.Binding)
 	OnDeviceRevokedLocked  func(deviceID string)
 	OnDeviceChanged        func(id string)
@@ -334,15 +332,13 @@ func (s *Service) bindingOp(id string, rev int64, step audit.StepType, reconcile
 		return api.DeviceBinding{}, StoreError(err)
 	}
 	s.obs.RecordDeviceChange(generation, step, b.DeviceID, b.ID, b.InstanceID)
-	if !b.SyncEnabled || !b.Policy.Normalized().Files.AllowsReceive() {
-		s.hooks.StopLANBinding(b.InstanceID, b.DeviceID, b.SyncEnabled, false)
+	if b.InstanceID == store.LANInstance && (!b.SyncEnabled || !b.Policy.Normalized().Files.AllowsReceive()) {
+		s.hooks.StopLANPeer(b.DeviceID)
 	}
 	if reconcile && b.InstanceID != store.LANInstance {
 		s.hooks.SyncPeerStates()
 		if !b.SyncEnabled {
 			s.hooks.RevokeRelayPeer(b.DeviceID, false)
-		} else {
-			s.hooks.RefreshLANDirect(b)
 		}
 	}
 	s.hooks.OnDeviceChanged(b.DeviceID)
@@ -371,8 +367,9 @@ func (s *Service) RemoveBinding(req api.BindingRequest) *fault.Error {
 		return StoreError(err)
 	}
 	s.obs.RecordDeviceChange(generation, audit.StepBindingRemoved, b.DeviceID, b.ID, b.InstanceID)
-	s.hooks.StopLANBinding(b.InstanceID, b.DeviceID, false, true)
-	if b.InstanceID != store.LANInstance {
+	if b.InstanceID == store.LANInstance {
+		s.hooks.StopLANPeer(b.DeviceID)
+	} else {
 		s.hooks.RevokeRelayPeer(b.DeviceID, true)
 	}
 	s.hooks.SyncPeerStates()

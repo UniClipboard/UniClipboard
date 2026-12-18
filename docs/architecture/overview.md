@@ -44,6 +44,7 @@ unic 使用 monorepo：平台无关的 Go 核心位于根目录，各端宿主�
   The repository docs check compares each reviewed page and its tracked paths between the PR branch tip and the merge preview. When `main` changes a tracked path, update the PR branch, review the page again, and wait for the new check before merging, even if the page text is unchanged. After a two-parent merge, the push check accepts the branch tip's verification only if the page and its tracked paths match the merged tree. See the [architecture verification procedure](README.md#verification).
 - `check-expo.yml` verifies mobile bindings, TypeScript, Expo prebuild, and JavaScript bundles on matching PRs. PRs that change Expo, the shared mobile runner or the workflow also run Android demo-shell acceptance. The [mobile E2E runner](../../e2e/mobile/README.md) shares its device configuration with the project MCP server. The Expo controller installs the isolated shell and records source identities and artifact and flow hashes. Full iOS and Android simulator and emulator acceptance runs on matching pushes to `main`, on schedule, and on manual dispatch.
   The Android CI demo build isolates its Metro transform cache from the native build. The iOS live history flow retries the Auto-send copied step once if the off-state assertion fails. Each attempt taps only while the switch is on. With Auto-send copied off, the flow grants Paste from Other Apps in the disposable simulator's Settings and verifies that only an explicit read adds the next clipboard value to history.
+  The [physical paste case](../../e2e/mobile-to-desktop/README.md#physical-mac-and-android) uses a separate Android clipboard fixture. Its receiver accepts only a platform paste and reports a match without exporting clipboard data. The optional permission control targets the dedicated test UID.
   The iOS controller prepares the live suite with a fresh shell installation, an empty pasteboard, and a health check of the XCTest runner before the mobile engine opens the shell. Android opens the clean shell with an initial driver snapshot before recording. Both platforms use the same device session as the single worker and leave the first assertion to the flow. The iOS live suite allows 60 seconds per driver action, including foreground requests. First-run taps are sent at most once. During the iOS transition to Settings, only the foreground request may repeat once on ACTION_FAILED. The mobile runner exports driver preparation timings, step durations, poll counts and accessibility node counts without arguments or screen text. It keeps sanitized failure traces and validated failed-attempt video for opted-in synthetic flows. It collects captures before checking JUnit counts, including separate run-level errors. Interactive stepping and MCP observation use a disposable device outside CI. The live and migration suites launch the standalone clipboard fixture with a synthetic sample or an empty pasteboard and verify the read-back before driving Unic. The fixture may repeat a failed simulator inventory check once before launch. Both the controller and the flow report fixed fixture error codes. The fixture writes from a separate app, so the history flow still exercises iOS paste permissions.
 - The [pinned Go CLI](../guidelines/devloop.md) reads GitHub through gh. If the issue comment count changes during a read, the CLI fetches the issue and its comments once more. A second mismatch stops processing. Use `doctor` for local tools, `scan` for discovery, lease actions and verified recovery, and `status NUMBER`, `next NUMBER` or `reconcile NUMBER` for state, phase actions or projection drift. Supply `--fixture FILE` before the command to inspect an offline issue array.
 - The development lifecycle reconstructs one managed issue from ordered versioned events. Each required outcome records its PR and merge commit. A nonempty channel list keeps the issue open until publication and release verification. Blocking labels preserve the current phase.
@@ -361,6 +362,18 @@ Desktop and CLI share the Engine-owned [directory content model](../contracts/di
 
 Mobile hosts include the native clipboard generation and available write marker in the local copy identity. Android allows explicit image reads and new image generations through its fingerprint filter. Engine checks the current verified write before admitting a capture.
 
+Android keeps one private digest of the most recent timestamped clipboard
+version it observed or verified after a write. When the sync process restarts,
+a matching readable snapshot establishes a baseline without automatic capture.
+The digest cannot authorize a write or replace a live read. A new copy made
+while the process was stopped has its own generation. Explicit reads and
+snapshots without an Android timestamp retain the usual capture rules.
+
+For the first new automatic change on Android, the Engine can wait for
+an existing independent LAN grant to authenticate when no route is available.
+The [startup deadline](../contracts/sync-backend-contract.md) includes time
+spent initially suspended. A retained baseline does not count as a change.
+
 Clipboard application and history copy use the same Engine decision as Desktop.
 The binding carries `derive_png` in the apply ticket. On authorized writes it
 reads the original through the ticket lease and publishes a complete PNG file
@@ -582,7 +595,8 @@ withdrawal from a temporary credential hold. See the
 
 The existing mobile Send To sheet selects paired devices for explicit file
 sends. The Engine selects LAN Direct for an eligible file batch over the
-cross-network limit. On Android, a seekable Storage Access Framework file with
+cross-network limit. Both devices must approve LAN independently. A cross-network
+connection cannot carry this file transfer. On Android, a seekable Storage Access Framework file with
 a persisted read grant can remain an external history reference. The Engine
 reopens its descriptor and reads chunks by offset. Both mobile hosts publish
 received LAN files in their private inbox and keep references in history.

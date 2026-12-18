@@ -180,7 +180,7 @@ func (s *Service) commitReceive(t *receiveTicket, pc *plugins.ProcessedContent, 
 		hid = api.HistoryID(prepared.Item.ID)
 	}
 	dedup := s.dedupRecord(t.claim.key)
-	if t.backend == api.BackendTailcat && t.channel == "" && !t.ephemeral {
+	if sequencedPeer(t.backend) && t.channel == "" && !t.ephemeral {
 		dedup.SendSeq, dedup.SendView = t.sendSeq, t.sendView
 	}
 	dedup.RelaySignature = t.relaySignature

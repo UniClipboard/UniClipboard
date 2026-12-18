@@ -67,6 +67,8 @@ func (b *PeerBackend) clipOf(v BackendView) rpc.Clip {
 // peerTarget owns one peer destination from planning through queue scheduling,
 // route attempts, and final target settlement.
 type peerTarget struct {
+	files           *lan.Catalog
+	fileHistory     api.HistoryID
 	nearby          lan.Binding
 	alternatives    []peerChoice
 	b               *PeerBackend
@@ -83,11 +85,9 @@ type peerTarget struct {
 	afterReceipt    func()
 }
 
-// Resolve each destination once. An active authenticated Session wins over
-// a LAN introduction. Only peers without either are eligible for offline Relay.
+// Resolve ordinary plugin targets after the independent LAN selection.
 func (b *PeerBackend) destinations(v BackendView) ([]*peerTarget, *fault.Error) {
 	syncSettings := b.syncSettings()
-	allowLAN := syncpolicy.OutboundLanDirect(syncSettings)
 	allowCloud := syncpolicy.OutboundCloud(syncSettings)
 
 	sessions := b.LiveTargets()
@@ -95,20 +95,6 @@ func (b *PeerBackend) destinations(v BackendView) ([]*peerTarget, *fault.Error) 
 	for _, s := range sessions {
 		live[s.Peer] = true
 	}
-	if allowLAN && b.lan != nil && b.lan.Bridge.CanSendClip() {
-		for _, peer := range b.lan.Bridge.Candidates() {
-			if live[peer] || !v.AllowsDevice(peer) || !b.lan.Bridge.Available(peer) {
-				continue
-			}
-			binding, err := b.s.st.InstanceBinding(peer, string(b.id))
-			if err != nil {
-				continue
-			}
-			sessions = append(sessions, devices.Session[operations.CatchupClipboard]{Peer: peer, Binding: binding.ID, BindingRevision: binding.AuthRevision})
-			live[peer] = true
-		}
-	}
-
 	targets := make([]*peerTarget, 0, len(sessions))
 	for _, s := range sessions {
 		pv := v
@@ -182,7 +168,7 @@ func (b *PeerBackend) queueTargets(v BackendView, h DispatchReporter, disp plugi
 		t.job = Job[relaySharedBatch]{
 			// Bound the extra lane to a quarter of the LAN stream buffer.
 			// SendSeq still orders native application across both streams.
-			shortText: t.nearby.ID != "" && t.view.SendSeq != 0 && t.view.Set.Total <= 64<<10 && isTextOnlySendSet(t.view.Set),
+			shortText: t.files == nil && t.nearby.ID != "" && t.view.SendSeq != 0 && t.view.Set.Total <= 64<<10 && isTextOnlySendSet(t.view.Set),
 			Peer:      t.key.ID, Submission: ctxSubmission, Manual: t.view.Manual, Catchup: t.view.ReconnectCatchup.ID != "", Sequence: t.view.SendSeq,
 			Run: t.run, Drop: t.drop,
 		}
@@ -226,7 +212,11 @@ func (d *peerTarget) run(parent context.Context) {
 	d.log.SetStarted(time.Now())
 	d.queueEvent("started", "")
 	d.h.Report(d.key, Update{State: api.TargetSending})
-	d.h.Report(d.key, Update{Progress: &api.TransferProgress{TotalBytes: d.view.Set.Total, PartCount: len(d.view.Set.Parts)}})
+	parts := len(d.view.Set.Parts)
+	if d.files != nil {
+		parts = d.files.Files
+	}
+	d.h.Report(d.key, Update{Progress: &api.TransferProgress{TotalBytes: d.view.Set.Total, PartCount: parts}})
 	span, end := e.obs.StartSpan(e.obs.InheritTrace(ctx, d.view.TraceCtx), api.TraceSpanSpec{Name: "unic.sync.send", Kind: api.TraceSpanClient, Backend: d.log.Backend(), ContentKind: d.log.Kind()})
 	d.clip.TraceParent = e.obs.TraceParent(span)
 	fact, err := d.send(ctx)
@@ -295,6 +285,9 @@ func (d *peerTarget) measure(ctx context.Context, state api.TargetState, err err
 }
 
 func (d *peerTarget) send(ctx context.Context) (Fact, error) {
+	if d.files != nil {
+		return d.sendFiles(ctx)
+	}
 	b := d.b
 	if d.nearby.ID != "" {
 		peer := d.key.ID
@@ -334,9 +327,9 @@ func (d *peerTarget) send(ctx context.Context) (Fact, error) {
 	if err := b.authorizeCatchupSend(ctx, d.key.ID, d.view); err != nil {
 		return Fact{}, err
 	}
-	// Disabling LAN dialing does not make an unverified Tailcat path direct.
-	if b.lan != nil || d.s.Connection == "" || !syncpolicy.OutboundP2P(b.syncSettings()) {
-		if fact, handled, err := d.preferLocal(ctx); handled {
+	// Only a backend with path evidence can distinguish direct P2P from DERP.
+	if b.sessionEvidence != nil || d.s.Connection == "" || !syncpolicy.OutboundP2P(b.syncSettings()) {
+		if fact, handled, err := d.selectPeerRoute(ctx); handled {
 			return fact, err
 		}
 	}
@@ -361,7 +354,7 @@ func (d *peerTarget) send(ctx context.Context) (Fact, error) {
 		return Fact{}, err
 	}
 	path := b.reportPeerRoute(d.h, d.key, current)
-	if (b.lan == nil || path == rpc.LinkPathDirect) && syncpolicy.OutboundCloud(b.syncSettings()) {
+	if (b.sessionEvidence == nil || path == rpc.LinkPathDirect) && syncpolicy.OutboundCloud(b.syncSettings()) {
 		d.attempt = time.Now()
 		if fact, handled, err := d.hedge(ctx, current); handled {
 			return fact, err
@@ -401,7 +394,20 @@ func (d *peerTarget) sendRelay(ctx context.Context, plan relayPlan, reason strin
 	return d.b.sendViaRelay(ctx, plan, d.h, d.queued)
 }
 
-func (d *peerTarget) preferLocal(ctx context.Context) (Fact, bool, error) {
+// Backends without passive route evidence keep their ordinary session order.
+func (d *peerTarget) preferPeerSession() bool {
+	if d.s.Connection == "" {
+		return false
+	}
+	if d.b.sessionEvidence == nil {
+		return true
+	}
+	path, detail := d.b.sessionEvidence(d.key.ID, d.s.Connection)
+	d.log.P2PPath, d.log.P2PDetail = path, detail
+	return path == rpc.LinkPathDirect
+}
+
+func (d *peerTarget) selectPeerRoute(ctx context.Context) (Fact, bool, error) {
 	b, s, k := d.b, d.s, d.key
 	binding, err := b.s.st.InstanceBinding(k.ID, string(b.id))
 	if err != nil || binding.ID != s.Binding || binding.AuthRevision != s.BindingRevision || binding.State != store.BindingAuthorized {
@@ -415,40 +421,17 @@ func (d *peerTarget) preferLocal(ctx context.Context) (Fact, bool, error) {
 	allowCloud := syncpolicy.OutboundCloud(syncSettings)
 	allowLAN := syncpolicy.OutboundLanDirect(syncSettings)
 
-	switch {
-	case !allowLAN:
+	if !allowLAN {
 		d.log.LANResult = "disabled"
-	case b.lan == nil:
-		d.log.LANResult = "unsupported"
-	default:
-		started := time.Now()
-		dial := ctx
-		if until := d.view.setup[k.ID].Deadline; !until.IsZero() {
-			var cancel context.CancelFunc
-			dial, cancel = context.WithDeadline(ctx, until)
-			defer cancel()
-		}
-		c, reason := b.lan.Bridge.DialClip(dial, k.ID)
-		d.log.LANResult = reason
-		d.log.LANTime = time.Since(started)
-		if c != nil {
-			fact, err := d.sendClip(ctx, c)
-			return fact, true, err
-		}
+	} else if d.log.LANResult == "" {
+		d.log.LANResult = "no_candidate"
 	}
 	if ctx.Err() != nil {
 		return Fact{}, true, context.Cause(ctx)
 	}
 	d.s = b.currentSendSession(s)
-	if allowP2P && d.s.Connection != "" {
-		if b.lan == nil {
-			return Fact{}, false, nil
-		}
-		path, detail := b.sendSessionEvidence(k.ID, d.s.Connection)
-		d.log.P2PPath, d.log.P2PDetail = path, detail
-		if path == rpc.LinkPathDirect {
-			return Fact{}, false, nil
-		}
+	if allowP2P && d.preferPeerSession() {
+		return Fact{}, false, nil
 	}
 	var relayErr *fault.Error
 	if allowCloud {
@@ -544,7 +527,7 @@ func (d *peerTarget) stream(ctx context.Context, current devices.Session[operati
 
 func (b *PeerBackend) reportPeerRoute(h DispatchReporter, k Target, s devices.Session[operations.CatchupClipboard]) string {
 	var path string
-	if b.lan != nil {
+	if b.sessionEvidence != nil {
 		path = b.SendSessionPath(s.Peer, s.Connection)
 	}
 	h.Report(k, Update{Route: api.RouteP2P, Path: path})
@@ -657,7 +640,7 @@ func (b *PeerBackend) awaitSurvivor(ctx context.Context, old devices.Session[ope
 // peerSendSource answers the backend's authorize/open/progress requests for one send.
 type peerSendSource struct {
 	b          *PeerBackend
-	local      localClip
+	local      *lan.Approved
 	v          BackendView
 	conn       string
 	token      string

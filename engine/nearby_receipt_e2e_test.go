@@ -1,0 +1,91 @@
+package engine_test
+
+import (
+	"context"
+	"os"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/engine/internal/transport/lan"
+	"github.com/uniclipboard/unic/internal/wire"
+)
+
+// Query the same retained receipt on three authenticated streams. Only the
+// original approved sender may see it. Keep transfer IDs in process.
+func TestNearbyReceiptScopeEndToEnd(t *testing.T) {
+	fixture, ok := any(new(lan.Transport)).(interface {
+		ControlFaultForTest(func(string, *wire.LANControl) bool)
+	})
+	if !ok || os.Getenv("UNIC_LAN_E2E") != "1" || os.Getenv("UNIC_NEARBY_ROLE") != "" {
+		t.Skip("requires nearby-control.py and three isolated local Engines")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	m := &nearbyMultiRun{t: t, ctx: ctx}
+	t.Cleanup(m.save)
+	receiver, original, other := m.start("inbox"), m.start("original"), m.start("other")
+	m.pair(receiver, original)
+	m.pair(receiver, other)
+	var mu sync.Mutex
+	var retained string
+	var offers, queries, refused, recovered int
+	fixture.ControlFaultForTest(func(stage string, f *wire.LANControl) bool {
+		mu.Lock()
+		defer mu.Unlock()
+		switch stage {
+		case wire.LANOffer:
+			offers++
+			if retained == "" {
+				retained = f.TransferID
+			}
+		case wire.LANResultQuery:
+			queries++
+			// All queries use one ID. The identity and grant come from the
+			// real independently authenticated stream in each case.
+			f.TransferID = retained
+		case wire.LANComplete:
+			if queries == offers {
+				recovered++
+				return false
+			}
+			return true // Lose only the initial receipt for each file.
+		case wire.LANAccept:
+			if !f.Accept && f.TransferID == retained && f.Reason == string(lan.Rejected) {
+				refused++
+			}
+		}
+		return false
+	})
+	defer fixture.ControlFaultForTest(nil)
+	send := func(p *nearbyMultiPeer, name string, allowed bool) {
+		src := p.source(t, name, false)
+		job := m.send(p, name, src.input(), "", receiver)
+		if allowed {
+			m.finish(job, nil, "")
+		} else {
+			m.finish(job, receiver, api.CodeTimeout)
+		}
+		src.check(t, 1, 1)
+	}
+	send(original, "owner", true)
+	send(other, "different-peer", false)
+	m.unpair(receiver, original)
+	m.pair(receiver, original)
+	send(original, "new-approval", false)
+	mu.Lock()
+	defer mu.Unlock()
+	m.record("offers=%d queries=%d recovered=%d refused=%d adoptions=%d", offers, queries, recovered, refused, receiver.adopted.Load())
+	if offers != 3 || queries != 3 || recovered != 1 || refused != 2 || receiver.adopted.Load() != 3 {
+		t.Fatal("receipt escaped the original approval or a body repeated")
+	}
+}
+
+func (m *nearbyMultiRun) unpair(receiver, original *nearbyMultiPeer) {
+	for _, ends := range [][2]*nearbyMultiPeer{{original, receiver}, {receiver, original}} {
+		dev, err := ends[0].GetDevice(m.ctx, string(ends[1].id))
+		m.check("read old authorization", err)
+		m.check("remove authorization", ends[0].UnpairDevice(m.ctx, api.UnpairDeviceRequest{ID: dev.ID, ExpectedRevision: dev.Revision}))
+	}
+}

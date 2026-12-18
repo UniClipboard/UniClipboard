@@ -65,6 +65,12 @@ func Open(path string) (*Store, error) {
 		_ = db.Close()
 		return nil, err
 	}
+	// LAN recovery is additive, like the search index. Install it after the
+	// frozen history steps so the previous daemon can still open the profile.
+	if _, err := db.Exec(lanFileSchema); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
 	reader, err := openSearch(db, path)
 	if err != nil {
 		_ = db.Close()

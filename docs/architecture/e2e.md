@@ -38,6 +38,13 @@ The scenario compares the original bytes and the pixels saved by Paint and
 checks the receiver history delta. Preserve the consumer endpoint whenever
 drivers change. A database receipt alone cannot establish a successful paste.
 
+The same runner owns [supervised physical LAN paste](../../e2e/mobile-to-desktop/README.md#physical-mac-and-android).
+A separate Android activity handles the platform paste command. A separate
+AppKit process pastes into a text view. The runner compares text or pixels,
+checks history and operation changes and watches for late activity. The
+opt-in write control verifies an Android OS rejection and recovery against
+the same LAN grant. The lab owns pairing, system access and restoration.
+
 ## Invariants
 
 - Share the core scenario between individual and batch execution. Keep distinct

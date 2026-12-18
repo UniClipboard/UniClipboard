@@ -18,42 +18,26 @@ import (
 
 func TestLANDirectFileFaults(t *testing.T) {
 	requireLANProcessFixture(t)
-	t.Run("mismatched-control-pin", func(t *testing.T) {
+	t.Run("mismatched-data-pin", func(t *testing.T) {
 		a, b, inbox := startLANFileFaultPeers(t, "pin")
 		target := lanFixturePeer(t, a).ID
-		source := filepath.Join(a.dir, "bad-pin.bin")
-		if err := os.WriteFile(source, bytes.Repeat([]byte{'X'}, 1024), 0o600); err != nil {
-			t.Fatal("create pin fault file fixture")
-		}
 		lanFileFault(t, a, "bad-pin")
-		if lanCandidateCount(t, a) != 1 {
-			t.Fatal("pin fault removed the candidate instead of changing its pin")
-		}
-		op, exit := lanFixtureSendOperation(t, a, []string{target}, "-f", source)
-		if len(op.Targets) != 1 {
-			t.Fatal("expected exactly one target for pin failure")
-		}
-		assertLANFailedFileTarget(t, op.Targets[0], engineapi.CodeLANUnreachable)
-		if exit != 4 {
-			t.Fatalf("pin fault returned CLI exit %d, want 4", exit)
-		}
+		send := submitHeldLANFile(t, a, target, "lan-pin-mismatch", "bad-pin.bin")
+		lanFileFault(t, a, "release-body")
+		assertLANFailedFileTarget(t, waitLANFileTarget(t, a, send), engineapi.CodeLANUnreachable)
+		op := getLANFileOperation(t, a, send)
 		assertTailcatDisconnected(t, a, b)
 		assertLANFileCommitCount(t, b, 0)
 		assertLANFileUnpublished(t, inbox, "bad-pin.bin")
-		var operations []engine.Operation
-		if json.Unmarshal(b.get(t, "/v1/operations"), &operations) != nil {
-			t.Fatal("decode pin mismatch receiver operations")
-		}
-		for _, op := range operations {
-			if op.Receive != nil {
-				t.Fatal("mismatched pin reached file receive admission")
-			}
+		if lanFileReaderStats(t, a).Reads != 0 || !lanConnected(t, a, target) {
+			t.Fatal("a bad data pin must prevent source reads without retiring the approved session")
 		}
 		requireLANFixtureAuditStep(t, a, "history_id="+string(op.HistoryID), func(s engineapi.AuditStep) bool {
 			return s.Type == "sync.target_result" && s.OperationID == string(op.ID) &&
-				s.ReasonCode == "transport_error" && s.Meta != nil && s.Meta.Route == string(engineapi.RouteLANDirect)
+				s.Status == "failed" && s.ReasonCode == "lan_unreachable" && s.Meta != nil &&
+				s.Meta.Route == string(engineapi.RouteLANDirect) && s.Meta.ReceiptStage == ""
 		})
-		t.Log("a mismatched TLS pin refused the candidate before receive admission, file publication or a delivery receipt")
+		t.Log("mismatched data pin prevented body reads, publication and receipt on an approved session")
 	})
 
 	t.Run("clear-audit-during-receive", func(t *testing.T) {
@@ -167,13 +151,13 @@ func TestLANDirectFileFaults(t *testing.T) {
 				op := getLANFileOperation(t, b, recv)
 				return op.Receive != nil && op.Receive.State == engineapi.ReceiveFailed
 			})
-			if lanCandidateCount(t, b) != 0 {
-				t.Fatal("receiver retained the revoked sender's LAN candidate")
+			if lanConnected(t, b, source) {
+				t.Fatal("receiver retained the revoked sender's LAN session")
 			}
 			a.eventually(t, func() bool { return lanFileReaderStats(t, a).Active == 0 })
 			assertLANFileCommitCount(t, b, 1)
 			assertLANFileUnpublished(t, inbox, name)
-			t.Log("revocation closed the active LAN read, evicted the candidate, and prevented a new commit or file publication")
+			t.Log("revocation closed the active LAN read, retired the session, and prevented a new commit or file publication")
 		})
 	})
 }
@@ -191,6 +175,7 @@ func startLANFileFaultPeers(t *testing.T, scenario string) (a, b *observabilityR
 	t.Cleanup(func() { a.stop(t); b.stop(t) })
 	pairSyncServices(t, a, b)
 	cutTailcat(t, a, b)
+	pairLANServices(t, a.sock, b.sock)
 	return a, b, inbox
 }
 
@@ -212,7 +197,7 @@ func lanFileReaderStats(t *testing.T, h *observabilityRun) lanFileReadCounts {
 	return stats
 }
 
-func beginHeldLANFile(t *testing.T, a, b *observabilityRun, target, requestID, name string) (send, recv engineapi.OperationID) {
+func submitHeldLANFile(t *testing.T, a *observabilityRun, target, requestID, name string) engineapi.OperationID {
 	t.Helper()
 	request, err := json.Marshal(map[string]string{"peer": target, "requestID": requestID, "name": name})
 	if err != nil {
@@ -223,6 +208,12 @@ func beginHeldLANFile(t *testing.T, a, b *observabilityRun, target, requestID, n
 	if status != 200 || json.Unmarshal(response, &sub) != nil || sub.Phase != engineapi.SubmissionCommitted || sub.OperationID == "" {
 		t.Fatalf("expected committed held-file submission and send operation, HTTP %d", status)
 	}
+	return sub.OperationID
+}
+
+func beginHeldLANFile(t *testing.T, a, b *observabilityRun, target, requestID, name string) (send, recv engineapi.OperationID) {
+	t.Helper()
+	send = submitHeldLANFile(t, a, target, requestID, name)
 	b.eventually(t, func() bool {
 		var operations []engine.Operation
 		if json.Unmarshal(b.get(t, "/v1/operations"), &operations) != nil {
@@ -237,7 +228,7 @@ func beginHeldLANFile(t *testing.T, a, b *observabilityRun, target, requestID, n
 		return false
 	})
 	a.eventually(t, func() bool { return lanFileReaderStats(t, a).Active > 0 })
-	return sub.OperationID, recv
+	return send, recv
 }
 
 func getLANFileOperation(t *testing.T, h *observabilityRun, id engineapi.OperationID) engine.Operation {

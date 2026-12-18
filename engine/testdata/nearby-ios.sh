@@ -1,12 +1,13 @@
 #!/bin/bash
 # From the repository root on an authorized Apple Silicon Mac:
+# Set UNIC_NEARBY_FILES=1 for the file and directory exchange.
 # UC_MDNS_SIMULATOR_ID=<shutdown-UDID> bash engine/testdata/nearby-ios.sh
 set -euo pipefail
 umask 077
 id=${UC_MDNS_SIMULATOR_ID:?Select a shutdown simulator by UDID}
 export PATH=/opt/homebrew/bin:$PATH GOMAXPROCS=4
 [[ $id =~ ^[[:xdigit:]]{8}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{12}$ ]]
-xcrun simctl list devices available | grep -F "($id) (Shutdown)"
+xcrun simctl list devices available | grep -F "($id) (Shutdown)" >/dev/null
 out=${DEVLOOP_RESOURCE_OUT:-$(mktemp -d /private/tmp/nearby-evidence.XXXXXXXX)}
 mkdir -p "$out"
 echo "Evidence directory: $out"
@@ -26,7 +27,7 @@ cleanup() {
 capture() {
   for side in mac ios; do
     if [[ -f "$work/$side.log" ]]; then
-      grep -E '^ *(fixture_|nearby_e2e_test.go:|--- (PASS|FAIL)|PASS$|FAIL$)' "$work/$side.log" | tee "$case_out/$side.log" || true
+      grep -E '^ *(fixture_|nearby_(files_)?e2e_test.go:|--- (PASS|FAIL)|PASS$|FAIL$)' "$work/$side.log" | tee "$case_out/$side.log" || true
     fi
   done
 }
@@ -39,28 +40,34 @@ cat >"$work/ccsim" <<'CC'
 exec xcrun --sdk iphonesimulator clang -target arm64-apple-ios16.0-simulator -isysroot "$SIMSDK" "$@"
 CC
 chmod +x "$work/ccsim"
-testfile=./engine/nearby_e2e_test.go
+files=(./engine/nearby_e2e_test.go)
+test_name=TestNearbyEndToEnd
 build=(-p 3 -c)
 cases=(ordinary)
-if [[ ${UNIC_NEARBY_MATRIX:-0} == 1 ]]; then
+if [[ ${UNIC_NEARBY_FILES:-0} == 1 ]]; then
+  [[ ${UNIC_NEARBY_MATRIX:-0} == 0 ]]
+  files+=(./engine/nearby_files_e2e_test.go)
+  test_name=TestNearbyFilesEndToEnd
+  cases=(files)
+elif [[ ${UNIC_NEARBY_MATRIX:-0} == 1 ]]; then
   python3 engine/testdata/nearby-overlay.py "$work"
   build+=("-overlay=$work/overlay.json")
   cases=(restart oneway lost concurrent image midbody unconfirmed)
   shasum -a 256 engine/testdata/nearby-overlay.py engine/nearby_fault_test.go >"$out/fixture.sha256"
 fi
-GOOS=ios GOARCH=arm64 CGO_ENABLED=1 CC="$work/ccsim" go test "${build[@]}" -o "$work/ios.test" "$testfile"
-go test "${build[@]}" -o "$work/mac.test" "$testfile"
+GOOS=ios GOARCH=arm64 CGO_ENABLED=1 CC="$work/ccsim" go test "${build[@]}" -o "$work/ios.test" "${files[@]}"
+go test "${build[@]}" -o "$work/mac.test" "${files[@]}"
 (cd "$work" && shasum -a 256 ios.test mac.test) >"$out/build.sha256"
-shasum -a 256 "$testfile" "$0" >>"$out/build.sha256"
+shasum -a 256 "${files[@]}" "$0" >>"$out/build.sha256"
 xcrun vtool -show-build "$work/ios.test" | grep IOSSIMULATOR
 xcrun simctl boot "$id"
 started=1
 xcrun simctl bootstatus "$id" >"$work/boot"
-args=(-test.v -test.timeout=5m -test.run '^TestNearbyEndToEnd$')
+args=(-test.v -test.timeout=5m -test.run "^${test_name}$")
 for mode in "${cases[@]}"; do
   fixture="$work/$mode"
   mkdir -p "$fixture"/{mac,ios}
-  if [[ $mode != ordinary ]]; then
+  if [[ $mode != ordinary && $mode != files ]]; then
     case_out="$out/$mode"
     mkdir -p "$case_out"
     export UNIC_NEARBY_RESTART=0 UNIC_NEARBY_CONCURRENT=0 UNIC_NEARBY_FAULT="$mode"
@@ -82,6 +89,16 @@ for mode in "${cases[@]}"; do
       [[ $(grep -c 'cold_restart=true injected_addresses=0 reapproved=false' "$work/$side.log") == 2 ]]
     fi
     grep -q '^PASS$' "$work/$side.log"
+    if [[ $mode == files ]]; then
+      peer=mac
+      [[ $side == mac ]] && peer=ios
+      for kind in text png ordinary batch tree; do
+        [[ $(grep -c "case=$side-$kind targets=1 route=lan_direct receipt=remote_received code= elapsed_ms=" "$work/$side.log") == 2 ]]
+        [[ $(grep -c "case=$peer-$kind commits=1 elapsed_ms=" "$work/$side.log") == 2 ]]
+      done
+      [[ $(grep -c "files_role=$side initiator=" "$work/$side.log") == 2 ]]
+      continue
+    fi
     if [[ $mode == midbody ]]; then
       [[ $(grep -cx fixture_abort_body "$work/$side.log") == 1 ]]
       [[ $(grep -cx fixture_commit "$work/$side.log") == 1 ]]
@@ -114,7 +131,9 @@ for mode in "${cases[@]}"; do
     done
   done
   capture
-  if [[ $mode == unconfirmed ]]; then
+  if [[ $mode == files ]]; then
+    echo 'rounds=2 approvals=4 ordinary=12 separate=8 receipts=20 commits=20' >"$case_out/result.log"
+  elif [[ $mode == unconfirmed ]]; then
     echo 'rounds=2 unconfirmed=4' >"$case_out/result.log"
   elif [[ $mode == midbody ]]; then
     echo 'rounds=2 interrupted_images=2 text_deliveries=2' >"$case_out/result.log"

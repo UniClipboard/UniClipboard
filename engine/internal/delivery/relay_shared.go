@@ -125,9 +125,8 @@ func (batch *relaySharedBatch) eligible(member relaySharedMember, requireOffline
 	}
 	syncSettings := b.syncSettings()
 	allowP2P := syncpolicy.OutboundP2P(syncSettings)
-	allowLAN := syncpolicy.OutboundLanDirect(syncSettings)
-	if requireOffline && ((allowP2P && b.currentSendSession(target.s).Connection != "") ||
-		(allowLAN && b.lan != nil && b.lan.Bridge.CanSendClip() && b.lan.Bridge.Available(target.key.ID))) {
+	if requireOffline && (allowP2P && b.currentSendSession(target.s).Connection != "" ||
+		syncpolicy.OutboundLanDirect(syncSettings) && b.s.Nearby.Connected(target.key.ID)) {
 		return 0, fault.New(api.CodeUnavailable, "peer can now receive without relay")
 	}
 	limit, _, err := b.checkRelaySend(member.ctx, target.relay)

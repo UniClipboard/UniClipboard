@@ -9,10 +9,9 @@ platform=${ANDROID_PLATFORM_JAR:-$sdk/platforms/android-36/android.jar}
 
 mkdir -p "$output_dir/classes" "$output_dir/dex"
 javac --release 8 -classpath "$platform" -d "$output_dir/classes" \
-  "$source_dir/ClipboardFixture.java" "$source_dir/ImageProvider.java"
+  "$source_dir/ClipboardFixture.java" "$source_dir/ImageProvider.java" "$source_dir/PasteFixture.java"
 "$build_tools/d8" --min-api 24 --output "$output_dir/dex" \
-  "$output_dir/classes/app/uniclipboard/e2e/clipboard/ClipboardFixture.class" \
-  "$output_dir/classes/app/uniclipboard/e2e/clipboard/ImageProvider.class"
+  "$output_dir/classes/app/uniclipboard/e2e/clipboard/"*.class
 assets_dir="$output_dir/assets"
 mkdir -p "$assets_dir"
 cp "$source_dir/../../../../../engine/testdata/original-image-v2/source.png" "$assets_dir/"

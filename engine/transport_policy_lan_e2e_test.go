@@ -33,9 +33,7 @@ func TestTransportPolicyLANEndToEnd(t *testing.T) {
 		}
 	}
 	aID, bID := pairAndConnect(t, a, b)
-	waitUntil(t, 8*time.Second, "mutual LAN introduction", func() bool {
-		return a.LANDirectCandidatesForE2E() == 1 && b.LANDirectCandidatesForE2E() == 1
-	})
+	pairPolicyLAN(t, a, b, aID, bID)
 	creates := func() int32 { return proxy.inlineCreateReqs.Load() + proxy.jsonCreateReqs.Load() }
 	const (
 		lan   = api.RouteLANDirect
@@ -61,8 +59,8 @@ func TestTransportPolicyLANEndToEnd(t *testing.T) {
 	for _, phase := range []string{"ready", "broken_lan", "only_relay_available"} {
 		switch phase {
 		case "broken_lan":
-			if !a.LANDirectCorruptPinForE2E() {
-				t.Fatal("missing introduced LAN peer")
+			if err := updateRelayEngineSettings(t, b, func(s *engine.Settings) { s.Sync.LanDirect.Enabled = false }); err != nil {
+				t.Fatal(err)
 			}
 		case "only_relay_available":
 			trA.SetBlocked(true)
@@ -85,11 +83,18 @@ func TestTransportPolicyLANEndToEnd(t *testing.T) {
 				}
 				waitUntil(t, 5*time.Second, "expected P2P state and available Relay", func() bool {
 					ds, err := a.ListDevices(ctx)
-					if err != nil || len(ds) != 1 || len(ds[0].Bindings) != 1 {
+					if err != nil || len(ds) != 1 || len(ds[0].Bindings) != 2 {
 						return false
 					}
-					link := ds[0].Bindings[0]
-					return (link.Connection == api.Connected) != offline && link.RelayRouteReady
+					var ordinary, local bool
+					for _, link := range ds[0].Bindings {
+						if link.InstanceID == api.LANInstance {
+							local = link.Connection == api.Connected
+						} else {
+							ordinary = (link.Connection == api.Connected) != offline && link.RelayRouteReady
+						}
+					}
+					return ordinary && (phase == "ready" || !local)
 				})
 				before := creates()
 				id := "tp-" + phase + "-" + tc.name
@@ -186,4 +191,41 @@ func checkUnreachableAudit(t *testing.T, sender *engine.Engine, res engine.Submi
 		t.Fatalf("unexpected LAN failure: status=%s reason=%s p2p=%s relay=%s receipt=%s",
 			target.Status, target.ReasonCode, target.P2POutcome, target.RelayOutcome, target.ReceiptStage)
 	}
+}
+
+// Pair the same two identities a second time under separate LAN grants.
+func pairPolicyLAN(t *testing.T, a, b *engine.Engine, aid, bid string) {
+	t.Helper()
+	request := func(e *engine.Engine, action, window, handle string) api.NearbyState {
+		s, err := e.Nearby(t.Context(), api.NearbyRequest{Action: action, Window: window, Handle: handle})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	left, right := request(a, "open", "", "").Window, request(b, "open", "", "").Window
+	defer request(a, "close", left, "")
+	defer request(b, "close", right, "")
+	waitUntil(t, 10*time.Second, "nearby discovery", func() bool {
+		label := request(b, "status", right, "").Label
+		if label == "" {
+			return false
+		}
+		for _, peer := range request(a, "status", left, "").Peers {
+			if peer.Label == label {
+				request(a, "select", left, peer.Handle)
+				return true
+			}
+		}
+		return false
+	})
+	waitUntil(t, 5*time.Second, "mutual identity review", func() bool {
+		x, y := request(a, "status", left, ""), request(b, "status", right, "")
+		return x.Status == "review" && y.Status == "review" && x.PeerID == bid && y.PeerID == aid
+	})
+	approveDiscovery(t, a, bid)
+	approveDiscovery(t, b, aid)
+	waitUntil(t, 5*time.Second, "approved LAN", func() bool {
+		return request(a, "status", left, "").Status == "connected" && request(b, "status", right, "").Status == "connected"
+	})
 }

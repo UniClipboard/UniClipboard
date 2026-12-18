@@ -29,8 +29,8 @@ type ControllerHooks struct {
 	Peers interface {
 		HasPeerProcsLocked() bool
 		SupportsRuntimeGenerationLocked() bool
-		ReconcileLAN(networkChanged bool)
-		StopAllLANLocked()
+		BeginLANStartupLocked()
+		SetLANActiveLocked(bool)
 		SyncPeerStates()
 		ScheduleLANSweepLocked()
 		StopLANSweepLocked()
@@ -128,6 +128,7 @@ func (c *Controller) Start(ctx context.Context) error {
 		c.rt.Release()
 		return fault.New(api.CodeInvalidState, "the engine was already started")
 	}
+	c.hooks.Peers.BeginLANStartupLocked()
 	c.hooks.Events.Publish(nil, api.EventLifecycle)
 	active := c.rt.Mode() == api.RuntimeActive
 	c.rt.Unlock()
@@ -162,7 +163,6 @@ func (c *Controller) Start(ctx context.Context) error {
 		}
 		return failure
 	}
-	c.hooks.Peers.ReconcileLAN(false)
 	c.hooks.Plugins.NotifyObservers(plugin.EventAppStarted, "")
 	c.Logf(slog.LevelInfo, "engine started")
 	return nil
@@ -180,12 +180,12 @@ func (c *Controller) startRun(ctx context.Context) error {
 		generation, generationErr = AdvanceGeneration(ctx, c.hooks.Store)
 	}
 	runCtx := c.rt.Activate(generation, c.hooks.SyncEnabledLocked())
+	c.hooks.Peers.SetLANActiveLocked(true)
 	c.rt.Unlock()
 	if generationErr != nil {
 		c.Logf(slog.LevelWarn, "peer runtime generation unavailable")
 	}
 	c.hooks.Enrichment.Start(runCtx)
-	c.hooks.Peers.ReconcileLAN(false)
 	c.hooks.Peers.SyncPeerStates()
 	c.hooks.Relay.Reconcile()
 	return nil
@@ -193,12 +193,13 @@ func (c *Controller) startRun(ctx context.Context) error {
 
 func (c *Controller) stopRun() {
 	c.rt.Lock()
+	// Snapshot the authenticated primaries before retiring their network.
+	c.hooks.Peers.SetLANActiveLocked(false)
 	cancel := c.rt.Retire()
 	if c.hooks.RetireNearbyLocked != nil {
 		c.hooks.RetireNearbyLocked()
 	}
 	c.hooks.Clipboard.ResetEchoesLocked()
-	c.hooks.Peers.StopAllLANLocked()
 	c.rt.Unlock()
 	if cancel != nil {
 		cancel()
@@ -372,7 +373,6 @@ func (c *Controller) NotifyNetworkChanged(ctx context.Context) error {
 	}
 	c.rt.BumpNetworkGeneration()
 	c.rt.Unlock()
-	c.hooks.Peers.ReconcileLAN(true)
 	c.hooks.Peers.SyncPeerStates()
 	return nil
 }

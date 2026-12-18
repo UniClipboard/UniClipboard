@@ -104,7 +104,6 @@ func runDisconnectedLAN(t *testing.T, mode string) {
 	}
 	a, b := start("a", pa), start("b", pb)
 	aid, bid := pairAndConnect(t, a, b)
-	waitUntil(t, 8*time.Second, "negotiated endpoint support", func() bool { return a.LANDirectCandidatesForE2E() == 1 && b.LANDirectCandidatesForE2E() == 1 })
 	left, la, err := a.LANInviteForE2E(bid)
 	if err != nil {
 		t.Fatal(err)
@@ -121,7 +120,10 @@ func runDisconnectedLAN(t *testing.T, mode string) {
 	link := discovery.New(network, netip.PrefixFrom(local, local.BitLen()))
 	source, withdraw := context.WithCancel(ctx)
 	defer withdraw()
-	done := a.WatchLANForE2E(source, bid, link)
+	// Exercise the optional source adapter without advertising a plugin channel.
+	frames := make(chan wire.LANEndpoint, 1)
+	done := make(chan error, 1)
+	go func() { done <- link.Run(source, discovery.Tailcat{Peer: bid, Frames: frames}) }()
 	dual := strings.HasSuffix(mode, "-first") || strings.HasSuffix(mode, "-last")
 	distinct := strings.HasPrefix(mode, "distinct")
 	var secondary *landirect.PeerEndpoint
@@ -145,18 +147,13 @@ func runDisconnectedLAN(t *testing.T, mode string) {
 	if strings.HasSuffix(mode, "-first") {
 		addLocal()
 	}
-	session, ok := pb.LANDirectSession(aid)
-	if !ok {
-		t.Fatal("session absent")
-	}
 	lifetime := time.Minute
 	if mode == "expire" {
 		lifetime = 4 * time.Second
 	}
 	frame := wire.LANEndpoint{Addrs: right.Addrs(), CertFP: right.Fingerprint(), ExpiresAtMS: time.Now().Add(lifetime).UnixMilli()}
-	if err := pb.SendLANEndpoint(ctx, aid, session, frame); err != nil {
-		t.Fatal(err)
-	}
+	frame.T, frame.V = wire.LANEndpointAnnouncement, wire.Version
+	frames <- frame
 	waitUntil(t, 3*time.Second, "authorized source", func() bool {
 		for _, h := range link.Hints() {
 			if h.ExpectedID == bid {
@@ -245,20 +242,13 @@ func runDisconnectedLAN(t *testing.T, mode string) {
 	leftSession, rightSession := ready(outgoing), ready(incoming)
 	if mode == "remove" {
 		removeCrossNetwork(t, a, bid)
-		select {
-		case <-done:
-		case <-time.After(time.Second):
-			t.Fatal("binding removal did not retire source")
-		}
-		if len(link.Hints()) != 0 {
-			t.Fatal("binding removal retained hints")
-		}
+		retire()
 	}
 	trA.SetBlocked(true)
 	trB.SetBlocked(true)
 	waitUntil(t, 3*time.Second, "disconnect", func() bool {
-		_, leftUp := pa.LANDirectSession(bid)
-		_, rightUp := pb.LANDirectSession(aid)
+		leftUp, _, _, _ := pa.PeerHandoffCaps(bid)
+		rightUp, _, _, _ := pb.PeerHandoffCaps(aid)
 		return !leftUp && !rightUp
 	})
 	if mode != "during-approval" && mode != "remove" && len(link.Hints()) != 1 {
@@ -367,3 +357,6 @@ func (d *disconnectedClip) Receive(ctx context.Context, id string, parts plugin.
 	d.commits.Add(1)
 	return rpc.OutcomeCommit, nil
 }
+
+// This fixture never issues a durable receipt for an unverified view.
+func (*disconnectedClip) ClipReceived(_, _, _ string) bool { return false }

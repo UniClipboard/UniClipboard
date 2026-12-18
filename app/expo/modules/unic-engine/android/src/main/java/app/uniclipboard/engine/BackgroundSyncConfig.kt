@@ -46,6 +46,7 @@ internal object BackgroundSyncPrefs {
   private const val KEY_NETWORK = "network"
   private const val KEY_CLIPBOARD_METHOD = "clipboard_access_method"
   private const val KEY_AUTO_APPLY_RECEIVED = "auto_apply_received"
+  private const val KEY_LAST_CLIPBOARD_GENERATION = "last_clipboard_generation"
   private const val KEY_AUTOMATIC_CAPTURE = "automatic_capture"
   private const val KEY_DEVICE_NAME = "device_name"
   private const val KEY_EXCLUDE_FROM_RECENTS = "exclude_from_recents"
@@ -108,6 +109,22 @@ internal object BackgroundSyncPrefs {
 
   fun setAutoApplyReceived(context: Context, value: Boolean) {
     prefs(context).edit().putBoolean(KEY_AUTO_APPLY_RECEIVED, value).apply()
+  }
+
+  // Only a timestamped Android copy is distinguishable from a new copy of identical data.
+  private fun generationDigest(version: String): String? {
+    if ((version.substringBefore(':').toLongOrNull() ?: 0L) <= 0L) return null
+    return sha256Hex(version.toByteArray(Charsets.UTF_8))
+  }
+
+  fun observedGeneration(context: Context, version: String): Boolean {
+    val digest = generationDigest(version) ?: return false
+    return prefs(context).getString(KEY_LAST_CLIPBOARD_GENERATION, null) == digest
+  }
+
+  fun rememberGeneration(context: Context, version: String) {
+    val digest = generationDigest(version) ?: return
+    prefs(context).edit().putString(KEY_LAST_CLIPBOARD_GENERATION, digest).apply()
   }
 
   fun automaticCapture(context: Context): Boolean =

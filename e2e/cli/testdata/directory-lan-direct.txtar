@@ -16,7 +16,7 @@ genfile rand source/project/chunked.bin 5242883
 cp small.txt source/project/small.txt
 node-start alpha
 node-start beta
-pair alpha beta
+pair-lan alpha beta
 node-id beta TARGET
 u alpha config set sync.cross_network_file_max_bytes 64
 u alpha send --to $TARGET -f $WORK/source/project --json

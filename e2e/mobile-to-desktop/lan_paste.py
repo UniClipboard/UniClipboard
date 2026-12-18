@@ -232,6 +232,21 @@ class Lab:
         return op, history[new_rows.pop()]
 
 
+def verify_snapshot(before, after):
+    """Allow only normal eviction of completed operations in the default Mac lab."""
+    ops, history = before
+    current, rows = after
+    require(history == rows, "history changed")
+    require(all(key in ops and ops[key] == op for key, op in current.items()), "new or changed operation")
+    missing = ops.keys() - current.keys()
+    cutoff = time.time_ns() // 1_000_000 - 30 * 60 * 1000
+    for key in missing:
+        op = ops[key]
+        require(op["phase"] == "completed" and 0 < op["updated_at_ms"] < cutoff,
+                "operation disappeared before expiry")
+    return len(missing)
+
+
 def exercise(lab, row, data, expected, *, cold_copy=False):
     kind = row["kind"]
     forward = row["to"] == "android"
@@ -305,7 +320,8 @@ def cold_start(lab, report):
         require(stamp != previous, "missing new copy")
         previous = stamp
         cards = lab.cards()
-        require(lab.snapshot() == baseline and lab.board("generation") == generation, "warm replay")
+        verify_snapshot(baseline, lab.snapshot())
+        require(lab.board("generation") == generation, "warm replay")
         lab.restart_android()
         require(wait_for(lab.ready, "cold reconnect") == lab.peer, "changed peer")
         wait_for(lab.cards, "missing Android history")
@@ -320,7 +336,9 @@ def cold_start(lab, report):
         require(row["unchanged_generation"], "Android clipboard changed during restart")
         if row["writes_after_restart"]:
             row["same_payload"] = lab.board("paste", "text", data) == generation + 1
-        require(baseline == after == lab.snapshot() and current == cards and lab.board("generation") == generation,
+        verify_snapshot(baseline, after)
+        row["expired_operations"] = verify_snapshot(baseline, lab.snapshot())
+        require(current == cards and lab.board("generation") == generation,
                 "clipboard replay on Android restart")
 
 
@@ -403,7 +421,8 @@ def run(argv, png, checksums):
         start = time.monotonic()
         while True:
             require(lab.ready() == lab.peer, "disconnected during observation")
-            require(lab.board("generation") == generation and lab.snapshot() == baseline, "late change")
+            require(lab.board("generation") == generation, "late change")
+            report["expired_operations"] = verify_snapshot(baseline, lab.snapshot())
             report["quiet_seconds"] = int(time.monotonic() - start)
             if report["quiet_seconds"] >= 60:
                 break

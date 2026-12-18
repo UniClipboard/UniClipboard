@@ -259,6 +259,10 @@ both processes from the same profile without copying. The independent
 editor checks the Android copy timestamp before and after this restart.
 Only equality goes into the receipt. Require the same LAN peer, no extra
 Android cards and no additional Mac operations, rows or pasteboard writes.
+Use the default 30-minute [operation retention](../../docs/contracts/engine-contract.md).
+An old completed Mac operation may expire during observation. The report
+counts those removals separately. Fail on a missing newer operation, a new
+or changed operation, any history difference or a clipboard generation change.
 Keep the 60-second final observation. Repeat with a fresh output directory
 and a new synthetic marker. This case leaves the test app in the foreground
 for the lab to restore settings and remove the grant.

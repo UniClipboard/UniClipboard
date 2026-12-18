@@ -369,6 +369,11 @@ The digest cannot authorize a write or replace a live read. A new copy made
 while the process was stopped has its own generation. Explicit reads and
 snapshots without an Android timestamp retain the usual capture rules.
 
+For the first new automatic change on Android, the Engine can wait for
+an existing independent LAN grant to authenticate when no route is available.
+The [startup deadline](../contracts/sync-backend-contract.md) includes time
+spent initially suspended. A retained baseline does not count as a change.
+
 Clipboard application and history copy use the same Engine decision as Desktop.
 The binding carries `derive_png` in the apply ticket. On authorized writes it
 reads the original through the ticket lease and publishes a complete PNG file

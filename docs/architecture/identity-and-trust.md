@@ -258,3 +258,9 @@ The service, CLI, Desktop and Mobile binding forward a displayed request ID and 
 A fresh bilateral pairing window can expose a volatile proposal for a revoked key. Until mutual approval the database keeps the tombstone and no LAN path. Removing the device during review cancels the socket. The unchanged plugin handshake may independently reintroduce a pending path when a verified peer reconnects.
 
 A live LAN grant checks the device, binding, enabled state and authorization revisions in one SQLite snapshot at each trust boundary. On a query error the session cannot transfer. No authorization cache outlives a pause or removal.
+
+At Android startup, [Delivery](../../engine/internal/delivery/peer_backend.go)
+retains device IDs and binding revisions only to restrict which authenticated
+primaries can wake the first automatic copy. The snapshot cannot authorize
+a connection or a send. Replacing the binding invalidates the wait even if
+the device ID stays the same.

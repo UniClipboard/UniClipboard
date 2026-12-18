@@ -930,15 +930,14 @@ resumed 800 ms after observation began. No plugin was present.
 | Authenticated before the copy | Submitted in 515 ms | 2 | 2 | 2 / 2 |
 | Authenticated after 842 ms | Disabled at 514 ms | 2 | 1 | 1 / 1 |
 
-The [current selection rule](../contracts/sync-backend-contract.md)
-does not wait for discovery on a new process with no candidate.
-A suspended process can wait only for grants that had an active
-primary. The experiment demonstrates a mechanism for the missed
+At `3256895d7` a new process with no candidate did not wait for
+discovery. A suspended process could wait only for grants that had
+an active primary. The experiment demonstrates a mechanism for the missed
 delivery. The failing phone did not report the exact point of target
 selection. A later instrumented phone run passed all three pastes,
 including the reverse paste and restart. It measured the Mac peer
-connection only. Retain the first miss. No cold-start waiting policy
-changed during this investigation.
+connection only. The [subsequent fix](#first-new-android-copy-after-process-restart)
+covers the verified timing gap. Retain the first miss independently.
 
 #### Other physical controls
 
@@ -950,6 +949,12 @@ the source of this file. The Mac pasteboard still matched the synthetic
 PNG. File contents and names are excluded from the evidence. Automatic
 sending was paused. The subsequent text and image runs kept Mac file
 sync off and enabled automatic sending only inside the test window.
+
+After owner approval, the lab matched the marked Android card to the
+single Mac file receipt using metadata. It confirmed deletion of that
+card in the isolated app. No other card was selected. Neither the
+original file nor a daily profile was modified. The private Android
+sandbox did not allow a separate check of the stored bytes.
 
 Three Mac text sends in the UID denial case all received
 `remote_received`. The Android app had one allowed write, then zero,
@@ -1105,3 +1110,66 @@ There was no new physical iOS run, installed-release matrix, full-disk
 experiment or physical P2P, DERP or Relay byte accounting. No timing
 above establishes a rollout threshold. Decision archival, issue updates
 on GitHub and final release acceptance remain open.
+
+### First new Android copy after process restart
+
+The owner approved a bounded change to [automatic selection](../contracts/sync-backend-contract.md)
+after the [missed cold delivery](#android-cold-start-with-an-unchanged-system-clipboard).
+At `33523c636`, activation cannot restart the Android startup budget.
+Only the first eligible new automatic change can join the original
+grant's reauthentication without a ready route. The interval includes
+time spent starting with networking suspended. Desktop and iOS retain
+their previous selection rules. No protocol, compatibility version or
+public SDK changed.
+
+#### Reopened Engine profiles
+
+Run on a MacBook with two fresh profiles on an isolated multicast link.
+The [scenario](../../engine/nearby_foreground_e2e_test.go) uses the public
+Engine API. It pairs once, delivers the first text, closes the sender
+and reopens its data directory. The next observation uses an empty
+baseline and the same synthetic text in a new epoch. In the delayed
+cases the original receiver returns 800 ms after observation starts.
+
+```sh
+UNIC_LAN_E2E=1 go test -count=1 -race -artifacts -v -timeout=6m ./engine \
+  -run '^TestNearby(ColdClipboard|Foreground)EndToEnd$'
+```
+
+The first pass without the race detector used the following observations.
+The columns count totals across the original and reopened sender.
+Each accepted target must have a LAN route and a positive remote receipt.
+
+| Android Engine start | Revision | Connected after copy | Local rows | Targets | Remote rows | Received records |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Active | Before fix at `7945f452b` with the new case | 831 ms | 2 | 1 | 1 | 1 |
+| Suspended | Before fix at `7945f452b` with the new case | 830 ms | 2 | 1 | 1 | 1 |
+| Active | Fixed implementation | 830 ms | 2 | 2 | 2 | 2 |
+| Suspended | Fixed implementation | 997 ms | 2 | 2 | 2 | 2 |
+
+The first fixture repeated an unchanged value in the same epoch for
+the second-change control. That correctly produced no local change.
+The corrected control uses a new value in that epoch. The first copy
+already had a route. The later copy settled before the original deadline
+without waiting for another return. The other host, expired budget and
+revoked grant cases retained just the original delivery. A new approval
+for the same device did not deliver the pending copy.
+
+#### Operation retention during physical restart
+
+The first extended pass with the updated APK finished all three pastes.
+The next run stopped after one successful paste. The runner reported
+a restart replay even though its four counters for new operations,
+history rows, visible cards and pasteboard writes were all zero.
+It had compared entire operation lists. A previous text operation was
+near the [30-minute retention boundary](../contracts/engine-contract.md).
+The failed receipt did not record which old operation disappeared.
+
+With the same live pair and no copy, the lab watched two completed
+operations disappear at ages 1,800,291 ms and 1,800,207 ms. Both
+invalidated the exact list comparison. The remaining operations, full
+history response, visible cards and Mac pasteboard generation stayed
+unchanged. The [physical driver](../../e2e/mobile-to-desktop/lan_paste.py)
+now counts expired completed operations separately during restart and
+quiet observation. New or changed operations, early removal, missing
+in-flight work, changed history and additional writes still fail the run.

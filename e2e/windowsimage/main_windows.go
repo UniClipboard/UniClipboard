@@ -198,6 +198,14 @@ func run(fixtures, daemon string, out *receipt) error {
 	}, imagecapture.LimitExceeded, out); err != nil {
 		return err
 	}
+	if err := board.Write(clip.Snapshot{WriteMarker: "ABCDEFGHIJKLMNOPQRSTUVWXYZ", Parts: []clip.Part{{Format: clip.PNG, Data: pngBytes}}}); err != nil {
+		return err
+	}
+	marked, err := board.Read()
+	if err != nil || marked.WriteMarker != "ABCDEFGHIJKLMNOPQRSTUVWXYZ" || len(marked.Parts) != 1 || marked.Parts[0].Format != clip.PNG {
+		return errors.New("native write marker did not survive PNG read-back")
+	}
+	out.Cases = append(out.Cases, result{Name: "native_write_marker", MIME: clip.PNG, Status: "PASS"})
 	if err := board.Write(clip.Snapshot{Parts: []clip.Part{{Format: clip.WebP, Data: webp}}}); err == nil || !hasCode(err, imagecapture.Unsupported) {
 		return fmt.Errorf("unsupported native write: %w", err)
 	}

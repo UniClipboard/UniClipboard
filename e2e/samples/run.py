@@ -58,7 +58,14 @@ def go_case(package, case, **env):
 
 
 def engine(out):
-    return go_case("./engine", "TestClipboardEchoE2E/image-fingerprint")
+    return go_case("./engine", "TestClipboardEchoE2E/verified-image-write")
+
+
+def pasteboard(out):
+    # Other platforms use the system clipboard and need separate authorization.
+    if sys.platform != "darwin":
+        raise Blocked("requires the isolated macOS named pasteboard")
+    return go_case("./internal/nativeboard", "TestNativeImageEchoE2E")
 
 
 def cli(out):
@@ -143,7 +150,7 @@ def desktop(out, case):
 
 
 LOCAL = {
-    "engine": engine, "cli": cli, "headless": headless, "plugin": plugin,
+    "engine": engine, "pasteboard": pasteboard, "cli": cli, "headless": headless, "plugin": plugin,
     "trace": trace, "bindings": bindings, "release": release, "packaging": packaging, "archive": archive,
     "network": lambda out: network(out, "TestTailcatReconnectAfterListenerRestart"),
     "relay": lambda out: network(out, "TestTailcatSameRelayPeerIsolation"),

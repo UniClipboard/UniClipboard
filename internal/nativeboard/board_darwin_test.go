@@ -204,6 +204,7 @@ func TestOriginalImageV2NamedPasteboardE2E(t *testing.T) {
 			if part.Size != int64(len(original)) || part.SHA256 != originalSHA || !bytes.Equal(capturedBytes, original) {
 				t.Fatalf("capture %s changed source bytes", format.mime)
 			}
+			captured.WriteMarker = rand.Text()[:clip.WriteMarkerSize]
 			copyID, err := b.WriteWithCopyID(captured, captured.CopyID)
 			if err != nil {
 				t.Fatalf("write %s: %v", format.mime, err)
@@ -227,6 +228,9 @@ func TestOriginalImageV2NamedPasteboardE2E(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer readback.ReleaseOriginalImages()
+			if readback.WriteMarker != captured.WriteMarker {
+				t.Fatal("native image marker missing")
+			}
 			if readback.CopyID != copyID || len(readback.Parts) != 1 || readback.Parts[0].Format != format.mime || readback.Parts[0].SHA256 != originalSHA {
 				t.Fatalf("read-back %s changed MIME, hash, or copy ID", format.mime)
 			}
@@ -238,6 +242,25 @@ func TestOriginalImageV2NamedPasteboardE2E(t *testing.T) {
 			})
 		})
 	}
+	t.Run("single-image-file", func(t *testing.T) {
+		b := newTestBoard(t)
+		path := filepath.Join(t.TempDir(), "clipboard image.png")
+		if err := os.WriteFile(path, pngBytes, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		snapshot := clip.Snapshot{
+			Files:       []clip.File{{Name: filepath.Base(path), Path: path, Size: int64(len(pngBytes))}},
+			WriteMarker: rand.Text()[:clip.WriteMarkerSize],
+		}
+		id, err := b.WriteWithCopyID(snapshot, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		back, _, err := b.ReadForCapture()
+		if err != nil || back.CopyID != id || back.WriteMarker != snapshot.WriteMarker || len(back.Files) != 1 || back.Files[0].Path != path {
+			t.Fatalf("marked image file did not round-trip: %v", err)
+		}
+	})
 	if t.Failed() {
 		return
 	}
@@ -608,4 +631,14 @@ func TestReadInaccessibleFileURLFallsBackToImageOnly(t *testing.T) {
 	if len(snap.Parts) != 1 || snap.Parts[0].Format != "image/png" {
 		t.Fatalf("got parts %+v, want single image/png fallback for unreadable file", snap.Parts)
 	}
+}
+
+func TestNativeImageEchoE2E(t *testing.T) {
+	board := newTestBoard(t)
+	writer, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer.name = board.name
+	runNativeImageEcho(t, board, writer)
 }

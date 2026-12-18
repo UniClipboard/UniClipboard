@@ -121,8 +121,6 @@ func describe(source Source) comparison {
 		return describeText(c)
 	case "files":
 		return describeFiles(c)
-	case "image":
-		return c
 	default:
 		return comparison{}
 	}
@@ -156,18 +154,6 @@ func (c *comparison) fingerprints(ctx context.Context) []fingerprint {
 		if key, ok := c.fileFingerprint(ctx); ok {
 			return []fingerprint{key}
 		}
-	case "image":
-		keys := []fingerprint{}
-		for i := range c.count {
-			if ctx.Err() != nil {
-				break
-			}
-			p := c.source.Part(i)
-			if (p.MIME == clip.PNG || clip.IsOriginalImage(p.MIME)) && (len(p.Data) > 0 || p.SHA256 != "") {
-				keys = append(keys, c.imageFingerprint(ctx, i, p))
-			}
-		}
-		return keys
 	}
 	return []fingerprint{}
 }

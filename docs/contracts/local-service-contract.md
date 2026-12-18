@@ -142,6 +142,8 @@ Copy writes, establishes a new baseline and submits once, even for unchanged con
 Automatic capture uses monotonically increasing observation sequences.
 Applied content uses the Engine application ticket and read-back baseline to prevent echo.
 The private adapter can supply a verified `CopyID` in `observe` and `report`.
+For image writes, include the local write marker only after matching read-back.
+Conditional writes still use the native generation alone. Marker data is excluded from clipboard content, history and transfers.
 An `observe` change marked `LocalOnly` retains the snapshot under the ordinary history policy and skips synchronization.
 These fields have the [Engine observation semantics](engine-contract.md#8-剪贴板观察应用与防回环).
 Only file application leases remain held until the clipboard changes.

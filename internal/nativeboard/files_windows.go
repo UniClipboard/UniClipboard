@@ -32,9 +32,9 @@ var (
 // not cause automatic filesystem access to arbitrary network shares.
 type fileClipboard struct{ uncRevision atomic.Uint64 }
 
-func (b *fileClipboard) writeFiles(ctx context.Context, paths []string) error {
+func (b *fileClipboard) writeFiles(ctx context.Context, paths []string, opts ...clipboard.Option) error {
 	if !slices.ContainsFunc(paths, func(p string) bool { return strings.HasPrefix(filepath.ToSlash(p), "//") }) {
-		_, err := clipboard.WriteFiles(ctx, paths)
+		_, err := clipboard.WriteFiles(ctx, paths, opts...)
 		return err
 	}
 	mem, err := fileDropMemory(paths)

@@ -25,7 +25,8 @@ Use the platform and toolchain prerequisites of each owner.
 
 | Argument | Scenario and required observation | Driver | Lab |
 |---|---|---|---|
-| engine | [Image fingerprint](../../engine/clipboard_echo_e2e_test.go) suppresses re-encoded pixels but submits changed pixels | Engine apply and capture | Two synthetic peers |
+| engine | [Verified image write](../../engine/clipboard_echo_e2e_test.go) blocks marked echoes without a new send or history item | Engine apply and capture | Two synthetic peers |
+| pasteboard | [Native image echo](../../internal/nativeboard/image_echo_e2e_test.go) blocks marked writes but accepts independent copies | Native writer and observer | Private named macOS pasteboard only |
 | cli | [Content formats](../cli/testdata/content-formats.txtar) preserve HTML, text, PNG and file bytes | [testscript commands](../cli/e2e_test.go) | Two directory clipboards |
 | headless | [Migration tags](../headless/migration_tags_test.go) survive a daemon restart without cross-tag contamination | Production CLI and daemon | Temporary legacy profile |
 | plugin | [Action cancellation](../actioncontent/action_test.go) preserves the process and audit lineage | Plugin subprocess | Synthetic content and admission marker. Run the whole parent because cancellation consumes earlier state |
@@ -82,6 +83,16 @@ python3 -B e2e/samples/run.py real --lab-ready
 For another restricted row use its argument instead of real and follow the
 linked suite preflight. Without the flag, the runner returns NOT_RUN before
 starting the selected suite. No sample establishes a physical network handoff.
+
+## Physical incident sample
+
+Use [case 03](../image-echo/README.md) for E5. This is a supervised replay.
+Bind the original physical iPhone and Windows PC to sender and receiver.
+Follow the matrix controls, browse Quick Panel without copying and reopen
+iOS history. Record the 60-second observations. Require one visible item
+per device and zero return sends. Preserve failures and restore the private
+lab per the matrix. Never substitute a simulated writer or VM for this claim.
+Keep this row NOT_RUN if the original pair or approval is unavailable.
 
 ## Evidence and stop conditions
 

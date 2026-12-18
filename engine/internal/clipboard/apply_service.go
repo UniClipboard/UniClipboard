@@ -181,7 +181,7 @@ func (s *Service) ReportApplyResult(ctx context.Context, r api.ApplyResult) erro
 		release()
 		report.emit(ctx, s)
 	}()
-	report, failure := s.reportApply(r)
+	report, failure := s.reportApply(ctx, r)
 	if report.history != "" && s.hist != nil && s.st != nil {
 		if s.hist.Touch(string(report.history)) {
 			s.rt.Lock()
@@ -221,7 +221,7 @@ func (r applyReport) emit(ctx context.Context, s *Service) {
 	}
 }
 
-func (s *Service) reportApply(r api.ApplyResult) (applyReport, *fault.Error) {
+func (s *Service) reportApply(ctx context.Context, r api.ApplyResult) (applyReport, *fault.Error) {
 	if err := validateApplyResult(r); err != nil {
 		return applyReport{}, err
 	}
@@ -235,6 +235,7 @@ func (s *Service) reportApply(r api.ApplyResult) (applyReport, *fault.Error) {
 	}
 
 	var key string
+	var write *imageWrite
 	if r.Outcome == api.ApplyOutcomeApplied {
 		c, err := s.cs.Lookup(r.BaselineLeaseID, true)
 		if err != nil {
@@ -244,6 +245,9 @@ func (s *Service) reportApply(r api.ApplyResult) (applyReport, *fault.Error) {
 			defer s.cs.Drop(c)
 		}
 		key = content.Key(c)
+		if marker := imageWriteMarker(r.CopyID); c != nil && marker != "" {
+			write = bindImageWrite(ctx, marker, echoSource{c})
+		}
 	}
 
 	s.rt.Lock()
@@ -263,6 +267,7 @@ func (s *Service) reportApply(r api.ApplyResult) (applyReport, *fault.Error) {
 	if done.State != api.ApplyApplied {
 		return report, conflict
 	}
+	s.state.imageWrite = write
 	if r.Epoch != "" && s.receipts != nil {
 		s.receipts.DeferCatchupApplicationsLocked()
 	}

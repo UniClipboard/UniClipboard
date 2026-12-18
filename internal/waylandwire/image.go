@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"io"
 	"os"
+	"slices"
 	"syscall"
 	"time"
 
@@ -26,6 +27,17 @@ type Image struct {
 // ReadImage selects and receives one encoded image on a single data-control
 // connection. The pipe is bounded before its body is allocated.
 func ReadImage(ctx context.Context, supported []string, hostMaxBytes int64) (Image, error) {
+	return readSelection(ctx, supported, hostMaxBytes, "")
+}
+
+// ReadMarker reads only an explicitly offered, bounded native label. The
+// caller checks selection generation before and after the full observation.
+func ReadMarker(ctx context.Context, token string, size int64) []byte {
+	value, _ := readSelection(ctx, nil, size, token)
+	return value.Data
+}
+
+func readSelection(ctx context.Context, supported []string, hostMaxBytes int64, marker string) (Image, error) {
 	if err := ctx.Err(); err != nil {
 		return Image{}, &imagecapture.Error{Code: imagecapture.Unavailable}
 	}
@@ -61,6 +73,13 @@ func ReadImage(ctx context.Context, supported []string, hostMaxBytes int64) (Ima
 	tokens, ok := offers[current]
 	if !ok {
 		return Image{}, &imagecapture.Error{Code: imagecapture.Unavailable}
+	}
+	if marker != "" {
+		if !slices.Contains(tokens, marker) {
+			return Image{}, nil
+		}
+		data, err := receiveImage(ctx, conn, current, marker, hostMaxBytes, deadline)
+		return Image{Data: data}, err
 	}
 	candidates := make([]imagecapture.Offer, len(tokens))
 	for i, token := range tokens {

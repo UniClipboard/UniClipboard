@@ -359,6 +359,8 @@ Desktop and CLI share the Engine-owned [directory content model](../contracts/di
 
 ## Expo mobile client and in-process Engine
 
+Mobile hosts include the native clipboard generation and available write marker in the local copy identity. Android allows explicit image reads and new image generations through its fingerprint filter. Engine checks the current verified write before admitting a capture.
+
 Clipboard application and history copy use the same Engine decision as Desktop.
 The binding carries `derive_png` in the apply ticket. On authorized writes it
 reads the original through the ticket lease and publishes a complete PNG file

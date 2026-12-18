@@ -78,6 +78,24 @@ func CopyHeader(generation int64, c *content.Object) audit.TraceSummary {
 	return header
 }
 
+// RecordClipboardEcho records a verified write-back after reading the content.
+// Unlike a host pre-read block, its content type and source are known.
+func (s *Service) RecordClipboardEcho(c *content.Object) {
+	local := s.active.Load()
+	if local == nil {
+		return
+	}
+	header := CopyHeader(local.recorder.Generation(), c)
+	header.Origin, header.EntryType = "local_system", "observe"
+	header.PrimaryReason = audit.ReasonClipboardEcho
+	if c != nil {
+		header.SourceAppID, header.SourceAppPlatform = SourceAppIDs(c.Source)
+	}
+	Block(local.recorder, &header, audit.StepRecord{
+		Type: audit.StepCaptureEcho, Meta: &api.AuditStepMeta{SourceAppID: header.SourceAppID},
+	})
+}
+
 // AuditTarget projects a target identity into an allowlisted audit.TargetRecord.
 func AuditTarget(backend api.PluginID, kind api.SyncTargetKind, id string, providerOwned bool) audit.TargetRecord {
 	t := audit.TargetRecord{BackendID: string(backend)}

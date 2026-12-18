@@ -1,6 +1,7 @@
 package clipboard
 
 import (
+	"bufio"
 	"context"
 	"io"
 	"slices"
@@ -10,6 +11,7 @@ import (
 	"github.com/uniclipboard/unic/engine/api/directory"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/observability"
+	"github.com/uniclipboard/unic/internal/imagecapture"
 	"github.com/uniclipboard/unic/internal/store"
 )
 
@@ -55,8 +57,20 @@ func (s echoSource) WriteFile(ctx context.Context, index int, dst io.Writer) boo
 	if err != nil {
 		return false
 	}
-	_, readErr := io.CopyN(dst, content.ContextReader{Context: ctx, Reader: r}, p.Desc.Size)
-	extraErr := content.ExpectEOF(ctx, r)
+	var source io.Reader = content.ContextReader{Context: ctx, Reader: r}
+	// A single image file is also eligible for an intentional same-image
+	// copy. Do not classify it as a text/file echo based on bytes alone.
+	if len(s.c.Parts) == 1 {
+		reader := bufio.NewReaderSize(source, 512)
+		header, _ := reader.Peek(512)
+		if imagecapture.HeaderMIME(header, p.Desc.Size) != "" {
+			_ = r.Close()
+			return false
+		}
+		source = reader
+	}
+	_, readErr := io.CopyN(dst, source, p.Desc.Size)
+	extraErr := content.ExpectEOF(ctx, source)
 	closeErr := r.Close()
 	return readErr == nil && extraErr == nil && closeErr == nil
 }

@@ -7,7 +7,9 @@ import (
 	"encoding/hex"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
+	"strings"
 
 	"github.com/uniclipboard/unic/sourceapp"
 )
@@ -68,13 +70,42 @@ type File struct {
 	Directory bool
 }
 
+// WriteMarkerSize is the length of a random base32 label from crypto/rand.Text.
+const WriteMarkerSize = 26
+
+// ImageWritePrefix identifies a local CopyID containing a write marker and generation.
+const ImageWritePrefix = "unic-image-write:"
+
 // Snapshot is the content of the clipboard at one moment.
 type Snapshot struct {
 	SourceApplication *sourceapp.Application `json:"source_application,omitempty"`
+	WriteMarker       string                 `json:",omitempty"` // native metadata only, excluded from content and transfers
 	CopyID            string                 `json:",omitempty"` // local observation marker, excluded from Hash
 	Parts             []Part
 	Files             []File
 	FileImagePNG      []byte `json:"-"` // host-local image alternative for one selected file
+}
+
+// ImageCandidate only selects optional native metadata. The Engine verifies
+// actual bytes before associating a file with an image write.
+func (s Snapshot) ImageCandidate() bool {
+	if len(s.Files) == 1 && !s.Files[0].Directory {
+		return ImageExtension(s.Files[0].Name)
+	}
+	for _, p := range s.Parts {
+		if p.Format == PNG || IsOriginalImage(p.Format) {
+			return true
+		}
+	}
+	return false
+}
+
+func ImageExtension(name string) bool {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".webp", ".gif", ".heic", ".heif":
+		return true
+	}
+	return false
 }
 
 // MaxFileImageBytes bounds the optional encoded clipboard image alternative.

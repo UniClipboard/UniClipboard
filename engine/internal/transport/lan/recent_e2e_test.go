@@ -24,7 +24,7 @@ func TestLANRecentEndToEnd(t *testing.T) {
 	if os.Getenv("UNIC_LAN_E2E") != "1" {
 		t.Skip("requires private LAN")
 	}
-	for _, mode := range []string{"both", "tamper", "revoked", "network", "long"} {
+	for _, mode := range []string{"both", "tamper", "revoked", "network", "permission", "long"} {
 		if mode == "long" && os.Getenv("UNIC_RECENT_LONG_E2E") != "1" {
 			continue
 		}
@@ -41,6 +41,17 @@ func recentScenario(t *testing.T, mode string) {
 	prefix := netip.PrefixFrom(addr.Addr(), addr.Addr().BitLen())
 	network, retire := context.WithCancel(ctx)
 	defer retire()
+	if mode == "permission" {
+		for _, p := range []*approvalPeer{a, b} {
+			_ = p.endpoint.Close()
+			scoped, err := landirect.NewPeerEndpointOn(network, p.key, addr.Addr())
+			if err != nil || len(scoped.Addrs()) != 1 {
+				t.Fatal("scoped listener missing")
+			}
+			p.endpoint = scoped
+		}
+		addr = netip.MustParseAddrPort(b.endpoint.Addrs()[0])
+	}
 	link := discovery.New(network, prefix)
 	other := discovery.New(network, prefix)
 	type result struct {
@@ -126,8 +137,58 @@ func recentScenario(t *testing.T, mode string) {
 		return d
 	}
 	out, in := start(x, a), start(y, b)
+	if mode == "permission" {
+		// Browser cancellation above must leave permitted unicast usable.
+		good := &fixtureSource{data: []byte("before")}
+		if r, e := good.send(ctx, out, "before"); e != nil || r.ReceiptStage != rpc.ReceiptRemoteReceived || b.commits.Load() != 1 {
+			t.Fatal("multicast cancellation stopped transfer")
+		}
+		retire()
+		for _, d := range []*duplex{out, in} {
+			select {
+			case <-d.mux.CloseChan():
+			case <-time.After(time.Second):
+				t.Fatal("permission loss left session open")
+			}
+		}
+		denied := &fixtureSource{data: []byte("after")}
+		if _, e := denied.send(ctx, out, "after"); e == nil || denied.reads.Load() != 0 || b.commits.Load() != 1 {
+			t.Fatal("revoked transfer consumed body")
+		}
+		if _, ok := link.Recent(a.remote); ok || len(a.service.RecognitionAccess().Recognize) != 1 {
+			t.Fatal("wrong grant lifetime")
+		}
+		deadline := time.Now().Add(time.Second)
+		for {
+			c, e := net.DialTimeout("tcp", addr.String(), time.Second)
+			if e != nil {
+				break
+			}
+			_ = c.Close()
+			if time.Now().After(deadline) {
+				t.Fatal("permission revoked but listener still accepts")
+			}
+			time.Sleep(time.Millisecond)
+		}
+		if c, e := landirect.NewPeerEndpointOn(network, a.key, addr.Addr()); e == nil {
+			_ = c.Close()
+			t.Fatal("reopened revoked generation")
+		}
+		restored, e := landirect.NewPeerEndpointOn(ctx, a.key, addr.Addr())
+		if e != nil {
+			t.Fatal("failed to restore permitted endpoint")
+		}
+		defer func() { _ = restored.Close() }()
+		if restored.Fingerprint() == a.endpoint.Fingerprint() {
+			t.Fatal("reused authorization epoch listener")
+		}
+		t.Log("multicast_off=delivered revoked_reads=0 approved_peers=1 listener_closed=true")
+	}
 	out.stopApproved()
 	in.stopApproved()
+	if mode == "permission" {
+		return
+	}
 	if !out.mux.IsClosed() || !in.mux.IsClosed() {
 		t.Fatal("old stream survived")
 	}

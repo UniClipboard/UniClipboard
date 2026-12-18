@@ -70,7 +70,13 @@ func TestLANMDNSRestartEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal("isolated interface unavailable")
 	}
-	p := startApprovalPeer(t, home)
+	limit := 160 * time.Second
+	if !host {
+		limit = 25 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), limit)
+	defer cancel()
+	p := startApprovalOn(ctx, t, home, prefix.Addr())
 	if name != "" {
 		for _, s := range p.endpoint.Addrs() {
 			if a := netip.MustParseAddrPort(s); a.Addr() == prefix.Addr() {
@@ -87,12 +93,6 @@ func TestLANMDNSRestartEndToEnd(t *testing.T) {
 			return
 		}
 	}
-	limit := 160 * time.Second
-	if !host {
-		limit = 25 * time.Second
-	}
-	ctx, cancel := context.WithTimeout(t.Context(), limit)
-	defer cancel()
 	addr := mdnsFixtureEndpoint(t, p)
 	if name == "" {
 		prefix = netip.PrefixFrom(addr.Addr(), addr.Addr().BitLen())

@@ -25,8 +25,9 @@ const peerProtocol = "unic-lan-identity/1"
 // TLS authenticates the ephemeral keys. Neither caller receives a socket
 // before the Engine proof covers this exact TLS session and its certificates.
 type PeerEndpoint struct {
-	ep    *ControlEndpoint
-	local *identity.Identity
+	ep      *ControlEndpoint
+	local   *identity.Identity
+	release func() bool
 }
 
 // PeerAccess is a snapshot for one handshake. A dial specifies exactly one
@@ -58,9 +59,40 @@ func NewPeerEndpoint(local *identity.Identity) (*PeerEndpoint, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &PeerEndpoint{ep, local}, nil
+	return &PeerEndpoint{ep: ep, local: local}, nil
 }
-func (e *PeerEndpoint) Close() error    { return e.ep.Close() }
+
+// NewPeerEndpointOn binds one eligible local IP. Retiring its permission or
+// interface generation closes even idle listeners and incomplete handshakes.
+func NewPeerEndpointOn(ctx context.Context, local *identity.Identity, ip netip.Addr) (*PeerEndpoint, error) {
+	if local == nil || ctx.Err() != nil || !ip.IsValid() {
+		return nil, ErrEndpointUnavailable
+	}
+	for _, a := range localLANAddresses() {
+		if a.prefix.Addr() != ip {
+			continue
+		}
+		ep, err := controlOn(peerProtocol, []lanAddress{a})
+		if err != nil {
+			return nil, err
+		}
+		p := &PeerEndpoint{ep: ep, local: local}
+		p.release = context.AfterFunc(ctx, func() { _ = ep.Close() })
+		if ctx.Err() != nil {
+			_ = p.Close()
+			return nil, ErrEndpointUnavailable
+		}
+		return p, nil
+	}
+	return nil, ErrEndpointUnavailable
+}
+
+func (e *PeerEndpoint) Close() error {
+	if e.release != nil {
+		e.release()
+	}
+	return e.ep.Close()
+}
 func (e *PeerEndpoint) Addrs() []string { return e.ep.Addrs() }
 
 func (e *PeerEndpoint) Serve(access func() PeerAccess, accept func(*PeerConn)) {

@@ -46,7 +46,10 @@ func NewClipEndpoint() (*ControlEndpoint, error) {
 }
 
 func newControlEndpoint(protocol wire.LANProtocol) (*ControlEndpoint, error) {
-	addrs := localLANAddresses()
+	return controlOn(protocol, localLANAddresses())
+}
+
+func controlOn(protocol wire.LANProtocol, addrs []lanAddress) (*ControlEndpoint, error) {
 	now := time.Now().Truncate(time.Second)
 	socket, err := newEndpoint(addrs, now)
 	if err != nil {

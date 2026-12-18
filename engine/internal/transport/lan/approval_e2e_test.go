@@ -29,6 +29,10 @@ type approvalPeer struct {
 }
 
 func startApprovalPeer(t *testing.T, path string) *approvalPeer {
+	return startApprovalOn(t.Context(), t, path, netip.Addr{})
+}
+
+func startApprovalOn(ctx context.Context, t *testing.T, path string, ip netip.Addr) *approvalPeer {
 	p := &approvalPeer{}
 	var err error
 	p.db, err = store.Open(filepath.Join(path, "profile.db"))
@@ -40,7 +44,11 @@ func startApprovalPeer(t *testing.T, path string) *approvalPeer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.endpoint, err = landirect.NewPeerEndpoint(p.key)
+	if ip.IsValid() {
+		p.endpoint, err = landirect.NewPeerEndpointOn(ctx, p.key, ip)
+	} else {
+		p.endpoint, err = landirect.NewPeerEndpoint(p.key)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

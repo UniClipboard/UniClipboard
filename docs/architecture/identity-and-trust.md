@@ -84,7 +84,7 @@ private addresses and authorization revisions out of public projections.
 
 ### Independent LAN binding storage
 
-Engine reserves `engine:lan` outside the plugin ID grammar. After identity verification, `StageLANBinding` stages the device and pending path in one SQLite transaction. No schema migration or startup grant is required. Pending LAN rows contain no endpoint, ticket or certificate. The released Tailcat-assisted route is unchanged. The independent route is not scheduled by this storage operation.
+Engine reserves `engine:lan` outside the plugin ID grammar. After identity verification, `StageLANBinding` stages the device and pending path in one SQLite transaction. No schema migration or startup grant is required. Pending LAN rows contain no endpoint, ticket or certificate. Staging does not schedule a transfer. A cross-network approval alone cannot authorize LAN.
 
 After approval, the [network worker](../../engine/nearby.go) can recognize an authorized peer outside the pairing window. Each first-contact socket retains the local window deadline used in its proof so a replacement window cannot accept an earlier review. A learned address never supplies trust. Queued transfers and receipt recovery require the original LAN binding ID and revision on the replacement session.
 
@@ -243,13 +243,13 @@ The [device service](../../engine/internal/devices/lan.go) authenticates each li
 
 ### Private LAN recognition
 
-The isolated [recognition exchange](../../internal/landirect/recognition.go) accepts a bounded snapshot of trusted, enabled LAN relationships. The sender pads one offer to 64 tags. The matching tag selects an expected key for the signed proof. [Bilateral readiness](../contracts/identity-protocol.md#paired-only-recognition-v2) checks that the stored authorization context still matches. A failed match cannot initiate pairing. The existing deployed route remains separate.
+The [recognition exchange](../../internal/landirect/recognition.go) accepts a bounded snapshot of trusted, enabled LAN relationships. The sender pads one offer to 64 tags. The matching tag selects an expected key for the signed proof. [Bilateral readiness](../contracts/identity-protocol.md#paired-only-recognition-v2) checks that the stored authorization context still matches. A failed match cannot initiate pairing.
 
 ### LAN session lifetime
 
 Only the approved LAN binding owns the local session. A plugin binding update or disconnect cannot retire it. Removing the LAN binding cancels pending setup and active and retiring sessions for that peer. Removing the entire device invalidates both paths. The independent transports share a committed device sequence to prevent a reconnect from publishing an already received automatic copy again.
 
-A scoped vote belongs to the active device and binding snapshot. On receipt of both selections, the device service stores only the mutually selected paths. The independent LAN path uses the authorization transcript as its private remote context. A reconnect verifies the peer key and readiness on a new TLS connection. Each approved clip stream rechecks the binding ID and combined trust revision. Pausing, removing or replacing the path invalidates the previous grant. Removing the independent LAN path does not tear down Relay. The isolated transport tests use explicit endpoint hints and the phase 2 SQLite receiver. Foreground discovery can now hand the admitted socket to clipboard delivery. Automatic reconnect remains separate.
+A scoped vote belongs to the active device and binding snapshot. On receipt of both selections, the device service stores only the mutually selected paths. The independent LAN path uses the authorization transcript as its private remote context. A reconnect verifies the peer key and readiness on a new TLS connection. Each approved clip stream rechecks the binding ID and combined trust revision. Pausing, removing or replacing the path invalidates the previous grant. Removing the independent LAN path does not tear down Relay. The [nearby runtime](../../engine/nearby.go) reconnects authorized peers outside the pairing window. It tries a verified listener on the current link and uses discovery for unresolved peers. Either peer can send over the admitted session.
 
 ### LAN review in hosts
 

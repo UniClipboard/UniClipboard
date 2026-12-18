@@ -288,3 +288,137 @@ The standard profile alternated the two revisions on macOS arm64 with Go 1.27.4.
 Median subscription allocations stayed at 88, 157, 553 and 4,426 for 0, 1, 10 and 100 devices. The measured timing increases were 6.27 ms and 5.02 ms. Three observations and no workload-specific assessment cannot establish the cause. The inventory also suggested commit, contention, lifecycle, retention, selection and service memory workloads. These were not run. Unmatched runtime files in `internal/landirect` are covered by the data and checkpoint cases. The remaining unmatched files are the CLI fixture, catalog and documentation.
 
 Both architecture baselines passed in default and `unic_e2e` builds with no new A03–A06 findings. Strict incremental lint and the mobile binding build passed. Documentation validation passed with eight existing warnings. The bundle stores redacted counts, input hashes and benchmark results. Run `shasum -a 256 -c SHA256SUMS` and `python3 -B verify.py` at the extracted root to check the files and counters. Use the repository at the recorded revision for replay.
+
+## MacBook follow-up
+
+The clean base was `5b8579c39c229aef4fdcd2f48c4b1ba28a6acc98`. Run these E1 checks on a private multicast link. Execution was pinned to a single MacBook Pro (MacBookPro18,3, macOS arm64, Go 1.27.4, GOMAXPROCS=4). All results in this section exclude the initial Mac mini work. The MacBook repeated the unmodified selection, two-way files and alternate TCP cases before exercising the new fixtures. Test roles named mac and ios are both local processes or goroutines. They do not use the host clipboard. No production route was changed.
+
+### Replay
+
+Start at the repository root. Reuse the sandbox policy from 6.1. Run each executable serially. Use a fresh output directory per run and look for skipped subtests. Run the two repeated groups twice per executable. Keep the load test in its own process without race instrumentation. Use the CLI commands in 6.1 for the separate service runner, with the Git worktree available for source hashing.
+
+```bash
+set -eu
+export TMPDIR=/private/tmp GOMAXPROCS=4 UNIC_LAN_E2E=1
+out=$(mktemp -d)
+policy='(version 1)(allow default)(deny network-outbound)(allow network-outbound (remote tcp "localhost:*") (remote udp "*:5353"))'
+run_case() {
+  mkdir -p "$out/$2"
+  sandbox-exec -p "$policy" "$out/$1" -test.v -test.count=1 \
+    -test.parallel=2 -test.timeout=10m -test.artifacts \
+    -test.outputdir="$out/$2" -test.run "$3"
+}
+for overlay in control data-faults; do
+  python3 -B "engine/testdata/nearby-$overlay.py" "$out/$overlay"
+  go test -c -race -overlay="$out/$overlay/overlay.json" -o "$out/$overlay.bin" ./engine
+done
+run_case control.bin sessions '^TestNearbySessionFilesEndToEnd$'
+for n in 1 2; do
+  run_case control.bin "frames-$n" '^TestNearbyControlEndToEnd$/^(frame-limit|frame-over|wrong-role|malformed|duplicate-offer|expired|wrong-id)$'
+  run_case data-faults.bin "manifest-$n" '^TestNearbyManifestEndToEnd$'
+  run_case data-faults.bin "disk-$n" '^TestNearbyDiskWriteEndToEnd$'
+done
+go test -c -race -o "$out/peers" ./engine
+UNIC_NEARBY_MULTI_E2E=1 UNIC_NEARBY_POLICY_E2E=1 UNIC_NEARBY_POLICY_LARGE=1 \
+  run_case peers routes '^TestNearby(Selection|Files|FilesAlternate|Multi|FilePolicy)EndToEnd$'
+go test -c -o "$out/load" ./engine
+UNIC_NEARBY_LOAD=1 run_case load lifecycle '^TestNearbyFileLifecycleEndToEnd$'
+```
+
+### Additional results
+
+- **6.2.1, 6.2.3 and 6.3.2.** The [session cases](../../engine/nearby_session_e2e_test.go) ran all five interventions from both sides with the race detector. Two source handles for the same endpoint produced one selectable hint. With authorized advertisements suppressed, both control listeners closed and that source withdrawn between sends, the original primary survived in both directions. Each run counted zero new identity dial calls, two data dial groups, two starts and two commits. No peer plugin was installed.
+- A queue barrier held the first job after its authenticated receipt. A replacement socket under the same approval delivered the waiting file exactly once. Removing both grants and approving again left the queued source unread with no additional commit. The test uses fresh submissions and replays each request ID.
+- **6.3.1.** Two race runs exercised the 4,096-byte offer, a 4,097-byte offer, zero entry count, wrong initial role, mismatched ID, expiry and replay. The maximum frame delivered once. Invalid offers admitted no body. Replaying a committed offer after suppressing the completion returned the retained result with two offers, one acceptance, one batch, two completion attempts, one publication and one commit in each direction.
+- **6.4.1 and 6.5.4.** Force the presence driver to report a changed interface before the SDK network notification, or suspend the receiver through the SDK. In all four runs the old task timed out without a receipt, body or commit. A fresh submission worked after replacement. These are simulated interface changes and Engine lifecycle calls.
+- **6.4.3.** Five altered manifest pages covered traversal, a missing parent, an extra entry, inconsistent total size and an invalid cursor. Across both initiators, both senders and two race runs, all 40 faults produced zero source accesses, verified bytes, publications, receiver history additions and receipts. Eight clean controls verified full content on the same grants.
+- **6.5.4.** In two race runs the [data driver](../../engine/testdata/nearby-data-faults.py) wrote one actual byte of each of two concurrent chunks before injecting `ENOSPC`. The eight interrupted sends reported `resource_exhausted` on both sides with no verified bytes, receipt, publication or receiver commit. All eight subsequent controls passed. The host volume was never filled.
+
+### Process measurements
+
+The [macOS lifecycle case](../../engine/nearby_lifecycle_darwin_test.go) ran alone, without the race detector. It uses the repository process sampler and counts descriptors in `/dev/fd`. Each cycle starts fresh profiles, rotates one pairing window, approves both peers, runs two transfers, drops the primary, waits for replacement and sends again. Each input is 32 MiB plus one byte. Each interval starts before import and ends after replay of the same request, remote receipt and sender history convergence. It includes 25 ms polling. It excludes source generation and the final byte comparison. The numbers describe the two Engines and the driver together.
+
+| Interval | Measured wall time, median and range in ms | CPU time, median in ms |
+| --- | ---: | ---: |
+| First send on an approved primary | 166.934 (139.051–167.564) | 290.002 |
+| Warm send | 107.213 (106.795–107.319) | 165.619 |
+| First send after reconnection | 108.002 (107.584–109.319) | 170.274 |
+
+One warm-up and all three measured cycles returned to eight process descriptors and two goroutines after both Engines closed and the driver waited one second. The process retained memory across cycles. These counts do not distinguish all file types, timers or retained journals. The evidence includes CPU, footprint and wakeup samples for one-second windows before startup, during pairing and at authorized idle. Short windows cannot establish energy use or performance parity.
+
+Under the race detector, five paused pulls did not prevent two small text targets from completing. The submission, repeated request, receipts and history took 47.617 ms with 25 ms polling. There were 13 queue starts, seven file commits, two ordinary receipts and no duplicate commits. This single observation is a progress check.
+
+### First attempts and environment
+
+- The Mac mini session ended when the target was corrected. It had already run a baseline and two manifest rounds. Its control build was stopped and its remaining queue was cancelled. Only MacBook results count here.
+- The first plain runner on the MacBook hit the system Bash empty-array error with nounset. No load or route executable started in that attempt. Use the explicit plain build above. The first corrected route command exercised all policy groups except `default`. The skipped group ran separately with `UNIC_NEARBY_POLICY_LARGE=1` under the race detector and passed in 20.28 s. Both automatic and explicit sends covered 100 MiB and 100 MiB plus one byte.
+- The isolated source snapshot did not contain Git metadata. The first CLI source manifest failed at `git ls-files` with exit 128. Another already queued invocation encountered the same failure. Reconstructing the original commits and verifying their exact tree IDs restored the source manifest. Applying the Engine network sandbox to the CLI then blocked the local Unix service socket before pairing. Use the normal CLI runner with synthetic directory clipboards. CLI results provide no WAN isolation evidence.
+- Documentation validation also needs the original commit history to resolve the architecture verification trailers. An initial run outside Git and a subsequent shallow reconstruction could not check them. Both architecture comparisons passed, including the default and `unic_e2e` dependency checks. The mobile binding build passed. The first incremental lint reported two redundant embedded-field selectors and an old-style octal literal. The corrected strict and tagged service runs both returned zero findings. Restoring commit history without the deleted release inputs also left a Git rename comparison incomplete. Include the deleted objects for document validation.
+- The benchmark inventory matched eleven workloads through package paths. Unmatched inputs were this page, the catalog and two CLI tests. All code changes are confined to test files, test overlays and the `unic_e2e` build. The isolated process and transfer measurements address the test scope. The broader commit, contention, retention, service, subscription and synchronization suite was not repeated.
+
+### Recovery and service compatibility
+
+The race-enabled control runner passed the query-loss, interrupted pull, wrong resume, missing lookup and checkpoint cases (33.09 s), two-process checkpoint recovery (11.20 s) and scoped receipt checks (3.52 s). These include a lost completion and a lost lookup response. They retain one publication and commit on a history retry. Use the control executable above and run the following selector with the same sandbox.
+
+```bash
+run_case control.bin recovery '^TestNearbyReceiptScopeEndToEnd$|^TestNearbyControlEndToEnd$/^(query-lost|pull|wrong-resume|no-lookup|checkpoint)$|^TestNearbyProcessRecoveryEndToEnd$/^checkpoint$'
+run_case control.bin traffic '^TestNearbyFilesAlternateEndToEnd$'
+```
+
+Both mixed Engine processes passed the 6.6 replay against phase 5. The CLI clipboard, directory, separate file, restart and file fault cases passed with synthetic profiles. This measures service behavior with test transports.
+
+The initial production headless run passed the external API, core and reconnect scenarios. Its sync compatibility case failed at pair submission after 63.19 s in that test. A single diagnostic run of the same case passed in 80.07 s. The pair call took 4,771 ms and both service probes responded. No ticket, endpoint or pair contents were collected. The first failure remains unexplained. The core manifest covers only the core scenario. Do not count the whole production suite as passing. The update and migration scenarios and standalone adapter helper did not run.
+
+### Discovery load
+
+Run `bash <bundle>/discovery-replay.sh` from the recorded checkout. The macOS runner used one build without the race detector. The observer counted only matching multicast DNS packets on the loopback interface. Each row uses a separate process. CPU columns are process seconds from `/usr/bin/time -lp` and include the observer. They have a resolution of 0.01 s.
+
+| Mode | Cycles | Elapsed ms | Packets / queries | Bytes | Peak extra descriptors / workers | User / system s | Peak resident bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Rotation | 100 | 3,059 | 300 / 100 | 44,700 | 2 / 2 | 0.08 / 0.22 | 17,694,720 |
+| Off | 1 | 65,108 | 0 / 0 | 0 | 0 / 0 | 0.01 / 0.01 | 12,959,744 |
+| Pairing open | 1 | 65,107 | 16 / 7 | 2,104 | 2 / 2 | 0.02 / 0.01 | 13,451,264 |
+| Authorized idle | 1 | 65,109 | 3 / 0 | 615 | 1 / 1 | 0.02 / 0.01 | 13,369,344 |
+
+Every process finished with zero extra descriptors and goroutines. This comparison cannot measure mobile radio activity, power or multicast traffic on a physical interface.
+
+### Alternate traffic and the assisted bridge
+
+- With the **independent** Engines the [TCP plugin](../../engine/nearby_routes_test.go) sent 337 bytes per direction before the negative window and 336 per direction after it. The control overlay recorded only the length returned by each framed write in each plugin process. After LAN loss, two over-limit targets per sender (batch and directory) failed with `lan_unreachable`. Both directions measured **zero** writes for those sends through one second after both terminal results. No new receive or root appeared. The two live 64-byte controls bracket the four 65-byte rejections.
+- **6.4.4 remains open.** The first mixed CLI assertion expected `lan_unreachable` and stopped on a different terminal error before reading the counters. The target had disabled LAN reception. Its authorized legacy session still negotiated file control. Running with frame accounting showed `sync_disabled`, no receipt, no receiver history growth and no Relay write requests. The sender wrote exactly one `lan_offer` on each simulated path. Direct wrote 489 bytes and DERP wrote 487 bytes for the 65-byte input at a 64-byte limit. The integration check now distinguishes this legacy behavior from file fallback. The observed control bytes **fail the zero-control-byte criterion** for that path.
+- The [service transport fixture](../../app/service/cmd/unicd/transport_e2e.go) counts the actual lengths returned by writes, including partial ones. A normal mixed delivery first exercises both the peer and local Relay. Each rejection samples all sender peer writes and Relay upload attempts through one second after the terminal result. Each entire write delta equaled the encoded offer size. These are peer socket measurements over a local transport with simulated path labels. They exclude physical routing, inbound control, retransmissions below the socket and Relay keepalives.
+- The deployed bridge, route selection, compatibility version and identity handshake were unchanged. This observation cannot qualify the independent path for deployment or justify silently changing the released protocol.
+
+### Matched assisted file observations
+
+Run `bash <bundle>/compare.sh` from a clean checkout of the recorded revision with the listed Git objects. It builds the two services and their CLI runner with private profiles. The first 2.5.2 warm-up using the current fixture stopped at daemon startup with exit 1. The old source lacks the audit opt-in key. The replay drops only the two audit settings from the timed case for **all** versions via a test overlay. Each pair uses its own matching CLI and daemon. The older control-only peer is tested separately.
+
+The runner blocks Tailcat after introduction. It measures from CLI invocation through the received result, with the directory first and the file second. Each new profile transfers a tree with a 5 MiB plus three byte file, a small text file and an empty directory, then a separate copy of the large file. The receiver must have the exact tree, hashes and two commits. This measures the introduced path. The older sources cannot run the independent file protocol. The measurements include CLI and polling costs. They do not isolate admission or measure an installed mobile application.
+
+Use one discarded warm-up per version. Run three measured rounds in order A-B-C, B-C-A and C-A-B. A is the 2.5.2 source `6e8d79cabb`. B is phase 5 `d92d5d4896`. C is the phase 6 candidate. The CLI and daemon builds include `unic_e2e` and omit race instrumentation. The current test daemon also counts transport writes. All times are milliseconds.
+
+| Source | First directory median (range) | Subsequent file median (range) |
+| --- | ---: | ---: |
+| A | 149.361 (149.303–149.368) | 229.432 (225.160–230.101) |
+| B | 143.004 (138.669–148.308) | 230.422 (223.708–236.764) |
+| C | 144.203 (143.347–150.421) | 232.311 (225.857–233.200) |
+
+The candidate's subsequent file median was 2.879 ms above A and 1.889 ms above B. The observed ranges overlap. Three observations per build cannot establish a performance difference or parity. All 12 runs including the warm-ups completed with both receipts and the expected content. An independent 32 MiB plus one byte send, a tree and an assisted CLI send have different endpoints and costs. Keep their results separate.
+
+The two mixed directions with the 2.4.0 source `179a81f5792c52e0f6e12743a8c731e7f5880965` passed in 2.26 s and 1.28 s. The old daemon used an isolated database and the released session. Each direction delivered one file and one receiver commit without a negotiated LAN endpoint. The test used the current CLI for the legacy service. Only source combinations were exercised.
+
+### Remaining acceptance
+
+| Step | MacBook disposition | Outstanding evidence |
+| --- | --- | --- |
+| 6.1–6.3 | Added passing selection, policy, queue, control, dial and contention observations above | Installed release matrix and user-facing selection and permissions on each supported platform |
+| 6.4 | Manifest and isolated alternate checks are reproducible. The legacy control criterion remains unmet | Physical link changes and real P2P, DERP and Relay control, manifest and body totals during success, rejection, cancellation and interruption. Compare ordinary and host-managed destinations |
+| 6.5 | Recovery regressions passed. Disk, link and suspension changes used fault injection or SDK calls | Native lifecycle and operating system storage behavior. No physical volume was filled |
+| 6.6.1–6.6.2 | NOT_RUN on physical phones | Both initiators and directions on installed Desktop with Android and iOS, with the WAN first disconnected then restored. Capture approval, permission refusal, paste, write counts, no echo, new local copy, suspension, foreground service and network changes |
+| 6.6.3–6.6.4 | Only isolated compatibility and provider checks | Native Tailcat and Relay combinations, mixed installed versions, mDNS loss and single-direction connectivity. Keep #3317–#3319, the prior Mac to Android first-send incident and the unexplained dual-plugin failure open |
+| 6.7 | Local samples and archive only | Real mobile power, sustained and recovery measurements, complete resource and journal accounting, regression review and an authorized issue attachment |
+| 6.8 | NOT_RUN | No approval request, production switch, bridge removal, rollback drill, shipped-path sign-off or decision archival |
+
+The MacBook resource had no attached physical phone available for these checks. A process role or simulator cannot establish the physical results. No device approval, clipboard content or production data was used.
+
+Extract `phase6-macbook.zip` and run `shasum -a 256 -c SHA256SUMS` and `python3 -B verify.py` from its root. The verifier checks the measured failures as well as successful outcomes. Use `HEAD` for replay. Each observation group carries its own inputs and build hashes where collected. Earlier groups precede lint cleanup or later test instrumentation. The current bundle supplements the earlier size and recovery record.

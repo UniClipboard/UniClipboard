@@ -2,6 +2,7 @@
 //
 // Errors (exit 1):
 //   - live docs, code or tooling link to a file under docs/decisions/archive/;
+//   - missing E2E suites and missing or repeated catalog entries;
 //   - relative markdown links that do not resolve (archive files are exempt);
 //   - architecture pages without valid front matter (paths exist, verification baseline exists);
 //   - archived decisions without a "落地" line linking existing live docs;
@@ -150,6 +151,11 @@ func textual(p string) bool {
 var mdLink = regexp.MustCompile(`\]\(([^)\s]+)\)`)
 
 func checkLinks() {
+	catalogs := map[string]map[string]int{
+		"e2e/CASES.md":             {},
+		"e2e/cli/CASES.md":         {},
+		"app/desktop/e2e/CASES.md": {},
+	}
 	walk(func(p string) {
 		if !strings.HasSuffix(p, ".md") || inArchive(p) || strings.HasPrefix(p, ".claude/") || strings.HasPrefix(p, "app/") && strings.Contains(p, "/.build/") {
 			return
@@ -179,12 +185,16 @@ func checkLinks() {
 				} else {
 					target = filepath.Join(filepath.Dir(p), t)
 				}
+				if links := catalogs[p]; links != nil {
+					links[filepath.ToSlash(target)]++
+				}
 				if _, err := os.Stat(target); err != nil {
 					errorf("%s:%d broken link %s", p, i+1, m[1])
 				}
 			}
 		}
 	})
+	checkE2ECatalogs(catalogs)
 }
 
 // ---------- rule: architecture pages ----------

@@ -53,6 +53,11 @@ Windows visual checks require an authorized reservation and a matching interacti
 desktop session. SSH access alone is insufficient. The multi-host real harness
 retains its own inventory, acceptance rules and evidence.
 
+The [scenario index](../../e2e/CASES.md#real-sync-scenarios) identifies the lab
+selectors and coverage limits. The [development standard](../guidelines/e2e-development.md)
+requires evidence of the observed endpoints. Separate profile successes cannot establish
+a transfer. The controller records the actual participants and observations.
+
 ## iOS simulator acceptance
 
 The `ios-sync-latency` suite uses a strict lab inventory with two distinct,

@@ -151,6 +151,19 @@ Before editing, configure `lody_automation` in the execution session. Set `autoD
 3. **Gate 3 — Verification.** Give the Verifier the failure modes, acceptance matrix and implementation report. Audit the diff and run the authorized platform E2E checks. Record reproducible evidence. Return failures and the first failure path to the Implementer. Require independent re-verification after each repair when a Verifier is assigned. Stop after two failed repair rounds or immediately on an architectural conflict. Return to the Planner or escalate to the user.
 4. **Gate 4 — Visual approval and delivery.** For any UI change (Desktop or Mobile), attach screenshots or videos directly to the PR description (`gh pr create --attach` or `gh pr edit --attach`) per the [UI visual evidence rule](../../.agents/rules/pre-pr-ui-evidence.md), and show key screenshots inline in Lody with `lody_upload` using `kind: "images"` when reporting to the user. Require explicit human Gate 4 acceptance for visual approval (`ui-visual-review` PR guard). Distinguish `PASS`, `FAIL` and `NOT_RUN`. A build cannot establish native or device acceptance. Confirm each gate separately against the candidate revision.
 
+### Reusable E2E evidence at each gate
+
+Apply the [E2E standard](e2e-development.md) inside the existing plan and receipts.
+Use the same checks inline for eligible short tasks. These instructions preserve
+risk levels, identity restrictions, App transitions and human holds.
+
+| Gate | Required handoff for behavior changes |
+|---|---|
+| 1 | Search the [catalog](../../e2e/CASES.md). Record the user action, forbidden outcomes, roles, evidence level, disposition and replay command for each claim. Include shared consumers even when no resource profile matches. |
+| 2 | Capture baseline or reproduction limits. Exercise the checked-in scenario and adjacent regressions. Supply candidate identity, first failure, cleanup and replay evidence. Update the suite index. |
+| 3 | Replay from a fresh environment where required. Review actual assertions, skipped cases, independence and repeatability. Return missing coverage for repair. A resource receipt alone cannot prove interaction between devices. |
+| 4 | Reconcile planned claims with PASS, FAIL and NOT_RUN on the approved head. Keep mandatory gaps open. Retain redacted evidence and follow existing visual approval rules. |
+
 ### PR and merge rules
 
 - Before any PR, including a draft, complete [documentation preflight](../../CONTRIBUTING.md#submit-a-change). Update live architecture or contracts for behavior changes. Include required `Docs-Verified` trailers. Use [unic-maintain-docs](../../.agents/skills/unic-maintain-docs/SKILL.md) for completed decisions. Run [docs-site-reviewer](../../.agents/agents/docs-site-reviewer.md) under the [site review rule](../../.agents/rules/pre-pr-docs-site-check.md).

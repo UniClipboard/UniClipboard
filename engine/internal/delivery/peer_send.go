@@ -68,6 +68,7 @@ func (b *PeerBackend) clipOf(v BackendView) rpc.Clip {
 // route attempts, and final target settlement.
 type peerTarget struct {
 	nearby          lan.Binding
+	alternatives    []peerChoice
 	b               *PeerBackend
 	h               DispatchReporter
 	dispatcher      plugin.PeerDispatcher
@@ -302,12 +303,16 @@ func (d *peerTarget) send(ctx context.Context) (Fact, error) {
 			// The queued socket may have ended before any offer. Join only an
 			// already-running dial and never replace the originally pinned grant.
 			result := b.s.Nearby.Join(ctx, []api.DeviceID{api.DeviceID(peer)}, "", landirect.DialTimeout)
-			if !result[peer].Denied && ctx.Err() == nil {
+			if result[peer].Denied {
+				return Fact{}, fault.New(api.CodePermissionDenied, "LAN setup denied")
+			}
+			d.view.setup = result
+			if ctx.Err() == nil {
 				link = b.s.Nearby.Current(peer, d.nearby)
 			}
 		}
 		if link == nil {
-			return Fact{}, lan.Reason("lan_unreachable")
+			return d.fallback(ctx)
 		}
 		return d.sendClip(ctx, link)
 	}

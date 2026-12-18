@@ -95,9 +95,24 @@ func (a *Approved) SendClip(ctx context.Context, msg rpc.Send, src plugin.SendSo
 	if err == nil || ctx.Err() != nil || !authorized() || a.sessions == nil {
 		return result, err
 	}
+	if result.ReceiptStage != rpc.ReceiptLocalWritten && a.Authorized() {
+		return result, err
+	}
 	query, cancel := context.WithTimeout(ctx, controlTimeout)
 	defer cancel()
-	if next := a.replacement(query); next != nil && next.confirmClip(query, msg.Clip) {
+	next := a.replacement(query)
+	if next == nil {
+		return result, err
+	}
+	confirmed := next.confirmClip(query, msg.Clip)
+	// A simultaneous dial can retire the first replacement between selection
+	// and stream admission. Follow the winner once, within the original deadline.
+	if !confirmed && query.Err() == nil && (next.mux.IsClosed() || next.generation.ctx.Err() != nil || a.sessions.current(a.peer) != next) {
+		if winner := next.replacement(query); winner != nil && winner != a {
+			confirmed = winner.confirmClip(query, msg.Clip)
+		}
+	}
+	if confirmed {
 		result.ReceiptStage = rpc.ReceiptRemoteReceived
 		return result, nil
 	}
@@ -108,6 +123,14 @@ func (a *Approved) SendClip(ctx context.Context, msg rpc.Send, src plugin.SendSo
 // recover a receipt. The original payload is never passed to the new stream.
 func (a *Approved) replacement(ctx context.Context) *Approved {
 	s := a.sessions
+	// Losing just the receipt stream leaves the multiplexed socket healthy.
+	// Drain that generation so the network worker can authenticate a new one.
+	s.mu.Lock()
+	if s.active[a.peer] == a {
+		delete(s.active, a.peer)
+		s.retire(a)
+	}
+	s.mu.Unlock()
 	for ctx.Err() == nil {
 		s.mu.Lock()
 		next := s.active[a.peer]

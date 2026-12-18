@@ -6,7 +6,10 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"image"
+	"image/png"
 	"io"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,7 +35,7 @@ func TestNearbyEndToEnd(t *testing.T) {
 				for _, side := range []string{"mac", "ios"} {
 					t.Run(side, func(t *testing.T) {
 						t.Parallel()
-						runNearbySide(t, dir, side, initiator)
+						runNearbySide(t, dir, side, initiator, nil)
 					})
 				}
 				return
@@ -41,7 +44,7 @@ func TestNearbyEndToEnd(t *testing.T) {
 			if !filepath.IsAbs(root) || (role != "mac" && role != "ios") {
 				t.Fatal("invalid nearby fixture")
 			}
-			runNearbySide(t, filepath.Join(root, initiator), role, initiator)
+			runNearbySide(t, filepath.Join(root, initiator), role, initiator, nil)
 		})
 		if t.Failed() {
 			return
@@ -49,7 +52,12 @@ func TestNearbyEndToEnd(t *testing.T) {
 	}
 }
 
-func runNearbySide(t *testing.T, dir, role, initiator string) {
+type nearbyRoutes struct {
+	plugin api.PluginInstance
+	ticket chan string
+}
+
+func runNearbySide(t *testing.T, dir, role, initiator string, routes *nearbyRoutes) {
 	ctx, cancel := context.WithTimeout(t.Context(), 115*time.Second)
 	defer cancel()
 	other := "ios"
@@ -60,7 +68,7 @@ func runNearbySide(t *testing.T, dir, role, initiator string) {
 		t.Helper()
 		if err != nil {
 			if sdk, ok := errors.AsType[*engine.Error](err); ok {
-				t.Fatalf("%s failed: %s", stage, sdk)
+				t.Fatalf("%s failed: %s", stage, sdk.Code)
 			}
 			t.Fatalf("%s failed (%T)", stage, err)
 		}
@@ -106,9 +114,12 @@ func runNearbySide(t *testing.T, dir, role, initiator string) {
 	opts := engine.Options{
 		DataDir: t.TempDir(),
 		HostCapabilities: api.HostCapabilities{
-			ReadFormats: []string{engine.MimeText}, WriteFormats: []string{engine.MimeText},
+			ReadFormats: []string{engine.MimeText, engine.MimePNG}, WriteFormats: []string{engine.MimeText, engine.MimePNG},
 			Observe: api.AbilityAvailable, Apply: api.AbilityAvailable,
 		},
+	}
+	if routes != nil {
+		opts.Plugins = []api.PluginInstance{routes.plugin}
 	}
 	e, err := engine.New(ctx, opts)
 	check("new", err)
@@ -215,6 +226,55 @@ func runNearbySide(t *testing.T, dir, role, initiator string) {
 	exchange("connected", "1")
 	nearby("close", "")
 	window = ""
+	if routes != nil {
+		if role == initiator {
+			ticket, err := e.ExportPairingTicketVia(ctx, "e2e.tcp")
+			check("export", err)
+			routes.ticket <- ticket.Ticket
+		} else {
+			select {
+			case ticket := <-routes.ticket:
+				op, err := e.JoinByTicket(ctx, api.JoinTicketRequest{RequestID: "join", Ticket: ticket})
+				check("join", err)
+				wait("joined", func() bool { state, err := e.GetOperation(ctx, op); check("join status", err); return state.Done() })
+			case <-ctx.Done():
+				t.Fatal("no ticket")
+			}
+		}
+		approved := false
+		wait("independent second route", func() bool {
+			current, err := e.GetDevice(ctx, id)
+			check("paired device", err)
+			for _, binding := range current.Bindings {
+				if binding.InstanceID != "e2e.tcp" {
+					continue
+				}
+				if binding.State == "pending" && !approved {
+					_, err = e.AuthorizeBinding(ctx, api.BindingRequest{ID: binding.ID, ExpectedRevision: binding.Revision})
+					check("approve alternate", err)
+					approved = true
+				}
+				return binding.Connection == api.Connected
+			}
+			return false
+		})
+		exchange("alternate", "1")
+		wait("both paths active", func() bool {
+			current, err := e.GetDevice(ctx, id)
+			check("paired device", err)
+			var tcp, lan bool
+			for _, binding := range current.Bindings {
+				if binding.InstanceID == "e2e.tcp" {
+					tcp = binding.Connection == api.Connected
+				}
+				if binding.InstanceID == api.LANInstance {
+					lan = binding.Connection == api.Connected
+				}
+			}
+			return tcp && lan
+		})
+		exchange("both-ready", "1")
+	}
 	if os.Getenv("UNIC_NEARBY_RESTART") == "1" {
 		check("shutdown", e.Close(ctx))
 		exchange("offline", "1")
@@ -236,6 +296,33 @@ func runNearbySide(t *testing.T, dir, role, initiator string) {
 	}
 	_, err = e.ObserveClipboard(ctx, api.Observation{Epoch: role, Sequence: 1, Mode: api.ObserveBaseline})
 	check("baseline", err)
+	if os.Getenv("UNIC_NEARBY_FAULT") == "oneway" {
+		fixture, ok := any(e).(interface {
+			StopNearbyListenerForTest(string) func() bool
+			DropNearbyForTest(string, bool) func() bool
+		})
+		if !ok {
+			t.Fatal("missing fault fixture")
+		}
+		if role == initiator && fixture.StopNearbyListenerForTest(id) == nil {
+			t.Fatal("missing listener")
+		}
+		// Snapshot the accepting side before the initiating side breaks the socket.
+		var fresh func() bool
+		if role != initiator {
+			fresh = fixture.DropNearbyForTest(id, false)
+		}
+		exchange("ready-to-drop", "1")
+		if role == initiator {
+			fresh = fixture.DropNearbyForTest(id, true)
+		}
+		if fresh == nil {
+			t.Fatal("missing original session")
+		}
+		wait("new authenticated session", fresh)
+		exchange("fresh", "1")
+		t.Logf("oneway=true listener_off=%s mdns=off authenticated_again=true", initiator)
+	}
 	var unchanged func() bool
 	if os.Getenv("UNIC_NEARBY_STOP_LISTENERS") == "1" {
 		fixture, ok := any(e).(interface{ StopNearbyListenerForTest(string) func() bool })
@@ -262,6 +349,7 @@ func runNearbySide(t *testing.T, dir, role, initiator string) {
 		}
 		exchange("idle", "1")
 	}
+	unconfirmed := os.Getenv("UNIC_NEARBY_FAULT") == "unconfirmed"
 	sendText := func(text string, sequence uint64) {
 		h, err := e.ImportContent(ctx, api.ContentInput{Representations: []api.RepresentationInput{{
 			MIME: engine.MimeText, Size: int64(len(text)), Reader: strings.NewReader(text),
@@ -279,15 +367,22 @@ func runNearbySide(t *testing.T, dir, role, initiator string) {
 			if !op.Done() {
 				return false
 			}
-			if op.Outcome != api.OutcomeSuccess {
-				t.Fatalf("send outcome=%s", op.Outcome)
-			}
+
 			item, err := e.GetItem(ctx, send.HistoryID)
 			check("send history", err)
 			if len(item.SyncTargets) != 1 {
 				return false
 			}
 			target := item.SyncTargets[0]
+			if !unconfirmed && op.Outcome != api.OutcomeSuccess {
+				t.Fatalf("send outcome=%s route=%s code=%s", op.Outcome, target.TransportRoute, target.ErrorCode)
+			}
+			if unconfirmed {
+				return op.Outcome == api.OutcomeFailed && target.TargetID == id && target.TransportRoute == api.RouteLANDirect && target.State == api.TargetFailed && target.ErrorCode == api.CodeTimeout && target.ReceiptStage != api.ReceiptStageRemoteReceived
+			}
+			if routes != nil && os.Getenv("UNIC_NEARBY_FAULT") == "queued" {
+				return target.TargetID == id && target.State == api.TargetSent && target.TransportRoute == api.RouteP2P
+			}
 			return target.TargetID == id && target.State == api.TargetSent && target.TransportRoute == api.RouteLANDirect && target.ReceiptStage == api.ReceiptStageRemoteReceived
 		})
 	}
@@ -323,11 +418,23 @@ func runNearbySide(t *testing.T, dir, role, initiator string) {
 		}
 		check("report apply", e.ReportApplyResult(ctx, api.ApplyResult{Token: ticket.Token, Outcome: api.ApplyOutcomeApplied, BaselineLeaseID: ticket.LeaseID, Epoch: role, Sequence: sequence}))
 	}
-	if os.Getenv("UNIC_NEARBY_CONCURRENT") == "1" {
+	mode := os.Getenv("UNIC_NEARBY_FAULT")
+	if os.Getenv("UNIC_NEARBY_CONCURRENT") == "1" || mode == "image" || mode == "midbody" {
 		const text = "nearby concurrent text"
 		if role == initiator {
 			gate := &nearbyFile{paused: make(chan struct{}), resume: make(chan struct{}), ctx: ctx}
-			h, err := e.ImportContent(ctx, api.ContentInput{Files: []api.FileInput{{Name: "payload.bin", Size: 2 << 20, Source: gate}}})
+			input := api.ContentInput{Files: []api.FileInput{{Name: "payload.bin", Size: 2 << 20, Source: gate}}}
+			dir := os.Getenv("UNIC_NEARBY_GATE")
+			if mode == "image" || mode == "midbody" {
+				img := image.NewNRGBA(image.Rect(0, 0, 768, 768))
+				random := rand.NewChaCha8([32]byte{1})
+				_, err := random.Read(img.Pix)
+				check("pixels", err)
+				var data bytes.Buffer
+				check("png", png.Encode(&data, img))
+				input = api.ContentInput{Representations: []api.RepresentationInput{{MIME: engine.MimePNG, Size: int64(data.Len()), Reader: &data}}}
+			}
+			h, err := e.ImportContent(ctx, input)
 			check("file import", err)
 			defer func() { _ = e.ReleaseContent(context.Background(), h.LeaseID) }()
 			file, err := e.ObserveClipboard(ctx, api.Observation{Epoch: role, Sequence: 2, Mode: api.ObserveChange, CopyID: "file", LeaseID: h.LeaseID})
@@ -335,33 +442,68 @@ func runNearbySide(t *testing.T, dir, role, initiator string) {
 			if file.Disposition != api.DispSubmitted {
 				t.Fatalf("file disposition=%s", file.Disposition)
 			}
-			select {
-			case <-gate.paused:
-			case <-time.After(5 * time.Second):
-				t.Fatal("large transfer did not pause")
+			switch mode {
+			case "image":
+				if !filepath.IsAbs(dir) {
+					t.Fatal("missing absolute gate directory")
+				}
+				wait("paused image", func() bool { _, err := os.Stat(filepath.Join(dir, "paused")); return err == nil })
+			case "midbody":
+				wait("interrupted body", func() bool {
+					op, err := e.GetOperation(ctx, file.OperationID)
+					check("interrupted operation", err)
+					if op.Done() && op.Outcome != api.OutcomeFailed {
+						t.Fatal("interrupted send succeeded")
+					}
+					return op.Done()
+				})
+			default:
+				select {
+				case <-gate.paused:
+				case <-time.After(5 * time.Second):
+					t.Fatal("large transfer did not pause")
+				}
 			}
 			sendText(text, 3)
 			exchange("text-applied", "1")
-			close(gate.resume)
-			wait("file receipt", func() bool {
-				op, err := e.GetOperation(ctx, file.OperationID)
-				check("file operation", err)
-				if !op.Done() {
-					return false
-				}
-				if op.Outcome != api.OutcomeSuccess {
-					t.Fatalf("file outcome=%s", op.Outcome)
-				}
-				return true
-			})
+			if mode == "image" {
+				check("release image", os.Mkdir(filepath.Join(dir, "resume"), 0o700))
+			} else {
+				close(gate.resume)
+			}
+			if mode != "midbody" {
+				wait("file receipt", func() bool {
+					op, err := e.GetOperation(ctx, file.OperationID)
+					check("file operation", err)
+					if !op.Done() {
+						return false
+					}
+					if op.Outcome != api.OutcomeSuccess {
+						t.Fatalf("file outcome=%s", op.Outcome)
+					}
+					return true
+				})
+			}
+			if mode == "image" {
+				check("clean gate", os.Remove(filepath.Join(dir, "paused")))
+				check("clean resume", os.Remove(filepath.Join(dir, "resume")))
+			}
 		} else {
 			receiveText(text, 2)
 			exchange("text-applied", "1")
 			wait("late history", func() bool {
 				rows, err := e.ListReceived(ctx)
 				check("late receipt", err)
+				if mode == "midbody" {
+					for _, row := range rows {
+						if len(row.Content.Parts) != 1 || row.Content.Parts[0].MIME != engine.MimeText {
+							t.Fatal("interrupted image delivered")
+						}
+					}
+					return true
+				}
 				for _, r := range rows {
-					if len(r.Content.Parts) != 1 || r.Content.Parts[0].Kind != api.PartFile {
+					if len(r.Content.Parts) != 1 || (mode == "image" && r.Content.Parts[0].MIME != engine.MimePNG) || (mode != "image" && r.Content.Parts[0].Kind != api.PartFile) {
 						continue
 					}
 					_, err = e.GetItem(ctx, r.HistoryID)
@@ -377,6 +519,12 @@ func runNearbySide(t *testing.T, dir, role, initiator string) {
 		}
 		exchange("complete", "1")
 		result := "role=" + role + " initiator=" + initiator + " paused_at_mib=1 text_first=true late_apply=blocked"
+		switch mode {
+		case "midbody":
+			result = "role=" + role + " interrupted_image=true text_received=true"
+		case "image":
+			result += " image=true"
+		}
 		t.Log(result)
 		if os.Getenv("UNIC_NEARBY_ROLE") == "" {
 			check("artifact", os.WriteFile(filepath.Join(t.ArtifactDir(), "concurrent.log"), []byte(result+"\n"), 0o600))
@@ -398,6 +546,12 @@ func runNearbySide(t *testing.T, dir, role, initiator string) {
 			receiveText(text, sequence)
 		}
 		result := fmt.Sprintf("role=%s initiator=%s from=%s to=%s connected=true closed=true text=true history_receipt=true", role, initiator, sender, receiver)
+		if routes != nil && os.Getenv("UNIC_NEARBY_FAULT") == "queued" {
+			result = strings.Replace(result, "history_receipt=true", "single_history_target=true route=p2p", 1)
+		}
+		if unconfirmed {
+			result = strings.Replace(result, "history_receipt=true", "receipt=unconfirmed", 1)
+		}
 		result += " idle=" + os.Getenv("UNIC_NEARBY_IDLE")
 		if unchanged != nil {
 			if !unchanged() {

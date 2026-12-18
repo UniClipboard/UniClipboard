@@ -715,7 +715,7 @@ func (s *Service) PrepareDispatch(ctx context.Context, req DispatchRequest, proc
 		if syncSettings.Enabled && processed.Sync && (syncSettings.Automatic || req.Origin == api.OriginExplicit) {
 			setup = s.Nearby.Join(ctx, req.DeviceIDs, req.ExcludeOriginDevice, landirect.DialTimeout)
 		}
-		if offer := s.nearbySnapshot(); offer != nil {
+		if offer := s.nearbySnapshot(backends); offer != nil {
 			backends = append([]Backend{offer}, backends...)
 		}
 	}

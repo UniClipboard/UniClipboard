@@ -9,27 +9,22 @@ import (
 	"path/filepath"
 	"runtime/metrics"
 	"sync"
-	"sync/atomic"
 	"time"
-
-	"github.com/egoist/mygo"
-
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopui"
 )
 
 type desktopBenchRuntimeSample struct {
-	UTCMillis    int64                         `json:"utc_millis"`
-	ElapsedSec   float64                       `json:"elapsed_sec"`
-	Role         string                        `json:"role"`
-	PID          int                           `json:"pid"`
-	HeapAlloc    uint64                        `json:"heap_alloc"`
-	HeapInuse    uint64                        `json:"heap_inuse"`
-	HeapSys      uint64                        `json:"heap_sys"`
-	HeapReleased uint64                        `json:"heap_released"`
-	StackInuse   uint64                        `json:"stack_inuse"`
-	NumGC        uint64                        `json:"num_gc"`
-	Goroutines   uint64                        `json:"goroutines"`
-	Cache        *desktopui.BenchCacheSnapshot `json:"cache,omitempty"`
+	UTCMillis    int64   `json:"utc_millis"`
+	ElapsedSec   float64 `json:"elapsed_sec"`
+	Role         string  `json:"role"`
+	PID          int     `json:"pid"`
+	HeapAlloc    uint64  `json:"heap_alloc"`
+	HeapInuse    uint64  `json:"heap_inuse"`
+	HeapSys      uint64  `json:"heap_sys"`
+	HeapReleased uint64  `json:"heap_released"`
+	StackInuse   uint64  `json:"stack_inuse"`
+	NumGC        uint64  `json:"num_gc"`
+	Goroutines   uint64  `json:"goroutines"`
+	Cache        any     `json:"cache,omitempty"`
 }
 
 func init() {
@@ -41,8 +36,7 @@ func init() {
 	if role == "command" {
 		return
 	}
-	desktopui.SetBenchRole(role)
-	go runDesktopBenchProbe(dir, role)
+	go runDesktopBenchProbe(dir, role, benchCacheSampler(role))
 }
 
 func detectBenchRole(args []string) string {
@@ -62,7 +56,7 @@ func detectBenchRole(args []string) string {
 	return role
 }
 
-func runDesktopBenchProbe(dir, role string) {
+func runDesktopBenchProbe(dir, role string, cache func() any) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return
 	}
@@ -77,10 +71,8 @@ func runDesktopBenchProbe(dir, role string) {
 	var mu sync.Mutex
 	writeSample := func() {
 		s := readDesktopRuntimeMetrics(start, role)
-		if role == "gui" || role == "quick-panel" {
-			if snap, ok := sampleCacheOnMain(); ok {
-				s.Cache = &snap
-			}
+		if cache != nil {
+			s.Cache = cache()
 		}
 		raw, merr := json.Marshal(s)
 		if merr != nil {
@@ -96,35 +88,6 @@ func runDesktopBenchProbe(dir, role string) {
 	defer ticker.Stop()
 	for range ticker.C {
 		writeSample()
-	}
-}
-
-type cacheSampleResult struct {
-	snap desktopui.BenchCacheSnapshot
-	ok   bool
-}
-
-var cacheSampleInFlight atomic.Bool
-
-func sampleCacheOnMain() (desktopui.BenchCacheSnapshot, bool) {
-	if !cacheSampleInFlight.CompareAndSwap(false, true) {
-		return desktopui.BenchCacheSnapshot{}, false
-	}
-	resCh := make(chan cacheSampleResult, 1)
-	go func() {
-		defer cacheSampleInFlight.Store(false)
-		mygo.RunOnMain(func() {
-			snap, ok := desktopui.ReadBenchCacheSnapshot()
-			resCh <- cacheSampleResult{snap: snap, ok: ok}
-		})
-	}()
-	timer := time.NewTimer(500 * time.Millisecond)
-	defer timer.Stop()
-	select {
-	case res := <-resCh:
-		return res.snap, res.ok
-	case <-timer.C:
-		return desktopui.BenchCacheSnapshot{}, false
 	}
 }
 

@@ -169,29 +169,27 @@ class Lab:
         report["platform"] = ["macOS " + command("sw_vers", "-productVersion"),
                               "Android " + self.shell("getprop", "ro.build.version.release")]
 
-    def write_counts(self, package):
-        # AppOps snapshots can include other UIDs even with --package. Never export the dump.
-        raw = self.shell("dumpsys", "appops", "--package", package, "--op", "WRITE_CLIPBOARD", "--history")
-        require("History:" in raw and "snapshot:" in raw, "missing AppOps history")
-        matched = writing = False
-        total = 0
-        for line in raw.splitlines():
-            label = line.strip()
-            if label.startswith("Package "):
-                matched = label == "Package " + package + ":"
-                writing = False
-            elif label == "snapshot:" or label.startswith("Uid "):
-                matched = writing = False
-            elif label.endswith(":"):
-                writing = matched and label == "WRITE_CLIPBOARD:"
-            elif writing and (count := re.search(r"\baccess=(\d+)", label)):
-                total += int(count[1])
-        return total
+    def write_counts(self):
+        # Android can omit other package headings but keep their attribution rows
+        # when --package is used. Select full headings on-device before summing.
+        totals = self.shell("dumpsys appops --history | awk -v app=" + self.app +
+                            " -v editor=" + FIXTURE + r""" '
+            $1 == "History:" { history = 1 }
+            $1 == "snapshot:" || $1 == "Uid" { owner = 0 }
+            $1 == "Package" { owner = $2 == app ":" ? 1 : ($2 == editor ":" ? 2 : 0) }
+            /:$/ { writing = $1 == "WRITE_CLIPBOARD:" }
+            owner && writing && match($0, /access=[0-9]+/) {
+                count[owner] += substr($0, RSTART+7, RLENGTH-7)
+            }
+            END { if (history) print count[1]+0, count[2]+0 }
+        '""")
+        require(re.fullmatch(r"[0-9]+ [0-9]+", totals), "missing AppOps history")
+        return tuple(map(int, totals.split()))
 
     def count_writes(self, row=None):
         if not self.args.write_counts:
             return
-        current = self.write_counts(self.app), self.write_counts(FIXTURE)
+        current = self.write_counts()
         if row is None:
             self.writes = current
             return

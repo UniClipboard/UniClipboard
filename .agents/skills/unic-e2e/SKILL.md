@@ -1,15 +1,18 @@
 ---
 name: unic-e2e
-description: Plan, implement or independently replay UniClipboard end-to-end tests for runtime changes, device integration and regressions. Skip prose-only edits. Use unic-bench as well for performance claims and unic-ui-gate for UI evidence.
+description: Use before planning, writing, changing, consolidating or deleting UniClipboard E2E tests, fixtures, drivers or runners, including test-only tasks. Also use for runtime changes, device integration and independent replay. Use unic-bench as well for performance claims and unic-ui-gate for UI evidence.
 ---
 
 # Reusable E2E delivery
 
-1. Read the [standard](../../../docs/guidelines/e2e-development.md) and
-   [suite index](../../../e2e/CASES.md). Search by behavior and both endpoint roles.
+Before any E2E edit, read all ten [design rules](../../../docs/guidelines/e2e-development.md#before-editing-e2e-tests).
+Apply them even when production code is unchanged. In the existing plan, name
+the owner, what to reuse or remove and how to prove any replacement equivalent.
+
+1. Search the [suite index](../../../e2e/CASES.md) by behavior and both endpoint roles.
    Read the owning runner instructions and platform rules. Report existing coverage
    and the exact missing observation before writing a new case.
-2. Fill the standard's handoff row in the existing DevLoop plan. Select REUSE,
+2. Fill the [handoff row](../../../docs/guidelines/e2e-development.md#handoff-template) in the existing DevLoop plan. Select REUSE,
    EXTEND, NEW or EXEMPT. Include a negative assertion and a bounded observation.
    Preserve the current role, approval and [resource limits](../../../docs/guidelines/devloop.md#execution-resources).
 3. As implementer capture the baseline, exercise the focused case and related

@@ -1,9 +1,35 @@
 # Reusable end-to-end development
 
-Use this standard for runtime changes and device integration. Follow the existing
+Use this standard for E2E work, runtime changes and device integration. Follow the existing
 [DevLoop ownership, approval and resource rules](devloop.md). Keep the L1 plan short.
 For prose-only changes check links and instructions. For tooling exercise the actual
 command, including its failure path, without allocating unrelated devices.
+
+## Before editing E2E tests
+
+Read these rules before adding, changing or removing cases, fixtures, drivers,
+runners or orchestration, including test-only work in platform or Engine packages.
+
+1. Reuse existing code and remove proven redundancy first. Modify what remains
+   before adding code. Apply rule 9 to every removal.
+2. Give each capability one owning module. Use that owner from other suites.
+3. Maintain one set of core acceptance assertions per user scenario. Run the
+   same assertions for a single case and a batch.
+4. Keep platform-specific operations in platform drivers. Make genuine differences
+   in product behavior explicit in the expected results.
+5. Define scenarios by roles such as sender and receiver. Bind roles to devices
+   and private lab settings at execution time.
+6. Preserve specialized capabilities of mature runners, including native input,
+   actual paste, failure capture, cleanup and CI selection.
+7. Add no configuration layer or abstraction without a demonstrated need.
+8. Keep one controller for each workflow. Limit parallel implementations to
+   equivalence checks during migration. Retire the old path once verified.
+9. Before deletion, map each old case and caller to its replacement. Run both on
+   equivalent inputs and compare endpoints, positive and forbidden outcomes,
+   artifacts and cleanup. If a required comparison fails or cannot run, keep the
+   original path and record the gap.
+10. Consolidate the affected workflow before expanding its coverage. Reuse the
+    verified path for new platform combinations.
 
 ## Plan against the user action
 

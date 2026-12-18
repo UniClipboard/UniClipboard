@@ -4,6 +4,10 @@ Start with the [case index](CASES.md) and the [development standard](../docs/gui
 Search by action, direction and final observation. Read the suite guide before execution.
 The [research report](../docs/exec/reusable-e2e-research.md) explains coverage gaps and deferred work.
 
+Before editing tests or their infrastructure, follow
+[unic-e2e](../.agents/skills/unic-e2e/SKILL.md) and read the
+[mandatory design rules](../docs/guidelines/e2e-development.md#before-editing-e2e-tests).
+
 ## Find a replay
 
 Run from the repository root unless the suite specifies another working directory.

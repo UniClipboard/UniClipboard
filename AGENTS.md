@@ -52,13 +52,15 @@ after the task. SSH availability alone does not establish desktop control.
 
 ## Reusable end-to-end acceptance
 
-Before changing runtime behavior, use [unic-e2e](.agents/skills/unic-e2e/SKILL.md)
-and search the [E2E catalog](e2e/CASES.md). Follow the
-[development standard](docs/guidelines/e2e-development.md). Reuse an existing
-case first, then extend one, then add a case. Multi-device integration must
-leave a replayable scenario by default. Explain any exception and residual
-risk. Record blocked execution as NOT_RUN. Preserve the first failure and
-deliver the case, replay instructions and revision-bound evidence together.
+Before changing runtime behavior or planning, writing, modifying or removing
+any E2E case or supporting tool, read and follow
+[unic-e2e](.agents/skills/unic-e2e/SKILL.md). This includes test-only changes
+in any directory. Before the first E2E edit, read the
+[mandatory design rules](docs/guidelines/e2e-development.md#before-editing-e2e-tests)
+and identify the owning suite in the [catalog](e2e/CASES.md).
+Multi-device integration requires a replayable scenario by default. Explain
+exceptions and residual risk. Record blocked execution as NOT_RUN. Preserve
+the first failure and deliver replay instructions and revision-bound evidence.
 
 ## Performance checks for features and debugging
 

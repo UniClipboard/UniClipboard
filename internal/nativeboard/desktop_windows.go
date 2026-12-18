@@ -110,6 +110,26 @@ func desktopReadImage(ctx context.Context, format clipboard.Format, limit int64)
 	return nil, errImageUnavailable
 }
 
+func readWriteMarker(ctx context.Context) []byte {
+	name, _ := windows.UTF16PtrFromString(writeMarkerFormat)
+	id, _, _ := registerClipboardFormat.Call(uintptr(unsafe.Pointer(name)))
+	if ok, _, _ := isClipboardFormat.Call(id); id == 0 || ok == 0 {
+		return nil
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	if openClipboardUntil(ctx, 0) != nil {
+		return nil
+	}
+	defer func() { _, _, _ = closeClipboard.Call() }()
+	// GlobalSize can include allocator padding.
+	data, _ := readBoundedGlobal(id, 64)
+	if len(data) < clip.WriteMarkerSize {
+		return nil
+	}
+	return data[:clip.WriteMarkerSize]
+}
+
 func readBoundedGlobal(id uintptr, limit int64) ([]byte, error) {
 	handle, _, _ := getClipboardData.Call(id)
 	if handle == 0 {

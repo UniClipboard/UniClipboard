@@ -16,6 +16,15 @@ import (
 	"github.com/uniclipboard/unic/internal/imagecapture"
 )
 
+const writeMarkerFormat = "application/x-unic-image-write"
+
+func markerOptions(s clip.Snapshot) []clipboard.Option {
+	if s.WriteMarker == "" {
+		return nil
+	}
+	return []clipboard.Option{clipboard.Item{Format: clipboard.Register(writeMarkerFormat), Bytes: []byte(s.WriteMarker)}}
+}
+
 const maxRepresentation = 64 << 20
 
 // Board uses the native clipboard of the daemon's interactive desktop.
@@ -50,6 +59,11 @@ func (b *Board) Read() (clip.Snapshot, error) {
 		out.Parts, err = readDesktopParts(ctx)
 		if err != nil {
 			return clip.Snapshot{}, err
+		}
+	}
+	if out.ImageCandidate() {
+		if data := readWriteMarker(ctx); len(data) == clip.WriteMarkerSize {
+			out.WriteMarker = string(data)
 		}
 	}
 	if revision != ClipboardOwnerRevision() || generation != b.ClipboardGeneration() {
@@ -155,7 +169,7 @@ func (b *Board) Write(s clip.Snapshot) error {
 		for _, f := range s.Files {
 			paths = append(paths, f.Path)
 		}
-		return b.writeFiles(ctx, paths)
+		return b.writeFiles(ctx, paths, markerOptions(s)...)
 	}
 	options := make([]clipboard.Option, 0, len(s.Parts))
 	for _, part := range s.Parts {
@@ -171,7 +185,7 @@ func (b *Board) Write(s clip.Snapshot) error {
 			return &imagecapture.Error{Code: imagecapture.Unsupported}
 		}
 	}
-	_, err := clipboard.WriteAll(ctx, options...)
+	_, err := clipboard.WriteAll(ctx, append(options, markerOptions(s)...)...)
 	return err
 }
 

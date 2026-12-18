@@ -23,6 +23,7 @@ import (
 )
 
 const (
+	writeMarkerType   = "app.uniclipboard.image-write"
 	maxRepresentation = 64 << 20
 	// NSDataReadingMappedAlways, from Foundation's NSData.h.
 	dataReadingMappedAlways = 1 << 3
@@ -426,6 +427,12 @@ func (b *Board) read(filterConcealed bool) (snapshot clip.Snapshot, marker strin
 					return err
 				}
 			}
+			if snapshot.ImageCandidate() {
+				data, _ := nsBytesWithin(send(board, "dataForType:", nsString(writeMarkerType)), clip.WriteMarkerSize)
+				if len(data) == clip.WriteMarkerSize {
+					snapshot.WriteMarker = string(data)
+				}
+			}
 			if b.name == "" && !snapshot.Empty() {
 				_, snapshot.SourceApplication = pasteboardSource(board)
 			}
@@ -491,8 +498,28 @@ func (b *Board) Write(snapshot clip.Snapshot) error {
 	return err
 }
 
+func addWriteMarker(item objc.ID, marker string) error {
+	if marker != "" && !objc.Send[bool](item, objc.RegisterName("setString:forType:"), nsString(marker), nsString(writeMarkerType)) {
+		return errors.New("could not prepare pasteboard marker")
+	}
+	return nil
+}
+
 func preparePasteboardItems(snapshot clip.Snapshot) (objc.ID, error) {
 	items := send(objc.ID(objc.GetClass("NSMutableArray")), "array")
+	if len(snapshot.Files) == 1 && snapshot.WriteMarker != "" {
+		fileURL := send(objc.ID(objc.GetClass("NSURL")), "fileURLWithPath:", nsString(snapshot.Files[0].Path))
+		item := send(send(objc.ID(objc.GetClass("NSPasteboardItem")), "alloc"), "init")
+		defer send(item, "release")
+		if !objc.Send[bool](item, objc.RegisterName("setString:forType:"), send(fileURL, "absoluteString"), nsString("public.file-url")) {
+			return 0, errors.New("could not prepare pasteboard URL")
+		}
+		if err := addWriteMarker(item, snapshot.WriteMarker); err != nil {
+			return 0, err
+		}
+		send(items, "addObject:", item)
+		return items, nil
+	}
 	if len(snapshot.Files) > 0 {
 		for _, file := range snapshot.Files {
 			item := send(objc.ID(objc.GetClass("NSURL")), "fileURLWithPath:", nsString(file.Path))
@@ -536,6 +563,9 @@ func preparePasteboardItems(snapshot clip.Snapshot) (objc.ID, error) {
 		if data == 0 || !objc.Send[bool](item, objc.RegisterName("setData:forType:"), data, nsString(typ)) {
 			return 0, errors.New("could not prepare pasteboard representation")
 		}
+	}
+	if err := addWriteMarker(item, snapshot.WriteMarker); err != nil {
+		return 0, err
 	}
 	send(items, "addObject:", item)
 	return items, nil

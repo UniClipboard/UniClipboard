@@ -14,6 +14,13 @@ and remote telemetry. When disabled the trace list is empty with availability
 `unavailable`. No audit files are opened, pruned or deleted. Enable collection
 before managing existing records. The routes below describe enabled operation.
 
+A confirmed clipboard echo records one blocked `local_system` observation with
+reason `clipboard_echo`. Its steps are `capture.echo` and `end.terminated`.
+Processing, commit and sync are skipped. Sequence replay adds no trace.
+The trace can include the source application, content type, size and count.
+It excludes paths, payloads, digests, copy IDs and write markers. Normal audit
+retention and clear operations apply.
+
 | Method and path | Request | Result |
 |---|---|---|
 | `GET /v1/audit/traces` | Query params: `since_ms`, `until_ms`, `kind`, `trace_id`, `history_id`, `origin`, `content_type`, `target`, `impact`, `reason`, `q`, `cursor`, `limit` | `{traces, next_cursor?, availability}` |

@@ -97,11 +97,15 @@ func (b *Board) ClipboardGeneration() string {
 
 type fileClipboard struct{}
 
+func readWriteMarker(ctx context.Context) []byte {
+	return waylandwire.ReadMarker(ctx, writeMarkerFormat, clip.WriteMarkerSize)
+}
+
 func (*fileClipboard) readFiles(ctx context.Context, _ uint64) ([]string, error) {
 	return clipboard.ReadFiles(ctx)
 }
 
-func (*fileClipboard) writeFiles(ctx context.Context, paths []string) error {
-	_, err := clipboard.WriteFiles(ctx, paths)
+func (*fileClipboard) writeFiles(ctx context.Context, paths []string, opts ...clipboard.Option) error {
+	_, err := clipboard.WriteFiles(ctx, paths, opts...)
 	return err
 }

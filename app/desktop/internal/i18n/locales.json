@@ -14993,6 +14993,13 @@
     "ru": "Локальный захват принят",
     "de": "Lokale Erfassung zugelassen"
   },
+  "剪贴板回环已拦截": {
+    "en": "Clipboard echo blocked",
+    "ja": "クリップボードの再送信をブロックしました",
+    "pt-BR": "Reenvio da área de transferência bloqueado",
+    "ru": "Повторная отправка из буфера обмена заблокирована",
+    "de": "Erneutes Senden der Zwischenablage blockiert"
+  },
   "宿主预读拦截（未读正文）": {
     "en": "Host pre-read block (content unread)",
     "ja": "ホスト読み取り前ブロック（内容未読取）",

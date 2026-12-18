@@ -131,6 +131,7 @@ type StepType string
 const (
 	StepCaptureAdmitted   StepType = "capture.admitted"
 	StepCaptureBlocked    StepType = "capture.blocked"
+	StepCaptureEcho       StepType = "capture.echo"
 	StepReceiveAdmitted   StepType = "receive.admitted"
 	StepReceiveRejected   StepType = "receive.rejected"
 	StepReceiveDedup      StepType = "receive.dedup"
@@ -184,6 +185,7 @@ const (
 	ReasonTimeout               = "timeout"
 	ReasonPluginError           = "plugin_error"
 	ReasonCancelled             = "cancelled"
+	ReasonClipboardEcho         = "clipboard_echo"
 	ReasonDeduplicated          = "deduplicated"
 	ReasonNotPersisted          = "not_persisted"
 	ReasonStorageError          = "storage_error"
@@ -244,7 +246,7 @@ func NormalizeReason(code string) string {
 		ReasonSyncDisabled, ReasonAutoSyncDisabled, ReasonNoTargets,
 		ReasonNoBackend, ReasonSizeLimit, ReasonFilePolicy,
 		ReasonTimeout, ReasonPluginError, ReasonCancelled,
-		ReasonDeduplicated, ReasonNotPersisted, ReasonStorageError,
+		ReasonClipboardEcho, ReasonDeduplicated, ReasonNotPersisted, ReasonStorageError,
 		ReasonTransportError, ReasonLANUnreachable, ReasonPeerDisconnected,
 		ReasonPeerRejected, ReasonRelayError, ReasonRelayUnconfirmed,
 		ReasonRemoteDiscarded, ReasonSourceChanged, ReasonStepLimit,

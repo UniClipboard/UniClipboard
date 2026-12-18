@@ -2044,6 +2044,8 @@ func (d *viewState) auditStepTypeLabel(tp string) string {
 	switch tp {
 	case "capture.admitted":
 		return d.tr("本机捕获准入")
+	case "capture.echo":
+		return d.tr("剪贴板回环已拦截")
 	case "capture.blocked":
 		return d.tr("宿主预读拦截（未读正文）")
 	case "receive.admitted":
@@ -2133,6 +2135,8 @@ func (d *viewState) auditStepTypeLabel(tp string) string {
 
 func (d *viewState) auditReasonLabel(rc string) string {
 	switch rc {
+	case "clipboard_echo":
+		return d.tr("剪贴板回环已拦截")
 	case "blocked_app":
 		return d.tr("受限应用")
 	case "concealed_type":

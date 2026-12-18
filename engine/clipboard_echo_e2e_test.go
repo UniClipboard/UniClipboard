@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -39,6 +40,7 @@ func TestClipboardEchoE2E(t *testing.T) {
 		t.Helper()
 		return newContentNode(t, func(o *Options) {
 			o.LocalDeviceInfo = info
+			o.Audit = &api.AuditOptions{Enabled: true}
 			o.HostCapabilities = api.HostCapabilities{
 				ReadFormats: []string{MimeText, MimeHTML, MimePNG}, WriteFormats: []string{MimeText, MimeHTML, MimePNG},
 				ReadFiles: true, WriteFiles: true, Observe: api.AbilityAvailable, Apply: api.AbilityAvailable,
@@ -229,9 +231,110 @@ func TestClipboardEchoE2E(t *testing.T) {
 	})
 	run("image-fingerprint", func(t *testing.T) {
 		send(t, mac, phone, stage(t, mac, picture(t, 24, png.NoCompression)), phoneID)
-		capture(t, picture(t, 24, png.NoCompression), api.DispLocalOnly)
-		capture(t, picture(t, 24, png.BestCompression), api.DispLocalOnly)
+		capture(t, picture(t, 24, png.NoCompression), api.DispSubmitted)
+		capture(t, picture(t, 24, png.BestCompression), api.DispSubmitted)
 		capture(t, picture(t, 25, png.NoCompression), api.DispSubmitted)
+	})
+	const marker = "unic-image-write:ABCDEFGHIJKLMNOPQRSTUVWXYZ:"
+	run("verified-image-write", func(t *testing.T) {
+		pic := func() api.ContentInput { return picture(t, 39, png.NoCompression) }
+		rc := send(t, mac, phone, stage(t, mac, pic()), phoneID)
+		ticket, err := phone.e.BeginApply(ctx, api.ApplyRequest{ReceiptID: rc.ReceiptID, ExpectedEpoch: epoch, ExpectedSequence: sequence, Automatic: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = phone.e.ReleaseContent(bg, ticket.LeaseID) }()
+		sequence++
+		if err := phone.e.ReportApplyResult(ctx, api.ApplyResult{Token: ticket.Token, Outcome: api.ApplyOutcomeApplied, BaselineLeaseID: stage(t, phone, pic()), Epoch: epoch, Sequence: sequence, CopyID: marker + "write"}); err != nil {
+			t.Fatal(err)
+		}
+		historyCount := func() int {
+			page, err := phone.e.ListHistory(ctx, api.ListHistoryRequest{Limit: 100})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return len(page.Items)
+		}
+		before, n := sendCount(t, phone), historyCount()
+		mixed := func(text string) api.ContentInput {
+			in := pic()
+			in.Representations = append(in.Representations, rep(MimeText, text))
+			return in
+		}
+		raw, err := io.ReadAll(pic().Representations[0].Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		asFile := api.ContentInput{Files: []api.FileInput{fileIn("fixture.png", string(raw))}}
+		for i, in := range []api.ContentInput{pic(), picture(t, 39, png.BestCompression), asFile, mixed(filepath.Join(t.TempDir(), "fixture.png"))} {
+			if i == 3 {
+				time.Sleep(3100 * time.Millisecond)
+			}
+			o := nextObservation(stage(t, phone, in))
+			o.CopyID = marker + o.CopyID
+			for range 2 {
+				got, err := phone.e.ObserveClipboard(ctx, o)
+				if err != nil || got.Disposition != api.DispEcho || got.HistoryID != "" || got.OperationID != "" {
+					t.Fatalf("echo %d: %+v %v", i, got, err)
+				}
+			}
+		}
+		if n != historyCount() || before != sendCount(t, phone) {
+			t.Fatal("echo persisted or dispatched")
+		}
+		if err := phone.e.FlushAudit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		blocked, err := phone.e.ListAuditTraces(ctx, api.AuditListQuery{Impact: "blocked"})
+		if err != nil || len(blocked.Traces) != 4 {
+			t.Fatalf("blocked traces: %d, %v", len(blocked.Traces), err)
+		}
+		for _, trace := range blocked.Traces {
+			detail, ok, err := phone.e.GetAuditTrace(ctx, trace.TraceID)
+			if err != nil || !ok || trace.Origin != "local_system" || trace.ContentType == "" || trace.PrimaryReason != "clipboard_echo" || len(detail.Steps) != 2 || detail.Steps[0].Type != "capture.echo" || detail.Steps[1].Type != "end.terminated" {
+				t.Fatalf("missing echo evidence: %v, %s", err, trace.PrimaryReason)
+			}
+			data, err := json.Marshal(detail)
+			if err != nil || bytes.Contains(data, []byte(marker)) || bytes.Contains(data, []byte("fixture.png")) {
+				t.Fatal("unsafe echo evidence")
+			}
+		}
+		// A new caption breaks the association. An old marker cannot revive it.
+		for _, in := range []api.ContentInput{mixed("independent caption"), pic()} {
+			o := nextObservation(stage(t, phone, in))
+			o.CopyID = marker + o.CopyID
+			num := sendCount(t, phone)
+			got, err := phone.e.ObserveClipboard(ctx, o)
+			check(t, phone, got, err, api.DispSubmitted, num)
+		}
+	})
+	run("unmarked-image-file", func(t *testing.T) {
+		photo := func() api.ContentInput {
+			return api.ContentInput{Files: []api.FileInput{fileIn("photo.bin", string(pngBytes(t)))}}
+		}
+		send(t, mac, phone, stage(t, mac, photo()), phoneID)
+		capture(t, photo(), api.DispSubmitted)
+	})
+	run("explicit-repeat-after-image-write", func(t *testing.T) {
+		pic := func() api.ContentInput { return picture(t, 47, png.NoCompression) }
+		rc := send(t, mac, phone, stage(t, mac, pic()), phoneID)
+		tk, err := phone.e.BeginApply(ctx, api.ApplyRequest{ReceiptID: rc.ReceiptID, ExpectedEpoch: epoch, ExpectedSequence: sequence, Automatic: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = phone.e.ReleaseContent(bg, tk.LeaseID) }()
+		sequence++
+		if err := phone.e.ReportApplyResult(ctx, api.ApplyResult{Token: tk.Token, Outcome: api.ApplyOutcomeApplied, BaselineLeaseID: stage(t, phone, pic()), Epoch: epoch, Sequence: sequence, CopyID: marker + "write"}); err != nil {
+			t.Fatal(err)
+		}
+		for range 3 {
+			o := nextObservation(stage(t, phone, pic()))
+			o.CopyID = marker + "write"
+			o.UserInitiated = true
+			before := sendCount(t, phone)
+			got, err := phone.e.ObserveClipboard(ctx, o)
+			check(t, phone, got, err, api.DispSubmitted, before)
+		}
 	})
 	run("file-fingerprint", func(t *testing.T) {
 		send(t, mac, phone, stage(t, mac, file("file-A")), phoneID)

@@ -84,7 +84,7 @@ func Block(r *audit.Recorder, t *audit.TraceSummary, step audit.StepRecord) stri
 	step.AtMs, step.ReasonCode = t.CreatedMs, t.PrimaryReason
 	ref := Start(r, t)
 	r.AppendStep(ref, step)
-	if step.Type == audit.StepCaptureBlocked {
+	if step.Type == audit.StepCaptureBlocked || step.Type == audit.StepCaptureEcho {
 		terminate(r, ref, step)
 	}
 	return t.TraceID

@@ -16,6 +16,7 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/policy"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 	"github.com/uniclipboard/unic/engine/internal/submission"
+	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/internal/syncdiag"
 )
@@ -203,9 +204,32 @@ func (s *Service) admitObservationLocked(ctx context.Context, o api.Observation)
 	if c != nil {
 		defer s.cs.Drop(c)
 	}
-	a, err := s.state.Admit(o, content.Key(c), func(record *Record) *fault.Error {
+	// Serial pins the apply/observation order. Never hold the runtime lock
+	// across a file read or pixel decode. Suspension can revoke the binding.
+	var echo, explicitImage bool
+	if c != nil && o.UserInitiated {
+		for _, p := range c.Parts {
+			if p.Desc.MIME == clip.PNG || clip.IsOriginalImage(p.Desc.MIME) || (len(c.Parts) == 1 && p.Desc.Kind == api.PartFile && clip.ImageExtension(p.Desc.Name)) {
+				explicitImage = true
+				break
+			}
+		}
+	}
+	if w := s.state.imageWrite; w != nil && c != nil && w.marker == imageWriteMarker(o.CopyID) && !o.UserInitiated && !o.LocalOnly && o.AppliedToken == "" && o.Mode == api.ObserveChange {
+		s.rt.Unlock()
+		echo = w.matches(ctx, echoSource{c})
+		s.rt.Lock()
+		if _, err := s.state.Check(o, s.rt.Phase() == api.LifecycleRunning, s.rt.Mode() == api.RuntimeSuspended); err != nil {
+			return Admission{}, err
+		}
+		echo = echo && s.state.imageWrite == w
+	}
+	a, err := s.state.Admit(o, content.Key(c), echo, explicitImage, func(record *Record) *fault.Error {
 		return s.startObservationLocked(ctx, o, c, record)
 	})
+	if a.Diagnostic == "loop_prevented" {
+		s.obs.RecordClipboardEcho(c)
+	}
 	if a.Invalidated {
 		s.publishInvalidationLocked(s.state.Current())
 	}

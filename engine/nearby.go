@@ -316,8 +316,8 @@ func (e *Engine) nearbyChanged(ctx context.Context) {
 	if ctx.Err() == nil {
 		e.nearby.wake()
 	}
-	e.rt.Unlock()
 	e.ev.Publish(nil, api.EventDevices)
+	e.rt.Unlock()
 }
 
 func (e *Engine) serveNearby(ctx context.Context, session *devices.LANSession, ready func()) {

@@ -191,3 +191,9 @@ export UNIC_E2E=1 UNIC_LAN_E2E=1 UNIC_E2E_ARTIFACTS=$(mktemp -d)
 go test -count=1 -timeout=400s -v ./e2e/cli \
   -run '^TestCLI$/^directory-lan-direct$|^TestLANDirect(Cutover|ClipboardCutover|FileFaults|LegacyPeer|LegacySender|MixedRoutes)$'
 ```
+
+### State snapshot race
+
+The first corrected policy run passed without race instrumentation in 100.17 s. Running just the direction and offline groups with `-race` on binary `52d274533bf9ccb173a541bc48f2a34f14d58afe245ec14fc2ff7692ab8af245` reported two conflicts. The state snapshot read the event revision in `events.Stream.Revision` while LAN session admission or retirement incremented it in `events.Stream.Publish`. The LAN callback released the runtime lock before publishing. Moving publication inside the existing runtime lock also preserves the ordering between a snapshot and subscription registration. No extra worker, timer or public field is needed.
+
+The correction passed the two original groups in 14.42 s and the full 28-case matrix in both directions in 118.66 s under the race detector. Both used the exact replacement for `engine/nearby.go` (SHA-256 `f78ede4d439dd2c1831875d23f4c226b7a15bf19c9ff44c6b8f7dd6de30218c9`) through a build overlay while the CLI fixture checked its input files. The integrated Engine package then passed both groups again with `-race` in 13.54 s. Replay with the policy flags above and `-test.run '^TestNearbyFilePolicyEndToEnd$/^(direction|offline)$'`.

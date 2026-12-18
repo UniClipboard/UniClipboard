@@ -148,6 +148,9 @@ func TestLANRecognitionReplayEndToEnd(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if !isZeroKey(i[35:]) || !isZeroKey(r[35:]) {
+			t.Fatal("stable identity in anonymous recognition")
+		}
 		if pass == 0 {
 			state := conn.(*controlConn).ConnectionState()
 			exporter, e := state.ExportKeyingMaterial("EXPORTER-unic-lan-identity-v1", nil, 32)

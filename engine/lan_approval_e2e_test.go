@@ -89,6 +89,30 @@ func TestLANBilateralApprovalEndToEnd(t *testing.T) {
 				return landirect.PeerAccess{PairUntil: time.Now().Add(time.Minute)}
 			}
 			right.Serve(func() landirect.PeerAccess { return access(a) }, func(c *landirect.PeerConn) { _, e := b.e.dev.NegotiateLAN(ctx, c, false); results <- e })
+			if mode == "trusted" {
+				cross := a.e.dev.RecognitionAccess()
+				if len(cross.Recognize) != 0 || len(b.e.dev.RecognitionAccess().Recognize) != 0 {
+					t.Fatal("cross-network trust leaked to LAN")
+				}
+				if c, e := left.Dial(ctx, right.Addrs(), cross); e == nil {
+					_ = c.Close()
+					t.Fatal("cross-network access dialed")
+				}
+				if c, e := left.Dial(ctx, right.Addrs(), landirect.PeerAccess{Trusted: [][]byte{a.e.ident.Public()}}); e == nil {
+					_ = c.Close()
+					t.Fatal("wrong endpoint identity admitted")
+				}
+				if len(results) != 0 {
+					t.Fatal("unexpected setup")
+				}
+				for _, pair := range [][2]node{{a, b}, {b, a}} {
+					d, ok := listedDevice(pair[0], pair[1])
+					if !ok || d.LANRequestID != "" || len(d.Bindings) != 1 {
+						t.Fatal("unsolicited LAN request")
+					}
+				}
+				t.Log("cross_network_only=denied wrong_key=denied requests=0 sessions=0")
+			}
 			conn, err := left.Dial(ctx, right.Addrs(), access(b))
 			if err != nil {
 				t.Fatal(err)
@@ -153,6 +177,9 @@ func TestLANBilateralApprovalEndToEnd(t *testing.T) {
 			}
 			if p, e := a.e.st.InstanceBinding(ar.Approval.ID, store.LANInstance); (mode == "repair" && !errors.Is(e, store.ErrBindingNotFound)) || (mode != "repair" && (e != nil || p.State != store.BindingPending)) {
 				t.Fatal("unilateral authorization")
+			}
+			if len(a.e.dev.RecognitionAccess().Recognize) != 0 || len(b.e.dev.RecognitionAccess().Recognize) != 0 {
+				t.Fatal("one vote enabled recognition")
 			}
 			if mode == "cancel" {
 				br.Action = "reject"

@@ -501,3 +501,85 @@ sandbox-exec -p "$policy" ./bench run sync.local --quick --json --output "$out/b
 | Real controller, worker CLI, two local profiles | Controller exit 1. The public receipt recorded `cli_device_failed` on the second node. The diagnostic run narrowed this to `pair_submit` before any measurement | Require one hash-verified receipt per direction within the configured receive window, no duplicate and successful cleanup |
 
 These controls establish a reproducible cause for the injected failures. The original 63.19 s test retained no pair status or duration. The original benchmark round 3 retained no public controller manifest in the handoff. Neither historical cause can be assigned from the generic symptoms alone. For acceptance repeat the untagged test without the sandbox and run `./bench run sync.local --json` with one warm-up and three measured rounds. Keep the two network setups separate for performance analysis.
+
+### Independent LAN receive limits and review expiry
+
+Start from the clean `0b14d8769` tree. Apply only the changes to
+`engine/nearby_e2e_test.go` and `engine/nearby_policy_e2e_test.go` for the
+first two failures. Use the complete candidate for verification. Run on a
+private multicast link from the repository root. Use the local sandbox from
+6.1 for the two Engine roles.
+
+```bash
+set -eu
+export TMPDIR=/private/tmp GOMAXPROCS=4 UNIC_LAN_E2E=1
+out=$(mktemp -d)
+policy='(version 1)(allow default)(deny network-outbound)(allow network-outbound (remote tcp "localhost:*") (remote udp "*:5353"))'
+go test -c -o "$out/peers" ./engine/nearby_e2e_test.go ./engine/nearby_files_e2e_test.go ./engine/nearby_policy_e2e_test.go
+run_pair() {
+  mkdir "$out/$1"
+  sandbox-exec -p "$policy" "$out/peers" -test.v -test.count=1 -test.timeout=8m \
+    -test.parallel=2 -test.artifacts -test.outputdir="$out/$1" -test.run "$2" >"$out/$1/log" 2>&1
+}
+export UNIC_NEARBY_POLICY_E2E=1 UNIC_NEARBY_POLICY_LARGE=1
+run_pair asymmetric '^TestNearbyFilePolicyEndToEnd$/^asymmetric$'
+UNIC_NEARBY_WAIT_REVIEW_EXPIRY=1 run_pair expiry '^TestNearbyEndToEnd$/^mac$'
+run_pair policy '^TestNearbyFilePolicyEndToEnd$'
+run_pair regular '^TestNearbyEndToEnd$/^ios$'
+go test -race -count=1 -v -artifacts -outputdir="$out" ./engine \
+  -run '^(TestLANBilateralApprovalEndToEnd|TestReceiverSizeRejectionEndToEnd|TestUnavailableHostFileStorageEndToEnd)$'
+```
+
+Run the two failing selectors separately on the baseline. For the first file
+failure select the mac initiator. Both roles are local Engine profiles.
+The MacBook Pro ran Go 1.27.4 on arm64. File receipts include a one-second
+observation of both endpoints after every terminal result.
+
+| Check | First result | Verification |
+|---|---|---|
+| History batch of 5 MiB plus 3 bytes, sender 100 MiB, receiver 1 MiB | Both connected. Sender received `limit_exceeded`. | Both directions received one ordinary receipt and one commit per batch. |
+| Receiver limit zero | The same check also applied to directory manifests. | Ordinary files, a directory and an empty directory passed both ways. The full policy run passed with the receive fix. The combined candidate repeated the asymmetric group. |
+| Open the initiator window five seconds later and withhold both votes | Initiator returned `failed` with 4,836 ms left. The other side reported `expired`. | Both reported `expired` at the earlier deadline. The initiator still had 4,793 ms left. Neither retained a live request or trust. |
+| Expire after a single vote | The former stream carried only votes and confirmation. | Both requests terminated. Late votes failed. Explicit rejection did not signal expiry. All 11 bilateral cases passed under the race detector. |
+
+Cross-network batch rejection and unavailable host storage still passed.
+The quick `sync.local` control verified 1 KiB of text once per direction in
+317.53 ms and 307.68 ms. This measures shared-host sync only.
+
+#### Replay on two physical devices
+
+Use an isolated Mac desktop profile with the directory test board, private
+inbox, audit on, Tailcat and Relay off. Use the native arm64 Android build
+with a separate package, clipboard reads and writes ignored, and owner
+approval. Keep both apps in the foreground on a private LAN. Avoid parallel
+discovery runs. Never approve a peer by its temporary label alone.
+
+1. Open Add Device on Mac first. Open the phone window at least five seconds
+   later. Match both labels, initiate from Android and let the request expire
+   without a vote. Both apps showed the pairing timeout and no grant remained.
+   Refresh both windows. Check all eight fingerprint groups in order and
+   independently approve LAN only. No old records were replayed.
+2. Use the existing Mac history rows from the isolated board. The file
+   contains the ascending byte sequence 0 through 255 repeated to 5 MiB,
+   followed by the first three bytes. The tree includes an empty
+   subdirectory and two files of 30 bytes and 2 MiB plus one byte using the
+   same sequence. Set the Mac limit to 100 MiB and the Android limit to zero.
+   Send each row to the sole approved device. Both operations reported
+   `lan_direct` and `remote_received`. Track the new Android card IDs.
+   The archive summary uses the first member name and a count. The initial
+   observer expected the directory name. Inspect the existing card without
+   resending.
+3. Restore the phone limit to 100 MiB and Mac to 1 MiB. Use Send To on the
+   two new cards and select the isolated Mac. Both displayed Sent. For each
+   return check one remote trace, one commit and one completed LAN receive.
+   Export the new Mac history item with `unic history export REF --output DIR`.
+   Compare all file hashes and the tree under `r0/lan3320-tree`. Both
+   comparisons passed, including the empty subdirectory. No partial file
+   remained. The first file comparison needed a missing observer import.
+   It used the saved export and the original operation.
+4. Observe history revisions and operation phases for 60 seconds. The first
+   observation stopped on an empty sample during a resource heartbeat write.
+   A fresh 60.87-second observation took 61 samples. All 20 history rows and
+   four operations remained stable. Remove both test grants and stop only
+   the isolated instances. OS clipboard integration and a physical WAN cut
+   are outside this replay.

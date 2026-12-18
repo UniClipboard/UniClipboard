@@ -47,7 +47,11 @@ func Catalog() []Workload {
 		case strings.HasPrefix(id, "desktop."):
 			w.Platforms = []string{"darwin", "windows"}
 			w.Effects = append(w.Effects, "desktop session", "clipboard integrity check")
-			if runtime.GOOS == "darwin" {
+			if id == "desktop.helper-memory" {
+				w.Requires = append(w.Requires, "codesign", "python3")
+				w.Effects = append(w.Effects, "temporary global shortcut", "named pasteboard")
+				w.Tags = []string{"unic_split", "unic_helper", "unic_client", "mygo_nowebview", "mygo_noinspector", "unic_e2e"}
+			} else if runtime.GOOS == "darwin" {
 				w.Requires = append(w.Requires, "top", "footprint")
 			}
 		case id == "sync.devices":
@@ -83,6 +87,7 @@ func Catalog() []Workload {
 	add("service.memory-gate", "Check nine daemon footprint windows", "", "production+probe", "audit, production paired images, search and eight peers", "9 peak footprints, search P95 and recovery time", false)
 	add("service.audit-memory", "Check startup and settled audit footprint", "", "production", "12 segments, 60000 samples, 3 queries", "2 peak footprints", false)
 	add("service.reconnect", "Check offline, search and reconnect footprint", "", "production+probe", "4396 records, 3 Lua plugins, 8 peers", "3 peak footprints, search P95 and recovery time", false)
+	add("desktop.helper-memory", "Check the resident Helper with no windows", "", "production", "empty", "Helper idle peak physical footprint", false)
 	add("desktop.idle-memory", "Check visible History GUI footprint", "", "interactive", "standard", "idle peak footprint", false)
 	add("service.idle", "Observe idle daemon", "", "production", "empty", "idle memory and CPU", true)
 	add("service.image", "Import images", ScenarioUnicdImage, "both", "six-1536px-png", "submit and read latency, phase memory and CPU time", true)

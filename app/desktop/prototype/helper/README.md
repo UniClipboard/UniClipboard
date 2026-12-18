@@ -72,6 +72,30 @@ identity. Validate installer signing, notarization, launch at login, update and 
 separately before distribution.
 Keep the release signing identity and permission grants under user control.
 
+## PR memory check
+
+The [fixed macOS ARM64 check](../../../../docs/architecture/desktop-benchmark.md#macos-helper-memory-gate)
+uses the configured fixture with a private pasteboard. Keep the system
+clipboard unchanged and leave the test shortcut free. Run this from the
+repository root with the prerequisites below. The local job uses the original
+Git checkout so the benchmark can freeze its inputs and record the revision.
+
+```sh
+devloop resource list --json
+devloop resource run --node here --os darwin --arch arm64 --tag go --gui \
+  --out "$PWD/.build/helper-gate-$(date -u +%Y%m%dT%H%M%SZ)" -- \
+  bash -ec '
+    out=$(cd "$DEVLOOP_RESOURCE_OUT" && pwd -P)
+    cd "$1"
+    export TMPDIR=/private/tmp
+    ./bench doctor desktop.helper-memory --json
+    ./bench run desktop.helper-memory --output "$out/results" --json
+  ' bash "$PWD"
+```
+
+Check `manifest.json` for the verdict. Verify the run directory with
+`shasum -a 256 -c SHA256SUMS`. Use the longer workloads below for diagnosis.
+
 ## Reproduce
 
 Use a logged-in macOS desktop with Go, Xcode Command Line Tools, Python 3.11 or later

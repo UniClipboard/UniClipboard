@@ -1,4 +1,4 @@
-"""Publish numeric unicd gate results from a successful PR checks run."""
+"""Publish numeric service and Helper memory results from a successful PR checks run."""
 
 import hashlib
 import io
@@ -13,28 +13,31 @@ import zipfile
 
 MARKER = "<!-- unicd-memory-gate -->"
 BUDGET = 32_000_000
+HELPER_BUDGET = 15_000_000
 
 
 def api(path, *options):
     return subprocess.check_output(["gh", "api", f"repos/{os.environ['GITHUB_REPOSITORY']}/{path}", *options])
 
 
-def read_report(archive, prefix):
+def read_report(archive, prefix, filename="report.json"):
     # The PR controls the archive. Never extract files or render its text.
     def read(name):
+        if archive.namelist().count(prefix + name) != 1:
+            raise ValueError("Missing or duplicate report entry")
         entry = archive.getinfo(prefix + name)
         if entry.file_size > 4_000_000:
             raise ValueError("Unexpected report size")
         return archive.read(entry)
 
-    data = read("report.json")
+    data = read(filename)
     digest = hashlib.sha256(data).hexdigest().encode()
-    if digest + b"  report.json" not in read("SHA256SUMS").splitlines():
+    if digest + b"  " + filename.encode() not in read("SHA256SUMS").splitlines():
         raise ValueError("Invalid report checksum")
     return json.loads(data)
 
 
-def summary(archive):
+def service_summary(archive):
     audit, pair, hub = [read_report(archive, prefix) for prefix in ("", "paired/", "reconnect/")]
     for report in (audit, hub):
         if report["status"] != "pass" or report["budget_bytes"] != BUDGET:
@@ -73,18 +76,52 @@ def summary(archive):
     ])
 
 
+def helper_summary(archive):
+    # Use the same validated window maximum as the fixed CLI gate.
+    name, = (path for path in archive.namelist() if re.fullmatch(r"run-[0-9]+/candidate[.]json", path))
+    report = read_report(archive, name.removesuffix("candidate.json"), "candidate.json")
+    env = report["environment"]
+    scenario, = report["scenarios"]
+    if (report["schema_version"] != 1 or report["preset"] != "standard"
+            or env["os"] != "darwin" or env["host_arch"] != "arm64"
+            or scenario["id"] != "desktop.helper-memory" or scenario["status"] != "PASS"
+            or scenario["track"] != "production" or scenario["dataset"] != "empty"):
+        raise ValueError("Unexpected Helper run")
+    metric = scenario["metrics"]["idle_peak_bytes"]
+    peak = metric["max"]
+    if (metric["unit"] != "bytes" or metric["higher_better"] is not False
+            or not all(type(n) is int and n == 1 for n in (scenario["rounds"], metric["rounds"], metric["n"]))
+            or not all(type(n) is int and n == peak and 0 < n < HELPER_BUDGET
+                       for n in (metric["min"], metric["median"], peak))):
+        raise ValueError("Invalid or over-budget Helper footprint")
+    return "\n".join([
+        "### Helper memory · macOS ARM64 · idle",
+        "",
+        f"**Peak {peak:,} bytes** · {HELPER_BUDGET - peak:,} bytes below the 15 MB limit.",
+    ])
+
+
 def main():
     run = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())["workflow_run"]
     run_id = run["id"]
-    artifacts = json.loads(api(f"actions/runs/{run_id}/artifacts?name=unicd-memory-gate"))["artifacts"]
-    if not artifacts:
+    url = f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{run_id}"
+    reports, links = [], []
+    for name, title, render in (
+        ("unicd-memory-gate", "unicd", service_summary),
+        ("desktop-helper-memory", "Helper", helper_summary),
+    ):
+        artifacts = json.loads(api(f"actions/runs/{run_id}/artifacts?name={name}"))["artifacts"]
+        if not artifacts:
+            continue
+        artifact, = artifacts
+        if artifact["expired"] or artifact["size_in_bytes"] > 10_000_000:
+            raise ValueError("Unavailable or oversized memory artifact")
+        with zipfile.ZipFile(io.BytesIO(api(f"actions/artifacts/{artifact['id']}/zip"))) as archive:
+            reports.append(render(archive))
+        links.append(f"[{title} reports]({url}/artifacts/{artifact['id']})")
+    if not reports:
         print("No memory gate artifact for this run.")
         return
-    artifact, = artifacts
-    if artifact["expired"] or artifact["size_in_bytes"] > 10_000_000:
-        raise ValueError("Unavailable or oversized memory artifact")
-    with zipfile.ZipFile(io.BytesIO(api(f"actions/artifacts/{artifact['id']}/zip"))) as archive:
-        report = summary(archive)
 
     # Fork runs can have an empty pull_requests array.
     source = run["head_repository"]
@@ -101,11 +138,11 @@ def main():
     pages = json.loads(api(path + "?per_page=100", "--paginate", "--slurp"))
     previous = next((c for page in pages for c in page
                      if c["user"]["login"] == "github-actions[bot]" and c["body"].startswith(MARKER)), None)
-    url = f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{run_id}"
+    report = "\n\n".join(reports)
     version = (run["run_number"], run["run_attempt"])
     body = (f"{MARKER}\n<!-- run {version[0]}.{version[1]} -->\n{report}\n\n"
             f"Head `{run['head_sha'][:12]}` · [PR checks]({url}/attempts/{version[1]}) · "
-            f"[Download reports]({url}/artifacts/{artifact['id']})")
+            + " · ".join(links))
     if previous:
         old = re.search(r"<!-- run (\d+)\.(\d+) -->", previous["body"])
         if old and tuple(map(int, old.groups())) >= version:

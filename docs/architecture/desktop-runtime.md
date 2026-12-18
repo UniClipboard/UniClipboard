@@ -202,7 +202,8 @@ PID, expected executable path, role and canonical profile. Only the installed
 Helper owns the Helper lock. The launcher image owns GUI, Quick Panel, Cue,
 Stack and Update. A matching installation suffices for standalone Quick Panel
 with an existing service, without a running Helper. See the
-[macOS sampling procedure](../../app/desktop/prototype/helper/README.md).
+[macOS sampling procedure](../../app/desktop/prototype/helper/README.md)
+and [Helper memory check](desktop-benchmark.md#macos-helper-memory-gate).
 The service protocol stays unchanged. [Release packages](releases.md) install
 both executables and the receipt together.
 

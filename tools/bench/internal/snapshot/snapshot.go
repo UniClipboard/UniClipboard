@@ -30,7 +30,7 @@ type Identity struct {
 
 // Freeze writes to a new or empty absolute directory. Pass an empty ref for
 // working tree inputs or a Git revision for committed product inputs. Both
-// modes take tools/bench and e2e from the current checkout.
+// modes take the benchmark and native fixtures from the current checkout.
 func Freeze(ctx context.Context, root, dest, ref string) (Identity, error) {
 	if !filepath.IsAbs(dest) {
 		return Identity{}, errors.New("snapshot destination must be absolute")
@@ -50,7 +50,7 @@ func Freeze(ctx context.Context, root, dest, ref string) (Identity, error) {
 		return Identity{}, errors.New("snapshot destination must be empty")
 	}
 
-	harness := []string{"tools/bench", "e2e"}
+	harness := []string{"tools/bench", "e2e", "app/desktop/prototype/helper"}
 	var tracked []string
 	untracked := []string{"app", "bindings", "cmd", "engine", "internal", "plugin", "plugins", "sourceapp", ":(glob)*.go", "go.mod", "go.sum", "go.work", "go.work.sum"}
 	var commit string

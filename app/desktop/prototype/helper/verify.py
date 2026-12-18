@@ -1,4 +1,4 @@
-"""Exercise only an isolated macOS build. Run under an admitted local DevLoop job."""
+"""Exercise only an isolated macOS build. Use DevLoop locally or the fixed macOS CI check."""
 
 import argparse
 import ctypes as C
@@ -1109,9 +1109,19 @@ if __name__ == "__main__":
     parser.add_argument(
         "--dataset", choices=("empty", "standard", "startup-10k"), default="empty"
     )
+    parser.add_argument("--report", type=Path, help="single configured benchmark receipt")
     args = parser.parse_args()
+    if args.report is not None and (args.case != "configured" or args.dataset != "empty"):
+        parser.error("--report requires the empty configured workload")
+    ci_gate = (
+        args.report is not None
+        and os.getenv("GITHUB_ACTIONS") == "true"
+        and os.getenv("RUNNER_OS") == "macOS"
+        and os.getenv("RUNNER_ARCH") == "ARM64"
+    )
     require(
-        os.getenv("DEVLOOP_RESOURCE_NODE") == "here", "local DevLoop resource required"
+        os.getenv("DEVLOOP_RESOURCE_NODE") == "here" or ci_gate,
+        "local DevLoop resource or macOS ARM64 CI gate required",
     )
     if args.seconds < 0:
         parser.error("sampling duration must be nonnegative")
@@ -1122,6 +1132,13 @@ if __name__ == "__main__":
         parser.error("sampling requires a memory workload")
     if sampled and not args.seconds:
         args.seconds = 105
+    if args.report is not None:
+        require(
+            (args.bundle / "Contents/MacOS/unic-helper").is_file(),
+            "the memory gate requires an independent Helper",
+        )
+        verify(args.bundle.resolve(), args.case, args.seconds, args.report)
+        raise SystemExit(0)
     out = Path(os.environ["DEVLOOP_RESOURCE_OUT"])
     if args.case in ("acceptance", "views"):
         failed = []

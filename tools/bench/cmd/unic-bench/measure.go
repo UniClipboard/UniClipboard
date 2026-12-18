@@ -170,6 +170,8 @@ func (q request) measure(ctx context.Context, source snapshot.Identity, root, ou
 	var metrics []sample.Metric
 	var err error
 	switch {
+	case w.ID == "desktop.helper-memory":
+		metrics, err = scenarios.DesktopHelperMemory(ctx, root, out)
 	case w.ID == "desktop.idle-memory":
 		metrics, err = scenarios.DesktopIdleMemory(ctx, root, out, source.Commit, source.WorkingTree)
 	case strings.HasPrefix(w.ID, "desktop."):

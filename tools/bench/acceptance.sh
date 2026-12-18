@@ -25,10 +25,11 @@ check plan 0 plan desktop
 jq -e '.scenarios | length == 6' "$out/plan.json" >/dev/null
 check soak 0 plan desktop.idle --soak
 jq -e '.scenarios[0].repetitions == 6 and .scenarios[0].dataset=="soak"' "$out/soak.json" >/dev/null
-check gates 0 plan service.memory-gate,desktop.idle-memory
-jq -e '[.scenarios[].limit_bytes] == [32000000,100000000] and
+check gates 0 plan service.memory-gate,desktop.helper-memory,desktop.idle-memory
+jq -e '[.scenarios[].limit_bytes] == [32000000,15000000,100000000] and
   all(.scenarios[]; .repetitions==1 and .warmup_rounds==0 and .default==false)' "$out/gates.json" >/dev/null
 check shortened 2 run service.memory-gate --quick
+check helper-shortened 2 run desktop.helper-memory --quick
 check conflicting 2 plan engine --quick --soak
 check affected 0 affected --base HEAD --add engine.retention
 jq -e '[.scenarios[].id] | index("engine.retention") != null and index("sync.devices") == null' "$out/affected.json" >/dev/null
@@ -49,6 +50,10 @@ jq -e '[.scenarios[].id] | index("engine.retention") != null and index("sync.dev
       all(.scenarios[]; ([.purpose,.metrics,.dataset,.track] | all(type=="string" and length>0))) and
       any(.scenarios[]; .id=="engine.retention" and .reasons==["engine/internal/history/retention.go"])
     ' "$out/automatic.json" >/dev/null
+    mkdir -p app/desktop/cmd/unic-desktop
+    touch app/desktop/cmd/unic-desktop/helper.go
+    check helper-affected 0 affected --base HEAD
+    jq -e 'any(.scenarios[]; .id=="desktop.helper-memory" and .reasons==["app/desktop/cmd/unic-desktop/helper.go"])' "$out/helper-affected.json" >/dev/null
 )
 check revision 2 run engine.selection --candidate invalid~benchmark~revision --output "$out"
 check invalid 2 run --suite invalid
@@ -67,6 +72,13 @@ jq '.environment.os="darwin" | .environment.host_arch="arm64" |
 jq '.scenarios[0].metrics.idle_peak_bytes |= (.min=100000000|.median=100000000|.max=100000000)' "$out/under.json" >"$out/limit.json"
 check absolute 3 compare "$out/under.json" "$out/limit.json"
 check underlimit 0 compare "$out/under.json" "$out/under.json"
+jq '.scenarios[0] |= (.id="desktop.helper-memory" | .track="production" | .dataset="empty" |
+    .metrics.idle_peak_bytes |= (.min=14999999|.median=14999999|.max=14999999))' "$out/under.json" >"$out/helper-under.json"
+jq '.scenarios[0].metrics.idle_peak_bytes |= (.min=15000000|.median=15000000|.max=15000000)' "$out/helper-under.json" >"$out/helper-limit.json"
+check helper-verdict-under 0 compare "$out/helper-under.json" "$out/helper-under.json"
+check helper-verdict-limit 3 compare "$out/helper-under.json" "$out/helper-limit.json"
+jq 'del(.scenarios[0].metrics.idle_peak_bytes)' "$out/helper-under.json" >"$out/helper-missing.json"
+check helper-verdict-missing 5 compare "$out/helper-missing.json" "$out/helper-missing.json"
 jq 'def metric($unit;$n): {unit:$unit,rounds:1,n:1,min:$n,median:$n,max:$n};
     .scenarios[0] |= (.id="service.memory-gate" | .track="production+probe" |
     .metrics=(["startup","after_audit","connected_idle_sender","connected_idle_receiver",

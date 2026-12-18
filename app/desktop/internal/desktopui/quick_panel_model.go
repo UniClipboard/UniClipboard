@@ -63,13 +63,6 @@ type qpPanelMount struct {
 	applying    bool
 }
 
-type qpRowClick struct {
-	row   ui.Element
-	id    string
-	at    time.Time
-	point ui.Point
-}
-
 type quickPanelState struct {
 	colors *boardui.ColorTheme
 
@@ -130,7 +123,6 @@ type quickPanelState struct {
 	viewRevision                                   *ui.Signal[uint64]
 	queryText                                      *ui.Signal[string]
 	anchor, listViewport, searchInputBounds        ui.Rect
-	lastRowClick                                   qpRowClick
 	pointerX, pointerY                             float32
 	pointerKnown                                   bool
 	onUpdate                                       func()

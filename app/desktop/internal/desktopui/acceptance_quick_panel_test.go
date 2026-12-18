@@ -279,6 +279,18 @@ func scenarioQuickPanel(t *testing.T) {
 				t.Fatalf("%s single click should only select", label)
 			}
 			tt.PressButton(point, 0, 2)
+			// A source app update can arrive while the second press is held.
+			for i := range p.live.d.entries {
+				if p.live.d.entries[i].id == entry.id {
+					p.live.d.entries[i].sourceAppName = "Fixture Editor"
+				}
+			}
+			p.live.d.live.contentSerial++
+			p.update()
+			tt.Frame()
+			if p.rows[1].sourceAppName != "Fixture Editor" {
+				t.Fatal("source app refresh did not reach the pressed result")
+			}
 			tt.ReleaseButton(point, 0)
 			waitFixtureQuick(t, p, func() bool { return !p.live.system.Busy })
 			if id, plain := fixtureClipboardResult(clipboard); id != entry.id || plain || len(clipboard.applied) != 1 || p.visible || p.live.system.Sent {

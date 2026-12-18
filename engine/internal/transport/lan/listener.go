@@ -190,6 +190,15 @@ func (t *Transport) introduce(peer, session string, revision uint64, frame wire.
 	if current, ok := t.LANDirectSession(peer); !ok || current != session {
 		return
 	}
+	if frames := t.observers[peer]; frames != nil {
+		// Replace a queued snapshot. Only this reader sends under the lock.
+		select {
+		case <-frames:
+		default:
+		}
+		frames <- frame
+		return
+	}
 	x := rt.pending[peer]
 	x.introducedOn = session
 	x.candidate = candidate{frame, Binding{ID: id, Revision: revision}}

@@ -167,7 +167,7 @@ func (l *Link) Hints() []Hint {
 		}
 		next := Hint{o.Event, l, k, o.serial}
 		if i, ok := index[o.Address]; ok {
-			if out[i].Instance == "" && o.Instance != "" || ((out[i].Instance == "") == (o.Instance == "") && o.serial < out[i].serial) {
+			if next.priority() > out[i].priority() || (next.priority() == out[i].priority() && next.serial < out[i].serial) {
 				out[i] = next
 			}
 			continue
@@ -176,6 +176,16 @@ func (l *Link) Hints() []Hint {
 		out = append(out, next)
 	}
 	return out
+}
+
+func (h Hint) priority() int {
+	if h.Instance != "" {
+		return 2
+	}
+	if h.ExpectedID != "" {
+		return 1
+	}
+	return 0
 }
 
 // Label is display-only. Selection always uses the original revocable Hint.

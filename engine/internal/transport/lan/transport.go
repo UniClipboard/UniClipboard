@@ -95,6 +95,7 @@ type Transport struct {
 	connections
 	Bridge
 	endpoints endpointBridge
+	observers map[string]chan wire.LANEndpoint
 	peers     Peers
 	receiver  Receiver
 	admit     Admit
@@ -135,6 +136,9 @@ func (t *Transport) Stop(filesOnly bool) {
 	if !filesOnly {
 		t.stopListener()
 		clear(t.candidates)
+		for peer := range t.observers {
+			t.retireObserver(peer)
+		}
 	} else {
 		for c := range t.conns {
 			if c.clipFiles {
@@ -152,6 +156,7 @@ func (t *Transport) StopPeer(peer string, inboundOnly, revoked bool) {
 	defer t.mu.Unlock()
 	if revoked {
 		delete(t.candidates, peer)
+		t.retireObserver(peer)
 		if t.listener != nil {
 			delete(t.listener.pending, peer)
 		}

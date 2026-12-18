@@ -5,6 +5,8 @@ package engine
 import (
 	"context"
 
+	"github.com/uniclipboard/unic/engine/internal/transport/lan/discovery"
+
 	"github.com/uniclipboard/unic/engine/internal/devices"
 	"github.com/uniclipboard/unic/internal/landirect"
 )
@@ -21,4 +23,13 @@ func (e *Engine) LANInviteForE2E(peer string) (*landirect.PeerEndpoint, landirec
 
 func (e *Engine) AcceptLANForE2E(ctx context.Context, c *landirect.PeerConn, outgoing bool) (*devices.LANSession, error) {
 	return e.dev.NegotiateLAN(ctx, c, outgoing)
+}
+
+func (e *Engine) WatchLANForE2E(ctx context.Context, peer string, l *discovery.Link) <-chan error {
+	for _, b := range e.deliv.PeerProcs() {
+		if coordinator := b.LAN(); coordinator != nil {
+			return coordinator.Bridge.ObservePeer(ctx, peer, l)
+		}
+	}
+	return nil
 }

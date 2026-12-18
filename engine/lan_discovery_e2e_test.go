@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -59,9 +60,34 @@ func TestLANSessionDiscoveryEndToEnd(t *testing.T) {
 	if os.Getenv("UNIC_LAN_E2E") != "1" {
 		t.Skip("needs private LAN")
 	}
-	for _, mode := range []string{"withdraw", "expire", "during-approval"} {
+	for _, mode := range []string{"withdraw", "expire", "during-approval", "remove", "same-first", "same-last", "distinct-first", "distinct-last"} {
 		t.Run(mode, func(t *testing.T) { runDisconnectedLAN(t, mode) })
 	}
+}
+
+type localDiscovery chan func(discovery.Event)
+
+func (f localDiscovery) Run(ctx context.Context, emit func(discovery.Event)) error {
+	f <- emit
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func removeCrossNetwork(t *testing.T, a *engine.Engine, id string) {
+	t.Helper()
+	devices, err := a.ListDevices(t.Context())
+	if err != nil || len(devices) != 1 || devices[0].ID != id {
+		t.Fatal("expected one device")
+	}
+	for _, b := range devices[0].Bindings {
+		if b.InstanceID == string(api.BackendTailcat) {
+			if e := a.RemoveBinding(t.Context(), api.BindingRequest{ID: b.ID, ExpectedRevision: b.Revision}); e != nil {
+				t.Fatal(e)
+			}
+			return
+		}
+	}
+	t.Fatal("missing binding")
 }
 
 func runDisconnectedLAN(t *testing.T, mode string) {
@@ -93,22 +119,32 @@ func runDisconnectedLAN(t *testing.T, mode string) {
 	network, revoke := context.WithCancel(ctx)
 	defer revoke()
 	link := discovery.New(network, netip.PrefixFrom(local, local.BitLen()))
-	frames := make(chan wire.LANEndpoint, 1)
 	source, withdraw := context.WithCancel(ctx)
 	defer withdraw()
-	done := make(chan error, 1)
-	go func() { done <- link.Run(source, discovery.Tailcat{Peer: bid, Frames: frames}) }()
-	// Only this isolated fixture replaces the old listener advertisement.
-	// Backend admission still checks negotiated capability and trust revision.
-	pa.SetLANEndpointHandler(func(peer, session string, _ uint64, frame wire.LANEndpoint) {
-		current, ok := pa.LANDirectSession(peer)
-		if ok && peer == bid && session == current && frame.CertFP == right.Fingerprint() {
-			select {
-			case frames <- frame:
-			case <-ctx.Done():
-			}
+	done := a.WatchLANForE2E(source, bid, link)
+	dual := strings.HasSuffix(mode, "-first") || strings.HasSuffix(mode, "-last")
+	distinct := strings.HasPrefix(mode, "distinct")
+	var secondary *landirect.PeerEndpoint
+	if dual {
+		secondary, _, err = b.LANInviteForE2E(aid)
+		if err != nil {
+			t.Fatal(err)
 		}
-	}, nil)
+		defer func() { _ = secondary.Close() }()
+	}
+	localSource := make(localDiscovery, 1)
+	go func() { _ = link.Run(ctx, localSource) }()
+	emit := <-localSource
+	addLocal := func() {
+		endpoint := right
+		if distinct {
+			endpoint = secondary
+		}
+		emit(discovery.Event{Handle: "local", Address: netip.MustParseAddrPort(endpoint.Addrs()[0]), Expires: time.Now().Add(time.Minute)})
+	}
+	if strings.HasSuffix(mode, "-first") {
+		addLocal()
+	}
 	session, ok := pb.LANDirectSession(aid)
 	if !ok {
 		t.Fatal("session absent")
@@ -121,18 +157,52 @@ func runDisconnectedLAN(t *testing.T, mode string) {
 	if err := pb.SendLANEndpoint(ctx, aid, session, frame); err != nil {
 		t.Fatal(err)
 	}
-	waitUntil(t, 3*time.Second, "authorized source", func() bool { return len(link.Hints()) == 1 })
+	waitUntil(t, 3*time.Second, "authorized source", func() bool {
+		for _, h := range link.Hints() {
+			if h.ExpectedID == bid {
+				return true
+			}
+		}
+		return false
+	})
+	if strings.HasSuffix(mode, "-last") {
+		addLocal()
+	}
+	expected := 1
+	if distinct {
+		expected = 2
+	}
+	if len(link.Hints()) != expected {
+		t.Fatal("wrong endpoint count")
+	}
 	type negotiated struct {
 		session *devices.LANSession
 		err     error
 	}
 	incoming, outgoing := make(chan negotiated, 1), make(chan negotiated, 1)
-	right.Serve(func() landirect.PeerAccess { return ra }, func(c *landirect.PeerConn) {
-		session, err := b.AcceptLANForE2E(ctx, c, false)
-		incoming <- negotiated{session, err}
-		<-ctx.Done()
-	})
-	x, err := link.Hints()[0].Dial(ctx, left, la)
+	serve := func(ep *landirect.PeerEndpoint) {
+		ep.Serve(func() landirect.PeerAccess {
+			if dual {
+				emit(discovery.Event{Handle: "local", Withdraw: true})
+			}
+			return ra
+		}, func(c *landirect.PeerConn) {
+			session, err := b.AcceptLANForE2E(ctx, c, false)
+			incoming <- negotiated{session, err}
+			<-ctx.Done()
+		})
+	}
+	serve(right)
+	if dual {
+		serve(secondary)
+	}
+	var chosen discovery.Hint
+	for _, h := range link.Hints() {
+		if h.ExpectedID == bid {
+			chosen = h
+		}
+	}
+	x, err := chosen.Dial(ctx, left, la)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,6 +222,9 @@ func runDisconnectedLAN(t *testing.T, mode string) {
 			t.Fatal("disabled source retained addresses")
 		}
 	}
+	if dual && len(link.Hints()) != 1 {
+		t.Fatal("source withdrawal did not converge")
+	}
 	approveDiscovery(t, a, bid)
 	if mode == "during-approval" {
 		retire()
@@ -170,6 +243,17 @@ func runDisconnectedLAN(t *testing.T, mode string) {
 		}
 	}
 	leftSession, rightSession := ready(outgoing), ready(incoming)
+	if mode == "remove" {
+		removeCrossNetwork(t, a, bid)
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("binding removal did not retire source")
+		}
+		if len(link.Hints()) != 0 {
+			t.Fatal("binding removal retained hints")
+		}
+	}
 	trA.SetBlocked(true)
 	trB.SetBlocked(true)
 	waitUntil(t, 3*time.Second, "disconnect", func() bool {
@@ -177,7 +261,7 @@ func runDisconnectedLAN(t *testing.T, mode string) {
 		_, rightUp := pb.LANDirectSession(aid)
 		return !leftUp && !rightUp
 	})
-	if mode != "during-approval" && len(link.Hints()) != 1 {
+	if mode != "during-approval" && mode != "remove" && len(link.Hints()) != 1 {
 		t.Fatal("source expired before disconnect")
 	}
 	if mode == "expire" {
@@ -186,7 +270,7 @@ func runDisconnectedLAN(t *testing.T, mode string) {
 			t.Fatal("source disappeared before expiry")
 		}
 	}
-	if mode != "during-approval" {
+	if mode != "during-approval" && mode != "remove" {
 		retire()
 	}
 	leftClip, rightClip := newDisconnectedClip(t, bid, "left"), newDisconnectedClip(t, aid, "right")
@@ -223,7 +307,11 @@ func runDisconnectedLAN(t *testing.T, mode string) {
 			t.Fatal("network revocation left multiplexed session open")
 		}
 	}
-	t.Log("network_revoked=true session_closed=true")
+	ds, err := a.ListDevices(ctx)
+	if err != nil || len(ds) != 1 || ds[0].ID != bid {
+		t.Fatal("duplicate device")
+	}
+	t.Logf("network_revoked=true session_closed=true devices=1 endpoints=%d", expected)
 	t.Log("tailcat_session=disconnected multicast=off source_hints=0 directions=2 commits=2 receipts=2")
 }
 

@@ -125,12 +125,27 @@ func TestLANObservationMatrixEndToEnd(t *testing.T) {
 	}
 	gen, retire := context.WithCancel(ctx)
 	defer retire()
-	dead, live := New(gen, prefix), New(ctx, prefix)
+	retired := event
+	if os.Getenv("UNIC_MDNS_CHANGE_IP") == "1" {
+		for _, raw := range b.Addrs() {
+			next := netip.MustParseAddrPort(raw)
+			if next.Addr() != addr.Addr() {
+				retired.Address = next
+				break
+			}
+		}
+		if retired.Address == addr {
+			t.Fatal("second interface unavailable")
+		}
+		t.Log("concurrent_local_addresses=2")
+	}
+	ip := retired.Address.Addr()
+	dead, live := New(gen, netip.PrefixFrom(ip, ip.BitLen())), New(ctx, prefix)
 	late := matrixSource(t, dead)
-	late(event)
+	late(retired)
 	old := dead.Hints()[0]
-	moved := event
-	moved.Address = netip.AddrPortFrom(addr.Addr(), 1234)
+	moved := retired
+	moved.Address = netip.AddrPortFrom(ip, 1234)
 	late(moved)
 	if len(dead.Hints()) != 1 || dead.Hints()[0].Address != moved.Address {
 		t.Fatal("move retained old listener")
@@ -148,8 +163,9 @@ func TestLANObservationMatrixEndToEnd(t *testing.T) {
 	f(event)
 	chosen := live.Hints()[0]
 	g(event)
+	late(retired)
 	retire()
-	late(event)
+	late(retired)
 	if len(dead.Hints()) != 0 || len(live.Hints()) != 1 {
 		t.Fatal("link cancellation crossed generations")
 	}

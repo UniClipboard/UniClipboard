@@ -29,21 +29,32 @@ func TestLANAdvertisementEndToEnd(t *testing.T) {
 		t.Fatal("no loopback")
 	}
 	loop := &ifaces[i]
-	socket, err := net.ListenMulticastUDP("udp4", loop, &net.UDPAddr{IP: net.IPv4(224, 0, 0, 251), Port: 5353})
+	v6 := os.Getenv("UNIC_MDNS_IPV6") == "1"
+	network := "udp4"
+	group := &net.UDPAddr{IP: net.IPv4(224, 0, 0, 251), Port: 5353}
+	endpoint := netip.MustParseAddrPort("192.0.2.1:42318")
+	if v6 {
+		network = "udp6"
+		group.IP = net.ParseIP("ff02::fb")
+		group.Zone = loop.Name
+		endpoint = netip.MustParseAddrPort("[fd00:3318::42]:42318")
+	}
+	socket, err := net.ListenMulticastUDP(network, loop, group)
 	if err != nil {
 		t.Fatal("multicast listener unavailable")
 	}
 	defer func() { _ = socket.Close() }()
-	pc := ipv4.NewPacketConn(socket)
-	if pc.SetControlMessage(ipv4.FlagInterface, true) != nil {
-		t.Fatal("missing interface metadata")
+	pc, err := multicast(socket, loop, v6)
+	if err != nil {
+		t.Fatal("observer metadata unavailable")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 6*time.Second)
 	defer cancel()
-	endpoint := netip.MustParseAddrPort("192.0.2.1:42318")
 	source := &MDNS{Interface: loop, Endpoint: endpoint, Authorized: true, PairUntil: time.Now().Add(2 * time.Second)}
 	done := make(chan error, 1)
-	go func() { done <- New(ctx, netip.PrefixFrom(endpoint.Addr(), 32)).Advertise(ctx, source) }()
+	go func() {
+		done <- New(ctx, netip.PrefixFrom(endpoint.Addr(), endpoint.Addr().BitLen())).Advertise(ctx, source)
+	}()
 	if socket.SetReadDeadline(time.Now().Add(5*time.Second)) != nil {
 		t.Fatal("cannot bound observation")
 	}
@@ -52,11 +63,11 @@ func TestLANAdvertisementEndToEnd(t *testing.T) {
 	var messages, size, refreshes int
 	start := time.Now()
 	for messages < 4 {
-		n, cm, _, err := pc.ReadFrom(raw[:])
+		n, index, _, err := pc.read(raw[:])
 		if err != nil {
 			t.Fatalf("incomplete multicast lifecycle after %d records", messages)
 		}
-		if cm == nil || cm.IfIndex != loop.Index {
+		if index != loop.Index {
 			continue
 		}
 		var msg dnsmessage.Message
@@ -65,7 +76,8 @@ func TestLANAdvertisementEndToEnd(t *testing.T) {
 		}
 		// Other isolated tests can share the loopback multicast group.
 		if len(msg.Additionals) == 3 {
-			if a, ok := msg.Additionals[2].Body.(*dnsmessage.AResource); ok && a.A != endpoint.Addr().As4() {
+			_, v := component(&msg.Additionals[2])
+			if v.ip != endpoint.Addr() {
 				continue
 			}
 		}
@@ -104,6 +116,16 @@ func TestLANAdvertisementEndToEnd(t *testing.T) {
 				t.Fatal("incorrect pairing transition")
 			}
 			previous, host = e.Handle, name
+			if messages == 0 {
+				query := dnsmessage.Message{Questions: []dnsmessage.Question{{Name: dnsmessage.MustNewName(service), Type: dnsmessage.TypePTR, Class: dnsmessage.ClassINET}}}
+				buf, err := query.Pack()
+				if err != nil {
+					t.Fatal("invalid query")
+				}
+				if _, err = socket.WriteToUDP(buf, group); err != nil {
+					t.Fatal("refresh query unavailable")
+				}
+			}
 			if messages == 2 {
 				cancel()
 			}
@@ -120,8 +142,8 @@ func TestLANAdvertisementEndToEnd(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("browser did not stop")
 	}
-	if source.Instance() != "" {
-		t.Fatal("retained instance")
+	if source.Instance() != "" || refreshes == 0 {
+		t.Fatal("missing refresh or retained instance")
 	}
 	t.Logf("loopback=true announcements=2 withdrawals=2 refreshes=%d response_bytes=%d host_rotated=true instance_rotated=true pairing_closed=true", refreshes, size)
 }

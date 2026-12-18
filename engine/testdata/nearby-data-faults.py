@@ -102,6 +102,18 @@ instrument("transport.go", [
 
 
 instrument("server.go", [
+    ("_ = enc.Encode(page)", """if f := nearbyData.Load(); f != nil && strings.HasPrefix(f.mode, "manifest-") {
+        page.Entries = append([]Entry(nil), page.Entries...)
+        switch f.mode {
+        case "manifest-path": page.Entries[0].Path = "../invalid"
+        case "manifest-parent": page.Entries[0].Path = "missing/child"
+        case "manifest-count": page.Entries = append(page.Entries, page.Entries[0])
+        case "manifest-total": page.Entries[0].Size--
+        case "manifest-cursor": page.NextCursor = len(page.Entries)+1
+        }
+        f.Count("changed_pages", 1)
+    }
+    _ = enc.Encode(page)"""),
     ("return payloadHandler{", """if f := nearbyData.Load(); f != nil {
         f.Count("handlers", 1)
         f.Transfer(transferID)
@@ -114,6 +126,18 @@ instrument("server.go", [
 
 
 instrument("client.go", [
+    ('"strconv"', '"strconv"\n "syscall"'),
+    # Stage a real prefix of each concurrent chunk. Exercise the existing
+    # disk error translator without exhausting storage on the host.
+    ("n, err := w.Writer.Write(b)", """var n int
+    var err error
+    if f := nearbyData.Load(); f != nil && f.mode == "disk-write" && len(b)>0 {
+        n,err = w.Writer.Write(b[:1])
+        if err==nil {
+            f.Count("partial_writes",1)
+            err=syscall.ENOSPC
+        }
+    } else { n,err=w.Writer.Write(b) }"""),
     ("p := pullClient{", """if f := nearbyData.Load(); f != nil {
         f.Transfer(transferID)
         f.Count("pulls", 1)

@@ -35,6 +35,7 @@ func TestNearbyControlEndToEnd(t *testing.T) {
 		t.Fatal("control faults require a shared test process")
 	}
 	for _, mode := range []string{
+		"frame-limit", "frame-over", "malformed", "wrong-role", "duplicate-offer",
 		"receipt", "preoffer", "preoffer-twice", "challenge", "expired", "disk-full",
 		"wrong-id", "wrong-resume", "pull", "pull-twice", "history-error", "query-lost",
 		"no-lookup", "restart-sender", "restart-receiver", "restart-both", "checkpoint",
@@ -74,7 +75,7 @@ func TestNearbyControlEndToEnd(t *testing.T) {
 							want = api.CodeLANUnreachable
 						case "disk-full":
 							want = api.CodeResourceExhausted
-						case "expired", "wrong-resume", "wrong-id", "query-lost", "no-lookup", "restart-sender", "restart-receiver", "restart-both", "checkpoint", "pull-twice", "history-error":
+						case "frame-over", "malformed", "wrong-role", "expired", "wrong-resume", "wrong-id", "query-lost", "no-lookup", "restart-sender", "restart-receiver", "restart-both", "checkpoint", "pull-twice", "history-error":
 							want = api.CodeTimeout
 						}
 						checkControlOutcome(ctx, t, e, r.OperationID, peer, want)
@@ -134,7 +135,7 @@ func TestNearbyControlEndToEnd(t *testing.T) {
 							checkControlSweep(ctx, t, e, *opts, dir)
 						}
 					}
-					if mode == "challenge" || mode == "expired" || mode == "wrong-id" {
+					if mode == "challenge" || mode == "expired" || mode == "wrong-id" || mode == "wrong-role" || mode == "malformed" || mode == "frame-over" {
 						exchange("ordinary-ready", "1")
 						if outgoing {
 							sendNearbyFixture(ctx, t, e, peer, "after-rejection", "text")
@@ -165,6 +166,8 @@ func commitControlFixture(ctx context.Context, t *testing.T, e *engine.Engine, p
 }
 
 type controlObservation struct {
+	original                                              wire.LANControl
+	padded                                                bool
 	mu                                                    sync.Mutex
 	mode                                                  string
 	transfer                                              string
@@ -186,6 +189,11 @@ func (o *controlObservation) intercept(phase string, f *wire.LANControl) bool {
 		}
 	}
 	switch phase {
+	case "frame-limit":
+		o.padded = o.mode == "frame-limit" || o.mode == "frame-over"
+		return o.padded
+	case "frame-over":
+		return o.mode == "frame-over"
 	case "resume":
 		o.resumes++
 		return o.mode == "wrong-resume"
@@ -215,6 +223,14 @@ func (o *controlObservation) intercept(phase string, f *wire.LANControl) bool {
 			o.reused = true
 		}
 		o.fingerprint, o.token = fp, token
+		switch o.mode {
+		case "duplicate-offer":
+			o.original = *f
+		case "malformed":
+			f.EntryCount = 0
+		case "wrong-role":
+			*f = wire.LANControl{T: wire.LANComplete, V: wire.Version, TransferID: f.TransferID, Status: "received"}
+		}
 		if o.mode == "expired" {
 			f.ExpiresAtMS = time.Now().Add(-time.Minute).UnixMilli()
 		}
@@ -237,12 +253,18 @@ func (o *controlObservation) intercept(phase string, f *wire.LANControl) bool {
 	case wire.LANComplete:
 		o.completions++
 		switch o.mode {
-		case "receipt":
+		case "receipt", "duplicate-offer":
 			return o.completions == 1
 		case "query-lost", "no-lookup", "restart-sender", "restart-receiver", "restart-both":
 			return !o.manual
 		}
 	case wire.LANResultQuery:
+		if o.mode == "duplicate-offer" {
+			// Replay the exact committed offer on the freshly authenticated stream.
+			*f = o.original
+			o.offers++
+			return false
+		}
 		o.queries++
 		if o.mode == "checkpoint" && !o.manual {
 			return true
@@ -278,6 +300,20 @@ func (o *controlObservation) verify(t *testing.T) {
 		}
 	case "challenge":
 		wantOffers = 0
+	case "frame-limit":
+		if !o.padded || o.accepted != 1 || o.completions != 1 || o.batches != 1 {
+			t.Error("maximum legal offer did not deliver exactly once")
+		}
+	case "duplicate-offer":
+		wantOffers = 2
+		if o.accepted != 1 || o.completions != 2 || o.batches != 1 {
+			t.Error("committed replay did not return only the retained result")
+		}
+	case "frame-over", "wrong-role", "malformed":
+		wantQueries = 1
+		if o.accepted != 0 || o.batches != 0 || o.pulls != 0 || o.completions != 0 || o.resumes != 0 || o.mode == "frame-over" && !o.padded {
+			t.Error("invalid first frame admitted a transfer")
+		}
 	case "disk-full":
 		if o.accepted != 0 || o.batches != 0 || o.pulls != 0 {
 			t.Error("disk refusal admitted a body")
@@ -443,7 +479,7 @@ func checkControlReceive(ctx context.Context, t *testing.T, e *engine.Engine, di
 	}
 	expected, commits := 1, 1
 	switch mode {
-	case "challenge", "expired", "disk-full", "wrong-resume", "wrong-id", "pull-twice", "preoffer-twice":
+	case "frame-over", "malformed", "wrong-role", "challenge", "expired", "disk-full", "wrong-resume", "wrong-id", "pull-twice", "preoffer-twice":
 		expected, commits = 0, 0
 	case "history-error":
 		commits = 0

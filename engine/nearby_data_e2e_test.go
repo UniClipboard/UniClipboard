@@ -24,6 +24,25 @@ import (
 // go test -c -overlay="$out/overlay.json" -o "$out/peers" ./engine/nearby_e2e_test.go ./engine/nearby_files_e2e_test.go ./engine/nearby_data_e2e_test.go
 // UNIC_LAN_E2E=1 "$out/peers" -test.v -test.parallel=2 -test.timeout=265s -test.artifacts -test.outputdir="$out" -test.run '^TestNearbyDataFaultsEndToEnd$'
 func TestNearbyDataFaultsEndToEnd(t *testing.T) {
+	runNearbyDataCases(t, nearbyDataCases())
+}
+
+// The authenticated sender returns one inconsistent page. A final valid
+// transfer on the same binding distinguishes rejection from a broken link.
+func TestNearbyManifestEndToEnd(t *testing.T) {
+	runNearbyDataCases(t, []nearbyDataCase{
+		{name: "manifest-path"}, {name: "manifest-parent"}, {name: "manifest-count"},
+		{name: "manifest-total"}, {name: "manifest-cursor"}, {name: "forward", success: true},
+	})
+}
+
+// A short write on an admitted transfer must leave no receipt or visible root.
+// The following transfer must still work without a new authorization.
+func TestNearbyDiskWriteEndToEnd(t *testing.T) {
+	runNearbyDataCases(t, []nearbyDataCase{{name: "disk-write"}, {name: "forward", success: true}})
+}
+
+func runNearbyDataCases(t *testing.T, cases []nearbyDataCase) {
 	fixture, ok := any(new(landirect.Endpoint)).(interface {
 		SetNearbyDataFaultForTest(string, any)
 	})
@@ -44,7 +63,7 @@ func TestNearbyDataFaultsEndToEnd(t *testing.T) {
 				}
 			}()
 			for _, sender := range []string{"mac", "ios"} {
-				for _, c := range nearbyDataCases() {
+				for _, c := range cases {
 					step := sender + "-" + c.name
 					outgoing := role == sender
 					before := nearbyDataSnapshot(ctx, t, e, inbox)
@@ -202,6 +221,10 @@ func (c nearbyDataCase) checkSide(t *testing.T, step, peer, inbox string, outgoi
 	if len(after.ops) != 1 || history != wantHistory || roots != wantRoots {
 		t.Errorf("case=%s outgoing=%t operations=%d history=%d roots=%d", step, outgoing, len(after.ops), history, roots)
 	}
+	failure := api.CodeLANUnreachable
+	if c.name == "disk-write" {
+		failure = api.CodeResourceExhausted
+	}
 	for _, op := range after.ops {
 		if outgoing {
 			if !op.Done() || op.Kind != api.OperationSend || len(op.Targets) != 1 || op.RequestID != api.RequestID(step) {
@@ -216,7 +239,7 @@ func (c nearbyDataCase) checkSide(t *testing.T, step, peer, inbox string, outgoi
 			fmt.Fprintf(evidence, "send=%s receipt=%s code=%s ", op.Outcome, dst.ReceiptStage, code)
 			ok := op.Outcome == api.OutcomeSuccess && dst.State == api.TargetSent && dst.Error == nil && dst.ReceiptStage == api.ReceiptStageRemoteReceived
 			if !c.success {
-				ok = op.Outcome == api.OutcomeFailed && dst.State == api.TargetFailed && dst.Error != nil && dst.Error.Code == api.CodeLANUnreachable && dst.ReceiptStage == ""
+				ok = op.Outcome == api.OutcomeFailed && dst.State == api.TargetFailed && dst.Error != nil && dst.Error.Code == failure && dst.ReceiptStage == ""
 			}
 			if !ok || dst.TargetID != peer || dst.TargetKind != api.TargetDevice || dst.BackendID != api.LANInstance || dst.TransportRoute != api.RouteLANDirect {
 				t.Errorf("case=%s unexpected target outcome=%s state=%s receipt=%s code=%s", step, op.Outcome, dst.State, dst.ReceiptStage, code)
@@ -235,7 +258,7 @@ func (c nearbyDataCase) checkSide(t *testing.T, step, peer, inbox string, outgoi
 		fmt.Fprintf(evidence, "receive=%s received=%d code=%s ", r.State, r.Progress.BytesReceived, code)
 		ok := r.State == api.ReceiveCommitted && op.Error == nil
 		if !c.success {
-			ok = r.State == api.ReceiveFailed && op.Error != nil && op.Error.Code == api.CodeLANUnreachable
+			ok = r.State == api.ReceiveFailed && op.Error != nil && op.Error.Code == failure
 		}
 		if !ok || string(r.PeerID) != peer || r.BackendID != api.LANInstance || r.TransportRoute != api.RouteLANDirect || r.FileCount != 1 ||
 			r.Progress.TotalBytes != c.size() || r.Progress.BytesReceived != c.verified() {
@@ -402,6 +425,10 @@ func (p *nearbyDataProbe) check(t *testing.T, step string, evidence *strings.Bui
 		if got["tls_rejected"] == 0 {
 			t.Errorf("case=%s missing TLS refusal", step)
 		}
+	case "disk-write":
+		want["pulls"], want["partial_writes"], want["read"] = 1, 2, 2
+	case "manifest-path", "manifest-parent", "manifest-count", "manifest-total", "manifest-cursor":
+		want["pulls"], want["changed_pages"] = 1, 1
 	case "token", "transfer-id":
 		want["forward_dials"], want["pulls"] = 2, 2
 		if c.name == "token" {
@@ -418,7 +445,7 @@ func (p *nearbyDataProbe) check(t *testing.T, step string, evidence *strings.Bui
 	}
 	want["reverse_accepts"] = want["reverse_dials"]
 	want["ready_sockets"] = 4 * want["pulls"]
-	if c.faults == 0 && !c.success {
+	if c.faults == 0 && !c.success && c.name != "disk-write" {
 		want["source_accesses"] = 0
 	}
 	for key := range want {

@@ -28,6 +28,11 @@ func TestNearbyFilesEndToEnd(t *testing.T) {
 
 func configureNearbyInbox(t *testing.T, opts *engine.Options) string {
 	inbox := t.TempDir()
+	configureNearbyInboxAt(opts, inbox)
+	return inbox
+}
+
+func configureNearbyInboxAt(opts *engine.Options, inbox string) {
 	opts.Settings = engine.DefaultSettings()
 	opts.Settings.Sync.CrossNetworkFileMaxBytes = 64
 	opts.LANDirectDestination = func() (api.LANDirectDestination, error) {
@@ -49,7 +54,6 @@ func configureNearbyInbox(t *testing.T, opts *engine.Options) string {
 		}
 		return localcontent.PathSource{Path: ref}
 	}
-	return inbox
 }
 
 func setupNearbyFiles(t *testing.T, opts *engine.Options) nearbyExercise {

@@ -144,7 +144,7 @@ The initial queued cancellation case stalled at 524,288 bytes. The manifest sort
 
 The later full policy run with binary `4e472181ba8db44317f6364a3a68eec8b3f0d3e447b244c862b8b9305c6c2742` stopped the direction and offline groups before submission. The diagnostic build reported `unsupported` at all four refresh calls. [RefreshConnections](../../engine/internal/devices/pairing.go) requires a peer plugin. The independent fixture installs none. The corrected case waits for the actual trusted binding and its expected connection state without that plugin probe. It still verifies queue starts, target state, source reads, history, receipt and publication. The updated policy suite exercised 28 cases in each direction. See the separate race finding below.
 
-The alternate-route fixture paired an actual TCP plugin alongside LAN. It sent ordinary files in both directions before and after removing the LAN primary. Each sender's over-limit batch and tree both failed with `lan_unreachable`. During those failures the TCP send authorization, receive open and receive completion counts stayed at one per side. After the last positive control each count reached two. No additional receive or root appeared. This control cannot establish DERP or Relay byte totals.
+The alternate-route fixture paired an actual TCP plugin alongside LAN. After removing the LAN primary it sent an ordinary file in each direction over TCP before and after the failure probes. Each sender's over-limit batch and tree both failed with `lan_unreachable`. During those failures the TCP send authorization, receive open and receive completion counts stayed at one per side. After the last positive control each count reached two. No additional receive or root appeared. This control cannot establish DERP or Relay byte totals.
 
 ```sh
 out=$(mktemp -d)
@@ -197,3 +197,25 @@ go test -count=1 -timeout=400s -v ./e2e/cli \
 The first corrected policy run passed without race instrumentation in 100.17 s. Running just the direction and offline groups with `-race` on binary `52d274533bf9ccb173a541bc48f2a34f14d58afe245ec14fc2ff7692ab8af245` reported two conflicts. The state snapshot read the event revision in `events.Stream.Revision` while LAN session admission or retirement incremented it in `events.Stream.Publish`. The LAN callback released the runtime lock before publishing. Moving publication inside the existing runtime lock also preserves the ordering between a snapshot and subscription registration. No extra worker, timer or public field is needed.
 
 The correction passed the two original groups in 14.42 s and the full 28-case matrix in both directions in 118.66 s under the race detector. Both used the exact replacement for `engine/nearby.go` (SHA-256 `f78ede4d439dd2c1831875d23f4c226b7a15bf19c9ff44c6b8f7dd6de30218c9`) through a build overlay while the CLI fixture checked its input files. The integrated Engine package then passed both groups again with `-race` in 13.54 s. Replay with the policy flags above and `-test.run '^TestNearbyFilePolicyEndToEnd$/^(direction|offline)$'`.
+
+### 6.5.3 — Process termination after a lost result
+
+The [process recovery case](../../engine/nearby_process_e2e_test.go) uses the same control overlay. Use the 6.1 process sandbox and environment. The parent runs two fresh executables and waits for the selected children to exit without closing their Engines. Only the designated children exit with code 77. Both exits must precede either replacement in the dual-exit case. The surviving peer stays running in single-exit cases. The new executables open the original profiles and inboxes with no pairing, address injection or imported session. The two roles need concurrent test slots.
+
+```sh
+out=$(mktemp -d)
+python3 -B engine/testdata/nearby-control.py "$out"
+go test -c -race -overlay="$out/overlay.json" -o "$out/process" ./engine
+sandbox-exec -p "$policy" "$out/process" -test.v -test.count=1 -test.parallel=2 \
+  -test.timeout=9m -test.run '^TestNearbyProcessRecoveryEndToEnd$' > "$out/process.log" 2>&1
+```
+
+The first build referenced an absent history field. No executable ran. Using `HistoryItem.ID` fixed the fixture. The first execution passed in 15.97 s and the fresh race build passed in 23.75 s. Binary SHA-256 values were `357cc1077dd89e3b1aed5316288b3a5901526325f6db586d89f81f1f870dde21` and `b961c026c6c5b5615d4a406abad6f598e7ea0f006100a17deead3ab767b34d00`.
+
+| Terminated process | Pairing initiator and sender | Before exit per pair | After reconnection per pair |
+| --- | --- | --- | --- |
+| Sender | Each role | One offer, one POST, one query, two lost completions, timeout | No automatic offer, POST or query. Manual retry issued one query and received one completion. |
+| Receiver | Each role | Same counts | Same counts |
+| Both | Each role | Same counts | Same counts |
+
+The observation window was one second after both peers reported the original binding connected. The sender checked the original transfer digest on both queries. Each side retained one unchanged history ID. Each inbox had one matching 65-byte file on the receiving side. The partial-file corruption case above still uses Engine restarts inside a process.

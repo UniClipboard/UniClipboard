@@ -66,13 +66,25 @@ type nearbyRoutes struct {
 	ticket chan string
 }
 
-func runNearbySide(t *testing.T, dir, role, initiator string, routes *nearbyRoutes, setup nearbySetup) {
-	ctx, cancel := context.WithTimeout(t.Context(), 115*time.Second)
-	defer cancel()
-	other := "ios"
-	if role == "ios" {
-		other = "mac"
+func nearbyProfile(dir string) engine.Options {
+	return engine.Options{
+		DataDir: dir,
+		HostCapabilities: api.HostCapabilities{
+			ReadFormats: []string{engine.MimeText, engine.MimePNG}, WriteFormats: []string{engine.MimeText, engine.MimePNG},
+			Observe: api.AbilityAvailable, Apply: api.AbilityAvailable,
+		},
 	}
+}
+
+func otherNearbyRole(role string) string {
+	if role == "ios" {
+		return "mac"
+	}
+	return "ios"
+}
+
+func nearbyRendezvous(ctx context.Context, t *testing.T, dir, role string) (func(string, error), func(string, func() bool), func(string, string) string) {
+	other := otherNearbyRole(role)
 	check := func(stage string, err error) {
 		t.Helper()
 		if err != nil {
@@ -87,11 +99,11 @@ func runNearbySide(t *testing.T, dir, role, initiator string, routes *nearbyRout
 		check(stage, os.WriteFile(path+".tmp", []byte(value), 0o600))
 		check(stage, os.Rename(path+".tmp", path))
 	}
-	defer func() {
+	t.Cleanup(func() {
 		if t.Failed() {
 			write("failed", "1")
 		}
-	}()
+	})
 	wait := func(stage string, ready func() bool) {
 		t.Helper()
 		for !ready() {
@@ -120,13 +132,14 @@ func runNearbySide(t *testing.T, dir, role, initiator string, routes *nearbyRout
 		})
 		return string(data)
 	}
-	opts := engine.Options{
-		DataDir: t.TempDir(),
-		HostCapabilities: api.HostCapabilities{
-			ReadFormats: []string{engine.MimeText, engine.MimePNG}, WriteFormats: []string{engine.MimeText, engine.MimePNG},
-			Observe: api.AbilityAvailable, Apply: api.AbilityAvailable,
-		},
-	}
+	return check, wait, exchange
+}
+
+func runNearbySide(t *testing.T, dir, role, initiator string, routes *nearbyRoutes, setup nearbySetup) {
+	ctx, cancel := context.WithTimeout(t.Context(), 115*time.Second)
+	defer cancel()
+	check, wait, exchange := nearbyRendezvous(ctx, t, dir, role)
+	opts := nearbyProfile(t.TempDir())
 	if routes != nil {
 		opts.Plugins = []api.PluginInstance{routes.plugin}
 	}
@@ -609,7 +622,7 @@ func runNearbySide(t *testing.T, dir, role, initiator string, routes *nearbyRout
 	}
 	// Both hosts advance their clipboard sequence once per transfer, either
 	// by observing a copy or by reporting a successful clipboard write.
-	sender, receiver := role, other
+	sender, receiver := role, otherNearbyRole(role)
 	if sender != initiator {
 		sender, receiver = receiver, sender
 	}

@@ -64,19 +64,7 @@ func TestNearbyControlEndToEnd(t *testing.T) {
 						n = 32<<20 + 1
 					}
 					if outgoing {
-						path := filepath.Join(t.TempDir(), "source")
-						if err := os.WriteFile(path, nearbyPayload(mode, int(n)), 0o600); err != nil {
-							t.Fatal("create control fixture")
-						}
-						handle, err := e.ImportContent(ctx, api.ContentInput{Files: []api.FileInput{{Name: "file", Size: n, Source: localcontent.PathSource{Path: path}}}})
-						if err != nil {
-							t.Fatal("import control fixture")
-						}
-						r, err := e.CommitContent(ctx, api.CommitRequest{RequestID: "first", LeaseID: handle.LeaseID, DeviceIDs: []api.DeviceID{api.DeviceID(peer)}})
-						_ = e.ReleaseContent(ctx, handle.LeaseID)
-						if err != nil || r.OperationID == "" || r.HistoryID == "" {
-							t.Fatal("submit control fixture")
-						}
+						r := commitControlFixture(ctx, t, e, peer, mode, t.TempDir(), n)
 						history = r.HistoryID
 						var want api.Code
 						switch mode {
@@ -156,6 +144,24 @@ func TestNearbyControlEndToEnd(t *testing.T) {
 			})
 		})
 	}
+}
+
+func commitControlFixture(ctx context.Context, t *testing.T, e *engine.Engine, peer, mode, dir string, n int64) engine.SubmissionResult {
+	t.Helper()
+	path := filepath.Join(dir, "source")
+	if err := os.WriteFile(path, nearbyPayload(mode, int(n)), 0o600); err != nil {
+		t.Fatal("create control fixture")
+	}
+	handle, err := e.ImportContent(ctx, api.ContentInput{Files: []api.FileInput{{Name: "file", Size: n, Source: localcontent.PathSource{Path: path}}}})
+	if err != nil {
+		t.Fatal("import control fixture")
+	}
+	r, err := e.CommitContent(ctx, api.CommitRequest{RequestID: "first", LeaseID: handle.LeaseID, DeviceIDs: []api.DeviceID{api.DeviceID(peer)}})
+	_ = e.ReleaseContent(ctx, handle.LeaseID)
+	if err != nil || r.OperationID == "" || r.HistoryID == "" {
+		t.Fatal("submit control fixture")
+	}
+	return r
 }
 
 type controlObservation struct {

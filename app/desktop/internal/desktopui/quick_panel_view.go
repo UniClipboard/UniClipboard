@@ -121,6 +121,7 @@ type qpIndexedEntry struct {
 
 func (p *quickPanelState) historyRows(k desktopkit.Kit, a qpPalette) {
 	c := ui.Current()
+	ui.OnCleanup(func() { p.lastRowClick = qpRowClick{} })
 	offset := ui.NewScrollState()
 	elements := make(map[string]ui.Element)
 	rememberRow := func(id string, el ui.Element) {
@@ -1484,8 +1485,14 @@ func (p *quickPanelState) bindPanelRow(b ui.Element, index int, e qpEntry) {
 		p.schedulePreview()
 		p.update()
 	})
+	var release ui.PointerEvent
 	b.OnPointer(func(ev ui.PointerEvent) {
-		if ev.Button == 1 && ev.Kind == ui.PointerRelease {
+		if ev.Kind != ui.PointerRelease {
+			return
+		}
+		release = ev
+		if ev.Button == 1 {
+			p.lastRowClick = qpRowClick{}
 			p.selectRow(index)
 			p.openActions()
 		}
@@ -1496,13 +1503,29 @@ func (p *quickPanelState) bindPanelRow(b ui.Element, index int, e qpEntry) {
 	}
 	b.OnClick(func() {
 		mods := ui.Current().Modifiers()
+		previous := p.lastRowClick
+		p.lastRowClick = qpRowClick{}
 		p.selectRow(index)
 		if p.inMultiSelect() || mods&command != 0 {
 			p.toggleMultiSelect(e)
 			p.input.Focus()
 			return
 		}
-		p.restore(true, mods&ui.Shift != 0, false)
+		if mods&ui.Shift != 0 {
+			p.restore(true, true, false)
+			return
+		}
+		// mygo resets its click count when a refresh replaces the row node.
+		// Match the same history item across that refresh without delaying selection.
+		now := p.panelNow()
+		point := release.Window
+		recreated := previous.row != b && now.Sub(previous.at) <= 400*time.Millisecond &&
+			math.Hypot(float64(point.X-previous.point.X), float64(point.Y-previous.point.Y)) <= 4
+		if previous.id == e.id && (release.Clicks == 2 || recreated) {
+			p.restore(false, false, false)
+			return
+		}
+		p.lastRowClick = qpRowClick{row: b, id: e.id, at: now, point: point}
 	})
 }
 

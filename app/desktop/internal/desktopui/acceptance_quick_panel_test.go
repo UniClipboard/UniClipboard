@@ -250,6 +250,43 @@ func scenarioQuickPanel(t *testing.T) {
 		})
 		record("action-menu")
 	})
+	t.Run("double-click-copy", func(t *testing.T) {
+		for _, label := range []string{"历史：", "图片："} {
+			p, tt, clipboard := create(t)
+			if label == "图片：" {
+				tt.Type("/图片")
+				tt.Key(0, ui.KeyTab)
+				tt.Advance(310 * time.Millisecond)
+				waitFixtureView(t, tt, func() bool { return p.kind == "图片" && len(p.rows) >= 2 })
+			}
+			entry := p.rows[1]
+			row, ok := tt.AccessByRole(ui.RoleButton, label+entry.title)
+			if !ok {
+				t.Fatalf("%s missing second result", label)
+			}
+			point := row.Bounds.Center()
+			if label == "图片：" {
+				first, ok := tt.AccessByRole(ui.RoleButton, label+p.rows[0].title)
+				if !ok {
+					t.Fatal("missing first image")
+				}
+				tt.ClickCount(first.Bounds.Center(), 1)
+				tt.ClickCount(point, 1)
+				tt.Advance(time.Second)
+			}
+			tt.ClickCount(point, 1)
+			if p.selected != 1 || !p.visible || p.live.system.Busy || p.live.system.Sent {
+				t.Fatalf("%s single click should only select", label)
+			}
+			tt.PressButton(point, 0, 2)
+			tt.ReleaseButton(point, 0)
+			waitFixtureQuick(t, p, func() bool { return !p.live.system.Busy })
+			if id, plain := fixtureClipboardResult(clipboard); id != entry.id || plain || len(clipboard.applied) != 1 || p.visible || p.live.system.Sent {
+				t.Fatalf("%s double click should copy once and dismiss without pasting (same=%t plain=%t writes=%d visible=%t sent=%t selected=%d)", label, id == entry.id, plain, len(clipboard.applied), p.visible, p.live.system.Sent, p.selected)
+			}
+		}
+		record("double-click-copy")
+	})
 	t.Run("restore-modifiers-and-numbering", func(t *testing.T) {
 		for _, item := range []struct {
 			mods        ui.Modifiers

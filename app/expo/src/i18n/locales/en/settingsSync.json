@@ -755,6 +755,6 @@
     "addAnotherDevice": "Add Another Device",
     "connectingSimple": "Establishing Secure Connection…",
     "connectingSimpleBody": "Verifying device identity proofs",
-    "connectedLanBody": "{{name}} is connected via LAN Direct and will reconnect automatically on the same network."
+    "connectedLanBody": "Connected to {{name}} over the local network. You can now send content both ways."
   }
 }

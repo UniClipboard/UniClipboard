@@ -755,6 +755,6 @@
     "addAnotherDevice": "Weiteres Gerät hinzufügen",
     "connectingSimple": "Sichere Verbindung wird hergestellt…",
     "connectingSimpleBody": "Identitätsnachweise werden geprüft",
-    "connectedLanBody": "{{name}} ist per LAN-Direkt verbunden und verbindet sich im selben Netzwerk automatisch neu."
+    "connectedLanBody": "Über das lokale Netzwerk mit {{name}} verbunden. Sie können jetzt Inhalte austauschen."
   }
 }

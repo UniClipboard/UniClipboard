@@ -20341,12 +20341,12 @@
     "ru": "Подключено к %s",
     "de": "Mit %s verbunden"
   },
-  "双方已完成身份验证与授权，后续在同一网络下将自动安全重连。": {
-    "en": "Identity verified and approved on both devices. Future connections on the same network will reconnect automatically.",
-    "ja": "両デバイスで本人確認と承認が完了しました。次回から同じネットワークで自動的に再接続されます。",
-    "pt-BR": "Identidade verificada e aprovada nos dois aparelhos. A reconexão será automática na mesma rede.",
-    "ru": "Личность подтверждена с обеих сторон. В той же сети устройства будут переподключаться автоматически.",
-    "de": "Identität auf beiden Geräten bestätigt. Im selben Netzwerk wird künftig automatisch neu verbunden."
+  "双方已确认身份。现在可以通过局域网互相发送内容。": {
+    "en": "Both devices verified each other. You can now send content both ways over the local network.",
+    "ja": "双方のデバイスで本人確認が完了しました。ローカルネットワーク経由でコンテンツを送受信できます。",
+    "pt-BR": "Os dois dispositivos confirmaram a identidade um do outro. Agora você pode enviar e receber conteúdo pela rede local.",
+    "ru": "Оба устройства подтвердили друг друга. Теперь можно обмениваться данными по локальной сети.",
+    "de": "Beide Geräte haben die Identität des jeweils anderen bestätigt. Sie können jetzt Inhalte über das lokale Netzwerk austauschen."
   },
   "继续添加设备": {
     "en": "Add Another Device",
@@ -20439,11 +20439,11 @@
     "ru": "На обоих устройствах одинаковый кот?",
     "de": "Zeigen beide Geräte dieselbe Katze?"
   },
-  "确认后，两台设备后续将自动重连": {
-    "en": "Once approved, both devices will reconnect automatically",
-    "ja": "承認後は次回から自動的に再接続されます",
-    "pt-BR": "Após aprovar, os dois aparelhos se reconectarão automaticamente",
-    "ru": "После подтверждения устройства будут переподключаться автоматически",
-    "de": "Nach Bestätigung verbinden sich beide Geräte künftig automatisch"
+  "请先核对两台设备上的指纹": {
+    "en": "Compare the fingerprints on both devices first.",
+    "ja": "両方のデバイスでフィンガープリントを照合してください。",
+    "pt-BR": "Primeiro, compare as impressões digitais nos dois dispositivos.",
+    "ru": "Сначала сравните отпечатки на обоих устройствах.",
+    "de": "Vergleichen Sie zuerst die Fingerabdrücke auf beiden Geräten."
   }
 }

@@ -755,6 +755,6 @@
     "addAnotherDevice": "继续添加设备",
     "connectingSimple": "正在建立安全连接…",
     "connectingSimpleBody": "正在校验双方设备身份凭证",
-    "connectedLanBody": "{{name}} 已启用「仅局域网直连」，后续将在同一网络下自动重连。"
+    "connectedLanBody": "已通过局域网连接到 {{name}}。现在可以互相发送内容。"
   }
 }

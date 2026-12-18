@@ -386,7 +386,7 @@ func (d *viewState) pairingOutcomeView(k desktopkit.Kit) {
 		emblemBg, emblemFg = k.Color("notification-success-background"), k.Color("notification-success-foreground")
 		icon = desktopkit.IconCheck
 		title = fmt.Sprintf(d.tr("已连接 %s"), peerName)
-		desc = d.tr("双方已完成身份验证与授权，后续在同一网络下将自动安全重连。")
+		desc = d.tr("双方已确认身份。现在可以通过局域网互相发送内容。")
 		primaryLabel = d.tr("完成")
 		secondaryLabel = d.tr("继续添加设备")
 	case "expired":
@@ -519,7 +519,7 @@ func (d *viewState) lanApprovalModalReview(k desktopkit.Kit, p pendingDevice, sn
 
 	// Beat 3: Clean footer decision bar.
 	ui.Row().Key("ap-foot").Style(style.Align(style.Center), style.Gap(10)).Children(func() {
-		k.Text(d.tr("确认后，两台设备后续将自动重连"), footnote).Key("reassure").Style(style.Grow(1))
+		k.Text(d.tr("请先核对两台设备上的指纹"), footnote).Key("reassure").Style(style.Grow(1))
 		ui.Row().Key("acts").Style(style.Gap(8), style.Align(style.Center), style.NoShrink(true)).Children(func() {
 			deviceQuietDangerButton(k, d.tr("拒绝"), busy).OnClick(func() {
 				submit(snapshot.LANDecision("reject", false, false), d.tr("已拒绝授权请求"))

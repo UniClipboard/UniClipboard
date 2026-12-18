@@ -755,6 +755,6 @@
     "addAnotherDevice": "Adicionar outro dispositivo",
     "connectingSimple": "Estabelecendo conexão segura…",
     "connectingSimpleBody": "Verificando credenciais de identidade",
-    "connectedLanBody": "{{name}} conectado via LAN Direct. A reconexão será automática na mesma rede."
+    "connectedLanBody": "Conexão com {{name}} pela rede local estabelecida. Agora você pode enviar e receber conteúdo."
   }
 }

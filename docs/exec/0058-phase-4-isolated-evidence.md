@@ -592,3 +592,35 @@ two withdrawals (1,025 response bytes). The opaque instance and host both
 rotated. TXT contained only version and pairing flag. The live Desktop and
 Mobile paths send the selected observation handle and window to Nearby.
 Neither invokes code redemption or passes the four display digits to it.
+
+### Application pairing on MacBook
+
+Run the iOS Release executable identified above on a new iPhone 17 Pro
+simulator (iOS 26.5) and a fresh Desktop profile using the production local
+service from `8c41bcb`. The Desktop surface uses the software UI tester.
+Repeat with new profiles for each initiator. Open Add Device on both,
+match the live label and select the corresponding row on the initiator.
+Compare all eight fingerprint groups before approving on either side.
+Wait for both success states. Disable auto-copy on the simulator. Submit
+one synthetic text snapshot via the Desktop service. Open its matching
+mobile history card and use Send To for the paired Desktop. Require that
+specific target to transition from Connected to Sent.
+
+| Initiator | Verified application results | Elapsed including setup |
+|---|---|---|
+| iOS | Fingerprint match, both approved, text in mobile history, return send acknowledged | 37.25 s |
+| Desktop | Fingerprint match, both approved, text in mobile history, return send acknowledged | 40.15 s |
+
+The app run sends the same record back. The separate SDK run checks distinct
+text and one LAN receipt per transfer. The native test runner initially
+failed on an older Bun lockfile reader and an output path outside its
+project. Bun 1.4.2 and in-project output fixed setup. The first UI attempt
+showed both labels, but the SwiftUI static text identifier was absent from
+the accessibility snapshot. Reading the displayed digits and the full
+visible fingerprint passed. Both simulator profiles and temporary daemons
+were removed. The local run log SHA-256 is
+`41b42f185ea88e5f004e58f5fe0681fe5d639009f5be63dfd7f4216c33febae3`.
+The success screens captured before the copy correction promised automatic
+reconnection. The revised text describes only the active LAN connection.
+These runs do not establish unattended reconnect, physical device power,
+permission recovery or native macOS window behavior.

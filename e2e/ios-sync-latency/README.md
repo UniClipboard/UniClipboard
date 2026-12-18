@@ -40,8 +40,11 @@ printf '%s\n' "$latency_receiver" > "$latency_build_dir/receiver.uuid"
 Prepare a copy of the simulator app with a receiver body pacer. The script
 rebuilds its Engine library with a Go overlay and signs the simulator app
 copy. The overlay paces ordinary parts in `internal/clipstream` and hybrid chunks in
-`internal/session` before progress observation. It affects only the receiver's P2P payload reads when the
-runner supplies a rate. Rebuild both apps when testing new source.
+`internal/session` before progress observation. Only a receiver with a configured rate gets paced reads.
+The simulator overlay also enables local audit in the two disposable profiles.
+The driver uses the sender's attempt start time and authenticated receipt from
+that audit. Production Mobile leaves local audit off by default. Rebuild both
+apps when testing new source.
 
 ```sh
 bash e2e/ios-sync-latency/prepare-paced-app.sh \

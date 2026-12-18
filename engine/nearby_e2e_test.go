@@ -101,13 +101,14 @@ func runNearbySide(t *testing.T, dir, role, initiator string) {
 		})
 		return string(data)
 	}
-	e, err := engine.New(ctx, engine.Options{
+	opts := engine.Options{
 		DataDir: t.TempDir(),
 		HostCapabilities: api.HostCapabilities{
 			ReadFormats: []string{engine.MimeText}, WriteFormats: []string{engine.MimeText},
 			Observe: api.AbilityAvailable, Apply: api.AbilityAvailable,
 		},
-	})
+	}
+	e, err := engine.New(ctx, opts)
 	check("new", err)
 	defer func() {
 		if err := e.Close(context.Background()); err != nil {
@@ -212,6 +213,25 @@ func runNearbySide(t *testing.T, dir, role, initiator string) {
 	exchange("connected", "1")
 	nearby("close", "")
 	window = ""
+	if os.Getenv("UNIC_NEARBY_RESTART") == "1" {
+		check("shutdown", e.Close(ctx))
+		exchange("offline", "1")
+		e, err = engine.New(ctx, opts)
+		check("reopen", err)
+		check("restart", e.Start(ctx))
+		wait("authorized restart", func() bool {
+			current, err := e.GetDevice(ctx, id)
+			check("device", err)
+			for _, binding := range current.Bindings {
+				if binding.InstanceID == api.LANInstance && binding.Connection == api.Connected {
+					return true
+				}
+			}
+			return false
+		})
+		exchange("reconnected", "1")
+		t.Log("cold_restart=true injected_addresses=0 reapproved=false")
+	}
 	_, err = e.ObserveClipboard(ctx, api.Observation{Epoch: role, Sequence: 1, Mode: api.ObserveBaseline})
 	check("baseline", err)
 	exchange("closed", "1")

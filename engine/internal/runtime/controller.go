@@ -17,12 +17,13 @@ import (
 // ControllerHooks connects Runtime's lifecycle transitions to domain owners
 // without Runtime importing any sibling domain package.
 type ControllerHooks struct {
-	Store              *store.Store
-	Logger             *slog.Logger
-	Lock               *Lock
-	MigrationMode      bool
-	SyncEnabledLocked  func() bool
-	RetireNearbyLocked func() bool
+	Store                *store.Store
+	Logger               *slog.Logger
+	Lock                 *Lock
+	MigrationMode        bool
+	SyncEnabledLocked    func() bool
+	RetireNearbyLocked   func() bool
+	NetworkChangedLocked func() bool
 	// Locked operations run under Lifetime.Lock. Reconciliation and worker
 	// waits run after unlocking. PluginChanges spans final teardown.
 	Peers interface {
@@ -364,7 +365,7 @@ func (c *Controller) NotifyNetworkChanged(ctx context.Context) error {
 		c.rt.Unlock()
 		return err
 	}
-	nearby := c.hooks.RetireNearbyLocked != nil && c.hooks.RetireNearbyLocked()
+	nearby := c.hooks.NetworkChangedLocked != nil && c.hooks.NetworkChangedLocked()
 	if !nearby && !c.hooks.Peers.HasPeerProcsLocked() {
 		c.rt.Unlock()
 		return fault.New(api.CodeUnsupported, "no peer-to-peer backend is installed")

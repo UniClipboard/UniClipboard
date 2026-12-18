@@ -275,7 +275,7 @@ The listener and candidate cache are runtime state. A usable candidate survives 
 
 ### Ordinary clipboard on LAN
 
-An approved nearby connection carries one multiplexed session for the independent `engine:lan` binding. Either endpoint can open an ordinary clipboard stream on that socket without a Tailcat session. Closing discovery leaves the connection active. Session expiry, network retirement, sync or LAN shutdown, and revocation invalidate the affected streams.
+An approved nearby connection carries one multiplexed session for the independent `engine:lan` binding. Either endpoint can open an ordinary clipboard stream on that socket without a Tailcat session. Closing the pairing window leaves the connection active. The same listener accepts paired recognition with valid grants. Simultaneous connections select the same primary by ordered device IDs and authenticated transcript. Retiring sessions admit no new streams. Session expiry, network retirement, sync or LAN shutdown, and revocation invalidate the affected streams.
 
 For ordinary submissions without an explicit backend selection, the Engine registers eligible nearby devices first. It excludes those devices from other peer routes, including offline relay, for the same submission. A queued transfer stays on its original session. A lost receipt does not authorize another body. The existing automatic binding filters, manual send rules, size limits, receive policy, deduplication and history publication apply. The sender records the target under `engine:lan` with route `lan_direct`. Only a positive receive acknowledgement establishes `remote_received`.
 

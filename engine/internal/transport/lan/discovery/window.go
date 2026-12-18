@@ -3,7 +3,6 @@ package discovery
 import (
 	"cmp"
 	"context"
-	"net/netip"
 	"slices"
 	"strconv"
 	"sync"
@@ -22,6 +21,8 @@ type Window struct {
 	review              context.Context
 	cancel              context.CancelFunc
 	choice              chan Hint
+	accept              chan *landirect.PeerConn
+	finished            chan struct{}
 	mu                  sync.Mutex
 	status, peer, label string
 	link                *Link
@@ -31,7 +32,7 @@ type Window struct {
 func NewWindow(network context.Context) *Window {
 	until := time.Now().Add(2 * time.Minute)
 	ctx, cancel := context.WithDeadline(network, until)
-	return &Window{ID: randomName(), until: until, review: ctx, cancel: cancel, choice: make(chan Hint, 1), status: "scanning"}
+	return &Window{ID: randomName(), until: until, review: ctx, cancel: cancel, choice: make(chan Hint, 1), accept: make(chan *landirect.PeerConn), finished: make(chan struct{}), status: "scanning"}
 }
 
 func (w *Window) Close() {
@@ -108,60 +109,43 @@ func (w *Window) Select(handle string) bool {
 	return false
 }
 
-// Run keeps the accept callback alive until the authenticated session
-// returns. Closing the window after readiness leaves that session intact.
-func (w *Window) Run(network context.Context, local *identity.Identity, serve func(context.Context, *landirect.PeerConn, bool, func())) {
-	ctx, stop := context.WithCancel(network)
-	defer stop()
+func (w *Window) Open() bool { return w.review.Err() == nil }
+
+func (w *Window) Done() <-chan struct{} { return w.review.Done() }
+
+func (w *Window) Deny() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.status == "scanning" {
+		w.status = "denied"
+	}
+	w.cancel()
+}
+
+// Run withdraws first contact at readiness but keeps the accepted socket
+// alive until the transport has finished serving it.
+func (w *Window) Run(p *Presence, serve func(context.Context, *landirect.PeerConn, bool, func())) {
+	defer close(w.finished)
 	defer w.cancel()
 	defer func() {
 		w.mu.Lock()
 		defer w.mu.Unlock()
-		if w.status == "closed" {
-			return
-		}
 		if w.status == "scanning" {
 			w.status = "denied"
-		} else {
+		} else if w.status != "closed" && w.status != "connected" {
 			w.status = "failed"
 		}
 	}()
-	iface, prefix, err := landirect.PairingLink()
-	if err != nil || w.review.Err() != nil {
+	if w.review.Err() != nil {
 		return
 	}
-	ep, err := landirect.NewPeerEndpointOn(ctx, local, prefix.Addr())
-	if err != nil {
-		return
-	}
-	defer func() { _ = ep.Close() }()
-	addr, err := netip.ParseAddrPort(ep.Addrs()[0])
-	if err != nil {
-		return
-	}
-	m := &MDNS{Interface: iface, Endpoint: addr, PairUntil: w.until}
-	link := New(ctx, prefix)
+	link, ep := p.Link, p.Endpoint
+	m := &MDNS{Interface: p.mdns.Interface, Endpoint: p.mdns.Endpoint, PairUntil: w.until}
 	w.mu.Lock()
 	w.link, w.mdns = link, m
 	w.mu.Unlock()
-	accept := make(chan *landirect.PeerConn)
-	access := func() landirect.PeerAccess {
-		if w.review.Err() != nil {
-			return landirect.PeerAccess{}
-		}
-		return landirect.PeerAccess{PairUntil: w.until}
-	}
-	ep.Serve(access, func(c *landirect.PeerConn) {
-		if !link.Attach(c) {
-			return
-		}
-		select {
-		case accept <- c:
-			<-ctx.Done()
-		case <-w.review.Done():
-		case <-ctx.Done():
-		}
-	})
+	p.window.Store(w)
+	defer p.window.CompareAndSwap(w, nil)
 	// The responder has sent its signature, but the initiator may still
 	// be verifying it. Keep the selected observation live through review.
 	// A goodbye here invalidates the initiator's mandatory post-proof check.
@@ -169,7 +153,7 @@ func (w *Window) Run(network context.Context, local *identity.Identity, serve fu
 	advertised := make(chan struct{})
 	go func() { defer close(advertised); _ = link.Advertise(ad, m) }()
 	defer func() { withdraw(); <-advertised }()
-	c, outgoing := w.contact(link, m, ep, accept, advertised)
+	c, outgoing := w.contact(link, m, ep, w.accept, advertised)
 	if c == nil {
 		return
 	}
@@ -177,7 +161,7 @@ func (w *Window) Run(network context.Context, local *identity.Identity, serve fu
 		withdraw()
 	}
 	defer func() { _ = c.Close() }()
-	ep.StopAccepting()
+	p.window.CompareAndSwap(w, nil)
 	w.mu.Lock()
 	if w.review.Err() != nil || (!outgoing && w.status != "scanning") {
 		w.mu.Unlock()
@@ -190,7 +174,7 @@ func (w *Window) Run(network context.Context, local *identity.Identity, serve fu
 		w.mu.Lock()
 		defer w.mu.Unlock()
 		if w.review.Err() != nil {
-			stop()
+			_ = c.Close()
 			return
 		}
 		w.status = "connected"
@@ -202,10 +186,7 @@ func (w *Window) contact(link *Link, m *MDNS, ep *landirect.PeerEndpoint, accept
 	ctx, cancel := context.WithCancel(w.review)
 	done := make(chan struct{})
 	defer func() { cancel(); <-done }()
-	var browser Source = m
-	if landirect.HasNativeBrowser() {
-		browser = Native{Interface: m.Interface.Name}
-	}
+	browser := m.browser()
 	go func() { defer close(done); _ = link.Run(ctx, browser) }()
 	select {
 	case c := <-accept:

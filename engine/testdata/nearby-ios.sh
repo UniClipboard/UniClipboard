@@ -49,11 +49,14 @@ TMPDIR="$work/mac-tmp" UNIC_LAN_E2E=1 UNIC_NEARBY_ROLE=mac UNIC_NEARBY_FIXTURE="
   "$work/mac.test" "${args[@]}" >"$work/mac.log" 2>&1 &
 host=$!
 SIMCTL_CHILD_TMPDIR="$work/ios-tmp" SIMCTL_CHILD_UNIC_LAN_E2E=1 \
-  SIMCTL_CHILD_UNIC_NEARBY_ROLE=ios SIMCTL_CHILD_UNIC_NEARBY_FIXTURE="$work" \
+  SIMCTL_CHILD_UNIC_NEARBY_RESTART="${UNIC_NEARBY_RESTART:-0}" SIMCTL_CHILD_UNIC_NEARBY_ROLE=ios SIMCTL_CHILD_UNIC_NEARBY_FIXTURE="$work" \
   xcrun simctl spawn "$id" "$work/ios.test" "${args[@]}" >"$work/ios.log" 2>&1
 wait "$host"
 host=''
 for side in mac ios; do
+  if [[ ${UNIC_NEARBY_RESTART:-0} == 1 ]]; then
+    [[ $(grep -c 'cold_restart=true injected_addresses=0 reapproved=false' "$work/$side.log") == 2 ]]
+  fi
   grep -q '^PASS$' "$work/$side.log"
   for initiator in mac ios; do
     for direction in 'from=mac to=ios' 'from=ios to=mac'; do

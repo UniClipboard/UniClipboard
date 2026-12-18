@@ -228,6 +228,12 @@ Check all four rows, LAN routes and the final verdict in `manifest.json`.
 Keep the first failure. A successful manual Send To cannot clear a failed
 automatic send.
 
+Keep file sync off in the isolated profiles for these text and image
+runs. Other foreground apps can change the system clipboard between
+cases. Avoid unrelated copies during the run. Stop and inspect any
+unexpected generation before resuming. A failed case can already have
+a delivery receipt for unrelated content.
+
 Add `--write-counts` on Android builds with aggregate AppOps history.
 Calibrate with two independent copies using the editor first. Each must
 add one allowed `WRITE_CLIPBOARD` access for the editor and none for the
@@ -244,8 +250,10 @@ Run the physical command above with `--cold-start` and the current Android
 fixture. Disable the foreground service. Use a private profile and keep
 automatic capture, send and apply on. Expect two Android text copies of
 identical bytes. The first is a normal copy. The second occurs while the
-Android application is stopped. Each must reach AppKit Paste once. After
-each successful paste the driver stops the private package, checks that
+Android application is stopped. Each must reach AppKit Paste once. Then
+copy fresh text on the Mac and require one successful Android Paste.
+This checks that a verified remote write also survives a cold start
+without an echo. After each paste the driver stops the private package, checks that
 the UI and sync processes disappeared, waits for a disconnect, then starts
 both processes from the same profile without copying. The independent
 editor checks the Android copy timestamp before and after this restart.

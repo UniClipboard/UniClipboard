@@ -239,9 +239,11 @@ def exercise(lab, row, data, expected, *, cold_copy=False):
     cards = lab.cards()
     before = lab.snapshot()
     generation = lab.board("generation")
+    require(generation == lab.expected_generation, "Mac clipboard changed between cases")
     row["input_sha256"] = sha(data)
     if forward:
         generation = lab.board("copy", kind, data)
+        require(generation == lab.expected_generation + 1, "unexpected Mac copy count")
     elif cold_copy:
         lab.restart_android(recopy=data)
     else:
@@ -283,14 +285,18 @@ def exercise(lab, row, data, expected, *, cold_copy=False):
     require(wait_for(lab.ready, "post-paste reconnect") == lab.peer, "peer changed")
     require(lab.board("generation") == generation and lab.completed(before), "echo after paste")
     row["paste"] = True
+    lab.expected_generation = generation
     lab.count_writes(row)
 
 
 def cold_start(lab, report):
     data = secrets.token_hex(12).encode()
     previous = None
-    for step in ("initial", "recopy"):
-        row = {"to": "mac", "kind": "text", "step": step, "paste": False}
+    for step in ("initial", "recopy", "received"):
+        destination = "android" if step == "received" else "mac"
+        if destination == "android":
+            data = secrets.token_hex(12).encode()
+        row = {"to": destination, "kind": "text", "step": step, "paste": False}
         report["cases"].append(row)
         exercise(lab, row, data, sha(data), cold_copy=step == "recopy")
         baseline = lab.snapshot()
@@ -355,7 +361,7 @@ def run(argv, png, checksums):
                         help="Require calibrated Android AppOps write counts for the two packages")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--cold-start", action="store_true",
-                      help="Restart the isolated Android sender without changing its clipboard")
+                      help="Restart the isolated Android sender and receiver without changing its clipboard")
     mode.add_argument("--write-control", action="store_true",
                         help="Temporarily deny writes for the dedicated test UID and verify recovery")
     args = parser.parse_args(argv)
@@ -368,6 +374,7 @@ def run(argv, png, checksums):
         report["runner"] = sha((HERE / "run.py").read_bytes())
         report["native_source"] = sha((HERE / "MacPaste.swift").read_bytes())
         lab.preflight(report)
+        lab.expected_generation = lab.board("generation")
         if args.cold_start:
             require(not report["android_foreground_service"], "disable the Android foreground service")
         if args.write_counts:
@@ -392,6 +399,7 @@ def run(argv, png, checksums):
         baseline = lab.snapshot()
         cards = lab.cards()
         generation = lab.board("generation")
+        require(generation == lab.expected_generation, "Mac clipboard changed before observation")
         start = time.monotonic()
         while True:
             require(lab.ready() == lab.peer, "disconnected during observation")

@@ -1,0 +1,225 @@
+{
+  "generatedAt": "2026-12-19T12:06:14Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "历史工作区新增跨列表刷新保持锚点的多选范围，并使批量删除入口、确认提示与删除目标和选区保持一致。",
+  "changedFiles": [
+    "app/desktop/designspec/scenes.toml",
+    "app/desktop/e2e/CASES.md",
+    "app/desktop/e2e/cases/history-delete-selection.txtar",
+    "app/desktop/internal/desktopkit/grid_grouped.go",
+    "app/desktop/internal/desktopkit/list_common.go",
+    "app/desktop/internal/desktopkit/list_item.go",
+    "app/desktop/internal/desktopui/acceptance_history_delete_test.go",
+    "app/desktop/internal/desktopui/designspec_test.go",
+    "app/desktop/internal/desktopui/history.go",
+    "app/desktop/internal/desktopui/history_multi_select.go",
+    "app/desktop/internal/desktopui/history_multi_select_test.go",
+    "app/desktop/internal/desktopui/keyboard_bindings.go",
+    "app/desktop/internal/desktopui/view.go",
+    "app/desktop/internal/i18n/locales.json"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "history",
+      "reason": "历史列表与网格的 Shift 范围选择、选中状态以及批量删除和确认交互均有改动；预览宿主支持该工作区，可用合成历史条目呈现多选视觉状态。"
+    }
+  ],
+  "reviewHints": [
+    "检查多选范围的起止边界和选中行反馈，确认列表与网格视图中的表现一致。",
+    "观察批量删除入口、确认提示中的条目数量，以及取消操作是否保留选区。"
+  ],
+  "scenarios": [
+    {
+      "id": "history-multi-select-light",
+      "title": "历史记录范围多选与批量删除（浅色）",
+      "page": "history",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 4.905450991,
+      "mp4": "history-multi-select-light.mp4",
+      "gif": "history-multi-select-light.gif",
+      "screenshots": [
+        {
+          "file": "history-multi-select-light-01-step-1.png",
+          "name": "step-1",
+          "caption": "查看历史列表当前状态与条目层级。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-multi-select-light-02-step-5.png",
+          "name": "step-5",
+          "caption": "查看多选高亮及批量操作入口。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-multi-select-light-03-step-8.png",
+          "name": "step-8",
+          "caption": "截图记录批量删除确认状态与选区反馈。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "screenshot",
+          "caption": "查看历史列表当前状态与条目层级。",
+          "target": "history-multi-select-light-01-step-1.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "选中列表中的第一条历史记录。",
+          "target": "Q4 桌面端发布检查清单",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "准备扩展连续选区。",
+          "status": "warn"
+        },
+        {
+          "action": "click",
+          "caption": "将选区扩展到另一条记录，观察范围多选反馈。",
+          "target": "UniClipboard 设计系统文档",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看多选高亮及批量操作入口。",
+          "target": "history-multi-select-light-02-step-5.png",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "对已选中的连续历史条目触发批量删除，检查是否出现确认提示。",
+          "target": "Delete",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察删除确认提示及其文案、层级和可读性。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录批量删除确认状态与选区反馈。",
+          "target": "history-multi-select-light-03-step-8.png",
+          "status": "ok"
+        }
+      ],
+      "warnings": [
+        "key \"SHIFT\" failed: automation invalid_request: event 0: accelerator: unknown key \"SHIFT\" in \"SHIFT\""
+      ]
+    },
+    {
+      "id": "history-multi-select-dark",
+      "title": "历史记录范围多选与批量删除（深色）",
+      "page": "history",
+      "theme": "dark",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 6.280175187,
+      "mp4": "history-multi-select-dark.mp4",
+      "gif": "history-multi-select-dark.gif",
+      "screenshots": [
+        {
+          "file": "history-multi-select-dark-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录操作前历史列表的深色对比度与层级。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-multi-select-dark-02-step-6.png",
+          "name": "step-6",
+          "caption": "查看多选条目反馈和批量删除入口的深色主题层级。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-multi-select-dark-03-step-8.png",
+          "name": "step-8",
+          "caption": "截图记录当前选区及其对比度和视觉层级。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-multi-select-dark-04-step-10.png",
+          "name": "step-10",
+          "caption": "截图对比多选状态与批量删除入口；当前树中未出现删除控件或确认提示。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察深色主题下历史列表及当前选中状态。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录操作前历史列表的深色对比度与层级。",
+          "target": "history-multi-select-dark-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "选择列表首条记录作为范围锚点。",
+          "target": "Q4 桌面端发布检查清单",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "准备通过 Shift 扩展多选范围。",
+          "status": "warn"
+        },
+        {
+          "action": "click",
+          "caption": "将范围扩展至第三条记录，检查多选反馈及批量操作入口。",
+          "target": "UniClipboard 设计系统文档",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看多选条目反馈和批量删除入口的深色主题层级。",
+          "target": "history-multi-select-dark-02-step-6.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察深色主题下当前多选条目的反馈与批量操作入口。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录当前选区及其对比度和视觉层级。",
+          "target": "history-multi-select-dark-03-step-8.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击已参与范围选择的历史条目，检查选区状态是否保持。",
+          "target": "Q4 桌面端发布检查清单",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图对比多选状态与批量删除入口；当前树中未出现删除控件或确认提示。",
+          "target": "history-multi-select-dark-04-step-10.png",
+          "status": "ok"
+        }
+      ],
+      "warnings": [
+        "key \"Shift\" failed: automation invalid_request: event 0: accelerator: unknown key \"Shift\" in \"Shift\""
+      ]
+    }
+  ]
+}

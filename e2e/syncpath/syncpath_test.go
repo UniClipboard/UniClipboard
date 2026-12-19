@@ -83,7 +83,8 @@ func runPath(t *testing.T, bin, mode, cloudVersion string) {
 	defer func() { _ = os.RemoveAll(root) }()
 	var mu sync.Mutex
 	var decoded [][]byte
-	var paths []map[string]string
+	type series struct{ direction, path string }
+	paths := make(map[series]int64)
 	collector := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(io.LimitReader(r.Body, 8<<20))
 		if r.URL.Path != "/v1/metrics" {
@@ -107,14 +108,15 @@ func runPath(t *testing.T, bin, mode, cloudVersion string) {
 						continue
 					}
 					for _, p := range m.GetSum().GetDataPoints() {
-						if p.GetAsInt() <= 0 && p.GetAsDouble() <= 0 {
+						if p.GetAsInt() <= 0 {
 							continue
 						}
 						attrs := map[string]string{}
 						for _, kv := range p.Attributes {
 							attrs[kv.Key] = kv.Value.GetStringValue()
 						}
-						paths = append(paths, attrs)
+						key := series{attrs["direction"], attrs["path"]}
+						paths[key] = p.GetAsInt()
 					}
 				}
 			}
@@ -136,7 +138,7 @@ func runPath(t *testing.T, bin, mode, cloudVersion string) {
 	var clients []*api.Client
 	var cmds []*exec.Cmd
 	var dones []chan error
-	defer func() {
+	stopServices := sync.OnceFunc(func() {
 		for i, c := range cmds {
 			_ = c.Process.Signal(syscall.SIGTERM)
 			select {
@@ -151,7 +153,8 @@ func runPath(t *testing.T, bin, mode, cloudVersion string) {
 				t.Error("service shutdown timeout")
 			}
 		}
-	}()
+	})
+	defer stopServices()
 	for i := 0; i < 2; i++ {
 		home := filepath.Join(root, fmt.Sprint(i))
 		sock := filepath.Join(root, fmt.Sprintf("s%d", i))
@@ -271,30 +274,31 @@ func runPath(t *testing.T, bin, mode, cloudVersion string) {
 		}
 		return
 	}
-	// Both peers now expose passive status. Exercise one full 10 s sampling
-	// interval with real traffic, then leave the session idle. A last write
-	// older than 30 s must reduce to unknown before the normal 60 s export.
-	active := time.Now()
+	// Keep traffic active through both initial exports. A client can already
+	// have unknown samples at startup, so retain the cumulative baseline.
+	outgoingUnknown := series{"outgoing", "unknown"}
+	var beforeIdle int64
 	for n := 0; ; n++ {
 		submit(n)
-		if time.Since(active) >= 12*time.Second {
+		mu.Lock()
+		active := paths[series{"incoming", mode}] > 0 && paths[series{"outgoing", mode}] > 0
+		beforeIdle = paths[outgoingUnknown]
+		mu.Unlock()
+		if active {
 			break
+		}
+		if ctx.Err() != nil {
+			t.Fatal("missing active path in the first exports")
 		}
 		time.Sleep(2 * time.Second)
 	}
-	// The exporters run independently. Wait for both active directions and
-	// the outgoing unknown series without sending traffic or probing peers.
-	until(t, ctx, func() bool {
-		mu.Lock()
-		defer mu.Unlock()
-		incoming, outgoing, unknown := false, false, false
-		for _, p := range paths {
-			incoming = incoming || p["direction"] == "incoming" && p["path"] == mode
-			outgoing = outgoing || p["direction"] == "outgoing" && p["path"] == mode
-			unknown = unknown || p["direction"] == "outgoing" && p["path"] == "unknown"
-		}
-		return incoming && outgoing && unknown
-	})
+	// Let LastWrite expire (30 s) and span a complete sampling period (10 s)
+	// without business traffic. Only the exported delta proves the idle sample.
+	select {
+	case <-ctx.Done():
+		t.Fatal("fixture deadline during idle observation")
+	case <-time.After(42 * time.Second):
+	}
 	submit(999)
 	// For direct mode, removing the only relay independently proves a later
 	// delivered payload can use the remaining direct UDP path.
@@ -305,17 +309,22 @@ func runPath(t *testing.T, bin, mode, cloudVersion string) {
 		submit(1000)
 		independent = "payload received after the only local DERP server was closed"
 	}
+	// Shutdown flushes both exporters. Inspect all samples before sealing the run.
+	stopServices()
 	mu.Lock()
 	defer mu.Unlock()
+	if paths[outgoingUnknown] <= beforeIdle {
+		t.Errorf("no new outgoing unknown sample after idle: before=%d after=%d", beforeIdle, paths[outgoingUnknown])
+	}
 	known, unknown := 0, 0
-	for _, p := range paths {
-		if p["path"] == mode {
+	for p := range paths {
+		if p.path == mode {
 			known++
 		}
-		if p["path"] == "unknown" {
+		if p.path == "unknown" {
 			unknown++
 		}
-		if mode == "derp" && p["path"] == "direct" {
+		if mode == "derp" && p.path == "direct" {
 			t.Error("direct reported with direct UDP disabled")
 		}
 	}
@@ -349,7 +358,7 @@ func runPath(t *testing.T, bin, mode, cloudVersion string) {
 	}
 	head, _ := exec.Command("git", "rev-parse", "HEAD").Output()
 	write("manifest.json", map[string]any{"source_head": strings.TrimSpace(string(head)), "source_files_sha256": source, "binary_sha256": hex.EncodeToString(hash[:]), "build_tags": []string{"ts_omit_captiveportal", "ts_omit_portmapper"}, "race": true, "tailcat": versions["github.com/tailscale/tailcat"], "tailscale": versions["tailscale.com"], "native_clipboard": "NOT_RUN", "hosted": "NOT_RUN"})
-	write("scenarios.json", map[string]any{"mode": mode, "failed": t.Failed(), "known_series_observations": known, "unknown_series_observations": unknown, "independent_control": independent, "duration_seconds": time.Since(start).Seconds()})
+	write("scenarios.json", map[string]any{"mode": mode, "failed": t.Failed(), "outgoing_unknown_before_idle": beforeIdle, "outgoing_unknown_final": paths[outgoingUnknown], "known_series_observations": known, "unknown_series_observations": unknown, "independent_control": independent, "duration_seconds": time.Since(start).Seconds()})
 	write("network-conditions.json", map[string]any{"derp": "local maintained derpserver with synthetic keys", "stun": "local maintained stuntest", "observer_active_probes": 0, "force_derp": mode == "derp", "direct_control": independent, "client_status": "passive active and idle observations"})
 	var output strings.Builder
 	for _, line := range decoded {

@@ -523,3 +523,16 @@ and supervised physical case 03 remain NOT_RUN. Formal DevLoop Gate 3
 requires a registered issue and an eligible independent verifier. PR
 [#3356](https://github.com/UniClipboard/UniClipboard/pull/3356) has no
 confirmed issue binding. Keep M1 open and defer M2.
+
+### M1 independent review follow-up
+
+The independent runs above passed. Review found four gaps in the checks.
+Keep the original runs as evidence for the original predicates only.
+Use the same E1 runners and fresh directories for the checks below.
+
+| Owner and disposition | Missing observation | Replay and forbidden outcome |
+|---|---|---|
+| Passive paths · EXTEND | One cumulative batch could include an early unknown sample. Shutdown could publish a late direct sample. | Run `make sync-path-e2e`. Require active traffic through the first export, a later increase in outgoing unknown samples and no forced direct sample through shutdown. |
+| CLI transfer · EXTEND | Failed bytes alone do not exclude a second success. | Run `make sync-observability-e2e` and `TestSendFaults`. Reject a successful transfer or receiver clipboard change before the next intentional submission. |
+| CLI directory · EXTEND | The fixture can block a read after the write. | Run the receive race. Reject files already on the held clipboard and require a deferred directory before dismissal. |
+| CLI pairing · EXTEND | The generic online wait can print device details. | Run the metadata case and the failure control. Reject failed list commands and require safe diagnostics on a missing online peer. |

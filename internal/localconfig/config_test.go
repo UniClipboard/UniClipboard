@@ -257,7 +257,11 @@ func TestWatchAppliesSavesAndKeepsLastGood(t *testing.T) {
 		t.Fatal(err)
 	}
 	var calls atomic.Int32
-	m.OnChange = func(_, _ Config, _ error) { calls.Add(1) }
+	var notified atomic.Value
+	m.OnChange = func(_, cur Config, _ error) {
+		calls.Add(1)
+		notified.Store(cur.DeviceName)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go func() { _ = m.Watch(ctx) }()
@@ -294,7 +298,11 @@ func TestWatchAppliesSavesAndKeepsLastGood(t *testing.T) {
 	}
 
 	save(`device_name = "three"`)
-	waitFor("fix applied", func() bool { return m.Current().DeviceName == "three" && m.State().Error == "" })
+	// Current is published before OnChange. Finish counting the previous edit
+	// before taking the baseline for the burst.
+	waitFor("fix applied", func() bool {
+		return notified.Load() == "three" && m.Current().DeviceName == "three" && m.State().Error == ""
+	})
 
 	// Bursts of events are coalesced.
 	before := calls.Load()
@@ -303,7 +311,7 @@ func TestWatchAppliesSavesAndKeepsLastGood(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	waitFor("burst", func() bool { return m.Current().DeviceName == "burst" })
+	waitFor("burst", func() bool { return notified.Load() == "burst" && m.Current().DeviceName == "burst" })
 	time.Sleep(300 * time.Millisecond)
 	if n := calls.Load() - before; n > 2 {
 		t.Errorf("burst of writes caused %d reloads", n)

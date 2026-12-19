@@ -51,6 +51,7 @@ const IOS_SETTINGS_PAGES = new Set<string>([
  * 剪贴板授权图文引导、分享收藏引导与文本编辑 sheet 均作为导航栈兄弟节点由本稳定宿主持有。
  */
 export function SettingsScreen({ initialSection }: { initialSection?: SettingsSubSection } = {}) {
+  const [previousSection, setPreviousSection] = useState(initialSection);
   const [path, setPath] = useState<string[]>(() =>
     initialSection && IOS_SETTINGS_PAGES.has(initialSection) ? [initialSection] : [],
   );
@@ -59,11 +60,12 @@ export function SettingsScreen({ initialSection }: { initialSection?: SettingsSu
   const [fieldEdit, setFieldEdit] = useState<IosSettingFieldEdit | null>(null);
   useHideTabBarOnSubPage(path, 'Preferences');
 
-  useEffect(() => {
+  if (initialSection !== previousSection) {
+    setPreviousSection(initialSection);
     if (initialSection && IOS_SETTINGS_PAGES.has(initialSection)) {
       setPath([initialSection]);
     }
-  }, [initialSection]);
+  }
 
   useEffect(() => {
     const active = path[path.length - 1];

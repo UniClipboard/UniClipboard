@@ -49,7 +49,25 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({
   // 从存储加载主题模式
   useEffect(() => {
     if (demoInitialTheme !== undefined) return;
+    let cancelled = false;
+    async function loadPersistedSettings() {
+      try {
+        const savedMode = await AsyncStorage.getItem(THEME_STORAGE_KEY) ??
+          await AsyncStorage.getItem('@uniclipboard-shell:theme_mode');
+        if (cancelled) return;
+        if (savedMode === 'light' || savedMode === 'dark' || savedMode === 'auto') {
+          setThemeModeState(savedMode);
+        }
+      } catch (error) {
+        console.warn('Failed to load theme settings:', error);
+      } finally {
+        if (!cancelled) setIsThemeReady(true);
+      }
+    }
     void loadPersistedSettings();
+    return () => {
+      cancelled = true;
+    };
   }, [demoInitialTheme]);
 
   // themeMode 变化时通知原生层，让 PlatformColor / DynamicColorIOS / SwiftUI / Compose 联动
@@ -61,20 +79,6 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({
   useEffect(() => {
     setTheme(createTheme(themeMode, systemColorScheme));
   }, [themeMode, systemColorScheme]);
-
-  const loadPersistedSettings = async () => {
-    try {
-      const savedMode = await AsyncStorage.getItem(THEME_STORAGE_KEY) ??
-        await AsyncStorage.getItem('@uniclipboard-shell:theme_mode');
-      if (savedMode && ['light', 'dark', 'auto'].includes(savedMode)) {
-        setThemeModeState(savedMode as ThemeMode);
-      }
-    } catch (error) {
-      console.warn('Failed to load theme settings:', error);
-    } finally {
-      setIsThemeReady(true);
-    }
-  };
 
   const setThemeMode = useCallback(async (mode: ThemeMode) => {
     try {

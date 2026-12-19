@@ -1184,17 +1184,27 @@ func (d *viewState) sourceApplication(k desktopkit.Kit, v entry) {
 type historyDetailVersion struct {
 	entry                         *entry
 	selectedCount                 int
+	multiKey                      string
+	multiFavs                     int
+	lang                          string
 	content                       uint64
 	detailBusy, showDetailLoading bool
 }
 
 func (d *viewState) historyDetailVersion() historyDetailVersion {
 	d.viewRevision().Get()
-	return historyDetailVersion{
-		entry: d.current(), selectedCount: len(d.list.Selection()),
+	ids := d.list.Selection()
+	v := historyDetailVersion{
+		entry: d.current(), selectedCount: len(ids),
+		lang:    d.currentLanguage(),
 		content: d.live.contentSerial, detailBusy: d.live.detailBusy,
 		showDetailLoading: d.live.showDetailLoading(),
 	}
+	if len(ids) > 1 {
+		v.multiKey = strings.Join(ids, "\x00")
+		v.multiFavs = d.multiSelectionFavCount(ids)
+	}
+	return v
 }
 
 func (d *viewState) detail(k desktopkit.Kit) {
@@ -1204,30 +1214,51 @@ func (d *viewState) detail(k desktopkit.Kit) {
 			deliveryOpen := ui.NewSignal(false)
 			ui.DynamicOn(d.historyDetailVersion, func(_ historyDetailVersion) { d.renderDetail(k, progress, deliveryOpen) })
 		})
-		d.detailDock(k)
+		d.detailDock(k, true)
 	})
 }
 
-func (d *viewState) detailDock(k desktopkit.Kit) {
+func (d *viewState) detailDock(k desktopkit.Kit, allowMulti bool) {
 	type dockState struct {
-		id, lastTarget        string
+		mode                  string
+		id, lastTarget, lang  string
+		allPinned             bool
 		pinned, busy, sending bool
 		firstDevice           *device
 		devices               int
 	}
 	ui.DynamicOn(func() dockState {
 		d.viewRevision().Get()
+		ids := d.list.Selection()
+		if len(ids) > 1 {
+			if !allowMulti {
+				return dockState{}
+			}
+			return dockState{
+				mode:      "multi",
+				lang:      d.currentLanguage(),
+				allPinned: d.allFavorited(ids),
+				busy:      d.live.showBusy(),
+			}
+		}
 		v := d.current()
-		if v == nil || len(d.list.Selection()) > 1 {
+		if v == nil {
 			return dockState{}
 		}
-		state := dockState{id: v.id, pinned: v.pinned, busy: d.live.showBusy(), sending: d.live.sendCancel != nil, lastTarget: d.lastSendTarget, devices: len(d.devices)}
+		state := dockState{
+			mode: "single", id: v.id, lang: d.currentLanguage(),
+			pinned: v.pinned, busy: d.live.showBusy(), sending: d.live.sendCancel != nil,
+			lastTarget: d.lastSendTarget, devices: len(d.devices),
+		}
 		if len(d.devices) != 0 {
 			state.firstDevice = &d.devices[0]
 		}
 		return state
 	}, func(state dockState) {
-		if state.id != "" {
+		switch state.mode {
+		case "multi":
+			d.renderMultiSelectActionDock(k, state.allPinned, state.busy)
+		case "single":
 			d.renderDetailActionDock(k, d.current())
 		}
 	})
@@ -1235,7 +1266,7 @@ func (d *viewState) detailDock(k desktopkit.Kit) {
 
 func (d *viewState) renderDetail(k desktopkit.Kit, progress *ui.Animated, deliveryOpen *ui.Signal[bool]) {
 	if ids := d.list.Selection(); len(ids) > 1 {
-		k.ContentUnavailable(desktopkit.ContentUnavailableProps{Icon: desktopkit.IconCopy, Title: fmt.Sprintf(d.tr("已选择 %d 项"), len(ids)), Description: d.tr("通过工具栏置顶或删除所选历史。")}, nil)
+		d.renderMultiSelectionDetail(k, ids)
 		return
 	}
 	v := d.current()
@@ -1459,7 +1490,7 @@ func (d *viewState) gridDetailDrawer(k desktopkit.Kit, _ []entry) {
 			Children(func() {
 				deliveryOpen := ui.NewSignal(false)
 				ui.DynamicOn(d.historyDetailVersion, func(_ historyDetailVersion) { d.gridDetailDrawerContent(k, d.filtered(), deliveryOpen) })
-				d.detailDock(k)
+				d.detailDock(k, false)
 			})
 	})
 }
@@ -1598,7 +1629,7 @@ func (d *viewState) renderHistoryDrawerActions(k desktopkit.Kit, v *entry, itemC
 		delBtn.Style(style.Hover(style.Background(k.Color("text-error-primary").Alpha(.1))))
 		delBtn.Children(func() { k.Icon(desktopkit.IconDelete, 13).Style(style.TextColor(delCol)) })
 		delBtn.OnClick(func() {
-			d.requestDelete([]string{v.id})
+			d.requestEntryDelete(v.id)
 		})
 
 		closeBtn := ui.ButtonBase().Key("drawer-close").Style(style.Width(28), style.Height(28), style.Radius(7), style.Align(style.Center), style.Justify(style.Center)).
@@ -1747,7 +1778,7 @@ func (d *viewState) handleHistoryDockAction(id string, res desktopkit.ActionDock
 	case res.MoreCommand == "tags":
 		d.tagsOpen = true
 	case res.MoreCommand == "delete":
-		d.requestDelete([]string{id})
+		d.requestEntryDelete(id)
 	}
 }
 

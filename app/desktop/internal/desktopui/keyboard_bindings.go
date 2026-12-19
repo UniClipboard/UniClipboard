@@ -246,7 +246,7 @@ func (d *viewState) runKeyboardAction(actionID string) {
 		}
 	case "history:delete-hover":
 		if id := d.list.Hovered(d.layout == "grid"); id != "" {
-			d.requestDelete([]string{id})
+			d.requestEntryDelete(id)
 		}
 	case "history:quicklook":
 		if item := d.current(); item != nil && (item.kind == desktopkit.KindImage || item.image != nil) {

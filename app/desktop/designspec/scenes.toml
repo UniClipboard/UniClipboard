@@ -31,6 +31,20 @@ id = "history:send-picker"
 min_interactive_controls = 3
 
 [[scenes]]
+id = "history:multi-select"
+min_interactive_controls = 5
+
+[[scenes.anchors]]
+id = "clear_selection"
+role = "button"
+name_key = "取消选择"
+
+[[scenes.anchors]]
+id = "batch_delete"
+role = "button"
+name_key = "删除"
+
+[[scenes]]
 id = "devices"
 vertical_scroll = true
 min_interactive_controls = 2

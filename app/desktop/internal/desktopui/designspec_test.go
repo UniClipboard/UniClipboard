@@ -165,6 +165,14 @@ func newDesignSpecDesktopFixture(t *testing.T, sceneID, theme string) *viewState
 			d.openTagEditor()
 		case page == "history" && subTab == "send-picker":
 			d.dockPickerOpen = true
+		case page == "history" && subTab == "multi-select":
+			d.layout = "list"
+			if len(d.entries) >= 3 {
+				ids := []string{d.entries[0].id, d.entries[1].id, d.entries[2].id}
+				d.list.Select(ids...)
+				d.selected = ids[0]
+				d.detailOpen, d.inspector = true, true
+			}
 		case page == "audit" && subTab == "perf":
 			base := time.Date(2026, 12, 8, 17, 0, 0, 0, time.Local)
 			perf, bg := sampleAuditPerfSeededData(base)
@@ -526,7 +534,7 @@ func TestDesignSpecHoverSweep(t *testing.T) {
 			t.Run(sc.ID+"/"+theme, func(t *testing.T) {
 				var history *viewState
 				switch sc.ID {
-				case "history", "history:tag-editor", "history:send-picker":
+				case "history", "history:tag-editor", "history:send-picker", "history:multi-select":
 					history = newDesignSpecDesktopFixture(t, sc.ID, theme)
 				}
 				tt, _ := renderDesignSpecSceneWithDesktop(t, history, sc.ID, theme, "zh-CN", vp, 1)

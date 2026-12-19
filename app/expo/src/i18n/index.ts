@@ -11,6 +11,7 @@
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 
+import { getDemoInitialLanguage } from '@/engine/demoRuntimeLoader';
 import {
   type AppLanguage,
   FALLBACK_LANGUAGE,
@@ -52,7 +53,7 @@ function pruneInactiveLanguages(activeLanguage: AppLanguage): void {
 }
 
 if (!i18n.isInitialized) {
-  const initialLanguage = resolveDeviceLanguage();
+  const initialLanguage = getDemoInitialLanguage() ?? resolveDeviceLanguage();
   void i18n.use(initReactI18next).init({
     resources: {
       [initialLanguage]: loadLanguageNamespaces(initialLanguage),

@@ -137,6 +137,12 @@ export type AndroidUpdateDownloadResult = {
 
 export type DemoRuntimeStage = "main" | "onboarding" | "setup";
 
+export interface DemoIncomingShareSeed {
+  id: string;
+  history_id?: string;
+  text?: string;
+}
+
 export interface DemoRuntimeSeed {
   initialStage?: DemoRuntimeStage;
   self?: { id: string; name: string };
@@ -153,11 +159,18 @@ export interface DemoRuntimeSeed {
   received?: ReceivedContent[];
   operations?: EngineOperation[];
   settings?: EngineSettings;
+  capabilities?: Capabilities;
+  setupSource?: SourceDetectionResult;
+  incomingShares?: DemoIncomingShareSeed[];
+  pairingCode?: PairingCode | null;
+  telemetry?: TelemetryState;
   cloudStatus?: CloudStatusSnapshot;
   cloudUsage?: CloudRelayUsageSnapshot | null;
   backgroundSync?: BackgroundSyncStatus;
   keyboardStatus?: KeyboardExtensionStatus;
   shortcutPreferences?: ShortcutPreferences;
+  /** Optional scene ID registered in demoScenes.json. */
+  sceneId?: string;
   /** Optional raw JSON seed document (same schema as demoSeed.default.json). */
   seedDocument?: Record<string, unknown>;
 }
@@ -367,4 +380,6 @@ export interface UnicEngineRuntime {
   hideAndroidSplashScreen(): void;
 
   resetDemoState?(seed?: DemoRuntimeSeed): void;
+  applyDemoScene?(sceneId: string, overrides?: Record<string, unknown>): boolean;
+  listDemoScenes?(): ReadonlyArray<{ id: string; category: string; description: string }>;
 }

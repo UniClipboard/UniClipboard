@@ -1,0 +1,817 @@
+{
+  "$schema_version": 1,
+  "scenes": [
+    {
+      "id": "lan-approval-new",
+      "category": "approval",
+      "description": "新设备局域网合并审批弹窗（指纹核对 + LAN Direct/跨网络同步方式切换）",
+      "seed": {
+        "stage": "main",
+        "devices": [
+          {
+            "id": "demo-lan-new-mac",
+            "name": "Mark 的 MacBook Pro",
+            "reported_name": "Mark 的 MacBook Pro",
+            "fingerprint": "A72C 09BF 83D1 E564 72A8 F9C0 16BE 4D35",
+            "trust": "pending",
+            "revision": 1,
+            "lan_request_id": "demo-lan-req-new",
+            "lan_request_expires_offset_ms": 120000,
+            "lan_request_sent": false,
+            "updated_offset_ms": -5000,
+            "device_info": {
+              "kind": "computer",
+              "os": "macos"
+            },
+            "bindings": [
+              {
+                "id": "demo-bind-lan-new-tailcat",
+                "instance_id": "builtin.tailcat",
+                "state": "pending",
+                "sync_enabled": true,
+                "revision": 1,
+                "connection": "connecting"
+              },
+              {
+                "id": "demo-bind-lan-new-lan",
+                "instance_id": "engine:lan",
+                "state": "pending",
+                "sync_enabled": true,
+                "revision": 1,
+                "connection": "connecting"
+              }
+            ]
+          },
+          {
+            "id": "demo-device-linux",
+            "name": "ThinkPad Linux",
+            "reported_name": "ThinkPad Linux",
+            "fingerprint": "9F8E 7D6C 5B4A 3928 1726 3544 5362 7180",
+            "trust": "trusted",
+            "revision": 2,
+            "updated_offset_ms": -900000,
+            "device_info": {
+              "kind": "computer",
+              "os": "linux"
+            },
+            "bindings": [
+              {
+                "id": "bind-linux-tailcat",
+                "instance_id": "builtin.tailcat",
+                "state": "authorized",
+                "sync_enabled": true,
+                "revision": 1,
+                "last_active_offset_ms": -300000,
+                "connection": "connected",
+                "relay_route_ready": false
+              }
+            ]
+          },
+          {
+            "id": "demo-device-mac",
+            "name": "MacBook Pro",
+            "reported_name": "MacBook Pro",
+            "fingerprint": "A1B2 C3D4 E5F6 0718 293A 4B5C 6D7E 8F90",
+            "trust": "trusted",
+            "revision": 3,
+            "updated_offset_ms": -120000,
+            "device_info": {
+              "kind": "computer",
+              "os": "macos"
+            },
+            "bindings": [
+              {
+                "id": "bind-mac-tailcat",
+                "instance_id": "builtin.tailcat",
+                "state": "authorized",
+                "sync_enabled": true,
+                "revision": 2,
+                "last_active_offset_ms": -45000,
+                "connection": "connected",
+                "relay_route_ready": true
+              }
+            ]
+          },
+          {
+            "id": "demo-device-ipad",
+            "name": "iPad Pro",
+            "reported_name": "iPad Pro",
+            "fingerprint": "1122 3344 5566 7788 9900 AABB CCDD EEFF",
+            "trust": "trusted",
+            "revision": 4,
+            "updated_offset_ms": -14400000,
+            "device_info": {
+              "kind": "tablet",
+              "os": "ios"
+            },
+            "bindings": [
+              {
+                "id": "bind-ipad-tailcat",
+                "instance_id": "builtin.tailcat",
+                "state": "authorized",
+                "sync_enabled": false,
+                "revision": 3,
+                "last_active_offset_ms": -14400000,
+                "connection": "disconnected",
+                "relay_route_ready": true
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "lan-approval-trusted",
+      "category": "approval",
+      "description": "已信任设备追加局域网直连审批弹窗（无指纹核对 + 保留跨网络权限提示）",
+      "seed": {
+        "stage": "main",
+        "devices": [
+          {
+            "id": "demo-device-mac",
+            "name": "Mark 的 MacBook Pro",
+            "reported_name": "Mark 的 MacBook Pro",
+            "fingerprint": "A1B2 C3D4 E5F6 0718 293A 4B5C 6D7E 8F90",
+            "trust": "trusted",
+            "revision": 4,
+            "lan_request_id": "demo-lan-req-trusted",
+            "lan_request_expires_offset_ms": 120000,
+            "lan_request_sent": false,
+            "updated_offset_ms": -5000,
+            "device_info": {
+              "kind": "computer",
+              "os": "macos"
+            },
+            "bindings": [
+              {
+                "id": "bind-mac-tailcat",
+                "instance_id": "builtin.tailcat",
+                "state": "authorized",
+                "sync_enabled": true,
+                "revision": 2,
+                "last_active_offset_ms": -45000,
+                "connection": "connected",
+                "relay_route_ready": true
+              },
+              {
+                "id": "bind-mac-lan-pending",
+                "instance_id": "engine:lan",
+                "state": "pending",
+                "sync_enabled": true,
+                "revision": 1,
+                "connection": "connecting"
+              }
+            ]
+          },
+          {
+            "id": "demo-device-ipad",
+            "name": "iPad Pro",
+            "reported_name": "iPad Pro",
+            "fingerprint": "1122 3344 5566 7788 9900 AABB CCDD EEFF",
+            "trust": "trusted",
+            "revision": 4,
+            "updated_offset_ms": -14400000,
+            "device_info": {
+              "kind": "tablet",
+              "os": "ios"
+            },
+            "bindings": [
+              {
+                "id": "bind-ipad-tailcat",
+                "instance_id": "builtin.tailcat",
+                "state": "authorized",
+                "sync_enabled": false,
+                "revision": 3,
+                "last_active_offset_ms": -14400000,
+                "connection": "disconnected",
+                "relay_route_ready": true
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "lan-approval-waiting",
+      "category": "approval",
+      "description": "局域网连接等待对方确认弹窗（已提交授权选择 + 取消操作）",
+      "seed": {
+        "stage": "main",
+        "devices": [
+          {
+            "id": "demo-lan-waiting-mac",
+            "name": "Mark 的 MacBook Pro",
+            "reported_name": "Mark 的 MacBook Pro",
+            "fingerprint": "A72C 09BF 83D1 E564 72A8 F9C0 16BE 4D35",
+            "trust": "pending",
+            "revision": 2,
+            "lan_request_id": "demo-lan-req-waiting",
+            "lan_request_expires_offset_ms": 115000,
+            "lan_request_sent": true,
+            "updated_offset_ms": -3000,
+            "device_info": {
+              "kind": "computer",
+              "os": "macos"
+            },
+            "bindings": [
+              {
+                "id": "demo-bind-lan-waiting-tailcat",
+                "instance_id": "builtin.tailcat",
+                "state": "pending",
+                "sync_enabled": true,
+                "revision": 1,
+                "connection": "connecting"
+              },
+              {
+                "id": "demo-bind-lan-waiting-lan",
+                "instance_id": "engine:lan",
+                "state": "pending",
+                "sync_enabled": true,
+                "revision": 1,
+                "connection": "connecting"
+              }
+            ]
+          },
+          {
+            "id": "demo-device-linux",
+            "name": "ThinkPad Linux",
+            "reported_name": "ThinkPad Linux",
+            "fingerprint": "9F8E 7D6C 5B4A 3928 1726 3544 5362 7180",
+            "trust": "trusted",
+            "revision": 2,
+            "updated_offset_ms": -900000,
+            "device_info": {
+              "kind": "computer",
+              "os": "linux"
+            },
+            "bindings": [
+              {
+                "id": "bind-linux-tailcat",
+                "instance_id": "builtin.tailcat",
+                "state": "authorized",
+                "sync_enabled": true,
+                "revision": 1,
+                "last_active_offset_ms": -300000,
+                "connection": "connected",
+                "relay_route_ready": false
+              }
+            ]
+          },
+          {
+            "id": "demo-device-mac",
+            "name": "MacBook Pro",
+            "reported_name": "MacBook Pro",
+            "fingerprint": "A1B2 C3D4 E5F6 0718 293A 4B5C 6D7E 8F90",
+            "trust": "trusted",
+            "revision": 3,
+            "updated_offset_ms": -120000,
+            "device_info": {
+              "kind": "computer",
+              "os": "macos"
+            },
+            "bindings": [
+              {
+                "id": "bind-mac-tailcat",
+                "instance_id": "builtin.tailcat",
+                "state": "authorized",
+                "sync_enabled": true,
+                "revision": 2,
+                "last_active_offset_ms": -45000,
+                "connection": "connected",
+                "relay_route_ready": true
+              }
+            ]
+          },
+          {
+            "id": "demo-device-ipad",
+            "name": "iPad Pro",
+            "reported_name": "iPad Pro",
+            "fingerprint": "1122 3344 5566 7788 9900 AABB CCDD EEFF",
+            "trust": "trusted",
+            "revision": 4,
+            "updated_offset_ms": -14400000,
+            "device_info": {
+              "kind": "tablet",
+              "os": "ios"
+            },
+            "bindings": [
+              {
+                "id": "bind-ipad-tailcat",
+                "instance_id": "builtin.tailcat",
+                "state": "authorized",
+                "sync_enabled": false,
+                "revision": 3,
+                "last_active_offset_ms": -14400000,
+                "connection": "disconnected",
+                "relay_route_ready": true
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "pairing-approval",
+      "category": "approval",
+      "description": "标准配对码新设备指纹核对弹窗（非 LAN 直连请求）",
+      "seed": {
+        "stage": "main",
+        "devices": [
+          {
+            "id": "demo-device-pending",
+            "name": "Studio Mac Mini",
+            "reported_name": "Studio Mac Mini",
+            "fingerprint": "4B8F 12C9 E7A3 5601 D4F8 B2A6 C0E9 1357",
+            "trust": "pending",
+            "revision": 1,
+            "updated_offset_ms": -60000,
+            "device_info": {
+              "kind": "computer",
+              "os": "macos"
+            },
+            "bindings": [
+              {
+                "id": "bind-pending-tailcat",
+                "instance_id": "builtin.tailcat",
+                "state": "pending",
+                "sync_enabled": true,
+                "revision": 1,
+                "connection": "connecting"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "home",
+      "category": "home",
+      "description": "首页剪贴板历史（多类型内容与传输进度，无审批弹窗遮挡）",
+      "seed": {
+        "stage": "main",
+        "ui": {
+          "tab": "Clipboard"
+        },
+        "devices": [
+          {
+            "id": "demo-device-mac",
+            "name": "MacBook Pro",
+            "reported_name": "MacBook Pro",
+            "fingerprint": "A1B2 C3D4 E5F6 0718 293A 4B5C 6D7E 8F90",
+            "trust": "trusted",
+            "revision": 3,
+            "updated_offset_ms": -120000,
+            "device_info": {
+              "kind": "computer",
+              "os": "macos"
+            },
+            "bindings": [
+              {
+                "id": "bind-mac-tailcat",
+                "instance_id": "builtin.tailcat",
+                "state": "authorized",
+                "sync_enabled": true,
+                "revision": 2,
+                "last_active_offset_ms": -45000,
+                "connection": "connected",
+                "relay_route_ready": true
+              }
+            ]
+          },
+          {
+            "id": "demo-device-linux",
+            "name": "ThinkPad Linux",
+            "reported_name": "ThinkPad Linux",
+            "fingerprint": "9F8E 7D6C 5B4A 3928 1726 3544 5362 7180",
+            "trust": "trusted",
+            "revision": 2,
+            "updated_offset_ms": -900000,
+            "device_info": {
+              "kind": "computer",
+              "os": "linux"
+            },
+            "bindings": [
+              {
+                "id": "bind-linux-tailcat",
+                "instance_id": "builtin.tailcat",
+                "state": "authorized",
+                "sync_enabled": true,
+                "revision": 1,
+                "last_active_offset_ms": -300000,
+                "connection": "connected",
+                "relay_route_ready": false
+              }
+            ]
+          },
+          {
+            "id": "demo-device-ipad",
+            "name": "iPad Pro",
+            "reported_name": "iPad Pro",
+            "fingerprint": "1122 3344 5566 7788 9900 AABB CCDD EEFF",
+            "trust": "trusted",
+            "revision": 4,
+            "updated_offset_ms": -14400000,
+            "device_info": {
+              "kind": "tablet",
+              "os": "ios"
+            },
+            "bindings": [
+              {
+                "id": "bind-ipad-tailcat",
+                "instance_id": "builtin.tailcat",
+                "state": "authorized",
+                "sync_enabled": false,
+                "revision": 3,
+                "last_active_offset_ms": -14400000,
+                "connection": "disconnected",
+                "relay_route_ready": true
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "home-empty",
+      "category": "home",
+      "description": "首页空历史态（无剪贴板记录、无传输任务与弹窗）",
+      "seed": {
+        "stage": "main",
+        "ui": {
+          "tab": "Clipboard"
+        },
+        "history": [],
+        "received": [],
+        "operations": [],
+        "devices": [
+          {
+            "id": "demo-device-mac",
+            "name": "MacBook Pro",
+            "reported_name": "MacBook Pro",
+            "fingerprint": "A1B2 C3D4 E5F6 0718 293A 4B5C 6D7E 8F90",
+            "trust": "trusted",
+            "revision": 3,
+            "updated_offset_ms": -120000,
+            "device_info": {
+              "kind": "computer",
+              "os": "macos"
+            },
+            "bindings": [
+              {
+                "id": "bind-mac-tailcat",
+                "instance_id": "builtin.tailcat",
+                "state": "authorized",
+                "sync_enabled": true,
+                "revision": 2,
+                "last_active_offset_ms": -45000,
+                "connection": "connected",
+                "relay_route_ready": true
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "devices",
+      "category": "devices",
+      "description": "设备列表页（在线/离线/暂停/推荐设备，无弹窗遮挡）",
+      "seed": {
+        "stage": "main",
+        "ui": {
+          "tab": "Devices"
+        },
+        "devices": [
+          {
+            "id": "demo-device-mac",
+            "name": "MacBook Pro",
+            "reported_name": "MacBook Pro",
+            "fingerprint": "A1B2 C3D4 E5F6 0718 293A 4B5C 6D7E 8F90",
+            "trust": "trusted",
+            "revision": 3,
+            "updated_offset_ms": -120000,
+            "device_info": {
+              "kind": "computer",
+              "os": "macos"
+            },
+            "bindings": [
+              {
+                "id": "bind-mac-tailcat",
+                "instance_id": "builtin.tailcat",
+                "state": "authorized",
+                "sync_enabled": true,
+                "revision": 2,
+                "last_active_offset_ms": -45000,
+                "connection": "connected",
+                "relay_route_ready": true
+              }
+            ]
+          },
+          {
+            "id": "demo-device-linux",
+            "name": "ThinkPad Linux",
+            "reported_name": "ThinkPad Linux",
+            "fingerprint": "9F8E 7D6C 5B4A 3928 1726 3544 5362 7180",
+            "trust": "trusted",
+            "revision": 2,
+            "updated_offset_ms": -900000,
+            "device_info": {
+              "kind": "computer",
+              "os": "linux"
+            },
+            "bindings": [
+              {
+                "id": "bind-linux-tailcat",
+                "instance_id": "builtin.tailcat",
+                "state": "authorized",
+                "sync_enabled": true,
+                "revision": 1,
+                "last_active_offset_ms": -300000,
+                "connection": "connected",
+                "relay_route_ready": false
+              }
+            ]
+          },
+          {
+            "id": "demo-device-ipad",
+            "name": "iPad Pro",
+            "reported_name": "iPad Pro",
+            "fingerprint": "1122 3344 5566 7788 9900 AABB CCDD EEFF",
+            "trust": "trusted",
+            "revision": 4,
+            "updated_offset_ms": -14400000,
+            "device_info": {
+              "kind": "tablet",
+              "os": "ios"
+            },
+            "bindings": [
+              {
+                "id": "bind-ipad-tailcat",
+                "instance_id": "builtin.tailcat",
+                "state": "authorized",
+                "sync_enabled": false,
+                "revision": 3,
+                "last_active_offset_ms": -14400000,
+                "connection": "disconnected",
+                "relay_route_ready": true
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "devices-empty",
+      "category": "devices",
+      "description": "设备列表空态（尚未配对任何设备）",
+      "seed": {
+        "stage": "main",
+        "ui": {
+          "tab": "Devices"
+        },
+        "devices": [],
+        "candidates": []
+      }
+    },
+    {
+      "id": "devices-pending",
+      "category": "devices",
+      "description": "设备列表待核对横幅态（自动弹窗预设为稍后处理，展示列表与徽章）",
+      "seed": {
+        "stage": "main",
+        "ui": {
+          "tab": "Devices",
+          "dismissed_approval_device_ids": [
+            "demo-device-pending"
+          ]
+        }
+      }
+    },
+    {
+      "id": "settings",
+      "category": "settings",
+      "description": "设置主页（已登录云账号、同步开关与各模块摘要）",
+      "seed": {
+        "stage": "main",
+        "ui": {
+          "tab": "Preferences"
+        },
+        "devices": [
+          {
+            "id": "demo-device-mac",
+            "name": "MacBook Pro",
+            "reported_name": "MacBook Pro",
+            "fingerprint": "A1B2 C3D4 E5F6 0718 293A 4B5C 6D7E 8F90",
+            "trust": "trusted",
+            "revision": 3,
+            "updated_offset_ms": -120000,
+            "device_info": {
+              "kind": "computer",
+              "os": "macos"
+            },
+            "bindings": [
+              {
+                "id": "bind-mac-tailcat",
+                "instance_id": "builtin.tailcat",
+                "state": "authorized",
+                "sync_enabled": true,
+                "revision": 2,
+                "last_active_offset_ms": -45000,
+                "connection": "connected",
+                "relay_route_ready": true
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "settings-permissions",
+      "category": "settings",
+      "description": "剪贴板访问权限受限态（权限需授权提示与能力状态展示）",
+      "seed": {
+        "stage": "main",
+        "ui": {
+          "tab": "Preferences",
+          "settings_section": "clipboard"
+        },
+        "devices": [],
+        "capabilities": {
+          "host": {
+            "observe": "permission_required",
+            "apply": "available"
+          },
+          "effective": {
+            "observe": "permission_required",
+            "apply": "available"
+          },
+          "restrictions": [
+            "permission_required"
+          ]
+        },
+        "background_sync": {
+          "enabled": false,
+          "running": false,
+          "ignoring_battery_optimizations": false,
+          "notification_permission_granted": false,
+          "clipboard_access_method": "shizuku",
+          "authorization": {
+            "status": "unauthorized",
+            "monitoring_status": "setup-required"
+          }
+        },
+        "keyboard": {
+          "added": true,
+          "has_full_access_seen": false,
+          "sound_enabled": true,
+          "haptic_enabled": true,
+          "auto_sync_enabled": false
+        }
+      }
+    },
+    {
+      "id": "settings-storage",
+      "category": "settings",
+      "description": "存储与缓存设置页（容量上限与离线迁移入口）",
+      "seed": {
+        "stage": "main",
+        "ui": {
+          "tab": "Preferences",
+          "settings_section": "storage"
+        },
+        "devices": []
+      }
+    },
+    {
+      "id": "settings-account",
+      "category": "settings",
+      "description": "云账号与危险操作页（已登录状态与配额展示）",
+      "seed": {
+        "stage": "main",
+        "ui": {
+          "tab": "Preferences",
+          "settings_section": "account"
+        },
+        "devices": []
+      }
+    },
+    {
+      "id": "send-sheet",
+      "category": "sheet",
+      "description": "发送到设备弹窗（通过 incoming_shares 声明式拉起 SendSheetHost）",
+      "seed": {
+        "stage": "main",
+        "ui": {
+          "tab": "Clipboard"
+        },
+        "devices": [
+          {
+            "id": "demo-device-mac",
+            "name": "MacBook Pro",
+            "reported_name": "MacBook Pro",
+            "fingerprint": "A1B2 C3D4 E5F6 0718 293A 4B5C 6D7E 8F90",
+            "trust": "trusted",
+            "revision": 3,
+            "updated_offset_ms": -120000,
+            "device_info": {
+              "kind": "computer",
+              "os": "macos"
+            },
+            "bindings": [
+              {
+                "id": "bind-mac-tailcat",
+                "instance_id": "builtin.tailcat",
+                "state": "authorized",
+                "sync_enabled": true,
+                "revision": 2,
+                "last_active_offset_ms": -45000,
+                "connection": "connected",
+                "relay_route_ready": true
+              }
+            ]
+          },
+          {
+            "id": "demo-device-linux",
+            "name": "ThinkPad Linux",
+            "reported_name": "ThinkPad Linux",
+            "fingerprint": "9F8E 7D6C 5B4A 3928 1726 3544 5362 7180",
+            "trust": "trusted",
+            "revision": 2,
+            "updated_offset_ms": -900000,
+            "device_info": {
+              "kind": "computer",
+              "os": "linux"
+            },
+            "bindings": [
+              {
+                "id": "bind-linux-tailcat",
+                "instance_id": "builtin.tailcat",
+                "state": "authorized",
+                "sync_enabled": true,
+                "revision": 1,
+                "last_active_offset_ms": -300000,
+                "connection": "connected",
+                "relay_route_ready": false
+              }
+            ]
+          },
+          {
+            "id": "demo-device-ipad",
+            "name": "iPad Pro",
+            "reported_name": "iPad Pro",
+            "fingerprint": "1122 3344 5566 7788 9900 AABB CCDD EEFF",
+            "trust": "trusted",
+            "revision": 4,
+            "updated_offset_ms": -14400000,
+            "device_info": {
+              "kind": "tablet",
+              "os": "ios"
+            },
+            "bindings": [
+              {
+                "id": "bind-ipad-tailcat",
+                "instance_id": "builtin.tailcat",
+                "state": "authorized",
+                "sync_enabled": false,
+                "revision": 3,
+                "last_active_offset_ms": -14400000,
+                "connection": "disconnected",
+                "relay_route_ready": true
+              }
+            ]
+          }
+        ],
+        "incoming_shares": [
+          {
+            "id": "demo-share-1",
+            "history_id": "demo-1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "onboarding",
+      "category": "setup",
+      "description": "首次启动引导页（OnboardingScreen）",
+      "seed": {
+        "stage": "onboarding",
+        "devices": []
+      }
+    },
+    {
+      "id": "setup-migration",
+      "category": "setup",
+      "description": "旧版本历史离线迁移引导页（检测到可迁移 v1 数据源）",
+      "seed": {
+        "stage": "setup",
+        "devices": [],
+        "setup_source": {
+          "status": "found",
+          "source": "/demo/legacy-vault",
+          "source_kind": "v1_vault",
+          "requires_unlock": false
+        }
+      }
+    }
+  ]
+}

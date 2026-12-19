@@ -247,7 +247,7 @@ export function MainScreen() {
           {({ route }) => <DevicesScreen {...route.params} />}
         </Tab.Screen>
         <Tab.Screen name="Preferences" options={{ title: t('nav.settings') }}>
-          {() => <SettingsScreen />}
+          {({ route }) => <SettingsScreen initialSection={route.params?.section} />}
         </Tab.Screen>
       </Tab.Navigator>
     </IosFloatingBarContext.Provider>

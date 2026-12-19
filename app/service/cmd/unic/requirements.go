@@ -257,6 +257,7 @@ var helpGroups = []helpGroup{
 		Items: []helpItem{
 			{"pair", "Pair another device interactively (code, QR, ticket, or pending)"},
 			{"device", "Pair, approve, and manage devices"},
+			{"cloud", "Sign in, check account status, or sign out of Unic Cloud"},
 			{"config", "View and update settings"},
 			{"plugin", "Install and manage plugins"},
 			{"migrate", "Import Unic v1 history"},

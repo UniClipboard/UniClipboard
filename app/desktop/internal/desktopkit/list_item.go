@@ -139,16 +139,24 @@ func (k Kit) runList(st *ListState, r listRun) ui.Element {
 	st.observeList(e, list.ScrollTo, list.ScrollBy, list.Visible, r.onEvent, func() {
 		st.visible(len(rows), r.loaded, r.abs)
 	})
+	// mygo keeps its Shift pivot on the mounted list. Use native range
+	// selection once a gesture has established that pivot on this mount.
+	var mountedAnchor string
 	e.OnChange(func() {
 		st.begin()
 		key := st.cursor.Peek()
 		st.cur = st.selectionRow([]string{key})
-		if !r.multi {
-			if st.cur >= 0 {
-				st.sel.Replace(key)
-			} else {
-				st.sel.Clear()
+		switch {
+		case r.multi && r.header != nil && ui.Current().Modifiers() == ui.Shift:
+			if mountedAnchor != st.rangeAnchor {
+				st.selectRange(st.cur)
 			}
+		case r.multi && r.header != nil:
+			mountedAnchor, st.rangeAnchor = key, key
+		case !r.multi && st.cur >= 0:
+			st.sel.Replace(key)
+		case !r.multi:
+			st.sel.Clear()
 		}
 		if r.header != nil || r.loaded[1] > r.loaded[0] {
 			st.scrubPlaceholders(r.loaded[0], r.loaded[1])

@@ -1525,13 +1525,6 @@
     "ru": "Измените запрос или сбросьте фильтры.",
     "de": "Ändere den Suchbegriff oder lösche die Filter."
   },
-  "通过工具栏置顶或删除所选历史。": {
-    "en": "Use the toolbar to pin or delete selected entries.",
-    "ja": "ツールバーから選択した履歴を固定または削除できます。",
-    "pt-BR": "Use a barra de ferramentas para fixar ou excluir itens selecionados.",
-    "ru": "На панели инструментов можно закрепить или удалить запись.",
-    "de": "Verwende die Symbolleiste, um ausgewählte Einträge anzuheften oder zu löschen."
-  },
   "%d 条": {
     "en": "%d entries",
     "ja": "%d 件",
@@ -20207,5 +20200,47 @@
     "pt-BR": "Primeiro, compare as impressões digitais nos dois dispositivos.",
     "ru": "Сначала сравните отпечатки на обоих устройствах.",
     "de": "Vergleichen Sie zuerst die Fingerabdrücke auf beiden Geräten."
+  },
+  "已选项目": {
+    "en": "Selected items",
+    "ja": "選択中の項目",
+    "pt-BR": "Itens selecionados",
+    "ru": "Выбранные элементы",
+    "de": "Ausgewählte Einträge"
+  },
+  "移出选择": {
+    "en": "Deselect",
+    "ja": "選択から外す",
+    "pt-BR": "Remover da seleção",
+    "ru": "Убрать из выбора",
+    "de": "Aus Auswahl entfernen"
+  },
+  "移出选择：%s": {
+    "en": "Deselect %s",
+    "ja": "選択から外す: %s",
+    "pt-BR": "Remover da seleção: %s",
+    "ru": "Убрать из выбора: %s",
+    "de": "Aus Auswahl entfernen: %s"
+  },
+  "%d 种类型": {
+    "en": "%d types",
+    "ja": "%d 種類",
+    "pt-BR": "%d tipos",
+    "ru": "Типов: %d",
+    "de": "%d Typen"
+  },
+  "还有 %d 项已选中": {
+    "en": "%d more selected",
+    "ja": "ほか %d 件選択中",
+    "pt-BR": "Mais %d selecionados",
+    "ru": "И ещё %d",
+    "de": "%d weitere ausgewählt"
+  },
+  "批量操作": {
+    "en": "Batch actions",
+    "ja": "一括操作",
+    "pt-BR": "Ações em lote",
+    "ru": "Пакетные действия",
+    "de": "Stapelaktionen"
   }
 }

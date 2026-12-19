@@ -89,6 +89,15 @@ The independent GUI process uses the production `desktopui` renderer with live s
 The desktop renderer uses mygo's retained view model. Native events and completed
 service requests publish state on the window thread. Query and detail
 updates keep history selection and scroll position in the collection model.
+The History list and grid retain the Shift range anchor by entry ID across
+content refreshes. In list mode, selecting multiple entries opens a batch
+selection inspector with kind/size/favorite facts, a removable selected-items
+card, a clear-selection header control, and a floating bottom batch action
+dock (favorite/unfavorite and delete). The selection delete action and Delete
+key confirm the current selection. The grid drawer, context menu and hover
+shortcut (D) target the whole selection when invoked on a selected entry. An
+unselected target remains a single-entry action. Cancellation leaves the
+entries intact.
 Only a measured viewport advances the thumbnail and paging windows.
 Startup, recovery, and delayed loading indicators use deadlines.
 The workspace border draws the two straight edges as rectangles and rasterizes

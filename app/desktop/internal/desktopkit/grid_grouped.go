@@ -12,11 +12,10 @@ import (
 
 // gridSel 是 GroupedGrid 的专有状态（嵌在 ListState 里）。
 type gridSel struct {
-	cols   int
-	anchor int      // Shift 扩选的起点（条目序号）
-	rowOf  []int    // 条目序号 -> 可视行号
-	hover  string   // 本帧被指针悬停的卡片（右键菜单作用对象）
-	ids    []string // 条目序号 -> id
+	cols  int
+	rowOf []int    // 条目序号 -> 可视行号
+	hover string   // 本帧被指针悬停的卡片（右键菜单作用对象）
+	ids   []string // 条目序号 -> id
 }
 
 // GridTag is a compact colored tag pill rendered in a grid card footer.
@@ -466,13 +465,13 @@ func handleGridCardPointer(card ui.Element, st *ListState, i int, it GridItem, e
 	st.begin()
 	switch {
 	case ev.Mods&ui.Shift != 0:
-		st.gridRange(st.grid.anchor, i)
+		st.selectRange(i)
 	case ev.Mods&ui.Cmd != 0 || ev.Mods&ui.Ctrl != 0:
 		st.sel.Toggle(it.ID)
-		st.grid.anchor = i
+		st.rangeAnchor = it.ID
 	default:
 		st.sel.Replace(it.ID)
-		st.grid.anchor = i
+		st.rangeAnchor = it.ID
 	}
 	st.cur = i
 	st.clicked, st.clickedB = it.ID, true
@@ -1236,18 +1235,6 @@ func (k Kit) codeBgToken() string {
 
 func (k Kit) codeInk() style.Color { return k.Color("text-white") }
 
-// gridRange 把选区设为 anchor..to（含）。
-func (s *ListState) gridRange(from, to int) {
-	if from < 0 || from >= len(s.grid.ids) {
-		from = to
-	}
-	lo, hi := min(from, to), max(from, to)
-	s.sel.Clear()
-	for j := lo; j <= hi && j < len(s.grid.ids); j++ {
-		s.sel.Add(s.grid.ids[j])
-	}
-}
-
 // gridKeys 处理二维方向键、Home/End、全选、Enter、删除。
 func (k Kit) gridKeys(e ui.Element, st *ListState, p GroupedGridProps, cols int) {
 	e.OnKey(func(ev ui.KeyEvent) bool {
@@ -1294,10 +1281,10 @@ func (k Kit) gridKeys(e ui.Element, st *ListState, p GroupedGridProps, cols int)
 		st.begin()
 		to = min(max(to, 0), n-1)
 		if ev.Mods == ui.Shift {
-			st.gridRange(st.grid.anchor, to)
+			st.selectRange(to)
 		} else {
 			st.sel.Replace(st.grid.ids[to])
-			st.grid.anchor = to
+			st.rangeAnchor = st.grid.ids[to]
 		}
 		st.cur = to
 		st.scrollRow(st.grid.rowOf[to], 0)

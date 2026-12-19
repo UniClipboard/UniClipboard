@@ -27,7 +27,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
 EXPO_E2E = HERE.parent
 sys.path.insert(0, str(ROOT / "e2e"))
-from mobile import driver
+from mobile import driver, lab
+from mobile.lab import checked, start, until
 
 APP = driver.APP_IDS["ios"]
 FIXTURE = "app.uniclipboard.e2e.clipboard"
@@ -45,47 +46,6 @@ ALL_CASES = (
     "TX-09",
 )
 FILE_CASES = {"TX-03", "TX-04", "TX-07", "TX-08", "TX-09"}
-
-def checked(*args, env=None, input=None, timeout=60):
-    return subprocess.run(
-        args,
-        cwd=ROOT,
-        env=env,
-        input=input,
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-        check=True,
-    ).stdout.strip()
-
-
-def until(description, predicate, timeout=90, interval=0.6):
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        if value := predicate():
-            return value
-        time.sleep(interval)
-    raise RuntimeError(f"Timed out waiting for {description}")
-
-
-def start(cleanup, output, program, args=(), env=None):
-    stream = cleanup.enter_context((output / (program.name + ".log")).open("a"))
-    process = subprocess.Popen(
-        [program, *args], cwd=ROOT, env=env, stdout=stream, stderr=stream
-    )
-
-    def stop():
-        if process.poll() is None:
-            process.terminate()
-            try:
-                process.wait(timeout=8)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait(timeout=5)
-
-    cleanup.callback(stop)
-    return process
-
 
 def write_synthetic_file(directory: Path, name: str, size_mb: int) -> Path:
     """Create a synthetic payload so transfer progress is observable."""
@@ -210,22 +170,8 @@ def run(options, receipt):
         inbox.mkdir(mode=0o700)
         payloads.mkdir(mode=0o700)
 
-        derp_ready = options.output / "derp-ready.json"
-        start(cleanup, options.output, options.derp_bin, ("--ready", str(derp_ready)))
-        until("local DERP", derp_ready.exists, timeout=10)
-        derp = json.loads(derp_ready.read_text())
-        denv = {
-            **os.environ,
-            "UNIC_HOME": str(home),
-            "UNIC_SOCK": str(home / "unic.sock"),
-            "UNIC_DEVICE_NAME": DEVICE_NAME,
-            "UNIC_TAILCAT_DERP_MAP_URL": derp["map_url"],
-            "UNIC_NO_TRAY": "1",
-            "TMPDIR": "/private/tmp",
-        }
-        denv.pop("UNIC_PROFILE", None)
-        denv.pop("UNIC_MOCK_CLIPBOARD_DIR", None)
-        denv.pop("UNIC_E2E_NAMED_PASTEBOARD", None)
+        derp = lab.start_derp(cleanup, options, interval=0.6)
+        denv = lab.desktop_env(home, derp) | {"UNIC_DEVICE_NAME": DEVICE_NAME, "UNIC_NO_TRAY": "1"}
         if round_trips:
             # The optional session overlay paces reads. Keep the iOS send active longer.
             denv["UNIC_IOS_LATENCY_BODY_KIB_S"] = str(options.file_mb * 1024 // 26)
@@ -565,11 +511,15 @@ def main():
         "suite": "ios-transfer-ux",
         "platform": "ios",
         "device": options.device,
-        "commit": checked("git", "rev-parse", "HEAD"),
+        **lab.source_identity(),
         "cases": {case: {"status": "NOT_RUN"} for case in ALL_CASES},
     }
     try:
         receipt["e2e"] = driver.mobile_version()
+        receipt["artifacts"] = {
+            str(artifact): driver.sha256_tree(artifact)
+            for artifact in (options.app, options.fixture, options.derp_bin, options.bin_dir / "unic", options.bin_dir / "unicd")
+        }
         run(options, receipt)
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
         receipt["failure"] = f"{Path(error.cmd[0]).name} failed ({type(error).__name__})"

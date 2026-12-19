@@ -4,6 +4,7 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
+from functools import partial
 import json
 import os
 from pathlib import Path
@@ -23,25 +24,14 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
 EXPO_E2E = HERE.parent
 sys.path.insert(0, str(ROOT / "e2e"))
-from mobile import driver
+from mobile import driver, lab
+from mobile.lab import start
 
 FIXTURE = "app.uniclipboard.e2e.clipboard"
 DEVICE_NAME = "Unic 0046 Desktop"
 
-def checked(*args, env=None, input=None, timeout=40):
-    return subprocess.run(
-        args, cwd=ROOT, env=env, input=input, capture_output=True, text=True,
-        timeout=timeout, check=True,
-    ).stdout.strip()
-
-
-def until(description, predicate, timeout=90):
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        if value := predicate():
-            return value
-        time.sleep(0.65)
-    raise RuntimeError(f"Timed out waiting for {description}")
+checked = partial(lab.checked, timeout=40)
+until = partial(lab.until, interval=0.65)
 
 
 def free_port():
@@ -54,23 +44,6 @@ def listening(port):
     with socket.socket() as sock:
         sock.settimeout(0.5)
         return sock.connect_ex(("127.0.0.1", port)) == 0
-
-
-def start(cleanup, output, program, args=(), env=None):
-    stream = cleanup.enter_context((output / (program.name + ".log")).open("a"))
-    process = subprocess.Popen([program, *args], cwd=ROOT, env=env, stdout=stream, stderr=stream)
-
-    def stop():
-        if process.poll() is None:
-            process.terminate()
-            try:
-                process.wait(timeout=8)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait(timeout=5)
-
-    cleanup.callback(stop)
-    return process
 
 
 class Mobile:
@@ -226,10 +199,7 @@ def run_case(mobile, signals, case, row, acknowledgements, **inputs):
 def run(options, receipt):
     with ExitStack() as cleanup:
         private = Path(cleanup.enter_context(tempfile.TemporaryDirectory(prefix="uc46-", dir="/private/tmp")))
-        derp_ready = options.output / "derp-ready.json"
-        start(cleanup, options.output, options.derp_bin, ("--ready", str(derp_ready)))
-        until("local DERP", derp_ready.exists, timeout=10)
-        derp = json.loads(derp_ready.read_text())
+        derp = lab.start_derp(cleanup, options, interval=0.65)
         relay_port = free_port()
         upstream_port = free_port()
         while upstream_port == relay_port:
@@ -249,14 +219,7 @@ def run(options, receipt):
             with urlopen(relay_url + "/fixture/status", timeout=10) as response:
                 return json.load(response)["acknowledgements"]
 
-        env = os.environ | {
-            "UNIC_HOME": str(private), "UNIC_SOCK": str(private / "unic.sock"),
-            "UNIC_TAILCAT_DERP_MAP_URL": derp["map_url"], "UNIC_RELAY_URL": relay_url,
-            "UNIC_RELAY_ACCESS_KEY": "", "TMPDIR": "/private/tmp",
-        }
-        env.pop("UNIC_PROFILE", None)
-        env.pop("UNIC_MOCK_CLIPBOARD_DIR", None)
-        env.pop("UNIC_E2E_NAMED_PASTEBOARD", None)
+        env = lab.desktop_env(private, derp) | {"UNIC_RELAY_URL": relay_url, "UNIC_RELAY_ACCESS_KEY": ""}
         board_name = None
         if options.desktop_clipboard:
             build_info = checked("go", "version", "-m", options.bin_dir / "unicd")
@@ -429,8 +392,7 @@ def main():
     receipt = {
         "platform": options.platform,
         "device": options.device,
-        "commit": checked("git", "rev-parse", "HEAD"),
-        "tracked_diff_sha256_at_test": driver.sha256_bytes(subprocess.check_output(["git", "diff", "--binary", "HEAD"], cwd=ROOT)),
+        **lab.source_identity(),
         "artifacts": {},
         "cases": {f"E2E-0{i}": {"status": "NOT_RUN"} for i in range(1, 5)},
     }

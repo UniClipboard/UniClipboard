@@ -3,6 +3,7 @@ paths:
   - e2e/make-pipelines.sh
   - e2e/mobile-to-desktop/run.py
   - e2e/mobile/driver.py
+  - e2e/mobile/lab.py
   - tools/directorye2e/run.py
   - e2e/samples
   - .agents/skills/unic-e2e
@@ -60,6 +61,11 @@ It validates virtual devices and checks Flow receipts against the requested
 device, platform and Flow path. Pairing compares the complete fingerprint,
 waits for native confirmation and rechecks the pending request before the
 suite approves it. Each suite still decides when its peer is ready.
+
+The [mobile lab](../../e2e/mobile/lab.py) binds selected virtual devices to
+their builds. Conflict and Transfer UX share local DERP readiness and
+private desktop profiles. Their own runners set relay and pacing overrides.
+The Windows bridge has a separate DERP address and shutdown checks.
 
 For the Paint sample, the lab supplies a disposable simulator and VM. The
 [cross-app runner](../../e2e/mobile-to-desktop/run.py) coordinates the mobile

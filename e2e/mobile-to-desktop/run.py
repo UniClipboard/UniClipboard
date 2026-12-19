@@ -26,9 +26,10 @@ import zlib
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 sys.path.insert(0, str(REPO / "e2e"))
+from mobile.lab import MobileTarget
 from mobile.driver import (
     APP_IDS, capture, mobile_version, pair_mobile, run_flow, sha256_bytes, sha256_file,
-    sha256_tree, uninstall_shell, verify_artifact, verify_virtual_device,
+    sha256_tree, uninstall_shell, verify_virtual_device,
 )
 
 
@@ -377,8 +378,7 @@ def paste_in_safari(device, case_dir):
     return decode_png_rgba(result.read_bytes())
 
 
-def windows_to_safari(args, guest, work_dir, stage, case_dir, row):
-    device = args.ios_device
+def windows_to_safari(args, device, guest, work_dir, stage, case_dir, row):
     row["stage"] = "preflight"
     containers = Path.home() / "Library/Developer/CoreSimulator/Devices" / device / "data/Containers"
     databases = list(containers.rglob("unic.db"))
@@ -495,16 +495,13 @@ def main():
     out_dir = Path(args.output).resolve()
     if out_dir.exists():
         sys.exit(f"error: output directory already exists: {out_dir}")
-    artifacts = {}
-    artifact_hashes = {}
+    targets = {}
     for pair in selected_pairs:
         path = args.ios_app if pair == "ios" else args.android_app
         if not path:
             ap.error(f"--{pair}-app is required for the {pair} pair")
         try:
-            artifacts[pair] = Path(path).resolve(strict=True)
-            verify_artifact(pair, artifacts[pair])
-            artifact_hashes[pair] = sha256_tree(artifacts[pair])
+            targets[pair] = MobileTarget.bind(pair, devices[pair], path)
         except (OSError, ValueError, plistlib.InvalidFileException, subprocess.SubprocessError):
             ap.error(f"--{pair}-app must be a readable {APP_IDS[pair]} build with a verified application ID")
     for pair in selected_pairs:
@@ -566,6 +563,7 @@ def main():
             "tracked_diff_sha256": diff_hash,
             "go": capture(["go", "version"]),
             "e2e": mobile_version(),
+            "driver_sha256": sha256_file(REPO / "e2e/mobile/driver.py"),
         }
 
         build_log = private_root / "build.log"
@@ -603,8 +601,8 @@ def main():
             "unic_desktop_exe_sha256": sha256_file(stage_dir / "unic-desktop.exe"),
             "unicd_exe_sha256": sha256_file(stage_dir / "unicd.exe"),
             "unic_exe_sha256": sha256_file(stage_dir / "unic.exe"),
-            "ios_app_sha256": artifact_hashes.get("ios", ""),
-            "android_app_sha256": artifact_hashes.get("android", ""),
+            "ios_app_sha256": targets["ios"].digest if "ios" in targets else "",
+            "android_app_sha256": targets["android"].digest if "android" in targets else "",
         }
 
         # 2. Start controller-owned local DERP server on host bridge IP.
@@ -688,11 +686,9 @@ def main():
             ticket = start_res["ticket"]
 
             # Install and launch mobile app with local DERP override.
-            device_id = devices[pair]
-            artifact = artifacts[pair]
-            verify_artifact(pair, artifact)
-            if sha256_tree(artifact) != manifest["artifacts"][f"{pair}_app_sha256"]:
-                raise RuntimeError(f"{pair}: mobile build changed after preflight")
+            target = targets[pair]
+            target.verify_build()
+            device_id, artifact = target.device, target.app
             uninstall_shell(pair, device_id)
             if pair == "ios":
                 subprocess.run(["xcrun", "simctl", "install", device_id, str(artifact)], check=True)
@@ -768,6 +764,7 @@ def main():
                 case_dir.mkdir(parents=True, exist_ok=True)
                 row = {
                     "case_id": case_id,
+                    "roles": target.roles(safari=args.safari_formats, paint=fixture),
                     "pair": pair,
                     "kind": case_kind,
                     "status": "failed",
@@ -779,7 +776,7 @@ def main():
                         # Safari took the foreground in the preceding case.
                         # iOS can suspend the receiver while the browser is active.
                         launch_shell()
-                        windows_to_safari(args, guest_script_unc, guest_work_dir, stage_dir, case_dir, row)
+                        windows_to_safari(args, device_id, guest_script_unc, guest_work_dir, stage_dir, case_dir, row)
                         manifest["cases"].append(row)
                         continue
                     before = prl_exec_json(
@@ -826,7 +823,7 @@ def main():
                         t0 = time.monotonic()
                         if pair == "ios":
                             subprocess.run(
-                                ["xcrun", "simctl", "pbcopy", args.ios_device],
+                                ["xcrun", "simctl", "pbcopy", device_id],
                                 input=raw_bytes,
                                 check=True,
                             )
@@ -844,7 +841,7 @@ def main():
                                 f"-n {APP_IDS[pair]}/.MainActivity"
                             )
                             share = subprocess.run(
-                                ["adb", "-s", args.android_device, "shell", shell_cmd],
+                                ["adb", "-s", device_id, "shell", shell_cmd],
                                 capture_output=True,
                             )
                             if share.returncode:
@@ -870,7 +867,7 @@ def main():
                         row["fixture_dims"] = expected_dims
                         t0 = time.monotonic()
                         if pair == "ios":
-                            subprocess.run(["xcrun", "simctl", "addmedia", args.ios_device, str(fixture_png)], check=True)
+                            subprocess.run(["xcrun", "simctl", "addmedia", device_id, str(fixture_png)], check=True)
                             run_flow(
                                 pair,
                                 device_id,
@@ -899,13 +896,13 @@ def main():
                             file_name = f"unic-{run_id}-{case_id}.png"
                             remote_png = f"/sdcard/Download/{file_name}"
                             media_uri = "content://media/external/images/media"
-                            subprocess.run(["adb", "-s", args.android_device, "push", str(fixture_png), remote_png], check=True)
+                            subprocess.run(["adb", "-s", device_id, "push", str(fixture_png), remote_png], check=True)
                             try:
                                 subprocess.run(
                                     [
                                         "adb",
                                         "-s",
-                                        args.android_device,
+                                        device_id,
                                         "shell",
                                         "am",
                                         "broadcast",
@@ -922,7 +919,7 @@ def main():
                                         [
                                             "adb",
                                             "-s",
-                                            args.android_device,
+                                            device_id,
                                             "shell",
                                             "content",
                                             "query",
@@ -949,7 +946,7 @@ def main():
                                     [
                                         "adb",
                                         "-s",
-                                        args.android_device,
+                                        device_id,
                                         "shell",
                                         "am",
                                         "start",
@@ -977,7 +974,7 @@ def main():
                                     case_dir / "mobile",
                                 )
                             finally:
-                                subprocess.run(["adb", "-s", args.android_device, "shell", "rm", "-f", remote_png], check=False)
+                                subprocess.run(["adb", "-s", device_id, "shell", "rm", "-f", remote_png], check=False)
 
                     # Poll Windows receiver for exactly one new remote entry from the paired sender.
                     recv_deadline = time.monotonic() + args.delivery_timeout

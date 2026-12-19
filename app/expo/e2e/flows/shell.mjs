@@ -1,11 +1,13 @@
 export const title = "Expo shell navigation and local state";
 export const recordVideo = true;
 
-export async function startDemo({ app, expect, platform, id }) {
+export async function startDemo({ app, expect, platform, id, settle }) {
   await app.clearState();
   // The default seed includes a pending peer. Defer it without changing trust.
   const later = id(platform === "ios" ? "devices-approve-close" : "devices-approve-cancel");
   await expect(later).toBeVisible({ timeout: 20000 });
+  // iOS exposes the close button while the approval sheet is still sliding in.
+  if (platform === "ios") await settle(1500);
   await later.tap();
   await expect(later).toBeHidden();
   await expect(id("history-card-demo-1")).toBeVisible();

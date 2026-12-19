@@ -11,8 +11,10 @@ import {
   Text as SwiftUIText,
   Toggle,
   VStack,
+  ZStack,
 } from '@expo/ui/swift-ui';
 import {
+  accessibilityHidden,
   background,
   buttonStyle,
   contentShape,
@@ -21,6 +23,7 @@ import {
   font,
   foregroundStyle,
   frame,
+  hidden,
   listRowBackground,
   padding,
   opacity,
@@ -136,6 +139,8 @@ export interface SettingsNavRowProps {
   subtitle?: string;
   /** Trailing secondary text (count, status, …). */
   value?: string;
+  /** Reserve the intrinsic size of a longer value without displaying it. */
+  valueSizeReference?: string;
   /** Hex color for the trailing text; defaults to secondary label. */
   valueColor?: string;
   badge?: string;
@@ -160,6 +165,7 @@ type SettingsRowContentProps = Pick<
   | 'title'
   | 'subtitle'
   | 'value'
+  | 'valueSizeReference'
   | 'valueColor'
   | 'badge'
   | 'destructive'
@@ -178,6 +184,7 @@ function SettingsRowContent({
   title,
   subtitle,
   value,
+  valueSizeReference,
   valueColor,
   badge,
   destructive = false,
@@ -185,6 +192,11 @@ function SettingsRowContent({
   showsChevron = true,
   dimmed = false,
 }: SettingsRowContentProps) {
+  const valueLabel = value ? (
+    <SwiftUIText modifiers={[foregroundStyle(valueColor || 'secondary')]}>
+      {value}
+    </SwiftUIText>
+  ) : null;
   return (
     <HStack
       testID={testID}
@@ -233,13 +245,14 @@ function SettingsRowContent({
         </SwiftUIText>
       ) : null}
       <Spacer />
-      {value ? (
-        <SwiftUIText
-          modifiers={valueColor ? [foregroundStyle(valueColor)] : [foregroundStyle('secondary')]}
-        >
-          {value}
-        </SwiftUIText>
-      ) : null}
+      {valueSizeReference ? (
+        <ZStack alignment="trailing">
+          <SwiftUIText modifiers={[hidden(), accessibilityHidden(true)]}>
+            {valueSizeReference}
+          </SwiftUIText>
+          {valueLabel}
+        </ZStack>
+      ) : valueLabel}
       {selected ? <Image systemName="checkmark" size={14} color={statusGreen} /> : null}
       {showsChevron ? <Image systemName="chevron.right" size={12} color={chevronColor} /> : null}
     </HStack>
@@ -254,6 +267,7 @@ export function SettingsNavRow({
   title,
   subtitle,
   value,
+  valueSizeReference,
   valueColor,
   badge,
   destructive = false,
@@ -292,6 +306,7 @@ export function SettingsNavRow({
         title={title}
         subtitle={subtitle}
         value={value}
+        valueSizeReference={valueSizeReference}
         valueColor={valueColor}
         badge={badge}
         showsChevron={false}
@@ -318,6 +333,7 @@ export function SettingsNavRow({
         title={title}
         subtitle={subtitle}
         value={value}
+        valueSizeReference={valueSizeReference}
         valueColor={valueColor}
         badge={badge}
         destructive={destructive}

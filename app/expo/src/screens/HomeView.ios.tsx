@@ -1,11 +1,24 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { KeyboardAvoidingView, StyleSheet, View, useWindowDimensions } from 'react-native';
-import Animated, { FadeIn, FadeOutDown } from 'react-native-reanimated';
+import Animated, {
+  FadeIn,
+  FadeOutDown,
+  useAnimatedStyle,
+  useReducedMotion,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 import { Host } from '@expo/ui/swift-ui';
 import { DefaultTopBar, SelectModeTopBar } from '@/components/HomeTopBar';
 import type { AnimatedCardGridHandle } from '@/components/AnimatedCardGrid';
 import { IosTabHeader } from '@/components/ui/IosTabHeader.ios';
 import { useEngineStore } from '@/engine/store';
+import {
+  IOS_FLOATING_BAR_MINIMIZED_LIFT,
+  iosFloatingBarClearance,
+  iosFloatingDockBottom,
+  useIosFloatingBar,
+} from '@/navigation/ios/iosFloatingBarContext';
 import { iosColors } from '@/theme/iosDesignTokens';
 import { useHomeController, type HomeController } from './useHomeController';
 import { getLayoutMode } from '@/hooks/useLayoutMode';
@@ -40,32 +53,22 @@ const SEARCH_LAYER_ENTERING = FadeIn.duration(160);
 const SEARCH_LAYER_EXITING = FadeOutDown.duration(240);
 
 /**
- * 列表末尾为原生标签栏留出的空间:iOS 26 悬浮标签栏约 62pt 高,底边贴近 home indicator,
- * 再留 16pt 间隔。剪贴板标签关闭了原生的 ScrollView inset 自动调整,以这里为准。
- */
-function tabBarClearance(safeBottom: number): number {
-  return Math.max(12, safeBottom - 6) + 62 + 16;
-}
-
-/** 悬浮剪贴板胶囊相对屏幕底部的偏移:位于 iOS 26 悬浮标签栏正上方 12pt */
-function clipboardPromptBottomOffset(safeBottom: number): number {
-  return Math.max(12, safeBottom - 6) + 62 + 12;
-}
-
-/**
  * iOS 首页。两级布局:
  * - compact  : iPhone(含横屏)/ iPad 分屏 —— 单栏(HomeCompactView)。
  * - expanded : iPad 全屏 / 大屏 —— 方案 B 三栏工作台 · inset(HomeExpandedView)。
  *
- * 单栏:固定大标题与 Liquid Glass 按钮组同行。搜索入口是标签栏的搜索圆钮
- * (`searchRequestId`),搜索 / 多选时收起标签栏。
+ * 单栏:固定大标题与 Liquid Glass 按钮组同行（顶栏右上为 🔍 搜索 + ⋯ 更多）；
+ * 底部悬浮导航栏由 MainScreen 统一托管（左侧纯图标胶囊 + 右侧「+」胶囊梯队），
+ * 首页向下滚动时同步收起底栏，搜索 / 多选 / 详情页打开时隐藏底栏。
  * 搜索是盖在首页上的独立一层:首页在下面保持进入搜索前的样子,退出搜索时搜索层退场即露出首页,
  * 不需要等首页历史重新查询。
  *
  * iOS 的 gutter/pane 底色走系统分组背景:gutter=systemGroupedBackground、
  * 浮起面板=secondarySystemGroupedBackground(网格区同为该面板色,中间区域是一个整体白面板)。
  */
-export function HomeView({ onOpenSettings, onImmersiveModeChange, searchRequestId = 0 }: HomeViewProps) {
+export function HomeView({ onOpenSettings, onImmersiveModeChange }: HomeViewProps) {
+  const floatingBar = useIosFloatingBar();
+  const reduceMotion = useReducedMotion();
   const clipboardHint = useEngineStore((state) => state.pendingClipboardHint);
   const dismissClipboardHint = useEngineStore((state) => state.dismissClipboardHint);
   const autoSendEnabled = useEngineStore(
@@ -81,10 +84,9 @@ export function HomeView({ onOpenSettings, onImmersiveModeChange, searchRequestI
   const mode = getLayoutMode(screenWidth);
   // iPhone 的筛选只在搜索视图里;iPad 的筛选在常驻侧栏,退出搜索不清空
   const c = useHomeController(onOpenSettings, { clearFiltersOnCloseSearch: mode === 'compact' });
-  // 搜索、多选、详情页打开时收起标签栏
+  // 搜索、多选、详情页打开时收起悬浮导航栏
   const immersive = c.isSearching || c.isSelectMode || c.detailPageItem != null;
-  const handledSearchRequest = useRef(searchRequestId);
-  const { openSearch, closeSearch } = c;
+  const { closeSearch } = c;
   const dismissSearch = useCallback(() => dismissHomeSearch(closeSearch), [closeSearch]);
   const pullToDismiss = useSearchPullToDismiss(c.isSearching, dismissSearch);
   const baseItems = useHomeBaseItems(c);
@@ -93,10 +95,14 @@ export function HomeView({ onOpenSettings, onImmersiveModeChange, searchRequestI
     hasInlinePlaceholder: c.historyLayout === 'grid',
     onQuickSendItem: c.openSendTo,
   });
-  const handleScrollOffsetChange = useCallback((y: number) => {
-    const next = y > 110;
-    setScrolledDown((prev) => (prev === next ? prev : next));
-  }, []);
+  const handleScrollOffsetChange = useCallback(
+    (y: number) => {
+      floatingBar?.reportScrollOffset('Clipboard', y);
+      const next = y > 110;
+      setScrolledDown((prev) => (prev === next ? prev : next));
+    },
+    [floatingBar]
+  );
   const displayItems = useMemo(() => {
     // 仅网格视图使用固定高度的就地占位卡；列表视图改由底部悬浮胶囊展示，避免行高变化引发列表跳动。
     if (c.historyLayout !== 'grid' || transferSummary.receivingTransfers.length === 0) {
@@ -137,23 +143,64 @@ export function HomeView({ onOpenSettings, onImmersiveModeChange, searchRequestI
   }, [immersive, onImmersiveModeChange]);
   useEffect(() => () => onImmersiveModeChange?.(false), [onImmersiveModeChange]);
 
-  // 标签栏搜索圆钮:每次按下进入搜索(挂载时的初值不算一次请求)
-  useEffect(() => {
-    if (searchRequestId === handledSearchRequest.current) return;
-    handledSearchRequest.current = searchRequestId;
-    openSearch();
-  }, [searchRequestId, openSearch]);
+  const addActionsRef = useRef({
+    onTakePhoto: c.handleTakePhoto,
+    onPickImage: c.handleUploadImage,
+    onPickFile: c.handleUploadFile,
+    onUploadClipboard: c.handleUpload,
+    onSync: c.handleSyncHistory,
+  });
+  addActionsRef.current = {
+    onTakePhoto: c.handleTakePhoto,
+    onPickImage: c.handleUploadImage,
+    onPickFile: c.handleUploadFile,
+    onUploadClipboard: c.handleUpload,
+    onSync: c.handleSyncHistory,
+  };
 
-  const addActions = useMemo(
-    () => ({
-      onTakePhoto: c.handleTakePhoto,
-      onPickImage: c.handleUploadImage,
-      onPickFile: c.handleUploadFile,
-      onUploadClipboard: c.handleUpload,
-      onSync: c.handleSyncHistory,
-    }),
-    [c.handleTakePhoto, c.handleUploadImage, c.handleUploadFile, c.handleUpload, c.handleSyncHistory]
-  );
+  // iPhone 手机端由底部悬浮导航栏右侧「+」圆钮托管快速添加；iPad 三栏由 HomeExpandedView 自行渲染 AddActionsFab
+  useEffect(() => {
+    if (!floatingBar || mode !== 'compact') return;
+    floatingBar.registerAddActions({
+      onTakePhoto: () => addActionsRef.current.onTakePhoto(),
+      onPickImage: () => addActionsRef.current.onPickImage(),
+      onPickFile: () => addActionsRef.current.onPickFile(),
+      onUploadClipboard: () => addActionsRef.current.onUploadClipboard(),
+      onSync: () => addActionsRef.current.onSync(),
+    });
+    return () => floatingBar.registerAddActions(null);
+  }, [floatingBar, mode]);
+
+  // 底部浮窗（传输进度 / 剪贴板提示）随悬浮栏收起顺滑下移 7pt，且在「+」胶囊梯队展开时退让隐藏
+  const floatingDockAnimStyle = useAnimatedStyle(() => {
+    if (!floatingBar || mode !== 'compact') {
+      return { opacity: 1, transform: [{ translateY: 0 }, { scale: 1 }] };
+    }
+    const min = floatingBar.minimized.value;
+    const fab = floatingBar.fabOpen.value;
+    const shiftY = min && !fab ? IOS_FLOATING_BAR_MINIMIZED_LIFT : 0;
+    const targetOpacity = fab ? 0 : 1;
+    const targetScale = fab ? 0.95 : 1;
+    if (reduceMotion) {
+      return {
+        opacity: targetOpacity,
+        transform: [{ translateY: shiftY }, { scale: targetScale }],
+      };
+    }
+    return {
+      opacity: withTiming(targetOpacity, { duration: 160 }),
+      transform: [
+        {
+          translateY: withSpring(fab ? shiftY + 10 : shiftY, {
+            damping: 24,
+            stiffness: 280,
+            mass: 0.85,
+          }),
+        },
+        { scale: withTiming(targetScale, { duration: 160 }) },
+      ],
+    };
+  }, [floatingBar, mode, reduceMotion]);
 
   const handleReadDetectedClipboard = useCallback(() => {
     if (readingClipboard || !clipboardHint) return;
@@ -201,9 +248,9 @@ export function HomeView({ onOpenSettings, onImmersiveModeChange, searchRequestI
   const renderFloatingDockStack = (bottomOffset: number) => {
     if (!showTransferDock && !showClipboardPrompt && !showFeedbackPill) return null;
     return (
-      <View
+      <Animated.View
         pointerEvents="box-none"
-        style={[styles.floatingDockRow, { bottom: bottomOffset }]}
+        style={[styles.floatingDockRow, { bottom: bottomOffset }, floatingDockAnimStyle]}
       >
         {showTransferDock && transferSummary.dock ? (
           <HomeTransferDock
@@ -245,7 +292,7 @@ export function HomeView({ onOpenSettings, onImmersiveModeChange, searchRequestI
             theme={c.theme}
           />
         ) : null}
-      </View>
+      </Animated.View>
     );
   };
 
@@ -263,7 +310,6 @@ export function HomeView({ onOpenSettings, onImmersiveModeChange, searchRequestI
         }}
         historyLayout={mode === 'compact' ? c.historyLayout : undefined}
         onHistoryLayoutChange={mode === 'compact' ? c.setHistoryLayout : undefined}
-        addActions={mode === 'compact' ? addActions : undefined}
         receiveResults={
           transferSummary.hasInFlightTransfers
             ? {
@@ -310,7 +356,7 @@ export function HomeView({ onOpenSettings, onImmersiveModeChange, searchRequestI
           screenWidth={screenWidth}
           refreshTintColor={undefined}
           overlayTopBarHeight={home.isSelectMode ? searchTopBarHeight : 0}
-          gridBottomPadding={tabBarClearance(c.insets.bottom) + floatingClearance}
+          gridBottomPadding={iosFloatingBarClearance(c.insets.bottom) + floatingClearance}
           showAddActionsFab={false}
           renderOverlays={false}
           onScrollOffsetChange={handleScrollOffsetChange}
@@ -338,7 +384,7 @@ export function HomeView({ onOpenSettings, onImmersiveModeChange, searchRequestI
         >
           {frozenHome.current}
         </View>
-        {renderFloatingDockStack(clipboardPromptBottomOffset(c.insets.bottom))}
+        {renderFloatingDockStack(iosFloatingDockBottom(c.insets.bottom))}
         {c.isSearching ? (
           <Animated.View
             style={StyleSheet.absoluteFill}
@@ -351,7 +397,7 @@ export function HomeView({ onOpenSettings, onImmersiveModeChange, searchRequestI
                 screenWidth={screenWidth}
                 refreshTintColor={undefined}
                 overlayTopBarHeight={searchTopBarHeight}
-                gridBottomPadding={tabBarClearance(c.insets.bottom)}
+                gridBottomPadding={iosFloatingBarClearance(c.insets.bottom)}
                 showAddActionsFab={false}
                 renderOverlays={false}
                 search={search}

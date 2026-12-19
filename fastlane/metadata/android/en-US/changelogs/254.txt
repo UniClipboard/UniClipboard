@@ -1,0 +1,1 @@
+- Transport settings now stay consistent when sync policies update, preventing unexpected changes to your selected transport options. (#3367)

@@ -92,7 +92,7 @@ export function SettingsRootPage({ onNavigate }: { onNavigate: (page: IosSetting
   const desktopInstallUrl = getDesktopInstallDocsUrl(resolvePreference(preference));
 
   return (
-    <IosSheetPage tabRoot title={t('home:nav.settings')}>
+    <IosSheetPage tabRoot scrollTab="Preferences" title={t('home:nav.settings')}>
       <IosSheetForm>
         {/* ── Unic Cloud 账号 ── */}
         <Section

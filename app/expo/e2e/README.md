@@ -83,8 +83,18 @@ node e2e/run.mjs --platform android --device emulator-5554 --app /path/to/demo.a
 ```
 
 Use `--platform ios`, a simulator ID and a demo `.app` to run the same flow on iOS.
-Select `shell`, `search` or `selection` within the shell suite. The account and
-iOS transfer demo suites each run one feature flow. Omit `--record-video` to keep video only on failure for opted-in flows. The assertions and screenshots run in either mode.
+Select `shell`, `search`, `selection` or `developer-transport` within the shell suite.
+The default demo seed starts with custom routing off and all three channels selected.
+Run `--suite shell --flow developer-transport --record-video` to check switch
+positions as the route changes, including the longest three-channel summary.
+The flow checks the unrelated switch immediately after a tap. It compares the
+smoothness row bounds and pixels before and after switching from Cloud and LAN
+to Cloud alone. It also verifies last-channel protection and restores the default
+policy.
+
+The account and iOS transfer demo suites each run one feature flow.
+Omit `--record-video` to keep video only on failure for opted-in flows.
+The assertions and screenshots run in either mode.
 With recording enabled, each flow also writes `video.mp4` and records its relative
 path and SHA-256 in the flow receipt. Use media from the affected platforms in the
 [PR visual evidence workflow](../../../.agents/rules/pre-pr-ui-evidence.md).

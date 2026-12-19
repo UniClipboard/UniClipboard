@@ -26,7 +26,7 @@ const flowRunner = resolve(root, "../../e2e/mobile/run-flow.mjs");
 const args = process.argv.slice(2);
 if (args.includes("--help")) {
   console.log(
-    "node e2e/run.mjs --platform ios|android --device SIMULATOR_ID --app /absolute/path/to/App.app|app.apk [--suite shell|account|transfer-demo|live|migration|v1|native] [--flow shell|search|selection] [--record-video] [--build-source FILE]",
+    "node e2e/run.mjs --platform ios|android --device SIMULATOR_ID --app /absolute/path/to/App.app|app.apk [--suite shell|account|transfer-demo|live|migration|v1|native] [--flow shell|search|selection|developer-transport] [--record-video] [--build-source FILE]",
   );
   process.exit(0);
 }
@@ -47,11 +47,11 @@ if (
 const driver = join(dirname(flowRunner), "node_modules/.bin/agent-device");
 const appId = shell[options.platform];
 const suite = options.suite ?? "shell";
-const shellFlows = ["shell", "search", "selection"];
+const shellFlows = ["shell", "search", "selection", "developer-transport"];
 if (!["shell", "account", "transfer-demo", "live", "migration", "v1", "native"].includes(suite)) throw new Error("Unknown E2E suite");
 if (suite === "transfer-demo" && options.platform !== "ios") throw new Error("Transfer demo requires iOS");
 if (options.flow !== undefined && (suite !== "shell" || !shellFlows.includes(options.flow))) {
-  throw new Error("Select shell, search or selection with --suite shell");
+  throw new Error(`Select one of ${shellFlows.join(", ")} with --suite shell`);
 }
 if (options["record-video"] && !["shell", "account", "transfer-demo"].includes(suite)) {
   throw new Error("Select the shell, account or transfer-demo suite for continuous recording");

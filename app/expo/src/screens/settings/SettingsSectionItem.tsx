@@ -25,6 +25,7 @@ import {
   isValidElement,
   memo,
   useContext,
+  useMemo,
   type ReactElement,
   type ReactNode,
 } from 'react';
@@ -106,6 +107,7 @@ export const SettingsSectionItem = memo(function SettingsSectionItem({
   dialogs,
 }: SettingsSectionItemProps) {
   const colors = useMaterialColors();
+  const rowColors = useMemo(() => ({ containerColor: colors.surfaceContainer }), [colors.surfaceContainer]);
   // plain 与 grouped 共用 M3 Expressive 的标题 / 脚注样式
   const expressive = variant !== 'card';
   const rows = variant === 'grouped' ? flattenRows(children) : [];
@@ -127,7 +129,7 @@ export const SettingsSectionItem = memo(function SettingsSectionItem({
       {variant === 'plain' ? (
         <Column modifiers={[fillMaxWidth()]}>{children}</Column>
       ) : variant === 'grouped' ? (
-        <RowColorsContext.Provider value={{ containerColor: colors.surfaceContainer }}>
+        <RowColorsContext.Provider value={rowColors}>
           <Column modifiers={[fillMaxWidth()]}>
             {rows.map((row, index) => (
               <Column key={row.key ?? index} modifiers={[fillMaxWidth()]}>

@@ -1,16 +1,26 @@
 import React, { createContext, useContext } from 'react';
-import { Form, Toolbar, VStack } from '@expo/ui/swift-ui';
+import { Form, Section, Spacer, Toolbar, VStack } from '@expo/ui/swift-ui';
 import {
+  accessibilityHidden,
   background,
   frame,
+  listRowBackground,
+  listRowSeparator,
   listStyle,
   navigationTitle,
   scrollContentBackground,
   scrollDismissesKeyboard,
   tint,
+  useScrollGeometryChange,
   type ModifierConfig,
 } from '@expo/ui/swift-ui/modifiers';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import type { MainTabParamList } from '@/navigation/AppNavigator.types';
+import {
+  iosFloatingBarClearance,
+  useIosFloatingBar,
+} from '@/navigation/ios/iosFloatingBarContext';
 import { iosAccentColor, iosColors } from '@/theme/iosDesignTokens';
 import { IosTabHeader } from './IosTabHeader.ios';
 import { SheetHeader, type SheetHeaderProps } from './SheetHeader';
@@ -20,6 +30,8 @@ export interface IosSheetPageProps extends SheetHeaderProps {
   spacing?: number;
   modifiers?: ModifierConfig[];
   tabRoot?: boolean;
+  /** 根标签页标识：用于在 SwiftUI Form 滚动时联动收起/展开底部悬浮导航栏并预留底部滚动留白。 */
+  scrollTab?: keyof MainTabParamList;
 }
 
 export interface IosSheetFormProps {
@@ -37,6 +49,7 @@ export interface IosPageChrome {
 }
 
 const IosPageChromeContext = createContext<IosPageChrome>({ kind: 'sheet' });
+const IosTabRootScrollContext = createContext<keyof MainTabParamList | null>(null);
 
 export function IosPageChromeProvider({
   value,
@@ -76,14 +89,17 @@ export function IosSheetPage({
   spacing = 0,
   modifiers = [],
   tabRoot = false,
+  scrollTab,
 }: IosSheetPageProps) {
   const chrome = useIosPageChrome();
   if (tabRoot) {
     return (
-      <VStack spacing={spacing} modifiers={[...sheetPageBaseModifiers, ...modifiers]}>
-        <IosTabHeader title={title} trailing={rightSlots ?? right} />
-        {children}
-      </VStack>
+      <IosTabRootScrollContext.Provider value={scrollTab ?? null}>
+        <VStack spacing={spacing} modifiers={[...sheetPageBaseModifiers, ...modifiers]}>
+          <IosTabHeader title={title} trailing={rightSlots ?? right} />
+          {children}
+        </VStack>
+      </IosTabRootScrollContext.Provider>
     );
   }
   if (chrome.kind === 'navigation') {
@@ -124,5 +140,39 @@ export function IosSheetPage({
 }
 
 export function IosSheetForm({ children, modifiers = [] }: IosSheetFormProps) {
-  return <Form modifiers={[...sheetFormBaseModifiers, ...modifiers]}>{children}</Form>;
+  const scrollTab = useContext(IosTabRootScrollContext);
+  const floatingBar = useIosFloatingBar();
+  const insets = useSafeAreaInsets();
+  const scrollGeometryModifier = useScrollGeometryChange(
+    scrollTab && floatingBar
+      ? (geometry) => {
+          floatingBar.reportScrollOffset(scrollTab, geometry.contentOffsetY);
+        }
+      : undefined
+  );
+  const bottomClearance = Math.max(64, iosFloatingBarClearance(insets.bottom) - insets.bottom);
+
+  return (
+    <Form
+      modifiers={[
+        ...sheetFormBaseModifiers,
+        ...(scrollGeometryModifier ? [scrollGeometryModifier] : []),
+        ...modifiers,
+      ]}
+    >
+      {children}
+      {scrollTab ? (
+        <Section>
+          <Spacer
+            modifiers={[
+              frame({ height: bottomClearance }),
+              listRowBackground('transparent'),
+              listRowSeparator('hidden'),
+              accessibilityHidden(true),
+            ]}
+          />
+        </Section>
+      ) : null}
+    </Form>
+  );
 }

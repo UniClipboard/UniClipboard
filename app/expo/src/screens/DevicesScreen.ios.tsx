@@ -40,7 +40,7 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
   const focused = useIsFocused();
 
   const [path, setPath] = useState<string[]>([]);
-  useHideTabBarOnSubPage(path);
+  useHideTabBarOnSubPage(path, 'Devices');
 
   const mode = useEngineStore((s) => s.mode);
   const self = useEngineStore((s) => s.snapshot?.self);

@@ -39,7 +39,7 @@ export function SettingsScreen() {
   const [clipboardGuideVisible, setClipboardGuideVisible] = useState(false);
   const [shareGuideVisible, setShareGuideVisible] = useState(false);
   const [fieldEdit, setFieldEdit] = useState<IosSettingFieldEdit | null>(null);
-  useHideTabBarOnSubPage(path);
+  useHideTabBarOnSubPage(path, 'Preferences');
 
   useEffect(() => {
     const active = path[path.length - 1];

@@ -426,3 +426,15 @@ The integration with current main retains its platform-specific app IDs.
 | Mobile teardown on dedicated devices | NOT_RUN. Require two independent fresh runs with authorized simulators or emulators and a Windows guest. Inspect each uninstall, Windows stop, relay exit and private staging result. |
 | Supervised physical case 03 | NOT_RUN. The supervised pair remains unavailable. |
 | Independent candidate verification | Independent offline Make replay passed. Formal Gate 3 is pending. Retain the failing comparisons, all selectors and the three mobile controllers. Their duplicated operations are unchanged. Do not retire any path. |
+
+### M1 failure investigation
+
+Start from `61b13fba6`. Keep the original failures above and use a new
+checkout and private output for each attempt. All three checks are E1.
+No system clipboard, external collector or physical device is required.
+
+| Action and forbidden outcome | Roles and disposition | Replay from the repository root |
+|---|---|---|
+| Copy text while a received tree waits for its final read. Reject an older tree and leaked staging. | REUSE the CLI script with a managed receiver and two directory boards. | `python3 tools/directorye2e/run.py --output DIR --run '^TestCLI$/^directory-receive-race$'` and the same command without `--run` in a fresh directory. |
+| Interrupt a clip after 17 payload bytes. Require 17 failed bytes on each side and no remote application. | EXTEND the existing partial-write fixture and audit both session counters. | `make sync-observability-e2e` and `TestSendFaults` with the same binaries. |
+| Deliver over each passive route. Require known and unknown samples, forbid direct traffic under forced DERP and prove delivery after relay shutdown in direct mode. | EXTEND the current two-service workload and retain its production transport, polling deadlines and local OTLP sink. | `make sync-path-e2e`, including reconnect and isolation. |

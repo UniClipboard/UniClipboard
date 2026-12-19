@@ -47,6 +47,13 @@ python3 e2e/mobile-to-desktop/run.py \
 - `<pair>-to-windows/`: per-step mobile E2E artifacts and Windows Desktop screenshots.
 - `SHA256SUMS`: checksums of all retained public evidence.
 
+A successful case can still have a failed run. Check the manifest status
+and cleanup fields before accepting a run. The runner uninstalls each
+shell it installed, including after a failed launch. A failed Windows
+stop, uninstall, local DERP shutdown timeout or private directory removal
+fails the run. A timeout requires a bounded wait after killing the child.
+`--keep-private` explicitly retains private staging.
+
 The controller passes the ticket and fixture variables to the child process
 through its environment. The `m2d-pair-join.mjs` flow keeps the approval sheet
 open in one session. It expands the full fingerprint and compares the digest

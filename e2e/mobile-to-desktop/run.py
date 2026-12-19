@@ -99,11 +99,11 @@ def verify_virtual_device(platform: str, device: str):
 def uninstall_shell(platform: str, device: str):
     verify_virtual_device(platform, device)
     if platform == "ios":
-        subprocess.run(["xcrun", "simctl", "terminate", device, APP_ID], capture_output=True)
+        subprocess.run(["xcrun", "simctl", "terminate", device, APP_ID], capture_output=True, timeout=30)
         cmd = ["xcrun", "simctl", "uninstall", device, APP_ID]
     else:
         cmd = ["adb", "-s", device, "uninstall", APP_ID]
-    return subprocess.run(cmd, capture_output=True).returncode == 0
+    return subprocess.run(cmd, capture_output=True, timeout=60).returncode == 0
 
 
 def run_cmd(cmd, cwd=None, env=None, timeout=300, log_path=None):
@@ -728,6 +728,7 @@ def main():
     }
 
     fixture_installed = False
+    installed_shell = ""
     derp_proc = None
     guest_work_dir = f"C:\\Users\\Public\\unic-{run_id}"
     guest_script_host = stage_dir / "desktop_guest.ps1"
@@ -880,6 +881,7 @@ def main():
             uninstall_shell(pair, device_id)
             if pair == "ios":
                 subprocess.run(["xcrun", "simctl", "install", device_id, str(artifact)], check=True)
+                installed_shell = pair
                 sim_env = dict(
                     os.environ,
                     SIMCTL_CHILD_UNIC_TAILCAT_DERP_MAP_URL=derp_info["map_url"],
@@ -888,6 +890,7 @@ def main():
                 launch = ["xcrun", "simctl", "launch", device_id, APP_ID]
             else:
                 subprocess.run(["adb", "-s", device_id, "install", str(artifact)], check=True)
+                installed_shell = pair
                 sim_env = None
                 launch = [
                     "adb", "-s", device_id, "shell", "am", "start", "-W", "-n", f"{APP_ID}/.MainActivity",
@@ -1301,21 +1304,27 @@ def main():
             active_profile_dir = ""
             manifest["cleanup"][f"windows_{pair}"] = stop_res
             if not stop_res.get("ok"):
-                raise RuntimeError(f"Windows cleanup failed for {pair}: {stop_res}")
+                raise RuntimeError(f"Windows cleanup failed for {pair}")
 
-            manifest["cleanup"][f"{pair}_app_uninstalled"] = uninstall_shell(pair, device_id)
+            key = f"{pair}_app_uninstalled"
+            manifest["cleanup"][key] = False
+            manifest["cleanup"][key] = uninstall_shell(pair, device_id)
+            if not manifest["cleanup"][key]:
+                raise RuntimeError(f"{pair}: shell uninstall failed")
+            installed_shell = ""
 
         manifest["status"] = "passed"
     except Exception as exc:
         manifest["error"] = "external command failed" if isinstance(exc, subprocess.SubprocessError) else str(exc)
         print("ERROR:", manifest["error"], file=sys.stderr)
     finally:
+        if installed_shell and f"{installed_shell}_app_uninstalled" not in manifest["cleanup"]:
+            try:
+                removed = uninstall_shell(installed_shell, devices[installed_shell])
+            except (OSError, RuntimeError, subprocess.SubprocessError):
+                removed = False
+            manifest["cleanup"][f"{installed_shell}_app_uninstalled"] = removed
         if fixture_installed:
-            if "ios_app_uninstalled" not in manifest["cleanup"]:
-                try:
-                    manifest["cleanup"]["ios_app_uninstalled"] = uninstall_shell("ios", args.ios_device)
-                except (OSError, RuntimeError, subprocess.SubprocessError):
-                    manifest["cleanup"]["ios_app_uninstalled"] = False
             try:
                 capture(["xcrun", "simctl", "uninstall", args.ios_device, CLIPBOARD_APP])
                 manifest["cleanup"]["ios_fixture_uninstalled"] = True
@@ -1330,19 +1339,33 @@ def main():
                     "stop",
                     {"WorkDir": guest_work_dir, "ProfileDir": active_profile_dir},
                 )
-            except Exception as exc:
-                manifest["cleanup"]["windows_final_stop_error"] = str(exc)
+                if not manifest["cleanup"]["windows_final_stop"].get("ok"):
+                    manifest["status"] = "failed"
+            except Exception:
+                manifest["cleanup"]["windows_final_stop_error"] = "Windows stop failed"
                 manifest["status"] = "failed"
         if derp_proc is not None:
-            derp_proc.terminate()
             try:
-                derp_proc.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                derp_proc.kill()
-            manifest["cleanup"]["local_derp_stopped"] = True
-        if not args.keep_private and private_root.exists():
-            shutil.rmtree(private_root, ignore_errors=True)
-            manifest["cleanup"]["private_root_removed"] = not private_root.exists()
+                derp_proc.terminate()
+                try:
+                    derp_proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    manifest["status"] = "failed"
+                    manifest["cleanup"]["local_derp_stop_timeout"] = True
+                    derp_proc.kill()
+                    derp_proc.wait(timeout=5)
+            except (OSError, subprocess.TimeoutExpired):
+                manifest["status"] = "failed"
+            manifest["cleanup"]["local_derp_stopped"] = derp_proc.returncode is not None
+        if not args.keep_private:
+            try:
+                if private_root.exists():
+                    shutil.rmtree(private_root)
+                manifest["cleanup"]["private_root_removed"] = not private_root.exists()
+            except OSError:
+                manifest["cleanup"]["private_root_removed"] = False
+            if not manifest["cleanup"]["private_root_removed"]:
+                manifest["status"] = "failed"
 
         (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
         with (out_dir / "cases.csv").open("w", newline="", encoding="utf-8") as cf:

@@ -109,10 +109,10 @@ Rules:
 - **Seen**: 2× (2026-12-09, 2026-12-17)
 
 ### L-015: Provision file receive destinations in isolated E2E fixtures
-- **Rule**: In headless file-receive E2E fixtures, create an existing receive directory outside the application profile and configure it explicitly for each daemon.
+- **Rule**: In isolated file-receive E2E fixtures, create an existing receive directory outside the application profile and configure it explicitly for each receiving process.
 - **Why**: Isolated user homes and Linux runners may have no system Downloads directory, so file receipt waits can time out.
-- **Evidence**: `f11427820` (2026-12-09, `Review-Source: ci`) — production daemon fixtures relied on a missing Downloads directory until each daemon received an explicit inbox.
-- **Seen**: 1× (2026-12-09)
+- **Evidence**: `f11427820` (2026-12-09, `Review-Source: ci`) — production daemon fixtures relied on a missing Downloads directory until each daemon received an explicit inbox; `eeb040b59` (2026-12-18) — the browser transfer fixture needed an initialized private inbox before checking the received file.
+- **Seen**: 2× (2026-12-09, 2026-12-18)
 
 ### L-018: Stop fixture daemons even when process observation fails
 - **Rule**: In E2E fixture cleanup, identify the active daemon generation, request its shutdown even if exit observation cannot be installed, and verify process exit before deleting its profile.
@@ -125,12 +125,6 @@ Rules:
 - **Why**: A visible target can still be unreachable when a prior operation's overlay intercepts its click.
 - **Evidence**: `12ed8de8a` (2026-12-10, `Review-Source: ci`) — a prior CLI toast covered the copy button in the narrow English settings fixture; `20953a183` (2026-12-11) — the Desktop CLI fallback acceptance dismissed the removal toast before clicking Copy.
 - **Seen**: 2× (2026-12-10, 2026-12-11)
-
-### L-021: Review shared state at its declaration
-- **Rule**: Review shared-state declarations against the [Go naming standard](docs/guidelines/go-development.md#name-fields-by-their-role-in-shared-state) before following their call sites.
-- **Why**: Readers need to distinguish the source version, local checkpoint, and audit correlation from the declaration.
-- **Evidence**: `41a9fd769` (2026-12-11, `Review-Source: human`) — the catch-up request used generic fields that hid which device owned the sequence and which event owned the trace.
-- **Seen**: 1× (2026-12-11)
 
 ### L-022: Refresh peer state before asserting disconnection in E2E fixtures
 - **Rule**: After stopping a fixture daemon, refresh the surviving peer's connection state before asserting that the stopped peer is offline.
@@ -173,3 +167,9 @@ Rules:
 - **Why**: Closing an issue can add skipped optional jobs after approval, so an earlier CI snapshot cannot describe the merge-time job set.
 - **Evidence**: `0c53f1dc3` (2026-12-15, `Review-Source: ci`) — DevLoop rejected the merged PR because three optional jobs appeared as skipped after approval and had no closure policy.
 - **Seen**: 1× (2026-12-15)
+
+### L-030: Keep pressed Desktop controls mounted during content refreshes
+- **Rule**: When a Desktop control receives pointer input, keep its element identity stable across metadata refreshes and update its content in place until the pointer sequence completes.
+- **Why**: Replacing a pressed element can discard the pending release event and lose a click or double-click.
+- **Evidence**: `7fbafbbb8` (2026-12-18, `Review-Source: verifier`) — a Quick Panel result was replaced after metadata changed while pressed, so the second release never reached the button.
+- **Seen**: 1× (2026-12-18)

@@ -1018,8 +1018,9 @@ def main():
                             file_name = f"unic-{run_id}-{case_id}.png"
                             remote_png = f"/sdcard/Download/{file_name}"
                             media_uri = "content://media/external/images/media"
-                            subprocess.run(["adb", "-s", device_id, "push", str(fixture_png), remote_png], check=True)
                             try:
+                                subprocess.run(["adb", "-s", device_id, "push", str(fixture_png), remote_png],
+                                               check=True, capture_output=True, timeout=60)
                                 subprocess.run(
                                     [
                                         "adb",
@@ -1096,7 +1097,16 @@ def main():
                                     case_dir / "mobile",
                                 )
                             finally:
-                                subprocess.run(["adb", "-s", device_id, "shell", "rm", "-f", remote_png], check=False)
+                                # A failed push may leave a partial file. Preserve the first error.
+                                failed = sys.exc_info()[0] is not None
+                                try:
+                                    subprocess.run(["adb", "-s", device_id, "shell", "rm", "-f", remote_png],
+                                                   check=True, capture_output=True, timeout=60)
+                                    row["android_fixture_removed"] = True
+                                except (OSError, subprocess.SubprocessError):
+                                    row["android_fixture_removed"] = False
+                                    if not failed:
+                                        raise RuntimeError("Android image cleanup failed") from None
 
                     receiver.verify(row, case_dir, before, expected_text, t0,
                                     delivery_timeout=args.delivery_timeout, dup_window=args.dup_window)

@@ -21,8 +21,8 @@ ALL = {"darwin", "windows", "linux"}
 
 
 def main():
-    steps = load_yaml(ROOT / WORKFLOW)["jobs"]["changes"]["steps"]
-    script = next(step["run"] for step in steps if step.get("id") == "classify")
+    jobs = load_yaml(ROOT / WORKFLOW)["jobs"]
+    script = next(step["run"] for step in jobs["changes"]["steps"] if step.get("id") == "classify")
     results = {}
     with TemporaryDirectory() as tmp:
         repo = Path(tmp)
@@ -78,7 +78,7 @@ def main():
             flags = dict(line.split("=", 1) for line in output.read_text().splitlines())
             targets = [row["target"] for row in json.loads(flags["native_matrix"])]
             if flags["run_linux"] == "true":
-                targets.extend(["linux-arm64", "linux-amd64"])
+                targets.extend(row["target"] for row in jobs["linux"]["strategy"]["matrix"]["include"])
             wanted = {
                 f"{platform}-{arch}"
                 for platform in expected

@@ -135,6 +135,15 @@ def exercise(repo, results):
         ("e2e/cli/plugin_install_e2e_test.go", "lint test headless"),
         ("e2e/cli/e2e_test.go", "lint test headless"),
         ("e2e/cli/fixture_initialization_test.go", "lint test headless"),
+        ("e2e/testderp/server.go", "lint test headless unicd_memory"),
+        ("e2e/sourcecapture/source.go", "lint test unicd_memory desktop_idle_memory"),
+        ("plugins/examples/texttools/spec.toml", "lint test headless"),
+        ("plugins/examples/texttools/cmd/texttools/main.go", "lint test headless"),
+        ("plugins/examples/loopback/settings.schema.json", "lint test desktop_e2e"),
+        ("plugins/examples/loopback/cmd/plugin/main.go", "lint test desktop_e2e"),
+        ("app/mac/Sources/SettingsSchema/Resources/validation-cases.json", "test"),
+        ("app/mac/Sources/SettingsSchema/Resources/settings-demo.schema.json", "test"),
+        ("app/mac/Sources/SettingsSchema/View.swift", ""),
         ("tools/uipreview/plan.mjs", "lint test"),
         ("tools/bench/internal/report/assets/dashboard.css", "lint test unicd_memory desktop_idle_memory"),
         ("cmd/unic-relay/main.go", "lint test"),
@@ -150,6 +159,7 @@ def exercise(repo, results):
     check("component", preview({KIT: "edit"}), DESKTOP + " desktop_race_only")
     check("component-page", preview({KIT: "edit", PAGE: "edit"}), direct)
     check("mixed", preview({VIEW: "edit", PAGE: "edit", "engine/options.go": "edit"}), FULL)
+    check("fixture-and-view", preview({VIEW: "edit", "plugins/examples/loopback/loopback.go": "edit"}), root)
     check("rename", preview({VIEW: None, "cmd/moved.go": "original"}), root)
     check("binary", preview({VIEW: "edit", PAGE: b"a\0b"}), root)
     check("binary-preview", preview({VIEW: "edit", PAGE: "edit"}, replace={VIEW: "edit", PAGE: b"a\0b"}), root)

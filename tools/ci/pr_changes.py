@@ -84,6 +84,7 @@ HEADLESS_DIRS = (
     "sourceapp/",
     "app/service/",
     "e2e/headless/",
+    "e2e/testderp/",
 )
 
 HEADLESS_EXCLUDED_INTERNAL = (
@@ -198,6 +199,7 @@ def is_root_go_module_file(path: str) -> bool:
 def consumers(paths: list[str], root_go: set[str]) -> dict[str, str]:
     """Keep the first matching input for each consumer. Never discard the other paths."""
     hits = {}
+    ui_input = ""
     for path in paths:
         if not path or is_ignored_doc(path):
             continue
@@ -218,15 +220,16 @@ def consumers(paths: list[str], root_go: set[str]) -> dict[str, str]:
             if (is_root_go_module_file(path) or path in root_go or path == "tools/uipreview/plan.mjs"
                     or path.startswith("tools/bench/internal/report/assets/")):
                 jobs.update(("test", "lint"))
+            # plugin/settings reads the Swift schema and validation vectors directly.
+            if path.startswith("app/mac/Sources/SettingsSchema/Resources/"):
+                jobs.add("test")
             if path.startswith(HEADLESS_DIRS) and not path.startswith(HEADLESS_EXCLUDED_INTERNAL):
-                jobs.add("headless")
-            if path in HEADLESS_CLI_FIXTURES:
                 jobs.add("headless")
             if path.startswith(DESKTOP_E2E_DIRS) and not path.startswith(DESKTOP_E2E_EXCLUDED_PATHS):
                 jobs.add("desktop_e2e")
             if path.startswith(DESIGNSPEC_PATHS):
                 jobs.add("full_designspec")
-            if path == "bench" or path.startswith("tools/bench/"):
+            if path == "bench" or path.startswith(("tools/bench/", "e2e/sourcecapture/")):
                 jobs.update(("unicd_memory", "desktop_idle_memory"))
             if path.startswith("plugins/examples/lua/"):
                 jobs.add("unicd_memory")
@@ -237,14 +240,20 @@ def consumers(paths: list[str], root_go: set[str]) -> dict[str, str]:
             ):
                 jobs.update(ALL_TRUE)
                 jobs.update(("unmatched", "full_designspec"))
-        if "headless" in jobs and path not in HEADLESS_CLI_FIXTURES:
+        if "headless" in jobs:
             jobs.add("unicd_memory")
         if "desktop_e2e" in jobs:
             jobs.add("desktop_idle_memory")
+            ui_input = ui_input or path
+        # These fixtures affect their process tests without changing UI or memory workloads.
+        if path in HEADLESS_CLI_FIXTURES or path.startswith("plugins/examples/texttools/"):
+            jobs.add("headless")
+        if path.startswith("plugins/examples/loopback/"):
+            jobs.add("desktop_e2e")
         for name in jobs:
             hits.setdefault(name, path)
-    if "test" in hits and "desktop_e2e" in hits:
-        hits.setdefault("desktop_ui", hits["desktop_e2e"])
+    if "test" in hits and ui_input:
+        hits.setdefault("desktop_ui", ui_input)
     return hits
 
 

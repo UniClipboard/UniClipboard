@@ -501,6 +501,10 @@ When a replacement query publishes results, the main history list or grid scroll
 
 ### History previews
 
+When copying a history item returns `unsupported`, Desktop tells the user that
+the device cannot copy the content. Only pairing should suggest switching
+sync channels for an incompatible ticket.
+
 Desktop keeps link-tagged items as text. The list, grid and selected detail use a valid stored `link_preview.v1` annotation for the link preview. Without an annotation, they show the original text. When enrichment updates an item's revision, Desktop refreshes its cached annotation and assets through the local service while retaining the cached clipboard content. See [history enrichment](pipeline.md#asynchronous-history-enrichment).
 
 The history list, grid and both detail layouts use stored Smart Preview annotations for verification codes, colors, JSON, QR codes, archives and tables. The verification code detail includes the original message. Color previews use swatches and show HEX, RGB and HSL in detail. JSON previews show the top-level count and a bounded, collapsible field tree. The original JSON text is available in the detail. QR previews keep the image and display the decoded text in detail. The user can select the decoded text or explicitly open an HTTP(S) link. Archive cards show up to 12 top-level ZIP/TAR entries. CSV/TSV and XLSX cards show at most four columns and five data rows; an XLSX without a readable grid shows sheet names. Copy and send use the original history item. Items without an annotation use the normal content presentation.

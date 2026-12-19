@@ -241,6 +241,10 @@ func TestFavoriteAndTagMutationPreservesLayoutAndDetailCache(t *testing.T) {
 	var textContentFetches, imgContentFetches atomic.Int32
 
 	mux := http.NewServeMux()
+	mux.HandleFunc("POST /v1/history/img-1/use", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotImplemented)
+		_ = json.NewEncoder(w).Encode(map[string]string{"reason": "unsupported", "error": "unsupported"})
+	})
 	mux.HandleFunc("GET /v1/status", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(api.Status{ID: "svc-fav", Name: "TestMac"})
 	})
@@ -466,6 +470,18 @@ func TestFavoriteAndTagMutationPreservesLayoutAndDetailCache(t *testing.T) {
 	if live.contentSerial != imgSerialBefore {
 		t.Fatalf("favoriting image dropped cached image (contentSerial %d -> %d)", imgSerialBefore, live.contentSerial)
 	}
+
+	t.Run("unsupported image copy", func(t *testing.T) {
+		if err := tt.Click("复制"); err != nil {
+			t.Fatal(err)
+		}
+		waitFixtureView(t, tt, func() bool { return !live.busy && live.message != "" })
+		tt.Advance(300 * time.Millisecond)
+		captureLiveFrame(t, tt, "unsupported-copy")
+		if !tt.HasText("此设备不支持复制该内容。") || tt.HasText("已复制") || tt.HasText("当前选择的本地同步渠道与该票据不兼容，请切换为对应的同步渠道。") {
+			t.Fatalf("unexpected image copy feedback: %q", live.message)
+		}
+	})
 
 	// Sanity check: an actual Parts availability change MUST still invalidate cached detail.
 	oldItem := api.HistoryItem{Kind: "image", TotalBytes: 100, Parts: []api.HistoryPart{{Available: false, Kind: "representation", MIME: "image/png", Size: 100}}}

@@ -128,7 +128,6 @@ def exercise(repo, results):
         if "FORGED" in summary.read_text().splitlines() or "<details>" in summary.read_text():
             raise AssertionError(f"{name} has incomplete or unsafe summary")
         results[name] = report
-        return report
 
     for path, expected in (
         (".golangci-strict.yml", "lint"),
@@ -196,8 +195,9 @@ def exercise(repo, results):
         path = ".github/workflows/pr-checks.yml"
         check(name, preview({path: WORKFLOW.read_text().replace(before, after)}), None)
     matched = {"docs_site": "docs-site/site\nname.ts", "release": "release/file", "linux_metadata": "packaging/linux/AppRun"}
-    group = check("group-workflows", preview(dict.fromkeys(matched.values(), "x")),
-                  "docs_site linux_metadata release", EVENT_NAME="merge_group")
+    check("group-workflows", preview(dict.fromkeys(matched.values(), "x")),
+          "docs_site linux_metadata release", EVENT_NAME="merge_group")
+    group = results["group-workflows"]
     if any(path not in group["jobs"][job]["reason"] for job, path in matched.items()):
         raise AssertionError("missing input in the merge group summary")
 

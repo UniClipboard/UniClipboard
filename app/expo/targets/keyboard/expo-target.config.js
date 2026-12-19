@@ -8,6 +8,6 @@ module.exports = (config) => ({
   entitlements: {
     "com.apple.security.application-groups": (
       config.ios.entitlements["com.apple.security.application-groups"] ?? []
-    ).filter((group) => group.endsWith(".incoming-share")),
+    ).filter((group) => group === "group.app.uniclipboard.UniClipboard.dev" || group.endsWith(".incoming-share")),
   },
 });

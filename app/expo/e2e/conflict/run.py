@@ -23,7 +23,6 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
 EXPO_E2E = HERE.parent
 BASELINE = ROOT / "e2e/mobile-to-desktop"
-APP = "app.uniclipboard.shell"
 FIXTURE = "app.uniclipboard.e2e.clipboard"
 DEVICE_NAME = "Unic 0046 Desktop"
 
@@ -80,6 +79,7 @@ def start(cleanup, output, program, args=(), env=None):
 class Mobile:
     def __init__(self, options):
         self.options = options
+        self.app_id = baseline.APP_IDS[options.platform]
         self.ios = options.platform == "ios"
         self.device = options.device
         self.output = options.output
@@ -102,25 +102,25 @@ class Mobile:
             "UNIC_UPDATE_BASE_URL": "http://127.0.0.1:1",
         }
         if self.ios:
-            for artifact, expected_id in ((self.options.app, APP), (self.options.fixture, FIXTURE)):
+            for artifact, expected_id in ((self.options.app, self.app_id), (self.options.fixture, FIXTURE)):
                 with (artifact / "Info.plist").open("rb") as stream:
                     if plistlib.load(stream)["CFBundleIdentifier"] != expected_id:
                         raise RuntimeError(f"Expected the isolated iOS artifact {expected_id}")
             devices = json.loads(checked("xcrun", "simctl", "list", "devices", "booted", "--json"))["devices"]
             if not any(device["udid"] == self.device for group in devices.values() for device in group):
                 raise RuntimeError("Select a booted, disposable iOS Simulator")
-            if f'"{APP}"' in self.simctl("listapps"):
+            if f'"{self.app_id}"' in self.simctl("listapps"):
                 raise RuntimeError("Select an iOS Simulator without an existing shell installation")
             self.simctl("install", self.options.app, timeout=120)
             self.simctl("install", self.options.fixture, timeout=120)
         else:
             if not re.fullmatch(r"emulator-[0-9]+", self.device):
                 raise RuntimeError("Select a disposable Android emulator")
-            if self.adb("shell", "pm", "list", "packages", APP):
+            if self.adb("shell", "pm", "list", "packages", self.app_id):
                 raise RuntimeError("Select an Android emulator without an existing shell installation")
             sdk = Path(os.environ.get("ANDROID_HOME", Path.home() / "Library/Android/sdk"))
             analyzer = os.environ.get("APKANALYZER_BIN", sdk / "cmdline-tools/latest/bin/apkanalyzer")
-            for artifact, expected_id in ((self.options.app, APP), (self.options.fixture, FIXTURE)):
+            for artifact, expected_id in ((self.options.app, self.app_id), (self.options.fixture, FIXTURE)):
                 if checked(analyzer, "manifest", "application-id", artifact) != expected_id:
                     raise RuntimeError(f"Expected the isolated Android artifact {expected_id}")
             for port in (relay_port, derp["map_port"], derp["derp_port"]):
@@ -130,7 +130,7 @@ class Mobile:
             self.adb("install", "-r", self.options.app, timeout=120)
             self.adb("install", "-r", self.options.fixture, timeout=120)
             if self.options.grant_overlay:
-                self.adb("shell", "appops", "set", APP, "SYSTEM_ALERT_WINDOW", "allow")
+                self.adb("shell", "appops", "set", self.app_id, "SYSTEM_ALERT_WINDOW", "allow")
 
     def open(self, *, share=None):
         if self.ios:
@@ -139,9 +139,9 @@ class Mobile:
                 self.simctl("launch", FIXTURE, "-shareText", share)
                 return
             env = {f"SIMCTL_CHILD_{key}": value for key, value in self.overrides.items()}
-            self.simctl("launch", APP, env=os.environ | env)
+            self.simctl("launch", self.app_id, env=os.environ | env)
             return
-        args = ["am", "start", "-W", "-n", f"{APP}/.MainActivity"]
+        args = ["am", "start", "-W", "-n", f"{self.app_id}/.MainActivity"]
         for key, value in self.overrides.items():
             args += ["--es", key, value]
         if share is not None:
@@ -150,9 +150,9 @@ class Mobile:
 
     def stop(self):
         if self.ios:
-            self.simctl("terminate", APP)
+            self.simctl("terminate", self.app_id)
         else:
-            self.adb("shell", "am", "force-stop", APP)
+            self.adb("shell", "am", "force-stop", self.app_id)
 
     def seed(self, case, text):
         if self.ios:

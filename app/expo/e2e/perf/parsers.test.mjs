@@ -146,7 +146,7 @@ describe("Aggregation, evaluation, and reporting", () => {
       platform: "ios",
       device: "00008140-TEST",
       deviceType: "physical",
-      appId: "app.uniclipboard.shell",
+      appId: "app.uniclipboard.UniClipboard.dev",
       collector: "xctrace",
       iterations: 3,
       status: "passed",

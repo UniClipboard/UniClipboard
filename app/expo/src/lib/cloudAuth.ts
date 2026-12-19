@@ -35,7 +35,7 @@ export async function clearLegacyCloudSession(): Promise<void> {
 
 function getRedirectUri(): string {
   const scheme =
-    Application.applicationId === 'app.uniclipboard.shell'
+    Application.applicationId === 'app.uniclipboard.shell' || Application.applicationId === 'app.uniclipboard.UniClipboard.dev'
       ? 'uniclipboard-ui-shell'
       : 'uniclipboard';
   return `${scheme}://auth/callback`;

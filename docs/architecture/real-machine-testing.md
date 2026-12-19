@@ -64,7 +64,8 @@ a transfer. The controller records the actual participants and observations.
 ## iOS simulator acceptance
 
 The `ios-sync-latency` suite uses a strict lab inventory with two distinct,
-booted iOS simulator UUIDs and a prepared Shell bundle. It uses the common
+booted iOS simulator UUIDs and a prepared `app.uniclipboard.UniClipboard.dev`
+Simulator build. It uses the common
 `plan`, `doctor`, and `run` commands. Device preflight is read-only.
 The controller freezes the runner and Go fixture inputs. The simulator
 runner checks the installed App hashes against the prebuilt input.

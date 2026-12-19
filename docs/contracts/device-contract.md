@@ -193,6 +193,12 @@ startup. Go advertises the service on the same interface.
   leaves an established connection intact. Keep other pairing methods
   available when discovery cannot start.
 
+The iOS development bundle is `app.uniclipboard.UniClipboard.dev` on both
+devices and Simulator. The host, Share and Keyboard share the App Group
+`group.app.uniclipboard.UniClipboard.dev`. Production uses
+`group.app.uniclipboard.UniClipboard.incoming-share` for the same data.
+The Android development package remains `app.uniclipboard.shell`.
+
 Both iOS build variants declare local network usage and `_uniclip._tcp`.
 Raw multicast requires the multicast entitlement in the signing profile
 and signed app. The iOS sheet treats an Engine `denied` result as unavailable

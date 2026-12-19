@@ -23,7 +23,7 @@ its existing suite before changing that suite.
 | Production startup, daemon restart, reconnect and compatibility | E1, platform-specific opt-ins require their own evidence | [Headless](headless/README.md), `make headless-e2e`, `make service-lifecycle-e2e` |
 | Pairing across daemon upgrades and shared-host pairwise transfers | E1, two private profiles with loopback DERP, both approvals required | [Compatibility and sync.local replay](../docs/exec/0058-phase-6-evidence.md#shared-host-pairing) |
 | Window interactions, clipboard, processes and software views | Check mode and guest requirements before claiming E3 | [Desktop cases](../app/desktop/e2e/CASES.md), [runner](../app/desktop/e2e/README.md), `make desktop-e2e CASE=<id>` |
-| History, selection, permissions, settings, image intake | E3, disposable iOS simulator or Android emulator | [Mobile driver](mobile/README.md), [Expo execution](../app/expo/e2e/README.md), flow groups below |
+| History, selection, permissions, settings, image intake | E3, disposable iOS Simulator (`app.uniclipboard.UniClipboard.dev`) or Android emulator (`app.uniclipboard.shell`) | [Mobile driver](mobile/README.md), [Expo execution](../app/expo/e2e/README.md), flow groups below |
 | Multiple production services | E2, macOS, Linux, Windows | [Real sync](real/README.md), private lab selectors below |
 | Cross-app delivery and actual paste | E4, simulated mobile endpoints and Windows VM or supervised physical Mac and Android | [Cross-app runner](mobile-to-desktop/README.md), directions below |
 | Foreground history image, receipt and latency | E4, two iOS simulators | [iOS latency](ios-sync-latency/README.md), `--suite ios-sync-latency` with [private lab template](real/lab.ios.example.toml) |

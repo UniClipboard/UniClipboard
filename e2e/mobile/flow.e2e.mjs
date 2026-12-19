@@ -5,7 +5,7 @@ import { expect, secrets } from "e2e";
 import { clipboard, shell } from "./device.mjs";
 
 const flow = await import(pathToFileURL(process.env.UNIC_FLOW).href);
-const bundleId = flow.fixture ? clipboard : shell;
+const bundleId = flow.fixture ? clipboard : shell[process.env.E2E_PLATFORM];
 
 function param(name) {
   const value = process.env[name];

@@ -184,7 +184,9 @@ final class KeyboardSnapshotStore {
       return nil
     }
     let mainID = String(extID.dropLast(".Keyboard".count))
-    return fileManager.containerURL(forSecurityApplicationGroupIdentifier: "group.\(mainID).incoming-share")
+    let groupID = mainID == "app.uniclipboard.UniClipboard.dev"
+      ? "group.\(mainID)" : "group.\(mainID).incoming-share"
+    return fileManager.containerURL(forSecurityApplicationGroupIdentifier: groupID)
   }
 
   var sharedEngineDataDir: URL? {

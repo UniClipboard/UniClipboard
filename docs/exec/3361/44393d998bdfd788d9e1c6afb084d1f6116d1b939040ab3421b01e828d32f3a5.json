@@ -1,0 +1,71 @@
+{
+  "issue": 3361,
+  "pr": 3356,
+  "head": "2d0f9e49bdaf74d829500530ea373941d25ea889",
+  "base": "9a2e3b6237d1397ba021bb318ffc0e5ec9cc06e5",
+  "gate": 2,
+  "result": "passed",
+  "time": "2026-12-19T12:19:45Z",
+  "environment": "macOS isolated E1, clean detached PR head for the full Make replay, no native clipboard or lab",
+  "execution": "M1 repair. Verified the production Headless suite, daemon and plugin cleanup, failure controls, configuration reload boundaries and runner guards. Independent re-verification required.",
+  "harness": "https://github.com/UniClipboard/UniClipboard/blob/2d0f9e49bdaf74d829500530ea373941d25ea889/docs/exec/e2e-consolidation.md#headless-shutdown",
+  "prior_candidate": "086385a3a099e50d449a4e773be8069395927d35",
+  "prior_gate2": "5ecbb6c757c7c78db34e46b5e8c2f5ce7d74708261c7e9fc118f34e2a59e2e0a",
+  "prior_independent_technical_failure_sha256": "42b1442aaa54989ae670398381b4df4b2af7df315bb97f45da9c7170004785d7",
+  "prior_failure": "Technical FAIL at 086385a3a. No formal Gate 3 submission. Four successful Make cases left two Text Tools executables matching the native digest. Preserved both files and the first receipt.",
+  "repair": "https://github.com/UniClipboard/UniClipboard/actions/runs/50484759143",
+  "claims": [
+    "On 9a2e3b623 the isolated focused case passed 24 checks and left two matching copies totaling 10256836 bytes.",
+    "A separate host failed during pairing on 9a2e3b623. One matching staged copy remained. This pairing failure is still open.",
+    "On the repaired head the full Make command returned 0. The focused production case retained all 24 checks and all four daemon generations passed cleanup.",
+    "Production external API passed.",
+    "Production reconnect catch-up passed.",
+    "Production peer sync compatibility passed.",
+    "All three secondary manifest checksums matched. The primary manifest source commit and Headless test hash matched the candidate.",
+    "No staged plugin copies remained. The plugin process was observed during execution and exited.",
+    "Failure after a Text Tools action preserved the first diagnostic. Three daemon cleanups passed.",
+    "Delayed shutdown failed with both the original error and the missed five-second deadline. Only text-tools-enabled reported false.",
+    "A mismatched PID prevented the service stop request and failed the correct cleanup. No staging survived fixture removal.",
+    "An injected staging directory failed the native verdict and test despite all 24 checks passing. Only restart reported false.",
+    "The delayed adapter control still rejected the timeout and failed the native reconnect verdict.",
+    "All five fault controls were replayed on the final tracked source. The first adapter and residue runs before reformatting the mode literal are also preserved.",
+    "The previous race job 155764542426 reported three callbacks. A delayed earlier callback plus two burst notifications reproduced the count. The exact hosted schedule is unknown.",
+    "The updated watcher test accepted that two-notification burst and still rejected three burst notifications. The 300 ms window and upper bound are unchanged.",
+    "Headless and localconfig race package checks passed. No production file changed in this repair.",
+    "All 48 Make pipeline controls passed and 51 checksums matched.",
+    "All five restricted selectors returned 2 before dispatch without a lab grant.",
+    "Documentation preflight passed with the existing pipeline freshness warning."
+  ],
+  "control_observations_sha256": {
+    "early": "4b6770b72a73c6c7986bd7ea83e8bc2450a41c11914ebc7cadb0797eb3dc39c9",
+    "timeout": "406692535da439d0012dd9b406994c0e5fad657d3a05229ea6a7af8f73b6bcea",
+    "mismatch": "6a5663f234ed90236f539b7eed00ed9e74c308e87b0b204c36717d240883de7d",
+    "residue": "50aa01a57b342883578c9aa541090a94835fc44e2eaba6d692f4c68d877e78e7",
+    "adapter": "850108bda74cfb00c1736ea971b09055fb671ef29476ec94a36990e20e671fd0"
+  },
+  "initial_config_failure": "https://github.com/UniClipboard/UniClipboard/actions/runs/50481528976/job/155764542426",
+  "candidate_ci": "https://github.com/UniClipboard/UniClipboard/actions/runs/50486127631",
+  "make_time_seconds": 249.31,
+  "manifest_sha256": {
+    "manifest.json": "f2dc21d8383929557b0b1504c91d1cae9dd028c5254c665e859e0f64cb7ec77f",
+    "external-api/manifest.json": "ddcb79b6855073eff6f5c629ce653e0590c4a9ef354c0448157eac4401739ef8",
+    "reconnect-catchup/manifest.json": "63290d6a522c6d389cf15d2bb8b4907762072f6f7ce5288c58508b6ae2a6f45f",
+    "peer-sync-compatibility/manifest.json": "fe9733004614d637d05cb7076bb7f780315d565b69c99fbf64b9ae82a4064bad"
+  },
+  "open": [
+    "Historical pairing exit 1 on f14f5ffa1 remains unresolved. Retain the 19/20 batch.",
+    "Gate 3 requires a separate authorized verifier. No M2 or retirement.",
+    "Refresh applicable CI before delivery."
+  ],
+  "NOT_RUN": [
+    "desktop-native",
+    "ios-pair",
+    "mobile",
+    "paint",
+    "real",
+    "supervised physical case 03",
+    "optional directory LAN",
+    "native clipboard",
+    "external labs"
+  ]
+}

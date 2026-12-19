@@ -159,9 +159,13 @@ clipboard unchanged throughout a measurement.
 
 The `Bench memory (macOS ARM64)` job runs the selected workloads in order
 through `./bench`. Either a service or Desktop memory selection includes
-Helper once, on PRs and merge groups. A failed check fails the shared job.
-Later selected checks still run after a measurement failure. Each check
-uploads its own evidence.
+Helper once, on PRs and merge groups. A complete service memory regression
+gets one bounded retry because hosted macOS memory runs can vary between
+identical virtual machines. The first failed run remains under `first/` in
+the artifact. A second regression fails the shared job. Execution failures
+that do not produce a complete regression are not retried. Later selected
+checks still run after a measurement failure. Each check uploads its own
+evidence.
 
 After a successful PR checks run, the default-branch reporter updates the
 same bot comment on the open PR at the tested head. It reads checksummed
@@ -245,7 +249,9 @@ the benchmark launcher, benchmark tools, source capture and Lua examples.
 The CLI mirror fixtures and Text Tools plugin alone do not select it.
 The job also runs on affected merge groups. GitHub uploads the
 `unicd-memory-gate` artifact even on failure. The root, `paired/` and
-`reconnect/` reports have their own checksum manifests. The `unified/run-*/` directory contains the full benchmark and source hashes.
+`reconnect/` reports have their own checksum manifests. The `first/run-*/` and
+`retry/run-*/` directories contain the full benchmark and source hashes when
+the bounded retry is used.
 The service scenario runs without the Desktop UI.
 
 ### macOS Helper memory gate

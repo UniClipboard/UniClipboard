@@ -215,7 +215,9 @@ func setup(env *testscript.Env) error {
 				st.cleanupFailures = append(st.cleanupFailures, "daemon "+name+" reported a data race")
 			}
 		}
-		exportArtifact(env, st)
+		// Fatal marks the test failed before Go runs deferred functions.
+		// The manifest must include cleanup failures as well as script failures.
+		defer exportArtifact(env, st)
 		if len(st.cleanupFailures) != 0 {
 			env.T().Fatal("FAIL: CLI cleanup:", strings.Join(st.cleanupFailures, ", "))
 		}

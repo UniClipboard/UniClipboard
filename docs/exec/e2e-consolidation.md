@@ -628,3 +628,13 @@ and `SHA256SUMS`. The batch already failed on the baseline due to the
 deliberate file assertion. Use the single delayed selectors separately
 to verify exit propagation. Run the unchanged default directory batch
 in a fresh checkout for normal pairing, transfer, cancellation and restart.
+
+Also compare the native script manifest against each Go child result.
+On `c8b6fb065`, both delayed-only cases still wrote `passed: true`
+before reporting the teardown error. The primary failure and normal
+cases agreed. Preserve that failed comparison. For a direct check,
+run the same four controls with `UNIC_E2E=1 UNIC_E2E_ARTIFACTS="$DIR"
+go test -race -count=1 -v ./e2e/cli -run '^TestCLI$/^cleanup-'`
+using an absolute private output path. Inspect `script-*/manifest.json`
+there. Only `cleanup-ok` may report success. Keep this private
+artifact check separate from the frozen runner's receipt.

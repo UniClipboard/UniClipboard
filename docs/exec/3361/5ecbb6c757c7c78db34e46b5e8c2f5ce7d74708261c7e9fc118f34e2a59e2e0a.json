@@ -1,0 +1,65 @@
+{
+  "issue": 3361,
+  "head": "086385a3a099e50d449a4e773be8069395927d35",
+  "base": "9a2e3b6237d1397ba021bb318ffc0e5ec9cc06e5",
+  "pr": 3356,
+  "scope": "Runner reliability. Retain the original selectors and callers. No M2, device acceptance or retirement.",
+  "gate": 2,
+  "result": "passed",
+  "time": "2026-12-19T11:30:58Z",
+  "environment": "macOS, clean PR head. E1 isolated fixtures and offline controls only.",
+  "execution": "M1 runner implementation. Rechecked Make, CLI and syncpath packages, teardown and lab guards at head. Retained earlier workflow replays with their original source identities.",
+  "harness": "https://github.com/UniClipboard/UniClipboard/blob/086385a3a099e50d449a4e773be8069395927d35/docs/exec/e2e-consolidation.md#m1-handoff",
+  "gate1": "236c7c708695ea5b3148f6dcb63addb915e1f4f8ccdd8db32811baed5a921251",
+  "candidate_checks": [
+    "git diff --check passed. Only the handoff changed after d22702114.",
+    "Make controls passed 48/48. Seven valid runs succeeded. All 18 skips, seven empty selections, eight failed children and eight log failures returned 2.",
+    "All 51 Make checksums matched. Manifest SHA-256 67b79744eb86c7ac5eb2ad39c82044aabfff78213242a2a25c62fbc59104f691.",
+    "Offline controller cleanup passed 12/12 including uninstall after termination timeout and retention of the primary launch failure.",
+    "Five restricted selectors stopped with exit 2 before device interaction.",
+    "CLI package race check passed without E2E opt-in.",
+    "Syncpath package race check passed without E2E opt-in.",
+    "Docscheck passed with existing freshness warnings on identity-and-trust and pipeline.",
+    "All 2783 archived checksums matched. Original failures remain preserved.",
+    "Prior same-head PR checks https://github.com/UniClipboard/UniClipboard/actions/runs/50478790235. Refresh CI before delivery."
+  ],
+  "archive_index_sha256_by_entry_count": {
+    "1066": "6c88e99604e7757d1ade79a32682b2ba955ad0654add3d3e07bff0be395130a0",
+    "1068": "f58a87fb7cd0227f70ac878cfcbe8be7eea43bd1094d8a60a92f32e571797527",
+    "649": "db1c85186b9ca81a4b7cdbde18346bb11d6e7a15880bb5dea653b048d41d13de"
+  },
+  "previous_replays": [
+    "1e748b1a1 lifecycle passed 30/30 with ten cleanup receipts.",
+    "ce5ceb04a default directory batch passed 20/20 including deferred receive, source metadata and cancellation.",
+    "ce5ceb04a four native manifests agreed with child results, including both cleanup timeout cases and combined failure.",
+    "ce5ceb04a transfer passed three scripts with no remaining observed processes or temporary roots.",
+    "860bd755a failed byte count was 17 in each direction. The receiving clipboard remained unchanged.",
+    "860bd755a send fault reported local commit, exit 4 and failed delivery.",
+    "e6e7175d6 independent Make direct passed in 104.40 s with delivery after relay close and unknown count 0 to 1.",
+    "e6e7175d6 independent forced DERP passed in 103.53 s with unknown count 0 to 1 and no direct samples through shutdown.",
+    "e6e7175d6 listener restart passed.",
+    "e6e7175d6 relay isolation passed. Both temporary roots were removed.",
+    "d22702114 independent offline teardown replay passed 10/10."
+  ],
+  "evidence": [
+    "https://github.com/UniClipboard/UniClipboard/blob/086385a3a099e50d449a4e773be8069395927d35/docs/exec/e2e-consolidation.md#m1-failure-investigation",
+    "https://github.com/UniClipboard/UniClipboard/blob/086385a3a099e50d449a4e773be8069395927d35/docs/exec/e2e-consolidation.md#m1-repair-evidence",
+    "https://github.com/UniClipboard/UniClipboard/blob/086385a3a099e50d449a4e773be8069395927d35/docs/exec/e2e-consolidation.md#m1-verification-after-review",
+    "https://github.com/UniClipboard/UniClipboard/blob/086385a3a099e50d449a4e773be8069395927d35/docs/exec/e2e-consolidation.md#m1-process-replay",
+    "https://github.com/UniClipboard/UniClipboard/blob/086385a3a099e50d449a4e773be8069395927d35/docs/exec/e2e-consolidation.md#m1-review-replay"
+  ],
+  "open": [
+    "Original directory-source-metadata pairing exit 1 on f14f5ffa1 remains unexplained. Retain 19/20 and the original record.",
+    "Independent Gate 3 pending. No migration or retirement decision."
+  ],
+  "NOT_RUN": [
+    "desktop-native",
+    "ios-pair",
+    "mobile",
+    "paint",
+    "real",
+    "supervised physical case 03",
+    "optional directory LAN",
+    "Linux temporary socket replay"
+  ]
+}

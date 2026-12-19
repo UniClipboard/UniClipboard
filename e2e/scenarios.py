@@ -190,6 +190,8 @@ def cross_app(out, suite, platform, cases):
     report = read(out / suite / "manifest.json")
     prefix = "windows-ios" if suite == "safari" else platform
     expected = [prefix + "-" + kind for kind in cases]
+    require(report["source"]["commit"] == invoke("git", "rev-parse", "HEAD").strip(),
+            "stale cross-app evidence")
     require(report["status"] == "passed" and [row["case_id"] for row in report["cases"]] == expected
             and all(row["status"] == "passed" for row in report["cases"]), "incomplete cross-app selection")
     cleanup = report["cleanup"]
@@ -214,6 +216,7 @@ def mobile_cases(out, suite, platform, cases):
         invoke(sys.executable, "-B", "app/expo/e2e/android-original-image.py", *args,
                "--out", output, "--formats", ",".join(cases))
         receipt = read(output / "receipt.json")
+        require(receipt["source_commit"] == invoke("git", "rev-parse", "HEAD").strip(), "stale image receipt")
         require(receipt["status"] == "PASS" and [r["source"] for r in receipt["cases"]] == cases,
                 "incomplete Android image capture")
     else:
@@ -229,9 +232,9 @@ def mobile_cases(out, suite, platform, cases):
         rows = receipt["cases"]
         require({name for name, row in rows.items() if row["status"] != "NOT_RUN"} == set(cases),
                 "incomplete mobile selection")
+        require(all(rows[name]["status"] in ("PASS", "PARTIAL") for name in cases), "mobile case failed")
         if any(rows[name]["status"] == "PARTIAL" for name in cases):
             raise Blocked("partial mobile coverage, inspect the original receipt")
-        require(all(rows[name]["status"] == "PASS" for name in cases), "mobile case failed")
     return {"passed": cases}
 
 

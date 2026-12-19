@@ -34,6 +34,8 @@ def sha256_file(path: Path) -> str:
 def sha256_tree(path: Path) -> str:
     if path.is_file():
         return sha256_file(path)
+    if not path.is_dir():
+        raise ValueError("Missing build input")
     h = hashlib.sha256()
     for p in sorted(path.rglob("*")):
         if p.is_file() and not p.is_symlink():
@@ -48,24 +50,29 @@ def capture(cmd, cwd=None, env=None, timeout=120):
     ).strip()
 
 
-def verify_artifact(platform: str, artifact: Path):
+def verify_artifact(platform: str, artifact: Path, *, bundle_id=None, analyzer="apkanalyzer", executable=False):
+    expected_id = bundle_id or APP_IDS[platform]
     if platform == "ios":
         if artifact.suffix != ".app" or not artifact.is_dir():
             raise ValueError("Expected a Simulator .app")
         with (artifact / "Info.plist").open("rb") as info:
             plist = plistlib.load(info)
-        if not isinstance(plist, dict) or plist.get("CFBundleIdentifier") != APP_IDS[platform]:
-            raise ValueError("Expected the isolated Simulator UI shell")
+        if not isinstance(plist, dict) or plist.get("CFBundleIdentifier") != expected_id:
+            raise ValueError(f"Expected the isolated simulator bundle {expected_id}")
+        if executable:
+            name = plist.get("CFBundleExecutable")
+            if not name or Path(name).name != name or not (artifact / name).is_file():
+                raise ValueError("Missing simulator executable")
         if "DTPlatformName" in plist and plist["DTPlatformName"] != "iphonesimulator":
             raise ValueError("Expected an iOS Simulator build")
     else:
         if artifact.suffix != ".apk" or not artifact.is_file():
             raise ValueError("Expected an Android .apk")
         package = capture([
-            os.environ.get("APKANALYZER_BIN", "apkanalyzer"), "manifest", "application-id", str(artifact)
+            os.environ.get("APKANALYZER_BIN", analyzer), "manifest", "application-id", str(artifact)
         ])
-        if package != APP_IDS[platform]:
-            raise ValueError("Expected the isolated Android UI shell")
+        if package != expected_id:
+            raise ValueError(f"Expected the isolated Android artifact {expected_id}")
 
 
 def verify_virtual_device(platform: str, device: str):
@@ -141,6 +148,9 @@ def run_flow(platform: str, device: str, flow: Path, env_vars: dict, out_dir: Pa
     if (
         receipt.get("status") != "PASS"
         or receipt.get("flow") != flow.relative_to(REPO).as_posix()
+        or receipt.get("source") != capture(["git", "rev-parse", "HEAD"], cwd=REPO)
+        or receipt.get("sha256") != sha256_file(flow)
+        or receipt.get("lockSha256") != sha256_file(FLOW_RUNNER.with_name("bun.lock"))
         or receipt.get("platform") != platform
         or receipt.get("deviceSha256") != sha256_bytes(device.encode())
     ):

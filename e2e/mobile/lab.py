@@ -77,6 +77,7 @@ def start(cleanup, output, program, args=(), env=None):
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait(timeout=5)
+                raise RuntimeError(f"{program.name} required forced shutdown") from None
 
     cleanup.callback(stop)
     return process

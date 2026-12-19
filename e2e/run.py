@@ -97,9 +97,9 @@ def selection(args, available, parser):
         prefix = platform.upper()
         keys.append(prefix + "_DEVICE")
         tools.append("xcrun" if platform == "ios" else "adb")
+        tools.append("node")
         if suite != "intake":
             keys.append(prefix + "_APP")
-            tools.append("node")
         if suite in ("conflict", "transfer-ux"):
             keys.extend([prefix + "_FIXTURE", "UNIC_E2E_BIN", "DERP_BIN"])
         if suite in ("delivery", "paint", "safari"):

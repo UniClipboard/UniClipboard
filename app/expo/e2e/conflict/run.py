@@ -8,7 +8,6 @@ from functools import partial
 import json
 import os
 from pathlib import Path
-import plistlib
 import re
 import shlex
 import socket
@@ -72,12 +71,12 @@ class Mobile:
             "UNIC_TAILCAT_DERP_MAP_URL": derp["map_url"],
             "UNIC_UPDATE_BASE_URL": "http://127.0.0.1:1",
         }
+        sdk = Path(os.environ.get("ANDROID_HOME", Path.home() / "Library/Android/sdk"))
+        for artifact, expected_id in ((self.options.app, self.app_id), (self.options.fixture, FIXTURE)):
+            driver.verify_artifact(self.options.platform, artifact, bundle_id=expected_id,
+                                   analyzer=sdk / "cmdline-tools/latest/bin/apkanalyzer")
         driver.verify_virtual_device(self.options.platform, self.device)
         if self.ios:
-            for artifact, expected_id in ((self.options.app, self.app_id), (self.options.fixture, FIXTURE)):
-                with (artifact / "Info.plist").open("rb") as stream:
-                    if plistlib.load(stream)["CFBundleIdentifier"] != expected_id:
-                        raise RuntimeError(f"Expected the isolated iOS artifact {expected_id}")
             if f'"{self.app_id}"' in self.simctl("listapps"):
                 raise RuntimeError("Select an iOS Simulator without an existing shell installation")
             self.simctl("install", self.options.app, timeout=120)
@@ -85,11 +84,6 @@ class Mobile:
         else:
             if self.adb("shell", "pm", "list", "packages", self.app_id):
                 raise RuntimeError("Select an Android emulator without an existing shell installation")
-            sdk = Path(os.environ.get("ANDROID_HOME", Path.home() / "Library/Android/sdk"))
-            analyzer = os.environ.get("APKANALYZER_BIN", sdk / "cmdline-tools/latest/bin/apkanalyzer")
-            for artifact, expected_id in ((self.options.app, self.app_id), (self.options.fixture, FIXTURE)):
-                if checked(analyzer, "manifest", "application-id", artifact) != expected_id:
-                    raise RuntimeError(f"Expected the isolated Android artifact {expected_id}")
             for port in (relay_port, derp["map_port"], derp["derp_port"]):
                 mapping = f"tcp:{port}"
                 self.adb("reverse", "--no-rebind", mapping, mapping)

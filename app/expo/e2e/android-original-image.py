@@ -16,6 +16,9 @@ import time
 
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "e2e"))
+from mobile.driver import verify_virtual_device
+
 DB = "/data/user/0/app.uniclipboard.shell/files/unic-v2/unic.db"
 HISTORY = "/data/user/0/app.uniclipboard.shell/files/unic-v2/history"
 BASE = ROOT / "engine/testdata/original-image-v2"
@@ -128,6 +131,7 @@ def main():
     args.out.mkdir(parents=True, exist_ok=True)
     if (args.out / "receipt.json").exists():
         parser.error("select a fresh output directory")
+    verify_virtual_device("android", args.device)
     receipt = {
         "source_commit": subprocess.check_output(["git", "rev-parse", "HEAD"],
                                                  cwd=ROOT, text=True).strip(),
@@ -150,7 +154,8 @@ def main():
             receipt["cases"].append(result)
             print("wrong_mime", result["status"], flush=True)
     except Exception as error:
-        receipt["first_error"] = str(error)
+        # Subprocess arguments can include a serial and private paths.
+        receipt["first_error"] = type(error).__name__
     receipt["status"] = "PASS" if len(receipt["cases"]) == len(formats) + int(args.negative) and all(
         case["status"] == "PASS" for case in receipt["cases"]
     ) and "first_error" not in receipt else "FAIL"

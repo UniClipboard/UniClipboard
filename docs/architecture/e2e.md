@@ -1,5 +1,9 @@
 ---
 paths:
+  - e2e/run.py
+  - e2e/runner.py
+  - e2e/scenarios.py
+  - e2e/mobile/delivery.py
   - e2e/make-pipelines.sh
   - e2e/mobile-to-desktop/run.py
   - e2e/mobile/driver.py
@@ -25,7 +29,7 @@ in one file. Use the smallest change that preserves the existing boundary.
 
 ## Current implementation
 
-The [sample launcher](../../e2e/samples/run.py) selects one existing case or
+The [sample selector](../../e2e/scenarios.py) selects one existing case or
 the smallest self-contained suite. The owning runner retains build, operation,
 timeout and teardown control. The launcher checks selection or native receipts
 and emits a per-attempt summary. The [catalog](../../e2e/CASES.md) remains the
@@ -117,6 +121,9 @@ CLI script also needs its own passing manifest. Desktop runs a repeated
 `--case` selection in one snapshot. Its owner checks native results and
 publishes the final manifest after private cleanup and report generation.
 The caller verifies that the exact set passed on the selected revision.
+Mobile Flow receipts bind the selected device, platform, Flow file digest,
+driver lockfile and Git revision. The Android image harness applies the
+same virtual-device check before the first fixture operation.
 
 The [shared entry](../../e2e/run.py) reads the native inventories and
 the [bounded sample selectors](../../e2e/scenarios.py). It dispatches

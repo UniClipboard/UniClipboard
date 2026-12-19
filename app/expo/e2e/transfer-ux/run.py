@@ -14,7 +14,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import plistlib
 import signal
 import subprocess
 import sys
@@ -80,13 +79,7 @@ class IOSSimulator:
         # Validate both bundles and the exact simulator before the first mutation.
         artifacts = ((self.options.app, APP), (self.options.fixture, FIXTURE))
         for artifact, expected_id in artifacts:
-            info = plistlib.loads((artifact / "Info.plist").read_bytes())
-            executable = info.get("CFBundleExecutable")
-            if (artifact.suffix != ".app" or info.get("CFBundleIdentifier") != expected_id
-                    or info.get("DTPlatformName", "iphonesimulator") != "iphonesimulator"
-                    or not executable or Path(executable).name != executable
-                    or not (artifact / executable).is_file()):
-                raise RuntimeError(f"Expected the isolated simulator bundle {expected_id}")
+            driver.verify_artifact("ios", artifact, bundle_id=expected_id, executable=True)
         driver.verify_virtual_device("ios", self.device)
         if f'"{APP}"' in self.simctl("listapps"):
             self.simctl("uninstall", APP)

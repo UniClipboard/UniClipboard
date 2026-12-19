@@ -234,7 +234,7 @@ func TestContentProcessE2E(t *testing.T) {
 				slow.CancelOnContext = true
 				done := make(chan error, 1)
 				go func() { _, err := e.RunAction(child, slow); done <- err }()
-				waitAdmission(t, ctx, marker)
+				waitAdmission(ctx, t, marker, "waitcancel")
 				stop()
 				if err := <-done; !hasCode(err, engineapi.CodeCancelled) {
 					t.Fatal("caller cancellation", err)
@@ -348,7 +348,7 @@ func TestContentProcessE2E(t *testing.T) {
 		request := engineapi.RunActionRequest{RequestID: "blocked-cancel", Key: "example.content/blocked", HistoryID: src.HistoryID, CancelOnContext: true}
 		done := make(chan error, 1)
 		go func() { _, err := e.RunAction(child, request); done <- err }()
-		waitAdmission(t, ctx, marker)
+		waitAdmission(ctx, t, marker, "blocked")
 		stop()
 		if err := <-done; !hasCode(err, engineapi.CodeCancelled) {
 			t.Fatal(err)
@@ -404,14 +404,18 @@ func hasCode(err error, code engineapi.Code) bool {
 	var e *engine.Error
 	return errors.As(err, &e) && e.Code == code
 }
-func waitAdmission(t *testing.T, ctx context.Context, path string) {
+func waitAdmission(ctx context.Context, t *testing.T, path, action string) {
 	t.Helper()
 	ticker := time.NewTicker(time.Millisecond)
 	defer ticker.Stop()
 	for {
-		if _, err := os.Stat(path); err == nil {
+		// File creation precedes the helper's write. Cancel only after the
+		// expected action has published its complete admission marker.
+		data, err := os.ReadFile(path)
+		if err == nil && string(data) == action {
 			return
-		} else if !os.IsNotExist(err) {
+		}
+		if err != nil && !os.IsNotExist(err) {
 			t.Fatal(err)
 		}
 		select {

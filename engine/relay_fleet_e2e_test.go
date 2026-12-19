@@ -29,7 +29,7 @@ import (
 
 type fleetFixtureNode struct {
 	server        *httptest.Server
-	relay         *relayserver.Server
+	stream        atomic.Pointer[io.ReadCloser]
 	origin        string
 	key           string
 	creates       atomic.Int64
@@ -45,7 +45,6 @@ func newFleetFixtureNode(t *testing.T, origin, key string) *fleetFixtureNode {
 	srv := relayserver.New(relayserver.Config{
 		Origin: origin, AccessKey: key, StorageBaseURL: "https://" + ts.Listener.Addr().String(),
 	})
-	node.relay = srv
 	ts.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if strings.HasPrefix(req.URL.Path, "/v1/relay/") {
 			if req.Header.Get("X-Unic-Relay-Key") != key {
@@ -87,7 +86,12 @@ func (tr fleetFixtureTransport) RoundTrip(req *http.Request) (*http.Response, er
 		target := *req.URL
 		target.Host = strings.TrimPrefix(node.server.URL, "https://")
 		routed.URL = &target
-		return node.server.Client().Transport.RoundTrip(routed)
+		resp, err := node.server.Client().Transport.RoundTrip(routed)
+		if err == nil && resp.StatusCode == http.StatusSwitchingProtocols {
+			body := resp.Body
+			node.stream.Store(&body)
+		}
+		return resp, err
 	}
 	return nil, &url.Error{Op: "route fixture", Err: io.ErrUnexpectedEOF}
 }
@@ -310,13 +314,35 @@ func TestOfficialRelayFleetEndToEnd(t *testing.T) {
 	}
 	waitFleetRoute(t, a, bID, true, true)
 	east.failedEvents.Store(true)
-	east.relay.Close()
+	waitUntil(t, 5*time.Second, "active regional subscription", func() bool { return east.stream.Load() != nil })
+	lastStream := east.stream.Load()
+	_ = (*lastStream).Close()
 	waitUntil(t, 12*time.Second, "healthy global mailbox profile after regional failures", func() bool {
 		return global.registrations.Load() > 0 && engine.RelayRouteOriginForTest(a, bID) == global.origin
 	})
 	eastTransport.SetBlocked(true)
 	waitFleetRoute(t, a, bID, true, false)
 	sendFleetText(t, a, b, aID, bID, "global fallback after regional failures")
+
+	// Restore the authenticated subscription while the global route is still advertised.
+	eastTransport.SetBlocked(false)
+	if err := b.NotifyNetworkChanged(ctx); err != nil {
+		t.Fatal(err)
+	}
+	waitFleetRoute(t, a, bID, true, true)
+	east.failedEvents.Store(false)
+	b.NotifyRelayAuthChanged()
+	waitUntil(t, 8*time.Second, "regional subscription restored", func() bool {
+		return east.stream.Load() != lastStream
+	})
+	readyAt := time.Now()
+	waitUntil(t, 15*time.Second, "regional profile restored after a stable subscription", func() bool {
+		return engine.RelayRouteOriginForTest(a, bID) == east.origin
+	})
+	t.Logf("regional profile recovery after reconnect: %s", time.Since(readyAt))
+	eastTransport.SetBlocked(true)
+	waitFleetRoute(t, a, bID, true, false)
+	sendFleetText(t, a, b, aID, bID, "regional delivery after recovery")
 
 	// A legacy peer has no fleet-directory hook and sees only the global
 	// mailbox profile. The regional pair can keep its other mailbox.
@@ -337,7 +363,7 @@ func TestOfficialRelayFleetEndToEnd(t *testing.T) {
 	legacyTransport.SetBlocked(true)
 	waitFleetRoute(t, c, aID, true, false)
 	sendFleetText(t, c, a, cID, aID, "legacy to global")
-	if global.creates.Load() != 2 || west.creates.Load() != 1 || east.creates.Load() != 2 {
+	if global.creates.Load() != 2 || west.creates.Load() != 1 || east.creates.Load() != 3 {
 		t.Fatal("legacy send did not use the global mailbox")
 	}
 	for _, node := range nodes {
@@ -361,8 +387,8 @@ func TestOfficialRelayFleetEndToEnd(t *testing.T) {
 	}
 	for key, want := range map[string]int{
 		"invalid": 0, "cn/apply/succeeded": 1,
-		"cn/store/succeeded": 2, "global/store/succeeded": 1, "unknown/store/succeeded": 1,
-		"cn/receive/succeeded": 2, "global/receive/succeeded": 2, "unknown/receive/succeeded": 1,
+		"cn/store/succeeded": 3, "global/store/succeeded": 1, "unknown/store/succeeded": 1,
+		"cn/receive/succeeded": 3, "global/receive/succeeded": 2, "unknown/receive/succeeded": 1,
 	} {
 		if metrics.counts[key] != want {
 			t.Errorf("%s: got %d, want %d", key, metrics.counts[key], want)

@@ -11,6 +11,48 @@ Before editing tests or their infrastructure, follow
 Read the [architecture](../docs/architecture/e2e.md) and follow the
 [closest runnable sample](samples/README.md) before designing a case.
 
+## Shared entry
+
+Use Python 3.11 or later from the repository root. Select exact IDs.
+List, plan and doctor read catalogs, tool paths and input availability.
+They do not start tests or probe devices. Doctor reports missing names
+without printing values. It cannot establish device readiness.
+
+```sh
+python3 -B e2e/run.py list
+python3 -B e2e/run.py list sample
+python3 -B e2e/run.py plan desktop audit-management sidebar-collapse
+python3 -B e2e/run.py doctor cli content-formats
+python3 -B e2e/run.py run cli content-formats pair-and-sync-text
+python3 -B e2e/run.py run sample release
+```
+
+The shared entry dispatches once to the owner. CLI, Desktop, Conflict,
+Transfer UX, image intake, delivery, Paint and Safari take multiple
+distinct IDs. Select one sample, Real workload or Expo group per command.
+The Expo `native` group runs live, v1 and migration in order.
+
+| Suite | Example selection after the suite name | Private inputs and conditions |
+|---|---|---|
+| sample | `cli` | [Twenty bounded replays](samples/README.md) |
+| cli | `content-formats pair-and-sync-text` | Directory clipboards. Explicit LAN scripts require UNIC_LAN_E2E=1 and permission |
+| desktop | `audit-management sidebar-collapse` | Native cases require recording permission. Guest cases also require GUEST and disposable clipboard cases need CONTROL_DIR |
+| mobile | `shell/search --platform ios` | IOS_DEVICE and IOS_APP or ANDROID_DEVICE and ANDROID_APP. Use the matching platform |
+| conflict | `E2E-01 E2E-03 --platform android` | Mobile inputs, matching ANDROID_FIXTURE or IOS_FIXTURE, UNIC_E2E_BIN and DERP_BIN |
+| transfer-ux | `TX-01 TX-02` | Same as Conflict on iOS |
+| intake | `png jpeg` | ANDROID_DEVICE with the [original-image prerequisites](../app/expo/e2e/android-original-image.py) |
+| delivery | `text png --platform ios` | Mobile inputs, WINDOWS_VM, HOST_IP and GUEST_IP. Use the matching iOS or Android platform |
+| paint | `png tiff` | iOS delivery inputs plus IOS_FIXTURE |
+| safari | `png jpeg` | iOS delivery inputs. Start from Windows |
+| real | `sync` | REAL_LAB for the [multi-host workload](real/README.md) |
+
+Use absolute paths. For a restricted run, supply `--lab-ready` only after
+obtaining the required authorization and exclusive resources. Consult
+the owning suite before any device interaction. A missing prerequisite
+returns 2. A failed run returns 1. Retain the printed private result and
+its companion artifacts. Use the owning runner directly for additional
+options such as Desktop shards or Android negative MIME checks.
+
 ## Find a replay
 
 Run from the repository root unless the suite specifies another working directory.

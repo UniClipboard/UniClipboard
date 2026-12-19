@@ -1,5 +1,7 @@
 # E2E case index
 
+Use the [shared entry](README.md#shared-entry) to list selectors, inspect prerequisites and replay single cases or batches. The catalogs below still own their case IDs.
+
 Use [replay instructions](README.md) and [evidence levels](../docs/guidelines/e2e-development.md#select-the-least-costly-environment-that-proves-the-claim).
 Names below are scoped to their runner. A linked helper or fixture alone has no verdict.
 

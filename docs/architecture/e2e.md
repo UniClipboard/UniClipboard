@@ -117,3 +117,10 @@ CLI script also needs its own passing manifest. Desktop runs a repeated
 `--case` selection in one snapshot. Its owner checks native results and
 publishes the final manifest after private cleanup and report generation.
 The caller verifies that the exact set passed on the selected revision.
+
+The [shared entry](../../e2e/run.py) reads the native inventories and
+the [bounded sample selectors](../../e2e/scenarios.py). It dispatches
+one selection to one owner. Discovery and prerequisite checks never
+allocate resources or execute scenarios. Missing permission stops the
+run before device interaction. The original sample command forwards
+to the same entry.

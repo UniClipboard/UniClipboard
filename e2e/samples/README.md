@@ -3,17 +3,17 @@
 Start with the [four responsibilities](../../docs/architecture/e2e.md).
 Use Python 3.11+ and a Git checkout at the candidate revision. Export only
 the selected lab inputs. Read the linked suite requirements before running.
-Run from the repository root. The first argument selects one row.
+Run from the repository root. Use one row name after `run sample`.
 
 ```sh
-python3 -B e2e/samples/run.py --help
-python3 -B e2e/samples/run.py cli
+python3 -B e2e/run.py list sample
+python3 -B e2e/run.py run sample cli
 ```
 
-The [Runner](run.py) invokes the linked Scenario through its native suite.
+The [shared entry](../run.py) invokes the linked Scenario through its native suite.
 The Driver column identifies the operation boundary. The Lab column identifies
 the role binding. Read only the relevant row and its sources. Reuse the native
-selector for new cases. This curated set is not a second registry of all tests.
+selector for new cases. The [original command](run.py) forwards to the same selection and evidence checks.
 
 ## Isolated samples
 
@@ -77,7 +77,7 @@ html_bytes = []
 ```sh
 go run ./e2e/real plan --lab "$REAL_LAB"
 make real-e2e-doctor LAB="$REAL_LAB"
-python3 -B e2e/samples/run.py real --lab-ready
+python3 -B e2e/run.py run sample real --lab-ready
 ```
 
 For another restricted row use its argument instead of real and follow the

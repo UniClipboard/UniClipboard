@@ -1,0 +1,42 @@
+{
+  "issue": 3361,
+  "gate": 1,
+  "head": "086385a3a099e50d449a4e773be8069395927d35",
+  "base": "9a2e3b6237d1397ba021bb318ffc0e5ec9cc06e5",
+  "result": "passed",
+  "time": "2026-12-19T11:26:10Z",
+  "environment": "UniClipboard/UniClipboard, existing M1 worktree, L2",
+  "execution": "Maintainer accepted the 15 passing M0 samples and authorized M1. Reviewed the existing runner plan, ownership boundaries, risk and negative controls.",
+  "harness": "docs/exec/e2e-consolidation.md#m1-handoff",
+  "plan": "Use the approved M1 runner reliability plan in docs/exec/e2e-consolidation.md and PR #3356. Preserve all original selectors, approvals, deadlines and failures. Require the independent Gate 3 verdict before M2.",
+  "pr": 3356,
+  "plan_sha256": "3d9b674268a4a66a04a58f2e5baa55bd577d00abf5a3443e51a20869c9f45550",
+  "scope": "Runner reliability. Retain the original selectors and callers. No M2, device acceptance or retirement.",
+  "steps": [
+    "Reconcile the original failures with the repair matrix and first-failure archive.",
+    "Verify the seven Make targets, CLI locks and child cleanup, frozen selection, service lifecycle, mobile teardown and adjacent regressions.",
+    "Keep the original failures, independently replay the candidate and report Gate 3 separately."
+  ],
+  "invariants": [
+    "Do not relax timing bounds, child selection, endpoint checks or explicit approvals.",
+    "Do not touch unapproved labs, native clipboards or devices. Preserve NOT_RUN.",
+    "Use a different authorized verifier for this head and base."
+  ],
+  "failure_modes": [
+    "Partial success obscured by tee, missing required child, stale evidence, false success during cleanup or conflicting native manifest.",
+    "Wrong directory selector, lost deferred state, partial frame count or idle path false positive.",
+    "Timeout or missing lab permission causes unsafe teardown."
+  ],
+  "acceptance": [
+    "七个 Make 目标的 48 项对照全部符合预期。空选择、必选子项跳过、陈旧证据、部分成功后失败及日志写入失败均不能放行。",
+    "默认目录批次完整运行 20 个脚本。独立回放接收竞态。保留首次配对失败及未确认的根因。",
+    "两个方向的失败载荷均为 17 字节。失败期间接收端保持不变。两个被动路径模式都出现空闲后计数增量。强制 DERP 期间不得出现直接连接样本。",
+    "CLI 锁、服务退出和清理超时均可验证。四个脚本的原生清单与实际结果一致。保留脚本错误与清理错误。",
+    "离线模拟终止超时后仍尝试卸载，并保留失败判定。无权限时在设备操作前停止。五个受限样例、物理场景 03 和缺少资源的项目继续记为 NOT_RUN。",
+    "在现有 PR 候选上按仓库策略执行 Gate 2 和独立 Gate 3。分别记录各项证据、首个失败及未解决项。仅在 App 确认正式 Gate 3 后才可按计划启动 M2。"
+  ],
+  "open": [
+    "Retain original metadata pairing failure on f14f5ffa1.",
+    "Five restricted samples and supervised hardware remain NOT_RUN."
+  ]
+}

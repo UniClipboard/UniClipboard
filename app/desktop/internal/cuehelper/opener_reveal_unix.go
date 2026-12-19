@@ -9,6 +9,10 @@ import (
 	"runtime"
 )
 
+func reveal(path string) error {
+	return startOpenCommand(revealCommand(path))
+}
+
 func revealCommand(path string) *exec.Cmd {
 	if runtime.GOOS == "darwin" {
 		return exec.Command("open", "-R", path)

@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { getDemoInitialDismissedApprovalKeys } from '@/engine/demoRuntimeLoader';
 
 interface PairingUIState {
   /**
@@ -26,7 +27,7 @@ interface PairingUIState {
 
 export const usePairingUIStore = create<PairingUIState>((set) => ({
   inlinePairingActive: false,
-  dismissedApprovalKeys: {},
+  dismissedApprovalKeys: getDemoInitialDismissedApprovalKeys(),
   manualApprovalDeviceId: null,
 
   setInlinePairingActive: (inlinePairingActive) => set({ inlinePairingActive }),

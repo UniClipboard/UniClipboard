@@ -1,16 +1,19 @@
 import {
   createDefaultDemoActions,
-  createDefaultDemoCapabilities,
   createDefaultDemoSmoothness,
   hydrateDemoSeedDocument,
   loadDefaultDemoSeedDocument,
   resolveDemoIconUri,
+  resolveDemoSeedForScene,
   type DemoHistoryRecord,
   type DemoSeedDocument,
 } from "./demoFixtures";
+import { listDemoSceneSummaries } from "./demoScenes";
+import { hideNativeAndroidSplashScreen } from "./nativeRuntime";
 import type {
   AndroidUpdateCheckResult,
   AndroidUpdateDownloadResult,
+  DemoIncomingShareSeed,
   DemoRuntimeSeed,
   DiagnosticArchiveResult,
   DiagnosticLogLevelState,
@@ -19,6 +22,7 @@ import type {
   UnicEngineRuntime,
 } from "./runtime";
 import {
+  LAN_INSTANCE,
   type ActionInfo,
   type ActionResult,
   type BackgroundSyncStatus,
@@ -129,6 +133,7 @@ interface DemoInternalState {
   received: ReceivedContent[];
   operations: EngineOperation[];
   actions: ActionInfo[];
+  incomingShares: DemoIncomingShareSeed[];
   pairingCode: PairingCode | null;
   cloudStatus: CloudStatusSnapshot;
   cloudUsage: CloudRelayUsageSnapshot | null;
@@ -147,26 +152,20 @@ interface DemoInternalState {
 
 function buildDemoState(seed?: DemoRuntimeSeed): DemoInternalState {
   const now = Date.now();
-  const baseDoc = seed?.seedDocument
-    ? (seed.seedDocument as DemoSeedDocument)
-    : loadDefaultDemoSeedDocument();
+  const baseDoc: DemoSeedDocument = seed?.sceneId
+    ? (resolveDemoSeedForScene(seed.sceneId, seed.seedDocument as DemoSeedDocument | undefined) ??
+        loadDefaultDemoSeedDocument())
+    : seed?.seedDocument
+      ? (seed.seedDocument as DemoSeedDocument)
+      : loadDefaultDemoSeedDocument();
   const hydrated = hydrateDemoSeedDocument(baseDoc, now);
   const stage = seed?.initialStage ?? hydrated.initialStage;
   const self = seed?.self ? clone(seed.self) : clone(hydrated.self);
   const settings = seed?.settings ? clone(seed.settings) : clone(hydrated.settings);
   const setupComplete = stage === "main";
-  const setupSourceDetection: SourceDetectionResult =
-    stage === "setup"
-      ? {
-          status: "found",
-          source: "/demo/legacy-vault",
-          source_kind: "v1_vault",
-          requires_unlock: false,
-        }
-      : {
-          status: "none",
-          source: "",
-        };
+  const setupSourceDetection: SourceDetectionResult = seed?.setupSource
+    ? clone(seed.setupSource)
+    : clone(hydrated.setupSource);
 
   return {
     instanceId: "demo-instance-1",
@@ -183,7 +182,7 @@ function buildDemoState(seed?: DemoRuntimeSeed): DemoInternalState {
       default_source: setupSourceDetection.source,
     },
     setupSourceDetection,
-    capabilities: createDefaultDemoCapabilities(),
+    capabilities: seed?.capabilities ? clone(seed.capabilities) : clone(hydrated.capabilities),
     settings,
     history: seed?.history ? clone(seed.history) : clone(hydrated.history),
     devices: seed?.devices ? clone(seed.devices) : clone(hydrated.devices),
@@ -191,7 +190,11 @@ function buildDemoState(seed?: DemoRuntimeSeed): DemoInternalState {
     received: seed?.received ? clone(seed.received) : clone(hydrated.received),
     operations: seed?.operations ? clone(seed.operations) : clone(hydrated.operations),
     actions: createDefaultDemoActions(),
-    pairingCode: null,
+    incomingShares: seed?.incomingShares
+      ? clone(seed.incomingShares)
+      : clone(hydrated.incomingShares),
+    pairingCode:
+      seed?.pairingCode !== undefined ? clone(seed.pairingCode) : clone(hydrated.pairingCode),
     cloudStatus: seed?.cloudStatus ? clone(seed.cloudStatus) : clone(hydrated.cloudStatus),
     cloudUsage:
       seed?.cloudUsage !== undefined
@@ -207,7 +210,7 @@ function buildDemoState(seed?: DemoRuntimeSeed): DemoInternalState {
     shortcutPreferences: seed?.shortcutPreferences
       ? clone(seed.shortcutPreferences)
       : clone(hydrated.shortcutPreferences),
-    telemetry: { configured_enabled: false, effective_enabled: false },
+    telemetry: seed?.telemetry ? clone(seed.telemetry) : clone(hydrated.telemetry),
     diagnosticLogLevel: {
       local: {
         configured_level: "info",
@@ -700,6 +703,31 @@ export function createDemoEngineRuntime(initialSeed?: DemoRuntimeSeed): UnicEngi
     resetDemoState(seed?: DemoRuntimeSeed) {
       state = buildDemoState(seed ?? initialSeed);
       emitResync("demo-reset");
+      if (state.incomingShares.length > 0) {
+        for (const listener of incomingShareListeners) {
+          listener();
+        }
+      }
+    },
+
+    applyDemoScene(sceneId: string, overrides?: Record<string, unknown>): boolean {
+      const resolved = resolveDemoSeedForScene(
+        sceneId,
+        overrides as DemoSeedDocument | undefined,
+      );
+      if (!resolved) return false;
+      state = buildDemoState({ seedDocument: resolved as unknown as Record<string, unknown> });
+      emitResync("demo-reset");
+      if (state.incomingShares.length > 0) {
+        for (const listener of incomingShareListeners) {
+          listener();
+        }
+      }
+      return true;
+    },
+
+    listDemoScenes() {
+      return listDemoSceneSummaries();
     },
 
     addIncomingShareListener: (cb) => subscribe(incomingShareListeners, cb),
@@ -739,11 +767,49 @@ export function createDemoEngineRuntime(initialSeed?: DemoRuntimeSeed): UnicEngi
     openShizukuAppOrGuide: async () => true,
     resolveBackgroundClipboardRestriction: async () => true,
     addBackgroundSyncStateListener: (cb) => subscribe(backgroundSyncListeners, cb),
-    listIncomingShares: async () => [],
+    listIncomingShares: async () => state.incomingShares.map((entry) => entry.id),
     setShareSessionActive: async (active) => {
       state.shareSessionActive = active;
     },
-    saveIncomingShare: async () => null,
+    saveIncomingShare: async (id) => {
+      const idx = state.incomingShares.findIndex((entry) => entry.id === id);
+      if (idx === -1) return null;
+      const [share] = state.incomingShares.splice(idx, 1);
+      if (share.history_id) {
+        const existing = state.history.find((rec) => rec.item.id === share.history_id);
+        if (existing) {
+          return {
+            request_id: nextId("demo-share-req"),
+            history_id: existing.item.id,
+            phase: "succeeded",
+          };
+        }
+      }
+      const text = share.text ?? "Shared from Unic Demo";
+      const now = Date.now();
+      const historyId = nextId("demo-share");
+      const item: HistoryItem = {
+        id: historyId,
+        revision: "1",
+        kind: "text",
+        origin: { kind: "explicit" },
+        created_at_ms: now,
+        updated_at_ms: now,
+        expires_at_ms: now + 30 * DAY_MS,
+        tags: [],
+        parts: [{ available: true, kind: "representation", mime: "text/plain", size: text.length }],
+        total_bytes: text.length,
+        sync_state: "local_only",
+      };
+      state.history = [{ item, text }, ...state.history];
+      state.historyRevision += 1;
+      emitEvent("history", [{ type: "history", id: historyId }]);
+      return {
+        request_id: nextId("demo-share-req"),
+        history_id: historyId,
+        phase: "succeeded",
+      };
+    },
     getKeyboardExtensionStatus: async () => clone(state.keyboardStatus),
     setKeyboardPreferences: async (soundEnabled, hapticEnabled, autoSyncEnabled = true) => {
       state.keyboardStatus = {
@@ -1431,22 +1497,65 @@ export function createDemoEngineRuntime(initialSeed?: DemoRuntimeSeed): UnicEngi
     listDevices: async () => clone(state.devices),
     approveDevice: async (req): Promise<EngineDevice> => {
       if (req.lan_request_id || req.lan_action) {
+        const peer = state.devices.find((d) => d.id === req.id);
+        if (!peer) {
+          throw new EngineError({ code: "not_found", message: `Device ${req.id} not found` });
+        }
         if (nearby?.status === "review" && nearby.window === req.lan_request_id && nearby.peer_id === req.id) {
-          const peer = state.devices.find(d => d.id === req.id);
-          if (peer && req.lan_action === "reject") {
+          if (req.lan_action === "reject" || req.lan_action === "cancel") {
             state.devices = state.devices.filter(d => d !== peer);
             nearby.status = "failed";
+            emitEvent("devices", [{ type: "device", id: peer.id }]);
             return clone(peer);
           }
-          if (peer && req.lan_action === "allow" && peer.fingerprint === req.expected_fingerprint) {
+          if (req.lan_action === "allow" && (peer.trust === "trusted" || peer.fingerprint === req.expected_fingerprint)) {
             peer.bindings = peer.bindings?.filter((b) =>
+              b.state === "authorized" ||
               req.bindings.some((choice) => choice.id === b.id && choice.expected_revision === b.revision),
             );
             delete peer.lan_request_id;
+            delete peer.lan_request_expires_ms;
+            delete peer.lan_request_sent;
             nearby.status = "connected";
           } else {
             throw new EngineError({ code: "conflict", message: "Request changed" });
           }
+        } else if (peer.lan_request_id && peer.lan_request_id === req.lan_request_id) {
+          if (peer.revision !== req.expected_revision) {
+            throw new EngineError({ code: "conflict", message: "Device revision mismatch" });
+          }
+          if (req.lan_action === "reject" || req.lan_action === "cancel") {
+            if (peer.trust === "trusted") {
+              delete peer.lan_request_id;
+              delete peer.lan_request_expires_ms;
+              delete peer.lan_request_sent;
+              peer.bindings = (peer.bindings ?? []).filter(
+                (b) => !(b.instance_id === LAN_INSTANCE && b.state === "pending"),
+              );
+              peer.revision += 1;
+              peer.updated_ms = Date.now();
+            } else {
+              state.devices = state.devices.filter((d) => d !== peer);
+            }
+            emitEvent("devices", [{ type: "device", id: peer.id }]);
+            return clone(peer);
+          }
+          if (req.lan_action === "allow") {
+            if (peer.trust !== "trusted" && peer.fingerprint !== req.expected_fingerprint) {
+              throw new EngineError({ code: "identity_mismatch", message: "Fingerprint mismatch" });
+            }
+            peer.bindings = (peer.bindings ?? []).filter(
+              (b) =>
+                b.state === "authorized" ||
+                req.bindings.some((choice) => choice.id === b.id && choice.expected_revision === b.revision),
+            );
+            peer.lan_request_sent = true;
+            peer.revision += 1;
+            peer.updated_ms = Date.now();
+            emitEvent("devices", [{ type: "device", id: peer.id }]);
+            return clone(peer);
+          }
+          throw new EngineError({ code: "invalid_argument", message: "Unsupported LAN approval action" });
         } else {
           throw new EngineError({ code: "conflict", message: "LAN approval requires a live session" });
         }
@@ -1575,6 +1684,6 @@ export function createDemoEngineRuntime(initialSeed?: DemoRuntimeSeed): UnicEngi
     },
     cancelAndroidUpdateDownload: async () => {},
     cleanAndroidUpdateCache: async () => {},
-    hideAndroidSplashScreen: () => {},
+    hideAndroidSplashScreen: () => hideNativeAndroidSplashScreen(),
   };
 }

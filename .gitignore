@@ -42,6 +42,7 @@ Thumbs.db
 /.worktrees/
 /worktrees/
 /tmp/
+.artifacts/
 __pycache__/
 *.pyc
 .venv/

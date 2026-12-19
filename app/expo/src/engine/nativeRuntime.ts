@@ -200,12 +200,29 @@ declare class NativeUnicEngineModule extends NativeModule<NativeEvents> {
   cancelAndroidUpdateDownload?(): Promise<void>;
   cleanAndroidUpdateCache?(keepVersionKey: string | null): Promise<void>;
   hideAndroidSplashScreen?(): void;
+  getDemoLaunchConfig?(): string | null;
 }
 
 const nativeMod = requireOptionalNativeModule<NativeUnicEngineModule>("UnicEngine");
 
 export function hasNativeUnicEngineModule(): boolean {
   return nativeMod !== null;
+}
+
+export function getNativeDemoLaunchConfig(): string | null {
+  try {
+    return nativeMod?.getDemoLaunchConfig?.() ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function hideNativeAndroidSplashScreen(): void {
+  try {
+    nativeMod?.hideAndroidSplashScreen?.();
+  } catch {
+    // ignore if native splash already dismissed or unavailable
+  }
 }
 
 export function parseEngineError(err: unknown): EngineError {

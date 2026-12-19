@@ -459,12 +459,22 @@ and ticket approval with mandatory fingerprint review, device sync management,
 actions and streaming file commits. Demo and production share the same UI
 screens, Zustand stores, and event pipeline by swapping the internal
 `UnicEngineRuntime` (`src/engine/nativeRuntime.ts` vs `src/engine/demoRuntime.ts`).
-Setting `EXPO_PUBLIC_UNIC_RUNTIME=demo` (or running non-production JS-only
-sessions without the native module) binds the in-memory demo runtime and seeded
-fixtures (`EXPO_PUBLIC_UNIC_DEMO_STAGE=main|onboarding|setup`). Production
-release bundles (`UNIC_MOBILE_VARIANT=production`) replace `demoRuntimeLoader`
-with a no-op stub in `metro.config.js` so demo runtime and fixtures are excluded
-from release artifacts, enforced by `app/expo/scripts/verify-shell.mjs`.
+Setting `EXPO_PUBLIC_UNIC_RUNTIME=demo`, passing dev-app-only launch overrides
+(`UNIC_RUNTIME=demo`, `UNIC_DEMO_SCENE`, `UNIC_DEMO_STAGE`, `UNIC_DEMO_LANGUAGE`,
+`UNIC_DEMO_THEME`, `UNIC_DEMO_TAB`, `UNIC_DEMO_SETTINGS_SECTION`,
+`UNIC_DEMO_SEED_JSON`, `UNIC_DEMO_SEED_B64` read synchronously via
+`UnicEngine.getDemoLaunchConfig()` only for `app.uniclipboard.UniClipboard.dev`
+and `app.uniclipboard.shell`), or running non-production JS-only sessions
+without the native module binds the in-memory demo runtime and declarative
+scenes (`src/engine/demoScenes.json` merged onto `src/engine/demoSeed.default.json`).
+`app/expo/scripts/capture-demo-scenes.mjs` (`npm run scenes:list` /
+`npm run scenes:capture`) drives iOS Simulators and Android Emulators through
+those native launch overrides (without URL schemes) to export deterministic PNG
+screenshots for PR visual review. Production release bundles
+(`UNIC_MOBILE_VARIANT=production`) redirect `demoRuntimeLoader` by resolved
+absolute path in `metro.config.js` to a no-op stub (`demoRuntimeLoader.prod.ts`)
+so demo runtime, scene registry, and fixtures are excluded from release
+artifacts, enforced by `app/expo/scripts/verify-shell.mjs`.
 Demo image history keeps source metadata and supplies prepared preview URIs
 through the same preview interface as the native runtime.
 The [mobile E2E runner](../../e2e/mobile/README.md#evidence) uses the same demo

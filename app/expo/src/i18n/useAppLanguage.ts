@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { create } from "zustand";
+import { getDemoInitialLanguage } from "@/engine/demoRuntimeLoader";
 import i18n from "./index";
 import { type LanguagePreference, resolvePreference } from "./languages";
 
@@ -9,7 +10,7 @@ type LanguageStoreState = {
 };
 
 const useLanguageStore = create<LanguageStoreState>((set) => ({
-  language: "system",
+  language: getDemoInitialLanguage() ?? "system",
   setLanguagePreference: (language) => set({ language }),
 }));
 

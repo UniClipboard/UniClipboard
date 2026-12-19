@@ -1,4 +1,4 @@
-import { loadDemoEngineRuntime } from "./demoRuntimeLoader";
+import { loadDemoEngineRuntime, shouldUseDemoRuntime } from "./demoRuntimeLoader";
 import {
   createNativeEngineRuntime,
   hasNativeUnicEngineModule,
@@ -34,15 +34,14 @@ export type {
 } from "./runtime";
 
 function resolveEngineRuntime(): UnicEngineRuntime {
-  const requested = process.env.EXPO_PUBLIC_UNIC_RUNTIME;
-  if (requested === "demo") {
+  if (shouldUseDemoRuntime()) {
     const demo = loadDemoEngineRuntime();
     if (demo) return demo;
   }
   if (hasNativeUnicEngineModule()) {
     return createNativeEngineRuntime();
   }
-  if (requested !== "native") {
+  if (process.env.EXPO_PUBLIC_UNIC_RUNTIME !== "native") {
     const demo = loadDemoEngineRuntime();
     if (demo) return demo;
   }
@@ -76,4 +75,12 @@ export function isNativeEngineAvailable(): boolean {
 
 export function resetDemoRuntime(seed?: DemoRuntimeSeed): void {
   unicEngineNative.resetDemoState?.(seed);
+}
+
+export function applyDemoScene(sceneId: string, overrides?: Record<string, unknown>): boolean {
+  return unicEngineNative.applyDemoScene?.(sceneId, overrides) ?? false;
+}
+
+export function listDemoScenes(): ReadonlyArray<{ id: string; category: string; description: string }> {
+  return unicEngineNative.listDemoScenes?.() ?? [];
 }

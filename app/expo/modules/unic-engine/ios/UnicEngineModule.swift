@@ -2078,6 +2078,35 @@ public final class UnicEngineModule: Module {
       self.smoothnessMonitor.reset()
     }
 
+    Function("getDemoLaunchConfig") { () -> String? in
+      guard Bundle.main.bundleIdentifier == "app.uniclipboard.UniClipboard.dev" else {
+        return nil
+      }
+      let keys = [
+        "UNIC_RUNTIME",
+        "UNIC_DEMO_SCENE",
+        "UNIC_DEMO_STAGE",
+        "UNIC_DEMO_LANGUAGE",
+        "UNIC_DEMO_THEME",
+        "UNIC_DEMO_TAB",
+        "UNIC_DEMO_SETTINGS_SECTION",
+        "UNIC_DEMO_SEED_JSON",
+        "UNIC_DEMO_SEED_B64",
+      ]
+      var config: [String: String] = [:]
+      for key in keys {
+        if let value = mobileLaunchOverride(key) {
+          config[key] = value
+        }
+      }
+      guard !config.isEmpty,
+            let data = try? JSONSerialization.data(withJSONObject: config),
+            let json = String(data: data, encoding: .utf8) else {
+        return nil
+      }
+      return json
+    }
+
     AsyncFunction("shutdownEngine") { () in
       self.stopPasteboardObserver()
       self.stopNetworkMonitor()

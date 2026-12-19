@@ -541,3 +541,58 @@ In the first follow-up replay, each daemon exported both directions under
 forced DERP. Keep each cumulative stream separate in the local collector.
 Require known samples from both peers before going idle. Compare the sum
 of their latest outgoing unknown counts through shutdown.
+
+### M1 verification after review
+
+Use the four selectors above. Check the normal pairing flow and repeat
+the metadata selector in two disposable copies. In `pairOutput` only on
+the second fixture node at the online step, first substitute the invalid
+device verb used in the earlier control. In the other copy return a fixed
+nonmatching list after the successful CLI call. Keep the first peer online
+and the original 40 s deadline. Both controls must reject the run without
+recording command arguments, the peer ID or the returned list.
+
+| Claim | Revision | Evidence |
+|---|---|---|
+| Directory state at the read gate | `795cead35` | PASS. No files selection existed before the newer text copy. The receipt list contained exactly one directory in the deferred state. The script passed in 39.24 s. All four checksum entries and private cleanup passed. |
+| Passive replay on the first host | `c92840750` | NOT_RUN. The resource command stopped at the ripgrep prerequisite before launching Make. |
+| Passive path closeout | `199c4f5fa` | PASS. Direct ran in 104.28 s. The outgoing unknown count rose from 0 to 2. History matched after removing the only relay. |
+| Forced path closeout | `199c4f5fa` | PASS. Forced DERP ran in 103.05 s. The outgoing unknown count rose from 0 to 1. No direct sample appeared in the four exports. Both peers reported both directions, so using only direction and path as a key could overwrite one peer's cumulative count. |
+| Listener restart | `199c4f5fa` | PASS in 8.36 s. |
+| Relay isolation | `199c4f5fa` | PASS in 16.47 s. |
+| Fault metrics | `860bd755a` | PASS in the Go selection from the Make recipe on a host without ripgrep. Both failed byte counts were 17. Neither peer reported a successful transfer or extra payload. The receiver clipboard, application count and daily event remained unchanged through recovery. |
+| Send fault | `860bd755a` | PASS in 5.43 s. The CLI reported a committed submission and failed delivery with exit 4. The receiver clipboard stayed unchanged across the original three-second window. All eight cleanup records passed and 124 checksum entries matched across the two commands. |
+| Online list failure | `860bd755a` | PASS. The child exited 2. The runner returned 1 with `pair beta online: exit status 2`. Private cleanup passed. |
+| Online peer absent | `860bd755a` | PASS. The original 40 s wait expired. The runner returned 1 with `pair beta online: timed out waiting for peer`. No raw list, peer ID or command arguments appeared in either failure message. Private cleanup passed. |
+| Package race checks | `85973eb65` | PASS for CLI and syncpath with the review changes. |
+| Default directory batch | `85973eb65` | PASS. All 20 selected scripts ran in 289.961 s. The script names and both binary digests matched the failed batch at `f14f5ffa1`. Frozen inputs, private cleanup and all 15 checksum entries passed. |
+| Directory receive race in batch | `85973eb65` | PASS in 37.54 s, including the held clipboard and deferred receipt checks. |
+| Source metadata in batch | `85973eb65` | PASS in 45.02 s. The earlier exit 1 remains unexplained. |
+| Optional directory LAN | `85973eb65` | NOT_RUN. Outside the selected default batch. |
+| Independent direct | `860bd755a` | PASS in 106.30 s. |
+| Independent forced DERP | `860bd755a` | PASS in 105.17 s. |
+| Independent reconnect | `860bd755a` | PASS in 8.39 s. |
+| Independent isolation | `860bd755a` | PASS in 16.90 s. |
+| Independent observability | `860bd755a` | PASS. All three Make parents completed. The partial body passed in 0.38 s and recovery passed in 15.37 s. |
+| Independent send fault | `860bd755a` | PASS in 5.11 s. The CLI returned exit 4 with the local commit and failed delivery. |
+| Independent receive race | `860bd755a` | PASS in 50.403 s including setup and cleanup. |
+| Independent source metadata | `860bd755a` | PASS in 60.965 s including setup and cleanup. |
+| Independent address failure | `860bd755a` | PASS. The failed child returned 2. The runner returned 1. The console and receipt matched without command or output disclosure. |
+| Independent cleanup | `860bd755a` | PASS. Each of the six runs left zero new private directories and zero test services. All 124 checksum entries matched. |
+| Make pipeline controls | `85973eb65` | PASS. Seven normal runs returned 0. All 18 required skips, seven empty selections, eight failing children and eight failing log writers returned Make exit 2. All 51 checksum entries matched. |
+| Original evidence | Before repair | All 1,066 original checksum entries still matched. No failed run was overwritten. |
+| Direct with separate counters | `85973eb65` | PASS in 106.16 s. Both exporters had a known path before idle. Outgoing unknown rose from 0 to 1. Fresh content arrived after closing the only relay. |
+| Forced DERP with separate counters | `85973eb65` | PASS in 104.89 s. Both exporters had a known path before idle. Outgoing unknown rose from 0 to 1. No direct sample appeared through shutdown. |
+| Passive path evidence | `85973eb65` | PASS. Recomputed cumulative totals from four OTLP exports per mode, grouped by the two distinct start times. Verified both directions, service digest, source revision and per-mode checksums. Used the Go selection from Make on the host without ripgrep. |
+| Independent direct with separate counters | `85973eb65` | PASS through Make in 104.33 s. Outgoing unknown rose from 0 to 1. The post-relay payload arrived. |
+| Independent forced DERP with separate counters | `85973eb65` | PASS through Make in 103.45 s. Outgoing unknown rose from 0 to 1. All four exports excluded direct. |
+| Independent reconnect after counter change | `85973eb65` | PASS in 8.35 s. |
+| Independent isolation after counter change | `85973eb65` | PASS in 16.69 s. |
+| Independent path cleanup | `85973eb65` | PASS. The checkout stayed clean. No new private directories or test services remained. The service digest and all 24 checksum entries matched. |
+| Independent overlap check | `199c4f5fa` trace, `85973eb65` aggregation | PASS. In the first DERP export pair, one service reported five incoming and one outgoing sample. The other reported one incoming and five outgoing samples. The old calculation kept only one and five. Grouping by stream gave six in each direction. The final live runs did not reproduce overlapping directions. |
+| Independent review archives | `860bd755a` and `85973eb65` | PASS. Including the analysis and run receipts, 146 and 40 entries verified respectively. All 201 entries from the original review still matched. |
+
+These E1 replays cover isolated services. They do not confer lab permission
+or a DevLoop Gate 3 decision. Keep the first metadata pairing failure open.
+Retain the five NOT_RUN samples and supervised physical case 03. Leave all
+existing callers in place until the [M1 handoff](#m1-handoff) is complete.

@@ -144,5 +144,7 @@ rounds. Restart checks retain the ordered history parts and tags. Each
 host exports a fresh delivery after restart. Revocation has a four-second
 negative observation window. The [offline comparison](../../e2e/twohost/compare.py)
 pairs 72 CLI timings from matching builds and verifies the 18 Real HTML
-deliveries separately. [Historical rendering](../../e2e/twohost/summarize.py)
+deliveries separately. The comparison requires distinct hosts, successful
+private cleanup and a graceful worker stop. Reports without export
+digests or history IDs support rendering only. [Historical rendering](../../e2e/twohost/summarize.py)
 does not contact a host. Shared-host runs provide process evidence only.

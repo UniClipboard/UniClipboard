@@ -4,7 +4,6 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
-import importlib.util
 import json
 import os
 from pathlib import Path
@@ -13,6 +12,7 @@ import re
 import shlex
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 from urllib.request import urlopen
@@ -22,14 +22,11 @@ from uuid import uuid4
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
 EXPO_E2E = HERE.parent
-BASELINE = ROOT / "e2e/mobile-to-desktop"
+sys.path.insert(0, str(ROOT / "e2e"))
+from mobile import driver
+
 FIXTURE = "app.uniclipboard.e2e.clipboard"
 DEVICE_NAME = "Unic 0046 Desktop"
-
-spec = importlib.util.spec_from_file_location("mobile_desktop", BASELINE / "run.py")
-baseline = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(baseline)
-
 
 def checked(*args, env=None, input=None, timeout=40):
     return subprocess.run(
@@ -79,7 +76,7 @@ def start(cleanup, output, program, args=(), env=None):
 class Mobile:
     def __init__(self, options):
         self.options = options
-        self.app_id = baseline.APP_IDS[options.platform]
+        self.app_id = driver.APP_IDS[options.platform]
         self.ios = options.platform == "ios"
         self.device = options.device
         self.output = options.output
@@ -92,7 +89,7 @@ class Mobile:
         return checked("xcrun", "simctl", command, self.device, *args, **kwargs)
 
     def flow(self, name, step, **env):
-        baseline.run_flow(
+        driver.run_flow(
             self.options.platform, self.device, EXPO_E2E / "flows" / f"{name}.mjs", env, self.output / step,
         )
 
@@ -101,21 +98,17 @@ class Mobile:
             "UNIC_TAILCAT_DERP_MAP_URL": derp["map_url"],
             "UNIC_UPDATE_BASE_URL": "http://127.0.0.1:1",
         }
+        driver.verify_virtual_device(self.options.platform, self.device)
         if self.ios:
             for artifact, expected_id in ((self.options.app, self.app_id), (self.options.fixture, FIXTURE)):
                 with (artifact / "Info.plist").open("rb") as stream:
                     if plistlib.load(stream)["CFBundleIdentifier"] != expected_id:
                         raise RuntimeError(f"Expected the isolated iOS artifact {expected_id}")
-            devices = json.loads(checked("xcrun", "simctl", "list", "devices", "booted", "--json"))["devices"]
-            if not any(device["udid"] == self.device for group in devices.values() for device in group):
-                raise RuntimeError("Select a booted, disposable iOS Simulator")
             if f'"{self.app_id}"' in self.simctl("listapps"):
                 raise RuntimeError("Select an iOS Simulator without an existing shell installation")
             self.simctl("install", self.options.app, timeout=120)
             self.simctl("install", self.options.fixture, timeout=120)
         else:
-            if not re.fullmatch(r"emulator-[0-9]+", self.device):
-                raise RuntimeError("Select a disposable Android emulator")
             if self.adb("shell", "pm", "list", "packages", self.app_id):
                 raise RuntimeError("Select an Android emulator without an existing shell installation")
             sdk = Path(os.environ.get("ANDROID_HOME", Path.home() / "Library/Android/sdk"))
@@ -322,7 +315,7 @@ def run(options, receipt):
         mobile.open()
         mobile.flow("conflict-setup", "setup", RELAY_URL=relay_url)
 
-        ticket = until("pairing ticket", lambda: pairing_ticket(cli))
+        ticket = until("pairing ticket", lambda: driver.pairing_ticket(cli))
         mobile.open()
 
         def approve_and_wait(peer_id, fingerprint):
@@ -337,7 +330,7 @@ def run(options, receipt):
 
             until("paired mobile peer connection and Relay route", paired_route)
 
-        baseline.pair_mobile(
+        driver.pair_mobile(
             options.platform, options.device, ticket, options.output / "pair-join",
             lambda: status().get("pending"), approve_and_wait,
         )
@@ -409,13 +402,6 @@ def run(options, receipt):
             write_receipt(options, receipt)
 
 
-def pairing_ticket(cli):
-    try:
-        return next((line.strip() for line in cli("device", "addr").splitlines() if line.startswith("unic-pair:")), None)
-    except subprocess.CalledProcessError:
-        return None
-
-
 def write_receipt(options, receipt):
     (options.output / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
 
@@ -444,16 +430,16 @@ def main():
         "platform": options.platform,
         "device": options.device,
         "commit": checked("git", "rev-parse", "HEAD"),
-        "tracked_diff_sha256_at_test": baseline.sha256_bytes(subprocess.check_output(["git", "diff", "--binary", "HEAD"], cwd=ROOT)),
+        "tracked_diff_sha256_at_test": driver.sha256_bytes(subprocess.check_output(["git", "diff", "--binary", "HEAD"], cwd=ROOT)),
         "artifacts": {},
         "cases": {f"E2E-0{i}": {"status": "NOT_RUN"} for i in range(1, 5)},
     }
     try:
-        receipt["e2e"] = baseline.mobile_version()
+        receipt["e2e"] = driver.mobile_version()
         for artifact in (options.app, options.fixture, options.derp_bin, *(options.bin_dir / name for name in ("unic", "unicd", "unic-relay", "relayprobe"))):
-            receipt["artifacts"][str(artifact)] = baseline.sha256_tree(artifact)
+            receipt["artifacts"][str(artifact)] = driver.sha256_tree(artifact)
         if options.desktop_clipboard:
-            receipt["artifacts"][str(options.desktop_clipboard)] = baseline.sha256_tree(options.desktop_clipboard)
+            receipt["artifacts"][str(options.desktop_clipboard)] = driver.sha256_tree(options.desktop_clipboard)
         run(options, receipt)
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
         # Command arguments and child diagnostics can contain sensitive data.

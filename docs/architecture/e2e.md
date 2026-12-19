@@ -2,6 +2,7 @@
 paths:
   - e2e/make-pipelines.sh
   - e2e/mobile-to-desktop/run.py
+  - e2e/mobile/driver.py
   - tools/directorye2e/run.py
   - e2e/samples
   - .agents/skills/unic-e2e
@@ -53,6 +54,12 @@ For example, the [CLI scenario](../../e2e/cli/testdata/content-formats.txtar)
 uses alpha and beta. The [CLI runner and commands](../../e2e/cli/e2e_test.go)
 bind those roles to isolated service profiles and directory clipboards.
 A missing HTML representation must fail even if text arrives.
+
+Conflict, Transfer UX and cross-app delivery call the [mobile driver](../../e2e/mobile/driver.py).
+It validates virtual devices and checks Flow receipts against the requested
+device, platform and Flow path. Pairing compares the complete fingerprint,
+waits for native confirmation and rechecks the pending request before the
+suite approves it. Each suite still decides when its peer is ready.
 
 For the Paint sample, the lab supplies a disposable simulator and VM. The
 [cross-app runner](../../e2e/mobile-to-desktop/run.py) coordinates the mobile

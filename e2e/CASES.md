@@ -61,6 +61,7 @@ For dual iOS use `[ios].cases` with `p2p_healthy`, `hybrid_healthy`, `p2p_paced`
 
 ## Cross-app directions
 
+Conflict, Transfer UX and cross-app delivery share the [mobile driver](mobile/driver.py).
 Follow the [controller instructions](mobile-to-desktop/README.md) for disposable
 devices, local DERP, [setup](mobile-to-desktop/flows/m2d-setup.mjs) and
 [pairing](mobile-to-desktop/flows/m2d-pair-join.mjs). Check the manifest, cases CSV,

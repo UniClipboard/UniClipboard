@@ -11,13 +11,13 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
 import hashlib
-import importlib.util
 import json
 import os
 from pathlib import Path
 import plistlib
 import signal
 import subprocess
+import sys
 import tempfile
 import time
 from uuid import uuid4
@@ -26,8 +26,10 @@ from uuid import uuid4
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
 EXPO_E2E = HERE.parent
-BASELINE = ROOT / "e2e/mobile-to-desktop"
-APP = "app.uniclipboard.UniClipboard.dev"
+sys.path.insert(0, str(ROOT / "e2e"))
+from mobile import driver
+
+APP = driver.APP_IDS["ios"]
 FIXTURE = "app.uniclipboard.e2e.clipboard"
 DEVICE_NAME = "Unic Transfer UX Desktop"
 
@@ -43,11 +45,6 @@ ALL_CASES = (
     "TX-09",
 )
 FILE_CASES = {"TX-03", "TX-04", "TX-07", "TX-08", "TX-09"}
-
-spec = importlib.util.spec_from_file_location("mobile_desktop", BASELINE / "run.py")
-baseline = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(baseline)
-
 
 def checked(*args, env=None, input=None, timeout=60):
     return subprocess.run(
@@ -111,9 +108,9 @@ class IOSSimulator:
         return checked("xcrun", "simctl", command, self.device, *args, **kwargs)
 
     def flow(self, name, step, timeout=180, **env):
-        root = BASELINE if name.startswith("m2d-") else EXPO_E2E
+        root = driver.CROSS_APP if name.startswith("m2d-") else EXPO_E2E
         path = root / "flows" / f"{name}.mjs"
-        baseline.run_flow("ios", self.device, path, env, self.output / step, timeout=timeout)
+        driver.run_flow("ios", self.device, path, env, self.output / step, timeout=timeout)
 
     def install(self, derp):
         self.overrides = {
@@ -130,7 +127,7 @@ class IOSSimulator:
                     or not executable or Path(executable).name != executable
                     or not (artifact / executable).is_file()):
                 raise RuntimeError(f"Expected the isolated simulator bundle {expected_id}")
-        baseline.verify_virtual_device("ios", self.device)
+        driver.verify_virtual_device("ios", self.device)
         if f'"{APP}"' in self.simctl("listapps"):
             self.simctl("uninstall", APP)
         for artifact, _ in artifacts:
@@ -150,20 +147,6 @@ class IOSSimulator:
         actual = self.read_clipboard()
         if actual != expected:
             raise RuntimeError(f"{label}: unexpected iOS clipboard content")
-
-
-def pairing_ticket(cli):
-    try:
-        return next(
-            (
-                line.strip()
-                for line in cli("device", "addr").splitlines()
-                if line.startswith("unic-pair:")
-            ),
-            None,
-        )
-    except subprocess.CalledProcessError:
-        return None
 
 
 def write_receipt(options, receipt):
@@ -334,7 +317,7 @@ def run(options, receipt):
 
         desktop_proc = start(cleanup, options.output, unicd, env=denv)
         until("unicd socket", (home / "unic.sock").exists, timeout=20)
-        ticket = until("desktop pairing ticket", lambda: pairing_ticket(cli), timeout=45)
+        ticket = until("desktop pairing ticket", lambda: driver.pairing_ticket(cli), timeout=45)
 
         ios = IOSSimulator(options)
         ios.install(derp)
@@ -375,7 +358,7 @@ def run(options, receipt):
             until("paired mobile peer online", lambda: connected_to(expected_id), timeout=45)
             return expected_id
 
-        peer_id = baseline.pair_mobile(
+        peer_id = driver.pair_mobile(
             "ios", ios.device, ticket, options.output / "pair-join", pairing_requests, approve_and_wait,
         )
 
@@ -586,7 +569,7 @@ def main():
         "cases": {case: {"status": "NOT_RUN"} for case in ALL_CASES},
     }
     try:
-        receipt["e2e"] = baseline.mobile_version()
+        receipt["e2e"] = driver.mobile_version()
         run(options, receipt)
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
         receipt["failure"] = f"{Path(error.cmd[0]).name} failed ({type(error).__name__})"

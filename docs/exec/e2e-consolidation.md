@@ -23,9 +23,11 @@ See the [M0 handoff](#m0-handoff) for the baseline and the
 ## Ordered implementation
 
 Start with M0. The sample acceptance gate above controls entry to M1.
-Use one reviewable PR per row by default. Split a row when its changes can
-be verified and reverted independently. Keep each working path available
-until its replacement passes the comparison below.
+Deliver M0 through M8 in [one PR](https://github.com/UniClipboard/UniClipboard/pull/3356).
+Review and revert independent changes by commit. The maintainer directed the
+remaining migration to proceed outside DevLoop. Keep the historical gate
+records and evidence. No intermediate verification authorizes a merge.
+Keep each working path available until its replacement passes the comparison below.
 
 | Batch | Work and owner | Exit evidence |
 |---|---|---|
@@ -852,3 +854,17 @@ The temporary directory replay used macOS with an explicit short
 the simulator controls interacted with a device. Retain the two-run
 device requirement, the original pairing failure and the formal Gate 3
 blocker. No selector, caller or controller was retired.
+
+## Consolidation handoff after M1
+
+The comparison baseline for these changes is `2d0f9e49b`. M1 technical
+re-verification passed. Formal Gate 3 was not submitted. Preserve both
+historical pairing failures and the initial two staged plugin files.
+The inventory above describes the original callers.
+
+| Batch and owner | Decision and comparison | Evidence and limits |
+|---|---|---|
+| M2 · Python mobile drivers | EXTRACT the Flow subprocess, version, target and receipt checks into [driver.py](../../e2e/mobile/driver.py). Keep the three original commands. | CLI help and installed version match the baseline. Three callers use one driver. No controller imports another controller. |
+| M2 · Pairing | EXTRACT the existing socket handshake without changing the native Flow or approval callbacks. | Offline process comparison covered success, mismatched fingerprint, changed revision, denied confirmation, early exit, wrong target and exit 23 after writing a receipt. Both versions rejected all six negative controls. |
+| M2 · Teardown | REUSE the simulator-only check and shell removal. | Ten offline process controls matched. The first isolated harness copied only the controller and failed to import the driver. Replay with the repository layout and both modules. |
+| M2 · Device acceptance | RETAIN the existing installers, platform input and individual suite selectors. | NOT_RUN for iOS, Android, TX-01–09, Conflict, Paint and Safari. Offline checks do not establish device parity. |

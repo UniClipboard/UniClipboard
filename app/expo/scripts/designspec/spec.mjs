@@ -149,6 +149,12 @@ export function validateDesignSpec(laws, scenesDoc) {
   if (!Array.isArray(sheetKb.primary_input_sheet_files) || sheetKb.primary_input_sheet_files.length === 0) {
     fail("sheet_keyboard.primary_input_sheet_files cannot be empty");
   }
+
+  const pages = laws.settings_interaction?.developer_pages;
+  if (!Array.isArray(pages) || !pages.includes("src/screens/settings/ios/DeveloperPage.tsx") ||
+      !pages.includes("src/screens/settings/android/DeveloperSection.tsx")) {
+    fail("settings_interaction must cover both Developer Options pages");
+  }
 }
 
 export function loadDesignSpec(expoRoot) {
@@ -178,6 +184,7 @@ export function runAntiTamperSelfTest(laws, scenes) {
     ["loosen sheet_keyboard max_expanded_top_ratio to 0.35", (l) => { l.sheet_keyboard.max_expanded_top_ratio = 0.35; }],
     ["disable sheet_keyboard require_primary_input_fullscreen", (l) => { l.sheet_keyboard.require_primary_input_fullscreen = false; }],
     ["empty sheet_keyboard primary_input_sheet_files", (l) => { l.sheet_keyboard.primary_input_sheet_files = []; }],
+    ["omit a Developer Options page", (l) => { l.settings_interaction.developer_pages.pop(); }],
   ];
 
   for (const [label, mutate] of cases) {

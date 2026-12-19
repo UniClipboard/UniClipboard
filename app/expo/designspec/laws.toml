@@ -61,3 +61,10 @@ require_primary_input_fullscreen = true
 primary_input_sheet_files = [
   "src/screens/pairing/PairingFlowModal.tsx"
 ]
+
+[settings_interaction]
+# A transport write must not invalidate the form or dim other controls.
+developer_pages = [
+  "src/screens/settings/ios/DeveloperPage.tsx",
+  "src/screens/settings/android/DeveloperSection.tsx"
+]

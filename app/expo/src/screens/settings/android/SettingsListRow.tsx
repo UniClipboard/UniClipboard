@@ -60,6 +60,8 @@ export type SettingsListRowTone = 'default' | 'warning';
 export interface SettingsListRowProps {
   title: string;
   description?: string;
+  descriptionColor?: string;
+  descriptionMinLines?: number;
   /** 前导 40dp 圆形图标(SettingsLeadingIcon);二级页的普通设置行不带。 */
   icon?: number;
   /** Custom React Native content in the leading slot. */
@@ -77,6 +79,8 @@ export interface SettingsListRowProps {
 export const SettingsListRow = memo(function SettingsListRow({
   title,
   description,
+  descriptionColor,
+  descriptionMinLines,
   icon,
   leading,
   iconTone = 'primary',
@@ -127,7 +131,9 @@ export const SettingsListRow = memo(function SettingsListRow({
       </ListItem.HeadlineContent>
       {description ? (
         <ListItem.SupportingContent>
-          <ComposeText>{description}</ComposeText>
+          <ComposeText color={descriptionColor} minLines={descriptionMinLines}>
+            {description}
+          </ComposeText>
         </ListItem.SupportingContent>
       ) : null}
       {trailing === 'chevron' ? (

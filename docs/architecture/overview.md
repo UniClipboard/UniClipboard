@@ -611,6 +611,15 @@ effective setting. The Engine uses the stored setting to distinguish profile
 withdrawal from a temporary credential hold. See the
 [clipboard pipeline](pipeline.md#current-behavior).
 
+In Developer Options, the transport section subscribes to the policy fields,
+settings availability and relay enablement. Switches show pending edits locally.
+The active route reflects confirmed settings. The settings queue applies each
+edit to the latest revision. A failed edit rolls back without disabling unrelated
+switches or refreshing the smoothness monitor. On iOS, the route reserves space
+for the localized three-channel summary so wrapping does not move the switches.
+On Android, the summary uses at least two lines of supporting text below the
+title. See the [outbound policy](../contracts/engine-contract.md#developer-outbound-transport-policy).
+
 The existing mobile Send To sheet selects paired devices for explicit file
 sends. The Engine selects LAN Direct for an eligible file batch over the
 cross-network limit. Both devices must approve LAN independently. A cross-network

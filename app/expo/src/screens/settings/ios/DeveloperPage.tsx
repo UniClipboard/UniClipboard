@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { memo, useCallback, useEffect, useState } from 'react';
 import { Section, Text as SwiftUIText } from '@expo/ui/swift-ui';
 import { useTranslation } from 'react-i18next';
 
@@ -12,9 +12,101 @@ import {
 import { IconToggleRow, SettingsNavRow, settingsTileColors } from './common';
 import { useTransportPolicy } from '../useTransportPolicy';
 
-export function DeveloperPage() {
+const TransportSwitch = memo(IconToggleRow);
+const TransportRow = memo(SettingsNavRow);
+
+const TransportPolicySection = memo(function TransportPolicySection() {
   const { t } = useTranslation();
   const transport = useTransportPolicy();
+
+  return (
+    <Section
+      header={<SwiftUIText>{t('settings:developerTransport.sectionTitle')}</SwiftUIText>}
+      footer={
+        <SwiftUIText>
+          {transport.cloudDisabledWarning
+            ? `${t('settings:developerTransport.cloudDisabledHint')} ${t('settings:developerTransport.footer')}`
+            : t('settings:developerTransport.footer')}
+        </SwiftUIText>
+      }
+    >
+      <TransportRow
+        testID="developer-transport-status"
+        icon="point.3.connected.trianglepath.dotted"
+        iconColor={
+          transport.cloudDisabledWarning
+            ? settingsTileColors.orange
+            : transport.active
+              ? settingsTileColors.green
+              : settingsTileColors.gray
+        }
+        title={t('settings:developerTransport.activeRoute')}
+        value={transport.summaryText}
+        valueSizeReference={transport.allChannelsText}
+        valueColor={
+          transport.cloudDisabledWarning
+            ? settingsTileColors.orange
+            : transport.active
+              ? settingsTileColors.green
+              : undefined
+        }
+        readOnly
+      />
+      <TransportSwitch
+        testID="developer-transport-enabled"
+        icon="slider.horizontal.3"
+        iconColor={settingsTileColors.indigo}
+        label={t('settings:developerTransport.enableTitle')}
+        description={t('settings:developerTransport.enableDescription')}
+        isOn={transport.policy.enabled}
+        disabled={!transport.available}
+        onIsOnChange={transport.setEnabled}
+      />
+      <TransportSwitch
+        testID="developer-transport-p2p"
+        icon="arrow.left.arrow.right"
+        iconColor={settingsTileColors.blue}
+        label={t('settings:developerTransport.p2pTitle')}
+        description={t('settings:developerTransport.p2pDescription')}
+        isOn={transport.policy.p2p}
+        disabled={transport.channelDisabled('p2p')}
+        onIsOnChange={transport.setP2P}
+      />
+      <TransportSwitch
+        testID="developer-transport-cloud"
+        icon="cloud"
+        iconColor={settingsTileColors.teal}
+        label={t('settings:developerTransport.cloudTitle')}
+        description={t('settings:developerTransport.cloudDescription')}
+        isOn={transport.policy.cloud}
+        disabled={transport.channelDisabled('cloud')}
+        onIsOnChange={transport.setCloud}
+      />
+      <TransportSwitch
+        testID="developer-transport-lan"
+        icon="wifi"
+        iconColor={settingsTileColors.green}
+        label={t('settings:developerTransport.lanDirectTitle')}
+        description={t('settings:developerTransport.lanDirectDescription')}
+        isOn={transport.policy.lan_direct}
+        disabled={transport.channelDisabled('lan_direct')}
+        onIsOnChange={transport.setLanDirect}
+      />
+      <TransportRow
+        testID="developer-transport-reset"
+        icon="arrow.counterclockwise"
+        iconColor={settingsTileColors.orange}
+        title={t('settings:developerTransport.resetDefault')}
+        showsChevron={false}
+        disabled={!transport.available || !transport.policy.enabled}
+        onPress={transport.resetDefault}
+      />
+    </Section>
+  );
+});
+
+export const DeveloperPage = memo(function DeveloperPage() {
+  const { t } = useTranslation();
   const [snapshot, setSnapshot] = useState<SmoothnessSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -43,102 +135,7 @@ export function DeveloperPage() {
   return (
     <IosSheetPage title={t('settings:category.developer')}>
       <IosSheetForm>
-        <Section
-          header={<SwiftUIText>{t('settings:developerTransport.sectionTitle')}</SwiftUIText>}
-          footer={
-            <SwiftUIText>
-              {transport.cloudDisabledWarning
-                ? `${t('settings:developerTransport.cloudDisabledHint')} ${t('settings:developerTransport.footer')}`
-                : t('settings:developerTransport.footer')}
-            </SwiftUIText>
-          }
-        >
-          <SettingsNavRow
-            testID="developer-transport-status"
-            icon="point.3.connected.trianglepath.dotted"
-            iconColor={
-              transport.cloudDisabledWarning
-                ? settingsTileColors.orange
-                : transport.policy.enabled
-                  ? settingsTileColors.green
-                  : settingsTileColors.gray
-            }
-            title={t('settings:developerTransport.activeRoute')}
-            value={transport.summaryText}
-            valueColor={
-              transport.cloudDisabledWarning
-                ? settingsTileColors.orange
-                : transport.policy.enabled
-                  ? settingsTileColors.green
-                  : undefined
-            }
-            readOnly
-          />
-          <IconToggleRow
-            testID="developer-transport-enabled"
-            icon="slider.horizontal.3"
-            iconColor={settingsTileColors.indigo}
-            label={t('settings:developerTransport.enableTitle')}
-            description={t('settings:developerTransport.enableDescription')}
-            isOn={transport.policy.enabled}
-            disabled={!transport.available || transport.saving}
-            onIsOnChange={transport.setEnabled}
-          />
-          <IconToggleRow
-            testID="developer-transport-p2p"
-            icon="arrow.left.arrow.right"
-            iconColor={settingsTileColors.blue}
-            label={t('settings:developerTransport.p2pTitle')}
-            description={t('settings:developerTransport.p2pDescription')}
-            isOn={transport.policy.p2p}
-            disabled={
-              !transport.available ||
-              transport.saving ||
-              !transport.policy.enabled ||
-              (transport.policy.p2p && transport.selectedCount <= 1)
-            }
-            onIsOnChange={(next) => transport.setChannel('p2p', next)}
-          />
-          <IconToggleRow
-            testID="developer-transport-cloud"
-            icon="cloud"
-            iconColor={settingsTileColors.teal}
-            label={t('settings:developerTransport.cloudTitle')}
-            description={t('settings:developerTransport.cloudDescription')}
-            isOn={transport.policy.cloud}
-            disabled={
-              !transport.available ||
-              transport.saving ||
-              !transport.policy.enabled ||
-              (transport.policy.cloud && transport.selectedCount <= 1)
-            }
-            onIsOnChange={(next) => transport.setChannel('cloud', next)}
-          />
-          <IconToggleRow
-            testID="developer-transport-lan"
-            icon="wifi"
-            iconColor={settingsTileColors.green}
-            label={t('settings:developerTransport.lanDirectTitle')}
-            description={t('settings:developerTransport.lanDirectDescription')}
-            isOn={transport.policy.lan_direct}
-            disabled={
-              !transport.available ||
-              transport.saving ||
-              !transport.policy.enabled ||
-              (transport.policy.lan_direct && transport.selectedCount <= 1)
-            }
-            onIsOnChange={(next) => transport.setChannel('lan_direct', next)}
-          />
-          <SettingsNavRow
-            testID="developer-transport-reset"
-            icon="arrow.counterclockwise"
-            iconColor={settingsTileColors.orange}
-            title={t('settings:developerTransport.resetDefault')}
-            showsChevron={false}
-            disabled={!transport.available || transport.saving || !transport.policy.enabled}
-            onPress={transport.resetDefault}
-          />
-        </Section>
+        <TransportPolicySection />
 
         <Section
           header={<SwiftUIText>{t('settings:developerSmoothness.sectionTitle')}</SwiftUIText>}
@@ -271,4 +268,4 @@ export function DeveloperPage() {
       </IosSheetForm>
     </IosSheetPage>
   );
-}
+});

@@ -6,6 +6,7 @@ import {
   evaluateScreenshotPixels,
 } from "./pixel.mjs";
 import { evaluateSheetKeyboardLaws } from "./sheet_keyboard.mjs";
+import { evaluateSettingsInteractions } from "./settings.mjs";
 import { loadDesignSpec, runAntiTamperSelfTest } from "./spec.mjs";
 import { evaluateIosTypographyLaws } from "./typography.mjs";
 
@@ -50,6 +51,7 @@ function main() {
   const violations = [
     ...evaluateIosTypographyLaws(expoRoot, laws.ios_typography),
     ...evaluateSheetKeyboardLaws(expoRoot, laws.sheet_keyboard),
+    ...evaluateSettingsInteractions(expoRoot, laws.settings_interaction),
   ];
 
   // 3. Evaluate pixel laws on rendered simulator screenshots if provided.

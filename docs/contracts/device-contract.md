@@ -194,7 +194,10 @@ startup. Go advertises the service on the same interface.
   available when discovery cannot start.
 
 Both iOS build variants declare local network usage and `_uniclip._tcp`.
-Raw multicast requires the multicast entitlement in the signing profile.
+Raw multicast requires the multicast entitlement in the signing profile
+and signed app. The iOS sheet treats an Engine `denied` result as unavailable
+discovery. A missing link or failed startup can produce the same result.
+Offer refresh and system settings without claiming that permission is off.
 Android uses network-scoped NSD callbacks on API 34 or newer. It requests
 local network permission on API 37 or newer. The host supplies the interface
 index and LAN prefixes from Wi-Fi or Ethernet and holds a Wi-Fi multicast

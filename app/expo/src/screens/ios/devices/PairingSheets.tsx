@@ -164,7 +164,8 @@ export function PairingFlowSheet({
   const isSubTab = stage === 'idle' && (tab === 'enter' || tab === 'show');
   const isDuplicateNearby =
     nearbyStatus === 'duplicate' || hasDuplicateNearbyLabels(nearbyPeers);
-  const isDeniedNearby = nearbyStatus === 'denied';
+  // Engine denial also covers missing links and discovery startup failures.
+  const nearbyUnavailable = nearbyStatus === 'denied' || nearbyStatus === 'failed';
   const cardBg = PlatformColor('secondarySystemGroupedBackground');
 
   const title = isOutcomeStage
@@ -246,7 +247,7 @@ export function PairingFlowSheet({
                         <HStack modifiers={[frame({ maxWidth: Infinity })]}>
                           <SwiftUIText>{pair('nearbyTitle')}</SwiftUIText>
                           <Spacer />
-                          {!isDeniedNearby ? (
+                          {!nearbyUnavailable ? (
                             <SwiftUIText
                               modifiers={[font({ size: 12, design: 'monospaced' }), foregroundStyle('secondary')]}
                             >
@@ -255,63 +256,21 @@ export function PairingFlowSheet({
                           ) : null}
                         </HStack>
                       }
-                      footer={
+                      footer={nearbyUnavailable ? undefined : (
                         <SwiftUIText>
                           {isDuplicateNearby ? pair('nearbyDuplicateFooter') : pair('nearbyFooter')}
                         </SwiftUIText>
-                      }
+                      )}
                     >
-                      {isDeniedNearby ? (
-                        <VStack
-                          alignment="center"
-                          spacing={10}
-                          modifiers={[frame({ maxWidth: Infinity }), padding({ vertical: 14 })]}
-                        >
-                          <Image
-                            systemName="lock.fill"
-                            size={18}
-                            color="white"
-                            modifiers={[
-                              frame({ width: 42, height: 42 }),
-                              background(settingsTileColors.orange),
-                              cornerRadius(11),
-                            ]}
-                          />
-                          <SwiftUIText modifiers={[font({ size: 15, weight: 'semibold' })]}>
-                            {pair('nearbyDeniedTitle')}
-                          </SwiftUIText>
-                          <SwiftUIText
-                            modifiers={[
-                              font({ size: 13 }),
-                              foregroundStyle('secondary'),
-                              multilineTextAlignment('center'),
-                            ]}
-                          >
-                            {pair('nearbyDeniedHint')}
-                          </SwiftUIText>
-                          <SwiftUIButton
-                            testID="devices-nearby-grant"
-                            onPress={onGrantNearbyPermission}
-                            modifiers={[
-                              ...iosProminentButtonModifiers(),
-                              buttonBorderShape('capsule'),
-                              controlSize('regular'),
-                            ]}
-                          >
-                            <SwiftUIText modifiers={[font({ weight: 'semibold' })]}>
-                              {pair('nearbyDeniedAction')}
-                            </SwiftUIText>
-                          </SwiftUIButton>
-                        </VStack>
-                      ) : nearbyPeers.length === 0 ? (
+                      {nearbyPeers.length === 0 ? (
                         <VStack
                           alignment="center"
                           spacing={8}
                           modifiers={[frame({ maxWidth: Infinity }), padding({ vertical: 16 })]}
                         >
-                          {nearbyStatus !== 'failed' ? <ProgressView /> : null}
+                          {!nearbyUnavailable ? <ProgressView /> : null}
                           <SwiftUIText modifiers={[font({ size: 14, weight: 'semibold' })]}>
-                            {pair(nearbyStatus === 'failed' ? 'nearbyUnavailable' : 'nearbyScanning')}
+                            {pair(nearbyUnavailable ? 'nearbyUnavailable' : 'nearbyScanning')}
                           </SwiftUIText>
                           <SwiftUIText
                             modifiers={[
@@ -320,8 +279,26 @@ export function PairingFlowSheet({
                               multilineTextAlignment('center'),
                             ]}
                           >
-                            {pair(nearbyStatus === 'failed' ? 'nearbyUnavailableHint' : 'nearbyScanningHint')}
+                            {pair(nearbyUnavailable ? 'nearbyUnavailableHint' : 'nearbyScanningHint')}
                           </SwiftUIText>
+                          {nearbyUnavailable ? (
+                            <HStack spacing={12}>
+                              <SwiftUIButton
+                                testID="devices-nearby-refresh"
+                                onPress={onRefreshNearby}
+                                modifiers={[...iosProminentButtonModifiers(), controlSize('regular')]}
+                              >
+                                <SwiftUIText>{t('common:action.refresh')}</SwiftUIText>
+                              </SwiftUIButton>
+                              <SwiftUIButton
+                                testID="devices-nearby-grant"
+                                onPress={onGrantNearbyPermission}
+                                modifiers={[buttonStyle('borderless')]}
+                              >
+                                <SwiftUIText>{t('settingsPermissions:action.openSettings')}</SwiftUIText>
+                              </SwiftUIButton>
+                            </HStack>
+                          ) : null}
                         </VStack>
                       ) : (
                         nearbyPeers.map((peer) => (
@@ -377,7 +354,7 @@ export function PairingFlowSheet({
                       )}
                     </Section>
 
-                    {!isDeniedNearby ? (
+                    {!nearbyUnavailable ? (
                       <Section>
                         <HStack
                           spacing={10}

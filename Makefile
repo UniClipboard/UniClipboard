@@ -65,6 +65,11 @@ posthog-e2e:
 	go build -race -o .cache/0019/bin/unic ./app/service/cmd/unic
 	TMPDIR=/private/tmp UNIC_E2E=1 UNIC_E2E_BIN=$(CURDIR)/.cache/0019/bin UNIC_E2E_ARTIFACTS=$(CURDIR)/.cache/0019/acceptance go test -race ./e2e/cli -run '^TestPostHog' -count=1 -v
 
+# A PASS line can precede a nonzero Go exit. Preserve both Go and tee failures.
+# macOS ships GNU Make 3.81, which predates .SHELLFLAGS.
+sync-observability-e2e sync-path-e2e logs-export-e2e service-lifecycle-e2e \
+service-lifecycle-bench web-interop-e2e transfer-e2e: SHELL := /bin/bash -o pipefail
+
 .PHONY: sync-observability-e2e
 sync-observability-e2e:
 	mkdir -p .cache/0020/bin
@@ -81,6 +86,8 @@ sync-path-e2e:
 	go build -race -tags ts_omit_captiveportal,ts_omit_portmapper -o .cache/0020/real-bin/unicd ./app/service/cmd/unicd
 	UNIC_SYNC_PATH_E2E=1 UNIC_SYNC_PATH_BIN=$(CURDIR)/.cache/0020/real-bin UNIC_SYNC_PATH_ARTIFACTS=$(CURDIR)/.cache/0020/real-path go test -race ./e2e/syncpath -run '^TestPassivePaths$$' -count=1 -v | tee .cache/0020/real-path.run.log
 	rg -q '^--- PASS: TestPassivePaths ' .cache/0020/real-path.run.log
+	rg -q '^ +--- PASS: TestPassivePaths/direct ' .cache/0020/real-path.run.log
+	rg -q '^ +--- PASS: TestPassivePaths/derp ' .cache/0020/real-path.run.log
 	UNIC_SYNC_PATH_E2E=1 IN_TS_TEST=true TS_DEBUG_NEVER_DIRECT_UDP=true go test -race ./e2e/syncpath -run '^TestTailcat(ReconnectAfterListenerRestart|SameRelayPeerIsolation)$$' -count=1 -v | tee .cache/0020/reconnect.run.log
 	rg -q '^--- PASS: TestTailcatReconnectAfterListenerRestart ' .cache/0020/reconnect.run.log
 	rg -q '^--- PASS: TestTailcatSameRelayPeerIsolation ' .cache/0020/reconnect.run.log
@@ -116,8 +123,11 @@ service-lifecycle-bench:
 .PHONY: web-interop-e2e
 web-interop-e2e:
 	test -n "$(UC_WEBSITE)"
+	mkdir -p .cache/0022
 	TMPDIR=/private/tmp UNIC_WEB_INTEROP=1 UC_WEBSITE=$(UC_WEBSITE) UNIC_E2E_ARTIFACTS=$(CURDIR)/.cache/0022/acceptance go test ./e2e/webinterop -run '^TestBrowserInterop$$' -count=1 -v | tee .cache/0022/web-interop.run.log
 	rg -q '^--- PASS: TestBrowserInterop ' .cache/0022/web-interop.run.log
+	rg -q '^ +--- PASS: TestBrowserInterop/page-to-unic ' .cache/0022/web-interop.run.log
+	rg -q '^ +--- PASS: TestBrowserInterop/unic-to-page ' .cache/0022/web-interop.run.log
 
 # Process-level acceptance of the user-intent CLI and temporary transfer (0022), unic against unic.
 .PHONY: transfer-e2e
@@ -125,6 +135,9 @@ transfer-e2e:
 	mkdir -p .cache/0022
 	TMPDIR=/private/tmp UNIC_E2E=1 go test ./e2e/cli -run '^TestCLI$$/^(temporary-transfer|transfer-code|send-to-device)$$' -count=1 -v | tee .cache/0022/transfer.run.log
 	rg -q '^--- PASS: TestCLI ' .cache/0022/transfer.run.log
+	rg -q '^ +--- PASS: TestCLI/temporary-transfer ' .cache/0022/transfer.run.log
+	rg -q '^ +--- PASS: TestCLI/transfer-code ' .cache/0022/transfer.run.log
+	rg -q '^ +--- PASS: TestCLI/send-to-device ' .cache/0022/transfer.run.log
 
 # Canonical Desktop acceptance: catalogue, real processes, native window evidence.
 .PHONY: desktop-e2e desktop-e2e-list desktop-e2e-doctor desktop-designspec-full desktop-cue-gate desktop-cue-shots

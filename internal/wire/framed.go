@@ -15,9 +15,10 @@ const (
 	// the P2P session.
 	CapClipFramed = "clip_framed"
 
-	ClipFrameChunkSize        = 64 << 10
-	ClipFrameEnd       uint32 = 0
-	ClipFrameCancel    uint32 = 0xFFFFFFFF
+	ClipFrameHeaderSize        = 4 // uint32 chunk length or end/cancel marker
+	ClipFrameChunkSize         = 64 << 10
+	ClipFrameEnd        uint32 = 0
+	ClipFrameCancel     uint32 = 0xFFFFFFFF
 )
 
 // ErrClipCancelled indicates the sender cleanly aborted a framed clip mid-body.
@@ -25,24 +26,10 @@ const (
 var ErrClipCancelled = errors.New("wire: clip cancelled by sender")
 
 func (c *Conn) writeFrameMarker(marker uint32) error {
-	var hdr [4]byte
+	var hdr [ClipFrameHeaderSize]byte
 	binary.BigEndian.PutUint32(hdr[:], marker)
 	_, err := c.w.Write(hdr[:])
 	return err
-}
-
-func recordFramedObservation(obs *BodyObservation, start time.Time, n int) {
-	if obs == nil {
-		return
-	}
-	if obs.First.IsZero() {
-		obs.First = start
-	}
-	obs.Last = time.Now()
-	obs.Bytes += int64(n)
-	if obs.OnProgress != nil {
-		obs.OnProgress(obs.Bytes, obs.PartIndex)
-	}
 }
 
 func (c *Conn) sendFramedPart(ctx context.Context, r io.Reader, remaining int64, buf []byte, obs *BodyObservation) error {
@@ -54,7 +41,7 @@ func (c *Conn) sendFramedPart(ctx context.Context, r io.Reader, remaining int64,
 			return ErrClipCancelled
 		}
 		toRead := min(int64(ClipFrameChunkSize), remaining)
-		n, rerr := r.Read(buf[4 : 4+toRead])
+		n, rerr := r.Read(buf[ClipFrameHeaderSize : ClipFrameHeaderSize+toRead])
 		if ctx.Err() != nil {
 			if err := c.writeFrameMarker(ClipFrameCancel); err != nil {
 				return err
@@ -62,12 +49,17 @@ func (c *Conn) sendFramedPart(ctx context.Context, r io.Reader, remaining int64,
 			return ErrClipCancelled
 		}
 		if n > 0 {
-			binary.BigEndian.PutUint32(buf[:4], uint32(n))
+			binary.BigEndian.PutUint32(buf[:ClipFrameHeaderSize], uint32(n))
 			writeStart := time.Now()
-			if _, werr := c.w.Write(buf[:4+n]); werr != nil {
+			written, werr := c.w.Write(buf[:ClipFrameHeaderSize+n])
+			// A failed write can include part of the prefix and part of the payload.
+			obs.recordWrite(writeStart, max(0, written-ClipFrameHeaderSize))
+			if werr != nil {
 				return werr
 			}
-			recordFramedObservation(obs, writeStart, n)
+			if written != ClipFrameHeaderSize+n {
+				return io.ErrShortWrite
+			}
 			remaining -= int64(n)
 		}
 		if rerr == nil {
@@ -110,7 +102,7 @@ func (c *Conn) WriteFramedHeader(m Clip, parts []OutPart) error {
 
 // WriteFramedBody uses the same parts previously passed to WriteFramedHeader.
 func (c *Conn) WriteFramedBody(ctx context.Context, parts []OutPart, obs *BodyObservation) error {
-	buf := make([]byte, 4+ClipFrameChunkSize)
+	buf := make([]byte, ClipFrameHeaderSize+ClipFrameChunkSize)
 	for i, p := range parts {
 		if obs != nil {
 			obs.PartIndex = i
@@ -169,7 +161,7 @@ func (r *framedPartReader) Read(p []byte) (int, error) {
 		return 0, io.EOF
 	}
 	for f.chunkLeft == 0 {
-		var hdr [4]byte
+		var hdr [ClipFrameHeaderSize]byte
 		if _, err := io.ReadFull(f.c.r, hdr[:]); err != nil {
 			f.failed = true
 			return 0, err
@@ -223,7 +215,7 @@ func (f *FramedClipReader) DiscardPart() error {
 			}
 			f.chunkLeft = 0
 		}
-		var hdr [4]byte
+		var hdr [ClipFrameHeaderSize]byte
 		if _, err := io.ReadFull(f.c.r, hdr[:]); err != nil {
 			f.failed = true
 			return err

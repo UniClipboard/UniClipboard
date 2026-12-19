@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/png"
@@ -43,9 +44,10 @@ func TestAdapterProcess(t *testing.T) {
 }
 
 type process struct {
-	cmd  *exec.Cmd
-	done chan struct{}
-	log  *os.File
+	t        *testing.T
+	cmd      *exec.Cmd
+	done     chan struct{}
+	closeErr error
 }
 
 func start(t *testing.T, exe string, args []string, env []string, log string) *process {
@@ -54,29 +56,74 @@ func start(t *testing.T, exe string, args []string, env []string, log string) *p
 	if e != nil {
 		t.Fatal(e)
 	}
-	p := &process{cmd: exec.Command(exe, args...), done: make(chan struct{}), log: f}
+	p := &process{t: t, cmd: exec.Command(exe, args...), done: make(chan struct{})}
 	p.cmd.Env = env
 	p.cmd.Stdout = f
 	p.cmd.Stderr = f
 	if e = p.cmd.Start(); e != nil {
+		_ = f.Close()
 		t.Fatal(e)
 	}
 	cmd := p.cmd
-	go func() { _ = cmd.Wait(); _ = f.Close(); close(p.done) }()
-	t.Cleanup(func() { p.stop() })
+	go func() { _ = cmd.Wait(); p.closeErr = f.Close(); close(p.done) }()
+	t.Cleanup(p.stop)
 	return p
 }
 func (p *process) stop() {
 	if p.cmd == nil {
 		return
 	}
-	_ = p.cmd.Process.Kill()
+	p.t.Helper()
+	if err := p.cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+		p.t.Errorf("headless process kill failed: %v", err)
+	}
 	select {
 	case <-p.done:
+		p.cmd = nil
+		if p.closeErr != nil {
+			p.t.Errorf("headless process log close failed: %v", p.closeErr)
+		}
 	case <-time.After(5 * time.Second):
+		p.t.Error("headless process did not stop within 5s")
 	}
-	p.cmd = nil
 }
+
+// The daemon must reap its plugins and remove their staged executables.
+// Killing it directly skips both steps. Keep stop as the failure fallback.
+func (p *process) shutdown(c *api.Client, tmp string) error {
+	defer p.stop()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	state, err := c.Service(ctx)
+	if err != nil {
+		return fmt.Errorf("identify daemon: %w", err)
+	}
+	if state.PID != p.cmd.Process.Pid {
+		return errors.New("daemon no longer owns the fixture socket")
+	}
+	if err := c.StopService(ctx, state.ID); err != nil {
+		return fmt.Errorf("request daemon shutdown: %w", err)
+	}
+	select {
+	case <-p.done:
+		if !p.cmd.ProcessState.Success() {
+			return errors.New("daemon exited unsuccessfully")
+		}
+	case <-ctx.Done():
+		return errors.New("daemon did not stop within 5s")
+	}
+	entries, err := os.ReadDir(tmp)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), "unic-plugin-") {
+			return errors.New("plugin staging remained after daemon shutdown")
+		}
+	}
+	return nil
+}
+
 func until(t *testing.T, what string, f func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(40 * time.Second)
@@ -114,7 +161,7 @@ func TestProductionHeadless(t *testing.T) {
 	manifest := map[string]any{"go": runtime.Version(), "os": runtime.GOOS, "arch": runtime.GOARCH, "production_build_tags": []string{}, "display_server": false, "race": true, "status": "running"}
 	checks := []string{}
 	hashes := map[string]string{}
-	defer func() {
+	t.Cleanup(func() {
 		manifest["checks"] = checks
 		manifest["binary_sha256"] = hashes
 		if t.Failed() {
@@ -122,9 +169,10 @@ func TestProductionHeadless(t *testing.T) {
 		} else {
 			manifest["status"] = "passed"
 		}
-		b, _ := json.MarshalIndent(manifest, "", "  ")
-		_ = os.WriteFile(filepath.Join(artifacts, "manifest.json"), b, 0600)
-	}()
+		b, err := json.MarshalIndent(manifest, "", "  ")
+		need(t, err)
+		need(t, os.WriteFile(filepath.Join(artifacts, "manifest.json"), b, 0o600))
+	})
 	// Record source identity, including uncommitted implementation files.
 	source, e := sourceHashes(root)
 	need(t, e)
@@ -139,11 +187,8 @@ func TestProductionHeadless(t *testing.T) {
 		unchanged := e == nil && reflect.DeepEqual(source, after)
 		manifest["source_unchanged"] = unchanged
 		if !unchanged {
-			manifest["status"] = "failed"
 			t.Error("source changed during acceptance")
 		}
-		b, _ := json.MarshalIndent(manifest, "", "  ")
-		_ = os.WriteFile(filepath.Join(artifacts, "manifest.json"), b, 0600)
 	})
 	for _, name := range []string{"unic", "unicd"} {
 		path := filepath.Join(bin, name)
@@ -177,14 +222,34 @@ func TestProductionHeadless(t *testing.T) {
 	}
 	homes := []string{}
 	clients := []*api.Client{}
-	procs := []*process{}
+	var stops []func()
 	tempRoot := "/tmp"
 	if runtime.GOOS == "darwin" {
 		tempRoot = "/private/tmp"
 	}
 	base, e := os.MkdirTemp(tempRoot, "uh")
 	need(t, e)
-	defer func() { _ = os.RemoveAll(base) }()
+	t.Cleanup(func() { need(t, os.RemoveAll(base)) })
+	cleanup := map[string]bool{}
+	manifest["daemon_cleanup"] = cleanup
+	startNode := func(i int, name string) func() {
+		tmp := t.TempDir()
+		nodeEnv := append(slices.Clone(env), "UNIC_HOME="+homes[i], "UNIC_RENDEZVOUS_URL=http://127.0.0.1:1",
+			"TMPDIR="+tmp, "TMP="+tmp, "TEMP="+tmp)
+		p := start(t, filepath.Join(bin, "unicd"), nil, nodeEnv, filepath.Join(artifacts, name+".log"))
+		stop := func() {
+			if _, attempted := cleanup[name]; attempted {
+				return
+			}
+			err := p.shutdown(clients[i], tmp)
+			cleanup[name] = err == nil && p.closeErr == nil
+			if err != nil {
+				t.Errorf("%s shutdown: %v", name, err)
+			}
+		}
+		t.Cleanup(stop)
+		return stop
+	}
 	for i := 0; i < 2; i++ {
 		home := filepath.Join(base, fmt.Sprint(i))
 		need(t, os.MkdirAll(home, 0700))
@@ -222,8 +287,7 @@ on_error = "block_sync"
 		if out, err := initialize.CombinedOutput(); err != nil {
 			t.Fatalf("initialize headless CLI fixture: %v %s", err, out)
 		}
-		p := start(t, filepath.Join(bin, "unicd"), nil, append(env, "UNIC_HOME="+home, "UNIC_RENDEZVOUS_URL=http://127.0.0.1:1"), filepath.Join(artifacts, fmt.Sprintf("node-%d.log", i)))
-		procs = append(procs, p)
+		stops = append(stops, startNode(i, fmt.Sprintf("node-%d", i)))
 		until(t, "daemon ready", func() bool { _, e := c.Status(ctx); return e == nil })
 	}
 	cli := func(node int, args ...string) []byte {
@@ -335,8 +399,8 @@ on_error = "block_sync"
 
 	cli(0, "config", "set", `plugins.instances."builtin.classify".disabled_default_tags`, `["builtin:email"]`)
 	cli(0, "plugin", "enable", "example.texttools")
-	procs[0].stop()
-	procs[0] = start(t, filepath.Join(bin, "unicd"), nil, append(env, "UNIC_HOME="+homes[0], "UNIC_RENDEZVOUS_URL=http://127.0.0.1:1"), filepath.Join(artifacts, "text-tools-enabled.log"))
+	stops[0]()
+	stops[0] = startNode(0, "text-tools-enabled")
 	until(t, "example-enabled daemon ready", func() bool { _, err := a.Status(ctx); return err == nil })
 	actionSource, e := a.Submit(ctx, api.SubmitInput{RequestID: "example-enabled", Snapshot: snapshot("mail me@example.com")})
 	need(t, e)
@@ -772,8 +836,8 @@ on_error = "block_sync"
 	// Service restart keeps identity/history and invalidates old session handles.
 	old, e := a.Status(ctx)
 	need(t, e)
-	procs[0].stop()
-	procs[0] = start(t, filepath.Join(bin, "unicd"), nil, append(env, "UNIC_HOME="+homes[0], "UNIC_RENDEZVOUS_URL=http://127.0.0.1:1"), filepath.Join(artifacts, "restart.log"))
+	stops[0]()
+	stops[0] = startNode(0, "restart")
 	until(t, "restart", func() bool { s, e := a.Status(ctx); return e == nil && s.ID == old.ID })
 	_, e = a.GetHistory(ctx, string(first.HistoryID))
 	need(t, e)
@@ -784,8 +848,8 @@ on_error = "block_sync"
 	}
 	checks = append(checks, "audit retention and clear receipt survive daemon restart")
 	checks = append(checks, "restart preserves identity and history")
-	for _, p := range procs {
-		p.stop()
+	for _, stop := range stops {
+		stop()
 	}
 	for _, name := range []string{"node-0.log", "node-1.log", "adapter.log", "adapter-reconnect.log", "restart.log"} {
 		log, e := os.ReadFile(filepath.Join(artifacts, name))

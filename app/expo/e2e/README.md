@@ -239,3 +239,21 @@ full run for startup and Home acceptance on an emulator or physical device.
 The runner writes `receipt.json`, `samples.csv`, and raw PSS summaries in the
 output directory. It uses the installed build and leaves installation, reboot,
 application settings, and permissions to the operator.
+
+### Selecting scenarios
+
+Use `node app/expo/e2e/run.mjs --list` from the repository root. The
+`native` batch keeps live history, v1 and SQLite migration in order.
+Partial import, repair and restart share one installation. They remain
+steps of migration. Shell, search and selection are individually selectable.
+The receipt records the requested and completed groups. A failed Android
+history image cleanup fails the suite even if the Flow passed.
+
+Use `--list` on the Conflict, Transfer UX and Android original-image
+controllers to discover their case IDs without accessing a device.
+Conflict E2E-02 has partial coverage. E2E-04 remains unavailable.
+
+Use `--output NEW_DIR` to write the suite receipt and native artifacts
+directly under a private attempt. Its parent must already exist. Both
+successful and failed runs retain their evidence. Omit the flag for the
+default timestamped directory.

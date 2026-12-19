@@ -258,6 +258,15 @@ def report(out, manifest, specs):
     (out / 'index.html').write_text('\n'.join(body), encoding="utf-8")
 
 
+def case_result(out, case, *, pending=False):
+    try:
+        return json.loads((out / 'cases' / case / 'result.json').read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        if pending:
+            return None
+        return {'status': 'FAIL', 'failure': 'case emitted no valid result; a skipped test cannot pass'}
+
+
 def run(specs, selected, output, guest=None, control=None, shard=None, suite='all', include_cases=()):
     started = time.monotonic()
     run_id = datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ') + '-' + uuid.uuid4().hex[:8]
@@ -356,23 +365,16 @@ def run(specs, selected, output, guest=None, control=None, shard=None, suite='al
                 if time.monotonic() >= deadline:
                     raise TimeoutError('Desktop suite exceeded its execution deadline')
                 for spec in wanted:
-                    result_path = out / 'cases' / spec['id'] / 'result.json'
-                    if spec['id'] in announced or not result_path.is_file():
+                    if spec['id'] in announced:
                         continue
-                    try:
-                        current = json.loads(result_path.read_text(encoding="utf-8"))
-                    except (OSError, json.JSONDecodeError):
-                        continue
-                    print(current['status'] + ' ' + spec['id'], flush=True)
-                    announced.add(spec['id'])
+                    current = case_result(out, spec['id'], pending=True)
+                    if current:
+                        print(current['status'] + ' ' + spec['id'], flush=True)
+                        announced.add(spec['id'])
                 time.sleep(0.25)
             code = process.returncode
         for spec in wanted:
-            result_path = out / 'cases' / spec['id'] / 'result.json'
-            if result_path.is_file():
-                manifest['cases'][spec['id']] = json.loads(result_path.read_text(encoding="utf-8"))
-            else:
-                manifest['cases'][spec['id']] = {'status': 'FAIL', 'failure': 'case emitted no result; a skipped test cannot pass'}
+            manifest['cases'][spec['id']] = case_result(out, spec['id'])
         if code != 0 or any(manifest['cases'][s['id']]['status'] != 'PASS' for s in wanted):
             raise RuntimeError('one or more Desktop cases failed; inspect case evidence')
         if any(s['environment'] == 'disposable-guest' for s in wanted):
@@ -436,7 +438,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=('run', 'list', 'doctor', 'catalog'), nargs='?', default='run')
     selection = parser.add_mutually_exclusive_group()
-    selection.add_argument('--case', default='')
+    selection.add_argument('--case', action='append', help='exact ID, repeat for a batch')
     selection.add_argument('--shard', help='one-based index/count over the eligible catalogue, balanced by duration')
     parser.add_argument('--suite', choices=SUITES, default='all', help='select all eligible cases or the PR smoke subset')
     parser.add_argument('--include-cases', default='', help='comma-separated isolated case IDs added alongside --suite smoke')
@@ -452,7 +454,9 @@ def main():
         raise ValueError('--case cannot be combined with --suite or --include-cases')
     eligible = filter_eligible(specs, suite=args.suite, include_cases=include_cases, include_guests=bool(args.guest))
     if args.case:
-        selected = [args.case]
+        if not all(args.case) or len(set(args.case)) != len(args.case):
+            raise ValueError('select each Desktop case once')
+        selected = args.case
     elif args.action == 'catalog' or (args.action == 'list' and args.suite == 'all' and not args.shard):
         selected = [s['id'] for s in specs]
     else:

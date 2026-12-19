@@ -1,5 +1,7 @@
 # E2E case index
 
+Use the [shared entry](README.md#shared-entry) to list selectors, inspect prerequisites and replay single cases or batches. The catalogs below still own their case IDs.
+
 Use [replay instructions](README.md) and [evidence levels](../docs/guidelines/e2e-development.md#select-the-least-costly-environment-that-proves-the-claim).
 Names below are scoped to their runner. A linked helper or fixture alone has no verdict.
 
@@ -10,8 +12,11 @@ its existing suite before changing that suite.
 
 | Behavior | Evidence and environment | Selector or replay entry |
 |---|---|---|
+| Make pipeline verdicts | E1, offline. Check eight pipelines across seven targets, including partial success, skipped tests, stale logs and logging failures. | [Process control](make-pipelines.sh), `bash e2e/make-pipelines.sh` |
 | Image echo, native write markers and physical incident replay | Engine, isolated native board and E5 controls have separate verdicts | [Image echo matrix](image-echo/README.md), physical case 03 |
-| Pairing, automatic send, history, payloads, offline recovery | E1, isolated directory clipboards | [CLI cases](cli/CASES.md), [matrix](cli/MATRIX.md), [runner](cli/README.md). Use TestCLI and the script stem |
+| Pairing, automatic send, history, payloads, offline recovery | E1, isolated directory clipboards. Check daemon and background command exit on teardown, including [the failure controls](../docs/exec/e2e-consolidation.md#m1-cli-process-cleanup). | [CLI cases](cli/CASES.md), [matrix](cli/MATRIX.md), [runner](cli/README.md). Use TestCLI and the script stem |
+| Frozen directory transfer | E1, fresh output per attempt. The default batch excludes the LAN case unless opted in. Check the node and step in pairing failures without printing the peer list. | [Directory runner](../tools/directorye2e/run.py), `python3 tools/directorye2e/run.py --output .cache/directory-1 --run '^TestCLI$/^directory-cli-export$'` |
+| Directory receive race | E1, fresh output per attempt. Require an empty file selection at the read gate and exactly one deferred directory before dismissal. | [Directory runner](../tools/directorye2e/run.py), `python3 tools/directorye2e/run.py --output .cache/directory-race-1 --run '^TestCLI$/^directory-receive-race$'` |
 | First automatic PNG after LAN suspension | Paired Engine profiles, no host clipboard. Require the original grant, one receiver commit and no delayed replay. | [Foreground return](../engine/nearby_foreground_e2e_test.go), `UNIC_LAN_E2E=1 go test -count=1 -artifacts -v ./engine -run '^TestNearbyForegroundEndToEnd$'` |
 | Android cold clipboard with an existing LAN grant | Reopen the same Engine profile. Count new copies, exact LAN targets and receiver commits across delayed authentication, revocation and expiry. | [Cold start](../engine/nearby_foreground_e2e_test.go), `UNIC_LAN_E2E=1 go test -count=1 -artifacts -v ./engine -run '^TestNearbyColdClipboardEndToEnd$'` |
 | Unified nearby and ticket pairing | Two isolated Engines, LAN interface, loopback and production Tailcat with a local DERP server. Verify LAN-only consent and delayed startup. In silent, drop LAN replies without closing TCP and require a single targeted send to reach loopback P2P with a remote receipt before the LAN timeout. In separated and restart, close LAN before restoring each relay directory independently. Require resolved endpoints and bidirectional delivery. | `UNIC_LAN_E2E=1 UNIC_E2E_ARTIFACTS="$PWD/.build/pairing" go test -count=1 -v ./engine -run 'Test(LANBilateralApprovalEndToEnd|UnifiedTicketEndToEnd)$'` |
@@ -20,14 +25,16 @@ its existing suite before changing that suite.
 | Cross-network pairing without LAN approval | Two ticket-paired Engines. Both plugin file settings must deny an oversized LAN send without a receipt or receiver history | [File policy](../engine/landirect_e2e_test.go), `go test -race -count=1 ./engine -run '^TestLANDirectFilePolicyEndToEnd$'` |
 | Approved LAN file batch | Independently approved Engines. Verify both files, one commit, file denial and a paused receiver | [Explicit files](../engine/landirect_explicit_e2e_test.go), `UNIC_LAN_E2E=1 go test -race -count=1 -artifacts ./engine -run '^TestLANDirectExplicitFilesEndToEnd$'` |
 | Independent LAN file policy, data, recovery and compatibility, including [CLI cutover and same-profile rollback](../docs/exec/0058-phase-6-evidence.md#local-cutover) | Isolated Engine profiles with LAN opt-in. Process roles do not establish native coverage | [Phase 6 replay](../docs/exec/0058-phase-6-evidence.md#local-replay), [MacBook follow-up](../docs/exec/0058-phase-6-evidence.md#macbook-follow-up), [control faults](../engine/nearby_control_e2e_test.go), [session replacement](../engine/nearby_session_e2e_test.go), [manifest and disk faults](../engine/nearby_data_e2e_test.go), [resource lifecycle](../engine/nearby_lifecycle_darwin_test.go), [alternate routes](cli/lan_direct_routing_e2e_test.go), [process exits](../engine/nearby_process_e2e_test.go), [mixed peers](../engine/nearby_compat_e2e_test.go) |
-| Production startup, daemon restart, reconnect and compatibility | E1, platform-specific opt-ins require their own evidence | [Headless](headless/README.md), `make headless-e2e`, `make service-lifecycle-e2e` |
+| Production startup, daemon restart, plugin staging cleanup, reconnect and compatibility | E1, platform-specific opt-ins require their own evidence | [Headless](headless/README.md), [shutdown replay](../docs/exec/e2e-consolidation.md#headless-shutdown), `make headless-e2e`, `make service-lifecycle-e2e` |
 | Pairing across daemon upgrades and shared-host pairwise transfers | E1, two private profiles with loopback DERP, both approvals required | [Compatibility and sync.local replay](../docs/exec/0058-phase-6-evidence.md#shared-host-pairing) |
 | Window interactions, clipboard, processes and software views | Check mode and guest requirements before claiming E3 | [Desktop cases](../app/desktop/e2e/CASES.md), [runner](../app/desktop/e2e/README.md), `make desktop-e2e CASE=<id>` |
 | History, selection, permissions, settings, image intake | E3, disposable iOS Simulator (`app.uniclipboard.UniClipboard.dev`) or Android emulator (`app.uniclipboard.shell`) | [Mobile driver](mobile/README.md), [Expo execution](../app/expo/e2e/README.md), flow groups below |
+| Local saves across a mobile binding restart | E1, separate writer and reader processes. Reopen four items, compare PNG and file bytes and reject any send operation. | [Local commit](../bindings/e2e/local-commit/main.go), `go -C bindings run ./e2e/local-commit` |
 | Multiple production services | E2, macOS, Linux, Windows | [Real sync](real/README.md), private lab selectors below |
 | Cross-app delivery and actual paste | E4, simulated mobile endpoints and Windows VM or supervised physical Mac and Android | [Cross-app runner](mobile-to-desktop/README.md), directions below |
 | Foreground history image, receipt and latency | E4, two iOS simulators | [iOS latency](ios-sync-latency/README.md), `--suite ios-sync-latency` with [private lab template](real/lab.ios.example.toml) |
-| Passive routes, same-listener redial, listener restart and relay isolation | Check fixture and opt-in environment in source | [Passive and cloud](syncpath/syncpath_test.go), [reconnect](syncpath/reconnect_test.go) |
+| Partial clip delivery | E1, two services with a local TCP fault and private OTLP collectors. Require exactly 17 failed payload bytes in each direction, no successful transfer and an unchanged receiver clipboard through recovery. | [Sync faults](cli/sync_observability_e2e_test.go), `make sync-observability-e2e` |
+| Passive routes, same-listener redial, listener restart and relay isolation | E1, two production services and private DERP/STUN. Use a short system temporary path for Unix sockets. Check both exporters and both active directions. Require an outgoing unknown increase after idle. In direct mode, remove the only relay and verify delivery. In forced DERP mode, keep the relay running and reject direct samples through service shutdown. | `make sync-path-e2e`, [passive and opt-in cloud](syncpath/syncpath_test.go), [reconnect](syncpath/reconnect_test.go) |
 | Content provider, audit target, failure and descriptor registration | E1, process and stream boundaries | `go test -count=1 ./e2e/actioncontent ./e2e/rpcstreams`, [actions](actioncontent/), [streams](rpcstreams/) |
 | Browser interoperability | Requires website checkout, Bun and public transfer permission. Verify saved bytes and external history in a private profile | [Browser case](webinterop/webinterop_test.go), `make web-interop-e2e` |
 
@@ -56,6 +63,7 @@ For dual iOS use `[ios].cases` with `p2p_healthy`, `hybrid_healthy`, `p2p_paced`
 
 ## Cross-app directions
 
+Conflict, Transfer UX and cross-app delivery share the [mobile driver](mobile/driver.py).
 Follow the [controller instructions](mobile-to-desktop/README.md) for disposable
 devices, local DERP, [setup](mobile-to-desktop/flows/m2d-setup.mjs) and
 [pairing](mobile-to-desktop/flows/m2d-pair-join.mjs). Check the manifest, cases CSV,
@@ -102,7 +110,7 @@ Use the controller for multi-step suites. Individual modules include setup and f
 
 [demo-e2e](../app/expo/e2e/flows/ios-transfer-demo-e2e.mjs),
 [set-prefs](../app/expo/e2e/flows/ios-transfer-set-prefs.mjs),
-[setup-and-pair](../app/expo/e2e/flows/ios-transfer-setup-and-pair.mjs),
+[pair after setup](mobile/driver.py),
 [setup](../app/expo/e2e/flows/ios-transfer-setup.mjs),
 [tx01-auto-copy-on](../app/expo/e2e/flows/ios-transfer-tx01-auto-copy-on.mjs),
 [tx02-auto-copy-off](../app/expo/e2e/flows/ios-transfer-tx02-auto-copy-off.mjs),
@@ -145,8 +153,8 @@ Use the controller for multi-step suites. Individual modules include setup and f
 - [Conflict relay probe](mobile-sync-conflict/relayprobe/main.go),
   [image database helper](original-image-v2-db/main.go), [source snapshot](sourcecapture/source.go)
   [loopback DERP](testderp/server.go) and [lab config](realconfig/config.go) support other suites.
-- [Two-host scripts](twohost/README.md) preserve earlier fixed-host experiments.
-  Use Real sync for new host configurations.
+- [Two-host reports](twohost/README.md) preserve earlier experiments.
+  Use [Real sync](real/lab.twohost.example.toml) for all two-host runs.
 
 ## Open coverage
 

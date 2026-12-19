@@ -6,7 +6,7 @@ For `sync`, the controller uses local processes, OpenSSH, or Parallels Desktop (
 
 See the [three-machine acceptance and retained failures](../../docs/exec/real-machine-harness.md) for executed coverage.
 
-This is the entry point for physical-host and native simulator testing. `e2e/twohost` preserves the earlier fixed-host scripts and receipts.
+This is the entry point for physical-host and native simulator testing. `e2e/twohost` preserves the historical report reader and comparison instructions.
 
 ## iOS simulator image send
 
@@ -196,3 +196,13 @@ Directory outcomes include complete tree inventories, combined submit/verificati
 `preparation_and_admission_ms` measures CLI start to the send operation's creation on the same host. It includes CLI startup, source import, preparation and processors. `send_operation_ms` measures the production send operation's creation to terminal update. It includes queue/transport/peer acknowledgement and does not prove receiver export. `verified_ms` remains the independent complete export/hash check. These values do not substitute for exact internal scan spans or pure wire throughput.
 
 For a focused real-host revocation/resource reproduction, select `scenarios = ["directory-revoke"]` with `directory_bytes = [0]`. The catalog still creates its own 16 MiB active-transfer fixture in each direction. It requires observed receiver bytes, rejects partial publication, checks the same resource deadline, removes the other half of the test trust relationship, performs fresh mutual approval and verifies new content. It does not execute the performance matrix. Failure messages include the node and sanitized resource counters/descriptors. They contain no raw private paths.
+
+### Twohost comparison
+
+Run the read-only plan with `go run ./e2e/real plan --suite sync --lab e2e/real/lab.twohost.example.toml`.
+The [two-host inventory](lab.twohost.example.toml) runs the contract checks,
+72 production CLI transfers, 18 ordered plain-text and HTML transfers and
+the isolation checks on one build. The workers compare history metadata
+across restart and export fresh content in both directions before the
+offline and revocation probes. Keep a private inventory with the original
+macOS and Windows roles. See the [comparison instructions](../twohost/README.md#transfer-matrix-comparison).

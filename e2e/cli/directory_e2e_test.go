@@ -21,6 +21,7 @@ import (
 	"github.com/rogpeppe/go-internal/testscript"
 
 	engineapi "github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/engine/api/directory"
 )
 
 // treeInventory includes empty directories, file sizes and exact byte hashes.
@@ -260,14 +261,28 @@ func cmdBoardApplyGate(ts *testscript.TestScript, neg bool, args []string) {
 }
 
 func cmdReceivedDismissAll(ts *testscript.TestScript, neg bool, args []string) {
-	if neg || len(args) != 1 {
-		ts.Fatalf("usage: received-dismiss-all node")
+	if neg || len(args) != 1 && (len(args) != 2 || args[1] != "deferred-directory") {
+		ts.Fatalf("usage: received-dismiss-all node [deferred-directory]")
 	}
 	n := stateOf(ts).node(ts, args[0])
 	out, _, err := n.unic("recv", "list")
 	ts.Check(err)
 	var receipts []engineapi.ReceivedContent
 	ts.Check(json.Unmarshal([]byte(out), &receipts))
+	if len(args) == 2 {
+		directories := 0
+		for _, r := range receipts {
+			if len(r.Content.Parts) > 0 && r.Content.Parts[0].MIME == directory.MIME {
+				directories++
+				if r.ApplyState != engineapi.ApplyDeferred {
+					ts.Fatalf("directory apply state %q, want deferred", r.ApplyState)
+				}
+			}
+		}
+		if directories != 1 {
+			ts.Fatalf("got %d directory receipts, want one", directories)
+		}
+	}
 	for _, r := range receipts {
 		_, _, err := n.unic("recv", "dismiss", string(r.ReceiptID))
 		ts.Check(err)

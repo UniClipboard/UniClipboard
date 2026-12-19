@@ -28,6 +28,7 @@ import (
 
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/rendezvous/rvtest"
+	"github.com/uniclipboard/unic/internal/servicelaunch"
 	"github.com/uniclipboard/unic/internal/servicelifecycle"
 	"github.com/uniclipboard/unic/internal/v1migration/v1fixture"
 )
@@ -149,7 +150,19 @@ func (l *lab) spawn(binary string, stdin io.Reader, args ...string) *proc {
 		}
 		close(p.done)
 	}()
-	l.t.Cleanup(func() { _ = cmd.Process.Kill() })
+	l.t.Cleanup(func() {
+		if p.exited() {
+			return
+		}
+		if err := cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+			l.t.Errorf("could not terminate %s: %v", binary, err)
+		}
+		select {
+		case <-p.done:
+		case <-time.After(5 * time.Second):
+			l.t.Errorf("%s was not reaped within 5s", binary)
+		}
+	})
 	return p
 }
 
@@ -162,8 +175,7 @@ func (l *lab) run(args ...string) (stdout, stderr string, code int) {
 	select {
 	case <-p.done:
 	case <-time.After(90 * time.Second):
-		_ = p.cmd.Process.Kill()
-		l.t.Fatalf("unic %v did not finish", args)
+		l.t.Fatal("unic did not finish within 90s")
 	}
 	return p.out.String(), p.err.String(), p.code
 }
@@ -218,26 +230,16 @@ func (l *lab) assertStopped(pid int, within time.Duration) {
 	if alive(pid) {
 		l.t.Fatalf("unicd %d still running after %s", pid, within)
 	}
-	if _, err := os.Stat(l.sock); err == nil {
+	if _, err := os.Lstat(l.sock); !errors.Is(err, os.ErrNotExist) {
 		l.t.Fatalf("socket still present after service stopped")
 	}
-	// The next launcher can take the transition lock immediately.
-	lock := make(chan struct{})
-	go func() {
-		f, err := os.OpenFile(filepath.Join(l.home, "service-transition.lock"), os.O_CREATE|os.O_RDWR, 0o600)
-		if err == nil {
-			if syscall.Flock(int(f.Fd()), syscall.LOCK_EX) == nil {
-				_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
-			}
-			_ = f.Close()
-		}
-		close(lock)
-	}()
-	select {
-	case <-lock:
-	case <-time.After(3 * time.Second):
-		l.t.Fatalf("transition lock still held")
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	unlock, err := servicelaunch.LockContext(ctx, l.home)
+	if err != nil {
+		l.t.Fatalf("could not reacquire transition lock: %v", err)
 	}
+	unlock()
 	l.rec.mu.Lock()
 	l.rec.cleanup = append(l.rec.cleanup, map[string]any{"lab": l.name, "process_gone": true, "socket_removed": true, "lock_reacquired": true})
 	l.rec.mu.Unlock()
@@ -245,10 +247,10 @@ func (l *lab) assertStopped(pid int, within time.Duration) {
 
 func (l *lab) assertNoService() {
 	l.t.Helper()
-	if _, err := os.Stat(l.sock); err == nil {
+	if _, err := os.Lstat(l.sock); !errors.Is(err, os.ErrNotExist) {
 		l.t.Fatalf("a service socket exists; no service was expected")
 	}
-	if _, err := os.Stat(filepath.Join(l.home, "cli-daemon.log")); err == nil {
+	if _, err := os.Lstat(filepath.Join(l.home, "cli-daemon.log")); !errors.Is(err, os.ErrNotExist) {
 		l.t.Fatalf("a temporary service was launched; none was expected")
 	}
 }
@@ -281,15 +283,21 @@ func TestServiceLifecycle(t *testing.T) {
 	rec := &recorder{start: time.Now(), results: map[string]map[string]any{}, measures: map[string]any{}}
 
 	scenario := func(id string, fn func(t *testing.T)) {
+		finished := false
 		ok := t.Run(id, func(t *testing.T) {
 			rec.event("begin", map[string]any{"scenario": id})
 			fn(t)
+			finished = true
 		})
-		status := "PASS"
-		if !ok {
-			status = "FAIL"
+		switch {
+		case !ok:
+			rec.result(id, "FAIL", "")
+		case !finished:
+			rec.result(id, "NOT_RUN", "filtered or skipped")
+			t.Errorf("required lifecycle scenario %s did not run", id)
+		default:
+			rec.result(id, "PASS", "")
 		}
-		rec.result(id, status, "")
 	}
 
 	scenario("C01", func(t *testing.T) {
@@ -386,7 +394,9 @@ func TestServiceLifecycle(t *testing.T) {
 				t.Fatalf("catalog lacks requirement %s", req)
 			}
 		}
-		_ = os.WriteFile(filepath.Join(artifacts, "command-catalog.json"), []byte(out), 0o600)
+		if err := os.WriteFile(filepath.Join(artifacts, "command-catalog.json"), []byte(out), 0o600); err != nil {
+			t.Fatal(err)
+		}
 		l.assertNoService()
 	})
 
@@ -398,7 +408,7 @@ func TestServiceLifecycle(t *testing.T) {
 		if code != 0 || !strings.Contains(out, `"id"`) {
 			t.Fatalf("cold query failed: %d %q", code, out)
 		}
-		if _, err := os.Stat(l.sock); err == nil {
+		if _, err := os.Lstat(l.sock); !errors.Is(err, os.ErrNotExist) {
 			t.Fatal("temporary service outlived its last user")
 		}
 		if n := unicdCount(); n != 0 {
@@ -637,7 +647,7 @@ func TestServiceLifecycle(t *testing.T) {
 			if _, err := os.Stat(l.sock); err != nil {
 				t.Fatalf("%s: the foreign socket was unlinked", name)
 			}
-			if _, err := os.Stat(filepath.Join(l.home, "cli-daemon.log")); err == nil {
+			if _, err := os.Lstat(filepath.Join(l.home, "cli-daemon.log")); !errors.Is(err, os.ErrNotExist) {
 				t.Fatalf("%s: a service was launched over a foreign listener", name)
 			}
 			_ = srv.Close()
@@ -676,7 +686,7 @@ func TestServiceLifecycle(t *testing.T) {
 		}
 		deadline := time.Now().Add(15 * time.Second)
 		for time.Now().Before(deadline) {
-			if _, err := os.Stat(l.sock); err != nil {
+			if _, err := os.Lstat(l.sock); errors.Is(err, os.ErrNotExist) {
 				break
 			}
 			time.Sleep(50 * time.Millisecond)
@@ -762,7 +772,7 @@ func TestServiceLifecycle(t *testing.T) {
 	})
 
 	scenario("C20", func(t *testing.T) {
-		l := newLab(t, rec, root, "c20")
+		l := newLab(t, rec, root, "c20", "UNIC_MOCK_CLIPBOARD_DIR=")
 		for _, args := range [][]string{{"dev", "paste"}, {"dev", "copy", "hello"}} {
 			_, stderr, code := l.run(args...)
 			if code != 1 || stderr == "" {
@@ -795,14 +805,22 @@ func TestServiceLifecycle(t *testing.T) {
 		inst := l.waitInstance(30*time.Second, func(v servicelifecycle.Instance) bool { return v.Leases == 1 })
 		// The invitation is printed, yet the temporary service must stay up.
 		deadline := time.Now().Add(10 * time.Second)
-		for !strings.Contains(code.out.String(), "Valid until") && time.Now().Before(deadline) {
+		announced := false
+		for time.Now().Before(deadline) {
+			_, after, ok := strings.Cut(code.out.String(), "Valid until ")
+			expiry, _, comma := strings.Cut(after, ",")
+			if ok && comma && expiry != "" && strings.Contains(code.err.String(),
+				"Keep this command running until the other device joins or the code expires at "+expiry+".") {
+				announced = true
+				break
+			}
 			time.Sleep(50 * time.Millisecond)
+		}
+		if !announced {
+			t.Fatal("invitation and foreground notice did not announce the same expiry")
 		}
 		if code.exited() || !alive(inst.PID) {
 			t.Fatal("the temporary service stopped at the printed invitation")
-		}
-		if !strings.Contains(code.err.String(), "keeping the temporary service running") {
-			t.Fatalf("the foreground duration was not announced: %q", code.err.String())
 		}
 		l.signal(code, syscall.SIGINT)
 		code.wait(t, 15*time.Second)
@@ -986,7 +1004,7 @@ func (l *lab) assertNoServiceSocket() {
 	l.t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		if _, err := os.Stat(l.sock); err != nil {
+		if _, err := os.Lstat(l.sock); errors.Is(err, os.ErrNotExist) {
 			return
 		}
 		time.Sleep(50 * time.Millisecond)
@@ -1007,10 +1025,18 @@ func dirNames(dir string) []string {
 func writeLifecycleArtifacts(t *testing.T, rec *recorder, dir string) {
 	rec.mu.Lock()
 	defer rec.mu.Unlock()
-	_ = os.MkdirAll(dir, 0o700)
+	save := func(name string, data []byte, mode os.FileMode) {
+		if err := os.WriteFile(filepath.Join(dir, name), data, mode); err != nil {
+			t.Errorf("write lifecycle artifact %s: %v", name, err)
+		}
+	}
 	write := func(name string, v any) {
-		b, _ := json.MarshalIndent(v, "", "  ")
-		_ = os.WriteFile(filepath.Join(dir, name), append(b, '\n'), 0o600)
+		b, err := json.MarshalIndent(v, "", "  ")
+		if err != nil {
+			t.Errorf("encode lifecycle artifact %s: %v", name, err)
+			return
+		}
+		save(name, append(b, '\n'), 0o600)
 	}
 	scenarios := map[string]any{}
 	for _, id := range lifecycleScenarios {
@@ -1030,7 +1056,7 @@ func writeLifecycleArtifacts(t *testing.T, rec *recorder, dir string) {
 		lines.Write(b)
 		lines.WriteByte('\n')
 	}
-	_ = os.WriteFile(filepath.Join(dir, "timeline.jsonl"), lines.Bytes(), 0o600)
+	save("timeline.jsonl", lines.Bytes(), 0o600)
 	write("scenarios.json", scenarios)
 	write("cleanup.json", rec.cleanup)
 	write("operations.json", rec.operations)
@@ -1051,7 +1077,7 @@ func writeLifecycleArtifacts(t *testing.T, rec *recorder, dir string) {
 		"build_tags": []string{"unic_e2e"}, "binary_sha256": hashes,
 		"replay_ran": false, "note": "fixture controls only: UNIC_E2E_START_DELAY_MS, UNIC_E2E_RETIRE_HOLD_MS",
 	})
-	_ = os.WriteFile(filepath.Join(dir, "replay.sh"), []byte("#!/bin/sh\nset -e\ncd \"$(git rev-parse --show-toplevel)\"\nmake service-lifecycle-e2e\n"), 0o700)
+	save("replay.sh", []byte("#!/bin/sh\nset -e\ncd \"$(git rev-parse --show-toplevel)\"\nmake service-lifecycle-e2e\n"), 0o700)
 	var sums bytes.Buffer
 	for _, name := range dirNames(dir) {
 		if name == "SHA256SUMS" {
@@ -1062,5 +1088,5 @@ func writeLifecycleArtifacts(t *testing.T, rec *recorder, dir string) {
 			fmt.Fprintf(&sums, "%s  %s\n", hex.EncodeToString(sum[:]), name)
 		}
 	}
-	_ = os.WriteFile(filepath.Join(dir, "SHA256SUMS"), sums.Bytes(), 0o600)
+	save("SHA256SUMS", sums.Bytes(), 0o600)
 }

@@ -24,16 +24,23 @@ import { clipboardFailureCode, seedIOSClipboard } from "./flows/ios-clipboard-fi
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const flowRunner = resolve(root, "../../e2e/mobile/run-flow.mjs");
 const args = process.argv.slice(2);
+const shellFlows = ["shell", "search", "selection", "developer-transport"];
+const nativeSuites = ["live", "v1", "migration"];
+const suiteNames = ["shell", "account", "transfer-demo", ...nativeSuites, "native"];
+if (args.length === 1 && args[0] === "--list") {
+  console.log(JSON.stringify({ suites: suiteNames, shellFlows, nativeSuites }));
+  process.exit(0);
+}
 if (args.includes("--help")) {
   console.log(
-    "node e2e/run.mjs --platform ios|android --device SIMULATOR_ID --app /absolute/path/to/App.app|app.apk [--suite shell|account|transfer-demo|live|migration|v1|native] [--flow shell|search|selection|developer-transport] [--record-video] [--build-source FILE]",
+    `node e2e/run.mjs --platform ios|android --device SIMULATOR_ID --app /absolute/path/to/App.app|app.apk [--suite ${suiteNames.join("|")}] [--flow ${shellFlows.join("|")}] [--record-video] [--build-source FILE] [--output NEW_DIR]`,
   );
   process.exit(0);
 }
 const { values: options } = parseArgs({ args, options: {
   platform: { type: "string" }, device: { type: "string" }, app: { type: "string" },
   suite: { type: "string" }, flow: { type: "string" }, "build-source": { type: "string" },
-  "record-video": { type: "boolean" },
+  "record-video": { type: "boolean" }, output: { type: "string" },
 }});
 if (
   !["ios", "android"].includes(options.platform) ||
@@ -47,8 +54,7 @@ if (
 const driver = join(dirname(flowRunner), "node_modules/.bin/agent-device");
 const appId = shell[options.platform];
 const suite = options.suite ?? "shell";
-const shellFlows = ["shell", "search", "selection", "developer-transport"];
-if (!["shell", "account", "transfer-demo", "live", "migration", "v1", "native"].includes(suite)) throw new Error("Unknown E2E suite");
+if (!suiteNames.includes(suite)) throw new Error("Unknown E2E suite");
 if (suite === "transfer-demo" && options.platform !== "ios") throw new Error("Transfer demo requires iOS");
 if (options.flow !== undefined && (suite !== "shell" || !shellFlows.includes(options.flow))) {
   throw new Error(`Select one of ${shellFlows.join(", ")} with --suite shell`);
@@ -56,19 +62,21 @@ if (options.flow !== undefined && (suite !== "shell" || !shellFlows.includes(opt
 if (options["record-video"] && !["shell", "account", "transfer-demo"].includes(suite)) {
   throw new Error("Select the shell, account or transfer-demo suite for continuous recording");
 }
-const suites = suite === "native" ? ["live", "v1", "migration"] : [suite];
-const output = join(
+const suites = suite === "native" ? nativeSuites : [suite];
+const output = options.output ? resolve(options.output) : join(
   root,
   "e2e/results",
   `${new Date().toISOString().replaceAll(/[:.]/g, "-")}-${options.platform}-${process.pid}`,
 );
-mkdirSync(output, { recursive: true, mode: 0o700 });
+mkdirSync(output, { recursive: !options.output, mode: 0o700 });
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "unic-mobile-")));
 const receipt = {
   kind: "native-ui-e2e",
   platform: options.platform,
   appId,
   suite,
+  selected: options.flow ? [options.flow] : suites,
+  completed: [],
   startedAt: new Date().toISOString(),
   status: "failed",
   stages: [],
@@ -182,7 +190,7 @@ try {
       ["simctl", "install", options.device, artifact],
       "install",
     );
-    if (suites.some(name => ["live", "migration", "v1"].includes(name))) await installIOSClipboardFixture();
+    if (suites.some(name => nativeSuites.includes(name))) await installIOSClipboardFixture();
   } else {
     if (!artifact.endsWith(".apk") || !/^emulator-\d+$/.test(options.device))
       throw new SuiteError(
@@ -505,8 +513,8 @@ try {
           const fileName = `unic-history-delete-${process.pid}.png`;
           const remote = `/sdcard/Download/${fileName}`;
           receipt.historyImageFixtureSha256 = treeHash(fixture);
-          await command("adb", [...adb, "push", fixture, remote], "push-history-image");
           try {
+            await command("adb", [...adb, "push", fixture, remote], "push-history-image");
             await command("adb", [
               ...adb, "shell", "am", "broadcast", "-a",
               "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", `file://${remote}`,
@@ -531,13 +539,18 @@ try {
             if (!/^Status: ok$/m.test(launch)) throw new SuiteError("Android Emulator could not share the history image fixture");
             await runFlow(name);
           } finally {
-            await command("adb", [...adb, "shell", "rm", "-f", remote], "remove-history-image").catch(() => {});
+            // Preserve the original Flow failure if cleanup fails too.
+            receipt.historyImageRemoved = await command(
+              "adb", [...adb, "shell", "rm", "-f", remote], "remove-history-image",
+            ).then(() => true, () => false);
           }
+          if (!receipt.historyImageRemoved) throw new SuiteError("Android history image cleanup failed");
         } else {
           await runFlow(name);
         }
       }
     }
+    receipt.completed.push(options.flow ?? suite);
   }
   receipt.status = "passed";
 } catch (error) {
@@ -545,7 +558,15 @@ try {
   if (receipt.deviceSha256) receipt.deviceStatus = failureDeviceStatus(options.platform, options.device, previousExit);
   process.exitCode = 1;
 } finally {
-  rmSync(scratch, { recursive: true, force: true });
+  try {
+    rmSync(scratch, { recursive: true, force: true });
+    receipt.scratchRemoved = true;
+  } catch {
+    receipt.scratchRemoved = false;
+    receipt.status = "failed";
+    receipt.error ??= "Mobile scratch cleanup failed";
+    process.exitCode = 1;
+  }
   receipt.finishedAt = new Date().toISOString();
   writeFileSync(
     join(output, "receipt.json"),

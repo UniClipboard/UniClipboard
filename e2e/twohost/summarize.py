@@ -40,7 +40,7 @@ def main():
         lines += [f"SSH clock-probe round-trip median: {statistics.median(m['ssh_probe_ms']):.2f} ms. No overhead is subtracted from verified latency.", ""]
     if m.get("samples"):
         uncertainty = max(s.get("receipt_estimate_uncertainty_ms", 0) for s in m["samples"])
-        lines += [f"Maximum per-sample receipt-estimate uncertainty: ±{uncertainty:.2f} ms. Final minus initial clock offset: {m.get("clock_offset_change_ms", 0):.2f} ms.", ""]
+        lines += [f"Maximum per-sample receipt-estimate uncertainty: ±{uncertainty:.2f} ms. Final minus initial clock offset: {m.get('clock_offset_change_ms', 0):.2f} ms.", ""]
     lines += ["| Direction | Type | Bytes | n | Submit median ms | Verified median ms | Verified min–max ms | Receipt estimate median ms |",
               "|---|---|---:|---:|---:|---:|---:|---:|"]
     for (direction, kind, size), samples in sorted(groups.items()):

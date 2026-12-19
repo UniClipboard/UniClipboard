@@ -16,7 +16,7 @@ const root = import.meta.dirname;
 const cli = join(root, "node_modules/.bin/e2e");
 const sensitive = Boolean(process.env.TICKET || process.env.RELAY_URL);
 // Also withhold failure captures when a required secret was missing at startup.
-const privateFlows = new Set(["m2d-pair-join.mjs", "ios-transfer-setup-and-pair.mjs", "conflict-setup.mjs"]);
+const privateFlows = new Set(["m2d-pair-join.mjs", "conflict-setup.mjs"]);
 const flowPath = /^(?:(?:app\/expo\/e2e\/(?:perf\/)?|e2e\/mobile-to-desktop\/)flows\/[\w-]+|e2e\/ios-sync-latency\/send)\.mjs$/;
 const v1Path = "e2e/mobile/v1-migration.e2e.mjs";
 

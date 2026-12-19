@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -20,8 +21,11 @@ def digest(path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', required=True, type=Path)
-    parser.add_argument('--run', default='^TestCLI/(directory.*|content-formats|pair-and-sync-text|file-size-policy|host-received-files|history-auto-cleanup|history-cache-quota|history-restore-sync|sync-settings|send-to-device)$')
+    parser.add_argument('--run', help='Go test selector for TestCLI scripts')
     args = parser.parse_args()
+    if args.run is not None and not args.run.strip():
+        parser.error('--run must select a TestCLI script')
+    selector = args.run or '^TestCLI$/(directory.*|content-formats|pair-and-sync-text|file-size-policy|host-received-files|history-auto-cleanup|history-cache-quota|history-restore-sync|sync-settings|send-to-device)$'
     root = Path(__file__).resolve().parents[2]
     output = args.output.resolve()
     if output.exists():
@@ -68,7 +72,11 @@ def main():
                 if result.returncode:
                     raise RuntimeError(result.stderr.replace(str(private), '<private>'))
             receipt['binary_sha256'] = {name: digest(binaries / name) for name in ('unic', 'unicd')}
-            command = ['go', 'test', '-race', '-json', './e2e/cli', '-run', args.run, '-parallel', '4', '-count=1']
+            command = ['go', 'test', '-race', '-json', './e2e/cli', '-run', selector, '-parallel', '4', '-count=1']
+            if args.run is None and env.get('UNIC_LAN_E2E') != '1':
+                # Keep the default batch isolated. An explicit selector must report its own skips.
+                command.extend(['-skip', '^TestCLI$/^directory-lan-direct$'])
+                receipt['not_run'] = {'TestCLI/directory-lan-direct': 'requires UNIC_LAN_E2E=1'}
             stdout_path, stderr_path = private / 'tests.jsonl', private / 'tests.stderr'
             with stdout_path.open('w') as stdout_file, stderr_path.open('w') as stderr_file:
                 process = subprocess.Popen(command, cwd=source, env=env, stdout=subprocess.PIPE, stderr=stderr_file, text=True)
@@ -83,11 +91,17 @@ def main():
                 exit_code = process.wait()
             result = subprocess.CompletedProcess(command, exit_code, stdout_path.read_text(), stderr_path.read_text())
             receipt['commands'].append({'command': command, 'exit_code': result.returncode})
+            selected = set()
+            package_passed = False
             for line in result.stdout.splitlines():
                 try:
                     event = json.loads(line)
                 except ValueError:
                     continue
+                if event.get('Action') == 'pass' and 'Test' not in event:
+                    package_passed = True
+                if event.get('Action') == 'run' and event.get('Test', '').startswith('TestCLI/'):
+                    selected.add(event['Test'])
                 if event.get('Action') == 'output' and 'FAIL:' in event.get('Output', ''):
                     messages = [line.strip().replace(str(private), '<private>') for line in event['Output'].splitlines() if 'FAIL:' in line]
                     receipt.setdefault('failures', []).append({'case': event.get('Test'), 'messages': messages[-3:]})
@@ -97,7 +111,17 @@ def main():
                 shutil.copy2(path, output / path.name)
             # Verify the source used for building did not change during acceptance.
             receipt['frozen_source_unchanged'] = all(digest(source / name) == value for name, value in source_files.items())
-            receipt['status'] = 'PASS' if result.returncode == 0 and receipt['frozen_source_unchanged'] else 'FAIL'
+            outcomes = {row['case']: row['result'] for row in receipt['results']}
+            if result.returncode or not package_passed or not receipt['frozen_source_unchanged'] or 'FAIL' in outcomes.values():
+                receipt['status'] = 'FAIL'
+            elif outcomes.get('TestCLI') == 'SKIP':
+                receipt.update(status='NOT_RUN', failure='TestCLI skipped')
+            elif not selected or not selected.issubset(outcomes) or outcomes.get('TestCLI') != 'PASS':
+                receipt.update(status='FAIL', failure='missing TestCLI script selection or terminal result')
+            elif any(outcomes[name] == 'SKIP' for name in selected):
+                receipt.update(status='NOT_RUN', failure='required TestCLI script skipped')
+            else:
+                receipt['status'] = 'PASS'
             if result.returncode:
                 # Private logs are shown for diagnosis but not retained in the receipt.
                 failed = {event['case'] for event in receipt.get('failures', [])}
@@ -118,11 +142,14 @@ def main():
         receipt['seconds'] = round(time.monotonic() - started, 3)
         (output / 'receipt.json').write_text(json.dumps(receipt, indent=2) + '\n')
         (output / 'report.md').write_text('# Directory process acceptance\n\nStatus: ' + receipt['status'] + '\n\nNative clipboard and real-device acceptance: NOT_RUN.\n\nSee `receipt.json` for exact source, binary, command and scenario identities. Private source, binaries, profiles and raw logs are removed after the run.\n')
-        (output / 'replay.sh').write_text('#!/bin/sh\nset -eu\n# Run from the repository with the source digest recorded in receipt.json.\npython3 tools/directorye2e/run.py --output "$1"\n')
+        replay = ['python3', 'tools/directorye2e/run.py']
+        if args.run is not None:
+            replay.append('--run=' + args.run)
+        (output / 'replay.sh').write_text('#!/bin/sh\nset -eu\n# Run from the repository with the source digest recorded in receipt.json.\n' + shlex.join(replay) + ' --output "$1"\n')
         sums = [digest(p) + '  ' + p.name for p in sorted(output.iterdir()) if p.is_file() and p.name != 'SHA256SUMS']
         (output / 'SHA256SUMS').write_text('\n'.join(sums) + '\n')
     print(str(output) + ': ' + receipt['status'])
-    return 0 if receipt['status'] == 'PASS' else 1
+    return {'PASS': 0, 'NOT_RUN': 2}.get(receipt['status'], 1)
 
 
 if __name__ == '__main__':

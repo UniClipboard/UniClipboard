@@ -122,9 +122,7 @@ final class KeyboardBridge {
   }
 
   private var rootURL: URL? {
-    guard let bundleID = mainBundleID else { return nil }
-    return fileManager
-      .containerURL(forSecurityApplicationGroupIdentifier: "group.\(bundleID).incoming-share")?
+    return mobileSharedAppGroupContainerURL()?
       .appendingPathComponent("keyboard-bridge", isDirectory: true)
   }
 

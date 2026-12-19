@@ -1,6 +1,7 @@
 import { Linking, PermissionsAndroid, Platform, type Permission } from 'react-native';
 
 export const NEARBY_PLATFORM_COPY = {
+  treatDeniedAsUnavailable: false,
   deniedHintKey: 'nearbyDeniedHintAndroid',
   deniedActionKey: 'nearbyDeniedAction',
   unavailableHintKey: 'nearbyUnavailableHintAndroid',

@@ -201,9 +201,12 @@ export function NearbyPairingSection({
     t(`settingsSync:pairing.${key}`, values);
 
   const isSheet = surface === 'sheet';
-  const isDenied = nearbyStatus === 'denied';
+  const isDenied =
+    !NEARBY_PLATFORM_COPY.treatDeniedAsUnavailable && nearbyStatus === 'denied';
   const isExpired = nearbyStatus === 'expired' || nearbyStatus === 'closed';
-  const isUnavailable = nearbyStatus === 'failed';
+  const isUnavailable =
+    nearbyStatus === 'failed' ||
+    (NEARBY_PLATFORM_COPY.treatDeniedAsUnavailable && nearbyStatus === 'denied');
   const isDup =
     !isDenied &&
     !isExpired &&
@@ -344,18 +347,42 @@ export function NearbyPairingSection({
           <Text style={[s.stateDesc, { color: c.textSecondary }]}>
             {pair(NEARBY_PLATFORM_COPY.unavailableHintKey)}
           </Text>
-          <Pressable
-            testID={`${idPrefix}-nearby-retry`}
-            onPress={onRefreshNearby}
-            style={({ pressed }) => [
-              s.stateCta,
-              { backgroundColor: c.accent },
-              pressed && s.pressedScale,
-            ]}
-          >
-            <RefreshCw size={14} color={c.onAccent as string} />
-            <Text style={[s.stateCtaText, { color: c.onAccent }]}>{t('common:action.retry')}</Text>
-          </Pressable>
+          <View style={s.stateActions}>
+            <Pressable
+              testID={
+                NEARBY_PLATFORM_COPY.treatDeniedAsUnavailable
+                  ? `${idPrefix}-nearby-refresh`
+                  : `${idPrefix}-nearby-retry`
+              }
+              onPress={onRefreshNearby}
+              style={({ pressed }) => [
+                s.stateCta,
+                { backgroundColor: c.accent },
+                pressed && s.pressedScale,
+              ]}
+            >
+              <RefreshCw size={14} color={c.onAccent as string} />
+              <Text style={[s.stateCtaText, { color: c.onAccent }]}>
+                {NEARBY_PLATFORM_COPY.treatDeniedAsUnavailable
+                  ? t('common:action.refresh')
+                  : t('common:action.retry')}
+              </Text>
+            </Pressable>
+            {NEARBY_PLATFORM_COPY.treatDeniedAsUnavailable ? (
+              <Pressable
+                testID={`${idPrefix}-nearby-grant`}
+                onPress={onGrantNearbyPermission}
+                style={({ pressed }) => [
+                  s.stateSecondaryCta,
+                  pressed && s.pressedScale,
+                ]}
+              >
+                <Text style={[s.stateCtaText, { color: c.accent }]}>
+                  {t('settingsPermissions:action.openSettings')}
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
         </View>
       );
     }
@@ -969,6 +996,13 @@ const s = StyleSheet.create({
     textAlign: 'center',
     maxWidth: 270,
   },
+  stateActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    flexWrap: 'wrap',
+  },
   stateCta: {
     marginTop: 6,
     height: 36,
@@ -977,6 +1011,14 @@ const s = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+  },
+  stateSecondaryCta: {
+    marginTop: 6,
+    height: 36,
+    paddingHorizontal: 12,
+    borderRadius: 999,
+    flexDirection: 'row',
+    alignItems: 'center',
   },
   stateCtaText: {
     fontSize: 13,

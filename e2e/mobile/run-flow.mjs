@@ -230,7 +230,7 @@ async function runFlow() {
     // The iOS vault suite clears the pasteboard before opening the shell.
     const flow = v1 ? { fixture: platform === "ios" } : await import(pathToFileURL(file).href);
     if (flow.only && platform !== flow.only) throw new Error("Wrong platform");
-    if (process.env.APP_ID && process.env.APP_ID !== shell) throw new Error("Unexpected app ID");
+    if (process.env.APP_ID && process.env.APP_ID !== shell[platform]) throw new Error("Unexpected app ID");
     const canRecord = !privateCapture && !v1 && flow.recordVideo === true &&
       name.startsWith("app/expo/e2e/flows/");
     if (options["record-video"] && !canRecord) {

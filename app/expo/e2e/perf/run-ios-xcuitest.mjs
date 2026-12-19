@@ -14,7 +14,7 @@ function usage() {
 Options:
   --device UDID          Target physical iPhone or iOS Simulator UDID (required)
   --team TEAM_ID         Apple Development Team ID (required for physical devices)
-  --app-id BUNDLE_ID     Target app bundle ID (default: app.uniclipboard.shell)
+  --app-id BUNDLE_ID     Target app bundle ID (default: app.uniclipboard.UniClipboard.dev)
   --iterations N         Measured iterations per test (default: 3)
   --output DIR           Output directory (default: e2e/results/perf-ios-xcuitest-<ts>-<pid>)
   --help                 Show this help
@@ -23,7 +23,7 @@ Options:
 
 function parseArgs(argv) {
   const opts = {
-    appId: "app.uniclipboard.shell",
+    appId: "app.uniclipboard.UniClipboard.dev",
     iterations: 3,
   };
   for (let i = 0; i < argv.length; i++) {

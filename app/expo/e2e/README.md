@@ -152,7 +152,8 @@ intent overrides. The runner checks eight rows before repair and nine after.
 ## Execution and evidence
 
 The suite harness verifies and installs the supplied artifact. It passes
-`APP_ID=app.uniclipboard.shell` in the child environment. It invokes
+`APP_ID=app.uniclipboard.UniClipboard.dev` on iOS and
+`APP_ID=app.uniclipboard.shell` on Android in the child environment. It invokes
 `node e2e/mobile/run-flow.mjs` from the repository by absolute path with
 `--platform`, `--device`, `--flow` and `--output`. The flow runner controls
 the installed app. Each invocation has a separate output directory.

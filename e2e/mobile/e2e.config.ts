@@ -22,7 +22,7 @@ export default {
       platform, device: selected, videoTouches: false,
       session: driverSession(device),
     }),
-    app: { bundleId: process.env.UNIC_FIXTURE === "1" ? clipboard : shell },
+    app: { bundleId: process.env.UNIC_FIXTURE === "1" ? clipboard : shell[platform] },
   }],
   secrets: UNIC_FLOW ? {
     ...(process.env.TICKET ? { TICKET: process.env.TICKET } : {}),

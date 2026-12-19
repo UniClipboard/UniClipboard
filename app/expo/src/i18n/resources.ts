@@ -1,10 +1,10 @@
-/** Shared mobile locale resources. Keep namespace names aligned across language folders. */
-
-import zh from './locales/zh';
-import en from './locales/en';
-import ru from './locales/ru';
-import ptBR from './locales/pt-BR';
-import de from './locales/de';
+/**
+ * Shared mobile locale resources. Keep namespace names aligned across language folders.
+ *
+ * Locale JSON bundles are loaded synchronously on demand via static `require(...)`
+ * calls so Metro bundles every language into Hermes bytecode while avoiding eager
+ * module evaluation and JS-heap retention for inactive languages at startup.
+ */
 
 export const DEFAULT_NS = 'common' as const;
 
@@ -26,19 +26,81 @@ export const NS_LIST = [
   'shell',
 ] as const;
 
-type Namespaces = Record<(typeof NS_LIST)[number], object>;
+export type Namespace = (typeof NS_LIST)[number];
+export type NamespaceBundle = Record<string, unknown>;
+export type Namespaces = Record<Namespace, NamespaceBundle>;
 
-// Register code, native name and bundled resources together.
+// Register code and native display name together.
 export const LANGUAGES = [
-  { value: 'zh-CN', label: '简体中文', namespaces: zh },
-  { value: 'en', label: 'English', namespaces: en },
-  { value: 'ru', label: 'Русский', namespaces: ru },
-  { value: 'pt-BR', label: 'Português (Brasil)', namespaces: ptBR },
-  { value: 'de', label: 'Deutsch', namespaces: de },
-] as const satisfies readonly { value: string; label: string; namespaces: Namespaces }[];
+  { value: 'zh-CN', label: '简体中文' },
+  { value: 'en', label: 'English' },
+  { value: 'ru', label: 'Русский' },
+  { value: 'pt-BR', label: 'Português (Brasil)' },
+  { value: 'de', label: 'Deutsch' },
+] as const;
 
 export type AppLanguage = (typeof LANGUAGES)[number]['value'];
 
-export const resources = Object.fromEntries(
-  LANGUAGES.map(({ value, namespaces }) => [value, namespaces]),
-) as Record<AppLanguage, Namespaces>;
+const NAMESPACE_SET = new Set<string>(NS_LIST);
+
+export function isNamespace(value: string): value is Namespace {
+  return NAMESPACE_SET.has(value);
+}
+
+function unwrapDefault<T>(mod: unknown): T {
+  if (mod && typeof mod === 'object' && 'default' in mod) {
+    const value = (mod as { default?: T }).default;
+    if (value !== undefined) return value;
+  }
+  return mod as T;
+}
+
+export function loadLanguageNamespaces(language: AppLanguage): Namespaces {
+  switch (language) {
+    case 'zh-CN':
+      return unwrapDefault<Namespaces>(require('./locales/zh'));
+    case 'en':
+      return unwrapDefault<Namespaces>(require('./locales/en'));
+    case 'ru':
+      return unwrapDefault<Namespaces>(require('./locales/ru'));
+    case 'pt-BR':
+      return unwrapDefault<Namespaces>(require('./locales/pt-BR'));
+    case 'de':
+      return unwrapDefault<Namespaces>(require('./locales/de'));
+  }
+}
+
+export function loadFallbackNamespace(ns: Namespace): NamespaceBundle {
+  switch (ns) {
+    case 'common':
+      return unwrapDefault<NamespaceBundle>(require('./locales/en/common.json'));
+    case 'onboarding':
+      return unwrapDefault<NamespaceBundle>(require('./locales/en/onboarding.json'));
+    case 'home':
+      return unwrapDefault<NamespaceBundle>(require('./locales/en/home.json'));
+    case 'share':
+      return unwrapDefault<NamespaceBundle>(require('./locales/en/share.json'));
+    case 'sync':
+      return unwrapDefault<NamespaceBundle>(require('./locales/en/sync.json'));
+    case 'history':
+      return unwrapDefault<NamespaceBundle>(require('./locales/en/history.json'));
+    case 'errors':
+      return unwrapDefault<NamespaceBundle>(require('./locales/en/errors.json'));
+    case 'settings':
+      return unwrapDefault<NamespaceBundle>(require('./locales/en/settings.json'));
+    case 'settingsSync':
+      return unwrapDefault<NamespaceBundle>(require('./locales/en/settingsSync.json'));
+    case 'settingsBackground':
+      return unwrapDefault<NamespaceBundle>(require('./locales/en/settingsBackground.json'));
+    case 'settingsStorage':
+      return unwrapDefault<NamespaceBundle>(require('./locales/en/settingsStorage.json'));
+    case 'settingsAbout':
+      return unwrapDefault<NamespaceBundle>(require('./locales/en/settingsAbout.json'));
+    case 'settingsPermissions':
+      return unwrapDefault<NamespaceBundle>(require('./locales/en/settingsPermissions.json'));
+    case 'settingsIos':
+      return unwrapDefault<NamespaceBundle>(require('./locales/en/settingsIos.json'));
+    case 'shell':
+      return unwrapDefault<NamespaceBundle>(require('./locales/en/shell.json'));
+  }
+}

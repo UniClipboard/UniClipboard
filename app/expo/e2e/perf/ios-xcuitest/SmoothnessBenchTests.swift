@@ -4,7 +4,7 @@ final class SmoothnessBenchTests: XCTestCase {
     private var app: XCUIApplication!
 
     private var bundleId: String {
-        ProcessInfo.processInfo.environment["UNIC_PERF_APP_ID"] ?? "app.uniclipboard.shell"
+        ProcessInfo.processInfo.environment["UNIC_PERF_APP_ID"] ?? "app.uniclipboard.UniClipboard.dev"
     }
 
     private var iterationCount: Int {

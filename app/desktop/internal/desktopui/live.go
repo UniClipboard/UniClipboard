@@ -1182,9 +1182,15 @@ func formatRelativeAt(t, now time.Time) string {
 	return t.Format("2006-01-02 15:04")
 }
 
-var errHistoryCopy = errors.New("history copy failed")
+var (
+	errHistoryCopy            = errors.New("history copy failed")
+	errHistoryCopyUnsupported = errors.New("history copy unsupported")
+)
 
 func liveErrorMessage(err error) string {
+	if errors.Is(err, errHistoryCopyUnsupported) {
+		return "此设备不支持复制该内容。"
+	}
 	if errors.Is(err, errHistoryCopy) {
 		return "复制失败，请重试。"
 	}
@@ -1467,7 +1473,10 @@ func (l *liveState) copyHistory(id, request string) func(context.Context) error 
 		} else {
 			_, err = l.client.RestoreHistory(ctx, id, request)
 		}
-		if api.ReasonOf(err) == "unavailable" {
+		switch api.ReasonOf(err) {
+		case "unsupported":
+			return errHistoryCopyUnsupported
+		case "unavailable":
 			return errHistoryCopy
 		}
 		return err

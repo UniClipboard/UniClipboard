@@ -72,7 +72,7 @@ func verifyArchive(m *mobile.Engine, profile, cacheDir string) {
 		"local debug capture override did not activate")
 	check(m.NotifyNetworkChanged())
 
-	archiveJSON := must(m.ExportDiagnosticArchive(`{"app_version":"2.0.0","app_build":"1","bundle_id":"app.uniclipboard.shell","platform":"mobile","os_version":"test"}`))
+	archiveJSON := must(m.ExportDiagnosticArchive(`{"app_version":"2.0.0","app_build":"1","bundle_id":"app.uniclipboard.UniClipboard.dev","platform":"mobile","os_version":"test"}`))
 	var archive struct {
 		Directory    string   `json:"directory"`
 		Path         string   `json:"path"`

@@ -176,15 +176,14 @@ export function PairingFlowSheet({
     stage === 'cancelled' ||
     stage === 'expired';
   const isSubTab = stage === 'idle' && (tab === 'enter' || tab === 'show');
-  const isDeniedNearby = nearbyStatus === 'denied';
   const isExpiredNearby = nearbyStatus === 'expired' || nearbyStatus === 'closed';
-  const isUnavailableNearby = nearbyStatus === 'failed';
+  // Engine denial also covers missing links and discovery startup failures.
+  const nearbyUnavailable = nearbyStatus === 'denied' || nearbyStatus === 'failed';
   const isDuplicateNearby =
-    !isDeniedNearby &&
     !isExpiredNearby &&
-    !isUnavailableNearby &&
+    !nearbyUnavailable &&
     (nearbyStatus === 'duplicate' || hasDuplicateNearbyLabels(nearbyPeers));
-  const showSelfStrip = !isDeniedNearby && !isExpiredNearby && !isUnavailableNearby;
+  const showSelfStrip = !isExpiredNearby && !nearbyUnavailable;
 
   const title = isOutcomeStage
     ? ''
@@ -277,18 +276,7 @@ export function PairingFlowSheet({
                               {pair('nearbyTitle')}
                             </SwiftUIText>
                             <Spacer />
-                            {isDeniedNearby ? (
-                              <SwiftUIText
-                                modifiers={[
-                                  font({ size: 11, weight: 'semibold' }),
-                                  foregroundStyle(warningSoftText),
-                                  padding({ horizontal: 8, vertical: 3 }),
-                                  background(warningSoftBg, shapes.capsule()),
-                                ]}
-                              >
-                                {pair('nearbyStatusChipDenied')}
-                              </SwiftUIText>
-                            ) : isExpiredNearby ? (
+                            {isExpiredNearby ? (
                               <SwiftUIText
                                 modifiers={[
                                   font({ size: 11, weight: 'semibold' }),
@@ -299,7 +287,7 @@ export function PairingFlowSheet({
                               >
                                 {pair('nearbyStatusChipExpired')}
                               </SwiftUIText>
-                            ) : isUnavailableNearby ? (
+                            ) : nearbyUnavailable ? (
                               <SwiftUIText
                                 modifiers={[
                                   font({ size: 11, weight: 'semibold' }),
@@ -334,49 +322,7 @@ export function PairingFlowSheet({
                         </VStack>
                       }
                     >
-                      {isDeniedNearby ? (
-                        <VStack
-                          alignment="center"
-                          spacing={8}
-                          modifiers={[frame({ maxWidth: Infinity }), padding({ vertical: 14 })]}
-                        >
-                          <Image
-                            systemName="lock.fill"
-                            size={18}
-                            color="white"
-                            modifiers={[
-                              frame({ width: 42, height: 42 }),
-                              background(settingsTileColors.orange),
-                              cornerRadius(13),
-                            ]}
-                          />
-                          <SwiftUIText modifiers={[font({ size: 15, weight: 'semibold' })]}>
-                            {pair('nearbyDeniedTitle')}
-                          </SwiftUIText>
-                          <SwiftUIText
-                            modifiers={[
-                              font({ size: 13 }),
-                              foregroundStyle('secondary'),
-                              multilineTextAlignment('center'),
-                            ]}
-                          >
-                            {pair(NEARBY_PLATFORM_COPY.deniedHintKey)}
-                          </SwiftUIText>
-                          <SwiftUIButton
-                            testID="devices-nearby-grant"
-                            onPress={onGrantNearbyPermission}
-                            modifiers={[
-                              ...iosProminentButtonModifiers(),
-                              buttonBorderShape('capsule'),
-                              controlSize('regular'),
-                            ]}
-                          >
-                            <SwiftUIText modifiers={[font({ size: 13, weight: 'semibold' })]}>
-                              {pair(NEARBY_PLATFORM_COPY.deniedActionKey)}
-                            </SwiftUIText>
-                          </SwiftUIButton>
-                        </VStack>
-                      ) : isExpiredNearby ? (
+                      {isExpiredNearby ? (
                         <VStack
                           alignment="center"
                           spacing={8}
@@ -421,7 +367,7 @@ export function PairingFlowSheet({
                             </HStack>
                           </SwiftUIButton>
                         </VStack>
-                      ) : isUnavailableNearby ? (
+                      ) : nearbyUnavailable ? (
                         <VStack
                           alignment="center"
                           spacing={8}
@@ -449,22 +395,33 @@ export function PairingFlowSheet({
                           >
                             {pair(NEARBY_PLATFORM_COPY.unavailableHintKey)}
                           </SwiftUIText>
-                          <SwiftUIButton
-                            testID="devices-nearby-retry"
-                            onPress={onRefreshNearby}
-                            modifiers={[
-                              ...iosProminentButtonModifiers(),
-                              buttonBorderShape('capsule'),
-                              controlSize('regular'),
-                            ]}
-                          >
-                            <HStack spacing={6} alignment="center">
-                              <Image systemName="arrow.clockwise" size={13} />
+                          <HStack spacing={12} alignment="center">
+                            <SwiftUIButton
+                              testID="devices-nearby-refresh"
+                              onPress={onRefreshNearby}
+                              modifiers={[
+                                ...iosProminentButtonModifiers(),
+                                buttonBorderShape('capsule'),
+                                controlSize('regular'),
+                              ]}
+                            >
+                              <HStack spacing={6} alignment="center">
+                                <Image systemName="arrow.clockwise" size={13} />
+                                <SwiftUIText modifiers={[font({ size: 13, weight: 'semibold' })]}>
+                                  {t('common:action.refresh')}
+                                </SwiftUIText>
+                              </HStack>
+                            </SwiftUIButton>
+                            <SwiftUIButton
+                              testID="devices-nearby-grant"
+                              onPress={onGrantNearbyPermission}
+                              modifiers={[buttonStyle('borderless')]}
+                            >
                               <SwiftUIText modifiers={[font({ size: 13, weight: 'semibold' })]}>
-                                {t('common:action.retry')}
+                                {t('settingsPermissions:action.openSettings')}
                               </SwiftUIText>
-                            </HStack>
-                          </SwiftUIButton>
+                            </SwiftUIButton>
+                          </HStack>
                         </VStack>
                       ) : nearbyPeers.length === 0 ? (
                         <VStack

@@ -9,9 +9,9 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "app.uniclipboard.shell",
+      "bundleIdentifier": "app.uniclipboard.UniClipboard.dev",
       "entitlements": {
-        "com.apple.security.application-groups": ["group.app.uniclipboard.shell.incoming-share"]
+        "com.apple.security.application-groups": ["group.app.uniclipboard.UniClipboard.dev"]
       },
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,

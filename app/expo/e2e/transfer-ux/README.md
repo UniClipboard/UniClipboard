@@ -48,7 +48,7 @@ The mobile E2E flows use these iOS `testID`s.
 
 ## Running the Suite
 
-Use a booted disposable iOS Simulator with the Release `app.uniclipboard.shell`
+Use a booted disposable iOS Simulator with the Release `app.uniclipboard.UniClipboard.dev`
 `.app` and `ClipboardFixture.app`. Follow the [build steps](../conflict/README.md)
 and install the [locked mobile E2E dependencies](../../../../e2e/mobile/README.md).
 Use English or Simplified Chinese for the UI assertions. The controller checks

@@ -183,7 +183,9 @@ resolves and verifies the live peer.
 Use `go run ./app/desktop/build -out dist` to produce both executables and
 `unic-desktop.roles` together. On all three platforms the builder compiles
 `cmd/unic-desktop` for the launcher and window roles and `cmd/unic-helper`
-for the private resident entry. Both use `internal/desktophost` for role
+for the private resident entry, applying a temporary Go overlay that replaces
+`internal/i18n/i18n.go` with read-only per-language lookup functions in both
+binaries (and pre-rasterized AppKit tray icons in `unic-helper` on macOS). Both use `internal/desktophost` for role
 startup, IPC payloads, clipboard adapters and resource reporting.
 `internal/helper` owns the tray, shortcuts, notifications and service
 lifetime. The packaged launcher delegates the resident role to its verified
@@ -500,6 +502,10 @@ Desktop loads history in 50-entry cursor pages as the list or grid approaches it
 When a replacement query publishes results, the main history list or grid scrolls to the first group header. If the results contain an item that Desktop has requested to reveal, Desktop scrolls that item into view instead.
 
 ### History previews
+
+When copying a history item returns `unsupported`, Desktop tells the user that
+the device cannot copy the content. Only pairing should suggest switching
+sync channels for an incompatible ticket.
 
 Desktop keeps link-tagged items as text. The list, grid and selected detail use a valid stored `link_preview.v1` annotation for the link preview. Without an annotation, they show the original text. When enrichment updates an item's revision, Desktop refreshes its cached annotation and assets through the local service while retaining the cached clipboard content. See [history enrichment](pipeline.md#asynchronous-history-enrichment).
 

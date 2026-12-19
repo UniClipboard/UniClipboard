@@ -1,6 +1,8 @@
 import { Linking } from 'react-native';
 
 export const NEARBY_PLATFORM_COPY = {
+  // Engine denial on iOS also covers missing links and discovery startup failures.
+  treatDeniedAsUnavailable: true,
   deniedHintKey: 'nearbyDeniedHintIos',
   deniedActionKey: 'nearbyDeniedActionIos',
   unavailableHintKey: 'nearbyUnavailableHint',

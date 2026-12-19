@@ -22,8 +22,7 @@ struct IncomingShare {
   }
 
   private var root: URL? {
-    guard let bundleID = Bundle.main.bundleIdentifier else { return nil }
-    return fileManager.containerURL(forSecurityApplicationGroupIdentifier: "group.\(bundleID).incoming-share")?
+    return mobileSharedAppGroupContainerURL()?
       .appendingPathComponent("incoming-share", isDirectory: true)
   }
 

@@ -58,7 +58,9 @@ For the Paint sample, the lab supplies a disposable simulator and VM. The
 [cross-app runner](../../e2e/mobile-to-desktop/run.py) coordinates the mobile
 flow and [Windows operations](../../e2e/mobile-to-desktop/desktop_guest.ps1).
 It records the case verdict separately from shutdown, uninstall and private
-staging cleanup. A failed cleanup prevents run acceptance.
+staging cleanup. When iOS termination times out, the runner still attempts
+uninstall on the verified simulator. It records termination failure separately
+from uninstall success. A failed cleanup prevents run acceptance.
 The scenario compares the original bytes and the pixels saved by Paint and
 checks the receiver history delta. Preserve the consumer endpoint whenever
 drivers change. A database receipt alone cannot establish a successful paste.

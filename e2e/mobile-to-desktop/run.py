@@ -96,14 +96,31 @@ def verify_virtual_device(platform: str, device: str):
         raise RuntimeError(f"{platform}: expected an explicitly selected, booted simulator or emulator") from None
 
 
-def uninstall_shell(platform: str, device: str):
+def uninstall_shell(platform: str, device: str, cleanup=None):
+    # Before installation the shell may be absent. During teardown we own it.
+    key = f"{platform}_app_uninstalled"
+    if cleanup is not None:
+        cleanup[key] = False
     verify_virtual_device(platform, device)
+    terminate_failed = False
     if platform == "ios":
-        subprocess.run(["xcrun", "simctl", "terminate", device, APP_IDS[platform]], capture_output=True, timeout=30)
+        try:
+            # An already stopped shell can return nonzero.
+            subprocess.run(["xcrun", "simctl", "terminate", device, APP_IDS[platform]], capture_output=True, timeout=30)
+        except (OSError, subprocess.TimeoutExpired):
+            terminate_failed = True
+            if cleanup is not None:
+                cleanup["ios_terminate_failed"] = True
         cmd = ["xcrun", "simctl", "uninstall", device, APP_IDS[platform]]
     else:
         cmd = ["adb", "-s", device, "uninstall", APP_IDS[platform]]
-    return subprocess.run(cmd, capture_output=True, timeout=60).returncode == 0
+    removed = subprocess.run(cmd, capture_output=True, timeout=60).returncode == 0
+    if cleanup is not None:
+        cleanup[key] = removed
+    if terminate_failed:
+        raise RuntimeError("ios: shell termination failed")
+    if cleanup is not None and not removed:
+        raise RuntimeError(f"{platform}: shell uninstall failed")
 
 
 def run_cmd(cmd, cwd=None, env=None, timeout=300, log_path=None):
@@ -1306,11 +1323,7 @@ def main():
             if not stop_res.get("ok"):
                 raise RuntimeError(f"Windows cleanup failed for {pair}")
 
-            key = f"{pair}_app_uninstalled"
-            manifest["cleanup"][key] = False
-            manifest["cleanup"][key] = uninstall_shell(pair, device_id)
-            if not manifest["cleanup"][key]:
-                raise RuntimeError(f"{pair}: shell uninstall failed")
+            uninstall_shell(pair, device_id, manifest["cleanup"])
             installed_shell = ""
 
         manifest["status"] = "passed"
@@ -1320,10 +1333,9 @@ def main():
     finally:
         if installed_shell and f"{installed_shell}_app_uninstalled" not in manifest["cleanup"]:
             try:
-                removed = uninstall_shell(installed_shell, devices[installed_shell])
+                uninstall_shell(installed_shell, devices[installed_shell], manifest["cleanup"])
             except (OSError, RuntimeError, subprocess.SubprocessError):
-                removed = False
-            manifest["cleanup"][f"{installed_shell}_app_uninstalled"] = removed
+                manifest["status"] = "failed"
         if fixture_installed:
             try:
                 capture(["xcrun", "simctl", "uninstall", args.ios_device, CLIPBOARD_APP])

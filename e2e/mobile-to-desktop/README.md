@@ -49,7 +49,11 @@ python3 e2e/mobile-to-desktop/run.py \
 
 A successful case can still have a failed run. Check the manifest status
 and cleanup fields before accepting a run. The runner uninstalls each
-shell it installed, including after a failed launch. A failed Windows
+shell it installed, including after a failed launch. On a verified iOS
+simulator, if the terminate command cannot start or exceeds 30 seconds,
+the runner still attempts uninstall with a 60-second deadline. The run
+fails with `ios_terminate_failed` even when `ios_app_uninstalled` is
+true. An earlier launch error stays in the manifest. A failed Windows
 stop, uninstall, local DERP shutdown timeout or private directory removal
 fails the run. A timeout requires a bounded wait after killing the child.
 `--keep-private` explicitly retains private staging.

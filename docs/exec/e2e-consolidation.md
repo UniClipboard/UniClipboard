@@ -726,3 +726,26 @@ The original evidence and the previous repair archive still matched all
 opt-in LAN delivery and supervised case 03 remain NOT_RUN. PR #3356 still
 has no confirmed issue binding. The independent E1 replay cannot record
 formal Gate 3. Keep M1 open and defer M2.
+
+### M1 simulator cleanup controls
+
+Use the [mobile teardown](#mobile-teardown) offline fixture. In a private
+copy, retain the real `verify_virtual_device`, `uninstall_shell`, normal
+stop block and finalization. Simulate a completed iOS installation with
+one passed case. Replace the Windows stop with a successful response.
+Stub only the external process calls for device validation, termination
+and removal. Use an empty executable search path. Keep process logs
+outside the checksum directory. No simulator or VM is involved.
+
+| Control | Required observation |
+|---|---|
+| Normal iOS cleanup | Device check, terminate, uninstall. Exit 0. |
+| Terminate exceeds 30 seconds | Raise `TimeoutExpired`. Require one uninstall with a 60-second budget. Record the failed termination even if removal succeeds. Exit 1. |
+| Launch failure followed by termination timeout | Use the same fault during finalization. Retain the first launch error and the removal result. Exit 1. |
+| Both operations time out | Record failed termination and unsuccessful removal. Exit 1. |
+| Removal returns nonzero after termination timeout | Record both failures. Exit 1. |
+| Terminate cannot start | Inject `OSError`. Require one uninstall and exit 1. |
+| Failed device check | No termination or removal. Exit 1. |
+| Shell already stopped | A nonzero terminate exit still permits successful uninstall. Exit 0. |
+| Before installation | Inject the termination timeout before installation. Require removal and stop before launching an install. |
+| Android cleanup | Validate the emulator and issue one uninstall. No simulator command. |

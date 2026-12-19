@@ -84,7 +84,18 @@ func runPath(t *testing.T, bin, mode, cloudVersion string) {
 	var mu sync.Mutex
 	var decoded [][]byte
 	type series struct{ direction, path string }
-	paths := make(map[series]int64)
+	// Each daemon has its own cumulative start time. A connection can run in
+	// either direction, so direction alone cannot identify the exporter.
+	streams := make(map[uint64]map[series]int64)
+	totals := func() map[series]int64 {
+		sum := make(map[series]int64)
+		for _, stream := range streams {
+			for key, value := range stream {
+				sum[key] += value
+			}
+		}
+		return sum
+	}
 	collector := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(io.LimitReader(r.Body, 8<<20))
 		if r.URL.Path != "/v1/metrics" {
@@ -116,7 +127,10 @@ func runPath(t *testing.T, bin, mode, cloudVersion string) {
 							attrs[kv.Key] = kv.Value.GetStringValue()
 						}
 						key := series{attrs["direction"], attrs["path"]}
-						paths[key] = p.GetAsInt()
+						if streams[p.StartTimeUnixNano] == nil {
+							streams[p.StartTimeUnixNano] = make(map[series]int64)
+						}
+						streams[p.StartTimeUnixNano][key] = p.GetAsInt()
 					}
 				}
 			}
@@ -281,7 +295,12 @@ func runPath(t *testing.T, bin, mode, cloudVersion string) {
 	for n := 0; ; n++ {
 		submit(n)
 		mu.Lock()
-		active := paths[series{"incoming", mode}] > 0 && paths[series{"outgoing", mode}] > 0
+		paths := totals()
+		in, out := series{"incoming", mode}, series{"outgoing", mode}
+		active := len(streams) == len(clients) && paths[in] > 0 && paths[out] > 0
+		for _, stream := range streams {
+			active = active && (stream[in] > 0 || stream[out] > 0)
+		}
 		beforeIdle = paths[outgoingUnknown]
 		mu.Unlock()
 		if active {
@@ -313,6 +332,10 @@ func runPath(t *testing.T, bin, mode, cloudVersion string) {
 	stopServices()
 	mu.Lock()
 	defer mu.Unlock()
+	if len(streams) != len(clients) || streams[0] != nil {
+		t.Fatal("expected a distinct cumulative start time for each service")
+	}
+	paths := totals()
 	if paths[outgoingUnknown] <= beforeIdle {
 		t.Errorf("no new outgoing unknown sample after idle: before=%d after=%d", beforeIdle, paths[outgoingUnknown])
 	}

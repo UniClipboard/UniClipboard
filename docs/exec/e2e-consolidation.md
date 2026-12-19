@@ -536,3 +536,8 @@ Use the same E1 runners and fresh directories for the checks below.
 | CLI transfer · EXTEND | Failed bytes alone do not exclude a second success. | Run `make sync-observability-e2e` and `TestSendFaults`. Reject a successful transfer or receiver clipboard change before the next intentional submission. |
 | CLI directory · EXTEND | The fixture can block a read after the write. | Run the receive race. Reject files already on the held clipboard and require a deferred directory before dismissal. |
 | CLI pairing · EXTEND | The generic online wait can print device details. | Run the metadata case and the failure control. Reject failed list commands and require safe diagnostics on a missing online peer. |
+
+In the first follow-up replay, each daemon exported both directions under
+forced DERP. Keep each cumulative stream separate in the local collector.
+Require known samples from both peers before going idle. Compare the sum
+of their latest outgoing unknown counts through shutdown.

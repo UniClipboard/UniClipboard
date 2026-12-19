@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/png"
@@ -43,9 +44,10 @@ func TestAdapterProcess(t *testing.T) {
 }
 
 type process struct {
-	cmd  *exec.Cmd
-	done chan struct{}
-	log  *os.File
+	t        *testing.T
+	cmd      *exec.Cmd
+	done     chan struct{}
+	closeErr error
 }
 
 func start(t *testing.T, exe string, args []string, env []string, log string) *process {
@@ -54,28 +56,36 @@ func start(t *testing.T, exe string, args []string, env []string, log string) *p
 	if e != nil {
 		t.Fatal(e)
 	}
-	p := &process{cmd: exec.Command(exe, args...), done: make(chan struct{}), log: f}
+	p := &process{t: t, cmd: exec.Command(exe, args...), done: make(chan struct{})}
 	p.cmd.Env = env
 	p.cmd.Stdout = f
 	p.cmd.Stderr = f
 	if e = p.cmd.Start(); e != nil {
+		_ = f.Close()
 		t.Fatal(e)
 	}
 	cmd := p.cmd
-	go func() { _ = cmd.Wait(); _ = f.Close(); close(p.done) }()
-	t.Cleanup(func() { p.stop() })
+	go func() { _ = cmd.Wait(); p.closeErr = f.Close(); close(p.done) }()
+	t.Cleanup(p.stop)
 	return p
 }
 func (p *process) stop() {
 	if p.cmd == nil {
 		return
 	}
-	_ = p.cmd.Process.Kill()
+	p.t.Helper()
+	if err := p.cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+		p.t.Errorf("headless process kill failed: %v", err)
+	}
 	select {
 	case <-p.done:
+		p.cmd = nil
+		if p.closeErr != nil {
+			p.t.Errorf("headless process log close failed: %v", p.closeErr)
+		}
 	case <-time.After(5 * time.Second):
+		p.t.Error("headless process did not stop within 5s")
 	}
-	p.cmd = nil
 }
 func until(t *testing.T, what string, f func() bool) {
 	t.Helper()

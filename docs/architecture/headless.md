@@ -322,6 +322,10 @@ See the [local service contract](../contracts/local-service-contract.md),
 
 `TestProductionSyncCompatibility` keeps a private [loopback DERP](../../e2e/testderp/server.go) alive across daemon upgrades. Both temporary profiles use its map from the first start. The untagged CLI and daemons still perform ticket pairing, mutual approval, reconnect and delivery. Public relay availability is outside this check.
 
+The [headless process fixture](../../e2e/headless/headless_test.go) waits up to
+five seconds for process reaping and log closure. A timeout fails the test
+and retains the handle for registered cleanup.
+
 Native macOS, Windows and Linux clipboard acceptance remains separate from process fixtures.
 The development archive builder does not supply signed platform installers, standalone service-manager registration or store publication. Separate Desktop format construction does not establish those release gates.
 Helper manages the login preference. The launcher registers login startup through mygo on Linux and Windows. macOS uses the containing application bundle.

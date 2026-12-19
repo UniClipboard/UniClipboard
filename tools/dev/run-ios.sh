@@ -22,7 +22,7 @@ SKIP_GO_BUILD="${IOS_SKIP_GO_BUILD:-0}"
 FORCE_PREBUILD="${IOS_PREBUILD:-0}"
 OPEN_SIMULATOR="${IOS_OPEN_SIMULATOR:-1}"
 SCHEME="UniClipboardUIShell"
-BUNDLE_ID="app.uniclipboard.shell"
+BUNDLE_ID="app.uniclipboard.UniClipboard.dev"
 XCFRAMEWORK="$EXPO_DIR/modules/unic-engine/ios/Frameworks/UnicCore.xcframework"
 
 # 1. Pick or reuse an available iOS Simulator.
@@ -105,7 +105,10 @@ else
 fi
 
 # 4. Ensure iOS Xcode workspace & Pods are generated and up to date.
-if [[ "$FORCE_PREBUILD" == "1" || ! -d "$IOS_DIR/$SCHEME.xcodeproj" ]]; then
+if ! grep -Fq "PRODUCT_BUNDLE_IDENTIFIER = $BUNDLE_ID;" "$IOS_DIR/$SCHEME.xcodeproj/project.pbxproj" 2>/dev/null; then
+  FORCE_PREBUILD=1
+fi
+if [[ "$FORCE_PREBUILD" == "1" ]]; then
   echo "==> Running expo prebuild for iOS..."
   (cd "$EXPO_DIR" && npx expo prebuild --platform ios --no-install)
 fi
@@ -138,6 +141,11 @@ echo "==> Building $SCHEME ($CONFIGURATION) for iOS Simulator..."
 APP_PATH="$DERIVED_DATA/Build/Products/${CONFIGURATION}-iphonesimulator/${SCHEME}.app"
 if [[ ! -d "$APP_PATH" ]]; then
   echo "error: built app bundle not found at $APP_PATH" >&2
+  exit 1
+fi
+
+if [[ "$(plutil -extract CFBundleIdentifier raw "$APP_PATH/Info.plist")" != "$BUNDLE_ID" ]]; then
+  echo "error: expected the iOS development bundle $BUNDLE_ID" >&2
   exit 1
 fi
 

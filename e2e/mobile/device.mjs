@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-export const shell = "app.uniclipboard.shell";
+export const shell = { ios: "app.uniclipboard.UniClipboard.dev", android: "app.uniclipboard.shell" };
 export const clipboard = "app.uniclipboard.e2e.clipboard";
 
 export function driverSession(device) {
@@ -98,7 +98,7 @@ function adbProbe(args) {
 // Keep the raw dump and its timestamp entirely in memory.
 export function androidExitRecord(device) {
   if (!/^emulator-\d+$/.test(device)) return undefined;
-  const output = adbProbe(["-s", device, "shell", "dumpsys", "activity", "exit-info", shell]);
+  const output = adbProbe(["-s", device, "shell", "dumpsys", "activity", "exit-info", shell.android]);
   if (output === null) return undefined;
   const entry = output.split(/ApplicationExitInfo #\d+:/)[1];
   if (!entry) return null;
@@ -136,7 +136,7 @@ export function androidFixtureAccess(device) {
   inspectDevice("android", device);
   const adb = (...args) => read("adb", "-s", device, "shell", ...args);
   if (adb("getprop", "ro.debuggable") !== "1") throw new Error("Use a disposable Google APIs emulator");
-  const packages = adb("cmd", "package", "list", "packages", "--user", "0", "-U", shell);
+  const packages = adb("cmd", "package", "list", "packages", "--user", "0", "-U", shell.android);
   const uid = packages.match(/^package:app\.uniclipboard\.shell uid:(1\d{4})$/m)?.[1];
   if (!uid || adb("su", uid, "id", "-u") !== uid) throw new Error("Shell UID verification failed");
   return (args, options = {}) => {

@@ -68,15 +68,15 @@ npm run android -- --device <device-id>
 
 `npm run prebuild` generates the ignored `ios/` and `android/` directories under
 this directory. The sibling `app/ios` and `app/android` directories are not build
-inputs. The shell uses the isolated identifier `app.uniclipboard.shell` on both
-platforms. Its Share Extension (`.Share`, no Go Engine linkage) and iOS Keyboard
+inputs. The development app uses `app.uniclipboard.UniClipboard.dev` on iOS
+and `app.uniclipboard.shell` on Android. The iOS Share Extension (`.Share`, no Go Engine linkage) and iOS Keyboard
 Extension (`.Keyboard`, dynamically linking the app-embedded `UnicCore.framework`
 for time-sliced live sync while active) use the separate
-`group.app.uniclipboard.shell.incoming-share` App Group
+`group.app.uniclipboard.UniClipboard.dev` App Group
 (`Library/Application Support/unic-v2/`, `incoming-share/`, and `keyboard-bridge/`
-subdirectories). A physical-device build requires provisioning for the shell,
-`.Share`, and `.Keyboard` extensions. It uses separate signing and storage from
-the released mobile app.
+subdirectories). The [iOS development signing checks](../ios/README.md#development-builds)
+cover the host, all three extensions and multicast authorization. Development
+and production use separate storage.
 
 Android builds require Android 11 (API 30) or newer. The source config plugin
 sets this minimum for each Android prebuild. This policy uses the Android OS

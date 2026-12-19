@@ -5,8 +5,8 @@ installation. This runner uses synthetic text, performs real pairing with
 the local daemon, and declines mobile telemetry. It leaves the installed shell
 and fixture in the disposable device so a first failure can be inspected.
 
-Prepare Release builds of the isolated `app.uniclipboard.shell` variant for
-both simulators. Follow the [mobile E2E build instructions](../README.md).
+Prepare isolated Release builds for iOS (`app.uniclipboard.UniClipboard.dev`)
+and Android (`app.uniclipboard.shell`). Follow the [mobile E2E build instructions](../README.md).
 Keep the iOS Share Extension and App Group entitlements in the signed bundle.
 Build the desktop-side binaries and fixture from the same source snapshot.
 

@@ -13,7 +13,7 @@ import time
 
 
 ROOT = Path(__file__).resolve().parents[3]
-APP = "app.uniclipboard.shell"
+APP = "app.uniclipboard.UniClipboard.dev"
 FIXTURE = "app.uniclipboard.e2e.clipboard"
 FLOW_RUNNER = ROOT / "e2e/mobile/run-flow.mjs"
 FLOW = ROOT / "app/expo/e2e/flows/issue2738-ios-image.mjs"

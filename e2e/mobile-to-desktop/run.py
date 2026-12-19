@@ -29,7 +29,7 @@ import zlib
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 FLOW_RUNNER = REPO / "e2e/mobile/run-flow.mjs"
-APP_ID = "app.uniclipboard.shell"
+APP_IDS = {"ios": "app.uniclipboard.UniClipboard.dev", "android": "app.uniclipboard.shell"}
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -67,7 +67,7 @@ def verify_artifact(platform: str, artifact: Path):
             raise ValueError("Expected a Simulator .app")
         with (artifact / "Info.plist").open("rb") as info:
             plist = plistlib.load(info)
-        if not isinstance(plist, dict) or plist.get("CFBundleIdentifier") != APP_ID:
+        if not isinstance(plist, dict) or plist.get("CFBundleIdentifier") != APP_IDS[platform]:
             raise ValueError("Expected the isolated Simulator UI shell")
         if "DTPlatformName" in plist and plist["DTPlatformName"] != "iphonesimulator":
             raise ValueError("Expected an iOS Simulator build")
@@ -77,7 +77,7 @@ def verify_artifact(platform: str, artifact: Path):
         package = capture([
             os.environ.get("APKANALYZER_BIN", "apkanalyzer"), "manifest", "application-id", str(artifact)
         ])
-        if package != APP_ID:
+        if package != APP_IDS[platform]:
             raise ValueError("Expected the isolated Android UI shell")
 
 
@@ -99,10 +99,10 @@ def verify_virtual_device(platform: str, device: str):
 def uninstall_shell(platform: str, device: str):
     verify_virtual_device(platform, device)
     if platform == "ios":
-        subprocess.run(["xcrun", "simctl", "terminate", device, APP_ID], capture_output=True, timeout=30)
-        cmd = ["xcrun", "simctl", "uninstall", device, APP_ID]
+        subprocess.run(["xcrun", "simctl", "terminate", device, APP_IDS[platform]], capture_output=True, timeout=30)
+        cmd = ["xcrun", "simctl", "uninstall", device, APP_IDS[platform]]
     else:
-        cmd = ["adb", "-s", device, "uninstall", APP_ID]
+        cmd = ["adb", "-s", device, "uninstall", APP_IDS[platform]]
     return subprocess.run(cmd, capture_output=True, timeout=60).returncode == 0
 
 
@@ -276,7 +276,7 @@ def mobile_command(*args, env=None, timeout=30):
     try:
         result = subprocess.run(
             ["node", str(FLOW_RUNNER), *args], cwd=REPO,
-            env={**os.environ, **(env or {}), "APP_ID": APP_ID},
+            env={**os.environ, **(env or {})},
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=timeout,
         )
     except subprocess.TimeoutExpired:
@@ -294,7 +294,7 @@ def run_flow(platform: str, device: str, flow: Path, env_vars: dict, out_dir: Pa
     try:
         mobile_command(
             "--platform", platform, "--device", device, "--flow", str(flow.resolve()),
-            "--output", str(out_dir.resolve()), env=env_vars, timeout=timeout,
+            "--output", str(out_dir.resolve()), env={**env_vars, "APP_ID": APP_IDS[platform]}, timeout=timeout,
         )
     except RuntimeError as error:
         raise RuntimeError(f"{flow.name}: {error}") from None
@@ -691,7 +691,7 @@ def main():
             verify_artifact(pair, artifacts[pair])
             artifact_hashes[pair] = sha256_tree(artifacts[pair])
         except (OSError, ValueError, plistlib.InvalidFileException, subprocess.SubprocessError):
-            ap.error(f"--{pair}-app must be a readable {APP_ID} build with a verified application ID")
+            ap.error(f"--{pair}-app must be a readable {APP_IDS[pair]} build with a verified application ID")
     for pair in selected_pairs:
         try:
             verify_virtual_device(pair, devices[pair])
@@ -720,7 +720,7 @@ def main():
         "pairs": selected_pairs,
         "status": "failed",
         "preflight": {
-            pair: {"app_id": APP_ID, "device_sha256": sha256_bytes(devices[pair].encode())}
+            pair: {"app_id": APP_IDS[pair], "device_sha256": sha256_bytes(devices[pair].encode())}
             for pair in selected_pairs
         },
         "cases": [],
@@ -887,13 +887,13 @@ def main():
                     SIMCTL_CHILD_UNIC_TAILCAT_DERP_MAP_URL=derp_info["map_url"],
                     SIMCTL_CHILD_UNIC_UPDATE_BASE_URL="http://127.0.0.1:1",
                 )
-                launch = ["xcrun", "simctl", "launch", device_id, APP_ID]
+                launch = ["xcrun", "simctl", "launch", device_id, APP_IDS[pair]]
             else:
                 subprocess.run(["adb", "-s", device_id, "install", str(artifact)], check=True)
                 installed_shell = pair
                 sim_env = None
                 launch = [
-                    "adb", "-s", device_id, "shell", "am", "start", "-W", "-n", f"{APP_ID}/.MainActivity",
+                    "adb", "-s", device_id, "shell", "am", "start", "-W", "-n", f"{APP_IDS[pair]}/.MainActivity",
                     "--es", "UNIC_TAILCAT_DERP_MAP_URL", derp_info["map_url"],
                     "--es", "UNIC_UPDATE_BASE_URL", "http://127.0.0.1:1",
                 ]
@@ -1026,7 +1026,7 @@ def main():
                             shell_cmd = (
                                 f"am start -W -a android.intent.action.SEND -t text/plain "
                                 f"--es android.intent.extra.TEXT {shlex.quote(text_payload)} "
-                                f"-n {APP_ID}/.MainActivity"
+                                f"-n {APP_IDS[pair]}/.MainActivity"
                             )
                             share = subprocess.run(
                                 ["adb", "-s", args.android_device, "shell", shell_cmd],
@@ -1150,7 +1150,7 @@ def main():
                                         "android.intent.extra.STREAM",
                                         content_uri,
                                         "-n",
-                                        f"{APP_ID}/.MainActivity",
+                                        f"{APP_IDS[pair]}/.MainActivity",
                                     ],
                                     check=True,
                                 )

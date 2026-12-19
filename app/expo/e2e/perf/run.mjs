@@ -39,7 +39,7 @@ Options:
   --platform android|ios      Target mobile platform (required)
   --device DEVICE_ID          Exact Android ADB serial or iOS UDID (required, no names)
   --app PATH                  Optional .apk or .app to install before benchmarking
-  --app-id ID                 Only app.uniclipboard.shell is accepted (default)
+  --app-id ID                 Defaults to the isolated app ID for the selected platform
   --scenarios LIST            Comma-separated flow names (default: ${defaultScenarios.join(",")})
   --iterations N              Measured iterations per scenario after 1 warmup (default: 3)
   --collector MODE            auto|gfxinfo|flashlight|both|xctrace (default: auto)
@@ -53,7 +53,6 @@ Options:
 
 function parseArgs(argv) {
   const opts = {
-    appId: shell,
     scenarios: defaultScenarios,
     iterations: 3,
     collector: "auto",
@@ -123,7 +122,8 @@ function parseArgs(argv) {
   }
 
   if (/\s/.test(opts.device)) throw new Error("Use an exact device ID, not a display name");
-  if (opts.appId !== shell) {
+  opts.appId ??= shell[opts.platform];
+  if (opts.appId !== shell[opts.platform]) {
     throw new Error("Only the isolated UI shell is supported");
   }
 

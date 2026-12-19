@@ -22,10 +22,16 @@ on:
       - 'e2e/**'
       - '!e2e/packaging/**'
       - '!e2e/release/**'
+      # Root Go inputs also live outside the runtime directories above.
+      - '**/*.go'
+      - '!bindings/**'
+      - '!tools/enginecheck/**'
+      - 'app/mac/Sources/SettingsSchema/Resources/**'
+      - 'docs/contracts/**/*.json'
+      - 'tools/uipreview/plan.mjs'
       - 'tools/docscheck/**'
       - 'bench'
       - 'tools/bench/**'
-      - 'tools/package/*.go'
       - 'tools/release/update-sign/**'
       - 'tools/ci/**'
       - '.github/workflows/pr-checks.yml'
@@ -79,7 +85,9 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Verify PR check trigger rules
-        run: python3 -m unittest tools/ci/pr_changes_test.py
+        run: |
+          python3 -B -m unittest tools/ci/pr_changes_test.py
+          python3 -B tools/ci/pr_checks_e2e.py
       - name: Classify changed files
         id: classify
         shell: bash
@@ -89,43 +97,60 @@ jobs:
           HEAD_SHA: ${{ github.sha }}
           GROUP_BASE: ${{ github.event.merge_group.base_sha }}
           PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
           GH_TOKEN: ${{ github.token }}
         run: |
           test "$(git rev-parse HEAD)" = "$HEAD_SHA"
           base=''
-          classifier_args=()
-          preflight=false
-          integration=true
+          args=()
           case "$EVENT_NAME" in
             pull_request)
-              classifier_args+=(--pull-request)
-              base="$(git rev-parse HEAD^1)"
+              base="$PR_BASE_SHA"
+              test -n "$base"
+              args+=(--pull-request --pr-head "$PR_HEAD_SHA" --changed-files "$CHANGED_FILES")
               branch="$(jq -nr --arg ref "$PR_BASE_REF" '$ref | @uri')"
               rules="$(gh api "repos/$GITHUB_REPOSITORY/rules/branches/$branch")"
+              jq -se 'length == 1 and (.[0] | type == "array" and
+                all(.[]; .type | type == "string" and length > 0))' <<< "$rules" >/dev/null
               if jq -e 'any(.[]; .type == "merge_queue")' <<< "$rules" >/dev/null; then
-                preflight=true
-                integration=false
+                args+=(--preflight)
               fi
               ;;
             merge_group)
               test -n "$GROUP_BASE"
-              git merge-base --is-ancestor "$GROUP_BASE" "$HEAD_SHA"
               base="$GROUP_BASE"
-              classifier_args+=(--merge-group)
+              args+=(--merge-group)
               ;;
             push)
               if [[ -n "$PUSH_BEFORE" && "$PUSH_BEFORE" != 0000000000000000000000000000000000000000 ]]; then
                 base="$PUSH_BEFORE"
               fi
               ;;
+            workflow_dispatch) ;;
+            *) exit 1 ;;
           esac
+          unset GH_TOKEN
           printf 'Base: %s\nCandidate: %s\nTree: %s\n' "${base:-none}" "$HEAD_SHA" "$(git rev-parse 'HEAD^{tree}')"
-          printf 'base_sha=%s\npreflight=%s\nintegration=%s\n' "$base" "$preflight" "$integration" >> "$GITHUB_OUTPUT"
           if [[ -n "$base" ]]; then
-            python3 tools/ci/pr_changes.py --base "$base" --head "$HEAD_SHA" "${classifier_args[@]}" --github-output "$GITHUB_OUTPUT"
+            args+=(--base "$base")
           else
-            python3 tools/ci/pr_changes.py --all --github-output "$GITHUB_OUTPUT"
+            args+=(--all)
           fi
+          python3 -B tools/ci/pr_changes.py "${args[@]}" --head "$HEAD_SHA" \
+            --github-output "$GITHUB_OUTPUT" --plan "$RUNNER_TEMP/pr-checks-plan.json"
+      - name: Retain selection evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr-checks-plan-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/pr-checks-plan.json
+          retention-days: 14
+          if-no-files-found: error
+      - name: Check Desktop E2E catalogue
+        id: catalog
+        if: steps.classify.outputs.desktop_e2e == 'true'
+        run: python3 -B app/desktop/e2e/run.py catalog --check
 
   repository_docs:
     if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
@@ -201,18 +226,45 @@ jobs:
       - &install_cjk_fonts
         name: Install CJK font for desktop UI pixel tests
         run: bash tools/ci/install-cjk-fonts.sh
-      - name: Test with race detector
-        # Fail if go list fails even when it emits a partial package list.
+      - name: Select race packages and check Desktop consumers
+        id: packages
         shell: bash
         env:
           DESKTOP_RACE_ONLY: ${{ needs.changes.outputs.desktop_race_only }}
         run: |
-          packages=./...
+          scope=root
+          list="$RUNNER_TEMP/go-packages.txt"
+          : > "$list"
           if [[ "$DESKTOP_RACE_ONLY" == true ]]; then
-            packages=./app/desktop/...
+            module="$(go list -m -f '{{.Path}}')"
+            test -n "$module"
+            go list -race -f '{{.ImportPath}} {{.Incomplete}}{{range .Imports}} {{.}}{{end}}{{range .TestImports}} {{.}}{{end}}{{range .XTestImports}} {{.}}{{end}}' ./... > "$RUNNER_TEMP/imports"
+            # TestPreviewPagesStayInSync reads Desktop sources without importing them.
+            scope=$(awk -v desktop="$module/app/desktop" -v recorder="$module/tools/uipreview/cmd/recorder" -v list="$list" '
+              function inside(p) { return p == desktop || index(p, desktop "/") == 1 }
+              $2 != "false" { bad = 1 }
+              inside($1) && $1 != desktop "/internal/desktopui" { haveDesktop = 1 }
+              $1 == recorder { haveRecorder = 1 }
+              !inside($1) { for (i = 3; i <= NF; i++) if (inside($i)) outside = 1 }
+              { packages[NR] = $1 }
+              END {
+                if (bad || !haveDesktop || !haveRecorder) exit 1
+                for (i = 1; i <= NR; i++)
+                  if ((outside || inside(packages[i]) || packages[i] == recorder) && packages[i] != desktop "/internal/desktopui")
+                    print packages[i] > list
+                print outside ? "root (outside Desktop importer)" : "desktop"
+              }
+            ' "$RUNNER_TEMP/imports")
+          elif [[ "$DESKTOP_RACE_ONLY" == false ]]; then
+            go list -race ./... | grep -v '/app/desktop/internal/desktopui$' > "$list"
+          else
+            exit 1
           fi
-          go list "$packages" | grep -v '/app/desktop/internal/desktopui$' > "$RUNNER_TEMP/go-packages.txt"
-          xargs go test -race -timeout 15m < "$RUNNER_TEMP/go-packages.txt"
+          test -s "$list"
+          printf 'Effective race scope: %s (%s packages)\n' "$scope" "$(wc -l < "$list")" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Test with race detector
+        shell: bash
+        run: xargs go test -race -timeout 15m < "$RUNNER_TEMP/go-packages.txt"
 
   desktop_ui_race:
     name: Desktop UI race tests (${{ matrix.shard }})
@@ -252,18 +304,21 @@ jobs:
   test:
     name: Test
     needs: [changes, test_core, desktop_ui_race, desktop_designspec]
-    if: always() && needs.changes.outputs.integration == 'true' && needs.changes.outputs.test == 'true'
+    if: >-
+      always() && needs.changes.outputs.integration == 'true' &&
+      (needs.changes.outputs.test == 'true' || needs.changes.outputs.full_designspec == 'true')
     runs-on: ubuntu-latest
     steps:
       - name: Verify race tests and design specification shards
         env:
+          CORE_EXPECTED: ${{ needs.changes.outputs.test == 'true' && 'success' || 'skipped' }}
           CORE_RESULT: ${{ needs.test_core.result }}
           DESKTOP_UI_EXPECTED: ${{ needs.changes.outputs.desktop_ui == 'true' && 'success' || 'skipped' }}
           DESKTOP_UI_RESULT: ${{ needs.desktop_ui_race.result }}
           DESIGNSPEC_EXPECTED: ${{ (needs.changes.outputs.desktop_ui == 'true' || needs.changes.outputs.full_designspec == 'true') && 'success' || 'skipped' }}
           DESIGNSPEC_RESULT: ${{ needs.desktop_designspec.result }}
         run: |
-          test "$CORE_RESULT" = success
+          test "$CORE_RESULT" = "$CORE_EXPECTED"
           test "$DESKTOP_UI_RESULT" = "$DESKTOP_UI_EXPECTED"
           test "$DESIGNSPEC_RESULT" = "$DESIGNSPEC_EXPECTED"
 
@@ -283,6 +338,8 @@ jobs:
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Verify production binaries without a display
         run: env -u DISPLAY -u WAYLAND_DISPLAY make headless-e2e
+      - name: Test the Text Tools module used by headless acceptance
+        run: GOWORK=off go -C plugins/examples/texttools test -mod=readonly -race -count=1 ./...
       - name: Verify SQLite profile upgrades and offline Relay delivery
         run: make relay-upgrade-e2e
       - name: Verify plugin install fallback after a mirror download interruption

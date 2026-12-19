@@ -13,6 +13,7 @@ on:
       - 'packaging/**'
       - 'e2e/packaging/**'
       - '!e2e/packaging/CASES.md'
+      - 'e2e/release/legacy_desktop_offer_test.py'
       - 'internal/localpaths/**'
       - 'internal/releaseinfo/**'
       - 'app/desktop/build/**'
@@ -66,14 +67,16 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           WORKFLOW_REF: ${{ github.workflow_ref }}
           HEAD_SHA: ${{ github.sha }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
         run: |
           args=(--all)
           # Reusable workflows inherit the caller's event and workflow ref.
           if [[ "$EVENT_NAME" == pull_request && "$WORKFLOW_REF" == "$GITHUB_REPOSITORY/.github/workflows/package-acceptance.yml@"* ]] &&
              [[ "$(git rev-parse HEAD)" == "$HEAD_SHA" ]] &&
-             git rev-parse --verify HEAD^2 >/dev/null 2>&1; then
-            args=(--base HEAD^1 --head HEAD)
+             [[ -n "$PR_BASE_SHA" && -n "$PR_HEAD_SHA" ]]; then
+            args=(--base "$PR_BASE_SHA" --head "$HEAD_SHA" --pr-head "$PR_HEAD_SHA")
           fi
           python3 tools/ci/pr_changes.py "${args[@]}" --package-count "$CHANGED_FILES" --github-output "$GITHUB_OUTPUT"
   github-release:

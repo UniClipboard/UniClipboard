@@ -1,6 +1,7 @@
 ---
 paths:
   - e2e/make-pipelines.sh
+  - tools/directorye2e/run.py
   - e2e/samples
   - .agents/skills/unic-e2e
   - docs/guidelines/e2e-development.md
@@ -32,6 +33,12 @@ The [Make runners](../../Makefile) that stream Go test output through
 selected pass lines. The [offline control](../../e2e/make-pipelines.sh)
 exercises those process boundaries. The native suite still owns each
 product assertion.
+
+The [directory runner](../../tools/directorye2e/run.py) delegates selection
+to Go. It requires at least one started script, a terminal result for each
+script and successful parent and package results. A required skip yields
+`NOT_RUN` and exit 2. The default batch records the opt-in LAN script
+separately when the host has no LAN opt-in. Replay uses the original selector.
 
 For example, the [CLI scenario](../../e2e/cli/testdata/content-formats.txtar)
 uses alpha and beta. The [CLI runner and commands](../../e2e/cli/e2e_test.go)

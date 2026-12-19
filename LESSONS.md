@@ -48,12 +48,6 @@ Rules:
 - **Evidence**: `a8c743886` (2026-12-07) — late async v1 detection result overwrote setup `Stage` after entering the accessibility step; `bbb283d8a` (2026-12-07, PR #2745 review) — async merged text could apply after the Quick Panel session ended
 - **Seen**: 1× (2026-12-07)
 
-### L-005: Keep Desktop controls reachable in constrained viewports
-- **Rule**: In the smallest supported Desktop viewport, keep primary controls above long dynamic forms and let variable-length labels shrink and ellipsize before fixed actions; verify reachability with verbose locales.
-- **Why**: Long forms and non-shrinking labels can push required controls outside the visible viewport.
-- **Evidence**: `8d37cd309` (2026-12-07, `Review-Source: ci`) — a collapsed new-instance toggle rendered below the 720px fold; `6320fb1ba` (2026-12-10, `Review-Source: ci`) — the Quick Panel paste target label pushed footer actions past the 380-DIP viewport.
-- **Seen**: 2× (2026-12-07, 2026-12-10)
-
 ### L-006: Retry `WinError 32` on Windows temp-dir cleanup after binary execution
 - **Rule**: In Windows smoke or release scripts that execute a freshly unpacked `.exe` inside a temporary directory, wrap cleanup in a bounded retry loop for `WinError 32` (sharing violation) instead of relying on immediate `TemporaryDirectory` teardown.
 - **Why**: Windows OS handle release or AV scanning briefly locks a recently exited executable, causing deterministic cleanup failures right after a passing smoke check.

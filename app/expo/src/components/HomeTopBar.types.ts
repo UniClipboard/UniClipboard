@@ -2,7 +2,7 @@ import type { useTheme } from '@/hooks/useTheme';
 import type { ActionMenuItem } from '@/utils/actionMenuItems';
 import type { HistoryLayout } from '@/hooks/useHistoryDisplaySettings';
 
-/** 添加内容的入口动作(iOS 顶栏「+」原生菜单) */
+/** 添加内容的入口动作（iOS 底部悬浮栏右侧「+」胶囊梯队） */
 export interface HomeAddActions {
   onTakePhoto: () => void;
   onPickImage: () => void;
@@ -24,8 +24,6 @@ export interface DefaultTopBarProps {
   onHistoryLayoutChange?: (layout: HistoryLayout) => void;
   /** 存在接收尝试或进行中传输时传:顶栏菜单里出现「传输进度」入口，可选带状态圆点。 */
   receiveResults?: { count: number; onOpen: () => void; dotColor?: string };
-  /** iOS:顶栏「+」菜单的添加动作;Android 由右下 FAB 承担,不传。 */
-  addActions?: HomeAddActions;
   theme: ReturnType<typeof useTheme>['theme'];
 }
 

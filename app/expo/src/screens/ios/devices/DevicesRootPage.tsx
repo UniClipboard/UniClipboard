@@ -151,7 +151,7 @@ export function DevicesRootPage({
   );
 
   return (
-    <IosSheetPage tabRoot title={t('home:nav.devices')} right={refreshButton}>
+    <IosSheetPage tabRoot scrollTab="Devices" title={t('home:nav.devices')} right={refreshButton}>
       <IosSheetForm>
         {/* ── Overview Hero Card ── */}
         <Section>

@@ -9,7 +9,7 @@ which files were adapted during migration.
 
 ## Scope
 
-- Original platform navigation: native iOS tabs and Android floating tabs/rail.
+- Original platform navigation: iOS Liquid Glass floating tabs with scroll-down minimize and staggered add-action pills, and Android floating tabs/rail.
 - Original history cards, list/compact layouts, search, filters, multi-selection,
   context menus, word selection, phone detail pages and tablet workspace.
 - Original theme, translations, onboarding artwork and platform UI components.

@@ -402,11 +402,18 @@ namespaces through `index.ts`.
 
 Clipboard, Devices, and Settings align their root titles within each platform.
 On iOS, the root header places the large title on the leading edge and page
-actions on the trailing edge of the same row. Related actions share a Liquid
-Glass group. Each grouped button has a 44-by-44-point touch target. Long titles
-can wrap within the leading area. See Apple's guidance on
+actions on the trailing edge of the same row (Search and More on Clipboard).
+Related actions share a Liquid Glass group, and each grouped button has a
+44-by-44-point touch target. Long titles can wrap within the leading area. See
+Apple's guidance on
 [toolbars](https://developer.apple.com/design/human-interface-guidelines/toolbars)
 and [buttons](https://developer.apple.com/design/human-interface-guidelines/buttons).
+Bottom navigation on iOS uses an icon-only Liquid Glass floating capsule paired
+with a detached trailing `+` circle (62pt expanded, collapsing symmetrically to
+48pt circles on downward scroll and expanding on upward scroll, tap of the
+minimized active-tab circle, tab switch, or return from sub-pages). Tapping `+`
+rotates it into a close button, tucks the tab capsule and Home floating dock,
+and expands a staggered stack of Liquid Glass action pills.
 Android uses the tab navigator header. Clipboard search and selection use
 their own controls. Tab changes use a brief fade and respect the platform's
 Reduce Motion preference. On phones, opening the add menu hides the floating

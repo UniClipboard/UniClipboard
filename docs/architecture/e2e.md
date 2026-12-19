@@ -33,7 +33,10 @@ The [Make runners](../../Makefile) that stream Go test output through
 `tee` require successful test and log-writer exits before checking the
 selected pass lines. The [offline control](../../e2e/make-pipelines.sh)
 exercises those process boundaries. The native suite still owns each
-product assertion.
+product assertion. The passive path fixture uses the system temporary
+directory for service sockets. Choose a short `TMPDIR` on hosts with
+long paths. Forced DERP stays available until the services stop and flush
+their metrics. Only the direct case cuts the relay before a final send.
 
 The [directory runner](../../tools/directorye2e/run.py) delegates selection
 to Go. It requires at least one started script, a terminal result for each

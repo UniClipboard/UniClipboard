@@ -76,7 +76,7 @@ func runPath(t *testing.T, bin, mode, cloudVersion string) {
 			_ = os.WriteFile(filepath.Join(dir, "failure.json"), b, 0600)
 		}
 	})
-	root, err := os.MkdirTemp("/private/tmp", "usp")
+	root, err := os.MkdirTemp("", "usp")
 	if err != nil {
 		t.Fatal(err)
 	}

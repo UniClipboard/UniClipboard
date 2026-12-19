@@ -90,12 +90,12 @@ func TestLanApprovalPrimaryHierarchyAndScopeSelection(t *testing.T) {
 	}
 
 	tt := ui.NewTester(func() { d.view() }, 1120, 760)
-	if !tt.HasText("确认并连接") || !tt.HasText("局域网直连 + 跨网络同步") || !tt.HasText("更改") || !tt.HasText("像素猫") {
+	if !tt.HasText("确认并连接") || !tt.HasText("自动同步") || !tt.HasText("高级设置") || !tt.HasText("像素猫") {
 		t.Fatalf("missing primary hierarchy controls: %v", tt.Texts())
 	}
 
 	// Changing scope in the menu must NOT submit anything.
-	if err := tt.Click("更改"); err != nil {
+	if err := tt.Click("高级设置"); err != nil {
 		t.Fatalf("open scope menu: %v", err)
 	}
 	tt.Frame()

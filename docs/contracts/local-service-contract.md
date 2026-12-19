@@ -425,6 +425,10 @@ Poll only while the sheet is active in `scanning`, `ready`, `duplicate`, `connec
 
 Close the window on exit or before an explicit refresh. Discard late responses from previous windows. Never reopen automatically on expiry.
 
+For a new code or ticket pair, `POST /v1/pending/{id}/approve` also accepts
+`pairing_scope` as [defined by the device contract](device-contract.md#unified-device-pairing).
+Omission retains the old behavior. Do not combine it with a LAN request.
+
 ## Scoped LAN requests
 
 A pending peer may carry `lan_request_id`, `lan_request_expires_ms`, `lan_request_sent` and `trusted`. Keep the request attached to the existing device. A trusted key on this proven connection needs no new fingerprint comparison. A pending identity still requires the full matching fingerprint.

@@ -108,6 +108,7 @@ const (
 
 // Client speaks the Direct-to-S3 Relay HTTP API to a single configured origin.
 type Client struct {
+	uploadSample      atomic.Pointer[uploadSample]
 	quality           syncdiag.Relay
 	origin            string
 	accessKey         string
@@ -1413,10 +1414,35 @@ func (c *Client) UploadChunk(ctx context.Context, mailboxID, deliveryToken, tran
 	return c.CommitChunk(ctx, mailboxID, deliveryToken, transferID, index)
 }
 
+type uploadSample struct {
+	at             time.Time
+	bytesPerSecond float64
+}
+
+// RecentUploadRate is scoped to this client and storage path. No network
+// probe is made to estimate the cost of a possible Relay upload.
+func (c *Client) RecentUploadRate(now time.Time) float64 {
+	sample := c.uploadSample.Load()
+	if sample == nil || now.Sub(sample.at) > time.Minute {
+		return 0
+	}
+	return sample.bytesPerSecond
+}
+
 // PutChunk writes ciphertext to storage. The relay does not publish it until CommitChunk.
 func (c *Client) PutChunk(ctx context.Context, mailboxID, deliveryToken, transferID string, index int, ciphertext []byte, grant *ChunkUploadGrant) error {
 	base := fmt.Sprintf("/v1/relay/mailboxes/%s/transfers/%s", mailboxID, transferID)
-	return c.putChunk(ctx, base, deliveryToken, index, ciphertext, grant)
+	started := time.Now()
+	err := c.putChunk(ctx, base, deliveryToken, index, ciphertext, grant)
+	if err != nil {
+		c.uploadSample.Store(nil)
+	} else if len(ciphertext) >= 256<<10 {
+		now := time.Now()
+		if elapsed := now.Sub(started); elapsed > 0 {
+			c.uploadSample.Store(&uploadSample{at: now, bytesPerSecond: float64(len(ciphertext)) / elapsed.Seconds()})
+		}
+	}
+	return err
 }
 
 func (c *Client) putChunk(ctx context.Context, base, deliveryToken string, index int, ciphertext []byte, grant *ChunkUploadGrant) error {

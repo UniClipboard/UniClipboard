@@ -1,3 +1,4 @@
+import { PairingApprovalSheet } from '@/screens/pairing/PairingApprovalSheet';
 import { useEffect, useState } from 'react';
 import { Image as RNImage, PlatformColor, StyleSheet } from 'react-native';
 import {
@@ -47,15 +48,12 @@ import {
 import type { EngineCandidate, EngineDevice, PairingCode, SensitiveTicket } from '@/engine/types';
 import type { PairingFlowStage, PairingFlowTab } from '@/screens/pairing/usePairingFlow';
 import {
-  deviceApprovalKey,
-  deviceDisplayName,
   formatPairingCodeDisplay,
   hasDuplicateNearbyLabels,
   type NearbyPairingPeer,
   type NearbyPairingStatus,
 } from '@/screens/pairing/pairingUtils';
 import { SettingsNavRow, settingsTileColors, statusGreen } from '@/screens/settings/ios/common';
-import { IosFingerprintSection } from './IosFingerprintSection';
 
 export interface PairingFlowSheetProps {
   visible: boolean;
@@ -89,7 +87,7 @@ export interface PairingFlowSheetProps {
   onCopyCode: () => void;
   onExportTicket: () => void;
   onCopyTicket: () => void;
-  onApprove: () => void;
+  onApprove: (scope?: import('@/engine/types').ApprovalScope) => void;
   onReject: () => void;
   onRetryEntry: () => void;
   onClose: () => void;
@@ -183,10 +181,24 @@ export function PairingFlowSheet({
               ? pair('showMyCodeRow')
               : pair('addDeviceTitle');
 
-  const canReject = Boolean(verifyDevice?.lan_request_id || verifyDevice?.trust === 'pending');
+  if (stage === 'verify') {
+    return (
+      <PairingApprovalSheet
+        visible={visible}
+        phase="verify"
+        device={verifyDevice}
+        peerName={approvedPeerName}
+        busy={busy}
+        errorMessage={errorMessage}
+        onApprove={onApprove}
+        onReject={onReject}
+        onDismiss={onClose}
+      />
+    );
+  }
 
-  const inputSheetVisible = visible && !isOutcomeStage && stage !== 'verify';
-  const compactSheetVisible = visible && (isOutcomeStage || stage === 'verify');
+  const inputSheetVisible = visible && !isOutcomeStage;
+  const compactSheetVisible = visible && isOutcomeStage;
 
   return (
     <>
@@ -756,12 +768,12 @@ export function PairingFlowSheet({
     <IosBottomSheet
       visible={compactSheetVisible}
       onDismiss={onClose}
-      detents={[{ height: stage === 'verify' ? 530 : stage === 'connecting' ? 250 : 346 }]}
+      detents={[{ height: stage === 'connecting' ? 250 : 346 }]}
       interactiveDismissDisabled={busy}
     >
       {compactSheetVisible ? (
         <IosSheetPage
-          title={stage === 'verify' ? pair('approveSheetTitle') : ''}
+          title=""
           rightSlots={[
             <SheetCircleButton
               key="close"
@@ -807,128 +819,6 @@ export function PairingFlowSheet({
                 {pair('connectingSimpleBody')}
               </SwiftUIText>
             </VStack>
-          ) : stage === 'verify' && verifyDevice ? (
-            <VStack
-              spacing={12}
-              modifiers={[
-                frame({ maxWidth: Infinity, maxHeight: Infinity, alignment: 'top' }),
-                padding({ horizontal: 20, top: 6, bottom: 16 }),
-              ]}
-            >
-              <HStack
-                spacing={12}
-                alignment="center"
-                modifiers={[
-                  frame({ maxWidth: Infinity }),
-                  padding({ horizontal: 14, vertical: 12 }),
-                  background(cardBg, shapes.roundedRectangle({ cornerRadius: 16 })),
-                ]}
-              >
-                <Image
-                  systemName="laptopcomputer"
-                  size={20}
-                  color="white"
-                  modifiers={[
-                    frame({ width: 40, height: 40 }),
-                    background(settingsTileColors.orange),
-                    cornerRadius(11),
-                  ]}
-                />
-                <VStack alignment="leading" spacing={2}>
-                  <SwiftUIText modifiers={[font({ size: 16, weight: 'semibold' })]}>
-                    {deviceDisplayName(verifyDevice)}
-                  </SwiftUIText>
-                  <SwiftUIText modifiers={[font({ size: 12.5 }), foregroundStyle('secondary')]}>
-                    {pair('incomingSubtitle')}
-                  </SwiftUIText>
-                </VStack>
-                <Spacer />
-              </HStack>
-
-              <IosFingerprintSection
-                fingerprint={verifyDevice.fingerprint}
-                deviceID={verifyDevice.id}
-                snapshotKey={deviceApprovalKey(verifyDevice)}
-                fixedStage
-              />
-
-              <HStack
-                spacing={10}
-                alignment="center"
-                modifiers={[
-                  frame({ maxWidth: Infinity }),
-                  padding({ horizontal: 14, vertical: 11 }),
-                  background(cardBg, shapes.roundedRectangle({ cornerRadius: 16 })),
-                ]}
-              >
-                <VStack alignment="leading" spacing={2}>
-                  <SwiftUIText modifiers={[font({ size: 14, weight: 'semibold' })]}>
-                    {pair(verifyDevice.lan_request_id ? 'scopeLanOnly' : 'scopeCrossOnly')}
-                  </SwiftUIText>
-                  <SwiftUIText modifiers={[font({ size: 12 }), foregroundStyle('secondary')]}>
-                    {pair(verifyDevice.lan_request_id ? 'scopeLanOnlyHint' : 'scopeCrossOnlyHint')}
-                  </SwiftUIText>
-                </VStack>
-                <Spacer />
-              </HStack>
-
-              {errorMessage ? (
-                <HStack
-                  modifiers={[
-                    frame({ maxWidth: Infinity }),
-                    padding({ horizontal: 14, vertical: 10 }),
-                    background(cardBg, shapes.roundedRectangle({ cornerRadius: 14 })),
-                  ]}
-                >
-                  <SwiftUIText
-                    modifiers={[font({ size: 13 }), foregroundStyle(settingsTileColors.red)]}
-                  >
-                    {errorMessage}
-                  </SwiftUIText>
-                  <Spacer />
-                </HStack>
-              ) : null}
-
-              <Spacer />
-
-              <VStack spacing={6} modifiers={[frame({ maxWidth: Infinity })]}>
-                <SwiftUIButton
-                  testID="devices-approve-confirm"
-                  onPress={onApprove}
-                  modifiers={[
-                    ...iosProminentButtonModifiers(undefined, { fullWidth: true }),
-                    controlSize('large'),
-                    disabled(busy),
-                  ]}
-                >
-                  <HStack spacing={8} modifiers={[frame({ maxWidth: Infinity })]}>
-                    <Spacer />
-                    {busy ? <ProgressView /> : null}
-                    <SwiftUIText modifiers={[font({ weight: 'semibold' })]}>
-                      {pair(verifyDevice.lan_request_id ? 'allowLan' : 'approve')}
-                    </SwiftUIText>
-                    <Spacer />
-                  </HStack>
-                </SwiftUIButton>
-                {canReject ? (
-                  <SwiftUIButton
-                    testID="devices-approve-reject"
-                    onPress={onReject}
-                    modifiers={[
-                      buttonStyle('plain'),
-                      foregroundStyle(settingsTileColors.red),
-                      frame({ maxWidth: Infinity }),
-                      padding({ vertical: 6 }),
-                      disabled(busy),
-                    ]}
-                  >
-                    <SwiftUIText modifiers={[font({ size: 15, weight: 'medium' })]}>
-                      {pair('reject')}
-                    </SwiftUIText>
-                  </SwiftUIButton>
-                ) : null}
-              </VStack>
-            </VStack>
           ) : stage === 'connected' ? (
             <VStack
               alignment="center"
@@ -960,7 +850,7 @@ export function PairingFlowSheet({
                   multilineTextAlignment('center'),
                 ]}
               >
-                {pair('connectedLanBody', { name: approvedPeerName })}
+                {pair('connectedBody')}
               </SwiftUIText>
               <Spacer />
               <VStack spacing={4} modifiers={[frame({ maxWidth: Infinity })]}>

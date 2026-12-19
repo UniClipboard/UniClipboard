@@ -71,6 +71,7 @@ type peerTarget struct {
 	fileHistory     api.HistoryID
 	nearby          lan.Binding
 	alternatives    []peerChoice
+	expiredDirect   *PeerBackend
 	b               *PeerBackend
 	h               DispatchReporter
 	dispatcher      plugin.PeerDispatcher
@@ -304,7 +305,7 @@ func (d *peerTarget) send(ctx context.Context) (Fact, error) {
 				link = b.s.Nearby.Current(peer, d.nearby)
 			}
 		}
-		if link == nil {
+		if link == nil || len(d.alternatives) > 0 && !d.preferLAN(ctx, link) {
 			return d.fallback(ctx)
 		}
 		return d.sendClip(ctx, link)
@@ -328,7 +329,7 @@ func (d *peerTarget) send(ctx context.Context) (Fact, error) {
 		return Fact{}, err
 	}
 	// Only a backend with path evidence can distinguish direct P2P from DERP.
-	if b.sessionEvidence != nil || d.s.Connection == "" || !syncpolicy.OutboundP2P(b.syncSettings()) {
+	if d.expiredDirect == b || b.sessionEvidence != nil || d.s.Connection == "" || !syncpolicy.OutboundP2P(b.syncSettings()) {
 		if fact, handled, err := d.selectPeerRoute(ctx); handled {
 			return fact, err
 		}
@@ -430,7 +431,7 @@ func (d *peerTarget) selectPeerRoute(ctx context.Context) (Fact, bool, error) {
 		return Fact{}, true, context.Cause(ctx)
 	}
 	d.s = b.currentSendSession(s)
-	if allowP2P && d.preferPeerSession() {
+	if allowP2P && d.expiredDirect != b && d.preferPeerSession() {
 		return Fact{}, false, nil
 	}
 	var relayErr *fault.Error
@@ -442,6 +443,8 @@ func (d *peerTarget) selectPeerRoute(ctx context.Context) (Fact, bool, error) {
 			switch {
 			case !allowP2P:
 				reason = "policy_forced"
+			case d.expiredDirect == b && d.s.Connection != "":
+				reason = "idle_probe_timeout"
 			case d.s.Connection != "":
 				reason = "no_direct_session"
 			}
@@ -562,7 +565,7 @@ func (b *PeerBackend) preflightSendSession(ctx context.Context, s devices.Sessio
 	if b.checkSendSession == nil {
 		return s, "", nil
 	}
-	err := b.checkSendSession(ctx, s.Peer, s.Connection)
+	err := b.checkSendSession(ctx, s.Peer, s.Connection, false)
 	switch {
 	case ctx.Err() != nil:
 		return s, "", context.Cause(ctx)

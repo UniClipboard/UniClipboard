@@ -251,6 +251,14 @@ const DEMO_VERIFY_DEVICE: EngineDevice = {
   device_info: { kind: 'computer', os: 'macos' },
   bindings: [
     {
+      id: 'demo-cross-binding-1',
+      instance_id: 'builtin.tailcat',
+      state: 'pending',
+      sync_enabled: true,
+      revision: 1,
+      connection: 'connecting',
+    },
+    {
       id: 'demo-lan-binding-1',
       instance_id: 'engine:lan',
       state: 'pending',
@@ -1431,6 +1439,9 @@ export function createDemoEngineRuntime(initialSeed?: DemoRuntimeSeed): UnicEngi
             return clone(peer);
           }
           if (peer && req.lan_action === "allow" && peer.fingerprint === req.expected_fingerprint) {
+            peer.bindings = peer.bindings?.filter((b) =>
+              req.bindings.some((choice) => choice.id === b.id && choice.expected_revision === b.revision),
+            );
             delete peer.lan_request_id;
             nearby.status = "connected";
           } else {
@@ -1449,6 +1460,11 @@ export function createDemoEngineRuntime(initialSeed?: DemoRuntimeSeed): UnicEngi
       }
       if (device.fingerprint !== req.expected_fingerprint) {
         throw new EngineError({ code: "identity_mismatch", message: "Fingerprint mismatch" });
+      }
+      if (req.pairing_scope && device.bindings?.length === 1) {
+        const path = device.bindings[0];
+        path.sync_enabled = req.pairing_scope === "both";
+        device.bindings.push({ ...path, id: nextId("lan"), instance_id: "engine:lan", sync_enabled: true });
       }
       device.trust = "trusted";
       device.revision += 1;

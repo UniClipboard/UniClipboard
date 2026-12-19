@@ -958,10 +958,21 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 					d.devices = devices
 				}
 				l.suggestionSourcesRevision++
+				// Keep the fingerprint tab and checked groups through a background
+				// refresh only while the reviewed request is unchanged.
+				reviews := make(map[string]*fingerprintPanelState, len(d.pending))
+				for _, previous := range d.pending {
+					reviews[previous.id] = previous.review
+				}
+				oldPending := l.pending
 				d.pending = nil
 				l.pending = map[string]api.PendingPeer{}
 				for _, p := range status.Pending {
 					l.pending[p.ID] = p
+					review := reviews[p.ID]
+					if review == nil || !reflect.DeepEqual(oldPending[p.ID], p) {
+						review = newFingerprintPanelState()
+					}
 					paths := make([]pendingPath, 0, len(p.Paths))
 					for _, path := range p.Paths {
 						if path.State == "pending" {
@@ -969,6 +980,7 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 						}
 					}
 					d.pending = append(d.pending, pendingDevice{
+						review:      review,
 						id:          p.ID,
 						name:        p.Name,
 						via:         p.Via,

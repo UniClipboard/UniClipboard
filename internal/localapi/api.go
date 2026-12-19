@@ -100,6 +100,7 @@ type PendingPeer struct {
 
 // Approval carries the fingerprint and revisions displayed to the user.
 type Approval struct {
+	PairingScope string `json:"pairing_scope,omitempty"`
 	LANRequestID string `json:"lan_request_id,omitempty"`
 	LANAction    string `json:"lan_action,omitempty"`
 

@@ -29,6 +29,9 @@ type Window struct {
 	writeErr          error
 	verifiedBytes     int64
 	verifiedTime      time.Duration
+	sampledAt         time.Time
+	sampledBytes      int64
+	slowSample        bool
 }
 
 // Window opens after an accepted offer. A replacement session is authoritative
@@ -40,7 +43,8 @@ func (c *Chunks) Window(have []byte, now time.Time) Window {
 	return Window{
 		chunks: c, pending: make(map[int]int64, windowSize),
 		remaining: c.count - relaycrypto.CountBits(c.state.Verified, c.count),
-		started:   now, stallAt: now.Add(StallTimeout), VerifyAt: now.Add(verificationTimeout),
+		started:   now, sampledAt: now,
+		stallAt: now.Add(StallTimeout), VerifyAt: now.Add(verificationTimeout),
 	}
 }
 
@@ -69,6 +73,54 @@ func (w *Window) Next() (int, bool) {
 	return 0, false
 }
 
+// Hold the active window before publishing the batch to HTTP workers.
+func (w *Window) holdPending() {
+	for index := range w.pending {
+		w.chunks.held = append(w.chunks.held, index)
+	}
+}
+
+// AssistSlow compares two consecutive intervals of authenticated receiver
+// progress. Partial offsets affect the estimate only, never the verified map.
+func (w *Window) AssistSlow(now time.Time, uploadRate float64, size func(int) int64) bool {
+	elapsed := now.Sub(w.sampledAt)
+	if elapsed < time.Second || w.remaining < handoffMinRemainingChunks {
+		return false
+	}
+	var partial int64
+	for _, offset := range w.pending {
+		partial += offset
+	}
+	progress := w.verifiedBytes + partial
+	rate := float64(progress-w.sampledBytes) / elapsed.Seconds()
+	w.sampledAt, w.sampledBytes = now, progress
+	prior := w.slowSample
+	w.slowSample = false
+	if uploadRate <= 0 || rate <= 0 || elapsed >= StallTimeout || w.remaining <= len(w.pending) {
+		return false
+	}
+	var remaining int64
+	// Before HTTP starts, only this writer changes the peer bitmap.
+	w.chunks.mu.Lock()
+	for i := range w.chunks.count {
+		if !relaycrypto.HasBit(w.chunks.state.Verified, i) {
+			remaining += size(i) - relaycrypto.GCMTagSize
+		}
+	}
+	w.chunks.mu.Unlock()
+	remaining -= partial
+	if remaining < handoffMinRemainingBytes {
+		return false
+	}
+	relayETA := float64(remaining)/uploadRate + handoffSwitchOverheadCap.Seconds()
+	w.slowSample = relayETA <= 0.75*float64(remaining)/rate
+	if !prior || !w.slowSample {
+		return false
+	}
+	w.holdPending()
+	return true
+}
+
 // Deadline keeps the active writer's verification budget after HTTP fails.
 // The first stall reserves its pending chunks. A second stall releases them.
 func (w *Window) Deadline(now, storedAt time.Time, uploading, failed bool) (deadline time.Time, start bool, err error) {
@@ -86,9 +138,7 @@ func (w *Window) Deadline(now, storedAt time.Time, uploading, failed bool) (dead
 		case uploading:
 			w.chunks.ReleaseHeld()
 		default:
-			for index := range w.pending {
-				w.chunks.held = append(w.chunks.held, index)
-			}
+			w.holdPending()
 			start = true
 		}
 		w.stallAt = now.Add(StallTimeout)

@@ -23,6 +23,14 @@ type peerDialerAdapter struct {
 func (a peerDialerAdapter) ID() api.PluginID         { return a.pp.ID() }
 func (a peerDialerAdapter) ImplementationID() string { return a.pp.ImplementationID() }
 
+// LANPairingAddress returns a local-only exporter. Do not call it before consent.
+func (a peerDialerAdapter) LANPairingAddress() func() string {
+	if p, ok := a.pair.(interface{ OfflinePairingAddress() string }); ok {
+		return p.OfflinePairingAddress
+	}
+	return nil
+}
+
 func (a peerDialerAdapter) PairingAddress(ctx context.Context, purpose string) (string, error) {
 	return a.pair.PairingAddress(ctx, purpose)
 }

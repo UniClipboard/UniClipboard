@@ -28,16 +28,15 @@ type nearbyPeer struct {
 }
 
 type nearbyPairingState struct {
-	session      *nearbySession
-	previous     <-chan struct{}
-	peerID       string
-	status       string
-	localLabel   string
-	expiresAt    time.Time
-	peers        []nearbyPeer
-	outcome      string // "" | "connecting" | "ok" | "deny" | "expired"
-	outcomePeer  string
-	outcomeRoute string
+	session     *nearbySession
+	previous    <-chan struct{}
+	peerID      string
+	status      string
+	localLabel  string
+	expiresAt   time.Time
+	peers       []nearbyPeer
+	outcome     string // "" | "connecting" | "ok" | "deny" | "expired"
+	outcomePeer string
 }
 
 func isTempLabelInput(raw string) bool {
@@ -373,10 +372,6 @@ func (d *viewState) pairingOutcomeView(k desktopkit.Kit) {
 	if peerName == "" {
 		peerName = d.tr("对方设备")
 	}
-	route := d.nearby.outcomeRoute
-	if route == "" {
-		route = d.tr("仅局域网直连")
-	}
 
 	var emblemBg, emblemFg style.Color
 	var icon desktopkit.IconName
@@ -430,7 +425,7 @@ func (d *viewState) pairingOutcomeView(k desktopkit.Kit) {
 						k.Icon(desktopkit.IconPhone, 15).Style(style.TextColor(k.Color("foreground-icon-primary")), style.Shrink(0)).AccessHidden(true)
 						ui.Text(peerName).Style(style.FontSize(13), style.FontWeight(600), style.TextColor(k.Color("text-primary")), style.SingleLine(true))
 					})
-					d.statusPill(k, route, desktopkit.StatusPositive)
+					d.statusPill(k, d.tr("已连接"), desktopkit.StatusPositive)
 				})
 			}
 		})
@@ -457,11 +452,11 @@ func (d *viewState) pairingOutcomeView(k desktopkit.Kit) {
 	})
 }
 
-// lanApprovalModalReview renders the spacious 3-beat approval modal matching the
+// pairingModalReview renders the spacious 3-beat approval modal matching the
 // adopted 640px Desktop prototype (peer + route -> verify cat/hex -> decision).
-func (d *viewState) lanApprovalModalReview(k desktopkit.Kit, p pendingDevice, snapshot api.PendingPeer, both, busy bool, submit func(api.Approval, string)) {
-	scope := d.lanSelectedScope(snapshot.LANRequestID, both)
-	fpState := newFingerprintPanelState()
+func (d *viewState) pairingModalReview(k desktopkit.Kit, p pendingDevice, snapshot api.PendingPeer, both, busy bool, submit func(api.Approval, string)) {
+	scope := d.lanSelectedScope(reviewKey(snapshot), both)
+	fpState := p.reviewState()
 	hasCat := false
 	if _, err := identity.CatFeaturesFromFingerprint(p.fingerprint); err == nil {
 		hasCat = true
@@ -473,17 +468,18 @@ func (d *viewState) lanApprovalModalReview(k desktopkit.Kit, p pendingDevice, sn
 			d.renderPendingAvatar(k, p, 44)
 			ui.Column().Key("meta").Style(style.Gap(2), style.Grow(1), style.MinWidth(0)).Children(func() {
 				ui.Text(p.name).Key("name").Style(style.FontSize(16.5), style.FontWeight(650), style.TextColor(k.Color("text-primary")), style.SingleLine(true))
-				k.Text(d.tr("请求与本机建立连接"), footnote).Key("sub")
+				hint := d.tr("请求与本机建立连接")
+				if scope == lanScopeBoth {
+					hint = d.tr("同网络高速直连，换网络也能继续同步")
+				}
+				k.Text(hint, footnote).Key("sub")
 			})
 		})
 		ui.Row().Key("route").Style(style.Align(style.Center), style.Gap(6), style.NoShrink(true)).Children(func() {
 			tone := desktopkit.StatusPositive
-			if scope == lanScopeTailcat {
-				tone = desktopkit.StatusInfo
-			}
 			d.statusPill(k, d.lanScopeSummary(scope), tone)
 			if both {
-				d.lanScopeMenu(k, snapshot.LANRequestID, scope, busy)
+				d.lanScopeMenu(k, reviewKey(snapshot), scope, busy)
 			}
 		})
 	})
@@ -522,12 +518,11 @@ func (d *viewState) lanApprovalModalReview(k desktopkit.Kit, p pendingDevice, sn
 		k.Text(d.tr("请先核对两台设备上的指纹"), footnote).Key("reassure").Style(style.Grow(1))
 		ui.Row().Key("acts").Style(style.Gap(8), style.Align(style.Center), style.NoShrink(true)).Children(func() {
 			deviceQuietDangerButton(k, d.tr("拒绝"), busy).OnClick(func() {
-				submit(snapshot.LANDecision("reject", false, false), d.tr("已拒绝授权请求"))
+				submit(reviewDecision(snapshot, false, false), d.tr("已拒绝授权请求"))
 			})
 			deviceApproveButton(k, d.lanApproveLabel(scope, both), busy).OnClick(func() {
-				allowLAN := scope == lanScopeBoth || scope == lanScopeLAN
-				allowTC := both && (scope == lanScopeBoth || scope == lanScopeTailcat)
-				submit(snapshot.LANDecision("allow", allowLAN, allowTC), d.tr("已提交授权选择"))
+				allowTC := both && scope == lanScopeBoth
+				submit(reviewDecision(snapshot, true, allowTC), d.tr("已提交授权选择"))
 			})
 		})
 	})

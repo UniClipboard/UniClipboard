@@ -1771,6 +1771,7 @@ type bindingReqDTO struct {
 }
 
 type approveDeviceReqDTO struct {
+	PairingScope string `json:"pairing_scope"`
 	LANRequestID string `json:"lan_request_id"`
 	LANAction    string `json:"lan_action"`
 
@@ -1791,6 +1792,7 @@ func (m *Engine) ApproveDevice(reqJSON string) (string, error) {
 		bindings[i] = engineapi.BindingRequest{ID: b.ID, ExpectedRevision: b.ExpectedRevision}
 	}
 	req := engineapi.ApproveDeviceRequest{
+		PairingScope:        dto.PairingScope,
 		ID:                  dto.ID,
 		ExpectedRevision:    dto.ExpectedRevision,
 		ExpectedFingerprint: dto.ExpectedFingerprint,

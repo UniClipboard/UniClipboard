@@ -263,6 +263,27 @@ Directory selection references, preparation, manifests, file-policy grouping, bo
 
 ## LAN Direct control and data
 
+The built-in Tailcat backend exports a pinned address for a new approved
+peer when one exists. Before first network startup it can instead reserve
+a private address with the same node public key, discovery public key and
+pre-shared key, zero region ID and no embedded region. Persist the reservation
+in the existing protected credentials file before sending it. Do not wait
+for a relay lookup during pairing. This capability is local to the built-in
+backend. It does not change the plugin RPC for ticket export.
+
+For a reservation, both the listener and the dialer use the client DERP
+map. Exclude nonpositive region IDs, avoided regions and regions without
+a relay node. Choose the greatest SHA-256 digest of the server node public
+key followed by the unsigned big-endian 64-bit region ID, comparing bytes
+lexicographically. This requires a compatible relay directory on both
+devices. The listener pins its resolved address. After identity verification,
+the dialer stores the actual resolved endpoint. Ordinary startup without a
+reservation retains latency-based selection.
+
+While active with approved peers, retry failed transport startup with
+exponential backoff from one to thirty seconds. Suspend and shutdown cancel
+the wait. Neither device needs another LAN session or another approval.
+
 LAN control belongs to the host. The built-in peer backend no longer advertises `lan_direct_v1` or `lan_endpoint_v1`. It has no LAN control or announcement handler. Ordinary cross-network sync retains wire version 1. Existing cross-network approvals grant no LAN access.
 
 ### Endpoint exchange and authentication
@@ -284,6 +305,26 @@ For a known recent listener, ordinary sends may join an outstanding connection a
 After suspension, only a new automatic clipboard change with no available route can wait for an independent LAN primary to authenticate again. Only live primaries at suspension qualify. Match the same binding ID and authorization revision. All changes share one deadline of 1.5 seconds from runtime activation, subject to earlier cancellation. A repeated activation does not extend it. Use the normal authentication and delivery checks. Do not open a discovery window, initiate a pairing, retain a suspended send or replay a copy after expiration or revocation. Baselines, user-initiated copies, explicit sends and catch-up do not use this exception. Echo detection and cross-network policy remain unchanged.
 
 On Android cold start, the first eligible new automatic clipboard change may also wait when no other route is ready. Snapshot only enabled, trusted independent LAN grants at Engine start. Require the same device, binding ID and authorization revision on the authenticated primary. The 1.5-second budget starts at Engine start even if the host initially suspends networking. Activation cannot extend it. A first copy with a ready route consumes the exception too. Retained clipboard baselines, explicit actions, later changes and catch-up cannot claim it. Cancellation, expiry or revocation ends the wait without replay. Keep the normal echo, content, authorization and cross-network checks.
+
+When a queued clipboard send has an independently eligible alternative,
+check the authenticated LAN primary before offering any content. Half-close
+an empty multiplexed stream and wait for the peer to close its end. This
+sends no clipboard metadata. Concurrently check the eligible built-in P2P
+session with a fresh authenticated ping. Recent traffic alone cannot win
+the race. When P2P replies first, immediately recheck the eligible alternative
+and dispatch without waiting for the LAN timeout. Prefer LAN on a tie.
+Only the selected path may offer the clipboard. Check local Relay eligibility
+without creating a transfer. When an authorized Relay route accepts the same
+view, give LAN and P2P one shared preference window. Use twice the last
+successful LAN probe duration on this socket, clamped to 50–200 ms. Use
+100 ms when the sample is missing or older than one minute. A fresh reply
+can win immediately. On expiry, revalidate Relay before dispatch and skip
+the cached direct preference for that backend. The preference deadline
+alone does not invalidate either session. Without eligible Relay, retain the
+500 ms LAN probe limit. Always respect the existing setup deadline. Retire a failed primary for new
+work and let existing streams drain. A faster P2P reply or cancellation
+alone does not retire a healthy LAN primary.
+Do not run idle probes or change receipt recovery after an offer.
 
 If a queued primary becomes unavailable before an offer, only independently authorized peer routes eligible at registration may take over. Recheck the original and alternate binding identities and authorization revisions, the alternate policy and the exact view hash. Preserve the original wire ID, sequence, operation and history target. Do not start a second queue job or extend the setup deadline. A failed identity check or revocation must not enable fallback. A sequenced text-only submission up to 64 KiB can use a separate serial lane on the same authenticated session. Native application still respects send sequence.
 

@@ -4,23 +4,77 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/e2e/testderp"
 	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/internal/landirect"
+	"github.com/uniclipboard/unic/internal/plugins/tailcat"
 	"github.com/uniclipboard/unic/internal/store"
+	"github.com/uniclipboard/unic/internal/tcnet"
+	"github.com/uniclipboard/unic/plugin/rpc"
 )
 
 func TestLANBilateralApprovalEndToEnd(t *testing.T) {
 	if os.Getenv("UNIC_LAN_E2E") != "1" {
 		t.Skip("needs a LAN interface")
 	}
-	for _, mode := range []string{"fresh", "trusted", "crossed", "repair", "unpair", "cancel", "voted-expiry", "stale", "partial", "disjoint", "both"} {
+	for _, mode := range []string{"silent", "relay-direct", "relay-offline", "relay-stalled", "relay-only", "unified", "offline", "separated", "restart", "restricted", "fresh", "trusted", "crossed", "repair", "unpair", "cancel", "voted-expiry", "stale", "partial", "disjoint", "both"} {
 		t.Run(mode, func(t *testing.T) {
 			var a, b node
-			if mode == "trusted" || mode == "repair" {
+			separated := mode == "separated" || mode == "restart"
+			withRelay := strings.HasPrefix(mode, "relay-")
+			loss := mode == "silent" || withRelay
+			unified := loss || separated || mode == "unified" || mode == "offline" || mode == "restricted"
+			var resume chan struct{}
+			var paths lossLab
+			var online, ready [2]atomic.Bool
+			var gateways [2]string
+			if separated {
+				relay, err := testderp.Start()
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(relay.Close)
+				for i, target := range []*node{&a, &b} {
+					gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+						if !online[i].Load() {
+							w.WriteHeader(http.StatusServiceUnavailable)
+							return
+						}
+						ready[i].Store(true)
+						http.Redirect(w, r, relay.URL(), http.StatusTemporaryRedirect)
+					}))
+					t.Cleanup(gateway.Close)
+					gateways[i] = gateway.URL
+					*target = newContentNode(t, func(o *Options) {
+						o.Plugins = []api.PluginInstance{{Builtin: true, Plugin: tailcat.NewWithOptions(tcnet.Options{DERPMapURL: gateway.URL})}}
+					})
+					start(t, *target)
+				}
+			} else if loss {
+				a, b = paths.start(t, withRelay)
+				defer paths.resume()
+			} else if unified {
+				a, b = newContentNode(t, nil), newContentNode(t, nil)
+				if mode == "offline" {
+					resume = make(chan struct{})
+					a.net.startBlock, b.net.startBlock = resume, resume
+					defer func() {
+						if resume != nil {
+							close(resume)
+						}
+					}()
+				}
+				start(t, a)
+				start(t, b)
+			} else if mode == "trusted" || mode == "repair" {
 				a, b = pairedPair(t, nil)
 			} else {
 				bare := func(o *Options) { o.Plugins = nil }
@@ -88,7 +142,17 @@ func TestLANBilateralApprovalEndToEnd(t *testing.T) {
 				}
 				return landirect.PeerAccess{PairUntil: time.Now().Add(time.Minute)}
 			}
-			right.Serve(func() landirect.PeerAccess { return access(a) }, func(c *landirect.PeerConn) { _, e := b.e.dev.NegotiateLAN(ctx, c, false); results <- e })
+			var silent atomic.Bool
+			right.Serve(func() landirect.PeerAccess { return access(a) }, func(c *landirect.PeerConn) {
+				if loss {
+					c.Conn = silentLANConn{c.Conn, &silent}
+				}
+				session, e := b.e.dev.NegotiateLAN(ctx, c, false)
+				results <- e
+				if unified && e == nil {
+					b.e.serveNearby(ctx, session, nil)
+				}
+			})
 			if mode == "trusted" {
 				cross := a.e.dev.RecognitionAccess()
 				if len(cross.Recognize) != 0 || len(b.e.dev.RecognitionAccess().Recognize) != 0 {
@@ -124,7 +188,13 @@ func TestLANBilateralApprovalEndToEnd(t *testing.T) {
 				reviewCtx, stop = context.WithTimeout(ctx, 2*time.Second)
 				defer stop()
 			}
-			go func() { _, e := a.e.dev.NegotiateLAN(reviewCtx, conn, true); results <- e }()
+			go func() {
+				session, e := a.e.dev.NegotiateLAN(reviewCtx, conn, true)
+				results <- e
+				if unified && e == nil {
+					a.e.serveNearby(ctx, session, nil)
+				}
+			}()
 			if mode == "crossed" {
 				left.Serve(func() landirect.PeerAccess { return access(b) }, func(c *landirect.PeerConn) { _, e := a.e.dev.NegotiateLAN(ctx, c, false); results <- e })
 				reverse, err := right.Dial(ctx, left.Addrs(), access(a))
@@ -160,8 +230,11 @@ func TestLANBilateralApprovalEndToEnd(t *testing.T) {
 				}
 				return req
 			}
-			ar := review(a, b, true, mode == "partial" || mode == "both")
-			br := review(b, a, mode != "disjoint", mode == "both" || mode == "disjoint")
+			ar := review(a, b, true, unified || mode == "partial" || mode == "both")
+			br := review(b, a, mode != "disjoint", unified && mode != "restricted" || mode == "both" || mode == "disjoint")
+			if unified && len(ar.Approval.Bindings) != 2 {
+				t.Fatal("nearby review lacks cross-network proposal")
+			}
 			if mode == "repair" {
 				d, e := a.e.st.Device(ar.Approval.ID)
 				if e != nil || d.Trust != store.TrustRevoked {
@@ -258,12 +331,112 @@ func TestLANBilateralApprovalEndToEnd(t *testing.T) {
 				return
 			}
 			if failures != 0 || xe != nil || ye != nil || x.State != store.BindingAuthorized || y.State != store.BindingAuthorized || len(x.RemoteContext) != 32 || !bytes.Equal(x.RemoteContext, y.RemoteContext) {
-				t.Fatal("bilateral approval failed")
+				t.Fatalf("bilateral approval failed: failures=%d states=%s/%s", failures, x.State, y.State)
 			}
 			if mode == "partial" || mode == "both" || mode == "trusted" {
 				p, e := a.e.st.InstanceBinding(x.DeviceID, string(api.BackendTailcat))
 				if e != nil || (p.State == store.BindingAuthorized) != (mode != "partial") {
 					t.Fatal("selection expanded or lost")
+				}
+			}
+			if unified {
+				for _, pair := range [][2]node{{a, b}, {b, a}} {
+					path, err := pair[0].e.st.InstanceBinding(pair[1].e.ident.DeviceID(), string(api.BackendTailcat))
+					if mode == "restricted" {
+						if !errors.Is(err, store.ErrBindingNotFound) {
+							t.Fatal("LAN-only vote created cross-network path")
+						}
+					} else if err != nil || path.State != store.BindingAuthorized {
+						t.Fatal("missing cross-network grant")
+					}
+				}
+				if separated {
+					cancel()
+					for _, local := range []node{a, b} {
+						updateSettings(t, local.e, func(s *Settings) { s.Sync.LanDirect.Enabled = false })
+					}
+					eventually(t, "both LAN sessions closed", func() bool {
+						return !a.e.deliv.Nearby.Connected(b.e.ident.DeviceID()) && !b.e.deliv.Nearby.Connected(a.e.ident.DeviceID())
+					})
+					for _, pair := range [][2]node{{a, b}, {b, a}} {
+						path, err := pair[0].e.st.InstanceBinding(pair[1].e.ident.DeviceID(), string(api.BackendTailcat))
+						if err != nil || len(path.Endpoint) == 0 {
+							t.Fatal("missing durable cross-network endpoint at LAN disconnect")
+						}
+					}
+					if mode == "restart" {
+						for i, target := range []*node{&a, &b} {
+							// Settings are host-owned. Preserve the disabled LAN adapter across restart.
+							settings := state(t, target.e).Settings.Value
+							if err := target.e.Close(bg); err != nil {
+								t.Fatal(err)
+							}
+							plugin := tailcat.NewWithOptions(tcnet.Options{DERPMapURL: gateways[i]})
+							e, err := New(bg, Options{DataDir: target.dir, Settings: settings, Plugins: []api.PluginInstance{{Builtin: true, Plugin: plugin}}})
+							if err != nil {
+								t.Fatal(err)
+							}
+							t.Cleanup(func() { _ = e.Close(bg) })
+							target.e = e
+							start(t, *target)
+						}
+					}
+					online[0].Store(true)
+					eventually(t, "first device reached its relay directory", ready[0].Load)
+					if connected(a, b) {
+						t.Fatal("peer connected before its network was restored")
+					}
+					online[1].Store(true)
+					deadline := time.Now().Add(45 * time.Second)
+					for !connected(a, b) && time.Now().Before(deadline) {
+						time.Sleep(100 * time.Millisecond)
+					}
+					if a.e.deliv.Nearby.Connected(b.e.ident.DeviceID()) || b.e.deliv.Nearby.Connected(a.e.ident.DeviceID()) {
+						t.Fatal("LAN unexpectedly reconnected")
+					}
+					if !ready[1].Load() || !connected(a, b) {
+						t.Fatal("cross-network session did not recover independently")
+					}
+					for _, pair := range [][2]node{{a, b}, {b, a}} {
+						path, err := pair[0].e.st.InstanceBinding(pair[1].e.ident.DeviceID(), string(api.BackendTailcat))
+						if err != nil {
+							t.Fatal("missing peer binding")
+						}
+						addr, err := pair[1].e.deliv.PairingDialer(api.BackendTailcat).PairingAddress(t.Context(), rpc.AddressExport)
+						if err != nil || string(path.Endpoint) != addr {
+							t.Fatal("peer did not persist the resolved address")
+						}
+					}
+					sendText(t, a, b, "after separation")
+					waitReceived(t, b.e, 1)
+					sendText(t, b, a, "return after separation")
+					waitReceived(t, a.e, 1)
+					writeReceiveE2EReceipt(t, "lan-"+mode+".json", map[string]any{"restarted": mode == "restart", "offline_approval": true, "lan_closed_before_network": true, "independent_recovery": true, "bidirectional_delivery": true})
+					return
+				}
+				if mode == "offline" {
+					eventually(t, "offline LAN ready", func() bool {
+						return a.e.deliv.Nearby.Connected(b.e.ident.DeviceID()) && b.e.deliv.Nearby.Connected(a.e.ident.DeviceID())
+					})
+					if connected(a, b) {
+						t.Fatal("unexpected cross-network connection before recovery")
+					}
+					close(resume)
+					resume = nil
+				}
+				if mode != "restricted" {
+					eventually(t, "automatic cross-network connection", func() bool { return connected(a, b) })
+					if loss {
+						paths.exercise(ctx, t, a, b, mode, &silent)
+						return
+					}
+					for _, peer := range []node{a, b} {
+						updateSettings(t, peer.e, func(s *Settings) { s.Sync.LanDirect.Enabled = false })
+					}
+					cancel()
+					eventually(t, "LAN disconnected", func() bool { return !a.e.deliv.Nearby.Connected(b.e.ident.DeviceID()) })
+					sendText(t, a, b, "after network change")
+					waitReceived(t, b.e, 1)
 				}
 			}
 			writeReceiveE2EReceipt(t, "lan-"+mode+".json", map[string]any{"actions": 2, "matching_authorization": true})

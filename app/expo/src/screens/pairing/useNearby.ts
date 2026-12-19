@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { Linking } from 'react-native';
 import { isDemoRuntime, unicEngineNative } from '@/engine/nativeModule';
 import { useEngineStore } from '@/engine/store';
-import type { EngineDevice, NearbyPairingPeer, NearbyState } from '@/engine/types';
+import type { ApprovalScope, EngineDevice, NearbyPairingPeer, NearbyState } from '@/engine/types';
 import { allowNearby } from './nearbyPermission';
-import { deviceDisplayName, formatCountdown, hasDuplicateNearbyLabels } from './pairingUtils';
+import { approvalDefaultScope, deviceDisplayName, formatCountdown, hasDuplicateNearbyLabels } from './pairingUtils';
 import type { PairingFlowStage } from './usePairingFlow';
 
 type View = {
@@ -21,7 +21,7 @@ export function useNearby(active: boolean) {
   const [now, setNow] = useState(Date.now);
   const actions = useRef<{
     select(peer: NearbyPairingPeer): void;
-    decide(device: EngineDevice, allow: boolean): void;
+    decide(device: EngineDevice, allow: boolean, scope?: ApprovalScope): void;
   } | null>(null);
   const queue = useRef(Promise.resolve());
 
@@ -138,7 +138,7 @@ export function useNearby(active: boolean) {
           }
         });
       },
-      decide(device, allow) {
+      decide(device, allow, scope) {
         const request = device.lan_request_id;
         if (!request || current.stage !== 'verify' || current.device !== device || pending) return;
         pending = true;
@@ -146,7 +146,7 @@ export function useNearby(active: boolean) {
         show({ ...current, busy: true });
         enqueue(async () => {
           if (!window) return;
-          await useEngineStore.getState().approveDevice(device, device.fingerprint, allow ? 'lan' : 'reject');
+          await useEngineStore.getState().approveDevice(device, device.fingerprint, allow ? (scope ?? approvalDefaultScope(device)) : 'reject');
           if (disposed) return;
           if (!allow) {
             show({ stage: 'cancelled', device });
@@ -189,7 +189,7 @@ export function useNearby(active: boolean) {
     approvedPeer: view.device ? { id: view.device.id, name: deviceDisplayName(view.device) } : null,
     cancelledPeerName: deviceDisplayName(view.device),
     connectNearbyPeer: (peer: NearbyPairingPeer) => actions.current?.select(peer),
-    approveVerifyDevice: () => view.device && actions.current?.decide(view.device, true),
+    approveVerifyDevice: (scope?: ApprovalScope) => view.device && actions.current?.decide(view.device, true, scope),
     rejectVerifyDevice: () => view.device && actions.current?.decide(view.device, false),
     refreshNearby: refresh,
     backToNearby: refresh,

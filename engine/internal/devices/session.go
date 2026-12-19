@@ -351,14 +351,21 @@ func (b *Authority[C]) dialer(s *Session[C]) string {
 
 // Connected reports whether a live connection to the device is up.
 func (b *Authority[C]) Connected(peerID string) bool {
+	_, ok := b.ActiveSession(peerID)
+	return ok
+}
+
+// ActiveSession snapshots the one published connection for this peer.
+// As with Connected, callers must check authorization separately.
+func (b *Authority[C]) ActiveSession(peerID string) (Session[C], bool) {
 	b.Mu.Lock()
 	defer b.Mu.Unlock()
 	for _, s := range b.sess {
 		if s.Peer == peerID && s.Active() {
-			return true
+			return *s, true
 		}
 	}
-	return false
+	return Session[C]{}, false
 }
 
 func (b *Authority[C]) HasLivePeerVersion(binding store.Binding, peer store.Device) bool {

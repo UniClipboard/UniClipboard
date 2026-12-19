@@ -2,6 +2,9 @@ package lan
 
 import (
 	"context"
+	"errors"
+	"io"
+	"time"
 
 	"github.com/uniclipboard/unic/engine/internal/transport/lan/discovery"
 	"github.com/uniclipboard/unic/internal/identity"
@@ -54,6 +57,8 @@ type Approved struct {
 	sessions   *Sessions
 	preferred  bool
 	transcript [32]byte
+	lastProbe  time.Time
+	rtt        time.Duration
 }
 
 func (a *Approved) Peer() string          { return a.peer }
@@ -69,6 +74,88 @@ func (a *Approved) StopFiles() {
 
 func (a *Approved) Authorized() bool {
 	return a.ctx.Err() == nil && !a.mux.IsClosed() && a.current()
+}
+
+// DirectBudget bounds preference for a known LAN socket when HTTP is
+// already available. A missed preference deadline does not retire the link.
+func (a *Approved) DirectBudget() time.Duration {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if time.Since(a.lastProbe) > time.Minute {
+		return 100 * time.Millisecond
+	}
+	return max(50*time.Millisecond, min(200*time.Millisecond, 2*a.rtt))
+}
+
+// Reachable checks the authenticated socket before any offer. Half-close
+// an empty stream: the peer releases it on EOF and returns a FIN. No
+// clipboard metadata, new wire message or background heartbeat is needed.
+func (a *Approved) Reachable(ctx context.Context, until time.Time, peerReady <-chan struct{}) bool {
+	budget := 500 * time.Millisecond
+	if !until.IsZero() {
+		budget = min(budget, time.Until(until))
+	}
+	if budget <= 0 || ctx.Err() != nil {
+		return false
+	}
+	a.mu.Lock()
+	if a.retired || a.ctx.Err() != nil {
+		a.mu.Unlock()
+		return false
+	}
+	a.running.Add(1)
+	a.mu.Unlock()
+	probe, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
+	// OpenStream and CloseWrite may themselves block on a stalled TCP writer.
+	started := time.Now()
+	done := make(chan bool, 1)
+	go func() {
+		defer a.running.Done()
+		ok := a.roundTrip(probe)
+		if ok && probe.Err() == nil {
+			a.mu.Lock()
+			a.lastProbe = time.Now()
+			a.rtt = a.lastProbe.Sub(started)
+			a.mu.Unlock()
+		}
+		done <- ok
+	}()
+	select {
+	case ok := <-done:
+		if ok {
+			return a.Authorized()
+		}
+	case <-peerReady:
+		// Prefer LAN on a tie. A faster peer is not evidence of LAN failure.
+		select {
+		case ok := <-done:
+			return ok && a.Authorized()
+		default:
+			return false
+		}
+	case <-probe.Done():
+	}
+	if ctx.Err() == nil {
+		a.retirePrimary()
+	}
+	return false
+}
+
+func (a *Approved) roundTrip(ctx context.Context) bool {
+	stream, err := a.mux.OpenStream()
+	if err != nil {
+		return false
+	}
+	defer func() { _ = stream.Close() }()
+	if ctx.Err() != nil || stream.CloseWrite() != nil {
+		return false
+	}
+	deadline, _ := ctx.Deadline()
+	_ = stream.SetReadDeadline(deadline)
+	var b [1]byte
+	_, err = stream.Read(b[:])
+	return errors.Is(err, io.EOF)
 }
 
 func (a *Approved) SendClip(ctx context.Context, msg rpc.Send, src plugin.SendSource, authorized func() bool) (rpc.SendResult, error) {
@@ -100,18 +187,22 @@ func (a *Approved) SendClip(ctx context.Context, msg rpc.Send, src plugin.SendSo
 	return result, err
 }
 
-// Only a distinct, freshly authenticated session under the same grant can
-// recover a receipt. The original payload is never passed to the new stream.
-func (a *Approved) replacement(ctx context.Context) *Approved {
+func (a *Approved) retirePrimary() {
 	s := a.sessions
-	// Losing just the receipt stream leaves the multiplexed socket healthy.
-	// Drain that generation so the network worker can authenticate a new one.
+	// Fence this generation only. Existing transfers may still finish.
 	s.mu.Lock()
 	if s.active[a.peer] == a {
 		delete(s.active, a.peer)
 		s.retire(a)
 	}
 	s.mu.Unlock()
+}
+
+// Only a distinct, freshly authenticated session under the same grant can
+// recover a receipt. The original payload is never passed to the new stream.
+func (a *Approved) replacement(ctx context.Context) *Approved {
+	a.retirePrimary()
+	s := a.sessions
 	for ctx.Err() == nil {
 		s.mu.Lock()
 		next := s.active[a.peer]

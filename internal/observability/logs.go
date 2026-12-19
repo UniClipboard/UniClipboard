@@ -64,7 +64,7 @@ func safeRelayAttr(a slog.Attr, receive bool) (slog.Attr, bool) {
 		return a, !receive && len(v) <= 5 && err == nil
 	case "switch_reason":
 		switch v {
-		case "none", "offer_failed", "offer_refused", "offer_timeout", "chunk_failed", "disconnected", "progress_stall",
+		case "none", "offer_failed", "offer_refused", "offer_timeout", "chunk_failed", "disconnected", "progress_stall", "slow_progress",
 			"verification_timeout", "relay_failed", "policy":
 			return a, !receive
 		}
@@ -141,7 +141,7 @@ func safePeerSendAttr(a slog.Attr) (slog.Attr, bool) {
 	case "reason":
 		switch v {
 		case "no_session", "no_direct_session", "policy_forced", "session_lost", "idle_probe_timeout", "stream", "small_payload", "chunk_window", "local",
-			"recent_stall", "progress_stall", "verification_timeout", "offer_failed", "offer_timeout", "chunk_failed", "disconnected",
+			"recent_stall", "progress_stall", "slow_progress", "verification_timeout", "offer_failed", "offer_timeout", "chunk_failed", "disconnected",
 			"p2p_failed", "relay_failed", "receiver_bytes", "remote_receipt":
 			return a, true
 		}

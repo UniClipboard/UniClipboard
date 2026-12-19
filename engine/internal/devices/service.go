@@ -2,7 +2,10 @@ package devices
 
 import (
 	"context"
+	"crypto/hkdf"
+	"crypto/sha256"
 	"errors"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -18,6 +21,7 @@ import (
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 	"github.com/uniclipboard/unic/internal/audit"
 	"github.com/uniclipboard/unic/internal/identity"
+	"github.com/uniclipboard/unic/internal/relaycrypto"
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/plugin"
 	"github.com/uniclipboard/unic/plugin/rpc"
@@ -150,6 +154,9 @@ func (s *Service) projectDevice(d store.Device, bs []store.Binding, links map[ap
 				out.LANRequestID = req.id
 				out.LANRequestExpiresMS = req.until.UnixMilli()
 				out.LANRequestSent = req.voted
+				if req.proposal.ID != "" && !slices.ContainsFunc(bs, func(path store.Binding) bool { return path.InstanceID == req.proposal.InstanceID }) {
+					bs = append(bs, req.proposal)
+				}
 				break
 			}
 		}
@@ -287,7 +294,19 @@ func (s *Service) ApproveDevice(ctx context.Context, req api.ApproveDeviceReques
 		return api.Device{}, fault.New(api.CodeIdentityMismatch, "the fingerprint does not match this device")
 	}
 	generation := s.obs.Generation()
-	if err := s.st.ApproveDevice(req.ID, req.ExpectedRevision, bindings); err != nil {
+	var lanID string
+	var grant []byte
+	if req.PairingScope != "" {
+		if req.PairingScope != "both" && req.PairingScope != "lan" {
+			return api.Device{}, fault.New(api.CodeInvalidArgument, "invalid pairing scope")
+		}
+		grant, err = s.pairedLANSecret(d)
+		if err != nil {
+			return api.Device{}, fault.New(api.CodeIdentityMismatch, "invalid peer key")
+		}
+		lanID = identifier(16)
+	}
+	if err := s.st.ApprovePairing(req.ID, req.ExpectedRevision, bindings, lanID, grant, req.PairingScope == "lan"); err != nil {
 		return api.Device{}, StoreError(err)
 	}
 	count := len(bindings)
@@ -644,4 +663,23 @@ func (s *Service) IgnoreCandidate(deviceID string, ignored bool) *fault.Error {
 	}
 	s.hooks.OnCandidateChanged(deviceID)
 	return nil
+}
+
+// pairedLANSecret binds recognition to both verified identity keys. Keep
+// this domain separate from relay encryption and the LAN socket transcript.
+func (s *Service) pairedLANSecret(peer store.Device) ([]byte, error) {
+	key, err := s.ident.RelayX25519Key()
+	if err != nil {
+		return nil, err
+	}
+	other, err := relaycrypto.Ed25519PublicToX25519(peer.PublicKey)
+	if err != nil {
+		return nil, err
+	}
+	shared, err := key.ECDH(other)
+	if err != nil {
+		return nil, err
+	}
+	local := s.ident.DeviceID()
+	return hkdf.Key(sha256.New, shared, nil, "unic/lan/paired/v1\x00"+min(local, peer.ID)+"\x00"+max(local, peer.ID), 32)
 }

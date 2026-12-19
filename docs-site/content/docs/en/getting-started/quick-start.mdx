@@ -20,7 +20,7 @@ Follow [Installation](./install) to run Unic on your computer or phone:
 <Step>
 ### Pair a second device (Desktop ↔ Desktop / Desktop ↔ Mobile)
 
-On the same local network, open **Devices → Add Device** on both devices. Select the row matching the four digits on the other device. Compare the full fingerprints, then approve LAN Direct on both devices. See [Devices & Pairing](../core-features/devices).
+On the same local network, open **Devices → Add Device** on both devices. Select the row matching the four digits on the other device. Compare the full fingerprints, then confirm the connection on both devices. The default is **Automatic sync**. See [Devices & Pairing](../core-features/devices).
 
 <div className="my-4 flex justify-center">
   <img
@@ -36,12 +36,12 @@ To use a code instead, on the first computer open **Devices → Add Device → S
   <Tab value="Desktop ↔ Desktop (Windows / Linux / macOS)">
     On the second computer, open **Devices → Add Device → Enter Pairing Code** and type the 6-digit pairing code.
 
-    On each computer, open **Pending requests** in the device sidebar if the approval screen is closed. Select **Full fingerprint** and compare all eight groups on the two computers. If they match, select **Accept** on each computer. If both methods are pending, both are selected initially. Choose **Change** to select just one. Review the selection, then press **Confirm & Connect** or the button for the selected method.
+    On each computer, open **Pending requests** in the device sidebar if the approval screen is closed. Select **Full fingerprint** and compare all eight groups on the two computers. Proceed only if all groups match. Keep **Automatic sync** or open **Advanced Settings** and select **LAN Direct only** for a new pairing. Select **Confirm & Connect**.
   </Tab>
   <Tab value="Desktop ↔ Mobile (iOS / Android)">
-    On iPhone or Android, open **Devices → Add Device → Enter Pairing Code** and enter the 6-digit code. You can also tap **Scan QR Code** under **Add Device** to scan the QR code on the computer. In the Android F-Droid build, use **Pairing code**. If both methods are pending, both are selected initially. Choose **Change** to select just one. Review the selection, then press **Confirm & Connect** or the button for the selected method.
+    On iPhone or Android, open **Devices → Add Device → Enter Pairing Code** and enter the 6-digit code. You can also tap **Scan QR Code** under **Add Device** to scan the QR code on the computer. In the Android F-Droid build, use **Pairing code**.
 
-    When the verification screen appears, view the full fingerprint. Compare all eight groups before approving on both devices.
+    When the verification screen appears, view the full fingerprint. Proceed on both devices only if all eight groups match. Keep **Automatic sync** or open **Advanced** and select **LAN Direct only** for a new pairing. Select **Confirm & Connect**.
   </Tab>
   <Tab value="CLI">
     For headless Linux machines or SSH sessions, pair interactively from the terminal:

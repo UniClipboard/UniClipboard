@@ -88,13 +88,16 @@ func (b *Backend) SetPeerPongHandler(fn func(peerID, connID string)) {
 }
 
 // CheckSendSession checks an idle session before a queued send starts.
-func (b *Backend) CheckSendSession(ctx context.Context, peerID, connID string) error {
+func (b *Backend) CheckSendSession(ctx context.Context, peerID, connID string, fresh bool) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	// A send triggered by the connected event can run before that session is
 	// published here. Let normal dispatch wait for publication in that case.
 	if !b.publication.TryRLock() {
+		if fresh {
+			return net.ErrClosed
+		}
 		return nil
 	}
 	b.mu.Lock()
@@ -104,7 +107,8 @@ func (b *Backend) CheckSendSession(ctx context.Context, peerID, connID string) e
 	if s == nil || s.connID != connID || s.isDone() {
 		return net.ErrClosed
 	}
-	if s.probeProtectedSince(time.Now().Add(-sendProbeIdle)) {
+	// A competing LAN path requires a new reply, even after recent activity.
+	if !fresh && s.probeProtectedSince(time.Now().Add(-sendProbeIdle)) {
 		return nil
 	}
 	_, err := s.probe(ctx, sendProbeBudget)

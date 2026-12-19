@@ -850,7 +850,7 @@ func (n *Node) ExportTicketVia(ctx context.Context, backend string) (string, err
 }
 
 func (n *Node) Approve(ctx context.Context, id string, approval api.Approval) (api.PeerStatus, error) {
-	req := engineapi.ApproveDeviceRequest{ID: id, ExpectedRevision: approval.Revision, ExpectedFingerprint: approval.Fingerprint}
+	req := engineapi.ApproveDeviceRequest{ID: id, PairingScope: approval.PairingScope, ExpectedRevision: approval.Revision, ExpectedFingerprint: approval.Fingerprint}
 	for _, b := range approval.Bindings {
 		req.Bindings = append(req.Bindings, engineapi.BindingRequest{ID: b.ID, ExpectedRevision: b.Revision})
 	}

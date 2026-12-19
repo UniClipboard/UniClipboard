@@ -204,6 +204,10 @@ type BindingRequest struct {
 
 // ApproveDeviceRequest binds approval to the device and every pending path shown.
 type ApproveDeviceRequest struct {
+	// PairingScope explicitly includes LAN for a new built-in peer.
+	// "both" enables both paths, "lan" pauses cross-network sync.
+	// Empty preserves approval of the displayed pending paths only.
+	PairingScope        string
 	ID                  string
 	ExpectedRevision    int64
 	ExpectedFingerprint string

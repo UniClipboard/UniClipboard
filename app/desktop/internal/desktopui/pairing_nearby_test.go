@@ -129,7 +129,7 @@ func TestPairingNearbyModalAndOutcomes(t *testing.T) {
 			delete(d.live.pending, "iphone-nearby")
 			d.nearby.outcome = "deny"
 			d.nearby.outcomePeer = "Mark 的 iPhone"
-			d.nearby.outcomeRoute = "仅局域网直连"
+
 			d.publishView()
 			tt.Advance(350 * time.Millisecond)
 			if !tt.HasText("连接已取消") || !tt.HasText("返回附近设备") {

@@ -1,6 +1,7 @@
 package desktopui
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"regexp"
@@ -1192,7 +1193,7 @@ func (d *viewState) trustedDeviceDetail(k desktopkit.Kit, v *device) {
 			bg, edge := deviceAccentSurface(k)
 
 			ui.Column().Key("inline-approve").Style(style.Padding(16, 18), style.Radius(14), style.Gap(12), style.Background(bg), style.BorderWidth(1.5), style.BorderColor(edge)).Children(func() {
-				if d.lanApproval(k, *pendEntry) {
+				if d.pairingApproval(k, *pendEntry, false) {
 					return
 				}
 				ui.Row().Key("head").Style(style.Gap(8), style.Align(style.Start)).Children(func() {
@@ -1970,17 +1971,24 @@ func (d *viewState) pendingWorkspace(k desktopkit.Kit, selection string) {
 	})
 }
 
+func (p pendingDevice) reviewState() *fingerprintPanelState {
+	if p.review != nil {
+		return p.review
+	}
+	return newFingerprintPanelState()
+}
+
 func (d *viewState) pendingDetail(k desktopkit.Kit, p pendingDevice) {
 	id := p.id
 	busy := d.live.showBusy()
 	_, warnEdge, _ := deviceWarnBannerSurface(k)
 
-	card := deviceSectionCard(k).Style(style.BorderWidth(1), style.BorderColor(warnEdge), style.Gap(14))
+	card := deviceSectionCard(k).Key("pending:"+id).Style(style.BorderWidth(1), style.BorderColor(warnEdge), style.Gap(14))
 
-	fpState := newFingerprintPanelState()
+	fpState := p.reviewState()
 
 	card.Children(func() {
-		if d.lanApproval(k, p) {
+		if d.pairingApproval(k, p, false) {
 			return
 		}
 		// Top row: device identity + chips on left, fingerprint mode switcher on right
@@ -2474,7 +2482,7 @@ func (d *viewState) approvalTask(k desktopkit.Kit, p pendingDevice) {
 	busy := d.live.showBusy()
 	existing := d.isExistingPendingDevice(p.id)
 	ui.Column().Key("live-approval").Style(style.Gap(14)).Children(func() {
-		if d.lanApprovalWith(k, p, true) {
+		if d.pairingApproval(k, p, true) {
 			return
 		}
 		bg, edge := deviceAccentSurface(k)
@@ -2553,20 +2561,13 @@ func deviceCountdown(expiry time.Time) *ui.Signal[int] {
 }
 
 const (
-	lanScopeBoth    = "both"
-	lanScopeLAN     = "lan"
-	lanScopeTailcat = "tailcat"
+	lanScopeBoth = "both"
+	lanScopeLAN  = "lan"
 )
 
 func (d *viewState) lanSelectedScope(reqID string, both bool) string {
-	if !both {
+	if !both || (d.lanScopeReqID == reqID && d.lanScope == lanScopeLAN) {
 		return lanScopeLAN
-	}
-	if d.lanScopeReqID == reqID {
-		switch d.lanScope {
-		case lanScopeLAN, lanScopeTailcat:
-			return d.lanScope
-		}
 	}
 	return lanScopeBoth
 }
@@ -2575,10 +2576,8 @@ func (d *viewState) lanScopeSummary(scope string) string {
 	switch scope {
 	case lanScopeLAN:
 		return d.tr("仅局域网直连")
-	case lanScopeTailcat:
-		return d.tr("仅跨网络同步")
 	default:
-		return d.tr("局域网直连 + 跨网络同步")
+		return d.tr("自动同步")
 	}
 }
 
@@ -2589,8 +2588,6 @@ func (d *viewState) lanApproveLabel(scope string, both bool) string {
 	switch scope {
 	case lanScopeLAN:
 		return d.tr("仅允许局域网直连")
-	case lanScopeTailcat:
-		return d.tr("仅允许跨网络同步")
 	default:
 		return d.tr("确认并连接")
 	}
@@ -2598,14 +2595,14 @@ func (d *viewState) lanApproveLabel(scope string, both bool) string {
 
 func (d *viewState) lanScopeMenu(k desktopkit.Kit, reqID, scope string, busy bool) {
 	k.Menu(desktopkit.MenuProps{
-		Label:   d.tr("更改"),
+		Label:   d.tr("高级设置"),
 		Variant: desktopkit.Link,
 		Size:    desktopkit.SizeSmall,
 		Icon:    desktopkit.IconChevronDown,
 		Items: []desktopkit.MenuEntry{
 			{
 				ID:       lanScopeBoth,
-				Label:    d.tr("局域网直连 + 跨网络同步"),
+				Label:    d.tr("自动同步"),
 				Subtitle: d.tr("同网络高速直连，换网络也能继续同步"),
 				Checked:  scope == lanScopeBoth,
 				Disabled: busy,
@@ -2617,16 +2614,9 @@ func (d *viewState) lanScopeMenu(k desktopkit.Kit, reqID, scope string, busy boo
 				Checked:  scope == lanScopeLAN,
 				Disabled: busy,
 			},
-			{
-				ID:       lanScopeTailcat,
-				Label:    d.tr("仅跨网络同步"),
-				Subtitle: d.tr("不使用局域网直连"),
-				Checked:  scope == lanScopeTailcat,
-				Disabled: busy,
-			},
 		},
 		OnChoose: func(id string) {
-			if id != lanScopeBoth && id != lanScopeLAN && id != lanScopeTailcat {
+			if id != lanScopeBoth && id != lanScopeLAN {
 				return
 			}
 			defer d.publishView()
@@ -2674,7 +2664,7 @@ func (d *viewState) lanApprovalTrustedInline(k desktopkit.Kit, p pendingDevice, 
 		})
 		ui.Row().Key("lan-actions").Style(style.Gap(8), style.Align(style.Center), style.NoShrink(true)).Children(func() {
 			deviceQuietDangerButton(k, d.tr("拒绝"), busy).OnClick(func() {
-				submit(snapshot.LANDecision("reject", false, false), d.tr("已拒绝授权请求"))
+				submit(reviewDecision(snapshot, false, false), d.tr("已拒绝授权请求"))
 			})
 			deviceApproveButton(k, d.tr("允许局域网直连"), busy).OnClick(func() {
 				submit(snapshot.LANDecision("allow", true, false), d.tr("已提交授权选择"))
@@ -2683,9 +2673,9 @@ func (d *viewState) lanApprovalTrustedInline(k desktopkit.Kit, p pendingDevice, 
 	})
 }
 
-func (d *viewState) lanApprovalReview(k desktopkit.Kit, p pendingDevice, snapshot api.PendingPeer, both, busy bool, submit func(api.Approval, string)) {
-	scope := d.lanSelectedScope(snapshot.LANRequestID, both)
-	fpState := newFingerprintPanelState()
+func (d *viewState) pairingReview(k desktopkit.Kit, p pendingDevice, snapshot api.PendingPeer, both, busy bool, submit func(api.Approval, string)) {
+	scope := d.lanSelectedScope(reviewKey(snapshot), both)
+	fpState := p.reviewState()
 
 	ui.Row().Key("lan-head").Style(style.Wrap(true), style.Gap(12), style.Align(style.Center)).Children(func() {
 		ui.Row().Key("left").Style(style.Gap(12), style.Align(style.Center), style.Grow(1), style.MinWidth(200)).Children(func() {
@@ -2723,7 +2713,7 @@ func (d *viewState) lanApprovalReview(k desktopkit.Kit, p pendingDevice, snapsho
 			if both {
 				k.Text(d.tr("同步方式："), footnote)
 				k.Text(d.lanScopeSummary(scope), desktopkit.TextProps{Role: desktopkit.RoleCaption, Emphasized: true})
-				d.lanScopeMenu(k, snapshot.LANRequestID, scope, busy)
+				d.lanScopeMenu(k, reviewKey(snapshot), scope, busy)
 			} else {
 				k.Text(d.tr("允许这台设备在同一局域网内直接同步吗？"), footnote)
 			}
@@ -2733,12 +2723,11 @@ func (d *viewState) lanApprovalReview(k desktopkit.Kit, p pendingDevice, snapsho
 		})
 		ui.Row().Key("lan-actions").Style(style.Gap(8), style.Align(style.Center), style.NoShrink(true)).Children(func() {
 			deviceQuietDangerButton(k, d.tr("拒绝"), busy).OnClick(func() {
-				submit(snapshot.LANDecision("reject", false, false), d.tr("已拒绝授权请求"))
+				submit(reviewDecision(snapshot, false, false), d.tr("已拒绝授权请求"))
 			})
 			deviceApproveButton(k, d.lanApproveLabel(scope, both), busy).OnClick(func() {
-				allowLAN := scope == lanScopeBoth || scope == lanScopeLAN
-				allowTC := both && (scope == lanScopeBoth || scope == lanScopeTailcat)
-				submit(snapshot.LANDecision("allow", allowLAN, allowTC), d.tr("已提交授权选择"))
+				allowTC := both && scope == lanScopeBoth
+				submit(reviewDecision(snapshot, true, allowTC), d.tr("已提交授权选择"))
 			})
 		})
 	})
@@ -2746,41 +2735,42 @@ func (d *viewState) lanApprovalReview(k desktopkit.Kit, p pendingDevice, snapsho
 
 // Capture the displayed request in every callback. A refreshed row must
 // never substitute a newer request or a new binding revision on click.
-func (d *viewState) lanApproval(k desktopkit.Kit, p pendingDevice) bool {
-	return d.lanApprovalWith(k, p, false)
-}
-
-func (d *viewState) lanApprovalWith(k desktopkit.Kit, p pendingDevice, inModal bool) bool {
+func (d *viewState) pairingApproval(k desktopkit.Kit, p pendingDevice, inModal bool) bool {
 	if d.live == nil {
 		return false
 	}
 	snapshot := d.live.pending[p.id]
-	if snapshot.LANRequestID == "" {
+	ticket := snapshot.LANRequestID == "" && !snapshot.Trusted && len(snapshot.Bindings) == 1 && snapshot.HasTailcatPath(engineapi.BindingPending)
+	if snapshot.LANRequestID == "" && !ticket {
 		return false
 	}
 	busy := d.live.showBusy()
 	both := snapshot.HasTailcatPath(engineapi.BindingPending)
 	session := d.nearby.session
 	if inModal && session != nil && p.name == "" {
-		p.name = d.nearby.outcomePeer
-		if p.name == "" {
-			p.name = d.tr("对方设备")
-		}
+		p.name = cmp.Or(d.nearby.outcomePeer, d.tr("对方设备"))
 	}
 	submit := func(a api.Approval, notice string) {
-		if d.live.busy || (inModal && session != d.nearby.session) || d.live.pending[p.id].LANRequestID != snapshot.LANRequestID {
+		if d.live.busy || (inModal && session != d.nearby.session) || reviewKey(d.live.pending[p.id]) != reviewKey(snapshot) {
 			return
 		}
 		defer d.publishView()
+		if ticket {
+			d.approveLiveWithScope(p.id, a.PairingScope != "", a)
+			if inModal && a.PairingScope == "" {
+				d.setDeviceTask("")
+			}
+			return
+		}
 		client := d.live.client
-		route := d.lanScopeSummary(d.lanSelectedScope(snapshot.LANRequestID, both))
+
 		d.mutateWithinOnSuccess(func(ctx context.Context) error {
 			_, err := client.Approve(ctx, p.id, a)
 			return err
 		}, notice, 15*time.Second, func() {
 			if inModal && session != nil {
 				if d.nearby.session == session {
-					d.applyNearbyDecision(p, a, route)
+					d.applyNearbyDecision(p, a)
 				}
 				return
 			}
@@ -2796,9 +2786,37 @@ func (d *viewState) lanApprovalWith(k desktopkit.Kit, p pendingDevice, inModal b
 		return true
 	}
 	if inModal {
-		d.lanApprovalModalReview(k, p, snapshot, both, busy, submit)
+		d.pairingModalReview(k, p, snapshot, both, busy, submit)
 		return true
 	}
-	d.lanApprovalReview(k, p, snapshot, both, busy, submit)
+	d.pairingReview(k, p, snapshot, both, busy, submit)
 	return true
+}
+
+func reviewKey(p api.PendingPeer) string {
+	if p.LANRequestID != "" {
+		return p.LANRequestID
+	}
+	if len(p.Bindings) != 1 {
+		return ""
+	}
+	b := p.Bindings[0]
+	return fmt.Sprintf("%s:%d:%s:%d", p.ID, p.Revision, b.ID, b.Revision)
+}
+
+func reviewDecision(p api.PendingPeer, allow, cross bool) api.Approval {
+	if p.LANRequestID != "" {
+		if !allow {
+			return p.LANDecision("reject", false, false)
+		}
+		return p.LANDecision("allow", true, cross)
+	}
+	if !allow {
+		return api.Approval{}
+	}
+	scope := lanScopeLAN
+	if cross {
+		scope = lanScopeBoth
+	}
+	return api.Approval{PairingScope: scope, Fingerprint: p.Fingerprint, Revision: p.Revision, Bindings: slices.Clone(p.Bindings)}
 }

@@ -68,7 +68,7 @@ func (s *Store) StageLANBinding(bindingID, id string, key []byte, expected int64
 // ApproveLANSelection validates every selected revision, including selections
 // absent from the peer's vote. Only the intersection is written. Pairing is
 // the transcript of this authorization, never an endpoint or a bearer token.
-func (s *Store) ApproveLANSelection(peer Device, selected []Binding, common byte, pairing [32]byte) error {
+func (s *Store) ApproveLANSelection(peer Device, selected []Binding, common byte, pairing [32]byte, proposalID string) error {
 	if common == 0 || common > 3 || pairing == [32]byte{} {
 		return ErrBindingConflict
 	}
@@ -85,13 +85,8 @@ func (s *Store) ApproveLANSelection(peer Device, selected []Binding, common byte
 		return ErrDeviceConflict
 	}
 	now := time.Now().UnixMilli()
-	if d.Trust == TrustRevoked {
-		if len(selected) != 1 || common != 1 || selected[0].InstanceID != LANInstance || selected[0].DeviceID != d.ID || selected[0].Revision != 1 {
-			return ErrDeviceConflict
-		}
-		if _, err = insertBinding(tx, selected[0].ID, d.ID, LANInstance, []byte{}, now); err != nil {
-			return err
-		}
+	if d.Trust == TrustRevoked && common&1 == 0 {
+		return ErrDeviceConflict
 	}
 	var seen byte
 	for _, b := range selected {
@@ -100,18 +95,7 @@ func (s *Store) ApproveLANSelection(peer Device, selected []Binding, common byte
 			return ErrBindingConflict
 		}
 		seen |= bit
-		current, err := loadLANSelection(tx, d.ID, &b)
-		if err != nil {
-			return err
-		}
-		if common&bit == 0 {
-			continue
-		}
-		remote := current.RemoteContext
-		if current.InstanceID == LANInstance {
-			remote = pairing[:]
-		}
-		if _, err := tx.Exec(`UPDATE device_bindings SET state='authorized', remote_context=?, auth_revision=auth_revision+1, revision=revision+1, updated_ms=? WHERE id=?`, remote, now, b.ID); err != nil {
+		if err := approveSelectedBinding(tx, d, b, common, bit, pairing, proposalID, now); err != nil {
 			return err
 		}
 	}
@@ -119,11 +103,46 @@ func (s *Store) ApproveLANSelection(peer Device, selected []Binding, common byte
 		return ErrBindingConflict
 	}
 	if d.Trust == TrustPending || d.Trust == TrustRevoked {
-		if _, err := tx.Exec(`UPDATE devices SET trust='trusted', revision=revision+1,updated_ms=? WHERE id=?`, now, d.ID); err != nil {
+		if _, err := tx.Exec(`UPDATE devices SET trust='trusted', reported_name=?, revision=revision+1,updated_ms=? WHERE id=?`, peer.ReportedName, now, d.ID); err != nil {
 			return err
 		}
 	}
 	return tx.Commit()
+}
+
+func approveSelectedBinding(tx *sql.Tx, d Device, b Binding, common, bit byte, pairing [32]byte, proposalID string, now int64) error {
+	proposed := proposalID != "" && b.ID == proposalID
+	if proposed || (d.Trust == TrustRevoked && b.InstanceID == LANInstance) {
+		if b.Revision != 1 || b.DeviceID != d.ID || (proposed && (bit != 2 || common&1 == 0)) {
+			return ErrBindingConflict
+		}
+		if common&bit == 0 {
+			return nil
+		}
+		if _, err := insertBinding(tx, b.ID, d.ID, b.InstanceID, []byte{}, now); err != nil {
+			return err
+		}
+	}
+	current, err := loadLANSelection(tx, d.ID, &b)
+	if err != nil {
+		return err
+	}
+	if common&bit == 0 {
+		return nil
+	}
+	var remote, endpoint []byte
+	if current.InstanceID == LANInstance {
+		remote = pairing[:]
+	} else if proposed {
+		if len(b.Endpoint) == 0 {
+			return ErrBindingConflict
+		}
+		endpoint = b.Endpoint
+	}
+	if _, err := tx.Exec(`UPDATE device_bindings SET state='authorized', remote_context=COALESCE(?, remote_context), endpoint=COALESCE(?, endpoint), auth_revision=auth_revision+1, revision=revision+1, updated_ms=? WHERE id=?`, remote, endpoint, now, b.ID); err != nil {
+		return err
+	}
+	return nil
 }
 
 func loadLANSelection(tx *sql.Tx, deviceID string, selected *Binding) (Binding, error) {

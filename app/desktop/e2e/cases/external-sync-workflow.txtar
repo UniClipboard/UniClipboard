@@ -56,9 +56,9 @@ ui-enabled button 复制票据
 screenshot external-invitation
 start-pairing-peer
 peer-pair-desktop
-ui-wait text 核对并批准
+ui-wait text 两台设备上的小猫一致吗？
 screenshot external-approval
-ui-click button 接受
+ui-click button 确认并连接
 assert-paired
 ui-absent dialog 添加设备
 ui-wait button 历史

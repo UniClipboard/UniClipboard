@@ -619,7 +619,7 @@ func TestDevicesPendingQueueApprovalAndEmptyState(t *testing.T) {
 	if d.deviceList.Value != pendingQueue || !tt.HasText(request.name) || !tt.HasText("新设备请求加入") {
 		t.Fatalf("pending queue did not show the request: selection=%q", d.deviceList.Value)
 	}
-	if err := tt.Click("接受"); err != nil {
+	if err := tt.Click("确认并连接"); err != nil {
 		t.Fatal(err)
 	}
 	waitFixtureView(t, tt, func() bool { return len(d.pending) == 0 && !d.live.busy })

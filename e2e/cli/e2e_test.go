@@ -472,12 +472,20 @@ func cmdWait(ts *testscript.TestScript, neg bool, args []string) {
 	}
 }
 
+// Identify the failed step without printing command arguments or pairing output.
+func pairOutput(ts *testscript.TestScript, n *node, step string, args ...string) string {
+	out, _, err := n.unic(args...)
+	if err != nil {
+		ts.Fatalf("pair %s %s: %v", n.name, step, err)
+	}
+	return out
+}
+
 func pendingFingerprint(ts *testscript.TestScript, n *node) string {
-	out, _, err := n.unic("device", "list")
-	ts.Check(err)
+	out := pairOutput(ts, n, "pending", "device", "list")
 	fp := regexp.MustCompile(`[0-9A-F]{4}(?: [0-9A-F]{4}){7}`).FindString(out)
 	if fp == "" {
-		ts.Fatalf("no fingerprint in requests: %s", out)
+		ts.Fatalf("pair %s pending: no fingerprint", n.name)
 	}
 	return fp
 }
@@ -496,23 +504,20 @@ func cmdPair(ts *testscript.TestScript, _ bool, args []string) {
 	st := stateOf(ts)
 	a, b := st.node(ts, args[0]), st.node(ts, args[1])
 	idOf := func(n *node) string {
-		o, _, err := n.unic("status")
-		ts.Check(err)
+		o := pairOutput(ts, n, "status", "status")
 		m := regexp.MustCompile(`\(([a-z0-9]{26})\)`).FindStringSubmatch(o)
 		if m == nil {
-			ts.Fatalf("no device id in status:\n%s", o)
+			ts.Fatalf("pair %s status: no device id", n.name)
 		}
 		return m[1]
 	}
 	idA, idB := idOf(a), idOf(b)
 	if stage == "request" || stage == "both" {
-		addr, _, err := a.unic("device", "addr")
-		ts.Check(err)
-		out, _, err := b.unic("device", "add", strings.TrimSpace(addr))
-		ts.Check(err)
+		addr := pairOutput(ts, a, "address", "device", "addr")
+		out := pairOutput(ts, b, "request", "device", "add", strings.TrimSpace(addr))
 		fp := regexp.MustCompile(`(?m)^Fingerprint: ([0-9A-F ]+?)\s{2}`).FindStringSubmatch(out)
 		if fp == nil {
-			ts.Fatalf("no fingerprint in pair output:\n%s", out)
+			ts.Fatalf("pair %s request: no fingerprint", b.name)
 		}
 		waitFor := func(n *node, id string) {
 			deadline := time.Now().Add(30 * time.Second)
@@ -520,13 +525,13 @@ func cmdPair(ts *testscript.TestScript, _ bool, args []string) {
 				o, _, _ := n.unic("device", "list")
 				if strings.Contains(o, id) {
 					if !strings.Contains(o, fp[1]) {
-						ts.Fatalf("fingerprint on %s differs from %q:\n%s", n.name, fp[1], o)
+						ts.Fatalf("pair %s request: fingerprint mismatch", n.name)
 					}
 					return
 				}
 				time.Sleep(250 * time.Millisecond)
 			}
-			ts.Fatalf("%s never saw a request from %s", n.name, id)
+			ts.Fatalf("pair %s request: peer request missing", n.name)
 		}
 		waitFor(a, idB)
 		waitFor(b, idA)
@@ -539,10 +544,8 @@ func cmdPair(ts *testscript.TestScript, _ bool, args []string) {
 		if _, _, err := a.unic("device", "approve", idB, "0000 0000 0000 0000 0000 0000 0000 0000"); err == nil {
 			ts.Fatalf("approval with wrong fingerprint succeeded")
 		}
-		_, _, err := a.unic("device", "approve", idB, fpB)
-		ts.Check(err)
-		_, _, err = b.unic("device", "approve", idA, fpA)
-		ts.Check(err)
+		pairOutput(ts, a, "approve", "device", "approve", idB, fpB)
+		pairOutput(ts, b, "approve", "device", "approve", idA, fpA)
 		if stage == "decide" {
 			return // approvals only: a temporary service may end as soon as its own command does
 		}

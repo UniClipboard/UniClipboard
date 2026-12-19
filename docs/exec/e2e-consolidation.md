@@ -17,6 +17,9 @@ DevLoop plan and handoff. Record one row per claim.
 4. Present the matrix for review. Wait for sample acceptance and an explicit
    migration decision. Keep all existing paths until equivalent coverage is proven.
 
+See the [M0 handoff](#m0-handoff) for the candidate matrix, failed controls
+and caller inventory.
+
 ## Ordered implementation
 
 Start with M0. The sample acceptance gate above controls entry to M1.
@@ -67,3 +70,170 @@ side, and files at 0 B, 1 KiB, 1 MiB, 16 MiB and 100 MiB. Three repetitions
 per cell give 72 transfers. Require a fresh history item and matching export
 digest for each transfer. Keep fixture upload and connection setup outside
 the timed interval. Check the additional M5 behaviors separately.
+
+## M0 handoff
+
+**Open as of 2026-12-19.** The candidate is `0fe4f1bc0794553deccc226f60cabd14d6529def`
+(tree `9626aaac4d48317d235369fefa691609a7f759b4`). **15 of 20** automated
+selectors passed across 21 successful attempts. Five are NOT_RUN.
+Physical case 03 is separate. The Make failure below remains open.
+Sample acceptance and permission to start M1
+are pending. Keep all original callers and selectors.
+
+### Replay and evidence
+
+Start from a clean checkout of the candidate. Follow the
+[sample prerequisites](../../e2e/samples/README.md) and
+[resource procedure](../guidelines/devloop.md#execution-resources).
+Run from the repository root with Python 3.11 or later. Set `sample` to an
+automated selector in the first column. Use fresh state for each attempt.
+
+```sh
+set -eu
+test "$(git rev-parse HEAD)" = 0fe4f1bc0794553deccc226f60cabd14d6529def
+test -z "$(git status --porcelain)"
+python3 -B e2e/samples/run.py "$sample"
+```
+
+For a restricted row, first verify the named lab, grants and locks. Only then
+append `--lab-ready`. For Web, set `UC_WEBSITE` to a clean local checkout of
+`UniClipboard/uc-website` at `a4def237bc718badbb4b46b549d3334e9a204687`.
+Use Bun 1.4.2 and the checked-in Tailcat build `83921d71`. Use synthetic
+content only. Do not run the physical incident through the launcher.
+
+The original suite owns each check below (REUSE). Retain each selector.
+A proposed extraction or replacement in the caller table requires its own
+comparison. Times are launcher seconds in run order, including builds.
+Different hosts and caches prevent a performance comparison. Each passing
+attempt had a clean tree, the same launcher digest, the required child or
+receipt and `scratch_removed=true`. Keep `result.json` and the native records
+together. All 18 entries in the native checksum files matched. Two macOS
+arm64 hosts used Go 1.27.4. Commands ran serially on each host. Web and the
+first archive build overlapped work on the other host. A fresh serial archive
+replay passed after that work ended. The first local reservation was
+unavailable and ran no test.
+No independent Gate 3 or hosted CI run is claimed. The launcher records
+test identity for every row. Keep binary digests where the owner supplies
+them. A Go case name alone cannot identify the temporary executable.
+
+| Sample | Owner and native selector | Endpoint and forbidden outcome | Result and evidence |
+|---|---|---|---|
+| engine | Engine · `TestClipboardEchoE2E/verified-image-write` | Synthetic peers. Four marked variants, including the 3.1 s delayed input, produce four audit blocks with no extra send or history. Changed content is admitted. | PASS 27.544 / 8.839 · parent and child |
+| pasteboard | Native board · `TestNativeImageEchoE2E` | Private named macOS board. Four marked writes preserve history. Five independent writes must be observed within 8 s each. | PASS 7.420 · native readback, no system board claim |
+| cli | CLI · `TestCLI/content-formats` | E1 alpha → beta directory boards. Require both text and HTML bytes within the 40 s board waits. | PASS 39.741 / 28.008 · script manifests |
+| cli | Same script | PNG bytes and image origin survive delivery. Reject transcoding. | PASS both · same child |
+| cli | Same script | The 300000-byte file arrives intact with the expected history type and origin. | PASS both · same child |
+| headless | Headless · `TestProductionMigrationTags` | E1 legacy fixture → service. Tag associations survive retry and restart without cross-tag contamination. Four-minute context. | PASS 43.022 · 10 checks, source unchanged, profiles removed |
+| plugin | Action content · `TestContentProcessE2E` | E1 text, image and files precede `early-close-and-cancel-preserve-process`. Cancellation after admission must preserve PID and audit lineage within the 45 s parent context. | PASS 5.094 · four children and audit receipt |
+| bindings | Mobile bindings · `go -C bindings run ./e2e/local-commit` | E1 writer → reader. Four items reopen with identical PNG and file bytes, no send and no duplicate on retry. | PASS 8.489 · process result |
+| network | Sync path · `TestTailcatReconnectAfterListenerRestart` | Local DERP only. Reject a dial through the 2 s outage. Preserve client identity on redial and listener restart. | PASS 14.625 / 12.822 · exact Go case |
+| relay | Sync path · `TestTailcatSameRelayPeerIsolation` | Two listeners on one relay. A push reaches the first tunnel within 2 s while the second remains open. | PASS 20.304 / 20.342 · exact Go case |
+| trace | Trace cloud · `--local` | E1 production commands → local TLS receiver. Four commands yield three correlated root/child pairs. Reject private canaries. | PASS 64.065 · six decoded spans, service reaped, workspace removed |
+| desktop-view | Desktop · `sidebar-collapse` | Software view. Closing, reopening and reversal preserve geometry. No native window claim. | PASS 42.064 · 12 geometry samples and one 1100 × 720 PNG |
+| desktop-process | Desktop · `audit-management` | E1 private service. Cancel preserves the trace. Confirm clears it. The receipt and retention survive restart. | PASS 56.980 · three scenario checks and cleanup |
+| packaging | Package CI · `package_scope.py` | Temporary Git previews. Exclude irrelevant paths and include all four expected mixed targets. Reject stale reports. | PASS 5.013 · fresh `package-scope.json` |
+| archive | Desktop package · `test_package.py` | Build an unsigned native archive. Verify packaged CLI bytes and reject modified and extra files. No installation. | PASS 44.891 / 42.226 · 20 checks, archive digest and workspace cleanup |
+| release | Release · `PrepareReleaseScriptTests.test_changelog_init_render_validate_and_parse_branch` | Temporary Git fixture. Require exactly one completed changelog lifecycle. No publication. | PASS 1.307 · one selected check |
+| web | Web interop · `TestBrowserInterop/page-to-unic` | Bun modules → CLI over the public network. Require text, identical 64 KiB file and one external history item without device attribution. | PASS twice · 6194 / 7634 ms in direction receipts |
+| web | Web interop · `TestBrowserInterop/unic-to-page` | CLI → Bun modules. Require one matching text item and sender delivery. Link discovery bounded at 60 s. No browser UI claim. | PASS twice · 11467 / 12527 ms, whole runs 29.923 / 30.559 s |
+| desktop-native | Desktop · `desktop-native-processes` | E3 native windows. Require distinct roles, panel copy to a private board, GUI exit, retained history on reopen and continuous recording. | NOT_RUN · no dedicated interactive desktop confirmed |
+| mobile | Expo · `--suite shell --flow search` | E3 demo simulator. Require one result, an empty state and restoration after close, with three screenshots. | NOT_RUN · no dedicated simulator and verified demo build |
+| real | Real sync · `pairwise` | E2 A → B. Require one matching 96-byte text delivery within 60 s across distinct machines. | NOT_RUN 0/2 · no authorized two-host inventory |
+| real | Real sync · `pairwise` | E2 B → A. Reject duplicate delivery or a mismatched export. | NOT_RUN 0/2 · same missing inventory |
+| ios-pair | Real iOS · `hybrid_commit_tail` | E4 dedicated simulators. Require one matching PNG before the authenticated receipt and no Relay transfer requests. | NOT_RUN 0/2 · missing simulator lab and verified paced build |
+| paint | Cross-app · `--pairs ios --paint-formats png` | E4 iOS → Windows. Require one delivery within 45 s, identical export and a single history delta after the 5 s duplicate window. | NOT_RUN 0/2 · no reserved Windows VM and isolated simulator pair |
+| paint | Same selector | Paste through Paint, save the file and compare dimensions and RGBA digest. A history export alone cannot pass. | NOT_RUN 0/2 · same missing pair and fixtures |
+| Physical 03 | [Image echo](../../e2e/image-echo/README.md) · supervised | E5 original iPhone → Windows PC. Browse Quick Panel three times without copying, reopen iOS history and observe at 0, 3, 12, 30 and 60 s. Require one item per device and zero return sends. | NOT_RUN · original pair and supervision unavailable |
+
+### Runner failure evidence
+
+The process probes ran in disposable copies. The launcher was unchanged.
+The synthetic child checks exercise verdict handling. For permission checks,
+omit `--lab-ready` twice per restricted selector. First unset the inputs.
+Then set every required key to a nonempty placeholder in a disposable
+environment with only Git on PATH. Expect no scratch directory, no driver
+and an empty missing-key list on the second run. The first isolated PATH
+also prevented Git from starting (exit 127). Restoring the Git wrapper's
+dependencies for the two read-only Git calls allowed all six checks to run.
+For the separate real worker
+checks, replay [TestHarnessProcesses](../../e2e/real/README.md#harness-process-acceptance).
+
+| Input | Required result | Observation |
+|---|---|---|
+| Omit the argument | Reject before dispatch | PASS · exit 2, no receipt |
+| CLI child exits 0 with no selected events | Reject an empty selection | PASS · FAIL, exit 1 |
+| CLI child skips `TestCLI/content-formats` and passes its parent | Keep the claim open | PASS · NOT_RUN, exit 2 |
+| A no-op package child leaves an old, structurally valid scope report | Refuse stale evidence | PASS · FAIL, exit 1 |
+| A passing migration child reports `temporary_profiles_removed=false` | Reject failed cleanup | PASS · FAIL, exit 1 |
+| CLI child prints both pass events then exits 23 | Propagate failure | PASS · FAIL, exit 1 |
+| `desktop-native` without lab confirmation | Stop before desktop control or recording | PASS · NOT_RUN twice, exit 2 |
+| `mobile` without lab confirmation | Stop before simulator control | PASS · NOT_RUN twice, exit 2 |
+| `web` without lab confirmation | Stop before network access | PASS · NOT_RUN twice, exit 2 |
+| `real` without lab confirmation | Stop before contacting either host | PASS · NOT_RUN twice, exit 2 |
+| `ios-pair` without lab confirmation | Stop before simulator setup | PASS · NOT_RUN twice, exit 2 |
+| `paint` without lab confirmation | Stop before interacting with either endpoint | PASS · NOT_RUN twice, exit 2 |
+| Successful Real doctor | Remove private output and retain the public receipt | PASS · local process check only |
+| Real doctor with explicit retention | Keep the requested private profiles and snapshot | PASS · local process check only |
+| Real worker reaches its one-second receive timeout | Observe the deadline and reject the receive | PASS · 1002 ms in `TestHarnessProcesses` |
+| End the Real control stream | Release the owned PID, profile and socket | PASS · local process check only |
+| Use two aliases for the same machine | Reject the topology and clean up on failure | PASS · duplicate identity rejected, cleanup checked |
+| Failed Real doctor with explicit retention | Retain the requested failure evidence | PASS · local process check only |
+| Expand a four-node Real plan | List six pairs and twelve directions without execution | PASS · no multi-host transfer claimed |
+| `sync-observability-e2e` | Propagate exit 23 after all three pass lines | **FAIL** · exit 0 |
+| `sync-path-e2e` | Stop on the first failing pipeline | **FAIL** · both children ran, exit 0 |
+| `logs-export-e2e` | Propagate exit 23 after the export pass line | **FAIL** · exit 0 |
+| `service-lifecycle-e2e` | Propagate exit 23 after the lifecycle pass line | **FAIL** · exit 0 |
+| `service-lifecycle-bench` | Propagate exit 23 after the resource pass line | **FAIL** · exit 0 |
+| `web-interop-e2e` in a clean copy | Reach the intended child verdict | **FAIL** · missing `.cache/0022` caused a separate `tee` failure, exit 2 |
+| `web-interop-e2e` with the log directory present | Propagate exit 23 after the interop pass line | **FAIL** · exit 0 |
+| `transfer-e2e` | Propagate exit 23 after the parent pass line | **FAIL** · exit 0 |
+
+The [Make recipes](../../Makefile) check output with `rg` after a pipeline.
+The shell returns the status of `tee`. A preceding successful test line can
+therefore hide a later nonzero Go exit. For each recipe the fixture returned
+0 for builds and printed the pass lines matched by its `rg` commands before
+exiting 23 from `go test`. No live Web transfer was used for these controls.
+
+Reproduce the hidden Go exit offline from the candidate root. Use a new
+directory, the original Makefile and a disposable command on PATH. This
+example selects only the transfer recipe. A zero Make exit reproduces the bug.
+
+```sh
+(
+  set -eu
+  probe=$(mktemp -d)
+  trap 'rm -rf "$probe"' EXIT
+  cp Makefile "$probe/"
+  cd "$probe"
+  printf '%s\n' '#!/bin/sh' 'echo "--- PASS: TestCLI (0.01s)"' 'exit 23' > go
+  chmod 700 go
+  PATH="$PWD:$PATH" make transfer-e2e
+)
+```
+
+### Caller inventory and comparison decisions
+
+Counts describe the pinned catalogs. Reference hits include selectors, trigger
+filters and replay instructions. Only an executed selector supplies evidence.
+The sample launcher has 14 isolated and six restricted choices. No selector
+was switched. All replacement comparisons are pending.
+
+| Owner and original selection | Callers and boundaries | Decision for the migration |
+|---|---|---|
+| [CLI](../../e2e/cli/CASES.md) · 52 testscript selectors | `UNIC_E2E=1` and `TestCLI/<stem>`. The Make transfer target selects three stems. [PR checks](../../.github/workflows/pr-checks.yml) select a separate plugin test. [Lifecycle benchmarks](../../tools/bench/internal/servicebench/service.go) call `TestServiceLifecycleResources`. | Retain testscript. Align selection and reporting in M6. Keep explicit opt-ins, private profiles and child checks. |
+| [Desktop](../../app/desktop/e2e/CASES.md) · 109 selectors | 44 view, 31 process and 34 native. [Runner](../../app/desktop/e2e/run.py) has 11 smoke defaults. Make forwards suite, include list, case, shard and guest inputs. PR smoke, [nightly shards](../../.github/workflows/desktop-e2e-nightly.yml) and [native acceptance](../../.github/workflows/native-desktop-acceptance.yml) select different sets. | Extract repeated operations in M6. Retain mode, guest eligibility, recording, input and timing obligations. |
+| [Mobile](../../e2e/mobile/README.md) · [Expo](../../app/expo/e2e/run.mjs) | Seven suite names including the composite `native`. Only `shell`, `search` and `selection` are direct shell flows. [Expo CI](../../.github/workflows/check-expo.yml) checks flows, native suites, Android shell and local bindings. The package scripts select v1. | Retain setup order and native verification. Count the 40 Expo and eight cross-app flow modules separately from business scenarios. Keep [image intake](../../app/expo/e2e/README.md#original-image-clipboard-intake) with its platform controllers. |
+| [Conflict](../../app/expo/e2e/conflict/run.py) · E2E-01–03 | Three selectable cases. E2E-02 can report PARTIAL. The controller leaves installed fixtures on the disposable device. | Extract shared flow, version and pairing operations in M2. Preserve the partial verdict and retention policy. |
+| [Transfer UX](../../app/expo/e2e/transfer-ux/run.py) · TX-01–09 | Nine selectable cases. Both this controller and Conflict dynamically import the cross-app controller. Both also define process helpers and ticket handling. | Extract virtual-device checks and shared operations in M2. Retain fingerprint comparison, approval, checkpoint order and retry observations. |
+| [Cross-app](../../e2e/mobile-to-desktop/README.md) · `--pairs`, `--paint-formats`, `--safari-formats`, `lan-paste` | One controller plus the two importers above. Baseline delivery has four mobile → Windows cases. Seven Paint formats, Safari paste and supervised physical LAN have separate consumer checks. | Combine identical single and batch assertions only after the original app endpoints pass. Keep format-specific checks and physical controls. |
+| [Real](../../e2e/real/README.md) · ten sync scenario names and five iOS cases | Make `real-e2e` and `real-e2e-doctor`, direct plan/run, [iOS driver](../../e2e/ios-sync-latency/README.md), [sync.local and sync.devices](../../tools/bench/internal/servicebench/sync.go). The local benchmark cannot establish distinct hosts. | Retain Real. Reuse eligible lab fixtures in M3. Preserve machine and binary identity, timing and cleanup. |
+| [Twohost](../../e2e/twohost/README.md) · `run.py`, `html.py`, `finish.py`, `summarize.py` | Historical production, HTML, recovery and report commands. No direct Twohost workflow or benchmark invocation found. | Replace execution only after M5. NOT_RUN for the 72 transfers and supplemental behaviors. Preserve historical readers and receipts. |
+| Engine, native board, plugin and network | The full Go package sweep includes ungated cases. The macOS board and opt-in sync path have platform or environment requirements. Make `sync-path-e2e` also selects passive paths. | Retain native Go frameworks and explicit fixtures. |
+| Headless, trace and Web | `headless-e2e` and [CLI CI](../../.github/workflows/build-cli.yml) use the headless suite. PR checks opt into migration separately. `traces-e2e` also runs CLI tracing. `web-interop-e2e` requires a website checkout. | Retain each process boundary. Repair Make failure propagation before relying on these wrappers. |
+| Bindings, packaging and release | Expo CI runs the binding program. [Package CI](../../.github/workflows/package-acceptance.yml) calls both package scripts. [Release checks](../../.github/workflows/release-checks.yml) run the wider release module. | Retain each owner and its existing CI selectors. |
+
+Desktop reported 25.006 s for the view case inside 41.930 s of suite time,
+and 41.208 s for the process case inside 56.854 s. The remaining time includes
+setup and cleanup. Other launchers do not consistently separate those phases.
+No passing attempt reported a cleanup error. Unobserved cleanup and missing
+lab runs remain open. These small samples do not estimate intermittency.

@@ -19,12 +19,13 @@ board-apply-gate beta hold
 u alpha send --to all -f $WORK/source/tree --json
 stdout '"outcome":"success"'
 board-apply-gate beta wait
+! exists beta/board/files
 board-set beta text newer.txt
 board-apply-gate beta release
 board-wait beta text newer.txt
 board-wait alpha text newer.txt
 ! tree-wait beta source/tree
-received-dismiss-all beta
+received-dismiss-all beta deferred-directory
 ! directory-staging beta
 
 -- directory.txt --

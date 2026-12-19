@@ -50,7 +50,9 @@ final class ShareViewController: UIViewController {
 
   private func stage(_ context: NSExtensionContext, hostBundleID: String) async throws {
     let fs = FileManager.default
-    guard let group = fs.containerURL(forSecurityApplicationGroupIdentifier: "group.\(hostBundleID).incoming-share")
+    let groupID = hostBundleID == "app.uniclipboard.UniClipboard.dev"
+      ? "group.\(hostBundleID)" : "group.\(hostBundleID).incoming-share"
+    guard let group = fs.containerURL(forSecurityApplicationGroupIdentifier: groupID)
     else {
       throw CocoaError(.fileNoSuchFile)
     }

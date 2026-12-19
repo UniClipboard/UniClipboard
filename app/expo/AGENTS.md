@@ -8,6 +8,13 @@
 - 验证 UI 或交互变更时，查阅[移动端 E2E 指南](e2e/README.md#builds-and-suites)。选择演示运行时或原生运行时，在同一次测试中验证行为并采集截图或录像。
 - 准备提交含移动端 UI 或交互变更的 PR 时，查阅 [PR 视觉证据规则](../../.agents/rules/pre-pr-ui-evidence.md)。创建 PR 前在本地模拟器采集截图或录像，并使用 `gh pr create --attach` / `gh pr edit --attach` 附带在 **PR 描述**中供人工 Gate 4 视觉验收。
 
+## iOS development installs
+
+Use `app.uniclipboard.UniClipboard.dev` for every development build on a
+physical iPhone or iPad and on Simulator. Follow the [signing checks](../ios/README.md#development-builds).
+Keep multicast enabled. Never substitute the production app or drop an entitlement
+to make signing succeed.
+
 ## 开发规则
 
 - Android 和 iOS 共用一个 Expo 应用。将生成的原生工程放在 `app/expo/` 下。保留同级的 `app/ios` 和 `app/android` 目录作为平台指南。

@@ -1,4 +1,4 @@
-import { androidExitRecord, androidFixtureAccess, driverSession, failureDeviceStatus } from "../../../e2e/mobile/device.mjs";
+import { androidExitRecord, androidFixtureAccess, driverSession, failureDeviceStatus, shell } from "../../../e2e/mobile/device.mjs";
 import { readBuildSource, sourceIdentity } from "../../../e2e/mobile/source.mjs";
 import { execFile, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -45,7 +45,7 @@ if (
   );
 // The mobile engine appends the worker slot to the configured session name.
 const driver = join(dirname(flowRunner), "node_modules/.bin/agent-device");
-const appId = "app.uniclipboard.shell";
+const appId = shell[options.platform];
 const suite = options.suite ?? "shell";
 const shellFlows = ["shell", "search", "selection"];
 if (!["shell", "account", "transfer-demo", "live", "migration", "v1", "native"].includes(suite)) throw new Error("Unknown E2E suite");
@@ -338,7 +338,7 @@ try {
         const container = await command("xcrun", ["simctl", "get_app_container", options.device, appId, "data"], "ios-sb-container");
         const groupContainer = await command(
           "xcrun",
-          ["simctl", "get_app_container", options.device, appId, `group.${appId}.incoming-share`],
+          ["simctl", "get_app_container", options.device, appId, `group.${appId}`],
           "ios-sb-group-container",
         ).catch(() => container);
         const sbTarget = join(groupContainer, "Library/Application Support/unic-v2");
@@ -450,7 +450,7 @@ try {
         if (options.platform === "ios" && name === "live-setup") {
           const groupContainer = await command(
             "xcrun",
-            ["simctl", "get_app_container", options.device, appId, `group.${appId}.incoming-share`],
+            ["simctl", "get_app_container", options.device, appId, `group.${appId}`],
             "ios-live-group-container",
           ).catch(() => "");
           if (groupContainer) {

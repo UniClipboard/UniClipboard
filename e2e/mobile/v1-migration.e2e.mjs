@@ -5,11 +5,12 @@ import path from 'node:path';
 import { afterAll, afterEach, beforeAll, test } from '@e2e-dev/mobile';
 import { expect, secrets } from 'e2e';
 import clipboardFixture from '../../app/expo/e2e/flows/ios-clipboard-fixture.mjs';
-import { androidFixtureAccess, shell as BUNDLE_ID } from './device.mjs';
+import { androidFixtureAccess, shell } from './device.mjs';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
 const TMP_BASE = process.platform === 'darwin' ? '/private/tmp' : os.tmpdir();
 const { E2E_PLATFORM: platform, E2E_DEVICE: deviceId } = process.env;
+const BUNDLE_ID = shell[platform];
 const android = platform === 'android';
 let workspace;
 let fixtureBin;

@@ -5,6 +5,29 @@ The mobile UI is shared with the other mobile platform in
 Do not create a separate native application here. Expo generates its native
 project under `app/expo/ios`.
 
+## Development builds
+
+Use the default Expo test variant for development on devices and Simulator.
+The Xcode Release configuration also uses this development identity when
+`UNIC_MOBILE_VARIANT=test`. Regenerate the iOS project and install Pods after
+changing variants or updating an older checkout.
+
+1. Build the [native Expo app](../expo/README.md) with
+   `UNIC_MOBILE_RELEASE_PLATFORM=ios` and `EXPO_PUBLIC_UNIC_RUNTIME=native`.
+2. Check the built app's `CFBundleIdentifier` against
+   `app.uniclipboard.UniClipboard.dev`. The three extensions append
+   `.Share`, `.Keyboard` and `.LiveActivity`.
+3. On a physical device, verify the app signature and embedded profile both
+   include `com.apple.developer.networking.multicast`. Verify the app, Share
+   and Keyboard all have `group.app.uniclipboard.UniClipboard.dev`.
+   Stop if the signing team cannot provision these capabilities.
+4. Install and launch the development bundle by identifier. For nearby
+   discovery, open Add Device on both devices and compare each local label
+   with the other device's list. Local Network permission alone cannot
+   authorize raw multicast.
+
+## Production builds
+
 In-process Go Engine integration (`UnicCore.xcframework`, packaged as a shared
 dynamic framework) lives in the Expo Local Module `app/expo/modules/unic-engine/ios`,
 following the [Engine contract](../../docs/contracts/engine-contract.md) and

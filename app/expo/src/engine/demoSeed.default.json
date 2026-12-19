@@ -624,7 +624,7 @@
     "sound_enabled": true,
     "haptic_enabled": true,
     "auto_sync_enabled": true,
-    "extension_bundle_id": "app.uniclipboard.shell.Keyboard"
+    "extension_bundle_id": "app.uniclipboard.UniClipboard.dev.Keyboard"
   },
   "shortcuts": {
     "default_target_device_id": "demo-device-mac"

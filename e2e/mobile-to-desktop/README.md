@@ -71,7 +71,7 @@ during the test. Use a new output directory under the macOS home directory.
 
 Build the [iOS Simulator release shell](../../app/expo/e2e/README.md#builds-and-suites)
 from the candidate source with `EXPO_PUBLIC_UNIC_RUNTIME=native` and a clean
-Metro cache. The demo shell has the same bundle identifier but cannot pair
+Metro cache. Both iOS builds use `app.uniclipboard.UniClipboard.dev`. The demo shell cannot pair
 with Windows. Prepare the mobile runner as above. From the
 repository root, build the existing clipboard fixture and run the case with
 the same VM, bridge and simulator variables as the baseline suite.

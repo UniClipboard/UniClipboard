@@ -501,6 +501,12 @@ boot recovery and after opening History and pressing Home. The acceptance
 procedure records the unchanged foreground-service identity and samples
 resident PSS separately from proportional swap.
 
+The development app, Share and Keyboard use the same [variant-specific
+App Group](../contracts/device-contract.md#mobile-nearby-pairing) on iOS devices
+and Simulator. The host resolves the Engine profile, incoming shares and
+keyboard snapshots from that container. The production legacy import group
+is separate from the active production profile.
+
 Without Full Access, the iOS Keyboard Extension reads text and links from the
 local App Group snapshot and inserts them through the active text input.
 Full Access enables image clipboard actions, changes to pins, and live sync.

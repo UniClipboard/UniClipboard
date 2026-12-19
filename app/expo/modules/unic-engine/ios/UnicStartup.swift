@@ -160,8 +160,10 @@ func mobileAppGroupDataDirectory(_ group: URL) -> URL {
 
 func mobileSharedAppGroupContainerURL() -> URL? {
   guard let bundleID = Bundle.main.bundleIdentifier, !bundleID.isEmpty else { return nil }
+  let groupID = bundleID == "app.uniclipboard.UniClipboard.dev"
+    ? "group.\(bundleID)" : "group.\(bundleID).incoming-share"
   return FileManager.default.containerURL(
-    forSecurityApplicationGroupIdentifier: "group.\(bundleID).incoming-share"
+    forSecurityApplicationGroupIdentifier: groupID
   )
 }
 

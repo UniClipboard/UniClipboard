@@ -126,7 +126,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = app.uniclipboard.shell.smoothnessbench;
+				PRODUCT_BUNDLE_IDENTIFIER = app.uniclipboard.UniClipboard.dev.smoothnessbench;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";

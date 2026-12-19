@@ -24,7 +24,7 @@ import zlib
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 FLOW_RUNNER = ROOT / "e2e/mobile/run-flow.mjs"
-APP_ID = "app.uniclipboard.shell"
+APP_ID = "app.uniclipboard.UniClipboard.dev"
 SIMCTL = ["xcrun", "simctl"]
 CASES = {
     "p2p_healthy": (False, 0, "0s"),

@@ -31,7 +31,8 @@ simulator runs only with the same virtual device configuration.
 The harness optionally installs the exact artifact supplied with `--app`
 and records its SHA-256. Omit `--app` to measure an existing installation.
 The harness checks the artifact ID before installation. The flow runner
-receives `APP_ID=app.uniclipboard.shell` in its environment. It drives the installed
+receives `APP_ID=app.uniclipboard.UniClipboard.dev` on iOS and
+`APP_ID=app.uniclipboard.shell` on Android. It drives the installed
 app. Flashlight inherits the same environment and `ANDROID_SERIAL` from
 `--device`. Set `FLASHLIGHT_BIN` only to override the executable on `PATH`.
 
@@ -93,7 +94,7 @@ node e2e/perf/run-ios-xcuitest.mjs \
   --iterations 3
 ```
 
-The runner builds `e2e/perf/ios-xcuitest/SmoothnessBench.xcodeproj`, drives the already-installed Release app (`app.uniclipboard.shell`), exports `xcresulttool get test-results metrics` (including Apple's native `Hitch Time Ratio (ms/s)` on physical devices), and writes `receipt.json` + `summary.md`.
+The runner builds `e2e/perf/ios-xcuitest/SmoothnessBench.xcodeproj`, drives the already-installed Release app (`app.uniclipboard.UniClipboard.dev`), exports `xcresulttool get test-results metrics` (including Apple's native `Hitch Time Ratio (ms/s)` on physical devices), and writes `receipt.json` + `summary.md`.
 
 ### iOS (`xcrun xctrace` with Animation Hitches)
 

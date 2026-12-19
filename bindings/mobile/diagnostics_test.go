@@ -67,7 +67,7 @@ func TestDiagnosticArchiveAndLogLevelOverride(t *testing.T) {
 	}
 
 	// Export diagnostic ZIP archive with sanitized app metadata.
-	metaJSON := `{"app_version":"2.0.0","app_build":"42","bundle_id":"app.uniclipboard.shell","platform":"ios","os_version":"18.4"}`
+	metaJSON := `{"app_version":"2.0.0","app_build":"42","bundle_id":"app.uniclipboard.UniClipboard.dev","platform":"ios","os_version":"18.4"}`
 	archiveRaw, err := m.ExportDiagnosticArchive(metaJSON)
 	if err != nil {
 		t.Fatalf("ExportDiagnosticArchive: %v", err)

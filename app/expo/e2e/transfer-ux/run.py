@@ -2,7 +2,7 @@
 """End-to-end iOS Transfer UX & Send/Receive Feedback acceptance runner (TX-01..TX-09).
 
 Pairs an isolated local desktop daemon (`unicd` + `unic`) with a booted iOS
-Simulator running the isolated `app.uniclipboard.shell` Release app and
+Simulator running the isolated `app.uniclipboard.UniClipboard.dev` Release app and
 `ClipboardFixture.app`, then drives mobile E2E flows for every scenario in the
 redesigned iOS transfer UX specification.
 """
@@ -27,7 +27,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
 EXPO_E2E = HERE.parent
 BASELINE = ROOT / "e2e/mobile-to-desktop"
-APP = "app.uniclipboard.shell"
+APP = "app.uniclipboard.UniClipboard.dev"
 FIXTURE = "app.uniclipboard.e2e.clipboard"
 DEVICE_NAME = "Unic Transfer UX Desktop"
 

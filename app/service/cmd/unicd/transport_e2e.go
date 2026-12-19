@@ -134,7 +134,8 @@ func (c *faultConn) Write(p []byte) (n int, err error) {
 	}
 	if len(p) > 4 && int(binary.BigEndian.Uint32(p[:4])) == len(p)-4 {
 		var header struct {
-			T string `json:"t"`
+			T      string `json:"t"`
+			Framed bool   `json:"framed"`
 		}
 		if json.Unmarshal(p[4:], &header) == nil {
 			switch header.T {
@@ -148,6 +149,10 @@ func (c *faultConn) Write(p []byte) (n int, err error) {
 				c.failAfter = c.t.partial
 				c.t.partial = 0
 				c.t.mu.Unlock()
+				// The fault budget counts body bytes, excluding the first chunk length.
+				if c.failAfter > 0 && header.Framed {
+					c.failAfter += wire.ClipFrameHeaderSize
+				}
 			}
 		}
 	}

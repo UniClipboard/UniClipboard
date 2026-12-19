@@ -30,6 +30,7 @@ its existing suite before changing that suite.
 | Multiple production services | E2, macOS, Linux, Windows | [Real sync](real/README.md), private lab selectors below |
 | Cross-app delivery and actual paste | E4, simulated mobile endpoints and Windows VM or supervised physical Mac and Android | [Cross-app runner](mobile-to-desktop/README.md), directions below |
 | Foreground history image, receipt and latency | E4, two iOS simulators | [iOS latency](ios-sync-latency/README.md), `--suite ios-sync-latency` with [private lab template](real/lab.ios.example.toml) |
+| Partial clip delivery | E1, two services with a local TCP fault and private OTLP collectors. Require 17 failed payload bytes in each direction and no remote application. | [Sync faults](cli/sync_observability_e2e_test.go), `make sync-observability-e2e` |
 | Passive routes, same-listener redial, listener restart and relay isolation | Check fixture and opt-in environment in source | [Passive and cloud](syncpath/syncpath_test.go), [reconnect](syncpath/reconnect_test.go) |
 | Content provider, audit target, failure and descriptor registration | E1, process and stream boundaries | `go test -count=1 ./e2e/actioncontent ./e2e/rpcstreams`, [actions](actioncontent/), [streams](rpcstreams/) |
 | Browser interoperability | Requires website checkout, Bun and public transfer permission. Verify saved bytes and external history in a private profile | [Browser case](webinterop/webinterop_test.go), `make web-interop-e2e` |

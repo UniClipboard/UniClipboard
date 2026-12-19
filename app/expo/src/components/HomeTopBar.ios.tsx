@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, TextInput, StyleSheet, Pressable, Keyboard } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { Check, Ellipsis, Plus, Search, X, XCircle } from 'lucide-react-native';
+import { Check, Ellipsis, Search, X, XCircle } from 'lucide-react-native';
 import {
   Menu,
   Button as SwiftUIButton,
@@ -23,10 +23,10 @@ import type {
 } from './HomeTopBar.types';
 
 export function DefaultTopBar({
+  onSearch,
   onSelectMode,
   historyLayout,
   onHistoryLayoutChange,
-  addActions,
   receiveResults,
   theme,
 }: DefaultTopBarProps) {
@@ -35,46 +35,15 @@ export function DefaultTopBar({
   return (
     <View pointerEvents="box-none" style={s.defaultRow}>
       <GlassContainer shape="capsule" interactive style={s.actionPill}>
-        {addActions ? (
-          <Host style={s.pillButton}>
-            <Menu
-              testID="home-add-menu"
-              label={
-                <View style={s.pillButton} accessibilityLabel={t('a11y.addContent')}>
-                  <Plus size={22} color={iconColor} />
-                </View>
-              }
-            >
-              <SwiftUIButton
-                systemImage="camera"
-                label={t('fab.takePhoto')}
-                onPress={addActions.onTakePhoto}
-              />
-              <SwiftUIButton
-                systemImage="photo.on.rectangle"
-                label={t('fab.pickImage')}
-                onPress={addActions.onPickImage}
-              />
-              <SwiftUIButton
-                systemImage="doc"
-                label={t('fab.pickFile')}
-                onPress={addActions.onPickFile}
-              />
-              <SwiftUIButton
-                systemImage="doc.on.clipboard"
-                label={t('fab.uploadClipboard')}
-                onPress={addActions.onUploadClipboard}
-              />
-              <Section>
-                <SwiftUIButton
-                  systemImage="arrow.triangle.2.circlepath"
-                  label={t('fab.syncNow')}
-                  onPress={addActions.onSync}
-                />
-              </Section>
-            </Menu>
-          </Host>
-        ) : null}
+        <Pressable
+          testID="history-search-open"
+          onPress={onSearch}
+          accessibilityRole="button"
+          accessibilityLabel={t('action.search', { ns: 'common' })}
+          style={({ pressed }) => [s.pillButton, pressed && s.pillPressed]}
+        >
+          <Search size={20} color={iconColor} strokeWidth={2.1} />
+        </Pressable>
         <Host style={s.pillButton}>
           <Menu
             testID="home-menu"
@@ -287,6 +256,7 @@ const s = StyleSheet.create({
   defaultRow: { height: 44, flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center' },
   actionPill: { height: 44, paddingHorizontal: 2, flexDirection: 'row', alignItems: 'center' },
   pillButton: { width: 44, height: 44, justifyContent: 'center', alignItems: 'center' },
+  pillPressed: { opacity: 0.55 },
   moreBadgeDot: {
     position: 'absolute',
     top: 9,

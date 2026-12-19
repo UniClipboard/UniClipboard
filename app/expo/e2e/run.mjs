@@ -24,7 +24,7 @@ import { clipboardFailureCode, seedIOSClipboard } from "./flows/ios-clipboard-fi
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const flowRunner = resolve(root, "../../e2e/mobile/run-flow.mjs");
 const args = process.argv.slice(2);
-const shellFlows = ["shell", "search", "selection"];
+const shellFlows = ["shell", "search", "selection", "developer-transport"];
 const nativeSuites = ["live", "v1", "migration"];
 const suiteNames = ["shell", "account", "transfer-demo", ...nativeSuites, "native"];
 if (args.length === 1 && args[0] === "--list") {
@@ -33,7 +33,7 @@ if (args.length === 1 && args[0] === "--list") {
 }
 if (args.includes("--help")) {
   console.log(
-    "node e2e/run.mjs --platform ios|android --device SIMULATOR_ID --app /absolute/path/to/App.app|app.apk [--suite shell|account|transfer-demo|live|migration|v1|native] [--flow shell|search|selection] [--record-video] [--build-source FILE] [--output NEW_DIR]",
+    `node e2e/run.mjs --platform ios|android --device SIMULATOR_ID --app /absolute/path/to/App.app|app.apk [--suite ${suiteNames.join("|")}] [--flow ${shellFlows.join("|")}] [--record-video] [--build-source FILE] [--output NEW_DIR]`,
   );
   process.exit(0);
 }
@@ -57,7 +57,7 @@ const suite = options.suite ?? "shell";
 if (!suiteNames.includes(suite)) throw new Error("Unknown E2E suite");
 if (suite === "transfer-demo" && options.platform !== "ios") throw new Error("Transfer demo requires iOS");
 if (options.flow !== undefined && (suite !== "shell" || !shellFlows.includes(options.flow))) {
-  throw new Error("Select shell, search or selection with --suite shell");
+  throw new Error(`Select one of ${shellFlows.join(", ")} with --suite shell`);
 }
 if (options["record-video"] && !["shell", "account", "transfer-demo"].includes(suite)) {
   throw new Error("Select the shell, account or transfer-demo suite for continuous recording");

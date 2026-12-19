@@ -135,6 +135,7 @@ Use the controller for multi-step suites. Individual modules include setup and f
 
 [account-deletion-disclosure](../app/expo/e2e/flows/account-deletion-disclosure.mjs),
 [android-pairing-sheet-keyboard](../app/expo/e2e/flows/android-pairing-sheet-keyboard.mjs),
+[developer-transport](../app/expo/e2e/flows/developer-transport.mjs) (stable smoothness row, last channel and reset),
 [ios-clipboard-fixture](../app/expo/e2e/flows/ios-clipboard-fixture.mjs),
 [search](../app/expo/e2e/flows/search.mjs),
 [selection](../app/expo/e2e/flows/selection.mjs),

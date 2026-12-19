@@ -402,11 +402,18 @@ namespaces through `index.ts`.
 
 Clipboard, Devices, and Settings align their root titles within each platform.
 On iOS, the root header places the large title on the leading edge and page
-actions on the trailing edge of the same row. Related actions share a Liquid
-Glass group. Each grouped button has a 44-by-44-point touch target. Long titles
-can wrap within the leading area. See Apple's guidance on
+actions on the trailing edge of the same row (Search and More on Clipboard).
+Related actions share a Liquid Glass group, and each grouped button has a
+44-by-44-point touch target. Long titles can wrap within the leading area. See
+Apple's guidance on
 [toolbars](https://developer.apple.com/design/human-interface-guidelines/toolbars)
 and [buttons](https://developer.apple.com/design/human-interface-guidelines/buttons).
+Bottom navigation on iOS uses an icon-only Liquid Glass floating capsule paired
+with a detached trailing `+` circle (62pt expanded, collapsing symmetrically to
+48pt circles on downward scroll and expanding on upward scroll, tap of the
+minimized active-tab circle, tab switch, or return from sub-pages). Tapping `+`
+rotates it into a close button, tucks the tab capsule and Home floating dock,
+and expands a staggered stack of Liquid Glass action pills.
 Android uses the tab navigator header. Clipboard search and selection use
 their own controls. Tab changes use a brief fade and respect the platform's
 Reduce Motion preference. On phones, opening the add menu hides the floating
@@ -603,6 +610,15 @@ The mobile binding reports the stored Relay setting separately from the
 effective setting. The Engine uses the stored setting to distinguish profile
 withdrawal from a temporary credential hold. See the
 [clipboard pipeline](pipeline.md#current-behavior).
+
+In Developer Options, the transport section subscribes to the policy fields,
+settings availability and relay enablement. Switches show pending edits locally.
+The active route reflects confirmed settings. The settings queue applies each
+edit to the latest revision. A failed edit rolls back without disabling unrelated
+switches or refreshing the smoothness monitor. On iOS, the route reserves space
+for the localized three-channel summary so wrapping does not move the switches.
+On Android, the summary uses at least two lines of supporting text below the
+title. See the [outbound policy](../contracts/engine-contract.md#developer-outbound-transport-policy).
 
 The existing mobile Send To sheet selects paired devices for explicit file
 sends. The Engine selects LAN Direct for an eligible file batch over the

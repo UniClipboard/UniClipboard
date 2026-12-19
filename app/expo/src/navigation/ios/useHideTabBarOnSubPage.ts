@@ -1,15 +1,21 @@
-import { useLayoutEffect } from 'react';
-import { useNavigation } from '@react-navigation/native';
+import { useEffect, useLayoutEffect } from 'react';
+import type { MainTabParamList } from '@/navigation/AppNavigator.types';
+import { useIosFloatingBar } from './iosFloatingBarContext';
 
 /**
- * iOS 标签页内的 SwiftUI NavigationStack 推入二级页面时隐藏底部原生标签栏,回到根页再显示。
- * 标签栏只属于各标签的根页,二级页面全屏展示自己的内容。
+ * iOS 标签页内的 SwiftUI NavigationStack 推入二级页面时隐藏底部悬浮导航栏，回到根页再显示。
+ * 悬浮导航栏只属于各标签的根页，二级页面全屏展示自己的内容。
  */
-export function useHideTabBarOnSubPage(path: readonly string[]) {
-  const navigation = useNavigation();
+export function useHideTabBarOnSubPage(
+  path: readonly string[],
+  tab: keyof MainTabParamList
+) {
+  const floatingBar = useIosFloatingBar();
   const onSubPage = path.length > 0;
 
   useLayoutEffect(() => {
-    navigation.setOptions({ tabBarStyle: { display: onSubPage ? 'none' : 'flex' } });
-  }, [navigation, onSubPage]);
+    floatingBar?.setSubPageHidden(tab, onSubPage);
+  }, [floatingBar, tab, onSubPage]);
+
+  useEffect(() => () => floatingBar?.setSubPageHidden(tab, false), [floatingBar, tab]);
 }

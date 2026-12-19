@@ -356,7 +356,7 @@ def main():
             item = until("new remote history", lambda: next((v for v in history(node) if v["id"] not in old and v["origin"] == "remote_device" and v["total_bytes"] == size), None), timeout)
             got = node.exported_hashes(item["id"])
             assert len(got) == 1 and got[0]["size"] == size and got[0]["sha256"] == digest, "received content hash mismatch"
-            return item
+            return {**item, "export_sha256": got[0]["sha256"]}
         # Bidirectional text plus retry/conflict and receive-side processor.
         path = work / "mail.txt"
         path.write_bytes("P1 双机 alpha@example.test\n".encode())
@@ -433,6 +433,8 @@ def main():
                     sent_ms = sender_timing["started_ms"] - (offset if sender is win else 0)
                     received_ms = receipt["received_at_ms"] - (offset if receiver is win else 0)
                     manifest["samples"].append({"direction": direction, "type": kind, "bytes": len(data),
+                                                "nominal_size": size, "history_id": received_item["id"],
+                                                "export_sha256": received_item["export_sha256"],
                                                 "round": index + 1, "submit_ms": round(commit_ms, 2),
                                                 "verified_ms": round(elapsed, 2),
                                                 "receipt_estimate_ms": round(received_ms - sent_ms, 2),

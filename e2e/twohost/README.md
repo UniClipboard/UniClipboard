@@ -52,3 +52,22 @@ This supplement provides HTML pipeline evidence. It does not establish a product
 If the workspace changes during a run, keep its failed manifest and preserve the exact measured binaries. Use a separate checkout whose production-source hashes match that manifest. `finish.py` can resume only the lifecycle/privacy closure after a complete 72-sample matrix; it verifies source and binary hashes before starting the same isolated profiles. Its final manifest records the prior failure and the recovery. It does not turn unverified transfers into successful samples. A fresh full run is the normal reproduction path.
 
 A macOS service rebuilt in a different checkout may not match the original complete binary hash. The HTML supplement can reuse the exact measured programs through `--binaries DIR`; it rejects a different artifact. Retain that private program directory while running the supplement.
+
+### Transfer matrix comparison
+
+Keep both commands and use the same candidate and product binaries on
+both hosts. Use three rounds here and the dedicated
+[Real workload](../real/lab.twohost.example.toml) on those hosts. After
+both runs, use Python 3.11 or later to compare private evidence.
+
+```sh
+python3 -B e2e/twohost/compare.py TWOHOST/manifest.json REAL/public/manifest.json > comparison.json
+```
+
+Each result pairs submit-through-export intervals. Both exclude setup and
+fixture upload. Compare each export with its own input because the two
+fixture generators use different seeds. Older manifests without a nominal
+size, a fresh history ID or an export digest cannot certify this comparison.
+An absent input returns 2. Failed or incomplete evidence returns 1.
+Keep historical replay, HTML representation order, restart, host cleanup
+and benchmark callers under separate review even if all 72 rows pass.

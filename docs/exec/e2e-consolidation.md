@@ -878,3 +878,6 @@ The inventory above describes the original callers.
 | M4.4 · Transfer UX | RETAIN all nine case owners and their file preparation requirements. | Listing reads the same case tuple. Device replay NOT_RUN. |
 | M4.4 · Mobile UI | COMBINE suite selection and receipt tracking. Keep setup, permissions, history, partial repair and restart with their prerequisites. | Read-only discovery passed. Android fixture cleanup failure now fails execution. Native verification NOT_RUN. |
 | M4.4 · Image intake | REUSE the thirteen Android input names. Reject missing, repeated or incomplete selections. | Keep the negative MIME check with its required setup. Device replay NOT_RUN. |
+| M5 · Real | REUSE pairwise execution with the dedicated two-node workload. | The read-only plan returned 72 measurements across two directions and twelve cells. The local production process harness passed. Physical replay NOT_RUN. |
+| M5 · Twohost | RETAIN the production CLI runner and record history IDs, nominal sizes and export digests. Compare private manifests with the Real receipts. | Missing input and unrelated doctor reports cannot certify transfers. Two-host hashes, delivery timing and cleanup NOT_RUN. |
+| M5 · Callers | RETAIN both benchmark paths, CI, HTML, restart and historical replay. | No equivalent two-host run exists for removal. Platform comparison NOT_RUN. |

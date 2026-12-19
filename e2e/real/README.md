@@ -196,3 +196,11 @@ Directory outcomes include complete tree inventories, combined submit/verificati
 `preparation_and_admission_ms` measures CLI start to the send operation's creation on the same host. It includes CLI startup, source import, preparation and processors. `send_operation_ms` measures the production send operation's creation to terminal update. It includes queue/transport/peer acknowledgement and does not prove receiver export. `verified_ms` remains the independent complete export/hash check. These values do not substitute for exact internal scan spans or pure wire throughput.
 
 For a focused real-host revocation/resource reproduction, select `scenarios = ["directory-revoke"]` with `directory_bytes = [0]`. The catalog still creates its own 16 MiB active-transfer fixture in each direction. It requires observed receiver bytes, rejects partial publication, checks the same resource deadline, removes the other half of the test trust relationship, performs fresh mutual approval and verifies new content. It does not execute the performance matrix. Failure messages include the node and sanitized resource counters/descriptors. They contain no raw private paths.
+
+### Twohost comparison
+
+Run the read-only plan with `go run ./e2e/real plan --suite sync --lab e2e/real/lab.twohost.example.toml`.
+It selects two directions, 12 payload cells and three rounds. Use a private
+copy with the original macOS and Windows roles for an authorized run.
+The [matrix comparison](../twohost/README.md#transfer-matrix-comparison)
+excludes HTML, restart and replay.

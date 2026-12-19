@@ -2,7 +2,6 @@
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import time
@@ -113,14 +112,10 @@ def mobile(out, platform="ios", selector="shell/search"):
     args = ["--suite", suite]
     if flow:
         args.extend(["--flow", flow])
-    log = invoke("node", "app/expo/e2e/run.mjs", "--platform", platform,
-                 "--device", os.environ[platform.upper() + "_DEVICE"],
-                 "--app", os.environ[platform.upper() + "_APP"], *args)
-    path = Path(log.splitlines()[-1].removeprefix("passed: "))
-    require(path.parent.parent == Path("e2e/results") and path.name == "receipt.json",
-            "missing mobile receipt")
-    source = ROOT / "app/expo" / path
-    report = read(source)
+    invoke("node", "app/expo/e2e/run.mjs", "--platform", platform,
+           "--device", os.environ[platform.upper() + "_DEVICE"],
+           "--app", os.environ[platform.upper() + "_APP"], "--output", out / "mobile", *args)
+    report = read(out / "mobile/receipt.json")
     require(report["status"] == "passed" and report["suite"] == suite
             and report["platform"] == platform and report["selected"]
             and report["completed"] == report["selected"]
@@ -130,7 +125,6 @@ def mobile(out, platform="ios", selector="shell/search"):
         require(report["completed"] == [flow] and any(
             s["name"] == flow and s.get("exitCode") == 0 for s in report["stages"]),
             "missing selected Flow")
-    shutil.copytree(source.parent, out / "mobile")
     return {"passed": report["completed"], "receipt": "mobile/receipt.json"}
 
 

@@ -99,7 +99,7 @@ Keep this row NOT_RUN if the original pair or approval is unavailable.
 Each invocation creates a fresh directory under `DEVLOOP_RESOURCE_OUT` or
 `.cache/e2e-samples`. Inspect the printed `result.json`, the exact case,
 candidate SHA, dirty flag, runner digest, observations, scratch cleanup and
-the native report where available. Mobile copies its suite evidence to the run directory.
+the native report where available. Mobile writes native receipts directly to the private attempt directory, including failed attempts.
 Preserve native screenshots, checksums and private resource receipts separately.
 A dirty result needs the exact patch. Replay from a clean commit for sign-off.
 

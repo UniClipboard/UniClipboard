@@ -33,14 +33,14 @@ if (args.length === 1 && args[0] === "--list") {
 }
 if (args.includes("--help")) {
   console.log(
-    "node e2e/run.mjs --platform ios|android --device SIMULATOR_ID --app /absolute/path/to/App.app|app.apk [--suite shell|account|transfer-demo|live|migration|v1|native] [--flow shell|search|selection] [--record-video] [--build-source FILE]",
+    "node e2e/run.mjs --platform ios|android --device SIMULATOR_ID --app /absolute/path/to/App.app|app.apk [--suite shell|account|transfer-demo|live|migration|v1|native] [--flow shell|search|selection] [--record-video] [--build-source FILE] [--output NEW_DIR]",
   );
   process.exit(0);
 }
 const { values: options } = parseArgs({ args, options: {
   platform: { type: "string" }, device: { type: "string" }, app: { type: "string" },
   suite: { type: "string" }, flow: { type: "string" }, "build-source": { type: "string" },
-  "record-video": { type: "boolean" },
+  "record-video": { type: "boolean" }, output: { type: "string" },
 }});
 if (
   !["ios", "android"].includes(options.platform) ||
@@ -63,12 +63,12 @@ if (options["record-video"] && !["shell", "account", "transfer-demo"].includes(s
   throw new Error("Select the shell, account or transfer-demo suite for continuous recording");
 }
 const suites = suite === "native" ? nativeSuites : [suite];
-const output = join(
+const output = options.output ? resolve(options.output) : join(
   root,
   "e2e/results",
   `${new Date().toISOString().replaceAll(/[:.]/g, "-")}-${options.platform}-${process.pid}`,
 );
-mkdirSync(output, { recursive: true, mode: 0o700 });
+mkdirSync(output, { recursive: !options.output, mode: 0o700 });
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "unic-mobile-")));
 const receipt = {
   kind: "native-ui-e2e",
@@ -558,7 +558,15 @@ try {
   if (receipt.deviceSha256) receipt.deviceStatus = failureDeviceStatus(options.platform, options.device, previousExit);
   process.exitCode = 1;
 } finally {
-  rmSync(scratch, { recursive: true, force: true });
+  try {
+    rmSync(scratch, { recursive: true, force: true });
+    receipt.scratchRemoved = true;
+  } catch {
+    receipt.scratchRemoved = false;
+    receipt.status = "failed";
+    receipt.error ??= "Mobile scratch cleanup failed";
+    process.exitCode = 1;
+  }
   receipt.finishedAt = new Date().toISOString();
   writeFileSync(
     join(output, "receipt.json"),

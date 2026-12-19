@@ -242,3 +242,8 @@ history image cleanup fails the suite even if the Flow passed.
 Use `--list` on the Conflict, Transfer UX and Android original-image
 controllers to discover their case IDs without accessing a device.
 Conflict E2E-02 has partial coverage. E2E-04 remains unavailable.
+
+Use `--output NEW_DIR` to write the suite receipt and native artifacts
+directly under a private attempt. Its parent must already exist. Both
+successful and failed runs retain their evidence. Omit the flag for the
+default timestamped directory.

@@ -158,6 +158,10 @@ jobs:
             ${{ runner.temp }}/comparison.json
           retention-days: 14
           if-no-files-found: error
+      - name: Check Desktop E2E catalogue
+        id: catalog
+        if: steps.classify.outputs.desktop_e2e == 'true'
+        run: python3 -B app/desktop/e2e/run.py catalog --check
 
   repository_docs:
     if: github.event_name == 'pull_request' || github.event_name == 'merge_group'

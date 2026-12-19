@@ -706,6 +706,8 @@ PR detection verifies the checked-out commit and both parents against the event.
 
 During comparison, only the base classifier schedules PR jobs. The proposed fallback and case union do not affect scheduling yet. The detection job retains the base outputs alongside the candidate plan in the `pr-checks-plan-<attempt>` artifact. When the Go job runs on a PR, a second invocation requests Desktop scope on the same checkout. This selection includes the recorder package. Its page consistency test reads the view and demo source files directly. If the first selection was already Desktop, this does not establish broader coverage. Explicitly compare the plan, actual jobs, both smoke manifests and the package and test verdicts with a root run before enabling reductions.
 
+When the planner selects Desktop smoke, detection also runs `python3 -B app/desktop/e2e/run.py catalog --check`. This checks the generated case table even when the diff selects no Go race tests.
+
 The planner checks fixture inputs independently. The Go settings tests read the macOS SettingsSchema resources. Headless acceptance uses Text Tools and the mirror fallback fixtures. Desktop smoke uses the Loopback plugin. These fixtures alone do not select memory checks. The local DERP server affects both headless acceptance and service memory. Source capture feeds both memory workloads.
 
 The workflow also supports GitHub's `merge_group` event. When a branch ruleset requires a queue, the PR workflow runs the SQLite schema check for Go changes. The merge group runs the affected integration tests and reuses the docs-site, Linux metadata, and release tooling checks. The repository has no active merge queue rules.

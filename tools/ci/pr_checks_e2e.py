@@ -51,7 +51,7 @@ def exercise(repo, results):
     put("docs/architecture/link.md", "regular")
     desktop = Path("app/desktop")
     shutil.copytree(ROOT / desktop / "e2e/cases", repo / desktop / "e2e/cases")
-    for path in ("e2e/run.py", "e2e/acceptance_test.go", "internal/desktopui/acceptance_test.go",
+    for path in ("e2e/run.py", "e2e/CASES.md", "e2e/acceptance_test.go", "internal/desktopui/acceptance_test.go",
                  "internal/quickpanel/acceptance_test.go", "cmd/unic-desktop/acceptance_test.go",
                  "boardui/e2e/acceptance_test.go", "internal/desktopkit/acceptance_test.go"):
         put(str(desktop / path), (ROOT / desktop / path).read_bytes())
@@ -180,6 +180,14 @@ def exercise(repo, results):
     case = (repo / CASE).read_text() + "\n"
     check("removed-registered", preview({CASE: None}), None)
     check("extra", preview({CASE: case}), "desktop_e2e desktop_idle_memory", extra="sheet-motion")
+    # A stale purpose still selects the correct case. Smoke alone cannot detect the stale table.
+    catalog = next(s["run"] for s in jobs["changes"]["steps"] if s.get("id") == "catalog")
+    subprocess.run(["bash", "-ec", catalog], cwd=repo, timeout=10, check=True)
+    check("stale-catalog", preview({CASE: case.replace("# Purpose:", "# Purpose: Changed", 1), PAGE: "edit"}),
+          "desktop_e2e desktop_idle_memory", extra="sheet-motion")
+    stale = subprocess.run(["bash", "-ec", catalog], cwd=repo, text=True, capture_output=True, timeout=10)
+    if not stale.returncode or "CASES.md is stale" not in stale.stderr:
+        raise AssertionError("missed stale Desktop catalogue")
     check("divergent", preview({CASE: case}, replace={VIEW: "edit"}), FULL, extra="sheet-motion")
     event = preview({VIEW: "edit", PAGE: "edit", CASE: case})
     check("desktop-page", event, direct, extra="sheet-motion")

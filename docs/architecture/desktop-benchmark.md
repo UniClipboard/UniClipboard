@@ -283,9 +283,10 @@ treated as active because the probe retains the latest completed paint.
 The receipt records the peak during startup and the peak during later paints.
 The launch, role, window, build, and runtime diagnostics appear in the JSON receipt.
 PR checks select this workload for Desktop runtime and harness inputs,
-benchmark tools, the benchmark launcher and source capture, including on
-merge-group candidates. A change confined to the Loopback plugin selects
-Desktop smoke without selecting this workload. Either memory selection
+including the file clipboard in `internal/testboard`, benchmark tools, the
+benchmark launcher and source capture. The same rules apply to a merge
+group. Changes to Loopback or the sources used to build the CLI command
+or `tools/i18ncheck` select smoke without this workload. Either memory selection
 also schedules the Helper check. CI uploads the receipt and runtime samples
 on failure as well as success.
 

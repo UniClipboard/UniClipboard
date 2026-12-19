@@ -22,10 +22,16 @@ on:
       - 'e2e/**'
       - '!e2e/packaging/**'
       - '!e2e/release/**'
+      # Root Go inputs also live outside the runtime directories above.
+      - '**/*.go'
+      - '!bindings/**'
+      - '!tools/enginecheck/**'
+      - 'app/mac/Sources/SettingsSchema/Resources/**'
+      - 'docs/contracts/**/*.json'
+      - 'tools/uipreview/plan.mjs'
       - 'tools/docscheck/**'
       - 'bench'
       - 'tools/bench/**'
-      - 'tools/package/*.go'
       - 'tools/release/update-sign/**'
       - 'tools/ci/**'
       - '.github/workflows/pr-checks.yml'
@@ -332,6 +338,8 @@ jobs:
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Verify production binaries without a display
         run: env -u DISPLAY -u WAYLAND_DISPLAY make headless-e2e
+      - name: Test the Text Tools module used by headless acceptance
+        run: GOWORK=off go -C plugins/examples/texttools test -mod=readonly -race -count=1 ./...
       - name: Verify SQLite profile upgrades and offline Relay delivery
         run: make relay-upgrade-e2e
       - name: Verify plugin install fallback after a mirror download interruption

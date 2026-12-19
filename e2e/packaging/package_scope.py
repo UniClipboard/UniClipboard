@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/ci"))
-from pr_changes import load_yaml  # noqa: E402
+from pr_changes import load_yaml, matches_github_paths, workflow_on  # noqa: E402
 
 WORKFLOW = ".github/workflows/package-acceptance.yml"
 DISPATCH = ".github/workflows/dispatch-package-releases.yml"
@@ -21,7 +21,8 @@ ALL = {"darwin", "windows", "linux"}
 
 
 def main():
-    jobs = load_yaml(ROOT / WORKFLOW)["jobs"]
+    workflow = load_yaml(ROOT / WORKFLOW)
+    jobs = workflow["jobs"]
     script = next(step["run"] for step in jobs["changes"]["steps"] if step.get("id") == "classify")
     results = {}
     with TemporaryDirectory() as tmp:
@@ -88,6 +89,10 @@ def main():
                 raise AssertionError((name, targets, wanted))
             results[name] = targets
 
+        legacy = "e2e/release/legacy_desktop_offer_test.py"
+        if not matches_github_paths(workflow_on(workflow)["pull_request"]["paths"], [legacy]):
+            raise AssertionError(f"packaging workflow excludes its own test {legacy}")
+        check("legacy-offer", [legacy], ALL)
         check("3267", [DISPATCH, "docs/architecture/releases.md"], set())
         check("mixed", [DISPATCH, WINDOWS, LINUX], {"windows", "linux"})
         check("rename", [WINDOWS, MAC], {"windows", "darwin"}, CHANGED_FILES="1")

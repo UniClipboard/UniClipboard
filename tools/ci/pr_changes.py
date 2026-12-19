@@ -101,15 +101,26 @@ DESKTOP_E2E_DIRS = (
     "app/service/",
 )
 
-DESKTOP_E2E_EXCLUDED_PATHS = (
+# Smoke builds these tools without their Go tests. Neither tool runs in
+# the idle process or the UI race binary.
+DESKTOP_SMOKE_TOOLS = (
     "app/service/cmd/unic/",
-    "internal/mobilemigration/",
+    "tools/i18ncheck/",
+)
+
+# Relay settings and the pairing QR tests import these packages directly.
+DESKTOP_UI_TRANSPORT = (
     "internal/relayclient/",
     "internal/relaycrypto/",
-    "internal/relayserver/",
     "internal/rendezvous/",
+)
+
+DESKTOP_RUNTIME_EXCLUDED_PATHS = (
+    *DESKTOP_SMOKE_TOOLS,
+    *DESKTOP_UI_TRANSPORT,
+    "internal/mobilemigration/",
+    "internal/relayserver/",
     "internal/tcnet/",
-    "internal/testboard/",
     "internal/webtransfer/",
     "internal/wire/",
 )
@@ -225,8 +236,10 @@ def consumers(paths: list[str], root_go: set[str]) -> dict[str, str]:
                 jobs.add("test")
             if path.startswith(HEADLESS_DIRS) and not path.startswith(HEADLESS_EXCLUDED_INTERNAL):
                 jobs.add("headless")
-            if path.startswith(DESKTOP_E2E_DIRS) and not path.startswith(DESKTOP_E2E_EXCLUDED_PATHS):
+            if path.startswith(DESKTOP_E2E_DIRS) and not path.startswith(DESKTOP_RUNTIME_EXCLUDED_PATHS):
                 jobs.add("desktop_e2e")
+            if path.startswith(DESKTOP_UI_TRANSPORT):
+                ui_input = ui_input or path
             if path.startswith(DESIGNSPEC_PATHS):
                 jobs.add("full_designspec")
             if path == "bench" or path.startswith(("tools/bench/", "e2e/sourcecapture/")):
@@ -248,7 +261,9 @@ def consumers(paths: list[str], root_go: set[str]) -> dict[str, str]:
         # These fixtures affect their process tests without changing UI or memory workloads.
         if path in HEADLESS_CLI_FIXTURES or path.startswith("plugins/examples/texttools/"):
             jobs.add("headless")
-        if path.startswith("plugins/examples/loopback/"):
+        if path.startswith("plugins/examples/loopback/") or (
+            path.startswith(DESKTOP_SMOKE_TOOLS) and not path.endswith("_test.go")
+        ):
             jobs.add("desktop_e2e")
         for name in jobs:
             hits.setdefault(name, path)

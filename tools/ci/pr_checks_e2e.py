@@ -9,7 +9,7 @@ import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 
-from pr_changes import ROOT, load_yaml
+from pr_changes import ROOT, load_yaml, matches_github_paths, workflow_on
 
 WORKFLOW = ROOT / ".github/workflows/pr-checks.yml"
 VIEW = "app/desktop/internal/desktopui/live.go"
@@ -21,7 +21,8 @@ FULL = DESKTOP + " desktop_e2e headless unicd_memory"
 
 
 def exercise(repo, results):
-    jobs = load_yaml(WORKFLOW)["jobs"]
+    workflow = load_yaml(WORKFLOW)
+    jobs = workflow["jobs"]
     detect = next(s["run"] for s in jobs["changes"]["steps"] if s.get("id") == "classify")
     # Only the branch-rules response is synthetic. Never contact GitHub from a fixture.
     detect = 'gh() { printf "%s\\n" "$RULES"; }\n' + detect
@@ -139,12 +140,24 @@ def exercise(repo, results):
         ("e2e/sourcecapture/source.go", "lint test unicd_memory desktop_idle_memory"),
         ("plugins/examples/texttools/spec.toml", "lint test headless"),
         ("plugins/examples/texttools/cmd/texttools/main.go", "lint test headless"),
+        ("plugins/examples/texttools/texttools_test.go", "lint test headless"),
         ("plugins/examples/loopback/settings.schema.json", "lint test desktop_e2e"),
         ("plugins/examples/loopback/cmd/plugin/main.go", "lint test desktop_e2e"),
         ("app/mac/Sources/SettingsSchema/Resources/validation-cases.json", "test"),
         ("app/mac/Sources/SettingsSchema/Resources/settings-demo.schema.json", "test"),
         ("app/mac/Sources/SettingsSchema/View.swift", ""),
         ("tools/uipreview/plan.mjs", "lint test"),
+        ("tools/uipreview/cmd/recorder/contract_test.go", "lint test"),
+        ("e2e/packaging/legacy-alpha-install.go", "lint test"),
+        ("docs/contracts/vectors/identity-v1.json", FULL),
+        ("docs/contracts/protocol/plugin-rpc-v1.vectors.json", FULL),
+        ("tools/i18ncheck/main.go", "lint test desktop_e2e"),
+        ("app/service/cmd/unic/cli.go", "lint test headless unicd_memory desktop_e2e"),
+        ("app/service/cmd/unic/history_test.go", "lint test headless unicd_memory"),
+        ("internal/testboard/dir.go", FULL),
+        ("internal/relayclient/client.go", "lint test headless unicd_memory desktop_ui"),
+        ("internal/relaycrypto/crypto.go", "lint test headless unicd_memory desktop_ui"),
+        ("internal/rendezvous/rendezvous.go", "lint test headless unicd_memory desktop_ui"),
         ("tools/bench/internal/report/assets/dashboard.css", "lint test unicd_memory desktop_idle_memory"),
         ("cmd/unic-relay/main.go", "lint test"),
         ("bindings/code.go", ""),
@@ -152,6 +165,9 @@ def exercise(repo, results):
         (".github/workflows/desktop-designspec.yml", "full_designspec"),
     ):
         check(path, preview({path: "edit"}), expected)
+        if expected and not matches_github_paths(workflow_on(workflow)["push"]["paths"], [path]):
+            raise AssertionError(f"main push cannot reach detection for {path}")
+    check("push-recorder", preview({"tools/uipreview/plan.mjs": "edit"}), "lint test", EVENT_NAME="push")
     planner = "tools/ci/pr_changes.py"
     check("planner", preview({planner: (ROOT / planner).read_text() + "\n"}), FULL)
     root = DESKTOP + " desktop_e2e"

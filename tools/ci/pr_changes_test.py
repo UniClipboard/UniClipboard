@@ -113,10 +113,10 @@ class PrChangesClassifierTests(unittest.TestCase):
             {"lint": True, "test": True, "headless": True, "desktop_e2e": True},
         )
 
-    def test_cli_command_skips_desktop_but_core_runs_all_jobs(self):
+    def test_cli_and_core_run_desktop_smoke(self):
         self.assertEqual(
             pr_changes.classify_paths(["app/service/cmd/unic/cli.go"]),
-            {"lint": True, "test": True, "headless": True, "desktop_e2e": False},
+            {"lint": True, "test": True, "headless": True, "desktop_e2e": True},
         )
         self.assertEqual(
             pr_changes.classify_paths(["engine/options.go"]),

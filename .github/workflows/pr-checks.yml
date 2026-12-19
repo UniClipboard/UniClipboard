@@ -246,15 +246,18 @@ jobs:
             module="$(go list -m -f '{{.Path}}')"
             test -n "$module"
             go list -race -f '{{.ImportPath}} {{.Incomplete}}{{range .Imports}} {{.}}{{end}}{{range .TestImports}} {{.}}{{end}}{{range .XTestImports}} {{.}}{{end}}' ./... > "$RUNNER_TEMP/imports"
-            scope=$(awk -v desktop="$module/app/desktop" -v list="$list" '
+            # TestPreviewPagesStayInSync reads Desktop sources without importing them.
+            scope=$(awk -v desktop="$module/app/desktop" -v recorder="$module/tools/uipreview/cmd/recorder" -v list="$list" '
               function inside(p) { return p == desktop || index(p, desktop "/") == 1 }
               $2 != "false" { bad = 1 }
+              inside($1) && $1 != desktop "/internal/desktopui" { haveDesktop = 1 }
+              $1 == recorder { haveRecorder = 1 }
               !inside($1) { for (i = 3; i <= NF; i++) if (inside($i)) outside = 1 }
               { packages[NR] = $1 }
               END {
-                if (bad || !NR) exit 1
+                if (bad || !haveDesktop || !haveRecorder) exit 1
                 for (i = 1; i <= NR; i++)
-                  if ((outside || inside(packages[i])) && packages[i] != desktop "/internal/desktopui")
+                  if ((outside || inside(packages[i]) || packages[i] == recorder) && packages[i] != desktop "/internal/desktopui")
                     print packages[i] > list
                 print outside ? "root (outside Desktop importer)" : "desktop"
               }

@@ -134,6 +134,10 @@ def exercise(repo, results):
         (".golangci-strict.yml", "lint"),
         ("tools/ci/install-cjk-fonts.sh", "test desktop_ui full_designspec"),
         ("e2e/cli/plugin_install_e2e_test.go", "lint test headless"),
+        ("e2e/cli/e2e_test.go", "lint test headless"),
+        ("e2e/cli/fixture_initialization_test.go", "lint test headless"),
+        ("tools/uipreview/plan.mjs", "lint test"),
+        ("tools/bench/internal/report/assets/dashboard.css", "lint test unicd_memory desktop_idle_memory"),
         ("cmd/unic-relay/main.go", "lint test"),
         ("bindings/code.go", ""),
         ("tools/ci/unknown.sh", FULL),
@@ -211,8 +215,9 @@ def exercise_packages(repo):
     steps = load_yaml(WORKFLOW)["jobs"]["test_core"]["steps"]
     select = next(s["run"] for s in steps if s.get("id") == "packages")
     (repo / "go.mod").write_text("module example.org/checks\n\ngo 1.22\n")
-    desktop = ["app/desktop/view"]
-    root = desktop + ["internal/core"]
+    recorder = "tools/uipreview/cmd/recorder"
+    desktop = ["app/desktop/view", recorder]
+    root = sorted(desktop + ["internal/core"])
     for name in root + ["app/desktop/internal/desktopui"]:
         (repo / name).mkdir(parents=True)
         (repo / name / "app.go").write_text("package demo\n")
@@ -233,6 +238,9 @@ def exercise_packages(repo):
 
     check("desktop", "true", desktop)
     check("root", "false", root)
+    (repo / recorder / "app.go").unlink()
+    check("missing-recorder", "true", None)
+    (repo / recorder / "app.go").write_text("package demo\n")
     for kind, file, package in (("test", "use_test.go", "demo"), ("external", "use_test.go", "demo_test"),
                                 ("ordinary", "use.go", "demo")):
         source = repo / "internal/core" / file

@@ -157,7 +157,11 @@ EXTERNAL_FILES = {
     "tools/ci/merge_group_docs.sh", "tools/ci/unicd_memory_report.py", "tools/ci/validate_release.py",
 }
 CJK_INSTALLER = "tools/ci/install-cjk-fonts.sh"
-PLUGIN_FIXTURE = "e2e/cli/plugin_install_e2e_test.go"
+HEADLESS_CLI_FIXTURES = {
+    "e2e/cli/e2e_test.go",
+    "e2e/cli/fixture_initialization_test.go",
+    "e2e/cli/plugin_install_e2e_test.go",
+}
 
 
 def extra_desktop_e2e_cases(paths: list[str], repo_root: Path = ROOT) -> list[str]:
@@ -210,11 +214,13 @@ def consumers(paths: list[str], root_go: set[str]) -> dict[str, str]:
         elif path == ".github/workflows/desktop-designspec.yml":
             jobs.add("full_designspec")
         else:
-            if is_root_go_module_file(path) or path in root_go:
+            # The recorder reads plan.mjs at test time. The report embeds its dashboard.
+            if (is_root_go_module_file(path) or path in root_go or path == "tools/uipreview/plan.mjs"
+                    or path.startswith("tools/bench/internal/report/assets/")):
                 jobs.update(("test", "lint"))
             if path.startswith(HEADLESS_DIRS) and not path.startswith(HEADLESS_EXCLUDED_INTERNAL):
                 jobs.add("headless")
-            if path == PLUGIN_FIXTURE:
+            if path in HEADLESS_CLI_FIXTURES:
                 jobs.add("headless")
             if path.startswith(DESKTOP_E2E_DIRS) and not path.startswith(DESKTOP_E2E_EXCLUDED_PATHS):
                 jobs.add("desktop_e2e")
@@ -231,7 +237,7 @@ def consumers(paths: list[str], root_go: set[str]) -> dict[str, str]:
             ):
                 jobs.update(ALL_TRUE)
                 jobs.update(("unmatched", "full_designspec"))
-        if "headless" in jobs and path != PLUGIN_FIXTURE:
+        if "headless" in jobs and path not in HEADLESS_CLI_FIXTURES:
             jobs.add("unicd_memory")
         if "desktop_e2e" in jobs:
             jobs.add("desktop_idle_memory")

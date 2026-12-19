@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { Linking } from 'react-native';
 import { isDemoRuntime, unicEngineNative } from '@/engine/nativeModule';
 import { useEngineStore } from '@/engine/store';
 import type { ApprovalScope, EngineDevice, NearbyPairingPeer, NearbyState } from '@/engine/types';
-import { allowNearby } from './nearbyPermission';
+import { allowNearby, requestNearbyPermission } from './nearbyPermission';
 import { approvalDefaultScope, deviceDisplayName, formatCountdown, hasDuplicateNearbyLabels } from './pairingUtils';
 import type { PairingFlowStage } from './usePairingFlow';
 
@@ -11,8 +10,9 @@ type View = {
   stage: PairingFlowStage;
   state?: NearbyState;
   device?: EngineDevice;
+  selectedLabel?: string;
   busy?: boolean;
-  unavailable?: 'denied' | 'failed';
+  unavailable?: 'denied' | 'expired' | 'failed';
 };
 
 export function useNearby(active: boolean) {
@@ -75,7 +75,7 @@ export function useNearby(active: boolean) {
           show({ stage: 'idle', state });
           break;
         case 'connecting':
-          show({ stage: 'connecting', state });
+          show({ stage: 'connecting', state, selectedLabel: current.selectedLabel });
           break;
         case 'review': {
           // Identity proof can finish before the LAN request is published.
@@ -104,7 +104,13 @@ export function useNearby(active: boolean) {
           return close();
         case 'expired':
         case 'closed':
-          show({ stage: 'expired' });
+          // Keep timeout recovery inline inside the Nearby card when idle so users
+          // are not interrupted from choosing another method or closing the sheet.
+          if (current.stage === 'idle') {
+            show({ stage: 'idle', unavailable: 'expired' });
+          } else {
+            show({ stage: 'expired' });
+          }
           return close();
         default:
           show({ stage: 'error' });
@@ -126,7 +132,7 @@ export function useNearby(active: boolean) {
             !state.peers.includes(peer) || state.expires_at_ms <= Date.now()) return;
         clearTimeout(timer);
         pending = true;
-        show({ stage: 'connecting' });
+        show({ stage: 'connecting', selectedLabel: peer.label });
         enqueue(async () => {
           pending = false;
           if (!window) return;
@@ -185,7 +191,9 @@ export function useNearby(active: boolean) {
     nearbyStatus: view.unavailable ?? view.state?.status ?? 'scanning',
     nearbyPeers: view.state?.peers ?? [],
     nearbyCountdown: view.state ? formatCountdown(view.state.expires_at_ms, now) : '',
+    selectedPeerLabel: view.selectedLabel ?? '',
     verifyDevice: view.stage === 'verify' ? view.device ?? null : null,
+    approvedDevice: view.stage === 'connected' ? view.device ?? null : null,
     approvedPeer: view.device ? { id: view.device.id, name: deviceDisplayName(view.device) } : null,
     cancelledPeerName: deviceDisplayName(view.device),
     connectNearbyPeer: (peer: NearbyPairingPeer) => actions.current?.select(peer),
@@ -194,6 +202,12 @@ export function useNearby(active: boolean) {
     refreshNearby: refresh,
     backToNearby: refresh,
     retryEntry: refresh,
-    grantNearbyPermission: () => { void Linking.openSettings().catch(refresh); },
+    grantNearbyPermission: () => {
+      void requestNearbyPermission()
+        .then((granted) => {
+          if (granted) refresh();
+        })
+        .catch(refresh);
+    },
   };
 }

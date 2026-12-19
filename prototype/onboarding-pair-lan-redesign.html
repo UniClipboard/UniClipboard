@@ -1,0 +1,3335 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Unic 移动端配对界面重新设计原型（iOS &amp; Android · 引导页 &amp; 添加设备 Sheet）</title>
+<style>
+  :root {
+    --studio-bg: #0c0e13;
+    --studio-panel: #151821;
+    --studio-panel-2: #1c202c;
+    --studio-border: rgba(255, 255, 255, 0.08);
+    --studio-text: #f3f4f6;
+    --studio-muted: #98a2b3;
+    --studio-accent: #60a5fa;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Roboto", "Noto Sans SC", sans-serif;
+    background: radial-gradient(circle at 20% 0%, #192136 0%, #0c0e13 48%, #090b0f 100%);
+    color: var(--studio-text);
+    min-height: 100vh;
+    padding: 20px 20px 56px;
+    line-height: 1.45;
+  }
+
+  .wrap {
+    max-width: 1320px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+
+  /* ── Top Studio Header & Controls ── */
+  .studio-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+  }
+
+  .studio-title-group {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .studio-kicker {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    width: fit-content;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.4px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(96, 165, 250, 0.14);
+    color: #93c5fd;
+    border: 1px solid rgba(96, 165, 250, 0.25);
+  }
+
+  .studio-kicker .dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #34d399;
+  }
+
+  .studio-header h1 {
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: -0.3px;
+  }
+
+  .studio-header p {
+    font-size: 13px;
+    color: var(--studio-muted);
+    max-width: 720px;
+  }
+
+  /* Primary Surface Switcher */
+  .surface-tabs {
+    display: inline-flex;
+    gap: 4px;
+    padding: 4px;
+    border-radius: 14px;
+    background: var(--studio-panel);
+    border: 1px solid var(--studio-border);
+  }
+
+  .surface-tab {
+    border: none;
+    background: transparent;
+    color: var(--studio-muted);
+    font-size: 13px;
+    font-weight: 600;
+    padding: 8px 16px;
+    border-radius: 10px;
+    cursor: pointer;
+    font-family: inherit;
+    transition: all 0.16s ease;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+  }
+
+  .surface-tab:hover {
+    color: #fff;
+  }
+
+  .surface-tab.active {
+    background: #2563eb;
+    color: #fff;
+    box-shadow: 0 2px 10px rgba(37, 99, 235, 0.38);
+  }
+
+  .control-deck {
+    background: var(--studio-panel);
+    border: 1px solid var(--studio-border);
+    border-radius: 18px;
+    padding: 13px 16px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px 18px;
+  }
+
+  .ctrl-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .ctrl-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--studio-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-right: 2px;
+  }
+
+  .seg-bar {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid var(--studio-border);
+    padding: 3px;
+    border-radius: 11px;
+    flex-wrap: wrap;
+  }
+
+  .seg-btn {
+    border: none;
+    background: transparent;
+    color: var(--studio-muted);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 6px 10px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background 0.16s ease, color 0.16s ease;
+    font-family: inherit;
+    white-space: nowrap;
+  }
+
+  .seg-btn:hover {
+    color: #fff;
+    background: rgba(255, 255, 255, 0.06);
+  }
+
+  .seg-btn.active {
+    background: #2b3346;
+    color: #fff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  }
+
+  .swatch-btn {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    border: 2px solid transparent;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: transform 0.15s ease, border-color 0.15s ease;
+  }
+
+  .swatch-btn.active {
+    border-color: #fff;
+    transform: scale(1.08);
+  }
+
+  .ctrl-divider {
+    width: 1px;
+    height: 22px;
+    background: var(--studio-border);
+  }
+
+  .check-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--studio-muted);
+    cursor: pointer;
+    padding: 5px 10px;
+    border-radius: 9px;
+    border: 1px solid var(--studio-border);
+    background: rgba(255, 255, 255, 0.03);
+    user-select: none;
+  }
+
+  .check-pill input {
+    accent-color: #60a5fa;
+  }
+
+  /* ── Stage: Dual Device Showcase ── */
+  .stage {
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    gap: 36px;
+    flex-wrap: wrap;
+    padding: 6px 0 8px;
+  }
+
+  .device-column {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .device-column.hidden {
+    display: none;
+  }
+
+  .platform-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    color: #e5e7eb;
+    padding: 6px 14px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid var(--studio-border);
+  }
+
+  .platform-tag .sub {
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--studio-muted);
+  }
+
+  /* ── Phone Bezel Frames ── */
+  .phone-bezel {
+    position: relative;
+    padding: 11px;
+    background: linear-gradient(145deg, #2b2e37 0%, #14161c 100%);
+    box-shadow:
+      0 30px 70px rgba(0, 0, 0, 0.6),
+      0 0 0 1px rgba(255, 255, 255, 0.12),
+      inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  }
+
+  .phone-bezel.ios-bezel {
+    border-radius: 54px;
+    width: 412px;
+  }
+
+  .phone-bezel.android-bezel {
+    border-radius: 44px;
+    width: 418px;
+  }
+
+  .phone-screen {
+    position: relative;
+    width: 100%;
+    height: 822px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    transition: background-color 0.25s ease, color 0.25s ease;
+  }
+
+  .ios-bezel .phone-screen {
+    border-radius: 44px;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", sans-serif;
+  }
+
+  .android-bezel .phone-screen {
+    border-radius: 34px;
+    font-family: "Roboto", "Google Sans", "Noto Sans SC", -apple-system, sans-serif;
+  }
+
+  /* ── iOS Tokens (Light / Dark) ── */
+  .ios-screen {
+    --bg: #F2F2F7;
+    --sheet-bg: #F2F2F7;
+    --card: #FFFFFF;
+    --card-sub: rgba(118, 118, 128, 0.07);
+    --text: #000000;
+    --text-2: rgba(60, 60, 67, 0.62);
+    --text-3: rgba(60, 60, 67, 0.36);
+    --sep: rgba(60, 60, 67, 0.14);
+    --accent: #15171C;
+    --on-accent: #FFFFFF;
+    --accent-soft: rgba(118, 118, 128, 0.14);
+    --on-accent-soft: #15171C;
+    --pill-bg: rgba(118, 118, 128, 0.12);
+    --glass-bg: rgba(255, 255, 255, 0.88);
+    --glass-border: rgba(0, 0, 0, 0.07);
+    --glass-shadow: 0 2px 10px rgba(0, 0, 0, 0.07);
+    --green: #34C759;
+    --green-soft: #E6F4EA;
+    --green-text: #1B5E20;
+    --orange: #FF9500;
+    --orange-soft: #FFF4E5;
+    --orange-text: #8C5400;
+    --red: #FF3B30;
+    --red-soft: #FDECEA;
+    --blue: #007AFF;
+    --indigo: #5856D6;
+    --purple: #AF52DE;
+    --tile-neutral: rgba(118, 118, 128, 0.12);
+    background: var(--bg);
+    color: var(--text);
+  }
+
+  .ios-screen.dark {
+    --bg: #000000;
+    --sheet-bg: #1C1C1E;
+    --card: #2C2C2E;
+    --card-sub: rgba(255, 255, 255, 0.05);
+    --text: #FFFFFF;
+    --text-2: rgba(235, 235, 245, 0.62);
+    --text-3: rgba(235, 235, 245, 0.34);
+    --sep: rgba(84, 84, 88, 0.55);
+    --accent: #F4F2EE;
+    --on-accent: #15171C;
+    --accent-soft: rgba(120, 120, 128, 0.32);
+    --on-accent-soft: #FFFFFF;
+    --pill-bg: rgba(120, 120, 128, 0.24);
+    --glass-bg: rgba(44, 44, 46, 0.88);
+    --glass-border: rgba(255, 255, 255, 0.11);
+    --glass-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+    --green: #30D158;
+    --green-soft: #14331D;
+    --green-text: #A5D6A7;
+    --orange: #FF9F0A;
+    --orange-soft: #3B2A0F;
+    --orange-text: #FFD58A;
+    --red: #FF453A;
+    --red-soft: #3E1513;
+    --blue: #0A84FF;
+    --indigo: #5E5CE6;
+    --purple: #BF5AF2;
+    --tile-neutral: rgba(120, 120, 128, 0.28);
+  }
+
+  .ios-screen.dark.onboarding-surface {
+    --card: #1C1C1E;
+  }
+
+  /* ── Android Material 3 Expressive Tokens ── */
+  .android-screen {
+    --bg: #FEF7FF;
+    --surf-low: #F7F2FA;
+    --surf-mid: #F3EDF7;
+    --surf-high: #ECE6F0;
+    --surf-highest: #E6E0E9;
+    --text: #1D1B20;
+    --text-2: #49454F;
+    --text-3: #79747E;
+    --sep: #CAC4D0;
+    --accent: #6750A4;
+    --on-accent: #FFFFFF;
+    --accent-c: #EADDFF;
+    --on-accent-c: #21005D;
+    --green: #146C2E;
+    --green-c: #C4EFC6;
+    --on-green-c: #002107;
+    --warn: #8B5000;
+    --warn-c: #FFDCBE;
+    --on-warn-c: #2C1600;
+    --err: #B3261E;
+    --err-c: #F9DEDC;
+    --on-err-c: #410E0B;
+    background: var(--bg);
+    color: var(--text);
+  }
+
+  .android-screen.dark {
+    --bg: #141218;
+    --surf-low: #1D1B20;
+    --surf-mid: #211F26;
+    --surf-high: #2B2930;
+    --surf-highest: #36343B;
+    --text: #E6E0E9;
+    --text-2: #CAC4D0;
+    --text-3: #938F99;
+    --sep: #49454F;
+    --accent: #D0BCFF;
+    --on-accent: #381E72;
+    --accent-c: #4F378B;
+    --on-accent-c: #EADDFF;
+    --green: #88D98E;
+    --green-c: #00531D;
+    --on-green-c: #C4EFC6;
+    --warn: #FFB870;
+    --warn-c: #693C00;
+    --on-warn-c: #FFDCBE;
+    --err: #F2B8B5;
+    --err-c: #8C1D18;
+    --on-err-c: #F9DEDC;
+  }
+
+  .android-screen[data-seed="blue"] {
+    --bg: #F8F9FF;
+    --surf-low: #F1F4FB;
+    --surf-mid: #EBEFF7;
+    --surf-high: #E5E9F2;
+    --surf-highest: #DFE3EC;
+    --accent: #0061A4;
+    --on-accent: #FFFFFF;
+    --accent-c: #D1E4FF;
+    --on-accent-c: #001D36;
+  }
+  .android-screen.dark[data-seed="blue"] {
+    --bg: #111318;
+    --surf-low: #191C22;
+    --surf-mid: #1D2026;
+    --surf-high: #272B32;
+    --surf-highest: #32363E;
+    --accent: #9ECAFF;
+    --on-accent: #003258;
+    --accent-c: #00497D;
+    --on-accent-c: #D1E4FF;
+  }
+
+  .android-screen[data-seed="green"] {
+    --bg: #F7FBF1;
+    --surf-low: #F1F5EB;
+    --surf-mid: #EBF0E5;
+    --surf-high: #E5EAE0;
+    --surf-highest: #E0E4DA;
+    --accent: #386A20;
+    --on-accent: #FFFFFF;
+    --accent-c: #B8F397;
+    --on-accent-c: #072100;
+  }
+  .android-screen.dark[data-seed="green"] {
+    --bg: #11140F;
+    --surf-low: #191D17;
+    --surf-mid: #1D211B;
+    --surf-high: #272B24;
+    --surf-highest: #32362F;
+    --accent: #9CD67D;
+    --on-accent: #133800;
+    --accent-c: #205107;
+    --on-accent-c: #B8F397;
+  }
+
+  /* ── Status Bars ── */
+  .ios-statusbar {
+    height: 48px;
+    padding: 14px 26px 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 14px;
+    font-weight: 600;
+    position: relative;
+    flex-shrink: 0;
+    z-index: 3;
+  }
+
+  .ios-statusbar.on-dark {
+    color: #fff;
+  }
+
+  .ios-statusbar.on-dark .bat-pill span {
+    color: #000;
+  }
+
+  .ios-island {
+    position: absolute;
+    left: 50%;
+    top: 10px;
+    transform: translateX(-50%);
+    width: 112px;
+    height: 30px;
+    border-radius: 20px;
+    background: #000;
+  }
+
+  .android-statusbar {
+    height: 36px;
+    padding: 8px 22px 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12.5px;
+    font-weight: 600;
+    position: relative;
+    flex-shrink: 0;
+    z-index: 3;
+  }
+
+  .android-camera {
+    position: absolute;
+    left: 50%;
+    top: 10px;
+    transform: translateX(-50%);
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #090a0d;
+    box-shadow: inset 0 0 2px rgba(255,255,255,0.2);
+  }
+
+  .status-icons {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .bat-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 15px;
+    padding: 0 5px;
+    border-radius: 4px;
+    background: currentColor;
+    font-size: 9.5px;
+    font-weight: 700;
+  }
+
+  .bat-pill span {
+    color: var(--bg);
+  }
+
+  /* ── Background Devices Page (visible behind Add Device Sheet) ── */
+  .devices-backdrop-shell {
+    position: relative;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .devices-bg-page {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    padding: 10px 18px 20px;
+    gap: 14px;
+    transition: transform 0.25s ease, border-radius 0.25s ease, opacity 0.25s ease;
+  }
+
+  .ios-screen.sheet-open-bg {
+    background: #000;
+  }
+
+  .ios-screen.sheet-open-bg .devices-bg-card {
+    background: var(--bg);
+    border-radius: 18px 18px 0 0;
+    margin: 4px 16px 0;
+    opacity: 0.62;
+    transform: scale(0.96);
+    transform-origin: top center;
+    overflow: hidden;
+    flex: 1;
+  }
+
+  .devices-bg-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 2px 4px;
+  }
+
+  .devices-bg-title {
+    font-size: 28px;
+    font-weight: 700;
+    letter-spacing: -0.5px;
+  }
+
+  .devices-add-trigger {
+    border: none;
+    border-radius: 999px;
+    height: 36px;
+    padding: 0 14px;
+    font-size: 13.5px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-family: inherit;
+  }
+
+  .ios-screen .devices-add-trigger {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+
+  .android-screen .devices-add-trigger {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+
+  /* ── Native Sheet Shells (Add Device Sheet Mode) ── */
+  .add-sheet-scrim {
+    position: absolute;
+    inset: 0;
+    z-index: 12;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+  }
+
+  .ios-screen .add-sheet-scrim {
+    background: rgba(0, 0, 0, 0.26);
+    padding-top: 16px;
+  }
+
+  .android-screen .add-sheet-scrim {
+    background: rgba(0, 0, 0, 0.42);
+    padding-top: 56px;
+  }
+
+  .ios-add-sheet {
+    height: 100%;
+    background: var(--sheet-bg);
+    border-top-left-radius: 30px;
+    border-top-right-radius: 30px;
+    box-shadow: 0 -10px 36px rgba(0, 0, 0, 0.26);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .android-add-sheet {
+    max-height: 100%;
+    background: var(--surf-low);
+    border-top-left-radius: 28px;
+    border-top-right-radius: 28px;
+    box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.28);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .android-add-sheet .screen-scroll {
+    flex: 0 1 auto;
+    padding-bottom: 14px;
+  }
+
+  .sheet-grabber {
+    width: 36px;
+    height: 4.5px;
+    border-radius: 99px;
+    background: var(--text-3);
+    opacity: 0.45;
+    margin: 9px auto 2px;
+    flex-shrink: 0;
+  }
+
+  .ios-sheet-navbar {
+    height: 50px;
+    padding: 0 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+  }
+
+  .ios-sheet-title {
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: -0.2px;
+    text-align: center;
+    flex: 1;
+  }
+
+  .ios-circle-btn {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    border: 0.5px solid var(--glass-border);
+    background: var(--glass-bg);
+    box-shadow: var(--glass-shadow);
+    color: var(--text);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: transform 0.14s ease;
+  }
+
+  .ios-circle-btn:active {
+    transform: scale(0.92);
+  }
+
+  .m3-sheet-navbar {
+    height: 52px;
+    padding: 0 12px 0 18px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  .m3-sheet-title {
+    font-size: 20px;
+    font-weight: 700;
+    flex: 1;
+    letter-spacing: -0.2px;
+  }
+
+  /* ── Top Navigation Bar (Onboarding) ── */
+  .app-topbar {
+    height: 52px;
+    padding: 0 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+  }
+
+  .topbar-side {
+    width: 68px;
+    display: flex;
+    align-items: center;
+  }
+
+  .topbar-side.right {
+    justify-content: flex-end;
+  }
+
+  .sheet-nav-side {
+    width: 44px;
+    display: flex;
+    align-items: center;
+  }
+
+  .sheet-nav-side.right {
+    justify-content: flex-end;
+  }
+
+  .ios-back-btn {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    border: 1px solid var(--glass-border);
+    background: var(--glass-bg);
+    box-shadow: var(--glass-shadow);
+    color: var(--text);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: transform 0.14s ease, opacity 0.14s ease;
+  }
+
+  .ios-back-btn:active {
+    transform: scale(0.93);
+  }
+
+  .m3-back-btn {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    border: none;
+    background: transparent;
+    color: var(--text);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background 0.15s ease;
+  }
+
+  .m3-back-btn:hover {
+    background: rgba(128, 128, 128, 0.12);
+  }
+
+  .step-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 12px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ios-screen .step-pill {
+    background: var(--pill-bg);
+    color: var(--text-2);
+  }
+
+  .android-screen .step-pill {
+    background: var(--surf-high);
+    color: var(--text-2);
+  }
+
+  .step-pill .sdot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+
+  .skip-btn {
+    border: none;
+    background: transparent;
+    font-size: 15px;
+    font-weight: 600;
+    cursor: pointer;
+    padding: 6px 4px;
+    font-family: inherit;
+    transition: opacity 0.14s ease;
+  }
+
+  .skip-btn:active {
+    opacity: 0.55;
+  }
+
+  .ios-screen .skip-btn {
+    color: var(--text-2);
+  }
+
+  .android-screen .skip-btn {
+    color: var(--accent);
+    font-size: 14px;
+  }
+
+  /* ── Scrollable Body ── */
+  .screen-scroll {
+    flex: 1;
+    overflow-y: auto;
+    padding: 4px 18px 18px;
+    scrollbar-width: none;
+  }
+
+  .screen-scroll::-webkit-scrollbar {
+    display: none;
+  }
+
+  .page-head {
+    padding: 2px 2px 16px;
+  }
+
+  .page-title {
+    font-size: 26px;
+    line-height: 32px;
+    font-weight: 700;
+    letter-spacing: -0.4px;
+  }
+
+  .page-sub {
+    font-size: 14px;
+    line-height: 20px;
+    color: var(--text-2);
+    margin-top: 5px;
+  }
+
+  .sheet-lead-hint {
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--text-2);
+    padding: 0 4px 14px;
+  }
+
+  /* ── Section Headers ── */
+  .sec-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 4px 8px;
+    gap: 8px;
+  }
+
+  .ios-screen .sec-label {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+
+  .android-screen .sec-label {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--accent);
+    letter-spacing: 0.1px;
+  }
+
+  .live-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11.5px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    padding: 2px 8px;
+    border-radius: 999px;
+  }
+
+  .ios-screen .live-chip {
+    background: var(--pill-bg);
+    color: var(--text-2);
+  }
+
+  .android-screen .live-chip {
+    background: var(--surf-high);
+    color: var(--text-2);
+  }
+
+  .live-chip.warn {
+    background: var(--orange-soft, var(--warn-c));
+    color: var(--orange-text, var(--on-warn-c));
+  }
+
+  .pulse-dot {
+    width: 6.5px;
+    height: 6.5px;
+    border-radius: 50%;
+    background: var(--green);
+    position: relative;
+    flex-shrink: 0;
+  }
+
+  .pulse-dot.animate::after {
+    content: "";
+    position: absolute;
+    inset: -3px;
+    border-radius: 50%;
+    background: var(--green);
+    opacity: 0.4;
+    animation: radarPulse 1.8s ease-out infinite;
+  }
+
+  @keyframes radarPulse {
+    0% { transform: scale(0.8); opacity: 0.55; }
+    100% { transform: scale(2.3); opacity: 0; }
+  }
+
+  @keyframes radarRing {
+    0% { transform: scale(0.65); opacity: 0.55; }
+    100% { transform: scale(1.65); opacity: 0; }
+  }
+
+  @keyframes spin {
+    to { transform: rotate(360deg); }
+  }
+
+  /* ── iOS Inset Grouped Cards ── */
+  .ios-card {
+    background: var(--card);
+    border-radius: 20px;
+    border: 0.5px solid var(--sep);
+    overflow: hidden;
+  }
+
+  .ios-nearby-body {
+    padding: 2px 0;
+  }
+
+  .ios-peer-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 14px;
+    position: relative;
+  }
+
+  .ios-peer-row + .ios-peer-row::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 60px;
+    right: 0;
+    height: 0.5px;
+    background: var(--sep);
+  }
+
+  .ios-tile {
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .ios-tile.neutral {
+    background: var(--tile-neutral);
+    color: var(--text);
+  }
+
+  .ios-tile.warn {
+    background: var(--orange);
+    color: #fff;
+  }
+
+  .ios-tile.blue { background: var(--blue); color: #fff; }
+  .ios-tile.indigo { background: var(--indigo); color: #fff; }
+  .ios-tile.green { background: var(--green); color: #fff; }
+  .ios-tile.purple { background: var(--purple); color: #fff; }
+
+  .row-meta {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .row-title {
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 20px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .row-sub {
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+    margin-top: 1px;
+  }
+
+  .row-sub.warn {
+    color: var(--orange, var(--warn));
+    font-weight: 500;
+  }
+
+  .ios-connect-btn {
+    height: 32px;
+    padding: 0 15px;
+    border-radius: 999px;
+    border: none;
+    background: var(--accent);
+    color: var(--on-accent);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: inherit;
+    flex-shrink: 0;
+    transition: opacity 0.14s ease, transform 0.12s ease;
+  }
+
+  .ios-connect-btn:active {
+    transform: scale(0.95);
+  }
+
+  .ios-connect-btn:disabled {
+    opacity: 0.32;
+    cursor: not-allowed;
+  }
+
+  /* iOS Integrated Local Identity Strip */
+  .ios-self-strip {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 11px 14px;
+    background: var(--card-sub);
+    border-top: 0.5px solid var(--sep);
+  }
+
+  .self-digits {
+    font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: 3px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .ios-screen .self-digits {
+    color: var(--text);
+  }
+
+  .android-screen .self-digits {
+    color: var(--accent);
+  }
+
+  .icon-refresh-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    border: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: transform 0.2s ease, opacity 0.15s ease;
+  }
+
+  .ios-screen .icon-refresh-btn {
+    background: var(--pill-bg);
+    color: var(--text-2);
+  }
+
+  .android-screen .icon-refresh-btn {
+    background: var(--surf-highest);
+    color: var(--text-2);
+  }
+
+  .icon-refresh-btn:active {
+    transform: rotate(90deg) scale(0.92);
+  }
+
+  .sec-footnote {
+    font-size: 12px;
+    line-height: 17px;
+    color: var(--text-2);
+    padding: 7px 6px 0;
+  }
+
+  /* ── Nearby Empty / State Views inside Card ── */
+  .nearby-state-box {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    padding: 20px 18px 18px;
+    gap: 7px;
+  }
+
+  .radar-emblem {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    margin-bottom: 2px;
+  }
+
+  .ios-screen .radar-emblem {
+    background: var(--tile-neutral);
+    color: var(--text);
+  }
+
+  .android-screen .radar-emblem {
+    background: var(--accent-c);
+    color: var(--on-accent-c);
+  }
+
+  .radar-emblem.scanning::before,
+  .radar-emblem.scanning::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    border: 1.5px solid currentColor;
+    opacity: 0;
+    animation: radarRing 2.2s ease-out infinite;
+  }
+
+  .radar-emblem.scanning::after {
+    animation-delay: 1.1s;
+  }
+
+  .state-emblem {
+    width: 42px;
+    height: 42px;
+    border-radius: 13px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 2px;
+  }
+
+  .android-screen .state-emblem {
+    border-radius: 21px;
+  }
+
+  .state-title {
+    font-size: 14.5px;
+    font-weight: 600;
+  }
+
+  .state-desc {
+    font-size: 12.5px;
+    line-height: 18px;
+    color: var(--text-2);
+    max-width: 270px;
+  }
+
+  .state-cta {
+    margin-top: 6px;
+    height: 36px;
+    padding: 0 18px;
+    border-radius: 999px;
+    border: none;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: inherit;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--accent);
+    color: var(--on-accent);
+    transition: opacity 0.14s ease, transform 0.12s ease;
+  }
+
+  .state-cta:active {
+    transform: scale(0.96);
+  }
+
+  /* Duplicate Warning Banner */
+  .dup-banner {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 13px;
+    margin-top: 10px;
+    border-radius: 14px;
+    font-size: 12px;
+    line-height: 17px;
+  }
+
+  .ios-screen .dup-banner {
+    background: var(--orange-soft);
+    color: var(--orange-text);
+  }
+
+  .android-screen .dup-banner {
+    background: var(--warn-c);
+    color: var(--on-warn-c);
+    border-radius: 16px;
+  }
+
+  .dup-refresh-btn {
+    border: none;
+    border-radius: 999px;
+    padding: 5px 11px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    flex-shrink: 0;
+    font-family: inherit;
+  }
+
+  .ios-screen .dup-refresh-btn {
+    background: rgba(255, 149, 0, 0.18);
+    color: var(--orange-text);
+  }
+
+  .android-screen .dup-refresh-btn {
+    background: rgba(139, 80, 0, 0.16);
+    color: var(--on-warn-c);
+  }
+
+  /* ── iOS Other Methods Rows ── */
+  .methods-block {
+    margin-top: 22px;
+  }
+
+  .ios-method-row {
+    width: 100%;
+    border: none;
+    background: transparent;
+    color: var(--text);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 14px;
+    text-align: left;
+    cursor: pointer;
+    position: relative;
+    font-family: inherit;
+    transition: background 0.14s ease;
+  }
+
+  .ios-method-row:active {
+    background: var(--card-sub);
+  }
+
+  .ios-method-row + .ios-method-row::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 60px;
+    right: 0;
+    height: 0.5px;
+    background: var(--sep);
+  }
+
+  /* ── Android M3 Expressive Segmented Cards ── */
+  .m3-seg-group {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .m3-seg-item {
+    background: var(--surf-mid);
+    border-radius: 6px;
+    overflow: hidden;
+  }
+
+  .android-add-sheet .m3-seg-item {
+    background: var(--surf-high);
+  }
+
+  .android-add-sheet .m3-seg-item.self-seg {
+    background: var(--surf-highest);
+  }
+
+  .m3-seg-item.first {
+    border-top-left-radius: 24px;
+    border-top-right-radius: 24px;
+  }
+
+  .m3-seg-item.last {
+    border-bottom-left-radius: 24px;
+    border-bottom-right-radius: 24px;
+  }
+
+  .m3-seg-item.self-seg {
+    background: var(--surf-high);
+  }
+
+  .m3-peer-row {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    padding: 13px 15px;
+  }
+
+  .m3-circle-icon {
+    width: 40px;
+    height: 40px;
+    border-radius: 20px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .m3-circle-icon.primary {
+    background: var(--accent-c);
+    color: var(--on-accent-c);
+  }
+
+  .m3-circle-icon.warn {
+    background: var(--warn-c);
+    color: var(--warn);
+  }
+
+  .m3-circle-icon.surface {
+    background: var(--surf-highest);
+    color: var(--text-2);
+  }
+
+  .android-add-sheet .m3-circle-icon.surface {
+    background: var(--surf-low);
+  }
+
+  .m3-connect-btn {
+    height: 36px;
+    padding: 0 16px;
+    border-radius: 999px;
+    border: none;
+    background: var(--accent);
+    color: var(--on-accent);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: inherit;
+    flex-shrink: 0;
+    transition: opacity 0.14s ease, transform 0.12s ease;
+  }
+
+  .m3-connect-btn:active {
+    transform: scale(0.95);
+  }
+
+  .m3-connect-btn:disabled {
+    opacity: 0.36;
+    cursor: not-allowed;
+  }
+
+  .m3-self-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 15px;
+  }
+
+  .m3-method-btn {
+    width: 100%;
+    border: none;
+    background: transparent;
+    color: var(--text);
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    padding: 13px 15px;
+    text-align: left;
+    cursor: pointer;
+    font-family: inherit;
+    transition: background 0.14s ease;
+  }
+
+  .m3-method-btn:active {
+    background: rgba(128, 128, 128, 0.1);
+  }
+
+  /* ── Inline My Pairing Code Expansion (Onboarding) & Full Show-Code Tab (Add Device Sheet) ── */
+  .my-code-box {
+    margin-top: 10px;
+    padding: 16px;
+    border-radius: 18px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .ios-screen .my-code-box {
+    background: var(--card);
+    border: 0.5px solid var(--sep);
+  }
+
+  .android-screen .my-code-box {
+    background: var(--surf-mid);
+    border-radius: 22px;
+  }
+
+  .android-add-sheet .my-code-box {
+    background: var(--surf-high);
+  }
+
+  .my-code-digits {
+    font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+    font-size: 32px;
+    font-weight: 800;
+    letter-spacing: 4px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .my-code-meta {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 12.5px;
+    color: var(--text-2);
+  }
+
+  .pill-action-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 4px;
+  }
+
+  .small-pill-btn {
+    height: 34px;
+    padding: 0 14px;
+    border-radius: 999px;
+    border: none;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-family: inherit;
+  }
+
+  .ios-screen .small-pill-btn.primary {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+
+  .ios-screen .small-pill-btn.secondary {
+    background: var(--pill-bg);
+    color: var(--text);
+  }
+
+  .android-screen .small-pill-btn.primary {
+    background: var(--accent-c);
+    color: var(--on-accent-c);
+  }
+
+  .android-screen .small-pill-btn.secondary {
+    background: var(--surf-highest);
+    color: var(--text);
+  }
+
+  .copy-link-btn {
+    border: none;
+    background: transparent;
+    color: var(--blue, var(--accent));
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-family: inherit;
+  }
+
+  .android-screen .copy-link-btn {
+    color: var(--accent);
+  }
+
+  .qr-demo-box {
+    width: 156px;
+    height: 156px;
+    border-radius: 16px;
+    background: #ffffff;
+    padding: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 6px auto 4px;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
+  }
+
+  /* ── Footer ── */
+  .screen-footer {
+    padding: 10px 20px 18px;
+    flex-shrink: 0;
+  }
+
+  .footer-later-btn {
+    width: 100%;
+    height: 50px;
+    border-radius: 999px;
+    border: none;
+    font-size: 16px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: inherit;
+    transition: opacity 0.14s ease, transform 0.12s ease;
+  }
+
+  .footer-later-btn:active {
+    transform: scale(0.98);
+  }
+
+  .ios-screen .footer-later-btn {
+    background: var(--accent-soft);
+    color: var(--on-accent-soft);
+  }
+
+  .android-screen .footer-later-btn {
+    height: 52px;
+    background: var(--accent-c);
+    color: var(--on-accent-c);
+    font-size: 15px;
+  }
+
+  .home-indicator {
+    height: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .home-indicator::after {
+    content: "";
+    width: 130px;
+    height: 4.5px;
+    border-radius: 999px;
+    background: var(--text);
+    opacity: 0.22;
+  }
+
+  .android-screen .home-indicator::after {
+    width: 108px;
+    height: 4px;
+  }
+
+  /* ── Interactive Sub-views / Overlays inside Phone ── */
+  .phone-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg);
+    animation: fadeSlideIn 0.2s ease-out;
+  }
+
+  @keyframes fadeSlideIn {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .sheet-backdrop {
+    position: absolute;
+    inset: 0;
+    z-index: 25;
+    background: rgba(0, 0, 0, 0.42);
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    animation: fadeIn 0.18s ease-out;
+  }
+
+  @keyframes fadeIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+
+  .sheet-panel {
+    width: 100%;
+    padding: 12px 18px 24px;
+    border-top-left-radius: 28px;
+    border-top-right-radius: 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    animation: sheetUp 0.22s cubic-bezier(0.2, 0.9, 0.25, 1);
+  }
+
+  @keyframes sheetUp {
+    from { transform: translateY(32px); }
+    to { transform: translateY(0); }
+  }
+
+  .ios-screen .sheet-panel {
+    background: var(--sheet-bg);
+    border-top: 0.5px solid var(--sep);
+  }
+
+  .android-screen .sheet-panel {
+    background: var(--surf-low);
+  }
+
+  .sheet-handle {
+    width: 36px;
+    height: 4px;
+    border-radius: 99px;
+    background: var(--text-3);
+    opacity: 0.45;
+    margin: 0 auto 2px;
+  }
+
+  .sheet-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .sheet-title {
+    font-size: 17px;
+    font-weight: 700;
+  }
+
+  .sheet-close-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    border: none;
+    background: var(--pill-bg, var(--surf-high));
+    color: var(--text-2);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+
+  .fp-box {
+    border-radius: 18px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .ios-screen .fp-box {
+    background: var(--card);
+    border: 0.5px solid var(--sep);
+  }
+
+  .android-screen .fp-box {
+    background: var(--surf-mid);
+  }
+
+  .fp-tabs {
+    display: inline-flex;
+    padding: 3px;
+    border-radius: 999px;
+    background: var(--pill-bg, var(--surf-high));
+    gap: 2px;
+  }
+
+  .fp-tab {
+    border: none;
+    background: transparent;
+    color: var(--text-2);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 5px 12px;
+    border-radius: 999px;
+    cursor: pointer;
+    font-family: inherit;
+  }
+
+  .fp-tab.active {
+    background: var(--card, #fff);
+    color: var(--text);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+  }
+
+  .android-screen.dark .fp-tab.active {
+    background: var(--surf-highest);
+  }
+
+  .fp-hex {
+    font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: 1.4px;
+    line-height: 24px;
+    text-align: center;
+    padding: 10px 12px;
+    border-radius: 12px;
+    width: 100%;
+    background: var(--card-sub, var(--surf-low));
+  }
+
+  .scope-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 11px 14px;
+    border-radius: 16px;
+  }
+
+  .ios-screen .scope-row {
+    background: var(--card);
+    border: 0.5px solid var(--sep);
+  }
+
+  .android-screen .scope-row {
+    background: var(--surf-mid);
+  }
+
+  .scope-switch-btn {
+    border: none;
+    background: var(--pill-bg, var(--surf-high));
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 6px 10px;
+    border-radius: 999px;
+    cursor: pointer;
+    font-family: inherit;
+    white-space: nowrap;
+  }
+
+  .sheet-primary-btn {
+    width: 100%;
+    height: 48px;
+    border-radius: 999px;
+    border: none;
+    background: var(--accent);
+    color: var(--on-accent);
+    font-size: 15px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: inherit;
+  }
+
+  .sheet-danger-btn {
+    width: 100%;
+    height: 44px;
+    border-radius: 999px;
+    border: none;
+    background: var(--red-soft, var(--err-c));
+    color: var(--red, var(--err));
+    font-size: 14.5px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: inherit;
+  }
+
+  /* OTP Subpage */
+  .otp-grid {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+
+  .otp-cell {
+    height: 52px;
+    border-radius: 14px;
+    border: 1.5px solid var(--sep);
+    background: var(--bg);
+    color: var(--text);
+    font-size: 22px;
+    font-weight: 700;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    font-family: inherit;
+  }
+
+  .otp-cell:focus {
+    outline: none;
+    border-color: var(--accent);
+  }
+
+  .ticket-textarea {
+    width: 100%;
+    min-height: 82px;
+    border-radius: 14px;
+    border: 1px solid var(--sep);
+    background: var(--bg);
+    color: var(--text);
+    padding: 10px 12px;
+    font-size: 13px;
+    font-family: "SF Mono", ui-monospace, Menlo, monospace;
+    resize: none;
+    margin-bottom: 10px;
+  }
+
+  /* Scanner overlay */
+  .scanner-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 30;
+    background: #08090c;
+    color: #fff;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    padding: 56px 24px 36px;
+    animation: fadeIn 0.18s ease-out;
+  }
+
+  .scan-frame {
+    width: 224px;
+    height: 224px;
+    border-radius: 26px;
+    border: 2px solid rgba(255, 255, 255, 0.25);
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    background: radial-gradient(circle, rgba(255,255,255,0.06), rgba(255,255,255,0.01));
+  }
+
+  .scan-line {
+    position: absolute;
+    left: 14px;
+    right: 14px;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, #34d399, transparent);
+    box-shadow: 0 0 12px #34d399;
+    animation: scanMove 2s ease-in-out infinite;
+  }
+
+  @keyframes scanMove {
+    0%, 100% { top: 22px; }
+    50% { top: 198px; }
+  }
+
+  /* Toast */
+  .phone-toast {
+    position: absolute;
+    left: 50%;
+    bottom: 92px;
+    transform: translateX(-50%);
+    z-index: 40;
+    background: rgba(24, 24, 28, 0.92);
+    color: #fff;
+    font-size: 12.5px;
+    font-weight: 500;
+    padding: 8px 14px;
+    border-radius: 999px;
+    white-space: nowrap;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
+    pointer-events: none;
+    animation: fadeSlideIn 0.18s ease-out;
+  }
+
+  /* ── Bottom Design Spec Summary ── */
+  .spec-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 16px;
+    margin-top: 8px;
+  }
+
+  .spec-card {
+    background: var(--studio-panel);
+    border: 1px solid var(--studio-border);
+    border-radius: 16px;
+    padding: 16px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .spec-card h3 {
+    font-size: 14px;
+    font-weight: 700;
+    color: #fff;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .spec-list {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    font-size: 12.5px;
+    color: var(--studio-muted);
+  }
+
+  .spec-list li {
+    padding-left: 14px;
+    position: relative;
+  }
+
+  .spec-list li::before {
+    content: "•";
+    position: absolute;
+    left: 0;
+    color: var(--studio-accent);
+  }
+
+  .spec-list strong {
+    color: #e5e7eb;
+    font-weight: 600;
+  }
+
+  .spinner {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    border: 2px solid currentColor;
+    border-top-color: transparent;
+    animation: spin 0.8s linear infinite;
+  }
+
+  .chevron {
+    color: var(--text-3);
+    flex-shrink: 0;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <!-- Studio Header -->
+  <header class="studio-header">
+    <div class="studio-title-group">
+      <div class="studio-kicker"><span class="dot"></span> iOS &amp; Android · 局域网自动发现统一配对体系</div>
+      <h1>移动端配对界面重设计原型 — 引导页 &amp; 添加设备 Sheet</h1>
+      <p>
+        统一「引导页 1/2 · 连接设备」与「设备页 · 添加设备 Sheet」的视觉层级与交互心智。在上方一键切换页面形态，并在手机画面内直接体验连接、指纹核对、输入配对码与本机离线二维码。
+      </p>
+    </div>
+
+    <!-- Primary Surface Switcher -->
+    <div class="surface-tabs" id="surfaceControls" role="tablist" aria-label="页面入口切换">
+      <button class="surface-tab active" data-surface="add-sheet" role="tab">设备页 · 添加设备 Sheet</button>
+      <button class="surface-tab" data-surface="onboarding" role="tab">引导页 1/2 · 连接设备</button>
+    </div>
+  </header>
+
+  <!-- Interactive Control Deck -->
+  <section class="control-deck" aria-label="原型状态控制台">
+    <div class="ctrl-group">
+      <span class="ctrl-label">发现状态</span>
+      <div class="seg-bar" id="stateControls">
+        <button class="seg-btn active" data-state="found-1">已发现 1 台</button>
+        <button class="seg-btn" data-state="found-multi">已发现 2 台</button>
+        <button class="seg-btn" data-state="scanning">搜索中</button>
+        <button class="seg-btn" data-state="duplicate">标识重复</button>
+        <button class="seg-btn" data-state="denied">权限未开启</button>
+        <button class="seg-btn" data-state="expired">窗口超时</button>
+        <button class="seg-btn" data-state="unavailable">不可用</button>
+      </div>
+    </div>
+
+    <div class="ctrl-divider"></div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">视图</span>
+      <div class="seg-bar" id="viewControls">
+        <button class="seg-btn active" data-view="both">双端对比</button>
+        <button class="seg-btn" data-view="ios">仅 iOS</button>
+        <button class="seg-btn" data-view="android">仅 Android</button>
+      </div>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">外观</span>
+      <div class="seg-bar" id="themeControls">
+        <button class="seg-btn active" data-theme="light">浅色</button>
+        <button class="seg-btn" data-theme="dark">深色</button>
+      </div>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">Android 动态取色</span>
+      <button class="swatch-btn active" data-seed="purple" title="默认紫 #6750A4" style="background:#6750A4"></button>
+      <button class="swatch-btn" data-seed="blue" title="晴空蓝 #0061A4" style="background:#0061A4"></button>
+      <button class="swatch-btn" data-seed="green" title="青苔绿 #386A20" style="background:#386A20"></button>
+    </div>
+
+    <label class="check-pill" title="模拟 F-Droid 无相机扫码构建">
+      <input type="checkbox" id="fdroidToggle" />
+      F-Droid 模式（隐藏扫码）
+    </label>
+  </section>
+
+  <!-- Dual Phone Showcase -->
+  <main class="stage">
+    <!-- iOS Device -->
+    <div class="device-column" id="col-ios">
+      <div class="platform-tag">
+        <span>iOS</span>
+        <span class="sub" id="ios-tag-sub">原生 Large Sheet · Liquid Glass · Inset Grouped</span>
+      </div>
+      <div class="phone-bezel ios-bezel">
+        <div class="phone-screen ios-screen" id="ios-screen"></div>
+      </div>
+    </div>
+
+    <!-- Android Device -->
+    <div class="device-column" id="col-android">
+      <div class="platform-tag">
+        <span>Android</span>
+        <span class="sub" id="android-tag-sub">M3 Modal Bottom Sheet · 分段圆角卡片 · 动态取色</span>
+      </div>
+      <div class="phone-bezel android-bezel">
+        <div class="phone-screen android-screen" id="android-screen" data-seed="purple"></div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Design Rationale & Invariants -->
+  <section class="spec-grid" aria-label="设计决策说明">
+    <article class="spec-card">
+      <h3>1. 引导页与添加设备 Sheet 统一结构</h3>
+      <ul class="spec-list">
+        <li><strong>共用同一套「附近发现 + 本机标识」融合卡：</strong>不再把「附近的设备」「本机临时标识」拆成两张孤立卡片，减少视觉割裂并去掉多余底注。</li>
+        <li><strong>一屏直达全部方式：</strong>首屏上半部为局域网自动发现与 4 位临时标识，下半部为「扫描配对二维码」「输入 6 位配对码」「本机生成配对码」三种备选方式。</li>
+        <li><strong>超时原地恢复：</strong>窗口超时在「附近的设备」内直接提示并给出「刷新并继续」，不打断用户改用其他方式或关闭面板。</li>
+      </ul>
+    </article>
+
+    <article class="spec-card">
+      <h3>2. 添加设备 Sheet 平台差异化升级</h3>
+      <ul class="spec-list">
+        <li><strong>iOS Sheet（SwiftUI Native Presentation）：</strong>顶部保留系统层级叠压与抓手，居中标题 + 右侧毛玻璃关闭圆钮；子页（输入配对码 / 显示本机配对码）平滑切换并出现左侧圆形返回键；本机配对码页内置可展开的离线二维码卡片。</li>
+        <li><strong>Android Sheet（Material 3 Expressive）：</strong>由旧版全屏弹窗 + 细线分割升级为 M3 Modal Bottom Sheet + <code>24px / 6px</code> 分段圆角卡片组（<code>gap: 3px</code>），圆形色调容器图标随 Material You 动态取色联动。</li>
+        <li><strong>双端权限引导精准对应：</strong>iOS 引导「前往系统设置」开启本地网络权限；Android 对应 API 37 <code>ACCESS_LOCAL_NETWORK</code> 一键弹窗授予。</li>
+      </ul>
+    </article>
+
+    <article class="spec-card">
+      <h3>3. 核心交互闭环与安全不变量</h3>
+      <ul class="spec-list">
+        <li><strong>隐私最小暴露：</strong>发现列表仅呈现 <code>附近的设备 · 4821</code>，不展示真实设备名、IP 或密钥；真实设备名仅在密码学握手完成后于指纹核对面板显示。</li>
+        <li><strong>重名防误连：</strong>检测到重复 4 位临时标识立即禁用「连接」并弹出琥珀色警示条与一键刷新按钮。</li>
+        <li><strong>强制指纹核对与范围选择：</strong>支持像素猫 / 完整 8 组十六进制切换核对，默认「自动同步（优先局域网直连，换网络继续同步）」，并可切换「仅局域网直连」。</li>
+      </ul>
+    </article>
+  </section>
+</div>
+
+<script>
+(() => {
+  // ── SVG Icon Library ──
+  const ICONS = {
+    chevronLeft: `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>`,
+    arrowLeft: `<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>`,
+    chevronRight: `<svg class="chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>`,
+    radio: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"/></svg>`,
+    refresh: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>`,
+    scanQr: `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><rect x="7" y="7" width="4" height="4" rx="0.5"/><rect x="13" y="7" width="4" height="4" rx="0.5"/><rect x="7" y="13" width="4" height="4" rx="0.5"/><path d="M14 14h3v3h-3z"/></svg>`,
+    hash: `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/><line x1="10" y1="3" x2="8" y2="21"/><line x1="16" y1="3" x2="14" y2="21"/></svg>`,
+    smartphone: `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2.5"/><path d="M12 18h.01"/></svg>`,
+    qrSmall: `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3z"/><path d="M20 14v3h-1"/><path d="M14 20h7"/></svg>`,
+    lock: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`,
+    clock: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>`,
+    wifiOff: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="2" y1="2" x2="22" y2="22"/><path d="M8.5 16.5a5 5 0 0 1 7 0"/><path d="M2 8.82a15 15 0 0 1 4.17-2.65"/><path d="M10.66 5c4.01-.36 8.14.9 11.34 3.76"/><path d="M16.85 11.25a10 10 0 0 1 2.22 1.68"/><path d="M5 13a10 10 0 0 1 5.24-2.76"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>`,
+    warn: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>`,
+    copy: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`,
+    check: `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`,
+    x: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`,
+    plus: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`,
+    laptop: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><line x1="2" y1="20" x2="22" y2="20"/></svg>`,
+    wifi: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="20" r="1" fill="currentColor"/></svg>`,
+    signal: `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="2" y="14" width="3" height="6" rx="1"/><rect x="7" y="10" width="3" height="10" rx="1"/><rect x="12" y="6" width="3" height="14" rx="1"/><rect x="17" y="3" width="3" height="17" rx="1" opacity="0.35"/></svg>`,
+  };
+
+  // Unic Pixel Cat SVG
+  const PIXEL_CAT_SVG = `
+    <svg width="84" height="84" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-label="配对小猫：橘虎斑 · 尖耳 · 睁眼 · 铃铛">
+      <rect width="16" height="16" rx="3" fill="#FFF3E0"/>
+      <rect x="3" y="2" width="2" height="2" fill="#E67E22"/>
+      <rect x="11" y="2" width="2" height="2" fill="#E67E22"/>
+      <rect x="4" y="3" width="1" height="1" fill="#F5B7B1"/>
+      <rect x="11" y="3" width="1" height="1" fill="#F5B7B1"/>
+      <rect x="3" y="4" width="10" height="7" fill="#F39C12"/>
+      <rect x="7" y="4" width="2" height="2" fill="#D35400"/>
+      <rect x="3" y="6" width="1" height="1" fill="#D35400"/>
+      <rect x="12" y="6" width="1" height="1" fill="#D35400"/>
+      <rect x="5" y="6" width="2" height="2" fill="#1D1B20"/>
+      <rect x="9" y="6" width="2" height="2" fill="#1D1B20"/>
+      <rect x="5" y="6" width="1" height="1" fill="#FFFFFF"/>
+      <rect x="9" y="6" width="1" height="1" fill="#FFFFFF"/>
+      <rect x="7" y="8" width="2" height="1" fill="#E74C3C"/>
+      <rect x="6" y="9" width="1" height="1" fill="#7E5109"/>
+      <rect x="9" y="9" width="1" height="1" fill="#7E5109"/>
+      <rect x="7" y="9" width="2" height="1" fill="#FDEBD0"/>
+      <rect x="4" y="11" width="8" height="4" fill="#F39C12"/>
+      <rect x="4" y="11" width="8" height="1" fill="#E74C3C"/>
+      <rect x="7" y="12" width="2" height="2" fill="#F1C40F"/>
+    </svg>
+  `;
+
+  // Crisp Decorative Offline Ticket QR SVG
+  const DEMO_QR_SVG = `
+    <svg width="132" height="132" viewBox="0 0 21 21" shape-rendering="crispEdges">
+      <rect width="21" height="21" fill="#fff"/>
+      <path fill="#111" d="
+        M1,1 h7v7h-7z M2,2 v5h5v-5z M3,3 h3v3h-3z
+        M13,1 h7v7h-7z M14,2 v5h5v-5z M15,3 h3v3h-3z
+        M1,13 h7v7h-7z M2,14 v5h5v-5z M3,15 h3v3h-3z
+        M9,1 h1v2h-1z M11,2 h1v2h-1z M9,4 h2v1h-2z M10,6 h2v2h-2z
+        M1,9 h2v1h-2z M4,9 h3v1h-3z M2,11 h2v1h-2z M6,10 h2v2h-2z
+        M9,9 h3v3h-3z M13,9 h2v1h-2z M16,9 h4v1h-4z M13,11 h3v1h-3z M18,11 h2v2h-2z
+        M9,13 h2v2h-2z M12,13 h2v1h-2z M15,13 h2v3h-2z M18,14 h2v1h-2z
+        M10,16 h3v2h-3z M14,17 h2v3h-2z M17,16 h3v2h-3z M9,19 h4v1h-4z M17,19 h3v1h-3z
+      "/>
+    </svg>
+  `;
+
+  // ── Prototype State ──
+  const app = {
+    surface: 'add-sheet', // add-sheet | onboarding
+    scenario: 'found-1',  // found-1 | found-multi | scanning | duplicate | denied | expired | unavailable
+    view: 'both',         // both | ios | android
+    theme: 'light',       // light | dark
+    seed: 'purple',       // purple | blue | green
+    fdroid: false,
+    secondsLeft: 108,
+    localLabel: '7392',
+    myCodeSeconds: 294,
+    phones: {
+      ios: makePhoneState(),
+      android: makePhoneState(),
+    },
+  };
+
+  function makePhoneState() {
+    return {
+      // Onboarding subviews
+      subview: 'main',        // main | code-entry | scanner
+      // Add Device Sheet states
+      sheetOpen: true,
+      sheetTab: 'nearby',     // nearby | enter | show
+      ticketMode: false,
+      ticketText: '',
+      showOfflineQr: false,
+      myCodeValue: '492 817',
+      // Shared outcome/approval modal
+      sheet: null,            // null | connecting | verify | connected
+      selectedPeer: null,
+      fpTab: 'cat',
+      scope: 'both',
+      showMyCode: false,
+      myCodeCopied: false,
+      otp: ['', '', '', '', '', ''],
+      toast: null,
+      toastTimer: null,
+    };
+  }
+
+  function formatMMSS(sec) {
+    const s = Math.max(0, sec);
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+  }
+
+  function random4() {
+    return String(Math.floor(1000 + Math.random() * 9000));
+  }
+
+  function random6() {
+    const a = String(Math.floor(100 + Math.random() * 900));
+    const b = String(Math.floor(100 + Math.random() * 900));
+    return `${a} ${b}`;
+  }
+
+  function getPeers() {
+    switch (app.scenario) {
+      case 'found-1':
+        return [{ handle: 'p1', label: '4821' }];
+      case 'found-multi':
+        return [
+          { handle: 'p1', label: '4821' },
+          { handle: 'p2', label: '9053' },
+        ];
+      case 'duplicate':
+        return [
+          { handle: 'p1', label: '4821' },
+          { handle: 'p2', label: '4821' },
+        ];
+      default:
+        return [];
+    }
+  }
+
+  function showToast(platform, msg) {
+    const ps = app.phones[platform];
+    ps.toast = msg;
+    if (ps.toastTimer) clearTimeout(ps.toastTimer);
+    ps.toastTimer = setTimeout(() => {
+      ps.toast = null;
+      renderPhone(platform);
+    }, 2000);
+    renderPhone(platform);
+  }
+
+  setInterval(() => {
+    if (app.scenario !== 'expired' && app.scenario !== 'denied' && app.scenario !== 'unavailable') {
+      app.secondsLeft = app.secondsLeft > 0 ? app.secondsLeft - 1 : 120;
+      document.querySelectorAll('[data-countdown]').forEach((el) => {
+        el.textContent = formatMMSS(app.secondsLeft);
+      });
+    }
+    if (app.myCodeSeconds > 0) {
+      app.myCodeSeconds--;
+      document.querySelectorAll('[data-mycode-cd]').forEach((el) => {
+        el.textContent = `${formatMMSS(app.myCodeSeconds)} 后过期`;
+      });
+    }
+  }, 1000);
+
+  // ── Shared Nearby + Methods Block Renderers ──
+  function renderStatusChip(peers) {
+    if (app.scenario === 'denied') return `<span class="live-chip warn">需要权限</span>`;
+    if (app.scenario === 'expired') return `<span class="live-chip warn">已超时</span>`;
+    if (app.scenario === 'unavailable') return `<span class="live-chip">不可用</span>`;
+    return `<span class="live-chip"><span class="pulse-dot ${peers.length === 0 ? 'animate' : ''}"></span>${peers.length > 0 ? '同一局域网' : '搜索中'} · <span data-countdown>${formatMMSS(app.secondsLeft)}</span></span>`;
+  }
+
+  function renderIOSNearbySection(ps, isSheet) {
+    const peers = getPeers();
+    const isDup = app.scenario === 'duplicate';
+    const isDenied = app.scenario === 'denied';
+    const isExpired = app.scenario === 'expired';
+    const isUnavailable = app.scenario === 'unavailable';
+    const showSelf = !isDenied && !isExpired && !isUnavailable;
+
+    let nearbyInner = '';
+    if (isDenied) {
+      nearbyInner = `
+        <div class="nearby-state-box">
+          <div class="state-emblem" style="background:var(--orange);color:#fff">${ICONS.lock}</div>
+          <div class="state-title">本地网络权限未开启</div>
+          <div class="state-desc">开启后可自动发现同一 Wi-Fi 下的设备，无需手动输入配对码。</div>
+          <button class="state-cta" data-act="grant-perm">前往系统设置</button>
+        </div>
+      `;
+    } else if (isExpired) {
+      nearbyInner = `
+        <div class="nearby-state-box">
+          <div class="state-emblem" style="background:var(--orange-soft);color:var(--orange)">${ICONS.clock}</div>
+          <div class="state-title">附近配对窗口已超时</div>
+          <div class="state-desc">原临时标识已失效并停止广播，刷新后将生成新标识继续搜索。</div>
+          <button class="state-cta" data-act="refresh">${ICONS.refresh} 刷新并继续</button>
+        </div>
+      `;
+    } else if (isUnavailable) {
+      nearbyInner = `
+        <div class="nearby-state-box">
+          <div class="state-emblem" style="background:var(--tile-neutral);color:var(--text-2)">${ICONS.wifiOff}</div>
+          <div class="state-title">无法发现附近的设备</div>
+          <div class="state-desc">请确认已连接局域网后重试，也可使用下方其他方式配对。</div>
+          <button class="state-cta" data-act="refresh">${ICONS.refresh} 重试</button>
+        </div>
+      `;
+    } else if (peers.length === 0) {
+      nearbyInner = `
+        <div class="nearby-state-box">
+          <div class="radar-emblem scanning">${ICONS.radio}</div>
+          <div class="state-title">正在查找附近的设备…</div>
+          <div class="state-desc">请在电脑或另一台手机打开「添加设备」，并连接同一局域网。</div>
+        </div>
+      `;
+    } else {
+      nearbyInner = `
+        <div class="ios-nearby-body">
+          ${peers.map((p) => `
+            <div class="ios-peer-row">
+              <div class="ios-tile ${isDup ? 'warn' : 'neutral'}">${ICONS.radio}</div>
+              <div class="row-meta">
+                <div class="row-title">附近的设备 · ${p.label}</div>
+                <div class="row-sub ${isDup ? 'warn' : ''}">${isDup ? '标识重复 · 请刷新后重试' : '同一局域网'}</div>
+              </div>
+              <button class="ios-connect-btn" ${isDup ? 'disabled' : ''} data-act="connect" data-label="${p.label}">连接</button>
+            </div>
+          `).join('')}
+        </div>
+      `;
+    }
+
+    const selfStrip = showSelf ? `
+      <div class="ios-self-strip">
+        <div class="row-meta">
+          <div style="font-size:13px;font-weight:600">本机临时标识</div>
+          <div class="row-sub">对方点选也可连接 · 退出失效</div>
+        </div>
+        <div class="self-digits">${app.localLabel}</div>
+        <button class="icon-refresh-btn" data-act="refresh" title="刷新临时标识" aria-label="刷新临时标识">${ICONS.refresh}</button>
+      </div>
+    ` : '';
+
+    const dupBanner = isDup ? `
+      <div class="dup-banner">
+        <span style="flex-shrink:0">${ICONS.warn}</span>
+        <span style="flex:1">附近出现重复临时标识，为防误连已暂停选择。</span>
+        <button class="dup-refresh-btn" data-act="refresh">刷新</button>
+      </div>
+    ` : '';
+
+    const enterAct = isSheet ? 'sheet-tab-enter' : 'open-code';
+    const showAct = isSheet ? 'sheet-tab-show' : 'toggle-mycode';
+    const showTitle = isSheet ? '显示本机配对码' : '本机生成配对码';
+    const showSub = isSheet
+      ? '生成 6 位配对码或离线二维码'
+      : (ps.showMyCode ? '点击收起本机配对码' : '在电脑上输入这台手机的配对码');
+
+    const myCodeBlock = !isSheet && ps.showMyCode ? `
+      <div class="my-code-box">
+        <div class="my-code-digits">${ps.myCodeValue}</div>
+        <div class="my-code-meta">
+          <span data-mycode-cd>${formatMMSS(app.myCodeSeconds)} 后过期</span>
+          <button class="copy-link-btn" data-act="copy-mycode">${ICONS.copy} ${ps.myCodeCopied ? '已复制' : '复制配对码'}</button>
+        </div>
+      </div>
+    ` : '';
+
+    return `
+      <div class="sec-head">
+        <span class="sec-label">附近的设备</span>
+        ${renderStatusChip(peers)}
+      </div>
+
+      <div class="ios-card">
+        ${nearbyInner}
+        ${selfStrip}
+      </div>
+
+      ${dupBanner}
+
+      <div class="methods-block">
+        <div class="sec-head">
+          <span class="sec-label">不在同一局域网？其他连接方式</span>
+        </div>
+        <div class="ios-card">
+          ${!app.fdroid ? `
+            <button class="ios-method-row" data-act="open-scanner">
+              <div class="ios-tile blue">${ICONS.scanQr}</div>
+              <div class="row-meta">
+                <div class="row-title">扫描配对二维码</div>
+                <div class="row-sub">扫码后核对指纹即可同步</div>
+              </div>
+              ${ICONS.chevronRight}
+            </button>
+          ` : ''}
+          <button class="ios-method-row" data-act="${enterAct}">
+            <div class="ios-tile indigo">${ICONS.hash}</div>
+            <div class="row-meta">
+              <div class="row-title">输入 6 位配对码</div>
+              <div class="row-sub">也支持粘贴一次性票据</div>
+            </div>
+            ${ICONS.chevronRight}
+          </button>
+          <button class="ios-method-row" data-act="${showAct}">
+            <div class="ios-tile green">${isSheet ? ICONS.qrSmall : ICONS.smartphone}</div>
+            <div class="row-meta">
+              <div class="row-title">${showTitle}</div>
+              <div class="row-sub">${showSub}</div>
+            </div>
+            ${ICONS.chevronRight}
+          </button>
+        </div>
+        ${myCodeBlock}
+      </div>
+    `;
+  }
+
+  function renderAndroidNearbySection(ps, isSheet) {
+    const peers = getPeers();
+    const isDup = app.scenario === 'duplicate';
+    const isDenied = app.scenario === 'denied';
+    const isExpired = app.scenario === 'expired';
+    const isUnavailable = app.scenario === 'unavailable';
+    const showSelf = !isDenied && !isExpired && !isUnavailable;
+
+    const nearbySegments = [];
+    if (isDenied) {
+      nearbySegments.push(`
+        <div class="nearby-state-box">
+          <div class="state-emblem" style="background:var(--warn-c);color:var(--warn)">${ICONS.lock}</div>
+          <div class="state-title">本地网络权限未开启</div>
+          <div class="state-desc">允许访问局域网后，可直接发现同一网络中的设备，无需输入配对码。</div>
+          <button class="state-cta" data-act="grant-perm">开启本地网络权限</button>
+        </div>
+      `);
+    } else if (isExpired) {
+      nearbySegments.push(`
+        <div class="nearby-state-box">
+          <div class="state-emblem" style="background:var(--warn-c);color:var(--warn)">${ICONS.clock}</div>
+          <div class="state-title">附近配对窗口已超时</div>
+          <div class="state-desc">原临时标识已失效并停止广播，刷新后将生成新标识继续搜索。</div>
+          <button class="state-cta" data-act="refresh">${ICONS.refresh} 刷新并继续</button>
+        </div>
+      `);
+    } else if (isUnavailable) {
+      nearbySegments.push(`
+        <div class="nearby-state-box">
+          <div class="state-emblem" style="background:var(--surf-highest);color:var(--text-2)">${ICONS.wifiOff}</div>
+          <div class="state-title">无法发现附近的设备</div>
+          <div class="state-desc">请检查 Wi-Fi 与局域网连接后重试，或使用下方其他方式配对。</div>
+          <button class="state-cta" data-act="refresh">${ICONS.refresh} 重试</button>
+        </div>
+      `);
+    } else if (peers.length === 0) {
+      nearbySegments.push(`
+        <div class="nearby-state-box">
+          <div class="radar-emblem scanning">${ICONS.radio}</div>
+          <div class="state-title">正在查找附近的设备…</div>
+          <div class="state-desc">请在电脑或另一台手机打开「添加设备」，并连接同一局域网。</div>
+        </div>
+      `);
+    } else {
+      peers.forEach((p) => {
+        nearbySegments.push(`
+          <div class="m3-peer-row">
+            <div class="m3-circle-icon ${isDup ? 'warn' : 'primary'}">${ICONS.radio}</div>
+            <div class="row-meta">
+              <div class="row-title">附近的设备 · ${p.label}</div>
+              <div class="row-sub ${isDup ? 'warn' : ''}">${isDup ? '标识重复 · 请刷新后重试' : '同一局域网'}</div>
+            </div>
+            <button class="m3-connect-btn" ${isDup ? 'disabled' : ''} data-act="connect" data-label="${p.label}">连接</button>
+          </div>
+        `);
+      });
+    }
+
+    if (showSelf) {
+      nearbySegments.push({
+        isSelf: true,
+        html: `
+          <div class="m3-self-row">
+            <div class="row-meta">
+              <div style="font-size:13.5px;font-weight:600">本机临时标识</div>
+              <div class="row-sub">对方点选也可连接 · 退出失效</div>
+            </div>
+            <div class="self-digits">${app.localLabel}</div>
+            <button class="icon-refresh-btn" data-act="refresh" title="刷新临时标识" aria-label="刷新临时标识">${ICONS.refresh}</button>
+          </div>
+        `,
+      });
+    }
+
+    const nearbyGroupHtml = nearbySegments.map((seg, idx) => {
+      const isFirst = idx === 0;
+      const isLast = idx === nearbySegments.length - 1;
+      const isSelf = typeof seg === 'object' && seg.isSelf;
+      const body = isSelf ? seg.html : seg;
+      return `<div class="m3-seg-item ${isFirst ? 'first' : ''} ${isLast ? 'last' : ''} ${isSelf ? 'self-seg' : ''}">${body}</div>`;
+    }).join('');
+
+    const dupBanner = isDup ? `
+      <div class="dup-banner">
+        <span style="flex-shrink:0">${ICONS.warn}</span>
+        <span style="flex:1">检测到重复临时标识，为防误连已暂停选择。</span>
+        <button class="dup-refresh-btn" data-act="refresh">刷新</button>
+      </div>
+    ` : '';
+
+    const methods = [];
+    if (!app.fdroid) {
+      methods.push({
+        act: 'open-scanner',
+        icon: ICONS.scanQr,
+        title: '扫描配对二维码',
+        sub: '扫码后核对指纹即可同步',
+      });
+    }
+    methods.push(
+      {
+        act: isSheet ? 'sheet-tab-enter' : 'open-code',
+        icon: ICONS.hash,
+        title: '输入 6 位配对码',
+        sub: '也支持粘贴一次性票据',
+      },
+      {
+        act: isSheet ? 'sheet-tab-show' : 'toggle-mycode',
+        icon: isSheet ? ICONS.qrSmall : ICONS.smartphone,
+        title: isSheet ? '显示本机配对码' : '本机生成配对码',
+        sub: isSheet
+          ? '生成 6 位配对码或离线二维码'
+          : (ps.showMyCode ? '点击收起本机配对码' : '在电脑上输入这台手机的配对码'),
+      },
+    );
+
+    const methodsHtml = methods.map((m, idx) => {
+      const isFirst = idx === 0;
+      const isLast = idx === methods.length - 1;
+      return `
+        <div class="m3-seg-item ${isFirst ? 'first' : ''} ${isLast ? 'last' : ''}">
+          <button class="m3-method-btn" data-act="${m.act}">
+            <div class="m3-circle-icon surface">${m.icon}</div>
+            <div class="row-meta">
+              <div class="row-title">${m.title}</div>
+              <div class="row-sub">${m.sub}</div>
+            </div>
+            ${ICONS.chevronRight}
+          </button>
+        </div>
+      `;
+    }).join('');
+
+    const myCodeBlock = !isSheet && ps.showMyCode ? `
+      <div class="my-code-box">
+        <div class="my-code-digits">${ps.myCodeValue}</div>
+        <div class="my-code-meta">
+          <span data-mycode-cd>${formatMMSS(app.myCodeSeconds)} 后过期</span>
+          <button class="copy-link-btn" data-act="copy-mycode">${ICONS.copy} ${ps.myCodeCopied ? '已复制' : '复制配对码'}</button>
+        </div>
+      </div>
+    ` : '';
+
+    return `
+      <div class="sec-head">
+        <span class="sec-label">附近的设备</span>
+        ${renderStatusChip(peers)}
+      </div>
+
+      <div class="m3-seg-group">
+        ${nearbyGroupHtml}
+      </div>
+
+      ${dupBanner}
+
+      <div class="methods-block">
+        <div class="sec-head">
+          <span class="sec-label">不在同一局域网？其他连接方式</span>
+        </div>
+        <div class="m3-seg-group">
+          ${methodsHtml}
+        </div>
+        ${myCodeBlock}
+      </div>
+    `;
+  }
+
+  // ── Add Device Sheet Sub-tabs ("enter" & "show") ──
+  function renderSheetEnterBody(platform, ps) {
+    const isIOS = platform === 'ios';
+    const ready = ps.ticketMode
+      ? ps.ticketText.trim().length > 0
+      : ps.otp.every((d) => /^\d$/.test(d));
+    const cardClass = isIOS ? 'ios-card' : 'm3-seg-item first last';
+
+    return `
+      <div class="sheet-lead-hint">在另一台设备的「添加设备」中查看 6 位数字配对码，也可直接粘贴离线票据。</div>
+      <div class="${cardClass}" style="padding:18px">
+        ${!ps.ticketMode ? `
+          <div class="otp-grid">
+            ${ps.otp.map((d, i) => `<input class="otp-cell" data-otp-idx="${i}" maxlength="1" inputmode="numeric" value="${d}" />`).join('')}
+          </div>
+        ` : `
+          <textarea class="ticket-textarea" data-ticket-input placeholder="粘贴 unic-pair: 完整票据">${ps.ticketText}</textarea>
+        `}
+        <div style="display:flex;justify-content:space-between;align-items:center;font-size:12.5px">
+          <button class="copy-link-btn" data-act="toggle-ticket-mode">${ps.ticketMode ? '改为输入 6 位配对码' : '粘贴离线票据'}</button>
+          <button class="copy-link-btn" data-act="fill-demo-otp">${ps.ticketMode ? '填入示例票据' : '填入示例'}</button>
+        </div>
+      </div>
+      <div class="sec-footnote">提示：4 位数字是局域网临时标识，请返回「附近设备」直接点击连接。</div>
+
+      <div style="display:flex;flex-direction:column;gap:10px;margin-top:20px">
+        <button class="sheet-primary-btn" style="opacity:${ready ? 1 : 0.4}" ${ready ? '' : 'disabled'} data-act="submit-otp">连接设备</button>
+        ${!app.fdroid ? `<button class="footer-later-btn" style="height:46px;font-size:14.5px" data-act="open-scanner">改为扫码配对</button>` : ''}
+      </div>
+    `;
+  }
+
+  function renderSheetShowBody(platform, ps) {
+    const isIOS = platform === 'ios';
+    const cardClass = isIOS ? 'ios-card' : 'm3-seg-item first last';
+
+    return `
+      <div class="my-code-box" style="margin-top:2px;padding:20px 16px">
+        <div style="font-size:12px;font-weight:600;color:var(--text-2)">6 位临时配对码</div>
+        <div class="my-code-digits">${ps.myCodeValue}</div>
+        <div class="my-code-meta">
+          <span data-mycode-cd>${formatMMSS(app.myCodeSeconds)} 后过期</span>
+        </div>
+        <div class="pill-action-row">
+          <button class="small-pill-btn primary" data-act="copy-mycode">${ICONS.copy} ${ps.myCodeCopied ? '已复制' : '复制配对码'}</button>
+          <button class="small-pill-btn secondary" data-act="regen-mycode">${ICONS.refresh} 重新生成</button>
+        </div>
+      </div>
+
+      <div class="sec-footnote" style="text-align:center;margin-top:4px">在另一台设备输入此配对码后，本机将自动弹出指纹确认。</div>
+
+      <div class="methods-block" style="margin-top:18px">
+        <div class="sec-head">
+          <span class="sec-label">离线二维码与票据</span>
+        </div>
+        <div class="${cardClass}" style="padding:16px;display:flex;flex-direction:column;gap:10px">
+          <div style="font-size:12.5px;line-height:18px;color:var(--text-2)">
+            无法使用 6 位配对码时，可让另一台设备直接扫描离线二维码或粘贴一次性票据。
+          </div>
+          ${ps.showOfflineQr ? `
+            <div class="qr-demo-box">${DEMO_QR_SVG}</div>
+            <div style="display:flex;gap:8px">
+              <button class="small-pill-btn primary" style="flex:1;justify-content:center;height:40px" data-act="copy-ticket">${ICONS.copy} 复制离线票据</button>
+              <button class="small-pill-btn secondary" style="height:40px" data-act="toggle-offline-qr">收起</button>
+            </div>
+          ` : `
+            <button class="small-pill-btn secondary" style="width:100%;justify-content:center;height:42px" data-act="toggle-offline-qr">${ICONS.qrSmall} 显示离线二维码</button>
+          `}
+        </div>
+      </div>
+    `;
+  }
+
+  // ── Background Devices Page (behind Add Device Sheet) ──
+  function renderDevicesBackground(platform) {
+    const isIOS = platform === 'ios';
+    const cardClass = isIOS ? 'ios-card' : 'm3-seg-item first last';
+    return `
+      <div class="devices-bg-page">
+        <div class="devices-bg-header">
+          <div class="devices-bg-title">设备</div>
+          <button class="devices-add-trigger" data-act="reopen-sheet">${ICONS.plus} 添加设备</button>
+        </div>
+
+        <div class="${cardClass}" style="padding:16px;display:flex;align-items:center;gap:12px">
+          <div style="width:42px;height:42px;border-radius:${isIOS ? '12px' : '21px'};background:var(--green-soft,var(--green-c));color:var(--green);display:flex;align-items:center;justify-content:center;flex-shrink:0">${ICONS.check}</div>
+          <div class="row-meta">
+            <div class="row-title">同步就绪</div>
+            <div class="row-sub">1 台设备在线 · 局域网直连</div>
+          </div>
+        </div>
+
+        <div>
+          <div class="sec-head"><span class="sec-label">已配对设备</span></div>
+          <div class="${cardClass}" style="padding:13px 15px;display:flex;align-items:center;gap:12px">
+            <div style="width:38px;height:38px;border-radius:11px;background:var(--orange-soft,var(--warn-c));color:var(--orange,var(--warn));display:flex;align-items:center;justify-content:center">${ICONS.laptop}</div>
+            <div class="row-meta">
+              <div class="row-title">Mark 的 MacBook Pro</div>
+              <div class="row-sub">macOS · 已连接</div>
+            </div>
+            ${ICONS.chevronRight}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  // ── Render iOS Screen ──
+  function renderIOS() {
+    const el = document.getElementById('ios-screen');
+    const ps = app.phones.ios;
+    const isSheet = app.surface === 'add-sheet';
+    const sheetBgActive = isSheet && ps.sheetOpen;
+
+    el.className = `phone-screen ios-screen${app.theme === 'dark' ? ' dark' : ''}${!isSheet ? ' onboarding-surface' : ''}${sheetBgActive ? ' sheet-open-bg' : ''}`;
+
+    if (isSheet) {
+      const sheetTitle = ps.sheetTab === 'enter'
+        ? '输入配对码'
+        : ps.sheetTab === 'show'
+          ? '显示本机配对码'
+          : '添加设备';
+      const isSubTab = ps.sheetTab !== 'nearby';
+
+      const sheetContent = ps.sheetTab === 'enter'
+        ? renderSheetEnterBody('ios', ps)
+        : ps.sheetTab === 'show'
+          ? renderSheetShowBody('ios', ps)
+          : `
+            <div class="sheet-lead-hint">在另一台设备打开「添加设备」即可自动发现。</div>
+            ${renderIOSNearbySection(ps, true)}
+          `;
+
+      el.innerHTML = `
+        <div class="ios-statusbar ${sheetBgActive ? 'on-dark' : ''}">
+          <span>14:07</span>
+          <div class="ios-island"></div>
+          <div class="status-icons">${ICONS.signal}${ICONS.wifi}<span class="bat-pill"><span>68</span></span></div>
+        </div>
+
+        <div class="devices-backdrop-shell">
+          <div class="devices-bg-card" style="display:flex;flex-direction:column;flex:1">
+            ${renderDevicesBackground('ios')}
+          </div>
+
+          ${ps.sheetOpen ? `
+            <div class="add-sheet-scrim" data-act="close-add-sheet">
+              <div class="ios-add-sheet" onclick="event.stopPropagation()">
+                <div class="sheet-grabber"></div>
+                <div class="ios-sheet-navbar">
+                  <div class="sheet-nav-side">
+                    ${isSubTab ? `<button class="ios-circle-btn" data-act="sheet-tab-nearby" aria-label="返回">${ICONS.chevronLeft}</button>` : ''}
+                  </div>
+                  <div class="ios-sheet-title">${sheetTitle}</div>
+                  <div class="sheet-nav-side right">
+                    <button class="ios-circle-btn" data-act="close-add-sheet" aria-label="关闭">${ICONS.x}</button>
+                  </div>
+                </div>
+                <div class="screen-scroll" style="padding-top:4px">
+                  ${sheetContent}
+                </div>
+                <div class="home-indicator"></div>
+              </div>
+            </div>
+          ` : `<div class="home-indicator"></div>`}
+        </div>
+
+        ${renderSubOverlays('ios', ps)}
+        ${ps.toast ? `<div class="phone-toast">${ps.toast}</div>` : ''}
+      `;
+    } else {
+      el.innerHTML = `
+        <div class="ios-statusbar">
+          <span>14:07</span>
+          <div class="ios-island"></div>
+          <div class="status-icons">${ICONS.signal}${ICONS.wifi}<span class="bat-pill"><span>68</span></span></div>
+        </div>
+
+        <div class="app-topbar">
+          <div class="topbar-side">
+            <button class="ios-back-btn" data-act="back" aria-label="返回">${ICONS.chevronLeft}</button>
+          </div>
+          <div class="step-pill"><span class="sdot"></span>1 / 2 · 连接设备</div>
+          <div class="topbar-side right">
+            <button class="skip-btn" data-act="skip">跳过</button>
+          </div>
+        </div>
+
+        <div class="screen-scroll">
+          <div class="page-head">
+            <div class="page-title">连接另一台设备</div>
+            <div class="page-sub">在电脑或另一台手机打开「添加设备」即可自动发现。</div>
+          </div>
+
+          ${renderIOSNearbySection(ps, false)}
+        </div>
+
+        <div class="screen-footer">
+          <button class="footer-later-btn" data-act="skip">暂不配对</button>
+        </div>
+        <div class="home-indicator"></div>
+
+        ${renderSubOverlays('ios', ps)}
+        ${ps.toast ? `<div class="phone-toast">${ps.toast}</div>` : ''}
+      `;
+    }
+
+    bindPhoneEvents(el, 'ios');
+  }
+
+  // ── Render Android Screen ──
+  function renderAndroid() {
+    const el = document.getElementById('android-screen');
+    const ps = app.phones.android;
+    const isSheet = app.surface === 'add-sheet';
+
+    el.className = `phone-screen android-screen${app.theme === 'dark' ? ' dark' : ''}`;
+    el.dataset.seed = app.seed;
+
+    if (isSheet) {
+      const sheetTitle = ps.sheetTab === 'enter'
+        ? '输入配对码'
+        : ps.sheetTab === 'show'
+          ? '显示本机配对码'
+          : '添加设备';
+      const isSubTab = ps.sheetTab !== 'nearby';
+
+      const sheetContent = ps.sheetTab === 'enter'
+        ? renderSheetEnterBody('android', ps)
+        : ps.sheetTab === 'show'
+          ? renderSheetShowBody('android', ps)
+          : `
+            <div class="sheet-lead-hint">在另一台设备打开「添加设备」即可自动发现。</div>
+            ${renderAndroidNearbySection(ps, true)}
+          `;
+
+      el.innerHTML = `
+        <div class="android-statusbar">
+          <span>14:07</span>
+          <div class="android-camera"></div>
+          <div class="status-icons">${ICONS.wifi}${ICONS.signal}<span class="bat-pill"><span>68</span></span></div>
+        </div>
+
+        <div class="devices-backdrop-shell">
+          ${renderDevicesBackground('android')}
+
+          ${ps.sheetOpen ? `
+            <div class="add-sheet-scrim" data-act="close-add-sheet">
+              <div class="android-add-sheet" onclick="event.stopPropagation()">
+                <div class="sheet-grabber"></div>
+                <div class="m3-sheet-navbar">
+                  ${isSubTab ? `<button class="m3-back-btn" style="margin-left:-6px" data-act="sheet-tab-nearby" aria-label="返回">${ICONS.arrowLeft}</button>` : ''}
+                  <div class="m3-sheet-title">${sheetTitle}</div>
+                  <button class="m3-back-btn" data-act="close-add-sheet" aria-label="关闭">${ICONS.x}</button>
+                </div>
+                <div class="screen-scroll" style="padding-top:2px">
+                  ${sheetContent}
+                </div>
+                <div class="home-indicator"></div>
+              </div>
+            </div>
+          ` : `<div class="home-indicator"></div>`}
+        </div>
+
+        ${renderSubOverlays('android', ps)}
+        ${ps.toast ? `<div class="phone-toast">${ps.toast}</div>` : ''}
+      `;
+    } else {
+      el.innerHTML = `
+        <div class="android-statusbar">
+          <span>14:07</span>
+          <div class="android-camera"></div>
+          <div class="status-icons">${ICONS.wifi}${ICONS.signal}<span class="bat-pill"><span>68</span></span></div>
+        </div>
+
+        <div class="app-topbar">
+          <div class="topbar-side">
+            <button class="m3-back-btn" data-act="back" aria-label="返回">${ICONS.arrowLeft}</button>
+          </div>
+          <div class="step-pill"><span class="sdot"></span>1 / 2 · 连接设备</div>
+          <div class="topbar-side right">
+            <button class="skip-btn" data-act="skip">跳过</button>
+          </div>
+        </div>
+
+        <div class="screen-scroll">
+          <div class="page-head">
+            <div class="page-title">连接另一台设备</div>
+            <div class="page-sub">在电脑或另一台手机打开「添加设备」即可自动发现。</div>
+          </div>
+
+          ${renderAndroidNearbySection(ps, false)}
+        </div>
+
+        <div class="screen-footer">
+          <button class="footer-later-btn" data-act="skip">暂不配对</button>
+        </div>
+        <div class="home-indicator"></div>
+
+        ${renderSubOverlays('android', ps)}
+        ${ps.toast ? `<div class="phone-toast">${ps.toast}</div>` : ''}
+      `;
+    }
+
+    bindPhoneEvents(el, 'android');
+  }
+
+  // ── Shared Overlays (Onboarding Code Subpage, QR Scanner, Fingerprint Approval Sheet) ──
+  function renderSubOverlays(platform, ps) {
+    let html = '';
+
+    // 1. Onboarding Code Entry Subpage
+    if (app.surface === 'onboarding' && ps.subview === 'code-entry') {
+      const isIOS = platform === 'ios';
+      const backBtn = isIOS
+        ? `<button class="ios-back-btn" data-act="close-subview">${ICONS.chevronLeft}</button>`
+        : `<button class="m3-back-btn" data-act="close-subview">${ICONS.arrowLeft}</button>`;
+      const ready = ps.otp.every((d) => /^\d$/.test(d));
+      html += `
+        <div class="phone-overlay">
+          <div class="${isIOS ? 'ios-statusbar' : 'android-statusbar'}">
+            <span>14:07</span>
+            <div class="${isIOS ? 'ios-island' : 'android-camera'}"></div>
+            <div class="status-icons">${ICONS.signal}${ICONS.wifi}<span class="bat-pill"><span>68</span></span></div>
+          </div>
+          <div class="app-topbar">
+            <div class="topbar-side">${backBtn}</div>
+            <div class="step-pill"><span class="sdot"></span>1 / 2 · 输入配对码</div>
+            <div class="topbar-side right"><button class="skip-btn" data-act="close-subview">附近</button></div>
+          </div>
+          <div class="screen-scroll">
+            <div class="page-head">
+              <div class="page-title">输入 6 位配对码</div>
+              <div class="page-sub">在另一台设备的「添加设备」中查看 6 位配对码。</div>
+            </div>
+            <div class="${isIOS ? 'ios-card' : 'm3-seg-item first last'}" style="padding:18px">
+              <div class="otp-grid">
+                ${ps.otp.map((d, i) => `<input class="otp-cell" data-otp-idx="${i}" maxlength="1" inputmode="numeric" value="${d}" />`).join('')}
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;font-size:12.5px;color:var(--text-2)">
+                <span>也支持粘贴 unic-pair: 票据</span>
+                <button class="copy-link-btn" data-act="fill-demo-otp">填入示例</button>
+              </div>
+            </div>
+            <div class="sec-footnote">提示：4 位数字是局域网临时标识，请返回上一页直接点击「连接」。</div>
+          </div>
+          <div class="screen-footer">
+            <button class="sheet-primary-btn" style="opacity:${ready ? 1 : 0.4}" ${ready ? '' : 'disabled'} data-act="submit-otp">连接</button>
+          </div>
+          <div class="home-indicator"></div>
+        </div>
+      `;
+    }
+
+    // 2. Camera QR Scanner Overlay
+    if (ps.subview === 'scanner') {
+      html += `
+        <div class="scanner-overlay">
+          <div style="width:100%;display:flex;align-items:center;justify-content:space-between">
+            <button class="sheet-close-btn" style="background:rgba(255,255,255,0.16);color:#fff" data-act="close-subview">${ICONS.x}</button>
+            <span style="font-size:15px;font-weight:600">扫描配对二维码</span>
+            <span style="width:30px"></span>
+          </div>
+          <div style="display:flex;flex-direction:column;align-items:center;gap:18px">
+            <div class="scan-frame">
+              <div class="scan-line"></div>
+              <span style="font-size:12px;color:rgba(255,255,255,0.55)">将桌面端二维码放入框内</span>
+            </div>
+            <div style="font-size:13px;color:rgba(255,255,255,0.72);text-align:center;max-width:250px">
+              扫码后将自动建立加密通道并进入指纹核对
+            </div>
+          </div>
+          <button class="sheet-primary-btn" style="background:#fff;color:#111;width:100%" data-act="mock-scan-ok">模拟扫码成功</button>
+        </div>
+      `;
+    }
+
+    // 3. Connecting / Fingerprint Verification / Connected Sheet
+    if (ps.sheet) {
+      const peerLabel = ps.selectedPeer || '4821';
+      let sheetBody = '';
+      if (ps.sheet === 'connecting') {
+        sheetBody = `
+          <div class="nearby-state-box" style="padding:18px 8px 10px">
+            <div class="radar-emblem" style="width:52px;height:52px"><div class="spinner"></div></div>
+            <div class="state-title" style="font-size:17px">正在建立安全连接…</div>
+            <div class="state-desc">正在与「附近的设备 · ${peerLabel}」交换加密身份凭证，稍后核对指纹。</div>
+          </div>
+        `;
+      } else if (ps.sheet === 'verify') {
+        sheetBody = `
+          <div class="sheet-head">
+            <span class="sheet-title">核对配对指纹</span>
+            <button class="sheet-close-btn" data-act="close-sheet">${ICONS.x}</button>
+          </div>
+
+          <div class="scope-row">
+            <div style="display:flex;align-items:center;gap:11px;min-width:0">
+              <div style="width:38px;height:38px;border-radius:11px;background:var(--orange-soft,var(--warn-c));color:var(--orange,var(--warn));display:flex;align-items:center;justify-content:center;flex-shrink:0">${ICONS.laptop}</div>
+              <div class="row-meta">
+                <div class="row-title">Mark 的 MacBook Pro</div>
+                <div class="row-sub">已验证设备身份 · 来自附近 · ${peerLabel}</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="fp-box">
+            <div style="width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px">
+              <span style="font-size:12.5px;font-weight:600">${ps.fpTab === 'cat' ? '两台设备上的小猫一致吗？' : '核对完整 8 组指纹'}</span>
+              <div class="fp-tabs">
+                <button class="fp-tab ${ps.fpTab === 'cat' ? 'active' : ''}" data-act="fp-tab" data-tab="cat">像素猫</button>
+                <button class="fp-tab ${ps.fpTab === 'hex' ? 'active' : ''}" data-act="fp-tab" data-tab="hex">完整指纹</button>
+              </div>
+            </div>
+            ${ps.fpTab === 'cat' ? `
+              <div style="display:flex;flex-direction:column;align-items:center;gap:6px;padding:4px 0">
+                ${PIXEL_CAT_SVG}
+                <div style="font-size:12px;color:var(--text-2)">橘虎斑 · 尖耳 · 铃铛</div>
+              </div>
+            ` : `
+              <div class="fp-hex">A3F1 8C20 4E9B 71D2<br/>6B04 F91E 2C8A 55D0</div>
+            `}
+          </div>
+
+          <div class="scope-row">
+            <div class="row-meta">
+              <div style="font-size:13.5px;font-weight:600">${ps.scope === 'both' ? '自动同步' : '仅局域网直连'}</div>
+              <div class="row-sub">${ps.scope === 'both' ? '优先局域网直连，换网络后继续同步' : '仅在同一局域网内直接同步'}</div>
+            </div>
+            <button class="scope-switch-btn" data-act="toggle-scope">切换</button>
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:8px;margin-top:2px">
+            <button class="sheet-primary-btn" data-act="approve-peer">确认并连接</button>
+            <button class="sheet-danger-btn" data-act="reject-peer">拒绝</button>
+          </div>
+        `;
+      } else if (ps.sheet === 'connected') {
+        const isSheet = app.surface === 'add-sheet';
+        sheetBody = `
+          <div class="nearby-state-box" style="padding:14px 6px 4px">
+            <div style="width:58px;height:58px;border-radius:50%;background:var(--green-soft,var(--green-c));color:var(--green);display:flex;align-items:center;justify-content:center;margin-bottom:4px">${ICONS.check}</div>
+            <div class="state-title" style="font-size:19px">已连接 Mark 的 MacBook Pro</div>
+            <div class="state-desc">双方已确认身份，${ps.scope === 'both' ? '已开启局域网优先 + 跨网络自动同步' : '已开启仅局域网直连同步'}。</div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px;margin-top:6px">
+            ${isSheet ? `
+              <button class="sheet-primary-btn" data-act="close-all-sheets">完成</button>
+              <button class="footer-later-btn" style="height:44px;font-size:14px" data-act="add-another">继续添加设备</button>
+            ` : `
+              <button class="sheet-primary-btn" data-act="finish-connected">下一步：${platform === 'ios' ? '系统能力' : '后台保障'}</button>
+              <button class="footer-later-btn" style="height:44px;font-size:14px" data-act="close-sheet">返回</button>
+            `}
+          </div>
+        `;
+      }
+
+      html += `
+        <div class="sheet-backdrop" data-act="backdrop-close">
+          <div class="sheet-panel" onclick="event.stopPropagation()">
+            <div class="sheet-handle"></div>
+            ${sheetBody}
+          </div>
+        </div>
+      `;
+    }
+
+    return html;
+  }
+
+  function bindPhoneEvents(root, platform) {
+    const ps = app.phones[platform];
+
+    root.querySelectorAll('[data-act]').forEach((node) => {
+      node.addEventListener('click', () => {
+        const act = node.dataset.act;
+        if (act === 'connect') {
+          ps.selectedPeer = node.dataset.label;
+          ps.sheet = 'connecting';
+          renderPhone(platform);
+          setTimeout(() => {
+            if (ps.sheet === 'connecting') {
+              ps.sheet = 'verify';
+              renderPhone(platform);
+            }
+          }, 800);
+        } else if (act === 'refresh') {
+          app.localLabel = random4();
+          app.secondsLeft = 120;
+          if (app.scenario === 'duplicate' || app.scenario === 'expired' || app.scenario === 'unavailable') {
+            setScenario('found-1');
+          } else {
+            renderAll();
+          }
+          showToast(platform, `已刷新临时标识：${app.localLabel}`);
+        } else if (act === 'grant-perm') {
+          setScenario('scanning');
+          showToast(platform, platform === 'ios' ? '已开启本地网络权限，正在搜索…' : '已授予本地网络权限，正在搜索…');
+        } else if (act === 'open-scanner') {
+          ps.subview = 'scanner';
+          renderPhone(platform);
+        } else if (act === 'open-code') {
+          ps.subview = 'code-entry';
+          ps.otp = ['', '', '', '', '', ''];
+          renderPhone(platform);
+        } else if (act === 'close-subview') {
+          ps.subview = 'main';
+          renderPhone(platform);
+        } else if (act === 'sheet-tab-enter') {
+          ps.sheetTab = 'enter';
+          ps.otp = ['', '', '', '', '', ''];
+          ps.ticketMode = false;
+          ps.ticketText = '';
+          renderPhone(platform);
+        } else if (act === 'sheet-tab-show') {
+          ps.sheetTab = 'show';
+          ps.myCodeCopied = false;
+          renderPhone(platform);
+        } else if (act === 'sheet-tab-nearby') {
+          ps.sheetTab = 'nearby';
+          renderPhone(platform);
+        } else if (act === 'close-add-sheet') {
+          ps.sheetOpen = false;
+          ps.sheetTab = 'nearby';
+          renderPhone(platform);
+        } else if (act === 'reopen-sheet') {
+          ps.sheetOpen = true;
+          ps.sheetTab = 'nearby';
+          renderPhone(platform);
+        } else if (act === 'close-all-sheets') {
+          ps.sheet = null;
+          ps.sheetOpen = false;
+          ps.sheetTab = 'nearby';
+          renderPhone(platform);
+          showToast(platform, '已添加到设备列表');
+        } else if (act === 'add-another') {
+          ps.sheet = null;
+          ps.sheetOpen = true;
+          ps.sheetTab = 'nearby';
+          renderPhone(platform);
+        } else if (act === 'toggle-ticket-mode') {
+          ps.ticketMode = !ps.ticketMode;
+          renderPhone(platform);
+        } else if (act === 'toggle-offline-qr') {
+          ps.showOfflineQr = !ps.showOfflineQr;
+          renderPhone(platform);
+        } else if (act === 'regen-mycode') {
+          ps.myCodeValue = random6();
+          app.myCodeSeconds = 300;
+          ps.myCodeCopied = false;
+          renderPhone(platform);
+          showToast(platform, `已重新生成：${ps.myCodeValue}`);
+        } else if (act === 'copy-ticket') {
+          showToast(platform, '已复制一次性离线票据');
+        } else if (act === 'toggle-mycode') {
+          ps.showMyCode = !ps.showMyCode;
+          ps.myCodeCopied = false;
+          renderPhone(platform);
+        } else if (act === 'copy-mycode') {
+          ps.myCodeCopied = true;
+          renderPhone(platform);
+          showToast(platform, '已复制 6 位配对码');
+        } else if (act === 'fill-demo-otp') {
+          if (ps.ticketMode) {
+            ps.ticketText = 'unic-pair:v1:eyJpZCI6Im1hY2Jvb2stcHJvIn0';
+          } else {
+            ps.otp = ['4', '9', '2', '8', '1', '7'];
+          }
+          renderPhone(platform);
+        } else if (act === 'submit-otp') {
+          ps.subview = 'main';
+          ps.selectedPeer = ps.ticketMode ? '离线票据' : '配对码';
+          ps.sheet = 'connecting';
+          renderPhone(platform);
+          setTimeout(() => {
+            if (ps.sheet === 'connecting') {
+              ps.sheet = 'verify';
+              renderPhone(platform);
+            }
+          }, 750);
+        } else if (act === 'mock-scan-ok') {
+          ps.subview = 'main';
+          ps.selectedPeer = '二维码';
+          ps.sheet = 'connecting';
+          renderPhone(platform);
+          setTimeout(() => {
+            if (ps.sheet === 'connecting') {
+              ps.sheet = 'verify';
+              renderPhone(platform);
+            }
+          }, 750);
+        } else if (act === 'fp-tab') {
+          ps.fpTab = node.dataset.tab;
+          renderPhone(platform);
+        } else if (act === 'toggle-scope') {
+          ps.scope = ps.scope === 'both' ? 'lan' : 'both';
+          renderPhone(platform);
+        } else if (act === 'approve-peer') {
+          ps.sheet = 'connected';
+          renderPhone(platform);
+        } else if (act === 'reject-peer') {
+          ps.sheet = null;
+          showToast(platform, '已拒绝该连接请求');
+        } else if (act === 'close-sheet' || act === 'backdrop-close') {
+          if (ps.sheet !== 'connecting') {
+            ps.sheet = null;
+            renderPhone(platform);
+          }
+        } else if (act === 'finish-connected') {
+          ps.sheet = null;
+          showToast(platform, `进入第 2/2 步：${platform === 'ios' ? '系统能力' : '后台保障'}`);
+        } else if (act === 'skip') {
+          showToast(platform, `跳过配对 → 进入第 2/2 步（${platform === 'ios' ? '系统能力' : '后台保障'}）`);
+        } else if (act === 'back') {
+          showToast(platform, '返回引导介绍页');
+        }
+      });
+    });
+
+    root.querySelectorAll('[data-otp-idx]').forEach((inp) => {
+      inp.addEventListener('input', () => {
+        const idx = Number(inp.dataset.otpIdx);
+        const val = inp.value.replace(/\D/g, '').slice(-1);
+        ps.otp[idx] = val;
+        renderPhone(platform);
+        if (val && idx < 5) {
+          const next = root.querySelector(`[data-otp-idx="${idx + 1}"]`);
+          if (next) next.focus();
+        }
+      });
+    });
+
+    const ticketEl = root.querySelector('[data-ticket-input]');
+    if (ticketEl) {
+      ticketEl.addEventListener('input', () => {
+        ps.ticketText = ticketEl.value;
+        const submitBtn = root.querySelector('[data-act="submit-otp"]');
+        if (submitBtn) {
+          const ok = ps.ticketText.trim().length > 0;
+          submitBtn.disabled = !ok;
+          submitBtn.style.opacity = ok ? '1' : '0.4';
+        }
+      });
+    }
+  }
+
+  function renderPhone(platform) {
+    if (platform === 'ios') renderIOS();
+    else renderAndroid();
+  }
+
+  function renderAll() {
+    const isSheet = app.surface === 'add-sheet';
+    document.getElementById('ios-tag-sub').textContent = isSheet
+      ? '原生 Large Sheet · Liquid Glass · Inset Grouped'
+      : 'Liquid Glass · 单色墨 Accent · Inset Grouped';
+    document.getElementById('android-tag-sub').textContent = isSheet
+      ? 'M3 Modal Bottom Sheet · 分段圆角卡片 · 动态取色'
+      : 'Material 3 Expressive · 分段圆角卡片 · 动态取色';
+
+    renderIOS();
+    renderAndroid();
+    document.getElementById('col-ios').classList.toggle('hidden', app.view === 'android');
+    document.getElementById('col-android').classList.toggle('hidden', app.view === 'ios');
+  }
+
+  function setScenario(next) {
+    app.scenario = next;
+    document.querySelectorAll('#stateControls .seg-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.state === next);
+    });
+    if (next === 'expired') app.secondsLeft = 0;
+    else if (app.secondsLeft === 0) app.secondsLeft = 108;
+    renderAll();
+  }
+
+  // Bind studio controls
+  document.querySelectorAll('#surfaceControls .surface-tab').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      app.surface = btn.dataset.surface;
+      app.phones.ios.sheetOpen = true;
+      app.phones.ios.sheetTab = 'nearby';
+      app.phones.ios.subview = 'main';
+      app.phones.ios.sheet = null;
+      app.phones.android.sheetOpen = true;
+      app.phones.android.sheetTab = 'nearby';
+      app.phones.android.subview = 'main';
+      app.phones.android.sheet = null;
+      document.querySelectorAll('#surfaceControls .surface-tab').forEach((b) => {
+        b.classList.toggle('active', b === btn);
+      });
+      renderAll();
+    });
+  });
+
+  document.querySelectorAll('#stateControls .seg-btn').forEach((btn) => {
+    btn.addEventListener('click', () => setScenario(btn.dataset.state));
+  });
+
+  document.querySelectorAll('#viewControls .seg-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      app.view = btn.dataset.view;
+      document.querySelectorAll('#viewControls .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      renderAll();
+    });
+  });
+
+  document.querySelectorAll('#themeControls .seg-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      app.theme = btn.dataset.theme;
+      document.querySelectorAll('#themeControls .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      renderAll();
+    });
+  });
+
+  document.querySelectorAll('.swatch-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      app.seed = btn.dataset.seed;
+      document.querySelectorAll('.swatch-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      renderAndroid();
+    });
+  });
+
+  document.getElementById('fdroidToggle').addEventListener('change', (e) => {
+    app.fdroid = e.target.checked;
+    renderAll();
+  });
+
+  renderAll();
+})();
+</script>
+</body>
+</html>

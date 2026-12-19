@@ -3,8 +3,10 @@ import { AppState } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { parseEngineError, unicEngineNative } from '@/engine/nativeModule';
 import { useEngineStore } from '@/engine/store';
-import type { EngineDevice, EngineEvent, EngineOperation } from '@/engine/types';
+import type { ApprovalScope, EngineDevice, EngineEvent, EngineOperation } from '@/engine/types';
 import type { OnboardingScreenProps } from '../OnboardingScreen.types';
+import { classifyPairingInput } from '../pairing/pairingUtils';
+import { useNearby } from '../pairing/useNearby';
 
 export type OnboardingStep =
   | 'intro'
@@ -62,12 +64,28 @@ export function useOnboardingFlow(onComplete: OnboardingScreenProps['onComplete'
   const [operation, setOperation] = useState<EngineOperation | null>(null);
   const [pendingDevice, setPendingDevice] = useState<EngineDevice | null>(null);
   const [pairedDevice, setPairedDevice] = useState<EngineDevice | null>(null);
+  const [foreground, setForeground] = useState(AppState.currentState === 'active');
 
   const completingRef = useRef(false);
   const telemetryBackStep = useRef<'intro' | 'ready'>('ready');
   const startingOpRef = useRef(false);
   const opGeneration = useRef(0);
   const knownPendingIds = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      setForeground(state === 'active');
+    });
+    return () => sub.remove();
+  }, []);
+
+  const nearby = useNearby(step === 'pair' && foreground && mode === 'live');
+
+  useEffect(() => {
+    if (nearby.stage === 'connected' && nearby.approvedDevice) {
+      setPairedDevice(nearby.approvedDevice);
+    }
+  }, [nearby.stage, nearby.approvedDevice]);
 
   const errorText = useCallback(
     (err: unknown) => {
@@ -261,20 +279,21 @@ export function useOnboardingFlow(onComplete: OnboardingScreenProps['onComplete'
 
   const submitPairingInput = useCallback(
     (rawInput: string) => {
-      const raw = rawInput.trim();
-      if (!raw) return;
-      const digits = raw.replace(/\s+/g, '');
+      const classified = classifyPairingInput(rawInput);
       const store = useEngineStore.getState();
-      if (/^\d{3}-?\d{3}$/.test(digits)) {
-        void startPairingOperation(() => store.joinByCode(digits));
-      } else if (raw.startsWith('unic-pair:')) {
-        void startPairingOperation(() => store.joinByTicket(raw));
+      if (classified.kind === 'code') {
+        void startPairingOperation(() => store.joinByCode(classified.normalized));
+      } else if (classified.kind === 'ticket') {
+        void startPairingOperation(() => store.joinByTicket(classified.normalized));
+      } else if (classified.kind === 'temp_label') {
+        setError(t('settingsSync:pairing.tempLabelNotCode'));
+        setStep('pair-code');
       } else {
         setError(t('settingsSync:pairing.invalidInput'));
         setStep('pair-code');
       }
     },
-    [mode, startPairingOperation, t],
+    [startPairingOperation, t],
   );
 
   const submitCodeForm = useCallback(() => {
@@ -327,12 +346,12 @@ export function useOnboardingFlow(onComplete: OnboardingScreenProps['onComplete'
     setStep('pair');
   }, []);
 
-  const approvePendingDevice = useCallback(async () => {
+  const approvePendingDevice = useCallback(async (scope?: ApprovalScope) => {
     if (!pendingDevice || mode !== 'live') return;
     setBusy(true);
     setError(null);
     try {
-      await useEngineStore.getState().approveDevice(pendingDevice, pendingDevice.fingerprint);
+      await useEngineStore.getState().approveDevice(pendingDevice, pendingDevice.fingerprint, scope);
       setPairedDevice(pendingDevice);
       setPendingDevice(null);
       setOperationID(null);
@@ -423,6 +442,7 @@ export function useOnboardingFlow(onComplete: OnboardingScreenProps['onComplete'
     handshakeStageIndex,
     pendingDevice,
     pairedDevice,
+    nearby,
     beginSetup,
     openTelemetry,
     finishOnboarding,

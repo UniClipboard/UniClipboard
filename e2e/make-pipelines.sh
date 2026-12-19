@@ -23,7 +23,7 @@ if [ "$FAULT" = empty ]; then exit 0; fi
 while [ "$#" -gt 0 ]; do
     name=$1
     verdict=PASS
-    if [ "$FAULT" = skip ] && [ "$#" = 1 ]; then verdict=SKIP; fi
+    if [ "$FAULT" = "skip$stage-$name" ]; then verdict=SKIP; fi
     case "$name" in */*) printf '    ' ;; esac
     echo "--- $verdict: $name (0.01s)"
     shift
@@ -38,15 +38,23 @@ export REAL_TEE LC_ALL=C
 cat > "$work/tee" <<'LOGGER'
 #!/bin/sh
 "$REAL_TEE" "$@" || exit $?
-if [ "${FAULT:-}" = tee ]; then exit 31; fi
+case ${FAULT:-} in
+    tee*) if [ "$FAULT" = "tee$(tail -n 1 calls)" ]; then exit 31; fi ;;
+esac
 LOGGER
 chmod 700 "$work/go" "$work/tee"
 export PATH="$work:$PATH"
 failed=0
 check() {
     local target=$1 first=$2 second=${3:-} stages=1 fault rc dir log calls expected
-    local faults=(none skip empty tee 1)
-    if [[ -n $second ]]; then stages=2; faults+=(2); fi
+    local faults=(none) name
+    for name in $first; do faults+=("skip1-$name"); done
+    faults+=(empty tee1 1)
+    if [[ -n $second ]]; then
+        stages=2
+        for name in $second; do faults+=("skip2-$name"); done
+        faults+=(tee2 2)
+    fi
     dir="$work/$target"
     mkdir "$dir"
     cp Makefile "$dir/"
@@ -54,7 +62,7 @@ check() {
     for fault in "${faults[@]}"; do
         rm -f "$dir/calls"
         rc=0
-        log="$out/$target-$fault.log"
+        log="$out/$target-${fault//\//_}.log"
         (cd "$dir" && FIRST="$first" SECOND="$second" FAULT="$fault" \
             make "$target" BASELINE_SRC=. UC_WEBSITE=.) > "$log" 2>&1 || rc=$?
         calls=0
@@ -63,12 +71,12 @@ check() {
             if (( rc != 0 || calls != stages )); then failed=1; fi
         else
             expected=1
-            if [[ $fault = 2 ]]; then expected=2; fi
+            case $fault in 2|tee2|skip2-*) expected=2 ;; esac
             if (( rc == 0 || calls != expected )); then failed=1; fi
             case $fault in
                 empty) if grep -q -- '^[[:space:]]*--- PASS:' "$log"; then failed=1; fi ;;
-                skip) grep -q -- '--- SKIP:' "$log" || failed=1 ;;
-                tee) grep -q 'Error 31' "$log" || failed=1 ;;
+                skip*) grep -Fq -- "--- SKIP: ${fault#*-} " "$log" || failed=1 ;;
+                tee*) grep -q 'Error 31' "$log" || failed=1 ;;
                 *) grep -q 'Error 23' "$log" &&
                    grep -q '^FAIL after partial success$' "$log" &&
                    rg -q --hidden '^FAIL after partial success$' "$dir/.cache" || failed=1 ;;

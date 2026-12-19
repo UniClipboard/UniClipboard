@@ -596,6 +596,14 @@ func (d *viewState) selectEntry(id string) {
 	}
 }
 
+func (d *viewState) requestEntryDelete(id string) {
+	if d.list.Has(id) {
+		d.requestDelete(d.list.Selection())
+		return
+	}
+	d.requestDelete([]string{id})
+}
+
 func (d *viewState) requestDelete(ids []string) {
 	if len(ids) == 0 {
 		return

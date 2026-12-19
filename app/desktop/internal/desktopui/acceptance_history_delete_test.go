@@ -12,6 +12,9 @@ import (
 )
 
 func scenarioHistoryDeleteSelection(t *testing.T) {
+	for _, action := range []string{"menu", "hover", "grid", "button"} {
+		t.Run(action, func(t *testing.T) { scenarioHistoryRangeDelete(t, action) })
+	}
 	for _, layout := range []string{"list", "grid"} {
 		t.Run(layout, func(t *testing.T) {
 			data := fixtures.Desktop("light")
@@ -74,4 +77,109 @@ func scenarioHistoryDeleteSelection(t *testing.T) {
 			}
 		})
 	}
+}
+
+func scenarioHistoryRangeDelete(t *testing.T, action string) {
+	data := fixtures.Desktop("light")
+	data.Layout = "list"
+	data.Status.Pending = nil
+	if action == "grid" {
+		data.Layout = "grid"
+	}
+	data.Entries = nil
+	for _, id := range []string{"first", "second", "third", "fourth", "fifth"} {
+		data.Entries = append(data.Entries, fixtures.EntrySeed{ID: id, Title: id, Text: id})
+	}
+	desktop := openFixtureDesktop(t, "history", data)
+	d := desktop.d
+	tt := ui.NewTesterWith(desktop.View, 1200, 800, ui.TesterOptions{})
+	tt.Advance(250 * time.Millisecond)
+	point := func(id string) ui.Point {
+		t.Helper()
+		// A grid row with one card inherits the card name. Hit the nested card.
+		for _, row := range slices.Backward(tt.AccessAll()) {
+			if row.Role == ui.RoleListItem && row.Name == id {
+				return row.Bounds.Center()
+			}
+		}
+		t.Fatalf("missing row %s", id)
+		return ui.Point{}
+	}
+	extend := func(id string) {
+		t.Helper()
+		if action == "grid" {
+			tt.Advance(300 * time.Millisecond)
+			if err := tt.Click("关闭详情"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Advance(300 * time.Millisecond)
+		}
+		target := point(id)
+		tt.MoveTo(target)
+		tt.Frame()
+		if hover := d.list.Hovered(action == "grid"); hover != id {
+			proof.Capture(t, tt)
+			t.Fatalf("pointer at %v over %q, want %q (drawer open: %v)", target, hover, id, d.inspector)
+		}
+		tt.Press(target, ui.Shift)
+		tt.Release(target)
+		tt.HoldModifiers(0)
+	}
+	tt.ClickAt(point("second"))
+	d.live.contentSerial++
+	d.publishView()
+	tt.Frame()
+	extend("fifth")
+	if got := d.list.Selection(); !slices.Equal(got, []string{"second", "third", "fourth", "fifth"}) {
+		proof.Capture(t, tt)
+		t.Fatalf("extended range %v", got)
+	}
+	extend("fourth")
+	tt.Advance(300 * time.Millisecond)
+	want := []string{"second", "third", "fourth"}
+	if got := d.list.Selection(); !slices.Equal(got, want) {
+		t.Fatalf("range %v, want %v", got, want)
+	}
+	t.Run("selection", func(t *testing.T) { proof.Capture(t, tt) })
+	if action == "button" {
+		tt.Key(0, ui.KeyDelete)
+		if !slices.Equal(d.confirmEntries, want) {
+			t.Fatalf("delete key targets %v", d.confirmEntries)
+		}
+		if err := tt.Click("取消"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Advance(250 * time.Millisecond)
+		if len(d.entries) != 5 || !slices.Equal(d.list.Selection(), want) {
+			t.Fatal("cancel changed history or selection")
+		}
+	}
+	switch action {
+	case "hover":
+		tt.MoveTo(point("third"))
+		tt.Key(0, ui.KeyD)
+	default:
+		if action == "menu" {
+			tt.RightClickAt(point("third"))
+		}
+		if err := tt.Click("删除"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !slices.Equal(d.confirmEntries, want) {
+		t.Fatalf("confirm %v, want %v", d.confirmEntries, want)
+	}
+	tt.Advance(250 * time.Millisecond)
+	if !tt.HasText("删除 3 条历史？") {
+		t.Fatal("missing three-entry deletion prompt")
+	}
+	t.Run("confirmation", func(t *testing.T) { proof.Capture(t, tt) })
+	if err := tt.Click("移除"); err != nil {
+		t.Fatal(err)
+	}
+	waitFixtureView(t, tt, func() bool { return !d.live.busy && len(d.entries) == 2 })
+	if d.entries[0].id != "first" || d.entries[1].id != "fifth" {
+		t.Fatal("unselected rows changed")
+	}
+	proof.Capture(t, tt)
 }

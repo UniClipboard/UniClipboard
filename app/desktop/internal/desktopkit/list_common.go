@@ -25,6 +25,7 @@ type ListState struct {
 	gridLayout        bool
 	grid              gridSel
 	sel               *ui.Set[string]
+	rangeAnchor       string
 	cur               int // 键盘移动的起点行
 
 	ids   []string       // 当前帧 行号 -> 条目 id（分组头/占位行为 ""）
@@ -126,9 +127,31 @@ func (s *ListState) Select(ids ...string) {
 	s.cur = s.selectionRow(ids)
 	s.pendingSelection = append(s.pendingSelection[:0], ids...)
 	s.prevSel = s.selKey()
+	s.rangeAnchor = ""
 	s.cursor.Set("")
 	if len(ids) > 0 {
-		s.cursor.Set(ids[len(ids)-1])
+		s.rangeAnchor = ids[len(ids)-1]
+		s.cursor.Set(s.rangeAnchor)
+	}
+}
+
+// Keep the Shift anchor by ID across list remounts and row reordering.
+// Group headers and unloaded rows have no selectable ID.
+func (s *ListState) selectRange(to int) {
+	if to < 0 || to >= len(s.ids) {
+		return
+	}
+	from, ok := s.rowOf[s.rangeAnchor]
+	if !ok {
+		from = to
+		s.rangeAnchor = s.ids[to]
+	}
+	lo, hi := min(from, to), max(from, to)
+	s.sel.Clear()
+	for _, id := range s.ids[lo : hi+1] {
+		if id != "" {
+			s.sel.Add(id)
+		}
 	}
 }
 

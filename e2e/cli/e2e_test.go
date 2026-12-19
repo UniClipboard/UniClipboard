@@ -511,6 +511,16 @@ func cmdPair(ts *testscript.TestScript, _ bool, args []string) {
 		}
 		return m[1]
 	}
+	waitForPeer := func(n *node, step string, limit time.Duration, match func(string) bool) {
+		deadline := time.Now().Add(limit)
+		for time.Now().Before(deadline) {
+			if match(pairOutput(ts, n, step, "device", "list")) {
+				return
+			}
+			time.Sleep(250 * time.Millisecond)
+		}
+		ts.Fatalf("pair %s %s: timed out waiting for peer", n.name, step)
+	}
 	idA, idB := idOf(a), idOf(b)
 	if stage == "request" || stage == "both" {
 		addr := pairOutput(ts, a, "address", "device", "addr")
@@ -520,18 +530,15 @@ func cmdPair(ts *testscript.TestScript, _ bool, args []string) {
 			ts.Fatalf("pair %s request: no fingerprint", b.name)
 		}
 		waitFor := func(n *node, id string) {
-			deadline := time.Now().Add(30 * time.Second)
-			for time.Now().Before(deadline) {
-				o, _, _ := n.unic("device", "list")
-				if strings.Contains(o, id) {
-					if !strings.Contains(o, fp[1]) {
-						ts.Fatalf("pair %s request: fingerprint mismatch", n.name)
-					}
-					return
+			waitForPeer(n, "request", 30*time.Second, func(list string) bool {
+				if !strings.Contains(list, id) {
+					return false
 				}
-				time.Sleep(250 * time.Millisecond)
-			}
-			ts.Fatalf("pair %s request: peer request missing", n.name)
+				if !strings.Contains(list, fp[1]) {
+					ts.Fatalf("pair %s request: fingerprint mismatch", n.name)
+				}
+				return true
+			})
 		}
 		waitFor(a, idB)
 		waitFor(b, idA)
@@ -550,7 +557,8 @@ func cmdPair(ts *testscript.TestScript, _ bool, args []string) {
 			return // approvals only: a temporary service may end as soon as its own command does
 		}
 		for _, p := range [][2]string{{a.name, idB}, {b.name, idA}} {
-			cmdWait(ts, false, []string{p[0], p[1] + `\s+\S+\s+online`, "device", "list"})
+			online := regexp.MustCompile(p[1] + `\s+\S+\s+online`)
+			waitForPeer(st.node(ts, p[0]), "online", 40*time.Second, online.MatchString)
 		}
 	}
 }

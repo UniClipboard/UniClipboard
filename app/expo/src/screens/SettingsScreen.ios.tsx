@@ -5,6 +5,7 @@ import { frame, tint } from '@expo/ui/swift-ui/modifiers';
 
 import { IosPageChromeProvider, type IosPageChrome } from '@/components/ui';
 import { unicEngineNative } from '@/engine/nativeModule';
+import type { SettingsSubSection } from '@/navigation/AppNavigator.types';
 import { useHideTabBarOnSubPage } from '@/navigation/ios/useHideTabBarOnSubPage';
 import { iosAccentColor } from '@/theme/iosDesignTokens';
 import { AboutPage } from './settings/ios/AboutPage';
@@ -28,18 +29,41 @@ import type { IosSettingFieldEdit, IosSettingsPage } from './settings/ios/types'
 
 const fillModifier = frame({ maxWidth: Infinity, maxHeight: Infinity });
 const NAVIGATION_CHROME: IosPageChrome = { kind: 'navigation' };
+const IOS_SETTINGS_PAGES = new Set<string>([
+  'account',
+  'sync',
+  'history',
+  'storage',
+  'network',
+  'clipboard',
+  'keyboard',
+  'share',
+  'shortcuts',
+  'diagnostics',
+  'privacy',
+  'about',
+  'developer',
+]);
 
 /**
  * iOS「设置」标签页（对齐 v1 SettingsScreen.ios.tsx）。
  * 全屏 Host 内持有 SwiftUI NavigationStack，子页原生推入/侧滑返回并自动隐藏底部 Tab Bar；
  * 剪贴板授权图文引导、分享收藏引导与文本编辑 sheet 均作为导航栈兄弟节点由本稳定宿主持有。
  */
-export function SettingsScreen() {
-  const [path, setPath] = useState<string[]>([]);
+export function SettingsScreen({ initialSection }: { initialSection?: SettingsSubSection } = {}) {
+  const [path, setPath] = useState<string[]>(() =>
+    initialSection && IOS_SETTINGS_PAGES.has(initialSection) ? [initialSection] : [],
+  );
   const [clipboardGuideVisible, setClipboardGuideVisible] = useState(false);
   const [shareGuideVisible, setShareGuideVisible] = useState(false);
   const [fieldEdit, setFieldEdit] = useState<IosSettingFieldEdit | null>(null);
   useHideTabBarOnSubPage(path, 'Preferences');
+
+  useEffect(() => {
+    if (initialSection && IOS_SETTINGS_PAGES.has(initialSection)) {
+      setPath([initialSection]);
+    }
+  }, [initialSection]);
 
   useEffect(() => {
     const active = path[path.length - 1];

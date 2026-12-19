@@ -1935,5 +1935,30 @@ class UnicEngineModule : Module() {
     Function("hideAndroidSplashScreen") {
       AndroidSplashController.hide()
     }
+
+    Function("getDemoLaunchConfig") { ->
+      val context = appContext.reactContext ?: return@Function null
+      if (context.packageName != "app.uniclipboard.shell") return@Function null
+      val activity = appContext.currentActivity
+      val keys = listOf(
+        "UNIC_RUNTIME",
+        "UNIC_DEMO_SCENE",
+        "UNIC_DEMO_STAGE",
+        "UNIC_DEMO_LANGUAGE",
+        "UNIC_DEMO_THEME",
+        "UNIC_DEMO_TAB",
+        "UNIC_DEMO_SETTINGS_SECTION",
+        "UNIC_DEMO_SEED_JSON",
+        "UNIC_DEMO_SEED_B64",
+      )
+      val payload = JSONObject()
+      for (key in keys) {
+        val value = mobileLaunchOverride(activity, key)
+        if (!value.isNullOrEmpty()) {
+          payload.put(key, value)
+        }
+      }
+      if (payload.length() == 0) null else payload.toString()
+    }
   }
 }

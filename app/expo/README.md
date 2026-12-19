@@ -25,13 +25,21 @@ which files were adapted during migration.
 - Unified production & demo UI backed by a swappable `UnicEngineRuntime`
   (`src/engine/runtime.ts`): production runs against the native Go Engine
   (`src/engine/nativeRuntime.ts`), while demo mode (`EXPO_PUBLIC_UNIC_RUNTIME=demo`,
+  native dev-app launch overrides `UNIC_RUNTIME=demo` / `UNIC_DEMO_*`,
   or non-production JS-only runs without native `UnicEngine`) swaps in an
   in-memory runtime (`src/engine/demoRuntime.ts`) hydrated from the shared
-  iOS/Android JSON seed (`src/engine/demoSeed.default.json`, overridable via
-  `EXPO_PUBLIC_UNIC_DEMO_SEED_JSON` or `resetDemoRuntime({ seedDocument })`)
+  iOS/Android JSON seed (`src/engine/demoSeed.default.json`) and declarative
+  scene registry (`src/engine/demoScenes.json`, overridable via
+  `UNIC_DEMO_SCENE`, `UNIC_DEMO_SEED_JSON`, `UNIC_DEMO_SEED_B64`, or
+  `applyDemoScene(...)` / `resetDemoRuntime(...)`)
   driving the exact same production screens, stores, and event pipeline.
   Production release bundles (`UNIC_MOBILE_VARIANT=production`) strip the demo
-  runtime and JSON seed at bundle time via `metro.config.js`.
+  runtime, scene registry, and JSON seeds at bundle time via `metro.config.js`
+  (absolute-path redirect to `demoRuntimeLoader.prod.ts`), enforced by
+  `scripts/verify-shell.mjs`. Native launch config reading
+  (`UnicEngine.getDemoLaunchConfig`) is additionally restricted to the isolated
+  development app IDs (`app.uniclipboard.UniClipboard.dev` / `app.uniclipboard.shell`)
+  and returns `null` in Store builds.
 
 ## Development
 
@@ -51,7 +59,64 @@ npm run start:demo
 npm run ios:demo -- --device <device-id>
 npm run android:demo -- --device <device-id>
 # Optional: EXPO_PUBLIC_UNIC_DEMO_STAGE=main|onboarding|setup
+#           EXPO_PUBLIC_UNIC_DEMO_SCENE=<scene-id>
+#           EXPO_PUBLIC_UNIC_DEMO_LANGUAGE=zh-CN|en|de|ru|pt-BR
+#           EXPO_PUBLIC_UNIC_DEMO_THEME=light|dark|auto
 ```
+
+### Demo scenes and PR screenshot capture
+
+Declarative mobile UI scenes live in `src/engine/demoScenes.json` (typed in
+`src/engine/demoScenes.ts`) and cover transient approval/share sheets, tabs,
+settings sub-pages, onboarding, and migration flows without editing production
+UI components or invoking external URL schemes.
+
+List available scenes and capture clean PNG screenshots directly from an iOS
+Simulator and/or Android Emulator (physical Android devices are refused by
+default):
+
+```sh
+# List built-in declarative scenes (add --json for machine-readable output)
+npm run scenes:list
+
+# Capture transient approval scenes on iOS Simulator (zh-CN light + en dark)
+# Outputs default to <repo>/.artifacts/mobile-demo-scenes/<timestamp> (gitignored)
+npm run scenes:capture -- \
+  --platform ios \
+  --scene lan-approval-new,lan-approval-trusted,lan-approval-waiting \
+  --language zh-CN,en --theme light,dark
+
+# Capture on Android Emulator (pass --build on first run to compile/install the dev shell)
+npm run scenes:capture -- \
+  --platform android --build \
+  --scene lan-approval-new,lan-approval-trusted,lan-approval-waiting
+
+# Capture a full category or inject an ad-hoc UTF-8 JSON seed patch
+npm run scenes:capture -- --platform both --category approval
+npm run scenes:capture -- --platform ios --scene lan-approval-new \
+  --seed-file ../../.artifacts/custom-seed.json --language de --theme dark
+```
+
+How scene launch overrides are delivered without URL schemes:
+- **iOS Simulator**: `xcrun simctl launch --terminate-running-process` passes
+  `SIMCTL_CHILD_UNIC_RUNTIME=demo` and `SIMCTL_CHILD_UNIC_DEMO_*` (`SCENE`,
+  `STAGE`, `LANGUAGE`, `THEME`, `TAB`, `SETTINGS_SECTION`, `SEED_B64`) plus
+  `-AppleLanguages`, read synchronously via `UnicEngine.getDemoLaunchConfig()`
+  only when `CFBundleIdentifier == "app.uniclipboard.UniClipboard.dev"`.
+- **Android Emulator**: `adb shell am force-stop` + `am start -W --es UNIC_*`
+  passes the same keys as Intent extras (with custom seeds encoded as UTF-8
+  base64 via `UNIC_DEMO_SEED_B64`), read synchronously only when
+  `packageName == "app.uniclipboard.shell"`.
+- **Adding a new scene**: add a declarative entry under `scenes` in
+  `src/engine/demoScenes.json` (reusing `DemoSeedDocument` fields such as
+  `stage`, `devices`, `incoming_shares`, `setup_source`, `capabilities`, and
+  `ui: { tab, settings_section, language, theme, dismissed_approval_device_ids }`).
+  Then verify with `npm run scenes:capture -- --platform both --scene <new-id>`
+  and `npm run verify`.
+
+Each capture run validates PNG headers/dimensions, writes a `manifest.json`
+with SHA-256 digests, and prints a ready-to-paste `gh pr edit --attach`
+command for PR visual evidence.
 
 The default history includes PNG, JPEG, TIFF, GIF, WebP, HEIC, HEIF, and BMP
 samples. It includes an offset GIF frame and a wide WebP. Each entry keeps the

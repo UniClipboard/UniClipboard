@@ -174,7 +174,9 @@ try {
     if (
       process.env.UNIC_MOBILE_VARIANT === "production" &&
       sources.some((file) =>
-        /(?:^|\/)src\/engine\/(?:demo(?:Runtime|Fixtures)\.ts|demoSeed.*\.json)$/.test(file),
+        /(?:^|\/)src\/engine\/(?:demo(?:Runtime|RuntimeLoader|Fixtures|Scenes|LaunchConfig)\.ts|demo(?:Seed|Scenes).*\.json)$/.test(
+          file,
+        ),
       )
     )
       throw new Error(`Demo runtime leaked into production ${platform} bundle`);

@@ -242,9 +242,10 @@ lab runs remain open. These small samples do not estimate intermittency.
 
 **Open.** The maintainer accepted the passing M0 rows and authorized M1.
 The Make failure-propagation repair passed independent offline replay.
-Two real sync targets and the default directory batch failed. Keep those
-comparisons open. Native mobile teardown and formal verification remain
-outstanding. No caller has switched and no path has been retired.
+Both sync targets and the original directory race passed after repair.
+See the [candidate replay](#m1-candidate-replay) for the separate pairing
+failure. Native mobile teardown and formal verification remain outstanding.
+No caller has switched and no path has been retired.
 
 ### Make pipelines
 
@@ -301,9 +302,8 @@ first failure even when the wrapper now propagates it correctly.
 
 To check the second pipeline independently, run its Go command from the
 [Makefile](../../Makefile) with the same three environment settings.
-Keep both sync targets open. The observations locate the first failed
-assertions. They do not establish a transport or instrumentation cause.
-The thresholds and product assertions are unchanged.
+These rows record the first failures. The [repair evidence](#m1-repair-evidence)
+explains the observations and records the unchanged thresholds.
 
 ### Directory selection
 
@@ -327,7 +327,7 @@ Compare verdicts only. No performance or native clipboard claim follows.
 Run the default batch without `--run`. At `1a69d6117` it returned 1 in
 289.699 s. Frozen source and private cleanup checks passed. All 15 checksum
 entries verified. The [earlier CLI comparison](0067-engine-refactoring.md)
-also records this script failing. Its cause remains open on this revision.
+also records this script failing. See [repair evidence](#m1-repair-evidence) for the cause.
 
 | Default batch claim | Observation |
 |---|---|
@@ -425,12 +425,12 @@ The integration with current main retains its platform-specific app IDs.
 | Missing lab permission | At `1a69d6117` all five restricted sample commands without `--lab-ready` returned 2 with NOT_RUN before test actions. |
 | Mobile teardown on dedicated devices | NOT_RUN. Require two independent fresh runs with authorized simulators or emulators and a Windows guest. Inspect each uninstall, Windows stop, relay exit and private staging result. |
 | Supervised physical case 03 | NOT_RUN. The supervised pair remains unavailable. |
-| Independent candidate verification | Independent offline Make replay passed. Formal Gate 3 is pending. Retain the failing comparisons, all selectors and the three mobile controllers. Their duplicated operations are unchanged. Do not retire any path. |
+| Independent candidate verification | See the [independent results](#m1-candidate-replay). Formal DevLoop Gate 3 remains blocked. |
 
 ### M1 failure investigation
 
 Start from `61b13fba6`. Keep the original failures above and use a new
-checkout and private output for each attempt. All three checks are E1.
+checkout and private output for each attempt. The three repairs and the pairing control use E1 fixtures.
 No system clipboard, external collector or physical device is required.
 
 | Action and forbidden outcome | Roles and disposition | Replay from the repository root |
@@ -439,3 +439,87 @@ No system clipboard, external collector or physical device is required.
 | Interrupt a clip after 17 payload bytes. Require 17 failed bytes on each side and no remote application. | EXTEND the existing partial-write fixture and audit both session counters. | `make sync-observability-e2e` and `TestSendFaults` with the same binaries. |
 | Deliver over each passive route. Require known and unknown samples, forbid direct traffic under forced DERP and prove delivery after relay shutdown in direct mode. | EXTEND the current two-service workload and retain its production transport, polling deadlines and local OTLP sink. | `make sync-path-e2e`, including reconnect and isolation. |
 | Diagnose a nonzero pairing command before directory capture. Reject a successful verdict and disclosure of pairing arguments or output. | EXTEND the existing CLI pair command for the same two isolated nodes. Retain negative approvals and fingerprint checks. | Run the directory selector above with `directory-source-metadata`. For the failure control in a disposable checkout, replace only the `device addr` argument pair in `node.unic` with `device test-only-invalid-verb`. Inspect line 17 in the receipt. |
+
+### M1 repair evidence
+
+Keep the original run logs and digests above. Each reproduction used a new
+private output directory. The diagnostic build at `61b13fba6` added only
+elapsed times, delivery counts and finite OTLP labels and values to the test output.
+It used unchanged services and the original deadlines.
+
+| Claim | Original evidence | Repair and observation |
+|---|---|---|
+| Managed tree application | The focused run on `61b13fba6` failed at the same wait on line 21 after 44.78 s of script execution. The default receive destination supplies host references. It bypasses the temporary view that arms the read gate. | Select the existing `managed-cache` receiver for this lease scenario. At `3ce973d1d` the script passed in 37.18 s. Both boards retained the newer text. The tree stayed absent and staging was released after dismissal. The frozen input and cleanup checks passed. |
+| Failed send | The framed socket wrote 17 bytes including the four-byte length. The writer returned on error before accounting for the accepted payload. The outgoing failed counter was 0. | Exclude framing and account for the write result before returning its error. The injector now cuts the stream after 17 payload bytes. Outgoing failed bytes equalled 17 on `3ce973d1d`. |
+| Failed receive | The receiver observed only 13 payload bytes. | Incoming failed bytes equalled 17. The receiver reported zero remote applications. The partial-body case passed in 0.63 s. |
+| Failure reporting | The partial-body timeout prevented completion of the fault suite. | On `3ce973d1d` all three Make parents passed, including all four fault scenarios. `TestSendFaults` preserved the local commit, reported failure and returned CLI exit 4. Eight service cleanup records passed and 124 checksum entries verified. |
+| Active paths | With traffic every two seconds, both services reported only direct in direct mode and only DERP in forced mode. Each direction exported six samples in its first batch. The client now exposes passive status. | The real client and server must each export a positive count for the selected path. The workload spans the ten-second sampling interval and then leaves the connection idle. |
+| Idle path | Continuous delivery kept LastWrite fresh. No unknown series appeared. At the 120 s deadline, either submission or the next receiver history check could fail. | Require a positive outgoing unknown sample after traffic stops. Observe the ordinary export and verify a fresh delivery after the quiet interval. Keep the 120 s fixture deadline, explicit approvals and all content checks. |
+| Plugin cancellation | [PR race job](https://github.com/UniClipboard/UniClipboard/actions/runs/50457695487/job/155690046576) failed in `TestContentProcessE2E/text` at the post-cancel marker check. A diagnostic overlay on `3ce973d1d` delayed the helper's write by 100 ms after file creation and reproduced that failure. | At `f14f5ffa1` wait for the complete action name before cancellation. Both the same delay control and the unmodified action suite passed with the original 45 s parent deadline. The post-cancel marker, process reuse and audit checks remain. |
+
+To replay the adjacent send failure, run the following after the observability
+target in the same checkout. Give each execution a fresh output directory.
+
+```sh
+TMPDIR=/private/tmp UNIC_E2E=1 UNIC_E2E_BIN="$PWD/.cache/0020/bin" \
+  UNIC_E2E_ARTIFACTS="$PWD/.cache/0020/send-fault-replay" \
+  go test -race -count=1 -v ./e2e/cli -run '^TestSendFaults$'
+```
+
+For the plugin control, use a Go test overlay of
+[`action_test.go`](../../e2e/actioncontent/action_test.go). In the helper's
+`mark` function, only for `waitcancel`, create the empty admission file
+with mode 0600 and wait 100 ms before the existing write. Run
+`go test -race -overlay "$OVERLAY" -count=1 -v ./e2e/actioncontent -run '^TestContentProcessE2E$'`.
+Run `go test -race -count=1 ./e2e/actioncontent` without the overlay as well.
+
+### M1 candidate replay
+
+Use the commands in [M1 failure investigation](#m1-failure-investigation).
+Run the default directory batch in a fresh directory with `UNIC_LAN_E2E`
+unset. Retain each receipt separately. Each row below is a process check.
+No row proves native clipboard behavior or a distinct-device topology.
+
+| Claim | Revision | Result |
+|---|---|---|
+| Direct path | `6407e936d` | PASS in 62.26 s. The receiver reported six direct samples. The sender reported five direct samples and one unknown. History matched after the idle interval and again after shutdown of the only relay. |
+| Forced DERP | `6407e936d` | PASS in 61.14 s. The receiver reported six DERP samples. The sender reported five DERP samples and one unknown. Neither service reported direct. History matched after the idle interval. |
+| Path evidence | `6407e936d` | PASS. Verified each manifest, service digest, checksum list and decoded OTLP series. Transport versions come from the service build information. |
+| Listener restart | `6407e936d` | PASS in 8.36 s through the second Make pipeline. |
+| Relay isolation | `6407e936d` | PASS in 16.75 s through the same pipeline. |
+| Default batch receive race | `f14f5ffa1` | PASS in 37.94 s. This claim also passed in the focused replay. |
+| Default batch pairing | `f14f5ffa1` | FAIL in [directory-source-metadata](../../e2e/cli/testdata/directory-source-metadata.txtar) at line 17 after 15.20 s. The pair command returned exit 1 before the first capture. The receipt cannot identify the failing CLI operation. No provenance assertion ran. |
+| Default batch result | `f14f5ffa1` | FAIL. 19 of 20 scripts passed in 296.937 s. Frozen input and private cleanup passed. All 14 checksum entries verified. |
+| Source metadata | `6407e936d` | PASS in 48.15 s. The receiver retained the icon and source identifier after restart. The next automatic transfer had a new source and no stale icon. The final copy restored the icon. |
+| Default batch replay | `6407e936d` | PASS. All 20 scripts ran in 292.724 s. The receive race passed in 37.26 s. The selected cases and the two binary digests matched the preceding batch. Frozen inputs and private cleanup passed. All 15 checksum entries verified. This does not resolve the earlier pairing failure. |
+| Pairing evidence control | `610cfe6db` | The invalid-verb control above returned CLI exit 2 at the same line. The receipt omitted the operation. This reproduces the evidence gap only. The original exit was 1. |
+| Pairing evidence after repair | `9d3e5f59e` | PASS. The same control produced `pair alpha address: exit status 2` at line 17. The runner failed with exit 1. The receipt omitted the invalid argument and CLI output. The original pairing cause remains unconfirmed. |
+| Default batch after pairing diagnostics | `9d3e5f59e` | PASS. All 20 scripts ran in 287.256 s with the same binary digests. The receive race passed in 37.37 s. Source metadata passed in 52.77 s. Frozen input and private cleanup passed. All 15 checksum entries matched. |
+| Directory LAN opt-in | All three default batches | NOT_RUN. Each receipt lists the separate opt-in case. It is outside the 20 selected scripts. |
+| Race checks | `6407e936d` | PASS for wire, session, unicd, CLI and syncpath. The tagged unicd package passed separately. The untagged Go package check does not exercise opt-in E2E cases. |
+| Local 1 KiB text, node 1 to node 2 | `61b13fba6` → `6407e936d` | Median time to verification was 281.29 ms and 265.73 ms respectively. |
+| Local 1 KiB text, node 2 to node 1 | Same comparison | Median time to verification was 271.86 ms and 252.07 ms respectively. |
+| Independent Make controls | `6407e936d` | PASS. All 48 controls and 51 checksum entries verified. |
+| Independent plugin cancellation | `6407e936d` | PASS. The action suite passed under the race detector. |
+| Independent direct replay | `6407e936d` | PASS in 62.09 s. Delivery succeeded after the only relay stopped. |
+| Independent forced DERP replay | `6407e936d` | PASS in 61.01 s. No direct sample appeared. |
+| Independent reconnect | `6407e936d` | PASS in 8.33 s. |
+| Independent relay isolation | `6407e936d` | PASS in 16.59 s. |
+| Independent observability replay | `6407e936d` | PASS. All three Make parents passed, including the partial-body case in 0.29 s. |
+| Independent directory replay | `6407e936d` | PASS. The receive race passed in 37.37 s. The focused run took 54.583 s including setup and cleanup. |
+| Independent cleanup | `6407e936d` | PASS. Each of the three runs left zero new private directories and zero test services. All 87 entries of the independent checksum list matched. |
+| Independent source metadata | `9d3e5f59e` | PASS. The isolated selection completed in 61.603 s with private cleanup. |
+| Independent pairing evidence control | `9d3e5f59e` | PASS. The controlled child exited 2 and the runner exited 1. The receipt named the address step without the supplied argument. Neither replay left new private directories. All 21 checksum entries matched. |
+
+Run `./bench compare sync.local --base 61b13fba6 --candidate 6407e936d --output DIR --json`.
+Both revisions used a single host, one warmup and three measured rounds.
+All 62 checksum entries matched. The tool returned `unassessed`. The small
+sample does not establish a performance change. Format selection, idle
+memory, image workloads and startup were outside this payload-write comparison.
+
+Keep the original selectors and all three mobile controllers. No caller
+switched. No duplicate operation was retired. The five restricted samples
+and supervised physical case 03 remain NOT_RUN. Formal DevLoop Gate 3
+requires a registered issue and an eligible independent verifier. PR
+[#3356](https://github.com/UniClipboard/UniClipboard/pull/3356) has no
+confirmed issue binding. Keep M1 open and defer M2.

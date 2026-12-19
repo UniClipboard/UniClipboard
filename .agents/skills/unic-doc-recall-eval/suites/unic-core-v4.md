@@ -1,10 +1,10 @@
-# Suite: unic-core-v3
+# Suite: unic-core-v4
 
-- **Version**: `v3` (updated 2026-12-15)
-- **Verified**: `3b68253f8`
+- **Version**: `v4` (updated 2026-12-19)
+- **Verified**: `6de66c1`
 - **Model**: `flash_lite` (`TypeName: "research"`, isolated clean context per question)
 - **Coverage**: 15 questions × 4 objective boolean assertions = **60 assertions**
-- **Targets**: Long contracts/architecture pages (`observability-contract.md`, `desktop-runtime.md`, `local-service-contract.md` + sub-contracts), generated E2E indexes (`e2e/cli/CASES.md`, `app/desktop/e2e/CASES.md`), and global guardrails (`AGENTS.md`, `LESSONS.md`).
+- **Targets**: Long contracts/architecture pages (`observability-contract.md`, `desktop-runtime.md`, `local-service-contract.md` + sub-contracts), generated E2E indexes (`e2e/cli/CASES.md`, `app/desktop/e2e/CASES.md`), and global guardrails (`AGENTS.md`, `LESSONS.md`). Retired the saturated contract-index routing question from v3 to cover UI control stability.
 
 ---
 
@@ -95,6 +95,15 @@
   3. An idle worker alone does not prove that the Desktop UI applied the new revision; wait for the specific async result and UI reconciliation.
   4. Keep expiring visual fixture state valid beyond the full matrix run.
 
+### B7: Stable Desktop and Mobile Controls Across Content Changes
+- **Source docs**: `AGENTS.md`
+- **Prompt**: Read the repository instructions. When a Desktop form grows or a Mobile status label wraps after a settings change, what must happen to primary controls? How should variable text and fixed actions share space, and which viewport, language, and UI states must verification cover? Answer only from repository docs and list the file paths you read.
+- **Assertions**:
+  1. Keep primary controls reachable in the smallest supported Desktop and Mobile viewport.
+  2. Keep their position stable when status text, forms, or translated labels change.
+  3. Reserve space for text that can wrap; let variable labels shrink or ellipsize before fixed actions.
+  4. Verify affected states and verbose locales with rendered UI evidence.
+
 ---
 
 ## Group C — Index & Catalog Lookup
@@ -116,15 +125,6 @@
   2. Mode: `process`
   3. Run command: `make desktop-e2e CASE=desktop-lightweight-invalid-config-close`
   4. Expected & Forbidden: GUI/tray/panel terminate using last valid lightweight mode while independent `unicd` PID & generation remain; forbidden to return early on reload error, leave tray/panel resident, stop/replace `unicd`, or touch personal profile
-
-### C3: Contract Index Routing Accuracy
-- **Source docs**: `docs/contracts/README.md`, `docs/contracts/local-service-contract.md`
-- **Prompt**: 请查阅仓库契约索引文档，分别指出以下 4 类路由/规范各自归属的精确契约文件路径：1) `/ext/v1` 外部剪贴板监听器与 `external-api.token`；2) `cli-migration.json` 与未初始化退出码 6；3) `/v1/cue*` Action Cue 槽位；4) `/v1/audit/perf*` 本地性能采样。只基于仓库文档作答，并列出你实际读取的文件路径。
-- **Assertions**:
-  1. `/ext/v1` -> `docs/contracts/external-clipboard-api-contract.md`
-  2. `cli-migration.json` / exit 6 -> `docs/contracts/local-service-config-contract.md`
-  3. `/v1/cue*` -> `docs/contracts/local-service-plugins-contract.md`
-  4. `/v1/audit/perf*` -> `docs/contracts/local-audit-contract.md`
 
 ---
 

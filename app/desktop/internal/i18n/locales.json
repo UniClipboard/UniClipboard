@@ -19074,6 +19074,13 @@
     "pt-BR": "Adicione a linha include abaixo em %s uma vez; futuras edições de atalhos atualizarão o arquivo automaticamente.",
     "ru": "Добавьте строку подключения в %s один раз — дальнейшие изменения сочетаний обновляют файл автоматически."
   },
+  "此设备不支持复制该内容。": {
+    "de": "Dieser Inhalt kann auf diesem Gerät nicht kopiert werden.",
+    "en": "This device can’t copy this content.",
+    "ja": "このデバイスではこの内容をコピーできません。",
+    "pt-BR": "Este dispositivo não permite copiar este conteúdo.",
+    "ru": "На этом устройстве нельзя скопировать это содержимое."
+  },
   "复制失败，请重试。": {
     "de": "Kopieren fehlgeschlagen. Bitte erneut versuchen.",
     "en": "Copy failed. Please try again.",

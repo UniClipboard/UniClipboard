@@ -171,7 +171,7 @@ def exercise(repo, results):
     planner = "tools/ci/pr_changes.py"
     check("planner", preview({planner: (ROOT / planner).read_text() + "\n"}), FULL)
     root = DESKTOP + " desktop_e2e"
-    direct = root
+    direct = root + " desktop_race_only"
     check("component", preview({KIT: "edit"}), DESKTOP + " desktop_race_only")
     check("component-page", preview({KIT: "edit", PAGE: "edit"}), direct)
     check("mixed", preview({VIEW: "edit", PAGE: "edit", "engine/options.go": "edit"}), FULL)

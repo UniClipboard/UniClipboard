@@ -553,7 +553,7 @@ def plan_checks(args: argparse.Namespace, diff: Diff) -> dict:
     direct = args.pull_request and not args.preflight
     race = "off"
     if "test" in hits:
-        desktop = direct and diff.desktop_only and all(p.startswith("app/desktop/") for p in paths)
+        desktop = direct and diff.desktop_only and any(p.startswith("app/desktop/") for p in paths)
         race = "desktop" if desktop else "root"
     component = race == "desktop" and all(
         re.fullmatch(r"app/desktop/internal/desktopkit/[\w-]+\.go", p)

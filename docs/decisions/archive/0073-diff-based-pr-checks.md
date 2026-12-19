@@ -1,8 +1,16 @@
 # 0073 · Diff-based PR checks
 
-- Status — Accepted on 2026-12-19. Verify coverage before activation.
+- 状态：已归档（2026-12-19）
+- 落地：[PR check trigger boundaries](../../architecture/releases.md#pr-check-trigger-boundaries), [Repository overview](../../architecture/overview.md), [Memory checks](../../architecture/desktop-benchmark.md#fixed-native-memory-checks)
 - Scope — Job selection inside [PR checks](../../../.github/workflows/pr-checks.yml) and the diff reader shared with [package acceptance](../../../.github/workflows/package-acceptance.yml).
-- Landing pages — [PR check trigger boundaries](../../architecture/releases.md#pr-check-trigger-boundaries) and [Repository overview](../../architecture/overview.md).
+- Accepted on 2026-12-19.
+
+The [selection audit](../../exec/0073-pr-checks.md) records the comparisons
+and the replay command for both classifiers. Review added the preview
+recorder to Desktop race because its test reads Desktop sources without
+importing them. Detection also checks the generated Desktop catalogue when
+smoke is selected. The original package counts and CLI example below
+describe the baseline.
 
 ## Decision
 

@@ -366,6 +366,52 @@ benchmarks were not run. No performance improvement is claimed.
 
 ### Headless shutdown
 
+**EXTEND** the production Headless runner in `TestProductionHeadless`.
+Keep the existing CLI, daemon, plugin, directory clipboard and adapter
+crash scenarios. Reuse the local service generation and stop APIs.
+Require the matching daemon to exit within five seconds. Inspect its
+private plugin staging area before removing the fixture, including after
+a failed assertion. Preserve the native manifest and the first failure.
+
+| Claim | Baseline | Required result |
+|---|---|---|
+| Successful restart and teardown | Independent replay at `086385a3a` returned 0 from Make but left two Text Tools executables totaling 10,256,836 bytes. Both SHA-256 values matched the native manifest. | No staged copies after either restart or final shutdown. |
+| Pre-PR source | At `9a2e3b623` the focused production case passed 24 checks and left the same number of copies and bytes. | Keep all 24 checks and fail the runner on residue. |
+| Failure during the scenario | A separate host at `9a2e3b623` failed at pairing and retained one matching staged copy. Pairing on that host remains unresolved. | Clean up after early failure without losing the scenario error. |
+
+The old runner killed the daemon while its Text Tools process was
+active. The plugin driver removes the verified executable after waiting
+for that process. Killing the daemon prevented that cleanup. Use
+`Service` and `StopService` for the observed process and generation.
+Keep the forced stop for adapter crashes and failed daemon shutdown.
+
+Use a clean checkout with a fresh private `TMPDIR`. Run
+`make headless-e2e`. For a focused comparison run
+`UNIC_HEADLESS_E2E=1 UNIC_HEADLESS_ARTIFACTS="$OUT" go test -race
+./e2e/headless -count=1 -v -run '^TestProductionHeadless$'` with a
+fresh absolute output directory. For Make, use
+`OUT="$PWD/.cache/0015-acceptance"`. Inspect the 24 checks in
+`$OUT/manifest.json`. Require four true `daemon_cleanup` entries for
+`node-0`, `node-1`, `text-tools-enabled` and `restart`. Observe
+the Text Tools child during execution. Verify that no child or
+`unic-plugin-*` staging directory remains under the private temporary
+root after exit. For the original run compare each residual executable
+with `binary_sha256["example.texttools"]` before isolating the files.
+
+For each control, use a fresh Go test overlay of
+[`headless_test.go`](../../e2e/headless/headless_test.go) and add
+`-overlay "$OVERLAY"` to the focused command. Leave the tracked source
+and the five-second stop deadline unchanged. Check exit 1, the native
+`failed` verdict, the diagnostic and absence of staged copies after
+fixture cleanup.
+
+| Control | Injection | Expected observation |
+|---|---|---|
+| Early failure | Call `t.Fatal` immediately before `a.ExportTicket(ctx)`, after the Text Tools action. | The original failure survives. All three started generations clean up. |
+| Shutdown deadline | Also delay `close(p.done)` by six seconds only for `text-tools-enabled.log`. | Both failures survive. Only `text-tools-enabled` reports false. |
+| Wrong process | With the early failure, replace the observed PID with -1 only for `text-tools-enabled.log` before the PID check. | Reject the mismatch before requesting service shutdown. Reap the owned process. |
+| Staging residue | Without an early failure create an empty `unic-plugin-residue` directory in the `restart` temporary root immediately before `p.shutdown`. | All 24 checks finish. Only `restart` reports false. |
+
 | Claim | Original at `1323ca919` | Candidate at `1a69d6117` |
 |---|---|---|
 | Delayed adapter exit confirmation | The reconnect case passed after a six-second delay exceeded its five-second stop budget. | FAIL, exit 1. Retain the handle for cleanup. |

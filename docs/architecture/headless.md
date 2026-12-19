@@ -330,7 +330,13 @@ See the [local service contract](../contracts/local-service-contract.md),
 
 The [headless process fixture](../../e2e/headless/headless_test.go) waits up to
 five seconds for process reaping and log closure. A timeout fails the test
-and retains the handle for registered cleanup.
+and retains the handle for registered cleanup. In `TestProductionHeadless`,
+the runner checks the daemon PID and requests shutdown of the observed
+service generation before removing its profile. Each generation has its
+own temporary directory. A staged plugin left behind after exit fails the
+case. The runner writes the native manifest after registered cleanup so
+early failures and shutdown errors both affect the verdict. Adapter crash
+checks still terminate the adapter directly.
 
 Native macOS, Windows and Linux clipboard acceptance remains separate from process fixtures.
 The development archive builder does not supply signed platform installers, standalone service-manager registration or store publication. Separate Desktop format construction does not establish those release gates.

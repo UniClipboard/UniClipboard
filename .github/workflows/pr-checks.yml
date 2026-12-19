@@ -280,18 +280,28 @@ jobs:
           cp "$RUNNER_TEMP/go-packages.txt" "$dir/$SAMPLE.packages"
           xargs go test -race -timeout 15m -count=1 -json < "$dir/$SAMPLE.packages" |
             tee "$RUNNER_TEMP/$SAMPLE.log" |
-            jq -c 'select(.Action == "pass" or .Action == "skip" or .Action == "fail") | [.Package, .Test, .Action]' > "$dir/$SAMPLE.jsonl" ||
-            { jq -r '.Output // empty' "$RUNNER_TEMP/$SAMPLE.log" | tail -150; exit 1; }
+            jq -c 'select(.Action == "pass" or .Action == "skip" or .Action == "fail") | [.Package, .Test, .Action]' > "$dir/$SAMPLE.jsonl" || {
+              # Keep early failures even when other packages finish much later.
+              jq -nr --slurpfile results "$dir/$SAMPLE.jsonl" '
+                ($results | map(select(.[2] == "fail")) | INDEX(.[0] + ":" + .[1])) as $failed |
+                inputs | select($failed[.Package + ":" + .Test]) |
+                if .Action == "fail" then [.Package, .Test, .Action]
+                else (.Output // "" | capture("(?<line>[A-Za-z0-9_-]+[.]go:[0-9]+):").line) as $line |
+                  [.Package, .Test, $line] end | @tsv
+              ' "$RUNNER_TEMP/$SAMPLE.log" | tee "$dir/$SAMPLE.failures.tsv"
+              exit 1
+            }
           test -s "$dir/$SAMPLE.jsonl"
           jq -rs '.[] | select(.[1] == null) | @tsv' "$dir/$SAMPLE.jsonl"
       - name: Prove Desktop scope on the same candidate
-        if: github.event_name == 'pull_request'
+        id: desktop_packages
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.packages.outcome == 'success' }}
         shell: bash
         env:
           DESKTOP_RACE_ONLY: 'true'
         run: *select_packages
       - name: Exercise the Desktop package set without cached test results
-        if: github.event_name == 'pull_request'
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.desktop_packages.outcome == 'success' }}
         shell: bash
         env:
           SAMPLE: desktop

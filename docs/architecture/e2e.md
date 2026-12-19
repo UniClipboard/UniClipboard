@@ -3,6 +3,10 @@ paths:
   - e2e/run.py
   - e2e/runner.py
   - e2e/scenarios.py
+  - app/expo/e2e/android-original-image.py
+  - app/expo/e2e/android-shizuku-original-image.py
+  - app/expo/e2e/android_image.py
+  - app/expo/e2e/issue2738-ios-original-image.py
   - e2e/mobile/delivery.py
   - e2e/make-pipelines.sh
   - e2e/mobile-to-desktop/run.py
@@ -29,8 +33,8 @@ in one file. Use the smallest change that preserves the existing boundary.
 
 ## Current implementation
 
-The [sample selector](../../e2e/scenarios.py) selects one existing case or
-the smallest self-contained suite. The owning runner retains build, operation,
+The [shared entry](../../e2e/run.py) selects a case, a batch of distinct IDs
+or an ordered native group. The owning runner retains build, operation,
 timeout and teardown control. The launcher checks selection or native receipts
 and emits a per-attempt summary. The [catalog](../../e2e/CASES.md) remains the
 discovery entry for the full corpus.
@@ -122,12 +126,20 @@ CLI script also needs its own passing manifest. Desktop runs a repeated
 publishes the final manifest after private cleanup and report generation.
 The caller verifies that the exact set passed on the selected revision.
 Mobile Flow receipts bind the selected device, platform, Flow file digest,
-driver lockfile and Git revision. The Android image harness applies the
-same virtual-device check before the first fixture operation.
+driver lockfile and Git revision. The iOS and Android image harnesses use the same virtual-device
+check before the first fixture operation. The [Android image driver](../../app/expo/e2e/android_image.py)
+owns the shared format list, ADB operations and independent SQLite read.
+The iOS harness verifies fixture readback before checking Engine storage.
+Run image intake only on disposable devices. These controllers leave
+clipboard and history state on the device. The shared runner checks
+removal of its own local scratch directory.
 
 The [shared entry](../../e2e/run.py) reads the native inventories and
-the [bounded sample selectors](../../e2e/scenarios.py). It dispatches
+the [suite selectors](../../e2e/scenarios.py). It dispatches
 one selection to one owner. Discovery and prerequisite checks never
-allocate resources or execute scenarios. Missing permission stops the
-run before device interaction. The original sample command forwards
-to the same entry.
+allocate resources or execute scenarios. Restricted selections require `--lab-ready`
+before device interaction. The caller verifies permission and holds the
+resource lock. The flag only records that confirmation. The sample map contains ordinary selections.
+Real sync follows the supplied lab plan. Its narrow pairwise selection
+requires one verified delivery in each direction. The iOS latency
+selection checks the simulator plan and receipts in the requested order.

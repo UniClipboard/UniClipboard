@@ -6,15 +6,15 @@ import os
 import sys
 
 import scenarios
-from runner import ROOT, SampleFailure, cli_cases, desktop_cases, execute, invoke, missing_inputs
+from runner import ROOT, RunFailure, cli_cases, desktop_cases, execute, invoke, missing_inputs
 
-SUITES = ("sample", "cli", "desktop", "mobile", "conflict", "transfer-ux", "intake",
-          "delivery", "paint", "safari", "real")
+SUITES = (*scenarios.CASES, "cli", "desktop", "mobile", "conflict", "transfer-ux", *scenarios.IMAGE_SCRIPTS,
+          "delivery", "paint", "safari", "real", "ios-sync-latency")
 
 
 def catalog(suite):
-    if suite == "sample":
-        return [*scenarios.LOCAL, *scenarios.LABS]
+    if suite in scenarios.CASES:
+        return scenarios.CASES[suite]
     if suite == "cli":
         return {p.stem: p for p in sorted((ROOT / "e2e/cli/testdata").glob("*.txtar"))}
     if suite == "desktop":
@@ -23,12 +23,17 @@ def catalog(suite):
         return {case["id"]: case for case in cases()}
     if suite == "mobile":
         groups = json.loads(invoke("node", "app/expo/e2e/run.mjs", "--list"))
-        return groups["suites"] + ["shell/" + name for name in groups["shellFlows"]]
-    if suite in ("conflict", "transfer-ux", "intake"):
-        script = "android-original-image.py" if suite == "intake" else f"{suite}/run.py"
-        return json.loads(invoke(sys.executable, "-B", "app/expo/e2e/" + script, "--list"))
+        names = {name: groups["nativeSuites"] if name == "native" else [name] for name in groups["suites"]}
+        names.update({"shell/" + flow: [flow] for flow in groups["shellFlows"]})
+        return names
+    if suite in ("conflict", "transfer-ux", *scenarios.IMAGE_SCRIPTS):
+        script = scenarios.IMAGE_SCRIPTS.get(suite, f"{suite}/run.py")
+        cases = json.loads(invoke(sys.executable, "-B", "app/expo/e2e/" + script, "--list"))
+        return cases + ["wrong-mime"] if suite == "intake" else cases
     if suite == "real":
-        return ["sync"]
+        return ["sync", "pairwise"]
+    if suite == "ios-sync-latency":
+        return json.loads(invoke(sys.executable, "-B", "e2e/ios-sync-latency/run.py", "--list-cases"))
     from mobile.delivery import BASELINE_KINDS, IMAGE_FORMATS
     return BASELINE_KINDS if suite == "delivery" else IMAGE_FORMATS
 
@@ -37,7 +42,7 @@ def selection(args, available, parser):
     suite, cases = args.suite, args.cases
     if not cases or len(set(cases)) != len(cases) or not set(cases) <= set(available):
         parser.error("select one or more distinct IDs from the suite list")
-    if suite in ("sample", "real", "mobile") and len(cases) != 1:
+    if suite in (*scenarios.CASES, "real", "mobile", "shizuku") and len(cases) != 1:
         parser.error("select one case or one native group")
     platform = args.platform
     if suite in ("mobile", "conflict", "delivery"):
@@ -45,23 +50,21 @@ def selection(args, available, parser):
             parser.error("--platform is required")
     elif platform:
         parser.error("this suite has a fixed platform or uses its own lab")
-    elif suite in ("paint", "safari", "transfer-ux"):
+    elif suite in ("paint", "safari", "transfer-ux", "ios-intake", "ios-sync-latency"):
         platform = "ios"
-    elif suite == "intake":
+    elif suite in ("intake", "shizuku"):
         platform = "android"
     keys = []
     lab = True
     tools = ["git"]
-    if suite == "sample":
-        name = cases[0]
-        lab = name in scenarios.LABS
+    if suite in scenarios.CASES:
+        run = available[cases[0]]
+        lab = suite == "webinterop"
         if lab:
-            run, keys, extra = scenarios.LABS[name]
-            tools.extend(extra)
-        else:
-            run = scenarios.LOCAL[name]
-            if name not in ("release", "packaging"):
-                tools.append("go")
+            keys.append("UC_WEBSITE")
+            tools.append("bun")
+        if suite != "release" and (suite != "packaging" or cases == ["archive"]):
+            tools.append("go")
     elif suite == "cli":
         tools.append("go")
         lab = any("[!lan] skip" in available[name].read_text() for name in cases)
@@ -87,13 +90,19 @@ def selection(args, available, parser):
             if "CONTROL_DIR" in keys:
                 options.extend(["--control-dir", os.environ["CONTROL_DIR"]])
             return desktop_cases(out, cases, *options)
-    elif suite == "real":
-        keys.append("REAL_LAB")
+    elif suite in ("real", "ios-sync-latency"):
         tools.append("go")
+        if suite == "ios-sync-latency":
+            keys.append("IOS_LAB")
+            tools.extend(["node", "xcrun"])
+        else:
+            keys.append("REAL_LAB")
         def run(out):
-            return scenarios.real(out, sample=False)
+            return scenarios.real(out, suite, cases)
     else:
-        keys, extra = scenarios.mobile_requirements(suite, platform)
+        if suite == "intake" and "wrong-mime" in cases and (len(cases) < 2 or cases[-1] != "wrong-mime"):
+            parser.error("select a positive format before the final wrong-mime check")
+        keys, extra = scenarios.mobile_requirements(suite, platform, cases)
         tools.extend(extra)
         if suite in ("delivery", "paint", "safari"):
             if suite == "delivery" and len(cases) > 1 and list(available) != cases:
@@ -104,7 +113,7 @@ def selection(args, available, parser):
             if cases == ["transfer-demo"] and platform != "ios":
                 parser.error("transfer-demo requires iOS")
             def run(out):
-                return scenarios.mobile(out, platform, cases[0])
+                return scenarios.mobile(out, platform, cases[0], available[cases[0]])
         else:
             def run(out):
                 return scenarios.mobile_cases(out, suite, platform, cases)
@@ -130,7 +139,7 @@ def main(argv=None):
         parser.error("a suite is required")
     run, plan = selection(args, catalog(args.suite), parser)
     if args.action == "run":
-        return execute(args.suite, args.cases, run, requires_lab=plan["requires_lab"],
+        return execute(args.suite, args.cases, run, target=plan["platform"], requires_lab=plan["requires_lab"],
                        lab_ready=args.lab_ready, keys=plan["inputs"], tools=plan["tools"])
     if args.action == "doctor":
         missing = missing_inputs(plan["inputs"], plan["tools"])
@@ -144,5 +153,5 @@ def main(argv=None):
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except (FileNotFoundError, SampleFailure) as error:
+    except (FileNotFoundError, RunFailure) as error:
         sys.exit(f"Could not load the suite catalog ({type(error).__name__})")

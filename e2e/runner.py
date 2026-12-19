@@ -18,13 +18,13 @@ class Blocked(Exception):
     pass
 
 
-class SampleFailure(Exception):
+class RunFailure(Exception):
     pass
 
 
 def require(condition, message):
     if not condition:
-        raise SampleFailure(message)
+        raise RunFailure(message)
 
 
 def read(path):
@@ -37,7 +37,7 @@ def invoke(*argv, **env):
     if result.returncode:
         sites = re.findall(rb"[a-zA-Z0-9_]+(?:_test)?\.(?:go|py|mjs):[0-9]+", result.stdout + result.stderr)
         detail = ", ".join(dict.fromkeys(site.decode() for site in sites[:10]))
-        raise SampleFailure(f"{Path(argv[0]).name} exited {result.returncode} ({detail})")
+        raise RunFailure(f"{Path(argv[0]).name} exited {result.returncode} ({detail})")
     return result.stdout.decode(errors="replace")
 
 
@@ -77,7 +77,8 @@ def cli_cases(out, cases):
     revision = invoke("git", "rev-parse", "HEAD").strip()
     for case in cases:
         report = read(out / "cli" / ("script-" + case) / "manifest.json")
-        require(report["passed"] and report["source_sha"] == revision and report["binaries_sha256"],
+        require(report["passed"] and report["source_sha"] == revision and report["binaries_sha256"]
+                and "fixture_sha256" in report and report["source_files_sha256"],
                 "missing or stale CLI evidence")
     return result
 
@@ -87,10 +88,10 @@ def desktop_cases(out, cases, *options):
     selectors = [arg for case in cases for arg in ("--case", case)]
     invoke(sys.executable, "-B", "app/desktop/e2e/run.py", *selectors, *options, "--out", out / "desktop")
     report = read(out / "desktop/manifest.json")
-    passed = {name for name, row in report["cases"].items() if row["status"] == "PASS"}
+    executed = {name for name, row in report["cases"].items() if row["status"] != "NOT_RUN"}
     require(report["status"] == report["private_cleanup"] == "PASS" and report["snapshot_unchanged"]
             and report["source_head"] == invoke("git", "rev-parse", "HEAD").strip()
-            and passed == set(cases), "missing or stale Desktop evidence")
+            and executed == set(cases) and all(report["cases"][name]["status"] == "PASS" for name in cases), "missing or stale Desktop evidence")
     return {"passed": list(cases)}
 
 
@@ -99,26 +100,25 @@ def output_root():
 
 
 def missing_inputs(keys, tools):
-    missing = [key for key in keys if not os.environ.get(key)]
+    missing = [key for key in keys if not os.environ.get(key) or
+               (key == "UNIC_LAN_E2E" and os.environ[key] != "1")]
     missing.extend(tool for tool in tools if not shutil.which(tool))
     if "WINDOWS_VM" in keys and not output_root().is_relative_to(Path.home().resolve()):
         missing.append("output under macOS home")
     return missing
 
 
-def execute(suite, selected, run, *, requires_lab=False, lab_ready=False, keys=(), tools=()):
+def execute(suite, selected, run, *, target=None, requires_lab=False, lab_ready=False, keys=(), tools=()):
     require(bool(selected) and len(set(selected)) == len(selected), "empty or repeated selection")
     os.chdir(ROOT)
     os.umask(0o077)
     base = output_root()
     base.mkdir(parents=True, exist_ok=True)
-    out = Path(tempfile.mkdtemp(prefix=(selected[0] if suite == "sample" else suite) + "-", dir=base))
+    out = Path(tempfile.mkdtemp(prefix=suite + "-", dir=base))
     start = time.monotonic()
     result = {"suite": suite, "selected": list(selected), "status": "FAIL", "platform": platform.system(),
-              "started": time.time(),
+              "target_platform": target, "started": time.time(),
               "runner_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest()}
-    if suite == "sample":
-        result["sample"] = selected[0]
     tmp = None
     try:
         revision = invoke("git", "rev-parse", "HEAD").strip()
@@ -140,7 +140,7 @@ def execute(suite, selected, run, *, requires_lab=False, lab_ready=False, keys=(
         result.update(status="NOT_RUN", reason=str(error))
         return 2
     except Exception as error:
-        result["failure"] = str(error) if isinstance(error, SampleFailure) else type(error).__name__
+        result["failure"] = str(error) if isinstance(error, RunFailure) else type(error).__name__
         return 1
     finally:
         if tmp:

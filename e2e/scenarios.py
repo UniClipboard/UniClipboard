@@ -1,12 +1,11 @@
 """Selectors delegate to the original suite and verify its native receipts."""
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import time
 
-from runner import ROOT, Blocked, cli_cases, desktop_cases, go_case, invoke, read, require
+from runner import ROOT, Blocked, go_case, invoke, read, require
 
 
 def engine(out):
@@ -18,10 +17,6 @@ def pasteboard(out):
     if sys.platform != "darwin":
         raise Blocked("requires the isolated macOS named pasteboard")
     return go_case("./internal/nativeboard", "TestNativeImageEchoE2E")
-
-
-def cli(out):
-    return cli_cases(out, ["content-formats"])
 
 
 def headless(out):
@@ -93,21 +88,25 @@ def archive(out):
     return report
 
 
-def desktop(out, case):
-    return desktop_cases(out, [case])
-
-
-LOCAL = {
-    "engine": engine, "pasteboard": pasteboard, "cli": cli, "headless": headless, "plugin": plugin,
-    "trace": trace, "bindings": bindings, "release": release, "packaging": packaging, "archive": archive,
-    "network": lambda out: network(out, "TestTailcatReconnectAfterListenerRestart"),
-    "relay": lambda out: network(out, "TestTailcatSameRelayPeerIsolation"),
-    "desktop-view": lambda out: desktop(out, "sidebar-collapse"),
-    "desktop-process": lambda out: desktop(out, "audit-management"),
+# Native cases that have no separate script or flow catalog.
+CASES = {
+    "engine": {"verified-image-write": engine},
+    "pasteboard": {"image-echo": pasteboard},
+    "headless": {"migration-tags": headless},
+    "actioncontent": {"content-process": plugin},
+    "bindings": {"local-commit": bindings},
+    "tracecloud": {"local": trace},
+    "webinterop": {"browser": web},
+    "release": {"changelog": release},
+    "packaging": {"scope": packaging, "archive": archive},
+    "syncpath": {
+        "reconnect": lambda out: network(out, "TestTailcatReconnectAfterListenerRestart"),
+        "peer-isolation": lambda out: network(out, "TestTailcatSameRelayPeerIsolation"),
+    },
 }
 
 
-def mobile(out, platform="ios", selector="shell/search"):
+def mobile(out, platform, selector, expected):
     suite, _, flow = selector.partition("/")
     args = ["--suite", suite]
     if flow:
@@ -117,7 +116,8 @@ def mobile(out, platform="ios", selector="shell/search"):
            "--app", os.environ[platform.upper() + "_APP"], "--output", out / "mobile", *args)
     report = read(out / "mobile/receipt.json")
     require(report["status"] == "passed" and report["suite"] == suite
-            and report["platform"] == platform and report["selected"]
+            and report["platform"] == platform and report["scratchRemoved"]
+            and report["selected"] == expected
             and report["completed"] == report["selected"]
             and report["testSource"]["commit"] == invoke("git", "rev-parse", "HEAD").strip(),
             "incomplete mobile selection")
@@ -128,39 +128,41 @@ def mobile(out, platform="ios", selector="shell/search"):
     return {"passed": report["completed"], "receipt": "mobile/receipt.json"}
 
 
-def real(out, ios=False, *, sample=True):
-    suite = "ios-sync-latency" if ios else "sync"
-    lab = Path(os.environ["IOS_LAB" if ios else "REAL_LAB"])
-    flags = ["--suite", suite, "--lab", lab]
+def real(out, suite, cases):
+    ios = suite == "ios-sync-latency"
+    flags = ["--suite", "ios-sync-latency" if ios else "sync",
+             "--lab", os.environ["IOS_LAB" if ios else "REAL_LAB"]]
     plan = json.loads(invoke("go", "run", "./e2e/real", "plan", *flags))
-    if sample and ios:
-        require(plan["scenarios"] == ["hybrid_commit_tail"], "select hybrid_commit_tail only")
-    elif sample:
-        require(len(plan["nodes"]) == 2 and plan["scenarios"] == ["pairwise"]
+    if ios:
+        require(plan["scenarios"] == cases, "iOS lab must match the selected cases in order")
+    elif cases == ["pairwise"]:
+        require(len(plan["nodes"]) == 2 and plan["scenarios"] == cases
                 and plan["planned_measurements"] == 2, "select a single two-host pairwise run")
     invoke("go", "run", "./e2e/real", "run", *flags, "--out", out / "real")
     report = read(out / "real/public/manifest.json")
-    require(report["status"] == "passed" and not report.get("cleanup_errors"), "real run incomplete")
-    if not sample:
-        require(report["controller_private_removed"] and report["snapshot_unchanged"],
-                "incomplete Real cleanup")
-        rows = report["samples"]
-        require(plan["planned_measurements"] == len(rows) and rows
-                and all(row["hash_verified"] and row["delivery_count"] == 1 for row in rows),
-                "incomplete Real matrix")
-        return {"passed": plan["scenarios"], "observations": len(rows)}
+    require(report["mode"] == "run" and report["status"] == "passed" and not report.get("cleanup_errors")
+            and report["controller_private_removed"] and report["snapshot_unchanged"]
+            and report["source"]["head"] == invoke("git", "rev-parse", "HEAD").strip()
+            and report["planned_measurements"] == plan["planned_measurements"], "incomplete Real run")
     if ios:
         data = report["ios_sync_latency"]
         require(data["installed_app_verified"] and [(r["case"], r["status"]) for r in data["cases"]]
-                == [("hybrid_commit_tail", "passed")], "missing receiver receipt")
-        return {"passed": ["hybrid_commit_tail"]}
-    rows = report["samples"]
-    require(report["distinct_machine_identities"] == 2 and len(rows) == 2 and
-            {(r["sender"], r["receiver"]) for r in rows} ==
-            {(a, b) for a in plan["nodes"] for b in plan["nodes"] if a != b} and
-            all(r["hash_verified"] and r["delivery_count"] == 1 for r in rows),
-            "missing bidirectional exactly-once evidence")
-    return {"passed": ["pairwise"], "observations": len(rows)}
+                == [(name, "passed") for name in cases], "missing receiver receipt")
+        return {"passed": cases}
+    nodes = report["nodes"]
+    require(not report["shared_host_control"] and report["distinct_machine_identities"] == len(nodes)
+            and sorted(n["name"] for n in nodes) == sorted(plan["nodes"])
+            and report["suite"]["scenarios"] == plan["scenarios"] and report["checks"],
+            "unexpected Real workload or hosts")
+    rows = report.get("samples") or []
+    require(len(rows) == plan["planned_measurements"] and all(
+        row["hash_verified"] and row["delivery_count"] == 1 and row["history_id"] and row["receipt_id"]
+        for row in rows), "incomplete Real matrix")
+    if cases == ["pairwise"]:
+        require({(r["sender"], r["receiver"]) for r in rows} ==
+                {(a, b) for a in plan["nodes"] for b in plan["nodes"] if a != b},
+                "missing bidirectional evidence")
+    return {"passed": plan["scenarios"], "observations": len(rows)}
 
 
 def cross_app(out, suite, platform, cases):
@@ -206,13 +208,28 @@ def mobile_cases(out, suite, platform, cases):
     lab = os.environ
     args = ["--device", lab[platform.upper() + "_DEVICE"]]
     output = out / suite
-    if suite == "intake":
-        invoke(sys.executable, "-B", "app/expo/e2e/android-original-image.py", *args,
-               "--out", output, "--formats", ",".join(cases))
+    if suite in ("intake", "ios-intake", "shizuku"):
+        if suite == "shizuku":
+            args.extend(["--app-apk", lab["ANDROID_APP"], "--fixture-apk", lab["ANDROID_FIXTURE"]])
+            args.extend({"minimal": ["--minimal"], "oversize": ["--only-oversize"], "full": []}[cases[0]])
+        else:
+            if cases[-1] == "wrong-mime":
+                args.append("--negative")
+            args.extend(["--formats", ",".join(name for name in cases if name != "wrong-mime")])
+        invoke(sys.executable, "-B", "app/expo/e2e/" + IMAGE_SCRIPTS[suite], *args,
+               "--output" if platform == "ios" else "--out", output)
         receipt = read(output / "receipt.json")
         require(receipt["source_commit"] == invoke("git", "rev-parse", "HEAD").strip(), "stale image receipt")
-        require(receipt["status"] == "PASS" and [r["source"] for r in receipt["cases"]] == cases,
-                "incomplete Android image capture")
+        rows = receipt["cases"]
+        require(receipt["status"] == "PASS" and rows and all(r["status"] == "PASS" for r in rows),
+                "incomplete image capture")
+        if suite == "shizuku":
+            require(receipt["mode"] == cases[0], "unexpected Shizuku mode")
+        elif platform == "ios":
+            require([r["mime"] for r in rows] == ["image/" + name for name in cases], "wrong iOS selection")
+        else:
+            require(["wrong-mime" if "expected" in r else r["source"] for r in rows] == cases,
+                    "wrong Android selection")
     else:
         if suite == "conflict":
             args.extend(["--platform", platform])
@@ -232,11 +249,19 @@ def mobile_cases(out, suite, platform, cases):
     return {"passed": cases}
 
 
-def mobile_requirements(suite, platform):
+IMAGE_SCRIPTS = {"intake": "android-original-image.py", "ios-intake": "issue2738-ios-original-image.py",
+                 "shizuku": "android-shizuku-original-image.py"}
+
+
+def mobile_requirements(suite, platform, cases):
     prefix = platform.upper()
     keys = [prefix + "_DEVICE"]
     tools = ["xcrun" if platform == "ios" else "adb", "node"]
-    if suite != "intake":
+    if suite == "ios-intake" and set(cases) & {"jpeg", "tiff"}:
+        tools.append("sips")
+    if suite == "shizuku":
+        keys.append("ANDROID_FIXTURE")
+    if suite not in ("intake", "ios-intake"):
         keys.append(prefix + "_APP")
     if suite in ("conflict", "transfer-ux"):
         keys.extend([prefix + "_FIXTURE", "UNIC_E2E_BIN", "DERP_BIN"])
@@ -246,14 +271,3 @@ def mobile_requirements(suite, platform):
         if suite == "paint":
             keys.append("IOS_FIXTURE")
     return keys, tools
-
-
-# No device discovery or default target. The caller owns reservations and permissions.
-LABS = {
-    "desktop-native": (lambda out: desktop(out, "desktop-native-processes"), (), ("go", "ffmpeg", "ffprobe")),
-    "web": (web, ("UC_WEBSITE",), ("go", "bun")),
-    "mobile": (mobile, *mobile_requirements("mobile", "ios")),
-    "real": (real, ("REAL_LAB",), ("go",)),
-    "ios-pair": (lambda out: real(out, ios=True), ("IOS_LAB",), ("go", "node", "xcrun")),
-    "paint": (lambda out: cross_app(out, "paint", "ios", ["png"]), *mobile_requirements("paint", "ios")),
-}

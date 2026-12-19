@@ -2,7 +2,9 @@
 
 Apply the [ten rules](../guidelines/e2e-development.md#before-editing-e2e-tests)
 and [ownership boundaries](../architecture/e2e.md) throughout. Keep the existing
-DevLoop plan and handoff. Record one row per claim.
+DevLoop plan and handoff as historical records. See the
+[final migration scope](#final-migration-scope) for current commands.
+Record one row per claim.
 
 ## Sample acceptance gate
 
@@ -83,6 +85,8 @@ Keep the five NOT_RUN selectors and case 03 open. The following results
 describe the original revision. Keep all original callers and selectors.
 
 ### Replay and evidence
+
+The following command belongs to the pinned M0 revision only.
 
 Start from a clean checkout of the candidate. Follow the
 [sample prerequisites](../../e2e/samples/README.md) and
@@ -905,3 +909,40 @@ follows from these timings.
 | Mobile execution | Three Python controllers use one Flow driver and one pairing implementation. Two of them share local DERP setup and process teardown. | Hardware parity and two fresh runs remain NOT_RUN. |
 | Twohost evidence | One synthetic matrix was accepted. Nine malformed variants were rejected. | This checks the comparison process only. No physical or timing parity is claimed. |
 | Benchmark | The local two-node quick workload completed. | Interactive Desktop measurements were not authorized. The edits change test orchestration only. |
+
+## Final migration scope
+
+The maintainer requested removal of the duplicate execution paths in
+PR #3356 outside DevLoop. This supersedes the earlier retention decision
+for those paths. The comparison base is `266952ef88e0e4dc94a6b7775560cc119b52cfbe`.
+Keep the M0 and M1 records, the first pairing failures and the plugin
+cleanup failure. Device coverage remains NOT_RUN until measured.
+
+| Previous owner | Current replay and evidence |
+|---|---|
+| Sample launcher and aliases | Each row in the [sample map](../../e2e/samples/README.md) uses a suite and native selection. CLI and Desktop still support batches. The entry checks the selected platform, child receipts, revision and cleanup. |
+| Mobile image controllers | The Android foreground and Shizuku cases share fixture and SQLite access. iOS uses the common Flow driver and retains the 35-second history window. The unused combined setup and approval Flow is retired. Transfer UX runs setup before the fingerprint-checked handshake. |
+| Fixed macOS and Windows controllers | [Real](../../e2e/real/lab.twohost.example.toml) owns the contract, 72 CLI sends, 18 HTML sends, restart and revocation. [Offline replay](../../e2e/twohost/README.md) preserves the old reports and revision-specific recovery instructions. |
+| Original production callers | CI, Make, benchmarks and supervised incident 03 keep their existing entry points and assertions. No active caller invokes the retired launcher or fixed-host controller. |
+
+### Process comparison
+
+For a local control, replace only the Windows transport with `local` and
+remove its SSH alias in a private copy. Run the following command twice
+with fresh output directories. The role names identify directions only.
+Both processes run on the same machine.
+
+```sh
+go run ./e2e/real run --allow-shared-hosts --lab "$LOCAL_LAB" --out "$FRESH_OUTPUT"
+(cd "$FRESH_OUTPUT/public" && shasum -a 256 -c SHA256SUMS)
+```
+
+The first migration run timed out waiting for disconnect after unilateral
+removal. The removing peer had already dropped trust. The other endpoint
+still reported a connection four seconds later. Explicit refresh exposed
+the disconnect. Keep both endpoint checks and the four-second observation
+of the revoked receiver after a fresh local submission.
+
+Physical macOS and Windows parity, mobile devices, native Desktop input,
+Paint, Safari and the supervised incident remain NOT_RUN. A shared-host
+control cannot establish cross-platform timing or device coverage.

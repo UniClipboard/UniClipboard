@@ -596,3 +596,35 @@ These E1 replays cover isolated services. They do not confer lab permission
 or a DevLoop Gate 3 decision. Keep the first metadata pairing failure open.
 Retain the five NOT_RUN samples and supervised physical case 03. Leave all
 existing callers in place until the [M1 handoff](#m1-handoff) is complete.
+
+### M1 CLI process cleanup
+
+**EXTEND** the [CLI testscript runner](../../e2e/cli/e2e_test.go). Keep
+the daemon launch, background CLI commands, two directory clipboards and
+all scenario assertions in their current owners. Use the E1 directory
+runner from the repository root. No device or native clipboard is needed.
+
+| Claim | Baseline at `f3f942718` | Required result |
+|---|---|---|
+| Normal teardown | PASS in 13.17 s. | Reap both services before exit. |
+| Late daemon exit confirmation | Incorrect PASS in 18.08 s. The five-second timeout returned without recording a failure. | Fail the child and runner. Continue cleanup of every other child. |
+| Late background CLI exit confirmation | Incorrect PASS in 13.17 s. The deferred kill did not wait for the command. | Fail the child and runner if the waiter misses the same deadline. |
+| Scenario failure during failed cleanup | FAIL in 18.09 s. Only the file assertion survived. | Keep both failures in the receipt. |
+
+To replay the controls, use a clean disposable checkout. Create four
+scripts in `e2e/cli/testdata` named `cleanup-ok.txtar`, `cleanup-node.txtar`,
+`cleanup-node-both.txtar` and `cleanup-async.txtar`. Start each with
+`node-start alpha` and `node-start beta` on separate lines. Append
+`! exists beta/config.toml` only to the third and `u-async inspect alpha status`
+only to the fourth. In that copy of `e2e/cli/e2e_test.go`, delay the
+`cmdNodeStart` waiter for six seconds after `cmd.Wait()` and before
+`close(done)` only for alpha in the two `cleanup-node` scripts. Delay the
+`cmdUAsync` waiter for seven seconds after `cmd.Wait()` and before
+`close(run.done)` in `cleanup-async`. Keep all stop deadlines unchanged.
+
+Run `python3 tools/directorye2e/run.py --output DIR --run '^TestCLI$/^cleanup-'`.
+Inspect individual results and failures, the runner exit, private cleanup
+and `SHA256SUMS`. The batch already failed on the baseline due to the
+deliberate file assertion. Use the single delayed selectors separately
+to verify exit propagation. Run the unchanged default directory batch
+in a fresh checkout for normal pairing, transfer, cancellation and restart.

@@ -101,11 +101,25 @@ func shortTemp(t *testing.T) string {
 
 // state is one script's daemons.
 type state struct {
-	mu    sync.Mutex
-	work  string
-	nodes map[string]*node
-	async map[string]*asyncRun
-	rv    string // URL of the script's local code service, if started
+	mu              sync.Mutex
+	work            string
+	nodes           map[string]*node
+	async           map[string]*asyncRun
+	rv              string // URL of the script's local code service, if started
+	cleanupFailures []string
+}
+
+// Testscript runs deferred commands in reverse order. Collect failures until
+// every child has had a chance to stop, including on a failed script line.
+func (s *state) stopChild(name string, cmd *exec.Cmd, done <-chan struct{}) {
+	if err := cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+		s.cleanupFailures = append(s.cleanupFailures, name+" kill failed")
+	}
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		s.cleanupFailures = append(s.cleanupFailures, name+" exit not confirmed within 5s")
+	}
 }
 
 // asyncRun is a unic command running in the background of a script.
@@ -192,20 +206,19 @@ func setup(env *testscript.Env) error {
 					_ = os.WriteFile(filepath.Join(dir, n.name+".cache.json"), []byte(out), 0600)
 				}
 			}
-			n.kill(syscall.SIGKILL)
-			if n.done != nil {
-				select {
-				case <-n.done:
-				case <-time.After(5 * time.Second):
-				}
+			if n.done != nil && !stopped {
+				st.stopChild("daemon "+n.name, n.cmd, n.done)
 			}
 		}
 		for name := range st.nodes {
 			if data, err := os.ReadFile(filepath.Join(st.work, name+".log")); err == nil && bytes.Contains(data, []byte("WARNING: DATA RACE")) {
-				env.T().Fatal("daemon race detector reported a data race")
+				st.cleanupFailures = append(st.cleanupFailures, "daemon "+name+" reported a data race")
 			}
 		}
 		exportArtifact(env, st)
+		if len(st.cleanupFailures) != 0 {
+			env.T().Fatal("FAIL: CLI cleanup:", strings.Join(st.cleanupFailures, ", "))
+		}
 	})
 	return nil
 }
@@ -343,7 +356,7 @@ func cmdNodeStart(ts *testscript.TestScript, neg bool, args []string) {
 					ts.Fatalf("a second daemon on node %s's data directory exited, as it should, but node-start was not negated", args[0])
 				}
 			case <-time.After(10 * time.Second):
-				_ = second.Process.Kill()
+				st.stopChild("second daemon "+n.name, second, exited)
 				ts.Fatalf("a second daemon on node %s's data directory kept running", args[0])
 			}
 			return
@@ -826,7 +839,7 @@ func cmdUAsync(ts *testscript.TestScript, _ bool, args []string) {
 	st.mu.Lock()
 	st.async[args[0]] = run
 	st.mu.Unlock()
-	ts.Defer(func() { _ = cmd.Process.Kill() })
+	ts.Defer(func() { st.stopChild("command "+args[0], cmd, run.done) })
 }
 
 // u-input <id> <stderr-regexp> [line]: wait for output from a running terminal

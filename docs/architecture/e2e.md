@@ -40,6 +40,11 @@ to Go. It requires at least one started script, a terminal result for each
 script and successful parent and package results. A required skip yields
 `NOT_RUN` and exit 2. The default batch records the opt-in LAN script
 separately when the host has no LAN opt-in. Replay uses the original selector.
+The CLI testscript runner waits up to five seconds for each terminated
+daemon and background command to confirm exit. It finishes cleaning up
+the other children and reports any failure alongside the script result.
+The private cleanup field describes removal of the runner's temporary
+directory. Check the script result separately for process cleanup.
 
 For example, the [CLI scenario](../../e2e/cli/testdata/content-formats.txtar)
 uses alpha and beta. The [CLI runner and commands](../../e2e/cli/e2e_test.go)

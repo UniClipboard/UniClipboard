@@ -27,6 +27,7 @@ sys.path.insert(0, str(ROOT / "e2e"))
 from mobile import driver, lab
 from mobile.lab import start
 
+ALL_CASES = ("E2E-01", "E2E-02", "E2E-03")
 FIXTURE = "app.uniclipboard.e2e.clipboard"
 DEVICE_NAME = "Unic 0046 Desktop"
 
@@ -318,7 +319,7 @@ def run(options, receipt):
         if not desktop.get("id") or desktop.get("name") != DEVICE_NAME:
             raise RuntimeError("Unexpected isolated desktop identity")
         prefix = f"UC0046{options.platform.upper()}{int(time.time())}"
-        cases = options.case or ("E2E-01", "E2E-02", "E2E-03")
+        cases = options.case or ALL_CASES
         for case in cases:
             receipt["cases"][case] = {"status": "FAIL", "started_at": time.time()}
             row = receipt["cases"][case]
@@ -370,6 +371,9 @@ def write_receipt(options, receipt):
 
 
 def main():
+    if sys.argv[1:] == ["--list"]:
+        print(json.dumps(ALL_CASES))
+        return
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--platform", choices=("ios", "android"), required=True)
     parser.add_argument("--device", required=True)
@@ -379,7 +383,7 @@ def main():
     parser.add_argument("--derp-bin", type=Path, required=True)
     parser.add_argument("--desktop-clipboard", type=Path, help="Native named-pasteboard probe for the desktop host")
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--case", choices=("E2E-01", "E2E-02", "E2E-03"), action="append")
+    parser.add_argument("--case", choices=ALL_CASES, action="append")
     parser.add_argument("--grant-overlay", action="store_true", help="Grant SYSTEM_ALERT_WINDOW on Android before running")
     options = parser.parse_args()
     if options.case and len(set(options.case)) != len(options.case):
@@ -394,7 +398,7 @@ def main():
         "device": options.device,
         **lab.source_identity(),
         "artifacts": {},
-        "cases": {f"E2E-0{i}": {"status": "NOT_RUN"} for i in range(1, 5)},
+        "cases": {case: {"status": "NOT_RUN"} for case in (*ALL_CASES, "E2E-04")},
     }
     try:
         receipt["e2e"] = driver.mobile_version()

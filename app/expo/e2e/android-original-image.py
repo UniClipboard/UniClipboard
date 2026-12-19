@@ -113,16 +113,21 @@ def capture(device, name, *, mimes=None, expected_error=False):
 
 
 def main():
+    if sys.argv[1:] == ["--list"]:
+        print(json.dumps(list(CASES)))
+        return
     parser = argparse.ArgumentParser()
     parser.add_argument("--device", required=True)
     parser.add_argument("--out", type=pathlib.Path, required=True)
     parser.add_argument("--formats", default="png,jpeg,tiff,webp,gif,heic,heif")
     parser.add_argument("--negative", action="store_true")
     args = parser.parse_args()
+    formats = args.formats.split(",")
+    if len(set(formats)) != len(formats) or any(item not in CASES for item in formats):
+        parser.error("select each known image format once")
     args.out.mkdir(parents=True, exist_ok=True)
-    formats = [item for item in args.formats.split(",") if item]
-    if any(item not in CASES for item in formats):
-        parser.error("unknown image format")
+    if (args.out / "receipt.json").exists():
+        parser.error("select a fresh output directory")
     receipt = {
         "source_commit": subprocess.check_output(["git", "rev-parse", "HEAD"],
                                                  cwd=ROOT, text=True).strip(),
@@ -146,7 +151,7 @@ def main():
             print("wrong_mime", result["status"], flush=True)
     except Exception as error:
         receipt["first_error"] = str(error)
-    receipt["status"] = "PASS" if receipt["cases"] and all(
+    receipt["status"] = "PASS" if len(receipt["cases"]) == len(formats) + int(args.negative) and all(
         case["status"] == "PASS" for case in receipt["cases"]
     ) and "first_error" not in receipt else "FAIL"
     (args.out / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")

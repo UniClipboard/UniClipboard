@@ -487,6 +487,9 @@ def run(options, receipt):
 
 
 def main():
+    if sys.argv[1:] == ["--list"]:
+        print(json.dumps(ALL_CASES))
+        return
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--device", required=True, help="Booted iOS Simulator UUID")
     parser.add_argument("--app", type=Path, required=True, help="Release UniClipboardUIShell.app")

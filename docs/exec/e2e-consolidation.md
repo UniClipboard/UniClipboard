@@ -874,3 +874,7 @@ The inventory above describes the original callers.
 | M4.2 · Formats | REUSE the original image and first-frame expectations for JPEG, TIFF, GIF, HEIC, HEIF and WebP. | One format list drives the two consumer selectors. Native comparisons NOT_RUN. |
 | M4.3 · Windows | EXTRACT the Windows history baseline, export, UIA and duplicate checks. Select text or PNG independently or keep the batch. | Preserve the post-import baseline on iOS and the complete observation window. Both platforms NOT_RUN. |
 | M4.3 · Safari | REUSE original fixture preparation. RETAIN the Safari paste and echo checks separately. | Reverse delivery NOT_RUN. |
+| M4.4 · Conflict | REUSE the same three case IDs for discovery, validation and execution. | E2E-02 retains partial coverage. E2E-04 remains NOT_RUN. |
+| M4.4 · Transfer UX | RETAIN all nine case owners and their file preparation requirements. | Listing reads the same case tuple. Device replay NOT_RUN. |
+| M4.4 · Mobile UI | COMBINE suite selection and receipt tracking. Keep setup, permissions, history, partial repair and restart with their prerequisites. | Read-only discovery passed. Android fixture cleanup failure now fails execution. Native verification NOT_RUN. |
+| M4.4 · Image intake | REUSE the thirteen Android input names. Reject missing, repeated or incomplete selections. | Keep the negative MIME check with its required setup. Device replay NOT_RUN. |

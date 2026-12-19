@@ -9,7 +9,7 @@ paths:
   - e2e/mobile-to-desktop/derp
   - e2e/twohost/README.md
   - e2e/twohost/compare.py
-  - e2e/twohost/run.py
+  - e2e/twohost/summarize.py
   - Makefile
   - tools/docscheck
 ---
@@ -138,8 +138,11 @@ Native system clipboard access, additional mobile scenarios and physical iOS dev
 ## Two-host transfer comparison
 
 The [comparison workload](../../e2e/real/lab.twohost.example.toml) uses
-the existing pairwise scheduler. Each original macOS or Windows role
-sends twelve payloads in each of three rounds. The [offline comparison](../../e2e/twohost/compare.py)
-checks matching product binaries, successful exports, fresh history items
-and timing intervals. Workers report cleanup separately. Keep Twohost
-for its independent lifecycle, representation and historical replay checks.
+the existing contract, pairwise and isolation stages. Each host sends
+twelve CLI payloads and three two-part HTML payloads in each of three
+rounds. Restart checks retain the ordered history parts and tags. Each
+host exports a fresh delivery after restart. Revocation has a four-second
+negative observation window. The [offline comparison](../../e2e/twohost/compare.py)
+pairs 72 CLI timings from matching builds and verifies the 18 Real HTML
+deliveries separately. [Historical rendering](../../e2e/twohost/summarize.py)
+does not contact a host. Shared-host runs provide process evidence only.

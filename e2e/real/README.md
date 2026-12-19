@@ -6,7 +6,7 @@ For `sync`, the controller uses local processes, OpenSSH, or Parallels Desktop (
 
 See the [three-machine acceptance and retained failures](../../docs/exec/real-machine-harness.md) for executed coverage.
 
-This is the entry point for physical-host and native simulator testing. `e2e/twohost` preserves the earlier fixed-host scripts and receipts.
+This is the entry point for physical-host and native simulator testing. `e2e/twohost` preserves the historical report reader and comparison instructions.
 
 ## iOS simulator image send
 
@@ -200,7 +200,9 @@ For a focused real-host revocation/resource reproduction, select `scenarios = ["
 ### Twohost comparison
 
 Run the read-only plan with `go run ./e2e/real plan --suite sync --lab e2e/real/lab.twohost.example.toml`.
-It selects two directions, 12 payload cells and three rounds. Use a private
-copy with the original macOS and Windows roles for an authorized run.
-The [matrix comparison](../twohost/README.md#transfer-matrix-comparison)
-excludes HTML, restart and replay.
+The [two-host inventory](lab.twohost.example.toml) runs the contract checks,
+72 production CLI transfers, 18 ordered plain-text and HTML transfers and
+the isolation checks on one build. The workers compare history metadata
+across restart and export fresh content in both directions before the
+offline and revocation probes. Keep a private inventory with the original
+macOS and Windows roles. See the [comparison instructions](../twohost/README.md#transfer-matrix-comparison).

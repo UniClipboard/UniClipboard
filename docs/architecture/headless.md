@@ -330,6 +330,12 @@ A temporary service gives no continuous reception between CLI invocations; run `
 Temporary transfer has no GUI entry. This follow-up remains separate from the archived command-surface and host implementation. The page's reply (`push`) is not supported. The production code service for `uc-web-try` tickets is not verified; links work without it.
 Closing a desktop login session does not promise service survival; that depends on its service manager.
 
+The [lifecycle runner](../../e2e/cli/lifecycle_e2e_test.go) waits for child
+cleanup before recording a scenario. A filtered or skipped requirement is
+`NOT_RUN` and fails full-suite acceptance. A stopped-service receipt requires
+process exit, an absent socket and successful acquisition of the same profile
+transition lock used by the launcher within three seconds.
+
 CLI lifecycle acceptance gaps:
 
 - Process tests run on the host platform only. Other platforms are compile-checked (C36).

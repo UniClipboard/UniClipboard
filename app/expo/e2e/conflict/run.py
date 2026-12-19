@@ -4,15 +4,15 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
-import importlib.util
+from functools import partial
 import json
 import os
 from pathlib import Path
-import plistlib
 import re
 import shlex
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 from urllib.request import urlopen
@@ -22,29 +22,16 @@ from uuid import uuid4
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
 EXPO_E2E = HERE.parent
-BASELINE = ROOT / "e2e/mobile-to-desktop"
+sys.path.insert(0, str(ROOT / "e2e"))
+from mobile import driver, lab
+from mobile.lab import start
+
+ALL_CASES = ("E2E-01", "E2E-02", "E2E-03")
 FIXTURE = "app.uniclipboard.e2e.clipboard"
 DEVICE_NAME = "Unic 0046 Desktop"
 
-spec = importlib.util.spec_from_file_location("mobile_desktop", BASELINE / "run.py")
-baseline = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(baseline)
-
-
-def checked(*args, env=None, input=None, timeout=40):
-    return subprocess.run(
-        args, cwd=ROOT, env=env, input=input, capture_output=True, text=True,
-        timeout=timeout, check=True,
-    ).stdout.strip()
-
-
-def until(description, predicate, timeout=90):
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        if value := predicate():
-            return value
-        time.sleep(0.65)
-    raise RuntimeError(f"Timed out waiting for {description}")
+checked = partial(lab.checked, timeout=40)
+until = partial(lab.until, interval=0.65)
 
 
 def free_port():
@@ -59,27 +46,10 @@ def listening(port):
         return sock.connect_ex(("127.0.0.1", port)) == 0
 
 
-def start(cleanup, output, program, args=(), env=None):
-    stream = cleanup.enter_context((output / (program.name + ".log")).open("a"))
-    process = subprocess.Popen([program, *args], cwd=ROOT, env=env, stdout=stream, stderr=stream)
-
-    def stop():
-        if process.poll() is None:
-            process.terminate()
-            try:
-                process.wait(timeout=8)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait(timeout=5)
-
-    cleanup.callback(stop)
-    return process
-
-
 class Mobile:
     def __init__(self, options):
         self.options = options
-        self.app_id = baseline.APP_IDS[options.platform]
+        self.app_id = driver.APP_IDS[options.platform]
         self.ios = options.platform == "ios"
         self.device = options.device
         self.output = options.output
@@ -92,7 +62,7 @@ class Mobile:
         return checked("xcrun", "simctl", command, self.device, *args, **kwargs)
 
     def flow(self, name, step, **env):
-        baseline.run_flow(
+        driver.run_flow(
             self.options.platform, self.device, EXPO_E2E / "flows" / f"{name}.mjs", env, self.output / step,
         )
 
@@ -101,28 +71,19 @@ class Mobile:
             "UNIC_TAILCAT_DERP_MAP_URL": derp["map_url"],
             "UNIC_UPDATE_BASE_URL": "http://127.0.0.1:1",
         }
+        sdk = Path(os.environ.get("ANDROID_HOME", Path.home() / "Library/Android/sdk"))
+        for artifact, expected_id in ((self.options.app, self.app_id), (self.options.fixture, FIXTURE)):
+            driver.verify_artifact(self.options.platform, artifact, bundle_id=expected_id,
+                                   analyzer=sdk / "cmdline-tools/latest/bin/apkanalyzer")
+        driver.verify_virtual_device(self.options.platform, self.device)
         if self.ios:
-            for artifact, expected_id in ((self.options.app, self.app_id), (self.options.fixture, FIXTURE)):
-                with (artifact / "Info.plist").open("rb") as stream:
-                    if plistlib.load(stream)["CFBundleIdentifier"] != expected_id:
-                        raise RuntimeError(f"Expected the isolated iOS artifact {expected_id}")
-            devices = json.loads(checked("xcrun", "simctl", "list", "devices", "booted", "--json"))["devices"]
-            if not any(device["udid"] == self.device for group in devices.values() for device in group):
-                raise RuntimeError("Select a booted, disposable iOS Simulator")
             if f'"{self.app_id}"' in self.simctl("listapps"):
                 raise RuntimeError("Select an iOS Simulator without an existing shell installation")
             self.simctl("install", self.options.app, timeout=120)
             self.simctl("install", self.options.fixture, timeout=120)
         else:
-            if not re.fullmatch(r"emulator-[0-9]+", self.device):
-                raise RuntimeError("Select a disposable Android emulator")
             if self.adb("shell", "pm", "list", "packages", self.app_id):
                 raise RuntimeError("Select an Android emulator without an existing shell installation")
-            sdk = Path(os.environ.get("ANDROID_HOME", Path.home() / "Library/Android/sdk"))
-            analyzer = os.environ.get("APKANALYZER_BIN", sdk / "cmdline-tools/latest/bin/apkanalyzer")
-            for artifact, expected_id in ((self.options.app, self.app_id), (self.options.fixture, FIXTURE)):
-                if checked(analyzer, "manifest", "application-id", artifact) != expected_id:
-                    raise RuntimeError(f"Expected the isolated Android artifact {expected_id}")
             for port in (relay_port, derp["map_port"], derp["derp_port"]):
                 mapping = f"tcp:{port}"
                 self.adb("reverse", "--no-rebind", mapping, mapping)
@@ -233,10 +194,7 @@ def run_case(mobile, signals, case, row, acknowledgements, **inputs):
 def run(options, receipt):
     with ExitStack() as cleanup:
         private = Path(cleanup.enter_context(tempfile.TemporaryDirectory(prefix="uc46-", dir="/private/tmp")))
-        derp_ready = options.output / "derp-ready.json"
-        start(cleanup, options.output, options.derp_bin, ("--ready", str(derp_ready)))
-        until("local DERP", derp_ready.exists, timeout=10)
-        derp = json.loads(derp_ready.read_text())
+        derp = lab.start_derp(cleanup, options, interval=0.65)
         relay_port = free_port()
         upstream_port = free_port()
         while upstream_port == relay_port:
@@ -256,14 +214,7 @@ def run(options, receipt):
             with urlopen(relay_url + "/fixture/status", timeout=10) as response:
                 return json.load(response)["acknowledgements"]
 
-        env = os.environ | {
-            "UNIC_HOME": str(private), "UNIC_SOCK": str(private / "unic.sock"),
-            "UNIC_TAILCAT_DERP_MAP_URL": derp["map_url"], "UNIC_RELAY_URL": relay_url,
-            "UNIC_RELAY_ACCESS_KEY": "", "TMPDIR": "/private/tmp",
-        }
-        env.pop("UNIC_PROFILE", None)
-        env.pop("UNIC_MOCK_CLIPBOARD_DIR", None)
-        env.pop("UNIC_E2E_NAMED_PASTEBOARD", None)
+        env = lab.desktop_env(private, derp) | {"UNIC_RELAY_URL": relay_url, "UNIC_RELAY_ACCESS_KEY": ""}
         board_name = None
         if options.desktop_clipboard:
             build_info = checked("go", "version", "-m", options.bin_dir / "unicd")
@@ -322,7 +273,7 @@ def run(options, receipt):
         mobile.open()
         mobile.flow("conflict-setup", "setup", RELAY_URL=relay_url)
 
-        ticket = until("pairing ticket", lambda: pairing_ticket(cli))
+        ticket = until("pairing ticket", lambda: driver.pairing_ticket(cli))
         mobile.open()
 
         def approve_and_wait(peer_id, fingerprint):
@@ -337,7 +288,7 @@ def run(options, receipt):
 
             until("paired mobile peer connection and Relay route", paired_route)
 
-        baseline.pair_mobile(
+        driver.pair_mobile(
             options.platform, options.device, ticket, options.output / "pair-join",
             lambda: status().get("pending"), approve_and_wait,
         )
@@ -362,7 +313,7 @@ def run(options, receipt):
         if not desktop.get("id") or desktop.get("name") != DEVICE_NAME:
             raise RuntimeError("Unexpected isolated desktop identity")
         prefix = f"UC0046{options.platform.upper()}{int(time.time())}"
-        cases = options.case or ("E2E-01", "E2E-02", "E2E-03")
+        cases = options.case or ALL_CASES
         for case in cases:
             receipt["cases"][case] = {"status": "FAIL", "started_at": time.time()}
             row = receipt["cases"][case]
@@ -409,18 +360,14 @@ def run(options, receipt):
             write_receipt(options, receipt)
 
 
-def pairing_ticket(cli):
-    try:
-        return next((line.strip() for line in cli("device", "addr").splitlines() if line.startswith("unic-pair:")), None)
-    except subprocess.CalledProcessError:
-        return None
-
-
 def write_receipt(options, receipt):
     (options.output / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
 
 
 def main():
+    if sys.argv[1:] == ["--list"]:
+        print(json.dumps(ALL_CASES))
+        return
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--platform", choices=("ios", "android"), required=True)
     parser.add_argument("--device", required=True)
@@ -430,7 +377,7 @@ def main():
     parser.add_argument("--derp-bin", type=Path, required=True)
     parser.add_argument("--desktop-clipboard", type=Path, help="Native named-pasteboard probe for the desktop host")
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--case", choices=("E2E-01", "E2E-02", "E2E-03"), action="append")
+    parser.add_argument("--case", choices=ALL_CASES, action="append")
     parser.add_argument("--grant-overlay", action="store_true", help="Grant SYSTEM_ALERT_WINDOW on Android before running")
     options = parser.parse_args()
     if options.case and len(set(options.case)) != len(options.case):
@@ -443,17 +390,16 @@ def main():
     receipt = {
         "platform": options.platform,
         "device": options.device,
-        "commit": checked("git", "rev-parse", "HEAD"),
-        "tracked_diff_sha256_at_test": baseline.sha256_bytes(subprocess.check_output(["git", "diff", "--binary", "HEAD"], cwd=ROOT)),
+        **lab.source_identity(),
         "artifacts": {},
-        "cases": {f"E2E-0{i}": {"status": "NOT_RUN"} for i in range(1, 5)},
+        "cases": {case: {"status": "NOT_RUN"} for case in (*ALL_CASES, "E2E-04")},
     }
     try:
-        receipt["e2e"] = baseline.mobile_version()
+        receipt["e2e"] = driver.mobile_version()
         for artifact in (options.app, options.fixture, options.derp_bin, *(options.bin_dir / name for name in ("unic", "unicd", "unic-relay", "relayprobe"))):
-            receipt["artifacts"][str(artifact)] = baseline.sha256_tree(artifact)
+            receipt["artifacts"][str(artifact)] = driver.sha256_tree(artifact)
         if options.desktop_clipboard:
-            receipt["artifacts"][str(options.desktop_clipboard)] = baseline.sha256_tree(options.desktop_clipboard)
+            receipt["artifacts"][str(options.desktop_clipboard)] = driver.sha256_tree(options.desktop_clipboard)
         run(options, receipt)
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
         # Command arguments and child diagnostics can contain sensitive data.

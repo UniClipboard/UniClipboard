@@ -101,11 +101,25 @@ func shortTemp(t *testing.T) string {
 
 // state is one script's daemons.
 type state struct {
-	mu    sync.Mutex
-	work  string
-	nodes map[string]*node
-	async map[string]*asyncRun
-	rv    string // URL of the script's local code service, if started
+	mu              sync.Mutex
+	work            string
+	nodes           map[string]*node
+	async           map[string]*asyncRun
+	rv              string // URL of the script's local code service, if started
+	cleanupFailures []string
+}
+
+// Testscript runs deferred commands in reverse order. Collect failures until
+// every child has had a chance to stop, including on a failed script line.
+func (s *state) stopChild(name string, cmd *exec.Cmd, done <-chan struct{}) {
+	if err := cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+		s.cleanupFailures = append(s.cleanupFailures, name+" kill failed")
+	}
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		s.cleanupFailures = append(s.cleanupFailures, name+" exit not confirmed within 5s")
+	}
 }
 
 // asyncRun is a unic command running in the background of a script.
@@ -192,20 +206,21 @@ func setup(env *testscript.Env) error {
 					_ = os.WriteFile(filepath.Join(dir, n.name+".cache.json"), []byte(out), 0600)
 				}
 			}
-			n.kill(syscall.SIGKILL)
-			if n.done != nil {
-				select {
-				case <-n.done:
-				case <-time.After(5 * time.Second):
-				}
+			if n.done != nil && !stopped {
+				st.stopChild("daemon "+n.name, n.cmd, n.done)
 			}
 		}
 		for name := range st.nodes {
 			if data, err := os.ReadFile(filepath.Join(st.work, name+".log")); err == nil && bytes.Contains(data, []byte("WARNING: DATA RACE")) {
-				env.T().Fatal("daemon race detector reported a data race")
+				st.cleanupFailures = append(st.cleanupFailures, "daemon "+name+" reported a data race")
 			}
 		}
-		exportArtifact(env, st)
+		// Fatal marks the test failed before Go runs deferred functions.
+		// The manifest must include cleanup failures as well as script failures.
+		defer exportArtifact(env, st)
+		if len(st.cleanupFailures) != 0 {
+			env.T().Fatal("FAIL: CLI cleanup:", strings.Join(st.cleanupFailures, ", "))
+		}
 	})
 	return nil
 }
@@ -343,7 +358,7 @@ func cmdNodeStart(ts *testscript.TestScript, neg bool, args []string) {
 					ts.Fatalf("a second daemon on node %s's data directory exited, as it should, but node-start was not negated", args[0])
 				}
 			case <-time.After(10 * time.Second):
-				_ = second.Process.Kill()
+				st.stopChild("second daemon "+n.name, second, exited)
 				ts.Fatalf("a second daemon on node %s's data directory kept running", args[0])
 			}
 			return
@@ -472,12 +487,20 @@ func cmdWait(ts *testscript.TestScript, neg bool, args []string) {
 	}
 }
 
+// Identify the failed step without printing command arguments or pairing output.
+func pairOutput(ts *testscript.TestScript, n *node, step string, args ...string) string {
+	out, _, err := n.unic(args...)
+	if err != nil {
+		ts.Fatalf("pair %s %s: %v", n.name, step, err)
+	}
+	return out
+}
+
 func pendingFingerprint(ts *testscript.TestScript, n *node) string {
-	out, _, err := n.unic("device", "list")
-	ts.Check(err)
+	out := pairOutput(ts, n, "pending", "device", "list")
 	fp := regexp.MustCompile(`[0-9A-F]{4}(?: [0-9A-F]{4}){7}`).FindString(out)
 	if fp == "" {
-		ts.Fatalf("no fingerprint in requests: %s", out)
+		ts.Fatalf("pair %s pending: no fingerprint", n.name)
 	}
 	return fp
 }
@@ -496,37 +519,41 @@ func cmdPair(ts *testscript.TestScript, _ bool, args []string) {
 	st := stateOf(ts)
 	a, b := st.node(ts, args[0]), st.node(ts, args[1])
 	idOf := func(n *node) string {
-		o, _, err := n.unic("status")
-		ts.Check(err)
+		o := pairOutput(ts, n, "status", "status")
 		m := regexp.MustCompile(`\(([a-z0-9]{26})\)`).FindStringSubmatch(o)
 		if m == nil {
-			ts.Fatalf("no device id in status:\n%s", o)
+			ts.Fatalf("pair %s status: no device id", n.name)
 		}
 		return m[1]
 	}
+	waitForPeer := func(n *node, step string, limit time.Duration, match func(string) bool) {
+		deadline := time.Now().Add(limit)
+		for time.Now().Before(deadline) {
+			if match(pairOutput(ts, n, step, "device", "list")) {
+				return
+			}
+			time.Sleep(250 * time.Millisecond)
+		}
+		ts.Fatalf("pair %s %s: timed out waiting for peer", n.name, step)
+	}
 	idA, idB := idOf(a), idOf(b)
 	if stage == "request" || stage == "both" {
-		addr, _, err := a.unic("device", "addr")
-		ts.Check(err)
-		out, _, err := b.unic("device", "add", strings.TrimSpace(addr))
-		ts.Check(err)
+		addr := pairOutput(ts, a, "address", "device", "addr")
+		out := pairOutput(ts, b, "request", "device", "add", strings.TrimSpace(addr))
 		fp := regexp.MustCompile(`(?m)^Fingerprint: ([0-9A-F ]+?)\s{2}`).FindStringSubmatch(out)
 		if fp == nil {
-			ts.Fatalf("no fingerprint in pair output:\n%s", out)
+			ts.Fatalf("pair %s request: no fingerprint", b.name)
 		}
 		waitFor := func(n *node, id string) {
-			deadline := time.Now().Add(30 * time.Second)
-			for time.Now().Before(deadline) {
-				o, _, _ := n.unic("device", "list")
-				if strings.Contains(o, id) {
-					if !strings.Contains(o, fp[1]) {
-						ts.Fatalf("fingerprint on %s differs from %q:\n%s", n.name, fp[1], o)
-					}
-					return
+			waitForPeer(n, "request", 30*time.Second, func(list string) bool {
+				if !strings.Contains(list, id) {
+					return false
 				}
-				time.Sleep(250 * time.Millisecond)
-			}
-			ts.Fatalf("%s never saw a request from %s", n.name, id)
+				if !strings.Contains(list, fp[1]) {
+					ts.Fatalf("pair %s request: fingerprint mismatch", n.name)
+				}
+				return true
+			})
 		}
 		waitFor(a, idB)
 		waitFor(b, idA)
@@ -539,15 +566,14 @@ func cmdPair(ts *testscript.TestScript, _ bool, args []string) {
 		if _, _, err := a.unic("device", "approve", idB, "0000 0000 0000 0000 0000 0000 0000 0000"); err == nil {
 			ts.Fatalf("approval with wrong fingerprint succeeded")
 		}
-		_, _, err := a.unic("device", "approve", idB, fpB)
-		ts.Check(err)
-		_, _, err = b.unic("device", "approve", idA, fpA)
-		ts.Check(err)
+		pairOutput(ts, a, "approve", "device", "approve", idB, fpB)
+		pairOutput(ts, b, "approve", "device", "approve", idA, fpA)
 		if stage == "decide" {
 			return // approvals only: a temporary service may end as soon as its own command does
 		}
 		for _, p := range [][2]string{{a.name, idB}, {b.name, idA}} {
-			cmdWait(ts, false, []string{p[0], p[1] + `\s+\S+\s+online`, "device", "list"})
+			online := regexp.MustCompile(p[1] + `\s+\S+\s+online`)
+			waitForPeer(st.node(ts, p[0]), "online", 40*time.Second, online.MatchString)
 		}
 	}
 }
@@ -815,7 +841,7 @@ func cmdUAsync(ts *testscript.TestScript, _ bool, args []string) {
 	st.mu.Lock()
 	st.async[args[0]] = run
 	st.mu.Unlock()
-	ts.Defer(func() { _ = cmd.Process.Kill() })
+	ts.Defer(func() { st.stopChild("command "+args[0], cmd, run.done) })
 }
 
 // u-input <id> <stderr-regexp> [line]: wait for output from a running terminal

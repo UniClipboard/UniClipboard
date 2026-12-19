@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"reflect"
@@ -473,7 +474,7 @@ func (c *controller) contracts(ctx context.Context) error {
 		if out.Result.Phase != engineapi.SubmissionCommitted {
 			return fmt.Errorf("pending_local_commit_failed")
 		}
-		if err = sleep(ctx, time.Second); err != nil {
+		if err := sleep(ctx, 3*time.Second); err != nil {
 			return err
 		}
 		return audit(ctx, b, 0)
@@ -508,7 +509,11 @@ func (c *controller) contracts(ctx context.Context) error {
 	if err = b.call(ctx, "wait", waitRequest{TimeoutSeconds: c.config.Suite.ReceiveTimeoutSeconds}, &rx); err != nil {
 		return err
 	}
-	if err = sleep(ctx, time.Second); err != nil {
+	shown, err := b.cli(ctx, "recv", "show", rx.Receipt)
+	if err != nil || digest(shown.Out) != mail.Parts[0].SHA {
+		return errors.New("received_text_mismatch")
+	}
+	if err := sleep(ctx, 3*time.Second); err != nil {
 		return err
 	}
 	if err = audit(ctx, b, 1); err != nil {
@@ -546,7 +551,7 @@ func (c *controller) contracts(ctx context.Context) error {
 	if blocked.Result.Phase != engineapi.SubmissionCommitted || blocked.Result.SyncDisposition == engineapi.SyncQueued || !hasTag(it, "sensitive") || it.ExpiresAt == 0 {
 		return fmt.Errorf("sensitive_policy_failed")
 	}
-	if err = sleep(ctx, time.Second); err != nil {
+	if err := sleep(ctx, 4*time.Second); err != nil {
 		return err
 	}
 	if err = audit(ctx, b, 0); err != nil {
@@ -576,7 +581,7 @@ func (c *controller) contracts(ctx context.Context) error {
 		if out.Result.Phase != engineapi.SubmissionCommitted || out.Result.HistoryID == "" || out.Result.SyncDisposition != policy.want {
 			return fmt.Errorf("blocked_sync_prevented_local_commit")
 		}
-		if err = sleep(ctx, time.Second); err != nil {
+		if err := sleep(ctx, 3*time.Second); err != nil {
 			return err
 		}
 		if err = audit(ctx, b, 0); err != nil {
@@ -585,7 +590,7 @@ func (c *controller) contracts(ctx context.Context) error {
 		if err = a.action(ctx, "policy", map[string]bool{policy.key: true}); err != nil {
 			return err
 		}
-		if err = sleep(ctx, time.Second); err != nil {
+		if err := sleep(ctx, 3*time.Second); err != nil {
 			return err
 		}
 		if err = audit(ctx, b, 0); err != nil {
@@ -662,9 +667,32 @@ func (c *controller) isolation(ctx context.Context) error {
 		if !reflect.DeepEqual(historyIDs(h), historyIDs(snapshots[n])) {
 			return fmt.Errorf("%s: history_ids_changed_on_restart", n.name)
 		}
+		// A preserved ID alone does not prove the stored representations survived.
+		for i, previous := range snapshots[n].Items {
+			current := h.Items[i] // Workers sort by ID.
+			if current.Kind != previous.Kind || current.Origin != previous.Origin ||
+				!reflect.DeepEqual(current.Parts, previous.Parts) || !reflect.DeepEqual(current.Tags, previous.Tags) {
+				return fmt.Errorf("%s: history_item_changed_on_restart", n.name)
+			}
+		}
 	}
 	if err := requireExistingMesh(ctx, c.nodes); err != nil {
 		return err
+	}
+	if len(c.nodes) == 2 {
+		for i, sender := range c.nodes {
+			key := digest([]byte(c.manifest.RunID + "/post-restart/" + sender.name))[:32]
+			f, err := c.prepare(ctx, sender, payload{"text", 64}, key)
+			if err != nil {
+				return err
+			}
+			if _, err = c.transfer(ctx, "post-restart", sender, []*node{c.nodes[1-i]}, f, key, nil, 0, 64); err != nil {
+				return err
+			}
+		}
+		if err := c.check("isolation: both nodes exported fresh content after restart"); err != nil {
+			return err
+		}
 	}
 	if err := c.check("isolation: all node identities, trust and history IDs survive service restart"); err != nil {
 		return err
@@ -678,6 +706,9 @@ func (c *controller) isolation(ctx context.Context) error {
 		return err
 	}
 	victim.running = false
+	if _, err = source.cli(ctx, "device", "list", "--refresh", "--json"); err != nil {
+		return err
+	}
 	if err = poll(ctx, "offline_peer", func() (bool, error) {
 		s, err := state(ctx, source)
 		if err != nil {
@@ -735,6 +766,10 @@ func (c *controller) isolation(ctx context.Context) error {
 	if _, err = victim.cli(ctx, "device", "remove", source.deviceID); err != nil {
 		return err
 	}
+	// Status reads are passive. Probe the other endpoint after unilateral removal.
+	if _, err = source.cli(ctx, "device", "list", "--refresh", "--json"); err != nil {
+		return err
+	}
 	if err = waitEdge(ctx, source, victim, false); err != nil {
 		return err
 	}
@@ -749,7 +784,7 @@ func (c *controller) isolation(ctx context.Context) error {
 	if _, err = c.transfer(ctx, "isolation", source, receivers, f, digest([]byte(c.manifest.RunID + "revoked"))[:32], nil, 0, 128); err != nil {
 		return err
 	}
-	if err = sleep(ctx, time.Second); err != nil {
+	if err := sleep(ctx, 4*time.Second); err != nil {
 		return err
 	}
 	after, err = historyOf(ctx, victim)

@@ -1,5 +1,18 @@
 ---
 paths:
+  - e2e/run.py
+  - e2e/runner.py
+  - e2e/scenarios.py
+  - app/expo/e2e/android-original-image.py
+  - app/expo/e2e/android-shizuku-original-image.py
+  - app/expo/e2e/android_image.py
+  - app/expo/e2e/issue2738-ios-original-image.py
+  - e2e/mobile/delivery.py
+  - e2e/make-pipelines.sh
+  - e2e/mobile-to-desktop/run.py
+  - e2e/mobile/driver.py
+  - e2e/mobile/lab.py
+  - tools/directorye2e/run.py
   - e2e/samples
   - .agents/skills/unic-e2e
   - docs/guidelines/e2e-development.md
@@ -20,20 +33,55 @@ in one file. Use the smallest change that preserves the existing boundary.
 
 ## Current implementation
 
-The [sample launcher](../../e2e/samples/run.py) selects one existing case or
-the smallest self-contained suite. The owning runner retains build, operation,
+The [shared entry](../../e2e/run.py) selects a case, a batch of distinct IDs
+or an ordered native group. The owning runner retains build, operation,
 timeout and teardown control. The launcher checks selection or native receipts
 and emits a per-attempt summary. The [catalog](../../e2e/CASES.md) remains the
 discovery entry for the full corpus.
+
+The [Make runners](../../Makefile) that stream Go test output through
+`tee` require successful test and log-writer exits before checking the
+selected pass lines. The [offline control](../../e2e/make-pipelines.sh)
+exercises those process boundaries. The native suite still owns each
+product assertion. The passive path fixture uses the system temporary
+directory for service sockets. Choose a short `TMPDIR` on hosts with
+long paths. Forced DERP stays available until the services stop and flush
+their metrics. Only the direct case cuts the relay before a final send.
+
+The [directory runner](../../tools/directorye2e/run.py) delegates selection
+to Go. It requires at least one started script, a terminal result for each
+script and successful parent and package results. A required skip yields
+`NOT_RUN` and exit 2. The default batch records the opt-in LAN script
+separately when the host has no LAN opt-in. Replay uses the original selector.
+The CLI testscript runner waits up to five seconds for each terminated
+daemon and background command to confirm exit. It finishes cleaning up
+the other children and reports any failure alongside the script result.
+The private cleanup field describes removal of the runner's temporary
+directory. Check the script result separately for process cleanup.
 
 For example, the [CLI scenario](../../e2e/cli/testdata/content-formats.txtar)
 uses alpha and beta. The [CLI runner and commands](../../e2e/cli/e2e_test.go)
 bind those roles to isolated service profiles and directory clipboards.
 A missing HTML representation must fail even if text arrives.
 
+Conflict, Transfer UX and cross-app delivery call the [mobile driver](../../e2e/mobile/driver.py).
+It validates virtual devices and checks Flow receipts against the requested
+device, platform and Flow path. Pairing compares the complete fingerprint,
+waits for native confirmation and rechecks the pending request before the
+suite approves it. Each suite still decides when its peer is ready.
+
+The [mobile lab](../../e2e/mobile/lab.py) binds selected virtual devices to
+their builds. Conflict and Transfer UX share local DERP readiness and
+private desktop profiles. Their own runners set relay and pacing overrides.
+The Windows bridge has a separate DERP address and shutdown checks.
+
 For the Paint sample, the lab supplies a disposable simulator and VM. The
 [cross-app runner](../../e2e/mobile-to-desktop/run.py) coordinates the mobile
 flow and [Windows operations](../../e2e/mobile-to-desktop/desktop_guest.ps1).
+It records the case verdict separately from shutdown, uninstall and private
+staging cleanup. When iOS termination times out, the runner still attempts
+uninstall on the verified simulator. It records termination failure separately
+from uninstall success. A failed cleanup prevents run acceptance.
 The scenario compares the original bytes and the pixels saved by Paint and
 checks the receiver history delta. Preserve the consumer endpoint whenever
 drivers change. A database receipt alone cannot establish a successful paste.
@@ -67,3 +115,31 @@ and replay. [Real testing](real-machine-testing.md) owns coordinated host runs.
 Legacy scripts still mix responsibilities. The samples do not replace CI, infer
 hardware coverage or certify all legacy cleanup paths. Follow the
 [implementation plan](../exec/e2e-consolidation.md) before any wider conversion.
+
+## Native selection and evidence
+
+The [shared runner](../../e2e/runner.py) uses the same private attempt
+directory and revision check for single selections and batches. Go JSON
+must include successful package, parent and selected child results. Each
+CLI script also needs its own passing manifest. Desktop runs a repeated
+`--case` selection in one snapshot. Its owner checks native results and
+publishes the final manifest after private cleanup and report generation.
+The caller verifies that the exact set passed on the selected revision.
+Mobile Flow receipts bind the selected device, platform, Flow file digest,
+driver lockfile and Git revision. The iOS and Android image harnesses use the same virtual-device
+check before the first fixture operation. The [Android image driver](../../app/expo/e2e/android_image.py)
+owns the shared format list, ADB operations and independent SQLite read.
+The iOS harness verifies fixture readback before checking Engine storage.
+Run image intake only on disposable devices. These controllers leave
+clipboard and history state on the device. The shared runner checks
+removal of its own local scratch directory.
+
+The [shared entry](../../e2e/run.py) reads the native inventories and
+the [suite selectors](../../e2e/scenarios.py). It dispatches
+one selection to one owner. Discovery and prerequisite checks never
+allocate resources or execute scenarios. Restricted selections require `--lab-ready`
+before device interaction. The caller verifies permission and holds the
+resource lock. The flag only records that confirmation. The sample map contains ordinary selections.
+Real sync follows the supplied lab plan. Its narrow pairwise selection
+requires one verified delivery in each direction. The iOS latency
+selection checks the simulator plan and receipts in the requested order.

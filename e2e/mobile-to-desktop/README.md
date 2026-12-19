@@ -47,6 +47,17 @@ python3 e2e/mobile-to-desktop/run.py \
 - `<pair>-to-windows/`: per-step mobile E2E artifacts and Windows Desktop screenshots.
 - `SHA256SUMS`: checksums of all retained public evidence.
 
+A successful case can still have a failed run. Check the manifest status
+and cleanup fields before accepting a run. The runner uninstalls each
+shell it installed, including after a failed launch. On a verified iOS
+simulator, if the terminate command cannot start or exceeds 30 seconds,
+the runner still attempts uninstall with a 60-second deadline. The run
+fails with `ios_terminate_failed` even when `ios_app_uninstalled` is
+true. An earlier launch error stays in the manifest. A failed Windows
+stop, uninstall, local DERP shutdown timeout or private directory removal
+fails the run. A timeout requires a bounded wait after killing the child.
+`--keep-private` explicitly retains private staging.
+
 The controller passes the ticket and fixture variables to the child process
 through its environment. The `m2d-pair-join.mjs` flow keeps the approval sheet
 open in one session. It expands the full fingerprint and compares the digest
@@ -290,3 +301,12 @@ last test generation or digest no longer matches. Relaunch any previously
 running daily apps from a clean environment. Verify that the private socket
 stays closed. Record cleanup separately. Keep only sanitized reports and
 digests.
+
+### Individual delivery cases
+
+Pass `--delivery-kind text` or `--delivery-kind png` with the same authorized
+devices and inputs to isolate one baseline delivery per pair. Omit the flag
+for both. Paint and Safari use their own format lists. Each Paint case
+checks the original export, native paste, saved dimensions and pixels,
+then rechecks the same history item after the duplicate window. The sample
+uses this same PNG case. A basic PNG delivery does not certify a paste.

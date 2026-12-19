@@ -6,61 +6,17 @@ test app's private Engine history bytes; it never changes that storage.
 """
 
 import argparse
-import hashlib
 import json
 import pathlib
-import shlex
 import subprocess
 import sys
 import time
 
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
-DB = "/data/user/0/app.uniclipboard.shell/files/unic-v2/unic.db"
-HISTORY = "/data/user/0/app.uniclipboard.shell/files/unic-v2/history"
-BASE = ROOT / "engine/testdata/original-image-v2"
-IMAGES = pathlib.Path(__file__).resolve().parent / "fixtures/android-clipboard/images"
-CASES = {
-    "png": ("source.png", "image/png", BASE / "source.png"),
-    "jpeg": ("source.jpg", "image/jpeg", IMAGES / "source.jpg"),
-    "tiff": ("source.tiff", "image/tiff", IMAGES / "source.tiff"),
-    "webp": ("animation.webp", "image/webp", BASE / "animation.webp"),
-    "gif": ("animation.gif", "image/gif", BASE / "animation.gif"),
-    "heic": ("still.heic", "image/heic", BASE / "still.heic"),
-    "heif": ("still.heif", "image/heif", BASE / "still.heif"),
-    "heif_alt": ("still-alt.heif", "image/heif", IMAGES / "still-alt.heif"),
-    "heif_alt2": ("still-alt2.heif", "image/heif", IMAGES / "still-alt2.heif"),
-    "heif_alt3": ("still-alt3.heif", "image/heif", IMAGES / "still-alt3.heif"),
-    "heif_alt4": ("still-alt4.heif", "image/heif", IMAGES / "still-alt4.heif"),
-    "heif_alt5": ("still-alt5.heif", "image/heif", IMAGES / "still-alt5.heif"),
-    "heif_alt6": ("still-alt6.heif", "image/heif", IMAGES / "still-alt6.heif"),
-}
-
-
-def adb(device, *args, timeout=30):
-    result = subprocess.run(["adb", "-s", device, *args], capture_output=True,
-                            timeout=timeout, check=True)
-    return result.stdout
-
-
-def sql(device, query):
-    command = f"sqlite3 {shlex.quote(DB)} {shlex.quote(query)}"
-    return adb(device, "shell", f"su 0 {command}").decode().strip()
-
-
-def newest(device):
-    row = sql(device, "SELECT i.seq,i.kind,p.kind,p.mime,p.size,hex(p.inline),p.blob FROM "
-              "clip_items i JOIN clip_item_parts p ON p.item_seq=i.seq "
-              "ORDER BY i.seq DESC,p.ord LIMIT 1;")
-    if not row:
-        return None
-    seq, kind, part_kind, mime, size, inline_hex, blob = row.split("|", 6)
-    return dict(seq=int(seq), kind=kind, part_kind=part_kind, mime=mime,
-                size=int(size), inline_hex=inline_hex, blob=blob)
-
-
-def sha(data):
-    return hashlib.sha256(data).hexdigest()
+sys.path.insert(0, str(ROOT / "e2e"))
+from mobile.driver import sha256_bytes as sha, verify_virtual_device
+from android_image import CASES, HISTORY, adb, newest
 
 
 def put_image(device, filename, mimes):
@@ -113,20 +69,26 @@ def capture(device, name, *, mimes=None, expected_error=False):
 
 
 def main():
+    if sys.argv[1:] == ["--list"]:
+        print(json.dumps(list(CASES)))
+        return
     parser = argparse.ArgumentParser()
     parser.add_argument("--device", required=True)
     parser.add_argument("--out", type=pathlib.Path, required=True)
     parser.add_argument("--formats", default="png,jpeg,tiff,webp,gif,heic,heif")
     parser.add_argument("--negative", action="store_true")
     args = parser.parse_args()
+    formats = args.formats.split(",")
+    if len(set(formats)) != len(formats) or any(item not in CASES for item in formats):
+        parser.error("select each known image format once")
     args.out.mkdir(parents=True, exist_ok=True)
-    formats = [item for item in args.formats.split(",") if item]
-    if any(item not in CASES for item in formats):
-        parser.error("unknown image format")
+    if (args.out / "receipt.json").exists():
+        parser.error("select a fresh output directory")
+    verify_virtual_device("android", args.device)
     receipt = {
         "source_commit": subprocess.check_output(["git", "rev-parse", "HEAD"],
                                                  cwd=ROOT, text=True).strip(),
-        "device": args.device,
+        "device_sha256": sha(args.device.encode()),
         "api": adb(args.device, "shell", "getprop", "ro.build.version.sdk").decode().strip(),
         "model": adb(args.device, "shell", "getprop", "ro.product.model").decode().strip(),
         "cases": [],
@@ -145,8 +107,9 @@ def main():
             receipt["cases"].append(result)
             print("wrong_mime", result["status"], flush=True)
     except Exception as error:
-        receipt["first_error"] = str(error)
-    receipt["status"] = "PASS" if receipt["cases"] and all(
+        # Subprocess arguments can include a serial and private paths.
+        receipt["first_error"] = type(error).__name__
+    receipt["status"] = "PASS" if len(receipt["cases"]) == len(formats) + int(args.negative) and all(
         case["status"] == "PASS" for case in receipt["cases"]
     ) and "first_error" not in receipt else "FAIL"
     (args.out / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")

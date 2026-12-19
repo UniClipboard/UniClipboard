@@ -1,7 +1,7 @@
 # 用例: A late directory apply preserves a newer local copy
 # 目的: Verify the final production adapter recheck after directory materialization.
 # 流程:
-#   1. Hold only the fixture clipboard read after a received directory view exists.
+#   1. Use the managed receive cache. Hold the fixture clipboard read once the directory view exists.
 #   2. Copy newer local text while the old directory apply waits.
 #   3. Release the read and verify text, peer progress and directory lease cleanup.
 # 期望:
@@ -12,19 +12,20 @@
 mkdir source/tree/empty
 cp directory.txt source/tree/member
 node-start alpha
-node-start beta
+node-start beta managed-cache
 pair alpha beta
 retry-copy alpha beta warm-up
 board-apply-gate beta hold
 u alpha send --to all -f $WORK/source/tree --json
 stdout '"outcome":"success"'
 board-apply-gate beta wait
+! exists beta/board/files
 board-set beta text newer.txt
 board-apply-gate beta release
 board-wait beta text newer.txt
 board-wait alpha text newer.txt
 ! tree-wait beta source/tree
-received-dismiss-all beta
+received-dismiss-all beta deferred-directory
 ! directory-staging beta
 
 -- directory.txt --

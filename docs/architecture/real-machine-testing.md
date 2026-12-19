@@ -8,6 +8,8 @@ paths:
   - e2e/ios-sync-latency
   - e2e/mobile-to-desktop/derp
   - e2e/twohost/README.md
+  - e2e/twohost/compare.py
+  - e2e/twohost/summarize.py
   - Makefile
   - tools/docscheck
 ---
@@ -131,3 +133,18 @@ The documentation checker excludes generated `.cache` trees, as it excludes othe
 ## Gaps
 
 Native system clipboard access, additional mobile scenarios and physical iOS devices remain outside the iOS simulator catalog. Concurrent senders, additional pairing graphs, physical macOS AppKit `NSWorkspaceDidWakeNotification` delivery and physical Wi-Fi switching remain outside the CLI catalog (the optional `wake-refresh` scenario with `transport = "parallels"` exercises real-Tailcat connection refresh, `POST /v1/network/changed` half-open detection, and VM freeze/resume recovery). Abrupt power loss and bounded idle crash detection are not part of cooperative service-stop acceptance. Controller operating systems require separate native acceptance even when their target workers have been verified. Actual CLI platform coverage and retained failures are recorded in the [acceptance receipt](../exec/real-machine-harness.md).
+
+
+## Two-host transfer comparison
+
+The [comparison workload](../../e2e/real/lab.twohost.example.toml) uses
+the existing contract, pairwise and isolation stages. Each host sends
+twelve CLI payloads and three two-part HTML payloads in each of three
+rounds. Restart checks retain the ordered history parts and tags. Each
+host exports a fresh delivery after restart. Revocation has a four-second
+negative observation window. The [offline comparison](../../e2e/twohost/compare.py)
+pairs 72 CLI timings from matching builds and verifies the 18 Real HTML
+deliveries separately. The comparison requires distinct hosts, successful
+private cleanup and a graceful worker stop. Reports without export
+digests or history IDs support rendering only. [Historical rendering](../../e2e/twohost/summarize.py)
+does not contact a host. Shared-host runs provide process evidence only.

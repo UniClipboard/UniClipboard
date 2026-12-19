@@ -460,6 +460,21 @@ func TestSyncObservabilityFaults(t *testing.T) {
 		h.startConfig(t, fmt.Sprintf("[telemetry]\nendpoint=%q\n", h.server.URL))
 	}
 	pairSyncServices(t, a, b)
+	// Both private services are fresh. No successful payload or application
+	// is expected until the intentional copy in daily-persistence-failure.
+	initialBoard := b.get(t, "/v1/clipboard")
+	checkPartial := func(t *testing.T) {
+		t.Helper()
+		for _, h := range []*observabilityRun{a, b} {
+			if h.syncHistogramCount("unic.sync.transfer.duration", map[string]string{"result": "succeeded"}) != 0 ||
+				h.syncMetric("unic.sync.transfer.bytes", nil) != 17 {
+				t.Fatal("partial transfer reported a success or additional payload")
+			}
+		}
+		if !bytes.Equal(b.get(t, "/v1/clipboard"), initialBoard) || b.syncMetric("unic.sync.remote_applications", nil) != 0 || b.eventCount("remote_content_applied") != 0 {
+			t.Fatal("partial body became clipboard availability")
+		}
+	}
 	a.run(t, "partial-body", func(t *testing.T) {
 		syncControl(t, a, "partial-body")
 		a.cli(t, "dev", "copy", strings.Repeat("0020-partial-canary", 1024))
@@ -469,9 +484,7 @@ func TestSyncObservabilityFaults(t *testing.T) {
 		b.eventually(t, func() bool {
 			return b.syncMetric("unic.sync.transfer.bytes", map[string]string{"direction": "incoming", "result": "failed"}) == 17
 		})
-		if b.eventCount("remote_content_applied") != 0 {
-			t.Fatal("partial body became clipboard availability")
-		}
+		checkPartial(t)
 	})
 	a.run(t, "pending-recovery-and-timeout", func(t *testing.T) {
 		for _, h := range []*observabilityRun{a, b} {
@@ -500,6 +513,7 @@ func TestSyncObservabilityFaults(t *testing.T) {
 		})
 	})
 	a.run(t, "daily-persistence-failure", func(t *testing.T) {
+		checkPartial(t)
 		// Refuse a nonregular marker on restart; other analytics remain usable.
 		b.stop(t)
 		if err := os.Mkdir(filepath.Join(b.home, "analytics-remote-day"), 0700); err != nil {

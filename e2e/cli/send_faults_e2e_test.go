@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"os"
@@ -44,6 +45,7 @@ func TestSendFaults(t *testing.T) {
 	pairSyncServices(t, a, b)
 
 	a.run(t, "target-fails-mid-body", func(t *testing.T) {
+		initialBoard := b.get(t, "/v1/clipboard")
 		syncControl(t, a, "partial-body")
 		text := strings.Repeat("c23-partial-canary", 1024)
 		out, code := a.unicResult(t, "send", "--to", "all", "--json", "--request-id", "c23-partial", text)
@@ -74,7 +76,7 @@ func TestSendFaults(t *testing.T) {
 		if n := strings.Count(string(a.get(t, "/v1/history")), "c23-partial-canary"); n > 1 {
 			t.Fatalf("history holds %d entries, want at most 1", n)
 		}
-		if b.eventCount("remote_content_applied") != 0 && strings.Contains(string(b.get(t, "/v1/clipboard")), "c23-partial-canary") {
+		if !bytes.Equal(b.get(t, "/v1/clipboard"), initialBoard) || b.eventCount("remote_content_applied") != 0 {
 			t.Fatal("a partial body became clipboard content on the peer")
 		}
 	})

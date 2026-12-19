@@ -6,7 +6,7 @@ import (
 )
 
 // BodyObservation measures successful payload writes only. It is owned by one
-// SendStreamObserved call; headers and buffering overhead are excluded.
+// clip send; headers and buffering overhead are excluded.
 type BodyObservation struct {
 	Bytes       int64
 	PartIndex   int
@@ -29,13 +29,20 @@ type payloadWriter struct {
 func (w payloadWriter) Write(p []byte) (int, error) {
 	start := time.Now()
 	n, err := w.w.Write(p)
-	if w.o.First.IsZero() {
-		w.o.First = start
-	}
-	w.o.Last = time.Now()
-	w.o.Bytes += int64(n)
-	if n > 0 && w.o.OnProgress != nil {
-		w.o.OnProgress(w.o.Bytes, w.o.PartIndex)
-	}
+	w.o.recordWrite(start, n)
 	return n, err
+}
+
+func (o *BodyObservation) recordWrite(start time.Time, n int) {
+	if o == nil {
+		return
+	}
+	if o.First.IsZero() {
+		o.First = start
+	}
+	o.Last = time.Now()
+	o.Bytes += int64(n)
+	if n > 0 && o.OnProgress != nil {
+		o.OnProgress(o.Bytes, o.PartIndex)
+	}
 }

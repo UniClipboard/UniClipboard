@@ -3,8 +3,10 @@
 package syncpath
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
+	"debug/buildinfo"
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
@@ -74,14 +76,26 @@ func runPath(t *testing.T, bin, mode, cloudVersion string) {
 			_ = os.WriteFile(filepath.Join(dir, "failure.json"), b, 0600)
 		}
 	})
-	root, err := os.MkdirTemp("/private/tmp", "usp")
+	root, err := os.MkdirTemp("", "usp")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = os.RemoveAll(root) }()
 	var mu sync.Mutex
 	var decoded [][]byte
-	var paths []map[string]string
+	type series struct{ direction, path string }
+	// Each daemon has its own cumulative start time. A connection can run in
+	// either direction, so direction alone cannot identify the exporter.
+	streams := make(map[uint64]map[series]int64)
+	totals := func() map[series]int64 {
+		sum := make(map[series]int64)
+		for _, stream := range streams {
+			for key, value := range stream {
+				sum[key] += value
+			}
+		}
+		return sum
+	}
 	collector := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(io.LimitReader(r.Body, 8<<20))
 		if r.URL.Path != "/v1/metrics" {
@@ -105,11 +119,18 @@ func runPath(t *testing.T, bin, mode, cloudVersion string) {
 						continue
 					}
 					for _, p := range m.GetSum().GetDataPoints() {
+						if p.GetAsInt() <= 0 {
+							continue
+						}
 						attrs := map[string]string{}
 						for _, kv := range p.Attributes {
 							attrs[kv.Key] = kv.Value.GetStringValue()
 						}
-						paths = append(paths, attrs)
+						key := series{attrs["direction"], attrs["path"]}
+						if streams[p.StartTimeUnixNano] == nil {
+							streams[p.StartTimeUnixNano] = make(map[series]int64)
+						}
+						streams[p.StartTimeUnixNano][key] = p.GetAsInt()
 					}
 				}
 			}
@@ -131,7 +152,7 @@ func runPath(t *testing.T, bin, mode, cloudVersion string) {
 	var clients []*api.Client
 	var cmds []*exec.Cmd
 	var dones []chan error
-	defer func() {
+	stopServices := sync.OnceFunc(func() {
 		for i, c := range cmds {
 			_ = c.Process.Signal(syscall.SIGTERM)
 			select {
@@ -146,7 +167,8 @@ func runPath(t *testing.T, bin, mode, cloudVersion string) {
 				t.Error("service shutdown timeout")
 			}
 		}
-	}()
+	})
+	defer stopServices()
 	for i := 0; i < 2; i++ {
 		home := filepath.Join(root, fmt.Sprint(i))
 		sock := filepath.Join(root, fmt.Sprintf("s%d", i))
@@ -266,27 +288,37 @@ func runPath(t *testing.T, bin, mode, cloudVersion string) {
 		}
 		return
 	}
-	// Keep business traffic active until the normal 60-second export. Sampling
-	// observes existing traffic; no Ping/DiscoPing or timer-triggered transfer.
+	// Keep traffic active through both initial exports. A client can already
+	// have unknown samples at startup, so retain the cumulative baseline.
+	outgoingUnknown := series{"outgoing", "unknown"}
+	var beforeIdle int64
 	for n := 0; ; n++ {
 		submit(n)
 		mu.Lock()
-		known, unknown := false, false
-		for _, p := range paths {
-			known = known || p["path"] == mode
-			unknown = unknown || p["path"] == "unknown"
+		paths := totals()
+		in, out := series{"incoming", mode}, series{"outgoing", mode}
+		active := len(streams) == len(clients) && paths[in] > 0 && paths[out] > 0
+		for _, stream := range streams {
+			active = active && (stream[in] > 0 || stream[out] > 0)
 		}
+		beforeIdle = paths[outgoingUnknown]
 		mu.Unlock()
-		// The two services export independently, so the first batch may
-		// contain only the incoming peer's known path.
-		if known && unknown {
+		if active {
 			break
 		}
 		if ctx.Err() != nil {
-			t.Fatalf("path samples missing: known=%t unknown=%t", known, unknown)
+			t.Fatal("missing active path in the first exports")
 		}
 		time.Sleep(2 * time.Second)
 	}
+	// Let LastWrite expire (30 s) and span a complete sampling period (10 s)
+	// without business traffic. Only the exported delta proves the idle sample.
+	select {
+	case <-ctx.Done():
+		t.Fatal("fixture deadline during idle observation")
+	case <-time.After(42 * time.Second):
+	}
+	submit(999)
 	// For direct mode, removing the only relay independently proves a later
 	// delivered payload can use the remaining direct UDP path.
 	independent := "direct UDP disabled through maintained magicsock knob"
@@ -296,22 +328,28 @@ func runPath(t *testing.T, bin, mode, cloudVersion string) {
 		submit(1000)
 		independent = "payload received after the only local DERP server was closed"
 	}
+	// Shutdown flushes both exporters. Inspect all samples before sealing the run.
+	stopServices()
 	mu.Lock()
 	defer mu.Unlock()
+	if len(streams) != len(clients) || streams[0] != nil {
+		t.Fatal("expected a distinct cumulative start time for each service")
+	}
+	paths := totals()
+	if paths[outgoingUnknown] <= beforeIdle {
+		t.Errorf("no new outgoing unknown sample after idle: before=%d after=%d", beforeIdle, paths[outgoingUnknown])
+	}
 	known, unknown := 0, 0
-	for _, p := range paths {
-		if p["path"] == mode {
+	for p := range paths {
+		if p.path == mode {
 			known++
 		}
-		if p["path"] == "unknown" {
+		if p.path == "unknown" {
 			unknown++
 		}
-		if mode == "derp" && p["path"] == "direct" {
+		if mode == "derp" && p.path == "direct" {
 			t.Error("direct reported with direct UDP disabled")
 		}
-	}
-	if known == 0 || unknown == 0 {
-		t.Error("expected incoming known and unsupported outgoing unknown coverage")
 	}
 	dest := os.Getenv("UNIC_SYNC_PATH_ARTIFACTS")
 	if dest == "" {
@@ -326,10 +364,25 @@ func runPath(t *testing.T, bin, mode, cloudVersion string) {
 	binary, err := os.ReadFile(filepath.Join(bin, "unicd"))
 	must(t, err)
 	hash := sha256.Sum256(binary)
+	info, err := buildinfo.Read(bytes.NewReader(binary))
+	must(t, err)
+	versions := map[string]string{}
+	for _, dep := range info.Deps {
+		if dep.Path == "github.com/tailscale/tailcat" || dep.Path == "tailscale.com" {
+			name := dep.Path
+			if dep.Replace != nil {
+				dep = dep.Replace
+			}
+			versions[name] = dep.Path + "@" + dep.Version
+		}
+	}
+	if len(versions) != 2 {
+		t.Fatal("missing transport dependency in service build information")
+	}
 	head, _ := exec.Command("git", "rev-parse", "HEAD").Output()
-	write("manifest.json", map[string]any{"source_head": strings.TrimSpace(string(head)), "source_files_sha256": source, "binary_sha256": hex.EncodeToString(hash[:]), "build_tags": []string{"ts_omit_captiveportal", "ts_omit_portmapper"}, "race": true, "tailcat": "v0.7.0", "tailscale": "a2263542f260", "native_clipboard": "NOT_RUN", "hosted": "NOT_RUN"})
-	write("scenarios.json", map[string]any{"mode": mode, "failed": t.Failed(), "known_series_observations": known, "unknown_series_observations": unknown, "independent_control": independent, "duration_seconds": time.Since(start).Seconds()})
-	write("network-conditions.json", map[string]any{"derp": "local maintained derpserver with synthetic keys", "stun": "local maintained stuntest", "observer_active_probes": 0, "force_derp": mode == "derp", "direct_control": independent, "client_status": "unsupported; unknown"})
+	write("manifest.json", map[string]any{"source_head": strings.TrimSpace(string(head)), "source_files_sha256": source, "binary_sha256": hex.EncodeToString(hash[:]), "build_tags": []string{"ts_omit_captiveportal", "ts_omit_portmapper"}, "race": true, "tailcat": versions["github.com/tailscale/tailcat"], "tailscale": versions["tailscale.com"], "native_clipboard": "NOT_RUN", "hosted": "NOT_RUN"})
+	write("scenarios.json", map[string]any{"mode": mode, "failed": t.Failed(), "outgoing_unknown_before_idle": beforeIdle, "outgoing_unknown_final": paths[outgoingUnknown], "known_series_observations": known, "unknown_series_observations": unknown, "independent_control": independent, "duration_seconds": time.Since(start).Seconds()})
+	write("network-conditions.json", map[string]any{"derp": "local maintained derpserver with synthetic keys", "stun": "local maintained stuntest", "observer_active_probes": 0, "force_derp": mode == "derp", "direct_control": independent, "client_status": "passive active and idle observations"})
 	var output strings.Builder
 	for _, line := range decoded {
 		for _, secret := range []string{root, "private-path-fixture", string(ticket)} {

@@ -8,7 +8,7 @@ to inspect the disposable app's Engine history and temporary staging directory.
 
 import argparse
 import hashlib
-import importlib.util
+import sys
 import json
 import pathlib
 import subprocess
@@ -16,11 +16,11 @@ import time
 
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
-BASE = pathlib.Path(__file__).resolve().parent
-SPEC = importlib.util.spec_from_file_location("android_original_image", BASE / "android-original-image.py")
-assert SPEC and SPEC.loader
-COMMON = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(COMMON)
+sys.path.insert(0, str(ROOT / "e2e"))
+from mobile.driver import sha256_file as digest, verify_virtual_device
+from android_image import CASES, HISTORY, adb, newest
+
+MODES = ("full", "minimal", "oversize")
 STAGING = "/data/user/0/app.uniclipboard.shell/cache/unic-shizuku-clip"
 SOURCE_FILES = [
     "app/expo/modules/unic-engine/android/build.gradle",
@@ -36,23 +36,20 @@ SOURCE_FILES = [
     "app/expo/e2e/fixtures/android-clipboard/AndroidManifest.xml",
     "app/expo/e2e/fixtures/android-clipboard/build.sh",
     "app/expo/e2e/fixtures/android-clipboard/images/still-alt6.heif",
-    "app/expo/e2e/android-original-image.py",
+    "app/expo/e2e/android_image.py",
+    "e2e/mobile/driver.py",
     "app/expo/e2e/android-shizuku-original-image.py",
 ]
 
 
-def digest(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
 def shell(device, *args):
-    return COMMON.adb(device, "shell", *args).decode().strip()
+    return adb(device, "shell", *args).decode().strip()
 
 
 def installed_digest(device, path, api):
     if int(api) >= 26:
         return shell(device, "su", "0", "sha256sum", path).split()[0]
-    return hashlib.sha256(COMMON.adb(device, "exec-out", "su", "0", "cat", path)).hexdigest()
+    return hashlib.sha256(adb(device, "exec-out", "su", "0", "cat", path)).hexdigest()
 
 
 def stage_count(device):
@@ -71,16 +68,16 @@ def put(device, name, mimes, *, multiple=False):
 def wait_for_new(device, before, seconds=25):
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
-        row = COMMON.newest(device)
+        row = newest(device)
         if row and row["seq"] > before:
             return row
         time.sleep(0.5)
-    return COMMON.newest(device)
+    return newest(device)
 
 
 def positive(device, key, mimes):
-    name, expected_mime, source = COMMON.CASES[key]
-    before = COMMON.newest(device)
+    name, expected_mime, source = CASES[key]
+    before = newest(device)
     before_seq = before["seq"] if before else 0
     put(device, name, mimes)
     row = wait_for_new(device, before_seq)
@@ -93,8 +90,8 @@ def positive(device, key, mimes):
         return result
     result.update(kind=row["kind"], part_kind=row["part_kind"], mime=row["mime"],
                   stored_size=row["size"])
-    data = (COMMON.adb(device, "exec-out", "su", "0", "cat",
-                       f"{COMMON.HISTORY}/{row['blob']}/data") if row["blob"]
+    data = (adb(device, "exec-out", "su", "0", "cat",
+                       f"{HISTORY}/{row['blob']}/data") if row["blob"]
             else bytes.fromhex(row["inline_hex"]))
     result["stored_sha256"] = hashlib.sha256(data).hexdigest()
     result["status"] = "PASS" if (
@@ -129,11 +126,11 @@ def adb_failure(error):
 
 
 def multi_item_uri(device):
-    before = COMMON.newest(device)
+    before = newest(device)
     before_seq = before["seq"] if before else 0
     put(device, "still-alt5.heif", ["text/uri-list"], multiple=True)
     time.sleep(8)
-    after = COMMON.newest(device)
+    after = newest(device)
     after_seq = after["seq"] if after else 0
     result = {"case": "multi_item_uri_only_mime", "advertised_mimes": ["text/uri-list"],
               "clip_item_count": 2, "before_seq": before_seq, "after_seq": after_seq,
@@ -143,21 +140,21 @@ def multi_item_uri(device):
 
 
 def negative(device, name, mimes, *, expected_failure, timeout=30):
-    before = COMMON.newest(device)
+    before = newest(device)
     before_seq = before["seq"] if before else 0
-    COMMON.adb(device, "logcat", "-c")
+    adb(device, "logcat", "-c")
     started = time.monotonic()
     put(device, name, mimes)
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        observed = COMMON.adb(device, "logcat", "-d", "-s",
+        observed = adb(device, "logcat", "-d", "-s",
                               "UnicShizukuClip:*", "UnicEngineHost:*").decode()
         if failure_codes(observed):
             time.sleep(5)
             break
         time.sleep(0.5)
-    after = COMMON.newest(device)
-    safe_log = COMMON.adb(device, "logcat", "-d", "-s",
+    after = newest(device)
+    safe_log = adb(device, "logcat", "-d", "-s",
                           "UnicShizukuClip:*", "UnicEngineHost:*").decode()
     failures = failure_codes(safe_log)
     case = {"denied.heif": "denied_provider", "oversize.heif": "oversize_stream"}
@@ -175,6 +172,9 @@ def negative(device, name, mimes, *, expected_failure, timeout=30):
 
 
 def main():
+    if sys.argv[1:] == ["--list"]:
+        print(json.dumps(MODES))
+        return
     parser = argparse.ArgumentParser()
     parser.add_argument("--device", required=True)
     parser.add_argument("--out", required=True, type=pathlib.Path)
@@ -186,7 +186,10 @@ def main():
     if args.only_oversize and args.minimal:
         parser.error("choose one case mode")
     args.out.mkdir(parents=True, exist_ok=True)
-    avd = COMMON.adb(args.device, "emu", "avd", "name").decode().splitlines()[0]
+    if (args.out / "receipt.json").exists():
+        parser.error("select a fresh output directory")
+    verify_virtual_device("android", args.device)
+    avd = adb(args.device, "emu", "avd", "name").decode().splitlines()[0]
     if not avd.startswith("Unic2738_Image_API"):
         parser.error("device is not an isolated Unic2738 image AVD")
     api = shell(args.device, "getprop", "ro.build.version.sdk")
@@ -196,7 +199,7 @@ def main():
     service_row = next(line for line in processes.splitlines()
                        if line.rstrip().endswith("app.uniclipboard.shell:clipboard"))
     service_uid, service_pid = service_row.split()[:2]
-    service_records = COMMON.adb(args.device, "logcat", "-d", "-s", "UserServiceManager:*").decode()
+    service_records = adb(args.device, "logcat", "-d", "-s", "UserServiceManager:*").decode()
     service_versions = [line.split("version=", 1)[1].split(",", 1)[0]
                         for line in service_records.splitlines()
                         if "New service record app.uniclipboard.shell:" in line and "version=" in line]
@@ -220,7 +223,8 @@ def main():
         "source_commit": subprocess.check_output(["git", "rev-parse", "HEAD"],
                                                   cwd=ROOT, text=True).strip(),
         "source_sha256": {name: digest(ROOT / name) for name in SOURCE_FILES},
-        "device": args.device, "avd": avd,
+        "device_sha256": hashlib.sha256(args.device.encode()).hexdigest(),
+        "mode": "oversize" if args.only_oversize else "minimal" if args.minimal else "full",
         "api": api,
         "app_apk_sha256": digest(args.app_apk),
         "installed_app_apk_sha256": installed_app_sha,
@@ -270,8 +274,9 @@ def main():
     receipt["status"] = "PASS" if len(receipt["cases"]) == expected_count and all(
         item["status"] == "PASS" for item in receipt["cases"]
     ) and "first_error_type" not in receipt else "FAIL"
+    (args.out / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
     screenshot = args.out / "final.png"
-    screenshot.write_bytes(COMMON.adb(args.device, "exec-out", "screencap", "-p"))
+    screenshot.write_bytes(adb(args.device, "exec-out", "screencap", "-p"))
     receipt["screenshot_sha256"] = digest(screenshot)
     (args.out / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
     print(args.out / "receipt.json")

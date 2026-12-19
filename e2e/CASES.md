@@ -110,7 +110,7 @@ Use the controller for multi-step suites. Individual modules include setup and f
 
 [demo-e2e](../app/expo/e2e/flows/ios-transfer-demo-e2e.mjs),
 [set-prefs](../app/expo/e2e/flows/ios-transfer-set-prefs.mjs),
-[setup-and-pair](../app/expo/e2e/flows/ios-transfer-setup-and-pair.mjs),
+[pair after setup](mobile/driver.py),
 [setup](../app/expo/e2e/flows/ios-transfer-setup.mjs),
 [tx01-auto-copy-on](../app/expo/e2e/flows/ios-transfer-tx01-auto-copy-on.mjs),
 [tx02-auto-copy-off](../app/expo/e2e/flows/ios-transfer-tx02-auto-copy-off.mjs),
@@ -152,8 +152,8 @@ Use the controller for multi-step suites. Individual modules include setup and f
 - [Conflict relay probe](mobile-sync-conflict/relayprobe/main.go),
   [image database helper](original-image-v2-db/main.go), [source snapshot](sourcecapture/source.go)
   [loopback DERP](testderp/server.go) and [lab config](realconfig/config.go) support other suites.
-- [Two-host scripts](twohost/README.md) preserve earlier fixed-host experiments.
-  Use Real sync for new host configurations.
+- [Two-host reports](twohost/README.md) preserve earlier experiments.
+  Use [Real sync](real/lab.twohost.example.toml) for all two-host runs.
 
 ## Open coverage
 

@@ -529,6 +529,11 @@ func checkDataType(before, after types.Object) {
 	if before.Name() == "RestoreSyncResult" && before.Pkg().Path() == root {
 		want = strings.Replace(want, ";SyncError *Error ", ";SyncError *SyncError ", 1)
 	}
+	// New clients can explicitly include LAN when approving a ticket.
+	// Preserve every pre-existing field and require the exact new type.
+	if before.Name() == "ApproveDeviceRequest" && before.Pkg().Path() == contractPath && strings.HasPrefix(want, "struct{ID ") && strings.HasPrefix(shape(after), "struct{PairingScope ") {
+		want = strings.Replace(want, "struct{", `struct{PairingScope string "";`, 1)
+	}
 	// 0058 adds only these three optional request fields to Device. Once
 	// present in the baseline, they receive the ordinary exact comparison.
 	if before.Name() == "Device" && before.Pkg().Path() == contractPath && strings.HasPrefix(want, "struct{ID ") && strings.HasPrefix(shape(after), "struct{LANRequestID ") {

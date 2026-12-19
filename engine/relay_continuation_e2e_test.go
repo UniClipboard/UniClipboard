@@ -67,6 +67,7 @@ func observePhase2Envelope(raw []byte) phase2Envelope {
 }
 
 type phase2Wire struct {
+	Receiving                           *api.ReceiveProgress `json:",omitempty"`
 	Offers                              []phase2Envelope
 	ChunkFrames, Recorded, DroppedACK   []int
 	ChunkFrameTimes                     []int64
@@ -141,13 +142,16 @@ func (c *labConn) writePhase2(probe *phaseProbe, p []byte) (int, error) {
 		}
 		if c.continuation.chunk && c.continuation.index == 1 {
 			switch probe.scenario {
-			case "phase2_stall", "phase2_cooldown", "phase2_ws", "phase2_worker_stall", "phase2_reject_429", "phase2_reject_503", "phase2_reject_413", "phase2_reject_429_slow", "phase2_relay_timeout":
+			case "phase2_stall", "phase2_resume", "phase2_cooldown", "phase2_ws", "phase2_worker_stall", "phase2_reject_429", "phase2_reject_503", "phase2_reject_413", "phase2_reject_429_slow", "phase2_relay_timeout":
 				if !phase2PauseBody(c, probe, 0) {
 					return 0, net.ErrClosed
 				}
 			}
 		}
 		var interval time.Duration
+		if c.continuation.chunk && c.continuation.index == 1 && phase2PacedChunk(probe.scenario) {
+			interval = 110 * time.Millisecond
+		}
 		if strings.HasPrefix(probe.scenario, "phase2_latency_paced_") {
 			interval = phase2LatencyPace
 		}
@@ -266,7 +270,7 @@ func (c *labConn) writePhase2(probe *phaseProbe, p []byte) (int, error) {
 			stats.Disconnects++
 		}
 	case "relay_chunk_ack":
-		if frame.Status == wire.RelayChunkAckProgress && phase2LatencyScenario(probe.scenario) {
+		if frame.Status == wire.RelayChunkAckProgress && (phase2LatencyScenario(probe.scenario) || phase2PacedChunk(probe.scenario)) {
 			stats.ChunkProgress = append(stats.ChunkProgress, phase2ChunkProgress{At: time.Now().UnixNano(), Index: frame.Index, BytesReceived: frame.BytesReceived})
 		}
 		if frame.Status == wire.RelayChunkAckRecorded {
@@ -334,8 +338,11 @@ func (c *labConn) writePhase2(probe *phaseProbe, p []byte) (int, error) {
 	return n, err
 }
 
-// Pace real ciphertext bytes. The first chunk must beat the stall deadline.
-// The recovery chunk must continue to advance past that deadline.
+func phase2PacedChunk(scenario string) bool {
+	return scenario == "phase2_sustained" || scenario == "phase2_slow_relay" || scenario == "phase2_unmeasured"
+}
+
+// Pace actual ciphertext writes without blocking the ACK reader.
 func (c *labConn) writePacedPhase2(p []byte, interval time.Duration) (int, error) {
 	const stride = 32 << 10
 	var written int
@@ -365,6 +372,7 @@ func (c *labConn) writePacedPhase2(p []byte, interval time.Duration) (int, error
 }
 
 type phase2RelayTrace struct {
+	CreatedAt                                                          int64 `json:",omitempty"`
 	Requests, Lists, PartialLists, WebSocketDrops, WebSocketSuppressed int
 	ACKs, Deletes, ReservedCreates, MailboxRequests                    int
 	Creates                                                            []phase2Envelope
@@ -427,6 +435,15 @@ func (f *phase2RelayFixture) event(_ *http.Request, ev relayserver.SSEEvent, raw
 func (f *phase2RelayFixture) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	path, method := req.URL.Path, req.Method
 	if !f.armed.Load() {
+		// Limit only the prior upload. The tested transfer has exactly
+		// the same P2P impairment as the fast and unknown Relay controls.
+		if f.scenario == "phase2_slow_relay" && method == http.MethodPut && strings.HasPrefix(path, "/_s3/") {
+			select {
+			case <-time.After(4 * time.Second):
+			case <-req.Context().Done():
+				return
+			}
+		}
 		f.ref.ServeHTTP(w, req)
 		if method == http.MethodGet && strings.HasSuffix(path, "/transfers") {
 			f.mu.Lock()
@@ -467,6 +484,16 @@ func (f *phase2RelayFixture) ServeHTTP(w http.ResponseWriter, req *http.Request)
 		}
 	}
 	if strings.Contains(path, "/transfers/") && (method == http.MethodDelete || strings.HasSuffix(path, "/ack") || strings.HasSuffix(path, "/commit")) {
+		// Let Relay deliver chunk 3 during the P2P stall. Keep the other
+		// in-flight commit pending until receipt cleanup cancels the request.
+		if f.scenario == "phase2_resume" && strings.HasSuffix(path, "/chunks/2/commit") {
+			select {
+			case <-req.Context().Done():
+			case <-time.After(12 * time.Second):
+				w.WriteHeader(http.StatusGatewayTimeout)
+			}
+			return
+		}
 		if f.commitGate != nil && strings.HasSuffix(path, "/commit") {
 			select {
 			case <-f.commitGate:
@@ -526,6 +553,7 @@ func (f *phase2RelayFixture) create(w http.ResponseWriter, req *http.Request) {
 	f.ref.ServeHTTP(capture, req)
 	f.mu.Lock()
 	f.trace.Creates = append(f.trace.Creates, env)
+	f.trace.CreatedAt = time.Now().UnixNano()
 	f.trace.CreateStatuses = append(f.trace.CreateStatuses, capture.Code)
 	f.mu.Unlock()
 	phaseCopyHTTP(w, capture)
@@ -583,6 +611,7 @@ type phase2Case struct {
 }
 
 type phase2Receipt struct {
+	BeforeResume              *api.ReceiveProgress `json:",omitempty"`
 	Scenario                  string
 	SenderPID, ReceiverPID    int
 	RestartedReceiverPID      int `json:",omitempty"`
@@ -624,8 +653,12 @@ func TestPhase2ProcessE2E(t *testing.T) {
 		{"healthy_final_write", 128 << 10, 0, 1, api.RouteP2P, nil},
 		{"high_rtt", 128 << 10, 0, 1, api.RouteP2P, nil},
 		{"stall", phase2StallFile, 1 << 20, 4, api.RouteHybrid, []int{1, 2, 3}},
+		{"resume", phase2StallFile, 1 << 20, 4, api.RouteHybrid, []int{3}},
 		{"cooldown", phase2StallFile, 1 << 20, 4, api.RouteHybrid, []int{2, 3}},
 		{"disconnect", phase2LargeFile, 1 << 20, 3, api.RouteHybrid, []int{1, 2}},
+		{"sustained", phase2StallFile, 1 << 20, 4, api.RouteHybrid, []int{2, 3}},
+		{"slow_relay", phase2StallFile, 1 << 20, 4, api.RouteP2P, nil},
+		{"unmeasured", phase2StallFile, 1 << 20, 4, api.RouteP2P, nil},
 		{"slow", phase2FourChunks, 256 << 10, 4, api.RouteP2P, nil},
 		{"cumulative_ack", phase2FourChunks, 256 << 10, 4, api.RouteP2P, nil},
 		{"idle_healthy", phase2FourChunks, 256 << 10, 4, api.RouteP2P, nil},
@@ -700,6 +733,19 @@ func runPhase2Case(t *testing.T, receipt *json.Encoder, tc phase2Case) {
 		}
 		return x.Ready && y.Ready && x.RelayReady && y.RelayReady && oldA != "" && fixture.ready(2)
 	})
+	if tc.name == "sustained" || tc.name == "slow_relay" {
+		// Learn the upload speed through the same client, before arming the fault.
+		a.ask(t, labCommand{Action: "arm", Scenario: "phase2_warm_upload"})
+		a.ask(t, labCommand{Action: "send", Scenario: "phase2_warm_upload", FileSize: phase2LargeFile})
+		sent := a.ask(t, labCommand{Action: "end"})
+		warm := a.ask(t, labCommand{Action: "snapshot"}).Continuation
+		if sent.Route != api.RouteRelay || sent.Target != api.TargetSent || len(warm.Offers) != 0 || len(warm.ChunkFrames) != 0 {
+			t.Fatalf("cloud-only upload: route=%s target=%s code=%s offers=%d peer chunks=%d", sent.Route, sent.Target, sent.Code, len(warm.Offers), len(warm.ChunkFrames))
+		}
+		labUntil(t, 6*time.Second, "prior Relay delivery and direct session", func() bool {
+			return b.ask(t, labCommand{Action: "snapshot"}).History == 1 && fixture.ref.ActiveTransferCount() == 0 && a.ask(t, labCommand{Action: "ready", Peer: b.ID}).Ready
+		})
+	}
 	initial := b.ask(t, labCommand{Action: "snapshot"}).History
 	a.ask(t, labCommand{Action: "arm", Scenario: scenario})
 	b.ask(t, labCommand{Action: "arm", Scenario: scenario})
@@ -714,6 +760,18 @@ func runPhase2Case(t *testing.T, receipt *json.Encoder, tc phase2Case) {
 		}
 	}
 	a.ask(t, labCommand{Action: "send", Scenario: scenario, FileSize: tc.size})
+	if tc.name == "resume" {
+		// A successful HTTP PUT alone cannot prove the receiver used Relay.
+		// Wait for the assembly to publish verified progress on the tail.
+		labUntil(t, 9*time.Second, "verified Relay tail during P2P stall", func() bool {
+			recv := b.ask(t, labCommand{Action: "snapshot"})
+			row.BeforeResume = recv.Continuation.Receiving
+			return row.BeforeResume != nil && row.BeforeResume.PartIndex == 3 &&
+				row.BeforeResume.BytesReceived == row.BeforeResume.TotalBytes-2*int64(tc.chunkSize) &&
+				recv.History == initial && slices.Equal(recv.Continuation.Recorded, []int{0})
+		})
+		a.ask(t, labCommand{Action: "unblock"})
+	}
 	if tc.name == "cooldown" || strings.HasPrefix(tc.name, "reject_") || tc.name == "relay_timeout" {
 		labUntil(t, 9*time.Second, "Relay response during blocked P2P chunk", func() bool {
 			return len(fixture.snapshot().CreateStatuses) == 1
@@ -989,7 +1047,12 @@ func checkPhase2Case(tc phase2Case, row phase2Receipt) string {
 			slices.Sort(out)
 			return out
 		}
-		if len(relay.Creates) != 1 || relay.ACKs != 1 || relay.Deletes != 0 || !slices.Equal(sortIndices(relay.PUTIndices), tc.uploads) ||
+		puts := tc.uploads
+		if tc.name == "resume" {
+			// Both uploads started before P2P recovered. Only the tail committed.
+			puts = []int{2, 3}
+		}
+		if len(relay.Creates) != 1 || relay.ACKs != 1 || relay.Deletes != 0 || !slices.Equal(sortIndices(relay.PUTIndices), puts) ||
 			!slices.Equal(sortIndices(relay.CommitIndices), tc.uploads) {
 			return fmt.Sprintf("Relay did not commit just the missing chunks and consume the transfer: %+v", relay)
 		}
@@ -1029,6 +1092,22 @@ func checkPhase2Case(tc phase2Case, row phase2Receipt) string {
 		}
 	}
 	switch tc.name {
+	case "sustained", "slow_relay", "unmeasured":
+		if len(sw.ChunkFrameTimes) < 2 || len(rw.ChunkProgress) < 2 || sw.PacedRecoveryWrite <= 3*time.Second || row.Sender.Receipt != api.ReceiptStageRemoteReceived {
+			return "expected continuous partial progress through a slow second chunk"
+		}
+		if tc.name == "sustained" {
+			delay := time.Duration(relay.CreatedAt - sw.ChunkFrameTimes[1])
+			if delay < 1800*time.Millisecond || delay >= 3*time.Second || !slices.Equal(rw.Recorded, []int{0, 1}) {
+				return fmt.Sprintf("expected early Relay help outside the active window, delay=%v", delay)
+			}
+		}
+	case "resume":
+		if row.BeforeResume == nil || !row.SessionRetained || sw.BodyGapStartedAt == 0 || sw.BodyGapEndedAt <= sw.BodyGapStartedAt ||
+			row.Sender.Receipt != api.ReceiptStageRemoteReceived || len(sw.Offers) != 1 ||
+			!slices.Equal(sw.ChunkFrames, []int{0, 1, 2}) || !slices.Equal(rw.Recorded, sw.ChunkFrames) {
+			return "original P2P window did not finish only the remaining chunks after Relay progress"
+		}
 	case "stall", "ws":
 		if sw.BodyGapStartedAt == 0 || sw.BodyGapEndedAt != 0 || !slices.Equal(sw.ChunkFrames, []int{0, 1}) || !slices.Equal(rw.Recorded, []int{0}) {
 			return "Relay did not cover the remaining chunks while the P2P body stayed blocked"

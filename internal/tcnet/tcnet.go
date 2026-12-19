@@ -8,16 +8,21 @@
 package tcnet
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"sync"
+	"time"
 
 	"github.com/tailscale/tailcat"
+	"tailscale.com/tailcfg"
 	"tailscale.com/types/key"
 
 	"github.com/uniclipboard/unic/internal/session"
@@ -114,6 +119,58 @@ func NewWithOptions(dir string, logf func(string, ...any), opts Options) (*Trans
 	return t, nil
 }
 
+// OfflinePairingAddress exports the pinned address or reserves an address
+// without a region. Its keys are already durable. Record the reservation
+// before sharing it so a restart cannot select a different region by latency.
+func (t *Transport) OfflinePairingAddress() string {
+	t.statusMu.Lock()
+	defer t.statusMu.Unlock()
+	if t.statusClosed {
+		return ""
+	}
+	if t.creds.Addr != "" {
+		return t.creds.Addr
+	}
+	ci := tailcat.ConnInfo{ServerPublic: tailcat.NodePublic{NodePublic: t.srv.Key.Public()}, ServerDiscoPublic: tailcat.DiscoPublicForNode(t.srv.Key), PresharedKey: t.srv.PresharedKey}
+	c := t.creds
+	c.Addr = string(ci.Addr())
+	if saveCredentials(t.dir, c) != nil {
+		return ""
+	}
+	t.creds = c
+	return c.Addr
+}
+
+// Both peers use the client map (no location-based server filtering).
+// Rendezvous hashing keeps the choice independent of location and map order.
+func (t *Transport) pairingRegion(ctx context.Context, pub tailcat.NodePublic) (*tailcfg.DERPRegion, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	var opts []any
+	if t.derpMapURL != "" {
+		opts = append(opts, tailcat.DERPMapURL(t.derpMapURL))
+	}
+	dm, err := tailcat.FetchDERPMap(ctx, opts...)
+	if err != nil {
+		return nil, errors.New("pairing relay map unavailable")
+	}
+	var best *tailcfg.DERPRegion
+	var score [32]byte
+	for id, r := range dm.Regions {
+		if r == nil || id <= 0 || r.NoMeasureNoHome || !slices.ContainsFunc(r.Nodes, func(n *tailcfg.DERPNode) bool { return n != nil && !n.STUNOnly }) {
+			continue
+		}
+		sum := sha256.Sum256(binary.BigEndian.AppendUint64(pub.AppendTo(nil), uint64(id)))
+		if best == nil || bytes.Compare(sum[:], score[:]) > 0 {
+			best, score = r, sum
+		}
+	}
+	if best == nil {
+		return nil, errors.New("no pairing relay region")
+	}
+	return best, nil
+}
+
 // Start brings the tunnel endpoint up and records the address peers use.
 // DERP region discovery runs outside statusMu with a cancellable context so
 // Close can abort startup promptly without racing tailcat.Server.Start/Close.
@@ -124,10 +181,11 @@ func (t *Transport) Start() error {
 		return errors.New("start tailcat: transport closed")
 	}
 	needRegion := t.srv.Region == nil
+	reserved := t.creds.Addr != ""
 	t.statusMu.Unlock()
 
 	var expanded *tailcat.ConnInfo
-	if needRegion {
+	if needRegion && !reserved {
 		ci := &tailcat.ConnInfo{RegionID: -1}
 		opts := []any{tailcat.ExpandForServer}
 		if t.derpMapURL != "" {
@@ -144,7 +202,21 @@ func (t *Transport) Start() error {
 		t.statusMu.Unlock()
 		return errors.New("start tailcat: transport closed")
 	}
-	if t.srv.Region == nil && expanded != nil && len(expanded.Region) > 0 {
+	// A first approval may have reserved the address during discovery.
+	if t.srv.Region == nil && t.creds.Addr != "" {
+		pub := tailcat.NodePublic{NodePublic: t.srv.Key.Public()}
+		t.statusMu.Unlock()
+		region, err := t.pairingRegion(t.startCtx, pub)
+		if err != nil {
+			return err
+		}
+		t.statusMu.Lock()
+		if t.statusClosed {
+			t.statusMu.Unlock()
+			return errors.New("start tailcat: transport closed")
+		}
+		t.srv.Region = region
+	} else if t.srv.Region == nil && expanded != nil && len(expanded.Region) > 0 {
 		t.srv.Region = expanded.Region[0]
 	}
 	if err := t.srv.Start(); err != nil {
@@ -153,7 +225,7 @@ func (t *Transport) Start() error {
 	}
 	addr := string(t.srv.TailcatAddr())
 	t.statusReady = true
-	t.statusMu.Unlock()
+	defer t.statusMu.Unlock()
 
 	t.mu.Lock()
 	t.addr = addr
@@ -198,8 +270,17 @@ func (t *Transport) Addr() string {
 }
 
 func (t *Transport) Dial(ctx context.Context, addr string) (net.Conn, error) {
-	if _, err := tailcat.ParseAddr(tailcat.Addr(addr)); err != nil {
+	ci, err := tailcat.ParseAddr(tailcat.Addr(addr))
+	if err != nil {
 		return nil, ErrBadAddress
+	}
+	if ci.RegionID == 0 && len(ci.Region) == 0 {
+		region, err := t.pairingRegion(ctx, ci.ServerPublic)
+		if err != nil {
+			return nil, err
+		}
+		ci.Region = []*tailcfg.DERPRegion{region}
+		addr = string(ci.Addr())
 	}
 	t.mu.Lock()
 	c := t.clients[addr]
@@ -232,6 +313,15 @@ func (t *Transport) Dial(ctx context.Context, addr string) (net.Conn, error) {
 		return nil, err
 	}
 	return &clientConn{Conn: conn, client: c.client, release: release}, nil
+}
+
+// ResolvedPeerAddress is the actual dial target, including the region
+// resolved on first contact. Only the authenticated session may persist it.
+func (c *clientConn) ResolvedPeerAddress() string {
+	if c.client == nil {
+		return ""
+	}
+	return string(c.client.Server)
 }
 
 // dialKey isolates simultaneous destinations on DERP. Redialing an address

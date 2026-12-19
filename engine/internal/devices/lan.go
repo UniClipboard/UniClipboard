@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"time"
+	"unicode/utf8"
 
 	"github.com/uniclipboard/unic/engine/api"
 	"github.com/uniclipboard/unic/engine/internal/fault"
@@ -16,15 +17,20 @@ import (
 	"github.com/uniclipboard/unic/internal/identity"
 	"github.com/uniclipboard/unic/internal/landirect"
 	"github.com/uniclipboard/unic/internal/store"
+	"github.com/uniclipboard/unic/plugin/rpc"
 )
 
 // This terminal byte is outside both approval masks. It can only abort review.
 const lanReviewExpired byte = 0x80
 
+// A new peer binding requires exchanging private dial hints before commit.
+const lanNeedsEndpoint byte = 4
+
 // A request belongs to one proof and expires with the connection. Never
 // recover a decision from a pending binding after restart.
 type lanRequest struct {
-	binding                     store.Binding
+	binding, proposal           store.Binding
+	endpoint                    func() string
 	id                          string
 	device                      store.Device
 	until                       time.Time
@@ -43,6 +49,9 @@ func (s *Service) DecideLAN(req api.LANDecision) error {
 		}
 	}()
 	a := req.Approval
+	if a.PairingScope != "" {
+		return fault.New(api.CodeInvalidArgument, "use the reviewed LAN bindings")
+	}
 	r := s.lanPending[a.ID]
 	if r == nil || r.cancelled || r.id != req.RequestID || r.device.Revision != a.ExpectedRevision || !time.Now().Before(r.until) {
 		return fault.New(api.CodeConflict, "LAN request changed")
@@ -69,7 +78,9 @@ func (s *Service) DecideLAN(req api.LANDecision) error {
 	var selected []store.Binding
 	for _, v := range a.Bindings {
 		b := r.binding
-		if r.device.Trust != store.TrustRevoked {
+		if v.ID != "" && v.ID == r.proposal.ID {
+			b = r.proposal
+		} else if r.device.Trust != store.TrustRevoked {
 			var err error
 			b, err = s.st.Binding(v.ID)
 			if err != nil {
@@ -85,6 +96,9 @@ func (s *Service) DecideLAN(req api.LANDecision) error {
 		selected = append(selected, b)
 		mask |= bit
 	}
+	if r.proposal.ID != "" && mask == 2 {
+		return fault.New(api.CodeInvalidArgument, "a new peer path requires LAN approval")
+	}
 	changed = true
 	r.voted = true
 	r.vote <- selected
@@ -93,6 +107,12 @@ func (s *Service) DecideLAN(req api.LANDecision) error {
 
 func (s *Service) beginLAN(ctx context.Context, c *landirect.PeerConn, outgoing bool) (*lanRequest, context.Context, error) {
 	id := identity.DeviceID(c.Key)
+	var endpoint func() string
+	if c.FirstContact && s.transport != nil {
+		if peer, ok := s.transport.PairingDialer(api.BackendTailcat).(interface{ LANPairingAddress() func() string }); ok {
+			endpoint = peer.LANPairingAddress()
+		}
+	}
 	s.lanMu.Lock()
 	defer s.lanMu.Unlock()
 	preferred := outgoing == (s.ident.DeviceID() < id)
@@ -135,6 +155,14 @@ func (s *Service) beginLAN(ctx context.Context, c *landirect.PeerConn, outgoing 
 	}
 	live, cancel := context.WithDeadline(ctx, until)
 	r := &lanRequest{binding: binding, id: identifier(16), device: d, until: until, preferred: preferred, cancel: cancel, vote: make(chan []store.Binding, 1)}
+	// A proposal lives only for this verified socket. A rejected vote
+	// cannot leave a pending plugin binding for a later bulk approval.
+	r.endpoint = endpoint
+	if endpoint != nil {
+		if _, err := s.st.InstanceBinding(id, string(api.BackendTailcat)); errors.Is(err, store.ErrBindingNotFound) {
+			r.proposal = store.Binding{ID: identifier(16), DeviceID: id, InstanceID: string(api.BackendTailcat), State: store.BindingPending, Revision: 1, SyncEnabled: true, Policy: (api.BindingSyncPolicy{}).Normalized()}
+		}
+	}
 	if s.lanPending == nil {
 		s.lanPending = make(map[string]*lanRequest)
 	}
@@ -187,12 +215,22 @@ func (s *Service) NegotiateLAN(ctx context.Context, c *landirect.PeerConn, outgo
 		}
 		return nil, err
 	}
+	peer := r.device
+	if common&lanNeedsEndpoint != 0 {
+		s.rt.Lock()
+		name := s.pol.SelfNameLocked()
+		s.rt.Unlock()
+		if err := r.exchangeEndpoint(c, selected, name, &peer); err != nil {
+			return nil, err
+		}
+		common &^= lanNeedsEndpoint
+	}
 	s.mu.Lock()
 	s.lanMu.Lock()
 	if s.lanPending[id] != r || live.Err() != nil || !time.Now().Before(r.until) {
 		err = store.ErrDeviceConflict
 	} else {
-		err = s.st.ApproveLANSelection(r.device, selected, common, c.Transcript)
+		err = s.st.ApproveLANSelection(peer, selected, common, c.Transcript, r.proposal.ID)
 		if err == nil {
 			if common&1 == 0 {
 				_ = s.st.DiscardPendingLAN(r.binding.ID)
@@ -226,7 +264,7 @@ func (r *lanRequest) exchange(ctx context.Context, c *landirect.PeerConn) ([]sto
 				return
 			}
 			switch buf[0] {
-			case 1, 2, 3:
+			case 1, 2, 3, 3 | lanNeedsEndpoint:
 				dst <- buf[0]
 			case lanReviewExpired:
 				failed <- context.DeadlineExceeded
@@ -249,13 +287,19 @@ func (r *lanRequest) exchange(ctx context.Context, c *landirect.PeerConn) ([]sto
 	for _, b := range selected {
 		mask |= store.LANSelectionBit(b.InstanceID)
 	}
+	if mask == 3 && r.proposal.ID != "" {
+		mask |= lanNeedsEndpoint
+	}
 	if _, err := c.Write([]byte{mask}); err != nil {
 		return nil, 0, landirect.ErrUnreachable
 	}
 	select {
 	case remote := <-peer:
-		common := mask & remote
-		if common == 0 {
+		common := mask & remote & 3
+		if common == 3 && (mask|remote)&lanNeedsEndpoint != 0 {
+			common |= lanNeedsEndpoint
+		}
+		if common == 0 || (common == 2 && (mask|remote)&lanNeedsEndpoint != 0) {
 			return nil, 0, landirect.ErrUnreachable
 		}
 		if _, err := c.Write([]byte{common}); err != nil {
@@ -418,4 +462,53 @@ func (s *Service) ReconnectRecent(ctx context.Context, link *discovery.Link, ep 
 	_ = c.Close()
 	h.Discard()
 	return nil, landirect.ErrUnreachable
+}
+
+// exchangeEndpoint runs only after both votes and their intersection have
+// been confirmed over the proven TLS connection. Never wait for a network
+// lookup or expose credentials in the review snapshot.
+func (r *lanRequest) exchangeEndpoint(c *landirect.PeerConn, selected []store.Binding, name string, peer *store.Device) error {
+	if r.endpoint == nil {
+		return landirect.ErrUnreachable
+	}
+	addr := r.endpoint()
+	if addr == "" || len(addr) > rpc.MaxPeerAddress {
+		return landirect.ErrUnreachable
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	if r.until.Before(deadline) {
+		deadline = r.until
+	}
+	if err := c.SetDeadline(deadline); err != nil {
+		return landirect.ErrUnreachable
+	}
+	// Store the same reported name as the first peer handshake. Learning
+	// it later would bump the device revision during LAN readiness.
+	if len(name) > 64 {
+		name = ""
+	}
+	frame := binary.BigEndian.AppendUint16(nil, uint16(len(addr)))
+	frame = append(frame, byte(len(name)))
+	frame = append(frame, addr...)
+	if _, err := c.Write(append(frame, name...)); err != nil {
+		return landirect.ErrUnreachable
+	}
+	if _, err := io.ReadFull(c, frame[:3]); err != nil {
+		return landirect.ErrUnreachable
+	}
+	size := binary.BigEndian.Uint16(frame)
+	if size == 0 || size > rpc.MaxPeerAddress || frame[2] > 64 {
+		return landirect.ErrUnreachable
+	}
+	remote := make([]byte, int(size)+int(frame[2]))
+	if _, err := io.ReadFull(c, remote); err != nil || !utf8.Valid(remote[:size]) || !utf8.Valid(remote[size:]) {
+		return landirect.ErrUnreachable
+	}
+	for i := range selected {
+		if selected[i].ID == r.proposal.ID {
+			selected[i].Endpoint = remote[:size]
+			peer.ReportedName = string(remote[size:])
+		}
+	}
+	return nil
 }

@@ -84,6 +84,12 @@ func (t labNet) Listen(ctx context.Context) (net.Listener, error) {
 // The underlying Tailcat transport still uses the fixture's local DERP server.
 func (labNet) Path(net.Conn, bool) string { return "direct" }
 
+// Dispatch reads passive evidence directly. The embedded transport cannot
+// classify a labConn wrapper, so use the same controlled path as Path.
+func (t labNet) SendPathEvidence(conn net.Conn, outgoing bool) string {
+	return t.Path(conn, outgoing)
+}
+
 func (t labNet) ProbePath(ctx context.Context, conn net.Conn, outgoing bool) string {
 	if p := phaseActive.Load(); p != nil && p.scenario == "phase2_high_rtt" {
 		p.mu.Lock()
@@ -612,8 +618,12 @@ func phaseReceiveAudit(ctx context.Context, t *testing.T, e *Engine) *api.AuditR
 	query := api.AuditListQuery{Origin: "remote"}
 	page, err := e.ListAuditTraces(ctx, query)
 	labMust(t, err)
-	if len(page.Traces) != 1 {
-		t.Fatalf("expected one remote audit trace, got %d", len(page.Traces))
+	expected := 1
+	if probe := phaseActive.Load(); probe != nil && (probe.scenario == "phase2_sustained" || probe.scenario == "phase2_slow_relay") {
+		expected++
+	}
+	if len(page.Traces) != expected {
+		t.Fatalf("expected %d remote audit traces, got %d", expected, len(page.Traces))
 	}
 	query.TraceID = page.Traces[0].TraceID
 	detail, found, err := e.GetAuditTrace(ctx, query.TraceID)
@@ -675,6 +685,11 @@ func phaseSend(t *testing.T, e *Engine, cmd labCommand) labReply {
 	labMust(t, err)
 	defer func() { _ = e.ReleaseContent(ctx, lease.LeaseID) }()
 	out := labReply{Start: time.Now().UnixNano()}
+	if cmd.Scenario == "phase2_warm_upload" {
+		prior := state(t, e).Settings.Value.Sync.TransportPolicy
+		updateSettings(t, e, func(s *Settings) { s.Sync.TransportPolicy = api.TransportPolicy{Enabled: true, Cloud: true} })
+		defer updateSettings(t, e, func(s *Settings) { s.Sync.TransportPolicy = prior })
+	}
 	if cmd.Scenario == "automatic_relay_first" {
 		_, err = e.ObserveClipboard(ctx, api.Observation{Epoch: "automatic", Mode: api.ObserveBaseline, Sequence: 1})
 		labMust(t, err)
@@ -734,6 +749,15 @@ func phaseSnapshot(t *testing.T, e *Engine) labReply {
 			out.Continuation = &snapshot
 		}
 		probe.mu.Unlock()
+		if probe.scenario == "phase2_resume" {
+			ops, err := e.ListOperations(ctx)
+			labMust(t, err)
+			for _, op := range ops {
+				if op.Receive != nil && op.Receive.State == api.ReceiveReceiving {
+					out.Continuation.Receiving = &op.Receive.Progress
+				}
+			}
+		}
 	}
 	list, err := e.ListHistory(ctx, api.ListHistoryRequest{Limit: 200})
 	labMust(t, err)

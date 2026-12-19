@@ -27,7 +27,7 @@ type credentials struct {
 	ServerKey string `json:"server_key"`
 	PSK       string `json:"psk"`
 	ClientKey string `json:"client_key"`
-	Addr      string `json:"addr,omitempty"` // known after the first Start
+	Addr      string `json:"addr,omitempty"` // pinned endpoint or offline reservation
 }
 
 func newCredentials() (credentials, error) {

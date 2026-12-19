@@ -135,12 +135,11 @@ func (s *Desktop) DismissNearby() {
 	}
 }
 
-func (d *viewState) applyNearbyDecision(p pendingDevice, a api.Approval, route string) {
+func (d *viewState) applyNearbyDecision(p pendingDevice, a api.Approval) {
 	if a.LANAction != "allow" {
 		d.stopNearby()
 		d.nearby.outcome = "deny"
 	} else {
-		d.nearby.outcomeRoute = route
 		if current := d.live.pending[p.id]; current.LANRequestID == a.LANRequestID {
 			current.LANRequestSent = true
 			d.live.pending[p.id] = current

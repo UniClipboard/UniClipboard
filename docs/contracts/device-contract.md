@@ -130,13 +130,39 @@ Use `update_peer` and `update_local` to show a reminder to check for updates on 
 
 验收覆盖设备归并、多实例隔离、无 tailcat 配对、默认关联审批、全路径撤销与身份攻击用例，并覆盖两个后端并发发现/批准、过期审批、实例上下文切换、插件重启、对象存储离线状态和秘密脱敏。文档定义不代表上述运行测试通过。
 
+## Unified device pairing
+
+Desktop and Mobile use one Add Device flow. Nearby selection, QR, code
+and ticket entry lead to fingerprint review. For a new built-in pair, show
+automatic sync by default. Explain that a local connection is preferred and
+sync can continue on other networks. Advanced settings offer LAN-only sync.
+Never include unrelated plugin paths in that choice.
+
+For code and ticket approval, `ApproveDeviceRequest.PairingScope` is explicit.
+The empty value preserves the reviewed binding set. With exactly one pending
+built-in peer binding on a pending device, `both` adds an independent LAN
+grant in the approval transaction. The value `lan` also pauses cross-network
+content sync in that transaction. The pairing connection itself still uses
+the code transport. Neither choice bypasses the other device's approval.
+Existing trusted devices retain their previous permissions and settings.
+Global transport settings still apply.
+
 ## Scoped LAN approval
 
 A verified connection can supply a live `lan_request_id`, `lan_request_expires_ms` and `lan_request_sent` on the current device snapshot. Show the request only with its matching device and binding revisions. The request is local to one connection. The decision deadline is at most two minutes.
 
 `Engine.DecideLAN` takes an `api.LANDecision` with the live request ID, an action and the displayed approval snapshot. `allow` selects one or both displayed paths by binding ID and revision. The built-in peer path must be pending. The LAN path may be pending or already authorized and enabled for sync. Only the latter can renew an existing LAN authorization. Require the pair fingerprint for pending trust. A trusted key verified on this connection needs no additional manual comparison. `reject` and `cancel` close this request only. A successful call acknowledges local input. Reload device state to observe durable approval. It does not indicate delivery.
 
-Exchange one selection byte over the authenticated socket. Both peers then echo the nonempty intersection as a second byte before committing. A disconnect during review invalidates the outstanding vote. Bit 0 denotes LAN and bit 1 denotes the built-in peer path. Reject empty or unknown flags. Validate every selected revision in the local transaction. Authorize only the intersection. A selected plugin path must already exist locally. Approval never creates a plugin binding. A failed or cancelled request cannot be resumed with its previous ID.
+Exchange one selection byte over the authenticated socket. Both peers then echo the nonempty intersection as a second byte before committing. A disconnect during review invalidates the outstanding vote. Bit 0 denotes LAN and bit 1 denotes the built-in peer path. Bit 2 requests
+[private endpoint exchange](identity-protocol.md#nearby-pairing-endpoint-exchange)
+for a newly proposed peer path. Only masks 1, 2, 3 and 7 are valid.
+Intersect bits 0 and 1. If either side set bit 2, confirm 7 for both paths,
+confirm 1 for LAN alone and reject a peer-only intersection. Validate every selected revision in the local transaction. Authorize only the intersection. When the built-in peer backend supports offline address export, a first-contact review
+can include an in-memory proposal for its missing binding. It has a fresh ID
+and revision 1. Only a bilateral selection of both paths can insert it.
+Reject concurrent replacement. Discard the proposal on expiry, rejection,
+cancellation or a LAN-only intersection. Existing binding revisions remain
+mandatory. Do not pass `PairingScope` for a LAN vote. A failed or cancelled request cannot be resumed with its previous ID.
 
 If a local decision expires during this exchange, send the terminal byte `0x80` on that authenticated socket before closing it. Allow up to 250 ms for this best-effort write only. Do not extend the decision deadline. In either byte position this value ends review with `expired`. It cannot select a binding, confirm a vote or authorize a session. Reject combined or unknown values. Send no expiry byte for rejection, cancellation or transport failure. A peer that receives only a disconnect has no evidence of remote expiry.
 
@@ -159,7 +185,7 @@ startup. Go advertises the service on the same interface.
 - Either device can initiate. For `review`, match `peer_id` to the device
   ID and wait for its LAN request. Show the fingerprint on both devices.
   Pass the reviewed request ID and revisions through `ApproveDevice` to
-  `DecideLAN`. An approval selects only the LAN binding. A local vote, an
+  `DecideLAN`. Select LAN and the proposed built-in binding by default, or LAN alone when restricted or unavailable. A local vote, an
   existing connection on another path or a successful RPC cannot establish
   success. Only `connected` completes pairing.
 - Stop polling on denial, expiration, failure, closure or connection.

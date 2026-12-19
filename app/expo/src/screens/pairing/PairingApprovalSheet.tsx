@@ -155,9 +155,7 @@ export function PairingApprovalSheet({
               {action ? (
                 <AppHost matchContents={{ vertical: true }}>
                   <AppButton
-                    testID={
-                      action.scope ? 'devices-approve-' + action.scope : 'devices-approve-confirm'
-                    }
+                    testID="devices-approve-confirm"
                     title={pair(action.label)}
                     variant="filled"
                     size="large"

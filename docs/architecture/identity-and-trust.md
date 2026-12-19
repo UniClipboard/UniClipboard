@@ -84,7 +84,18 @@ private addresses and authorization revisions out of public projections.
 
 ### Independent LAN binding storage
 
-Engine reserves `engine:lan` outside the plugin ID grammar. After identity verification, `StageLANBinding` stages the device and pending path in one SQLite transaction. No schema migration or startup grant is required. Pending LAN rows contain no endpoint, ticket or certificate. Staging does not schedule a transfer. A cross-network approval alone cannot authorize LAN.
+Engine reserves `engine:lan` outside the plugin ID grammar. After identity verification, `StageLANBinding` stages the device and pending path in one SQLite transaction. No schema migration or startup grant is required. Pending LAN rows contain no endpoint, ticket or certificate. Staging does not schedule a transfer. A cross-network approval alone cannot authorize LAN. Desktop and Mobile
+share [explicit pairing scope](../contracts/device-contract.md#unified-device-pairing).
+A reviewed ticket can include a separate LAN grant. Nearby review can propose
+a missing built-in path without persisting it before bilateral consent.
+After both devices confirm both paths, they exchange private dial hints
+over the authenticated pairing socket before committing a new peer binding.
+The built-in backend can issue the hint without Internet access. Each
+approval transaction stores the hint with the grant before LAN readiness.
+Closing the LAN connection immediately after pairing or restarting offline
+does not discard the hint. On network recovery the ordinary peer handshake
+establishes the session and records the resolved address. See the
+[offline rendezvous rules](../contracts/sync-backend-contract.md#lan-direct-control-and-data).
 
 After approval, the [network worker](../../engine/nearby.go) can recognize an authorized peer outside the pairing window. Each first-contact socket retains the local window deadline used in its proof so a replacement window cannot accept an earlier review. A learned address never supplies trust. Queued transfers and receipt recovery require the original LAN binding ID and revision on the replacement session.
 

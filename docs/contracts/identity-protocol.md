@@ -150,6 +150,34 @@ Compute SHA-256 over the concatenation of `unic/lan/identity/v1` followed by NUL
 
 Canonical encoding vector (synthetic bytes, independent of key validity). In known mode use 32 repetitions of each byte 01 and 02 for the challenges, 03 and 04 for the keys, 05 and 06 for the certificate digests and 07 for the exporter. The transcript digest is `3aac7e630b8305d91962dcb1e344a1856511f436f986a3cb3478aa07b6113644`.
 
+### Nearby pairing endpoint exchange
+
+After both authenticated selection confirmations equal 7, each participant
+writes one private frame and reads its peer's frame on the same TLS socket.
+Complete this step before committing the grants and exchanging readiness.
+The first two bytes are the unsigned big-endian address length (1 to
+`rpc.MaxPeerAddress`). The third byte is the reported name length (0 to 64).
+The UTF-8 address and UTF-8 name follow in that order. Omit oversized names.
+Limit I/O to five seconds and the remaining approval lifetime. Reject an
+invalid length, invalid UTF-8, truncation or failed local export. Never log
+these frames. A LAN-only vote or a failed confirmation sends no address.
+
+Persist the dial hint only for the proposed binding, along with the initial
+reported name for a new device. This prevents the first peer hello from
+invalidating concurrent readiness by changing the device revision. Both
+peers still check the current LAN grant and the normal peer identity proof.
+
+### Ticket-based LAN recognition
+
+A first built-in peer approval with explicit LAN consent uses the verified
+Ed25519 identity pair. Derive the X25519 shared secret with the same key
+conversion as relay encryption. Reject invalid keys or failed agreement.
+Use HKDF-SHA256 with no salt and 32 bytes of output. The info string is
+`unic/lan/paired/v1`, NUL, the lexicographically smaller device ID, NUL,
+then the larger device ID. Store the result as the LAN grant. Only a local
+approval writes this grant. Require the ordinary recognition proof and
+readiness exchange before admitting a session.
+
 ### LAN readiness
 
 On mutual LAN selection, store the 32-byte authorization transcript digest in the LAN binding's private remote context. After signed identity verification, each side sends a 34-byte readiness frame inside TLS. Encode the active TCP listener port on the socket's local IP as two unsigned big-endian bytes. Append HMAC-SHA256 keyed by the grant identifier over `unic/lan/ready/v2`, NUL, the sender's ASCII role (`I` or `R`), the current transcript digest and those two port bytes. Reject a missing listener, zero port, invalid tag or responder port different from the dialed destination. Recheck the local grant and pause state before admission. No legacy readiness fallback. A single durable approval cannot complete readiness alone.

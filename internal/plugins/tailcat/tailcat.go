@@ -121,11 +121,11 @@ func (p *Plugin) SetPeerPongHandler(fn func(peerID, connID string)) {
 		p.b.SetPeerPongHandler(fn)
 	}
 }
-func (p *Plugin) CheckSendSession(ctx context.Context, peerID, connID string) error {
+func (p *Plugin) CheckSendSession(ctx context.Context, peerID, connID string, fresh bool) error {
 	if p.b == nil {
 		return rpc.NewError(rpc.CodeUnavailable)
 	}
-	return p.b.CheckSendSession(ctx, peerID, connID)
+	return p.b.CheckSendSession(ctx, peerID, connID, fresh)
 }
 func (p *Plugin) SendSessionEvidence(peerID, connID string) (string, string) {
 	if p.b == nil {
@@ -263,6 +263,15 @@ func (p *Plugin) Bind(ctx context.Context, b rpc.Bind) error { return p.b.Bind(c
 func (p *Plugin) ApplyState(ctx context.Context, s rpc.SyncState) error {
 	return p.b.ApplyState(ctx, s)
 }
+
+// OfflinePairingAddress returns a dial hint without waiting for session startup.
+func (p *Plugin) OfflinePairingAddress() string {
+	if offline, ok := p.tr.(interface{ OfflinePairingAddress() string }); ok {
+		return offline.OfflinePairingAddress()
+	}
+	return p.tr.Addr()
+}
+
 func (p *Plugin) PairingAddress(ctx context.Context, purpose string) (string, error) {
 	return p.b.PairingAddress(ctx, purpose)
 }

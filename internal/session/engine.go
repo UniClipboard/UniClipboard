@@ -462,12 +462,7 @@ func (b *Backend) up(_ context.Context) error {
 		}
 		b.run = r
 	}
-	if !b.trReady && !b.trUsed {
-		b.trUsed, b.trTried = true, true
-		done := make(chan struct{})
-		b.trDone = done
-		go b.startTransport(done)
-	}
+	b.ensureTransportLocked()
 	needServe := !r.serving
 	if needServe {
 		r.serving = true
@@ -483,6 +478,15 @@ func (b *Backend) up(_ context.Context) error {
 		}
 	}
 	return nil
+}
+
+func (b *Backend) ensureTransportLocked() {
+	if !b.trReady && !b.trUsed {
+		b.trUsed, b.trTried = true, true
+		done := make(chan struct{})
+		b.trDone = done
+		go b.startTransport(done)
+	}
 }
 
 func (b *Backend) startTransport(done chan struct{}) {
@@ -525,18 +529,35 @@ func (b *Backend) waitTransport(ctx context.Context) error {
 }
 
 func (b *Backend) serveRun(r *runState) {
+	delay := time.Second
 	for {
 		if err := b.waitTransport(r.ctx); err != nil {
 			b.mu.Lock()
-			retry := b.run == r && r.ctx.Err() == nil && (b.trReady || b.trUsed)
-			if !retry && b.run == r {
-				r.serving = false
+			if b.run != r || r.ctx.Err() != nil {
+				b.mu.Unlock()
+				return
 			}
-			b.mu.Unlock()
-			if retry {
+			if b.trReady || b.trUsed {
+				b.mu.Unlock()
 				continue
 			}
-			return
+			if len(b.st.Peers) == 0 {
+				r.serving = false
+				b.mu.Unlock()
+				return
+			}
+			b.mu.Unlock()
+			// A paired device can come online without an OS network event.
+			if !wait(r.ctx, nil, delay) {
+				return
+			}
+			delay = min(30*time.Second, 2*delay)
+			b.mu.Lock()
+			if b.run == r && r.ctx.Err() == nil && len(b.st.Peers) > 0 {
+				b.ensureTransportLocked()
+			}
+			b.mu.Unlock()
+			continue
 		}
 		start := time.Now()
 		ln, err := b.cfg.Transport.Listen(r.ctx)
@@ -902,6 +923,11 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 	peerAddr := h.Addr
 	if outgoing {
 		peerAddr = dialed // what worked is more reliable than what the peer reports
+		if resolved, ok := conn.(interface{ ResolvedPeerAddress() string }); ok && attempt == nil {
+			if addr := resolved.ResolvedPeerAddress(); addr != "" {
+				peerAddr = addr
+			}
+		}
 	}
 	if len(peerAddr) > rpc.MaxPeerAddress {
 		peerAddr = ""

@@ -143,7 +143,7 @@ func runNearbyPair(ctx context.Context, t *testing.T, exe string, initiator int,
 	click(initiator, "连接")
 	step("both review the other local identity", func() bool {
 		for i, n := range nodes {
-			if !n.window.HasExactText("两台设备上的小猫一致吗？") || n.screen.d.nearby.peerID != nodes[1-i].id {
+			if !n.window.HasExactText("自动同步") || !n.window.HasExactText("高级设置") || !n.window.HasExactText("两台设备上的小猫一致吗？") || n.screen.d.nearby.peerID != nodes[1-i].id {
 				return false
 			}
 		}
@@ -154,13 +154,13 @@ func runNearbyPair(ctx context.Context, t *testing.T, exe string, initiator int,
 		t.Fatal("fingerprints do not match")
 	}
 	for i, n := range nodes {
-		captureNearbySheet(t, n.window, "允许局域网直连", fmt.Sprintf("review-%d-%d", initiator, i))
+		captureNearbySheet(t, n.window, "确认并连接", fmt.Sprintf("review-%d-%d", initiator, i))
 	}
-	click(0, "允许局域网直连")
+	click(0, "确认并连接")
 	step("one approval waits", func() bool {
-		return nodes[0].window.HasExactText("等待对方批准") && nodes[0].screen.d.nearby.status == "review" && nodes[1].window.HasExactText("允许局域网直连")
+		return nodes[0].window.HasExactText("等待对方批准") && nodes[0].screen.d.nearby.status == "review" && nodes[1].window.HasExactText("确认并连接")
 	})
-	click(1, "允许局域网直连")
+	click(1, "确认并连接")
 	step("bilateral connection", func() bool {
 		for _, n := range nodes {
 			if n.screen.d.nearby.status != "connected" || !n.window.HasExactText("完成") {
@@ -178,7 +178,7 @@ func runNearbyPair(ctx context.Context, t *testing.T, exe string, initiator int,
 	time.Sleep(time.Second)
 	for i, n := range nodes {
 		status, err := n.client.Status(ctx)
-		if err != nil || len(status.Peers) != 1 || status.Peers[0].ID != nodes[1-i].id || !status.Peers[0].Connected || n.calls.Load() != before[i] {
+		if err != nil || len(status.Peers) != 1 || status.Peers[0].ID != nodes[1-i].id || len(status.Peers[0].Bindings) != 2 || !status.Peers[0].Connected || n.calls.Load() != before[i] {
 			t.Fatal("connection lost or polling continued after dismissal")
 		}
 	}

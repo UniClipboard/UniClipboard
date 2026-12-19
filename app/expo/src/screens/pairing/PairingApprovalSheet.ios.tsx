@@ -235,9 +235,7 @@ export function PairingApprovalSheet({
               <VStack spacing={6} modifiers={[frame({ maxWidth: Infinity })]}>
                 {action ? (
                   <SwiftUIButton
-                    testID={
-                      action.scope ? 'devices-approve-' + action.scope : 'devices-approve-confirm'
-                    }
+                    testID="devices-approve-confirm"
                     onPress={() => onApprove(action.scope)}
                     modifiers={[
                       ...iosProminentButtonModifiers(undefined, { fullWidth: true }),

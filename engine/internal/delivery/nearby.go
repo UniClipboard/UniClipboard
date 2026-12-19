@@ -2,6 +2,7 @@ package delivery
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/uniclipboard/unic/engine/api"
@@ -186,6 +187,56 @@ type deviceReporter struct {
 
 func (r deviceReporter) Report(_ Target, update Update) { r.DispatchReporter.Report(r.target, update) }
 
+// Race readiness only. The winner still passes through normal authorization
+// and dispatch. Never send an offer or open a content source in the probe.
+func (d *peerTarget) preferLAN(ctx context.Context, link *lan.Approved) bool {
+	probe, cancel := context.WithCancel(ctx)
+	defer cancel()
+	ready := make(chan struct{})
+	peer := d.key.ID
+	choices := d.alternatives
+	rt := d.b.s.rt
+	if !rt.AdmitWorkers(1) {
+		return false
+	}
+	go func() {
+		defer rt.Workers.Done()
+		for _, choice := range choices {
+			b := choice.backend
+			if probe.Err() != nil || b.checkSendSession == nil || !policy.OutboundP2P(b.syncSettings()) {
+				continue
+			}
+			s, ok := b.ActiveSession(peer)
+			if !ok || s.Binding != choice.grant.ID || s.BindingRevision != choice.authRevision || s.Trust != choice.grant.Revision {
+				continue
+			}
+			if b.peerDeliveryAuthorized(s) && b.checkSendSession(probe, peer, s.Connection, true) == nil {
+				close(ready)
+				return
+			}
+		}
+	}()
+	// Check only local eligibility here. The actual send rebuilds the
+	// authorized plan and validates the binding again before creating anything.
+	for _, choice := range choices {
+		b := choice.backend
+		if !policy.OutboundCloud(b.syncSettings()) || b.s.Relay == nil || !b.s.Relay.RouteReady(peer) {
+			continue
+		}
+		if plan, _, ok := b.relayPlanForPeer(d.view, peer); ok && plan.rejection == nil {
+			bounded, stop := context.WithTimeout(ctx, link.DirectBudget())
+			useLAN := link.Reachable(bounded, d.view.setup[peer].Deadline, ready)
+			deadline, _ := bounded.Deadline()
+			stop()
+			if !useLAN && !time.Now().Before(deadline) {
+				d.expiredDirect = b
+			}
+			return useLAN
+		}
+	}
+	return link.Reachable(ctx, d.view.setup[peer].Deadline, ready)
+}
+
 func (d *peerTarget) fallback(ctx context.Context) (Fact, error) {
 	peer := d.key.ID
 	binding, rev, ok := d.b.TrustedBinding(peer)
@@ -195,7 +246,19 @@ func (d *peerTarget) fallback(ctx context.Context) (Fact, error) {
 	if !ok || !binding.SyncEnabled || binding.ID != d.nearby.ID || rev != d.nearby.Revision || !policy.OutboundLanDirect(d.b.syncSettings()) {
 		return Fact{}, fault.New(api.CodePermissionDenied, "LAN grant changed before dispatch")
 	}
-	for _, choice := range d.alternatives {
+	// Try the eligible Relay backend first when neither direct path replied.
+	// The probe worker may still be unwinding, so leave its slice untouched.
+	choices := d.alternatives
+	if d.expiredDirect != nil && choices[0].backend != d.expiredDirect {
+		choices = slices.Clone(choices)
+		for i, choice := range choices {
+			if choice.backend == d.expiredDirect {
+				choices[0], choices[i] = choices[i], choices[0]
+				break
+			}
+		}
+	}
+	for _, choice := range choices {
 		b := choice.backend
 		view, current, allowed := b.alternative(ctx, peer, d.view)
 		if !allowed || choice != current {
@@ -214,6 +277,7 @@ func (d *peerTarget) fallback(ctx context.Context) (Fact, error) {
 			return Fact{}, fault.New(api.CodePermissionDenied, "alternative grant changed before dispatch")
 		}
 		next.dispatcher, _ = b.pb.(plugin.PeerDispatcher)
+		next.expiredDirect = d.expiredDirect
 		next.h = deviceReporter{d.h, d.key}
 		next.queued, next.log = d.queued, d.log
 		next.clip.TraceParent = d.clip.TraceParent

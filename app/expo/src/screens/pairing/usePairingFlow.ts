@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { parseEngineError, unicEngineNative } from '@/engine/nativeModule';
 import { useEngineStore } from '@/engine/store';
 import type {
+  ApprovalScope,
   EngineCandidate,
   EngineDevice,
   EngineEvent,
@@ -454,7 +455,7 @@ export function usePairingFlow(focused: boolean) {
     }
   }, [open, verifyDevice?.lan_request_id, resetTransient]);
 
-  const approveVerifyDevice = useCallback(async () => {
+  const approveVerifyDevice = useCallback(async (scope?: ApprovalScope) => {
     if (!verifyDevice || busy) return;
     if (verifyDevice.lan_request_id) return;
     setBusy(true);
@@ -462,7 +463,7 @@ export function usePairingFlow(focused: boolean) {
     const targetName = deviceDisplayName(verifyDevice);
     const targetId = verifyDevice.id;
     try {
-      await useEngineStore.getState().approveDevice(verifyDevice, verifyDevice.fingerprint);
+      await useEngineStore.getState().approveDevice(verifyDevice, verifyDevice.fingerprint, scope);
       const updated = useEngineStore.getState().devices.find((d) => d.id === targetId);
       setApprovedPeer({ id: targetId, name: deviceDisplayName(updated) || targetName });
       setOperationID(null);

@@ -19,7 +19,7 @@ flowchart LR
   D -->|"No"| M{"Can use LAN Direct?"}
   M -->|"Yes"| H
   M -->|"No"| E["Tailcat P2P if available"]
-  E -->|"Eligible offline, failed or stalled send"| F["Hybrid Relay if enabled"]
+  E -->|"Eligible offline, failed, stalled or persistently slow send"| F["Hybrid Relay if enabled"]
   H --> G["Peer commits history and confirms receipt"]
   E --> G
   F --> G
@@ -27,7 +27,7 @@ flowchart LR
 
 - **Processing**: Built-in classifiers and plugins can only add tags (such as `#code`, `#color`, `#file`), set expiration, or block sync—they **never modify the payload**. What you copy is what gets synced.
 - **Commit**: Content is saved to local history first; even if sync is off, no devices are paired, or you are offline, local history is preserved.
-- **Send & Receipt**. Sending starts after the local commit succeeds. Unic tries LAN Direct first when both devices support and authorize it and the local connection is available. Otherwise, Unic prefers a direct Tailcat P2P session. When Hybrid Relay is enabled, eligible sends can use it if direct P2P is unavailable, fails, or stalls. Once the peer commits the item to history, it returns a receipt and the detail pane shows `Delivered to X/Y devices`. Failed sends remain in the item's sync status. After a service restart, incomplete sends show as interrupted.
+- **Send & Receipt**. Sending starts after the local commit succeeds. Unic tries LAN Direct first when both devices support and authorize it and the local connection is available. Otherwise, Unic prefers a direct Tailcat P2P session. When Hybrid Relay is enabled, eligible sends can use it if direct P2P is unavailable, fails, stalls, or stays slow during a chunked transfer. Once the peer commits the item to history, it returns a receipt and the detail pane shows `Delivered to X/Y devices`. Failed sends remain in the item's sync status. After a service restart, incomplete sends show as interrupted.
 - **Receive**: The peer checks payload size, type policy, and available storage before accepting the item. It applies the item to its system clipboard when the format is supported and the settings allow it. Received items are never automatically re-forwarded.
 
 When file sync completes, Unic Desktop plays one chime per received batch. Clipboard text and images stay silent. To disable the chime, turn off **Settings → Notifications → System Notifications**.
@@ -133,7 +133,7 @@ Change these in Desktop **Settings → Sync**, Mobile **Settings → Clipboard s
 | `sync.files` | `true` | Whether to send and receive files (applies in both directions) |
 | `sync.on_restore` | `false` | Whether restoring an item from history sends it to other devices again |
 | `sync.directories.automatic` | `false` | Whether copying a folder automatically prepares and sends a snapshot |
-| `sync.relay.enabled` | `false` | Enables zero-knowledge temporary relay for immediate offline sends and eligible online P2P failures or stalls. [Hybrid Relay & Self-Hosting](./hybrid-relay) explains Cloud sign-in and self-hosting. |
+| `sync.relay.enabled` | `false` | Enables zero-knowledge temporary relay for immediate offline sends and eligible online P2P failures, stalls or sustained slow chunk transfers. [Hybrid Relay & Self-Hosting](./hybrid-relay) explains Cloud sign-in and self-hosting. |
 | `sync.cross_network_file_max_bytes` | `100MiB` | Maximum combined file bytes for cross-network sends and receives. A value of `0` disables this file path. |
 | `sync.lan_direct.enabled` | `true` | Allow LAN Direct for clipboard sync and explicit large-file sends between paired devices that support it. Both peers must grant LAN Direct access. Enabling the feature alone grants no permission. |
 
@@ -163,7 +163,7 @@ unic history send @1 --to laptop         # Resend the latest history item
 
 An active LAN connection established through [nearby pairing](./devices) supports sending in both directions without a pairing code service or a cross-network connection. Devices can reconnect automatically while both approvals remain valid and the systems allow network activity. During a file transfer on this connection, automatically synced plain text up to 64 KiB can arrive before the file finishes.
 
-To send a file batch over the cross-network limit, copy the files on Desktop, then right-click the history item and choose **Send to**. On mobile, use the file picker and the existing **Send to** sheet. Select a paired device on the same LAN. Both devices must support, enable and authorize LAN Direct. Use Nearby Devices to approve LAN access on each device, even if the devices already have a cross-network connection. Once approved, the devices can transfer files without Tailcat. An older device that lacks independent LAN support can still sync ordinary content over its authorized cross-network connection. If LAN Direct cannot connect, the send fails without transferring file data over DERP or Hybrid Relay.
+To send a file batch over the cross-network limit, copy the files on Desktop, then right-click the history item and choose **Send to**. On mobile, use the file picker and the existing **Send to** sheet. Select a paired device on the same LAN. Both devices must support, enable and authorize LAN Direct. A new code or ticket pairing can grant LAN access at the same time. Existing devices keep their permissions. Use Nearby Devices only if LAN approval is missing. Once approved, the devices can transfer files without Tailcat. An older device that lacks independent LAN support can still sync ordinary content over its authorized cross-network connection. If LAN Direct cannot connect, the send fails without transferring file data over DERP or Hybrid Relay.
 
 ## Folders
 

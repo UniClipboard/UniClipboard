@@ -176,6 +176,7 @@ type pendingPath struct {
 }
 
 type pendingDevice struct {
+	review      *fingerprintPanelState
 	id          string
 	name        string
 	via         string

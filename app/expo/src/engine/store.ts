@@ -1358,13 +1358,13 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
   }),
 
   approveDevice: async (device, verifiedFingerprint, scope) => {
-    if (device.lan_request_id || scope) {
+    if (device.lan_request_id || scope === "reject" || scope === "cancel") {
       try {
         if (!device.lan_request_id || !scope) throw new Error("Review the LAN request again");
         const action = scope === "cancel" || scope === "reject" ? scope : "allow";
         const selected = (device.bindings ?? []).filter((b) =>
           (scope === "lan" || scope === "both") && b.instance_id === LAN_INSTANCE ||
-          (scope === "tailcat" || scope === "both") && b.instance_id === TAILCAT_INSTANCE && b.state === "pending",
+          scope === "both" && b.instance_id === TAILCAT_INSTANCE && b.state === "pending",
         );
         if (action === "allow" && selected.length !== (scope === "both" ? 2 : 1)) {
           throw new Error("Review the selected paths again");
@@ -1387,6 +1387,7 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
       id: device.id,
       expected_revision: device.revision,
       expected_fingerprint: verifiedFingerprint,
+      pairing_scope: scope,
       bindings: targetBindings.map((b) => ({
         id: b.id,
         expected_revision: b.revision,

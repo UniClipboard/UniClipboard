@@ -155,7 +155,7 @@ export interface SyncCompatibility {
 export const LAN_INSTANCE = "engine:lan";
 export const TAILCAT_INSTANCE = "builtin.tailcat";
 
-export type ApprovalScope = "lan" | "tailcat" | "both";
+export type ApprovalScope = "lan" | "both";
 export interface EngineDevice {
   lan_request_id?: string;
   lan_request_expires_ms?: number;

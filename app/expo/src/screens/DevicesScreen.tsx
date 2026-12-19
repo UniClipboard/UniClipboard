@@ -217,7 +217,7 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
         onCopyCode={() => void flow.copyPairingCode()}
         onExportTicket={() => void flow.exportOfflineTicket()}
         onCopyTicket={() => void flow.copyOfflineTicket()}
-        onApprove={() => void flow.approveVerifyDevice()}
+        onApprove={(scope) => void flow.approveVerifyDevice(scope)}
         onReject={() => void flow.rejectVerifyDevice()}
         onRetryEntry={flow.retryEntry}
         onClose={flow.close}

@@ -12,6 +12,10 @@ import (
 )
 
 func (d *viewState) approveLive(id string, accept bool) {
+	d.approveLiveWithScope(id, accept, api.Approval{})
+}
+
+func (d *viewState) approveLiveWithScope(id string, accept bool, approval api.Approval) {
 	if !accept && d.isExistingPendingDevice(id) {
 		d.rejectLivePendingPaths(id)
 		return
@@ -31,7 +35,9 @@ func (d *viewState) approveLive(id string, accept bool) {
 		return
 	}
 	// Preserve the exact displayed approval snapshot across the asynchronous call.
-	approval := api.Approval{Fingerprint: p.Fingerprint, Revision: p.Revision, Bindings: append([]api.BindingApproval{}, p.Bindings...)}
+	if approval.PairingScope == "" {
+		approval = api.Approval{Fingerprint: p.Fingerprint, Revision: p.Revision, Bindings: slices.Clone(p.Bindings)}
+	}
 	var peer api.PeerStatus
 	d.mutateWithinOnSuccess(func(ctx context.Context) error {
 		var err error

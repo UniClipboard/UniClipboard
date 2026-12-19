@@ -69,7 +69,7 @@ export interface PairingFlowModalProps {
   onCopyCode: () => void;
   onExportTicket: () => void;
   onCopyTicket: () => void;
-  onApprove: () => void;
+  onApprove: (scope?: import('@/engine/types').ApprovalScope) => void;
   onReject: () => void;
   onRetryEntry: () => void;
   onClose: () => void;

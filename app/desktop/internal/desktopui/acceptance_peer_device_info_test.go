@@ -175,8 +175,8 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 		pend := d.pending[0]
 		tt.Advance(350 * time.Millisecond)
 		proof.Capture(t, tt)
-		dialog, ok := tt.AccessByRole(ui.RoleDialog, "添加设备")
-		if !ok || dialog.Offscreen {
+		dialog, ok := tt.AccessByRole(ui.RoleDialog, "")
+		if !ok || dialog.Offscreen || !tt.HasText("核对身份") {
 			t.Fatal("pairing approval dialog is missing")
 		}
 		var dialogText []string
@@ -185,8 +185,8 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 				dialogText = append(dialogText, node.Name)
 			}
 		}
-		if !slices.Contains(dialogText, "核对并批准") || !slices.Contains(dialogText, "和对方屏幕上的猫一样吗？") ||
-			!slices.ContainsFunc(dialogText, func(label string) bool { return strings.HasPrefix(label, "peer-host · ") }) {
+		if !slices.Contains(dialogText, "自动同步") || !slices.Contains(dialogText, "两台设备上的小猫一致吗？") ||
+			!slices.Contains(dialogText, "peer-host") {
 			t.Fatalf("pending approval dialog missing the peer or fingerprint prompt: %v", dialogText)
 		}
 		for _, forbidden := range []string{"类别", "电脑", "未知设备", "系统", "未知系统", wantOS} {
@@ -198,7 +198,7 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 			t.Fatal("peer was trusted before explicit approval")
 		}
 
-		if err := tt.Click("接受"); err != nil {
+		if err := tt.Click("确认并连接"); err != nil {
 			t.Fatal(err)
 		}
 		spin("local approval", func() bool { return !d.live.busy })

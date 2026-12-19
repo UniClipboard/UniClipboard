@@ -63,7 +63,7 @@ type PeerBackend struct {
 	originalImages            bool // Only the trusted built-in transport can negotiate these formats.
 	supportsRuntimeGeneration bool
 	supportsSendSequence      bool
-	checkSendSession          func(context.Context, string, string) error
+	checkSendSession          func(context.Context, string, string, bool) error
 
 	pm sync.Mutex // serializes ApplyState
 	devices.Authority[operations.CatchupClipboard]
@@ -460,7 +460,7 @@ func (s *Service) ConnectPeerPlugin(id api.PluginID, implID string, builtin bool
 		pp.supportsSendSequence = sequencing.SupportsSendSequence()
 	}
 	if probe, ok := raw.(interface {
-		CheckSendSession(context.Context, string, string) error
+		CheckSendSession(context.Context, string, string, bool) error
 		SetPeerPongHandler(func(string, string))
 	}); ok && builtin {
 		pp.checkSendSession = probe.CheckSendSession

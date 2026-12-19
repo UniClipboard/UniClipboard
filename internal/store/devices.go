@@ -303,6 +303,12 @@ func (s *Store) TrustDevice(id string, expected int64) (Device, error) {
 // ApproveDevice trusts the device and authorizes exactly the pending paths the
 // user reviewed. Any changed, added or removed pending path aborts the transaction.
 func (s *Store) ApproveDevice(id string, expected int64, bindings map[string]int64) error {
+	return s.ApprovePairing(id, expected, bindings, "", nil, false)
+}
+
+// ApprovePairing adds a LAN grant only in the first approval transaction
+// for a single built-in peer path. Never replace a previous policy or grant.
+func (s *Store) ApprovePairing(id string, expected int64, bindings map[string]int64, lanID string, grant []byte, lanOnly bool) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -330,7 +336,7 @@ func (s *Store) ApproveDevice(id string, expected int64, bindings map[string]int
 			_ = rows.Close()
 			return err
 		}
-		if instance == LANInstance || bindings[bid] != rev {
+		if instance == LANInstance || bindings[bid] != rev || (lanID != "" && instance != string(api.BackendTailcat)) {
 			_ = rows.Close()
 			return ErrBindingConflict
 		}
@@ -345,6 +351,19 @@ func (s *Store) ApproveDevice(id string, expected int64, bindings map[string]int
 		return ErrBindingConflict
 	}
 	now := time.Now().UnixMilli()
+	if lanID != "" {
+		if count != 1 || d.Trust != TrustPending || len(grant) != 32 {
+			return ErrBindingConflict
+		}
+		if _, err = insertBinding(tx, lanID, id, LANInstance, grant, now); err != nil {
+			return err
+		}
+		if lanOnly {
+			if _, err = tx.Exec(`UPDATE device_bindings SET sync_enabled=0 WHERE device_id=? AND instance_id=? AND state='pending'`, id, string(api.BackendTailcat)); err != nil {
+				return err
+			}
+		}
+	}
 	if _, err := tx.Exec(`UPDATE devices SET trust='trusted', revision=revision+1, updated_ms=? WHERE id=?`, now, id); err != nil {
 		return err
 	}

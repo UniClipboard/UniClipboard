@@ -270,9 +270,16 @@ func (b *PeerBackend) uploadRelay(ctx context.Context, plan relayPlan, h Dispatc
 		plan.abort(ctx, cli, env.TransferID, chunks)
 		return Fact{}, err
 	}
-	bridge, _ := b.pb.(plugin.PeerRelayHandoffBridge)
-	wake, unwatch := b.s.Relay.WatchPeerUp(plan.key.ID)
-	defer unwatch()
+	// A handoff probe carries a real chunk. Cloud-only sends must never
+	// install a peer bridge, including for HTTP failure recovery.
+	var bridge plugin.PeerRelayHandoffBridge
+	var wake <-chan struct{}
+	if syncpolicy.OutboundP2P(b.syncSettings()) {
+		bridge, _ = b.pb.(plugin.PeerRelayHandoffBridge)
+		var unwatch func()
+		wake, unwatch = b.s.Relay.WatchPeerUp(plan.key.ID)
+		defer unwatch()
+	}
 	result, err := upload.Send(ctx, chunks, relay.Handoff{
 		Peer: plan.key.ID, Bridge: bridge, Wake: wake, LargeFile: plan.view.Set.HasLargeFile(),
 		MaxSwitches: HandoffMaxSwitches, MaxOfferRetries: HandoffMaxOfferRetries,

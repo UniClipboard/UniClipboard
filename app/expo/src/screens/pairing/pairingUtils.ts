@@ -97,18 +97,22 @@ export interface ApprovalScopeOption {
 }
 
 export function approvalDefaultScope(device: EngineDevice | null): ApprovalScope | undefined {
-  if (!device || device.lan_request_sent || !device.lan_request_id) return undefined;
+  if (!device || device.lan_request_sent) return undefined;
+  if (!device.lan_request_id) {
+    const pending = device.bindings?.filter((b) => b.state === 'pending');
+    return device.trust === 'pending' && pending?.length === 1 && hasCrossNetworkRequest(device)
+      ? 'both' : undefined;
+  }
   return hasCrossNetworkRequest(device) ? 'both' : 'lan';
 }
 
 export function approvalScopeOptions(device: EngineDevice | null): readonly ApprovalScopeOption[] | null {
-  if (!device || device.lan_request_sent || !device.lan_request_id || !hasCrossNetworkRequest(device)) {
+  if (approvalDefaultScope(device) !== 'both') {
     return null;
   }
   return [
     { scope: 'both', label: 'scopeBoth', hint: 'scopeBothHint' },
     { scope: 'lan', label: 'scopeLanOnly', hint: 'scopeLanOnlyHint' },
-    { scope: 'tailcat', label: 'scopeCrossOnly', hint: 'scopeCrossOnlyHint' },
   ];
 }
 
@@ -116,8 +120,6 @@ export function approvalScopeSummary(scope: ApprovalScope): { label: string; hin
   switch (scope) {
     case 'lan':
       return { label: 'scopeLanOnly', hint: 'scopeLanOnlyHint' };
-    case 'tailcat':
-      return { label: 'scopeCrossOnly', hint: 'scopeCrossOnlyHint' };
     default:
       return { label: 'scopeBoth', hint: 'scopeBothHint' };
   }
@@ -125,11 +127,11 @@ export function approvalScopeSummary(scope: ApprovalScope): { label: string; hin
 
 export function approvalPrimaryAction(device: EngineDevice | null, selectedScope?: ApprovalScope) {
   if (!device || device.lan_request_sent) return null;
-  if (!device.lan_request_id) return { scope: undefined, label: 'approve' };
+  if (!approvalDefaultScope(device)) return { scope: undefined, label: 'approve' };
   if (!hasCrossNetworkRequest(device)) return { scope: 'lan' as const, label: 'allowLan' };
   const scope: ApprovalScope = selectedScope ?? 'both';
   const label =
-    scope === 'lan' ? 'allowLanOnly' : scope === 'tailcat' ? 'allowTailcat' : 'confirmAndConnect';
+    scope === 'lan' ? 'allowLanOnly' : 'confirmAndConnect';
   return { scope, label };
 }
 

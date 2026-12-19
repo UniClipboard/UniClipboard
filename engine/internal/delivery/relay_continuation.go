@@ -486,13 +486,18 @@ func (s *relayContinuation) applyChunkAck(ctx context.Context, ack plugin.RelayC
 	if ack.TransferID != s.TransferID {
 		return ""
 	}
-	advanced, status := s.window.Record(ack, s.ciphertext().Size, time.Now())
+	now := time.Now()
+	advanced, status := s.window.Record(ack, s.ciphertext().Size, now)
 	if status == wire.ClipAckFailed {
 		s.switchReason = "chunk_failed"
 	}
 	if advanced {
 		s.sendLog.FirstProgress(ctx, string(api.RouteP2P), "receiver_bytes")
 		s.backend.clearP2PSlow(s.plan.key.ID, s.initial.Connection)
+		if s.backup.cancel == nil && s.window.AssistSlow(now, s.client.RecentUploadRate(now), s.ciphertext().Size) {
+			s.switchReason = "slow_progress"
+			s.startRelay(ctx)
+		}
 		if ack.Status != wire.RelayChunkAckProgress {
 			s.reportProgress(s.chunks.Verified(), "")
 		}

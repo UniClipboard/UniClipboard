@@ -4,6 +4,9 @@ version: 2
 repository:
   dispatch_label: devloop
   transition_workflow: devloop.yml
+  evidence:
+    store: artifact
+    issue_fallback: none
   capabilities:
     platforms: [darwin, linux, win32]
     tools: [git, gh, go, bun]

@@ -60,7 +60,7 @@ func (b build) run() error {
 		return err
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
-	overlay, err := helperAssets(tmp, b.target)
+	overlays, err := desktopAssets(tmp, b.target)
 	if err != nil {
 		return err
 	}
@@ -73,6 +73,10 @@ func (b build) run() error {
 	var digests []byte
 	for index, name := range names {
 		path := filepath.Join(tmp, name)
+		overlay := overlays.desktop
+		if index == 1 {
+			overlay = overlays.helper
+		}
 		if err := b.compile(path, overlay, index == 1); err != nil {
 			return err
 		}
@@ -114,14 +118,13 @@ func (b build) compile(path, overlay string, helper bool) error {
 	if b.tags != "" {
 		tags += "," + b.tags
 	}
-	args := []string{"build", "-buildvcs=false", "-trimpath", "-ldflags", strings.TrimSpace(b.linker)}
+	args := []string{"build", "-buildvcs=false", "-trimpath", "-overlay", overlay, "-ldflags", strings.TrimSpace(b.linker)}
 	if b.race {
 		args = append(args, "-race")
 	}
 	if helper {
 		entry = "./app/desktop/cmd/unic-helper"
 		tags += ",unic_client,mygo_nowebview,mygo_noinspector"
-		args = append(args, "-overlay", overlay)
 	}
 	args = append(args, "-tags", tags, "-o", path, entry)
 	cmd := exec.Command("go", args...)

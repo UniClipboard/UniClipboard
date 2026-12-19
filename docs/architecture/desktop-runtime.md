@@ -183,7 +183,9 @@ resolves and verifies the live peer.
 Use `go run ./app/desktop/build -out dist` to produce both executables and
 `unic-desktop.roles` together. On all three platforms the builder compiles
 `cmd/unic-desktop` for the launcher and window roles and `cmd/unic-helper`
-for the private resident entry. Both use `internal/desktophost` for role
+for the private resident entry, applying a temporary Go overlay that replaces
+`internal/i18n/i18n.go` with read-only per-language lookup functions in both
+binaries (and pre-rasterized AppKit tray icons in `unic-helper` on macOS). Both use `internal/desktophost` for role
 startup, IPC payloads, clipboard adapters and resource reporting.
 `internal/helper` owns the tray, shortcuts, notifications and service
 lifetime. The packaged launcher delegates the resident role to its verified

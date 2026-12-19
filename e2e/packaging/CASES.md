@@ -20,6 +20,14 @@ Write these expectations before implementing production packaging.
 14. Source-built outputs are reported as the upstream binary build: reject provenance classification.
 15. Unsupported format/tool/platform/signing prerequisites: fail clearly without fabricating an artifact.
 
+## Package job selection
+
+Run `python3 -B e2e/packaging/package_scope.py` from the repository root.
+Check `.cache/product-dispatch-e2e/package-scope.json`. Dispatch-only changes
+select no native build. Platform moves keep both targets. An inconsistent
+preview, missing count, wrong event parent or manual or reusable invocation
+must select all six targets. This replay never constructs or publishes packages.
+
 ## Process entrypoint
 
 `python3 e2e/packaging/run.py` builds the real native CLI, assembles its npm candidate, locks it in temporary metadata, builds Desktop, verifies identities without starting a GUI, and runs malformed-lock/input cases.

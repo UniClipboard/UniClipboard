@@ -166,22 +166,27 @@ class PrChangesClassifierTests(unittest.TestCase):
         )
 
     def test_extra_desktop_e2e_cases_parses_environment_whitespace(self):
+        import shutil
         import tempfile
 
         with tempfile.TemporaryDirectory(prefix="unic-pr-changes-") as tmp:
             root = Path(tmp)
             cases_dir = root / "app/desktop/e2e/cases"
-            cases_dir.mkdir(parents=True)
+            desktop = ROOT / "app/desktop"
+            shutil.copytree(desktop / "e2e/cases", cases_dir)
+            for path in ("e2e/acceptance_test.go", "internal", "cmd", "boardui"):
+                (root / "app/desktop" / path).symlink_to(desktop / path)
+            fields = "# Purpose: Fixture\n# Steps: Start\n# Expected: Pass\n# Forbidden: Exit\n"
             (cases_dir / "guest-spaces.txtar").write_text(
-                "# Case: Guest\n# Mode: native\n# Environment:  disposable-guest \n\nstart\n",
+                fields + "# Case: Guest\n# Mode: native\n# Environment:  disposable-guest \n\nstart\n",
                 encoding="utf-8",
             )
             (cases_dir / "guest-multiline.txtar").write_text(
-                "# Case: Guest\n# Mode: native\n# Environment:\n#   owned-window-guest\n\nstart\n",
+                fields + "# Case: Guest\n# Mode: native\n# Environment:\n#   owned-window-guest\n\nstart\n",
                 encoding="utf-8",
             )
             (cases_dir / "isolated-case.txtar").write_text(
-                "# Case: Isolated\n# Mode: view\n# Environment:  isolated \n\nacceptance desktopui isolated-case\n",
+                fields + "# Case: Isolated\n# Mode: native\n# Environment:  isolated \n\nstart\n",
                 encoding="utf-8",
             )
             self.assertEqual(
@@ -283,7 +288,7 @@ class WorkflowTriggerMatrixTests(unittest.TestCase):
             ([python, review, "AGENTS.md"], full, False),
             ([python, ".github/workflows/prepare-release.yml"], full, False),
             ([python, "engine/options.go"], ["go", "python"], True),
-            ([python, "tools/ci/unknown.yml"], full, False),
+            ([python, "tools/ci/unknown.yml"], full, True),
             ([review, writer], full, False),
             ([python, ".github/workflows/docs-check.yml"], full, False),
             ([python, writer, "go.mod"], full, True),

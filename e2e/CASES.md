@@ -10,6 +10,7 @@ its existing suite before changing that suite.
 
 | Behavior | Evidence and environment | Selector or replay entry |
 |---|---|---|
+| PR job and package selection | E1, temporary Git previews and workflow steps. Compare Actions outputs with the plan. Hosted shards need separate receipts. | [Detection and results](../tools/ci/pr_checks_e2e.py), `python3 -B tools/ci/pr_checks_e2e.py` writes `.build/pr-checks-e2e.json`. [Package targets](packaging/package_scope.py), `python3 -B e2e/packaging/package_scope.py` |
 | Image echo, native write markers and physical incident replay | Engine, isolated native board and E5 controls have separate verdicts | [Image echo matrix](image-echo/README.md), physical case 03 |
 | Pairing, automatic send, history, payloads, offline recovery | E1, isolated directory clipboards | [CLI cases](cli/CASES.md), [matrix](cli/MATRIX.md), [runner](cli/README.md). Use TestCLI and the script stem |
 | First automatic PNG after LAN suspension | Paired Engine profiles, no host clipboard. Require the original grant, one receiver commit and no delayed replay. | [Foreground return](../engine/nearby_foreground_e2e_test.go), `UNIC_LAN_E2E=1 go test -count=1 -artifacts -v ./engine -run '^TestNearbyForegroundEndToEnd$'` |

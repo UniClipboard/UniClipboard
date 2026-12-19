@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/ci"))
-from pr_changes import load_yaml
+from pr_changes import load_yaml  # noqa: E402
 
 WORKFLOW = ".github/workflows/package-acceptance.yml"
 DISPATCH = ".github/workflows/dispatch-package-releases.yml"
@@ -66,6 +66,8 @@ def main():
                 WORKFLOW_REF=f"owner/project/{WORKFLOW}@refs/pull/1/merge",
                 EVENT_NAME="pull_request",
                 HEAD_SHA=git("rev-parse", "HEAD"),
+                PR_BASE_SHA=git("rev-parse", "HEAD^1"),
+                PR_HEAD_SHA=head,
                 CHANGED_FILES=str(len(paths)),
                 GITHUB_OUTPUT=str(output),
             )
@@ -99,6 +101,10 @@ def main():
         check("shared", [DISPATCH, "packaging/tools.json"], ALL)
         check("unknown", [DISPATCH, "unknown"], ALL)
         check("incomplete", [DISPATCH], ALL, CHANGED_FILES="2")
+        check("missing-count", [DISPATCH], ALL, CHANGED_FILES="")
+        check("wrong-checkout", [DISPATCH], ALL, HEAD_SHA=base)
+        check("wrong-head", [DISPATCH], ALL, PR_HEAD_SHA=base)
+        check("wrong-base", [DISPATCH], ALL, PR_BASE_SHA="0" * 40)
         check("manual", [DISPATCH], ALL, EVENT_NAME="workflow_dispatch")
         check(
             "reusable",

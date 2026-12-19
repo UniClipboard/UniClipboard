@@ -749,3 +749,60 @@ outside the checksum directory. No simulator or VM is involved.
 | Shell already stopped | A nonzero terminate exit still permits successful uninstall. Exit 0. |
 | Before installation | Inject the termination timeout before installation. Require removal and stop before launching an install. |
 | Android cleanup | Validate the emulator and issue one uninstall. No simulator command. |
+
+### M1 review replay
+
+The [offline simulator controls](#m1-simulator-cleanup-controls) use
+the original controller through shutdown and checksum creation. Use
+`e6e7175d6` for the original simulator behavior. That controller digest
+matches `e01e9a938`. In the revised controls, inspect the two separate
+manifest fields `ios_terminate_failed` and `ios_app_uninstalled` together
+with the process exit code and the order of the simulated operations.
+
+| Claim | Revision | Observation |
+|---|---|---|
+| Original iOS termination timeout | `e6e7175d6` | FAIL. The normal path stopped after terminate. No uninstall was attempted. |
+| Original launch failure with termination timeout | `e6e7175d6` | FAIL. The fallback also skipped uninstall. The launch error was retained. |
+| Successful iOS cleanup | `d22702114` | PASS. One check, one terminate and one uninstall. Exit 0. |
+| Termination timeout | `d22702114` | PASS. One bounded uninstall succeeded. Both observations survived. Exit 1. |
+| Launch failure with termination timeout | `d22702114` | PASS. The launch error survived. The timeout and successful uninstall were recorded. Exit 1. |
+| Terminate and uninstall time out | `d22702114` | PASS. Both failures were recorded. Exit 1. |
+| Termination timeout followed by rejected removal | `d22702114` | PASS. Both failures were recorded. Exit 1. |
+| Rejected removal alone | `d22702114` | PASS. Uninstall was false. Exit 1. |
+| Removal timeout alone | `d22702114` | PASS. The uninstall deadline remained 60 seconds. Exit 1. |
+| Terminate cannot start | `d22702114` | PASS. Removal succeeded. Termination failed. Exit 1. |
+| Device validation fails | `d22702114` | PASS. No termination or uninstall was attempted. Exit 1. |
+| Already stopped shell | `d22702114` | PASS. Nonzero terminate followed by successful removal. Exit 0. |
+| Termination timeout before installation | `d22702114` | PASS. Removal ran. Installation did not start. Exit 1. |
+| Android cleanup | `d22702114` | PASS. Only emulator validation and uninstall ran. Exit 0. |
+| Prior teardown regressions | `d22702114` | PASS. All ten original verdicts matched. All 22 checksum entries verified. |
+| Restricted dispatch | `d22702114` | PASS for the guard. Each of desktop-native, mobile, real, ios-pair and paint returned 2 before dispatch. All five device claims remain NOT_RUN. |
+| CLI and syncpath package checks | `d22702114` | PASS with `TMPDIR=/private/tmp go test -race -count=1 ./e2e/syncpath ./e2e/cli` without E2E opt-in. |
+
+For the [passive paths](../../e2e/CASES.md), set `TMPDIR` to a new
+short private directory. Run `make sync-path-e2e`. Observe one distinct
+`usp*/s0` socket under that directory per mode. Confirm both roots
+disappear after exit. Compare the two cumulative streams with the
+[previous replay](#m1-verification-after-review). The original
+`85973eb65` recipe and test matched `e01e9a938`. They placed both roots
+under a fixed macOS path. Keep the service shutdown and relay shutdown
+observations separate.
+
+| Claim | Revision | Observation |
+|---|---|---|
+| Temporary sockets | `e6e7175d6` | PASS. Two distinct socket roots appeared under the private `TMPDIR`. Both disappeared. The empty parent was removed. |
+| Direct delivery | `e6e7175d6` | PASS in 106.11 s. The outgoing unknown count increased from 0 to 1. The receiver got the final payload after closing the only relay. |
+| Forced DERP | `e6e7175d6` | PASS in 104.94 s. The outgoing unknown count increased from 0 to 1. Both services flushed without direct samples. The relay stayed available through the flush. |
+| Passive evidence | `e6e7175d6` | PASS with the Go selection from Make. Verified both directions, four exports per mode, the binary digest, source revision and 12 checksums. |
+| Independent direct | `e6e7175d6` | PASS through Make in 104.40 s. Unknown increased from 0 to 1. Delivery succeeded with the relay closed. |
+| Independent forced DERP | `e6e7175d6` | PASS in 103.53 s. Unknown increased from 0 to 1. No direct samples appeared in the four exports. |
+| Independent listener restart | `e6e7175d6` | PASS in 8.36 s. |
+| Independent relay isolation | `e6e7175d6` | PASS in 16.68 s. |
+| Independent temporary roots | `e6e7175d6` | PASS. Both `s0` and `s1` appeared in each mode. No fixture roots or processes remained. All 12 passive checksums matched. |
+| Independent simulator control replay | `d22702114` | PASS. All ten documented controls matched the expected command order and manifest. All 20 checksums verified. The isolated checkout stayed clean and scratch was removed. |
+
+The temporary directory replay used macOS with an explicit short
+`TMPDIR`. Linux execution of this workload remains NOT_RUN. None of
+the simulator controls interacted with a device. Retain the two-run
+device requirement, the original pairing failure and the formal Gate 3
+blocker. No selector, caller or controller was retired.

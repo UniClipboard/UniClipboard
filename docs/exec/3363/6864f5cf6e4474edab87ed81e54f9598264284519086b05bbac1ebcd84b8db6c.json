@@ -1,0 +1,13 @@
+{
+  "issue": 3363,
+  "gate": 2,
+  "pr": 3364,
+  "head": "d71bba488f6ec6cdfe998355955940b1ffda1921",
+  "base": "9a2e3b6237d1397ba021bb318ffc0e5ec9cc06e5",
+  "result": "passed",
+  "environment": "GitHub and macOS",
+  "execution": "3363-policy-gate2-d71bba488",
+  "harness": "DevLoop 0daff3e92e50 and GitHub App",
+  "time": "2026-12-19T12:14:25Z",
+  "checks": "Only repository.evidence changed. Policy validation and resolved JSON comparison passed. L4 confirmed. Read-only Issue and PR receipt hashes matched before and after squash. Offline scenario passed legacy coexistence, new branch rejection and API denial. Clean merge preview, docs-check (4 warnings), lint and docs-site review passed. Product tests and benchmarks inapplicable. Production branch evidence remains required until manual integration."
+}

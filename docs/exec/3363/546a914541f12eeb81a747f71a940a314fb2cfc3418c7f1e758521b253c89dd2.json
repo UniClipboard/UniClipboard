@@ -1,0 +1,12 @@
+{
+  "issue": 3363,
+  "gate": 1,
+  "head": "9a2e3b6237d1397ba021bb318ffc0e5ec9cc06e5",
+  "base": "9a2e3b6237d1397ba021bb318ffc0e5ec9cc06e5",
+  "result": "passed",
+  "environment": "GitHub and macOS",
+  "execution": "3363-policy-plan",
+  "harness": "DevLoop receipts and GitHub App",
+  "time": "2026-12-19T12:06:35Z",
+  "checks": "Explicit human Gate 1 approval. Only change repository.evidence to artifact with issue_fallback none. Preserve existing evidence, state log and UI gates. Synthetic Issue and PR SHA-256 readbacks passed before and after squash as the read-only App. Verify policy resolution, rejected branch writes, independent review and manual Gate 4."
+}

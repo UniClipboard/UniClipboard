@@ -240,6 +240,12 @@ lab runs remain open. These small samples do not estimate intermittency.
 
 ## M1 handoff
 
+**Open.** The maintainer accepted the passing M0 rows and authorized M1.
+The Make failure-propagation repair passed independent offline replay.
+Two real sync targets and the default directory batch failed. Keep those
+comparisons open. Native mobile teardown and formal verification remain
+outstanding. No caller has switched and no path has been retired.
+
 ### Make pipelines
 
 **EXTEND** the seven original Make runners. Reproduce from the repository
@@ -267,3 +273,156 @@ a skipped required test after a previous successful run and a failing log
 writer. Both the terminal and the log retained the partial-success marker.
 Passive paths, Web and CLI transfer now check their selected children as
 well as the parent. Preserve the original suite receipts for endpoint claims.
+
+### Process replay
+
+The Make fault control passed all 36 checks at `fce12e7a1`. Independent
+replay at `1a69d6117` identified two control gaps. At `b6f8d4323`, the
+expanded checks exercise all 18 required Make pass lines individually and
+both sync log writers. Independent replay passed all 48 checks and verified
+51 checksum entries. Run each real target separately in a clean checkout.
+Whole-target durations include builds. Individual case times come from
+Go test. These are single observations. Retain the
+first failure even when the wrapper now propagates it correctly.
+
+| Original caller | Revision | Outcome |
+|---|---|---|
+| `make web-interop-e2e` | `fce12e7a1` | PASS in 31 s. Both directions ran with synthetic data and the M0 website revision. |
+| `make transfer-e2e` | `fce12e7a1` | PASS in 41 s. All three scripts passed. |
+| `make sync-path-e2e` direct | `fce12e7a1` | FAIL in 120.84 s. Submit returned a URL error at the fixture deadline. |
+| `make sync-path-e2e` forced DERP | `fce12e7a1` | FAIL in 120.28 s. Receiver history did not satisfy the content check before timeout. |
+| `make sync-path-e2e` reconnect and isolation | `fce12e7a1` | NOT_RUN through Make. The first pipeline failed and Make returned 2. |
+| `TestTailcatReconnectAfterListenerRestart` | `b6f8d4323` | PASS in 8.51 s when invoked separately. |
+| `TestTailcatSameRelayPeerIsolation` | `b6f8d4323` | PASS in 16.92 s in the same separate invocation. |
+| `make logs-export-e2e` | `fce12e7a1` | PASS in 39 s. |
+| `make sync-observability-e2e` connection logs | `fce12e7a1` | PASS in 7.41 s. |
+| `make sync-observability-e2e` normal metrics | `fce12e7a1` | PASS in 28.66 s. |
+| `make sync-observability-e2e` partial body | `fce12e7a1` | FAIL in 85.25 s waiting for 17 outgoing failed bytes. Make returned 2. The fault suite did not complete. |
+
+To check the second pipeline independently, run its Go command from the
+[Makefile](../../Makefile) with the same three environment settings.
+Keep both sync targets open. The observations locate the first failed
+assertions. They do not establish a transport or instrumentation cause.
+The thresholds and product assertions are unchanged.
+
+### Directory selection
+
+**EXTEND** the [frozen runner](../../tools/directorye2e/run.py). Use a new
+output directory per row. Run `python3 tools/directorye2e/run.py --output DIR
+--run SELECTOR`. Keep `UNIC_LAN_E2E` unset. Check each `SHA256SUMS`.
+Go owns script discovery. The default batch excludes the separate opt-in
+LAN case and records the omission.
+
+| Selector | Original observation | Candidate at `16b8050b2` |
+|---|---|---|
+| `^TestCLI$/^directory-no-such-case$` | `d85eac765` returned 0 with only parent and package passes | FAIL, exit 1 in 24.309 s |
+| `^TestCLI$/^directory-lan-direct$` | `fce12e7a1` returned 0 after SKIP | NOT_RUN, exit 2 in 21.428 s |
+| `^TestCLI$/^directory-cli-export$` | `d85eac765` passed in 47.791 s | PASS, exit 0 in 72.135 s |
+| `sh DIR/replay.sh NEW_DIR` from the export run | Previous replay dropped the selector | PASS, same script and build inputs in 71.773 s |
+
+All four focused candidate receipts report unchanged frozen source and successful
+private cleanup. Hosts differed between the original export and candidate.
+Compare verdicts only. No performance or native clipboard claim follows.
+
+Run the default batch without `--run`. At `1a69d6117` it returned 1 in
+289.699 s. Frozen source and private cleanup checks passed. All 15 checksum
+entries verified. The [earlier CLI comparison](0067-engine-refactoring.md)
+also records this script failing. Its cause remains open on this revision.
+
+| Default batch claim | Observation |
+|---|---|
+| Isolated scripts | 19 of 20 passed. |
+| [Receive race](../../e2e/cli/testdata/directory-receive-race.txtar) | FAIL at line 21 waiting for the receiver apply gate. The later copy-precedence assertion was not reached. |
+| LAN delivery | NOT_RUN. No LAN opt-in was supplied. |
+
+### Service lifecycle
+
+**EXTEND** the [CLI lifecycle runner](../../e2e/cli/lifecycle_e2e_test.go)
+and the [headless process fixture](../../e2e/headless/headless_test.go).
+Use fresh isolated profiles. Keep native clipboard activation disabled.
+Use `make service-lifecycle-e2e` and `make headless-e2e` for complete
+acceptance. Check `.cache/0021/acceptance/SHA256SUMS` in its own directory
+before any benchmark adds a receipt.
+
+| Claim | First observation | Candidate evidence |
+|---|---|---|
+| C02 matches the human and JSON command catalogs | `d85eac765` failed. At `fce12e7a1` the machine catalog listed Cloud and top-level help omitted it. | Restore the existing Cloud command in grouped help. Keep both catalog assertions. |
+| C20 rejects clipboard operations without an adapter | The first driver injected a directory clipboard. Removing that override passed C20 on `fce12e7a1`. | The case now explicitly clears the mock adapter. |
+| C27 holds an invitation until interruption | The original test expected obsolete wording. | Require the notice and invitation to announce the same expiry, keep both processes alive and confirm shutdown after SIGINT. Preserve the persistent-owner check. |
+| C03 rejects an inaccessible transition lock | `fce12e7a1` recorded successful acquisition with a directory in place of the lock file. | `1323ca919` failed C03 and the parent. No successful lock receipt was emitted. |
+| Filtered lifecycle claims cannot pass | The C03-only run on `fce12e7a1` claimed all 30 requirements passed. | The same control on `1323ca919` recorded one failure and 37 NOT_RUN, including the eight deliberate omissions. |
+| Full lifecycle suite | The first run on `d85eac765` failed C02, C20 and C27. | PASS on `1e748b1a1` in 171 s. All 30 requirements passed. Eight remain explicitly NOT_RUN in this suite. |
+| Cleanup after CLI use | The previous lock probe accepted open failures. | Ten receipts confirm process exit, socket removal and lock reacquisition. All nine lifecycle checksum entries verified. |
+| `make service-lifecycle-bench BASELINE_SRC=DIR` | Use a clean checkout of `d85eac765` for DIR. | PASS on `1e748b1a1` in 22 s, same toolchain, production builds. Both warm medians were 10 ms. Candidate cold median was 64 ms. Sixteen concurrent calls took 788 ms with at most one daemon observed. |
+
+The benchmark exercised 30 additional cold calls and checked process,
+socket and log residue. It measures only the candidate cold path. Its legacy
+baseline cold-status label is not an observation about this baseline.
+The CLI help change matched five benchmark selectors. The lifecycle check
+covers command startup and teardown. Idle, image, memory and local sync
+benchmarks were not run. No performance improvement is claimed.
+
+### Headless shutdown
+
+| Claim | Original at `1323ca919` | Candidate at `1a69d6117` |
+|---|---|---|
+| Delayed adapter exit confirmation | The reconnect case passed after a six-second delay exceeded its five-second stop budget. | FAIL, exit 1. Retain the handle for cleanup. |
+| Production external API | PASS | PASS in 34.91 s |
+| Production headless operations | PASS | PASS in 58.36 s |
+| Production reconnect catch-up | PASS | PASS in 46.99 s |
+| Production sync compatibility | PASS | PASS in 70.21 s |
+
+The full headless target took 208 s before the change and 215 s afterwards.
+All four manifest digests verified on both runs. Opt-in migration and update
+scenarios remain NOT_RUN in this comparison. The adapter subprocess helper
+is a fixture.
+
+To reproduce the two negative process controls, use Go test overlays in
+disposable checkouts. Preserve the original tracked files and run each
+control separately from a clean acceptance attempt.
+
+1. Build the lifecycle binaries with the recipe's race and fixture flags.
+   In C03 immediately before `assertStopped`, replace only that temporary
+   lab's `service-transition.lock` file with an empty directory. Use
+   `-run '^TestServiceLifecycle$/^C03$'` and a fresh artifact directory.
+   Check the child failure and the cleanup receipt separately from the
+   incomplete suite verdict.
+2. In the headless process waiter, delay `close(p.done)` for six seconds
+   after the fixture adapter exits. Restrict the delay to the child with
+   argument `-test.run=^TestAdapterProcess$`. Run the headless recipe's
+   environment and race flags with `-run '^TestProductionReconnectCatchup$'`.
+   Expect a shutdown failure. Do not change the five-second stop budget.
+
+### Mobile teardown
+
+**EXTEND** the [cross-app controller](../../e2e/mobile-to-desktop/run.py).
+All original delivery selectors, VM operations and approval steps remain.
+The offline controls below exercise the cleanup block with synthetic
+operation results in a temporary copy and a private local child. They do
+not exercise pairing, platform drivers or application delivery. The device
+checks remain mandatory in a real run.
+
+| Claim | Original at `1323ca919` | Offline at `1a69d6117` |
+|---|---|---|
+| Successful cleanup | Exit 0 | Exit 0 |
+| Explicit private retention | Exit 0 | Exit 0 with no removal claim |
+| Shell uninstall returns false | Exit 0 | Exit 1 and failed uninstall recorded |
+| Shell uninstall times out | Exit 1 with no uninstall result | Exit 1 with failed uninstall recorded |
+| Launch fails after shell installation | No uninstall observation | Exit 1 and uninstall attempted |
+| Launch and uninstall both fail | Only launch error retained | Original failure retained and uninstall failure recorded |
+| Windows stop fails | Exit 1 | Exit 1 and uninstall attempted |
+| iOS fixture uninstall fails | Exit 1 | Exit 1 |
+| Private staging remains | Exit 0 | Exit 1 |
+| Relay ignores termination | Recorded success before reaping | Exit 1, timeout recorded and child reaped after kill |
+
+The first control wrote its own process log into the checksum directory.
+The final print changed that file after sealing. Moving capture outside the
+output directory preserved all ten verdicts and all checksums verified.
+The integration with current main retains its platform-specific app IDs.
+
+| Remaining claim | Evidence |
+|---|---|
+| Missing lab permission | At `1a69d6117` all five restricted sample commands without `--lab-ready` returned 2 with NOT_RUN before test actions. |
+| Mobile teardown on dedicated devices | NOT_RUN. Require two independent fresh runs with authorized simulators or emulators and a Windows guest. Inspect each uninstall, Windows stop, relay exit and private staging result. |
+| Supervised physical case 03 | NOT_RUN. The supervised pair remains unavailable. |
+| Independent candidate verification | Independent offline Make replay passed. Formal Gate 3 is pending. Retain the failing comparisons, all selectors and the three mobile controllers. Their duplicated operations are unchanged. Do not retire any path. |

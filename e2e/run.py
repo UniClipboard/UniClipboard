@@ -3,11 +3,10 @@
 import argparse
 import json
 import os
-import shutil
 import sys
 
 import scenarios
-from runner import ROOT, SampleFailure, cli_cases, desktop_cases, execute, invoke
+from runner import ROOT, SampleFailure, cli_cases, desktop_cases, execute, invoke, missing_inputs
 
 SUITES = ("sample", "cli", "desktop", "mobile", "conflict", "transfer-ux", "intake",
           "delivery", "paint", "safari", "real")
@@ -56,13 +55,13 @@ def selection(args, available, parser):
     if suite == "sample":
         name = cases[0]
         lab = name in scenarios.LABS
-        run, keys = scenarios.LABS[name] if lab else (scenarios.LOCAL[name], ())
-        if name == "web":
-            tools.append("bun")
-        if name in ("mobile", "paint"):
-            tools.append("node")
-        elif name not in ("release", "packaging", "archive"):
-            tools.append("go")
+        if lab:
+            run, keys, extra = scenarios.LABS[name]
+            tools.extend(extra)
+        else:
+            run = scenarios.LOCAL[name]
+            if name not in ("release", "packaging"):
+                tools.append("go")
     elif suite == "cli":
         tools.append("go")
         lab = any("[!lan] skip" in available[name].read_text() for name in cases)
@@ -94,21 +93,11 @@ def selection(args, available, parser):
         def run(out):
             return scenarios.real(out, sample=False)
     else:
-        prefix = platform.upper()
-        keys.append(prefix + "_DEVICE")
-        tools.append("xcrun" if platform == "ios" else "adb")
-        tools.append("node")
-        if suite != "intake":
-            keys.append(prefix + "_APP")
-        if suite in ("conflict", "transfer-ux"):
-            keys.extend([prefix + "_FIXTURE", "UNIC_E2E_BIN", "DERP_BIN"])
+        keys, extra = scenarios.mobile_requirements(suite, platform)
+        tools.extend(extra)
         if suite in ("delivery", "paint", "safari"):
             if suite == "delivery" and len(cases) > 1 and list(available) != cases:
                 parser.error("baseline batch uses text then png")
-            keys.extend(["WINDOWS_VM", "HOST_IP", "GUEST_IP"])
-            tools.extend(["prlctl", "go"])
-            if suite == "paint":
-                keys.append("IOS_FIXTURE")
             def run(out):
                 return scenarios.cross_app(out, suite, platform, cases)
         elif suite == "mobile":
@@ -142,10 +131,9 @@ def main(argv=None):
     run, plan = selection(args, catalog(args.suite), parser)
     if args.action == "run":
         return execute(args.suite, args.cases, run, requires_lab=plan["requires_lab"],
-                       lab_ready=args.lab_ready, keys=plan["inputs"])
+                       lab_ready=args.lab_ready, keys=plan["inputs"], tools=plan["tools"])
     if args.action == "doctor":
-        missing = [key for key in plan["inputs"] if not os.environ.get(key)]
-        missing += [tool for tool in plan["tools"] if not shutil.which(tool)]
+        missing = missing_inputs(plan["inputs"], plan["tools"])
         if plan["requires_lab"] and not args.lab_ready:
             missing.append("--lab-ready")
         plan.update(missing=missing, status="NOT_RUN" if missing else "READY")

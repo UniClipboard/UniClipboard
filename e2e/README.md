@@ -46,7 +46,10 @@ The Expo `native` group runs live, v1 and migration in order.
 | safari | `png jpeg` | iOS delivery inputs. Start from Windows |
 | real | `sync` | REAL_LAB for the [multi-host workload](real/README.md) |
 
-Use absolute paths. For a restricted run, supply `--lab-ready` only after
+Use absolute paths. The Windows guest reads fixtures via the Mac home
+share. Place cross-app output under the macOS home directory. Both doctor
+and run check the selected tools and output location before dispatch.
+For a restricted run, supply `--lab-ready` only after
 obtaining the required authorization and exclusive resources. Consult
 the owning suite before any device interaction. A missing prerequisite
 returns 2. A failed run returns 1. Retain the printed private result and

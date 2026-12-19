@@ -232,12 +232,28 @@ def mobile_cases(out, suite, platform, cases):
     return {"passed": cases}
 
 
+def mobile_requirements(suite, platform):
+    prefix = platform.upper()
+    keys = [prefix + "_DEVICE"]
+    tools = ["xcrun" if platform == "ios" else "adb", "node"]
+    if suite != "intake":
+        keys.append(prefix + "_APP")
+    if suite in ("conflict", "transfer-ux"):
+        keys.extend([prefix + "_FIXTURE", "UNIC_E2E_BIN", "DERP_BIN"])
+    if suite in ("delivery", "paint", "safari"):
+        keys.extend(["WINDOWS_VM", "HOST_IP", "GUEST_IP"])
+        tools.extend(["prlctl", "go"])
+        if suite == "paint":
+            keys.append("IOS_FIXTURE")
+    return keys, tools
+
+
 # No device discovery or default target. The caller owns reservations and permissions.
 LABS = {
-    "desktop-native": (lambda out: desktop(out, "desktop-native-processes"), ()),
-    "web": (web, ("UC_WEBSITE",)),
-    "mobile": (mobile, ("IOS_DEVICE", "IOS_APP")),
-    "real": (real, ("REAL_LAB",)),
-    "ios-pair": (lambda out: real(out, ios=True), ("IOS_LAB",)),
-    "paint": (lambda out: cross_app(out, "paint", "ios", ["png"]), ("IOS_DEVICE", "IOS_APP", "WINDOWS_VM", "HOST_IP", "GUEST_IP", "IOS_FIXTURE")),
+    "desktop-native": (lambda out: desktop(out, "desktop-native-processes"), (), ("go", "ffmpeg", "ffprobe")),
+    "web": (web, ("UC_WEBSITE",), ("go", "bun")),
+    "mobile": (mobile, *mobile_requirements("mobile", "ios")),
+    "real": (real, ("REAL_LAB",), ("go",)),
+    "ios-pair": (lambda out: real(out, ios=True), ("IOS_LAB",), ("go", "node", "xcrun")),
+    "paint": (lambda out: cross_app(out, "paint", "ios", ["png"]), *mobile_requirements("paint", "ios")),
 }

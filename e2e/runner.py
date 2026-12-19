@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import platform
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -93,11 +94,23 @@ def desktop_cases(out, cases, *options):
     return {"passed": list(cases)}
 
 
-def execute(suite, selected, run, *, requires_lab=False, lab_ready=False, keys=()):
+def output_root():
+    return Path(os.getenv("DEVLOOP_RESOURCE_OUT", ROOT / ".cache/e2e-samples")).resolve()
+
+
+def missing_inputs(keys, tools):
+    missing = [key for key in keys if not os.environ.get(key)]
+    missing.extend(tool for tool in tools if not shutil.which(tool))
+    if "WINDOWS_VM" in keys and not output_root().is_relative_to(Path.home().resolve()):
+        missing.append("output under macOS home")
+    return missing
+
+
+def execute(suite, selected, run, *, requires_lab=False, lab_ready=False, keys=(), tools=()):
     require(bool(selected) and len(set(selected)) == len(selected), "empty or repeated selection")
     os.chdir(ROOT)
     os.umask(0o077)
-    base = Path(os.getenv("DEVLOOP_RESOURCE_OUT", ROOT / ".cache/e2e-samples")).resolve()
+    base = output_root()
     base.mkdir(parents=True, exist_ok=True)
     out = Path(tempfile.mkdtemp(prefix=(selected[0] if suite == "sample" else suite) + "-", dir=base))
     start = time.monotonic()
@@ -112,7 +125,7 @@ def execute(suite, selected, run, *, requires_lab=False, lab_ready=False, keys=(
         result.update(revision=revision, dirty=bool(invoke("git", "status", "--porcelain")),
                       entry_sha256=hashlib.sha256((ROOT / "e2e/run.py").read_bytes()).hexdigest(),
                       scenarios_sha256=hashlib.sha256((ROOT / "e2e/scenarios.py").read_bytes()).hexdigest())
-        missing = [key for key in keys if not os.environ.get(key)]
+        missing = missing_inputs(keys, tools)
         if missing or (requires_lab and not lab_ready):
             result.update(status="NOT_RUN", missing=missing, lab_ready=lab_ready)
             return 2

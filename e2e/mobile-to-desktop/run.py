@@ -637,6 +637,8 @@ def main():
         ap.error("--android-device requires an explicit emulator serial")
 
     out_dir = Path(args.output).resolve()
+    if not out_dir.is_relative_to(Path.home().resolve()):
+        ap.error("--output must be under the macOS home shared with Windows")
     if out_dir.exists():
         sys.exit(f"error: output directory already exists: {out_dir}")
     targets = {}

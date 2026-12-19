@@ -107,7 +107,8 @@ jobs:
               args+=(--pull-request --pr-head "$PR_HEAD_SHA" --changed-files "$CHANGED_FILES")
               branch="$(jq -nr --arg ref "$PR_BASE_REF" '$ref | @uri')"
               rules="$(gh api "repos/$GITHUB_REPOSITORY/rules/branches/$branch")"
-              jq -e 'type == "array" and all(.[]; (.type | type) == "string")' <<< "$rules" >/dev/null
+              jq -se 'length == 1 and (.[0] | type == "array" and
+                all(.[]; .type | type == "string" and length > 0))' <<< "$rules" >/dev/null
               if jq -e 'any(.[]; .type == "merge_queue")' <<< "$rules" >/dev/null; then
                 args+=(--preflight)
               fi

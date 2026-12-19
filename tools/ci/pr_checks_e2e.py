@@ -62,7 +62,7 @@ def exercise(repo, results):
     git("commit", "-qm", "base")
     base = git("rev-parse", "HEAD")
 
-    def preview(changes, *, mode=False, link=False, replace=None):
+    def preview(changes, *, mode=False, link=False, replace=None, advance=False):
         git("checkout", "-q", "--detach", base)
         for path, value in changes.items():
             put(path, value)
@@ -80,9 +80,16 @@ def exercise(repo, results):
             for path, value in replace.items():
                 put(path, value)
             git("add", "-A", "--", *replace)
-        candidate = git("commit-tree", git("write-tree"), "-p", base, "-p", head, "-m", "preview")
+        target = base
+        if advance:
+            git("restore", "--staged", "--worktree", "--source", base, "--", *changes)
+            put("upstream.md")
+            git("add", "upstream.md")
+            target = git("commit-tree", git("write-tree"), "-p", base, "-m", "advance")
+            git("restore", "--staged", "--worktree", "--source", head, "--", *changes)
+        candidate = git("commit-tree", git("write-tree"), "-p", target, "-p", head, "-m", "preview")
         git("checkout", "-q", "--detach", candidate)
-        return dict(HEAD_SHA=candidate, PR_BASE_SHA=base, PR_HEAD_SHA=head, CHANGED_FILES=str(count))
+        return dict(HEAD_SHA=candidate, PR_BASE_SHA=target, PR_HEAD_SHA=head, CHANGED_FILES=str(count))
 
     def check(name, event, expected, *, extra="", **overrides):
         env = dict(PATH=os.environ["PATH"], HOME=str(repo), RUNNER_TEMP=str(repo), EVENT_NAME="pull_request",
@@ -96,7 +103,7 @@ def exercise(repo, results):
         run = subprocess.run(["bash", "-eo", "pipefail", "-c", detect], cwd=repo, env=env,
                              text=True, capture_output=True, timeout=30)
         if expected is None:
-            if not run.returncode or plan.exists():
+            if not run.returncode or plan.exists() or output.stat().st_size:
                 raise AssertionError(f"{name} accepted an invalid event")
             results[name] = "rejected"
             return
@@ -114,7 +121,11 @@ def exercise(repo, results):
         report = json.loads(plan.read_text())
         if report["outputs"] != flags or report["candidate"] != env["HEAD_SHA"] or not summary.stat().st_size:
             raise AssertionError(f"{name} has stale or missing evidence")
-        if set(report["jobs"]) != set(jobs) or "FORGED" in summary.read_text().splitlines():
+        if report["tree"] != git("rev-parse", "HEAD^{tree}") or report["attempt"] != "2":
+            raise AssertionError(f"{name} is bound to the wrong tree or attempt")
+        if report["run"] != env["GITHUB_RUN_ID"] or set(report["jobs"]) != set(jobs):
+            raise AssertionError(f"{name} has an incomplete plan")
+        if "FORGED" in summary.read_text().splitlines() or "<details>" in summary.read_text():
             raise AssertionError(f"{name} has incomplete or unsafe summary")
         results[name] = report
         return report
@@ -138,6 +149,7 @@ def exercise(repo, results):
     check("mixed", preview({VIEW: "edit", PAGE: "edit", "engine/options.go": "edit"}), FULL)
     check("rename", preview({VIEW: None, "cmd/moved.go": "original"}), root)
     check("binary", preview({VIEW: "edit", PAGE: b"a\0b"}), root)
+    check("binary-preview", preview({VIEW: "edit", PAGE: "edit"}, replace={VIEW: "edit", PAGE: b"a\0b"}), root)
     check("mode", preview({VIEW: "edit", PAGE: "edit"}, mode=True), root)
     check("symlink", preview({VIEW: "edit", PAGE: "edit"}, link=True), root)
     for name, path, value in (("add", "docs/architecture/new.md", "new"),
@@ -147,7 +159,11 @@ def exercise(repo, results):
     check("empty", preview({}), "")
     check("late-path", preview({**{f"docs/{i}.md": "x" for i in range(3100)}, "tools/extra.go": "x"}),
           "lint test")
-    check("special-path", preview({"docs/tab\t|\nFORGED\n<details>.md": "x"}), "")
+    check("special-path", preview({"tools/tab\t|\nFORGED\n<details>.sh": "x"}), FULL)
+    advanced = preview({KIT: "edit", PAGE: "edit"}, advance=True)
+    check("base-advance", advanced, direct)
+    check("edited", advanced, direct, GITHUB_RUN_ID="43")
+    check("stale-base", advanced, None, PR_BASE_SHA=base)
     case = (repo / CASE).read_text() + "\n"
     check("removed-registered", preview({CASE: None}), None)
     check("extra", preview({CASE: case}), "desktop_e2e desktop_idle_memory", extra="sheet-motion")
@@ -161,13 +177,25 @@ def exercise(repo, results):
     check("wrong-head", event, None, PR_HEAD_SHA=base)
     check("wrong-checkout", event, None, HEAD_SHA=base)
     check("bad-rules", event, None, RULES="null")
+    check("empty-rules-response", event, None, RULES="")
+    check("multiple-rules-responses", event, None, RULES="[]\n[]")
+    check("empty-rule-type", event, None, RULES='[{"type":""}]')
     check("bad-group", event, None, EVENT_NAME="merge_group", GROUP_BASE="0" * 40)
     check("manual", event, FULL, EVENT_NAME="workflow_dispatch")
     check("push-no-base", event, FULL, EVENT_NAME="push", PUSH_BEFORE="0" * 40)
     check("push-bad-base", event, FULL, EVENT_NAME="push", PUSH_BEFORE="1" * 40)
-    check("group-workflows", preview({"docs-site/site.ts": "x", "release/file": "x",
-                                      "packaging/linux/AppRun": "x"}),
-          "docs_site linux_metadata release", EVENT_NAME="merge_group")
+    for name, before, after in (
+        ("wrong-output", "steps.classify.outputs.test ", "steps.classify.outputs.lint "),
+        ("missing-shard", "shard: [1, 2]", "shard: [1]"),
+        ("duplicate-ui-shard", "shard: remaining", "shard: A-H"),
+    ):
+        path = ".github/workflows/pr-checks.yml"
+        check(name, preview({path: WORKFLOW.read_text().replace(before, after)}), None)
+    matched = {"docs_site": "docs-site/site\nname.ts", "release": "release/file", "linux_metadata": "packaging/linux/AppRun"}
+    group = check("group-workflows", preview(dict.fromkeys(matched.values(), "x")),
+                  "docs_site linux_metadata release", EVENT_NAME="merge_group")
+    if any(path not in group["jobs"][job]["reason"] for job, path in matched.items()):
+        raise AssertionError("missing input in the merge group summary")
 
     step = jobs["test"]["steps"][0]
     for state in ("success", "skipped", "cancelled", "failure", ""):
@@ -178,17 +206,61 @@ def exercise(repo, results):
             raise AssertionError(f"incorrect DesignSpec-only verdict for {state!r}")
 
 
+def exercise_packages(repo):
+    """Run the workflow package selector with a real, offline Go module."""
+    steps = load_yaml(WORKFLOW)["jobs"]["test_core"]["steps"]
+    select = next(s["run"] for s in steps if s.get("id") == "packages")
+    (repo / "go.mod").write_text("module example.org/checks\n\ngo 1.22\n")
+    desktop = ["app/desktop/view"]
+    root = desktop + ["internal/core"]
+    for name in root + ["app/desktop/internal/desktopui"]:
+        (repo / name).mkdir(parents=True)
+        (repo / name / "app.go").write_text("package demo\n")
+    results = {}
+
+    def check(name, scope, expected):
+        env = dict(os.environ, GOWORK="off", GOTOOLCHAIN="local", GOPROXY="off", RUNNER_TEMP=str(repo),
+                   GITHUB_STEP_SUMMARY=str(repo / "summary"), DESKTOP_RACE_ONLY=scope)
+        run = subprocess.run(["bash", "-eo", "pipefail", "-c", select], env=env, cwd=repo,
+                             text=True, capture_output=True, timeout=30)
+        packages = (repo / "go-packages.txt").read_text().splitlines()
+        if expected is None:
+            if not run.returncode:
+                raise AssertionError(f"{name} accepted an invalid selection")
+        elif run.returncode or packages != ["example.org/checks/" + p for p in expected]:
+            raise AssertionError((name, packages, run.stderr[-500:]))
+        results[name] = packages if not run.returncode else "rejected"
+
+    check("desktop", "true", desktop)
+    check("root", "false", root)
+    for kind, file, package in (("test", "use_test.go", "demo"), ("external", "use_test.go", "demo_test"),
+                                ("ordinary", "use.go", "demo")):
+        source = repo / "internal/core" / file
+        source.write_text(f'package {package}\nimport _ "example.org/checks/app/desktop/view"\n')
+        check(kind, "true", root)
+        source.unlink()
+    check("missing-scope", "", None)
+    (repo / "internal/core/app.go").write_text('package demo\nimport _ "example.org/checks/missing"\n')
+    check("incomplete", "true", None)
+    (repo / "internal/core/app.go").write_text("package demo\n")
+    (repo / "app/desktop/view/app.go").unlink()
+    check("empty-desktop", "true", None)
+    return results
+
+
 def main():
     results = {}
     report = ROOT / ".build/pr-checks-e2e.json"
     report.parent.mkdir(exist_ok=True)
     with TemporaryDirectory() as directory:
         exercise(Path(directory), results)
+    with TemporaryDirectory() as directory:
+        packages = exercise_packages(Path(directory))
     files = (Path(__file__), WORKFLOW, ROOT / "tools/ci/pr_changes.py")
     evidence = {"sha256": {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in files},
-                "cases": results}
+                "cases": results, "packages": packages}
     report.write_text(json.dumps(evidence, indent=2) + "\n")
-    print(f"Verified {len(results)} plans and rejections plus result checks. Evidence in {report}")
+    print(f"Verified {len(results)} plans and rejections, {len(packages)} package selections and result checks. Evidence in {report}")
 
 
 if __name__ == "__main__":

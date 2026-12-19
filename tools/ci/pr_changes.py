@@ -62,8 +62,7 @@ GO_ROOT_DIRS = (
     "tools/release/update-sign/",
 )
 
-# Directories under e2e/ that contain only Python/PowerShell/packaging scripts
-# and are not part of the root Go module test/lint set.
+# These suites own their scripts. Check Go sources separately in the Git trees.
 NON_GO_E2E_DIRS = (
     "e2e/packaging/",
     "e2e/release/",
@@ -250,8 +249,9 @@ def classify_paths(paths: list[str]) -> dict[str, bool]:
     return {name: name in hits for name in ALL_TRUE}
 
 
-def codeql_languages(paths: list[str]) -> list[str]:
-    selected = set()
+def codeql_inputs(paths: list[str]) -> dict[str, str]:
+    """Keep the input that selects each language, including the all-language fallback."""
+    selected = {}
     for path in paths:
         if is_ignored_doc(path) or path.startswith("release/"):
             continue
@@ -260,9 +260,10 @@ def codeql_languages(paths: list[str]) -> list[str]:
             continue
         languages = [language for language, extensions in CODEQL_LANGUAGES.items() if suffix in extensions]
         if not languages:
-            return list(CODEQL_LANGUAGES)
-        selected.update(languages)
-    return sorted(selected)
+            return dict.fromkeys(CODEQL_LANGUAGES, path)
+        for language in languages:
+            selected.setdefault(language, path)
+    return selected
 
 
 def load_yaml(path: Path) -> dict:
@@ -308,8 +309,8 @@ def glob_to_regex(pattern: str) -> re.Pattern[str]:
         else:
             out.append(re.escape(ch))
             i += 1
-    out.append("$")
-    return re.compile("".join(out))
+    out.append(r"\Z")
+    return re.compile("".join(out), re.DOTALL)
 
 
 def matches_github_paths(patterns: list[str] | None, files: list[str]) -> bool:
@@ -335,12 +336,12 @@ def workflow_on(data: dict) -> dict | None:
     return None
 
 
-def merge_workflows(paths: list[str]) -> dict[str, bool]:
+def merge_workflows(paths: list[str]) -> dict[str, str]:
     result = {}
     for check, workflow in MERGE_WORKFLOWS.items():
         data = load_yaml(ROOT / ".github" / "workflows" / workflow)
         triggers = workflow_on(data)["pull_request"]
-        result[check] = matches_github_paths(triggers["paths"], paths)
+        result[check] = next((p for p in paths if matches_github_paths(triggers["paths"], [p])), "")
     return result
 
 
@@ -531,14 +532,16 @@ def plan_checks(args: argparse.Namespace, diff: Diff) -> dict:
     smoke = "desktop_e2e" in hits and not component
     design = "full" if "full_designspec" in hits else "smoke" if "desktop_ui" in hits else "off"
     extra = extra_desktop_e2e_cases(paths)
-    languages = list(CODEQL_LANGUAGES) if broad else codeql_languages(paths)
-    group = dict.fromkeys(MERGE_WORKFLOWS, False)
-    if args.merge_group:
-        group = dict.fromkeys(MERGE_WORKFLOWS, True) if broad else merge_workflows(paths)
+    sources = dict.fromkeys(CODEQL_LANGUAGES, diff.fallback) if broad else codeql_inputs(paths)
+    languages = sorted(sources)
+    group = merge_workflows(paths) if args.merge_group and not broad else dict.fromkeys(
+        MERGE_WORKFLOWS, diff.fallback if args.merge_group else ""
+    )
 
     flags = {key: key in hits for key in ("lint", "headless", "desktop_ui", "unicd_memory", "desktop_idle_memory")}
     flags.update(test=race != "off", desktop_race_only=race == "desktop", desktop_e2e=smoke,
-                 full_designspec=design == "full", preflight=args.preflight, integration=not args.preflight, **group)
+                 full_designspec=design == "full", preflight=args.preflight, integration=not args.preflight)
+    flags.update({name: bool(reason) for name, reason in group.items()})
     outputs = {key: boolean(value) for key, value in flags.items()}
     outputs.update(base_sha=diff.base, desktop_e2e_extra_cases=",".join(extra), codeql_languages=compact(languages))
 
@@ -557,7 +560,7 @@ def plan_checks(args: argparse.Namespace, diff: Diff) -> dict:
     main_pr = args.pull_request and os.getenv("PR_BASE_REF", "main") == "main"
     job("changes", True, event)
     job("repository_docs", args.pull_request or args.merge_group, event)
-    job("schema_check", args.preflight and flags["test"], "queue preflight" if args.preflight else "no preflight")
+    job("schema_check", args.preflight and flags["test"], hits.get("test") if args.preflight else "no preflight")
     job("lint", flags["lint"], hits.get("lint"))
     job("test_core", race, hits.get("test"), integration=True)
     job("desktop_ui_race", flags["desktop_ui"], hits.get("desktop_ui"), integration=True)
@@ -569,19 +572,24 @@ def plan_checks(args: argparse.Namespace, diff: Diff) -> dict:
     job("bench_memory", ", ".join(memory + ["helper"]) if memory else "off",
         ", ".join(dict.fromkeys(hits[name] for name in memory)))
     job("codeql", ", ".join(languages) if main_pr and languages else "off",
-        (diff.fallback or next((p for p in paths if codeql_languages([p])), "")) if main_pr else "outside main PR")
-    for name, selected in group.items():
-        job(name, selected, MERGE_WORKFLOWS[name] if selected else "outside merge group" if not args.merge_group else "")
+        ", ".join(dict.fromkeys(sources.values())) if main_pr else "outside main PR")
+    for name, reason in group.items():
+        job(name, bool(reason), reason if args.merge_group else "outside merge group")
 
     if (extra and not smoke) or (flags["desktop_ui"] and not flags["test"]):
         raise ValueError("inconsistent Desktop selection")
     if args.plan:
-        workflow = load_yaml(ROOT / ".github/workflows/pr-checks.yml")["jobs"]
-        if set(jobs) != set(workflow) or set(outputs) != set(workflow["changes"]["outputs"]):
-            raise ValueError("job or output set does not match the PR workflow")
-        if (not workflow["desktop-e2e"]["strategy"]["matrix"]["shard"]
-                or not workflow["desktop_ui_race"]["strategy"]["matrix"]["include"]):
-            raise ValueError("empty Desktop matrix")
+        workflow = load_yaml(ROOT / ".github/workflows/pr-checks.yml")
+        configured = workflow["jobs"]
+        bindings = {key: "${{ steps.classify.outputs." + key + " }}" for key in outputs}
+        if set(jobs) != set(configured) or configured["changes"]["outputs"] != bindings:
+            raise ValueError("job or output binding does not match the PR workflow")
+        count = workflow["env"]["DESKTOP_E2E_SMOKE_SHARDS"]
+        shards = configured["desktop-e2e"]["strategy"]["matrix"]["shard"]
+        ui = configured["desktop_ui_race"]["strategy"]["matrix"]["include"]
+        if (not shards or sorted(shards) != list(range(1, count + 1))
+                or sorted(row["shard"] for row in ui) != ["A-H", "remaining"]):
+            raise ValueError("incomplete Desktop matrix")
     return {
         "event": event, "base": diff.base, "head": diff.head, "candidate": diff.candidate, "tree": diff.tree,
         "run": os.getenv("GITHUB_RUN_ID", ""), "attempt": os.getenv("GITHUB_RUN_ATTEMPT", ""),
@@ -624,6 +632,8 @@ def main() -> int:
     args = parser.parse_args()
     if sum(map(bool, (args.all, args.paths, args.base))) != 1 or (args.preflight and not args.pull_request):
         parser.error("provide exactly one of --all, --base or explicit paths and a valid event")
+    if (args.paths and (args.plan or args.package_count is not None)) or (args.all and (args.pull_request or args.merge_group)):
+        parser.error("use verified revisions for an event plan")
     try:
         diff = read_event(args)
     except (subprocess.CalledProcessError, ValueError) as exc:

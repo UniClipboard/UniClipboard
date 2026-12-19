@@ -3,6 +3,7 @@
 
 import argparse
 from contextlib import closing
+from dataclasses import dataclass
 import csv
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
@@ -27,6 +28,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 sys.path.insert(0, str(REPO / "e2e"))
 from mobile.lab import MobileTarget
+from mobile.delivery import BASELINE_KINDS, IMAGE_FORMATS, PAINT_SAMPLES, verify_paint
 from mobile.driver import (
     APP_IDS, capture, mobile_version, pair_mobile, run_flow, sha256_bytes, sha256_file,
     sha256_tree, uninstall_shell, verify_virtual_device,
@@ -270,20 +272,6 @@ def verify_clipboard_isolation(vm):
         raise RuntimeError("disable Simulator automatic pasteboard sync before testing")
 
 
-# Pinned first-frame RGBA8 digests for the repository's opaque 64x64 fixtures.
-# Do not derive expected pixels from the received or pasted image.
-ORIGINALS = REPO / "engine/testdata/original-image-v2"
-HEVC_PIXELS = "91890868f5e1eecfa72229ecdc64ed3f3ccf7425173bbee749962aad6f6d67d0"
-PAINT_SAMPLES = {
-    "jpeg": (REPO / "app/expo/e2e/fixtures/android-clipboard/images/source.jpg",
-             "e972a1a0ce49fbb01ef10210f182499eb3eb132e4ca724e85b45f432fd3d26d4"),
-    "gif": (ORIGINALS / "animation.gif", "0bcc07de1631aa0395013f35790f719bd754f61e4bb2847a86fdc2365d3d8d63"),
-    "webp": (ORIGINALS / "animation.webp", "ec2f568506199cfde2c2c9088c25ee899e5dd56f941d94aa8b4b0900eedb80e9"),
-    "heic": (ORIGINALS / "still.heic", HEVC_PIXELS),
-    "heif": (ORIGINALS / "still.heif", HEVC_PIXELS),
-}
-
-
 def prepare_paint_image(case_dir: Path, kind: str):
     source = case_dir / f"source.{kind}"
     if kind in PAINT_SAMPLES:
@@ -301,6 +289,13 @@ def prepare_paint_image(case_dir: Path, kind: str):
     reference.write_bytes(png)
     capture(["sips", "-s", "format", "tiff", str(reference), "--out", str(source)])
     return source, [width, height], rgba_sha
+
+
+def prepare_original(case_dir, row):
+    source, dims, pixels = prepare_paint_image(case_dir, row["kind"])
+    row.update(fixture_bytes=source.stat().st_size, fixture_sha256=sha256_file(source),
+               fixture_dims=dims, fixture_rgba_sha256=pixels)
+    return source
 
 
 def publish_paint_image(device, source, case_dir):
@@ -385,9 +380,7 @@ def windows_to_safari(args, device, guest, work_dir, stage, case_dir, row):
     if len(databases) != 1:
         raise RuntimeError("expected one disposable iOS Engine database")
     database = databases[0]
-    source, dims, pixels = prepare_paint_image(case_dir, row["kind"])
-    row.update(fixture_bytes=source.stat().st_size, fixture_sha256=sha256_file(source),
-               fixture_dims=dims, fixture_rgba_sha256=pixels)
+    source = prepare_original(case_dir, row)
     with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
         baseline = db.execute("SELECT coalesce(max(seq),0) FROM clip_items").fetchone()[0]
         row["stage"] = "windows-copy"
@@ -420,13 +413,159 @@ def windows_to_safari(args, device, guest, work_dir, stage, case_dir, row):
         row.update(received_mime=mime, exported_sha256=digest, exported_bytes=size)
         row["stage"] = "safari-paste"
         w, h, _, actual = paste_in_safari(device, case_dir)
-        if [w, h] != dims or actual != pixels:
+        if [w, h] != row["fixture_dims"] or actual != row["fixture_rgba_sha256"]:
             raise RuntimeError("Safari pasted different dimensions or pixels")
         count = db.execute("SELECT count(*) FROM clip_items WHERE seq>?", (baseline,)).fetchone()[0]
         if count != 1:
             raise RuntimeError("pasting changed the mobile history count")
         row.update(safari_rgba_sha256=actual, safari_dims=[w, h], history_delta=count,
                    observed_e2e_ms=int((time.monotonic() - started) * 1000), stage="complete", status="passed")
+
+
+@dataclass(frozen=True)
+class WindowsReceiver:
+    vm: str
+    guest: str
+    work_dir: str
+    profile: str
+    derp_map: str
+    peer: str
+    exports: Path
+
+    def history(self):
+        return prl_exec_json(self.vm, self.guest, "recv-list", {
+            "WorkDir": self.work_dir, "ProfileDir": self.profile, "DerpMapUrl": self.derp_map,
+        })
+
+    def snapshot(self):
+        current = self.history()
+        return set(collect_remote_ids(current, self.peer)), extract_history_count(current.get("history"))
+
+    def paste_in_paint(self, row, case_dir, t0, delivery_timeout):
+        row["stage"] = "original"
+        if row["exported_sha256"] != row["fixture_sha256"]:
+            raise RuntimeError("Windows history did not preserve original image bytes")
+        row["stage"] = "paint"
+        painted = case_dir / "paint-saved.png"
+        paint = prl_exec_json(self.vm, self.guest, "paint-paste", {
+            "WorkDir": self.work_dir, "BeforeSequence": row["sequence_before"],
+            "CanvasWidth": row["fixture_dims"][0], "CanvasHeight": row["fixture_dims"][1],
+            "PaintOut": to_mac_unc(painted), "TimeoutSec": delivery_timeout,
+        }, timeout=delivery_timeout + 60)
+        row["paint"] = paint
+        if not paint.get("ok"):
+            raise RuntimeError("Paint failed at " + paint.get("stage", "unknown"))
+        row["stage"] = "paint-pixels"
+        saved = painted.read_bytes()
+        if sha256_bytes(saved) != paint["saved_sha256"]:
+            raise RuntimeError("Paint file changed after save")
+        w, h, _, pixels = decode_png_rgba(saved)
+        row.update(paint_dims=[w, h], paint_rgba_sha256=pixels)
+        if [w, h] != row["fixture_dims"] or pixels != row["fixture_rgba_sha256"]:
+            raise RuntimeError("Paint saved different dimensions or pixels")
+        row["observed_e2e_ms"] = int((time.monotonic() - t0) * 1000)
+        row["stage"] = "history"
+
+    def verify(self, row, case_dir, before, expected_text, t0, *, delivery_timeout, dup_window):
+        before_ids, before_hist_count = before
+        case_kind = row["kind"]
+        paint_case = row["roles"]["consumer"] == "paint"
+        expected_bytes_sha = row["fixture_sha256"]
+        expected_dims = row.get("fixture_dims")
+        expected_rgba_sha = row.get("fixture_rgba_sha256")
+        # Poll Windows receiver for exactly one new remote entry from the paired sender.
+        recv_deadline = time.monotonic() + delivery_timeout
+        new_ids = []
+        while time.monotonic() < recv_deadline:
+            cur = self.history()
+            cur_ids = collect_remote_ids(cur, self.peer)
+            new_ids = [hid for hid in cur_ids if hid not in before_ids]
+            if new_ids:
+                break
+            time.sleep(0.5)
+        if len(new_ids) != 1:
+            (case_dir / "recv-debug.json").write_text(
+                json.dumps({"before_count": len(before_ids), "new_count": len(new_ids)}) + "\n",
+                encoding="utf-8",
+            )
+            raise RuntimeError(f"expected 1 new received entry, observed {len(new_ids)}")
+
+        hist_id = new_ids[0]
+        export_host_dir = self.exports / row["case_id"]
+        export_host_dir.mkdir(parents=True, exist_ok=True)
+        desktop_png_host = case_dir / "desktop-window.png"
+        exp_res = prl_exec_json(
+            self.vm,
+            self.guest,
+            "export-and-ui",
+            {
+                "WorkDir": self.work_dir,
+                "ProfileDir": self.profile,
+                "DerpMapUrl": self.derp_map,
+                "HistoryId": hist_id,
+                "ExpectedText": expected_text,
+                "ExportOutDir": to_mac_unc(export_host_dir),
+                "ScreenshotOut": to_mac_unc(desktop_png_host),
+            },
+        )
+        elapsed_ms = int((time.monotonic() - t0) * 1000)
+        row["observed_e2e_ms"] = elapsed_ms
+        row["history_id"] = hist_id
+        row["ui"] = {
+            key: value for key, value in exp_res.get("ui", {}).items()
+            if key in ("window_found", "uia_text_count", "uia_matched_expected", "screenshot_saved")
+        }
+
+        exported_files = sorted(p for p in export_host_dir.rglob("*") if p.is_file())
+        if not exp_res.get("ok") or len(exported_files) != 1:
+            raise RuntimeError("expected exactly one exported fixture")
+        exp_bytes = exported_files[0].read_bytes()
+        exp_sha = sha256_bytes(exp_bytes)
+        row["exported_bytes"] = len(exp_bytes)
+        row["exported_sha256"] = exp_sha
+
+        if case_kind == "text":
+            if exp_sha != expected_bytes_sha:
+                raise RuntimeError(f"text SHA-256 mismatch: got {exp_sha}, want {expected_bytes_sha}")
+        elif paint_case:
+            self.paste_in_paint(row, case_dir, t0, delivery_timeout)
+        else:
+            w, h, _, got_rgba_sha = decode_png_rgba(exp_bytes)
+            row["exported_dims"] = [w, h]
+            row["exported_rgba_sha256"] = got_rgba_sha
+            if [w, h] != expected_dims or got_rgba_sha != expected_rgba_sha:
+                raise RuntimeError(f"PNG pixel mismatch: dims={[w,h]} rgba={got_rgba_sha}")
+            row["png_exact_bytes_match"] = (exp_sha == expected_bytes_sha)
+        if not row["ui"].get("window_found"):
+            raise RuntimeError("native Desktop window not found via UIA")
+
+        # Duplicate observation window.
+        time.sleep(dup_window)
+        after = self.history()
+        after_new = [hid for hid in collect_remote_ids(after, self.peer) if hid not in before_ids]
+        after_hist_count = extract_history_count(after.get("history"))
+        row["recv_delta"] = len(after_new)
+        row["history_delta"] = after_hist_count - before_hist_count
+        if after_new != [hist_id]:
+            raise RuntimeError("expected the same single received entry throughout the duplicate window")
+        # A transient receive alone cannot prove that Desktop persisted this item.
+        history = extract_history_items(after.get("history"))
+        stored = [item for item in history if item.get("id") == hist_id]
+        if (row["history_delta"] != 1 or len(stored) != 1
+                or collect_remote_ids({"history": stored}, self.peer) != [hist_id]):
+            raise RuntimeError("expected exactly one new Desktop history item from the paired sender")
+        expected_mime = "text/plain" if case_kind == "text" else f"image/{case_kind}"
+        if not any(
+            part.get("mime", "").partition(";")[0].strip().lower() == expected_mime
+            for part in stored[0].get("parts", [])
+        ):
+            raise RuntimeError(f"received history item is missing {expected_mime}")
+        row["received_mime"] = expected_mime
+
+        if paint_case:
+            row["stage"] = "complete"
+            verify_paint(row, case_kind)
+        row["status"] = "passed"
 
 
 def write_checksums(out_dir):
@@ -457,20 +596,25 @@ def main():
     ap.add_argument("--dup-window", type=int, default=5)
     ap.add_argument("--paint-ios-fixture", type=Path, metavar="ClipboardFixture.app",
                     help="Validate native iOS image delivery by pasting in Windows Paint")
-    ap.add_argument("--safari-formats", nargs="+", choices=["tiff", "png", *PAINT_SAMPLES],
+    ap.add_argument("--safari-formats", nargs="+", choices=IMAGE_FORMATS,
                     help="Copy registered images on Windows and paste into Safari on a disposable Simulator")
-    ap.add_argument("--paint-formats", nargs="+", choices=["tiff", "png", *PAINT_SAMPLES],
+    ap.add_argument("--paint-formats", nargs="+", choices=IMAGE_FORMATS,
                     help="Ordered Paint cases in a single pairing session (default: tiff)")
+    ap.add_argument("--delivery-kind", choices=BASELINE_KINDS,
+                    help="Select one baseline delivery per pair (default: both)")
     ap.add_argument("--keep-private", action="store_true")
     args = ap.parse_args()
 
     selected_pairs = [p.strip() for p in args.pairs.split(",")]
     fixture = args.paint_ios_fixture
+    if args.delivery_kind and (fixture or args.safari_formats or args.paint_formats):
+        ap.error("--delivery-kind selects baseline delivery only")
     if args.paint_formats and not fixture:
         ap.error("--paint-formats requires --paint-ios-fixture")
     if args.safari_formats and (selected_pairs != ["ios"] or fixture):
         ap.error("--safari-formats requires only --pairs ios and no Paint fixture")
     formats = args.safari_formats or args.paint_formats or ["tiff"]
+    baseline_kinds = [args.delivery_kind] if args.delivery_kind else BASELINE_KINDS
     if len(formats) != len(set(formats)):
         ap.error("duplicate image format")
     if fixture:
@@ -758,7 +902,11 @@ def main():
             mobile_peer_id = approved_peer["id"]
             launch_shell()
 
-            for case_kind in (formats if fixture or args.safari_formats else ("text", "png")):
+            receiver = WindowsReceiver(
+                args.vm, guest_script_unc, guest_work_dir, active_profile_dir,
+                derp_info["map_url"], mobile_peer_id, private_root / "exports",
+            )
+            for case_kind in (formats if fixture or args.safari_formats else baseline_kinds):
                 case_id = f"{pair}-{case_kind}"
                 case_dir = pair_out / case_kind
                 case_dir.mkdir(parents=True, exist_ok=True)
@@ -779,26 +927,11 @@ def main():
                         windows_to_safari(args, device_id, guest_script_unc, guest_work_dir, stage_dir, case_dir, row)
                         manifest["cases"].append(row)
                         continue
-                    before = prl_exec_json(
-                        args.vm,
-                        guest_script_unc,
-                        "recv-list",
-                        {"WorkDir": guest_work_dir, "ProfileDir": active_profile_dir, "DerpMapUrl": derp_info["map_url"]},
-                    )
-                    before_ids = set(collect_remote_ids(before, mobile_peer_id))
-                    before_hist_count = extract_history_count(before.get("history"))
-
+                    before = receiver.snapshot()
                     expected_text = ""
-                    expected_bytes_sha = ""
-                    expected_rgba_sha = ""
-                    expected_dims = None
-
                     if fixture:
                         row["stage"] = "ios-clipboard"
-                        source, expected_dims, expected_rgba_sha = prepare_paint_image(case_dir, case_kind)
-                        expected_bytes_sha = sha256_file(source)
-                        row.update(fixture_bytes=source.stat().st_size, fixture_sha256=expected_bytes_sha,
-                                   fixture_dims=expected_dims, fixture_rgba_sha256=expected_rgba_sha)
+                        source = prepare_original(case_dir, row)
                         verify_clipboard_isolation(args.vm)
                         publish_paint_image(device_id, source, case_dir)
                         launch_shell()
@@ -817,9 +950,8 @@ def main():
                         text_payload = f"Hello from {pair} {token} 中文校验"
                         raw_bytes = text_payload.encode("utf-8")
                         expected_text = token
-                        expected_bytes_sha = sha256_bytes(raw_bytes)
                         row["fixture_bytes"] = len(raw_bytes)
-                        row["fixture_sha256"] = expected_bytes_sha
+                        row["fixture_sha256"] = sha256_bytes(raw_bytes)
                         t0 = time.monotonic()
                         if pair == "ios":
                             subprocess.run(
@@ -856,15 +988,12 @@ def main():
                     else:
                         seed = 17 if pair == "ios" else 53
                         png_bytes, _, rgba_sha = make_deterministic_png(64, 64, seed)
-                        expected_bytes_sha = sha256_bytes(png_bytes)
-                        expected_rgba_sha = rgba_sha
-                        expected_dims = [64, 64]
                         fixture_png = private_root / f"{case_id}.png"
                         fixture_png.write_bytes(png_bytes)
                         row["fixture_bytes"] = len(png_bytes)
-                        row["fixture_sha256"] = expected_bytes_sha
-                        row["fixture_rgba_sha256"] = expected_rgba_sha
-                        row["fixture_dims"] = expected_dims
+                        row["fixture_sha256"] = sha256_bytes(png_bytes)
+                        row["fixture_rgba_sha256"] = rgba_sha
+                        row["fixture_dims"] = [64, 64]
                         t0 = time.monotonic()
                         if pair == "ios":
                             subprocess.run(["xcrun", "simctl", "addmedia", device_id, str(fixture_png)], check=True)
@@ -876,14 +1005,7 @@ def main():
                                 case_dir / "mobile-import",
                             )
                             time.sleep(2.5)
-                            before = prl_exec_json(
-                                args.vm,
-                                guest_script_unc,
-                                "recv-list",
-                                {"WorkDir": guest_work_dir, "ProfileDir": active_profile_dir, "DerpMapUrl": derp_info["map_url"]},
-                            )
-                            before_ids = set(collect_remote_ids(before, mobile_peer_id))
-                            before_hist_count = extract_history_count(before.get("history"))
+                            before = receiver.snapshot()
                             t0 = time.monotonic()
                             run_flow(
                                 pair,
@@ -976,130 +1098,8 @@ def main():
                             finally:
                                 subprocess.run(["adb", "-s", device_id, "shell", "rm", "-f", remote_png], check=False)
 
-                    # Poll Windows receiver for exactly one new remote entry from the paired sender.
-                    recv_deadline = time.monotonic() + args.delivery_timeout
-                    new_ids = []
-                    while time.monotonic() < recv_deadline:
-                        cur = prl_exec_json(
-                            args.vm,
-                            guest_script_unc,
-                            "recv-list",
-                            {"WorkDir": guest_work_dir, "ProfileDir": active_profile_dir, "DerpMapUrl": derp_info["map_url"]},
-                        )
-                        cur_ids = collect_remote_ids(cur, mobile_peer_id)
-                        new_ids = [hid for hid in cur_ids if hid not in before_ids]
-                        if new_ids:
-                            break
-                        time.sleep(0.5)
-                    if len(new_ids) != 1:
-                        (case_dir / "recv-debug.json").write_text(
-                            json.dumps({"before_count": len(before_ids), "new_count": len(new_ids)}) + "\n",
-                            encoding="utf-8",
-                        )
-                        raise RuntimeError(f"expected 1 new received entry, observed {len(new_ids)}")
-
-                    hist_id = new_ids[0]
-                    export_host_dir = private_root / "exports" / case_id
-                    export_host_dir.mkdir(parents=True, exist_ok=True)
-                    desktop_png_host = case_dir / "desktop-window.png"
-                    exp_res = prl_exec_json(
-                        args.vm,
-                        guest_script_unc,
-                        "export-and-ui",
-                        {
-                            "WorkDir": guest_work_dir,
-                            "ProfileDir": active_profile_dir,
-                            "DerpMapUrl": derp_info["map_url"],
-                            "HistoryId": hist_id,
-                            "ExpectedText": expected_text,
-                            "ExportOutDir": to_mac_unc(export_host_dir),
-                            "ScreenshotOut": to_mac_unc(desktop_png_host),
-                        },
-                    )
-                    elapsed_ms = int((time.monotonic() - t0) * 1000)
-                    row["observed_e2e_ms"] = elapsed_ms
-                    row["history_id"] = hist_id
-                    row["ui"] = {
-                        key: value for key, value in exp_res.get("ui", {}).items()
-                        if key in ("window_found", "uia_text_count", "uia_matched_expected", "screenshot_saved")
-                    }
-
-                    exported_files = sorted(p for p in export_host_dir.rglob("*") if p.is_file())
-                    if not exp_res.get("ok") or len(exported_files) != 1:
-                        raise RuntimeError("expected exactly one exported fixture")
-                    exp_bytes = exported_files[0].read_bytes()
-                    exp_sha = sha256_bytes(exp_bytes)
-                    row["exported_bytes"] = len(exp_bytes)
-                    row["exported_sha256"] = exp_sha
-
-                    if case_kind == "text":
-                        if exp_sha != expected_bytes_sha:
-                            raise RuntimeError(f"text SHA-256 mismatch: got {exp_sha}, want {expected_bytes_sha}")
-                    elif fixture:
-                        row["stage"] = "original"
-                        if exp_sha != expected_bytes_sha:
-                            raise RuntimeError("Windows history did not preserve original image bytes")
-                        row["stage"] = "paint"
-                        painted = case_dir / "paint-saved.png"
-                        paint = prl_exec_json(args.vm, guest_script_unc, "paint-paste", {
-                            "WorkDir": guest_work_dir, "BeforeSequence": row["sequence_before"],
-                            "CanvasWidth": expected_dims[0], "CanvasHeight": expected_dims[1],
-                            "PaintOut": to_mac_unc(painted), "TimeoutSec": args.delivery_timeout,
-                        }, timeout=args.delivery_timeout + 60)
-                        row["paint"] = paint
-                        if not paint.get("ok"):
-                            raise RuntimeError("Paint failed at " + paint.get("stage", "unknown"))
-                        row["stage"] = "paint-pixels"
-                        saved = painted.read_bytes()
-                        if sha256_bytes(saved) != paint["saved_sha256"]:
-                            raise RuntimeError("Paint file changed after save")
-                        w, h, _, pixels = decode_png_rgba(saved)
-                        row.update(paint_dims=[w, h], paint_rgba_sha256=pixels)
-                        if [w, h] != expected_dims or pixels != expected_rgba_sha:
-                            raise RuntimeError("Paint saved different dimensions or pixels")
-                        row["observed_e2e_ms"] = int((time.monotonic() - t0) * 1000)
-                        row["stage"] = "history"
-                    else:
-                        w, h, _, got_rgba_sha = decode_png_rgba(exp_bytes)
-                        row["exported_dims"] = [w, h]
-                        row["exported_rgba_sha256"] = got_rgba_sha
-                        if [w, h] != expected_dims or got_rgba_sha != expected_rgba_sha:
-                            raise RuntimeError(f"PNG pixel mismatch: dims={[w,h]} rgba={got_rgba_sha}")
-                        row["png_exact_bytes_match"] = (exp_sha == expected_bytes_sha)
-                    if not row["ui"].get("window_found"):
-                        raise RuntimeError("native Desktop window not found via UIA")
-
-                    # Duplicate observation window.
-                    time.sleep(args.dup_window)
-                    after = prl_exec_json(
-                        args.vm,
-                        guest_script_unc,
-                        "recv-list",
-                        {"WorkDir": guest_work_dir, "ProfileDir": active_profile_dir, "DerpMapUrl": derp_info["map_url"]},
-                    )
-                    after_new = [hid for hid in collect_remote_ids(after, mobile_peer_id) if hid not in before_ids]
-                    after_hist_count = extract_history_count(after.get("history"))
-                    row["recv_delta"] = len(after_new)
-                    row["history_delta"] = after_hist_count - before_hist_count
-                    if after_new != [hist_id]:
-                        raise RuntimeError("expected the same single received entry throughout the duplicate window")
-                    # A transient receive alone cannot prove that Desktop persisted this item.
-                    history = extract_history_items(after.get("history"))
-                    stored = [item for item in history if item.get("id") == hist_id]
-                    if (row["history_delta"] != 1 or len(stored) != 1
-                            or collect_remote_ids({"history": stored}, mobile_peer_id) != [hist_id]):
-                        raise RuntimeError("expected exactly one new Desktop history item from the paired sender")
-                    expected_mime = "text/plain" if case_kind == "text" else f"image/{case_kind}"
-                    if not any(
-                        part.get("mime", "").partition(";")[0].strip().lower() == expected_mime
-                        for part in stored[0].get("parts", [])
-                    ):
-                        raise RuntimeError(f"received history item is missing {expected_mime}")
-                    row["received_mime"] = expected_mime
-
-                    if fixture:
-                        row["stage"] = "complete"
-                    row["status"] = "passed"
+                    receiver.verify(row, case_dir, before, expected_text, t0,
+                                    delivery_timeout=args.delivery_timeout, dup_window=args.dup_window)
                 except Exception as exc:
                     row["error"] = "external command failed" if isinstance(exc, subprocess.SubprocessError) else str(exc)
                     manifest["cases"].append(row)

@@ -301,3 +301,12 @@ last test generation or digest no longer matches. Relaunch any previously
 running daily apps from a clean environment. Verify that the private socket
 stays closed. Record cleanup separately. Keep only sanitized reports and
 digests.
+
+### Individual delivery cases
+
+Pass `--delivery-kind text` or `--delivery-kind png` with the same authorized
+devices and inputs to isolate one baseline delivery per pair. Omit the flag
+for both. Paint and Safari use their own format lists. Each Paint case
+checks the original export, native paste, saved dimensions and pixels,
+then rechecks the same history item after the duplicate window. The sample
+uses this same PNG case. A basic PNG delivery does not certify a paste.

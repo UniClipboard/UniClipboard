@@ -202,6 +202,9 @@ def real(out, ios=False):
 
 
 def paint(out):
+    sys.path.insert(0, str(ROOT / "e2e"))
+    from mobile.delivery import verify_paint
+
     lab = os.environ
     invoke(sys.executable, "-B", "e2e/mobile-to-desktop/run.py", "--pairs", "ios",
            "--ios-device", lab["IOS_DEVICE"], "--ios-app", lab["IOS_APP"],
@@ -210,9 +213,8 @@ def paint(out):
     report = read(out / "paint/manifest.json")
     row, = report["cases"]
     cleanup = report["cleanup"]
-    require(report["status"] == row["status"] == "passed" and row["case_id"] == "ios-png"
-            and row["stage"] == "complete" and row["paint"]["ok"]
-            and row["paint_rgba_sha256"] == row["fixture_rgba_sha256"], "missing Paint observation")
+    require(report["status"] == row["status"] == "passed", "Paint did not pass")
+    verify_paint(row, "png")
     require(cleanup["windows_ios"]["ok"] and all(cleanup[k] is True for k in
             ("private_root_removed", "ios_app_uninstalled", "ios_fixture_uninstalled", "local_derp_stopped")),
             "incomplete cross-app cleanup")

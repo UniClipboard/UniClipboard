@@ -107,3 +107,13 @@ and replay. [Real testing](real-machine-testing.md) owns coordinated host runs.
 Legacy scripts still mix responsibilities. The samples do not replace CI, infer
 hardware coverage or certify all legacy cleanup paths. Follow the
 [implementation plan](../exec/e2e-consolidation.md) before any wider conversion.
+
+## Native selection and evidence
+
+The [shared runner](../../e2e/runner.py) uses the same private attempt
+directory and revision check for single selections and batches. Go JSON
+must include successful package, parent and selected child results. Each
+CLI script also needs its own passing manifest. Desktop runs a repeated
+`--case` selection in one snapshot. Its owner checks native results and
+publishes the final manifest after private cleanup and report generation.
+The caller verifies that the exact set passed on the selected revision.

@@ -171,3 +171,8 @@ gap. Cleanup observes current GUI, panel and tray process exit as well as privat
 endpoint removal. Windows binds process handles before Quit; the observer never
 terminates a process. This case does not exercise a native tray click, global
 shortcut delivery, physical input, OS paste insertion or the system clipboard.
+
+Repeat `--case` to run specific cases in a single frozen snapshot. For
+example, use `python3 -B app/desktop/e2e/run.py list --case audit-management --case sidebar-collapse`.
+Each ID must be unique. Native recording, guest and system clipboard
+requirements still apply to the entire selection.

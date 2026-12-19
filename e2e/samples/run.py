@@ -1,60 +1,18 @@
 """Replay one architecture sample with its owning suite. See README.md."""
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
-import platform
-import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
-class Blocked(Exception):
-    pass
-
-
-class SampleFailure(Exception):
-    pass
-
-
-def require(condition, message):
-    if not condition:
-        raise SampleFailure(message)
-
-
-def read(path):
-    return json.loads(path.read_bytes())
-
-
-def invoke(*argv, **env):
-    # Child output can contain private lab values. Publish only selected observations.
-    result = subprocess.run(argv, capture_output=True, env={**os.environ, **env})
-    if result.returncode:
-        sites = re.findall(rb"[a-zA-Z0-9_]+(?:_test)?\.(?:go|py|mjs):[0-9]+", result.stdout + result.stderr)
-        detail = ", ".join(dict.fromkeys(site.decode() for site in sites[:10]))
-        raise SampleFailure(f"{Path(argv[0]).name} exited {result.returncode} ({detail})")
-    return result.stdout.decode(errors="replace")
-
-
-def go_case(package, case, **env):
-    selector = "/".join(f"^{part}$" for part in case.split("/"))
-    events = invoke("go", "test", "-race", "-count=1", "-json", "-run", selector, package, **env)
-    verdicts = {}
-    for line in events.splitlines():
-        event = json.loads(line)
-        if event.get("Test") and event["Action"] in ("pass", "skip", "fail"):
-            verdicts[event["Test"]] = event["Action"]
-    if "skip" in verdicts.values():
-        raise Blocked("required Go case skipped")
-    require(verdicts.get(case) == "pass" and set(verdicts.values()) == {"pass"},
-            "missing, skipped or failed case")
-    return {"passed": sorted(verdicts)}
+sys.path.insert(0, str(ROOT / "e2e"))
+from runner import Blocked, cli_cases, desktop_cases, execute, go_case, invoke, read, require
 
 
 def engine(out):
@@ -69,8 +27,7 @@ def pasteboard(out):
 
 
 def cli(out):
-    return go_case("./e2e/cli", "TestCLI/content-formats", UNIC_E2E="1",
-                   UNIC_E2E_BIN="", UNIC_E2E_ARTIFACTS=str(out / "cli"))
+    return cli_cases(out, ["content-formats"])
 
 
 def headless(out):
@@ -143,10 +100,7 @@ def archive(out):
 
 
 def desktop(out, case):
-    invoke(sys.executable, "-B", "app/desktop/e2e/run.py", "--case", case, "--out", out / "desktop")
-    report = read(out / "desktop/manifest.json")
-    require(report["status"] == report["cases"][case]["status"] == "PASS", "missing Desktop case")
-    return {"passed": [case]}
+    return desktop_cases(out, [case])
 
 
 LOCAL = {
@@ -202,7 +156,6 @@ def real(out, ios=False):
 
 
 def paint(out):
-    sys.path.insert(0, str(ROOT / "e2e"))
     from mobile.delivery import verify_paint
 
     lab = os.environ
@@ -232,51 +185,17 @@ LABS = {
 }
 
 
+def replay(sample, lab_ready):
+    run, keys = LABS[sample] if sample in LABS else (LOCAL[sample], ())
+    return execute("sample", [sample], run, requires_lab=sample in LABS, lab_ready=lab_ready, keys=keys)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("sample", choices=[*LOCAL, *LABS])
     parser.add_argument("--lab-ready", action="store_true", help="confirm authorized reserved disposable lab")
     args = parser.parse_args()
-    os.chdir(ROOT)
-    os.umask(0o077)
-    base = Path(os.getenv("DEVLOOP_RESOURCE_OUT", ROOT / ".cache/e2e-samples")).resolve()
-    base.mkdir(parents=True, exist_ok=True)
-    out = Path(tempfile.mkdtemp(prefix=args.sample + "-", dir=base))
-    start = time.monotonic()
-    result = {"sample": args.sample, "status": "FAIL", "platform": platform.system(),
-              "started": time.time(),
-              "runner_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest()}
-    tmp = None
-    try:
-        revision = invoke("git", "rev-parse", "HEAD").strip()
-        result.update(revision=revision, dirty=bool(invoke("git", "status", "--porcelain")))
-        if args.sample in LABS:
-            run, keys = LABS[args.sample]
-            missing = [key for key in keys if not os.environ.get(key)]
-            if missing or not args.lab_ready:
-                result.update(status="NOT_RUN", missing=missing, lab_ready=args.lab_ready)
-                return 2
-        else:
-            run = LOCAL[args.sample]
-        with tempfile.TemporaryDirectory(dir="/private/tmp" if sys.platform == "darwin" else None) as tmp:
-            os.environ["TMPDIR"] = tmp
-            result["observations"] = run(out)
-        require(not Path(tmp).exists() and invoke("git", "rev-parse", "HEAD").strip() == revision,
-                "scratch retained or revision changed")
-        result["status"] = "PASS"
-        return 0
-    except Blocked as error:
-        result.update(status="NOT_RUN", reason=str(error))
-        return 2
-    except Exception as error:
-        result["failure"] = str(error) if isinstance(error, SampleFailure) else type(error).__name__
-        return 1
-    finally:
-        if tmp:
-            result["scratch_removed"] = not Path(tmp).exists()
-        result["duration_seconds"] = round(time.monotonic() - start, 3)
-        (out / "result.json").write_text(json.dumps(result, indent=2) + "\n")
-        print(result["status"], out / "result.json")
+    return replay(args.sample, args.lab_ready)
 
 
 if __name__ == "__main__":

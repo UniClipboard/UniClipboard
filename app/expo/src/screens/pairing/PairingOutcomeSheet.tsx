@@ -16,6 +16,11 @@ export interface PairingOutcomeSheetProps {
   verifyDevice: EngineDevice | null;
   approvedPeerName: string;
   cancelledPeerName: string;
+  selectedPeerLabel?: string;
+  connectedPrimaryTitle?: string;
+  connectedSecondaryTitle?: string;
+  onConnectedPrimary?: () => void;
+  onConnectedSecondary?: () => void;
   onApprove: (scope?: import('@/engine/types').ApprovalScope) => void;
   onReject: () => void;
   onBackToNearby: () => void;
@@ -36,6 +41,11 @@ export function PairingOutcomeSheet({
   verifyDevice,
   approvedPeerName,
   cancelledPeerName,
+  selectedPeerLabel,
+  connectedPrimaryTitle,
+  connectedSecondaryTitle,
+  onConnectedPrimary,
+  onConnectedSecondary,
   onApprove,
   onReject,
   onBackToNearby,
@@ -64,6 +74,7 @@ export function PairingOutcomeSheet({
   }
   const isOutcomeStage =
     stage === 'connecting' ||
+    stage === 'waiting-remote' ||
     stage === 'connected' ||
     stage === 'cancelled' ||
     stage === 'expired';
@@ -84,8 +95,34 @@ export function PairingOutcomeSheet({
               {pair('connectingSimple')}
             </Text>
             <Text style={[s.outcomeBody, { color: c.textSecondary }]}>
-              {pair('connectingSimpleBody')}
+              {selectedPeerLabel
+                ? pair('connectingNearbyPeerBody', { label: selectedPeerLabel })
+                : pair('connectingSimpleBody')}
             </Text>
+          </View>
+        ) : stage === 'waiting-remote' ? (
+          <View style={s.outcomeWrap}>
+            <View style={[s.outcomeEmblem, { backgroundColor: c.accentContainer }]}>
+              <ActivityIndicator size="small" color={c.onAccentContainer as string} />
+            </View>
+            <Text style={[s.outcomeTitle, { color: c.textPrimary }]}>
+              {pair('waitingRemoteHeadline', { name: approvedPeerName || pair('thisDevice') })}
+            </Text>
+            <Text style={[s.outcomeBody, { color: c.textSecondary }]}>
+              {pair('waitingRemoteBody')}
+            </Text>
+            <View style={s.outcomeActions}>
+              <AppHost matchContents={{ vertical: true }}>
+                <AppButton
+                  testID="devices-approve-done"
+                  title={t('common:action.close')}
+                  variant="tonal"
+                  size="large"
+                  fullWidth
+                  onPress={onClose}
+                />
+              </AppHost>
+            </View>
           </View>
         ) : stage === 'connected' ? (
           <View style={s.outcomeWrap}>
@@ -93,7 +130,9 @@ export function PairingOutcomeSheet({
               <Check size={28} color={c.success as string} />
             </View>
             <Text style={[s.outcomeTitle, { color: c.textPrimary }]}>
-              {pair('connectedSheetTitle')}
+              {approvedPeerName
+                ? pair('connectedHeadline', { name: approvedPeerName })
+                : pair('connectedSheetTitle')}
             </Text>
             <Text style={[s.outcomeBody, { color: c.textSecondary }]}>
               {pair('connectedBody')}
@@ -102,19 +141,20 @@ export function PairingOutcomeSheet({
               <AppHost matchContents={{ vertical: true }}>
                 <AppButton
                   testID="devices-approve-done"
-                  title={t('common:action.done')}
+                  title={connectedPrimaryTitle ?? t('common:action.done')}
                   variant="filled"
                   size="large"
                   fullWidth
-                  onPress={onClose}
+                  onPress={onConnectedPrimary ?? onClose}
                 />
               </AppHost>
               <AppHost matchContents={{ vertical: true }}>
                 <AppButton
-                  title={pair('addAnotherDevice')}
-                  variant="text"
+                  title={connectedSecondaryTitle ?? pair('addAnotherDevice')}
+                  variant="tonal"
                   fullWidth
-                  onPress={onBackToNearby}
+                  colors={{ containerColor: c.accentContainer, contentColor: c.onAccentContainer }}
+                  onPress={onConnectedSecondary ?? onBackToNearby}
                 />
               </AppHost>
             </View>
@@ -188,12 +228,12 @@ const s = StyleSheet.create({
     gap: 10,
   },
   outcomeEmblem: {
-    width: 56,
-    height: 56,
-    borderRadius: 18,
+    width: 58,
+    height: 58,
+    borderRadius: 29,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 2,
+    marginBottom: 4,
   },
   outcomeTitle: {
     fontSize: 19,
@@ -201,14 +241,14 @@ const s = StyleSheet.create({
     textAlign: 'center',
   },
   outcomeBody: {
-    fontSize: 13.5,
-    lineHeight: 20,
+    fontSize: 13,
+    lineHeight: 19,
     textAlign: 'center',
     maxWidth: 290,
   },
   outcomeActions: {
     width: '100%',
-    gap: 4,
+    gap: 8,
     marginTop: 10,
   },
 });

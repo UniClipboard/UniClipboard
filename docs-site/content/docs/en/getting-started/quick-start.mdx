@@ -12,7 +12,7 @@ Unic (`unic`) syncs your clipboard end-to-end encrypted across **Windows, Linux,
 Follow [Installation](./install) to run Unic on your computer or phone:
 
 - **Desktop (Windows / Linux / macOS)**: On first launch, a 7-page interactive onboarding guide walks through core features (**Continue** / **Back**). Click **Get Started** on the final page to generate your device's local identity key; if v1 data is detected, a confirmation dialog lets you choose **Migrate Data** (opening the single-screen offline migration view) or **Skip and Enter**. On macOS, if Accessibility permission is not yet granted, setup also offers an optional **Enable auto-paste** step: click **Enable now** to open System Settings with a floating drag-to-allow guide beside it, or choose **Not now** to skip and enable it later.
-- **Mobile (iOS / Android)**: Opens directly into the main clipboard view with the full sync engine and a local SQLite history database built in.
+- **Mobile (iOS / Android)**: First launch opens a brief setup guide where you can pair your first device via same-LAN nearby discovery, QR code, or a 6-digit pairing code (or skip straight to clipboard history), with the full sync engine and a local SQLite history database built in.
 
 ![Desktop First-Install Setup wizard shown on initial launch](/images/docs/getting-started/first-install-setup.png)
 </Step>
@@ -39,7 +39,7 @@ To use a code instead, on the first computer open **Devices → Add Device → S
     On each computer, open **Pending requests** in the device sidebar if the approval screen is closed. Select **Full fingerprint** and compare all eight groups on the two computers. Proceed only if all groups match. Keep **Automatic sync** or open **Advanced Settings** and select **LAN Direct only** for a new pairing. Select **Confirm & Connect**.
   </Tab>
   <Tab value="Desktop ↔ Mobile (iOS / Android)">
-    On iPhone or Android, open **Devices → Add Device → Enter Pairing Code** and enter the 6-digit code. You can also tap **Scan QR Code** under **Add Device** to scan the QR code on the computer. In the Android F-Droid build, use **Pairing code**.
+    On iPhone or Android, open **Devices → Add Device → Enter 6-digit code** and enter the 6-digit code. You can also tap **Scan pairing QR code** under **Add Device** to scan the QR code on the computer. In the Android F-Droid build, choose **Add Device → Enter 6-digit code** (or use nearby discovery on Android 14 or later).
 
     When the verification screen appears, view the full fingerprint. Proceed on both devices only if all eight groups match. Keep **Automatic sync** or open **Advanced** and select **LAN Direct only** for a new pairing. Select **Confirm & Connect**.
   </Tab>

@@ -1,11 +1,10 @@
 import { PairingApprovalSheet } from '@/screens/pairing/PairingApprovalSheet';
 import { useEffect, useState } from 'react';
-import { Image as RNImage, PlatformColor, StyleSheet } from 'react-native';
+import { DynamicColorIOS, Image as RNImage, PlatformColor, StyleSheet } from 'react-native';
 import {
   Button as SwiftUIButton,
   HStack,
   Image,
-  Picker,
   ProgressView,
   RNHostView,
   Section,
@@ -16,6 +15,7 @@ import {
   VStack,
 } from '@expo/ui/swift-ui';
 import {
+  accessibilityLabel as accessibilityLabelModifier,
   autocorrectionDisabled,
   background,
   buttonBorderShape,
@@ -26,26 +26,23 @@ import {
   font,
   foregroundStyle,
   frame,
-  lineLimit,
+  listRowBackground,
   multilineTextAlignment,
   onSubmit,
   padding,
-  pickerStyle,
   shapes,
   submitLabel,
-  tag,
   textInputAutocapitalization,
-  truncationMode,
 } from '@expo/ui/swift-ui/modifiers';
 import { useTranslation } from 'react-i18next';
 
 import { IosBottomSheet, IosSheetForm, IosSheetPage, SheetCircleButton } from '@/components/ui';
 import {
-  iosDestructiveButtonModifiers,
   iosProminentButtonModifiers,
   iosSecondaryButtonModifiers,
 } from '@/components/ui/iosButtonStyles.ios';
 import type { EngineCandidate, EngineDevice, PairingCode, SensitiveTicket } from '@/engine/types';
+import { NEARBY_PLATFORM_COPY } from '@/screens/pairing/nearbyPermission';
 import type { PairingFlowStage, PairingFlowTab } from '@/screens/pairing/usePairingFlow';
 import {
   formatPairingCodeDisplay,
@@ -54,6 +51,17 @@ import {
   type NearbyPairingStatus,
 } from '@/screens/pairing/pairingUtils';
 import { SettingsNavRow, settingsTileColors, statusGreen } from '@/screens/settings/ios/common';
+
+const warningSoftBg = DynamicColorIOS({ light: '#FFF4E5', dark: '#3B2A0F' });
+const warningSoftText = DynamicColorIOS({ light: '#8C5400', dark: '#FFD58A' });
+const warningPillBg = DynamicColorIOS({
+  light: 'rgba(255, 149, 0, 0.18)',
+  dark: 'rgba(255, 159, 10, 0.24)',
+});
+const selfStripBg = DynamicColorIOS({
+  light: 'rgba(118, 118, 128, 0.06)',
+  dark: 'rgba(255, 255, 255, 0.04)',
+});
 
 export interface PairingFlowSheetProps {
   visible: boolean;
@@ -69,6 +77,7 @@ export interface PairingFlowSheetProps {
   nearbyCountdown: string;
   nearbyPeers: readonly NearbyPairingPeer[];
   nearbyStatus: NearbyPairingStatus;
+  selectedPeerLabel?: string;
   cancelledPeerName: string;
   ticket: SensitiveTicket | null;
   exportingTicket: boolean;
@@ -86,6 +95,7 @@ export interface PairingFlowSheetProps {
   onCancelCode: () => void;
   onCopyCode: () => void;
   onExportTicket: () => void;
+  onClearTicket?: () => void;
   onCopyTicket: () => void;
   onApprove: (scope?: import('@/engine/types').ApprovalScope) => void;
   onReject: () => void;
@@ -114,12 +124,13 @@ export function PairingFlowSheet({
   nearbyCountdown,
   nearbyPeers,
   nearbyStatus,
+  selectedPeerLabel,
   cancelledPeerName,
   ticket,
   exportingTicket,
   verifyDevice,
   approvedPeerName,
-  handshakeStageIndex,
+  handshakeStageIndex: _handshakeStageIndex,
   onSelectTab,
   onConnectNearby,
   onRefreshNearby,
@@ -128,9 +139,10 @@ export function PairingFlowSheet({
   onSubmitInput,
   onSwitchToScan,
   onRegenerateCode,
-  onCancelCode,
+  onCancelCode: _onCancelCode,
   onCopyCode,
   onExportTicket,
+  onClearTicket,
   onCopyTicket,
   onApprove,
   onReject,
@@ -141,11 +153,13 @@ export function PairingFlowSheet({
   const pair = (key: string, values?: Record<string, string>) =>
     t(`settingsSync:pairing.${key}`, values);
   const [input, setInput] = useState('');
+  const [ticketMode, setTicketMode] = useState(false);
   const inputState = useNativeState('');
 
   useEffect(() => {
     if (!visible || stage !== 'idle') {
       setInput('');
+      setTicketMode(false);
       inputState.set('');
     }
   }, [visible, stage, inputState]);
@@ -162,10 +176,15 @@ export function PairingFlowSheet({
     stage === 'cancelled' ||
     stage === 'expired';
   const isSubTab = stage === 'idle' && (tab === 'enter' || tab === 'show');
-  const isDuplicateNearby =
-    nearbyStatus === 'duplicate' || hasDuplicateNearbyLabels(nearbyPeers);
   const isDeniedNearby = nearbyStatus === 'denied';
-  const cardBg = PlatformColor('secondarySystemGroupedBackground');
+  const isExpiredNearby = nearbyStatus === 'expired' || nearbyStatus === 'closed';
+  const isUnavailableNearby = nearbyStatus === 'failed';
+  const isDuplicateNearby =
+    !isDeniedNearby &&
+    !isExpiredNearby &&
+    !isUnavailableNearby &&
+    (nearbyStatus === 'duplicate' || hasDuplicateNearbyLabels(nearbyPeers));
+  const showSelfStrip = !isDeniedNearby && !isExpiredNearby && !isUnavailableNearby;
 
   const title = isOutcomeStage
     ? ''
@@ -243,28 +262,82 @@ export function PairingFlowSheet({
                   <>
                     <Section
                       header={
-                        <HStack modifiers={[frame({ maxWidth: Infinity })]}>
-                          <SwiftUIText>{pair('nearbyTitle')}</SwiftUIText>
-                          <Spacer />
-                          {!isDeniedNearby ? (
-                            <SwiftUIText
-                              modifiers={[font({ size: 12, design: 'monospaced' }), foregroundStyle('secondary')]}
-                            >
-                              {nearbyCountdown}
+                        <VStack alignment="leading" spacing={10} modifiers={[frame({ maxWidth: Infinity })]}>
+                          <SwiftUIText
+                            modifiers={[
+                              font({ size: 13 }),
+                              foregroundStyle('secondary'),
+                              padding({ bottom: 2 }),
+                            ]}
+                          >
+                            {pair('addDeviceLeadHint')}
+                          </SwiftUIText>
+                          <HStack alignment="center" modifiers={[frame({ maxWidth: Infinity })]}>
+                            <SwiftUIText modifiers={[font({ size: 13, weight: 'semibold' })]}>
+                              {pair('nearbyTitle')}
                             </SwiftUIText>
-                          ) : null}
-                        </HStack>
-                      }
-                      footer={
-                        <SwiftUIText>
-                          {isDuplicateNearby ? pair('nearbyDuplicateFooter') : pair('nearbyFooter')}
-                        </SwiftUIText>
+                            <Spacer />
+                            {isDeniedNearby ? (
+                              <SwiftUIText
+                                modifiers={[
+                                  font({ size: 11, weight: 'semibold' }),
+                                  foregroundStyle(warningSoftText),
+                                  padding({ horizontal: 8, vertical: 3 }),
+                                  background(warningSoftBg, shapes.capsule()),
+                                ]}
+                              >
+                                {pair('nearbyStatusChipDenied')}
+                              </SwiftUIText>
+                            ) : isExpiredNearby ? (
+                              <SwiftUIText
+                                modifiers={[
+                                  font({ size: 11, weight: 'semibold' }),
+                                  foregroundStyle(warningSoftText),
+                                  padding({ horizontal: 8, vertical: 3 }),
+                                  background(warningSoftBg, shapes.capsule()),
+                                ]}
+                              >
+                                {pair('nearbyStatusChipExpired')}
+                              </SwiftUIText>
+                            ) : isUnavailableNearby ? (
+                              <SwiftUIText
+                                modifiers={[
+                                  font({ size: 11, weight: 'semibold' }),
+                                  foregroundStyle('secondary'),
+                                  padding({ horizontal: 8, vertical: 3 }),
+                                  background(PlatformColor('tertiarySystemFill'), shapes.capsule()),
+                                ]}
+                              >
+                                {pair('nearbyStatusChipUnavailable')}
+                              </SwiftUIText>
+                            ) : (
+                              <HStack
+                                spacing={5}
+                                alignment="center"
+                                modifiers={[
+                                  padding({ horizontal: 8, vertical: 3 }),
+                                  background(PlatformColor('tertiarySystemFill'), shapes.capsule()),
+                                ]}
+                              >
+                                <Image systemName="circle.fill" size={7} color={statusGreen} />
+                                <SwiftUIText
+                                  modifiers={[
+                                    font({ size: 11, weight: 'semibold', design: 'monospaced' }),
+                                    foregroundStyle('secondary'),
+                                  ]}
+                                >
+                                  {`${nearbyPeers.length > 0 ? pair('nearbySameLan') : pair('nearbyStatusChipScanning')}${nearbyCountdown ? ` · ${nearbyCountdown}` : ''}`}
+                                </SwiftUIText>
+                              </HStack>
+                            )}
+                          </HStack>
+                        </VStack>
                       }
                     >
                       {isDeniedNearby ? (
                         <VStack
                           alignment="center"
-                          spacing={10}
+                          spacing={8}
                           modifiers={[frame({ maxWidth: Infinity }), padding({ vertical: 14 })]}
                         >
                           <Image
@@ -274,7 +347,7 @@ export function PairingFlowSheet({
                             modifiers={[
                               frame({ width: 42, height: 42 }),
                               background(settingsTileColors.orange),
-                              cornerRadius(11),
+                              cornerRadius(13),
                             ]}
                           />
                           <SwiftUIText modifiers={[font({ size: 15, weight: 'semibold' })]}>
@@ -287,7 +360,7 @@ export function PairingFlowSheet({
                               multilineTextAlignment('center'),
                             ]}
                           >
-                            {pair('nearbyDeniedHint')}
+                            {pair(NEARBY_PLATFORM_COPY.deniedHintKey)}
                           </SwiftUIText>
                           <SwiftUIButton
                             testID="devices-nearby-grant"
@@ -298,29 +371,127 @@ export function PairingFlowSheet({
                               controlSize('regular'),
                             ]}
                           >
-                            <SwiftUIText modifiers={[font({ weight: 'semibold' })]}>
-                              {pair('nearbyDeniedAction')}
+                            <SwiftUIText modifiers={[font({ size: 13, weight: 'semibold' })]}>
+                              {pair(NEARBY_PLATFORM_COPY.deniedActionKey)}
                             </SwiftUIText>
+                          </SwiftUIButton>
+                        </VStack>
+                      ) : isExpiredNearby ? (
+                        <VStack
+                          alignment="center"
+                          spacing={8}
+                          modifiers={[frame({ maxWidth: Infinity }), padding({ vertical: 14 })]}
+                        >
+                          <Image
+                            systemName="clock"
+                            size={18}
+                            color={settingsTileColors.orange}
+                            modifiers={[
+                              frame({ width: 42, height: 42 }),
+                              background(warningSoftBg),
+                              cornerRadius(13),
+                            ]}
+                          />
+                          <SwiftUIText modifiers={[font({ size: 15, weight: 'semibold' })]}>
+                            {pair('nearbyExpiredTitle')}
+                          </SwiftUIText>
+                          <SwiftUIText
+                            modifiers={[
+                              font({ size: 13 }),
+                              foregroundStyle('secondary'),
+                              multilineTextAlignment('center'),
+                            ]}
+                          >
+                            {pair('nearbyExpiredBody')}
+                          </SwiftUIText>
+                          <SwiftUIButton
+                            testID="devices-nearby-refresh-expired"
+                            onPress={onRefreshNearby}
+                            modifiers={[
+                              ...iosProminentButtonModifiers(),
+                              buttonBorderShape('capsule'),
+                              controlSize('regular'),
+                            ]}
+                          >
+                            <HStack spacing={6} alignment="center">
+                              <Image systemName="arrow.clockwise" size={13} />
+                              <SwiftUIText modifiers={[font({ size: 13, weight: 'semibold' })]}>
+                                {pair('nearbyRefreshAndContinue')}
+                              </SwiftUIText>
+                            </HStack>
+                          </SwiftUIButton>
+                        </VStack>
+                      ) : isUnavailableNearby ? (
+                        <VStack
+                          alignment="center"
+                          spacing={8}
+                          modifiers={[frame({ maxWidth: Infinity }), padding({ vertical: 14 })]}
+                        >
+                          <Image
+                            systemName="wifi.slash"
+                            size={18}
+                            color={PlatformColor('secondaryLabel')}
+                            modifiers={[
+                              frame({ width: 42, height: 42 }),
+                              background(PlatformColor('tertiarySystemFill')),
+                              cornerRadius(13),
+                            ]}
+                          />
+                          <SwiftUIText modifiers={[font({ size: 15, weight: 'semibold' })]}>
+                            {pair('nearbyUnavailable')}
+                          </SwiftUIText>
+                          <SwiftUIText
+                            modifiers={[
+                              font({ size: 13 }),
+                              foregroundStyle('secondary'),
+                              multilineTextAlignment('center'),
+                            ]}
+                          >
+                            {pair(NEARBY_PLATFORM_COPY.unavailableHintKey)}
+                          </SwiftUIText>
+                          <SwiftUIButton
+                            testID="devices-nearby-retry"
+                            onPress={onRefreshNearby}
+                            modifiers={[
+                              ...iosProminentButtonModifiers(),
+                              buttonBorderShape('capsule'),
+                              controlSize('regular'),
+                            ]}
+                          >
+                            <HStack spacing={6} alignment="center">
+                              <Image systemName="arrow.clockwise" size={13} />
+                              <SwiftUIText modifiers={[font({ size: 13, weight: 'semibold' })]}>
+                                {t('common:action.retry')}
+                              </SwiftUIText>
+                            </HStack>
                           </SwiftUIButton>
                         </VStack>
                       ) : nearbyPeers.length === 0 ? (
                         <VStack
                           alignment="center"
                           spacing={8}
-                          modifiers={[frame({ maxWidth: Infinity }), padding({ vertical: 16 })]}
+                          modifiers={[frame({ maxWidth: Infinity }), padding({ vertical: 14 })]}
                         >
-                          {nearbyStatus !== 'failed' ? <ProgressView /> : null}
-                          <SwiftUIText modifiers={[font({ size: 14, weight: 'semibold' })]}>
-                            {pair(nearbyStatus === 'failed' ? 'nearbyUnavailable' : 'nearbyScanning')}
+                          <VStack
+                            alignment="center"
+                            modifiers={[
+                              frame({ width: 44, height: 44 }),
+                              background(PlatformColor('tertiarySystemFill'), shapes.circle()),
+                            ]}
+                          >
+                            <Image systemName="dot.radiowaves.left.and.right" size={18} />
+                          </VStack>
+                          <SwiftUIText modifiers={[font({ size: 15, weight: 'semibold' })]}>
+                            {pair('nearbyScanning')}
                           </SwiftUIText>
                           <SwiftUIText
                             modifiers={[
-                              font({ size: 12.5 }),
+                              font({ size: 13 }),
                               foregroundStyle('secondary'),
                               multilineTextAlignment('center'),
                             ]}
                           >
-                            {pair(nearbyStatus === 'failed' ? 'nearbyUnavailableHint' : 'nearbyScanningHint')}
+                            {pair('nearbyScanningHint')}
                           </SwiftUIText>
                         </VStack>
                       ) : (
@@ -333,24 +504,29 @@ export function PairingFlowSheet({
                           >
                             <Image
                               systemName="dot.radiowaves.left.and.right"
-                              size={15}
+                              size={16}
                               color={isDuplicateNearby ? 'white' : undefined}
                               modifiers={[
-                                frame({ width: 32, height: 32 }),
+                                frame({ width: 34, height: 34 }),
                                 background(
                                   isDuplicateNearby
                                     ? settingsTileColors.orange
                                     : PlatformColor('tertiarySystemFill'),
                                 ),
-                                cornerRadius(8),
+                                cornerRadius(9),
                               ]}
                             />
                             <VStack alignment="leading" spacing={2}>
-                              <SwiftUIText modifiers={[font({ size: 15, weight: 'medium' })]}>
+                              <SwiftUIText modifiers={[font({ size: 15, weight: 'semibold' })]}>
                                 {`${pair('nearbyTitle')} · ${peer.label}`}
                               </SwiftUIText>
                               <SwiftUIText
-                                modifiers={[font({ size: 12 }), foregroundStyle('secondary')]}
+                                modifiers={[
+                                  font({ size: 12 }),
+                                  foregroundStyle(
+                                    isDuplicateNearby ? settingsTileColors.orange : 'secondary',
+                                  ),
+                                ]}
                               >
                                 {isDuplicateNearby
                                   ? pair('nearbyDuplicateRow')
@@ -369,23 +545,25 @@ export function PairingFlowSheet({
                               ]}
                             >
                               <SwiftUIText modifiers={[font({ size: 13, weight: 'semibold' })]}>
-                                {pair('connect')}
+                                {pair('connectShort')}
                               </SwiftUIText>
                             </SwiftUIButton>
                           </HStack>
                         ))
                       )}
-                    </Section>
 
-                    {!isDeniedNearby ? (
-                      <Section>
+                      {showSelfStrip ? (
                         <HStack
                           spacing={10}
                           alignment="center"
-                          modifiers={[frame({ maxWidth: Infinity }), padding({ vertical: 2 })]}
+                          modifiers={[
+                            frame({ maxWidth: Infinity }),
+                            padding({ vertical: 2 }),
+                            listRowBackground(selfStripBg),
+                          ]}
                         >
                           <VStack alignment="leading" spacing={2}>
-                            <SwiftUIText modifiers={[font({ size: 15, weight: 'medium' })]}>
+                            <SwiftUIText modifiers={[font({ size: 13, weight: 'semibold' })]}>
                               {pair('localLabelTitle')}
                             </SwiftUIText>
                             <SwiftUIText
@@ -401,56 +579,164 @@ export function PairingFlowSheet({
                           >
                             {localTempLabel}
                           </SwiftUIText>
-                          <SheetCircleButton
+                          <SwiftUIButton
                             testID="devices-nearby-refresh"
-                            systemName="arrow.clockwise"
-                            accessibilityLabel={pair('refreshTempLabel')}
                             onPress={onRefreshNearby}
+                            modifiers={[
+                              buttonStyle('plain'),
+                              frame({ width: 30, height: 30 }),
+                              background(PlatformColor('tertiarySystemFill'), shapes.circle()),
+                              accessibilityLabelModifier(pair('refreshTempLabel')),
+                            ]}
+                          >
+                            <Image
+                              systemName="arrow.clockwise"
+                              size={13}
+                              color={PlatformColor('secondaryLabel')}
+                              modifiers={[frame({ width: 30, height: 30 })]}
+                            />
+                          </SwiftUIButton>
+                        </HStack>
+                      ) : null}
+                    </Section>
+
+                    {isDuplicateNearby ? (
+                      <Section>
+                        <HStack
+                          spacing={10}
+                          alignment="center"
+                          modifiers={[
+                            frame({ maxWidth: Infinity }),
+                            listRowBackground(warningSoftBg),
+                          ]}
+                        >
+                          <Image
+                            systemName="exclamationmark.triangle.fill"
+                            size={15}
+                            color={warningSoftText}
                           />
+                          <SwiftUIText
+                            modifiers={[font({ size: 12 }), foregroundStyle(warningSoftText)]}
+                          >
+                            {pair(NEARBY_PLATFORM_COPY.duplicateBannerKey)}
+                          </SwiftUIText>
+                          <Spacer />
+                          <SwiftUIButton
+                            testID="devices-nearby-dup-refresh"
+                            onPress={onRefreshNearby}
+                            modifiers={[
+                              buttonStyle('plain'),
+                              padding({ horizontal: 11, vertical: 5 }),
+                              background(warningPillBg, shapes.capsule()),
+                            ]}
+                          >
+                            <SwiftUIText
+                              modifiers={[
+                                font({ size: 12, weight: 'semibold' }),
+                                foregroundStyle(warningSoftText),
+                              ]}
+                            >
+                              {pair('nearbyRefreshShort')}
+                            </SwiftUIText>
+                          </SwiftUIButton>
                         </HStack>
                       </Section>
                     ) : null}
 
-                    <Section header={<SwiftUIText>{pair('otherMethodsTitle')}</SwiftUIText>}>
+                    <Section
+                      header={
+                        <SwiftUIText
+                          modifiers={[
+                            font({ size: 13, weight: 'semibold' }),
+                            foregroundStyle('secondary'),
+                          ]}
+                        >
+                          {pair('otherMethodsHeading')}
+                        </SwiftUIText>
+                      }
+                    >
                       <SettingsNavRow
                         testID="devices-other-scan"
                         icon="qrcode.viewfinder"
                         iconColor={settingsTileColors.blue}
-                        title={pair('scanQrRow')}
+                        title={pair('scanQrRowTitle')}
+                        subtitle={pair('scanQrRowSub')}
                         onPress={onSwitchToScan}
                       />
                       <SettingsNavRow
                         testID="devices-other-enter"
                         icon="number"
                         iconColor={settingsTileColors.indigo}
-                        title={pair('enterCodeRow')}
+                        title={pair('enterCodeRowTitle')}
+                        subtitle={pair('enterCodeRowSub')}
                         onPress={() => onSelectTab('enter')}
                       />
                       <SettingsNavRow
                         testID="devices-other-show"
                         icon="qrcode"
-                        iconColor={settingsTileColors.purple}
+                        iconColor={settingsTileColors.green}
                         title={pair('showMyCodeRow')}
+                        subtitle={pair('showMyCodeRowSub')}
                         onPress={() => onSelectTab('show')}
                       />
                     </Section>
                   </>
                 ) : tab === 'enter' ? (
                   <>
-                    <Section footer={<SwiftUIText>{pair('enterCodeHelp')}</SwiftUIText>}>
+                    <Section
+                      header={
+                        <SwiftUIText
+                          modifiers={[font({ size: 13 }), foregroundStyle('secondary')]}
+                        >
+                          {pair('enterCodeHelp')}
+                        </SwiftUIText>
+                      }
+                      footer={<SwiftUIText>{pair('tempLabelFootnote')}</SwiftUIText>}
+                    >
                       <TextField
                         testID="devices-join-input"
                         text={inputState}
-                        placeholder={pair('inputHint')}
+                        placeholder={
+                          ticketMode ? t('onboarding:guide.pair.ticketPlaceholder') : pair('inputHint')
+                        }
                         autoFocus
-                        onTextChange={setInput}
+                        onTextChange={(next) => {
+                          if (next.trim().startsWith('unic-pair:')) {
+                            setTicketMode(true);
+                          }
+                          setInput(next);
+                        }}
                         modifiers={[
                           autocorrectionDisabled(true),
                           textInputAutocapitalization('never'),
                           submitLabel('join'),
                           onSubmit(handleSubmit),
+                          ...(!ticketMode
+                            ? [font({ size: 20, weight: 'semibold', design: 'monospaced' })]
+                            : [font({ size: 14, design: 'monospaced' })]),
                         ]}
                       />
+                      <HStack modifiers={[frame({ maxWidth: Infinity })]}>
+                        <SwiftUIButton
+                          testID="devices-join-ticket-mode"
+                          onPress={() => {
+                            setTicketMode((v) => !v);
+                            setInput('');
+                            inputState.set('');
+                          }}
+                          modifiers={[buttonStyle('plain')]}
+                        >
+                          <SwiftUIText
+                            modifiers={[
+                              font({ size: 13, weight: 'semibold' }),
+                              foregroundStyle(settingsTileColors.blue),
+                            ]}
+                          >
+                            {pair(ticketMode ? 'switchToCode' : 'pasteTicket')}
+                          </SwiftUIText>
+                        </SwiftUIButton>
+                        <Spacer />
+                      </HStack>
                     </Section>
                     {errorMessage ? (
                       <Section>
@@ -467,9 +753,14 @@ export function PairingFlowSheet({
                     <Section footer={<SwiftUIText>{pair('myCodeAutoPopupHint')}</SwiftUIText>}>
                       <VStack
                         alignment="center"
-                        spacing={12}
+                        spacing={10}
                         modifiers={[frame({ maxWidth: Infinity }), padding({ vertical: 14 })]}
                       >
+                        <SwiftUIText
+                          modifiers={[font({ size: 12, weight: 'semibold' }), foregroundStyle('secondary')]}
+                        >
+                          {pair('myCodeCardLabel')}
+                        </SwiftUIText>
                         {creatingCode && !pairingCode ? (
                           <ProgressView />
                         ) : pairingCode ? (
@@ -477,7 +768,7 @@ export function PairingFlowSheet({
                             <SwiftUIText
                               testID="devices-my-code-value"
                               modifiers={[
-                                font({ size: 34, weight: 'bold', design: 'monospaced' }),
+                                font({ size: 32, weight: 'bold', design: 'monospaced' }),
                                 multilineTextAlignment('center'),
                               ]}
                             >
@@ -490,111 +781,177 @@ export function PairingFlowSheet({
                                 {pair('codeExpiresIn', { time: countdown })}
                               </SwiftUIText>
                             ) : null}
+                            <HStack spacing={8} modifiers={[padding({ top: 4 })]}>
+                              <SwiftUIButton
+                                testID="devices-copy-code"
+                                onPress={onCopyCode}
+                                modifiers={[
+                                  ...iosProminentButtonModifiers(),
+                                  buttonBorderShape('capsule'),
+                                  controlSize('small'),
+                                ]}
+                              >
+                                <HStack spacing={5}>
+                                  <Image systemName="doc.on.doc" size={12} />
+                                  <SwiftUIText modifiers={[font({ size: 13, weight: 'semibold' })]}>
+                                    {pair('copyCode')}
+                                  </SwiftUIText>
+                                </HStack>
+                              </SwiftUIButton>
+                              <SwiftUIButton
+                                testID="devices-create-code"
+                                onPress={onRegenerateCode}
+                                modifiers={[
+                                  ...iosSecondaryButtonModifiers(),
+                                  buttonBorderShape('capsule'),
+                                  controlSize('small'),
+                                ]}
+                              >
+                                <HStack spacing={5}>
+                                  <Image systemName="arrow.clockwise" size={12} />
+                                  <SwiftUIText modifiers={[font({ size: 13, weight: 'semibold' })]}>
+                                    {pair('regenerateCode')}
+                                  </SwiftUIText>
+                                </HStack>
+                              </SwiftUIButton>
+                            </HStack>
                           </>
                         ) : (
-                          <SwiftUIText
-                            modifiers={[
-                              font({ size: 14 }),
-                              foregroundStyle('secondary'),
-                              multilineTextAlignment('center'),
-                            ]}
-                          >
-                            {codeError || pair('codeInstructions')}
-                          </SwiftUIText>
+                          <>
+                            <SwiftUIText
+                              modifiers={[
+                                font({ size: 14 }),
+                                foregroundStyle('secondary'),
+                                multilineTextAlignment('center'),
+                              ]}
+                            >
+                              {codeError || pair('codeInstructions')}
+                            </SwiftUIText>
+                            <SwiftUIButton
+                              testID="devices-create-code"
+                              onPress={onRegenerateCode}
+                              modifiers={[
+                                ...iosProminentButtonModifiers(),
+                                buttonBorderShape('capsule'),
+                                controlSize('regular'),
+                              ]}
+                            >
+                              <SwiftUIText modifiers={[font({ size: 13, weight: 'semibold' })]}>
+                                {pair('generateCode')}
+                              </SwiftUIText>
+                            </SwiftUIButton>
+                          </>
                         )}
                       </VStack>
-                      {pairingCode ? (
-                        <>
-                          <SettingsNavRow
-                            testID="devices-copy-code"
-                            icon="doc.on.doc"
-                            iconColor={settingsTileColors.blue}
-                            title={pair('copyCode')}
-                            showsChevron={false}
-                            onPress={onCopyCode}
-                          />
-                          <SettingsNavRow
-                            testID="devices-create-code"
-                            icon="arrow.clockwise"
-                            iconColor={settingsTileColors.indigo}
-                            title={pair('regenerateCode')}
-                            showsChevron={false}
-                            onPress={onRegenerateCode}
-                          />
-                          <SettingsNavRow
-                            testID="devices-cancel-code"
-                            icon="xmark.circle"
-                            iconColor={settingsTileColors.red}
-                            title={pair('cancelCode')}
-                            destructive
-                            showsChevron={false}
-                            onPress={onCancelCode}
-                          />
-                        </>
-                      ) : (
-                        <SettingsNavRow
-                          testID="devices-create-code"
-                          icon="number.circle.fill"
-                          iconColor={settingsTileColors.blue}
-                          title={pair('generateCode')}
-                          showsChevron={false}
-                          onPress={onRegenerateCode}
-                        />
-                      )}
                     </Section>
 
                     <Section
-                      header={<SwiftUIText>{pair('offlineSectionTitle')}</SwiftUIText>}
-                      footer={<SwiftUIText>{pair('offlineSectionHelp')}</SwiftUIText>}
+                      header={
+                        <SwiftUIText
+                          modifiers={[
+                            font({ size: 13, weight: 'semibold' }),
+                            foregroundStyle('secondary'),
+                          ]}
+                        >
+                          {pair('offlineSectionTitle')}
+                        </SwiftUIText>
+                      }
                     >
-                      {ticket ? (
-                        <>
-                          <VStack
-                            alignment="center"
-                            spacing={12}
-                            modifiers={[frame({ maxWidth: Infinity }), padding({ vertical: 10 })]}
-                          >
+                      <VStack
+                        alignment="leading"
+                        spacing={12}
+                        modifiers={[frame({ maxWidth: Infinity }), padding({ vertical: 6 })]}
+                      >
+                        <SwiftUIText
+                          modifiers={[font({ size: 13 }), foregroundStyle('secondary')]}
+                        >
+                          {pair('offlineSectionHelp')}
+                        </SwiftUIText>
+
+                        {ticket ? (
+                          <>
                             {ticket.qr_png ? (
-                              <VStack
+                              <HStack modifiers={[frame({ maxWidth: Infinity })]}>
+                                <Spacer />
+                                <VStack
+                                  modifiers={[
+                                    padding({ all: 12 }),
+                                    background(
+                                      '#FFFFFF',
+                                      shapes.roundedRectangle({ cornerRadius: 16 }),
+                                    ),
+                                  ]}
+                                >
+                                  <RNHostView matchContents>
+                                    <RNImage
+                                      testID="devices-pairing-qr"
+                                      accessibilityLabel={pair('ticketTitle')}
+                                      source={{ uri: `data:image/png;base64,${ticket.qr_png}` }}
+                                      style={styles.qrImage}
+                                    />
+                                  </RNHostView>
+                                </VStack>
+                                <Spacer />
+                              </HStack>
+                            ) : null}
+                            <HStack spacing={8} modifiers={[frame({ maxWidth: Infinity })]}>
+                              <SwiftUIButton
+                                testID="devices-copy-ticket"
+                                onPress={onCopyTicket}
                                 modifiers={[
-                                  padding({ all: 12 }),
-                                  background(
-                                    '#FFFFFF',
-                                    shapes.roundedRectangle({ cornerRadius: 16 }),
-                                  ),
+                                  ...iosProminentButtonModifiers(undefined, { fullWidth: true }),
+                                  buttonBorderShape('capsule'),
+                                  controlSize('regular'),
                                 ]}
                               >
-                                <RNHostView matchContents>
-                                  <RNImage
-                                    testID="devices-pairing-qr"
-                                    accessibilityLabel={pair('ticketTitle')}
-                                    source={{ uri: `data:image/png;base64,${ticket.qr_png}` }}
-                                    style={styles.qrImage}
-                                  />
-                                </RNHostView>
-                              </VStack>
-                            ) : null}
-                          </VStack>
-                          <SettingsNavRow
-                            testID="devices-copy-ticket"
-                            icon="doc.on.doc"
-                            iconColor={settingsTileColors.purple}
-                            title={pair('copyTicket')}
-                            showsChevron={false}
-                            onPress={onCopyTicket}
-                          />
-                        </>
-                      ) : (
-                        <SettingsNavRow
-                          testID="devices-export-ticket"
-                          icon="qrcode"
-                          iconColor={settingsTileColors.purple}
-                          title={exportingTicket ? pair('preparingQR') : pair('showOfflineQR')}
-                          disabled={exportingTicket}
-                          showsChevron={false}
-                          onPress={onExportTicket}
-                        />
-                      )}
+                                <HStack spacing={5} modifiers={[frame({ maxWidth: Infinity })]}>
+                                  <Spacer />
+                                  <Image systemName="doc.on.doc" size={13} />
+                                  <SwiftUIText modifiers={[font({ size: 13, weight: 'semibold' })]}>
+                                    {pair('copyTicket')}
+                                  </SwiftUIText>
+                                  <Spacer />
+                                </HStack>
+                              </SwiftUIButton>
+                              {onClearTicket ? (
+                                <SwiftUIButton
+                                  testID="devices-hide-qr"
+                                  onPress={onClearTicket}
+                                  modifiers={[
+                                    ...iosSecondaryButtonModifiers(),
+                                    buttonBorderShape('capsule'),
+                                    controlSize('regular'),
+                                  ]}
+                                >
+                                  <SwiftUIText modifiers={[font({ size: 13, weight: 'semibold' })]}>
+                                    {pair('collapseQr')}
+                                  </SwiftUIText>
+                                </SwiftUIButton>
+                              ) : null}
+                            </HStack>
+                          </>
+                        ) : (
+                          <SwiftUIButton
+                            testID="devices-export-ticket"
+                            onPress={onExportTicket}
+                            modifiers={[
+                              ...iosSecondaryButtonModifiers({ fullWidth: true }),
+                              buttonBorderShape('capsule'),
+                              controlSize('regular'),
+                              disabled(exportingTicket),
+                            ]}
+                          >
+                            <HStack spacing={6} modifiers={[frame({ maxWidth: Infinity })]}>
+                              <Spacer />
+                              <Image systemName="qrcode" size={14} />
+                              <SwiftUIText modifiers={[font({ size: 13, weight: 'semibold' })]}>
+                                {exportingTicket ? pair('preparingQR') : pair('showOfflineQR')}
+                              </SwiftUIText>
+                              <Spacer />
+                            </HStack>
+                          </SwiftUIButton>
+                        )}
+                      </VStack>
                     </Section>
                   </>
                 )}
@@ -607,6 +964,7 @@ export function PairingFlowSheet({
                     onPress={handleSubmit}
                     modifiers={[
                       ...iosProminentButtonModifiers(undefined, { fullWidth: true }),
+                      buttonBorderShape('capsule'),
                       controlSize('large'),
                       disabled(!canSubmit),
                     ]}
@@ -624,14 +982,14 @@ export function PairingFlowSheet({
                     onPress={onSwitchToScan}
                     modifiers={[
                       ...iosSecondaryButtonModifiers({ fullWidth: true }),
+                      buttonBorderShape('capsule'),
                       controlSize('large'),
                     ]}
                   >
                     <HStack spacing={6} modifiers={[frame({ maxWidth: Infinity })]}>
                       <Spacer />
-                      <Image systemName="qrcode.viewfinder" size={16} />
                       <SwiftUIText modifiers={[font({ weight: 'semibold' })]}>
-                        {pair('scanShort')}
+                        {pair('switchToScanFull')}
                       </SwiftUIText>
                       <Spacer />
                     </HStack>
@@ -816,7 +1174,9 @@ export function PairingFlowSheet({
                   multilineTextAlignment('center'),
                 ]}
               >
-                {pair('connectingSimpleBody')}
+                {selectedPeerLabel
+                  ? pair('connectingNearbyPeerBody', { label: selectedPeerLabel })
+                  : pair('connectingSimpleBody')}
               </SwiftUIText>
             </VStack>
           ) : stage === 'connected' ? (
@@ -833,15 +1193,17 @@ export function PairingFlowSheet({
                 size={26}
                 color="white"
                 modifiers={[
-                  frame({ width: 56, height: 56 }),
+                  frame({ width: 58, height: 58 }),
                   background(statusGreen),
-                  cornerRadius(28),
+                  cornerRadius(29),
                 ]}
               />
               <SwiftUIText
                 modifiers={[font({ size: 19, weight: 'bold' }), multilineTextAlignment('center')]}
               >
-                {pair('connectedSheetTitle')}
+                {approvedPeerName
+                  ? pair('connectedHeadline', { name: approvedPeerName })
+                  : pair('connectedSheetTitle')}
               </SwiftUIText>
               <SwiftUIText
                 modifiers={[

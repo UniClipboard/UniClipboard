@@ -17,14 +17,11 @@ import {
   BatteryCharging,
   Bell,
   Check,
-  ChevronRight,
   ClipboardPaste,
   Copy,
-  Hash,
   Keyboard,
   Laptop,
   Lock,
-  QrCode,
   Share,
   ShieldCheck,
   Smartphone,
@@ -32,6 +29,7 @@ import {
 import { AppButton, AppHost } from '@/components/ui';
 import { useTheme } from '@/hooks/useTheme';
 import { isFdroidBuild } from '@/lib/distribution';
+import { iosColors } from '@/theme/iosDesignTokens';
 import type { OnboardingScreenProps } from './OnboardingScreen.types';
 import { OnboardingBackButton } from './onboarding/OnboardingBackButton';
 import { OnboardingHeroArt } from './onboarding/OnboardingHeroArt';
@@ -43,6 +41,8 @@ import {
   useOnboardingFlow,
 } from './onboarding/useOnboardingFlow';
 import { FingerprintVerifyPanel } from './pairing/FingerprintVerifyPanel';
+import { NearbyPairingSection } from './pairing/NearbyPairingSection';
+import { PairingOutcomeSheet } from './pairing/PairingOutcomeSheet';
 import { deviceApprovalKey } from './pairing/pairingUtils';
 import { useOnboardingScanner } from './onboarding/useOnboardingScanner';
 import {
@@ -131,8 +131,12 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
   }, [flow]);
 
   const pageBg =
-    flow.step === 'intro' ? c.background : segmented ? c.background : c.surface;
-  const cardBg = segmented ? c.surfaceMid : c.surfaceLowest;
+    flow.step === 'intro'
+      ? c.background
+      : segmented
+        ? c.background
+        : (iosColors?.systemGroupedBackground ?? c.surface);
+  const cardBg = segmented ? c.surfaceMid : c.surfaceLow;
   const iconBg = (iosColor: string) => (segmented ? c.accentContainer : iosColor);
   const iconFg = () => (segmented ? (c.onAccentContainer as string) : '#FFFFFF');
 
@@ -444,189 +448,117 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
   };
 
   // =========================================================================
-  // STEP 2: DEVICE PAIRING (ENTRY)
+  // STEP 2: DEVICE PAIRING (UNIFIED LAN NEARBY + OTHER METHODS)
   // =========================================================================
-  const renderPairEntry = () => (
-    <>
-      {renderTopBar({
-        showBack: true,
-        stepBadge: t('onboarding:guide.stepBadge', {
-          current: 1,
-          total: 2,
-          label: t('onboarding:guide.pair.stepLabel'),
-        }),
-        rightLabel: t('onboarding:guide.skip'),
-        onRightPress: () => flow.setStep('capabilities'),
-        rightTestID: 'onboarding-pair-skip-top',
-      })}
-
-      <ScrollView contentContainerStyle={s.scrollContent} showsVerticalScrollIndicator={false}>
-        <View style={s.pageHead}>
-          <Text accessibilityRole="header" style={[s.pageTitle, { color: c.textPrimary }]}>
-            {t('onboarding:guide.pair.title')}
-          </Text>
-          <Text style={[s.pageSubtitle, { color: c.textSecondary }]}>
-            {t('onboarding:guide.pair.subtitle')}
-          </Text>
-        </View>
-
-        {!isFdroidBuild && <View
-          style={[
-            s.pairHeroCard,
-            {
-              backgroundColor: cardBg,
-              borderColor: segmented ? 'transparent' : c.separator,
-            },
-          ]}
-        >
-          <View style={s.pairHeroTop}>
-            <View style={[s.qrBadge, { backgroundColor: c.accent }]}>
-              <QrCode size={25} color={c.onAccent as string} />
-            </View>
-            <View style={s.flex1}>
-              <Text style={[s.cardTitle, { color: c.textPrimary }]}>
-                {t('onboarding:guide.pair.scanCardTitle')}
-              </Text>
-              <Text style={[s.cardSub, { color: c.textSecondary }]}>
-                {t('onboarding:guide.pair.scanCardSub')}
-              </Text>
-            </View>
-          </View>
-          <AppHost style={s.primaryHost} matchContents={{ vertical: true }}>
-            <AppButton
-              testID="onboarding-pair-scan"
-              title={t('onboarding:guide.pair.scanAction')}
-              variant="filled"
-              fullWidth
-              size="large"
-              colors={{ containerColor: c.accent, contentColor: c.onAccent }}
-              disabled={flow.busy}
-              onPress={scanner.openScanner}
-            />
-          </AppHost>
-        </View>}
-
+  const renderPairEntry = () => {
+    const myCodeBlock =
+      flow.showMyCode && flow.pairingCode ? (
         <View
           style={[
-            s.groupWrap,
-            !segmented && { backgroundColor: cardBg },
-            segmented && { gap: 2 },
+            s.myCodeCard,
+            segmented
+              ? { backgroundColor: c.surfaceMid, borderRadius: 22 }
+              : {
+                  backgroundColor: c.surfaceLow,
+                  borderRadius: 18,
+                  borderWidth: StyleSheet.hairlineWidth,
+                  borderColor: c.separator,
+                },
           ]}
         >
-          <Pressable
-            testID="onboarding-pair-code"
-            onPress={() => {
+          <Text selectable style={[s.myCodeDigits, { color: c.textPrimary }]}>
+            {formatPairingCodeDisplay(flow.pairingCode.code)}
+          </Text>
+          <View style={s.myCodeMeta}>
+            {flow.myCodeCountdown ? (
+              <Text style={[s.myCodeMetaText, { color: c.textSecondary }]}>
+                {t('settingsSync:pairing.codeExpiresIn', { time: flow.myCodeCountdown })}
+              </Text>
+            ) : null}
+            <Pressable
+              onPress={() => void flow.copyMyCode()}
+              style={({ pressed }) => [s.inlineLink, pressed && { opacity: 0.6 }]}
+            >
+              <Copy size={13} color={(segmented ? c.accent : c.info) as string} />
+              <Text style={[s.inlineLinkText, { color: segmented ? c.accent : c.info }]}>
+                {flow.myCodeCopied
+                  ? t('onboarding:guide.pair.myCodeCopied')
+                  : t('settingsSync:pairing.copyCode')}
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+      ) : null;
+
+    return (
+      <>
+        {renderTopBar({
+          showBack: true,
+          stepBadge: t('onboarding:guide.stepBadge', {
+            current: 1,
+            total: 2,
+            label: t('onboarding:guide.pair.stepLabel'),
+          }),
+          rightLabel: t('onboarding:guide.skip'),
+          onRightPress: () => flow.setStep('capabilities'),
+          rightTestID: 'onboarding-pair-skip-top',
+        })}
+
+        <ScrollView contentContainerStyle={s.scrollContent} showsVerticalScrollIndicator={false}>
+          <View style={s.pageHead}>
+            <Text accessibilityRole="header" style={[s.pageTitle, { color: c.textPrimary }]}>
+              {t('onboarding:guide.pair.title')}
+            </Text>
+            <Text style={[s.pageSubtitle, { color: c.textSecondary }]}>
+              {t('onboarding:guide.pair.subtitle')}
+            </Text>
+          </View>
+
+          <NearbyPairingSection
+            segmented={segmented}
+            surface="onboarding"
+            testIDPrefix="onboarding"
+            localTempLabel={flow.nearby.localTempLabel}
+            nearbyCountdown={flow.nearby.nearbyCountdown}
+            nearbyPeers={flow.nearby.nearbyPeers}
+            nearbyStatus={flow.nearby.nearbyStatus}
+            busy={flow.busy || flow.nearby.busy}
+            showMyCodeExpanded={flow.showMyCode}
+            onConnectNearby={flow.nearby.connectNearbyPeer}
+            onRefreshNearby={flow.nearby.refreshNearby}
+            onGrantNearbyPermission={flow.nearby.grantNearbyPermission}
+            onPressScan={isFdroidBuild ? undefined : scanner.openScanner}
+            onPressEnterCode={() => {
               flow.setError(null);
               flow.setStep('pair-code');
             }}
-            style={({ pressed }) => [
-              rowContainerStyle(0, 2),
-              pressed && { opacity: 0.72 },
-            ]}
-          >
-            <View
-              style={[
-                segmented ? s.m3IconCircle : s.iosIconTile,
-                { backgroundColor: iconBg('#007AFF') },
-              ]}
-            >
-              <Hash size={18} color={iconFg()} />
-            </View>
-            <View style={s.flex1}>
-              <Text style={[s.rowTitle, { color: c.textPrimary }]}>
-                {t('onboarding:guide.pair.codeRowTitle')}
-              </Text>
-              <Text style={[s.rowSub, { color: c.textSecondary }]}>
-                {t('onboarding:guide.pair.codeRowSub')}
-              </Text>
-            </View>
-            <ChevronRight size={17} color={c.textTertiary as string} />
-          </Pressable>
-
-          <Pressable
-            testID="onboarding-pair-my-code"
-            onPress={() => void flow.toggleMyCode()}
-            disabled={flow.busy}
-            style={({ pressed }) => [
-              rowContainerStyle(1, 2),
-              pressed && { opacity: 0.72 },
-            ]}
-          >
-            <View
-              style={[
-                segmented ? s.m3IconCircle : s.iosIconTile,
-                { backgroundColor: iconBg('#34C759') },
-              ]}
-            >
-              <Smartphone size={18} color={iconFg()} />
-            </View>
-            <View style={s.flex1}>
-              <Text style={[s.rowTitle, { color: c.textPrimary }]}>
-                {t('onboarding:guide.pair.myCodeRowTitle')}
-              </Text>
-              <Text style={[s.rowSub, { color: c.textSecondary }]}>
-                {flow.showMyCode
-                  ? t('onboarding:guide.pair.myCodeHide')
-                  : t('onboarding:guide.pair.myCodeRowSub')}
-              </Text>
-            </View>
-            <ChevronRight size={17} color={c.textTertiary as string} />
-          </Pressable>
-        </View>
-
-        {flow.showMyCode && flow.pairingCode ? (
-          <View
-            style={[
-              s.myCodeCard,
-              { backgroundColor: segmented ? c.surfaceLow : c.fillQuaternary },
-            ]}
-          >
-            <Text selectable style={[s.myCodeDigits, { color: c.textPrimary }]}>
-              {formatPairingCodeDisplay(flow.pairingCode.code)}
-            </Text>
-            <View style={s.myCodeMeta}>
-              {flow.myCodeCountdown ? (
-                <Text style={[s.myCodeMetaText, { color: c.textSecondary }]}>
-                  {flow.myCodeCountdown}
-                </Text>
-              ) : null}
-              <Pressable
-                onPress={() => void flow.copyMyCode()}
-                style={({ pressed }) => [s.inlineLink, pressed && { opacity: 0.6 }]}
-              >
-                <Copy size={13} color={c.accent as string} />
-                <Text style={[s.inlineLinkText, { color: c.accent }]}>
-                  {flow.myCodeCopied
-                    ? t('onboarding:guide.pair.myCodeCopied')
-                    : t('onboarding:guide.pair.myCodeCopy')}
-                </Text>
-              </Pressable>
-            </View>
-          </View>
-        ) : null}
-
-        {flow.error ? (
-          <Text accessibilityRole="alert" style={[s.errorBanner, { color: c.error }]}>
-            {flow.error}
-          </Text>
-        ) : null}
-      </ScrollView>
-
-      <View style={s.footer}>
-        <AppHost style={s.primaryHost} matchContents={{ vertical: true }}>
-          <AppButton
-            testID="onboarding-pair-later"
-            title={t('onboarding:guide.pair.later')}
-            variant="tonal"
-            fullWidth
-            size="large"
-            colors={{ containerColor: c.accentContainer, contentColor: c.onAccentContainer }}
-            onPress={() => flow.setStep('capabilities')}
+            onPressShowMyCode={() => void flow.toggleMyCode()}
+            afterMethods={myCodeBlock}
           />
-        </AppHost>
-      </View>
-    </>
-  );
+
+          {flow.error ? (
+            <Text accessibilityRole="alert" style={[s.errorBanner, { color: c.error }]}>
+              {flow.error}
+            </Text>
+          ) : null}
+        </ScrollView>
+
+        <View style={s.footer}>
+          <AppHost style={s.primaryHost} matchContents={{ vertical: true }}>
+            <AppButton
+              testID="onboarding-pair-later"
+              title={t('onboarding:guide.pair.later')}
+              variant="tonal"
+              fullWidth
+              size="large"
+              colors={{ containerColor: c.accentContainer, contentColor: c.onAccentContainer }}
+              onPress={() => flow.setStep('capabilities')}
+            />
+          </AppHost>
+        </View>
+      </>
+    );
+  };
 
   // =========================================================================
   // STEP 2b: 6-DIGIT PAIRING CODE / TICKET INPUT
@@ -667,8 +599,17 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
     <>
       {renderTopBar({
         showBack: true,
-        rightLabel: t('onboarding:guide.skip'),
-        onRightPress: () => flow.setStep('capabilities'),
+        stepBadge: t('onboarding:guide.stepBadge', {
+          current: 1,
+          total: 2,
+          label: t('onboarding:guide.pair.codeStepLabel'),
+        }),
+        rightLabel: t('onboarding:guide.pair.nearbyShortcut'),
+        onRightPress: () => {
+          flow.setError(null);
+          flow.setStep('pair');
+        },
+        rightTestID: 'onboarding-code-nearby',
       })}
 
       <ScrollView
@@ -685,7 +626,17 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
           </Text>
         </View>
 
-        <View style={[s.codePanel, { backgroundColor: cardBg }]}>
+        <View
+          style={[
+            s.codePanel,
+            {
+              backgroundColor: cardBg,
+              borderRadius: segmented ? 24 : 20,
+              borderWidth: segmented ? 0 : StyleSheet.hairlineWidth,
+              borderColor: c.separator,
+            },
+          ]}
+        >
           {!flow.ticketMode ? (
             <View style={s.otpGrid}>
               {flow.codeDigits.map((digit, idx) => (
@@ -697,7 +648,6 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
                   testID={`onboarding-otp-${idx}`}
                   value={digit}
                   keyboardType="number-pad"
-                  maxLength={6}
                   textAlign="center"
                   selectTextOnFocus
                   onChangeText={(val) => handleDigitChange(idx, val)}
@@ -712,7 +662,7 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
                   style={[
                     s.otpBox,
                     {
-                      backgroundColor: segmented ? c.surfaceHighest : c.background,
+                      backgroundColor: segmented ? c.background : pageBg,
                       borderColor: digit ? c.accent : c.separator,
                       color: c.textPrimary,
                     },
@@ -736,7 +686,7 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
               style={[
                 s.ticketInput,
                 {
-                  backgroundColor: segmented ? c.surfaceHighest : c.background,
+                  backgroundColor: segmented ? c.background : pageBg,
                   borderColor: c.separator,
                   color: c.textPrimary,
                 },
@@ -755,7 +705,7 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
               }}
               hitSlop={8}
             >
-              <Text style={[s.inlineLinkText, { color: c.accent }]}>
+              <Text style={[s.inlineLinkText, { color: segmented ? c.accent : c.info }]}>
                 {flow.ticketMode
                   ? t('onboarding:guide.pair.switchToCode')
                   : t('onboarding:guide.pair.pasteTicket')}
@@ -763,6 +713,10 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
             </Pressable>
           </View>
         </View>
+
+        <Text style={[s.codeFootnote, { color: c.textSecondary }]}>
+          {t('onboarding:guide.pair.tempLabelFootnote')}
+        </Text>
 
         {flow.error ? (
           <View style={[s.errBox, { backgroundColor: c.errorContainer }]}>
@@ -1242,6 +1196,9 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
     </>
   );
 
+  const nearbyOverlayActive =
+    flow.step === 'pair' && flow.nearby.stage !== 'idle';
+
   return (
     <SafeAreaView style={[s.root, { backgroundColor: pageBg }]} edges={['top', 'bottom']}>
       {flow.step === 'intro' && renderIntro()}
@@ -1253,6 +1210,28 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
       {flow.step === 'capabilities' && renderCapabilities()}
       {flow.step === 'ready' && renderReady()}
       {flow.step === 'telemetry' && renderTelemetry()}
+
+      <PairingOutcomeSheet
+        visible={nearbyOverlayActive}
+        stage={flow.nearby.stage}
+        busy={flow.nearby.busy}
+        errorMessage={flow.error}
+        verifyDevice={flow.nearby.verifyDevice}
+        approvedPeerName={flow.nearby.approvedPeer?.name ?? ''}
+        cancelledPeerName={flow.nearby.cancelledPeerName}
+        selectedPeerLabel={flow.nearby.selectedPeerLabel}
+        connectedPrimaryTitle={t('onboarding:guide.pair.nextCaps', { label: caps.stepLabel })}
+        connectedSecondaryTitle={t('common:action.back')}
+        onConnectedPrimary={() => {
+          flow.nearby.backToNearby();
+          flow.setStep('capabilities');
+        }}
+        onConnectedSecondary={flow.nearby.backToNearby}
+        onApprove={(scope) => void flow.nearby.approveVerifyDevice(scope)}
+        onReject={() => void flow.nearby.rejectVerifyDevice()}
+        onBackToNearby={flow.nearby.backToNearby}
+        onClose={flow.nearby.backToNearby}
+      />
 
       {!isFdroidBuild && scanner.renderScannerOverlay()}
       {caps.renderOverlays()}
@@ -1328,27 +1307,9 @@ const s = StyleSheet.create({
     width: '100%',
     maxWidth: 480,
   },
-  pageHead: { paddingHorizontal: 2, paddingBottom: 20 },
-  pageTitle: { fontSize: 26, lineHeight: 33, fontWeight: '700' },
-  pageSubtitle: { fontSize: 14.5, lineHeight: 21, marginTop: 6 },
-
-  pairHeroCard: {
-    borderRadius: 22,
-    borderWidth: StyleSheet.hairlineWidth,
-    padding: 18,
-    gap: 14,
-    marginBottom: 14,
-  },
-  pairHeroTop: { flexDirection: 'row', alignItems: 'center', gap: 14 },
-  qrBadge: {
-    width: 50,
-    height: 50,
-    borderRadius: 15,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  cardTitle: { fontSize: 17, fontWeight: '700' },
-  cardSub: { fontSize: 13, lineHeight: 18, marginTop: 2 },
+  pageHead: { paddingHorizontal: 2, paddingBottom: 16 },
+  pageTitle: { fontSize: 26, lineHeight: 32, fontWeight: '700' },
+  pageSubtitle: { fontSize: 14, lineHeight: 20, marginTop: 5 },
 
   groupWrap: {
     borderRadius: 20,
@@ -1388,27 +1349,33 @@ const s = StyleSheet.create({
   rowSub: { fontSize: 12.5, lineHeight: 17, marginTop: 2 },
 
   myCodeCard: {
-    marginTop: 14,
-    padding: 18,
+    marginTop: 10,
+    padding: 16,
     borderRadius: 18,
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
   },
   myCodeDigits: {
-    fontSize: 30,
+    fontSize: 32,
     fontWeight: '800',
     letterSpacing: 4,
     fontVariant: ['tabular-nums'],
   },
-  myCodeMeta: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  myCodeMeta: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   myCodeMetaText: { fontSize: 12.5, fontVariant: ['tabular-nums'] },
   inlineLink: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 4 },
-  inlineLinkText: { fontSize: 13, fontWeight: '600' },
+  inlineLinkText: { fontSize: 12.5, fontWeight: '600' },
 
   codePanel: {
     borderRadius: 20,
     padding: 18,
-    gap: 14,
+    gap: 12,
+  },
+  codeFootnote: {
+    fontSize: 12,
+    lineHeight: 17,
+    paddingTop: 7,
+    paddingHorizontal: 6,
   },
   otpGrid: {
     flexDirection: 'row',

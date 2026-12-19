@@ -157,6 +157,7 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
           nearbyCountdown={flow.nearbyCountdown}
           nearbyPeers={flow.nearbyPeers}
           nearbyStatus={flow.nearbyStatus}
+          selectedPeerLabel={flow.selectedPeerLabel}
           cancelledPeerName={flow.cancelledPeerName}
           ticket={flow.ticket}
           exportingTicket={flow.exportingTicket}
@@ -177,6 +178,7 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
           onCancelCode={() => void flow.cancelCode()}
           onCopyCode={() => void flow.copyPairingCode()}
           onExportTicket={() => void flow.exportOfflineTicket()}
+          onClearTicket={flow.clearTicket}
           onCopyTicket={() => void flow.copyOfflineTicket()}
           onApprove={(scope) => void flow.approveVerifyDevice(scope)}
           onReject={() => void flow.rejectVerifyDevice()}

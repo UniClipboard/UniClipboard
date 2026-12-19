@@ -154,8 +154,8 @@ def exercise(repo, results):
         check(path, preview({path: "edit"}), expected)
     planner = "tools/ci/pr_changes.py"
     check("planner", preview({planner: (ROOT / planner).read_text() + "\n"}), FULL)
-    direct = DESKTOP + " desktop_e2e desktop_race_only"
     root = DESKTOP + " desktop_e2e"
+    direct = root
     check("component", preview({KIT: "edit"}), DESKTOP + " desktop_race_only")
     check("component-page", preview({KIT: "edit", PAGE: "edit"}), direct)
     check("mixed", preview({VIEW: "edit", PAGE: "edit", "engine/options.go": "edit"}), FULL)

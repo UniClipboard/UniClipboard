@@ -235,9 +235,11 @@ records a warning if `footprint -j` stalls. On tool failure, the snapshot
 labels totals from `proc_pid_rusage` and leaves region categories absent.
 The time series and budget checks use the same kernel samples in either case.
 
-The `Bench memory (macOS ARM64)` job selects this scenario for PRs that
-select production headless E2E or touch the launcher, benchmark tools or Lua examples.
-It also runs for affected merge groups. GitHub uploads the
+The `Bench memory (macOS ARM64)` job selects this scenario for changes to
+production headless inputs, including the local DERP server, as well as
+the benchmark launcher, benchmark tools, source capture and Lua examples.
+The CLI mirror fixtures and Text Tools plugin alone do not select it.
+The job also runs on affected merge groups. GitHub uploads the
 `unicd-memory-gate` artifact even on failure. The root, `paired/` and
 `reconnect/` reports have their own checksum manifests. The `unified/run-*/` directory contains the full benchmark and source hashes.
 The service scenario runs without the Desktop UI.
@@ -280,9 +282,12 @@ When a probe reports a new paint, the interval since the previous probe is
 treated as active because the probe retains the latest completed paint.
 The receipt records the peak during startup and the peak during later paints.
 The launch, role, window, build, and runtime diagnostics appear in the JSON receipt.
-The check runs in PR checks for Desktop and benchmark changes, including on
-merge-group candidates. CI uploads the receipt and runtime samples on failure
-as well as success.
+PR checks select this workload for Desktop runtime and harness inputs,
+benchmark tools, the benchmark launcher and source capture, including on
+merge-group candidates. A change confined to the Loopback plugin selects
+Desktop smoke without selecting this workload. Either memory selection
+also schedules the Helper check. CI uploads the receipt and runtime samples
+on failure as well as success.
 
 ## 不变量
 

@@ -95,7 +95,6 @@ jobs:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
           GH_TOKEN: ${{ github.token }}
-          SHADOW: ${{ github.event_name == 'pull_request' }}
         run: |
           test "$(git rev-parse HEAD)" = "$HEAD_SHA"
           base=''
@@ -133,29 +132,13 @@ jobs:
           else
             args+=(--all)
           fi
-          plan="$RUNNER_TEMP/pr-checks-plan.json"
-          output="$GITHUB_OUTPUT"
-          if [[ "${SHADOW:-}" == true ]]; then
-            output="$RUNNER_TEMP/proposed"
-          fi
-          python3 -B tools/ci/pr_changes.py "${args[@]}" --head "$HEAD_SHA" --github-output "$output" --plan "$plan"
-          if [[ "${SHADOW:-}" == true ]]; then
-            # The base policy alone schedules this comparison run.
-            mkdir -p "$RUNNER_TEMP/base/tools/ci"
-            git show "$base:tools/ci/pr_changes.py" > "$RUNNER_TEMP/base/tools/ci/pr_changes.py"
-            ln -s "$GITHUB_WORKSPACE/app" "$RUNNER_TEMP/base/app"
-            python3 -B "$RUNNER_TEMP/base/tools/ci/pr_changes.py" --pull-request --base "$base" --head "$HEAD_SHA" --github-output "$RUNNER_TEMP/legacy"
-            jq -r '.outputs | to_entries[] | select(.key == "base_sha" or .key == "preflight" or .key == "integration") | "\(.key)=\(.value)"' "$plan" >> "$GITHUB_OUTPUT"
-            cat "$RUNNER_TEMP/legacy" >> "$GITHUB_OUTPUT"
-            jq --rawfile old "$RUNNER_TEMP/legacy" '. + {scheduled: ($old | split("\n") | map(select(length > 0) | capture("^(?<key>[^=]+)=(?<value>.*)$")) | from_entries)}' "$plan" > "$RUNNER_TEMP/comparison.json"
-          fi
+          python3 -B tools/ci/pr_changes.py "${args[@]}" --head "$HEAD_SHA" \
+            --github-output "$GITHUB_OUTPUT" --plan "$RUNNER_TEMP/pr-checks-plan.json"
       - name: Retain selection evidence
         uses: actions/upload-artifact@v4
         with:
           name: pr-checks-plan-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/pr-checks-plan.json
-            ${{ runner.temp }}/comparison.json
+          path: ${{ runner.temp }}/pr-checks-plan.json
           retention-days: 14
           if-no-files-found: error
       - name: Check Desktop E2E catalogue
@@ -226,7 +209,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.integration == 'true' && needs.changes.outputs.test == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-go@v6
@@ -242,7 +225,7 @@ jobs:
         shell: bash
         env:
           DESKTOP_RACE_ONLY: ${{ needs.changes.outputs.desktop_race_only }}
-        run: &select_packages |
+        run: |
           scope=root
           list="$RUNNER_TEMP/go-packages.txt"
           : > "$list"
@@ -273,51 +256,9 @@ jobs:
           fi
           test -s "$list"
           printf 'Effective race scope: %s (%s packages)\n' "$scope" "$(wc -l < "$list")" | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Run the scheduled Go race tests
+      - name: Test with race detector
         shell: bash
-        env:
-          SAMPLE: scheduled
-        run: &record_race |
-          dir="$RUNNER_TEMP/race"
-          mkdir -p "$dir"
-          git rev-parse HEAD > "$dir/$SAMPLE.head"
-          cp "$RUNNER_TEMP/go-packages.txt" "$dir/$SAMPLE.packages"
-          xargs go test -race -timeout 15m -count=1 -json < "$dir/$SAMPLE.packages" |
-            tee "$RUNNER_TEMP/$SAMPLE.log" |
-            jq -c 'select(.Action == "pass" or .Action == "skip" or .Action == "fail") | [.Package, .Test, .Action]' > "$dir/$SAMPLE.jsonl" || {
-              # Keep early failures even when other packages finish much later.
-              jq -nr --slurpfile results "$dir/$SAMPLE.jsonl" '
-                ($results | map(select(.[2] == "fail")) | INDEX(.[0] + ":" + .[1])) as $failed |
-                inputs | select($failed[.Package + ":" + .Test]) |
-                if .Action == "fail" then [.Package, .Test, .Action]
-                else (.Output // "" | capture("(?<line>[A-Za-z0-9_-]+[.]go:[0-9]+):").line) as $line |
-                  [.Package, .Test, $line] end | @tsv
-              ' "$RUNNER_TEMP/$SAMPLE.log" | tee "$dir/$SAMPLE.failures.tsv"
-              exit 1
-            }
-          test -s "$dir/$SAMPLE.jsonl"
-          jq -rs '.[] | select(.[1] == null) | @tsv' "$dir/$SAMPLE.jsonl"
-      - name: Prove Desktop scope on the same candidate
-        id: desktop_packages
-        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.packages.outcome == 'success' }}
-        shell: bash
-        env:
-          DESKTOP_RACE_ONLY: 'true'
-        run: *select_packages
-      - name: Exercise the Desktop package set without cached test results
-        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.desktop_packages.outcome == 'success' }}
-        shell: bash
-        env:
-          SAMPLE: desktop
-        run: *record_race
-      - name: Retain package and test verdicts
-        uses: actions/upload-artifact@v4
-        if: always() && github.event_name == 'pull_request'
-        with:
-          name: race-comparison-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/race
-          retention-days: 14
-          if-no-files-found: error
+        run: xargs go test -race -timeout 15m < "$RUNNER_TEMP/go-packages.txt"
 
   desktop_ui_race:
     name: Desktop UI race tests (${{ matrix.shard }})

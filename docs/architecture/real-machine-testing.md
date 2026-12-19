@@ -8,6 +8,8 @@ paths:
   - e2e/ios-sync-latency
   - e2e/mobile-to-desktop/derp
   - e2e/twohost/README.md
+  - e2e/twohost/compare.py
+  - e2e/twohost/run.py
   - Makefile
   - tools/docscheck
 ---
@@ -131,3 +133,13 @@ The documentation checker excludes generated `.cache` trees, as it excludes othe
 ## Gaps
 
 Native system clipboard access, additional mobile scenarios and physical iOS devices remain outside the iOS simulator catalog. Concurrent senders, additional pairing graphs, physical macOS AppKit `NSWorkspaceDidWakeNotification` delivery and physical Wi-Fi switching remain outside the CLI catalog (the optional `wake-refresh` scenario with `transport = "parallels"` exercises real-Tailcat connection refresh, `POST /v1/network/changed` half-open detection, and VM freeze/resume recovery). Abrupt power loss and bounded idle crash detection are not part of cooperative service-stop acceptance. Controller operating systems require separate native acceptance even when their target workers have been verified. Actual CLI platform coverage and retained failures are recorded in the [acceptance receipt](../exec/real-machine-harness.md).
+
+
+## Two-host transfer comparison
+
+The [comparison workload](../../e2e/real/lab.twohost.example.toml) uses
+the existing pairwise scheduler. Each original macOS or Windows role
+sends twelve payloads in each of three rounds. The [offline comparison](../../e2e/twohost/compare.py)
+checks matching product binaries, successful exports, fresh history items
+and timing intervals. Workers report cleanup separately. Keep Twohost
+for its independent lifecycle, representation and historical replay checks.

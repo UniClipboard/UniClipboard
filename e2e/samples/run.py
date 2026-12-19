@@ -9,7 +9,7 @@ from scenarios import LABS, LOCAL
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("sample", choices=[*LOCAL, *LABS])
     parser.add_argument("--lab-ready", action="store_true", help="confirm authorized reserved disposable lab")
     args = parser.parse_args()

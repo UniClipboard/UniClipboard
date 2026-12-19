@@ -109,7 +109,9 @@ def execute(suite, selected, run, *, requires_lab=False, lab_ready=False, keys=(
     tmp = None
     try:
         revision = invoke("git", "rev-parse", "HEAD").strip()
-        result.update(revision=revision, dirty=bool(invoke("git", "status", "--porcelain")))
+        result.update(revision=revision, dirty=bool(invoke("git", "status", "--porcelain")),
+                      entry_sha256=hashlib.sha256((ROOT / "e2e/run.py").read_bytes()).hexdigest(),
+                      scenarios_sha256=hashlib.sha256((ROOT / "e2e/scenarios.py").read_bytes()).hexdigest())
         missing = [key for key in keys if not os.environ.get(key)]
         if missing or (requires_lab and not lab_ready):
             result.update(status="NOT_RUN", missing=missing, lab_ready=lab_ready)

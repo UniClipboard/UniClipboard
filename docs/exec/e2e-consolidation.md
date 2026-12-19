@@ -886,3 +886,22 @@ The inventory above describes the original callers.
 | M7 · Discovery | REUSE CLI files, Desktop metadata, Expo groups, controller lists and the existing sample map for list, plan, doctor and run. | Read-only inventory found 52 CLI scripts, 109 Desktop cases and 20 sample selectors. Group counts include aliases and are not scenario totals. |
 | M8 · Sample callers | COMBINE the original launcher and the shared entry. Keep the original command as a caller for historical instructions. | Replay all twenty selectors with the same evidence checks. Keep unavailable prerequisites as NOT_RUN. |
 | M8 · Retirement | RETAIN workflows with missing comparisons. | No removal of Twohost, platform-specific drivers, mobile groups, supervised case 03, benchmark or native CI paths. |
+
+### Shared entry comparison
+
+These rows describe the first full shared-entry run on `eb7d78bcb`.
+Later attempts have their own revision-bound receipts. Setup and execution
+are included in the measured wall time. No per-stage performance claim
+follows from these timings.
+
+| Claim | Evidence | Remaining comparison |
+|---|---|---|
+| Isolated selection | All fourteen local sample names passed on a clean checkout. Each result confirmed scratch removal. | Native Desktop and devices require separate permission. |
+| Browser | Both directions passed with synthetic input and the M0 website sources. | Public network availability is external. |
+| Permission | Five restricted samples returned NOT_RUN. Sixteen selections with populated inputs stopped before test execution without permission. | Physical replay 03 is supervised separately. |
+| Timing | Twenty serial attempts took 387 seconds in total. | Setup and execution were not separately instrumented. |
+| Failure propagation | The offline Go process controls rejected no selected child, a required skip, exit 23 after success, failed cleanup and a stale report. | Retain both earlier pairing failures and the plugin cleanup failure. No failure was erased by a later pass. |
+| Desktop | A single snapshot ran audit-management and sidebar-collapse and matched their independent results. | Native CI and guest replay remain separate. |
+| Mobile execution | Three Python controllers use one Flow driver and one pairing implementation. Two of them share local DERP setup and process teardown. | Hardware parity and two fresh runs remain NOT_RUN. |
+| Twohost evidence | One synthetic matrix was accepted. Nine malformed variants were rejected. | This checks the comparison process only. No physical or timing parity is claimed. |
+| Benchmark | The local two-node quick workload completed. | Interactive Desktop measurements were not authorized. The edits change test orchestration only. |

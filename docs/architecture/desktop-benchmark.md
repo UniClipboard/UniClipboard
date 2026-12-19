@@ -25,6 +25,10 @@ paths:
 ---
 # Win/Mac 桌面资源 Benchmark
 
+The `service-lifecycle-bench` Make target requires a successful Go exit,
+a successful log write and the `TestServiceLifecycleResources` pass line.
+See the [runner controls](../exec/e2e-consolidation.md#make-pipelines).
+
 仓库在 `tools/bench/` 提供独立、可复跑的双平台（macOS 与 Windows）桌面资源基准测量与回归对比工具链（`unic-bench`）及 Parallels Windows 11 VM 编排脚本，用于量化后台常驻、前台空闲、前台交互、关闭回收、最小化留存与独立 Quick Panel 生命周期的内存、CPU/唤醒、句柄/FD/GDI/USER 与交互就绪时延基线。本工具链仅负责可信度量与归因，不包含任何生产性能优化代码。
 
 ## Unified benchmarks

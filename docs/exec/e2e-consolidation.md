@@ -17,8 +17,8 @@ DevLoop plan and handoff. Record one row per claim.
 4. Present the matrix for review. Wait for sample acceptance and an explicit
    migration decision. Keep all existing paths until equivalent coverage is proven.
 
-See the [M0 handoff](#m0-handoff) for the candidate matrix, failed controls
-and caller inventory.
+See the [M0 handoff](#m0-handoff) for the baseline and the
+[M1 handoff](#m1-handoff) for the runner checks.
 
 ## Ordered implementation
 
@@ -73,12 +73,12 @@ the timed interval. Check the additional M5 behaviors separately.
 
 ## M0 handoff
 
-**Open as of 2026-12-19.** The candidate is `0fe4f1bc0794553deccc226f60cabd14d6529def`
+**Accepted for the passing samples on 2026-12-19.** The candidate is `0fe4f1bc0794553deccc226f60cabd14d6529def`
 (tree `9626aaac4d48317d235369fefa691609a7f759b4`). **15 of 20** automated
 selectors passed across 21 successful attempts. Five are NOT_RUN.
-Physical case 03 is separate. The Make failure below remains open.
-Sample acceptance and permission to start M1
-are pending. Keep all original callers and selectors.
+Physical case 03 is separate. The maintainer approved entry to M1.
+Keep the five NOT_RUN selectors and case 03 open. The following results
+describe the original revision. Keep all original callers and selectors.
 
 ### Replay and evidence
 
@@ -237,3 +237,33 @@ and 41.208 s for the process case inside 56.854 s. The remaining time includes
 setup and cleanup. Other launchers do not consistently separate those phases.
 No passing attempt reported a cleanup error. Unobserved cleanup and missing
 lab runs remain open. These small samples do not estimate intermittency.
+
+## M1 handoff
+
+### Make pipelines
+
+**EXTEND** the seven original Make runners. Reproduce from the repository
+root with GNU Make, Bash, Git, ripgrep and shasum. Run
+`bash e2e/make-pipelines.sh`, then run `shasum -a 256 -c SHA256SUMS`
+from the directory it prints. The E1 control copies the Makefile into
+temporary directories and runs the recipes with synthetic Go commands.
+It uses the real log writer and injects exit 31 after a successful write.
+No lab, production payload or benchmark measurement is involved.
+
+| Original caller | Failure on `d85eac765` with prepared log directories | Candidate observation |
+|---|---|---|
+| `make sync-observability-e2e` | Make returned 0 after three pass lines and exit 23 | PASS · Make returned 2 |
+| `make sync-path-e2e` first pipeline | The second test invocation ran | PASS · Make returned 2 after one invocation |
+| `make sync-path-e2e` second pipeline | Make returned 0 | PASS · Make returned 2 after two invocations |
+| `make logs-export-e2e` | Make returned 0 | PASS · Make returned 2 |
+| `make service-lifecycle-e2e` | Make returned 0 | PASS · Make returned 2 |
+| `make service-lifecycle-bench BASELINE_SRC=.` | Make returned 0 | PASS · Make returned 2 |
+| `make web-interop-e2e UC_WEBSITE=.` inside the offline fixture | Make returned 0 | PASS · Make returned 2 and preserved the log |
+| Web in a clean directory | The log writer failed before checking the verdict | PASS · creates the log directory and accepts both directions |
+| `make transfer-e2e` | Make returned 0 | PASS · Make returned 2 |
+
+All seven positive controls returned 0. Each target rejected empty output,
+a skipped required test after a previous successful run and a failing log
+writer. Both the terminal and the log retained the partial-success marker.
+Passive paths, Web and CLI transfer now check their selected children as
+well as the parent. Preserve the original suite receipts for endpoint claims.

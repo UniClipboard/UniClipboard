@@ -1,5 +1,6 @@
 ---
 paths:
+  - e2e/make-pipelines.sh
   - e2e/samples
   - .agents/skills/unic-e2e
   - docs/guidelines/e2e-development.md
@@ -25,6 +26,12 @@ the smallest self-contained suite. The owning runner retains build, operation,
 timeout and teardown control. The launcher checks selection or native receipts
 and emits a per-attempt summary. The [catalog](../../e2e/CASES.md) remains the
 discovery entry for the full corpus.
+
+The [Make runners](../../Makefile) that stream Go test output through
+`tee` require successful test and log-writer exits before checking the
+selected pass lines. The [offline control](../../e2e/make-pipelines.sh)
+exercises those process boundaries. The native suite still owns each
+product assertion.
 
 For example, the [CLI scenario](../../e2e/cli/testdata/content-formats.txtar)
 uses alpha and beta. The [CLI runner and commands](../../e2e/cli/e2e_test.go)

@@ -32,7 +32,7 @@ export type SpaceDeviceTarget = {
 export type MainTabParamList = {
   Clipboard: undefined;
   Devices: SpaceDeviceTarget | undefined;
-  Preferences: undefined;
+  Preferences: { section?: SettingsSubSection } | undefined;
 };
 
 export type RootStackParamList = {

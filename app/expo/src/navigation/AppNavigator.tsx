@@ -1,14 +1,16 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import {
   NavigationContainer,
   DefaultTheme,
   DarkTheme,
   useNavigationContainerRef,
+  type InitialState,
 } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { ActivityIndicator, Platform, Text, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import { M3IconButton } from "@/components/android/M3IconButton";
+import { getDemoInitialNavigation } from "@/engine/demoRuntimeLoader";
 import { unicEngineNative } from "@/engine/nativeModule";
 import { useEngineStore } from "@/engine/store";
 import { useTheme } from "@/hooks/useTheme";
@@ -40,6 +42,38 @@ export function AppNavigator() {
   const completeSetupAndEnterMain = useEngineStore((s) => s.completeSetupAndEnterMain);
   const splashHiddenRef = useRef(false);
   const navigationRef = useNavigationContainerRef<RootStackParamList>();
+  const isAndroid = Platform.OS === "android";
+  const demoNav = useMemo(() => getDemoInitialNavigation(), []);
+  const demoNavAppliedRef = useRef(false);
+
+  const initialNavigationState = useMemo<InitialState | undefined>(() => {
+    if (!isAndroid || !demoNav) return undefined;
+    const tabRoutes = [{ name: "Clipboard" }, { name: "Devices" }, { name: "Preferences" }];
+    const tabIndex = Math.max(
+      0,
+      tabRoutes.findIndex((route) => route.name === demoNav.tab),
+    );
+    const mainRoute = {
+      name: "Main",
+      state: {
+        index: tabIndex,
+        routes: tabRoutes,
+      },
+    };
+    if (demoNav.settingsSection) {
+      return {
+        index: 1,
+        routes: [
+          mainRoute,
+          { name: "SettingsSub", params: { section: demoNav.settingsSection } },
+        ],
+      };
+    }
+    return {
+      index: 0,
+      routes: [mainRoute],
+    };
+  }, [demoNav, isAndroid]);
 
   const syncSmoothnessScreen = useCallback(() => {
     const route = navigationRef.getCurrentRoute();
@@ -51,6 +85,25 @@ export function AppNavigator() {
         : route.name;
     unicEngineNative.setSmoothnessScreen(screenName);
   }, [navigationRef]);
+
+  const handleNavigationReady = useCallback(() => {
+    syncSmoothnessScreen();
+    if (isAndroid || !demoNav || demoNavAppliedRef.current) return;
+    demoNavAppliedRef.current = true;
+    const navigateToTarget = () => {
+      if (!navigationRef.isReady()) return;
+      if (demoNav.tab === "Preferences") {
+        navigationRef.navigate("Main", {
+          screen: "Preferences",
+          params: demoNav.settingsSection ? { section: demoNav.settingsSection } : undefined,
+        });
+      } else if (demoNav.tab === "Devices") {
+        navigationRef.navigate("Main", { screen: "Devices" });
+      }
+    };
+    // Defer one tick so iOS UITabBarController confirms initial provenance before programmatic switch.
+    setTimeout(navigateToTarget, 150);
+  }, [demoNav, isAndroid, navigationRef, syncSmoothnessScreen]);
 
   useEffect(() => {
     void bootstrap();
@@ -114,13 +167,12 @@ export function AppNavigator() {
         ? t(`settings:ios.extensions.${section}`)
         : t(`settings:category.${section}`, { defaultValue: section });
 
-  const isAndroid = Platform.OS === "android";
-
   const navigator = (
     <>
       <NavigationContainer
         ref={navigationRef}
-        onReady={syncSmoothnessScreen}
+        initialState={initialNavigationState}
+        onReady={handleNavigationReady}
         onStateChange={syncSmoothnessScreen}
         theme={{
           ...base,

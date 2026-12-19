@@ -17,6 +17,8 @@
     "type-check": "tsc --noEmit",
     "designspec": "node scripts/designspec/run.mjs",
     "build:engine": "../../bindings/scripts/build-mobile.sh",
+    "scenes:list": "node scripts/capture-demo-scenes.mjs --list-scenes",
+    "scenes:capture": "node scripts/capture-demo-scenes.mjs",
     "verify": "node scripts/verify-shell.mjs",
     "postinstall": "node scripts/patch-apple-targets.cjs && node scripts/patch-react-native-screens-search-tab.cjs && node scripts/patch-react-native-screens-tab-bar-animation.cjs",
     "doctor": "npx react-doctor@latest"

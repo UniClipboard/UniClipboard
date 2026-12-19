@@ -244,7 +244,9 @@ lab runs remain open. These small samples do not estimate intermittency.
 The Make failure-propagation repair passed independent offline replay.
 Both sync targets and the original directory race passed after repair.
 See the [candidate replay](#m1-candidate-replay) for the separate pairing
-failure. Native mobile teardown and formal verification remain outstanding.
+failure. The [CLI process replay](#m1-process-replay) covers child exit
+and manifest failures. Native mobile teardown and formal verification
+remain outstanding.
 No caller has switched and no path has been retired.
 
 ### Make pipelines
@@ -638,3 +640,89 @@ go test -race -count=1 -v ./e2e/cli -run '^TestCLI$/^cleanup-'`
 using an absolute private output path. Inspect `script-*/manifest.json`
 there. Only `cleanup-ok` may report success. Keep this private
 artifact check separate from the frozen runner's receipt.
+
+### M1 process replay
+
+These controls exercise the isolated E1 runner. A PASS for a negative
+control means the selected child failed as required. The temporary
+directory cleanup field was PASS for both control batches. The baseline
+and candidate controls used different hosts. Compare verdicts only.
+
+| Claim | Revision | Observation |
+|---|---|---|
+| Unmodified source metadata | `f3f942718` | PASS in 48.81 s, 74.614 s including setup and cleanup. Both executable digests matched the original failed batch. |
+| Pairing prefix with normal exit timing | `f3f942718` | All eight isolated prefixes completed in 30.12–32.92 s each. All 96 observed commands returned successfully. |
+| Pairing prefix with no race detector exit delay | `f3f942718` | All 16 isolated prefixes completed in 12.31–14.18 s each. All 249 observed commands returned successfully. This diagnostic changes process timing. |
+| Original metadata pairing | `f14f5ffa1` | FAIL remains open. No new run reproduced the original exit 1. Elapsed time alone cannot identify the failed operation. |
+| Normal CLI cleanup | `c8b6fb065` | PASS in 13.83 s. |
+| Delayed daemon waiter | `c8b6fb065` | PASS. The child failed in 18.85 s and named the daemon and five-second budget. |
+| Delayed background waiter | `c8b6fb065` | PASS. The child failed in 18.86 s and named the background command and five-second budget. |
+| Combined failure | `c8b6fb065` | PASS. The child failed in 18.85 s. The receipt retained both the line 3 file assertion and the daemon timeout. |
+| Control batch | `c8b6fb065` | PASS. The runner exited 1 in 41.872 s. Exactly one child passed and three failed. Four checksums matched. |
+| CLI package race check | `c8b6fb065` | PASS with `TMPDIR=/private/tmp go test -race -count=1 ./e2e/cli` without test opt-in. |
+| Default directory batch | `c8b6fb065` | PASS. 20 of 20 in 285.585 s including setup. Script selection and both executable digests matched the failed batch on `f14f5ffa1`. All 15 checksum entries, frozen source and private cleanup passed. |
+| Bidirectional approval and text | `c8b6fb065` | PASS in 45.94 s, including no delivery before approval. |
+| Source metadata | `c8b6fb065` | PASS in 44.87 s. |
+| Directory receive race | `c8b6fb065` | PASS in 38.65 s. |
+| Directory source recovery | `c8b6fb065` | PASS in 38.33 s. |
+| Directory history cancellation | `c8b6fb065` | PASS in 41.86 s. |
+| Independent control batch | `c8b6fb065` | PASS for exit propagation in 32.841 s. The file assertion and the delayed daemon confirmation both appeared. |
+| Independent daemon timeout alone | `c8b6fb065` | PASS. The isolated runner returned 1 in 28.912 s. |
+| Independent command timeout alone | `c8b6fb065` | PASS. The isolated runner returned 1 in 25.255 s. |
+| Independent second instance refusal | `c8b6fb065` | PASS in 34.07 s. The original daemon remained usable. |
+| Independent directory cancellation | `c8b6fb065` | PASS in 41.41 s. |
+| Independent resource release | `c8b6fb065` | PASS for all four runs. The sampled child processes exited. Temporary directories and per-script roots were removed. All 17 receipt checksums matched. |
+| Native daemon timeout manifest | `c8b6fb065` | FAIL. The manifest reported success for a failing script. |
+| Native command timeout manifest | `c8b6fb065` | FAIL. The manifest also missed the background timeout. The exporter ran before the test failure was recorded. |
+| First transfer reservation | `d51e64121` | NOT_RUN. The host was occupied by verification. No Make recipe started. |
+| CLI package race check | `ce5ceb04a` | PASS. The same package command completed after moving export into deferred cleanup. |
+| Normal native manifest | `ce5ceb04a` | PASS. The script passed in 2.45 s and the manifest reported true. |
+| Delayed daemon manifest | `ce5ceb04a` | PASS. The script failed in 7.47 s and the manifest reported false. |
+| Delayed background manifest | `ce5ceb04a` | PASS. The script failed in 7.50 s and the manifest reported false. |
+| Combined failure manifest | `ce5ceb04a` | PASS. The script failed in 7.48 s. Both errors survived and the manifest reported false. |
+| Successful Make controls | `ce5ceb04a` | PASS. All seven original targets returned 0. |
+| Empty Make selections | `ce5ceb04a` | PASS. All seven Make invocations returned 2. |
+| Required child skips | `ce5ceb04a` | PASS. All 18 Make invocations returned 2 despite prior successful output. |
+| Partial-success child exit | `ce5ceb04a` | PASS. All eight child exits of 23 produced Make exit 2. |
+| Failed log writer | `ce5ceb04a` | PASS. All eight exits of 31 produced Make exit 2. All 51 control checksum entries verified. |
+| Independent cleanup batch | `ce5ceb04a` | PASS. In 30.138 s only the normal control passed. The runner returned 1. |
+| Independent daemon timeout | `ce5ceb04a` | PASS. This script alone failed the child, parent and package. The runner returned 1 in 29.274 s. |
+| Independent background timeout | `ce5ceb04a` | PASS. This script alone failed the child, parent and package. The runner returned 1 in 25.553 s. |
+| Independent fault receipts | `ce5ceb04a` | PASS. All three runs verified frozen inputs and private cleanup. All 12 checksum entries matched. |
+| Independent native manifests | `ce5ceb04a` | PASS. All four Go outcomes agreed with the manifests. Source revision, executable hashes and manifest checksums matched. |
+| Independent transfer code | `ce5ceb04a` | PASS through `make transfer-e2e` in 14.32 s. |
+| Independent send to device | `ce5ceb04a` | PASS in 17.39 s. |
+| Independent temporary transfer | `ce5ceb04a` | PASS in 22.78 s. |
+| Transfer cleanup | `ce5ceb04a` | PASS. Make returned 0. No observed test process, script root or temporary binary directory remained. |
+| Default directory batch after export change | `ce5ceb04a` | PASS. 20 of 20 in 297.517 s including setup and cleanup. Both executable digests and the script selection matched the original failed batch. The source remained frozen. Private cleanup and 15 checksum entries passed. |
+| Bidirectional approval and text | `ce5ceb04a` | PASS in 45.57 s. |
+| Source metadata | `ce5ceb04a` | PASS in 46.45 s. The earlier pairing failure remains open. |
+| Directory receive race | `ce5ceb04a` | PASS in 37.17 s. |
+| Directory source recovery | `ce5ceb04a` | PASS in 38.65 s. |
+| Directory history cancellation | `ce5ceb04a` | PASS in 42.52 s. |
+| Independent catalog replay | `b4cfa2a27` | PASS. The [receive race command](../../e2e/CASES.md) selected only `TestCLI/directory-receive-race`. It passed in 37.30 s, 51.078 s including setup and cleanup. Frozen source, private cleanup and four checksum entries passed. |
+
+For the pairing investigation, use a disposable checkout of `f3f942718`
+and the [metadata script](../../e2e/cli/testdata/directory-source-metadata.txtar).
+First run the original selector. For the two diagnostic batches, make
+16 copies named `probe-pair-01.txtar` through `probe-pair-16.txtar`.
+Keep lines 1–17 and the file section starting at `-- content.txt --`.
+In `pairOutput` collect only fixture name, step, elapsed milliseconds and
+success of `n.unic`. Use the directory runner with
+`--run '^TestCLI$/^probe-pair-0[1-8]$'` and then with
+`GORACE=atexit_sleep_ms=0` and `--run '^TestCLI$/^probe-pair-'` in new
+directories. Keep all four parallel slots and all original test deadlines.
+These probes end after approval and online checks. Only the complete
+script covers source metadata. Retain the original failure independently.
+
+The [suite catalog](../../e2e/CASES.md) now lists the existing receive
+race and export selectors separately. No production behavior or caller
+changed. No controller or repeated operation was removed. The benchmark
+catalog selected no workload for the four changed test and documentation
+files. The timings above describe test execution only.
+
+The original evidence and the previous repair archive still matched all
+1,066 and 1,068 checksum entries respectively. The five restricted samples,
+opt-in LAN delivery and supervised case 03 remain NOT_RUN. PR #3356 still
+has no confirmed issue binding. The independent E1 replay cannot record
+formal Gate 3. Keep M1 open and defer M2.

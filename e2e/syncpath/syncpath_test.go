@@ -3,8 +3,10 @@
 package syncpath
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
+	"debug/buildinfo"
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
@@ -105,6 +107,9 @@ func runPath(t *testing.T, bin, mode, cloudVersion string) {
 						continue
 					}
 					for _, p := range m.GetSum().GetDataPoints() {
+						if p.GetAsInt() <= 0 && p.GetAsDouble() <= 0 {
+							continue
+						}
 						attrs := map[string]string{}
 						for _, kv := range p.Attributes {
 							attrs[kv.Key] = kv.Value.GetStringValue()
@@ -266,27 +271,31 @@ func runPath(t *testing.T, bin, mode, cloudVersion string) {
 		}
 		return
 	}
-	// Keep business traffic active until the normal 60-second export. Sampling
-	// observes existing traffic; no Ping/DiscoPing or timer-triggered transfer.
+	// Both peers now expose passive status. Exercise one full 10 s sampling
+	// interval with real traffic, then leave the session idle. A last write
+	// older than 30 s must reduce to unknown before the normal 60 s export.
+	active := time.Now()
 	for n := 0; ; n++ {
 		submit(n)
-		mu.Lock()
-		known, unknown := false, false
-		for _, p := range paths {
-			known = known || p["path"] == mode
-			unknown = unknown || p["path"] == "unknown"
-		}
-		mu.Unlock()
-		// The two services export independently, so the first batch may
-		// contain only the incoming peer's known path.
-		if known && unknown {
+		if time.Since(active) >= 12*time.Second {
 			break
-		}
-		if ctx.Err() != nil {
-			t.Fatalf("path samples missing: known=%t unknown=%t", known, unknown)
 		}
 		time.Sleep(2 * time.Second)
 	}
+	// The exporters run independently. Wait for both active directions and
+	// the outgoing unknown series without sending traffic or probing peers.
+	until(t, ctx, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		incoming, outgoing, unknown := false, false, false
+		for _, p := range paths {
+			incoming = incoming || p["direction"] == "incoming" && p["path"] == mode
+			outgoing = outgoing || p["direction"] == "outgoing" && p["path"] == mode
+			unknown = unknown || p["direction"] == "outgoing" && p["path"] == "unknown"
+		}
+		return incoming && outgoing && unknown
+	})
+	submit(999)
 	// For direct mode, removing the only relay independently proves a later
 	// delivered payload can use the remaining direct UDP path.
 	independent := "direct UDP disabled through maintained magicsock knob"
@@ -310,9 +319,6 @@ func runPath(t *testing.T, bin, mode, cloudVersion string) {
 			t.Error("direct reported with direct UDP disabled")
 		}
 	}
-	if known == 0 || unknown == 0 {
-		t.Error("expected incoming known and unsupported outgoing unknown coverage")
-	}
 	dest := os.Getenv("UNIC_SYNC_PATH_ARTIFACTS")
 	if dest == "" {
 		t.Fatal("UNIC_SYNC_PATH_ARTIFACTS is required")
@@ -326,10 +332,25 @@ func runPath(t *testing.T, bin, mode, cloudVersion string) {
 	binary, err := os.ReadFile(filepath.Join(bin, "unicd"))
 	must(t, err)
 	hash := sha256.Sum256(binary)
+	info, err := buildinfo.Read(bytes.NewReader(binary))
+	must(t, err)
+	versions := map[string]string{}
+	for _, dep := range info.Deps {
+		if dep.Path == "github.com/tailscale/tailcat" || dep.Path == "tailscale.com" {
+			name := dep.Path
+			if dep.Replace != nil {
+				dep = dep.Replace
+			}
+			versions[name] = dep.Path + "@" + dep.Version
+		}
+	}
+	if len(versions) != 2 {
+		t.Fatal("missing transport dependency in service build information")
+	}
 	head, _ := exec.Command("git", "rev-parse", "HEAD").Output()
-	write("manifest.json", map[string]any{"source_head": strings.TrimSpace(string(head)), "source_files_sha256": source, "binary_sha256": hex.EncodeToString(hash[:]), "build_tags": []string{"ts_omit_captiveportal", "ts_omit_portmapper"}, "race": true, "tailcat": "v0.7.0", "tailscale": "a2263542f260", "native_clipboard": "NOT_RUN", "hosted": "NOT_RUN"})
+	write("manifest.json", map[string]any{"source_head": strings.TrimSpace(string(head)), "source_files_sha256": source, "binary_sha256": hex.EncodeToString(hash[:]), "build_tags": []string{"ts_omit_captiveportal", "ts_omit_portmapper"}, "race": true, "tailcat": versions["github.com/tailscale/tailcat"], "tailscale": versions["tailscale.com"], "native_clipboard": "NOT_RUN", "hosted": "NOT_RUN"})
 	write("scenarios.json", map[string]any{"mode": mode, "failed": t.Failed(), "known_series_observations": known, "unknown_series_observations": unknown, "independent_control": independent, "duration_seconds": time.Since(start).Seconds()})
-	write("network-conditions.json", map[string]any{"derp": "local maintained derpserver with synthetic keys", "stun": "local maintained stuntest", "observer_active_probes": 0, "force_derp": mode == "derp", "direct_control": independent, "client_status": "unsupported; unknown"})
+	write("network-conditions.json", map[string]any{"derp": "local maintained derpserver with synthetic keys", "stun": "local maintained stuntest", "observer_active_probes": 0, "force_derp": mode == "derp", "direct_control": independent, "client_status": "passive active and idle observations"})
 	var output strings.Builder
 	for _, line := range decoded {
 		for _, secret := range []string{root, "private-path-fixture", string(ticket)} {

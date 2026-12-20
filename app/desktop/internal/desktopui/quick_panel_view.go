@@ -1860,6 +1860,9 @@ func (p *quickPanelState) renderPanelPreview(k desktopkit.Kit, a qpPalette) {
 
 func (p *quickPanelState) pasteTargetLabel() string {
 	if p.live.system != nil && p.live.system.CanPaste {
+		if p.live.system.TargetName == "" {
+			return p.tr("粘贴到原应用")
+		}
 		return p.tr("粘贴到 ") + p.live.system.TargetName
 	}
 	return p.tr("复制到剪贴板")

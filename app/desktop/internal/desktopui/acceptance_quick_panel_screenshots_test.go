@@ -16,6 +16,8 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
+	"github.com/uniclipboard/unic/app/desktop/internal/stackhelper"
+	"github.com/uniclipboard/unic/app/desktop/internal/stackui"
 )
 
 // Failure cases: accidentally starting App.Run; exporting the old desktop
@@ -52,7 +54,7 @@ func scenarioQuickPanelScreenshots(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sources = append(sources, "../../../../go.mod", "../../../../go.sum")
+	sources = append(sources, "../stackui/view.go", "../quickpanel/native_windows.go", "../../../../go.mod", "../../../../go.sum")
 	for _, source := range sources {
 		content, err := os.ReadFile(source)
 		if err != nil {
@@ -61,6 +63,7 @@ func scenarioQuickPanelScreenshots(t *testing.T) {
 		hash := sha256.Sum256(content)
 		receipt.SourceSHA256[filepath.ToSlash(source)] = hex.EncodeToString(hash[:])
 	}
+	t.Run("localized-hints", func(t *testing.T) { checkFloatingHints(t, dir) })
 	const scale = 2
 	for _, theme := range []string{"light", "dark"} {
 		for _, scenario := range []string{"history", "actions", "images"} {
@@ -152,5 +155,41 @@ func scenarioQuickPanelScreenshots(t *testing.T) {
 	}
 	if err := os.WriteFile(filepath.Join(dir, "screenshots.json"), append(data, '\n'), 0644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Failure cases include untranslated fallback text, a stale language after
+// switching, a translated application name and a paste hint without a target.
+func checkFloatingHints(t *testing.T, dir string) {
+	p := newFixtureQuick(t, "dark", "history")
+	target := p.live.system
+	snap := stackhelper.Snapshot{Active: true, Mode: stackhelper.ModeEmptyCollect, Capacity: 50, ShortcutsActive: true}
+	w, h := stackui.WindowSize(stackui.DisplayCursorStack, snap)
+	for _, lang := range []string{"en", "zh-CN", "de", "ru", "pt-BR", "ja"} {
+		p.live.d.live.config.Config.Desktop.Language = lang
+		options := ui.TesterOptions{Dark: true}
+		panel := ui.NewTesterWith(p.panel, 380, 366, options)
+		stack := ui.NewTesterWith(func() {
+			stackui.Render(stackui.DisplayCursorStack, snap, stackui.CatFrame{Mood: stackui.CatIdle, TailUp: true}, lang, stackui.Callbacks{})
+		}, float32(w), float32(h), options)
+		for name, tt := range map[string]*ui.Tester{"panel": panel, "stack": stack} {
+			tt.SetScale(2)
+			tt.Frame()
+			savePNGFile(t, filepath.Join(dir, name+"-"+lang+".png"), tt.Image())
+		}
+		if !panel.HasText(p.tr("粘贴到原应用")) {
+			t.Errorf("%s: wrong fallback label %q", lang, p.pasteTargetLabel())
+		}
+		if !stack.HasText("Esc " + p.tr("退出")) {
+			t.Errorf("%s: missing localized exit hint", lang)
+		}
+	}
+	target.TargetName = "Editor"
+	if p.pasteTargetLabel() != p.tr("粘贴到 ")+"Editor" {
+		t.Error("named target changed")
+	}
+	target.CanPaste = false
+	if p.pasteTargetLabel() != p.tr("复制到剪贴板") {
+		t.Error("unavailable target offered paste")
 	}
 }

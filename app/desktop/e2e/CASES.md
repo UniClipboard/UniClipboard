@@ -52,7 +52,7 @@ Open any linked `cases/<id>.txtar` file for full steps, expected/forbidden asser
 | [plugin-workspace](cases/plugin-workspace.txtar) | view | isolated | Keep the plugin marketplace usable at minimum window size and refresh an instance's settings after replacing its implementation. |
 | [production-boundary](cases/production-boundary.txtar) | process | isolated | Build independent launcher, resident Helper and demo commands and verify their dependency and embedded catalogue boundaries. |
 | [quick-panel-contract](cases/quick-panel-contract.txtar) | process | isolated | Target session, clipboard application, cancellation and paste-request ordering with OS fixtures. |
-| [quick-panel-screenshots](cases/quick-panel-screenshots.txtar) | view | isolated | Quick-panel history, action menu and image-grid compositions in both themes. |
+| [quick-panel-screenshots](cases/quick-panel-screenshots.txtar) | view | isolated | Quick-panel history, action menu and image-grid compositions in both themes. Check localized paste and empty floating stack exit hints in six languages. |
 | [quick-panel](cases/quick-panel.txtar) | view | isolated | Quick-panel keyboard, search, actions, previews, scrolling and simulated effects. |
 | [resource-telemetry](cases/resource-telemetry.txtar) | process | isolated | Verify unicd and Desktop tray, gui and quick_panel processes emit bounded resource metrics to the single unicd OTLP exporter and stop IPC when disabled. |
 | [search-badge-delete](cases/search-badge-delete.txtar) | view | isolated | Whole-condition deletion and usable query width with multiple search badges. |

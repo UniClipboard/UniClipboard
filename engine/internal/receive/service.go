@@ -1,6 +1,7 @@
 package receive
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"log/slog"
@@ -28,6 +29,7 @@ import (
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/internal/syncdiag"
 	"github.com/uniclipboard/unic/plugin"
+	"github.com/uniclipboard/unic/plugin/rpc"
 	"github.com/uniclipboard/unic/sourceapp"
 )
 
@@ -56,6 +58,7 @@ func (r *Receipt) Expiry() time.Time { return r.Expires }
 
 // ReceiveRequest is what a transport announces before any bytes are read.
 type ReceiveRequest struct {
+	authorizedChannel bool // Set only after per-format authorization in PluginBackend.Receive.
 	Ctx               context.Context
 	LAN               *lanReceiveCommit
 	HedgeView         string
@@ -269,9 +272,11 @@ func (s *Service) ActiveDiscardableReceiveLocked() api.OperationID {
 }
 
 // ReceiveFromChannel admits and delivers content pushed by an external-channel plugin.
-func (s *Service) ReceiveFromChannel(_ context.Context, backendID api.PluginID, channelID string, r plugin.Received) error {
+func (s *Service) ReceiveFromChannel(ctx context.Context, backendID api.PluginID, channelID string, r plugin.Received) error {
 	declined := fault.New(api.CodeUnavailable, "the content was declined")
 	req := ReceiveRequest{
+		Ctx:               ctx,
+		authorizedChannel: channelID != "",
 		SourceApplication: r.SourceApplication,
 		Backend:           backendID,
 		Channel:           channelID,
@@ -280,20 +285,39 @@ func (s *Service) ReceiveFromChannel(_ context.Context, backendID api.PluginID, 
 		Transfer:          r.Transfer,
 		View:              r.View,
 	}
-	var snap clip.Snapshot
 	for _, p := range r.Parts {
 		if p.MIME == "" || len(p.Data) == 0 {
 			return declined
 		}
 		req.Total += int64(len(p.Data))
 		req.Parts = append(req.Parts, ReceivePart{MIME: p.MIME, Size: int64(len(p.Data))})
-		snap.Parts = append(snap.Parts, clip.Part{Format: p.MIME, Data: p.Data})
+		if req.Total > rpc.MaxSyncBytes {
+			return declined
+		}
+	}
+	if s.checkClipLimits(req.Parts, "") != nil {
+		return declined
 	}
 	adm, ok := s.AdmitReceive(req)
 	if !ok {
 		return declined
 	}
-	adm.Done(snap, "", true)
+	var snap clip.Snapshot
+	var dir string
+	for _, p := range r.Parts {
+		if !clip.IsOriginalImage(p.MIME) {
+			snap.Parts = append(snap.Parts, clip.Part{Format: p.MIME, Data: p.Data})
+			continue
+		}
+		if err := s.stageOriginal(&dir, &snap, p.MIME, int64(len(p.Data)), content.ContextReader{Context: ctx, Reader: bytes.NewReader(p.Data)}); err != nil {
+			adm.fail(dir, err)
+			return declined
+		}
+	}
+	outcome := adm.finish(snap, dir, true, nil)
+	if dir != "" && !outcome.Committed() {
+		return declined
+	}
 	return nil
 }
 

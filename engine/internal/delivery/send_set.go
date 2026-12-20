@@ -90,8 +90,12 @@ func PolicyLimits(lim api.Limits, crossNetworkMax int64) policy.Limits {
 }
 
 // Select narrows a view. Per-device policy can never restore an omitted part.
-func (s SendSet) Select(sy api.BackendSyncPolicy, originalImages bool) SendSet {
-	indices := policy.Rules(sy).SelectParts(policy.Send, s.facts, originalImages)
+func (s SendSet) Select(sy api.BackendSyncPolicy, originals bool) SendSet {
+	return s.selectFormats(sy, func(string) bool { return originals })
+}
+
+func (s SendSet) selectFormats(sy api.BackendSyncPolicy, originalAllowed func(string) bool) SendSet {
+	indices := policy.Rules(sy).SelectParts(policy.Send, s.facts, originalAllowed)
 	if len(indices) != len(s.Parts) {
 		parts := make([]*content.Part, len(indices))
 		facts := make([]policy.PartInfo, len(indices))

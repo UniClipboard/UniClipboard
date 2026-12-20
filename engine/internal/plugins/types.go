@@ -21,13 +21,27 @@ import (
 	"github.com/uniclipboard/unic/plugin"
 )
 
+func originalCapability(c string) bool {
+	for _, prefix := range []string{plugin.CapOriginalSend, plugin.CapOriginalReceive} {
+		if mime, ok := strings.CutPrefix(c, prefix); ok {
+			return clip.IsOriginalImage(mime)
+		}
+	}
+	return false
+}
+
 // SupportsLiveStart reports whether an external process can be added or stopped
 // live without rebuilding the processing chain or peer session registry.
 func SupportsLiveStart(spec plugin.Spec) bool {
 	if len(spec.Capabilities) == 0 {
 		return false
 	}
-	if len(spec.Capabilities) == 1 && spec.Capabilities[0] == plugin.CapSyncBackend {
+	if slices.Contains(spec.Capabilities, plugin.CapSyncBackend) {
+		for _, c := range spec.Capabilities {
+			if c != plugin.CapSyncBackend && !originalCapability(c) {
+				return false
+			}
+		}
 		return spec.ExternalChannels && spec.TransportKind == plugin.TransportObjectStore
 	}
 	for _, c := range spec.Capabilities {
@@ -87,6 +101,9 @@ func ValidateSpec(s plugin.Spec, p plugin.Plugin, events []string, builtin, imag
 		return nil, InvalidPlugin(s.ID, "unsupported API version")
 	case s.Version == "" || len(s.Version) > 64:
 		return nil, InvalidPlugin(s.ID, "invalid version")
+	}
+	if !hasProcess && slices.ContainsFunc(s.Capabilities, originalCapability) {
+		return nil, InvalidPlugin(s.ID, "original images require an external process")
 	}
 	if imageFilesAsImages && (!hasProcess || !s.ExternalChannels || !slices.Contains(s.Capabilities, plugin.CapSyncBackend)) {
 		return nil, InvalidPlugin(s.ID, "image file projection requires an external Go sync backend")

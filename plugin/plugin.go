@@ -26,6 +26,10 @@ const (
 	// CapSyncBackend carries clipboard content between devices. Declaring it
 	// needs a TransportKind; the engine loads such plugins from P5 on.
 	CapSyncBackend = "sync_backend"
+	// Append a canonical image MIME to declare one external channel direction.
+	// Send is host to plugin. Receive is plugin to host.
+	CapOriginalSend    = "original_send:"
+	CapOriginalReceive = "original_receive:"
 	// CapEnricher asynchronously derives searchable text, tags and versioned
 	// preview annotations after a history item commits.
 	CapEnricher = "enricher"

@@ -918,8 +918,11 @@ func prepareBackendSet(ctx context.Context, backend Backend, view BackendView) (
 	if files && !bp.Files {
 		return SendSet{}, api.BackendPolicyFiltered, nil
 	}
-	peer, ok := backend.(interface{ allowsOriginalImages() bool })
-	return view.Set.Select(bp, ok && peer.allowsOriginalImages()), "", nil
+	var allow func(string) bool
+	if b, ok := backend.(interface{ allowsOriginalImage(string) bool }); ok {
+		allow = b.allowsOriginalImage
+	}
+	return view.Set.selectFormats(bp, allow), "", nil
 }
 
 func (s *Service) aggregate(d *Dispatch, results []operations.BackendSubmissionResult) PreparedDispatch {

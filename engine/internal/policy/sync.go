@@ -122,13 +122,13 @@ func CrossNetworkFileLimitError() *fault.Error {
 
 // SelectParts returns the ordered indices of permitted parts. A blocked file
 // group cannot degrade into a text-only send.
-func (r Rules) SelectParts(f Flow, parts []PartInfo, originalImages bool) []int {
+func (r Rules) SelectParts(f Flow, parts []PartInfo, originalAllowed func(string) bool) []int {
 	if HasFiles(parts) && !r.Files {
 		return nil
 	}
 	selected := make([]int, 0, len(parts))
 	for i, p := range parts {
-		if !r.Allows(f, p.IsFile, p.MIME) || (!originalImages && !p.IsFile && clip.IsOriginalImage(p.MIME)) {
+		if !r.Allows(f, p.IsFile, p.MIME) || (!p.IsFile && clip.IsOriginalImage(p.MIME) && (originalAllowed == nil || !originalAllowed(p.MIME))) {
 			continue
 		}
 		selected = append(selected, i)

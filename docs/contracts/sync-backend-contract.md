@@ -405,8 +405,14 @@ When dropping a part before admission, it skips the encoded size without decodin
 The original-image component of the clip hash uses the existing format
 prefix and original size followed by the binary SHA-256 of the original
 body. The receiver hashes the restored bytes while staging them and
-checks the clip hash before committing. The external plugin RPC retains
-its existing in-memory representation limit and supported formats.
+checks the clip hash before committing. External Go channels use the [plugin capability declarations](plugin-contract.md)
+for JPEG, TIFF, WebP, GIF, HEIC and HEIF independently of peer negotiation.
+The host requires an enabled authorized channel, sync and Images policy,
+and the declared direction and MIME. Processor restrictions still apply.
+The RPC limit remains 16 MiB total per submission or receive, subject to
+stricter host limits. The host stages inbound originals in private storage,
+checks size, digest and container, and releases failed reservations.
+Only original encoded bytes may cross this boundary for a declared original.
 
 WebP, GIF, HEIC, and HEIF use a distinct `original_images_v2` capability.
 A v2 peer also advertises `original_images`. Direct and saved offline Relay

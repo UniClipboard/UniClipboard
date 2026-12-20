@@ -27,7 +27,7 @@ func chanHelperSpec(id string) plugin.Spec {
 		TransportKind: plugin.TransportObjectStore, ExternalChannels: true, RemoteRevocation: true}
 }
 
-func (*chanHelper) Spec() plugin.Spec                                      { return chanHelperSpec(envID()) }
+func (*chanHelper) Spec() plugin.Spec                                      { return channelProcessSpec() }
 func (*chanHelper) Init(context.Context, plugin.Host, plugin.Config) error { return nil }
 func (*chanHelper) Start(context.Context) error                            { return nil }
 func (*chanHelper) Close(context.Context) error                            { return nil }
@@ -55,6 +55,8 @@ func (c *chanHelper) Submit(ctx context.Context, v plugin.SyncView, h plugin.Syn
 	go func() {
 		for _, t := range v.Targets {
 			switch {
+			case envID() == originalChannelID:
+				c.exchangeOriginal(t, v, h, b)
 			case envID() == "example.image-files" && v.Parts[0].MIME == MimePNG:
 				if err := c.rcv.Receive(context.Background(), t, plugin.Received{Transfer: "x-" + v.ID, View: v.ID,
 					Parts: []plugin.ReceivedPart{{MIME: MimePNG, Data: b}}}); err != nil {

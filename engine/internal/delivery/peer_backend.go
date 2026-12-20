@@ -77,7 +77,7 @@ type p2pSlowEntry struct {
 	until time.Time
 }
 
-func (b *PeerBackend) allowsOriginalImages() bool      { return b.originalImages }
+func (b *PeerBackend) allowsOriginalImage(string) bool { return b.originalImages }
 func (b *PeerBackend) ID() api.PluginID                { return b.id }
 func (b *PeerBackend) ImplementationID() string        { return b.implementation }
 func (b *PeerBackend) Kind() api.TransportKind         { return api.TransportPeerSessions }

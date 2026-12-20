@@ -12,6 +12,7 @@ its existing suite before changing that suite.
 
 | Behavior | Evidence and environment | Selector or replay entry |
 |---|---|---|
+| DevLoop signed issue history | E1, isolated CLI and fake GitHub. Fresh and legacy comments, retries, human notification and key rejection | [State log](devloop/state_log.py), [replay](../docs/guidelines/devloop.md#signed-state-log) |
 | Make pipeline verdicts | E1, offline. Check eight pipelines across seven targets, including partial success, skipped tests, stale logs and logging failures. | [Process control](make-pipelines.sh), `bash e2e/make-pipelines.sh` |
 | Image echo, native write markers and physical incident replay | Engine, isolated native board and E5 controls have separate verdicts | [Image echo matrix](image-echo/README.md), physical case 03 |
 | Pairing, automatic send, history, payloads, offline recovery | E1, isolated directory clipboards. Check daemon and background command exit on teardown, including [the failure controls](../docs/exec/e2e-consolidation.md#m1-cli-process-cleanup). | [CLI cases](cli/CASES.md), [matrix](cli/MATRIX.md), [runner](cli/README.md). Use TestCLI and the script stem |

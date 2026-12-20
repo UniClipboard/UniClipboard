@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise real Git merge previews, Go discovery and runtime ownership without a remote."""
 
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -38,9 +39,21 @@ def exercise(repo):
     base = git("commit-tree", git("write-tree"), "-p", revision, "-m", "baseline")
     git("checkout", "--detach", "-q", base)
     plan = repo.parent / "plan.json"
-    approval = repo.parent / "audit-status"
-    approval.write_text("verified")
-    env.update(AUDIT_STATUS=str(approval), GITHUB_HEAD_REF="fixture")
+    # Exercise the hosted reader against offline Actions responses.
+    gh = repo.parent / "gh"
+    gh.write_text('#!/bin/sh\ncase "$2" in\n'
+                  '*go-race-audit.yml*) cat ../audit.raw;;\n'
+                  '*pr-checks.yml*) echo \'[{"total_count":0,"workflow_runs":[]}]\';;\n'
+                  '*) exit 9;;\nesac\n')
+    gh.chmod(0o755)
+    approval = repo.parent / "audit.raw"
+    now = datetime.now(timezone.utc).isoformat()
+    audit = dict(id=1, run_attempt=1, event="schedule", head_sha=base, head_branch="main",
+                 status="completed", conclusion="success", created_at=now, updated_at=now)
+    valid = json.dumps([dict(total_count=1, workflow_runs=[audit])])
+    env.update(GH_TOKEN="fixture", GITHUB_HEAD_REF="fixture", DEFAULT_BRANCH="main",
+               PR_BASE_REF="main", PR_BASE_SHA=base, GITHUB_REPOSITORY="fixture/project",
+               PATH=str(repo.parent) + os.pathsep + env["PATH"])
     results = {}
     schema = "app/mac/Sources/SettingsSchema/Resources/validation-cases.json"
     source = "app/desktop/internal/desktopui/view.go"
@@ -92,16 +105,17 @@ def exercise(repo):
         results[name] = dict(candidate=candidate, scope=proposed["level"], affected=sorted(observed))
 
     evaluate("selector", "tools/ci/pr_impact.py", level="L3")
+    approval.write_text(valid)
     paired = json.loads(plan.read_text())
     if not (paired["expected"]["compare"].keys() < paired["expected"]["core"].keys()
             and paired["jobs"]["compare"]["scope"] == "run"):
         raise AssertionError("missing paired run")
     evaluate("schema", schema, ["plugin/settings"], level="L0")
-    approval.write_text("adverse independent run")
+    approval.write_text(valid.replace("success", "failure"))
     evaluate("prior-failure", schema, level="L2")
     approval.write_text("")
     evaluate("missing-audit", schema, level="L2")
-    approval.write_text("verified")
+    approval.write_text(valid)
     evaluate("component", "app/desktop/internal/desktopkit/actionbar.go", level="L1")
     if json.loads(plan.read_text())["outputs"]["desktop_e2e"] != "false":
         raise AssertionError("Desktop component contract changed")

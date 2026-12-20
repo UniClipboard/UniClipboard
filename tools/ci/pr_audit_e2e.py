@@ -75,26 +75,46 @@ def exercise(root):
 
     # Read-only Actions endpoint responses for the same checkout and a later revalidation.
     gh = root / "gh"
-    gh.write_text('#!/bin/sh\ncase "$2" in\n*go-race-audit.yml*) cat audit.raw;;\n'
-                  '*pr-checks.yml*) cat checks.raw;;\n*) exit 9;;\nesac\n')
+    gh.write_text('''#!/usr/bin/env python3
+import json, pathlib, re, sys
+url = sys.argv[2]
+if "/jobs?" in url:
+    rows = [dict(id=42, name="audit / Independent root race", conclusion="failure")]
+    print(json.dumps([dict(total_count=1, jobs=rows)]))
+    sys.exit(0)
+rows = json.loads(pathlib.Path("audit.raw" if "go-race-audit.yml" in url else "checks.raw").read_text())
+if "/runs?" in url:
+    dates = re.search(r"created=([0-9-]+)[.][.]([0-9-]+)", url)
+    rows = [r for r in rows if dates[1] <= r["created_at"][:10] <= dates[2]]
+pages = [dict(total_count=len(rows), workflow_runs=rows[i:i+100]) for i in range(0, len(rows) or 1, 100)]
+print(json.dumps(pages if "--slurp" in sys.argv else pages[0]))
+''')
     gh.chmod(0o755)
     now = datetime.now(timezone.utc)
-    row = dict(event="schedule", head_branch="main", status="completed", head_sha=base,
-               conclusion="success", created_at=(now - timedelta(hours=4)).isoformat())
-    bad = dict(row, head_sha="f" * 39 + "0", conclusion="failure", run_attempt=1,
+    row = dict(id=1, event="schedule", head_branch="main", status="completed", head_sha=base,
+               conclusion="success", created_at=(now - timedelta(hours=4)).isoformat(), run_attempt=1,
+               updated_at=(now - timedelta(hours=3)).isoformat())
+    bad = dict(row, head_sha="f" * 39 + "0", conclusion="failure", event="pull_request",
                updated_at=(now - timedelta(hours=2)).isoformat())
+    old = dict(bad, created_at=(now - timedelta(days=28)).isoformat(), run_attempt=2)
+    clean = [dict(bad, conclusion="success", id=n+2) for n in range(105)]
     verdicts = {}
     for name, recent, samples, valid in (
         ("prior-miss", [row], [bad], False),
+        ("late-retry", [row], [old], False),
+        ("late-retry-passed", [row], [dict(old, conclusion="success")], False),
+        ("selector-sample", [row], [dict(bad, head_sha="f" * 40)], False),
+        ("next-page", [row], clean + [bad], False),
+        ("complete-pages", [row], clean, True),
+        ("retried-audit", [dict(row, run_attempt=2)], [], False),
         ("failed-audit", [dict(row, conclusion="failure")], [], False),
         ("stale", [dict(row, created_at=(now - timedelta(days=2)).isoformat())], [], False),
         ("missing", [], [], False),
         ("revalidated", [dict(row, created_at=now.isoformat())], [bad], True),
     ):
         for filename, rows in (("audit.raw", recent), ("checks.raw", samples)):
-            (repo / filename).write_text(json.dumps({"total_count": len(rows), "workflow_runs": rows}))
-        run(*python, "tools/ci/pr_validation.py", root / "status")
-        verdicts[name] = (root / "status").read_text()
+            (repo / filename).write_text(json.dumps(rows))
+        verdicts[name] = run(*python, "tools/ci/pr_validation.py")
         if (verdicts[name] == "verified") != valid:
             raise AssertionError((name, verdicts[name]))
     (evidence / "health.json").write_text(json.dumps(verdicts, indent=2))

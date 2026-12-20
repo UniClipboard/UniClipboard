@@ -88,7 +88,7 @@ def comparison(plan, entries, core, ui, inputs):
     return selected
 
 
-def inventory(plan, args, diff):
+def inventory(plan, args, diff, token):
     entries = packages()
     names, inputs = discover(entries)
     ui, = (p for p in entries if p.endswith(UI))
@@ -122,7 +122,7 @@ def inventory(plan, args, diff):
         plan["outputs"]["desktop_race_only"] = "false"
         core = old_scope(entries, ui, "root")
     plan.update(baseline=core, target=target())
-    core = effective(plan, core)
+    core = effective(plan, core, token)
     expected = {}
     if core:
         expected["core"] = {p: names[p] for p in core}

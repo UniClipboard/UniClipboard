@@ -758,12 +758,15 @@ ending in `0`. This samples about one in sixteen heads, including their
 subsequent edited events. It grants no release or merge permission.
 
 The [health check](../../tools/ci/pr_validation.py) reads Actions history
-using read-only permissions. Narrowing requires a successful scheduled or
-manual full audit on the default branch started within 36 hours. Its source
-must be an ancestor of the PR base and the checked policy files must match.
-An unavailable history, an unsuccessful full audit or an unsuccessful or
-retried sample after the audit keeps the original scope. A later successful
-full validation restores eligibility. The report lists failing packages
+only for an eligible strict subset. Narrowing requires the latest completed
+scheduled or manual full audit on the default branch to pass on its first
+attempt within 36 hours of creation. Its source must be an ancestor of the
+PR base and the checked policy files must match. The reader pages through
+the 30-day rerun window preceding that audit. It uses update times to catch
+late attempts, including selector comparisons outside the SHA sample.
+Incomplete history, a timeout or an unsuccessful or retried sample since
+audit creation keeps the original scope. A later fresh full validation
+restores eligibility. The report lists failing packages
 outside the incremental selection and any outcome differences for review.
 
 The executor checks the original list independently. An invalid list runs

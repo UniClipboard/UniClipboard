@@ -3,6 +3,8 @@
 from collections import defaultdict, deque
 import os
 from pathlib import Path, PurePosixPath
+import subprocess
+import sys
 
 from pr_changes import GLOBAL_ALL_FILES
 from pr_owners import audit, bind
@@ -100,7 +102,18 @@ def proposal(plan, entries, core, ui, inputs):
                 suites=suites, separate=outside, excluded=sorted(set(core) - set(selected)))
 
 
-def effective(plan, core):
+def validation(token):
+    if not token:
+        return "no independent validation"
+    try:
+        script = Path(__file__).with_name("pr_validation.py")
+        return subprocess.check_output([sys.executable, "-B", script], env=dict(os.environ, GH_TOKEN=token),
+                                       text=True, timeout=100).strip()
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return "audit history unavailable"
+
+
+def effective(plan, core, token):
     candidate = plan["proposal"]
     target = plan["target"]
     eligible = (plan["event"] == "pull_request" and plan["outputs"]["integration"] == "true"
@@ -113,15 +126,12 @@ def effective(plan, core):
             and target["CGO_ENABLED"] == "1" and not target["GOFLAGS"]):
         candidate.update(level="L1" if plan["jobs"]["test_core"]["scope"] == "desktop" else "L2",
                          reason="unverified event or build target")
-    if candidate["level"] == "L0":
-        try:
-            health = Path(os.environ["AUDIT_STATUS"]).read_text().strip()
-        except (KeyError, OSError, ValueError):
-            health = ""
+    selected = candidate["selected"]
+    if candidate["level"] == "L0" and selected and set(selected) < set(core):
+        health = validation(token)
         if health != "verified":
             candidate.update(level="L1" if plan["jobs"]["test_core"]["scope"] == "desktop" else "L2",
                              reason=health or "no independent validation")
-    selected = candidate["selected"]
     if candidate["level"] != "L0" or not selected or not set(selected) < set(core):
         candidate.update(selected=core, excluded=[])
         return core

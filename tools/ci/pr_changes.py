@@ -687,6 +687,9 @@ def write_plan(plan: dict, destination: Path) -> None:
 
 
 def main() -> int:
+    # Only the history reader needs this credential. Never pass it to Go,
+    # catalogue discovery or other child processes.
+    token = os.environ.pop("GH_TOKEN", "")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base")
     parser.add_argument("--head", default="HEAD")
@@ -723,7 +726,7 @@ def main() -> int:
         plan = plan_checks(args, diff)
         if args.discover:
             from pr_inventory import inventory
-            inventory(plan, args, diff)
+            inventory(plan, args, diff, token)
         outputs = plan["outputs"]
         if args.plan:
             write_plan(plan, args.plan)

@@ -98,14 +98,6 @@ jobs:
           python3 -B -m unittest tools/ci/pr_changes_test.py
           python3 -B tools/ci/pr_checks_e2e.py
           python3 -B tools/ci/pr_impact_e2e.py
-      - name: Verify the most recent independent full run
-        if: github.event_name == 'pull_request'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-          PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: python3 -B tools/ci/pr_validation.py "$RUNNER_TEMP/audit-status"
       - name: Classify changed files
         id: classify
         shell: bash
@@ -116,7 +108,7 @@ jobs:
           GROUP_BASE: ${{ github.event.merge_group.base_sha }}
           PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
           PR_CHECKS_FULL: ${{ vars.PR_CHECKS_FULL }}
-          AUDIT_STATUS: ${{ runner.temp }}/audit-status
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
@@ -151,7 +143,6 @@ jobs:
             workflow_dispatch) ;;
             *) exit 1 ;;
           esac
-          unset GH_TOKEN
           printf 'Base: %s\nCandidate: %s\nTree: %s\n' "${base:-none}" "$HEAD_SHA" "$(git rev-parse 'HEAD^{tree}')"
           if [[ -n "$base" ]]; then
             args+=(--base "$base")

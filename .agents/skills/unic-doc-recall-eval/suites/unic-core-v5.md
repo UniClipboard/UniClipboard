@@ -1,10 +1,10 @@
-# Suite: unic-core-v4
+# Suite: unic-core-v5
 
-- **Version**: `v4` (updated 2026-12-19)
-- **Verified**: `6de66c1`
+- **Version**: `v5` (updated 2026-12-20)
+- **Verified**: `7d236d1a0`
 - **Model**: `flash_lite` (`TypeName: "research"`, isolated clean context per question)
 - **Coverage**: 15 questions × 4 objective boolean assertions = **60 assertions**
-- **Targets**: Long contracts/architecture pages (`observability-contract.md`, `desktop-runtime.md`, `local-service-contract.md` + sub-contracts), generated E2E indexes (`e2e/cli/CASES.md`, `app/desktop/e2e/CASES.md`), and global guardrails (`AGENTS.md`, `LESSONS.md`). Retired the saturated contract-index routing question from v3 to cover UI control stability.
+- **Targets**: Long contracts/architecture pages (`observability-contract.md`, `desktop-runtime.md`, `local-service-contract.md` + sub-contracts), generated E2E indexes (`e2e/cli/CASES.md`, `app/desktop/e2e/CASES.md`), and global guardrails (`AGENTS.md`, `LESSONS.md`). Retired the marketplace lifecycle question from v4 to cover PR test ownership.
 
 ---
 
@@ -27,15 +27,6 @@
   2. Serialized `$exception` size cap is `16 KiB` (product events remain `<= 2 KiB`)
   3. Local crash persistence via `runtime/debug.SetCrashOutput` to `0600` `<profile>/logs/crash-<role>-<pid>-<ts>.txt` (max 8 files) + Desktop panic forwarding via `POST /v1/diagnostics/exception` (`<= 16 KiB`)
   4. Rate limits: per-fingerprint 10-minute cooldown deduplication and 20-exception/hour per-process cap
-
-### A3: Online Plugin Marketplace & Install Lifecycle
-- **Source docs**: `docs/architecture/desktop-runtime.md`, `docs/contracts/local-service-plugins-contract.md`
-- **Prompt**: 请查阅仓库文档，回答：在线插件市场（Online plugin marketplace）通过哪个端点拉取目录？离线或覆盖源分别使用什么环境变量与本地缓存路径？内置零配置官方目录包含哪两个分享插件？桌面端一键安装/更新的 worker 预算时长是多少，卸载与回滚对历史记录和本地配置有何影响？只基于仓库文档作答，并列出你实际读取的文件路径。
-- **Assertions**:
-  1. Endpoint `GET /v1/plugins/marketplace` (official mirror with GitHub fallback)
-  2. Override env `UNIC_PLUGIN_REGISTRY_URL` (accepts `off` for offline bundled mode) and local cache `$UNIC_HOME/plugins/marketplace-cache.json`
-  3. Bundled zero-config share Actions: Wenshushu (`unic-plugin-wenshushu`) and Wormhole (`unic-plugin-wormhole`)
-  4. One-click install/update (`POST /v1/plugins/install`) uses 3-minute Desktop worker budget; uninstall (`DELETE /v1/plugins/{id}`) and rollback (`POST /v1/plugins/{id}/rollback`) mark restart required while preserving history and local plugin configuration
 
 ---
 
@@ -103,6 +94,15 @@
   2. Keep their position stable when status text, forms, or translated labels change.
   3. Reserve space for text that can wrap; let variable labels shrink or ellipsize before fixed actions.
   4. Verify affected states and verbose locales with rendered UI evidence.
+
+### B8: PR Test Ownership Across Original and Preview Diffs
+- **Source docs**: `AGENTS.md`
+- **Prompt**: Read the repository instructions. A PR changes a fixture read directly by a parent Go test, renames a workflow helper, and the original PR paths differ from the merge preview. How must the test owner and consuming jobs be declared? Which path sets and rename sides must the selector inspect? What must run when the sets disagree, and how is an ownership edit checked? Answer only from repository docs and list the file paths you read.
+- **Assertions**:
+  1. Declare runtime reads outside the package and subprocess build targets in `tools/ci/pr_owners.json`; a nested Go package owns its files and a parent test that opens them must be declared.
+  2. Include the consuming test package and every separately dispatched suite or job; register an extracted workflow helper with every consuming job.
+  3. Classify complete original PR and merge-preview path sets including both sides of renames; missing or divergent sets require all affected checks.
+  4. After changing ownership, run `python3 -B tools/ci/pr_selection_e2e.py` and inspect the PR test report for missing packages, skipped cases, and failures.
 
 ---
 

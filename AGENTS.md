@@ -72,6 +72,9 @@ the package, cross-language fixtures and subprocess build targets in
 belongs to that package. Declare the parent test if it opens the file.
 Include the consuming test package and any separately dispatched suite.
 Keep dynamic inputs broad.
+Classify the complete original PR and merge-preview path sets, including both
+sides of renames. If either set is missing or they disagree, run all affected
+checks. Register extracted workflow helpers with every consuming job.
 Run `python3 -B tools/ci/pr_selection_e2e.py` after changing ownership.
 Check the PR test report for missing packages, skipped cases and failures.
 Document the assertion that covers the changed behavior or identify the gap.

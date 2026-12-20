@@ -18,7 +18,8 @@ source = Path(sys.argv[1]).resolve()
 REV = subprocess.check_output(
     ["git", "rev-parse", "HEAD"], cwd=source, text=True
 ).strip()
-assert not subprocess.check_output(["git", "status", "--porcelain"], cwd=source)
+git_status = subprocess.check_output(["git", "status", "--porcelain"], cwd=source)
+assert not git_status
 driver = runpy.run_path(str(source / "e2e/statelog.py"))
 sys.path.insert(0, str(ROOT / "tools/ci"))
 from pr_changes import load_yaml  # noqa: E402

@@ -123,10 +123,15 @@ func (d *viewState) openPluginSettings(instanceID string) {
 	d.page = "plugins"
 	d.renaming = false
 	d.deviceDetailOpen = false
+	done := d.pluginSettings.managementDone
+	if old := d.pluginSettings.management; old != nil {
+		old.stop()
+		old.clear()
+	}
 	if instanceID == "" {
-		d.pluginSettings = builtinPluginSettings{view: "marketplace"}
+		d.pluginSettings = builtinPluginSettings{view: "marketplace", managementDone: done}
 	} else {
-		d.pluginSettings = builtinPluginSettings{id: instanceID}
+		d.pluginSettings = builtinPluginSettings{id: instanceID, managementDone: done}
 	}
 	d.publishView()
 }

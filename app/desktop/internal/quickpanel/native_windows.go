@@ -74,7 +74,7 @@ func (*windowsPlatform) Capture() (Target, error) {
 	if hwnd == 0 || pid == 0 || pid == os.Getpid() || born == 0 {
 		return Target{}, ErrTarget
 	}
-	return Target{ID: hwnd, PID: pid, Born: born, Name: "原应用"}, nil
+	return Target{ID: hwnd, PID: pid, Born: born}, nil
 }
 func (*windowsPlatform) Check(t Target) error {
 	pid, born := winIdentity(t.ID)

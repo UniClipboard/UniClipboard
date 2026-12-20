@@ -160,7 +160,7 @@ func renderCursorCards(p stackPalette, snap stackhelper.Snapshot, tr func(string
 				ui.Textf("0 / %d", max(1, snap.Capacity)).Style(style.FontSize(11), style.TextColor(cp.TextSecondary))
 			})
 			ui.Text(tr("复制内容将自动按顺序加入待粘队列")).Style(style.FontSize(11), style.TextColor(cp.TextSecondary), style.MaxLines(2))
-			ui.Text(exitShortcutHint()).Style(style.FontSize(10.5), style.TextColor(cp.TextSecondary))
+			ui.Text("Esc "+tr("退出")).Style(style.FontSize(10.5), style.TextColor(cp.TextSecondary))
 		})
 		return
 	}
@@ -489,8 +489,4 @@ func pasteShortcutHint(interceptActive bool) string {
 		return "⌘⌃⇧V"
 	}
 	return "Ctrl+Alt+Shift+V"
-}
-
-func exitShortcutHint() string {
-	return "Esc 退出"
 }

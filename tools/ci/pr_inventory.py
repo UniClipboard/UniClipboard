@@ -14,7 +14,7 @@ RECORDER = "/tools/uipreview/cmd/recorder"
 
 
 def packages():
-    fields = "ImportPath,Dir,Incomplete,Imports,TestImports,XTestImports,TestGoFiles,XTestGoFiles"
+    fields = "ImportPath,Name,Dir,Incomplete,Imports,TestImports,XTestImports,TestGoFiles,XTestGoFiles"
     fields += "," + ",".join(PRODUCTION + TEST[2:])
     raw = subprocess.check_output(["go", "list", "-race", "-mod=readonly", "-json=" + fields, "./..."], text=True)
     decoder = json.JSONDecoder()

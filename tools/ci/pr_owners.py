@@ -1,0 +1,53 @@
+"""Attach non-import dependencies to the packages and jobs that execute them."""
+
+import json
+from pathlib import PurePosixPath
+import subprocess
+
+from pr_changes import ROOT
+
+
+def unique(items):
+    if len(dict(items)) != len(items):
+        raise ValueError("duplicate runtime owner or key")
+    return dict(items)
+
+
+def declarations():
+    return json.loads((ROOT / "tools/ci/pr_owners.json").read_text(), object_pairs_hook=unique)
+
+
+def bind(graph, entries, jobs):
+    by_dir = {d["dir"]: p for p, d in entries.items()}
+    tracked = set(subprocess.check_output(["git", "ls-files", "-z"], text=True).split("\0"))
+    edges = declarations()
+    if not isinstance(edges, dict) or not edges:
+        raise ValueError("empty runtime dependency manifest")
+    for key, spec in edges.items():
+        if key.startswith("job:"):
+            if key[4:] not in jobs:
+                raise ValueError(f"missing job {key}")
+            owner = key
+        else:
+            if key not in by_dir or not list((ROOT / key).glob("*_test.go")):
+                raise ValueError(f"missing test owner {key}")
+            owner = by_dir[key]
+        if not isinstance(spec, dict) or not spec or spec.keys() - {"inputs", "builds"}:
+            raise ValueError(f"invalid runtime declaration for {key}")
+        for kind, paths in spec.items():
+            if not isinstance(paths, list) or not paths or len(paths) != len(set(paths)):
+                raise ValueError(f"empty or duplicate {kind} for {key}")
+            for path in paths:
+                if not path or path.startswith("/") or ".." in PurePosixPath(path).parts:
+                    raise ValueError(f"invalid path for {key}")
+                if kind == "builds":
+                    if path not in by_dir or entries[by_dir[path]]["Name"] != "main":
+                        raise ValueError(f"{key}: missing executable {path}")
+                    graph.tests[by_dir[path]].add(owner)
+                else:
+                    files = {f for f in tracked if f.startswith(path)} if path.endswith("/") else {path}
+                    if not files or not files <= tracked or not all((ROOT / f).is_file() for f in files):
+                        raise ValueError(f"{key}: missing runtime input {path}")
+                    for file in files:
+                        graph.files[file][1].add(owner)
+    return edges

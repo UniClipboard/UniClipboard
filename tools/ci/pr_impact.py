@@ -4,6 +4,7 @@ from collections import defaultdict, deque
 from pathlib import PurePosixPath
 
 from pr_changes import GLOBAL_ALL_FILES
+from pr_owners import bind
 
 PRODUCTION = ("GoFiles", "CgoFiles", "CFiles", "CXXFiles", "MFiles", "HFiles", "FFiles",
               "SFiles", "SwigFiles", "SwigCXXFiles", "SysoFiles", "EmbedFiles")
@@ -55,12 +56,14 @@ class Graph:
 def proposal(plan, entries, core, ui):
     """Produce a shadow selection without dispatching it."""
     graph = Graph(entries)
+    bind(graph, entries, plan["jobs"])
     paths = plan["paths"]
     reasons = graph.affected(paths)
     unknown = [p for p in paths if p not in graph.files and not (
         p.startswith("docs/architecture/") and p.endswith(".md") and plan["outputs"]["desktop_race_only"] == "true"
     )]
-    selected = sorted(reasons.keys() - {ui})
+    selected = sorted((reasons.keys() & entries.keys()) - {ui})
+    suites = sorted(k[4:] for k in reasons if k.startswith("job:"))
     scope = plan["jobs"]["test_core"]["scope"]
     level, reason = "L0", "Go inputs and their consumers"
     if plan["fallback"] or plan["unmatched"] or plan["event"] != "pull_request":
@@ -75,4 +78,5 @@ def proposal(plan, entries, core, ui):
     if level != "L0":
         selected = list(core)
     return dict(level=level, reason=reason, selected=selected, affected=reasons, unresolved=unknown,
+                suites=suites,
                 added=sorted(set(selected) - set(core)), excluded=sorted(set(core) - set(selected)))

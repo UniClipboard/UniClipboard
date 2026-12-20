@@ -717,6 +717,14 @@ memory reporter updates one bot comment using bounded counts for the tested
 head. Run `python3 -B tools/ci/pr_evidence_e2e.py` to replay the local report
 checks on two real packages.
 
+Use the [runtime inputs](../../tools/ci/pr_owners.json) for tests that read
+files outside their package or build executables. Each owner is a package
+directory or a workflow job. `inputs` are tracked files or trees with a
+trailing slash. `builds` are executable package directories. Changes to a
+binary's production dependencies reach its process consumers. The existing
+Desktop registry owns scenario IDs. Run
+`python3 -B tools/ci/pr_selection_e2e.py` to replay ownership checks.
+
 The [impact calculation](../../tools/ci/pr_impact.py) records a proposed
 race list alongside the existing list. Production imports propagate through
 callers. Test-only imports, external tests and test embeds stop at the test

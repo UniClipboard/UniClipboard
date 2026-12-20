@@ -566,13 +566,22 @@ def boolean(value: bool) -> str:
     return "true" if value else "false"
 
 
-def plan_checks(args: argparse.Namespace, diff: Diff) -> dict:
+def plan_checks(args: argparse.Namespace, diff: Diff, runtime=()) -> dict:
     paths = diff.paths
     broad = bool(diff.fallback)
     hits = consumers(paths, root_go_files(diff)) if not broad else {}
     if broad:
         hits = dict.fromkeys((*ALL_TRUE, "desktop_ui", "full_designspec", "unicd_memory",
                               "desktop_idle_memory"), diff.fallback)
+    # Add runtime consumers before deriving the workflow outputs and matrices.
+    # Pure transport changes keep the explicit Desktop smoke exemption.
+    if "desktop-e2e" in runtime and not all(p.startswith(DESKTOP_RUNTIME_EXCLUDED_PATHS) for p in paths):
+        hits.setdefault("desktop_e2e", "runtime dependency")
+    if "headless" in runtime:
+        hits.setdefault("headless", "runtime dependency")
+    if "desktop_ui_race" in runtime:
+        hits.setdefault("test", "Desktop UI dependency")
+        hits.setdefault("desktop_ui", "Desktop UI dependency")
 
     direct = args.pull_request and not args.preflight
     race = "off"
@@ -621,7 +630,7 @@ def plan_checks(args: argparse.Namespace, diff: Diff) -> dict:
     job("schema_check", args.preflight and flags["test"], hits.get("test") if args.preflight else "no preflight")
     job("lint", flags["lint"], hits.get("lint"))
     audit = (event == "workflow_dispatch" or compare or (args.pull_request and (
-        diff.head.endswith("0") or os.getenv("GITHUB_HEAD_REF", "").startswith("release/"))))
+        diff.head.endswith("0") or os.getenv("GITHUB_HEAD_REF", "").lower().startswith("release/"))))
     job("audit", audit, "independent full race" if audit else "outside sample")
     job("compare", compare, "paired selector validation" if compare else "no selector comparison")
     job("test_core", race, hits.get("test"), integration=True)
@@ -714,7 +723,7 @@ def main() -> int:
         plan = plan_checks(args, diff)
         if args.discover:
             from pr_inventory import inventory
-            inventory(plan)
+            inventory(plan, args, diff)
         outputs = plan["outputs"]
         if args.plan:
             write_plan(plan, args.plan)

@@ -1,6 +1,6 @@
 """Discover tests from the selected Go build and the native Desktop catalogue."""
 
-import argparse
+from dataclasses import replace
 import json
 import os
 from pathlib import Path
@@ -8,7 +8,7 @@ import re
 import subprocess
 import sys
 
-from pr_changes import ROOT, Diff, plan_checks
+from pr_changes import ROOT, plan_checks
 from pr_impact import PRODUCTION, TEST, effective, proposal
 
 UI = "/app/desktop/internal/desktopui"
@@ -65,19 +65,6 @@ def old_scope(entries, ui, scope):
     return sorted((desktop - {ui}) | {recorder})
 
 
-def broaden(plan, reason):
-    """Preserve both original identities and all the existing event restrictions."""
-    args = argparse.Namespace(pull_request=plan["event"] == "pull_request",
-                              merge_group=plan["event"] == "merge_group",
-                              preflight=plan["outputs"]["preflight"] == "true",
-                              plan=None, all=True, changed_files=plan["reported"])
-    diff = Diff(paths=plan["paths"], base=plan["base"], candidate=plan["candidate"], fallback=reason)
-    broad = plan_checks(args, diff)
-    broad["jobs"]["audit"] = plan["jobs"]["audit"]
-    for key in ("jobs", "outputs", "fallback"):
-        plan[key] = broad[key]
-
-
 def target():
     return json.loads(subprocess.check_output(["go", "env", "-json", "GOOS", "GOARCH", "CGO_ENABLED",
                                                "GOVERSION", "GOFLAGS"], text=True))
@@ -101,7 +88,7 @@ def comparison(plan, entries, core, ui, inputs):
     return selected
 
 
-def inventory(plan):
+def inventory(plan, args, diff):
     entries = packages()
     names, inputs = discover(entries)
     ui, = (p for p in entries if p.endswith(UI))
@@ -116,11 +103,20 @@ def inventory(plan):
     candidate = plan["proposal"]
     if plan["ownership_errors"]:
         candidate.update(level="L3", reason="ownership validation failed")
-    if candidate["level"] == "L3" and (plan["ownership_errors"] or
-            (not plan["fallback"] and jobs["test_core"]["scope"] != "root")):
-        broaden(plan, candidate["reason"])
-        jobs = plan["jobs"]
-        core = old_scope(entries, ui, jobs["test_core"]["scope"])
+    if candidate["level"] == "L3" and not plan["fallback"]:
+        broad = plan_checks(args, replace(diff, fallback=candidate["reason"], desktop_only=False))
+        if not plan["ownership_errors"]:
+            for name in ("compare", "audit"):
+                broad["jobs"][name] = jobs[name]
+            broad["outputs"]["compare"] = plan["outputs"]["compare"]
+        plan.update(jobs=broad["jobs"], outputs=broad["outputs"], fallback=candidate["reason"])
+    elif candidate["separate"] and not args.preflight:
+        expanded = plan_checks(args, diff, candidate["separate"])
+        plan.update(jobs=expanded["jobs"], outputs=expanded["outputs"])
+        candidate["separate"] = [s for s in candidate["separate"] if plan["jobs"][s]["scope"] == "off"]
+    if jobs["test_core"]["scope"] != plan["jobs"]["test_core"]["scope"]:
+        core = old_scope(entries, ui, plan["jobs"]["test_core"]["scope"])
+    jobs = plan["jobs"]
     if candidate["level"] == "L2" and jobs["test_core"]["scope"] == "desktop":
         jobs["test_core"].update(scope="root", reason=candidate["reason"])
         plan["outputs"]["desktop_race_only"] = "false"

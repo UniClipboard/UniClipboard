@@ -12,7 +12,7 @@ import time
 
 from pr_changes import revision
 from pr_comparison import attempts, check_audit, compare
-from pr_inventory import inventory, target
+from pr_inventory import target
 
 
 def save(path, value):
@@ -277,12 +277,6 @@ def report(directory, output):
 
 
 def main(command, *args):
-    if command == "inventory":
-        path = Path(args[0])
-        plan = json.loads(path.read_text())
-        inventory(plan)
-        save(path, plan)
-        return 0
     return {"planned": planned, "go": record_go, "smoke": record_smoke, "report": report}[command](*args)
 
 

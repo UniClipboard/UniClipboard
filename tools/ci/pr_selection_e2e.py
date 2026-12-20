@@ -28,6 +28,12 @@ def exercise(repo):
     # Include pending selector edits for local replay before committing them.
     for path in ("tools/ci", ".github/workflows"):
         shutil.copytree(ROOT / path, repo / path, dirs_exist_ok=True)
+    # Declare new consumers in the base. The feature changes only the input.
+    manifest = "tools/ci/pr_owners.json"
+    owners = json.loads((repo / manifest).read_text())
+    for owner in ("job:desktop-e2e", "job:headless", "app/desktop/internal/desktopui"):
+        owners[owner]["inputs"].append("tools/uipreview/plan.mjs")
+    (repo / manifest).write_text(json.dumps(owners))
     git("add", "--", "tools/ci", ".github/workflows")
     base = git("commit-tree", git("write-tree"), "-p", revision, "-m", "baseline")
     git("checkout", "--detach", "-q", base)
@@ -36,7 +42,6 @@ def exercise(repo):
     approval.write_text("verified")
     env.update(AUDIT_STATUS=str(approval), GITHUB_HEAD_REF="fixture")
     results = {}
-    manifest = "tools/ci/pr_owners.json"
     schema = "app/mac/Sources/SettingsSchema/Resources/validation-cases.json"
     source = "app/desktop/internal/desktopui/view.go"
 
@@ -98,6 +103,18 @@ def exercise(repo):
     evaluate("missing-audit", schema, level="L2")
     approval.write_text("verified")
     evaluate("component", "app/desktop/internal/desktopkit/actionbar.go", level="L1")
+    if json.loads(plan.read_text())["outputs"]["desktop_e2e"] != "false":
+        raise AssertionError("Desktop component contract changed")
+    evaluate("new-consumers", "tools/uipreview/plan.mjs", ["job:headless", "job:desktop-e2e"])
+    changed = json.loads(plan.read_text())
+    if (any(changed["outputs"][job] != "true" for job in ("headless", "desktop_e2e", "desktop_ui"))
+            or not {"ui-A-H", "ui-remaining", "smoke-1", "smoke-2"} <= changed["expected"].keys()):
+        raise AssertionError("runtime owner did not reach its job or shards")
+    evaluate("module", "plugins/examples/texttools/go.mod", level="L3")
+    module = json.loads(plan.read_text())
+    if any(module["outputs"][job] != "true" for job in
+           ("test", "headless", "desktop_e2e", "desktop_ui", "full_designspec", "desktop_idle_memory")):
+        raise AssertionError("module change failed to widen the other jobs")
     evaluate("unresolved", "app/desktop/internal/desktopkit/asset.bin", replacement="fixture", level="L1")
     evaluate("build-tags", "app/desktop/internal/desktopkit/added_windows.go", level="L2",
              replacement="//go:build windows\n\npackage desktopkit\n")

@@ -29,9 +29,8 @@ def main():
                 assert bool(data["errors"]) != accept
                 return data
 
-        subprocess.run([sys.executable, "-B", "tools/ci/pr_changes.py", "--all", "--plan", plan],
+        subprocess.run([sys.executable, "-B", "tools/ci/pr_changes.py", "--all", "--discover", "--plan", plan],
                        cwd=ROOT, env=env, check=True, stdout=subprocess.DEVNULL)
-        run("inventory", plan)
         data = json.loads(plan.read_text())
         assert len(data["expected"]["smoke-1"]) + len(data["expected"]["smoke-2"]) >= 11
         packages = ["plugin/settings", "tools/uipreview/cmd/recorder"]

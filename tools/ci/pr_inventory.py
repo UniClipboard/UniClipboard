@@ -77,6 +77,29 @@ def broaden(plan, reason):
         plan[key] = broad[key]
 
 
+def target():
+    return json.loads(subprocess.check_output(["go", "env", "-json", "GOOS", "GOARCH", "CGO_ENABLED",
+                                               "GOVERSION", "GOFLAGS"], text=True))
+
+
+def comparison(plan, entries, core, ui, inputs):
+    # A selector edit itself requires broad execution. Replay representative changes
+    # against the exact same checkout to exercise a strict subset as well.
+    paths = ["app/desktop/internal/i18n/locales.json", "app/desktop/internal/desktopui/view.go",
+             "app/mac/Sources/SettingsSchema/Resources/validation-cases.json",
+             "plugins/examples/linkpreview/main.go", "tools/uipreview/cmd/recorder/contract_test.go"]
+    sample = dict(plan, paths=paths, unmatched=None, structural=[], fallback="")
+    proposed = proposal(sample, entries, core, ui, inputs)
+    selected = proposed["selected"]
+    consumers = {entries[p]["dir"] for p in selected}
+    required = {"tools/uipreview/cmd/recorder", "plugin/settings", "engine", "app/desktop/build"}
+    if (proposed["level"] != "L0" or not required <= consumers or not set(selected) < set(core)
+            or "desktop-e2e" not in proposed["suites"] or ui not in proposed["affected"]):
+        raise ValueError("comparison does not exercise the expected runtime and build consumers")
+    plan["comparison"] = dict(proposed, paths=paths)
+    return selected
+
+
 def inventory(plan):
     entries = packages()
     names, inputs = discover(entries)
@@ -98,6 +121,9 @@ def inventory(plan):
     expected = {}
     if core:
         expected["core"] = {p: names[p] for p in core}
+    if jobs["compare"]["scope"] == "run":
+        selected = comparison(plan, entries, core, ui, inputs)
+        expected["compare"] = {p: names[p] for p in selected}
     design = [t for t in names[ui] if t.startswith("TestDesignSpec")]
     if jobs["desktop_ui_race"]["scope"] == "run":
         ordinary = set(names[ui]) - set(design)
@@ -127,7 +153,6 @@ def inventory(plan):
         if sorted(both) != sorted(s["id"] for s in selected):
             raise ValueError("case missing from smoke shards")
     plan.update(expected=expected, inventory=names, desktop_cases=[s["id"] for s in cases],
-                target=json.loads(subprocess.check_output(["go", "env", "-json", "GOOS", "GOARCH", "CGO_ENABLED",
-                                               "GOVERSION"], text=True)))
+                target=target())
     print(f"Discovered {len(entries)} packages, {sum(map(len, names.values()))} Go tests, "
           f"{len(cases)} Desktop cases for {len(expected)} selected shards")

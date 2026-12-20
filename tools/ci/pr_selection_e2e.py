@@ -73,6 +73,11 @@ def exercise(repo):
             raise AssertionError((name, set(wanted) - observed, proposed))
         results[name] = dict(candidate=candidate, scope=proposed["level"], affected=sorted(observed))
 
+    evaluate("selector", "tools/ci/pr_impact.py")
+    paired = json.loads(plan.read_text())
+    if not (paired["expected"]["compare"].keys() < paired["expected"]["core"].keys()
+            and paired["jobs"]["compare"]["scope"] == "run"):
+        raise AssertionError("missing paired run")
     evaluate("schema", schema, ["plugin/settings"])
     evaluate("recorder", source, ["tools/uipreview/cmd/recorder"])
     evaluate("go-build", "plugins/examples/linkpreview/main.go", ["engine"])

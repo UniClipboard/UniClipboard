@@ -171,7 +171,7 @@ def exercise(repo, results):
             raise AssertionError(f"main push cannot reach detection for {path}")
     check("push-recorder", preview({"tools/uipreview/plan.mjs": "edit"}), "lint test", EVENT_NAME="push")
     planner = "tools/ci/pr_changes.py"
-    check("planner", preview({planner: (ROOT / planner).read_text() + "\n"}), FULL)
+    check("planner", preview({planner: (ROOT / planner).read_text() + "\n"}), FULL + " compare")
     root = DESKTOP + " desktop_e2e"
     direct = root + " desktop_race_only"
     check("component", preview({KIT: "edit"}), DESKTOP + " desktop_race_only")

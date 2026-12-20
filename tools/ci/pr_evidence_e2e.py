@@ -48,8 +48,23 @@ def main():
         assert "undeclared process" in run("report", root, output, accept=False)["errors"]
         data["ownership_errors"] = []
         plan.write_text(json.dumps(data))
+        first, second = tests
+        data["comparison"] = {"selected": [first], "excluded": [second]}
+        data["expected"]["compare"] = {first: tests[first]}
+        plan.write_text(json.dumps(data))
+        sample = root / "paired.json"
+        run("planned", "compare", root, sample)
+        pair = run("report", root, output)
+        assert pair["counts"] == good["counts"] and not pair["comparison"]["changed"]
+        mismatch = json.loads(sample.read_text())
+        mismatch["tests"][first][tests[first][0]] = "skip"
+        sample.write_text(json.dumps(mismatch))
+        assert first in run("report", root, output, accept=False)["comparison"]["changed"]
+        sample.unlink()
+        del data["comparison"], data["expected"]["compare"]
+        plan.write_text(json.dumps(data))
         original = json.loads(target.read_text())
-        checks = ["undeclared-process"]
+        checks = ["undeclared-process", "paired-outcome"]
         for name in ("missing-package", "missing-test", "wrong-revision", "wrong-attempt",
                      "cancelled", "duplicate", "missing-shard"):
             receipt = json.loads(json.dumps(original))

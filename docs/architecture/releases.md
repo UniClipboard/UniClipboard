@@ -733,6 +733,15 @@ requests broad execution and fails verification. Unbuildable inventories and
 inconsistent native catalogues fail detection. Source scanning cannot infer
 the meaning of assertions or every runtime read through a helper.
 
+Changes to the selector on a verified direct PR also run a strict subset
+of the broad Go list on the same candidate and target. This comparison
+uses representative inputs even though the selector change itself requires
+full coverage. Each side disables Go test result caching. The report compares
+package and test outcomes, including skips, and lists excluded failures.
+The comparison does not contribute a second time to totals. Runner seconds
+and queue seconds are sums. Elapsed time covers the completed jobs in the
+current attempt before reporting. See the [rollout evidence](../exec/0074-test-selection.md).
+
 The [impact calculation](../../tools/ci/pr_impact.py) records a proposed
 race list alongside the existing list. Production imports propagate through
 callers. Test-only imports, external tests and test embeds stop at the test

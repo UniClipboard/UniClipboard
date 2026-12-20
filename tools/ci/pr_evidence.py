@@ -11,7 +11,8 @@ import sys
 import time
 
 from pr_changes import revision
-from pr_inventory import inventory
+from pr_comparison import attempts, compare
+from pr_inventory import inventory, target
 
 
 def save(path, value):
@@ -25,6 +26,7 @@ def identity():
 
 
 def record_go(shard, file, *args):
+    toolchain = target()
     started = time.monotonic()
     packages, tests, details = {}, defaultdict(dict), Counter()
     tails = defaultdict(lambda: deque(maxlen=36))
@@ -58,7 +60,7 @@ def record_go(shard, file, *args):
                 print("".join(tails.pop(package, ())), file=sys.stderr)
             elif not test:
                 print(action, package, flush=True)
-    save(Path(file), dict(identity(), shard=shard, packages=packages, tests=tests,
+    save(Path(file), dict(identity(), shard=shard, target=toolchain, packages=packages, tests=tests,
                           subtests=details, errors=errors, exit=proc.returncode,
                           seconds=round(time.monotonic() - started, 2)))
     return proc.returncode or int(bool(errors))
@@ -117,6 +119,16 @@ def latest(rows, label, source):
     return current[0]
 
 
+def planned(shard, directory, destination):
+    plans = [json.loads(p.read_text()) for p in Path(directory).rglob("pr-checks-plan.json")]
+    plan = latest(plans, "plan", identity())
+    packages = sorted(plan["expected"][shard])
+    if (not packages or plan["target"] != target() or any(
+            name.startswith("-") or "..." in name or name not in plan["inventory"] for name in packages)):
+        raise ValueError("unverified package selection or target")
+    return record_go(shard, destination, *packages)
+
+
 def collect(directory, report):
     plans, receipts = [], defaultdict(list)
     for file in directory.rglob("*.json"):
@@ -146,10 +158,14 @@ def collect(directory, report):
             result = latest(receipts[shard], shard, report)
             report["results"][shard] = result
             errors.extend(check_shard(shard, wanted, result))
+            if not shard.startswith("smoke-") and result.get("target") != plan["target"]:
+                errors.append(f"{shard} build target differs from detection")
         except ValueError as exc:
             errors.append(str(exc))
     for extra in receipts.keys() - plan["expected"].keys():
         errors.append(f"unexpected shard {extra}")
+    compare(report)
+    attempts(report)
     report["previous_failures"] = [
         {"shard": shard, "attempt": r["attempt"], "exit": r["exit"]}
         for shard, rows in receipts.items() for r in rows if r["exit"] and r["attempt"] != report["attempt"]
@@ -169,6 +185,17 @@ def render(data):
         proposal = plan["proposal"]
         lines[3:3] = [f"Shadow race scope · {proposal['level']} · {len(proposal['selected'])} packages "
                       f"· {len(proposal['excluded'])} proposed exclusions · {proposal['reason']}"]
+    if "comparison" in data:
+        pair = data["comparison"]
+        lines[3:3] = [f"Paired run · {pair['retained']} packages · {pair['tests']} tests · "
+                      f"{pair['excluded']} excluded · {len(pair['changed'])} differences · "
+                      f"{len(pair['excluded_failures'])} excluded failures"]
+    if "timing" in data:
+        timing = data["timing"]
+        lines[3:3] = [f"Completed jobs · elapsed {timing['elapsed']:.0f}s · runner sum {timing['runner']:.0f}s "
+                      f"· queue sum {timing['queue']:.0f}s"]
+    lines[3:3] = [f"Base `{plan.get('base','')[:12]}` · Head `{plan.get('head','')[:12]}` · "
+                  f"Tree `{data['tree'][:12]}` · {len(plan.get('opaque', {}))} opaque consumers"]
     counts = Counter()
     for name, wanted in sorted(plan.get("expected", {}).items()):
         record = results.get(name, {})
@@ -178,11 +205,12 @@ def render(data):
         else:
             n = sum(map(len, wanted.values()))
             seen = Counter(s for tests in record.get("tests", {}).values() for s in tests.values())
-        counts.update(seen)
+        if name != "compare":
+            counts.update(seen)
         lines.append(f"| {name} | {n} | {seen['pass']} | {seen['skip']} | {seen['fail']} | "
                      f"{record.get('seconds', '—')} | {record.get('attempt', '—')} |")
     data["counts"] = {k: counts[k] for k in ("pass", "skip", "fail")}
-    lines += ["", "Counts cover top-level Go tests per shard and Desktop cases. Other jobs have job-level evidence.",
+    lines += ["", "Counts cover top-level Go tests per shard and Desktop cases. Paired repeats are excluded. Other jobs have job-level evidence.",
               "Device coverage and assertion adequacy require separate review.", "", "<pre>"]
     rows = data["errors"] + [f"{name}  {job['scope']}  {data.get('jobs', {}).get(name, '—')}  {job['reason']}"
                              for name, job in plan.get("jobs", {}).items()]
@@ -216,7 +244,7 @@ def main(command, *args):
         inventory(plan)
         save(path, plan)
         return 0
-    return {"go": record_go, "smoke": record_smoke, "report": report}[command](*args)
+    return {"planned": planned, "go": record_go, "smoke": record_smoke, "report": report}[command](*args)
 
 
 if __name__ == "__main__":

@@ -35,6 +35,7 @@ GLOBAL_ALL_FILES = {
     "Makefile",
     ".github/workflows/pr-checks.yml",
     "tools/ci/pr_changes.py",
+    "tools/ci/pr_comparison.py",
     "tools/ci/pr_changes_test.py",
     "tools/ci/pr_checks_e2e.py",
     "tools/ci/pr_evidence.py",
@@ -574,6 +575,9 @@ def plan_checks(args: argparse.Namespace, diff: Diff) -> dict:
     if "test" in hits:
         desktop = direct and diff.desktop_only and any(p.startswith("app/desktop/") for p in paths)
         race = "desktop" if desktop else "root"
+    compare = direct and not diff.fallback and race == "root" and any(
+        p in GLOBAL_ALL_FILES and p.startswith("tools/ci/") for p in paths
+    )
     component = race == "desktop" and all(
         re.fullmatch(r"app/desktop/internal/desktopkit/[\w-]+\.go", p)
         and not p.endswith("/acceptance_test.go") for p in paths
@@ -588,7 +592,7 @@ def plan_checks(args: argparse.Namespace, diff: Diff) -> dict:
     )
 
     flags = {key: key in hits for key in ("lint", "headless", "desktop_ui", "unicd_memory", "desktop_idle_memory")}
-    flags.update(test=race != "off", desktop_race_only=race == "desktop", desktop_e2e=smoke,
+    flags.update(compare=compare, test=race != "off", desktop_race_only=race == "desktop", desktop_e2e=smoke,
                  full_designspec=design == "full", preflight=args.preflight, integration=not args.preflight)
     flags.update({name: bool(reason) for name, reason in group.items()})
     outputs = {key: boolean(value) for key, value in flags.items()}
@@ -612,6 +616,7 @@ def plan_checks(args: argparse.Namespace, diff: Diff) -> dict:
     job("repository_docs", args.pull_request or args.merge_group, event)
     job("schema_check", args.preflight and flags["test"], hits.get("test") if args.preflight else "no preflight")
     job("lint", flags["lint"], hits.get("lint"))
+    job("compare", compare, "paired selector validation" if compare else "no selector comparison")
     job("test_core", race, hits.get("test"), integration=True)
     job("desktop_ui_race", flags["desktop_ui"], hits.get("desktop_ui"), integration=True)
     job("desktop_designspec", design, hits.get("full_designspec") or hits.get("desktop_ui"), integration=True)

@@ -1,0 +1,207 @@
+{
+  "generatedAt": "2026-12-20T09:30:41Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "快捷面板在可粘贴但目标应用名为空时显示本地化回退文案，悬浮 Stack 光标卡片的退出提示也改为按当前语言显示。",
+  "changedFiles": [
+    "app/desktop/e2e/cases/quick-panel-screenshots.txtar",
+    "app/desktop/internal/desktopui/acceptance_quick_panel_screenshots_test.go",
+    "app/desktop/internal/desktopui/quick_panel_view.go",
+    "app/desktop/internal/quickpanel/native_windows.go",
+    "app/desktop/internal/stackui/view.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "quick-panel",
+      "reason": "粘贴目标名称为空时改用本地化的“粘贴到原应用”提示；Windows 原生目标捕获不再预填固定中文名称。"
+    },
+    {
+      "surface": "stack-cursor",
+      "reason": "空堆叠状态下的退出快捷键提示改为本地化显示。"
+    }
+  ],
+  "reviewHints": [
+    "检查快捷面板的粘贴目标提示：空目标名时显示本地化回退文案，有目标名时仍带出名称，不可粘贴时不应提示粘贴。",
+    "检查 Stack 光标卡片的退出提示是否随语言切换，且 Esc 快捷键仍清晰可辨。"
+  ],
+  "scenarios": [
+    {
+      "id": "quick-panel-paste-target",
+      "title": "快捷面板粘贴目标提示",
+      "page": "quick-panel",
+      "theme": "dark",
+      "width": 680,
+      "height": 520,
+      "pixelScale": 2,
+      "durationSec": 3.790188297,
+      "mp4": "quick-panel-paste-target.mp4",
+      "gif": "quick-panel-paste-target.gif",
+      "screenshots": [
+        {
+          "file": "quick-panel-paste-target-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录当前预览区及粘贴提示的可见文案。",
+          "width": 1640,
+          "height": 884
+        },
+        {
+          "file": "quick-panel-paste-target-02-step-5.png",
+          "name": "step-5",
+          "caption": "复核选中记录后的预览提示是否清晰且不易混淆。",
+          "width": 1640,
+          "height": 884
+        },
+        {
+          "file": "quick-panel-paste-target-03-step-7.png",
+          "name": "step-7",
+          "caption": "截取当前深色模式界面，查看目标名缺失时的回退文案及其与内容操作的区分。",
+          "width": 1640,
+          "height": 884
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看快捷面板当前内容与预览区状态。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录当前预览区及粘贴提示的可见文案。",
+          "target": "quick-panel-paste-target-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "选中一条文本记录，检查预览区的粘贴目标提示。",
+          "target": "历史：Q4 桌面端发布检查清单",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "停留查看提示文案，确认其与内容操作区分清楚。",
+          "target": "历史：Q4 桌面端发布检查清单",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "复核选中记录后的预览提示是否清晰且不易混淆。",
+          "target": "quick-panel-paste-target-02-step-5.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "检查当前快捷面板及预览卫星窗，确认粘贴目标提示的显示位置。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取当前深色模式界面，查看目标名缺失时的回退文案及其与内容操作的区分。",
+          "target": "quick-panel-paste-target-03-step-7.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "stack-cursor-exit-hint",
+      "title": "Stack 光标卡片退出提示",
+      "page": "stack-cursor",
+      "theme": "dark",
+      "width": 680,
+      "height": 520,
+      "pixelScale": 2,
+      "durationSec": 1.353816508,
+      "mp4": "stack-cursor-exit-hint.mp4",
+      "gif": "stack-cursor-exit-hint.gif",
+      "screenshots": [
+        {
+          "file": "stack-cursor-exit-hint-01-step-2.png",
+          "name": "step-2",
+          "caption": "截图记录卡片内容与 Esc 退出提示的当前位置和可读性。",
+          "width": 612,
+          "height": 340
+        },
+        {
+          "file": "stack-cursor-exit-hint-02-step-4.png",
+          "name": "step-4",
+          "caption": "截图记录切换后的卡片；若仍未出现空堆叠状态或退出提示，本轮仅据当前画面评估。",
+          "width": 612,
+          "height": 340
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察当前悬浮 Stack 卡片及可见文字；当前节点显示为第 1/3 张。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录卡片内容与 Esc 退出提示的当前位置和可读性。",
+          "target": "stack-cursor-exit-hint-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录切换后的卡片；若仍未出现空堆叠状态或退出提示，本轮仅据当前画面评估。",
+          "target": "stack-cursor-exit-hint-02-step-4.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "stack-light",
+      "title": "悬浮 Stack 控制条",
+      "page": "stack",
+      "theme": "light",
+      "width": 1200,
+      "height": 760,
+      "pixelScale": 2,
+      "durationSec": 2.134091345,
+      "mp4": "stack-light.mp4",
+      "gif": "stack-light.gif",
+      "screenshots": [
+        {
+          "file": "stack-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录切换前的显示状态。",
+          "width": 1208,
+          "height": 248
+        },
+        {
+          "file": "stack-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "检查当前序号与预览内容是否随选择更新。",
+          "width": 1208,
+          "height": 248
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "先确认 Stack 控制条当前序号和预览内容。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录切换前的显示状态。",
+          "target": "stack-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击“下一张”切换到下一条记录。",
+          "target": "下一张",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查当前序号与预览内容是否随选择更新。",
+          "target": "stack-light-02-step-4.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

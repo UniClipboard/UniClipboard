@@ -989,6 +989,6 @@ type managementSession struct{ s *session }
 
 func (m managementSession) Manage(ctx context.Context, in plugin.ManagementRequest) (plugin.ManagementResult, error) {
 	var out plugin.ManagementResult
-	_, err := m.s.conn.Call(ctx, rpc.CallOptions{Method: rpc.MethodManage, Timeout: 5 * time.Second, Params: in}, &out)
+	_, err := m.s.conn.Call(ctx, rpc.CallOptions{Method: rpc.MethodManage, Timeout: 5 * time.Second, Params: rpc.ManagementRequest{Method: in.Method, Operation: in.Operation, Run: in.Run, Request: in.Request, Revision: rpc.U64(in.Revision), Step: in.Step, Acknowledge: in.Acknowledge}}, &out)
 	return out, err
 }

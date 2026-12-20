@@ -695,3 +695,14 @@ func (r Receive) Validate() error {
 	}
 	return nil
 }
+
+// ManagementRequest encodes revisions as canonical decimal strings.
+type ManagementRequest struct {
+	Method      string `json:"method"`
+	Operation   string `json:"operation,omitempty"`
+	Run         string `json:"run,omitempty"`
+	Request     string `json:"request,omitempty"`
+	Revision    U64    `json:"revision,omitempty"`
+	Step        string `json:"step,omitempty"`
+	Acknowledge bool   `json:"acknowledge,omitempty"`
+}

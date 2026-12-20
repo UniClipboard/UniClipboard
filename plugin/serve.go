@@ -647,11 +647,14 @@ func (s *server) manage(ctx context.Context, c *rpc.Call) (any, error) {
 	if err := s.started(); err != nil {
 		return nil, err
 	}
-	var in ManagementRequest
+	var in rpc.ManagementRequest
 	if rpc.Decode(c.Params, &in) != nil {
 		return nil, rpc.NewError(rpc.CodeInvalidArgument)
 	}
 	var out ManagementResult
-	err := safely(func() (err error) { out, err = m.Manage(ctx, in); return err })
+	err := safely(func() (err error) {
+		out, err = m.Manage(ctx, ManagementRequest{Method: in.Method, Operation: in.Operation, Run: in.Run, Request: in.Request, Revision: uint64(in.Revision), Step: in.Step, Acknowledge: in.Acknowledge})
+		return err
+	})
 	return out, err
 }

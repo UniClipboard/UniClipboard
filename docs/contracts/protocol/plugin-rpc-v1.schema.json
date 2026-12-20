@@ -19,7 +19,7 @@
         "method":{"enum":["describe","start","read","submit","cancel"]},
         "run":{"$ref":"#/$defs/id"}, "operation":{"$ref":"#/$defs/id"},
         "request":{"type":"string","maxLength":128}, "step":{"type":"string","maxLength":64},
-        "revision":{"type":"integer","minimum":0}, "acknowledge":{"type":"boolean"}
+        "revision":{"$ref":"#/$defs/uint64"}, "acknowledge":{"type":"boolean"}
       }
     },
     "management_result": {

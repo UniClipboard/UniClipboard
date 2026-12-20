@@ -268,32 +268,20 @@ func pluginInstall(ctx context.Context, args []string, root, cfg string, out io.
 	if conf, err := loadConfig(cfg); err == nil {
 		opt.MirrorURL = conf.Plugins.MirrorURL
 	}
-	enable := false
-	for i := 1; i < len(args); i++ {
-		switch args[i] {
-		case "--enable":
-			enable = true
-		case "--replace":
-			opt.Replace = true
-		case "--build":
-			opt.Build = true
-		case "--ref", "--path", "--mirror":
-			flag := args[i]
-			i++
-			if i == len(args) || args[i] == "" || strings.HasPrefix(args[i], "--") {
-				return errors.New("missing plugin installation option value")
-			}
-			switch flag {
-			case "--ref":
-				opt.Ref = args[i]
-			case "--path":
-				opt.Path = args[i]
-			case "--mirror":
-				opt.MirrorURL = args[i]
-			}
-		default:
-			return errors.New("unknown plugin installation option")
-		}
+	fs, parseErr := strictOptions("plugin install", args[1:])
+	if parseErr != nil && (strings.HasPrefix(parseErr.Error(), "flag needs an argument") || strings.HasPrefix(parseErr.Error(), "missing plugin")) {
+		return errors.New("missing plugin installation option value")
+	}
+	if parseErr != nil || fs.NArg() != 0 {
+		return errors.New("unknown plugin installation option")
+	}
+	enable, _ := fs.GetBool("enable")
+	opt.Replace, _ = fs.GetBool("replace")
+	opt.Build, _ = fs.GetBool("build")
+	opt.Ref, _ = fs.GetString("ref")
+	opt.Path, _ = fs.GetString("path")
+	if fs.Changed("mirror") {
+		opt.MirrorURL, _ = fs.GetString("mirror")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()

@@ -6,13 +6,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"strings"
+
+	flag "github.com/spf13/pflag"
 
 	"github.com/BurntSushi/toml"
 
@@ -51,11 +52,8 @@ func runInit(args []string, in *os.File, out, errOut io.Writer, defaultJSON bool
 		return 0
 	}
 	fs := flag.NewFlagSet("unic init", flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
-	deviceName := fs.String("name", "", "device display name")
-	fresh := fs.Bool("fresh", false, "start fresh even if v1 data exists")
-	discardPending := fs.Bool("discard-pending", false, "abandon an incomplete pending migration when used with --fresh")
-	jsonMode := fs.Bool("json", defaultJSON, "output JSON")
+
+	deviceName, fresh, discardPending, jsonMode := initFlags(fs, defaultJSON)
 	pos, err := parse(fs, args)
 	if err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -432,4 +430,12 @@ func initFailure(jsonMode bool, w io.Writer, reason, message, next string) {
 		return
 	}
 	_, _ = fmt.Fprintln(w, errorLine(message))
+}
+
+func initFlags(fs *flag.FlagSet, defaultJSON bool) (*string, *bool, *bool, *bool) {
+	deviceName := fs.String("name", "", "device display name")
+	fresh := fs.Bool("fresh", false, "start fresh even if v1 data exists")
+	discardPending := fs.Bool("discard-pending", false, "abandon an incomplete pending migration when used with --fresh")
+	jsonMode := fs.Bool("json", defaultJSON, "output JSON")
+	return deviceName, fresh, discardPending, jsonMode
 }

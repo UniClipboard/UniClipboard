@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -13,6 +12,8 @@ import (
 	"strings"
 	"text/tabwriter"
 	"time"
+
+	flag "github.com/spf13/pflag"
 
 	"github.com/BurntSushi/toml"
 
@@ -24,276 +25,224 @@ import (
 	"github.com/uniclipboard/unic/internal/servicelifecycle"
 )
 
-func runCLI(ctx context.Context, c *api.Client, l leaf, args []string) error {
-	// Request deadlines come from the client transport and start after service acquisition.
-	short := ctx
+func executeDevSubmission(ctx context.Context, c *api.Client, args []string) error {
+	if len(args) != 1 {
+		return errors.New("usage: unic dev submission REQUEST_ID")
+	}
+	out, e := c.Submission(ctx, args[0])
+	if e != nil {
+		return e
+	}
+	return json.NewEncoder(os.Stdout).Encode(out)
+}
 
-	switch l.Name {
-	case "api token show", "api token rotate":
-		return runExternalAPI(ctx, l.Name, args)
-	case "send":
-		return runSubmit(short, c, args)
-	case "dev submission":
-		if len(args) != 1 {
-			return fmt.Errorf("usage: unic dev submission REQUEST_ID")
-		}
-		out, e := c.Submission(short, args[0])
-		if e != nil {
-			return e
-		}
-		return json.NewEncoder(os.Stdout).Encode(out)
-	case "recv":
-		return runReceive(ctx, c, args)
-	case "dev capabilities":
-		out, e := c.Capabilities(short)
-		if e != nil {
-			return e
-		}
-		return json.NewEncoder(os.Stdout).Encode(out)
-	case "dev logs level":
-		return runLogLevels(short, c, append([]string{"level"}, args...))
-	case "dev logs export":
-		return runLogExport(short, args)
-	case "dev logs help":
-		fmt.Println("usage: unic dev logs level [debug|info|warn|error|reset] [--target local|remote] [--for 15m]\n" + logExportUsage)
-		return nil
-	case "dev diagnostics telemetry":
-		if len(args) != 0 {
-			return fmt.Errorf("usage: unic dev diagnostics telemetry")
-		}
-		state, err := c.Telemetry(short)
-		if err != nil {
-			return err
-		}
-		return json.NewEncoder(os.Stdout).Encode(state)
-	case "status":
-		return runStatus(ctx, args, globalJSON)
+func executeDevCapabilities(ctx context.Context, c *api.Client, args []string) error {
+	out, e := c.Capabilities(ctx)
+	if e != nil {
+		return e
+	}
+	return json.NewEncoder(os.Stdout).Encode(out)
+}
 
-	case "channel pair":
-		return runChannelPair(short, c, args)
-	case "channel add":
-		return runChannelAdd(short, c, args)
-	case "channel pause", "channel resume", "channel remove":
-		action := strings.TrimPrefix(l.Name, "channel ")
-		return runChannelManage(short, c, append([]string{action}, args...))
+func executeDevDiagnosticsTelemetry(ctx context.Context, c *api.Client, args []string) error {
+	if len(args) != 0 {
+		return errors.New("usage: unic dev diagnostics telemetry")
+	}
+	state, err := c.Telemetry(ctx)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(state)
+}
 
-	case "device addr":
-		backend := ""
-		if len(args) != 0 {
-			if len(args) != 2 || args[0] != "--backend" || args[1] == "" {
-				return usageError("usage: unic device addr [--backend INSTANCE]")
-			}
-			backend = args[1]
-		}
-		ticket, err := c.ExportTicketVia(short, backend)
-		if err != nil {
-			return err
-		}
-		fmt.Println(ticket)
-		if current.temporary() {
-			fmt.Fprintln(os.Stderr, "this address works only while a unic service runs; run `unic daemon start` to keep it reachable.")
-		}
+func executeChannelPause(name string) handler {
+	return func(ctx context.Context, c *api.Client, args []string) error {
+		action := strings.TrimPrefix(name, "channel ")
+		return runChannelManage(ctx, c, append([]string{action}, args...))
+	}
+}
 
-	case "dev cache":
-		if len(args) > 1 || (len(args) == 1 && args[0] != "--json") {
-			return usageError("usage: unic dev cache [--json]")
+func executeDeviceAddr(ctx context.Context, c *api.Client, args []string) error {
+	backend := ""
+	if len(args) != 0 {
+		if len(args) != 2 || args[0] != "--backend" || args[1] == "" {
+			return usageError("usage: unic device addr [--backend INSTANCE]")
 		}
-		state, err := c.FileCache(short)
-		if err != nil {
-			return err
-		}
-		return json.NewEncoder(os.Stdout).Encode(state)
-	case "config path":
-		if len(args) != 0 {
-			return usageError("usage: unic config path")
-		}
-		p, err := paths.ResolveConfig()
-		if err != nil {
-			return err
-		}
-		fmt.Println(p)
-		return nil
-	case "config":
-		if len(args) != 0 && (len(args) != 1 || args[0] != "--json") && (len(args) != 3 || args[0] != "set") && (len(args) != 2 || args[0] != "apply") {
-			return usageError("usage: unic config [--json|set <key> <TOML-value>|apply <file>] | unic config path")
-		}
-		st, err := c.Config(short)
-		if err != nil {
-			return err
-		}
-		if len(args) > 1 {
-			var raw []byte
-			if args[0] == "set" {
-				raw, err = config.Set(st.Config, args[1], args[2])
-			} else {
-				raw, err = os.ReadFile(args[1])
-			}
-			if err != nil {
-				return err
-			}
-			st, err = c.SaveConfig(short, st.Revision, raw)
-			if err != nil {
-				return err
-			}
-		}
-		if globalJSON || (len(args) == 1 && args[0] == "--json") {
-			return json.NewEncoder(os.Stdout).Encode(st)
-		}
-		if st.ApplyError != "" {
-			return fmt.Errorf("%s", st.ApplyError)
-		}
-		fmt.Printf("# file: %s  (edit and save; it applies at once)\n", st.Path)
-		if st.Error != "" {
-			fmt.Printf("# ERROR, last edit not applied (the settings below are the previous ones):\n#   %s\n", st.Error)
-		}
-		for _, warning := range st.DeprecationWarnings {
-			fmt.Printf("# deprecated: %s\n", warning)
-		}
-		if len(st.RestartRequired) > 0 {
-			fmt.Printf("# run `unic daemon restart` to apply: %s\n", strings.Join(st.RestartRequired, ", "))
-		}
-		return toml.NewEncoder(os.Stdout).Encode(st.Config)
+		backend = args[1]
+	}
+	ticket, err := c.ExportTicketVia(ctx, backend)
+	if err != nil {
+		return err
+	}
+	fmt.Println(ticket)
+	if current.temporary() {
+		fmt.Fprintln(os.Stderr, "this address works only while a unic service runs; run `unic daemon start` to keep it reachable.")
+	}
+	return nil
+}
 
-	case "device path":
-		if len(args) < 3 {
-			return errors.New("usage: unic device path pause|resume|remove|policy BINDING_ID REVISION [--text DIR] [--images DIR] [--files DIR]")
-		}
-		revision, err := strconv.ParseInt(args[2], 10, 64)
-		if err != nil || revision <= 0 {
-			return errors.New("positive binding revision required")
-		}
-		switch args[0] {
-		case "pause", "resume":
-			if len(args) != 3 {
-				return errors.New("usage: unic device path pause|resume|remove BINDING_ID REVISION")
-			}
-			en := args[0] == "resume"
-			out, err := c.SetBindingSync(short, args[1], api.BindingEdit{Revision: revision, Enabled: &en})
-			if err != nil {
-				return err
-			}
-			return json.NewEncoder(os.Stdout).Encode(out)
-		case "remove":
-			if len(args) != 3 {
-				return errors.New("usage: unic device path pause|resume|remove BINDING_ID REVISION")
-			}
-			return c.RemoveBinding(short, args[1], revision)
-		case "policy":
-			if len(args) == 3 {
-				return errors.New("usage: unic device path policy BINDING_ID REVISION [--text DIR] [--images DIR] [--files DIR]")
-			}
-			pol := engine.DefaultBindingSyncPolicy()
-			if st, serr := c.Status(short); serr == nil {
-				for _, p := range st.Peers {
-					for _, b := range p.Bindings {
-						if b.ID == args[1] {
-							pol = b.Policy.Normalized()
-						}
-					}
-				}
-			}
-			for i := 3; i < len(args); i += 2 {
-				if i+1 >= len(args) {
-					return errors.New("missing direction value (bidirectional|send_only|receive_only|disabled)")
-				}
-				dir := engineapi.SyncDirection(args[i+1])
-				if !dir.Valid() {
-					return fmt.Errorf("invalid sync direction %q (want bidirectional|send_only|receive_only|disabled)", args[i+1])
-				}
-				switch args[i] {
-				case "--text":
-					pol.Text = dir
-				case "--images":
-					pol.Images = dir
-				case "--files":
-					pol.Files = dir
-				default:
-					return fmt.Errorf("unknown policy flag %q", args[i])
-				}
-			}
-			out, err := c.SetBindingSync(short, args[1], api.BindingEdit{Revision: revision, Policy: &pol})
-			if err != nil {
-				return err
-			}
-			return json.NewEncoder(os.Stdout).Encode(out)
-		}
-		return errors.New("unknown binding action")
-	case "device backends":
-		asJSON := globalJSON
-		for _, a := range args {
-			if a == "--json" {
-				asJSON = true
-			} else {
-				return usageError("usage: unic device backends [--json]")
-			}
-		}
-		backends, err := c.SyncBackends(short)
-		if err != nil {
-			return err
-		}
-		if asJSON || !outTTY {
-			return json.NewEncoder(os.Stdout).Encode(backends)
-		}
-		if len(backends) == 0 {
-			fmt.Println("no sync backends configured")
-			return nil
-		}
-		w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-		_, _ = fmt.Fprintln(w, "ID\tIMPLEMENTATION\tTRANSPORT\tPAIRING\tSTATE")
-		for _, b := range backends {
-			_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%t\t%s\n", b.ID, b.ImplementationID, b.TransportKind, b.Pairing, b.State)
-		}
-		return w.Flush()
+func executeDevCache(ctx context.Context, c *api.Client, args []string) error {
+	if len(args) > 1 || (len(args) == 1 && args[0] != "--json") {
+		return usageError("usage: unic dev cache [--json]")
+	}
+	state, err := c.FileCache(ctx)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(state)
+}
 
-	case "device list":
-		asJSON := globalJSON
-		var refresh bool
-		for _, a := range args {
-			switch a {
-			case "--json":
-				asJSON = true
-			case "--refresh":
-				refresh = true
-			default:
-				return usageError("usage: unic device list [--refresh] [--json]")
-			}
-		}
-		var st api.Status
-		var err error
-		if refresh {
-			rctx, rcancel := context.WithTimeout(ctx, 12*time.Second)
-			st, err = c.RefreshDevices(rctx, "")
-			rcancel()
+func executeConfigPath(ctx context.Context, c *api.Client, args []string) error {
+	if len(args) != 0 {
+		return usageError("usage: unic config path")
+	}
+	p, err := paths.ResolveConfig()
+	if err != nil {
+		return err
+	}
+	fmt.Println(p)
+	return nil
+}
+
+func executeConfig(ctx context.Context, c *api.Client, args []string) error {
+	if len(args) != 0 && (len(args) != 1 || args[0] != "--json") && (len(args) != 3 || args[0] != "set") && (len(args) != 2 || args[0] != "apply") {
+		return usageError("usage: unic config [--json|set <key> <TOML-value>|apply <file>] | unic config path")
+	}
+	st, err := c.Config(ctx)
+	if err != nil {
+		return err
+	}
+	if len(args) > 1 {
+		var raw []byte
+		if len(args) == 3 {
+			raw, err = config.Set(st.Config, args[1], args[2])
 		} else {
-			st, err = c.Status(short)
+			raw, err = os.ReadFile(args[1])
 		}
 		if err != nil {
 			return err
 		}
-		if asJSON {
-			return json.NewEncoder(os.Stdout).Encode(st)
-		}
-		printPeers(st.Peers)
-		printPending(st.Pending)
-
-	case "device rename":
-		return runDeviceRename(short, c, args)
-
-	case "pair":
-		return runPairCommand(ctx, c, args)
-
-	case "device add":
-		pos, backend, noQR, err := parsePairingArgs(args, "usage: unic device add [CODE|TICKET] [--backend INSTANCE] [--no-qr]")
+		st, err = c.SaveConfig(ctx, st.Revision, raw)
 		if err != nil {
 			return err
 		}
-		if len(pos) == 0 {
-			return runDeviceAddInvite(ctx, c, backend, noQR)
-		}
-		return runDeviceAddJoin(ctx, c, pos, backend)
+	}
+	if globalJSON || (len(args) == 1 && args[0] == "--json") {
+		return json.NewEncoder(os.Stdout).Encode(st)
+	}
+	if st.ApplyError != "" {
+		return fmt.Errorf("%s", st.ApplyError)
+	}
+	fmt.Printf("# file: %s  (edit and save; it applies at once)\n", st.Path)
+	if st.Error != "" {
+		fmt.Printf("# ERROR, last edit not applied (the settings below are the previous ones):\n#   %s\n", st.Error)
+	}
+	for _, warning := range st.DeprecationWarnings {
+		fmt.Printf("# deprecated: %s\n", warning)
+	}
+	if len(st.RestartRequired) > 0 {
+		fmt.Printf("# run `unic daemon restart` to apply: %s\n", strings.Join(st.RestartRequired, ", "))
+	}
+	return toml.NewEncoder(os.Stdout).Encode(st.Config)
+}
 
-	case "device approve", "device reject":
-		approve := l.Name == "device approve"
+func executeDevicePath(ctx context.Context, c *api.Client, args []string) error {
+	if len(args) < 3 {
+		return errors.New("usage: unic device path pause|resume|remove|policy BINDING_ID REVISION [--text DIR] [--images DIR] [--files DIR]")
+	}
+	revision, err := strconv.ParseInt(args[2], 10, 64)
+	if err != nil || revision <= 0 {
+		return errors.New("positive binding revision required")
+	}
+	switch args[0] {
+	case "pause", "resume":
+		if len(args) != 3 {
+			return errors.New("usage: unic device path pause|resume|remove BINDING_ID REVISION")
+		}
+		en := args[0] == "resume"
+		out, err := c.SetBindingSync(ctx, args[1], api.BindingEdit{Revision: revision, Enabled: &en})
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(out)
+	case "remove":
+		if len(args) != 3 {
+			return errors.New("usage: unic device path pause|resume|remove BINDING_ID REVISION")
+		}
+		return c.RemoveBinding(ctx, args[1], revision)
+	case "policy":
+		return editBindingPolicy(ctx, c, args, revision)
+	}
+	return errors.New("unknown binding action")
+}
+
+func executeDeviceBackends(ctx context.Context, c *api.Client, args []string) error {
+	fs, parseErr := strictOptions("device backends", args)
+	if parseErr != nil || fs.NArg() != 0 {
+		return usageError("usage: unic device backends [--json]")
+	}
+	asJSON, _ := fs.GetBool("json")
+
+	backends, err := c.SyncBackends(ctx)
+	if err != nil {
+		return err
+	}
+	if asJSON || !outTTY {
+		return json.NewEncoder(os.Stdout).Encode(backends)
+	}
+	if len(backends) == 0 {
+		fmt.Println("no sync backends configured")
+		return nil
+	}
+	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	_, _ = fmt.Fprintln(w, "ID\tIMPLEMENTATION\tTRANSPORT\tPAIRING\tSTATE")
+	for _, b := range backends {
+		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%t\t%s\n", b.ID, b.ImplementationID, b.TransportKind, b.Pairing, b.State)
+	}
+	return w.Flush()
+}
+
+func executeDeviceList(ctx context.Context, c *api.Client, args []string) error {
+	fs, parseErr := strictOptions("device list", args)
+	if parseErr != nil || fs.NArg() != 0 {
+		return usageError("usage: unic device list [--refresh] [--json]")
+	}
+	asJSON, _ := fs.GetBool("json")
+	refresh, _ := fs.GetBool("refresh")
+	var st api.Status
+	var err error
+	if refresh {
+		rctx, rcancel := context.WithTimeout(ctx, 12*time.Second)
+		st, err = c.RefreshDevices(rctx, "")
+		rcancel()
+	} else {
+		st, err = c.Status(ctx)
+	}
+	if err != nil {
+		return err
+	}
+	if asJSON {
+		return json.NewEncoder(os.Stdout).Encode(st)
+	}
+	printPeers(st.Peers)
+	printPending(st.Pending)
+	return nil
+}
+
+func executeDeviceAdd(ctx context.Context, c *api.Client, args []string) error {
+	pos, backend, noQR, err := parsePairingArgs(args, "usage: unic device add [CODE|TICKET] [--backend INSTANCE] [--no-qr]")
+	if err != nil {
+		return err
+	}
+	if len(pos) == 0 {
+		return runDeviceAddInvite(ctx, c, backend, noQR)
+	}
+	return runDeviceAddJoin(ctx, c, pos, backend)
+}
+
+func executeDeviceApprove(name string) handler {
+	return func(ctx context.Context, c *api.Client, args []string) error {
+		approve := name == "device approve"
 		if len(args) > 0 && strings.HasPrefix(args[0], "lan:") {
 			return decideLAN(ctx, c, approve, args)
 		}
@@ -307,101 +256,61 @@ func runCLI(ctx context.Context, c *api.Client, l leaf, args []string) error {
 			return fmt.Errorf("usage: %s device reject <request-id>", pairingCLI())
 		}
 		if approve {
-			ps, err := c.Pending(short)
-			if err != nil {
-				return err
-			}
-			var approval api.Approval
-			for _, p := range ps {
-				if p.ID == args[0] {
-					approval = api.Approval{Fingerprint: args[1], Revision: p.Revision, Bindings: p.Bindings}
-					break
-				}
-			}
-			if approval.Revision == 0 {
-				return fmt.Errorf("no pending request for this ID on this device; run `%s device list` and use the ID under \"Waiting for your approval\" (approve any request on the other device there)", pairingCLI())
-			}
-			p, err := c.Approve(short, args[0], approval)
-			if err != nil {
-				return err
-			}
-			fmt.Printf("approved %s (%s) on this device. Both devices must approve before they can connect.\n", p.Name, p.ID)
+			return approvePending(ctx, c, args)
 		} else {
-			if err := c.Reject(short, args[0]); err != nil {
+			if err := c.Reject(ctx, args[0]); err != nil {
 				return err
 			}
 			fmt.Println("rejected")
 		}
+		return nil
+	}
+}
 
-	case "device suggest":
-		return runDeviceSuggest(short, c, args)
-
-	case "device suggestions":
-		return runDeviceSuggest(short, c, append([]string{"list"}, args...))
-
-	case "device suggest-pair":
-		return runDeviceSuggest(short, c, append([]string{"pair"}, args...))
-
-	case "device suggest-ignore":
-		return runDeviceSuggest(short, c, append([]string{"ignore"}, args...))
-
-	case "device suggest-restore":
-		return runDeviceSuggest(short, c, append([]string{"restore"}, args...))
-
-	case "device channel-add":
-		return runChannelAdd(short, c, args)
-
-	case "device channel":
-		return runChannelManage(short, c, args)
-
-	case "device remove":
-		if len(args) != 1 {
-			return usageError("usage: unic device remove <id>")
-		}
-		if err := c.Unpair(short, args[0]); err != nil {
-			return err
-		}
-		fmt.Println("removed")
-
-	case "dev copy":
-		return copyCmd(short, c, args)
-
-	case "dev paste":
-		v, err := c.Clipboard(short)
-		if err != nil {
-			return err
-		}
-		switch {
-		case len(v.Files) > 0:
-			fmt.Println(strings.Join(v.Files, "\n"))
-		case v.Text != "":
-			fmt.Print(v.Text)
-		default:
-			return fmt.Errorf("the clipboard holds no text or files (%s)", v.Summary)
-		}
-
-	case "dev watch":
-		err := c.Events(ctx, func(ev api.Event) {
-			t := time.Unix(ev.Time, 0).Format("15:04:05")
-			fmt.Printf("%s %-9s %s %s\n", t, ev.Kind, ev.Peer, ev.Info)
-		})
-		var acquire *acquireError
-		if ctx.Err() == nil && !errors.As(err, &acquire) && !errors.Is(err, api.ErrNoDaemon) {
-			// The stream ended without a cancel: the service stopped or was replaced.
-			return &incompleteError{"the service stopped or was replaced; the event stream ended"}
-		}
+func executeDeviceRemove(ctx context.Context, c *api.Client, args []string) error {
+	if len(args) != 1 {
+		return usageError("usage: unic device remove <id>")
+	}
+	if err := c.Unpair(ctx, args[0]); err != nil {
 		return err
+	}
+	fmt.Println("removed")
+	return nil
+}
 
+func executeDevPaste(ctx context.Context, c *api.Client, args []string) error {
+	v, err := c.Clipboard(ctx)
+	if err != nil {
+		return err
+	}
+	switch {
+	case len(v.Files) > 0:
+		fmt.Println(strings.Join(v.Files, "\n"))
+	case v.Text != "":
+		fmt.Print(v.Text)
 	default:
-		return fmt.Errorf("unknown command %q (try `unic help`)", l.Name)
+		return fmt.Errorf("the clipboard holds no text or files (%s)", v.Summary)
 	}
 	return nil
+}
+
+func executeDevWatch(ctx context.Context, c *api.Client, args []string) error {
+	err := c.Events(ctx, func(ev api.Event) {
+		t := time.Unix(ev.Time, 0).Format("15:04:05")
+		fmt.Printf("%s %-9s %s %s\n", t, ev.Kind, ev.Peer, ev.Info)
+	})
+	var acquire *acquireError
+	if ctx.Err() == nil && !errors.As(err, &acquire) && !errors.Is(err, api.ErrNoDaemon) {
+		// The stream ended without a cancel: the service stopped or was replaced.
+		return &incompleteError{"the service stopped or was replaced; the event stream ended"}
+	}
+	return err
 }
 
 func copyCmd(ctx context.Context, c *api.Client, args []string) error {
 	if len(args) > 0 && (args[0] == "-f" || args[0] == "--file") {
 		if len(args) == 1 {
-			return fmt.Errorf("usage: unic dev copy -f <file> [more files]")
+			return errors.New("usage: unic dev copy -f <file> [more files]")
 		}
 		var files []string
 		for _, a := range args[1:] {
@@ -642,8 +551,9 @@ func isSixDigits(s string) bool {
 
 func runStatus(ctx context.Context, args []string, asJSONDefault bool) error {
 	fs := flag.NewFlagSet("status", flag.ContinueOnError)
+
 	fs.SetOutput(io.Discard)
-	asJSON := fs.Bool("json", asJSONDefault, "output JSON")
+	asJSON := jsonFlag(fs, asJSONDefault)
 	pos, err := parse(fs, args)
 	if err != nil || len(pos) != 0 {
 		return usageError("usage: unic status [--json]")
@@ -733,9 +643,8 @@ func runStatus(ctx context.Context, args []string, asJSONDefault bool) error {
 
 func runDeviceRename(ctx context.Context, c *api.Client, args []string) error {
 	fs := flag.NewFlagSet("device rename", flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
-	clearName := fs.Bool("clear", false, "clear custom name and revert to reported name")
-	asJSON := fs.Bool("json", globalJSON, "output JSON")
+
+	clearName, asJSON := deviceRenameFlags(fs)
 	pos, err := parse(fs, args)
 	if err != nil {
 		return usageError("usage: unic device rename <id> [NAME] [--clear] [--json]")
@@ -841,8 +750,9 @@ func runDeviceSuggest(ctx context.Context, c *api.Client, args []string) error {
 
 func runChannelAdd(ctx context.Context, c *api.Client, args []string) error {
 	fs := flag.NewFlagSet("channel add", flag.ContinueOnError)
+
 	fs.SetOutput(io.Discard)
-	asJSON := fs.Bool("json", globalJSON, "output JSON")
+	asJSON := jsonFlag(fs, globalJSON)
 	pos, err := parse(fs, args)
 	if err != nil || len(pos) != 2 {
 		return usageError("usage: unic channel add <instance> <name> [--json]")
@@ -864,8 +774,9 @@ func runChannelManage(ctx context.Context, c *api.Client, args []string) error {
 	}
 	action := args[0]
 	fs := flag.NewFlagSet("channel "+action, flag.ContinueOnError)
+
 	fs.SetOutput(io.Discard)
-	asJSON := fs.Bool("json", globalJSON, "output JSON")
+	asJSON := jsonFlag(fs, globalJSON)
 	pos, err := parse(fs, args[1:])
 	if err != nil || len(pos) != 2 {
 		return usageError(fmt.Sprintf("usage: unic channel %s <id> <revision>", action))
@@ -901,3 +812,72 @@ func runChannelManage(ctx context.Context, c *api.Client, args []string) error {
 }
 
 var _ = servicelifecycle.ModeStandalone
+
+func deviceRenameFlags(fs *flag.FlagSet) (*bool, *bool) {
+	clearName := fs.Bool("clear", false, "clear custom name and revert to reported name")
+	asJSON := fs.Bool("json", globalJSON, "output JSON")
+	return clearName, asJSON
+}
+
+func editBindingPolicy(ctx context.Context, c *api.Client, args []string, revision int64) error {
+	if len(args) == 3 {
+		return errors.New("usage: unic device path policy BINDING_ID REVISION [--text DIR] [--images DIR] [--files DIR]")
+	}
+	pol := engine.DefaultBindingSyncPolicy()
+	if st, serr := c.Status(ctx); serr == nil {
+		for _, p := range st.Peers {
+			for _, b := range p.Bindings {
+				if b.ID == args[1] {
+					pol = b.Policy.Normalized()
+				}
+			}
+		}
+	}
+	for i := 3; i < len(args); i += 2 {
+		if i+1 >= len(args) {
+			return errors.New("missing direction value (bidirectional|send_only|receive_only|disabled)")
+		}
+		dir := engineapi.SyncDirection(args[i+1])
+		if !dir.Valid() {
+			return fmt.Errorf("invalid sync direction %q (want bidirectional|send_only|receive_only|disabled)", args[i+1])
+		}
+		switch args[i] {
+		case "--text":
+			pol.Text = dir
+		case "--images":
+			pol.Images = dir
+		case "--files":
+			pol.Files = dir
+		default:
+			return fmt.Errorf("unknown policy flag %q", args[i])
+		}
+	}
+	out, err := c.SetBindingSync(ctx, args[1], api.BindingEdit{Revision: revision, Policy: &pol})
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(out)
+}
+
+func approvePending(ctx context.Context, c *api.Client, args []string) error {
+	ps, err := c.Pending(ctx)
+	if err != nil {
+		return err
+	}
+	var approval api.Approval
+	for _, p := range ps {
+		if p.ID == args[0] {
+			approval = api.Approval{Fingerprint: args[1], Revision: p.Revision, Bindings: p.Bindings}
+			break
+		}
+	}
+	if approval.Revision == 0 {
+		return fmt.Errorf("no pending request for this ID on this device; run `%s device list` and use the ID under \"Waiting for your approval\" (approve any request on the other device there)", pairingCLI())
+	}
+	p, err := c.Approve(ctx, args[0], approval)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("approved %s (%s) on this device. Both devices must approve before they can connect.\n", p.Name, p.ID)
+	return nil
+}

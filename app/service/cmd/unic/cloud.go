@@ -74,29 +74,17 @@ func runCloudCmd(ctx context.Context, sub string, args []string, asJSON bool) er
 }
 
 func runCloudLogin(ctx context.Context, args []string, stdout, stderr io.Writer, asJSON bool, deps cloudCmdDeps) error {
-	var cloudURL string
-	var noBrowser, noRelay bool
-	for i := 0; i < len(args); i++ {
-		switch a := args[i]; {
-		case a == "--json":
-			asJSON = true
-		case a == "--no-browser":
-			noBrowser = true
-		case a == "--no-relay":
-			noRelay = true
-		case a == "--cloud-url":
-			if i+1 >= len(args) {
-				return usageError("flag needs an argument: --cloud-url")
-			}
-			i++
-			cloudURL = args[i]
-		case strings.HasPrefix(a, "--cloud-url="):
-			cloudURL = strings.TrimPrefix(a, "--cloud-url=")
-		default:
-			return usageError("usage: unic cloud login [--cloud-url URL] [--no-browser] [--no-relay] [--json]")
+	fs, parseErr := strictOptions("cloud login", args)
+	if parseErr != nil || fs.NArg() != 0 {
+		if parseErr != nil && parseErr.Error() == "flag needs an argument: --cloud-url" {
+			return parseErr
 		}
+		return usageError("usage: unic cloud login [--cloud-url URL] [--no-browser] [--no-relay] [--json]")
 	}
-
+	asJSON = asJSON || fs.Changed("json")
+	cloudURL, _ := fs.GetString("cloud-url")
+	noBrowser, _ := fs.GetBool("no-browser")
+	noRelay, _ := fs.GetBool("no-relay")
 	dir, err := paths.Dir()
 	if err != nil {
 		return err
@@ -199,13 +187,15 @@ func runCloudLogin(ctx context.Context, args []string, stdout, stderr io.Writer,
 }
 
 func runCloudStatus(args []string, stdout io.Writer, asJSON bool) error {
-	for _, a := range args {
-		if a == "--json" {
-			asJSON = true
-		} else {
-			return usageError("usage: unic cloud status [--json]")
+	fs, parseErr := strictOptions("cloud status", args)
+	if parseErr != nil || fs.NArg() != 0 {
+		if parseErr != nil && parseErr.Error() == "flag needs an argument: --cloud-url" {
+			return parseErr
 		}
+		return usageError("usage: unic cloud status [--json]")
 	}
+	asJSON = asJSON || fs.Changed("json")
+
 	dir, err := paths.Dir()
 	if err != nil {
 		return err
@@ -232,17 +222,15 @@ func runCloudStatus(args []string, stdout io.Writer, asJSON bool) error {
 }
 
 func runCloudLogout(ctx context.Context, args []string, stdout io.Writer, asJSON bool, deps cloudCmdDeps) error {
-	var keepRelay bool
-	for _, a := range args {
-		switch a {
-		case "--json":
-			asJSON = true
-		case "--keep-relay":
-			keepRelay = true
-		default:
-			return usageError("usage: unic cloud logout [--keep-relay] [--json]")
+	fs, parseErr := strictOptions("cloud logout", args)
+	if parseErr != nil || fs.NArg() != 0 {
+		if parseErr != nil && parseErr.Error() == "flag needs an argument: --cloud-url" {
+			return parseErr
 		}
+		return usageError("usage: unic cloud logout [--keep-relay] [--json]")
 	}
+	asJSON = asJSON || fs.Changed("json")
+	keepRelay, _ := fs.GetBool("keep-relay")
 	dir, err := paths.Dir()
 	if err != nil {
 		return err

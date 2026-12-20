@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"slices"
+
 	"strings"
 )
 
@@ -144,66 +144,6 @@ var groupUsage = map[string]string{
 	"api":     formatUsageLine(externalAPIUsage),
 }
 
-// classify resolves a command line to its declaration before any service is touched.
-// It returns the leaf and the arguments after the words that name it. It rejects unknown
-// commands and subcommands; deeper argument syntax is checked by the handler before its
-// first request, and a request is what acquires the service.
-func classify(cmd string, args []string) (leaf, []string, error) {
-	if to, ok := firstWord[cmd]; ok {
-		cmd = to
-	}
-	// Any command/group with -h or --help is handled locally before init/service acquisition.
-	if cmd != "help" && wantsHelp(args) {
-		if len(args) > 0 && args[0] != "-h" && args[0] != "--help" {
-			words := append([]string{cmd}, args...)
-			for n := min(3, len(words)); n >= 1; n-- {
-				if l, ok := match(words[:n]); ok {
-					return leaf{Name: l.Name, Requirement: reqLocal, Completion: doneNone}, []string{"--help"}, nil
-				}
-			}
-		}
-		if _, ok := helpForCommand(cmd); ok {
-			return leaf{Name: cmd, Requirement: reqLocal, Completion: doneNone}, []string{"--help"}, nil
-		}
-	}
-	words := append([]string{cmd}, args...)
-	for n := min(3, len(words)); n >= 1; n-- {
-		l, ok := match(words[:n])
-		if !ok {
-			continue
-		}
-		if l.Conditional != "" && hasFlag(words[n:], l.Conditional) {
-			l.Requirement = reqServiceClipboard
-		}
-		return l, words[n:], nil
-	}
-	switch cmd {
-	case "daemon", "service", "history", "channel", "device", "dev", "api":
-		if len(args) == 0 {
-			return leaf{}, nil, usageError(groupUsage[cmd])
-		}
-		return leaf{}, nil, usageError(fmt.Sprintf("unknown %s command %q\n\n%s", cmd, args[0], groupUsage[cmd]))
-	case "submission", "capabilities", "watch", "logs", "diagnostics", "cache", "copy", "paste":
-		return leaf{}, nil, usageError(fmt.Sprintf("%q is a development command: run `unic dev %s`", cmd, cmd))
-	}
-	return leaf{}, nil, usageError(fmt.Sprintf("unknown command %q (try `unic help`)", cmd))
-}
-
-// match finds the leaf named by exactly these words. A leaf alias replaces its last word.
-func match(words []string) (leaf, bool) {
-	name := strings.Join(words, " ")
-	head := strings.Join(words[:len(words)-1], " ")
-	for _, l := range catalog {
-		if l.Name == name {
-			return l, true
-		}
-		if len(words) > 1 && strings.HasPrefix(l.Name, head+" ") && !strings.Contains(strings.TrimPrefix(l.Name, head+" "), " ") && slices.Contains(l.Aliases, words[len(words)-1]) {
-			return l, true
-		}
-	}
-	return leaf{}, false
-}
-
 // hasFlag reports an explicit boolean flag, ignoring an explicit false.
 func hasFlag(args []string, flag string) bool {
 	for _, a := range args {
@@ -270,8 +210,7 @@ var helpGroups = []helpGroup{
 			{"channel", "Pair and manage external clipboard channels"},
 			{"api", "Manage the external clipboard API token"},
 			{"doctor", "Run diagnostics on the active profile and daemon"},
-			{"completion", "Generate shell completion scripts (bash, zsh, fish)"},
-			{"dev", "Diagnostics, logs, and low-level tools"},
+			{"completion", "Generate shell completion scripts (bash, zsh, fish, powershell)"},
 		},
 	},
 }

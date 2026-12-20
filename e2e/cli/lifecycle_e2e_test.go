@@ -367,7 +367,7 @@ func TestServiceLifecycle(t *testing.T) {
 		// And every declared top-level command must be printed, so a new leaf cannot ship undocumented.
 		for n := range names {
 			word := strings.Fields(n)[0]
-			if word == "help" {
+			if word == "help" || word == "dev" {
 				continue
 			}
 			printed := false
@@ -395,6 +395,74 @@ func TestServiceLifecycle(t *testing.T) {
 			}
 		}
 		if err := os.WriteFile(filepath.Join(artifacts, "command-catalog.json"), []byte(out), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		// Derive every public edge from the machine-readable lifecycle rows.
+		// Aliases share their canonical command and need not be suggested.
+		probe := func(args ...string) string {
+			t.Helper()
+			p := l.unic(args...)
+			p.wait(t, 5*time.Second)
+			if p.code != 0 {
+				t.Fatalf("offline probe %v exited %d", args, p.code)
+			}
+			return p.out.String()
+		}
+		candidates := map[string][]string{}
+		check := func(parent, want string) {
+			t.Helper()
+			if _, ok := candidates[parent]; !ok {
+				args := append([]string{"__completeNoDesc"}, strings.Fields(parent)...)
+				out := probe(append(args, "")...)
+				candidates[parent] = strings.Fields(out)
+				for _, word := range candidates[parent] {
+					if word == "dev" || strings.HasPrefix(word, "__") {
+						t.Fatalf("internal candidate %q under %q", word, parent)
+					}
+				}
+			}
+			if !slices.Contains(candidates[parent], want) {
+				t.Errorf("missing %q under %q", want, parent)
+			}
+		}
+		for name := range names {
+			if strings.HasPrefix(name, "dev ") {
+				continue
+			}
+			parent := ""
+			for word := range strings.FieldsSeq(name) {
+				check(parent, word)
+				parent = strings.TrimSpace(parent + " " + word)
+			}
+		}
+		check("", "version")
+		check("api token", "show")
+		check("plugin instance", "add")
+		check("history list --type", "image")
+		check("recv --type", "file")
+		for _, shell := range []string{"bash", "zsh", "fish", "powershell"} {
+			check("completion", shell)
+			if script := probe("completion", shell); !strings.Contains(script, "__complete") {
+				t.Errorf("%s script lacks a completion callback", shell)
+			}
+		}
+		if stdout, stderr, code := l.run("completion", "unknown"); code != 2 || stdout != "" || !strings.Contains(stderr, "powershell") {
+			t.Error("unsupported shell did not return a usage error on stderr")
+		}
+		for _, pair := range [][2]string{{"", "--profile"}, {"history list", "--limit"}} {
+			args := append([]string{"__completeNoDesc"}, strings.Fields(pair[0])...)
+			if !slices.Contains(strings.Fields(probe(append(args, "--")...)), pair[1]) {
+				t.Errorf("missing %s for %s", pair[1], pair[0])
+			}
+		}
+		if strings.Contains(help, "  dev ") || strings.TrimSpace(probe("__complete", "dev", "")) != ":4" {
+			t.Error("development commands leaked into help or completion")
+		}
+		data, err := json.MarshalIndent(candidates, "", "  ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(filepath.Join(artifacts, "completion.json"), data, 0o600); err != nil {
 			t.Fatal(err)
 		}
 		l.assertNoService()

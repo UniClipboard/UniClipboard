@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -15,6 +14,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	flag "github.com/spf13/pflag"
 
 	"github.com/uniclipboard/unic/internal/climigration"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -85,9 +86,8 @@ func printDaemonSubHelp(sub string) {
 
 func runDaemonStart(ctx context.Context, args []string, asJSONDefault bool) error {
 	fs := flag.NewFlagSet("daemon start", flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
-	fg := fs.Bool("foreground", false, "run unicd in the foreground")
-	asJSON := fs.Bool("json", asJSONDefault, "output JSON")
+
+	fg, asJSON := daemonStartFlags(fs, asJSONDefault)
 	pos, err := parse(fs, args)
 	if err != nil || len(pos) != 0 {
 		return usageError("usage: unic daemon start [--foreground] [--json]")
@@ -328,8 +328,9 @@ func spawnStandalone(ctx context.Context, raw *api.Client, dir, socket string) (
 
 func runDaemonStop(ctx context.Context, args []string, asJSONDefault bool) error {
 	fs := flag.NewFlagSet("daemon stop", flag.ContinueOnError)
+
 	fs.SetOutput(io.Discard)
-	asJSON := fs.Bool("json", asJSONDefault, "output JSON")
+	asJSON := jsonFlag(fs, asJSONDefault)
 	pos, err := parse(fs, args)
 	if err != nil || len(pos) != 0 {
 		return usageError("usage: unic daemon stop [--json]")
@@ -403,8 +404,9 @@ func stopStandaloneDaemon(ctx context.Context, dir, socket string) (servicelifec
 
 func runDaemonRestart(ctx context.Context, args []string, asJSONDefault bool) error {
 	fs := flag.NewFlagSet("daemon restart", flag.ContinueOnError)
+
 	fs.SetOutput(io.Discard)
-	asJSON := fs.Bool("json", asJSONDefault, "output JSON")
+	asJSON := jsonFlag(fs, asJSONDefault)
 	pos, err := parse(fs, args)
 	if err != nil || len(pos) != 0 {
 		return usageError("usage: unic daemon restart [--json]")
@@ -449,8 +451,9 @@ func runDaemonRestart(ctx context.Context, args []string, asJSONDefault bool) er
 
 func runDaemonStatus(ctx context.Context, args []string, asJSONDefault bool) error {
 	fs := flag.NewFlagSet("daemon status", flag.ContinueOnError)
+
 	fs.SetOutput(io.Discard)
-	asJSON := fs.Bool("json", asJSONDefault, "output JSON")
+	asJSON := jsonFlag(fs, asJSONDefault)
 	pos, err := parse(fs, args)
 	if err != nil || len(pos) != 0 {
 		return usageError("usage: unic daemon status [--json]")
@@ -524,11 +527,8 @@ func runDaemonStatus(ctx context.Context, args []string, asJSONDefault bool) err
 
 func runDaemonLogs(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("daemon logs", flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
-	lines := fs.Int("n", 50, "number of lines")
-	fs.IntVar(lines, "lines", 50, "number of lines")
-	follow := fs.Bool("f", false, "follow log output")
-	fs.BoolVar(follow, "follow", false, "follow log output")
+
+	lines, follow := daemonLogsFlags(fs)
 	pos, err := parse(fs, args)
 	if err != nil || len(pos) != 0 {
 		return usageError("usage: unic daemon logs [-n LINES] [-f|--follow]")
@@ -628,4 +628,18 @@ func formatDurationShort(d time.Duration) string {
 		return strconv.Itoa(int(d.Seconds())) + "s"
 	}
 	return d.Round(time.Second).String()
+}
+
+func daemonStartFlags(fs *flag.FlagSet, asJSONDefault bool) (*bool, *bool) {
+	fg := fs.Bool("foreground", false, "run unicd in the foreground")
+	asJSON := fs.Bool("json", asJSONDefault, "output JSON")
+	return fg, asJSON
+}
+
+func daemonLogsFlags(fs *flag.FlagSet) (*int, *bool) {
+	lines := fs.IntP("n", "n", 50, "number of lines")
+	fs.IntVar(lines, "lines", 50, "number of lines")
+	follow := fs.BoolP("f", "f", false, "follow log output")
+	fs.BoolVar(follow, "follow", false, "follow log output")
+	return lines, follow
 }

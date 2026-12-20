@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -13,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	flag "github.com/spf13/pflag"
 
 	"golang.org/x/term"
 
@@ -74,42 +75,14 @@ func runMigration(args []string, in *os.File, out, errOut io.Writer) int {
 		return 0
 	}
 	fs := flag.NewFlagSet("unic migrate", flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
-	source := fs.String("source", "", "v1 data directory (default: local desktop profile)")
-	target := fs.String("target", "", "unic data directory (default: UNIC_HOME or normal unic directory)")
-	service := fs.String("service", "", "old credential service; named profiles use UniClipboard-PROFILE")
-	initializeEmpty := fs.Bool("initialize-empty", false, "explicitly initialize when no known v1 source exists and no import is pending")
-	dry := fs.Bool("dry-run", false, "read and authenticate content without changing the target")
-	jsonMode := fs.Bool("json", false, "emit JSON progress and final report")
-	stdinPassword := fs.Bool("passphrase-stdin", false, "read old passphrase as one line from stdin; never pass it as an argument")
-	if err := fs.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			if _, werr := fmt.Fprint(out, migrateUsage); werr != nil {
-				return 1
-			}
-			return 0
-		}
-		asJSON := jsonRequested(args)
-		if hasFlagNamed(args, "fresh") {
-			msg := "unknown flag --fresh; to start a fresh profile without v1 data, run 'unic init --fresh'"
-			if asJSON {
-				_ = json.NewEncoder(errOut).Encode(map[string]string{"error": msg, "reason": "invalid_argument", "next_command": "unic init --fresh"})
-			} else {
-				_, _ = fmt.Fprintln(errOut, errorLine(msg))
-			}
-			return 2
-		}
-		msg := sanitizeFlagParseError("unic migrate", err)
-		if asJSON {
-			_ = json.NewEncoder(errOut).Encode(map[string]string{"error": msg, "reason": "invalid_argument"})
-		} else {
-			_, _ = fmt.Fprintln(errOut, errorLine(msg))
-		}
-		return 2
+
+	opts := migrateFlags(fs)
+	if err := fs.Parse(normalizeOptions(fs, args)); err != nil {
+		return migrationOptionError(args, out, errOut, err)
 	}
 	if fs.NArg() != 0 {
 		msg := "unexpected positional arguments; run 'unic migrate --help' for usage"
-		if *jsonMode {
+		if *opts.jsonMode {
 			_ = json.NewEncoder(errOut).Encode(map[string]string{"error": msg, "reason": "invalid_argument", "next_command": "unic migrate --help"})
 		} else {
 			_, _ = fmt.Fprintln(errOut, errorLine(msg))
@@ -118,21 +91,21 @@ func runMigration(args []string, in *os.File, out, errOut io.Writer) int {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
-	if *target == "" {
+	if *opts.target == "" {
 		var err error
-		*target, err = paths.ResolveDir()
+		*opts.target, err = paths.ResolveDir()
 		if err != nil {
-			migrationFailure(*jsonMode, errOut, "target_unavailable", "cannot resolve migration target", "unic migrate --help")
+			migrationFailure(*opts.jsonMode, errOut, "target_unavailable", "cannot resolve migration target", "unic migrate --help")
 			return 1
 		}
 	}
-	targetPath, err := filepath.Abs(*target)
+	targetPath, err := filepath.Abs(*opts.target)
 	if err != nil {
-		migrationFailure(*jsonMode, errOut, "target_unavailable", "cannot resolve migration target", "unic migrate --help")
+		migrationFailure(*opts.jsonMode, errOut, "target_unavailable", "cannot resolve migration target", "unic migrate --help")
 		return 1
 	}
-	*target = targetPath
-	if *initializeEmpty {
+	*opts.target = targetPath
+	if *opts.initializeEmpty {
 		incompatible := false
 		fs.Visit(func(f *flag.Flag) {
 			if f.Name == "source" || f.Name == "service" || f.Name == "dry-run" || f.Name == "passphrase-stdin" {
@@ -141,22 +114,22 @@ func runMigration(args []string, in *os.File, out, errOut io.Writer) int {
 		})
 		if incompatible {
 			msg := "--initialize-empty only accepts --target and --json"
-			if *jsonMode {
+			if *opts.jsonMode {
 				_ = json.NewEncoder(errOut).Encode(map[string]string{"error": msg, "reason": "invalid_argument"})
 			} else {
 				_, _ = fmt.Fprintln(errOut, errorLine(msg))
 			}
 			return 2
 		}
-		return initializeWithoutSource(ctx, *target, *jsonMode, out, errOut)
+		return initializeWithoutSource(ctx, *opts.target, *opts.jsonMode, out, errOut)
 	}
 	return executeMigration(ctx, migrateOptions{
-		source:        *source,
-		target:        *target,
-		service:       *service,
-		dryRun:        *dry,
-		jsonMode:      *jsonMode,
-		stdinPassword: *stdinPassword,
+		source:        *opts.source,
+		target:        *opts.target,
+		service:       *opts.service,
+		dryRun:        *opts.dry,
+		jsonMode:      *opts.jsonMode,
+		stdinPassword: *opts.stdinPassword,
 		in:            in,
 		out:           out,
 		errOut:        errOut,
@@ -736,4 +709,51 @@ func sourceAbsentOrEmpty(path string) bool {
 	defer func() { _ = f.Close() }()
 	entries, err := f.ReadDir(1)
 	return len(entries) == 0 && errors.Is(err, io.EOF)
+}
+
+type migrationFlagValues struct {
+	source          *string
+	target          *string
+	service         *string
+	initializeEmpty *bool
+	dry             *bool
+	jsonMode        *bool
+	stdinPassword   *bool
+}
+
+func migrateFlags(fs *flag.FlagSet) migrationFlagValues {
+	source := fs.String("source", "", "v1 data directory (default: local desktop profile)")
+	target := fs.String("target", "", "unic data directory (default: UNIC_HOME or normal unic directory)")
+	service := fs.String("service", "", "old credential service; named profiles use UniClipboard-PROFILE")
+	initializeEmpty := fs.Bool("initialize-empty", false, "explicitly initialize when no known v1 source exists and no import is pending")
+	dry := fs.Bool("dry-run", false, "read and authenticate content without changing the target")
+	jsonMode := fs.Bool("json", false, "emit JSON progress and final report")
+	stdinPassword := fs.Bool("passphrase-stdin", false, "read old passphrase as one line from stdin; never pass it as an argument")
+	return migrationFlagValues{source, target, service, initializeEmpty, dry, jsonMode, stdinPassword}
+}
+
+func migrationOptionError(args []string, out, errOut io.Writer, err error) int {
+	if errors.Is(err, flag.ErrHelp) {
+		if _, werr := fmt.Fprint(out, migrateUsage); werr != nil {
+			return 1
+		}
+		return 0
+	}
+	asJSON := jsonRequested(args)
+	if hasFlagNamed(args, "fresh") {
+		msg := "unknown flag --fresh; to start a fresh profile without v1 data, run 'unic init --fresh'"
+		if asJSON {
+			_ = json.NewEncoder(errOut).Encode(map[string]string{"error": msg, "reason": "invalid_argument", "next_command": "unic init --fresh"})
+		} else {
+			_, _ = fmt.Fprintln(errOut, errorLine(msg))
+		}
+		return 2
+	}
+	msg := sanitizeFlagParseError("unic migrate", optionError(err))
+	if asJSON {
+		_ = json.NewEncoder(errOut).Encode(map[string]string{"error": msg, "reason": "invalid_argument"})
+	} else {
+		_, _ = fmt.Fprintln(errOut, errorLine(msg))
+	}
+	return 2
 }

@@ -3,8 +3,6 @@ package main
 import (
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -18,19 +16,24 @@ Usage:
   unic completion <bash|zsh|fish|powershell>
 `
 
-func entryName() string {
-	if strings.EqualFold(strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe"), "uniclip") {
-		return "uniclip"
-	}
-	return "unic"
-}
-
 func generateCompletion(root *cobra.Command, args []string, out io.Writer) error {
 	if len(args) != 1 {
 		return usageError("usage: unic completion <" + strings.Join(shells, "|") + ">")
 	}
 
-	switch args[0] {
+	// Windows and npm launchers may forward either name to unic.exe.
+	// Register both from the same invocation-local tree.
+	for _, name := range []string{"unic", "uniclip"} {
+		root.Use = name
+		if err := writeScript(root, args[0], out); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func writeScript(root *cobra.Command, shell string, out io.Writer) error {
+	switch shell {
 	case "bash":
 		return root.GenBashCompletionV2(out, true)
 	case "zsh":
@@ -40,6 +43,6 @@ func generateCompletion(root *cobra.Command, args []string, out io.Writer) error
 	case "powershell":
 		return root.GenPowerShellCompletionWithDesc(out)
 	default:
-		return usageError(fmt.Sprintf("unsupported shell %q (choose %s)", args[0], strings.Join(shells, ", ")))
+		return usageError(fmt.Sprintf("unsupported shell %q (choose %s)", shell, strings.Join(shells, ", ")))
 	}
 }

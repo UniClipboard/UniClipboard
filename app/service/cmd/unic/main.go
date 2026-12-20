@@ -97,7 +97,7 @@ func run(args []string) int {
 				return 0
 			}
 		}
-		root := newTree(entryName()).root
+		root := newTree("unic").root
 		root.SetErr(io.Discard)
 		root.SetArgs(args)
 		if err := root.Execute(); err != nil {
@@ -105,7 +105,7 @@ func run(args []string) int {
 		}
 		return 0
 	}
-	tree := newTree(entryName())
+	tree := newTree("unic")
 	cmdArgs, profile, leadingJSON, err := parseGlobals(tree.root.PersistentFlags(), args)
 	if err != nil {
 		return report(args, err)

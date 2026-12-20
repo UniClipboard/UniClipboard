@@ -24,7 +24,7 @@ This page is compiled from the command table in the `unic` source. Run `unic hel
 
 ## Shell completion
 
-Generate the script with the name you use. Replace every `uniclip` below with `unic` for the shorter name. Help, version and completion work offline. Script generation and candidate queries read no user configuration and contact no service. Successful generation writes only the script to stdout.
+Each script registers both `unic` and `uniclip`. For Fish, use the name you type as the completion filename, or link the file under both names. Help, version and completion work offline. Script generation and candidate queries read no user configuration and contact no service. Successful generation writes only the script to stdout.
 
 The first line in each block loads completion for the current session. Run the remaining lines once to persist it. Load bash-completion first in Bash. In Zsh run `autoload -Uz compinit && compinit` before loading the script.
 

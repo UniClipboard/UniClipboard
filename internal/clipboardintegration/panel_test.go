@@ -346,13 +346,12 @@ func TestPanelClipboardReadFailureKeepsHoldAndReleaseRetriesOnClose(t *testing.T
 	board.readErr = nil
 	board.mu.Unlock()
 	board.setExternal(clip.Snapshot{Parts: []clip.Part{{Format: clip.Text, Data: []byte("replaced")}}})
+	// The server sees the request before the client queues the failed release.
+	// Wait for the hold and the in-flight request to finish, as panel idle exit does.
 	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		mu.Lock()
-		a := releaseAttempts
-		mu.Unlock()
-		if a >= 1 {
-			break
+	for pc.RetainsClipboard() {
+		if time.Now().After(deadline) {
+			t.Fatal("panel still holds the clipboard or has a release in flight")
 		}
 		time.Sleep(15 * time.Millisecond)
 	}

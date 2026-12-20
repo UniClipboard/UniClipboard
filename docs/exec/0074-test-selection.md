@@ -120,6 +120,25 @@ skips and zero failures. The broad job took 494.65 seconds, the subset
 634.91 seconds and the independent run 643.34 seconds. Both comparisons
 show fewer packages. Neither demonstrates a speedup.
 
+## A failure outside the representative subset
+
+[Run 50589217674](https://github.com/UniClipboard/UniClipboard/actions/runs/50589217674)
+tested head `9e3254d4c` in preview `89e088e0829274911669919f001143494eb481e5`.
+The primary job failed at
+`TestPanelClipboardReadFailureKeepsHoldAndReleaseRetriesOnClose`.
+The independent job passed that same test. The 52-package sample excluded
+`internal/clipboardintegration`. The report rejected the run and identified
+the excluded failure and the independent difference. The PR itself kept
+full coverage.
+
+The test observed an HTTP request on the server before the client received
+the failure and queued the release. Delaying the error response by 80 ms
+in a local Go overlay reproduced the failure three times in three attempts.
+The test now waits for the panel's existing clipboard ownership check to
+clear before closing. The two-second deadline and retry and write assertions
+remain in place. Ten delayed runs and thirty normal runs passed under
+`-race`. The product code did not change.
+
 ## Review and deployment
 
 Three negative controls failed before the review fixes. First, the planner

@@ -1,0 +1,222 @@
+package desktopui
+
+import (
+	"context"
+	"crypto/rand"
+	"slices"
+	"strconv"
+	"time"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/skip2/go-qrcode"
+
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	engineapi "github.com/uniclipboard/unic/engine/api"
+	api "github.com/uniclipboard/unic/internal/localapi"
+	"github.com/uniclipboard/unic/plugin"
+)
+
+type managementDialog struct {
+	op      plugin.ManagementOperation
+	id      string
+	stop    context.CancelFunc
+	done    chan struct{}
+	submit  chan bool
+	text    string
+	image   *ui.Bitmap
+	display bool
+}
+
+func (d *viewState) managementButtons(k desktopkit.Kit, item api.PluginInfo) {
+	if !item.Configured || item.RunningVersion == "" || item.Restart || d.live == nil {
+		return
+	}
+	for _, op := range item.Management {
+		k.Button(op.Label, desktopkit.ButtonProps{}).Key("management-" + op.ID).OnClick(func() { d.openManagement(item.ID, op) })
+	}
+}
+
+func (d *viewState) openManagement(id string, op plugin.ManagementOperation) {
+	var previous chan struct{}
+	if old := d.pluginSettings.management; old != nil {
+		previous = old.done
+		old.stop()
+		old.clear()
+	}
+	l := d.live
+	ctx, cancel := context.WithCancel(l.ctx)
+	dialog := &managementDialog{id: id, op: op, done: make(chan struct{}), submit: make(chan bool, 1), stop: cancel}
+	d.pluginSettings.management = dialog
+	d.publishView()
+	go func() {
+		defer close(dialog.done)
+		if previous != nil {
+			<-previous
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		success := dialog.run(ctx, l, func(snapshot engineapi.ManagementSnapshot) {
+			l.postManagement(ctx, func() {
+				if d.pluginSettings.management != dialog {
+					return
+				}
+				dialog.show(snapshot)
+				d.publishView()
+			})
+		})
+		l.postManagement(ctx, func() {
+			if d.pluginSettings.management != dialog {
+				return
+			}
+			d.closeManagement(dialog)
+			if success {
+				d.toastSuccess(d.tr("已完成"), desktopkit.ToastOptions{ID: toastIDPluginFeedback})
+			} else {
+				d.toastError(d.tr("操作失败"), desktopkit.ToastOptions{ID: toastIDPluginFeedback})
+			}
+			if f := d.pluginSettings.form; f != nil && d.pluginSettings.id == id {
+				d.refreshPluginForm(id, f, nil)
+			}
+		})
+	}()
+}
+
+func (l *liveState) postManagement(ctx context.Context, apply func()) {
+	select {
+	case <-ctx.Done():
+	case l.results <- apply:
+		l.wake()
+	}
+}
+
+func (m *managementDialog) run(ctx context.Context, l *liveState, show func(engineapi.ManagementSnapshot)) bool {
+	cmd := engineapi.ManagementCommand{Instance: engineapi.PluginID(m.id), Authorization: rand.Text() + rand.Text(), Profile: "instance-display-wait-v1"}
+	call := func(method string) (engineapi.ManagementSnapshot, error) {
+		cmd.Method = method
+		cmd.Request = rand.Text()
+		bounded, cancel := context.WithTimeout(context.WithoutCancel(ctx), 6*time.Second)
+		defer cancel()
+		return l.client.ManagePlugin(bounded, cmd)
+	}
+	desc, err := call("describe")
+	if err != nil || ctx.Err() != nil || !slices.Contains(desc.Available, m.op.ID) {
+		return false
+	}
+	cmd.Subject = desc.Subject
+	cmd.Operation = m.op.ID
+	out, err := call("start")
+	if err != nil {
+		return false
+	}
+	cmd.Run = out.Run
+	defer func() {
+		if out.Status == "running" {
+			_, _ = call("cancel")
+		}
+	}()
+	for out.Status == "running" && ctx.Err() == nil {
+		cmd.Revision = out.Revision
+		cmd.Step = out.Step
+		cmd.Acknowledge = false
+		if out.Kind == "display" {
+			revealed, revealErr := call("reveal")
+			if revealErr != nil {
+				return false
+			}
+			show(revealed)
+			select {
+			case <-ctx.Done():
+				return false
+			case <-time.After(time.Until(time.UnixMilli(out.Expires))):
+				show(engineapi.ManagementSnapshot{})
+				return false
+			case <-m.submit:
+				cmd.Acknowledge = true
+			}
+		} else {
+			show(out)
+			select {
+			case <-ctx.Done():
+				return false
+			case <-time.After(350 * time.Millisecond):
+			}
+		}
+		method := "read"
+		if cmd.Acknowledge {
+			method = "submit"
+		}
+		next, callErr := call(method)
+		if callErr != nil {
+			return false
+		}
+		out = next
+	}
+	return out.Status == "succeeded"
+}
+
+func (m *managementDialog) clear() { m.image = nil; m.text = ""; m.display = false }
+func (m *managementDialog) show(out engineapi.ManagementSnapshot) {
+	m.clear()
+	if time.Now().UnixMilli() >= out.Expires {
+		return
+	}
+	if out.Kind == "wait" {
+		m.text = strconv.Itoa(out.Progress) + "%"
+		return
+	}
+	m.text = out.Text
+	m.display = true
+	if out.QR != "" {
+		if img := encodeQRMatrixImage(out.QR, qrcode.Low, 512); img != nil {
+			m.image = ui.NewBitmap(img)
+		}
+	}
+}
+func (d *viewState) closeManagement(m *managementDialog) {
+	m.stop()
+	m.clear()
+	if d.pluginSettings.management == m {
+		d.pluginSettings.management = nil
+		d.publishView()
+	}
+}
+
+func (d *viewState) managementModal(k desktopkit.Kit) {
+	ui.DynamicOn(func() *managementDialog { d.viewRevision().Get(); return d.pluginSettings.management }, func(m *managementDialog) {
+		if m == nil {
+			return
+		}
+		open := ui.NewSignal(true)
+		ui.Watch(open.Get, func(next, _ bool) {
+			if !next {
+				d.closeManagement(m)
+			}
+		})
+		k.Dialog(desktopkit.DialogProps{Open: open, Title: m.op.Label, Description: m.id, Width: 420}, func() {
+			ui.Column().Key("management-content").Style(s.Height(244), s.Align(s.Center), s.Justify(s.Center), s.Gap(8)).Children(func() {
+				ui.DynamicOn(func() *ui.Bitmap { d.viewRevision().Get(); return m.image }, func(b *ui.Bitmap) {
+					if b != nil {
+						ui.Image(b).Fit(ui.Contain).Key("management-image").Style(s.Width(184), s.Height(184)).Role(ui.RoleImage).Label(m.op.Label)
+					}
+				})
+				ui.DynamicOn(func() string { d.viewRevision().Get(); return m.text }, func(text string) { k.Text(text, desktopkit.TextProps{}).Key("management-message") })
+			})
+			ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+				k.Button(d.tr("关闭"), desktopkit.ButtonProps{}).Key("management-close").OnClick(func() { d.closeManagement(m) })
+				k.Button(d.tr("刷新"), desktopkit.ButtonProps{}).Key("management-refresh").OnClick(func() { d.openManagement(m.id, m.op) })
+				k.Button(d.tr("继续"), desktopkit.ButtonProps{Variant: desktopkit.Primary}).Key("management-submit").Disabled(func() bool { d.viewRevision().Get(); return !m.display }).OnClick(func() {
+					if m.display {
+						m.clear()
+						d.publishView()
+						select {
+						case m.submit <- true:
+						default:
+						}
+					}
+				})
+			})
+		})
+	})
+}

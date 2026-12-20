@@ -351,6 +351,14 @@ spec.ExternalChannels = true
 
 清单与运行时声明不一致时，插件无法启动。声明能力后，用户仍须启用渠道和图片同步。每次提交或接收请求的所有内容合计不得超过 16 MiB。宿主可以设置更低的上限。
 
+### 可选的管理操作
+
+在 `spec.toml` 顶层添加以下字段。按相同顺序填写 `Spec.Management`。实现可选接口 `plugin.Manager` 的方法 `Manage(context.Context, plugin.ManagementRequest) (plugin.ManagementResult, error)`。在 `describe` 中返回可用操作 ID。按运行 ID 处理 `start`、`read`、`submit` 和 `cancel`。仅在显示步骤发送私密文本和二维码数据。桌面端只能读取一次。标签和步骤 ID 只能包含公开信息。
+
+```toml
+management = [{ id = "connect", label = "Connect" }]
+```
+
 ## 设置 Schema
 
 用 `plugin/settings` 从配置 struct 生成静态 JSON Schema，宿主据此生成原生设置表单，插件 `Init` 用同一份 Schema 校验并填默认值。宿主**不会运行插件来获取 Schema**。

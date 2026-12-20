@@ -10,6 +10,7 @@ func TestDesktopAcceptance(t *testing.T) {
 	if os.Getenv("UNIC_DESKTOP_E2E") != "1" {
 		t.Skip("run make desktop-e2e")
 	}
+	t.Run("plugin-management-admission", scenarioManagementAdmission)
 	t.Run("startup-lifecycle", scenarioStartupProcesses)
 	t.Run("desktop-processes", scenarioDesktopProcesses)
 	t.Run("desktop-lightweight-close", scenarioLightweightClose)

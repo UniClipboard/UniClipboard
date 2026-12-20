@@ -89,6 +89,9 @@ func validSettingsDigest(raw string) bool {
 // Prepare verifies adapter capabilities and returns the executable action
 // declarations. Errors contain only fixed reasons that the host may expose.
 func Prepare(s plugin.Spec, impl plugin.Plugin, events []string) ([]Action, error) {
+	if !plugin.ValidManagement(s.Management) {
+		return nil, errors.New("invalid management profile")
+	}
 	if !validSettingsDigest(s.SettingsSHA256) {
 		return nil, errors.New("invalid settings schema digest")
 	}

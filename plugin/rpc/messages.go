@@ -92,13 +92,14 @@ type EnricherSpec struct {
 
 // Spec is the wire form of a plugin description.
 type Spec struct {
-	ID             string   `json:"id"`
-	Version        string   `json:"version"`
-	APIVersion     int      `json:"api_version"`
-	SettingsSHA256 string   `json:"settings_sha256,omitempty"`
-	Capabilities   []string `json:"capabilities"`
-	ProcessorStage string   `json:"processor_stage,omitempty"`
-	TransportKind  string   `json:"transport_kind,omitempty"`
+	ManagementSHA256 string   `json:"management_sha256,omitempty"`
+	ID               string   `json:"id"`
+	Version          string   `json:"version"`
+	APIVersion       int      `json:"api_version"`
+	SettingsSHA256   string   `json:"settings_sha256,omitempty"`
+	Capabilities     []string `json:"capabilities"`
+	ProcessorStage   string   `json:"processor_stage,omitempty"`
+	TransportKind    string   `json:"transport_kind,omitempty"`
 	// ExternalChannels and RemoteRevocation describe an external-channel sync
 	// backend (decision 0009).
 	ExternalChannels bool          `json:"external_channels,omitempty"`
@@ -123,7 +124,7 @@ func normActionEffect(effect string) string {
 
 // Equal compares ID, version, API, capabilities (as a set), processor stage, actions and enricher.
 func (s Spec) Equal(o Spec) bool {
-	if s.ID != o.ID || s.Version != o.Version || s.APIVersion != o.APIVersion || s.SettingsSHA256 != o.SettingsSHA256 || normProcessorStage(s.ProcessorStage) != normProcessorStage(o.ProcessorStage) || s.TransportKind != o.TransportKind || s.ExternalChannels != o.ExternalChannels || s.RemoteRevocation != o.RemoteRevocation {
+	if s.ManagementSHA256 != o.ManagementSHA256 || s.ID != o.ID || s.Version != o.Version || s.APIVersion != o.APIVersion || s.SettingsSHA256 != o.SettingsSHA256 || normProcessorStage(s.ProcessorStage) != normProcessorStage(o.ProcessorStage) || s.TransportKind != o.TransportKind || s.ExternalChannels != o.ExternalChannels || s.RemoteRevocation != o.RemoteRevocation {
 		return false
 	}
 	norm := func(c []string) []string { return slices.Sorted(slices.Values(c)) }
@@ -188,6 +189,7 @@ type HelloAck struct {
 
 // Method names.
 const (
+	MethodManage          = "plugin.manage"
 	MethodInit            = "plugin.init"
 	MethodStart           = "plugin.start"
 	MethodClose           = "plugin.close"

@@ -44,6 +44,9 @@ func (m Manifest) validate(installed bool) error {
 		m.SettingsSHA256 != "" && (m.SettingsSchema == "" || !hashPattern.MatchString(m.SettingsSHA256)) {
 		return errors.New("invalid settings schema declaration")
 	}
+	if len(m.Management) > 0 && (m.Kind != "go" || !plugin.ValidManagement(m.Management)) {
+		return errors.New("invalid management declaration")
+	}
 	if m.ImageFilesAsImages && (m.Kind != "go" || !m.ExternalChannels || !slices.Contains(m.Capabilities, plugin.CapSyncBackend)) {
 		return errors.New("image file projection requires an external Go sync backend")
 	}
@@ -109,5 +112,5 @@ func (m Manifest) validKind(installed bool) bool {
 
 func (m Manifest) PluginSpec() plugin.Spec {
 	return plugin.Spec{ID: m.ID, Version: m.Version, APIVersion: m.APIVersion, Capabilities: m.Capabilities,
-		ProcessorStage: m.ProcessorStage, SettingsSHA256: m.SettingsSHA256, Actions: m.Actions, Enricher: m.Enricher, TransportKind: m.TransportKind, ExternalChannels: m.ExternalChannels, RemoteRevocation: m.RemoteRevocation}
+		Management: m.Management, ProcessorStage: m.ProcessorStage, SettingsSHA256: m.SettingsSHA256, Actions: m.Actions, Enricher: m.Enricher, TransportKind: m.TransportKind, ExternalChannels: m.ExternalChannels, RemoteRevocation: m.RemoteRevocation}
 }

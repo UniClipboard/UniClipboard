@@ -599,6 +599,9 @@ func (s *desktopScenario) startNative(migration string) error {
 	}
 	if s.externalBackend {
 		config += "[plugins.instances.\"builtin.tailcat\"]\nenabled=false\n"
+		if s.name == "plugin-management" {
+			config += "[plugins]\norder=['e2e.desktop','e2e.second','e2e.sibling']\n[plugins.instances.'e2e.desktop']\nimplementation='fixture.alpha'\n[plugins.instances.'e2e.second']\nimplementation='fixture.beta'\n[plugins.instances.'e2e.sibling']\nimplementation='fixture.alpha'\n"
+		}
 		if err := s.seedExternalPlugin(s.home); err != nil {
 			return err
 		}

@@ -49,6 +49,9 @@ paths:
   - engine/clipboard.go
   - engine/content.go
   - engine/history.go
+  - engine/management.go
+  - engine/management_receipts.go
+  - engine/api/management.go
   - engine/plugins.go
   - engine/observability.go
   - engine/internal/runtime/
@@ -98,6 +101,8 @@ paths:
 Engine owns processing, commit, synchronization, local history and user-triggered Actions.
 
 ## Current behavior
+
+Management runs use a separate optional plugin RPC. Engine binds each run to an active plugin generation and caller. Only a one-use reveal releases transient display data. A bounded journal stores safe interruption and terminal receipts.
 
 Clipboard, submission and history services consume shared [public data contracts](../contracts/engine-contract.md#public-data-contracts).
 The SDK snapshots the file list in `api.ContentInput` before invoking host readers.

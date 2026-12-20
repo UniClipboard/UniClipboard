@@ -1739,6 +1739,7 @@ func (d *viewState) pluginManualInstallDialog(k desktopkit.Kit) {
 }
 
 func (d *viewState) pluginConfirmDialogs(k desktopkit.Kit) {
+	d.managementModal(k)
 	p := &d.pluginSettings
 	ui.DynamicOn(func() [2]string {
 		d.viewRevision().Get()

@@ -351,6 +351,14 @@ spec.ExternalChannels = true
 
 The plugin cannot start if the manifest and runtime declarations differ. Users must still enable the channel and image sync. All parts in a single submission or receive request must fit within 16 MiB. The host may enforce a lower limit.
 
+### Optional management operations
+
+Add this top-level field to `spec.toml`. Set `Spec.Management` to the same ordered list. Implement the optional `plugin.Manager` interface with `Manage(context.Context, plugin.ManagementRequest) (plugin.ManagementResult, error)`. Report available operation IDs in `describe`. Handle `start`, `read`, `submit` and `cancel` for the supplied run ID. Send private text and QR data only in the display step. Desktop consumes that data once. Keep labels and step IDs public.
+
+```toml
+management = [{ id = "connect", label = "Connect" }]
+```
+
 ## Settings Schema
 
 Use `plugin/settings` to generate a static JSON Schema from a config struct. The host uses it to render native settings forms, and `Init` uses the same schema to validate and apply defaults. The host **never runs the plugin to obtain the schema**.

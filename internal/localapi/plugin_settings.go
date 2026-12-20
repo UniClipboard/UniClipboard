@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+
+	engineapi "github.com/uniclipboard/unic/engine/api"
+	"github.com/uniclipboard/unic/plugin"
 )
 
 type PluginActionInfo struct {
@@ -24,32 +27,33 @@ type PluginText struct {
 }
 
 type PluginInfo struct {
-	ImplementationID string                `json:"implementation_id"`
-	Name             string                `json:"name,omitempty"`
-	Icon             string                `json:"icon,omitempty"`
-	IconPNG          []byte                `json:"icon_png,omitempty"`
-	Summary          string                `json:"summary,omitempty"`
-	I18N             map[string]PluginText `json:"i18n,omitempty"`
-	Capabilities     []string              `json:"capabilities"`
-	ProcessorStage   string                `json:"processor_stage,omitempty"`
-	TransportKind    string                `json:"transport_kind,omitempty"`
-	ExternalChannels bool                  `json:"external_channels,omitempty"`
-	ID               string                `json:"id"`
-	Version          string                `json:"version"`
-	Kind             string                `json:"kind"`
-	Source           string                `json:"source"`
-	Repository       string                `json:"repository,omitempty"`
-	Commit           string                `json:"commit,omitempty"`
-	HasPrevious      bool                  `json:"has_previous,omitempty"`
-	PreviousVersion  string                `json:"previous_version,omitempty"`
-	Events           []string              `json:"events,omitempty"`
-	Actions          []PluginActionInfo    `json:"actions,omitempty"`
-	Configured       bool                  `json:"configured_enabled"`
-	RunningVersion   string                `json:"running_version,omitempty"`
-	LiveStart        bool                  `json:"live_start,omitempty"`
-	HasSettings      bool                  `json:"has_settings"`
-	NeedsSettings    bool                  `json:"needs_settings,omitempty"`
-	Restart          bool                  `json:"restart_required"`
+	Management       []plugin.ManagementOperation `json:"management,omitempty"`
+	ImplementationID string                       `json:"implementation_id"`
+	Name             string                       `json:"name,omitempty"`
+	Icon             string                       `json:"icon,omitempty"`
+	IconPNG          []byte                       `json:"icon_png,omitempty"`
+	Summary          string                       `json:"summary,omitempty"`
+	I18N             map[string]PluginText        `json:"i18n,omitempty"`
+	Capabilities     []string                     `json:"capabilities"`
+	ProcessorStage   string                       `json:"processor_stage,omitempty"`
+	TransportKind    string                       `json:"transport_kind,omitempty"`
+	ExternalChannels bool                         `json:"external_channels,omitempty"`
+	ID               string                       `json:"id"`
+	Version          string                       `json:"version"`
+	Kind             string                       `json:"kind"`
+	Source           string                       `json:"source"`
+	Repository       string                       `json:"repository,omitempty"`
+	Commit           string                       `json:"commit,omitempty"`
+	HasPrevious      bool                         `json:"has_previous,omitempty"`
+	PreviousVersion  string                       `json:"previous_version,omitempty"`
+	Events           []string                     `json:"events,omitempty"`
+	Actions          []PluginActionInfo           `json:"actions,omitempty"`
+	Configured       bool                         `json:"configured_enabled"`
+	RunningVersion   string                       `json:"running_version,omitempty"`
+	LiveStart        bool                         `json:"live_start,omitempty"`
+	HasSettings      bool                         `json:"has_settings"`
+	NeedsSettings    bool                         `json:"needs_settings,omitempty"`
+	Restart          bool                         `json:"restart_required"`
 }
 
 type PluginSettings struct {
@@ -173,5 +177,10 @@ type PluginInstanceCreate struct {
 
 func (c *Client) CreatePluginInstance(ctx context.Context, in PluginInstanceCreate) (out PluginInfo, err error) {
 	err = c.do(ctx, http.MethodPost, "/v1/plugin-instances", in, &out)
+	return
+}
+
+func (c *Client) ManagePlugin(ctx context.Context, in engineapi.ManagementCommand) (out engineapi.ManagementSnapshot, err error) {
+	err = c.do(ctx, http.MethodPost, "/v1/plugin-management", in, &out)
 	return
 }

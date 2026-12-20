@@ -301,7 +301,7 @@ func (p *Proxy) ReplacementSource() (Spec, api.PluginProcessOptions, plugin.Conf
 }
 
 func wireSpec(s plugin.Spec) rpc.Spec {
-	out := rpc.Spec{ID: s.ID, Version: s.Version, APIVersion: s.APIVersion, SettingsSHA256: s.SettingsSHA256, Capabilities: slices.Clone(s.Capabilities), ProcessorStage: s.ProcessorStage, TransportKind: s.TransportKind, ExternalChannels: s.ExternalChannels, RemoteRevocation: s.RemoteRevocation}
+	out := rpc.Spec{ManagementSHA256: plugin.ManagementDigest(s.Management), ID: s.ID, Version: s.Version, APIVersion: s.APIVersion, SettingsSHA256: s.SettingsSHA256, Capabilities: slices.Clone(s.Capabilities), ProcessorStage: s.ProcessorStage, TransportKind: s.TransportKind, ExternalChannels: s.ExternalChannels, RemoteRevocation: s.RemoteRevocation}
 	for _, a := range s.Actions {
 		ra := rpc.ActionSpec{
 			ID:          a.ID,
@@ -974,4 +974,21 @@ func (p *Proxy) RuntimeStatus() string {
 	default:
 		return "stopped"
 	}
+}
+
+// ManagementSession binds calls to one child lifetime, even across automatic restarts.
+func (p *Proxy) ManagementSession() (plugin.Manager, any) {
+	s := p.current()
+	if s == nil {
+		return nil, nil
+	}
+	return managementSession{s}, s
+}
+
+type managementSession struct{ s *session }
+
+func (m managementSession) Manage(ctx context.Context, in plugin.ManagementRequest) (plugin.ManagementResult, error) {
+	var out plugin.ManagementResult
+	_, err := m.s.conn.Call(ctx, rpc.CallOptions{Method: rpc.MethodManage, Timeout: 5 * time.Second, Params: in}, &out)
+	return out, err
 }

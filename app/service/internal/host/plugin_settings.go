@@ -11,6 +11,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/uniclipboard/unic/app/service/internal/luascripts"
+	"github.com/uniclipboard/unic/engine"
 	engineapi "github.com/uniclipboard/unic/engine/api"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
@@ -119,6 +120,7 @@ func (n *Node) pluginsLocked() []api.PluginInfo {
 			ProcessorStage:   s.Manifest.ProcessorStage,
 			TransportKind:    s.Manifest.TransportKind,
 			ExternalChannels: s.Manifest.ExternalChannels,
+			Management:       s.Manifest.Management,
 			Configured:       wanted,
 			RunningVersion:   running.Manifest.Version,
 			LiveStart:        liveStart,
@@ -393,4 +395,30 @@ func pluginTexts(in map[string]luascripts.Text) map[string]api.PluginText {
 		out[tag] = api.PluginText{Name: text.Name, Summary: text.Summary}
 	}
 	return out
+}
+
+func (n *Node) managementAllowed(id string) bool {
+	n.pluginMu.Lock()
+	defer n.pluginMu.Unlock()
+	running, ok := n.runningPlugins[id]
+	return ok && len(running.Manifest.Management) > 0 && slices.Contains(n.cfg.Current().ExternalPlugins(), id)
+}
+
+func (n *Node) ManagePlugin(ctx context.Context, in engineapi.ManagementCommand) (engineapi.ManagementSnapshot, error) {
+	denied := &api.Error{Status: 403, Reason: "permission_denied", Message: "management unavailable"}
+	if !n.managementAllowed(string(in.Instance)) {
+		return engineapi.ManagementSnapshot{}, denied
+	}
+	out, err := n.e.ManagePlugin(ctx, in)
+	if err != nil {
+		reason := "unavailable"
+		if e, ok := errors.AsType[*engine.Error](err); ok {
+			reason = string(e.Code)
+		}
+		return engineapi.ManagementSnapshot{}, &api.Error{Reason: reason, Message: "management unavailable"}
+	}
+	if !n.managementAllowed(string(in.Instance)) {
+		return engineapi.ManagementSnapshot{}, denied
+	}
+	return out, nil
 }

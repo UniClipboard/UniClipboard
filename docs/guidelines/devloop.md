@@ -3,9 +3,10 @@
 ## Install and verify
 
 Use a clean checkout, Git, Go 1.26 or newer and gh. Run from the UniClipboard root.
-The writer and review collector build the same pinned DevLoop revision.
+The writer and review collector build UniClipboard/devloop from `main` on each run.
+Protect that branch because its compiled code receives the state signing key.
 The daily Alpha gate and its offline replay track DevLoop main and do not
-consume issue state. Build the pinned CLI for the rehearsal below. Check the
+consume issue state. Build the CLI from a fresh clone of `main` for the rehearsal below. Check the
 [scheduler prerequisite](#signed-state-log) before installing a service.
 
 ```sh
@@ -15,8 +16,7 @@ work=$(mktemp -d)
 bin="$work/bin"
 mkdir "$bin"
 git clone --branch main --single-branch https://github.com/UniClipboard/devloop.git "$work/src"
-rev=ea8764207aa1d6ff784f623baddcadb76fe54e2a
-git -C "$work/src" checkout --detach "$rev"
+rev=$(git -C "$work/src" rev-parse HEAD)
 for tool in devloop devloopd; do
   GOWORK=off go -C "$work/src" build -trimpath -o "$bin/$tool" "./cmd/$tool"
   go version -m "$bin/$tool" | grep -F "vcs.revision=$rev"

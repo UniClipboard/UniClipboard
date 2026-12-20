@@ -14,12 +14,10 @@ if not __debug__:
     raise RuntimeError("Assertions required")
 
 ROOT = Path(__file__).resolve().parents[2]
-REV = "ea8764207aa1d6ff784f623baddcadb76fe54e2a"
 source = Path(sys.argv[1]).resolve()
-assert (
-    subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=source, text=True).strip()
-    == REV
-)
+REV = subprocess.check_output(
+    ["git", "rev-parse", "HEAD"], cwd=source, text=True
+).strip()
 assert not subprocess.check_output(["git", "status", "--porcelain"], cwd=source)
 driver = runpy.run_path(str(source / "e2e/statelog.py"))
 sys.path.insert(0, str(ROOT / "tools/ci"))
@@ -51,7 +49,8 @@ def exercise(home, old):
             == "${{ vars.DEVLOOP_STATE_PUBLIC_KEY }}"
         )
         steps = job["steps"]
-        assert steps[0]["with"]["ref"] == REV
+        assert steps[0]["with"]["repository"] == "UniClipboard/devloop"
+        assert steps[0]["with"]["ref"] == "main"
         signing = [
             step for step in steps if "DEVLOOP_STATE_PRIVATE_KEY" in step.get("env", {})
         ]

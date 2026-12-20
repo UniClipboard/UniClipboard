@@ -34,6 +34,8 @@ def exercise(repo):
     owners = json.loads((repo / manifest).read_text())
     for owner in ("job:desktop-e2e", "job:headless", "app/desktop/internal/desktopui"):
         owners[owner]["inputs"].append("tools/uipreview/plan.mjs")
+    parent = "plugins/examples/settingsdemo"
+    owners[parent] = {"inputs": [parent + "/cmd/schema/"]}
     (repo / manifest).write_text(json.dumps(owners))
     git("add", "--", "tools/ci", ".github/workflows")
     base = git("commit-tree", git("write-tree"), "-p", revision, "-m", "baseline")
@@ -162,6 +164,15 @@ def exercise(repo):
         'package settings_test\nimport ("os"; "testing"; "path/filepath")\n'
         'func TestRead(t *testing.T) { _, _ = os.ReadFile(filepath.Join("..", "..", "go.mod")) }\n'
     ), rejected="read_test.go:3 declare inputs")
+    evaluate("undeclared-child-read", parent + "/read_test.go", replacement=(
+        'package settingsdemo\nimport ("os"; "testing")\n'
+        'func TestRead(t *testing.T) { _, _ = os.ReadFile("cmd/plugin/main.go") }\n'
+    ), rejected="read_test.go:3 declare inputs")
+    evaluate("declared-child-directory", parent + "/read_test.go", [parent], replacement=(
+        'package settingsdemo\nimport ("os"; "testing")\n'
+        'func TestRead(t *testing.T) { _, _ = os.ReadDir("cmd/schema") }\n'
+    ))
+    evaluate("child-source", parent + "/cmd/schema/main.go", [parent], level="L0")
     evaluate("undeclared-command", "plugin/settings/exec_test.go", replacement=(
         'package settings_test\nimport ("os/exec"; "testing")\n'
         'func TestBuild(t *testing.T) { _ = exec.Command("go", "build", "../../tools/i18ncheck") }\n'

@@ -70,9 +70,14 @@ def audit(inputs, edges, entries):
             # Includes commands with an external working directory or a generated program.
             opaque.setdefault(owners[directory], []).append(location)
             continue
-        if target.startswith(directory + "/") and (kind != "builds" or target not in owners):
-            continue
+        if target.startswith(directory + "/"):
+            # A nested Go package owns its files even when its parent reads them.
+            enclosing = target
+            while enclosing and enclosing not in owners:
+                enclosing = posixpath.dirname(enclosing)
+            if enclosing == directory:
+                continue
         paths = edges.get(directory, {}).get(kind, [])
-        if not any(target == p or (p.endswith("/") and target.startswith(p)) for p in paths):
+        if not any(target == p.rstrip("/") or (p.endswith("/") and target.startswith(p)) for p in paths):
             errors.append(f"{location} declare {kind} for {directory} in tools/ci/pr_owners.json ({target})")
     return opaque, errors

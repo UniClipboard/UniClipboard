@@ -139,6 +139,16 @@ clear before closing. The two-second deadline and retry and write assertions
 remain in place. Ten delayed runs and thirty normal runs passed under
 `-race`. The product code did not change.
 
+[Run 50591142658](https://github.com/UniClipboard/UniClipboard/actions/runs/50591142658)
+tested the fix at `5c2c8a006` in preview `563d1dfdfa0884e7712a75345e025ee7c1353f73`.
+The panel test passed in both independent executions of all 185 packages.
+The primary run took 640.95 seconds. The independent run took 646.24 seconds.
+The 52-package comparison took 527.91 seconds and matched all 829 retained
+outcomes. The ten receipts showed 1,166 primary passes, 141 skips and no
+failed or missing results. Times varied across runners and revisions.
+An offline replay of the four report archives checked comment creation,
+updates and rejection of stale, duplicate and mismatched runs.
+
 ## Review and deployment
 
 Three negative controls failed before the review fixes. First, the planner
@@ -152,6 +162,15 @@ eligible for activation invokes the history reader. Third, a new Go file
 in the test inventory tool initially qualified for package reduction.
 The replay requires full coverage, a paired comparison and an independent
 audit for new files in this directory.
+
+A disposable checkout of `5c2c8a006` added a parent test that opened
+`plugins/examples/settingsdemo/cmd/schema/main.go`. Changing only this file
+failed the parent test under `-race`. The original scanner treated all
+descendants as local files and the L0 plan omitted that test. The scanner
+now checks the nearest enclosing Go package. The same preview requires
+L3 and reports the undeclared read. Declaring the dependency selects the
+parent test at L0. The ownership replay also checks a directory read
+against a declared tree.
 
 Inspect the latest `Verify PR test evidence` summary and the matching
 `pr-test-report-<attempt>` artifact. Check the run, attempt, head and

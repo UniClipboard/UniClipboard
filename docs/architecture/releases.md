@@ -734,7 +734,9 @@ Desktop registry owns scenario IDs. Run
 
 The [source scanner](../../tools/ci/testinventory/inputs.go) inspects active
 Go test files. Resolvable cross-package paths and build targets require an
-owner. Unknown file reads and commands retain the consuming package within
+owner. A parent test that opens a nested package's files must declare the
+dependency. A tree declaration covers the directory and its contents.
+Unknown file reads and commands retain the consuming package within
 the existing scope. The report records source locations. An invalid declaration
 requests broad execution and fails verification. Unbuildable inventories and
 inconsistent native catalogues fail detection. Source scanning cannot infer

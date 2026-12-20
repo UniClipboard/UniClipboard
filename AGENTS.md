@@ -32,7 +32,7 @@ For issue creation, follow `devloop create --help`. Preview the draft offline an
 
 For manual or scheduled pickup, run `devloop scan` first. Stop on `[]`. Report errors separately. A partial scan cannot establish an idle queue. Handle at most one item in scan order. Require scanner and App verification of maintainer opt-in for older unconfirmed issues. Never backfill or relabel them.
 
-Use GPT-6 Luna (`gpt-6-luna`) for scheduled triggers. Confirm the lease owner, generation and revision before delegating once to a linked independent Lody child with `gpt-6.3-astra` and `medium` reasoning. Request only the final receipt. Workers must never scan or claim again. Follow the [execution and approval rules](docs/guidelines/devloop.md#delegate-execution) at every level. Keep CI repair with the execution session and automatic merging disabled in Lody.
+DevLoop selects the executor through its dispatch configuration. Confirm the lease owner, generation and revision before dispatch. Follow the [execution and approval rules](docs/guidelines/devloop.md#delegate-execution) at every level. Assigned workers must never scan, claim or dispatch the issue again. Keep CI repairs with the assigned session. Disable executor-side automatic merging.
 
 ## DevLoop execution resources
 
@@ -106,7 +106,7 @@ Run the smallest relevant authorized measurement autonomously. Extend or add a r
 - **活文档同步与 PR 前检**：改动行为须同次更新对应架构页/契约，按[架构页校验流程](docs/architecture/README.md#verification)记录 `Docs-Verified` 尾注，并运行 `go run ./tools/docscheck`；Push/PR 前完成 [documentation preflight](CONTRIBUTING.md#submit-a-change)；每次创建 PR（含 Draft）前必须触发 [docs-site-reviewer](.agents/agents/docs-site-reviewer.md) 按 [pre-pr-docs-site-check](.agents/rules/pre-pr-docs-site-check.md) 处置；涉及任意 Desktop 或 Mobile UI 变动须按 [pre-pr-ui-evidence](.agents/rules/pre-pr-ui-evidence.md) 采集截图或录像，通过 `gh pr create --attach` / `gh pr edit --attach` 附带在 **PR 描述**中供人工视觉验收（由 `.github/devloop.yml` `ui-visual-review` 守卫）。
 - **本地产物存 `.artifacts/` 且不擅删**：截图、录屏、对比报告等需供用户审阅或后续上传 PR 的本地产物（artifact）统一写入仓库根目录 `.artifacts/<主题>/`（已加入 `.gitignore`，严禁提交），收尾时关闭临时进程/模拟器但**不得擅自删除产物**，并在回复中给出路径与内联预览。细则见 [local-artifacts](.agents/rules/local-artifacts.md)。
 - **E2E 失败与验证纪律**：E2E 失败须保留首次现场并限制重试次数；重试通过也须记录原始失败与未解根因，未确认无关前不得放行。
-- **多语言与图片交付**：Desktop 翻译（`app/desktop/internal/i18n/locales.json`）须采用目标语言平台标准术语而非直译；Lody 对话中向用户展示图片须用 `lody_upload` 内联上传。
 - **Stable UI controls across content changes**: In Desktop and Mobile UI, keep primary controls reachable in the smallest supported viewport and at a stable position when status text, forms, or translated labels change. Reserve space for text that can wrap; let variable labels shrink or ellipsize before fixed actions. Verify the affected states and verbose locales with rendered UI evidence.
+- **Localization and images**: Use standard platform terminology for Desktop translations (`app/desktop/internal/i18n/locales.json`). Show images inline when supported. Otherwise provide accessible links.
 - **评审修复提交纪律**：响应 CodeRabbit、人工 Review、Verifier 或 CI 的修复提交必须单主题、写明具体根因（禁止空泛 `address review comments`），并附 `Review-Source: <coderabbit|human|verifier|ci>` 与 `Review-Issue: <根因>` 尾注（由 `commit-msg` 钩子校验），以便每夜复盘归档。
 - **决策落地与归档**：已实现决策按 [unic-maintain-docs](.agents/skills/unic-maintain-docs/SKILL.md) 流程同步到活文档，再归档。新决策在 [决策台账](docs/decisions/README.md) 登记。

@@ -62,19 +62,14 @@ jobs:
               --ks-key-alias "$ANDROID_UPLOAD_KEY_ALIAS" \
               --ks-pass env:ANDROID_UPLOAD_STORE_PASSWORD \
               --key-pass env:ANDROID_UPLOAD_KEY_PASSWORD
-          apk_out=unic-fdroid-3.7.0-254-arm64-v8a.apk
+          apk_out=unic-fdroid-v3-3.7.0-254-arm64-v8a.apk
           "$build_tools/zipalign" -c -P 16 4 unsigned.apk
             "$build_tools/apksigner" sign \
               --v1-signing-enabled false \
-              --v2-signing-enabled true \
+              --v2-signing-enabled false \
               --v3-signing-enabled true \
               --rotation-min-sdk-version 28 \
               --lineage "$lineage" \
-              --ks "$legacy_keystore" \
-              --ks-key-alias androiddebugkey \
-              --ks-pass pass:android \
-              --key-pass pass:android \
-              --next-signer \
               --ks "$keystore" \
               --ks-key-alias "$ANDROID_UPLOAD_KEY_ALIAS" \
               --ks-pass env:ANDROID_UPLOAD_STORE_PASSWORD \
@@ -86,5 +81,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: signed-254
-          path: unic-fdroid-3.7.0-254-arm64-v8a.apk
+          path: unic-fdroid-v3-3.7.0-254-arm64-v8a.apk
           if-no-files-found: error

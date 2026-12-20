@@ -15,6 +15,7 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/observability"
 	"github.com/uniclipboard/unic/engine/internal/policy"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
+	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/plugin"
 )
@@ -127,6 +128,14 @@ func (b *PluginBackend) ResolveChannel(ctx context.Context, remote []byte) (stri
 	}
 }
 
+func (b *PluginBackend) allowsOriginalImage(mime string) bool {
+	return b.spec.ExternalChannels && slices.Contains(b.spec.Capabilities, plugin.CapOriginalSend+mime)
+}
+
+func (b *PluginBackend) allowsInbound(mime string) bool {
+	return !clip.IsOriginalImage(mime) || (b.spec.ExternalChannels && slices.Contains(b.spec.Capabilities, plugin.CapOriginalReceive+mime))
+}
+
 func (b *PluginBackend) AuthorizeChannel(ctx context.Context, channelID, mime string) (bool, error) {
 	if b.preparing.Load() {
 		return false, nil
@@ -145,7 +154,7 @@ func (b *PluginBackend) AuthorizeChannel(ctx context.Context, channelID, mime st
 	s := b.settings()
 	rules := policy.Rules(s.BackendPolicy(b.id))
 	return b.rt.Active() && s.Sync.Enabled &&
-		(mime == "" || rules.Allows(policy.Receive, false, mime)), nil
+		(mime == "" || rules.Allows(policy.Receive, false, mime) && (!clip.IsOriginalImage(mime) || b.allowsOriginalImage(mime))), nil
 }
 
 func (b *PluginBackend) Receive(ctx context.Context, channelID string, r plugin.Received) error {
@@ -155,6 +164,11 @@ func (b *PluginBackend) Receive(ctx context.Context, channelID string, r plugin.
 	}
 	if ok, err := b.dev.ChannelAllowed(b.id, channelID); err != nil || !ok || len(r.Parts) == 0 || len(r.Parts) > 16 {
 		return declined
+	}
+	for _, p := range r.Parts {
+		if !b.allowsInbound(p.MIME) {
+			return declined
+		}
 	}
 	return b.onReceive(ctx, b.id, channelID, r)
 }

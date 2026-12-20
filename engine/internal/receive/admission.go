@@ -234,7 +234,8 @@ func (req *ReceiveRequest) validateParts() (fileBytes int64, originals map[strin
 		if !clip.IsOriginalImage(p.MIME) {
 			continue
 		}
-		if req.Backend != api.BackendTailcat || req.Channel != "" || req.Ephemeral || p.Size > clip.MaxOriginalImageBytes || originals[p.MIME] != 0 {
+		peer := req.Backend == api.BackendTailcat && req.Channel == ""
+		if (!peer && !req.authorizedChannel) || req.Ephemeral || p.Size > clip.MaxOriginalImageBytes || originals[p.MIME] != 0 {
 			return 0, nil, false
 		}
 		if originals == nil {

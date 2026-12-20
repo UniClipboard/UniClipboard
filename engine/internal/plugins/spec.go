@@ -94,7 +94,7 @@ func Prepare(s plugin.Spec, impl plugin.Plugin, events []string) ([]Action, erro
 	}
 	caps := make(map[string]bool, len(s.Capabilities))
 	for _, c := range s.Capabilities {
-		if !validCapabilities[c] {
+		if !validCapabilities[c] && (!s.ExternalChannels || !originalCapability(c)) {
 			return nil, errors.New("unsupported capability")
 		}
 		if caps[c] {

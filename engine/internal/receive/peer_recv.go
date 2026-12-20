@@ -271,10 +271,9 @@ func (pr *pendingRecv) readClip(ctx context.Context, parts plugin.ReceiveParts, 
 	return snap, dir, nil
 }
 
-func (pr *pendingRecv) readPart(p rpc.ClipPart, body io.Reader, snap *clip.Snapshot, dir *string) error {
-	original := p.Kind == "representation" && clip.IsOriginalImage(p.MIME)
-	if *dir == "" && (original || p.Kind == "file") {
-		inbox := pr.adm.svc.RecvDir()
+func (s *Service) ensureReceiveDir(dir *string) error {
+	if *dir == "" {
+		inbox := s.RecvDir()
 		if err := os.MkdirAll(inbox, 0o700); err != nil {
 			return err
 		}
@@ -284,15 +283,32 @@ func (pr *pendingRecv) readPart(p rpc.ClipPart, body io.Reader, snap *clip.Snaps
 		}
 		*dir = staging
 	}
+	return nil
+}
+
+func (s *Service) stageOriginal(dir *string, snap *clip.Snapshot, mime string, size int64, body io.Reader) error {
+	if err := s.ensureReceiveDir(dir); err != nil {
+		return err
+	}
+	part, err := wire.StageOriginalImage(*dir, mime, size, body)
+	if err != nil {
+		return err
+	}
+	snap.Parts = append(snap.Parts, part)
+	return nil
+}
+
+func (pr *pendingRecv) readPart(p rpc.ClipPart, body io.Reader, snap *clip.Snapshot, dir *string) error {
+	original := p.Kind == "representation" && clip.IsOriginalImage(p.MIME)
+	if original {
+		return pr.adm.svc.stageOriginal(dir, snap, p.MIME, int64(p.Size), body)
+	}
 	size := int64(p.Size)
-	switch {
-	case original:
-		part, err := wire.StageOriginalImage(*dir, p.MIME, size, body)
-		if err != nil {
+	switch p.Kind {
+	case "file":
+		if err := pr.adm.svc.ensureReceiveDir(dir); err != nil {
 			return err
 		}
-		snap.Parts = append(snap.Parts, part)
-	case p.Kind == "file":
 		sub, err := os.MkdirTemp(*dir, "f-")
 		if err != nil {
 			return err

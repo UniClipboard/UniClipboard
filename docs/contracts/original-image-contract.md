@@ -179,7 +179,12 @@ checks follow the same rule. A missing capability reports `unsupported` for
 that target; it cannot trigger file or PNG conversion.
 
 The plugin RPC contract does not gain original-image support implicitly.
-Existing plugin-facing views filter unsupported image representations. The
+An external Go channel must declare each original MIME and direction in its
+[capabilities](plugin-contract.md). The host filters undeclared outbound
+representations and declines undeclared inbound originals. The six original
+formats above retain their encoded bytes and dimensions. PNG keeps its
+existing path. Neither thumbnails nor converted previews satisfy an original
+request. The
 optional `image_files_as_images` path remains an explicitly enabled PNG
 projection of one eligible PNG/JPEG/still WebP file. It retains the current
 16 MiB input/output and 16 MP limits. It does no work when disabled or absent.

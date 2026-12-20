@@ -252,3 +252,30 @@ the declared workflow bindings. The reporter correctly rejected the
 missing plan. Produce the extra case list in the existing classifier
 and preserve its exact binding check. The docs job also required an
 updated merge preview after the F-Droid release change on main.
+
+[Run 50606691282](https://github.com/UniClipboard/UniClipboard/actions/runs/50606691282)
+used head `b6c921a75`, base `bae0a6e56` and tree
+`ea5d16c0b2bbc1bbdf6dc24d24449c4d45e4429c` on attempt 1.
+The root and independent jobs agreed on all 185 packages. All six
+pairs matched on retained cases and skips. No excluded package failed.
+The 13 smoke cases included both extras. The delivery assertion passed.
+The report counted 1,168 passes, 141 skips, zero failures and zero missing.
+The workflow elapsed time was 1,065 seconds. The jobs ran concurrently.
+Rows sharing a starting list use one original measurement on this tree.
+
+| Diff | Packages | Retained pass / skip | Command seconds | Job seconds | Queue seconds |
+|---|---|---|---|---|---|
+| #3337 | 185 → 39 | 611 / 132 | 646.41 → 552.79 | 692 → 597 | 8 → 214 |
+| #3321 | 185 → 72 | 734 / 134 | 646.41 → 611.83 | 692 → 663 | 8 → 219 |
+| #3299 | 185 → 85 | 789 / 134 | 646.41 → 484.06 | 692 → 539 | 8 → 316 |
+| #3276 | 185 → 43 | 633 / 132 | 646.41 → 592.06 | 692 → 636 | 8 → 285 |
+| #3362 | 44 → 24 | 150 / 9 | 88.53 → 57.52 | 127 → 107 | 192 → 271 |
+| #3292 | 44 → 20 | 132 / 9 | 88.53 → 79.14 | 127 → 116 | 192 → 8 |
+
+The independent root command took 474.48 seconds. The faster subset
+jobs alone do not establish a latency improvement for whole PRs.
+Replaying the fixed sample under verified history yielded ten L0 plans
+and 8,344 package selections with the #3328 move on the current tree.
+Using the historical parent of that move instead gave 8,485 selections.
+That earlier tree lacks the current Desktop build test owner. The planner
+kept root coverage. All other job scopes matched in both replays.

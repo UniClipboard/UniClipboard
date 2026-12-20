@@ -38,6 +38,7 @@ def exercise(repo):
     owners[parent] = {"inputs": [parent + "/cmd/schema/"]}
     # An outside test reads the entire directory even without importing Desktop.
     owners["internal/identity"]["inputs"].append("app/desktop/internal/desktopui/updatewindow/")
+    owners["internal/identity"]["inputs"].append("docs/contracts/engine-contract.md")
     (repo / manifest).write_text(json.dumps(owners))
     git("add", "--", "tools/ci", ".github/workflows")
     base = git("commit-tree", git("write-tree"), "-p", revision, "-m", "baseline")
@@ -62,7 +63,8 @@ def exercise(repo):
     schema = "app/mac/Sources/SettingsSchema/Resources/validation-cases.json"
     source = "app/desktop/internal/desktopui/view.go"
 
-    def evaluate(name, path, wanted=(), *, replacement=None, rejected="", level=None, override=False, move=None):
+    def evaluate(name, path, wanted=(), *, replacement=None, rejected="", level=None, override=False,
+                 move=None, companion=None):
         git("checkout", "--detach", "-q", base)
         file = repo / path
         if move is not None:
@@ -76,6 +78,10 @@ def exercise(repo):
             file.parent.mkdir(parents=True, exist_ok=True)
             file.write_text(replacement)
             git("add", "--", path)
+        if companion:
+            item = repo / companion
+            item.write_text(item.read_text() + "\n")
+            git("add", "--", companion)
         tree = git("write-tree")
         head = git("commit-tree", tree, "-p", base, "-m", "feature")
         candidate = git("commit-tree", tree, "-p", base, "-p", head, "-m", "preview")
@@ -84,7 +90,7 @@ def exercise(repo):
         build = dict(env, GOOS="linux", GOARCH="amd64", CGO_ENABLED="1", GOFLAGS="", GOENV="off",
                      PR_CHECKS_FULL="true" if override else "")
         run = subprocess.run([*python, "tools/ci/pr_changes.py", "--pull-request", "--base", base,
-                              "--pr-head", head, "--head", candidate, "--changed-files", "1",
+                              "--pr-head", head, "--head", candidate, "--changed-files", "2" if companion else "1",
                               "--plan", plan, "--discover"], env=build, cwd=repo, timeout=180,
                              capture_output=True, text=True)
         if run.returncode:
@@ -148,9 +154,25 @@ def exercise(repo):
     evaluate("delete", about, level="L2", move="")
     directory = "app/desktop/internal/desktopui/updatewindow/"
     evaluate("move-outside-reader", directory + "view.go", level="L2", move=directory + "main_view.go")
-    evaluate("component", "app/desktop/internal/desktopkit/actionbar.go", level="L1")
+    evaluate("component", "app/desktop/internal/desktopkit/actionbar.go", level="L0")
     if json.loads(plan.read_text())["outputs"]["desktop_e2e"] != "false":
         raise AssertionError("Desktop component contract changed")
+    article = "docs-site/content/docs/en/core-features/quick-panel.mdx"
+    contract = "docs/contracts/engine-contract.md"
+    evaluate("article", article, level="L0", companion=source)
+    evaluate("article-binary", article, level="L2", replacement="a\0b", companion=source)
+    evaluate("article-added", article + ".mdx", level="L2", replacement="new", companion=source)
+    evaluate("document-reader", contract, ["internal/identity"], level="L0", companion=source)
+    cause = next(v for k, v in json.loads(plan.read_text())["proposal"]["affected"].items()
+                 if k.endswith("/internal/identity"))
+    if cause != contract:
+        raise AssertionError("declared document reader was lost")
+    approval.write_text("")
+    evaluate("article-no-audit", article, level="L2", companion=source)
+    approval.write_text(valid)
+    catalog = "app/desktop/e2e/CASES.md"
+    evaluate("catalog-alone", catalog, level="L1", companion=source)
+    evaluate("catalog-cli", "e2e/cli/CASES.md", level="L2", companion=source)
     evaluate("new-consumers", "tools/uipreview/plan.mjs", ["job:headless", "job:desktop-e2e"])
     changed = json.loads(plan.read_text())
     if (any(changed["outputs"][job] != "true" for job in ("headless", "desktop_e2e", "desktop_ui"))

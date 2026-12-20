@@ -79,7 +79,7 @@ def proposal(plan, entries, core, ui, inputs, *, trial=False):
     reasons = graph.affected(paths)
     unknown = [p for p in paths if p not in graph.files and not (
         (p.startswith("docs/architecture/") and p.endswith(".md") and plan["outputs"]["desktop_race_only"] == "true")
-        or (trial and companion_text(plan, p))
+        or companion_text(plan, p)
     )]
     affected_core = (reasons.keys() & entries.keys()) - {ui}
     for owner in sorted(opaque.keys() & set(core)):
@@ -88,7 +88,7 @@ def proposal(plan, entries, core, ui, inputs, *, trial=False):
     suites = sorted(k[4:] for k in reasons if k.startswith("job:"))
     scope = plan["jobs"]["test_core"]["scope"]
     outside = [s for s in suites if plan["jobs"][s]["scope"] == "off"]
-    if trial and scope == "desktop" and desktop_components_only(paths):
+    if scope == "desktop" and desktop_components_only(paths):
         outside = [s for s in outside if s != "desktop-e2e"]
     if ui in reasons and plan["jobs"]["desktop_ui_race"]["scope"] == "off":
         outside.append("desktop_ui_race")

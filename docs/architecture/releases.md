@@ -801,6 +801,18 @@ declared runtime inputs and separate jobs. It requires ordinary Go files
 and successful independent validation. A deletion without a matching
 rename, a changed build constraint or an incomplete proof keeps root
 coverage. Unclassified inputs retain broader coverage.
+
+A companion document may leave the Go selection unchanged when both
+the original and merge-preview diffs show an in-place text edit to a
+regular, non-executable file. This applies to direct Markdown children
+of `docs/architecture` and `docs/contracts` and to section articles in
+the English and Chinese documentation site. A known reader, import or
+embed still selects its consumer. The Desktop case catalogue also needs
+a changed isolated case in the smoke dispatch. The CLI catalogue,
+new documents and binary inputs have no such exemption. The existing
+Desktop component exemption applies to smoke only. It does not veto
+Go dependency selection or disable UI and DesignSpec checks.
+
 Run `python3 -B tools/ci/pr_impact_e2e.py` to compare every compiler input
 against the dependencies of the test binaries for the current race target.
 

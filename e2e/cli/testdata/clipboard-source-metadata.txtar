@@ -32,8 +32,13 @@ stdout '"icon_png":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNQ
 u alpha config set sync.automatic false
 board-set alpha text between.txt
 u beta config set sync.on_restore true
-u beta history use @1
+u beta history use @1 --json
+stdout '"local_applied":true'
 board-wait beta text captured.txt
+# Restore excludes the remote origin. Explicit send can still target it.
+! board-wait alpha text captured.txt
+board-wait alpha text between.txt
+u beta history send @1 --to alpha --json
 board-wait alpha text captured.txt
 u alpha history list -n 1 --json
 stdout '"identifier":"org.example.Editor"'
@@ -84,3 +89,7 @@ metadata without icon
 local replacement before remote restore
 -- third.txt --
 unknown source fixture
+-- alpha/config.toml --
+device_name = "alpha"
+-- beta/config.toml --
+device_name = "beta"

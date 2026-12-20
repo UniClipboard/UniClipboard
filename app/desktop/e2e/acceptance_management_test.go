@@ -23,7 +23,7 @@ func scenarioManagementAdmission(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		binary += ".exe"
 	}
-	build := exec.CommandContext(t.Context(), "go", "build", "-race", "-tags", "unic_e2e", "-o", filepath.Join(dir, binary), "./app/service/cmd/unicd")
+	build := exec.CommandContext(t.Context(), "go", fixtureBuildArgs("-tags", "unic_e2e", "-o", filepath.Join(dir, binary), "./app/service/cmd/unicd")...)
 	build.Dir = root
 	build.Stderr = os.Stderr
 	must(t, build.Run())
@@ -75,7 +75,8 @@ func scenarioManagementAdmission(t *testing.T) {
 	cmd.Authorization = rand.Text() + rand.Text()
 	check("reveal", "permission_denied")
 	cmd.Authorization = owner
-	if check("reveal", "").QR == "" {
+	display := check("reveal", "")
+	if display.QR == "" || display.Text == "" {
 		t.Fatal("no reveal")
 	}
 	check("reveal", "resource_expired")
@@ -91,8 +92,9 @@ func scenarioManagementAdmission(t *testing.T) {
 	cmd.Request = rand.Text()
 	cmd.Run = ""
 	interrupted := check("start", "")
-	must(t, p.stop())
+	stopErr := p.stop()
 	s.policyPeer = nil
+	must(t, stopErr)
 	files, err := filepath.Glob(filepath.Join(dir, "policy-peer", "management-*.json"))
 	must(t, err)
 	if len(files) == 0 {
@@ -101,7 +103,7 @@ func scenarioManagementAdmission(t *testing.T) {
 	for _, path := range append(files, filepath.Join(dir, "policy-peer.log")) {
 		data, readErr := os.ReadFile(path)
 		must(t, readErr)
-		if bytes.Contains(data, []byte(owner)) || bytes.Contains(data, []byte("PUBLIC fixture.alpha")) {
+		if bytes.Contains(data, []byte(owner)) || bytes.Contains(data, []byte(display.QR)) || bytes.Contains(data, []byte(display.Text)) {
 			t.Fatal("sensitive management data persisted")
 		}
 	}

@@ -21,7 +21,8 @@ ui-click button 继续
 ui-wait text '42%'
 screenshot progress
 ui-click button 刷新
-ui-wait text 'fixture.alpha 3'
+ui-wait text 'fixture.alpha 3' 10
+ui-absent text '91%'
 ui-click button 关闭
 ui-wait listItem e2e.second
 ui-click listItem e2e.second
@@ -43,6 +44,7 @@ ui-wait text 'fixture.alpha 2'
 ui-wait text 操作失败
 ui-absent dialog 测试过期
 ui-absent text 'fixture.alpha 2'
+ui-absent text 操作失败
 ui-click button 测试失败
 ui-wait text 操作失败
 ui-absent dialog 测试失败

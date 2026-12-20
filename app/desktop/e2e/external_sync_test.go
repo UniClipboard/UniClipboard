@@ -38,10 +38,18 @@ func (s *desktopScenario) seedExternalPlugin(home string) error {
 	return os.WriteFile(filepath.Join(installed, "installed.lock"), data, 0o600)
 }
 
+func fixtureBuildArgs(args ...string) []string {
+	flags := []string{"build"}
+	if runtime.GOOS != "windows" || runtime.GOARCH != "arm64" {
+		flags = append(flags, "-race")
+	}
+	return append(flags, args...)
+}
+
 func (s *desktopScenario) installFixture(installed, id string, lock map[string]any) error {
 	binary := filepath.Join(s.private, "loopback-plugin-"+id)
 	if _, err := os.Stat(binary); os.IsNotExist(err) {
-		cmd := exec.CommandContext(s.ctx, "go", "build", "-race", "-ldflags", "-X main.managementID="+id, "-o", binary, "./plugins/examples/loopback/cmd/plugin")
+		cmd := exec.CommandContext(s.ctx, "go", fixtureBuildArgs("-ldflags", "-X main.managementID="+id, "-o", binary, "./plugins/examples/loopback/cmd/plugin")...)
 		cmd.Dir = s.root
 		if out, err := cmd.CombinedOutput(); err != nil {
 			return fmt.Errorf("build external fixture: %w (%s)", err, out)

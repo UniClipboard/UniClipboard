@@ -25,9 +25,10 @@ var managementID string
 
 type managed struct {
 	*loopback.Peer
-	mu     sync.Mutex
-	starts int
-	active string
+	mu          sync.Mutex
+	starts      int
+	active      string
+	readPending bool
 }
 
 func (m *managed) Spec() plugin.Spec {
@@ -44,6 +45,9 @@ func (m *managed) Manage(_ context.Context, in plugin.ManagementRequest) (plugin
 	case "describe":
 		return plugin.ManagementResult{Available: []string{"connect", "fail", "expire"}}, nil
 	case "start":
+		if m.readPending {
+			return plugin.ManagementResult{Status: "failed", Effect: "none"}, nil
+		}
 		m.starts++
 		m.active = in.Run
 		if in.Operation == "fail" {
@@ -57,12 +61,16 @@ func (m *managed) Manage(_ context.Context, in plugin.ManagementRequest) (plugin
 		return plugin.ManagementResult{Status: "running", Kind: "display", Text: text, QR: "PUBLIC " + text, Step: "ack", TTLSeconds: ttl}, nil
 	case "cancel":
 		m.active = ""
+		m.readPending = false
 		return plugin.ManagementResult{Status: "cancelled", Effect: "none"}, nil
 	case "submit":
 		return plugin.ManagementResult{Status: "running", Kind: "wait", Progress: 42}, nil
 	case "read":
 		if managementID == "fixture.alpha" {
-			return plugin.ManagementResult{Status: "running", Kind: "wait", Progress: 42}, nil
+			// Keep an old read in flight across refresh. Only cancel may enable the next start.
+			m.readPending = true
+			time.Sleep(4 * time.Second)
+			return plugin.ManagementResult{Status: "running", Kind: "wait", Progress: 91}, nil
 		}
 		time.Sleep(1200 * time.Millisecond)
 		if m.active == in.Run {

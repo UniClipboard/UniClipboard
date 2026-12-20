@@ -1,0 +1,68 @@
+{
+  "generatedAt": "2026-12-20T16:35:38Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "插件详情中的管理操作现在整合进设置分组，并与插件配置表单及设置加载失败状态协同呈现。",
+  "changedFiles": [
+    "app/desktop/internal/desktopui/plugin_management.go",
+    "app/desktop/internal/desktopui/plugin_schema_form.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "plugins",
+      "reason": "插件详情页的管理操作按钮改为设置行，并按配置表单分组或独立设置组展示；免配置插件的空状态判断也会受管理操作影响。"
+    }
+  ],
+  "reviewHints": [
+    "检查已配置且正在运行的插件：管理操作是否出现在预期设置分组中，且不会与表单字段或其他操作重复。",
+    "检查没有表单设置、表单尚未加载及包含多个 schema 分组的插件详情布局，确认管理操作分组标题和按钮间距清晰。"
+  ],
+  "scenarios": [
+    {
+      "id": "plugins-management-settings",
+      "title": "插件配置与管理操作分组",
+      "page": "plugins",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 3.265738485,
+      "mp4": "plugins-management-settings.mp4",
+      "gif": "plugins-management-settings.gif",
+      "screenshots": [
+        {
+          "file": "plugins-management-settings-01-step-3.png",
+          "name": "step-3",
+          "caption": "截取插件详情页面，观察配置表单和管理操作的分组排布。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看插件市场及插件列表的当前状态。",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开 Demo LAN Sync 插件详情，检查其配置与管理操作区域。",
+          "target": "Demo LAN Sync · e2e.work",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取插件详情页面，观察配置表单和管理操作的分组排布。",
+          "target": "plugins-management-settings-01-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "确认插件配置与操作按钮的层级是否清晰。",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

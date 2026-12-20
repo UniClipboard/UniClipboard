@@ -4,45 +4,87 @@ on:
     branches: [verify/fdroid-254]
 permissions:
   contents: read
+  actions: read
 jobs:
-  rebuild:
+  sign:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    environment: mobile-android
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v4
         with:
-          ref: 97ead58d3e9161fcc27741506e1379e146d9529f
-          persist-credentials: false
-      - name: Rebuild the release in the F-Droid build environment
+          github-token: ${{ github.token }}
+          run-id: 50643191813
+          name: fdroid-254
+      - name: Verify the independently rebuilt APK and fetch the legacy certificate
         run: |
           set -euo pipefail
-          git archive HEAD > "$RUNNER_TEMP/source.tar"
-          image=registry.gitlab.com/fdroid/fdroidserver@sha256:dee12d536b891127ee984a699ce6542486f652b740f9f8ed56a9fa5b9c8a2bf2
-          docker run --name rebuild -i -v "$RUNNER_TEMP/source.tar:/source.tar:ro" "$image" bash -se <<'BUILD'
-          export ANDROID_HOME=/opt/android-sdk
-          cd /home/vagrant
-          mkdir -p build/app.uniclipboard.android
-          tar xf /source.tar -C build/app.uniclipboard.android
-          chown -R vagrant:vagrant build
-          python3 - <<'PY'
-          import yaml,shlex
-          root='/home/vagrant/build/app.uniclipboard.android'
-          b=yaml.safe_load(open(root+'/release/fdroid/app.uniclipboard.android.yml'))['Builds'][0]
-          def remove(paths):
-              return ['rm -rf -- '+shlex.quote(p) for p in paths]
-          setup=b['sudo']+['sdkmanager --install "ndk;'+b['ndk']+'"']
-          commands=['cd '+root]+remove(b['rm'])+b['prebuild']+remove(b['scandelete'])+['find app/expo -name gradle-wrapper.jar -delete']+b['build']
-          for stage,lines in [('setup',setup),('build',commands)]:
-              open('/tmp/'+stage+'.sh','w').write('set -ex\n'+'\n'.join(lines)+'\n')
-          PY
-          bash /tmp/setup.sh
-          sudo -H -u vagrant env ANDROID_HOME=/opt/android-sdk ANDROID_SDK_ROOT=/opt/android-sdk CI=true bash /tmp/build.sh
-          BUILD
-          docker cp rebuild:/home/vagrant/build/app.uniclipboard.android/app/expo/android/app/build/outputs/apk/release/app-release-unsigned.apk unsigned.apk
+          echo '077d2b9fc2cb8cf9ba28f00bd4003f5af58b2ee9f6a42d0d8021e132f1635eac  unsigned.apk' | sha256sum -c -
+          curl -fsSL https://registry.npmjs.org/expo/-/expo-57.0.22.tgz | tar -xzO package/template.tgz | tar -xzO package/android/app/debug.keystore > legacy.keystore
+      - name: Sign with the Android release lineage
+        env:
+          ANDROID_UPLOAD_KEYSTORE: ${{ secrets.ANDROID_UPLOAD_KEYSTORE }}
+          ANDROID_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_STORE_PASSWORD }}
+          ANDROID_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+          ANDROID_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+        shell: bash
+        run: |
+          : "${ANDROID_UPLOAD_KEYSTORE:?}" "${ANDROID_UPLOAD_STORE_PASSWORD:?}" "${ANDROID_UPLOAD_KEY_PASSWORD:?}" "${ANDROID_UPLOAD_KEY_ALIAS:?}"
+          umask 077
+          keystore=$(mktemp)
+          lineage=$(mktemp)
+          aligned=$(mktemp --suffix=.apk)
+          trap 'rm -f "$keystore" "$lineage" "$aligned"' EXIT
+          printf '%s' "$ANDROID_UPLOAD_KEYSTORE" | base64 --decode > "$keystore"
+          legacy_keystore=legacy.keystore
+          legacy_expected_sha256=fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c
+          legacy_actual_sha256=$(keytool -list -v -keystore "$legacy_keystore" -alias androiddebugkey -storepass android \
+            | awk '/SHA256:/ {gsub(/:/, "", $2); print tolower($2); exit}')
+          if [[ "$legacy_actual_sha256" != "$legacy_expected_sha256" ]]; then
+            echo "error: legacy Android debug.keystore SHA-256 mismatch: got $legacy_actual_sha256" >&2
+            exit 1
+          fi
+          build_tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$build_tools/apksigner" rotate \
+            --out "$lineage" \
+            --old-signer \
+              --ks "$legacy_keystore" \
+              --ks-key-alias androiddebugkey \
+              --ks-pass pass:android \
+              --key-pass pass:android \
+              --set-installed-data true \
+              --set-shared-uid false \
+              --set-permission true \
+              --set-rollback false \
+              --set-auth false \
+            --new-signer \
+              --ks "$keystore" \
+              --ks-key-alias "$ANDROID_UPLOAD_KEY_ALIAS" \
+              --ks-pass env:ANDROID_UPLOAD_STORE_PASSWORD \
+              --key-pass env:ANDROID_UPLOAD_KEY_PASSWORD
+          apk_out=unic-fdroid-3.7.0-254-arm64-v8a.apk
+          "$build_tools/zipalign" -c -P 16 4 unsigned.apk
+            "$build_tools/apksigner" sign \
+              --v1-signing-enabled false \
+              --v2-signing-enabled true \
+              --v3-signing-enabled true \
+              --rotation-min-sdk-version 28 \
+              --lineage "$lineage" \
+              --ks "$legacy_keystore" \
+              --ks-key-alias androiddebugkey \
+              --ks-pass pass:android \
+              --key-pass pass:android \
+              --next-signer \
+              --ks "$keystore" \
+              --ks-key-alias "$ANDROID_UPLOAD_KEY_ALIAS" \
+              --ks-pass env:ANDROID_UPLOAD_STORE_PASSWORD \
+              --key-pass env:ANDROID_UPLOAD_KEY_PASSWORD \
+              --out "$apk_out" \
+              --alignment-preserved true unsigned.apk
+          "$build_tools/apksigner" verify --verbose --print-certs "$apk_out" | tee verify.txt
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 743578a9932abe04e37865a3d5e4c54fb7f7ede27b69c88e7603453993d0dc22' verify.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: fdroid-254
-          path: unsigned.apk
+          name: signed-254
+          path: unic-fdroid-3.7.0-254-arm64-v8a.apk
           if-no-files-found: error
-      - name: Compare against fdroiddata job 19156288062
-        run: echo '077d2b9fc2cb8cf9ba28f00bd4003f5af58b2ee9f6a42d0d8021e132f1635eac  unsigned.apk' | sha256sum -c -

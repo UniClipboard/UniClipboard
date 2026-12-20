@@ -64,13 +64,15 @@ func scenarioSheetMotion(t *testing.T) {
 						tt := ui.NewTesterWith(desktop.View, 1100, 720, ui.TesterOptions{Dark: theme == "dark", Preferences: ui.Preferences{ReduceMotion: reduced}})
 						t.Cleanup(tt.Close)
 						proof.Capture(t, tt)
-						label := sheet
+						dialogName := sheet
 						if sheet == "添加设备" {
+							// Pairing uses a custom heading instead of a panel label.
+							dialogName = ""
 							if err := tt.Click("设备, 2"); err != nil {
 								t.Fatal(err)
 							}
 						}
-						if err := tt.Click(label); err != nil {
+						if err := tt.Click(sheet); err != nil {
 							t.Fatal(err)
 						}
 						tt.Advance(40 * time.Millisecond)
@@ -119,7 +121,17 @@ func scenarioSheetMotion(t *testing.T) {
 							}
 							return
 						}
-						entering, ok := tt.AccessByRole(ui.RoleDialog, sheet)
+						findSheet := func() (ui.AccessInfo, bool) {
+							panel, ok := tt.AccessByRole(ui.RoleDialog, dialogName)
+							if ok && sheet == "添加设备" {
+								heading, found := tt.AccessByRole(ui.RoleHeading, sheet)
+								if !found || heading.Bounds.Empty() || !panel.Bounds.Contains(heading.Bounds.Center()) {
+									t.Fatal("missing heading inside the pairing sheet")
+								}
+							}
+							return panel, ok
+						}
+						entering, ok := findSheet()
 						if !ok {
 							t.Fatal("missing sheet")
 						}
@@ -127,7 +139,7 @@ func scenarioSheetMotion(t *testing.T) {
 						results = append(results, r)
 						at := len(results) - 1
 						tt.Advance(350 * time.Millisecond)
-						resting, ok := tt.AccessByRole(ui.RoleDialog, sheet)
+						resting, ok := findSheet()
 						if !ok {
 							t.Fatal("sheet disappeared before reaching its resting state")
 						}
@@ -169,7 +181,7 @@ func scenarioSheetMotion(t *testing.T) {
 							tt.ClickAt(ui.Point{X: 20, Y: 650})
 						}
 						tt.Advance(60 * time.Millisecond)
-						_, liveDuringExit := tt.AccessByRole(ui.RoleDialog, sheet)
+						_, liveDuringExit := tt.AccessByRole(ui.RoleDialog, dialogName)
 						if !reduced && !liveDuringExit {
 							t.Fatal("sheet removed its live modal tree before the source exit completed")
 						}
@@ -201,7 +213,7 @@ func scenarioSheetMotion(t *testing.T) {
 						if !reduced && diff == 0 {
 							t.Fatal("sheet disappeared without an exit animation")
 						}
-						if _, ok := tt.AccessByRole(ui.RoleDialog, sheet); ok {
+						if _, ok := tt.AccessByRole(ui.RoleDialog, dialogName); ok {
 							t.Fatal("sheet retained after exit")
 						}
 						afterBtn := "管理标签"

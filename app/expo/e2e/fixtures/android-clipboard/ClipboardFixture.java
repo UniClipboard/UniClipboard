@@ -10,6 +10,10 @@ import android.os.Bundle;
 import android.view.Gravity;
 import android.widget.TextView;
 
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+
 public final class ClipboardFixture extends Activity {
     private TextView status;
     private boolean written;
@@ -49,13 +53,36 @@ public final class ClipboardFixture extends Activity {
             String[] mimes = advertised == null ? new String[]{ImageProvider.mimeFor(image)}
                     : advertised.split(",");
             Uri uri = Uri.parse("content://" + ImageProvider.AUTHORITY + "/" + image);
+            String receipt = getIntent().getStringExtra("writeReceipt");
+            String label = receipt == null ? "Unic E2E synthetic image" : receipt;
             ClipData value = new ClipData(
-                    new ClipDescription("Unic E2E synthetic image", mimes), new ClipData.Item(uri));
+                    new ClipDescription(label, mimes), new ClipData.Item(uri));
             if (getIntent().getBooleanExtra("multipleItems", false)) {
                 value.addItem(new ClipData.Item(uri));
             }
             clipboard.setPrimaryClip(value);
             written = true;
+            if (receipt != null) {
+                ClipData actual = clipboard.getPrimaryClip();
+                if (actual == null || !receipt.equals(actual.getDescription().getLabel())
+                        || actual.getItemCount() != 1 || !uri.equals(actual.getItemAt(0).getUri())
+                        || actual.getDescription().getMimeTypeCount() != mimes.length) {
+                    status.setText("Clipboard readback failed");
+                    return;
+                }
+                for (int i = 0; i < mimes.length; i++) {
+                    if (!mimes[i].equals(actual.getDescription().getMimeType(i))) {
+                        status.setText("Clipboard MIME readback failed");
+                        return;
+                    }
+                }
+                try (FileOutputStream out = openFileOutput("image-write", MODE_PRIVATE)) {
+                    out.write(receipt.getBytes(StandardCharsets.US_ASCII));
+                } catch (IOException error) {
+                    status.setText("Clipboard receipt failed");
+                    return;
+                }
+            }
             status.setText("Clipboard image: " + image);
             return;
         }

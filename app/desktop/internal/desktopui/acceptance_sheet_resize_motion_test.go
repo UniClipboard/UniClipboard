@@ -61,6 +61,8 @@ func scenarioSheetResizeMotion(t *testing.T) {
 					t.Helper()
 					click("添加设备")
 					tt.Advance(350 * time.Millisecond)
+					click("显示本机配对码")
+					tt.Advance(350 * time.Millisecond)
 					// Establish the same populated QR state before measuring each opening.
 					if d.inviteCode == "" && !d.live.busy {
 						click("刷新")

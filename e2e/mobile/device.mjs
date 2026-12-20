@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -94,6 +95,34 @@ function adbProbe(args) {
   }
 }
 
+// Probe the selected emulator only. Keep window titles and package output private.
+function emulatorHealth(device) {
+  const probe = (...args) => adbProbe(["-s", device, "shell", ...args]);
+  if (!probe("cmd", "package", "path", "android")?.startsWith("package:")) return "package-manager-unavailable";
+  const display = probe("dumpsys", "window", "displays");
+  if (!display) return "window-manager-unavailable";
+  const focus = display.match(/mCurrentFocus=([^\n]+)/)?.[1];
+  if (!focus?.startsWith("Window{") || focus.includes("FallbackHome")) return "no-focus";
+  if (/Application Not Responding|Application Error|AppErrorDialog|AppNotRespondingDialog/i.test(focus)) return "blocked-by-error";
+  if (/isKeyguardShowing=true/.test(display)) return "locked";
+  return "ready";
+}
+
+// Allow transient launcher handoff. Never dismiss a dialog or retry a failed Flow.
+export async function waitForEmulator(device) {
+  if (!/^emulator-\d+$/.test(device)) throw new Error("An explicit emulator serial is required");
+  const started = performance.now();
+  let attempts = 0;
+  let state;
+  do {
+    attempts++;
+    state = emulatorHealth(device);
+    if (state !== "no-focus") break;
+    await delay(500);
+  } while (performance.now() - started < 15_000);
+  return { state, attempts, durationMs: Math.round(performance.now() - started) };
+}
+
 // Use the exit record only to distinguish a new crash or ANR from an older one.
 // Keep the raw dump and its timestamp entirely in memory.
 export function androidExitRecord(device) {
@@ -117,7 +146,7 @@ export function failureDeviceStatus(platform, device, previousExit) {
     const reasons = { 4: "crash", 5: "native-crash", 6: "anr" };
     const appExit = previousExit !== undefined && exit && exit.identity !== previousExit?.identity
       ? reasons[exit.reason] : undefined;
-    return { connection: "connected", appExit };
+    return { connection: "connected", appExit, emulator: emulatorHealth(device) };
   }
   if (platform === "ios") {
     try {

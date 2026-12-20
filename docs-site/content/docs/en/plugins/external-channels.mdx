@@ -41,7 +41,14 @@ Enable the channel to authorize local sync. If the backend requires remote appro
 Content sent to an external channel enters a third-party service. Available content types depend on plugin capabilities and sync settings. SyncClipboard and WeType Clipboard support text and images. Sending a single image file as an image requires plugin support and enabled image sync.
 </Callout>
 
-Enable the channel and image sync. Original image support depends on the plugin for each format and direction. A plugin may receive JPEG originals without supporting JPEG sends. The host supports JPEG, TIFF, WebP, GIF, HEIC and HEIF. It filters undeclared originals on send and rejects them on receive. Each RPC can carry up to 16 MiB in total. PNG keeps its existing behavior.
+## Original image transfers
+
+Enable the channel and image sync. Each plugin determines which formats it can send and receive. For example, a channel may receive JPEG originals without supporting outgoing JPEG originals.
+
+- **Formats** include JPEG, TIFF, WebP, GIF, HEIC and HEIF. PNG transfers work as before.
+- **Size limits** apply to the combined contents of each transfer, up to 16 MiB. The host or third-party service may set a lower limit.
+
+Plugin developers can follow [Original images over external channels](./develop-go#original-images-over-external-channels).
 
 ## Received Content
 

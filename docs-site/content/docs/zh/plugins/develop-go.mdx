@@ -24,8 +24,6 @@ description: 用 Go SDK 编写独立进程的 unic 插件：接口签名、清�
 | `observer` | `plugin.Observer` | 历史变化事件后 | 只读通知，只含历史 ID |
 | `sync_backend` | `plugin.SyncBackend` | 同步 | 同步后端（含[外部渠道](./external-channels)），接口仍在演进 |
 
-外部 Go 渠道插件须在安装清单和运行时能力列表中分别声明原图格式和方向。宿主向插件发送时使用 `original_send:<mime>`。宿主从插件接收时使用 `original_receive:<mime>`。例如，`original_receive:image/jpeg` 只允许接收 JPEG 原图。宿主支持 JPEG、TIFF、WebP、GIF、HEIC 和 HEIF。宿主发送时会过滤未声明的原图，接收时会拒绝这些原图。每次 RPC 的总量上限为 16 MiB。PNG 的处理方式不变。
-
 ### 运行规则
 
 - **`Init` 严格校验配置**，未知键返回 `plugin.ErrInvalidConfig`；`Init` 不联网，后台任务从 `Start` 开始。
@@ -318,6 +316,40 @@ post_actions = ["copy", "notify"]
 - 每个 GOOS/GOARCH 组合最多一个 `[[artifacts]]`；安装器不会猜测文件名。
 - `name`/`summary`/`[i18n.*]` 只用于展示，不进入握手；最多 16 种语言，`name` ≤64、`summary` ≤200 字符。
 - 插件 ID 匹配 `[a-z][a-z0-9]*(\.[a-z][a-z0-9_-]*)+`，≤128 字节；`builtin.*` 保留。
+
+### 外部渠道的原图传输
+
+仅当外部渠道需要传输原图时，才为 `sync_backend` 添加以下声明。原图传输保留图片的原始编码字节。发送和接收均以宿主为准。
+
+| 传输方向 | 能力声明 | 未声明时的行为 |
+| --- | --- | --- |
+| 宿主 → 插件 | `original_send:<mime>` | 宿主从发送内容中移除该格式的原图。 |
+| 插件 → 宿主 | `original_receive:<mime>` | 宿主拒绝包含该格式原图的接收请求。 |
+
+将 `<mime>` 替换为 `image/jpeg`、`image/tiff`、`image/webp`、`image/gif`、`image/heic` 或 `image/heif`。每种格式和方向都需要单独声明。PNG 沿用现有传输方式，无需添加声明。
+
+#### 示例：仅接收 JPEG 原图
+
+在 `spec.toml` 的顶层设置以下字段。
+
+```toml
+capabilities = ["sync_backend", "original_receive:image/jpeg"]
+transport_kind = "object_store"
+external_channels = true
+```
+
+在插件的 `Spec()` 方法中，为返回的 `plugin.Spec` 设置相同的字段。
+
+```go
+spec.Capabilities = []string{
+    plugin.CapSyncBackend,
+    plugin.CapOriginalReceive + "image/jpeg",
+}
+spec.TransportKind = plugin.TransportObjectStore
+spec.ExternalChannels = true
+```
+
+清单与运行时声明不一致时，插件无法启动。声明能力后，用户仍须启用渠道和图片同步。每次提交或接收请求的所有内容合计不得超过 16 MiB。宿主可以设置更低的上限。
 
 ## 设置 Schema
 

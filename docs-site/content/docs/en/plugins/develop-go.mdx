@@ -24,8 +24,6 @@ Start a new `unic-plugin-<slug>` repository by clicking **Use this template** on
 | `observer` | `plugin.Observer` | After history change events | Read-only notifications, history ID only |
 | `sync_backend` | `plugin.SyncBackend` | Sync | Sync backend (including [External Channels](./external-channels)), interface still evolving |
 
-For an external Go channel, declare each original image format and direction in both the installation manifest and runtime capabilities. Use `original_send:<mime>` for host-to-plugin delivery and `original_receive:<mime>` for plugin-to-host delivery. For example, `original_receive:image/jpeg` allows incoming JPEG only. The host supports JPEG, TIFF, WebP, GIF, HEIC and HEIF. It filters undeclared originals on send and rejects them on receive. Each RPC can carry up to 16 MiB in total. PNG keeps its existing behavior.
-
 ### Runtime Rules
 
 - **`Init` validates config strictly**, returning `plugin.ErrInvalidConfig` on unknown keys; `Init` does not access the network, and background tasks start in `Start`.
@@ -318,6 +316,40 @@ Rules:
 - At most one `[[artifacts]]` per GOOS/GOARCH pair; the installer never guesses filenames.
 - `name`, `summary`, and `[i18n.*]` are for display only and are not part of the handshake; up to 16 languages, `name` ≤64 chars, `summary` ≤200 chars.
 - Plugin ID matches `[a-z][a-z0-9]*(\.[a-z][a-z0-9_-]*)+`, ≤128 bytes; `builtin.*` is reserved.
+
+### Original images over external channels
+
+Add these declarations to a `sync_backend` only when its external channels transfer the original encoded image bytes. Directions are relative to the host.
+
+| Direction | Capability | Behavior when omitted |
+| --- | --- | --- |
+| Host → plugin | `original_send:<mime>` | The host removes originals of this format from the submission. |
+| Plugin → host | `original_receive:<mime>` | The host rejects any incoming request containing an original of this format. |
+
+Replace `<mime>` with `image/jpeg`, `image/tiff`, `image/webp`, `image/gif`, `image/heic` or `image/heif`. Declare each format and direction separately. PNG uses its existing transfer path and needs no additional declaration.
+
+#### Example of receiving JPEG originals only
+
+Set these top-level fields in `spec.toml`.
+
+```toml
+capabilities = ["sync_backend", "original_receive:image/jpeg"]
+transport_kind = "object_store"
+external_channels = true
+```
+
+Set the matching fields on the `plugin.Spec` returned by the plugin’s `Spec()` method.
+
+```go
+spec.Capabilities = []string{
+    plugin.CapSyncBackend,
+    plugin.CapOriginalReceive + "image/jpeg",
+}
+spec.TransportKind = plugin.TransportObjectStore
+spec.ExternalChannels = true
+```
+
+The plugin cannot start if the manifest and runtime declarations differ. Users must still enable the channel and image sync. All parts in a single submission or receive request must fit within 16 MiB. The host may enforce a lower limit.
 
 ## Settings Schema
 

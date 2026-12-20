@@ -39,10 +39,11 @@ def attempts(report):
         elapsed.extend([created, end])
         runner += max(0, (end - start).total_seconds())
         queued += max(0, (start - created).total_seconds())
-    if not elapsed:
+    # A reporter-only retry can reuse all completed dependencies.
+    if not elapsed and (current == 1 or not rows):
         raise ValueError("no completed jobs in this attempt")
     report["timing"] = {"runner": runner, "queue": queued,
-                        "elapsed": (max(elapsed) - min(elapsed)).total_seconds()}
+                        "elapsed": (max(elapsed) - min(elapsed)).total_seconds() if elapsed else 0}
     for shard, evidence in dict(report["results"], plan=report["plan"]).items():
         job = completed.get(job_name(shard), {})
         if (job.get("conclusion") != "success" or job.get("run_attempt") != int(evidence["attempt"])):

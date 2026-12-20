@@ -43,6 +43,23 @@ def main():
         target = root / "core.json"
         run("go", "core", target, *tests)
         good = run("report", root, output)
+        # A partial rerun can only carry a receipt from the most recent completed dependency.
+        jobs = root / "job-attempts.raw"
+        env.update(JOBS_JSON=str(jobs), GITHUB_RUN_ATTEMPT="2")
+        info = dict(created_at="2026-12-20T01:00:01Z", started_at="2026-12-20T01:00:05Z",
+                    completed_at="2026-12-20T01:00:15Z", conclusion="success", run_attempt=1)
+        rows = [dict(info, name="Detect affected checks"), dict(info, name="Go race tests"),
+                dict(info, name="Lint", run_attempt=2)]
+        jobs.write_text(json.dumps(rows))
+        assert run("report", root, output)["timing"] == {"elapsed": 14, "runner": 10, "queue": 4}
+        rows.append(dict(info, name="Go race tests", run_attempt=2))
+        jobs.write_text(json.dumps(rows))
+        assert "last successful job attempt" in str(run("report", root, output, accept=False)["errors"])
+        rows[-1]["conclusion"] = "cancelled"
+        jobs.write_text(json.dumps(rows))
+        run("report", root, output, accept=False)
+        del env["JOBS_JSON"]
+        env["GITHUB_RUN_ATTEMPT"] = "1"
         data["ownership_errors"] = ["undeclared process"]
         plan.write_text(json.dumps(data))
         assert "undeclared process" in run("report", root, output, accept=False)["errors"]
@@ -64,7 +81,7 @@ def main():
         del data["comparison"], data["expected"]["compare"]
         plan.write_text(json.dumps(data))
         original = json.loads(target.read_text())
-        checks = ["undeclared-process", "paired-outcome"]
+        checks = ["undeclared-process", "paired-outcome", "rerun-no-receipt", "rerun-cancelled"]
         for name in ("missing-package", "missing-test", "wrong-revision", "wrong-attempt",
                      "cancelled", "duplicate", "missing-shard"):
             receipt = json.loads(json.dumps(original))

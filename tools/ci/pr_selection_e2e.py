@@ -108,7 +108,33 @@ def exercise(repo):
     evaluate("not-a-test", "plugin/settings/forgot.go", replacement=(
         'package settings\nimport "testing"\nfunc TestForgotten(t *testing.T) {}\n'
     ), rejected="use a _test.go file")
+    # Break a real cross-language fixture in this checkout only. A comparison
+    # that incorrectly omits the Go consumer must fail even if its own tests pass.
+    evaluate("broken-schema", schema, ["plugin/settings"], replacement="{}\n")
+    data = json.loads(plan.read_text())
+    consumer, = [p for p in data["inventory"] if p.endswith("/plugin/settings")]
+    other, = [p for p in data["inventory"] if p.endswith("/tools/uipreview/cmd/recorder")]
+    data["comparison"] = {"selected": [other], "excluded": [consumer]}
+    data["expected"] = {"core": {p: data["inventory"][p] for p in (consumer, other)},
+                        "compare": {other: data["inventory"][other]}}
+    inputs = repo.parent / "receipts"
+    inputs.mkdir()
+    (inputs / "pr-checks-plan.json").write_text(json.dumps(data))
     evidence = ROOT / ".artifacts/0074" / revision
+    output = evidence / "missed-consumer"
+    for command, success in (
+        (["planned", "compare", inputs, inputs / "compare.json"], True),
+        (["go", "core", inputs / "core.json", consumer, other], False),
+        (["report", inputs, output], False),
+    ):
+        run = subprocess.run([sys.executable, "-B", "tools/ci/pr_evidence.py", *command],
+                             cwd=repo, env=env, text=True, capture_output=True, timeout=180)
+        if (run.returncode == 0) != success:
+            raise AssertionError((command, run.stderr[-500:]))
+    failed = json.loads((output / "report.json").read_text())
+    if (failed["comparison"]["excluded_failures"] != [consumer] or
+            failed["results"]["core"]["tests"][consumer]["TestSharedVectors"] != "fail"):
+        raise AssertionError("the report lost the failing resource consumer")
     evidence.mkdir(exist_ok=True, parents=True)
     (evidence / "selection-e2e.json").write_text(json.dumps(results, indent=2))
     print(f"Verified {len(results)} ownership previews in {evidence}")

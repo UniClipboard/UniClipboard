@@ -145,6 +145,11 @@ jobs:
           fi
           python3 -B tools/ci/pr_changes.py "${args[@]}" --head "$HEAD_SHA" \
             --discover --github-output "$GITHUB_OUTPUT" --plan "$RUNNER_TEMP/pr-checks-plan.json"
+      - name: Exercise ownership, execution and failure controls
+        if: steps.classify.outputs.compare == 'true'
+        run: |
+          python3 -B tools/ci/pr_selection_e2e.py
+          python3 -B tools/ci/pr_evidence_e2e.py
       - name: Retain selection evidence
         if: always()
         uses: actions/upload-artifact@v4

@@ -43,6 +43,20 @@ and a failed report. The report replay uses real race tests, then damages
 the evidence. See `.build/pr-checks-e2e.json` and
 `.artifacts/0074/<revision>/`. Keep private logs out of shared reports.
 
+## Fault controls
+
+At `92290fa4c`, a disposable preview changed the Swift validation fixture
+to an invalid object. The narrow list deliberately omitted `plugin/settings`.
+All four recorder tests passed. A separate run of both packages failed at
+`TestSharedVectors`. The report rejected the green subset and identified
+the excluded package. See the retained `missed-consumer/report.json` under
+the revision directory after running the ownership replay.
+
+The evidence replay also checks a partial retry. It accepts an unchanged
+completed dependency and rejects a newly cancelled dependency or one
+without a receipt for its latest execution. A pass-to-skip change in a
+paired test is a difference.
+
 ## Scope
 
 A skipped test is unverified. Exit status alone does not establish that an

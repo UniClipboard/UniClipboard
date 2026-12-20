@@ -13,6 +13,7 @@ import time
 from pr_changes import revision
 from pr_comparison import attempts, check_audit, compare
 from pr_inventory import target
+from pr_owners import declarations
 
 
 def save(path, value):
@@ -94,6 +95,10 @@ def check_shard(shard, expected, receipt):
         if sorted(cases) != sorted(expected) or set(cases.values()) != {"PASS"}:
             errors.append(f"{shard} incomplete or failing Desktop cases")
         return errors
+    if shard == "audit" and any(p.endswith("/engine") for p in expected):
+        inputs = declarations().get("engine", {}).get("inputs", [])
+        if not inputs or receipt.get("engine_reads") != dict(opened=sorted(inputs), missing=[], unexpected=0):
+            errors.append("Missing or inconsistent Engine runtime input evidence")
     packages = receipt["packages"]
     if set(packages) != set(expected) or not receipt["tests"].keys() <= expected.keys():
         errors.append(f"{shard} package mismatch {sorted(packages.keys() ^ expected.keys())}")
@@ -259,7 +264,7 @@ def render(data):
             outcome = actual.get(test, "missing")
             if outcome != "pass" and (name not in ("compare", "audit") or outcome != "skip"):
                 exceptions.append(f"{outcome}  {name}  {test}")
-        if name not in ("compare", "audit") and not name.startswith("trial-"):
+        if name not in ("compare", "audit"):
             counts.update(seen)
         lines.append(f"| {name} | {n} | {seen['pass']} | {seen['skip']} | {seen['fail']} | "
                      f"{seen['missing']} | {record.get('seconds', '—')} | {record.get('attempt', '—')} |")

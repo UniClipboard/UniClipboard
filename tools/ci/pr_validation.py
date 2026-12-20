@@ -11,6 +11,7 @@ import time
 
 from pr_changes import GLOBAL_ALL_FILES, SELECTOR_PREFIXES, git
 from pr_comparison import job_name
+from pr_engine import UPSTREAM_CHANGED
 
 MAX_AGE = timedelta(hours=36)
 RETRY_WINDOW = timedelta(days=30)
@@ -78,7 +79,7 @@ def status():
     if "--engine" in sys.argv:
         changed = git("diff", "--no-renames", "--name-only", "-z", validated, base, "--")
         if any(p and not p.startswith((b"app/desktop/", b"docs/", b"docs-site/")) for p in changed.split(b"\0")):
-            return "engine inputs changed since full audit"
+            return UPSTREAM_CHANGED
     return ""
 
 

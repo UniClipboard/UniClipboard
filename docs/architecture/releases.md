@@ -763,6 +763,14 @@ the audit. Publish only the declared groups and counts. The Go log
 cannot observe arbitrary system calls or child-process reads. Keep
 process targets explicit and verify their callers separately.
 
+Only a change with at least one Desktop Go source in the active graph
+can omit Engine from the root race list. Every other path must be a
+Desktop Go input, a selected isolated Desktop case or verified companion
+text. An import, test dependency or runtime input always retains Engine.
+The reviewed sources and declarations must match. Upstream changes outside
+Desktop and documentation since the last independent audit restore Engine.
+Missing validation keeps the original scope.
+
 Changes to `tools/ci/pr_*` or `tools/ci/testinventory/**`, including new
 files, require broad coverage. Verified direct PRs with these changes,
 without a diff fallback or ownership errors, also run a strict subset
@@ -803,7 +811,7 @@ the original scope when available and fails the job.
 
 | Level | Race coverage |
 |---|---|
-| L0 | Verified production, test and runtime consumers plus opaque readers |
+| L0 | Verified production, test and runtime consumers plus opaque readers, subject to the Engine review above |
 | L1 | Retain the Desktop boundary for a verified local source move, unresolved local inputs or separate job policy |
 | L2 | Root race scope for other structural changes and uncertain root inputs. Preserve the existing event policy outside direct PRs. |
 | L3 | Broad applicable checks for selector or global changes, inconsistent counts or invalid owners |

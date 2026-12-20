@@ -157,7 +157,6 @@ jobs:
           python3 -B tools/ci/pr_selection_e2e.py
           python3 -B tools/ci/pr_evidence_e2e.py
           python3 -B tools/ci/pr_audit_e2e.py
-          python3 -B tools/ci/pr_rollout.py "$RUNNER_TEMP/pr-checks-plan.json"
       - name: Retain selection evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -307,11 +306,7 @@ jobs:
     uses: ./.github/workflows/go-race-audit.yml
 
   compare:
-    name: ${{ matrix.shard == 'compare' && 'Compare proposed race packages' || matrix.shard }}
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [compare, trial-old-3337, trial-3337, trial-old-3321, trial-3321, trial-old-3299, trial-3299, trial-old-3276, trial-3276]
+    name: Compare proposed race packages
     needs: changes
     if: needs.changes.outputs.compare == 'true'
     runs-on: ubuntu-latest
@@ -329,13 +324,11 @@ jobs:
           pattern: pr-checks-plan-*
           path: ${{ runner.temp }}/plans
       - name: Run the proposed subset without test result caching
-        env:
-          SHARD: ${{ matrix.shard }}
-        run: python3 -B tools/ci/pr_evidence.py planned "$SHARD" "$RUNNER_TEMP/plans" "$RUNNER_TEMP/receipt.json"
+        run: python3 -B tools/ci/pr_evidence.py planned compare "$RUNNER_TEMP/plans" "$RUNNER_TEMP/receipt.json"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: pr-receipt-${{ matrix.shard }}-${{ github.run_attempt }}
+          name: pr-receipt-compare-${{ github.run_attempt }}
           path: ${{ runner.temp }}/receipt.json
           if-no-files-found: error
           retention-days: 14

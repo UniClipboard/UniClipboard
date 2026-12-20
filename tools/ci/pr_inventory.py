@@ -157,13 +157,13 @@ def desktop_move(plan, diff, entries, ui, token):
         return False
 
 
-def inventory(plan, args, diff, token, *, trial=False):
+def inventory(plan, args, diff, token):
     entries = packages()
     names, inputs = discover(entries)
     ui, = (p for p in entries if p.endswith(UI))
     jobs = plan["jobs"]
     core = old_scope(entries, ui, jobs["test_core"]["scope"])
-    plan["proposal"] = proposal(plan, entries, core, ui, inputs, trial=trial)
+    plan["proposal"] = proposal(plan, entries, core, ui, inputs)
     for path in plan["paths"]:
         if path.endswith(".go") and not path.endswith("_test.go") and (ROOT / path).is_file():
             for index, line in enumerate((ROOT / path).read_text(errors="replace").splitlines(), 1):
@@ -226,9 +226,6 @@ def inventory(plan, args, diff, token, *, trial=False):
     cases = desktop.cases()
     if jobs["desktop-e2e"]["scope"] == "run":
         extra = desktop.parse_case_list(plan["outputs"]["desktop_e2e_extra_cases"])
-        if jobs["compare"]["scope"] == "run":
-            extra = sorted(set(extra) | {"quick-panel", "history-delete-selection"})
-            plan["outputs"]["desktop_e2e_extra_cases"] = ",".join(extra)
         selected = desktop.filter_eligible(cases, "smoke", extra)
         for index in (1, 2):
             expected[f"smoke-{index}"] = desktop.select_shard(selected, index, 2)

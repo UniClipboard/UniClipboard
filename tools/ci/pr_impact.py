@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 from pr_changes import DESKTOP_CATALOG, GLOBAL_ALL_FILES, ROOT, SELECTOR_PREFIXES, desktop_components_only
-from pr_engine import review
+from pr_engine import UPSTREAM_CHANGED, review
 from pr_owners import audit, bind
 
 PRODUCTION = ("GoFiles", "CgoFiles", "CFiles", "CXXFiles", "MFiles", "HFiles", "FFiles",
@@ -69,16 +69,20 @@ def companion_text(plan, path):
 def desktop_inputs(plan, graph):
     extra = set(plan["outputs"]["desktop_e2e_extra_cases"].split(","))
     cases = {f"app/desktop/e2e/cases/{name}.txtar" for name in extra if name}
+    has_source = False
     for path in plan["paths"]:
         if companion_text(plan, path):
             continue
-        if path not in graph.files or not (path in cases or
-                (path.startswith("app/desktop/") and path.endswith(".go"))):
+        if path not in graph.files:
             return False
-    return True
+        if path.startswith("app/desktop/") and path.endswith(".go"):
+            has_source = True
+        elif path not in cases:
+            return False
+    return has_source
 
 
-def proposal(plan, entries, core, ui, inputs, *, trial=False):
+def proposal(plan, entries, core, ui, inputs):
     """Calculate the candidate scope before applying the execution gates."""
     graph = Graph(entries)
     try:
@@ -96,15 +100,18 @@ def proposal(plan, entries, core, ui, inputs, *, trial=False):
     )]
     affected_core = (reasons.keys() & entries.keys()) - {ui}
     reviewed = ""
-    for owner in sorted(opaque.keys() & set(core)):
+    # A change to the last opaque call must still invalidate the review.
+    for owner in core:
         if entries[owner]["dir"] == "engine" and not errors:
             spec = edges.get("engine", {})
             digest = review(ROOT, spec)
             plan["engine_review"] = dict(digest=digest, matches=digest == spec.get("reviewed_readers"))
-            if (trial and owner not in reasons and plan["engine_review"]["matches"]
+            if (owner not in reasons and plan["engine_review"]["matches"]
                     and desktop_inputs(plan, graph)):
                 reviewed = owner
                 continue
+        elif owner not in opaque:
+            continue
         reasons.setdefault(owner, "unresolved read or process")
     selected = sorted((reasons.keys() & entries.keys()) - {ui})
     suites = sorted(k[4:] for k in reasons if k.startswith("job:"))
@@ -173,7 +180,7 @@ def effective(plan, core, token):
     if candidate["level"] == "L0" and selected and set(selected) < set(core):
         engine = candidate.get("reviewed_engine")
         health = validation(token, bool(engine))
-        if engine and health == "engine inputs changed since full audit":
+        if engine and health == UPSTREAM_CHANGED:
             selected.append(engine)
             selected.sort()
             candidate["affected"][engine] = health

@@ -165,8 +165,8 @@ def exercise(repo):
     evaluate("article", article, level="L0", companion=source)
     engine = next(key for key in json.loads(plan.read_text())["inventory"] if key.endswith("/engine"))
     article_plan = json.loads(plan.read_text())
-    if engine not in article_plan["expected"]["core"]:
-        raise AssertionError("the Engine candidate changed production dispatch during comparison")
+    if article_plan["engine_review"]["matches"] == (engine in article_plan["expected"]["core"]):
+        raise AssertionError("Engine dispatch differs from the reviewed runtime boundary")
     # Land a new helper on the base and replay an unrelated article edit.
     # A full audit on the old source cannot certify this new runtime reader.
     previous_base = base

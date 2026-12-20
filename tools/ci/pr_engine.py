@@ -6,6 +6,8 @@ import os
 from pathlib import Path
 import sys
 
+UPSTREAM_CHANGED = "engine inputs changed since full audit"
+
 
 def review(root, spec):
     # Include test helpers, alternate build tags and new files even if the

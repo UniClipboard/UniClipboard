@@ -295,3 +295,60 @@ TestMain, the Link Preview build and the environment-gated worker files.
 Four real Engine tests opened all three declared groups locally.
 Removing the image tree, plugin schema or Lua examples in turn exposed
 four, one and four unaccounted reads. No private test log is published.
+
+[Run 50608986310](https://github.com/UniClipboard/UniClipboard/actions/runs/50608986310)
+used head `8aa67f23d`, base `bae0a6e56` and tree
+`93c586b3a15b6de5aa66561c874b486212f1de41` on attempt 1.
+All four starting lists matched the corresponding Stage 2 package and
+test lists. This run executed each side separately. All retained outcomes
+matched the original list and the broad run. No excluded package failed.
+
+| Diff | Packages | Retained pass / skip | Command seconds | Job seconds | Queue seconds |
+|---|---|---|---|---|---|
+| #3337 | 39 → 38 | 302 / 101 | 538.75 → 173.90 | 583 → 218 | 6 → 293 |
+| #3276 | 43 → 42 | 324 / 101 | 445.59 → 213.52 | 495 → 264 | 6 → 7 |
+| #3321 | 72 → 72 | 734 / 134 | 474.28 → 614.73 | 527 → 659 | 266 → 8 |
+| #3299 | 85 → 85 | 789 / 134 | 463.67 → 590.21 | 499 → 631 | 302 → 7 |
+
+The two Quick Panel changes omitted only Engine. Its 309 passes and
+31 skips matched the full execution on both original lists. Both positive
+controls retained Engine. Their identical lists took 27–30% longer on the
+second set of runners. Each pair is one measurement.
+
+The primary and independent root commands took 643.68 and 588.07 seconds.
+Both recorded 961 passes and 135 skips across 185 packages. The independent
+job opened all three declared Engine input groups with zero unexpected
+repository reads. The report verified 18 receipts including 13 Desktop
+smoke cases. It counted 1,168 passes, 141 skips, zero failures and zero
+missing results. Replaying the receipts with missing, incomplete or
+unexpected Engine read evidence failed verification in all three cases.
+The original evidence passed before and after those controls.
+
+The workflow took 1,262 seconds including the temporary comparison jobs.
+[The starting run](https://github.com/UniClipboard/UniClipboard/actions/runs/50593968719)
+took 1,001 seconds. The last test job in both runs was Desktop smoke.
+The comparison jobs competed for runners. The workflow times do not
+measure a typical incremental PR. Remove all temporary comparison jobs,
+fixed historical revisions and forced smoke cases after acceptance.
+Keep the regular selector comparison and the independent audit.
+
+### Final replay of the same 100 changes
+
+Use the 100 first-parent diffs ending at `ee86f36da` with the current
+Linux amd64 cgo graph. Replay both available and unavailable validation.
+The final selectors reproduced every measured candidate list, including
+the two unchanged Engine controls. The other 93 changes kept their prior
+core package lists. All 100 retained their other job scopes.
+
+| Selection policy | Core package selections | Top-level Go test selections |
+|---|---:|---:|
+| Before the three stages, verified history | 9,030 | 53,392 |
+| After all stages, verified history and #3328 reconstructed on the current tree | 8,342 | 50,642 |
+| After all stages, verified history and the actual #3328 parent | 8,483 | 51,549 |
+
+Of the 54 changes with core checks, ten now use L0, up from four.
+The reconstructed move adds one L1 case. The other 43 keep root or
+broad checks. The 46 changes without core checks still skip that job.
+Unavailable validation selects 9,144 packages across the sample.
+These are planned counts. The hosted comparisons above executed 11 pairs
+for seven changes. Only the two Quick Panel examples drop Engine.

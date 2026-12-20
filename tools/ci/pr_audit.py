@@ -35,10 +35,6 @@ def full(file):
     inventory, _ = discover(packages())
     del inventory[ui]
     errors = check_shard("audit", inventory, receipt)
-    if "engine_reads" in receipt:
-        reads = receipt["engine_reads"]
-        if reads["unexpected"] or reads["missing"]:
-            errors.append("Engine repository reads differ from the declared runtime inputs")
     receipt["errors"] = errors
     save(file, receipt)
     counts = {s: sum(value == s for tests in receipt["tests"].values() for value in tests.values())
@@ -47,6 +43,7 @@ def full(file):
                f"{counts['pass']} passed · {counts['skip']} skipped · {counts['fail']} failed · "
                f"{len(errors)} evidence errors\n")
     if "engine_reads" in receipt:
+        reads = receipt["engine_reads"]
         summary += (f"Engine input groups opened {len(reads['opened'])} · "
                     f"missing {len(reads['missing'])} · undeclared reads {reads['unexpected']}\n")
     print(summary)

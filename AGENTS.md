@@ -76,6 +76,12 @@ Run `python3 -B tools/ci/pr_selection_e2e.py` after changing ownership.
 Check the PR test report for missing packages, skipped cases and failures.
 Document the assertion that covers the changed behavior or identify the gap.
 
+For Engine tests, inspect file reads and child commands in test helpers
+and skipped workers. Changed test sources or declarations restore Engine
+coverage. Review the inputs, compare the old and proposed test lists and
+verify the independent audit's observed reads before copying the plan's
+`engine_review.digest` into `reviewed_readers`. Never refresh it automatically.
+
 ## Performance checks for features and debugging
 
 Assess performance before editing and again before delivery, even when the user did not mention benchmarks. For unexplained slowness, resource growth, hot paths, I/O, caches, concurrency, background work, startup, rendering or sync changes, load the [unic-bench skill](.agents/skills/unic-bench/SKILL.md) immediately. Record the starting commit and existing edits. Reconcile the task with `./bench affected --base <starting-commit> --json` after code changes. Inspect unmatched paths. Skip prose-only edits and changes with no plausible runtime impact.

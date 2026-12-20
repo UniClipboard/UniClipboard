@@ -29,6 +29,7 @@ def record_go(shard, file, *args):
     toolchain = target()
     started = time.monotonic()
     packages, tests, details = {}, defaultdict(dict), Counter()
+    durations = {}
     tails = defaultdict(lambda: deque(maxlen=36))
     errors = []
     cmd = ["go", "test", "-race", "-count=1", "-timeout", "15m", "-json", *args]
@@ -55,13 +56,15 @@ def record_go(shard, file, *args):
             if name in bucket:
                 errors.append(f"duplicate result {package} {name}")
             bucket[name] = action
+            if not test:
+                durations[package] = event.get("Elapsed", 0)
             if action == "fail":
                 print(f"FAIL {package} {test}", file=sys.stderr)
                 print("".join(tails.pop(package, ())), file=sys.stderr)
             elif not test:
                 print(action, package, flush=True)
     save(Path(file), dict(identity(), shard=shard, target=toolchain, packages=packages, tests=tests,
-                          subtests=details, errors=errors, exit=proc.returncode,
+                          subtests=details, durations=durations, errors=errors, exit=proc.returncode,
                           seconds=round(time.monotonic() - started, 2)))
     return proc.returncode or int(bool(errors))
 
@@ -210,6 +213,13 @@ def render(data):
         lines.append(f"| {name} | {n} | {seen['pass']} | {seen['skip']} | {seen['fail']} | "
                      f"{record.get('seconds', '—')} | {record.get('attempt', '—')} |")
     data["counts"] = {k: counts[k] for k in ("pass", "skip", "fail")}
+    for name in ("core", "compare"):
+        durations = results.get(name, {}).get("durations", {})
+        if durations:
+            top = sorted(durations, key=durations.get, reverse=True)[:3]
+            lines += ["", f"Longest Go packages ({name}, excluding compilation)", "<pre>"]
+            lines += [f"{html.escape(pkg)}  {durations[pkg]:.2f}s" for pkg in top]
+            lines.append("</pre>")
     lines += ["", "Counts cover top-level Go tests per shard and Desktop cases. Paired repeats are excluded. Other jobs have job-level evidence.",
               "Device coverage and assertion adequacy require separate review.", "", "<pre>"]
     rows = data["errors"] + [f"{name}  {job['scope']}  {data.get('jobs', {}).get(name, '—')}  {job['reason']}"

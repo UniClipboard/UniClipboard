@@ -43,6 +43,43 @@ and a failed report. The report replay uses real race tests, then damages
 the evidence. See `.build/pr-checks-e2e.json` and
 `.artifacts/0074/<revision>/`. Keep private logs out of shared reports.
 
+## Paired execution before dispatch
+
+[Run 50584910862](https://github.com/UniClipboard/UniClipboard/actions/runs/50584910862)
+tested head `92290fa4c427e276a40b5e9ebe53c92993dea600`, base
+`3c02ab57be80ab7ea786ede177f1b7bcb6411148`, merge preview
+`8be2ce004c4efdad15adefc9cecca4cb9c80b469`, tree
+`e075703928d0652744a21f711dde16d9bf4ceaf4`. Both jobs used Linux amd64,
+Go 1.27.4, cgo, race instrumentation and `-count=1` in attempt 1. The
+selector edit kept the broad list authoritative. The parallel job used
+the same source with representative inputs for Desktop views and translation
+assets, the Swift validation fixture, the Link Preview plugin and recorder
+tests. The full job still covered every actual change.
+
+| Job | Packages | Passed | Skipped | Failed | Test command seconds |
+|---|---:|---:|---:|---:|---:|
+| Broad | 185 | 961 | 135 | 0 | 493.52 |
+| Proposed subset | 52 | 696 | 133 | 0 | 610.69 |
+
+All 829 retained test statuses and every retained package status agreed.
+The other 133 packages were outside the selected build and runtime
+dependencies and conservative opaque readers. They contributed 265 passes
+and two skips. Both logs end with the Engine package. This single pair on
+separate runners shows no time saving and cannot explain the difference.
+
+An additional replay applied the current Linux inventory to the previous
+100 first-parent path sets ending at the base. It found a Desktop component
+input that reaches the Desktop executable. The [Desktop smoke contract](../contracts/desktop-e2e-contract.md)
+explicitly excludes that component-only PR from smoke. Keep the prior
+scope when a process consumer and its job policy differ. This replay is
+not an execution of historical PRs.
+
+The hosted verifier passed all nine receipts. The eight primary shards
+reported 1,166 passes, 141 explicit skips and zero missing outcomes. The
+completed dependencies spanned 914 seconds, including 5,965 aggregate runner
+seconds and 392 aggregate queue seconds across parallel jobs. This evidence
+precedes the dispatch change. It covers the checked target and inputs only.
+
 ## Fault controls
 
 At `92290fa4c`, a disposable preview changed the Swift validation fixture

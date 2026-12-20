@@ -120,6 +120,13 @@ class Fixture:
                 "type": "commit", "sha": BASE if self.source_mismatch else SOURCE,
             }}
         if path.endswith("/contents/" + submission.TEMPLATE_PATH):
+            if self.build == 228:
+                # Published tags can place output last, as in build 254.
+                lines = RECIPE.splitlines(keepends=True)
+                output = next(line for line in lines if line.startswith("    output:"))
+                lines.remove(output)
+                lines.insert(next(i for i, line in enumerate(lines) if line.startswith("    ndk:")) + 1, output)
+                return 200, "".join(lines)
             return 200, RECIPE
         raise AssertionError(path)
 

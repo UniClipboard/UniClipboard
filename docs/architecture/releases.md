@@ -274,8 +274,8 @@ recipe pins Node, Go, and the Android toolchain. Update the template when the
 build's toolchain or source preparation changes. Carry any shared build-step
 fixes from F-Droid review back to this template before the next stable release.
 Keep build fields in F-Droid order, including `output` before `rm`. The submitter
-inserts the release identity into the template block to preserve its trailing
-blank line. Pin the same ruamel.yaml version in submission and release checks
+places `output` before `rm` even for older tags and adds a blank line after
+the new build. Pin the same ruamel.yaml version in submission and release checks
 as in F-Droid CI to match long-line wrapping. Verify changes with
 `fdroid rewritemeta` before updating the pin.
 

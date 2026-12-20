@@ -237,18 +237,22 @@ def render_metadata(template, upstream, version, build, source_sha):
         or len(recipe["Builds"]) != 1
     ):
         raise ValueError("invalid source-pinned F-Droid recipe")
-    entry = recipe["Builds"][0]
-    if not isinstance(entry, CommentedMap):
+    flags = recipe["Builds"][0]
+    if not isinstance(flags, Mapping):
         raise ValueError("invalid source-pinned F-Droid build block")
-    if entry.keys() & {"versionName", "versionCode", "commit"}:
+    if flags.keys() & {"versionName", "versionCode", "commit"}:
         raise ValueError("the F-Droid template cannot set release identity fields")
-    # Keep the template's trailing blank line between F-Droid build blocks.
-    entry.insert(0, "versionName", version)
-    entry.insert(1, "versionCode", build)
-    entry.insert(2, "commit", source_sha)
+    entry = CommentedMap(versionName=version, versionCode=build, commit=source_sha)
+    entry.update(flags)
+    # Published templates can put output last. Normalize without changing the tag.
+    if "output" in entry and "rm" in entry:
+        output = entry.pop("output")
+        entry.insert(list(entry).index("rm"), "output", output)
 
     metadata = recipe
-    if upstream is not None:
+    if upstream is None:
+        metadata["Builds"] = [entry]
+    else:
         metadata = yaml.load(upstream)
         if (
             not isinstance(metadata, Mapping)
@@ -273,6 +277,7 @@ def render_metadata(template, upstream, version, build, source_sha):
             return None
 
         known.append(entry)
+    metadata.yaml_set_comment_before_after_key("AutoUpdateMode", before="\n")
     metadata["CurrentVersion"] = version
     metadata["CurrentVersionCode"] = build
     output = io.StringIO()

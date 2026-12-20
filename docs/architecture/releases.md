@@ -434,7 +434,7 @@ The rolling AUR source package uses the CLI lock checked into the default branch
 
 The Desktop dispatcher passes `publish=true` to all channels and adds `publish_binary=true` only for AUR. For a verified Stable release, the AUR workflow publishes both `uniclipboard-git` and `uniclipboard-official-bin`. Alpha AUR runs remain previews. Manual runs of `release-aur.yml` default both publication inputs to `false`.
 
-The `aur-definitions` preview artifact includes `aur-build/.SRCINFO` and `aur-binary/.SRCINFO` alongside the corresponding package recipes and archives.
+AUR runs the source and binary packages as independent matrix jobs with fail-fast disabled. Each job verifies the release identity. A failed job keeps the workflow red and does not cancel its sibling. The `binary_only` recovery mode requires both publication flags and omits the source job. The `aur-definitions-source` and `aur-definitions-binary` artifacts contain the respective recipe, generated `.SRCINFO` and package archive.
 
 If the rolling source lock is stale during a Stable release, the AUR workflow can publish only `uniclipboard-official-bin` with `publish=true`, `publish_binary=true`, and `binary_only=true`. This path still verifies the accepted binary package and current Stable channel. It does not publish or validate the rolling source package.
 

@@ -3,9 +3,11 @@
 ## Install and verify
 
 Use a clean checkout, Git, Go 1.26 or newer and gh. Run from the UniClipboard root.
-The writer, review collector, release gate and release replay all track
-`UniClipboard/devloop@main`. Keep all four workflows aligned and update the
-local binaries from `main` together.
+The writer and review collector build UniClipboard/devloop from `main` on each run.
+Protect that branch because its compiled code receives the state signing key.
+The daily Alpha gate and its offline replay track DevLoop main and do not
+consume issue state. Build the CLI from a fresh clone of `main` for the rehearsal below. Check the
+[scheduler prerequisite](#signed-state-log) before installing a service.
 
 ```sh
 set -eu
@@ -66,6 +68,57 @@ only the authorized absolute Git common directories. Never commit the inventory.
 For Windows visual validation, hold `devloop resource reserve --node NAME` for
 the entire authorized interaction. Release on completion. Stop on lock loss.
 
+## Signed state log
+
+Replay from the repository root with the clean source and CLI from the install
+steps, Python 3.10+, PyYAML and OpenSSL 3+. The driver uses a temporary home,
+an offline gh replacement and disposable Ed25519 keys. Keep both receipts.
+
+```sh
+mkdir -p .artifacts/state-log
+for attempt in 1 2; do
+  out=$(mktemp .artifacts/state-log/replay.XXXXXX)
+  git rev-parse HEAD > "$out"
+  python3 -B e2e/devloop/state_log.py "$work/src" >> "$out" 2>&1 || { cat "$out"; exit 1; }
+  cat "$out"
+done
+```
+
+Require both fresh and legacy PASS lines per run. A visual block adds one
+human notice. Replaying the same request must leave the comment IDs and
+contents unchanged. Missing and mismatched public keys must fail.
+
+Before enabling the policy, pause intake and drain requests as described
+below. Complete these steps in order.
+
+1. Create a dedicated Ed25519 key pair in a secure environment. Never reuse
+   App or Gate keys. Restrict the GitHub environment `devloop-state` to the
+   protected default branch only, excluding tags and PRs. Store the unencrypted
+   PKCS#8 PEM in its secret `DEVLOOP_STATE_PRIVATE_KEY` and the matching
+   OpenSSL `pkey -pubout` PEM in repository variable `DEVLOOP_STATE_PUBLIC_KEY`.
+   Use LF line endings. Only the trusted transition, integration and late review
+   jobs may sign. Never run candidate code in these jobs.
+2. Provision the authenticated public PEM or its absolute file path as
+   `DEVLOOP_STATE_PUBLIC_KEY` for every CLI, verifier, agent and scheduler.
+   Configure each worker launcher separately. Never supply a private key.
+   **Block rollout on devloopd ea876420.** Its `cmd/devloopd/policy.go`
+   drops this variable before launching the sibling CLI. A launchd setting
+   alone cannot fix it. Require a reviewed daemon release that passes the
+   public key through while filtering private keys. Verify the matching CLI
+   and daemon together against signed history in an authorized test repository.
+   Require complete scans without diagnostics and compare revisions with
+   direct CLI reads. Rehearse the three writer paths there.
+3. Deploy policy and both writers together only after the reader checks pass.
+   Keep legacy comments intact. Verify the first signed write and subsequent
+   edit by ID with public-only readers before resuming intake. Preserve
+   `human_only` and the existing artifact evidence policy.
+
+Before any signed write, the policy and workflows can revert together after
+draining. After a signed write, keep the signing pair, compatible readers and
+single-comment policy. Stop writes and repair forward if replay fails or the
+64,000-byte limit is reached. Appending legacy events would invalidate the
+chain anchor. Never delete history, replace keys in place or downgrade readers.
+
 ## Cutover and rollback
 
 1. Review the [acceptance record](../exec/3277.md). Rehearse in an explicitly
@@ -87,10 +140,11 @@ the entire authorized interaction. Release on completion. Stop on lock loss.
    binaries together. Repeat the inventory before resuming one existing
    intake path. Resume only the confirmed checkpoint. Never reclaim on expiry
    alone. Recheck PR activity and the pending queue.
-5. On mismatch, pause intake and drain again. Reconcile every in-flight ID
-   before reverting the integration change as a unit through normal review.
-   Restore the prior client and service configuration. Compare the inventory
-   again before resuming. Never run both writer versions concurrently.
+5. On mismatch, pause intake and drain again. Reconcile every in-flight ID.
+   Follow the [signed state rollback rules](#signed-state-log). Only restore
+   prior clients and workflows if they can read and extend all histories.
+   Compare the inventory again before resuming. Never run both writer versions
+   concurrently.
 
 ## Repository policy
 

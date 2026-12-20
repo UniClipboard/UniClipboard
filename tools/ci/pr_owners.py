@@ -32,6 +32,10 @@ def bind(graph, entries, jobs, root=ROOT):
             if key not in by_dir or not list((root / key).glob("*_test.go")):
                 raise ValueError(f"missing test owner {key}")
             owner = by_dir[key]
+        if key == "engine" and isinstance(spec, dict) and "reviewed_readers" in spec:
+            if not isinstance(spec["reviewed_readers"], str):
+                raise ValueError("invalid Engine review")
+            spec = {k: v for k, v in spec.items() if k != "reviewed_readers"}
         if not isinstance(spec, dict) or not spec or spec.keys() - {"inputs", "builds"}:
             raise ValueError(f"invalid runtime declaration for {key}")
         for kind, paths in spec.items():

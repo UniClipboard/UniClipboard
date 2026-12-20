@@ -279,3 +279,19 @@ and 8,344 package selections with the #3328 move on the current tree.
 Using the historical parent of that move instead gave 8,485 selections.
 That earlier tree lacks the current Desktop build test owner. The planner
 kept root coverage. All other job scopes matched in both replays.
+
+### Stage 3. Engine runtime evidence
+
+Compare #3337 and #3276 with and without the extra Engine retention.
+Repeat #3321 and #3299 as positive controls. Require Engine on both
+sides for these changes. Keep the real PR full and check all runtime
+groups in the independent audit. Preserve the old execution policy
+until every pair and the independent job agree.
+
+Source review found 83 unresolved sites in 33 files. Of these, 80 use
+file APIs. Three start commands, including the public dependency check
+and two test binary launches. Review also covered the plugin helper in
+TestMain, the Link Preview build and the environment-gated worker files.
+Four real Engine tests opened all three declared groups locally.
+Removing the image tree, plugin schema or Lua examples in turn exposed
+four, one and four unaccounted reads. No private test log is published.

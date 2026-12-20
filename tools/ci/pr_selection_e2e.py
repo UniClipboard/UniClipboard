@@ -76,7 +76,10 @@ def exercise(repo):
             if replacement is None:
                 replacement = file.read_text() + "\n"
             file.parent.mkdir(parents=True, exist_ok=True)
-            file.write_text(replacement)
+            if isinstance(replacement, bytes):
+                file.write_bytes(replacement)
+            else:
+                file.write_text(replacement)
             git("add", "--", path)
         if companion:
             item = repo / companion
@@ -160,6 +163,40 @@ def exercise(repo):
     article = "docs-site/content/docs/en/core-features/quick-panel.mdx"
     contract = "docs/contracts/engine-contract.md"
     evaluate("article", article, level="L0", companion=source)
+    engine = next(key for key in json.loads(plan.read_text())["inventory"] if key.endswith("/engine"))
+    article_plan = json.loads(plan.read_text())
+    if engine not in article_plan["expected"]["core"]:
+        raise AssertionError("the Engine candidate changed production dispatch during comparison")
+    # Land a new helper on the base and replay an unrelated article edit.
+    # A full audit on the old source cannot certify this new runtime reader.
+    previous_base = base
+    helper = "internal/identity/identity_test.go"
+    git("checkout", "--detach", "-q", base)
+    (repo / helper).write_text((repo / helper).read_text() + "\n")
+    git("add", "--", helper)
+    base = git("commit-tree", git("write-tree"), "-p", base, "-m", "new upstream source")
+    env["PR_BASE_SHA"] = base
+    evaluate("changed-since-audit", article, ["engine"], level="L0", companion=source)
+    if engine not in json.loads(plan.read_text())["expected"]["core"]:
+        raise AssertionError("Engine omitted despite a newer unaudited base")
+    base = previous_base
+    changed = "engine/extra_test.go"
+    for label, snippet in (
+        ("reader", 'import "os"\nfunc external(p string) { _, _ = os.ReadFile(p) }'),
+        ("process", 'import "os/exec"\nfunc external(p string) { _ = exec.Command(p) }'),
+    ):
+        git("checkout", "--detach", "-q", previous_base)
+        (repo / changed).write_text("package engine\n" + snippet + "\n")
+        git("add", "--", changed)
+        base = git("commit-tree", git("write-tree"), "-p", previous_base, "-m", "new " + label)
+        env["PR_BASE_SHA"] = base
+        approval.write_text(valid.replace(previous_base, base))
+        evaluate("base-" + label, article, ["engine"], level="L0", companion=source)
+        if engine not in json.loads(plan.read_text())["expected"]["core"]:
+            raise AssertionError("unreviewed Engine " + label + " escaped coverage")
+    base = previous_base
+    env["PR_BASE_SHA"] = base
+    approval.write_text(valid)
     evaluate("article-binary", article, level="L2", replacement="a\0b", companion=source)
     evaluate("article-added", article + ".mdx", level="L2", replacement="new", companion=source)
     evaluate("document-reader", contract, ["internal/identity"], level="L0", companion=source)
@@ -189,7 +226,25 @@ def exercise(repo):
     evaluate("override", schema, level="L3", override=True)
     evaluate("unknown", "unexpected/script", replacement="unknown", level="L3")
     evaluate("recorder", source, ["tools/uipreview/cmd/recorder"])
-    evaluate("go-build", "plugins/examples/linkpreview/main.go", ["engine"])
+    for label, resource in (
+        ("go-build", "plugins/examples/linkpreview/main.go"),
+        ("schema-engine", "plugins/examples/linkpreview/settings.schema.json"),
+        ("lua", "plugins/examples/lua/emailtag/main.lua"),
+        ("image", "engine/testdata/original-image-v2/source.png"),
+    ):
+        wanted = ["engine", "internal/nativeboard"] if label == "image" else ["engine"]
+        evaluate(label, resource, wanted, replacement=(repo / resource).read_bytes() + b"\n")
+        selected = json.loads(plan.read_text())
+        if (engine not in selected["expected"]["core"]
+                or selected["proposal"]["affected"][engine] == "unresolved read or process"):
+            raise AssertionError((label, "Engine runtime dependency masked by fallback"))
+    evaluate("engine-test", "engine/lua_test.go", ["engine"])
+    evaluate("unknown-reader", "engine/extra_test.go", ["engine"], replacement=(
+        'package engine\nimport "os"\nfunc readExternal(p string) { _, _ = os.ReadFile(p) }\n'
+    ))
+    evaluate("unknown-process", "engine/extra_test.go", ["engine"], replacement=(
+        'package engine\nimport "os/exec"\nfunc runExternal(p string) { _ = exec.Command(p) }\n'
+    ))
     evaluate("smoke-binary", "plugins/examples/loopback/cmd/plugin/main.go", ["job:desktop-e2e"])
     evaluate("service", "app/service/cmd/unic/cli.go", ["job:headless", "job:desktop-e2e", "e2e/cli"])
     evaluate("embed", "app/desktop/internal/i18n/locales.json", ["app/desktop/build", "app/desktop/internal/i18n"])

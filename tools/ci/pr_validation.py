@@ -6,6 +6,7 @@ import json
 import os
 from urllib.parse import quote
 import subprocess
+import sys
 import time
 
 from pr_changes import GLOBAL_ALL_FILES, SELECTOR_PREFIXES, git
@@ -74,6 +75,10 @@ def status():
                     (row["status"] == "completed" and row["conclusion"] != "success")) and sampled(row, deadline)):
                 return "unsuccessful or retried sample since full audit"
         end = begin - timedelta(days=1)
+    if "--engine" in sys.argv:
+        changed = git("diff", "--no-renames", "--name-only", "-z", validated, base, "--")
+        if any(p and not p.startswith((b"app/desktop/", b"docs/", b"docs-site/")) for p in changed.split(b"\0")):
+            return "engine inputs changed since full audit"
     return ""
 
 

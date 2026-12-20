@@ -747,6 +747,22 @@ requests broad execution and fails verification. Unbuildable inventories and
 inconsistent native catalogues fail detection. Source scanning cannot infer
 the meaning of assertions or every runtime read through a helper.
 
+The [Engine review](../../tools/ci/pr_engine.py) binds all top-level
+`engine/*_test.go` sources to the declared runtime files and build
+targets. Review includes test helpers, the `go list -deps .` boundary
+check, child copies of the test executable, private temporary files
+and environment-gated workers. The package graph includes the real
+Link Preview executable and its imports. The input list includes its
+schema, the Lua examples and the original-image fixtures, which also
+belong to `internal/nativeboard`.
+
+During an independent full run, the Go test driver records Engine file
+operations in a private temporary directory. Every declared input group
+must be opened. An unexpected repository read or missing evidence fails
+the audit. Publish only the declared groups and counts. The Go log
+cannot observe arbitrary system calls or child-process reads. Keep
+process targets explicit and verify their callers separately.
+
 Changes to `tools/ci/pr_*` or `tools/ci/testinventory/**`, including new
 files, require broad coverage. Verified direct PRs with these changes,
 without a diff fallback or ownership errors, also run a strict subset

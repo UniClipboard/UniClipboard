@@ -6,7 +6,8 @@ from pathlib import Path, PurePosixPath
 import subprocess
 import sys
 
-from pr_changes import DESKTOP_CATALOG, GLOBAL_ALL_FILES, SELECTOR_PREFIXES, desktop_components_only
+from pr_changes import DESKTOP_CATALOG, GLOBAL_ALL_FILES, ROOT, SELECTOR_PREFIXES, desktop_components_only
+from pr_engine import review
 from pr_owners import audit, bind
 
 PRODUCTION = ("GoFiles", "CgoFiles", "CFiles", "CXXFiles", "MFiles", "HFiles", "FFiles",
@@ -65,6 +66,18 @@ def companion_text(plan, path):
                for side in ("original", "preview"))
 
 
+def desktop_inputs(plan, graph):
+    extra = set(plan["outputs"]["desktop_e2e_extra_cases"].split(","))
+    cases = {f"app/desktop/e2e/cases/{name}.txtar" for name in extra if name}
+    for path in plan["paths"]:
+        if companion_text(plan, path):
+            continue
+        if path not in graph.files or not (path in cases or
+                (path.startswith("app/desktop/") and path.endswith(".go"))):
+            return False
+    return True
+
+
 def proposal(plan, entries, core, ui, inputs, *, trial=False):
     """Calculate the candidate scope before applying the execution gates."""
     graph = Graph(entries)
@@ -82,7 +95,16 @@ def proposal(plan, entries, core, ui, inputs, *, trial=False):
         or companion_text(plan, p)
     )]
     affected_core = (reasons.keys() & entries.keys()) - {ui}
+    reviewed = ""
     for owner in sorted(opaque.keys() & set(core)):
+        if entries[owner]["dir"] == "engine" and not errors:
+            spec = edges.get("engine", {})
+            digest = review(ROOT, spec)
+            plan["engine_review"] = dict(digest=digest, matches=digest == spec.get("reviewed_readers"))
+            if (trial and owner not in reasons and plan["engine_review"]["matches"]
+                    and desktop_inputs(plan, graph)):
+                reviewed = owner
+                continue
         reasons.setdefault(owner, "unresolved read or process")
     selected = sorted((reasons.keys() & entries.keys()) - {ui})
     suites = sorted(k[4:] for k in reasons if k.startswith("job:"))
@@ -112,15 +134,19 @@ def proposal(plan, entries, core, ui, inputs, *, trial=False):
     if level != "L0":
         selected = list(core)
     return dict(level=level, reason=reason, selected=selected, affected=reasons, unresolved=unknown,
+                reviewed_engine=reviewed if level == "L0" else "",
                 suites=suites, separate=outside, excluded=sorted(set(core) - set(selected)))
 
 
-def validation(token):
+def validation(token, engine=False):
     if not token:
         return "no independent validation"
     try:
         script = Path(__file__).with_name("pr_validation.py")
-        return subprocess.check_output([sys.executable, "-B", script], env=dict(os.environ, GH_TOKEN=token),
+        command = [sys.executable, "-B", script]
+        if engine:
+            command.append("--engine")
+        return subprocess.check_output(command, env=dict(os.environ, GH_TOKEN=token),
                                        text=True, timeout=100).strip()
     except (OSError, ValueError, subprocess.SubprocessError):
         return "audit history unavailable"
@@ -145,12 +171,19 @@ def effective(plan, core, token):
                          reason="unverified event or build target")
     selected = candidate["selected"]
     if candidate["level"] == "L0" and selected and set(selected) < set(core):
-        health = validation(token)
-        if health != "verified":
+        engine = candidate.get("reviewed_engine")
+        health = validation(token, bool(engine))
+        if engine and health == "engine inputs changed since full audit":
+            selected.append(engine)
+            selected.sort()
+            candidate["affected"][engine] = health
+            candidate["excluded"].remove(engine)
+            candidate["reviewed_engine"] = ""
+        elif health != "verified":
             candidate.update(level="L1" if plan["jobs"]["test_core"]["scope"] == "desktop" else "L2",
                              reason=health or "no independent validation")
     if candidate["level"] != "L0" or not selected or not set(selected) < set(core):
-        candidate.update(selected=core, excluded=[])
+        candidate.update(selected=core, excluded=[], reviewed_engine="")
         return core
     plan["jobs"]["test_core"].update(scope="affected", reason=candidate["reason"])
     return selected

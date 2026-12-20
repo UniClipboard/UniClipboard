@@ -33,8 +33,12 @@
     ]
   },
   "engine": {
-    "inputs": ["plugins/examples/linkpreview/settings.schema.json", "plugins/examples/lua/"],
-    "builds": ["plugins/examples/linkpreview"]
+    "inputs": [
+      "engine/testdata/original-image-v2/", "plugins/examples/linkpreview/settings.schema.json",
+      "plugins/examples/lua/"
+    ],
+    "builds": ["plugins/examples/linkpreview"],
+    "reviewed_readers": "c7c54bca61ef08beae3f42fb9b842ccf95238dbce6939e5bdc9f06e291b964c0"
   },
   "internal/identity": {
     "inputs": ["docs/contracts/vectors/identity-v1.json"]

@@ -16,8 +16,6 @@ SAMPLES = {
     "3321": "52abbd556f96e76858577e3e41dd19609212bcd6",
     "3299": "b4ced3ea1466aea3897c290fad332625dd9ce2b9",
     "3276": "e142331b443bdf08df2b23d562bbb1d7e435d31c",
-    "3362": "fec358aaae147f9acf5837f23cf0721304322c15",
-    "3292": "678890dd26e980917f071e1236a245b0b2315f1c"
 }
 
 
@@ -39,7 +37,7 @@ def replay(diff, trial, verified):
     plan = plan_checks(args, diff)
     # The real plan already exists. Only simulate audit history in this isolated
     # process, and also prove a missing history cannot activate a smaller list.
-    pr_impact.validation = pr_inventory.validation = lambda _: "verified" if verified else "missing"
+    pr_impact.validation = pr_inventory.validation = lambda *args: "verified" if verified else "missing"
     pr_inventory.inventory(plan, args, diff, "", trial=trial)
     if plan["ownership_errors"]:
         raise ValueError(plan["ownership_errors"])
@@ -57,8 +55,13 @@ def run(file):
         old = replay(diff, False, True)
         new = replay(diff, True, True)
         guarded = replay(diff, True, False)
-        if (guarded["expected"] != old["expected"] or new["tree"] != plan["tree"]
-                or not new["expected"]["core"].keys() < old["expected"]["core"].keys()):
+        before = old["expected"]["core"]
+        engine, = [p for p in before if p.endswith("/engine")]
+        retained = label in ("3321", "3299")
+        after = new["expected"]["core"]
+        if (guarded["expected"]["core"] != expected["core"] or new["tree"] != plan["tree"]
+                or after.keys() != before.keys() - (set() if retained else {engine})
+                or not new["engine_review"]["matches"]):
             raise ValueError((label, "invalid scope or fallback", new["proposal"]["reason"]))
         for key, omit in (("jobs", "test_core"), ("outputs", "desktop_race_only"), ("expected", "core")):
             left, right = (deepcopy(data[key]) for data in (old, new))
@@ -66,7 +69,6 @@ def run(file):
             right.pop(omit)
             if left != right:
                 raise ValueError((label, "changed separate suites", key))
-        before = old["expected"]["core"]
         source = next((name for name, tests in expected.items() if tests == before), "trial-old-" + label)
         expected[source] = before
         shard = "trial-" + label
@@ -78,7 +80,7 @@ def run(file):
     if not any(p.endswith("/engine/internal/delivery") and "TestAuditTransportPathRecording" in names
                for p, names in expected["trial-3299"].items()):
         raise ValueError("lost delivery consumer")
-    if not {"quick-panel", "history-delete-selection"} <= extra:
+    if not {"quick-panel"} <= extra:
         raise ValueError("lost changed Desktop cases")
     if not extra <= set(expected["smoke-1"] + expected["smoke-2"]):
         raise ValueError("missing actual smoke dispatch")

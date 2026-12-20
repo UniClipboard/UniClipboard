@@ -219,6 +219,15 @@ def render(data):
         audit = data["audit"]
         lines[3:3] = [f"Independent run · {audit['additional']} additional packages · "
                       f"{len(audit['outside_failures'])} possible omissions · {len(audit['changed'])} differences"]
+    review = plan.get("engine_review")
+    if review and not review["matches"]:
+        lines[3:3] = ["Engine test sources or runtime declarations changed. Retain the original Engine coverage."]
+    elif plan.get("proposal", {}).get("reviewed_engine"):
+        lines[3:3] = ["Engine excluded for verified Desktop inputs. The reviewed test sources still match."]
+    reads = results.get("audit", {}).get("engine_reads")
+    if reads:
+        lines[3:3] = [f"Engine runtime inputs · {len(reads['opened'])} groups opened · "
+                      f"{len(reads['missing'])} missing · {reads['unexpected']} undeclared reads"]
     if "comparison" in data:
         pair = data["comparison"]
         lines[3:3] = [f"Paired run · {pair['retained']} packages · {pair['tests']} tests · "

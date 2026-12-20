@@ -1,0 +1,48 @@
+name: Verify F-Droid 254
+on:
+  push:
+    branches: [verify/fdroid-254]
+permissions:
+  contents: read
+jobs:
+  rebuild:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 97ead58d3e9161fcc27741506e1379e146d9529f
+          persist-credentials: false
+      - name: Rebuild the release in the F-Droid build environment
+        run: |
+          set -euo pipefail
+          git archive HEAD > "$RUNNER_TEMP/source.tar"
+          image=registry.gitlab.com/fdroid/fdroidserver@sha256:dee12d536b891127ee984a699ce6542486f652b740f9f8ed56a9fa5b9c8a2bf2
+          docker run --name rebuild -i -v "$RUNNER_TEMP/source.tar:/source.tar:ro" "$image" bash -se <<'BUILD'
+          export ANDROID_HOME=/opt/android-sdk
+          cd /home/vagrant
+          mkdir -p build/app.uniclipboard.android
+          tar xf /source.tar -C build/app.uniclipboard.android
+          chown -R vagrant:vagrant build
+          python3 - <<'PY'
+          import yaml,shlex
+          root='/home/vagrant/build/app.uniclipboard.android'
+          b=yaml.safe_load(open(root+'/release/fdroid/app.uniclipboard.android.yml'))['Builds'][0]
+          def remove(paths):
+              return ['rm -rf -- '+shlex.quote(p) for p in paths]
+          setup=b['sudo']+['sdkmanager --install "ndk;'+b['ndk']+'"']
+          commands=['cd '+root]+remove(b['rm'])+b['prebuild']+remove(b['scandelete'])+['find app/expo -name gradle-wrapper.jar -delete']+b['build']
+          for stage,lines in [('setup',setup),('build',commands)]:
+              open('/tmp/'+stage+'.sh','w').write('set -ex\n'+'\n'.join(lines)+'\n')
+          PY
+          bash /tmp/setup.sh
+          sudo -H -u vagrant env ANDROID_HOME=/opt/android-sdk ANDROID_SDK_ROOT=/opt/android-sdk CI=true bash /tmp/build.sh
+          BUILD
+          docker cp rebuild:/home/vagrant/build/app.uniclipboard.android/app/expo/android/app/build/outputs/apk/release/app-release-unsigned.apk unsigned.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fdroid-254
+          path: unsigned.apk
+          if-no-files-found: error
+      - name: Compare against fdroiddata job 19156288062
+        run: echo '077d2b9fc2cb8cf9ba28f00bd4003f5af58b2ee9f6a42d0d8021e132f1635eac  unsigned.apk' | sha256sum -c -

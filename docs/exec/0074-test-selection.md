@@ -28,6 +28,7 @@ python3 -B tools/ci/pr_checks_e2e.py
 python3 -B tools/ci/pr_impact_e2e.py
 python3 -B tools/ci/pr_selection_e2e.py
 python3 -B tools/ci/pr_evidence_e2e.py
+python3 -B tools/ci/pr_audit_e2e.py
 ```
 
 The first replay uses disposable merge previews and an offline Go module.
@@ -93,6 +94,21 @@ The evidence replay also checks a partial retry. It accepts an unchanged
 completed dependency and rejects a newly cancelled dependency or one
 without a receipt for its latest execution. A pass-to-skip change in a
 paired test is a difference.
+
+## Rollout controls
+
+The isolated audit replay starts a separate Go module without a candidate
+list. The full run detects a real failed `TestSharedVectors` while the
+limited run passes. The report identifies the missing consumer. An offline
+Actions response fixture then checks the history gate after this failure,
+a stale run, a missing run, a failed full audit and a fresh success.
+The selection replay checks that missing validation and a previous adverse
+result retain the original race scope. The executor replay uses a corrupted
+subset, runs both original packages and still rejects the plan.
+
+The scheduled default-branch audit and the trusted PR comment are pending
+until the workflow changes are on the default branch. A preview cannot
+establish either result. Keep narrowing suspended without that validation.
 
 ## Scope
 

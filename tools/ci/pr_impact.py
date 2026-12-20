@@ -1,7 +1,8 @@
 """Calculate package impact for the active build. Keep test edges terminal."""
 
 from collections import defaultdict, deque
-from pathlib import PurePosixPath
+import os
+from pathlib import Path, PurePosixPath
 
 from pr_changes import GLOBAL_ALL_FILES
 from pr_owners import audit, bind
@@ -112,6 +113,14 @@ def effective(plan, core):
             and target["CGO_ENABLED"] == "1" and not target["GOFLAGS"]):
         candidate.update(level="L1" if plan["jobs"]["test_core"]["scope"] == "desktop" else "L2",
                          reason="unverified event or build target")
+    if candidate["level"] == "L0":
+        try:
+            health = Path(os.environ["AUDIT_STATUS"]).read_text().strip()
+        except (KeyError, OSError, ValueError):
+            health = ""
+        if health != "verified":
+            candidate.update(level="L1" if plan["jobs"]["test_core"]["scope"] == "desktop" else "L2",
+                             reason=health or "no independent validation")
     selected = candidate["selected"]
     if candidate["level"] != "L0" or not selected or not set(selected) < set(core):
         candidate.update(selected=core, excluded=[])

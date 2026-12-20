@@ -32,6 +32,9 @@ def exercise(repo):
     base = git("commit-tree", git("write-tree"), "-p", revision, "-m", "baseline")
     git("checkout", "--detach", "-q", base)
     plan = repo.parent / "plan.json"
+    approval = repo.parent / "audit-status"
+    approval.write_text("verified")
+    env.update(AUDIT_STATUS=str(approval), GITHUB_HEAD_REF="fixture")
     results = {}
     manifest = "tools/ci/pr_owners.json"
     schema = "app/mac/Sources/SettingsSchema/Resources/validation-cases.json"
@@ -89,6 +92,11 @@ def exercise(repo):
             and paired["jobs"]["compare"]["scope"] == "run"):
         raise AssertionError("missing paired run")
     evaluate("schema", schema, ["plugin/settings"], level="L0")
+    approval.write_text("adverse independent run")
+    evaluate("prior-failure", schema, level="L2")
+    approval.write_text("")
+    evaluate("missing-audit", schema, level="L2")
+    approval.write_text("verified")
     evaluate("component", "app/desktop/internal/desktopkit/actionbar.go", level="L1")
     evaluate("unresolved", "app/desktop/internal/desktopkit/asset.bin", replacement="fixture", level="L1")
     evaluate("build-tags", "app/desktop/internal/desktopkit/added_windows.go", level="L2",

@@ -11,7 +11,7 @@ import sys
 import time
 
 from pr_changes import revision
-from pr_comparison import attempts, compare
+from pr_comparison import attempts, check_audit, compare
 from pr_inventory import inventory, target
 
 
@@ -184,6 +184,7 @@ def collect(directory, report):
     for extra in receipts.keys() - plan["expected"].keys():
         errors.append(f"unexpected shard {extra}")
     compare(report)
+    check_audit(report)
     attempts(report)
     report["previous_failures"] = [
         {"shard": shard, "attempt": r["attempt"], "exit": r["exit"]}
@@ -204,6 +205,10 @@ def render(data):
         proposal = plan["proposal"]
         lines[3:3] = [f"Effective race scope · {proposal['level']} · {len(proposal['selected'])} packages "
                       f"· {len(proposal['excluded'])} proposed exclusions · {proposal['reason']}"]
+    if "audit" in data:
+        audit = data["audit"]
+        lines[3:3] = [f"Independent run · {audit['additional']} additional packages · "
+                      f"{len(audit['outside_failures'])} possible omissions · {len(audit['changed'])} differences"]
     if "comparison" in data:
         pair = data["comparison"]
         lines[3:3] = [f"Paired run · {pair['retained']} packages · {pair['tests']} tests · "
@@ -224,7 +229,7 @@ def render(data):
         else:
             n = sum(map(len, wanted.values()))
             seen = Counter(s for tests in record.get("tests", {}).values() for s in tests.values())
-        if name != "compare":
+        if name not in ("compare", "audit"):
             counts.update(seen)
         lines.append(f"| {name} | {n} | {seen['pass']} | {seen['skip']} | {seen['fail']} | "
                      f"{record.get('seconds', '—')} | {record.get('attempt', '—')} |")
@@ -236,7 +241,7 @@ def render(data):
             lines += ["", f"Longest Go packages ({name}, excluding compilation)", "<pre>"]
             lines += [f"{html.escape(pkg)}  {durations[pkg]:.2f}s" for pkg in top]
             lines.append("</pre>")
-    lines += ["", "Counts cover top-level Go tests per shard and Desktop cases. Paired repeats are excluded. Other jobs have job-level evidence.",
+    lines += ["", "Counts cover top-level Go tests per shard and Desktop cases. Comparison and audit rows are separate. Other jobs have job-level evidence.",
               "Device coverage and assertion adequacy require separate review.", "", "<pre>"]
     rows = data["errors"] + [f"{name}  {job['scope']}  {data.get('jobs', {}).get(name, '—')}  {job['reason']}"
                              for name, job in plan.get("jobs", {}).items()]

@@ -34,6 +34,10 @@ GLOBAL_ALL_FILES = {
     "go.sum",
     "Makefile",
     ".github/workflows/pr-checks.yml",
+    ".github/workflows/go-race-audit.yml",
+    "tools/ci/pr_audit.py",
+    "tools/ci/pr_audit_e2e.py",
+    "tools/ci/pr_validation.py",
     "tools/ci/pr_changes.py",
     "tools/ci/pr_comparison.py",
     "tools/ci/pr_changes_test.py",
@@ -616,6 +620,9 @@ def plan_checks(args: argparse.Namespace, diff: Diff) -> dict:
     job("repository_docs", args.pull_request or args.merge_group, event)
     job("schema_check", args.preflight and flags["test"], hits.get("test") if args.preflight else "no preflight")
     job("lint", flags["lint"], hits.get("lint"))
+    audit = (event == "workflow_dispatch" or compare or (args.pull_request and (
+        diff.head.endswith("0") or os.getenv("GITHUB_HEAD_REF", "").startswith("release/"))))
+    job("audit", audit, "independent full race" if audit else "outside sample")
     job("compare", compare, "paired selector validation" if compare else "no selector comparison")
     job("test_core", race, hits.get("test"), integration=True)
     job("desktop_ui_race", flags["desktop_ui"], hits.get("desktop_ui"), integration=True)

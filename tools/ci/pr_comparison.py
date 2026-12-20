@@ -13,7 +13,7 @@ def job_name(shard):
         return f"desktop_designspec / Desktop design specification ({shard[7:]})"
     if shard.startswith("smoke-"):
         return f"Desktop E2E smoke ({shard[6:]})"
-    return {"core": "Go race tests", "compare": "Compare proposed race packages",
+    return {"audit": "audit / Independent root race", "core": "Go race tests", "compare": "Compare proposed race packages",
             "plan": "Detect affected checks"}[shard]
 
 
@@ -48,6 +48,23 @@ def attempts(report):
         job = completed.get(job_name(shard), {})
         if (job.get("conclusion") != "success" or job.get("run_attempt") != int(evidence["attempt"])):
             report["errors"].append(f"{shard}: receipt does not match last successful job attempt")
+
+
+def check_audit(report):
+    results = report["results"]
+    if "audit" not in results:
+        return
+    audit = results["audit"]
+    core = results.get("core", {})
+    selected = set(core.get("packages", {}))
+    outside = sorted(p for p, result in audit["packages"].items() if result == "fail" and p not in selected)
+    changed = sorted(p for p in selected if (
+        audit["packages"].get(p) != core["packages"][p] or
+        audit["tests"].get(p, {}) != core["tests"].get(p, {})))
+    report["audit"] = {"outside_failures": outside, "changed": changed,
+                       "additional": len(audit["packages"].keys() - selected)}
+    if outside or changed:
+        report["errors"].append(f"independent run: {len(outside)} possible omissions, {len(changed)} differences")
 
 
 def compare(report):

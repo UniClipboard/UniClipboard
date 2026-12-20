@@ -73,6 +73,7 @@ def broaden(plan, reason):
                               plan=None, all=True, changed_files=plan["reported"])
     diff = Diff(paths=plan["paths"], base=plan["base"], candidate=plan["candidate"], fallback=reason)
     broad = plan_checks(args, diff)
+    broad["jobs"]["audit"] = plan["jobs"]["audit"]
     for key in ("jobs", "outputs", "fallback"):
         plan[key] = broad[key]
 
@@ -129,6 +130,8 @@ def inventory(plan):
     expected = {}
     if core:
         expected["core"] = {p: names[p] for p in core}
+    if jobs["audit"]["scope"] == "run":
+        expected["audit"] = {p: names[p] for p in entries if p != ui}
     if jobs["compare"]["scope"] == "run":
         selected = comparison(plan, entries, core, ui, inputs)
         expected["compare"] = {p: names[p] for p in selected}

@@ -746,6 +746,23 @@ The [impact calculation](../../tools/ci/pr_impact.py) keeps the original
 race list and the effective package list. A verified direct PR may use a
 strict subset on Linux amd64 with cgo and the default Go flags. Set the
 repository variable `PR_CHECKS_FULL=true` to request broad PR checks.
+The [independent race workflow](../../.github/workflows/go-race-audit.yml)
+enumerates the full root module without the incremental list. It excludes
+the separately sharded UI package. It runs nightly at 18:23 UTC and on
+demand. PR checks call it for selector comparisons, release PR branches
+(`release/`), manual PR checks and a deterministic sample of PR head SHAs
+ending in `0`. This samples about one in sixteen heads, including their
+subsequent edited events. It grants no release or merge permission.
+
+The [health check](../../tools/ci/pr_validation.py) reads Actions history
+using read-only permissions. Narrowing requires a successful scheduled or
+manual full audit on the default branch started within 36 hours. Its source
+must be an ancestor of the PR base and the checked policy files must match.
+An unavailable history, an unsuccessful full audit or an unsuccessful or
+retried sample after the audit keeps the original scope. A later successful
+full validation restores eligibility. The report lists failing packages
+outside the incremental selection and any outcome differences for review.
+
 The executor checks the original list independently. An invalid list runs
 the original scope when available and fails the job.
 

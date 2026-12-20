@@ -212,3 +212,25 @@ Use the checkout and hosted Linux runner as the lab. No devices are needed.
 | 1 | Restore the Desktop scope for a verified source move. Reject deletion alone, changed constraints, outside readers and missing history. | Extend the ownership replay with the move in #3328. Compare root and Desktop. |
 | 2 | Keep proven companion text and the existing component exception from vetoing selection. Keep fixtures, unresolved inputs and independent jobs. | Compare #3337, #3321, #3299, #3276, #3362 and #3292 against their prior scopes. |
 | 3 | Resolve Engine runtime inputs. Unknown readers, new commands and changed consumers must retain coverage. | Reuse the graph, process and evidence replays. Compare an unrelated change and a positive Engine dependency. |
+
+### Stage 1. Confined Desktop source moves
+
+[Run 50604193109](https://github.com/UniClipboard/UniClipboard/actions/runs/50604193109)
+used head `8dc72437f`, base `ee86f36da` and tree
+`8cfb47ad011a4d889661b3f791c79b3ccacdb324` on attempt 1.
+The #3328 move kept 44 of 185 packages. All 180 passes and nine skips
+matched. No excluded package failed. The full run and independent audit
+agreed on 961 passes and 135 skips. No other job or case changed.
+
+| List | Command seconds | Job seconds | Queued seconds |
+|---|---:|---:|---:|
+| Original root | 654.12 | 701 | 7 |
+| Complete Desktop | 60.26 | 111 | 21 |
+| Independent root | 451.36 | 497 | 5 |
+
+The full workflow took 1085 seconds including queueing.
+The two root jobs illustrate runner variation. The single pair measures
+the core job only. The ownership replay kept root coverage for a deletion,
+an outside runtime reader and missing validation. A stricter check on modes
+and source directives reproduced the identical 44-package list before
+activation.

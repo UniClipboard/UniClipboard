@@ -101,10 +101,13 @@ def desktop_move(plan, diff, entries, ui, token):
             return False
         # Only a regular Go rename and in-place edits. Reject constraints, type
         # changes and unmatched additions or deletions, even inside Desktop.
-        fields = iter(git("diff", "--name-status", "-z", "--find-renames",
+        fields = iter(git("diff", "--raw", "-z", "--find-renames", "--no-ext-diff", "--no-textconv",
                           diff.base, diff.candidate, "--").decode().split("\0")[:-1])
         before, after, moved = [], [], []
-        for code in fields:
+        for record in fields:
+            old_mode, mode, _, _, code = record[1:].split()
+            if old_mode != "100644" or mode != old_mode:
+                return False
             old = next(fields)
             if code == "M" and not old.startswith("app/desktop/"):
                 continue  # Already proven in-place architecture text.
@@ -121,7 +124,8 @@ def desktop_move(plan, diff, entries, ui, token):
             before.append(old)
             after.append(new)
         if (sorted(moved) != list(diff.structural) or
-                git("diff", "--no-renames", "--name-only", "-G^//[[:space:]]*(go:build|[+]build)",
+                git("diff", "--no-renames", "--no-ext-diff", "--no-textconv", "--name-only",
+                    '-G^([[:space:]]*//[[:space:]]*(go:(build|embed)|[+]build)|import "C")',
                     diff.base, diff.candidate, "--", "*.go")):
             return False
         jobs = plan["jobs"]
@@ -183,7 +187,7 @@ def inventory(plan, args, diff, token, *, trial=False):
         core = old_scope(entries, ui, plan["jobs"]["test_core"]["scope"])
     jobs = plan["jobs"]
     plan["target"] = target()
-    if (trial and candidate["level"] == "L2" and jobs["test_core"]["scope"] == "desktop"
+    if (candidate["level"] == "L2" and jobs["test_core"]["scope"] == "desktop"
             and desktop_move(plan, diff, entries, ui, token)):
         candidate.update(level="L1", reason="verified Desktop source move")
     if candidate["level"] == "L2" and jobs["test_core"]["scope"] == "desktop":

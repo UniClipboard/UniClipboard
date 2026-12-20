@@ -783,13 +783,19 @@ the original scope when available and fails the job.
 | Level | Race coverage |
 |---|---|
 | L0 | Verified production, test and runtime consumers plus opaque readers |
-| L1 | Retain the Desktop boundary on unresolved local inputs or separate job policy |
-| L2 | Root race scope for structural changes and uncertain root inputs. Preserve the existing event policy outside direct PRs. |
+| L1 | Retain the Desktop boundary for a verified local source move, unresolved local inputs or separate job policy |
+| L2 | Root race scope for other structural changes and uncertain root inputs. Preserve the existing event policy outside direct PRs. |
 | L3 | Broad applicable checks for selector or global changes, inconsistent counts or invalid owners |
 
 A missing required path set or checkout mismatch stops detection.
 Production imports propagate through callers. Test-only imports, external tests and test embeds stop at the test
-owner. Deleted, moved or unclassified inputs retain broader coverage.
+owner. A Desktop-only move keeps the complete Desktop list when the PR
+is current with its base and both trees contain only in-scope consumers.
+The planner checks the old and new source paths with the Go toolchain,
+declared runtime inputs and separate jobs. It requires ordinary Go files
+and successful independent validation. A deletion without a matching
+rename, a changed build constraint or an incomplete proof keeps root
+coverage. Unclassified inputs retain broader coverage.
 Run `python3 -B tools/ci/pr_impact_e2e.py` to compare every compiler input
 against the dependencies of the test binaries for the current race target.
 

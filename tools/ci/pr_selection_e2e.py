@@ -36,6 +36,8 @@ def exercise(repo):
         owners[owner]["inputs"].append("tools/uipreview/plan.mjs")
     parent = "plugins/examples/settingsdemo"
     owners[parent] = {"inputs": [parent + "/cmd/schema/"]}
+    # An outside test reads the entire directory even without importing Desktop.
+    owners["internal/identity"]["inputs"].append("app/desktop/internal/desktopui/updatewindow/")
     (repo / manifest).write_text(json.dumps(owners))
     git("add", "--", "tools/ci", ".github/workflows")
     base = git("commit-tree", git("write-tree"), "-p", revision, "-m", "baseline")
@@ -60,14 +62,20 @@ def exercise(repo):
     schema = "app/mac/Sources/SettingsSchema/Resources/validation-cases.json"
     source = "app/desktop/internal/desktopui/view.go"
 
-    def evaluate(name, path, wanted=(), *, replacement=None, rejected="", level=None, override=False):
+    def evaluate(name, path, wanted=(), *, replacement=None, rejected="", level=None, override=False, move=None):
         git("checkout", "--detach", "-q", base)
         file = repo / path
-        if replacement is None:
-            replacement = file.read_text() + "\n"
-        file.parent.mkdir(parents=True, exist_ok=True)
-        file.write_text(replacement)
-        git("add", "--", path)
+        if move is not None:
+            if move:
+                git("mv", "--", path, move)
+            else:
+                git("rm", "-q", "--", path)
+        else:
+            if replacement is None:
+                replacement = file.read_text() + "\n"
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text(replacement)
+            git("add", "--", path)
         tree = git("write-tree")
         head = git("commit-tree", tree, "-p", base, "-m", "feature")
         candidate = git("commit-tree", tree, "-p", base, "-p", head, "-m", "preview")
@@ -127,6 +135,19 @@ def exercise(repo):
     approval.write_text("")
     evaluate("missing-audit", schema, level="L2")
     approval.write_text(valid)
+    about = "app/desktop/internal/desktopui/about.go"
+    renamed = about.replace("about", "about_dialog")
+    evaluate("desktop-move", about, level="L1", move=renamed)
+    moved = json.loads(plan.read_text())
+    if (moved["jobs"]["test_core"]["scope"] != "desktop" or moved["outputs"]["desktop_e2e"] != "true"
+            or moved["jobs"]["desktop_ui_race"]["scope"] == "off"):
+        raise AssertionError("incomplete Desktop coverage after source move")
+    approval.write_text("")
+    evaluate("move-no-audit", about, level="L2", move=renamed)
+    approval.write_text(valid)
+    evaluate("delete", about, level="L2", move="")
+    directory = "app/desktop/internal/desktopui/updatewindow/"
+    evaluate("move-outside-reader", directory + "view.go", level="L2", move=directory + "main_view.go")
     evaluate("component", "app/desktop/internal/desktopkit/actionbar.go", level="L1")
     if json.loads(plan.read_text())["outputs"]["desktop_e2e"] != "false":
         raise AssertionError("Desktop component contract changed")

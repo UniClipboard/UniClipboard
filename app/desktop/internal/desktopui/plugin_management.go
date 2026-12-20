@@ -38,15 +38,15 @@ func (d *viewState) managementButtons(k desktopkit.Kit, item api.PluginInfo) {
 }
 
 func (d *viewState) openManagement(id string, op plugin.ManagementOperation) {
-	var previous chan struct{}
+	previous := d.pluginSettings.managementDone
 	if old := d.pluginSettings.management; old != nil {
-		previous = old.done
 		old.stop()
 		old.clear()
 	}
 	l := d.live
 	ctx, cancel := context.WithCancel(l.ctx)
 	dialog := &managementDialog{id: id, op: op, done: make(chan struct{}), submit: make(chan bool, 1), stop: cancel}
+	d.pluginSettings.managementDone = dialog.done
 	d.pluginSettings.management = dialog
 	d.publishView()
 	go func() {
@@ -108,7 +108,13 @@ func (m *managementDialog) run(ctx context.Context, l *liveState, show func(engi
 	cmd.Operation = m.op.ID
 	out, err := call("start")
 	if err != nil {
-		return false
+		// Recover the same mutation if its first response was lost.
+		bounded, cancel := context.WithTimeout(context.WithoutCancel(ctx), 6*time.Second)
+		out, err = l.client.ManagePlugin(bounded, cmd)
+		cancel()
+		if err != nil {
+			return false
+		}
 	}
 	cmd.Run = out.Run
 	defer func() {

@@ -24,6 +24,7 @@ import (
 // Keep draft text separate from the authoritative service snapshot.
 type builtinPluginSettings struct {
 	management                              *managementDialog
+	managementDone                          <-chan struct{}
 	id, revision, threshold, thresholdError string
 	instanceName, thresholdID               string
 	channelPair                             weTypePairing

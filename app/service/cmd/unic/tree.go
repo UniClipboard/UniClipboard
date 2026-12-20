@@ -453,10 +453,7 @@ func strictOptions(path string, args []string) (*pflag.FlagSet, error) {
 	declareOptions(fs, path)
 	for i := 0; i < len(args); i++ {
 		a := args[i]
-		if !strings.HasPrefix(a, "-") {
-			if path == "plugin install" {
-				return nil, usageError("invalid option")
-			}
+		if path != "plugin install" && !strings.HasPrefix(a, "-") {
 			continue
 		}
 		if !strings.HasPrefix(a, "--") || a == "--" {

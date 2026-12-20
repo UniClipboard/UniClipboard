@@ -46,6 +46,7 @@ GLOBAL_ALL_FILES = {
     "tools/ci/pr_impact.py",
     "tools/ci/pr_impact_e2e.py",
     "tools/ci/testinventory/main.go",
+    "tools/ci/testinventory/inputs.go",
 }
 
 DESKTOP_E2E_WORKFLOW_FILES = {
@@ -653,7 +654,8 @@ def write_plan(plan: dict, destination: Path) -> None:
     summary = os.getenv("GITHUB_STEP_SUMMARY")
     if not summary:
         return
-    rows = [f"{key} = {value}" for key, value in plan.items() if key not in {"jobs", "outputs"} and value is not None]
+    rows = [f"{key} = {value}" for key, value in plan.items() if key in {"event", "base", "head", "candidate", "tree", "files", "fallback", "unmatched"} and value is not None]
+    rows += plan.get("ownership_errors", [])
     rows += [f"{key} = {spec['scope']} ({spec['reason']})" for key, spec in plan["jobs"].items()]
     rows.append("extra cases = " + plan["outputs"]["desktop_e2e_extra_cases"])
     with open(summary, "a", encoding="utf-8") as fh:
@@ -675,6 +677,7 @@ def main() -> int:
     parser.add_argument("--pr-head", help="Expected second parent of the PR merge preview")
     parser.add_argument("--changed-files", help="PR file count from the event")
     parser.add_argument("--preflight", action="store_true")
+    parser.add_argument("--discover", action="store_true")
     parser.add_argument("--github-output", type=Path)
     parser.add_argument("--plan", type=Path)
     parser.add_argument("paths", nargs="*")
@@ -695,6 +698,9 @@ def main() -> int:
         outputs = package_outputs(diff)
     else:
         plan = plan_checks(args, diff)
+        if args.discover:
+            from pr_inventory import inventory
+            inventory(plan)
         outputs = plan["outputs"]
         if args.plan:
             write_plan(plan, args.plan)

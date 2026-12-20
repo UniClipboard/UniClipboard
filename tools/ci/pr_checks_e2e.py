@@ -24,7 +24,9 @@ def exercise(repo, results):
     workflow = load_yaml(WORKFLOW)
     jobs = workflow["jobs"]
     detect = next(s["run"] for s in jobs["changes"]["steps"] if s.get("id") == "classify")
-    # Only the branch-rules response is synthetic. Never contact GitHub from a fixture.
+    # This tiny tree has no buildable apps. pr_selection_e2e.py runs discovery on a real checkout.
+    detect = detect.replace("--discover ", "")
+    # Never contact GitHub from a fixture.
     detect = 'gh() { printf "%s\\n" "$RULES"; }\n' + detect
     required = set(jobs["changes"]["outputs"])
     output, summary, plan = (repo / n for n in ("outputs", "summary", "pr-checks-plan.json"))

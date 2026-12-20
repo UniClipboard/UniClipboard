@@ -4,7 +4,7 @@ from collections import defaultdict, deque
 from pathlib import PurePosixPath
 
 from pr_changes import GLOBAL_ALL_FILES
-from pr_owners import bind
+from pr_owners import audit, bind
 
 PRODUCTION = ("GoFiles", "CgoFiles", "CFiles", "CXXFiles", "MFiles", "HFiles", "FFiles",
               "SFiles", "SwigFiles", "SwigCXXFiles", "SysoFiles", "EmbedFiles")
@@ -53,20 +53,30 @@ class Graph:
         return seen
 
 
-def proposal(plan, entries, core, ui):
+def proposal(plan, entries, core, ui, inputs):
     """Produce a shadow selection without dispatching it."""
     graph = Graph(entries)
-    bind(graph, entries, plan["jobs"])
+    try:
+        edges = bind(graph, entries, plan["jobs"])
+        opaque, errors = audit(inputs, edges, entries)
+    except (OSError, TypeError, ValueError) as exc:
+        opaque, errors = {}, [str(exc)]
+    plan["ownership_errors"] = errors
+    plan["opaque"] = opaque
     paths = plan["paths"]
     reasons = graph.affected(paths)
     unknown = [p for p in paths if p not in graph.files and not (
         p.startswith("docs/architecture/") and p.endswith(".md") and plan["outputs"]["desktop_race_only"] == "true"
     )]
+    for owner in sorted(opaque.keys() & set(core)):
+        reasons.setdefault(owner, "unresolved read or process")
     selected = sorted((reasons.keys() & entries.keys()) - {ui})
     suites = sorted(k[4:] for k in reasons if k.startswith("job:"))
     scope = plan["jobs"]["test_core"]["scope"]
     level, reason = "L0", "Go inputs and their consumers"
-    if plan["fallback"] or plan["unmatched"] or plan["event"] != "pull_request":
+    if errors:
+        level, reason = "L3", "ownership validation failed"
+    elif plan["fallback"] or plan["unmatched"] or plan["event"] != "pull_request":
         level, reason = "L3", plan["fallback"] or "unclassified input or non-PR event"
     elif set(paths) & GLOBAL_ALL_FILES or any(p.endswith(("/go.mod", "/go.sum")) for p in paths):
         level, reason = "L3", "selector, workflow or module changed"

@@ -725,6 +725,14 @@ binary's production dependencies reach its process consumers. The existing
 Desktop registry owns scenario IDs. Run
 `python3 -B tools/ci/pr_selection_e2e.py` to replay ownership checks.
 
+The [source scanner](../../tools/ci/testinventory/inputs.go) inspects active
+Go test files. Resolvable cross-package paths and build targets require an
+owner. Unknown file reads and commands retain the consuming package within
+the existing scope. The report records source locations. An invalid declaration
+requests broad execution and fails verification. Unbuildable inventories and
+inconsistent native catalogues fail detection. Source scanning cannot infer
+the meaning of assertions or every runtime read through a helper.
+
 The [impact calculation](../../tools/ci/pr_impact.py) records a proposed
 race list alongside the existing list. Production imports propagate through
 callers. Test-only imports, external tests and test embeds stop at the test
@@ -734,7 +742,7 @@ against the dependencies of the test binaries for the current race target.
 
 The `pr-checks-plan-<attempt>` artifact records revision and tree IDs, the run and attempt, comparison counts, fallback reasons, job scopes and Actions outputs. Check the effective package scope in the Go job summary. An unknown input without a separate owner selects broad core coverage. Root-module Go files select Lint and race even outside the usual directories. Changes to the strict lint configuration select Lint. The CJK installer selects Go race, both UI shards and full DesignSpec.
 
-When `desktop_e2e` is true, detection runs `python3 -B app/desktop/e2e/run.py catalog --check`. This checks the generated case table even when the diff selects no Go race tests or a queue defers smoke to the merge group.
+Detection always runs `python3 -B app/desktop/e2e/run.py catalog --check`. This checks the generated case table even when the diff selects no Go race tests or a queue defers smoke to the merge group.
 
 Go settings tests read the macOS SettingsSchema resources. Headless acceptance uses the mirror fallback fixtures and runs the Text Tools module tests separately from the root module. Neither fixture alone selects memory checks. The local DERP server affects both headless acceptance and service memory. Source capture feeds both memory workloads.
 

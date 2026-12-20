@@ -63,6 +63,17 @@ Multi-device integration requires a replayable scenario by default. Explain
 exceptions and residual risk. Record blocked execution as NOT_RUN. Preserve
 the first failure and deliver replay instructions and revision-bound evidence.
 
+## PR test ownership
+
+Use the existing suite and its catalogue. Ordinary Go sources, tests and
+embeds are discovered automatically. Declare runtime file reads outside
+the package, cross-language fixtures and subprocess build targets in
+[pr_owners.json](tools/ci/pr_owners.json). Include the consuming test
+package and any separately dispatched suite. Keep dynamic inputs broad.
+Run `python3 -B tools/ci/pr_selection_e2e.py` after changing ownership.
+Check the PR test report for missing packages, skipped cases and failures.
+Document the assertion that covers the changed behavior or identify the gap.
+
 ## Performance checks for features and debugging
 
 Assess performance before editing and again before delivery, even when the user did not mention benchmarks. For unexplained slowness, resource growth, hot paths, I/O, caches, concurrency, background work, startup, rendering or sync changes, load the [unic-bench skill](.agents/skills/unic-bench/SKILL.md) immediately. Record the starting commit and existing edits. Reconcile the task with `./bench affected --base <starting-commit> --json` after code changes. Inspect unmatched paths. Skip prose-only edits and changes with no plausible runtime impact.

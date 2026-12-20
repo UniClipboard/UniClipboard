@@ -91,6 +91,7 @@ jobs:
         run: |
           python3 -B -m unittest tools/ci/pr_changes_test.py
           python3 -B tools/ci/pr_checks_e2e.py
+          python3 -B tools/ci/pr_impact_e2e.py
       - name: Classify changed files
         id: classify
         shell: bash
@@ -142,9 +143,7 @@ jobs:
             args+=(--all)
           fi
           python3 -B tools/ci/pr_changes.py "${args[@]}" --head "$HEAD_SHA" \
-            --github-output "$GITHUB_OUTPUT" --plan "$RUNNER_TEMP/pr-checks-plan.json"
-      - name: Discover Go tests and native Desktop cases
-        run: python3 -B tools/ci/pr_evidence.py inventory "$RUNNER_TEMP/pr-checks-plan.json"
+            --discover --github-output "$GITHUB_OUTPUT" --plan "$RUNNER_TEMP/pr-checks-plan.json"
       - name: Retain selection evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -155,7 +154,6 @@ jobs:
           if-no-files-found: error
       - name: Check Desktop E2E catalogue
         id: catalog
-        if: steps.classify.outputs.desktop_e2e == 'true'
         run: python3 -B app/desktop/e2e/run.py catalog --check
 
   repository_docs:

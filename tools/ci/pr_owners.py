@@ -51,3 +51,28 @@ def bind(graph, entries, jobs):
                     for file in files:
                         graph.files[file][1].add(owner)
     return edges
+
+
+def audit(inputs, edges, entries):
+    """Check resolvable reads. Keep opaque consumers even on an unrelated diff."""
+    import posixpath
+
+    owners = {d["dir"]: p for p, d in entries.items()}
+    opaque, errors = {}, []
+    for item in sorted(inputs, key=lambda i: (i["Source"], i["Line"])):
+        source, kind, raw = item["Source"], item["Kind"], item["Target"]
+        location = f"{source}:{item['Line']}"
+        directory = posixpath.dirname(source) or "."
+        target = posixpath.normpath(posixpath.join(directory, raw))
+        if kind == "builds" and raw.startswith("./") and not (ROOT / target).exists():
+            target = raw[2:]
+        if not raw or target.startswith(("/", "../")) or (kind == "builds" and not (ROOT / target).exists()):
+            # Includes commands with an external working directory or a generated program.
+            opaque.setdefault(owners[directory], []).append(location)
+            continue
+        if target.startswith(directory + "/") and (kind != "builds" or target not in owners):
+            continue
+        paths = edges.get(directory, {}).get(kind, [])
+        if not any(target == p or (p.endswith("/") and target.startswith(p)) for p in paths):
+            errors.append(f"{location} declare {kind} for {directory} in tools/ci/pr_owners.json ({target})")
+    return opaque, errors

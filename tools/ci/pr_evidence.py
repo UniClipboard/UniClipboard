@@ -130,6 +130,7 @@ def collect(directory, report):
     errors = report["errors"]
     plan = latest(plans, "plan", report)
     report["plan"] = plan
+    errors.extend(plan.get("ownership_errors", []))
     statuses = json.loads(os.getenv("NEEDS_JSON", "{}"))
     report["jobs"] = {name: data["result"] for name, data in statuses.items()}
     if statuses:

@@ -43,8 +43,13 @@ def main():
         target = root / "core.json"
         run("go", "core", target, *tests)
         good = run("report", root, output)
+        data["ownership_errors"] = ["undeclared process"]
+        plan.write_text(json.dumps(data))
+        assert "undeclared process" in run("report", root, output, accept=False)["errors"]
+        data["ownership_errors"] = []
+        plan.write_text(json.dumps(data))
         original = json.loads(target.read_text())
-        checks = []
+        checks = ["undeclared-process"]
         for name in ("missing-package", "missing-test", "wrong-revision", "wrong-attempt",
                      "cancelled", "duplicate", "missing-shard"):
             receipt = json.loads(json.dumps(original))

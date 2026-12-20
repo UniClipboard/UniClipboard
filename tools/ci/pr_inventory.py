@@ -1,12 +1,14 @@
 """Discover tests from the selected Go build and the native Desktop catalogue."""
 
+import argparse
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
 import sys
 
-from pr_changes import ROOT
+from pr_changes import ROOT, Diff, plan_checks
 from pr_impact import PRODUCTION, TEST, proposal
 
 UI = "/app/desktop/internal/desktopui"
@@ -37,11 +39,13 @@ def packages():
 def discover(entries):
     files = {p: [str(Path(entry["dir"]) / f) for key in ("TestGoFiles", "XTestGoFiles")
                  for f in entry.get(key, [])] for p, entry in entries.items()}
-    names = json.loads(subprocess.check_output(["go", "run", "./tools/ci/testinventory"],
-                                              input=json.dumps(files), text=True))
+    host = {k: v for k, v in os.environ.items() if k not in {"GOOS", "GOARCH", "CGO_ENABLED"}}
+    data = json.loads(subprocess.check_output(["go", "run", "./tools/ci/testinventory"],
+                                              env=host, input=json.dumps(files), text=True))
+    names = data["names"]
     if set(names) != set(entries) or any(len(v) != len(set(v)) for v in names.values()):
         raise ValueError("invalid Go test inventory")
-    return names
+    return names, data["inputs"] or []
 
 
 def old_scope(entries, ui, scope):
@@ -61,13 +65,36 @@ def old_scope(entries, ui, scope):
     return sorted((desktop - {ui}) | {recorder})
 
 
+def broaden(plan, reason):
+    """Preserve both original identities and all the existing event restrictions."""
+    args = argparse.Namespace(pull_request=plan["event"] == "pull_request",
+                              merge_group=plan["event"] == "merge_group",
+                              preflight=plan["outputs"]["preflight"] == "true",
+                              plan=None, all=True, changed_files=plan["reported"])
+    diff = Diff(paths=plan["paths"], base=plan["base"], candidate=plan["candidate"], fallback=reason)
+    broad = plan_checks(args, diff)
+    for key in ("jobs", "outputs", "fallback"):
+        plan[key] = broad[key]
+
+
 def inventory(plan):
     entries = packages()
-    names = discover(entries)
+    names, inputs = discover(entries)
     ui, = (p for p in entries if p.endswith(UI))
     jobs = plan["jobs"]
     core = old_scope(entries, ui, jobs["test_core"]["scope"])
-    plan["proposal"] = proposal(plan, entries, core, ui)
+    plan["proposal"] = proposal(plan, entries, core, ui, inputs)
+    for path in plan["paths"]:
+        if path.endswith(".go") and not path.endswith("_test.go") and (ROOT / path).is_file():
+            for index, line in enumerate((ROOT / path).read_text(errors="replace").splitlines(), 1):
+                if re.match(r"^func (Test|Fuzz)[A-Z_]\w*\s*\([^)]*\*testing\.[TF]\s*\)", line):
+                    plan["ownership_errors"].append(f"{path}:{index} use a _test.go file for this test")
+    if plan["ownership_errors"]:
+        plan["proposal"].update(level="L3", reason="ownership validation failed")
+        broaden(plan, "runtime ownership validation failed")
+        jobs = plan["jobs"]
+        core = old_scope(entries, ui, jobs["test_core"]["scope"])
+        plan["proposal"].update(selected=core, excluded=[])
     expected = {}
     if core:
         expected["core"] = {p: names[p] for p in core}

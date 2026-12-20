@@ -22,7 +22,8 @@ def exercise(repo):
         return subprocess.check_output(["git", *args], cwd=repo, env=env, text=True, timeout=30).strip()
 
     git("clone", "-q", "--local", "--shared", str(ROOT), ".")
-    revision = git("rev-parse", "HEAD")
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    git("checkout", "-q", "--detach", revision)
     # Include pending selector edits for local replay before committing them.
     for path in ("tools/ci", ".github/workflows"):
         shutil.copytree(ROOT / path, repo / path, dirs_exist_ok=True)
@@ -48,20 +49,25 @@ def exercise(repo):
         candidate = git("commit-tree", tree, "-p", base, "-p", head, "-m", "preview")
         git("checkout", "-q", "--detach", candidate)
         python = [sys.executable, "-B"]
-        subprocess.run([*python, "tools/ci/pr_changes.py", "--pull-request", "--base", base, "--pr-head", head,
-                        "--head", candidate, "--changed-files", "1", "--plan", plan],
-                       env=env, cwd=repo, check=True, timeout=30, stdout=subprocess.DEVNULL)
-        run = subprocess.run([*python, "tools/ci/pr_evidence.py", "inventory", plan],
-                             env=env, cwd=repo, timeout=180, capture_output=True, text=True)
-        data = json.loads(plan.read_text())
-        if rejected:
-            if not run.returncode or rejected not in run.stderr:
-                raise AssertionError((name, run.returncode, run.stderr[-600:]))
-            results[name] = rejected
-            return
+        run = subprocess.run([*python, "tools/ci/pr_changes.py", "--pull-request", "--base", base,
+                              "--pr-head", head, "--head", candidate, "--changed-files", "1",
+                              "--plan", plan, "--discover"], env=env, cwd=repo, timeout=180,
+                             capture_output=True, text=True)
         if run.returncode:
             raise AssertionError((name, run.stderr[-600:]))
+        data = json.loads(plan.read_text())
+        if rejected:
+            if (rejected not in str(data["ownership_errors"]) or data["proposal"]["level"] != "L3"
+                    or data["jobs"]["test_core"]["scope"] != "root"
+                    or len(data["expected"]["core"]) != len(data["inventory"]) - 1):
+                raise AssertionError((name, data["ownership_errors"]))
+            results[name] = rejected
+            return
+        if data["ownership_errors"]:
+            raise AssertionError((name, data["ownership_errors"]))
         proposed = data["proposal"]
+        if name == "new-test" and "TestAdded" not in sum(data["expected"]["core"].values(), []):
+            raise AssertionError("new test absent from execution plan")
         observed = {p.split("/", 3)[-1] for p in proposed["affected"]}
         if not set(wanted) <= observed or data["candidate"] != candidate:
             raise AssertionError((name, set(wanted) - observed, proposed))
@@ -83,6 +89,20 @@ def exercise(repo):
     ):
         evaluate(name, manifest, replacement=original.replace('"' + key + '"', '"' + key + '-gone"'),
                  rejected=rejection)
+    evaluate("undeclared-read", "plugin/settings/read_test.go", replacement=(
+        'package settings_test\nimport ("os"; "testing"; "path/filepath")\n'
+        'func TestRead(t *testing.T) { _, _ = os.ReadFile(filepath.Join("..", "..", "go.mod")) }\n'
+    ), rejected="read_test.go:3 declare inputs")
+    evaluate("undeclared-command", "plugin/settings/exec_test.go", replacement=(
+        'package settings_test\nimport ("os/exec"; "testing")\n'
+        'func TestBuild(t *testing.T) { _ = exec.Command("go", "build", "../../tools/i18ncheck") }\n'
+    ), rejected="exec_test.go:3 declare builds")
+    evaluate("new-test", "plugin/settings/extra_test.go", ["plugin/settings"], replacement=(
+        'package settings_test\nimport "testing"\nfunc TestAdded(t *testing.T) {}\n'
+    ))
+    evaluate("not-a-test", "plugin/settings/forgot.go", replacement=(
+        'package settings\nimport "testing"\nfunc TestForgotten(t *testing.T) {}\n'
+    ), rejected="use a _test.go file")
     evidence = ROOT / ".artifacts/0074" / revision
     evidence.mkdir(exist_ok=True, parents=True)
     (evidence / "selection-e2e.json").write_text(json.dumps(results, indent=2))

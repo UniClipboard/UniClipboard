@@ -28,17 +28,20 @@ func run() error {
 		return err
 	}
 	names := make(map[string][]string)
+	var inputs []dependency
 	for pkg, files := range sources {
 		names[pkg] = []string{}
 		for _, file := range files {
-			f, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.ParseComments)
+			fset := token.NewFileSet()
+			f, err := parser.ParseFile(fset, file, nil, parser.ParseComments|parser.SkipObjectResolution)
 			if err != nil {
 				return err
 			}
 			names[pkg] = append(names[pkg], functions(f)...)
+			inputs = append(inputs, dependencies(fset, f)...)
 		}
 	}
-	return json.NewEncoder(os.Stdout).Encode(names)
+	return json.NewEncoder(os.Stdout).Encode(map[string]any{"names": names, "inputs": inputs})
 }
 
 func functions(file *ast.File) []string {

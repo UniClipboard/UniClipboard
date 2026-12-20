@@ -106,6 +106,37 @@ The selection replay checks that missing validation and a previous adverse
 result retain the original race scope. The executor replay uses a corrupted
 subset, runs both original packages and still rejects the plan.
 
+## Independent hosted check
+
+[Run 50587352441](https://github.com/UniClipboard/UniClipboard/actions/runs/50587352441)
+tested head `93d2e24104b307933163c2c0771e9386f033c373` on the same base.
+The merge preview was `c846eeff44cd776eac8ec5e414a38955e4ed9e82`, tree
+`fd7deb7b5da3ef1e25e1f0066ee311df1018c7ae`. The independent job listed
+185 packages without consuming the plan. Its package and test outcomes
+matched the primary run. The representative subset reproduced all 829
+outcomes for 52 packages. No excluded package failed. All ten receipts
+matched in attempt 1. The primary totals were 1,166 passes, 141 explicit
+skips and zero failures. The broad job took 494.65 seconds, the subset
+634.91 seconds and the independent run 643.34 seconds. Both comparisons
+show fewer packages. Neither demonstrates a speedup.
+
+## Review and deployment
+
+Two negative controls failed before the review fixes. First, the planner
+identified new job consumers of a shared resource but left their jobs off.
+The corrected replay checks the headless job and both Desktop smoke and
+UI shards. Second, a 28-day-old sample retried after a new audit escaped
+the history check. The reader now examines the complete rerun window and
+all pages. The replay checks a late retry, a failure on the second page,
+a selector comparison and a new successful audit. Only a strict subset
+eligible for activation invokes the history reader.
+
+Inspect the latest `Verify PR test evidence` summary and the matching
+`pr-test-report-<attempt>` artifact. Check the run, attempt, head and
+merge preview before comparing results. A skipped test has no assertion
+result. A missing expected outcome fails verification. Keep the original
+selection with `PR_CHECKS_FULL=true` when investigating a suspected miss.
+
 The scheduled default-branch audit and the trusted PR comment are pending
 until the workflow changes are on the default branch. A preview cannot
 establish either result. Keep narrowing suspended without that validation.

@@ -1,6 +1,7 @@
 # 0074 · Test discovery, dependency selection and execution evidence
 
-- 状态：已采纳，待实现
+- 状态：已归档（2026-12-20）
+- 落地：[PR checks](../../architecture/releases.md#pr-check-trigger-boundaries), [Repository overview](../../architecture/overview.md), [Memory checks](../../architecture/desktop-benchmark.md#fixed-native-memory-checks)
 - Accepted on 2026-12-20 for PR #3365.
 
 ## Context and choice

@@ -740,8 +740,9 @@ requests broad execution and fails verification. Unbuildable inventories and
 inconsistent native catalogues fail detection. Source scanning cannot infer
 the meaning of assertions or every runtime read through a helper.
 
-Changes to listed selector files under `tools/ci/` on a verified direct PR
-without a diff fallback or ownership errors also run a strict subset
+Changes to `tools/ci/pr_*` or `tools/ci/testinventory/**`, including new
+files, require broad coverage. Verified direct PRs with these changes,
+without a diff fallback or ownership errors, also run a strict subset
 of the broad Go list on the same candidate and target. This comparison
 uses representative inputs even though the selector change itself requires
 full coverage. Each side disables Go test result caching. The report compares

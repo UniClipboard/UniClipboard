@@ -122,14 +122,17 @@ show fewer packages. Neither demonstrates a speedup.
 
 ## Review and deployment
 
-Two negative controls failed before the review fixes. First, the planner
+Three negative controls failed before the review fixes. First, the planner
 identified new job consumers of a shared resource but left their jobs off.
 The corrected replay checks the headless job and both Desktop smoke and
 UI shards. Second, a 28-day-old sample retried after a new audit escaped
 the history check. The reader now examines the complete rerun window and
 all pages. The replay checks a late retry, a failure on the second page,
 a selector comparison and a new successful audit. Only a strict subset
-eligible for activation invokes the history reader.
+eligible for activation invokes the history reader. Third, a new Go file
+in the test inventory tool initially qualified for package reduction.
+The replay requires full coverage, a paired comparison and an independent
+audit for new files in this directory.
 
 Inspect the latest `Verify PR test evidence` summary and the matching
 `pr-test-report-<attempt>` artifact. Check the run, attempt, head and

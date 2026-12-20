@@ -35,24 +35,11 @@ GLOBAL_ALL_FILES = {
     "Makefile",
     ".github/workflows/pr-checks.yml",
     ".github/workflows/go-race-audit.yml",
-    "tools/ci/pr_audit.py",
-    "tools/ci/pr_audit_e2e.py",
-    "tools/ci/pr_validation.py",
-    "tools/ci/pr_changes.py",
-    "tools/ci/pr_comparison.py",
-    "tools/ci/pr_changes_test.py",
-    "tools/ci/pr_checks_e2e.py",
-    "tools/ci/pr_evidence.py",
-    "tools/ci/pr_evidence_e2e.py",
-    "tools/ci/pr_inventory.py",
-    "tools/ci/pr_owners.py",
-    "tools/ci/pr_owners.json",
-    "tools/ci/pr_selection_e2e.py",
-    "tools/ci/pr_impact.py",
-    "tools/ci/pr_impact_e2e.py",
-    "tools/ci/testinventory/main.go",
-    "tools/ci/testinventory/inputs.go",
 }
+
+# Every source of the inventory tool and the PR planner can change selection.
+SELECTOR_PREFIXES = ("tools/ci/pr_", "tools/ci/testinventory/")
+
 
 DESKTOP_E2E_WORKFLOW_FILES = {
     ".github/workflows/desktop-e2e-nightly.yml",
@@ -230,7 +217,7 @@ def consumers(paths: list[str], root_go: set[str]) -> dict[str, str]:
         if not path or is_ignored_doc(path):
             continue
         jobs = set()
-        if path in GLOBAL_ALL_FILES:
+        if path in GLOBAL_ALL_FILES or path.startswith(SELECTOR_PREFIXES):
             jobs.update(ALL_TRUE)
             jobs.add("full_designspec")
         elif path in LINT_ONLY_FILES:
@@ -596,7 +583,7 @@ def plan_checks(args: argparse.Namespace, diff: Diff, runtime=()) -> dict:
         desktop = direct and diff.desktop_only and any(p.startswith("app/desktop/") for p in paths)
         race = "desktop" if desktop else "root"
     compare = direct and not diff.fallback and race == "root" and any(
-        p in GLOBAL_ALL_FILES and p.startswith("tools/ci/") for p in paths
+        p.startswith(SELECTOR_PREFIXES) for p in paths
     )
     component = race == "desktop" and all(
         re.fullmatch(r"app/desktop/internal/desktopkit/[\w-]+\.go", p)

@@ -114,6 +114,11 @@ def exercise(repo):
     if not (paired["expected"]["compare"].keys() < paired["expected"]["core"].keys()
             and paired["jobs"]["compare"]["scope"] == "run"):
         raise AssertionError("missing paired run")
+    evaluate("new-inventory-source", "tools/ci/testinventory/new_rule.go",
+             replacement="package main\n", level="L3")
+    extended = json.loads(plan.read_text())
+    if not {"audit", "compare"} <= extended["expected"].keys():
+        raise AssertionError("a new selector source bypassed the paired audit")
     evaluate("schema", schema, ["plugin/settings"], level="L0")
     approval.write_text(valid.replace("success", "failure"))
     evaluate("prior-failure", schema, level="L2")

@@ -8,7 +8,7 @@ from urllib.parse import quote
 import subprocess
 import time
 
-from pr_changes import GLOBAL_ALL_FILES, git
+from pr_changes import GLOBAL_ALL_FILES, SELECTOR_PREFIXES, git
 from pr_comparison import job_name
 
 MAX_AGE = timedelta(hours=36)
@@ -60,7 +60,7 @@ def status():
     if not timedelta(0) <= now - started <= MAX_AGE:
         return "full audit expired"
     git("merge-base", "--is-ancestor", validated, base)
-    policy = sorted(GLOBAL_ALL_FILES | {"tools/ci/testinventory", "tools/ci/pr_owners.json"})
+    policy = sorted(GLOBAL_ALL_FILES | {prefix + "*" for prefix in SELECTOR_PREFIXES})
     if git("diff", "--name-only", validated, base, "--", *policy):
         return "selection policy changed since full audit"
     # GitHub filters by creation date even after a retry. Read the full rerun

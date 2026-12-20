@@ -6,7 +6,7 @@ from pathlib import Path, PurePosixPath
 import subprocess
 import sys
 
-from pr_changes import GLOBAL_ALL_FILES
+from pr_changes import GLOBAL_ALL_FILES, SELECTOR_PREFIXES
 from pr_owners import audit, bind
 
 PRODUCTION = ("GoFiles", "CgoFiles", "CFiles", "CXXFiles", "MFiles", "HFiles", "FFiles",
@@ -85,7 +85,8 @@ def proposal(plan, entries, core, ui, inputs):
         level, reason = "L3", "ownership validation failed"
     elif plan["fallback"] or plan["unmatched"]:
         level, reason = "L3", plan["fallback"] or "unclassified input"
-    elif set(paths) & GLOBAL_ALL_FILES or any(p.endswith(("/go.mod", "/go.sum")) for p in paths):
+    elif set(paths) & GLOBAL_ALL_FILES or any(
+            p.startswith(SELECTOR_PREFIXES) or p.endswith(("/go.mod", "/go.sum")) for p in paths):
         level, reason = "L3", "selector, workflow or module changed"
     elif plan["event"] != "pull_request" or plan["outputs"]["preflight"] == "true":
         level, reason = "L2", "existing non-direct event policy"

@@ -454,6 +454,9 @@ func strictOptions(path string, args []string) (*pflag.FlagSet, error) {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		if !strings.HasPrefix(a, "-") {
+			if path == "plugin install" {
+				return nil, usageError("invalid option")
+			}
 			continue
 		}
 		if !strings.HasPrefix(a, "--") || a == "--" {

@@ -351,4 +351,33 @@ The reconstructed move adds one L1 case. The other 43 keep root or
 broad checks. The 46 changes without core checks still skip that job.
 Unavailable validation selects 9,144 packages across the sample.
 These are planned counts. The hosted comparisons above executed 11 pairs
-for seven changes. Only the two Quick Panel examples drop Engine.
+for seven changes. Stage 1 returns #3328 to its original Desktop boundary,
+which already excluded Engine. The Stage 3 review removes Engine from
+the two Quick Panel examples, saving 680 planned top-level test executions.
+
+### Workflow timing after activation
+
+[Run 50611566424](https://github.com/UniClipboard/UniClipboard/actions/runs/50611566424)
+used head `d0861e32b`, base `bae0a6e56` and tree
+`648c2bcbfc9cad750cc670787595671c6dd9124d` on attempt 1. Compare it
+with [run 50593968719](https://github.com/UniClipboard/UniClipboard/actions/runs/50593968719)
+on `3b7c7584d` before the three stages. Both used the regular workflow.
+Both changed the selector and therefore ran the full root list. All ten
+planned shards and their actual package, test and Desktop case outcomes
+agreed. Each recorded 1,166 passes, 141 skips and zero failures or missing
+results. The activated independent audit observed all three Engine groups
+and zero undeclared repository reads.
+
+| Measurement in seconds | Before | Activated |
+|---|---:|---:|
+| Root command | 494.48 | 641.24 |
+| Root job including setup | 550 | 690 |
+| Root queue | 19 | 8 |
+| Independent command | 640.82 | 618.22 |
+| Entire PR checks workflow | 1,001 | 952 |
+
+The last job before reporting changed from Desktop smoke to the macOS
+memory checks. The root job took 140 seconds longer even as the workflow
+finished 49 seconds earlier. Runner timing and the base revision changed.
+This pair cannot establish a general PR latency reduction. Use the
+same-tree measurements above for individual package-selection changes.

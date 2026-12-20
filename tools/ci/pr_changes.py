@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import html
 import json
 import os
@@ -423,7 +423,7 @@ def revision(ref: str) -> str:
     return git("rev-parse", "--verify", "--end-of-options", ref).decode("ascii").strip()
 
 
-def read_diff(base: str, head: str, structural=None) -> dict[str, bool]:
+def read_diff(base: str, head: str, structural=None, stats=None) -> dict[str, bool]:
     """A true value proves an in-place architecture text edit in this comparison."""
     raw = git("diff", "--raw", "--numstat", "-z", "--no-abbrev", "--no-renames",
               "--no-ext-diff", "--no-textconv", "--ignore-submodules=none", base, head, "--")
@@ -437,6 +437,8 @@ def read_diff(base: str, head: str, structural=None) -> dict[str, bool]:
         if status not in (b"M", b"A", b"D", b"T") or not fields[i + 1]:
             raise ValueError("unexpected raw Git entry")
         path = os.fsdecode(fields[i + 1])
+        if stats is not None:
+            stats[path] = {"status": status.decode("ascii")}
         if structural is not None and (status in (b"D", b"T") or mode not in (b"100644", b"100755")):
             structural.add(path)
         changes[path] = (
@@ -450,6 +452,9 @@ def read_diff(base: str, head: str, structural=None) -> dict[str, bool]:
         added, removed, name = stat.split(b"\t", 2)
         if os.fsdecode(name) != path:
             raise ValueError("inconsistent Git statistics")
+        if stats is not None:
+            stats[path].update(added=int(added) if added.isdigit() else None,
+                               removed=int(removed) if removed.isdigit() else None)
         changes[path] &= added.isdigit() and removed.isdigit()
     if structural is not None and any(p.endswith(".go") for p in changes):
         tags = git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-only", "-z",
@@ -472,6 +477,7 @@ class Diff:
     fallback: str = ""
     desktop_only: bool = False
     structural: tuple[str, ...] = ()
+    stats: dict = field(default_factory=dict)
 
 
 def read_event(args: argparse.Namespace) -> Diff:
@@ -497,8 +503,9 @@ def read_event(args: argparse.Namespace) -> Diff:
         diff.merge_base = bases[0]
         # Both path sets are mandatory. An unreadable set could hide an isolated scenario.
         structural = set()
-        original = read_diff(diff.merge_base, diff.head, structural)
-        preview = read_diff(diff.base, candidate, structural)
+        diff.stats = {"original": {}, "preview": {}}
+        original = read_diff(diff.merge_base, diff.head, structural, diff.stats["original"])
+        preview = read_diff(diff.base, candidate, structural, diff.stats["preview"])
         diff.structural = tuple(sorted(structural))
         diff.paths = sorted(original.keys() | preview.keys())
         diff.original, diff.preview = len(original), len(preview)
@@ -520,7 +527,7 @@ def read_event(args: argparse.Namespace) -> Diff:
             diff.base = revision(args.base + "^{commit}")
             if args.merge_group:
                 git("merge-base", "--is-ancestor", diff.base, candidate)
-            diff.paths = sorted(read_diff(diff.base, candidate))
+            diff.paths = sorted(read_diff(diff.base, candidate, stats=diff.stats.setdefault("preview", {})))
             diff.preview = len(diff.paths)
         except (subprocess.CalledProcessError, ValueError):
             if args.merge_group:
@@ -666,7 +673,7 @@ def plan_checks(args: argparse.Namespace, diff: Diff, runtime=()) -> dict:
         "run": os.getenv("GITHUB_RUN_ID", ""), "attempt": os.getenv("GITHUB_RUN_ATTEMPT", ""),
         "original_paths": diff.original, "preview_paths": diff.preview, "files": diff.files,
         "reported": args.changed_files, "fallback": diff.fallback, "unmatched": hits.get("unmatched"),
-        "jobs": jobs, "outputs": outputs, "paths": paths, "structural": diff.structural,
+        "jobs": jobs, "outputs": outputs, "paths": paths, "structural": diff.structural, "diff": diff.stats,
     }
 
 

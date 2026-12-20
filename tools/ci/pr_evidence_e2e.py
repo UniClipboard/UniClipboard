@@ -42,6 +42,8 @@ def main():
         target = root / "core.json"
         run("go", "core", target, *tests)
         good = run("report", root, output)
+        assert good["counts"]["missing"] == 0
+        assert "0 missing" in (output / "summary.md").read_text()
         # A partial rerun can only carry a receipt from the most recent completed dependency.
         jobs = root / "job-attempts.raw"
         env.update(JOBS_JSON=str(jobs), GITHUB_RUN_ATTEMPT="2")
@@ -116,7 +118,11 @@ def main():
             target.write_text(json.dumps(receipt))
             if name == "missing-shard":
                 target.unlink()
-            run("report", root, output, accept=False)
+            damaged = run("report", root, output, accept=False)
+            if name == "missing-package":
+                assert damaged["missing_packages"] == 1
+            if name in ("missing-test", "missing-shard"):
+                assert damaged["counts"]["missing"] > 0
             (root / "copy.json").unlink(missing_ok=True)
             checks.append(name)
         evidence = ROOT / ".artifacts/0074" / data["candidate"]

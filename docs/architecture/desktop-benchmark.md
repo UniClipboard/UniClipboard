@@ -167,9 +167,10 @@ that do not produce a complete regression are not retried. Later selected
 checks still run after a measurement failure. Each check uploads its own
 evidence.
 
-After a successful PR checks run, the default-branch reporter updates the
-same bot comment on the open PR at the tested head. It reads checksummed
-JSON from the current run. One table shows the peak physical footprint,
+After a non-cancelled PR checks run, the default-branch reporter updates
+one bot comment only for a unique open PR at the tested head. It checks the
+test report run and attempt, the head when present and the numeric counts.
+On success it also reads memory JSON by run ID and verifies its SHA-256. One table shows the peak physical footprint,
 limit, remaining headroom and report link for Engine (`unicd`), Helper and
 GUI. Values use decimal MB. Engine uses the highest of nine windows. Helper
 and GUI use their respective idle peaks. The expandable Engine section

@@ -158,11 +158,12 @@ def test_summary(run, url):
     if plan and plan["head"] != run["head_sha"]:
         raise ValueError("Test report on a different head")
     counts = data["counts"]
-    if any(type(counts[k]) is not int or not 0 <= counts[k] <= 10_000_000 for k in ("pass", "skip", "fail")):
+    if any(type(counts[k]) is not int or not 0 <= counts[k] <= 10_000_000 for k in ("pass", "skip", "fail", "missing")):
         raise ValueError("Invalid test counts")
     return (f"{len(plan.get('paths', []))} changed paths · Top-level Go tests and Desktop cases per shard · "
             f"{counts['pass']} passed · {counts['skip']} skipped · {counts['fail']} failed · "
-            f"{len(data['errors'])} evidence issues · {len(data.get('previous_failures', []))} earlier failures "
+            f"{counts['missing']} missing · {len(data['errors'])} evidence issues · "
+            f"{len(data.get('previous_failures', []))} earlier failures "
             f"· [Report]({url}/artifacts/{int(artifact['id'])})")
 
 

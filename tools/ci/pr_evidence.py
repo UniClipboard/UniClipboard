@@ -192,6 +192,16 @@ def collect(directory, report):
     ]
 
 
+def diff_summary(plan):
+    rows = []
+    for side, paths in plan.get("diff", {}).items():
+        added = sum(r["added"] or 0 for r in paths.values())
+        removed = sum(r["removed"] or 0 for r in paths.values())
+        binary = sum(r["added"] is None for r in paths.values())
+        rows.append(f"{side} {len(paths)} paths (+{added} −{removed}, {binary} binary)")
+    return " · ".join(rows)
+
+
 def render(data):
     plan, results = data.get("plan", {}), data["results"]
     status = "INCOMPLETE / FAILED" if data["errors"] else "PASS"
@@ -199,8 +209,8 @@ def render(data):
              f"Candidate `{data['candidate'][:12]}` · Run {data['run']} · Attempt {data['attempt']}",
              f"Changed paths {len(plan.get('paths', []))} · Inventory {len(plan.get('inventory', {}))} packages"
              f" · Earlier failed receipts {len(data.get('previous_failures', []))}", "",
-             "| Shard | Planned | Passed | Skipped | Failed | Seconds | Attempt |",
-             "|---|---:|---:|---:|---:|---:|---:|"]
+             "| Shard | Planned | Passed | Skipped | Failed | Missing | Seconds | Attempt |",
+             "|---|---:|---:|---:|---:|---:|---:|---:|"]
     if "proposal" in plan:
         proposal = plan["proposal"]
         lines[3:3] = [f"Effective race scope · {proposal['level']} · {len(proposal['selected'])} packages "
@@ -221,19 +231,38 @@ def render(data):
     lines[3:3] = [f"Base `{plan.get('base','')[:12]}` · Head `{plan.get('head','')[:12]}` · "
                   f"Tree `{data['tree'][:12]}` · {len(plan.get('opaque', {}))} opaque consumers"]
     counts = Counter()
+    missing_packages = 0
+    exceptions = []
     for name, wanted in sorted(plan.get("expected", {}).items()):
         record = results.get(name, {})
         if name.startswith("smoke-"):
             n = len(wanted)
-            seen = Counter(s.lower() for s in record.get("cases", {}).values())
+            actual = {case: s.lower() for case, s in record.get("cases", {}).items()}
+            expected = set(wanted)
         else:
             n = sum(map(len, wanted.values()))
-            seen = Counter(s for tests in record.get("tests", {}).values() for s in tests.values())
+            expected = {f"{p} {t}" for p, tests in wanted.items() for t in tests}
+            actual = {f"{p} {t}": s for p, tests in record.get("tests", {}).items() for t, s in tests.items()}
+            missing_packages += len(wanted.keys() - record.get("packages", {}).keys())
+        seen = Counter(actual.values())
+        seen["missing"] = len(expected - actual.keys())
+        for test in sorted(expected | actual.keys()):
+            outcome = actual.get(test, "missing")
+            if outcome != "pass" and (name not in ("compare", "audit") or outcome != "skip"):
+                exceptions.append(f"{outcome}  {name}  {test}")
         if name not in ("compare", "audit"):
             counts.update(seen)
         lines.append(f"| {name} | {n} | {seen['pass']} | {seen['skip']} | {seen['fail']} | "
-                     f"{record.get('seconds', '—')} | {record.get('attempt', '—')} |")
-    data["counts"] = {k: counts[k] for k in ("pass", "skip", "fail")}
+                     f"{seen['missing']} | {record.get('seconds', '—')} | {record.get('attempt', '—')} |")
+    data["counts"] = {k: counts[k] for k in ("pass", "skip", "fail", "missing")}
+    data["missing_packages"] = missing_packages
+    lines[2:2] = [f"**{counts['pass']} passed · {counts['skip']} skipped · {counts['fail']} failed · "
+                  f"{counts['missing']} missing** · {missing_packages} missing package results across all shards",
+                  diff_summary(plan), ""]
+    if exceptions:
+        lines += ["", "<details><summary>Failed, missing and skipped tests</summary>", "<pre>"]
+        lines.extend(html.escape(row[:300]) for row in sorted(exceptions)[:300])
+        lines += ["</pre>", "</details>"]
     for name in ("core", "compare"):
         durations = results.get(name, {}).get("durations", {})
         if durations:
@@ -247,7 +276,15 @@ def render(data):
                              for name, job in plan.get("jobs", {}).items()]
     lines.extend(html.escape(str(item)[:350]) for item in rows[:80])
     lines += ["</pre>", "", "<details><summary>Changed paths</summary>", "<pre>"]
-    lines += [html.escape(json.dumps(p)[1:-1][:320]) for p in plan.get("paths", [])[:100]]
+    for path in plan.get("paths", [])[:100]:
+        change = plan.get("diff", {}).get("preview", {}).get(path)
+        label = "original only"
+        if change:
+            size = f"+{change['added']} -{change['removed']}" if change["added"] is not None else "binary"
+            label = f"{change['status']} {size}"
+        lines.append(f"{label:>18}  " + html.escape(json.dumps(path)[1:-1][:320]))
+    if len(plan.get("paths", [])) > 100:
+        lines.append("See report.json for all changed paths.")
     lines += ["</pre>", "</details>", ""]
     for key in ("proposal", "comparison"):
         scope = plan.get(key, {})

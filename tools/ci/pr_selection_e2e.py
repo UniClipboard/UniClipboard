@@ -90,6 +90,10 @@ def exercise(repo):
         if data["ownership_errors"]:
             raise AssertionError((name, data["ownership_errors"]))
         proposed = data["proposal"]
+        if name == "new-test" and any(
+                data["diff"][side][path] != {"status": "A", "added": 3, "removed": 0}
+                for side in ("original", "preview")):
+            raise AssertionError("new test absent from the reported diff")
         if name == "new-test" and "TestAdded" not in sum(data["expected"]["core"].values(), []):
             raise AssertionError("new test absent from execution plan")
         if level and proposed["level"] != level:

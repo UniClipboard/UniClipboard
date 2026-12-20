@@ -10,6 +10,7 @@ import (
 	"github.com/ebitengine/purego"
 	"github.com/egoist/mygo"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/appicons"
 	"github.com/uniclipboard/unic/app/desktop/internal/display"
 )
 
@@ -202,10 +203,18 @@ func LinuxWindowHasRGBA(win *mygo.Window) bool {
 	return display != 0 && gdkDisplayIsRGBA(display)
 }
 
-// SetWaylandAppID matches the main window to the installed desktop entry.
+func configureLinuxMainWindow(win *mygo.Window) {
+	switch display.LinuxRuntime() {
+	case display.X11:
+		_ = win.SetIcon(appicons.PNG)
+	case display.Wayland:
+		setWaylandAppID(win)
+	}
+}
+
 // mygo may already have realized the hidden window to draw its first frame.
-func SetWaylandAppID(win *mygo.Window) {
-	if detectLinuxDisplayRuntime() != display.Wayland || gdkWaylandSetAppID == nil {
+func setWaylandAppID(win *mygo.Window) {
+	if !loadGTK() || gdkWaylandSetAppID == nil {
 		return
 	}
 	handle := win.NativeHandle()
@@ -214,7 +223,7 @@ func SetWaylandAppID(win *mygo.Window) {
 	}
 	gtkWidgetRealize(handle)
 	if surface := gtkNativeGetSurface(handle); surface != 0 {
-		gdkWaylandSetAppID(surface, cs("app.uniclipboard.Unic"))
+		gdkWaylandSetAppID(surface, cs(display.LinuxDesktopID))
 	}
 }
 

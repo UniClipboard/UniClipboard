@@ -8,11 +8,10 @@ import (
 func TestResolvePortalDesktopAppID(t *testing.T) {
 	t.Parallel()
 
-	if strings.HasSuffix(linuxDesktopAppID, ".desktop") {
-		t.Fatalf("linuxDesktopAppID %q must not end in .desktop (breaks KDE kglobalacceld)", linuxDesktopAppID)
-	}
-
 	gotDefault := resolvePortalDesktopAppID(func(string) string { return "" })
+	if strings.HasSuffix(gotDefault, ".desktop") {
+		t.Fatalf("linuxDesktopAppID %q must not end in .desktop (breaks KDE kglobalacceld)", gotDefault)
+	}
 	if gotDefault != "app.uniclipboard.Unic" {
 		t.Fatalf("default app ID = %q, want %q", gotDefault, "app.uniclipboard.Unic")
 	}

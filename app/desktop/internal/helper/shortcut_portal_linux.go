@@ -11,10 +11,8 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/display"
 )
 
-const linuxDesktopAppID = "app.uniclipboard.Unic"
-
 func resolvePortalDesktopAppID(getenv func(string) string) string {
-	id := linuxDesktopAppID
+	id := display.LinuxDesktopID
 	for _, variable := range []string{"GIO_LAUNCHED_DESKTOP_FILE", "BAMF_DESKTOP_FILE_HINT"} {
 		if name, ok := strings.CutSuffix(filepath.Base(getenv(variable)), ".desktop"); ok && name != "" {
 			id = name

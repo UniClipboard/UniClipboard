@@ -119,10 +119,13 @@ See the [Desktop memory check](desktop-benchmark.md#macos-desktop-idle-memory-ga
 The upgrade to mygo 1.0 changes the Linux backend to GTK 4.14 or later.
 Window chrome and the Wayland dismissal backdrop use GTK4. X11 and Wayland
 require separate native acceptance.
-On Wayland, the main GTK window sets its application ID to
-`app.uniclipboard.Unic` when GTK creates the surface, before the first map.
-This lets Plasma match the taskbar icon to the installed desktop entry while
-preserving the process name and X11 window class.
+`windowchrome.NewMainWindow` owns taskbar identity for both frame styles.
+Windows uses the Windows icon. On Linux, the active GDK display selects the
+backend. X11 (including XWayland) receives the PNG icon and keeps its window
+class. Wayland sets the shared desktop entry ID `app.uniclipboard.Unic` on the
+GTK surface before the first map so Plasma can resolve the installed icon.
+An unknown backend skips native identity setup. Other windows keep their
+existing frame and identity policies.
 
 Fresh profiles show first-install setup and optional v1 migration before normal runtime startup. Completed setup and established v2 profiles open history directly. There is no recurring unlock flow. The marker, source detection and exclusive migration lifecycle are described in the [live desktop composition](overview.md#live-desktop-composition).
 Settings > Storage > Migrate from v1 reopens the migration flow. The GUI requests a serialized tray pause. The tray closes its quick panel and unregisters its shortcut. It retires the tray-owned adapter on platforms that use one. It stops and waits for its owned service, including the in-service adapter on macOS, before permitting offline import. The pause and shared profile initialization receipt form the migration admission barrier before the GUI shows migration. The receipt preserves the selected import and lets either CLI or Desktop resume it. A marker write failure prevents migration. Cancellation or process exit preserves this pending state; reopening Desktop returns to migration with its selected source. Import completion alone does not complete setup. Explicit entry starts the normal runtime again and persists completion after service readiness. An external target owner blocks import before credential access; it is not automatically stopped by migration.

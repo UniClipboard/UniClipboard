@@ -6,8 +6,7 @@ import "github.com/egoist/mygo"
 
 func configureLinuxWindow(*mygo.Window, bool) {}
 
-// SetWaylandAppID has no effect outside Linux GTK hosts.
-func SetWaylandAppID(*mygo.Window) {}
+func configureLinuxMainWindow(*mygo.Window) {}
 
 // SyncLinuxWindowShape is a no-op outside Linux GTK hosts.
 func SyncLinuxWindowShape(*mygo.Window, bool, [4]float32) {}

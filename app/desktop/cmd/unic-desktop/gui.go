@@ -323,7 +323,7 @@ func runGUI(settings *config.Manager) error {
 		if runtime.GOOS == "darwin" {
 			mygo.App.Dock.Show()
 		}
-		g.win = windowchrome.NewWindow(opts, session.windowFrame)
+		g.win = windowchrome.NewMainWindow(opts, session.windowFrame)
 		updateWindowMainFocused(dir, g.win)
 		g.win.OnShow(func() {
 			reporter.SetAppState("foreground")
@@ -335,12 +335,6 @@ func runGUI(settings *config.Manager) error {
 				session.runtime.screen.DismissNearby()
 			}
 		})
-		switch runtime.GOOS {
-		case "windows":
-			_ = g.win.SetIcon(appicons.WindowsPNG)
-		case "linux":
-			_ = g.win.SetIcon(appicons.PNG)
-		}
 		g.win.OnClose(func(e *mygo.CloseEvent) {
 			if quitting {
 				return

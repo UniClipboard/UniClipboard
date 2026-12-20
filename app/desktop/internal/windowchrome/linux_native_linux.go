@@ -10,6 +10,7 @@ import (
 	"github.com/ebitengine/purego"
 	"github.com/egoist/mygo"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/appicons"
 	"github.com/uniclipboard/unic/app/desktop/internal/display"
 )
 
@@ -54,6 +55,7 @@ var (
 	gdkDisplayIsRGBA         func(display uintptr) bool
 	gdkToplevelGetType       func() uintptr
 	gdkToplevelGetState      func(surface uintptr) uint32
+	gdkWaylandSetAppID       func(surface uintptr, id *byte)
 	gdkSurfaceGetMapped      func(surface uintptr) bool
 	gdkSurfaceGetWidth       func(surface uintptr) int32
 	gdkSurfaceGetHeight      func(surface uintptr) int32
@@ -118,6 +120,9 @@ func loadGTK() bool {
 			{libGObj, &gSignalConnectData, "g_signal_connect_data"},
 		})
 		// GTK can be built with only one of the two display backends.
+		_ = bindGTKSymbols([]gtkSymbol{
+			{libGTK, &gdkWaylandSetAppID, "gdk_wayland_toplevel_set_application_id"},
+		})
 		_ = bindGTKSymbols([]gtkSymbol{
 			{libGTK, &gdkX11DisplayGetXDisplay, "gdk_x11_display_get_xdisplay"},
 			{libGTK, &gdkX11SurfaceGetXID, "gdk_x11_surface_get_xid"},
@@ -196,6 +201,30 @@ func LinuxWindowHasRGBA(win *mygo.Window) bool {
 	}
 	display := gdkDisplayGetDefault()
 	return display != 0 && gdkDisplayIsRGBA(display)
+}
+
+func configureLinuxMainWindow(win *mygo.Window) {
+	switch display.LinuxRuntime() {
+	case display.X11:
+		_ = win.SetIcon(appicons.PNG)
+	case display.Wayland:
+		setWaylandAppID(win)
+	}
+}
+
+// mygo may already have realized the hidden window to draw its first frame.
+func setWaylandAppID(win *mygo.Window) {
+	if !loadGTK() || gdkWaylandSetAppID == nil {
+		return
+	}
+	handle := win.NativeHandle()
+	if handle == 0 {
+		return
+	}
+	gtkWidgetRealize(handle)
+	if surface := gtkNativeGetSurface(handle); surface != 0 {
+		gdkWaylandSetAppID(surface, cs(display.LinuxDesktopID))
+	}
 }
 
 func configureLinuxWindow(win *mygo.Window, _ bool) {

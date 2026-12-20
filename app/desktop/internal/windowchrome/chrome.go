@@ -8,9 +8,22 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/appicons"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/display"
 )
+
+// NewMainWindow applies the taskbar identity before the first show, with either frame policy.
+func NewMainWindow(opts mygo.WindowOptions, systemFrame bool) *mygo.Window {
+	win := NewWindow(opts, systemFrame)
+	switch runtime.GOOS {
+	case "windows":
+		_ = win.SetIcon(appicons.WindowsPNG)
+	case "linux":
+		configureLinuxMainWindow(win)
+	}
+	return win
+}
 
 // NewWindow applies the desktop frame policy before the window is mapped.
 func NewWindow(opts mygo.WindowOptions, systemFrame bool) *mygo.Window {

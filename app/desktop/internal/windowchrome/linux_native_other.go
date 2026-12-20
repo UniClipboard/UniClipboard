@@ -6,6 +6,8 @@ import "github.com/egoist/mygo"
 
 func configureLinuxWindow(*mygo.Window, bool) {}
 
+func configureLinuxMainWindow(*mygo.Window) {}
+
 // SyncLinuxWindowShape is a no-op outside Linux GTK hosts.
 func SyncLinuxWindowShape(*mygo.Window, bool, [4]float32) {}
 

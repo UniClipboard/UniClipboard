@@ -6,6 +6,9 @@ import (
 	"strings"
 )
 
+// LinuxDesktopID is the installed desktop entry name without the .desktop suffix.
+const LinuxDesktopID = "app.uniclipboard.Unic"
+
 // Server identifies the host windowing backend.
 type Server string
 

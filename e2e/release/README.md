@@ -27,3 +27,11 @@ Failure inventory recorded before implementation:
 
 Acceptance uses the real Go packager, production CLI/service, npm pack/install and a disposable HTTP npm registry fixture. It emits a sanitized replayable source/command/assertion manifest.
 No unit tests are added. GUI, production npm/OIDC, signing and Store operations remain separate.
+
+## F-Droid submission
+
+Run `python3 -B e2e/release/fdroid_submission.py --receipt .artifacts/fdroid-submission.json`
+with the ruamel.yaml version pinned in the release checks workflow. The local
+HTTP fixture checks first submission, retry and update behavior. It rejects
+misplaced APK output, trailing spaces and missing build separators. The upstream
+`fdroid rewritemeta` job checks the complete file.

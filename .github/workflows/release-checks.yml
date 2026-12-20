@@ -137,7 +137,7 @@ jobs:
           python3 e2e/release/mobile_delivery_test.py --output "$RUNNER_TEMP/mobile-delivery-e2e"
       - name: Test F-Droid submission against a local forge
         run: |
-          python3 -m pip install --disable-pip-version-check ruamel.yaml==0.18.16
+          python3 -m pip install --disable-pip-version-check ruamel.yaml==0.18.10
           python3 -B e2e/release/fdroid_submission.py --receipt "$RUNNER_TEMP/fdroid-submission-e2e.json"
       - name: Test TestFlight notes delivery
         run: python3 e2e/release/ios_testflight_notes.py --receipt "$RUNNER_TEMP/ios-testflight-notes-e2e.json"

@@ -237,12 +237,15 @@ def render_metadata(template, upstream, version, build, source_sha):
         or len(recipe["Builds"]) != 1
     ):
         raise ValueError("invalid source-pinned F-Droid recipe")
-    if not isinstance(recipe["Builds"][0], Mapping):
+    entry = recipe["Builds"][0]
+    if not isinstance(entry, CommentedMap):
         raise ValueError("invalid source-pinned F-Droid build block")
-    entry = CommentedMap(versionName=version, versionCode=build, commit=source_sha)
-    if entry.keys() & recipe["Builds"][0].keys():
+    if entry.keys() & {"versionName", "versionCode", "commit"}:
         raise ValueError("the F-Droid template cannot set release identity fields")
-    entry.update(recipe["Builds"][0])
+    # Keep the template's trailing blank line between F-Droid build blocks.
+    entry.insert(0, "versionName", version)
+    entry.insert(1, "versionCode", build)
+    entry.insert(2, "commit", source_sha)
 
     metadata = recipe
     if upstream is not None:
@@ -269,10 +272,7 @@ def render_metadata(template, upstream, version, build, source_sha):
         if max([current_code, *(item["versionCode"] for item in known)]) >= build:
             return None
 
-    if upstream is None:
-        metadata["Builds"] = [entry]
-    else:
-        metadata["Builds"].append(entry)
+        known.append(entry)
     metadata["CurrentVersion"] = version
     metadata["CurrentVersionCode"] = build
     output = io.StringIO()

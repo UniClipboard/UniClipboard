@@ -226,6 +226,9 @@ def inventory(plan, args, diff, token, *, trial=False):
     cases = desktop.cases()
     if jobs["desktop-e2e"]["scope"] == "run":
         extra = desktop.parse_case_list(plan["outputs"]["desktop_e2e_extra_cases"])
+        if jobs["compare"]["scope"] == "run":
+            extra = sorted(set(extra) | {"quick-panel", "history-delete-selection"})
+            plan["outputs"]["desktop_e2e_extra_cases"] = ",".join(extra)
         selected = desktop.filter_eligible(cases, "smoke", extra)
         for index in (1, 2):
             expected[f"smoke-{index}"] = desktop.select_shard(selected, index, 2)

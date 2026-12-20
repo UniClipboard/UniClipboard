@@ -245,3 +245,10 @@ package lists on the current merge tree. It does not rerun an old release.
 Keep the normal selector active during measurement. Include the two
 changed isolated cases in addition to the current smoke list. Require
 `TestAuditTransportPathRecording` in the #3299 plan.
+
+[Run 50606187891](https://github.com/UniClipboard/UniClipboard/actions/runs/50606187891)
+stopped before comparison. A second source for the smoke output broke
+the declared workflow bindings. The reporter correctly rejected the
+missing plan. Produce the extra case list in the existing classifier
+and preserve its exact binding check. The docs job also required an
+updated merge preview after the F-Droid release change on main.

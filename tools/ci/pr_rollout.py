@@ -74,21 +74,14 @@ def run(file):
         plan["trials"][shard] = dict(source=source, revision=sha, paths=diff.paths, reason=new["proposal"]["reason"],
                                      extra_cases=new["outputs"]["desktop_e2e_extra_cases"])
         print(label, source, len(before), "->", len(expected[shard]), new["proposal"]["reason"])
-    # Exercise both additional cases selected by the historical inputs on this same checkout.
-    sys.path.insert(0, str(Path.cwd()))
-    from app.desktop.e2e import run as desktop
-    extra = set(desktop.parse_case_list(plan["outputs"]["desktop_e2e_extra_cases"]))
-    for case in plan["trials"].values():
-        extra.update(desktop.parse_case_list(case["extra_cases"]))
+    extra = {case["extra_cases"] for case in plan["trials"].values() if case["extra_cases"]}
     if not any(p.endswith("/engine/internal/delivery") and "TestAuditTransportPathRecording" in names
                for p, names in expected["trial-3299"].items()):
         raise ValueError("lost delivery consumer")
     if not {"quick-panel", "history-delete-selection"} <= extra:
         raise ValueError("lost changed Desktop cases")
-    selected = desktop.filter_eligible(desktop.cases(), "smoke", sorted(extra))
-    for index in (1, 2):
-        expected[f"smoke-{index}"] = desktop.select_shard(selected, index, 2)
-    plan["outputs"]["desktop_e2e_extra_cases"] = ",".join(sorted(extra))
+    if not extra <= set(expected["smoke-1"] + expected["smoke-2"]):
+        raise ValueError("missing actual smoke dispatch")
     file.write_text(json.dumps(plan, indent=2))
 
 

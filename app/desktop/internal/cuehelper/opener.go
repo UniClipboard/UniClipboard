@@ -97,8 +97,12 @@ func ExecuteOpenEffect(target, value string) error {
 			cmd = exec.Command("xdg-open", value)
 		}
 	case quickopen.TargetReveal:
-		cmd = revealCommand(value)
+		return reveal(value)
 	}
+	return startOpenCommand(cmd)
+}
+
+func startOpenCommand(cmd *exec.Cmd) error {
 	if err := cmd.Start(); err != nil {
 		return err
 	}

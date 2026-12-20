@@ -165,11 +165,11 @@ requests cannot select this operation.
 
 ## Delegate execution
 
-After acquiring the lease, delegate the selected issue to an independent Lody child session. The intake session handles coordination only. A worker or role with an assigned issue must not scan or claim again.
+DevLoop selects the executor through its dispatch configuration. After the App confirms the lease owner, generation and revision, the intake session coordinates a single dispatch. If DevLoop has already assigned the issue to your session, work in that session. Do not scan, claim or dispatch the issue again.
 
-- For a new worker, use `lody_session_create` with `modelId: "gpt-6.3-astra"` and `reasoningEffort: "medium"`. Use a separate worktree and branch. Keep the child linked to the parent for its final receipt. Do not use a shared-directory Tab or a standalone session for this worker.
-- Send a self-contained brief with the issue, confirmed revision, generation, owner, reproduction, allowed paths, acceptance command, constraints and any checkpoint, PR or evidence links. Omit the parent transcript. Verify the source and lease before editing. Read [LESSONS.md](../../LESSONS.md) and the applicable architecture, contracts and platform instructions.
-- Request only a final receipt. End the dispatch turn and resume on completion. Do not poll Lody or GitHub. A dispatch acknowledgement cannot establish completion. Report a blocked dispatch without starting a duplicate worker.
+- Use a separate worktree and branch for each new worker. Keep the execution session associated with the issue for recovery and reporting.
+- Send a self-contained brief with the issue, confirmed revision, generation, owner, reproduction, allowed paths, acceptance command, constraints and any checkpoint, PR or evidence links. Omit the intake transcript. Verify the source and lease before editing. Read [LESSONS.md](../../LESSONS.md) and the applicable architecture, contracts and platform instructions.
+- Request only a final receipt. End the dispatch turn and resume on completion. Do not poll the executor or GitHub from the intake session. A dispatch acknowledgement cannot establish completion. Report a blocked dispatch without starting a duplicate worker.
 - Reuse the original execution session, worktree and PR for recovery and repairs when available. Use the confirmed checkpoint if the session is unavailable. Preserve the first failure and identify any unverified work.
 
 ## Choose the execution level
@@ -186,7 +186,7 @@ UI changes matching `pr_guards` (`ui-visual-review` in `.github/devloop.yml`) co
 
 Use the standard DevLoop process for dependencies, shared ownership, multiple outcomes, releases, independent approval or expanded scope. Reassess scope before continuing beyond the advisory budget. Keep unrelated defects out of the change.
 
-For role delegation, read Lody help and resolve role IDs with `lody_catalog(action="agent_roles")`. Use `lody_session_create` with `agentRoleId`. Roles that need the worker's uncommitted changes may share its worktree with `useCurrentSessionAsParent: true` and no `workContext`. Include the complete preceding handoff and relevant decisions. Resume the same role with `lody_session_chat` for rework.
+Use the executor selected by DevLoop for each assigned role. Include the complete preceding handoff and relevant decisions. Resume the same role for rework. If the configured executor cannot meet a required gate or identity restriction, report the blocker and stop.
 
 ### Performance checks at every level
 
@@ -198,12 +198,12 @@ Apply the [unic-bench skill](../../.agents/skills/unic-bench/SKILL.md) within th
 
 ## CI and delivery gates
 
-Before editing, configure `lody_automation` in the execution session. Set `autoDeliver.fixCi: true` and `autoDeliver.merge: false`. Confirm both with `settings`. Link the PR to that session with `lody_session_manage` using `pr_link` if needed. Report any configuration or linking failure. Resume that session for CI failures and actionable review feedback.
+Keep automatic merging disabled in the executor. Where supported, enable automatic CI repair before editing and link the PR to the execution session. Verify these settings and report any configuration or linking failure. Route CI failures and actionable review feedback to the original execution session even when automation is unavailable.
 
 1. **Gate 1 — Plan and approval.** The read-only Planner records invariants, failure modes, implementation steps, acceptance criteria and a verification matrix. Stop for unsafe reproduction, material design disagreements or `NEED_USER_DECISION`. Present reproduction evidence, affected clauses and the proposal before any public contract change. Wait for explicit user approval.
 2. **Gate 2 — Implementation and preflight.** The Implementer follows the approved plan and reports the diff, build, applicable tests and evidence. Run affected Go packages with `-race`, run `go run ./tools/docscheck` and check the actual diff with `devloop check-escalation --base origin/main`. Use the higher of the planned and detected levels. Preserve all hooks. Return incomplete checks or unauthorized deviations to the Implementer.
 3. **Gate 3 — Verification.** Give the Verifier the failure modes, acceptance matrix and implementation report. Audit the diff and run the authorized platform E2E checks. Record reproducible evidence. Return failures and the first failure path to the Implementer. Require independent re-verification after each repair when a Verifier is assigned. Stop after two failed repair rounds or immediately on an architectural conflict. Return to the Planner or escalate to the user.
-4. **Gate 4 — Visual approval and delivery.** For any UI change (Desktop or Mobile), attach screenshots or videos directly to the PR description (`gh pr create --attach` or `gh pr edit --attach`) per the [UI visual evidence rule](../../.agents/rules/pre-pr-ui-evidence.md), and show key screenshots inline in Lody with `lody_upload` using `kind: "images"` when reporting to the user. Require explicit human Gate 4 acceptance for visual approval (`ui-visual-review` PR guard). Distinguish `PASS`, `FAIL` and `NOT_RUN`. A build cannot establish native or device acceptance. Confirm each gate separately against the candidate revision.
+4. **Gate 4 — Visual approval and delivery.** For any UI change (Desktop or Mobile), attach screenshots or videos directly to the PR description (`gh pr create --attach` or `gh pr edit --attach`) per the [UI visual evidence rule](../../.agents/rules/pre-pr-ui-evidence.md). Show key screenshots inline when supported. Otherwise link to the PR attachments. Require explicit human Gate 4 acceptance for visual approval (`ui-visual-review` PR guard). Distinguish `PASS`, `FAIL` and `NOT_RUN`. A build cannot establish native or device acceptance. Confirm each gate separately against the candidate revision.
 
 ### Reusable E2E evidence at each gate
 
@@ -225,4 +225,4 @@ risk levels, identity restrictions, App transitions and human holds.
 - Follow the [DevLoop merge policy](../architecture/overview.md). Declare the minimum level at enrollment. Use one ready PR after preflight for eligible short tasks. Reuse an existing PR. Include `Refs #NUMBER` and verification results. Avoid closing keywords. Only submit `approve` when ready for immediate delivery. DevLoop merges L0–L2 automatically (unless a `pr_guards` rule such as `ui-visual-review` requires human Gate 4 approval), merges L3 after explicit maintainer Gate 4 approval, and leaves L4 for explicit human approval and manual integration. The Daily Alpha workflow has standing approval. Never enable a separate automatic merge or use labels to request one.
 - Watch the applicable CI run by ID. Preserve first-failure logs and artifacts. Do not wait for confirmed optional CodeRabbit checks. Address actionable feedback. Respect blocking reviews and required or unknown checks. Use the repository review trailers for repair commits.
 - Before recording integration, verify the actual merge commit and refresh the required and optional job inventory. Reject missing, failed, cancelled or skipped required jobs. Record a policy and reason for each eligible optional skip, including newly observed jobs. Preserve approved entries. Never repeat a completed merge or publish automatically.
-- Batch available evidence for the same issue with `devloop receipts`. Return one final receipt to the parent with the issue, confirmed state, source revisions, PR, verification results, evidence links, blockers and next action. Keep public issue replies brief, in the reporter's language, with an AI disclosure on the first line. Exclude internal logs and private data.
+- Batch available evidence for the same issue with `devloop receipts`. Return one final receipt with the issue, confirmed state, source revisions, PR, verification results, evidence links, blockers and next action. Keep public issue replies brief, in the reporter's language, with an AI disclosure on the first line. Exclude internal logs and private data.

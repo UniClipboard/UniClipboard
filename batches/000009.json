@@ -1,0 +1,155 @@
+{
+  "id": "7f434190cc4d80e3",
+  "source": "automatic",
+  "reviewed_at": "2026-12-20T15:06:49+00:00",
+  "prs": [
+    {
+      "pr": 3378,
+      "head": "0d0c0f60da8d0b35c8b712114c13fda28a65caef",
+      "merged": "2026-12-19T20:09:14Z",
+      "runs": [
+        {
+          "id": 50533711777,
+          "attempt": 1,
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "pr": 3379,
+      "head": "dca38ddb8bd00e7bb02b8f3b753e47c6be97da9a",
+      "merged": "2026-12-20T04:16:34Z",
+      "runs": [
+        {
+          "id": 50560907544,
+          "attempt": 1,
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "pr": 3380,
+      "head": "b55c423a6b9a8323dda84fe375b08d42aa666c79",
+      "merged": "2026-12-20T06:27:17Z",
+      "runs": [
+        {
+          "id": 50589806158,
+          "attempt": 1,
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "pr": 3374,
+      "head": "f6653139d2f79697495163fbd700d43efe6e2f53",
+      "merged": "2026-12-20T06:36:59Z",
+      "runs": [
+        {
+          "id": 50511578545,
+          "attempt": 1,
+          "result": "success"
+        },
+        {
+          "id": 50511374905,
+          "attempt": 1,
+          "result": "cancelled"
+        }
+      ]
+    },
+    {
+      "pr": 3381,
+      "head": "359259a596e6fedff1e0d827eb61e96729d495eb",
+      "merged": "2026-12-20T06:46:24Z",
+      "runs": [
+        {
+          "id": 50592862175,
+          "attempt": 1,
+          "result": "failure"
+        }
+      ]
+    },
+    {
+      "pr": 3382,
+      "head": "9222b479ff1f070e1b9cc71301f1452b62f1179f",
+      "merged": "2026-12-20T08:54:51Z",
+      "runs": [
+        {
+          "id": 50603291908,
+          "attempt": 1,
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "pr": 3384,
+      "head": "52f4aa3fd0a1ab4dbd480c682a91f2add2176c01",
+      "merged": "2026-12-20T10:14:55Z",
+      "runs": [
+        {
+          "id": 50609804341,
+          "attempt": 1,
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "pr": 3383,
+      "head": "40888866616a9026c22aa774cd07afc24b59f1d7",
+      "merged": "2026-12-20T10:40:49Z",
+      "runs": [
+        {
+          "id": 50610545470,
+          "attempt": 1,
+          "result": "success"
+        },
+        {
+          "id": 50609563156,
+          "attempt": 1,
+          "result": "cancelled"
+        },
+        {
+          "id": 50607548339,
+          "attempt": 1,
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "pr": 3385,
+      "head": "70cdae144044a5d462db9967f85c08d54eb1ac65",
+      "merged": "2026-12-20T11:14:29Z",
+      "runs": [
+        {
+          "id": 50617782080,
+          "attempt": 1,
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "pr": 3365,
+      "head": "5869094a75a2697b4ee27618a12219082d2e2c82",
+      "merged": "2026-12-20T11:55:20Z",
+      "runs": [
+        {
+          "id": 50613821749,
+          "attempt": 1,
+          "result": "success"
+        }
+      ]
+    }
+  ],
+  "findings": [
+    {
+      "attempt": 1,
+      "change": "Add a Windows CI job that builds and runs the isolated reveal-handler test on Windows; retain existing cross-platform checks and skip the registry mutation test outside its isolated process.",
+      "evidence": "The change adds Windows-only ShellExecute and registry-based reveal handling plus TestWindowsFolderHandler, but the observed Go race tests ran on the standard Ubuntu job and cannot execute that Windows-specific test. Thus the changed path has no demonstrated native Windows coverage.",
+      "job": "Go race tests",
+      "kind": "repair",
+      "pr": 3374,
+      "run": 50511578545,
+      "verify": "On a Windows runner, confirm the reveal package compiles and TestWindowsFolderHandler executes successfully against its isolated registry root without changing the user's folder association."
+    }
+  ],
+  "issue": "https://github.com/UniClipboard/UniClipboard/issues/3402"
+}

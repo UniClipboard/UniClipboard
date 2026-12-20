@@ -549,7 +549,7 @@ func historyListFlags(fs *flag.FlagSet) (*string, *string, *string, *int, *bool)
 	origins := fs.String("origin", "", "origins, comma separated")
 	tag := fs.String("tag", "", "only entries with this tag")
 	limit := fs.Int("limit", 20, "how many entries")
-	fs.IntVar(limit, "n", 20, "how many entries")
+	fs.IntVarP(limit, "n", "n", 20, "how many entries")
 	asJSON := fs.Bool("json", globalJSON, "print JSON")
 	return kinds, origins, tag, limit, asJSON
 }
@@ -561,7 +561,7 @@ func historyShowFlags(fs *flag.FlagSet) (*int, *bool) {
 }
 
 func historyDeleteFlags(fs *flag.FlagSet) *bool {
-	yes := fs.Bool("y", false, "do not ask")
+	yes := fs.BoolP("y", "y", false, "do not ask")
 	fs.BoolVar(yes, "yes", false, "do not ask")
 	return yes
 }

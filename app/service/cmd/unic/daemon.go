@@ -637,9 +637,9 @@ func daemonStartFlags(fs *flag.FlagSet, asJSONDefault bool) (*bool, *bool) {
 }
 
 func daemonLogsFlags(fs *flag.FlagSet) (*int, *bool) {
-	lines := fs.Int("n", 50, "number of lines")
+	lines := fs.IntP("n", "n", 50, "number of lines")
 	fs.IntVar(lines, "lines", 50, "number of lines")
-	follow := fs.Bool("f", false, "follow log output")
+	follow := fs.BoolP("f", "f", false, "follow log output")
 	fs.BoolVar(follow, "follow", false, "follow log output")
 	return lines, follow
 }

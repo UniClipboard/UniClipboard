@@ -496,7 +496,7 @@ type sendOptions struct {
 func sendFlags(fs *flag.FlagSet) sendOptions {
 	request := fs.String("request-id", "", "idempotency key")
 	var files bool
-	fs.BoolVar(&files, "f", false, "submit files")
+	fs.BoolVarP(&files, "f", "f", false, "submit files")
 	fs.BoolVar(&files, "file", false, "submit files")
 	forceText := fs.Bool("text", false, "force positional input to be sent as text")
 	png := fs.String("png", "", "submit a PNG representation")

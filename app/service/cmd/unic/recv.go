@@ -605,10 +605,10 @@ func recvFlags(fs *flag.FlagSet) (*bool, *string, *bool) {
 	asJSON := fs.Bool("json", globalJSON, "output JSON")
 	var outTarget string
 	fs.StringVar(&outTarget, "out", "", "save received files/images to DIR or stream to stdout (-)")
-	fs.StringVar(&outTarget, "o", "", "save received files/images to DIR or stream to stdout (-)")
+	fs.StringVarP(&outTarget, "o", "o", "", "save received files/images to DIR or stream to stdout (-)")
 	var copyResult bool
 	fs.BoolVar(&copyResult, "copy", false, "copy the result to the terminal clipboard via OSC 52")
-	fs.BoolVar(&copyResult, "c", false, "copy the result to the terminal clipboard via OSC 52")
+	fs.BoolVarP(&copyResult, "c", "c", false, "copy the result to the terminal clipboard via OSC 52")
 	return asJSON, &outTarget, &copyResult
 }
 
@@ -625,15 +625,15 @@ type recvWaitOptions struct {
 func recvWaitFlags(fs *flag.FlagSet) recvWaitOptions {
 	var waitFlag bool
 	fs.BoolVar(&waitFlag, "wait", true, "wait for next incoming synced item")
-	fs.BoolVar(&waitFlag, "w", true, "wait for next incoming synced item")
+	fs.BoolVarP(&waitFlag, "w", "w", true, "wait for next incoming synced item")
 	kindRaw := fs.String("type", "", "filter by content type: text, image, or file")
 	fromRef := fs.String("from", "", "filter by source paired device ID or name")
 	var outTarget string
 	fs.StringVar(&outTarget, "out", "", "output directory for files/images, or '-' for stdout (defaults to current directory)")
-	fs.StringVar(&outTarget, "o", "", "output directory for files/images, or '-' for stdout (defaults to current directory)")
+	fs.StringVarP(&outTarget, "o", "o", "", "output directory for files/images, or '-' for stdout (defaults to current directory)")
 	var copyResult bool
 	fs.BoolVar(&copyResult, "copy", false, "copy the result to the terminal clipboard via OSC 52")
-	fs.BoolVar(&copyResult, "c", false, "copy the result to the terminal clipboard via OSC 52")
+	fs.BoolVarP(&copyResult, "c", "c", false, "copy the result to the terminal clipboard via OSC 52")
 	timeoutRaw := fs.String("timeout", "", "maximum time to wait (e.g. 30s, 2m)")
 	asJSON := fs.Bool("json", globalJSON, "output JSON")
 	return recvWaitOptions{&waitFlag, kindRaw, fromRef, &outTarget, &copyResult, timeoutRaw, asJSON}

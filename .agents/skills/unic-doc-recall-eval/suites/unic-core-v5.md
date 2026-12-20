@@ -1,7 +1,7 @@
 # Suite: unic-core-v5
 
 - **Version**: `v5` (updated 2026-12-20)
-- **Verified**: `7d236d1a0`
+- **Verified**: `bc2ad4f`
 - **Model**: `flash_lite` (`TypeName: "research"`, isolated clean context per question)
 - **Coverage**: 15 questions × 4 objective boolean assertions = **60 assertions**
 - **Targets**: Long contracts/architecture pages (`observability-contract.md`, `desktop-runtime.md`, `local-service-contract.md` + sub-contracts), generated E2E indexes (`e2e/cli/CASES.md`, `app/desktop/e2e/CASES.md`), and global guardrails (`AGENTS.md`, `LESSONS.md`). Retired the marketplace lifecycle question from v4 to cover PR test ownership.

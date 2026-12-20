@@ -33,7 +33,7 @@ type managementRun struct {
 	text, qr   string
 	deadline   time.Time
 	timer      *time.Timer
-	busy       bool
+	pending    chan struct{}
 }
 
 func managementError(code api.Code) error {
@@ -80,6 +80,9 @@ func (e *Engine) managePlugin(ctx context.Context, in api.ManagementCommand) (ap
 	m := &e.management
 	m.Lock()
 	defer m.Unlock()
+	if _, current, _ := e.managementHandler(in.Instance); current != generation {
+		return empty, managementError(api.CodeConflict)
+	}
 	subject, loadErr := m.subject(e.dataDir, in.Instance, generation)
 	if loadErr != nil {
 		return empty, loadErr
@@ -112,8 +115,26 @@ func (e *Engine) managePlugin(ctx context.Context, in api.ManagementCommand) (ap
 	if err != nil || cached {
 		return cachedManagement(run, err)
 	}
-	if in.Method == "read" && (run.snapshot.Kind == "display" || run.busy) {
+	if in.Method == "read" && (run.snapshot.Kind == "display" || run.pending != nil) {
 		return run.snapshot, nil
+	}
+	if in.Method == "cancel" && run.pending != nil {
+		done := run.pending
+		m.Unlock()
+		select {
+		case <-done:
+		case <-ctx.Done():
+			m.Lock()
+			return empty, managementError(api.CodeUnavailable)
+		}
+		m.Lock()
+		if _, current, _ := e.managementHandler(in.Instance); current != generation || m.subjects[in.Instance] != subject {
+			return empty, managementError(api.CodeConflict)
+		}
+		run, cached, err = m.admit(subject, in, ops)
+		if err != nil || cached {
+			return cachedManagement(run, err)
+		}
 	}
 	if in.Method == "reveal" {
 		return run.reveal(in.Revision)
@@ -163,6 +184,9 @@ func (m *managementState) admit(s *managementSubject, in api.ManagementCommand, 
 	}
 	for _, r := range s.runs {
 		if req, ok := r.requests[in.Request]; ok {
+			if time.Now().After(r.deadline) {
+				return nil, false, managementError(api.CodeResourceExpired)
+			}
 			if req != in.ManagementRequest || r.owner != owner {
 				return nil, false, managementError(api.CodeConflict)
 			}
@@ -192,7 +216,7 @@ func (m *managementState) start(s *managementSubject, owner [32]byte) (*manageme
 	active := 0
 	for _, subject := range m.subjects {
 		for id, r := range subject.runs {
-			if r.snapshot.Status == "running" {
+			if r.snapshot.Status == "running" || r.pending != nil {
 				if subject == s {
 					return nil, false, managementError(api.CodeConflict)
 				}
@@ -228,14 +252,14 @@ func (m *managementState) start(s *managementSubject, owner [32]byte) (*manageme
 
 func (e *Engine) advanceManagement(ctx context.Context, in api.ManagementCommand, handler plugin.Manager, generation any, r *managementRun) (api.ManagementSnapshot, error) {
 	var empty api.ManagementSnapshot
-	if r.busy || len(r.requests) >= 256 && in.Method == "submit" {
+	if r.pending != nil || len(r.requests) >= 256 && in.Method == "submit" {
 		return empty, managementError(api.CodeConflict)
 	}
 	if in.Method != "read" {
 		r.requests[in.Request] = in.ManagementRequest
 	}
-	r.busy = true
-	defer func() { r.busy = false }()
+	r.pending = make(chan struct{})
+	defer func() { close(r.pending); r.pending = nil }()
 	req := plugin.ManagementRequest{Method: in.Method, Run: r.snapshot.Run, Request: in.Request, Revision: r.snapshot.Revision}
 	if in.Method == "start" {
 		req.Operation = in.Operation
@@ -257,7 +281,7 @@ func (e *Engine) advanceManagement(ctx context.Context, in api.ManagementCommand
 		return r.snapshot, nil
 	}
 	r.update(&e.management, result)
-	if r.snapshot.Status != "running" {
+	if r.snapshot.Status != "running" || in.Method != "read" || result.Kind == "display" {
 		if err := e.management.subjects[in.Instance].save(); err != nil {
 			return empty, err
 		}

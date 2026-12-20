@@ -8,7 +8,7 @@ import { basename, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { pathToFileURL } from "node:url";
 import { userFrame } from "@e2e-dev/core/lib/internal/source";
-import { androidExitRecord, checkDevice, failureDeviceStatus, shell } from "./device.mjs";
+import { androidExitRecord, checkDevice, failureDeviceStatus, shell, waitForEmulator } from "./device.mjs";
 import { clipboardFailureCode } from "../../app/expo/e2e/flows/ios-clipboard-fixture.mjs";
 import { repo, sourceIdentity } from "./source.mjs";
 
@@ -242,7 +242,11 @@ async function runFlow() {
     failure = "DEVICE_CHECK_FAILED";
     if (device) receipt.deviceSha256 = createHash("sha256").update(device).digest("hex");
     checkDevice(platform, device, name.startsWith("app/expo/e2e/perf/flows/"));
-    if (platform === "android") previousExit = androidExitRecord(device);
+    if (platform === "android" && /^emulator-\d+$/.test(device)) {
+      receipt.emulatorHealth = await waitForEmulator(device);
+      if (receipt.emulatorHealth.state !== "ready") throw new Error("Android emulator health check failed");
+      previousExit = androidExitRecord(device);
+    }
 
     // The CLI only accepts output paths inside the project.
     failure = "OUTPUT_SETUP_FAILED";

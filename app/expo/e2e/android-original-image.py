@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Exercise native Android clipboard URI capture on a disposable emulator.
 
-Run live-setup.mjs first. This harness requires root access only to inspect the
-test app's private Engine history bytes; it never changes that storage.
+Run live-setup.mjs first. This harness requires root access to read the fixture's
+write receipt and the app's Engine history bytes. It never edits that storage.
 """
 
 import argparse
 import json
 import pathlib
+import secrets
 import subprocess
 import sys
 import time
@@ -20,12 +21,22 @@ from android_image import CASES, HISTORY, adb, newest
 
 
 def put_image(device, filename, mimes):
+    token = secrets.token_hex(16)
+    started = time.monotonic()
     adb(device, "shell", "am", "start", "-n",
         "app.uniclipboard.e2e.clipboard/.ClipboardFixture",
         "--es", "clipboardImage", filename,
-        "--es", "clipboardMimes", ",".join(mimes))
-    time.sleep(0.5)
-    adb(device, "shell", "am", "start", "-n", "app.uniclipboard.shell/.MainActivity")
+        "--es", "clipboardMimes", ",".join(mimes), "--es", "writeReceipt", token)
+    # A matching readback proves this request reached the focused fixture.
+    # A stale receipt must also fail the negative MIME case.
+    path = "/data/user/0/app.uniclipboard.e2e.clipboard/files/image-write"
+    while time.monotonic() - started < 12:
+        if adb(device, "shell", f"su 0 sh -c 'if [ -f {path} ]; then cat {path}; fi'", timeout=3) == token.encode():
+            confirmed_ms = round((time.monotonic() - started) * 1000)
+            adb(device, "shell", "am", "start", "-n", "app.uniclipboard.shell/.MainActivity")
+            return confirmed_ms
+        time.sleep(0.1)
+    return None
 
 
 def capture(device, name, *, mimes=None, expected_error=False):
@@ -33,7 +44,10 @@ def capture(device, name, *, mimes=None, expected_error=False):
     source_data = source.read_bytes()
     before = newest(device)
     before_seq = before["seq"] if before else 0
-    put_image(device, filename, mimes or [mime])
+    write_ms = put_image(device, filename, mimes or [mime])
+    if write_ms is None:
+        return dict(source=name, status="FAIL", before_seq=before_seq,
+                    error="fixture clipboard readback not confirmed")
     deadline = time.monotonic() + 12
     while time.monotonic() < deadline:
         current = newest(device)
@@ -42,7 +56,7 @@ def capture(device, name, *, mimes=None, expected_error=False):
         time.sleep(0.4)
     else:
         current = newest(device)
-    result = dict(source=name, advertised_mimes=mimes or [mime],
+    result = dict(source=name, write_confirmed_ms=write_ms, advertised_mimes=mimes or [mime],
                   source_size=len(source_data), source_sha256=sha(source_data),
                   before_seq=before_seq, after_seq=current["seq"] if current else 0)
     if expected_error:
@@ -84,8 +98,9 @@ def main():
     args.out.mkdir(parents=True, exist_ok=True)
     if (args.out / "receipt.json").exists():
         parser.error("select a fresh output directory")
-    verify_virtual_device("android", args.device)
+    health = verify_virtual_device("android", args.device, require_ready=True)
     receipt = {
+        "emulator_health": health,
         "source_commit": subprocess.check_output(["git", "rev-parse", "HEAD"],
                                                  cwd=ROOT, text=True).strip(),
         "device_sha256": sha(args.device.encode()),

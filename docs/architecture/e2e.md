@@ -129,7 +129,12 @@ Mobile Flow receipts bind the selected device, platform, Flow file digest,
 driver lockfile and Git revision. The iOS and Android image harnesses use the same virtual-device
 check before the first fixture operation. The [Android image driver](../../app/expo/e2e/android_image.py)
 owns the shared format list, ADB operations and independent SQLite read.
-The iOS harness verifies fixture readback before checking Engine storage.
+The Expo suite checks the Android package manager and focused window before
+installation. Each Android emulator Flow and foreground image run repeats the
+check. An unhealthy emulator blocks execution. Cleanup still verifies device identity.
+Both foreground image harnesses verify fixture readback before checking Engine storage.
+Android requires a fresh receipt for the requested URI and ordered MIME types,
+including when the expected result is no new history item.
 Run image intake only on disposable devices. These controllers leave
 clipboard and history state on the device. The shared runner checks
 removal of its own local scratch directory.

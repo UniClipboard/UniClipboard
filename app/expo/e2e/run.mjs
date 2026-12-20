@@ -1,4 +1,4 @@
-import { androidExitRecord, androidFixtureAccess, driverSession, failureDeviceStatus, shell } from "../../../e2e/mobile/device.mjs";
+import { androidExitRecord, androidFixtureAccess, driverSession, failureDeviceStatus, shell, waitForEmulator } from "../../../e2e/mobile/device.mjs";
 import { readBuildSource, sourceIdentity } from "../../../e2e/mobile/source.mjs";
 import { execFile, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -215,6 +215,8 @@ try {
       "adb", ["-s", options.device, "shell", "getprop", "sys.boot_completed"], "boot-check",
     ) !== "1") throw new SuiteError("Select an already booted Android emulator");
     receipt.deviceSha256 = hash(options.device);
+    receipt.emulatorHealth = await waitForEmulator(options.device);
+    if (receipt.emulatorHealth.state !== "ready") throw new SuiteError("Android emulator health check failed");
     previousExit = androidExitRecord(options.device);
     // Suites share the same Release APK. Reuse only a byte-identical, single APK.
     const adb = ["-s", options.device];
@@ -294,8 +296,16 @@ try {
     return Number.parseInt(out.trim(), 10);
   }
 
+  async function clearAndroidProfile(stage) {
+    const cleared = await command("adb", ["-s", options.device, "shell", "pm", "clear", appId], stage);
+    if (cleared !== "Success") throw new SuiteError("Android Emulator could not clear the test profile");
+  }
+
   for (const suite of suites) {
     if (suite === "v1") {
+      // A previous migration suite can leave an Expo database that takes
+      // precedence over the isolated v1 vault, even with launch overrides.
+      if (options.platform === "android") await clearAndroidProfile("android-v1-clear");
       await runFlow("v1-migration");
     } else if (suite === "migration") {
       const generator = join(root, "e2e/fixtures/legacy-mobile/generate.py");
@@ -396,8 +406,7 @@ try {
         await runFlow("migration-restart-bypass", "ios-sb-restart-bypass");
       } else {
         const shell = ["-s", options.device, "shell"];
-        const cleared = await command("adb", [...shell, "pm", "clear", appId], "android-mig-clear");
-        if (cleared !== "Success") throw new SuiteError("Android Emulator could not clear the test profile");
+        await clearAndroidProfile("android-mig-clear");
 
         const asApp = androidFixtureAccess(options.device);
         receipt.androidStagingMode = "private-sandbox";
@@ -486,8 +495,7 @@ try {
         if (options.platform === "android" && (name === "live-setup" || name === "live-devices-settings")) {
           const shell = ["-s", options.device, "shell"];
           if (name === "live-setup") {
-            const cleared = await command("adb", [...shell, "pm", "clear", appId], "clear-profile");
-            if (cleared !== "Success") throw new SuiteError("Android Emulator could not clear the test profile");
+            await clearAndroidProfile("clear-profile");
             // Start the snapshot helper before recording. Never persist the returned tree.
             const opened = JSON.parse(await command(process.execPath, [
               driver, "open", appId, "--foreground", "--platform", "android", "--serial", options.device,
@@ -536,7 +544,8 @@ try {
               "--grant-read-uri-permission", "-d", uri, "--eu", "android.intent.extra.STREAM", uri,
               "-n", `${appId}/.MainActivity`,
             ], "seed-image-share-intent");
-            if (!/^Status: ok$/m.test(launch)) throw new SuiteError("Android Emulator could not share the history image fixture");
+            receipt.imageShareStatus = launch.match(/^Status: (ok|timeout|error)$/m)?.[1] ?? "unknown";
+            if (receipt.imageShareStatus !== "ok") throw new SuiteError("Android Emulator could not share the history image fixture");
             await runFlow(name);
           } finally {
             // Preserve the original Flow failure if cleanup fails too.

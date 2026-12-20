@@ -461,6 +461,13 @@
     "ru": "Скрывать главное окно при следующем обычном запуске.",
     "de": "Das Hauptfenster beim nächsten normalen Start ausblenden."
   },
+  "登录成功": {
+    "en": "Signed in",
+    "ja": "ログインしました",
+    "pt-BR": "Login efetuado",
+    "ru": "Вход выполнен",
+    "de": "Erfolgreich angemeldet"
+  },
   "登录时启动": {
     "en": "Launch at login",
     "ja": "ログイン時に起動",

@@ -294,7 +294,7 @@ The built-in settings are host forms. See the [execution receipt](../exec/deskto
 
 ## External plugin settings
 
-Declared operations open a host-rendered dialog. Desktop encodes QR data in memory and renders plain text. Refresh retires the previous dialog before starting another run. Close requests cancellation. Terminal results close the dialog and reload its settings.
+Desktop places declared operations in Plugin Settings, including for instances without a static schema. Each operation opens a host-rendered dialog. Desktop encodes QR data in memory and renders plain text. For a `login` operation in the display/wait profile, Desktop acknowledges the display once after painting the current QR image. The user authorizes login on the phone. Desktop keeps the image visible during the wait and replaces it with a success message in the same dialog only on `succeeded`. Other display steps require Continue. Refresh retires the previous dialog before starting another run. Close requests cancellation. Other terminal results close the dialog. Desktop reloads the settings form when present.
 
 The Plugins workspace shows a single restart notice when plugin configuration
 or the selected external plugin's settings require a restart.

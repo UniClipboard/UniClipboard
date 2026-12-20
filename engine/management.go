@@ -87,21 +87,16 @@ func (e *Engine) managePlugin(ctx context.Context, in api.ManagementCommand) (ap
 	if loadErr != nil {
 		return empty, loadErr
 	}
+	return e.manageSubject(ctx, in, subject, handler, ops)
+}
+
+// manageSubject holds the management lock except during calls and cancellation waits.
+func (e *Engine) manageSubject(ctx context.Context, in api.ManagementCommand, subject *managementSubject, handler plugin.Manager, ops []plugin.ManagementOperation) (api.ManagementSnapshot, error) {
+	var empty api.ManagementSnapshot
+	m := &e.management
+	generation := subject.generation
 	if in.Method == "describe" {
-		m.Unlock()
-		result, err := handler.Manage(ctx, plugin.ManagementRequest{Method: "describe"})
-		m.Lock()
-		_, current, _ := e.managementHandler(in.Instance)
-		if err != nil || current != generation {
-			return empty, managementError(api.CodeUnavailable)
-		}
-		out := api.ManagementSnapshot{Subject: subject.revision, Definitions: slices.Clone(ops)}
-		for _, op := range ops {
-			if slices.Contains(result.Available, op.ID) {
-				out.Available = append(out.Available, op.ID)
-			}
-		}
-		return out, nil
+		return e.describeManagement(ctx, in.Instance, subject, handler, ops)
 	}
 	if in.Method == "read" {
 		if r := subject.runs[in.Run]; r != nil && r.owner == sha256.Sum256([]byte(in.Authorization)) && r.snapshot.Subject == in.Subject && r.snapshot.Status != "running" && time.Now().Before(r.deadline) {
@@ -376,5 +371,24 @@ func (r *managementRun) reveal(rev uint64) (api.ManagementSnapshot, error) {
 	out := r.snapshot
 	out.Text, out.QR = r.text, r.qr
 	r.text, r.qr = "", ""
+	return out, nil
+}
+
+func (e *Engine) describeManagement(ctx context.Context, id api.PluginID, subject *managementSubject, handler plugin.Manager, ops []plugin.ManagementOperation) (api.ManagementSnapshot, error) {
+	m := &e.management
+
+	m.Unlock()
+	result, err := handler.Manage(ctx, plugin.ManagementRequest{Method: "describe"})
+	m.Lock()
+	_, current, _ := e.managementHandler(id)
+	if err != nil || current != subject.generation {
+		return api.ManagementSnapshot{}, managementError(api.CodeUnavailable)
+	}
+	out := api.ManagementSnapshot{Subject: subject.revision, Definitions: slices.Clone(ops)}
+	for _, op := range ops {
+		if slices.Contains(result.Available, op.ID) {
+			out.Available = append(out.Available, op.ID)
+		}
+	}
 	return out, nil
 }

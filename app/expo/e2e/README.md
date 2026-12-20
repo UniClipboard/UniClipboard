@@ -10,6 +10,21 @@ It verifies the isolated application ID and installs that exact artifact before
 running flows. It never starts or deletes a device. Flows reset only the shell's
 application data. Do not use a device with shell data you want to preserve.
 
+The Android preflight checks package manager responsiveness, window focus,
+the keyguard and system error dialogs. Only a missing focus during startup
+gets a short wait. Inspect the health summary in the receipt if execution stops.
+The runner never dismisses a dialog or retries a failed business action.
+The Android `v1` suite clears only the disposable shell profile once before
+the three cases. This removes legacy Expo databases left by `migration`.
+The cold restart within each case keeps its migrated data.
+
+For foreground image intake, rebuild and install the
+[clipboard fixture](fixtures/android-clipboard/build.sh) on the selected
+disposable emulator. Run `live-setup` first. Each write must produce a fresh
+private receipt after clipboard readback. The separate 12-second Engine
+history check starts after the shell returns to the foreground.
+An unconfirmed write also fails the wrong-MIME case.
+
 ## Setup
 
 Use Node.js 22.23.4 from `app/expo/.nvmrc`, Bun 1.4.2 and Python 3.11+

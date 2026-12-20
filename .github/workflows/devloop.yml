@@ -19,7 +19,29 @@ jobs:
       group: devloop-${{ inputs.issue }}
       queue: max
     runs-on: ubuntu-latest
+    environment: devloop-state
+    env:
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+      DEVLOOP_STATE_PUBLIC_KEY: ${{ vars.DEVLOOP_STATE_PUBLIC_KEY }}
     steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: UniClipboard/devloop
+          ref: main
+          path: .devloop
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: .devloop/go.mod
+          cache: false
+      - name: Build the trusted writer before loading credentials
+        run: GOWORK=off go -C .devloop build -trimpath -o "$RUNNER_TEMP/devloop" ./cmd/devloop
+      - name: Verify the dedicated state key pair before any writes
+        env:
+          DEVLOOP_STATE_PRIVATE_KEY: ${{ secrets.DEVLOOP_STATE_PRIVATE_KEY }}
+        run: |
+          public=$(openssl pkey -passin pass: -pubout <<< "$DEVLOOP_STATE_PRIVATE_KEY")
+          test "$public" = "$(printf '%s' "$DEVLOOP_STATE_PUBLIC_KEY")"
       - name: Authorize the DevLoop App for this repository
         id: writer
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -34,20 +56,18 @@ jobs:
           permission-statuses: read
       - name: Validate and commit one request
         id: transition
-        uses: UniClipboard/devloop@main
-        with:
-          operation: transition
-          token: ${{ steps.writer.outputs.token }}
+        run: '"$RUNNER_TEMP/devloop" action transition'
         env:
+          DEVLOOP_STATE_PRIVATE_KEY: ${{ secrets.DEVLOOP_STATE_PRIVATE_KEY }}
+          GH_TOKEN: ${{ steps.writer.outputs.token }}
           ISSUE: ${{ inputs.issue }}
           REQUEST: ${{ inputs.request }}
       - name: Apply DevLoop merge policy to the confirmed approval
         if: steps.transition.outputs.integrate == 'true'
-        uses: UniClipboard/devloop@main
-        with:
-          operation: integrate
-          token: ${{ steps.writer.outputs.token }}
-          merge-token: ${{ secrets.REPO_BOT_TOKEN }}
+        run: '"$RUNNER_TEMP/devloop" action integrate'
         env:
+          DEVLOOP_STATE_PRIVATE_KEY: ${{ secrets.DEVLOOP_STATE_PRIVATE_KEY }}
+          GH_TOKEN: ${{ steps.writer.outputs.token }}
+          REPO_BOT_TOKEN: ${{ secrets.REPO_BOT_TOKEN }}
           ISSUE: ${{ inputs.issue }}
           REQUEST: ${{ inputs.request }}

@@ -32,6 +32,7 @@ ui-wait text '~系统类型.*'
 ui-absent text '#favorite'
 screenshot tag-manager
 ui-click button '完成'
+ui-absent dialog '管理标签'
 ui-enabled button '取消收藏'
 ui-click button '取消收藏'
 ui-wait heading '还没有收藏的内容'

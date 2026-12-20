@@ -75,19 +75,26 @@ def verify_artifact(platform: str, artifact: Path, *, bundle_id=None, analyzer="
             raise ValueError(f"Expected the isolated Android artifact {expected_id}")
 
 
-def verify_virtual_device(platform: str, device: str):
+def verify_virtual_device(platform: str, device: str, *, require_ready=False):
     # Use the runner's simulator-only policy before any app mutation, including cleanup.
     try:
-        subprocess.run(
+        result = subprocess.run(
             [
                 "node", "--input-type=module", "--eval",
-                'import { checkDevice } from "./e2e/mobile/device.mjs"; checkDevice(process.argv[1], process.argv[2]);',
-                "--", platform, device,
+                'import { checkDevice, waitForEmulator } from "./e2e/mobile/device.mjs";'
+                'const [, platform, device, mode] = process.argv; checkDevice(platform, device);'
+                'if (platform === "android" && mode === "ready") console.log(JSON.stringify(await waitForEmulator(device)));',
+                "--", platform, device, "ready" if require_ready else "identity",
             ],
-            cwd=REPO, check=True, timeout=50, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            cwd=REPO, check=True, timeout=70 if require_ready else 50, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
         )
     except (OSError, subprocess.SubprocessError):
         raise RuntimeError(f"{platform}: expected an explicitly selected, booted simulator or emulator") from None
+    if require_ready and platform == "android":
+        health = json.loads(result.stdout)
+        if health["state"] != "ready":
+            raise RuntimeError(f"Android emulator health check failed ({health['state']})")
+        return health
 
 
 def uninstall_shell(platform: str, device: str, cleanup=None):

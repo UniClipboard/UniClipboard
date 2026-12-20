@@ -4,6 +4,9 @@ version: 2
 repository:
   dispatch_label: devloop
   transition_workflow: devloop.yml
+  state_log:
+    store: single_comment
+    notifications: human_only
   evidence:
     store: artifact
     issue_fallback: none

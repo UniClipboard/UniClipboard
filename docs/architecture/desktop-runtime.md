@@ -883,7 +883,11 @@ before resolving and validating the local path. The History list and grid reuse
 the host reveal action when the user chooses Show in Finder or Show in folder
 for a file or folder entry. The service resolves the first backed path on demand
 and Desktop opens its existing location in the current graphical session. On
-Linux the reveal command opens a directory in the file manager.
+Linux the reveal command opens a directory in the file manager. On Windows,
+Desktop checks the Directory and Folder default verbs on each reveal. With a
+custom verb, Windows Shell opens the parent directory through the configured
+handler. With the standard Explorer association, Desktop retains file selection
+and quotes the full path. Neither route executes the received file.
 Ordinary history responses, cache inventory, logs, and events contain no host references.
 A partial custom destination from failed finalization remains for the user to inspect.
 

@@ -58,8 +58,8 @@ type commandTree struct {
 	leaves   map[*cobra.Command]leaf
 }
 
-func newTree(name string) *commandTree {
-	root := &cobra.Command{Use: name, SilenceUsage: true, SilenceErrors: true}
+func newTree() *commandTree {
+	root := &cobra.Command{Use: "unic", SilenceUsage: true, SilenceErrors: true}
 	root.CompletionOptions.DisableDefaultCmd = true
 	bindGlobals(root.PersistentFlags())
 	root.Flags().Bool("version", false, "print version")

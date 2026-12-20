@@ -51,7 +51,7 @@ func TestExtractGlobalFlags(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			cmd, profile, js, err := parseGlobals(newTree("unic").root.PersistentFlags(), tc.args)
+			cmd, profile, js, err := parseGlobals(newTree().root.PersistentFlags(), tc.args)
 			if tc.wantErr {
 				if err == nil {
 					t.Fatalf("expected error, got cmd=%v profile=%q", cmd, profile)
@@ -104,7 +104,7 @@ func TestClassifyNewCommandsAndHelp(t *testing.T) {
 		{"device", []string{"add", "--help"}, "device add", reqLocal},
 		{"daemon", []string{"start", "-h"}, "daemon start", reqLocal},
 	} {
-		l, _, err := newTree("unic").resolve(tc.cmd, tc.args)
+		l, _, err := newTree().resolve(tc.cmd, tc.args)
 		if err != nil {
 			t.Fatalf("classify(%q, %v) failed: %v", tc.cmd, tc.args, err)
 		}

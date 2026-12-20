@@ -23,6 +23,8 @@ import (
 // Built-in settings are host policy, not plugin-specific Schema fields.
 // Keep draft text separate from the authoritative service snapshot.
 type builtinPluginSettings struct {
+	management                              *managementDialog
+	managementDone                          <-chan struct{}
 	id, revision, threshold, thresholdError string
 	instanceName, thresholdID               string
 	channelPair                             weTypePairing

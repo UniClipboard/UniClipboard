@@ -13,6 +13,26 @@
       "maxLength": 128,
       "pattern": "^[A-Za-z0-9._:-]+$"
     },
+    "management_request": {
+      "type":"object", "additionalProperties":false, "required":["method"],
+      "properties":{
+        "method":{"enum":["describe","start","read","submit","cancel"]},
+        "run":{"$ref":"#/$defs/id"}, "operation":{"$ref":"#/$defs/id"},
+        "request":{"type":"string","maxLength":128}, "step":{"type":"string","maxLength":64},
+        "revision":{"$ref":"#/$defs/uint64"}, "acknowledge":{"type":"boolean"}
+      }
+    },
+    "management_result": {
+      "type":"object", "additionalProperties":false,
+      "properties":{
+        "available":{"type":"array","maxItems":32,"items":{"$ref":"#/$defs/id"}},
+        "status":{"enum":["running","succeeded","failed","cancelled","interrupted"]},
+        "kind":{"enum":["display","wait"]}, "step":{"type":"string","maxLength":64},
+        "effect":{"enum":["none","local","remote","unknown"]},
+        "text":{"type":"string","maxLength":65536}, "qr":{"type":"string","maxLength":2048},
+        "progress":{"type":"integer","minimum":0,"maximum":100}, "ttl_seconds":{"type":"integer","minimum":0,"maximum":1800}
+      }
+    },
     "spec": {
       "type": "object",
       "properties": {
@@ -26,6 +46,7 @@
           "minLength": 1,
           "maxLength": 128
         },
+        "management_sha256": {"type":"string","pattern":"^[0-9a-f]{64}$"},
         "settings_sha256": {
           "type": "string",
           "pattern": "^[a-f0-9]{64}$"
@@ -576,6 +597,7 @@
             "plugin.close",
             "plugin.process",
             "plugin.run_action",
+            "plugin.manage",
             "plugin.on_event",
             "host.notify",
             "stream.open",

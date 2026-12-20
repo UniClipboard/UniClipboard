@@ -1,0 +1,8 @@
+# Case: Management authorization through the local service
+# Mode: process
+# Purpose: Exercise the production Engine through two isolated instances.
+# Steps: Launch the daemon and verify scoped reads, submissions and cancellation.
+# Expected: Replay is idempotent and only the original caller consumes the display.
+# Forbidden: Cross-instance access, secret replay and reserved operation dispatch.
+
+acceptance startup plugin-management-admission

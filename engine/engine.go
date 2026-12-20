@@ -51,24 +51,25 @@ type Engine struct {
 	st                            *store.Store
 	localSyncCompatibilityVersion uint32
 
-	nearby nearbyRuntime
-	rt     *lifecycle.Lifetime
-	ctrl   *lifecycle.Controller
-	ev     *events.Stream
-	ops    *operations.Index
-	pol    *syncpolicy.Store
-	obs    *observability.Service
-	cs     *content.Store
-	hist   *history.Records
-	maint  *history.Maintainer
-	enrich *history.Enricher
-	dev    *devices.Service
-	deliv  *delivery.Service
-	sub    *submission.Service
-	clip   *clipboard.Service
-	recv   *receive.Service
-	plugs  *plugins.Manager[delivery.Backend, api.BackendSyncPolicy]
-	_      [0]func() // A running Engine is a handle, never a comparable value.
+	nearby     nearbyRuntime
+	rt         *lifecycle.Lifetime
+	ctrl       *lifecycle.Controller
+	ev         *events.Stream
+	ops        *operations.Index
+	pol        *syncpolicy.Store
+	obs        *observability.Service
+	cs         *content.Store
+	hist       *history.Records
+	maint      *history.Maintainer
+	enrich     *history.Enricher
+	dev        *devices.Service
+	deliv      *delivery.Service
+	sub        *submission.Service
+	clip       *clipboard.Service
+	recv       *receive.Service
+	management managementState
+	plugs      *plugins.Manager[delivery.Backend, api.BackendSyncPolicy]
+	_          [0]func() // A running Engine is a handle, never a comparable value.
 }
 
 // Subscription delivers events after an initial snapshot. Close it when done.

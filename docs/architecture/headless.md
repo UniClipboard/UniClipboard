@@ -60,6 +60,8 @@ All programs expose `--version --json` before configuration and host initializat
 
 ## Current implementation
 
+The private plugin management endpoint checks configured and running instances before and after calling Engine. It never exposes the plugin process directly.
+
 The product has four runtime programs and two development distributions.
 `unic` is a command-line client. `unicd` is the Engine owner and local service.
 Desktop uses `unic-helper` for the resident role and `unic-desktop` for the launcher and on-demand GUI, Quick Panel, Cue, Stack and Update roles. On Linux each role sets its process/thread name via `PR_SET_NAME` (`unic-helper`, `unic-gui`, `unic-panel`, `unic-cue`, `unic-stack`, or `unic-update`) without changing `/proc/<pid>/exe`. Helper owns the optional tray, shortcuts, and notification integration. The GUI, Quick Panel, Cue, Stack and Update roles own their views. `unicd` runs independently and contains no UI toolkit.

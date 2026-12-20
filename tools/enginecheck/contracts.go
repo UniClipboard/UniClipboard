@@ -106,6 +106,9 @@ func checkSDK(old *packages.Package, current, previous, contract *types.Package)
 	if request != nil && state != nil {
 		projectResult(baseline, current, "Nearby", state.Type(), request.Type())
 	}
+	if command, result := contract.Scope().Lookup("ManagementCommand"), contract.Scope().Lookup("ManagementSnapshot"); command != nil && result != nil {
+		projectResult(baseline, current, "ManagePlugin", result.Type(), command.Type())
+	}
 	checkCompatibility(baseline, current)
 }
 
@@ -387,10 +390,12 @@ func checkAddedContract(sdk *types.Package, after types.Object, moved map[types.
 	// Only the approved declarations may be added. Existing declarations
 	// continue to use the baseline compatibility checks.
 	shapes := map[string]string{
-		"LANDecision":   `struct{RequestID string "";Action string "";Approval ApproveDeviceRequest ""}`,
-		"NearbyRequest": `struct{Action string "json:\"action\"";Window string "json:\"window,omitempty\"";Handle string "json:\"handle,omitempty\""}`,
-		"NearbyPeer":    `struct{Handle string "json:\"handle\"";Instance string "json:\"instance\"";Label string "json:\"label\""}`,
-		"NearbyState":   `struct{Window string "json:\"window\"";Label string "json:\"label\"";ExpiresAtMS int64 "json:\"expires_at_ms\"";Status string "json:\"status\"";Peers []NearbyPeer "json:\"peers\"";PeerID string "json:\"peer_id,omitempty\""}`,
+		"ManagementCommand":  `struct{Instance PluginID "json:\"instance\"";Authorization string "json:\"authorization\"";Subject string "json:\"subject,omitempty\"";Profile string "json:\"profile\"";embedded ManagementRequest github.com/uniclipboard/unic/plugin.ManagementRequest ""}`,
+		"ManagementSnapshot": `struct{Run string "json:\"run,omitempty\"";Subject string "json:\"subject,omitempty\"";Revision uint64 "json:\"revision,omitempty\"";Expires int64 "json:\"expires,omitempty\"";Definitions []github.com/uniclipboard/unic/plugin.ManagementOperation "json:\"definitions,omitempty\"";embedded ManagementResult github.com/uniclipboard/unic/plugin.ManagementResult ""}`,
+		"LANDecision":        `struct{RequestID string "";Action string "";Approval ApproveDeviceRequest ""}`,
+		"NearbyRequest":      `struct{Action string "json:\"action\"";Window string "json:\"window,omitempty\"";Handle string "json:\"handle,omitempty\""}`,
+		"NearbyPeer":         `struct{Handle string "json:\"handle\"";Instance string "json:\"instance\"";Label string "json:\"label\""}`,
+		"NearbyState":        `struct{Window string "json:\"window\"";Label string "json:\"label\"";ExpiresAtMS int64 "json:\"expires_at_ms\"";Status string "json:\"status\"";Peers []NearbyPeer "json:\"peers\"";PeerID string "json:\"peer_id,omitempty\""}`,
 	}
 	if shape, known := shapes[name]; known && before == nil {
 		t, ok := after.(*types.TypeName)

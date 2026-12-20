@@ -2,7 +2,7 @@
 
 The service implements manifest discovery, Schema validation, revision-checked settings, write-only fields, and Lua replacement. Desktop renders the portable profile with mygo and the UI Kit. The built-in management pages expose host policy. See the [desktop architecture](../architecture/desktop-runtime.md#external-plugin-settings).
 
-The selected target for runtime discovery, activation results, secret operations and generic management steps is defined in the [sync integration contract](sync-integration-contract.md). That extension is not implemented; the existing schema subset below remains unchanged.
+The selected target for runtime discovery, activation results, secret operations and generic management steps is defined in the [sync integration contract](sync-integration-contract.md). Go manifests can declare instance management buttons via `management = [{id="connect", label="Connect"}]`. The ordered list must match the SDK declaration. This profile is independent of the settings schema. Disabled instances and legacy manifests expose no buttons.
 
 ## 1. 格式与支持范围
 

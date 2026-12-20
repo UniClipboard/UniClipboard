@@ -20,9 +20,36 @@ import (
 // Failure inventory: docs/exec/sync-plugin-workflow.md. This seeds only the
 // installed fixture artifact; real GitHub installation is covered by CLI E2E.
 func (s *desktopScenario) seedExternalPlugin(home string) error {
-	binary := filepath.Join(s.private, "loopback-plugin")
+	ids := []string{"e2e.tcp"}
+	if strings.HasPrefix(s.name, "plugin-management") {
+		ids = []string{"fixture.alpha", "fixture.beta"}
+	}
+	installed := filepath.Join(home, "plugins", "installed")
+	lock := map[string]any{}
+	for _, id := range ids {
+		if err := s.installFixture(installed, id, lock); err != nil {
+			return err
+		}
+	}
+	data, err := json.Marshal(lock)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(installed, "installed.lock"), data, 0o600)
+}
+
+func fixtureBuildArgs(args ...string) []string {
+	flags := []string{"build"}
+	if runtime.GOOS != "windows" || runtime.GOARCH != "arm64" {
+		flags = append(flags, "-race")
+	}
+	return append(flags, args...)
+}
+
+func (s *desktopScenario) installFixture(installed, id string, lock map[string]any) error {
+	binary := filepath.Join(s.private, "loopback-plugin-"+id)
 	if _, err := os.Stat(binary); os.IsNotExist(err) {
-		cmd := exec.CommandContext(s.ctx, "go", "build", "-race", "-o", binary, "./plugins/examples/loopback/cmd/plugin")
+		cmd := exec.CommandContext(s.ctx, "go", fixtureBuildArgs("-ldflags", "-X main.managementID="+id, "-o", binary, "./plugins/examples/loopback/cmd/plugin")...)
 		cmd.Dir = s.root
 		if out, err := cmd.CombinedOutput(); err != nil {
 			return fmt.Errorf("build external fixture: %w (%s)", err, out)
@@ -39,13 +66,15 @@ func (s *desktopScenario) seedExternalPlugin(home string) error {
 	hash := func(data []byte) string { h := sha256.Sum256(data); return hex.EncodeToString(h[:]) }
 	manifest := fmt.Sprintf("manifest_version=1\nid='e2e.tcp'\nversion='1.0.0'\napi_version=1\nkind='go'\nmodule='example.com/loopback'\npackage='.'\ncapabilities=['sync_backend']\ntransport_kind='peer_sessions'\nsettings_schema='settings.schema.json'\nsettings_sha256='%s'\n", hash(schema))
 	commit := strings.Repeat("d", 40)
-	installed := filepath.Join(home, "plugins", "installed")
-	dir := filepath.Join(installed, "e2e.tcp", commit)
+	if id != "e2e.tcp" {
+		manifest = strings.Replace(manifest, "e2e.tcp", id, 1) + "management=[{id='connect',label='测试连接'},{id='fail',label='测试失败'},{id='expire',label='测试过期'}]\n"
+	}
+	dir := filepath.Join(installed, id, commit)
 	if err := os.MkdirAll(filepath.Join(dir, "bin"), 0700); err != nil {
 		return err
 	}
 	for name, data := range map[string][]byte{"spec.toml": []byte(manifest), "settings.schema.json": schema} {
-		if err := os.WriteFile(filepath.Join(dir, name), data, 0600); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0o600); err != nil {
 			return err
 		}
 	}
@@ -56,14 +85,7 @@ func (s *desktopScenario) seedExternalPlugin(home string) error {
 	if err := os.WriteFile(filepath.Join(dir, "bin", name), program, 0700); err != nil {
 		return err
 	}
-	lock := map[string]any{"e2e.tcp": map[string]any{"repository": "https://github.com/example/loopback", "commit": commit, "version": "1.0.0", "api_version": 1, "source": "acceptance-fixture", "manifest_sha256": hash([]byte(manifest)), "sha256": hash(program), "goos": runtime.GOOS, "goarch": runtime.GOARCH}}
-	data, err := json.Marshal(lock)
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(installed, "installed.lock"), data, 0600); err != nil {
-		return err
-	}
+	lock[id] = map[string]any{"repository": "https://github.com/example/loopback", "commit": commit, "version": "1.0.0", "api_version": 1, "source": "acceptance-fixture", "manifest_sha256": hash([]byte(manifest)), "sha256": hash(program), "goos": runtime.GOOS, "goarch": runtime.GOARCH}
 	s.result.Assertions = append(s.result.Assertions, "external fixture program sha256="+hash(program)+"; installed fixture seed, not a production network protocol")
 	return nil
 }

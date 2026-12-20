@@ -1,5 +1,7 @@
 {
   "valid_payloads": [
+    {"schema":"management_request","payload":{"method":"describe"}},
+    {"schema":"management_result","payload":{"status":"running","kind":"wait","progress":42}},
     {
       "schema": "hello",
       "payload": {

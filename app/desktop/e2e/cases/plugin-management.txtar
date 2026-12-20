@@ -1,0 +1,50 @@
+# Case: Native plugin management
+# Mode: native
+# Purpose: Manage isolated external instances from the production settings view.
+# Steps: Select the enabled instance and open its declared operation.
+# Expected: The native dialog shows the public fixture challenge.
+# Forbidden: Cross-instance dispatch, personal clipboard access or capture of secrets.
+
+start-external
+ui-wait button 插件
+ui-click button 插件
+ui-wait listItem e2e.desktop
+ui-click listItem e2e.desktop
+ui-wait button 测试连接
+ui-click button 测试连接
+ui-wait text 'fixture.alpha 1'
+screenshot public-display
+ui-click button 刷新
+ui-wait text 'fixture.alpha 2'
+ui-absent text 'fixture.alpha 1'
+ui-click button 继续
+ui-wait text '42%'
+screenshot progress
+ui-click button 刷新
+ui-wait text 'fixture.alpha 3' 10
+ui-absent text '91%'
+ui-click button 关闭
+ui-wait listItem e2e.second
+ui-click listItem e2e.second
+ui-wait button 测试连接
+ui-click button 测试连接
+ui-wait text 'fixture.beta 1'
+screenshot second-plugin
+ui-click button 继续
+ui-wait text '42%'
+ui-wait text 已完成
+ui-absent dialog 测试连接
+ui-click listItem e2e.sibling
+ui-wait button 测试连接
+ui-click button 测试连接
+ui-wait text 'fixture.alpha 1'
+ui-click button 关闭
+ui-click button 测试过期
+ui-wait text 'fixture.alpha 2'
+ui-wait text 操作失败
+ui-absent dialog 测试过期
+ui-absent text 'fixture.alpha 2'
+ui-absent text 操作失败
+ui-click button 测试失败
+ui-wait text 操作失败
+ui-absent dialog 测试失败

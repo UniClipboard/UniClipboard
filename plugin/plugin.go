@@ -95,6 +95,7 @@ const (
 
 // Spec identifies a plugin and what it offers.
 type Spec struct {
+	Management     []ManagementOperation
 	ID             string // e.g. "example.texttools"
 	Version        string
 	APIVersion     int    // 1

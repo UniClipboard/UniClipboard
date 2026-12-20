@@ -243,6 +243,7 @@ func (d *viewState) externalPluginDetail(k desktopkit.Kit, item api.PluginInfo, 
 	updateTask := d.pluginInstallTask(pluginImplementationID(item))
 	updating := updateTask != nil
 	d.externalPluginHeader(k, item, cat, hasCat, title, summary, isGuard, updateTask)
+	d.managementButtons(k, item)
 	d.externalPluginFactStrip(k, item, cat, hasCat)
 	if isProcessor {
 		d.externalPluginProcessorPolicy(k, item, cfg, isGuard)

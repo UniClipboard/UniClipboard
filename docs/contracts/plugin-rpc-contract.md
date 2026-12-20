@@ -59,6 +59,7 @@ Process/OnEvent 同实例串行，协议读写与 Host 反向调用使用独立�
 | plugin.init | Engine→插件 | ACK 后一次；验证专属配置与订阅，不联网 |
 | plugin.start | Engine→插件 | Init 成功后一次；后端 Bind 在 Start 前完成 |
 | plugin.process | Engine→插件 | Start 后，processor 能力、配置订阅 captured/received |
+| plugin.manage | Engine→plugin | Optional instance display/wait profile after Start. See the management profile below. |
 | plugin.run_action | Engine→插件 | Start 后，action 能力且 action_id 在 Spec.actions 中；只在用户经 RunAction 触发时调用，不订阅事件 |
 | plugin.on_event | Engine→插件 | Start 后，observer 能力与对应订阅，只读 |
 | plugin.close | Engine→插件 | 幂等，可清理部分 Init 成功实例，不和新业务并发启动 |
@@ -185,3 +186,9 @@ Handshake `Spec` adds optional `enricher` (`{accepts, required_tags?, triggers, 
 
 - **`sync_host.send_progress`** (plugin → Engine): nested under an active `backend.send` root call (`parent_request_id` must match that `backend.send`). Params match `sync_send_progress` (`{grant_id, stage, bytes_sent, total_bytes, part_index?}`) and return `empty`. The host validates the active `grant_id`, exact `total_bytes`, monotonic `bytes_sent <= total_bytes`, and one-way `sending` → `awaiting_receipt` transitions (`awaiting_receipt` requires `bytes_sent == total_bytes`).
 - **`sync_send_result`**: adds optional `receipt_stage` from `{local_written, remote_received, remote_discarded}` (omitted defaults to `local_written`). Exact business semantics and wire v1 `clip_ack` negotiation are defined in the [sync backend contract](sync-backend-contract.md#transfer-progress-reporting-and-remote-receipt-ack-0034).
+
+## Management profile
+
+Implement `plugin.Manager` and declare up to 32 `plugin.ManagementOperation` entries in `Spec.Management`. Both handshake peers compute `management_sha256` using `plugin.ManagementDigest` over the profile prefix and ordered compact Go JSON. Omit the field for an empty declaration. Use stable local operation IDs and public labels. Only the host selects the handler.
+
+The `plugin.manage` method accepts `describe`, `start`, `read`, `submit` and `cancel`. Describe reports available IDs. Start receives the operation and a host-assigned run ID. Return running display steps with a public step ID, bounded text or QR data and a lifetime in seconds. Wait steps carry integer percentage progress. Submit acknowledges the current display step. Cancel returns the observed state. Terminal effects are `none`, `local`, `remote` or `unknown`. Never put secrets in identifiers, errors or metadata. See [management lifecycle](sync-integration-contract.md#4-management-operations).

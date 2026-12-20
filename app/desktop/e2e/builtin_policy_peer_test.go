@@ -252,6 +252,9 @@ func (s *desktopScenario) spawnPeer() (*pluginPolicyPeer, string, error) {
 	config := "[audit]\nenabled=true\n[telemetry]\nenabled=false\n"
 	if s.externalBackend {
 		config += "[plugins]\norder=['e2e.peer']\n[plugins.instances.\"builtin.tailcat\"]\nenabled=false\n[plugins.instances.\"e2e.peer\"]\nimplementation='e2e.tcp'\n"
+		if s.name == "plugin-management-admission" {
+			config = strings.Replace(strings.Replace(config, "e2e.tcp", "fixture.alpha", 1), "order=['e2e.peer']", "order=['e2e.peer','e2e.other']", 1) + "[plugins.instances.\"e2e.other\"]\nimplementation='fixture.alpha'\n"
+		}
 		if err := s.seedExternalPlugin(home); err != nil {
 			return nil, "", err
 		}

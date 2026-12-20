@@ -1,6 +1,6 @@
 # Sync integration contract
 
-- Status: Selected target contract with the initial SyncClipboard text and image slice implemented. Section 7 identifies current behavior. Generic management, file streaming, and forwarding remain planned.
+- Status: Selected target contract with the initial SyncClipboard text and image slice implemented. Section 7 identifies current behavior. The instance-scoped display/wait management profile is implemented. Target-scoped operations, forms, confirmations, file streaming and forwarding remain planned.
 - Decision: [0029](../decisions/proposed/0029-extensible-sync-backend-integration.md).
 - Existing interfaces: [plugin](plugin-contract.md), [settings](plugin-settings-contract.md), [backend](sync-backend-contract.md), [device](device-contract.md), [Engine](engine-contract.md), [pipeline](pipeline-contract.md), and [local service](local-service-contract.md).
 

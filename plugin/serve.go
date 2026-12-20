@@ -59,7 +59,7 @@ func ServeIO(ctx context.Context, p Plugin, r io.Reader, w io.Writer) error {
 }
 
 func wireSpec(s Spec) rpc.Spec {
-	out := rpc.Spec{ID: s.ID, Version: s.Version, APIVersion: s.APIVersion, SettingsSHA256: s.SettingsSHA256, Capabilities: slices.Clone(s.Capabilities), ProcessorStage: s.ProcessorStage, TransportKind: s.TransportKind, ExternalChannels: s.ExternalChannels, RemoteRevocation: s.RemoteRevocation}
+	out := rpc.Spec{ManagementSHA256: ManagementDigest(s.Management), ID: s.ID, Version: s.Version, APIVersion: s.APIVersion, SettingsSHA256: s.SettingsSHA256, Capabilities: slices.Clone(s.Capabilities), ProcessorStage: s.ProcessorStage, TransportKind: s.TransportKind, ExternalChannels: s.ExternalChannels, RemoteRevocation: s.RemoteRevocation}
 	for _, a := range s.Actions {
 		ra := rpc.ActionSpec{
 			ID:          a.ID,
@@ -127,6 +127,8 @@ func (s *server) handle(ctx context.Context, c *rpc.Call) (any, error) {
 	switch c.Method {
 	case rpc.MethodInit:
 		res, err = s.init(ctx, c)
+	case rpc.MethodManage:
+		res, err = s.manage(ctx, c)
 	case rpc.MethodStart:
 		res, err = s.start(ctx)
 	case rpc.MethodClose:
@@ -635,4 +637,24 @@ func (h *remoteHost) Notify(ctx context.Context, message string) {
 		return
 	}
 	_, _ = s.conn.Call(ctx, rpc.CallOptions{Method: rpc.MethodNotify, Parent: parent, Timeout: time.Second, Params: rpc.Notify{Message: message}}, nil)
+}
+
+func (s *server) manage(ctx context.Context, c *rpc.Call) (any, error) {
+	m, ok := s.p.(Manager)
+	if !ok || len(s.spec.Management) == 0 || !ValidManagement(s.spec.Management) {
+		return nil, rpc.NewError(rpc.CodeUnsupported)
+	}
+	if err := s.started(); err != nil {
+		return nil, err
+	}
+	var in rpc.ManagementRequest
+	if rpc.Decode(c.Params, &in) != nil {
+		return nil, rpc.NewError(rpc.CodeInvalidArgument)
+	}
+	var out ManagementResult
+	err := safely(func() (err error) {
+		out, err = m.Manage(ctx, ManagementRequest{Method: in.Method, Operation: in.Operation, Run: in.Run, Request: in.Request, Revision: uint64(in.Revision), Step: in.Step, Acknowledge: in.Acknowledge})
+		return err
+	})
+	return out, err
 }

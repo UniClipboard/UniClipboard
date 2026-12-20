@@ -6,10 +6,13 @@ import (
 	"io"
 	"net/http"
 
+	engineapi "github.com/uniclipboard/unic/engine/api"
+
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
 func pluginRoutes(mux *http.ServeMux, backend api.Backend) {
+	mux.HandleFunc("POST /v1/plugin-management", managementRoute(backend))
 	b, ok := backend.(interface {
 		Plugins(context.Context) ([]api.PluginInfo, error)
 		PluginSettings(context.Context, string) (api.PluginSettings, error)
@@ -168,4 +171,30 @@ func pluginRoutes(mux *http.ServeMux, backend api.Backend) {
 		}
 		reply(w, 200, out)
 	})
+}
+
+func managementRoute(backend api.Backend) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		b, ok := backend.(interface {
+			ManagePlugin(context.Context, engineapi.ManagementCommand) (engineapi.ManagementSnapshot, error)
+		})
+		if !ok {
+			fail(w, 400, &api.Error{Reason: "unsupported", Message: "management unavailable"})
+			return
+		}
+		var in engineapi.ManagementCommand
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+		dec.DisallowUnknownFields()
+		if dec.Decode(&in) != nil || dec.Decode(new(any)) != io.EOF {
+			fail(w, 400, &api.Error{Reason: "invalid_argument", Message: "invalid management request"})
+			return
+		}
+		out, err := b.ManagePlugin(r.Context(), in)
+		if err != nil {
+			fail(w, 400, err)
+			return
+		}
+		reply(w, 200, out)
+	}
 }

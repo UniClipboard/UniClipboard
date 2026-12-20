@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/ci"))
-from pr_changes import load_yaml
+from pr_changes import load_yaml, matches_github_paths, workflow_on  # noqa: E402
 
 WORKFLOW = ".github/workflows/package-acceptance.yml"
 DISPATCH = ".github/workflows/dispatch-package-releases.yml"
@@ -21,8 +21,9 @@ ALL = {"darwin", "windows", "linux"}
 
 
 def main():
-    steps = load_yaml(ROOT / WORKFLOW)["jobs"]["changes"]["steps"]
-    script = next(step["run"] for step in steps if step.get("id") == "classify")
+    workflow = load_yaml(ROOT / WORKFLOW)
+    jobs = workflow["jobs"]
+    script = next(step["run"] for step in jobs["changes"]["steps"] if step.get("id") == "classify")
     results = {}
     with TemporaryDirectory() as tmp:
         repo = Path(tmp)
@@ -66,6 +67,8 @@ def main():
                 WORKFLOW_REF=f"owner/project/{WORKFLOW}@refs/pull/1/merge",
                 EVENT_NAME="pull_request",
                 HEAD_SHA=git("rev-parse", "HEAD"),
+                PR_BASE_SHA=git("rev-parse", "HEAD^1"),
+                PR_HEAD_SHA=head,
                 CHANGED_FILES=str(len(paths)),
                 GITHUB_OUTPUT=str(output),
             )
@@ -76,7 +79,7 @@ def main():
             flags = dict(line.split("=", 1) for line in output.read_text().splitlines())
             targets = [row["target"] for row in json.loads(flags["native_matrix"])]
             if flags["run_linux"] == "true":
-                targets.extend(["linux-arm64", "linux-amd64"])
+                targets.extend(row["target"] for row in jobs["linux"]["strategy"]["matrix"]["include"])
             wanted = {
                 f"{platform}-{arch}"
                 for platform in expected
@@ -86,6 +89,10 @@ def main():
                 raise AssertionError((name, targets, wanted))
             results[name] = targets
 
+        legacy = "e2e/release/legacy_desktop_offer_test.py"
+        if not matches_github_paths(workflow_on(workflow)["pull_request"]["paths"], [legacy]):
+            raise AssertionError(f"packaging workflow excludes its own test {legacy}")
+        check("legacy-offer", [legacy], ALL)
         check("3267", [DISPATCH, "docs/architecture/releases.md"], set())
         check("mixed", [DISPATCH, WINDOWS, LINUX], {"windows", "linux"})
         check("rename", [WINDOWS, MAC], {"windows", "darwin"}, CHANGED_FILES="1")
@@ -99,6 +106,10 @@ def main():
         check("shared", [DISPATCH, "packaging/tools.json"], ALL)
         check("unknown", [DISPATCH, "unknown"], ALL)
         check("incomplete", [DISPATCH], ALL, CHANGED_FILES="2")
+        check("missing-count", [DISPATCH], ALL, CHANGED_FILES="")
+        check("wrong-checkout", [DISPATCH], ALL, HEAD_SHA=base)
+        check("wrong-head", [DISPATCH], ALL, PR_HEAD_SHA=base)
+        check("wrong-base", [DISPATCH], ALL, PR_BASE_SHA="0" * 40)
         check("manual", [DISPATCH], ALL, EVENT_NAME="workflow_dispatch")
         check(
             "reusable",

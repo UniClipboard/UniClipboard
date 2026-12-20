@@ -159,22 +159,27 @@ clipboard unchanged throughout a measurement.
 
 The `Bench memory (macOS ARM64)` job runs the selected workloads in order
 through `./bench`. Either a service or Desktop memory selection includes
-Helper once, on PRs and merge groups. A failed check fails the shared job.
-Later selected checks still run after a measurement failure. Each check
-uploads its own evidence.
+Helper once, on PRs and merge groups. A complete service memory regression
+gets one bounded retry because hosted macOS memory runs can vary between
+identical virtual machines. The first failed run remains under `first/` in
+the artifact. A second regression fails the shared job. Execution failures
+that do not produce a complete regression are not retried. Later selected
+checks still run after a measurement failure. Each check uploads its own
+evidence.
 
-After a successful PR checks run, the default-branch reporter updates the
-same bot comment on the open PR at the tested head. It reads checksummed
-JSON from the current run. One table shows the peak physical footprint,
+After a non-cancelled PR checks run, the default-branch reporter updates
+one bot comment only for a unique open PR at the tested head. It checks the
+test report run and attempt, the head when present and the numeric counts.
+On success it also reads memory JSON by run ID and verifies its SHA-256. One table shows the peak physical footprint,
 limit, remaining headroom and report link for Engine (`unicd`), Helper and
 GUI. Values use decimal MB. Engine uses the highest of nine windows. Helper
 and GUI use their respective idle peaks. The expandable Engine section
 retains all nine windows, search P95 and recovery time.
 
-The reporter marks unmeasured processes as “Not measured”. If no memory
-artifacts exist, the previous comment stays unchanged. The workflow
-serializes updates by source repository and branch. Failed runs, stale
-heads and older or duplicate run attempts cannot replace newer results.
+The reporter marks unmeasured processes as “Not measured”. A failed run or a run
+without memory artifacts shows the execution summary without a memory table.
+The workflow serializes updates by source repository and branch. Cancelled
+runs, stale heads and older or duplicate attempts cannot replace newer results.
 
 ### macOS unicd memory gate
 
@@ -239,11 +244,15 @@ records a warning if `footprint -j` stalls. On tool failure, the snapshot
 labels totals from `proc_pid_rusage` and leaves region categories absent.
 The time series and budget checks use the same kernel samples in either case.
 
-The `Bench memory (macOS ARM64)` job selects this scenario for PRs that
-select production headless E2E or touch the launcher, benchmark tools or Lua examples.
-It also runs for affected merge groups. GitHub uploads the
+The `Bench memory (macOS ARM64)` job selects this scenario for changes to
+production headless inputs, including the local DERP server, as well as
+the benchmark launcher, benchmark tools, source capture and Lua examples.
+The CLI mirror fixtures and Text Tools plugin alone do not select it.
+The job also runs on affected merge groups. GitHub uploads the
 `unicd-memory-gate` artifact even on failure. The root, `paired/` and
-`reconnect/` reports have their own checksum manifests. The `unified/run-*/` directory contains the full benchmark and source hashes.
+`reconnect/` reports have their own checksum manifests. The `first/run-*/` and
+`retry/run-*/` directories contain the full benchmark and source hashes when
+the bounded retry is used.
 The service scenario runs without the Desktop UI.
 
 ### macOS Helper memory gate
@@ -284,9 +293,13 @@ When a probe reports a new paint, the interval since the previous probe is
 treated as active because the probe retains the latest completed paint.
 The receipt records the peak during startup and the peak during later paints.
 The launch, role, window, build, and runtime diagnostics appear in the JSON receipt.
-The check runs in PR checks for Desktop and benchmark changes, including on
-merge-group candidates. CI uploads the receipt and runtime samples on failure
-as well as success.
+PR checks select this workload for Desktop runtime and harness inputs,
+including the file clipboard in `internal/testboard`, benchmark tools, the
+benchmark launcher and source capture. The same rules apply to a merge
+group. Changes to Loopback or the sources used to build the CLI command
+or `tools/i18ncheck` select smoke without this workload. Either memory selection
+also schedules the Helper check. CI uploads the receipt and runtime samples
+on failure as well as success.
 
 ## 不变量
 

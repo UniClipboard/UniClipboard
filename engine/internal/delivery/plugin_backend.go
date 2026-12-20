@@ -154,7 +154,7 @@ func (b *PluginBackend) AuthorizeChannel(ctx context.Context, channelID, mime st
 	s := b.settings()
 	rules := policy.Rules(s.BackendPolicy(b.id))
 	return b.rt.Active() && s.Sync.Enabled &&
-		(mime == "" || b.allowsInbound(mime) && rules.Allows(policy.Receive, false, mime)), nil
+		(mime == "" || rules.Allows(policy.Send, false, mime) && (!clip.IsOriginalImage(mime) || b.allowsOriginalImage(mime))), nil
 }
 
 func (b *PluginBackend) Receive(ctx context.Context, channelID string, r plugin.Received) error {

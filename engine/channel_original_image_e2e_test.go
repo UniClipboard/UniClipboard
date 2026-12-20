@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -42,6 +43,20 @@ func (c *chanHelper) exchangeOriginal(target string, v plugin.SyncView, h plugin
 			return
 		}
 	} else {
+		authorizer, ok := c.rcv.(plugin.ChannelAuthorizer)
+		if !ok {
+			h.Report(target, plugin.SyncFailed, io.ErrUnexpectedEOF)
+			return
+		}
+		allowed, err := authorizer.AuthorizeChannel(context.Background(), target, mime)
+		if err != nil {
+			h.Report(target, plugin.SyncFailed, err)
+			return
+		}
+		if err := os.WriteFile(filepath.Join(dir, "pull"), []byte(strconv.FormatBool(allowed)), 0o600); err != nil {
+			h.Report(target, plugin.SyncFailed, err)
+			return
+		}
 		data, err := os.ReadFile(filepath.Join(dir, "in"))
 		if err != nil {
 			h.Report(target, plugin.SyncFailed, err)
@@ -203,6 +218,11 @@ func runChannelImage(t *testing.T, mime string, data []byte, caps string, send, 
 		if _, err := os.Stat(filepath.Join(dir, "out")); !os.IsNotExist(err) {
 			t.Fatal("unexpected image submission")
 		}
+	}
+	pull, err := os.ReadFile(filepath.Join(dir, "pull"))
+	wantPull := send || filepath.Base(t.Name()) == "guard"
+	if err != nil || string(pull) != strconv.FormatBool(wantPull) {
+		t.Fatalf("publication allowed=%s want=%t err=%v", pull, wantPull, err)
 	}
 	result, err := os.ReadFile(filepath.Join(dir, "result"))
 	if err != nil || (string(result) == "accepted") != receive {

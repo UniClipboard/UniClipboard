@@ -114,7 +114,7 @@ func executeConfig(ctx context.Context, c *api.Client, args []string) error {
 	}
 	if len(args) > 1 {
 		var raw []byte
-		if args[0] == "set" {
+		if len(args) == 3 {
 			raw, err = config.Set(st.Config, args[1], args[2])
 		} else {
 			raw, err = os.ReadFile(args[1])

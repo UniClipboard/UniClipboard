@@ -164,6 +164,10 @@ def render(data):
              f" · Earlier failed receipts {len(data.get('previous_failures', []))}", "",
              "| Shard | Planned | Passed | Skipped | Failed | Seconds | Attempt |",
              "|---|---:|---:|---:|---:|---:|---:|"]
+    if "proposal" in plan:
+        proposal = plan["proposal"]
+        lines[3:3] = [f"Shadow race scope · {proposal['level']} · {len(proposal['selected'])} packages "
+                      f"· {len(proposal['excluded'])} proposed exclusions · {proposal['reason']}"]
     counts = Counter()
     for name, wanted in sorted(plan.get("expected", {}).items()):
         record = results.get(name, {})

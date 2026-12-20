@@ -37,6 +37,12 @@ GLOBAL_ALL_FILES = {
     "tools/ci/pr_changes.py",
     "tools/ci/pr_changes_test.py",
     "tools/ci/pr_checks_e2e.py",
+    "tools/ci/pr_evidence.py",
+    "tools/ci/pr_evidence_e2e.py",
+    "tools/ci/pr_inventory.py",
+    "tools/ci/pr_impact.py",
+    "tools/ci/pr_impact_e2e.py",
+    "tools/ci/testinventory/main.go",
 }
 
 DESKTOP_E2E_WORKFLOW_FILES = {
@@ -408,7 +414,7 @@ def revision(ref: str) -> str:
     return git("rev-parse", "--verify", "--end-of-options", ref).decode("ascii").strip()
 
 
-def read_diff(base: str, head: str) -> dict[str, bool]:
+def read_diff(base: str, head: str, structural=None) -> dict[str, bool]:
     """A true value proves an in-place architecture text edit in this comparison."""
     raw = git("diff", "--raw", "--numstat", "-z", "--no-abbrev", "--no-renames",
               "--no-ext-diff", "--no-textconv", "--ignore-submodules=none", base, head, "--")
@@ -422,6 +428,8 @@ def read_diff(base: str, head: str) -> dict[str, bool]:
         if status not in (b"M", b"A", b"D", b"T") or not fields[i + 1]:
             raise ValueError("unexpected raw Git entry")
         path = os.fsdecode(fields[i + 1])
+        if structural is not None and (status in (b"D", b"T") or mode not in (b"100644", b"100755")):
+            structural.add(path)
         changes[path] = (
             status == b"M" and old_mode == mode and mode in (b"100644", b"100755")
             and old_id != new_id and re.fullmatch(r"docs/architecture/[^/]+\.md", path) is not None
@@ -434,6 +442,10 @@ def read_diff(base: str, head: str) -> dict[str, bool]:
         if os.fsdecode(name) != path:
             raise ValueError("inconsistent Git statistics")
         changes[path] &= added.isdigit() and removed.isdigit()
+    if structural is not None and any(p.endswith(".go") for p in changes):
+        tags = git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-only", "-z",
+                   "-G^//[[:space:]]*(go:build|[+]build)", base, head, "--", "*.go")
+        structural.update(os.fsdecode(p) for p in tags.split(b"\0") if p)
     return changes
 
 
@@ -450,6 +462,7 @@ class Diff:
     files: int | None = None
     fallback: str = ""
     desktop_only: bool = False
+    structural: tuple[str, ...] = ()
 
 
 def read_event(args: argparse.Namespace) -> Diff:
@@ -474,8 +487,10 @@ def read_event(args: argparse.Namespace) -> Diff:
             raise ValueError("cannot identify a unique PR merge base")
         diff.merge_base = bases[0]
         # Both path sets are mandatory. An unreadable set could hide an isolated scenario.
-        original = read_diff(diff.merge_base, diff.head)
-        preview = read_diff(diff.base, candidate)
+        structural = set()
+        original = read_diff(diff.merge_base, diff.head, structural)
+        preview = read_diff(diff.base, candidate, structural)
+        diff.structural = tuple(sorted(structural))
         diff.paths = sorted(original.keys() | preview.keys())
         diff.original, diff.preview = len(original), len(preview)
         try:
@@ -626,7 +641,7 @@ def plan_checks(args: argparse.Namespace, diff: Diff) -> dict:
         "run": os.getenv("GITHUB_RUN_ID", ""), "attempt": os.getenv("GITHUB_RUN_ATTEMPT", ""),
         "original_paths": diff.original, "preview_paths": diff.preview, "files": diff.files,
         "reported": args.changed_files, "fallback": diff.fallback, "unmatched": hits.get("unmatched"),
-        "jobs": jobs, "outputs": outputs, "paths": paths,
+        "jobs": jobs, "outputs": outputs, "paths": paths, "structural": diff.structural,
     }
 
 

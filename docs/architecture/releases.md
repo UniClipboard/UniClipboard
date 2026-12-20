@@ -717,6 +717,13 @@ memory reporter updates one bot comment using bounded counts for the tested
 head. Run `python3 -B tools/ci/pr_evidence_e2e.py` to replay the local report
 checks on two real packages.
 
+The [impact calculation](../../tools/ci/pr_impact.py) records a proposed
+race list alongside the existing list. Production imports propagate through
+callers. Test-only imports, external tests and test embeds stop at the test
+owner. Deleted, moved or unclassified inputs retain broader coverage.
+Run `python3 -B tools/ci/pr_impact_e2e.py` to compare every compiler input
+against the dependencies of the test binaries for the current race target.
+
 The `pr-checks-plan-<attempt>` artifact records revision and tree IDs, the run and attempt, comparison counts, fallback reasons, job scopes and Actions outputs. Check the effective package scope in the Go job summary. An unknown input without a separate owner selects broad core coverage. Root-module Go files select Lint and race even outside the usual directories. Changes to the strict lint configuration select Lint. The CJK installer selects Go race, both UI shards and full DesignSpec.
 
 When `desktop_e2e` is true, detection runs `python3 -B app/desktop/e2e/run.py catalog --check`. This checks the generated case table even when the diff selects no Go race tests or a queue defers smoke to the merge group.

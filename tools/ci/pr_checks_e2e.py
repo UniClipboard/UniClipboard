@@ -235,6 +235,17 @@ def exercise(repo, results):
     if any(path not in group["jobs"][job]["reason"] for job, path in matched.items()):
         raise AssertionError("missing input in the merge group summary")
 
+    for name, change, structural in (
+        ("new-package", {"new/model.go": "package model"}, []),
+        ("moved-source", {VIEW: None, "new/view.go": "original"}, [VIEW]),
+        ("deleted-source", {VIEW: None}, [VIEW]),
+        ("build-change", {VIEW: "//go:build windows\n\npackage view"}, [VIEW]),
+    ):
+        check(name, preview(change), "lint test" if name == "new-package" else
+              DESKTOP + " desktop_e2e" + ("" if name == "moved-source" else " desktop_race_only"))
+        if results[name]["structural"] != structural:
+            raise AssertionError((name, results[name]["structural"]))
+
     step = jobs["test"]["steps"][0]
     for state in ("success", "skipped", "cancelled", "failure", ""):
         env = dict(CORE_EXPECTED="skipped", CORE_RESULT="skipped", DESKTOP_UI_EXPECTED="skipped",

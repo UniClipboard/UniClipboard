@@ -7,6 +7,7 @@ import subprocess
 import sys
 
 from pr_changes import ROOT
+from pr_impact import PRODUCTION, TEST, proposal
 
 UI = "/app/desktop/internal/desktopui"
 RECORDER = "/tools/uipreview/cmd/recorder"
@@ -14,6 +15,7 @@ RECORDER = "/tools/uipreview/cmd/recorder"
 
 def packages():
     fields = "ImportPath,Dir,Incomplete,Imports,TestImports,XTestImports,TestGoFiles,XTestGoFiles"
+    fields += "," + ",".join(PRODUCTION + TEST[2:])
     raw = subprocess.check_output(["go", "list", "-race", "-mod=readonly", "-json=" + fields, "./..."], text=True)
     decoder = json.JSONDecoder()
     index = 0
@@ -65,6 +67,7 @@ def inventory(plan):
     ui, = (p for p in entries if p.endswith(UI))
     jobs = plan["jobs"]
     core = old_scope(entries, ui, jobs["test_core"]["scope"])
+    plan["proposal"] = proposal(plan, entries, core, ui)
     expected = {}
     if core:
         expected["core"] = {p: names[p] for p in core}
@@ -97,7 +100,7 @@ def inventory(plan):
         if sorted(both) != sorted(s["id"] for s in selected):
             raise ValueError("case missing from smoke shards")
     plan.update(expected=expected, inventory=names, desktop_cases=[s["id"] for s in cases],
-                target=subprocess.check_output(["go", "env", "-json", "GOOS", "GOARCH", "CGO_ENABLED",
-                                               "GOVERSION"], text=True).strip())
+                target=json.loads(subprocess.check_output(["go", "env", "-json", "GOOS", "GOARCH", "CGO_ENABLED",
+                                               "GOVERSION"], text=True)))
     print(f"Discovered {len(entries)} packages, {sum(map(len, names.values()))} Go tests, "
           f"{len(cases)} Desktop cases for {len(expected)} selected shards")

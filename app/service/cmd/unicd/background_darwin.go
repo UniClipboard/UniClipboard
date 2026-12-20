@@ -50,11 +50,13 @@ func runDarwinDaemon(mode servicelifecycle.Mode, login bool) error {
 	case err := <-stopped:
 		return err
 	case <-requested:
-		if !setBackgroundActivationPolicy() {
-			logDaemonStderr("macOS background activation policy is unavailable")
-		}
+		app := backgroundApplication()
+
 		close(prepared)
-		return <-stopped
+		if app == 0 {
+			return <-stopped
+		}
+		return serveAppEvents(app, stopped)
 	}
 }
 
@@ -69,33 +71,42 @@ func inDarwinAppBundle() bool {
 		filepath.Ext(filepath.Dir(contents)) == ".app"
 }
 
-func setBackgroundActivationPolicy() bool {
-	// Use the process policy directly. Creating an NSApplication for this
-	// single request keeps its UI state alive for the life of the daemon.
-	lib, err := purego.Dlopen("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices", purego.RTLD_NOW|purego.RTLD_LOCAL)
-	if err == nil {
-		var transform func(*[2]uint32, uint32) int32
-		if symbol, lookupErr := purego.Dlsym(lib, "TransformProcessType"); lookupErr == nil {
-			purego.RegisterFunc(&transform, symbol)
-			const currentProcess = 2
-			const backgroundApplication = 2
-			psn := [2]uint32{0, currentProcess}
-			if transform(&psn, backgroundApplication) == 0 {
-				return true
-			}
-		}
-	}
-	return setAppKitBackgroundPolicy()
-}
-
-func setAppKitBackgroundPolicy() bool {
+// Background registration alone leaves the WindowServer event queue unattended.
+func backgroundApplication() objc.ID {
 	_, err := purego.Dlopen("/System/Library/Frameworks/AppKit.framework/AppKit", purego.RTLD_NOW|purego.RTLD_GLOBAL)
 	if err != nil {
-		return false
+		logDaemonStderr("macOS AppKit is unavailable")
+		return 0
 	}
-	pool := objc.Send[objc.ID](objc.ID(objc.GetClass("NSAutoreleasePool")), objc.RegisterName("new"))
-	defer objc.Send[objc.ID](pool, objc.RegisterName("drain"))
-	app := objc.Send[objc.ID](objc.ID(objc.GetClass("NSApplication")), objc.RegisterName("sharedApplication"))
+	pool := objc.ID(objc.GetClass("NSAutoreleasePool")).Send(objc.RegisterName("new"))
+	defer pool.Send(objc.RegisterName("drain"))
+	app := objc.ID(objc.GetClass("NSApplication")).Send(objc.RegisterName("sharedApplication"))
 	const activationPolicyProhibited int64 = 2
-	return objc.Send[bool](app, objc.RegisterName("setActivationPolicy:"), activationPolicyProhibited)
+	if app == 0 || !objc.Send[bool](app, objc.RegisterName("setActivationPolicy:"), activationPolicyProhibited) {
+		logDaemonStderr("macOS background activation policy is unavailable")
+	}
+	return app
+}
+
+// Dispatch events without NSApplication.run, which installs its own quit handler.
+// Bound the idle wait so Go can finish shutdown even when no events arrive.
+func serveAppEvents(app objc.ID, stopped <-chan error) error {
+	pool := objc.ID(objc.GetClass("NSAutoreleasePool")).Send(objc.RegisterName("new"))
+	defer pool.Send(objc.RegisterName("drain"))
+	mode := objc.ID(objc.GetClass("NSString")).Send(objc.RegisterName("stringWithUTF8String:"), "kCFRunLoopDefaultMode")
+	next := objc.RegisterName("nextEventMatchingMask:untilDate:inMode:dequeue:")
+	send := objc.RegisterName("sendEvent:")
+	for {
+		select {
+		case err := <-stopped:
+			return err
+		default:
+		}
+		eventPool := objc.ID(objc.GetClass("NSAutoreleasePool")).Send(objc.RegisterName("new"))
+		until := objc.ID(objc.GetClass("NSDate")).Send(objc.RegisterName("dateWithTimeIntervalSinceNow:"), float64(1))
+		if event := app.Send(next, ^uintptr(0), until, mode, true); event != 0 {
+			app.Send(send, event)
+		}
+		eventPool.Send(objc.RegisterName("drain"))
+	}
 }

@@ -27,6 +27,7 @@ Builds:
       - echo '7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840  go1.27.4.linux-amd64.tar.gz' | sha256sum -c
       - tar -xzf go1.27.4.linux-amd64.tar.gz -C /opt/unic-tools
       - sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0' 'cmake;3.22.1'
+    output: app/expo/android/app/build/outputs/apk/release/app-release-unsigned.apk
     rm:
       - .agents
       - docs/exec/baselines
@@ -56,7 +57,6 @@ Builds:
       - export PATH=/opt/unic-tools/node-v22.23.4-linux-x64/bin:/opt/unic-tools/go/bin:$PATH
       - bash app/expo/scripts/build-fdroid-android.sh assemble
     ndk: 27.1.12297006
-    output: app/expo/android/app/build/outputs/apk/release/app-release-unsigned.apk
 
 AutoUpdateMode: None
 UpdateCheckMode: None

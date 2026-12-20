@@ -120,6 +120,13 @@ class Fixture:
                 "type": "commit", "sha": BASE if self.source_mismatch else SOURCE,
             }}
         if path.endswith("/contents/" + submission.TEMPLATE_PATH):
+            if self.build == 228:
+                # Published tags can place output last, as in build 254.
+                lines = RECIPE.splitlines(keepends=True)
+                output = next(line for line in lines if line.startswith("    output:"))
+                lines.remove(output)
+                lines.insert(next(i for i, line in enumerate(lines) if line.startswith("    ndk:")) + 1, output)
+                return 200, "".join(lines)
             return 200, RECIPE
         raise AssertionError(path)
 
@@ -160,6 +167,9 @@ def exercise(fixture, base):
     assert fixture.commits == len(fixture.mrs) == 1
     initial_branch = fixture.mrs[0]["source_branch"]
     initial_recipe = fixture.branches[initial_branch]
+    assert initial_recipe.index("    output: ") < initial_recipe.index("    rm:")
+    assert all(line == line.rstrip() for line in initial_recipe.splitlines())
+    assert "\n\nAutoUpdateMode:" in initial_recipe
     fixture.branches[initial_branch] = initial_recipe.replace(SOURCE, BASE)
     run("existing_request_changed", "Review the existing F-Droid merge request", success=False)
     assert fixture.commits == len(fixture.mrs) == 1
@@ -179,6 +189,8 @@ def exercise(fixture, base):
     assert fixture.commits == len(fixture.mrs) == 2
     updated = fixture.branches[fixture.mrs[1]["source_branch"]]
     metadata = YAML(typ="safe").load(updated)
+    assert "\n\n  - versionName:" in updated
+    assert "\n\nAutoUpdateMode:" in updated
     assert updated.startswith("# Maintainer comment\n")
     assert metadata["Repo"] == f"https://github.com/{submission.REPO}"
     assert [row["versionCode"] for row in metadata["Builds"]] == [228, 229]

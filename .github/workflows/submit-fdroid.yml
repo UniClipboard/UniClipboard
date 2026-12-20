@@ -49,5 +49,5 @@ jobs:
             echo "F-Droid submission is inactive. Configure the fdroid environment to enable it." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          python3 -m pip install --disable-pip-version-check ruamel.yaml==0.18.16
+          python3 -m pip install --disable-pip-version-check ruamel.yaml==0.18.10
           python3 -B tools/release/fdroid_submit.py "$TAG_NAME"

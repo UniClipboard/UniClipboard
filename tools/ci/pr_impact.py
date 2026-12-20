@@ -6,7 +6,7 @@ from pathlib import Path, PurePosixPath
 import subprocess
 import sys
 
-from pr_changes import GLOBAL_ALL_FILES, SELECTOR_PREFIXES
+from pr_changes import DESKTOP_CATALOG, GLOBAL_ALL_FILES, SELECTOR_PREFIXES, desktop_components_only
 from pr_owners import audit, bind
 
 PRODUCTION = ("GoFiles", "CgoFiles", "CFiles", "CXXFiles", "MFiles", "HFiles", "FFiles",
@@ -56,7 +56,16 @@ class Graph:
         return seen
 
 
-def proposal(plan, entries, core, ui, inputs):
+def companion_text(plan, path):
+    # The catalogue has its own check. Require an actual isolated case in smoke.
+    if path == DESKTOP_CATALOG and (plan["jobs"]["desktop-e2e"]["scope"] != "run"
+                                    or not plan["outputs"]["desktop_e2e_extra_cases"]):
+        return False
+    return all(plan["diff"].get(side, {}).get(path, {}).get("text_edit")
+               for side in ("original", "preview"))
+
+
+def proposal(plan, entries, core, ui, inputs, *, trial=False):
     """Calculate the candidate scope before applying the execution gates."""
     graph = Graph(entries)
     try:
@@ -69,7 +78,8 @@ def proposal(plan, entries, core, ui, inputs):
     paths = plan["paths"]
     reasons = graph.affected(paths)
     unknown = [p for p in paths if p not in graph.files and not (
-        p.startswith("docs/architecture/") and p.endswith(".md") and plan["outputs"]["desktop_race_only"] == "true"
+        (p.startswith("docs/architecture/") and p.endswith(".md") and plan["outputs"]["desktop_race_only"] == "true")
+        or (trial and companion_text(plan, p))
     )]
     affected_core = (reasons.keys() & entries.keys()) - {ui}
     for owner in sorted(opaque.keys() & set(core)):
@@ -78,6 +88,8 @@ def proposal(plan, entries, core, ui, inputs):
     suites = sorted(k[4:] for k in reasons if k.startswith("job:"))
     scope = plan["jobs"]["test_core"]["scope"]
     outside = [s for s in suites if plan["jobs"][s]["scope"] == "off"]
+    if trial and scope == "desktop" and desktop_components_only(paths):
+        outside = [s for s in outside if s != "desktop-e2e"]
     if ui in reasons and plan["jobs"]["desktop_ui_race"]["scope"] == "off":
         outside.append("desktop_ui_race")
     level, reason = "L0", "Go inputs and their consumers"

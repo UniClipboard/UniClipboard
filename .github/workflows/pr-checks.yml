@@ -80,7 +80,7 @@ jobs:
       unicd_memory: ${{ steps.classify.outputs.unicd_memory }}
       desktop_idle_memory: ${{ steps.classify.outputs.desktop_idle_memory }}
       desktop_e2e: ${{ steps.classify.outputs.desktop_e2e }}
-      desktop_e2e_extra_cases: ${{ steps.classify.outputs.desktop_e2e_extra_cases }}
+      desktop_e2e_extra_cases: ${{ steps.pairs.outputs.extra || steps.classify.outputs.desktop_e2e_extra_cases }}
       desktop_race_only: ${{ steps.classify.outputs.desktop_race_only }}
       desktop_ui: ${{ steps.classify.outputs.desktop_ui }}
       full_designspec: ${{ steps.classify.outputs.full_designspec }}
@@ -152,12 +152,14 @@ jobs:
           python3 -B tools/ci/pr_changes.py "${args[@]}" --head "$HEAD_SHA" \
             --discover --github-output "$GITHUB_OUTPUT" --plan "$RUNNER_TEMP/pr-checks-plan.json"
       - name: Exercise ownership, execution and failure controls
+        id: pairs
         if: steps.classify.outputs.compare == 'true'
         run: |
           python3 -B tools/ci/pr_selection_e2e.py
           python3 -B tools/ci/pr_evidence_e2e.py
           python3 -B tools/ci/pr_audit_e2e.py
           python3 -B tools/ci/pr_rollout.py "$RUNNER_TEMP/pr-checks-plan.json"
+          jq -r '"extra=" + .outputs.desktop_e2e_extra_cases' "$RUNNER_TEMP/pr-checks-plan.json" >> "$GITHUB_OUTPUT"
       - name: Retain selection evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -311,7 +313,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [compare, trial-3328]
+        shard: [compare, trial-3337, trial-3321, trial-3299, trial-3276, trial-old-3362, trial-3362, trial-3292]
     needs: changes
     if: needs.changes.outputs.compare == 'true'
     runs-on: ubuntu-latest

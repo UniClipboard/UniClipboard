@@ -163,7 +163,7 @@ def inventory(plan, args, diff, token, *, trial=False):
     ui, = (p for p in entries if p.endswith(UI))
     jobs = plan["jobs"]
     core = old_scope(entries, ui, jobs["test_core"]["scope"])
-    plan["proposal"] = proposal(plan, entries, core, ui, inputs)
+    plan["proposal"] = proposal(plan, entries, core, ui, inputs, trial=trial)
     for path in plan["paths"]:
         if path.endswith(".go") and not path.endswith("_test.go") and (ROOT / path).is_file():
             for index, line in enumerate((ROOT / path).read_text(errors="replace").splitlines(), 1):

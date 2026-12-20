@@ -234,3 +234,14 @@ the core job only. The ownership replay kept root coverage for a deletion,
 an outside runtime reader and missing validation. A stricter check on modes
 and source directives reproduced the identical 44-package list before
 activation.
+
+### Stage 2. Companion text and Desktop components
+
+Use each recorded first-parent diff for this comparison. Reconstructing
+a parent from old file contents incorrectly included later changes to
+`//go:build` in four files for #3321. The experiment therefore takes both
+the file set and metadata from that historical pair. It runs the two
+package lists on the current merge tree. It does not rerun an old release.
+Keep the normal selector active during measurement. Include the two
+changed isolated cases in addition to the current smoke list. Require
+`TestAuditTransportPathRecording` in the #3299 plan.

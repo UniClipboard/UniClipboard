@@ -410,6 +410,12 @@ def revision(ref: str) -> str:
     return git("rev-parse", "--verify", "--end-of-options", ref).decode("ascii").strip()
 
 
+COMPANION = re.compile(
+    r"docs/(?:architecture|contracts)/[^/]+[.]md|docs-site/content/docs/(?:en|zh)/[^/]+/[^/]+[.]mdx"
+)
+DESKTOP_CATALOG = "app/desktop/e2e/CASES.md"
+
+
 def read_diff(base: str, head: str, structural=None, stats=None) -> dict[str, bool]:
     """A true value proves an in-place architecture text edit in this comparison."""
     raw = git("diff", "--raw", "--numstat", "-z", "--no-abbrev", "--no-renames",
@@ -426,6 +432,9 @@ def read_diff(base: str, head: str, structural=None, stats=None) -> dict[str, bo
         path = os.fsdecode(fields[i + 1])
         if stats is not None:
             stats[path] = {"status": status.decode("ascii")}
+            if (status == b"M" and old_mode == mode == b"100644" and old_id != new_id
+                    and (COMPANION.fullmatch(path) or path == DESKTOP_CATALOG)):
+                stats[path]["text_edit"] = True
         if structural is not None and (status in (b"D", b"T") or mode not in (b"100644", b"100755")):
             structural.add(path)
         changes[path] = (
@@ -442,6 +451,8 @@ def read_diff(base: str, head: str, structural=None, stats=None) -> dict[str, bo
         if stats is not None:
             stats[path].update(added=int(added) if added.isdigit() else None,
                                removed=int(removed) if removed.isdigit() else None)
+            if not (added.isdigit() and removed.isdigit()):
+                stats[path].pop("text_edit", None)
         changes[path] &= added.isdigit() and removed.isdigit()
     if structural is not None and any(p.endswith(".go") for p in changes):
         tags = git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-only", "-z",
@@ -560,6 +571,13 @@ def boolean(value: bool) -> str:
     return "true" if value else "false"
 
 
+def desktop_components_only(paths: list[str]) -> bool:
+    return all(
+        re.fullmatch(r"app/desktop/internal/desktopkit/[\w-]+\.go", p)
+        and not p.endswith("/acceptance_test.go") for p in paths
+    )
+
+
 def plan_checks(args: argparse.Namespace, diff: Diff, runtime=()) -> dict:
     paths = diff.paths
     broad = bool(diff.fallback)
@@ -585,10 +603,7 @@ def plan_checks(args: argparse.Namespace, diff: Diff, runtime=()) -> dict:
     compare = direct and not diff.fallback and race == "root" and any(
         p.startswith(SELECTOR_PREFIXES) for p in paths
     )
-    component = race == "desktop" and all(
-        re.fullmatch(r"app/desktop/internal/desktopkit/[\w-]+\.go", p)
-        and not p.endswith("/acceptance_test.go") for p in paths
-    )
+    component = race == "desktop" and desktop_components_only(paths)
     smoke = "desktop_e2e" in hits and not component
     design = "full" if "full_designspec" in hits else "smoke" if "desktop_ui" in hits else "off"
     extra = extra_desktop_e2e_cases(paths)

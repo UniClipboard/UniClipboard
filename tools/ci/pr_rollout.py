@@ -2,42 +2,32 @@
 import argparse
 from copy import deepcopy
 import json
-import os
 from pathlib import Path
-import subprocess
 import sys
-from tempfile import TemporaryDirectory
 
-from pr_changes import Diff, plan_checks, read_diff
+from pr_changes import Diff, git, plan_checks, read_diff, revision
 import pr_inventory
 import pr_impact
 
-# Compare the old plan and the candidate on the checked-out tree. Reconstruct
-# the affected files of the parent without changing the checkout or real plan.
+# Use exact historical file metadata. Later changes to build constraints must not
+# become part of an earlier diff. Discover and run both lists on the CI merge tree.
 SAMPLES = {
-    "3328": "02969ff611cf61b8b5cca1d87b6966f67b8a5573",
+    "3337": "c4a46a9ae91c78854c78cfd18f116910a96061dd",
+    "3321": "52abbd556f96e76858577e3e41dd19609212bcd6",
+    "3299": "b4ced3ea1466aea3897c290fad332625dd9ce2b9",
+    "3276": "e142331b443bdf08df2b23d562bbb1d7e435d31c",
+    "3362": "fec358aaae147f9acf5837f23cf0721304322c15",
+    "3292": "678890dd26e980917f071e1236a245b0b2315f1c"
 }
 
 
 def diff_for(sha):
-    def git(*args, env=None):
-        return subprocess.check_output(["git", *args], env=env, text=True).strip()
-
-    original = read_diff(sha + "^1", sha)
-    head = git("rev-parse", "HEAD")
-    with TemporaryDirectory() as temp:
-        env = dict(os.environ, GIT_INDEX_FILE=str(Path(temp) / "index"),
-                   GIT_AUTHOR_NAME="Replay", GIT_AUTHOR_EMAIL="replay@example.invalid",
-                   GIT_COMMITTER_NAME="Replay", GIT_COMMITTER_EMAIL="replay@example.invalid")
-        git("read-tree", head, env=env)
-        git("restore", "--source=" + sha + "^1", "--staged", "--", *sorted(original), env=env)
-        base = git("commit-tree", git("write-tree", env=env), "-m", "paired base", env=env)
+    base = revision(sha + "^1")
+    head = revision("HEAD")
     structural, stats = set(), {}
-    paths = read_diff(base, head, structural, stats)
-    if paths.keys() != original.keys():
-        raise ValueError("historical paths no longer match the checkout")
-    count = git("diff", "--find-renames", "--name-only", "-z", base, head).count("\0")
-    return Diff(sorted(paths), base=base, head=head, candidate=head, tree=git("rev-parse", "HEAD^{tree}"),
+    paths = read_diff(base, sha, structural, stats)
+    count = git("diff", "--find-renames", "--name-only", "-z", base, sha).count(b"\0")
+    return Diff(sorted(paths), base=base, head=sha, candidate=head, tree=revision("HEAD^{tree}"),
                 merge_base=base, original=len(paths), preview=len(paths), files=count,
                 structural=sorted(structural), stats=dict(original=stats, preview=stats),
                 desktop_only=all(p.startswith("app/desktop/") or paths[p] for p in paths))
@@ -84,6 +74,21 @@ def run(file):
         plan["trials"][shard] = dict(source=source, revision=sha, paths=diff.paths, reason=new["proposal"]["reason"],
                                      extra_cases=new["outputs"]["desktop_e2e_extra_cases"])
         print(label, source, len(before), "->", len(expected[shard]), new["proposal"]["reason"])
+    # Exercise both additional cases selected by the historical inputs on this same checkout.
+    sys.path.insert(0, str(Path.cwd()))
+    from app.desktop.e2e import run as desktop
+    extra = set(desktop.parse_case_list(plan["outputs"]["desktop_e2e_extra_cases"]))
+    for case in plan["trials"].values():
+        extra.update(desktop.parse_case_list(case["extra_cases"]))
+    if not any(p.endswith("/engine/internal/delivery") and "TestAuditTransportPathRecording" in names
+               for p, names in expected["trial-3299"].items()):
+        raise ValueError("lost delivery consumer")
+    if not {"quick-panel", "history-delete-selection"} <= extra:
+        raise ValueError("lost changed Desktop cases")
+    selected = desktop.filter_eligible(desktop.cases(), "smoke", sorted(extra))
+    for index in (1, 2):
+        expected[f"smoke-{index}"] = desktop.select_shard(selected, index, 2)
+    plan["outputs"]["desktop_e2e_extra_cases"] = ",".join(sorted(extra))
     file.write_text(json.dumps(plan, indent=2))
 
 

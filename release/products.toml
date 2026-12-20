@@ -9,9 +9,9 @@ targets = ["darwin-arm64", "darwin-amd64", "linux-arm64", "linux-amd64", "window
 version = "2.7.0"
 build_number = 1
 targets = ["darwin-arm64", "darwin-amd64", "linux-arm64", "linux-amd64", "windows-amd64", "windows-arm64"]
-cli_version = "2.5.0"
-cli_build_number = 8
-cli_manifest_sha256 = "35067fd2d79369e65a7bd94a58b9dbddc4888d84e0b01bef248e5ff2efd17ad6"
+cli_version = "2.6.0"
+cli_build_number = 6
+cli_manifest_sha256 = "e474a986cf06cc345b068ffb128c361d479b3d3d341c6601576c8b65216f5dcc"
 
 # Configure the durable raw Ed25519 public key before enabling in-app updates.
 update_public_key = "4/pGKRfV8KGneAnMEci+DnpdrnoFLM5uVhDq0Kp/pvk="

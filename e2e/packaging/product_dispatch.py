@@ -20,6 +20,66 @@ DESKTOP = "Advance and verify Desktop channel / deliver"
 CLI = "Publish CLI to npm"
 
 
+def aur_cases(work):
+    from pr_changes import load_yaml
+
+    workflow = load_yaml(ROOT / ".github/workflows/release-aur.yml")
+    job = workflow["jobs"]["release"]
+    strategy = job["strategy"]
+    if strategy["fail-fast"] or strategy["matrix"]["package"] != (
+        """${{ fromJSON(inputs.binary_only && '["binary"]' || '["binary","source"]') }}"""
+    ):
+        raise ValueError("AUR jobs must run independently with binary-only recovery")
+    steps = job["steps"]
+    lab = work / "aur"
+    lab.mkdir()
+    # Run the actual build commands. Only the container boundary is replaced.
+    for command in ("cp", "mkdir"):
+        (lab / command).symlink_to(shutil.which(command))
+    docker = lab / "docker"
+    docker.write_text("""#!/bin/sh
+case "$*" in
+  *aur-build:/work*) exit 4 ;;
+  *aur-binary:/work*) exit 0 ;;
+  *) exit 2 ;;
+esac
+""")
+    docker.chmod(0o755)
+    for package, recipe, code in (
+        ("source", "uniclipboard-git", 4),
+        ("binary", "uniclipboard-official-bin", 0),
+    ):
+        folder = lab / "dist/channel/aur" / recipe
+        folder.mkdir(parents=True)
+        (folder / "PKGBUILD").write_text("source=('git+fixture#branch=main')\n")
+        guard = f"matrix.package == '{package}'"
+        [build] = [s for s in steps if s.get("if") == guard]
+        [publish] = [
+            s
+            for s in steps
+            if s.get("run") == f"bash tools/release/package-aur.sh {recipe}"
+        ]
+        flags = "inputs.publish && "
+        if package == "binary":
+            flags += "inputs.publish_binary && "
+        if (
+            publish["if"]
+            != guard + " && " + flags + "steps.release.outputs.publish == 'true'"
+        ):
+            raise ValueError(
+                "AUR publication must require verified Stable and explicit opt-in"
+            )
+        result = subprocess.run(
+            ["/bin/bash", "-eo", "pipefail", "-c", build["run"]],
+            cwd=lab,
+            env=dict(PATH=str(lab), PREVIEW_SOURCE=""),
+            timeout=10,
+        )
+        yield dict(
+            case=f"AUR {package} with source failure", passed=result.returncode == code
+        )
+
+
 def dispatch_cases(work):
     sys.path.insert(0, str(ROOT / "tools/ci"))
     from pr_changes import load_yaml
@@ -490,6 +550,7 @@ def main():
                 )
             )
         results.extend(dispatch_cases(work))
+        results.extend(aur_cases(work))
     passed = all(result["passed"] for result in results)
     report = output / "report.json"
     digest = save(

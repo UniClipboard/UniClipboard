@@ -58,6 +58,7 @@ jobs:
         id: transition
         run: '"$RUNNER_TEMP/devloop" action transition'
         env:
+          DEVLOOP_GATE_PUBLIC_KEY: ${{ vars.DEVLOOP_GATE_PUBLIC_KEY }}
           DEVLOOP_STATE_PRIVATE_KEY: ${{ secrets.DEVLOOP_STATE_PRIVATE_KEY }}
           GH_TOKEN: ${{ steps.writer.outputs.token }}
           ISSUE: ${{ inputs.issue }}

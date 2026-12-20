@@ -704,6 +704,19 @@ CLI and service changes run production headless E2E when the classifier selects 
 
 The [planner](../../tools/ci/pr_changes.py) verifies the PR checkout and both parents against the event. Strict Lint uses the first parent. The planner compares the original PR paths with the first-parent preview paths. It counts both sides of a move and checks the rename-aware file count separately. Invalid event revisions, unreadable branch rules or unavailable PR path sets fail detection. When the event base differs from the first parent, update the PR branch from the target and check the new preview. Do not reuse a result from the old event. A count or path mismatch selects full core coverage. The planner takes case paths from both sets. It adds only cases that still exist and are registered as isolated in the preview. An invoked package workflow selects all six targets if it cannot verify its comparison. Standalone workflows keep their own path filters. Package acceptance includes its legacy Desktop offer test. Main pushes can reach detection for root Go files, the recorder plan, macOS settings resources and contract test vectors.
 
+The [inventory](../../tools/ci/pr_inventory.py) reads the Go race build inputs and
+uses the Go parser to enumerate top-level tests. The Desktop runner owns
+case IDs and shard assignment. The [report](../../tools/ci/pr_evidence.py)
+checks Go JSON results and Desktop smoke manifests against that inventory
+and verifies dependency job outcomes. Missing or unexpected tests fail
+verification. Explicit test skips are separate from missing results. Other
+jobs retain job-level evidence. A partial rerun can carry successful receipts
+from the same candidate and workflow run. See the Actions summary and
+`pr-test-report-<attempt>` for the JSON and Markdown results. The default-branch
+memory reporter updates one bot comment using bounded counts for the tested
+head. Run `python3 -B tools/ci/pr_evidence_e2e.py` to replay the local report
+checks on two real packages.
+
 The `pr-checks-plan-<attempt>` artifact records revision and tree IDs, the run and attempt, comparison counts, fallback reasons, job scopes and Actions outputs. Check the effective package scope in the Go job summary. An unknown input without a separate owner selects broad core coverage. Root-module Go files select Lint and race even outside the usual directories. Changes to the strict lint configuration select Lint. The CJK installer selects Go race, both UI shards and full DesignSpec.
 
 When `desktop_e2e` is true, detection runs `python3 -B app/desktop/e2e/run.py catalog --check`. This checks the generated case table even when the diff selects no Go race tests or a queue defers smoke to the merge group.

@@ -6,6 +6,9 @@ on:
       source_sha:
         type: string
         required: true
+      receipts:
+        type: boolean
+        default: false
       full:
         type: boolean
         required: true
@@ -35,6 +38,7 @@ jobs:
       # Linux Testers share app font state. Keep each shard in its own process.
       - name: Test design specification with race detector
         env:
+          RECEIPTS: ${{ inputs.receipts }}
           SHARD: ${{ matrix.shard }}
           UNIC_DESIGNSPEC_FULL: ${{ inputs.full && '1' || '0' }}
           UNIC_DESIGNSPEC_SHOT_ON_FAIL: "1"
@@ -49,7 +53,19 @@ jobs:
             smoke) ;;
             *) exit 1 ;;
           esac
-          go test -race -timeout 15m -count=1 -v -skip "$skip_regex" -run "$test_regex" ./app/desktop/internal/desktopui
+          args=(-skip "$skip_regex" -run "$test_regex" ./app/desktop/internal/desktopui)
+          if [[ "$RECEIPTS" == true ]]; then
+            python3 -B tools/ci/pr_evidence.py go "design-$SHARD" "$RUNNER_TEMP/receipt.json" "${args[@]}"
+          else
+            go test -race -timeout 15m -count=1 -v "${args[@]}"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always() && inputs.receipts
+        with:
+          name: pr-receipt-design-${{ matrix.shard }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/receipt.json
+          if-no-files-found: error
+          retention-days: 14
       - name: Upload annotated failure screenshots
         if: failure()
         uses: actions/upload-artifact@v4

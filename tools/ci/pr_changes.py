@@ -589,6 +589,7 @@ def plan_checks(args: argparse.Namespace, diff: Diff) -> dict:
     )
     main_pr = args.pull_request and os.getenv("PR_BASE_REF", "main") == "main"
     job("changes", True, event)
+    job("report", True, "compare execution with inventory")
     job("repository_docs", args.pull_request or args.merge_group, event)
     job("schema_check", args.preflight and flags["test"], hits.get("test") if args.preflight else "no preflight")
     job("lint", flags["lint"], hits.get("lint"))
@@ -625,7 +626,7 @@ def plan_checks(args: argparse.Namespace, diff: Diff) -> dict:
         "run": os.getenv("GITHUB_RUN_ID", ""), "attempt": os.getenv("GITHUB_RUN_ATTEMPT", ""),
         "original_paths": diff.original, "preview_paths": diff.preview, "files": diff.files,
         "reported": args.changed_files, "fallback": diff.fallback, "unmatched": hits.get("unmatched"),
-        "jobs": jobs, "outputs": outputs,
+        "jobs": jobs, "outputs": outputs, "paths": paths,
     }
 
 

@@ -175,10 +175,10 @@ GUI. Values use decimal MB. Engine uses the highest of nine windows. Helper
 and GUI use their respective idle peaks. The expandable Engine section
 retains all nine windows, search P95 and recovery time.
 
-The reporter marks unmeasured processes as “Not measured”. If no memory
-artifacts exist, the previous comment stays unchanged. The workflow
-serializes updates by source repository and branch. Failed runs, stale
-heads and older or duplicate run attempts cannot replace newer results.
+The reporter marks unmeasured processes as “Not measured”. A failed run or a run
+without memory artifacts shows the execution summary without a memory table.
+The workflow serializes updates by source repository and branch. Cancelled
+runs, stale heads and older or duplicate attempts cannot replace newer results.
 
 ### macOS unicd memory gate
 

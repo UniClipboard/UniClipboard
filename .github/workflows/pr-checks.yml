@@ -60,7 +60,7 @@ jobs:
   changes:
     name: Detect affected checks
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 12
     outputs:
       docs_site: ${{ steps.classify.outputs.docs_site }}
       linux_metadata: ${{ steps.classify.outputs.linux_metadata }}
@@ -84,6 +84,9 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
       - name: Verify PR check trigger rules
         run: |
           python3 -B -m unittest tools/ci/pr_changes_test.py
@@ -140,7 +143,10 @@ jobs:
           fi
           python3 -B tools/ci/pr_changes.py "${args[@]}" --head "$HEAD_SHA" \
             --github-output "$GITHUB_OUTPUT" --plan "$RUNNER_TEMP/pr-checks-plan.json"
+      - name: Discover Go tests and native Desktop cases
+        run: python3 -B tools/ci/pr_evidence.py inventory "$RUNNER_TEMP/pr-checks-plan.json"
       - name: Retain selection evidence
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: pr-checks-plan-${{ github.run_attempt }}
@@ -264,7 +270,16 @@ jobs:
           printf 'Effective race scope: %s (%s packages)\n' "$scope" "$(wc -l < "$list")" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Test with race detector
         shell: bash
-        run: xargs go test -race -timeout 15m < "$RUNNER_TEMP/go-packages.txt"
+        run: |
+          mapfile -t packages < "$RUNNER_TEMP/go-packages.txt"
+          python3 -B tools/ci/pr_evidence.py go core "$RUNNER_TEMP/receipt.json" "${packages[@]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pr-receipt-core-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/receipt.json
+          if-no-files-found: error
+          retention-days: 14
 
   desktop_ui_race:
     name: Desktop UI race tests (${{ matrix.shard }})
@@ -289,7 +304,14 @@ jobs:
           go-version-file: go.mod
       - *install_cjk_fonts
       - name: Test Desktop UI with race detector
-        run: go test -race -timeout 15m -count=1 -skip '${{ matrix.skip_regex }}' -run '${{ matrix.test_regex }}' ./app/desktop/internal/desktopui
+        run: python3 -B tools/ci/pr_evidence.py go "ui-${{ matrix.shard }}" "$RUNNER_TEMP/receipt.json" -skip '${{ matrix.skip_regex }}' -run '${{ matrix.test_regex }}' ./app/desktop/internal/desktopui
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pr-receipt-ui-${{ matrix.shard }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/receipt.json
+          if-no-files-found: error
+          retention-days: 14
 
   desktop_designspec:
     needs: changes
@@ -299,6 +321,7 @@ jobs:
     uses: ./.github/workflows/desktop-designspec.yml
     with:
       source_sha: ${{ github.sha }}
+      receipts: true
       full: ${{ needs.changes.outputs.full_designspec == 'true' }}
 
   test:
@@ -507,6 +530,16 @@ jobs:
         env:
           INCLUDE_CASES: ${{ needs.changes.outputs.desktop_e2e_extra_cases }}
         run: xvfb-run -a -s '-screen 0 1600x1000x24' make desktop-e2e SUITE=smoke SHARD="${{ matrix.shard }}/$DESKTOP_E2E_SMOKE_SHARDS" INCLUDE_CASES="$INCLUDE_CASES"
+      - name: Read the native case results
+        if: always()
+        run: python3 -B tools/ci/pr_evidence.py smoke "smoke-${{ matrix.shard }}" "$RUNNER_TEMP/receipt.json" .build/desktop-e2e
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pr-receipt-smoke-${{ matrix.shard }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/receipt.json
+          if-no-files-found: error
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -531,3 +564,45 @@ jobs:
     needs: changes
     if: needs.changes.outputs.release == 'true'
     uses: ./.github/workflows/release-checks.yml
+
+  report:
+    name: Verify PR test evidence
+    if: always()
+    needs:
+      - changes
+      - repository_docs
+      - codeql
+      - schema_check
+      - lint
+      - test_core
+      - desktop_ui_race
+      - desktop_designspec
+      - test
+      - headless
+      - bench_memory
+      - desktop-e2e
+      - docs_site
+      - linux_metadata
+      - release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: pr-*
+          path: ${{ runner.temp }}/evidence
+      - name: Check job outcomes, shards and tests
+        if: always()
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: python3 -B tools/ci/pr_evidence.py report "$RUNNER_TEMP/evidence" "$RUNNER_TEMP/report"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pr-test-report-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/report
+          if-no-files-found: error
+          retention-days: 14

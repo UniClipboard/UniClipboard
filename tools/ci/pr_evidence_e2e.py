@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""Run real race tests and exercise the report boundary with damaged receipts."""
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def main():
+    env = dict(os.environ, GITHUB_RUN_ID="42", GITHUB_RUN_ATTEMPT="1", GITHUB_STEP_SUMMARY="",
+               GITHUB_SHA="", PYTHONDONTWRITEBYTECODE="1")
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        output = root / "report"
+        plan = root / "pr-checks-plan.json"
+
+        def run(*args, accept=True):
+            result = subprocess.run([sys.executable, "-B", "tools/ci/pr_evidence.py", *args],
+                                    cwd=ROOT, env=env, capture_output=True, text=True, timeout=300)
+            if (result.returncode == 0) != accept:
+                raise AssertionError((args, result.stderr[-1000:], result.stdout[-600:]))
+            if args[0] == "report":
+                data = json.loads((output / "report.json").read_text())
+                assert bool(data["errors"]) != accept
+                return data
+
+        subprocess.run([sys.executable, "-B", "tools/ci/pr_changes.py", "--all", "--plan", plan],
+                       cwd=ROOT, env=env, check=True, stdout=subprocess.DEVNULL)
+        run("inventory", plan)
+        data = json.loads(plan.read_text())
+        assert len(data["expected"]["smoke-1"]) + len(data["expected"]["smoke-2"]) >= 11
+        packages = ["plugin/settings", "tools/uipreview/cmd/recorder"]
+        tests = {p: names for p, names in data["expected"]["core"].items()
+                 if p.split("/", 3)[-1] in packages}
+        assert len(tests) == 2 and all(tests.values())
+        data["expected"] = {"core": tests}
+        plan.write_text(json.dumps(data))
+        target = root / "core.json"
+        run("go", "core", target, *tests)
+        good = run("report", root, output)
+        original = json.loads(target.read_text())
+        checks = []
+        for name in ("missing-package", "missing-test", "wrong-revision", "wrong-attempt",
+                     "cancelled", "duplicate", "missing-shard"):
+            receipt = json.loads(json.dumps(original))
+            package = next(iter(tests))
+            if name == "missing-package":
+                del receipt["packages"][package]
+            elif name == "missing-test":
+                receipt["tests"][package].pop(next(iter(tests[package])))
+            elif name == "wrong-revision":
+                receipt["candidate"] = "0" * 40
+            elif name == "wrong-attempt":
+                receipt["attempt"] = "2"
+            elif name == "cancelled":
+                receipt["exit"] = 130
+            elif name == "duplicate":
+                (root / "copy.json").write_text(json.dumps(receipt))
+            target.write_text(json.dumps(receipt))
+            if name == "missing-shard":
+                target.unlink()
+            run("report", root, output, accept=False)
+            (root / "copy.json").unlink(missing_ok=True)
+            checks.append(name)
+        evidence = ROOT / ".artifacts/0074" / data["candidate"]
+        evidence.mkdir(exist_ok=True, parents=True)
+        (evidence / "evidence-e2e.json").write_text(json.dumps({"control": good, "rejected": checks}, indent=2))
+        print(f"Verified two real packages and rejected {len(checks)} incomplete executions in {evidence}")
+
+
+if __name__ == "__main__":
+    main()

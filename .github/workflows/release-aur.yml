@@ -32,6 +32,10 @@ concurrency:
   queue: max
 jobs:
   release:
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJSON(inputs.binary_only && '["binary"]' || '["binary","source"]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -56,9 +60,9 @@ jobs:
           channel: aur
           publish: ${{ inputs.publish }}
       - name: Build the rolling source package and generate its AUR metadata
-        if: ${{ !inputs.binary_only }}
+        if: matrix.package == 'source'
         env:
-          PREVIEW_SOURCE: ${{ !inputs.publish && github.sha || '' }}
+          PREVIEW_SOURCE: ${{ steps.release.outputs.publish != 'true' && github.sha || '' }}
         run: |
           source_recipe="$PWD/dist/aur-build"
           mkdir "$source_recipe"
@@ -79,6 +83,7 @@ jobs:
             chown -R "$uid:$gid" /work
           '
       - name: Build uniclipboard-official-bin and generate its AUR metadata
+        if: matrix.package == 'binary'
         run: |
           binary_recipe="$PWD/dist/aur-binary"
           mkdir "$binary_recipe"
@@ -94,14 +99,14 @@ jobs:
             chown -R "$uid:$gid" /work
           '
       - name: Publish the project-owned rolling source recipe
-        if: inputs.publish && !inputs.binary_only && steps.release.outputs.publish == 'true'
+        if: matrix.package == 'source' && inputs.publish && steps.release.outputs.publish == 'true'
         env:
           AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
           AUR_HOST_FINGERPRINTS: ${{ vars.AUR_HOST_FINGERPRINTS }}
           RELEASE_IDENTITY: ${{ steps.release.outputs.version }}-build.${{ steps.release.outputs.build }}
         run: bash tools/release/package-aur.sh uniclipboard-git
       - name: Publish uniclipboard-official-bin
-        if: inputs.publish_binary && steps.release.outputs.publish == 'true'
+        if: matrix.package == 'binary' && inputs.publish && inputs.publish_binary && steps.release.outputs.publish == 'true'
         env:
           AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
           AUR_HOST_FINGERPRINTS: ${{ vars.AUR_HOST_FINGERPRINTS }}
@@ -110,7 +115,7 @@ jobs:
       - if: ${{ !cancelled() && steps.release.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
-          name: aur-definitions
+          name: aur-definitions-${{ matrix.package }}
           include-hidden-files: true
           path: |
             dist/channel/release-manifest.json

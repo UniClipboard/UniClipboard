@@ -248,6 +248,9 @@ jobs:
           if-no-files-found: error
   publish:
     name: Publish CLI to npm
+    outputs:
+      identity: ${{ steps.verified.outputs.identity }}
+      digest: ${{ steps.verified.outputs.digest }}
     needs: [plan, resolve, stage_cli]
     if: >-
       ${{ !cancelled() && needs.plan.result == 'success' &&
@@ -288,6 +291,7 @@ jobs:
           name: ${{ inputs.candidate_run_id != '' && 'cli-npm-selected' || needs.resolve.outputs.staged == 'true' && 'cli-npm-resumed' || 'cli-npm-candidate' }}
           path: dist/npm
       - name: Verify the recorded CLI manifest
+        id: verified
         env:
           EXPECTED_DIGEST: ${{ needs.plan.outputs.cli_manifest_sha256 || needs.stage_cli.outputs.manifest_sha256 }}
         run: |
@@ -295,6 +299,8 @@ jobs:
           if [[ -f dist/joint-plan/cli-manifest.json ]]; then manifest=dist/joint-plan/cli-manifest.json; fi
           actual=$(sha256sum "$manifest")
           test "${actual%% *}" = "$EXPECTED_DIGEST"
+          echo "digest=$EXPECTED_DIGEST" >> "$GITHUB_OUTPUT"
+          jq -er '.npm_version | "identity=\(.)"' "$manifest" >> "$GITHUB_OUTPUT"
       - name: Publish and read back exact npm packages
         if: inputs.version == '' || inputs.channel == 'alpha'
         env:
@@ -314,6 +320,51 @@ jobs:
           name: ${{ inputs.version != '' && format('cli-publication-receipt-{0}', github.run_attempt) || 'cli-publication-receipt' }}
           path: dist/publication.json
           if-no-files-found: warn
+
+  aur_lock:
+    name: Check rolling AUR lock
+    needs: publish
+    if: >-
+      ${{ !cancelled() && needs.publish.result == 'success' && github.repository == 'UniClipboard/UniClipboard' &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    concurrency: aur-cli-lock
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Verify both Linux packages against the default branch
+        env:
+          IDENTITY: ${{ needs.publish.outputs.identity }}
+          DIGEST: ${{ needs.publish.outputs.digest }}
+        run: python3 tools/release/aur_lock.py "$IDENTITY" "$DIGEST"
+      - name: Propose a validated lock change for manual review
+        env:
+          GH_TOKEN: ${{ secrets.REPO_BOT_TOKEN }}
+          IDENTITY: ${{ needs.publish.outputs.identity }}
+          BASE: ${{ github.event.repository.default_branch }}
+        run: |
+          if git diff --quiet -- release/products.toml; then exit 0; fi
+          branch="automation/aur-cli-$IDENTITY"
+          existing=$(gh pr list --base "$BASE" --head "$branch" --state open --json number --jq 'length')
+          if [[ "$existing" != 0 ]]; then exit 0; fi
+          gh auth setup-git
+          git switch -c "$branch"
+          git -c user.name="Unic Release" -c user.email=release@uniclipboard.app commit \
+            -m "fix(desktop): refresh the rolling AUR CLI lock to $IDENTITY" \
+            -m "Docs-Verified: docs/architecture/releases.md" -- release/products.toml
+          make docs-check
+          git push origin "HEAD:refs/heads/$branch"
+          gh pr create --base "$BASE" --head "$branch" --draft \
+            --title "fix(desktop): refresh the rolling AUR CLI lock to $IDENTITY" \
+            --body "Both Linux packages passed the shared source and integrity checks. Verify the AUR source build before manual integration. Run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID."
 
   desktop_lock:
     name: Lock Desktop to the accepted CLI

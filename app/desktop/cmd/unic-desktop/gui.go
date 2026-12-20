@@ -339,6 +339,7 @@ func runGUI(settings *config.Manager) error {
 		case "windows":
 			_ = g.win.SetIcon(appicons.WindowsPNG)
 		case "linux":
+			windowchrome.SetWaylandAppID(g.win)
 			_ = g.win.SetIcon(appicons.PNG)
 		}
 		g.win.OnClose(func(e *mygo.CloseEvent) {

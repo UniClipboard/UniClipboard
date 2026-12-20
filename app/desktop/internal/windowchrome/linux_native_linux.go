@@ -54,6 +54,7 @@ var (
 	gdkDisplayIsRGBA         func(display uintptr) bool
 	gdkToplevelGetType       func() uintptr
 	gdkToplevelGetState      func(surface uintptr) uint32
+	gdkWaylandSetAppID       func(surface uintptr, id *byte)
 	gdkSurfaceGetMapped      func(surface uintptr) bool
 	gdkSurfaceGetWidth       func(surface uintptr) int32
 	gdkSurfaceGetHeight      func(surface uintptr) int32
@@ -118,6 +119,9 @@ func loadGTK() bool {
 			{libGObj, &gSignalConnectData, "g_signal_connect_data"},
 		})
 		// GTK can be built with only one of the two display backends.
+		_ = bindGTKSymbols([]gtkSymbol{
+			{libGTK, &gdkWaylandSetAppID, "gdk_wayland_toplevel_set_application_id"},
+		})
 		_ = bindGTKSymbols([]gtkSymbol{
 			{libGTK, &gdkX11DisplayGetXDisplay, "gdk_x11_display_get_xdisplay"},
 			{libGTK, &gdkX11SurfaceGetXID, "gdk_x11_surface_get_xid"},
@@ -196,6 +200,22 @@ func LinuxWindowHasRGBA(win *mygo.Window) bool {
 	}
 	display := gdkDisplayGetDefault()
 	return display != 0 && gdkDisplayIsRGBA(display)
+}
+
+// SetWaylandAppID matches the main window to the installed desktop entry.
+// mygo may already have realized the hidden window to draw its first frame.
+func SetWaylandAppID(win *mygo.Window) {
+	if detectLinuxDisplayRuntime() != display.Wayland || gdkWaylandSetAppID == nil {
+		return
+	}
+	handle := win.NativeHandle()
+	if handle == 0 {
+		return
+	}
+	gtkWidgetRealize(handle)
+	if surface := gtkNativeGetSurface(handle); surface != 0 {
+		gdkWaylandSetAppID(surface, cs("app.uniclipboard.Unic"))
+	}
 }
 
 func configureLinuxWindow(win *mygo.Window, _ bool) {
